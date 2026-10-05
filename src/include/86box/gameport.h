@@ -16,7 +16,7 @@
  *          Copyright 2016-2022 Miran Grca.
  *          Copyright 2008-2018 Sarah Walker.
  *          Copyright 2021      RichardG.
- *          Copyright 2021-2025 Jasmine Iwanek.
+ *          Copyright 2021-2026 Jasmine Iwanek.
  */
 #ifndef EMU_GAMEPORT_H
 #define EMU_GAMEPORT_H
@@ -243,6 +243,16 @@ extern const joystick_t joystick_gravis_blackhawk_digital;
 extern const joystick_t joystick_gravis_xterminator_digital;
 extern const joystick_t joystick_gravis_xterminator_dualcontrol;
 extern const joystick_t joystick_gravis_eliminator_precision_pro;
+
+extern const joystick_t joystick_logitech_wingman;
+extern const joystick_t joystick_logitech_wingman_extreme_3d;
+extern const joystick_t joystick_logitech_wingman_gamepad;
+extern const joystick_t joystick_logitech_wingman_gamepad_extreme;
+extern const joystick_t joystick_logitech_thunderpad;
+extern const joystick_t joystick_logitech_sidecar;
+extern const joystick_t joystick_logitech_cyberman_2;
+extern const joystick_t joystick_logitech_wingman_interceptor;
+extern const joystick_t joystick_logitech_wingman_formula;
 
 extern const joystick_t joystick_sw_pad;
 

@@ -16,7 +16,7 @@
  *          Copyright 2016-2022 Miran Grca.
  *          Copyright 2008-2018 Sarah Walker.
  *          Copyright 2021      RichardG.
- *          Copyright 2021-2025 Jasmine Iwanek.
+ *          Copyright 2021-2026 Jasmine Iwanek.
  */
 #include <stdio.h>
 #include <stdint.h>
@@ -133,6 +133,15 @@ static const struct {
     { &joystick_ch_virtual_pilot_pro_ch_pedals     },
     { &joystick_ch_virtual_pilot_pro_ch_pedals_pro },
     { &joystick_sw_pad                             },
+    { &joystick_logitech_wingman                   },
+    { &joystick_logitech_wingman_extreme_3d        },
+    { &joystick_logitech_wingman_gamepad           },
+    { &joystick_logitech_wingman_gamepad_extreme   },
+    { &joystick_logitech_thunderpad                },
+    { &joystick_logitech_sidecar                   },
+    { &joystick_logitech_cyberman_2                },
+    { &joystick_logitech_wingman_interceptor       },
+    { &joystick_logitech_wingman_formula           },
     { &joystick_tm_fcs                             },
     { &joystick_tm_fcs_rcs                         },
     { &joystick_tm_formula_t1t2                    },
