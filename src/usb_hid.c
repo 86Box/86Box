@@ -16,11 +16,13 @@
  *          low-speed boot-interface keyboard with a second interface
  *          for its Consumer and System Control keys, and a full-speed
  *          absolute pointer with three buttons and a wheel that follows
- *          the host pointer.
+ *          the host pointer, and USB Joysticks and Gamepads.
  *
  * Authors: skiretic, <skiretic@proton.me>
+ *          Jasmine Iwanek, <jriwanek@gmail.com>
  *
  *          Copyright 2026 skiretic.
+ *          Copyright 2026 Jasmine Iwanek.
  */
 #include <stdarg.h>
 #include <stdio.h>
@@ -37,6 +39,7 @@
 #include <86box/thread.h>
 #include <86box/video.h>
 #include <86box/usb_dev.h>
+#include <86box/gameport.h>
 #include <86box/plat_unused.h>
 
 #define HID_GET_REPORT   0x01
@@ -1801,3 +1804,1099 @@ const device_t tablet_usb_device = {
     .force_redraw  = NULL,
     .config        = NULL
 };
+
+/* USB game pads. Each model is a plain HID device, built at init from one row
+   of the table below, so its descriptors and reports always agree. A report is
+   the axes in table order, an optional hat, the buttons, then padding to a
+   byte.
+
+   The Cobra 2 and the Windows 98 SE entries use their real names and IDs, from
+   Creative's and Microsoft's INFs, but no real device was available to dump,
+   so the bit order of a report and the speed are this driver's choice. The
+   SideWinder collections, usages, report ID and field widths come from
+   Windows XP's gckernel.sys and DirectInput maps, and the Game Pad, which they
+   leave out, follows its successor. The later Logitech models take their
+   controls from those maps and Linux's adi driver, and their field widths are
+   estimates. The others are estimates from reviews, or from similar products
+   where nothing could be found.
+
+   The 86Box pads copy no product. Most are the usual low-speed class devices
+   of their time, named for their axes and buttons. The 6-axis pad has the
+   controls of a twin-stick pad like the Xbox 360 controller. That controller is
+   a vendor-class device with its own driver, and this is a HID class pad. Its
+   report does not fit in a low-speed packet, so it is full speed. */
+#define HID_USAGE_POINTER  0x01
+#define HID_USAGE_JOYSTICK 0x04
+#define HID_USAGE_GAME_PAD 0x05
+#define HID_USAGE_X        0x30
+#define HID_USAGE_Y        0x31
+#define HID_USAGE_Z        0x32
+#define HID_USAGE_RX       0x33
+#define HID_USAGE_RY       0x34
+#define HID_USAGE_RZ       0x35
+#define HID_USAGE_SLIDER   0x36
+#define HID_USAGE_HAT      0x39
+
+#define HID_PAD_MAX_FIELDS 8
+#define HID_PAD_REPORT_MAX 16
+#define HID_PAD_DESC_MAX   192
+#define HID_PAD_CFG_LEN    (9 + 9 + 9 + 7)
+
+enum {
+    HID_FIELD_ANALOG,         /* unsigned */
+    HID_FIELD_SIGNED,
+    HID_FIELD_DIGITAL,        /* unsigned, three positions */
+    HID_FIELD_DIGITAL_SIGNED, /* signed, three positions */
+    HID_FIELD_HAT,            /* bits holds the directions, 4 or 8 */
+    HID_FIELD_BUTTONS         /* bits holds the number of buttons */
+};
+
+typedef struct hid_pad_field_t {
+    uint8_t kind;
+    uint8_t usage;
+    uint8_t bits;
+    uint8_t pointer; /* in the Physical collection */
+} hid_pad_field_t;
+
+/* A low-speed model's report, with its ID, must fit in 8 bytes. */
+typedef struct hid_pad_model_t {
+    uint16_t        vid;
+    uint16_t        pid;
+    const char     *manufacturer;
+    const char     *product;
+    uint8_t         usage;
+    uint8_t         low_speed;
+    uint8_t         interval;
+    uint8_t         report_id; /* 0 for none */
+    uint8_t         num_fields;
+    hid_pad_field_t fields[HID_PAD_MAX_FIELDS];
+} hid_pad_model_t;
+
+enum {
+    HID_PAD_COBRA2,
+    HID_PAD_GAMEPAD,
+    HID_PAD_6AXIS,
+    HID_PAD_SIDEWINDER_PAD,
+    HID_PAD_SIDEWINDER_PRECISION_PRO,
+    HID_PAD_SIDEWINDER_FREESTYLE_PRO,
+    HID_PAD_TM_RAGE3D,
+    HID_PAD_TM_TOP_GUN,
+    HID_PAD_TM_TOP_GUN_REV2,
+    HID_PAD_NEC_PK_GP201,
+    HID_PAD_NEC_PK_GP301,
+    HID_PAD_LOGITECH_WINGMAN_EXTREME,
+    HID_PAD_LOGITECH_WINGMAN_EXTREME_THROTTLE,
+    HID_PAD_GENIUS_JOYSTICK,
+    HID_PAD_GENIUS_GAMEPAD,
+    HID_PAD_GUILLEMOT_JET_LEADER,
+    HID_PAD_LOGITECH_WINGMAN_FORMULA_YELLOW,
+    HID_PAD_LOGITECH_WINGMAN_EXTREME_DIGITAL_3D,
+    HID_PAD_LOGITECH_WINGMAN_GAMEPAD_EXTREME,
+    HID_PAD_LOGITECH_WINGMAN_GAMEPAD,
+    HID_PAD_USB_2AXIS_8BUTTON,
+    HID_PAD_USB_3AXIS_8BUTTON,
+    HID_PAD_USB_4AXIS_8BUTTON,
+    HID_PAD_USB_JOYSTICK_2AXIS_8BUTTON,
+    HID_PAD_USB_JOYSTICK_3AXIS_8BUTTON,
+    HID_PAD_USB_JOYSTICK_4AXIS_8BUTTON,
+};
+
+static const hid_pad_model_t hid_pad_models[] = {
+    [HID_PAD_COBRA2] = {
+        .vid          = 0x041e,
+        .pid          = 0x1003,
+        .manufacturer = "Creative Labs",
+        .product      = "Creative USB Game Pad II",
+        .usage        = HID_USAGE_GAME_PAD,
+        .low_speed    = 1,
+        .interval     = 10,
+        .report_id    = 0,
+        .num_fields   = 4,
+        .fields       = {
+            { HID_FIELD_DIGITAL, HID_USAGE_X, 8, 1 },
+            { HID_FIELD_DIGITAL, HID_USAGE_Y, 8, 1 },
+            { HID_FIELD_ANALOG, HID_USAGE_SLIDER, 8, 0 },
+            { HID_FIELD_BUTTONS, 0, 12, 0 }
+        }
+    },
+    [HID_PAD_GAMEPAD] = {
+        .vid          = 0x0000,
+        .pid          = 0x0007,
+        .manufacturer = "86Box",
+        .product      = "USB Gamepad",
+        .usage        = HID_USAGE_GAME_PAD,
+        .low_speed    = 1,
+        .interval     = 10,
+        .report_id    = 0,
+        .num_fields   = 3,
+        .fields       = {
+            { HID_FIELD_DIGITAL, HID_USAGE_X, 8, 1 },
+            { HID_FIELD_DIGITAL, HID_USAGE_Y, 8, 1 },
+            { HID_FIELD_BUTTONS, 0, 10, 0 }
+        }
+    },
+    [HID_PAD_6AXIS] = {
+        .vid          = 0x0000,
+        .pid          = 0x0008,
+        .manufacturer = "86Box",
+        .product      = "USB Gamepad (6-axis)",
+        .usage        = HID_USAGE_GAME_PAD,
+        .low_speed    = 0,
+        .interval     = 4,
+        .report_id    = 0,
+        .num_fields   = 8,
+        .fields       = {
+            { HID_FIELD_SIGNED, HID_USAGE_X, 16, 1 },
+            { HID_FIELD_SIGNED, HID_USAGE_Y, 16, 1 },
+            { HID_FIELD_SIGNED, HID_USAGE_RX, 16, 1 },
+            { HID_FIELD_SIGNED, HID_USAGE_RY, 16, 1 },
+            { HID_FIELD_ANALOG, HID_USAGE_Z, 8, 0 },
+            { HID_FIELD_ANALOG, HID_USAGE_RZ, 8, 0 },
+            { HID_FIELD_HAT, 0, 8, 0 },
+            { HID_FIELD_BUTTONS, 0, 11, 0 }
+        }
+    },
+    [HID_PAD_SIDEWINDER_PAD] = {
+        .vid          = 0x045e,
+        .pid          = 0x0007,
+        .manufacturer = "Microsoft",
+        .product      = "SideWinder Game Pad USB version 1.0",
+        .usage        = HID_USAGE_GAME_PAD,
+        .low_speed    = 1,
+        .interval     = 10,
+        .report_id    = 1,
+        .num_fields   = 3,
+        .fields       = {
+            { HID_FIELD_DIGITAL_SIGNED, HID_USAGE_X, 8, 1 },
+            { HID_FIELD_DIGITAL_SIGNED, HID_USAGE_Y, 8, 1 },
+            { HID_FIELD_BUTTONS, 0, 10, 0 }
+        }
+    },
+    [HID_PAD_SIDEWINDER_PRECISION_PRO] = {
+        .vid          = 0x045e,
+        .pid          = 0x0008,
+        .manufacturer = "Microsoft",
+        .product      = "Microsoft SideWinder Precision Pro (USB)",
+        .usage        = HID_USAGE_JOYSTICK,
+        .low_speed    = 1,
+        .interval     = 10,
+        .report_id    = 1,
+        .num_fields   = 7,
+        .fields       = {
+            { HID_FIELD_SIGNED, HID_USAGE_X, 10, 1 },
+            { HID_FIELD_SIGNED, HID_USAGE_Y, 10, 1 },
+            { HID_FIELD_SIGNED, HID_USAGE_RZ, 6, 1 },
+            { HID_FIELD_HAT, 0, 8, 1 },
+            { HID_FIELD_BUTTONS, 0, 4, 1 },
+            { HID_FIELD_BUTTONS, 0, 5, 0 },
+            { HID_FIELD_SIGNED, HID_USAGE_SLIDER, 7, 0 }
+        }
+    },
+    [HID_PAD_SIDEWINDER_FREESTYLE_PRO] = {
+        .vid          = 0x045e,
+        .pid          = 0x000e,
+        .manufacturer = "Microsoft",
+        .product      = "Microsoft SideWinder Freestyle Pro (USB)",
+        .usage        = HID_USAGE_JOYSTICK,
+        .low_speed    = 1,
+        .interval     = 10,
+        .report_id    = 1,
+        .num_fields   = 6,
+        .fields       = {
+            { HID_FIELD_SIGNED, HID_USAGE_X, 10, 1 },
+            { HID_FIELD_SIGNED, HID_USAGE_Y, 10, 1 },
+            { HID_FIELD_HAT, 0, 8, 1 },
+            { HID_FIELD_BUTTONS, 0, 4, 1 },
+            { HID_FIELD_BUTTONS, 0, 6, 0 },
+            { HID_FIELD_SIGNED, HID_USAGE_SLIDER, 6, 0 }
+        }
+    },
+    [HID_PAD_TM_RAGE3D] = {
+        .vid          = 0x044f,
+        .pid          = 0xa003,
+        .manufacturer = "ThrustMaster",
+        .product      = "ThrustMaster Rage 3D USB Game Pad",
+        .usage        = HID_USAGE_GAME_PAD,
+        .low_speed    = 1,
+        .interval     = 10,
+        .report_id    = 0,
+        .num_fields   = 3,
+        .fields       = {
+            { HID_FIELD_ANALOG, HID_USAGE_X, 8, 1 },
+            { HID_FIELD_ANALOG, HID_USAGE_Y, 8, 1 },
+            { HID_FIELD_BUTTONS, 0, 8, 0 }
+        }
+    },
+    [HID_PAD_TM_TOP_GUN] = {
+        .vid          = 0x044f,
+        .pid          = 0xa0a0,
+        .manufacturer = "ThrustMaster",
+        .product      = "ThrustMaster Top Gun USB Joystick",
+        .usage        = HID_USAGE_JOYSTICK,
+        .low_speed    = 1,
+        .interval     = 10,
+        .report_id    = 0,
+        .num_fields   = 4,
+        .fields       = {
+            { HID_FIELD_ANALOG, HID_USAGE_X, 8, 1 },
+            { HID_FIELD_ANALOG, HID_USAGE_Y, 8, 1 },
+            { HID_FIELD_HAT, 0, 4, 0 },
+            { HID_FIELD_BUTTONS, 0, 4, 0 }
+        }
+    },
+    [HID_PAD_TM_TOP_GUN_REV2] = {
+        .vid          = 0x044f,
+        .pid          = 0xa0a1,
+        .manufacturer = "ThrustMaster",
+        .product      = "ThrustMaster Top Gun USB Joystick (rev2)",
+        .usage        = HID_USAGE_JOYSTICK,
+        .low_speed    = 1,
+        .interval     = 10,
+        .report_id    = 0,
+        .num_fields   = 4,
+        .fields       = {
+            { HID_FIELD_ANALOG, HID_USAGE_X, 8, 1 },
+            { HID_FIELD_ANALOG, HID_USAGE_Y, 8, 1 },
+            { HID_FIELD_HAT, 0, 4, 0 },
+            { HID_FIELD_BUTTONS, 0, 4, 0 }
+        }
+    },
+    [HID_PAD_NEC_PK_GP201] = {
+        .vid          = 0x044f,
+        .pid          = 0xa201,
+        .manufacturer = "NEC",
+        .product      = "NEC PK-GP201 PlayStick",
+        .usage        = HID_USAGE_JOYSTICK,
+        .low_speed    = 1,
+        .interval     = 10,
+        .report_id    = 0,
+        .num_fields   = 4,
+        .fields       = {
+            { HID_FIELD_ANALOG, HID_USAGE_X, 8, 1 },
+            { HID_FIELD_ANALOG, HID_USAGE_Y, 8, 1 },
+            { HID_FIELD_HAT, 0, 4, 0 },
+            { HID_FIELD_BUTTONS, 0, 4, 0 }
+        }
+    },
+    [HID_PAD_NEC_PK_GP301] = {
+        .vid          = 0x044f,
+        .pid          = 0xa01b,
+        .manufacturer = "NEC",
+        .product      = "NEC PK-GP301 Driving Wheel",
+        .usage        = HID_USAGE_JOYSTICK,
+        .low_speed    = 1,
+        .interval     = 10,
+        .report_id    = 0,
+        .num_fields   = 4,
+        .fields       = {
+            { HID_FIELD_ANALOG, HID_USAGE_X, 8, 1 },
+            { HID_FIELD_ANALOG, HID_USAGE_Y, 8, 0 },
+            { HID_FIELD_ANALOG, HID_USAGE_Z, 8, 0 },
+            { HID_FIELD_BUTTONS, 0, 4, 0 }
+        }
+    },
+    [HID_PAD_LOGITECH_WINGMAN_EXTREME] = {
+        .vid          = 0x046d,
+        .pid          = 0x0200,
+        .manufacturer = "Logitech",
+        .product      = "Logitech USB WingMan Extreme Joystick",
+        .usage        = HID_USAGE_JOYSTICK,
+        .low_speed    = 1,
+        .interval     = 10,
+        .report_id    = 0,
+        .num_fields   = 4,
+        .fields       = {
+            { HID_FIELD_ANALOG, HID_USAGE_X, 8, 1 },
+            { HID_FIELD_ANALOG, HID_USAGE_Y, 8, 1 },
+            { HID_FIELD_HAT, 0, 8, 0 },
+            { HID_FIELD_BUTTONS, 0, 6, 0 }
+        }
+    },
+    [HID_PAD_LOGITECH_WINGMAN_EXTREME_THROTTLE] = {
+        .vid          = 0x046d,
+        .pid          = 0xc201,
+        .manufacturer = "Logitech",
+        .product      = "Logitech USB WingMan Extreme Joystick with Throttle",
+        .usage        = HID_USAGE_JOYSTICK,
+        .low_speed    = 1,
+        .interval     = 10,
+        .report_id    = 0,
+        .num_fields   = 6,
+        .fields       = {
+            { HID_FIELD_ANALOG, HID_USAGE_X, 8, 1 },
+            { HID_FIELD_ANALOG, HID_USAGE_Y, 8, 1 },
+            { HID_FIELD_ANALOG, HID_USAGE_RZ, 8, 1 },
+            { HID_FIELD_ANALOG, HID_USAGE_SLIDER, 8, 1 },
+            { HID_FIELD_HAT, 0, 8, 0 },
+            { HID_FIELD_BUTTONS, 0, 7, 0 }
+        }
+    },
+    [HID_PAD_GENIUS_JOYSTICK] = {
+        .vid          = 0x0458,
+        .pid          = 0x1001,
+        .manufacturer = "Genius",
+        .product      = "Genius USB Joystick",
+        .usage        = HID_USAGE_JOYSTICK,
+        .low_speed    = 1,
+        .interval     = 10,
+        .report_id    = 0,
+        .num_fields   = 5,
+        .fields       = {
+            { HID_FIELD_ANALOG, HID_USAGE_X, 8, 1 },
+            { HID_FIELD_ANALOG, HID_USAGE_Y, 8, 1 },
+            { HID_FIELD_ANALOG, HID_USAGE_SLIDER, 8, 0 },
+            { HID_FIELD_HAT, 0, 8, 0 },
+            { HID_FIELD_BUTTONS, 0, 6, 0 }
+        }
+    },
+    [HID_PAD_GENIUS_GAMEPAD] = {
+        .vid          = 0x0458,
+        .pid          = 0x1002,
+        .manufacturer = "Genius",
+        .product      = "Genius USB Game Pad",
+        .usage        = HID_USAGE_GAME_PAD,
+        .low_speed    = 1,
+        .interval     = 10,
+        .report_id    = 0,
+        .num_fields   = 3,
+        .fields       = {
+            { HID_FIELD_DIGITAL, HID_USAGE_X, 8, 1 },
+            { HID_FIELD_DIGITAL, HID_USAGE_Y, 8, 1 },
+            { HID_FIELD_BUTTONS, 0, 8, 0 }
+        }
+    },
+    [HID_PAD_GUILLEMOT_JET_LEADER] = {
+        .vid          = 0x06f8,
+        .pid          = 0x0002,
+        .manufacturer = "Guillemot",
+        .product      = "Guillemot Jet Leader USB Joystick",
+        .usage        = HID_USAGE_JOYSTICK,
+        .low_speed    = 1,
+        .interval     = 10,
+        .report_id    = 0,
+        .num_fields   = 6,
+        .fields       = {
+            { HID_FIELD_ANALOG, HID_USAGE_X, 8, 1 },
+            { HID_FIELD_ANALOG, HID_USAGE_Y, 8, 1 },
+            { HID_FIELD_ANALOG, HID_USAGE_RZ, 8, 1 },
+            { HID_FIELD_ANALOG, HID_USAGE_SLIDER, 8, 1 },
+            { HID_FIELD_HAT, 0, 8, 0 },
+            { HID_FIELD_BUTTONS, 0, 6, 0 }
+        }
+    },
+    [HID_PAD_LOGITECH_WINGMAN_FORMULA_YELLOW] = {
+        .vid          = 0x046d,
+        .pid          = 0xc202,
+        .manufacturer = "Logitech",
+        .product      = "Logitech WingMan Formula (Yellow)(USB)",
+        .usage        = HID_USAGE_JOYSTICK,
+        .low_speed    = 1,
+        .interval     = 10,
+        .report_id    = 0,
+        .num_fields   = 3,
+        .fields       = {
+            { HID_FIELD_ANALOG, HID_USAGE_X, 8, 1 },
+            { HID_FIELD_ANALOG, HID_USAGE_Y, 8, 0 },
+            { HID_FIELD_BUTTONS, 0, 6, 0 }
+        }
+    },
+    [HID_PAD_LOGITECH_WINGMAN_EXTREME_DIGITAL_3D] = {
+        .vid          = 0x046d,
+        .pid          = 0xc207,
+        .manufacturer = "Logitech",
+        .product      = "Logitech WingMan Extreme Digital 3D (USB)",
+        .usage        = HID_USAGE_JOYSTICK,
+        .low_speed    = 1,
+        .interval     = 10,
+        .report_id    = 0,
+        .num_fields   = 6,
+        .fields       = {
+            { HID_FIELD_ANALOG, HID_USAGE_X, 8, 1 },
+            { HID_FIELD_ANALOG, HID_USAGE_Y, 8, 1 },
+            { HID_FIELD_ANALOG, HID_USAGE_RZ, 8, 1 },
+            { HID_FIELD_ANALOG, HID_USAGE_SLIDER, 8, 1 },
+            { HID_FIELD_HAT, 0, 8, 0 },
+            { HID_FIELD_BUTTONS, 0, 7, 0 }
+        }
+    },
+    [HID_PAD_LOGITECH_WINGMAN_GAMEPAD_EXTREME] = {
+        .vid          = 0x046d,
+        .pid          = 0xc208,
+        .manufacturer = "Logitech",
+        .product      = "Logitech WingMan Gamepad Extreme (USB)",
+        .usage        = HID_USAGE_GAME_PAD,
+        .low_speed    = 1,
+        .interval     = 10,
+        .report_id    = 0,
+        .num_fields   = 4,
+        .fields       = {
+            { HID_FIELD_ANALOG, HID_USAGE_X, 8, 1 },
+            { HID_FIELD_ANALOG, HID_USAGE_Y, 8, 1 },
+            { HID_FIELD_HAT, 0, 8, 0 },
+            { HID_FIELD_BUTTONS, 0, 11, 0 }
+        }
+    },
+    [HID_PAD_LOGITECH_WINGMAN_GAMEPAD] = {
+        .vid          = 0x046d,
+        .pid          = 0xc209,
+        .manufacturer = "Logitech",
+        .product      = "Logitech WingMan Gamepad (USB)",
+        .usage        = HID_USAGE_GAME_PAD,
+        .low_speed    = 1,
+        .interval     = 10,
+        .report_id    = 0,
+        .num_fields   = 3,
+        .fields       = {
+            { HID_FIELD_DIGITAL, HID_USAGE_X, 8, 1 },
+            { HID_FIELD_DIGITAL, HID_USAGE_Y, 8, 1 },
+            { HID_FIELD_BUTTONS, 0, 11, 0 }
+        }
+    },
+    [HID_PAD_USB_2AXIS_8BUTTON] = {
+        .vid          = 0x0000,
+        .pid          = 0x0009,
+        .manufacturer = "86Box",
+        .product      = "USB gamepad (2-axis, 8-button)",
+        .usage        = HID_USAGE_GAME_PAD,
+        .low_speed    = 1,
+        .interval     = 10,
+        .report_id    = 0,
+        .num_fields   = 3,
+        .fields       = {
+            { HID_FIELD_DIGITAL, HID_USAGE_X, 8, 1 },
+            { HID_FIELD_DIGITAL, HID_USAGE_Y, 8, 1 },
+            { HID_FIELD_BUTTONS, 0, 8, 0 }
+        }
+    },
+    [HID_PAD_USB_3AXIS_8BUTTON] = {
+        .vid          = 0x0000,
+        .pid          = 0x000a,
+        .manufacturer = "86Box",
+        .product      = "USB gamepad (3-axis, 8-button)",
+        .usage        = HID_USAGE_GAME_PAD,
+        .low_speed    = 1,
+        .interval     = 10,
+        .report_id    = 0,
+        .num_fields   = 4,
+        .fields       = {
+            { HID_FIELD_DIGITAL, HID_USAGE_X, 8, 1 },
+            { HID_FIELD_DIGITAL, HID_USAGE_Y, 8, 1 },
+            { HID_FIELD_ANALOG, HID_USAGE_SLIDER, 8, 0 },
+            { HID_FIELD_BUTTONS, 0, 8, 0 }
+        }
+    },
+    [HID_PAD_USB_4AXIS_8BUTTON] = {
+        .vid          = 0x0000,
+        .pid          = 0x000b,
+        .manufacturer = "86Box",
+        .product      = "USB gamepad (4-axis, 8-button)",
+        .usage        = HID_USAGE_GAME_PAD,
+        .low_speed    = 1,
+        .interval     = 10,
+        .report_id    = 0,
+        .num_fields   = 5,
+        .fields       = {
+            { HID_FIELD_ANALOG, HID_USAGE_X, 8, 1 },
+            { HID_FIELD_ANALOG, HID_USAGE_Y, 8, 1 },
+            { HID_FIELD_ANALOG, HID_USAGE_Z, 8, 0 },
+            { HID_FIELD_ANALOG, HID_USAGE_RZ, 8, 0 },
+            { HID_FIELD_BUTTONS, 0, 8, 0 }
+        }
+    },
+    [HID_PAD_USB_JOYSTICK_2AXIS_8BUTTON] = {
+        .vid          = 0x0000,
+        .pid          = 0x000c,
+        .manufacturer = "86Box",
+        .product      = "USB joystick (2-axis, 8-button)",
+        .usage        = HID_USAGE_JOYSTICK,
+        .low_speed    = 1,
+        .interval     = 10,
+        .report_id    = 0,
+        .num_fields   = 3,
+        .fields       = {
+            { HID_FIELD_ANALOG, HID_USAGE_X, 8, 1 },
+            { HID_FIELD_ANALOG, HID_USAGE_Y, 8, 1 },
+            { HID_FIELD_BUTTONS, 0, 8, 0 }
+        }
+    },
+    [HID_PAD_USB_JOYSTICK_3AXIS_8BUTTON] = {
+        .vid          = 0x0000,
+        .pid          = 0x000d,
+        .manufacturer = "86Box",
+        .product      = "USB joystick (3-axis, 8-button)",
+        .usage        = HID_USAGE_JOYSTICK,
+        .low_speed    = 1,
+        .interval     = 10,
+        .report_id    = 0,
+        .num_fields   = 4,
+        .fields       = {
+            { HID_FIELD_ANALOG, HID_USAGE_X, 8, 1 },
+            { HID_FIELD_ANALOG, HID_USAGE_Y, 8, 1 },
+            { HID_FIELD_ANALOG, HID_USAGE_SLIDER, 8, 0 },
+            { HID_FIELD_BUTTONS, 0, 8, 0 }
+        }
+    },
+    [HID_PAD_USB_JOYSTICK_4AXIS_8BUTTON] = {
+        .vid          = 0x0000,
+        .pid          = 0x000e,
+        .manufacturer = "86Box",
+        .product      = "USB joystick (4-axis, 8-button)",
+        .usage        = HID_USAGE_JOYSTICK,
+        .low_speed    = 1,
+        .interval     = 10,
+        .report_id    = 0,
+        .num_fields   = 5,
+        .fields       = {
+            { HID_FIELD_ANALOG, HID_USAGE_X, 8, 1 },
+            { HID_FIELD_ANALOG, HID_USAGE_Y, 8, 1 },
+            { HID_FIELD_ANALOG, HID_USAGE_RZ, 8, 1 },
+            { HID_FIELD_ANALOG, HID_USAGE_SLIDER, 8, 0 },
+            { HID_FIELD_BUTTONS, 0, 8, 0 }
+        }
+    }
+};
+
+/* device_t.local: the model in the high byte, the pad in the low byte. */
+#define HID_PAD_LOCAL(model, pad) (((model) << 8) | (pad))
+
+typedef struct hid_pad_t {
+    usb_dev_t              usb;
+    const hid_pad_model_t *model;
+    int                    slot; /* which pad in joystick_state */
+    int                    report_len;
+    int                    report_desc_len;
+    const char            *strings[2];
+    uint8_t                dev_desc[18];
+    uint8_t                cfg_desc[HID_PAD_CFG_LEN];
+    uint8_t                report_desc[HID_PAD_DESC_MAX];
+    hid_idle_t             idle;
+    uint8_t                sent[HID_PAD_REPORT_MAX];
+    uint8_t                sent_valid;
+} hid_pad_t;
+
+static int
+hid_pad_field_bits(const hid_pad_field_t *field)
+{
+    return (field->kind == HID_FIELD_HAT) ? 4 : field->bits;
+}
+
+static int
+hid_pad_report_bits(const hid_pad_model_t *model)
+{
+    int bits = 0;
+
+    for (int i = 0; i < model->num_fields; i++)
+        bits += hid_pad_field_bits(&model->fields[i]);
+
+    return bits;
+}
+
+/* Logical range, Report Size, Report Count 1, and an Input item. */
+static int
+hid_pad_desc_axis(uint8_t *d, const hid_pad_field_t *field)
+{
+    int len    = 0;
+    int is_sgn = (field->kind == HID_FIELD_SIGNED) || (field->kind == HID_FIELD_DIGITAL_SIGNED);
+    int min    = is_sgn ? -(1 << (field->bits - 1)) : 0;
+    int max    = is_sgn ? ((1 << (field->bits - 1)) - 1) : ((1 << field->bits) - 1);
+
+    d[len++] = 0x16; /* Logical Minimum */
+    d[len++] = min & 0xff;
+    d[len++] = (min >> 8) & 0xff;
+    d[len++] = 0x26; /* Logical Maximum */
+    d[len++] = max & 0xff;
+    d[len++] = (max >> 8) & 0xff;
+    d[len++] = 0x75; /* Report Size */
+    d[len++] = field->bits;
+    d[len++] = 0x95; /* Report Count (1) */
+    d[len++] = 0x01;
+    d[len++] = 0x81; /* Input (Data, Variable, Absolute) */
+    d[len++] = 0x02;
+
+    return len;
+}
+
+static int
+hid_pad_desc_hat(uint8_t *d, const hid_pad_field_t *field)
+{
+    int len     = 0;
+    int degrees = 360 - (360 / field->bits);
+
+    d[len++] = 0x09; /* Usage (Hat Switch) */
+    d[len++] = HID_USAGE_HAT;
+    d[len++] = 0x15; /* Logical Minimum (0) */
+    d[len++] = 0x00;
+    d[len++] = 0x25; /* Logical Maximum */
+    d[len++] = field->bits - 1;
+    d[len++] = 0x35; /* Physical Minimum (0) */
+    d[len++] = 0x00;
+    d[len++] = 0x46; /* Physical Maximum */
+    d[len++] = degrees & 0xff;
+    d[len++] = degrees >> 8;
+    d[len++] = 0x65; /* Unit (Degrees) */
+    d[len++] = 0x14;
+    d[len++] = 0x75; /* Report Size (4) */
+    d[len++] = 0x04;
+    d[len++] = 0x95; /* Report Count (1) */
+    d[len++] = 0x01;
+    d[len++] = 0x81; /* Input (Data, Variable, Absolute, Null State) */
+    d[len++] = 0x42;
+    d[len++] = 0x45; /* Physical Maximum (0) */
+    d[len++] = 0x00;
+    d[len++] = 0x65; /* Unit (None) */
+    d[len++] = 0x00;
+
+    return len;
+}
+
+/* The buttons of a model number on from each other across their fields. */
+static int
+hid_pad_desc_buttons(uint8_t *d, const hid_pad_field_t *field, int first)
+{
+    int len = 0;
+
+    d[len++] = 0x05; /* Usage Page (Button) */
+    d[len++] = 0x09;
+    d[len++] = 0x19; /* Usage Minimum */
+    d[len++] = first;
+    d[len++] = 0x29; /* Usage Maximum */
+    d[len++] = first + field->bits - 1;
+    d[len++] = 0x15; /* Logical Minimum (0) */
+    d[len++] = 0x00;
+    d[len++] = 0x25; /* Logical Maximum (1) */
+    d[len++] = 0x01;
+    d[len++] = 0x75; /* Report Size (1) */
+    d[len++] = 0x01;
+    d[len++] = 0x95; /* Report Count */
+    d[len++] = field->bits;
+    d[len++] = 0x81; /* Input (Data, Variable, Absolute) */
+    d[len++] = 0x02;
+    d[len++] = 0x05; /* Usage Page (Generic Desktop) */
+    d[len++] = 0x01;
+
+    return len;
+}
+
+static int
+hid_pad_build_report_desc(const hid_pad_model_t *model, uint8_t *d)
+{
+    int len     = 0;
+    int padding = -hid_pad_report_bits(model) & 7;
+    int button  = 1;
+    int pointer = 0;
+
+    d[len++] = 0x05; /* Usage Page (Generic Desktop) */
+    d[len++] = 0x01;
+    d[len++] = 0x09; /* Usage */
+    d[len++] = model->usage;
+    d[len++] = 0xa1; /* Collection (Application) */
+    d[len++] = 0x01;
+
+    if (model->report_id) {
+        d[len++] = 0x85; /* Report ID */
+        d[len++] = model->report_id;
+    }
+
+    for (int i = 0; i < model->num_fields; i++) {
+        const hid_pad_field_t *field = &model->fields[i];
+
+        if (field->pointer != pointer) {
+            if (field->pointer) {
+                d[len++] = 0x09; /* Usage (Pointer) */
+                d[len++] = HID_USAGE_POINTER;
+                d[len++] = 0xa1; /* Collection (Physical) */
+                d[len++] = 0x00;
+            } else
+                d[len++] = 0xc0; /* End Collection */
+
+            pointer = field->pointer;
+        }
+
+        switch (field->kind) {
+            case HID_FIELD_HAT:
+                len += hid_pad_desc_hat(&d[len], field);
+                break;
+            case HID_FIELD_BUTTONS:
+                len += hid_pad_desc_buttons(&d[len], field, button);
+                button += field->bits;
+                break;
+            default:
+                d[len++] = 0x09; /* Usage */
+                d[len++] = field->usage;
+                len += hid_pad_desc_axis(&d[len], field);
+                break;
+        }
+    }
+
+    if (pointer)
+        d[len++] = 0xc0; /* End Collection */
+
+    if (padding) {
+        d[len++] = 0x75; /* Report Size */
+        d[len++] = padding;
+        d[len++] = 0x95; /* Report Count (1) */
+        d[len++] = 0x01;
+        d[len++] = 0x81; /* Input (Constant) */
+        d[len++] = 0x01;
+    }
+
+    d[len++] = 0xc0; /* End Collection */
+
+    return len;
+}
+
+static void
+hid_pad_build_descs(hid_pad_t *dev)
+{
+    const hid_pad_model_t *model = dev->model;
+
+    static const uint8_t dev_template[18] = {
+        18, 0x01,   /* bLength, DEVICE */
+        0x10, 0x01, /* bcdUSB 1.10 */
+        0x00, 0x00, 0x00,
+        0,          /* bMaxPacketSize0 */
+        0x00, 0x00, /* idVendor */
+        0x00, 0x00, /* idProduct */
+        0x00, 0x01, /* bcdDevice */
+        1, 2, 0,    /* iManufacturer, iProduct, iSerialNumber */
+        1           /* bNumConfigurations */
+    };
+    static const uint8_t cfg_template[HID_PAD_CFG_LEN] = {
+        /* Configuration */
+        9, 0x02, HID_PAD_CFG_LEN, 0x00, 1, 1, 0,
+        0x80, /* bus powered, no remote wakeup */
+        50,   /* 100 mA, in 2 mA units */
+        /* Interface 0: HID, no subclass, no protocol (HID 1.11 s4.2-4.3, p. 8-9 / PDF 18-19) */
+        9, 0x04, 0, 0, 1, 0x03, 0x00, 0x00, 0,
+        /* HID descriptor, between interface and endpoint (HID 1.11 s7.1, p. 48 / PDF 58) */
+        9, 0x21, 0x11, 0x01, 0, 1, 0x22, 0x00, 0x00,
+        /* Endpoint 1 IN, interrupt. 10 ms is the shortest period a low-speed
+           endpoint may ask for (USB 1.1 s5.7.4, p. 45 / PDF 61). */
+        7, 0x05, 0x81, 0x03, 0x00, 0x00, 0
+    };
+
+    dev->report_len      = ((hid_pad_report_bits(model) + 7) / 8) + !!model->report_id;
+    dev->report_desc_len = hid_pad_build_report_desc(model, dev->report_desc);
+
+    memcpy(dev->dev_desc, dev_template, sizeof(dev_template));
+    /* 8 is the only size allowed at low speed (USB 1.1 s5.5.3, p. 37 / PDF 53). */
+    dev->dev_desc[7]  = model->low_speed ? 8 : 64;
+    dev->dev_desc[8]  = model->vid & 0xff;
+    dev->dev_desc[9]  = model->vid >> 8;
+    dev->dev_desc[10] = model->pid & 0xff;
+    dev->dev_desc[11] = model->pid >> 8;
+
+    memcpy(dev->cfg_desc, cfg_template, sizeof(cfg_template));
+    dev->cfg_desc[25] = dev->report_desc_len;
+    dev->cfg_desc[31] = dev->report_len;
+    dev->cfg_desc[33] = model->interval;
+
+    dev->strings[0] = model->manufacturer;
+    dev->strings[1] = model->product;
+}
+
+/* An axis as an unsigned field of the given width. */
+static int
+hid_pad_axis_unsigned(int value, int bits)
+{
+    int ret = (value + 32768) >> (16 - bits);
+    int max = (1 << bits) - 1;
+
+    return (ret < 0) ? 0 : ((ret > max) ? max : ret);
+}
+
+/* Host axes are not always in range, so this keeps a stick in its field. */
+static int
+hid_pad_axis_signed(int value, int bits)
+{
+    int ret = value >> (16 - bits);
+    int max = (1 << (bits - 1)) - 1;
+
+    return (ret < (-max - 1)) ? (-max - 1) : ((ret > max) ? max : ret);
+}
+
+/* A digital axis has only its ends and a centre. */
+static int
+hid_pad_axis_digital(int value, int low, int centre, int high)
+{
+    if (value < -16384)
+        return low;
+
+    return (value > 16384) ? high : centre;
+}
+
+/* The hat counts in steps from up, and out of range is released. */
+static int
+hid_pad_hat(int angle, int directions)
+{
+    int step = 360 / directions;
+
+    if (angle < 0)
+        return 8;
+
+    return ((angle + (step / 2)) % 360) / step;
+}
+
+static void
+hid_pad_put_bits(uint8_t *rep, int *pos, int value, int bits)
+{
+    for (int i = 0; i < bits; i++, (*pos)++)
+        if (value & (1 << i))
+            rep[*pos >> 3] |= 1 << (*pos & 7);
+}
+
+static int
+hid_pad_report(const hid_pad_t *dev, uint8_t *rep)
+{
+    const hid_pad_model_t  *model  = dev->model;
+    const joystick_state_t *state  = &joystick_state[0][dev->slot];
+    int                     pos    = 0;
+    int                     axis   = 0;
+    int                     button = 0;
+
+    memset(rep, 0x00, dev->report_len);
+
+    if (model->report_id)
+        hid_pad_put_bits(rep, &pos, model->report_id, 8);
+
+    for (int i = 0; i < model->num_fields; i++) {
+        const hid_pad_field_t *field = &model->fields[i];
+        int                    bits  = field->bits;
+        int                    half  = 1 << (bits - 1);
+
+        switch (field->kind) {
+            case HID_FIELD_HAT:
+                hid_pad_put_bits(rep, &pos, hid_pad_hat(state->pov[0], field->bits), 4);
+                break;
+            case HID_FIELD_BUTTONS:
+                for (int j = 0; j < field->bits; j++)
+                    hid_pad_put_bits(rep, &pos, !!state->button[button++], 1);
+                break;
+            case HID_FIELD_SIGNED:
+                hid_pad_put_bits(rep, &pos, hid_pad_axis_signed(state->axis[axis++], bits), bits);
+                break;
+            case HID_FIELD_DIGITAL:
+                hid_pad_put_bits(rep, &pos, hid_pad_axis_digital(state->axis[axis++], 0, half, (half * 2) - 1), bits);
+                break;
+            case HID_FIELD_DIGITAL_SIGNED:
+                hid_pad_put_bits(rep, &pos, hid_pad_axis_digital(state->axis[axis++], -half, 0, half - 1), bits);
+                break;
+            default:
+                hid_pad_put_bits(rep, &pos, hid_pad_axis_unsigned(state->axis[axis++], bits), bits);
+                break;
+        }
+    }
+
+    return dev->report_len;
+}
+
+static int
+hid_pad_control(usb_dev_t *usb, const uint8_t *setup, uint8_t *data)
+{
+    hid_pad_t *dev    = (hid_pad_t *) usb->priv;
+    uint16_t   wvalue = setup[2] | (setup[3] << 8);
+    uint16_t   windex = setup[4] | (setup[5] << 8);
+
+    /* Every request here is addressed to interface 0, the only one. */
+    if (windex != 0)
+        return USB_DATA_STALL;
+
+    /* GET_DESCRIPTOR for a HID class descriptor, addressed to the interface
+       (HID 1.11 s7.1.1, p. 49 / PDF 59). There is one HID and one Report
+       descriptor, so any index but 0 STALLs. The HID descriptor is the copy
+       inside the configuration descriptor, at offset 18. */
+    if ((setup[0] == 0x81) && (setup[1] == 0x06)) {
+        if ((wvalue & 0xff) != 0)
+            return USB_DATA_STALL;
+        switch (wvalue >> 8) {
+            case 0x21:
+                memcpy(data, &dev->cfg_desc[18], 9);
+                return 9;
+            case 0x22:
+                memcpy(data, dev->report_desc, dev->report_desc_len);
+                return dev->report_desc_len;
+            default:
+                return USB_DATA_STALL;
+        }
+    }
+
+    /* GET_PROTOCOL and SET_PROTOCOL are for boot-subclass devices only (HID
+       1.11 s7.2.5-7.2.6, p. 54 / PDF 64), so they STALL here. */
+    if (setup[0] == 0xa1) {
+        switch (setup[1]) {
+            case HID_GET_REPORT:
+                /* wValue is report type (high) and report ID (low), and the
+                   only report is Input, type 1 (HID 1.11 s7.2.1, p. 51 / PDF 61). */
+                if (wvalue != (0x0100 | dev->model->report_id))
+                    return USB_DATA_STALL;
+                return hid_pad_report(dev, data);
+            case HID_GET_IDLE:
+                /* ID 0 is every report, and there is only the one
+                   (HID 1.11 s7.2.3, p. 52 / PDF 62). */
+                if (((wvalue & 0xff) != 0) && ((wvalue & 0xff) != dev->model->report_id))
+                    return USB_DATA_STALL;
+                data[0] = dev->idle.rate;
+                return 1;
+            default:
+                return USB_DATA_STALL;
+        }
+    }
+
+    if (setup[0] == 0x21) {
+        switch (setup[1]) {
+            case HID_SET_IDLE:
+                /* As for GET_IDLE; the high byte is the duration
+                   (HID 1.11 s7.2.4, p. 52-53 / PDF 62-63). */
+                if (((wvalue & 0xff) != 0) && ((wvalue & 0xff) != dev->model->report_id))
+                    return USB_DATA_STALL;
+                hid_idle_set(&dev->idle, wvalue >> 8);
+                return 0;
+            default:
+                /* SET_REPORT included: the pad has no Output or Feature report. */
+                return USB_DATA_STALL;
+        }
+    }
+
+    return USB_DATA_STALL;
+}
+
+/* Interrupt IN: a report when the state changed, when none was sent yet in
+   this configuration, or when the idle period has run out, otherwise NAK
+   (HID 1.11 s7.2.4, p. 53 / PDF 63). */
+static int
+hid_pad_data_in(usb_dev_t *usb, UNUSED(int ep), uint8_t *buf, UNUSED(int maxlen))
+{
+    hid_pad_t *dev = (hid_pad_t *) usb->priv;
+    uint8_t    rep[HID_PAD_REPORT_MAX];
+    int        len = hid_pad_report(dev, rep);
+
+    if (!dev->sent_valid || memcmp(rep, dev->sent, len) || hid_idle_due(&dev->idle)) {
+        memcpy(dev->sent, rep, len);
+        dev->sent_valid = 1;
+        memcpy(buf, rep, len);
+        hid_idle_reported(&dev->idle);
+        return len;
+    }
+
+    return USB_DATA_NAK;
+}
+
+static void
+hid_pad_configured(usb_dev_t *usb, UNUSED(int config))
+{
+    hid_pad_t *dev = (hid_pad_t *) usb->priv;
+
+    dev->sent_valid = 0;
+}
+
+static void
+hid_pad_reset(usb_dev_t *usb)
+{
+    hid_pad_t *dev = (hid_pad_t *) usb->priv;
+
+    /* The recommended default idle rate for joysticks is infinite, rate 0
+       (HID 1.11 s7.2.4, p. 53 / PDF 63). */
+    dev->idle.rate    = 0;
+    dev->idle.pending = 0;
+    dev->sent_valid   = 0;
+}
+
+static const usb_dev_ops_t hid_pad_ops = {
+    .control    = hid_pad_control,
+    .data_in    = hid_pad_data_in,
+    .data_out   = NULL,
+    .reset      = hid_pad_reset,
+    .configured = hid_pad_configured
+};
+
+static void *
+hid_pad_init(const device_t *info)
+{
+    hid_pad_t *dev = (hid_pad_t *) calloc(1, sizeof(hid_pad_t));
+
+    dev->model = &hid_pad_models[info->local >> 8];
+    dev->slot  = info->local & 0xff;
+    hid_pad_build_descs(dev);
+
+    dev->usb.name      = info->name;
+    dev->usb.low_speed = dev->model->low_speed;
+    dev->usb.dev_desc  = dev->dev_desc;
+    dev->usb.cfg_desc  = dev->cfg_desc;
+    dev->usb.cfg_len   = HID_PAD_CFG_LEN;
+    dev->usb.strings   = dev->strings;
+    dev->usb.n_strings = 2;
+    dev->usb.ops       = &hid_pad_ops;
+    dev->usb.priv      = dev;
+    usb_dev_init(&dev->usb);
+    hid_pad_reset(&dev->usb);
+
+    usb_dev_add(&dev->usb, info);
+
+    return dev;
+}
+
+static void
+hid_pad_close(void *priv)
+{
+    hid_pad_t *dev = (hid_pad_t *) priv;
+
+    usb_dev_remove(&dev->usb);
+    free(dev);
+}
+
+/* Each pad has two devices, so that a second pad gets its own hot-plug slot.
+   Only one joystick type is in use at a time, so all models share the slots. */
+#define HID_PAD_DEVICES(var, model, pad_name)                  \
+    const device_t var##_device = {                            \
+        .name          = pad_name,                             \
+        .internal_name = "usb_gamepad",                        \
+        .flags         = DEVICE_USB,                           \
+        .local         = HID_PAD_LOCAL(model, 0),              \
+        .init          = hid_pad_init,                         \
+        .close         = hid_pad_close,                        \
+        .reset         = NULL,                                 \
+        .available     = NULL,                                 \
+        .speed_changed = NULL,                                 \
+        .force_redraw  = NULL,                                 \
+        .config        = NULL                                  \
+    };                                                         \
+    const device_t var##_2_device = {                          \
+        .name          = pad_name " (second pad)",             \
+        .internal_name = "usb_gamepad_2",                      \
+        .flags         = DEVICE_USB,                           \
+        .local         = HID_PAD_LOCAL(model, 1),              \
+        .init          = hid_pad_init,                         \
+        .close         = hid_pad_close,                        \
+        .reset         = NULL,                                 \
+        .available     = NULL,                                 \
+        .speed_changed = NULL,                                 \
+        .force_redraw  = NULL,                                 \
+        .config        = NULL                                  \
+    }
+
+HID_PAD_DEVICES(gamepad_cobra2_usb, HID_PAD_COBRA2, "Creative USB Game Pad II");
+HID_PAD_DEVICES(gamepad_usb, HID_PAD_GAMEPAD, "USB Gamepad");
+HID_PAD_DEVICES(gamepad_usb_6axis, HID_PAD_6AXIS, "USB Gamepad (6-axis)");
+HID_PAD_DEVICES(gamepad_sidewinder_pad, HID_PAD_SIDEWINDER_PAD, "SideWinder Game Pad USB version 1.0");
+HID_PAD_DEVICES(gamepad_sidewinder_precision_pro, HID_PAD_SIDEWINDER_PRECISION_PRO, "Microsoft SideWinder Precision Pro (USB)");
+HID_PAD_DEVICES(gamepad_sidewinder_freestyle_pro, HID_PAD_SIDEWINDER_FREESTYLE_PRO, "Microsoft SideWinder Freestyle Pro (USB)");
+HID_PAD_DEVICES(gamepad_tm_rage3d, HID_PAD_TM_RAGE3D, "ThrustMaster Rage 3D USB Game Pad");
+HID_PAD_DEVICES(gamepad_tm_top_gun, HID_PAD_TM_TOP_GUN, "ThrustMaster Top Gun USB Joystick");
+HID_PAD_DEVICES(gamepad_tm_top_gun_rev2, HID_PAD_TM_TOP_GUN_REV2, "ThrustMaster Top Gun USB Joystick (rev2)");
+HID_PAD_DEVICES(gamepad_nec_pk_gp201, HID_PAD_NEC_PK_GP201, "NEC PK-GP201 PlayStick");
+HID_PAD_DEVICES(gamepad_nec_pk_gp301, HID_PAD_NEC_PK_GP301, "NEC PK-GP301 Driving Wheel");
+HID_PAD_DEVICES(gamepad_logitech_wingman_extreme, HID_PAD_LOGITECH_WINGMAN_EXTREME, "Logitech USB WingMan Extreme Joystick");
+HID_PAD_DEVICES(gamepad_logitech_wingman_extreme_throttle, HID_PAD_LOGITECH_WINGMAN_EXTREME_THROTTLE, "Logitech USB WingMan Extreme Joystick with Throttle");
+HID_PAD_DEVICES(gamepad_genius_joystick, HID_PAD_GENIUS_JOYSTICK, "Genius USB Joystick");
+HID_PAD_DEVICES(gamepad_genius_gamepad, HID_PAD_GENIUS_GAMEPAD, "Genius USB Game Pad");
+HID_PAD_DEVICES(gamepad_guillemot_jet_leader, HID_PAD_GUILLEMOT_JET_LEADER, "Guillemot Jet Leader USB Joystick");
+HID_PAD_DEVICES(gamepad_logitech_wingman_formula_yellow, HID_PAD_LOGITECH_WINGMAN_FORMULA_YELLOW, "Logitech WingMan Formula (Yellow)(USB)");
+HID_PAD_DEVICES(gamepad_logitech_wingman_extreme_digital_3d, HID_PAD_LOGITECH_WINGMAN_EXTREME_DIGITAL_3D, "Logitech WingMan Extreme Digital 3D (USB)");
+HID_PAD_DEVICES(gamepad_logitech_wingman_gamepad_extreme, HID_PAD_LOGITECH_WINGMAN_GAMEPAD_EXTREME, "Logitech WingMan Gamepad Extreme (USB)");
+HID_PAD_DEVICES(gamepad_logitech_wingman_gamepad, HID_PAD_LOGITECH_WINGMAN_GAMEPAD, "Logitech WingMan Gamepad (USB)");
+HID_PAD_DEVICES(gamepad_usb_2axis_8button, HID_PAD_USB_2AXIS_8BUTTON, "USB gamepad (2-axis, 8-button)");
+HID_PAD_DEVICES(gamepad_usb_3axis_8button, HID_PAD_USB_3AXIS_8BUTTON, "USB gamepad (3-axis, 8-button)");
+HID_PAD_DEVICES(gamepad_usb_4axis_8button, HID_PAD_USB_4AXIS_8BUTTON, "USB gamepad (4-axis, 8-button)");
+HID_PAD_DEVICES(gamepad_usb_joystick_2axis_8button, HID_PAD_USB_JOYSTICK_2AXIS_8BUTTON, "USB joystick (2-axis, 8-button)");
+HID_PAD_DEVICES(gamepad_usb_joystick_3axis_8button, HID_PAD_USB_JOYSTICK_3AXIS_8BUTTON, "USB joystick (3-axis, 8-button)");
+HID_PAD_DEVICES(gamepad_usb_joystick_4axis_8button, HID_PAD_USB_JOYSTICK_4AXIS_8BUTTON, "USB joystick (4-axis, 8-button)");

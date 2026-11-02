@@ -110,6 +110,16 @@ static const struct {
     { &joystick_3button_gamepad                    },
     { &joystick_4button_gamepad                    },
     { &joystick_6button_gamepad                    },
+#if 0
+    { &joystick_usb_gamepad                             },
+    { &joystick_usb_gamepad_6axis                       },
+    { &joystick_usb_gamepad_2axis_8button               },
+    { &joystick_usb_gamepad_3axis_8button               },
+    { &joystick_usb_gamepad_4axis_8button               },
+    { &joystick_usb_joystick_2axis_8button              },
+    { &joystick_usb_joystick_3axis_8button              },
+    { &joystick_usb_joystick_4axis_8button              },
+#endif
     { &joystick_gravis_gamepad                     },
     { &joystick_2button_flight_yoke                },
     { &joystick_3button_flight_yoke                },
@@ -152,6 +162,26 @@ static const struct {
     { &joystick_tm_formula_t1t2wa                  },
     { &joystick_creative_gamepad                   },
     { &joystick_creative_cobra                     },
+#if 0
+    { &joystick_creative_cobra2_usb                     },
+    { &joystick_sidewinder_pad_usb                      },
+    { &joystick_sidewinder_precision_pro_usb            },
+    { &joystick_sidewinder_freestyle_pro_usb            },
+    { &joystick_tm_rage3d_usb                           },
+    { &joystick_tm_top_gun_usb                          },
+    { &joystick_tm_top_gun_rev2_usb                     },
+    { &joystick_nec_pk_gp201_usb                        },
+    { &joystick_nec_pk_gp301_usb                        },
+    { &joystick_logitech_wingman_extreme_usb            },
+    { &joystick_logitech_wingman_extreme_throttle_usb   },
+    { &joystick_genius_joystick_usb                     },
+    { &joystick_genius_gamepad_usb                      },
+    { &joystick_guillemot_jet_leader_usb                },
+    { &joystick_logitech_wingman_formula_yellow_usb     },
+    { &joystick_logitech_wingman_extreme_digital_3d_usb },
+    { &joystick_logitech_wingman_gamepad_extreme_usb    },
+    { &joystick_logitech_wingman_gamepad_usb            },
+#endif
     { &joystick_gravis_gamepad_pro                 },
     { &joystick_gravis_gamepad_pro_rudder          },
     { &joystick_gravis_blackhawk_digital           },
@@ -284,6 +314,12 @@ joystick_get_pov_name(int js, int id)
     return joysticks[js].joystick->pov_names[id];
 }
 
+const device_t *
+joystick_get_usb_device(int js)
+{
+    return joysticks[js].joystick->usb_device[0];
+}
+
 static void
 gameport_time(joystick_instance_t *joystick, int nr, int axis)
 {
@@ -367,8 +403,15 @@ timer_over(void *priv)
 void
 gameport_update_joystick_type(uint8_t gp)
 {
-    /* Add a standalone game port if a joystick is enabled but no other game ports exist. */
-    if (standalone_gameport_type)
+    const joystick_t *intf = joysticks[joystick_type[gp]].joystick;
+
+    /* Add a standalone game port if a joystick is enabled but no other game ports exist.
+       A USB pad needs no port, only a device for each pad that is mapped. */
+    if (intf->usb_device[0] != NULL) {
+        for (int js = 0; js < intf->max_joysticks; js++)
+            if (JOYSTICK_PRESENT(gp, js))
+                device_add(intf->usb_device[js]);
+    } else if (standalone_gameport_type)
         gameport_add(standalone_gameport_type);
 
     /* Reset the joystick interface. */
