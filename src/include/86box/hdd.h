@@ -325,6 +325,7 @@ extern int      hdd_image_sasi_write(uint8_t id, uint32_t lba, uint32_t count, u
 extern void     hdd_image_unload(uint8_t id, int fn_preserve);
 extern void     hdd_image_close(uint8_t id);
 extern void     hdd_image_sync(uint8_t id);
+extern int      hdd_image_flush(uint8_t id);
 extern void     hdd_image_sync_all(void);
 extern void     hdd_image_calc_chs(uint32_t *c, uint32_t *h, uint32_t *s, uint32_t size);
 extern int      hdd_image_header_is_sane(uint8_t type, uint32_t base, uint32_t sector_size, uint32_t cylinders, uint32_t heads, uint32_t spt, uint64_t file_size);
