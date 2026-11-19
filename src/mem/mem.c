@@ -1220,6 +1220,11 @@ mmu_walk_denied(uint64_t f, int rw, int user, int wp)
     return rw && !(f & 2) && !(cpl_override & cpl_override_wp_exempt) && (user || wp);
 }
 
+/* With PSE-36 (36-bit physical addresses), bits 16:13 of a 4 MiB PDE hold
+   address bits 35:32 and bits 21:17 are reserved: setting one gives #PF
+   with the RSVD error code bit. */
+#define PSE36_PDE_RSVD 0x003e0000
+
 static __inline uint64_t
 mmutranslatereal_normal(uint32_t addr, int rw)
 {
@@ -1243,6 +1248,12 @@ mmutranslatereal_normal(uint32_t addr, int rw)
 
     if ((temp & 0x80) && (cr4 & CR4_PSE)) {
         /*4MB page*/
+        if ((temp & PSE36_PDE_RSVD) && (cpu_features & CPU_FEATURE_PSE36)) {
+            uint64_t fault = mmu_walk_fault(addr, rw, 1);
+
+            abrt_error |= 8;
+            return fault;
+        }
         if (mmu_walk_denied(temp, rw, user, wp))
             return mmu_walk_fault(addr, rw, 1);
 
@@ -1390,6 +1401,8 @@ mmutranslate_noabrt_normal(uint32_t addr, int rw)
 
     if ((temp & 0x80) && (cr4 & CR4_PSE)) {
         /*4MB page*/
+        if ((temp & PSE36_PDE_RSVD) && (cpu_features & CPU_FEATURE_PSE36))
+            return 0xffffffffffffffffULL;
         if (((CPL == 3) && !(temp & 4) && !cpl_override) || (rw && !cpl_override && !(temp & 2) && ((CPL == 3) || (cr0 & WP_FLAG))))
             return 0xffffffffffffffffULL;
 
