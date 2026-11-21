@@ -9,6 +9,7 @@ rtmidi
 vulkan-headers
 MoltenVK
 qt64-qtbase
+qt64-qtimageformats
 qt64-qttools
 qt64-qttranslations
 wget

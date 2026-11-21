@@ -719,6 +719,15 @@ then
 				continue
 			fi
 
+			# Check for build conflicts with other active ports.
+			stuck_dep=$(grep " cannot be built while " macports.log | grep -v " another version of " | sed -e 's/.* cannot be built while \([^ ]*\) is active.*/\1/' | head -n 1)
+			if [ -n "$stuck_dep" ]
+			then
+				# Deactivate the conflicting port and try again.
+				sudo "$macports/bin/port" -f deactivate "$stuck_dep"
+				continue
+			fi
+
 			stuck_dep=$(grep " Please deactivate this port first, or " macports.log | cut -d" " -f5 | tr -d :)
 			if [ -n "$stuck_dep" ]
 			then
