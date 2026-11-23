@@ -563,10 +563,13 @@ void rdv86_debug_request_profile(void) {
 static void rdv86_debug_poll(rdv86 *d) {
     const unsigned options = rdv86_debug_get_options();
     if (options != d->debug_options_seen) {
+        const unsigned changed = options ^ d->debug_options_seen;
         d->debug_options_seen = options;
-        rdv_board_jit_configure(&d->board, options & RDV86_DEBUG_INTERPRET,
-                                options & RDV86_DEBUG_CHAIN, options & RDV86_DEBUG_LOOPS,
-                                options & RDV86_DEBUG_FOLD, options >> RDV86_DEBUG_SHIFT);
+        d->board.software_graphics.multipass_depth_tolerance = (options & RDV86_DEBUG_MULTIPASS_Z) != 0;
+        if (changed & ~RDV86_DEBUG_MULTIPASS_Z)
+            rdv_board_jit_configure(&d->board, options & RDV86_DEBUG_INTERPRET,
+                                    options & RDV86_DEBUG_CHAIN, options & RDV86_DEBUG_LOOPS,
+                                    options & RDV86_DEBUG_FOLD, options >> RDV86_DEBUG_SHIFT);
     }
 
     const unsigned request = atomic_load_explicit(&debug_profile_request, memory_order_relaxed);
@@ -1622,6 +1625,10 @@ static void *rdv86_init(const device_t *info) {
             RDV_OK)
             pclog("RDV2X: experimental perspective math configuration rejected\n");
     }
+#ifdef RDV2X_DEBUG_MENU
+    if (device_get_config_int("experimental_multipass_z_tolerance"))
+        atomic_fetch_or_explicit(&debug_options, RDV86_DEBUG_MULTIPASS_Z, memory_order_relaxed);
+#endif
     d->board.native_changed_user = d;
     d->board.software_graphics.fill_bytes_per_clock =
         8u * d->engine_clock.memory_ratio_num / d->engine_clock.memory_ratio_den;
@@ -1834,6 +1841,12 @@ static const device_config_t rdv86_v2200_config[] = {
      .description = "Experimental mathematical perspective correction (not hardware-exact)",
      .type = CONFIG_BINARY,
      .default_int = 0},
+#ifdef RDV2X_DEBUG_MENU
+    {.name = "experimental_multipass_z_tolerance",
+     .description = "Allow one depth step in read-only multiplicative passes",
+     .type = CONFIG_BINARY,
+     .default_int = 0},
+#endif
     {.name = "", .description = "", .type = CONFIG_END}};
 const device_t verite_v2200_research_device = {.name = "Rendition Verite V2200 (experimental)",
                                                .internal_name = "rdv2x_v2200_experimental",

@@ -16,12 +16,14 @@ void rdv_software_graphics_reset(rdv_software_graphics *e) {
     bool sgram = e->sgram;
     unsigned fill_bytes_per_clock = e->fill_bytes_per_clock;
     rdv_perspective_profile perspective_profile = e->perspective_profile;
+    const bool multipass_depth_tolerance = e->multipass_depth_tolerance;
     memset(e, 0, sizeof(*e));
     e->risc = r;
     e->pixel_state = pixels;
     e->sgram = sgram;
     e->fill_bytes_per_clock = fill_bytes_per_clock;
     e->perspective_profile = perspective_profile;
+    e->multipass_depth_tolerance = multipass_depth_tolerance;
 }
 void rdv_software_graphics_apply_hardware_defaults(rdv_software_graphics *e) {
     if (!e)

@@ -9,7 +9,7 @@
 #include "rdv2x/seed_rom.h"
 #include <limits.h>
 
-enum { RDV_Q_FRACTION_BITS = 24, RDV_SEED_Q31_SCALE_OFFSET = 6 };
+enum { RDV_Q_FRACTION_BITS = 24 };
 
 static bool perspective_result_pow2(int64_t numerator, unsigned shift, uint32_t *result) {
     int64_t quotient;
@@ -67,7 +67,8 @@ bool rdv_software_perspective_correct(rdv_software_graphics *e, uint32_t q, uint
     rdv_seed_origin origin;
     rdv_perspective_profile profile;
     int64_t u_numerator, v_numerator;
-    uint32_t index, scale;
+    uint32_t reciprocal;
+    unsigned shift;
     uint32_t corrected_u, corrected_v;
 
     if (!e || !e->risc || !u || !v)
@@ -97,35 +98,17 @@ bool rdv_software_perspective_correct(rdv_software_graphics *e, uint32_t q, uint
         return false;
     if (profile == RDV_PERSPECTIVE_SEED_ROM && origin == RDV_SEED_PATENT_CANDIDATE)
         return false;
-    {
-#if defined(__GNUC__) || defined(__clang__)
-        scale = 32u - (uint32_t)__builtin_clz(q);
-#else
-        uint32_t tmp = q;
-        scale = 0u;
-        while (tmp) {
-            ++scale;
-            tmp >>= 1u;
-        }
-#endif
-        index = (q << (32u - scale)) >> 19u;
-    }
-    if (scale == 0u || index < 4096u || index >= RDV_SEED_ROM_WORDS || table[index] == 0u)
+    reciprocal = rdv_software_perspective_reciprocal(
+        q, table, origin == RDV_SEED_PATENT_CANDIDATE, &shift);
+    if (reciprocal == 0u)
         return false;
 
-    /* Research interpretation: each word is a left-aligned Q31 reciprocal of
-     * the normalized 32-bit mantissa. With q in 0.24 (including q = 1.0 =
-     * 0x01000000 where scale = 25), dividing UQ*word by 2^(scale+6) returns
-     * 16.16 U. */
-    u_numerator = (int64_t)(int32_t)uq * (int64_t)table[index];
-    v_numerator = (int64_t)(int32_t)vq * (int64_t)table[index];
-    {
-        const unsigned shift = scale + RDV_SEED_Q31_SCALE_OFFSET;
-        if (!perspective_result_pow2(u_numerator, shift, &corrected_u) ||
-            !perspective_result_pow2(v_numerator, shift, &corrected_v))
-            return false;
-        *u = corrected_u;
-        *v = corrected_v;
-        return true;
-    }
+    u_numerator = (int64_t)(int32_t)uq * (int64_t)reciprocal;
+    v_numerator = (int64_t)(int32_t)vq * (int64_t)reciprocal;
+    if (!perspective_result_pow2(u_numerator, shift, &corrected_u) ||
+        !perspective_result_pow2(v_numerator, shift, &corrected_v))
+        return false;
+    *u = corrected_u;
+    *v = corrected_v;
+    return true;
 }

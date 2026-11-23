@@ -89,7 +89,7 @@ static void recalculate(rdv_native_crtc *c) {
     fifo = (c->ctl & (1u << 23)) ? 256u : ((c->ctl & 16u) ? 128u : 64u);
     screen_bytes = width * (bpp ? bpp : 1u);
     rem = screen_bytes % fifo;
-    subtract = rem + (((c->frame_a & 7u) != 0u || rem != 0u) ? 0u : fifo);
+    subtract = rem + (((c->scanout_base_a & 7u) != 0u || rem != 0u) ? 0u : fifo);
     pitch = (uint64_t)(c->offset & 0xffffu) + screen_bytes;
 
     c->width = width;
@@ -115,6 +115,15 @@ static void recalculate(rdv_native_crtc *c) {
     c->framebuffer_valid = pitch >= subtract && c->pitch >= screen_bytes && c->pitch <= 65536u;
     if (c->line >= c->total_lines)
         c->line = 0u;
+}
+
+static void latch_scanout_base(rdv_native_crtc *c) {
+    const bool alignment_changed = ((c->scanout_base_a ^ c->frame_a) & 7u) != 0u;
+    c->scanout_base_a = c->frame_a;
+    c->scanout_base_b = c->frame_b;
+    c->frame_pending = false;
+    if (alignment_changed)
+        recalculate(c);
 }
 
 void rdv_native_crtc_init(rdv_native_crtc *c) {
@@ -196,14 +205,17 @@ bool rdv_native_crtc_write(rdv_native_crtc *c, unsigned off, unsigned width, uin
         c->ctl &= ~(1u << 14);
         if (!in_vblank)
             c->ctl &= ~(1u << 18);
-        c->frame_latched = true;
-        recalculate(c);
+        c->frame_pending = true;
+        if (in_vblank || !rdv_native_crtc_active(c, 0u))
+            latch_scanout_base(c);
     } else if (reg == 0x84u || reg == 0x98u || reg == 0xc0u) {
         if (reg == 0x84u && ((*target ^ previous) & ~0x000000e0u) == 0u)
             return true; /* DDC GPIO bit toggling does not alter CRTC timings. */
         if (reg == 0xc0u && (c->pclk & (1u << 23)) && !(previous & (1u << 23)))
             c->pll_settle_us = 200.0; /* documented software settle interval */
         recalculate(c);
+        if (c->frame_pending && !rdv_native_crtc_active(c, 0u))
+            latch_scanout_base(c);
     }
     return true;
 }
@@ -284,17 +296,16 @@ void rdv_native_crtc_advance_line(rdv_native_crtc *c) {
         return;
     ++c->line;
     if (c->line == c->height) {
-        /* §5.14 p46: FrameSwitched is set during vertical blank. */
+        /* §5.14: the display switches buffers during vertical blank.
+         * Keep the selected base constant through all visible scanlines. */
+        if (c->frame_pending)
+            latch_scanout_base(c);
         c->ctl |= (1u << 18);
     }
     if (c->line >= c->total_lines) {
         c->line = 0u;
         ++c->completed_frames;
         c->ctl |= (1u << 14);
-        if (c->frame_latched) {
-            c->ctl |= (1u << 18);
-            c->frame_latched = false;
-        }
         if (c->ctl & ((1u << 13) | (1u << 19))) {
             c->even_frame = !c->even_frame;
             if (c->even_frame)
@@ -340,7 +351,8 @@ uint32_t rdv_native_crtc_output_y(const rdv_native_crtc *c, uint32_t field_y) {
 uint32_t rdv_native_crtc_active_frame_base(const rdv_native_crtc *c) {
     if (!c)
         return 0u;
-    return ((c->ctl & ((1u << 13) | (1u << 19))) && !c->even_frame) ? c->frame_b : c->frame_a;
+    return ((c->ctl & ((1u << 13) | (1u << 19))) && !c->even_frame) ?
+               c->scanout_base_b : c->scanout_base_a;
 }
 
 static uint8_t expand5(unsigned x) {

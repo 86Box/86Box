@@ -84,9 +84,20 @@ static void test_retrace_and_framebits(void) {
     assert(rdv_native_crtc_write(&c, 0x84, 4, 0x1c02u));
     for (unsigned y = 0; y < 480u; ++y) {
         assert(rdv_native_crtc_vga_status(&c) == 0u);
+        if (y == 240u) {
+            /* A page flip changes register readback immediately. Every line of
+             * this frame must still be fetched from the old buffer. */
+            assert(rdv_native_crtc_write(&c, 0x94, 4, 0x3000u));
+            assert(rdv_native_crtc_read(&c, 0x94, 4, &v) && v == 0x3000u);
+        }
+        assert(rdv_native_crtc_active_frame_base(&c) == 0x1000u);
         rdv_native_crtc_advance_line(&c);
     }
     assert((rdv_native_crtc_vga_status(&c) & 1u) != 0u);
+    assert(rdv_native_crtc_active_frame_base(&c) == 0x3000u);
+    assert(rdv_native_crtc_read(&c, 0x80, 4, &v) && (v & (1u << 18)) != 0u);
+    assert(rdv_native_crtc_write(&c, 0x94, 4, 0x4000u));
+    assert(rdv_native_crtc_active_frame_base(&c) == 0x4000u);
     assert(rdv_native_crtc_read(&c, 0x80, 4, &v) && (v & (1u << 18)) != 0u);
     for (unsigned y = 480u; y < 490u; ++y)
         rdv_native_crtc_advance_line(&c);

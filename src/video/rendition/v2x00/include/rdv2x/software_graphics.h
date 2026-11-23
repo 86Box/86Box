@@ -53,6 +53,8 @@ typedef struct rdv_software_graphics {
     uint32_t full_mask, local_mask;
     uint8_t src_fmt, src_func, dst_fmt, zmode, rop_mode;
     bool draw_iterates_color;
+    /* Optional compatibility setting for read-only multiplicative depth passes. */
+    bool multipass_depth_tolerance;
     bool local_pow2, early_z_safe, need_dst_base, read_dst_base;
     bool pat_en, zwrite, blend_en, fog_en, alpha_test_en, dither_en, yuv_en, spec_en, persp_en;
     bool chroma_en, src_filter, u_clamp, v_clamp, swap_uv, src_bgr, dst_bgr, src_nopad, dst_nopad;

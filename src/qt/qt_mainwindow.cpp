@@ -268,13 +268,25 @@ MainWindow::MainWindow(QWidget *parent)
                 });
         form.addRow(&actions);
         if (dialog.exec() == QDialog::Accepted) {
-            unsigned updated = static_cast<unsigned>(blockLimit.value()) << RDV86_DEBUG_SHIFT;
+            unsigned updated = rdv86_debug_get_options() & RDV86_DEBUG_MULTIPASS_Z;
+            updated |= static_cast<unsigned>(blockLimit.value()) << RDV86_DEBUG_SHIFT;
             if (interpret.isChecked()) updated |= RDV86_DEBUG_INTERPRET;
             if (chaining.isChecked()) updated |= RDV86_DEBUG_CHAIN;
             if (loops.isChecked()) updated |= RDV86_DEBUG_LOOPS;
             if (fold.isChecked()) updated |= RDV86_DEBUG_FOLD;
             rdv86_debug_set_options(updated);
         }
+    });
+    auto *veriteDepth = veriteDebugMenu->addAction(tr("Allow one depth step in multipass blending"));
+    veriteDepth->setCheckable(true);
+    connect(veriteDebugMenu, &QMenu::aboutToShow, this, [veriteDepth] {
+        veriteDepth->setChecked((rdv86_debug_get_options() & RDV86_DEBUG_MULTIPASS_Z) != 0);
+    });
+    connect(veriteDepth, &QAction::triggered, this, [](bool enabled) {
+        unsigned options = rdv86_debug_get_options() & ~RDV86_DEBUG_MULTIPASS_Z;
+        if (enabled)
+            options |= RDV86_DEBUG_MULTIPASS_Z;
+        rdv86_debug_set_options(options);
     });
     auto *veriteProfile = veriteDebugMenu->addAction(tr("Log Dynarec Statistics"));
     connect(veriteProfile, &QAction::triggered, this, &rdv86_debug_request_profile);

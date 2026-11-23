@@ -293,21 +293,10 @@ static inline bool fast_perspective(rdv_software_graphics *e, uint32_t q, uint32
         }
         if (table && count == RDV_SEED_ROM_WORDS &&
             !(profile == RDV_PERSPECTIVE_SEED_ROM && origin == RDV_SEED_PATENT_CANDIDATE)) {
-            uint32_t scale, index, recip;
-#if defined(__GNUC__) || defined(__clang__)
-            scale = 32u - (uint32_t)__builtin_clz(q);
-#else
-            uint32_t tmp = q;
-            scale = 0u;
-            while (tmp) {
-                ++scale;
-                tmp >>= 1u;
-            }
-#endif
-            index = (q << (32u - scale)) >> 19u;
-            recip = table[index];
+            unsigned shift;
+            const uint32_t recip = rdv_software_perspective_reciprocal(
+                q, table, origin == RDV_SEED_PATENT_CANDIDATE, &shift);
             if (recip != 0u) {
-                const unsigned shift = scale + 6u;
                 int64_t un = (int64_t)(int32_t)uq * (int64_t)recip;
                 int64_t vn = (int64_t)(int32_t)vq * (int64_t)recip;
                 int64_t uq_res = un >= 0 ? (un >> shift) : -((-un) >> shift);
@@ -626,6 +615,8 @@ static inline bool z_compare(unsigned zmode, uint32_t new_z, uint32_t old_z) {
         return new_z == old_z;
     case 3u:
         return new_z <= old_z;
+    case RDV_Z_LEQUAL_PLUS_ONE:
+        return new_z <= old_z + 1u;
     case 4u:
         return new_z > old_z;
     case 5u:
@@ -971,26 +962,6 @@ static inline uint32_t blend_pixel_fast(uint32_t color, uint32_t destination_col
     }
 }
 
-static inline void fast_persp_recip(uint32_t q, const uint32_t *seed_table, uint32_t *recip_out,
-                                    unsigned *shift_out) {
-    if (q == 0u) {
-        *recip_out = 0u;
-        *shift_out = 0u;
-        return;
-    }
-#if defined(__GNUC__) || defined(__clang__)
-    const uint32_t scale = 32u - (uint32_t)__builtin_clz(q);
-#else
-    uint32_t tmp = q, scale = 0u;
-    while (tmp) {
-        ++scale;
-        tmp >>= 1u;
-    }
-#endif
-    *recip_out = seed_table[(q << (32u - scale)) >> 19u];
-    *shift_out = scale + 6u;
-}
-
 static inline void fast_persp_mul(uint32_t u, uint32_t v, uint32_t recip, unsigned shift,
                                   uint32_t *tu, uint32_t *tv) {
     int64_t un = (int64_t)(int32_t)u * (int64_t)recip;
@@ -1054,6 +1025,7 @@ rdv_result rdv_software_pixel_span_fast(rdv_software_graphics *e, rdv_span_args 
     const uint32_t base_color = a->base_color;
     const uint32_t fog_color = s[21];
     const uint32_t *seed_table = e->active_seed_rom;
+    const bool refine_candidate = e->active_seed_origin == RDV_SEED_PATENT_CANDIDATE;
     const int32_t x_step = a->x_step;
     int32_t x = a->x;
     uint32_t z = a->z, q = a->q, u = a->u, v = a->v;
@@ -1132,7 +1104,8 @@ rdv_result rdv_software_pixel_span_fast(rdv_software_graphics *e, rdv_span_args 
     uint32_t const_recip = 0u;
     unsigned const_shift = 0u;
     if (const_q)
-        fast_persp_recip(q, seed_table, &const_recip, &const_shift);
+        const_recip = rdv_software_perspective_reciprocal(
+            q, seed_table, refine_candidate, &const_shift);
 
     /* Specialized hot path 1: RGB565 framebuffer + RGB565 textured (Point OR Bilinear,
      * Perspective OR Affine, Modulated OR Replace, opaque, no clamp/swap/bgr/nopad/fog). */
@@ -1170,9 +1143,9 @@ rdv_result rdv_software_pixel_span_fast(rdv_software_graphics *e, rdv_span_args 
                     } else if (const_q && const_recip != 0u) {
                         fast_persp_mul(u, v, const_recip, const_shift, &tu, &tv);
                     } else {
-                        uint32_t recip;
                         unsigned shift;
-                        fast_persp_recip(q, seed_table, &recip, &shift);
+                        const uint32_t recip = rdv_software_perspective_reciprocal(
+                            q, seed_table, refine_candidate, &shift);
                         if (recip != 0u)
                             fast_persp_mul(u, v, recip, shift, &tu, &tv);
                         else if (!rdv_software_perspective_correct(e, q, u, v, &tu, &tv))
@@ -1297,9 +1270,9 @@ rdv_result rdv_software_pixel_span_fast(rdv_software_graphics *e, rdv_span_args 
                     } else if (const_q && const_recip != 0u) {
                         fast_persp_mul(u, v, const_recip, const_shift, &tu, &tv);
                     } else {
-                        uint32_t recip;
                         unsigned shift;
-                        fast_persp_recip(q, seed_table, &recip, &shift);
+                        const uint32_t recip = rdv_software_perspective_reciprocal(
+                            q, seed_table, refine_candidate, &shift);
                         if (recip != 0u)
                             fast_persp_mul(u, v, recip, shift, &tu, &tv);
                         else if (!rdv_software_perspective_correct(e, q, u, v, &tu, &tv))
@@ -1456,9 +1429,9 @@ rdv_result rdv_software_pixel_span_fast(rdv_software_graphics *e, rdv_span_args 
                     } else if (const_q && const_recip != 0u) {
                         fast_persp_mul(u, v, const_recip, const_shift, &tu, &tv);
                     } else {
-                        uint32_t recip;
                         unsigned shift;
-                        fast_persp_recip(q, seed_table, &recip, &shift);
+                        const uint32_t recip = rdv_software_perspective_reciprocal(
+                            q, seed_table, refine_candidate, &shift);
                         if (recip != 0u)
                             fast_persp_mul(u, v, recip, shift, &tu, &tv);
                         else if (!rdv_software_perspective_correct(e, q, u, v, &tu, &tv))

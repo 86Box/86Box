@@ -5,6 +5,9 @@
 #define RDV_SOFTWARE_INTERNAL_H
 #include "rdv2x/software_graphics.h"
 #include "software_perspective.h"
+
+/* Internal comparison mode outside the guest's three-bit ZBufMode field. */
+enum { RDV_Z_LEQUAL_PLUS_ONE = 8 };
 rdv_result rdv_software_draw_submit(rdv_software_graphics *, const rdv_graphics_packet *,
                                     uint64_t *);
 rdv_result rdv_software_draw_tick(rdv_software_graphics *);

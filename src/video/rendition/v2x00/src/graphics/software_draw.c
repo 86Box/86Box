@@ -377,6 +377,16 @@ static rdv_result validate_pixel(rdv_software_graphics *e) {
         e->spec_en = (sm & 0x20000u) != 0u && e->packet.kind == RDV_IC_TRIANGLE;
         e->persp_en = (e->packet.kind == RDV_IC_TRIANGLE && (e->packet.drawctl & 0x20u)) ||
                       (e->packet.kind == RDV_IC_DRAW && !e->parallel && (e->packet.drawctl & 1u));
+        /* Successive passes may triangulate the same surface differently.
+         * The resulting depth gradients can straddle a 16-bit Z boundary.
+         * The opt-in workaround applies only to perspective textured triangles
+         * with the read-only DstColor × SrcColor blend and a LEQUAL comparison. */
+        if (e->multipass_depth_tolerance && e->packet.kind == RDV_IC_TRIANGLE &&
+            (e->packet.triangle_registers[32] & 0xeu) == 0u &&
+            (e->packet.drawctl & 0x30u) == 0x30u && e->src_func && e->blend_en &&
+            !e->zwrite && !e->dst_rd_disable && e->zmode == 3u &&
+            ((dm >> 4u) & 255u) == 0x60u)
+            e->zmode = RDV_Z_LEQUAL_PLUS_ONE;
         e->full_mask =
             e->bytes_per_pixel == 4u ? UINT32_MAX : (1u << (e->bytes_per_pixel * 8u)) - 1u;
         e->local_pow2 = e->risc && e->risc->memory && e->risc->memory->local && lb >= 16u &&

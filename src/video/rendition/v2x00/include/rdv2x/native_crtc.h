@@ -17,6 +17,7 @@ typedef struct rdv_native_crtc {
     uint32_t vert;
     uint32_t frame_b_pending, frame_b;
     uint32_t frame_a, offset;
+    uint32_t scanout_base_a, scanout_base_b;
     uint32_t test, pclk;
     uint32_t line, total_lines;
     unsigned hphase; /* 0 active, 1 front, 2 sync, 3 back */
@@ -27,7 +28,7 @@ typedef struct rdv_native_crtc {
     double pixel_clock_hz, line_us;
     double direct_pclk_hz, pll_settle_us;
     unsigned bytes_per_pixel;
-    bool timing_valid, framebuffer_valid, frame_latched, even_frame;
+    bool timing_valid, framebuffer_valid, frame_pending, even_frame;
     bool pll_estimated, pll_doubleclock_inferred;
     rdv_native_cursor cursor;
 } rdv_native_crtc;

@@ -550,6 +550,88 @@ static void texture_receive_state(void) {
     }
 }
 
+static void repeated_filtered_perspective_texture(void) {
+    uint32_t seed[RDV_SEED_ROM_WORDS];
+    for (unsigned fast = 0u; fast < 2u; ++fast) {
+        rdv_graphics_packet p = tri();
+        setup(12u);
+        if (fast)
+            px.permissive_hardware = true;
+        assert(rdv_risc_bind_seed_rom_candidate(&r, seed, RDV_SEED_ROM_WORDS, 15u) == RDV_OK);
+        assert(rdv_software_graphics_set_perspective_profile(&e, RDV_PERSPECTIVE_PATENT_CANDIDATE) ==
+               RDV_OK);
+        spr(0u, 16384u);
+        spr(1u, 0x9cu); /* Bilinear replace, ARGB8888. */
+        spr(2u, 0x0000000fu);
+        spr(3u, 0x3030u);
+        assert(rdv_memory_write(&mem, 16384u, 4u, 0xff000000u) == RDV_OK);
+        assert(rdv_memory_write(&mem, 16388u, 4u, 0xff800000u) == RDV_OK);
+        assert(rdv_memory_write(&mem, 16444u, 4u, 0xff000000u) == RDV_OK);
+
+        p.drawctl |= 0xe0u;
+        p.triangle_registers[3] = 0x01000000u; /* Q = 1. */
+        p.triangle_registers[12] = 0x1000c000u; /* 4096.75 wraps to 0.75. */
+        for (unsigned varying_q = 0u; varying_q < 2u; ++varying_q) {
+            p.triangle_registers[19] = varying_q ? 1024u : 0u;
+            if (fast) {
+                unsigned pixels = 0u;
+                assert(rdv_software_graphics_fast_triangle(&e, &p, &pixels) == RDV_OK);
+                assert(pixels != 0u);
+            } else {
+                run(&p);
+            }
+            assert(at(1u, 2u) == 0xff600000u);
+            assert(at(2u, 2u) == (varying_q ? 0xff400000u : 0xff600000u));
+        }
+    }
+}
+
+static void multipass_depth_tolerance(void) {
+    uint32_t seed[RDV_SEED_ROM_WORDS];
+    const uint32_t dst_mode = 0x8360cu; /* LEQUAL, no Z write, DstColor × SrcColor. */
+    const uint32_t clear_color = 0xff80c040u;
+    for (unsigned fast = 0u; fast < 2u; ++fast) {
+        rdv_graphics_packet p = tri();
+        setup(12u);
+        if (fast)
+            px.permissive_hardware = true;
+        assert(rdv_risc_bind_seed_rom_candidate(&r, seed, RDV_SEED_ROM_WORDS, 15u) == RDV_OK);
+        assert(rdv_software_graphics_set_perspective_profile(&e, RDV_PERSPECTIVE_PATENT_CANDIDATE) ==
+               RDV_OK);
+        spr(0u, 16384u);
+        spr(1u, 0x1cu);
+        spr(2u, 0u);
+        spr(3u, 0x303030u);
+        spr(16u, 8192u);
+        assert(rdv_memory_write(&mem, 16384u, 4u, 0xff0080ffu) == RDV_OK);
+
+        p.drawctl |= 0xf0u;
+        p.triangle_registers[2] = 101u << 11u;
+        p.triangle_registers[3] = 1u << 24u;
+        for (unsigned test = 0u; test < 4u; ++test) {
+            e.multipass_depth_tolerance = test != 0u;
+            spr(5u, test == 2u ? dst_mode | 0x10000u :
+                    test == 3u ? 0x300cu : dst_mode);
+            assert(rdv_memory_write(&mem, 4096u + 2u * 64u + 4u, 4u, clear_color) == RDV_OK);
+            assert(rdv_memory_write(&mem, 4096u + 2u * 64u + 8u, 4u, clear_color) == RDV_OK);
+            assert(rdv_memory_write(&mem, 8192u + 2u * 64u + 2u, 2u, 100u) == RDV_OK);
+            assert(rdv_memory_write(&mem, 8192u + 2u * 64u + 4u, 2u, 99u) == RDV_OK);
+            if (fast) {
+                unsigned pixels = 0u;
+                assert(rdv_software_graphics_fast_triangle(&e, &p, &pixels) == RDV_OK);
+                assert(pixels != 0u);
+            } else {
+                run(&p);
+            }
+            assert(at(1u, 2u) == (test == 1u ? 0xff006040u : clear_color));
+            assert(at(2u, 2u) == clear_color); /* A two-step difference still fails. */
+            uint32_t depth;
+            assert(rdv_memory_read(&mem, 8192u + 2u * 64u + 2u, 2u, &depth) == RDV_OK);
+            assert(depth == 100u);
+        }
+    }
+}
+
 static void mip_level_passes(void) {
     for (unsigned live = 0u; live < 2u; ++live) {
         rdv_graphics_packet p = packet(RDV_IC_DRAW, 0xf3u);
@@ -2077,6 +2159,8 @@ int main(void) {
     affine_texture();
     texture_receive_state();
     mip_level_passes();
+    repeated_filtered_perspective_texture();
+    multipass_depth_tolerance();
     depth_scissor_latch();
     filtered_texels();
     source_formats();
