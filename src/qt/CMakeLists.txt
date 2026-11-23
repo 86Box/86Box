@@ -356,6 +356,10 @@ if(NOT Vulkan_INCLUDE_DIRS)
     message(FATAL_ERROR "Vulkan headers (vulkan/vulkan.h) not found")
 endif()
 
+if(RDV2X_DEBUG_MENU AND RDV2X_FOUNDATION AND RDV2X_REGISTER_RESEARCH_CARDS)
+    target_compile_definitions(ui PRIVATE RDV2X_DEBUG_MENU)
+endif()
+
 add_library(osd_backend OBJECT ${OSD_DIR}/imgui/imgui_impl_opengl3.cpp ${OSD_DIR}/imgui/imgui_impl_vulkan.cpp)
 set_target_properties(osd_backend PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
 target_include_directories(osd_backend PRIVATE ${OSD_DIR}/imgui ${Vulkan_INCLUDE_DIRS})

@@ -1,0 +1,806 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * RDV-EVID-037/082/085/086: V2200 Rev B sections 2.6-2.11.
+ * Integer fill semantics and the documented Table 2.11d launch delays are
+ * modeled. Per-pixel progress after launch remains a functional scheduler,
+ * since the specification does not calibrate fill memory throughput.
+ */
+#include "rdv2x/pixel_registers.h"
+#include "rdv2x/seed_rom.h"
+#include "rdv2x/software_graphics.h"
+#include "software_internal.h"
+#include <string.h>
+
+void rdv_software_graphics_reset(rdv_software_graphics *e) {
+    rdv_risc *r = e->risc;
+    struct rdv_pixel_registers *pixels = e->pixel_state;
+    bool sgram = e->sgram;
+    unsigned fill_bytes_per_clock = e->fill_bytes_per_clock;
+    rdv_perspective_profile perspective_profile = e->perspective_profile;
+    memset(e, 0, sizeof(*e));
+    e->risc = r;
+    e->pixel_state = pixels;
+    e->sgram = sgram;
+    e->fill_bytes_per_clock = fill_bytes_per_clock;
+    e->perspective_profile = perspective_profile;
+}
+void rdv_software_graphics_apply_hardware_defaults(rdv_software_graphics *e) {
+    if (!e)
+        return;
+    e->shadow[3] = 1u << 24u;     /* PX_Q = 1.0 in 0.24 fixed point */
+    e->shadow[8] = 255u << 16u;   /* PX_F = 255.0 (no fog) */
+    e->shadow_valid = 0x7ffu;
+    e->uv_mask[0] = 0x7ffu;
+    e->uv_mask[1] = 0x7ffu;
+    e->uv_mask_valid = 3u;
+}
+void rdv_software_graphics_bind_pixels(rdv_software_graphics *e,
+                                       struct rdv_pixel_registers *pixels) {
+    if (e && !e->active)
+        e->pixel_state = pixels;
+}
+void rdv_software_graphics_init(rdv_software_graphics *e, rdv_risc *r, bool sgram) {
+    memset(e, 0, sizeof(*e));
+    e->risc = r;
+    e->sgram = sgram;
+    e->perspective_profile = RDV_PERSPECTIVE_SEED_ROM;
+}
+rdv_result rdv_software_graphics_set_perspective_profile(rdv_software_graphics *e,
+                                                         rdv_perspective_profile profile) {
+    if (!e)
+        return RDV_ERR_CONFIG;
+    switch (profile) {
+    case RDV_PERSPECTIVE_SEED_ROM:
+    case RDV_PERSPECTIVE_PATENT_CANDIDATE:
+    case RDV_PERSPECTIVE_MATH_REFERENCE:
+    case RDV_PERSPECTIVE_DISABLED:
+        break;
+    default:
+        return RDV_ERR_CONFIG;
+    }
+    if (e->active)
+        return RDV_STALL_DEPENDENCY;
+    e->perspective_profile = profile;
+    return RDV_OK;
+}
+rdv_result rdv_software_graphics_enable_research_profile(rdv_software_graphics *e,
+                                                         rdv_perspective_profile profile,
+                                                         uint32_t *seed_storage,
+                                                         size_t seed_capacity) {
+    rdv_result rc;
+    if (!e || !e->risc)
+        return RDV_ERR_CONFIG;
+    if (e->active)
+        return RDV_STALL_DEPENDENCY;
+    if (profile == RDV_PERSPECTIVE_MATH_REFERENCE)
+        return rdv_software_graphics_set_perspective_profile(e, profile);
+    if (profile != RDV_PERSPECTIVE_PATENT_CANDIDATE)
+        return RDV_ERR_CONFIG;
+    if (e->risc->seed_rom && e->risc->seed_rom_count == RDV_SEED_ROM_WORDS &&
+        e->risc->seed_origin != RDV_SEED_PATENT_CANDIDATE)
+        return rdv_software_graphics_set_perspective_profile(e, RDV_PERSPECTIVE_SEED_ROM);
+    if (!e->risc->seed_rom || e->risc->seed_origin != RDV_SEED_PATENT_CANDIDATE) {
+        if (!seed_storage || seed_capacity < RDV_SEED_ROM_WORDS)
+            return RDV_ERR_CONFIG;
+        rc = rdv_risc_bind_seed_rom_candidate(e->risc, seed_storage, seed_capacity, 15u);
+        if (rc != RDV_OK)
+            return rc;
+    }
+    return rdv_software_graphics_set_perspective_profile(e, RDV_PERSPECTIVE_PATENT_CANDIDATE);
+}
+static bool cbrush_startup_can_be_skipped(const rdv_software_graphics *,
+                                          const rdv_graphics_packet *, unsigned);
+static void remember_cbrush(rdv_software_graphics *, const rdv_graphics_packet *);
+static rdv_result submit(void *user, const rdv_graphics_packet *p, uint64_t *token) {
+    rdv_software_graphics *e = user;
+    unsigned bpp, offset, max_offset;
+    uint64_t end;
+    if (!e || !e->risc || !e->risc->memory || !p || !token)
+        return RDV_ERR_CONFIG;
+    if (e->active)
+        return RDV_STALL_DEPENDENCY;
+    if (p->kind == RDV_IC_STEP || p->kind == RDV_IC_DRAW || p->kind == RDV_IC_TRIANGLE) {
+        rdv_result rc = rdv_software_draw_submit(e, p, token);
+        if (rc == RDV_OK) {
+            if (e->perspective_profile == RDV_PERSPECTIVE_PATENT_CANDIDATE && e->risc->seed_rom &&
+                e->risc->seed_rom_count == RDV_SEED_ROM_WORDS &&
+                e->risc->seed_origin != RDV_SEED_PATENT_CANDIDATE)
+                e->perspective_profile = RDV_PERSPECTIVE_SEED_ROM;
+            /* Snapshot the table binding and selected arithmetic at accept
+             * time. Rebinding later cannot alter an in-flight draw packet. */
+            e->active_perspective_profile = e->perspective_profile;
+            e->active_seed_rom = e->risc->seed_rom;
+            e->active_seed_rom_count = e->risc->seed_rom_count;
+            e->active_seed_origin = e->risc->seed_origin;
+        }
+        return rc;
+    }
+    if (p->kind != RDV_IC_FILL || p->opcode < 0xe7u || p->opcode > 0xefu)
+        return RDV_ERR_UNIMPLEMENTED;
+    if (!p->length && e->pixel_state && e->pixel_state->permissive_hardware) {
+        if (e->next_token == UINT64_MAX)
+            return RDV_ERR_CONFIG;
+        e->packet = *p;
+        e->position = 0u;
+        e->active_token = ++e->next_token;
+        e->completed_token = e->active_token;
+        e->active = false;
+        *token = e->active_token;
+        return RDV_OK;
+    }
+    bpp = p->fill_registers[0] & 7u;
+    if (bpp != 1u && bpp != 2u && bpp != 4u)
+        return RDV_ERR_CONFIG;
+    if (p->base_address & (bpp - 1u))
+        return RDV_ERR_ALIGNMENT;
+    if (!p->length || p->length > (p->opcode == 0xeau ? 255u : 1984u))
+        return RDV_ERR_CONFIG;
+    if ((p->opcode == 0xedu && bpp == 4u) || (p->opcode == 0xeeu && bpp != 1u))
+        return RDV_ERR_CONFIG;
+    offset = p->opcode == 0xe8u ? 0u : p->fill_registers[3];
+    max_offset = p->opcode == 0xeau   ? 63u
+                 : p->opcode == 0xecu ? 7u
+                 : p->opcode == 0xedu ? 15u
+                 : p->opcode == 0xefu ? 4u / bpp - 1u
+                                      : 31u;
+    if (offset > max_offset) {
+        if (e->pixel_state && e->pixel_state->permissive_hardware)
+            offset &= max_offset;
+        else
+            return RDV_ERR_CONFIG;
+    }
+    /* mblt has eight fixed source words, no implicit source register wrap. */
+    if (p->opcode == 0xeau && (uint64_t)offset + p->length > 256u)
+        return RDV_ERR_CONFIG;
+    end = (uint64_t)p->base_address + (uint64_t)p->length * bpp;
+    if (!e->risc->memory->local || end > RDV_LOCAL_MAX ||
+        (end > e->risc->memory->local_bytes && !e->risc->memory->permissive_unpopulated))
+        return RDV_ERR_MEMORY;
+    if (e->next_token == UINT64_MAX)
+        return RDV_ERR_CONFIG;
+    e->packet = *p;
+    e->packet.fill_registers[3] = offset;
+    e->position = 0u;
+    e->source_word = e->source_remaining = 0u;
+    e->source_skip = offset;
+    /* V2200 SPEC Rev B, Table 2.11d. Preserve the cbrush setup signature and
+     * register-write generations across fills so its documented fast-reissue
+     * case can elide startup work without treating a same-value register
+     * write as unchanged setup. */
+    e->fill_startup_remaining = 0u;
+    if (p->opcode >= 0xecu && p->opcode <= 0xeeu) {
+        if (!cbrush_startup_can_be_skipped(e, p, bpp)) {
+            if (p->opcode == 0xecu)
+                e->fill_startup_remaining = bpp == 1u ? 1u : bpp == 2u ? 3u : 7u;
+            else if (p->opcode == 0xedu)
+                e->fill_startup_remaining = bpp == 1u ? 3u : 7u;
+            else
+                e->fill_startup_remaining = 7u;
+        }
+        remember_cbrush(e, p);
+    } else {
+        e->previous_fill_was_cbrush = false;
+    }
+    if (p->opcode == 0xeau)
+        e->fill_startup_remaining = (p->length + offset + 31u) / 32u;
+    e->bytes_per_pixel = bpp;
+    e->active_token = ++e->next_token;
+    e->active = true;
+    *token = e->active_token;
+    return RDV_OK;
+}
+static rdv_result poll(void *user, uint64_t token, bool *complete) {
+    rdv_software_graphics *e = user;
+    if (!e || !complete || !token || token > e->next_token)
+        return RDV_ERR_CONFIG;
+    *complete = token <= e->completed_token;
+    return RDV_OK;
+}
+static bool fifo_item(rdv_software_graphics *e, unsigned bits, uint32_t *value) {
+    if (!e->source_remaining) {
+        if (!rdv_fifo_pop(&e->risc->input, &e->source_word))
+            return false;
+        e->source_remaining = 32u / bits;
+    }
+    *value = bits == 32u ? e->source_word : e->source_word >> (32u - bits);
+    if (bits != 32u)
+        e->source_word <<= bits;
+    --e->source_remaining;
+    return true;
+}
+static unsigned cbrush_words(uint8_t opcode, unsigned bpp) {
+    if (opcode == 0xecu)
+        return 2u * bpp;
+    if (opcode == 0xedu)
+        return 4u * bpp;
+    return 8u;
+}
+static uint32_t cbrush_register_value(const rdv_graphics_packet *p, unsigned index) {
+    if (index == 0u)
+        return p->fill_registers[0];
+    if (index == 1u)
+        return p->fill_registers[3];
+    return p->fill_registers[6u + index];
+}
+static uint64_t cbrush_register_write_issued(const rdv_risc *r, unsigned index) {
+    unsigned physical = index == 0u ? 128u : index == 1u ? 131u : 128u + index + 6u;
+    return r->register_written_issued[physical];
+}
+static bool cbrush_startup_can_be_skipped(const rdv_software_graphics *e,
+                                          const rdv_graphics_packet *p, unsigned bpp) {
+    unsigned words, i;
+    if (!e->previous_fill_was_cbrush)
+        return false;
+    words = cbrush_words(p->opcode, bpp);
+    for (i = 0u; i < 2u + words; ++i) {
+        if (cbrush_register_value(p, i) != e->previous_cbrush_registers[i] ||
+            cbrush_register_write_issued(e->risc, i) != e->previous_cbrush_write_issued[i])
+            return false;
+    }
+    return true;
+}
+static void remember_cbrush(rdv_software_graphics *e, const rdv_graphics_packet *p) {
+    unsigned i;
+    e->previous_fill_was_cbrush = true;
+    for (i = 0u; i < 10u; ++i) {
+        e->previous_cbrush_registers[i] = cbrush_register_value(p, i);
+        e->previous_cbrush_write_issued[i] = cbrush_register_write_issued(e->risc, i);
+    }
+}
+static rdv_result tick_one(void *user, uint64_t cycle, unsigned fill_pixel_budget) {
+    rdv_software_graphics *e = user;
+    const rdv_graphics_packet *p;
+    uint32_t address, value = 0u, old, mask = 0u, index, word, bit, full_mask;
+    unsigned bits, i, shift;
+    bool write = true;
+    rdv_result rc;
+    (void)cycle;
+    if (!e || !e->risc)
+        return RDV_ERR_CONFIG;
+    if (!e->active)
+        return RDV_OK;
+    if (e->fill_startup_remaining) {
+        --e->fill_startup_remaining;
+        return RDV_OK;
+    }
+    p = &e->packet;
+    if (p->kind != RDV_IC_FILL) {
+        unsigned budget = 1u;
+        if (e->pixel_state && e->pixel_state->permissive_hardware && p->kind != RDV_IC_STEP) {
+            /* Live board fast-path: batch span/triangle pixels per engine clock
+             * so 3D frames do not run a full 5-stage RISC/fabric tick per pixel. */
+            budget = 2048u;
+        } else if (p->kind == RDV_IC_DRAW && e->parallel) {
+            /* SPEC 2.8: one aligned 32-bit destination block per span
+             * clock in the ideal no-contention case. Edge blocks contain
+             * fewer pixels. Memory/bus contention is still uncalibrated. */
+            const unsigned lanes = 4u / e->bytes_per_pixel;
+            const unsigned lane = (e->draw_values[0] >> 16u) % lanes;
+            budget = e->x_negative ? lane + 1u : lanes - lane;
+        }
+        if (p->kind == RDV_IC_TRIANGLE)
+            return rdv_software_triangle_burst(e, budget);
+        if (p->kind == RDV_IC_DRAW && budget > 1u)
+            return rdv_software_draw_burst(e, budget);
+        for (unsigned pixel = 0u; pixel < budget && e->active; ++pixel) {
+            rc = rdv_software_draw_tick(e);
+            if (rc != RDV_OK)
+                return rc;
+        }
+        return RDV_OK;
+    }
+    address = p->base_address + e->position * e->bytes_per_pixel;
+    /* A solid fill can combine the pixels covering one aligned local-memory
+     * word into a single observer-visible write. Keep the same pixel budget:
+     * the caller only permits grouping when all lanes fit in this clock. */
+    /* RDV-EVID-210: coalesce stores without enlarging this clock's budget. */
+    if (p->opcode == 0xe8u && e->bytes_per_pixel < 4u) {
+        const unsigned lanes = 4u / e->bytes_per_pixel;
+        const unsigned remaining = p->length - e->position;
+        bool full_word_mask =
+            (address & 3u) == 0u && remaining >= lanes && fill_pixel_budget >= lanes;
+        if (full_word_mask) {
+            for (i = 0u; i < 4u; ++i) {
+                const unsigned byte_shift = (3u - ((address + i) & 3u)) * 8u;
+                const unsigned byte_mask = (p->fill_registers[1] >> byte_shift) & 255u;
+                if (e->sgram ? byte_mask != 255u : !(byte_mask & 1u)) {
+                    full_word_mask = false;
+                    break;
+                }
+            }
+        }
+        if (full_word_mask) {
+            uint32_t word_value = p->fill_registers[2];
+            if (e->bytes_per_pixel == 1u) {
+                word_value &= 255u;
+                word_value |= word_value << 8u;
+                word_value |= word_value << 16u;
+            } else {
+                word_value &= 65535u;
+                word_value |= word_value << 16u;
+            }
+            rc = rdv_memory_write(e->risc->memory, address, 4u, word_value);
+            if (rc != RDV_OK)
+                return rc;
+            e->position += lanes;
+            if (e->position == p->length) {
+                e->active = false;
+                e->completed_token = e->active_token;
+            }
+            return RDV_OK;
+        }
+    }
+    bits = e->bytes_per_pixel * 8u;
+    full_mask = bits == 32u ? UINT32_MAX : (1u << bits) - 1u;
+    index = e->position + (p->opcode == 0xe8u ? 0u : p->fill_registers[3]);
+    switch (p->opcode) {
+    case 0xe8u:
+        value = p->fill_registers[2];
+        break;
+    case 0xe9u:
+    case 0xeau:
+        word = p->fill_registers[8u + (p->opcode == 0xe9u ? 0u : index / 32u)];
+        write = ((word >> (31u - (index & 31u))) & 1u) != 0u;
+        value = p->fill_registers[2];
+        break;
+    case 0xecu:
+    case 0xedu:
+    case 0xeeu:
+        index %= p->opcode == 0xecu ? 8u : p->opcode == 0xedu ? 16u : 32u;
+        word = p->fill_registers[8u + index / (32u / bits)];
+        value = word >> (32u - bits - (index % (32u / bits)) * bits);
+        break;
+    case 0xe7u:
+    case 0xebu:
+    case 0xefu:
+        while (e->source_skip) {
+            if (!fifo_item(e, p->opcode == 0xefu ? bits : 1u, &bit))
+                return RDV_OK;
+            --e->source_skip;
+        }
+        if (!fifo_item(e, p->opcode == 0xefu ? bits : 1u, &value))
+            return RDV_OK;
+        if (p->opcode == 0xefu) {
+            if ((p->fill_registers[0] & 0x80u) && value == (p->fill_registers[2] & full_mask))
+                write = false;
+        } else {
+            write = value != 0u || p->opcode == 0xe7u;
+            value = p->fill_registers[value ? 2u : 8u];
+        }
+        break;
+    default:
+        return RDV_ERR_UNIMPLEMENTED;
+    }
+    /* Replicated color/mask words use physical big-endian byte lanes.
+     * SDRAM byte enable is the low bit of each corresponding mask byte. */
+    for (i = 0u; i < e->bytes_per_pixel; ++i) {
+        shift = (3u - ((address + i) & 3u)) * 8u;
+        word = (p->fill_registers[1] >> shift) & 255u;
+        mask = (mask << 8u) | (e->sgram ? word : (word & 1u) ? 255u : 0u);
+    }
+    if (write && mask) {
+        /* A fully enabled pixel does not need a destination read. Apart from
+         * avoiding needless memory traffic, this is important for fills over
+         * CPU-cache-backed memory: all actual writes still go through the
+         * observer path below, while a write-only fill never consults a stale
+         * CPU cache line. SGRAM's per-bit masks and SDRAM's byte enables both
+         * arrive here as a native pixel mask. */
+        if (mask == full_mask) {
+            old = value;
+        } else {
+            rc = rdv_memory_read_local(e->risc->memory, address, e->bytes_per_pixel, &old);
+            if (rc != RDV_OK)
+                return rc;
+        }
+        rc = rdv_memory_write(e->risc->memory, address, e->bytes_per_pixel,
+                              (old & ~mask) | (value & mask));
+        if (rc != RDV_OK)
+            return rc;
+    }
+    if (++e->position == p->length) {
+        e->active = false;
+        e->completed_token = e->active_token;
+    }
+    return RDV_OK;
+}
+static rdv_result tick(void *user, uint64_t cycle) {
+    rdv_software_graphics *e = user;
+    unsigned budget = 1u;
+    if (!e || !e->risc)
+        return RDV_ERR_CONFIG;
+    if (e->active && e->packet.kind == RDV_IC_FILL && !e->fill_startup_remaining &&
+        e->bytes_per_pixel) {
+        if (e->pixel_state && e->pixel_state->permissive_hardware) {
+            budget = 1024u;
+        } else if (e->fill_bytes_per_clock) {
+            budget = e->fill_bytes_per_clock / e->bytes_per_pixel;
+            if (!budget)
+                budget = 1u;
+        }
+    }
+    for (unsigned consumed = 0u; consumed < budget;) {
+        uint32_t position = e->position;
+        rdv_result rc = tick_one(e, cycle, budget - consumed);
+        if (rc != RDV_OK)
+            return rc;
+        if (!e->active || e->position == position)
+            break; /* Startup, an empty FIFO, or non-fill work. */
+        consumed += e->position - position;
+    }
+    return RDV_OK;
+}
+
+static inline void fill_write_pixel_be(uint8_t *dst, unsigned bpp, uint32_t val, uint32_t mask,
+                                       uint32_t full_mask) {
+    if (!mask)
+        return;
+    if (mask == full_mask) {
+        if (bpp == 1u) {
+            dst[0] = (uint8_t)val;
+        } else if (bpp == 2u) {
+            dst[0] = (uint8_t)(val >> 8u);
+            dst[1] = (uint8_t)val;
+        } else {
+            dst[0] = (uint8_t)(val >> 24u);
+            dst[1] = (uint8_t)(val >> 16u);
+            dst[2] = (uint8_t)(val >> 8u);
+            dst[3] = (uint8_t)val;
+        }
+    } else {
+        uint32_t old;
+        if (bpp == 1u) {
+            old = dst[0];
+            dst[0] = (uint8_t)((old & ~mask) | (val & mask));
+        } else if (bpp == 2u) {
+            old = ((uint32_t)dst[0] << 8u) | dst[1];
+            uint32_t res = (old & ~mask) | (val & mask);
+            dst[0] = (uint8_t)(res >> 8u);
+            dst[1] = (uint8_t)res;
+        } else {
+            old = ((uint32_t)dst[0] << 24u) | ((uint32_t)dst[1] << 16u) |
+                  ((uint32_t)dst[2] << 8u) | dst[3];
+            uint32_t res = (old & ~mask) | (val & mask);
+            dst[0] = (uint8_t)(res >> 24u);
+            dst[1] = (uint8_t)(res >> 16u);
+            dst[2] = (uint8_t)(res >> 8u);
+            dst[3] = (uint8_t)res;
+        }
+    }
+}
+
+static inline void fill_solid_bulk_be(uint8_t *dst, unsigned bpp, uint32_t len, uint32_t fg) {
+    if (bpp == 1u) {
+        memset(dst, (int)(fg & 255u), len);
+        return;
+    }
+    if (bpp == 2u) {
+        const uint8_t hi = (uint8_t)(fg >> 8u), lo = (uint8_t)fg;
+        if (hi == lo) {
+            memset(dst, (int)lo, (size_t)len * 2u);
+            return;
+        }
+        uint16_t px_be = (uint16_t)((uint16_t)hi | ((uint16_t)lo << 8u));
+        uint64_t q64 = (uint64_t)px_be;
+        q64 |= q64 << 16u;
+        q64 |= q64 << 32u;
+        uint32_t i = 0u;
+        for (; i + 4u <= len; i += 4u)
+            memcpy(dst + i * 2u, &q64, 8u);
+        for (; i < len; ++i) {
+            dst[i * 2u] = hi;
+            dst[i * 2u + 1u] = lo;
+        }
+        return;
+    }
+    {
+        uint32_t px_be = ((fg & 0xffu) << 24u) | ((fg & 0xff00u) << 8u) |
+                         ((fg >> 8u) & 0xff00u) | (fg >> 24u);
+        uint64_t q64 = (uint64_t)px_be | ((uint64_t)px_be << 32u);
+        uint32_t i = 0u;
+        for (; i + 2u <= len; i += 2u)
+            memcpy(dst + i * 4u, &q64, 8u);
+        if (i < len)
+            memcpy(dst + i * 4u, &px_be, 4u);
+    }
+}
+
+static inline uint32_t fast_fill_pop_word(uint32_t *fifo_data, uint32_t *fifo_head,
+                                          uint32_t *fifo_size, uint32_t fifo_mask,
+                                          rdv_fast_fill_refill_fn refill, void *refill_user) {
+    if (!*fifo_size && refill)
+        refill(refill_user);
+    const uint32_t w = fifo_data[(*fifo_head) & fifo_mask];
+    *fifo_head = (*fifo_head + 1u) & fifo_mask;
+    (*fifo_size)--;
+    return w;
+}
+
+rdv_result rdv_software_graphics_fast_fill(rdv_software_graphics *e, const rdv_graphics_packet *p,
+                                           uint32_t *fifo_data, uint32_t *fifo_head,
+                                           uint32_t *fifo_size, uint32_t fifo_mask,
+                                           uint32_t total_fifo_avail,
+                                           rdv_fast_fill_refill_fn refill, void *refill_user,
+                                           unsigned *pixels_out) {
+    if (pixels_out)
+        *pixels_out = 0u;
+    if (!e || !e->risc || !e->risc->memory || !e->risc->memory->local || !p || e->active)
+        return RDV_ERR_CONFIG;
+    if (p->kind != RDV_IC_FILL || p->opcode < 0xe7u || p->opcode > 0xefu)
+        return RDV_ERR_UNIMPLEMENTED;
+    if (!p->length) {
+        if (e->pixel_state && e->pixel_state->permissive_hardware) {
+            e->packet = *p;
+            e->position = 0u;
+            e->active_token = ++e->next_token;
+            e->completed_token = e->active_token;
+            e->active = false;
+            return RDV_OK;
+        }
+        return RDV_ERR_CONFIG;
+    }
+
+    const unsigned bpp = p->fill_registers[0] & 7u;
+    if (bpp != 1u && bpp != 2u && bpp != 4u)
+        return RDV_ERR_CONFIG;
+    if (p->base_address & (bpp - 1u))
+        return RDV_ERR_ALIGNMENT;
+    if (p->length > (p->opcode == 0xeau ? 255u : 1984u))
+        return RDV_ERR_CONFIG;
+    if ((p->opcode == 0xedu && bpp == 4u) || (p->opcode == 0xeeu && bpp != 1u))
+        return RDV_ERR_CONFIG;
+    unsigned offset = p->opcode == 0xe8u ? 0u : p->fill_registers[3];
+    const unsigned max_offset = p->opcode == 0xeau   ? 63u
+                                : p->opcode == 0xecu ? 7u
+                                : p->opcode == 0xedu ? 15u
+                                : p->opcode == 0xefu ? 4u / bpp - 1u
+                                                     : 31u;
+    if (offset > max_offset) {
+        if (e->pixel_state && e->pixel_state->permissive_hardware)
+            offset &= max_offset;
+        else
+            return RDV_ERR_CONFIG;
+    }
+    if (p->opcode == 0xeau && (uint64_t)offset + p->length > 256u)
+        return RDV_ERR_CONFIG;
+    const uint64_t end = (uint64_t)p->base_address + (uint64_t)p->length * bpp;
+    rdv_memory *m = e->risc->memory;
+    if (end > m->local_bytes || end > RDV_LOCAL_MAX)
+        return RDV_ERR_MEMORY;
+
+    /* For FIFO-consuming fills, require all needed FIFO words to be present now
+     * (either in the 32-word hardware FIFO or staged in host_fifo via refill);
+     * otherwise return RDV_STALL_INPUT with zero side effects for accurate fallback. */
+    const bool uses_fifo = (p->opcode == 0xe7u || p->opcode == 0xebu || p->opcode == 0xefu);
+    if (uses_fifo) {
+        if (!fifo_data || !fifo_head || !fifo_size)
+            return RDV_STALL_INPUT;
+        unsigned needed_words;
+        if (p->opcode == 0xefu) {
+            const unsigned per_word = 4u / bpp;
+            needed_words = (offset + p->length + per_word - 1u) / per_word;
+        } else {
+            needed_words = (offset + p->length + 31u) / 32u;
+        }
+        const uint32_t avail = (refill && total_fifo_avail > *fifo_size) ? total_fifo_avail : *fifo_size;
+        if (avail < needed_words)
+            return RDV_STALL_INPUT;
+    }
+
+    uint8_t *dst = m->local + p->base_address;
+    const unsigned bits = bpp * 8u;
+    const uint32_t full_mask = bits == 32u ? UINT32_MAX : (1u << bits) - 1u;
+    const uint32_t raw_mask_reg = p->fill_registers[1];
+    uint8_t byte_mask[4];
+    for (unsigned i = 0u; i < 4u; ++i) {
+        const uint8_t bm = (uint8_t)(raw_mask_reg >> ((3u - i) * 8u));
+        byte_mask[i] = e->sgram ? bm : (bm & 1u) ? 255u : 0u;
+    }
+    const bool all_full = (byte_mask[0] == 255u && byte_mask[1] == 255u &&
+                           byte_mask[2] == 255u && byte_mask[3] == 255u);
+    uint32_t lane_mask[4];
+    for (unsigned lane = 0u; lane < 4u; lane += bpp) {
+        uint32_t mk = 0u;
+        for (unsigned k = 0u; k < bpp; ++k)
+            mk = (mk << 8u) | byte_mask[(lane + k) & 3u];
+        lane_mask[lane] = mk;
+    }
+
+    const uint32_t fg = p->fill_registers[2];
+    const uint32_t bg = p->fill_registers[8];
+    const uint32_t len = p->length;
+
+    switch (p->opcode) {
+    case 0xe8u: /* solid fill */
+        if (all_full) {
+            fill_solid_bulk_be(dst, bpp, len, fg);
+        } else {
+            for (uint32_t pos = 0u; pos < len; ++pos) {
+                const uint32_t a = p->base_address + pos * bpp;
+                fill_write_pixel_be(dst + pos * bpp, bpp, fg, lane_mask[a & 3u], full_mask);
+            }
+        }
+        break;
+    case 0xe9u: /* mbrush */
+    case 0xeau: /* mblt */ {
+        uint32_t pos = 0u;
+        while (pos < len) {
+            const uint32_t idx = pos + offset;
+            const uint32_t word = p->fill_registers[8u + (p->opcode == 0xe9u ? 0u : idx >> 5u)];
+            const unsigned bit_off = idx & 31u;
+            uint32_t chunk = 32u - bit_off;
+            if (chunk > len - pos)
+                chunk = len - pos;
+            if (word == 0u) {
+                pos += chunk;
+                continue;
+            }
+            if (word == 0xffffffffu && all_full) {
+                fill_solid_bulk_be(dst + pos * bpp, bpp, chunk, fg);
+                pos += chunk;
+                continue;
+            }
+            uint32_t shifted = word << bit_off;
+            for (uint32_t k = 0u; k < chunk; ++k) {
+                if (shifted & 0x80000000u) {
+                    const uint32_t a = p->base_address + (pos + k) * bpp;
+                    fill_write_pixel_be(dst + (pos + k) * bpp, bpp, fg,
+                                        all_full ? full_mask : lane_mask[a & 3u], full_mask);
+                }
+                shifted <<= 1u;
+            }
+            pos += chunk;
+        }
+        break;
+    }
+    case 0xecu: /* cbrush8 */
+    case 0xedu: /* cbrush16 */
+    case 0xeeu: /* cbrush32 */ {
+        const unsigned pat_len = p->opcode == 0xecu ? 8u : p->opcode == 0xedu ? 16u : 32u;
+        const unsigned per_word = 32u / bits;
+        uint32_t pat[32];
+        for (unsigned k = 0u; k < pat_len; ++k) {
+            const uint32_t w = p->fill_registers[8u + k / per_word];
+            pat[k] = (w >> (32u - bits - (k % per_word) * bits)) & full_mask;
+        }
+        const unsigned pat_mask = pat_len - 1u;
+        for (uint32_t pos = 0u; pos < len; ++pos) {
+            const uint32_t val = pat[(pos + offset) & pat_mask];
+            const uint32_t a = p->base_address + pos * bpp;
+            fill_write_pixel_be(dst + pos * bpp, bpp, val,
+                                all_full ? full_mask : lane_mask[a & 3u], full_mask);
+        }
+        break;
+    }
+    case 0xe7u: /* mbltfo (opaque mono FIFO blit) */
+    case 0xebu: /* mbltf (transparent mono FIFO blit) */ {
+        const bool opaque = (p->opcode == 0xe7u);
+        uint32_t cur_word = 0u;
+        unsigned bits_left = 0u;
+        unsigned skip = offset;
+        uint32_t pos = 0u;
+        if (skip) {
+            cur_word = fast_fill_pop_word(fifo_data, fifo_head, fifo_size, fifo_mask, refill,
+                                          refill_user);
+            cur_word <<= skip;
+            bits_left = 32u - skip;
+        }
+        while (pos < len) {
+            if (!bits_left) {
+                cur_word = fast_fill_pop_word(fifo_data, fifo_head, fifo_size, fifo_mask, refill,
+                                              refill_user);
+                bits_left = 32u;
+            }
+            uint32_t chunk = bits_left < (len - pos) ? bits_left : (len - pos);
+            if (cur_word == 0u && !opaque) {
+                pos += chunk;
+                bits_left -= chunk;
+                continue;
+            }
+            if (cur_word == 0u && opaque && all_full && chunk == bits_left) {
+                fill_solid_bulk_be(dst + pos * bpp, bpp, chunk, bg);
+                pos += chunk;
+                bits_left = 0u;
+                continue;
+            }
+            if (cur_word == 0xffffffffu && all_full && chunk == bits_left) {
+                fill_solid_bulk_be(dst + pos * bpp, bpp, chunk, fg);
+                pos += chunk;
+                bits_left = 0u;
+                continue;
+            }
+            for (uint32_t k = 0u; k < chunk; ++k) {
+                const bool one = (cur_word & 0x80000000u) != 0u;
+                cur_word <<= 1u;
+                if (one || opaque) {
+                    const uint32_t a = p->base_address + (pos + k) * bpp;
+                    fill_write_pixel_be(dst + (pos + k) * bpp, bpp, one ? fg : bg,
+                                        all_full ? full_mask : lane_mask[a & 3u], full_mask);
+                }
+            }
+            pos += chunk;
+            bits_left -= chunk;
+        }
+        break;
+    }
+    case 0xefu: /* cbltf (color FIFO blit) */ {
+        const bool chroma = (p->fill_registers[0] & 0x80u) != 0u;
+        const uint32_t key = fg & full_mask;
+        const unsigned per_word = 4u / bpp;
+        uint32_t cur_word = 0u;
+        unsigned rem = 0u;
+        if (offset) {
+            cur_word = fast_fill_pop_word(fifo_data, fifo_head, fifo_size, fifo_mask, refill,
+                                          refill_user);
+            if (bits < 32u)
+                cur_word <<= (offset * bits);
+            rem = per_word - offset;
+        }
+        if (!chroma && all_full && !rem) {
+            /* Ultra-fast aligned whole-word FIFO -> BE VRAM copy */
+            uint32_t pos = 0u;
+            while (pos + per_word <= len) {
+                uint32_t w = fast_fill_pop_word(fifo_data, fifo_head, fifo_size, fifo_mask, refill,
+                                                refill_user);
+                uint32_t be = ((w & 0xffu) << 24u) | ((w & 0xff00u) << 8u) |
+                              ((w >> 8u) & 0xff00u) | (w >> 24u);
+                memcpy(dst + pos * bpp, &be, 4u);
+                pos += per_word;
+            }
+            if (pos < len) {
+                cur_word = fast_fill_pop_word(fifo_data, fifo_head, fifo_size, fifo_mask, refill,
+                                              refill_user);
+                for (; pos < len; ++pos) {
+                    const uint32_t val = (bits == 32u) ? cur_word : (cur_word >> (32u - bits));
+                    if (bits != 32u)
+                        cur_word <<= bits;
+                    fill_write_pixel_be(dst + pos * bpp, bpp, val, full_mask, full_mask);
+                }
+            }
+        } else {
+            for (uint32_t pos = 0u; pos < len; ++pos) {
+                if (!rem) {
+                    cur_word = fast_fill_pop_word(fifo_data, fifo_head, fifo_size, fifo_mask,
+                                                  refill, refill_user);
+                    rem = per_word;
+                }
+                const uint32_t val = (bits == 32u) ? cur_word : (cur_word >> (32u - bits));
+                if (bits != 32u)
+                    cur_word <<= bits;
+                --rem;
+                if (chroma && val == key)
+                    continue;
+                const uint32_t a = p->base_address + pos * bpp;
+                fill_write_pixel_be(dst + pos * bpp, bpp, val,
+                                    all_full ? full_mask : lane_mask[a & 3u], full_mask);
+            }
+        }
+        break;
+    }
+    default:
+        return RDV_ERR_UNIMPLEMENTED;
+    }
+
+    if (m->write_observer)
+        m->write_observer(m->write_observer_user, p->base_address, len * bpp);
+    if (m->write_watch)
+        m->write_watch(m->write_watch_user, p->base_address, len * bpp);
+
+    if (p->opcode >= 0xecu && p->opcode <= 0xeeu)
+        remember_cbrush(e, p);
+    else
+        e->previous_fill_was_cbrush = false;
+
+    e->packet = *p;
+    e->position = len;
+    e->bytes_per_pixel = bpp;
+    e->active_token = ++e->next_token;
+    e->completed_token = e->active_token;
+    e->active = false;
+    if (pixels_out)
+        *pixels_out = len;
+    return RDV_OK;
+}
+
+rdv_graphics_interface rdv_software_graphics_interface(rdv_software_graphics *e) {
+    rdv_graphics_interface result = {e, submit, poll, tick};
+    return result;
+}

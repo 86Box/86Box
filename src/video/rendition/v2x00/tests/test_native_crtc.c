@@ -1,0 +1,193 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * RDV-EVID-065, RDV-EVID-066, RDV-EVID-067: Stage 2D native CRTC test.
+ */
+#include "rdv2x/native_crtc.h"
+#include <assert.h>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static uint32_t test_horz(void) {
+    return 79u | (5u << 9) | (11u << 16) | (1u << 21);
+}
+
+static uint32_t test_vert(void) {
+    return 479u | (32u << 11) | (1u << 17) | (9u << 20);
+}
+
+static void test_register_latches(void) {
+    rdv_native_crtc c;
+    uint32_t got = 0u;
+    rdv_native_crtc_init(&c);
+    assert(!rdv_native_crtc_read(&c, 0x70, 1, &got));
+    assert(rdv_native_crtc_write(&c, 0x88, 4, test_horz()));
+    assert(rdv_native_crtc_read(&c, 0x88, 4, &got) && got == 0u);
+    assert(rdv_native_crtc_write(&c, 0x90, 4, 0x5000u));
+    assert(rdv_native_crtc_read(&c, 0x90, 4, &got) && got == 0u);
+    assert(rdv_native_crtc_write(&c, 0x98, 4, 64u));
+    assert(rdv_native_crtc_write(&c, 0x8c, 4, test_vert()));
+    assert(rdv_native_crtc_read(&c, 0x88, 4, &got) && got == test_horz());
+    assert(c.timing_valid); /* Valid 640x480 with 640-byte pitch. */
+    assert(c.width == 640u && c.height == 480u && c.pitch == 640u);
+    assert(c.total_lines == 525u);
+    assert(rdv_native_crtc_write(&c, 0x94, 4, 0x1000u));
+    assert(rdv_native_crtc_read(&c, 0x90, 4, &got) && got == 0x5000u);
+    assert(rdv_native_crtc_read(&c, 0x94, 4, &got) && got == 0x1000u);
+    assert(rdv_native_crtc_write(&c, 0x84, 1, 0x02u));
+    assert(rdv_native_crtc_write(&c, 0x85, 1, 0x1cu));
+    assert(c.ctl == 0x1c02u);
+    assert(rdv_native_crtc_active(&c, 1u));
+    assert(rdv_native_crtc_active(&c, 2u)); /* VGA+VideoEnable native mux. */
+    assert(rdv_native_crtc_read(&c, 0x85, 1, &got) && got == 0x1cu);
+    assert(c.line_us > 10.0 && c.line_us < 100.0);
+}
+
+static void test_vram_palette_and_bounds(void) {
+    rdv_native_crtc c;
+    uint32_t pal[256] = {0u};
+    uint32_t rgb[640] = {0u};
+    uint8_t *vram = calloc(1u, 1024u * 1024u);
+    assert(vram != NULL);
+    rdv_native_crtc_init(&c);
+    assert(rdv_native_crtc_write(&c, 0x88, 4, test_horz()));
+    assert(rdv_native_crtc_write(&c, 0x98, 4, 64u));
+    assert(rdv_native_crtc_write(&c, 0x8c, 4, test_vert()));
+    assert(rdv_native_crtc_write(&c, 0x94, 4, 0x4000u));
+    assert(rdv_native_crtc_write(&c, 0x84, 4, 0x1c02u));
+    pal[0] = 0x00abcdefu;
+    pal[1] = 0x00010203u;
+    pal[2] = 0x00aabbccu;
+    vram[0x4000u] = 1u;
+    vram[0x4001u] = 2u;
+    vram[0x4000u + 640u] = 2u;
+    assert(rdv_native_crtc_render8(&c, vram, 1024u * 1024u, pal, 255, 0u, rgb, 640u));
+    assert(rgb[0] == pal[1] && rgb[1] == pal[2] && rgb[2] == pal[0]);
+    assert(rdv_native_crtc_render8(&c, vram, 1024u * 1024u, pal, 255, 1u, rgb, 640u));
+    assert(rgb[0] == pal[2] && rgb[1] == pal[0]);
+    assert(!rdv_native_crtc_render8(&c, vram, 1024u * 1024u, pal, 255, 480u, rgb, 640u));
+    assert(!rdv_native_crtc_render8(&c, vram, 1024u * 1024u, pal, 255, 0u, rgb, 639u));
+    assert(!rdv_native_crtc_render8(&c, vram, 0x4000u + 639u, pal, 255, 0u, rgb, 640u));
+    assert(rdv_native_crtc_write(&c, 0x84, 4, 0x1c04u));
+    assert(!rdv_native_crtc_render8(&c, vram, 1024u * 1024u, pal, 255, 0u, rgb, 640u));
+    free(vram);
+}
+
+static void test_retrace_and_framebits(void) {
+    rdv_native_crtc c;
+    uint32_t v;
+    rdv_native_crtc_init(&c);
+    assert(rdv_native_crtc_write(&c, 0x88, 4, test_horz()));
+    assert(rdv_native_crtc_write(&c, 0x98, 4, 64u));
+    assert(rdv_native_crtc_write(&c, 0x8c, 4, test_vert()));
+    assert(rdv_native_crtc_write(&c, 0x94, 4, 0x1000u));
+    assert(rdv_native_crtc_write(&c, 0x84, 4, 0x1c02u));
+    for (unsigned y = 0; y < 480u; ++y) {
+        assert(rdv_native_crtc_vga_status(&c) == 0u);
+        rdv_native_crtc_advance_line(&c);
+    }
+    assert((rdv_native_crtc_vga_status(&c) & 1u) != 0u);
+    assert(rdv_native_crtc_read(&c, 0x80, 4, &v) && (v & (1u << 18)) != 0u);
+    for (unsigned y = 480u; y < 490u; ++y)
+        rdv_native_crtc_advance_line(&c);
+    assert((rdv_native_crtc_vga_status(&c) & 8u) != 0u);
+    for (unsigned y = 490u; y < 525u; ++y)
+        rdv_native_crtc_advance_line(&c);
+    assert(c.line == 0u && c.completed_frames == 1u);
+    assert((rdv_native_crtc_vga_status(&c) & 9u) == 0u);
+    assert(rdv_native_crtc_read(&c, 0x84, 4, &v) && (v & (1u << 14)) != 0u);
+    assert(rdv_native_crtc_write(&c, 0x94, 4, 0x2000u));
+    assert(rdv_native_crtc_read(&c, 0x84, 4, &v) && (v & (1u << 14)) == 0u);
+}
+
+static void test_invalid_layout_and_pll(void) {
+    rdv_native_crtc c;
+    rdv_native_crtc_init(&c);
+    assert(rdv_native_crtc_write(&c, 0x88, 4, test_horz()));
+    assert(rdv_native_crtc_write(&c, 0x8c, 4, test_vert()));
+    assert(c.timing_valid && !c.framebuffer_valid);
+    assert(rdv_native_crtc_write(&c, 0x98, 4, 64u));
+    assert(c.timing_valid && c.framebuffer_valid);
+    assert(rdv_native_crtc_write(&c, 0xc0, 4, 100u | (2u << 9) | (10u << 13)));
+    assert(c.pixel_clock_hz > 70.0e6 && c.pixel_clock_hz < 72.0e6);
+    assert(rdv_native_crtc_write(&c, 0x98, 4, 0u));
+    assert(c.timing_valid && !c.framebuffer_valid);
+    assert(!rdv_native_crtc_write(&c, 0x86, 4, 1u));
+}
+
+static void test_retrace_before_stride(void) {
+    rdv_native_crtc c;
+    uint32_t status;
+    uint8_t vram[3200] = {0};
+    uint32_t rgb[800];
+    rdv_native_crtc_init(&c);
+    assert(rdv_native_crtc_write(&c, 0xc0, 4, 0x2a0eu));
+    assert(rdv_native_crtc_write(&c, 0x88, 4, 0x8f1463u));
+    assert(rdv_native_crtc_write(&c, 0x8c, 4, 0x6b257u));
+    assert(rdv_native_crtc_write(&c, 0x84, 4, 0x5f9cu));
+    assert(rdv_native_crtc_active(&c, 9u));
+    assert(!rdv_native_crtc_render(&c, vram, sizeof(vram), NULL, 255, 0, rgb, 800));
+    assert(rdv_native_crtc_read(&c, 0x9c, 4, &status) && !(status & 0xc00000u));
+    for (unsigned line = 0; line < 600; ++line)
+        rdv_native_crtc_advance_line(&c);
+    assert(rdv_native_crtc_read(&c, 0x9c, 4, &status) && (status & 0xc00000u));
+    assert(rdv_native_crtc_write(&c, 0x98, 4, 128u));
+    assert(c.line == 600u && c.pitch == 3200u);
+    assert(rdv_native_crtc_render(&c, vram, sizeof(vram), NULL, 255, 0, rgb, 800));
+}
+
+static void test_horizontal_phase_and_status(void) {
+    rdv_native_crtc c;
+    uint32_t status = 0u;
+    rdv_native_crtc_init(&c);
+    assert(rdv_native_crtc_write(&c, 0x88, 4, test_horz()));
+    assert(rdv_native_crtc_write(&c, 0x98, 4, 64u));
+    assert(rdv_native_crtc_write(&c, 0x8c, 4, test_vert()));
+    assert(rdv_native_crtc_write(&c, 0x84, 4, 0x1c02u));
+    assert(c.phase_pixels[0] == 640u && c.phase_pixels[1] == 16u);
+    assert(c.phase_pixels[2] == 96u && c.phase_pixels[3] == 48u);
+    assert(rdv_native_crtc_read(&c, 0x9c, 4, &status));
+    assert(((status >> 9u) & 3u) == 0u);
+    assert((rdv_native_crtc_vga_status(&c) & 1u) == 0u);
+    rdv_native_crtc_advance_phase(&c);
+    assert(rdv_native_crtc_read(&c, 0x9c, 4, &status));
+    assert(((status >> 9u) & 3u) == 1u);
+    assert((rdv_native_crtc_vga_status(&c) & 1u) != 0u);
+    rdv_native_crtc_advance_phase(&c);
+    assert(rdv_native_crtc_read(&c, 0x9c, 4, &status));
+    assert(((status >> 9u) & 3u) == 3u);
+    rdv_native_crtc_advance_phase(&c);
+    assert(rdv_native_crtc_read(&c, 0x9c, 4, &status));
+    assert(((status >> 9u) & 3u) == 2u);
+    rdv_native_crtc_advance_phase(&c);
+    assert(c.hphase == 0u && c.line == 1u);
+    assert((rdv_native_crtc_vga_status(&c) & 1u) == 0u);
+}
+
+static void test_user_observed_mode_sequence(void) {
+    static const uint8_t modes[] = {2u, 1u, 2u, 0u, 1u};
+    rdv_native_crtc c;
+    rdv_native_crtc_init(&c);
+    assert(rdv_native_crtc_write(&c, 0x88, 4, test_horz()));
+    assert(rdv_native_crtc_write(&c, 0x98, 4, 64u));
+    assert(rdv_native_crtc_write(&c, 0x8c, 4, test_vert()));
+    assert(rdv_native_crtc_write(&c, 0x94, 4, 0x2000u));
+    for (unsigned i = 0; i < sizeof(modes); ++i)
+        assert(!rdv_native_crtc_active(&c, modes[i]));
+    assert(rdv_native_crtc_write(&c, 0x84, 4, 0x00001c02u));
+    assert(rdv_native_crtc_active(&c, modes[4]));
+    assert(c.width == 640u && c.height == 480u);
+    assert(c.pitch == 640u);
+}
+
+int main(void) {
+    test_register_latches();
+    test_vram_palette_and_bounds();
+    test_retrace_and_framebits();
+    test_invalid_layout_and_pll();
+    test_retrace_before_stride();
+    test_horizontal_phase_and_status();
+    test_user_observed_mode_sequence();
+    puts("Stage 2D native CRTC tests passed");
+    return 0;
+}

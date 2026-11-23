@@ -312,3 +312,25 @@ add_library(voodoo OBJECT
 if(NOT MSVC AND (ARCH STREQUAL "i386" OR ARCH STREQUAL "x86_64"))
     target_compile_options(voodoo PRIVATE "-msse2")
 endif()
+
+# ---------------------------------------------------------------
+# RDV2X: experimental V2200 research foundation (opt-in).
+# The foundation is opt-in; the experimental PCI card requires a second flag.
+# Does not replace or modify the separate V1000 emulation.
+option(RDV2X_FOUNDATION "Compile Rendition V2200 research core" OFF)
+if(RDV2X_FOUNDATION)
+    include(rendition/v2x00/86box_sources.cmake)
+    option(RDV2X_REGISTER_RESEARCH_CARDS "Show experimental V2200 PCI device" OFF)
+    if(RDV2X_REGISTER_RESEARCH_CARDS)
+        target_compile_definitions(vid PRIVATE RDV2X_RESEARCH_CARD)
+        if(QT AND RDV2X_DEBUG_MENU)
+            target_compile_definitions(vid PRIVATE RDV2X_DEBUG_MENU)
+        endif()
+        # Native video has its own CRTC now; the former compatibility-only
+        # VGA mux fallback is obsolete. Preserve guest-visible hardware mode.
+        option(RDV2X_TRACE_LEGACY_VGA "Trace Vérité legacy VGA BIOS port programming" OFF)
+        if(RDV2X_TRACE_LEGACY_VGA)
+            target_compile_definitions(vid PRIVATE RDV86_TRACE_LEGACY_VGA)
+        endif()
+    endif()
+endif()

@@ -96,6 +96,12 @@ extern bool cpu_thread_running;
 #include <QUrl>
 #include <QMenuBar>
 #include <QCheckBox>
+#ifdef RDV2X_DEBUG_MENU
+#    include <QDialogButtonBox>
+#    include <QFormLayout>
+#    include <QSpinBox>
+#    include <86box/vid_rdv2x_debug.h>
+#endif
 #include <QActionGroup>
 #include <QOpenGLContext>
 #include <QScreen>
@@ -227,6 +233,52 @@ MainWindow::MainWindow(QWidget *parent)
     extern MainWindow *main_window;
     main_window = this;
     ui->setupUi(this);
+#ifdef RDV2X_DEBUG_MENU
+    auto *veriteDebugMenu = ui->menuTools->addMenu(tr("Vérité Debug"));
+    auto *veriteConfigure = veriteDebugMenu->addAction(tr("Dynarec Settings…"));
+    connect(veriteConfigure, &QAction::triggered, this, [this] {
+        QDialog dialog(this);
+        dialog.setWindowTitle(tr("Vérité Dynarec Settings"));
+        QFormLayout form(&dialog);
+        const unsigned options = rdv86_debug_get_options();
+        QCheckBox interpret(&dialog), chaining(&dialog), loops(&dialog), fold(&dialog);
+        interpret.setChecked(options & RDV86_DEBUG_INTERPRET);
+        chaining.setChecked(options & RDV86_DEBUG_CHAIN);
+        loops.setChecked(options & RDV86_DEBUG_LOOPS);
+        fold.setChecked(options & RDV86_DEBUG_FOLD);
+        QSpinBox blockLimit(&dialog);
+        blockLimit.setRange(2, RDV86_DEBUG_MAX_BLOCK);
+        blockLimit.setValue(static_cast<int>(options >> RDV86_DEBUG_SHIFT));
+        form.addRow(tr("Force interpreter"), &interpret);
+        form.addRow(tr("Direct block chaining"), &chaining);
+        form.addRow(tr("Compile self-loops"), &loops);
+        form.addRow(tr("Optimize intermediate code"), &fold);
+        form.addRow(tr("Maximum instructions per block"), &blockLimit);
+        QDialogButtonBox actions(QDialogButtonBox::Ok | QDialogButtonBox::Cancel |
+                                 QDialogButtonBox::RestoreDefaults, &dialog);
+        connect(&actions, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+        connect(&actions, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+        connect(actions.button(QDialogButtonBox::RestoreDefaults), &QPushButton::clicked,
+                &dialog, [&] {
+                    interpret.setChecked(false);
+                    chaining.setChecked(true);
+                    loops.setChecked(true);
+                    fold.setChecked(true);
+                    blockLimit.setValue(RDV86_DEBUG_MAX_BLOCK);
+                });
+        form.addRow(&actions);
+        if (dialog.exec() == QDialog::Accepted) {
+            unsigned updated = static_cast<unsigned>(blockLimit.value()) << RDV86_DEBUG_SHIFT;
+            if (interpret.isChecked()) updated |= RDV86_DEBUG_INTERPRET;
+            if (chaining.isChecked()) updated |= RDV86_DEBUG_CHAIN;
+            if (loops.isChecked()) updated |= RDV86_DEBUG_LOOPS;
+            if (fold.isChecked()) updated |= RDV86_DEBUG_FOLD;
+            rdv86_debug_set_options(updated);
+        }
+    });
+    auto *veriteProfile = veriteDebugMenu->addAction(tr("Log Dynarec Statistics"));
+    connect(veriteProfile, &QAction::triggered, this, &rdv86_debug_request_profile);
+#endif
     updateMenuKeyboardState();
     status->setSoundMenu(ui->menuSound);
     midiOutGroup = new QActionGroup(this);

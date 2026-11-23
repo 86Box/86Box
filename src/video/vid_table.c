@@ -38,6 +38,10 @@
 #include <86box/vid_xga_device.h>
 #include <86box/vid_ps55da2.h>
 
+#ifdef RDV2X_RESEARCH_CARD
+extern const device_t verite_v2200_research_device;
+#endif
+
 typedef struct video_card_t {
     const device_t *device;
     int             flags;
@@ -171,6 +175,9 @@ video_cards[] = {
     { .device = &et4000w32i_vlb_device,                         .flags = VIDEO_FLAG_TYPE_NONE      },
     { .device = &et4000w32p_vlb_device,                         .flags = VIDEO_FLAG_TYPE_NONE      },
     /* PCI */
+#ifdef RDV2X_RESEARCH_CARD
+    { .device = &verite_v2200_research_device,                  .flags = VIDEO_FLAG_TYPE_SPECIAL   },
+#endif
     { .device = &voodoo_banshee_pci_device,                     .flags = VIDEO_FLAG_TYPE_SEC       },
     { .device = &voodoo_3_1000_device,                          .flags = VIDEO_FLAG_TYPE_SEC       },
     { .device = &voodoo_3_2000_device,                          .flags = VIDEO_FLAG_TYPE_SEC       },

@@ -1,0 +1,1911 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * RDV-EVID-085: V2200 Rev B sections 4.1-4.14.
+ * Functional one-pixel software pipeline. Arithmetic called out as
+ * reconstruction policy is not claimed to match undocumented silicon precision.
+ */
+#include "rdv2x/pixel_registers.h"
+#include "rdv2x/seed_rom.h"
+#include "software_internal.h"
+#include <limits.h>
+#include <string.h>
+
+enum { PX_X, PX_Y, PX_Z, PX_Q, PX_R, PX_A, PX_G, PX_B, PX_F, PX_U, PX_V, PX_I, PX_NONE = 255 };
+
+static inline unsigned format_bytes(unsigned format) {
+    return format >= 1u && format <= 3u   ? 1u
+           : format >= 4u && format <= 6u ? 2u
+           : format == 12u                ? 4u
+                                          : 0u;
+}
+static inline uint32_t swap_rb(uint32_t color) {
+    return (color & 0xff00ff00u) | ((color & 255u) << 16u) | ((color >> 16u) & 255u);
+}
+static inline unsigned expand(unsigned value, unsigned bits, bool no_pad) {
+    if (no_pad)
+        return value << (8u - bits);
+    /* Rev B Tables 4.1 and 4.4: scale to 255 with rounding. Callers pass constant widths. */
+    const unsigned maximum = (1u << bits) - 1u;
+    return (value * 255u + maximum / 2u) / maximum;
+}
+static inline uint32_t unpack(uint32_t value, unsigned format, bool no_pad) {
+    unsigned a = 255u, r = 0u, g = 0u, b = 0u;
+    switch (format) {
+    case 1u:
+        r = expand((value >> 5u) & 7u, 3u, no_pad);
+        g = expand((value >> 2u) & 7u, 3u, no_pad);
+        b = expand(value & 3u, 2u, no_pad);
+        break;
+    case 2u:
+        r = g = b = value & 255u;
+        break;
+    case 3u:
+        a = value & 255u;
+        r = g = b = 255u;
+        break;
+    case 4u:
+        r = expand((value >> 11u) & 31u, 5u, no_pad);
+        g = expand((value >> 5u) & 63u, 6u, no_pad);
+        b = expand(value & 31u, 5u, no_pad);
+        break;
+    case 5u:
+        a = expand((value >> 12u) & 15u, 4u, no_pad);
+        r = expand((value >> 8u) & 15u, 4u, no_pad);
+        g = expand((value >> 4u) & 15u, 4u, no_pad);
+        b = expand(value & 15u, 4u, no_pad);
+        break;
+    case 6u:
+        a = (value & 0x8000u) ? 255u : 0u;
+        r = expand((value >> 10u) & 31u, 5u, no_pad);
+        g = expand((value >> 5u) & 31u, 5u, no_pad);
+        b = expand(value & 31u, 5u, no_pad);
+        break;
+    case 12u:
+        return value;
+    default:
+        return 0u;
+    }
+    return (a << 24u) | (r << 16u) | (g << 8u) | b;
+}
+static inline unsigned quantize(unsigned value, unsigned bits, unsigned dither) {
+    unsigned shift = 8u - bits;
+    unsigned add = shift >= 4u ? dither << (shift - 4u) : dither >> (4u - shift);
+    value += add;
+    return (value > 255u ? 255u : value) >> shift;
+}
+static inline uint32_t pack(uint32_t color, unsigned format, unsigned dither) {
+    unsigned a = color >> 24u, r = (color >> 16u) & 255u;
+    unsigned g = (color >> 8u) & 255u, b = color & 255u;
+    switch (format) {
+    case 1u:
+        return (quantize(r, 3u, dither) << 5u) | (quantize(g, 3u, dither) << 2u) |
+               quantize(b, 2u, dither);
+    case 2u:
+        return r;
+    case 3u:
+        return a;
+    case 4u:
+        return (quantize(r, 5u, dither) << 11u) | (quantize(g, 6u, dither) << 5u) |
+               quantize(b, 5u, dither);
+    case 5u:
+        return ((a >> 4u) << 12u) | (quantize(r, 4u, dither) << 8u) |
+               (quantize(g, 4u, dither) << 4u) | quantize(b, 4u, dither);
+    case 6u:
+        return ((a >> 7u) << 15u) | (quantize(r, 5u, dither) << 10u) |
+               (quantize(g, 5u, dither) << 5u) | quantize(b, 5u, dither);
+    case 12u:
+        return color;
+    default:
+        return 0u;
+    }
+}
+/* RDV-EVID-161: conversion to the destination format occurs after shading. */
+static inline uint32_t resolve_scalar_8bpp_color(const rdv_software_graphics *e, uint32_t value,
+                                                 bool is_fg) {
+    /* In 8bpp (DstFmt == 2), V20002D.UC (MonoSourceBlt, BltDIB1, PL_GetColors)
+     * writes the raw 8-bit palette index in bits 7:0 of FGColor/BGColor for
+     * scalar TRI/LINE draws, often leaving dirty upper bytes from 16-bit GDI
+     * drivers (e.g. 0x00FD0007 or 0x0000FFFF). Such values have a zero alpha
+     * byte; expand their low byte so pack(..., 2, ...) emits the exact index.
+     * Canonical ARGB values with nonzero alpha continue through normal packing. */
+    if (e && !e->parallel && e->dst_fmt == 2u && e->pixel_state &&
+        e->pixel_state->permissive_hardware && (!is_fg || !e->foreground_argb) &&
+        (value >> 24u) == 0u)
+        return 0xff000000u | ((value & 255u) * 0x010101u);
+    return value;
+}
+uint32_t rdv_software_foreground(const rdv_software_graphics *e, uint32_t value) {
+    /* Single-pixel FGColor is canonical 8888 ARGB regardless of DstFmt
+     * (Rev B §4.9). Parallel draw keeps its native packed lanes for the
+     * destination-address lane extraction in rdv_software_pixel_coverage. */
+    return resolve_scalar_8bpp_color(e, value, true);
+}
+/* Explicit reconstruction policy where RevB specifies normalized equations
+ * without product precision: sum exact integer products, then round once to
+ * nearest /255 (ties are impossible for an odd denominator). Not silicon
+ * validated. This policy also defines Decal/Modulate texture quantization. */
+static inline unsigned normalized(unsigned numerator) {
+    /* Bit-exact for all 0 <= numerator <= 65025 (255*255) with zero division. */
+    if (numerator <= 65025u) {
+        unsigned t = numerator + 128u;
+        return (t + (t >> 8u)) >> 8u;
+    }
+    return (numerator + 127u) / 255u;
+}
+static int32_t blend_factor(unsigned factor, bool source_side, uint32_t source,
+                            uint32_t destination, unsigned shift) {
+    unsigned s = (source >> shift) & 255u, d = (destination >> shift) & 255u;
+    switch (factor) {
+    case 0u:
+        return (int32_t)(source_side ? d : s);
+    case 1u:
+        return 255 - (int32_t)(source_side ? d : s);
+    case 2u:
+        return (int32_t)(source >> 24u);
+    case 3u:
+        return 255 - (int32_t)(source >> 24u);
+    case 4u:
+        return (int32_t)(destination >> 24u);
+    case 5u:
+        return 255 - (int32_t)(destination >> 24u);
+    case 6u:
+        return 0u;
+    case 7u:
+        return 255u;
+    case 8u:
+    case 9u: {
+        unsigned sat = (source >> 24u) < 255u - (destination >> 24u) ? (source >> 24u)
+                                                                     : 255u - (destination >> 24u);
+        if (shift == 24u)
+            sat = 255u;
+        return factor == 8u ? (int32_t)sat : (int32_t)(255u - sat);
+    }
+    case 10u:
+        return (int32_t)(source_side ? s : d);
+    case 11u:
+        return 255 - (int32_t)(source_side ? s : d);
+    case 15u:
+        return (int32_t)(source_side ? s : d) * 2 - 255;
+    default:
+        return 255;
+    }
+}
+
+static inline uint32_t blend_pixel_fast(uint32_t color, uint32_t destination_color,
+                                        unsigned src_f, unsigned dst_f);
+static inline uint32_t rop(unsigned mode, uint32_t s, uint32_t d) {
+    if (mode == 12u)
+        return s;
+    {
+        uint32_t result = 0u;
+        if (mode & 1u)
+            result |= ~s & ~d;
+        if (mode & 2u)
+            result |= ~s & d;
+        if (mode & 4u)
+            result |= s & ~d;
+        if (mode & 8u)
+            result |= s & d;
+        return result;
+    }
+}
+static inline int32_t floor_div_s32(int32_t value, int32_t divisor) {
+    return value >= 0 ? value / divisor : -((-value + divisor - 1) / divisor);
+}
+static inline bool wrap_local_address(const rdv_software_graphics *e, uint64_t address,
+                                      unsigned bytes, uint32_t *out) {
+    const rdv_memory *m = e->risc->memory;
+    const size_t local_bytes = m->local_bytes;
+    if (!local_bytes || bytes > local_bytes)
+        return false;
+    if (address + bytes <= local_bytes && address + bytes <= RDV_LOCAL_MAX) {
+        *out = (uint32_t)address;
+        return true;
+    }
+    if (m->wrap_local && e->pixel_state && e->pixel_state->permissive_hardware && e->local_pow2) {
+        uint32_t wrapped = (uint32_t)address & e->local_mask;
+        if ((size_t)wrapped + bytes <= local_bytes) {
+            *out = wrapped;
+            return true;
+        }
+    }
+    return false;
+}
+static inline uint32_t vram_read_unchecked(const uint8_t *local, uint32_t address, unsigned bytes) {
+    const uint8_t *p = local + address;
+    if (bytes == 2u)
+        return ((uint32_t)p[0] << 8u) | p[1];
+    if (bytes == 4u)
+        return ((uint32_t)p[0] << 24u) | ((uint32_t)p[1] << 16u) | ((uint32_t)p[2] << 8u) | p[3];
+    return p[0];
+}
+static inline rdv_result vram_read_fast(const rdv_software_graphics *e, uint32_t address,
+                                        unsigned bytes, uint32_t *out) {
+    const rdv_memory *m = e->risc->memory;
+    if (m->local && (size_t)address + bytes <= m->local_bytes) {
+        *out = vram_read_unchecked(m->local, address, bytes);
+        return RDV_OK;
+    }
+    return rdv_memory_read_local(e->risc->memory, address, bytes, out);
+}
+static inline rdv_result vram_write_fast(rdv_software_graphics *e, uint32_t address, unsigned bytes,
+                                         uint32_t value) {
+    rdv_memory *m = e->risc->memory;
+    if (m->local && (size_t)address + bytes <= m->local_bytes) {
+        uint8_t *p = m->local + address;
+        if (bytes == 2u) {
+            p[0] = (uint8_t)(value >> 8u);
+            p[1] = (uint8_t)value;
+        } else if (bytes == 4u) {
+            p[0] = (uint8_t)(value >> 24u);
+            p[1] = (uint8_t)(value >> 16u);
+            p[2] = (uint8_t)(value >> 8u);
+            p[3] = (uint8_t)value;
+        } else {
+            p[0] = (uint8_t)value;
+        }
+        if (m->write_observer)
+            m->write_observer(m->write_observer_user, address, bytes);
+        if (m->write_watch)
+            m->write_watch(m->write_watch_user, address, bytes);
+        return RDV_OK;
+    }
+    return rdv_memory_write(m, address, bytes, value);
+}
+static inline rdv_result source_read(rdv_software_graphics *e, uint64_t address, unsigned bytes,
+                                     uint32_t *value) {
+    uint32_t resolved;
+    if (!wrap_local_address(e, address, bytes, &resolved)) {
+        if (e->pixel_state && e->pixel_state->permissive_hardware &&
+            e->risc->memory->permissive_unpopulated) {
+            *value = 0u;
+            return RDV_OK;
+        }
+        return RDV_ERR_MEMORY;
+    }
+    return vram_read_fast(e, resolved, bytes, value);
+}
+/* Bit-exact 4-channel SWAR lerp: max per-lane sum is 255*256 + 128 = 0xFF80
+ * so low and high 16-bit lanes never carry into each other. */
+static inline uint32_t lerp_color(uint32_t a, uint32_t b, unsigned weight) {
+    const unsigned inv = 256u - weight;
+    const uint32_t rb =
+        (((a & 0x00ff00ffu) * inv + (b & 0x00ff00ffu) * weight + 0x00800080u) >> 8u) & 0x00ff00ffu;
+    const uint32_t ag =
+        (((a >> 8u) & 0x00ff00ffu) * inv + ((b >> 8u) & 0x00ff00ffu) * weight + 0x00800080u) &
+        0xff00ff00u;
+    return rb | ag;
+}
+static inline bool fast_perspective(rdv_software_graphics *e, uint32_t q, uint32_t uq, uint32_t vq,
+                                    uint32_t *u, uint32_t *v) {
+    const rdv_perspective_profile profile =
+        e->active ? e->active_perspective_profile : e->perspective_profile;
+    if (profile == RDV_PERSPECTIVE_PATENT_CANDIDATE || profile == RDV_PERSPECTIVE_SEED_ROM) {
+        const uint32_t *table = e->active ? e->active_seed_rom : e->risc->seed_rom;
+        const size_t count = e->active ? e->active_seed_rom_count : e->risc->seed_rom_count;
+        const rdv_seed_origin origin = e->active ? e->active_seed_origin : e->risc->seed_origin;
+        if (q == 0u) {
+            if (e->pixel_state && e->pixel_state->permissive_hardware) {
+                *u = 0u;
+                *v = 0u;
+                return true;
+            }
+            return false;
+        }
+        if (table && count == RDV_SEED_ROM_WORDS &&
+            !(profile == RDV_PERSPECTIVE_SEED_ROM && origin == RDV_SEED_PATENT_CANDIDATE)) {
+            uint32_t scale, index, recip;
+#if defined(__GNUC__) || defined(__clang__)
+            scale = 32u - (uint32_t)__builtin_clz(q);
+#else
+            uint32_t tmp = q;
+            scale = 0u;
+            while (tmp) {
+                ++scale;
+                tmp >>= 1u;
+            }
+#endif
+            index = (q << (32u - scale)) >> 19u;
+            recip = table[index];
+            if (recip != 0u) {
+                const unsigned shift = scale + 6u;
+                int64_t un = (int64_t)(int32_t)uq * (int64_t)recip;
+                int64_t vn = (int64_t)(int32_t)vq * (int64_t)recip;
+                int64_t uq_res = un >= 0 ? (un >> shift) : -((-un) >> shift);
+                int64_t vq_res = vn >= 0 ? (vn >> shift) : -((-vn) >> shift);
+                if (uq_res < INT32_MIN)
+                    uq_res = INT32_MIN;
+                else if (uq_res > INT32_MAX)
+                    uq_res = INT32_MAX;
+                if (vq_res < INT32_MIN)
+                    vq_res = INT32_MIN;
+                else if (vq_res > INT32_MAX)
+                    vq_res = INT32_MAX;
+                *u = (uint32_t)(int32_t)uq_res;
+                *v = (uint32_t)(int32_t)vq_res;
+                return true;
+            }
+        }
+    }
+    return rdv_software_perspective_correct(e, q, uq, vq, u, v);
+}
+static inline uint32_t direct_texel_fast(const uint8_t *local, uint32_t mask, uint32_t local_bytes,
+                                         bool wrap, uint32_t row_base, uint32_t u, unsigned format,
+                                         unsigned bytes, bool no_pad, bool bgr) {
+    const uint32_t raw_addr = row_base + u * bytes;
+    uint32_t val;
+    if (wrap) {
+        val = vram_read_unchecked(local, raw_addr & mask, bytes);
+    } else if ((uint64_t)raw_addr + bytes <= local_bytes) {
+        val = vram_read_unchecked(local, raw_addr, bytes);
+    } else {
+        val = 0u;
+    }
+    uint32_t color = unpack(val, format, no_pad);
+    if (bgr)
+        color = swap_rb(color);
+    return color;
+}
+static rdv_result texture_texel(rdv_software_graphics *e, unsigned format, uint32_t u, uint32_t v,
+                                uint32_t *color, bool *chroma_match) {
+    uint32_t value = 0u, raw, row_bytes, bytes;
+    uint64_t address;
+    rdv_result rc;
+    bool indexed = format >= 8u && format <= 10u;
+    bool yuv = format == 13u;
+    /* V2200 Rev B Table 4.1 p29: SrcFmt 8/9/10 map 4-bit palette entries
+     * to 565 (4), 4444 (5), and 1555 (6) respectively. */
+    unsigned palette_format = format - 4u;
+    *chroma_match = false;
+    row_bytes = e->src_stride;
+    if (indexed) {
+        uint64_t offset = (uint64_t)v * row_bytes + (u >> 1u);
+        rc = source_read(e, (uint64_t)e->pixel[0] + offset, 1u, &value);
+        if (rc != RDV_OK)
+            return rc;
+        value = (u & 1u) ? value & 15u : value >> 4u;
+        raw = e->pixel[32u + value / 2u];
+        value = value & 1u ? raw & 0xffffu : raw >> 16u;
+        *color = unpack(value, palette_format, e->src_nopad);
+        if (e->src_bgr)
+            *color = swap_rb(*color);
+        return RDV_OK;
+    }
+    bytes = yuv ? 4u : format_bytes(format);
+    if (yuv)
+        address = (uint64_t)e->pixel[0] + (uint64_t)v * row_bytes + (u >> 1u) * 4u;
+    else
+        address = (uint64_t)e->pixel[0] + (uint64_t)v * row_bytes + (uint64_t)u * bytes;
+    rc = source_read(e, address, bytes, &value);
+    if (rc != RDV_OK)
+        return rc;
+    raw = value;
+    if (yuv) {
+        unsigned y = (u & 1u) ? (value >> 8u) & 255u : (value >> 24u) & 255u;
+        unsigned cr = (value >> 16u) & 255u, cb = value & 255u;
+        /* Table 4.14 p37: replicate the selected texel's Y into both Y lanes
+         * while preserving raw byte order (Y0CrY1Cb for SrcBGR=0, Y0CbY1Cr for SrcBGR=1). */
+        raw = (y << 24u) | (cr << 16u) | (y << 8u) | cb;
+        if (e->src_bgr) {
+            unsigned t = cr;
+            cr = cb;
+            cb = t;
+        }
+        *color = 0xff000000u | (cr << 16u) | (y << 8u) | cb;
+    } else {
+        *color = unpack(value, format, e->src_nopad);
+        if (e->src_bgr)
+            *color = swap_rb(*color);
+    }
+    if (e->chroma_en) {
+        uint32_t mask = e->pixel[26], key = e->pixel[23], compare = raw;
+        if (!yuv) {
+            if (format <= 3u)
+                compare *= 0x01010101u;
+            else if (format <= 6u)
+                compare *= 0x00010001u;
+        }
+        *chroma_match = (compare & mask) == (key & mask);
+        if (*chroma_match)
+            *color = (e->pixel[1] & 0x4000u) ? 0x00801080u : 0u;
+    }
+    return RDV_OK;
+}
+/* Parallel SrcFmt=0 consumes one native packed source lane per destination
+ * pixel. Keep the raw value in destination format so the shared ROP/PMask
+ * path can operate on the lane without a lossy unpack/repack round trip. */
+static rdv_result parallel_texture(rdv_software_graphics *e, uint32_t *color, bool *chroma_match) {
+    const bool permissive = e->pixel_state && e->pixel_state->permissive_hardware;
+    uint64_t address;
+    uint32_t u, v, row_bytes;
+    unsigned bytes = e->bytes_per_pixel;
+    int64_t source_x;
+    rdv_result rc;
+    *chroma_match = false;
+    if (!e->src_func)
+        return RDV_OK;
+    if ((!permissive && (e->src_func != 1u || (e->pixel[1] & 15u) != 0u)) ||
+        (bytes != 1u && bytes != 2u && bytes != 4u))
+        return RDV_ERR_UNIMPLEMENTED;
+    /* §2.8 fixes dU to 0 for forward spans and 0xfff80000 for reverse
+     * spans. The span engine advances source lanes internally by one native
+     * pixel; dU is not accumulated once per emitted pixel. */
+    if (!permissive && ((!e->x_negative && e->draw_delta[PX_U] != 0u) ||
+                        (e->x_negative && e->draw_delta[PX_U] != 0xfff80000u)))
+        return RDV_ERR_UNIMPLEMENTED;
+    u = e->draw_values[PX_U] >> 16u;
+    v = e->draw_values[PX_V] >> 16u;
+    source_x = (int64_t)u + (e->x_negative ? -(int64_t)e->position : (int64_t)e->position);
+    u = (uint32_t)source_x & (permissive ? e->uv_mask[0] : 2047u);
+    v &= (permissive ? e->uv_mask[1] : 2047u);
+    row_bytes = e->src_stride;
+    address = (uint64_t)e->pixel[0] + (uint64_t)v * row_bytes + (uint64_t)u * bytes;
+    rc = source_read(e, address, bytes, color);
+    if (rc != RDV_OK)
+        return rc;
+    /* V2200 Rev B §4.14 p36-37: parallel ChromaKey clears byte enables on match. */
+    if (e->chroma_en) {
+        uint32_t compare = *color;
+        if (bytes == 1u)
+            compare *= 0x01010101u;
+        else if (bytes == 2u)
+            compare *= 0x00010001u;
+        *chroma_match = (compare & e->pixel[26]) == (e->pixel[23] & e->pixel[26]);
+    }
+    return RDV_OK;
+}
+static inline rdv_result texture(rdv_software_graphics *e, uint32_t *color, bool *parallel_discard) {
+    uint32_t u, v, value = 0u, original;
+    int32_t su, sv;
+    const uint32_t umask = e->uv_mask[0], vmask = e->uv_mask[1];
+    const unsigned function = e->src_func, format = e->src_fmt;
+    unsigned fu, fv;
+    bool chroma_match;
+    rdv_result rc;
+    *parallel_discard = false;
+    if (!function)
+        return RDV_OK;
+    if (e->parallel)
+        return parallel_texture(e, color, parallel_discard);
+    u = e->draw_values[PX_U];
+    v = e->draw_values[PX_V];
+    /* Rev B §2.9 also requires two Q divisions per pixel for odd pair1
+     * parameterized draws. This reuses the explicit reciprocal profile and
+     * its provenance restrictions, not an invented production seed ROM. */
+    if (e->persp_en) {
+        if (!fast_perspective(e, e->draw_values[PX_Q], u, v, &u, &v))
+            return RDV_ERR_UNIMPLEMENTED;
+    }
+    su = (int32_t)u;
+    sv = (int32_t)v;
+    if (e->swap_uv) {
+        const int32_t tc = su;
+        su = sv;
+        sv = tc;
+    }
+    /* V2200 Rev B Table 4.1 p30: UClamp/VClamp clamp signed coordinates to [0, Mask]. */
+    if (e->u_clamp) {
+        if (su < 0) {
+            u = 0u;
+            fu = 0u;
+        } else if ((uint32_t)(su >> 16) >= umask) {
+            u = umask;
+            fu = 0u;
+        } else {
+            u = (uint32_t)(su >> 16);
+            fu = ((uint32_t)su >> 8u) & 255u;
+        }
+    } else {
+        u = ((uint32_t)su >> 16u) & umask;
+        fu = ((uint32_t)su >> 8u) & 255u;
+    }
+    if (e->v_clamp) {
+        if (sv < 0) {
+            v = 0u;
+            fv = 0u;
+        } else if ((uint32_t)(sv >> 16) >= vmask) {
+            v = vmask;
+            fv = 0u;
+        } else {
+            v = (uint32_t)(sv >> 16);
+            fv = ((uint32_t)sv >> 8u) & 255u;
+        }
+    } else {
+        v = ((uint32_t)sv >> 16u) & vmask;
+        fv = ((uint32_t)sv >> 8u) & 255u;
+    }
+    original = *color;
+    /* Fast direct local-RAM texel fetch for direct-color formats without ChromaKey. */
+    if (e->local_pow2 && e->pixel_state && e->pixel_state->permissive_hardware && !e->chroma_en &&
+        (format <= 6u || format == 12u)) {
+        const rdv_memory *mem = e->risc->memory;
+        const uint8_t *local = mem->local;
+        const uint32_t mask = e->local_mask;
+        const uint32_t local_bytes = (uint32_t)mem->local_bytes;
+        const bool wrap = mem->wrap_local;
+        const unsigned bytes = format_bytes(format);
+        const uint32_t row0 = e->pixel[0] + v * e->src_stride;
+        const bool nopad = e->src_nopad, bgr = e->src_bgr;
+        value = direct_texel_fast(local, mask, local_bytes, wrap, row0, u, format, bytes, nopad,
+                                  bgr);
+        if (e->src_filter) {
+            const uint32_t u1 = e->u_clamp ? (u == umask ? u : u + 1u) : (u + 1u) & umask;
+            const uint32_t v1 = e->v_clamp ? (v == vmask ? v : v + 1u) : (v + 1u) & vmask;
+            const uint32_t row1 = e->pixel[0] + v1 * e->src_stride;
+            const uint32_t c10 = direct_texel_fast(local, mask, local_bytes, wrap, row0, u1, format,
+                                                   bytes, nopad, bgr);
+            const uint32_t c01 = direct_texel_fast(local, mask, local_bytes, wrap, row1, u, format,
+                                                   bytes, nopad, bgr);
+            const uint32_t c11 = direct_texel_fast(local, mask, local_bytes, wrap, row1, u1, format,
+                                                   bytes, nopad, bgr);
+            value = lerp_color(lerp_color(value, c10, fu), lerp_color(c01, c11, fu), fv);
+        }
+    } else {
+        rc = texture_texel(e, format, u, v, &value, &chroma_match);
+        if (rc != RDV_OK)
+            return rc;
+        /* Preserve the point-sampled compatibility path used by keyed blits.
+         * In bilinear mode, each matching tap contributes transparent black. */
+        if (!e->src_filter && e->chroma_en && chroma_match && !(e->pixel[1] & 0x4000u) &&
+            e->pixel_state && e->pixel_state->permissive_hardware) {
+            *parallel_discard = true;
+            return RDV_OK;
+        }
+        if (e->src_filter) {
+            uint32_t c10, c01, c11;
+            bool ignored;
+            uint32_t u1 = e->u_clamp ? (u == umask ? u : u + 1u) : (u + 1u) & umask;
+            uint32_t v1 = e->v_clamp ? (v == vmask ? v : v + 1u) : (v + 1u) & vmask;
+            rc = texture_texel(e, format, u1, v, &c10, &ignored);
+            if (rc != RDV_OK)
+                return rc;
+            rc = texture_texel(e, format, u, v1, &c01, &ignored);
+            if (rc != RDV_OK)
+                return rc;
+            rc = texture_texel(e, format, u1, v1, &c11, &ignored);
+            if (rc != RDV_OK)
+                return rc;
+            value = lerp_color(lerp_color(value, c10, fu), lerp_color(c01, c11, fu), fv);
+        }
+    }
+    if (function == 1u) {
+        *color = value;
+    } else if (function == 3u) {
+        const unsigned oa = original >> 24u, or_ = (original >> 16u) & 255u,
+                       og = (original >> 8u) & 255u, ob = original & 255u;
+        const unsigned ta = value >> 24u, tr = (value >> 16u) & 255u, tg = (value >> 8u) & 255u,
+                       tb = value & 255u;
+        *color = (normalized(oa * ta) << 24u) | (normalized(or_ * tr) << 16u) |
+                 (normalized(og * tg) << 8u) | normalized(ob * tb);
+    } else {
+        const unsigned alpha = value >> 24u, inv = 255u - alpha;
+        const unsigned or_ = (original >> 16u) & 255u, og = (original >> 8u) & 255u,
+                       ob = original & 255u;
+        const unsigned tr = (value >> 16u) & 255u, tg = (value >> 8u) & 255u, tb = value & 255u;
+        *color = (original & 0xff000000u) | (normalized(or_ * inv + tr * alpha) << 16u) |
+                 (normalized(og * inv + tg * alpha) << 8u) | normalized(ob * inv + tb * alpha);
+    }
+    return RDV_OK;
+}
+static uint32_t convert_yuv(uint32_t color, uint32_t yuv_black, uint32_t contrast) {
+    int64_t y = (int64_t)((color >> 8u) & 255u) - (int64_t)((yuv_black >> 8u) & 255u);
+    int64_t cr = (int64_t)((color >> 16u) & 255u) - 128;
+    int64_t cb = (int64_t)(color & 255u) - 128;
+    int64_t sy = ((int64_t)(contrast & 255u) + 256) * y + 128;
+    int64_t r = floor_div_s32((int32_t)(sy + 407 * cr), 255);
+    int64_t g = floor_div_s32((int32_t)(sy - 207 * cr - 100 * cb), 255);
+    int64_t b = floor_div_s32((int32_t)(sy + 515 * cb), 255);
+    if (r < 0)
+        r = 0;
+    if (r > 255)
+        r = 255;
+    if (g < 0)
+        g = 0;
+    if (g > 255)
+        g = 255;
+    if (b < 0)
+        b = 0;
+    if (b > 255)
+        b = 255;
+    return (color & 0xff000000u) | ((uint32_t)r << 16u) | ((uint32_t)g << 8u) | (uint32_t)b;
+}
+/* V2200 Rev B §4.11: NewColor = f * (SrcColor - FogColor) + FogColor
+ * = (f * SrcColor + (255 - f) * FogColor) / 255. Non-negative numerator avoids
+ * asymmetric negative-delta rounding bias and uses zero integer divisions. */
+static inline uint32_t apply_fog(uint32_t color, uint32_t fog, unsigned factor) {
+    const unsigned inv = 255u - factor;
+    const unsigned r = normalized(((color >> 16u) & 255u) * factor + ((fog >> 16u) & 255u) * inv);
+    const unsigned g = normalized(((color >> 8u) & 255u) * factor + ((fog >> 8u) & 255u) * inv);
+    const unsigned b = normalized((color & 255u) * factor + (fog & 255u) * inv);
+    return (color & 0xff000000u) | (r << 16u) | (g << 8u) | b;
+}
+static inline bool z_compare(unsigned zmode, uint32_t new_z, uint32_t old_z) {
+    switch (zmode) {
+    case 1u:
+        return new_z < old_z;
+    case 2u:
+        return new_z == old_z;
+    case 3u:
+        return new_z <= old_z;
+    case 4u:
+        return new_z > old_z;
+    case 5u:
+        return new_z != old_z;
+    case 6u:
+        return new_z >= old_z;
+    default:
+        return true;
+    }
+}
+rdv_result rdv_software_pixel(rdv_software_graphics *e, int32_t x, int32_t y, uint32_t color) {
+    return rdv_software_pixel_coverage(e, x, y, color, 255u);
+}
+/* RDV-EVID-095: fractional coverage scales source alpha with an explicit
+ * nearest-/255 integer policy; the patent documents the unit, not precision. */
+rdv_result rdv_software_pixel_coverage(rdv_software_graphics *e, int32_t x, int32_t y,
+                                       uint32_t color, uint8_t coverage) {
+    uint32_t *s = e->pixel;
+    uint32_t address, old = 0u, mask, value;
+    const uint32_t full_mask = e->full_mask;
+    unsigned parallel_shift = 0u;
+    bool read_dst, need_dst;
+    uint32_t destination_color = 0u;
+    const unsigned zmode = e->zmode;
+    uint32_t zaddress = 0u, old_z = 0u, new_z = 0u;
+    bool early_z_done = false;
+    uint64_t wide;
+    rdv_result rc;
+    bool enabled = true;
+    bool pattern_background = false;
+    if (e->pat_en) {
+        unsigned off = s[13] & 31u;
+        if (!((s[8] >> (31u - off)) & 1u)) {
+            enabled = (s[12] & 0x20000u) != 0u;
+            pattern_background = true;
+        }
+        s[13] = off == (s[12] & 31u) ? 0u : off + 1u;
+        ((rdv_pixel_registers *)e->pixel_state)->words[13] = s[13];
+    }
+    if (!enabled || x < e->scissor_x0 || x >= e->scissor_x1 || y < e->scissor_y0 ||
+        y >= e->scissor_y1)
+        return RDV_OK;
+    if (e->draw_writes_z ? (e->z_scissor_en && (e->draw_values[PX_Z] & 0xf8000000u))
+                         : e->z_overflow)
+        return RDV_OK;
+    if (zmode == 7u)
+        return RDV_OK;
+    /* Early-Z: when AlphaTest is off and no parallel ChromaKey discard exists,
+     * Z rejection can run before perspective correction and bilinear texturing
+     * with 100% identical visibility, Z-write, and PickHit behavior. */
+    if (e->early_z_safe) {
+        const rdv_memory *mem = e->risc->memory;
+        const uint64_t zwide =
+            (uint64_t)s[16] + (uint64_t)(uint32_t)y * e->z_stride + (uint64_t)(uint32_t)x * 2u;
+        if (mem->wrap_local) {
+            zaddress = (uint32_t)zwide & e->local_mask;
+            old_z = vram_read_unchecked(mem->local, zaddress, 2u);
+        } else if (zwide + 2u <= mem->local_bytes) {
+            zaddress = (uint32_t)zwide;
+            old_z = vram_read_unchecked(mem->local, zaddress, 2u);
+        } else {
+            zaddress = UINT32_MAX;
+            old_z = 0u;
+        }
+        new_z = (e->draw_values[PX_Z] >> 11u) & 65535u;
+        if (!z_compare(zmode, new_z, old_z))
+            return RDV_OK;
+        early_z_done = true;
+    }
+    if (e->local_pow2 && e->pixel_state && e->pixel_state->permissive_hardware &&
+        e->risc->memory->wrap_local) {
+        address = (s[4] + (uint32_t)y * e->dst_stride + (uint32_t)x * e->bytes_per_pixel) &
+                  e->local_mask;
+    } else {
+        wide = (uint64_t)s[4] + (uint64_t)(uint32_t)y * e->dst_stride +
+               (uint64_t)(uint32_t)x * e->bytes_per_pixel;
+        if (!wrap_local_address(e, wide, e->bytes_per_pixel, &address)) {
+            if (e->pixel_state && e->pixel_state->permissive_hardware &&
+                e->risc->memory->permissive_unpopulated)
+                return RDV_OK;
+            return RDV_ERR_MEMORY;
+        }
+    }
+    if (e->parallel) {
+        parallel_shift = (4u - e->bytes_per_pixel - (address & 3u)) * 8u;
+        color = pattern_background ? s[20] >> parallel_shift : color >> parallel_shift;
+    } else if (pattern_background)
+        /* BGColor shares FGColor's canonical 8888 format for scalar draws
+         * (Rev B §4.10); parallel draws above select its native packed lane. */
+        color = resolve_scalar_8bpp_color(e, s[20], false);
+    mask = s[7] >> ((4u - e->bytes_per_pixel - (address & 3u)) * 8u);
+    if (e->src_func) {
+        bool parallel_discard = false;
+        rc = texture(e, &color, &parallel_discard);
+        if (rc != RDV_OK)
+            return rc;
+        if (parallel_discard)
+            return RDV_OK;
+    }
+    if (coverage != 255u)
+        color = (color & 0x00ffffffu) | (normalized(((color >> 24u) & 255u) * coverage) << 24u);
+    if (e->alpha_test_en && (color >> 24u) <= (s[29] & 255u))
+        return RDV_OK;
+    if (e->yuv_en)
+        color = convert_yuv(color, s[21], s[24]);
+    if (e->spec_en) {
+        unsigned shift;
+        for (shift = 0u; shift < 3u; ++shift) {
+            unsigned cshift = 16u - shift * 8u;
+            unsigned intensity = (unsigned)((int32_t)e->draw_values[12u + shift] < 0
+                                                ? 0
+                                                : (int32_t)e->draw_values[12u + shift] >> 16u);
+            unsigned spec = (s[30] >> cshift) & 255u;
+            if (intensity > 255u)
+                intensity = 255u;
+            unsigned add = normalized(intensity * spec);
+            unsigned component_value = ((color >> cshift) & 255u) + add;
+            if (component_value > 255u)
+                component_value = 255u;
+            color = (color & ~(255u << cshift)) | (component_value << cshift);
+        }
+    }
+    if (e->fog_en) {
+        int32_t sf = (int32_t)e->draw_values[PX_F];
+        unsigned factor = sf <= 0 ? 0u : (sf >= 255 * 65536 ? 255u : ((uint32_t)sf >> 16u));
+        color = apply_fog(color, s[21], factor);
+    }
+    if (early_z_done) {
+        if (e->zwrite && new_z != old_z && zaddress != UINT32_MAX) {
+            rc = vram_write_fast(e, zaddress, 2u, new_z);
+            if (rc != RDV_OK)
+                return rc;
+        }
+    } else if (zmode || e->zwrite) {
+        uint64_t zwide = (uint64_t)s[16] + (uint64_t)(uint32_t)y * e->z_stride + (uint32_t)x * 2u;
+        bool pass = true;
+        bool z_valid = true;
+        if (!(e->shadow_valid & (1u << PX_Z)) && e->packet.kind != RDV_IC_TRIANGLE)
+            return RDV_ERR_UNIMPLEMENTED;
+        if (!wrap_local_address(e, zwide, 2u, &zaddress)) {
+            if (e->pixel_state && e->pixel_state->permissive_hardware &&
+                e->risc->memory->permissive_unpopulated) {
+                z_valid = false;
+            } else {
+                return RDV_ERR_MEMORY;
+            }
+        }
+        /* 21.11 input: bits31:27 are overflow, the remaining integer
+         * bits26:11 are the unsigned sixteen-bit stored depth. */
+        new_z = (e->draw_values[PX_Z] >> 11u) & 65535u;
+        if (zmode) {
+            if (z_valid) {
+                rc = vram_read_fast(e, zaddress, 2u, &old_z);
+                if (rc != RDV_OK)
+                    return rc;
+            } else {
+                old_z = 0u;
+            }
+            pass = z_compare(zmode, new_z, old_z);
+        }
+        if (!pass)
+            return RDV_OK;
+        if (z_valid && e->zwrite && (!zmode || new_z != old_z)) {
+            rc = vram_write_fast(e, zaddress, 2u, new_z);
+            if (rc != RDV_OK)
+                return rc;
+        }
+    }
+    if (e->pixel_state && !e->pixel_state->pick_hit)
+        rdv_pixel_registers_set_pick_hit(e->pixel_state, true);
+    mask &= full_mask;
+    if (!mask)
+        return RDV_OK;
+    need_dst = (mask != full_mask) || e->need_dst_base;
+    read_dst = need_dst && !e->dst_rd_disable;
+    if (need_dst && !read_dst) {
+        destination_color = s[22]; /* DstColor is canonical ARGB and never BGR-swapped. */
+        old = pack(s[22], e->dst_fmt, 0u);
+    }
+    if (read_dst) {
+        rc = vram_read_fast(e, address, e->bytes_per_pixel, &old);
+        if (rc != RDV_OK)
+            return rc;
+        rdv_pixel_registers_note_destination_read(e->pixel_state);
+        destination_color = unpack(old, e->dst_fmt, e->dst_nopad);
+        if (e->dst_bgr)
+            destination_color = swap_rb(destination_color);
+    }
+    if (e->blend_en)
+        color = blend_pixel_fast(color, destination_color, (s[5] >> 4u) & 15u, (s[5] >> 8u) & 15u);
+    if (!e->parallel) {
+        unsigned dither = 0u;
+        if (e->dither_en) {
+            static const uint8_t matrix[4][4] = {
+                {0u, 12u, 3u, 15u}, {7u, 11u, 4u, 8u}, {13u, 1u, 14u, 2u}, {10u, 6u, 9u, 5u}};
+            dither = matrix[((unsigned)y + (s[17] >> 4u)) & 3u][((unsigned)x + s[17]) & 3u];
+        }
+        if (e->dst_bgr)
+            color = swap_rb(color);
+        color = pack(color, e->dst_fmt, dither);
+    } else if (e->dst_bgr && e->bytes_per_pixel == 4u)
+        color = swap_rb(color);
+    value = rop(e->rop_mode, color, old);
+    value = ((value & mask) | (old & ~mask)) & full_mask;
+    if (!read_dst || value != old)
+        return vram_write_fast(e, address, e->bytes_per_pixel, value);
+    return RDV_OK;
+}
+
+static inline uint32_t clamp_c8(int64_t value) {
+    if (value <= 0)
+        return 0u;
+    if (value >= (int64_t)255 * 65536)
+        return 255u;
+    return (uint32_t)value >> 16u;
+}
+
+static inline uint32_t load_be16(const uint8_t *p) {
+#if defined(__GNUC__) || defined(__clang__)
+    uint16_t v;
+    memcpy(&v, p, sizeof(v));
+    return (uint32_t)__builtin_bswap16(v);
+#else
+    return ((uint32_t)p[0] << 8u) | p[1];
+#endif
+}
+
+static inline void store_be16(uint8_t *p, uint32_t v) {
+#if defined(__GNUC__) || defined(__clang__)
+    uint16_t w = __builtin_bswap16((uint16_t)v);
+    memcpy(p, &w, sizeof(w));
+#else
+    p[0] = (uint8_t)(v >> 8u);
+    p[1] = (uint8_t)v;
+#endif
+}
+
+static inline uint32_t unpack565_pad(uint32_t v) {
+    const unsigned r5 = (v >> 11u) & 31u;
+    const unsigned g6 = (v >> 5u) & 63u;
+    const unsigned b5 = v & 31u;
+    const unsigned r = expand(r5, 5u, false);
+    const unsigned g = expand(g6, 6u, false);
+    const unsigned b = expand(b5, 5u, false);
+    return 0xff000000u | (r << 16u) | (g << 8u) | b;
+}
+
+static inline uint32_t unpack4444_pad(uint32_t v) {
+    const unsigned a = ((v >> 12u) & 15u) * 17u;
+    const unsigned r = ((v >> 8u) & 15u) * 17u;
+    const unsigned g = ((v >> 4u) & 15u) * 17u;
+    const unsigned b = (v & 15u) * 17u;
+    return (a << 24u) | (r << 16u) | (g << 8u) | b;
+}
+
+static inline uint32_t unpack1555_pad(uint32_t v) {
+    const unsigned a = (v & 0x8000u) ? 255u : 0u;
+    const unsigned r5 = (v >> 10u) & 31u;
+    const unsigned g5 = (v >> 5u) & 31u;
+    const unsigned b5 = v & 31u;
+    const unsigned r = expand(r5, 5u, false);
+    const unsigned g = expand(g5, 5u, false);
+    const unsigned b = expand(b5, 5u, false);
+    return (a << 24u) | (r << 16u) | (g << 8u) | b;
+}
+
+static inline uint32_t unpack16_pad(uint32_t v, unsigned fmt) {
+    return fmt == 4u ? unpack565_pad(v) : (fmt == 5u ? unpack4444_pad(v) : unpack1555_pad(v));
+}
+
+static inline void span_notify_range(rdv_memory *m, uint32_t lo, uint32_t hi, unsigned bpp) {
+    const uint64_t span = (uint64_t)(hi - lo) + bpp;
+    const unsigned len = span > 0x01000000u ? 0x01000000u : (unsigned)span;
+    if (m->write_observer)
+        m->write_observer(m->write_observer_user, lo, len);
+    if (m->write_watch)
+        m->write_watch(m->write_watch_user, lo, len);
+}
+
+static inline void span_notify_wrapped(rdv_memory *m, uint32_t row_base, int32_t x_lo, int32_t x_hi,
+                                       unsigned bpp, uint32_t local_mask) {
+    const uint32_t lo = (row_base + (uint32_t)x_lo * bpp) & local_mask;
+    const uint64_t span = (uint64_t)(uint32_t)(x_hi - x_lo) * bpp;
+    if ((uint64_t)lo + span <= local_mask) {
+        span_notify_range(m, lo, (uint32_t)((uint64_t)lo + span), bpp);
+    } else {
+        const uint32_t hi = (row_base + (uint32_t)x_hi * bpp) & local_mask;
+        span_notify_range(m, lo, local_mask + 1u - bpp, bpp);
+        span_notify_range(m, 0u, hi, bpp);
+    }
+}
+
+static inline uint32_t blend_pixel_fast(uint32_t color, uint32_t destination_color, unsigned src_f,
+                                        unsigned dst_f) {
+    if (src_f == 2u && dst_f == 3u) {
+        /* SrcAlpha / 1-SrcAlpha (most common translucency/particle/UI blend). */
+        const unsigned sa = color >> 24u, inv = 255u - sa;
+        const unsigned r =
+            normalized(((color >> 16u) & 255u) * sa + ((destination_color >> 16u) & 255u) * inv);
+        const unsigned g =
+            normalized(((color >> 8u) & 255u) * sa + ((destination_color >> 8u) & 255u) * inv);
+        const unsigned b = normalized((color & 255u) * sa + (destination_color & 255u) * inv);
+        const unsigned a = normalized(sa * sa + (destination_color >> 24u) * inv);
+        return (a << 24u) | (r << 16u) | (g << 8u) | b;
+    }
+    if (src_f == 7u && dst_f == 7u) {
+        /* Additive 1 / 1 (explosions/glows/lightmaps). */
+        unsigned a = (color >> 24u) + (destination_color >> 24u);
+        unsigned r = ((color >> 16u) & 255u) + ((destination_color >> 16u) & 255u);
+        unsigned g = ((color >> 8u) & 255u) + ((destination_color >> 8u) & 255u);
+        unsigned b = (color & 255u) + (destination_color & 255u);
+        if (a > 255u)
+            a = 255u;
+        if (r > 255u)
+            r = 255u;
+        if (g > 255u)
+            g = 255u;
+        if (b > 255u)
+            b = 255u;
+        return (a << 24u) | (r << 16u) | (g << 8u) | b;
+    }
+    {
+        uint32_t result = 0u;
+        for (unsigned shift = 0u; shift < 32u; shift += 8u) {
+            int64_t source = (color >> shift) & 255u,
+                    destination = (destination_color >> shift) & 255u;
+            int64_t sum = source * blend_factor(src_f, true, color, destination_color, shift) +
+                          destination * blend_factor(dst_f, false, color, destination_color, shift);
+            int64_t c;
+            if (sum >= 0) {
+                c = sum <= 65025 ? (int64_t)normalized((unsigned)sum) : (sum + 127) / 255;
+            } else {
+                uint64_t mag = (uint64_t)(-sum);
+                c = mag <= 65025u ? -(int64_t)normalized((unsigned)mag) : -((-sum + 127) / 255);
+            }
+            if (c < 0)
+                c = 0;
+            if (c > 255)
+                c = 255;
+            result |= (uint32_t)c << shift;
+        }
+        return result;
+    }
+}
+
+static inline void fast_persp_recip(uint32_t q, const uint32_t *seed_table, uint32_t *recip_out,
+                                    unsigned *shift_out) {
+    if (q == 0u) {
+        *recip_out = 0u;
+        *shift_out = 0u;
+        return;
+    }
+#if defined(__GNUC__) || defined(__clang__)
+    const uint32_t scale = 32u - (uint32_t)__builtin_clz(q);
+#else
+    uint32_t tmp = q, scale = 0u;
+    while (tmp) {
+        ++scale;
+        tmp >>= 1u;
+    }
+#endif
+    *recip_out = seed_table[(q << (32u - scale)) >> 19u];
+    *shift_out = scale + 6u;
+}
+
+static inline void fast_persp_mul(uint32_t u, uint32_t v, uint32_t recip, unsigned shift,
+                                  uint32_t *tu, uint32_t *tv) {
+    int64_t un = (int64_t)(int32_t)u * (int64_t)recip;
+    int64_t vn = (int64_t)(int32_t)v * (int64_t)recip;
+    int64_t uq_res = un >= 0 ? (un >> shift) : -((-un) >> shift);
+    int64_t vq_res = vn >= 0 ? (vn >> shift) : -((-vn) >> shift);
+    if ((uint64_t)(uq_res - (int64_t)INT32_MIN) > (uint64_t)UINT32_MAX)
+        uq_res = uq_res < 0 ? INT32_MIN : INT32_MAX;
+    if ((uint64_t)(vq_res - (int64_t)INT32_MIN) > (uint64_t)UINT32_MAX)
+        vq_res = vq_res < 0 ? INT32_MIN : INT32_MAX;
+    *tu = (uint32_t)(int32_t)uq_res;
+    *tv = (uint32_t)(int32_t)vq_res;
+}
+
+static inline uint32_t tex_load_be16_bounded(const uint8_t *local, uint32_t addr,
+                                             uint32_t local_mask, uint32_t local_bytes, bool wrap) {
+    if (wrap)
+        return load_be16(local + (addr & local_mask));
+    return (uint64_t)addr + 2u <= local_bytes ? load_be16(local + addr) : 0u;
+}
+
+static inline uint8_t tex_load_u8_bounded(const uint8_t *local, uint32_t addr, uint32_t local_mask,
+                                          uint32_t local_bytes, bool wrap) {
+    if (wrap)
+        return local[addr & local_mask];
+    return addr < local_bytes ? local[addr] : 0u;
+}
+
+/* Scanline-level fast path for non-parallel 3D spans (direct-color and 4-bit
+ * indexed textures, opaque/alpha-tested/blended, Z-scissor, fog, dither).
+ * Bit-identical to per-pixel rdv_software_pixel_coverage(), with hoisted state,
+ * constant-Q reciprocal hoisting, specialized RGB565 / 4-bit indexed / 32bpp / 8bpp
+ * inner loops, early-Z rejection, and coalesced cache invalidation once per scanline. */
+rdv_result rdv_software_pixel_span_fast(rdv_software_graphics *e, rdv_span_args *a) {
+    static const uint8_t dither_matrix[4][4] = {
+        {0u, 12u, 3u, 15u}, {7u, 11u, 4u, 8u}, {13u, 1u, 14u, 2u}, {10u, 6u, 9u, 5u}};
+    rdv_memory *m = e->risc->memory;
+    uint8_t *local = m->local;
+    const uint32_t local_mask = e->local_mask;
+    const uint32_t local_bytes = (uint32_t)m->local_bytes;
+    const bool wrap = m->wrap_local;
+    const uint32_t *s = e->pixel;
+    const unsigned bpp = e->bytes_per_pixel;
+    const uint32_t z_row_base = s[16] + (uint32_t)a->y * e->z_stride;
+    const uint32_t dst_row_base = s[4] + (uint32_t)a->y * e->dst_stride;
+    const uint8_t *dither_row = dither_matrix[((unsigned)a->y + (s[17] >> 4u)) & 3u];
+    const unsigned dither_xoff = s[17] & 3u;
+    const unsigned zmode = e->zmode;
+    const bool zwrite = e->zwrite;
+    const bool z_scissor_en = e->draw_writes_z && e->z_scissor_en;
+    const bool dither_en = e->dither_en;
+    const bool persp_en = e->persp_en;
+    const bool fog_en = e->fog_en;
+    const bool alpha_test_en = e->alpha_test_en;
+    const bool blend_en = e->blend_en;
+    const unsigned alpha_thres = s[29] & 255u;
+    const unsigned src_func = e->src_func;
+    const unsigned src_fmt = e->src_fmt;
+    const unsigned dst_fmt = e->dst_fmt;
+    const bool iter_d = a->iter_d, iter_a = a->iter_a, iter_f = a->iter_f;
+    const uint32_t base_color = a->base_color;
+    const uint32_t fog_color = s[21];
+    const uint32_t *seed_table = e->active_seed_rom;
+    const int32_t x_step = a->x_step;
+    int32_t x = a->x;
+    uint32_t z = a->z, q = a->q, u = a->u, v = a->v;
+    const uint32_t dz = a->dz, dq = a->dq, du = a->du, dv = a->dv;
+    int64_t cr = a->cr, ca = a->ca, cg = a->cg, cb = a->cb, cf = a->cf;
+    const int64_t dcr = a->dcr, dca = a->dca, dcg = a->dcg, dcb = a->dcb, dcf = a->dcf;
+    bool any_hit = false;
+    bool any_z_write = false;
+    bool any_dst_write = false;
+    const int32_t x_start = a->x;
+    const int32_t x_end = a->x + (int32_t)(a->count - 1u) * x_step;
+    const int32_t x_lo = x_start < x_end ? x_start : x_end;
+    const int32_t x_hi = x_start < x_end ? x_end : x_start;
+
+    if (!wrap) {
+        const uint64_t d_lo = (uint64_t)s[4] + (uint64_t)(uint32_t)a->y * e->dst_stride +
+                              (uint64_t)(uint32_t)x_lo * bpp;
+        const uint64_t d_hi = (uint64_t)s[4] + (uint64_t)(uint32_t)a->y * e->dst_stride +
+                              (uint64_t)(uint32_t)x_hi * bpp + bpp;
+        bool in_bounds = (a->y >= 0 && x_lo >= 0 && d_lo < local_bytes && d_hi <= local_bytes);
+        if (in_bounds && (zmode || zwrite)) {
+            const uint64_t z_lo = (uint64_t)s[16] + (uint64_t)(uint32_t)a->y * e->z_stride +
+                                  (uint64_t)(uint32_t)x_lo * 2u;
+            const uint64_t z_hi = (uint64_t)s[16] + (uint64_t)(uint32_t)a->y * e->z_stride +
+                                  (uint64_t)(uint32_t)x_hi * 2u + 2u;
+            in_bounds = (z_lo < local_bytes && z_hi <= local_bytes);
+        }
+        if (!in_bounds) {
+            for (unsigned k = 0u; k < a->count; ++k) {
+                uint32_t color = base_color;
+                if (iter_d)
+                    color = (color & 0xff000000u) | (clamp_c8(cr) << 16u) | (clamp_c8(cg) << 8u) |
+                            clamp_c8(cb);
+                if (iter_a)
+                    color = (color & 0x00ffffffu) | (clamp_c8(ca) << 24u);
+                e->draw_values[PX_Z] = z;
+                e->draw_values[PX_Q] = q;
+                e->draw_values[PX_U] = u;
+                e->draw_values[PX_V] = v;
+                if (iter_f)
+                    e->draw_values[PX_F] = (uint32_t)cf;
+                rdv_result prc = rdv_software_pixel_coverage(e, x, a->y, color, 255u);
+                if (prc != RDV_OK)
+                    return prc;
+                x += x_step;
+                z += dz;
+                q += dq;
+                u += du;
+                v += dv;
+                if (iter_d) {
+                    cr += dcr;
+                    cg += dcg;
+                    cb += dcb;
+                }
+                if (iter_a)
+                    ca += dca;
+                if (iter_f)
+                    cf += dcf;
+            }
+            a->x = x;
+            a->z = z;
+            a->q = q;
+            a->u = u;
+            a->v = v;
+            a->cr = cr;
+            a->ca = ca;
+            a->cg = cg;
+            a->cb = cb;
+            a->cf = cf;
+            return RDV_OK;
+        }
+    }
+
+    /* Hoist constant-Q perspective reciprocal ONCE for the entire horizontal span! */
+    const bool const_q = persp_en && dq == 0u && seed_table != NULL;
+    uint32_t const_recip = 0u;
+    unsigned const_shift = 0u;
+    if (const_q)
+        fast_persp_recip(q, seed_table, &const_recip, &const_shift);
+
+    /* Specialized hot path 1: RGB565 framebuffer + RGB565 textured (Point OR Bilinear,
+     * Perspective OR Affine, Modulated OR Replace, opaque, no clamp/swap/bgr/nopad/fog). */
+    if (dst_fmt == 4u && src_fmt == 4u && (src_func == 3u || src_func == 1u) &&
+        (!persp_en || seed_table) && !e->src_nopad && !e->src_bgr && !e->dst_bgr && !e->swap_uv &&
+        !e->u_clamp && !e->v_clamp && !fog_en && !alpha_test_en && !blend_en && !z_scissor_en) {
+        const uint32_t src_base = s[0], src_stride = e->src_stride;
+        const uint32_t umask = e->uv_mask[0], vmask = e->uv_mask[1];
+        const unsigned base_r = (base_color >> 16u) & 255u;
+        const unsigned base_g = (base_color >> 8u) & 255u;
+        const unsigned base_b = base_color & 255u;
+        const bool modulate = src_func == 3u;
+        const bool bilinear = e->src_filter;
+
+        for (unsigned k = 0u; k < a->count; ++k) {
+            if (zmode || zwrite) {
+                const uint32_t zaddr = (z_row_base + (uint32_t)x * 2u) & local_mask;
+                const uint32_t new_z = (z >> 11u) & 65535u;
+                uint32_t old_z = 0u;
+                if (zmode) {
+                    old_z = load_be16(local + zaddr);
+                    if (!z_compare(zmode, new_z, old_z))
+                        goto next_fast565;
+                }
+                if (zwrite && (!zmode || new_z != old_z)) {
+                    store_be16(local + zaddr, new_z);
+                    any_z_write = true;
+                }
+            }
+            {
+                uint32_t tu = u, tv = v;
+                if (persp_en) {
+                    if (q == 0u) {
+                        tu = tv = 0u;
+                    } else if (const_q && const_recip != 0u) {
+                        fast_persp_mul(u, v, const_recip, const_shift, &tu, &tv);
+                    } else {
+                        uint32_t recip;
+                        unsigned shift;
+                        fast_persp_recip(q, seed_table, &recip, &shift);
+                        if (recip != 0u)
+                            fast_persp_mul(u, v, recip, shift, &tu, &tv);
+                        else if (!rdv_software_perspective_correct(e, q, u, v, &tu, &tv))
+                            return RDV_ERR_UNIMPLEMENTED;
+                    }
+                }
+                const uint32_t u0 = (tu >> 16u) & umask;
+                const uint32_t v0 = (tv >> 16u) & vmask;
+                const uint32_t row0 = src_base + v0 * src_stride;
+                uint32_t packed;
+                if (!bilinear && !modulate && !dither_en) {
+                    /* Direct 16-bit RGB565 copy (point replace, zero unpack/repack!) */
+                    packed = tex_load_be16_bounded(local, row0 + u0 * 2u, local_mask, local_bytes,
+                                                   wrap);
+                } else {
+                    uint32_t tex;
+                    if (bilinear) {
+                        const unsigned fu = (tu >> 8u) & 255u;
+                        const unsigned fv = (tv >> 8u) & 255u;
+                        const uint32_t u1 = (u0 + 1u) & umask;
+                        const uint32_t v1 = (v0 + 1u) & vmask;
+                        const uint32_t row1 = src_base + v1 * src_stride;
+                        const uint32_t c00 = unpack565_pad(tex_load_be16_bounded(
+                            local, row0 + u0 * 2u, local_mask, local_bytes, wrap));
+                        const uint32_t c10 = unpack565_pad(tex_load_be16_bounded(
+                            local, row0 + u1 * 2u, local_mask, local_bytes, wrap));
+                        const uint32_t c01 = unpack565_pad(tex_load_be16_bounded(
+                            local, row1 + u0 * 2u, local_mask, local_bytes, wrap));
+                        const uint32_t c11 = unpack565_pad(tex_load_be16_bounded(
+                            local, row1 + u1 * 2u, local_mask, local_bytes, wrap));
+                        tex = lerp_color(lerp_color(c00, c10, fu), lerp_color(c01, c11, fu), fv);
+                    } else {
+                        tex = unpack565_pad(tex_load_be16_bounded(
+                            local, row0 + u0 * 2u, local_mask, local_bytes, wrap));
+                    }
+                    unsigned r = (tex >> 16u) & 255u;
+                    unsigned g = (tex >> 8u) & 255u;
+                    unsigned b = tex & 255u;
+                    if (modulate) {
+                        const unsigned lr = iter_d ? clamp_c8(cr) : base_r;
+                        const unsigned lg = iter_d ? clamp_c8(cg) : base_g;
+                        const unsigned lb = iter_d ? clamp_c8(cb) : base_b;
+                        r = normalized(lr * r);
+                        g = normalized(lg * g);
+                        b = normalized(lb * b);
+                    }
+                    if (dither_en) {
+                        const unsigned dith = dither_row[((unsigned)x + dither_xoff) & 3u];
+                        const unsigned d5 = dith >> 1u, d6 = dith >> 2u;
+                        r += d5;
+                        g += d6;
+                        b += d5;
+                        if (r > 255u)
+                            r = 255u;
+                        if (g > 255u)
+                            g = 255u;
+                        if (b > 255u)
+                            b = 255u;
+                    }
+                    packed = ((r >> 3u) << 11u) | ((g >> 2u) << 5u) | (b >> 3u);
+                }
+                const uint32_t daddr = (dst_row_base + (uint32_t)x * 2u) & local_mask;
+                store_be16(local + daddr, packed);
+                any_hit = true;
+                any_dst_write = true;
+            }
+        next_fast565:
+            x += x_step;
+            z += dz;
+            q += dq;
+            u += du;
+            v += dv;
+            if (iter_d) {
+                cr += dcr;
+                cg += dcg;
+                cb += dcb;
+            }
+            if (iter_a)
+                ca += dca;
+        }
+    } else if (dst_fmt == 4u && blend_en && (src_fmt == 4u || src_fmt == 5u || src_fmt == 6u) &&
+               (src_func == 3u || src_func == 1u) &&
+               ((((s[5] >> 4u) & 15u) == 7u && ((s[5] >> 8u) & 15u) == 7u) ||
+                (((s[5] >> 4u) & 15u) == 2u && ((s[5] >> 8u) & 15u) == 3u)) &&
+               (!persp_en || seed_table) && !e->src_nopad && !e->dst_nopad && !e->src_bgr &&
+               !e->dst_bgr && !e->swap_uv && !e->u_clamp && !e->v_clamp && !fog_en &&
+               !alpha_test_en && !z_scissor_en) {
+        /* Specialized hot path 1b: Blended RGB565 framebuffer + 16bpp texture (RGB565/4444/1555),
+         * Additive (1/1) or Alpha (SrcAlpha/1-SrcAlpha), Point OR Bilinear, Perspective OR Affine.
+         * Targets 3DMark99 multi-layer Fill Rate & 2-pass Trilinear Filtering with zero switches! */
+        const uint32_t src_base = s[0], src_stride = e->src_stride;
+        const uint32_t umask = e->uv_mask[0], vmask = e->uv_mask[1];
+        const unsigned base_a = base_color >> 24u;
+        const unsigned base_r = (base_color >> 16u) & 255u;
+        const unsigned base_g = (base_color >> 8u) & 255u;
+        const unsigned base_b = base_color & 255u;
+        const bool modulate = src_func == 3u;
+        const bool bilinear = e->src_filter;
+        const bool additive = ((s[5] >> 4u) & 15u) == 7u;
+        const bool tex_has_alpha = src_fmt != 4u;
+
+        for (unsigned k = 0u; k < a->count; ++k) {
+            if (zmode || zwrite) {
+                const uint32_t zaddr = (z_row_base + (uint32_t)x * 2u) & local_mask;
+                const uint32_t new_z = (z >> 11u) & 65535u;
+                uint32_t old_z = 0u;
+                if (zmode) {
+                    old_z = load_be16(local + zaddr);
+                    if (!z_compare(zmode, new_z, old_z))
+                        goto next_blend565;
+                }
+                if (zwrite && (!zmode || new_z != old_z)) {
+                    store_be16(local + zaddr, new_z);
+                    any_z_write = true;
+                }
+            }
+            {
+                uint32_t tu = u, tv = v;
+                if (persp_en) {
+                    if (q == 0u) {
+                        tu = tv = 0u;
+                    } else if (const_q && const_recip != 0u) {
+                        fast_persp_mul(u, v, const_recip, const_shift, &tu, &tv);
+                    } else {
+                        uint32_t recip;
+                        unsigned shift;
+                        fast_persp_recip(q, seed_table, &recip, &shift);
+                        if (recip != 0u)
+                            fast_persp_mul(u, v, recip, shift, &tu, &tv);
+                        else if (!rdv_software_perspective_correct(e, q, u, v, &tu, &tv))
+                            return RDV_ERR_UNIMPLEMENTED;
+                    }
+                }
+                const uint32_t u0 = (tu >> 16u) & umask;
+                const uint32_t v0 = (tv >> 16u) & vmask;
+                const uint32_t row0 = src_base + v0 * src_stride;
+                uint32_t tex;
+                if (bilinear) {
+                    const unsigned fu = (tu >> 8u) & 255u;
+                    const unsigned fv = (tv >> 8u) & 255u;
+                    const uint32_t u1 = (u0 + 1u) & umask;
+                    const uint32_t v1 = (v0 + 1u) & vmask;
+                    const uint32_t row1 = src_base + v1 * src_stride;
+                    const uint32_t w00 = tex_load_be16_bounded(local, row0 + u0 * 2u, local_mask,
+                                                               local_bytes, wrap);
+                    const uint32_t w10 = tex_load_be16_bounded(local, row0 + u1 * 2u, local_mask,
+                                                               local_bytes, wrap);
+                    const uint32_t w01 = tex_load_be16_bounded(local, row1 + u0 * 2u, local_mask,
+                                                               local_bytes, wrap);
+                    const uint32_t w11 = tex_load_be16_bounded(local, row1 + u1 * 2u, local_mask,
+                                                               local_bytes, wrap);
+                    const uint32_t c00 = unpack16_pad(w00, src_fmt);
+                    const uint32_t c10 = unpack16_pad(w10, src_fmt);
+                    const uint32_t c01 = unpack16_pad(w01, src_fmt);
+                    const uint32_t c11 = unpack16_pad(w11, src_fmt);
+                    tex = lerp_color(lerp_color(c00, c10, fu), lerp_color(c01, c11, fu), fv);
+                } else {
+                    tex = unpack16_pad(tex_load_be16_bounded(local, row0 + u0 * 2u, local_mask,
+                                                             local_bytes, wrap),
+                                       src_fmt);
+                }
+                unsigned r = (tex >> 16u) & 255u;
+                unsigned g = (tex >> 8u) & 255u;
+                unsigned b = tex & 255u;
+                unsigned sa = tex >> 24u;
+                if (modulate) {
+                    const unsigned lr = iter_d ? clamp_c8(cr) : base_r;
+                    const unsigned lg = iter_d ? clamp_c8(cg) : base_g;
+                    const unsigned lb = iter_d ? clamp_c8(cb) : base_b;
+                    r = normalized(lr * r);
+                    g = normalized(lg * g);
+                    b = normalized(lb * b);
+                    if (!additive) {
+                        const unsigned la = iter_a ? clamp_c8(ca) : base_a;
+                        sa = tex_has_alpha ? normalized(la * sa) : la;
+                    }
+                }
+                const uint32_t daddr = (dst_row_base + (uint32_t)x * 2u) & local_mask;
+                const uint32_t old = load_be16(local + daddr);
+                const uint32_t dcol = unpack565_pad(old);
+                const unsigned dr = (dcol >> 16u) & 255u;
+                const unsigned dg = (dcol >> 8u) & 255u;
+                const unsigned db = dcol & 255u;
+                if (additive) {
+                    r += dr;
+                    g += dg;
+                    b += db;
+                    if (r > 255u)
+                        r = 255u;
+                    if (g > 255u)
+                        g = 255u;
+                    if (b > 255u)
+                        b = 255u;
+                } else {
+                    const unsigned inv = 255u - sa;
+                    r = normalized(r * sa + dr * inv);
+                    g = normalized(g * sa + dg * inv);
+                    b = normalized(b * sa + db * inv);
+                }
+                if (dither_en) {
+                    const unsigned dith = dither_row[((unsigned)x + dither_xoff) & 3u];
+                    const unsigned d5 = dith >> 1u, d6 = dith >> 2u;
+                    r += d5;
+                    g += d6;
+                    b += d5;
+                    if (r > 255u)
+                        r = 255u;
+                    if (g > 255u)
+                        g = 255u;
+                    if (b > 255u)
+                        b = 255u;
+                }
+                const uint32_t packed = ((r >> 3u) << 11u) | ((g >> 2u) << 5u) | (b >> 3u);
+                any_hit = true;
+                if (packed != old) {
+                    store_be16(local + daddr, packed);
+                    any_dst_write = true;
+                }
+            }
+        next_blend565:
+            x += x_step;
+            z += dz;
+            q += dq;
+            u += du;
+            v += dv;
+            if (iter_d) {
+                cr += dcr;
+                cg += dcg;
+                cb += dcb;
+            }
+            if (iter_a)
+                ca += dca;
+        }
+        if (any_hit && e->read_dst_base)
+            rdv_pixel_registers_note_destination_read(e->pixel_state);
+    } else if (dst_fmt == 4u && (src_fmt >= 8u && src_fmt <= 10u) &&
+               (src_func == 3u || src_func == 1u) && (!persp_en || seed_table) && !e->dst_bgr &&
+               !e->swap_uv && !e->u_clamp && !e->v_clamp && !fog_en && !alpha_test_en &&
+               !blend_en && !z_scissor_en) {
+        /* Specialized hot path 2: RGB565 + 4-bit Indexed Textures (VQuake / Speedy3D)!
+         * Point OR Bilinear, Perspective OR Affine, Modulated OR Replace, pre-unpacked LUT. */
+        const uint32_t src_base = s[0], src_stride = e->src_stride;
+        const uint32_t umask = e->uv_mask[0], vmask = e->uv_mask[1];
+        const unsigned base_r = (base_color >> 16u) & 255u;
+        const unsigned base_g = (base_color >> 8u) & 255u;
+        const unsigned base_b = base_color & 255u;
+        const bool modulate = src_func == 3u;
+        const bool bilinear = e->src_filter;
+        uint32_t pal4[16];
+        {
+            const unsigned pfmt = src_fmt - 4u;
+            for (unsigned idx = 0u; idx < 16u; ++idx) {
+                const uint32_t raw = s[32u + (idx >> 1u)];
+                const uint32_t entry = (idx & 1u) ? (raw & 0xffffu) : (raw >> 16u);
+                uint32_t c = unpack(entry, pfmt, e->src_nopad);
+                if (e->src_bgr)
+                    c = swap_rb(c);
+                pal4[idx] = c;
+            }
+        }
+        for (unsigned k = 0u; k < a->count; ++k) {
+            if (zmode || zwrite) {
+                const uint32_t zaddr = (z_row_base + (uint32_t)x * 2u) & local_mask;
+                const uint32_t new_z = (z >> 11u) & 65535u;
+                uint32_t old_z = 0u;
+                if (zmode) {
+                    old_z = load_be16(local + zaddr);
+                    if (!z_compare(zmode, new_z, old_z))
+                        goto next_idx4;
+                }
+                if (zwrite && (!zmode || new_z != old_z)) {
+                    store_be16(local + zaddr, new_z);
+                    any_z_write = true;
+                }
+            }
+            {
+                uint32_t tu = u, tv = v;
+                if (persp_en) {
+                    if (q == 0u) {
+                        tu = tv = 0u;
+                    } else if (const_q && const_recip != 0u) {
+                        fast_persp_mul(u, v, const_recip, const_shift, &tu, &tv);
+                    } else {
+                        uint32_t recip;
+                        unsigned shift;
+                        fast_persp_recip(q, seed_table, &recip, &shift);
+                        if (recip != 0u)
+                            fast_persp_mul(u, v, recip, shift, &tu, &tv);
+                        else if (!rdv_software_perspective_correct(e, q, u, v, &tu, &tv))
+                            return RDV_ERR_UNIMPLEMENTED;
+                    }
+                }
+                const uint32_t u0 = (tu >> 16u) & umask;
+                const uint32_t v0 = (tv >> 16u) & vmask;
+                const uint32_t row0 = src_base + v0 * src_stride;
+                const uint8_t b00 =
+                    tex_load_u8_bounded(local, row0 + (u0 >> 1u), local_mask, local_bytes, wrap);
+                uint32_t tex = pal4[(u0 & 1u) ? (b00 & 15u) : (b00 >> 4u)];
+                if (bilinear) {
+                    const unsigned fu = (tu >> 8u) & 255u;
+                    const unsigned fv = (tv >> 8u) & 255u;
+                    const uint32_t u1 = (u0 + 1u) & umask;
+                    const uint32_t v1 = (v0 + 1u) & vmask;
+                    const uint32_t row1 = src_base + v1 * src_stride;
+                    const uint8_t b10 = tex_load_u8_bounded(local, row0 + (u1 >> 1u), local_mask,
+                                                            local_bytes, wrap);
+                    const uint8_t b01 = tex_load_u8_bounded(local, row1 + (u0 >> 1u), local_mask,
+                                                            local_bytes, wrap);
+                    const uint8_t b11 = tex_load_u8_bounded(local, row1 + (u1 >> 1u), local_mask,
+                                                            local_bytes, wrap);
+                    const uint32_t c10 = pal4[(u1 & 1u) ? (b10 & 15u) : (b10 >> 4u)];
+                    const uint32_t c01 = pal4[(u0 & 1u) ? (b01 & 15u) : (b01 >> 4u)];
+                    const uint32_t c11 = pal4[(u1 & 1u) ? (b11 & 15u) : (b11 >> 4u)];
+                    tex = lerp_color(lerp_color(tex, c10, fu), lerp_color(c01, c11, fu), fv);
+                }
+                unsigned r = (tex >> 16u) & 255u;
+                unsigned g = (tex >> 8u) & 255u;
+                unsigned b = tex & 255u;
+                if (modulate) {
+                    const unsigned lr = iter_d ? clamp_c8(cr) : base_r;
+                    const unsigned lg = iter_d ? clamp_c8(cg) : base_g;
+                    const unsigned lb = iter_d ? clamp_c8(cb) : base_b;
+                    r = normalized(lr * r);
+                    g = normalized(lg * g);
+                    b = normalized(lb * b);
+                }
+                if (dither_en) {
+                    const unsigned dith = dither_row[((unsigned)x + dither_xoff) & 3u];
+                    const unsigned d5 = dith >> 1u, d6 = dith >> 2u;
+                    r += d5;
+                    g += d6;
+                    b += d5;
+                    if (r > 255u)
+                        r = 255u;
+                    if (g > 255u)
+                        g = 255u;
+                    if (b > 255u)
+                        b = 255u;
+                }
+                const uint32_t packed = ((r >> 3u) << 11u) | ((g >> 2u) << 5u) | (b >> 3u);
+                store_be16(local + ((dst_row_base + (uint32_t)x * 2u) & local_mask), packed);
+                any_hit = true;
+                any_dst_write = true;
+            }
+        next_idx4:
+            x += x_step;
+            z += dz;
+            q += dq;
+            u += du;
+            v += dv;
+            if (iter_d) {
+                cr += dcr;
+                cg += dcg;
+                cb += dcb;
+            }
+            if (iter_a)
+                ca += dca;
+        }
+    } else if (dst_fmt == 4u && src_func == 0u && !fog_en && !alpha_test_en && !blend_en &&
+               !z_scissor_en && !e->dst_bgr) {
+        /* Specialized hot path 3: Untextured flat / Gouraud RGB565 (sky/particles/UI/fills). */
+        const unsigned base_r = (base_color >> 16u) & 255u;
+        const unsigned base_g = (base_color >> 8u) & 255u;
+        const unsigned base_b = base_color & 255u;
+        if (!iter_d && !dither_en && !zmode && !zwrite && x_step == 1) {
+            const uint32_t d0 = (dst_row_base + (uint32_t)x * 2u) & local_mask;
+            const uint32_t n = a->count;
+            const uint32_t packed = ((base_r >> 3u) << 11u) | ((base_g >> 2u) << 5u) | (base_b >> 3u);
+            if ((uint64_t)d0 + (uint64_t)n * 2u <= (uint64_t)local_mask + 1u) {
+                uint8_t *dp = local + d0;
+                const uint8_t hi = (uint8_t)(packed >> 8u), lo = (uint8_t)packed;
+                if (hi == lo) {
+                    memset(dp, (int)lo, (size_t)n * 2u);
+                } else {
+                    uint16_t w16 = (uint16_t)((uint16_t)hi | ((uint16_t)lo << 8u));
+                    uint64_t q64 = (uint64_t)w16;
+                    q64 |= q64 << 16u;
+                    q64 |= q64 << 32u;
+                    uint32_t i = 0u;
+                    for (; i + 4u <= n; i += 4u)
+                        memcpy(dp + i * 2u, &q64, 8u);
+                    for (; i < n; ++i) {
+                        dp[i * 2u] = hi;
+                        dp[i * 2u + 1u] = lo;
+                    }
+                }
+                x += (int32_t)n;
+                z += dz * n;
+                q += dq * n;
+                u += du * n;
+                v += dv * n;
+                if (iter_a)
+                    ca += dca * (int64_t)n;
+                any_hit = (n > 0u);
+                any_dst_write = (n > 0u);
+                goto span_finish;
+            }
+        }
+        for (unsigned k = 0u; k < a->count; ++k) {
+            if (zmode || zwrite) {
+                const uint32_t zaddr = (z_row_base + (uint32_t)x * 2u) & local_mask;
+                const uint32_t new_z = (z >> 11u) & 65535u;
+                uint32_t old_z = 0u;
+                if (zmode) {
+                    old_z = load_be16(local + zaddr);
+                    if (!z_compare(zmode, new_z, old_z))
+                        goto next_flat565;
+                }
+                if (zwrite && (!zmode || new_z != old_z)) {
+                    store_be16(local + zaddr, new_z);
+                    any_z_write = true;
+                }
+            }
+            {
+                unsigned r = iter_d ? clamp_c8(cr) : base_r;
+                unsigned g = iter_d ? clamp_c8(cg) : base_g;
+                unsigned b = iter_d ? clamp_c8(cb) : base_b;
+                if (dither_en) {
+                    const unsigned dith = dither_row[((unsigned)x + dither_xoff) & 3u];
+                    const unsigned d5 = dith >> 1u, d6 = dith >> 2u;
+                    r += d5;
+                    g += d6;
+                    b += d5;
+                    if (r > 255u)
+                        r = 255u;
+                    if (g > 255u)
+                        g = 255u;
+                    if (b > 255u)
+                        b = 255u;
+                }
+                const uint32_t packed = ((r >> 3u) << 11u) | ((g >> 2u) << 5u) | (b >> 3u);
+                store_be16(local + ((dst_row_base + (uint32_t)x * 2u) & local_mask), packed);
+                any_hit = true;
+                any_dst_write = true;
+            }
+        next_flat565:
+            x += x_step;
+            z += dz;
+            q += dq;
+            u += du;
+            v += dv;
+            if (iter_d) {
+                cr += dcr;
+                cg += dcg;
+                cb += dcb;
+            }
+            if (iter_a)
+                ca += dca;
+        }
+    } else if ((dst_fmt == 12u || dst_fmt == 1u || dst_fmt == 2u) && src_func == 0u && !iter_d &&
+               !iter_a && !dither_en && !zmode && !zwrite && !fog_en && !alpha_test_en &&
+               !blend_en && !z_scissor_en && x_step == 1 &&
+               ((uint64_t)((dst_row_base + (uint32_t)x * bpp) & local_mask) +
+                    (uint64_t)a->count * bpp <=
+                (uint64_t)local_mask + 1u)) {
+        /* Specialized hot path 4: Flat 32bpp/8bpp untextured bulk fill! */
+        const uint32_t d0 = (dst_row_base + (uint32_t)x * bpp) & local_mask;
+        const uint32_t n = a->count;
+        uint32_t col = e->dst_bgr ? swap_rb(base_color) : base_color;
+        const uint32_t packed = pack(col, dst_fmt, 0u);
+        uint8_t *dp = local + d0;
+        if (bpp == 1u) {
+            memset(dp, (int)(packed & 255u), n);
+        } else {
+            uint32_t be = ((packed & 0xffu) << 24u) | ((packed & 0xff00u) << 8u) |
+                          ((packed >> 8u) & 0xff00u) | (packed >> 24u);
+            uint64_t q64 = (uint64_t)be | ((uint64_t)be << 32u);
+            uint32_t i = 0u;
+            for (; i + 2u <= n; i += 2u)
+                memcpy(dp + i * 4u, &q64, 8u);
+            if (i < n)
+                memcpy(dp + i * 4u, &be, 4u);
+        }
+        x += (int32_t)n;
+        z += dz * n;
+        q += dq * n;
+        u += du * n;
+        v += dv * n;
+        any_hit = (n > 0u);
+        any_dst_write = (n > 0u);
+    } else {
+        /* General 3D span loop: all direct-color AND 4-bit indexed (8/9/10) src formats,
+         * all dst formats, point/bilinear, clamp/wrap, SwapUV, BGR, AlphaTest, Blend, Fog,
+         * Z-scissor, and perspective/affine (with hoisted constant-Q reciprocal!). */
+        const uint32_t src_base = s[0], src_stride = e->src_stride;
+        const bool indexed4 = src_fmt >= 8u && src_fmt <= 10u;
+        const unsigned src_bytes = indexed4 ? 0u : format_bytes(src_fmt);
+        const bool src_filter = e->src_filter, src_nopad = e->src_nopad, src_bgr = e->src_bgr;
+        const bool dst_bgr = e->dst_bgr, dst_nopad = e->dst_nopad, swap_uv = e->swap_uv;
+        const bool u_clamp = e->u_clamp, v_clamp = e->v_clamp;
+        const uint32_t umask = e->uv_mask[0], vmask = e->uv_mask[1];
+        const unsigned blend_src_f = (s[5] >> 4u) & 15u;
+        const unsigned blend_dst_f = (s[5] >> 8u) & 15u;
+        const bool read_dst = e->read_dst_base;
+        const bool early_z = !alpha_test_en;
+        uint32_t pal4[16];
+
+        if (indexed4) {
+            const unsigned pfmt = src_fmt - 4u;
+            for (unsigned idx = 0u; idx < 16u; ++idx) {
+                const uint32_t raw = s[32u + (idx >> 1u)];
+                const uint32_t entry = (idx & 1u) ? (raw & 0xffffu) : (raw >> 16u);
+                uint32_t c = unpack(entry, pfmt, src_nopad);
+                if (src_bgr)
+                    c = swap_rb(c);
+                pal4[idx] = c;
+            }
+        }
+
+        for (unsigned k = 0u; k < a->count; ++k) {
+            uint32_t zaddr = 0u, new_z = 0u, old_z = 0u;
+            if (z_scissor_en && (z & 0xf8000000u))
+                goto next_general;
+            if (early_z && (zmode || zwrite)) {
+                zaddr = (z_row_base + (uint32_t)x * 2u) & local_mask;
+                new_z = (z >> 11u) & 65535u;
+                if (zmode) {
+                    old_z = load_be16(local + zaddr);
+                    if (!z_compare(zmode, new_z, old_z))
+                        goto next_general;
+                }
+                if (zwrite && (!zmode || new_z != old_z)) {
+                    store_be16(local + zaddr, new_z);
+                    any_z_write = true;
+                }
+            }
+            {
+                uint32_t color = base_color;
+                if (iter_d) {
+                    color = (color & 0xff000000u) | (clamp_c8(cr) << 16u) | (clamp_c8(cg) << 8u) |
+                            clamp_c8(cb);
+                }
+                if (iter_a)
+                    color = (color & 0x00ffffffu) | (clamp_c8(ca) << 24u);
+                if (src_func) {
+                    uint32_t tu = u, tv = v, u0, v0, tex;
+                    int32_t su, sv;
+                    unsigned fu, fv;
+                    if (persp_en) {
+                        if (const_q && const_recip != 0u) {
+                            fast_persp_mul(tu, tv, const_recip, const_shift, &tu, &tv);
+                        } else if (!fast_perspective(e, q, tu, tv, &tu, &tv)) {
+                            return RDV_ERR_UNIMPLEMENTED;
+                        }
+                    }
+                    su = (int32_t)(swap_uv ? tv : tu);
+                    sv = (int32_t)(swap_uv ? tu : tv);
+                    if (u_clamp) {
+                        if (su < 0) {
+                            u0 = 0u;
+                            fu = 0u;
+                        } else if ((uint32_t)(su >> 16) >= umask) {
+                            u0 = umask;
+                            fu = 0u;
+                        } else {
+                            u0 = (uint32_t)(su >> 16);
+                            fu = ((uint32_t)su >> 8u) & 255u;
+                        }
+                    } else {
+                        u0 = ((uint32_t)su >> 16u) & umask;
+                        fu = ((uint32_t)su >> 8u) & 255u;
+                    }
+                    if (v_clamp) {
+                        if (sv < 0) {
+                            v0 = 0u;
+                            fv = 0u;
+                        } else if ((uint32_t)(sv >> 16) >= vmask) {
+                            v0 = vmask;
+                            fv = 0u;
+                        } else {
+                            v0 = (uint32_t)(sv >> 16);
+                            fv = ((uint32_t)sv >> 8u) & 255u;
+                        }
+                    } else {
+                        v0 = ((uint32_t)sv >> 16u) & vmask;
+                        fv = ((uint32_t)sv >> 8u) & 255u;
+                    }
+                    if (indexed4) {
+                        const uint32_t row0 = src_base + v0 * src_stride;
+                        const uint8_t b00 = tex_load_u8_bounded(local, row0 + (u0 >> 1u),
+                                                                local_mask, local_bytes, wrap);
+                        tex = pal4[(u0 & 1u) ? (b00 & 15u) : (b00 >> 4u)];
+                        if (src_filter) {
+                            const uint32_t u1 = u_clamp ? (u0 == umask ? u0 : u0 + 1u)
+                                                        : (u0 + 1u) & umask;
+                            const uint32_t v1 = v_clamp ? (v0 == vmask ? v0 : v0 + 1u)
+                                                        : (v0 + 1u) & vmask;
+                            const uint32_t row1 = src_base + v1 * src_stride;
+                            const uint8_t b10 = tex_load_u8_bounded(local, row0 + (u1 >> 1u),
+                                                                    local_mask, local_bytes, wrap);
+                            const uint8_t b01 = tex_load_u8_bounded(local, row1 + (u0 >> 1u),
+                                                                    local_mask, local_bytes, wrap);
+                            const uint8_t b11 = tex_load_u8_bounded(local, row1 + (u1 >> 1u),
+                                                                    local_mask, local_bytes, wrap);
+                            const uint32_t c10 = pal4[(u1 & 1u) ? (b10 & 15u) : (b10 >> 4u)];
+                            const uint32_t c01 = pal4[(u0 & 1u) ? (b01 & 15u) : (b01 >> 4u)];
+                            const uint32_t c11 = pal4[(u1 & 1u) ? (b11 & 15u) : (b11 >> 4u)];
+                            tex = lerp_color(lerp_color(tex, c10, fu), lerp_color(c01, c11, fu), fv);
+                        }
+                    } else {
+                        const uint32_t row0 = src_base + v0 * src_stride;
+                        tex = direct_texel_fast(local, local_mask, local_bytes, wrap, row0, u0,
+                                                src_fmt, src_bytes, src_nopad, src_bgr);
+                        if (src_filter) {
+                            const uint32_t u1 = u_clamp ? (u0 == umask ? u0 : u0 + 1u)
+                                                        : (u0 + 1u) & umask;
+                            const uint32_t v1 = v_clamp ? (v0 == vmask ? v0 : v0 + 1u)
+                                                        : (v0 + 1u) & vmask;
+                            const uint32_t row1 = src_base + v1 * src_stride;
+                            const uint32_t c10 = direct_texel_fast(
+                                local, local_mask, local_bytes, wrap, row0, u1, src_fmt, src_bytes,
+                                src_nopad, src_bgr);
+                            const uint32_t c01 = direct_texel_fast(
+                                local, local_mask, local_bytes, wrap, row1, u0, src_fmt, src_bytes,
+                                src_nopad, src_bgr);
+                            const uint32_t c11 = direct_texel_fast(
+                                local, local_mask, local_bytes, wrap, row1, u1, src_fmt, src_bytes,
+                                src_nopad, src_bgr);
+                            tex = lerp_color(lerp_color(tex, c10, fu), lerp_color(c01, c11, fu), fv);
+                        }
+                    }
+                    if (src_func == 1u) {
+                        color = tex;
+                    } else if (src_func == 3u) {
+                        const unsigned oa = color >> 24u, or_ = (color >> 16u) & 255u,
+                                       og = (color >> 8u) & 255u, ob = color & 255u;
+                        const unsigned ta = tex >> 24u, tr = (tex >> 16u) & 255u,
+                                       tg = (tex >> 8u) & 255u, tb = tex & 255u;
+                        color = (normalized(oa * ta) << 24u) | (normalized(or_ * tr) << 16u) |
+                                (normalized(og * tg) << 8u) | normalized(ob * tb);
+                    } else {
+                        const unsigned alpha = tex >> 24u, inv = 255u - alpha;
+                        const unsigned or_ = (color >> 16u) & 255u, og = (color >> 8u) & 255u,
+                                       ob = color & 255u;
+                        const unsigned tr = (tex >> 16u) & 255u, tg = (tex >> 8u) & 255u,
+                                       tb = tex & 255u;
+                        color = (color & 0xff000000u) | (normalized(or_ * inv + tr * alpha) << 16u) |
+                                (normalized(og * inv + tg * alpha) << 8u) |
+                                normalized(ob * inv + tb * alpha);
+                    }
+                }
+                if (alpha_test_en && (color >> 24u) <= alpha_thres)
+                    goto next_general;
+                if (fog_en) {
+                    const unsigned factor =
+                        cf <= 0 ? 0u
+                                : (cf >= (int64_t)255 * 65536 ? 255u : (unsigned)((uint64_t)cf >> 16u));
+                    color = apply_fog(color, fog_color, factor);
+                }
+                if (!early_z && (zmode || zwrite)) {
+                    zaddr = (z_row_base + (uint32_t)x * 2u) & local_mask;
+                    new_z = (z >> 11u) & 65535u;
+                    if (zmode) {
+                        old_z = load_be16(local + zaddr);
+                        if (!z_compare(zmode, new_z, old_z))
+                            goto next_general;
+                    }
+                    if (zwrite && (!zmode || new_z != old_z)) {
+                        store_be16(local + zaddr, new_z);
+                        any_z_write = true;
+                    }
+                }
+                any_hit = true;
+                {
+                    const uint32_t daddr = (dst_row_base + (uint32_t)x * bpp) & local_mask;
+                    uint32_t old = 0u;
+                    if (read_dst) {
+                        old = bpp == 2u ? load_be16(local + daddr)
+                                        : vram_read_unchecked(local, daddr, bpp);
+                        rdv_pixel_registers_note_destination_read(e->pixel_state);
+                    }
+                    if (blend_en) {
+                        uint32_t dst_col = unpack(old, dst_fmt, dst_nopad);
+                        if (dst_bgr)
+                            dst_col = swap_rb(dst_col);
+                        color = blend_pixel_fast(color, dst_col, blend_src_f, blend_dst_f);
+                    }
+                    const unsigned dith =
+                        dither_en ? dither_row[((unsigned)x + dither_xoff) & 3u] : 0u;
+                    if (dst_bgr)
+                        color = swap_rb(color);
+                    const uint32_t packed = pack(color, dst_fmt, dith);
+                    if (!read_dst || packed != old) {
+                        if (bpp == 2u) {
+                            store_be16(local + daddr, packed);
+                        } else if (bpp == 4u) {
+                            local[daddr] = (uint8_t)(packed >> 24u);
+                            local[daddr + 1u] = (uint8_t)(packed >> 16u);
+                            local[daddr + 2u] = (uint8_t)(packed >> 8u);
+                            local[daddr + 3u] = (uint8_t)packed;
+                        } else {
+                            local[daddr] = (uint8_t)packed;
+                        }
+                        any_dst_write = true;
+                    }
+                }
+            }
+        next_general:
+            x += x_step;
+            z += dz;
+            q += dq;
+            u += du;
+            v += dv;
+            if (iter_d) {
+                cr += dcr;
+                cg += dcg;
+                cb += dcb;
+            }
+            if (iter_a)
+                ca += dca;
+            if (iter_f)
+                cf += dcf;
+        }
+    }
+
+span_finish:
+    if (any_hit && !e->pixel_state->pick_hit)
+        rdv_pixel_registers_set_pick_hit(e->pixel_state, true);
+    if (m->write_observer || m->write_watch) {
+        if (any_z_write)
+            span_notify_wrapped(m, z_row_base, x_lo, x_hi, 2u, local_mask);
+        if (any_dst_write)
+            span_notify_wrapped(m, dst_row_base, x_lo, x_hi, bpp, local_mask);
+    }
+    a->x = x;
+    a->z = z;
+    a->q = q;
+    a->u = u;
+    a->v = v;
+    a->cr = cr;
+    a->ca = ca;
+    a->cg = cg;
+    a->cb = cb;
+    a->cf = cf;
+    return RDV_OK;
+}

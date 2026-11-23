@@ -244,6 +244,8 @@ cmake_dependent_option(SOFTMODEM      "AC'97 Softmodem"                         
 # Defaults to DEV_BRANCH like the options above, but can also be enabled on its own
 option(RAGE128_MAXX "ATI Rage Fury MAXX" ${DEV_BRANCH})
 
+option(RDV2X_DEBUG_MENU "Show live Rendition V2200 dynarec controls in the Qt Tools menu" OFF)
+
 # Ditto but for Qt
 if(QT)
     option(USE_QT6 "Use Qt6 instead of Qt5" OFF)

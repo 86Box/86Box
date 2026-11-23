@@ -1,0 +1,297 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * RDV-EVID-044 RDV-EVID-045 RDV-EVID-046 RDV-EVID-047 RDV-EVID-048 RDV-EVID-049: software-contract
+ * checks, not silicon timing vectors.
+ */
+#include "rdv2x/device.h"
+#include "rdv2x/memory_fabric.h"
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+
+#define INS(op, d, s2, s1)                                                                         \
+    (((uint32_t)(op) << 24) | ((uint32_t)(d) << 16) | ((uint32_t)(s2) << 8) | (uint32_t)(s1))
+#define LI(d, imm) INS(0x76u, d, ((imm) >> 8) & 255u, (imm) & 255u)
+#define HALT 0x6d000000u
+
+static rdv_fabric_profile profile(void) {
+    rdv_fabric_profile p;
+    memset(&p, 0, sizeof(p));
+    p.line_bytes = 16;
+    p.i_sets = 8;
+    p.d_sets = 8;
+    p.banks = 2;
+    p.bank_bit = 4;
+    p.row_bit = 9;
+    p.mclk_numerator = 2;
+    p.mclk_denominator = 1;
+    p.hit_cycles = 0;
+    p.row_hit_mclks = 2;
+    p.row_miss_mclks = 7;
+    p.precharge_mclks = 3;
+    p.burst_mclks = 2;
+    return p;
+}
+static uint64_t request(rdv_fabric *f, rdv_fabric_master master, rdv_access_kind kind,
+                        uint32_t address, unsigned bytes, uint64_t cycle) {
+    uint64_t ready = 0;
+    assert(rdv_fabric_request(f, master, kind, address, bytes, cycle, &ready) == RDV_OK);
+    assert(ready >= cycle);
+    return ready;
+}
+static void test_misses_hits_merging_and_collisions(void) {
+    rdv_fabric f;
+    rdv_fabric_profile p = profile();
+    uint64_t a, b, c, d, e;
+    assert(rdv_fabric_init(&f, &p) == RDV_OK);
+    rdv_fabric_set_icache_enabled(&f, true);
+    a = request(&f, RDV_MASTER_RISC_I, RDV_ACCESS_INSTRUCTION, 0x00u, 4, 1);
+    b = request(&f, RDV_MASTER_RISC_I, RDV_ACCESS_INSTRUCTION, 0x04u, 4, 2);
+    assert(a > 1 && b == a); /* same outstanding cache-line fill merges */
+    c = request(&f, RDV_MASTER_RISC_I, RDV_ACCESS_INSTRUCTION, 0x08u, 4, a);
+    assert(c == a); /* a ready cache-line hit */
+    d = request(&f, RDV_MASTER_RISC_D, RDV_ACCESS_READ, 0x10u, 4, 2);
+    e = request(&f, RDV_MASTER_PIXEL, RDV_ACCESS_READ, 0x20u, 4, 2);
+    assert(d > a && e > d);
+    assert(f.stats.i_misses == 1u && f.stats.i_hits == 2u);
+    assert(f.stats.d_misses == 1u && f.stats.merged_misses == 1u);
+    assert(f.stats.bus_conflicts >= 2u && f.stats.row_misses >= 1u);
+    assert(f.stats.requests[RDV_MASTER_PIXEL] == 1u);
+}
+static void test_external_write_and_direct_write_contract(void) {
+    uint8_t ram[256] = {0};
+    rdv_memory mem = {0};
+    rdv_fabric f;
+    rdv_fabric_profile p = profile();
+    uint64_t time;
+    mem.local = ram;
+    mem.local_bytes = sizeof(ram);
+    assert(rdv_fabric_init(&f, &p) == RDV_OK);
+    assert(rdv_fabric_attach(&f, &mem) == RDV_OK);
+    rdv_fabric_set_icache_enabled(&f, true);
+    assert(rdv_fabric_attach(&f, &mem) == RDV_ERR_CONFIG);
+    time = request(&f, RDV_MASTER_RISC_I, RDV_ACCESS_INSTRUCTION, 0, 4, 1);
+    (void)request(&f, RDV_MASTER_RISC_I, RDV_ACCESS_INSTRUCTION, 0, 4, time);
+    assert(f.stats.i_hits == 1);
+    assert(rdv_memory_write(&mem, 0, 4, 0x76300001u) == RDV_OK);
+    assert(f.stats.invalidations >= 2);
+    (void)request(&f, RDV_MASTER_RISC_I, RDV_ACCESS_INSTRUCTION, 0, 4, time + 10u);
+    assert(f.stats.i_misses == 2u);
+    ram[1] = 0x55u; /* this bypasses the observer */
+    rdv_fabric_invalidate(&f, 1, 1);
+    assert(!f.i_line[0].valid);
+    rdv_fabric_detach(&f);
+    assert(mem.write_observer == NULL);
+}
+static void test_line_crossing_bank_rows_and_refresh(void) {
+    rdv_fabric f;
+    rdv_fabric_profile p = profile();
+    uint64_t one, two;
+    p.refresh_interval_mclks = 12;
+    p.refresh_duration_mclks = 3;
+    assert(rdv_fabric_init(&f, &p) == RDV_OK);
+    one = request(&f, RDV_MASTER_RISC_D, RDV_ACCESS_READ, 0x08, 16, 1);
+    assert(f.stats.d_misses == 2u);
+    assert(f.stats.row_misses == 2u);
+    assert(one > 1u);
+    two = request(&f, RDV_MASTER_DMA, RDV_ACCESS_WRITE, 0x400, 16, one + 30);
+    assert(two > one && f.stats.refresh_events > 0);
+    assert(f.stats.uncached_requests == 1u);
+}
+static void test_invalid_configuration_and_wrap(void) {
+    rdv_fabric f;
+    rdv_fabric_profile p = profile();
+    uint64_t end;
+    p.line_bytes = 24;
+    assert(rdv_fabric_init(&f, &p) == RDV_ERR_CONFIG);
+    p = profile();
+    assert(rdv_fabric_init(&f, &p) == RDV_OK);
+    assert(rdv_fabric_request(&f, RDV_MASTER_COUNT, RDV_ACCESS_READ, 0, 4, 0, &end) ==
+           RDV_ERR_CONFIG);
+    assert(rdv_fabric_request(&f, RDV_MASTER_RISC_D, RDV_ACCESS_READ, UINT32_MAX, 4, 0, &end) ==
+           RDV_ERR_CONFIG);
+    assert(rdv_fabric_request(&f, RDV_MASTER_RISC_D, RDV_ACCESS_READ, 0, 4, UINT64_MAX, &end) ==
+           RDV_ERR_CONFIG);
+    {
+        uint64_t rows = f.stats.row_misses;
+        end = request(&f, RDV_MASTER_RISC_I, RDV_ACCESS_INSTRUCTION, 0xfffe0000u, 4, 2);
+        assert(end == 2u && f.stats.row_misses == rows);
+    }
+}
+static void emit(rdv_device *dev, unsigned off, uint32_t value) {
+    assert(rdv_memory_write(&dev->mem, off, 4, value) == RDV_OK);
+}
+static uint64_t run_program(bool use_fabric, uint32_t *result) {
+    uint8_t ram[512] = {0};
+    rdv_device dev;
+    rdv_fabric f;
+    rdv_fabric_profile p = profile();
+    rdv_device_init(&dev, RDV_CHIP_V2200, ram, sizeof(ram), NULL, 0);
+    emit(&dev, 0, LI(128, 0x100));
+    emit(&dev, 4, INS(0x72, 129, 0, 128));
+    emit(&dev, 8, INS(0x10, 130, 129, 129));
+    emit(&dev, 12, HALT);
+    assert(rdv_memory_write(&dev.mem, 0x100, 4, 0x1234) == RDV_OK);
+    if (use_fabric) {
+        assert(rdv_fabric_init(&f, &p) == RDV_OK);
+        assert(rdv_fabric_attach(&f, &dev.mem) == RDV_OK);
+        assert(rdv_fabric_bind_risc(&f, &dev.risc) == RDV_OK);
+    }
+    rdv_risc_host_start(&dev.risc, 0);
+    (void)rdv_risc_run(&dev.risc, 500);
+    if (dev.risc.faulted)
+        fprintf(stderr, "fabric run fault %d at %08x\n", dev.risc.last_error, dev.risc.fault_pc);
+    assert(!dev.risc.faulted && dev.risc.halted);
+    assert(dev.risc.retired == 4);
+    *result = dev.risc.gpr[130];
+    if (use_fabric) {
+        assert(f.stats.uncached_requests >= 1 && f.stats.d_misses >= 1);
+        rdv_risc_bind_timing(&dev.risc, NULL, NULL);
+        rdv_fabric_detach(&f);
+    }
+    return dev.risc.cycles;
+}
+static void test_icache_flag_and_flush(void) {
+    uint8_t ram[256] = {0};
+    rdv_device dev;
+    rdv_fabric f;
+    rdv_fabric_profile p = profile();
+    uint64_t start;
+    rdv_device_init(&dev, RDV_CHIP_V2200, ram, sizeof(ram), NULL, 0);
+    assert(rdv_fabric_init(&f, &p) == RDV_OK);
+    assert(rdv_fabric_bind_risc(&f, &dev.risc) == RDV_OK);
+    (void)request(&f, RDV_MASTER_RISC_I, RDV_ACCESS_INSTRUCTION, 0, 4, 1);
+    (void)request(&f, RDV_MASTER_RISC_I, RDV_ACCESS_INSTRUCTION, 0, 4, 10);
+    assert(f.stats.i_hits == 0 && f.stats.i_misses == 0);
+    assert(rdv_risc_write_reg(&dev.risc, 37u, 0) == RDV_OK);
+    start = request(&f, RDV_MASTER_RISC_I, RDV_ACCESS_INSTRUCTION, 0, 4, 20);
+    (void)request(&f, RDV_MASTER_RISC_I, RDV_ACCESS_INSTRUCTION, 0, 4, start);
+    assert(f.stats.i_misses == 1 && f.stats.i_hits == 1);
+    rdv_fabric_detach(&f);
+}
+static void test_risc_integration(void) {
+    uint32_t a = 0, b = 0;
+    uint64_t cycles_a = run_program(false, &a);
+    uint64_t cycles_b = run_program(true, &b);
+    assert(a == 0x2468u && b == a && cycles_b > cycles_a);
+}
+static uint32_t prng(uint32_t *state) {
+    uint32_t v = *state;
+    v ^= v << 13;
+    v ^= v >> 17;
+    v ^= v << 5;
+    return *state = v;
+}
+
+static void test_shared_risc_pci_line_buffer(void) {
+    rdv_fabric f;
+    rdv_fabric_profile p = profile();
+    uint64_t ready;
+    p.shared_line_bytes = 16u;
+    assert(rdv_fabric_init(&f, &p) == RDV_OK);
+    ready = request(&f, RDV_MASTER_RISC_D, RDV_ACCESS_READ, 0x20, 4, 1);
+    assert(f.stats.shared_misses == 1u);
+    (void)request(&f, RDV_MASTER_PCI, RDV_ACCESS_READ, 0x24, 4, ready);
+    assert(f.stats.shared_hits == 1u);
+    rdv_fabric_invalidate(&f, 0x24, 4);
+    (void)request(&f, RDV_MASTER_PCI, RDV_ACCESS_READ, 0x20, 4, ready + 10);
+    assert(f.stats.shared_misses == 2u);
+    p.shared_line_bytes = 8u; /* must agree with line-byte granularity */
+    assert(rdv_fabric_init(&f, &p) == RDV_ERR_CONFIG);
+}
+
+static void test_atomic_rejection(void) {
+    rdv_fabric f, before;
+    rdv_fabric_profile p = profile();
+    uint64_t result = 0x123456789abcdef0ull;
+    p.mclk_numerator = p.mclk_denominator = 1;
+    assert(rdv_fabric_init(&f, &p) == RDV_OK);
+    before = f;
+    assert(rdv_fabric_request(&f, RDV_MASTER_RISC_D, RDV_ACCESS_READ, 0, 4, UINT64_MAX - 3u,
+                              &result) == RDV_ERR_CONFIG);
+    assert(result == 0x123456789abcdef0ull);
+    assert(memcmp(&before, &f, sizeof(f)) == 0);
+}
+
+static void test_icache_off_transition(void) {
+    rdv_fabric f;
+    rdv_fabric_profile p = profile();
+    rdv_device dev;
+    uint8_t ram[256] = {0};
+    uint64_t ready;
+    rdv_device_init(&dev, RDV_CHIP_V2200, ram, sizeof(ram), NULL, 0);
+    assert(rdv_fabric_init(&f, &p) == RDV_OK);
+    assert(rdv_fabric_bind_risc(&f, &dev.risc) == RDV_OK);
+    assert(rdv_risc_write_reg(&dev.risc, 37u, 0u) == RDV_OK);
+    ready = request(&f, RDV_MASTER_RISC_I, RDV_ACCESS_INSTRUCTION, 0, 4, 5);
+    (void)request(&f, RDV_MASTER_RISC_I, RDV_ACCESS_INSTRUCTION, 4, 4, ready);
+    assert(f.stats.i_hits == 1u && f.stats.i_misses == 1u);
+    assert(rdv_risc_write_reg(&dev.risc, 37u, 8u) == RDV_OK);
+    (void)request(&f, RDV_MASTER_RISC_I, RDV_ACCESS_INSTRUCTION, 0, 4, ready + 2u);
+    assert(f.stats.i_hits == 1u);
+    assert(rdv_risc_write_reg(&dev.risc, 37u, 0u) == RDV_OK);
+    ready = request(&f, RDV_MASTER_RISC_I, RDV_ACCESS_INSTRUCTION, 0, 4, ready + 10u);
+    assert(f.stats.i_misses == 2u); /* old lines invalidated on transition */
+    rdv_fabric_detach(&f);
+    assert(dev.risc.timing_callback == NULL);
+}
+
+static void test_randomized_coherence_and_arbitration(void) {
+    rdv_fabric a, b;
+    rdv_fabric_profile p = profile();
+    rdv_memory mem = {0};
+    uint8_t ram[1024] = {0}, shadow[1024] = {0};
+    uint64_t cycle = 1, end1, end2;
+    uint32_t rnd = 0xa30984e1u;
+    unsigned i;
+    mem.local = ram;
+    mem.local_bytes = sizeof(ram);
+    p.refresh_interval_mclks = 97u;
+    p.refresh_duration_mclks = 4u;
+    assert(rdv_fabric_init(&a, &p) == RDV_OK);
+    assert(rdv_fabric_init(&b, &p) == RDV_OK);
+    assert(rdv_fabric_attach(&a, &mem) == RDV_OK);
+    rdv_fabric_invalidate_all(&b);
+    for (i = 0; i < 8000u; ++i) {
+        uint32_t r = prng(&rnd);
+        uint32_t addr = (r >> 4) & 0x3fcu;
+        rdv_fabric_master master = (rdv_fabric_master)((r >> 18) % RDV_MASTER_COUNT);
+        rdv_access_kind kind = (r & 1u) ? RDV_ACCESS_READ : RDV_ACCESS_WRITE;
+        if ((r & 7u) == 0u) {
+            /* Publish a host-visible write; invalidates both timing caches. */
+            uint32_t value = prng(&rnd);
+            assert(rdv_memory_write(&mem, addr, 4u, value) == RDV_OK);
+            shadow[addr] = (uint8_t)(value >> 24);
+            shadow[addr + 1u] = (uint8_t)(value >> 16);
+            shadow[addr + 2u] = (uint8_t)(value >> 8);
+            shadow[addr + 3u] = (uint8_t)value;
+            rdv_fabric_invalidate(&b, addr, 4u);
+        } else {
+            uint32_t value = 0u;
+            assert(rdv_memory_read(&mem, addr, 4u, &value) == RDV_OK);
+            assert(value == ((uint32_t)shadow[addr] << 24 | (uint32_t)shadow[addr + 1u] << 16 |
+                             (uint32_t)shadow[addr + 2u] << 8 | shadow[addr + 3u]));
+        }
+        assert(rdv_fabric_request(&a, master, kind, addr, 4u, cycle, &end1) == RDV_OK);
+        assert(rdv_fabric_request(&b, master, kind, addr, 4u, cycle, &end2) == RDV_OK);
+        assert(end1 == end2);
+        cycle += 1u + ((r >> 29) & 7u);
+    }
+    assert(memcmp(ram, shadow, sizeof(ram)) == 0);
+    assert(memcmp(&a.stats, &b.stats, sizeof(a.stats)) == 0);
+    rdv_fabric_detach(&a);
+}
+
+int main(void) {
+    test_misses_hits_merging_and_collisions();
+    test_external_write_and_direct_write_contract();
+    test_line_crossing_bank_rows_and_refresh();
+    test_invalid_configuration_and_wrap();
+    test_risc_integration();
+    test_icache_flag_and_flush();
+    test_shared_risc_pci_line_buffer();
+    test_atomic_rejection();
+    test_icache_off_transition();
+    test_randomized_coherence_and_arbitration();
+    puts("Stage 2 memory-fabric tests passed");
+    return 0;
+}
