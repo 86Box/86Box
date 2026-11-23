@@ -427,8 +427,16 @@ static inline size_t x64_jcc_rel32(x64_buf *b, int cc, int32_t rel) {
 }
 
 static inline void x64_patch_rel32(x64_buf *b, size_t instr_pos, size_t target_pos) {
-    bool is_jcc = (b->base[instr_pos] == 0x0Fu);
-    size_t disp_off = instr_pos + (is_jcc ? 2u : 1u);
+    if (b->overflow || instr_pos >= b->pos || target_pos > b->pos) {
+        b->overflow = true;
+        return;
+    }
+    const size_t opcode_bytes = b->base[instr_pos] == 0x0fu ? 2u : 1u;
+    if (b->pos - instr_pos < opcode_bytes + sizeof(int32_t)) {
+        b->overflow = true;
+        return;
+    }
+    size_t disp_off = instr_pos + opcode_bytes;
     size_t next_rip = disp_off + 4u;
     int32_t rel = (int32_t)((intptr_t)target_pos - (intptr_t)next_rip);
     memcpy(b->base + disp_off, &rel, 4u);

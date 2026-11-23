@@ -3,6 +3,9 @@
 # Opt-in research cards are registered only when RDV2X_REGISTER_RESEARCH_CARDS=ON.
 # Not a verified accelerated graphics card or guest-tested native 3D renderer.
 set(_rdv2x_root "${CMAKE_CURRENT_LIST_DIR}")
+if(APPLE)
+    target_compile_definitions(vid PRIVATE RDV2X_86BOX_HOST)
+endif()
 target_sources(vid PRIVATE
     "${_rdv2x_root}/src/evidence/claims.c"
     "${_rdv2x_root}/src/bus/fifo.c"

@@ -64,9 +64,12 @@ vrd_exit_reason vrd_jit_run(vrd_jit *jit, vrd_cpu *cpu, int32_t cycle_budget) {
         const bool native = false;
 #endif
         if (native) {
-            vrd_native_entry_fn fn = (vrd_native_entry_fn)(uintptr_t)
-                (jit->code_rx + (blk->code - jit->code_buf));
-            fn(cpu);
+            const uint8_t *entry = jit->code_rx + (blk->code - jit->code_buf);
+#if defined(__APPLE__) && defined(__aarch64__) && defined(RDV2X_86BOX_HOST) && defined(USE_DYNAREC)
+            vrd_jit_call_apple_arm64(cpu, entry);
+#else
+            ((vrd_native_entry_fn)(uintptr_t)entry)(cpu);
+#endif
         } else {
             if (!jit->arm64_emu || !vrd_arm64_emu_exec_block(jit->arm64_emu, cpu, blk)) {
                 cpu->faulted     = true;

@@ -15,9 +15,9 @@
 #include <86box/mem.h>
 #include <86box/rom.h>
 #include <86box/timer.h>
+#include <86box/video.h>
 #include <86box/vid_svga.h>
 #include <86box/vid_vga.h>
-#include <86box/video.h>
 
 monitor_t monitors[MONITORS_NUM];
 int monitor_index_global;

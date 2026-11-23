@@ -12,6 +12,15 @@
 #include <windows.h>
 #else
 #include <sys/mman.h>
+#if defined(__APPLE__) && defined(__aarch64__)
+#include <pthread.h>
+#if defined(RDV2X_86BOX_HOST) && defined(USE_DYNAREC)
+/* The host x86 dynarec interprets instructions while compiling them. Its
+ * device callbacks can enter the Vérité cache or execute a RISC block. */
+extern int codegen_in_recompile;
+static _Thread_local bool inside_vrd_execution;
+#endif
+#endif
 #endif
 
 static inline uint32_t hash_key(uint32_t pc, uint32_t seg, uint32_t drawctl) {
@@ -35,6 +44,36 @@ static inline bool block_matches_cpu(const vrd_block *b, const vrd_cpu *cpu, uin
     return true;
 }
 
+/* On Apple Silicon, MAP_JIT write access is per thread. Return to
+ * execution mode after each emitter or chain patch, including patches
+ * made by a helper called from an executing block. */
+static inline void set_code_writable(bool writable) {
+#if defined(__APPLE__) && defined(__aarch64__)
+#if defined(RDV2X_86BOX_HOST) && defined(USE_DYNAREC)
+    writable = writable || (codegen_in_recompile && !inside_vrd_execution);
+#endif
+    if (__builtin_available(macOS 11.0, *))
+        pthread_jit_write_protect_np(writable ? 0 : 1);
+#else
+    (void)writable;
+#endif
+}
+
+#if defined(__APPLE__) && defined(__aarch64__) && defined(RDV2X_86BOX_HOST) && defined(USE_DYNAREC)
+void vrd_jit_call_apple_arm64(vrd_cpu *cpu, const uint8_t *entry) {
+    const bool restore_host_write = codegen_in_recompile != 0;
+    if (restore_host_write) {
+        inside_vrd_execution = true;
+        set_code_writable(false);
+    }
+    ((void (*)(vrd_cpu *))(uintptr_t)entry)(cpu);
+    if (restore_host_write) {
+        inside_vrd_execution = false;
+        set_code_writable(true);
+    }
+}
+#endif
+
 static void publish_code(vrd_jit *jit, const uint8_t *write_addr, size_t size) {
     uint8_t *entry = jit->code_rx + (write_addr - jit->code_buf);
 #ifdef _WIN32
@@ -45,22 +84,26 @@ static void publish_code(vrd_jit *jit, const uint8_t *write_addr, size_t size) {
 }
 
 static inline void patch_exit_jump(vrd_jit *jit, uint8_t *patch_addr, const uint8_t *target) {
+    set_code_writable(true);
     if (jit->arch == VRD_ARCH_X86_64) {
         vrd_x64_patch_jump(patch_addr, target);
     } else {
         vrd_a64_patch_branch(patch_addr, target);
-        if (jit->arm64_emu)
-            vrd_arm64_emu_invalidate_tb(jit->arm64_emu, patch_addr, 4u);
     }
+    set_code_writable(false);
+    if (jit->arch == VRD_ARCH_ARM64 && jit->arm64_emu)
+        vrd_arm64_emu_invalidate_tb(jit->arm64_emu, patch_addr, 4u);
     publish_code(jit, patch_addr, jit->arch == VRD_ARCH_X86_64 ? 5u : 4u);
 }
 
 static void emit_shared_epilogue(vrd_jit *jit) {
     jit->code_used = 0u;
+    set_code_writable(true);
     if (jit->arch == VRD_ARCH_X86_64)
         jit->epilogue_code = vrd_x64_emit_epilogue(jit);
     else
         jit->epilogue_code = vrd_a64_emit_epilogue(jit);
+    set_code_writable(false);
     if (jit->epilogue_code)
         publish_code(jit, jit->epilogue_code, jit->code_used);
     /* Align next block start to 16 bytes */
@@ -91,9 +134,13 @@ bool vrd_jit_init(vrd_jit *jit, vrd_arch arch, size_t code_bytes) {
                                            0, 0, jit->code_cap);
     CloseHandle(mapping);
 #else
+    int map_flags = MAP_PRIVATE | MAP_ANONYMOUS;
+#if defined(__APPLE__) && defined(MAP_JIT)
+    map_flags |= MAP_JIT;
+#endif
     jit->code_buf = (uint8_t *)mmap(NULL, jit->code_cap,
                                     PROT_READ | PROT_WRITE | PROT_EXEC,
-                                    MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+                                    map_flags, -1, 0);
     if (jit->code_buf == MAP_FAILED)
         jit->code_buf = NULL;
     jit->code_rx = jit->code_buf;
@@ -309,9 +356,11 @@ vrd_block *vrd_jit_compile(vrd_jit *jit, vrd_cpu *cpu, uint32_t pc) {
 
     jit->code_used = (jit->code_used + 15u) & ~(size_t)15u;
     size_t start_off = jit->code_used;
+    set_code_writable(true);
     bool ok = (jit->arch == VRD_ARCH_X86_64)
                   ? vrd_x64_compile_block(jit, &ir, blk)
                   : vrd_a64_compile_block(jit, &ir, blk);
+    set_code_writable(false);
     if (!ok || !watch_code(jit, blk)) {
         unwatch_code(jit, blk);
         jit->code_used = start_off;

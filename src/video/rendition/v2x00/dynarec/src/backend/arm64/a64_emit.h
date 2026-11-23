@@ -293,14 +293,25 @@ static inline void a64_blr(a64_buf *b, int rn) {
 static inline void a64_ret(a64_buf *b) { a64_emit(b, 0xD65F03C0u); }
 
 static inline void a64_patch_branch_pos(a64_buf *b, size_t site, size_t target_pos) {
-    uint32_t insn;
-    int32_t delta = (int32_t)(((intptr_t)target_pos - (intptr_t)site) >> 2);
-    memcpy(&insn, b->base + site, 4u);
-    if ((insn & 0xFC000000u) == 0x14000000u) {
-        insn = 0x14000000u | ((uint32_t)delta & 0x03ffffffu);
-    } else {
-        insn = (insn & 0xFF00001Fu) | (((uint32_t)delta & 0x7ffffu) << 5u);
+    if (b->overflow || site > b->pos || b->pos - site < sizeof(uint32_t) ||
+        target_pos > b->pos || ((site | target_pos) & 3u)) {
+        b->overflow = true;
+        return;
     }
+
+    uint32_t insn;
+    memcpy(&insn, b->base + site, sizeof(insn));
+    const bool unconditional = (insn & 0xfc000000u) == 0x14000000u;
+    const intptr_t delta = ((intptr_t)target_pos - (intptr_t)site) / 4;
+    const intptr_t limit = unconditional ? (1 << 25) : (1 << 18);
+    if (delta < -limit || delta >= limit) {
+        b->overflow = true;
+        return;
+    }
+    if (unconditional)
+        insn = 0x14000000u | ((uint32_t)delta & 0x03ffffffu);
+    else
+        insn = (insn & 0xff00001fu) | (((uint32_t)delta & 0x7ffffu) << 5u);
     memcpy(b->base + site, &insn, 4u);
 }
 

@@ -116,6 +116,10 @@ void       vrd_jit_invalidate_range(vrd_jit *jit, vrd_cpu *cpu, uint32_t addr, u
 /* Execute up to cycle_budget cycles using the configured backend (x86-64 or ARM64). */
 vrd_exit_reason vrd_jit_run(vrd_jit *jit, vrd_cpu *cpu, int32_t cycle_budget);
 
+#if defined(__APPLE__) && defined(__aarch64__) && defined(RDV2X_86BOX_HOST) && defined(USE_DYNAREC)
+void vrd_jit_call_apple_arm64(vrd_cpu *cpu, const uint8_t *entry);
+#endif
+
 /* Backend compilation entry points */
 uint8_t *vrd_x64_emit_epilogue(vrd_jit *jit);
 bool     vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk);

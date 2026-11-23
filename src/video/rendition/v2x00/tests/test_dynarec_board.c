@@ -19,6 +19,8 @@
 #include "rdv2x/pixel_registers.h"
 #include "rdv2x/seed_rom.h"
 #include "vrd_jit.h"
+#include "backend/arm64/a64_emit.h"
+#include "backend/x86_64/x64_emit.h"
 #include "vrd_smc.h"
 #include "../tools/rdv2x_uc_elf.h"
 #include <stdio.h>
@@ -1618,7 +1620,7 @@ static void test_3dmark99_fixes(void) {
     emit_li32(prog, &n, 128u + 17u, 55u << 16u);  /* YMid = 55 */
     emit_li32(prog, &n, 128u + 18u, 0x00004000u); /* dZdx */
     emit_li32(prog, &n, 128u + 19u, 0x00004000u); /* dQdx != 0 */
-    emit_li32(prog, &n, 128u + 20u, (uint32_t)(int32_t)(-1 << 16));
+    emit_li32(prog, &n, 128u + 20u, UINT32_C(0xffff0000));
     emit_li32(prog, &n, 128u + 22u, 1u << 16u);
     emit_li32(prog, &n, 128u + 23u, 1u << 16u);
     emit_li32(prog, &n, 128u + 28u, 0x00003000u); /* dUdx */
@@ -1645,7 +1647,7 @@ static void test_3dmark99_fixes(void) {
     emit_li32(prog, &n, 128u + 5u,  192u << 16u); /* A = 192 */
     emit_li32(prog, &n, 128u + 16u, 170u << 16u);
     emit_li32(prog, &n, 128u + 17u, 65u << 16u);
-    emit_li32(prog, &n, 128u + 21u, (uint32_t)(int32_t)(-1 << 16)); /* dAdx */
+    emit_li32(prog, &n, 128u + 21u, UINT32_C(0xffff0000)); /* dAdx */
     emit_li32(prog, &n, 128u + 33u, 105u << 16u);
     emit_li32(prog, &n, 128u + 37u, 1u << 16u);   /* dAdy */
     prog[n++] = enc_rrr(0xfeu, 0u, 0u, 0u);       /* TRI D: Alpha Bilinear ARGB4444! */
@@ -1813,6 +1815,66 @@ static void test_opcode_differential(void) {
     printf("  [PASS] %u native ALU and memory opcode cases match the pipeline, with and without IR folding.\n", checked);
 }
 
+static void test_emitter_capacity(void) {
+    /* Keep a canary beyond each emitter's logical end so the
+     * failed branch fixup can be tested without mapping a guard page. */
+    uint8_t code[16];
+    memset(code, 0xa5, sizeof(code));
+    a64_buf arm = {code, 0u, 4u, false};
+    a64_emit(&arm, 0xd503201fu); /* NOP */
+    size_t arm_branch = a64_b_rel(&arm, 0);
+    a64_patch_branch_pos(&arm, arm_branch, 0u);
+    CHECK(arm.overflow && arm.pos == 4u);
+    for (unsigned i = 4u; i < sizeof(code); ++i)
+        CHECK(code[i] == 0xa5u);
+
+    memset(code, 0xa5, sizeof(code));
+    x64_buf x86 = {code, 0u, 1u, false};
+    x64_b(&x86, 0x90u); /* NOP */
+    size_t x86_branch = x64_jmp_rel32(&x86, 0);
+    x64_patch_rel32(&x86, x86_branch, 0u);
+    CHECK(x86.overflow && x86.pos == 1u);
+    for (unsigned i = 1u; i < sizeof(code); ++i)
+        CHECK(code[i] == 0xa5u);
+
+    puts("  [PASS] ARM64 and x86-64 branch fixups respect emitter capacity.");
+}
+
+static void test_native_cache_exhaustion(void) {
+    const uint32_t bytes = 65536u;
+    uint8_t *vram = calloc(1u, bytes);
+    vrd_jit *jit = calloc(1u, sizeof(*jit));
+    CHECK(vram && jit);
+#if defined(__aarch64__) || defined(_M_ARM64)
+    CHECK(vrd_jit_init(jit, VRD_ARCH_ARM64, 4096u));
+#else
+    CHECK(vrd_jit_init(jit, VRD_ARCH_X86_64, 4096u));
+#endif
+    vrd_cpu cpu;
+    vrd_cpu_init(&cpu, vram, bytes, NULL);
+    cpu.pc = 0x1000u;
+    cpu.gpr[180u] = 0x12345678u;
+    cpu.gpr[182u] = 0x3000u;
+    for (unsigned i = 0; i < 63u; ++i)
+        wr_be32(vram, 0x1000u + i * 4u, enc_rrr(0x7au, 0u, 180u, 182u));
+    wr_be32(vram, 0x1000u + 63u * 4u, enc_halt());
+
+    const size_t before = jit->code_used;
+    CHECK(vrd_jit_run(jit, &cpu, 100) == VRD_EXIT_GRAPHICS);
+    CHECK(cpu.pc == 0x1000u && cpu.retired == 0u && !cpu.faulted);
+    CHECK(jit->code_used == before && jit->block_count == 0u && jit->stats.compile_failures == 1u);
+    CHECK(vram[0x3000u] == 0u);
+
+    /* A refused translation never publishes a block or poisons the cache. */
+    wr_be32(vram, 0x1004u, enc_halt());
+    CHECK(vrd_jit_run(jit, &cpu, 100) == VRD_EXIT_HALT);
+    CHECK(cpu.retired == 2u && vram[0x3000u] == 0x12u && vram[0x3003u] == 0x78u);
+    vrd_jit_destroy(jit);
+    free(jit);
+    free(vram);
+    puts("  [PASS] An oversized translation falls back cleanly and the cache stays reusable.");
+}
+
 static void test_native_smc_commit(void) {
     const uint32_t bytes = 65536u;
     uint8_t *vram = calloc(1u, bytes);
@@ -1881,6 +1943,8 @@ static void test_native_smc_commit(void) {
 int main(void) {
     printf("=== Verite V2200 Nuclear Dynarec + Fast Graphics Differential Suite ===\n");
     test_smc_page_count_saturation();
+    test_emitter_capacity();
+    test_native_cache_exhaustion();
     test_native_smc_commit();
     test_opcode_differential();
     test_fifo_spr_loop();
