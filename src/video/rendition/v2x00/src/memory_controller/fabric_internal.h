@@ -8,6 +8,8 @@
 #include "rdv2x/risc.h"
 #include <string.h>
 
+void rdv_fabric_sync_icache(rdv_fabric *f, bool enabled);
+
 rdv_result rdv_fabric_cached_read(void *user, uint32_t address, unsigned bytes, bool instruction,
                                   uint32_t *out, bool *handled);
 
@@ -41,7 +43,7 @@ static inline bool rdv_fabric_icache_timing_fast(rdv_fabric *f, uint32_t address
         ((f->memdiag & (1u << 6u)) || ((f->memctl & (1u << 14u)) && !f->video_blank)))
         return false;
     {
-        const uint32_t line = address >> f->line_shift;
+        const uint32_t line = address >> f->i_line_shift;
         rdv_fabric_line *entry = &f->i_line[line & (f->cfg.i_sets - 1u)];
         if (!entry->valid || entry->tag != line)
             return false;
@@ -70,11 +72,11 @@ static inline bool rdv_fabric_icache_fetch_fast(rdv_fabric *f, uint32_t address,
         !f->bound_risc || (f->bound_risc->flag & 8u))
         return false;
     {
-        const uint32_t line = address >> f->line_shift;
-        const uint32_t offset = address & f->line_mask;
+        const uint32_t line = address >> f->i_line_shift;
+        const uint32_t offset = address & f->i_line_mask;
         rdv_fabric_line *entry = &f->i_line[line & (f->cfg.i_sets - 1u)];
         if (!entry->valid || entry->tag != line || !entry->payload_valid ||
-            entry->ready_sclk > f->bound_risc->cycles || offset + 4u > f->cfg.line_bytes)
+            entry->ready_sclk > f->bound_risc->cycles || offset + 4u > f->i_line_mask + 1u)
             return false;
         *out = rdv_fabric_bswap32(entry->payload + offset);
         return true;

@@ -18,6 +18,16 @@ enum {
                             (RDV86_DEBUG_MAX_BLOCK << RDV86_DEBUG_SHIFT)
 };
 
+enum { RDV86_CLOCK_MIN_KHZ = 100, RDV86_CLOCK_MAX_KHZ = 2000000 };
+
+/* Zero selects the guest clock. Values are output clocks, in kHz. */
+typedef struct rdv86_debug_clocks {
+    unsigned system_khz, memory_khz, pixel_khz;
+} rdv86_debug_clocks;
+
+rdv86_debug_clocks rdv86_debug_get_clocks(void);
+void rdv86_debug_set_clocks(rdv86_debug_clocks clocks);
+
 unsigned rdv86_debug_get_options(void);
 void rdv86_debug_set_options(unsigned options);
 void rdv86_debug_request_profile(void);

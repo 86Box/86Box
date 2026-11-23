@@ -122,6 +122,33 @@ static void test_memctl_decode_and_transaction(void) {
     assert(rdv_memctl_decode(7u << 5, 0u, 4u, &c) == RDV_ERR_CONFIG);
     assert(rdv_memctl_decode(0, 0, 3u, &c) == RDV_ERR_CONFIG);
 }
+static void test_fitted_v2200_memory_straps(void) {
+    const unsigned sizes[] = {2u, 4u, 8u, 16u};
+    const unsigned cs0_codes[] = {0u, 2u, 3u, 4u};
+    const rdv_fabric_profile p = profile();
+    rdv_board_bus *b = calloc(1u, sizeof(*b));
+    uint8_t *ram = calloc(1u, 16u << 20u);
+    assert(b && ram);
+    for (unsigned i = 0u; i < sizeof(sizes) / sizeof(sizes[0]); ++i) {
+        const uint32_t strap = cs0_codes[i] << 2u;
+        uint32_t v;
+        assert(rdv_board_bus_init(b, RDV_CHIP_V2200, ram, sizes[i] << 20u, NULL, 0, &p) ==
+               RDV_OK);
+        b->v2200_fixed_vram_straps = true;
+        /* The option ROM writes a timing word with no size fields. */
+        assert(rdv_board_native_write(b, 0xa0u, 4u, 0x3800u) == RDV_OK);
+        assert(rdv_board_native_read(b, 0xa0u, 4u, &v) == RDV_OK && v == (0x3800u | strap));
+        /* A 4 MiB CS0 and populated CS1 request cannot change the topology. */
+        assert(rdv_board_native_write(b, 0xa0u, 4u, 0x0005264bu) == RDV_OK);
+        assert(rdv_board_native_read(b, 0xa0u, 4u, &v) == RDV_OK && v == (0x00052603u | strap));
+        assert(b->native[0xa0u] == (0x03u | strap) && b->fabric.fitted_megabytes == sizes[i]);
+        assert(rdv_board_native_write(b, 0x48u, 1u, 3u) == RDV_OK); /* SoftReset */
+        assert(rdv_board_native_read(b, 0xa0u, 4u, &v) == RDV_OK && v == (0x00052603u | strap));
+        rdv_board_bus_destroy(b);
+    }
+    free(ram);
+    free(b);
+}
 static void test_pci_and_dma(void) {
     rdv_board_bus *b = (rdv_board_bus *)calloc(1, sizeof(*b));
     uint8_t *ram = (uint8_t *)calloc(1, 4u << 20);
@@ -1251,6 +1278,7 @@ int main(void) {
     test_payload_coherence();
     test_bus_conflicts_and_memctl();
     test_memctl_decode_and_transaction();
+    test_fitted_v2200_memory_straps();
     test_pci_and_dma();
     test_board_tick_preserves_risc_fault();
     puts("Stage2B: cache payload, coherency, contention, PCI config, DMA: PASS");

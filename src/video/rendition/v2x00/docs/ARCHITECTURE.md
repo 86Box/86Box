@@ -51,4 +51,4 @@ Hardware triangle setup; parameterized and parallel drawing; fill engine; recipr
 
 ### Stage 2A timing fabric
 
-The RISC's existing `rdv_timing_callback` can bind the `rdv_memory_fabric` scheduler. This model has I/D and shared RISC/PCI **timing tags**, not cached bytes; data still comes from `rdv_memory`. External masters share the same configurable FCFS service slots. SClk/MClk are related by an explicit rational ratio. The cache geometry, row mapping, refresh and arbitration timings are hypotheses (E1/F2), not physical Vérité measurements. Details: `docs/STAGE2A_MEMORY_FABRIC.md`.
+The RISC's `rdv_timing_callback` can bind the memory-fabric scheduler. It stores I/D line payloads and models a separate shared RISC/PCI timing tag. The timed V2200 profile uses 2 KiB of 32-byte instruction lines based on the Rendition V2K driver header. External masters share configurable FCFS service slots. SClk/MClk use an explicit rational ratio. See the [validation ledger](VALIDATION.md) for the evidence and remaining hardware checks.

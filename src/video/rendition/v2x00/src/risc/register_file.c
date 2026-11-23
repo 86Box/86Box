@@ -5,6 +5,7 @@
  */
 #include "rdv2x/risc.h"
 #include "register_file_internal.h"
+#include "../memory_controller/fabric_internal.h"
 #include <string.h>
 static const uint32_t constants[32] = {
     0,           0,        0x8000,      0x80000000u, 0xff000000u, 0x00ff0000u, 0xff00u, 0xff,
@@ -94,7 +95,10 @@ rdv_result rdv_risc_write_reg(rdv_risc *r, uint8_t index, uint32_t value) {
     if (index == 37u) {
         /* SPEC §3.2 p25: preserve only architecturally writable fields. */
         /* RDV-EVID-089: SignalSys is set-only; host Intr W1C clears it. */
-        r->flag = (r->flag & ~0x400000f8u) | (value & 0x400000f9u);
+        const uint32_t old_flag = r->flag;
+        r->flag = (old_flag & ~0x400000f8u) | (value & 0x400000f9u);
+        if (((old_flag ^ r->flag) & 8u) && r->timing_callback == rdv_fabric_timing)
+            rdv_fabric_sync_icache((rdv_fabric *)r->timing_user, !(r->flag & 8u));
         return RDV_OK;
     }
     if (index == 39u) {
@@ -190,6 +194,8 @@ void rdv_risc_reset_held(rdv_risc *r) {
     r->strict_hazards = true;
     r->halted = true;
     r->flag = (1u << 3); /* SPEC §3.2: ICacheOff forced on reset. */
+    if (r->timing_callback == rdv_fabric_timing)
+        rdv_fabric_sync_icache((rdv_fabric *)r->timing_user, false);
     rdv_fifo_init(&r->input, RDV_INPUT_FIFO_DEPTH);
     rdv_fifo_init(&r->output, RDV_OUTPUT_FIFO_DEPTH);
 }

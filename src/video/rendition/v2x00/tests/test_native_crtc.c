@@ -121,6 +121,14 @@ static void test_invalid_layout_and_pll(void) {
     assert(c.timing_valid && c.framebuffer_valid);
     assert(rdv_native_crtc_write(&c, 0xc0, 4, 100u | (2u << 9) | (10u << 13)));
     assert(c.pixel_clock_hz > 70.0e6 && c.pixel_clock_hz < 72.0e6);
+    rdv_native_crtc_override_pixel_clock(&c, 100000u);
+    assert(c.timing_valid && c.pixel_clock_hz == 100000.0 && c.line_us > 1000.0);
+    rdv_native_crtc_override_pixel_clock(&c, 2000000000u);
+    assert(c.timing_valid && c.pixel_clock_hz == 2000000000.0 && c.line_us < 1.0);
+    assert(rdv_native_crtc_write(&c, 0xc0, 4, 80u | (2u << 9) | (10u << 13)));
+    assert(c.pixel_clock_hz == 2000000000.0);
+    rdv_native_crtc_override_pixel_clock(&c, 0u);
+    assert(c.timing_valid && c.pixel_clock_hz > 57.0e6 && c.pixel_clock_hz < 58.0e6);
     assert(rdv_native_crtc_write(&c, 0x98, 4, 0u));
     assert(c.timing_valid && !c.framebuffer_valid);
     assert(!rdv_native_crtc_write(&c, 0x86, 4, 1u));

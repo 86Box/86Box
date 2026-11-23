@@ -614,17 +614,25 @@ rdv_result rdv_board_native_write(rdv_board_bus *b, unsigned off, unsigned width
     if (off == 0xa0u || off == 0xa4u) {
         uint32_t ctl = off == 0xa0u ? value : b->memctl;
         uint32_t diag = off == 0xa4u ? value : b->memdiag;
+        const unsigned fitted_mb = (unsigned)(b->device.mem.local_bytes >> 20);
         if (width != 4u)
             return RDV_ERR_ALIGNMENT;
-        rc = rdv_fabric_configure_memctl(&b->fabric, ctl, diag,
-                                         (unsigned)(b->device.mem.local_bytes >> 20));
+        if (off == 0xa0u && b->v2200_fixed_vram_straps) {
+            /* Rev B reset table maps MD[40:38] to CS0 and MD[43:41] to CS1.
+             * Report the fitted single-chip-select topology even when guest
+             * software programs MemCtl with a fixed board's timing word. */
+            const unsigned cs0 = fitted_mb == 2u ? 0u :
+                                 fitted_mb == 4u ? 2u :
+                                 fitted_mb == 8u ? 3u : 4u;
+            ctl = (ctl & ~(0x3fu << 2u)) | (cs0 << 2u);
+        }
+        rc = rdv_fabric_configure_memctl(&b->fabric, ctl, diag, fitted_mb);
         if (rc != RDV_OK)
             return rc;
         b->memctl = ctl;
         b->memdiag = diag;
         b->software_graphics.sgram = (ctl & 1u) != 0u;
-        for (unsigned k = 0u; k < 4u; ++k)
-            b->native[off + k] = read_byte(value, k);
+        wr32(b->native, off, off == 0xa0u ? ctl : diag);
         return RDV_OK;
     }
     if (off <= 0x0cu) {
@@ -965,7 +973,7 @@ rdv_result rdv_board_host_vram_write(rdv_board_bus *b, uint32_t off, unsigned wi
     if (b->dynarec)
         vrd_board_jit_invalidate(b, inv_base, inv_size);
     if (b->device.mem.write_observer)
-        rdv_fabric_invalidate(&b->fabric, inv_base, inv_size);
+        rdv_fabric_local_written(&b->fabric, inv_base, inv_size);
     if (b->write_intr_armed[0] || b->write_intr_armed[1])
         board_check_write_intr(b, off, width);
     return RDV_OK;

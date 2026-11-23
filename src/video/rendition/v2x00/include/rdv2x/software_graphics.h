@@ -29,12 +29,14 @@ typedef struct rdv_software_graphics {
     uint32_t fill_startup_remaining;
     /* RDV-EVID-135: optional inferred memory-throughput budget. Zero
      * retains the library's one-pixel functional schedule. */
-    unsigned fill_bytes_per_clock;
+    uint64_t fill_bytes_per_clock;
+    unsigned fill_clock_divisor; /* zero means 1 */
+    uint64_t fill_clock_phase;
     bool previous_fill_was_cbrush;
     uint32_t previous_cbrush_registers[10];
     uint64_t previous_cbrush_write_issued[10];
     unsigned bytes_per_pixel;
-    bool sgram, active;
+    bool sgram, active, pixel_clock_wait;
     /* Documented 16.16/21.11 shadow values, independent of the register file. */
     uint32_t shadow[11], shadow_valid;
     uint32_t uv_mask[2]; /* Masks for the physical U and V lanes. */

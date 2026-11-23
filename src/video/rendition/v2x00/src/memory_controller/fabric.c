@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
  * RDV-EVID-044 RDV-EVID-045 RDV-EVID-046 RDV-EVID-047 RDV-EVID-048 RDV-EVID-049: deterministic,
- * calibrated-by-caller memory scheduler. All geometry and timing are explicitly E1, not asserted
- * V2100/V2200 fact. RDV-EVID-051: coherent cache-byte snapshots and explicit write invalidation.
+ * calibrated-by-caller memory scheduler. RDV-EVID-051: cache-byte snapshots and write
+ * invalidation. I-cache geometry is independently selectable from data/PCI geometry.
  */
 #include "fabric_internal.h"
 #include "rdv2x/memory_fabric.h"
@@ -21,6 +21,16 @@ static bool plus(uint64_t a, uint64_t b, uint64_t *out) {
     *out = a + b;
     return true;
 }
+/* Split the product when the clocks are large coprime Hz values. Each
+ * remainder product fits in 64 bits for 32-bit clock components. */
+static bool scale_clock_wide(uint64_t value, unsigned num, unsigned den, bool ceil,
+                             uint64_t *out) {
+    const uint64_t whole = value / den;
+    const uint64_t partial = (value % den) * num;
+    if (whole > UINT64_MAX / num)
+        return false;
+    return plus(whole * num, partial / den + (ceil && partial % den), out);
+}
 static inline bool sclk_to_mclk(const rdv_fabric_profile *p, uint64_t cycle, uint64_t *out) {
     const unsigned num = p->mclk_numerator, den = p->mclk_denominator;
     if (num == den) {
@@ -28,7 +38,7 @@ static inline bool sclk_to_mclk(const rdv_fabric_profile *p, uint64_t cycle, uin
         return true;
     }
     if (cycle > UINT64_MAX / num)
-        return false;
+        return scale_clock_wide(cycle, num, den, false, out);
     if (den == 1u)
         *out = cycle * num;
     else if (den == 2u)
@@ -49,7 +59,7 @@ static inline bool mclk_to_sclk(const rdv_fabric_profile *p, uint64_t clock, uin
         return true;
     }
     if (clock > (UINT64_MAX - num + 1u) / den)
-        return false;
+        return scale_clock_wide(clock, den, num, true, out);
     n = clock * den + (num - 1u);
     if (num == 1u)
         *out = n;
@@ -71,16 +81,22 @@ static void invalidate_lines(rdv_fabric_line *lines, unsigned sets) {
     }
 }
 
+static unsigned line_shift(unsigned bytes) {
+    return bytes == 8u ? 3u : bytes == 16u ? 4u : bytes == 32u ? 5u : 6u;
+}
+
 rdv_result rdv_fabric_init(rdv_fabric *f, const rdv_fabric_profile *p) {
     if (!f || !p)
         return RDV_ERR_CONFIG;
-    if (!power2(p->line_bytes) || p->line_bytes < 8 || p->line_bytes > 64 ||
+    const unsigned i_bytes = p->i_line_bytes ? p->i_line_bytes : p->line_bytes;
+    if (!power2(i_bytes) || i_bytes < 8u || i_bytes > 64u ||
+        !power2(p->line_bytes) || p->line_bytes < 8 || p->line_bytes > 64 ||
         (p->shared_line_bytes && (p->shared_line_bytes != p->line_bytes ||
                                   (p->shared_line_bytes != 8 && p->shared_line_bytes != 16))) ||
         !power2(p->i_sets) || p->i_sets > RDV_FABRIC_MAX_SETS || !power2(p->d_sets) ||
         p->d_sets > RDV_FABRIC_MAX_SETS || !power2(p->banks) || p->banks > RDV_FABRIC_MAX_BANKS ||
-        p->bank_bit >= 29u || p->row_bit >= 32u || !p->mclk_numerator || p->mclk_numerator > 32u ||
-        !p->mclk_denominator || p->mclk_denominator > 32u || !p->row_hit_mclks ||
+        p->bank_bit >= 29u || p->row_bit >= 32u || !p->mclk_numerator ||
+        !p->mclk_denominator || !p->row_hit_mclks ||
         !p->row_miss_mclks || !p->burst_mclks || p->row_hit_mclks > 100000u ||
         p->row_miss_mclks > 100000u || p->precharge_mclks > 100000u || p->burst_mclks > 100000u ||
         p->refresh_duration_mclks > 100000u ||
@@ -88,11 +104,10 @@ rdv_result rdv_fabric_init(rdv_fabric *f, const rdv_fabric_profile *p) {
         return RDV_ERR_CONFIG;
     memset(f, 0, sizeof(*f));
     f->cfg = *p;
-    f->line_shift = p->line_bytes == 8u    ? 3u
-                    : p->line_bytes == 16u ? 4u
-                    : p->line_bytes == 32u ? 5u
-                                           : 6u;
+    f->line_shift = line_shift(p->line_bytes);
     f->line_mask = p->line_bytes - 1u;
+    f->i_line_shift = line_shift(i_bytes);
+    f->i_line_mask = i_bytes - 1u;
     /* Spec §3.2: ICacheOff is set at reset. Without a bound CPU,
      * the caller must explicitly enable I-cache to model it. */
     f->icache_enabled = false;
@@ -114,59 +129,53 @@ void rdv_fabric_invalidate_all(rdv_fabric *f) {
     f->stats.invalidations++;
 }
 
-void rdv_fabric_invalidate(rdv_fabric *f, uint32_t address, unsigned bytes) {
-    uint64_t start, end, line;
+static inline void invalidate_range(rdv_fabric_line *lines, unsigned sets, unsigned shift,
+                                    uint32_t address, unsigned bytes) {
+    const uint64_t first = (uint64_t)address >> shift;
+    const uint64_t last = ((uint64_t)address + bytes - 1u) >> shift;
+    if (last - first >= sets) {
+        for (unsigned i = 0u; i < sets; ++i) {
+            rdv_fabric_line *entry = &lines[i];
+            if (entry->valid && entry->tag >= first && entry->tag <= last) {
+                entry->valid = false;
+                entry->payload_valid = false;
+            }
+        }
+        return;
+    }
+    for (uint64_t tag = first; tag <= last; ++tag) {
+        rdv_fabric_line *entry = &lines[tag & (sets - 1u)];
+        if (entry->valid && entry->tag == tag) {
+            entry->valid = false;
+            entry->payload_valid = false;
+        }
+    }
+}
+
+static inline void invalidate_local(rdv_fabric *f, uint32_t address, unsigned bytes,
+                                    bool invalidate_instruction) {
     if (!f || !f->ready || !bytes)
         return;
-    start = (uint64_t)address >> f->line_shift;
-    end = ((uint64_t)address + bytes - 1u) >> f->line_shift;
-    if (start == end) {
-        rdv_fabric_line *i = &f->i_line[start & (f->cfg.i_sets - 1u)];
-        rdv_fabric_line *d = &f->d_line[start & (f->cfg.d_sets - 1u)];
-        if (i->valid && i->tag == start) {
-            i->valid = false;
-            i->payload_valid = false;
-        }
-        if (d->valid && d->tag == start) {
-            d->valid = false;
-            d->payload_valid = false;
-        }
-        if (f->shared_line.valid && f->shared_line.tag == start) {
-            f->shared_line.valid = false;
-            f->shared_line.payload_valid = false;
-        }
-        f->stats.invalidations++;
-        return;
-    }
-    /* Only two cache-line entries per cache may be affected by a normal
-     * RISC operation; the generic API also allows a whole-memory flush. */
-    if (end - start > 1024u) {
-        rdv_fabric_invalidate_all(f);
-        return;
-    }
-    for (line = start; line <= end; ++line) {
-        rdv_fabric_line *i = &f->i_line[line & (f->cfg.i_sets - 1u)];
-        rdv_fabric_line *d = &f->d_line[line & (f->cfg.d_sets - 1u)];
-        if (i->valid && i->tag == line) {
-            i->valid = false;
-            i->payload_valid = false;
-        }
-        if (d->valid && d->tag == line) {
-            d->valid = false;
-            d->payload_valid = false;
-        }
-        if (f->shared_line.valid && f->shared_line.tag == line) {
-            f->shared_line.valid = false;
-            f->shared_line.payload_valid = false;
-        }
-    }
+    if (invalidate_instruction)
+        invalidate_range(f->i_line, f->cfg.i_sets, f->i_line_shift, address, bytes);
+    invalidate_range(f->d_line, f->cfg.d_sets, f->line_shift, address, bytes);
+    if (f->cfg.shared_line_bytes && f->shared_line.valid)
+        invalidate_range(&f->shared_line, 1u, f->line_shift, address, bytes);
     f->stats.invalidations++;
+}
+
+void rdv_fabric_invalidate(rdv_fabric *f, uint32_t address, unsigned bytes) {
+    invalidate_local(f, address, bytes, true);
+}
+
+void rdv_fabric_local_written(rdv_fabric *f, uint32_t address, unsigned bytes) {
+    if (f)
+        invalidate_local(f, address, bytes, !f->cfg.icache_noncoherent);
 }
 
 /* Data-backed direct-mapped cache. Tags are issued by the existing clock
  * scheduler, but payloads are acquired at actual memory consumption, after
- * pending transactions have completed. There is no speculative stale data.
- * External writes MUST use rdv_memory_write or explicitly invalidate. */
+ * pending transactions have completed. The profile controls instruction write snooping. */
 rdv_result rdv_fabric_cached_read(void *user, uint32_t address, unsigned bytes, bool instruction,
                                   uint32_t *out, bool *handled) {
     rdv_fabric *f = (rdv_fabric *)user;
@@ -188,20 +197,23 @@ rdv_result rdv_fabric_cached_read(void *user, uint32_t address, unsigned bytes, 
         entry = f->d_line;
         sets = f->cfg.d_sets;
     }
-    tag = address >> f->line_shift;
-    offset = address & f->line_mask;
-    if (offset + bytes > f->cfg.line_bytes)
+    const unsigned shift = instruction ? f->i_line_shift : f->line_shift;
+    const uint32_t mask = instruction ? f->i_line_mask : f->line_mask;
+    const unsigned line_bytes = mask + 1u;
+    tag = address >> shift;
+    offset = address & mask;
+    if (offset + bytes > line_bytes)
         return RDV_OK;
     entry += tag & (sets - 1u);
     if (!entry->valid || entry->tag != tag)
         return RDV_OK;
     if (f->bound_risc && entry->ready_sclk > f->bound_risc->cycles)
         return RDV_STALL_MEMORY;
-    base = (uint64_t)tag << f->line_shift;
-    if (base + f->cfg.line_bytes > f->attached->local_bytes)
+    base = (uint64_t)tag << shift;
+    if (base + line_bytes > f->attached->local_bytes)
         return RDV_OK;
     if (!entry->payload_valid) {
-        memcpy(entry->payload, f->attached->local + base, f->cfg.line_bytes);
+        memcpy(entry->payload, f->attached->local + base, line_bytes);
         entry->payload_valid = true;
     }
     {
@@ -231,7 +243,7 @@ rdv_result rdv_fabric_cached_read(void *user, uint32_t address, unsigned bytes, 
 }
 
 static void on_write(void *user, uint32_t address, unsigned bytes) {
-    rdv_fabric_invalidate((rdv_fabric *)user, address, bytes);
+    rdv_fabric_local_written((rdv_fabric *)user, address, bytes);
 }
 
 rdv_result rdv_fabric_attach(rdv_fabric *f, rdv_memory *m) {
@@ -256,14 +268,19 @@ rdv_result rdv_fabric_bind_risc(rdv_fabric *f, rdv_risc *r) {
     return RDV_OK;
 }
 
+void rdv_fabric_sync_icache(rdv_fabric *f, bool enabled) {
+    if (f->icache_active_last != enabled) {
+        invalidate_lines(f->i_line, f->cfg.i_sets);
+        f->icache_active_last = enabled;
+    }
+}
+
 void rdv_fabric_set_icache_enabled(rdv_fabric *f, bool enabled) {
     if (!f || !f->ready)
         return;
-    if (f->icache_enabled != enabled) {
-        invalidate_lines(f->i_line, f->cfg.i_sets);
-        f->icache_enabled = enabled;
-        f->icache_active_last = enabled;
-    }
+    f->icache_enabled = enabled;
+    if (!f->bound_risc)
+        rdv_fabric_sync_icache(f, enabled);
 }
 
 void rdv_fabric_detach(rdv_fabric *f) {
@@ -351,13 +368,11 @@ static rdv_result request_impl(rdv_fabric *f, rdv_fabric_master master, rdv_acce
     uint64_t line, last, mclk = 0u, completion = cycle, end, ready;
     bool have_mclk = false;
     rdv_fabric_line *tags = NULL, *entry = NULL;
-    unsigned sets = 0;
+    unsigned sets = 0, shift;
     bool cacheable;
     if (!f || !f->ready || !complete_cycle || master >= RDV_MASTER_COUNT ||
         kind > RDV_ACCESS_PREFETCH || !bytes || bytes > 256u ||
         (uint64_t)address + bytes > (uint64_t)UINT32_MAX + 1u)
-        return RDV_ERR_CONFIG;
-    if (cycle > UINT64_MAX / f->cfg.mclk_numerator)
         return RDV_ERR_CONFIG;
     if (f->memctl_configured) {
         unsigned block = master == RDV_MASTER_SCANOUT  ? 1u
@@ -381,10 +396,7 @@ static rdv_result request_impl(rdv_fabric *f, rdv_fabric_master master, rdv_acce
     if (cacheable && kind != RDV_ACCESS_WRITE) {
         if (kind == RDV_ACCESS_INSTRUCTION) {
             bool enabled = f->bound_risc ? !(f->bound_risc->flag & (1u << 3)) : f->icache_enabled;
-            if (enabled != f->icache_active_last) {
-                invalidate_lines(f->i_line, f->cfg.i_sets);
-                f->icache_active_last = enabled;
-            }
+            rdv_fabric_sync_icache(f, enabled);
             if (enabled) {
                 tags = f->i_line;
                 sets = f->cfg.i_sets;
@@ -396,10 +408,10 @@ static rdv_result request_impl(rdv_fabric *f, rdv_fabric_master master, rdv_acce
     }
     if (!tags)
         f->stats.uncached_requests++;
-    last = ((uint64_t)address + bytes - 1u) >> f->line_shift;
-    for (line = (uint64_t)address >> f->line_shift; line <= last; ++line) {
-        uint64_t beat = line << f->line_shift;
-        uint64_t finished_mclk;
+    shift = kind == RDV_ACCESS_INSTRUCTION && tags ? f->i_line_shift : f->line_shift;
+    last = ((uint64_t)address + bytes - 1u) >> shift;
+    for (line = (uint64_t)address >> shift; line <= last; ++line) {
+        const uint64_t beat = line << shift;
         bool use_shared = f->cfg.shared_line_bytes &&
                           (kind == RDV_ACCESS_READ || kind == RDV_ACCESS_PREFETCH) &&
                           (master == RDV_MASTER_RISC_D || master == RDV_MASTER_PCI);
@@ -449,8 +461,14 @@ static rdv_result request_impl(rdv_fabric *f, rdv_fabric_master master, rdv_acce
                     return RDV_ERR_CONFIG;
                 have_mclk = true;
             }
-            if (service(f, (uint32_t)beat, mclk, &finished_mclk) != RDV_OK ||
-                !mclk_to_sclk(&f->cfg, finished_mclk, &end))
+            /* Charge each modeled memory beat needed for the cache fill. */
+            uint64_t finished_mclk = mclk;
+            for (uint64_t fill = beat; fill < beat + (UINT64_C(1) << shift);
+                 fill += f->cfg.line_bytes) {
+                if (service(f, (uint32_t)fill, mclk, &finished_mclk) != RDV_OK)
+                    return RDV_ERR_CONFIG;
+            }
+            if (!mclk_to_sclk(&f->cfg, finished_mclk, &end))
                 return RDV_ERR_CONFIG;
             ready = end;
             completion = max64(completion, end);
@@ -483,7 +501,8 @@ rdv_result rdv_fabric_request(rdv_fabric *f, rdv_fabric_master master, rdv_acces
     uint64_t ready;
     if (!f || !complete_cycle)
         return RDV_ERR_CONFIG;
-    if (f->ready && bytes && bytes <= f->cfg.line_bytes && cycle <= UINT64_MAX / 64u &&
+    if (f->ready && f->cfg.mclk_numerator <= 32u && f->cfg.mclk_denominator <= 32u &&
+        bytes && bytes <= f->cfg.line_bytes && cycle <= UINT64_MAX / 64u &&
         (uint64_t)address + bytes <= (uint64_t)UINT32_MAX + 1u &&
         f->bus_busy_until <= (cycle << 5u) + 5000u &&
         (!f->cfg.refresh_interval_mclks || f->next_refresh <= UINT64_MAX / 64u) &&
@@ -517,35 +536,10 @@ rdv_result rdv_fabric_timing(void *user, const rdv_timing_request *request,
     rdv_result rc;
     if (!request || !additional_cycles)
         return RDV_ERR_CONFIG;
-    /* Fast aligned 4-byte I-cache hit path: 100% identical stats and timing
-     * to rdv_fabric_request without generic multi-line/shared/SDRAM checks. */
-    if (request->kind == RDV_ACCESS_INSTRUCTION && f && f->ready && request->bytes == 4u &&
-        (request->address & 3u) == 0u && request->address <= 0x00fffffcu &&
-        f->icache_active_last && f->bound_risc && !(f->bound_risc->flag & 8u) &&
-        request->cycle <= UINT64_MAX / 64u &&
-        (!f->memctl_configured ||
-         (!(f->memdiag & (1u << 6u)) && !((f->memctl & (1u << 14u)) && !f->video_blank)))) {
-        const uint32_t line = request->address >> f->line_shift;
-        rdv_fabric_line *entry = &f->i_line[line & (f->cfg.i_sets - 1u)];
-        if (entry->valid && entry->tag == line) {
-            uint64_t wait;
-            if (entry->ready_sclk > request->cycle) {
-                wait = entry->ready_sclk - request->cycle;
-                if (wait <= 1000000u) {
-                    f->stats.requests[RDV_MASTER_RISC_I]++;
-                    f->stats.i_hits++;
-                    f->stats.merged_misses++;
-                    *additional_cycles = (uint32_t)wait;
-                    return RDV_OK;
-                }
-            } else if (f->cfg.hit_cycles <= 1000000u) {
-                f->stats.requests[RDV_MASTER_RISC_I]++;
-                f->stats.i_hits++;
-                *additional_cycles = f->cfg.hit_cycles;
-                return RDV_OK;
-            }
-        }
-    } else if (request->kind == RDV_ACCESS_READ && f && f->ready && request->bytes &&
+    if (request->kind == RDV_ACCESS_INSTRUCTION && request->bytes == 4u &&
+        rdv_fabric_icache_timing_fast(f, request->address, request->cycle, additional_cycles))
+        return RDV_OK;
+    if (request->kind == RDV_ACCESS_READ && f && f->ready && request->bytes &&
                request->bytes <= 4u && (request->address & (request->bytes - 1u)) == 0u &&
                request->address <= 0x00fffffcu && request->cycle <= UINT64_MAX / 64u &&
                (!f->memctl_configured ||
@@ -638,7 +632,7 @@ void rdv_fabric_set_blank(rdv_fabric *f, bool blank) {
 rdv_result rdv_fabric_reclock(rdv_fabric *f, unsigned num, unsigned den) {
     rdv_fabric_profile next;
     uint64_t translated[RDV_FABRIC_MAX_BANKS + 2u], old, sclk;
-    if (!f || !f->ready || !num || num > 32u || !den || den > 32u)
+    if (!f || !f->ready || !num || !den)
         return RDV_ERR_CONFIG;
     if (f->cfg.mclk_numerator == num && f->cfg.mclk_denominator == den)
         return RDV_OK;
@@ -649,9 +643,8 @@ rdv_result rdv_fabric_reclock(rdv_fabric *f, unsigned num, unsigned den) {
         old = i < RDV_FABRIC_MAX_BANKS    ? f->bank[i].busy_until
               : i == RDV_FABRIC_MAX_BANKS ? f->bus_busy_until
                                           : f->next_refresh;
-        if (!mclk_to_sclk(&f->cfg, old, &sclk) || !sclk_to_mclk(&next, sclk, &translated[i]))
-            return RDV_ERR_CONFIG;
-        if ((sclk * num) % den && !plus(translated[i], 1u, &translated[i]))
+        if (!mclk_to_sclk(&f->cfg, old, &sclk) ||
+            !scale_clock_wide(sclk, num, den, true, &translated[i]))
             return RDV_ERR_CONFIG;
     }
     for (unsigned i = 0u; i < RDV_FABRIC_MAX_BANKS; ++i)

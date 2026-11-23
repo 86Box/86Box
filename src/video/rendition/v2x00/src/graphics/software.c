@@ -14,7 +14,8 @@ void rdv_software_graphics_reset(rdv_software_graphics *e) {
     rdv_risc *r = e->risc;
     struct rdv_pixel_registers *pixels = e->pixel_state;
     bool sgram = e->sgram;
-    unsigned fill_bytes_per_clock = e->fill_bytes_per_clock;
+    const uint64_t fill_bytes_per_clock = e->fill_bytes_per_clock;
+    const unsigned fill_clock_divisor = e->fill_clock_divisor;
     rdv_perspective_profile perspective_profile = e->perspective_profile;
     const bool multipass_depth_tolerance = e->multipass_depth_tolerance;
     memset(e, 0, sizeof(*e));
@@ -22,6 +23,7 @@ void rdv_software_graphics_reset(rdv_software_graphics *e) {
     e->pixel_state = pixels;
     e->sgram = sgram;
     e->fill_bytes_per_clock = fill_bytes_per_clock;
+    e->fill_clock_divisor = fill_clock_divisor;
     e->perspective_profile = perspective_profile;
     e->multipass_depth_tolerance = multipass_depth_tolerance;
 }
@@ -169,6 +171,7 @@ static rdv_result submit(void *user, const rdv_graphics_packet *p, uint64_t *tok
      * case can elide startup work without treating a same-value register
      * write as unchanged setup. */
     e->fill_startup_remaining = 0u;
+    e->fill_clock_phase = 0u;
     if (p->opcode >= 0xecu && p->opcode <= 0xeeu) {
         if (!cbrush_startup_can_be_skipped(e, p, bpp)) {
             if (p->opcode == 0xecu)
@@ -267,11 +270,15 @@ static rdv_result tick_one(void *user, uint64_t cycle, unsigned fill_pixel_budge
     p = &e->packet;
     if (p->kind != RDV_IC_FILL) {
         unsigned budget = 1u;
-        if (e->pixel_state && e->pixel_state->permissive_hardware && p->kind != RDV_IC_STEP) {
-            /* Live board fast-path: batch span/triangle pixels per engine clock
-             * so 3D frames do not run a full 5-stage RISC/fabric tick per pixel. */
-            budget = 2048u;
-        } else if (p->kind == RDV_IC_DRAW && e->parallel) {
+        if (e->pixel_state && e->pixel_state->permissive_hardware && p->kind != RDV_IC_STEP &&
+            (e->blend_en || (p->kind == RDV_IC_TRIANGLE && e->zmode && e->zwrite))) {
+            /* RDV-EVID-212: match the dynarec's modeled two clocks for a
+             * blended pixel or a triangle depth compare that also writes Z. */
+            e->pixel_clock_wait = !e->pixel_clock_wait;
+            if (e->pixel_clock_wait)
+                return RDV_OK;
+        }
+        if (p->kind == RDV_IC_DRAW && e->parallel) {
             /* SPEC 2.8: one aligned 32-bit destination block per span
              * clock in the ideal no-contention case. Edge blocks contain
              * fewer pixels. Memory/bus contention is still uncalibrated. */
@@ -410,14 +417,13 @@ static rdv_result tick(void *user, uint64_t cycle) {
     if (!e || !e->risc)
         return RDV_ERR_CONFIG;
     if (e->active && e->packet.kind == RDV_IC_FILL && !e->fill_startup_remaining &&
-        e->bytes_per_pixel) {
-        if (e->pixel_state && e->pixel_state->permissive_hardware) {
-            budget = 1024u;
-        } else if (e->fill_bytes_per_clock) {
-            budget = e->fill_bytes_per_clock / e->bytes_per_pixel;
-            if (!budget)
-                budget = 1u;
-        }
+        e->bytes_per_pixel && e->fill_bytes_per_clock) {
+        const uint64_t pixel_cost =
+            (uint64_t)e->bytes_per_pixel * (e->fill_clock_divisor ? e->fill_clock_divisor : 1u);
+        const uint64_t credit = e->fill_clock_phase + e->fill_bytes_per_clock;
+        const uint64_t pixels = credit / pixel_cost;
+        e->fill_clock_phase = credit % pixel_cost;
+        budget = pixels < e->packet.length ? (unsigned)pixels : e->packet.length;
     }
     for (unsigned consumed = 0u; consumed < budget;) {
         uint32_t position = e->position;

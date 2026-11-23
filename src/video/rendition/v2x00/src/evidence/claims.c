@@ -114,6 +114,8 @@ static const rdv_claim claims[]={
  {"RDV-EVID-160","TRI can launch while discarding its auxiliary vector ADD through a read-only constant pair; operand parity remains enforced","V2200 Rev B section2.10; genuine V20002D MonoSourceBlt FE000000 at3cfc; raw instruction regression",RDV_E3_SW_CORROBORATED,RDV_F2_ORDERED,2},
  {"RDV-EVID-161","Single-pixel foreground and pattern background colors are canonical ARGB independent of destination format; parallel draws select native packed lanes by destination alignment","V2200 Rev B sections4.9 and4.10; genuine V20002D MonoSourceBlt and PolylineSolid color conversion; packed565 regression",RDV_E3_SW_CORROBORATED,RDV_F1_FUNCTIONAL,2},
  {"RDV-EVID-210","Aligned fully enabled solid-fill pixels can share one 32-bit coherent memory write within the existing per-clock pixel budget; masked edges and tails preserve per-pixel behavior","Project software-equivalence optimization; V2200 Rev B section2.11 color and mask semantics; no hardware timing claim",RDV_E0_UNKNOWN,RDV_F2_ORDERED,2},
+ {"RDV-EVID-211","The timed V2200 profile uses the V2K driver geometry of 2048 instruction bytes in 32-byte lines; mapping and timing remain model choices","April 1997 CTRL3221.ZIP CENTRAL/V2KREGS.H; V2200 Rev B section3.2 for ICacheOff; project cache and injected-debug regressions",RDV_E3_SW_CORROBORATED,RDV_F2_ORDERED,2},
+ {"RDV-EVID-212","Permissive interpreter rasterization uses per-clock pixel and fill transfer budgets and charges the shared approximate blend and depth-write penalty","Project dynarec pacing agreement; V2200 Rev B sections2.8 and2.11; no physical fill-rate claim",RDV_E1_INFERRED,RDV_F2_ORDERED,2},
 };
 const rdv_claim *rdv_claims(size_t *count){
     if(count)*count=sizeof(claims)/sizeof(claims[0]);

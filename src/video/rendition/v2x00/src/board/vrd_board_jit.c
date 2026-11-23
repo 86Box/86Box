@@ -11,6 +11,7 @@
 #include "vrd_decode.h"
 #include "vrd_jit.h"
 #include "rdv2x/clock_profile.h"
+#include "../memory_controller/fabric_internal.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -21,6 +22,9 @@ typedef struct vrd_board_jit {
     uint32_t stalled_input_pc;
     uint64_t native_retired;
     uint64_t input_stalls, output_stalls, interpreter_exits;
+    bool hardware_mode;
+    void *fabric_write_user;
+    void (*fabric_write)(void *, uint32_t, unsigned);
 } vrd_board_jit;
 
 static bool board_allows_tri_z_clear(const rdv_risc *r);
@@ -84,7 +88,20 @@ static void bridge_spr_write(void *user, uint8_t index, uint32_t val) {
 }
 
 static void board_jit_write_observer(void *user, uint32_t address, unsigned bytes) {
-    vrd_board_jit_invalidate((rdv_board_bus *)user, address, bytes);
+    rdv_board_bus *b = (rdv_board_bus *)user;
+    vrd_board_jit_invalidate(b, address, bytes);
+    if (b->dynarec_force_interpreter)
+        rdv_fabric_local_written(&b->fabric, address, bytes);
+}
+
+static void board_jit_set_timed_memory(rdv_board_bus *b, bool enabled) {
+    rdv_risc *r = &b->device.risc;
+    if ((r->timing_callback == rdv_fabric_timing) == enabled)
+        return;
+    rdv_fabric_invalidate_all(&b->fabric);
+    b->device.mem.read_observer = enabled ? rdv_fabric_cached_read : NULL;
+    b->device.mem.read_observer_user = enabled ? &b->fabric : NULL;
+    rdv_risc_bind_timing(r, enabled ? &b->fabric : NULL, enabled ? rdv_fabric_timing : NULL);
 }
 
 /* Read any Verite architectural register from live vrd_cpu (popping/peeking FIFO if needed).
@@ -409,8 +426,8 @@ static uint32_t bridge_gfx_exec(void *user, vrd_cpu *c, uint32_t pc, uint32_t ra
                                              b->fabric.cfg.mclk_numerator,
                                              b->fabric.cfg.mclk_denominator, &extra) != RDV_OK)
             extra = 0u;
-        if (extra > 4u * 1024u * 1024u)
-            extra = 4u * 1024u * 1024u;
+        if (extra > INT32_MAX / 2u)
+            extra = INT32_MAX / 2u;
         if (extra) {
             c->cycles      += extra;
             c->cycles_left -= (int32_t)extra;
@@ -656,6 +673,11 @@ void vrd_board_jit_destroy(rdv_board_bus *b) {
     if (!b || !b->dynarec)
         return;
     vrd_board_jit *j = (vrd_board_jit *)b->dynarec;
+    if (j->hardware_mode) {
+        board_jit_set_timed_memory(b, true);
+        b->device.mem.write_observer = j->fabric_write;
+        b->device.mem.write_observer_user = j->fabric_write_user;
+    }
     vrd_jit_destroy(&j->jit);
     free(j);
     b->dynarec = NULL;
@@ -823,10 +845,15 @@ static void sync_cpu_to_risc(const vrd_cpu *c, rdv_risc *r) {
 void vrd_board_jit_bind_observers(rdv_board_bus *b) {
     if (!b || !b->dynarec)
         return;
-    b->device.mem.read_observer       = NULL;
+    vrd_board_jit *j = (vrd_board_jit *)b->dynarec;
+    if (!j->hardware_mode) {
+        j->fabric_write = b->device.mem.write_observer;
+        j->fabric_write_user = b->device.mem.write_observer_user;
+        j->hardware_mode = true;
+    }
     b->device.mem.write_observer_user = b;
     b->device.mem.write_observer      = board_jit_write_observer;
-    b->device.risc.timing_callback    = NULL;
+    board_jit_set_timed_memory(b, b->dynarec_force_interpreter);
 }
 
 bool rdv_board_jit_get_profile(const rdv_board_bus *b, rdv_board_jit_profile *out) {
@@ -867,6 +894,8 @@ void rdv_board_jit_configure(rdv_board_bus *b, bool force_interpreter, bool chai
         vrd_board_jit_flush(b);
         j->cpu.last_exit_tag = 0u;
         b->dynarec_force_interpreter = force_interpreter;
+        if (j->hardware_mode)
+            board_jit_set_timed_memory(b, force_interpreter);
         j->jit.enable_chaining = chaining;
         j->jit.enable_self_loops = self_loops;
         j->jit.enable_ir_optimization = optimize_ir;

@@ -1,8 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
  * RDV-EVID-044 RDV-EVID-045 RDV-EVID-046 RDV-EVID-047 RDV-EVID-048 RDV-EVID-049: V2200
  * §2.4/§2.12/§5.13; US5761720. E2: documented structure; E1: cache geometry, arbitration, row
- * mapping, and latency are user-provided hypotheses. Timing-only tagged caches: the authoritative
- * data ALWAYS comes from rdv_memory at completion.
+ * mapping, and latency are profile assumptions. Cache payloads are backed by local memory.
  */
 #ifndef RDV2X_MEMORY_FABRIC_H
 #define RDV2X_MEMORY_FABRIC_H
@@ -15,6 +14,9 @@ struct rdv_risc;
 
 #define RDV_FABRIC_MAX_SETS 128u
 #define RDV_FABRIC_MAX_BANKS 8u
+/* Rendition CTRL3221.ZIP, CENTRAL/V2KREGS.H. Direct mapping is a model choice. */
+#define RDV_V2K_ICACHE_BYTES 2048u
+#define RDV_V2K_ICACHE_LINE_BYTES 32u
 
 typedef enum rdv_fabric_master {
     RDV_MASTER_RISC_I = 0,
@@ -29,7 +31,7 @@ typedef enum rdv_fabric_master {
 } rdv_fabric_master;
 
 typedef struct rdv_fabric_profile {
-    unsigned line_bytes;        /* power of two, 8..64 (NOT measured) */
+    unsigned line_bytes;        /* data-cache line and modeled transfer beat, 8..64 */
     unsigned shared_line_bytes; /* 0 off, else 8 or 16; same size as line_bytes here */
     unsigned i_sets, d_sets;    /* power of two, 1..128; direct-mapped hypothesis */
     unsigned banks;             /* power of two, 1..8 */
@@ -39,6 +41,8 @@ typedef struct rdv_fabric_profile {
     unsigned row_hit_mclks, row_miss_mclks, precharge_mclks;
     unsigned burst_mclks;
     unsigned refresh_interval_mclks, refresh_duration_mclks;
+    unsigned i_line_bytes;      /* 0 inherits line_bytes; otherwise power of two, 8..64 */
+    bool icache_noncoherent;    /* research profile: VRAM writes do not snoop I-cache */
 } rdv_fabric_profile;
 
 typedef struct rdv_fabric_line {
@@ -68,6 +72,8 @@ typedef struct rdv_fabric {
     rdv_fabric_profile cfg;
     unsigned line_shift;
     uint32_t line_mask;
+    unsigned i_line_shift;
+    uint32_t i_line_mask;
     rdv_memory *attached;
     const struct rdv_risc *bound_risc; /* optional; honors Flag.ICacheOff */
     bool icache_enabled;               /* manual control when no RISC is bound */
@@ -97,6 +103,8 @@ rdv_result rdv_fabric_init(rdv_fabric *f, const rdv_fabric_profile *profile);
 rdv_result rdv_fabric_attach(rdv_fabric *f, rdv_memory *m);
 void rdv_fabric_detach(rdv_fabric *f);
 void rdv_fabric_invalidate(rdv_fabric *f, uint32_t address, unsigned bytes);
+/* Notify a VRAM write, honoring the profile's I-cache snoop policy. */
+void rdv_fabric_local_written(rdv_fabric *f, uint32_t address, unsigned bytes);
 void rdv_fabric_invalidate_all(rdv_fabric *f);
 /* When bound, Flag.ICacheOff overrides manual I-cache policy. */
 rdv_result rdv_fabric_bind_risc(rdv_fabric *f, struct rdv_risc *r);

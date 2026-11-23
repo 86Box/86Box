@@ -43,6 +43,7 @@
 #define RDV86_ROM_APERTURE 0x20000u
 #define RDV86_MMIO_APERTURE 0x40000u
 #define RDV86_LFB_APERTURE 0x1000000u
+#define RDV86_MEMCTL_RESET ((1u << 13u) | (3u << 11u) | (2u << 9u) | 0x03u)
 #define RDV86_CRTC_DDC_OUTPUT_EN 0x00000020u
 #define RDV86_CRTC_DDC_CLOCK     0x00000040u
 #define RDV86_CRTC_DDC_DATA      0x00000080u
@@ -80,8 +81,9 @@ typedef struct rdv86 {
 #ifdef RDV2X_DEBUG_MENU
     unsigned debug_options_seen;
     unsigned debug_profile_seen;
+    uint64_t debug_clock_seen;
 #endif
-    rdv_clock_profile engine_clock;
+    rdv_clock_profile guest_engine_clock, engine_clock;
     uint64_t engine_clock_phase;
     uint64_t engine_sclk_debt;
     uint32_t engine_clock_raw;
@@ -122,6 +124,7 @@ typedef struct rdv86 {
     uint32_t trace_lfb_highest_offset;
 #endif
 } rdv86;
+static void rdv86_update_legacy(rdv86 *d);
 #ifdef RDV86_TRACE_LEGACY_VGA
 static void rdv86_risc_trace(void *user, const char *message) {
     rdv86 *d = user;
@@ -272,21 +275,6 @@ static rdv_result host_phys_read(void *opaque, uint32_t address, uint32_t *out) 
     return RDV_OK;
 }
 
-/* Configure live-board permissive hardware execution so real 2D/3D microcode
- * (Win95 drivers, Speedy3D, vQuake) is not permanently halted by strict
- * unit-test hazard/unwritten-SPR guards after boot or SoftReset, while
- * keeping the full 5-stage pipeline and cache/SDRAM memory fabric active. */
-static uint32_t rdv86_default_memctl(uint32_t vram_bytes) {
-    /* V2200 Rev B Table 12 (Reset) & Table 5.13a/b:
-     * MD[40:38] -> MemSizeCS0 in bits 4:2 (0=2MB, 2=4MB, 3=8MB, 4=16MB),
-     * MD[43:41] -> MemSizeCS1 in bits 7:5 (0 for single-bank topology). */
-    const uint32_t size_code = (vram_bytes <= (2u << 20u))   ? 0u
-                               : (vram_bytes <= (4u << 20u)) ? 2u
-                               : (vram_bytes <= (8u << 20u)) ? 3u
-                                                             : 4u;
-    return (1u << 13u) | (3u << 11u) | (2u << 9u) | (size_code << 2u) | 0x03u;
-}
-
 static void rdv86_update_ddc_lines(rdv86 *d) {
     if (!d || !d->i2c)
         return;
@@ -297,6 +285,8 @@ static void rdv86_update_ddc_lines(rdv86 *d) {
     i2c_gpio_set(d->i2c, scl, sda);
 }
 
+/* Allow real 2D/3D microcode to execute through hardware-tolerated hazards
+ * while keeping the full RISC pipeline and memory fabric active. */
 static void rdv86_apply_hardware_mode(rdv86 *d) {
     d->board.device.risc.strict_hazards = false;
     /* Do NOT wrap unpopulated local addresses (>= local_bytes) modulo VRAM size;
@@ -500,11 +490,88 @@ static unsigned rdv86_engine_slice_us(const rdv_clock_profile *clock) {
     return slice_us ? slice_us : 1u;
 }
 
+#ifdef RDV2X_DEBUG_MENU
+/* Three kHz fields fit in one publication, so the emulation thread always
+ * sees a complete edit. The zero-initialized request follows the guest. */
+#define RDV86_CLOCK_BITS 21u
+#define RDV86_CLOCK_MASK ((UINT64_C(1) << RDV86_CLOCK_BITS) - 1u)
+static atomic_uint_fast64_t debug_clocks;
+
+static rdv86_debug_clocks rdv86_unpack_clocks(uint64_t value) {
+    return (rdv86_debug_clocks){
+        .system_khz = (unsigned)(value & RDV86_CLOCK_MASK),
+        .memory_khz = (unsigned)((value >> RDV86_CLOCK_BITS) & RDV86_CLOCK_MASK),
+        .pixel_khz = (unsigned)(value >> (2u * RDV86_CLOCK_BITS))
+    };
+}
+
+rdv86_debug_clocks rdv86_debug_get_clocks(void) {
+    return rdv86_unpack_clocks(atomic_load_explicit(&debug_clocks, memory_order_relaxed));
+}
+
+static bool rdv86_valid_clock_override(unsigned khz) {
+    return !khz || (khz >= RDV86_CLOCK_MIN_KHZ && khz <= RDV86_CLOCK_MAX_KHZ);
+}
+
+void rdv86_debug_set_clocks(rdv86_debug_clocks clocks) {
+    if (!rdv86_valid_clock_override(clocks.system_khz) ||
+        !rdv86_valid_clock_override(clocks.memory_khz) ||
+        !rdv86_valid_clock_override(clocks.pixel_khz))
+        return;
+    const uint64_t value = clocks.system_khz |
+                           ((uint64_t)clocks.memory_khz << RDV86_CLOCK_BITS) |
+                           ((uint64_t)clocks.pixel_khz << (2u * RDV86_CLOCK_BITS));
+    atomic_store_explicit(&debug_clocks, value, memory_order_relaxed);
+}
+#endif
+
+static void rdv86_apply_engine_clock(rdv86 *d) {
+    rdv_clock_profile clock = d->guest_engine_clock;
+#ifdef RDV2X_DEBUG_MENU
+    const rdv86_debug_clocks overrides = rdv86_unpack_clocks(d->debug_clock_seen);
+    if (rdv_clock_override(&d->guest_engine_clock, overrides.system_khz * 1000u,
+                           overrides.memory_khz * 1000u, &clock) != RDV_OK) {
+        rdv86_report_core_fault(d, RDV_ERR_CONFIG);
+        return;
+    }
+#endif
+    if (rdv_fabric_reclock(&d->board.fabric, clock.memory_ratio_num,
+                           clock.memory_ratio_den) != RDV_OK) {
+        rdv86_report_core_fault(d, RDV_ERR_CONFIG);
+        return;
+    }
+    if (clock.numerator_hz != d->engine_clock.numerator_hz ||
+        clock.system_divisor != d->engine_clock.system_divisor)
+        d->engine_clock_phase = 0u;
+    d->engine_clock = clock;
+    d->engine_active_us = rdv86_engine_slice_us(&clock);
+    /* RDV-EVID-135: ideal throughput of the 64-bit interface. Accumulate
+     * fractional throughput when MClk is slower than an engine clock. */
+    rdv_software_graphics *graphics = &d->board.software_graphics;
+    const uint64_t fill_numerator = UINT64_C(8) * clock.memory_ratio_num;
+    if (graphics->fill_bytes_per_clock != fill_numerator ||
+        graphics->fill_clock_divisor != clock.memory_ratio_den)
+        graphics->fill_clock_phase = 0u;
+    graphics->fill_bytes_per_clock = fill_numerator;
+    graphics->fill_clock_divisor = clock.memory_ratio_den;
+    /* Nominal 33.333MHz PCI, one dword per bus clock before overhead. */
+    d->board.fabric.host_word_cycles =
+        (unsigned)((rdv_clock_system_hz(&clock) + 33333332u) / 33333333u);
+#ifdef RDV86_TRACE_LEGACY_VGA
+    pclog("RDV2X inferred engine clock: raw=%08x sclk=%llu Hz mclk=%llu Hz reset_assumed=%u "
+          "phase_out_of_range=%u vco_out_of_range=%u\n",
+          d->engine_clock_raw, (unsigned long long)rdv_clock_system_hz(&clock),
+          (unsigned long long)rdv_clock_memory_hz(&clock),
+          (unsigned)clock.assumed_reset, (unsigned)clock.phase_out_of_range,
+          (unsigned)clock.vco_out_of_range);
+#endif
+}
+
 static void rdv86_update_engine_clock(rdv86 *d) {
     const uint32_t raw =
         (uint32_t)d->board.native[0x68] | ((uint32_t)d->board.native[0x69] << 8u) |
         ((uint32_t)d->board.native[0x6a] << 16u) | ((uint32_t)d->board.native[0x6b] << 24u);
-    /* SClkStart is a strobe. Keep the preceding clock during PLL settle. */
+    /* SClkStart is a strobe. Keep the preceding guest clock during settle. */
     if ((raw & ~(1u << 25u)) != d->engine_clock_raw) {
         d->engine_clock_raw = raw & ~(1u << 25u);
         d->engine_pll_settle_us = 200u;
@@ -516,34 +583,34 @@ static void rdv86_update_engine_clock(rdv86 *d) {
         d->engine_pll_settle_us -= d->engine_timer_us;
         return;
     }
-
-    rdv_clock_profile clock;
-    (void)rdv_clock_decode(raw, &clock);
-    d->engine_clock = clock;
-    d->engine_clock_phase = 0u;
+    (void)rdv_clock_decode(raw, &d->guest_engine_clock);
     d->engine_pll_settle_us = 0u;
-
-    d->engine_active_us = rdv86_engine_slice_us(&clock);
-
-    /* RDV-EVID-135: ideal throughput of the 64-bit interface. */
-    d->board.software_graphics.fill_bytes_per_clock =
-        8u * clock.memory_ratio_num / clock.memory_ratio_den;
-    if (rdv_fabric_reclock(&d->board.fabric, clock.memory_ratio_num,
-                           clock.memory_ratio_den) != RDV_OK)
-        rdv86_report_core_fault(d, RDV_ERR_CONFIG);
-    /* Nominal 33.333MHz PCI, one dword per bus clock before overhead. */
-    d->board.fabric.host_word_cycles =
-        (unsigned)((rdv_clock_system_hz(&clock) + 33333332u) / 33333333u);
-#ifdef RDV86_TRACE_LEGACY_VGA
-    pclog("RDV2X inferred engine clock: raw=%08x sclk=%llu Hz reset_assumed=%u "
-          "phase_out_of_range=%u vco_out_of_range=%u\n",
-          raw, (unsigned long long)rdv_clock_system_hz(&clock),
-          (unsigned)clock.assumed_reset, (unsigned)clock.phase_out_of_range,
-          (unsigned)clock.vco_out_of_range);
-#endif
+    rdv86_apply_engine_clock(d);
 }
 
 #ifdef RDV2X_DEBUG_MENU
+static void rdv86_debug_clock_poll(rdv86 *d) {
+    const uint64_t request = atomic_load_explicit(&debug_clocks, memory_order_relaxed);
+    if (request != d->debug_clock_seen) {
+        const uint64_t engine_mask = (UINT64_C(1) << (2u * RDV86_CLOCK_BITS)) - 1u;
+        const bool engine_changed = ((request ^ d->debug_clock_seen) & engine_mask) != 0u;
+        d->debug_clock_seen = request;
+        if (engine_changed)
+            rdv86_apply_engine_clock(d);
+    }
+    const uint32_t pixel_hz = rdv86_unpack_clocks(request).pixel_khz * 1000u;
+    if (pixel_hz != d->native_crtc.pixel_clock_override_hz) {
+        rdv_native_crtc_override_pixel_clock(&d->native_crtc, pixel_hz);
+        rdv86_update_legacy(d);
+        if (d->native_display_active && d->native_timer_registered)
+            timer_set_delay_u64(&d->native_timer, (uint64_t)(d->native_crtc.line_us * TIMER_USEC));
+#ifdef RDV86_TRACE_LEGACY_VGA
+        pclog("RDV2X native pixel clock: effective=%.0f Hz override=%u Hz\n",
+              d->native_crtc.pixel_clock_hz, pixel_hz);
+#endif
+    }
+}
+
 /* Qt publishes requests. The emulation thread owns the board and generated code. */
 static atomic_uint debug_options = RDV86_DEBUG_DEFAULT;
 static atomic_uint debug_profile_request;
@@ -691,6 +758,9 @@ static void rdv86_tick(void *opaque) {
 #endif
     if (d->board.device.chip == RDV_CHIP_V2200)
         rdv86_update_engine_clock(d);
+#ifdef RDV2X_DEBUG_MENU
+    rdv86_debug_clock_poll(d);
+#endif
     rdv86_schedule_engine(d, have_work);
 }
 /* The native video timing domain uses its own scanline clock. Legacy VGA
@@ -785,7 +855,6 @@ static const video_timings_t rdv86_timings = {.type = VIDEO_PCI,
                                               .read_b = 4,
                                               .read_w = 4,
                                               .read_l = 4};
-static void rdv86_update_legacy(rdv86 *d);
 /* RDV-EVID-060: teardown must first detach the live VGA scanout timer and
  * A0000 mapping; svga_close() only frees the SVGA allocation. */
 static void rdv86_shutdown_svga(rdv86 *d) {
@@ -1030,6 +1099,9 @@ static void native_write(rdv86 *d, unsigned offset, unsigned width, uint32_t val
                   (unsigned)d->board.device.risc.faulted, d->board.device.risc.fetch_pc,
                   d->board.device.risc.input.size, d->board.device.risc.input.limit);
 #ifdef RDV86_TRACE_LEGACY_VGA
+        if (offset == 0xa0u && width == 4u)
+            pclog("RDV2X MemCtl write: requested=%08x effective=%08x fitted=%u MiB\n",
+                  value, d->board.memctl, (unsigned)(d->board.device.mem.local_bytes >> 20));
         if (offset <= 0x0cu && rdv_board_host_fifo_pending(&d->board) &&
             d->trace_fifo_logged++ < 64u)
             pclog("RDV2X FIFO STAGED: offset=%02x word=%08x "
@@ -1537,7 +1609,9 @@ static rdv_fabric_profile profile(void) {
     /* E1 illustrative latency values, NOT chip measurements. */
     p.line_bytes = 16u;
     p.shared_line_bytes = 16u;
-    p.i_sets = 64u;
+    /* RDV-EVID-211: 64 modeled sets x 32 bytes; the data path stays at 16 bytes. */
+    p.i_line_bytes = RDV_V2K_ICACHE_LINE_BYTES;
+    p.i_sets = RDV_V2K_ICACHE_BYTES / RDV_V2K_ICACHE_LINE_BYTES;
     p.d_sets = 64u;
     p.banks = 4u;
     p.bank_bit = 4u;
@@ -1564,7 +1638,8 @@ static void *rdv86_init(const device_t *info) {
     d = calloc(1, sizeof(*d));
     if (!d)
         return NULL;
-    (void)rdv_clock_decode(0u, &d->engine_clock);
+    (void)rdv_clock_decode(0u, &d->guest_engine_clock);
+    d->engine_clock = d->guest_engine_clock;
     d->engine_active_us = rdv86_engine_slice_us(&d->engine_clock);
     video_inform(VIDEO_FLAG_TYPE_SPECIAL, &rdv86_timings);
     if (svga_init(info, &d->vga.svga, d, memory_mb << 20, NULL, rdv86_vga_in, rdv86_vga_out, NULL,
@@ -1594,7 +1669,8 @@ static void *rdv86_init(const device_t *info) {
     /* Program MemCtl with the fitted VRAM size code (MemSizeCS0) and SGRAM strap,
      * and seed BIOS Scratch[1] (0x71) with the configured megabytes so a pre-POST
      * reader never interprets 0x00 as 16 MB. */
-    (void)rdv_board_native_write(&d->board, 0xa0u, 4u, rdv86_default_memctl(d->vga.svga.vram_max));
+    d->board.v2200_fixed_vram_straps = true;
+    (void)rdv_board_native_write(&d->board, 0xa0u, 4u, RDV86_MEMCTL_RESET);
     d->board.native[0x71] = (uint8_t)(d->vga.svga.vram_max >> 20u);
     /* Wire 86Box DDC/EDID over CRTCCtl bits 5-7 so Windows enumerates full monitor modes. */
     d->i2c = i2c_gpio_init("ddc_v2200");
@@ -1630,16 +1706,17 @@ static void *rdv86_init(const device_t *info) {
         atomic_fetch_or_explicit(&debug_options, RDV86_DEBUG_MULTIPASS_Z, memory_order_relaxed);
 #endif
     d->board.native_changed_user = d;
-    d->board.software_graphics.fill_bytes_per_clock =
-        8u * d->engine_clock.memory_ratio_num / d->engine_clock.memory_ratio_den;
+    rdv86_apply_engine_clock(d);
     d->board.native_changed = risc_native_changed;
     d->board.native_read_hook = risc_native_read;
 #ifdef RDV86_TRACE_LEGACY_VGA
-    d->board.device.risc.log_user = d;
-    d->board.device.risc.log = rdv86_risc_trace;
+    /* Per-instruction interpreter tracing suppresses native dispatch. Keep
+     * VGA and board diagnostics in dynarec mode without enabling that hook. */
+    if (!d->board.dynarec) {
+        d->board.device.risc.log_user = d;
+        d->board.device.risc.log = rdv86_risc_trace;
+    }
 #endif
-    d->board.fabric.host_word_cycles =
-        (unsigned)((rdv_clock_system_hz(&d->engine_clock) + 33333332u) / 33333333u);
     /* Mirror the documented video-control hard-reset bits into the shared
      * native register bank. The PClk M/N/P strap values are not guessed. */
     d->board.native[0x85] |= 0x03u; /* CRTCCtl: VSyncHi, HSyncHi */
@@ -1785,7 +1862,7 @@ static void rdv86_reset(void *opaque) {
     (void)rdv_board_native_write(&d->board, 0x48u, 1u, 2u);
     (void)rdv_board_native_write(&d->board, 0x72u, 1u, 2u);
     (void)rdv_board_native_write(&d->board, 0x5cu, 1u, 4u);
-    (void)rdv_board_native_write(&d->board, 0xa0u, 4u, rdv86_default_memctl(d->vga.svga.vram_max));
+    (void)rdv_board_native_write(&d->board, 0xa0u, 4u, RDV86_MEMCTL_RESET);
     d->board.native[0x71] = (uint8_t)(d->vga.svga.vram_max >> 20u);
     rdv_native_crtc_init(&d->native_crtc);
     d->board.native[0x84] = 0u;

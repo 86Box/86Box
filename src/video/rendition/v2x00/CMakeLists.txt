@@ -146,8 +146,20 @@ if(BUILD_TESTING)
     add_executable(rdv2x_memory_fabric_tests tests/test_memory_fabric.c)
     target_link_libraries(rdv2x_memory_fabric_tests PRIVATE rdv2x)
     add_test(NAME rdv2x_memory_fabric COMMAND rdv2x_memory_fabric_tests)
+    add_executable(rdv2x_rendition_reference_tests tests/test_rendition_reference.c)
+    target_link_libraries(rdv2x_rendition_reference_tests PRIVATE rdv2x)
+    add_test(NAME rdv2x_cache_and_debug_sequences COMMAND rdv2x_rendition_reference_tests)
+    set(RDV2X_RENDITION_REFERENCE_ARCHIVE "" CACHE FILEPATH "Optional original CTRL3221.ZIP")
     find_package(Python3 COMPONENTS Interpreter QUIET)
     if(Python3_Interpreter_FOUND)
+        if(RDV2X_RENDITION_REFERENCE_ARCHIVE)
+            add_test(NAME rdv2x_original_csrisc
+                     COMMAND "${Python3_EXECUTABLE}"
+                             "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_rendition_reference.py"
+                             "${RDV2X_RENDITION_REFERENCE_ARCHIVE}"
+                             "$<TARGET_FILE:rdv2x_rendition_reference_tests>"
+                             "${CMAKE_CURRENT_SOURCE_DIR}/src/risc/decode.c")
+        endif()
         add_test(NAME rdv2x_evidence
                  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/verify_evidence.py")
         add_test(NAME rdv2x_seed_generator

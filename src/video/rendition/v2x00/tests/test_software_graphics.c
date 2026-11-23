@@ -63,6 +63,24 @@ static void finish(uint64_t token, unsigned ticks) {
                 engine.fill_startup_remaining, expected_ticks, (unsigned)engine.active);
     assert(done);
 }
+static void live_fill_clock_budget(void) {
+    setup(true);
+    rdv_pixel_registers px;
+    rdv_pixel_registers_init(&px, &memory);
+    rdv_pixel_registers_apply_hardware_defaults(&px);
+    rdv_software_graphics_bind_pixels(&engine, &px);
+    engine.fill_bytes_per_clock = 8;
+    rdv_graphics_packet p = packet(0xe8u, 4u, 8u, 12u);
+    const uint64_t token = start(&p);
+    bool done = false;
+    const unsigned startup = engine.fill_startup_remaining;
+    for (unsigned n = 0; n < startup + 5; ++n)
+        assert(api.tick(api.user, n) == RDV_OK);
+    assert(engine.position == 10);
+    assert(api.poll(api.user, token, &done) == RDV_OK && !done);
+    assert(api.tick(api.user, startup + 5) == RDV_OK);
+    assert(api.poll(api.user, token, &done) == RDV_OK && done);
+}
 static void solid_formats(void) {
     unsigned bpp, i;
     for (bpp = 1u; bpp <= 4u; bpp *= 2u) {
@@ -81,6 +99,24 @@ static void solid_formats(void) {
         }
         assert(vram[7] == 0xa5u && vram[8u + 3u * bpp] == 0xa5u && writes == 3u);
     }
+}
+
+static void fractional_fill_clock_budget(void) {
+    setup(true);
+    engine.fill_bytes_per_clock = 8u;
+    engine.fill_clock_divisor = 20000u;
+    rdv_graphics_packet p = packet(0xe8u, 2u, 8u, 2u);
+    const uint64_t token = start(&p);
+    bool done = false;
+    const unsigned startup = engine.fill_startup_remaining;
+    for (unsigned n = 0; n < startup + 4999u; ++n)
+        assert(api.tick(api.user, n) == RDV_OK);
+    assert(engine.position == 0u);
+    assert(api.tick(api.user, startup + 4999u) == RDV_OK && engine.position == 1u);
+    assert(api.poll(api.user, token, &done) == RDV_OK && !done);
+    for (unsigned n = startup + 5000u; n < startup + 10000u; ++n)
+        assert(api.tick(api.user, n) == RDV_OK);
+    assert(api.poll(api.user, token, &done) == RDV_OK && done);
 }
 static void masks(void) {
     rdv_graphics_packet p;
@@ -392,6 +428,8 @@ int main(void) {
     parallel_span_clock_budget();
     gpu_reads_bypass_cpu_cache();
     solid_formats();
+    live_fill_clock_budget();
+    fractional_fill_clock_budget();
     masks();
     coalesced_solid_words();
     brushes();

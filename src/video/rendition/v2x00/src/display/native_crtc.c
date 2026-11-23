@@ -44,6 +44,8 @@ static double decode_pclk(const rdv_native_crtc *c, bool *estimated) {
     const unsigned n = (pll >> 13) & 63u;
     double hz;
     *estimated = false;
+    if (c->pixel_clock_override_hz)
+        return c->pixel_clock_override_hz;
     if (!p || (!(pll & (1u << 22)) && (!m || !n))) {
         /* Raw-zero register mirror lacks a valid physical reset image.
          * The specification explicitly gives the 25.165 MHz reset output. */
@@ -109,7 +111,8 @@ static void recalculate(rdv_native_crtc *c) {
     c->timing_valid = (bpp != 0u || (c->ctl & 15u) == 0u) && width >= 64u &&
                       width <= RDV_NATIVE_MAX_WIDTH && height >= 1u &&
                       height <= RDV_NATIVE_MAX_HEIGHT && vtotal > height && vtotal <= 4096u &&
-                      c->line_us >= 1.0 && c->line_us <= 10000.0;
+                      (c->pixel_clock_override_hz ||
+                       (c->line_us >= 1.0 && c->line_us <= 10000.0));
     /* The Win9x beta5 driver waits for vertical blank before writing stride.
      * Keep scan timing live and guard framebuffer reads separately. */
     c->framebuffer_valid = pitch >= subtract && c->pitch >= screen_bytes && c->pitch <= 65536u;
@@ -145,6 +148,13 @@ void rdv_native_crtc_set_direct_clock(rdv_native_crtc *c, double hz) {
     if (!c)
         return;
     c->direct_pclk_hz = hz > 0.0 && hz <= 350.0e6 ? hz : 0.0;
+    recalculate(c);
+}
+
+void rdv_native_crtc_override_pixel_clock(rdv_native_crtc *c, uint32_t hz) {
+    if (!c || c->pixel_clock_override_hz == hz)
+        return;
+    c->pixel_clock_override_hz = hz;
     recalculate(c);
 }
 

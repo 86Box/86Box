@@ -318,6 +318,26 @@ static void triangles(void) {
         for (x = 0; x < 6; ++x)
             assert(at(x, y) == (y >= 2 && y < 4 && x >= 2 && x < 5 ? 0xff123456u : 0));
 }
+static void live_triangle_clock_budget(void) {
+    for (unsigned blend = 0; blend <= 1; ++blend) {
+        setup(12);
+        px.permissive_hardware = true;
+        if (blend)
+            spr(5, 0x8077cu); /* additive source + destination */
+        rdv_graphics_packet p = tri();
+        uint64_t token;
+        bool done = false;
+        unsigned clocks = 0;
+        assert(api.submit(api.user, &p, &token) == RDV_OK);
+        while (!done && clocks < 64) {
+            assert(api.tick(api.user, ++clocks) == RDV_OK);
+            assert(api.poll(api.user, token, &done) == RDV_OK);
+            if (clocks < (blend ? 16u : 8u))
+                assert(!done);
+        }
+        assert(done && at(1, 2) == 0xff123456u);
+    }
+}
 static void pixel_pipeline(void) {
     rdv_graphics_packet p;
     unsigned mode, relation;
@@ -2154,6 +2174,7 @@ int main(void) {
     rops_masks_patterns();
     parallel();
     triangles();
+    live_triangle_clock_budget();
     pixel_pipeline();
     triangle_depth_subpixel();
     affine_texture();

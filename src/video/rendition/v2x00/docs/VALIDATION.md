@@ -1,5 +1,66 @@
 # Validation ledger / known departures from hardware
 
+## Debug clock overrides
+
+In debug-menu builds, open **Tools → Vérité Debug → Clock Overrides…**.
+RISC, memory, and native pixel clocks can each be forced from 0.1 to 2,000.0 MHz
+in 0.1 MHz steps for the current emulator session. Select **Guest PLL** for a
+domain to use the guest's latest programming. The pixel override applies to
+native scanout. Legacy VGA uses its own timing.
+
+## Rendition host-code comparison
+
+The April 1997 `CTRL3221.ZIP` V2K header specifies 2,048 instruction bytes and
+32-byte lines. The timed V2200 profile uses 64 modeled direct-mapped instruction
+sets. Data lines and shared PCI/RISC transfers remain 16 bytes. Cache set mapping,
+fill timing and instruction-cache snooping still need physical V2200 measurement.
+
+The live profile keeps write snooping for compatibility. The standalone
+non-snooping profile retains a filled instruction line across VRAM writes and
+lets the test observe it before and after the historical flush sequence. The
+interpreter invalidates its instruction tags when a Flag write toggles
+`ICacheOff`, including when both writes occur while held. The historical mask
+also includes bit 17, which Rev B defines as a read-only pixel status bit.
+The native dynarec uses a separate translated-block cache with write invalidation
+and runs without the fabric's instruction timing model.
+The live Force Interpreter switch restores fabric timing and cached reads.
+The monitor test switches back to native execution and checks retirement
+counters in both modes.
+
+`rdv2x_cache_and_debug_sequences` covers geometry, cross-line invalidation,
+register access through the held decode path, full-width forced loads,
+single-stepping through a delay slot, and the cache sweep. The unused historical
+STEP-only helper leaves the V2200 Hold bit cleared in this model. The forced
+helper explicitly writes both Hold and Step.
+
+Configure the standalone build with
+`-DRDV2X_RENDITION_REFERENCE_ARCHIVE=/path/to/CTRL3221.ZIP` to also enable
+`rdv2x_original_csrisc`. It checks 16 opcode definitions, five register
+assignments, six relative branch targets and all 30 original instruction words.
+It then executes the monitor at two addresses on the timed interpreter and
+native dynarec, exercising FIFO commands 0/1/2, clamping, call/return, an uploaded
+subroutine replacement and the wait for PixelBusy to clear. It reads the original
+fixture from the supplied archive at test time.
+
+`V1KRISC.C` narrows its memory-read result to eight bits. The forced-LW test
+checks that the emulator exposes a full word through StateData.S1. The
+truncation happens in the original host helper, outside the emulated RISC.
+
+### Interpreter graphics pacing
+
+The interpreter previously processed up to 2,048 triangle or span pixels and
+1,024 fill pixels per SClk under permissive board settings. The clocked path
+now uses one pixel per clock for scalar drawing, aligned destination lanes for
+parallel drawing, and the configured memory budget for fills. Blending and
+triangle depth compare with writes use the dynarec's modeled two-clock cost.
+The live-board tests cover multi-clock completion and framebuffer output.
+
+In 3DMark99 Max at 640 × 480 × 16 with double buffering, forced interpreter
+single-texture fill went from 837.1 to 36.0 MTexels/s on the same VM settings.
+Native dynarec measured 36.1 MTexels/s before the pacing change. The corrected
+forced interpreter measured 36.7 MTexels/s in the multitexture test.
+These figures are emulator-run measurements.
+
 ## Current renderer validation — 20 November 2026
 
 The current MINGW64 GNU 16.2 standalone suite has **23 passing CTests**, including exact numeric framebuffer regressions and raw RISC step/draw/triangle/texture programs. `software_draw.c` and its tests also compile with `-std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror`. See [RENDERER_CAPABILITIES.md](RENDERER_CAPABILITIES.md) for supported paths and deliberate rejection boundaries.

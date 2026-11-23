@@ -19,6 +19,7 @@ typedef struct rdv_native_crtc {
     uint32_t frame_a, offset;
     uint32_t scanout_base_a, scanout_base_b;
     uint32_t test, pclk;
+    uint32_t pixel_clock_override_hz;
     uint32_t line, total_lines;
     unsigned hphase; /* 0 active, 1 front, 2 sync, 3 back */
     uint32_t phase_pixels[4];
@@ -35,6 +36,7 @@ typedef struct rdv_native_crtc {
 
 void rdv_native_crtc_init(rdv_native_crtc *c);
 void rdv_native_crtc_set_direct_clock(rdv_native_crtc *c, double hz);
+void rdv_native_crtc_override_pixel_clock(rdv_native_crtc *c, uint32_t hz);
 bool rdv_native_crtc_write(rdv_native_crtc *c, unsigned off, unsigned width, uint32_t value);
 bool rdv_native_crtc_read(const rdv_native_crtc *c, unsigned off, unsigned width, uint32_t *value);
 void rdv_native_crtc_advance_line(rdv_native_crtc *c);

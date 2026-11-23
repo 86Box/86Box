@@ -464,6 +464,7 @@ rdv_result rdv_software_draw_submit(rdv_software_graphics *e, const rdv_graphics
     dst->packet = *p;
     dst->draw_writes_z = p->kind == RDV_IC_TRIANGLE;
     dst->position = 0u;
+    dst->pixel_clock_wait = false;
     dst->parallel = p->kind == RDV_IC_DRAW && p->opcode < 0xf0u;
     /* Rev B §4.9 defines single-pixel FGColor as ARGB8888 independently of
      * destination format; parallel draws retain their packed native lanes.

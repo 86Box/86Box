@@ -84,6 +84,33 @@ static uint64_t run_native_fill_case(unsigned mclk_num, bool do_fill) {
     return cycles;
 }
 
+static void clock_overrides(uint32_t raw) {
+    rdv_clock_profile guest, forced;
+    uint64_t phase = 0u;
+    unsigned ticks;
+    assert(rdv_clock_decode(raw, &guest) == RDV_OK);
+    rdv_clock_override(&guest, 100000u, 0u, &forced);
+    assert(rdv_clock_system_hz(&forced) == 100000u);
+    assert(rdv_clock_memory_hz(&forced) == rdv_clock_memory_hz(&guest));
+    rdv_clock_override(&guest, 0u, 2000000000u, &forced);
+    assert(rdv_clock_system_hz(&forced) == rdv_clock_system_hz(&guest));
+    assert(rdv_clock_memory_hz(&forced) == 2000000000u);
+    rdv_clock_override(&guest, 100000u, 2000000000u, &forced);
+    assert(forced.memory_ratio_num == 20000u && forced.memory_ratio_den == 1u);
+    assert(rdv_clock_budget(&forced, 1u, &phase, &ticks) == RDV_OK && ticks == 0u);
+    assert(rdv_clock_budget(&forced, 9u, &phase, &ticks) == RDV_OK && ticks == 1u && phase == 0u);
+    rdv_clock_override(&guest, 2000000000u, 100000u, &forced);
+    assert(forced.memory_ratio_num == 1u && forced.memory_ratio_den == 20000u);
+    assert(rdv_clock_budget(&forced, 50u, &phase, &ticks) == RDV_OK && ticks == 100000u);
+    assert(rdv_clock_memory_transfer_clocks(7936u, 8u, forced.memory_ratio_num,
+                                           forced.memory_ratio_den, &ticks) == RDV_OK);
+    assert(ticks == 19840000u);
+    rdv_clock_override(&guest, 0u, 0u, &forced);
+    assert(rdv_clock_system_hz(&forced) == rdv_clock_system_hz(&guest));
+    assert(rdv_clock_memory_hz(&forced) == rdv_clock_memory_hz(&guest));
+    assert(forced.memory_ratio_num == 4u && forced.memory_ratio_den == 3u);
+}
+
 int main(void) {
     rdv_fabric fabric;
     rdv_fabric_profile memory_profile = {0};
@@ -91,6 +118,7 @@ int main(void) {
     uint64_t phase = 0u, sum = 0u;
     unsigned ticks, i;
     const uint32_t normal = 70u | (4u << 9u) | (3u << 13u) | (5u << 17u);
+    clock_overrides(normal);
     assert(rdv_clock_decode(normal, &p) == RDV_OK);
     assert(!p.assumed_reset);
     assert(rdv_clock_system_hz(&p) == 50113000u);
@@ -178,6 +206,17 @@ int main(void) {
     fabric.next_refresh = UINT64_MAX;
     assert(rdv_fabric_reclock(&fabric, 4u, 3u) == RDV_ERR_CONFIG);
     assert(fabric.cfg.mclk_numerator == 1u && fabric.bus_busy_until == 30u);
+    assert(rdv_fabric_init(&fabric, &memory_profile) == RDV_OK);
+    {
+        const uint64_t now = UINT64_C(100000000000);
+        uint64_t ready;
+        fabric.bus_busy_until = now;
+        assert(rdv_fabric_reclock(&fabric, 1999900001u, 2000000000u) == RDV_OK);
+        assert(fabric.bus_busy_until == UINT64_C(99995000050));
+        assert(rdv_fabric_request(&fabric, RDV_MASTER_RISC_I, RDV_ACCESS_INSTRUCTION, 0u, 4u, now,
+                                  &ready) == RDV_OK);
+        assert(ready > now && ready < now + 20u);
+    }
     puts("clock profile: documented ratios and inferred scheduler checks passed");
     return 0;
 }
