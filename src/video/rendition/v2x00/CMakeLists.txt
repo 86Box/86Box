@@ -53,6 +53,7 @@ set(RDV2X_SOURCES
     src/memory_controller/fabric.c
     src/dma/engine.c
     src/pci/config.c
+    src/video_input/vpx3225d.c
     src/debug/trace.c
 )
 add_library(rdv2x STATIC ${RDV2X_SOURCES})
@@ -70,6 +71,10 @@ include(CTest)
 add_executable(rdv2x_uc_conformance tools/rdv2x_uc_conformance.c tools/rdv2x_uc_elf.c)
 target_link_libraries(rdv2x_uc_conformance PRIVATE rdv2x)
 if(BUILD_TESTING)
+    add_executable(rdv2x_vpx3225d_tests tests/test_vpx3225d.c)
+    target_link_libraries(rdv2x_vpx3225d_tests PRIVATE rdv2x)
+    add_test(NAME rdv2x_vpx3225d COMMAND rdv2x_vpx3225d_tests)
+
     add_executable(rdv2x_host_fifo_backpressure_tests tests/test_host_fifo_backpressure.c)
     target_link_libraries(rdv2x_host_fifo_backpressure_tests PRIVATE rdv2x)
     add_test(NAME rdv2x_host_fifo_backpressure COMMAND rdv2x_host_fifo_backpressure_tests)

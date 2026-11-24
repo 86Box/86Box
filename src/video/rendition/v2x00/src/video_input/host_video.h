@@ -19,6 +19,7 @@ typedef struct rdv_host_video rdv_host_video;
 
 rdv_host_video *rdv_host_video_open(const char *ffmpeg, const char *source, bool network, bool pal);
 void rdv_host_video_close(rdv_host_video *video);
+bool rdv_host_video_has_signal(rdv_host_video *video);
 /* Call on the emulation thread. The pointer stays valid through the odd field. */
 const uint8_t *rdv_host_video_frame(rdv_host_video *video, bool odd);
 

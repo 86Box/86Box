@@ -51,9 +51,17 @@ struct rdv_host_video : QThread {
                 wake.wakeOne();
             }
         }
-        if (network && !current.isEmpty() && Clock::now() - currentAt > std::chrono::milliseconds(1500))
+        if (network && !current.isEmpty() && !fresh(currentAt, Clock::now()))
             current.clear();
         return current.isEmpty() ? nullptr : reinterpret_cast<const uint8_t *>(current.constData());
+    }
+
+    bool hasSignal()
+    {
+        QMutexLocker lock(&mutex);
+        const auto now = Clock::now();
+        return (!pending.isEmpty() && (!network || fresh(pendingAt, now))) ||
+               (!current.isEmpty() && (!network || fresh(currentAt, now)));
     }
 
 protected:
@@ -137,6 +145,11 @@ protected:
     }
 
 private:
+    static bool fresh(Clock::time_point frameAt, Clock::time_point now)
+    {
+        return now - frameAt <= std::chrono::milliseconds(1500);
+    }
+
     QString executable, input;
     bool network, pal;
     QMutex mutex;
@@ -199,4 +212,10 @@ const uint8_t *
 rdv_host_video_frame(rdv_host_video *video, bool odd)
 {
     return video->frameForField(odd);
+}
+
+bool
+rdv_host_video_has_signal(rdv_host_video *video)
+{
+    return video->hasSignal();
 }

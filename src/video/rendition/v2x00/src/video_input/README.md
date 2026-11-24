@@ -26,6 +26,21 @@ The guest must enable VIn and configure its field buffers. Capture writes
 to VRAM and signals the guest driver. The guest controls the use of the
 captured image, including any YUV-to-RGB conversion or overlay.
 
+## Genoa V-Raptor
+
+Enable **Genoa V-Raptor VPX 3225D capture decoder** in the same device
+configuration before installing and using the original Genoa V-CAM 2.1 driver
+in Windows 95. Choose the same field rate in 86Box and the guest's capture
+settings. A local file starts advancing when the guest enables capture.
+
+The VPX sits at address `0x43` on the V2200 CRTCCtl GPIO bus alongside
+monitor DDC. It exposes the Micronas part ID, direct and fast-processor
+registers, source lock, output enable and frame-boundary window latches.
+The decoded input path applies the window and byte shuffler before passing
+active field data to VIn (RDV-EVID-217). Its scaling uses nearest samples.
+Analog decoding, VBI slicing, VPX picture adjustments, and pin-level
+timing are outside this model.
+
 ## Guest registers
 
 The board accepts decoded digital fields through
