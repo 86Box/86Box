@@ -320,21 +320,31 @@ static inline rdv_result read_forwarded_fast(rdv_risc *r, uint8_t reg, uint32_t 
 static inline bool issue_alu_pair(rdv_risc *r, rdv_latch *d, rdv_latch *f,
                                   const rdv_latch *x1, const rdv_latch *x2) {
     if (!f->valid || r->delay_slot_pending || f->fetch_error != RDV_OK ||
-        f->pc != pc_next(d->pc) || !rdv_alu_issue_pair(d->ir.raw, f->ir.raw))
+        f->pc != pc_next(d->pc))
+        return false;
+    const uint32_t first = rdv_pair_alu_registers(d->ir.raw, r->seg);
+    if (!first)
         return false;
     const rdv_instruction *i = &f->ir;
-    uint32_t a, b = i->s1;
+    const uint32_t second = rdv_pair_alu_registers(i->raw, r->seg);
+    if (!rdv_independent_alu_pair(d->ir.raw, i->raw, first, second))
+        return false;
+    uint32_t a = 0u, b = i->s1;
     const uint64_t dependency_cycles = r->timing_counters.multiply_dependency_cycles;
-    if (read_forwarded_stages(r, x1, x2, i->s2, &a) != RDV_OK ||
-        (i->opcode >= 0x10u && read_forwarded_stages(r, x1, x2, i->s1, &b) != RDV_OK)) {
+    const uint64_t hazards_rejected = r->hazards_rejected;
+    if ((uses_reg_source_a(i) &&
+         read_forwarded_stages(r, x1, x2, source_a(i), &a) != RDV_OK) ||
+        (uses_reg_source_b(i) &&
+         read_forwarded_stages(r, x1, x2, source_b(i), &b) != RDV_OK)) {
         /* Only the younger instruction is waiting. It will retry in D. */
         r->timing_counters.multiply_dependency_cycles = dependency_cycles;
+        r->hazards_rejected = hazards_rejected;
         return false;
     }
     d->paired_raw = i->raw;
     d->a_odd = a;
     d->b_odd = b;
-    d->dest_odd_physical = i->d;
+    d->dest_odd_physical = (uint8_t)(second >> 16u);
     d->writes_odd = true;
     latch_clear(f);
     return true;
@@ -577,8 +587,16 @@ static rdv_result issue(rdv_risc *r, rdv_latch *d) {
     return RDV_OK;
 }
 static inline void execute_paired_alu(rdv_risc *r, rdv_latch *s) {
-    s->result_odd = rdv_alu_eval_fast((uint8_t)(s->paired_raw >> 24u), s->a_odd, s->b_odd);
-    s->odd_result_ready_cycle = r->cycles;
+    const uint8_t op = (uint8_t)(s->paired_raw >> 24u);
+    if (op == 0x76u)
+        s->result_odd = (uint16_t)s->paired_raw;
+    else if (op == 0x77u)
+        s->result_odd = s->paired_raw << 16u;
+    else if (op == 0x52u)
+        s->result_odd = (int32_t)s->a_odd < 0 ? 0u - s->a_odd : s->a_odd;
+    else
+        s->result_odd = rdv_alu_eval_fast(op, s->a_odd, s->b_odd);
+    s->odd_result_ready_cycle = r->cycles + rdv_scalar_multiply(op);
     r->register_written_valid[s->dest_odd_physical] = 1u;
     r->register_written_issued[s->dest_odd_physical] = r->issued;
 }
@@ -614,11 +632,11 @@ static rdv_result execute_x1(rdv_risc *r, rdv_latch *s, bool *redirect, bool *no
             s->result = (uint32_t)i->imm16 << 16;
         else {
             s->result = rdv_alu_eval_fast(op, s->a, s->b);
-            if (s->paired_raw)
-                execute_paired_alu(r, s);
-            if ((op >= 0x18u && op <= 0x1du) || (op >= 0x08u && op <= 0x0du))
+            if (rdv_scalar_multiply(op))
                 s->result_ready_cycle = r->cycles + 1u;
         }
+        if (s->paired_raw)
+            execute_paired_alu(r, s);
     } else if (i->desc->cls == RDV_IC_LOAD || i->desc->cls == RDV_IC_STORE) {
         unsigned scale = (op == 0x73u || op == 0x74u || op == 0x75u || (op >= 0x7cu && op <= 0x7fu))
                              ? 8u
@@ -1245,6 +1263,10 @@ static inline rdv_result steady_read_reg(rdv_risc *r, const rdv_latch *x1, const
     }
     physical = reg >= 128u ? (unsigned)reg : phys_reg(r, reg);
     if (x1->valid && x1->paired_raw && x1->dest_odd_physical == physical) {
+        if (r->cycles < x1->odd_result_ready_cycle) {
+            r->timing_counters.multiply_dependency_cycles++;
+            return RDV_STALL_DEPENDENCY;
+        }
         *out = x1->result_odd;
         return RDV_OK;
     }
@@ -1259,6 +1281,8 @@ static inline rdv_result steady_read_reg(rdv_risc *r, const rdv_latch *x1, const
         return RDV_OK;
     }
     if (x2->valid && x2->paired_raw && x2->dest_odd_physical == physical) {
+        if (r->cycles < x2->odd_result_ready_cycle)
+            return RDV_STALL_DEPENDENCY;
         *out = x2->result_odd;
         return RDV_OK;
     }

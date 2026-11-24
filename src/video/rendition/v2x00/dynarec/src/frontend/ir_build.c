@@ -44,12 +44,7 @@ static bool emit_op(vrd_ir_block *b, vrd_ir_node n) {
 }
 
 static uint16_t resolve_reg_const(uint32_t seg, uint8_t reg) {
-    if (reg >= 64u && reg <= 127u) {
-        unsigned segment = (reg >> 4u) & 3u;
-        unsigned offset  = (seg >> (segment * 4u)) & 7u;
-        return (uint16_t)(128u + (offset << 4u) + (reg & 15u));
-    }
-    return reg;
+    return (uint16_t)rdv_resolve_register(seg, reg);
 }
 
 static uint16_t resolve_reg(vrd_ir_block *b, uint8_t reg) {
@@ -954,11 +949,13 @@ bool vrd_ir_build(const vrd_cpu *cpu, uint32_t start_pc, bool hot_smc_page,
         }
         vrd_insn odd;
         bool pair = false;
-        if (max_insns > 1u && rdv_alu_fits_issue_lane(raw, 0u)) {
+        const uint32_t first_regs = rdv_pair_alu_registers(raw, mode.seg);
+        if (max_insns > 1u && first_regs) {
             const uint32_t next_pc = vrd_pc_next(pc);
             uint32_t next_word;
             pair = fetch_guest_word(cpu, next_pc, &next_word) &&
-                   rdv_alu_fits_issue_lane(next_word, 1u) &&
+                   rdv_independent_alu_pair(raw, next_word, first_regs,
+                                            rdv_pair_alu_registers(next_word, mode.seg)) &&
                    vrd_decode(next_pc, next_word, &odd);
             if (pair && max_insns - count < 2u)
                 break; /* Recompile the full pair at the next block entry. */

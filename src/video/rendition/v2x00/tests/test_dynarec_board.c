@@ -22,6 +22,7 @@
 #include "backend/arm64/a64_emit.h"
 #include "backend/x86_64/x64_emit.h"
 #include "vrd_smc.h"
+#include "../src/board/vrd_board_jit.h"
 #include "../tools/rdv2x_uc_elf.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -455,6 +456,106 @@ static void test_fast_fill_all_opcodes(void) {
 }
 
 /* ---- TEST 4 & 5: STEP + DRAW + V2000 Triangles (RGB565 Point/Bilinear, 4-bit Indexed, Z, Gouraud) ---- */
+static void test_native_parallel_span_clocks(void) {
+    uint8_t *vram = calloc(1u, 65536u);
+    CHECK(vram);
+    const unsigned indices[] = {1u, 3u, 4u, 5u, 6u, 7u, 12u, 14u, 15u, 19u};
+    const uint32_t values[] = {
+        0u, 0x3000u, 0x3000u, 12u, 2u, UINT32_MAX, 0u, 32u, 16u, 0x11223344u
+    };
+    for (unsigned reverse = 0u; reverse < 2u; ++reverse) {
+        rdv_board_bus b;
+        setup_board(&b, vram, 65536u, true);
+        for (unsigned i = 0u; i < sizeof(indices) / sizeof(indices[0]); ++i)
+            CHECK(rdv_pixel_registers_write(&b.pixel_state, (uint8_t)indices[i], values[i]) ==
+                  RDV_OK);
+        const uint32_t x = reverse ? 13u : 1u;
+        const uint32_t dx = reverse ? 0xffff0000u : 1u << 16u;
+        CHECK(rdv_software_graphics_fast_step(&b.software_graphics, 0xd8u, 180u, x << 16u, dx,
+                                              0u, 0u) == RDV_OK);
+        b.device.risc.graphics_count = 8u;
+        wr_be32(vram, 0x1000u, enc_rrr(0xe1u, 192u, 192u, 192u));
+        wr_be32(vram, 0x1004u, enc_halt());
+        unsigned ran = 0u;
+        vrd_exit_reason ex = VRD_EXIT_NONE;
+        CHECK(vrd_board_jit_run(&b, 100u, &ran, &ex));
+        /* Eight pixels across three destination words, in either direction. */
+        CHECK(ex == VRD_EXIT_HALT && ran == 5u);
+        const uint32_t first = reverse ? x - 7u : x;
+        const uint8_t color[] = {0x11u, 0x22u, 0x33u, 0x44u};
+        for (unsigned i = 0u; i < 16u; ++i)
+            CHECK(vram[0x3000u + i] == (i >= first && i < first + 8u ? color[i & 3u] : 0u));
+        rdv_board_bus_destroy(&b);
+    }
+    free(vram);
+}
+
+static void test_blended_rdraw_clocks(void) {
+    uint8_t *timed_vram = calloc(1u, 65536u);
+    uint8_t *native_vram = calloc(1u, 65536u);
+    CHECK(timed_vram && native_vram);
+    const unsigned indices[] = {1u, 3u, 4u, 5u, 6u, 7u, 12u, 14u, 15u, 19u};
+    const uint32_t values[] = {
+        0u, 0x3000u, 0x3000u, 0x8032cu, 4u, UINT32_MAX, 0u, 32u, 16u, 0x80ff0000u
+    };
+    for (unsigned slow = 0u; slow < 2u; ++slow) {
+        rdv_board_bus timed, native;
+        setup_board(&timed, timed_vram, 65536u, false);
+        setup_board(&native, native_vram, 65536u, true);
+        rdv_board_bus *boards[] = {&timed, &native};
+        uint8_t *buffers[] = {timed_vram, native_vram};
+        for (unsigned board = 0u; board < 2u; ++board) {
+            rdv_board_bus *b = boards[board];
+            for (unsigned i = 0u; i < sizeof(indices) / sizeof(indices[0]); ++i)
+                CHECK(rdv_pixel_registers_write(&b->pixel_state, (uint8_t)indices[i], values[i]) ==
+                      RDV_OK);
+            CHECK(rdv_software_graphics_fast_step(&b->software_graphics, 0xd8u, 180u,
+                                                  0u, 1u << 16u, 0u, 0u) == RDV_OK);
+            b->software_graphics.memory_bytes_per_clock = slow ? 8u : 16u;
+            b->software_graphics.memory_clock_divisor = slow ? 3u : 1u;
+            for (unsigned i = 0u; i < 5u; ++i) {
+                buffers[board][0x3000u + 2u * i] = 0x07u;
+                buffers[board][0x3001u + 2u * i] = 0xe0u;
+            }
+        }
+
+        rdv_graphics_packet span = {
+            .kind = RDV_IC_DRAW, .opcode = 0xf1u, .count = 5u,
+            .repeated = 1u, .parameter_pairs = 1u
+        };
+        span.operands[2][0] = 1u << 16u;
+        const rdv_graphics_interface api = rdv_software_graphics_interface(&timed.software_graphics);
+        uint64_t token = 0u;
+        CHECK(api.submit(api.user, &span, &token) == RDV_OK);
+        /* Three additional launch clocks, followed by 5 pixels. RGB565
+         * blend reads and writes 4 bytes/pixel, so a bus delivering 8/3 bytes
+         * per clock needs ceil(5 * 4 * 3 / 8) = 8 streaming clocks. */
+        const unsigned duration = 3u + (slow ? 8u : 5u);
+        for (unsigned cycle = 1u; cycle <= duration; ++cycle) {
+            bool done = false;
+            CHECK(api.tick(api.user, cycle) == RDV_OK);
+            CHECK(api.poll(api.user, token, &done) == RDV_OK && done == (cycle == duration));
+            if (cycle <= 3u + slow)
+                CHECK(timed.software_graphics.position == 0u);
+        }
+
+        native.device.risc.graphics_count = 5u;
+        native.device.risc.gpr[194] = 1u << 16u;
+        wr_be32(native_vram, 0x1000u, enc_rrr(0xf1u, 196u, 192u, 194u));
+        wr_be32(native_vram, 0x1004u, enc_halt());
+        unsigned ran = 0u;
+        vrd_exit_reason ex = VRD_EXIT_NONE;
+        CHECK(vrd_board_jit_run(&native, 100u, &ran, &ex));
+        CHECK(ex == VRD_EXIT_HALT && ran == duration + 2u);
+        CHECK(timed_vram[0x3000u] != 0x07u);
+        CHECK(memcmp(timed_vram + 0x3000u, native_vram + 0x3000u, 12u) == 0);
+        rdv_board_bus_destroy(&timed);
+        rdv_board_bus_destroy(&native);
+    }
+    free(timed_vram);
+    free(native_vram);
+}
+
 static void test_fast_draw_and_triangles(void) {
     const size_t VRAM_SZ = 512u * 1024u;
     uint8_t *vram_ref = (uint8_t *)calloc(1u, VRAM_SZ);
@@ -1960,6 +2061,32 @@ static void test_native_even_odd_issue(void) {
     CHECK(vrd_jit_run(jit, &c, 100) == VRD_EXIT_STALL_INPUT);
     CHECK(c.cycles == 1u && c.retired == 2u && c.pc == 0x2008u);
     CHECK(c.gpr[192] == 1u && c.gpr[197] == 7u);
+
+    /* Odd can launch first, and register dependencies use the resolved Seg
+     * index. This add uses an unrelated source in its partner's bank. */
+    vrd_cpu_init(&c, vram, bytes, NULL);
+    c.pc = 0x3000u;
+    c.gpr[197] = 20u;
+    c.gpr[194] = 3u;
+    wr_be32(vram, 0x3000u, enc_imm16(0x76u, 195u, 4u));
+    wr_be32(vram, 0x3004u, enc_rrr(0x10u, 192u, 197u, 194u));
+    wr_be32(vram, 0x3008u, enc_rrr(0x18u, 199u, 195u, 194u));
+    wr_be32(vram, 0x300cu, enc_rrr(0x45u, 194u, 192u, 1u));
+    wr_be32(vram, 0x3010u, enc_halt());
+    CHECK(vrd_jit_run(jit, &c, 100) == VRD_EXIT_HALT);
+    /* The older multiply reads r194 before the younger shift replaces it. */
+    CHECK(c.cycles == 3u && c.retired == 5u);
+    CHECK(c.gpr[192] == 23u && c.gpr[195] == 4u && c.gpr[199] == 12u && c.gpr[194] == 46u);
+
+    vrd_cpu_init(&c, vram, bytes, NULL);
+    c.pc = 0x4000u;
+    c.seg = 4u;
+    wr_be32(vram, 0x4000u, enc_rrr(0x00u, 192u, 192u, 1u));
+    wr_be32(vram, 0x4004u, enc_rrr(0x45u, 65u, 64u, 1u));
+    wr_be32(vram, 0x4008u, enc_halt());
+    CHECK(vrd_jit_run(jit, &c, 100) == VRD_EXIT_HALT);
+    /* Virtual r64 aliases physical r192, so the read must follow the write. */
+    CHECK(c.cycles == 3u && c.gpr[192] == 1u && c.gpr[193] == 2u);
     vrd_jit_destroy(jit);
     free(jit);
     free(vram);
@@ -2042,6 +2169,7 @@ static uint32_t native_loop_mmio_read(void *user, uint32_t addr, uint32_t width)
     native_loop_mmio *m = user;
     CHECK(addr == VRD_MMIO_BASE && width == 4u && m->reads < 2u);
     CHECK(m->cpu->retired == 8u + 16u * m->reads);
+    CHECK(m->cpu->cycles == 7u + 14u * m->reads);
     ++m->reads;
     return m->value;
 }
@@ -2050,6 +2178,7 @@ static void native_loop_mmio_write(void *user, uint32_t addr, uint32_t width, ui
     native_loop_mmio *m = user;
     CHECK(addr == VRD_MMIO_BASE && width == 4u && m->writes < 2u);
     CHECK(m->cpu->retired == 8u + 16u * m->writes);
+    CHECK(m->cpu->cycles == 7u + 14u * m->writes);
     CHECK(value == 2u + 2u * m->writes);
     ++m->writes;
     m->value = value;
@@ -2084,10 +2213,10 @@ static void test_x64_native_loops(void) {
     /* Alternate local and MMIO accesses with live caller-saved guest registers.
      * Pending iterations must be visible to callbacks and at budget exits. */
     CHECK(vrd_jit_run(jit, &cpu, 17) == VRD_EXIT_BUDGET);
-    CHECK(cpu.pc == 0x1000u && cpu.retired == 24u && cpu.cycles == 24u && cpu.branches == 3u);
+    CHECK(cpu.pc == 0x1000u && cpu.retired == 24u && cpu.cycles == 21u && cpu.branches == 3u);
     CHECK(cpu.gpr[180] == 2u && cpu.gpr[183] == 41u && cpu.gpr[186] == 3u);
     CHECK(vrd_jit_run(jit, &cpu, 100) == VRD_EXIT_HALT);
-    CHECK(cpu.retired == 41u && cpu.cycles == 41u && cpu.branches == 5u && cpu.block_execs == 6u);
+    CHECK(cpu.retired == 41u && cpu.cycles == 36u && cpu.branches == 5u && cpu.block_execs == 6u);
     CHECK(cpu.gpr[180] == 0u && cpu.gpr[183] == 46u && cpu.gpr[185] == 5u && cpu.gpr[186] == 5u);
     CHECK(mmio.reads == 2u && mmio.writes == 2u && mmio.value == 4u && vram[0x3003u] == 5u);
     vrd_jit_flush_all(jit, &cpu);
@@ -2249,6 +2378,8 @@ int main(void) {
     test_fifo_spr_loop();
     test_drawctl_and_sort_chaining();
     test_fast_fill_all_opcodes();
+    test_native_parallel_span_clocks();
+    test_blended_rdraw_clocks();
     test_fast_draw_and_triangles();
     bench_fast_engines();
     test_physical_code_alias_smc();

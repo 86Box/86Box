@@ -6,8 +6,6 @@
 #include "rdv2x/risc.h"
 unsigned rdv_physical_index(const rdv_risc *r, unsigned index);
 static inline unsigned rdv_physical_index_fast(const rdv_risc *r, unsigned index) {
-    if (index >= 128u || index < 64u)
-        return index;
-    return 128u + (((r->seg >> (((index >> 4u) & 3u) * 4u)) & 7u) << 4u) + (index & 15u);
+    return rdv_resolve_register(r->seg, index);
 }
 #endif

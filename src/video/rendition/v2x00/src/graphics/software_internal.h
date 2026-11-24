@@ -35,6 +35,32 @@ bool rdv_software_pixel_flat_span(rdv_software_graphics *, unsigned x, unsigned 
 uint32_t rdv_software_foreground(const rdv_software_graphics *, uint32_t);
 rdv_result rdv_software_triangle_tick(rdv_software_graphics *);
 rdv_result rdv_software_triangle_burst(rdv_software_graphics *, unsigned max_pixels);
+unsigned rdv_software_rdraw_bus_bytes(const rdv_software_graphics *);
+
+static inline bool rdv_is_parameterized_span(const rdv_software_graphics *e) {
+    return e->packet.kind == RDV_IC_DRAW && e->packet.repeated && !e->parallel;
+}
+
+/* Rev B §2.9: 2 + 2*ParamPairs startup clocks. One is the RISC issue
+ * clock, and the remaining startup clocks precede pixel iteration. */
+static inline unsigned rdv_rdraw_setup_clocks(const rdv_software_graphics *e) {
+    return 1u + 2u * e->packet.parameter_pairs;
+}
+
+static inline uint64_t rdv_rdraw_scaled_pixel_bytes(const rdv_software_graphics *e,
+                                                     unsigned bytes) {
+    return (uint64_t)bytes * (e->memory_clock_divisor ? e->memory_clock_divisor : 1u);
+}
+
+/* Rev B §2.8: one 32-bit destination word per parallel span clock. */
+static inline unsigned rdv_parallel_word_lanes(unsigned bpp) {
+    return bpp == 1u ? 4u : bpp == 2u ? 2u : 1u;
+}
+
+static inline unsigned rdv_parallel_pixels_to_boundary(unsigned lanes, uint32_t x, bool reverse) {
+    const unsigned lane = (x >> 16u) & (lanes - 1u);
+    return reverse ? lane + 1u : lanes - lane;
+}
 
 /* Store a packed big-endian pixel across a contiguous, prevalidated range. */
 static inline void rdv_software_solid_span(uint8_t *dst, unsigned bpp, unsigned count,

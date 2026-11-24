@@ -35,12 +35,16 @@ helper explicitly writes both Hold and Step.
 
 The provisional two-issue model follows the even and odd datapaths described in
 [Rendition patent WO1997034224A1, Fig. 8](https://patents.google.com/patent/WO1997034224A1/en).
-An even-destination add, subtract, or logical instruction can issue alongside the
-following odd-destination instruction from the same group. Their inputs must
-come from their respective direct GPR banks or immutable constants. The
-interpreter and native recompiler use the same test for eligible instruction
-words. Debug stepping advances one word at a time. Physical pairing rules
-remain unverified.
+Adjacent scalar ALU instructions can issue together when their resolved
+destinations are in opposite GPR banks and the younger instruction does not
+read the older destination. Both operand reads precede writeback, so the older
+instruction can read the younger destination. Segment aliases are resolved
+before testing dependencies. Shifts, comparisons, immediate loads and a single
+scalar multiply can participate. Two multiply
+instructions share a multiplier and issue separately. The interpreter keeps
+the multiply result delay. Memory, branch, FIFO, graphics and vector operations
+issue separately, and debug stepping advances one word at a time. Physical
+pairing rules remain unverified.
 
 Configure the standalone build with
 `-DRDV2X_RENDITION_REFERENCE_ARCHIVE=/path/to/CTRL3221.ZIP` to also enable
@@ -111,7 +115,7 @@ The entries below retain their original stage scope. Statements that rasterizers
 
 ## Known accuracy defects and required changes
 
-1. Separate-word dual issue is limited to the provisional even/odd scalar ALU pairing described above. The other execution resources issue one word per cycle.
+1. Separate-word dual issue uses the provisional scalar ALU pairing described above.
 2. Load interlock is conservatively stalled; source-register forwarding is model-specific and needs physical trace tests.
 3. ROM and local-memory bank wrapping require measurement; no mirroring is assumed.
 4. RISC special-register diagnostics now measure issued instruction distance; exact physical forwarding and phase timing remain unverified.

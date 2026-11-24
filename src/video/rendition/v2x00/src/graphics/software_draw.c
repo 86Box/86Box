@@ -178,6 +178,32 @@ static unsigned format_bytes(unsigned format) {
 static bool source_format_valid(unsigned format) {
     return format_bytes(format) != 0u || (format >= 8u && format <= 10u) || format == 13u;
 }
+
+unsigned rdv_software_rdraw_bus_bytes(const rdv_software_graphics *e) {
+    if (e->all_scissored)
+        return 0u;
+    unsigned bytes = 0u;
+    if (e->src_func) {
+        unsigned texel_bytes = format_bytes(e->src_fmt);
+        if (e->src_fmt >= 8u && e->src_fmt <= 10u)
+            texel_bytes = 1u; /* Count one byte per indexed fetch. */
+        else if (e->src_fmt == 13u)
+            texel_bytes = 4u;
+        bytes += texel_bytes * (e->src_filter ? 4u : 1u);
+    }
+    if (e->zmode && e->zmode != 7u)
+        bytes += 2u;
+    if (e->zwrite && e->zmode != 7u)
+        bytes += 2u;
+    const uint32_t mask = e->pixel[7] & e->full_mask;
+    if (mask) {
+        bytes += e->bytes_per_pixel;
+        if (!e->dst_rd_disable && (e->read_dst_base || mask != e->full_mask))
+            bytes += e->bytes_per_pixel;
+    }
+    return bytes;
+}
+
 /* Explicit reconstruction policy where RevB specifies normalized equations
  * without product precision: sum exact integer products, then round once to
  * nearest /255 (ties are impossible for an odd denominator). Not silicon
@@ -576,9 +602,9 @@ rdv_result rdv_software_draw_submit(rdv_software_graphics *e, const rdv_graphics
                     dst->draw_values[PX_Y] = p->operands[1][1];
                 dst->draw_delta[PX_X] = dst->x_negative ? 0xffff0000u : 65536u;
                 if (!p->repeated && dst->draw_remaining) {
-                    unsigned x = dst->draw_values[PX_X] >> 16u;
-                    unsigned lanes = 4u / dst->bytes_per_pixel;
-                    unsigned n = dst->x_negative ? (x % lanes) + 1u : lanes - (x % lanes);
+                    unsigned n = rdv_parallel_pixels_to_boundary(
+                        rdv_parallel_word_lanes(dst->bytes_per_pixel), dst->draw_values[PX_X],
+                        dst->x_negative);
                     dst->draw_remaining = n < dst->initial_count ? n : dst->initial_count;
                 }
             } else {

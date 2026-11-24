@@ -14,16 +14,16 @@ void rdv_software_graphics_reset(rdv_software_graphics *e) {
     rdv_risc *r = e->risc;
     struct rdv_pixel_registers *pixels = e->pixel_state;
     bool sgram = e->sgram;
-    const uint64_t fill_bytes_per_clock = e->fill_bytes_per_clock;
-    const unsigned fill_clock_divisor = e->fill_clock_divisor;
+    const uint64_t memory_bytes_per_clock = e->memory_bytes_per_clock;
+    const unsigned memory_clock_divisor = e->memory_clock_divisor;
     rdv_perspective_profile perspective_profile = e->perspective_profile;
     const bool multipass_depth_tolerance = e->multipass_depth_tolerance;
     memset(e, 0, sizeof(*e));
     e->risc = r;
     e->pixel_state = pixels;
     e->sgram = sgram;
-    e->fill_bytes_per_clock = fill_bytes_per_clock;
-    e->fill_clock_divisor = fill_clock_divisor;
+    e->memory_bytes_per_clock = memory_bytes_per_clock;
+    e->memory_clock_divisor = memory_clock_divisor;
     e->perspective_profile = perspective_profile;
     e->multipass_depth_tolerance = multipass_depth_tolerance;
 }
@@ -105,6 +105,14 @@ static rdv_result submit(void *user, const rdv_graphics_packet *p, uint64_t *tok
     if (p->kind == RDV_IC_STEP || p->kind == RDV_IC_DRAW || p->kind == RDV_IC_TRIANGLE) {
         rdv_result rc = rdv_software_draw_submit(e, p, token);
         if (rc == RDV_OK) {
+            e->span_startup_remaining = 0u;
+            e->span_bytes_per_pixel = 0u;
+            e->span_bus_credit = 0u;
+            if (e->active && e->pixel_state && e->pixel_state->permissive_hardware &&
+                rdv_is_parameterized_span(e)) {
+                e->span_startup_remaining = rdv_rdraw_setup_clocks(e);
+                e->span_bytes_per_pixel = rdv_software_rdraw_bus_bytes(e);
+            }
             if (e->perspective_profile == RDV_PERSPECTIVE_PATENT_CANDIDATE && e->risc->seed_rom &&
                 e->risc->seed_rom_count == RDV_SEED_ROM_WORDS &&
                 e->risc->seed_origin != RDV_SEED_PATENT_CANDIDATE)
@@ -277,10 +285,22 @@ static rdv_result tick_one(void *user, uint64_t cycle, unsigned fill_pixel_budge
     p = &e->packet;
     if (p->kind != RDV_IC_FILL) {
         unsigned budget = 1u;
+        if (e->span_startup_remaining) {
+            --e->span_startup_remaining;
+            return RDV_OK;
+        }
+        const uint64_t rate = e->memory_bytes_per_clock;
+        const uint64_t cost = rdv_rdraw_scaled_pixel_bytes(e, e->span_bytes_per_pixel);
+        if (rate && cost > rate) {
+            e->span_bus_credit += rate;
+            if (e->span_bus_credit < cost)
+                return RDV_OK;
+            e->span_bus_credit -= cost;
+        }
         if (e->pixel_state && e->pixel_state->permissive_hardware && p->kind != RDV_IC_STEP &&
+            !rdv_is_parameterized_span(e) &&
             (e->blend_en || (p->kind == RDV_IC_TRIANGLE && e->zmode && e->zwrite))) {
-            /* RDV-EVID-212: match the dynarec's modeled two clocks for a
-             * blended pixel or a triangle depth compare that also writes Z. */
+            /* RDV-EVID-212: other draw types retain approximate pacing. */
             e->pixel_clock_wait = !e->pixel_clock_wait;
             if (e->pixel_clock_wait)
                 return RDV_OK;
@@ -289,9 +309,8 @@ static rdv_result tick_one(void *user, uint64_t cycle, unsigned fill_pixel_budge
             /* SPEC 2.8: one aligned 32-bit destination block per span
              * clock in the ideal no-contention case. Edge blocks contain
              * fewer pixels. Memory/bus contention is still uncalibrated. */
-            const unsigned lanes = 4u / e->bytes_per_pixel;
-            const unsigned lane = (e->draw_values[0] >> 16u) % lanes;
-            budget = e->x_negative ? lane + 1u : lanes - lane;
+            budget = rdv_parallel_pixels_to_boundary(rdv_parallel_word_lanes(e->bytes_per_pixel),
+                                                     e->draw_values[0], e->x_negative);
         }
         if (p->kind == RDV_IC_TRIANGLE)
             return rdv_software_triangle_burst(e, budget);
@@ -415,10 +434,10 @@ static rdv_result tick(void *user, uint64_t cycle) {
     if (!e || !e->risc)
         return RDV_ERR_CONFIG;
     if (e->active && e->packet.kind == RDV_IC_FILL && !e->fill_startup_remaining &&
-        e->bytes_per_pixel && e->fill_bytes_per_clock) {
+        e->bytes_per_pixel && e->memory_bytes_per_clock) {
         const uint64_t pixel_cost =
-            (uint64_t)e->bytes_per_pixel * (e->fill_clock_divisor ? e->fill_clock_divisor : 1u);
-        const uint64_t credit = e->fill_clock_phase + e->fill_bytes_per_clock;
+            (uint64_t)e->bytes_per_pixel * (e->memory_clock_divisor ? e->memory_clock_divisor : 1u);
+        const uint64_t credit = e->fill_clock_phase + e->memory_bytes_per_clock;
         const uint64_t pixels = credit / pixel_cost;
         e->fill_clock_phase = credit % pixel_cost;
         budget = pixels < e->packet.length ? (unsigned)pixels : e->packet.length;

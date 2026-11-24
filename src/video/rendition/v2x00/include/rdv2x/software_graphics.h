@@ -27,11 +27,13 @@ typedef struct rdv_software_graphics {
     /* Table 2.11d launch delay; remaining fill work is functional and is not
      * a calibrated model of local-memory bandwidth. */
     uint32_t fill_startup_remaining;
-    /* RDV-EVID-135: optional inferred memory-throughput budget. Zero
-     * retains the library's one-pixel functional schedule. */
-    uint64_t fill_bytes_per_clock;
-    unsigned fill_clock_divisor; /* zero means 1 */
+    /* RDV-EVID-135: optional ideal bus throughput, in bytes per SClk.
+     * Zero leaves the memory bandwidth limit unconfigured. */
+    uint64_t memory_bytes_per_clock;
+    unsigned memory_clock_divisor; /* zero means 1 */
     uint64_t fill_clock_phase;
+    uint64_t span_bus_credit;
+    unsigned span_startup_remaining, span_bytes_per_pixel;
     bool previous_fill_was_cbrush;
     uint32_t previous_cbrush_registers[10];
     uint64_t previous_cbrush_write_issued[10];

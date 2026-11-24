@@ -42,6 +42,15 @@ typedef struct rdv_instruction {
     uint32_t imm24;
     const rdv_opcode *desc;
 } rdv_instruction;
+
+/* RDV-EVID-027: each indirect group selects a 16-word GPR window. */
+static inline unsigned rdv_resolve_register(uint32_t seg, unsigned reg) {
+    if (reg < 64u || reg >= 128u)
+        return reg;
+    const unsigned group = (reg >> 4u) & 3u;
+    return 128u + (((seg >> (group * 4u)) & 7u) << 4u) + (reg & 15u);
+}
+
 const rdv_opcode *rdv_opcode_info(unsigned opcode);
 rdv_result rdv_decode(uint32_t word, rdv_instruction *out);
 int32_t rdv_sign_extend16(uint16_t x);

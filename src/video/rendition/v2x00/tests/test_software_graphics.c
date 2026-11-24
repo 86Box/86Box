@@ -69,7 +69,7 @@ static void live_fill_clock_budget(void) {
     rdv_pixel_registers_init(&px, &memory);
     rdv_pixel_registers_apply_hardware_defaults(&px);
     rdv_software_graphics_bind_pixels(&engine, &px);
-    engine.fill_bytes_per_clock = 8;
+    engine.memory_bytes_per_clock = 8;
     rdv_graphics_packet p = packet(0xe8u, 4u, 8u, 12u);
     const uint64_t token = start(&p);
     bool done = false;
@@ -103,8 +103,8 @@ static void solid_formats(void) {
 
 static void fractional_fill_clock_budget(void) {
     setup(true);
-    engine.fill_bytes_per_clock = 8u;
-    engine.fill_clock_divisor = 20000u;
+    engine.memory_bytes_per_clock = 8u;
+    engine.memory_clock_divisor = 20000u;
     rdv_graphics_packet p = packet(0xe8u, 2u, 8u, 2u);
     const uint64_t token = start(&p);
     bool done = false;
@@ -141,7 +141,7 @@ static void coalesced_solid_words(void) {
     bool done;
 
     setup(true);
-    engine.fill_bytes_per_clock = 16u;
+    engine.memory_bytes_per_clock = 16u;
     p = packet(0xe8u, 1u, 1u, 8u);
     p.fill_registers[2] = 0x123456efu;
     assert(start(&p) != 0u);
@@ -155,7 +155,7 @@ static void coalesced_solid_words(void) {
         assert(vram[i] == (uint8_t)(0x123456efu >> ((3u - (i & 3u)) * 8u)));
 
     setup(true);
-    engine.fill_bytes_per_clock = 16u;
+    engine.memory_bytes_per_clock = 16u;
     p = packet(0xe8u, 2u, 2u, 3u);
     p.fill_registers[2] = 0x1234cdefu;
     assert(start(&p) != 0u);
@@ -167,7 +167,7 @@ static void coalesced_solid_words(void) {
            vram[5] == 0x34u && vram[6] == 0xcdu && vram[7] == 0xefu && vram[8] == 0xa5u);
 
     setup(true);
-    engine.fill_bytes_per_clock = 16u;
+    engine.memory_bytes_per_clock = 16u;
     p = packet(0xe8u, 1u, 0u, 4u);
     p.fill_registers[2] = 0x123456efu;
     p.fill_registers[1] = 0xff00ffffu;
@@ -188,7 +188,7 @@ static void packed_color_solid_fill(void) {
             assert(rdv_software_graphics_fast_fill(&engine, &p, NULL, NULL, NULL, 0u, 0u,
                                                NULL, NULL, NULL) == RDV_OK);
         } else {
-            engine.fill_bytes_per_clock = 16u;
+            engine.memory_bytes_per_clock = 16u;
             finish(start(&p), 100u);
         }
         for (unsigned i = 4u; i < 1604u; i += 2u)

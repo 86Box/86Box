@@ -11,6 +11,7 @@
 #include "vrd_decode.h"
 #include "vrd_jit.h"
 #include "rdv2x/clock_profile.h"
+#include "../graphics/software_internal.h"
 #include "../memory_controller/fabric_internal.h"
 #include <stdlib.h>
 #include <string.h>
@@ -506,7 +507,26 @@ static uint32_t bridge_gfx_exec(void *user, vrd_cpu *c, uint32_t pc, uint32_t ra
                 jit_write_reg(c, pkt.physical[0][i], pkt.operands[1][i] + pkt.operands[2][i]);
         }
         r->graphics_submissions++;
-        uint32_t extra = pixels * (g->blend_en ? 2u : 1u);
+        unsigned units = pixels;
+        if (g->parallel && pixels) {
+            const unsigned lanes = rdv_parallel_word_lanes(g->bytes_per_pixel);
+            const unsigned first = rdv_parallel_pixels_to_boundary(lanes, g->initial_x,
+                                                                    g->x_negative);
+            units = (pixels + lanes - first + lanes - 1u) / lanes;
+        }
+        uint64_t extra = units * (g->blend_en ? 2u : 1u);
+        if (pixels && rdv_is_parameterized_span(g)) {
+            /* RDV-EVID-212: Rev B §2.9 launches 1 pixel/SClk. Blending
+             * contributes destination traffic, without a second compute
+             * clock. Estimate transfer demand without texture cache hits. */
+            const uint64_t rate = g->memory_bytes_per_clock;
+            const uint64_t cost = rdv_rdraw_scaled_pixel_bytes(g, rdv_software_rdraw_bus_bytes(g));
+            extra = pixels + rdv_rdraw_setup_clocks(g);
+            if (rate && cost > rate) {
+                const uint64_t demand = cost * pixels;
+                extra = demand / rate + (demand % rate != 0u) + rdv_rdraw_setup_clocks(g);
+            }
+        }
         if (extra > 4u * 1024u * 1024u)
             extra = 4u * 1024u * 1024u;
         if (extra) {
