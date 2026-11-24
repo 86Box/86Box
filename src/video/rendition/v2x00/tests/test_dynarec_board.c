@@ -1815,6 +1815,59 @@ static void test_opcode_differential(void) {
     printf("  [PASS] %u native ALU and memory opcode cases match the pipeline, with and without IR folding.\n", checked);
 }
 
+static void test_special_register_reads_and_links(void) {
+    const size_t bytes = 32u * 1024u;
+    uint8_t *ref_vram = calloc(1u, bytes);
+    uint8_t *jit_vram = calloc(1u, bytes);
+    CHECK(ref_vram && jit_vram);
+    /* An independent slot can retire with a Seg link. Its target uses the
+     * new bank. A DrawCtl link can retire with a slot outside the triangle
+     * shadow bank. Test both with special register reads. */
+    for (unsigned variant = 0; variant < 2u; ++variant) {
+        rdv_board_bus reference, native;
+        setup_board(&reference, ref_vram, bytes, false);
+        setup_board(&native, jit_vram, bytes, true);
+        const uint8_t link = variant ? 40u : 35u;
+        const uint8_t reads[] = {34u, 35u, 36u, 38u, 46u, 47u};
+        wr_be32(ref_vram, 0x1000u, enc_rrr(0x6fu, link, 0u, 188u));
+        wr_be32(ref_vram, 0x1004u, enc_rrr(0x10u, 180u, variant ? 65u : 145u, 0u));
+        wr_be32(ref_vram, 0x1008u, enc_imm16(0x76u, 180u, 0x5555u));
+        wr_be32(ref_vram, 0x1100u, enc_rrr(0x10u, 181u, 65u, 0u));
+        for (unsigned i = 0u; i < sizeof(reads); ++i)
+            wr_be32(ref_vram, 0x1104u + i * 4u, enc_rrr(0x10u, (uint8_t)(192u + i), reads[i], 0u));
+        wr_be32(ref_vram, 0x1104u + (uint32_t)sizeof(reads) * 4u, enc_halt());
+        memcpy(jit_vram, ref_vram, bytes);
+
+        rdv_risc *cores[] = {&reference.device.risc, &native.device.risc};
+        for (unsigned i = 0; i < 2u; ++i) {
+            rdv_risc *r = cores[i];
+            r->gpr[129] = 0x11223344u;
+            r->gpr[188] = 0x1100u;
+            r->seed = 0x82736451u;
+            r->seed_index = 0x153u;
+            r->scale = 17u;
+            r->clip = 0xebu;
+            r->riscintr = variant ? 0x00044004u : 0x00084004u;
+            r->seg = 1u;
+            r->gpr[145] = 0x55667788u;
+        }
+
+        CHECK(rdv_board_run_clocks(&reference, 1000u) == RDV_OK);
+        CHECK(rdv_board_run_clocks(&native, 1000u) == RDV_OK);
+        compare_boards("special register reads and links", &reference, &native, ref_vram, jit_vram, bytes);
+        CHECK(native.device.risc.gpr[180] == 0x55667788u);
+        CHECK(native.device.risc.gpr[181] == (variant ? 0x55667788u : 0x11223344u));
+        CHECK(native.device.risc.gpr[197] == (variant ? 0x80044004u : 0x00084004u));
+        rdv_board_jit_profile p;
+        CHECK(rdv_board_jit_get_profile(&native, &p));
+        CHECK(p.native_retired == 10u && p.interpreter_exits == 0u && !native.device.risc.issued);
+        rdv_board_bus_destroy(&reference);
+        rdv_board_bus_destroy(&native);
+    }
+    free(ref_vram);
+    free(jit_vram);
+}
+
 static void test_emitter_capacity(void) {
     /* Keep a canary beyond each emitter's logical end so the
      * failed branch fixup can be tested without mapping a guard page. */
@@ -1947,6 +2000,7 @@ int main(void) {
     test_native_cache_exhaustion();
     test_native_smc_commit();
     test_opcode_differential();
+    test_special_register_reads_and_links();
     test_fifo_spr_loop();
     test_drawctl_and_sort_chaining();
     test_fast_fill_all_opcodes();

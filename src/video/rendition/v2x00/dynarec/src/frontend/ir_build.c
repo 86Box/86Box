@@ -740,9 +740,24 @@ bool vrd_ir_can_lower(const vrd_lowering_mode *mode, const vrd_insn *in, const v
         return false;
     if (!in->info->has_delay_slot)
         return true;
-    if (!slot || slot->info->has_delay_slot || slot->op == 0x6du ||
-        (in->op == 0x6fu && is_key_special_reg(in->d)) || insn_needs_fallback(mode, slot))
+    if (!slot || slot->info->has_delay_slot || slot->op == 0x6du || insn_needs_fallback(mode, slot))
         return false;
+    if (in->op == 0x6fu && is_key_special_reg(in->d)) {
+        /* Commit the link after the slot only if its operands and result
+         * are independent of the link. Leave timing-sensitive Seg operands,
+         * triangle shadow writes and Flag links to the pipeline. */
+        if ((in->d != 35u && in->d != 40u) || slot->info->cls != VRD_IC_ALU ||
+            slot->op == 0xc4u || (slot->d >= 32u && slot->d < 64u))
+            return false;
+        if (in->d == 35u) {
+            const uint8_t operands[] = {slot->d, slot->s1, slot->s2};
+            for (unsigned i = 0; i < sizeof(operands); ++i)
+                if (operands[i] == 35u || (operands[i] >= 64u && operands[i] < 128u))
+                    return false;
+            return true;
+        }
+        return slot->d < 32u || resolve_reg_const(mode->seg, slot->d) >= 176u;
+    }
     if (!is_graphics_insn(slot))
         return true;
 
@@ -827,7 +842,8 @@ bool vrd_ir_build(const vrd_cpu *cpu, uint32_t start_pc, bool hot_smc_page,
 
             const uint8_t link_reg = link_register(&in);
             const bool slot_is_gfx = is_graphics_insn(&delay_in);
-            const bool defer_link_after_gfx = writes_link(&in) && slot_is_gfx;
+            const bool defer_link = writes_link(&in) &&
+                (slot_is_gfx || (op == 0x6fu && (link_reg == 35u || link_reg == 40u)));
             uint32_t br_pops = 0u, br_need = 0u, br_out = 0u;
             uint32_t slot_pops = 0u, slot_need = 0u, slot_out = 0u;
             insn_fifo_needs(&in, &br_pops, &br_need, &br_out);
@@ -874,7 +890,7 @@ bool vrd_ir_build(const vrd_cpu *cpu, uint32_t start_pc, bool hot_smc_page,
                     }
                     out->cond_reg = VRD_REG_TEMP_BASE;
                     out->term     = VRD_TERM_JUMP_INDIRECT;
-                    if (!defer_link_after_gfx) {
+                    if (!defer_link) {
                         uint16_t ltmp = VRD_REG_TEMP_BASE + 1u;
                         emit_op(out, (vrd_ir_node){.op = VRD_IR_MOVI, .dst = ltmp,
                                                    .src1 = VRD_REG_NONE, .src2 = VRD_REG_NONE,
@@ -887,7 +903,7 @@ bool vrd_ir_build(const vrd_cpu *cpu, uint32_t start_pc, bool hot_smc_page,
                                          ? vrd_pc_rel(delay_pc, off)
                                          : (uint32_t)((int64_t)off * 4);
                     out->term = VRD_TERM_JUMP_DIRECT;
-                    if ((op == 0x6au || op == 0x6eu) && !defer_link_after_gfx) {
+                    if ((op == 0x6au || op == 0x6eu) && !defer_link) {
                         uint16_t ltmp = VRD_REG_TEMP_BASE + 1u;
                         emit_op(out, (vrd_ir_node){.op = VRD_IR_MOVI, .dst = ltmp,
                                                    .src1 = VRD_REG_NONE, .src2 = VRD_REG_NONE,
@@ -901,8 +917,8 @@ bool vrd_ir_build(const vrd_cpu *cpu, uint32_t start_pc, bool hot_smc_page,
             if (!lower_single_insn(cpu, out, &delay_in, pc, slot_prechecked, &dummy_end, &delay_gfx))
                 return false;
 
-            /* 3. Commit deferred link register AFTER graphics delay slot succeeded! */
-            if (defer_link_after_gfx) {
+            /* 3. Commit deferred links only after the slot has succeeded. */
+            if (defer_link) {
                 uint16_t ltmp = VRD_REG_TEMP_BASE + 1u;
                 emit_op(out, (vrd_ir_node){.op = VRD_IR_MOVI, .dst = ltmp,
                                            .src1 = VRD_REG_NONE, .src2 = VRD_REG_NONE,

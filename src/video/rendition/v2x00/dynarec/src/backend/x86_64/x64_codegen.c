@@ -85,12 +85,57 @@ static int branch_op_to_cc(uint8_t op) {
     }
 }
 
+/* The remaining special reads can call out to replenish FIFO data or depend
+ * on per-block cycle accounting. Keep those out of register-resident loops. */
+static bool inline_special_read(uint32_t reg) {
+    return reg == 34u || reg == 35u || reg == 36u || reg == 38u || reg == 46u || reg == 47u;
+}
+
+static void emit_special_read(x64_buf *b, uint32_t reg, int dst) {
+    switch (reg) {
+    case 34u:
+        x64_load32(b, dst, X64_RBP, off_cpu(offsetof(vrd_cpu, seed)));
+        break;
+    case 35u:
+        x64_load32(b, dst, X64_RBP, off_cpu(offsetof(vrd_cpu, seg)));
+        x64_load32(b, X64_RAX, X64_RBP, off_cpu(offsetof(vrd_cpu, seed_index)));
+        x64_shl_ri32(b, X64_RAX, 19u);
+        x64_or_ri32(b, dst, 0x8888u);
+        x64_or_rr32(b, dst, X64_RAX);
+        break;
+    case 36u:
+        x64_load32(b, dst, X64_RBP, off_cpu(offsetof(vrd_cpu, scale)));
+        break;
+    case 38u:
+    case 46u:
+        x64_load32(b, dst, X64_RBP, off_cpu(offsetof(vrd_cpu, clip)));
+        if (reg == 46u)
+            x64_and_ri32(b, dst, 0x3cu);
+        break;
+    case 47u:
+        x64_load32(b, dst, X64_RBP, off_cpu(offsetof(vrd_cpu, riscintr)));
+        x64_and_ri32(b, dst, 0x003fc03fu);
+        x64_mov_rr32(b, X64_RAX, dst);
+        x64_shr_ri32(b, X64_RAX, 16u);
+        x64_and_rr32(b, X64_RAX, dst);
+        x64_and_ri32(b, X64_RAX, 0x3fu);
+        x64_setcc(b, X64_CC_NE, X64_RAX);
+        x64_shl_ri32(b, X64_RAX, 31u);
+        x64_or_rr32(b, dst, X64_RAX);
+        break;
+    }
+}
+
 static bool block_has_helpers_or_early_exit(const vrd_ir_block *ir) {
     for (uint32_t i = 0u; i < ir->op_count; ++i) {
         const vrd_ir_node *n = &ir->ops[i];
         if (n->dead)
             continue;
         switch (n->op) {
+        case VRD_IR_READ_SPEC:
+            if (inline_special_read(n->imm))
+                break;
+            return true;
         case VRD_IR_LOAD:
         case VRD_IR_STORE:
         case VRD_IR_STORE_YUV:
@@ -100,7 +145,6 @@ static bool block_has_helpers_or_early_exit(const vrd_ir_block *ir) {
         case VRD_IR_SEEDSR:
         case VRD_IR_SEEDSRI:
         case VRD_IR_SORT:
-        case VRD_IR_READ_SPEC:
         case VRD_IR_WRITE_SPEC:
         case VRD_IR_FIFO_POP:
         case VRD_IR_FIFO_PUSH:
@@ -644,6 +688,11 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
             break;
         }
         case VRD_IR_READ_SPEC: {
+            if (inline_special_read(n->imm)) {
+                const int hd = x64_ra_write(&ra, &b, n->dst, VRD_REG_NONE, VRD_REG_NONE);
+                emit_special_read(&b, n->imm, hd);
+                break;
+            }
             x64_ra_prepare_call(&ra, &b, false);
             x64_mov_rr64(&b, X64_ARG0, X64_RBP);
             x64_mov_ri32(&b, X64_ARG1, n->imm);
