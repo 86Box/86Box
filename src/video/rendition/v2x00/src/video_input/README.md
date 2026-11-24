@@ -38,8 +38,9 @@ monitor DDC. It exposes the Micronas part ID, direct and fast-processor
 registers, source lock, output enable and frame-boundary window latches.
 The decoded input path applies the window and byte shuffler before passing
 active field data to VIn (RDV-EVID-217). Its scaling uses nearest samples.
-Analog decoding, VBI slicing, VPX picture adjustments, and pin-level
-timing are outside this model.
+The VBI window reserves scanline positions when enabled. Analog decoding,
+VBI payloads and slicing, VPX picture adjustments, and pin-level timing are
+outside this model.
 
 ## Guest registers
 

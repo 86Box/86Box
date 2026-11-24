@@ -69,6 +69,10 @@ int main(void) {
     assert(read_fp(&vpx, 0x122u) == 0);
 
     write_fp(&vpx, 0x138u, 0x803u);
+    write_fp(&vpx, 0x134u, 320u);
+    write_fp(&vpx, 0x135u, 335u);
+    write_fp(&vpx, 0x136u, 7u);
+    write_fp(&vpx, 0x137u, 22u);
     write_fp(&vpx, 0x122u, 144u);
     write_fp(&vpx, 0x123u, 8u);
     write_fp(&vpx, 0x124u, 200u);
@@ -76,13 +80,20 @@ int main(void) {
     write_fp(&vpx, 0x140u, 0x020u);
     rdv_vpx3225d_field(&vpx, false, false, true);
     assert(read_fp(&vpx, 0x138u) == 0x803u);
+    bool blanked = false;
+    assert(rdv_vpx3225d_vbi_lines(&vpx, true, 23u, &blanked) == 0u);
     assert(read_fp(&vpx, 0x13u) & 4u);
     rdv_vpx3225d_field(&vpx, true, true, false);
     assert(read_fp(&vpx, 0x138u) == 3u);
+    assert(rdv_vpx3225d_vbi_lines(&vpx, false, 23u, &blanked) == 16u && !blanked);
+    assert(rdv_vpx3225d_vbi_lines(&vpx, true, 23u, &blanked) == 16u && !blanked);
+    write_fp(&vpx, 0x138u, 0x807u);
+    rdv_vpx3225d_field(&vpx, true, true, false);
+    assert(rdv_vpx3225d_vbi_lines(&vpx, true, 23u, &blanked) == 16u && blanked);
     assert(read_fp(&vpx, 0x140u) == 0);
     assert((read_fp(&vpx, 0x13u) & 7u) == 3u);
     assert(read_fp(&vpx, 0xcbu) == 312u);
-    assert(read_fp(&vpx, 0x15u) == 1u);
+    assert(read_fp(&vpx, 0x15u) == 2u);
     assert(vpx.window[0].first_line == 23u);
     assert(vpx.window[0].lines_in == 288u && vpx.window[0].lines_out == 144u);
     assert(vpx.window[0].width == 152u && vpx.window[0].left == 8u);

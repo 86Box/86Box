@@ -514,12 +514,22 @@ static double rdv86_video_input_period(const rdv86 *d) {
 }
 
 #ifdef RDV2X_HOST_VIDEO
+/* VPX-compatible 625-line timing has at most 313 lines in one field. */
+#define RDV86_VPX_MAX_FIELD_LINES 313u
+
 static unsigned rdv86_vpx_lines(rdv86 *d, bool odd, const uint8_t *frame,
                                 unsigned field_rows, rdv_video_input_line *lines) {
     const unsigned active_start = d->video_input_pal ? 23u : 22u;
     const unsigned src_stride = RDV_VIDEO_INPUT_WIDTH * 2u;
     uint8_t *dst = d->vpx_field_pixels;
-    unsigned count = 0;
+    bool blanked = false;
+    const unsigned vbi_rows = rdv_vpx3225d_vbi_lines(&d->vpx, odd, active_start, &blanked);
+    unsigned count = vbi_rows;
+    /* Preserve positions for guests that expect sliced VBI ahead of the
+     * picture. There are no analog VBI bytes in a decoded host frame. */
+    for (unsigned y = 0; y < vbi_rows; ++y)
+        lines[y] = (rdv_video_input_line){NULL, 0, blanked};
+    const unsigned limit = vbi_rows + field_rows;
     for (unsigned w = 0; w < 2u; ++w) {
         const rdv_vpx_window *window = &d->vpx.window[w];
         if (!window->width || (window->disabled_fields & (odd ? 1u : 2u)))
@@ -533,7 +543,7 @@ static unsigned rdv86_vpx_lines(rdv86 *d, bool odd, const uint8_t *frame,
         const unsigned input_rows = window->lines_in < available ? window->lines_in : available;
         const unsigned output_rows = window->lines_out < input_rows ? window->lines_out : input_rows;
         const unsigned bytes = window->width * 2u;
-        for (unsigned y = 0; y < output_rows && count < field_rows; ++y) {
+        for (unsigned y = 0; y < output_rows && count < limit; ++y) {
             const unsigned src_y = first + y * input_rows / output_rows;
             const uint8_t *src = frame + (2u * src_y + (unsigned)odd) * src_stride;
             rdv_vpx3225d_row(&d->vpx, window, src, RDV_VIDEO_INPUT_WIDTH, dst);
@@ -565,7 +575,7 @@ static void rdv86_video_input_poll(void *opaque) {
     if (frame) {
         const unsigned height = d->video_input_pal ? RDV_VIDEO_INPUT_PAL_HEIGHT : RDV_VIDEO_INPUT_NTSC_HEIGHT;
         const unsigned stride = RDV_VIDEO_INPUT_WIDTH * 2u;
-        rdv_video_input_line lines[RDV_VIDEO_INPUT_PAL_HEIGHT / 2u];
+        rdv_video_input_line lines[RDV86_VPX_MAX_FIELD_LINES];
         unsigned count = height / 2u;
         if (d->vpx_present) {
             count = rdv86_vpx_lines(d, odd, frame, count, lines);

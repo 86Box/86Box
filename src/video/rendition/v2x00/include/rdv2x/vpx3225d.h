@@ -24,6 +24,8 @@ typedef struct rdv_vpx3225d {
     uint8_t subaddress, byte_index;
     bool addressed, signal, pal, odd;
     rdv_vpx_window window[2];
+    uint16_t vbi_start[2], vbi_end[2];
+    uint8_t vbi_control;
 } rdv_vpx3225d;
 
 void rdv_vpx3225d_reset(rdv_vpx3225d *vpx);
@@ -33,6 +35,8 @@ uint8_t rdv_vpx3225d_read(rdv_vpx3225d *vpx);
 void rdv_vpx3225d_stop(rdv_vpx3225d *vpx);
 void rdv_vpx3225d_field(rdv_vpx3225d *vpx, bool signal, bool pal, bool odd);
 bool rdv_vpx3225d_output(const rdv_vpx3225d *vpx);
+unsigned rdv_vpx3225d_vbi_lines(const rdv_vpx3225d *vpx, bool odd,
+                                unsigned active_start, bool *blanked);
 void rdv_vpx3225d_row(const rdv_vpx3225d *vpx, const rdv_vpx_window *window,
                       const uint8_t *src, unsigned src_width, uint8_t *dst);
 

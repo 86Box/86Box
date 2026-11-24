@@ -22,6 +22,8 @@ enum {
     VPX_VBI_CONTROL = 0x138,
     VPX_WINDOW_1 = 0x120,
     VPX_WINDOW_2 = 0x12a,
+    VPX_VBI_EVEN_BEGIN = 0x134,
+    VPX_VBI_ODD_BEGIN = 0x136,
     VPX_CONTROL = 0x140,
     VPX_INFO = 0x141,
     VPX_FORMAT = 0x150,
@@ -59,6 +61,10 @@ void rdv_vpx3225d_reset(rdv_vpx3225d *vpx) {
     vpx->fp[VPX_WINDOW_2 + 1] = 500u;
     vpx->fp[VPX_WINDOW_2 + 2] = 240u;
     vpx->fp[VPX_WINDOW_2 + 4] = vpx->fp[VPX_WINDOW_2 + 5] = 640u;
+    vpx->fp[VPX_VBI_EVEN_BEGIN] = 272u;
+    vpx->fp[VPX_VBI_EVEN_BEGIN + 1] = 283u;
+    vpx->fp[VPX_VBI_ODD_BEGIN] = 10u;
+    vpx->fp[VPX_VBI_ODD_BEGIN + 1] = 21u;
 }
 
 void rdv_vpx3225d_start(rdv_vpx3225d *vpx, bool read) {
@@ -169,7 +175,14 @@ void rdv_vpx3225d_field(rdv_vpx3225d *vpx, bool signal, bool pal, bool odd) {
             vpx_latch_window(&vpx->window[0], &vpx->fp[VPX_WINDOW_1]);
         if (vpx->fp[VPX_CONTROL] & 0x40u)
             vpx_latch_window(&vpx->window[1], &vpx->fp[VPX_WINDOW_2]);
-        vpx->fp[VPX_VBI_CONTROL] &= (uint16_t)~0x800u;
+        if (vpx->fp[VPX_VBI_CONTROL] & 0x800u) {
+            vpx->vbi_start[0] = vpx->fp[VPX_VBI_EVEN_BEGIN] & 0x3ffu;
+            vpx->vbi_end[0] = vpx->fp[VPX_VBI_EVEN_BEGIN + 1] & 0x3ffu;
+            vpx->vbi_start[1] = vpx->fp[VPX_VBI_ODD_BEGIN] & 0x3ffu;
+            vpx->vbi_end[1] = vpx->fp[VPX_VBI_ODD_BEGIN + 1] & 0x3ffu;
+            vpx->vbi_control = vpx->fp[VPX_VBI_CONTROL] & 7u;
+            vpx->fp[VPX_VBI_CONTROL] &= (uint16_t)~0x800u;
+        }
         vpx->fp[VPX_INFO] = vpx->fp[VPX_CONTROL] & 4u;
         vpx->fp[VPX_CONTROL] &= (uint16_t)~VPX_FP_LATCH;
     }
@@ -178,6 +191,20 @@ void rdv_vpx3225d_field(rdv_vpx3225d *vpx, bool signal, bool pal, bool odd) {
 bool rdv_vpx3225d_output(const rdv_vpx3225d *vpx) {
     return (vpx->direct[VPX_OENA] & 9u) == 9u && !(vpx->direct[VPX_LLC] & 3u) &&
            (vpx->fp[VPX_MUX] & 0x200u);
+}
+
+unsigned rdv_vpx3225d_vbi_lines(const rdv_vpx3225d *vpx, bool odd,
+                                unsigned active_start, bool *blanked) {
+    if (!(vpx->vbi_control & 1u))
+        return 0;
+    /* VBI line numbers are relative to the whole frame. Window positions
+     * are relative to the current field. Only pre-picture lines are used. */
+    const unsigned origin = odd ? 0u : vpx->pal ? 313u : 263u;
+    const unsigned first = vpx->vbi_start[odd] > origin ? vpx->vbi_start[odd] : origin + 1u;
+    const unsigned limit = origin + active_start;
+    const unsigned last = vpx->vbi_end[odd] < limit ? vpx->vbi_end[odd] : limit - 1u;
+    *blanked = (vpx->vbi_control & 4u) != 0u;
+    return last >= first ? last - first + 1u : 0u;
 }
 
 void rdv_vpx3225d_row(const rdv_vpx3225d *vpx, const rdv_vpx_window *window,
