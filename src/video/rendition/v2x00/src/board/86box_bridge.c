@@ -820,19 +820,19 @@ static void rdv86_debug_poll(rdv86 *d) {
         d->debug_profile_seen = request;
         rdv_board_jit_profile p;
         if (!rdv_board_jit_get_profile(&d->board, &p)) {
-            pclog("RDV2X dynarec unavailable for the active card\n");
+            always_log("RDV2X dynarec unavailable for the active card\n");
             return;
         }
-        pclog("RDV2X dynarec (%s), PC=%08" PRIx32 ": retired=%" PRIu64
-              ", dispatches=%" PRIu64 ", cache_hits=%" PRIu64 ", compiled=%" PRIu64
-              ", failed_compiles=%" PRIu64 ", emitted_bytes=%" PRIu64 ", chains=%" PRIu64
-              ", invalidated=%" PRIu64 ", self_invalidations=%" PRIu64 ", flushes=%" PRIu64
-              ", input_stalls=%" PRIu64 ", output_stalls=%" PRIu64 ", interpreter_exits=%" PRIu64 "\n",
-              options & RDV86_DEBUG_INTERPRET ? "forced interpreter" : "enabled",
-              d->board.device.risc.fetch_pc, p.native_retired, p.dispatches, p.cache_hits,
-              p.compiled, p.compile_failures, p.emitted_bytes, p.chains, p.invalidated,
-              p.self_invalidations, p.cache_flushes, p.input_stalls, p.output_stalls,
-              p.interpreter_exits);
+        always_log("RDV2X dynarec (%s), PC=%08" PRIx32 ": retired=%" PRIu64
+                   ", dispatches=%" PRIu64 ", cache_hits=%" PRIu64 ", compiled=%" PRIu64
+                   ", failed_compiles=%" PRIu64 ", emitted_bytes=%" PRIu64 ", chains=%" PRIu64
+                   ", invalidated=%" PRIu64 ", self_invalidations=%" PRIu64 ", flushes=%" PRIu64
+                   ", input_stalls=%" PRIu64 ", output_stalls=%" PRIu64 ", interpreter_exits=%" PRIu64 "\n",
+                   options & RDV86_DEBUG_INTERPRET ? "forced interpreter" : "enabled",
+                   d->board.device.risc.fetch_pc, p.native_retired, p.dispatches, p.cache_hits,
+                   p.compiled, p.compile_failures, p.emitted_bytes, p.chains, p.invalidated,
+                   p.self_invalidations, p.cache_flushes, p.input_stalls, p.output_stalls,
+                   p.interpreter_exits);
     }
 }
 #endif
