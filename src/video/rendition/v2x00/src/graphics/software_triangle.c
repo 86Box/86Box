@@ -12,7 +12,11 @@
  * owned by the shared pixel stage. */
 
 static inline int64_t floor_div65536(int64_t n) {
-    return n >= 0 ? (n >> 16) : -((-n + 65535) >> 16);
+#if (-1 >> 1) == -1
+    return n >> 16;
+#else
+    return n / 65536 - (n < 0 && n % 65536 != 0);
+#endif
 }
 
 static inline int64_t ceil_fixed(int32_t value) {
@@ -338,13 +342,18 @@ static rdv_result triangle_burst(rdv_software_graphics *e, const uint32_t *t, bo
           (e->active_perspective_profile == RDV_PERSPECTIVE_SEED_ROM &&
            e->active_seed_origin != RDV_SEED_PATENT_CANDIDATE)) &&
          e->active_seed_rom && e->active_seed_rom_count == RDV_SEED_ROM_WORDS);
+    /* Coalesced notifications can't report which individual pixels passed Z. */
     const bool use_span_fast =
         clip_scissor && !swap && !e->parallel && !e->pat_en && !e->yuv_en && !e->spec_en &&
         !e->chroma_en && !e->dst_rd_disable && e->rop_mode == 12u && e->pixel[7] == UINT32_MAX &&
         e->local_pow2 && e->pixel_state && e->pixel_state->permissive_hardware && e->zmode != 7u &&
+        !e->risc->memory->write_watch &&
         (e->src_func == 0u || e->src_fmt <= 6u || (e->src_fmt >= 8u && e->src_fmt <= 10u) ||
          e->src_fmt == 12u) &&
         persp_table_ok;
+    const bool flat_constant = use_span_fast && !(drawctl & 0xff0u) && !e->src_func &&
+                               !e->dither_en && !e->zmode && !e->zwrite && !e->fog_en &&
+                               !e->alpha_test_en && !e->blend_en && !e->z_scissor_en;
     unsigned emitted = 0u;
     bool wrote_any = false;
     rdv_result rc;
@@ -374,6 +383,29 @@ static rdv_result triangle_burst(rdv_software_graphics *e, const uint32_t *t, bo
             const uint32_t span_rem =
                 (uint32_t)(backwards ? (e->tri_x - e->tri_end_x) : (e->tri_end_x - e->tri_x));
             const unsigned chunk = span_rem < (max_pixels - emitted) ? span_rem : (max_pixels - emitted);
+            const int32_t left = backwards ? e->tri_x - (int32_t)chunk + 1 : e->tri_x;
+            if (flat_constant && rdv_software_pixel_flat_span(
+                                     e, (unsigned)left, (unsigned)e->tri_y, chunk, base_color)) {
+                e->tri_x += x_step * (int32_t)chunk;
+                e->draw_values[RDV_TRI_X] = (uint32_t)((int64_t)(e->tri_x - x_step) * 65536);
+                e->draw_values[RDV_TRI_Y] = (uint32_t)((int64_t)e->tri_y * 65536);
+                e->draw_values[RDV_TRI_Z] = e->tri_val[0];
+                e->draw_values[RDV_TRI_Q] = e->tri_val[1];
+                e->draw_values[RDV_TRI_U] = e->tri_val[2];
+                e->draw_values[RDV_TRI_V] = e->tri_val[3];
+                e->draw_values[RDV_TRI_R] = (uint32_t)e->tri_cval[0];
+                e->draw_values[RDV_TRI_A] = (uint32_t)e->tri_cval[1];
+                e->draw_values[RDV_TRI_G] = (uint32_t)e->tri_cval[2];
+                e->draw_values[RDV_TRI_B] = (uint32_t)e->tri_cval[3];
+                e->draw_values[RDV_TRI_F] = (uint32_t)e->tri_cval[4];
+                sync_triangle_shadow(e);
+                emitted += chunk;
+                if (e->tri_x == e->tri_end_x) {
+                    e->tri_span = false;
+                    e->tri_y += decreasing ? -1 : 1;
+                }
+                continue;
+            }
             rdv_span_args sa;
             sa.x = e->tri_x;
             sa.y = e->tri_y;

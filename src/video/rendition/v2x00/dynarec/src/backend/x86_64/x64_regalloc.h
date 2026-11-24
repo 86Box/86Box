@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
  * Multi-GPR Register Allocator for x86-64 Backend.
- *   Pinned:    RBP = vrd_cpu *, RBX = uint8_t *vram
+ *   Pinned:    RBP = vrd_cpu *, RBX = uint8_t *vram or ALU loop budget
  *   Scratch:   RAX, RCX, RDX
  *   AllocPool: 10 host GPRs, ordered by the current ABI's preservation rules.
  * Supports priority preloading from IR frequency profile, lazy load,
@@ -186,38 +186,38 @@ static inline void x64_ra_prepare_call(x64_ra *ra, x64_buf *b, bool flush_all_gp
     }
 }
 
-/* Preload & pin hottest guest GPRs for zero-spill self-loops (up to max_pin slots). */
-static inline unsigned x64_ra_preload_loop(x64_ra *ra, x64_buf *b, const vrd_ir_block *ir,
-                                           unsigned max_pin) {
-    uint16_t regs[16];
-    uint32_t scores[16];
-    unsigned count = 0u;
-    for (uint16_t r = 128u; r < 256u; ++r) {
-        uint32_t sc = (uint32_t)ir->gpr_reads[r] + (uint32_t)ir->gpr_writes[r];
-        if (!sc)
-            continue;
-        if (count < max_pin) {
-            regs[count]   = r;
-            scores[count] = sc;
-            count++;
-        } else {
-            unsigned min_i = 0u;
-            for (unsigned j = 1u; j < count; ++j)
-                if (scores[j] < scores[min_i]) min_i = j;
-            if (sc > scores[min_i]) {
-                regs[min_i]   = r;
-                scores[min_i] = sc;
-            }
+/* A conditional helper call rejoins the inline path with the same live cache. */
+static inline void x64_ra_restore_call(const x64_ra *ra, x64_buf *b) {
+    for (unsigned i = X64_CALLEE_SAVED_N; i < X64_POOL_SIZE; ++i) {
+        const uint16_t v = ra->slots[i].vreg;
+        if (v != VRD_REG_NONE)
+            x64_ra_load_vreg(b, x64_pool_regs[i], v);
+    }
+}
+
+/* The block has already been checked to fit every guest register and temp. */
+static inline void x64_ra_preload_loop(x64_ra *ra, x64_buf *b, const vrd_ir_block *ir,
+                                       int budget_reg) {
+    for (unsigned i = 0u; i < X64_POOL_SIZE; ++i) {
+        if (x64_pool_regs[i] == budget_reg) {
+            ra->slots[i].vreg = VRD_IR_REG_LIMIT;
+            ra->slots[i].pinned = true;
         }
     }
-    for (unsigned i = 0u; i < count; ++i) {
-        x64_ra_load_vreg(b, x64_pool_regs[i], regs[i]);
-        ra->slots[i].vreg     = regs[i];
-        ra->slots[i].dirty    = false;
-        ra->slots[i].pinned   = true;
-        ra->slots[i].last_use = ++ra->tick;
+    unsigned slot = 0u;
+    for (uint16_t r = 128u; r < 256u; ++r) {
+        if (!ir->gpr_reads[r] && !ir->gpr_writes[r])
+            continue;
+        if (x64_pool_regs[slot] == budget_reg)
+            ++slot;
+        x64_ra_load_vreg(b, x64_pool_regs[slot], r);
+        ra->slots[slot].vreg     = r;
+        /* A call early in the body can see values from a previous iteration. */
+        ra->slots[slot].dirty    = ir->gpr_writes[r] != 0u;
+        ra->slots[slot].pinned   = true;
+        ra->slots[slot].last_use = ++ra->tick;
+        ++slot;
     }
-    return count;
 }
 
 #endif

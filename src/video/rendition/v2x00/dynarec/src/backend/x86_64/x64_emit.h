@@ -279,6 +279,12 @@ static inline void x64_add_ri64(x64_buf *b, int d, int32_t i)  { x64_alu_ri(b, t
 static inline void x64_sub_ri64(x64_buf *b, int d, int32_t i)  { x64_alu_ri(b, true,  5, d, i); }
 
 /* Memory ALU [base + disp] */
+static inline void x64_add_mem64_reg(x64_buf *b, int base, int32_t disp, int src) {
+    x64_rex(b, true, src, 0, base);
+    x64_b(b, 0x01u);
+    x64_modrm_disp(b, src, base, disp);
+}
+
 static inline void x64_add_mem64_imm(x64_buf *b, int base, int32_t disp, int32_t imm) {
     x64_rex(b, true, 0, 0, base);
     if (imm >= -128 && imm <= 127) {
@@ -362,6 +368,12 @@ static inline void x64_imul_rr64(x64_buf *b, int dst, int src) {
     x64_b(b, 0x0Fu);
     x64_b(b, 0xAFu);
     x64_modrm_rr(b, dst, src);
+}
+
+static inline void x64_div_edx_eax32(x64_buf *b, int divisor) {
+    x64_rex(b, false, 0, 0, divisor);
+    x64_b(b, 0xF7u);
+    x64_modrm_rr(b, 6, divisor);
 }
 
 static inline void x64_shift_ri(x64_buf *b, bool w, int subop, int dst, uint8_t sh) {

@@ -11,23 +11,6 @@
 
 enum { RDV_Q_FRACTION_BITS = 24 };
 
-static bool perspective_result_pow2(int64_t numerator, unsigned shift, uint32_t *result) {
-    int64_t quotient;
-    if (!result || shift >= 63u)
-        return false;
-    /* Exact trunc-toward-zero division by 2^shift without a 64-bit IDIV. */
-    if (numerator >= 0)
-        quotient = numerator >> shift;
-    else
-        quotient = -((-numerator) >> shift);
-    if (quotient < INT32_MIN)
-        quotient = INT32_MIN;
-    else if (quotient > INT32_MAX)
-        quotient = INT32_MAX;
-    *result = (uint32_t)(int32_t)quotient;
-    return true;
-}
-
 static bool perspective_result(int64_t numerator, uint64_t denominator, uint32_t *result) {
     int64_t quotient;
     if (!denominator || !result)
@@ -103,12 +86,7 @@ bool rdv_software_perspective_correct(rdv_software_graphics *e, uint32_t q, uint
     if (reciprocal == 0u)
         return false;
 
-    u_numerator = (int64_t)(int32_t)uq * (int64_t)reciprocal;
-    v_numerator = (int64_t)(int32_t)vq * (int64_t)reciprocal;
-    if (!perspective_result_pow2(u_numerator, shift, &corrected_u) ||
-        !perspective_result_pow2(v_numerator, shift, &corrected_v))
-        return false;
-    *u = corrected_u;
-    *v = corrected_v;
+    *u = rdv_software_perspective_product(uq, reciprocal, shift);
+    *v = rdv_software_perspective_product(vq, reciprocal, shift);
     return true;
 }

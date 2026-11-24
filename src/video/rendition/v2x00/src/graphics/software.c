@@ -473,42 +473,6 @@ static inline void fill_write_pixel_be(uint8_t *dst, unsigned bpp, uint32_t val,
     }
 }
 
-static inline void fill_solid_bulk_be(uint8_t *dst, unsigned bpp, uint32_t len, uint32_t fg) {
-    if (bpp == 1u) {
-        memset(dst, (int)(fg & 255u), len);
-        return;
-    }
-    if (bpp == 2u) {
-        const uint8_t hi = (uint8_t)(fg >> 8u), lo = (uint8_t)fg;
-        if (hi == lo) {
-            memset(dst, (int)lo, (size_t)len * 2u);
-            return;
-        }
-        uint16_t px_be = (uint16_t)((uint16_t)hi | ((uint16_t)lo << 8u));
-        uint64_t q64 = (uint64_t)px_be;
-        q64 |= q64 << 16u;
-        q64 |= q64 << 32u;
-        uint32_t i = 0u;
-        for (; i + 4u <= len; i += 4u)
-            memcpy(dst + i * 2u, &q64, 8u);
-        for (; i < len; ++i) {
-            dst[i * 2u] = hi;
-            dst[i * 2u + 1u] = lo;
-        }
-        return;
-    }
-    {
-        uint32_t px_be = ((fg & 0xffu) << 24u) | ((fg & 0xff00u) << 8u) |
-                         ((fg >> 8u) & 0xff00u) | (fg >> 24u);
-        uint64_t q64 = (uint64_t)px_be | ((uint64_t)px_be << 32u);
-        uint32_t i = 0u;
-        for (; i + 2u <= len; i += 2u)
-            memcpy(dst + i * 4u, &q64, 8u);
-        if (i < len)
-            memcpy(dst + i * 4u, &px_be, 4u);
-    }
-}
-
 static inline uint32_t fast_fill_pop_word(uint32_t *fifo_data, uint32_t *fifo_head,
                                           uint32_t *fifo_size, uint32_t fifo_mask,
                                           rdv_fast_fill_refill_fn refill, void *refill_user) {
@@ -625,7 +589,7 @@ rdv_result rdv_software_graphics_fast_fill(rdv_software_graphics *e, const rdv_g
                 ++pos;
             }
             const uint32_t words = (len - pos) / (4u / bpp);
-            fill_solid_bulk_be(dst + pos * bpp, 4u, words, fg);
+            rdv_software_solid_span(dst + pos * bpp, 4u, words, fg);
             pos += words * (4u / bpp);
         }
         for (; pos < len; ++pos) {
@@ -650,7 +614,7 @@ rdv_result rdv_software_graphics_fast_fill(rdv_software_graphics *e, const rdv_g
                 continue;
             }
             if (word == 0xffffffffu && all_full) {
-                fill_solid_bulk_be(dst + pos * bpp, bpp, chunk, fg);
+                rdv_software_solid_span(dst + pos * bpp, bpp, chunk, fg);
                 pos += chunk;
                 continue;
             }
@@ -712,13 +676,13 @@ rdv_result rdv_software_graphics_fast_fill(rdv_software_graphics *e, const rdv_g
                 continue;
             }
             if (cur_word == 0u && opaque && all_full && chunk == bits_left) {
-                fill_solid_bulk_be(dst + pos * bpp, bpp, chunk, bg);
+                rdv_software_solid_span(dst + pos * bpp, bpp, chunk, bg);
                 pos += chunk;
                 bits_left = 0u;
                 continue;
             }
             if (cur_word == 0xffffffffu && all_full && chunk == bits_left) {
-                fill_solid_bulk_be(dst + pos * bpp, bpp, chunk, fg);
+                rdv_software_solid_span(dst + pos * bpp, bpp, chunk, fg);
                 pos += chunk;
                 bits_left = 0u;
                 continue;

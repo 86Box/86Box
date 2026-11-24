@@ -168,37 +168,35 @@ static inline void a64_ra_prepare_call(a64_ra *ra, a64_buf *b, bool flush_all_gp
     }
 }
 
-static inline unsigned a64_ra_preload_loop(a64_ra *ra, a64_buf *b, const vrd_ir_block *ir,
-                                           unsigned max_pin) {
-    uint16_t regs[20];
-    uint32_t scores[20];
-    unsigned count = 0u;
-    for (uint16_t r = 128u; r < 256u; ++r) {
-        uint32_t sc = (uint32_t)ir->gpr_reads[r] + (uint32_t)ir->gpr_writes[r];
-        if (!sc)
-            continue;
-        if (count < max_pin) {
-            regs[count]   = r;
-            scores[count] = sc;
-            count++;
-        } else {
-            unsigned min_i = 0u;
-            for (unsigned j = 1u; j < count; ++j)
-                if (scores[j] < scores[min_i]) min_i = j;
-            if (sc > scores[min_i]) {
-                regs[min_i]   = r;
-                scores[min_i] = sc;
-            }
-        }
+/* Preserve the register allocation on both sides of an optional memory helper. */
+static inline void a64_ra_save_memory_call(const a64_ra *ra, a64_buf *b, bool flush_all_gprs) {
+    for (unsigned i = 0u; i < A64_POOL_SIZE; ++i) {
+        const uint16_t v = ra->slots[i].vreg;
+        if (ra->slots[i].dirty && (i >= A64_CALLEE_SAVED_N ||
+                                  (flush_all_gprs && v >= 128u && v < 256u)))
+            a64_ra_store_vreg(b, a64_pool_regs[i], v);
     }
-    for (unsigned i = 0u; i < count; ++i) {
-        a64_ra_load_vreg(b, a64_pool_regs[i], regs[i]);
-        ra->slots[i].vreg     = regs[i];
-        ra->slots[i].dirty    = false;
+}
+
+static inline void a64_ra_restore_memory_call(const a64_ra *ra, a64_buf *b) {
+    for (unsigned i = A64_CALLEE_SAVED_N; i < A64_POOL_SIZE; ++i) {
+        const uint16_t v = ra->slots[i].vreg;
+        if (v != VRD_REG_NONE)
+            a64_ra_load_vreg(b, a64_pool_regs[i], v);
+    }
+}
+
+static inline void a64_ra_preload_loop(a64_ra *ra, a64_buf *b, const vrd_ir_block *ir) {
+    unsigned i = 0u;
+    for (uint16_t r = 128u; r < 256u; ++r) {
+        if (!(ir->gpr_reads[r] || ir->gpr_writes[r]))
+            continue;
+        a64_ra_load_vreg(b, a64_pool_regs[i], r);
+        ra->slots[i].vreg     = r;
         ra->slots[i].pinned   = true;
         ra->slots[i].last_use = ++ra->tick;
+        ++i;
     }
-    return count;
 }
 
 #endif

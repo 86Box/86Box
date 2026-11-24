@@ -1993,12 +1993,118 @@ static void test_native_smc_commit(void) {
     puts("  [PASS] Native vector SMC commits both lanes and taken branches. Logical and physical wrap watches are exact.");
 }
 
+#if defined(__x86_64__) || defined(_M_X64)
+typedef struct native_loop_mmio {
+    const vrd_cpu *cpu;
+    uint32_t value;
+    unsigned reads, writes;
+} native_loop_mmio;
+
+static uint32_t native_loop_mmio_read(void *user, uint32_t addr, uint32_t width) {
+    native_loop_mmio *m = user;
+    CHECK(addr == VRD_MMIO_BASE && width == 4u && m->reads < 2u);
+    CHECK(m->cpu->retired == 8u + 16u * m->reads);
+    ++m->reads;
+    return m->value;
+}
+
+static void native_loop_mmio_write(void *user, uint32_t addr, uint32_t width, uint32_t value) {
+    native_loop_mmio *m = user;
+    CHECK(addr == VRD_MMIO_BASE && width == 4u && m->writes < 2u);
+    CHECK(m->cpu->retired == 8u + 16u * m->writes);
+    CHECK(value == 2u + 2u * m->writes);
+    ++m->writes;
+    m->value = value;
+}
+
+static void test_x64_native_loops(void) {
+    const uint32_t bytes = 65536u;
+    uint8_t *vram = calloc(1u, bytes);
+    vrd_jit *jit = calloc(1u, sizeof(*jit));
+    CHECK(vram && jit && vrd_jit_init(jit, VRD_ARCH_X86_64, 0u));
+    vrd_cpu cpu;
+    vrd_cpu_init(&cpu, vram, bytes, NULL);
+    cpu.pc = 0x1000u;
+    cpu.gpr[180] = 5u;
+    cpu.gpr[181] = 0x3000u;
+    cpu.gpr[182] = VRD_MMIO_BASE ^ 0x3000u;
+    native_loop_mmio mmio = {.cpu = &cpu, .value = 23u};
+    cpu.mmio_user = &mmio;
+    cpu.mmio_read = native_loop_mmio_read;
+    cpu.mmio_write = native_loop_mmio_write;
+    wr_be32(vram, 0x3000u, 17u);
+    wr_be32(vram, 0x1000u, enc_rrr(0x72u, 184u, 0u, 181u));
+    wr_be32(vram, 0x1004u, enc_rrr(0x10u, 183u, 183u, 184u));
+    wr_be32(vram, 0x1008u, enc_rrr(0x00u, 185u, 185u, 1u));
+    wr_be32(vram, 0x100cu, enc_rrr(0x7au, 0u, 185u, 181u));
+    wr_be32(vram, 0x1010u, enc_rrr(0x17u, 181u, 181u, 182u));
+    wr_be32(vram, 0x1014u, enc_rrr(0x01u, 180u, 180u, 1u));
+    wr_be32(vram, 0x1018u, enc_br(0x61u, -7, 180u));
+    wr_be32(vram, 0x101cu, enc_rrr(0x00u, 186u, 186u, 1u));
+    wr_be32(vram, 0x1020u, enc_halt());
+
+    /* Alternate local and MMIO accesses with live caller-saved guest registers.
+     * Pending iterations must be visible to callbacks and at budget exits. */
+    CHECK(vrd_jit_run(jit, &cpu, 17) == VRD_EXIT_BUDGET);
+    CHECK(cpu.pc == 0x1000u && cpu.retired == 24u && cpu.cycles == 24u && cpu.branches == 3u);
+    CHECK(cpu.gpr[180] == 2u && cpu.gpr[183] == 41u && cpu.gpr[186] == 3u);
+    CHECK(vrd_jit_run(jit, &cpu, 100) == VRD_EXIT_HALT);
+    CHECK(cpu.retired == 41u && cpu.cycles == 41u && cpu.branches == 5u && cpu.block_execs == 6u);
+    CHECK(cpu.gpr[180] == 0u && cpu.gpr[183] == 46u && cpu.gpr[185] == 5u && cpu.gpr[186] == 5u);
+    CHECK(mmio.reads == 2u && mmio.writes == 2u && mmio.value == 4u && vram[0x3003u] == 5u);
+    vrd_jit_flush_all(jit, &cpu);
+
+    /* Invalidate a later instruction on the second iteration. The completed
+     * iteration and the committed prefix must both count on the SMC exit. */
+    vrd_cpu_init(&cpu, vram, bytes, NULL);
+    cpu.pc = 0x1000u;
+    cpu.gpr[182] = 5u;
+    cpu.gpr[184] = enc_halt();
+    cpu.gpr[186] = 0x3000u;
+    cpu.gpr[187] = 0x3000u ^ 0x100cu;
+    wr_be32(vram, 0x1000u, enc_rrr(0x00u, 180u, 180u, 1u));
+    wr_be32(vram, 0x1004u, enc_rrr(0x01u, 182u, 182u, 1u));
+    wr_be32(vram, 0x1008u, enc_rrr(0x7au, 0u, 184u, 186u));
+    wr_be32(vram, 0x100cu, enc_rrr(0x17u, 186u, 186u, 187u));
+    wr_be32(vram, 0x1010u, enc_br(0x61u, -5, 182u));
+    wr_be32(vram, 0x1014u, enc_rrr(0x00u, 181u, 181u, 1u));
+    wr_be32(vram, 0x1018u, enc_halt());
+    CHECK(vrd_jit_run(jit, &cpu, 100) == VRD_EXIT_HALT);
+    CHECK(cpu.gpr[180] == 2u && cpu.gpr[181] == 1u && cpu.gpr[182] == 3u);
+    CHECK(cpu.retired == 10u && cpu.cycles == 10u && cpu.branches == 1u && cpu.smc_self_hits == 1u);
+    vrd_jit_flush_all(jit, &cpu);
+
+    /* An unconditional loop commits its delay slots on budget exit. Timer
+     * reads must also see elapsed iterations before the counters are flushed. */
+    vrd_cpu_init(&cpu, vram, bytes, NULL);
+    cpu.pc = 0x1000u;
+    cpu.cycles = UINT64_C(0x300000004);
+    cpu.timer_epoch_cycle = UINT64_C(0x100000005);
+    cpu.timer_base = 2u;
+    wr_be32(vram, 0x1000u, enc_rrr(0x10u, 180u, 39u, 0u));
+    wr_be32(vram, 0x1004u, enc_j24(0x68u, -2));
+    wr_be32(vram, 0x1008u, enc_rrr(0x00u, 181u, 181u, 1u));
+    CHECK(vrd_jit_run(jit, &cpu, 4) == VRD_EXIT_BUDGET);
+    CHECK(cpu.pc == 0x1000u && cpu.retired == 6u && cpu.branches == 2u);
+    CHECK(cpu.cycles == UINT64_C(0x30000000a) && cpu.block_execs == 2u);
+    CHECK(cpu.gpr[180] == 4u && cpu.gpr[181] == 2u);
+
+    vrd_jit_destroy(jit);
+    free(jit);
+    free(vram);
+    puts("  [PASS] x86-64 native loops preserve MMIO, SMC, and budget accounting.");
+}
+#endif
+
 int main(void) {
     printf("=== Verite V2200 Nuclear Dynarec + Fast Graphics Differential Suite ===\n");
     test_smc_page_count_saturation();
     test_emitter_capacity();
     test_native_cache_exhaustion();
     test_native_smc_commit();
+#if defined(__x86_64__) || defined(_M_X64)
+    test_x64_native_loops();
+#endif
     test_opcode_differential();
     test_special_register_reads_and_links();
     test_fifo_spr_loop();

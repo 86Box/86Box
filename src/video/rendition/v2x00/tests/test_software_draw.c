@@ -4,6 +4,7 @@
 #include "rdv2x/pixel_registers.h"
 #include "rdv2x/seed_rom.h"
 #include "rdv2x/software_graphics.h"
+#include "../src/graphics/software_perspective.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -13,6 +14,10 @@ static rdv_risc r;
 static rdv_software_graphics e;
 static rdv_pixel_registers px;
 static rdv_graphics_interface api;
+static void tally_writes(void *user, uint32_t address, unsigned bytes) {
+    uint64_t *signature = user;
+    *signature = (*signature * UINT64_C(1099511628211)) ^ address ^ ((uint64_t)bytes << 32u);
+}
 static void spr(uint8_t n, uint32_t v) {
     assert(rdv_pixel_registers_write(&px, n, v) == RDV_OK);
 }
@@ -1696,12 +1701,17 @@ static void spec_conformance_regressions(void) {
         run(&p);
         assert(((at(2u, 1u) >> 24u) & 255u) == 127u && ((at(3u, 1u) >> 24u) & 255u) == 128u);
     }
-    /* 9. Bit-exactness: rdv_software_pixel_span_fast (permissive burst) vs strict per-pixel
-     * across RGB565 bilinear+persp+mod+Z+dither AND 4-bit indexed 4444+AlphaTest+Blend+Z! */
+    /* Compare permissive bursts against strict per-pixel rendering for
+     * bilinear, perspective, indexed alpha, blending and depth writes. */
     {
         static uint8_t vram_ref[65536], vram_fast[65536];
         uint32_t seed[RDV_SEED_ROM_WORDS];
-        for (unsigned mode = 0u; mode < 2u; ++mode) {
+        for (unsigned mode = 0u; mode < 12u; ++mode) {
+            const bool depth_alias = mode >= 2u && mode <= 4u;
+            const bool solid_backwards = mode >= 5u && mode <= 10u;
+            const bool affine_copy = mode >= 8u && mode <= 10u;
+            const bool watch_depth_writes = mode == 11u;
+            uint64_t watch_signatures[2] = {0u, 0u};
             uint8_t *bufs[2] = {vram_ref, vram_fast};
             for (unsigned pass = 0u; pass < 2u; ++pass) {
                 rdv_memory lm = {0};
@@ -1721,6 +1731,10 @@ static void spec_conformance_regressions(void) {
                 }
                 lm.local = bufs[pass];
                 lm.local_bytes = sizeof(vram_ref);
+                if (watch_depth_writes) {
+                    lm.write_watch = tally_writes;
+                    lm.write_watch_user = &watch_signatures[pass];
+                }
                 rdv_risc_init(&lr, RDV_CHIP_V2200, &lm);
                 rdv_risc_bind_seed_rom_candidate(&lr, seed, RDV_SEED_ROM_WORDS, 15u);
                 rdv_pixel_registers_init(&lpx, &lm);
@@ -1732,9 +1746,11 @@ static void spec_conformance_regressions(void) {
                     rdv_pixel_registers_apply_hardware_defaults(&lpx);
                     rdv_software_graphics_apply_hardware_defaults(&le);
                 }
-                rdv_pixel_registers_write(&lpx, 0u, 16384u);
-                rdv_pixel_registers_write(&lpx, 2u, (15u << 16u) | 15u);
-                rdv_pixel_registers_write(&lpx, 3u, (2u << 4u) | (3u << 12u) | (3u << 20u));
+                rdv_pixel_registers_write(&lpx, 0u, depth_alias ? 8192u :
+                                                   mode == 10u ? 4096u : 16384u);
+                rdv_pixel_registers_write(&lpx, 2u, (15u << 16u) | (depth_alias ? 31u : 15u));
+                rdv_pixel_registers_write(&lpx, 3u, ((depth_alias ? 3u : 2u) << 4u) |
+                                                   (3u << 12u) | (3u << 20u));
                 rdv_pixel_registers_write(&lpx, 4u, 4096u);
                 rdv_pixel_registers_write(&lpx, 6u, 4u); /* DstFmt = 565 */
                 rdv_pixel_registers_write(&lpx, 7u, UINT32_MAX);
@@ -1744,12 +1760,12 @@ static void spec_conformance_regressions(void) {
                 rdv_pixel_registers_write(&lpx, 16u, 8192u);
                 rdv_pixel_registers_write(&lpx, 17u, 0x12u);
                 rdv_pixel_registers_write(&lpx, 19u, 0xc0a08060u);
-                if (mode == 0u) {
+                if (mode == 0u || watch_depth_writes) {
                     /* Mode 0: RGB565 bilinear + persp + modulate + Z(Less) + Dither */
                     rdv_pixel_registers_write(&lpx, 1u, 4u | (3u << 4u) | (1u << 7u));
                     rdv_pixel_registers_write(&lpx, 5u,
                                               0x0cu | (1u << 12u) | (1u << 16u) | (1u << 20u));
-                } else {
+                } else if (mode == 1u) {
                     /* Mode 1: 4-bit indexed 4444 bilinear + AlphaTest + SrcAlpha/1-SrcAlpha Blend + Z */
                     for (unsigned k = 0u; k < 8u; ++k) {
                         uint32_t lo = ((k * 2u) << 12u) | ((k * 2u) << 8u) | ((15u - k) << 4u) | k;
@@ -1763,6 +1779,25 @@ static void spec_conformance_regressions(void) {
                                               0x0cu | (2u << 4u) | (3u << 8u) | (1u << 12u) |
                                                   (1u << 16u) | (1u << 19u) | (1u << 20u) |
                                                   (1u << 25u));
+                } else if (depth_alias) {
+                    /* Position each sample over that pixel's Z word. The
+                     * texture must see its old value even when depth passes. */
+                    const uint32_t format = mode == 4u ? 5u : 4u;
+                    const uint32_t clamp = mode == 3u ? 0x18000u : 0u;
+                    const uint32_t blend = mode == 4u ? (2u << 4u) | (3u << 8u) | (1u << 19u) : 0u;
+                    rdv_pixel_registers_write(&lpx, 1u, format | (1u << 4u) | (1u << 7u) | clamp);
+                    rdv_pixel_registers_write(&lpx, 5u, 0x0cu | (1u << 12u) | (1u << 16u) | blend);
+                } else {
+                    /* Backwards flat triangles in RGB565, ARGB4444, and A8. */
+                    const uint32_t dst_fmt = mode == 6u ? 5u : mode == 7u ? 3u : 4u;
+                    rdv_pixel_registers_write(&lpx, 1u, 0u);
+                    rdv_pixel_registers_write(&lpx, 6u, dst_fmt);
+                    rdv_pixel_registers_write(&lpx, 5u, 0x0cu);
+                    if (affine_copy) {
+                        rdv_pixel_registers_write(&lpx, 1u, 4u | (1u << 4u));
+                        rdv_pixel_registers_write(&lpx, 2u, (15u << 16u) | 31u);
+                        rdv_pixel_registers_write(&lpx, 3u, (3u << 4u) | (3u << 12u));
+                    }
                 }
                 tp.kind = RDV_IC_TRIANGLE;
                 tp.opcode = 0xfeu;
@@ -1796,12 +1831,60 @@ static void spec_conformance_regressions(void) {
                 tp.triangle_registers[44] = 0x00005000u;
                 tp.triangle_registers[45] = 0x00007000u;
                 tp.triangle_registers[46] = (uint32_t)(-(int32_t)((24u << 16u) / 12u));
+                if (depth_alias) {
+                    tp.drawctl &= ~0x20u; /* affine */
+                    tp.triangle_registers[12] = 2u << 16u;
+                    tp.triangle_registers[13] = 1u << 16u;
+                    tp.triangle_registers[14] = 0u;
+                    tp.triangle_registers[28] = 1u << 16u;
+                    tp.triangle_registers[29] = 0u;
+                    tp.triangle_registers[44] = 0u;
+                    tp.triangle_registers[45] = 1u << 16u;
+                }
+                if (solid_backwards) {
+                    tp.drawctl = 11u;
+                    tp.triangle_registers[0] = 28u << 16u;
+                    tp.triangle_registers[14] = 0u;
+                    tp.triangle_registers[16] = 2u << 16u;
+                    tp.triangle_registers[30] = 0u - ((26u << 16u) / 13u);
+                    tp.triangle_registers[32] = UINT32_C(1) << 31u;
+                    tp.triangle_registers[46] = (26u << 16u) / 12u;
+                }
+                if (affine_copy) {
+                    tp.drawctl |= 0xc0u;
+                    tp.triangle_registers[12] = (mode == 9u ? 3u : 26u) << 16u;
+                    tp.triangle_registers[13] = 1u << 16u;
+                    tp.triangle_registers[28] = 0u - (1u << 16u);
+                    tp.triangle_registers[29] = 0u;
+                    tp.triangle_registers[44] = 0u;
+                    tp.triangle_registers[45] = 1u << 16u;
+                }
                 iface = rdv_software_graphics_interface(&le);
-                assert(iface.submit(&le, &tp, &tok) == RDV_OK);
-                while (le.active)
-                    assert(iface.tick(&le, 1u) == RDV_OK);
+                const unsigned commands = mode == 1u ? 2u : 1u;
+                for (unsigned command = 0u; command < commands; ++command) {
+                    if (command != 0u) {
+                        for (unsigned i = 0u; i < 4096u; ++i) {
+                            bufs[pass][4096u + i] = (uint8_t)(i * 29u + 5u);
+                            bufs[pass][8192u + i] = (i & 2u) ? 0x20u : 0xf0u;
+                        }
+                        for (unsigned i = 32u; i < 40u; ++i)
+                            assert(rdv_pixel_registers_write(&lpx, (uint8_t)i, UINT32_MAX) == RDV_OK);
+                    }
+                    const rdv_result result = iface.submit(&le, &tp, &tok);
+                    if (result != RDV_OK)
+                        fprintf(stderr, "triangle span mode %u pass %u submit result %d\n",
+                                mode, pass, result);
+                    assert(result == RDV_OK);
+                    while (le.active)
+                        assert(iface.tick(&le, 1u) == RDV_OK);
+                }
             }
-            assert(memcmp(vram_ref, vram_fast, sizeof(vram_ref)) == 0);
+            if (memcmp(vram_ref, vram_fast, sizeof(vram_ref)) != 0) {
+                fprintf(stderr, "triangle span mode %u differs from the per-pixel reference\n", mode);
+                assert(false);
+            }
+            if (watch_depth_writes)
+                assert(watch_signatures[0] != 0u && watch_signatures[0] == watch_signatures[1]);
         }
     }
     /* 12. Radio-button stale VMask (CSrcBlt_PixelEngine), 256-color DIB stale VMask (BltDIB8),
@@ -2191,6 +2274,24 @@ static void packed_alpha_blend(void) {
     assert(at(1u, 2u) == 0xffe5ffffu);
 }
 
+static void signed_perspective_products(void) {
+    static const int32_t coordinates[] = {INT32_MIN, INT32_MIN + 1, -0x18001, -1, 0, 1,
+                                          0x18001, INT32_MAX - 1, INT32_MAX};
+    static const uint32_t reciprocals[] = {1u, 0x40000000u, 0x7fffffffu, UINT32_MAX};
+    for (unsigned shift = 7u; shift <= 38u; ++shift) {
+        for (unsigned i = 0u; i < sizeof(coordinates) / sizeof(coordinates[0]); ++i) {
+            for (unsigned j = 0u; j < sizeof(reciprocals) / sizeof(reciprocals[0]); ++j) {
+                const int64_t product = (int64_t)coordinates[i] * reciprocals[j];
+                const int64_t quotient = product / (INT64_C(1) << shift);
+                const int32_t expected = quotient > INT32_MAX ? INT32_MAX :
+                                         quotient < INT32_MIN ? INT32_MIN : (int32_t)quotient;
+                assert(rdv_software_perspective_product((uint32_t)coordinates[i], reciprocals[j],
+                                                         shift) == (uint32_t)expected);
+            }
+        }
+    }
+}
+
 int main(void) {
     steps();
     parameterized();
@@ -2203,6 +2304,7 @@ int main(void) {
     pixel_pipeline();
     triangle_depth_subpixel();
     affine_texture();
+    signed_perspective_products();
     texture_receive_state();
     mip_level_passes();
     repeated_filtered_perspective_texture();

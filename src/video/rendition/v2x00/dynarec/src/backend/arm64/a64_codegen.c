@@ -2,7 +2,7 @@
  * AArch64 (ARM64) Dynamic Recompiler Backend for Rendition Verite V2200 RISC.
  * Features:
  *   - 17-GPR register cache (6 callee-saved + 11 caller-saved) with LRU & dirty tracking
- *   - Zero-spill register-resident inner self-loops (up to 15 pinned guest GPRs!)
+ *   - Zero-spill register-resident inner self-loops
  *   - Direct B rel26 block chaining (single 4-byte branch, ±128 MiB range!)
  *   - Single-instruction SMULL + LSR, BIC (ANDN), REV/REV16 BE load/store, CSEL min/max/abs
  *   - Inline 256-byte page SMC bitmap check (LDRB [X22, W1, UXTW] + CBNZ)
@@ -41,10 +41,33 @@ void vrd_a64_patch_branch(uint8_t *patch_addr, const uint8_t *target_addr) {
     memcpy(patch_addr, &insn, 4u);
 }
 
-static void emit_call_helper(a64_buf *b, vrd_helper_id id) {
+static void emit_load_helper(a64_buf *b, vrd_helper_id id) {
     uint32_t h_off = off_cpu(offsetof(vrd_cpu, helpers) + (size_t)id * sizeof(uint64_t));
     a64_ldr_x(b, A64_X16, A64_X19, h_off);
+}
+
+static void emit_call_helper(a64_buf *b, vrd_helper_id id) {
+    emit_load_helper(b, id);
     a64_blr(b, A64_X16);
+}
+
+static void emit_add_offset(a64_buf *b, int dst, int src, uint32_t offset) {
+    if (!offset) {
+        a64_mov_rr32(b, dst, src);
+    } else if (offset <= 0xfffu) {
+        a64_add_rri32(b, dst, src, offset);
+    } else if (0u - offset <= 0xfffu) {
+        a64_sub_rri32(b, dst, src, 0u - offset);
+    } else {
+        a64_mov_wi(b, A64_X16, offset);
+        a64_add_rrr32(b, dst, src, A64_X16);
+    }
+}
+
+static void emit_memory_address(a64_buf *b, int base, uint32_t offset, unsigned width) {
+    emit_add_offset(b, A64_X1, base, offset);
+    if (width > 1u)
+        a64_and_rri32(b, A64_X1, A64_X1, ~(width - 1u));
 }
 
 static void emit_add_mem64_imm(a64_buf *b, uint32_t byte_off, uint32_t imm) {
@@ -88,13 +111,22 @@ static int branch_op_to_cc(uint8_t op) {
     }
 }
 
+static size_t emit_branch_zero(a64_buf *b, int reg, int cc) {
+    if (cc == A64_CC_EQ)
+        return a64_cbz_w(b, reg, 0);
+    if (cc == A64_CC_NE)
+        return a64_cbnz_w(b, reg, 0);
+    a64_cmp_ri32(b, reg, 0u);
+    return a64_b_cond(b, cc, 0);
+}
+
 static bool block_has_helpers_or_early_exit(const vrd_ir_block *ir) {
     for (uint32_t i = 0u; i < ir->op_count; ++i) {
         const vrd_ir_node *n = &ir->ops[i];
         if (n->dead)
             continue;
         switch (n->op) {
-        case VRD_IR_LOAD: case VRD_IR_STORE: case VRD_IR_STORE_YUV: case VRD_IR_PREFETCH:
+        case VRD_IR_LOAD: case VRD_IR_STORE: case VRD_IR_STORE_YUV: case VRD_IR_SMC_CHECK:
         case VRD_IR_F2I: case VRD_IR_F2II: case VRD_IR_SEEDSR: case VRD_IR_SEEDSRI:
         case VRD_IR_SORT: case VRD_IR_READ_SPEC: case VRD_IR_WRITE_SPEC:
         case VRD_IR_FIFO_POP: case VRD_IR_FIFO_PUSH: case VRD_IR_FIFO_CHECK: case VRD_IR_TRI_SHADOW:
@@ -145,17 +177,28 @@ static void emit_flush_pinned_written(a64_buf *b, const a64_ra *ra, const vrd_ir
     }
 }
 
-/* Settle cycles & retired once on zero-spill loop exit from [SP+92] (saved cycles_left). */
-static void emit_settle_loop_stats(a64_buf *b) {
-    a64_ldr_w(b, A64_X16, A64_SP, 92u);
-    a64_ldr_w(b, A64_X17, A64_X19, off_cpu(offsetof(vrd_cpu, cycles_left)));
-    a64_sub_rrr32(b, A64_X16, A64_X16, A64_X17); /* W16 = delta cycles (zero-extended in X16) */
+/* W3 holds the original budget; W4 holds the remaining budget. */
+static void emit_settle_loop_stats(a64_buf *b, const vrd_ir_block *ir) {
+    a64_str_w(b, A64_X4, A64_X19, off_cpu(offsetof(vrd_cpu, cycles_left)));
+    a64_sub_rrr32(b, A64_X16, A64_X3, A64_X4);
     a64_ldr_x(b, A64_X17, A64_X19, off_cpu(offsetof(vrd_cpu, cycles)));
-    /* ADD X17, X17, X16 */
-    a64_emit(b, 0x8B000000u | ((uint32_t)A64_X16 << 16u) | ((uint32_t)A64_X17 << 5u) | (uint32_t)A64_X17);
+    a64_add_rrr64(b, A64_X17, A64_X17, A64_X16);
     a64_str_x(b, A64_X17, A64_X19, off_cpu(offsetof(vrd_cpu, cycles)));
+
+    if (ir->guest_cycles > 1u) {
+        a64_mov_wi(b, A64_X17, ir->guest_cycles);
+        a64_udiv32(b, A64_X16, A64_X16, A64_X17);
+    }
+    a64_ldr_x(b, A64_X17, A64_X19, off_cpu(offsetof(vrd_cpu, branches)));
+    a64_add_rrr64(b, A64_X17, A64_X17, A64_X16);
+    a64_str_x(b, A64_X17, A64_X19, off_cpu(offsetof(vrd_cpu, branches)));
+
+    if (ir->guest_insns > 1u) {
+        a64_mov_wi(b, A64_X17, ir->guest_insns);
+        a64_mul32(b, A64_X16, A64_X16, A64_X17);
+    }
     a64_ldr_x(b, A64_X17, A64_X19, off_cpu(offsetof(vrd_cpu, retired)));
-    a64_emit(b, 0x8B000000u | ((uint32_t)A64_X16 << 16u) | ((uint32_t)A64_X17 << 5u) | (uint32_t)A64_X17);
+    a64_add_rrr64(b, A64_X17, A64_X17, A64_X16);
     a64_str_x(b, A64_X17, A64_X19, off_cpu(offsetof(vrd_cpu, retired)));
     emit_add_mem64_imm(b, off_cpu(offsetof(vrd_cpu, block_execs)), 1u);
 }
@@ -183,27 +226,23 @@ bool vrd_a64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
     /* ---- 2. Direct-Chained Body Entry (blk->body) ---- */
     blk->body = a64_cur(&b);
 
-    const unsigned distinct_gprs = count_distinct_gprs(ir);
-    const unsigned needed_temps  = count_needed_temps(ir);
     const bool zero_spill_loop = ir->has_self_loop &&
-                                 ir->guest_cycles == ir->guest_insns &&
-                                 (distinct_gprs + needed_temps) <= A64_POOL_SIZE &&
+                                 ir->guest_cycles > 0u && ir->guest_cycles <= 0xfffu &&
+                                 (count_distinct_gprs(ir) + count_needed_temps(ir)) <= A64_POOL_SIZE &&
                                  !block_has_helpers_or_early_exit(ir);
 
-    if (zero_spill_loop) {
-        a64_ra_preload_loop(&ra, &b, ir, distinct_gprs);
-        a64_ldr_w(&b, A64_X16, A64_X19, off_cpu(offsetof(vrd_cpu, cycles_left)));
-        a64_str_w(&b, A64_X16, A64_SP, 92u);
-    }
-
-    size_t loop_head_pos = b.pos;
-
-    /* Budget down-counter check on entry / loop back-edge */
-    a64_ldr_w(&b, A64_X16, A64_X19, off_cpu(offsetof(vrd_cpu, cycles_left)));
-    a64_cmp_ri32(&b, A64_X16, 0u);
+    /* A chained entry can arrive after the previous block exhausted its budget. */
+    const int budget_reg = zero_spill_loop ? A64_X4 : A64_X16;
+    a64_ldr_w(&b, budget_reg, A64_X19, off_cpu(offsetof(vrd_cpu, cycles_left)));
+    a64_cmp_ri32(&b, budget_reg, 0u);
     size_t ble_budget = a64_b_cond(&b, A64_CC_LE, 0);
-
     emit_store_mem32_imm(&b, off_cpu(offsetof(vrd_cpu, current_block_id)), blk->id);
+    if (zero_spill_loop) {
+        a64_mov_rr32(&b, A64_X3, A64_X4);
+        a64_ra_preload_loop(&ra, &b, ir);
+    }
+    const size_t loop_head_pos = b.pos;
+    size_t b_loop_budget = 0u;
 
     /* ---- 3. Lower IR Ops ---- */
     for (uint32_t i = 0u; i < ir->op_count; ++i) {
@@ -244,20 +283,29 @@ bool vrd_a64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
         case VRD_IR_NORI: case VRD_IR_XORI: {
             int h1 = a64_ra_read(&ra, &b, n->src1, n->dst);
             int hd = a64_ra_write(&ra, &b, n->dst, n->src1, VRD_REG_NONE);
-            if (n->op == VRD_IR_ADDI && n->imm <= 0xfffu) {
-                a64_add_rri32(&b, hd, h1, n->imm);
-            } else if (n->op == VRD_IR_SUBI && n->imm <= 0xfffu) {
-                a64_sub_rri32(&b, hd, h1, n->imm);
-            } else {
+            if (n->op == VRD_IR_ADDI || n->op == VRD_IR_SUBI) {
+                emit_add_offset(&b, hd, h1, n->op == VRD_IR_ADDI ? n->imm : 0u - n->imm);
+                break;
+            }
+            if (n->op == VRD_IR_SUBFI) {
                 a64_mov_wi(&b, A64_X16, n->imm);
-                if (n->op == VRD_IR_ADDI)       a64_add_rrr32(&b, hd, h1, A64_X16);
-                else if (n->op == VRD_IR_SUBI)  a64_sub_rrr32(&b, hd, h1, A64_X16);
-                else if (n->op == VRD_IR_SUBFI) a64_sub_rrr32(&b, hd, A64_X16, h1);
-                else if (n->op == VRD_IR_ANDI)  a64_and_rrr32(&b, hd, h1, A64_X16);
-                else if (n->op == VRD_IR_ANDNI) a64_bic_rrr32(&b, hd, h1, A64_X16);
-                else if (n->op == VRD_IR_ORI)   a64_orr_rrr32(&b, hd, h1, A64_X16);
-                else if (n->op == VRD_IR_NORI) { a64_orr_rrr32(&b, hd, h1, A64_X16); a64_mvn_rr32(&b, hd, hd); }
-                else                            a64_eor_rrr32(&b, hd, h1, A64_X16);
+                a64_sub_rrr32(&b, hd, A64_X16, h1);
+                break;
+            }
+            if (n->op == VRD_IR_ANDI || n->op == VRD_IR_ANDNI) {
+                a64_and_rri32(&b, hd, h1, n->op == VRD_IR_ANDI ? n->imm : ~n->imm);
+            } else if (n->op == VRD_IR_XORI) {
+                if (!a64_logic_rri32(&b, 0x52000000u, hd, h1, n->imm)) {
+                    a64_mov_wi(&b, A64_X16, n->imm);
+                    a64_eor_rrr32(&b, hd, h1, A64_X16);
+                }
+            } else {
+                if (!a64_logic_rri32(&b, 0x32000000u, hd, h1, n->imm)) {
+                    a64_mov_wi(&b, A64_X16, n->imm);
+                    a64_orr_rrr32(&b, hd, h1, A64_X16);
+                }
+                if (n->op == VRD_IR_NORI)
+                    a64_mvn_rr32(&b, hd, hd);
             }
             break;
         }
@@ -265,20 +313,24 @@ bool vrd_a64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
             int h1 = a64_ra_read(&ra, &b, n->src1, n->src2);
             int h2 = a64_ra_read(&ra, &b, n->src2, n->src1);
             int hd = a64_ra_write(&ra, &b, n->dst, n->src1, n->src2);
-            a64_smull(&b, A64_X16, h1, h2);
-            if (n->imm)
-                a64_lsr_rri64(&b, A64_X16, A64_X16, (uint8_t)n->imm);
-            a64_mov_rr32(&b, hd, A64_X16);
+            if (n->imm) {
+                a64_smull(&b, hd, h1, h2);
+                a64_lsr_rri64(&b, hd, hd, (uint8_t)n->imm);
+            } else {
+                a64_mul32(&b, hd, h1, h2);
+            }
             break;
         }
         case VRD_IR_MULI: {
             int h1 = a64_ra_read(&ra, &b, n->src1, n->dst);
             int hd = a64_ra_write(&ra, &b, n->dst, n->src1, VRD_REG_NONE);
             a64_mov_wi(&b, A64_X17, n->imm2);
-            a64_smull(&b, A64_X16, h1, A64_X17);
-            if (n->imm)
-                a64_lsr_rri64(&b, A64_X16, A64_X16, (uint8_t)n->imm);
-            a64_mov_rr32(&b, hd, A64_X16);
+            if (n->imm) {
+                a64_smull(&b, hd, h1, A64_X17);
+                a64_lsr_rri64(&b, hd, hd, (uint8_t)n->imm);
+            } else {
+                a64_mul32(&b, hd, h1, A64_X17);
+            }
             break;
         }
         case VRD_IR_SHL: case VRD_IR_SHR: case VRD_IR_SAR: case VRD_IR_ROR: {
@@ -343,17 +395,15 @@ bool vrd_a64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
             int h1 = a64_ra_read(&ra, &b, n->src1, n->src2);
             int h2 = a64_ra_read(&ra, &b, n->src2, n->src1);
             int hd = a64_ra_write(&ra, &b, n->dst, n->src1, n->src2);
-            a64_add_rrr32(&b, A64_X16, h1, h2);
-            a64_mov_wi(&b, A64_X17, 0xffff0000u);
-            a64_and_rrr32(&b, hd, A64_X16, A64_X17);
+            a64_add_rrr32(&b, hd, h1, h2);
+            a64_and_rri32(&b, hd, hd, 0xffff0000u);
             break;
         }
         case VRD_IR_ABS: {
             int h1 = a64_ra_read(&ra, &b, n->src1, n->dst);
             int hd = a64_ra_write(&ra, &b, n->dst, n->src1, VRD_REG_NONE);
-            a64_neg_rr32(&b, A64_X16, h1);
             a64_cmp_ri32(&b, h1, 0u);
-            a64_csel32(&b, hd, A64_X16, h1, A64_CC_LT);
+            a64_cneg32(&b, hd, h1, A64_CC_LT);
             break;
         }
         case VRD_IR_CLIP:
@@ -371,27 +421,14 @@ bool vrd_a64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
             a64_lsl_rri32(&b, A64_X16, A64_X16, 2u);
             a64_ldr_w(&b, A64_X17, A64_X19, off_cpu(offsetof(vrd_cpu, clip)));
             a64_lsl_rri32(&b, A64_X17, A64_X17, 1u);
-            a64_mov_wi(&b, A64_X0, 0xfcu);
-            a64_and_rrr32(&b, A64_X17, A64_X17, A64_X0);
+            a64_and_rri32(&b, A64_X17, A64_X17, 0xfcu);
             a64_orr_rrr32(&b, A64_X17, A64_X17, A64_X16);
             a64_str_w(&b, A64_X17, A64_X19, off_cpu(offsetof(vrd_cpu, clip)));
             break;
         }
         case VRD_IR_LOAD: {
             int hb = a64_ra_read(&ra, &b, n->src1, VRD_REG_NONE);
-            if (n->imm == 0u) {
-                a64_mov_rr32(&b, A64_X1, hb);
-            } else if (n->imm <= 0xfffu) {
-                a64_add_rri32(&b, A64_X1, hb, n->imm);
-            } else {
-                a64_mov_wi(&b, A64_X16, n->imm);
-                a64_add_rrr32(&b, A64_X1, hb, A64_X16);
-            }
-            if (n->aux > 1u) {
-                a64_mov_wi(&b, A64_X16, n->aux - 1u);
-                a64_bic_rrr32(&b, A64_X1, A64_X1, A64_X16);
-            }
-            a64_ra_prepare_call(&ra, &b, false);
+            emit_memory_address(&b, hb, n->imm, n->aux);
 
             a64_ldr_w(&b, A64_X16, A64_X19, off_cpu(offsetof(vrd_cpu, vram_fast_limit)));
             a64_cmp_rr32(&b, A64_X1, A64_X16);
@@ -412,10 +449,11 @@ bool vrd_a64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
 
             /* Slow path: ROM / MMIO */
             a64_patch_branch_pos(&b, bcs_slow, b.pos);
+            a64_ra_save_memory_call(&ra, &b, false);
             a64_mov_rr64(&b, A64_X0, A64_X19);
-            /* W1 already holds addr! */
             a64_mov_wi(&b, A64_X2, n->aux);
             emit_call_helper(&b, VRD_H_READ_MEM_SLOW);
+            a64_ra_restore_memory_call(&ra, &b);
 
             a64_patch_branch_pos(&b, b_done, b.pos);
             int hd = a64_ra_write(&ra, &b, n->dst, VRD_REG_NONE, VRD_REG_NONE);
@@ -425,20 +463,7 @@ bool vrd_a64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
         case VRD_IR_STORE: {
             int hb = a64_ra_read(&ra, &b, n->src1, n->src2);
             int hv = a64_ra_read(&ra, &b, n->src2, n->src1);
-            if (n->imm == 0u) {
-                a64_mov_rr32(&b, A64_X1, hb);
-            } else if (n->imm <= 0xfffu) {
-                a64_add_rri32(&b, A64_X1, hb, n->imm);
-            } else {
-                a64_mov_wi(&b, A64_X16, n->imm);
-                a64_add_rrr32(&b, A64_X1, hb, A64_X16);
-            }
-            if (n->aux > 1u) {
-                a64_mov_wi(&b, A64_X16, n->aux - 1u);
-                a64_bic_rrr32(&b, A64_X1, A64_X1, A64_X16);
-            }
-            a64_mov_rr32(&b, A64_X3, hv);
-            a64_ra_prepare_call(&ra, &b, true);
+            emit_memory_address(&b, hb, n->imm, n->aux);
 
             a64_ldr_w(&b, A64_X16, A64_X19, off_cpu(offsetof(vrd_cpu, vram_fast_limit)));
             a64_cmp_rr32(&b, A64_X1, A64_X16);
@@ -447,13 +472,13 @@ bool vrd_a64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
             /* Fast path: local VRAM BE store */
             a64_and_rrr32(&b, A64_X1, A64_X1, A64_X21);
             if (n->aux == 4u) {
-                a64_rev32(&b, A64_X2, A64_X3);
+                a64_rev32(&b, A64_X2, hv);
                 a64_str_w_uxtw(&b, A64_X2, A64_X20, A64_X1);
             } else if (n->aux == 2u) {
-                a64_rev16_32(&b, A64_X2, A64_X3);
+                a64_rev16_32(&b, A64_X2, hv);
                 a64_strh_w_uxtw(&b, A64_X2, A64_X20, A64_X1);
             } else {
-                a64_strb_w_uxtw(&b, A64_X3, A64_X20, A64_X1);
+                a64_strb_w_uxtw(&b, hv, A64_X20, A64_X1);
             }
 
             /* Inline 256-byte page SMC check (3 instructions!) */
@@ -462,30 +487,27 @@ bool vrd_a64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
             size_t cbz_no_smc = a64_cbz_w(&b, A64_X0, 0);
 
             /* Invalidate translated code that overlaps the committed store. */
-            a64_mov_rr64(&b, A64_X0, A64_X19);
-            a64_mov_wi(&b, A64_X2, n->aux);
-            emit_call_helper(&b, VRD_H_SMC_WRITE);
-            size_t b_done = a64_b_rel(&b, 0);
+            emit_load_helper(&b, VRD_H_SMC_WRITE);
+            size_t b_call = a64_b_rel(&b, 0);
 
-            /* Slow path: MMIO write (X0=cpu, W1=addr, W2=width, W3=val) */
+            /* Slow path: MMIO write. Both helpers use the same call frame. */
             a64_patch_branch_pos(&b, bcs_slow, b.pos);
+            emit_load_helper(&b, VRD_H_WRITE_MEM_SLOW);
+            a64_patch_branch_pos(&b, b_call, b.pos);
+            a64_ra_save_memory_call(&ra, &b, true);
             a64_mov_rr64(&b, A64_X0, A64_X19);
             a64_mov_wi(&b, A64_X2, n->aux);
-            emit_call_helper(&b, VRD_H_WRITE_MEM_SLOW);
+            a64_mov_rr32(&b, A64_X3, hv);
+            a64_blr(&b, A64_X16);
+            a64_ra_restore_memory_call(&ra, &b);
 
             a64_patch_branch_pos(&b, cbz_no_smc, b.pos);
-            a64_patch_branch_pos(&b, b_done, b.pos);
             break;
         }
         case VRD_IR_STORE_YUV: {
             int hb = a64_ra_read(&ra, &b, n->src1, n->src2);
             int hv = a64_ra_read(&ra, &b, n->src2, n->src1);
-            if (n->imm == 0u) {
-                a64_mov_rr32(&b, A64_X2, hb);
-            } else {
-                a64_mov_wi(&b, A64_X16, n->imm);
-                a64_add_rrr32(&b, A64_X2, hb, A64_X16);
-            }
+            emit_add_offset(&b, A64_X2, hb, n->imm);
             a64_mov_rr32(&b, A64_X3, hv);
             a64_ra_prepare_call(&ra, &b, true);
             a64_mov_rr64(&b, A64_X0, A64_X19);
@@ -717,11 +739,11 @@ bool vrd_a64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
         a64_b_abs_ptr(&b, jit->epilogue_code);
     } else if (ir->term == VRD_TERM_JUMP_DIRECT) {
         if (zero_spill_loop && ir->target_pc == ir->start_pc) {
-            a64_ldr_w(&b, A64_X16, A64_X19, off_cpu(offsetof(vrd_cpu, cycles_left)));
-            a64_sub_rri32(&b, A64_X16, A64_X16, ir->guest_cycles & 0xfffu);
-            a64_str_w(&b, A64_X16, A64_X19, off_cpu(offsetof(vrd_cpu, cycles_left)));
-            size_t b_back = a64_b_rel(&b, 0);
+            a64_subs_rri32(&b, A64_X4, A64_X4, ir->guest_cycles);
+            size_t b_back = a64_b_cond(&b, A64_CC_GT, 0);
             a64_patch_branch_pos(&b, b_back, loop_head_pos);
+            emit_settle_loop_stats(&b, ir);
+            emit_flush_pinned_written(&b, &ra, ir);
         } else {
             emit_account_block(&b, ir);
             emit_add_mem64_imm(&b, off_cpu(offsetof(vrd_cpu, branches)), 1u);
@@ -740,18 +762,21 @@ bool vrd_a64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
         }
     } else if (ir->term == VRD_TERM_BRANCH_COND) {
         int hc = a64_ra_read(&ra, &b, ir->cond_reg, VRD_REG_NONE);
-        a64_mov_rr32(&b, A64_X0, hc);
+        const int cc = branch_op_to_cc(ir->branch_op);
 
         if (zero_spill_loop && ir->target_pc == ir->start_pc) {
-            a64_ldr_w(&b, A64_X16, A64_X19, off_cpu(offsetof(vrd_cpu, cycles_left)));
-            a64_sub_rri32(&b, A64_X16, A64_X16, ir->guest_cycles & 0xfffu);
-            a64_str_w(&b, A64_X16, A64_X19, off_cpu(offsetof(vrd_cpu, cycles_left)));
-            a64_cmp_ri32(&b, A64_X0, 0u);
-            size_t b_loop = a64_b_cond(&b, branch_op_to_cc(ir->branch_op), 0);
+            a64_subs_rri32(&b, A64_X4, A64_X4, ir->guest_cycles);
+            size_t b_fallthrough = emit_branch_zero(&b, hc, cc ^ 1);
+            /* CBZ and CBNZ preserve the flags from the budget decrement. */
+            if (cc != A64_CC_EQ && cc != A64_CC_NE)
+                a64_cmp_ri32(&b, A64_X4, 0u);
+            size_t b_loop = a64_b_cond(&b, A64_CC_GT, 0);
             a64_patch_branch_pos(&b, b_loop, loop_head_pos);
+            a64_patch_branch_pos(&b, b_fallthrough, b.pos);
 
-            emit_settle_loop_stats(&b);
+            emit_settle_loop_stats(&b, ir);
             emit_flush_pinned_written(&b, &ra, ir);
+            b_loop_budget = emit_branch_zero(&b, hc, cc);
             blk->exits[1].target_pc  = ir->fallthrough_pc;
             blk->exits[1].valid      = true;
             blk->exits[1].patch_addr = a64_cur(&b);
@@ -767,8 +792,7 @@ bool vrd_a64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
             emit_account_block(&b, ir);
             emit_add_mem64_imm(&b, off_cpu(offsetof(vrd_cpu, branches)), 1u);
             a64_ra_flush_gprs(&ra, &b, false);
-            a64_cmp_ri32(&b, A64_X0, 0u);
-            size_t b_taken = a64_b_cond(&b, branch_op_to_cc(ir->branch_op), 0);
+            size_t b_taken = emit_branch_zero(&b, hc, cc);
 
             /* Exit 1: fallthrough */
             blk->exits[1].target_pc  = ir->fallthrough_pc;
@@ -814,10 +838,8 @@ bool vrd_a64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
 
     /* ---- 5. Budget-Exhausted Cold Exit ---- */
     a64_patch_branch_pos(&b, ble_budget, b.pos);
-    if (zero_spill_loop) {
-        emit_settle_loop_stats(&b);
-        emit_flush_pinned_written(&b, &ra, ir);
-    }
+    if (b_loop_budget)
+        a64_patch_branch_pos(&b, b_loop_budget, b.pos);
     emit_store_mem32_imm(&b, off_cpu(offsetof(vrd_cpu, pc)), ir->start_pc);
     emit_store_mem32_imm(&b, off_cpu(offsetof(vrd_cpu, exit_reason)), VRD_EXIT_BUDGET);
     a64_b_abs_ptr(&b, jit->epilogue_code);

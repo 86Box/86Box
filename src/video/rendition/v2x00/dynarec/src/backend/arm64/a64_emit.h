@@ -57,9 +57,18 @@ static inline void a64_movk32(a64_buf *b, int rd, uint16_t imm16, unsigned hw) {
 static inline void a64_mov_wi(a64_buf *b, int rd, uint32_t imm) {
     uint16_t lo = (uint16_t)(imm & 0xffffu);
     uint16_t hi = (uint16_t)(imm >> 16u);
-    a64_movz32(b, rd, lo, 0u);
-    if (hi)
-        a64_movk32(b, rd, hi, 1u);
+    if (!lo && hi) {
+        a64_movz32(b, rd, hi, 1u);
+    } else if (hi == UINT16_MAX || lo == UINT16_MAX) {
+        const unsigned high_half = lo == UINT16_MAX ? 1u : 0u;
+        const uint16_t complement = (uint16_t)~(high_half ? hi : lo);
+        a64_emit(b, 0x12800000u | (high_half << 21u) |
+                    ((uint32_t)complement << 5u) | (uint32_t)(rd & 31));
+    } else {
+        a64_movz32(b, rd, lo, 0u);
+        if (hi)
+            a64_movk32(b, rd, hi, 1u);
+    }
 }
 
 static inline void a64_mov_rr32(a64_buf *b, int rd, int rm) {
@@ -77,6 +86,10 @@ static inline void a64_add_rrr32(a64_buf *b, int rd, int rn, int rm) {
     a64_emit(b, 0x0B000000u | ((uint32_t)(rm & 31) << 16u) | ((uint32_t)(rn & 31) << 5u) | (uint32_t)(rd & 31));
 }
 
+static inline void a64_add_rrr64(a64_buf *b, int rd, int rn, int rm) {
+    a64_emit(b, 0x8B000000u | ((uint32_t)(rm & 31) << 16u) | ((uint32_t)(rn & 31) << 5u) | (uint32_t)(rd & 31));
+}
+
 static inline void a64_sub_rrr32(a64_buf *b, int rd, int rn, int rm) {
     a64_emit(b, 0x4B000000u | ((uint32_t)(rm & 31) << 16u) | ((uint32_t)(rn & 31) << 5u) | (uint32_t)(rd & 31));
 }
@@ -87,6 +100,10 @@ static inline void a64_add_rri32(a64_buf *b, int rd, int rn, uint32_t imm12) {
 
 static inline void a64_sub_rri32(a64_buf *b, int rd, int rn, uint32_t imm12) {
     a64_emit(b, 0x51000000u | ((imm12 & 0xfffu) << 10u) | ((uint32_t)(rn & 31) << 5u) | (uint32_t)(rd & 31));
+}
+
+static inline void a64_subs_rri32(a64_buf *b, int rd, int rn, uint32_t imm12) {
+    a64_emit(b, 0x71000000u | ((imm12 & 0xfffu) << 10u) | ((uint32_t)(rn & 31) << 5u) | (uint32_t)(rd & 31));
 }
 
 static inline void a64_add_rri64(a64_buf *b, int rd, int rn, uint32_t imm12) {
@@ -117,6 +134,43 @@ static inline void a64_eor_rrr32(a64_buf *b, int rd, int rn, int rm) {
     a64_emit(b, 0x4A000000u | ((uint32_t)(rm & 31) << 16u) | ((uint32_t)(rn & 31) << 5u) | (uint32_t)(rd & 31));
 }
 
+/* A logical immediate is a rotated run of ones, replicated at a power-of-two width. */
+static inline bool a64_logic_rri32(a64_buf *b, uint32_t opcode, int rd, int rn, uint32_t value) {
+    if (value == 0u || value == UINT32_MAX)
+        return false;
+    unsigned width = 32u;
+    uint32_t mask = UINT32_MAX;
+    while (width > 2u) {
+        const uint32_t half = mask >> (width / 2u);
+        if ((value & half) != (value >> (width / 2u)))
+            break;
+        width /= 2u;
+        mask = half;
+        value &= mask;
+    }
+    uint32_t start = value & ~((value << 1u) | (value >> (width - 1u)));
+    if (!start || (start & (start - 1u)))
+        return false;
+    unsigned first = 0u;
+    for (; start > 1u; start >>= 1u)
+        ++first;
+    unsigned ones = 0u;
+    for (; value; value &= value - 1u)
+        ++ones;
+    const unsigned immr = (width - first) & (width - 1u);
+    const unsigned imms = (64u - 2u * width) | (ones - 1u);
+    a64_emit(b, opcode | (immr << 16u) | (imms << 10u) |
+                ((uint32_t)(rn & 31) << 5u) | (uint32_t)(rd & 31));
+    return true;
+}
+
+static inline void a64_and_rri32(a64_buf *b, int rd, int rn, uint32_t value) {
+    if (!a64_logic_rri32(b, 0x12000000u, rd, rn, value)) {
+        a64_mov_wi(b, A64_X16, value);
+        a64_and_rrr32(b, rd, rn, A64_X16);
+    }
+}
+
 static inline void a64_neg_rr32(a64_buf *b, int rd, int rm) {
     a64_sub_rrr32(b, rd, A64_ZR, rm);
 }
@@ -124,6 +178,14 @@ static inline void a64_neg_rr32(a64_buf *b, int rd, int rm) {
 /* Signed 32x32->64 multiply & 64-bit LSR */
 static inline void a64_smull(a64_buf *b, int xd, int wn, int wm) {
     a64_emit(b, 0x9B207C00u | ((uint32_t)(wm & 31) << 16u) | ((uint32_t)(wn & 31) << 5u) | (uint32_t)(xd & 31));
+}
+
+static inline void a64_mul32(a64_buf *b, int rd, int rn, int rm) {
+    a64_emit(b, 0x1B007C00u | ((uint32_t)(rm & 31) << 16u) | ((uint32_t)(rn & 31) << 5u) | (uint32_t)(rd & 31));
+}
+
+static inline void a64_udiv32(a64_buf *b, int rd, int rn, int rm) {
+    a64_emit(b, 0x1AC00800u | ((uint32_t)(rm & 31) << 16u) | ((uint32_t)(rn & 31) << 5u) | (uint32_t)(rd & 31));
 }
 
 static inline void a64_lsr_rri64(a64_buf *b, int xd, int xn, uint8_t sh) {
@@ -200,6 +262,11 @@ static inline void a64_csel32(a64_buf *b, int rd, int rn, int rm, int cc) {
 
 static inline void a64_cset32(a64_buf *b, int rd, int cc) {
     a64_emit(b, 0x1A9F07E0u | ((uint32_t)((cc ^ 1) & 15) << 12u) | (uint32_t)(rd & 31));
+}
+
+static inline void a64_cneg32(a64_buf *b, int rd, int rn, int cc) {
+    a64_emit(b, 0x5A800400u | ((uint32_t)(rn & 31) << 16u) | ((uint32_t)((cc ^ 1) & 15) << 12u) |
+                ((uint32_t)(rn & 31) << 5u) | (uint32_t)(rd & 31));
 }
 
 /* Loads / Stores (unsigned scaled immediate) */

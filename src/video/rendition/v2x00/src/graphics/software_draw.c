@@ -480,6 +480,7 @@ rdv_result rdv_software_draw_submit(rdv_software_graphics *e, const rdv_graphics
         if (dst->pixel_state) {
             /* SrcMask and SwapUV take effect when a coordinate reaches the engine. */
             memcpy(dst->pixel, dst->pixel_state->words, 40u * sizeof(dst->pixel[0]));
+            dst->span_palette_valid = false;
             if (((dst->pixel[1] >> 4u) & 7u) != 0u) {
                 if (p->kind == RDV_IC_TRIANGLE) {
                     capture_uv_mask(dst, PX_U);
@@ -1007,6 +1008,7 @@ rdv_result rdv_software_draw_burst(rdv_software_graphics *e, unsigned max_pixels
         !e->spec_en && !e->chroma_en && !e->dst_rd_disable && e->rop_mode == 12u &&
         e->pixel[7] == UINT32_MAX && e->local_pow2 && e->pixel_state &&
         e->pixel_state->permissive_hardware && e->zmode != 7u &&
+        !e->risc->memory->write_watch &&
         (e->draw_writes_z || !e->z_overflow) && e->draw_delta[PX_Y] == 0u &&
         (e->draw_delta[PX_X] == 65536u || e->draw_delta[PX_X] == 0xffff0000u) &&
         (e->src_func == 0u || e->src_fmt <= 6u || (e->src_fmt >= 8u && e->src_fmt <= 10u) ||

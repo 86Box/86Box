@@ -76,6 +76,9 @@ typedef struct rdv_software_graphics {
     const uint32_t *active_seed_rom;
     size_t active_seed_rom_count;
     rdv_seed_origin active_seed_origin;
+    /* Expanded indexed texture palette for the active pixel snapshot. */
+    uint32_t span_palette[16];
+    bool span_palette_valid;
 } rdv_software_graphics;
 
 void rdv_software_graphics_init(rdv_software_graphics *, rdv_risc *, bool sgram);

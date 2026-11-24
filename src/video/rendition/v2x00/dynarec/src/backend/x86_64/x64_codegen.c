@@ -85,13 +85,13 @@ static int branch_op_to_cc(uint8_t op) {
     }
 }
 
-/* The remaining special reads can call out to replenish FIFO data or depend
- * on per-block cycle accounting. Keep those out of register-resident loops. */
+/* Keep reads that can call out to replenish FIFO data out of pinned loops. */
 static bool inline_special_read(uint32_t reg) {
-    return reg == 34u || reg == 35u || reg == 36u || reg == 38u || reg == 46u || reg == 47u;
+    return reg == 34u || reg == 35u || reg == 36u || reg == 38u || reg == 39u ||
+           reg == 46u || reg == 47u;
 }
 
-static void emit_special_read(x64_buf *b, uint32_t reg, int dst) {
+static void emit_special_read(x64_buf *b, uint32_t reg, int dst, int budget_reg) {
     switch (reg) {
     case 34u:
         x64_load32(b, dst, X64_RBP, off_cpu(offsetof(vrd_cpu, seed)));
@@ -105,6 +105,19 @@ static void emit_special_read(x64_buf *b, uint32_t reg, int dst) {
         break;
     case 36u:
         x64_load32(b, dst, X64_RBP, off_cpu(offsetof(vrd_cpu, scale)));
+        break;
+    case 39u:
+        x64_load32(b, dst, X64_RBP, off_cpu(offsetof(vrd_cpu, timer_base)));
+        x64_load32(b, X64_RAX, X64_RBP, off_cpu(offsetof(vrd_cpu, cycles)));
+        x64_load32(b, X64_RDX, X64_RBP, off_cpu(offsetof(vrd_cpu, timer_epoch_cycle)));
+        x64_sub_rr32(b, X64_RAX, X64_RDX);
+        if (budget_reg >= 0) {
+            /* Include earlier iterations whose cycles are still in the budget register. */
+            x64_load32(b, X64_RDX, X64_RBP, off_cpu(offsetof(vrd_cpu, cycles_left)));
+            x64_sub_rr32(b, X64_RDX, budget_reg);
+            x64_add_rr32(b, X64_RAX, X64_RDX);
+        }
+        x64_add_rr32(b, dst, X64_RAX);
         break;
     case 38u:
     case 46u:
@@ -126,7 +139,7 @@ static void emit_special_read(x64_buf *b, uint32_t reg, int dst) {
     }
 }
 
-static bool block_has_helpers_or_early_exit(const vrd_ir_block *ir) {
+static bool block_can_pin_loop(const vrd_ir_block *ir, bool *has_vram) {
     for (uint32_t i = 0u; i < ir->op_count; ++i) {
         const vrd_ir_node *n = &ir->ops[i];
         if (n->dead)
@@ -135,11 +148,12 @@ static bool block_has_helpers_or_early_exit(const vrd_ir_block *ir) {
         case VRD_IR_READ_SPEC:
             if (inline_special_read(n->imm))
                 break;
-            return true;
+            return false;
         case VRD_IR_LOAD:
         case VRD_IR_STORE:
+            *has_vram = true;
+            break;
         case VRD_IR_STORE_YUV:
-        case VRD_IR_PREFETCH:
         case VRD_IR_F2I:
         case VRD_IR_F2II:
         case VRD_IR_SEEDSR:
@@ -154,12 +168,12 @@ static bool block_has_helpers_or_early_exit(const vrd_ir_block *ir) {
         case VRD_IR_GFX_CMD:
         case VRD_IR_GRAPHICS_EXIT:
         case VRD_IR_HALT:
-            return true;
+            return false;
         default:
             break;
         }
     }
-    return false;
+    return true;
 }
 
 static unsigned count_distinct_gprs(const vrd_ir_block *ir) {
@@ -199,20 +213,46 @@ static void emit_flush_pinned_written(x64_buf *b, const x64_ra *ra, const vrd_ir
     }
 }
 
-/* On exit from a zero-spill self-loop, settle cycles & retired in one shot from [RSP+40]. */
-static void emit_settle_loop_stats(x64_buf *b) {
-    x64_load32(b, X64_RAX, X64_RSP, 40);
-    x64_load32(b, X64_RDX, X64_RBP, off_cpu(offsetof(vrd_cpu, cycles_left)));
-    x64_sub_rr32(b, X64_RAX, X64_RDX); /* EAX = cycles elapsed across all loop iterations */
-    x64_mov_rr32(b, X64_RAX, X64_RAX); /* zero-extend to RAX */
-    /* cpu->cycles += rax; cpu->retired += rax; cpu->block_execs++ */
-    x64_rex(b, true, X64_RAX, 0, X64_RBP);
-    x64_b(b, 0x01u);
-    x64_modrm_disp(b, X64_RAX, X64_RBP, off_cpu(offsetof(vrd_cpu, cycles)));
-    x64_rex(b, true, X64_RAX, 0, X64_RBP);
-    x64_b(b, 0x01u);
-    x64_modrm_disp(b, X64_RAX, X64_RBP, off_cpu(offsetof(vrd_cpu, retired)));
-    x64_add_mem64_imm(b, X64_RBP, off_cpu(offsetof(vrd_cpu, block_execs)), 1);
+/* Account for completed iterations before leaving the loop or calling out. */
+static void emit_settle_loop_stats(x64_buf *b, unsigned guest_cycles, int budget_reg) {
+    const int32_t cycles_left_off = off_cpu(offsetof(vrd_cpu, cycles_left));
+    x64_load32(b, X64_RAX, X64_RBP, cycles_left_off);
+    x64_sub_rr32(b, X64_RAX, budget_reg);
+    x64_store32(b, X64_RBP, cycles_left_off, budget_reg);
+    x64_add_mem64_reg(b, X64_RBP, off_cpu(offsetof(vrd_cpu, cycles)), X64_RAX);
+    x64_add_mem64_reg(b, X64_RBP, off_cpu(offsetof(vrd_cpu, retired)), X64_RAX);
+    if ((guest_cycles & (guest_cycles - 1u)) == 0u) {
+        uint8_t shift = 0u;
+        for (unsigned cycles = guest_cycles; cycles > 1u; cycles >>= 1u)
+            ++shift;
+        if (shift)
+            x64_shr_ri32(b, X64_RAX, shift);
+    } else {
+        x64_xor_rr32(b, X64_RDX, X64_RDX);
+        x64_mov_ri32(b, X64_RCX, guest_cycles);
+        x64_div_edx_eax32(b, X64_RCX);
+    }
+    x64_add_mem64_reg(b, X64_RBP, off_cpu(offsetof(vrd_cpu, branches)), X64_RAX);
+    x64_add_mem64_reg(b, X64_RBP, off_cpu(offsetof(vrd_cpu, block_execs)), X64_RAX);
+}
+
+static void emit_leave_loop(x64_buf *b, const x64_ra *ra, const vrd_ir_block *ir, int budget_reg) {
+    emit_settle_loop_stats(b, ir->guest_cycles, budget_reg);
+    emit_flush_pinned_written(b, ra, ir);
+    if (budget_reg == X64_RBX)
+        x64_load64(b, X64_RBX, X64_RBP, off_cpu(offsetof(vrd_cpu, vram)));
+}
+
+static void emit_memory_loop_checkpoint(x64_buf *b, unsigned guest_cycles, int budget_reg,
+                                        bool has_value) {
+    /* Memory helpers have at most four arguments, leaving these slots free. */
+    x64_store32(b, X64_RSP, 32, X64_RDX);
+    if (has_value)
+        x64_store32(b, X64_RSP, 36, X64_RAX);
+    emit_settle_loop_stats(b, guest_cycles, budget_reg);
+    x64_load32(b, X64_RDX, X64_RSP, 32);
+    if (has_value)
+        x64_load32(b, X64_RAX, X64_RSP, 36);
 }
 
 bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk) {
@@ -238,28 +278,28 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
     blk->body = x64_cur(&b);
 
     /* Decide if we can run this self-loop 100% register-resident with ZERO spills! */
-    const unsigned distinct_gprs = count_distinct_gprs(ir);
-    const unsigned needed_temps  = count_needed_temps(ir);
+    bool has_vram = false;
     const bool zero_spill_loop = ir->has_self_loop &&
                                  ir->guest_cycles == ir->guest_insns &&
-                                 (distinct_gprs + needed_temps) <= X64_POOL_SIZE &&
-                                 !block_has_helpers_or_early_exit(ir);
+                                 block_can_pin_loop(ir, &has_vram) &&
+                                 count_distinct_gprs(ir) + count_needed_temps(ir) <=
+                                     X64_POOL_SIZE - (has_vram ? 1u : 0u);
+    const int budget_reg = has_vram ? X64_R15 : X64_RBX;
 
-    if (zero_spill_loop) {
-        x64_ra_preload_loop(&ra, &b, ir, distinct_gprs);
-        /* Snapshot entry cycles_left in [RSP+40] so loop body skips 4 memory RMWs/iter! */
-        x64_load32(&b, X64_RAX, X64_RBP, off_cpu(offsetof(vrd_cpu, cycles_left)));
-        x64_store32(&b, X64_RSP, 40, X64_RAX);
-    }
-
-    size_t loop_head_pos = b.pos;
-
-    /* Budget down-counter check on entry / loop back-edge */
+    /* Chained entry can arrive with an exhausted budget. */
     x64_cmp_mem32_imm0(&b, X64_RBP, off_cpu(offsetof(vrd_cpu, cycles_left)));
     size_t jle_budget = x64_jcc_rel32(&b, X64_CC_LE, 0);
 
-    /* Record current block range for self-modifying store detection (only if block has stores) */
-    x64_store32_imm(&b, X64_RBP, off_cpu(offsetof(vrd_cpu, current_block_id)), blk->id);
+    if (zero_spill_loop) {
+        x64_ra_preload_loop(&ra, &b, ir, budget_reg);
+        x64_load32(&b, budget_reg, X64_RBP, off_cpu(offsetof(vrd_cpu, cycles_left)));
+    }
+    if (!zero_spill_loop || has_vram) {
+        /* A helper may invalidate the active block while it runs. */
+        x64_store32_imm(&b, X64_RBP, off_cpu(offsetof(vrd_cpu, current_block_id)), blk->id);
+    }
+    const size_t loop_head_pos = b.pos;
+    size_t jmp_loop_budget = 0u;
 
     /* ---- 3. Lower IR Ops ---- */
     for (uint32_t i = 0u; i < ir->op_count; ++i) {
@@ -493,8 +533,6 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
                 x64_mov_rr32(&b, X64_RDX, hb);
             if (n->aux > 1u)
                 x64_and_ri32(&b, X64_RDX, ~(uint32_t)(n->aux - 1u));
-            /* Prepare caller-saved slots BEFORE branching so both paths share identical RA state! */
-            x64_ra_prepare_call(&ra, &b, false);
             x64_cmp_rm32(&b, X64_RDX, X64_RBP, off_cpu(offsetof(vrd_cpu, vram_fast_limit)));
             size_t jae_slow = x64_jcc_rel32(&b, X64_CC_AE, 0);
 
@@ -513,6 +551,10 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
 
             /* Slow path: ROM / MMIO */
             x64_patch_rel32(&b, jae_slow, b.pos);
+            x64_ra cold = ra;
+            x64_ra_prepare_call(&cold, &b, false);
+            if (zero_spill_loop)
+                emit_memory_loop_checkpoint(&b, ir->guest_cycles, budget_reg, false);
             /* Move args: ARG0=RBP, ARG1=RDX(addr), ARG2=width */
 #ifdef _WIN32
             x64_mov_rr64(&b, X64_ARG0, X64_RBP);
@@ -524,6 +566,9 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
             x64_mov_ri32(&b, X64_ARG2, n->aux);
 #endif
             emit_call_helper(&b, VRD_H_READ_MEM_SLOW);
+            if (zero_spill_loop)
+                x64_load32(&b, budget_reg, X64_RBP, off_cpu(offsetof(vrd_cpu, cycles_left)));
+            x64_ra_restore_call(&ra, &b);
 
             x64_patch_rel32(&b, jmp_done, b.pos);
             int hd = x64_ra_write(&ra, &b, n->dst, VRD_REG_NONE, VRD_REG_NONE);
@@ -540,9 +585,6 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
             if (n->aux > 1u)
                 x64_and_ri32(&b, X64_RDX, ~(uint32_t)(n->aux - 1u));
             x64_mov_rr32(&b, X64_RAX, hv);
-            /* Flush dirty GPRs + caller-saved BEFORE branching so SMC self-hit can exit cleanly! */
-            x64_ra_prepare_call(&ra, &b, true);
-
             x64_cmp_rm32(&b, X64_RDX, X64_RBP, off_cpu(offsetof(vrd_cpu, vram_fast_limit)));
             size_t jae_slow = x64_jcc_rel32(&b, X64_CC_AE, 0);
 
@@ -566,6 +608,8 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
             size_t je_no_smc = x64_jcc_rel32(&b, X64_CC_E, 0);
 
             /* Invalidate translated code that overlaps the committed store. */
+            x64_ra cold = ra;
+            x64_ra_prepare_call(&cold, &b, true);
 #ifdef _WIN32
             x64_mov_rr64(&b, X64_ARG0, X64_RBP);
             /* X64_ARG1 is already X64_RDX! */
@@ -576,10 +620,14 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
             x64_mov_ri32(&b, X64_ARG2, n->aux);
 #endif
             emit_call_helper(&b, VRD_H_SMC_WRITE);
-            size_t jmp_done = x64_jmp_rel32(&b, 0);
+            size_t jmp_restore = x64_jmp_rel32(&b, 0);
 
             /* Slow path: MMIO write (addr in RDX, val in RAX) */
             x64_patch_rel32(&b, jae_slow, b.pos);
+            cold = ra;
+            x64_ra_prepare_call(&cold, &b, true);
+            if (zero_spill_loop)
+                emit_memory_loop_checkpoint(&b, ir->guest_cycles, budget_reg, true);
 #ifdef _WIN32
             x64_mov_rr32(&b, X64_ARG3, X64_RAX);
             x64_mov_rr64(&b, X64_ARG0, X64_RBP);
@@ -591,9 +639,12 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
             x64_mov_ri32(&b, X64_ARG2, n->aux);
 #endif
             emit_call_helper(&b, VRD_H_WRITE_MEM_SLOW);
+            if (zero_spill_loop)
+                x64_load32(&b, budget_reg, X64_RBP, off_cpu(offsetof(vrd_cpu, cycles_left)));
 
+            x64_patch_rel32(&b, jmp_restore, b.pos);
+            x64_ra_restore_call(&ra, &b);
             x64_patch_rel32(&b, je_no_smc, b.pos);
-            x64_patch_rel32(&b, jmp_done, b.pos);
             break;
         }
         case VRD_IR_STORE_YUV: {
@@ -627,6 +678,8 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
         case VRD_IR_SMC_CHECK: {
             x64_cmp_mem32_imm0(&b, X64_RBP, off_cpu(offsetof(vrd_cpu, active_block_invalidated)));
             size_t jz_valid = x64_jcc_rel32(&b, X64_CC_E, 0);
+            if (zero_spill_loop)
+                emit_settle_loop_stats(&b, ir->guest_cycles, budget_reg);
             x64_ra cold = ra;
             x64_ra_flush_gprs(&cold, &b, false);
             emit_account(&b, n->aux, n->aux);
@@ -690,7 +743,7 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
         case VRD_IR_READ_SPEC: {
             if (inline_special_read(n->imm)) {
                 const int hd = x64_ra_write(&ra, &b, n->dst, VRD_REG_NONE, VRD_REG_NONE);
-                emit_special_read(&b, n->imm, hd);
+                emit_special_read(&b, n->imm, hd, zero_spill_loop ? budget_reg : -1);
                 break;
             }
             x64_ra_prepare_call(&ra, &b, false);
@@ -877,9 +930,10 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
                         0x80000000u | (blk->id << 2u) | 0u);
         x64_jmp_abs_ptr(&b, jit->epilogue_code);
     } else if (ir->term == VRD_TERM_JUMP_DIRECT) {
-        if (zero_spill_loop && ir->target_pc == ir->start_pc) {
-            x64_sub_mem32_imm(&b, X64_RBP, off_cpu(offsetof(vrd_cpu, cycles_left)), (int32_t)ir->guest_cycles);
-            x64_jmp_rel32(&b, (int32_t)((intptr_t)loop_head_pos - (intptr_t)(b.pos + 5u)));
+        if (zero_spill_loop) {
+            x64_sub_ri32(&b, budget_reg, ir->guest_cycles);
+            x64_patch_rel32(&b, x64_jcc_rel32(&b, X64_CC_G, 0), loop_head_pos);
+            jmp_loop_budget = x64_jmp_rel32(&b, 0);
         } else {
             emit_account_block(&b, ir);
             x64_add_mem64_imm(&b, X64_RBP, off_cpu(offsetof(vrd_cpu, branches)), 1);
@@ -897,20 +951,19 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
             x64_jmp_abs_ptr(&b, jit->epilogue_code);
         }
     } else if (ir->term == VRD_TERM_BRANCH_COND) {
-        /* Read captured condition BEFORE flushing (flush may clobber non-GPR temps? No, flush_gprs keeps temps) */
         int hc = x64_ra_read(&ra, &b, ir->cond_reg, VRD_REG_NONE);
-        x64_mov_rr32(&b, X64_RAX, hc);
 
-        if (zero_spill_loop && ir->target_pc == ir->start_pc) {
-            /* Zero-spill tight self-loop! Only 1 down-counter sub + jcc back to loop_head! */
-            x64_sub_mem32_imm(&b, X64_RBP, off_cpu(offsetof(vrd_cpu, cycles_left)), (int32_t)ir->guest_cycles);
-            x64_test_rr32(&b, X64_RAX, X64_RAX);
-            size_t jcc_loop = x64_jcc_rel32(&b, branch_op_to_cc(ir->branch_op), 0);
-            x64_patch_rel32(&b, jcc_loop, loop_head_pos);
+        if (zero_spill_loop) {
+            x64_test_rr32(&b, hc, hc);
+            size_t jcc_fallthrough = x64_jcc_rel32(&b, branch_op_to_cc(ir->branch_op) ^ 1, 0);
+            x64_sub_ri32(&b, budget_reg, ir->guest_cycles);
+            x64_patch_rel32(&b, x64_jcc_rel32(&b, X64_CC_G, 0), loop_head_pos);
+            jmp_loop_budget = x64_jmp_rel32(&b, 0);
 
             /* Fallthrough exits loop -> settle stats & flush all modified loop GPRs */
-            emit_settle_loop_stats(&b);
-            emit_flush_pinned_written(&b, &ra, ir);
+            x64_patch_rel32(&b, jcc_fallthrough, b.pos);
+            x64_sub_ri32(&b, budget_reg, ir->guest_cycles);
+            emit_leave_loop(&b, &ra, ir, budget_reg);
             blk->exits[1].target_pc  = ir->fallthrough_pc;
             blk->exits[1].valid      = true;
             blk->exits[1].patch_addr = x64_cur(&b);
@@ -926,7 +979,7 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
             emit_account_block(&b, ir);
             x64_add_mem64_imm(&b, X64_RBP, off_cpu(offsetof(vrd_cpu, branches)), 1);
             x64_ra_flush_gprs(&ra, &b, false);
-            x64_test_rr32(&b, X64_RAX, X64_RAX);
+            x64_test_rr32(&b, hc, hc);
             size_t jcc_taken = x64_jcc_rel32(&b, branch_op_to_cc(ir->branch_op), 0);
 
             /* Exit 1: fallthrough (patchable JMP rel32) */
@@ -972,11 +1025,11 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
     }
 
     /* ---- 5. Budget-Exhausted Cold Exit ---- */
-    x64_patch_rel32(&b, jle_budget, b.pos);
     if (zero_spill_loop) {
-        emit_settle_loop_stats(&b);
-        emit_flush_pinned_written(&b, &ra, ir);
+        x64_patch_rel32(&b, jmp_loop_budget, b.pos);
+        emit_leave_loop(&b, &ra, ir, budget_reg);
     }
+    x64_patch_rel32(&b, jle_budget, b.pos);
     x64_store32_imm(&b, X64_RBP, off_cpu(offsetof(vrd_cpu, pc)), ir->start_pc);
     x64_store32_imm(&b, X64_RBP, off_cpu(offsetof(vrd_cpu, exit_reason)), VRD_EXIT_BUDGET);
     x64_jmp_abs_ptr(&b, jit->epilogue_code);

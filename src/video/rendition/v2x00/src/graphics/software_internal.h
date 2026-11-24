@@ -5,6 +5,10 @@
 #define RDV_SOFTWARE_INTERNAL_H
 #include "rdv2x/software_graphics.h"
 #include "software_perspective.h"
+#include <string.h>
+#if defined(__x86_64__) || defined(_M_X64)
+#include <emmintrin.h>
+#endif
 
 /* Internal comparison mode outside the guest's three-bit ZBufMode field. */
 enum { RDV_Z_LEQUAL_PLUS_ONE = 8 };
@@ -26,7 +30,53 @@ typedef struct rdv_span_args {
     int64_t dcr, dca, dcg, dcb, dcf;
 } rdv_span_args;
 rdv_result rdv_software_pixel_span_fast(rdv_software_graphics *, rdv_span_args *);
+bool rdv_software_pixel_flat_span(rdv_software_graphics *, unsigned x, unsigned y,
+                                  unsigned count, uint32_t color);
 uint32_t rdv_software_foreground(const rdv_software_graphics *, uint32_t);
 rdv_result rdv_software_triangle_tick(rdv_software_graphics *);
 rdv_result rdv_software_triangle_burst(rdv_software_graphics *, unsigned max_pixels);
+
+/* Store a packed big-endian pixel across a contiguous, prevalidated range. */
+static inline void rdv_software_solid_span(uint8_t *dst, unsigned bpp, unsigned count,
+                                           uint32_t pixel) {
+    if (bpp == 1u) {
+        memset(dst, (uint8_t)pixel, count);
+        return;
+    }
+    uint64_t pattern;
+    if (bpp == 2u) {
+        const uint8_t bytes[] = {(uint8_t)(pixel >> 8u), (uint8_t)pixel};
+        if (bytes[0] == bytes[1]) {
+            memset(dst, bytes[0], (size_t)count * 2u);
+            return;
+        }
+        uint16_t native;
+        memcpy(&native, bytes, sizeof(native));
+        pattern = UINT64_C(0x0001000100010001) * native;
+    } else {
+        const uint8_t bytes[] = {(uint8_t)(pixel >> 24u), (uint8_t)(pixel >> 16u),
+                                 (uint8_t)(pixel >> 8u), (uint8_t)pixel};
+        uint32_t native;
+        memcpy(&native, bytes, sizeof(native));
+        pattern = UINT64_C(0x0000000100000001) * native;
+    }
+    size_t bytes_left = (size_t)count * bpp;
+#if defined(__x86_64__) || defined(_M_X64)
+    if (bytes_left >= 16u) {
+        const __m128i lanes = _mm_set1_epi64x((int64_t)pattern);
+        do {
+            _mm_storeu_si128((__m128i *)(void *)dst, lanes);
+            dst += 16u;
+            bytes_left -= 16u;
+        } while (bytes_left >= 16u);
+    }
+#endif
+    while (bytes_left >= sizeof(pattern)) {
+        memcpy(dst, &pattern, sizeof(pattern));
+        dst += sizeof(pattern);
+        bytes_left -= sizeof(pattern);
+    }
+    if (bytes_left)
+        memcpy(dst, &pattern, bytes_left);
+}
 #endif
