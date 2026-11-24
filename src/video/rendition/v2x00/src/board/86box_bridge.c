@@ -510,7 +510,8 @@ static void rdv86_update_irq(rdv86 *d) {
 /* RDV-EVID-216: host frames are progressive UYVY. Field order and base
  * selection belong to the VIn engine, independent of the output CRTC. */
 static double rdv86_video_input_period(const rdv86 *d) {
-    return d->video_input_pal ? 20000.0 : 1000000.0 * 1001.0 / 60000.0;
+    const bool pal = d->vpx_present ? rdv_vpx3225d_50hz(&d->vpx) : d->video_input_pal;
+    return pal ? 20000.0 : 1000000.0 * 1001.0 / 60000.0;
 }
 
 #ifdef RDV2X_HOST_VIDEO
@@ -530,9 +531,11 @@ static unsigned rdv86_vpx_lines(rdv86 *d, bool odd, const uint8_t *frame,
     for (unsigned y = 0; y < vbi_rows; ++y)
         lines[y] = (rdv_video_input_line){NULL, 0, blanked};
     const unsigned limit = vbi_rows + field_rows;
-    for (unsigned w = 0; w < 2u; ++w) {
+    const unsigned first_window = d->vpx.window[1].first_line < d->vpx.window[0].first_line ? 1u : 0u;
+    for (unsigned i = 0; i < 2u; ++i) {
+        const unsigned w = first_window ^ i;
         const rdv_vpx_window *window = &d->vpx.window[w];
-        if (!window->width || (window->disabled_fields & (odd ? 1u : 2u)))
+        if (!rdv_vpx3225d_window_active(&d->vpx, w, odd))
             continue;
         /* The digital source starts at the first active line. A programmed
          * window can omit lines or decimate them, but cannot read analog VBI. */
@@ -546,7 +549,7 @@ static unsigned rdv86_vpx_lines(rdv86 *d, bool odd, const uint8_t *frame,
         for (unsigned y = 0; y < output_rows && count < limit; ++y) {
             const unsigned src_y = first + y * input_rows / output_rows;
             const uint8_t *src = frame + (2u * src_y + (unsigned)odd) * src_stride;
-            rdv_vpx3225d_row(&d->vpx, window, src, RDV_VIDEO_INPUT_WIDTH, dst);
+            rdv_vpx3225d_row(&d->vpx, w, src, RDV_VIDEO_INPUT_WIDTH, dst);
             lines[count++] = (rdv_video_input_line){dst, bytes, false};
             dst += bytes;
         }
@@ -558,21 +561,26 @@ static unsigned rdv86_vpx_lines(rdv86 *d, bool odd, const uint8_t *frame,
 static void rdv86_video_input_poll(void *opaque) {
     rdv86 *d = opaque;
     const bool odd = d->video_input_odd;
-    bool signal = false;
-#ifdef RDV2X_HOST_VIDEO
     const bool capture = (d->board.native[0xd7u] & 0xc0u) &&
                          (!d->vpx_present || rdv_vpx3225d_output(&d->vpx));
+    bool signal = false;
+#ifdef RDV2X_HOST_VIDEO
     const uint8_t *frame = NULL;
     if (d->video_input) {
-        if (capture)
+        if (capture && (!d->vpx_present || !rdv_vpx3225d_scanning(&d->vpx)))
             frame = rdv_host_video_frame(d->video_input, odd);
         signal = frame != NULL || (d->vpx_present && rdv_host_video_has_signal(d->video_input));
     }
 #endif
     if (d->vpx_present)
         rdv_vpx3225d_field(&d->vpx, signal, d->video_input_pal, odd);
+    if (capture && d->vpx_present && rdv_vpx3225d_scanning(&d->vpx)) {
+        /* Scan mode keeps sync running while suppressing the picture. */
+        rdv_board_video_input_field(&d->board, odd, NULL, 0);
+        rdv86_update_irq(d);
+    }
 #ifdef RDV2X_HOST_VIDEO
-    if (frame) {
+    else if (frame && (!d->vpx_present || d->vpx.signal)) {
         const unsigned height = d->video_input_pal ? RDV_VIDEO_INPUT_PAL_HEIGHT : RDV_VIDEO_INPUT_NTSC_HEIGHT;
         const unsigned stride = RDV_VIDEO_INPUT_WIDTH * 2u;
         rdv_video_input_line lines[RDV86_VPX_MAX_FIELD_LINES];
@@ -2135,7 +2143,7 @@ static const device_config_t rdv86_v2200_config[] = {
      .type = CONFIG_BINARY,
      .default_int = 1},
     {.name = "vin_vpx",
-     .description = "Genoa V-Raptor VPX 3225D capture decoder",
+     .description = "Enable VPX 3225D video pixel decoder",
      .type = CONFIG_BINARY,
      .default_int = 0},
 #ifdef RDV2X_HOST_VIDEO

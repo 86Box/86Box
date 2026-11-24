@@ -28,21 +28,28 @@ The guest must enable VIn and configure its field buffers. Capture writes
 to VRAM and signals the guest driver. The guest controls the use of the
 captured image, including any YUV-to-RGB conversion or overlay.
 
-## Genoa V-Raptor
+## VPX 3225D video pixel decoder
 
-Enable **Genoa V-Raptor VPX 3225D capture decoder** in the same device
-configuration before installing and using the original Genoa V-CAM 2.1 driver
-in Windows 95. Choose the same field rate in 86Box and the guest's capture
-settings. A local file starts advancing when the guest enables capture.
+Select **Enable VPX 3225D video pixel decoder** in the same device
+configuration for guests whose capture driver uses this chip. Choose the same
+field rate in 86Box and the guest's capture settings. A local file starts
+advancing when the guest enables capture.
 
 The VPX sits at address `0x43` on the V2200 CRTCCtl GPIO bus alongside
 monitor DDC. It exposes the Micronas part ID, direct and fast-processor
-registers, source lock, output enable and frame-boundary window latches.
-The decoded input path applies the window and byte shuffler before passing
-active field data to VIn (RDV-EVID-217). Its scaling uses nearest samples.
-The VBI window reserves scanline positions when enabled. Analog decoding,
-VBI payloads and slicing, VPX picture adjustments, and pin-level timing are
-outside this model.
+registers, source lock, standard selection status and output enable
+(RDV-EVID-217). Scan mode keeps field sync running with the picture disabled.
+The per-window controls latch at a frame boundary. The decoder applies
+cropping, vertical line dropping, horizontal resampling, temporal decimation,
+brightness, contrast and chroma ordering before passing active samples to VIn.
+Embedded-sync formats reserve their control codes in the picture payload
+(RDV-EVID-218).
+
+The input is already decoded YCbCr. Horizontal scaling uses two-tap
+interpolation and luma noise shaping uses a deterministic accumulator.
+VBI windows reserve scanline positions. Analog demodulation, actual VBI
+payloads and slicing, the original FIR coefficients, and pin-level bus timing
+remain outside this model.
 
 ## Guest registers
 
