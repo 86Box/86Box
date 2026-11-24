@@ -2,6 +2,9 @@
 #define QT_SETTINGSDISPLAY_HPP
 
 #include <QWidget>
+#ifdef RDV2X_HOST_VIDEO
+#    include <QVariant>
+#endif
 
 #define VIDEOCARD_MAX 2
 
@@ -10,6 +13,7 @@ class SettingsDisplay;
 }
 
 class SettingsCompleter;
+struct _device_;
 
 class SettingsDisplay : public QWidget {
     Q_OBJECT
@@ -71,6 +75,16 @@ private:
     bool                 fillingVideo             = false;
 
     QString previousEDIDPath;
+
+    void configureVideoDevice(const _device_ *device, int slot, int instance);
+#ifdef RDV2X_HOST_VIDEO
+    struct VideoInputSettings {
+        QVariantMap original;
+        QVariantMap staged;
+    };
+    VideoInputSettings videoInput[VIDEOCARD_MAX];
+    void saveVideoInput(bool live);
+#endif
 
     void updateDisplay();
 

@@ -594,13 +594,49 @@ static void rdv86_video_input_poll(void *opaque) {
 static void rdv86_video_input_sync(rdv86 *d) {
     if (!d->video_input_timer_registered)
         return;
-    if (!d->vpx_present && !(d->board.native[0xd7u] & 0xc0u)) {
+    bool capture = false;
+#ifdef RDV2X_HOST_VIDEO
+    capture = d->video_input && (d->board.native[0xd7u] & 0xc0u);
+#endif
+    if (!d->vpx_present && !capture) {
         timer_disable(&d->video_input_timer);
         d->video_input_odd = false;
     } else if (!timer_is_enabled(&d->video_input_timer)) {
         timer_on_auto(&d->video_input_timer, rdv86_video_input_period(d));
     }
 }
+
+#ifdef RDV2X_HOST_VIDEO
+static void rdv86_video_input_select(rdv86 *d, int mode, const char *source, const char *ffmpeg, bool pal) {
+    if (d->video_input_timer_registered)
+        timer_disable(&d->video_input_timer);
+    rdv_host_video_close(d->video_input);
+    d->video_input = NULL;
+    d->video_input_odd = false;
+    d->video_input_pal = pal;
+    d->vpx.signal = false;
+    d->vpx.pal = pal;
+
+    if (mode == 1 || mode == 2)
+        d->video_input = rdv_host_video_open(ffmpeg, source, mode == 2, pal);
+    if (d->video_input && d->vpx_present && !d->vpx_field_pixels) {
+        d->vpx_field_pixels = malloc(RDV_VPX3225D_MAX_WIDTH * RDV_VIDEO_INPUT_PAL_HEIGHT);
+        if (!d->vpx_field_pixels)
+            fatal("V2200: could not allocate VPX field buffer\n");
+    }
+    if (!d->video_input_timer_registered && (d->vpx_present || d->video_input)) {
+        timer_add(&d->video_input_timer, rdv86_video_input_poll, d, 0);
+        d->video_input_timer_registered = true;
+    }
+    rdv86_video_input_sync(d);
+}
+
+void rdv86_video_input_apply(int instance, int mode, const char *source, const char *ffmpeg, bool pal) {
+    rdv86 *d = device_get_priv_inst(&verite_v2200_research_device, instance);
+    if (d)
+        rdv86_video_input_select(d, mode, source, ffmpeg, pal);
+}
+#endif
 
 static void rdv86_schedule_engine(rdv86 *d, bool active) {
     d->engine_timer_us = active ? d->engine_active_us : RDV86_IDLE_QUANTUM_US;
@@ -1966,27 +2002,17 @@ static void *rdv86_init(const device_t *info) {
     d->engine_timer_registered = true;
     timer_add(&d->native_timer, rdv86_native_poll, d, 0);
     d->native_timer_registered = true;
-    bool input_clock = d->vpx_present;
 #ifdef RDV2X_HOST_VIDEO
-    const int video_source_mode = device_get_config_int("vin_source_mode");
-    d->video_input_pal = device_get_config_int("vin_standard") == 1;
-    if (video_source_mode == 1 || video_source_mode == 2) {
-        d->video_input = rdv_host_video_open(device_get_config_string("vin_ffmpeg"),
-                                             device_get_config_string(video_source_mode == 1 ? "vin_file" : "vin_url"),
-                                             video_source_mode == 2, d->video_input_pal);
-        input_clock = input_clock || d->video_input;
-        if (d->video_input && d->vpx_present) {
-            d->vpx_field_pixels = malloc(RDV_VPX3225D_MAX_WIDTH * RDV_VIDEO_INPUT_PAL_HEIGHT);
-            if (!d->vpx_field_pixels)
-                fatal("V2200: could not allocate VPX field buffer\n");
-        }
-    }
-#endif
-    if (input_clock) {
+    const int mode = device_get_config_int("vin_source_mode");
+    rdv86_video_input_select(d, mode, device_get_config_string(mode == 2 ? "vin_url" : "vin_file"),
+                             device_get_config_string("vin_ffmpeg"), device_get_config_int("vin_standard") == 1);
+#else
+    if (d->vpx_present) {
         timer_add(&d->video_input_timer, rdv86_video_input_poll, d, 0);
         d->video_input_timer_registered = true;
         rdv86_video_input_sync(d);
     }
+#endif
     rdv86_schedule_engine(d, false);
     return d;
 }

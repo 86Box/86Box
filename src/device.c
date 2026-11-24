@@ -684,6 +684,16 @@ device_get_priv(const device_t *dev)
     return (NULL);
 }
 
+void *
+device_get_priv_inst(const device_t *dev, int inst)
+{
+    for (uint16_t c = 0; c < DEVICE_MAX; c++) {
+        if (devices[c] == dev && device_state[c].inst == inst)
+            return device_priv[c];
+    }
+    return NULL;
+}
+
 int
 device_available(const device_t *dev)
 {

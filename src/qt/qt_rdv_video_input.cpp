@@ -81,6 +81,8 @@ protected:
                          QStringLiteral("-protocol_whitelist"), protocols};
         if (network)
             args << QStringLiteral("-rw_timeout") << QStringLiteral("3000000");
+        else
+            args << QStringLiteral("-stream_loop") << QStringLiteral("-1");
         args << QStringLiteral("-i") << input << QStringLiteral("-map") << QStringLiteral("0:v:0")
              << QStringLiteral("-an") << QStringLiteral("-sn") << QStringLiteral("-dn")
              << QStringLiteral("-vf") << filter << QStringLiteral("-pix_fmt") << QStringLiteral("uyvy422")

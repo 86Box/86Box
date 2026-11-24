@@ -23,6 +23,8 @@
 
 extern "C" {
 #include <86box/86box.h>
+#include <86box/ini.h>
+#include <86box/config.h>
 #include <86box/device.h>
 #include <86box/machine.h>
 #include <86box/video.h>
@@ -42,6 +44,9 @@ extern "C" {
 #include "qt_util.hpp"
 #include "qt_defs.hpp"
 #include "qt_settingsinput.hpp"
+#ifdef RDV2X_HOST_VIDEO
+#    include "../video/rendition/v2x00/src/video_input/host_video.h"
+#endif
 
 SettingsDisplay::SettingsDisplay(QWidget *parent)
     : QWidget(parent)
@@ -149,8 +154,15 @@ SettingsDisplay::changed()
 
     soft_changed |= (invert_display                 != (ui->checkBoxInverted->isChecked() ? 1 : 0));
 
-    return has_changed ? (SETTINGS_CHANGED | SETTINGS_REQUIRE_HARD_RESET) :
-                         (soft_changed ? SETTINGS_CHANGED : 0);
+    int changed = has_changed ? (SETTINGS_CHANGED | SETTINGS_REQUIRE_HARD_RESET) :
+                                (soft_changed ? SETTINGS_CHANGED : 0);
+#ifdef RDV2X_HOST_VIDEO
+    for (const auto &input : videoInput) {
+        if (input.staged != input.original)
+            changed |= SETTINGS_VIDEO_INPUT_CHANGED;
+    }
+#endif
+    return changed;
 }
 
 void
@@ -165,6 +177,10 @@ SettingsDisplay::save(int soft)
     vid_cga_contrast = ui->checkBoxContrast->isChecked() ? 1 : 0;
 
     invert_display = ui->checkBoxInverted->isChecked() ? 1 : 0;
+
+#ifdef RDV2X_HOST_VIDEO
+    saveVideoInput(soft != 0);
+#endif
 
     if (soft)
         goto end;
@@ -255,15 +271,71 @@ SettingsDisplay::onCurrentMachineChanged(int machineId)
 }
 
 void
+SettingsDisplay::configureVideoDevice(const _device_ *device, int slot, int instance)
+{
+#ifdef RDV2X_HOST_VIDEO
+    if (device == &verite_v2200_research_device) {
+        auto &input = videoInput[slot];
+        if (input.original.isEmpty()) {
+            device_context_t context;
+            device_set_context(&context, device, instance);
+            for (const auto *name : { "vin_source_mode", "vin_standard" })
+                input.original.insert(QLatin1String(name), config_get_int(context.name, name, 0));
+            for (const auto *name : { "vin_file", "vin_url", "vin_ffmpeg" })
+                input.original.insert(QLatin1String(name), QString::fromUtf8(config_get_string(context.name, name, nullptr)));
+            input.staged = input.original;
+        }
+        gfxcard_cfg_changed[slot] |= DeviceConfig::ConfigureDevice(device, instance, Settings::settings, &input.staged);
+        return;
+    }
+#endif
+    gfxcard_cfg_changed[slot] |= DeviceConfig::ConfigureDevice(device, instance);
+}
+
+#ifdef RDV2X_HOST_VIDEO
+void
+SettingsDisplay::saveVideoInput(bool live)
+{
+    for (int slot = 0; slot < VIDEOCARD_MAX; ++slot) {
+        const auto &input = videoInput[slot];
+        if (input.staged == input.original)
+            continue;
+
+        device_context_t context;
+        device_set_context(&context, &verite_v2200_research_device, slot + 1);
+        for (const auto *name : { "vin_source_mode", "vin_standard" })
+            config_set_int(context.name, name, input.staged.value(QLatin1String(name)).toInt());
+        for (const auto *name : { "vin_file", "vin_url", "vin_ffmpeg" })
+            config_set_string(context.name, name, input.staged.value(QLatin1String(name)).toString().toUtf8().constData());
+
+        const int mode = input.staged.value(QStringLiteral("vin_source_mode")).toInt();
+        const auto sourceKey = QLatin1String(mode == 2 ? "vin_url" : "vin_file");
+        const auto ffmpegKey = QStringLiteral("vin_ffmpeg");
+        const auto standardKey = QStringLiteral("vin_standard");
+        const bool modeChanged = input.original.value(QStringLiteral("vin_source_mode")).toInt() != mode;
+        const bool standardChanged = input.original.value(standardKey) != input.staged.value(standardKey);
+        const bool sourceChanged = input.original.value(sourceKey) != input.staged.value(sourceKey) ||
+                                   input.original.value(ffmpegKey) != input.staged.value(ffmpegKey);
+        if (live && (modeChanged || standardChanged || (mode != 0 && sourceChanged))) {
+            // MainWindow parks the CPU for the lifetime of the settings dialog.
+            rdv86_video_input_apply(slot + 1, mode, input.staged.value(sourceKey).toString().toUtf8().constData(),
+                                   input.staged.value(ffmpegKey).toString().toUtf8().constData(),
+                                   input.staged.value(standardKey).toInt() == 1);
+        }
+    }
+}
+#endif
+
+void
 SettingsDisplay::on_pushButtonConfigureVideo_clicked()
 {
     int   videoCard = ui->comboBoxVideo->currentData().toInt();
     auto *device    = video_card_getdevice(videoCard);
     if (videoCard == VID_INTERNAL) {
         device = machine_get_vid_device(machineId);
-        gfxcard_cfg_changed[0] |= DeviceConfig::ConfigureDevice(device);
+        configureVideoDevice(device, 0, 0);
     } else
-        gfxcard_cfg_changed[0] |= DeviceConfig::ConfigureDevice(device, 1);
+        configureVideoDevice(device, 0, 1);
 }
 
 void
@@ -479,7 +551,7 @@ void
 SettingsDisplay::on_pushButtonConfigureVideoSecondary_clicked()
 {
     auto *device = video_card_getdevice(ui->comboBoxVideoSecondary->currentData().toInt());
-    gfxcard_cfg_changed[1] |= DeviceConfig::ConfigureDevice(device, 2);
+    configureVideoDevice(device, 1, 2);
 }
 
 void

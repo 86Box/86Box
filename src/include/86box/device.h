@@ -238,6 +238,7 @@ extern void  device_close_by_flags_inst(uint32_t match_flags, int inst);
 extern void  device_reset_all(uint32_t match_flags);
 extern void *device_find_first_priv(uint32_t match_flags);
 extern void *device_get_priv(const device_t *dev);
+extern void *device_get_priv_inst(const device_t *dev, int inst);
 extern int   device_available(const device_t *dev);
 extern void  device_speed_changed(void);
 extern void  device_force_redraw(void);

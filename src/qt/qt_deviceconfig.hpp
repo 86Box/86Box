@@ -2,6 +2,7 @@
 #define QT_DEVICECONFIG_HPP
 
 #include <QDialog>
+#include <QVariant>
 
 #include "qt_settings.hpp"
 #include "qt_settings_completer.hpp"
@@ -24,12 +25,14 @@ public:
     ~DeviceConfig() override;
 
     static int     ConfigureDevice(const _device_ *device, int instance = 0,
-                                   Settings *settings = qobject_cast<Settings *>(Settings::settings));
+                                   Settings *settings = qobject_cast<Settings *>(Settings::settings),
+                                   QVariantMap *stagedConfig = nullptr);
     static QString DeviceName(const _device_ *device, const char *internalName = nullptr, int bus = 0);
 
 private:
     Ui::DeviceConfig * ui;
     int                machine_cfg_changed;
+    QVariantMap       *stagedConfig = nullptr;
 
     void               ProcessConfig(void *dc, const void *c, bool is_dep);
     void               GreyOutTakenEisaSlots(class QComboBox *cbox, int instance);

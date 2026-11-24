@@ -10,8 +10,10 @@ The source supplies 640×480 NTSC at 59.94 fields/s or 640×576 PAL at
 50 fields/s, with studio-range BT.601 UYVY. FFmpeg resizes with letterboxing,
 converts to the capture format, and resamples the source's frame rate.
 The card takes alternating rows from the same decoded image as its even and
-odd fields. A local source finishes on its last frame, which also makes a
-still image repeat. Network capture uses the newest available frame, stops
+odd fields. Local videos and animated GIFs loop automatically, and a still
+image stays on screen. Changes to the source, file, URL, FFmpeg path or field
+rate take effect when the Settings dialog is accepted, without a guest reset.
+Network capture uses the newest available frame, stops
 delivering fields when the source is stale, and retries if FFmpeg exits.
 
 Network mode accepts HTTP(S), UDP, TCP, RTSP, RTMP(S), and SRT URLs supported

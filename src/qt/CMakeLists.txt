@@ -362,6 +362,7 @@ endif()
 
 if(RDV2X_FOUNDATION AND RDV2X_REGISTER_RESEARCH_CARDS)
     target_sources(ui PRIVATE qt_rdv_video_input.cpp)
+    target_compile_definitions(ui PRIVATE RDV2X_HOST_VIDEO)
     target_compile_definitions(vid PRIVATE RDV2X_HOST_VIDEO)
 endif()
 
