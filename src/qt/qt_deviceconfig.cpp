@@ -30,10 +30,10 @@
 #include <QLineEdit>
 #include <QLabel>
 #include <QDir>
+#include <QRegularExpression>
 #include <QSettings>
 #include <QSet>
 #include <QStandardItemModel>
-#include <QStringBuilder>
 #include <QCollator>
 
 extern "C" {
@@ -427,32 +427,18 @@ DeviceConfig::ProcessConfig(void *dc, const void *c, const bool is_dep)
                     fileField->setObjectName(config->name);
                     fileField->setFileName(selected);
                     fileField->setCreateFile(!!config->default_int);
-                    /* Get the actually used part of the filter */
-#if QT_VERSION < QT_VERSION_CHECK(5, 14, 0)
-                    QString filter = QString(config->file_filter).left(static_cast<int>(strcspn(config->file_filter, "|")));
-#else
-                    QString filter = QString(config->file_filter).split("|").at(0);
-#endif
-                    /* Extract the description and the extension list */
-                    QRegularExpressionMatch match       = QRegularExpression("(.+) \\((.+)\\)$").match(filter);
-                    QString                 description = match.captured(1);
-                    QString                 extensions  = match.captured(2);
-                    /* Split the extension list up and strip the filename globs */
-                    QRegularExpression re("\\*\\.(.*)");
-#if QT_VERSION < QT_VERSION_CHECK(5, 14, 0)
-                    QStringList extensionList;
-                    int         i = 0;
-                    while (extensions.section(' ', i, i) != "") {
-                        QString extension = re.match(extensions.section(' ', i, i)).captured(1);
-                        extensionList.append(extension);
-                        i++;
+                    const QString filter = QString::fromUtf8(config->file_filter).section('|', 0, 0);
+                    static const QRegularExpression extensionFilter(
+                        QStringLiteral(R"(^(.+) \((\*\.[^\s()]+(?:\s+\*\.[^\s()]+)*)\)$)"));
+                    const auto match = extensionFilter.match(filter);
+                    QString nameFilters = tr("All files") + QStringLiteral(" (*)");
+                    if (match.hasMatch()) {
+                        QStringList extensions = match.captured(2).simplified().split(' ');
+                        for (auto &extension : extensions)
+                            extension.remove(0, 2); // Strip "*." for DlgFilter.
+                        nameFilters.prepend(tr(match.captured(1).toUtf8().constData()) + util::DlgFilter(extensions));
                     }
-#else
-                    QStringList extensionList = extensions.split(" ");
-                    for (int i = 0; i < extensionList.count(); i++)
-                        extensionList[i] = re.match(extensionList[i]).captured(1);
-#endif
-                    fileField->setFilter(tr(description.toUtf8().constData()) % util::DlgFilter(extensionList) % tr("All files") % util::DlgFilter({ "*" }, true));
+                    fileField->setFilter(nameFilters);
                     this->ui->formLayout->addRow(tr(config->description).append(colon), fileField);
                     break;
                 }

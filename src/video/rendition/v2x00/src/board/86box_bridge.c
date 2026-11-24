@@ -2125,7 +2125,8 @@ static const device_config_t rdv86_v2200_config[] = {
      .description = "Video input file",
      .type = CONFIG_FNAME,
      .default_string = "",
-     .file_filter = "All files (*)"},
+     .file_filter = "Media files (*.mp4 *.mkv *.avi *.mov *.webm *.mpg *.mpeg *.m4v *.wmv *.ts "
+                    "*.gif *.png *.jpg *.jpeg *.bmp *.webp *.tif *.tiff)"},
     {.name = "vin_url",
      .description = "Video input stream URL",
      .type = CONFIG_STRING,
@@ -2134,7 +2135,11 @@ static const device_config_t rdv86_v2200_config[] = {
      .description = "FFmpeg executable (blank to use PATH)",
      .type = CONFIG_FNAME,
      .default_string = "",
+#    ifdef _WIN32
+     .file_filter = "Executables (*.exe)"},
+#    else
      .file_filter = "All files (*)"},
+#    endif
     {.name = "vin_standard",
      .description = "Video input field rate",
      .type = CONFIG_SELECTION,
