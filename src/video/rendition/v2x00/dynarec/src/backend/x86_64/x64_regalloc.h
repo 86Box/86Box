@@ -81,6 +81,20 @@ static inline int x64_ra_find(const x64_ra *ra, uint16_t vreg) {
     return -1;
 }
 
+static inline uint32_t x64_temp_bit(uint16_t vreg) {
+    return vreg >= VRD_REG_TEMP_BASE && vreg < VRD_IR_REG_LIMIT ?
+           UINT32_C(1) << (vreg - VRD_REG_TEMP_BASE) : 0u;
+}
+
+static inline void x64_ra_discard_temp(x64_ra *ra, uint16_t vreg, uint32_t live) {
+    const uint32_t bit = x64_temp_bit(vreg);
+    if (bit && !(live & bit)) {
+        const int slot = x64_ra_find(ra, vreg);
+        if (slot >= 0)
+            ra->slots[slot] = (x64_slot){.vreg = VRD_REG_NONE};
+    }
+}
+
 static inline int x64_ra_pick_victim(x64_ra *ra, uint16_t avoid1, uint16_t avoid2) {
     int best = -1;
     uint32_t oldest = 0xffffffffu;

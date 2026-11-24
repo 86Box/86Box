@@ -219,6 +219,14 @@ static inline void x64_store32_idx(x64_buf *b, int base, int idx, int src) {
     x64_modrm_sib(b, src, base, idx);
 }
 
+static inline void x64_movbe32_idx(x64_buf *b, int value, int base, int idx, bool store) {
+    x64_rex(b, false, value, idx, base);
+    x64_b(b, 0x0Fu);
+    x64_b(b, 0x38u);
+    x64_b(b, store ? 0xF1u : 0xF0u);
+    x64_modrm_sib(b, value, base, idx);
+}
+
 static inline void x64_store16_idx(x64_buf *b, int base, int idx, int src) {
     x64_b(b, 0x66u);
     x64_rex(b, false, src, idx, base);
@@ -363,17 +371,22 @@ static inline void x64_movsxd(x64_buf *b, int dst64, int src32) {
     x64_modrm_rr(b, dst64, src32);
 }
 
-static inline void x64_imul_rr64(x64_buf *b, int dst, int src) {
-    x64_rex(b, true, dst, 0, src);
+static inline void x64_imul_rr(x64_buf *b, bool wide, int dst, int src) {
+    x64_rex(b, wide, dst, 0, src);
     x64_b(b, 0x0Fu);
     x64_b(b, 0xAFu);
     x64_modrm_rr(b, dst, src);
 }
 
-static inline void x64_div_edx_eax32(x64_buf *b, int divisor) {
-    x64_rex(b, false, 0, 0, divisor);
-    x64_b(b, 0xF7u);
-    x64_modrm_rr(b, 6, divisor);
+static inline void x64_imul_ri(x64_buf *b, bool wide, int dst, int src, int32_t imm) {
+    const bool small = imm >= -128 && imm <= 127;
+    x64_rex(b, wide, dst, 0, src);
+    x64_b(b, small ? 0x6Bu : 0x69u);
+    x64_modrm_rr(b, dst, src);
+    if (small)
+        x64_b(b, (uint8_t)imm);
+    else
+        x64_u32(b, (uint32_t)imm);
 }
 
 static inline void x64_shift_ri(x64_buf *b, bool w, int subop, int dst, uint8_t sh) {
@@ -469,6 +482,12 @@ static inline void x64_lea_disp32(x64_buf *b, int dst, int base, int32_t disp) {
     x64_rex(b, false, dst, 0, base);
     x64_b(b, 0x8Du);
     x64_modrm_disp(b, dst, base, disp);
+}
+
+static inline void x64_lea_sum32(x64_buf *b, int dst, int base, int idx) {
+    x64_rex(b, false, dst, idx, base);
+    x64_b(b, 0x8Du);
+    x64_modrm_sib(b, dst, base, idx);
 }
 
 #endif

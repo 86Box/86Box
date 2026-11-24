@@ -2094,6 +2094,104 @@ static void test_x64_native_loops(void) {
     free(vram);
     puts("  [PASS] x86-64 native loops preserve MMIO, SMC, and budget accounting.");
 }
+
+static void test_x64_native_f2i(void) {
+    static const uint32_t bits[] = {
+        0u, 0x80000000u, 1u, 0x80000001u, 0x007fffffu, 0x807fffffu,
+        0x3fc00000u, 0xbfc00000u, 0x3f7fffffu, 0xbf7fffffu,
+        0x4effffffu, 0xceffffffu, 0x4f000000u, 0xcf000000u,
+        0x7f800000u, 0xff800000u, 0x7fc00001u, 0xffc00001u
+    };
+    uint8_t *vram = calloc(1u, 65536u);
+    vrd_jit *jit = calloc(1u, sizeof(*jit));
+    CHECK(vram && jit && vrd_jit_init(jit, VRD_ARCH_X86_64, 0u));
+    /* Alias the immediate destination with its bit source and the register
+     * destination with its scale source. The reference helper sees the
+     * original operands before either destination is written. */
+    wr_be32(vram, 0x1000u, enc_rrr(0x0fu, 180u, 180u, 5u));
+    wr_be32(vram, 0x1004u, enc_rrr(0x1fu, 182u, 181u, 182u));
+    wr_be32(vram, 0x1008u, enc_halt());
+    vrd_cpu cpu;
+    vrd_cpu_init(&cpu, vram, 65536u, NULL);
+    uint32_t sample = 0x9213765bu;
+    for (unsigned i = 0u; i < 256u; ++i) {
+        sample = sample * 1664525u + 1013904223u;
+        const uint32_t value = i < sizeof(bits) / sizeof(bits[0]) ? bits[i] : sample;
+        for (unsigned scale = 0u; scale < 32u; ++scale) {
+            const uint32_t raw_scale = (i & 1u) ? scale : (0xffffff00u | scale);
+            cpu.halted = false;
+            cpu.pc = 0x1000u;
+            cpu.gpr[180] = cpu.gpr[181] = value;
+            cpu.gpr[182] = raw_scale;
+            CHECK(vrd_jit_run(jit, &cpu, 3) == VRD_EXIT_HALT);
+            CHECK(cpu.gpr[180] == vrd_helper_f2i(&cpu, value, 5u));
+            CHECK(cpu.gpr[182] == vrd_helper_f2i(&cpu, value, raw_scale));
+        }
+    }
+    vrd_jit_destroy(jit);
+    free(jit);
+    free(vram);
+    puts("  [PASS] x86-64 native F2I matches all tested guest bit patterns.");
+}
+
+static void test_x64_loop_temp_reuse(void) {
+    uint8_t *vram = calloc(1u, 65536u);
+    vrd_jit *jit = calloc(1u, sizeof(*jit));
+    CHECK(vram && jit && vrd_jit_init(jit, VRD_ARCH_X86_64, 0u));
+    vrd_cpu cpu;
+    vrd_cpu_init(&cpu, vram, 65536u, NULL);
+    cpu.pc = 0x1000u;
+    cpu.scale = 1u;
+    cpu.gpr[182] = 5u;
+    cpu.gpr[186] = 7u;
+    cpu.gpr[187] = 3u;
+    wr_be32(vram, 0x1000u, enc_rrr(0x10u, 180u, 180u, 36u));
+    wr_be32(vram, 0x1004u, enc_rrr(0x20u, 184u, 186u, 0u));
+    wr_be32(vram, 0x1008u, enc_rrr(0x10u, 188u, 188u, 185u));
+    wr_be32(vram, 0x100cu, enc_rrr(0x01u, 182u, 182u, 1u));
+    wr_be32(vram, 0x1010u, enc_br(0x61u, -5, 182u));
+    wr_be32(vram, 0x1014u, enc_rrr(0x10u, 0u, 0u, 0u));
+    wr_be32(vram, 0x1018u, enc_halt());
+    const vrd_block *block = vrd_jit_compile(jit, &cpu, cpu.pc);
+    /* Dead Scale and vector temporaries must not occupy distinct slots
+     * alongside the delay-slot branch capture for the entire block. */
+    CHECK(block && !block->exits[0].valid && block->exits[1].valid);
+    CHECK(vrd_jit_run(jit, &cpu, 7) == VRD_EXIT_BUDGET);
+    CHECK(cpu.pc == 0x1000u && cpu.retired == 12u && cpu.cycles == 12u && cpu.branches == 2u);
+    CHECK(cpu.gpr[180] == 2u && cpu.gpr[182] == 3u && cpu.gpr[188] == 6u);
+    CHECK(vrd_jit_run(jit, &cpu, 100) == VRD_EXIT_HALT);
+    CHECK(cpu.retired == 31u && cpu.cycles == 31u && cpu.branches == 5u);
+    CHECK(cpu.gpr[180] == 5u && cpu.gpr[182] == 0u && cpu.gpr[188] == 15u);
+
+    /* A live delay slot may overwrite the register the branch has sampled. */
+    vrd_jit_flush_all(jit, &cpu);
+    vrd_cpu_init(&cpu, vram, 65536u, NULL);
+    cpu.pc = 0x1000u;
+    cpu.gpr[182] = 1u;
+    wr_be32(vram, 0x1000u, enc_br(0x61u, -1, 182u));
+    wr_be32(vram, 0x1004u, enc_rrr(0x01u, 182u, 182u, 1u));
+    wr_be32(vram, 0x1008u, enc_halt());
+    CHECK(vrd_jit_run(jit, &cpu, 100) == VRD_EXIT_HALT);
+    CHECK(cpu.retired == 5u && cpu.branches == 2u && cpu.gpr[182] == UINT32_MAX);
+
+    /* A signed branch compares the wrapped guest result against zero. */
+    vrd_jit_flush_all(jit, &cpu);
+    vrd_cpu_init(&cpu, vram, 65536u, NULL);
+    cpu.pc = 0x1000u;
+    cpu.gpr[182] = 0x80000000u;
+    wr_be32(vram, 0x1000u, enc_rrr(0x01u, 182u, 182u, 1u));
+    wr_be32(vram, 0x1004u, enc_br(0x64u, -2, 182u));
+    wr_be32(vram, 0x1008u, enc_rrr(0x10u, 0u, 0u, 0u));
+    wr_be32(vram, 0x100cu, enc_halt());
+    CHECK(vrd_jit_run(jit, &cpu, 1) == VRD_EXIT_BUDGET);
+    CHECK(cpu.pc == 0x1000u && cpu.retired == 3u && cpu.branches == 1u);
+    CHECK(cpu.gpr[182] == 0x7fffffffu);
+
+    vrd_jit_destroy(jit);
+    free(jit);
+    free(vram);
+    puts("  [PASS] x86-64 loop temp reuse preserves delay slots and budget exits.");
+}
 #endif
 
 int main(void) {
@@ -2104,6 +2202,8 @@ int main(void) {
     test_native_smc_commit();
 #if defined(__x86_64__) || defined(_M_X64)
     test_x64_native_loops();
+    test_x64_native_f2i();
+    test_x64_loop_temp_reuse();
 #endif
     test_opcode_differential();
     test_special_register_reads_and_links();

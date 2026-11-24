@@ -45,16 +45,19 @@ static double monotonic_seconds(void) {
 #endif
 }
 
-enum loop_workload { ALU_LOOP, STORE_LOOP, POLL_LOOP };
+enum loop_workload { ALU_LOOP, STORE_LOOP, POLL_LOOP, CONVERT_LOOP, PRESSURE_LOOP };
 
 static bool run_loop(vrd_jit *jit, uint8_t *vram, enum loop_workload workload) {
     vrd_cpu cpu;
     vrd_cpu_init(&cpu, vram, PROFILE_VRAM_BYTES, NULL);
     cpu.pc = PROFILE_CODE_START;
     cpu.gpr[182] = PROFILE_ITERATIONS;
-    cpu.gpr[186] = PROFILE_DATA_ADDR;
     cpu.riscintr = 0x00044004u;
     cpu.scale = 1u;
+    cpu.gpr[186] = workload == STORE_LOOP ? PROFILE_DATA_ADDR : 7u;
+    cpu.gpr[187] = 3u;
+    cpu.gpr[189] = 0xbfc00000u; /* -1.5 as guest single-precision bits */
+    cpu.gpr[190] = 2u;
 
     unsigned insns = 0u;
     uint32_t program[7];
@@ -63,6 +66,14 @@ static bool run_loop(vrd_jit *jit, uint8_t *vram, enum loop_workload workload) {
         program[insns++] = rrr(0x10u, 184u, 47u, 0u);   /* read RISCIntr */
     } else {
         program[insns++] = rrr(0x00u, 180u, 180u, 1u);
+    }
+    if (workload == CONVERT_LOOP) {
+        program[insns++] = rrr(0x0fu, 184u, 189u, 0u);
+        program[insns++] = rrr(0x1fu, 185u, 189u, 190u);
+    } else if (workload == PRESSURE_LOOP) {
+        program[insns - 1u] = rrr(0x10u, 180u, 180u, 36u);
+        program[insns++] = rrr(0x20u, 184u, 186u, 0u);
+        program[insns++] = rrr(0x10u, 188u, 188u, 185u);
     }
     program[insns++] = rrr(0x01u, 182u, 182u, 1u); /* subi */
     if (workload == STORE_LOOP)
@@ -82,12 +93,24 @@ static bool run_loop(vrd_jit *jit, uint8_t *vram, enum loop_workload workload) {
         exit_reason = vrd_jit_run(jit, &cpu, 4096);
     } while (exit_reason == VRD_EXIT_BUDGET && cpu.retired <= (uint64_t)PROFILE_ITERATIONS * insns);
     const double elapsed = monotonic_seconds() - start;
+    const char *name = workload == STORE_LOOP ? "store-loop" :
+                       workload == POLL_LOOP ? "special-register-loop" :
+                       workload == CONVERT_LOOP ? "float-conversion-loop" :
+                       workload == PRESSURE_LOOP ? "register-pressure-loop" : "alu-loop";
     if (exit_reason != VRD_EXIT_HALT || cpu.retired != (uint64_t)PROFILE_ITERATIONS * insns + 1u ||
         cpu.gpr[180] != PROFILE_ITERATIONS || cpu.gpr[182] != 0u || elapsed <= 0.0 ||
-        (workload == POLL_LOOP && cpu.gpr[184] != 0x80044004u))
+        (workload == POLL_LOOP && cpu.gpr[184] != 0x80044004u) ||
+        (workload == CONVERT_LOOP && (cpu.gpr[184] != UINT32_MAX - 1u ||
+                                      cpu.gpr[185] != UINT32_MAX - 5u)) ||
+        (workload == PRESSURE_LOOP && (cpu.gpr[184] != 7u || cpu.gpr[185] != 3u ||
+                                       cpu.gpr[188] != PROFILE_ITERATIONS * 3u))) {
+        fprintf(stderr, "%s: exit %u, PC %08" PRIx32 ", retired %" PRIu64
+                        ", r180/r182/r184/r185/r188 %" PRIu32 "/%" PRIu32 "/%" PRIu32
+                        "/%" PRIu32 "/%" PRIu32 "\n",
+                name, (unsigned)exit_reason, cpu.pc, cpu.retired, cpu.gpr[180], cpu.gpr[182],
+                cpu.gpr[184], cpu.gpr[185], cpu.gpr[188]);
         return false;
-    const char *name = workload == STORE_LOOP ? "store-loop" :
-                       workload == POLL_LOOP ? "special-register-loop" : "alu-loop";
+    }
     printf("%s,%" PRIu64 ",%.6f,%.3f,%" PRIu64 "\n", name,
            cpu.retired, elapsed, cpu.retired / elapsed / 1e6, jit->stats.bytes_emitted - bytes_before);
     return true;
@@ -137,7 +160,8 @@ int main(void) {
     }
     puts("workload,operations,seconds,million_operations_per_second,emitted_bytes");
     const bool success = run_loop(jit, vram, ALU_LOOP) && run_loop(jit, vram, STORE_LOOP) &&
-                         run_loop(jit, vram, POLL_LOOP) && run_code_watch(jit, vram);
+                         run_loop(jit, vram, POLL_LOOP) && run_loop(jit, vram, CONVERT_LOOP) &&
+                         run_loop(jit, vram, PRESSURE_LOOP) && run_code_watch(jit, vram);
     vrd_jit_destroy(jit);
     free(jit);
     free(vram);

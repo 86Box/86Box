@@ -11,6 +11,14 @@
 #include "x64_emit.h"
 #include "x64_regalloc.h"
 #include <stddef.h>
+#if defined(__x86_64__) || defined(_M_X64)
+#include <stdatomic.h>
+#if defined(_MSC_VER)
+#include <intrin.h>
+#elif defined(__GNUC__) || defined(__clang__)
+#include <cpuid.h>
+#endif
+#endif
 
 #define X64_FRAME_BYTES 152 /* 8 pushes (64B) + ret (8B) + 152B = 224B (16B-aligned) */
 
@@ -27,6 +35,28 @@
 #endif
 
 static inline int32_t off_cpu(size_t off) { return (int32_t)off; }
+
+static bool host_has_movbe(void) {
+#if defined(__x86_64__) || defined(_M_X64)
+    static atomic_uint cached;
+    const unsigned known = atomic_load_explicit(&cached, memory_order_relaxed);
+    if (known)
+        return known == 2u;
+    bool supported = false;
+#if defined(_MSC_VER)
+    int regs[4];
+    __cpuid(regs, 1);
+    supported = (regs[2] & (1 << 22)) != 0;
+#elif defined(__GNUC__) || defined(__clang__)
+    unsigned eax, ebx, ecx, edx;
+    supported = __get_cpuid(1u, &eax, &ebx, &ecx, &edx) && (ecx & (1u << 22u));
+#endif
+    atomic_store_explicit(&cached, supported ? 2u : 1u, memory_order_relaxed);
+    return supported;
+#else
+    return false;
+#endif
+}
 
 /* Emit shared epilogue stub once at start of code buffer */
 uint8_t *vrd_x64_emit_epilogue(vrd_jit *jit) {
@@ -154,8 +184,6 @@ static bool block_can_pin_loop(const vrd_ir_block *ir, bool *has_vram) {
             *has_vram = true;
             break;
         case VRD_IR_STORE_YUV:
-        case VRD_IR_F2I:
-        case VRD_IR_F2II:
         case VRD_IR_SEEDSR:
         case VRD_IR_SEEDSRI:
         case VRD_IR_SORT:
@@ -184,25 +212,109 @@ static unsigned count_distinct_gprs(const vrd_ir_block *ir) {
     return n;
 }
 
-static unsigned count_needed_temps(const vrd_ir_block *ir) {
-    bool used[VRD_MAX_TEMPS];
-    memset(used, 0, sizeof(used));
-    if (ir->cond_reg >= VRD_REG_TEMP_BASE && ir->cond_reg < VRD_IR_REG_LIMIT)
-        used[ir->cond_reg - VRD_REG_TEMP_BASE] = true;
-    for (uint32_t i = 0u; i < ir->op_count; ++i) {
-        const vrd_ir_node *n = &ir->ops[i];
-        if (n->dead) continue;
-        if (n->dst >= VRD_REG_TEMP_BASE && n->dst < VRD_IR_REG_LIMIT)
-            used[n->dst - VRD_REG_TEMP_BASE] = true;
-        if (n->src1 >= VRD_REG_TEMP_BASE && n->src1 < VRD_IR_REG_LIMIT)
-            used[n->src1 - VRD_REG_TEMP_BASE] = true;
-        if (n->src2 >= VRD_REG_TEMP_BASE && n->src2 < VRD_IR_REG_LIMIT)
-            used[n->src2 - VRD_REG_TEMP_BASE] = true;
+static const vrd_ir_node *tail_branch_capture(const vrd_ir_block *ir,
+                                             bool *reuses_zero_flag) {
+    if (ir->term != VRD_TERM_BRANCH_COND || !x64_temp_bit(ir->cond_reg))
+        return NULL;
+    const vrd_ir_node *capture = NULL;
+    for (uint32_t i = ir->op_count; i > 0u; ) {
+        const vrd_ir_node *n = &ir->ops[--i];
+        if (n->dead || n->op == VRD_IR_NOP)
+            continue;
+        if (!capture) {
+            /* A live delay-slot operation still needs the captured value. */
+            if (n->op != VRD_IR_MOV || n->dst != ir->cond_reg || n->src1 >= 256u)
+                return NULL;
+            capture = n;
+            continue;
+        }
+        /* Signed branches require TEST to clear OF after a wrapped result. */
+        *reuses_zero_flag = (ir->branch_op == 0x60u || ir->branch_op == 0x61u) &&
+                            (n->op == VRD_IR_ADDI || n->op == VRD_IR_SUBI) &&
+                            n->imm != 0u && n->dst == capture->src1 && n->src1 == n->dst;
+        break;
     }
-    unsigned n = 0u;
-    for (unsigned t = 0u; t < VRD_MAX_TEMPS; ++t)
-        if (used[t]) ++n;
-    return n;
+    return capture;
+}
+
+static unsigned temp_liveness(const vrd_ir_block *ir, const vrd_ir_node *capture,
+                              uint32_t *live_after) {
+    uint32_t live = capture ? 0u : x64_temp_bit(ir->cond_reg);
+    unsigned peak = 0u;
+    for (uint32_t i = ir->op_count; i > 0u; ) {
+        const vrd_ir_node *n = &ir->ops[--i];
+        live_after[i] = live;
+        if (n->dead || n->op == VRD_IR_NOP || n == capture)
+            continue;
+        uint32_t reads = x64_temp_bit(n->src1) | x64_temp_bit(n->src2);
+        uint32_t writes = x64_temp_bit(n->dst);
+        if (n->op == VRD_IR_SORT) {
+            reads |= writes;
+            writes = 0u;
+        }
+        unsigned needed = 0u;
+        /* Lowering can allocate the output while both inputs are still live. */
+        for (uint32_t used = live | reads | writes; used; used &= used - 1u)
+            ++needed;
+        if (needed > peak)
+            peak = needed;
+        live = (live & ~writes) | reads;
+    }
+    return peak;
+}
+
+/* Decode the guest's single-precision bits using integers. In the normal
+ * range, arithmetic shifting the signed mantissa implements floor, including
+ * negative fractions. Exceptional results use the guest's sign bit. */
+static void emit_f2i(x64_buf *b, int dst, int bits, int scale_reg, uint32_t scale) {
+    x64_mov_rr32(b, X64_RCX, bits);
+    x64_shr_ri32(b, X64_RCX, 23u);
+    x64_and_ri32(b, X64_RCX, 255u);
+    if (scale_reg >= 0) {
+        x64_mov_rr32(b, X64_RDX, scale_reg);
+        x64_and_ri32(b, X64_RDX, 31u);
+        x64_add_rr32(b, X64_RCX, X64_RDX);
+        x64_sub_ri32(b, X64_RCX, 127u);
+    } else {
+        x64_sub_ri32(b, X64_RCX, 127u - (scale & 31u));
+    }
+    x64_cmp_ri32(b, X64_RCX, 31u);
+    const size_t exceptional = x64_jcc_rel32(b, X64_CC_AE, 0);
+
+    x64_mov_rr32(b, X64_RAX, bits);
+    x64_and_ri32(b, X64_RAX, 0x7fffffu);
+    x64_or_ri32(b, X64_RAX, 0x800000u);
+    x64_mov_rr32(b, X64_RDX, bits);
+    x64_sar_ri32(b, X64_RDX, 31u);
+    x64_xor_rr32(b, X64_RAX, X64_RDX);
+    x64_sub_rr32(b, X64_RAX, X64_RDX);
+    x64_sub_ri32(b, X64_RCX, 23u);
+    const size_t shift_left = x64_jcc_rel32(b, X64_CC_GE, 0);
+    x64_neg32(b, X64_RCX);
+    x64_sar_cl32(b, X64_RAX);
+    const size_t right_done = x64_jmp_rel32(b, 0);
+    x64_patch_rel32(b, shift_left, b->pos);
+    x64_shl_cl32(b, X64_RAX);
+    const size_t left_done = x64_jmp_rel32(b, 0);
+
+    x64_patch_rel32(b, exceptional, b->pos);
+    x64_test_rr32(b, X64_RCX, X64_RCX);
+    const size_t tiny = x64_jcc_rel32(b, X64_CC_L, 0);
+    x64_mov_rr32(b, X64_RAX, bits);
+    x64_shr_ri32(b, X64_RAX, 31u);
+    x64_add_ri32(b, X64_RAX, 0x7fffffffu);
+    const size_t saturated = x64_jmp_rel32(b, 0);
+    x64_patch_rel32(b, tiny, b->pos);
+    x64_mov_rr32(b, X64_RAX, bits);
+    x64_and_ri32(b, X64_RAX, 0x7fffffffu);
+    const size_t zero = x64_jcc_rel32(b, X64_CC_E, 0);
+    x64_mov_rr32(b, X64_RAX, bits);
+    x64_sar_ri32(b, X64_RAX, 31u);
+    x64_patch_rel32(b, zero, b->pos);
+    x64_patch_rel32(b, saturated, b->pos);
+    x64_patch_rel32(b, right_done, b->pos);
+    x64_patch_rel32(b, left_done, b->pos);
+    x64_mov_rr32(b, dst, X64_RAX);
 }
 
 static void emit_flush_pinned_written(x64_buf *b, const x64_ra *ra, const vrd_ir_block *ir) {
@@ -221,16 +333,19 @@ static void emit_settle_loop_stats(x64_buf *b, unsigned guest_cycles, int budget
     x64_store32(b, X64_RBP, cycles_left_off, budget_reg);
     x64_add_mem64_reg(b, X64_RBP, off_cpu(offsetof(vrd_cpu, cycles)), X64_RAX);
     x64_add_mem64_reg(b, X64_RBP, off_cpu(offsetof(vrd_cpu, retired)), X64_RAX);
-    if ((guest_cycles & (guest_cycles - 1u)) == 0u) {
-        uint8_t shift = 0u;
-        for (unsigned cycles = guest_cycles; cycles > 1u; cycles >>= 1u)
-            ++shift;
-        if (shift)
-            x64_shr_ri32(b, X64_RAX, shift);
-    } else {
-        x64_xor_rr32(b, X64_RDX, X64_RDX);
-        x64_mov_ri32(b, X64_RCX, guest_cycles);
-        x64_div_edx_eax32(b, X64_RCX);
+    uint8_t shift = 0u;
+    uint32_t odd_cycles = guest_cycles;
+    for (; !(odd_cycles & 1u); odd_cycles >>= 1u)
+        ++shift;
+    if (shift)
+        x64_shr_ri32(b, X64_RAX, shift);
+    if (odd_cycles != 1u) {
+        /* The delta is an exact multiple of guest_cycles. After removing
+         * powers of two, recover the iteration count modulo 2^32. */
+        uint32_t inverse = 1u;
+        for (unsigned i = 0u; i < 5u; ++i)
+            inverse *= 2u - odd_cycles * inverse;
+        x64_imul_ri(b, false, X64_RAX, X64_RAX, (int32_t)inverse);
     }
     x64_add_mem64_reg(b, X64_RBP, off_cpu(offsetof(vrd_cpu, branches)), X64_RAX);
     x64_add_mem64_reg(b, X64_RBP, off_cpu(offsetof(vrd_cpu, block_execs)), X64_RAX);
@@ -259,6 +374,7 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
     x64_buf b = {jit->code_buf, jit->code_used, jit->code_cap, false};
     x64_ra  ra;
     x64_ra_init(&ra);
+    const bool movbe = host_has_movbe();
 
     /* ---- 1. C-ABI Entry Prologue (blk->code) ---- */
     blk->code = x64_cur(&b);
@@ -278,11 +394,17 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
     blk->body = x64_cur(&b);
 
     /* Decide if we can run this self-loop 100% register-resident with ZERO spills! */
+    bool reuses_zero_flag = false;
+    const vrd_ir_node *capture = tail_branch_capture(ir, &reuses_zero_flag);
+    const uint16_t cond_reg = capture ? capture->src1 : ir->cond_reg;
+    uint32_t live_after[VRD_MAX_IR_OPS];
+    const unsigned peak_temps = temp_liveness(ir, capture, live_after);
     bool has_vram = false;
     const bool zero_spill_loop = ir->has_self_loop &&
+                                 ir->guest_cycles != 0u &&
                                  ir->guest_cycles == ir->guest_insns &&
                                  block_can_pin_loop(ir, &has_vram) &&
-                                 count_distinct_gprs(ir) + count_needed_temps(ir) <=
+                                 count_distinct_gprs(ir) + peak_temps <=
                                      X64_POOL_SIZE - (has_vram ? 1u : 0u);
     const int budget_reg = has_vram ? X64_R15 : X64_RBX;
 
@@ -304,7 +426,7 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
     /* ---- 3. Lower IR Ops ---- */
     for (uint32_t i = 0u; i < ir->op_count; ++i) {
         const vrd_ir_node *n = &ir->ops[i];
-        if (n->dead || n->op == VRD_IR_NOP)
+        if (n->dead || n->op == VRD_IR_NOP || n == capture)
             continue;
 
         switch (n->op) {
@@ -324,7 +446,9 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
             int h1 = x64_ra_read(&ra, &b, n->src1, n->src2);
             int h2 = x64_ra_read(&ra, &b, n->src2, n->src1);
             int hd = x64_ra_write(&ra, &b, n->dst, n->src1, n->src2);
-            if (hd == h2 && (n->op == VRD_IR_SUB)) {
+            if (n->op == VRD_IR_ADD && hd != h1 && hd != h2) {
+                x64_lea_sum32(&b, hd, h1, h2);
+            } else if (hd == h2 && (n->op == VRD_IR_SUB)) {
                 x64_mov_rr32(&b, X64_RAX, h1);
                 x64_sub_rr32(&b, X64_RAX, h2);
                 x64_mov_rr32(&b, hd, X64_RAX);
@@ -348,9 +472,13 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
             int h1 = x64_ra_read(&ra, &b, n->src1, n->src2);
             int h2 = x64_ra_read(&ra, &b, n->src2, n->src1);
             int hd = x64_ra_write(&ra, &b, n->dst, n->src1, n->src2);
-            x64_mov_rr32(&b, X64_RAX, h2);
-            x64_sub_rr32(&b, X64_RAX, h1);
-            x64_mov_rr32(&b, hd, X64_RAX);
+            if (hd == h1 && hd != h2) {
+                x64_neg32(&b, hd);
+                x64_add_rr32(&b, hd, h2);
+            } else {
+                x64_mov_rr32(&b, hd, h2);
+                x64_sub_rr32(&b, hd, h1);
+            }
             break;
         }
         case VRD_IR_ANDN: {
@@ -367,10 +495,13 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
             int h1 = x64_ra_read(&ra, &b, n->src1, n->src2);
             int h2 = x64_ra_read(&ra, &b, n->src2, n->src1);
             int hd = x64_ra_write(&ra, &b, n->dst, n->src1, n->src2);
-            x64_mov_rr32(&b, X64_RAX, h1);
-            x64_or_rr32(&b, X64_RAX, h2);
-            x64_not32(&b, X64_RAX);
-            x64_mov_rr32(&b, hd, X64_RAX);
+            if (hd == h2)
+                x64_or_rr32(&b, hd, h1);
+            else {
+                x64_mov_rr32(&b, hd, h1);
+                x64_or_rr32(&b, hd, h2);
+            }
+            x64_not32(&b, hd);
             break;
         }
         case VRD_IR_ADDI: case VRD_IR_SUBI: case VRD_IR_ANDI:
@@ -382,6 +513,9 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
                 x64_mov_ri32(&b, X64_RAX, n->imm);
                 x64_sub_rr32(&b, X64_RAX, h1);
                 x64_mov_rr32(&b, hd, X64_RAX);
+            } else if (hd != h1 && (n->op == VRD_IR_ADDI || n->op == VRD_IR_SUBI)) {
+                const uint32_t disp = n->op == VRD_IR_ADDI ? n->imm : 0u - n->imm;
+                x64_lea_disp32(&b, hd, h1, (int32_t)disp);
             } else {
                 x64_mov_rr32(&b, hd, h1);
                 if (n->op == VRD_IR_ADDI)       x64_add_ri32(&b, hd, n->imm);
@@ -398,37 +532,42 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
             int h1 = x64_ra_read(&ra, &b, n->src1, n->src2);
             int h2 = x64_ra_read(&ra, &b, n->src2, n->src1);
             int hd = x64_ra_write(&ra, &b, n->dst, n->src1, n->src2);
-            x64_movsxd(&b, X64_RAX, h1);
-            x64_movsxd(&b, X64_RDX, h2);
-            x64_imul_rr64(&b, X64_RAX, X64_RDX);
-            if (n->imm)
+            if (n->imm) {
+                x64_movsxd(&b, X64_RAX, h1);
+                x64_movsxd(&b, X64_RDX, h2);
+                x64_imul_rr(&b, true, X64_RAX, X64_RDX);
                 x64_shr_ri64(&b, X64_RAX, (uint8_t)n->imm);
-            x64_mov_rr32(&b, hd, X64_RAX);
+                x64_mov_rr32(&b, hd, X64_RAX);
+            } else if (hd == h2) {
+                x64_imul_rr(&b, false, hd, h1);
+            } else {
+                x64_mov_rr32(&b, hd, h1);
+                x64_imul_rr(&b, false, hd, h2);
+            }
             break;
         }
         case VRD_IR_MULI: {
             int h1 = x64_ra_read(&ra, &b, n->src1, n->dst);
             int hd = x64_ra_write(&ra, &b, n->dst, n->src1, VRD_REG_NONE);
-            x64_movsxd(&b, X64_RAX, h1);
-            x64_mov_ri32(&b, X64_RDX, n->imm2);
-            x64_movsxd(&b, X64_RDX, X64_RDX);
-            x64_imul_rr64(&b, X64_RAX, X64_RDX);
-            if (n->imm)
-                x64_shr_ri64(&b, X64_RAX, (uint8_t)n->imm);
-            x64_mov_rr32(&b, hd, X64_RAX);
+            if (n->imm) {
+                x64_movsxd(&b, hd, h1);
+                x64_imul_ri(&b, true, hd, hd, (int32_t)n->imm2);
+                x64_shr_ri64(&b, hd, (uint8_t)n->imm);
+            } else {
+                x64_imul_ri(&b, false, hd, h1, (int32_t)n->imm2);
+            }
             break;
         }
         case VRD_IR_SHL: case VRD_IR_SHR: case VRD_IR_SAR: case VRD_IR_ROR: {
             int h1 = x64_ra_read(&ra, &b, n->src1, n->src2);
             int h2 = x64_ra_read(&ra, &b, n->src2, n->src1);
             int hd = x64_ra_write(&ra, &b, n->dst, n->src1, n->src2);
-            x64_mov_rr32(&b, X64_RAX, h1);
             x64_mov_rr32(&b, X64_RCX, h2);
-            if (n->op == VRD_IR_SHL)      x64_shl_cl32(&b, X64_RAX);
-            else if (n->op == VRD_IR_SHR) x64_shr_cl32(&b, X64_RAX);
-            else if (n->op == VRD_IR_SAR) x64_sar_cl32(&b, X64_RAX);
-            else                          x64_ror_cl32(&b, X64_RAX);
-            x64_mov_rr32(&b, hd, X64_RAX);
+            x64_mov_rr32(&b, hd, h1);
+            if (n->op == VRD_IR_SHL)      x64_shl_cl32(&b, hd);
+            else if (n->op == VRD_IR_SHR) x64_shr_cl32(&b, hd);
+            else if (n->op == VRD_IR_SAR) x64_sar_cl32(&b, hd);
+            else                          x64_ror_cl32(&b, hd);
             break;
         }
         case VRD_IR_SHLI: case VRD_IR_SHRI: case VRD_IR_SARI: case VRD_IR_RORI: {
@@ -539,8 +678,12 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
             /* Fast path: local VRAM [RBX + (addr & vram_mask)] */
             x64_and_rm32(&b, X64_RDX, X64_RBP, off_cpu(offsetof(vrd_cpu, vram_mask)));
             if (n->aux == 4u) {
-                x64_load32_idx(&b, X64_RAX, X64_RBX, X64_RDX);
-                x64_bswap32(&b, X64_RAX);
+                if (movbe) {
+                    x64_movbe32_idx(&b, X64_RAX, X64_RBX, X64_RDX, false);
+                } else {
+                    x64_load32_idx(&b, X64_RAX, X64_RBX, X64_RDX);
+                    x64_bswap32(&b, X64_RAX);
+                }
             } else if (n->aux == 2u) {
                 x64_load16z_idx(&b, X64_RAX, X64_RBX, X64_RDX);
                 x64_rol16_8(&b, X64_RAX);
@@ -584,20 +727,25 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
                 x64_mov_rr32(&b, X64_RDX, hb);
             if (n->aux > 1u)
                 x64_and_ri32(&b, X64_RDX, ~(uint32_t)(n->aux - 1u));
-            x64_mov_rr32(&b, X64_RAX, hv);
             x64_cmp_rm32(&b, X64_RDX, X64_RBP, off_cpu(offsetof(vrd_cpu, vram_fast_limit)));
             size_t jae_slow = x64_jcc_rel32(&b, X64_CC_AE, 0);
 
             /* Fast path: local VRAM BE store */
             x64_and_rm32(&b, X64_RDX, X64_RBP, off_cpu(offsetof(vrd_cpu, vram_mask)));
             if (n->aux == 4u) {
-                x64_bswap32(&b, X64_RAX);
-                x64_store32_idx(&b, X64_RBX, X64_RDX, X64_RAX);
+                if (movbe) {
+                    x64_movbe32_idx(&b, hv, X64_RBX, X64_RDX, true);
+                } else {
+                    x64_mov_rr32(&b, X64_RAX, hv);
+                    x64_bswap32(&b, X64_RAX);
+                    x64_store32_idx(&b, X64_RBX, X64_RDX, X64_RAX);
+                }
             } else if (n->aux == 2u) {
+                x64_mov_rr32(&b, X64_RAX, hv);
                 x64_rol16_8(&b, X64_RAX);
                 x64_store16_idx(&b, X64_RBX, X64_RDX, X64_RAX);
             } else {
-                x64_store8_idx(&b, X64_RBX, X64_RDX, X64_RAX);
+                x64_store8_idx(&b, X64_RBX, X64_RDX, hv);
             }
 
             /* Inline 256-byte page SMC bitmap check! */
@@ -624,6 +772,7 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
 
             /* Slow path: MMIO write (addr in RDX, val in RAX) */
             x64_patch_rel32(&b, jae_slow, b.pos);
+            x64_mov_rr32(&b, X64_RAX, hv);
             cold = ra;
             x64_ra_prepare_call(&cold, &b, true);
             if (zero_spill_loop)
@@ -692,11 +841,17 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
         case VRD_IR_PREFETCH:
             break;
         case VRD_IR_F2I:
-        case VRD_IR_F2II:
+        case VRD_IR_F2II: {
+            const bool immediate = n->op == VRD_IR_F2II;
+            const int bits = x64_ra_read(&ra, &b, n->src1, n->src2);
+            const int scale = immediate ? -1 : x64_ra_read(&ra, &b, n->src2, n->src1);
+            const int dst = x64_ra_write(&ra, &b, n->dst, n->src1, n->src2);
+            emit_f2i(&b, dst, bits, scale, n->imm);
+            break;
+        }
         case VRD_IR_SEEDSR:
         case VRD_IR_SEEDSRI: {
-            bool is_imm = (n->op == VRD_IR_F2II || n->op == VRD_IR_SEEDSRI);
-            vrd_helper_id hid = (n->op == VRD_IR_F2I || n->op == VRD_IR_F2II) ? VRD_H_F2I : VRD_H_SEEDSR;
+            const bool is_imm = n->op == VRD_IR_SEEDSRI;
             int h1 = x64_ra_read(&ra, &b, n->src1, is_imm ? VRD_REG_NONE : n->src2);
             x64_mov_rr32(&b, X64_RAX, h1);
             if (!is_imm) {
@@ -710,7 +865,7 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
                 x64_mov_ri32(&b, X64_ARG2, n->imm);
             x64_mov_rr32(&b, X64_ARG1, X64_RAX);
             x64_mov_rr64(&b, X64_ARG0, X64_RBP);
-            emit_call_helper(&b, hid);
+            emit_call_helper(&b, VRD_H_SEEDSR);
             int hd = x64_ra_write(&ra, &b, n->dst, VRD_REG_NONE, VRD_REG_NONE);
             x64_mov_rr32(&b, hd, X64_RAX);
             break;
@@ -912,6 +1067,9 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
         default:
             break;
         }
+        x64_ra_discard_temp(&ra, n->dst, live_after[i]);
+        x64_ra_discard_temp(&ra, n->src1, live_after[i]);
+        x64_ra_discard_temp(&ra, n->src2, live_after[i]);
     }
 
     /* ---- 4. Block Terminator & Direct Chaining Sites ---- */
@@ -933,7 +1091,6 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
         if (zero_spill_loop) {
             x64_sub_ri32(&b, budget_reg, ir->guest_cycles);
             x64_patch_rel32(&b, x64_jcc_rel32(&b, X64_CC_G, 0), loop_head_pos);
-            jmp_loop_budget = x64_jmp_rel32(&b, 0);
         } else {
             emit_account_block(&b, ir);
             x64_add_mem64_imm(&b, X64_RBP, off_cpu(offsetof(vrd_cpu, branches)), 1);
@@ -951,10 +1108,11 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
             x64_jmp_abs_ptr(&b, jit->epilogue_code);
         }
     } else if (ir->term == VRD_TERM_BRANCH_COND) {
-        int hc = x64_ra_read(&ra, &b, ir->cond_reg, VRD_REG_NONE);
+        int hc = x64_ra_read(&ra, &b, cond_reg, VRD_REG_NONE);
 
         if (zero_spill_loop) {
-            x64_test_rr32(&b, hc, hc);
+            if (!reuses_zero_flag)
+                x64_test_rr32(&b, hc, hc);
             size_t jcc_fallthrough = x64_jcc_rel32(&b, branch_op_to_cc(ir->branch_op) ^ 1, 0);
             x64_sub_ri32(&b, budget_reg, ir->guest_cycles);
             x64_patch_rel32(&b, x64_jcc_rel32(&b, X64_CC_G, 0), loop_head_pos);
@@ -1026,7 +1184,8 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
 
     /* ---- 5. Budget-Exhausted Cold Exit ---- */
     if (zero_spill_loop) {
-        x64_patch_rel32(&b, jmp_loop_budget, b.pos);
+        if (jmp_loop_budget)
+            x64_patch_rel32(&b, jmp_loop_budget, b.pos);
         emit_leave_loop(&b, &ra, ir, budget_reg);
     }
     x64_patch_rel32(&b, jle_budget, b.pos);
