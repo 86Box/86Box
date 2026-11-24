@@ -152,7 +152,7 @@ static void coalesced_solid_words(void) {
     assert(writes == 5u && engine.position == 8u);
     assert(vram[0] == 0xa5u && vram[9] == 0xa5u);
     for (unsigned i = 1u; i <= 8u; ++i)
-        assert(vram[i] == 0xefu);
+        assert(vram[i] == (uint8_t)(0x123456efu >> ((3u - (i & 3u)) * 8u)));
 
     setup(true);
     engine.fill_bytes_per_clock = 16u;
@@ -163,8 +163,8 @@ static void coalesced_solid_words(void) {
     assert(api.poll(api.user, engine.active_token, &done) == RDV_OK && done);
     /* The first pixel is a prefix; the aligned pair is one word write. */
     assert(writes == 2u && engine.position == 3u);
-    assert(vram[1] == 0xa5u && vram[2] == 0xcdu && vram[3] == 0xefu && vram[4] == 0xcdu &&
-           vram[5] == 0xefu && vram[6] == 0xcdu && vram[7] == 0xefu && vram[8] == 0xa5u);
+    assert(vram[1] == 0xa5u && vram[2] == 0xcdu && vram[3] == 0xefu && vram[4] == 0x12u &&
+           vram[5] == 0x34u && vram[6] == 0xcdu && vram[7] == 0xefu && vram[8] == 0xa5u);
 
     setup(true);
     engine.fill_bytes_per_clock = 16u;
@@ -176,8 +176,44 @@ static void coalesced_solid_words(void) {
     assert(api.poll(api.user, engine.active_token, &done) == RDV_OK && done);
     /* A partial word mask falls back to per-pixel stores. */
     assert(writes == 3u && engine.position == 4u);
-    assert(vram[0] == 0xefu && vram[1] == 0xa5u && vram[2] == 0xefu && vram[3] == 0xefu);
+    assert(vram[0] == 0x12u && vram[1] == 0xa5u && vram[2] == 0x56u && vram[3] == 0xefu);
 }
+/* RDV-EVID-213: the Win9x driver clears one 800-pixel RGB565 row in byte mode. */
+static void packed_color_solid_fill(void) {
+    for (unsigned fast = 0u; fast < 2u; ++fast) {
+        setup(true);
+        rdv_graphics_packet p = packet(0xe8u, 1u, 4u, 1600u);
+        p.fill_registers[2] = 0x84108410u;
+        if (fast) {
+            assert(rdv_software_graphics_fast_fill(&engine, &p, NULL, NULL, NULL, 0u, 0u,
+                                               NULL, NULL, NULL) == RDV_OK);
+        } else {
+            engine.fill_bytes_per_clock = 16u;
+            finish(start(&p), 100u);
+        }
+        for (unsigned i = 4u; i < 1604u; i += 2u)
+            assert(vram[i] == 0x84u && vram[i + 1u] == 0x10u);
+        assert(vram[3] == 0xa5u && vram[1604] == 0xa5u);
+    }
+
+    setup(false);
+    rdv_graphics_packet p = packet(0xe8u, 1u, 1u, 9u);
+    p.fill_registers[2] = 0x12345678u;
+    assert(rdv_software_graphics_fast_fill(&engine, &p, NULL, NULL, NULL, 0u, 0u,
+                                               NULL, NULL, NULL) == RDV_OK);
+    const uint8_t expected[] = {0xa5u, 0x34u, 0x56u, 0x78u, 0x12u, 0x34u, 0x56u,
+                                0x78u, 0x12u, 0x34u, 0xa5u};
+    assert(memcmp(vram, expected, sizeof(expected)) == 0);
+
+    setup(false);
+    p.fill_registers[1] = 0x01000101u;
+    assert(rdv_software_graphics_fast_fill(&engine, &p, NULL, NULL, NULL, 0u, 0u,
+                                               NULL, NULL, NULL) == RDV_OK);
+    const uint8_t masked[] = {0xa5u, 0xa5u, 0x56u, 0x78u, 0x12u, 0xa5u, 0x56u,
+                              0x78u, 0x12u, 0xa5u, 0xa5u};
+    assert(memcmp(vram, masked, sizeof(masked)) == 0);
+}
+
 static void brushes(void) {
     rdv_graphics_packet p;
     unsigned i;
@@ -432,6 +468,7 @@ int main(void) {
     fractional_fill_clock_budget();
     masks();
     coalesced_solid_words();
+    packed_color_solid_fill();
     brushes();
     fifo_and_halt();
     rejection();

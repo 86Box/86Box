@@ -251,6 +251,13 @@ static void remember_cbrush(rdv_software_graphics *e, const rdv_graphics_packet 
         e->previous_cbrush_write_issued[i] = cbrush_register_write_issued(e->risc, i);
     }
 }
+/* RDV-EVID-213: the Fill Engine's color word is aligned to VRAM byte lanes.
+ * §2.11 asks the guest to replicate a uniform subword color across those lanes.
+ * The Win9x D3D driver clears RGB565 using two packed pixels in byte-fill mode. */
+static inline uint32_t solid_fill_lane(uint32_t color, uint32_t address, unsigned bpp) {
+    return color >> ((4u - bpp - (address & 3u)) * 8u);
+}
+
 static rdv_result tick_one(void *user, uint64_t cycle, unsigned fill_pixel_budget) {
     rdv_software_graphics *e = user;
     const rdv_graphics_packet *p;
@@ -318,16 +325,7 @@ static rdv_result tick_one(void *user, uint64_t cycle, unsigned fill_pixel_budge
             }
         }
         if (full_word_mask) {
-            uint32_t word_value = p->fill_registers[2];
-            if (e->bytes_per_pixel == 1u) {
-                word_value &= 255u;
-                word_value |= word_value << 8u;
-                word_value |= word_value << 16u;
-            } else {
-                word_value &= 65535u;
-                word_value |= word_value << 16u;
-            }
-            rc = rdv_memory_write(e->risc->memory, address, 4u, word_value);
+            rc = rdv_memory_write(e->risc->memory, address, 4u, p->fill_registers[2]);
             if (rc != RDV_OK)
                 return rc;
             e->position += lanes;
@@ -343,7 +341,7 @@ static rdv_result tick_one(void *user, uint64_t cycle, unsigned fill_pixel_budge
     index = e->position + (p->opcode == 0xe8u ? 0u : p->fill_registers[3]);
     switch (p->opcode) {
     case 0xe8u:
-        value = p->fill_registers[2];
+        value = solid_fill_lane(p->fill_registers[2], address, e->bytes_per_pixel);
         break;
     case 0xe9u:
     case 0xeau:
@@ -617,16 +615,26 @@ rdv_result rdv_software_graphics_fast_fill(rdv_software_graphics *e, const rdv_g
     const uint32_t len = p->length;
 
     switch (p->opcode) {
-    case 0xe8u: /* solid fill */
+    case 0xe8u: { /* solid fill */
+        uint32_t pos = 0u;
         if (all_full) {
-            fill_solid_bulk_be(dst, bpp, len, fg);
-        } else {
-            for (uint32_t pos = 0u; pos < len; ++pos) {
-                const uint32_t a = p->base_address + pos * bpp;
-                fill_write_pixel_be(dst + pos * bpp, bpp, fg, lane_mask[a & 3u], full_mask);
+            while (pos < len && ((p->base_address + pos * bpp) & 3u)) {
+                const uint32_t address = p->base_address + pos * bpp;
+                fill_write_pixel_be(dst + pos * bpp, bpp, solid_fill_lane(fg, address, bpp),
+                                    full_mask, full_mask);
+                ++pos;
             }
+            const uint32_t words = (len - pos) / (4u / bpp);
+            fill_solid_bulk_be(dst + pos * bpp, 4u, words, fg);
+            pos += words * (4u / bpp);
+        }
+        for (; pos < len; ++pos) {
+            const uint32_t address = p->base_address + pos * bpp;
+            fill_write_pixel_be(dst + pos * bpp, bpp, solid_fill_lane(fg, address, bpp),
+                                lane_mask[address & 3u], full_mask);
         }
         break;
+    }
     case 0xe9u: /* mbrush */
     case 0xeau: /* mblt */ {
         uint32_t pos = 0u;
