@@ -38,6 +38,9 @@
 #include "rdv2x/native_crtc.h"
 #include "rdv2x/seed_rom.h"
 #include "rdv2x/vga_compat.h"
+#ifdef RDV2X_HOST_VIDEO
+#    include "../video_input/host_video.h"
+#endif
 
 #define RDV86_V2200_ROM "roms/video/rendition/v2200.bin"
 #define RDV86_ROM_APERTURE 0x20000u
@@ -96,6 +99,11 @@ typedef struct rdv86 {
     bool legacy_display;
     bool vga_fallback_active;
     rdv_native_dac_ramp dac_ramp;
+#ifdef RDV2X_HOST_VIDEO
+    rdv_host_video *video_input;
+    pc_timer_t video_input_timer;
+    bool video_input_odd, video_input_pal;
+#endif
     uint8_t irq_asserted;
     void *i2c;
     void *ddc;
@@ -469,6 +477,42 @@ static void rdv86_update_irq(rdv86 *d) {
         pci_clear_irq(d->pci_slot, PCI_INTA, &d->irq_asserted);
     d->irq_asserted = asserted;
 }
+
+#ifdef RDV2X_HOST_VIDEO
+/* RDV-EVID-216: host frames are progressive UYVY. Field order and base
+ * selection belong to the VIn engine, independent of the output CRTC. */
+static double rdv86_video_input_period(const rdv86 *d) {
+    return d->video_input_pal ? 20000.0 : 1000000.0 * 1001.0 / 60000.0;
+}
+
+static void rdv86_video_input_poll(void *opaque) {
+    rdv86 *d = opaque;
+    const bool odd = d->video_input_odd;
+    const uint8_t *frame = rdv_host_video_frame(d->video_input, odd);
+    if (frame) {
+        const unsigned height = d->video_input_pal ? RDV_VIDEO_INPUT_PAL_HEIGHT : RDV_VIDEO_INPUT_NTSC_HEIGHT;
+        const unsigned stride = RDV_VIDEO_INPUT_WIDTH * 2u;
+        rdv_video_input_line lines[RDV_VIDEO_INPUT_PAL_HEIGHT / 2u];
+        for (unsigned y = 0; y < height / 2u; ++y)
+            lines[y] = (rdv_video_input_line){frame + (2u * y + (unsigned)odd) * stride, stride, false};
+        rdv_board_video_input_field(&d->board, odd, lines, height / 2u);
+        rdv86_update_irq(d);
+    }
+    d->video_input_odd = !odd;
+    timer_on_auto(&d->video_input_timer, rdv86_video_input_period(d));
+}
+
+static void rdv86_video_input_sync(rdv86 *d) {
+    if (!d->video_input)
+        return;
+    if (!(d->board.native[0xd7u] & 0xc0u)) {
+        timer_disable(&d->video_input_timer);
+        d->video_input_odd = false;
+    } else if (!timer_is_enabled(&d->video_input_timer)) {
+        timer_on_auto(&d->video_input_timer, rdv86_video_input_period(d));
+    }
+}
+#endif
 
 static void rdv86_schedule_engine(rdv86 *d, bool active) {
     d->engine_timer_us = active ? d->engine_active_us : RDV86_IDLE_QUANTUM_US;
@@ -1009,6 +1053,10 @@ static void native_apply(rdv86 *d, unsigned offset, unsigned width, uint32_t val
     const uint32_t old_ctl = d->native_crtc.ctl;
     const bool touches_ctl = (offset < 0x88u && offset + width > 0x84u);
     const bool touches_mode = (offset <= 0x72u && offset + width > 0x72u);
+#ifdef RDV2X_HOST_VIDEO
+    if ((offset <= 0xd7u && offset + width > 0xd7u) || (offset == 0x48u && (value & 1u)))
+        rdv86_video_input_sync(d);
+#endif
     if (offset == 0x48u && (value & 1u)) {
         const uint32_t control =
             (uint32_t)d->board.native[0x84] | ((uint32_t)d->board.native[0x85] << 8u) |
@@ -1825,6 +1873,17 @@ static void *rdv86_init(const device_t *info) {
     d->engine_timer_registered = true;
     timer_add(&d->native_timer, rdv86_native_poll, d, 0);
     d->native_timer_registered = true;
+#ifdef RDV2X_HOST_VIDEO
+    const int video_source_mode = device_get_config_int("vin_source_mode");
+    if (video_source_mode == 1 || video_source_mode == 2) {
+        d->video_input_pal = device_get_config_int("vin_standard") == 1;
+        d->video_input = rdv_host_video_open(device_get_config_string("vin_ffmpeg"),
+                                             device_get_config_string(video_source_mode == 1 ? "vin_file" : "vin_url"),
+                                             video_source_mode == 2, d->video_input_pal);
+        if (d->video_input)
+            timer_add(&d->video_input_timer, rdv86_video_input_poll, d, 0);
+    }
+#endif
     rdv86_schedule_engine(d, false);
     return d;
 }
@@ -1844,6 +1903,12 @@ static void rdv86_close(void *opaque) {
     }
     timer_disable(&d->engine_timer);
     timer_disable(&d->native_timer);
+#ifdef RDV2X_HOST_VIDEO
+    if (d->video_input) {
+        timer_disable(&d->video_input_timer);
+        rdv_host_video_close(d->video_input);
+    }
+#endif
     /* The registered memory windows and scanout timer must not retain
      * pointers into this card after device removal. */
     mem_mapping_disable(&d->lfb);
@@ -1881,6 +1946,9 @@ static void rdv86_reset(void *opaque) {
     /* Pulse SoftReset and hold RISC cleanly, flushing FIFOs, DMA, and JIT cache. */
     (void)rdv_board_native_write(&d->board, 0x48u, 1u, 1u);
     (void)rdv_board_native_write(&d->board, 0x48u, 1u, 2u);
+#ifdef RDV2X_HOST_VIDEO
+    rdv86_video_input_sync(d);
+#endif
     (void)rdv_board_native_write(&d->board, 0x72u, 1u, 2u);
     (void)rdv_board_native_write(&d->board, 0x5cu, 1u, 4u);
     (void)rdv_board_native_write(&d->board, 0xa0u, 4u, RDV86_MEMCTL_RESET);
@@ -1935,6 +2003,37 @@ static const device_config_t rdv86_v2200_config[] = {
      .description = "Enable RISC dynamic recompiler",
      .type = CONFIG_BINARY,
      .default_int = 1},
+#ifdef RDV2X_HOST_VIDEO
+    {.name = "vin_source_mode",
+     .description = "Video input source",
+     .type = CONFIG_SELECTION,
+     .default_int = 0,
+     .selection = {{.description = "Disabled", .value = 0},
+                   {.description = "Video, GIF, or still image", .value = 1},
+                   {.description = "Network stream", .value = 2},
+                   {.description = ""}}},
+    {.name = "vin_file",
+     .description = "Video input file",
+     .type = CONFIG_FNAME,
+     .default_string = "",
+     .file_filter = "All files (*)"},
+    {.name = "vin_url",
+     .description = "Video input stream URL",
+     .type = CONFIG_STRING,
+     .default_string = ""},
+    {.name = "vin_ffmpeg",
+     .description = "FFmpeg executable (blank to use PATH)",
+     .type = CONFIG_FNAME,
+     .default_string = "",
+     .file_filter = "All files (*)"},
+    {.name = "vin_standard",
+     .description = "Video input field rate",
+     .type = CONFIG_SELECTION,
+     .default_int = 0,
+     .selection = {{.description = "NTSC (59.94 fields/s)", .value = 0},
+                   {.description = "PAL (50 fields/s)", .value = 1},
+                   {.description = ""}}},
+#endif
     {.name = "experimental_math_perspective",
      .description = "Experimental mathematical perspective correction (not hardware-exact)",
      .type = CONFIG_BINARY,

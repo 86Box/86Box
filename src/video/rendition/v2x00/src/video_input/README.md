@@ -1,9 +1,36 @@
 # Vérité V2200 video input
 
-The board core accepts a decoded digital field through
-`rdv_board_video_input_field`. Each scanline supplies active bytes and a
-vertical-blank flag. This implements the VIn register-controlled VRAM write
-path described by V2200 Technical Specification Rev. B §8 (RDV-EVID-216).
+In the Qt build, select the experimental Vérité V2200 and open its device
+configuration. Set **Video input source** to **Video, GIF, or still image**
+or **Network stream**. Provide the file or stream URL. The **FFmpeg executable**
+field can point to an installed binary. Leave it blank to use `ffmpeg` on
+the emulator's PATH. The setting defaults to **Disabled**.
+
+The source supplies 640×480 NTSC at 59.94 fields/s or 640×576 PAL at
+50 fields/s, with studio-range BT.601 UYVY. FFmpeg resizes with letterboxing,
+converts to the capture format, and resamples the source's frame rate.
+The card takes alternating rows from the same decoded image as its even and
+odd fields. A local source finishes on its last frame, which also makes a
+still image repeat. Network capture uses the newest available frame, stops
+delivering fields when the source is stale, and retries if FFmpeg exits.
+
+Network mode accepts HTTP(S), UDP, TCP, RTSP, RTMP(S), and SRT URLs supported
+by the installed FFmpeg build. For example, select
+`udp://127.0.0.1:12345` and send a stream from the same machine:
+
+```sh
+ffmpeg -re -stream_loop -1 -i clip.mp4 -an -c:v mpeg2video -f mpegts udp://127.0.0.1:12345
+```
+
+The guest must enable VIn and configure its field buffers. Capture writes
+to VRAM and signals the guest driver. The guest controls the use of the
+captured image, including any YUV-to-RGB conversion or overlay.
+
+## Guest registers
+
+The board accepts decoded digital fields through
+`rdv_board_video_input_field` at an emulation scheduling boundary
+(V2200 Technical Specification Rev. B §8, RDV-EVID-216).
 
 | PCI I/O | RISC MMIO | Register |
 | --- | --- | --- |
@@ -19,7 +46,6 @@ the host and RISC interrupt registers. `VInNoOdd` suppresses odd-field
 storage while field events can still be observed, following the distinction
 between storage and interrupt enable in the specification.
 
-Call the function at a board scheduling boundary. A future source can decode
-HSync, VSync and Active using the polarity bits, provide field timing, and
-drive the board on the emulation thread. A host capture source, pin timing,
-partial final words and store-queue contention remain outside this stage.
+The host decoder supplies active picture data. VBI payloads, HSync/VSync
+pin timing and polarity, partial final words, and store-queue contention
+remain outside the host source model.
