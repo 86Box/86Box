@@ -447,10 +447,16 @@ static inline void x64_jmp_abs_ptr(x64_buf *b, const uint8_t *target) {
     x64_jmp_rel32(b, (int32_t)diff);
 }
 
-static inline void x64_call_r64(x64_buf *b, int r) {
-    x64_rex(b, false, 0, 0, r);
+static inline void x64_call_mem64(x64_buf *b, int base, int32_t disp) {
+    x64_rex(b, false, 0, 0, base);
     x64_b(b, 0xFFu);
-    x64_modrm_rr(b, 2, r);
+    x64_modrm_disp(b, 2, base, disp);
+}
+
+static inline void x64_lea_disp32(x64_buf *b, int dst, int base, int32_t disp) {
+    x64_rex(b, false, dst, 0, base);
+    x64_b(b, 0x8Du);
+    x64_modrm_disp(b, dst, base, disp);
 }
 
 #endif

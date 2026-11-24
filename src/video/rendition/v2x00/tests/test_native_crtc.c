@@ -199,9 +199,57 @@ static void test_user_observed_mode_sequence(void) {
     assert(c.pitch == 640u);
 }
 
+static void test_rgb565_scanline_conversion(void) {
+    enum { WIDTH = 257, ROWS = 256 };
+    static uint8_t vram[1u + WIDTH * ROWS * 2u];
+    uint32_t rgb[WIDTH + 1u];
+    rdv_native_crtc c = {
+        .ctl = 4u, .timing_valid = true, .framebuffer_valid = true, .bytes_per_pixel = 2u,
+        .width = WIDTH, .height = ROWS, .pitch = WIDTH * 2u, .scanout_base_a = 1u
+    };
+
+    for (unsigned i = 0; i < WIDTH * ROWS; ++i) {
+        vram[1u + i * 2u] = (uint8_t)(i >> 8);
+        vram[2u + i * 2u] = (uint8_t)i;
+    }
+    for (unsigned bgr = 0; bgr < 2u; ++bgr) {
+        if (bgr)
+            c.ctl |= 1u << 15u;
+        for (unsigned y = 0; y < ROWS; ++y) {
+            rgb[WIDTH] = UINT32_MAX;
+            assert(rdv_native_crtc_render(&c, vram, sizeof(vram), NULL, 255u, y, rgb, WIDTH));
+            assert(rgb[WIDTH] == UINT32_MAX);
+            for (unsigned x = 0; x < WIDTH; ++x) {
+                const unsigned v = y * WIDTH + x;
+                const unsigned r5 = (v >> 11u) & 31u, g6 = (v >> 5u) & 63u, b5 = v & 31u;
+                const unsigned red = r5 * 8u + r5 / 4u;
+                const unsigned green = g6 * 4u + g6 / 16u;
+                const unsigned blue = b5 * 8u + b5 / 4u;
+                const uint32_t expected =
+                    ((bgr ? blue : red) << 16u) | (green << 8u) | (bgr ? red : blue);
+                assert(rgb[x] == expected);
+            }
+        }
+    }
+
+    /* An aliased destination observes writes made to later source pixels. */
+    uint32_t aliased[8] = {0};
+    uint8_t *bytes = (uint8_t *)aliased;
+    bytes[0] = 0xf8u;
+    c.ctl = 4u;
+    c.width = 8u;
+    c.scanout_base_a = 0u;
+    assert(rdv_native_crtc_render(&c, bytes, sizeof(aliased), NULL, 255u, 0u, aliased, 8u));
+    assert(aliased[0] == 0x00ff0000u);
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+    assert(aliased[1] == 0x00ffe300u); /* prior red output is read as RGB565 0xff00 */
+#endif
+}
+
 int main(void) {
     test_register_latches();
     test_vram_palette_and_bounds();
+    test_rgb565_scanline_conversion();
     test_retrace_and_framebits();
     test_invalid_layout_and_pll();
     test_retrace_before_stride();

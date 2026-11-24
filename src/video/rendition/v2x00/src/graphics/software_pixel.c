@@ -9,6 +9,10 @@
 #include <limits.h>
 #include <string.h>
 
+#if defined(__x86_64__) || defined(_M_X64)
+#include <emmintrin.h>
+#endif
+
 enum { PX_X, PX_Y, PX_Z, PX_Q, PX_R, PX_A, PX_G, PX_B, PX_F, PX_U, PX_V, PX_I, PX_NONE = 255 };
 
 static inline unsigned format_bytes(unsigned format) {
@@ -24,6 +28,12 @@ static inline unsigned expand(unsigned value, unsigned bits, bool no_pad) {
     if (no_pad)
         return value << (8u - bits);
     /* Rev B Tables 4.1 and 4.4: scale to 255 with rounding. Callers pass constant widths. */
+    /* These products equal rounded 255*v/31 and 255*v/63 for every input
+     * in the respective 5-bit and 6-bit channel ranges. */
+    if (bits == 5u)
+        return (value * 527u + 23u) >> 6u;
+    if (bits == 6u)
+        return (value * 259u + 33u) >> 6u;
     const unsigned maximum = (1u << bits) - 1u;
     return (value * 255u + maximum / 2u) / maximum;
 }
@@ -794,7 +804,10 @@ rdv_result rdv_software_pixel_coverage(rdv_software_graphics *e, int32_t x, int3
     read_dst = need_dst && !e->dst_rd_disable;
     if (need_dst && !read_dst) {
         destination_color = s[22]; /* DstColor is canonical ARGB and never BGR-swapped. */
-        old = pack(s[22], e->dst_fmt, 0u);
+        /* A full-plane Replace only needs the canonical color for blending.
+         * Native destination bits matter for masking and destination-based ROPs. */
+        if (mask != full_mask || e->rop_mode != 12u)
+            old = pack(s[22], e->dst_fmt, 0u);
     }
     if (read_dst) {
         rc = vram_read_fast(e, address, e->bytes_per_pixel, &old);
@@ -909,10 +922,28 @@ static inline void span_notify_wrapped(rdv_memory *m, uint32_t row_base, int32_t
     }
 }
 
+#if defined(__x86_64__) || defined(_M_X64)
+/* Each weighted sum is at most 255*255, so unsigned 16-bit lanes hold
+ * both products and the round-to-nearest divide-by-255 correction. */
+static inline uint32_t blend_alpha_sse2(uint32_t src, uint32_t dst, unsigned alpha) {
+    const __m128i zero = _mm_setzero_si128();
+    const __m128i s = _mm_unpacklo_epi8(_mm_cvtsi32_si128((int)src), zero);
+    const __m128i d = _mm_unpacklo_epi8(_mm_cvtsi32_si128((int)dst), zero);
+    const __m128i sum = _mm_add_epi16(_mm_mullo_epi16(s, _mm_set1_epi16((short)alpha)),
+                                     _mm_mullo_epi16(d, _mm_set1_epi16((short)(255u - alpha))));
+    const __m128i biased = _mm_add_epi16(sum, _mm_set1_epi16(128));
+    const __m128i result = _mm_srli_epi16(_mm_add_epi16(biased, _mm_srli_epi16(biased, 8)), 8);
+    return (uint32_t)_mm_cvtsi128_si32(_mm_packus_epi16(result, zero));
+}
+#endif
+
 static inline uint32_t blend_pixel_fast(uint32_t color, uint32_t destination_color, unsigned src_f,
                                         unsigned dst_f) {
     if (src_f == 2u && dst_f == 3u) {
         /* SrcAlpha / 1-SrcAlpha (most common translucency/particle/UI blend). */
+#if defined(__x86_64__) || defined(_M_X64)
+        return blend_alpha_sse2(color, destination_color, color >> 24u);
+#else
         const unsigned sa = color >> 24u, inv = 255u - sa;
         const unsigned r =
             normalized(((color >> 16u) & 255u) * sa + ((destination_color >> 16u) & 255u) * inv);
@@ -921,9 +952,14 @@ static inline uint32_t blend_pixel_fast(uint32_t color, uint32_t destination_col
         const unsigned b = normalized((color & 255u) * sa + (destination_color & 255u) * inv);
         const unsigned a = normalized(sa * sa + (destination_color >> 24u) * inv);
         return (a << 24u) | (r << 16u) | (g << 8u) | b;
+#endif
     }
     if (src_f == 7u && dst_f == 7u) {
         /* Additive 1 / 1 (explosions/glows/lightmaps). */
+#if defined(__x86_64__) || defined(_M_X64)
+        return (uint32_t)_mm_cvtsi128_si32(
+            _mm_adds_epu8(_mm_cvtsi32_si128((int)color), _mm_cvtsi32_si128((int)destination_color)));
+#else
         unsigned a = (color >> 24u) + (destination_color >> 24u);
         unsigned r = ((color >> 16u) & 255u) + ((destination_color >> 16u) & 255u);
         unsigned g = ((color >> 8u) & 255u) + ((destination_color >> 8u) & 255u);
@@ -937,6 +973,7 @@ static inline uint32_t blend_pixel_fast(uint32_t color, uint32_t destination_col
         if (b > 255u)
             b = 255u;
         return (a << 24u) | (r << 16u) | (g << 8u) | b;
+#endif
     }
     {
         uint32_t result = 0u;

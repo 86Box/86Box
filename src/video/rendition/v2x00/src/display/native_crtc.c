@@ -6,6 +6,10 @@
 #include "rdv2x/native_crtc.h"
 #include <string.h>
 
+#if defined(__x86_64__) || defined(_M_X64)
+#include <emmintrin.h>
+#endif
+
 #define RDV_NATIVE_MAX_WIDTH 2048u
 #define RDV_NATIVE_MAX_HEIGHT 2048u
 #define RDV_NATIVE_DEFAULT_PCLK 25165000.0
@@ -381,6 +385,35 @@ static uint8_t expand2(unsigned x) {
     return (uint8_t)(x * 85u);
 }
 
+#if defined(__x86_64__) || defined(_M_X64)
+static uint32_t render565_sse2(const uint8_t *row, uint32_t *rgb, uint32_t width, bool bgr) {
+    const uintptr_t src = (uintptr_t)row, dst = (uintptr_t)rgb;
+    /* Keep the scalar read/write order when the caller aliases scanout with VRAM. */
+    if (dst >= src ? dst - src < (size_t)width * 2u : src - dst < (size_t)width * 4u)
+        return 0u;
+
+    const __m128i mask5 = _mm_set1_epi16(31);
+    const __m128i mask6 = _mm_set1_epi16(63);
+    uint32_t x = 0u;
+    for (; width - x >= 8u; x += 8u) {
+        const __m128i bytes = _mm_loadu_si128((const __m128i *)(row + 2u * x));
+        const __m128i pixels = _mm_or_si128(_mm_srli_epi16(bytes, 8), _mm_slli_epi16(bytes, 8));
+        const __m128i hi = _mm_srli_epi16(pixels, 11);
+        const __m128i lo = _mm_and_si128(pixels, mask5);
+        const __m128i red = bgr ? lo : hi;
+        const __m128i blue = bgr ? hi : lo;
+        const __m128i green = _mm_and_si128(_mm_srli_epi16(pixels, 5), mask6);
+        const __m128i r = _mm_or_si128(_mm_slli_epi16(red, 3), _mm_srli_epi16(red, 2));
+        const __m128i b = _mm_or_si128(_mm_slli_epi16(blue, 3), _mm_srli_epi16(blue, 2));
+        const __m128i gb = _mm_or_si128(
+            _mm_or_si128(_mm_slli_epi16(green, 10), _mm_slli_epi16(_mm_srli_epi16(green, 4), 8)), b);
+        _mm_storeu_si128((__m128i *)(rgb + x), _mm_unpacklo_epi16(gb, r));
+        _mm_storeu_si128((__m128i *)(rgb + x + 4u), _mm_unpackhi_epi16(gb, r));
+    }
+    return x;
+}
+#endif
+
 bool rdv_native_crtc_render(const rdv_native_crtc *c, const uint8_t *vram, size_t vram_bytes,
                             const uint32_t *palette, uint8_t dac_mask, uint32_t y, uint32_t *rgb,
                             size_t capacity) {
@@ -421,9 +454,14 @@ bool rdv_native_crtc_render(const rdv_native_crtc *c, const uint8_t *vram, size_
             for (uint32_t x = 0; x < width; ++x)
                 rgb[x] = palette[row[x] & dac_mask] & 0x00ffffffu;
             return true;
-        case 4u: /* 565 */
+        case 4u: { /* 565 */
+            uint32_t first = 0u;
+#if defined(__x86_64__) || defined(_M_X64)
+            if (c->bytes_per_pixel == 2u)
+                first = render565_sse2(row, rgb, width, bgr);
+#endif
             if (!bgr) {
-                for (uint32_t x = 0; x < width; ++x) {
+                for (uint32_t x = first; x < width; ++x) {
                     const unsigned pixel = ((unsigned)row[2u * x] << 8u) | row[2u * x + 1u];
                     r = expand5((pixel >> 11) & 31u);
                     g = expand6((pixel >> 5) & 63u);
@@ -431,7 +469,7 @@ bool rdv_native_crtc_render(const rdv_native_crtc *c, const uint8_t *vram, size_
                     rgb[x] = ((uint32_t)r << 16) | ((uint32_t)g << 8) | b;
                 }
             } else {
-                for (uint32_t x = 0; x < width; ++x) {
+                for (uint32_t x = first; x < width; ++x) {
                     const unsigned pixel = ((unsigned)row[2u * x] << 8u) | row[2u * x + 1u];
                     r = expand5((pixel >> 11) & 31u);
                     g = expand6((pixel >> 5) & 63u);
@@ -440,6 +478,7 @@ bool rdv_native_crtc_render(const rdv_native_crtc *c, const uint8_t *vram, size_
                 }
             }
             return true;
+        }
         case 5u: /* 4444 ARGB, discard alpha for scanout */
             for (uint32_t x = 0; x < width; ++x) {
                 const unsigned pixel = ((unsigned)row[2u * x] << 8u) | row[2u * x + 1u];

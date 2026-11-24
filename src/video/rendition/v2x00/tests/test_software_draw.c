@@ -2166,6 +2166,31 @@ static void spec_conformance_regressions(void) {
         }
     }
 }
+static void packed_alpha_blend(void) {
+    setup(12u);
+    rdv_graphics_packet p = tri();
+    const uint32_t destination = 0x83d531f0u;
+    spr(RDV_PIXEL_DST_MODE, 0x8032cu); /* SrcAlpha / inverse SrcAlpha */
+    for (unsigned alpha = 0; alpha < 256u; ++alpha) {
+        const uint32_t source = (alpha << 24u) | 0x0027f681u;
+        spr(RDV_PIXEL_FG_COLOR, source);
+        assert(rdv_memory_write(&mem, 4096u + 2u * 64u + 4u, 4u, destination) == RDV_OK);
+        run(&p);
+        uint32_t expected = 0u;
+        for (unsigned shift = 0; shift < 32u; shift += 8u) {
+            const unsigned s = (source >> shift) & 255u, d = (destination >> shift) & 255u;
+            expected |= ((s * alpha + d * (255u - alpha) + 127u) / 255u) << shift;
+        }
+        assert(at(1u, 2u) == expected);
+    }
+
+    spr(RDV_PIXEL_DST_MODE, 0x8077cu);
+    spr(RDV_PIXEL_FG_COLOR, 0x9110e021u);
+    assert(rdv_memory_write(&mem, 4096u + 2u * 64u + 4u, 4u, destination) == RDV_OK);
+    run(&p);
+    assert(at(1u, 2u) == 0xffe5ffffu);
+}
+
 int main(void) {
     steps();
     parameterized();
@@ -2191,6 +2216,7 @@ int main(void) {
     canonical_scalar_foreground();
     conversion_order();
     normalized_pixel_arithmetic();
+    packed_alpha_blend();
     rejections();
     empty_scissor();
     raw_risc();

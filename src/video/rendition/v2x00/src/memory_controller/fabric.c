@@ -133,6 +133,14 @@ static inline void invalidate_range(rdv_fabric_line *lines, unsigned sets, unsig
                                     uint32_t address, unsigned bytes) {
     const uint64_t first = (uint64_t)address >> shift;
     const uint64_t last = ((uint64_t)address + bytes - 1u) >> shift;
+    if (first == last) {
+        rdv_fabric_line *entry = &lines[first & (sets - 1u)];
+        if (entry->valid && entry->tag == first) {
+            entry->valid = false;
+            entry->payload_valid = false;
+        }
+        return;
+    }
     if (last - first >= sets) {
         for (unsigned i = 0u; i < sets; ++i) {
             rdv_fabric_line *entry = &lines[i];

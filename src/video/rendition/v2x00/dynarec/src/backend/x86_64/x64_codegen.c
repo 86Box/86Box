@@ -59,8 +59,7 @@ void vrd_x64_patch_jump(uint8_t *patch_addr, const uint8_t *target_addr) {
 
 static void emit_call_helper(x64_buf *b, vrd_helper_id id) {
     int32_t h_off = off_cpu(offsetof(vrd_cpu, helpers) + (size_t)id * sizeof(uint64_t));
-    x64_load64(b, X64_RAX, X64_RBP, h_off);
-    x64_call_r64(b, X64_RAX);
+    x64_call_mem64(b, X64_RBP, h_off);
 }
 
 static void emit_account(x64_buf *b, unsigned cycles, unsigned insns) {
@@ -444,9 +443,10 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
         case VRD_IR_LOAD: {
             /* Compute effective address in RDX, fast-path local BE VRAM, slow-path ROM/MMIO */
             int hb = x64_ra_read(&ra, &b, n->src1, VRD_REG_NONE);
-            x64_mov_rr32(&b, X64_RDX, hb);
             if (n->imm)
-                x64_add_ri32(&b, X64_RDX, n->imm);
+                x64_lea_disp32(&b, X64_RDX, hb, (int32_t)n->imm);
+            else
+                x64_mov_rr32(&b, X64_RDX, hb);
             if (n->aux > 1u)
                 x64_and_ri32(&b, X64_RDX, ~(uint32_t)(n->aux - 1u));
             /* Prepare caller-saved slots BEFORE branching so both paths share identical RA state! */
@@ -489,9 +489,10 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
         case VRD_IR_STORE: {
             int hb = x64_ra_read(&ra, &b, n->src1, n->src2);
             int hv = x64_ra_read(&ra, &b, n->src2, n->src1);
-            x64_mov_rr32(&b, X64_RDX, hb);
             if (n->imm)
-                x64_add_ri32(&b, X64_RDX, n->imm);
+                x64_lea_disp32(&b, X64_RDX, hb, (int32_t)n->imm);
+            else
+                x64_mov_rr32(&b, X64_RDX, hb);
             if (n->aux > 1u)
                 x64_and_ri32(&b, X64_RDX, ~(uint32_t)(n->aux - 1u));
             x64_mov_rr32(&b, X64_RAX, hv);
@@ -504,13 +505,11 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
             /* Fast path: local VRAM BE store */
             x64_and_rm32(&b, X64_RDX, X64_RBP, off_cpu(offsetof(vrd_cpu, vram_mask)));
             if (n->aux == 4u) {
-                x64_mov_rr32(&b, X64_RCX, X64_RAX);
-                x64_bswap32(&b, X64_RCX);
-                x64_store32_idx(&b, X64_RBX, X64_RDX, X64_RCX);
+                x64_bswap32(&b, X64_RAX);
+                x64_store32_idx(&b, X64_RBX, X64_RDX, X64_RAX);
             } else if (n->aux == 2u) {
-                x64_mov_rr32(&b, X64_RCX, X64_RAX);
-                x64_rol16_8(&b, X64_RCX);
-                x64_store16_idx(&b, X64_RBX, X64_RDX, X64_RCX);
+                x64_rol16_8(&b, X64_RAX);
+                x64_store16_idx(&b, X64_RBX, X64_RDX, X64_RAX);
             } else {
                 x64_store8_idx(&b, X64_RBX, X64_RDX, X64_RAX);
             }

@@ -920,13 +920,9 @@ size_t rdv_board_host_fifo_pending(const rdv_board_bus *b) {
  * From the canonical big-endian RISC-memory viewpoint, the four lane maps
  * are the inverse of the raw host-to-bus swapping patterns in Table 5.4. */
 static uint32_t host_lane(uint32_t addr, unsigned endian) {
-    static const uint8_t map[4][4] = {
-        {3u, 2u, 1u, 0u}, /* 00: x86 full-word value equals RISC word */
-        {0u, 1u, 2u, 3u}, /* 01: x86 byte offset equals RISC byte offset */
-        {2u, 3u, 0u, 1u}, /* 10: swap each pair of neighbouring byte lanes */
-        {1u, 0u, 3u, 2u}  /* 11: x86 halfword address equals RISC address */
-    };
-    return (addr & ~3u) | map[endian & 3u][addr & 3u];
+    /* Each mode permutes the two lane bits and preserves the word address. */
+    static const uint8_t lane_xor[4] = {3u, 0u, 2u, 1u};
+    return addr ^ lane_xor[endian & 3u];
 }
 /* The aligned dword permutations are their own inverses. */
 static uint32_t host_dword_lanes(uint32_t value, unsigned endian) {
