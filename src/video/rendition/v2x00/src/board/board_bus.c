@@ -379,6 +379,7 @@ static void board_soft_reset(rdv_board_bus *b) {
     b->bank_select = 0u;
     wr32(b->native, 0x74u, 0u);
     wr32(b->native, 0x84u, 0x300u); /* Sync polarity defaults; outputs off. */
+    b->native[0xd7u] &= 0x3fu; /* RDV-EVID-216: clear VInEnable on reset. */
 }
 static bool board_core_drained(const rdv_board_bus *b) {
     const rdv_risc *r = &b->device.risc;
@@ -974,6 +975,76 @@ rdv_result rdv_board_host_vram_write(rdv_board_bus *b, uint32_t off, unsigned wi
         board_check_write_intr(b, off, width);
     return RDV_OK;
 }
+/* RDV-EVID-216: §8 Table 8c gives the destination for each input byte.
+ * The identity order is an ordinary copy, independent of host MemEndian. */
+static void video_input_copy(uint8_t *dst, const uint8_t *src, size_t bytes, unsigned order) {
+    static const uint8_t source_byte[4][4] = {
+        {1u, 2u, 3u, 0u}, {1u, 0u, 3u, 2u}, {0u, 1u, 2u, 3u}, {0u, 3u, 2u, 1u}
+    };
+    if (order == 2u) {
+        memcpy(dst, src, bytes);
+        return;
+    }
+    const uint8_t *map = source_byte[order];
+    for (size_t i = 0; i < bytes; i += 4u) {
+        dst[i] = src[i + map[0]];
+        dst[i + 1u] = src[i + map[1]];
+        dst[i + 2u] = src[i + map[2]];
+        dst[i + 3u] = src[i + map[3]];
+    }
+}
+
+size_t rdv_board_video_input_field(rdv_board_bus *b, bool odd,
+                                   const rdv_video_input_line *lines, size_t line_count) {
+    static const unsigned max_lines[8] = {240, 263, 287, 313, 540, 590, 720, 788};
+    static const unsigned strides[8] = {1280, 1536, 1600, 2048, 2560, 3072, 3200, 4096};
+    uint32_t even_ctl, odd_ctl;
+    size_t stored = 0u;
+    if (!b || !b->initialized || b->device.risc.chip != RDV_CHIP_V2200 ||
+        (!lines && line_count))
+        return 0u;
+    if (rdv_board_native_read(b, 0xd0u, 4u, &even_ctl) != RDV_OK ||
+        rdv_board_native_read(b, 0xd4u, 4u, &odd_ctl) != RDV_OK)
+        return 0u;
+
+    const unsigned mode = odd_ctl >> 30u;
+    if (!mode)
+        return 0u;
+    const bool capture = !odd || !(odd_ctl & (1u << 29u));
+    const unsigned height = max_lines[(even_ctl >> 24u) & 7u];
+    const unsigned stride = strides[(even_ctl >> 27u) & 7u];
+    const unsigned order = (odd_ctl >> 24u) & 3u;
+    const size_t capacity = b->device.mem.local_bytes;
+    uint32_t address = ((odd ? odd_ctl : even_ctl) & 0x1fffffu) << 3u;
+    for (size_t i = 0, row = 0; capture && i < line_count && row < height && address < capacity; ++i) {
+        const rdv_video_input_line *line = &lines[i];
+        if (line->vertical_blank && mode == 1u)
+            continue;
+        const unsigned span = line->vertical_blank ? stride * 2u : stride;
+        if (line->data) {
+            size_t bytes = line->size < span ? line->size : span;
+            if (bytes > capacity - address)
+                bytes = capacity - address;
+            bytes &= ~(size_t)3u;
+            if (bytes) {
+                video_input_copy(b->device.mem.local + address, line->data, bytes, order);
+                if (b->dynarec)
+                    vrd_board_jit_invalidate(b, address, (unsigned)bytes);
+                if (b->device.mem.write_observer)
+                    b->device.mem.write_observer(b->device.mem.write_observer_user, address,
+                                                 (unsigned)bytes);
+                stored += bytes;
+            }
+        }
+        address += span;
+        ++row;
+    }
+    b->interrupt_status |= (uint16_t)(1u << (odd ? 9u : 8u));
+    b->device.risc.riscintr = (b->device.risc.riscintr & ~(1u << 14u)) |
+                             (odd ? (1u << 14u) | (1u << 3u) : (1u << 2u));
+    return stored;
+}
+
 static uint32_t board_wrap_lfb_offset(const rdv_board_bus *b, uint32_t off) {
     const size_t cap = b->device.mem.local_bytes;
     if ((cap & (cap - 1u)) == 0u)

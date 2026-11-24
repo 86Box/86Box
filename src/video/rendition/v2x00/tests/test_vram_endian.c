@@ -248,6 +248,75 @@ static void check_lfb_vram_sizing_probes(void) {
     }
 }
 
+/* RDV-EVID-216: decoded field injection and raw local-memory layout. */
+static void check_video_input(rdv_board_bus *b, uint8_t *ram) {
+    static const uint8_t samples[] = {0x11, 0x22, 0x33, 0x44, 0x55};
+    static const uint8_t expected[4][4] = {
+        {0x22, 0x33, 0x44, 0x11}, {0x22, 0x11, 0x44, 0x33},
+        {0x11, 0x22, 0x33, 0x44}, {0x11, 0x44, 0x33, 0x22}
+    };
+    const rdv_video_input_line lines[] = {
+        {samples, sizeof(samples), true},
+        {NULL, 0u, false},
+        {samples, sizeof(samples), false}
+    };
+    uint32_t value;
+    memset(ram, 0, CAPACITY);
+    set_mode(b, 1u); /* Capture is unaffected by the PCI byte-swap setting. */
+    assert(rdv_board_native_write(b, 0xd4u, 4u, 0u) == RDV_OK);
+    assert(rdv_board_video_input_field(b, false, lines, 3u) == 0u);
+    assert(!(b->interrupt_status & 0x300u));
+
+    assert(rdv_memory_write(&b->device.mem, 0xffe00680u, 4u, 0x200u) == RDV_OK);
+    assert(rdv_board_native_read(b, 0xd0u, 4u, &value) == RDV_OK && value == 0x200u);
+    for (unsigned order = 0; order < 4; ++order) {
+        assert(rdv_board_native_write(b, 0xd4u, 4u, 0x40000400u | (order << 24u)) == RDV_OK);
+        assert(rdv_memory_read(&b->device.mem, 0xffe006a0u, 4u, &value) == RDV_OK);
+        assert(value == (0x40000400u | (order << 24u)));
+        assert(rdv_board_video_input_field(b, false, lines, 3u) == 4u);
+        assert(memcmp(ram + 0x1000u + 1280u, expected[order], 4u) == 0);
+        assert(ram[0x1000u] == 0u && ram[0x1000u + 1284u] == 0u);
+    }
+    assert(b->interrupt_status & (1u << 8u));
+    assert(!(b->interrupt_enable & (1u << 8u)));
+    value = rdv_risc_peek_reg(&b->device.risc, 47u);
+    assert((value & 0x8000400cu) == 4u);
+    assert(rdv_risc_write_reg(&b->device.risc, 47u, (1u << 19u) | 4u) == RDV_OK);
+    assert(rdv_board_native_write(b, 0x45u, 1u, 1u) == RDV_OK);
+    assert(!(b->interrupt_status & 0x300u));
+
+    assert(rdv_board_native_write(b, 0xd4u, 4u, 0xc2000400u) == RDV_OK);
+    assert(rdv_board_video_input_field(b, true, lines, 3u) == 8u);
+    assert(memcmp(ram + 0x2000u, samples, 4u) == 0);
+    assert(ram[0x2000u + 2560u] == 0u);
+    assert(memcmp(ram + 0x2000u + 3840u, samples, 4u) == 0);
+    assert((b->interrupt_status & 0x300u) == 0x200u);
+    value = rdv_risc_peek_reg(&b->device.risc, 47u);
+    assert((value & 0x8000400cu) == 0x80004008u);
+    assert(rdv_board_native_write(b, 0xd4u, 4u, 0xe2000600u) == RDV_OK);
+    assert(rdv_board_video_input_field(b, true, lines, 3u) == 0u);
+    assert(ram[0x3000u] == 0u);
+
+    /* Clip to both stride and field height, regardless of source length. */
+    uint8_t long_line[1290];
+    rdv_video_input_line long_field[241] = {0};
+    memset(long_line, 0x7c, sizeof(long_line));
+    long_field[239] = (rdv_video_input_line){long_line, sizeof(long_line), false};
+    long_field[240] = long_field[239];
+    assert(rdv_board_native_write(b, 0xd4u, 4u, 0x42000400u) == RDV_OK);
+    assert(rdv_board_video_input_field(b, false, long_field, 241u) == 1280u);
+    assert(ram[0x1000u + 240u * 1280u - 1u] == 0x7cu);
+    assert(ram[0x1000u + 240u * 1280u] == 0u);
+    assert(rdv_board_native_write(b, 0xd0u, 4u, (CAPACITY - 8u) / 8u) == RDV_OK);
+    assert(rdv_board_video_input_field(b, false, long_field + 240u, 1u) == 8u);
+    assert(ram[CAPACITY - 1u] == 0x7cu && ram[0] == 0u);
+
+    assert(rdv_board_native_write(b, 0x48u, 1u, 1u) == RDV_OK);
+    assert(rdv_board_native_read(b, 0xd4u, 4u, &value) == RDV_OK && (value >> 30u) == 0u);
+    assert(rdv_board_video_input_field(b, false, lines, 3u) == 0u);
+    assert(!(b->interrupt_status & 0x300u));
+}
+
 int main(void) {
     uint8_t *ram = calloc(CAPACITY, 1u);
     rdv_board_bus *b = calloc(1u, sizeof(*b));
@@ -257,6 +326,7 @@ int main(void) {
     check_lane_modes(b, ram);
     check_vesa_scanout(b, ram);
     check_truecolor_sources(b, ram);
+    check_video_input(b, ram);
     rdv_board_bus_destroy(b);
     free(b);
     free(ram);

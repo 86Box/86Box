@@ -47,6 +47,18 @@ uint8_t rdv_native_crtc_vga_status(const rdv_native_crtc *c);
 uint32_t rdv_native_crtc_output_height(const rdv_native_crtc *c);
 uint32_t rdv_native_crtc_output_y(const rdv_native_crtc *c, uint32_t field_y);
 uint32_t rdv_native_crtc_active_frame_base(const rdv_native_crtc *c);
+/* RDV-EVID-214, RDV-EVID-215: cache per-channel RGB888 lookups.
+ * Zero-initialize the cache and clear valid after changing palette contents. */
+typedef struct rdv_native_dac_ramp {
+    uint32_t high[256], green[256], low[256];
+    uint32_t key;
+    bool valid, linear565;
+} rdv_native_dac_ramp;
+
+bool rdv_native_crtc_render_dac(const rdv_native_crtc *c, rdv_native_dac_ramp *ramp,
+                                const uint8_t *vram, size_t vram_bytes, const uint32_t *palette,
+                                uint8_t dac_mask, uint32_t y, uint32_t *rgb, size_t capacity);
+
 /* Supports all six native scanout formats documented in Table 5.14a. */
 bool rdv_native_crtc_render(const rdv_native_crtc *c, const uint8_t *vram, size_t vram_bytes,
                             const uint32_t *palette, uint8_t dac_mask, uint32_t y, uint32_t *rgb,

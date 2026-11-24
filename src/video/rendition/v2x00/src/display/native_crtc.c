@@ -386,7 +386,8 @@ static uint8_t expand2(unsigned x) {
 }
 
 #if defined(__x86_64__) || defined(_M_X64)
-static uint32_t render565_sse2(const uint8_t *row, uint32_t *rgb, uint32_t width, bool bgr) {
+static uint32_t render565_sse2(const uint8_t *row, uint32_t *rgb, uint32_t width, bool bgr,
+                               bool replicate) {
     const uintptr_t src = (uintptr_t)row, dst = (uintptr_t)rgb;
     /* Keep the scalar read/write order when the caller aliases scanout with VRAM. */
     if (dst >= src ? dst - src < (size_t)width * 2u : src - dst < (size_t)width * 4u)
@@ -403,10 +404,13 @@ static uint32_t render565_sse2(const uint8_t *row, uint32_t *rgb, uint32_t width
         const __m128i red = bgr ? lo : hi;
         const __m128i blue = bgr ? hi : lo;
         const __m128i green = _mm_and_si128(_mm_srli_epi16(pixels, 5), mask6);
-        const __m128i r = _mm_or_si128(_mm_slli_epi16(red, 3), _mm_srli_epi16(red, 2));
-        const __m128i b = _mm_or_si128(_mm_slli_epi16(blue, 3), _mm_srli_epi16(blue, 2));
-        const __m128i gb = _mm_or_si128(
-            _mm_or_si128(_mm_slli_epi16(green, 10), _mm_slli_epi16(_mm_srli_epi16(green, 4), 8)), b);
+        __m128i r = _mm_slli_epi16(red, 3);
+        __m128i gb = _mm_or_si128(_mm_slli_epi16(green, 10), _mm_slli_epi16(blue, 3));
+        if (replicate) {
+            r = _mm_or_si128(r, _mm_srli_epi16(red, 2));
+            gb = _mm_or_si128(gb, _mm_or_si128(_mm_slli_epi16(_mm_srli_epi16(green, 4), 8),
+                                               _mm_srli_epi16(blue, 2)));
+        }
         _mm_storeu_si128((__m128i *)(rgb + x), _mm_unpacklo_epi16(gb, r));
         _mm_storeu_si128((__m128i *)(rgb + x + 4u), _mm_unpackhi_epi16(gb, r));
     }
@@ -414,9 +418,90 @@ static uint32_t render565_sse2(const uint8_t *row, uint32_t *rgb, uint32_t width
 }
 #endif
 
-bool rdv_native_crtc_render(const rdv_native_crtc *c, const uint8_t *vram, size_t vram_bytes,
-                            const uint32_t *palette, uint8_t dac_mask, uint32_t y, uint32_t *rgb,
-                            size_t capacity) {
+/* RDV-EVID-214, RDV-EVID-215: the CRTC places each component in the low bits.
+ * Bt485-family sparse addressing shifts it to the high palette address bits. */
+static void prepare_ramp(rdv_native_dac_ramp *ramp, const uint32_t *palette, unsigned fmt,
+                         bool bgr, bool contiguous, uint8_t mask) {
+    const uint32_t key = fmt | ((uint32_t)bgr << 4u) | ((uint32_t)contiguous << 5u) |
+                         ((uint32_t)mask << 8u);
+    if (ramp->valid && ramp->key == key)
+        return;
+    const unsigned width = fmt == 12u ? 8u : fmt == 5u ? 4u : 5u;
+    const unsigned gw = fmt == 4u ? 6u : width;
+    const unsigned shift = contiguous ? 0u : 8u - width;
+    const unsigned gshift = contiguous ? 0u : 8u - gw;
+    const uint32_t high_mask = bgr ? 0x0000ffu : 0xff0000u;
+    const uint32_t low_mask = bgr ? 0xff0000u : 0x0000ffu;
+    for (unsigned i = 0; i < (1u << width); ++i) {
+        const uint32_t value = palette[(i << shift) & mask];
+        ramp->high[i] = value & high_mask;
+        ramp->low[i] = value & low_mask;
+    }
+    for (unsigned i = 0; i < (1u << gw); ++i)
+        ramp->green[i] = palette[(i << gshift) & mask] & 0x00ff00u;
+    /* A driver often loads R=G=B=index. Sparse RGB565 then produces
+     * left-aligned components, which the SSE2 path can assemble directly. */
+    ramp->linear565 = fmt == 4u && !contiguous;
+    if (ramp->linear565) {
+        for (unsigned i = 0; i < 32u; ++i) {
+            const uint32_t expected = i << 3u;
+            if (ramp->high[i] != (bgr ? expected : expected << 16u) ||
+                ramp->low[i] != (bgr ? expected << 16u : expected)) {
+                ramp->linear565 = false;
+                break;
+            }
+        }
+        for (unsigned i = 0; ramp->linear565 && i < 64u; ++i)
+            ramp->linear565 = ramp->green[i] == i << 10u;
+    }
+    ramp->key = key;
+    ramp->valid = true;
+}
+
+static bool render_ramp(rdv_native_dac_ramp *ramp, const uint32_t *palette, unsigned fmt,
+                        bool bgr, uint8_t command1, uint8_t command2, uint8_t mask,
+                        const uint8_t *row, uint32_t *rgb, uint32_t width) {
+    switch (fmt) {
+    case 4u:
+    case 5u:
+    case 6u: {
+        if ((command1 & 0x70u) != 0x20u)
+            return false;
+        const unsigned green_shift = fmt == 5u ? 4u : 5u;
+        const unsigned green_mask = fmt == 4u ? 63u : fmt == 5u ? 15u : 31u;
+        const unsigned high_shift = green_shift + (fmt == 4u ? 6u : green_shift);
+        const unsigned color_mask = (1u << green_shift) - 1u;
+        prepare_ramp(ramp, palette, fmt, bgr, (command2 & 4u) != 0u, mask);
+        uint32_t first = 0u;
+#if defined(__x86_64__) || defined(_M_X64)
+        if (ramp->linear565)
+            first = render565_sse2(row, rgb, width, bgr, false);
+#endif
+        for (uint32_t x = first; x < width; ++x) {
+            const unsigned pixel = ((unsigned)row[2u * x] << 8u) | row[2u * x + 1u];
+            rgb[x] = ramp->high[(pixel >> high_shift) & color_mask] |
+                     ramp->green[(pixel >> green_shift) & green_mask] |
+                     ramp->low[pixel & color_mask];
+        }
+        return true;
+    }
+    case 12u:
+        if ((command1 & 0x70u) != 0u)
+            return false;
+        prepare_ramp(ramp, palette, fmt, bgr, true, mask);
+        for (uint32_t x = 0; x < width; ++x) {
+            const uint8_t *p = row + 4u * x;
+            rgb[x] = ramp->high[p[1]] | ramp->green[p[2]] | ramp->low[p[3]];
+        }
+        return true;
+    default:
+        return false;
+    }
+}
+
+bool rdv_native_crtc_render_dac(const rdv_native_crtc *c, rdv_native_dac_ramp *ramp,
+                                const uint8_t *vram, size_t vram_bytes, const uint32_t *palette,
+                                uint8_t dac_mask, uint32_t y, uint32_t *rgb, size_t capacity) {
     uint64_t start;
     uint8_t r, g, b;
     unsigned fmt;
@@ -439,6 +524,14 @@ bool rdv_native_crtc_render(const rdv_native_crtc *c, const uint8_t *vram, size_
         const uint8_t *row = vram + (size_t)start;
         const bool bgr = (c->ctl & (1u << 15)) != 0u;
         const uint32_t width = c->width;
+        if (ramp && (c->cursor.command0 & 1u)) {
+            memset(rgb, 0, width * sizeof(*rgb));
+            return true;
+        }
+        if (ramp && palette && !(c->cursor.command1 & 0x10u) &&
+            render_ramp(ramp, palette, fmt, bgr, c->cursor.command1, c->cursor.command2,
+                        dac_mask, row, rgb, width))
+            return true;
         switch (fmt) {
         case 1u: /* 332 RGB */
             for (uint32_t x = 0; x < width; ++x) {
@@ -458,7 +551,7 @@ bool rdv_native_crtc_render(const rdv_native_crtc *c, const uint8_t *vram, size_
             uint32_t first = 0u;
 #if defined(__x86_64__) || defined(_M_X64)
             if (c->bytes_per_pixel == 2u)
-                first = render565_sse2(row, rgb, width, bgr);
+                first = render565_sse2(row, rgb, width, bgr, true);
 #endif
             if (!bgr) {
                 for (uint32_t x = first; x < width; ++x) {
@@ -516,6 +609,12 @@ bool rdv_native_crtc_render(const rdv_native_crtc *c, const uint8_t *vram, size_
             return false;
         }
     }
+}
+
+bool rdv_native_crtc_render(const rdv_native_crtc *c, const uint8_t *vram, size_t vram_bytes,
+                            const uint32_t *palette, uint8_t dac_mask, uint32_t y, uint32_t *rgb,
+                            size_t capacity) {
+    return rdv_native_crtc_render_dac(c, NULL, vram, vram_bytes, palette, dac_mask, y, rgb, capacity);
 }
 
 bool rdv_native_crtc_render8(const rdv_native_crtc *c, const uint8_t *vram, size_t vram_bytes,

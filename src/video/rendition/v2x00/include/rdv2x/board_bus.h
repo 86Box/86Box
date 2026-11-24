@@ -19,6 +19,14 @@ typedef struct rdv_host_fifo_word {
     uint8_t offset;
 } rdv_host_fifo_word;
 
+/* RDV-EVID-216: one decoded scanline. A NULL data pointer denotes a line
+ * with no active bytes. Data belongs to the caller and must not alias VRAM. */
+typedef struct rdv_video_input_line {
+    const uint8_t *data;
+    size_t size;
+    bool vertical_blank;
+} rdv_video_input_line;
+
 typedef struct rdv_board_bus {
     rdv_device device;
     rdv_fabric fabric;
@@ -85,6 +93,11 @@ rdv_result rdv_board_bus_init(rdv_board_bus *b, rdv_chip chip, uint8_t *vram, si
                               const uint8_t *risc_rom, size_t rom_bytes,
                               const rdv_fabric_profile *profile);
 void rdv_board_bus_destroy(rdv_board_bus *b);
+/* Inject a complete field at a board scheduling boundary. Blanking and field
+ * parity have already been decoded. Returns bytes stored and latches the
+ * field-completion interrupts independently of their enable bits. */
+size_t rdv_board_video_input_field(rdv_board_bus *b, bool odd,
+                                   const rdv_video_input_line *lines, size_t line_count);
 uint8_t rdv_board_pci_read(const rdv_board_bus *b, unsigned offset);
 rdv_result rdv_board_pci_write(rdv_board_bus *b, unsigned offset, uint8_t value);
 rdv_result rdv_board_native_read(rdv_board_bus *b, unsigned offset, unsigned width, uint32_t *out);

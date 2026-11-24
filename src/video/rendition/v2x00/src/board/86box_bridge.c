@@ -95,7 +95,7 @@ typedef struct rdv86 {
     rdv_legacy_window legacy_window;
     bool legacy_display;
     bool vga_fallback_active;
-    uint8_t dac_command0;
+    rdv_native_dac_ramp dac_ramp;
     uint8_t irq_asserted;
     void *i2c;
     void *ddc;
@@ -803,9 +803,10 @@ static void rdv86_native_draw_scanline(rdv86 *d) {
         if (monitor->target_buffer->h <= (int)output_y)
             return;
         uint32_t *dst = monitor->target_buffer->line[output_y];
-        if (!rdv_native_crtc_render(c, d->board.device.mem.local, d->board.device.mem.local_bytes,
-                                    d->vga.svga.pallook, d->vga.svga.dac_mask, c->line, dst,
-                                    (size_t)monitor->target_buffer->w)) {
+        if (!rdv_native_crtc_render_dac(c, &d->dac_ramp, d->board.device.mem.local,
+                                        d->board.device.mem.local_bytes, d->vga.svga.pallook,
+                                        d->vga.svga.dac_mask, c->line, dst,
+                                        (size_t)monitor->target_buffer->w)) {
             memset(dst, 0, output_width * sizeof(*dst));
         } else if (double_x) {
             /* Expand horizontally right-to-left for low-res LineDouble modes
@@ -816,9 +817,10 @@ static void rdv86_native_draw_scanline(rdv86 *d) {
                 dst[2u * x + 1u] = px;
             }
         }
-        (void)rdv_native_cursor_compose(&c->cursor, d->board.device.mem.local,
-                                        d->board.device.mem.local_bytes, output_y, dst,
-                                        output_width);
+        if (!(c->cursor.command0 & 1u))
+            (void)rdv_native_cursor_compose(&c->cursor, d->board.device.mem.local,
+                                            d->board.device.mem.local_bytes, output_y, dst,
+                                            output_width);
     }
 }
 
@@ -893,6 +895,8 @@ static void rdv86_vga_out(uint16_t port, uint8_t value, void *opaque) {
     if (port == 0x03deu || port == 0x03dfu)
         return;
     vga_out(port, value, &d->vga);
+    if (port == 0x3c9u && d->vga.svga.dac_pos == 0)
+        d->dac_ramp.valid = false;
 #ifdef RDV86_TRACE_LEGACY_VGA
     /* Hardware investigation only: avoid logging every palette byte unless
      * explicitly enabled in a diagnostic build. */
@@ -930,7 +934,8 @@ static bool native_read_peripheral(rdv86 *d, unsigned offset, unsigned width, ui
     if (offset >= 0xb0u && offset + width <= 0xc0u &&
         (width == 1u || width == 2u || width == 4u)) {
         if (width == 4u && offset == 0xb1u) {
-            /* §7 p52: 32-bit Palette Data word reads R[23:16], G[15:8], B[7:0]. */
+            /* Compatibility with existing guests that use a packed read.
+             * V2200 §7 documents byte reads and the packed write. */
             const uint32_t r = vga_in(0x3c9u, &d->vga);
             const uint32_t g = vga_in(0x3c9u, &d->vga);
             const uint32_t b = vga_in(0x3c9u, &d->vga);
@@ -981,6 +986,23 @@ static uint32_t native_read(rdv86 *d, unsigned offset, unsigned width) {
         return 0xffffffffu;
     return value;
 }
+/* RDV-EVID-214: refresh the display palette when DAC precision changes.
+ * The VGA core scales a programmed 6-bit entry with video_6to8, so do the
+ * same for all existing entries on a precision switch to 6 bits. */
+static void rdv86_set_native_dac_type(rdv86 *d, bool native) {
+    svga_t *svga = &d->vga.svga;
+    const int type = native && (d->native_crtc.cursor.command0 & 2u) ? RAMDAC_8BIT : RAMDAC_6BIT;
+    svga_set_ramdac_type(svga, type);
+    if (native && type == RAMDAC_6BIT) {
+        for (unsigned i = 0; i < 256u; ++i) {
+            svga->pallook[i] = makecol32(video_6to8[svga->vgapal[i].r & 63u],
+                                        video_6to8[svga->vgapal[i].g & 63u],
+                                        video_6to8[svga->vgapal[i].b & 63u]);
+        }
+    }
+    d->dac_ramp.valid = false;
+}
+
 /* Apply one committed native register write from either the PCI host or
  * the RISC MMIO path. Never write the board register again from this hook. */
 static void native_apply(rdv86 *d, unsigned offset, unsigned width, uint32_t value) {
@@ -995,7 +1017,7 @@ static void native_apply(rdv86 *d, unsigned offset, unsigned width, uint32_t val
         (void)rdv_native_crtc_write(&d->native_crtc, 0x84u, 4u, control);
         rdv86_update_ddc_lines(d);
         rdv_native_cursor_init(&d->native_crtc.cursor);
-        d->dac_command0 = 0u;
+        rdv86_set_native_dac_type(d, d->native_display_active);
         d->core_fault_reported = false;
         d->engine_sclk_debt = 0u;
 #ifdef RDV86_TRACE_LEGACY_VGA
@@ -1018,6 +1040,7 @@ static void native_apply(rdv86 *d, unsigned offset, unsigned width, uint32_t val
     }
     if (width == 4u && offset == 0xb1u) {
         /* §7 p52: 32-bit Palette Data word writes Red[23:16], Green[15:8], Blue[7:0]. */
+        d->dac_ramp.valid = false;
         vga_out(0x3c9u, (uint8_t)(value >> 16u), &d->vga);
         vga_out(0x3c9u, (uint8_t)(value >> 8u), &d->vga);
         vga_out(0x3c9u, (uint8_t)value, &d->vga);
@@ -1028,13 +1051,13 @@ static void native_apply(rdv86 *d, unsigned offset, unsigned width, uint32_t val
             const unsigned reg = offset + lane;
             const uint8_t byte_val = (uint8_t)(value >> (8u * lane));
             (void)rdv_native_cursor_write(&d->native_crtc.cursor, reg, byte_val);
-            if (reg >= 0xb0u && reg <= 0xb3u)
+            if (reg >= 0xb0u && reg <= 0xb3u) {
                 vga_out(ports[reg - 0xb0u], byte_val, &d->vga);
-            if (reg == 0xb6u) {
-                d->dac_command0 = byte_val;
-                svga_set_ramdac_type(&d->vga.svga, (d->dac_command0 & 2u) != 0u ? RAMDAC_8BIT
-                                                                                : RAMDAC_6BIT);
+                if (reg == 0xb1u && d->vga.svga.dac_pos == 0)
+                    d->dac_ramp.valid = false;
             }
+            if (reg == 0xb6u)
+                rdv86_set_native_dac_type(d, true);
         }
     }
     const bool non_ddc_ctl_change =
@@ -1426,9 +1449,7 @@ static void rdv86_update_legacy(rdv86 *d) {
         /* Restore 6-bit VGA DAC width when returning to legacy VGA text/graphics
          * modes so 6-bit palette entries are not rendered 4x too dark in 8-bit
          * RAMDAC mode. */
-        svga_set_ramdac_type(&d->vga.svga,
-                             (!show_vga && (d->dac_command0 & 2u) != 0u) ? RAMDAC_8BIT
-                                                                         : RAMDAC_6BIT);
+        rdv86_set_native_dac_type(d, !show_vga);
         /* The 86Box VGA renderer must not race the native CRTC for the same
          * monitor target buffer. Its register state remains intact. */
         svga_set_override(&d->vga.svga, !show_vga);
@@ -1875,7 +1896,7 @@ static void rdv86_reset(void *opaque) {
     d->board.native[0xc3] = 0u;
     rdv86_apply_hardware_mode(d);
     rdv86_update_ddc_lines(d);
-    d->dac_command0 = 0u;
+    d->dac_ramp.valid = false;
     d->core_fault_reported = false;
     d->engine_sclk_debt = 0u;
     d->native_display_active = false;

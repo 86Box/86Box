@@ -66,6 +66,109 @@ static void test_six_formats_and_byte_order(void) {
     assert(!rdv_native_crtc_active(&c, 1u));
 }
 
+/* RDV-EVID-214 and RDV-EVID-215: independent channel addresses, mask,
+ * BGR ordering, DAC blanking, and bypass without rebuilding a map. */
+static void test_truecolor_ramp(void) {
+    rdv_native_crtc c;
+    rdv_native_dac_ramp ramp = {0};
+    memset(palette, 0, sizeof(palette));
+
+    program(&c, 4u, 0u);
+    assert(rdv_native_cursor_write(&c.cursor, 0xb8u, 0x28u));
+    vram[0x2000] = 0x1au;
+    vram[0x2001] = 0x27u; /* red 3, green 17, blue 7 */
+    palette[24] = 0x12aabb;
+    palette[68] = 0xcc34dd;
+    palette[56] = 0xeeff56;
+    palette[3] = 0x78aabb;
+    palette[17] = 0xcc9add;
+    palette[7] = 0xeeffbc;
+    assert(rdv_native_crtc_render_dac(&c, &ramp, vram, sizeof(vram), palette,
+                                       255u, 0u, pixels, 640u));
+    assert(pixels[0] == 0x123456u);
+    assert(!ramp.linear565);
+    assert(rdv_native_cursor_write(&c.cursor, 0xb9u, 4u));
+    assert(rdv_native_crtc_render_dac(&c, &ramp, vram, sizeof(vram), palette,
+                                       255u, 0u, pixels, 640u));
+    assert(pixels[0] == 0x789abcu);
+    assert(rdv_native_crtc_write(&c, 0x84u, 4u, 0x1c04u | (1u << 15)));
+    assert(rdv_native_crtc_render_dac(&c, &ramp, vram, sizeof(vram), palette,
+                                       255u, 0u, pixels, 640u));
+    assert(pixels[0] == 0xee9abbu);
+    assert(rdv_native_cursor_write(&c.cursor, 0xb8u, 0x38u));
+    assert(rdv_native_crtc_render_dac(&c, &ramp, vram, sizeof(vram), palette,
+                                       255u, 0u, pixels, 640u));
+    assert(pixels[0] == 0x394518u);
+    assert(rdv_native_cursor_write(&c.cursor, 0xb6u, 1u));
+    assert(rdv_native_crtc_render_dac(&c, &ramp, vram, sizeof(vram), palette,
+                                       255u, 0u, pixels, 640u));
+    assert(pixels[0] == 0u && pixels[639] == 0u);
+
+    program(&c, 12u, 0u);
+    vram[0x2000] = 0xf0u; /* alpha does not participate */
+    vram[0x2001] = 0x83u;
+    vram[0x2002] = 0x91u;
+    vram[0x2003] = 0x87u;
+    assert(rdv_native_crtc_render_dac(&c, &ramp, vram, sizeof(vram), palette,
+                                       127u, 0u, pixels, 640u));
+    assert(pixels[0] == 0x789abcu);
+    palette[17] = 0xccdeddu;
+    ramp.valid = false;
+    assert(rdv_native_crtc_render_dac(&c, &ramp, vram, sizeof(vram), palette,
+                                       127u, 0u, pixels, 640u));
+    assert(pixels[0] == 0x78debcu);
+
+    program(&c, 6u, 0u);
+    assert(rdv_native_cursor_write(&c.cursor, 0xb8u, 0x20u));
+    vram[0x2000] = 0x8eu;
+    vram[0x2001] = 0x27u;
+    palette[136] = 0xcc34ddu;
+    assert(rdv_native_crtc_render_dac(&c, &ramp, vram, sizeof(vram), palette,
+                                       255u, 0u, pixels, 640u));
+    assert(pixels[0] == 0x123456u);
+
+    program(&c, 5u, 0u);
+    assert(rdv_native_cursor_write(&c.cursor, 0xb8u, 0x20u));
+    vram[0x2000] = 0xf3u;
+    vram[0x2001] = 0x17u;
+    palette[48] = 0x12aabbu;
+    palette[16] = 0xcc34ddu;
+    palette[112] = 0xeeff56u;
+    assert(rdv_native_crtc_render_dac(&c, &ramp, vram, sizeof(vram), palette,
+                                       255u, 0u, pixels, 640u));
+    assert(pixels[0] == 0x123456u);
+
+    /* Check the linear ramp against every input RGB565 code, including
+     * BGR, both vector lanes and a scalar tail. The raw bypass uses full
+     * bit replication, whereas this ramp yields the significant bits. */
+    for (unsigned i = 0; i < 256u; ++i)
+        palette[i] = i * 0x010101u;
+    for (unsigned bgr = 0; bgr < 2u; ++bgr) {
+        program(&c, 4u, bgr << 15u);
+        assert(rdv_native_cursor_write(&c.cursor, 0xb8u, 0x28u));
+        c.width = 639u;
+        for (unsigned y = 0; y < 103u; ++y) {
+            uint8_t *row = vram + 0x2000u + 1280u * y;
+            for (unsigned x = 0; x < c.width; ++x) {
+                const unsigned input = y * c.width + x;
+                row[2u * x] = (uint8_t)(input >> 8u);
+                row[2u * x + 1u] = (uint8_t)input;
+            }
+            assert(rdv_native_crtc_render_dac(&c, &ramp, vram, sizeof(vram), palette,
+                                               255u, y, pixels, 640u));
+            assert(ramp.linear565);
+            for (unsigned x = 0; x < c.width; ++x) {
+                const unsigned input = y * c.width + x;
+                const unsigned hi = (input >> 8u) & 0xf8u;
+                const unsigned gr = (input >> 3u) & 0xfcu;
+                const unsigned lo = (input << 3u) & 0xf8u;
+                assert(pixels[x] == (bgr ? ((lo << 16u) | (gr << 8u) | hi)
+                                         : ((hi << 16u) | (gr << 8u) | lo)));
+            }
+        }
+    }
+}
+
 static void test_stereo_and_interlace(void) {
     rdv_native_crtc c;
     uint32_t status;
@@ -213,6 +316,7 @@ static void test_pll_dividers(void) {
 
 int main(void) {
     test_six_formats_and_byte_order();
+    test_truecolor_ramp();
     test_stereo_and_interlace();
     test_cursor_layout_and_latches();
     test_pll_dividers();
