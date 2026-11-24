@@ -42,6 +42,7 @@ static void test_misses_hits_merging_and_collisions(void) {
     rdv_fabric f;
     rdv_fabric_profile p = profile();
     uint64_t a, b, c, d, e;
+    p.hit_cycles = 1u;
     assert(rdv_fabric_init(&f, &p) == RDV_OK);
     rdv_fabric_set_icache_enabled(&f, true);
     a = request(&f, RDV_MASTER_RISC_I, RDV_ACCESS_INSTRUCTION, 0x00u, 4, 1);
@@ -55,6 +56,7 @@ static void test_misses_hits_merging_and_collisions(void) {
     assert(f.stats.i_misses == 1u && f.stats.i_hits == 2u);
     assert(f.stats.d_misses == 1u && f.stats.merged_misses == 1u);
     assert(f.stats.bus_conflicts >= 2u && f.stats.row_misses >= 1u);
+    assert(request(&f, RDV_MASTER_RISC_D, RDV_ACCESS_READ, 0x14u, 4, d) == d + 1u);
     assert(f.stats.requests[RDV_MASTER_PIXEL] == 1u);
 }
 static void test_external_write_and_direct_write_contract(void) {
@@ -174,6 +176,60 @@ static void test_risc_integration(void) {
     uint64_t cycles_b = run_program(true, &b);
     assert(a == 0x2468u && b == a && cycles_b > cycles_a);
 }
+
+enum warm_program { WARM_SCALAR, WARM_VECTOR, WARM_EVEN_ODD };
+
+static bool test_warm_instruction_fetch_throughput(bool steady, enum warm_program program) {
+    uint8_t ram[512] = {0};
+    rdv_device dev;
+    rdv_fabric f;
+    rdv_fabric_profile p = profile();
+    const bool vector = program == WARM_VECTOR;
+    const bool pair = program == WARM_EVEN_ODD;
+    const unsigned words = pair ? 96u : 56u;
+    const unsigned lines = words / 8u + 1u;
+    const unsigned odd_reg = pair ? 133u : 129u;
+    p.i_sets = 16u;
+    p.i_line_bytes = 32u;
+    p.hit_cycles = 1u;
+    rdv_device_init(&dev, RDV_CHIP_V2200, ram, sizeof(ram), NULL, 0);
+    dev.risc.strict_hazards = !steady;
+    assert(rdv_risc_write_reg(&dev.risc, 130u, 1u) == RDV_OK);
+    const uint32_t add = vector ? INS(0x30u, 128u, 128u, 130u) /* addvs r128,r128,r130 */
+                                : INS(0x00u, 128u, 128u, 1u); /* addi r128,r128,1 */
+    for (unsigned i = 0; i < words; ++i)
+        emit(&dev, i * 4u, pair && (i & 1u) ? INS(0x00u, 133u, 133u, 2u) : add);
+    emit(&dev, words * 4u, HALT);
+    assert(rdv_fabric_init(&f, &p) == RDV_OK);
+    assert(rdv_fabric_attach(&f, &dev.mem) == RDV_OK);
+    assert(rdv_fabric_bind_risc(&f, &dev.risc) == RDV_OK);
+    assert(rdv_risc_write_reg(&dev.risc, 37u, 0) == RDV_OK);
+    rdv_risc_host_start(&dev.risc, 0);
+    (void)rdv_risc_run(&dev.risc, 500u);
+    assert(dev.risc.halted && !dev.risc.faulted && dev.risc.gpr[128] == (pair ? words / 2u : words));
+    assert(dev.risc.gpr[odd_reg] == (pair || vector ? words : 0u));
+    assert(f.stats.i_misses == lines && dev.risc.timing_counters.fetch_wait_cycles > 0u);
+
+    rdv_risc_host_start(&dev.risc, 0);
+    (void)rdv_risc_run(&dev.risc, 10u); /* fill the pipeline before sampling */
+    const uint64_t retired = dev.risc.retired;
+    const uint64_t fetch_wait = dev.risc.timing_counters.fetch_wait_cycles;
+    const uint64_t cycles = dev.risc.cycles;
+    const uint32_t even = dev.risc.gpr[128], odd = dev.risc.gpr[odd_reg];
+    (void)rdv_risc_run(&dev.risc, 32u);
+    printf("Warm fetch (%s, %s): %u instructions in %u clocks\n",
+           steady ? "steady" : "tick", pair ? "even/odd pairs" : vector ? "vector" : "scalar",
+           (unsigned)(dev.risc.retired - retired),
+           (unsigned)(dev.risc.cycles - cycles));
+    const bool full_rate = dev.risc.cycles - cycles == 32u &&
+                           dev.risc.retired - retired == (pair ? 64u : 32u) &&
+                           dev.risc.gpr[128] - even == 32u &&
+                           dev.risc.gpr[odd_reg] - odd == (pair ? 64u : vector ? 32u : 0u) &&
+                           dev.risc.timing_counters.fetch_wait_cycles == fetch_wait &&
+                           f.stats.i_misses == lines;
+    rdv_fabric_detach(&f);
+    return full_rate;
+}
 static uint32_t prng(uint32_t *state) {
     uint32_t v = *state;
     v ^= v << 13;
@@ -282,6 +338,13 @@ static void test_randomized_coherence_and_arbitration(void) {
 }
 
 int main(void) {
+    const bool tick_full_rate = test_warm_instruction_fetch_throughput(false, WARM_SCALAR);
+    const bool steady_full_rate = test_warm_instruction_fetch_throughput(true, WARM_SCALAR);
+    const bool vector_full_rate = test_warm_instruction_fetch_throughput(false, WARM_VECTOR);
+    const bool tick_pairs = test_warm_instruction_fetch_throughput(false, WARM_EVEN_ODD);
+    const bool steady_pairs = test_warm_instruction_fetch_throughput(true, WARM_EVEN_ODD);
+    if (!tick_full_rate || !steady_full_rate || !vector_full_rate || !tick_pairs || !steady_pairs)
+        return 1;
     test_misses_hits_merging_and_collisions();
     test_external_write_and_direct_write_contract();
     test_line_crossing_bank_rows_and_refresh();

@@ -4,6 +4,7 @@
  * shadow mirroring, vector pair ops, multiply-shifts, and self-loop detection.
  */
 #include "vrd_ir.h"
+#include "rdv2x/issue_pair.h"
 #include <string.h>
 
 static bool fetch_guest_word(const vrd_cpu *cpu, uint32_t pc, uint32_t *out) {
@@ -777,6 +778,8 @@ bool vrd_ir_can_lower(const vrd_lowering_mode *mode, const vrd_insn *in, const v
 bool vrd_ir_build(const vrd_cpu *cpu, uint32_t start_pc, bool hot_smc_page,
                   unsigned max_insns, vrd_ir_block *out) {
     uint32_t pc = start_pc;
+    if (max_insns > VRD_MAX_BLOCK_INSNS)
+        max_insns = VRD_MAX_BLOCK_INSNS;
     if (hot_smc_page && max_insns > 8u)
         max_insns = 8u;
     memset(out, 0, sizeof(*out));
@@ -811,6 +814,7 @@ bool vrd_ir_build(const vrd_cpu *cpu, uint32_t start_pc, bool hot_smc_page,
         if (cls == VRD_IC_JUMP && op == 0x6du) { /* HALT: no delay slot */
             out->guest_insns++;
             out->guest_cycles++;
+            out->cycles_at[out->guest_insns] = (uint8_t)out->guest_cycles;
             out->end_pc = vrd_pc_next(pc);
             emit_op(out, (vrd_ir_node){.op = VRD_IR_HALT, .dst = VRD_REG_NONE,
                                        .src1 = VRD_REG_NONE, .src2 = VRD_REG_NONE,
@@ -926,8 +930,10 @@ bool vrd_ir_build(const vrd_cpu *cpu, uint32_t start_pc, bool hot_smc_page,
                 lower_write(out, link_reg, ltmp, pc, &dummy_end);
             }
 
+            out->cycles_at[out->guest_insns + 1u] = (uint8_t)(out->guest_cycles + 1u);
             out->guest_insns  += 2u;
             out->guest_cycles += 2u;
+            out->cycles_at[out->guest_insns] = (uint8_t)out->guest_cycles;
             out->end_pc        = vrd_pc_next(delay_pc);
 
             /* Recognize tight self-loops (target == start_pc, no Seg/DrawCtl mutation in slot) */
@@ -946,11 +952,31 @@ bool vrd_ir_build(const vrd_cpu *cpu, uint32_t start_pc, bool hot_smc_page,
                 return false;
             break;
         }
+        vrd_insn odd;
+        bool pair = false;
+        if (max_insns > 1u && rdv_alu_fits_issue_lane(raw, 0u)) {
+            const uint32_t next_pc = vrd_pc_next(pc);
+            uint32_t next_word;
+            pair = fetch_guest_word(cpu, next_pc, &next_word) &&
+                   rdv_alu_fits_issue_lane(next_word, 1u) &&
+                   vrd_decode(next_pc, next_word, &odd);
+            if (pair && max_insns - count < 2u)
+                break; /* Recompile the full pair at the next block entry. */
+        }
         if (!lower_single_insn(cpu, out, &in, in.pc, false, &end_after, &is_gfx))
             return false;
         out->guest_insns++;
         out->guest_cycles++;
+        out->cycles_at[out->guest_insns] = (uint8_t)out->guest_cycles;
         pc = vrd_pc_next(pc);
+        if (pair) {
+            if (!lower_single_insn(cpu, out, &odd, odd.pc, false, &end_after, &is_gfx))
+                return false;
+            out->guest_insns++;
+            out->cycles_at[out->guest_insns] = (uint8_t)out->guest_cycles;
+            pc = vrd_pc_next(pc);
+            ++count;
+        }
         out->end_pc = pc;
 
         /* Stores and graphics callbacks can overwrite later instructions in this

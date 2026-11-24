@@ -57,11 +57,10 @@ static inline bool rdv_fabric_icache_timing_fast(rdv_fabric *f, uint32_t address
             *extra = (uint32_t)wait;
             return true;
         }
-        if (f->cfg.hit_cycles > 1000000u)
-            return false;
         f->stats.requests[RDV_MASTER_RISC_I]++;
         f->stats.i_hits++;
-        *extra = f->cfg.hit_cycles;
+        /* RDV-EVID-031: a ready hit completes in the F stage (V2200 §2.12). */
+        *extra = 0u;
         return true;
     }
 }

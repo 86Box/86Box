@@ -85,13 +85,17 @@ static void emit_store_mem32_imm(a64_buf *b, uint32_t byte_off, uint32_t imm) {
     }
 }
 
-static void emit_account(a64_buf *b, unsigned cycles, unsigned insns) {
+static void emit_progress(a64_buf *b, unsigned cycles, unsigned insns) {
     a64_ldr_w(b, A64_X16, A64_X19, off_cpu(offsetof(vrd_cpu, cycles_left)));
     a64_sub_rri32(b, A64_X16, A64_X16, cycles & 0xfffu);
     a64_str_w(b, A64_X16, A64_X19, off_cpu(offsetof(vrd_cpu, cycles_left)));
 
     emit_add_mem64_imm(b, off_cpu(offsetof(vrd_cpu, cycles)), cycles);
     emit_add_mem64_imm(b, off_cpu(offsetof(vrd_cpu, retired)), insns);
+}
+
+static void emit_account(a64_buf *b, unsigned cycles, unsigned insns) {
+    emit_progress(b, cycles, insns);
     emit_add_mem64_imm(b, off_cpu(offsetof(vrd_cpu, block_execs)), 1u);
 }
 
@@ -526,7 +530,7 @@ bool vrd_a64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
             size_t cbz_valid = a64_cbz_w(&b, A64_X0, 0);
             a64_ra cold = ra;
             a64_ra_flush_gprs(&cold, &b, false);
-            emit_account(&b, n->aux, n->aux);
+            emit_account(&b, ir->cycles_at[n->aux], n->aux);
             emit_store_mem32_imm(&b, off_cpu(offsetof(vrd_cpu, pc)), n->imm);
             emit_store_mem32_imm(&b, off_cpu(offsetof(vrd_cpu, exit_reason)), VRD_EXIT_SMC);
             a64_b_abs_ptr(&b, jit->epilogue_code);
@@ -601,13 +605,8 @@ bool vrd_a64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
             emit_call_helper(&b, VRD_H_FIFO_POP);
             a64_ldr_w(&b, A64_X16, A64_X19, off_cpu(offsetof(vrd_cpu, exit_reason)));
             size_t cbz_ok = a64_cbz_w(&b, A64_X16, 0);
-            if (n->aux) {
-                a64_ldr_w(&b, A64_X16, A64_X19, off_cpu(offsetof(vrd_cpu, cycles_left)));
-                a64_sub_rri32(&b, A64_X16, A64_X16, n->aux);
-                a64_str_w(&b, A64_X16, A64_X19, off_cpu(offsetof(vrd_cpu, cycles_left)));
-                emit_add_mem64_imm(&b, off_cpu(offsetof(vrd_cpu, cycles)), n->aux);
-                emit_add_mem64_imm(&b, off_cpu(offsetof(vrd_cpu, retired)), n->aux);
-            }
+            if (n->aux)
+                emit_progress(&b, ir->cycles_at[n->aux], n->aux);
             emit_store_mem32_imm(&b, off_cpu(offsetof(vrd_cpu, pc)), n->imm2);
             a64_b_abs_ptr(&b, jit->epilogue_code);
             a64_patch_branch_pos(&b, cbz_ok, b.pos);
@@ -622,13 +621,8 @@ bool vrd_a64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
             a64_mov_rr64(&b, A64_X0, A64_X19);
             emit_call_helper(&b, VRD_H_FIFO_PUSH);
             size_t cbz_ok = a64_cbz_w(&b, A64_X0, 0);
-            if (n->aux) {
-                a64_ldr_w(&b, A64_X16, A64_X19, off_cpu(offsetof(vrd_cpu, cycles_left)));
-                a64_sub_rri32(&b, A64_X16, A64_X16, n->aux);
-                a64_str_w(&b, A64_X16, A64_X19, off_cpu(offsetof(vrd_cpu, cycles_left)));
-                emit_add_mem64_imm(&b, off_cpu(offsetof(vrd_cpu, cycles)), n->aux);
-                emit_add_mem64_imm(&b, off_cpu(offsetof(vrd_cpu, retired)), n->aux);
-            }
+            if (n->aux)
+                emit_progress(&b, ir->cycles_at[n->aux], n->aux);
             emit_store_mem32_imm(&b, off_cpu(offsetof(vrd_cpu, pc)), n->imm2);
             a64_b_abs_ptr(&b, jit->epilogue_code);
             a64_patch_branch_pos(&b, cbz_ok, b.pos);
@@ -640,13 +634,8 @@ bool vrd_a64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
             a64_mov_wi(&b, A64_X1, n->imm);
             emit_call_helper(&b, VRD_H_FIFO_CHECK);
             size_t cbz_ok = a64_cbz_w(&b, A64_X0, 0);
-            if (n->aux) {
-                a64_ldr_w(&b, A64_X16, A64_X19, off_cpu(offsetof(vrd_cpu, cycles_left)));
-                a64_sub_rri32(&b, A64_X16, A64_X16, n->aux);
-                a64_str_w(&b, A64_X16, A64_X19, off_cpu(offsetof(vrd_cpu, cycles_left)));
-                emit_add_mem64_imm(&b, off_cpu(offsetof(vrd_cpu, cycles)), n->aux);
-                emit_add_mem64_imm(&b, off_cpu(offsetof(vrd_cpu, retired)), n->aux);
-            }
+            if (n->aux)
+                emit_progress(&b, ir->cycles_at[n->aux], n->aux);
             emit_store_mem32_imm(&b, off_cpu(offsetof(vrd_cpu, pc)), n->imm2);
             a64_b_abs_ptr(&b, jit->epilogue_code);
             a64_patch_branch_pos(&b, cbz_ok, b.pos);
@@ -685,13 +674,8 @@ bool vrd_a64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
             a64_mov_wi(&b, A64_X2, n->imm2);
             emit_call_helper(&b, VRD_H_GFX_CMD);
             size_t cbz_ok = a64_cbz_w(&b, A64_X0, 0);
-            if (n->aux) {
-                a64_ldr_w(&b, A64_X16, A64_X19, off_cpu(offsetof(vrd_cpu, cycles_left)));
-                a64_sub_rri32(&b, A64_X16, A64_X16, n->aux);
-                a64_str_w(&b, A64_X16, A64_X19, off_cpu(offsetof(vrd_cpu, cycles_left)));
-                emit_add_mem64_imm(&b, off_cpu(offsetof(vrd_cpu, cycles)), n->aux);
-                emit_add_mem64_imm(&b, off_cpu(offsetof(vrd_cpu, retired)), n->aux);
-            }
+            if (n->aux)
+                emit_progress(&b, ir->cycles_at[n->aux], n->aux);
             a64_b_abs_ptr(&b, jit->epilogue_code);
             a64_patch_branch_pos(&b, cbz_ok, b.pos);
             break;

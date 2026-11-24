@@ -453,6 +453,9 @@ static rdv_result request_impl(rdv_fabric *f, rdv_fabric_master master, rdv_acce
             if (entry->ready_sclk > cycle) {
                 f->stats.merged_misses++;
                 ready = entry->ready_sclk;
+            } else if (kind == RDV_ACCESS_INSTRUCTION) {
+                /* The pipeline already budgets one clock for F. */
+                ready = cycle;
             } else if (!plus(cycle, f->cfg.hit_cycles, &ready)) {
                 return RDV_ERR_CONFIG;
             }

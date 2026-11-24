@@ -114,6 +114,7 @@ typedef struct vrd_ir_block {
     uint32_t      end_pc;         /* exclusive byte end of decoded guest instructions */
     uint32_t      guest_insns;    /* number of guest instructions retired by this block */
     uint32_t      guest_cycles;   /* estimated cycle cost for down-counter */
+    uint8_t       cycles_at[VRD_MAX_BLOCK_INSNS + 1u]; /* prefix clocks at early exits */
     uint32_t      seg_snapshot;   /* seg & 0x7777 used when compiling */
     uint32_t      drawctl_key;    /* drawctl & 0x400f used when compiling */
     bool          uses_seg;       /* true if block accessed any r64..r127 */

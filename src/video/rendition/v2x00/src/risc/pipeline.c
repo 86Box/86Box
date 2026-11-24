@@ -4,7 +4,7 @@
  *   RDV-EVID-001/002/003/004/007/008/009/010/013/014/021/022/023
  * F/D/X1/X2/W: Rendition 1159-001 RevB §2.12 p24.
  * THIS IS FIDELITY F2, NOT CYCLE-VALIDATED SILICON. In particular:
- * - single issue, optimistic ALU forwarding, conservative load interlock
+ * - provisional even/odd scalar ALU issue, conservative load interlock
  * - no modeled I-cache/D-cache miss timings, SIMD issue, fill/draw overlap
  * - no invented ROM or automatic microcode decoding/loader side channel
  * These are explicitly documented limitations, not implied chip behavior.
@@ -17,6 +17,7 @@
 #include "hazard_internal.h"
 #include "memory_internal.h"
 #include "pipeline_internal.h"
+#include "rdv2x/issue_pair.h"
 #include "rdv2x/risc.h"
 #include "register_file_internal.h"
 #include "special_internal.h"
@@ -226,8 +227,8 @@ static const uint32_t pipe_constants[32] = {
 
 /* Producer destinations are resolved once at issue; a later Seg write cannot
  * retarget an already-issued instruction. See RDV-EVID-027. */
-static inline rdv_result read_forwarded_fast(rdv_risc *r, uint8_t reg, uint32_t *out) {
-    const rdv_latch *x1, *x2;
+static inline rdv_result read_forwarded_stages(rdv_risc *r, const rdv_latch *x1,
+                                               const rdv_latch *x2, uint8_t reg, uint32_t *out) {
     unsigned physical;
     rdv_result rc;
     bool provided = false;
@@ -241,8 +242,6 @@ static inline rdv_result read_forwarded_fast(rdv_risc *r, uint8_t reg, uint32_t 
             return rc;
     }
     if (reg >= 64u) {
-        x1 = &r->stage[RDV_X1];
-        x2 = &r->stage[RDV_X2];
         physical = reg >= 128u ? (unsigned)reg : phys_reg(r, reg);
         /* Multiple-output draw instructions have no general ALU bypass.
          * Wait until the oldest pending draw retires to avoid stale reads. */
@@ -314,6 +313,33 @@ static inline rdv_result read_forwarded_fast(rdv_risc *r, uint8_t reg, uint32_t 
     *out = rdv_risc_peek_reg(r, reg);
     return RDV_OK;
 }
+static inline rdv_result read_forwarded_fast(rdv_risc *r, uint8_t reg, uint32_t *out) {
+    return read_forwarded_stages(r, &r->stage[RDV_X1], &r->stage[RDV_X2], reg, out);
+}
+
+static inline bool issue_alu_pair(rdv_risc *r, rdv_latch *d, rdv_latch *f,
+                                  const rdv_latch *x1, const rdv_latch *x2) {
+    if (!f->valid || r->delay_slot_pending || f->fetch_error != RDV_OK ||
+        f->pc != pc_next(d->pc) || !rdv_alu_issue_pair(d->ir.raw, f->ir.raw))
+        return false;
+    const rdv_instruction *i = &f->ir;
+    uint32_t a, b = i->s1;
+    const uint64_t dependency_cycles = r->timing_counters.multiply_dependency_cycles;
+    if (read_forwarded_stages(r, x1, x2, i->s2, &a) != RDV_OK ||
+        (i->opcode >= 0x10u && read_forwarded_stages(r, x1, x2, i->s1, &b) != RDV_OK)) {
+        /* Only the younger instruction is waiting. It will retry in D. */
+        r->timing_counters.multiply_dependency_cycles = dependency_cycles;
+        return false;
+    }
+    d->paired_raw = i->raw;
+    d->a_odd = a;
+    d->b_odd = b;
+    d->dest_odd_physical = i->d;
+    d->writes_odd = true;
+    latch_clear(f);
+    return true;
+}
+
 rdv_result rdv_risc_read_forwarded(rdv_risc *r, uint8_t reg, uint32_t *out) {
     return read_forwarded_fast(r, reg, out);
 }
@@ -550,6 +576,13 @@ static rdv_result issue(rdv_risc *r, rdv_latch *d) {
     }
     return RDV_OK;
 }
+static inline void execute_paired_alu(rdv_risc *r, rdv_latch *s) {
+    s->result_odd = rdv_alu_eval_fast((uint8_t)(s->paired_raw >> 24u), s->a_odd, s->b_odd);
+    s->odd_result_ready_cycle = r->cycles;
+    r->register_written_valid[s->dest_odd_physical] = 1u;
+    r->register_written_issued[s->dest_odd_physical] = r->issued;
+}
+
 static rdv_result execute_x1(rdv_risc *r, rdv_latch *s, bool *redirect, bool *no_slot) {
     const rdv_instruction *i = &s->ir;
     uint8_t op = i->opcode;
@@ -581,6 +614,8 @@ static rdv_result execute_x1(rdv_risc *r, rdv_latch *s, bool *redirect, bool *no
             s->result = (uint32_t)i->imm16 << 16;
         else {
             s->result = rdv_alu_eval_fast(op, s->a, s->b);
+            if (s->paired_raw)
+                execute_paired_alu(r, s);
             if ((op >= 0x18u && op <= 0x1du) || (op >= 0x08u && op <= 0x0du))
                 s->result_ready_cycle = r->cycles + 1u;
         }
@@ -687,9 +722,9 @@ static rdv_result execute_x1(rdv_risc *r, rdv_latch *s, bool *redirect, bool *no
      * per-register hazards. Keep physical indexes from issue, not W. */
     if (s->writes_result && s->dest >= 64u) {
         r->register_written_valid[s->dest_physical] = 1u;
-        r->register_written_issued[s->dest_physical] = r->issued;
+        r->register_written_issued[s->dest_physical] = r->issued - (s->paired_raw != 0u);
     }
-    if (s->writes_odd && s->dest >= 64u) {
+    if (s->writes_odd && !s->paired_raw && s->dest >= 64u) {
         r->register_written_valid[s->dest_odd_physical] = 1u;
         r->register_written_issued[s->dest_odd_physical] = r->issued;
     }
@@ -727,6 +762,12 @@ static rdv_result memory_x2(rdv_risc *r, rdv_latch *s) {
 }
 /* RDV-EVID-031: W commits only once. If a younger X2 transaction is
  * delayed, W must be CLEARED before the next tick, while X1/D/F hold. */
+static inline void retire_gpr(rdv_risc *r, unsigned reg, uint32_t value) {
+    r->gpr[reg] = value;
+    if ((r->drawctl & 15u) == 11u && reg >= 128u && reg < 176u)
+        rdv_risc_triangle_shadow_write(r, reg - 128u, value);
+}
+
 static rdv_result retire_latch(rdv_risc *r, rdv_latch *s) {
     rdv_result rc = RDV_OK;
     if (!s->valid)
@@ -742,9 +783,7 @@ static rdv_result retire_latch(rdv_risc *r, rdv_latch *s) {
                 return rc;
         }
         if (s->dest >= 64u) {
-            r->gpr[s->dest_physical] = s->result;
-            if ((r->drawctl & 15u) == 11u && s->dest_physical >= 128u && s->dest_physical < 176u)
-                rdv_risc_triangle_shadow_write(r, (unsigned)s->dest_physical - 128u, s->result);
+            retire_gpr(r, s->dest_physical, s->result);
         } else {
             rc = rdv_risc_write_reg(r, s->dest, s->result);
             if (rc != RDV_OK)
@@ -752,11 +791,7 @@ static rdv_result retire_latch(rdv_risc *r, rdv_latch *s) {
         }
         if (s->writes_odd) {
             if (s->dest >= 64u) {
-                r->gpr[s->dest_odd_physical] = s->result_odd;
-                if ((r->drawctl & 15u) == 11u && s->dest_odd_physical >= 128u &&
-                    s->dest_odd_physical < 176u)
-                    rdv_risc_triangle_shadow_write(r, (unsigned)s->dest_odd_physical - 128u,
-                                                   s->result_odd);
+                retire_gpr(r, s->dest_odd_physical, s->result_odd);
             } else {
                 rc = rdv_risc_write_reg(r, (uint8_t)(s->dest + 1u), s->result_odd);
                 if (rc != RDV_OK)
@@ -795,6 +830,11 @@ static rdv_result retire_latch(rdv_risc *r, rdv_latch *s) {
     r->retired++;
     r->timing_counters.retired_once_checks++;
     trace(r, "RETIRE", s->pc, s->ir.raw);
+    if (s->paired_raw) {
+        r->retired++;
+        r->timing_counters.retired_once_checks++;
+        trace(r, "RETIRE", pc_next(s->pc), s->paired_raw);
+    }
     latch_clear(s);
     return RDV_OK;
 }
@@ -896,12 +936,11 @@ static inline bool classify_fast_scalar(const rdv_instruction *i) {
     }
     return false;
 }
-static inline rdv_result fetch_next(rdv_risc *r) {
+static inline void fetch_into(rdv_risc *r, rdv_latch *s) {
     rdv_result rc;
-    rdv_latch *s = &r->stage[RDV_F];
     uint32_t raw = 0u;
     if (s->valid)
-        return RDV_OK;
+        return;
     if (!r->fetch_request_active) {
         r->fetch_request_pc = r->fetch_pc;
         if (r->timing_callback == rdv_fabric_timing) {
@@ -925,7 +964,7 @@ static inline rdv_result fetch_next(rdv_risc *r) {
             s->fetch_error = rc;
             (void)rdv_decode_fast(0u, &s->ir);
             r->fetch_pc = pc_next(r->fetch_request_pc);
-            return RDV_OK;
+            return;
         }
         r->fetch_request_active = true;
         r->timing_counters.fetch_requests++;
@@ -933,7 +972,7 @@ static inline rdv_result fetch_next(rdv_risc *r) {
     }
     if (r->cycles < r->fetch_ready_cycle) {
         r->timing_counters.fetch_wait_cycles++;
-        return RDV_OK; /* fetch latency doesn't freeze older instructions */
+        return; /* fetch latency doesn't freeze older instructions */
     }
     if (r->timing_callback == rdv_fabric_timing &&
         rdv_fabric_icache_fetch_fast((rdv_fabric *)r->timing_user, r->fetch_request_pc, &raw)) {
@@ -953,13 +992,12 @@ static inline rdv_result fetch_next(rdv_risc *r) {
     } else
         r->fetch_pc = pc_next(r->fetch_request_pc);
     r->fetch_request_active = false;
-    return RDV_OK;
 }
 
-rdv_result rdv_risc_tick(rdv_risc *r) {
+static rdv_result risc_tick(rdv_risc *r, bool single_step) {
     rdv_latch *s;
     rdv_result rc, issued = RDV_OK;
-    bool redirect = false, no_slot = false, has_d, hold_x1 = false;
+    bool redirect = false, no_slot = false, has_d, hold_x1 = false, paired = false;
     rdv_fifo input_snapshot;
     if (!r || !r->memory)
         return RDV_ERR_CONFIG;
@@ -1054,7 +1092,10 @@ rdv_result rdv_risc_tick(rdv_risc *r) {
             input_snapshot = r->input;
         issued = issue(r, s);
         if (issued == RDV_OK) {
-            r->issued++;
+            if (!single_step)
+                paired = issue_alu_pair(r, s, &r->stage[RDV_F], &r->stage[RDV_X1],
+                                        &r->stage[RDV_X2]);
+            r->issued += paired ? 2u : 1u;
             if (r->delay_slot_pending && s->pc == r->delay_slot_pc)
                 r->delay_slot_pending = false;
         } else if (may_pop_fifo)
@@ -1133,9 +1174,10 @@ rdv_result rdv_risc_tick(rdv_risc *r) {
                 latch_move(&r->stage[RDV_X1], &r->stage[RDV_D]);
             latch_move(&r->stage[RDV_D], &r->stage[RDV_F]);
             if (!no_slot && !r->stopping) {
-                rc = fetch_next(r);
-                if (rc != RDV_OK)
-                    return fail(r, rc, NULL);
+                if (paired)
+                    fetch_into(r, &r->stage[RDV_D]);
+                if (!paired || r->stage[RDV_D].valid)
+                    fetch_into(r, &r->stage[RDV_F]);
             }
         }
     }
@@ -1153,6 +1195,14 @@ rdv_result rdv_risc_tick(rdv_risc *r) {
         }
     }
     return issued;
+}
+
+rdv_result rdv_risc_tick(rdv_risc *r) {
+    return risc_tick(r, false);
+}
+
+rdv_result rdv_risc_tick_single(rdv_risc *r) {
+    return risc_tick(r, true);
 }
 static void sync_rotated_stages(rdv_risc *r, rdv_latch *const slots[RDV_PIPELINE_DEPTH]) {
     if (slots[RDV_F] == &r->stage[RDV_F] && slots[RDV_D] == &r->stage[RDV_D] &&
@@ -1194,6 +1244,10 @@ static inline rdv_result steady_read_reg(rdv_risc *r, const rdv_latch *x1, const
         return RDV_OK;
     }
     physical = reg >= 128u ? (unsigned)reg : phys_reg(r, reg);
+    if (x1->valid && x1->paired_raw && x1->dest_odd_physical == physical) {
+        *out = x1->result_odd;
+        return RDV_OK;
+    }
     if (x1->valid && x1->writes_result && x1->dest_physical == physical) {
         if (x1->ir.desc->cls == RDV_IC_LOAD)
             return RDV_STALL_DEPENDENCY;
@@ -1202,6 +1256,10 @@ static inline rdv_result steady_read_reg(rdv_risc *r, const rdv_latch *x1, const
             return RDV_STALL_DEPENDENCY;
         }
         *out = x1->result;
+        return RDV_OK;
+    }
+    if (x2->valid && x2->paired_raw && x2->dest_odd_physical == physical) {
+        *out = x2->result_odd;
         return RDV_OK;
     }
     if (x2->valid && x2->writes_result && x2->dest_physical == physical) {
@@ -1239,7 +1297,7 @@ unsigned rdv_risc_run_steady(rdv_risc *r, unsigned budget, rdv_result *last_rc) 
 
     while (done < budget) {
         rdv_result issued = RDV_OK;
-        bool redirect = false;
+        bool redirect = false, paired = false;
         bool has_d;
         if ((st_w->valid && !st_w->fast_scalar) ||
             (st_x2->valid &&
@@ -1259,15 +1317,12 @@ unsigned rdv_risc_run_steady(rdv_risc *r, unsigned budget, rdv_result *last_rc) 
 
         /* W stage: retire completed scalar instruction */
         if (st_w->valid) {
-            if (st_w->writes_result && st_w->dest >= 64u) {
-                r->gpr[st_w->dest_physical] = st_w->result;
-                if ((r->drawctl & 15u) == 11u && st_w->dest_physical >= 128u &&
-                    st_w->dest_physical < 176u)
-                    rdv_risc_triangle_shadow_write(r, (unsigned)st_w->dest_physical - 128u,
-                                                   st_w->result);
-            }
-            r->retired++;
-            r->timing_counters.retired_once_checks++;
+            if (st_w->writes_result && st_w->dest >= 64u)
+                retire_gpr(r, st_w->dest_physical, st_w->result);
+            if (st_w->paired_raw)
+                retire_gpr(r, st_w->dest_odd_physical, st_w->result_odd);
+            r->retired += st_w->paired_raw ? 2u : 1u;
+            r->timing_counters.retired_once_checks += st_w->paired_raw ? 2u : 1u;
             st_w->valid = false;
             st_w->has_graphics = false;
         }
@@ -1409,8 +1464,11 @@ unsigned rdv_risc_run_steady(rdv_risc *r, unsigned budget, rdv_result *last_rc) 
             }
             if (st_x1->writes_result && st_x1->dest >= 64u) {
                 r->register_written_valid[st_x1->dest_physical] = 1u;
-                r->register_written_issued[st_x1->dest_physical] = r->issued;
+                r->register_written_issued[st_x1->dest_physical] =
+                    r->issued - (st_x1->paired_raw != 0u);
             }
+            if (st_x1->paired_raw)
+                execute_paired_alu(r, st_x1);
         }
 
         /* D stage: scalar issue with X1/X2 forwarding */
@@ -1482,7 +1540,8 @@ unsigned rdv_risc_run_steady(rdv_risc *r, unsigned budget, rdv_result *last_rc) 
                 }
             }
             if (issued == RDV_OK) {
-                r->issued++;
+                paired = issue_alu_pair(r, st_d, st_f, st_x1, st_x2);
+                r->issued += paired ? 2u : 1u;
                 if (r->delay_slot_pending && st_d->pc == r->delay_slot_pc)
                     r->delay_slot_pending = false;
             } else {
@@ -1527,6 +1586,13 @@ unsigned rdv_risc_run_steady(rdv_risc *r, unsigned budget, rdv_result *last_rc) 
             st_f->has_graphics = false;
             st_f->fast_scalar = false;
 
+            if (paired) {
+                fetch_into(r, st_d);
+                if (!st_d->valid) {
+                    status = issued;
+                    continue;
+                }
+            }
             /* F stage: fetch next instruction into st_f */
             if (!r->fetch_request_active) {
                 uint32_t extra = 0u;
@@ -1577,6 +1643,7 @@ unsigned rdv_risc_run_steady(rdv_risc *r, unsigned budget, rdv_result *last_rc) 
                     st_f->has_graphics = false;
                     st_f->fast_scalar = true;
                     st_f->writes_odd = false;
+                    st_f->paired_raw = 0u;
                     st_f->writes_clip = false;
                     st_f->writes_seg = false;
                     st_f->writes_seed = false;

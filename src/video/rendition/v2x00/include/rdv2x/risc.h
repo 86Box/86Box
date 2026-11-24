@@ -27,6 +27,7 @@ typedef struct rdv_latch {
     bool valid, executed, mem_done, writes_result, branch_taken;
     uint32_t pc, a, b, result, address, target;
     uint32_t a_odd, b_odd, result_odd, c;
+    uint32_t paired_raw; /* nonzero for a second scalar instruction in this latch */
     uint32_t seed_value, seed_index, scale_value, seg_value;
     uint32_t pixel_value, prefetch_address;
     uint8_t dest, dest_physical, dest_odd_physical, width, clip_bits, clip_count, pixel_index;

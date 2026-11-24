@@ -12,4 +12,5 @@
  * r->stage[0..4] are synchronized in canonical order and *last_rc holds the
  * status of the last executed tick. */
 unsigned rdv_risc_run_steady(rdv_risc *r, unsigned budget, rdv_result *last_rc);
+rdv_result rdv_risc_tick_single(rdv_risc *r);
 #endif

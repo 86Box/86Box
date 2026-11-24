@@ -37,7 +37,7 @@ typedef struct rdv_fabric_profile {
     unsigned banks;             /* power of two, 1..8 */
     unsigned bank_bit, row_bit; /* modeled mapping; NOT chip bit assignments */
     unsigned mclk_numerator, mclk_denominator; /* MClk/SClk ratio */
-    unsigned hit_cycles;
+    unsigned hit_cycles;        /* extra SClks for data hits and external ROM/MMIO */
     unsigned row_hit_mclks, row_miss_mclks, precharge_mclks;
     unsigned burst_mclks;
     unsigned refresh_interval_mclks, refresh_duration_mclks;

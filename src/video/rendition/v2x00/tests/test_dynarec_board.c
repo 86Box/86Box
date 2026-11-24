@@ -1928,6 +1928,44 @@ static void test_native_cache_exhaustion(void) {
     puts("  [PASS] An oversized translation falls back cleanly and the cache stays reusable.");
 }
 
+static void test_native_even_odd_issue(void) {
+    const uint32_t bytes = 65536u;
+    uint8_t *vram = calloc(1u, bytes);
+    vrd_jit *jit = calloc(1u, sizeof(*jit));
+    CHECK(vram && jit);
+#if defined(__aarch64__) || defined(_M_ARM64)
+    CHECK(vrd_jit_init(jit, VRD_ARCH_ARM64, 0u));
+#else
+    CHECK(vrd_jit_init(jit, VRD_ARCH_X86_64, 0u));
+#endif
+    vrd_cpu c;
+    vrd_cpu_init(&c, vram, bytes, NULL);
+    c.pc = 0x1000u;
+    c.gpr[192] = 5u;
+    wr_be32(vram, 0x1000u, enc_rrr(0x01, 192, 192, 1));
+    wr_be32(vram, 0x1004u, enc_rrr(0x00, 197, 197, 2));
+    wr_be32(vram, 0x1008u, enc_br(0x61, -3, 192));
+    wr_be32(vram, 0x100cu, enc_nop());
+    wr_be32(vram, 0x1010u, enc_halt());
+    CHECK(vrd_jit_run(jit, &c, 100) == VRD_EXIT_HALT);
+    CHECK(c.cycles == 16u && c.retired == 21u);
+    CHECK(c.gpr[192] == 0u && c.gpr[197] == 10u);
+
+    vrd_cpu_init(&c, vram, bytes, NULL);
+    c.pc = 0x2000u;
+    wr_be32(vram, 0x2000u, enc_rrr(0x00, 192, 192, 1));
+    wr_be32(vram, 0x2004u, enc_rrr(0x07, 197, 197, 7));
+    wr_be32(vram, 0x2008u, enc_rrr(0x10, 200, 0, 33));
+    wr_be32(vram, 0x200cu, enc_halt());
+    CHECK(vrd_jit_run(jit, &c, 100) == VRD_EXIT_STALL_INPUT);
+    CHECK(c.cycles == 1u && c.retired == 2u && c.pc == 0x2008u);
+    CHECK(c.gpr[192] == 1u && c.gpr[197] == 7u);
+    vrd_jit_destroy(jit);
+    free(jit);
+    free(vram);
+    puts("  [PASS] Native issue pairs share one clock through loops and FIFO exits.");
+}
+
 static void test_native_smc_commit(void) {
     const uint32_t bytes = 65536u;
     uint8_t *vram = calloc(1u, bytes);
@@ -2199,6 +2237,7 @@ int main(void) {
     test_smc_page_count_saturation();
     test_emitter_capacity();
     test_native_cache_exhaustion();
+    test_native_even_odd_issue();
     test_native_smc_commit();
 #if defined(__x86_64__) || defined(_M_X64)
     test_x64_native_loops();

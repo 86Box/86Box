@@ -92,10 +92,14 @@ static void emit_call_helper(x64_buf *b, vrd_helper_id id) {
     x64_call_mem64(b, X64_RBP, h_off);
 }
 
-static void emit_account(x64_buf *b, unsigned cycles, unsigned insns) {
+static void emit_progress(x64_buf *b, unsigned cycles, unsigned insns) {
     x64_sub_mem32_imm(b, X64_RBP, off_cpu(offsetof(vrd_cpu, cycles_left)), (int32_t)cycles);
     x64_add_mem64_imm(b, X64_RBP, off_cpu(offsetof(vrd_cpu, cycles)), (int32_t)cycles);
     x64_add_mem64_imm(b, X64_RBP, off_cpu(offsetof(vrd_cpu, retired)), (int32_t)insns);
+}
+
+static void emit_account(x64_buf *b, unsigned cycles, unsigned insns) {
+    emit_progress(b, cycles, insns);
     x64_add_mem64_imm(b, X64_RBP, off_cpu(offsetof(vrd_cpu, block_execs)), 1);
 }
 
@@ -326,15 +330,16 @@ static void emit_flush_pinned_written(x64_buf *b, const x64_ra *ra, const vrd_ir
 }
 
 /* Account for completed iterations before leaving the loop or calling out. */
-static void emit_settle_loop_stats(x64_buf *b, unsigned guest_cycles, int budget_reg) {
+static void emit_settle_loop_stats(x64_buf *b, const vrd_ir_block *ir, int budget_reg) {
     const int32_t cycles_left_off = off_cpu(offsetof(vrd_cpu, cycles_left));
     x64_load32(b, X64_RAX, X64_RBP, cycles_left_off);
     x64_sub_rr32(b, X64_RAX, budget_reg);
     x64_store32(b, X64_RBP, cycles_left_off, budget_reg);
     x64_add_mem64_reg(b, X64_RBP, off_cpu(offsetof(vrd_cpu, cycles)), X64_RAX);
-    x64_add_mem64_reg(b, X64_RBP, off_cpu(offsetof(vrd_cpu, retired)), X64_RAX);
+    if (ir->guest_cycles == ir->guest_insns)
+        x64_add_mem64_reg(b, X64_RBP, off_cpu(offsetof(vrd_cpu, retired)), X64_RAX);
     uint8_t shift = 0u;
-    uint32_t odd_cycles = guest_cycles;
+    uint32_t odd_cycles = ir->guest_cycles;
     for (; !(odd_cycles & 1u); odd_cycles >>= 1u)
         ++shift;
     if (shift)
@@ -349,22 +354,26 @@ static void emit_settle_loop_stats(x64_buf *b, unsigned guest_cycles, int budget
     }
     x64_add_mem64_reg(b, X64_RBP, off_cpu(offsetof(vrd_cpu, branches)), X64_RAX);
     x64_add_mem64_reg(b, X64_RBP, off_cpu(offsetof(vrd_cpu, block_execs)), X64_RAX);
+    if (ir->guest_cycles != ir->guest_insns) {
+        x64_imul_ri(b, false, X64_RAX, X64_RAX, (int32_t)ir->guest_insns);
+        x64_add_mem64_reg(b, X64_RBP, off_cpu(offsetof(vrd_cpu, retired)), X64_RAX);
+    }
 }
 
 static void emit_leave_loop(x64_buf *b, const x64_ra *ra, const vrd_ir_block *ir, int budget_reg) {
-    emit_settle_loop_stats(b, ir->guest_cycles, budget_reg);
+    emit_settle_loop_stats(b, ir, budget_reg);
     emit_flush_pinned_written(b, ra, ir);
     if (budget_reg == X64_RBX)
         x64_load64(b, X64_RBX, X64_RBP, off_cpu(offsetof(vrd_cpu, vram)));
 }
 
-static void emit_memory_loop_checkpoint(x64_buf *b, unsigned guest_cycles, int budget_reg,
+static void emit_memory_loop_checkpoint(x64_buf *b, const vrd_ir_block *ir, int budget_reg,
                                         bool has_value) {
     /* Memory helpers have at most four arguments, leaving these slots free. */
     x64_store32(b, X64_RSP, 32, X64_RDX);
     if (has_value)
         x64_store32(b, X64_RSP, 36, X64_RAX);
-    emit_settle_loop_stats(b, guest_cycles, budget_reg);
+    emit_settle_loop_stats(b, ir, budget_reg);
     x64_load32(b, X64_RDX, X64_RSP, 32);
     if (has_value)
         x64_load32(b, X64_RAX, X64_RSP, 36);
@@ -402,7 +411,6 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
     bool has_vram = false;
     const bool zero_spill_loop = ir->has_self_loop &&
                                  ir->guest_cycles != 0u &&
-                                 ir->guest_cycles == ir->guest_insns &&
                                  block_can_pin_loop(ir, &has_vram) &&
                                  count_distinct_gprs(ir) + peak_temps <=
                                      X64_POOL_SIZE - (has_vram ? 1u : 0u);
@@ -697,7 +705,7 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
             x64_ra cold = ra;
             x64_ra_prepare_call(&cold, &b, false);
             if (zero_spill_loop)
-                emit_memory_loop_checkpoint(&b, ir->guest_cycles, budget_reg, false);
+                emit_memory_loop_checkpoint(&b, ir, budget_reg, false);
             /* Move args: ARG0=RBP, ARG1=RDX(addr), ARG2=width */
 #ifdef _WIN32
             x64_mov_rr64(&b, X64_ARG0, X64_RBP);
@@ -776,7 +784,7 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
             cold = ra;
             x64_ra_prepare_call(&cold, &b, true);
             if (zero_spill_loop)
-                emit_memory_loop_checkpoint(&b, ir->guest_cycles, budget_reg, true);
+                emit_memory_loop_checkpoint(&b, ir, budget_reg, true);
 #ifdef _WIN32
             x64_mov_rr32(&b, X64_ARG3, X64_RAX);
             x64_mov_rr64(&b, X64_ARG0, X64_RBP);
@@ -828,10 +836,10 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
             x64_cmp_mem32_imm0(&b, X64_RBP, off_cpu(offsetof(vrd_cpu, active_block_invalidated)));
             size_t jz_valid = x64_jcc_rel32(&b, X64_CC_E, 0);
             if (zero_spill_loop)
-                emit_settle_loop_stats(&b, ir->guest_cycles, budget_reg);
+                emit_settle_loop_stats(&b, ir, budget_reg);
             x64_ra cold = ra;
             x64_ra_flush_gprs(&cold, &b, false);
-            emit_account(&b, n->aux, n->aux);
+            emit_account(&b, ir->cycles_at[n->aux], n->aux);
             x64_store32_imm(&b, X64_RBP, off_cpu(offsetof(vrd_cpu, pc)), n->imm);
             x64_store32_imm(&b, X64_RBP, off_cpu(offsetof(vrd_cpu, exit_reason)), VRD_EXIT_SMC);
             x64_jmp_abs_ptr(&b, jit->epilogue_code);
@@ -936,11 +944,8 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
             emit_call_helper(&b, VRD_H_FIFO_POP);
             x64_cmp_mem32_imm0(&b, X64_RBP, off_cpu(offsetof(vrd_cpu, exit_reason)));
             size_t je_ok = x64_jcc_rel32(&b, X64_CC_E, 0);
-            if (n->aux) {
-                x64_sub_mem32_imm(&b, X64_RBP, off_cpu(offsetof(vrd_cpu, cycles_left)), (int32_t)n->aux);
-                x64_add_mem64_imm(&b, X64_RBP, off_cpu(offsetof(vrd_cpu, cycles)), (int32_t)n->aux);
-                x64_add_mem64_imm(&b, X64_RBP, off_cpu(offsetof(vrd_cpu, retired)), (int32_t)n->aux);
-            }
+            if (n->aux)
+                emit_progress(&b, ir->cycles_at[n->aux], n->aux);
             x64_store32_imm(&b, X64_RBP, off_cpu(offsetof(vrd_cpu, pc)), n->imm2);
             x64_jmp_abs_ptr(&b, jit->epilogue_code);
             x64_patch_rel32(&b, je_ok, b.pos);
@@ -957,11 +962,8 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
             emit_call_helper(&b, VRD_H_FIFO_PUSH);
             x64_test_rr32(&b, X64_RAX, X64_RAX);
             size_t je_ok = x64_jcc_rel32(&b, X64_CC_E, 0);
-            if (n->aux) {
-                x64_sub_mem32_imm(&b, X64_RBP, off_cpu(offsetof(vrd_cpu, cycles_left)), (int32_t)n->aux);
-                x64_add_mem64_imm(&b, X64_RBP, off_cpu(offsetof(vrd_cpu, cycles)), (int32_t)n->aux);
-                x64_add_mem64_imm(&b, X64_RBP, off_cpu(offsetof(vrd_cpu, retired)), (int32_t)n->aux);
-            }
+            if (n->aux)
+                emit_progress(&b, ir->cycles_at[n->aux], n->aux);
             x64_store32_imm(&b, X64_RBP, off_cpu(offsetof(vrd_cpu, pc)), n->imm2);
             x64_jmp_abs_ptr(&b, jit->epilogue_code);
             x64_patch_rel32(&b, je_ok, b.pos);
@@ -974,11 +976,8 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
             emit_call_helper(&b, VRD_H_FIFO_CHECK);
             x64_test_rr32(&b, X64_RAX, X64_RAX);
             size_t je_ok = x64_jcc_rel32(&b, X64_CC_E, 0);
-            if (n->aux) {
-                x64_sub_mem32_imm(&b, X64_RBP, off_cpu(offsetof(vrd_cpu, cycles_left)), (int32_t)n->aux);
-                x64_add_mem64_imm(&b, X64_RBP, off_cpu(offsetof(vrd_cpu, cycles)), (int32_t)n->aux);
-                x64_add_mem64_imm(&b, X64_RBP, off_cpu(offsetof(vrd_cpu, retired)), (int32_t)n->aux);
-            }
+            if (n->aux)
+                emit_progress(&b, ir->cycles_at[n->aux], n->aux);
             x64_store32_imm(&b, X64_RBP, off_cpu(offsetof(vrd_cpu, pc)), n->imm2);
             x64_jmp_abs_ptr(&b, jit->epilogue_code);
             x64_patch_rel32(&b, je_ok, b.pos);
@@ -1035,11 +1034,8 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
             emit_call_helper(&b, VRD_H_GFX_CMD);
             x64_test_rr32(&b, X64_RAX, X64_RAX);
             size_t jz_ok = x64_jcc_rel32(&b, X64_CC_E, 0);
-            if (n->aux) {
-                x64_sub_mem32_imm(&b, X64_RBP, off_cpu(offsetof(vrd_cpu, cycles_left)), (int32_t)n->aux);
-                x64_add_mem64_imm(&b, X64_RBP, off_cpu(offsetof(vrd_cpu, cycles)), (int32_t)n->aux);
-                x64_add_mem64_imm(&b, X64_RBP, off_cpu(offsetof(vrd_cpu, retired)), (int32_t)n->aux);
-            }
+            if (n->aux)
+                emit_progress(&b, ir->cycles_at[n->aux], n->aux);
             x64_jmp_abs_ptr(&b, jit->epilogue_code);
             x64_patch_rel32(&b, jz_ok, b.pos);
             break;

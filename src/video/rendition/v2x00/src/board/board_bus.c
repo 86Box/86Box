@@ -1218,7 +1218,8 @@ static inline rdv_result board_tick_impl(rdv_board_bus *b) {
         }
     }
     if (!b->device.risc.halted && !b->risc_held) {
-        rc = rdv_risc_tick(&b->device.risc);
+        rc = b->risc_step_active ? rdv_risc_tick_single(&b->device.risc)
+                                 : rdv_risc_tick(&b->device.risc);
         b->risc_tick_status = rc;
         b->risc_input_stall_valid = rc == RDV_STALL_INPUT && b->device.risc.stage[RDV_D].valid;
         if (b->risc_input_stall_valid) {

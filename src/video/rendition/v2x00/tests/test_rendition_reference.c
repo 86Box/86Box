@@ -139,6 +139,27 @@ static uint32_t fetch(rdv_board_bus *b, uint32_t address) {
     return value;
 }
 
+static void test_debug_steps_one_word_of_pair(void) {
+    uint8_t vram[8192] = {0};
+    rdv_board_bus b;
+    const rdv_fabric_profile profile = reference_profile(false);
+    assert(rdv_board_bus_init(&b, RDV_CHIP_V2200, vram, sizeof(vram), NULL, 0, &profile) == RDV_OK);
+    rdv_board_jit_disable(&b);
+    rdv_risc *r = &b.device.risc;
+    rdv_risc_bind_timing(r, NULL, NULL);
+    assert(rdv_memory_write(&b.device.mem, 0u, 4, rrr(0x00, 192, 192, 1)) == RDV_OK);
+    assert(rdv_memory_write(&b.device.mem, 4u, 4, rrr(0x00, 197, 197, 2)) == RDV_OK);
+    rdv_risc_host_start(r, 0u);
+    write_native(&b, DEBUG, 1, 0);
+    clock_board(&b, 2);
+    assert(r->stage[RDV_D].valid && r->stage[RDV_F].valid && r->issued == 0);
+    step(&b, HOLD);
+    assert(r->gpr[192] == 1u && r->gpr[197] == 0u && r->retired == 1u);
+    step(&b, HOLD);
+    assert(r->gpr[192] == 1u && r->gpr[197] == 2u && r->retired == 2u);
+    rdv_board_bus_destroy(&b);
+}
+
 static void test_cache_geometry(void) {
     uint8_t vram[8192] = {0};
     rdv_board_bus b;
@@ -346,6 +367,7 @@ int main(int argc, char **argv) {
     if (argc == 1) {
         test_cache_geometry();
         test_debug_and_flush();
+        test_debug_steps_one_word_of_pair();
         return 0;
     }
     assert(argc == 2);
