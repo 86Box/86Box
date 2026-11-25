@@ -2574,6 +2574,34 @@ codegen_timing_k5_load(const codegen_timing_state_t *state)
         k5_await = &k5_half_tag[state->k5_await].pred;
 }
 
+static void
+codegen_timing_k5_snapshot(codegen_timing_snapshot_t *snap, int load)
+{
+    k5_flush_state_t       transient;
+    codegen_timing_state_t kept;
+    size_t                 pos = 0;
+
+    if (!load) {
+        k5_flush_state_save(&transient);
+        codegen_timing_k5_save(&kept);
+    }
+
+    CODEGEN_TIMING_SNAPSHOT_VAR(snap, pos, load, last_prefix);
+    CODEGEN_TIMING_SNAPSHOT_VAR(snap, pos, load, prefixes);
+    CODEGEN_TIMING_SNAPSHOT_VAR(snap, pos, load, k5_fetch_pc);
+    CODEGEN_TIMING_SNAPSHOT_VAR(snap, pos, load, k5_fetch_len);
+    CODEGEN_TIMING_SNAPSHOT_VAR(snap, pos, load, bq_window);
+    CODEGEN_TIMING_SNAPSHOT_VAR(snap, pos, load, bq_window_arrival);
+    CODEGEN_TIMING_SNAPSHOT_VAR(snap, pos, load, bq_valid);
+    CODEGEN_TIMING_SNAPSHOT_VAR(snap, pos, load, transient);
+    CODEGEN_TIMING_SNAPSHOT_VAR(snap, pos, load, kept);
+
+    if (load) {
+        k5_flush_state_restore(&transient);
+        codegen_timing_k5_load(&kept);
+    }
+}
+
 codegen_timing_t codegen_timing_k5 = {
     codegen_timing_k5_start,
     codegen_timing_k5_prefix,
@@ -2582,5 +2610,6 @@ codegen_timing_t codegen_timing_k5 = {
     codegen_timing_k5_block_end,
     codegen_timing_k5_jump_cycles,
     codegen_timing_k5_save,
-    codegen_timing_k5_load
+    codegen_timing_k5_load,
+    codegen_timing_k5_snapshot
 };
