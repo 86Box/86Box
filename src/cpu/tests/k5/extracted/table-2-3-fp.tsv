@@ -1,0 +1,74 @@
+# AMD-K5 SDG pub 20007D/0 Sep1996, Table 2-3 Floating-Point Instructions
+# mnemonic	opcode_format	fastpath_microcode	nr_rops	rops(unit:dispatch:exec[:result],...)
+FABS	0_0x_11011001_100_xxx	F	2	fpfill:1:2:4,fmv:1:2:4
+FADD ST, ST(i)	0_0x_11011000_000_xxx	F	2	fpfill:1:2:5,fadd:1:2:5
+FADD ST(i), ST	0_0x_11011000_000_xxx	F	2	fpfill:1:2:5,fadd:1:2:5
+FADD real_32	0_1x_11011000_000_xxx	F	3	ld:1:1,fpfill:1:3:6,fadd:1:3:6
+FADD real_64	0_1x_11011100_000_xxx	M	4	ld:1:1,ld:1:2,fpfill:1:4:7,fadd:1:4:7
+FADDP ST(i), ST	0_0x_11011110_000_xxx	F	2	fpfill:1:2:5,fadd:1:2:5
+FCHS	0_0x_11011001_100_xxx	F	2	fpfill:1:2:4,fchs:1:2:4
+FCOM ST(i)	0_0x_11011x00_010_xxx	F	2	fpfill:1:2:4,fcmpst:1:2:4
+FCOM real_32	0_1x_11011000_010_xxx	F	3	ld:1:1,fpfill:1:3:5,fmv:1:3:5
+FCOM real_64	0_1x_11011100_010_xxx	M	4	ld:1:1,ld:1:2,fpfill:1:4:6,fadd:1:4:6
+FCOMP ST(i)	0_0x_11011x00_011_xxx	F	3	fpfill:1:2:4,fmv:1:2:4,alu:1:1
+FCOMP real_32	0_1x_11011000_011_xxx	F	3	ld:1:1,fpfill:1:3:5,fmv:1:3:5
+FCOMP real_64	0_1x_11011100_011_xxx	M	4	ld:1:1,ld:1:2,fpfill:1:4:6,fadd:1:4:6
+FCOMPP	0_0x_11011110_011_xxx	F	3	fpfill:1:2:4,fmv:1:2:4,nop:1:1:2
+FDECSTP	0_0x_11011001_110_xxx	M	2	alu:1:1:2,alu:1:1:2
+FIADD int_16	0_1x_11011110_000_xxx	M	5	ld:1:1,fpfill:1:3:7,fadd:1:3:7,fpfill:2:7:10,fadd:2:7:10
+FIADD int_32	0_1x_11011010_000_xxx	M	5	ld:1:1,fpfill:1:3:7,fadd:1:3:7,fpfill:2:7:10,fadd:2:7:10
+FICOM int_16	0_1x_11011110_010_xxx	M	5	ld:1:1,fpfill:1:3:7,fadd:1:3:7,fpfill:2:7:9,fmv:2:7:9
+FICOM int_32	0_1x_11011010_010_xxx	M	5	ld:1:1,fpfill:1:3:7,fadd:1:3:7,fpfill:2:7:9,fmv:2:7:9
+FICOMP int_16	0_1x_11011110_011_xxx	M	5	ld:1:1,fpfill:1:3:7,fadd:1:3:7,fpfill:2:7:9,fmv:2:7:9
+FICOMP int_32	0_1x_11011010_011_xxx	M	5	ld:1:1,fpfill:1:3:7,fadd:1:3:7,fpfill:2:7:9,fmv:2:7:9
+FILD int_16	0_1x_11011111_000_xxx	F	3	ld:1:1,fpfill:1:3:7,fadd:1:3:7
+FILD int_32	0_1x_11011011_000_xxx	F	3	ld:1:1,fpfill:1:3:7,fadd:1:3:7
+FILD int_64	0_1x_11011111_101_xxx	M	4	ld:1:1,ld:1:2,fpfill:1:4:8,fadd:1:4:8
+FIMUL int_16	0_1x_11011110_001_xxx	M	5	ld:1:1,fpfill:1:3:7,fadd:1:3:7,fpfill:2:7:11,fmul:2:7:11
+FIMUL int_32	0_1x_11011010_001_xxx	M	5	ld:1:1,fpfill:1:3:7,fadd:1:3:7,fpfill:2:7:11,fmul:2:7:11
+FIST int_16	0_1x_11011111_010_xxx	M	4	ld:1:1,fpfill:1:2:5,fadd:1:2:5,st:1:5:6
+FIST int_32	0_1x_11011011_010_xxx	M	4	ld:1:1,fpfill:1:2:5,fadd:1:2:5,st:1:5:6
+FISTP int_16	0_1x_11011111_011_xxx	M	4	ld:1:1,fpfill:1:2:5,fadd:1:2:5,st:1:5:6
+FISTP int_32	0_1x_11011011_011_xxx	M	4	ld:1:1,fpfill:1:2:5,fadd:1:2:5,st:1:5:6
+FISTP int_64	0_1x_11011111_111_xxx	M	6	ld:1:1,ld:1:2,fpfill:1:2:5,fadd:1:2:5,st:2:3:6,st:2:4:7
+FISUB int_16	0_1x_11011110_100_xxx	M	5	ld:1:1,fpfill:1:3:7,fadd:1:3:7,fpfill:2:7:10,fadd:2:7:10
+FISUB int_32	0_1x_11011010_100_xxx	M	5	ld:1:1,fpfill:1:3:7,fadd:1:3:7,fpfill:2:7:10,fadd:2:7:10
+FISUBR int_16	0_1x_11011110_101_xxx	M	5	ld:1:1,fpfill:1:3:7,fadd:1:3:7,fpfill:2:7:10,fadd:2:7:10
+FISUBR int_32	0_1x_11011010_101_xxx	M	5	ld:1:1,fpfill:1:3:7,fadd:1:3:7,fpfill:2:7:10,fadd:2:7:10
+FLD real_32	0_1x_11011001_000_xxx	F	3	ld:1:1,fpfill:1:3:5,fmv:1:3:5
+FLD real_64	0_1x_11011101_000_xxx	M	4	ld:1:1,ld:1:2,fpfill:1:4:6,fmv:1:4:6
+FLD real_80	0_1x_11011011_101_xxx	M	4	ld:1:1,ld:1:2,fpfill:1:6:8,fmv:1:6:8
+FLD ST(i)	0_0x_11011001_000_xxx	F	3	fpfill:1:2:4,fmv:1:2:4,nop:1:1
+FMUL ST, ST(i)	0_0x_11011000_001_xxx	F	2	fpfill:1:2:8,fmul:1:2:8
+FMUL ST(i), ST	0_0x_11011100_001_xxx	F	2	fpfill:1:2:8,fmul:1:2:8
+FMUL real_32	0_1x_11011000_001_xxx	F	3	ld:1:1,fpfill:1:3:7,fmul:1:3:7
+FMUL real_64	0_1x_11011100_001_xxx	M	4	ld:1:1,ld:1:2,fpfill:1:4:10,fmul:1:4:10
+FMULP ST, ST(i)	0_0x_11011110_001_xxx	F	2	fpfill:1:2:8,fmul:1:2:8
+FMULP ST(i), ST	0_0x_11011110_001_xxx	F	2	fpfill:1:2:8,fmul:1:2:8
+FNOP	0_0x_11011001_010_xxx	F	2	alu:1:1:2,alu:1:1:2
+FRNDINT	0_0x_11011001_111_xxx	F	2	fpfill:1:2:9,fadd:1:2:9
+FSCALE	0_0x_11011001_111_xxx	F	2	fpfill:1:2:8,fadd:1:2:8
+FST real_32	0_1x_11011001_010_xxx	M	4	ld:1:1,fpfill:1:2:4,fmv:1:2:4,st:1:2:5
+FST ST(i)	0_0x_11011101_010_xxx	F	2	fpfill:1:2:4,fmv:1:2:4
+FSTP real_32	0_1x_11011001_011_xxx	M	4	ld:1:1,fpfill:1:2:4,fmv:1:2:4,st:1:2:5
+FSTP real_64	0_1x_11011101_011_xxx	M	6	ld:1:1,ld:1:2,fpfill:1:2:4,fmv:1:2:4,st:2:3:5,st:2:4:6
+FSTP real_80	0_1x_11011011_111_xxx	M	6	ld:1:1,ld:1:2,fpfill:1:2:4,fmv:1:2:4,st:2:3:5,st:2:4:6
+FSTP ST(i)	0_0x_11011x01_011_xxx	F	2	fpfill:1:2:4,fmv:1:2:4
+FSUB ST, ST(i)	0_0x_11011000_100_xxx	F	2	fpfill:1:2:5,fadd:1:2:5
+FSUB ST(i), ST	0_0x_11011100_100_xxx	F	2	fpfill:1:2:5,fadd:1:2:5
+FSUB real_32	0_1x_11011000_100_xxx	F	3	ld:1:1,fpfill:1:3:6,fadd:1:3:6
+FSUB real_64	0_1x_11011100_100_xxx	M	4	ld:1:1,ld:1:2,fpfill:1:4:7,fadd:1:4:7
+FSUBP ST(i), ST	0_0x_11011110_100_xxx	F	2	fpfill:1:2:5,fadd:1:2:5
+FSUBR ST, ST(i)	0_0x_11011000_101_xxx	F	2	fpfill:1:2:5,fadd:1:2:5
+FSUBR ST(i), ST	0_0x_11011100_101_xxx	F	2	fpfill:1:2:5,fadd:1:2:5
+FSUBR real_32	0_1x_11011000_101_xxx	F	3	ld:1:1,fpfill:1:3:6,fadd:1:3:6
+FSUBR real_64	0_1x_11011100_101_xxx	M	4	ld:1:1,ld:1:2,fpfill:1:4:7,fadd:1:4:7
+FSUBRP ST(i), ST	0_0x_11011110_101_xxx	F	2	fpfill:1:2:5,fadd:1:2:5
+FTST	0_0x_11011001_100_xxx	F	2	fpfill:1:2:4,fmv:1:2:4
+FUCOM ST(i)	0_0x_11011101_100_xxx	F	2	fpfill:1:2:4,fmv:1:2:4
+FUCOMP ST(i)	0_0x_11011101_101_xxx	F	3	fpfill:1:2:4,fmv:1:2:4,nop:1:1
+FUCOMPP	0_0x_11011010_101_xxx	F	3	fpfill:1:2:4,fmv:1:2:4,nop:1:1
+FWAIT	0_xx_10011011_xxx_xxx	F	1	alu:1:1
+FXAM	0_0x_11011001_100_xxx	F	2	fpfill:1:2:4,fmv:1:2:4
+FXCH ST(i)	0_0x_11011001_001_xxx	F	1	brn:1:1
+FXTRACT	0_0x_11011001_110_xxx	M	6	fpfill:1:2:4,fmv:1:2:4,fpfill:2:3:11,fadd:2:3:11,fpfill:3:4:6,fmv:3:4:6

@@ -386,6 +386,7 @@ checkio(uint32_t port, int mask)
 #else
 #    include "x86_ops_prefix.h"
 #endif
+#include "x86_ops_rep_timing.h"
 #ifdef IS_DYNAREC
 #    include "x86_ops_rep_dyn.h"
 #else
