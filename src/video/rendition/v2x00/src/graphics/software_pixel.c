@@ -1440,6 +1440,8 @@ rdv_result rdv_software_pixel_span_fast(rdv_software_graphics *e, rdv_span_args 
         const bool bilinear = e->src_filter;
         const bool additive = ((s[5] >> 4u) & 15u) == 7u;
         const bool tex_has_alpha = src_fmt != 4u;
+        const bool read_dst = e->read_dst_base;
+        const uint32_t constant_dst = s[22];
 
         for (unsigned k = 0u; k < a->count; ++k) {
             uint32_t pending_z, depth = 0u;
@@ -1512,8 +1514,8 @@ rdv_result rdv_software_pixel_span_fast(rdv_software_graphics *e, rdv_span_args 
                     any_z_write = true;
                 }
                 const uint32_t daddr = (dst_row_base + (uint32_t)x * 2u) & local_mask;
-                const uint32_t old = load_be16(local + daddr);
-                const uint32_t dcol = unpack565_pad(old);
+                const uint32_t old = read_dst ? load_be16(local + daddr) : 0u;
+                const uint32_t dcol = read_dst ? unpack565_pad(old) : constant_dst;
                 const unsigned dr = (dcol >> 16u) & 255u;
                 const unsigned dg = (dcol >> 8u) & 255u;
                 const unsigned db = dcol & 255u;
@@ -1548,7 +1550,7 @@ rdv_result rdv_software_pixel_span_fast(rdv_software_graphics *e, rdv_span_args 
                 }
                 const uint32_t packed = ((r >> 3u) << 11u) | ((g >> 2u) << 5u) | (b >> 3u);
                 any_hit = true;
-                if (packed != old) {
+                if (!read_dst || packed != old) {
                     store_be16(local + daddr, packed);
                     any_dst_write = true;
                 }
@@ -1567,7 +1569,7 @@ rdv_result rdv_software_pixel_span_fast(rdv_software_graphics *e, rdv_span_args 
             if (iter_a)
                 ca += dca;
         }
-        if (any_hit && e->read_dst_base)
+        if (any_hit && read_dst)
             rdv_pixel_registers_note_destination_read(e->pixel_state);
     } else if (dst_fmt == 4u && (src_fmt >= 8u && src_fmt <= 10u) &&
                (src_func == 3u || src_func == 1u) && (!persp_en || seed_table) && !e->dst_bgr &&
@@ -1746,6 +1748,7 @@ rdv_result rdv_software_pixel_span_fast(rdv_software_graphics *e, rdv_span_args 
         const unsigned blend_src_f = (s[5] >> 4u) & 15u;
         const unsigned blend_dst_f = (s[5] >> 8u) & 15u;
         const bool read_dst = e->read_dst_base;
+        const uint32_t constant_dst = e->need_dst_base ? s[22] : 0u;
         const bool early_z = !alpha_test_en;
         const uint32_t *pal4 = indexed4 ? span_palette(e) : NULL;
 
@@ -1896,9 +1899,12 @@ rdv_result rdv_software_pixel_span_fast(rdv_software_graphics *e, rdv_span_args 
                         rdv_pixel_registers_note_destination_read(e->pixel_state);
                     }
                     if (blend_en) {
-                        uint32_t dst_col = unpack(old, dst_fmt, dst_nopad);
-                        if (dst_bgr)
-                            dst_col = swap_rb(dst_col);
+                        uint32_t dst_col = constant_dst;
+                        if (read_dst) {
+                            dst_col = unpack(old, dst_fmt, dst_nopad);
+                            if (dst_bgr)
+                                dst_col = swap_rb(dst_col);
+                        }
                         color = blend_pixel_fast(color, dst_col, blend_src_f, blend_dst_f);
                     }
                     const unsigned dith =

@@ -627,8 +627,11 @@ static uint32_t bridge_gfx_exec(void *user, vrd_cpu *c, uint32_t pc, uint32_t ra
         jit_write_reg(c, d, res0);
         jit_write_reg(c, (uint8_t)(d + 1u), res1);
         r->graphics_submissions++;
-        /* Realistic V2200 pixel engine SClk pacing: 1 SClk/px opaque, 2 SClk/px blended/Z-write */
-        uint32_t extra = pixels * ((g->blend_en || (g->zmode && g->zwrite)) ? 2u : 1u);
+        /* Rev B §2.10: a filled triangle takes setup, one clock per
+         * scanline and one per pixel, before any memory contention. */
+        uint64_t extra = rdv_is_area_triangle(&pkt)
+                             ? (uint64_t)pixels + g->tri_scanlines + RDV_TRIANGLE_SETUP_CLOCKS
+                             : (uint64_t)pixels * ((g->blend_en || (g->zmode && g->zwrite)) ? 2u : 1u);
         if (extra > 4u * 1024u * 1024u)
             extra = 4u * 1024u * 1024u;
         if (extra) {

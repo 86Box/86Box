@@ -122,6 +122,7 @@ static const rdv_claim claims[]={
  {"RDV-EVID-216","Decoded VIn fields use the selected buffer and byte order with clipped strides and field completion interrupts","V2200 Rev B section 8 Tables 8a through 8c; sections 3.6 and 5.5",RDV_E2_DOCUMENTED,RDV_F1_FUNCTIONAL,2},
  {"RDV-EVID-217","The optional VPX 3225D responds at I2C address 0x43 and accepts the register and frame-latch sequences used by Genoa V-CAM 2.1","Micronas 6251-432-2PD sections 2.6 2.10 2.14 2.15 and 6; original Win95 driver I2C and VIn traces",RDV_E3_SW_CORROBORATED,RDV_F1_FUNCTIONAL,2},
  {"RDV-EVID-218","VPX decoded input applies frame-latched scan mode and temporal decimation along with per-window luma adjustment chroma order and output code limits","Micronas 6251-432-2PD sections 2.5 2.6 2.9 2.10 2.11 and 6; digital resampling and noise shaping approximations",RDV_E2_DOCUMENTED,RDV_F1_FUNCTIONAL,2},
+ {"RDV-EVID-219","Filled triangles use four setup clocks including issue plus one per scanline and one per pixel in the live interpreter and native recompiler","V2200 Rev B section 2.10; ideal engine rate excludes memory contention; native execution still serializes the total cost",RDV_E2_DOCUMENTED,RDV_F2_ORDERED,2},
 };
 const rdv_claim *rdv_claims(size_t *count){
     if(count)*count=sizeof(claims)/sizeof(claims[0]);

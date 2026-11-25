@@ -332,17 +332,57 @@ static void live_triangle_clock_budget(void) {
         rdv_graphics_packet p = tri();
         uint64_t token;
         bool done = false;
-        unsigned clocks = 0;
+        const unsigned scanlines = 4u, pixels = 8u;
+        const unsigned clocks = 3u + scanlines + pixels;
         assert(api.submit(api.user, &p, &token) == RDV_OK);
-        while (!done && clocks < 64) {
-            assert(api.tick(api.user, ++clocks) == RDV_OK);
+        for (unsigned now = 1u; now <= clocks; ++now) {
+            assert(api.tick(api.user, now) == RDV_OK);
             assert(api.poll(api.user, token, &done) == RDV_OK);
-            if (clocks < (blend ? 16u : 8u))
-                assert(!done);
+            assert(done == (now == clocks));
+            if (now <= 5u)
+                assert(at(1, 2) == 0u);
         }
         assert(done && at(1, 2) == 0xff123456u);
+
+        setup(12);
+        px.permissive_hardware = true;
+        if (blend)
+            spr(5, 0x8077cu);
+        unsigned fast_pixels;
+        assert(rdv_software_graphics_fast_triangle(&e, &p, &fast_pixels) == RDV_OK);
+        assert(fast_pixels == pixels && e.tri_scanlines == scanlines);
+        assert(at(1, 2) == 0xff123456u);
     }
 }
+
+static void fast_triangle_constant_destination(void) {
+    for (unsigned fast = 0u; fast < 2u; ++fast) {
+        for (unsigned textured = 0u; textured < 2u; ++textured) {
+            setup(4u); /* RGB565. */
+            px.permissive_hardware = true;
+            spr(RDV_PIXEL_DST_MODE, 0x88077cu); /* Disable reads, use additive blend. */
+            spr(RDV_PIXEL_DST_COLOR, 0xff800010u);
+            spr(RDV_PIXEL_FG_COLOR, 0xff00ff00u);
+            if (textured) {
+                spr(RDV_PIXEL_SRC_BASE, 16384u);
+                spr(RDV_PIXEL_SRC_MODE, 0x14u); /* RGB565 point-sampled replace. */
+                spr(RDV_PIXEL_SRC_MASK, 0u);
+                assert(rdv_memory_write(&mem, 16384u, 2u, 0x07e0u) == RDV_OK);
+            }
+            const uint32_t address = 4096u + 2u * 64u + 2u;
+            assert(rdv_memory_write(&mem, address, 2u, 0xf800u) == RDV_OK);
+            rdv_graphics_packet p = tri();
+            if (fast)
+                assert(rdv_software_graphics_fast_triangle(&e, &p, NULL) == RDV_OK);
+            else
+                run(&p);
+            uint32_t pixel;
+            assert(rdv_memory_read(&mem, address, 2u, &pixel) == RDV_OK);
+            assert(pixel == 0x87e2u && px.dst_color_valid);
+        }
+    }
+}
+
 static void pixel_pipeline(void) {
     rdv_graphics_packet p;
     unsigned mode, relation;
@@ -2301,6 +2341,7 @@ int main(void) {
     parallel();
     triangles();
     live_triangle_clock_budget();
+    fast_triangle_constant_destination();
     pixel_pipeline();
     triangle_depth_subpixel();
     affine_texture();

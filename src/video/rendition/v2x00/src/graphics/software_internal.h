@@ -35,7 +35,15 @@ bool rdv_software_pixel_flat_span(rdv_software_graphics *, unsigned x, unsigned 
 uint32_t rdv_software_foreground(const rdv_software_graphics *, uint32_t);
 rdv_result rdv_software_triangle_tick(rdv_software_graphics *);
 rdv_result rdv_software_triangle_burst(rdv_software_graphics *, unsigned max_pixels);
+rdv_result rdv_software_triangle_clock(rdv_software_graphics *);
 unsigned rdv_software_rdraw_bus_bytes(const rdv_software_graphics *);
+
+/* RDV-EVID-219: four setup clocks, including the RISC issue clock. */
+enum { RDV_TRIANGLE_SETUP_CLOCKS = 3u };
+
+static inline bool rdv_is_area_triangle(const rdv_graphics_packet *packet) {
+    return ((packet->triangle_registers[32] >> 1u) & 7u) == 0u;
+}
 
 static inline bool rdv_is_parameterized_span(const rdv_software_graphics *e) {
     return e->packet.kind == RDV_IC_DRAW && e->packet.repeated && !e->parallel;

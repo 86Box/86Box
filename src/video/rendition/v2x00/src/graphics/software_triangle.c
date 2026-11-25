@@ -345,7 +345,7 @@ static rdv_result triangle_burst(rdv_software_graphics *e, const uint32_t *t, bo
     /* Coalesced notifications can't report which individual pixels passed Z. */
     const bool use_span_fast =
         clip_scissor && !swap && !e->parallel && !e->pat_en && !e->yuv_en && !e->spec_en &&
-        !e->chroma_en && !e->dst_rd_disable && e->rop_mode == 12u && e->pixel[7] == UINT32_MAX &&
+        !e->chroma_en && e->rop_mode == 12u && e->pixel[7] == UINT32_MAX &&
         e->local_pow2 && e->pixel_state && e->pixel_state->permissive_hardware && e->zmode != 7u &&
         !e->risc->memory->write_watch &&
         (e->src_func == 0u || e->src_fmt <= 6u || (e->src_fmt >= 8u && e->src_fmt <= 10u) ||
@@ -837,6 +837,27 @@ rdv_result rdv_software_triangle_tick(rdv_software_graphics *e) {
     return rdv_software_triangle_burst(e, 1u);
 }
 
+rdv_result rdv_software_triangle_clock(rdv_software_graphics *e) {
+    const uint32_t *t = e->packet.triangle_registers;
+    const bool decreasing = (t[32] & 1u) != 0u;
+    rdv_result rc = RDV_OK;
+
+    if (e->span_startup_remaining) {
+        if (--e->span_startup_remaining)
+            return RDV_OK;
+    } else if (e->tri_span) {
+        rc = rdv_software_triangle_tick(e);
+    } else {
+        const bool backwards = (t[32] >> 31u) != 0u;
+        const bool swap = (t[32] & 32u) != 0u || (e->packet.drawctl & 0x1000u) != 0u;
+        rc = triangle_setup_span(e, t, backwards, swap, decreasing, false);
+    }
+    if (rc == RDV_OK && e->active && !e->tri_span &&
+        (decreasing ? e->tri_y <= e->tri_end_y : e->tri_y >= e->tri_end_y))
+        finish_triangle_command(e);
+    return rc;
+}
+
 rdv_result rdv_software_graphics_fast_triangle(rdv_software_graphics *e,
                                                const rdv_graphics_packet *p,
                                                unsigned *pixels_out) {
@@ -857,6 +878,8 @@ rdv_result rdv_software_graphics_fast_triangle(rdv_software_graphics *e,
     e->active_seed_rom_count = e->risc->seed_rom_count;
     e->active_seed_origin = e->risc->seed_origin;
 
+    const int32_t first_line = e->tri_y;
+    e->tri_scanlines = 0u;
     uint64_t total_pixels = 0u;
     while (e->active) {
         unsigned chunk_px = 0u;
@@ -869,5 +892,9 @@ rdv_result rdv_software_graphics_fast_triangle(rdv_software_graphics *e,
     }
     if (pixels_out)
         *pixels_out = total_pixels > UINT32_MAX ? UINT32_MAX : (unsigned)total_pixels;
+    if (rdv_is_area_triangle(p)) {
+        const int64_t delta = (int64_t)e->tri_y - first_line;
+        e->tri_scanlines = (unsigned)(delta < 0 ? -delta : delta);
+    }
     return RDV_OK;
 }

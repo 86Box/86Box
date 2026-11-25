@@ -68,6 +68,7 @@ typedef struct rdv_software_graphics {
     int64_t tri_cval[8], tri_cstep[8];
     uint32_t initial_x, initial_count;
     int32_t tri_y, tri_end_y, tri_x, tri_end_x;
+    unsigned tri_scanlines; /* Rows processed by the last synchronous triangle. */
     bool tri_span, parallel, resetting;
     bool all_scissored;
     bool q_pipelined;

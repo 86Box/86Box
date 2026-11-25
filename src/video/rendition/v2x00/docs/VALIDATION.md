@@ -65,8 +65,11 @@ The interpreter previously processed up to 2,048 triangle or span pixels and
 1,024 fill pixels per SClk under permissive board settings. The clocked path
 now uses one pixel per clock for scalar drawing, aligned destination lanes for
 parallel drawing, and the configured memory budget for fills. Blending and
-triangle depth compare with writes use the dynarec's modeled two-clock cost.
-The live-board tests cover multi-clock completion and framebuffer output.
+depth writes do not add an unconditional compute clock to filled triangles.
+Their clocked path and the native recompiler use Rev B §2.10's four setup
+clocks including issue, one per scanline and one per pixel. Memory contention
+and concurrent RISC execution during native triangle drawing are uncalibrated.
+The live-board tests cover the triangle clock count and framebuffer output.
 
 In 3DMark99 Max at 640 × 480 × 16 with double buffering, forced interpreter
 single-texture fill went from 837.1 to 36.0 MTexels/s on the same VM settings.

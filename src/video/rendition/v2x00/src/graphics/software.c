@@ -108,10 +108,13 @@ static rdv_result submit(void *user, const rdv_graphics_packet *p, uint64_t *tok
             e->span_startup_remaining = 0u;
             e->span_bytes_per_pixel = 0u;
             e->span_bus_credit = 0u;
-            if (e->active && e->pixel_state && e->pixel_state->permissive_hardware &&
-                rdv_is_parameterized_span(e)) {
-                e->span_startup_remaining = rdv_rdraw_setup_clocks(e);
-                e->span_bytes_per_pixel = rdv_software_rdraw_bus_bytes(e);
+            if (e->active && e->pixel_state && e->pixel_state->permissive_hardware) {
+                if (rdv_is_parameterized_span(e)) {
+                    e->span_startup_remaining = rdv_rdraw_setup_clocks(e);
+                    e->span_bytes_per_pixel = rdv_software_rdraw_bus_bytes(e);
+                } else if (p->kind == RDV_IC_TRIANGLE && rdv_is_area_triangle(p)) {
+                    e->span_startup_remaining = RDV_TRIANGLE_SETUP_CLOCKS;
+                }
             }
             if (e->perspective_profile == RDV_PERSPECTIVE_PATENT_CANDIDATE && e->risc->seed_rom &&
                 e->risc->seed_rom_count == RDV_SEED_ROM_WORDS &&
@@ -285,6 +288,9 @@ static rdv_result tick_one(void *user, uint64_t cycle, unsigned fill_pixel_budge
     p = &e->packet;
     if (p->kind != RDV_IC_FILL) {
         unsigned budget = 1u;
+        if (p->kind == RDV_IC_TRIANGLE && e->pixel_state && e->pixel_state->permissive_hardware &&
+            rdv_is_area_triangle(p))
+            return rdv_software_triangle_clock(e);
         if (e->span_startup_remaining) {
             --e->span_startup_remaining;
             return RDV_OK;
