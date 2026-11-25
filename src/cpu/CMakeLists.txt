@@ -67,5 +67,9 @@ if(DYNAREC)
     )
 endif()
 
+if(TIMING_TESTS)
+    add_subdirectory(tests)
+endif()
+
 add_subdirectory(softfloat3e)
 target_link_libraries(86Box softfloat3e)

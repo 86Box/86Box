@@ -165,6 +165,7 @@ endif()
 option(LIBASAN      "Enable compilation with the addresss sanitizer"             OFF)
 option(QT           "Use the Qt-based user interface"                            ON)
 option(SDL2         "Use SDL2 instead of SDL3"                                   OFF)
+option(TIMING_TESTS "Build the headless CPU timing instruments and run them with ctest" OFF)
 option(BUILD_TESTING "Build the unit test suite"                                  OFF)
 option(BUILD_BENCHMARKS "Build performance benchmarks"                            OFF)
 
@@ -327,6 +328,16 @@ set(CMAKE_TOP_LEVEL_PROCESSED TRUE)
 
 if(ENABLE_PC98_LOG)
     add_compile_definitions(ENABLE_PC98_LOG=1)
+endif()
+
+# The headless CPU timing instruments in src/cpu/tests. They drive the timing
+# models' codegen_timing_t entry points directly and link no emulator object,
+# so they need the recompiler's headers but not the recompiler.
+if(TIMING_TESTS)
+    if(NOT DYNAREC)
+        message(FATAL_ERROR "TIMING_TESTS needs DYNAREC: the timing models are not built without it")
+    endif()
+    enable_testing()
 endif()
 
 add_subdirectory(src)
