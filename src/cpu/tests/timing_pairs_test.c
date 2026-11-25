@@ -48,6 +48,9 @@
 
 int codegen_block_cycles = 0;
 
+/* Read by the K5 model; cpu.c is not linked here. Real mode. */
+uint16_t cpu_cur_status = 0;
+
 void
 fatal(const char *fmt, ...)
 {
@@ -119,6 +122,7 @@ static const struct {
     {  "k6",        &codegen_timing_k6,       CPU_K6          },
     {  "winchip",   &codegen_timing_winchip,  CPU_WINCHIP     },
     {  "winchip2",  &codegen_timing_winchip2, CPU_WINCHIP2    },
+    {  "k5",        &codegen_timing_k5,       CPU_K5          },
 };
 
 #define NR_MODELS ((int) (sizeof(models) / sizeof(models[0])))
@@ -139,6 +143,8 @@ read32(uint32_t addr)
         | ((uint32_t) image[addr + 3] << 24);
 }
 
+/* The K5 model reads an operand byte past fetchdat's bytes from the code, as
+   it does in the emulator: here from the image (cs is 0). */
 uint8_t
 codegen_peekb(uint32_t addr)
 {
@@ -176,6 +182,7 @@ run_pair(int m, int cpu_type, const insn_t *first, const insn_t *second)
     memcpy(&image[BLOCK_BASE + first->len], second->bytes, second->len);
 
     harness_cpu.cpu_type = cpu_type;
+    k5_model_1_2 = 0;
 
     codegen_block_cycles = 0;
     timing->block_start();
