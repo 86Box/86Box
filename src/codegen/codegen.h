@@ -500,6 +500,8 @@ extern void (*codegen_timing_load)(const codegen_timing_state_t *state);
   address of fetchdat's first byte, into codegen_op_priced and
   codegen_op_priced_pc as the instruction is compiled*/
 extern uint8_t  codegen_timing_priced;
+extern uint8_t  codegen_op_priced;
+extern uint32_t codegen_op_priced_pc;
 
 typedef struct codegen_timing_t {
     void (*start)(void);
