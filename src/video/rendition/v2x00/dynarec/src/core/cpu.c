@@ -20,6 +20,8 @@ void vrd_cpu_init(vrd_cpu *c, uint8_t *vram, uint32_t vram_bytes, const uint8_t 
                            (vram_bytes & (vram_bytes - 1u)) == 0u;
     c->vram_mask  = fast_vram ? vram_bytes - 1u : 0u;
     c->vram_fast_limit = fast_vram ? VRD_LOCAL_MAX : 0u;
+    c->last_timed_data_line = UINT32_MAX;
+    c->prefetched_pc = UINT32_MAX;
     c->rom        = rom;
     c->current_block_id = UINT32_MAX;
     c->flag       = 8u; /* ICacheOff set at reset */
@@ -53,6 +55,8 @@ void vrd_cpu_reset(vrd_cpu *c, uint32_t start_pc) {
     c->faulted     = false;
     c->exit_reason = VRD_EXIT_NONE;
     c->cycles_left = 0;
+    c->last_timed_data_line = UINT32_MAX;
+    c->prefetched_pc = UINT32_MAX;
 }
 
 void vrd_cpu_bind_seed_rom(vrd_cpu *c, const uint32_t *seed_rom) {
@@ -173,6 +177,8 @@ uint32_t vrd_helper_read_mem_slow(vrd_cpu *c, uint32_t addr, uint32_t width) {
     if (addr < VRD_LOCAL_MAX && c->vram) {
         uint32_t off = c->wrap_local ? (addr & c->vram_mask) : addr;
         if ((size_t)off + width <= c->vram_bytes) {
+            if (c->vram_timing)
+                c->vram_timing(c->vram_timing_user, c, addr, width, false);
             const uint8_t *p = c->vram + off;
             if (width == 4u)
                 return ((uint32_t)p[0] << 24u) | ((uint32_t)p[1] << 16u) |

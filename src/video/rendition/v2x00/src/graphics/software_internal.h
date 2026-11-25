@@ -37,6 +37,7 @@ rdv_result rdv_software_triangle_tick(rdv_software_graphics *);
 rdv_result rdv_software_triangle_burst(rdv_software_graphics *, unsigned max_pixels);
 rdv_result rdv_software_triangle_clock(rdv_software_graphics *);
 unsigned rdv_software_rdraw_bus_bytes(const rdv_software_graphics *);
+unsigned rdv_software_rdraw_clocks(const rdv_software_graphics *, unsigned pixels, uint64_t start);
 
 /* RDV-EVID-219: four setup clocks, including the RISC issue clock. */
 enum { RDV_TRIANGLE_SETUP_CLOCKS = 3u };

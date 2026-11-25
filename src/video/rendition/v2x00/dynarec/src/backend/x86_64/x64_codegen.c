@@ -682,6 +682,13 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
                 x64_and_ri32(&b, X64_RDX, ~(uint32_t)(n->aux - 1u));
             x64_cmp_rm32(&b, X64_RDX, X64_RBP, off_cpu(offsetof(vrd_cpu, vram_fast_limit)));
             size_t jae_slow = x64_jcc_rel32(&b, X64_CC_AE, 0);
+            size_t jne_line_miss = 0u;
+            if (ir->timed_loads) {
+                x64_mov_rr32(&b, X64_RAX, X64_RDX);
+                x64_shr_ri32(&b, X64_RAX, 4u);
+                x64_cmp_rm32(&b, X64_RAX, X64_RBP, off_cpu(offsetof(vrd_cpu, last_timed_data_line)));
+                jne_line_miss = x64_jcc_rel32(&b, X64_CC_NE, 0);
+            }
 
             /* Fast path: local VRAM [RBX + (addr & vram_mask)] */
             x64_and_rm32(&b, X64_RDX, X64_RBP, off_cpu(offsetof(vrd_cpu, vram_mask)));
@@ -702,6 +709,8 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
 
             /* Slow path: ROM / MMIO */
             x64_patch_rel32(&b, jae_slow, b.pos);
+            if (jne_line_miss)
+                x64_patch_rel32(&b, jne_line_miss, b.pos);
             x64_ra cold = ra;
             x64_ra_prepare_call(&cold, &b, false);
             if (zero_spill_loop)

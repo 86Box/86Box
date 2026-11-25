@@ -43,6 +43,8 @@ typedef struct rdv_fabric_profile {
     unsigned refresh_interval_mclks, refresh_duration_mclks;
     unsigned i_line_bytes;      /* 0 inherits line_bytes; otherwise power of two, 8..64 */
     bool icache_noncoherent;    /* research profile: VRAM writes do not snoop I-cache */
+    unsigned pixel_burst_bytes; /* zero retains the ideal span model */
+    bool native_cache_timing;   /* opt-in timing for dynarec fetches and loads */
 } rdv_fabric_profile;
 
 typedef struct rdv_fabric_line {
@@ -66,6 +68,7 @@ typedef struct rdv_fabric_stats {
     uint64_t shared_hits, shared_misses;
     uint64_t bus_conflicts, bank_conflicts, refresh_events;
     uint64_t invalidations, uncached_requests, total_queued_mclks;
+    uint64_t pixel_bursts, pixel_bytes;
 } rdv_fabric_stats;
 
 typedef struct rdv_fabric {
@@ -93,6 +96,7 @@ typedef struct rdv_fabric {
     uint64_t host_requests;
     uint32_t host_word_cycles;
     uint64_t bus_busy_until, next_refresh;
+    unsigned scanout_free_q10; /* zero means full capacity, otherwise 1..1023 */
     bool ready;
 } rdv_fabric;
 
@@ -122,6 +126,12 @@ rdv_result rdv_fabric_timing(void *user, const rdv_timing_request *request,
 rdv_result rdv_fabric_configure_memctl(rdv_fabric *f, uint32_t memctl, uint32_t memdiag,
                                        unsigned fitted_mb);
 void rdv_fabric_set_blank(rdv_fabric *f, bool blank);
+/* Model CRTC fetches as a frame-averaged reservation of DRAM service time. */
+void rdv_fabric_set_scanout_load(rdv_fabric *f, uint64_t memory_hz, uint64_t fetch_mclks_per_second);
+/* Reserve one batch of pixel-engine traffic. The byte estimate can include
+ * several logical streams, but the bus is booked only once for the batch. */
+rdv_result rdv_fabric_reserve_pixel_bursts(rdv_fabric *f, uint64_t start_sclk, uint64_t bytes,
+                                           uint64_t *ready_sclk);
 /* RDV-EVID-083: preserve already queued logical SClk deadlines when a
  * documented PLL divider ratio changes. This is inferred transition policy. */
 rdv_result rdv_fabric_reclock(rdv_fabric *f, unsigned numerator, unsigned denominator);

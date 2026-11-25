@@ -230,6 +230,7 @@ rdv_result rdv_board_bus_init(rdv_board_bus *b, rdv_chip chip, uint8_t *vram, si
     /* RDV-EVID-082: use shared RISC VRAM/FIFO and explicit SDRAM mask
      * semantics until the guest selects SGRAM in MemCtl. */
     rdv_software_graphics_init(&b->software_graphics, &b->device.risc, false);
+    b->software_graphics.fabric = &b->fabric;
     board_pixel_initialize(b);
     rdv_pixel_registers_bind_sync(&b->pixel_state, b, board_pixel_sync);
     rdv_risc_bind_pixel_status(&b->device.risc, &b->pixel_state, board_pixel_status);

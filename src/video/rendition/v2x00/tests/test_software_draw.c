@@ -1,10 +1,13 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
  * RDV-EVID-085/086: independently expected framebuffer and raw RISC tests.
  */
+#include "rdv2x/memory_fabric.h"
+#include "rdv2x/native_crtc.h"
 #include "rdv2x/pixel_registers.h"
 #include "rdv2x/seed_rom.h"
 #include "rdv2x/software_graphics.h"
 #include "../src/graphics/software_perspective.h"
+#include "../src/graphics/software_internal.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -100,6 +103,72 @@ static void steps(void) {
     rdv_software_graphics_reset(&e);
     assert(e.pixel_state == &px && e.shadow_valid == 0u);
 }
+static void shared_vram_span_calibration(void) {
+    const rdv_native_crtc display = {.ctl = (1u << 12u) | 4u, .width = 768u, .height = 576u,
+                                    .total_lines = 625u, .line_us = 25.6, .bytes_per_pixel = 2u,
+                                    .timing_valid = true, .framebuffer_valid = true};
+    const uint64_t fetch_rate = rdv_native_crtc_fetch_rate(&display, 2u);
+    assert(fetch_rate == 8640000u);
+    /* A 16-pixel bilinear ARGB span estimates 320 bytes, five 64-byte
+     * bursts, and 50 MClks before scanout. Include five setup clocks. */
+    const unsigned expected[2][2] = {{30u, 33u}, {35u, 39u}};
+    for (unsigned slow = 0u; slow < 2u; ++slow) {
+        for (unsigned scanout = 0u; scanout < 2u; ++scanout) {
+            for (unsigned fast = 0u; fast < 2u; ++fast) {
+                const rdv_fabric_profile profile = {.line_bytes = 16u, .i_sets = 64u, .d_sets = 64u,
+                    .banks = 4u, .bank_bit = 4u, .row_bit = 12u, .hit_cycles = 1u,
+                    .row_hit_mclks = 2u, .row_miss_mclks = 4u, .precharge_mclks = 2u,
+                    .burst_mclks = 2u, .mclk_numerator = slow ? 5u : 2u,
+                    .mclk_denominator = slow ? 3u : 1u, .pixel_burst_bytes = 64u};
+                rdv_fabric fabric;
+                assert(rdv_fabric_init(&fabric, &profile) == RDV_OK);
+                rdv_fabric_set_scanout_load(&fabric, slow ? 83521667u : 100226000u,
+                                            scanout ? fetch_rate : 0u);
+                setup(12u);
+                px.permissive_hardware = true;
+                e.fabric = &fabric;
+                spr(0u, 16384u);
+                spr(1u, 0x9cu);
+                spr(2u, 0x00010001u);
+                spr(3u, 0x3030u);
+                for (unsigned y = 0u; y < 2u; ++y)
+                    for (unsigned x = 0u; x < 2u; ++x)
+                        assert(rdv_memory_write(&mem, 16384u + y * 64u + x * 4u, 4u,
+                                                0xff205090u) == RDV_OK);
+                rdv_graphics_packet p = packet(RDV_IC_DRAW, 0xf3u);
+                p.parameter_pairs = 2u;
+                p.operand_count = 4u;
+                p.drawctl = 4u | (9u << 4u); /* X,U / Y,V. */
+                p.count = 16u;
+                p.repeated = 1u;
+                p.operands[1][1] = p.operands[1][3] = 32768u;
+                p.operands[2][0] = 65536u;
+                const unsigned clocks = expected[slow][scanout];
+                if (fast) {
+                    unsigned pixels;
+                    assert(rdv_software_graphics_fast_draw(&e, &p, &pixels) == RDV_OK);
+                    assert(pixels == 16u && 5u + rdv_software_rdraw_clocks(&e, pixels, 6u) == clocks);
+                } else {
+                    uint64_t token;
+                    bool done = false;
+                    assert(api.submit(api.user, &p, &token) == RDV_OK);
+                    for (unsigned now = 1u; now <= clocks; ++now) {
+                        assert(api.tick(api.user, now) == RDV_OK);
+                        assert(api.poll(api.user, token, &done) == RDV_OK);
+                        assert(done == (now == clocks));
+                        if (now <= 5u)
+                            assert(at(0, 0) == 0u);
+                    }
+                }
+                for (unsigned x = 0u; x < 16u; ++x)
+                    assert(at(x, 0) == 0xff205090u);
+                assert(fabric.stats.pixel_bursts == 5u && fabric.stats.pixel_bytes == 320u);
+            }
+        }
+    }
+    puts("Bilinear span calibration (SClk, scanout off/on): 100.226 MHz 30/33, 83.522 MHz 35/39");
+}
+
 static void parameterized(void) {
     rdv_graphics_packet p;
     uint64_t token;
@@ -2334,6 +2403,7 @@ static void signed_perspective_products(void) {
 
 int main(void) {
     steps();
+    shared_vram_span_calibration();
     parameterized();
     vertical_and_perspective_parameters();
     parameter_colors();

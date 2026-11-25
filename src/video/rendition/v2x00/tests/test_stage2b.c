@@ -773,6 +773,7 @@ static void normalize_board_addresses(rdv_board_bus *b) {
     b->fabric.bound_risc = NULL;
     b->software_graphics.risc = NULL;
     b->software_graphics.pixel_state = NULL;
+    b->software_graphics.fabric = NULL;
     b->pixel_state.memory = NULL;
     b->pixel_state.sync_user = NULL;
     b->host.user = NULL;

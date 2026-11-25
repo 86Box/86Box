@@ -437,6 +437,13 @@ bool vrd_a64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
             a64_ldr_w(&b, A64_X16, A64_X19, off_cpu(offsetof(vrd_cpu, vram_fast_limit)));
             a64_cmp_rr32(&b, A64_X1, A64_X16);
             size_t bcs_slow = a64_b_cond(&b, A64_CC_CS, 0);
+            size_t bne_line_miss = 0u;
+            if (ir->timed_loads) {
+                a64_lsr_rri32(&b, A64_X0, A64_X1, 4u);
+                a64_ldr_w(&b, A64_X16, A64_X19, off_cpu(offsetof(vrd_cpu, last_timed_data_line)));
+                a64_cmp_rr32(&b, A64_X0, A64_X16);
+                bne_line_miss = a64_b_cond(&b, A64_CC_NE, 0);
+            }
 
             /* Fast path: BE VRAM load via [X20, W1, UXTW] + REV/REV16 */
             a64_and_rrr32(&b, A64_X1, A64_X1, A64_X21);
@@ -453,6 +460,8 @@ bool vrd_a64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
 
             /* Slow path: ROM / MMIO */
             a64_patch_branch_pos(&b, bcs_slow, b.pos);
+            if (bne_line_miss)
+                a64_patch_branch_pos(&b, bne_line_miss, b.pos);
             a64_ra_save_memory_call(&ra, &b, false);
             a64_mov_rr64(&b, A64_X0, A64_X19);
             a64_mov_wi(&b, A64_X2, n->aux);

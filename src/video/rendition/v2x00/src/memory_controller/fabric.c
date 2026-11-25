@@ -100,7 +100,9 @@ rdv_result rdv_fabric_init(rdv_fabric *f, const rdv_fabric_profile *p) {
         !p->row_miss_mclks || !p->burst_mclks || p->row_hit_mclks > 100000u ||
         p->row_miss_mclks > 100000u || p->precharge_mclks > 100000u || p->burst_mclks > 100000u ||
         p->refresh_duration_mclks > 100000u ||
-        (p->refresh_duration_mclks && !p->refresh_interval_mclks))
+        (p->refresh_duration_mclks && !p->refresh_interval_mclks) ||
+        (p->pixel_burst_bytes && (p->pixel_burst_bytes < 8u || p->pixel_burst_bytes > 256u ||
+                                !power2(p->pixel_burst_bytes))))
         return RDV_ERR_CONFIG;
     memset(f, 0, sizeof(*f));
     f->cfg = *p;
@@ -315,9 +317,20 @@ static bool local_cacheable(uint32_t address, unsigned bytes) {
     return bytes && address <= 0x00ffffffu && (uint64_t)address + bytes <= (uint64_t)RDV_LOCAL_MAX;
 }
 
+static inline unsigned scanout_free(const rdv_fabric *f) {
+    /* MemDiag can suspend display fetches without changing the programmed mode. */
+    return f->scanout_free_q10 && !(f->memdiag & (1u << 1u)) ? f->scanout_free_q10 : 1024u;
+}
+
+static inline uint64_t bus_service_clocks(const rdv_fabric *f, uint64_t mclks) {
+    const unsigned free = scanout_free(f);
+    return free == 1024u ? mclks : (mclks * 1024u + free - 1u) / free;
+}
+
 /* This is an externally configured scheduler, not a model of undocumented
  * internal SDRAM command pins. Service order is FCFS by callback order. */
-static rdv_result service(rdv_fabric *f, uint32_t address, uint64_t now, uint64_t *done) {
+static rdv_result service(rdv_fabric *f, rdv_fabric_master master, uint32_t address,
+                          uint64_t now, uint64_t *done) {
     uint64_t begin, finish, next;
     unsigned bank_id = (address >> f->cfg.bank_bit) & (f->cfg.banks - 1u);
     uint32_t row = address >> f->cfg.row_bit;
@@ -360,6 +373,8 @@ static rdv_result service(rdv_fabric *f, uint32_t address, uint64_t now, uint64_
         (uint64_t)(hit ? f->cfg.row_hit_mclks : f->cfg.row_miss_mclks) + f->cfg.burst_mclks;
     if (bank->row_valid && !hit)
         duration += f->cfg.precharge_mclks;
+    if (master != RDV_MASTER_SCANOUT)
+        duration = bus_service_clocks(f, duration);
     if (!plus(begin, duration, &finish))
         return RDV_ERR_CONFIG;
     bank->open_row = row;
@@ -476,7 +491,7 @@ static rdv_result request_impl(rdv_fabric *f, rdv_fabric_master master, rdv_acce
             uint64_t finished_mclk = mclk;
             for (uint64_t fill = beat; fill < beat + (UINT64_C(1) << shift);
                  fill += f->cfg.line_bytes) {
-                if (service(f, (uint32_t)fill, mclk, &finished_mclk) != RDV_OK)
+                if (service(f, master, (uint32_t)fill, mclk, &finished_mclk) != RDV_OK)
                     return RDV_ERR_CONFIG;
             }
             if (!mclk_to_sclk(&f->cfg, finished_mclk, &end))
@@ -514,6 +529,7 @@ rdv_result rdv_fabric_request(rdv_fabric *f, rdv_fabric_master master, rdv_acces
         return RDV_ERR_CONFIG;
     if (f->ready && f->cfg.mclk_numerator <= 32u && f->cfg.mclk_denominator <= 32u &&
         bytes && bytes <= f->cfg.line_bytes && cycle <= UINT64_MAX / 64u &&
+        scanout_free(f) >= 128u &&
         (uint64_t)address + bytes <= (uint64_t)UINT32_MAX + 1u &&
         f->bus_busy_until <= (cycle << 5u) + 5000u &&
         (!f->cfg.refresh_interval_mclks || f->next_refresh <= UINT64_MAX / 64u) &&
@@ -635,6 +651,48 @@ rdv_result rdv_fabric_configure_memctl(rdv_fabric *f, uint32_t memctl, uint32_t 
 void rdv_fabric_set_blank(rdv_fabric *f, bool blank) {
     if (f && f->ready)
         f->video_blank = blank;
+}
+
+void rdv_fabric_set_scanout_load(rdv_fabric *f, uint64_t memory_hz, uint64_t fetch_mclks_per_second) {
+    if (!f)
+        return;
+    f->scanout_free_q10 = 0u;
+    if (!fetch_mclks_per_second || !memory_hz || memory_hz > UINT64_MAX / 1024u)
+        return;
+    const uint64_t free_hz = memory_hz > fetch_mclks_per_second ? memory_hz - fetch_mclks_per_second : 0u;
+    const unsigned fraction = (unsigned)(free_hz * 1024u / memory_hz);
+    f->scanout_free_q10 = fraction ? fraction : 1u;
+}
+
+rdv_result rdv_fabric_reserve_pixel_bursts(rdv_fabric *f, uint64_t start, uint64_t bytes,
+                                           uint64_t *ready) {
+    uint64_t now, end, completion;
+    if (!f || !f->ready || !ready || bytes > UINT32_MAX)
+        return RDV_ERR_CONFIG;
+    if (!bytes || !f->cfg.pixel_burst_bytes) {
+        *ready = start;
+        return RDV_OK;
+    }
+    if (!sclk_to_mclk(&f->cfg, start, &now))
+        return RDV_ERR_CONFIG;
+    const unsigned burst = f->cfg.pixel_burst_bytes;
+    const uint64_t bursts = (bytes + burst - 1u) / burst;
+    /* The 64-bit interface carries one word/MClk during a burst. Use the
+     * profile's row-hit startup per batch without pretending to know the
+     * bank/row addresses of individual texture samples. */
+    const uint64_t service_clocks = (bytes + 7u) / 8u + bursts * f->cfg.row_hit_mclks;
+    const uint64_t begin = max64(now, f->bus_busy_until);
+    if (!plus(begin, bus_service_clocks(f, service_clocks), &end) ||
+        !mclk_to_sclk(&f->cfg, end, &completion) || completion < start)
+        return RDV_ERR_CONFIG;
+    f->bus_busy_until = end;
+    f->stats.requests[RDV_MASTER_PIXEL]++;
+    f->stats.bus_conflicts += begin != now;
+    f->stats.total_queued_mclks += begin - now;
+    f->stats.pixel_bursts += bursts;
+    f->stats.pixel_bytes += bytes;
+    *ready = completion;
+    return RDV_OK;
 }
 /* RDV-EVID-083: rational divider conversion without dropping queued service.
  * Convert MClk deadlines through logical SClk; rounding is conservative.

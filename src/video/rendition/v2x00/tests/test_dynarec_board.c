@@ -67,6 +67,50 @@ static void wr_be32(uint8_t *vram, uint32_t addr, uint32_t w) {
 
 static uint32_t g_seed_table[RDV_SEED_ROM_WORDS];
 
+static void test_native_vram_cache_timing(void) {
+    const rdv_fabric_profile profile = {
+        .line_bytes = 16u, .i_line_bytes = 32u, .i_sets = 64u, .d_sets = 64u,
+        .banks = 4u, .bank_bit = 4u, .row_bit = 12u, .mclk_numerator = 2u,
+        .mclk_denominator = 1u, .hit_cycles = 1u, .row_hit_mclks = 2u,
+        .row_miss_mclks = 4u, .precharge_mclks = 2u, .burst_mclks = 2u,
+        .pixel_burst_bytes = 64u, .native_cache_timing = true,
+    };
+    uint8_t *vram = calloc(65536u, 1u);
+    rdv_board_bus *b = calloc(1u, sizeof(*b));
+    CHECK(vram && b);
+    CHECK(rdv_board_bus_init(b, RDV_CHIP_V2200, vram, 65536u, NULL, 0u, &profile) == RDV_OK);
+    if (b->dynarec) {
+        b->device.mem.wrap_local = true;
+        b->device.risc.strict_hazards = false;
+        rdv_pixel_registers_apply_hardware_defaults(&b->pixel_state);
+        rdv_board_jit_bind_hardware_mode(b);
+        wr_be32(vram, 0x1000u, enc_imm16(0x76u, 128u, 0x2000u));
+        wr_be32(vram, 0x1004u, enc_rrr(0x72u, 129u, 0u, 128u));
+        wr_be32(vram, 0x1008u, enc_rrr(0x72u, 130u, 1u, 128u));
+        wr_be32(vram, 0x100cu, enc_rrr(0x72u, 131u, 4u, 128u));
+        wr_be32(vram, 0x1010u, enc_halt());
+        wr_be32(vram, 0x2000u, 0x89abcdefu);
+        wr_be32(vram, 0x2004u, 0x23456701u);
+        wr_be32(vram, 0x2010u, 0x76543210u);
+        rdv_risc_host_start(&b->device.risc, 0x1000u);
+        b->device.risc.flag &= ~8u;
+        b->native[0x48] = 0u;
+        b->risc_held = false;
+        b->risc_reset_armed = false;
+        b->device.risc.host_hold = false;
+        CHECK(rdv_board_run_clocks(b, 500u) == RDV_OK);
+        CHECK(b->device.risc.halted && !b->device.risc.faulted);
+        CHECK(b->device.risc.gpr[129] == 0x89abcdefu);
+        CHECK(b->device.risc.gpr[130] == 0x23456701u);
+        CHECK(b->device.risc.gpr[131] == 0x76543210u);
+        CHECK(b->fabric.stats.i_misses == 1u && b->fabric.stats.d_misses == 2u);
+        CHECK(b->fabric.stats.requests[RDV_MASTER_RISC_D] == 2u);
+    }
+    rdv_board_bus_destroy(b);
+    free(b);
+    free(vram);
+}
+
 static void test_smc_page_count_saturation(void) {
     vrd_smc_state smc;
     CHECK(vrd_smc_init(&smc));
@@ -2362,6 +2406,7 @@ static void test_x64_loop_temp_reuse(void) {
 #endif
 
 int main(void) {
+    test_native_vram_cache_timing();
     printf("=== Verite V2200 Nuclear Dynarec + Fast Graphics Differential Suite ===\n");
     test_smc_page_count_saturation();
     test_emitter_capacity();

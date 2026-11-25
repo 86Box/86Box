@@ -67,6 +67,8 @@ typedef void (*vrd_spr_write_fn)(void *user, uint8_t index, uint32_t value);
 typedef uint32_t (*vrd_pixel_status_fn)(void *user);
 typedef uint32_t (*vrd_gfx_exec_fn)(void *user, struct vrd_cpu *cpu, uint32_t pc, uint32_t raw_ir);
 typedef void (*vrd_fifo_refill_fn)(void *user, struct vrd_cpu *cpu);
+typedef void (*vrd_vram_timing_fn)(void *user, struct vrd_cpu *cpu, uint32_t address,
+                                   unsigned bytes, bool instruction);
 
 /* Architectural state shared 1:1 with compiled x86-64 / ARM64 code.
  * Keep hot fields within the first 2 KiB for compact immediate displacements. */
@@ -94,6 +96,8 @@ typedef struct vrd_cpu {
     uint32_t vram_mask;
     uint32_t vram_bytes;
     uint32_t vram_fast_limit;
+    uint32_t last_timed_data_line;
+    uint32_t prefetched_pc;
     uint32_t current_block_id;
     uint32_t active_block_invalidated;
     bool allow_tri_z_clear;
@@ -141,6 +145,8 @@ typedef struct vrd_cpu {
     vrd_gfx_exec_fn     gfx_exec;
     void               *fifo_refill_user;
     vrd_fifo_refill_fn  fifo_refill;
+    void               *vram_timing_user;
+    vrd_vram_timing_fn  vram_timing;
 
     bool halted;
     bool faulted;

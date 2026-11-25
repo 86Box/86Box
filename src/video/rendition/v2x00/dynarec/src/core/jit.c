@@ -38,6 +38,30 @@ vrd_exit_reason vrd_jit_run(vrd_jit *jit, vrd_cpu *cpu, int32_t cycle_budget) {
             }
         }
 
+        if (cpu->vram_timing && blk->start_pc < VRD_LOCAL_MAX &&
+            cpu->prefetched_pc != blk->start_pc) {
+            /* Timing profile dispatches every block. Reserve complete
+             * cache-line portions, including a branch's delay slot. */
+            unsigned remaining = blk->guest_insns * 4u;
+            uint32_t address = blk->start_pc;
+            while (remaining) {
+                const unsigned line_bytes = (cpu->flag & 8u) ? 16u : 32u;
+                const unsigned to_line_end = line_bytes - (address & (line_bytes - 1u));
+                const unsigned bytes = remaining < to_line_end ? remaining : to_line_end;
+                /* With I-cache enabled, one word triggers a whole line fill. */
+                cpu->vram_timing(cpu->vram_timing_user, cpu, address, (cpu->flag & 8u) ? bytes : 4u,
+                                 true);
+                address = (address + bytes) & (VRD_LOCAL_MAX - 1u);
+                remaining -= bytes;
+            }
+            if (cpu->cycles_left <= 0) {
+                cpu->prefetched_pc = blk->start_pc;
+                return VRD_EXIT_BUDGET;
+            }
+        }
+        if (cpu->vram_timing)
+            cpu->prefetched_pc = UINT32_MAX;
+
         /* Complete deferred block chaining if the previous block exited unchained */
         if ((cpu->last_exit_tag & 0x80000000u) != 0u) {
             uint32_t src_id   = (cpu->last_exit_tag & 0x7fffffffu) >> 2u;

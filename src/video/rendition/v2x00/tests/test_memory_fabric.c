@@ -38,6 +38,25 @@ static uint64_t request(rdv_fabric *f, rdv_fabric_master master, rdv_access_kind
     assert(ready >= cycle);
     return ready;
 }
+static void test_scanout_and_pixel_bursts_share_service(void) {
+    rdv_fabric f;
+    rdv_fabric_profile p = profile();
+    uint64_t ready;
+    p.pixel_burst_bytes = 64u;
+    assert(rdv_fabric_init(&f, &p) == RDV_OK);
+    rdv_fabric_set_scanout_load(&f, 100000000u, 10000000u);
+    assert(rdv_fabric_reserve_pixel_bursts(&f, 10u, 64u, &ready) == RDV_OK);
+    assert(ready == 16u && f.stats.pixel_bursts == 1u && f.stats.pixel_bytes == 64u);
+    assert(request(&f, RDV_MASTER_PCI, RDV_ACCESS_READ, 0x1000u, 4u, 10u) > ready);
+    assert(f.stats.bus_conflicts == 1u);
+
+    assert(rdv_fabric_init(&f, &p) == RDV_OK);
+    rdv_fabric_set_scanout_load(&f, 100000000u, 10000000u);
+    assert(rdv_fabric_configure_memctl(&f, 0u, 1u << 1u, 4u) == RDV_OK);
+    assert(rdv_fabric_reserve_pixel_bursts(&f, 10u, 64u, &ready) == RDV_OK);
+    assert(ready == 15u); /* MemDiag disables scanout fetches. */
+}
+
 static void test_misses_hits_merging_and_collisions(void) {
     rdv_fabric f;
     rdv_fabric_profile p = profile();
@@ -338,6 +357,7 @@ static void test_randomized_coherence_and_arbitration(void) {
 }
 
 int main(void) {
+    test_scanout_and_pixel_bursts_share_service();
     const bool tick_full_rate = test_warm_instruction_fetch_throughput(false, WARM_SCALAR);
     const bool steady_full_rate = test_warm_instruction_fetch_throughput(true, WARM_SCALAR);
     const bool vector_full_rate = test_warm_instruction_fetch_throughput(false, WARM_VECTOR);

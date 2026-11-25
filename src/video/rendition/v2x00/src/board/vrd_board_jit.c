@@ -105,6 +105,30 @@ static void board_jit_set_timed_memory(rdv_board_bus *b, bool enabled) {
     rdv_risc_bind_timing(r, enabled ? &b->fabric : NULL, enabled ? rdv_fabric_timing : NULL);
 }
 
+static void bridge_vram_timing(void *user, vrd_cpu *cpu, uint32_t address, unsigned bytes,
+                              bool instruction) {
+    rdv_board_bus *b = user;
+    rdv_risc *r = &b->device.risc;
+    const uint32_t saved_flag = r->flag;
+    const uint32_t offset = cpu->wrap_local ? address & cpu->vram_mask : address;
+    uint64_t ready;
+    r->flag = cpu->flag; /* JIT special-register writes are synchronized at slice exit. */
+    const rdv_result result = rdv_fabric_request(
+        &b->fabric, instruction ? RDV_MASTER_RISC_I : RDV_MASTER_RISC_D,
+        instruction ? RDV_ACCESS_INSTRUCTION : RDV_ACCESS_READ, offset, bytes, cpu->cycles, &ready);
+    r->flag = saved_flag;
+    if (result != RDV_OK)
+        return;
+    if (!instruction)
+        cpu->last_timed_data_line = address >> 4u;
+    /* The emitted instruction already spends its issue clock. */
+    if (ready > cpu->cycles && ready - cpu->cycles > 1u) {
+        const unsigned wait = (unsigned)(ready - cpu->cycles - 1u);
+        cpu->cycles += wait;
+        cpu->cycles_left -= (int32_t)wait;
+    }
+}
+
 /* Read any Verite architectural register from live vrd_cpu (popping/peeking FIFO if needed).
  * Caller MUST verify sufficient FIFO entries before calling if FIFO regs may be accessed. */
 static uint32_t jit_read_reg(vrd_cpu *c, uint8_t reg) {
@@ -516,16 +540,9 @@ static uint32_t bridge_gfx_exec(void *user, vrd_cpu *c, uint32_t pc, uint32_t ra
         }
         uint64_t extra = units * (g->blend_en ? 2u : 1u);
         if (pixels && rdv_is_parameterized_span(g)) {
-            /* RDV-EVID-212: Rev B §2.9 launches 1 pixel/SClk. Blending
-             * contributes destination traffic, without a second compute
-             * clock. Estimate transfer demand without texture cache hits. */
-            const uint64_t rate = g->memory_bytes_per_clock;
-            const uint64_t cost = rdv_rdraw_scaled_pixel_bytes(g, rdv_software_rdraw_bus_bytes(g));
-            extra = pixels + rdv_rdraw_setup_clocks(g);
-            if (rate && cost > rate) {
-                const uint64_t demand = cost * pixels;
-                extra = demand / rate + (demand % rate != 0u) + rdv_rdraw_setup_clocks(g);
-            }
+            /* Setup precedes the overlapping pixel and memory budgets. */
+            const unsigned setup = rdv_rdraw_setup_clocks(g);
+            extra = (uint64_t)setup + rdv_software_rdraw_clocks(g, pixels, c->cycles + setup);
         }
         if (extra > 4u * 1024u * 1024u)
             extra = 4u * 1024u * 1024u;
@@ -687,6 +704,13 @@ bool vrd_board_jit_init(rdv_board_bus *b) {
     j->cpu.vram_fast_limit   = j->cpu.wrap_local ? VRD_LOCAL_MAX : j->cpu.vram_bytes;
     j->cpu.jit               = &j->jit;
     j->cpu.smc_bitmap        = j->jit.smc.page_count;
+    if (b->fabric.cfg.native_cache_timing && b->fabric.cfg.line_bytes == 16u &&
+        b->fabric.cfg.i_line_bytes == 32u) {
+        j->cpu.vram_timing_user = b;
+        j->cpu.vram_timing = bridge_vram_timing;
+        j->jit.enable_chaining = false;
+        j->jit.enable_self_loops = false;
+    }
 
     b->dynarec = j;
     return true;
@@ -711,6 +735,8 @@ void vrd_board_jit_flush(rdv_board_bus *b) {
         return;
     vrd_board_jit *j = (vrd_board_jit *)b->dynarec;
     j->stalled_input_valid = false;
+    j->cpu.last_timed_data_line = UINT32_MAX;
+    j->cpu.prefetched_pc = UINT32_MAX;
     vrd_jit_flush_all(&j->jit, &j->cpu);
 }
 
@@ -721,6 +747,11 @@ void vrd_board_jit_invalidate(rdv_board_bus *b, uint32_t addr, uint32_t size) {
     j->stalled_input_valid = false;
     if (addr >= VRD_LOCAL_MAX || !j->jit.smc.page_count)
         return;
+    if (j->cpu.vram_timing && !b->dynarec_force_interpreter) {
+        j->cpu.last_timed_data_line = UINT32_MAX;
+        j->cpu.prefetched_pc = UINT32_MAX;
+        rdv_fabric_local_written(&b->fabric, addr, size);
+    }
     uint32_t p0 = addr >> VRD_SMC_PAGE_SHIFT;
     const uint32_t end = size > VRD_LOCAL_MAX - addr ? VRD_LOCAL_MAX : addr + size;
     uint32_t p1 = (end - 1u) >> VRD_SMC_PAGE_SHIFT;
@@ -907,6 +938,9 @@ void rdv_board_jit_configure(rdv_board_bus *b, bool force_interpreter, bool chai
     vrd_board_jit *j = b ? (vrd_board_jit *)b->dynarec : NULL;
     if (!j)
         return;
+
+    if (j->cpu.vram_timing)
+        chaining = self_loops = false;
 
     if (block_limit == 0u || block_limit > VRD_MAX_BLOCK_INSNS)
         block_limit = VRD_MAX_BLOCK_INSNS;

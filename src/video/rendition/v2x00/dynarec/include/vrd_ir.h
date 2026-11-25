@@ -123,6 +123,7 @@ typedef struct vrd_ir_block {
     bool          has_self_loop;  /* true if conditional/direct jump loops back to start_pc */
     bool          overflow;       /* an IR node or temporary exceeded the backend limits */
     bool          smc_sensitive;  /* true if page is marked hot-SMC */
+    bool          timed_loads;
 
     vrd_ir_node   ops[VRD_MAX_IR_OPS];
     uint32_t      op_count;

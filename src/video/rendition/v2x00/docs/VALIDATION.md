@@ -1,5 +1,47 @@
 # Validation ledger / known departures from hardware
 
+## VQuake CPU and resolution sweeps
+
+`scripts/vquake_cpu_sweep.py` runs VQuake 1.08 beta 1 `timedemo demo1` with
+`r_surfacelookup 1` (Vérité texture conversion) and `0` (CPU conversion).
+It checks the selected CPU, native scanout, VQuake's reported resolution and
+lookup setting, and the V2200's system and pixel PLLs and memory-control register.
+Register values must match between runs at the same resolution. FPS comes from
+the in-guest 969-frame timedemo.
+
+From the repository root in MSYS2 UCRT64, use an automation-enabled 86Box build,
+Python with Pillow, 7-Zip, and a ROM tree with the Biostar M5ATA, ASUS P3B-F,
+and Rendition V2200 ROMs. Point `--template` at a VM directory with `86box.cfg`,
+a single VHD that boots to DOS or offers the Windows 95 **Command prompt only**
+startup option, and VQuake and its `id1` data installed in `C:\VQUAKE`. The VM
+must be configured for the experimental V2200. The runner uses a fresh VHD copy
+for each case and resets VQuake's saved settings on the copy.
+
+```bash
+python src/video/rendition/v2x00/scripts/vquake_cpu_sweep.py \
+    --emulator /path/to/86Box.exe --template /path/to/vquake-vm \
+    --roms /path/to/roms --sevenzip '/c/Program Files/7-Zip/7z.exe' \
+    --cpu p2-450 --resolution all --jobs 4 --output out/vquake-resolution-sweep
+```
+
+`--resolution all` runs 22 cases per supported CPU, covering 320×200, 320×240,
+384×288, 400×300, 512×384, 640×400, 640×480, 720×400, 720×480, 768×576, and 856×480.
+Pass a list such as `--resolution 320x200 640x480 856x480` to select modes. With
+no `--resolution` or `--cpu`, the runner sweeps all CPU profiles at 640×480.
+Use `--prepare-only` to check setup without timing a demo.
+
+Use a new output directory each time. `results.csv` records the hardware checks,
+score and status for each case. `resolution` is the game's rendering size and
+`scanout` is the displayed size after any line doubling. `graph.csv` pairs the
+two FPS series in resolution order and leaves missing or invalid scores blank.
+The case directories retain console logs, screenshots, and boot diagnostics.
+The `completion` column in `results.csv` records how the runner found the score.
+
+The 133 MHz row uses the Mobile Pentium MMX model. The Pentium II rows use a
+different motherboard from the MMX rows, so comparisons across those groups
+include chipset and memory-system differences. The 866 MHz Pentium III row is
+marked unsupported on this branch.
+
 ## Debug clock overrides
 
 In debug-menu builds, open **Tools → Vérité Debug → Clock Overrides…**.
@@ -7,6 +49,38 @@ RISC, memory, and native pixel clocks can each be forced from 0.1 to 2,000.0 MHz
 in 0.1 MHz steps for the current emulator session. Select **Guest PLL** for a
 domain to use the guest's latest programming. The pixel override applies to
 native scanout. Legacy VGA uses its own timing.
+
+## Shared VRAM timing
+
+**Model shared VRAM timing** is enabled by default on the experimental V2200.
+Native scanout reserves a frame-averaged share of MClk service from the
+programmed pixel timing, source row width, and CRTC FIFO size. A line-doubled
+row contributes one source fetch. MemDiag can disable the scanout reservation.
+The scheduler charges repeated scalar draws as batches of estimated texture,
+depth, and color traffic. The current 64-byte burst and row-hit startup are
+profile parameters. Draws use the longer of the pixel and memory budgets after
+setup. The dynarec commits pixels at the span instruction boundary.
+
+**Model native RISC cache timing** adds instruction-line and load-miss timing
+to the same fabric. Data loads within the most recently timed line still run
+inline. This optional mode dispatches each compiled block so it can account
+for instruction fetches, including branch delay slots. Its timing tags track
+misses while translated instructions continue to use authoritative VRAM
+contents. It starts disabled.
+
+The standalone draw test calibrates a 16-pixel bilinear span at a 50.113 MHz
+core clock. At 100.226 MHz memory it completes in 30 SClks with scanout disabled
+and 33 with scanout enabled. At 83.522 MHz it takes 35 and 39 SClks. Both
+render paths produce the same 16 pixels. The fabric test also checks that a
+pixel batch delays a competing PCI read. Physical calibration would require
+completion times for the same workload on a V2200 board.
+
+In the Pentium II 450 VQuake sweep, all 22 cases completed 969 frames. At
+768×576 the stock-clock model changed the two lookup scores from 28.8/35.6 to
+28.1/34.9 FPS. With Vérité lookup and SClk held at 50.113 MHz, the scanout
+reservation changed the result from 28.5 to 28.1 FPS at 100.226 MHz memory,
+and from 27.3 to 26.0 FPS at 83.522 MHz. The native cache option also measured
+28.1 FPS in the 100.226 MHz case.
 
 ## Rendition host-code comparison
 

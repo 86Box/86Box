@@ -47,6 +47,9 @@ uint8_t rdv_native_crtc_vga_status(const rdv_native_crtc *c);
 uint32_t rdv_native_crtc_output_height(const rdv_native_crtc *c);
 uint32_t rdv_native_crtc_output_y(const rdv_native_crtc *c, uint32_t field_y);
 uint32_t rdv_native_crtc_active_frame_base(const rdv_native_crtc *c);
+/* Frame-averaged MClks per second occupied by native display fetches.
+ * The supplied startup cost per FIFO refill is a DRAM profile parameter. */
+uint64_t rdv_native_crtc_fetch_rate(const rdv_native_crtc *c, unsigned startup_mclks);
 /* RDV-EVID-214, RDV-EVID-215: cache per-channel RGB888 lookups.
  * Zero-initialize the cache and clear valid after changing palette contents. */
 typedef struct rdv_native_dac_ramp {

@@ -354,6 +354,21 @@ uint32_t rdv_native_crtc_output_height(const rdv_native_crtc *c) {
     return c->height * ((c->ctl & (1u << 19)) ? 2u : 1u);
 }
 
+uint64_t rdv_native_crtc_fetch_rate(const rdv_native_crtc *c, unsigned startup) {
+    if (!c || !c->timing_valid || !c->framebuffer_valid || !(c->ctl & (1u << 12u)) ||
+        !c->total_lines || c->line_us <= 0.0)
+        return 0u;
+    const unsigned fifo = (c->ctl & (1u << 23u)) ? 256u : (c->ctl & 16u) ? 128u : 64u;
+    const unsigned bytes = c->width * c->bytes_per_pixel;
+    /* Count source rows, not host-expanded pixels. Reuse of the second
+     * copy of a line-doubled row is a timing-model assumption. */
+    const bool double_line = (c->ctl & (1u << 17u)) && !(c->ctl & (1u << 19u));
+    const unsigned rows = double_line ? (c->height + 1u) / 2u : c->height;
+    const uint64_t refills = (bytes + fifo - 1u) / fifo;
+    const uint64_t line_mclks = (bytes + 7u) / 8u + refills * startup;
+    return (uint64_t)((double)(line_mclks * rows) * 1.0e6 / (c->line_us * c->total_lines) + 0.5);
+}
+
 uint32_t rdv_native_crtc_output_y(const rdv_native_crtc *c, uint32_t field_y) {
     if (!c)
         return 0u;

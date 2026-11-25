@@ -782,6 +782,7 @@ bool vrd_ir_build(const vrd_cpu *cpu, uint32_t start_pc, bool hot_smc_page,
     out->seg_snapshot  = cpu->seg & 0x7777u;
     out->drawctl_key   = cpu->drawctl & 0x400fu;
     out->smc_sensitive = hot_smc_page;
+    out->timed_loads   = cpu->vram_timing != NULL;
     out->cond_reg      = VRD_REG_NONE;
     const vrd_lowering_mode mode = {
         cpu->seg, cpu->drawctl, cpu->spr_write != NULL, cpu->gfx_exec != NULL, cpu->allow_tri_z_clear

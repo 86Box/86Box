@@ -5,6 +5,7 @@
  * since the specification does not calibrate fill memory throughput.
  */
 #include "rdv2x/pixel_registers.h"
+#include "rdv2x/memory_fabric.h"
 #include "rdv2x/seed_rom.h"
 #include "rdv2x/software_graphics.h"
 #include "software_internal.h"
@@ -13,6 +14,7 @@
 void rdv_software_graphics_reset(rdv_software_graphics *e) {
     rdv_risc *r = e->risc;
     struct rdv_pixel_registers *pixels = e->pixel_state;
+    rdv_fabric *fabric = e->fabric;
     bool sgram = e->sgram;
     const uint64_t memory_bytes_per_clock = e->memory_bytes_per_clock;
     const unsigned memory_clock_divisor = e->memory_clock_divisor;
@@ -21,6 +23,7 @@ void rdv_software_graphics_reset(rdv_software_graphics *e) {
     memset(e, 0, sizeof(*e));
     e->risc = r;
     e->pixel_state = pixels;
+    e->fabric = fabric;
     e->sgram = sgram;
     e->memory_bytes_per_clock = memory_bytes_per_clock;
     e->memory_clock_divisor = memory_clock_divisor;
@@ -108,6 +111,7 @@ static rdv_result submit(void *user, const rdv_graphics_packet *p, uint64_t *tok
             e->span_startup_remaining = 0u;
             e->span_bytes_per_pixel = 0u;
             e->span_bus_credit = 0u;
+            e->span_batch_clocks = e->span_batch_pixels = 0u;
             if (e->active && e->pixel_state && e->pixel_state->permissive_hardware) {
                 if (rdv_is_parameterized_span(e)) {
                     e->span_startup_remaining = rdv_rdraw_setup_clocks(e);
@@ -269,6 +273,23 @@ static inline uint32_t solid_fill_lane(uint32_t color, uint32_t address, unsigne
     return color >> ((4u - bpp - (address & 3u)) * 8u);
 }
 
+unsigned rdv_software_rdraw_clocks(const rdv_software_graphics *e, unsigned pixels, uint64_t start) {
+    uint64_t ready;
+    const unsigned bytes = rdv_software_rdraw_bus_bytes(e);
+    if (e->fabric && e->fabric->cfg.pixel_burst_bytes &&
+        rdv_fabric_reserve_pixel_bursts(e->fabric, start, (uint64_t)bytes * pixels, &ready) == RDV_OK &&
+        ready - start <= UINT32_MAX) {
+        const unsigned memory_clocks = (unsigned)(ready - start);
+        return memory_clocks > pixels ? memory_clocks : pixels;
+    }
+    const uint64_t cost = (uint64_t)pixels * rdv_rdraw_scaled_pixel_bytes(e, bytes);
+    const uint64_t rate = e->memory_bytes_per_clock;
+    if (!rate || rdv_rdraw_scaled_pixel_bytes(e, bytes) <= rate)
+        return pixels;
+    const uint64_t clocks = cost / rate + (cost % rate != 0u);
+    return clocks > UINT32_MAX ? UINT32_MAX : (unsigned)clocks;
+}
+
 static rdv_result tick_one(void *user, uint64_t cycle, unsigned fill_pixel_budget) {
     rdv_software_graphics *e = user;
     const rdv_graphics_packet *p;
@@ -276,7 +297,6 @@ static rdv_result tick_one(void *user, uint64_t cycle, unsigned fill_pixel_budge
     unsigned bits, i, shift;
     bool write = true;
     rdv_result rc;
-    (void)cycle;
     if (!e || !e->risc)
         return RDV_ERR_CONFIG;
     if (!e->active)
@@ -295,8 +315,16 @@ static rdv_result tick_one(void *user, uint64_t cycle, unsigned fill_pixel_budge
             --e->span_startup_remaining;
             return RDV_OK;
         }
-        const uint64_t rate = e->memory_bytes_per_clock;
-        const uint64_t cost = rdv_rdraw_scaled_pixel_bytes(e, e->span_bytes_per_pixel);
+        uint64_t rate = e->memory_bytes_per_clock;
+        uint64_t cost = rdv_rdraw_scaled_pixel_bytes(e, e->span_bytes_per_pixel);
+        if (e->fabric && e->fabric->cfg.pixel_burst_bytes && rdv_is_parameterized_span(e)) {
+            if (!e->span_batch_pixels && e->draw_remaining) {
+                e->span_batch_pixels = e->draw_remaining;
+                e->span_batch_clocks = rdv_software_rdraw_clocks(e, e->span_batch_pixels, cycle);
+            }
+            rate = e->span_batch_pixels;
+            cost = e->span_batch_clocks;
+        }
         if (rate && cost > rate) {
             e->span_bus_credit += rate;
             if (e->span_bus_credit < cost)

@@ -7,6 +7,7 @@
 #define RDV2X_SOFTWARE_GRAPHICS_H
 #include "risc.h"
 struct rdv_pixel_registers;
+struct rdv_fabric;
 
 /* Perspective is opt-in when it depends on reconstructed arithmetic or a
  * research table. The library default uses an explicitly bound non-candidate
@@ -21,6 +22,7 @@ typedef enum rdv_perspective_profile {
 typedef struct rdv_software_graphics {
     rdv_risc *risc;
     struct rdv_pixel_registers *pixel_state;
+    struct rdv_fabric *fabric;
     rdv_graphics_packet packet;
     uint64_t next_token, active_token, completed_token;
     uint32_t position, source_word, source_remaining, source_skip;
@@ -34,6 +36,7 @@ typedef struct rdv_software_graphics {
     uint64_t fill_clock_phase;
     uint64_t span_bus_credit;
     unsigned span_startup_remaining, span_bytes_per_pixel;
+    unsigned span_batch_clocks, span_batch_pixels;
     bool previous_fill_was_cbrush;
     uint32_t previous_cbrush_registers[10];
     uint64_t previous_cbrush_write_issued[10];
