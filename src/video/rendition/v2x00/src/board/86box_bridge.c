@@ -10,8 +10,9 @@
 #include <string.h>
 
 #include <86box/86box.h>
+#include <86box/plat_unused.h>
+#include <86box/bswap.h>
 #include <86box/device.h>
-#include <86box/dma.h>
 #include <86box/i2c.h>
 #include <86box/io.h>
 #include <86box/mem.h>
@@ -279,14 +280,22 @@ static void rdv86_trace_vram_status(rdv86 *d) {
 #endif
 
 static rdv_result host_phys_read(void *opaque, uint32_t address, uint32_t *out) {
-    uint8_t data[4];
     (void)opaque;
     if (!out || address > UINT32_MAX - 3u)
         return RDV_ERR_MEMORY;
-    dma_bm_read(address, data, sizeof(data), 4);
-    *out = (uint32_t)data[0] | ((uint32_t)data[1] << 8u) | ((uint32_t)data[2] << 16u) |
-           ((uint32_t)data[3] << 24u);
+    /* Descriptors and payload bus reads use aligned dwords. The DMA engine
+     * assembles optional unaligned payloads from two such reads. */
+    *out = le32_to_cpu(mem_readl_phys(address));
     return RDV_OK;
+}
+
+static unsigned host_phys_read_dwords(void *opaque, uint32_t address, uint32_t *out,
+                                      unsigned count) {
+    (void)opaque;
+    const unsigned copied = mem_read_phys_block(out, address, count * sizeof(*out)) / sizeof(*out);
+    for (unsigned i = 0u; i < copied; ++i)
+        out[i] = le32_to_cpu(out[i]);
+    return copied;
 }
 
 static void rdv86_update_ddc_lines(rdv86 *d) {
@@ -1196,6 +1205,9 @@ static bool risc_native_read(void *opaque, unsigned offset, unsigned width, uint
     return native_read_peripheral((rdv86 *)opaque, offset, width, out);
 }
 static uint32_t native_read(rdv86 *d, unsigned offset, unsigned width) {
+    /* DMACmdPtr polling only observes the current descriptor and busy bit. */
+    if (offset == 0x50u && width == 4u && d->board.initialized)
+        return rdv_dma_command_status(&d->board.dma);
     uint32_t value = 0xffffffffu;
     if (offset == 0x64u || (offset <= 0x4au && offset + width > 0x4au))
         rdv86_drain_hold_or_step(d);
@@ -1987,6 +1999,7 @@ static void *rdv86_init(const device_t *info) {
         host.user = d;
         host.read_dword = host_phys_read;
         host.bus_master_enabled = true;
+        host.read_dwords = host_phys_read_dwords;
         rdv_board_bind_host_dma(&d->board, host);
     }
     /* The SVGA core can restore its default mapping handlers in response

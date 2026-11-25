@@ -622,6 +622,22 @@ static rdv_result request_impl(rdv_fabric *f, rdv_fabric_master master, rdv_acce
     return RDV_OK;
 }
 
+/* Keep the full cache snapshot off the common request's stack. */
+static __attribute__((noinline)) rdv_result request_transactional(
+    rdv_fabric *f, rdv_fabric_master master, rdv_access_kind kind, uint32_t address,
+    unsigned bytes, uint64_t cycle, uint64_t *complete_cycle) {
+    rdv_fabric candidate = *f;
+    uint64_t ready;
+    const rdv_result rc = request_impl(&candidate, master, kind, address, bytes, cycle, &ready);
+    if (rc != RDV_OK)
+        return rc;
+    if (ready < cycle || ready - cycle > 1000000u)
+        return RDV_ERR_CONFIG;
+    *f = candidate;
+    *complete_cycle = ready;
+    return RDV_OK;
+}
+
 /* Requests are transactional: even a late overflow or invalid scheduler
  * response cannot reserve a bus slot, evict a line, or modify counters.
  * When overflow and the 1,000,000-cycle ceiling are provably unreachable,
@@ -629,8 +645,6 @@ static rdv_result request_impl(rdv_fabric *f, rdv_fabric_master master, rdv_acce
 rdv_result rdv_fabric_request(rdv_fabric *f, rdv_fabric_master master, rdv_access_kind kind,
                               uint32_t address, unsigned bytes, uint64_t cycle,
                               uint64_t *complete_cycle) {
-    rdv_result rc;
-    uint64_t ready;
     if (!f || !complete_cycle)
         return RDV_ERR_CONFIG;
     if (f->ready && f->cfg.mclk_numerator <= 32u && f->cfg.mclk_denominator <= 32u &&
@@ -640,24 +654,9 @@ rdv_result rdv_fabric_request(rdv_fabric *f, rdv_fabric_master master, rdv_acces
         (!f->cfg.refresh_interval_mclks || f->next_refresh <= UINT64_MAX / 64u) &&
         (uint64_t)f->cfg.hit_cycles + f->cfg.row_hit_mclks + f->cfg.row_miss_mclks +
                 f->cfg.precharge_mclks + f->cfg.burst_mclks + f->cfg.refresh_duration_mclks <=
-            1000u) {
-        rc = request_impl(f, master, kind, address, bytes, cycle, &ready);
-        if (rc != RDV_OK)
-            return rc;
-        *complete_cycle = ready;
-        return RDV_OK;
-    }
-    {
-        rdv_fabric candidate = *f;
-        rc = request_impl(&candidate, master, kind, address, bytes, cycle, &ready);
-        if (rc != RDV_OK)
-            return rc;
-        if (ready < cycle || ready - cycle > 1000000u)
-            return RDV_ERR_CONFIG;
-        *f = candidate;
-        *complete_cycle = ready;
-        return RDV_OK;
-    }
+            1000u)
+        return request_impl(f, master, kind, address, bytes, cycle, complete_cycle);
+    return request_transactional(f, master, kind, address, bytes, cycle, complete_cycle);
 }
 
 rdv_result rdv_fabric_timing(void *user, const rdv_timing_request *request,

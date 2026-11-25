@@ -559,7 +559,7 @@ rdv_result rdv_board_native_read(rdv_board_bus *b, unsigned off, unsigned width,
             return RDV_ERR_ALIGNMENT;
         return board_state_read(b, out);
     case 0x50u:
-        v = b->dma.command_ptr | (b->dma.busy ? 1u : 0u);
+        v = rdv_dma_command_status(&b->dma);
         break;
     case 0x54u:
         v = b->dma.data_address;

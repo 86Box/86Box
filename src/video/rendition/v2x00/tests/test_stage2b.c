@@ -159,7 +159,7 @@ static void test_pci_and_dma(void) {
     uint8_t *ram = (uint8_t *)calloc(1, 4u << 20);
     rdv_fabric_profile p = profile();
     uint32_t v = 0;
-    rdv_host_bus h = {NULL, host_read, true};
+    rdv_host_bus h = {NULL, host_read, true, NULL};
     assert(b && ram);
     assert(rdv_board_bus_init(b, RDV_CHIP_V2100, ram, 4u << 20, NULL, 0, &p) == RDV_OK);
     assert(rdv_board_pci_read(b, 0) == 0x63u && rdv_board_pci_read(b, 1) == 0x11u);
@@ -855,7 +855,7 @@ static void configure_batch_case(rdv_board_bus *b, unsigned scenario) {
         assert(rdv_board_native_write(b, 0u, 4u, 0x89abcdefu) == RDV_OK);
         break;
     case 3u: { /* Accepted real DMA must run and feed the stalled ALU. */
-        rdv_host_bus h = {NULL, host_read, true};
+        rdv_host_bus h = {NULL, host_read, true, NULL};
         rdv_board_bind_host_dma(b, h);
         assert(rdv_board_pci_write(b, 4u, 7u) == RDV_OK);
         assert(rdv_board_native_write(b, 0x72u, 1u, 0x0au) == RDV_OK);
@@ -1031,7 +1031,7 @@ static void test_spec_mmio_context_and_interrupts(void) {
     /* vQuake / Speedy3D DMA {0, 0} list terminator & DMACmdPtr=0 reset. */
     {
         uint32_t words[2] = {0u, 0u};
-        rdv_host_bus host = {words, NULL, true};
+        rdv_host_bus host = {words, NULL, true, NULL};
         rdv_dma dma;
         rdv_fifo fifo;
         (void)host;

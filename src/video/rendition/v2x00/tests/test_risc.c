@@ -138,6 +138,42 @@ static rdv_result host_read(void *ctx, uint32_t address, uint32_t *out) {
     *out = m->words[address / 4u];
     return RDV_OK;
 }
+static unsigned host_read_prefix(void *ctx, uint32_t address, uint32_t *out, unsigned count) {
+    const host_mem *m = ctx;
+    /* The last word is behind a handler and must use the single-word path. */
+    unsigned copied = 0u;
+    while (copied < count && address < 0x1000u) {
+        out[copied++] = m->words[address / 4u];
+        address += 4u;
+    }
+    return copied;
+}
+
+static void test_dma_plain_memory_burst(void) {
+    rdv_dma dma;
+    host_mem mem = {0};
+    rdv_host_bus bus = {&mem, host_read, true, host_read_prefix};
+    uint32_t slots[4] = {0};
+    mem.words[0x100u / 4u] = 0xff8u;
+    mem.words[0x104u / 4u] = (3u << 2u) | 1u;
+    mem.words[0xff8u / 4u] = 0x11223344u;
+    mem.words[0xffcu / 4u] = 0xaabbccddu;
+    mem.words[0x1000u / 4u] = 0x01234567u;
+    assert(rdv_dma_start(&dma, 0x100u) == RDV_OK);
+    assert(rdv_dma_read_burst(&dma, &bus, slots, 4u) == 0u);
+    assert(rdv_dma_step_to_slot(&dma, &bus, slots) == RDV_OK && mem.reads == 2u);
+    assert(rdv_dma_read_burst(&dma, &bus, slots, 4u) == 2u);
+    assert(slots[0] == 0x44332211u && slots[1] == 0xddccbbaau && slots[2] == 0u);
+    assert(dma.words_left == 1u && dma.data_address == 0x1000u &&
+           rdv_dma_command_status(&dma) == 0x101u);
+    assert(rdv_dma_read_burst(&dma, &bus, slots + 2u, 2u) == 0u && mem.reads == 2u);
+    assert(rdv_dma_step_to_slot(&dma, &bus, slots + 2u) == RDV_OK && mem.reads == 3u);
+    assert(slots[2] == 0x67452301u && dma.words_transferred == 3u &&
+           rdv_dma_command_status(&dma) == 0x109u);
+    assert(rdv_dma_step_to_slot(&dma, &bus, slots + 3u) == RDV_HALT);
+    assert(dma.done && rdv_dma_command_status(&dma) == 0x108u);
+}
+
 static void test_dma_resumable(void) {
     rdv_dma dma;
     rdv_fifo fifo;
@@ -154,6 +190,7 @@ static void test_dma_resumable(void) {
     bus.user = &mem;
     bus.read_dword = host_read;
     bus.bus_master_enabled = false;
+    bus.read_dwords = NULL;
     rdv_fifo_init(&fifo, RDV_INPUT_FIFO_DEPTH);
     assert(rdv_dma_start(&dma, 0x100) == RDV_OK);
     assert(rdv_dma_step(&dma, &bus, &fifo) == RDV_ERR_CONFIG);
@@ -182,7 +219,7 @@ static void test_dma_unaligned_payload(void) {
     rdv_dma dma;
     rdv_fifo fifo;
     host_mem mem = {0};
-    rdv_host_bus bus = {&mem, host_read, true};
+    rdv_host_bus bus = {&mem, host_read, true, NULL};
     rdv_fifo_init(&fifo, 1u);
 
     /* Two halfword-swapped words, starting two bytes before a page boundary.
@@ -266,6 +303,7 @@ int main(void) {
     test_fifo_and_diagnostics();
     test_indirect_registers();
     test_dma_resumable();
+    test_dma_plain_memory_burst();
     test_dma_unaligned_payload();
     test_vector_scalar_pairs();
     test_trace_and_no_fake_rom();

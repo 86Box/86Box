@@ -76,6 +76,8 @@ typedef struct rdv_software_graphics {
     unsigned tri_scanlines; /* Rows processed by the last synchronous triangle. */
     bool tri_span, parallel, resetting;
     bool all_scissored;
+    bool scalar_modes_valid;
+    bool native_point_copy;
     bool q_pipelined;
     uint32_t next_q;
     /* RDV-EVID-120: explicit perspective reciprocal source/profile. */

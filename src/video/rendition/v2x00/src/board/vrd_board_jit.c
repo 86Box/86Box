@@ -112,10 +112,19 @@ static void bridge_vram_timing(void *user, vrd_cpu *cpu, uint32_t address, unsig
     const uint32_t saved_flag = r->flag;
     const uint32_t offset = cpu->wrap_local ? address & cpu->vram_mask : address;
     uint64_t ready;
+    uint32_t extra;
     r->flag = cpu->flag; /* JIT special-register writes are synchronized at slice exit. */
-    const rdv_result result = rdv_fabric_request(
-        &b->fabric, instruction ? RDV_MASTER_RISC_I : RDV_MASTER_RISC_D,
-        instruction ? RDV_ACCESS_INSTRUCTION : RDV_ACCESS_READ, offset, bytes, cpu->cycles, &ready);
+    const bool cache_hit = instruction
+        ? bytes == 4u && rdv_fabric_icache_timing_fast(&b->fabric, offset, cpu->cycles, &extra)
+        : rdv_fabric_dcache_timing_fast(&b->fabric, offset, bytes, cpu->cycles, &extra);
+    rdv_result result = RDV_OK;
+    if (cache_hit)
+        ready = cpu->cycles + extra;
+    else
+        result = rdv_fabric_request(
+            &b->fabric, instruction ? RDV_MASTER_RISC_I : RDV_MASTER_RISC_D,
+            instruction ? RDV_ACCESS_INSTRUCTION : RDV_ACCESS_READ, offset, bytes, cpu->cycles,
+            &ready);
     r->flag = saved_flag;
     if (result != RDV_OK)
         return;
@@ -231,18 +240,32 @@ static void bridge_pump_host_fifo(rdv_board_bus *b, vrd_cpu *c) {
         unsigned steps = 0u;
         unsigned data_words = 0u;
         while (b->dma.busy && !b->dma.faulted && c->in_size < c->in_limit && steps < 64u) {
-            rdv_fifo tmp;
-            memset(&tmp, 0, sizeof(tmp));
-            tmp.limit = 1u;
-            rdv_result rc = rdv_dma_step(&b->dma, &b->host, &tmp);
+            const bool payload = b->dma.descriptor_loaded;
+            const unsigned tail = (c->in_head + c->in_size) & 31u;
+            uint32_t *slot = &c->in_fifo[tail];
+            if (payload && b->host.read_dwords) {
+                unsigned space = c->in_limit - c->in_size;
+                if (space > 32u - tail)
+                    space = 32u - tail;
+                if (space > 64u - steps)
+                    space = 64u - steps;
+                const unsigned copied = rdv_dma_read_burst(&b->dma, &b->host, slot, space);
+                if (copied) {
+                    c->in_size += copied;
+                    steps += copied;
+                    data_words += copied;
+                    b->dma_due_valid = false;
+                    continue;
+                }
+            }
+            rdv_result rc = rdv_dma_step_to_slot(&b->dma, &b->host, slot);
             ++steps;
             if (rc != RDV_OK && rc != RDV_HALT && rc != RDV_STALL_INPUT) {
                 if (b->dma.faulted)
                     b->interrupt_status |= 0x20u;
                 break;
             }
-            if (tmp.size) {
-                c->in_fifo[(c->in_head + c->in_size) & 31u] = tmp.data[0];
+            if (payload && rc == RDV_OK) {
                 c->in_size++;
                 ++data_words;
             }
@@ -495,34 +518,53 @@ static uint32_t bridge_gfx_exec(void *user, vrd_cpu *c, uint32_t pc, uint32_t ra
         const uint32_t saved_in_head = c->in_head;
         const uint32_t saved_in_size = c->in_size;
 
-        rdv_graphics_packet pkt;
-        memset(&pkt, 0, sizeof(pkt));
-        pkt.pc              = pc;
-        pkt.instruction     = raw_ir;
-        pkt.drawctl         = c->drawctl;
-        pkt.count           = r->graphics_count;
-        pkt.kind            = RDV_IC_DRAW;
-        pkt.opcode          = op;
-        pkt.destination     = d;
-        pkt.source2         = s2;
-        pkt.source1         = s1;
-        pkt.operand_count   = count;
-        pkt.parameter_pairs = pairs;
-        pkt.repeated        = (uint8_t)(op == 0xe1u || op == 0xe5u || op == 0xf1u || op == 0xf3u ||
+        rdv_graphics_packet staged;
+        rdv_graphics_packet *pkt = &staged;
+        /* Same-layout Draw1 packets can be refreshed in the inactive engine.
+         * The previous mode cache key must remain intact until submission. */
+        if (op == 0xf0u && g->scalar_modes_valid && g->packet.kind == RDV_IC_DRAW &&
+            g->packet.opcode == op && g->packet.drawctl == c->drawctl &&
+            g->next_token != UINT64_MAX && g->pixel_state && g->pixel_state->permissive_hardware)
+            pkt = &g->packet;
+        else
+            memset(pkt, 0, sizeof(*pkt));
+        pkt->pc              = pc;
+        pkt->instruction     = raw_ir;
+        pkt->drawctl         = c->drawctl;
+        pkt->count           = r->graphics_count;
+        pkt->kind            = RDV_IC_DRAW;
+        pkt->opcode          = op;
+        pkt->destination     = d;
+        pkt->source2         = s2;
+        pkt->source1         = s1;
+        pkt->operand_count   = count;
+        pkt->parameter_pairs = pairs;
+        pkt->repeated        = (uint8_t)(op == 0xe1u || op == 0xe5u || op == 0xf1u || op == 0xf3u ||
                                         op == 0xf9u || op == 0xfbu || op == 0xfdu);
-        for (unsigned bank = 0u; bank < 3u; ++bank) {
-            for (unsigned i = 0u; i < count; ++i) {
-                uint8_t vreg = (uint8_t)(bases[bank] + i);
-                const uint8_t phys = (uint8_t)vrd_cpu_phys_reg(c, vreg);
-                pkt.physical[bank][i] = phys;
-                pkt.operands[bank][i] = (bank == 0u || vreg >= 64u) ? c->gpr[phys]
-                                                                  : jit_read_reg(c, vreg);
+        if (count == 2u && (bases[0] & bases[1] & bases[2] & 128u)) {
+            /* Direct register pairs need neither segment translation nor the
+             * FIFO and special-register helpers. Read all pairs before D. */
+            for (unsigned bank = 0u; bank < 3u; ++bank) {
+                const uint8_t base = bases[bank];
+                pkt->physical[bank][0] = base;
+                pkt->physical[bank][1] = base + 1u;
+                memcpy(pkt->operands[bank], &c->gpr[base], 2u * sizeof(uint32_t));
+            }
+        } else {
+            for (unsigned bank = 0u; bank < 3u; ++bank) {
+                for (unsigned i = 0u; i < count; ++i) {
+                    const uint8_t vreg = (uint8_t)(bases[bank] + i);
+                    const uint8_t phys = vreg < 128u ? (uint8_t)vrd_cpu_phys_reg(c, vreg) : vreg;
+                    pkt->physical[bank][i] = phys;
+                    pkt->operands[bank][i] = (bank == 0u || vreg >= 64u) ? c->gpr[phys]
+                                                                      : jit_read_reg(c, vreg);
+                }
             }
         }
 
         const uint32_t old_count = r->graphics_count;
         unsigned pixels = 0u;
-        rdv_result rc = rdv_software_graphics_fast_draw(g, &pkt, &pixels);
+        rdv_result rc = rdv_software_graphics_fast_draw(g, pkt, &pixels);
         if (rc != RDV_OK) {
             c->in_head = saved_in_head;
             c->in_size = saved_in_size;
@@ -530,9 +572,15 @@ static uint32_t bridge_gfx_exec(void *user, vrd_cpu *c, uint32_t pc, uint32_t ra
         }
 
         /* Apply RISC destination pair updates matching rdv_graphics_draw_x1 */
-        if ((!pkt.repeated || op == 0xe5u) && draw_count_active(op, old_count)) {
-            for (unsigned i = 0u; i < count; ++i)
-                jit_write_reg(c, pkt.physical[0][i], pkt.operands[1][i] + pkt.operands[2][i]);
+        if ((!pkt->repeated || op == 0xe5u) && draw_count_active(op, old_count)) {
+            for (unsigned i = 0u; i < count; ++i) {
+                const uint8_t reg = pkt->physical[0][i];
+                const uint32_t value = pkt->operands[1][i] + pkt->operands[2][i];
+                if (reg >= 128u)
+                    c->gpr[reg] = value; /* DRAW cannot be issued in Triangle mode. */
+                else
+                    jit_write_reg(c, reg, value);
+            }
         }
         r->graphics_submissions++;
         unsigned units = pixels;

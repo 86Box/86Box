@@ -381,6 +381,25 @@ static inline uint32_t direct_texel_fast(const uint8_t *local, uint32_t mask, ui
         color = swap_rb(color);
     return color;
 }
+
+static inline bool chroma_matches(const uint32_t *pixel, uint32_t value, unsigned bytes) {
+    if (bytes == 1u)
+        value *= 0x01010101u;
+    else if (bytes == 2u)
+        value *= 0x00010001u;
+    return ((value ^ pixel[23]) & pixel[26]) == 0u;
+}
+
+static inline unsigned native_alpha(uint32_t value, unsigned format, bool nopad) {
+    switch (format) {
+    case 3u: return value; /* A8 */
+    case 5u: return expand(value >> 12u, 4u, nopad); /* ARGB4444 */
+    case 6u: return (value & 0x8000u) ? 255u : 0u; /* ARGB1555 */
+    case 12u: return value >> 24u; /* ARGB8888 */
+    default: return 255u;
+    }
+}
+
 static rdv_result texture_texel(rdv_software_graphics *e, unsigned format, uint32_t u, uint32_t v,
                                 uint32_t *color, bool *chroma_match) {
     uint32_t value = 0u, raw, row_bytes, bytes;
@@ -433,14 +452,7 @@ static rdv_result texture_texel(rdv_software_graphics *e, unsigned format, uint3
             *color = swap_rb(*color);
     }
     if (e->chroma_en) {
-        uint32_t mask = e->pixel[26], key = e->pixel[23], compare = raw;
-        if (!yuv) {
-            if (format <= 3u)
-                compare *= 0x01010101u;
-            else if (format <= 6u)
-                compare *= 0x00010001u;
-        }
-        *chroma_match = (compare & mask) == (key & mask);
+        *chroma_match = chroma_matches(e->pixel, raw, bytes);
         if (*chroma_match)
             *color = (e->pixel[1] & 0x4000u) ? 0x00801080u : 0u;
     }
@@ -480,18 +492,29 @@ static rdv_result parallel_texture(rdv_software_graphics *e, uint32_t *color, bo
         return rc;
     /* V2200 Rev B §4.14 p36-37: parallel ChromaKey clears byte enables on match. */
     if (e->chroma_en) {
-        uint32_t compare = *color;
-        if (bytes == 1u)
-            compare *= 0x01010101u;
-        else if (bytes == 2u)
-            compare *= 0x00010001u;
-        *chroma_match = (compare & e->pixel[26]) == (e->pixel[23] & e->pixel[26]);
+        *chroma_match = chroma_matches(e->pixel, *color, bytes);
     }
     return RDV_OK;
 }
+/* Return the 11.8 texel position used by the sampler. A clamped coordinate
+ * loses its fraction at both edges. A wrapped one retains it. */
+static inline uint32_t texture_axis(uint32_t fixed, uint32_t mask, bool clamp) {
+    const uint32_t integer = fixed >> 16u;
+    if (!clamp)
+        return ((integer & mask) << 8u) | ((fixed >> 8u) & 255u);
+    if ((int32_t)fixed < 0)
+        return 0u;
+    const uint32_t edge = mask << 8u;
+    const uint32_t coordinate = fixed >> 8u;
+    return coordinate < edge ? coordinate : edge;
+}
+
+static inline uint32_t texture_neighbor(uint32_t integer, uint32_t mask, bool clamp) {
+    return clamp ? (integer == mask ? integer : integer + 1u) : (integer + 1u) & mask;
+}
+
 static inline rdv_result texture(rdv_software_graphics *e, uint32_t *color, bool *parallel_discard) {
     uint32_t u, v, value = 0u, original;
-    int32_t su, sv;
     const uint32_t umask = e->uv_mask[0], vmask = e->uv_mask[1];
     const unsigned function = e->src_func, format = e->src_fmt;
     unsigned fu, fv;
@@ -511,44 +534,13 @@ static inline rdv_result texture(rdv_software_graphics *e, uint32_t *color, bool
         if (!fast_perspective(e, e->draw_values[PX_Q], u, v, &u, &v))
             return RDV_ERR_UNIMPLEMENTED;
     }
-    su = (int32_t)u;
-    sv = (int32_t)v;
-    if (e->swap_uv) {
-        const int32_t tc = su;
-        su = sv;
-        sv = tc;
-    }
     /* V2200 Rev B Table 4.1 p30: UClamp/VClamp clamp signed coordinates to [0, Mask]. */
-    if (e->u_clamp) {
-        if (su < 0) {
-            u = 0u;
-            fu = 0u;
-        } else if ((uint32_t)(su >> 16) >= umask) {
-            u = umask;
-            fu = 0u;
-        } else {
-            u = (uint32_t)(su >> 16);
-            fu = ((uint32_t)su >> 8u) & 255u;
-        }
-    } else {
-        u = ((uint32_t)su >> 16u) & umask;
-        fu = ((uint32_t)su >> 8u) & 255u;
-    }
-    if (e->v_clamp) {
-        if (sv < 0) {
-            v = 0u;
-            fv = 0u;
-        } else if ((uint32_t)(sv >> 16) >= vmask) {
-            v = vmask;
-            fv = 0u;
-        } else {
-            v = (uint32_t)(sv >> 16);
-            fv = ((uint32_t)sv >> 8u) & 255u;
-        }
-    } else {
-        v = ((uint32_t)sv >> 16u) & vmask;
-        fv = ((uint32_t)sv >> 8u) & 255u;
-    }
+    const uint32_t uf = texture_axis(e->swap_uv ? v : u, umask, e->u_clamp);
+    const uint32_t vf = texture_axis(e->swap_uv ? u : v, vmask, e->v_clamp);
+    u = uf >> 8u;
+    v = vf >> 8u;
+    fu = uf & 255u;
+    fv = vf & 255u;
     original = *color;
     /* Fast direct local-RAM texel fetch for direct-color formats without ChromaKey. */
     if (e->local_pow2 && e->pixel_state && e->pixel_state->permissive_hardware && !e->chroma_en &&
@@ -564,8 +556,8 @@ static inline rdv_result texture(rdv_software_graphics *e, uint32_t *color, bool
         value = direct_texel_fast(local, mask, local_bytes, wrap, row0, u, format, bytes, nopad,
                                   bgr);
         if (e->src_filter) {
-            const uint32_t u1 = e->u_clamp ? (u == umask ? u : u + 1u) : (u + 1u) & umask;
-            const uint32_t v1 = e->v_clamp ? (v == vmask ? v : v + 1u) : (v + 1u) & vmask;
+            const uint32_t u1 = texture_neighbor(u, umask, e->u_clamp);
+            const uint32_t v1 = texture_neighbor(v, vmask, e->v_clamp);
             const uint32_t row1 = e->pixel[0] + v1 * e->src_stride;
             const uint32_t c10 = direct_texel_fast(local, mask, local_bytes, wrap, row0, u1, format,
                                                    bytes, nopad, bgr);
@@ -589,8 +581,8 @@ static inline rdv_result texture(rdv_software_graphics *e, uint32_t *color, bool
         if (e->src_filter) {
             uint32_t c10, c01, c11;
             bool ignored;
-            uint32_t u1 = e->u_clamp ? (u == umask ? u : u + 1u) : (u + 1u) & umask;
-            uint32_t v1 = e->v_clamp ? (v == vmask ? v : v + 1u) : (v + 1u) & vmask;
+            const uint32_t u1 = texture_neighbor(u, umask, e->u_clamp);
+            const uint32_t v1 = texture_neighbor(v, vmask, e->v_clamp);
             rc = texture_texel(e, format, u1, v, &c10, &ignored);
             if (rc != RDV_OK)
                 return rc;
@@ -711,6 +703,25 @@ rdv_result rdv_software_pixel_coverage(rdv_software_graphics *e, int32_t x, int3
         return RDV_OK;
     if (zmode == 7u)
         return RDV_OK;
+    if (e->native_point_copy && coverage == 255u) {
+        const rdv_memory *mem = e->risc->memory;
+        const unsigned bytes = e->bytes_per_pixel;
+        const uint32_t u = (e->draw_values[PX_U] >> 16u) & e->uv_mask[0];
+        const uint32_t v = (e->draw_values[PX_V] >> 16u) & e->uv_mask[1];
+        const uint32_t src = (s[0] + v * e->src_stride + u * bytes) & e->local_mask;
+        if (mem->wrap_local && src <= e->local_mask - (bytes - 1u)) {
+            const uint32_t dst =
+                (s[4] + (uint32_t)y * e->dst_stride + (uint32_t)x * bytes) & e->local_mask;
+            const uint32_t native = vram_read_unchecked(mem->local, src, bytes);
+            if ((e->chroma_en && chroma_matches(s, native, bytes)) ||
+                (e->alpha_test_en &&
+                 native_alpha(native, e->src_fmt, e->src_nopad) <= (s[29] & 255u)))
+                return RDV_OK;
+            if (!e->pixel_state->pick_hit)
+                rdv_pixel_registers_set_pick_hit(e->pixel_state, true);
+            return vram_write_fast(e, dst, bytes, native);
+        }
+    }
     /* Early-Z: when AlphaTest is off and no parallel ChromaKey discard exists,
      * Z rejection can run before perspective correction and bilinear texturing
      * with 100% identical visibility, Z-write, and PickHit behavior. */
@@ -1278,13 +1289,14 @@ rdv_result rdv_software_pixel_span_fast(rdv_software_graphics *e, rdv_span_args 
         const_recip = rdv_software_perspective_reciprocal(
             q, seed_table, refine_candidate, &const_shift);
 
-    /* Specialized hot path 1: RGB565 framebuffer + RGB565 textured (Point OR Bilinear,
-     * Perspective OR Affine, Modulated OR Replace, opaque, no clamp/swap/bgr/nopad/fog). */
+    /* Specialized hot path 1: RGB565 point or bilinear texturing with
+     * perspective or affine coordinates, clamp or wrap, and modulate or replace. */
     if (dst_fmt == 4u && src_fmt == 4u && (src_func == 3u || src_func == 1u) &&
         (!persp_en || seed_table) && !e->src_nopad && !e->src_bgr && !e->dst_bgr && !e->swap_uv &&
-        !e->u_clamp && !e->v_clamp && !fog_en && !alpha_test_en && !blend_en && !z_scissor_en) {
+        !fog_en && !alpha_test_en && !blend_en && !z_scissor_en) {
         const uint32_t src_base = s[0], src_stride = e->src_stride;
         const uint32_t umask = e->uv_mask[0], vmask = e->uv_mask[1];
+        const bool u_clamp = e->u_clamp, v_clamp = e->v_clamp;
         const unsigned base_r = (base_color >> 16u) & 255u;
         const unsigned base_g = (base_color >> 8u) & 255u;
         const unsigned base_b = base_color & 255u;
@@ -1294,7 +1306,7 @@ rdv_result rdv_software_pixel_span_fast(rdv_software_graphics *e, rdv_span_args 
         /* Point-sampled opaque spans have no destination read or depth
          * decision. Keep this loop independent of the filtered/depth path
          * so those modes do not add branches or live registers here. */
-        if (!bilinear && !dither_en && !zmode && !zwrite) {
+        if (!bilinear && !dither_en && !zmode && !zwrite && !u_clamp && !v_clamp) {
             for (unsigned k = 0u; k < a->count; ++k) {
                 uint32_t tu = u, tv = v;
                 if (persp_en) {
@@ -1366,8 +1378,10 @@ rdv_result rdv_software_pixel_span_fast(rdv_software_graphics *e, rdv_span_args 
                             return RDV_ERR_UNIMPLEMENTED;
                     }
                 }
-                const uint32_t u0 = (tu >> 16u) & umask;
-                const uint32_t v0 = (tv >> 16u) & vmask;
+                const uint32_t uf = texture_axis(tu, umask, u_clamp);
+                const uint32_t vf = texture_axis(tv, vmask, v_clamp);
+                const uint32_t u0 = uf >> 8u;
+                const uint32_t v0 = vf >> 8u;
                 const uint32_t row0 = src_base + v0 * src_stride;
                 uint32_t packed;
                 if (!bilinear && !modulate && !dither_en) {
@@ -1377,10 +1391,10 @@ rdv_result rdv_software_pixel_span_fast(rdv_software_graphics *e, rdv_span_args 
                 } else {
                     uint32_t tex;
                     if (bilinear) {
-                        const unsigned fu = (tu >> 8u) & 255u;
-                        const unsigned fv = (tv >> 8u) & 255u;
-                        const uint32_t u1 = (u0 + 1u) & umask;
-                        const uint32_t v1 = (v0 + 1u) & vmask;
+                        const unsigned fu = uf & 255u;
+                        const unsigned fv = vf & 255u;
+                        const uint32_t u1 = texture_neighbor(u0, umask, u_clamp);
+                        const uint32_t v1 = texture_neighbor(v0, vmask, v_clamp);
                         const uint32_t row1 = src_base + v1 * src_stride;
                         const uint32_t c00 = unpack565_pad(tex_load_be16_bounded(
                             local, row0 + u0 * 2u, local_mask, local_bytes, wrap));
@@ -1792,9 +1806,7 @@ rdv_result rdv_software_pixel_span_fast(rdv_software_graphics *e, rdv_span_args 
                 if (iter_a)
                     color = (color & 0x00ffffffu) | (clamp_c8(ca) << 24u);
                 if (src_func) {
-                    uint32_t tu = u, tv = v, u0, v0, tex;
-                    int32_t su, sv;
-                    unsigned fu, fv;
+                    uint32_t tu = u, tv = v, tex;
                     if (persp_en) {
                         if (const_q && const_recip != 0u) {
                             fast_persp_mul(tu, tv, const_recip, const_shift, &tu, &tv);
@@ -1802,48 +1814,18 @@ rdv_result rdv_software_pixel_span_fast(rdv_software_graphics *e, rdv_span_args 
                             return RDV_ERR_UNIMPLEMENTED;
                         }
                     }
-                    su = (int32_t)(swap_uv ? tv : tu);
-                    sv = (int32_t)(swap_uv ? tu : tv);
-                    if (u_clamp) {
-                        if (su < 0) {
-                            u0 = 0u;
-                            fu = 0u;
-                        } else if ((uint32_t)(su >> 16) >= umask) {
-                            u0 = umask;
-                            fu = 0u;
-                        } else {
-                            u0 = (uint32_t)(su >> 16);
-                            fu = ((uint32_t)su >> 8u) & 255u;
-                        }
-                    } else {
-                        u0 = ((uint32_t)su >> 16u) & umask;
-                        fu = ((uint32_t)su >> 8u) & 255u;
-                    }
-                    if (v_clamp) {
-                        if (sv < 0) {
-                            v0 = 0u;
-                            fv = 0u;
-                        } else if ((uint32_t)(sv >> 16) >= vmask) {
-                            v0 = vmask;
-                            fv = 0u;
-                        } else {
-                            v0 = (uint32_t)(sv >> 16);
-                            fv = ((uint32_t)sv >> 8u) & 255u;
-                        }
-                    } else {
-                        v0 = ((uint32_t)sv >> 16u) & vmask;
-                        fv = ((uint32_t)sv >> 8u) & 255u;
-                    }
+                    const uint32_t uf = texture_axis(swap_uv ? tv : tu, umask, u_clamp);
+                    const uint32_t vf = texture_axis(swap_uv ? tu : tv, vmask, v_clamp);
+                    const uint32_t u0 = uf >> 8u, v0 = vf >> 8u;
+                    const unsigned fu = uf & 255u, fv = vf & 255u;
                     if (indexed4) {
                         const uint32_t row0 = src_base + v0 * src_stride;
                         const uint8_t b00 = tex_load_u8_bounded(local, row0 + (u0 >> 1u),
                                                                 local_mask, local_bytes, wrap);
                         tex = pal4[(u0 & 1u) ? (b00 & 15u) : (b00 >> 4u)];
                         if (src_filter) {
-                            const uint32_t u1 = u_clamp ? (u0 == umask ? u0 : u0 + 1u)
-                                                        : (u0 + 1u) & umask;
-                            const uint32_t v1 = v_clamp ? (v0 == vmask ? v0 : v0 + 1u)
-                                                        : (v0 + 1u) & vmask;
+                            const uint32_t u1 = texture_neighbor(u0, umask, u_clamp);
+                            const uint32_t v1 = texture_neighbor(v0, vmask, v_clamp);
                             const uint32_t row1 = src_base + v1 * src_stride;
                             const uint8_t b10 = tex_load_u8_bounded(local, row0 + (u1 >> 1u),
                                                                     local_mask, local_bytes, wrap);
@@ -1861,10 +1843,8 @@ rdv_result rdv_software_pixel_span_fast(rdv_software_graphics *e, rdv_span_args 
                         tex = direct_texel_fast(local, local_mask, local_bytes, wrap, row0, u0,
                                                 src_fmt, src_bytes, src_nopad, src_bgr);
                         if (src_filter) {
-                            const uint32_t u1 = u_clamp ? (u0 == umask ? u0 : u0 + 1u)
-                                                        : (u0 + 1u) & umask;
-                            const uint32_t v1 = v_clamp ? (v0 == vmask ? v0 : v0 + 1u)
-                                                        : (v0 + 1u) & vmask;
+                            const uint32_t u1 = texture_neighbor(u0, umask, u_clamp);
+                            const uint32_t v1 = texture_neighbor(v0, vmask, v_clamp);
                             const uint32_t row1 = src_base + v1 * src_stride;
                             const uint32_t c10 = direct_texel_fast(
                                 local, local_mask, local_bytes, wrap, row0, u1, src_fmt, src_bytes,

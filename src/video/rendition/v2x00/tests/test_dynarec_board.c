@@ -1367,7 +1367,7 @@ static void test_dma_jit_delayslot_and_tri_fgcolor(void) {
         wr_be32(vram_ref, 0x1000u + (uint32_t)(i * 4u), prog[i]);
         wr_be32(vram_jit, 0x1000u + (uint32_t)(i * 4u), prog[i]);
     }
-    rdv_host_bus hbus = {&host_mem, test_dma_read_dword, true};
+    rdv_host_bus hbus = {&host_mem, test_dma_read_dword, true, NULL};
     rdv_board_bind_host_dma(&b_ref, hbus);
     rdv_board_bind_host_dma(&b_jit, hbus);
     /* Enable PCI Bus Master (PCI cfg 0x04 bit 2) + DMA_En (native 0x72 bit 3) + start DMA @ 0x0000 */
@@ -1485,7 +1485,7 @@ static void test_vquake_hardware_reliability(void) {
      * word[2] = address = 0x0008 (self-loop), word[3] = 0x80000000 (link bit set!) */
     cyclic_mem.words[2] = 0x00000008u;
     cyclic_mem.words[3] = 0x80000000u;
-    rdv_host_bus hbus = {&cyclic_mem, test_dma_read_dword, true};
+    rdv_host_bus hbus = {&cyclic_mem, test_dma_read_dword, true, NULL};
     rdv_board_bind_host_dma(&b_jit, hbus);
     CHECK(rdv_board_native_write(&b_jit, 0x48u, 1u, 0u) == RDV_OK);
     rdv_pixel_registers_apply_hardware_defaults(&b_jit.pixel_state);

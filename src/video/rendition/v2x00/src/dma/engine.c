@@ -65,10 +65,41 @@ static inline rdv_result read_payload(const rdv_host_bus *host, uint32_t address
 #endif
     return host->read_dword(host->user, address, out);
 }
-rdv_result rdv_dma_step(rdv_dma *d, const rdv_host_bus *host, rdv_fifo *input) {
+
+static void retire_payload(rdv_dma *d, unsigned count) {
+    d->words_transferred += count;
+    d->data_address += 4u * count;
+    d->words_left -= count;
+    if (!d->words_left) {
+        d->descriptor_loaded = false;
+        d->command_ptr += 8u;
+    }
+}
+
+unsigned rdv_dma_read_burst(rdv_dma *d, const rdv_host_bus *host, uint32_t *slots, unsigned count) {
+    if (!d->busy || d->faulted || !d->descriptor_loaded || (d->data_address & 3u) ||
+        !host->read_dwords || !host->bus_master_enabled || !count)
+        return 0u;
+    const unsigned to_wrap = ((UINT32_MAX - d->data_address) >> 2u) + 1u;
+    if (count > to_wrap)
+        count = to_wrap;
+    if (count > d->words_left)
+        count = d->words_left;
+    const unsigned copied = host->read_dwords(host->user, d->data_address, slots, count);
+    if (!copied)
+        return 0u;
+    if (d->swap)
+        for (unsigned i = 0u; i < copied; ++i)
+            slots[i] = rdv_dma_swap_word(slots[i], d->swap);
+    retire_payload(d, copied);
+    return copied;
+}
+
+static inline rdv_result dma_step(rdv_dma *d, const rdv_host_bus *host, rdv_fifo *input,
+                                  uint32_t *slot) {
     uint32_t address, length, value;
     rdv_result rc;
-    if (!d || !host || !input)
+    if (!d || !host)
         return RDV_ERR_CONFIG;
     if (d->faulted)
         return d->error;
@@ -113,19 +144,26 @@ rdv_result rdv_dma_step(rdv_dma *d, const rdv_host_bus *host, rdv_fifo *input) {
         }
         return RDV_OK;
     }
-    if (input->size >= input->limit)
+    if (input ? input->size >= input->limit : slot == NULL)
         return RDV_STALL_INPUT;
     rc = read_payload(host, d->data_address, &value);
     if (rc != RDV_OK)
         return dma_error(d, rc);
-    if (!rdv_fifo_push(input, rdv_dma_swap_word(value, d->swap)))
-        return RDV_STALL_INPUT;
-    d->words_transferred++;
-    d->data_address += 4u;
-    d->words_left--;
-    if (!d->words_left) {
-        d->descriptor_loaded = false;
-        d->command_ptr += 8u;
+    value = rdv_dma_swap_word(value, d->swap);
+    if (input) {
+        if (!rdv_fifo_push(input, value))
+            return RDV_STALL_INPUT;
+    } else {
+        *slot = value;
     }
+    retire_payload(d, 1u);
     return RDV_OK;
+}
+
+rdv_result rdv_dma_step(rdv_dma *d, const rdv_host_bus *host, rdv_fifo *input) {
+    return input ? dma_step(d, host, input, NULL) : RDV_ERR_CONFIG;
+}
+
+rdv_result rdv_dma_step_to_slot(rdv_dma *d, const rdv_host_bus *host, uint32_t *slot) {
+    return dma_step(d, host, NULL, slot);
 }

@@ -1887,11 +1887,12 @@ static void spec_conformance_regressions(void) {
     {
         static uint8_t vram_ref[65536], vram_fast[65536];
         uint32_t seed[RDV_SEED_ROM_WORDS];
-        for (unsigned mode = 0u; mode < 12u; ++mode) {
+        for (unsigned mode = 0u; mode < 13u; ++mode) {
             const bool depth_alias = mode >= 2u && mode <= 4u;
             const bool solid_backwards = mode >= 5u && mode <= 10u;
             const bool affine_copy = mode >= 8u && mode <= 10u;
             const bool watch_depth_writes = mode == 11u;
+            const bool clamped_perspective = mode == 12u;
             uint64_t watch_signatures[2] = {0u, 0u};
             uint8_t *bufs[2] = {vram_ref, vram_fast};
             for (unsigned pass = 0u; pass < 2u; ++pass) {
@@ -1941,11 +1942,12 @@ static void spec_conformance_regressions(void) {
                 rdv_pixel_registers_write(&lpx, 16u, 8192u);
                 rdv_pixel_registers_write(&lpx, 17u, 0x12u);
                 rdv_pixel_registers_write(&lpx, 19u, 0xc0a08060u);
-                if (mode == 0u || watch_depth_writes) {
-                    /* Mode 0: RGB565 bilinear + persp + modulate + Z(Less) + Dither */
-                    rdv_pixel_registers_write(&lpx, 1u, 4u | (3u << 4u) | (1u << 7u));
+                if (mode == 0u || watch_depth_writes || clamped_perspective) {
+                    const uint32_t src = clamped_perspective ? 0x18094u : 0xb4u;
+                    const uint32_t compare = clamped_perspective ? 0u : 1u << 12u;
+                    rdv_pixel_registers_write(&lpx, 1u, src);
                     rdv_pixel_registers_write(&lpx, 5u,
-                                              0x0cu | (1u << 12u) | (1u << 16u) | (1u << 20u));
+                                              0x0cu | compare | (1u << 16u) | (1u << 20u));
                 } else if (mode == 1u) {
                     /* Mode 1: 4-bit indexed 4444 bilinear + AlphaTest + SrcAlpha/1-SrcAlpha Blend + Z */
                     for (unsigned k = 0u; k < 8u; ++k) {
@@ -2012,6 +2014,14 @@ static void spec_conformance_regressions(void) {
                 tp.triangle_registers[44] = 0x00005000u;
                 tp.triangle_registers[45] = 0x00007000u;
                 tp.triangle_registers[46] = (uint32_t)(-(int32_t)((24u << 16u) / 12u));
+                if (clamped_perspective) {
+                    /* Cross the lower and upper 16x16 texture edges with
+                     * fractional, perspective-corrected coordinates. */
+                    tp.triangle_registers[12] = 0xfffc8000u;
+                    tp.triangle_registers[13] = 0x000b8000u;
+                    tp.triangle_registers[20] = 0x00100000u;
+                    tp.triangle_registers[21] = 0xfffa0000u;
+                }
                 if (depth_alias) {
                     tp.drawctl &= ~0x20u; /* affine */
                     tp.triangle_registers[12] = 2u << 16u;
@@ -2473,8 +2483,101 @@ static void signed_perspective_products(void) {
     }
 }
 
+static void scalar_point_copy(void) {
+    setup(4u);
+    px.permissive_hardware = true;
+    mem.wrap_local = true;
+    spr(0u, 16384u);
+    spr(1u, 0x210u); /* Point-sampled native color with no padding. */
+    spr(2u, 0x00010001u);
+    spr(3u, 0x3030u);
+    spr(5u, 0x0050002cu); /* Dither and Replace. */
+    spr(17u, 0u);
+    assert(rdv_memory_write(&mem, 16384u, 2u, 0xab31u) == RDV_OK);
+    assert(rdv_memory_write(&mem, 16386u, 2u, 0x42f9u) == RDV_OK);
+    assert(rdv_memory_write(&mem, 16448u, 2u, 0x264du) == RDV_OK);
+    xy(0u, 0u, false);
+    assert(rdv_software_graphics_fast_step(&e, 0xd2u, 1u, 0u, 0u, 0u, 0u) == RDV_OK);
+    uint64_t writes = 0u;
+    mem.write_watch = tally_writes;
+    mem.write_watch_user = &writes;
+
+    rdv_graphics_packet p = packet(RDV_IC_DRAW, 0xf0u);
+    p.drawctl = 4u;
+    p.operand_count = 2u;
+    p.parameter_pairs = 1u;
+    p.count = 8u;
+    p.operands[2][0] = p.operands[2][1] = 65536u;
+    unsigned pixels;
+    uint32_t color;
+    for (unsigned x = 0u; x < 2u; ++x) {
+        p.operands[1][0] = p.operands[1][1] = x << 16u;
+        assert(rdv_software_graphics_fast_draw(&e, &p, &pixels) == RDV_OK && pixels == 1u);
+        assert(e.native_point_copy && px.pick_hit && r.graphics_count == 7u);
+        assert(e.shadow[0] == (x + 1u) << 16u && e.shadow[9] == (x + 1u) << 16u);
+        assert(rdv_memory_read(&mem, 4096u + 2u * x, 2u, &color) == RDV_OK);
+        assert(color == (x ? 0x42f9u : 0xab31u));
+    }
+    uint64_t expected_writes = 0u;
+    tally_writes(&expected_writes, 4096u, 2u);
+    tally_writes(&expected_writes, 4098u, 2u);
+    assert(writes == expected_writes);
+
+    /* A Step receives SrcMode too. Switching it before a cached draw must
+     * apply SwapUV, while a new scissor or mask still governs visibility. */
+    spr(1u, 0x610u);
+    assert(rdv_software_graphics_fast_step(&e, 0xd2u, 1u, 0u, 0u, 0u, 0u) == RDV_OK);
+    p.operands[1][0] = 2u << 16u;
+    assert(rdv_software_graphics_fast_draw(&e, &p, &pixels) == RDV_OK);
+    assert(rdv_memory_read(&mem, 4100u, 2u, &color) == RDV_OK && color == 0x264du);
+    tally_writes(&expected_writes, 4100u, 2u);
+    spr(7u, 0u);
+    p.operands[1][0] = 3u << 16u;
+    assert(rdv_software_graphics_fast_draw(&e, &p, &pixels) == RDV_OK);
+    spr(7u, UINT32_MAX);
+    spr(14u, 3u);
+    assert(rdv_software_graphics_fast_draw(&e, &p, &pixels) == RDV_OK);
+    assert(writes == expected_writes);
+    assert(rdv_memory_read(&mem, 4102u, 2u, &color) == RDV_OK && color == 0u);
+}
+
+static void scalar_keyed_point_copy(void) {
+    setup(6u);
+    px.permissive_hardware = true;
+    mem.wrap_local = true;
+    spr(0u, 16384u);
+    spr(1u, 0x0a10u); /* Chroma key, point-sampled 1555. */
+    spr(2u, 3u);
+    spr(3u, 0x3030u);
+    spr(5u, 0x0250002cu); /* Dither, alpha test, Replace. */
+    spr(17u, 0u);
+    spr(23u, 0x8be78be7u);
+    spr(26u, UINT32_MAX);
+    spr(29u, 0u);
+    assert(rdv_memory_write(&mem, 16384u, 2u, 0x8be7u) == RDV_OK);
+    assert(rdv_memory_write(&mem, 16386u, 2u, 0x1234u) == RDV_OK);
+    assert(rdv_memory_write(&mem, 16388u, 2u, 0x9234u) == RDV_OK);
+    xy(0u, 0u, false);
+    assert(rdv_software_graphics_fast_step(&e, 0xd2u, 1u, 0u, 0u, 0u, 0u) == RDV_OK);
+    rdv_graphics_packet p = packet(RDV_IC_DRAW, 0xf0u);
+    p.drawctl = 4u;
+    p.operand_count = 2u;
+    p.parameter_pairs = 1u;
+    p.count = 3u;
+    for (unsigned x = 0u; x < 3u; ++x) {
+        p.operands[1][0] = p.operands[1][1] = x << 16u;
+        assert(rdv_software_graphics_fast_draw(&e, &p, NULL) == RDV_OK);
+        uint32_t color;
+        assert(rdv_memory_read(&mem, 4096u + x * 2u, 2u, &color) == RDV_OK);
+        assert(e.native_point_copy && color == (x == 2u ? 0x9234u : 0u));
+        assert(px.pick_hit == (x == 2u));
+    }
+}
+
 int main(void) {
     steps();
+    scalar_point_copy();
+    scalar_keyed_point_copy();
     shared_vram_span_timing();
     parameterized();
     vertical_and_perspective_parameters();

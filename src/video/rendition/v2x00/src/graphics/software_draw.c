@@ -225,6 +225,7 @@ static rdv_result validate_pixel(rdv_software_graphics *e) {
     const rdv_pixel_registers *s = e->pixel_state;
     const bool permissive = s && s->permissive_hardware;
     unsigned fmt, source_function;
+    e->native_point_copy = false;
     if (!s)
         return RDV_ERR_UNIMPLEMENTED;
     /* RDV-EVID-093: a known empty window proves every pixel invisible.
@@ -427,6 +428,17 @@ static rdv_result validate_pixel(rdv_software_graphics *e) {
         e->read_dst_base = e->need_dst_base && !e->dst_rd_disable;
         e->early_z_safe = !e->parallel && !e->alpha_test_en && e->zmode != 0u && e->zmode != 7u &&
                           permissive && e->local_pow2;
+        /* Same-format point copies round-trip the native color exactly.
+         * With SrcNoPad the dither add stays below the quantization step. */
+        e->native_point_copy = permissive && e->local_pow2 && e->packet.kind == RDV_IC_DRAW &&
+                               !e->parallel && e->src_func == 1u && e->src_fmt == e->dst_fmt &&
+                               !e->src_filter && !e->persp_en && !e->u_clamp && !e->v_clamp &&
+                               (!e->chroma_en || !(sm & 0x4000u)) &&
+                               e->src_bgr == e->dst_bgr && !e->pat_en &&
+                               !e->zmode && !e->zwrite && !e->yuv_en &&
+                               !e->fog_en && !e->blend_en && e->rop_mode == 12u &&
+                               (!e->dither_en || e->src_nopad || fmt == 2u || fmt == 3u || fmt == 12u) &&
+                               e->pixel[7] == UINT32_MAX;
     }
     return RDV_OK;
 }
@@ -438,48 +450,28 @@ static int32_t floor_fixed(uint32_t word) {
     int64_t v = (int32_t)word;
     return (int32_t)(v >= 0 ? v / 65536 : -((-v + 65535) / 65536));
 }
-rdv_result rdv_software_draw_submit(rdv_software_graphics *e, const rdv_graphics_packet *p,
-                                    uint64_t *token) {
-    const bool in_place = e->pixel_state && e->pixel_state->permissive_hardware;
-    rdv_software_graphics scratch;
-    rdv_software_graphics *dst;
+
+static bool reuse_scalar_modes(const rdv_software_graphics *e, const rdv_graphics_packet *p) {
+    if (!e->scalar_modes_valid || e->packet.kind != RDV_IC_DRAW || e->packet.opcode != p->opcode ||
+        e->packet.drawctl != p->drawctl || !e->risc || !e->risc->memory)
+        return false;
+    const rdv_memory *m = e->risc->memory;
+    if (!m->local || m->local_bytes != (uint64_t)e->local_mask + 1u)
+        return false;
+    uint32_t changed = 0u;
+    for (unsigned i = 0u; i < 40u; ++i)
+        changed |= e->pixel[i] ^ e->pixel_state->words[i];
+    return changed == 0u;
+}
+
+static rdv_result submit_draw(rdv_software_graphics *dst, const rdv_graphics_packet *p,
+                              uint64_t *token, bool in_place) {
     rdv_result rc;
     unsigned i;
     uint8_t fields[10];
-    if (e->next_token == UINT64_MAX)
-        return RDV_ERR_CONFIG;
-    if (p->kind == RDV_IC_STEP) {
-        if (!e->pixel_state)
-            return RDV_ERR_UNIMPLEMENTED;
-        rc = validate_step(e, p);
-        if (rc != RDV_OK)
-            return rc;
-        if (e->foreground_write_count != e->pixel_state->write_count[19] ||
-            e->foreground_rgb_write_count != e->pixel_state->write_count[27])
-            e->foreground_argb = false;
-        e->foreground_write_count = e->pixel_state->write_count[19];
-        e->foreground_rgb_write_count = e->pixel_state->write_count[27];
-        e->pixel[1] = e->pixel_state->words[1];
-        e->pixel[2] = e->pixel_state->words[2];
-        e->packet = *p;
-        e->position = 0u;
-        e->parallel = false;
-        e->foreground_snapshot_argb = false;
-        e->resetting = false;
-        e->all_scissored = false;
-        e->q_pipelined = false;
-        e->next_q = 0u;
-        e->active_token = ++e->next_token;
-        e->active = true;
-        *token = e->active_token;
-        return RDV_OK;
-    }
-    if (in_place) {
-        dst = e;
-    } else {
-        scratch = *e;
-        dst = &scratch;
-    }
+    const bool scalar_draw = in_place && p->kind == RDV_IC_DRAW && p->opcode >= 0xf0u;
+    const bool reuse_modes = scalar_draw && reuse_scalar_modes(dst, p);
+    dst->scalar_modes_valid = false;
     if (dst->pixel_state) {
         if (dst->foreground_write_count != dst->pixel_state->write_count[19] ||
             dst->foreground_rgb_write_count != dst->pixel_state->write_count[27])
@@ -487,7 +479,8 @@ rdv_result rdv_software_draw_submit(rdv_software_graphics *e, const rdv_graphics
         dst->foreground_write_count = dst->pixel_state->write_count[19];
         dst->foreground_rgb_write_count = dst->pixel_state->write_count[27];
     }
-    dst->packet = *p;
+    if (p != &dst->packet)
+        dst->packet = *p;
     dst->draw_writes_z = p->kind == RDV_IC_TRIANGLE;
     dst->position = 0u;
     dst->pixel_clock_wait = false;
@@ -505,8 +498,10 @@ rdv_result rdv_software_draw_submit(rdv_software_graphics *e, const rdv_graphics
     {
         if (dst->pixel_state) {
             /* SrcMask and SwapUV take effect when a coordinate reaches the engine. */
-            memcpy(dst->pixel, dst->pixel_state->words, 40u * sizeof(dst->pixel[0]));
-            dst->span_palette_valid = false;
+            if (!reuse_modes) {
+                memcpy(dst->pixel, dst->pixel_state->words, 40u * sizeof(dst->pixel[0]));
+                dst->span_palette_valid = false;
+            }
             if (((dst->pixel[1] >> 4u) & 7u) != 0u) {
                 if (p->kind == RDV_IC_TRIANGLE) {
                     capture_uv_mask(dst, PX_U);
@@ -529,9 +524,11 @@ rdv_result rdv_software_draw_submit(rdv_software_graphics *e, const rdv_graphics
                 }
             }
         }
-        rc = validate_pixel(dst);
-        if (rc != RDV_OK)
-            return rc;
+        if (!reuse_modes) {
+            rc = validate_pixel(dst);
+            if (rc != RDV_OK)
+                return rc;
+        }
         if (p->kind == RDV_IC_DRAW) {
             if ((p->drawctl & 15u) == 11u)
                 return RDV_ERR_CONFIG;
@@ -612,49 +609,62 @@ rdv_result rdv_software_draw_submit(rdv_software_graphics *e, const rdv_graphics
                 uint32_t explicit_fields = 0u;
                 unsigned p1 = p->drawctl & 15u;
                 dst->draw_iterates_color = false;
-                parameter_fields(p, fields);
-                memcpy(dst->draw_fields, fields, sizeof(dst->draw_fields));
-                for (i = 0u; i < p->parameter_pairs * 2u; ++i) {
-                    unsigned f = texture_shadow_field(dst, fields[i]);
-                    if (f == PX_NONE)
-                        continue;
-                    if (f == PX_I || f == PX_R || f == PX_A || f == PX_G || f == PX_B)
-                        dst->draw_iterates_color = true;
-                    if (f == PX_I) {
-                        unsigned channels[3] = {PX_R, PX_G, PX_B}, j;
-                        for (j = 0u; j < 3u; ++j) {
-                            unsigned ch = channels[j];
-                            dst->draw_values[ch] = p->operands[1][i];
-                            dst->draw_delta[ch] = p->operands[2][i];
-                            present |= 1u << ch;
-                            explicit_fields |= 1u << ch;
+                if (p->parameter_pairs == 1u && p1 == 4u) {
+                    /* Table 2.9c: X/U, with SwapUV applied as U arrives. */
+                    const unsigned uv = texture_shadow_field(dst, PX_U);
+                    dst->draw_fields[0] = PX_X;
+                    dst->draw_fields[1] = PX_U;
+                    dst->draw_values[PX_X] = p->operands[1][0];
+                    dst->draw_delta[PX_X] = p->operands[2][0];
+                    dst->draw_values[uv] = p->operands[1][1];
+                    dst->draw_delta[uv] = p->operands[2][1];
+                    capture_uv_mask(dst, uv);
+                    present |= (1u << PX_X) | (1u << uv);
+                } else {
+                    parameter_fields(p, fields);
+                    memcpy(dst->draw_fields, fields, sizeof(dst->draw_fields));
+                    for (i = 0u; i < p->parameter_pairs * 2u; ++i) {
+                        unsigned f = texture_shadow_field(dst, fields[i]);
+                        if (f == PX_NONE)
+                            continue;
+                        if (f == PX_I || f == PX_R || f == PX_A || f == PX_G || f == PX_B)
+                            dst->draw_iterates_color = true;
+                        if (f == PX_I) {
+                            unsigned channels[3] = {PX_R, PX_G, PX_B}, j;
+                            for (j = 0u; j < 3u; ++j) {
+                                unsigned ch = channels[j];
+                                dst->draw_values[ch] = p->operands[1][i];
+                                dst->draw_delta[ch] = p->operands[2][i];
+                                present |= 1u << ch;
+                                explicit_fields |= 1u << ch;
+                            }
+                        } else if (f == PX_Q && (p1 & 1u)) {
+                            /* §2.9 p14: odd pair1 delivers the NEXT pixel's Q while
+                             * pixel 0 draws using the previously primed shadow Q. */
+                            dst->q_pipelined = true;
+                            dst->next_q = p->operands[1][i];
+                            dst->draw_delta[PX_Q] = p->operands[2][i];
+                            present |= 1u << PX_Q;
+                            explicit_fields |= 1u << PX_Q;
+                        } else {
+                            if (f == PX_U || f == PX_V)
+                                capture_uv_mask(dst, f);
+                            if (f == PX_Z)
+                                dst->draw_writes_z = true;
+                            dst->draw_values[f] = p->operands[1][i];
+                            dst->draw_delta[f] = p->operands[2][i];
+                            present |= 1u << f;
+                            explicit_fields |= 1u << f;
                         }
-                    } else if (f == PX_Q && (p1 & 1u)) {
-                        /* §2.9 p14: odd pair1 delivers the NEXT pixel's Q while
-                         * pixel 0 draws using the previously primed shadow Q. */
-                        dst->q_pipelined = true;
-                        dst->next_q = p->operands[1][i];
-                        dst->draw_delta[PX_Q] = p->operands[2][i];
-                        present |= 1u << PX_Q;
-                        explicit_fields |= 1u << PX_Q;
-                    } else {
-                        if (f == PX_U || f == PX_V)
-                            capture_uv_mask(dst, f);
-                        if (f == PX_Z)
-                            dst->draw_writes_z = true;
-                        dst->draw_values[f] = p->operands[1][i];
-                        dst->draw_delta[f] = p->operands[2][i];
-                        present |= 1u << f;
-                        explicit_fields |= 1u << f;
                     }
-                }
-                /* Table 2.9c p15: odd pair1 values implicitly step XShadow
-                 * (X for pair1 = 1,3,5,7,9,13; Y for pair1 = 15) by +-1
-                 * according to XDir unless explicitly iterated in another pair. */
-                if (p1 & 1u) {
-                    unsigned xshadow = (p1 == 15u) ? PX_Y : PX_X;
-                    if (!(explicit_fields & (1u << xshadow)))
-                        dst->draw_delta[xshadow] = dst->x_negative ? 0xffff0000u : 65536u;
+                    /* Table 2.9c p15: odd pair1 values implicitly step XShadow
+                     * (X for pair1 = 1,3,5,7,9,13; Y for pair1 = 15) by +-1
+                     * according to XDir unless explicitly iterated in another pair. */
+                    if (p1 & 1u) {
+                        unsigned xshadow = (p1 == 15u) ? PX_Y : PX_X;
+                        if (!(explicit_fields & (1u << xshadow)))
+                            dst->draw_delta[xshadow] = dst->x_negative ? 0xffff0000u : 65536u;
+                    }
                 }
                 if ((present & 3u) != 3u)
                     return RDV_ERR_UNIMPLEMENTED;
@@ -733,13 +743,61 @@ rdv_result rdv_software_draw_submit(rdv_software_graphics *e, const rdv_graphics
             }
         }
     }
+    /* Fog and Z scissor validation also reads live coordinate shadow state.
+     * Reuse only a fully decoded snapshot with no such dependencies. */
+    dst->scalar_modes_valid = scalar_draw && !dst->all_scissored && dst->local_pow2 &&
+                             !dst->fog_en && !dst->z_scissor_en;
     dst->active_token = ++dst->next_token;
     dst->active = true;
     *token = dst->active_token;
-    if (!in_place)
-        *e = scratch;
     return RDV_OK;
 }
+
+/* Strict submission is transactional. Keep its snapshot off the live draw path. */
+static __attribute__((noinline)) rdv_result submit_draw_strict(
+    rdv_software_graphics *e, const rdv_graphics_packet *p, uint64_t *token) {
+    rdv_software_graphics scratch = *e;
+    const rdv_result rc = submit_draw(&scratch, p, token, false);
+    if (rc == RDV_OK)
+        *e = scratch;
+    return rc;
+}
+
+rdv_result rdv_software_draw_submit(rdv_software_graphics *e, const rdv_graphics_packet *p,
+                                    uint64_t *token) {
+    if (e->next_token == UINT64_MAX)
+        return RDV_ERR_CONFIG;
+    if (p->kind == RDV_IC_STEP) {
+        if (!e->pixel_state)
+            return RDV_ERR_UNIMPLEMENTED;
+        const rdv_result rc = validate_step(e, p);
+        if (rc != RDV_OK)
+            return rc;
+        if (e->foreground_write_count != e->pixel_state->write_count[19] ||
+            e->foreground_rgb_write_count != e->pixel_state->write_count[27])
+            e->foreground_argb = false;
+        e->foreground_write_count = e->pixel_state->write_count[19];
+        e->foreground_rgb_write_count = e->pixel_state->write_count[27];
+        e->pixel[1] = e->pixel_state->words[1];
+        e->pixel[2] = e->pixel_state->words[2];
+        e->packet = *p;
+        e->position = 0u;
+        e->parallel = false;
+        e->foreground_snapshot_argb = false;
+        e->resetting = false;
+        e->all_scissored = false;
+        e->q_pipelined = false;
+        e->next_q = 0u;
+        e->active_token = ++e->next_token;
+        e->active = true;
+        *token = e->active_token;
+        return RDV_OK;
+    }
+    if (e->pixel_state && e->pixel_state->permissive_hardware)
+        return submit_draw(e, p, token, true);
+    return submit_draw_strict(e, p, token);
+}
+
 static uint32_t draw_color(const rdv_software_graphics *e) {
     uint32_t color = rdv_software_foreground(e, e->pixel[19]);
     unsigned i;
@@ -1259,6 +1317,8 @@ rdv_result rdv_software_graphics_fast_step(rdv_software_graphics *e, uint8_t opc
         e->foreground_argb = false;
     e->foreground_write_count = e->pixel_state->write_count[19];
     e->foreground_rgb_write_count = e->pixel_state->write_count[27];
+    if (e->pixel[1] != e->pixel_state->words[1] || e->pixel[2] != e->pixel_state->words[2])
+        e->scalar_modes_valid = false;
     e->pixel[1] = e->pixel_state->words[1];
     e->pixel[2] = e->pixel_state->words[2];
 
@@ -1310,7 +1370,9 @@ rdv_result rdv_software_graphics_fast_draw(rdv_software_graphics *e, const rdv_g
 
     const unsigned total = e->draw_remaining;
     while (e->active) {
-        rc = rdv_software_draw_burst(e, 65536u);
+        rc = !e->parallel && e->packet.kind == RDV_IC_DRAW && e->draw_remaining <= 1u
+                 ? rdv_software_draw_tick(e)
+                 : rdv_software_draw_burst(e, 65536u);
         if (rc != RDV_OK) {
             e->active = false;
             return rc;
