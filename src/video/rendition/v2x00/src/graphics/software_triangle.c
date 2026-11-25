@@ -5,6 +5,7 @@
  * 64-bit intermediates and reports coordinates outside its explicit range.
  */
 #include "rdv2x/pixel_registers.h"
+#include "rdv2x/memory_fabric.h"
 #include "rdv2x/seed_rom.h"
 #include "software_triangle.h"
 
@@ -327,7 +328,7 @@ static rdv_result triangle_setup_span(rdv_software_graphics *e, const uint32_t *
 
 static rdv_result triangle_burst(rdv_software_graphics *e, const uint32_t *t, bool backwards,
                                  bool swap, bool decreasing, unsigned max_pixels,
-                                 unsigned *emitted_out) {
+                                 unsigned *emitted_out, uint64_t *timing_cycle) {
     const uint32_t drawctl = e->packet.drawctl;
     const bool iter_d = (drawctl & 0x100u) != 0u;
     const bool iter_a = (drawctl & 0x200u) != 0u;
@@ -371,6 +372,14 @@ static rdv_result triangle_burst(rdv_software_graphics *e, const uint32_t *t, bo
             }
             if (!e->active)
                 break;
+            if (timing_cycle) {
+                ++*timing_cycle;
+                if (e->tri_span) {
+                    unsigned span_pixels;
+                    *timing_cycle += rdv_software_triangle_span_clocks(
+                        e, backwards, *timing_cycle, &span_pixels);
+                }
+            }
             if (!e->tri_span) {
                 /* Empty span advanced tri_y. In 1-pixel strict mode, yield one tick. */
                 if (max_pixels == 1u)
@@ -779,7 +788,7 @@ static rdv_result aaedge_tick(rdv_software_graphics *e, const uint32_t *t, bool 
 }
 
 static rdv_result triangle_burst_counted(rdv_software_graphics *e, unsigned max_pixels,
-                                         unsigned *emitted_out) {
+                                         unsigned *emitted_out, uint64_t *timing_cycle) {
     const uint32_t *t = e->packet.triangle_registers;
     const bool permissive = e->pixel_state && e->pixel_state->permissive_hardware;
     uint32_t dx = t[32];
@@ -792,7 +801,7 @@ static rdv_result triangle_burst_counted(rdv_software_graphics *e, unsigned max_
         *emitted_out = 0u;
 
     if (primitive == 0u)
-        return triangle_burst(e, t, backwards, swap, decreasing, max_pixels, emitted_out);
+        return triangle_burst(e, t, backwards, swap, decreasing, max_pixels, emitted_out, timing_cycle);
 
     unsigned step = 0u;
     for (; step < max_pixels && e->active; ++step) {
@@ -830,14 +839,14 @@ static rdv_result triangle_burst_counted(rdv_software_graphics *e, unsigned max_
 }
 
 rdv_result rdv_software_triangle_burst(rdv_software_graphics *e, unsigned max_pixels) {
-    return triangle_burst_counted(e, max_pixels, NULL);
+    return triangle_burst_counted(e, max_pixels, NULL, NULL);
 }
 
 rdv_result rdv_software_triangle_tick(rdv_software_graphics *e) {
     return rdv_software_triangle_burst(e, 1u);
 }
 
-rdv_result rdv_software_triangle_clock(rdv_software_graphics *e) {
+rdv_result rdv_software_triangle_clock(rdv_software_graphics *e, uint64_t cycle) {
     const uint32_t *t = e->packet.triangle_registers;
     const bool decreasing = (t[32] & 1u) != 0u;
     rdv_result rc = RDV_OK;
@@ -846,7 +855,20 @@ rdv_result rdv_software_triangle_clock(rdv_software_graphics *e) {
         if (--e->span_startup_remaining)
             return RDV_OK;
     } else if (e->tri_span) {
+        if (e->fabric && e->fabric->cfg.pixel_burst_bytes) {
+            if (!e->span_batch_pixels)
+                e->span_batch_clocks = rdv_software_triangle_span_clocks(
+                    e, (t[32] >> 31u) != 0u, cycle, &e->span_batch_pixels);
+            e->span_bus_credit += e->span_batch_pixels;
+            if (e->span_bus_credit < e->span_batch_clocks)
+                return RDV_OK;
+            e->span_bus_credit -= e->span_batch_clocks;
+        }
         rc = rdv_software_triangle_tick(e);
+        if (!e->tri_span) {
+            e->span_bus_credit = 0u;
+            e->span_batch_clocks = e->span_batch_pixels = 0u;
+        }
     } else {
         const bool backwards = (t[32] >> 31u) != 0u;
         const bool swap = (t[32] & 32u) != 0u || (e->packet.drawctl & 0x1000u) != 0u;
@@ -858,9 +880,9 @@ rdv_result rdv_software_triangle_clock(rdv_software_graphics *e) {
     return rc;
 }
 
-rdv_result rdv_software_graphics_fast_triangle(rdv_software_graphics *e,
-                                               const rdv_graphics_packet *p,
-                                               unsigned *pixels_out) {
+rdv_result rdv_software_fast_triangle_timed(rdv_software_graphics *e, const rdv_graphics_packet *p,
+                                            unsigned *pixels_out, uint64_t start,
+                                            uint64_t *elapsed) {
     uint64_t tok = 0u;
     if (pixels_out)
         *pixels_out = 0u;
@@ -879,11 +901,14 @@ rdv_result rdv_software_graphics_fast_triangle(rdv_software_graphics *e,
     e->active_seed_origin = e->risc->seed_origin;
 
     const int32_t first_line = e->tri_y;
+    const bool area = rdv_is_area_triangle(p);
+    uint64_t timing_cycle = start + RDV_TRIANGLE_SETUP_CLOCKS;
+    const bool timed = elapsed && area && e->fabric && e->fabric->cfg.pixel_burst_bytes;
     e->tri_scanlines = 0u;
     uint64_t total_pixels = 0u;
     while (e->active) {
         unsigned chunk_px = 0u;
-        rc = triangle_burst_counted(e, 65536u, &chunk_px);
+        rc = triangle_burst_counted(e, 65536u, &chunk_px, timed ? &timing_cycle : NULL);
         total_pixels += chunk_px;
         if (rc != RDV_OK) {
             e->active = false;
@@ -892,9 +917,23 @@ rdv_result rdv_software_graphics_fast_triangle(rdv_software_graphics *e,
     }
     if (pixels_out)
         *pixels_out = total_pixels > UINT32_MAX ? UINT32_MAX : (unsigned)total_pixels;
-    if (rdv_is_area_triangle(p)) {
+    if (area) {
         const int64_t delta = (int64_t)e->tri_y - first_line;
         e->tri_scanlines = (unsigned)(delta < 0 ? -delta : delta);
     }
+    if (elapsed) {
+        if (timed)
+            *elapsed = timing_cycle - start;
+        else if (area)
+            *elapsed = RDV_TRIANGLE_SETUP_CLOCKS + e->tri_scanlines + total_pixels;
+        else
+            *elapsed = total_pixels * ((e->blend_en || (e->zmode && e->zwrite)) ? 2u : 1u);
+    }
     return RDV_OK;
+}
+
+rdv_result rdv_software_graphics_fast_triangle(rdv_software_graphics *e,
+                                               const rdv_graphics_packet *p,
+                                               unsigned *pixels_out) {
+    return rdv_software_fast_triangle_timed(e, p, pixels_out, 0u, NULL);
 }

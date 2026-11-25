@@ -44,7 +44,7 @@ typedef struct rdv_fabric_profile {
     unsigned i_line_bytes;      /* 0 inherits line_bytes; otherwise power of two, 8..64 */
     bool icache_noncoherent;    /* research profile: VRAM writes do not snoop I-cache */
     unsigned pixel_burst_bytes; /* zero retains the ideal span model */
-    bool native_cache_timing;   /* opt-in timing for dynarec fetches and loads */
+    bool native_cache_timing;   /* time dynarec fetches and loads */
 } rdv_fabric_profile;
 
 typedef struct rdv_fabric_line {
@@ -71,6 +71,15 @@ typedef struct rdv_fabric_stats {
     uint64_t pixel_bursts, pixel_bytes;
 } rdv_fabric_stats;
 
+/* Refill cadence uses 1/256 MClk units. Separating line and refill cadence
+ * preserves horizontal blanking without ticking at the pixel clock. */
+typedef struct rdv_fabric_scanout {
+    uint32_t line_q8, refill_q8;
+    uint32_t base_a, base_b, pitch, address_mask;
+    unsigned bytes, fifo_bytes, active_lines, total_lines;
+    bool line_double, alternate, interlace;
+} rdv_fabric_scanout;
+
 typedef struct rdv_fabric {
     rdv_fabric_profile cfg;
     unsigned line_shift;
@@ -96,7 +105,11 @@ typedef struct rdv_fabric {
     uint64_t host_requests;
     uint32_t host_word_cycles;
     uint64_t bus_busy_until, next_refresh;
-    unsigned scanout_free_q10; /* zero means full capacity, otherwise 1..1023 */
+    unsigned refresh_pending;
+    rdv_fabric_scanout scanout;
+    uint64_t scanout_origin, scanout_next;
+    unsigned scanout_line, scanout_offset;
+    bool scanout_even;
     bool ready;
 } rdv_fabric;
 
@@ -126,12 +139,14 @@ rdv_result rdv_fabric_timing(void *user, const rdv_timing_request *request,
 rdv_result rdv_fabric_configure_memctl(rdv_fabric *f, uint32_t memctl, uint32_t memdiag,
                                        unsigned fitted_mb);
 void rdv_fabric_set_blank(rdv_fabric *f, bool blank);
-/* Model CRTC fetches as a frame-averaged reservation of DRAM service time. */
-void rdv_fabric_set_scanout_load(rdv_fabric *f, uint64_t memory_hz, uint64_t fetch_mclks_per_second);
-/* Reserve one batch of pixel-engine traffic. The byte estimate can include
- * several logical streams, but the bus is booked only once for the batch. */
-rdv_result rdv_fabric_reserve_pixel_bursts(rdv_fabric *f, uint64_t start_sclk, uint64_t bytes,
-                                           uint64_t *ready_sclk);
+void rdv_fabric_program_refresh(rdv_fabric *f, uint64_t cycle);
+void rdv_fabric_set_scanout(rdv_fabric *f, const rdv_fabric_scanout *mode, uint64_t cycle,
+                            unsigned line, bool even);
+/* Reserve a contiguous graphics stream, keeping bank and row addresses.
+ * A nonzero wrap mask describes local VRAM. */
+rdv_result rdv_fabric_reserve_graphics(rdv_fabric *f, rdv_fabric_master master,
+                                       uint32_t address, uint32_t wrap_mask, uint64_t bytes,
+                                       uint64_t start_sclk, uint64_t *ready_sclk);
 /* RDV-EVID-083: preserve already queued logical SClk deadlines when a
  * documented PLL divider ratio changes. This is inferred transition policy. */
 rdv_result rdv_fabric_reclock(rdv_fabric *f, unsigned numerator, unsigned denominator);

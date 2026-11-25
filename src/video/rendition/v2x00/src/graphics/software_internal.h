@@ -35,9 +35,17 @@ bool rdv_software_pixel_flat_span(rdv_software_graphics *, unsigned x, unsigned 
 uint32_t rdv_software_foreground(const rdv_software_graphics *, uint32_t);
 rdv_result rdv_software_triangle_tick(rdv_software_graphics *);
 rdv_result rdv_software_triangle_burst(rdv_software_graphics *, unsigned max_pixels);
-rdv_result rdv_software_triangle_clock(rdv_software_graphics *);
+rdv_result rdv_software_triangle_clock(rdv_software_graphics *, uint64_t cycle);
+rdv_result rdv_software_fast_triangle_timed(rdv_software_graphics *, const rdv_graphics_packet *,
+                                            unsigned *pixels, uint64_t start, uint64_t *elapsed);
 unsigned rdv_software_rdraw_bus_bytes(const rdv_software_graphics *);
 unsigned rdv_software_rdraw_clocks(const rdv_software_graphics *, unsigned pixels, uint64_t start);
+unsigned rdv_software_triangle_span_clocks(const rdv_software_graphics *, bool backwards,
+                                           uint64_t start, unsigned *pixels);
+uint64_t rdv_software_fill_memory_ready(const rdv_software_graphics *, const rdv_graphics_packet *,
+                                        uint32_t address, unsigned pixels, uint64_t start);
+void rdv_software_texture_timing_rows(const rdv_software_graphics *, uint32_t q, uint32_t u,
+                                       uint32_t v, uint32_t addresses[2]);
 
 /* RDV-EVID-219: four setup clocks, including the RISC issue clock. */
 enum { RDV_TRIANGLE_SETUP_CLOCKS = 3u };

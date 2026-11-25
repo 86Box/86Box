@@ -1,8 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
  * RDV-EVID-037/082/085/086: V2200 Rev B sections 2.6-2.11.
- * Integer fill semantics and the documented Table 2.11d launch delays are
- * modeled. Per-pixel progress after launch remains a functional scheduler,
- * since the specification does not calibrate fill memory throughput.
+ * Integer fill semantics, Table 2.11d launch delays, and optional shared
+ * DRAM timing at burst granularity.
  */
 #include "rdv2x/pixel_registers.h"
 #include "rdv2x/memory_fabric.h"
@@ -187,6 +186,7 @@ static rdv_result submit(void *user, const rdv_graphics_packet *p, uint64_t *tok
      * write as unchanged setup. */
     e->fill_startup_remaining = 0u;
     e->fill_clock_phase = 0u;
+    e->fill_batch_pixels = 0u;
     if (p->opcode >= 0xecu && p->opcode <= 0xeeu) {
         if (!cbrush_startup_can_be_skipped(e, p, bpp)) {
             if (p->opcode == 0xecu)
@@ -273,21 +273,19 @@ static inline uint32_t solid_fill_lane(uint32_t color, uint32_t address, unsigne
     return color >> ((4u - bpp - (address & 3u)) * 8u);
 }
 
-unsigned rdv_software_rdraw_clocks(const rdv_software_graphics *e, unsigned pixels, uint64_t start) {
-    uint64_t ready;
-    const unsigned bytes = rdv_software_rdraw_bus_bytes(e);
-    if (e->fabric && e->fabric->cfg.pixel_burst_bytes &&
-        rdv_fabric_reserve_pixel_bursts(e->fabric, start, (uint64_t)bytes * pixels, &ready) == RDV_OK &&
-        ready - start <= UINT32_MAX) {
-        const unsigned memory_clocks = (unsigned)(ready - start);
-        return memory_clocks > pixels ? memory_clocks : pixels;
-    }
-    const uint64_t cost = (uint64_t)pixels * rdv_rdraw_scaled_pixel_bytes(e, bytes);
-    const uint64_t rate = e->memory_bytes_per_clock;
-    if (!rate || rdv_rdraw_scaled_pixel_bytes(e, bytes) <= rate)
-        return pixels;
-    const uint64_t clocks = cost / rate + (cost % rate != 0u);
-    return clocks > UINT32_MAX ? UINT32_MAX : (unsigned)clocks;
+uint64_t rdv_software_fill_memory_ready(const rdv_software_graphics *e, const rdv_graphics_packet *p,
+                                        uint32_t address, unsigned pixels, uint64_t start) {
+    const uint64_t bytes = (uint64_t)pixels * e->bytes_per_pixel;
+    const uint32_t mask = p->fill_registers[1];
+    const uint32_t enabled = mask & (e->sgram ? UINT32_MAX : 0x01010101u);
+    uint64_t ready = start;
+    if (!enabled || !bytes)
+        return ready;
+    /* SGRAM bit masks can require an old value. SDRAM uses byte enables. */
+    if (e->sgram && mask != UINT32_MAX)
+        (void)rdv_fabric_reserve_graphics(e->fabric, RDV_MASTER_FILL, address, 0u, bytes, ready, &ready);
+    (void)rdv_fabric_reserve_graphics(e->fabric, RDV_MASTER_FILL, address, 0u, bytes, ready, &ready);
+    return ready;
 }
 
 static rdv_result tick_one(void *user, uint64_t cycle, unsigned fill_pixel_budget) {
@@ -310,7 +308,7 @@ static rdv_result tick_one(void *user, uint64_t cycle, unsigned fill_pixel_budge
         unsigned budget = 1u;
         if (p->kind == RDV_IC_TRIANGLE && e->pixel_state && e->pixel_state->permissive_hardware &&
             rdv_is_area_triangle(p))
-            return rdv_software_triangle_clock(e);
+            return rdv_software_triangle_clock(e, cycle);
         if (e->span_startup_remaining) {
             --e->span_startup_remaining;
             return RDV_OK;
@@ -467,14 +465,39 @@ static rdv_result tick(void *user, uint64_t cycle) {
     unsigned budget = 1u;
     if (!e || !e->risc)
         return RDV_ERR_CONFIG;
-    if (e->active && e->packet.kind == RDV_IC_FILL && !e->fill_startup_remaining &&
-        e->bytes_per_pixel && e->memory_bytes_per_clock) {
-        const uint64_t pixel_cost =
-            (uint64_t)e->bytes_per_pixel * (e->memory_clock_divisor ? e->memory_clock_divisor : 1u);
-        const uint64_t credit = e->fill_clock_phase + e->memory_bytes_per_clock;
-        const uint64_t pixels = credit / pixel_cost;
-        e->fill_clock_phase = credit % pixel_cost;
-        budget = pixels < e->packet.length ? (unsigned)pixels : e->packet.length;
+    if (e->active && e->packet.kind == RDV_IC_FILL && !e->fill_startup_remaining) {
+        const rdv_graphics_packet *p = &e->packet;
+        if (e->fabric && e->fabric->cfg.pixel_burst_bytes) {
+            if (!e->fill_batch_pixels) {
+                const unsigned bpp = e->bytes_per_pixel;
+                const uint32_t address = p->base_address + e->position * bpp;
+                const unsigned burst = e->fabric->cfg.pixel_burst_bytes;
+                budget = (burst - (address & (burst - 1u))) / bpp;
+                if (budget > p->length - e->position)
+                    budget = p->length - e->position;
+                if (p->opcode == 0xe7u || p->opcode == 0xebu || p->opcode == 0xefu) {
+                    const unsigned per_word = p->opcode == 0xefu ? 4u / bpp : 32u;
+                    const unsigned items = e->source_remaining + e->risc->input.size * per_word;
+                    if (items <= e->source_skip)
+                        return tick_one(e, cycle, 1u);
+                    if (budget > items - e->source_skip)
+                        budget = items - e->source_skip;
+                }
+                e->fill_batch_pixels = budget;
+                e->fill_ready_cycle = rdv_software_fill_memory_ready(e, p, address, budget, cycle);
+            }
+            if (cycle < e->fill_ready_cycle)
+                return RDV_OK;
+            budget = e->fill_batch_pixels;
+            e->fill_batch_pixels = 0u;
+        } else if (e->bytes_per_pixel && e->memory_bytes_per_clock) {
+            const uint64_t pixel_cost =
+                (uint64_t)e->bytes_per_pixel * (e->memory_clock_divisor ? e->memory_clock_divisor : 1u);
+            const uint64_t credit = e->fill_clock_phase + e->memory_bytes_per_clock;
+            const uint64_t pixels = credit / pixel_cost;
+            e->fill_clock_phase = credit % pixel_cost;
+            budget = pixels < p->length ? (unsigned)pixels : p->length;
+        }
     }
     for (unsigned consumed = 0u; consumed < budget;) {
         uint32_t position = e->position;

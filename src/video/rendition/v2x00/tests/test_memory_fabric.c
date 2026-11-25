@@ -38,23 +38,41 @@ static uint64_t request(rdv_fabric *f, rdv_fabric_master master, rdv_access_kind
     assert(ready >= cycle);
     return ready;
 }
-static void test_scanout_and_pixel_bursts_share_service(void) {
+static void test_scanout_and_graphics_share_service(void) {
     rdv_fabric f;
     rdv_fabric_profile p = profile();
+    const rdv_fabric_scanout mode = {
+        .line_q8 = 128u * 256u, .refill_q8 = 32u * 256u,
+        .base_a = 0x400u, .base_b = 0x800u, .pitch = 128u, .address_mask = 0xffffu,
+        .bytes = 128u, .fifo_bytes = 64u, .active_lines = 2u, .total_lines = 4u,
+        .alternate = true,
+    };
     uint64_t ready;
     p.pixel_burst_bytes = 64u;
     assert(rdv_fabric_init(&f, &p) == RDV_OK);
-    rdv_fabric_set_scanout_load(&f, 100000000u, 10000000u);
-    assert(rdv_fabric_reserve_pixel_bursts(&f, 10u, 64u, &ready) == RDV_OK);
-    assert(ready == 16u && f.stats.pixel_bursts == 1u && f.stats.pixel_bytes == 64u);
-    assert(request(&f, RDV_MASTER_PCI, RDV_ACCESS_READ, 0x1000u, 4u, 10u) > ready);
-    assert(f.stats.bus_conflicts == 1u);
+    rdv_fabric_set_scanout(&f, &mode, 0u, 0u, true);
+    assert(rdv_fabric_reserve_graphics(&f, RDV_MASTER_PIXEL, 0x200u, 0u, 64u, 5u, &ready) == RDV_OK);
+    assert(ready == 17u && f.stats.pixel_bursts == 1u && f.stats.pixel_bytes == 64u);
+    assert(f.stats.requests[RDV_MASTER_SCANOUT] == 1u && f.stats.row_misses == 2u);
+    assert(request(&f, RDV_MASTER_PCI, RDV_ACCESS_READ, 0x1000u, 4u, 5u) > ready);
+    assert(f.stats.requests[RDV_MASTER_SCANOUT] == 2u);
+    (void)request(&f, RDV_MASTER_DMA, RDV_ACCESS_READ, 0x1000u, 4u, 90u);
+    assert(f.stats.requests[RDV_MASTER_SCANOUT] == 4u);
+    (void)request(&f, RDV_MASTER_DMA, RDV_ACCESS_READ, 0x1000u, 4u, 180u);
+    assert(f.stats.requests[RDV_MASTER_SCANOUT] == 4u); /* Vertical blank. */
+    (void)request(&f, RDV_MASTER_DMA, RDV_ACCESS_READ, 0x10u, 4u, 256u);
+    assert(f.stats.requests[RDV_MASTER_SCANOUT] == 5u && f.bank[0].open_row == 4u);
 
     assert(rdv_fabric_init(&f, &p) == RDV_OK);
-    rdv_fabric_set_scanout_load(&f, 100000000u, 10000000u);
+    rdv_fabric_set_scanout(&f, &mode, 0u, 0u, true);
     assert(rdv_fabric_configure_memctl(&f, 0u, 1u << 1u, 4u) == RDV_OK);
-    assert(rdv_fabric_reserve_pixel_bursts(&f, 10u, 64u, &ready) == RDV_OK);
-    assert(ready == 15u); /* MemDiag disables scanout fetches. */
+    assert(rdv_fabric_reserve_graphics(&f, RDV_MASTER_FILL, 0x200u, 0u, 64u, 5u, &ready) == RDV_OK);
+    assert(ready == 13u && f.stats.requests[RDV_MASTER_SCANOUT] == 0u);
+    assert(rdv_fabric_reserve_graphics(&f, RDV_MASTER_TRIANGLE, 0x200u, 0u, 64u, ready, &ready) == RDV_OK);
+    assert(ready == 18u && f.stats.row_hits == 1u);
+    assert(rdv_fabric_reserve_graphics(&f, RDV_MASTER_TRIANGLE, 0x3f8u, 0x3ffu, 16u, ready,
+                                        &ready) == RDV_OK);
+    assert(f.stats.pixel_bursts == 4u && f.bank[0].open_row == 0u && f.bank[1].open_row == 1u);
 }
 
 static void test_misses_hits_merging_and_collisions(void) {
@@ -117,6 +135,35 @@ static void test_line_crossing_bank_rows_and_refresh(void) {
     two = request(&f, RDV_MASTER_DMA, RDV_ACCESS_WRITE, 0x400, 16, one + 30);
     assert(two > one && f.stats.refresh_events > 0);
     assert(f.stats.uncached_requests == 1u);
+}
+static void test_programmed_refresh_and_pending_queue(void) {
+    rdv_fabric f;
+    rdv_fabric_profile p = profile();
+    p.mclk_numerator = p.mclk_denominator = 1u;
+    p.refresh_interval_mclks = 1567u;
+    p.refresh_duration_mclks = 3u;
+    p.pixel_burst_bytes = 64u;
+    assert(rdv_fabric_init(&f, &p) == RDV_OK);
+    const uint32_t ctl = (2u << 16u) | (1u << 13u);
+    assert(rdv_fabric_configure_memctl(&f, ctl, 0u, 4u) == RDV_OK);
+    rdv_fabric_program_refresh(&f, 0u);
+    assert(f.cfg.refresh_interval_mclks == 95u && f.next_refresh == 95u);
+    rdv_fabric_set_blank(&f, false);
+    uint64_t ready;
+    assert(rdv_fabric_reserve_graphics(&f, RDV_MASTER_FILL, 0u, 0u, 64u, 200u, &ready) == RDV_OK);
+    assert(ready == 215u && f.refresh_pending == 2u && f.stats.refresh_events == 0u);
+    rdv_fabric_set_blank(&f, true);
+    assert(rdv_fabric_reserve_graphics(&f, RDV_MASTER_FILL, 0u, 0u, 64u, ready, &ready) == RDV_OK);
+    assert(ready == 236u && f.refresh_pending == 0u && f.stats.refresh_events == 2u);
+
+    assert(rdv_fabric_configure_memctl(&f, 0u, 1u << 11u, 4u) == RDV_OK);
+    rdv_fabric_program_refresh(&f, ready);
+    assert(f.cfg.refresh_interval_mclks == 31u && f.next_refresh == ready + 31u);
+    (void)request(&f, RDV_MASTER_PCI, RDV_ACCESS_READ, 0u, 4u, 2000u);
+    assert(f.refresh_pending == 32u && f.stats.refresh_events == 2u);
+    assert(rdv_fabric_configure_memctl(&f, 1u << 15u, 0u, 4u) == RDV_OK);
+    (void)request(&f, RDV_MASTER_PCI, RDV_ACCESS_READ, 0u, 4u, 2010u);
+    assert(f.refresh_pending == 0u && f.stats.refresh_events == 2u);
 }
 static void test_invalid_configuration_and_wrap(void) {
     rdv_fabric f;
@@ -357,7 +404,7 @@ static void test_randomized_coherence_and_arbitration(void) {
 }
 
 int main(void) {
-    test_scanout_and_pixel_bursts_share_service();
+    test_scanout_and_graphics_share_service();
     const bool tick_full_rate = test_warm_instruction_fetch_throughput(false, WARM_SCALAR);
     const bool steady_full_rate = test_warm_instruction_fetch_throughput(true, WARM_SCALAR);
     const bool vector_full_rate = test_warm_instruction_fetch_throughput(false, WARM_VECTOR);
@@ -368,6 +415,7 @@ int main(void) {
     test_misses_hits_merging_and_collisions();
     test_external_write_and_direct_write_contract();
     test_line_crossing_bank_rows_and_refresh();
+    test_programmed_refresh_and_pending_queue();
     test_invalid_configuration_and_wrap();
     test_risc_integration();
     test_icache_flag_and_flush();

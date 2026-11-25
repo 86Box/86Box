@@ -631,6 +631,8 @@ rdv_result rdv_board_native_write(rdv_board_bus *b, unsigned off, unsigned width
         rc = rdv_fabric_configure_memctl(&b->fabric, ctl, diag, fitted_mb);
         if (rc != RDV_OK)
             return rc;
+        if (off == 0xa0u)
+            rdv_fabric_program_refresh(&b->fabric, b->clock);
         b->memctl = ctl;
         b->memdiag = diag;
         b->software_graphics.sgram = (ctl & 1u) != 0u;

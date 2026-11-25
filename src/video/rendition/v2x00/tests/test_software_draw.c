@@ -2,7 +2,6 @@
  * RDV-EVID-085/086: independently expected framebuffer and raw RISC tests.
  */
 #include "rdv2x/memory_fabric.h"
-#include "rdv2x/native_crtc.h"
 #include "rdv2x/pixel_registers.h"
 #include "rdv2x/seed_rom.h"
 #include "rdv2x/software_graphics.h"
@@ -103,15 +102,16 @@ static void steps(void) {
     rdv_software_graphics_reset(&e);
     assert(e.pixel_state == &px && e.shadow_valid == 0u);
 }
-static void shared_vram_span_calibration(void) {
-    const rdv_native_crtc display = {.ctl = (1u << 12u) | 4u, .width = 768u, .height = 576u,
-                                    .total_lines = 625u, .line_us = 25.6, .bytes_per_pixel = 2u,
-                                    .timing_valid = true, .framebuffer_valid = true};
-    const uint64_t fetch_rate = rdv_native_crtc_fetch_rate(&display, 2u);
-    assert(fetch_rate == 8640000u);
-    /* A 16-pixel bilinear ARGB span estimates 320 bytes, five 64-byte
-     * bursts, and 50 MClks before scanout. Include five setup clocks. */
-    const unsigned expected[2][2] = {{30u, 33u}, {35u, 39u}};
+static void shared_vram_span_timing(void) {
+    const rdv_fabric_scanout display = {
+        .line_q8 = 256u * 256u, .refill_q8 = 64u * 256u, .base_a = 32768u,
+        .pitch = 64u, .address_mask = 65535u, .bytes = 64u, .fifo_bytes = 64u,
+        .active_lines = 1u, .total_lines = 2u,
+    };
+    /* Each texture row requires two bursts. The fifth burst writes color
+     * into a different row in the same bank. A simultaneous display refill
+     * selects a third row before the draw can read its first texel. */
+    const unsigned expected[2][2] = {{33u, 40u}, {40u, 47u}};
     for (unsigned slow = 0u; slow < 2u; ++slow) {
         for (unsigned scanout = 0u; scanout < 2u; ++scanout) {
             for (unsigned fast = 0u; fast < 2u; ++fast) {
@@ -122,8 +122,8 @@ static void shared_vram_span_calibration(void) {
                     .mclk_denominator = slow ? 3u : 1u, .pixel_burst_bytes = 64u};
                 rdv_fabric fabric;
                 assert(rdv_fabric_init(&fabric, &profile) == RDV_OK);
-                rdv_fabric_set_scanout_load(&fabric, slow ? 83521667u : 100226000u,
-                                            scanout ? fetch_rate : 0u);
+                if (scanout)
+                    rdv_fabric_set_scanout(&fabric, &display, 6u, 0u, true);
                 setup(12u);
                 px.permissive_hardware = true;
                 e.fabric = &fabric;
@@ -155,6 +155,10 @@ static void shared_vram_span_calibration(void) {
                     for (unsigned now = 1u; now <= clocks; ++now) {
                         assert(api.tick(api.user, now) == RDV_OK);
                         assert(api.poll(api.user, token, &done) == RDV_OK);
+                        if (done != (now == clocks))
+                            fprintf(stderr, "span ratio=%u/%u scanout=%u tick=%u elapsed=%u expected=%u\n",
+                                    profile.mclk_numerator, profile.mclk_denominator, scanout,
+                                    now, e.span_batch_clocks + 5u, clocks);
                         assert(done == (now == clocks));
                         if (now <= 5u)
                             assert(at(0, 0) == 0u);
@@ -163,10 +167,10 @@ static void shared_vram_span_calibration(void) {
                 for (unsigned x = 0u; x < 16u; ++x)
                     assert(at(x, 0) == 0xff205090u);
                 assert(fabric.stats.pixel_bursts == 5u && fabric.stats.pixel_bytes == 320u);
+                assert(fabric.stats.requests[RDV_MASTER_SCANOUT] == scanout);
             }
         }
     }
-    puts("Bilinear span calibration (SClk, scanout off/on): 100.226 MHz 30/33, 83.522 MHz 35/39");
 }
 
 static void parameterized(void) {
@@ -421,6 +425,74 @@ static void live_triangle_clock_budget(void) {
         assert(rdv_software_graphics_fast_triangle(&e, &p, &fast_pixels) == RDV_OK);
         assert(fast_pixels == pixels && e.tri_scanlines == scanlines);
         assert(at(1, 2) == 0xff123456u);
+    }
+}
+
+static void timed_triangles_and_fills(void) {
+    const rdv_fabric_profile profile = {
+        .line_bytes = 16u, .i_sets = 8u, .d_sets = 8u, .banks = 4u, .bank_bit = 4u, .row_bit = 12u,
+        .mclk_numerator = 1u, .mclk_denominator = 1u, .row_hit_mclks = 2u, .row_miss_mclks = 4u,
+        .precharge_mclks = 2u, .burst_mclks = 2u, .pixel_burst_bytes = 64u,
+    };
+    uint64_t triangle_elapsed = 0u;
+    for (unsigned pass = 0u; pass < 2u; ++pass) {
+        const bool fast = pass == 0u;
+        rdv_fabric fabric;
+        assert(rdv_fabric_init(&fabric, &profile) == RDV_OK);
+        setup(12);
+        px.permissive_hardware = true;
+        e.fabric = &fabric;
+        rdv_graphics_packet p = tri();
+        uint64_t ready;
+        assert(rdv_fabric_request(&fabric, RDV_MASTER_PCI, RDV_ACCESS_READ, 0u, 4u, 6u,
+                                   &ready) == RDV_OK && ready == 12u);
+        if (fast) {
+            unsigned pixels;
+            assert(rdv_software_fast_triangle_timed(&e, &p, &pixels, 1u, &triangle_elapsed) == RDV_OK);
+            assert(pixels == 8u && triangle_elapsed > 15u);
+        } else {
+            uint64_t token;
+            bool done;
+            assert(api.submit(api.user, &p, &token) == RDV_OK);
+            for (unsigned now = 1u; now <= triangle_elapsed; ++now) {
+                assert(api.tick(api.user, now) == RDV_OK);
+                assert(api.poll(api.user, token, &done) == RDV_OK);
+                assert(done == (now == triangle_elapsed));
+            }
+        }
+        assert(at(1, 2) == 0xff123456u && at(3, 2) == 0u);
+        assert(fabric.stats.requests[RDV_MASTER_TRIANGLE] == 3u && fabric.stats.pixel_bytes == 32u);
+
+        assert(rdv_fabric_init(&fabric, &profile) == RDV_OK);
+        setup(12);
+        px.permissive_hardware = true;
+        e.fabric = &fabric;
+        p = packet(RDV_IC_FILL, 0xe8u);
+        p.base_address = 4096u;
+        p.length = 16u;
+        p.fill_registers[0] = 4u;
+        p.fill_registers[1] = UINT32_MAX;
+        p.fill_registers[2] = 0xff778899u;
+        assert(rdv_fabric_request(&fabric, RDV_MASTER_PCI, RDV_ACCESS_READ, 0u, 4u, 0u,
+                                   &ready) == RDV_OK && ready == 6u);
+        if (fast) {
+            unsigned pixels;
+            assert(rdv_software_graphics_fast_fill(&e, &p, NULL, NULL, NULL, 0u, 0u, NULL, NULL,
+                                                   &pixels) == RDV_OK && pixels == 16u);
+            assert(rdv_software_fill_memory_ready(&e, &p, p.base_address, pixels, 1u) == 20u);
+        } else {
+            uint64_t token;
+            bool done;
+            assert(api.submit(api.user, &p, &token) == RDV_OK);
+            for (unsigned now = 1u; now <= 20u; ++now) {
+                assert(api.tick(api.user, now) == RDV_OK);
+                assert(api.poll(api.user, token, &done) == RDV_OK && done == (now == 20u));
+                if (!done)
+                    assert(at(0, 0) == 0u);
+            }
+        }
+        assert(at(0, 0) == 0xff778899u && at(15, 0) == 0xff778899u);
+        assert(fabric.stats.requests[RDV_MASTER_FILL] == 1u && fabric.stats.pixel_bytes == 64u);
     }
 }
 
@@ -2403,7 +2475,7 @@ static void signed_perspective_products(void) {
 
 int main(void) {
     steps();
-    shared_vram_span_calibration();
+    shared_vram_span_timing();
     parameterized();
     vertical_and_perspective_parameters();
     parameter_colors();
@@ -2411,6 +2483,7 @@ int main(void) {
     parallel();
     triangles();
     live_triangle_clock_budget();
+    timed_triangles_and_fills();
     fast_triangle_constant_destination();
     pixel_pipeline();
     triangle_depth_subpixel();

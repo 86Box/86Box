@@ -43,7 +43,7 @@ static void active_seed_binding(const rdv_software_graphics *e, const uint32_t *
     }
 }
 
-bool rdv_software_perspective_correct(rdv_software_graphics *e, uint32_t q, uint32_t uq,
+bool rdv_software_perspective_correct(const rdv_software_graphics *e, uint32_t q, uint32_t uq,
                                       uint32_t vq, uint32_t *u, uint32_t *v) {
     const uint32_t *table;
     size_t count;

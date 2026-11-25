@@ -8,6 +8,7 @@
  * described below; it is not a claim of silicon-exact product rounding.
  */
 #include "rdv2x/pixel_registers.h"
+#include "rdv2x/memory_fabric.h"
 #include "rdv2x/seed_rom.h"
 #include "internal.h"
 #include "software_internal.h"
@@ -179,28 +180,27 @@ static bool source_format_valid(unsigned format) {
     return format_bytes(format) != 0u || (format >= 8u && format <= 10u) || format == 13u;
 }
 
+static unsigned timed_texel_bytes(const rdv_software_graphics *e) {
+    if (!e->src_func)
+        return 0u;
+    if (e->src_fmt >= 8u && e->src_fmt <= 10u)
+        return 1u; /* Up to one byte per indexed fetch. */
+    return e->src_fmt == 13u ? 4u : format_bytes(e->src_fmt);
+}
+
+static bool timed_color_read(const rdv_software_graphics *e) {
+    const uint32_t mask = e->pixel[7] & e->full_mask;
+    return mask && !e->dst_rd_disable && (e->read_dst_base || mask != e->full_mask);
+}
+
 unsigned rdv_software_rdraw_bus_bytes(const rdv_software_graphics *e) {
     if (e->all_scissored)
         return 0u;
-    unsigned bytes = 0u;
-    if (e->src_func) {
-        unsigned texel_bytes = format_bytes(e->src_fmt);
-        if (e->src_fmt >= 8u && e->src_fmt <= 10u)
-            texel_bytes = 1u; /* Count one byte per indexed fetch. */
-        else if (e->src_fmt == 13u)
-            texel_bytes = 4u;
-        bytes += texel_bytes * (e->src_filter ? 4u : 1u);
-    }
-    if (e->zmode && e->zmode != 7u)
-        bytes += 2u;
-    if (e->zwrite && e->zmode != 7u)
-        bytes += 2u;
-    const uint32_t mask = e->pixel[7] & e->full_mask;
-    if (mask) {
-        bytes += e->bytes_per_pixel;
-        if (!e->dst_rd_disable && (e->read_dst_base || mask != e->full_mask))
-            bytes += e->bytes_per_pixel;
-    }
+    unsigned bytes = timed_texel_bytes(e) * (e->src_filter ? 4u : 1u);
+    if (e->zmode != 7u)
+        bytes += 2u * ((e->zmode != 0u) + e->zwrite);
+    if (e->pixel[7] & e->full_mask)
+        bytes += e->bytes_per_pixel * (1u + timed_color_read(e));
     return bytes;
 }
 
@@ -669,6 +669,10 @@ rdv_result rdv_software_draw_submit(rdv_software_graphics *e, const rdv_graphics
                  dst->uv_mask_valid != 3u))
                 return RDV_ERR_UNIMPLEMENTED;
             dst->initial_x = dst->draw_values[PX_X];
+            dst->initial_y = dst->draw_values[PX_Y];
+            dst->initial_q = dst->draw_values[PX_Q];
+            dst->initial_u = dst->draw_values[PX_U];
+            dst->initial_v = dst->draw_values[PX_V];
         } else {
             uint32_t dx = p->triangle_registers[32];
             unsigned primitive = (dx >> 1u) & 7u;
@@ -765,6 +769,88 @@ static uint32_t draw_color(const rdv_software_graphics *e) {
 static inline int32_t fixed_floor_s32(uint32_t value) {
     return (int32_t)((value >> 16u) | ((value & 0x80000000u) ? 0xffff0000u : 0u));
 }
+
+static unsigned span_memory_clocks(const rdv_software_graphics *e, rdv_fabric_master master,
+                                    int32_t x, int32_t y, uint32_t q, uint32_t u, uint32_t v,
+                                    unsigned pixels, uint64_t start) {
+    if (!pixels || e->all_scissored || !e->fabric || !e->fabric->cfg.pixel_burst_bytes)
+        return 0u;
+    const uint32_t wrap = e->local_pow2 && e->risc->memory->wrap_local ? e->local_mask : 0u;
+    const unsigned texel = timed_texel_bytes(e);
+    uint64_t ready = start;
+    if (texel) {
+        /* RDV-EVID-221: separate pixel streams. Estimate the footprint of
+         * each texture row from its first texel and tap count. */
+        uint32_t texture[2];
+        rdv_software_texture_timing_rows(e, q, u, v, texture);
+        const uint64_t bytes = (uint64_t)pixels * texel * (e->src_filter ? 2u : 1u);
+        (void)rdv_fabric_reserve_graphics(e->fabric, master, texture[0], wrap, bytes, ready, &ready);
+        if (e->src_filter)
+            (void)rdv_fabric_reserve_graphics(e->fabric, master, texture[1], wrap, bytes, ready, &ready);
+    }
+    if (e->zmode != 7u && (e->zmode || e->zwrite)) {
+        const uint32_t address = e->pixel[16] + (uint32_t)y * e->z_stride + (uint32_t)x * 2u;
+        const uint64_t bytes = (uint64_t)pixels * 2u;
+        if (e->zmode)
+            (void)rdv_fabric_reserve_graphics(e->fabric, master, address, wrap, bytes, ready, &ready);
+        if (e->zwrite)
+            (void)rdv_fabric_reserve_graphics(e->fabric, master, address, wrap, bytes, ready, &ready);
+    }
+    if (e->pixel[7] & e->full_mask) {
+        const uint32_t address =
+            e->pixel[4] + (uint32_t)y * e->dst_stride + (uint32_t)x * e->bytes_per_pixel;
+        const uint64_t bytes = (uint64_t)pixels * e->bytes_per_pixel;
+        if (timed_color_read(e))
+            (void)rdv_fabric_reserve_graphics(e->fabric, master, address, wrap, bytes, ready, &ready);
+        (void)rdv_fabric_reserve_graphics(e->fabric, master, address, wrap, bytes, ready, &ready);
+    }
+    return ready - start > UINT32_MAX ? UINT32_MAX : (unsigned)(ready - start);
+}
+
+unsigned rdv_software_rdraw_clocks(const rdv_software_graphics *e, unsigned pixels, uint64_t start) {
+    if (e->fabric && e->fabric->cfg.pixel_burst_bytes) {
+        int32_t x = fixed_floor_s32(e->initial_x);
+        const int32_t y = fixed_floor_s32(e->initial_y);
+        unsigned visible = pixels, skipped = 0u;
+        const int32_t step = (int32_t)e->draw_delta[PX_X];
+        if (!e->draw_delta[PX_Y] && (step == 65536 || step == -65536)) {
+            const int64_t left = step < 0 ? (int64_t)x - pixels + 1 : x;
+            const int64_t right = left + pixels;
+            const int64_t first = left > e->scissor_x0 ? left : e->scissor_x0;
+            const int64_t last = right < e->scissor_x1 ? right : e->scissor_x1;
+            if (first >= last || y < e->scissor_y0 || y >= e->scissor_y1)
+                return pixels;
+            skipped = (unsigned)(step > 0 ? first - left : right - last);
+            visible = (unsigned)(last - first);
+            x = (int32_t)first;
+        }
+        const unsigned clocks = span_memory_clocks(
+            e, RDV_MASTER_PIXEL, x, y, e->initial_q + skipped * e->draw_delta[PX_Q],
+            e->initial_u + skipped * e->draw_delta[PX_U], e->initial_v + skipped * e->draw_delta[PX_V],
+            visible, start);
+        return clocks > pixels ? clocks : pixels;
+    }
+    const uint64_t per_pixel = rdv_rdraw_scaled_pixel_bytes(e, rdv_software_rdraw_bus_bytes(e));
+    const uint64_t rate = e->memory_bytes_per_clock;
+    if (!rate || per_pixel <= rate)
+        return pixels;
+    const uint64_t cost = (uint64_t)pixels * per_pixel;
+    const uint64_t clocks = cost / rate + (cost % rate != 0u);
+    return clocks > UINT32_MAX ? UINT32_MAX : (unsigned)clocks;
+}
+
+unsigned rdv_software_triangle_span_clocks(const rdv_software_graphics *e, bool backwards,
+                                           uint64_t start, unsigned *pixels) {
+    const bool swap = (e->packet.triangle_registers[32] & 32u) || (e->packet.drawctl & 0x1000u);
+    const int32_t left = backwards ? e->tri_end_x + 1 : e->tri_x;
+    const int32_t right = backwards ? e->tri_x + 1 : e->tri_end_x;
+    *pixels = (unsigned)(right - left);
+    const unsigned clocks = span_memory_clocks(
+        e, RDV_MASTER_TRIANGLE, swap ? e->tri_y : left, swap ? left : e->tri_y,
+        e->tri_val[1], e->tri_val[2], e->tri_val[3], *pixels, start);
+    return clocks > *pixels ? clocks : *pixels;
+}
+
 static void finish_draw(rdv_software_graphics *e) {
     e->risc->graphics_count = e->resetting ? e->initial_count : e->initial_count - e->position;
     memcpy(e->shadow, e->draw_values, sizeof(e->shadow));

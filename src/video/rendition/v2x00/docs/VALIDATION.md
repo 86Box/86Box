@@ -53,27 +53,45 @@ native scanout. Legacy VGA uses its own timing.
 ## Shared VRAM timing
 
 **Model shared VRAM timing** is enabled by default on the experimental V2200.
-Native scanout reserves a frame-averaged share of MClk service from the
-programmed pixel timing, source row width, and CRTC FIFO size. A line-doubled
-row contributes one source fetch. MemDiag can disable the scanout reservation.
-The scheduler charges repeated scalar draws as batches of estimated texture,
-depth, and color traffic. The current 64-byte burst and row-hit startup are
-profile parameters. Draws use the longer of the pixel and memory budgets after
-setup. The dynarec commits pixels at the span instruction boundary.
+Native scanout requests discrete FIFO refills paced by the programmed pixel
+clock, FIFO size, and active display width. The scheduler uses the latched
+frame base and pitch, leaves time for blanking, and gives due refills the bus
+between DRAM bursts. A line-doubled row uses one source fetch. MemDiag can
+disable CRTC requests. The FIFO timing model follows the consumption-paced
+architecture described in [US5767862A](https://patents.google.com/patent/US5767862A/en).
 
-**Model native RISC cache timing** adds instruction-line and load-miss timing
-to the same fabric. Data loads within the most recently timed line still run
-inline. This optional mode dispatches each compiled block so it can account
-for instruction fetches, including branch delay slots. Its timing tags track
-misses while translated instructions continue to use authoritative VRAM
-contents. It starts disabled.
+Parameterized spans and area triangles reserve texture, depth, and color
+reads and writes against the same DRAM banks as fills, RISC accesses, and
+PCI. Draw and triangle scanline pacing overlap the memory budget with pixel
+work. Texture footprints estimate contiguous rows from the first texel and
+tap count. Noncontiguous spans and masked pixels use estimated traffic.
+[US5761720A](https://patents.justia.com/patent/5761720) and
+[US5767856A](https://patents.justia.com/patent/5767856) describe the pixel-side
+data caches and write accumulation. This model estimates burst costs without
+reproducing every cache entry or texel request. The dynarec publishes the
+graphics result at the instruction boundary and charges the modeled duration
+to the guest clocks.
 
-The standalone draw test calibrates a 16-pixel bilinear span at a 50.113 MHz
-core clock. At 100.226 MHz memory it completes in 30 SClks with scanout disabled
-and 33 with scanout enabled. At 83.522 MHz it takes 35 and 39 SClks. Both
-render paths produce the same 16 pixels. The fabric test also checks that a
-pixel batch delays a competing PCI read. Physical calibration would require
-completion times for the same workload on a V2200 board.
+The board starts with a refresh period of 1,567 MClks and a cost of 7 MClks
+per refresh. That is about 15.7 µs between refreshes and 70 ns of service each
+at 100 MHz. These are profile estimates. A MemCtl write sets the documented
+period in MClks. Scheduled refresh honors blanking and the stop and disable
+controls. Physical bank mapping, FIFO watermark and phase, and DRAM times
+still require measurements on a fitted board.
+
+**Model native RISC cache timing** is enabled by default. It dispatches each
+compiled block to account for instruction fetches, including branch delay
+slots, and times load misses through the fabric. Data loads within the most
+recently timed line still run inline. Translated instructions use authoritative
+VRAM contents. Users can turn off the option to restore block chaining and
+self-loop optimization.
+
+The fabric and draw tests check address-dependent bursts, explicit refills,
+programmed refresh, and completion clocks at two memory ratios. The draw
+tests also compare interpreter and native results for spans, triangle
+scanlines, and fills.
+
+### Previous frame-averaged model
 
 In the Pentium II 450 VQuake sweep, all 22 cases completed 969 frames. At
 768×576 the stock-clock model changed the two lookup scores from 28.8/35.6 to
@@ -95,9 +113,9 @@ lets the test observe it before and after the historical flush sequence. The
 interpreter invalidates its instruction tags when a Flag write toggles
 `ICacheOff`, including when both writes occur while held. The historical mask
 also includes bit 17, which Rev B defines as a read-only pixel status bit.
-The native dynarec uses a separate translated-block cache with write invalidation
-and runs without the fabric's instruction timing model.
-The live Force Interpreter switch restores fabric timing and cached reads.
+The native dynarec uses a separate translated-block cache with write invalidation.
+The live Force Interpreter switch selects the pipeline's per-instruction
+timing and cached reads.
 The monitor test switches back to native execution and checks retirement
 counters in both modes.
 

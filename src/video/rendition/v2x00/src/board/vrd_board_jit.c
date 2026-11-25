@@ -442,15 +442,19 @@ static uint32_t bridge_gfx_exec(void *user, vrd_cpu *c, uint32_t pc, uint32_t ra
         if (pixels && g->bytes_per_pixel)
             vrd_board_jit_invalidate(b, pkt.base_address, pixels * g->bytes_per_pixel);
         r->graphics_submissions++;
-        /* RDV-EVID-135: estimate memory service time from the configured
-         * 64-bit interface and MClk/SClk ratio. The old fixed half-SClk per
-         * pixel ignored both pixel width and programmed MClk. */
-        unsigned extra = 0u;
-        if (g->bytes_per_pixel &&
-            rdv_clock_memory_transfer_clocks((uint64_t)pixels * g->bytes_per_pixel, 8u,
-                                             b->fabric.cfg.mclk_numerator,
-                                             b->fabric.cfg.mclk_denominator, &extra) != RDV_OK)
-            extra = 0u;
+        /* RDV-EVID-135: either book shared DRAM bursts or use ideal interface
+         * throughput when the shared model is disabled. */
+        uint64_t extra = 0u;
+        if (b->fabric.cfg.pixel_burst_bytes) {
+            extra = rdv_software_fill_memory_ready(g, &pkt, pkt.base_address, pixels, c->cycles) -
+                    c->cycles;
+        } else if (g->bytes_per_pixel) {
+            unsigned ideal;
+            if (rdv_clock_memory_transfer_clocks((uint64_t)pixels * g->bytes_per_pixel, 8u,
+                                                 b->fabric.cfg.mclk_numerator,
+                                                 b->fabric.cfg.mclk_denominator, &ideal) == RDV_OK)
+                extra = ideal;
+        }
         if (extra > INT32_MAX / 2u)
             extra = INT32_MAX / 2u;
         if (extra) {
@@ -633,8 +637,8 @@ static uint32_t bridge_gfx_exec(void *user, vrd_cpu *c, uint32_t pc, uint32_t ra
                                   c->drawctl, phys_d1 - 128u, res1);
         }
 
-        unsigned pixels = 0u;
-        rdv_result rc = rdv_software_graphics_fast_triangle(g, &pkt, &pixels);
+        uint64_t extra;
+        rdv_result rc = rdv_software_fast_triangle_timed(g, &pkt, NULL, c->cycles, &extra);
         if (rc != RDV_OK) {
             c->in_head = saved_in_head;
             c->in_size = saved_in_size;
@@ -644,11 +648,6 @@ static uint32_t bridge_gfx_exec(void *user, vrd_cpu *c, uint32_t pc, uint32_t ra
         jit_write_reg(c, d, res0);
         jit_write_reg(c, (uint8_t)(d + 1u), res1);
         r->graphics_submissions++;
-        /* Rev B §2.10: a filled triangle takes setup, one clock per
-         * scanline and one per pixel, before any memory contention. */
-        uint64_t extra = rdv_is_area_triangle(&pkt)
-                             ? (uint64_t)pixels + g->tri_scanlines + RDV_TRIANGLE_SETUP_CLOCKS
-                             : (uint64_t)pixels * ((g->blend_en || (g->zmode && g->zwrite)) ? 2u : 1u);
         if (extra > 4u * 1024u * 1024u)
             extra = 4u * 1024u * 1024u;
         if (extra) {

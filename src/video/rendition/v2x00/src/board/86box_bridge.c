@@ -47,7 +47,9 @@
 #define RDV86_ROM_APERTURE 0x20000u
 #define RDV86_MMIO_APERTURE 0x40000u
 #define RDV86_LFB_APERTURE 0x1000000u
-#define RDV86_MEMCTL_RESET ((1u << 13u) | (3u << 11u) | (2u << 9u) | 0x03u)
+/* Board timing estimate: 1567 MClks gives about 15.7 us at 100 MHz. */
+#define RDV86_REFRESH_FIELD 48u
+#define RDV86_MEMCTL_RESET ((RDV86_REFRESH_FIELD << 16u) | (1u << 13u) | (3u << 11u) | (2u << 9u) | 0x03u)
 #define RDV86_CRTC_DDC_OUTPUT_EN 0x00000020u
 #define RDV86_CRTC_DDC_CLOCK     0x00000040u
 #define RDV86_CRTC_DDC_DATA      0x00000080u
@@ -701,13 +703,38 @@ void rdv86_debug_set_clocks(rdv86_debug_clocks clocks) {
 }
 #endif
 
-static void rdv86_update_scanout_load(rdv86 *d) {
+static void rdv86_update_scanout_timing(rdv86 *d) {
     rdv_fabric *fabric = &d->board.fabric;
-    const uint64_t fetch_rate = d->native_display_active && fabric->cfg.pixel_burst_bytes
-                                    ? rdv_native_crtc_fetch_rate(&d->native_crtc,
-                                                                  fabric->cfg.row_hit_mclks)
-                                    : 0u;
-    rdv_fabric_set_scanout_load(fabric, rdv_clock_memory_hz(&d->engine_clock), fetch_rate);
+    const rdv_native_crtc *c = &d->native_crtc;
+    if (!d->native_display_active || !c->framebuffer_valid ||
+        !fabric->cfg.pixel_burst_bytes || c->pixel_clock_hz <= 0.0) {
+        rdv_fabric_set_scanout(fabric, NULL, 0u, 0u, false);
+        return;
+    }
+    const unsigned fifo = (c->ctl & (1u << 23u)) ? 256u : (c->ctl & 16u) ? 128u : 64u;
+    const bool interlace = (c->ctl & (1u << 19u)) != 0u;
+    const double mclk_q8 = 256.0 * (double)rdv_clock_memory_hz(&d->engine_clock);
+    const double line_q8 = mclk_q8 * c->line_us / 1.0e6;
+    if (line_q8 > UINT32_MAX - 255u) {
+        rdv_fabric_set_scanout(fabric, NULL, 0u, 0u, false);
+        return;
+    }
+    const rdv_fabric_scanout mode = {
+        .line_q8 = (uint32_t)(line_q8 + 0.5),
+        .refill_q8 = (uint32_t)(mclk_q8 * fifo / (c->bytes_per_pixel * c->pixel_clock_hz) + 0.5),
+        .base_a = c->scanout_base_a,
+        .base_b = c->scanout_base_b,
+        .pitch = c->pitch,
+        .address_mask = (uint32_t)d->board.device.mem.local_bytes - 1u,
+        .bytes = c->width * c->bytes_per_pixel,
+        .fifo_bytes = fifo,
+        .active_lines = c->height,
+        .total_lines = c->total_lines - (interlace && c->even_frame),
+        .line_double = (c->ctl & (1u << 17u)) && !interlace,
+        .alternate = interlace || (c->ctl & (1u << 13u)),
+        .interlace = interlace,
+    };
+    rdv_fabric_set_scanout(fabric, &mode, d->board.clock, c->line, c->even_frame);
 }
 
 static void rdv86_apply_engine_clock(rdv86 *d) {
@@ -730,7 +757,7 @@ static void rdv86_apply_engine_clock(rdv86 *d) {
         d->engine_clock_phase = 0u;
     d->engine_clock = clock;
     d->engine_active_us = rdv86_engine_slice_us(&clock);
-    rdv86_update_scanout_load(d);
+    rdv86_update_scanout_timing(d);
     /* RDV-EVID-135: ideal throughput of the 64-bit interface. Accumulate
      * fractional throughput when MClk is slower than an engine clock. */
     rdv_software_graphics *graphics = &d->board.software_graphics;
@@ -1031,7 +1058,7 @@ static void rdv86_native_poll(void *opaque) {
     rdv_native_crtc_advance_line(c);
     if (d->board.fabric.cfg.pixel_burst_bytes && (c->line == 0u || c->line == c->height)) {
         rdv_fabric_set_blank(&d->board.fabric, c->line >= c->height);
-        rdv86_update_scanout_load(d);
+        rdv86_update_scanout_timing(d);
     }
     if (!old_retrace && (rdv_native_crtc_vga_status(c) & 8u)) {
         d->board.interrupt_status |= 1u;
@@ -1604,7 +1631,7 @@ static void rdv86_update_legacy(rdv86 *d) {
     d->legacy_display = show_vga;
     if (d->board.fabric.cfg.pixel_burst_bytes)
         rdv_fabric_set_blank(&d->board.fabric, !native_on || d->native_crtc.line >= d->native_crtc.height);
-    rdv86_update_scanout_load(d);
+    rdv86_update_scanout_timing(d);
     /* svga_init() leaves vga_enabled zero; the standard 86Box vga_init()
      * explicitly sets it. Keep the generic core's VGA-decode state in sync
      * with the PCI/VGA mode switches of this experimental adapter. */
@@ -1843,14 +1870,19 @@ static rdv_fabric_profile profile(void) {
     p.precharge_mclks = 2u;
     p.burst_mclks = 2u;
     p.pixel_burst_bytes = 64u;
+    p.refresh_interval_mclks = RDV86_REFRESH_FIELD * 32u + 31u;
+    p.refresh_duration_mclks = 7u; /* Nominal 70 ns at 100 MHz, F2 board estimate. */
     return p;
 }
 static void *rdv86_init(const device_t *info) {
     const char *path = RDV86_V2200_ROM;
     rdv86 *d;
     rdv_fabric_profile cfg = profile();
-    if (!device_get_config_int("experimental_vram_timing"))
+    if (!device_get_config_int("experimental_vram_timing")) {
         cfg.pixel_burst_bytes = 0u;
+        cfg.refresh_interval_mclks = 0u;
+        cfg.refresh_duration_mclks = 0u;
+    }
     cfg.native_cache_timing = device_get_config_int("experimental_native_cache_timing") != 0;
     int memory_mb = device_get_config_int("memory");
     if (memory_mb != 2 && memory_mb != 4 && memory_mb != 8 && memory_mb != 16)
@@ -2172,7 +2204,7 @@ static const device_config_t rdv86_v2200_config[] = {
     {.name = "experimental_native_cache_timing",
      .description = "Model native RISC cache timing",
      .type = CONFIG_BINARY,
-     .default_int = 0},
+     .default_int = 1},
     {.name = "vin_vpx",
      .description = "Enable VPX 3225D video pixel decoder",
      .type = CONFIG_BINARY,

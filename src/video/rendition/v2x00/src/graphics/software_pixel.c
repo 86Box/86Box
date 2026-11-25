@@ -310,7 +310,7 @@ static inline uint32_t span_bilinear(uint32_t c00, uint32_t c10, uint32_t c01,
     return lerp_color(lerp_color(c00, c10, fu), lerp_color(c01, c11, fu), fv);
 #endif
 }
-static inline bool fast_perspective(rdv_software_graphics *e, uint32_t q, uint32_t uq, uint32_t vq,
+static inline bool fast_perspective(const rdv_software_graphics *e, uint32_t q, uint32_t uq, uint32_t vq,
                                     uint32_t *u, uint32_t *v) {
     const rdv_perspective_profile profile =
         e->active ? e->active_perspective_profile : e->perspective_profile;
@@ -339,6 +339,30 @@ static inline bool fast_perspective(rdv_software_graphics *e, uint32_t q, uint32
         }
     }
     return rdv_software_perspective_correct(e, q, uq, vq, u, v);
+}
+
+static uint32_t timing_uv(uint32_t value, uint32_t mask, bool clamp) {
+    if (!clamp)
+        return (value >> 16u) & mask;
+    if (value >> 31u)
+        return 0u;
+    const uint32_t texel = value >> 16u;
+    return texel < mask ? texel : mask;
+}
+
+void rdv_software_texture_timing_rows(const rdv_software_graphics *e, uint32_t q, uint32_t u,
+                                       uint32_t v, uint32_t addresses[2]) {
+    if (e->persp_en)
+        (void)fast_perspective(e, q, u, v, &u, &v);
+    const uint32_t col = timing_uv(e->swap_uv ? v : u, e->uv_mask[0], e->u_clamp);
+    const uint32_t row = timing_uv(e->swap_uv ? u : v, e->uv_mask[1], e->v_clamp);
+    const unsigned fmt = e->src_fmt;
+    const uint32_t byte_col = (fmt >= 8u && fmt <= 10u) ? col >> 1u :
+                              fmt == 13u ? (col >> 1u) * 4u : col * format_bytes(fmt);
+    const uint32_t base = e->pixel[0] + byte_col;
+    addresses[0] = base + row * e->src_stride;
+    const uint32_t next = e->v_clamp ? row + (row < e->uv_mask[1]) : (row + 1u) & e->uv_mask[1];
+    addresses[1] = base + next * e->src_stride;
 }
 static inline uint32_t direct_texel_fast(const uint8_t *local, uint32_t mask, uint32_t local_bytes,
                                          bool wrap, uint32_t row_base, uint32_t u, unsigned format,

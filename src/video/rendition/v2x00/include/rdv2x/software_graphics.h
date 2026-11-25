@@ -26,14 +26,15 @@ typedef struct rdv_software_graphics {
     rdv_graphics_packet packet;
     uint64_t next_token, active_token, completed_token;
     uint32_t position, source_word, source_remaining, source_skip;
-    /* Table 2.11d launch delay; remaining fill work is functional and is not
-     * a calibrated model of local-memory bandwidth. */
+    /* Table 2.11d launch delay, before the first fill burst. */
     uint32_t fill_startup_remaining;
     /* RDV-EVID-135: optional ideal bus throughput, in bytes per SClk.
      * Zero leaves the memory bandwidth limit unconfigured. */
     uint64_t memory_bytes_per_clock;
     unsigned memory_clock_divisor; /* zero means 1 */
     uint64_t fill_clock_phase;
+    uint64_t fill_ready_cycle;
+    unsigned fill_batch_pixels;
     uint64_t span_bus_credit;
     unsigned span_startup_remaining, span_bytes_per_pixel;
     unsigned span_batch_clocks, span_batch_pixels;
@@ -70,6 +71,7 @@ typedef struct rdv_software_graphics {
     uint32_t tri_val[4], tri_step[4];
     int64_t tri_cval[8], tri_cstep[8];
     uint32_t initial_x, initial_count;
+    uint32_t initial_y, initial_q, initial_u, initial_v;
     int32_t tri_y, tri_end_y, tri_x, tri_end_x;
     unsigned tri_scanlines; /* Rows processed by the last synchronous triangle. */
     bool tri_span, parallel, resetting;

@@ -125,7 +125,9 @@ static void test_memctl_decode_and_transaction(void) {
 static void test_fitted_v2200_memory_straps(void) {
     const unsigned sizes[] = {2u, 4u, 8u, 16u};
     const unsigned cs0_codes[] = {0u, 2u, 3u, 4u};
-    const rdv_fabric_profile p = profile();
+    rdv_fabric_profile p = profile();
+    p.refresh_interval_mclks = 1567u;
+    p.refresh_duration_mclks = 7u;
     rdv_board_bus *b = calloc(1u, sizeof(*b));
     uint8_t *ram = calloc(1u, 16u << 20u);
     assert(b && ram);
@@ -138,11 +140,14 @@ static void test_fitted_v2200_memory_straps(void) {
         /* The option ROM writes a timing word with no size fields. */
         assert(rdv_board_native_write(b, 0xa0u, 4u, 0x3800u) == RDV_OK);
         assert(rdv_board_native_read(b, 0xa0u, 4u, &v) == RDV_OK && v == (0x3800u | strap));
+        assert(b->fabric.cfg.refresh_interval_mclks == 31u);
         /* A 4 MiB CS0 and populated CS1 request cannot change the topology. */
         assert(rdv_board_native_write(b, 0xa0u, 4u, 0x0005264bu) == RDV_OK);
+        assert(b->fabric.cfg.refresh_interval_mclks == 191u && b->fabric.next_refresh == 191u);
         assert(rdv_board_native_read(b, 0xa0u, 4u, &v) == RDV_OK && v == (0x00052603u | strap));
         assert(b->native[0xa0u] == (0x03u | strap) && b->fabric.fitted_megabytes == sizes[i]);
         assert(rdv_board_native_write(b, 0x48u, 1u, 3u) == RDV_OK); /* SoftReset */
+        assert(b->fabric.cfg.refresh_interval_mclks == 191u);
         assert(rdv_board_native_read(b, 0xa0u, 4u, &v) == RDV_OK && v == (0x00052603u | strap));
         rdv_board_bus_destroy(b);
     }
