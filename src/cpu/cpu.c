@@ -2236,7 +2236,6 @@ cpu_set(void)
                 CPUID = 0; /* Disabled on powerup by default */
             break;
 
-#ifdef USE_AMD_K5
         case CPU_K5:
         case CPU_5K86:
             /* No MMX on any K5 (AMD Processor Recognition, table 30): the
@@ -2305,7 +2304,6 @@ cpu_set(void)
 #endif /* USE_DYNAREC */
             break;
 
-#endif /* USE_AMD_K5 */
         case CPU_K6:
         case CPU_K6_2:
         case CPU_K6_2C:
@@ -2897,7 +2895,6 @@ cpu_CPUID(void)
                 EAX = EBX = ECX = EDX = 0;
             break;
 
-#ifdef USE_AMD_K5
         case CPU_K5:
             if (!EAX) {
                 EAX = 0x00000001;
@@ -2955,7 +2952,6 @@ cpu_CPUID(void)
                     break;
             }
             break;
-#endif /* USE_AMD_K5 */
 
         case CPU_K6:
             switch (EAX) {
@@ -3475,10 +3471,8 @@ cpu_ven_reset(void)
             msr.amd_psor = ((cpu_s->cpu_type >= CPU_K6_3) ? 0x000ULL : 0x100ULL) | ((CPUID & 0xf) << 4) | amd_k6_bf();
             fallthrough;
         case CPU_K6_2:
-#ifdef USE_AMD_K5
         case CPU_K5:
         case CPU_5K86:
-#endif /* USE_AMD_K5 */
         case CPU_K6:
             msr.amd_efer = (cpu_s->cpu_type >= CPU_K6_2C) ? 2ULL : 0ULL;
             break;
@@ -3753,10 +3747,8 @@ cpu_RDMSR(void)
             }
             break;
 
-#ifdef USE_AMD_K5
         case CPU_K5:
         case CPU_5K86:
-#endif /* USE_AMD_K5 */
         case CPU_K6:
         case CPU_K6_2:
         case CPU_K6_2C:
@@ -4672,10 +4664,8 @@ cpu_WRMSR(void)
             }
             break;
 
-#ifdef USE_AMD_K5
         case CPU_K5:
         case CPU_5K86:
-#endif /* USE_AMD_K5 */
         case CPU_K6:
         case CPU_K6_2:
         case CPU_K6_2C:

@@ -1121,10 +1121,15 @@ smram_save_state_amd_k(uint32_t *saved_state, int in_hlt)
     for (uint8_t n = 0; n < 8; n++)
         saved_state[SMRAM_FIELD_AMD_K_EAX - n] = cpu_state.regs[n].l;
 
-    if (in_hlt)
-        saved_state[SMRAM_FIELD_AMD_K_AUTOHALT_RESTART] = 1;
+    /* K5 TRM 18524C/0 table 6-2 splits this dword: FF02 is the halt restart
+       slot, whose bit 0 means entered from Halt (6.3.5), and FF00 the I/O trap
+       restart slot, which 6.3.7 says the processor initialises to 0000h and
+       for which only 0000h and 00FFh are defined. No K6 manual is held here,
+       so the K6 keeps the whole-dword form it has always had. */
+    if (is_k6)
+        saved_state[SMRAM_FIELD_AMD_K_AUTOHALT_RESTART] = in_hlt ? 0x00000001 : 0x00000000;
     else
-        saved_state[SMRAM_FIELD_AMD_K_AUTOHALT_RESTART] = 0;
+        saved_state[SMRAM_FIELD_AMD_K_AUTOHALT_RESTART] = in_hlt ? 0x00010000 : 0x00000000;
 
     saved_state[SMRAM_FIELD_AMD_K_EIP] = cpu_state.pc;
 
@@ -1201,7 +1206,8 @@ smram_restore_state_amd_k(uint32_t *saved_state)
     for (uint8_t n = 0; n < 8; n++)
         cpu_state.regs[n].l = saved_state[SMRAM_FIELD_AMD_K_EAX - n];
 
-    if (saved_state[SMRAM_FIELD_AMD_K_AUTOHALT_RESTART] & 0xffff)
+    /* Read the slot back from the half it was written to; see the save side. */
+    if (saved_state[SMRAM_FIELD_AMD_K_AUTOHALT_RESTART] & (is_k6 ? 0x0000ffff : 0xffff0000))
         cpu_state.pc = saved_state[SMRAM_FIELD_AMD_K_EIP] - 1;
     else
         cpu_state.pc = saved_state[SMRAM_FIELD_AMD_K_EIP];
@@ -1828,7 +1834,8 @@ leave_smm(void)
         restart = saved_state[SMRAM_FIELD_P5_AUTOHALT_RESTART] & 0xffff;
     } else if (is_k5 || is_k6) { /* AMD K5 and K6 */
         smram_restore_state_amd_k(saved_state);
-        restart = saved_state[SMRAM_FIELD_AMD_K_AUTOHALT_RESTART] & 0xffff;
+        /* The halt restart slot's half; see smram_save_state_amd_k(). */
+        restart = saved_state[SMRAM_FIELD_AMD_K_AUTOHALT_RESTART] & (is_k6 ? 0x0000ffff : 0xffff0000);
     } else if (is_p6) { /* Intel P6 (Pentium Pro, Pentium II, Celeron) */
         smram_restore_state_p6(saved_state);
         restart = saved_state[SMRAM_FIELD_P6_AUTOHALT_RESTART] & 0xffff;
