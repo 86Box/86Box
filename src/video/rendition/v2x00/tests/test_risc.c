@@ -127,7 +127,7 @@ static void test_indirect_registers(void) {
     assert((d.risc.flag & 0x3fffff00u) == 0u);
 }
 typedef struct host_mem {
-    uint32_t words[256];
+    uint32_t words[1026];
     unsigned reads;
 } host_mem;
 static rdv_result host_read(void *ctx, uint32_t address, uint32_t *out) {
@@ -178,6 +178,55 @@ static void test_dma_resumable(void) {
     assert(rdv_pci_identity_for(RDV_CHIP_V2100, &pci) == RDV_OK);
     assert(pci.vendor_id == 0x1163u && pci.device_id == 0x2000u);
 }
+static void test_dma_unaligned_payload(void) {
+    rdv_dma dma;
+    rdv_fifo fifo;
+    host_mem mem = {0};
+    rdv_host_bus bus = {&mem, host_read, true};
+    rdv_fifo_init(&fifo, 1u);
+
+    /* Two halfword-swapped words, starting two bytes before a page boundary.
+     * The bus callback only serves aligned words. */
+    mem.words[0x100u / 4u] = 0x0ffeu;
+    mem.words[0x104u / 4u] = (2u << 2u) | 3u;
+    mem.words[0x0ffcu / 4u] = 0x03020100u;
+    mem.words[0x1000u / 4u] = 0x07060504u;
+    mem.words[0x1004u / 4u] = 0x0b0a0908u;
+    assert(rdv_dma_start(&dma, 0x100u) == RDV_OK);
+#ifdef RDV2X_ALLOW_UNALIGNED_DMA
+    uint32_t word;
+    assert(rdv_dma_step(&dma, &bus, &fifo) == RDV_OK);
+    assert(rdv_dma_step(&dma, &bus, &fifo) == RDV_OK);
+    assert(rdv_dma_step(&dma, &bus, &fifo) == RDV_STALL_INPUT && mem.reads == 4u);
+    assert(rdv_fifo_pop(&fifo, &word) && word == 0x03020504u);
+    assert(rdv_dma_step(&dma, &bus, &fifo) == RDV_OK);
+    assert(rdv_fifo_pop(&fifo, &word) && word == 0x07060908u);
+    assert(rdv_dma_step(&dma, &bus, &fifo) == RDV_HALT && dma.words_transferred == 2u);
+
+    mem.words[0x100u / 4u] = 0x1006u; /* Second host read is outside the fixture. */
+    mem.reads = 0u;
+    assert(rdv_dma_start(&dma, 0x100u) == RDV_OK);
+    assert(rdv_dma_step(&dma, &bus, &fifo) == RDV_OK);
+    assert(rdv_dma_step(&dma, &bus, &fifo) == RDV_ERR_MEMORY);
+    assert(dma.faulted && !dma.done && fifo.size == 0u && mem.reads == 4u);
+
+    mem.words[0x100u / 4u] = UINT32_MAX - 1u;
+    mem.reads = 0u;
+    assert(rdv_dma_start(&dma, 0x100u) == RDV_OK);
+    assert(rdv_dma_step(&dma, &bus, &fifo) == RDV_OK);
+    assert(rdv_dma_step(&dma, &bus, &fifo) == RDV_ERR_MEMORY);
+    assert(dma.faulted && !dma.done && fifo.size == 0u && mem.reads == 2u);
+#else
+    assert(rdv_dma_step(&dma, &bus, &fifo) == RDV_ERR_ALIGNMENT);
+    assert(dma.faulted && !dma.done && fifo.size == 0u && mem.reads == 2u);
+#endif
+
+    /* Linked command lists retain their eight-byte alignment requirement. */
+    mem.words[0x100u / 4u] = 0x10cu;
+    mem.words[0x104u / 4u] = 0x80000000u;
+    assert(rdv_dma_start(&dma, 0x100u) == RDV_OK);
+    assert(rdv_dma_step(&dma, &bus, &fifo) == RDV_ERR_ALIGNMENT);
+}
 static void test_trace_and_no_fake_rom(void) {
     uint8_t mem[64] = {0};
     rdv_device dev;
@@ -217,6 +266,7 @@ int main(void) {
     test_fifo_and_diagnostics();
     test_indirect_registers();
     test_dma_resumable();
+    test_dma_unaligned_payload();
     test_vector_scalar_pairs();
     test_trace_and_no_fake_rom();
     puts("RDV2X Stage-1 tests PASS (software-only; not silicon validated)");

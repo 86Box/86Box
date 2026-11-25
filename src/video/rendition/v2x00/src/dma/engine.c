@@ -44,6 +44,27 @@ static rdv_result dma_error(rdv_dma *d, rdv_result error) {
     d->done = false;
     return error;
 }
+static inline rdv_result read_payload(const rdv_host_bus *host, uint32_t address, uint32_t *out) {
+#ifdef RDV2X_ALLOW_UNALIGNED_DMA
+    const unsigned shift = (address & 3u) * 8u;
+    if (shift) {
+        uint32_t low, high;
+        if (address > UINT32_MAX - 3u)
+            return RDV_ERR_MEMORY;
+        const uint32_t aligned = address & ~3u;
+        rdv_result rc = host->read_dword(host->user, aligned, &low);
+        if (rc != RDV_OK)
+            return rc;
+        rc = host->read_dword(host->user, aligned + 4u, &high);
+        if (rc != RDV_OK)
+            return rc;
+        /* Assemble the requested bytes before applying DMALength's swap. */
+        *out = (low >> shift) | (high << (32u - shift));
+        return RDV_OK;
+    }
+#endif
+    return host->read_dword(host->user, address, out);
+}
 rdv_result rdv_dma_step(rdv_dma *d, const rdv_host_bus *host, rdv_fifo *input) {
     uint32_t address, length, value;
     rdv_result rc;
@@ -81,8 +102,10 @@ rdv_result rdv_dma_step(rdv_dma *d, const rdv_host_bus *host, rdv_fifo *input) {
         d->data_address = address;
         d->words_left = (length >> 2) & 0x003fffffu;
         d->swap = (uint8_t)(length & 3u);
+#ifndef RDV2X_ALLOW_UNALIGNED_DMA
         if (d->data_address & 3u)
             return dma_error(d, RDV_ERR_ALIGNMENT);
+#endif
         d->descriptor_loaded = true;
         if (!d->words_left) {
             d->descriptor_loaded = false;
@@ -92,7 +115,7 @@ rdv_result rdv_dma_step(rdv_dma *d, const rdv_host_bus *host, rdv_fifo *input) {
     }
     if (input->size >= input->limit)
         return RDV_STALL_INPUT;
-    rc = host->read_dword(host->user, d->data_address, &value);
+    rc = read_payload(host, d->data_address, &value);
     if (rc != RDV_OK)
         return dma_error(d, rc);
     if (!rdv_fifo_push(input, rdv_dma_swap_word(value, d->swap)))

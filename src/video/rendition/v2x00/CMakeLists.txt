@@ -57,6 +57,10 @@ set(RDV2X_SOURCES
     src/debug/trace.c
 )
 add_library(rdv2x STATIC ${RDV2X_SOURCES})
+option(RDV2X_ALLOW_UNALIGNED_DMA "Allow unaligned Vérité DMA data transfers for compatibility" OFF)
+if(RDV2X_ALLOW_UNALIGNED_DMA)
+    target_compile_definitions(rdv2x PUBLIC RDV2X_ALLOW_UNALIGNED_DMA)
+endif()
 target_include_directories(rdv2x PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include
     ${CMAKE_CURRENT_SOURCE_DIR}/dynarec/include

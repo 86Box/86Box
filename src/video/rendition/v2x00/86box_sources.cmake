@@ -3,6 +3,11 @@
 # Opt-in research cards are registered only when RDV2X_REGISTER_RESEARCH_CARDS=ON.
 # Not a verified accelerated graphics card or guest-tested native 3D renderer.
 set(_rdv2x_root "${CMAKE_CURRENT_LIST_DIR}")
+option(RDV2X_ALLOW_UNALIGNED_DMA "Allow unaligned Vérité DMA data transfers for compatibility" OFF)
+if(RDV2X_ALLOW_UNALIGNED_DMA)
+    set_property(SOURCE "${_rdv2x_root}/src/dma/engine.c"
+        APPEND PROPERTY COMPILE_DEFINITIONS RDV2X_ALLOW_UNALIGNED_DMA)
+endif()
 if(APPLE)
     target_compile_definitions(vid PRIVATE RDV2X_86BOX_HOST)
 endif()
