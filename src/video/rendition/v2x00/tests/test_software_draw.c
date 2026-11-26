@@ -1984,7 +1984,7 @@ static void spec_conformance_regressions(void) {
     {
         static uint8_t vram_ref[65536], vram_fast[65536];
         uint32_t seed[RDV_SEED_ROM_WORDS];
-        for (unsigned mode = 0u; mode < 19u; ++mode) {
+        for (unsigned mode = 0u; mode < 26u; ++mode) {
             const bool depth_alias = mode >= 2u && mode <= 4u;
             const bool solid_backwards = mode >= 5u && mode <= 10u;
             const bool affine_copy = mode >= 8u && mode <= 10u;
@@ -2075,6 +2075,25 @@ static void spec_conformance_regressions(void) {
                                               0x0cu | (2u << 4u) | (3u << 8u) | (1u << 12u) |
                                                   (1u << 16u) | (1u << 19u) | (1u << 20u) |
                                                   (1u << 25u));
+                } else if (mode >= 19u) {
+                    /* SODA uses filtered indexed and direct textures with ONE/ZERO.
+                     * Also exercise true blends, a shared color/depth address and
+                     * the latched destination color with reads disabled. */
+                    static const uint32_t src_modes[] = {
+                        0x98u, 0x1a6b8u, 0xb9u, 0x9au, 0x1a6b6u, 0xb4u, 0u,
+                    };
+                    static const uint32_t dst_modes[] = {
+                        0x18067cu, 0x18067cu, 0x19032cu, 0x199077cu,
+                        0x158054cu, 0x18067cu, 0x18067cu,
+                    };
+                    for (unsigned i = 0u; i < 8u; ++i)
+                        rdv_pixel_registers_write(&lpx, (uint8_t)(32u + i),
+                                                  0x31e3f1adu ^ (i * 0x1000a51bu));
+                    rdv_pixel_registers_write(&lpx, 1u, src_modes[mode - 19u]);
+                    rdv_pixel_registers_write(&lpx, 5u, dst_modes[mode - 19u]);
+                    rdv_pixel_registers_write(&lpx, 22u, 0x42e37cfau);
+                    if (mode == 21u || mode == 22u)
+                        rdv_pixel_registers_write(&lpx, 16u, 4096u);
                 } else if (opaque_texture_blend) {
                     /* RGB565 replacement samples have alpha = 255, including
                      * bilinear taps. Exercise both demo blend configurations,
@@ -2208,8 +2227,10 @@ static void spec_conformance_regressions(void) {
                         assert(tick == RDV_OK);
                     }
                 }
-                if (opaque_texture_blend)
+                if (opaque_texture_blend || mode == 21u || mode == 23u)
                     assert(lpx.pick_hit && !lpx.dst_color_valid);
+                if (mode == 19u || mode == 20u || mode == 22u || mode >= 24u)
+                    assert(lpx.pick_hit && lpx.dst_color_valid);
             }
             if (memcmp(vram_ref, vram_fast, sizeof(vram_ref)) != 0) {
                 fprintf(stderr, "triangle span mode %u differs from the per-pixel reference\n", mode);
