@@ -3,7 +3,7 @@
  * V2200 §4.5, §5.14-5.15, §7. CRTC bitfields and pixel layouts are
  * documented; clock/field host scheduling is provisional (E1/F2).
  */
-#include "rdv2x/native_crtc.h"
+#include "native_scanout.h"
 #include <string.h>
 
 #if defined(__x86_64__) || defined(_M_X64)
@@ -499,117 +499,147 @@ static bool render_ramp(rdv_native_dac_ramp *ramp, const uint32_t *palette, unsi
     }
 }
 
+const uint8_t *rdv_native_crtc_source_row(const rdv_native_crtc *c, const uint8_t *vram,
+                                          size_t vram_bytes, uint32_t y) {
+    if (!c || !vram || !c->timing_valid || !c->framebuffer_valid || y >= c->height ||
+        !c->bytes_per_pixel || !format_bytes(c->ctl))
+        return NULL;
+    const uint32_t vram_y =
+        (!(c->ctl & (1u << 19)) && (c->ctl & (1u << 17))) ? (y >> 1u) : y;
+    const uint64_t start =
+        (uint64_t)rdv_native_crtc_active_frame_base(c) + (uint64_t)c->pitch * vram_y;
+    if (start > vram_bytes || (size_t)c->width * c->bytes_per_pixel > vram_bytes - (size_t)start)
+        return NULL;
+    return vram + (size_t)start;
+}
+
+bool rdv_native_crtc_render_row(const rdv_native_crtc *c, rdv_native_dac_ramp *ramp,
+                                 const uint32_t *palette, uint8_t dac_mask, const uint8_t *row,
+                                 uint32_t *rgb) {
+    uint8_t r, g, b;
+    const unsigned fmt = c->ctl & 15u;
+    if (fmt == 2u && !palette)
+        return false;
+    const bool bgr = (c->ctl & (1u << 15)) != 0u;
+    const uint32_t width = c->width;
+    if (ramp && (c->cursor.command0 & 1u)) {
+        memset(rgb, 0, width * sizeof(*rgb));
+        return true;
+    }
+    if (ramp && palette && !(c->cursor.command1 & 0x10u) &&
+        render_ramp(ramp, palette, fmt, bgr, c->cursor.command1, c->cursor.command2,
+                    dac_mask, row, rgb, width))
+        return true;
+    switch (fmt) {
+    case 1u: /* 332 RGB */
+        for (uint32_t x = 0; x < width; ++x) {
+            const unsigned pixel = row[x];
+            r = expand3((pixel >> 5) & 7u);
+            g = expand3((pixel >> 2) & 7u);
+            b = expand2(pixel & 3u);
+            rgb[x] = bgr ? (((uint32_t)b << 16) | ((uint32_t)g << 8) | r)
+                         : (((uint32_t)r << 16) | ((uint32_t)g << 8) | b);
+        }
+        return true;
+    case 2u: /* 8-bit intensity/indexed mode via shared DAC */
+        for (uint32_t x = 0; x < width; ++x)
+            rgb[x] = palette[row[x] & dac_mask] & 0x00ffffffu;
+        return true;
+    case 4u: { /* 565 */
+        uint32_t first = 0u;
+#if defined(__x86_64__) || defined(_M_X64)
+        if (c->bytes_per_pixel == 2u)
+            first = render565_sse2(row, rgb, width, bgr, true);
+#endif
+        if (!bgr) {
+            for (uint32_t x = first; x < width; ++x) {
+                const unsigned pixel = ((unsigned)row[2u * x] << 8u) | row[2u * x + 1u];
+                r = expand5((pixel >> 11) & 31u);
+                g = expand6((pixel >> 5) & 63u);
+                b = expand5(pixel & 31u);
+                rgb[x] = ((uint32_t)r << 16) | ((uint32_t)g << 8) | b;
+            }
+        } else {
+            for (uint32_t x = first; x < width; ++x) {
+                const unsigned pixel = ((unsigned)row[2u * x] << 8u) | row[2u * x + 1u];
+                r = expand5((pixel >> 11) & 31u);
+                g = expand6((pixel >> 5) & 63u);
+                b = expand5(pixel & 31u);
+                rgb[x] = ((uint32_t)b << 16) | ((uint32_t)g << 8) | r;
+            }
+        }
+        return true;
+    }
+    case 5u: /* 4444 ARGB, discard alpha for scanout */
+        for (uint32_t x = 0; x < width; ++x) {
+            const unsigned pixel = ((unsigned)row[2u * x] << 8u) | row[2u * x + 1u];
+            r = expand4((pixel >> 8) & 15u);
+            g = expand4((pixel >> 4) & 15u);
+            b = expand4(pixel & 15u);
+            rgb[x] = bgr ? (((uint32_t)b << 16) | ((uint32_t)g << 8) | r)
+                         : (((uint32_t)r << 16) | ((uint32_t)g << 8) | b);
+        }
+        return true;
+    case 6u: /* 1555 ARGB */
+        for (uint32_t x = 0; x < width; ++x) {
+            const unsigned pixel = ((unsigned)row[2u * x] << 8u) | row[2u * x + 1u];
+            r = expand5((pixel >> 10) & 31u);
+            g = expand5((pixel >> 5) & 31u);
+            b = expand5(pixel & 31u);
+            rgb[x] = bgr ? (((uint32_t)b << 16) | ((uint32_t)g << 8) | r)
+                         : (((uint32_t)r << 16) | ((uint32_t)g << 8) | b);
+        }
+        return true;
+    case 12u: /* 8888 ARGB */
+        if (!bgr) {
+            for (uint32_t x = 0; x < width; ++x) {
+                const uint8_t *p = row + 4u * x;
+                rgb[x] = ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
+            }
+        } else {
+            for (uint32_t x = 0; x < width; ++x) {
+                const uint8_t *p = row + 4u * x;
+                rgb[x] = ((uint32_t)p[3] << 16) | ((uint32_t)p[2] << 8) | p[1];
+            }
+        }
+        return true;
+    default:
+        return false;
+    }
+}
+
+void rdv_native_double_pixels(uint32_t *rgb, uint32_t width) {
+    for (uint32_t x = width; x-- > 0u;) {
+        const uint32_t pixel = rgb[x];
+        rgb[2u * x] = pixel;
+        rgb[2u * x + 1u] = pixel;
+    }
+}
+
 bool rdv_native_crtc_render_dac(const rdv_native_crtc *c, rdv_native_dac_ramp *ramp,
                                 const uint8_t *vram, size_t vram_bytes, const uint32_t *palette,
                                 uint8_t dac_mask, uint32_t y, uint32_t *rgb, size_t capacity) {
-    uint64_t start;
-    uint8_t r, g, b;
-    unsigned fmt;
-    if (!c || !vram || !rgb || !c->timing_valid || !c->framebuffer_valid || y >= c->height || capacity < c->width ||
-        !c->bytes_per_pixel)
-        return false;
-    fmt = c->ctl & 15u;
-    if (!format_bytes(fmt))
-        return false;
-    if (fmt == 2u && !palette)
-        return false;
-    {
-        const uint32_t vram_y =
-            (!(c->ctl & (1u << 19)) && (c->ctl & (1u << 17))) ? (y >> 1u) : y;
-        start = (uint64_t)rdv_native_crtc_active_frame_base(c) + (uint64_t)c->pitch * vram_y;
-    }
-    if (start > vram_bytes || (size_t)c->width * c->bytes_per_pixel > vram_bytes - (size_t)start)
-        return false;
-    {
-        const uint8_t *row = vram + (size_t)start;
-        const bool bgr = (c->ctl & (1u << 15)) != 0u;
-        const uint32_t width = c->width;
-        if (ramp && (c->cursor.command0 & 1u)) {
-            memset(rgb, 0, width * sizeof(*rgb));
-            return true;
-        }
-        if (ramp && palette && !(c->cursor.command1 & 0x10u) &&
-            render_ramp(ramp, palette, fmt, bgr, c->cursor.command1, c->cursor.command2,
-                        dac_mask, row, rgb, width))
-            return true;
-        switch (fmt) {
-        case 1u: /* 332 RGB */
-            for (uint32_t x = 0; x < width; ++x) {
-                const unsigned pixel = row[x];
-                r = expand3((pixel >> 5) & 7u);
-                g = expand3((pixel >> 2) & 7u);
-                b = expand2(pixel & 3u);
-                rgb[x] = bgr ? (((uint32_t)b << 16) | ((uint32_t)g << 8) | r)
-                             : (((uint32_t)r << 16) | ((uint32_t)g << 8) | b);
-            }
-            return true;
-        case 2u: /* 8-bit intensity/indexed mode via shared DAC */
-            for (uint32_t x = 0; x < width; ++x)
-                rgb[x] = palette[row[x] & dac_mask] & 0x00ffffffu;
-            return true;
-        case 4u: { /* 565 */
-            uint32_t first = 0u;
-#if defined(__x86_64__) || defined(_M_X64)
-            if (c->bytes_per_pixel == 2u)
-                first = render565_sse2(row, rgb, width, bgr, true);
-#endif
-            if (!bgr) {
-                for (uint32_t x = first; x < width; ++x) {
-                    const unsigned pixel = ((unsigned)row[2u * x] << 8u) | row[2u * x + 1u];
-                    r = expand5((pixel >> 11) & 31u);
-                    g = expand6((pixel >> 5) & 63u);
-                    b = expand5(pixel & 31u);
-                    rgb[x] = ((uint32_t)r << 16) | ((uint32_t)g << 8) | b;
-                }
-            } else {
-                for (uint32_t x = first; x < width; ++x) {
-                    const unsigned pixel = ((unsigned)row[2u * x] << 8u) | row[2u * x + 1u];
-                    r = expand5((pixel >> 11) & 31u);
-                    g = expand6((pixel >> 5) & 63u);
-                    b = expand5(pixel & 31u);
-                    rgb[x] = ((uint32_t)b << 16) | ((uint32_t)g << 8) | r;
-                }
-            }
-            return true;
-        }
-        case 5u: /* 4444 ARGB, discard alpha for scanout */
-            for (uint32_t x = 0; x < width; ++x) {
-                const unsigned pixel = ((unsigned)row[2u * x] << 8u) | row[2u * x + 1u];
-                r = expand4((pixel >> 8) & 15u);
-                g = expand4((pixel >> 4) & 15u);
-                b = expand4(pixel & 15u);
-                rgb[x] = bgr ? (((uint32_t)b << 16) | ((uint32_t)g << 8) | r)
-                             : (((uint32_t)r << 16) | ((uint32_t)g << 8) | b);
-            }
-            return true;
-        case 6u: /* 1555 ARGB */
-            for (uint32_t x = 0; x < width; ++x) {
-                const unsigned pixel = ((unsigned)row[2u * x] << 8u) | row[2u * x + 1u];
-                r = expand5((pixel >> 10) & 31u);
-                g = expand5((pixel >> 5) & 31u);
-                b = expand5(pixel & 31u);
-                rgb[x] = bgr ? (((uint32_t)b << 16) | ((uint32_t)g << 8) | r)
-                             : (((uint32_t)r << 16) | ((uint32_t)g << 8) | b);
-            }
-            return true;
-        case 12u: /* 8888 ARGB */
-            if (!bgr) {
-                for (uint32_t x = 0; x < width; ++x) {
-                    const uint8_t *p = row + 4u * x;
-                    rgb[x] = ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
-                }
-            } else {
-                for (uint32_t x = 0; x < width; ++x) {
-                    const uint8_t *p = row + 4u * x;
-                    rgb[x] = ((uint32_t)p[3] << 16) | ((uint32_t)p[2] << 8) | p[1];
-                }
-            }
-            return true;
-        default:
-            return false;
-        }
-    }
+    const uint8_t *row = rdv_native_crtc_source_row(c, vram, vram_bytes, y);
+    return row && rgb && capacity >= c->width &&
+           rdv_native_crtc_render_row(c, ramp, palette, dac_mask, row, rgb);
 }
+
+#ifdef RDV2X_THREADED_PIXELS
+bool rdv_native_crtc_scanout_costly(const rdv_native_crtc *c, rdv_native_dac_ramp *ramp,
+                                    const uint32_t *palette, uint8_t dac_mask) {
+    if (c->cursor.command0 & 1u)
+        return false;
+    if ((c->ctl & 15u) != 4u)
+        return true;
+    /* Leave the already vectorized identity RGB565 conversion on the owner.
+     * A programmed non-linear ramp needs three table lookups per pixel. */
+    if ((c->cursor.command1 & 0x70u) != 0x20u)
+        return false;
+    prepare_ramp(ramp, palette, 4u, (c->ctl & (1u << 15u)) != 0u,
+                 (c->cursor.command2 & 4u) != 0u, dac_mask);
+    return !ramp->linear565;
+}
+#endif
 
 bool rdv_native_crtc_render(const rdv_native_crtc *c, const uint8_t *vram, size_t vram_bytes,
                             const uint32_t *palette, uint8_t dac_mask, uint32_t y, uint32_t *rgb,

@@ -30,6 +30,7 @@
 #include <86box/vid_ddc.h>
 #include <86box/vid_svga.h>
 #include <86box/vid_svga_render.h>
+#include "../display/native_scanout.h"
 #include <86box/vid_vga.h>
 // clang-format on
 
@@ -100,7 +101,10 @@ typedef struct rdv86 {
     unsigned engine_pll_settle_us;
     unsigned engine_active_us;
     unsigned engine_timer_us;
-    bool native_display_active;
+    bool native_display_active, native_buffer_owned;
+#ifdef RDV2X_THREADED_PIXELS
+    rdv_native_scanout *scanout;
+#endif
     bool vga_io_active, native_io_active;
     rdv_legacy_window legacy_window;
     bool legacy_display;
@@ -990,9 +994,26 @@ static void rdv86_tick(void *opaque) {
 #endif
     rdv86_schedule_engine(d, have_work);
 }
-/* The native video timing domain uses its own scanline clock. Legacy VGA
- * continues through 86Box's existing vga_t and svga_poll, but is suppressed
- * as an image source while native CRTCCtl.VideoEnable owns scanout. */
+/* Finish all writes before publishing the monitor buffer or allowing VGA
+ * to take ownership. No worker reads guest memory or drives CRTC timing. */
+static void rdv86_native_drain_scanout(rdv86 *d) {
+#ifdef RDV2X_THREADED_PIXELS
+    rdv_native_scanout_flush(d->scanout);
+#else
+    (void)d;
+#endif
+}
+
+#ifdef RDV2X_THREADED_PIXELS
+static void rdv86_release_native_target(void *opaque) {
+    rdv86 *d = opaque;
+    rdv86_native_drain_scanout(d);
+    d->native_buffer_owned = false;
+}
+#endif
+
+/* Native video has its own scanline clock. The VGA core continues to run
+ * but leaves the monitor buffer to the selected native CRTC. */
 static void rdv86_native_draw_scanline(rdv86 *d) {
     rdv_native_crtc *c = &d->native_crtc;
     monitor_t *monitor = d->vga.svga.monitor;
@@ -1014,14 +1035,19 @@ static void rdv86_native_draw_scanline(rdv86 *d) {
         monitor->mon_res_x = (double)output_width;
         monitor->mon_res_y = (double)output_height;
         monitor->mon_bpp = c->bytes_per_pixel == 1u ? 8 : (int)(c->bytes_per_pixel * 8u);
+        rdv86_native_drain_scanout(d);
         video_wait_for_buffer_monitor(d->vga.svga.monitor_index);
+        d->native_buffer_owned = true;
     }
     /* Interlaced fields weave into one host frame. Present only after
      * the second (odd) field. Stereo presents every independently scanned
      * frame. No second VGA renderer is involved. */
+    if (c->line == c->height)
+        rdv86_native_drain_scanout(d);
     if (c->line == c->height && (!interlace || !c->even_frame)) {
         video_blit_memtoscreen_monitor(0, 0, (int)output_width, (int)output_height,
                                        d->vga.svga.monitor_index);
+        d->native_buffer_owned = false;
         monitor->mon_changeframecount = 2;
     }
     if (c->line < c->height && monitor->target_buffer &&
@@ -1029,7 +1055,18 @@ static void rdv86_native_draw_scanline(rdv86 *d) {
         const uint32_t output_y = rdv_native_crtc_output_y(c, c->line);
         if (monitor->target_buffer->h <= (int)output_y)
             return;
+        if (!d->native_buffer_owned) {
+            video_wait_for_buffer_monitor(d->vga.svga.monitor_index);
+            d->native_buffer_owned = true;
+        }
         uint32_t *dst = monitor->target_buffer->line[output_y];
+#ifdef RDV2X_THREADED_PIXELS
+        if (rdv_native_scanout_queue(d->scanout, c, &d->dac_ramp, d->board.device.mem.local,
+                                     d->board.device.mem.local_bytes, d->vga.svga.pallook,
+                                     d->vga.svga.dac_mask, output_y, double_x, dst))
+            return;
+        rdv86_native_drain_scanout(d);
+#endif
         if (!rdv_native_crtc_render_dac(c, &d->dac_ramp, d->board.device.mem.local,
                                         d->board.device.mem.local_bytes, d->vga.svga.pallook,
                                         d->vga.svga.dac_mask, c->line, dst,
@@ -1038,11 +1075,7 @@ static void rdv86_native_draw_scanline(rdv86 *d) {
         } else if (double_x) {
             /* Expand horizontally right-to-left for low-res LineDouble modes
              * (320x200 -> 640x400, 320x240 -> 640x480). */
-            for (uint32_t x = c->width; x-- > 0u;) {
-                const uint32_t px = dst[x];
-                dst[2u * x] = px;
-                dst[2u * x + 1u] = px;
-            }
+            rdv_native_double_pixels(dst, c->width);
         }
         if (!(c->cursor.command0 & 1u))
             (void)rdv_native_cursor_compose(&c->cursor, d->board.device.mem.local,
@@ -1055,6 +1088,8 @@ static void rdv86_native_poll(void *opaque) {
     rdv86 *d = (rdv86 *)opaque;
     rdv_native_crtc *c = &d->native_crtc;
     if (!d->native_display_active || !rdv_native_crtc_active(c, d->board.native[0x72])) {
+        rdv86_native_drain_scanout(d);
+        d->native_buffer_owned = false;
         timer_disable(&d->native_timer);
         return;
     }
@@ -1628,6 +1663,8 @@ static void rdv86_update_legacy(rdv86 *d) {
 #endif
     d->vga_fallback_active = false;
     if (d->native_display_active != native_on) {
+        rdv86_native_drain_scanout(d);
+        d->native_buffer_owned = false;
         d->native_display_active = native_on;
         if (d->native_timer_registered) {
             if (native_on) {
@@ -2094,6 +2131,9 @@ static void *rdv86_init(const device_t *info) {
 #endif
 #ifdef RDV2X_THREADED_PIXELS
     d->board.pixel_worker = rdv_pixel_worker_create(d->research_seed, RDV_SEED_ROM_WORDS);
+    d->scanout = rdv_native_scanout_create();
+    if (d->scanout)
+        video_set_target_release_monitor(d->vga.svga.monitor_index, rdv86_release_native_target, d);
 #endif
     rdv86_schedule_engine(d, false);
     return d;
@@ -2133,6 +2173,9 @@ static void rdv86_close(void *opaque) {
     if (d->i2c)
         i2c_gpio_close(d->i2c);
 #ifdef RDV2X_THREADED_PIXELS
+    if (d->scanout)
+        video_set_target_release_monitor(d->vga.svga.monitor_index, NULL, NULL);
+    rdv_native_scanout_destroy(d->scanout);
     rdv_pixel_worker_destroy(d->board.pixel_worker);
 #endif
     rdv_board_bus_destroy(&d->board);
@@ -2158,6 +2201,8 @@ static void rdv86_reset(void *opaque) {
         timer_disable(&d->engine_timer);
     if (d->native_timer_registered)
         timer_disable(&d->native_timer);
+    rdv86_native_drain_scanout(d);
+    d->native_buffer_owned = false;
     /* Pulse SoftReset and hold RISC cleanly, flushing FIFOs, DMA, and JIT cache. */
     (void)rdv_board_native_write(&d->board, 0x48u, 1u, 1u);
     (void)rdv_board_native_write(&d->board, 0x48u, 1u, 2u);
@@ -2201,9 +2246,9 @@ static void rdv86_speed_changed(void *opaque) {
 }
 static void rdv86_force_redraw(void *opaque) {
     rdv86 *d = (rdv86 *)opaque;
+    /* Native scanout refreshes every frame. A host UI redraw must not move
+     * the emulated beam or interrupt an in-flight line capture. */
     d->vga.svga.fullchange = d->vga.svga.monitor->mon_changeframecount;
-    if (d->native_display_active && d->native_timer_registered)
-        d->native_crtc.line = 0u;
 }
 static const device_config_t rdv86_v2200_config[] = {
     {.name = "memory",

@@ -2,6 +2,9 @@
  * RDV-EVID-065, RDV-EVID-066, RDV-EVID-067: Stage 2D native CRTC test.
  */
 #include "rdv2x/native_crtc.h"
+#ifdef RDV2X_THREADED_PIXELS
+#include "../src/display/native_scanout.h"
+#endif
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
@@ -246,7 +249,76 @@ static void test_rgb565_scanline_conversion(void) {
 #endif
 }
 
+#ifdef RDV2X_THREADED_PIXELS
+static void test_threaded_scanout_snapshots(void) {
+    enum { WIDTH = 817, ROWS = 96, LINE_BYTES = WIDTH * 4, CURSOR_BASE = LINE_BYTES * ROWS };
+    static uint8_t vram[CURSOR_BASE + 1024];
+    static uint32_t expected[ROWS * 2][WIDTH * 2], threaded[ROWS * 2][WIDTH * 2];
+    static const unsigned formats[] = {2u, 12u, 4u, 5u, 6u, 1u};
+    rdv_native_scanout *scanout = rdv_native_scanout_create();
+    assert(scanout);
+    for (unsigned f = 0; f < sizeof(formats) / sizeof(formats[0]); ++f) {
+        const bool double_x = f == 4u;
+        const unsigned width = double_x ? WIDTH * 2u : WIDTH;
+        const unsigned bpp = formats[f] == 12u ? 4u : formats[f] >= 4u ? 2u : 1u;
+        rdv_native_crtc c = {
+            .ctl = formats[f] | (double_x ? 1u << 17u : f == 2u ? 1u << 19u : 0u),
+            .timing_valid = true, .framebuffer_valid = true, .bytes_per_pixel = bpp,
+            .width = WIDTH, .height = ROWS, .pitch = LINE_BYTES, .even_frame = true,
+        };
+        c.cursor = (rdv_native_cursor){.base = CURSOR_BASE, .command0 = 2u,
+                    .command1 = 0x20u, .command2 = 1u, .active_x = 59u, .active_y = 73u,
+                    .color = {{0u, 0u, 0u}, {0x30u, 0x40u, 0x80u}, {0x60u, 0x80u, 0x20u},
+                              {0x80u, 0x60u, 0xffu}}};
+        rdv_native_dac_ramp serial_ramp = {0}, queue_ramp = {0};
+        uint32_t palette[256];
+        for (unsigned i = 0; i < 256u; ++i)
+            palette[i] = (i * 0x0054a137u) & 0x00ffffffu;
+
+        for (unsigned i = 0; i <= ROWS; ++i) {
+            /* Revisiting a row with different color data must fence older writes. */
+            c.line = i == ROWS ? ROWS - 1u : i;
+            const unsigned y = rdv_native_crtc_output_y(&c, c.line);
+            c.cursor.active_x = 30u + i;
+            c.cursor.active_y = y + 12u;
+            c.cursor.color[2][0] = (uint8_t)i;
+            if (i == 29u) {
+                c.ctl ^= 1u << 15u;
+                palette[27] ^= 0x00ff00u;
+                serial_ramp.valid = queue_ramp.valid = false;
+            }
+            if (i == 61u)
+                c.cursor.command2 = 2u;
+            uint8_t mask = i >= 61u ? 0xfdu : 0xffu;
+            uint8_t *line = vram + (double_x ? c.line / 2u : c.line) * LINE_BYTES;
+            for (unsigned x = 0; x < LINE_BYTES; ++x)
+                line[x] = (uint8_t)(x * 27u + i * 651u + f * 15u);
+            memset(vram + CURSOR_BASE, 0x88u ^ i, 1024u);
+            assert(rdv_native_crtc_render_dac(&c, &serial_ramp, vram, sizeof(vram),
+                                              palette, mask, c.line, expected[y], width));
+            if (double_x)
+                rdv_native_double_pixels(expected[y], WIDTH);
+            assert(rdv_native_cursor_compose(&c.cursor, vram, sizeof(vram), y, expected[y], width));
+            assert(rdv_native_scanout_queue(scanout, &c, &queue_ramp, vram, sizeof(vram),
+                                           palette, mask, y, double_x, threaded[y]));
+            /* Subsequent guest writes cannot change captured pixels or cursor planes. */
+            memset(line, 0xff, LINE_BYTES);
+            memset(vram + CURSOR_BASE, 0x11, 1024u);
+        }
+        rdv_native_scanout_flush(scanout);
+        for (unsigned i = 0; i < ROWS; ++i) {
+            const unsigned y = rdv_native_crtc_output_y(&c, i);
+            assert(memcmp(expected[y], threaded[y], width * sizeof(uint32_t)) == 0);
+        }
+    }
+    rdv_native_scanout_destroy(scanout);
+}
+#endif
+
 int main(void) {
+#ifdef RDV2X_THREADED_PIXELS
+    test_threaded_scanout_snapshots();
+#endif
     test_register_latches();
     test_vram_palette_and_bounds();
     test_rgb565_scanline_conversion();

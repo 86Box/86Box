@@ -3,7 +3,7 @@
  * RDV-EVID-071: Two-colour cursor operations are software hypotheses until
  * checked against the original integrated DAC or software traces.
  */
-#include "rdv2x/native_cursor.h"
+#include "native_scanout.h"
 #include <string.h>
 
 void rdv_native_cursor_init(rdv_native_cursor *c) {
@@ -112,31 +112,29 @@ static uint32_t cursor_rgb(const rdv_native_cursor *c, unsigned index) {
     return (color[0] << 16) | (color[1] << 8) | color[2];
 }
 
-bool rdv_native_cursor_compose(const rdv_native_cursor *c, const uint8_t *vram, size_t vram_size,
-                               uint32_t screen_y, uint32_t *rgb, size_t width) {
-    const unsigned mode = c ? (c->command2 & 3u) : 0u;
-    int64_t yy;
-    size_t row;
-    if (!c || !rgb || !vram || !mode || !c->active_x || !c->active_y)
-        return false;
+const uint8_t *rdv_native_cursor_source_row(const rdv_native_cursor *c, const uint8_t *vram,
+                                            size_t vram_size, uint32_t screen_y) {
+    if (!c || !vram || !(c->command2 & 3u) || !c->active_x || !c->active_y)
+        return NULL;
     /* (1,1) places bottom-right cursor pixel at (0,0). */
-    yy = (int64_t)screen_y - ((int64_t)c->active_y - 64);
-    if (yy < 0 || yy >= 64)
-        return false;
-    row = (size_t)(63 - yy) * 16u;
-    if ((size_t)c->base > vram_size || 1024u > vram_size - (size_t)c->base)
-        return false;
-    for (size_t x = 0; x < width; ++x) {
-        const int64_t xx = (int64_t)x - ((int64_t)c->active_x - 64);
-        unsigned code;
-        size_t byte;
-        uint8_t mask;
-        if (xx < 0 || xx >= 64)
-            continue;
-        byte = (size_t)xx >> 3;
-        mask = (uint8_t)(0x80u >> ((unsigned)xx & 7u));
-        code = ((vram[c->base + row + byte] & mask) ? 1u : 0u) |
-               ((vram[c->base + row + 8u + byte] & mask) ? 2u : 0u);
+    const int64_t yy = (int64_t)screen_y - ((int64_t)c->active_y - 64);
+    if (yy < 0 || yy >= 64 || (size_t)c->base > vram_size ||
+        1024u > vram_size - (size_t)c->base)
+        return NULL;
+    return vram + c->base + (size_t)(63 - yy) * 16u;
+}
+
+void rdv_native_cursor_compose_row(const rdv_native_cursor *c, const uint8_t *row,
+                                  uint32_t *rgb, size_t width) {
+    const unsigned mode = c->command2 & 3u;
+    const size_t first = c->active_x < 64u ? 0u : c->active_x - 64u;
+    const size_t end = width < c->active_x ? width : c->active_x;
+    for (size_t x = first; x < end; ++x) {
+        const size_t xx = x + 64u - c->active_x;
+        const size_t byte = xx >> 3u;
+        const uint8_t mask = (uint8_t)(0x80u >> (xx & 7u));
+        const unsigned code = ((row[byte] & mask) ? 1u : 0u) |
+                              ((row[8u + byte] & mask) ? 2u : 0u);
         if (mode == 1u) {
             if (code)
                 rgb[x] = cursor_rgb(c, code);
@@ -157,5 +155,13 @@ bool rdv_native_cursor_compose(const rdv_native_cursor *c, const uint8_t *vram, 
                 rgb[x] = cursor_rgb(c, 2u);
         }
     }
+}
+
+bool rdv_native_cursor_compose(const rdv_native_cursor *c, const uint8_t *vram, size_t vram_size,
+                               uint32_t screen_y, uint32_t *rgb, size_t width) {
+    const uint8_t *row = rdv_native_cursor_source_row(c, vram, vram_size, screen_y);
+    if (!rgb || !row)
+        return false;
+    rdv_native_cursor_compose_row(c, row, rgb, width);
     return true;
 }

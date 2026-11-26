@@ -8,12 +8,13 @@ if(RDV2X_ALLOW_UNALIGNED_DMA)
     set_property(SOURCE "${_rdv2x_root}/src/dma/engine.c"
         APPEND PROPERTY COMPILE_DEFINITIONS RDV2X_ALLOW_UNALIGNED_DMA)
 endif()
-option(RDV2X_THREADED_PIXELS "Run eligible Vérité triangle scanlines on a host worker" OFF)
+option(RDV2X_THREADED_PIXELS "Run eligible Vérité rendering on host workers" OFF)
 if(RDV2X_THREADED_PIXELS)
     find_package(Threads REQUIRED)
     target_sources(vid PRIVATE
         "${_rdv2x_root}/src/graphics/software_pixel_batch.c"
-        "${_rdv2x_root}/src/graphics/software_pixel_worker.cpp")
+        "${_rdv2x_root}/src/graphics/software_pixel_worker.cpp"
+        "${_rdv2x_root}/src/display/native_scanout.c")
     target_compile_definitions(vid PRIVATE RDV2X_THREADED_PIXELS)
     target_link_libraries(vid PRIVATE Threads::Threads)
 endif()
