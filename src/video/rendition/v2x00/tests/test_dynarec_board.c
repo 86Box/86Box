@@ -1422,6 +1422,78 @@ static void test_dma_jit_delayslot_and_tri_fgcolor(void) {
     printf("  [PASS] Test 9: PCI Bus-Master DMA in JIT + delay-slot FIFO rollback + spr FGColor triangle shadow 100%% bit-exact!\n");
 }
 
+static void test_mono_mask_foreground_after_3d(void) {
+    const size_t size = 256u * 1024u;
+    uint8_t *vram = calloc(1u, size);
+    rdv_board_bus *board = calloc(1u, sizeof(*board));
+    CHECK(vram && board);
+
+    const uint32_t framebuffer = 0x10000u;
+    const uint32_t sample = framebuffer + 5u * 512u + 2u * 2u;
+    for (unsigned backend = 0u; backend < 2u; ++backend) {
+        for (unsigned scenario = 0u; scenario < 3u; ++scenario) {
+            const uint8_t fg = scenario == 1u ? 27u : 19u;
+            const bool white_mask = scenario != 2u;
+            setup_board(board, vram, size, backend != 0u);
+            vram[sample] = 0x75u;
+            vram[sample + 1u] = 0xc6u;
+
+            uint32_t prog[64];
+            size_t n = 0u;
+            emit_li32(prog, &n, 200u, framebuffer);
+            prog[n++] = enc_spri(4u, 200u);
+            prog[n++] = enc_sprii(6u, 4u);      /* RGB565 */
+            prog[n++] = enc_sprii(3u, 0x0200u); /* 512-byte destination stride */
+            prog[n++] = enc_sprii(5u, 8u);      /* SRCAND */
+
+            /* Old, black triangle colors are still in the shadow registers
+             * when Windows programs the foreground in Draw mode. */
+            prog[n++] = enc_imm16(0x76u, 40u, 11u);
+            prog[n++] = enc_nop();
+            prog[n++] = enc_nop();
+            prog[n++] = enc_nop();
+            emit_li32(prog, &n, 200u, 0xff000000u);
+            prog[n++] = enc_spri(19u, 200u);
+            prog[n++] = enc_imm16(0x76u, 40u, 4u);
+            prog[n++] = enc_nop();
+            prog[n++] = enc_nop();
+            prog[n++] = enc_nop();
+            emit_li32(prog, &n, 200u, white_mask ? 0x00fffff8u : 0u);
+            prog[n++] = enc_spri(fg, 200u);
+            prog[n++] = enc_imm16(0x76u, 40u, 11u);
+            prog[n++] = enc_nop();
+            prog[n++] = enc_nop();
+            prog[n++] = enc_nop();
+
+            /* The constant-color triangle covers the sample at (2, 5). */
+            emit_li32(prog, &n, 128u, 2u << 16u);
+            emit_li32(prog, &n, 129u, 2u << 16u);
+            emit_li32(prog, &n, 142u, 0u);
+            emit_li32(prog, &n, 144u, 6u << 16u);
+            emit_li32(prog, &n, 145u, 6u << 16u);
+            emit_li32(prog, &n, 158u, 1u << 16u);
+            emit_li32(prog, &n, 160u, 0u);
+            emit_li32(prog, &n, 161u, 6u << 16u);
+            emit_li32(prog, &n, 174u, 0u);
+            prog[n++] = enc_rrr(0xfeu, 176u, 176u, 0u);
+            prog[n++] = enc_halt();
+            for (size_t i = 0u; i < n; ++i)
+                wr_be32(vram, 0x1000u + (uint32_t)i * 4u, prog[i]);
+
+            CHECK(rdv_board_run_clocks(board, 10000u) == RDV_OK);
+            CHECK(board->device.risc.halted && !board->device.risc.faulted);
+            CHECK(board->device.risc.graphics_submissions == 1u);
+            CHECK(board->pixel_state.words[19] ==
+                  ((scenario == 1u ? 0xff000000u : 0u) | (white_mask ? 0x00fffff8u : 0u)));
+            const uint16_t expected = white_mask ? 0x75c6u : 0u;
+            CHECK((((uint16_t)vram[sample] << 8u) | vram[sample + 1u]) == expected);
+            rdv_board_bus_destroy(board);
+        }
+    }
+    free(board);
+    free(vram);
+}
+
 /* ---- TEST 10: VQuake/Win95 Reliability (Non-Wrapping VRAM, Unaligned 0x41, SoftReset, Cyclic DMA) ---- */
 static void test_vquake_hardware_reliability(void) {
     const size_t VRAM_SZ = 256u * 1024u;
@@ -2513,6 +2585,7 @@ int main(void) {
     test_streaming_cbltf_smc_overlay();
     test_real_firmware_differential();
     test_dma_jit_delayslot_and_tri_fgcolor();
+    test_mono_mask_foreground_after_3d();
     test_vquake_hardware_reliability();
     test_dynarec_coverage_extensions();
     test_win95_2d_resume_z_clear();

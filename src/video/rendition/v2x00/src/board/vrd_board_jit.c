@@ -74,16 +74,18 @@ static void bridge_spr_write(void *user, uint8_t index, uint32_t val) {
      * initialize the Triangle Engine A/R/G/B start accumulators (a4..a7). */
     if ((index == RDV_PIXEL_FG_COLOR || index == RDV_PIXEL_FG_COLOR_RGB) && b->dynarec) {
         vrd_cpu *c = &((vrd_board_jit *)b->dynarec)->cpu;
+        const uint64_t rgb = (UINT64_C(1) << 4u) | (UINT64_C(1) << 6u) | (UINT64_C(1) << 7u);
+        const uint64_t alpha = index == RDV_PIXEL_FG_COLOR ? (UINT64_C(1) << 5u) : 0u;
         if ((c->drawctl & 15u) == 11u) {
             c->triangle_shadow[4u] = ((val >> 16u) & 255u) << 16u;
             c->triangle_shadow[6u] = ((val >> 8u) & 255u) << 16u;
             c->triangle_shadow[7u] = (val & 255u) << 16u;
-            c->triangle_shadow_valid |=
-                (UINT64_C(1) << 4u) | (UINT64_C(1) << 6u) | (UINT64_C(1) << 7u);
-            if (index == RDV_PIXEL_FG_COLOR) {
+            if (alpha)
                 c->triangle_shadow[5u] = ((val >> 24u) & 255u) << 16u;
-                c->triangle_shadow_valid |= (UINT64_C(1) << 5u);
-            }
+            c->triangle_shadow_valid |= rgb | alpha;
+        } else {
+            /* A newer direct pixel color supersedes old triangle values. */
+            c->triangle_shadow_valid &= ~(rgb | alpha);
         }
     }
 }

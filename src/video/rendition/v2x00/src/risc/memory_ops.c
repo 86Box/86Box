@@ -42,17 +42,20 @@ rdv_result rdv_memory_instruction(rdv_risc *r, rdv_latch *s) {
         /* V2200 Rev B §2.10 & §4.9: spr FGColor (19) / FGColorRGB (27) in
          * Triangle mode also initialize the Triangle Engine A/R/G/B start
          * accumulators (a4=R, a5=A, a6=G, a7=B in 16.16 fixed point). */
-        if ((r->drawctl & 15u) == 11u &&
-            (s->pixel_index == 19u || s->pixel_index == 27u)) {
-            const uint32_t v = s->pixel_value;
-            r->triangle_shadow[4u] = ((v >> 16u) & 255u) << 16u;
-            r->triangle_shadow[6u] = ((v >> 8u) & 255u) << 16u;
-            r->triangle_shadow[7u] = (v & 255u) << 16u;
-            r->triangle_shadow_valid |=
-                (UINT64_C(1) << 4u) | (UINT64_C(1) << 6u) | (UINT64_C(1) << 7u);
-            if (s->pixel_index == 19u) {
-                r->triangle_shadow[5u] = ((v >> 24u) & 255u) << 16u;
-                r->triangle_shadow_valid |= (UINT64_C(1) << 5u);
+        if (s->pixel_index == 19u || s->pixel_index == 27u) {
+            const uint64_t rgb = (UINT64_C(1) << 4u) | (UINT64_C(1) << 6u) | (UINT64_C(1) << 7u);
+            const uint64_t alpha = s->pixel_index == 19u ? (UINT64_C(1) << 5u) : 0u;
+            if ((r->drawctl & 15u) == 11u) {
+                const uint32_t v = s->pixel_value;
+                r->triangle_shadow[4u] = ((v >> 16u) & 255u) << 16u;
+                r->triangle_shadow[6u] = ((v >> 8u) & 255u) << 16u;
+                r->triangle_shadow[7u] = (v & 255u) << 16u;
+                if (alpha)
+                    r->triangle_shadow[5u] = ((v >> 24u) & 255u) << 16u;
+                r->triangle_shadow_valid |= rgb | alpha;
+            } else {
+                /* A newer direct pixel color supersedes old triangle values. */
+                r->triangle_shadow_valid &= ~(rgb | alpha);
             }
         }
     }
