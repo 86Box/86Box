@@ -69,6 +69,9 @@ typedef struct rdv_board_bus {
     bool risc_input_stall_valid;
     uint32_t risc_input_stall_pc, risc_input_stall_ir;
     void *dynarec;
+#ifdef RDV2X_THREADED_PIXELS
+    struct rdv_pixel_worker *pixel_worker; /* owned by the 86Box emulation thread */
+#endif
     bool dynarec_force_interpreter;
     bool dynarec_fallback_active;
     uint64_t dynarec_fallback_issued;

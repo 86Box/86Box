@@ -325,10 +325,10 @@ static rdv_result validate_pixel(rdv_software_graphics *e) {
     /* §4.15 p37: YUV2RGB converts any source color using FogColor and YUVContrast. */
     if ((e->pixel[5] & 0x40000u) && (!known(s, 21u, 0x00ffffffu) || !known(s, 24u, 255u)))
         return RDV_ERR_UNIMPLEMENTED;
-    /* §4.1 p30: SpecularEn applies to Triangle Engine primitives (constant
-     * SpecColor/R2G2B2 if DrawCtl.S == 0); ignored for non-triangle draws. */
+    /* §4.1 p30: SpecularEn applies to Triangle Engine primitives; the
+     * constant SpecColor is only needed without interpolated specular RGB. */
     if ((e->pixel[1] & 0x20000u) && e->packet.kind == RDV_IC_TRIANGLE &&
-        !known(s, 30u, 0x00ffffffu))
+        !(e->packet.drawctl & 0x400u) && !known(s, 30u, 0x00ffffffu))
         return RDV_ERR_UNIMPLEMENTED;
     if (!permissive && (e->pixel[5] & 0x40000u) && (e->pixel[5] & (0x80000u | 0x200000u)))
         return RDV_ERR_CONFIG;

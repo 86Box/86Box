@@ -7,6 +7,9 @@
 #include "rdv2x/software_graphics.h"
 #include "../src/graphics/software_perspective.h"
 #include "../src/graphics/software_internal.h"
+#ifdef RDV2X_THREADED_PIXELS
+#    include "../src/graphics/software_pixel_worker.h"
+#endif
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -415,6 +418,34 @@ static void triangle_flat_shadow_color(void) {
             else
                 run(&p);
             assert(at(1, 2) == 0x8000b556u);
+        }
+    }
+}
+
+static void triangle_specular_color(void) {
+    for (unsigned fast = 0; fast <= 1; ++fast) {
+        for (unsigned iter_spec = 0; iter_spec <= 1; ++iter_spec) {
+            setup(12u);
+            px.permissive_hardware = fast != 0;
+            spr(0u, 16384u);
+            spr(1u, 0x2001cu); /* Specular enable, texture replace, ARGB8888. */
+            spr(2u, 0u);
+            assert(rdv_memory_write(&mem, 16384u, 4u, 0x8020e040u) == RDV_OK);
+            if (!iter_spec)
+                spr(30u, 0x00201030u);
+            rdv_graphics_packet p = tri();
+            p.triangle_registers[8] = 0x00400000u;
+            p.triangle_registers[10] = 0x00500000u;
+            p.triangle_registers[11] = 0xffff0000u;
+            p.triangle_registers[24] = 0x00100000u;
+            if (iter_spec)
+                p.drawctl |= 0x400u;
+            if (fast)
+                assert(rdv_software_graphics_fast_triangle(&e, &p, NULL) == RDV_OK);
+            else
+                run(&p);
+            assert(at(1u, 2u) == (iter_spec ? 0x8060ff40u : 0x8040f070u));
+            assert(at(2u, 2u) == (iter_spec ? 0x8070ff40u : 0x8040f070u));
         }
     }
 }
@@ -1914,11 +1945,12 @@ static void spec_conformance_regressions(void) {
     {
         static uint8_t vram_ref[65536], vram_fast[65536];
         uint32_t seed[RDV_SEED_ROM_WORDS];
-        for (unsigned mode = 0u; mode < 13u; ++mode) {
+        for (unsigned mode = 0u; mode < 17u; ++mode) {
             const bool depth_alias = mode >= 2u && mode <= 4u;
             const bool solid_backwards = mode >= 5u && mode <= 10u;
             const bool affine_copy = mode >= 8u && mode <= 10u;
             const bool watch_depth_writes = mode == 11u;
+            const bool opaque_texture_blend = mode >= 13u;
             const bool clamped_perspective = mode == 12u;
             uint64_t watch_signatures[2] = {0u, 0u};
             uint8_t *bufs[2] = {vram_ref, vram_fast};
@@ -1989,6 +2021,18 @@ static void spec_conformance_regressions(void) {
                                               0x0cu | (2u << 4u) | (3u << 8u) | (1u << 12u) |
                                                   (1u << 16u) | (1u << 19u) | (1u << 20u) |
                                                   (1u << 25u));
+                } else if (opaque_texture_blend) {
+                    /* RGB565 replacement samples have alpha = 255, including
+                     * bilinear taps. Exercise both demo blend configurations,
+                     * and a Z write that aliases the color destination. */
+                    const uint32_t factor = mode == 13u ? 3u : 4u;
+                    const uint32_t depth = mode == 16u ? 0x10000u : 0u;
+                    const uint32_t dither = mode == 15u ? 0u : 0x100000u;
+                    rdv_pixel_registers_write(&lpx, 1u, mode == 15u ? 0x14u : 0x94u);
+                    rdv_pixel_registers_write(&lpx, 5u, 0x48002cu | (factor << 8u) | depth | dither);
+                    rdv_pixel_registers_write(&lpx, 22u, 0x4231ff98u);
+                    if (depth)
+                        rdv_pixel_registers_write(&lpx, 16u, 4096u);
                 } else if (depth_alias) {
                     /* Position each sample over that pixel's Z word. The
                      * texture must see its old value even when depth passes. */
@@ -2096,6 +2140,8 @@ static void spec_conformance_regressions(void) {
                     while (le.active)
                         assert(iface.tick(&le, 1u) == RDV_OK);
                 }
+                if (opaque_texture_blend)
+                    assert(lpx.pick_hit && !lpx.dst_color_valid);
             }
             if (memcmp(vram_ref, vram_fast, sizeof(vram_ref)) != 0) {
                 fprintf(stderr, "triangle span mode %u differs from the per-pixel reference\n", mode);
@@ -2601,7 +2647,165 @@ static void scalar_keyed_point_copy(void) {
     }
 }
 
+#ifdef RDV2X_THREADED_PIXELS
+typedef struct threaded_triangle_result {
+    uint64_t elapsed, writes, watch_writes;
+    unsigned pixel_count;
+    rdv_fabric_stats stats;
+    uint32_t values[15], shadow[11], pick;
+    bool destination_valid;
+} threaded_triangle_result;
+
+typedef struct threaded_triangle_observer {
+    rdv_fabric *fabric;
+    uint64_t *writes;
+} threaded_triangle_observer;
+
+static void threaded_triangle_written(void *user, uint32_t addr, unsigned bytes) {
+    threaded_triangle_observer *observer = user;
+    tally_writes(observer->writes, addr, bytes);
+    rdv_fabric_local_written(observer->fabric, addr, bytes);
+}
+
+static uint32_t threaded_seeds[RDV_SEED_ROM_WORDS];
+static uint32_t threaded_seeds_incomplete[RDV_SEED_ROM_WORDS];
+
+static void threaded_triangle_run(uint8_t *storage, size_t bytes, unsigned scenario,
+                                  struct rdv_pixel_worker *worker, threaded_triangle_result *out) {
+    const rdv_fabric_profile profile = {
+        .line_bytes = 16u, .i_sets = 8u, .d_sets = 8u, .banks = 4u, .bank_bit = 4u, .row_bit = 12u,
+        .mclk_numerator = 1u, .mclk_denominator = 1u, .row_hit_mclks = 2u, .row_miss_mclks = 4u,
+        .precharge_mclks = 2u, .burst_mclks = 2u, .pixel_burst_bytes = 64u,
+    };
+    rdv_fabric fabric;
+    const uint32_t dst = scenario == 3u ? (uint32_t)bytes - 4096u : 0x8000u;
+    const uint32_t depth = scenario == 2u ? dst : 0x20000u;
+    const uint32_t texture = scenario == 1u ? dst + 1280u : 0x1000u;
+    const unsigned pitch = 640u;
+    const bool perspective = scenario >= 5u && scenario <= 7u;
+    const bool untextured = scenario == 8u;
+    setup(4u);
+    px.permissive_hardware = true;
+    mem.local = storage;
+    mem.local_bytes = bytes;
+    mem.wrap_local = scenario == 3u;
+    memset(storage, 0, bytes);
+    for (unsigned y = 0; y < 8u; ++y)
+        for (unsigned x = 0; x < 8u; ++x)
+            assert(rdv_memory_write(&mem, texture + y * 64u + x * 2u, 2u,
+                                    0x0555u * ((x ^ y) + 1u)) == RDV_OK);
+    if (scenario != 2u) {
+        for (unsigned y = 1u; y < 129u; ++y)
+            for (unsigned x = 1u; x < 300u; ++x)
+                assert(rdv_memory_write(&mem, depth + y * pitch + x * 2u, 2u,
+                                        x % 3u == 0u ? 8u : 120u) == RDV_OK);
+    }
+    spr(0u, texture);
+    spr(1u, untextured ? 4u : 0xb4u); /* Bilinear RGB565 or untextured vertex color. */
+    spr(2u, 0x00070007u);
+    spr(3u, 0x424230u); /* 64-byte source pitch, 640-byte color and Z pitches. */
+    spr(4u, dst);
+    spr(5u, 0x9332cu); /* LEQUAL depth write and alpha blend. */
+    spr(14u, 300u);
+    spr(15u, 129u);
+    spr(16u, depth);
+    spr(22u, 0x1200u);
+    assert(rdv_fabric_init(&fabric, &profile) == RDV_OK);
+    assert(rdv_fabric_attach(&fabric, &mem) == RDV_OK);
+    e.fabric = &fabric;
+    threaded_triangle_observer observer = {&fabric, &out->writes};
+    mem.write_observer = threaded_triangle_written;
+    mem.write_observer_user = &observer;
+    if (scenario == 4u) {
+        mem.write_watch = tally_writes;
+        mem.write_watch_user = &out->watch_writes;
+    }
+    uint64_t ready;
+    assert(rdv_fabric_request(&fabric, RDV_MASTER_RISC_D, RDV_ACCESS_READ, dst + 3u * pitch + 2u,
+                              2u, 1u, &ready) == RDV_OK);
+    rdv_graphics_packet p = tri();
+    p.drawctl |= 0x3d0u;
+    p.triangle_registers[2] = 30u << 11u;
+    p.triangle_registers[4] = 75u << 16u;
+    p.triangle_registers[5] = 160u << 16u;
+    p.triangle_registers[6] = 80u << 16u;
+    p.triangle_registers[7] = 85u << 16u;
+    p.triangle_registers[12] = 0x38000u;
+    p.triangle_registers[13] = 0x28000u;
+    p.triangle_registers[16] = 289u << 16u;
+    p.triangle_registers[17] = 65u << 16u;
+    p.triangle_registers[18] = 1u << 10u;
+    p.triangle_registers[20] = 1u << 15u;
+    p.triangle_registers[21] = 1u << 15u;
+    p.triangle_registers[22] = 1u << 15u;
+    p.triangle_registers[23] = 1u << 15u;
+    p.triangle_registers[28] = 0xa000u;
+    p.triangle_registers[29] = 0x7800u;
+    p.triangle_registers[30] = 0x48000u;
+    p.triangle_registers[33] = 129u << 16u;
+    p.triangle_registers[44] = 0x6000u;
+    p.triangle_registers[45] = 0x3800u;
+    p.triangle_registers[46] = 0xfffb8000u;
+    if (perspective) {
+        const uint32_t *seeds = scenario == 7u ? threaded_seeds_incomplete : threaded_seeds;
+        assert(rdv_risc_bind_seed_rom_labeled(&r, seeds, RDV_SEED_ROM_WORDS,
+                                             RDV_SEED_PATENT_CANDIDATE) == RDV_OK);
+        const rdv_perspective_profile profile_choice = scenario == 6u ? RDV_PERSPECTIVE_MATH_REFERENCE
+                                                                       : RDV_PERSPECTIVE_PATENT_CANDIDATE;
+        assert(rdv_software_graphics_set_perspective_profile(&e, profile_choice) == RDV_OK);
+        p.drawctl |= 0x20u;
+        p.triangle_registers[3] = scenario == 5u ? 0u : 0x800000u;
+        p.triangle_registers[19] = scenario == 5u ? 0x30000u : 0u;
+    }
+    if (worker)
+        assert(rdv_software_fast_triangle_timed_threaded(&e, &p, &out->pixel_count, 10u,
+                                                        &out->elapsed, worker) == RDV_OK);
+    else
+        assert(rdv_software_fast_triangle_timed(&e, &p, &out->pixel_count, 10u,
+                                               &out->elapsed) == RDV_OK);
+    assert(out->pixel_count > 8000u && out->elapsed > out->pixel_count);
+    out->stats = fabric.stats;
+    memcpy(out->values, e.draw_values, sizeof(out->values));
+    memcpy(out->shadow, e.shadow, sizeof(out->shadow));
+    out->pick = px.words[RDV_PIXEL_PICK];
+    out->destination_valid = px.dst_color_valid;
+}
+
+static void threaded_triangle_differential(void) {
+    static uint8_t reference[0x40000u], candidate[sizeof(reference)];
+    assert(rdv_seed_rom_generate_research_candidate(threaded_seeds, RDV_SEED_ROM_WORDS, 15u) == RDV_OK);
+    memcpy(threaded_seeds_incomplete, threaded_seeds, sizeof(threaded_seeds));
+    threaded_seeds_incomplete[RDV_SEED_ROM_WORDS - 1u] = 0u;
+    struct rdv_pixel_worker *worker = rdv_pixel_worker_create(threaded_seeds, RDV_SEED_ROM_WORDS);
+    struct rdv_pixel_worker *incomplete = rdv_pixel_worker_create(threaded_seeds_incomplete,
+                                                                  RDV_SEED_ROM_WORDS);
+    assert(worker && incomplete);
+    for (unsigned scenario = 0u; scenario < 9u; ++scenario) {
+        threaded_triangle_result serial = {0}, threaded = {0};
+        struct rdv_pixel_worker *executor = scenario == 7u ? incomplete : worker;
+        const uint64_t initial_batches = rdv_pixel_worker_batches(executor);
+        threaded_triangle_run(reference, sizeof(reference), scenario, NULL, &serial);
+        threaded_triangle_run(candidate, sizeof(candidate), scenario, executor, &threaded);
+        const uint64_t worker_batches = rdv_pixel_worker_batches(executor) - initial_batches;
+        const bool safe = scenario == 0u || scenario == 5u || scenario == 8u;
+        assert(safe ? worker_batches > 0u : worker_batches == 0u);
+        assert(memcmp(reference, candidate, sizeof(reference)) == 0);
+        assert(serial.elapsed == threaded.elapsed && serial.pixel_count == threaded.pixel_count);
+        assert(serial.writes == threaded.writes && serial.watch_writes == threaded.watch_writes);
+        assert(memcmp(&serial.stats, &threaded.stats, sizeof(serial.stats)) == 0);
+        assert(memcmp(serial.values, threaded.values, sizeof(serial.values)) == 0);
+        assert(memcmp(serial.shadow, threaded.shadow, sizeof(serial.shadow)) == 0);
+        assert(serial.pick == threaded.pick && serial.destination_valid == threaded.destination_valid);
+    }
+    rdv_pixel_worker_destroy(incomplete);
+    rdv_pixel_worker_destroy(worker);
+}
+#endif
+
 int main(void) {
+#ifdef RDV2X_THREADED_PIXELS
+    threaded_triangle_differential();
+#endif
     steps();
     scalar_point_copy();
     scalar_keyed_point_copy();
@@ -2613,6 +2817,7 @@ int main(void) {
     parallel();
     triangles();
     triangle_flat_shadow_color();
+    triangle_specular_color();
     live_triangle_clock_budget();
     timed_triangles_and_fills();
     fast_triangle_constant_destination();

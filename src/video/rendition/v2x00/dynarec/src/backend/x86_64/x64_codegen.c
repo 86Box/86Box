@@ -195,7 +195,6 @@ static bool block_can_pin_loop(const vrd_ir_block *ir, bool *has_vram) {
         case VRD_IR_FIFO_POP:
         case VRD_IR_FIFO_PUSH:
         case VRD_IR_FIFO_CHECK:
-        case VRD_IR_TRI_SHADOW:
         case VRD_IR_SPR:
         case VRD_IR_GFX_CMD:
         case VRD_IR_GRAPHICS_EXIT:
@@ -937,13 +936,25 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
             break;
         }
         case VRD_IR_TRI_SHADOW: {
-            int h1 = x64_ra_read(&ra, &b, n->src1, VRD_REG_NONE);
-            x64_mov_rr32(&b, X64_RAX, h1);
-            x64_ra_prepare_call(&ra, &b, false);
-            x64_mov_rr32(&b, X64_ARG2, X64_RAX);
-            x64_mov_ri32(&b, X64_ARG1, n->imm);
-            x64_mov_rr64(&b, X64_ARG0, X64_RBP);
-            emit_call_helper(&b, VRD_H_TRI_SHADOW);
+            const int value = x64_ra_read(&ra, &b, n->src1, VRD_REG_NONE);
+            unsigned index = n->imm - 128u;
+            unsigned mask = 1u;
+            /* The block key covers DrawCtl mode and Mono. The alias groups
+             * repeat in the start, span-gradient and edge-gradient banks. */
+            const unsigned lane = index & 15u;
+            if ((ir->drawctl_key & 0x4000u) && lane >= 4u && lane < 12u && (lane & 3u) != 1u) {
+                index &= ~3u;
+                mask = 13u;
+            }
+            const int32_t shadow = off_cpu(offsetof(vrd_cpu, triangle_shadow) + index * 4u);
+            x64_store32(&b, X64_RBP, shadow, value);
+            if (mask == 13u) {
+                x64_store32(&b, X64_RBP, shadow + 8, value);
+                x64_store32(&b, X64_RBP, shadow + 12, value);
+            }
+            x64_or_mem32_imm(&b, X64_RBP,
+                             off_cpu(offsetof(vrd_cpu, triangle_shadow_valid) + (index >> 5u) * 4u),
+                             mask << (index & 31u));
             break;
         }
         case VRD_IR_FIFO_POP: {

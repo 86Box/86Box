@@ -781,20 +781,19 @@ rdv_result rdv_software_pixel_coverage(rdv_software_graphics *e, int32_t x, int3
     if (e->yuv_en)
         color = convert_yuv(color, s[21], s[24]);
     if (e->spec_en) {
-        unsigned shift;
-        for (shift = 0u; shift < 3u; ++shift) {
-            unsigned cshift = 16u - shift * 8u;
-            unsigned intensity = (unsigned)((int32_t)e->draw_values[12u + shift] < 0
-                                                ? 0
-                                                : (int32_t)e->draw_values[12u + shift] >> 16u);
-            unsigned spec = (s[30] >> cshift) & 255u;
-            if (intensity > 255u)
-                intensity = 255u;
-            unsigned add = normalized(intensity * spec);
-            unsigned component_value = ((color >> cshift) & 255u) + add;
-            if (component_value > 255u)
-                component_value = 255u;
-            color = (color & ~(255u << cshift)) | (component_value << cshift);
+        /* V2200 Rev B §4.1 and RRedline's Specular Extensions example:
+         * the S vertex attribute supplies RGB directly. The SpecColor SPR
+         * is the default for primitives without the S iterator. */
+        const bool iter_spec = (e->packet.drawctl & 0x400u) != 0u;
+        for (unsigned channel = 0u; channel < 3u; ++channel) {
+            const unsigned shift = 16u - channel * 8u;
+            unsigned spec = (s[30] >> shift) & 255u;
+            if (iter_spec) {
+                const int32_t v = (int32_t)e->draw_values[12u + channel];
+                spec = v <= 0 ? 0u : v >= 255 * 65536 ? 255u : (uint32_t)v >> 16u;
+            }
+            const unsigned sum = ((color >> shift) & 255u) + spec;
+            color = (color & ~(255u << shift)) | ((sum > 255u ? 255u : sum) << shift);
         }
     }
     if (e->fog_en) {
@@ -1289,11 +1288,20 @@ rdv_result rdv_software_pixel_span_fast(rdv_software_graphics *e, rdv_span_args 
         const_recip = rdv_software_perspective_reciprocal(
             q, seed_table, refine_candidate, &const_shift);
 
+    /* A 565 replacement texture always produces opaque alpha. For a 565
+     * destination, SrcAlpha and either 1-SrcAlpha or DstAlpha reduce to
+     * replacement or saturated addition. Retain destination read side effects
+     * and the existing packed-value comparison before committing any write. */
+    const unsigned blend_factors = (s[5] >> 4u) & 255u;
+    const bool opaque_blend = blend_en && src_fmt == 4u && src_func == 1u;
+    const bool replace_blend = opaque_blend && blend_factors == 0x32u;
+    const bool add_blend = opaque_blend && blend_factors == 0x42u && e->read_dst_base;
     /* Specialized hot path 1: RGB565 point or bilinear texturing with
      * perspective or affine coordinates, clamp or wrap, and modulate or replace. */
     if (dst_fmt == 4u && src_fmt == 4u && (src_func == 3u || src_func == 1u) &&
         (!persp_en || seed_table) && !e->src_nopad && !e->src_bgr && !e->dst_bgr && !e->swap_uv &&
-        !fog_en && !alpha_test_en && !blend_en && !z_scissor_en) {
+        !fog_en && !alpha_test_en && (!blend_en || replace_blend || add_blend) && !z_scissor_en) {
+        const bool read_dst = (replace_blend || add_blend) && e->read_dst_base;
         const uint32_t src_base = s[0], src_stride = e->src_stride;
         const uint32_t umask = e->uv_mask[0], vmask = e->uv_mask[1];
         const bool u_clamp = e->u_clamp, v_clamp = e->v_clamp;
@@ -1306,7 +1314,7 @@ rdv_result rdv_software_pixel_span_fast(rdv_software_graphics *e, rdv_span_args 
         /* Point-sampled opaque spans have no destination read or depth
          * decision. Keep this loop independent of the filtered/depth path
          * so those modes do not add branches or live registers here. */
-        if (!bilinear && !dither_en && !zmode && !zwrite && !u_clamp && !v_clamp) {
+        if (!bilinear && !dither_en && !zmode && !zwrite && !u_clamp && !v_clamp && !read_dst) {
             for (unsigned k = 0u; k < a->count; ++k) {
                 uint32_t tu = u, tv = v;
                 if (persp_en) {
@@ -1384,7 +1392,9 @@ rdv_result rdv_software_pixel_span_fast(rdv_software_graphics *e, rdv_span_args 
                 const uint32_t v0 = vf >> 8u;
                 const uint32_t row0 = src_base + v0 * src_stride;
                 uint32_t packed;
-                if (!bilinear && !modulate && !dither_en) {
+                uint32_t old = 0u;
+                const uint32_t daddr = (dst_row_base + (uint32_t)x * 2u) & local_mask;
+                if (!bilinear && !modulate && !dither_en && !add_blend) {
                     /* Direct 16-bit RGB565 copy (point replace, zero unpack/repack!) */
                     packed = tex_load_be16_bounded(local, row0 + u0 * 2u, local_mask, local_bytes,
                                                    wrap);
@@ -1420,8 +1430,22 @@ rdv_result rdv_software_pixel_span_fast(rdv_software_graphics *e, rdv_span_args 
                         g = normalized(lg * g);
                         b = normalized(lb * b);
                     }
-                    if (dither_en) {
-                        const unsigned dith = dither_row[((unsigned)x + dither_xoff) & 3u];
+                    if (add_blend) {
+                        /* Sample before the Z write, then read color in guest
+                         * order even if destination and Z alias. */
+                        if (pending_z != UINT32_MAX) {
+                            store_be16(local + pending_z, depth);
+                            any_z_write = true;
+                            pending_z = UINT32_MAX;
+                        }
+                        old = load_be16(local + daddr);
+                        const uint32_t dst = unpack(old, 4u, e->dst_nopad);
+                        r += (dst >> 16u) & 255u;
+                        g += (dst >> 8u) & 255u;
+                        b += dst & 255u;
+                    }
+                    if (dither_en || add_blend) {
+                        const unsigned dith = dither_en ? dither_row[((unsigned)x + dither_xoff) & 3u] : 0u;
                         const unsigned d5 = dith >> 1u, d6 = dith >> 2u;
                         r += d5;
                         g += d6;
@@ -1439,10 +1463,13 @@ rdv_result rdv_software_pixel_span_fast(rdv_software_graphics *e, rdv_span_args 
                     store_be16(local + pending_z, depth);
                     any_z_write = true;
                 }
-                const uint32_t daddr = (dst_row_base + (uint32_t)x * 2u) & local_mask;
-                store_be16(local + daddr, packed);
+                if (read_dst && !add_blend)
+                    old = load_be16(local + daddr);
                 any_hit = true;
-                any_dst_write = true;
+                if (!read_dst || packed != old) {
+                    store_be16(local + daddr, packed);
+                    any_dst_write = true;
+                }
             }
         next_fast565:
             x += x_step;
@@ -1458,6 +1485,8 @@ rdv_result rdv_software_pixel_span_fast(rdv_software_graphics *e, rdv_span_args 
             if (iter_a)
                 ca += dca;
         }
+        if (any_hit && read_dst)
+            rdv_pixel_registers_note_destination_read(e->pixel_state);
     } else if (dst_fmt == 4u && blend_en && (src_fmt == 4u || src_fmt == 5u || src_fmt == 6u) &&
                (src_func == 3u || src_func == 1u) &&
                ((((s[5] >> 4u) & 15u) == 7u && ((s[5] >> 8u) & 15u) == 7u) ||

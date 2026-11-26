@@ -38,6 +38,13 @@ rdv_result rdv_software_triangle_burst(rdv_software_graphics *, unsigned max_pix
 rdv_result rdv_software_triangle_clock(rdv_software_graphics *, uint64_t cycle);
 rdv_result rdv_software_fast_triangle_timed(rdv_software_graphics *, const rdv_graphics_packet *,
                                             unsigned *pixels, uint64_t start, uint64_t *elapsed);
+struct rdv_pixel_worker;
+#ifdef RDV2X_THREADED_PIXELS
+rdv_result rdv_software_fast_triangle_timed_threaded(rdv_software_graphics *,
+                                                     const rdv_graphics_packet *, unsigned *pixels,
+                                                     uint64_t start, uint64_t *elapsed,
+                                                     struct rdv_pixel_worker *);
+#endif
 unsigned rdv_software_rdraw_bus_bytes(const rdv_software_graphics *);
 unsigned rdv_software_rdraw_clocks(const rdv_software_graphics *, unsigned pixels, uint64_t start);
 unsigned rdv_software_triangle_span_clocks(const rdv_software_graphics *, bool backwards,

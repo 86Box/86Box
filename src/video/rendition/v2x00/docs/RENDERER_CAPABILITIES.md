@@ -34,7 +34,7 @@ The triangle packet captures forwarded shadow-register values, and the `tri` vec
 | BGR | Source BGR after unpack; destination BGR after texture/blend and before pack; destination reads convert back for arithmetic | Lower-depth parallel BGR remains rejected. |
 | Dither | Exact documented 4x4 matrix and X/Y offsets, RGB addition/saturation before reduction to 6/5/4/3/2 bits | Parallel dither rejects. Alpha uses high-bit packing. |
 | Texture function | Replace, Decal and Modulate; bilinear direct, indexed, and YUV sampling; source chromakey | Fractional texture interpolation uses the reconstruction policy below. Perspective requires an explicitly selected seed or research profile. |
-| Blend, haze, and color space | All documented factor codes 0-11 and 15, fog, triangle specular addition, YUV-to-RGB conversion | Signed-add factor and specular scaling use explicit inferred arithmetic; YUV mode rejects simultaneous fog and blending as required by Rev B. |
+| Blend, haze, and color space | All documented factor codes 0-11 and 15, fog, triangle specular addition, YUV-to-RGB conversion | Signed-add factors use explicit inferred arithmetic; YUV mode rejects simultaneous fog and blending as required by Rev B. |
 
 FGColor component updates preserve unrelated fields and saturate the incoming 16.16 components to 0-255. They switch current foreground interpretation to ARGB; a later native foreground SPR switches it back. This private reconstruction state is not claimed to be an authentic hardware state-save image.
 
@@ -50,10 +50,10 @@ ModulateChannel = normalized(ColorChannel * TexChannel)
 BlendChannel = min(normalized(S * Fs + D * Fd), 255)
 FogRGB = normalized(FogRGB * (255 - f) + SrcRGB * f)
 SignedFactor15 = 2 * selectedColorChannel - 255
-SpecularRGB = min(DiffuseRGB + normalized(SpecularIntensity * SpecColor), 255)
+SpecularRGB = min(SourceRGB + (IterS ? InterpolatedSpecularRGB : SpecColor), 255)
 ```
 
-The normalized helper sums exact integer products and rounds once to nearest after division by 255. Bilinear interpolation uses two separable 8-bit fractional weights and rounds each axis to nearest. Blend source-alpha saturation uses `min(SrcAlpha, 255 - DstAlpha)`; signed-add factors are modeled as signed channel multipliers. The table specifies the factor names but not these internal encodings, so they remain reconstruction policies. Texture-function output is reduced to eight bits before later blend arithmetic. Blend0 and Blend1 endpoints do not depend on fractional rounding. Fog and specular use the same normalized policy; physical comparison is still needed for precision and stage ordering.
+The normalized helper sums exact integer products and rounds once to nearest after division by 255. Bilinear interpolation uses two separable 8-bit fractional weights and rounds each axis to nearest. Blend source-alpha saturation uses `min(SrcAlpha, 255 - DstAlpha)`; signed-add factors are modeled as signed channel multipliers. The table specifies the factor names but not these internal encodings, so they remain reconstruction policies. Texture-function output is reduced to eight bits before later blend arithmetic. Blend0 and Blend1 endpoints do not depend on fractional rounding. Fog uses the normalized policy. V2200 Rev B §4.1 and the RRedline Programmer’s Guide describe a specular add and identify the SpecColor register as the default when a vertex has no specular color. Physical comparison is still needed for precision and stage ordering.
 
 The implemented order is pattern/scissor, source sampling/chromakey, alpha visibility, Z overflow/depth visibility, YUV/specular/fog/blend processing, optional destination BGR, documented RGB dither/pack, native ROP and PMask. PickHit is set after visibility and before PMask. Physical comparison is still needed for precision, rounding and uncertain stage ordering.
 

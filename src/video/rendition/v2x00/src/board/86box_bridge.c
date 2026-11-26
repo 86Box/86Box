@@ -40,6 +40,9 @@
 #include "rdv2x/seed_rom.h"
 #include "rdv2x/vga_compat.h"
 #include "rdv2x/vpx3225d.h"
+#ifdef RDV2X_THREADED_PIXELS
+#    include "../graphics/software_pixel_worker.h"
+#endif
 #ifdef RDV2X_HOST_VIDEO
 #    include "../video_input/host_video.h"
 #endif
@@ -2089,6 +2092,9 @@ static void *rdv86_init(const device_t *info) {
         rdv86_video_input_sync(d);
     }
 #endif
+#ifdef RDV2X_THREADED_PIXELS
+    d->board.pixel_worker = rdv_pixel_worker_create(d->research_seed, RDV_SEED_ROM_WORDS);
+#endif
     rdv86_schedule_engine(d, false);
     return d;
 }
@@ -2126,6 +2132,9 @@ static void rdv86_close(void *opaque) {
         ddc_close(d->ddc);
     if (d->i2c)
         i2c_gpio_close(d->i2c);
+#ifdef RDV2X_THREADED_PIXELS
+    rdv_pixel_worker_destroy(d->board.pixel_worker);
+#endif
     rdv_board_bus_destroy(&d->board);
     rdv86_shutdown_svga(d);
     free(d->bios.rom);

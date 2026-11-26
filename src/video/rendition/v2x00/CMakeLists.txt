@@ -61,6 +61,15 @@ option(RDV2X_ALLOW_UNALIGNED_DMA "Allow unaligned Vérité DMA data transfers fo
 if(RDV2X_ALLOW_UNALIGNED_DMA)
     target_compile_definitions(rdv2x PUBLIC RDV2X_ALLOW_UNALIGNED_DMA)
 endif()
+option(RDV2X_THREADED_PIXELS "Run eligible Vérité triangle scanlines on a host worker" OFF)
+if(RDV2X_THREADED_PIXELS)
+    enable_language(CXX)
+    find_package(Threads REQUIRED)
+    target_sources(rdv2x PRIVATE src/graphics/software_pixel_batch.c src/graphics/software_pixel_worker.cpp)
+    target_compile_features(rdv2x PRIVATE cxx_std_11)
+    target_compile_definitions(rdv2x PUBLIC RDV2X_THREADED_PIXELS)
+    target_link_libraries(rdv2x PRIVATE Threads::Threads)
+endif()
 target_include_directories(rdv2x PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include
     ${CMAKE_CURRENT_SOURCE_DIR}/dynarec/include
@@ -200,6 +209,9 @@ endif()
 option(RDV2X_HOST_BRIDGE_SYNTAX "Compile experimental adapter against 86Box headers" ON)
 if(RDV2X_HOST_BRIDGE_SYNTAX AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../../../include/86box/vid_svga.h")
     add_library(rdv2x_host_bridge_check OBJECT src/board/86box_bridge.c)
+    if(RDV2X_THREADED_PIXELS)
+        target_compile_definitions(rdv2x_host_bridge_check PRIVATE RDV2X_THREADED_PIXELS)
+    endif()
     target_include_directories(rdv2x_host_bridge_check PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/include"
         "${CMAKE_CURRENT_SOURCE_DIR}/../../..")

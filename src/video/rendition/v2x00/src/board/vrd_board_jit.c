@@ -686,7 +686,17 @@ static uint32_t bridge_gfx_exec(void *user, vrd_cpu *c, uint32_t pc, uint32_t ra
         }
 
         uint64_t extra;
-        rdv_result rc = rdv_software_fast_triangle_timed(g, &pkt, NULL, c->cycles, &extra);
+        rdv_result rc;
+#ifdef RDV2X_THREADED_PIXELS
+        /* This observer touches cache validity only. A custom observer may
+         * depend on intermediate VRAM contents or on the exact callback time. */
+        if (b->pixel_worker && b->device.mem.write_observer == board_jit_write_observer &&
+            b->device.mem.write_observer_user == b)
+            rc = rdv_software_fast_triangle_timed_threaded(g, &pkt, NULL, c->cycles, &extra,
+                                                           b->pixel_worker);
+        else
+#endif
+            rc = rdv_software_fast_triangle_timed(g, &pkt, NULL, c->cycles, &extra);
         if (rc != RDV_OK) {
             c->in_head = saved_in_head;
             c->in_size = saved_in_size;

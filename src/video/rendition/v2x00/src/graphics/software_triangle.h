@@ -28,5 +28,8 @@ enum rdv_triangle_pixel_field {
  * are written to draw_values before the shared pixel stage is called. */
 rdv_result rdv_software_triangle_tick(rdv_software_graphics *);
 rdv_result rdv_software_triangle_burst(rdv_software_graphics *, unsigned max_pixels);
+#ifdef RDV2X_THREADED_PIXELS
+uint64_t rdv_triangle_batch_width(const uint32_t *triangle, bool decreasing, uint32_t y0, uint32_t y1);
+#endif
 
 #endif
