@@ -546,8 +546,13 @@ bool vrd_a64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
             a64_patch_branch_pos(&b, cbz_valid, b.pos);
             break;
         }
-        case VRD_IR_PREFETCH:
+        case VRD_IR_PREFETCH: {
+            const int base = a64_ra_read(&ra, &b, n->src1, VRD_REG_NONE);
+            emit_memory_address(&b, base, n->imm, 8u);
+            a64_str_w(&b, A64_X1, A64_X19, off_cpu(offsetof(vrd_cpu, last_prefetch_address)));
+            emit_add_mem64_imm(&b, off_cpu(offsetof(vrd_cpu, prefetch_requests)), 1u);
             break;
+        }
         case VRD_IR_F2I: case VRD_IR_F2II:
         case VRD_IR_SEEDSR: case VRD_IR_SEEDSRI: {
             bool is_imm = (n->op == VRD_IR_F2II || n->op == VRD_IR_SEEDSRI);
@@ -681,7 +686,12 @@ bool vrd_a64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
             a64_mov_rr64(&b, A64_X0, A64_X19);
             a64_mov_wi(&b, A64_X1, n->imm);
             a64_mov_wi(&b, A64_X2, n->imm2);
-            emit_call_helper(&b, VRD_H_GFX_CMD);
+            if (n->dst == VRD_REG_NONE) {
+                emit_call_helper(&b, VRD_H_GFX_CMD);
+            } else {
+                a64_mov_wi(&b, A64_X3, n->dst);
+                emit_call_helper(&b, VRD_H_GFX_LINK);
+            }
             size_t cbz_ok = a64_cbz_w(&b, A64_X0, 0);
             if (n->aux)
                 emit_progress(&b, ir->cycles_at[n->aux], n->aux);

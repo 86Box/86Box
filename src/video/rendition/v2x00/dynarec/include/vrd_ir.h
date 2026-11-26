@@ -76,7 +76,7 @@ typedef enum vrd_ir_op {
     VRD_IR_STORE,        /* mem[src1 + imm] = src2, aux = width (1/2/4) */
     VRD_IR_SMC_CHECK,    /* stop after committing aux guest instructions if code changed */
     VRD_IR_STORE_YUV,    /* helper_store_yuv(aux=op, src1 + imm, src2) */
-    VRD_IR_PREFETCH,     /* helper_prefetch(src1 + imm) */
+    VRD_IR_PREFETCH,     /* record the 8-byte aligned hint at src1 + imm */
     VRD_IR_READ_SPEC,    /* dst = helper_read_special(imm=reg) */
     VRD_IR_WRITE_SPEC,   /* helper_write_special(imm=reg, src1), imm2=pc */
     VRD_IR_FIFO_POP,     /* dst = helper_fifo_pop(imm=swap), imm2=pc (exits if empty) */
@@ -84,7 +84,7 @@ typedef enum vrd_ir_op {
     VRD_IR_FIFO_CHECK,   /* helper_fifo_check(imm=(need_out<<16)|need_in), aux=prior_insns, imm2=pc */
     VRD_IR_TRI_SHADOW,   /* helper_tri_shadow(imm=phys_reg, src1) */
     VRD_IR_SPR,          /* helper_spr(src1/imm=index, src2/imm2=value) */
-    VRD_IR_GFX_CMD,      /* helper_gfx_cmd(imm=pc, imm2=raw_ir), aux=prior_insns; exits on !=0 */
+    VRD_IR_GFX_CMD,      /* graphics at imm=pc, imm2=raw_ir, aux=prior_insns, dst=optional GPR link */
     VRD_IR_GRAPHICS_EXIT,/* helper_graphics_exit(imm=pc, imm2=raw_ir) and exit block */
     VRD_IR_HALT          /* set halted=true, exit_reason=HALT, pc=imm */
 } vrd_ir_op;
@@ -143,6 +143,7 @@ typedef struct vrd_ir_block {
 typedef struct vrd_lowering_mode {
     uint32_t seg, drawctl;
     bool has_spr, has_graphics, allow_tri_z_clear;
+    bool prefetch_requires_interpreter;
 } vrd_lowering_mode;
 
 bool vrd_ir_can_lower(const vrd_lowering_mode *mode, const vrd_insn *in, const vrd_insn *slot);

@@ -51,10 +51,10 @@ typedef enum vrd_helper_id {
     VRD_H_FIFO_POP,          /* uint32_t(vrd_cpu *c, uint32_t swap_bytes) -> sets exit_reason on empty */
     VRD_H_FIFO_PUSH,         /* uint32_t(vrd_cpu *c, uint32_t val) -> 0 ok, 1 stall */
     VRD_H_GRAPHICS_EXIT,     /* void(vrd_cpu *c, uint32_t pc, uint32_t ir) */
-    VRD_H_PREFETCH,          /* void(vrd_cpu *c, uint32_t addr) */
     VRD_H_SPR,               /* void(vrd_cpu *c, uint32_t index, uint32_t val) */
     VRD_H_GFX_CMD,           /* uint32_t(vrd_cpu *c, uint32_t pc, uint32_t raw_ir) -> 0 ok, !=0 fallback */
     VRD_H_FIFO_CHECK,        /* uint32_t(vrd_cpu *c, uint32_t packed_need) -> 0 ok, 1 stall */
+    VRD_H_GFX_LINK,          /* uint32_t(vrd_cpu *c, uint32_t pc, uint32_t raw_ir, uint32_t link) */
     VRD_HELPER_COUNT
 } vrd_helper_id;
 
@@ -152,6 +152,9 @@ typedef struct vrd_cpu {
     bool faulted;
     bool wrap_local;
     bool strict_mode;
+    bool prefetch_requires_interpreter;
+    uint32_t last_prefetch_address;
+    uint64_t prefetch_requests;
 } vrd_cpu;
 
 void     vrd_cpu_init(vrd_cpu *c, uint8_t *vram, uint32_t vram_bytes, const uint8_t *rom);
@@ -183,8 +186,8 @@ uint32_t vrd_helper_fifo_pop(vrd_cpu *c, uint32_t swap_bytes);
 uint32_t vrd_helper_fifo_push(vrd_cpu *c, uint32_t val);
 uint32_t vrd_helper_fifo_check(vrd_cpu *c, uint32_t packed_need);
 void     vrd_helper_graphics_exit(vrd_cpu *c, uint32_t pc, uint32_t ir);
-void     vrd_helper_prefetch(vrd_cpu *c, uint32_t addr);
 void     vrd_helper_spr(vrd_cpu *c, uint32_t index, uint32_t val);
 uint32_t vrd_helper_gfx_cmd(vrd_cpu *c, uint32_t pc, uint32_t raw_ir);
+uint32_t vrd_helper_gfx_link(vrd_cpu *c, uint32_t pc, uint32_t raw_ir, uint32_t link);
 
 #endif

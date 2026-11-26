@@ -2019,6 +2019,8 @@ static void test_opcode_differential(void) {
             CHECK(reference.device.risc.clip == native.device.risc.clip);
             CHECK(reference.device.risc.scale == native.device.risc.scale);
             CHECK(reference.device.risc.seed == native.device.risc.seed);
+            CHECK(reference.device.risc.prefetch_requests == native.device.risc.prefetch_requests);
+            CHECK(reference.device.risc.last_prefetch_address == native.device.risc.last_prefetch_address);
             rdv_board_jit_profile p;
             CHECK(rdv_board_jit_get_profile(&native, &p));
             CHECK(p.native_retired == 3u && p.interpreter_exits == 0u && native.device.risc.issued == 0u);
@@ -2182,6 +2184,165 @@ static void test_native_fifo_partial_input(void) {
     free(jit);
     free(vram);
     puts("  [PASS] FIFO peeks preserve the word, dual reads stall atomically, and the ring wraps.");
+}
+
+typedef struct test_graphics_link {
+    unsigned calls;
+    bool reject;
+} test_graphics_link;
+
+static uint32_t probe_graphics_link(void *user, vrd_cpu *cpu, uint32_t pc, uint32_t raw) {
+    test_graphics_link *probe = user;
+    CHECK(pc == 0x1004u && raw == enc_rrr(0xd2u, 192u, 64u, 0u));
+    /* With Seg=4, the slot's virtual source aliases the direct link. */
+    const uint32_t forwarded = cpu->gpr[vrd_cpu_phys_reg(cpu, 64u)];
+    CHECK(forwarded == (cpu->seg == 4u ? 0x100cu : 0x5a5au));
+    probe->calls++;
+    if (probe->reject)
+        return 1u;
+    cpu->gpr[192u] = forwarded + 1u;
+    return 0u;
+}
+
+static void test_native_graphics_linking(void) {
+    const uint32_t bytes = 65536u;
+    uint8_t *vram = calloc(1u, bytes);
+    vrd_jit *jit = calloc(1u, sizeof(*jit));
+    CHECK(vram && jit);
+#if defined(__aarch64__) || defined(_M_ARM64)
+    CHECK(vrd_jit_init(jit, VRD_ARCH_ARM64, 0u));
+#else
+    CHECK(vrd_jit_init(jit, VRD_ARCH_X86_64, 0u));
+#endif
+    vrd_cpu cpu;
+    vrd_cpu_init(&cpu, vram, bytes, NULL);
+    test_graphics_link probe = {0};
+    cpu.gfx_exec = probe_graphics_link;
+    cpu.gfx_user = &probe;
+    wr_be32(vram, 0x1000u, enc_rrr(0x00u, 188u, 188u, 1u));
+    wr_be32(vram, 0x1004u, enc_rrr(0x6fu, 192u, 0u, 192u));
+    wr_be32(vram, 0x1008u, enc_rrr(0xd2u, 192u, 64u, 0u));
+    wr_be32(vram, 0x1200u, enc_halt());
+
+    /* Reject the slot after observing the forwarded link. */
+    cpu.pc = 0x1000u;
+    cpu.seg = 4u;
+    cpu.gpr[192u] = 0x1200u;
+    probe.reject = true;
+    CHECK(vrd_jit_run(jit, &cpu, 100) == VRD_EXIT_GRAPHICS);
+    CHECK(cpu.pc == 0x1004u && cpu.retired == 1u && cpu.cycles == 1u);
+    CHECK(cpu.gpr[188u] == 1u && cpu.gpr[192u] == 0x1200u && probe.calls == 1u);
+
+    probe.reject = false;
+    CHECK(vrd_jit_run(jit, &cpu, 100) == VRD_EXIT_HALT);
+    CHECK(cpu.gpr[192u] == 0x100du && cpu.retired == 4u && cpu.cycles == 4u);
+    CHECK(cpu.branches == 1u && probe.calls == 2u);
+
+    /* Change just Seg and execute the same PC. Now the slot overwrites a
+     * disjoint-source link as its destination and must still win. */
+    vrd_cpu_reset(&cpu, 0x1004u);
+    cpu.seg = 3u;
+    cpu.gpr[176u] = 0x5a5au;
+    cpu.gpr[192u] = 0x1200u;
+    CHECK(vrd_jit_run(jit, &cpu, 100) == VRD_EXIT_HALT);
+    CHECK(cpu.gpr[192u] == 0x5a5bu && probe.calls == 3u);
+
+    vrd_jit_destroy(jit);
+    free(jit);
+    free(vram);
+    puts("  [PASS] Graphics delay slots forward GPR links and roll them back on rejection.");
+}
+
+static void test_graphics_fifo_branch(void) {
+    const uint32_t bytes = 65536u;
+    uint8_t *reference = calloc(1u, bytes), *native = calloc(1u, bytes);
+    rdv_board_bus ref, jit;
+    CHECK(reference && native);
+    const uint32_t program[] = {
+        enc_br(0x61u, 4, 41u),                /* bnez FIFO peek */
+        enc_rrr(0xd2u, 192u, 33u, 0u),        /* slot pops the word just tested */
+        enc_imm16(0x76u, 194u, 0xbad0u),
+        enc_halt(), enc_nop(),
+        enc_imm16(0x76u, 194u, 0x600du),
+        enc_halt()
+    };
+    setup_board(&ref, reference, bytes, false);
+    setup_board(&jit, native, bytes, true);
+    for (unsigned i = 0u; i < sizeof(program) / sizeof(program[0]); ++i) {
+        wr_be32(reference, 0x1000u + i * 4u, program[i]);
+        wr_be32(native, 0x1000u + i * 4u, program[i]);
+    }
+    CHECK(rdv_board_run_clocks(&jit, 100) == RDV_OK);
+    CHECK(jit.device.risc.retired == 0u && jit.device.risc.fetch_pc == 0x1000u);
+    CHECK(jit.risc_tick_status == RDV_STALL_INPUT);
+    CHECK(rdv_board_host_fifo_write(&ref, 0u, 4u, 0x11223344u) == RDV_OK);
+    CHECK(rdv_board_host_fifo_write(&jit, 0u, 4u, 0x11223344u) == RDV_OK);
+    CHECK(rdv_board_run_clocks(&ref, 1000) == RDV_OK);
+    CHECK(rdv_board_run_clocks(&jit, 1000) == RDV_OK);
+    compare_boards("FIFO peek with graphics delay slot", &ref, &jit, reference, native, bytes);
+    CHECK(jit.device.risc.gpr[194u] == 0x600du && jit.device.risc.input.size == 0u);
+    rdv_board_jit_profile profile;
+    CHECK(rdv_board_jit_get_profile(&jit, &profile));
+    CHECK(profile.native_retired == 4u && profile.interpreter_exits == 0u);
+    rdv_board_bus_destroy(&ref);
+    rdv_board_bus_destroy(&jit);
+    free(reference);
+    free(native);
+    puts("  [PASS] A FIFO-peek branch and a graphics slot execute together without double consumption.");
+}
+
+typedef struct prefetch_probe {
+    unsigned count;
+    uint32_t addresses[2];
+} prefetch_probe;
+
+static rdv_result record_prefetch(void *user, uint32_t address) {
+    prefetch_probe *probe = user;
+    CHECK(probe->count < 2u);
+    probe->addresses[probe->count++] = address;
+    return RDV_OK;
+}
+
+static void test_prefetch_observer_rebind(void) {
+    const uint32_t bytes = 65536u;
+    uint8_t *vram = calloc(1u, bytes);
+    rdv_board_bus board;
+    CHECK(vram);
+    setup_board(&board, vram, bytes, true);
+    rdv_risc *risc = &board.device.risc;
+    risc->gpr[184u] = 0x2013u;
+    wr_be32(vram, 0x1000u, enc_nop());
+    wr_be32(vram, 0x1004u, enc_rrr(0x73u, 0u, 2u, 184u));
+    wr_be32(vram, 0x1008u, enc_rrr(0x75u, 186u, 4u, 184u));
+    wr_be32(vram, 0x100cu, enc_halt());
+    wr_be32(vram, 0x2030u, 0xa1b2c3d4u);
+    wr_be32(vram, 0x2034u, 0x55667788u);
+
+    CHECK(rdv_board_run_clocks(&board, 1000u) == RDV_OK);
+    rdv_board_jit_profile profile;
+    CHECK(rdv_board_jit_get_profile(&board, &profile));
+    CHECK(profile.native_retired == 4u && profile.interpreter_exits == 0u);
+    CHECK(risc->prefetch_requests == 2u && risc->last_prefetch_address == 0x2038u);
+    CHECK(risc->gpr[186u] == 0xa1b2c3d4u && risc->gpr[187u] == 0x55667788u);
+
+    /* The same entry block was cached before a callback could observe hints. */
+    prefetch_probe probe = {0};
+    rdv_risc_bind_prefetch(risc, &probe, record_prefetch);
+    rdv_risc_host_start(risc, 0x1000u);
+    CHECK(rdv_board_run_clocks(&board, 1000u) == RDV_OK);
+    CHECK(risc->halted && risc->prefetch_requests == 4u);
+    CHECK(probe.count == 2u && probe.addresses[0] == 0x2020u && probe.addresses[1] == 0x2038u);
+
+    rdv_risc_bind_prefetch(risc, NULL, NULL);
+    rdv_risc_host_start(risc, 0x1000u);
+    CHECK(rdv_board_jit_get_profile(&board, &profile));
+    const uint64_t native_before = profile.native_retired;
+    CHECK(rdv_board_run_clocks(&board, 1000u) == RDV_OK);
+    CHECK(rdv_board_jit_get_profile(&board, &profile));
+    CHECK(profile.native_retired == native_before + 4u && risc->prefetch_requests == 6u);
+    rdv_board_bus_destroy(&board);
+    free(vram);
+    puts("  [PASS] Native PRE/LVRA record aligned hints and honor observer rebinding.");
 }
 
 static void test_native_even_odd_issue(void) {
@@ -2575,6 +2736,9 @@ int main(void) {
     test_special_register_reads_and_links();
     test_fifo_spr_loop();
     test_native_fifo_partial_input();
+    test_native_graphics_linking();
+    test_graphics_fifo_branch();
+    test_prefetch_observer_rebind();
     test_drawctl_and_sort_chaining();
     test_fast_fill_all_opcodes();
     test_native_parallel_span_clocks();

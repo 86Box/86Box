@@ -868,7 +868,11 @@ bool vrd_board_jit_can_exec_pc(const rdv_board_bus *b, uint32_t pc) {
         if (!fetch_be32(&b->device.mem, slot_pc, &raw) || !vrd_decode(slot_pc, raw, &slot))
             return false;
     }
-    const vrd_lowering_mode mode = {r->seg, r->drawctl, true, true, board_allows_tri_z_clear(r)};
+    const vrd_lowering_mode mode = {
+        .seg = r->seg, .drawctl = r->drawctl, .has_spr = true, .has_graphics = true,
+        .allow_tri_z_clear = board_allows_tri_z_clear(r),
+        .prefetch_requires_interpreter = r->prefetch || r->timing_callback
+    };
     return vrd_ir_can_lower(&mode, &in, in.info->has_delay_slot ? &slot : NULL);
 }
 
@@ -921,6 +925,8 @@ static void sync_risc_to_cpu(const rdv_risc *r, vrd_cpu *c) {
     c->vram_fast_limit   = c->wrap_local ? VRD_LOCAL_MAX : c->vram_bytes;
     if (r->memory && r->memory->local)
         c->vram = r->memory->local;
+    c->prefetch_requests = r->prefetch_requests;
+    c->last_prefetch_address = r->last_prefetch_address;
     c->rom = (r->memory && r->memory->rom && r->memory->rom_bytes >= VRD_ROM_BYTES)
                  ? r->memory->rom
                  : NULL;
@@ -958,6 +964,8 @@ static void sync_cpu_to_risc(const vrd_cpu *c, rdv_risc *r) {
     r->retired           = c->retired;
     r->branches          = c->branches;
     r->halted            = c->halted;
+    r->prefetch_requests = c->prefetch_requests;
+    r->last_prefetch_address = c->last_prefetch_address;
 
     r->input.head = 0u;
     r->input.size = (uint8_t)c->in_size;
@@ -1064,6 +1072,13 @@ bool vrd_board_jit_run(rdv_board_bus *b, unsigned budget, unsigned *ran_out,
     if (mem && (j->cpu.vram != mem->local || j->cpu.wrap_local != mem->wrap_local ||
                 j->cpu.rom != (mem->rom_bytes >= VRD_ROM_BYTES ? mem->rom : NULL))) {
         vrd_board_jit_flush(b);
+    }
+    const bool observed_prefetch = r->prefetch || r->timing_callback;
+    if (j->cpu.prefetch_requires_interpreter != observed_prefetch) {
+        /* Blocks can contain hints after their entry instruction. Discard
+         * old translations when a callback begins or stops observing them. */
+        vrd_board_jit_flush(b);
+        j->cpu.prefetch_requires_interpreter = observed_prefetch;
     }
     sync_risc_to_cpu(r, &j->cpu);
     const uint64_t start_cycles = j->cpu.cycles;

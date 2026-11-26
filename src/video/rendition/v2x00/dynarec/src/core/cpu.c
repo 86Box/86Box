@@ -43,9 +43,9 @@ void vrd_cpu_init(vrd_cpu *c, uint8_t *vram, uint32_t vram_bytes, const uint8_t 
     c->helpers[VRD_H_FIFO_POP]      = (uint64_t)(uintptr_t)&vrd_helper_fifo_pop;
     c->helpers[VRD_H_FIFO_PUSH]     = (uint64_t)(uintptr_t)&vrd_helper_fifo_push;
     c->helpers[VRD_H_GRAPHICS_EXIT] = (uint64_t)(uintptr_t)&vrd_helper_graphics_exit;
-    c->helpers[VRD_H_PREFETCH]      = (uint64_t)(uintptr_t)&vrd_helper_prefetch;
     c->helpers[VRD_H_SPR]           = (uint64_t)(uintptr_t)&vrd_helper_spr;
     c->helpers[VRD_H_GFX_CMD]       = (uint64_t)(uintptr_t)&vrd_helper_gfx_cmd;
+    c->helpers[VRD_H_GFX_LINK]      = (uint64_t)(uintptr_t)&vrd_helper_gfx_link;
     c->helpers[VRD_H_FIFO_CHECK]    = (uint64_t)(uintptr_t)&vrd_helper_fifo_check;
 }
 
@@ -393,11 +393,6 @@ void vrd_helper_graphics_exit(vrd_cpu *c, uint32_t pc, uint32_t ir) {
     c->exit_reason = VRD_EXIT_GRAPHICS;
 }
 
-void vrd_helper_prefetch(vrd_cpu *c, uint32_t addr) {
-    (void)c;
-    (void)addr;
-}
-
 void vrd_helper_spr(vrd_cpu *c, uint32_t index, uint32_t val) {
     if (c->spr_write)
         c->spr_write(c->spr_user, (uint8_t)(index & 255u), val);
@@ -411,4 +406,16 @@ uint32_t vrd_helper_gfx_cmd(vrd_cpu *c, uint32_t pc, uint32_t raw_ir) {
     c->pc          = pc;
     c->exit_reason = VRD_EXIT_GRAPHICS;
     return 1u;
+}
+
+uint32_t vrd_helper_gfx_link(vrd_cpu *c, uint32_t pc, uint32_t raw_ir, uint32_t link) {
+    /* The frontend uses this only for regular GPRs above the triangle banks.
+     * A graphics rejection retries the jump, so the link cannot become visible
+     * to the interpreter before then. The slot may overwrite it on success. */
+    const uint32_t old_link = c->gpr[link];
+    c->gpr[link] = vrd_pc_next(vrd_pc_next(pc));
+    const uint32_t result = vrd_helper_gfx_cmd(c, pc, raw_ir);
+    if (result)
+        c->gpr[link] = old_link;
+    return result;
 }

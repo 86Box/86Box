@@ -350,9 +350,10 @@ static void insn_fifo_needs(const vrd_insn *in, uint32_t *pops_out, uint32_t *ne
 
 /* Lower one non-branch/non-jump instruction (also used for delay slots).
  * restart_pc is in->pc for standalone instructions, or the enclosing branch_pc for delay slots.
- * prechecked is true if a combined VRD_IR_FIFO_CHECK already verified FIFO space for this insn. */
+ * prechecked means a combined FIFO check verified space.
+ * gfx_link identifies a physical GPR link to forward to a graphics delay slot. */
 static bool lower_single_insn(const vrd_cpu *cpu, vrd_ir_block *b, const vrd_insn *in,
-                              uint32_t restart_pc, bool prechecked, bool *end_after,
+                              uint32_t restart_pc, bool prechecked, uint16_t gfx_link, bool *end_after,
                               bool *is_graphics_exit) {
     uint16_t next_tmp = VRD_REG_TEMP_BASE + 2u; /* reserve T0/T1 for delay-slot branch capture */
     const uint8_t op = in->op;
@@ -399,7 +400,7 @@ static bool lower_single_insn(const vrd_cpu *cpu, vrd_ir_block *b, const vrd_ins
         cpu->gfx_exec) {
         if (cls == VRD_IC_STEP || cls == VRD_IC_DRAW || cls == VRD_IC_TRIANGLE)
             b->uses_tri_shadow = true;
-        emit_op(b, (vrd_ir_node){.op = VRD_IR_GFX_CMD, .dst = VRD_REG_NONE,
+        emit_op(b, (vrd_ir_node){.op = VRD_IR_GFX_CMD, .dst = gfx_link,
                                  .src1 = VRD_REG_NONE, .src2 = VRD_REG_NONE,
                                  .aux = (uint8_t)b->guest_insns,
                                  .imm = restart_pc, .imm2 = in->raw});
@@ -661,6 +662,11 @@ static bool insn_needs_fallback(const vrd_lowering_mode *mode, const vrd_insn *i
     if (cls == VRD_IC_UNDEF)
         return true;
 
+    /* A bound callback can schedule, stall or reject a hint. Preserve
+     * that path even if the native block would otherwise only record it. */
+    if ((op == 0x73u || op == 0x75u) && mode->prefetch_requires_interpreter)
+        return true;
+
     if (cls == VRD_IC_SYSTEM)
         return !mode->has_spr || (op != 0x4eu && op != 0x4fu && op != 0x5fu);
 
@@ -757,15 +763,17 @@ bool vrd_ir_can_lower(const vrd_lowering_mode *mode, const vrd_insn *in, const v
     if (!is_graphics_insn(slot))
         return true;
 
-    /* A rejecting graphics helper cannot roll back an already visible link
-     * write or a FIFO read. A disjoint GPR link can be committed afterward. */
+    /* Peeks leave the FIFO intact if the graphics command rejects. Pops and
+     * output writes need the pipeline because the command can refill the FIFO. */
     uint32_t pops, need_in, need_out;
     insn_fifo_needs(in, &pops, &need_in, &need_out);
-    if (need_in || need_out)
+    if (pops || need_out)
         return false;
     if (writes_link(in)) {
         const uint16_t link = resolve_reg_const(mode->seg, link_register(in));
-        return link >= 128u && !gfx_touches_phys_reg(mode->seg, slot, link);
+        /* Ordinary GPRs can be rolled back. A disjoint triangle-bank link
+         * can still be committed afterward without copying shadow state. */
+        return link >= 176u || (link >= 128u && !gfx_touches_phys_reg(mode->seg, slot, link));
     }
     return true;
 }
@@ -785,7 +793,10 @@ bool vrd_ir_build(const vrd_cpu *cpu, uint32_t start_pc, bool hot_smc_page,
     out->timed_loads   = cpu->vram_timing != NULL;
     out->cond_reg      = VRD_REG_NONE;
     const vrd_lowering_mode mode = {
-        cpu->seg, cpu->drawctl, cpu->spr_write != NULL, cpu->gfx_exec != NULL, cpu->allow_tri_z_clear
+        .seg = cpu->seg, .drawctl = cpu->drawctl,
+        .has_spr = cpu->spr_write != NULL, .has_graphics = cpu->gfx_exec != NULL,
+        .allow_tri_z_clear = cpu->allow_tri_z_clear,
+        .prefetch_requires_interpreter = cpu->prefetch_requires_interpreter
     };
 
     for (uint32_t count = 0u; count < max_insns; ++count) {
@@ -842,6 +853,15 @@ bool vrd_ir_build(const vrd_cpu *cpu, uint32_t start_pc, bool hot_smc_page,
 
             const uint8_t link_reg = link_register(&in);
             const bool slot_is_gfx = is_graphics_insn(&delay_in);
+            uint16_t gfx_link = VRD_REG_NONE;
+            if (slot_is_gfx && writes_link(&in)) {
+                /* A disjoint link can still be deferred. The slot's aliases
+                 * can depend on the current Seg, even for a direct link. */
+                out->uses_seg = true;
+                const uint16_t phys = resolve_reg(out, link_reg);
+                if (phys >= 176u && gfx_touches_phys_reg(mode.seg, &delay_in, phys))
+                    gfx_link = phys;
+            }
             const bool defer_link = writes_link(&in) &&
                 (slot_is_gfx || (op == 0x6fu && (link_reg == 35u || link_reg == 40u)));
             uint32_t br_pops = 0u, br_need = 0u, br_out = 0u;
@@ -854,7 +874,7 @@ bool vrd_ir_build(const vrd_cpu *cpu, uint32_t start_pc, bool hot_smc_page,
              * Exact requirement: branch needs br_need words and consumes br_pops,
              * leaving (in_size - br_pops) words for the delay slot's slot_need. */
             bool slot_prechecked = false;
-            if (!slot_is_gfx) {
+            if (!slot_is_gfx || br_need) {
                 uint32_t after_br = br_pops + slot_need;
                 uint32_t total_in = br_need > after_br ? br_need : after_br;
                 uint32_t total_out = br_out + slot_out;
@@ -914,11 +934,11 @@ bool vrd_ir_build(const vrd_cpu *cpu, uint32_t start_pc, bool hot_smc_page,
             }
 
             /* 2. Lower delay slot instruction (pass branch `pc` as restart_pc!) */
-            if (!lower_single_insn(cpu, out, &delay_in, pc, slot_prechecked, &dummy_end, &delay_gfx))
+            if (!lower_single_insn(cpu, out, &delay_in, pc, slot_prechecked, gfx_link, &dummy_end, &delay_gfx))
                 return false;
 
             /* 3. Commit deferred links only after the slot has succeeded. */
-            if (defer_link) {
+            if (defer_link && gfx_link == VRD_REG_NONE) {
                 uint16_t ltmp = VRD_REG_TEMP_BASE + 1u;
                 emit_op(out, (vrd_ir_node){.op = VRD_IR_MOVI, .dst = ltmp,
                                            .src1 = VRD_REG_NONE, .src2 = VRD_REG_NONE,
@@ -961,14 +981,14 @@ bool vrd_ir_build(const vrd_cpu *cpu, uint32_t start_pc, bool hot_smc_page,
             if (pair && max_insns - count < 2u)
                 break; /* Recompile the full pair at the next block entry. */
         }
-        if (!lower_single_insn(cpu, out, &in, in.pc, false, &end_after, &is_gfx))
+        if (!lower_single_insn(cpu, out, &in, in.pc, false, VRD_REG_NONE, &end_after, &is_gfx))
             return false;
         out->guest_insns++;
         out->guest_cycles++;
         out->cycles_at[out->guest_insns] = (uint8_t)out->guest_cycles;
         pc = vrd_pc_next(pc);
         if (pair) {
-            if (!lower_single_insn(cpu, out, &odd, odd.pc, false, &end_after, &is_gfx))
+            if (!lower_single_insn(cpu, out, &odd, odd.pc, false, VRD_REG_NONE, &end_after, &is_gfx))
                 return false;
             out->guest_insns++;
             out->cycles_at[out->guest_insns] = (uint8_t)out->guest_cycles;

@@ -953,8 +953,14 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
             x64_patch_rel32(&b, jz_valid, b.pos);
             break;
         }
-        case VRD_IR_PREFETCH:
+        case VRD_IR_PREFETCH: {
+            const int base = x64_ra_read(&ra, &b, n->src1, VRD_REG_NONE);
+            x64_lea_disp32(&b, X64_RAX, base, (int32_t)n->imm);
+            x64_and_ri32(&b, X64_RAX, ~7u);
+            x64_store32(&b, X64_RBP, off_cpu(offsetof(vrd_cpu, last_prefetch_address)), X64_RAX);
+            x64_add_mem64_imm(&b, X64_RBP, off_cpu(offsetof(vrd_cpu, prefetch_requests)), 1);
             break;
+        }
         case VRD_IR_F2I:
         case VRD_IR_F2II: {
             const bool immediate = n->op == VRD_IR_F2II;
@@ -1149,7 +1155,12 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
             x64_mov_rr64(&b, X64_ARG0, X64_RBP);
             x64_mov_ri32(&b, X64_ARG1, n->imm);
             x64_mov_ri32(&b, X64_ARG2, n->imm2);
-            emit_call_helper(&b, VRD_H_GFX_CMD);
+            if (n->dst == VRD_REG_NONE) {
+                emit_call_helper(&b, VRD_H_GFX_CMD);
+            } else {
+                x64_mov_ri32(&b, X64_ARG3, n->dst);
+                emit_call_helper(&b, VRD_H_GFX_LINK);
+            }
             x64_test_rr32(&b, X64_RAX, X64_RAX);
             size_t jz_ok = x64_jcc_rel32(&b, X64_CC_E, 0);
             if (n->aux)
