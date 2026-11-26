@@ -49,6 +49,32 @@ static bool risc_native_map(uint32_t address, unsigned *offset, bool *byte_reg, 
     }
     return false;
 }
+/* Rev B §10 Table 10: context readback has zero in unused bits. Keep raw
+ * SPR values available to the register model and the renderer. */
+static rdv_result board_pixel_state_read(const rdv_board_bus *b, uint8_t index, uint32_t *out) {
+    static const uint32_t read_mask[RDV_PIXEL_TEX4_PALETTE_FIRST] = {
+        [RDV_PIXEL_SRC_MODE] = 0x0003feffu,
+        [RDV_PIXEL_SRC_MASK] = 0x07ff07ffu,
+        [RDV_PIXEL_STRIDE] = 0x00777777u,
+        [RDV_PIXEL_DST_MODE] = 0x03fd7fffu,
+        [RDV_PIXEL_DST_FMT] = 0x0000000fu,
+        [RDV_PIXEL_PAT_MODE] = 0x0003001fu,
+        [RDV_PIXEL_PAT_OFFSET] = 0x0000001fu,
+        [RDV_PIXEL_SCISSOR_X] = 0x0fff0fffu,
+        [RDV_PIXEL_SCISSOR_Y] = 0x0fff0fffu,
+        [RDV_PIXEL_DITHER_OFFSET] = 0x00000033u,
+        [RDV_PIXEL_FOG_COLOR] = 0x00ffffffu,
+        [RDV_PIXEL_YUV_CONTRAST] = 0x000000ffu,
+        [RDV_PIXEL_PICK] = 0x00030000u,
+        [RDV_PIXEL_ALPHA_THRESHOLD] = 0x000000ffu,
+        [RDV_PIXEL_SPEC_COLOR] = 0x00ffffffu,
+    };
+    rdv_result rc = rdv_pixel_registers_read(&b->pixel_state, index, out);
+    if (rc == RDV_OK && index < RDV_PIXEL_TEX4_PALETTE_FIRST && read_mask[index])
+        *out &= read_mask[index];
+    return rc;
+}
+
 static rdv_result board_risc_mmio_read(void *user, uint32_t address, unsigned width,
                                        uint32_t *out) {
     rdv_board_bus *b = user;
@@ -76,7 +102,7 @@ static rdv_result board_risc_mmio_read(void *user, uint32_t address, unsigned wi
             rdv_software_graphics_read_state(&b->software_graphics, (uint8_t)index, out))
             return RDV_OK;
         if (index < RDV_PIXEL_REGISTER_COUNT)
-            return rdv_pixel_registers_read(&b->pixel_state, (uint8_t)index, out);
+            return board_pixel_state_read(b, (uint8_t)index, out);
         if (b->pixel_state.permissive_hardware) {
             *out = 0u;
             return RDV_OK;
@@ -434,7 +460,7 @@ static rdv_result board_state_read(rdv_board_bus *b, uint32_t *out) {
         if (rdv_software_graphics_read_state(&b->software_graphics, b->native[0x60], out))
             return RDV_OK;
         if (b->native[0x60] < RDV_PIXEL_REGISTER_COUNT)
-            return rdv_pixel_registers_read(&b->pixel_state, b->native[0x60], out);
+            return board_pixel_state_read(b, b->native[0x60], out);
         return RDV_ERR_UNIMPLEMENTED;
     }
 }
@@ -853,8 +879,13 @@ static rdv_result board_host_fifo_expand(rdv_board_bus *b) {
     data = malloc(next * sizeof(*data));
     if (!data)
         return RDV_ERR_MEMORY;
-    for (size_t i = 0u; i < b->host_fifo_count; ++i)
-        data[i] = b->host_fifo[(b->host_fifo_head + i) % b->host_fifo_capacity];
+    if (b->host_fifo_count) {
+        /* Expansion is called only when the ring is full. */
+        const size_t first = b->host_fifo_count - b->host_fifo_head;
+        memcpy(data, b->host_fifo + b->host_fifo_head, first * sizeof(*data));
+        if (b->host_fifo_head)
+            memcpy(data + first, b->host_fifo, b->host_fifo_head * sizeof(*data));
+    }
     free(b->host_fifo);
     b->host_fifo = data;
     b->host_fifo_capacity = next;
@@ -867,7 +898,7 @@ static rdv_result board_host_fifo_pump(rdv_board_bus *b) {
         rdv_result rc = rdv_board_native_write(b, head->offset, 4u, head->value);
         if (rc != RDV_OK)
             return rc;
-        b->host_fifo_head = (b->host_fifo_head + 1u) % b->host_fifo_capacity;
+        b->host_fifo_head = (b->host_fifo_head + 1u) & (b->host_fifo_capacity - 1u);
         --b->host_fifo_count;
         ++b->host_fifo_drained;
     }
@@ -898,7 +929,8 @@ rdv_result rdv_board_host_fifo_write(rdv_board_bus *b, unsigned off, unsigned wi
         if (rc != RDV_OK)
             return rc;
     }
-    tail = (b->host_fifo_head + b->host_fifo_count) % b->host_fifo_capacity;
+    /* Capacity starts at 64 and only doubles. */
+    tail = (b->host_fifo_head + b->host_fifo_count) & (b->host_fifo_capacity - 1u);
     b->host_fifo[tail].offset = (uint8_t)off;
     b->host_fifo[tail].value = value;
     ++b->host_fifo_count;

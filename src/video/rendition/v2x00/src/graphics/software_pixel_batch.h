@@ -7,10 +7,29 @@
 
 enum { RDV_PIXEL_BATCH_ROWS = 64 };
 
+typedef struct rdv_pixel_span_report {
+    uint32_t address[2]; /* one unwrapped range each for depth and color */
+    unsigned bytes[2], writes;
+} rdv_pixel_span_report;
+
+typedef struct rdv_pixel_batch_job {
+    rdv_software_graphics renderer;
+    const rdv_span_args *spans;
+    uint8_t *local;
+    size_t local_bytes;
+    unsigned rows, helpers, first_split;
+    bool wrap, observe_writes;
+    rdv_pixel_span_report reports[RDV_PIXEL_BATCH_ROWS];
+    struct {
+        bool pick_hit, destination_read;
+    } partition[3];
+} rdv_pixel_batch_job;
+
 typedef struct rdv_pixel_batch {
     struct rdv_pixel_worker *worker;
-    unsigned rows, pixels, min_pixels, row_limit, pixel_limit;
-    rdv_span_args spans[RDV_PIXEL_BATCH_ROWS];
+    unsigned rows, pixels, min_pixels, row_limit, pixel_limit, staging;
+    rdv_span_args spans[2][RDV_PIXEL_BATCH_ROWS];
+    rdv_pixel_batch_job job;
 } rdv_pixel_batch;
 
 bool rdv_pixel_batch_prepare(const rdv_software_graphics *, rdv_pixel_batch *, bool decreasing,

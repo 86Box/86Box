@@ -11,7 +11,8 @@ bool rdv_fifo_push(rdv_fifo *f, uint32_t value) {
     if (!f->limit || f->size >= f->limit)
         return false;
     f->data[f->tail] = value;
-    f->tail = (uint8_t)((f->tail + 1u) % f->limit);
+    if (++f->tail == f->limit)
+        f->tail = 0u;
     f->size++;
     return true;
 }
@@ -20,7 +21,8 @@ bool rdv_fifo_pop(rdv_fifo *f, uint32_t *value) {
         return false;
     if (value)
         *value = f->data[f->head];
-    f->head = (uint8_t)((f->head + 1u) % f->limit);
+    if (++f->head == f->limit)
+        f->head = 0u;
     f->size--;
     return true;
 }

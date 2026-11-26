@@ -188,8 +188,6 @@ static bool block_can_pin_loop(const vrd_ir_block *ir, bool *has_vram) {
             *has_vram = true;
             break;
         case VRD_IR_STORE_YUV:
-        case VRD_IR_SEEDSR:
-        case VRD_IR_SEEDSRI:
         case VRD_IR_SORT:
         case VRD_IR_WRITE_SPEC:
         case VRD_IR_FIFO_POP:
@@ -266,9 +264,9 @@ static unsigned temp_liveness(const vrd_ir_block *ir, const vrd_ir_node *capture
     return peak;
 }
 
-/* Decode the guest's single-precision bits using integers. In the normal
- * range, arithmetic shifting the signed mantissa implements floor, including
- * negative fractions. Exceptional results use the guest's sign bit. */
+/* Put the signed mantissa in bits 30..7. A single arithmetic right shift
+ * then implements floor throughout the normal result range, including when
+ * the original 24-bit mantissa would have required a left shift. */
 static void emit_f2i(x64_buf *b, int dst, int bits, int scale_reg, uint32_t scale) {
     x64_mov_rr32(b, X64_RCX, bits);
     x64_shr_ri32(b, X64_RCX, 23u);
@@ -277,32 +275,26 @@ static void emit_f2i(x64_buf *b, int dst, int bits, int scale_reg, uint32_t scal
         x64_mov_rr32(b, X64_RDX, scale_reg);
         x64_and_ri32(b, X64_RDX, 31u);
         x64_add_rr32(b, X64_RCX, X64_RDX);
-        x64_sub_ri32(b, X64_RCX, 127u);
-    } else {
-        x64_sub_ri32(b, X64_RCX, 127u - (scale & 31u));
     }
-    x64_cmp_ri32(b, X64_RCX, 31u);
-    const size_t exceptional = x64_jcc_rel32(b, X64_CC_AE, 0);
+    x64_neg32(b, X64_RCX);
+    x64_add_ri32(b, X64_RCX, 157u - (scale & 31u));
+    x64_cmp_ri32(b, X64_RCX, 30u);
+    const size_t exceptional = x64_jcc_rel32(b, X64_CC_A, 0);
 
     x64_mov_rr32(b, X64_RAX, bits);
-    x64_and_ri32(b, X64_RAX, 0x7fffffu);
     x64_or_ri32(b, X64_RAX, 0x800000u);
+    x64_shl_ri32(b, X64_RAX, 8u);
+    x64_shr_ri32(b, X64_RAX, 1u);
     x64_mov_rr32(b, X64_RDX, bits);
     x64_sar_ri32(b, X64_RDX, 31u);
     x64_xor_rr32(b, X64_RAX, X64_RDX);
     x64_sub_rr32(b, X64_RAX, X64_RDX);
-    x64_sub_ri32(b, X64_RCX, 23u);
-    const size_t shift_left = x64_jcc_rel32(b, X64_CC_GE, 0);
-    x64_neg32(b, X64_RCX);
     x64_sar_cl32(b, X64_RAX);
-    const size_t right_done = x64_jmp_rel32(b, 0);
-    x64_patch_rel32(b, shift_left, b->pos);
-    x64_shl_cl32(b, X64_RAX);
-    const size_t left_done = x64_jmp_rel32(b, 0);
+    const size_t normal_done = x64_jmp_rel32(b, 0);
 
     x64_patch_rel32(b, exceptional, b->pos);
     x64_test_rr32(b, X64_RCX, X64_RCX);
-    const size_t tiny = x64_jcc_rel32(b, X64_CC_L, 0);
+    const size_t tiny = x64_jcc_rel32(b, X64_CC_NS, 0);
     x64_mov_rr32(b, X64_RAX, bits);
     x64_shr_ri32(b, X64_RAX, 31u);
     x64_add_ri32(b, X64_RAX, 0x7fffffffu);
@@ -315,6 +307,67 @@ static void emit_f2i(x64_buf *b, int dst, int bits, int scale_reg, uint32_t scal
     x64_sar_ri32(b, X64_RAX, 31u);
     x64_patch_rel32(b, zero, b->pos);
     x64_patch_rel32(b, saturated, b->pos);
+    x64_patch_rel32(b, normal_done, b->pos);
+    x64_mov_rr32(b, dst, X64_RAX);
+}
+
+/* Normalize the input exactly as the seed ROM lookup does. Scale and the
+ * unshifted seed remain visible even when the requested shift yields zero. */
+static void emit_seedsr(x64_buf *b, int dst, int value, int shift_reg, uint32_t shift) {
+    x64_bsr32(b, X64_RDX, value);
+    const size_t zero_input = x64_jcc_rel32(b, X64_CC_E, 0);
+    x64_add_ri32(b, X64_RDX, 1u); /* width */
+    x64_mov_ri32(b, X64_RCX, 32u);
+    x64_sub_rr32(b, X64_RCX, X64_RDX);
+    x64_mov_rr32(b, X64_RAX, value);
+    x64_shl_cl32(b, X64_RAX);
+    x64_shr_ri32(b, X64_RAX, 19u); /* seed index */
+    const size_t normalized = x64_jmp_rel32(b, 0);
+    x64_patch_rel32(b, zero_input, b->pos);
+    x64_mov_ri32(b, X64_RDX, 0u);
+    x64_mov_ri32(b, X64_RAX, 0u);
+    x64_patch_rel32(b, normalized, b->pos);
+
+    x64_store32(b, X64_RBP, off_cpu(offsetof(vrd_cpu, scale)), X64_RDX);
+    x64_store32(b, X64_RBP, off_cpu(offsetof(vrd_cpu, seed_index)), X64_RAX);
+    x64_load64(b, X64_RCX, X64_RBP, off_cpu(offsetof(vrd_cpu, seed_rom)));
+    x64_alu_ri(b, true, 7, X64_RCX, 0); /* cmp seed_rom, 0 */
+    const size_t missing = x64_jcc_rel32(b, X64_CC_E, 0);
+    x64_shl_ri32(b, X64_RAX, 2u);
+    x64_load32_idx(b, X64_RAX, X64_RCX, X64_RAX);
+    const size_t loaded = x64_jmp_rel32(b, 0);
+    x64_patch_rel32(b, missing, b->pos);
+    x64_mov_ri32(b, X64_RAX, 0u);
+    x64_patch_rel32(b, loaded, b->pos);
+    x64_store32(b, X64_RBP, off_cpu(offsetof(vrd_cpu, seed)), X64_RAX);
+
+    x64_mov_rr32(b, X64_RCX, X64_RDX);
+    size_t overflow = 0;
+    if (shift_reg >= 0) {
+        x64_sub_rr32(b, X64_RCX, shift_reg);
+        overflow = x64_jcc_rel32(b, X64_CC_O, 0);
+    } else {
+        x64_sub_ri32(b, X64_RCX, shift);
+    }
+    x64_test_rr32(b, X64_RCX, X64_RCX);
+    const size_t left = x64_jcc_rel32(b, X64_CC_S, 0);
+    x64_cmp_ri32(b, X64_RCX, 32u);
+    const size_t too_far_right = x64_jcc_rel32(b, X64_CC_AE, 0);
+    x64_shr_cl32(b, X64_RAX);
+    const size_t right_done = x64_jmp_rel32(b, 0);
+
+    x64_patch_rel32(b, left, b->pos);
+    x64_neg32(b, X64_RCX);
+    x64_cmp_ri32(b, X64_RCX, 32u);
+    const size_t too_far_left = x64_jcc_rel32(b, X64_CC_AE, 0);
+    x64_shl_cl32(b, X64_RAX);
+    const size_t left_done = x64_jmp_rel32(b, 0);
+
+    if (shift_reg >= 0)
+        x64_patch_rel32(b, overflow, b->pos);
+    x64_patch_rel32(b, too_far_right, b->pos);
+    x64_patch_rel32(b, too_far_left, b->pos);
+    x64_mov_ri32(b, X64_RAX, 0u);
     x64_patch_rel32(b, right_done, b->pos);
     x64_patch_rel32(b, left_done, b->pos);
     x64_mov_rr32(b, dst, X64_RAX);
@@ -378,6 +431,66 @@ static void emit_memory_loop_checkpoint(x64_buf *b, const vrd_ir_block *ir, int 
         x64_load32(b, X64_RAX, X64_RSP, 36);
 }
 
+typedef struct x64_slow_load {
+    x64_ra registers;
+    size_t outside_vram;
+    size_t line_miss;
+    size_t resume;
+    unsigned width;
+} x64_slow_load;
+
+static void emit_slow_load(x64_buf *b, const vrd_ir_block *ir, const x64_slow_load *load,
+                           bool zero_spill_loop, int budget_reg) {
+    x64_patch_rel32(b, load->outside_vram, b->pos);
+    if (load->line_miss)
+        x64_patch_rel32(b, load->line_miss, b->pos);
+    x64_ra cold = load->registers;
+    x64_ra_prepare_call(&cold, b, false);
+    if (zero_spill_loop)
+        emit_memory_loop_checkpoint(b, ir, budget_reg, false);
+    /* ARG0=RBP, ARG1=RDX (address), ARG2=width. */
+    x64_mov_rr32(b, X64_ARG1, X64_RDX);
+    x64_mov_rr64(b, X64_ARG0, X64_RBP);
+    x64_mov_ri32(b, X64_ARG2, load->width);
+    emit_call_helper(b, VRD_H_READ_MEM_SLOW);
+    if (zero_spill_loop)
+        x64_load32(b, budget_reg, X64_RBP, off_cpu(offsetof(vrd_cpu, cycles_left)));
+    x64_ra_restore_call(&load->registers, b);
+    x64_patch_rel32(b, x64_jmp_rel32(b, 0), load->resume);
+}
+
+typedef struct x64_slow_fifo {
+    x64_ra registers;
+    const vrd_ir_node *node;
+    size_t branch;
+    size_t resume;
+} x64_slow_fifo;
+
+static void emit_slow_fifo(x64_buf *b, const vrd_jit *jit, const vrd_ir_block *ir,
+                           const x64_slow_fifo *fifo) {
+    const vrd_ir_node *n = fifo->node;
+    x64_patch_rel32(b, fifo->branch, b->pos);
+    x64_ra cold = fifo->registers;
+    x64_ra_prepare_call(&cold, b, true);
+    x64_mov_rr64(b, X64_ARG0, X64_RBP);
+    x64_mov_ri32(b, X64_ARG1, n->imm);
+    if (n->op == VRD_IR_FIFO_POP) {
+        emit_call_helper(b, VRD_H_FIFO_POP);
+        x64_cmp_mem32_imm0(b, X64_RBP, off_cpu(offsetof(vrd_cpu, exit_reason)));
+    } else {
+        emit_call_helper(b, VRD_H_FIFO_CHECK);
+        x64_test_rr32(b, X64_RAX, X64_RAX);
+    }
+    size_t je_ok = x64_jcc_rel32(b, X64_CC_E, 0);
+    if (n->aux)
+        emit_progress(b, ir->cycles_at[n->aux], n->aux);
+    x64_store32_imm(b, X64_RBP, off_cpu(offsetof(vrd_cpu, pc)), n->imm2);
+    x64_jmp_abs_ptr(b, jit->epilogue_code);
+    x64_patch_rel32(b, je_ok, b->pos);
+    x64_ra_restore_call(&fifo->registers, b);
+    x64_patch_rel32(b, x64_jmp_rel32(b, 0), fifo->resume);
+}
+
 bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk) {
     x64_buf b = {jit->code_buf, jit->code_used, jit->code_cap, false};
     x64_ra  ra;
@@ -429,6 +542,12 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
     }
     const size_t loop_head_pos = b.pos;
     size_t jmp_loop_budget = 0u;
+    /* A guest load can read two words. Emit its conditional call out of line
+     * so the VRAM hit path can flow directly into the next instruction. */
+    x64_slow_load slow_loads[VRD_MAX_BLOCK_INSNS * 2u];
+    unsigned slow_load_count = 0u;
+    x64_slow_fifo slow_fifos[VRD_MAX_IR_OPS];
+    unsigned slow_fifo_count = 0u;
 
     /* ---- 3. Lower IR Ops ---- */
     for (uint32_t i = 0u; i < ir->op_count; ++i) {
@@ -671,6 +790,9 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
             break;
         }
         case VRD_IR_LOAD: {
+            if (slow_load_count == sizeof(slow_loads) / sizeof(slow_loads[0]))
+                return false;
+            x64_slow_load *load = &slow_loads[slow_load_count++];
             /* Compute effective address in RDX, fast-path local BE VRAM, slow-path ROM/MMIO */
             int hb = x64_ra_read(&ra, &b, n->src1, VRD_REG_NONE);
             if (n->imm)
@@ -680,13 +802,13 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
             if (n->aux > 1u)
                 x64_and_ri32(&b, X64_RDX, ~(uint32_t)(n->aux - 1u));
             x64_cmp_rm32(&b, X64_RDX, X64_RBP, off_cpu(offsetof(vrd_cpu, vram_fast_limit)));
-            size_t jae_slow = x64_jcc_rel32(&b, X64_CC_AE, 0);
-            size_t jne_line_miss = 0u;
+            load->outside_vram = x64_jcc_rel32(&b, X64_CC_AE, 0);
+            load->line_miss = 0u;
             if (ir->timed_loads) {
                 x64_mov_rr32(&b, X64_RAX, X64_RDX);
                 x64_shr_ri32(&b, X64_RAX, 4u);
                 x64_cmp_rm32(&b, X64_RAX, X64_RBP, off_cpu(offsetof(vrd_cpu, last_timed_data_line)));
-                jne_line_miss = x64_jcc_rel32(&b, X64_CC_NE, 0);
+                load->line_miss = x64_jcc_rel32(&b, X64_CC_NE, 0);
             }
 
             /* Fast path: local VRAM [RBX + (addr & vram_mask)] */
@@ -704,32 +826,9 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
             } else {
                 x64_load8z_idx(&b, X64_RAX, X64_RBX, X64_RDX);
             }
-            size_t jmp_done = x64_jmp_rel32(&b, 0);
-
-            /* Slow path: ROM / MMIO */
-            x64_patch_rel32(&b, jae_slow, b.pos);
-            if (jne_line_miss)
-                x64_patch_rel32(&b, jne_line_miss, b.pos);
-            x64_ra cold = ra;
-            x64_ra_prepare_call(&cold, &b, false);
-            if (zero_spill_loop)
-                emit_memory_loop_checkpoint(&b, ir, budget_reg, false);
-            /* Move args: ARG0=RBP, ARG1=RDX(addr), ARG2=width */
-#ifdef _WIN32
-            x64_mov_rr64(&b, X64_ARG0, X64_RBP);
-            /* X64_ARG1 is already X64_RDX! */
-            x64_mov_ri32(&b, X64_ARG2, n->aux);
-#else
-            x64_mov_rr32(&b, X64_ARG1, X64_RDX);
-            x64_mov_rr64(&b, X64_ARG0, X64_RBP);
-            x64_mov_ri32(&b, X64_ARG2, n->aux);
-#endif
-            emit_call_helper(&b, VRD_H_READ_MEM_SLOW);
-            if (zero_spill_loop)
-                x64_load32(&b, budget_reg, X64_RBP, off_cpu(offsetof(vrd_cpu, cycles_left)));
-            x64_ra_restore_call(&ra, &b);
-
-            x64_patch_rel32(&b, jmp_done, b.pos);
+            load->registers = ra;
+            load->resume = b.pos;
+            load->width = n->aux;
             int hd = x64_ra_write(&ra, &b, n->dst, VRD_REG_NONE, VRD_REG_NONE);
             x64_mov_rr32(&b, hd, X64_RAX);
             break;
@@ -862,28 +961,16 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
             const int bits = x64_ra_read(&ra, &b, n->src1, n->src2);
             const int scale = immediate ? -1 : x64_ra_read(&ra, &b, n->src2, n->src1);
             const int dst = x64_ra_write(&ra, &b, n->dst, n->src1, n->src2);
-            emit_f2i(&b, dst, bits, scale, n->imm);
+            emit_f2i(&b, dst, bits, scale, immediate ? n->imm : 0u);
             break;
         }
         case VRD_IR_SEEDSR:
         case VRD_IR_SEEDSRI: {
-            const bool is_imm = n->op == VRD_IR_SEEDSRI;
-            int h1 = x64_ra_read(&ra, &b, n->src1, is_imm ? VRD_REG_NONE : n->src2);
-            x64_mov_rr32(&b, X64_RAX, h1);
-            if (!is_imm) {
-                int h2 = x64_ra_read(&ra, &b, n->src2, n->src1);
-                x64_mov_rr32(&b, X64_RDX, h2);
-            }
-            x64_ra_prepare_call(&ra, &b, false);
-            if (!is_imm)
-                x64_mov_rr32(&b, X64_ARG2, X64_RDX);
-            else
-                x64_mov_ri32(&b, X64_ARG2, n->imm);
-            x64_mov_rr32(&b, X64_ARG1, X64_RAX);
-            x64_mov_rr64(&b, X64_ARG0, X64_RBP);
-            emit_call_helper(&b, VRD_H_SEEDSR);
-            int hd = x64_ra_write(&ra, &b, n->dst, VRD_REG_NONE, VRD_REG_NONE);
-            x64_mov_rr32(&b, hd, X64_RAX);
+            const bool immediate = n->op == VRD_IR_SEEDSRI;
+            const int value = x64_ra_read(&ra, &b, n->src1, n->src2);
+            const int shift = immediate ? -1 : x64_ra_read(&ra, &b, n->src2, n->src1);
+            const int dst = x64_ra_write(&ra, &b, n->dst, n->src1, n->src2);
+            emit_seedsr(&b, dst, value, shift, n->imm);
             break;
         }
         case VRD_IR_SORT: {
@@ -958,17 +1045,21 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
             break;
         }
         case VRD_IR_FIFO_POP: {
-            x64_ra_prepare_call(&ra, &b, true);
-            x64_mov_rr64(&b, X64_ARG0, X64_RBP);
-            x64_mov_ri32(&b, X64_ARG1, n->imm);
-            emit_call_helper(&b, VRD_H_FIFO_POP);
-            x64_cmp_mem32_imm0(&b, X64_RBP, off_cpu(offsetof(vrd_cpu, exit_reason)));
-            size_t je_ok = x64_jcc_rel32(&b, X64_CC_E, 0);
-            if (n->aux)
-                emit_progress(&b, ir->cycles_at[n->aux], n->aux);
-            x64_store32_imm(&b, X64_RBP, off_cpu(offsetof(vrd_cpu, pc)), n->imm2);
-            x64_jmp_abs_ptr(&b, jit->epilogue_code);
-            x64_patch_rel32(&b, je_ok, b.pos);
+            const int32_t size_off = off_cpu(offsetof(vrd_cpu, in_size));
+            const int32_t head_off = off_cpu(offsetof(vrd_cpu, in_head));
+            x64_cmp_mem32_imm0(&b, X64_RBP, size_off);
+            size_t empty = x64_jcc_rel32(&b, X64_CC_E, 0);
+            x64_load32(&b, X64_RDX, X64_RBP, head_off);
+            x64_load32_scaled_disp(&b, X64_RAX, X64_RBP, X64_RDX, off_cpu(offsetof(vrd_cpu, in_fifo)));
+            if (!(n->imm & 2u)) {
+                x64_add_ri32(&b, X64_RDX, 1u);
+                x64_and_ri32(&b, X64_RDX, 31u);
+                x64_store32(&b, X64_RBP, head_off, X64_RDX);
+                x64_sub_mem32_imm(&b, X64_RBP, size_off, 1);
+            }
+            if (n->imm & 1u)
+                x64_bswap32(&b, X64_RAX);
+            slow_fifos[slow_fifo_count++] = (x64_slow_fifo){ra, n, empty, b.pos};
             int hd = x64_ra_write(&ra, &b, n->dst, VRD_REG_NONE, VRD_REG_NONE);
             x64_mov_rr32(&b, hd, X64_RAX);
             break;
@@ -990,6 +1081,13 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
             break;
         }
         case VRD_IR_FIFO_CHECK: {
+            if (n->imm && !(n->imm >> 16u)) {
+                /* A populated input FIFO satisfies the check without a refill. */
+                x64_cmp_mem32_imm(&b, X64_RBP, off_cpu(offsetof(vrd_cpu, in_size)), (int32_t)n->imm);
+                size_t short_input = x64_jcc_rel32(&b, X64_CC_B, 0);
+                slow_fifos[slow_fifo_count++] = (x64_slow_fifo){ra, n, short_input, b.pos};
+                break;
+            }
             x64_ra_prepare_call(&ra, &b, true);
             x64_mov_rr64(&b, X64_ARG0, X64_RBP);
             x64_mov_ri32(&b, X64_ARG1, n->imm);
@@ -1208,6 +1306,11 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
     x64_store32_imm(&b, X64_RBP, off_cpu(offsetof(vrd_cpu, pc)), ir->start_pc);
     x64_store32_imm(&b, X64_RBP, off_cpu(offsetof(vrd_cpu, exit_reason)), VRD_EXIT_BUDGET);
     x64_jmp_abs_ptr(&b, jit->epilogue_code);
+
+    for (unsigned i = 0u; i < slow_load_count; ++i)
+        emit_slow_load(&b, ir, &slow_loads[i], zero_spill_loop, budget_reg);
+    for (unsigned i = 0u; i < slow_fifo_count; ++i)
+        emit_slow_fifo(&b, jit, ir, &slow_fifos[i]);
 
     if (b.overflow)
         return false;

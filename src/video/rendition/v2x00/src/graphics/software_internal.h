@@ -10,6 +10,32 @@
 #include <emmintrin.h>
 #endif
 
+/* Rev B Tables 4.1 and 4.5. Packed 4-bit textures are addressed separately. */
+static inline unsigned rdv_software_format_bytes(unsigned format) {
+    return format >= 1u && format <= 3u   ? 1u
+           : format >= 4u && format <= 6u ? 2u
+           : format == 12u                ? 4u
+                                          : 0u;
+}
+
+/* The span kernels read whole texels directly. A wrapped address is safe
+ * when every texel is naturally aligned (the source pitch is a multiple
+ * of four). Otherwise prove the entire programmed texture fits, including
+ * the adjacent bilinear taps. The scalar path handles partial texels. */
+static inline bool rdv_span_texture_bounded(const rdv_software_graphics *e) {
+    if (!e->src_func)
+        return true;
+    const rdv_memory *m = e->risc->memory;
+    const uint32_t base = e->pixel[0];
+    const unsigned bytes = rdv_software_format_bytes(e->src_fmt);
+    if (m->wrap_local && (!bytes || !(base & (bytes - 1u))))
+        return true;
+    const uint32_t width = e->uv_mask[0] + 1u;
+    const uint64_t end = (uint64_t)base + (uint64_t)e->uv_mask[1] * e->src_stride +
+                         (bytes ? (uint64_t)width * bytes : (width + 1u) / 2u);
+    return end <= m->local_bytes && end <= RDV_LOCAL_MAX;
+}
+
 /* Internal comparison mode outside the guest's three-bit ZBufMode field. */
 enum { RDV_Z_LEQUAL_PLUS_ONE = 8 };
 rdv_result rdv_software_draw_submit(rdv_software_graphics *, const rdv_graphics_packet *,
@@ -17,6 +43,11 @@ rdv_result rdv_software_draw_submit(rdv_software_graphics *, const rdv_graphics_
 rdv_result rdv_software_draw_tick(rdv_software_graphics *);
 rdv_result rdv_software_draw_burst(rdv_software_graphics *, unsigned max_pixels);
 rdv_result rdv_software_pixel(rdv_software_graphics *, int32_t, int32_t, uint32_t);
+/* The caller has validated native RGB565 mode and both unwrapped word ranges. */
+void rdv_software_pixel_copy565(rdv_software_graphics *, uint32_t source, uint32_t destination);
+void rdv_software_pixel_span_copy565(rdv_software_graphics *, uint32_t source_row,
+                                      uint32_t destination, uint32_t destination_step,
+                                      uint32_t u, uint32_t du, unsigned count);
 rdv_result rdv_software_pixel_coverage(rdv_software_graphics *, int32_t, int32_t, uint32_t,
                                        uint8_t);
 typedef struct rdv_span_args {
@@ -28,6 +59,8 @@ typedef struct rdv_span_args {
     uint32_t dz, dq, du, dv;
     int64_t cr, ca, cg, cb, cf;
     int64_t dcr, dca, dcg, dcb, dcf;
+    /* Only read for a specular triangle with IterS set. */
+    int64_t specular[3], specular_step[3];
 } rdv_span_args;
 rdv_result rdv_software_pixel_span_fast(rdv_software_graphics *, rdv_span_args *);
 bool rdv_software_pixel_flat_span(rdv_software_graphics *, unsigned x, unsigned y,

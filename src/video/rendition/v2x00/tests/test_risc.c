@@ -174,6 +174,41 @@ static void test_dma_plain_memory_burst(void) {
     assert(dma.done && rdv_dma_command_status(&dma) == 0x108u);
 }
 
+#ifdef RDV2X_ALLOW_UNALIGNED_DMA
+static void test_dma_unaligned_burst(void) {
+    host_mem mem = {0};
+    rdv_host_bus bus = {&mem, host_read, true, host_read_prefix};
+    for (unsigned i = 0u; i < 5u; ++i)
+        mem.words[0xff4u / 4u + i] = UINT32_C(0x03020100) + i * UINT32_C(0x04040404);
+    for (unsigned offset = 1u; offset < 4u; ++offset) {
+        for (unsigned mode = 0u; mode < 4u; ++mode) {
+            rdv_dma dma, reference;
+            uint32_t slots[4] = {0};
+            mem.words[0x100u / 4u] = 0xff4u + offset;
+            mem.words[0x104u / 4u] = (4u << 2u) | mode;
+            mem.reads = 0u;
+            assert(rdv_dma_start(&dma, 0x100u) == RDV_OK);
+            assert(rdv_dma_step_to_slot(&dma, &bus, slots) == RDV_OK);
+            reference = dma;
+            assert(rdv_dma_read_burst(&dma, &bus, slots, 4u) == 2u && mem.reads == 2u);
+            assert(dma.words_left == 2u && dma.data_address == 0xffcu + offset);
+            assert(rdv_dma_read_burst(&dma, &bus, slots + 2u, 2u) == 0u && mem.reads == 2u);
+            assert(slots[2] == 0u && dma.words_left == 2u && dma.words_transferred == 2u);
+            for (unsigned i = 0u; i < 4u; ++i) {
+                uint32_t expected;
+                if (i >= 2u)
+                    assert(rdv_dma_step_to_slot(&dma, &bus, slots + i) == RDV_OK);
+                assert(rdv_dma_step_to_slot(&reference, &bus, &expected) == RDV_OK);
+                assert(slots[i] == expected);
+            }
+            assert(dma.words_transferred == reference.words_transferred &&
+                   dma.data_address == reference.data_address && dma.command_ptr == reference.command_ptr);
+            assert(rdv_dma_step_to_slot(&dma, &bus, slots) == RDV_HALT && dma.done);
+        }
+    }
+}
+#endif
+
 static void test_dma_resumable(void) {
     rdv_dma dma;
     rdv_fifo fifo;
@@ -305,6 +340,9 @@ int main(void) {
     test_dma_resumable();
     test_dma_plain_memory_burst();
     test_dma_unaligned_payload();
+#ifdef RDV2X_ALLOW_UNALIGNED_DMA
+    test_dma_unaligned_burst();
+#endif
     test_vector_scalar_pairs();
     test_trace_and_no_fake_rom();
     puts("RDV2X Stage-1 tests PASS (software-only; not silicon validated)");

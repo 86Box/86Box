@@ -76,16 +76,48 @@ static void retire_payload(rdv_dma *d, unsigned count) {
     }
 }
 
+#ifdef RDV2X_ALLOW_UNALIGNED_DMA
+static unsigned read_unaligned_burst(const rdv_host_bus *host, uint32_t address,
+                                     uint32_t *slots, unsigned count) {
+    /* A contiguous RAM prefix can serve every overlapping pair once.
+     * Leave a word that straddles the end of the prefix to read_payload(),
+     * which performs the two bus accesses in order. */
+    uint32_t aligned[RDV_INPUT_FIFO_DEPTH + 1u];
+    if (count > RDV_INPUT_FIFO_DEPTH)
+        count = RDV_INPUT_FIFO_DEPTH;
+    if (!count)
+        return 0u;
+    const unsigned copied = host->read_dwords(host->user, address & ~3u, aligned, count + 1u);
+    if (copied < 2u)
+        return 0u;
+    const unsigned shift = (address & 3u) * 8u;
+    const unsigned words = copied - 1u;
+    for (unsigned i = 0u; i < words; ++i)
+        slots[i] = (aligned[i] >> shift) | (aligned[i + 1u] << (32u - shift));
+    return words;
+}
+#endif
+
 unsigned rdv_dma_read_burst(rdv_dma *d, const rdv_host_bus *host, uint32_t *slots, unsigned count) {
-    if (!d->busy || d->faulted || !d->descriptor_loaded || (d->data_address & 3u) ||
+    if (!d->busy || d->faulted || !d->descriptor_loaded ||
         !host->read_dwords || !host->bus_master_enabled || !count)
         return 0u;
-    const unsigned to_wrap = ((UINT32_MAX - d->data_address) >> 2u) + 1u;
+    const bool aligned = (d->data_address & 3u) == 0u;
+#ifndef RDV2X_ALLOW_UNALIGNED_DMA
+    if (!aligned)
+        return 0u;
+#endif
+    /* Unaligned words also need the next aligned word to exist. */
+    const unsigned to_wrap = ((UINT32_MAX - d->data_address) >> 2u) + aligned;
     if (count > to_wrap)
         count = to_wrap;
     if (count > d->words_left)
         count = d->words_left;
-    const unsigned copied = host->read_dwords(host->user, d->data_address, slots, count);
+    const unsigned copied =
+#ifdef RDV2X_ALLOW_UNALIGNED_DMA
+        !aligned ? read_unaligned_burst(host, d->data_address, slots, count) :
+#endif
+        host->read_dwords(host->user, d->data_address, slots, count);
     if (!copied)
         return 0u;
     if (d->swap)

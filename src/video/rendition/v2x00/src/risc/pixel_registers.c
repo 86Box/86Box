@@ -6,34 +6,48 @@
 #include <string.h>
 
 typedef struct rdv_pixel_field {
-    uint8_t index;
     uint8_t target;
-    uint8_t shift;
-    uint8_t width;
+    uint32_t mask;
 } rdv_pixel_field;
 
-/* Spec tables 4.1-4.4 and 4.7. Alias SPR indices update fields of the
- * corresponding canonical register, preserving every other bit. */
-static const rdv_pixel_field pixel_fields[] = {
-    {48u, 1u, 0u, 4u},   {49u, 1u, 4u, 3u},   {50u, 1u, 7u, 1u},  {51u, 1u, 9u, 1u},
-    {52u, 1u, 10u, 1u},  {53u, 1u, 11u, 1u},  {54u, 1u, 12u, 1u}, {55u, 1u, 13u, 1u},
-    {61u, 1u, 14u, 1u},  {62u, 1u, 15u, 1u},  {63u, 1u, 16u, 1u}, {83u, 1u, 17u, 1u},
-    {56u, 2u, 0u, 11u},  {57u, 2u, 16u, 11u}, {64u, 5u, 0u, 4u},  {65u, 5u, 4u, 4u},
-    {66u, 5u, 8u, 4u},   {67u, 5u, 12u, 3u},  {68u, 5u, 16u, 1u}, {69u, 5u, 18u, 1u},
-    {70u, 5u, 19u, 1u},  {71u, 5u, 20u, 1u},  {72u, 5u, 21u, 1u}, {73u, 5u, 22u, 1u},
-    {74u, 5u, 23u, 1u},  {75u, 5u, 24u, 1u},  {76u, 5u, 25u, 1u}, {80u, 12u, 0u, 5u},
-    {81u, 12u, 16u, 1u}, {82u, 12u, 17u, 1u}};
-
-static uint32_t width_mask(unsigned width) {
-    return width == 32u ? UINT32_MAX : (UINT32_C(1) << width) - 1u;
-}
+/* Spec tables 4.1-4.4 and 4.7. The operand already places each field at
+ * its canonical bit position. Index by SPR so plain writes skip alias scans. */
+static const rdv_pixel_field pixel_fields[RDV_PIXEL_REGISTER_COUNT] = {
+    [48] = {1u, 0x0000000fu},
+    [49] = {1u, 0x00000070u},
+    [50] = {1u, 0x00000080u},
+    [51] = {1u, 0x00000200u},
+    [52] = {1u, 0x00000400u},
+    [53] = {1u, 0x00000800u},
+    [54] = {1u, 0x00001000u},
+    [55] = {1u, 0x00002000u},
+    [56] = {2u, 0x000007ffu},
+    [57] = {2u, 0x07ff0000u},
+    [61] = {1u, 0x00004000u},
+    [62] = {1u, 0x00008000u},
+    [63] = {1u, 0x00010000u},
+    [64] = {5u, 0x0000000fu},
+    [65] = {5u, 0x000000f0u},
+    [66] = {5u, 0x00000f00u},
+    [67] = {5u, 0x00007000u},
+    [68] = {5u, 0x00010000u},
+    [69] = {5u, 0x00040000u},
+    [70] = {5u, 0x00080000u},
+    [71] = {5u, 0x00100000u},
+    [72] = {5u, 0x00200000u},
+    [73] = {5u, 0x00400000u},
+    [74] = {5u, 0x00800000u},
+    [75] = {5u, 0x01000000u},
+    [76] = {5u, 0x02000000u},
+    [80] = {12u, 0x0000001fu},
+    [81] = {12u, 0x00010000u},
+    [82] = {12u, 0x00020000u},
+    [83] = {1u, 0x00020000u},
+};
 
 static const rdv_pixel_field *find_field(uint8_t index) {
-    size_t i;
-    for (i = 0u; i < sizeof(pixel_fields) / sizeof(pixel_fields[0]); ++i)
-        if (pixel_fields[i].index == index)
-            return &pixel_fields[i];
-    return NULL;
+    return index < RDV_PIXEL_REGISTER_COUNT && pixel_fields[index].mask ? &pixel_fields[index]
+                                                                       : NULL;
 }
 
 /* In table 4.3a the Stride SPR number spans the two rows for each pair (Src,
@@ -234,7 +248,7 @@ rdv_result rdv_pixel_registers_write(void *user, uint8_t index, uint32_t value) 
         }
     }
     if (field) {
-        uint32_t mask = width_mask(field->width) << field->shift;
+        uint32_t mask = field->mask;
         state->words[field->target] = (state->words[field->target] & ~mask) | (value & mask);
         mark_written(state, field->target, mask);
         state->write_count[index]++;
@@ -273,7 +287,7 @@ rdv_result rdv_pixel_registers_read(const rdv_pixel_registers *state, uint8_t in
         }
     }
     if (field) {
-        mask = width_mask(field->width) << field->shift;
+        mask = field->mask;
         if ((state->known_bits[field->target] & mask) != mask)
             return RDV_ERR_UNIMPLEMENTED;
         *value = state->words[field->target] & mask;

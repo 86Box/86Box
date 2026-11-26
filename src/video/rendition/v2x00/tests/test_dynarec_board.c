@@ -2073,6 +2073,45 @@ static void test_native_cache_exhaustion(void) {
     puts("  [PASS] An oversized translation falls back cleanly and the cache stays reusable.");
 }
 
+static void test_native_fifo_partial_input(void) {
+    const uint32_t bytes = 65536u;
+    uint8_t *vram = calloc(1u, bytes);
+    vrd_jit *jit = calloc(1u, sizeof(*jit));
+    CHECK(vram && jit);
+#if defined(__aarch64__) || defined(_M_ARM64)
+    CHECK(vrd_jit_init(jit, VRD_ARCH_ARM64, 0u));
+#else
+    CHECK(vrd_jit_init(jit, VRD_ARCH_X86_64, 0u));
+#endif
+    vrd_cpu cpu;
+    vrd_cpu_init(&cpu, vram, bytes, NULL);
+    cpu.pc = 0x1000u;
+    cpu.in_fifo[31] = 0x12345678u;
+    cpu.in_head = 31u;
+    cpu.in_size = 1u;
+    wr_be32(vram, 0x1000u, enc_rrr(0x00u, 180u, 180u, 7u));
+    wr_be32(vram, 0x1004u, enc_rrr(0x10u, 181u, 40u, 0u));
+    wr_be32(vram, 0x1008u, enc_rrr(0x10u, 182u, 41u, 0u));
+    wr_be32(vram, 0x100cu, enc_rrr(0x10u, 183u, 32u, 33u));
+    wr_be32(vram, 0x1010u, enc_halt());
+
+    CHECK(vrd_jit_run(jit, &cpu, 100) == VRD_EXIT_STALL_INPUT);
+    CHECK(cpu.pc == 0x100cu && cpu.retired == 3u);
+    CHECK(cpu.in_head == 31u && cpu.in_size == 1u);
+    CHECK(cpu.gpr[180] == 7u && cpu.gpr[181] == 0x78563412u && cpu.gpr[182] == 0x12345678u);
+
+    cpu.in_fifo[0] = 0x12345678u;
+    cpu.in_size++;
+    CHECK(vrd_jit_run(jit, &cpu, 100) == VRD_EXIT_HALT);
+    CHECK(cpu.retired == 5u && cpu.in_head == 1u && cpu.in_size == 0u);
+    CHECK(cpu.gpr[183] == 0x8a8a8a8au);
+
+    vrd_jit_destroy(jit);
+    free(jit);
+    free(vram);
+    puts("  [PASS] FIFO peeks preserve the word, dual reads stall atomically, and the ring wraps.");
+}
+
 static void test_native_even_odd_issue(void) {
     const uint32_t bytes = 65536u;
     uint8_t *vram = calloc(1u, bytes);
@@ -2345,6 +2384,47 @@ static void test_x64_native_f2i(void) {
     puts("  [PASS] x86-64 native F2I matches all tested guest bit patterns.");
 }
 
+static void test_x64_native_seedsr(void) {
+    static const uint32_t shifts[] = {0u, 1u, 12u, 31u, 32u, 63u, 64u, 255u,
+                                      UINT32_MAX, 0xffffffe1u, 0x80000000u, 0x7fffffffu};
+    uint8_t *vram = calloc(1u, 65536u);
+    vrd_jit *jit = calloc(1u, sizeof(*jit));
+    CHECK(vram && jit && vrd_jit_init(jit, VRD_ARCH_X86_64, 0u));
+    uint32_t seeds[RDV_SEED_ROM_WORDS];
+    for (unsigned i = 0u; i < RDV_SEED_ROM_WORDS; ++i)
+        seeds[i] = i * 0x82a3f31u + 0xb1234d57u;
+    wr_be32(vram, 0x1000u, enc_rrr(0x42u, 180u, 180u, 15u));
+    wr_be32(vram, 0x1004u, enc_rrr(0x10u, 183u, 0u, 36u)); /* read Scale */
+    wr_be32(vram, 0x1008u, enc_rrr(0x53u, 182u, 181u, 182u));
+    wr_be32(vram, 0x100cu, enc_halt());
+    vrd_cpu cpu, reference;
+    vrd_cpu_init(&cpu, vram, 65536u, NULL);
+    vrd_cpu_init(&reference, vram, 65536u, NULL);
+    cpu.helpers[VRD_H_SEEDSR] = 0u; /* the x64 backend must execute in native code */
+    for (unsigned bound = 0u; bound < 2u; ++bound) {
+        cpu.seed_rom = reference.seed_rom = bound ? seeds : NULL;
+        for (unsigned width = 0u; width <= 32u; ++width) {
+            const uint32_t value = width ? UINT32_C(0xd3456789) >> (32u - width) : 0u;
+            const uint32_t first = vrd_helper_seedsr(&reference, value, 15u);
+            CHECK(reference.scale == width);
+            for (unsigned i = 0u; i < sizeof(shifts) / sizeof(shifts[0]); ++i) {
+                cpu.halted = false;
+                cpu.pc = 0x1000u;
+                cpu.gpr[180] = cpu.gpr[181] = value;
+                cpu.gpr[182] = shifts[i];
+                CHECK(vrd_jit_run(jit, &cpu, 4) == VRD_EXIT_HALT);
+                CHECK(cpu.gpr[180] == first && cpu.gpr[183] == width);
+                CHECK(cpu.gpr[182] == vrd_helper_seedsr(&reference, value, shifts[i]));
+                CHECK(cpu.scale == width && cpu.seed == reference.seed &&
+                      cpu.seed_index == reference.seed_index);
+            }
+        }
+    }
+    vrd_jit_destroy(jit);
+    free(jit);
+    free(vram);
+}
+
 static void test_x64_loop_temp_reuse(void) {
     uint8_t *vram = calloc(1u, 65536u);
     vrd_jit *jit = calloc(1u, sizeof(*jit));
@@ -2416,11 +2496,13 @@ int main(void) {
 #if defined(__x86_64__) || defined(_M_X64)
     test_x64_native_loops();
     test_x64_native_f2i();
+    test_x64_native_seedsr();
     test_x64_loop_temp_reuse();
 #endif
     test_opcode_differential();
     test_special_register_reads_and_links();
     test_fifo_spr_loop();
+    test_native_fifo_partial_input();
     test_drawctl_and_sort_chaining();
     test_fast_fill_all_opcodes();
     test_native_parallel_span_clocks();

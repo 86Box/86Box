@@ -199,11 +199,27 @@ static inline void x64_store8_imm(x64_buf *b, int base, int32_t disp, uint8_t im
     x64_b(b, imm);
 }
 
+static inline void x64_bsr32(x64_buf *b, int dst, int src) {
+    x64_rex(b, false, dst, 0, src);
+    x64_b(b, 0x0Fu);
+    x64_b(b, 0xBDu);
+    x64_modrm_rr(b, dst, src);
+}
+
 /* Indexed memory loads/stores [base + idx] */
 static inline void x64_load32_idx(x64_buf *b, int dst, int base, int idx) {
     x64_rex(b, false, dst, idx, base);
     x64_b(b, 0x8Bu);
     x64_modrm_sib(b, dst, base, idx);
+}
+
+/* [base + index * 4 + disp32], index != RSP */
+static inline void x64_load32_scaled_disp(x64_buf *b, int dst, int base, int idx, int32_t disp) {
+    x64_rex(b, false, dst, idx, base);
+    x64_b(b, 0x8Bu);
+    x64_b(b, (uint8_t)(0x84u | ((dst & 7) << 3u)));
+    x64_b(b, (uint8_t)(0x80u | ((idx & 7) << 3u) | (base & 7)));
+    x64_u32(b, (uint32_t)disp);
 }
 
 static inline void x64_load16z_idx(x64_buf *b, int dst, int base, int idx) {
@@ -326,11 +342,21 @@ static inline void x64_sub_mem32_imm(x64_buf *b, int base, int32_t disp, int32_t
     }
 }
 
-static inline void x64_cmp_mem32_imm0(x64_buf *b, int base, int32_t disp) {
+static inline void x64_cmp_mem32_imm(x64_buf *b, int base, int32_t disp, int32_t imm) {
     x64_rex(b, false, 0, 0, base);
-    x64_b(b, 0x83u);
-    x64_modrm_disp(b, 7, base, disp);
-    x64_b(b, 0u);
+    if (imm >= -128 && imm <= 127) {
+        x64_b(b, 0x83u);
+        x64_modrm_disp(b, 7, base, disp);
+        x64_b(b, (uint8_t)(int8_t)imm);
+    } else {
+        x64_b(b, 0x81u);
+        x64_modrm_disp(b, 7, base, disp);
+        x64_u32(b, (uint32_t)imm);
+    }
+}
+
+static inline void x64_cmp_mem32_imm0(x64_buf *b, int base, int32_t disp) {
+    x64_cmp_mem32_imm(b, base, disp, 0);
 }
 
 static inline void x64_and_rm32(x64_buf *b, int dst, int base, int32_t disp) {

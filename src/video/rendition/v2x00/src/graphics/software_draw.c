@@ -169,15 +169,8 @@ static void parameter_fields(const rdv_graphics_packet *p, uint8_t fields[10]) {
     fields[8] = PX_G;
     fields[9] = PX_B;
 }
-/* SPEC tables 4.1/4.5: accepted packed source formats and byte widths. */
-static unsigned format_bytes(unsigned format) {
-    return format >= 1u && format <= 3u   ? 1u
-           : format >= 4u && format <= 6u ? 2u
-           : format == 12u                ? 4u
-                                          : 0u;
-}
 static bool source_format_valid(unsigned format) {
-    return format_bytes(format) != 0u || (format >= 8u && format <= 10u) || format == 13u;
+    return rdv_software_format_bytes(format) != 0u || (format >= 8u && format <= 10u) || format == 13u;
 }
 
 static unsigned timed_texel_bytes(const rdv_software_graphics *e) {
@@ -185,7 +178,7 @@ static unsigned timed_texel_bytes(const rdv_software_graphics *e) {
         return 0u;
     if (e->src_fmt >= 8u && e->src_fmt <= 10u)
         return 1u; /* Up to one byte per indexed fetch. */
-    return e->src_fmt == 13u ? 4u : format_bytes(e->src_fmt);
+    return e->src_fmt == 13u ? 4u : rdv_software_format_bytes(e->src_fmt);
 }
 
 static bool timed_color_read(const rdv_software_graphics *e) {
@@ -345,7 +338,7 @@ static rdv_result validate_pixel(rdv_software_graphics *e) {
         e->pixel[4] &= ~3u;
     }
     fmt = e->pixel[6] & 15u;
-    e->bytes_per_pixel = format_bytes(fmt);
+    e->bytes_per_pixel = rdv_software_format_bytes(fmt);
     if (!e->bytes_per_pixel) {
         if (!permissive)
             return RDV_ERR_CONFIG;
@@ -458,20 +451,28 @@ static bool reuse_scalar_modes(const rdv_software_graphics *e, const rdv_graphic
     const rdv_memory *m = e->risc->memory;
     if (!m->local || m->local_bytes != (uint64_t)e->local_mask + 1u)
         return false;
-    uint32_t changed = 0u;
-    for (unsigned i = 0u; i < 40u; ++i)
-        changed |= e->pixel[i] ^ e->pixel_state->words[i];
-    return changed == 0u;
+    const uint32_t *current = e->pixel_state->words;
+    /* A source-format change is caught in the common register block.
+     * Only indexed draws consume the eight palette SPRs that follow it. */
+#if defined(__x86_64__) || defined(_M_X64)
+    __m128i changed = _mm_setzero_si128();
+    for (unsigned i = 0u; i < RDV_PIXEL_TEX4_PALETTE_FIRST; i += 4u) {
+        const __m128i old = _mm_loadu_si128((const __m128i *)(const void *)(e->pixel + i));
+        const __m128i now = _mm_loadu_si128((const __m128i *)(const void *)(current + i));
+        changed = _mm_or_si128(changed, _mm_xor_si128(old, now));
+    }
+    if (_mm_movemask_epi8(_mm_cmpeq_epi32(changed, _mm_setzero_si128())) != 0xffff)
+        return false;
+#else
+    if (memcmp(e->pixel, current, RDV_PIXEL_TEX4_PALETTE_FIRST * sizeof(*current)) != 0)
+        return false;
+#endif
+    return e->src_fmt < 8u || e->src_fmt > 10u ||
+           memcmp(e->pixel + RDV_PIXEL_TEX4_PALETTE_FIRST,
+                  current + RDV_PIXEL_TEX4_PALETTE_FIRST, 8u * sizeof(*current)) == 0;
 }
 
-static rdv_result submit_draw(rdv_software_graphics *dst, const rdv_graphics_packet *p,
-                              uint64_t *token, bool in_place) {
-    rdv_result rc;
-    unsigned i;
-    uint8_t fields[10];
-    const bool scalar_draw = in_place && p->kind == RDV_IC_DRAW && p->opcode >= 0xf0u;
-    const bool reuse_modes = scalar_draw && reuse_scalar_modes(dst, p);
-    dst->scalar_modes_valid = false;
+static inline void begin_draw(rdv_software_graphics *dst, const rdv_graphics_packet *p) {
     if (dst->pixel_state) {
         if (dst->foreground_write_count != dst->pixel_state->write_count[19] ||
             dst->foreground_rgb_write_count != dst->pixel_state->write_count[27])
@@ -495,6 +496,31 @@ static rdv_result submit_draw(rdv_software_graphics *dst, const rdv_graphics_pac
     dst->all_scissored = false;
     dst->q_pipelined = false;
     dst->next_q = 0u;
+}
+
+static inline void load_draw_shadows(rdv_software_graphics *e) {
+    memcpy(e->draw_values, e->shadow, sizeof(e->shadow));
+    memset(e->draw_values + 11u, 0, 4u * sizeof(e->draw_values[0]));
+    memset(e->draw_delta, 0, sizeof(e->draw_delta));
+}
+
+static inline void save_draw_origin(rdv_software_graphics *e) {
+    e->initial_x = e->draw_values[PX_X];
+    e->initial_y = e->draw_values[PX_Y];
+    e->initial_q = e->draw_values[PX_Q];
+    e->initial_u = e->draw_values[PX_U];
+    e->initial_v = e->draw_values[PX_V];
+}
+
+static rdv_result submit_draw(rdv_software_graphics *dst, const rdv_graphics_packet *p,
+                              uint64_t *token, bool in_place) {
+    rdv_result rc;
+    unsigned i;
+    uint8_t fields[10];
+    const bool scalar_draw = in_place && p->kind == RDV_IC_DRAW && p->opcode >= 0xf0u;
+    const bool reuse_modes = scalar_draw && reuse_scalar_modes(dst, p);
+    dst->scalar_modes_valid = false;
+    begin_draw(dst, p);
     {
         if (dst->pixel_state) {
             /* SrcMask and SwapUV take effect when a coordinate reaches the engine. */
@@ -577,9 +603,7 @@ static rdv_result submit_draw(rdv_software_graphics *dst, const rdv_graphics_pac
             dst->draw_remaining = p->repeated ? dst->initial_count : 1u;
             if (!dst->initial_count || (!dst->parallel && dst->initial_count >= 32768u))
                 dst->draw_remaining = 0u;
-            memcpy(dst->draw_values, dst->shadow, sizeof(dst->shadow));
-            memset(dst->draw_values + 11u, 0, 4u * sizeof(dst->draw_values[0]));
-            memset(dst->draw_delta, 0, sizeof(dst->draw_delta));
+            load_draw_shadows(dst);
             if (dst->parallel) {
                 if ((dst->shadow_valid & 3u) != 3u)
                     return RDV_ERR_UNIMPLEMENTED;
@@ -678,11 +702,7 @@ static rdv_result submit_draw(rdv_software_graphics *dst, const rdv_graphics_pac
                      ((1u << PX_U) | (1u << PX_V)) ||
                  dst->uv_mask_valid != 3u))
                 return RDV_ERR_UNIMPLEMENTED;
-            dst->initial_x = dst->draw_values[PX_X];
-            dst->initial_y = dst->draw_values[PX_Y];
-            dst->initial_q = dst->draw_values[PX_Q];
-            dst->initial_u = dst->draw_values[PX_U];
-            dst->initial_v = dst->draw_values[PX_V];
+            save_draw_origin(dst);
         } else {
             static const unsigned color_shifts[] = {16u, 24u, 8u, 0u};
             uint32_t dx = p->triangle_registers[32];
@@ -992,7 +1012,75 @@ rdv_result rdv_software_draw_tick(rdv_software_graphics *e) {
         finish_draw(e);
     return RDV_OK;
 }
+static inline uint64_t rdv565_vram_limit(const rdv_software_graphics *e) {
+    return e->risc->memory->local_bytes < RDV_LOCAL_MAX
+               ? e->risc->memory->local_bytes : RDV_LOCAL_MAX;
+}
+
+static bool try_rdraw1_copy565(rdv_software_graphics *e, unsigned max_pixels) {
+    if (!e->native_point_copy || e->dst_fmt != 4u || e->packet.opcode != 0xf1u || !e->packet.repeated ||
+        e->packet.drawctl != 4u || e->all_scissored || (e->pixel[1] & 0x400u) ||
+        e->risc->memory->write_watch)
+        return false;
+    /* The existing opaque span can coalesce its write notification. */
+    if (!e->chroma_en && e->risc->memory->write_observer)
+        return false;
+    const uint32_t dx = e->draw_delta[PX_X], du = e->draw_delta[PX_U];
+    if (dx != 65536u && dx != 0xffff0000u)
+        return false;
+    const unsigned chunk = e->draw_remaining < max_pixels ? e->draw_remaining : max_pixels;
+    if (!chunk)
+        return false;
+
+    const int32_t x = fixed_floor_s32(e->draw_values[PX_X]);
+    const int32_t y = fixed_floor_s32(e->draw_values[PX_Y]);
+    const bool forwards = dx == 65536u;
+    const int32_t end = forwards ? x + (int32_t)chunk - 1 : x - (int32_t)chunk + 1;
+    if (end < INT16_MIN || end > INT16_MAX)
+        return false; /* The fixed-point X counter would wrap inside this span. */
+
+    if (!e->z_overflow && y >= e->scissor_y0 && y < e->scissor_y1) {
+        int32_t first = forwards ? e->scissor_x0 - x : x - e->scissor_x1 + 1;
+        int32_t last = forwards ? e->scissor_x1 - x : x - e->scissor_x0 + 1;
+        if (first < 0)
+            first = 0;
+        if (last > (int32_t)chunk)
+            last = (int32_t)chunk;
+        if (first < last) {
+            const uint32_t v = (e->draw_values[PX_V] >> 16u) & e->uv_mask[1];
+            const uint64_t source_row = (uint64_t)e->pixel[0] + (uint64_t)v * e->src_stride;
+            const uint64_t dest_row = (uint64_t)e->pixel[4] + (uint64_t)(uint32_t)y * e->dst_stride;
+            const int32_t start = forwards ? x + first : x - first;
+            if (e->risc->memory->wrap_local) {
+                if ((source_row | dest_row) & 1u)
+                    return false; /* A word may straddle the VRAM boundary. */
+            } else {
+                const unsigned right = (unsigned)(forwards ? x + last : start + 1);
+                const uint64_t source_end = source_row + ((uint64_t)e->uv_mask[0] + 1u) * 2u;
+                const uint64_t dest_end = dest_row + (uint64_t)right * 2u;
+                const uint64_t limit = rdv565_vram_limit(e);
+                if (source_end > limit || dest_end > limit)
+                    return false;
+            }
+            rdv_software_pixel_span_copy565(
+                e, (uint32_t)source_row, (uint32_t)dest_row + (uint32_t)start * 2u,
+                forwards ? 2u : 0xfffffffeu,
+                e->draw_values[PX_U] + (uint32_t)first * du, du, (unsigned)(last - first));
+        }
+    }
+
+    e->draw_values[PX_X] += dx * chunk;
+    e->draw_values[PX_U] += du * chunk;
+    e->position += chunk;
+    e->draw_remaining -= chunk;
+    if (!e->draw_remaining)
+        finish_draw(e);
+    return true;
+}
+
 rdv_result rdv_software_draw_burst(rdv_software_graphics *e, unsigned max_pixels) {
+    if (try_rdraw1_copy565(e, max_pixels))
+        return RDV_OK;
     /* Fast span path for parallel 2D solid fills and direct BitBlts (Win95 GDI /
      * vQuake console & HUD) with pre-clipped scissor bounds and bulk 64-bit / memmove loops. */
     if (e->parallel && e->draw_remaining && !e->all_scissored && !e->pat_en && !e->zmode &&
@@ -1195,7 +1283,7 @@ rdv_result rdv_software_draw_burst(rdv_software_graphics *e, unsigned max_pixels
         (e->draw_writes_z || !e->z_overflow) && e->draw_delta[PX_Y] == 0u &&
         (e->draw_delta[PX_X] == 65536u || e->draw_delta[PX_X] == 0xffff0000u) &&
         (e->src_func == 0u || e->src_fmt <= 6u || (e->src_fmt >= 8u && e->src_fmt <= 10u) ||
-         e->src_fmt == 12u)) {
+         e->src_fmt == 12u) && rdv_span_texture_bounded(e)) {
         const bool persp_table_ok =
             !e->persp_en ||
             ((e->active_perspective_profile == RDV_PERSPECTIVE_PATENT_CANDIDATE ||
@@ -1362,16 +1450,7 @@ rdv_result rdv_software_graphics_fast_step(rdv_software_graphics *e, uint8_t opc
     return RDV_OK;
 }
 
-rdv_result rdv_software_graphics_fast_draw(rdv_software_graphics *e, const rdv_graphics_packet *p,
-                                           unsigned *pixels_out) {
-    uint64_t tok = 0u;
-    if (pixels_out)
-        *pixels_out = 0u;
-    if (!e || !e->risc || !p || e->active)
-        return RDV_ERR_CONFIG;
-    rdv_result rc = rdv_software_draw_submit(e, p, &tok);
-    if (rc != RDV_OK)
-        return rc;
+static inline void latch_draw_perspective(rdv_software_graphics *e) {
     if (e->perspective_profile == RDV_PERSPECTIVE_PATENT_CANDIDATE && e->risc->seed_rom &&
         e->risc->seed_rom_count == RDV_SEED_ROM_WORDS &&
         e->risc->seed_origin != RDV_SEED_PATENT_CANDIDATE)
@@ -1380,6 +1459,98 @@ rdv_result rdv_software_graphics_fast_draw(rdv_software_graphics *e, const rdv_g
     e->active_seed_rom = e->risc->seed_rom;
     e->active_seed_rom_count = e->risc->seed_rom_count;
     e->active_seed_origin = e->risc->seed_origin;
+}
+
+/* DrawCtl 4 supplies X/U. The previous accepted draw is the render-state
+ * guard, while Y, V, operands and masks come from the live V2200 shadows.
+ * This fixed-layout kernel is compiled with the host C compiler. */
+static bool try_draw1_copy565(rdv_software_graphics *e, const rdv_graphics_packet *p) {
+    if (!e->native_point_copy || e->dst_fmt != 4u || p->opcode != 0xf0u ||
+        p->kind != RDV_IC_DRAW || p->drawctl != 4u || p->parameter_pairs != 1u || p->repeated ||
+        !e->pixel_state || !e->pixel_state->permissive_hardware || e->next_token == UINT64_MAX ||
+        !reuse_scalar_modes(e, p))
+        return false;
+
+    const unsigned count = p->count & 65535u;
+    const unsigned fixed_fields = (1u << PX_Y) | (1u << PX_V);
+    if (!count || count >= 32768u || (e->pixel[1] & 0x400u) ||
+        (e->shadow_valid & fixed_fields) != fixed_fields || !(e->uv_mask_valid & 2u) ||
+        !(e->pixel_state->known_bits[1] & 0x400u) ||
+        (e->pixel_state->known_bits[2] & 2047u) != 2047u)
+        return false;
+
+    const uint32_t start_x = p->operands[1][0], start_u = p->operands[1][1];
+    const uint32_t u_mask = e->pixel[2] & 2047u;
+    const int32_t x = fixed_floor_s32(start_x), y = fixed_floor_s32(e->shadow[PX_Y]);
+    const bool visible = x >= e->scissor_x0 && x < e->scissor_x1 && y >= e->scissor_y0 &&
+                         y < e->scissor_y1 && !e->z_overflow;
+    uint32_t src = 0u, dst = 0u;
+    if (visible) {
+        const uint32_t u = (start_u >> 16u) & u_mask;
+        const uint32_t v = (e->shadow[PX_V] >> 16u) & e->uv_mask[1];
+        uint64_t source = (uint64_t)e->pixel[0] + (uint64_t)v * e->src_stride + u * 2u;
+        uint64_t dest = (uint64_t)e->pixel[4] + (uint64_t)(uint32_t)y * e->dst_stride +
+                        (uint64_t)(uint32_t)x * 2u;
+        if (e->risc->memory->wrap_local) {
+            source &= e->local_mask;
+            dest &= e->local_mask;
+        }
+        const uint64_t limit = rdv565_vram_limit(e);
+        if (source + 2u > limit || dest + 2u > limit)
+            return false;
+        src = (uint32_t)source;
+        dst = (uint32_t)dest;
+    }
+
+    begin_draw(e, p);
+    load_draw_shadows(e);
+    e->draw_values[PX_X] = start_x;
+    e->draw_values[PX_U] = start_u;
+    e->draw_delta[PX_X] = p->operands[2][0];
+    e->draw_delta[PX_U] = p->operands[2][1];
+    e->draw_fields[0] = PX_X;
+    e->draw_fields[1] = PX_U;
+    e->draw_iterates_color = false;
+    e->shadow_valid |= (1u << PX_X) | (1u << PX_U);
+    e->uv_mask[0] = u_mask;
+    e->uv_mask_valid |= 1u;
+    e->initial_count = count;
+    e->draw_remaining = 1u;
+    save_draw_origin(e);
+    e->active_token = ++e->next_token;
+    e->active = true;
+    latch_draw_perspective(e);
+
+    if (visible)
+        rdv_software_pixel_copy565(e, src, dst);
+
+    e->position = 1u;
+    e->draw_remaining = 0u;
+    e->draw_values[PX_X] += e->draw_delta[PX_X];
+    e->draw_values[PX_U] += e->draw_delta[PX_U];
+    /* The fixed X/U layout never resets X or writes Z. */
+    memcpy(e->shadow, e->draw_values, sizeof(e->shadow));
+    e->risc->graphics_count = count - 1u;
+    finish_command(e);
+    return true;
+}
+
+rdv_result rdv_software_graphics_fast_draw(rdv_software_graphics *e, const rdv_graphics_packet *p,
+                                           unsigned *pixels_out) {
+    uint64_t tok = 0u;
+    if (pixels_out)
+        *pixels_out = 0u;
+    if (!e || !e->risc || !p || e->active)
+        return RDV_ERR_CONFIG;
+    if (try_draw1_copy565(e, p)) {
+        if (pixels_out)
+            *pixels_out = 1u;
+        return RDV_OK;
+    }
+    rdv_result rc = rdv_software_draw_submit(e, p, &tok);
+    if (rc != RDV_OK)
+        return rc;
+    latch_draw_perspective(e);
 
     const unsigned total = e->draw_remaining;
     while (e->active) {

@@ -5,10 +5,11 @@
 #include "rdv2x/seed_rom.h"
 
 #include <condition_variable>
+#include <memory>
 #include <mutex>
 #include <thread>
 
-struct rdv_pixel_worker {
+struct rdv_pixel_lane {
     std::mutex lock;
     std::condition_variable ready;
     std::condition_variable complete;
@@ -16,19 +17,33 @@ struct rdv_pixel_worker {
     void *context = nullptr;
     unsigned begin = 0, end = 0;
     bool stopping = false;
-    uint64_t batches = 0; /* emulation thread only */
-    const uint32_t *const seed_table;
     std::thread thread;
 
-    explicit rdv_pixel_worker(const uint32_t *seeds) : seed_table(seeds), thread([this] { loop(); }) {}
+    rdv_pixel_lane() : thread([this] { loop(); }) {}
 
-    ~rdv_pixel_worker() {
+    ~rdv_pixel_lane() {
         {
             std::lock_guard<std::mutex> guard(lock);
             stopping = true;
         }
         ready.notify_one();
         thread.join();
+    }
+
+    void submit(rdv_pixel_work fn, void *arg, unsigned first, unsigned last) {
+        {
+            std::lock_guard<std::mutex> guard(lock);
+            work = fn;
+            context = arg;
+            begin = first;
+            end = last;
+        }
+        ready.notify_one();
+    }
+
+    void wait() {
+        std::unique_lock<std::mutex> guard(lock);
+        complete.wait(guard, [this] { return !work; });
     }
 
     void loop() {
@@ -42,6 +57,23 @@ struct rdv_pixel_worker {
             guard.lock();
             work = nullptr;
             complete.notify_one();
+        }
+    }
+};
+
+struct rdv_pixel_worker {
+    rdv_pixel_lane primary;
+    std::unique_ptr<rdv_pixel_lane> secondary;
+    const uint32_t *const seed_table;
+    uint64_t batches = 0; /* emulation thread only */
+
+    rdv_pixel_worker(const uint32_t *seeds, bool allow_secondary) : seed_table(seeds) {
+        if (allow_secondary && std::thread::hardware_concurrency() >= 4u) {
+            try {
+                secondary.reset(new rdv_pixel_lane);
+            } catch (...) {
+                /* Keep the primary helper if the second thread is unavailable. */
+            }
         }
     }
 };
@@ -61,10 +93,23 @@ rdv_pixel_worker *rdv_pixel_worker_create(const uint32_t *seeds, size_t count) {
         }
     }
     try {
-        return new rdv_pixel_worker(seeds);
+        return new rdv_pixel_worker(seeds, true);
     } catch (...) {
         return nullptr;
     }
+}
+
+rdv_pixel_worker *rdv_pixel_worker_create_single(void) {
+    try {
+        return new rdv_pixel_worker(nullptr, false);
+    } catch (...) {
+        return nullptr;
+    }
+}
+
+bool rdv_pixel_worker_single_idle(rdv_pixel_worker *worker) {
+    std::lock_guard<std::mutex> guard(worker->primary.lock);
+    return !worker->primary.work;
 }
 
 bool rdv_pixel_worker_seed_valid(const rdv_pixel_worker *worker, const uint32_t *seeds) {
@@ -75,19 +120,19 @@ void rdv_pixel_worker_destroy(rdv_pixel_worker *worker) {
     delete worker;
 }
 
-void rdv_pixel_worker_run(rdv_pixel_worker *worker, rdv_pixel_work work, void *context,
-                          unsigned split, unsigned rows) {
-    {
-        std::lock_guard<std::mutex> guard(worker->lock);
-        worker->work = work;
-        worker->context = context;
-        worker->begin = split;
-        worker->end = rows;
-    }
-    worker->ready.notify_one();
-    work(context, 0, split);
-    std::unique_lock<std::mutex> guard(worker->lock);
-    worker->complete.wait(guard, [worker] { return !worker->work; });
+unsigned rdv_pixel_worker_helpers(const rdv_pixel_worker *worker) {
+    return worker->secondary ? 2u : 1u;
+}
+
+void rdv_pixel_worker_submit(rdv_pixel_worker *worker, unsigned lane, rdv_pixel_work work,
+                             void *context, unsigned begin, unsigned end) {
+    (lane == 0u ? worker->primary : *worker->secondary).submit(work, context, begin, end);
+}
+
+void rdv_pixel_worker_wait(rdv_pixel_worker *worker, unsigned helpers) {
+    worker->primary.wait();
+    if (helpers == 2u)
+        worker->secondary->wait();
     ++worker->batches;
 }
 

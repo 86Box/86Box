@@ -229,7 +229,7 @@ static void bridge_pump_host_fifo(rdv_board_bus *b, vrd_cpu *c) {
         uint32_t word = rdv_dma_swap_word(head->value, head->offset >> 2u);
         c->in_fifo[(c->in_head + c->in_size) & 31u] = word;
         c->in_size++;
-        b->host_fifo_head = (b->host_fifo_head + 1u) % b->host_fifo_capacity;
+        b->host_fifo_head = (b->host_fifo_head + 1u) & (b->host_fifo_capacity - 1u);
         --b->host_fifo_count;
         ++b->host_fifo_drained;
     }
@@ -520,9 +520,9 @@ static uint32_t bridge_gfx_exec(void *user, vrd_cpu *c, uint32_t pc, uint32_t ra
 
         rdv_graphics_packet staged;
         rdv_graphics_packet *pkt = &staged;
-        /* Same-layout Draw1 packets can be refreshed in the inactive engine.
-         * The previous mode cache key must remain intact until submission. */
-        if (op == 0xf0u && g->scalar_modes_valid && g->packet.kind == RDV_IC_DRAW &&
+        /* Same-layout scalar draw packets can be refreshed in the inactive
+         * engine. Preserve the previous mode cache key until submission. */
+        if (g->scalar_modes_valid && g->packet.kind == RDV_IC_DRAW &&
             g->packet.opcode == op && g->packet.drawctl == c->drawctl &&
             g->next_token != UINT64_MAX && g->pixel_state && g->pixel_state->permissive_hardware)
             pkt = &g->packet;
@@ -552,12 +552,19 @@ static uint32_t bridge_gfx_exec(void *user, vrd_cpu *c, uint32_t pc, uint32_t ra
             }
         } else {
             for (unsigned bank = 0u; bank < 3u; ++bank) {
-                for (unsigned i = 0u; i < count; ++i) {
-                    const uint8_t vreg = (uint8_t)(bases[bank] + i);
-                    const uint8_t phys = vreg < 128u ? (uint8_t)vrd_cpu_phys_reg(c, vreg) : vreg;
-                    pkt->physical[bank][i] = phys;
-                    pkt->operands[bank][i] = (bank == 0u || vreg >= 64u) ? c->gpr[phys]
-                                                                      : jit_read_reg(c, vreg);
+                const uint8_t base = bases[bank];
+                if (base >= 64u) {
+                    /* Draw groups are aligned within one 16-word segment. */
+                    const uint8_t phys = base < 128u ? (uint8_t)vrd_cpu_phys_reg(c, base) : base;
+                    for (unsigned i = 0u; i < count; ++i)
+                        pkt->physical[bank][i] = phys + i;
+                    memcpy(pkt->operands[bank], &c->gpr[phys], count * sizeof(uint32_t));
+                } else {
+                    for (unsigned i = 0u; i < count; ++i) {
+                        const uint8_t reg = (uint8_t)(base + i);
+                        pkt->physical[bank][i] = reg;
+                        pkt->operands[bank][i] = bank == 0u ? c->gpr[reg] : jit_read_reg(c, reg);
+                    }
                 }
             }
         }
@@ -871,6 +878,23 @@ unsigned vrd_board_jit_min_fallback_insns(const rdv_board_bus *b, uint32_t pc) {
     return 1u;
 }
 
+/* Linearize only the live words, preserving order across different ring
+ * capacities on the interpreter and JIT sides of a slice. */
+static inline void copy_fifo_words(uint32_t *dst, const uint32_t *src, unsigned head,
+                                   unsigned size, unsigned capacity) {
+    if (!size)
+        return;
+    if (size == 1u) {
+        dst[0] = src[head];
+        return;
+    }
+    const unsigned contiguous = capacity - head;
+    const unsigned first = size < contiguous ? size : contiguous;
+    memcpy(dst, src + head, first * sizeof(*dst));
+    if (first < size)
+        memcpy(dst + first, src, (size - first) * sizeof(*dst));
+}
+
 static void sync_risc_to_cpu(const rdv_risc *r, vrd_cpu *c) {
     memcpy(&c->gpr[128], &r->gpr[128], 128u * sizeof(uint32_t));
     c->pc                = r->fetch_pc;
@@ -902,14 +926,12 @@ static void sync_risc_to_cpu(const rdv_risc *r, vrd_cpu *c) {
     c->in_head  = 0u;
     c->in_size  = r->input.size;
     c->in_limit = r->input.limit;
-    for (unsigned i = 0u; i < r->input.size; ++i)
-        c->in_fifo[i] = r->input.data[(r->input.head + i) % r->input.limit];
+    copy_fifo_words(c->in_fifo, r->input.data, r->input.head, r->input.size, r->input.limit);
 
     c->out_head  = 0u;
     c->out_size  = r->output.size;
     c->out_limit = r->output.limit;
-    for (unsigned i = 0u; i < r->output.size; ++i)
-        c->out_fifo[i] = r->output.data[(r->output.head + i) % r->output.limit];
+    copy_fifo_words(c->out_fifo, r->output.data, r->output.head, r->output.size, r->output.limit);
 
     if (r->triangle_shadow_valid || c->triangle_shadow_valid) {
         memcpy(c->triangle_shadow, r->triangle_shadow, sizeof(c->triangle_shadow));
@@ -937,15 +959,13 @@ static void sync_cpu_to_risc(const vrd_cpu *c, rdv_risc *r) {
 
     r->input.head = 0u;
     r->input.size = (uint8_t)c->in_size;
-    r->input.tail = (uint8_t)(c->in_size % r->input.limit);
-    for (unsigned i = 0u; i < c->in_size; ++i)
-        r->input.data[i] = c->in_fifo[(c->in_head + i) & 31u];
+    r->input.tail = c->in_size == r->input.limit ? 0u : r->input.size;
+    copy_fifo_words(r->input.data, c->in_fifo, c->in_head, c->in_size, RDV_INPUT_FIFO_DEPTH);
 
     r->output.head = 0u;
     r->output.size = (uint8_t)c->out_size;
-    r->output.tail = (uint8_t)(c->out_size % r->output.limit);
-    for (unsigned i = 0u; i < c->out_size; ++i)
-        r->output.data[i] = c->out_fifo[(c->out_head + i) & 7u];
+    r->output.tail = c->out_size == r->output.limit ? 0u : r->output.size;
+    copy_fifo_words(r->output.data, c->out_fifo, c->out_head, c->out_size, RDV_OUTPUT_FIFO_DEPTH);
 
     if (c->triangle_shadow_valid || r->triangle_shadow_valid) {
         memcpy(r->triangle_shadow, c->triangle_shadow, sizeof(r->triangle_shadow));

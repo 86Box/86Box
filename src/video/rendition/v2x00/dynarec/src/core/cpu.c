@@ -80,15 +80,6 @@ bool vrd_cpu_fifo_pop_out(vrd_cpu *c, uint32_t *word) {
     return true;
 }
 
-uint32_t vrd_cpu_phys_reg(const vrd_cpu *c, uint8_t reg) {
-    if (reg >= 64u && reg <= 127u) {
-        unsigned segment = (reg >> 4u) & 3u;
-        unsigned offset  = (c->seg >> (segment * 4u)) & 7u;
-        return 128u + (offset << 4u) + (reg & 15u);
-    }
-    return reg;
-}
-
 uint32_t vrd_helper_read_special(vrd_cpu *c, uint32_t reg) {
     switch (reg) {
     case 34u: return c->seed;

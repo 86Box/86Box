@@ -1012,6 +1012,21 @@ static void test_spec_mmio_context_and_interrupts(void) {
         assert(rdv_memory_read(&b->device.mem, 0xffe00800u + indices[i] * 8u, 4u, &v) == RDV_OK &&
                v == expected[i]);
     }
+    const struct { uint8_t index; uint32_t mask; } pixel_fields[] = {
+        {RDV_PIXEL_SRC_MODE, 0x0003feffu}, {RDV_PIXEL_SRC_MASK, 0x07ff07ffu},
+        {RDV_PIXEL_STRIDE, 0x00777777u}, {RDV_PIXEL_DST_MODE, 0x03fd7fffu},
+        {RDV_PIXEL_PAT_MODE, 0x0003001fu}, {RDV_PIXEL_DITHER_OFFSET, 0x00000033u},
+        {RDV_PIXEL_PICK, 0x00030000u}, {RDV_PIXEL_SPEC_COLOR, 0x00ffffffu},
+        {RDV_PIXEL_SCISSOR_X, 0x0fff0fffu}, {RDV_PIXEL_TEX4_PALETTE_FIRST, UINT32_MAX},
+    };
+    for (unsigned i = 0u; i < sizeof(pixel_fields) / sizeof(pixel_fields[0]); ++i) {
+        const uint8_t index = pixel_fields[i].index;
+        assert(rdv_pixel_registers_write(&b->pixel_state, index, UINT32_MAX) == RDV_OK);
+        assert(rdv_board_native_write(b, 0x60u, 1u, index) == RDV_OK);
+        assert(rdv_board_native_read(b, 0x64u, 4u, &v) == RDV_OK && v == pixel_fields[i].mask);
+        assert(rdv_memory_read(&b->device.mem, 0xffe00800u + index * 8u, 4u, &v) == RDV_OK &&
+               v == pixel_fields[i].mask);
+    }
     assert(rdv_board_native_write(b, 0x60u, 1u, 131u) == RDV_OK);
     assert(rdv_board_native_read(b, 0x64u, 4u, &v) == RDV_OK && v == 0x1234u);
     assert(rdv_memory_read(&b->device.mem, 0xffe00800u + 132u * 8u, 4u, &v) == RDV_OK &&

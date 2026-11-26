@@ -376,21 +376,21 @@ static rdv_result triangle_burst(rdv_software_graphics *e, const uint32_t *t, bo
          e->active_seed_rom && e->active_seed_rom_count == RDV_SEED_ROM_WORDS);
     /* Coalesced notifications can't report which individual pixels passed Z. */
     const bool use_span_fast =
-        clip_scissor && !swap && !e->parallel && !e->pat_en && !e->yuv_en && !e->spec_en &&
+        clip_scissor && !swap && !e->parallel && !e->pat_en && !e->yuv_en &&
         !e->chroma_en && e->rop_mode == 12u && e->pixel[7] == UINT32_MAX &&
         e->local_pow2 && e->pixel_state && e->pixel_state->permissive_hardware && e->zmode != 7u &&
         !e->risc->memory->write_watch &&
         (e->src_func == 0u || e->src_fmt <= 6u || (e->src_fmt >= 8u && e->src_fmt <= 10u) ||
          e->src_fmt == 12u) &&
-        persp_table_ok;
-    const bool flat_constant = use_span_fast && !(drawctl & 0xff0u) && !e->src_func &&
+        persp_table_ok && rdv_span_texture_bounded(e);
+    const bool flat_constant = use_span_fast && !(drawctl & 0xff0u) && !e->src_func && !e->spec_en &&
                                !e->dither_en && !e->zmode && !e->zwrite && !e->fog_en &&
                                !e->alpha_test_en && !e->blend_en && !e->z_scissor_en;
     unsigned emitted = 0u;
     bool wrote_any = false;
     rdv_result rc;
 #ifdef RDV2X_THREADED_PIXELS
-    const bool batch_pixels = batch && batch->worker && use_span_fast && !iter_f &&
+    const bool batch_pixels = batch && batch->worker && use_span_fast && (!iter_f || e->fog_en) &&
                               rdv_pixel_batch_prepare(e, batch, decreasing, max_pixels);
 #else
     (void)batch;
@@ -448,6 +448,8 @@ static rdv_result triangle_burst(rdv_software_graphics *e, const uint32_t *t, bo
                 e->draw_values[RDV_TRI_G] = (uint32_t)e->tri_cval[2];
                 e->draw_values[RDV_TRI_B] = (uint32_t)e->tri_cval[3];
                 e->draw_values[RDV_TRI_F] = (uint32_t)e->tri_cval[4];
+                for (unsigned i = 0u; i < 3u; ++i)
+                    e->draw_values[RDV_TRI_RS + i] = (uint32_t)e->tri_cval[5u + i];
                 sync_triangle_shadow(e);
                 emitted += chunk;
                 if (e->tri_x == e->tri_end_x) {
@@ -483,6 +485,10 @@ static rdv_result triangle_burst(rdv_software_graphics *e, const uint32_t *t, bo
             sa.dcg = e->tri_cstep[2];
             sa.dcb = e->tri_cstep[3];
             sa.dcf = e->tri_cstep[4];
+            if (e->spec_en && iter_s) {
+                memcpy(sa.specular, e->tri_cval + 5u, sizeof(sa.specular));
+                memcpy(sa.specular_step, e->tri_cstep + 5u, sizeof(sa.specular_step));
+            }
 #ifdef RDV2X_THREADED_PIXELS
             if (batch_pixels) {
                 rdv_pixel_batch_add(e, batch, &sa);
@@ -517,6 +523,11 @@ static rdv_result triangle_burst(rdv_software_graphics *e, const uint32_t *t, bo
                 e->draw_values[RDV_TRI_G] = (uint32_t)(iter_d ? sa.cg - sa.dcg : sa.cg);
                 e->draw_values[RDV_TRI_B] = (uint32_t)(iter_d ? sa.cb - sa.dcb : sa.cb);
                 e->draw_values[RDV_TRI_F] = (uint32_t)(iter_f ? sa.cf - sa.dcf : sa.cf);
+                for (unsigned i = 0u; i < 3u; ++i) {
+                    const int64_t step = iter_s ? e->tri_cstep[5u + i] : 0;
+                    e->tri_cval[5u + i] += step * (int64_t)chunk;
+                    e->draw_values[RDV_TRI_RS + i] = (uint32_t)(e->tri_cval[5u + i] - step);
+                }
                 sync_triangle_shadow(e);
             }
             if (e->tri_x == e->tri_end_x) {
@@ -1000,7 +1011,7 @@ rdv_result rdv_software_fast_triangle_timed_threaded(rdv_software_graphics *e,
                                                      struct rdv_pixel_worker *worker) {
     rdv_pixel_batch batch;
     batch.worker = worker;
-    batch.rows = batch.pixels = 0u;
+    batch.rows = batch.pixels = batch.staging = batch.job.rows = 0u;
     return fast_triangle_timed(e, p, pixels_out, start, elapsed, &batch);
 }
 #endif
