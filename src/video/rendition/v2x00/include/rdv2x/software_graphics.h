@@ -67,6 +67,7 @@ typedef struct rdv_software_graphics {
     bool pat_en, zwrite, blend_en, fog_en, alpha_test_en, dither_en, yuv_en, spec_en, persp_en;
     bool chroma_en, src_filter, u_clamp, v_clamp, swap_uv, src_bgr, dst_bgr, src_nopad, dst_nopad;
     bool z_scissor_en, draw_writes_z, dst_rd_disable, z_overflow;
+    uint32_t tri_base_color;
     /* Incremental scanline accumulators for V2000 Triangle Engine (exact DDA). */
     uint32_t tri_val[4], tri_step[4];
     int64_t tri_cval[8], tri_cstep[8];

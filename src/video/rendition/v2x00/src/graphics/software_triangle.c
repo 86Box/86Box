@@ -60,7 +60,7 @@ static uint32_t assemble_color(rdv_software_graphics *e, const uint32_t *t, int6
     const uint32_t drawctl = e->packet.drawctl;
     const int64_t erows = use_edge_grad ? rows : 0;
     const int64_t epixels = use_span_grad ? pixels : 0;
-    uint32_t color = rdv_software_foreground(e, e->pixel[19]);
+    uint32_t color = e->tri_base_color;
     int64_t value[4];
     unsigned i;
 
@@ -334,7 +334,7 @@ static rdv_result triangle_burst(rdv_software_graphics *e, const uint32_t *t, bo
     const bool iter_a = (drawctl & 0x200u) != 0u;
     const bool iter_s = (drawctl & 0x400u) != 0u;
     const bool iter_f = (drawctl & 0x800u) != 0u;
-    const uint32_t base_color = rdv_software_foreground(e, e->pixel[19]);
+    const uint32_t base_color = e->tri_base_color;
     const int32_t x_step = backwards ? -1 : 1;
     const bool clip_scissor = max_pixels > 1u;
     const bool persp_table_ok =

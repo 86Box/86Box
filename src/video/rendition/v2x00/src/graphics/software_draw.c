@@ -684,6 +684,7 @@ static rdv_result submit_draw(rdv_software_graphics *dst, const rdv_graphics_pac
             dst->initial_u = dst->draw_values[PX_U];
             dst->initial_v = dst->draw_values[PX_V];
         } else {
+            static const unsigned color_shifts[] = {16u, 24u, 8u, 0u};
             uint32_t dx = p->triangle_registers[32];
             unsigned primitive = (dx >> 1u) & 7u;
             bool edge_walk = primitive == 0u || primitive == 1u || primitive == 5u;
@@ -694,6 +695,18 @@ static rdv_result submit_draw(rdv_software_graphics *dst, const rdv_graphics_pac
                 return RDV_ERR_CONFIG;
             if (!in_place && ((p->drawctl & ~0x5ffbu) || (dx & ~0x8000002fu)))
                 return RDV_ERR_UNIMPLEMENTED;
+            /* Rev B §2.10: the triangle setup can write R, A, G and B
+             * directly to their shadow registers even with iteration off. */
+            dst->tri_base_color = rdv_software_foreground(dst, dst->pixel[19]);
+            if (p->triangle_shadow_tracked && (p->triangle_shadow_valid & 0xf0u)) {
+                for (unsigned channel = 0; channel < 4u; ++channel) {
+                    unsigned reg = 4u + channel;
+                    unsigned shift = color_shifts[channel];
+                    if (p->triangle_shadow_valid & (UINT64_C(1) << reg))
+                        dst->tri_base_color = (dst->tri_base_color & ~(255u << shift)) |
+                                              (component(p->triangle_registers[reg]) << shift);
+                }
+            }
             if (primitive == 4u || primitive > 5u) {
                 if (!in_place)
                     return RDV_ERR_UNIMPLEMENTED;

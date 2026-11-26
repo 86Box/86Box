@@ -396,6 +396,29 @@ static void triangles(void) {
         for (x = 0; x < 6; ++x)
             assert(at(x, y) == (y >= 2 && y < 4 && x >= 2 && x < 5 ? 0xff123456u : 0));
 }
+static void triangle_flat_shadow_color(void) {
+    for (unsigned fast = 0; fast <= 1; ++fast) {
+        for (unsigned aaedge = 0; aaedge <= 1; ++aaedge) {
+            setup(12);
+            px.permissive_hardware = fast != 0;
+            rdv_graphics_packet p = tri();
+            p.triangle_registers[32] = aaedge ? 5u << 1 : 0u;
+            p.triangle_shadow_tracked = 1;
+            p.triangle_shadow_valid = UINT64_C(0x70); /* R, A, G, but no B write. */
+            p.triangle_registers[4] = 0;
+            p.triangle_registers[5] = 0x80u << 16;
+            p.triangle_registers[6] = 0xb5u << 16;
+            p.triangle_registers[7] = 0xffu << 16;
+            p.triangle_registers[38] = 0xffu << 16; /* Ignore dG/dy with IterD clear. */
+            if (fast)
+                assert(rdv_software_graphics_fast_triangle(&e, &p, NULL) == RDV_OK);
+            else
+                run(&p);
+            assert(at(1, 2) == 0x8000b556u);
+        }
+    }
+}
+
 static void live_triangle_clock_budget(void) {
     for (unsigned blend = 0; blend <= 1; ++blend) {
         setup(12);
@@ -1631,8 +1654,11 @@ static void raw_triangle_discard_add(void) {
     r.strict_hazards = false;
     r.drawctl = 11u;
     p = tri();
-    for (unsigned i = 0u; i < 48u; ++i)
-        assert(rdv_risc_write_reg(&r, (uint8_t)(128u + i), p.triangle_registers[i]) == RDV_OK);
+    for (unsigned i = 0u; i < 48u; ++i) {
+        /* Leave the R/A/G/B start values at the foreground color set by setup(). */
+        if (i < 4u || i > 7u)
+            assert(rdv_risc_write_reg(&r, (uint8_t)(128u + i), p.triangle_registers[i]) == RDV_OK);
+    }
     /* The real monochrome icon routine launches TRI without an auxiliary
      * vector update. Writes to the constant pair are discarded normally. */
     emit(0u, 0xfe000000u);
@@ -1671,6 +1697,7 @@ static void spec_conformance_regressions(void) {
         /* Two 16-pixel spans (rows 0 and 1) via TRI span primitive (dX = 4). */
         r.gpr[128] = 0u;
         r.gpr[129] = 0u;
+        r.gpr[132] = 255u << 16u; /* Constant red in the triangle start registers. */
         r.gpr[144] = 16u << 16u;
         r.gpr[160] = 4u; /* span */
         r.gpr[192] = 0xf0f00000u;
@@ -2585,6 +2612,7 @@ int main(void) {
     rops_masks_patterns();
     parallel();
     triangles();
+    triangle_flat_shadow_color();
     live_triangle_clock_budget();
     timed_triangles_and_fills();
     fast_triangle_constant_destination();
