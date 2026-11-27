@@ -2251,6 +2251,7 @@ static void rdv86_force_redraw(void *opaque) {
     d->vga.svga.fullchange = d->vga.svga.monitor->mon_changeframecount;
 }
 static const device_config_t rdv86_v2200_config[] = {
+    {.name = "", .description = "Graphics card and timing", .type = CONFIG_GROUP},
     {.name = "memory",
      .description = "Memory size",
      .type = CONFIG_SELECTION,
@@ -2272,13 +2273,14 @@ static const device_config_t rdv86_v2200_config[] = {
      .description = "Model native RISC cache timing",
      .type = CONFIG_BINARY,
      .default_int = 1},
+    {.name = "", .description = "Video input", .type = CONFIG_GROUP},
     {.name = "vin_vpx",
      .description = "Enable VPX 3225D video pixel decoder",
      .type = CONFIG_BINARY,
      .default_int = 0},
 #ifdef RDV2X_HOST_VIDEO
     {.name = "vin_source_mode",
-     .description = "Video input source",
+     .description = "Source",
      .type = CONFIG_SELECTION,
      .default_int = 0,
      .selection = {{.description = "Disabled", .value = 0},
@@ -2286,13 +2288,13 @@ static const device_config_t rdv86_v2200_config[] = {
                    {.description = "Network stream", .value = 2},
                    {.description = ""}}},
     {.name = "vin_file",
-     .description = "Video input file",
+     .description = "Media file",
      .type = CONFIG_FNAME,
      .default_string = "",
      .file_filter = "Media files (*.mp4 *.mkv *.avi *.mov *.webm *.mpg *.mpeg *.m4v *.wmv *.ts "
                     "*.gif *.png *.jpg *.jpeg *.bmp *.webp *.tif *.tiff)"},
     {.name = "vin_url",
-     .description = "Video input stream URL",
+     .description = "Stream URL",
      .type = CONFIG_STRING,
      .default_string = ""},
     {.name = "vin_ffmpeg",
@@ -2305,15 +2307,16 @@ static const device_config_t rdv86_v2200_config[] = {
      .file_filter = "All files (*)"},
 #    endif
     {.name = "vin_standard",
-     .description = "Video input field rate",
+     .description = "Field rate",
      .type = CONFIG_SELECTION,
      .default_int = 0,
      .selection = {{.description = "NTSC (59.94 fields/s)", .value = 0},
                    {.description = "PAL (50 fields/s)", .value = 1},
                    {.description = ""}}},
 #endif
+    {.name = "", .description = "Experimental rendering", .type = CONFIG_GROUP},
     {.name = "experimental_math_perspective",
-     .description = "Experimental mathematical perspective correction (not hardware-exact)",
+     .description = "Mathematical perspective correction",
      .type = CONFIG_BINARY,
      .default_int = 0},
 #ifdef RDV2X_DEBUG_MENU

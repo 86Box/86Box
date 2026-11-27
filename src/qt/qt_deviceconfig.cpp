@@ -24,6 +24,7 @@
 #include <QComboBox>
 #include <QPushButton>
 #include <QFormLayout>
+#include <QGroupBox>
 #include <QSpinBox>
 #include <QCheckBox>
 #include <QFrame>
@@ -31,9 +32,12 @@
 #include <QLabel>
 #include <QDir>
 #include <QRegularExpression>
+#include <QScreen>
+#include <QScrollArea>
 #include <QSettings>
 #include <QSet>
 #include <QStandardItemModel>
+#include <QStyle>
 #include <QCollator>
 
 extern "C" {
@@ -211,7 +215,7 @@ DeviceConfig::GreyOutTakenEisaSlots(QComboBox *cbox, int instance)
     }
 }
 
-void
+bool
 DeviceConfig::ProcessConfig(void *dc, const void *c, const bool is_dep)
 {
     auto         *device_context = static_cast<device_context_t *>(dc);
@@ -221,11 +225,12 @@ DeviceConfig::ProcessConfig(void *dc, const void *c, const bool is_dep)
     int           bios           = -1;
     int           p;
     int           q;
+    auto         *formLayout = ui->formLayout;
 
     if (config == NULL)
-        return;
+        return false;
 
-    while (config->type != CONFIG_END) {
+    for (; config->type != CONFIG_END; ++config) {
         const int config_type = config->type & CONFIG_TYPE_MASK;
 
         /* Ignore options of the wrong class. */
@@ -235,6 +240,14 @@ DeviceConfig::ProcessConfig(void *dc, const void *c, const bool is_dep)
         /* If this is a BIOS-dependent option and it's BIOS, ignore it. */
         if (!!(config->type & CONFIG_DEP) && (config_type == CONFIG_BIOS))
             continue;
+
+        if (config_type == CONFIG_GROUP) {
+            auto *group = new QGroupBox(tr(config->description));
+            formLayout = new QFormLayout(group);
+            formLayout->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+            ui->formLayout->addRow(group);
+            continue;
+        }
 
         const int config_major_type = (config_type >> CONFIG_SHIFT) << CONFIG_SHIFT;
 
@@ -272,7 +285,12 @@ DeviceConfig::ProcessConfig(void *dc, const void *c, const bool is_dep)
                     auto *cbox = new QCheckBox();
                     cbox->setObjectName(config->name);
                     cbox->setChecked(value > 0);
-                    this->ui->formLayout->addRow(tr(config->description).append(colon), cbox);
+                    if (formLayout == ui->formLayout) {
+                        formLayout->addRow(tr(config->description).append(colon), cbox);
+                    } else {
+                        cbox->setText(tr(config->description));
+                        formLayout->addRow(cbox);
+                    }
                     break;
                 }
 #ifdef USE_RTMIDI
@@ -291,7 +309,7 @@ DeviceConfig::ProcessConfig(void *dc, const void *c, const bool is_dep)
                         if (i == value)
                             currentIndex = i;
                     }
-                    this->ui->formLayout->addRow(tr(config->description).append(colon), cbox);
+                    formLayout->addRow(tr(config->description).append(colon), cbox);
                     cbox->setCurrentIndex(currentIndex);
                     break;
                 }
@@ -310,7 +328,7 @@ DeviceConfig::ProcessConfig(void *dc, const void *c, const bool is_dep)
                         if (i == value)
                             currentIndex = i;
                     }
-                    this->ui->formLayout->addRow(tr(config->description).append(colon), cbox);
+                    formLayout->addRow(tr(config->description).append(colon), cbox);
                     cbox->setCurrentIndex(currentIndex);
                     break;
                 }
@@ -336,7 +354,7 @@ DeviceConfig::ProcessConfig(void *dc, const void *c, const bool is_dep)
 
                         rows++;
                     }
-                    this->ui->formLayout->addRow(tr(config->description).append(colon), cbox);
+                    formLayout->addRow(tr(config->description).append(colon), cbox);
                     cbox->setCurrentIndex(currentIndex);
                     if (rows < 2)
                         cbox->setEnabled(false);
@@ -400,7 +418,7 @@ DeviceConfig::ProcessConfig(void *dc, const void *c, const bool is_dep)
                     bios = currentIndex;
                     cbox->setCurrentIndex(currentIndex);
                     if (rows > 0) {
-                        this->ui->formLayout->addRow(tr(config->description).append(colon), cbox);
+                        formLayout->addRow(tr(config->description).append(colon), cbox);
                         cbox->setEnabled(rows > 1);
                     } else {
                         delete cbox;
@@ -420,7 +438,7 @@ DeviceConfig::ProcessConfig(void *dc, const void *c, const bool is_dep)
                     if (config->spinner.step > 0)
                         spinBox->setSingleStep(config->spinner.step);
                     spinBox->setValue(value);
-                    this->ui->formLayout->addRow(tr(config->description).append(colon), spinBox);
+                    formLayout->addRow(tr(config->description).append(colon), spinBox);
                     break;
                 }
             case CONFIG_FNAME:
@@ -441,7 +459,11 @@ DeviceConfig::ProcessConfig(void *dc, const void *c, const bool is_dep)
                         nameFilters.prepend(tr(match.captured(1).toUtf8().constData()) + util::DlgFilter(extensions));
                     }
                     fileField->setFilter(nameFilters);
-                    this->ui->formLayout->addRow(tr(config->description).append(colon), fileField);
+                    if (formLayout != ui->formLayout) {
+                        fileField->setMinimumWidth(fileField->minimumSizeHint().width());
+                        fileField->setMaximumWidth(QWIDGETSIZE_MAX);
+                    }
+                    formLayout->addRow(tr(config->description).append(colon), fileField);
                     break;
                 }
             case CONFIG_STRING:
@@ -452,7 +474,7 @@ DeviceConfig::ProcessConfig(void *dc, const void *c, const bool is_dep)
                     lineEdit->setText(selected);
                     lineEdit->setSizePolicy(QSizePolicy::MinimumExpanding, QSizePolicy::Preferred);
                     lineEdit->setMinimumWidth(150);
-                    this->ui->formLayout->addRow(tr(config->description).append(colon), lineEdit);
+                    formLayout->addRow(tr(config->description).append(colon), lineEdit);
                     break;
                 }
             case CONFIG_STRHEX:
@@ -464,7 +486,7 @@ DeviceConfig::ProcessConfig(void *dc, const void *c, const bool is_dep)
                     lineEdit->setInputMask("HHHH;0");
                     lineEdit->setText(selected.toUpper());
                     lineEdit->setSizePolicy(QSizePolicy::MinimumExpanding, QSizePolicy::Preferred);
-                    this->ui->formLayout->addRow(tr(config->description).append(colon), lineEdit);
+                    formLayout->addRow(tr(config->description).append(colon), lineEdit);
                     break;
                 }
             case CONFIG_SERPORT:
@@ -490,7 +512,7 @@ DeviceConfig::ProcessConfig(void *dc, const void *c, const bool is_dep)
                             currentIndex = row;
                     }
 
-                    this->ui->formLayout->addRow(tr(config->description).append(colon), cbox);
+                    formLayout->addRow(tr(config->description).append(colon), cbox);
                     cbox->setCurrentIndex(currentIndex);
                     break;
                 }
@@ -504,7 +526,7 @@ DeviceConfig::ProcessConfig(void *dc, const void *c, const bool is_dep)
                     lineEdit->setText(selected.toUpper());
                     lineEdit->setInputMask("99999999HHHH;0");
                     lineEdit->setSizePolicy(QSizePolicy::MinimumExpanding, QSizePolicy::Preferred);
-                    this->ui->formLayout->addRow(tr(config->description).append(colon), lineEdit);
+                    formLayout->addRow(tr(config->description).append(colon), lineEdit);
                     break;
                 }
             case CONFIG_MAC:
@@ -547,11 +569,10 @@ DeviceConfig::ProcessConfig(void *dc, const void *c, const bool is_dep)
                     });
                     hboxLayout->addWidget(lineEdit);
                     hboxLayout->addWidget(generateButton);
-                    this->ui->formLayout->addRow(tr(config->description).append(colon), hboxLayout);
+                    formLayout->addRow(tr(config->description).append(colon), hboxLayout);
                     break;
                 }
         }
-        ++config;
     }
 
     if ((cbox_bios != nullptr) && (cfg_bios != nullptr) && (bios != -1) &&
@@ -560,6 +581,7 @@ DeviceConfig::ProcessConfig(void *dc, const void *c, const bool is_dep)
         connect(cbox_bios, QOverload<int>::of(&QComboBox::currentIndexChanged), this, &DeviceConfig::on_comboIndexChanged);
 
     on_comboIndexChanged(bios);
+    return formLayout != ui->formLayout;
 }
 
 int
@@ -592,24 +614,44 @@ DeviceConfig::ConfigureDevice(const _device_ *device, int instance, Settings *se
     device_context_t device_context;
     device_set_context(&device_context, device, instance);
 
-    const auto device_label = new QLabel(DeviceName(device, device->internal_name, -1));
-    device_label->setAlignment(Qt::AlignCenter);
-    dc.ui->formLayout->addRow(device_label);
-    const auto line = new QFrame;
-    line->setFrameShape(QFrame::HLine);
-    line->setFrameShadow(QFrame::Sunken);
-    dc.ui->formLayout->addRow(line);
     const _device_config_ *config = device->config;
 
-    dc.ProcessConfig(&device_context, config, false);
+    if (dc.ProcessConfig(&device_context, config, false)) {
+        const QSize preferredSize = dc.sizeHint();
+        auto *contents = new QWidget;
+        dc.ui->verticalLayout->removeItem(dc.ui->formLayout);
+        contents->setLayout(dc.ui->formLayout);
+        dc.ui->formLayout->setContentsMargins(0, 0, 0, 0);
 
-    dc.setFixedSize(dc.minimumSizeHint());
+        auto *scroll = new QScrollArea;
+        scroll->setFrameShape(QFrame::NoFrame);
+        scroll->setWidgetResizable(true);
+        scroll->setWidget(contents);
+        dc.ui->verticalLayout->insertWidget(0, scroll);
+
+        const int border = 2 * dc.style()->pixelMetric(QStyle::PM_DefaultFrameWidth, nullptr, &dc);
+        const int caption = dc.style()->pixelMetric(QStyle::PM_TitleBarHeight, nullptr, &dc);
+        const QSize workArea = util::screenOfWidget(&dc)->availableGeometry().size();
+        dc.resize(preferredSize.boundedTo(workArea - QSize(border, border + caption)));
+    } else {
+        const auto device_label = new QLabel(DeviceName(device, device->internal_name, -1));
+        device_label->setAlignment(Qt::AlignCenter);
+        dc.ui->formLayout->insertRow(0, device_label);
+        const auto line = new QFrame;
+        line->setFrameShape(QFrame::HLine);
+        line->setFrameShadow(QFrame::Sunken);
+        dc.ui->formLayout->insertRow(1, line);
+        dc.setFixedSize(dc.minimumSizeHint());
+    }
 
     if (dc.exec() == QDialog::Accepted) {
         if (config == NULL)
             return 0;
 
         for (config = device->config; config->type != CONFIG_END; ++config) {
+            if ((config->type & CONFIG_TYPE_MASK) == CONFIG_GROUP)
+                continue;
+
             // These settings are committed by the parent dialog.
             if (stagedConfig) {
                 auto option = stagedConfig->find(QLatin1String(config->name));

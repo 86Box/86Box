@@ -34,7 +34,7 @@ private:
     int                machine_cfg_changed;
     QVariantMap       *stagedConfig = nullptr;
 
-    void               ProcessConfig(void *dc, const void *c, bool is_dep);
+    bool               ProcessConfig(void *dc, const void *c, bool is_dep);
     void               GreyOutTakenEisaSlots(class QComboBox *cbox, int instance);
 
 private slots:
