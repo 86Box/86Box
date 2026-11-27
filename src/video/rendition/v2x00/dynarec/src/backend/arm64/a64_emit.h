@@ -94,6 +94,10 @@ static inline void a64_sub_rrr32(a64_buf *b, int rd, int rn, int rm) {
     a64_emit(b, 0x4B000000u | ((uint32_t)(rm & 31) << 16u) | ((uint32_t)(rn & 31) << 5u) | (uint32_t)(rd & 31));
 }
 
+static inline void a64_sub_rrr64(a64_buf *b, int rd, int rn, int rm) {
+    a64_emit(b, 0xCB000000u | ((uint32_t)(rm & 31) << 16u) | ((uint32_t)(rn & 31) << 5u) | (uint32_t)(rd & 31));
+}
+
 static inline void a64_add_rri32(a64_buf *b, int rd, int rn, uint32_t imm12) {
     a64_emit(b, 0x11000000u | ((imm12 & 0xfffu) << 10u) | ((uint32_t)(rn & 31) << 5u) | (uint32_t)(rd & 31));
 }

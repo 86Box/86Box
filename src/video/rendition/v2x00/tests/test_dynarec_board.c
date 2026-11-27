@@ -2621,6 +2621,103 @@ static void test_x64_native_f2i(void) {
     puts("  [PASS] x86-64 native F2I matches all tested guest bit patterns.");
 }
 
+static void fixed_fetch_wait(void *user, vrd_cpu *cpu, uint32_t address, unsigned width,
+                             bool instruction) {
+    (void)address;
+    (void)width;
+    if (user && instruction) {
+        const int32_t wait = *(const int32_t *)user;
+        cpu->cycles += (uint32_t)wait;
+        cpu->cycles_left -= wait;
+    }
+}
+
+static void test_x64_native_load_use(void) {
+    uint8_t *vram = calloc(1u, 65536u);
+    vrd_jit *jit = calloc(1u, sizeof(*jit));
+    CHECK(vram && jit && vrd_jit_init(jit, VRD_ARCH_X86_64, 0u));
+    jit->enable_chaining = false;
+    jit->enable_self_loops = false;
+    wr_be32(vram, 0x2000u, 7u);
+    wr_be32(vram, 0x2004u, 19u);
+
+    /* Load the odd lane through a Seg alias, then read the physical GPR.
+     * The independent version reads the adjacent register with a scalar load. */
+    for (unsigned mode = 0u; mode < 3u; ++mode) {
+        for (unsigned split = 0u; split < 2u; ++split) {
+            vrd_cpu cpu;
+            vrd_cpu_init(&cpu, vram, 65536u, NULL);
+            vrd_jit_flush_all(jit, &cpu);
+            jit->max_block_insns = split ? 2u : 64u;
+            cpu.pc = 0x1000u;
+            cpu.seg = 3u; /* %64/%65 are %176/%177. */
+            cpu.vram_timing = fixed_fetch_wait;
+            cpu.gpr[177] = 19u;
+            wr_be32(vram, 0x1000u, enc_imm16(0x76u, 200u, 0x2000u));
+            wr_be32(vram, 0x1004u, enc_rrr(mode == 2u ? 0x74u : 0x72u, 64u, 0u, 200u));
+            wr_be32(vram, 0x1008u, enc_rrr(0x00u, 180u, mode == 1u ? 176u : 177u, 1u));
+            wr_be32(vram, 0x100cu, enc_rrr(0x10u, 181u, 0u, 39u));
+            wr_be32(vram, 0x1010u, enc_halt());
+            if (split && mode != 0u) {
+                CHECK(vrd_jit_run(jit, &cpu, 2) == VRD_EXIT_BUDGET);
+                CHECK(cpu.pc == 0x1008u && cpu.retired == 2u && cpu.cycles == 2u);
+                CHECK(vrd_jit_run(jit, &cpu, 1) == VRD_EXIT_BUDGET);
+                CHECK(cpu.pc == 0x1008u && cpu.retired == 2u && cpu.cycles == 3u);
+            }
+            CHECK(vrd_jit_run(jit, &cpu, 64) == VRD_EXIT_HALT);
+            CHECK(cpu.retired == 5u && cpu.cycles == (mode ? 6u : 5u));
+            CHECK(cpu.gpr[180] == (mode == 1u ? 8u : 20u));
+            CHECK(cpu.gpr[181] == (mode ? 4u : 3u));
+        }
+    }
+
+    /* A load in a taken branch's delay slot is followed by the target. */
+    vrd_cpu cpu;
+    vrd_cpu_init(&cpu, vram, 65536u, NULL);
+    vrd_jit_flush_all(jit, &cpu);
+    cpu.pc = 0x1000u;
+    cpu.gpr[200] = 0x2000u;
+    cpu.vram_timing = fixed_fetch_wait;
+    wr_be32(vram, 0x1000u, enc_j24(0x68u, 2));
+    wr_be32(vram, 0x1004u, enc_rrr(0x72u, 176u, 0u, 200u));
+    wr_be32(vram, 0x1008u, enc_halt());
+    wr_be32(vram, 0x100cu, enc_rrr(0x00u, 180u, 176u, 1u));
+    wr_be32(vram, 0x1010u, enc_halt());
+    CHECK(vrd_jit_run(jit, &cpu, 64) == VRD_EXIT_HALT);
+    CHECK(cpu.gpr[180] == 8u && cpu.retired == 4u && cpu.cycles == 5u);
+
+    /* Timer includes earlier issue slots and fetches up to its own slot.
+     * A write establishes an epoch at that same point in the block. */
+    jit->max_block_insns = VRD_MAX_BLOCK_INSNS;
+    wr_be32(vram, 0x1000u, enc_rrr(0x10u, 180u, 0u, 39u));
+    wr_be32(vram, 0x1004u, enc_imm16(0x76u, 39u, 100u));
+    wr_be32(vram, 0x1008u, enc_nop());
+    wr_be32(vram, 0x100cu, enc_nop());
+    wr_be32(vram, 0x1010u, enc_nop());
+    wr_be32(vram, 0x1014u, enc_rrr(0x10u, 181u, 0u, 39u));
+    wr_be32(vram, 0x1018u, enc_halt());
+    for (int32_t fetch_wait = 0; fetch_wait <= 3; fetch_wait += 3) {
+        vrd_cpu_init(&cpu, vram, 65536u, NULL);
+        vrd_jit_flush_all(jit, &cpu);
+        cpu.pc = 0x1000u;
+        cpu.flag = 8u;  /* One instruction fetch per word. */
+        cpu.vram_timing = fixed_fetch_wait;
+        cpu.vram_timing_user = &fetch_wait;
+        if (fetch_wait) {
+            CHECK(vrd_jit_run(jit, &cpu, 21) == VRD_EXIT_BUDGET);
+            CHECK(cpu.pc == 0x1000u && cpu.retired == 0u && cpu.cycles == 21u);
+        }
+        CHECK(vrd_jit_run(jit, &cpu, 64) == VRD_EXIT_HALT);
+        CHECK(cpu.gpr[180] == (uint32_t)fetch_wait);
+        CHECK(cpu.gpr[181] == (fetch_wait ? 116u : 104u));
+        CHECK(cpu.cycles == (fetch_wait ? 28u : 7u));
+    }
+
+    vrd_jit_destroy(jit);
+    free(jit);
+    free(vram);
+}
+
 static void test_x64_native_seedsr(void) {
     static const uint32_t shifts[] = {0u, 1u, 12u, 31u, 32u, 63u, 64u, 255u,
                                       UINT32_MAX, 0xffffffe1u, 0x80000000u, 0x7fffffffu};
@@ -2735,6 +2832,7 @@ int main(void) {
     test_x64_native_loops();
     test_x64_native_f2i();
     test_x64_native_seedsr();
+    test_x64_native_load_use();
     test_x64_loop_temp_reuse();
 #endif
     test_opcode_differential();

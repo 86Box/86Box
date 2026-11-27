@@ -2,10 +2,46 @@
  * Unified Verite V2200 Dynamic Recompiler Execution Dispatcher
  * (Native x86-64 execution & Unicorn QEMU ARM64 execution + online block chaining).
  */
+#include <string.h>
+
 #include "vrd_arm64_emu.h"
 #include "vrd_jit.h"
 
 typedef void (*vrd_native_entry_fn)(vrd_cpu *cpu);
+
+static void reserve_block_fetches(vrd_cpu *cpu, const vrd_block *blk) {
+    /* Reserve complete cache-line portions, including the branch delay slot.
+     * ICacheOff forces a miss on each instruction fetch. */
+    const unsigned fetch_step = (cpu->flag & 8u) ? 4u : 32u;
+    const unsigned block_bytes = blk->guest_insns * 4u;
+    uint32_t *tail = blk->has_timer ? cpu->timer_fetch_tail : NULL;
+    if (tail)
+        memset(tail, 0, blk->guest_insns * sizeof(*tail));
+
+    unsigned remaining = block_bytes;
+    uint32_t address = blk->start_pc;
+    while (remaining) {
+        const unsigned to_line_end = fetch_step - (address & (fetch_step - 1u));
+        const unsigned bytes = remaining < to_line_end ? remaining : to_line_end;
+        const uint64_t before = tail ? cpu->cycles : 0u;
+        cpu->vram_timing(cpu->vram_timing_user, cpu, address, 4u, true);
+        if (tail)
+            tail[(block_bytes - remaining) / 4u] = (uint32_t)(cpu->cycles - before);
+        address = (address + bytes) & (VRD_LOCAL_MAX - 1u);
+        remaining -= bytes;
+    }
+
+    /* Timer includes a wait to fetch the current instruction and excludes
+     * waits reserved for subsequent instructions in the same block. */
+    if (tail) {
+        uint32_t later = 0u;
+        for (unsigned i = blk->guest_insns; i > 0u; --i) {
+            const uint32_t wait = tail[i - 1u];
+            tail[i - 1u] = later;
+            later += wait;
+        }
+    }
+}
 
 vrd_exit_reason vrd_jit_run(vrd_jit *jit, vrd_cpu *cpu, int32_t cycle_budget) {
     if (!jit || !cpu || cycle_budget <= 0)
@@ -40,26 +76,24 @@ vrd_exit_reason vrd_jit_run(vrd_jit *jit, vrd_cpu *cpu, int32_t cycle_budget) {
 
         if (cpu->vram_timing && blk->start_pc < VRD_LOCAL_MAX &&
             cpu->prefetched_pc != blk->start_pc) {
-            /* Timing profile dispatches every block. Reserve complete
-             * cache-line portions, including a branch's delay slot.
-             * ICacheOff forces a miss on each instruction fetch. */
-            const unsigned fetch_step = (cpu->flag & 8u) ? 4u : 32u;
-            unsigned remaining = blk->guest_insns * 4u;
-            uint32_t address = blk->start_pc;
-            while (remaining) {
-                const unsigned to_line_end = fetch_step - (address & (fetch_step - 1u));
-                const unsigned bytes = remaining < to_line_end ? remaining : to_line_end;
-                cpu->vram_timing(cpu->vram_timing_user, cpu, address, 4u, true);
-                address = (address + bytes) & (VRD_LOCAL_MAX - 1u);
-                remaining -= bytes;
-            }
+            reserve_block_fetches(cpu, blk);
             if (cpu->cycles_left <= 0) {
                 cpu->prefetched_pc = blk->start_pc;
                 return VRD_EXIT_BUDGET;
             }
         }
-        if (cpu->vram_timing)
+        if (cpu->vram_timing) {
             cpu->prefetched_pc = UINT32_MAX;
+            if (vrd_load_use_conflict(cpu->pending_load, blk->entry_reads)) {
+                cpu->pending_load = 0u;
+                ++cpu->cycles;
+                if (--cpu->cycles_left == 0) {
+                    cpu->prefetched_pc = blk->start_pc;
+                    return VRD_EXIT_BUDGET;
+                }
+            }
+        }
+        const uint64_t start_retired = cpu->retired;
 
         /* Complete deferred block chaining if the previous block exited unchained */
         if ((cpu->last_exit_tag & 0x80000000u) != 0u) {
@@ -101,6 +135,10 @@ vrd_exit_reason vrd_jit_run(vrd_jit *jit, vrd_cpu *cpu, int32_t cycle_budget) {
             }
         }
 
+        if (cpu->vram_timing && cpu->retired != start_retired) {
+            const uint64_t count = cpu->retired - start_retired;
+            cpu->pending_load = count <= blk->guest_insns ? blk->load_at[count] : 0u;
+        }
         cpu->current_block_id = UINT32_MAX;
         switch ((vrd_exit_reason)cpu->exit_reason) {
         case VRD_EXIT_DISPATCH:

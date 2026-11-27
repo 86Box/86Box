@@ -592,6 +592,15 @@ bool vrd_a64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
             emit_call_helper(&b, VRD_H_READ_SPECIAL);
             int hd = a64_ra_write(&ra, &b, n->dst, VRD_REG_NONE, VRD_REG_NONE);
             a64_mov_rr32(&b, hd, A64_X0);
+            if (n->imm == 39u) {
+                if (n->aux)
+                    a64_add_rri32(&b, hd, hd, n->aux);
+                if (ir->timed_loads && ir->start_pc < VRD_LOCAL_MAX) {
+                    a64_ldr_w(&b, A64_X16, A64_X19,
+                              off_cpu(offsetof(vrd_cpu, timer_fetch_tail) + n->imm2 * 4u));
+                    a64_sub_rrr32(&b, hd, hd, A64_X16);
+                }
+            }
             break;
         }
         case VRD_IR_WRITE_SPEC: {
@@ -601,6 +610,18 @@ bool vrd_a64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
             a64_mov_rr64(&b, A64_X0, A64_X19);
             a64_mov_wi(&b, A64_X1, n->imm);
             emit_call_helper(&b, VRD_H_WRITE_SPECIAL);
+            if (n->imm == 39u) {
+                const uint32_t epoch = off_cpu(offsetof(vrd_cpu, timer_epoch_cycle));
+                if (n->aux)
+                    emit_add_mem64_imm(&b, epoch, n->aux);
+                if (ir->timed_loads && ir->start_pc < VRD_LOCAL_MAX) {
+                    a64_ldr_x(&b, A64_X16, A64_X19, epoch);
+                    a64_ldr_w(&b, A64_X17, A64_X19,
+                              off_cpu(offsetof(vrd_cpu, timer_fetch_tail) + n->imm2 * 4u));
+                    a64_sub_rrr64(&b, A64_X16, A64_X16, A64_X17);
+                    a64_str_x(&b, A64_X16, A64_X19, epoch);
+                }
+            }
             break;
         }
         case VRD_IR_TRI_SHADOW: {

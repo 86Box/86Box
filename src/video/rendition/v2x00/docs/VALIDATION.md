@@ -35,8 +35,43 @@ The baseline VM reported `6002480E` and `00303C0B`. The physical
 DirectMClk input frequency was unmeasured. A VM run at 83.044 MHz for
 both SClk and MClk still measured about 44,500 cycles for the uncached
 opposite-bank loop with scanout off. The physical run took 242,248 cycles.
-Absolute cache-miss and graphics completion timing still needs calibration
-under matched clock and memory settings.
+The RUN0018 results below calibrate ordinary instruction refills and forced
+instruction misses. Graphics completion still needs calibration.
+
+Timed native issue charges one clock when an instruction immediately
+consumes a load result, including across native blocks and branch targets.
+With MClk and SClk at 1:1, the controlled native warm-load loop took
+8,974 cycles with an independent consumer and 13,070 with a dependent
+consumer across 4,096 loads. The physical dependent loop took 13,201
+cycles in RUN0017.
+
+FreeDOS capture kit v16 adds `V2200 COLD`. Run it from a fresh boot.
+`COLD.CSV` compares two passes through the same previously unexecuted,
+aligned payload with scanout off. Use the Flag 0 cold-minus-warm cycle
+growth across line counts to estimate the ordinary refill cost. The
+zero-line case measures fixed probe overhead. Flag 8 records the
+forced-miss control.
+
+RUN0018 measured 24 RISC clocks per 32-byte instruction-cache refill
+(RDV-EVID-225). The rerun used the same v16 probe with three trials per
+case. At 1:1 MClk:SClk, the emulator matched the card's cache-enabled
+warm medians of 3, 11, 35, 131 and 259 clocks. It also matched the cold
+medians through 16 lines. At 32 lines it measured 1,059 clocks against
+the card's 1,053.
+
+| Payload lines | RUN0018 extra refill clocks | 86Box 1:1 | 86Box 2:1 |
+| ---: | ---: | ---: | ---: |
+| 1 | 24 | 24 | 12 |
+| 4 | 96 | 96 | 48 |
+| 16 | 384 | 384 | 192 |
+| 32 | 770 | 776 | 388 |
+
+The table subtracts the zero-line cold-minus-warm overhead. With Flag 8,
+the 32-line second pass took 6,507 clocks on the card and 6,520 at 1:1
+in the emulator, about 25 clocks per payload word after subtracting the
+zero-line control. The calibration places the added fetch completion
+delay in MClk and keeps the existing DRAM service costs. The physical
+DirectMClk frequency was unmeasured and other clock ratios are modeled.
 
 ## VQuake CPU and resolution sweeps
 

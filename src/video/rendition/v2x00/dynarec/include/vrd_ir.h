@@ -9,7 +9,6 @@
 #include "vrd_decode.h"
 #include "vrd_types.h"
 
-#define VRD_MAX_BLOCK_INSNS  64u
 #define VRD_MAX_IR_OPS       384u
 #define VRD_MAX_TEMPS        24u
 #define VRD_IR_REG_LIMIT     (VRD_REG_TEMP_BASE + VRD_MAX_TEMPS)
@@ -21,6 +20,16 @@
  *   256..271 : Internal IR temporaries (used for delay-slot condition/target capture) */
 #define VRD_REG_TEMP_BASE    256u
 #define VRD_REG_NONE         0xffffu
+#define VRD_LOAD_PAIR        0x100u
+
+/* A pending load names a physical GPR, optionally followed by its odd lane. */
+static inline bool vrd_load_use_conflict(unsigned load, const uint64_t reads[2]) {
+    if (load == 0u)
+        return false;
+    const unsigned index = (load & 0xffu) - 128u;
+    const uint64_t lanes = (load & VRD_LOAD_PAIR) ? 3u : 1u;
+    return (reads[index >> 6u] & (lanes << (index & 63u))) != 0u;
+}
 
 typedef enum vrd_ir_op {
     VRD_IR_NOP = 0,
@@ -77,8 +86,8 @@ typedef enum vrd_ir_op {
     VRD_IR_SMC_CHECK,    /* stop after committing aux guest instructions if code changed */
     VRD_IR_STORE_YUV,    /* helper_store_yuv(aux=op, src1 + imm, src2) */
     VRD_IR_PREFETCH,     /* record the 8-byte aligned hint at src1 + imm */
-    VRD_IR_READ_SPEC,    /* dst = helper_read_special(imm=reg) */
-    VRD_IR_WRITE_SPEC,   /* helper_write_special(imm=reg, src1), imm2=pc */
+    VRD_IR_READ_SPEC,    /* dst = helper_read_special(imm=reg), aux=Timer issue offset */
+    VRD_IR_WRITE_SPEC,   /* helper_write_special(imm=reg, src1), aux=Timer issue offset */
     VRD_IR_FIFO_POP,     /* dst = helper_fifo_pop(imm=swap), imm2=pc (exits if empty) */
     VRD_IR_FIFO_PUSH,    /* helper_fifo_push(src1), imm2=pc (exits if full) */
     VRD_IR_FIFO_CHECK,   /* helper_fifo_check(imm=(need_out<<16)|need_in), aux=prior_insns, imm2=pc */
@@ -115,6 +124,9 @@ typedef struct vrd_ir_block {
     uint32_t      guest_insns;    /* number of guest instructions retired by this block */
     uint32_t      guest_cycles;   /* estimated cycle cost for down-counter */
     uint8_t       cycles_at[VRD_MAX_BLOCK_INSNS + 1u]; /* prefix clocks at early exits */
+    uint16_t      load_at[VRD_MAX_BLOCK_INSNS + 1u]; /* pending load after retirement */
+    uint64_t      entry_reads[2];
+    uint64_t      issue_reads[2];
     uint32_t      seg_snapshot;   /* seg & 0x7777 used when compiling */
     uint32_t      drawctl_key;    /* drawctl & 0x400f used when compiling */
     bool          uses_seg;       /* true if block accessed any r64..r127 */
@@ -124,6 +136,7 @@ typedef struct vrd_ir_block {
     bool          overflow;       /* an IR node or temporary exceeded the backend limits */
     bool          smc_sensitive;  /* true if page is marked hot-SMC */
     bool          timed_loads;
+    bool          has_timer;
 
     vrd_ir_node   ops[VRD_MAX_IR_OPS];
     uint32_t      op_count;

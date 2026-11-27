@@ -42,6 +42,8 @@ typedef struct rdv_fabric_profile {
     unsigned burst_mclks;
     unsigned refresh_interval_mclks, refresh_duration_mclks;
     unsigned i_line_bytes;      /* 0 inherits line_bytes; otherwise power of two, 8..64 */
+    unsigned i_refill_mclks;    /* instruction-side completion delay after a cached line read */
+    unsigned i_bypass_mclks;    /* completion delay for each ICacheOff fetch */
     bool icache_noncoherent;    /* research profile: VRAM writes do not snoop I-cache */
     unsigned pixel_burst_bytes; /* zero retains the ideal span model */
     bool native_cache_timing;   /* time dynarec fetches and loads */

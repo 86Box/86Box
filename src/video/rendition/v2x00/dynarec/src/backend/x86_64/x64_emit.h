@@ -282,6 +282,11 @@ static inline void x64_add_rr32(x64_buf *b, int dst, int src) { x64_alu_rr32(b, 
 static inline void x64_or_rr32(x64_buf *b, int dst, int src)  { x64_alu_rr32(b, 0x09u, dst, src); }
 static inline void x64_and_rr32(x64_buf *b, int dst, int src) { x64_alu_rr32(b, 0x21u, dst, src); }
 static inline void x64_sub_rr32(x64_buf *b, int dst, int src) { x64_alu_rr32(b, 0x29u, dst, src); }
+static inline void x64_sub_mem64_reg(x64_buf *b, int base, int32_t disp, int src) {
+    x64_rex(b, true, src, 0, base);
+    x64_b(b, 0x29u);
+    x64_modrm_disp(b, src, base, disp);
+}
 static inline void x64_xor_rr32(x64_buf *b, int dst, int src) { x64_alu_rr32(b, 0x31u, dst, src); }
 static inline void x64_cmp_rr32(x64_buf *b, int a, int c)     { x64_alu_rr32(b, 0x39u, a, c); }
 static inline void x64_test_rr32(x64_buf *b, int a, int c)    { x64_alu_rr32(b, 0x85u, a, c); }

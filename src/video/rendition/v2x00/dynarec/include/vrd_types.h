@@ -11,6 +11,7 @@
 
 #define VRD_LOCAL_MAX       0x01000000u /* 16 MiB local VRAM space */
 #define VRD_ROM_BASE        0xfffe0000u /* 128 KiB RISC EPROM */
+#define VRD_MAX_BLOCK_INSNS 64u
 #define VRD_ROM_BYTES       0x00020000u
 #define VRD_MMIO_BASE       0xffe00000u
 #define VRD_MMIO_END        0xffe00ffcu
@@ -97,6 +98,7 @@ typedef struct vrd_cpu {
     uint32_t vram_bytes;
     uint32_t vram_fast_limit;
     uint32_t last_timed_data_line;
+    unsigned pending_load;
     uint32_t prefetched_pc;
     uint32_t current_block_id;
     uint32_t active_block_invalidated;
@@ -155,6 +157,7 @@ typedef struct vrd_cpu {
     bool prefetch_requires_interpreter;
     uint32_t last_prefetch_address;
     uint64_t prefetch_requests;
+    uint32_t timer_fetch_tail[VRD_MAX_BLOCK_INSNS]; /* fetch wait after each issue slot */
 } vrd_cpu;
 
 void     vrd_cpu_init(vrd_cpu *c, uint8_t *vram, uint32_t vram_bytes, const uint8_t *rom);

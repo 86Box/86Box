@@ -54,6 +54,8 @@ typedef struct vrd_block {
     uint32_t          seg_key;       /* 0xffffffff if !uses_seg */
     uint32_t          drawctl_key;   /* 0xffffffff if !uses_tri_shadow */
     uint32_t          guest_insns;
+    uint16_t          load_at[VRD_MAX_BLOCK_INSNS + 1u];
+    uint64_t          entry_reads[2];
     uint32_t          code_size;
     uint8_t          *code;          /* C-ABI prologue entry point */
     uint8_t          *body;          /* Direct-chained body entry point (skips prologue!) */
@@ -63,6 +65,7 @@ typedef struct vrd_block {
     bool              mutates_keys;
     bool              smc_hot;
     bool              has_self_loop;
+    bool              has_timer;
     vrd_block_exit    exits[VRD_MAX_BLOCK_EXITS];
     vrd_chain_edge   *incoming;      /* all blocks currently chained TO this block */
     vrd_code_page_ref page_refs[VRD_MAX_BLOCK_CODE_PAGES];

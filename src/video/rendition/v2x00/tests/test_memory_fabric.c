@@ -96,6 +96,32 @@ static void test_misses_hits_merging_and_collisions(void) {
     assert(request(&f, RDV_MASTER_RISC_D, RDV_ACCESS_READ, 0x14u, 4, d) == d + 1u);
     assert(f.stats.requests[RDV_MASTER_PIXEL] == 1u);
 }
+static void test_instruction_completion_delay(void) {
+    rdv_fabric f;
+    rdv_fabric_profile p = profile();
+    p.mclk_numerator = 1u;
+    p.i_line_bytes = 32u;
+    p.row_miss_mclks = 4u;
+    p.i_refill_mclks = 16u;
+    p.i_bypass_mclks = 20u;
+    assert(rdv_fabric_init(&f, &p) == RDV_OK);
+    rdv_fabric_set_icache_enabled(&f, true);
+    /* Open the rows for the two memory beats and leave the instruction cache cold. */
+    (void)request(&f, RDV_MASTER_PCI, RDV_ACCESS_READ, 0x20u, 32u, 0u);
+    const uint64_t start = 32u;
+    const uint64_t ready = request(&f, RDV_MASTER_RISC_I, RDV_ACCESS_INSTRUCTION, 0x20u, 4u, start);
+    assert(ready == start + 24u && f.bus_busy_until == start + 8u);
+    assert(request(&f, RDV_MASTER_RISC_I, RDV_ACCESS_INSTRUCTION, 0x24u, 4u, start + 10u) == ready);
+    assert(request(&f, RDV_MASTER_RISC_I, RDV_ACCESS_INSTRUCTION, 0x28u, 4u, ready) == ready);
+    assert(request(&f, RDV_MASTER_RISC_D, RDV_ACCESS_READ, 0x20u, 4u, ready) == ready + 4u);
+
+    rdv_fabric_set_icache_enabled(&f, false);
+    const uint64_t first = request(&f, RDV_MASTER_RISC_I, RDV_ACCESS_INSTRUCTION, 0x20u, 4u, 64u);
+    assert(first == 88u && f.bus_busy_until == 68u);
+    assert(request(&f, RDV_MASTER_RISC_I, RDV_ACCESS_INSTRUCTION, 0x24u, 4u, first) == 112u);
+    assert(f.stats.i_misses == 1u && f.stats.i_hits == 2u);
+}
+
 static void test_external_write_and_direct_write_contract(void) {
     uint8_t ram[256] = {0};
     rdv_memory mem = {0};
@@ -417,6 +443,7 @@ int main(void) {
     if (!tick_full_rate || !steady_full_rate || !vector_full_rate || !tick_pairs || !steady_pairs)
         return 1;
     test_misses_hits_merging_and_collisions();
+    test_instruction_completion_delay();
     test_external_write_and_direct_write_contract();
     test_line_crossing_bank_rows_and_refresh();
     test_programmed_refresh_and_pending_queue();

@@ -1909,6 +1909,11 @@ static rdv_fabric_profile profile(void) {
     /* RDV-EVID-211: 64 modeled sets x 32 bytes; the data path stays at 16 bytes. */
     p.i_line_bytes = RDV_V2K_ICACHE_LINE_BYTES;
     p.i_sets = RDV_V2K_ICACHE_BYTES / RDV_V2K_ICACHE_LINE_BYTES;
+    /* RDV-EVID-225: effective RUN0018 completion costs at MClk/SClk=1.
+     * The modeled DRAM component is eight MClks for a line and four for
+     * a bypass read. Clock scaling follows the memory timing profile. */
+    p.i_refill_mclks = 16u;
+    p.i_bypass_mclks = 20u;
     p.d_sets = 64u;
     p.banks = 4u;
     p.bank_bit = 4u;

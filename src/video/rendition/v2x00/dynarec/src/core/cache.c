@@ -224,6 +224,7 @@ void vrd_jit_flush_all(vrd_jit *jit, vrd_cpu *cpu) {
     if (cpu) {
         cpu->smc_flushes++;
         cpu->last_exit_tag = 0u;
+        cpu->prefetched_pc = UINT32_MAX;
     }
 }
 
@@ -351,8 +352,13 @@ vrd_block *vrd_jit_compile(vrd_jit *jit, vrd_cpu *cpu, uint32_t pc) {
     blk->seg_key         = ir.uses_seg ? ir.seg_snapshot : 0xffffffffu;
     blk->drawctl_key     = ir.uses_tri_shadow ? ir.drawctl_key : 0xffffffffu;
     blk->guest_insns     = ir.guest_insns;
+    if (ir.timed_loads) {
+        memcpy(blk->load_at, ir.load_at, sizeof(blk->load_at));
+        memcpy(blk->entry_reads, ir.entry_reads, sizeof(blk->entry_reads));
+    }
     blk->smc_hot         = ir.smc_sensitive;
     blk->has_self_loop   = ir.has_self_loop;
+    blk->has_timer       = ir.has_timer;
 
     jit->code_used = (jit->code_used + 15u) & ~(size_t)15u;
     size_t start_off = jit->code_used;

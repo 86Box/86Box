@@ -132,9 +132,11 @@ static void bridge_vram_timing(void *user, vrd_cpu *cpu, uint32_t address, unsig
         return;
     if (!instruction)
         cpu->last_timed_data_line = address >> 4u;
-    /* The emitted instruction already spends its issue clock. */
-    if (ready > cpu->cycles && ready - cpu->cycles > 1u) {
-        const unsigned wait = (unsigned)(ready - cpu->cycles - 1u);
+    /* Fetch completion is measured from a zero-wait instruction hit.
+     * For data accesses the base issue slot already covers one clock. */
+    const unsigned base = instruction ? 0u : 1u;
+    if (ready > cpu->cycles && ready - cpu->cycles > base) {
+        const unsigned wait = (unsigned)(ready - cpu->cycles - base);
         cpu->cycles += wait;
         cpu->cycles_left -= (int32_t)wait;
     }
@@ -900,6 +902,9 @@ static inline void copy_fifo_words(uint32_t *dst, const uint32_t *src, unsigned 
 }
 
 static void sync_risc_to_cpu(const rdv_risc *r, vrd_cpu *c) {
+    /* A debugger reset or interpreter execution can drain the load delay. */
+    if (c->pc != r->fetch_pc || c->cycles != r->cycles || c->retired != r->retired)
+        c->pending_load = 0u;
     memcpy(&c->gpr[128], &r->gpr[128], 128u * sizeof(uint32_t));
     c->pc                = r->fetch_pc;
     c->seg               = r->seg;

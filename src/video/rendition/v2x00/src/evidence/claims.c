@@ -128,6 +128,7 @@ static const rdv_claim claims[]={
  {"RDV-EVID-222","MemCtl programs the periodic refresh schedule and MemDiag can defer refreshes","V2200 Rev B section 5.13; board reset period and service cost remain profile estimates",RDV_E2_DOCUMENTED,RDV_F1_FUNCTIONAL,2},
  {"RDV-EVID-223","All reachable reciprocal seeds and zero-input normalization were measured through SEED on a V2200 rev 06","FreeDOS v15 RUN0017 SEED.CSV; V2200 Rev B section 3.5",RDV_E4_HW_OBSERVED,RDV_F4_HW_MATCHED,2},
  {"RDV-EVID-224","Independent opposite-bank ADDI pairs and the trailing ADDI then SUBI in a cached scalar loop did not co-issue on the measured V2200","FreeDOS v15 RUN0017 TIMING.CSV flag 0 with and without scanout",RDV_E4_HW_OBSERVED,RDV_F3_TIMED,2},
+ {"RDV-EVID-225","RUN0018 measures about 24 RISC clocks per ordinary 32-byte instruction-cache refill and about 25 clocks per word with forced instruction misses","FreeDOS v16 RUN0018 COLD.CSV with the zero-line control subtracted. The emulator uses a 1:1 calibration and the physical DirectMClk frequency was unmeasured",RDV_E4_HW_OBSERVED,RDV_F3_TIMED,2},
 };
 const rdv_claim *rdv_claims(size_t *count){
     if(count)*count=sizeof(claims)/sizeof(claims[0]);

@@ -57,6 +57,7 @@ void vrd_cpu_reset(vrd_cpu *c, uint32_t start_pc) {
     c->cycles_left = 0;
     c->last_timed_data_line = UINT32_MAX;
     c->prefetched_pc = UINT32_MAX;
+    c->pending_load = 0u;
 }
 
 void vrd_cpu_bind_seed_rom(vrd_cpu *c, const uint32_t *seed_rom) {

@@ -53,11 +53,20 @@ static uint16_t resolve_reg(vrd_ir_block *b, uint8_t reg) {
     return resolve_reg_const(b->seg_snapshot, reg);
 }
 
+static void note_issue_read(vrd_ir_block *b, unsigned reg) {
+    if (b->timed_loads && reg >= 128u) {
+        const unsigned index = reg - 128u;
+        b->issue_reads[index >> 6u] |= UINT64_C(1) << (index & 63u);
+    }
+}
+
 /* Materialize a source operand into an IR register (physical GPR 128..255 or temp 256..271). */
 static uint16_t lower_read(vrd_ir_block *b, uint8_t reg, uint32_t insn_pc, uint16_t *next_tmp) {
     uint16_t r = resolve_reg(b, reg);
-    if (r >= 128u)
+    if (r >= 128u) {
+        note_issue_read(b, r);
         return r;
+    }
     if (r < 32u) {
         uint16_t t = (*next_tmp)++;
         emit_op(b, (vrd_ir_node){.op = VRD_IR_MOVI, .dst = t, .src1 = VRD_REG_NONE,
@@ -211,6 +220,31 @@ static uint8_t draw_op_count(uint8_t op) {
     case 0xfau: case 0xfbu: return 8u;
     case 0xfcu: case 0xfdu: return 10u;
     default:                return 2u;
+    }
+}
+
+static void note_graphics_reads(vrd_ir_block *b, const vrd_insn *in) {
+    if (!b->timed_loads)
+        return;
+    const vrd_insn_class cls = in->info->cls;
+    unsigned src2 = in->s2, src1 = in->s1, lanes = 1u;
+    if (cls == VRD_IC_DRAW) {
+        lanes = draw_op_count(in->op);
+        const unsigned align = lanes <= 2u ? 2u : lanes <= 4u ? 4u : lanes <= 8u ? 8u : 16u;
+        src2 &= ~(align - 1u);
+        src1 &= ~(align - 1u);
+    } else if (cls == VRD_IC_TRIANGLE || cls == VRD_IC_FILL) {
+        const unsigned implicit = cls == VRD_IC_TRIANGLE ? 48u : 16u;
+        for (unsigned i = 0u; i < implicit; ++i)
+            note_issue_read(b, 128u + i);
+        lanes = 2u;
+    } else if (in->op >= 0xd8u) {
+        lanes = 2u;
+    }
+    for (unsigned i = 0u; i < lanes; ++i) {
+        note_issue_read(b, resolve_reg(b, (uint8_t)(src2 + i)));
+        if (i == 0u || cls != VRD_IC_FILL)
+            note_issue_read(b, resolve_reg(b, (uint8_t)(src1 + i)));
     }
 }
 
@@ -398,6 +432,7 @@ static bool lower_single_insn(const vrd_cpu *cpu, vrd_ir_block *b, const vrd_ins
     if ((cls == VRD_IC_STEP || cls == VRD_IC_DRAW || cls == VRD_IC_FILL ||
          cls == VRD_IC_TRIANGLE) &&
         cpu->gfx_exec) {
+        note_graphics_reads(b, in);
         if (cls == VRD_IC_STEP || cls == VRD_IC_DRAW || cls == VRD_IC_TRIANGLE)
             b->uses_tri_shadow = true;
         emit_op(b, (vrd_ir_node){.op = VRD_IR_GFX_CMD, .dst = gfx_link,
@@ -778,6 +813,38 @@ bool vrd_ir_can_lower(const vrd_lowering_mode *mode, const vrd_insn *in, const v
     return true;
 }
 
+/* Rev B §2.4: a load's next issue slot waits one clock when it needs a
+ * loaded GPR. Ordinary issue clocks stay in the prefix accounting, so a
+ * retry at a FIFO or graphics exit only charges completed issue slots. */
+static void account_issue(vrd_ir_block *b, const vrd_insn *in, unsigned first,
+                          unsigned count, unsigned first_op) {
+    unsigned clocks = 1u;
+    if (b->timed_loads) {
+        if (first == 0u)
+            memcpy(b->entry_reads, b->issue_reads, sizeof(b->entry_reads));
+        if (vrd_load_use_conflict(b->load_at[first], b->issue_reads))
+            ++clocks;
+        if (in->info->cls == VRD_IC_LOAD && in->op != 0x73u && in->d >= 64u) {
+            const uint16_t dest = resolve_reg(b, in->d);
+            b->load_at[first + count] = dest | (in->info->is_vector ? VRD_LOAD_PAIR : 0u);
+        }
+    }
+    /* Native blocks settle their issue clocks at exit. Timer accesses
+     * inside the block need the clocks before their own issue slot. */
+    const unsigned phase = b->guest_cycles + clocks - 1u;
+    for (unsigned i = first_op; i < b->op_count; ++i) {
+        vrd_ir_node *op = &b->ops[i];
+        if ((op->op == VRD_IR_READ_SPEC || op->op == VRD_IR_WRITE_SPEC) && op->imm == 39u) {
+            op->aux = (uint8_t)phase;
+            op->imm2 = first;  /* instruction index for the fetch wait */
+            b->has_timer = true;
+        }
+    }
+    b->guest_cycles += clocks;
+    for (unsigned i = 1u; i <= count; ++i)
+        b->cycles_at[first + i] = (uint8_t)b->guest_cycles;
+}
+
 bool vrd_ir_build(const vrd_cpu *cpu, uint32_t start_pc, bool hot_smc_page,
                   unsigned max_insns, vrd_ir_block *out) {
     uint32_t pc = start_pc;
@@ -817,6 +884,9 @@ bool vrd_ir_build(const vrd_cpu *cpu, uint32_t start_pc, bool hot_smc_page,
 
         const vrd_insn_class cls = in.info->cls;
         const uint8_t op = in.op;
+        const unsigned first_op = out->op_count;
+        const unsigned first = out->guest_insns;
+        out->issue_reads[0] = out->issue_reads[1] = 0u;
 
         if (cls == VRD_IC_JUMP && op == 0x6du) { /* HALT: no delay slot */
             out->guest_insns++;
@@ -933,6 +1003,9 @@ bool vrd_ir_build(const vrd_cpu *cpu, uint32_t start_pc, bool hot_smc_page,
                 }
             }
 
+            account_issue(out, &in, first, 1u, first_op);
+            out->issue_reads[0] = out->issue_reads[1] = 0u;
+            const unsigned slot_op = out->op_count;
             /* 2. Lower delay slot instruction (pass branch `pc` as restart_pc!) */
             if (!lower_single_insn(cpu, out, &delay_in, pc, slot_prechecked, gfx_link, &dummy_end, &delay_gfx))
                 return false;
@@ -946,10 +1019,8 @@ bool vrd_ir_build(const vrd_cpu *cpu, uint32_t start_pc, bool hot_smc_page,
                 lower_write(out, link_reg, ltmp, pc, &dummy_end);
             }
 
-            out->cycles_at[out->guest_insns + 1u] = (uint8_t)(out->guest_cycles + 1u);
+            account_issue(out, &delay_in, first + 1u, 1u, slot_op);
             out->guest_insns  += 2u;
-            out->guest_cycles += 2u;
-            out->cycles_at[out->guest_insns] = (uint8_t)out->guest_cycles;
             out->end_pc        = vrd_pc_next(delay_pc);
 
             /* Recognize tight self-loops (target == start_pc, no Seg/DrawCtl mutation in slot) */
@@ -984,17 +1055,15 @@ bool vrd_ir_build(const vrd_cpu *cpu, uint32_t start_pc, bool hot_smc_page,
         if (!lower_single_insn(cpu, out, &in, in.pc, false, VRD_REG_NONE, &end_after, &is_gfx))
             return false;
         out->guest_insns++;
-        out->guest_cycles++;
-        out->cycles_at[out->guest_insns] = (uint8_t)out->guest_cycles;
         pc = vrd_pc_next(pc);
         if (pair) {
             if (!lower_single_insn(cpu, out, &odd, odd.pc, false, VRD_REG_NONE, &end_after, &is_gfx))
                 return false;
             out->guest_insns++;
-            out->cycles_at[out->guest_insns] = (uint8_t)out->guest_cycles;
             pc = vrd_pc_next(pc);
             ++count;
         }
+        account_issue(out, &in, first, pair ? 2u : 1u, first_op);
         out->end_pc = pc;
 
         /* Stores and graphics callbacks can overwrite later instructions in this
