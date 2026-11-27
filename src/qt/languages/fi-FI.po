@@ -2187,8 +2187,14 @@ msgstr "WinBoxia ei enää tueta"
 msgid "Development of the WinBox manager stopped in 2022 due to a lack of maintainers. As we direct our efforts towards making 86Box even better, we have made the decision to no longer support WinBox as a manager.\n\nNo further updates will be provided through WinBox, and you may encounter incorrect behavior should you continue using it with newer versions of 86Box. Any bug reports related to WinBox behavior will be closed as invalid.\n\nGo to 86box.net for a list of other managers you can use."
 msgstr "WinBox-managerin kehitys lopetettiin vuonna 2022, koska ylläpitäjiä ei ollut riittävästi. Koska suuntaamme ponnistuksemme 86Boxin parantamiseen entisestään, olemme päättäneet olla enää tukematta WinBoxia managerina.\n\nWinBoxin kautta ei enää toimiteta päivityksiä, ja saatat kohdata virheellistä käyttäytymistä, jos jatkat sen käyttöä 86Boxin uudemmissa versioissa. Kaikki WinBoxin käyttäytymiseen liittyvät vikailmoitukset suljetaan virheellisinä.\n\nSiirry osoitteeseen 86box.net saadaksesi luettelon muista hallintaohjelmista."
 
+msgid "About &Qt"
+msgstr "Tietoja &Qt:sta"
+
 msgid "Generate"
 msgstr "Luo"
+
+msgid "&Tablet tool"
+msgstr "Tablettityökalu"
 
 msgid "Joystick configuration"
 msgstr "Peliohjaimen määritys"
@@ -2202,20 +2208,41 @@ msgstr "%1 (X-akseli)"
 msgid "%1 (Y axis)"
 msgstr "%1 (Y-akseli)"
 
+msgid "PCI devices"
+msgstr "PCI-laitteet"
+
+msgid "&PCI devices…"
+msgstr "PCI-laitteet…"
+
+msgid "No PCI devices."
+msgstr "Ei PCI-laitteita."
+
+msgid "List of PCI devices:"
+msgstr "Luettelo PCI-laitteista:"
+
 msgid "MCA devices"
 msgstr "MCA-laitteet"
+
+msgid "&MCA devices…"
+msgstr "MCA-laitteet…"
+
+msgid "No MCA devices."
+msgstr "Ei MCA-laitteita."
 
 msgid "List of MCA devices:"
 msgstr "Luettelo MCA-laitteista:"
 
-msgid "&Tablet tool"
-msgstr "Tablettityökalu"
+msgid "EISA devices"
+msgstr "EISA-laitteet"
 
-msgid "About &Qt"
-msgstr "Tietoja &Qt:sta"
+msgid "&EISA devices…"
+msgstr "EISA-laitteet…"
 
-msgid "&MCA devices…"
-msgstr "MCA-laitteet…"
+msgid "No EISA devices."
+msgstr "Ei EISA-laitteita."
+
+msgid "List of EISA devices:"
+msgstr "Luettelo EISA-laitteista:"
 
 msgid "Show non-&primary monitors"
 msgstr "Näytä muut kuin ensisijaiset näytöt"
@@ -2318,9 +2345,6 @@ msgstr "Kopioin sen"
 
 msgid "86Box Monitor #%1"
 msgstr "86Box Monitor %1"
-
-msgid "No MCA devices."
-msgstr "Ei MCA-laitteita."
 
 msgid "MiB"
 msgstr "MiB"
