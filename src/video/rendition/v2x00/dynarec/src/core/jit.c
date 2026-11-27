@@ -41,16 +41,15 @@ vrd_exit_reason vrd_jit_run(vrd_jit *jit, vrd_cpu *cpu, int32_t cycle_budget) {
         if (cpu->vram_timing && blk->start_pc < VRD_LOCAL_MAX &&
             cpu->prefetched_pc != blk->start_pc) {
             /* Timing profile dispatches every block. Reserve complete
-             * cache-line portions, including a branch's delay slot. */
+             * cache-line portions, including a branch's delay slot.
+             * ICacheOff forces a miss on each instruction fetch. */
+            const unsigned fetch_step = (cpu->flag & 8u) ? 4u : 32u;
             unsigned remaining = blk->guest_insns * 4u;
             uint32_t address = blk->start_pc;
             while (remaining) {
-                const unsigned line_bytes = (cpu->flag & 8u) ? 16u : 32u;
-                const unsigned to_line_end = line_bytes - (address & (line_bytes - 1u));
+                const unsigned to_line_end = fetch_step - (address & (fetch_step - 1u));
                 const unsigned bytes = remaining < to_line_end ? remaining : to_line_end;
-                /* With I-cache enabled, one word triggers a whole line fill. */
-                cpu->vram_timing(cpu->vram_timing_user, cpu, address, (cpu->flag & 8u) ? bytes : 4u,
-                                 true);
+                cpu->vram_timing(cpu->vram_timing_user, cpu, address, 4u, true);
                 address = (address + bytes) & (VRD_LOCAL_MAX - 1u);
                 remaining -= bytes;
             }

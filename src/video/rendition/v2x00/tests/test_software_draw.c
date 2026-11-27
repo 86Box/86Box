@@ -1516,27 +1516,28 @@ static void raw_risc(void) {
         assert(rdv_memory_read_local(&mem, 4226, 2, &value) == RDV_OK && value == 0x7e7au);
     }
     assert(px.words[19] == 0x9a7bced4u && r.graphics_submissions == 4u && !r.graphics_count);
-    /* A just-written edge plus tri vector ADD both participate in launch. */
-    setup(12);
-    r.strict_hazards = false;
-    r.drawctl = 11;
-    {
+    /* A just-written edge and TRI vector ADD are forwarded. Geometry
+     * written before enabling shadowing never reaches the triangle engine. */
+    for (unsigned shadowed = 0u; shadowed < 2u; ++shadowed) {
+        setup(12);
+        r.strict_hazards = false;
+        r.drawctl = shadowed ? 11u : 0u;
         rdv_graphics_packet p = tri();
-        unsigned i;
-        for (i = 0; i < 48u; ++i)
-            r.gpr[128u + i] = p.triangle_registers[i];
+        for (unsigned i = 0u; i < 48u; ++i)
+            if (i < 4u || i > 7u)
+                assert(rdv_risc_write_reg(&r, (uint8_t)(128u + i), p.triangle_registers[i]) ==
+                       RDV_OK);
+        r.drawctl = 11u;
+        r.gpr[200] = 65536u;
+        r.gpr[192] = 65536u;
+        emit(0, 0x008ec800u); /* addi r142,r200,0: just-written dXLong/dy=1 */
+        emit(4, 0xfe80c0c2u); /* tri vector ADD writes XTop=1,YTop=0 */
+        emit(8, 0x6d000000u);
+        rdv_risc_host_start(&r, 0);
+        cpu_finish();
+        assert(r.graphics_submissions == 1u && at(1, 1) == 0u);
+        assert(at(2, 1) == (shadowed ? 0xff123456u : 0u));
     }
-    r.gpr[200] = 65536u;
-    r.gpr[192] = 65536;
-    r.gpr[193] = 0;
-    r.gpr[194] = 0;
-    r.gpr[195] = 0;
-    emit(0, 0x008ec800u); /* addi r142,r200,0: just-written dXLong/dy=1 */
-    emit(4, 0xfe80c0c2u); /* tri vector ADD writes XTop=1,YTop=0 */
-    emit(8, 0x6d000000u);
-    rdv_risc_host_start(&r, 0);
-    cpu_finish();
-    assert(r.graphics_submissions == 1u && at(2, 1) == 0xff123456u && at(1, 1) == 0);
 }
 static void raw_pixel_setup(void) {
     /* SPEC table2.1/2.3: SPRII is OP:immed16:pixel-index; SPRI uses
@@ -1620,7 +1621,9 @@ static void triangle_shadow_barriers(void) {
         {
             unsigned i;
             for (i = 0; i < 48u; ++i)
-                r.gpr[128u + i] = p.triangle_registers[i];
+                if (i < 4u || i > 7u)
+                    assert(rdv_risc_write_reg(&r, (uint8_t)(128u + i), p.triangle_registers[i]) ==
+                           RDV_OK);
         }
         r.gpr[204] = 0x80000000u;
         emit(0, 0xfec0c8cau);                    /* tri writes unrelatedr192 zero pair. */

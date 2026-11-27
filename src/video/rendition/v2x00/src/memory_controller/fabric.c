@@ -203,6 +203,9 @@ rdv_result rdv_fabric_cached_read(void *user, uint32_t address, unsigned bytes, 
             return RDV_OK;
         entry = f->i_line;
         sets = f->cfg.i_sets;
+    } else if (f->cfg.shared_line_bytes) {
+        entry = &f->shared_line;
+        sets = 1u;
     } else {
         entry = f->d_line;
         sets = f->cfg.d_sets;
@@ -498,7 +501,7 @@ static rdv_result request_impl(rdv_fabric *f, rdv_fabric_master master, rdv_acce
     bool have_mclk = false;
     rdv_fabric_line *tags = NULL, *entry = NULL;
     unsigned sets = 0, shift;
-    bool cacheable;
+    bool cacheable, use_shared;
     if (!f || !f->ready || !complete_cycle || master >= RDV_MASTER_COUNT ||
         kind > RDV_ACCESS_PREFETCH || !bytes || bytes > 256u ||
         (uint64_t)address + bytes > (uint64_t)UINT32_MAX + 1u)
@@ -522,7 +525,15 @@ static rdv_result request_impl(rdv_fabric *f, rdv_fabric_master master, rdv_acce
             return RDV_ERR_CONFIG;
         return RDV_OK;
     }
-    if (cacheable && kind != RDV_ACCESS_WRITE) {
+    use_shared = f->cfg.shared_line_bytes &&
+                 (kind == RDV_ACCESS_READ || kind == RDV_ACCESS_PREFETCH) &&
+                 (master == RDV_MASTER_RISC_D || master == RDV_MASTER_PCI);
+    if (use_shared) {
+        /* Rev B §2.4 defines a single shared block, without a second
+         * RISC-only cache to fall back to on a shared-buffer miss. */
+        tags = &f->shared_line;
+        sets = 1u;
+    } else if (kind != RDV_ACCESS_WRITE) {
         if (kind == RDV_ACCESS_INSTRUCTION) {
             bool enabled = f->bound_risc ? !(f->bound_risc->flag & (1u << 3)) : f->icache_enabled;
             rdv_fabric_sync_icache(f, enabled);
@@ -541,33 +552,11 @@ static rdv_result request_impl(rdv_fabric *f, rdv_fabric_master master, rdv_acce
     last = ((uint64_t)address + bytes - 1u) >> shift;
     for (line = (uint64_t)address >> shift; line <= last; ++line) {
         const uint64_t beat = line << shift;
-        bool use_shared = f->cfg.shared_line_bytes &&
-                          (kind == RDV_ACCESS_READ || kind == RDV_ACCESS_PREFETCH) &&
-                          (master == RDV_MASTER_RISC_D || master == RDV_MASTER_PCI);
         entry = tags ? &tags[line & (sets - 1u)] : NULL;
-        if (use_shared && f->shared_line.valid && f->shared_line.tag == line) {
-            f->stats.shared_hits++;
-            if (f->shared_line.ready_sclk > cycle) {
-                f->stats.merged_misses++;
-                ready = f->shared_line.ready_sclk;
-            } else if (!plus(cycle, f->cfg.hit_cycles, &ready)) {
-                return RDV_ERR_CONFIG;
-            }
-            completion = max64(completion, ready);
-            if (entry) {
-                /* A shared hit can populate the timing tag for D-cache. */
-                if (!entry->valid || entry->tag != line)
-                    entry->payload_valid = false;
-                entry->tag = (uint32_t)line;
-                entry->ready_sclk = ready;
-                entry->valid = true;
-            }
-            continue;
-        }
-        if (use_shared)
-            f->stats.shared_misses++;
         if (entry && entry->valid && entry->tag == line) {
-            if (kind == RDV_ACCESS_INSTRUCTION)
+            if (use_shared)
+                f->stats.shared_hits++;
+            else if (kind == RDV_ACCESS_INSTRUCTION)
                 f->stats.i_hits++;
             else
                 f->stats.d_hits++;
@@ -583,7 +572,9 @@ static rdv_result request_impl(rdv_fabric *f, rdv_fabric_master master, rdv_acce
             completion = max64(completion, ready);
         } else {
             if (entry) {
-                if (kind == RDV_ACCESS_INSTRUCTION)
+                if (use_shared)
+                    f->stats.shared_misses++;
+                else if (kind == RDV_ACCESS_INSTRUCTION)
                     f->stats.i_misses++;
                 else
                     f->stats.d_misses++;
@@ -602,7 +593,6 @@ static rdv_result request_impl(rdv_fabric *f, rdv_fabric_master master, rdv_acce
             }
             if (!mclk_to_sclk(&f->cfg, finished_mclk, &end))
                 return RDV_ERR_CONFIG;
-            ready = end;
             completion = max64(completion, end);
             if (entry) {
                 entry->valid = true;
@@ -610,12 +600,6 @@ static rdv_result request_impl(rdv_fabric *f, rdv_fabric_master master, rdv_acce
                 entry->tag = (uint32_t)line;
                 entry->ready_sclk = end;
             }
-        }
-        if (use_shared) {
-            f->shared_line.valid = true;
-            f->shared_line.tag = (uint32_t)line;
-            f->shared_line.ready_sclk = ready;
-            f->shared_line.payload_valid = false;
         }
     }
     *complete_cycle = completion;
@@ -670,63 +654,10 @@ rdv_result rdv_fabric_timing(void *user, const rdv_timing_request *request,
     if (request->kind == RDV_ACCESS_INSTRUCTION && request->bytes == 4u &&
         rdv_fabric_icache_timing_fast(f, request->address, request->cycle, additional_cycles))
         return RDV_OK;
-    if (request->kind == RDV_ACCESS_READ && f && f->ready && request->bytes &&
-               request->bytes <= 4u && (request->address & (request->bytes - 1u)) == 0u &&
-               request->address <= 0x00fffffcu && request->cycle <= UINT64_MAX / 64u &&
-               (!f->memctl_configured ||
-                (!(f->memdiag & (1u << 3u)) &&
-                 !((f->memctl & (1u << 14u)) && !f->video_blank)))) {
-        const uint32_t line = request->address >> f->line_shift;
-        rdv_fabric_line *entry = &f->d_line[line & (f->cfg.d_sets - 1u)];
-        if (f->cfg.shared_line_bytes && f->shared_line.valid && f->shared_line.tag == line) {
-            uint64_t ready;
-            uint64_t wait;
-            if (f->shared_line.ready_sclk > request->cycle) {
-                ready = f->shared_line.ready_sclk;
-                wait = ready - request->cycle;
-                if (wait <= 1000000u) {
-                    f->stats.requests[RDV_MASTER_RISC_D]++;
-                    f->stats.shared_hits++;
-                    f->stats.merged_misses++;
-                    if (!entry->valid || entry->tag != line)
-                        entry->payload_valid = false;
-                    entry->tag = line;
-                    entry->ready_sclk = ready;
-                    entry->valid = true;
-                    *additional_cycles = (uint32_t)wait;
-                    return RDV_OK;
-                }
-            } else if (f->cfg.hit_cycles <= 1000000u) {
-                ready = request->cycle + f->cfg.hit_cycles;
-                f->stats.requests[RDV_MASTER_RISC_D]++;
-                f->stats.shared_hits++;
-                if (!entry->valid || entry->tag != line)
-                    entry->payload_valid = false;
-                entry->tag = line;
-                entry->ready_sclk = ready;
-                entry->valid = true;
-                *additional_cycles = f->cfg.hit_cycles;
-                return RDV_OK;
-            }
-        } else if (!f->cfg.shared_line_bytes && entry->valid && entry->tag == line) {
-            uint64_t wait;
-            if (entry->ready_sclk > request->cycle) {
-                wait = entry->ready_sclk - request->cycle;
-                if (wait <= 1000000u) {
-                    f->stats.requests[RDV_MASTER_RISC_D]++;
-                    f->stats.d_hits++;
-                    f->stats.merged_misses++;
-                    *additional_cycles = (uint32_t)wait;
-                    return RDV_OK;
-                }
-            } else if (f->cfg.hit_cycles <= 1000000u) {
-                f->stats.requests[RDV_MASTER_RISC_D]++;
-                f->stats.d_hits++;
-                *additional_cycles = f->cfg.hit_cycles;
-                return RDV_OK;
-            }
-        }
-    }
+    if (request->kind == RDV_ACCESS_READ &&
+        rdv_fabric_dcache_timing_fast(f, request->address, request->bytes, request->cycle,
+                                     additional_cycles))
+        return RDV_OK;
     master = request->kind == RDV_ACCESS_INSTRUCTION ? RDV_MASTER_RISC_I : RDV_MASTER_RISC_D;
     rc = rdv_fabric_request(f, master, request->kind, request->address, request->bytes,
                             request->cycle, &end);

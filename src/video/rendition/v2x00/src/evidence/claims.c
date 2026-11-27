@@ -123,6 +123,11 @@ static const rdv_claim claims[]={
  {"RDV-EVID-217","The optional VPX 3225D responds at I2C address 0x43 and accepts the register and frame-latch sequences used by Genoa V-CAM 2.1","Micronas 6251-432-2PD sections 2.6 2.10 2.14 2.15 and 6; original Win95 driver I2C and VIn traces",RDV_E3_SW_CORROBORATED,RDV_F1_FUNCTIONAL,2},
  {"RDV-EVID-218","VPX decoded input applies frame-latched scan mode and temporal decimation along with per-window luma adjustment chroma order and output code limits","Micronas 6251-432-2PD sections 2.5 2.6 2.9 2.10 2.11 and 6; digital resampling and noise shaping approximations",RDV_E2_DOCUMENTED,RDV_F1_FUNCTIONAL,2},
  {"RDV-EVID-219","Filled triangles use four setup clocks including issue plus one per scanline and one per pixel in the live interpreter and native recompiler","V2200 Rev B section 2.10; ideal engine rate excludes memory contention; native execution still serializes the total cost",RDV_E2_DOCUMENTED,RDV_F2_ORDERED,2},
+ {"RDV-EVID-220","Native scanout requests DRAM refills paced by display consumption and FIFO size","V2200 Rev B section 5.14; US5767862A; exact V2200 watermark and arbitration remain inferred",RDV_E2_DOCUMENTED,RDV_F1_FUNCTIONAL,2},
+ {"RDV-EVID-221","Batched graphics memory timing distinguishes texture depth and color streams and accounts for addressed DRAM burst costs","US5761720A and US5767856A; V2200 Rev B sections 2.9 through 2.11; DRAM topology and stream traffic estimates remain inferred",RDV_E2_DOCUMENTED,RDV_F1_FUNCTIONAL,2},
+ {"RDV-EVID-222","MemCtl programs the periodic refresh schedule and MemDiag can defer refreshes","V2200 Rev B section 5.13; board reset period and service cost remain profile estimates",RDV_E2_DOCUMENTED,RDV_F1_FUNCTIONAL,2},
+ {"RDV-EVID-223","All reachable reciprocal seeds and zero-input normalization were measured through SEED on a V2200 rev 06","FreeDOS v15 RUN0017 SEED.CSV; V2200 Rev B section 3.5",RDV_E4_HW_OBSERVED,RDV_F4_HW_MATCHED,2},
+ {"RDV-EVID-224","Independent opposite-bank ADDI pairs and the trailing ADDI then SUBI in a cached scalar loop did not co-issue on the measured V2200","FreeDOS v15 RUN0017 TIMING.CSV flag 0 with and without scanout",RDV_E4_HW_OBSERVED,RDV_F3_TIMED,2},
 };
 const rdv_claim *rdv_claims(size_t *count){
     if(count)*count=sizeof(claims)/sizeof(claims[0]);

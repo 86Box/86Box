@@ -92,7 +92,7 @@ typedef struct rdv_fabric {
     bool icache_active_last;           /* reset tags across ICacheOff transitions */
     rdv_fabric_line i_line[RDV_FABRIC_MAX_SETS];
     rdv_fabric_line d_line[RDV_FABRIC_MAX_SETS];
-    rdv_fabric_line shared_line; /* RISC loads and PCI reads; speculative tag only */
+    rdv_fabric_line shared_line; /* The shared RISC/PCI data buffer. */
     rdv_fabric_bank bank[RDV_FABRIC_MAX_BANKS];
     rdv_fabric_stats stats;
     /* RDV-EVID-052: MemCtl/Diag decode is documented; physical address

@@ -261,8 +261,9 @@ static bool test_warm_instruction_fetch_throughput(bool steady, enum warm_progra
     rdv_device_init(&dev, RDV_CHIP_V2200, ram, sizeof(ram), NULL, 0);
     dev.risc.strict_hazards = !steady;
     assert(rdv_risc_write_reg(&dev.risc, 130u, 1u) == RDV_OK);
-    const uint32_t add = vector ? INS(0x30u, 128u, 128u, 130u) /* addvs r128,r128,r130 */
-                                : INS(0x00u, 128u, 128u, 1u); /* addi r128,r128,1 */
+    const uint32_t add = vector ? INS(0x30u, 128u, 128u, 130u)
+                                : pair ? INS(0x10u, 128u, 128u, 130u)
+                                       : INS(0x00u, 128u, 128u, 1u);
     for (unsigned i = 0; i < words; ++i)
         emit(&dev, i * 4u, pair && (i & 1u) ? INS(0x00u, 133u, 133u, 2u) : add);
     emit(&dev, words * 4u, HALT);
@@ -314,9 +315,12 @@ static void test_shared_risc_pci_line_buffer(void) {
     assert(f.stats.shared_misses == 1u);
     (void)request(&f, RDV_MASTER_PCI, RDV_ACCESS_READ, 0x24, 4, ready);
     assert(f.stats.shared_hits == 1u);
+    ready = request(&f, RDV_MASTER_RISC_D, RDV_ACCESS_READ, 0x30, 4, ready + 1u);
+    ready = request(&f, RDV_MASTER_RISC_D, RDV_ACCESS_READ, 0x20, 4, ready);
+    assert(f.stats.shared_misses == 3u && f.stats.d_hits == 0u);
     rdv_fabric_invalidate(&f, 0x24, 4);
     (void)request(&f, RDV_MASTER_PCI, RDV_ACCESS_READ, 0x20, 4, ready + 10);
-    assert(f.stats.shared_misses == 2u);
+    assert(f.stats.shared_misses == 4u);
     p.shared_line_bytes = 8u; /* must agree with line-byte granularity */
     assert(rdv_fabric_init(&f, &p) == RDV_ERR_CONFIG);
 }

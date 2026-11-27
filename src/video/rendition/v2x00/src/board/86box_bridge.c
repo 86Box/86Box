@@ -75,8 +75,8 @@
 typedef struct rdv86 {
     vga_t vga;
     rdv_board_bus board;
-    /* Per-instance E1 reciprocal model; never presented as a ROM dump. */
-    uint32_t research_seed[RDV_SEED_ROM_WORDS];
+    /* Host-endian lookup expanded from the captured V2200 halfwords. */
+    uint32_t seed_rom[RDV_SEED_ROM_WORDS];
     rom_t bios;
     uint8_t *risc_rom;
     mem_mapping_t lfb, mmio;
@@ -1991,25 +1991,15 @@ static void *rdv86_init(const device_t *info) {
         }
         rdv86_update_ddc_lines(d);
     }
-    /* RDV-EVID-190: the genuine 2D PolylineSolid routine uses STEP Q to
-     * obtain its slope reciprocal, even without perspective texturing.
-     * Give this experimental board an explicitly labeled research seed
-     * model. The generic library remains strict; binding a recovered table
-     * later replaces this model and survives the normal soft-reset path. */
-    if (rdv_risc_bind_seed_rom_candidate(&d->board.device.risc, d->research_seed,
-                                                   RDV_SEED_ROM_WORDS, 15u) != RDV_OK)
-        fatal("V2200: reciprocal research model initialization failed.\n");
-#ifdef RDV86_TRACE_LEGACY_VGA
-    pclog("RDV2X: using inferred reciprocal seeds for the experimental V2200 "
-          "RISC; authentic hardware seed-ROM contents remain unavailable.\n");
-#endif
-    /* Perspective texturing uses the bound candidate table by default unless
+    /* RDV-EVID-223: use the V2200's measured reciprocal values unless
      * the caller opts into exact mathematical reference division. */
+    if (rdv_risc_bind_v2200_seed_rom(&d->board.device.risc, d->seed_rom, RDV_SEED_ROM_WORDS) != RDV_OK)
+        fatal("V2200: reciprocal ROM initialization failed.\n");
     {
         const rdv_perspective_profile pprofile =
             device_get_config_int("experimental_math_perspective")
                 ? RDV_PERSPECTIVE_MATH_REFERENCE
-                : RDV_PERSPECTIVE_PATENT_CANDIDATE;
+                : RDV_PERSPECTIVE_SEED_ROM;
         if (rdv_software_graphics_set_perspective_profile(&d->board.software_graphics, pprofile) !=
             RDV_OK)
             pclog("RDV2X: experimental perspective math configuration rejected\n");
@@ -2130,7 +2120,7 @@ static void *rdv86_init(const device_t *info) {
     }
 #endif
 #ifdef RDV2X_THREADED_PIXELS
-    d->board.pixel_worker = rdv_pixel_worker_create(d->research_seed, RDV_SEED_ROM_WORDS);
+    d->board.pixel_worker = rdv_pixel_worker_create(d->seed_rom, RDV_SEED_ROM_WORDS);
     d->scanout = rdv_native_scanout_create();
     if (d->scanout)
         video_set_target_release_monitor(d->vga.svga.monitor_index, rdv86_release_native_target, d);

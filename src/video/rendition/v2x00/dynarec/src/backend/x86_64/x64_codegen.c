@@ -325,7 +325,7 @@ static void emit_seedsr(x64_buf *b, int dst, int value, int shift_reg, uint32_t 
     const size_t normalized = x64_jmp_rel32(b, 0);
     x64_patch_rel32(b, zero_input, b->pos);
     x64_mov_ri32(b, X64_RDX, 0u);
-    x64_mov_ri32(b, X64_RAX, 0u);
+    x64_mov_ri32(b, X64_RAX, VRD_SEED_ROM_WORDS / 2u);
     x64_patch_rel32(b, normalized, b->pos);
 
     x64_store32(b, X64_RBP, off_cpu(offsetof(vrd_cpu, scale)), X64_RDX);

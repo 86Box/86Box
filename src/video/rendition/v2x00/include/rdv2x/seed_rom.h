@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
  * RDV-EVID-024/025/026: pure byte conversion and evidence declaration.
- * Absolutely no implied V2100/V2200 hardware seed-ROM content.
+ * RDV-EVID-223: V2200 values captured via the SEED instruction.
  */
 #ifndef RDV2X_SEED_ROM_H
 #define RDV2X_SEED_ROM_H
@@ -26,6 +26,9 @@ rdv_result rdv_seed_rom_generate_research_candidate(uint32_t *words, size_t coun
  * storage for the lifetime of the RISC binding. */
 rdv_result rdv_risc_bind_seed_rom_candidate(rdv_risc *r, uint32_t *storage, size_t word_capacity,
                                             unsigned precision_bits);
+/* Install the measured V2200 lookup in caller-owned storage. The lower
+ * 4096 indexes are unreachable and are initialized to zero. */
+rdv_result rdv_risc_bind_v2200_seed_rom(rdv_risc *r, uint32_t *storage, size_t word_capacity);
 /* Shared V2200 normalization/index/lookup used by seedsr and step q. */
 rdv_result rdv_seed_rom_normalize(uint32_t input, uint32_t *index, uint32_t *scale);
 rdv_result rdv_seed_rom_lookup(const rdv_risc *r, uint32_t input, uint32_t *word, uint32_t *index,

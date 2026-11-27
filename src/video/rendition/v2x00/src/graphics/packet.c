@@ -84,16 +84,21 @@ static uint32_t pending_drawctl(const rdv_risc *r) {
     return r->drawctl;
 }
 
-static bool pending_gpr_write(const rdv_risc *r, unsigned physical, uint64_t *issued,
-                              bool *odd_lane) {
+static bool pending_shadow_write(const rdv_risc *r, unsigned physical, uint64_t *issued,
+                                 bool *odd_lane) {
     unsigned stage;
     unsigned newest_stage = 0u;
     bool found = false;
     bool newest_odd = false;
     uint64_t newest = 0u;
+    uint32_t drawctl = r->drawctl;
     for (stage = RDV_W; stage >= RDV_X1; --stage) {
         const rdv_latch *l = &r->stage[stage];
         if (!l->valid)
+            continue;
+        if (l->executed && l->writes_result && l->dest == 40u)
+            drawctl = l->result;
+        if ((drawctl & 15u) != 11u)
             continue;
         if ((l->writes_result && l->dest_physical == physical) ||
             (l->writes_odd && l->dest_odd_physical == physical)) {
@@ -126,7 +131,7 @@ static void apply_pending_mono_group(rdv_risc *r, rdv_graphics_packet *p,
         uint64_t when = 0u;
         unsigned index = group[lane];
         bool odd = false;
-        if (pending_gpr_write(r, 128u + index, &when, &odd) &&
+        if (pending_shadow_write(r, 128u + index, &when, &odd) &&
             (winner == 3u || when > newest || (when == newest && odd && !newest_odd))) {
             newest = when;
             newest_odd = odd;
@@ -235,22 +240,22 @@ rdv_result rdv_graphics_prepare(rdv_risc *r, rdv_latch *l) {
         }
     }
     if (p->kind == RDV_IC_TRIANGLE) {
-        uint32_t forwarded[RDV_GRAPHICS_TRI_REGS];
+        uint32_t forwarded[RDV_GRAPHICS_TRI_REGS] = {0};
         static const unsigned groups[6][3] = {{4u, 6u, 7u},    {8u, 10u, 11u},  {20u, 22u, 23u},
                                               {24u, 26u, 27u}, {36u, 38u, 39u}, {40u, 42u, 43u}};
         p->triangle_shadow_tracked = 1u;
         p->triangle_shadow_valid = r->triangle_shadow_valid;
         for (i = 0u; i < RDV_GRAPHICS_TRI_REGS; ++i) {
-            result = rdv_risc_read_forwarded(r, (uint8_t)(128u + i), &forwarded[i]);
-            if (result != RDV_OK)
-                return result;
-            p->triangle_registers[i] = forwarded[i];
-            if (!pending_gpr_write(r, 128u + i, NULL, NULL)) {
-                uint32_t shadow;
-                if (rdv_risc_triangle_shadow_read(r, i, &shadow))
-                    p->triangle_registers[i] = shadow;
-            } else {
+            if (pending_shadow_write(r, 128u + i, NULL, NULL)) {
+                result = rdv_risc_read_forwarded(r, (uint8_t)(128u + i), &forwarded[i]);
+                if (result != RDV_OK)
+                    return result;
+                p->triangle_registers[i] = forwarded[i];
                 p->triangle_shadow_valid |= UINT64_C(1) << i;
+            } else {
+                /* Rev B §2.10 and RUN0017: enabling shadowing does not
+                 * copy earlier writes from the RISC register file. */
+                (void)rdv_risc_triangle_shadow_read(r, i, &p->triangle_registers[i]);
             }
         }
         if (p->drawctl & 0x4000u) {

@@ -92,55 +92,22 @@ static inline bool rdv_fabric_dcache_timing_fast(rdv_fabric *f, uint32_t address
         return false;
     {
         const uint32_t line = address >> f->line_shift;
-        rdv_fabric_line *entry = &f->d_line[line & (f->cfg.d_sets - 1u)];
-        if (f->cfg.shared_line_bytes) {
-            if (!f->shared_line.valid || f->shared_line.tag != line)
-                return false;
-            if (f->shared_line.ready_sclk > cycle) {
-                const uint64_t ready = f->shared_line.ready_sclk;
-                const uint64_t wait = ready - cycle;
-                if (wait > 1000000u)
-                    return false;
-                f->stats.requests[RDV_MASTER_RISC_D]++;
-                f->stats.shared_hits++;
-                f->stats.merged_misses++;
-                if (!entry->valid || entry->tag != line)
-                    entry->payload_valid = false;
-                entry->tag = line;
-                entry->ready_sclk = ready;
-                entry->valid = true;
-                *extra = (uint32_t)wait;
-                return true;
-            }
-            if (f->cfg.hit_cycles > 1000000u)
-                return false;
-            f->stats.requests[RDV_MASTER_RISC_D]++;
-            f->stats.shared_hits++;
-            if (!entry->valid || entry->tag != line)
-                entry->payload_valid = false;
-            entry->tag = line;
-            entry->ready_sclk = cycle + f->cfg.hit_cycles;
-            entry->valid = true;
-            *extra = f->cfg.hit_cycles;
-            return true;
-        }
+        const bool shared = f->cfg.shared_line_bytes != 0u;
+        rdv_fabric_line *entry = shared ? &f->shared_line : &f->d_line[line & (f->cfg.d_sets - 1u)];
         if (!entry->valid || entry->tag != line)
             return false;
-        if (entry->ready_sclk > cycle) {
-            const uint64_t wait = entry->ready_sclk - cycle;
-            if (wait > 1000000u)
-                return false;
-            f->stats.requests[RDV_MASTER_RISC_D]++;
-            f->stats.d_hits++;
-            f->stats.merged_misses++;
-            *extra = (uint32_t)wait;
-            return true;
-        }
-        if (f->cfg.hit_cycles > 1000000u)
+        const bool pending = entry->ready_sclk > cycle;
+        const uint64_t wait = pending ? entry->ready_sclk - cycle : f->cfg.hit_cycles;
+        if (wait > 1000000u)
             return false;
+        if (pending)
+            f->stats.merged_misses++;
+        if (shared)
+            f->stats.shared_hits++;
+        else
+            f->stats.d_hits++;
         f->stats.requests[RDV_MASTER_RISC_D]++;
-        f->stats.d_hits++;
-        *extra = f->cfg.hit_cycles;
+        *extra = (uint32_t)wait;
         return true;
     }
 }
@@ -154,7 +121,9 @@ static inline bool rdv_fabric_dcache_read_fast(rdv_fabric *f, uint32_t address, 
     {
         const uint32_t line = address >> f->line_shift;
         const uint32_t offset = address & f->line_mask;
-        rdv_fabric_line *entry = &f->d_line[line & (f->cfg.d_sets - 1u)];
+        const rdv_fabric_line *entry = f->cfg.shared_line_bytes
+                                           ? &f->shared_line
+                                           : &f->d_line[line & (f->cfg.d_sets - 1u)];
         if (!entry->valid || entry->tag != line || !entry->payload_valid ||
             entry->ready_sclk > f->bound_risc->cycles || offset + bytes > f->cfg.line_bytes)
             return false;

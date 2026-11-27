@@ -175,6 +175,25 @@ static void test_paired_multiply_interlock(void) {
         assert(d.risc.timing_counters.multiply_dependency_cycles == 1u);
     }
 }
+static void test_independent_scalar_addi_issue(void) {
+    for (unsigned steady = 0u; steady < 2u; ++steady) {
+        for (unsigned op = 0u; op <= 1u; ++op) {
+            uint8_t ram[256] = {0};
+            rdv_device d;
+            rdv_device_init(&d, RDV_CHIP_V2200, ram, sizeof(ram), NULL, 0);
+            d.risc.strict_hazards = !steady;
+            emit(&d, 0u, INS(0x00u, 160u, 160u, 1u));
+            emit(&d, 4u, INS(op, 161u, 161u, 3u));
+            emit(&d, 8u, HALT);
+            rdv_risc_host_start(&d.risc, 0u);
+            (void)rdv_risc_run(&d.risc, 3u);
+            assert(d.risc.issued == 1u && d.risc.stage[RDV_X1].paired_raw == 0u);
+            (void)rdv_risc_run(&d.risc, 100u);
+            assert(!d.risc.faulted && d.risc.halted);
+            assert(d.risc.gpr[160] == 1u && d.risc.gpr[161] == (op ? 0u - 3u : 3u));
+        }
+    }
+}
 static void test_fifo_output_wb_backpressure(void) {
     uint8_t ram[256] = {0};
     rdv_device d;
@@ -301,6 +320,7 @@ int main(void) {
     test_vector_multiply_launch_and_forward();
     test_scalar_multiply_interlock();
     test_paired_multiply_interlock();
+    test_independent_scalar_addi_issue();
     test_fifo_output_wb_backpressure();
     test_rejected_latency_is_explicit();
     test_hazard_counts_issued_not_idle_clocks();

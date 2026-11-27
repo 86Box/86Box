@@ -67,7 +67,7 @@ static void wr_be32(uint8_t *vram, uint32_t addr, uint32_t w) {
 
 static uint32_t g_seed_table[RDV_SEED_ROM_WORDS];
 
-static void test_native_vram_cache_timing(void) {
+static void test_native_vram_cache_timing(bool icache_off) {
     const rdv_fabric_profile profile = {
         .line_bytes = 16u, .i_line_bytes = 32u, .i_sets = 64u, .d_sets = 64u,
         .banks = 4u, .bank_bit = 4u, .row_bit = 12u, .mclk_numerator = 2u,
@@ -93,7 +93,7 @@ static void test_native_vram_cache_timing(void) {
         wr_be32(vram, 0x2004u, 0x23456701u);
         wr_be32(vram, 0x2010u, 0x76543210u);
         rdv_risc_host_start(&b->device.risc, 0x1000u);
-        b->device.risc.flag &= ~8u;
+        b->device.risc.flag = icache_off ? 8u : 0u;
         b->native[0x48] = 0u;
         b->risc_held = false;
         b->risc_reset_armed = false;
@@ -103,7 +103,11 @@ static void test_native_vram_cache_timing(void) {
         CHECK(b->device.risc.gpr[129] == 0x89abcdefu);
         CHECK(b->device.risc.gpr[130] == 0x23456701u);
         CHECK(b->device.risc.gpr[131] == 0x76543210u);
-        CHECK(b->fabric.stats.i_misses == 1u && b->fabric.stats.d_misses == 2u);
+        CHECK(b->fabric.stats.i_misses == (icache_off ? 0u : 1u));
+        if (icache_off)
+            CHECK(b->fabric.stats.requests[RDV_MASTER_RISC_I] == 5u);
+        CHECK(b->fabric.stats.uncached_requests == (icache_off ? 5u : 0u));
+        CHECK(b->fabric.stats.d_misses == 2u);
         CHECK(b->fabric.stats.requests[RDV_MASTER_RISC_D] == 2u);
     }
     rdv_board_bus_destroy(b);
@@ -2719,7 +2723,8 @@ static void test_x64_loop_temp_reuse(void) {
 #endif
 
 int main(void) {
-    test_native_vram_cache_timing();
+    test_native_vram_cache_timing(false);
+    test_native_vram_cache_timing(true);
     printf("=== Verite V2200 Nuclear Dynarec + Fast Graphics Differential Suite ===\n");
     test_smc_page_count_saturation();
     test_emitter_capacity();

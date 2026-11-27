@@ -241,6 +241,17 @@ static void test_seed_index_and_rom_provenance(void) {
     assert(d.risc.gpr[134] == 0x80008888u);
     assert(d.risc.seed_origin == RDV_SEED_PATENT_CANDIDATE);
     assert(rdv_risc_bind_seed_rom_labeled(&d.risc, NULL, 0u, RDV_SEED_UNKNOWN) == RDV_OK);
+    assert(rdv_risc_bind_v2200_seed_rom(&d.risc, parsed, RDV_SEED_ROM_WORDS) == RDV_OK);
+    assert(d.risc.seed_origin == RDV_SEED_HARDWARE_DUMP);
+    const uint32_t inputs[] = {0u, 1u, 0x80080000u, UINT32_MAX};
+    const uint32_t indexes[] = {0x1000u, 0x1000u, 0x1001u, 0x1fffu};
+    const uint32_t scales[] = {0u, 1u, 32u, 32u};
+    const uint32_t seeds[] = {0x7fea0000u, 0x7fea0000u, 0x7fe40000u, 0x40000000u};
+    for (unsigned i = 0u; i < sizeof(inputs) / sizeof(*inputs); ++i) {
+        uint32_t word, index, scale;
+        assert(rdv_seed_rom_lookup(&d.risc, inputs[i], &word, &index, &scale) == RDV_OK);
+        assert(word == seeds[i] && index == indexes[i] && scale == scales[i]);
+    }
     free(table);
     free(parsed);
     free(raw);

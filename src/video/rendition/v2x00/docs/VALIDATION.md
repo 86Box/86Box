@@ -1,5 +1,43 @@
 # Validation ledger / known departures from hardware
 
+## V2200 silicon capture RUN0017
+
+The FreeDOS v15 PCI I/O probe completed on a physical PCI 1163:2000 rev 06
+behind an ASM1083. We ran the same probe in 86Box with the native RISC
+dynarec and timed VRAM enabled.
+
+- The 4,096 reachable reciprocal table entries come from `SEED.CSV`.
+  All 4,130 sampled seeds, scales, indexes and shifted results match,
+  including zero input. The writable segment selectors already contained
+  different values at startup. The capture and emulator agree on the
+  seed index in the upper 13 bits of Seg.
+- Both spans, the three triangle buffers, the indexed RGB565 span and
+  the depth buffer match byte for byte. The flat-triangle buffer retains
+  its background because the probe writes its geometry before enabling
+  triangle shadowing. The depth and Gouraud probes enter with shadowing
+  already enabled.
+- All 32 timing-loop result words and 16 fill endpoint words match.
+  Timing improved after restricting scalar pairing in the measured ADDI
+  loop, removing the extra data cache, and accounting for every uncached
+  native fetch.
+
+Measured RISC cycles with scanout disabled and the default VM clocks
+
+| Probe | Previous 86Box | Updated 86Box | Physical V2200 |
+| --- | ---: | ---: | ---: |
+| Opposite-bank ADDI loop | 4,876 | 8,972 | 9,059 |
+| Loads with 32-byte stride | 8,752 | 17,017 | 83,101 |
+| Opposite-bank ADDI loop with ICacheOff | 9,268 | 26,844 | 242,248 |
+| 512-pixel fill | 188 | 194 | 381 |
+
+The physical board reported SClkPLL `008A443A` and MemCtl `00151A5F`.
+The baseline VM reported `6002480E` and `00303C0B`. The physical
+DirectMClk input frequency was unmeasured. A VM run at 83.044 MHz for
+both SClk and MClk still measured about 44,500 cycles for the uncached
+opposite-bank loop with scanout off. The physical run took 242,248 cycles.
+Absolute cache-miss and graphics completion timing still needs calibration
+under matched clock and memory settings.
+
 ## VQuake CPU and resolution sweeps
 
 `scripts/vquake_cpu_sweep.py` runs VQuake 1.08 beta 1 `timedemo demo1` with
@@ -51,6 +89,10 @@ domain to use the guest's latest programming. The pixel override applies to
 native scanout. Legacy VGA uses its own timing.
 
 ## Shared VRAM timing
+
+The V2200 RISC and PCI share a single 16-byte data buffer. A request for
+another data line replaces the previous line. Standalone profiles can
+configure a direct-mapped data cache. See V2200 Rev B §2.4.
 
 **Model shared VRAM timing** is enabled by default on the experimental V2200.
 Native scanout requests discrete FIFO refills paced by the programmed pixel
@@ -146,8 +188,10 @@ before testing dependencies. Shifts, comparisons, immediate loads and a single
 scalar multiply can participate. Two multiply
 instructions share a multiplier and issue separately. The interpreter keeps
 the multiply result delay. Memory, branch, FIFO, graphics and vector operations
-issue separately, and debug stepping advances one word at a time. Physical
-pairing rules remain unverified.
+issue separately, and debug stepping advances one word at a time. RUN0017
+measured the same cached loop duration for opposite-bank, same-bank and
+dependent ADDI chains. ADDI followed by ADDI or SUBI issues separately in
+both backends. Other scalar pairing rules remain provisional.
 
 Configure the standalone build with
 `-DRDV2X_RENDITION_REFERENCE_ARCHIVE=/path/to/CTRL3221.ZIP` to also enable
@@ -188,7 +232,9 @@ Full 86Box integration has separately run a genuine V2200 BIOS and full-frame VB
 
 Normalized Decal/Modulate and fractional blend tests validate an explicitly reconstructed nearest-/255 policy. No test is presented as proof of silicon-exact fractional multiplier rounding. Triangle coverage/depth tests use independently expected coordinates and numeric values. Native foreground replication, component-updated ARGB state, packed masks, pad/NoPad expansion, dither and GPU cache bypass are covered.
 
-Physical timing, complete driver compatibility, full perspective/textured triangles, and V2100 behavior remain unverified. No confidence rating is promoted solely because CTest passes.
+See the RUN0017 comparison for the physical V2200 cases covered. Complete
+driver compatibility, full perspective/textured triangles, and V2100
+behavior remain unverified.
 
 ## Historical validation ledger
 

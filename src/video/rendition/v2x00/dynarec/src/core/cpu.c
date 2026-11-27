@@ -255,7 +255,7 @@ uint32_t vrd_helper_seedsr(vrd_cpu *c, uint32_t val, uint32_t shift_arg) {
         while (tmp) { ++width; tmp >>= 1u; }
 #endif
     }
-    uint32_t index = width ? ((val << (32u - width)) >> 19u) : 0u;
+    uint32_t index = width ? ((val << (32u - width)) >> 19u) : VRD_SEED_ROM_WORDS / 2u;
     uint32_t raw   = (c->seed_rom && index < VRD_SEED_ROM_WORDS) ? c->seed_rom[index] : 0u;
     c->seed        = raw;
     c->seed_index  = index;

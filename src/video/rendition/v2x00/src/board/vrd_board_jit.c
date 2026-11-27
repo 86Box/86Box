@@ -679,11 +679,9 @@ static uint32_t bridge_gfx_exec(void *user, vrd_cpu *c, uint32_t pc, uint32_t ra
         pkt.operand_count   = 2u;
         pkt.triangle_shadow_tracked = 1u;
         pkt.triangle_shadow_valid   = c->triangle_shadow_valid;
-        for (unsigned i = 0u; i < RDV_GRAPHICS_TRI_REGS; ++i) {
-            pkt.triangle_registers[i] = (c->triangle_shadow_valid & (UINT64_C(1) << i))
-                                            ? c->triangle_shadow[i]
-                                            : c->gpr[128u + i];
-        }
+        for (unsigned i = 0u; i < RDV_GRAPHICS_TRI_REGS; ++i)
+            if (c->triangle_shadow_valid & (UINT64_C(1) << i))
+                pkt.triangle_registers[i] = c->triangle_shadow[i];
         /* Vector ADD precedes triangle launch and supplies final shadowed pair! */
         if (phys_d0 >= 128u && phys_d0 < 176u) {
             tri_apply_shadow_mono(pkt.triangle_registers, &pkt.triangle_shadow_valid,

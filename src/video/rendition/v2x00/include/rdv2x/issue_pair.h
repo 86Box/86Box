@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
  * RDV-EVID-031: provisional even/odd issue policy based on Rendition
- * WO1997034224A1 Figure 8. Pair eligibility is a model choice.
+ * WO1997034224A1 Figure 8. RDV-EVID-224: the measured V2200 issued
+ * ADDI followed by ADDI or SUBI in separate clocks.
  */
 #ifndef RDV2X_ISSUE_PAIR_H
 #define RDV2X_ISSUE_PAIR_H
@@ -44,11 +45,14 @@ static inline bool rdv_independent_alu_pair(uint32_t first, uint32_t second,
                                             uint32_t first_regs, uint32_t second_regs) {
     const unsigned a = first_regs >> 16u;
     const unsigned b = second_regs >> 16u;
+    const unsigned first_op = first >> 24u;
+    const unsigned second_op = second >> 24u;
     /* Both operand reads precede writeback. Only the younger operation
      * reading the older operation's destination requires another cycle. */
     return first_regs && second_regs && ((a ^ b) & 1u) &&
            a != ((second_regs >> 8u) & 255u) && a != (second_regs & 255u) &&
-           !(rdv_scalar_multiply(first >> 24u) && rdv_scalar_multiply(second >> 24u));
+           !(first_op == 0u && second_op <= 0x01u) &&
+           !(rdv_scalar_multiply(first_op) && rdv_scalar_multiply(second_op));
 }
 
 #endif

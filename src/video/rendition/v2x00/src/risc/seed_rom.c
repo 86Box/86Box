@@ -4,6 +4,23 @@
  */
 #include "rdv2x/seed_rom.h"
 #include <limits.h>
+
+static const uint16_t v2200_seed_halfwords[] = {
+#include "seed_rom_v2200.inc"
+};
+_Static_assert(sizeof(v2200_seed_halfwords) / sizeof(*v2200_seed_halfwords) ==
+                   RDV_SEED_ROM_WORDS / 2u, "Incomplete V2200 seed table");
+
+rdv_result rdv_risc_bind_v2200_seed_rom(rdv_risc *r, uint32_t *storage, size_t capacity) {
+    if (!r || !storage || capacity < RDV_SEED_ROM_WORDS)
+        return RDV_ERR_CONFIG;
+    for (size_t i = 0; i < RDV_SEED_ROM_WORDS / 2u; ++i) {
+        storage[i] = 0u;
+        storage[RDV_SEED_ROM_WORDS / 2u + i] = (uint32_t)v2200_seed_halfwords[i] << 16u;
+    }
+    return rdv_risc_bind_seed_rom_labeled(r, storage, RDV_SEED_ROM_WORDS, RDV_SEED_HARDWARE_DUMP);
+}
+
 rdv_result rdv_seed_rom_decode_be(const uint8_t *bytes, size_t size, uint32_t *words,
                                   size_t count) {
     size_t i;
@@ -82,7 +99,8 @@ rdv_result rdv_seed_rom_normalize(uint32_t input, uint32_t *index, uint32_t *sca
     if (!index || !scale)
         return RDV_ERR_CONFIG;
     width = bit_width(input);
-    normalized = width ? ((input << (32u - width)) >> 19u) : 0u;
+    /* RDV-EVID-223: zero selects the first normalized entry with Scale=0. */
+    normalized = width ? ((input << (32u - width)) >> 19u) : RDV_SEED_ROM_WORDS / 2u;
     if (normalized >= RDV_SEED_ROM_WORDS)
         return RDV_ERR_CONFIG;
     *index = normalized;
