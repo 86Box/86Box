@@ -89,7 +89,7 @@ static const device_config_t acerv62x_config[] = {
         .selection      = { { 0 } },
         .bios           = {
             {
-                .name          = "Acer BIOS V2.1 - Revision 1.0 C0",
+                .name          = "Acer BIOS V2.1 - Release 1.0 C0",
                 .internal_name = "acerv62x_c0",
                 .bios_type     = BIOS_NORMAL, 
                 .files_no      = 1,
@@ -98,7 +98,7 @@ static const device_config_t acerv62x_config[] = {
                 .files         = { "roms/machines/acerv62x/v62xc0.bin", "" }
             },
             {
-                .name          = "Acer BIOS V2.1 - Revision 1.0 C0 S1",
+                .name          = "Acer BIOS V2.1 - Release 1.0 C0 S1",
                 .internal_name = "acerv62x",
                 .bios_type     = BIOS_NORMAL, 
                 .files_no      = 1,
