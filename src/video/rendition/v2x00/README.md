@@ -100,10 +100,10 @@ card has the VPX 3225D connected by default.
 
 The device settings group graphics and timing, video input, and experimental
 rendering options. RISC recompilation, native RISC cache timing, and shared
-VRAM timing are enabled by default. The 86Box build also defaults to host
-rendering workers (`RDV2X_THREADED_PIXELS`) and unaligned DMA compatibility
-(`RDV2X_ALLOW_UNALIGNED_DMA`). Existing CMake build directories retain their
-cached option values.
+VRAM timing are enabled by default. Both 86Box and the standalone core enable
+host rendering and scanout workers (`RDV2X_THREADED_PIXELS`) by default. 86Box
+also enables unaligned DMA compatibility (`RDV2X_ALLOW_UNALIGNED_DMA`). Existing
+CMake build directories retain their cached option values.
 
 ## Directory structure
 

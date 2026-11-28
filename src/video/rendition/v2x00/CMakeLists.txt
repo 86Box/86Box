@@ -61,7 +61,7 @@ option(RDV2X_ALLOW_UNALIGNED_DMA "Allow unaligned Vérité DMA data transfers fo
 if(RDV2X_ALLOW_UNALIGNED_DMA)
     target_compile_definitions(rdv2x PUBLIC RDV2X_ALLOW_UNALIGNED_DMA)
 endif()
-option(RDV2X_THREADED_PIXELS "Run eligible Vérité rendering on host workers" OFF)
+option(RDV2X_THREADED_PIXELS "Run eligible Vérité rendering on host workers" ON)
 if(RDV2X_THREADED_PIXELS)
     enable_language(CXX)
     find_package(Threads REQUIRED)
