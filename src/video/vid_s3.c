@@ -4971,7 +4971,7 @@ s3_recalctimings(svga_t *svga)
         svga->hoverride = 1;
     else {
         svga->hoverride = 0;
-        if (((s3->chip == S3_TRIO32) || (s3->chip == S3_TRIO64)) && enhanced_8bpp_modes)
+        if (((s3->chip == S3_TRIO32) || (s3->chip == S3_TRIO64) || (s3->chip == S3_VISION868) || (s3->chip == S3_VISION968)) && enhanced_8bpp_modes)
             svga->hoverride = 1;
         else if ((s3->bpp == 2) && enhanced_8bpp_modes)
             svga->hoverride = 1;
@@ -5101,7 +5101,7 @@ s3_trio64v_recalctimings(svga_t *svga)
         if ((svga->crtc[0x3a] & 0x10) && !svga->lowres) {
             switch (svga->bpp) {
                 case 8:
-                    svga->render = svga_render_8bpp_highres;
+                    svga->render = svga_render_8bpp_s3_highres;
                     break;
                 case 15:
                     svga->render = svga_render_15bpp_highres;
