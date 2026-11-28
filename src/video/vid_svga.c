@@ -1948,6 +1948,8 @@ svga_init(const device_t *info, svga_t *svga, void *priv, int memsize,
     svga->cable_connected = 1;
     svga->ksc5601_english_font_type = 0;
 
+    svga->ignore_dac_mask = 0;
+
     /* TODO: Move DEVICE_MCA to 16-bit once the device flags have been appropriately corrected. */
     if ((info->flags & DEVICE_MCA) || (info->flags & DEVICE_MCA32) ||
         (info->flags & DEVICE_EISA) || (info->flags & DEVICE_AT32) ||
