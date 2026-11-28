@@ -69,17 +69,19 @@ includes the Qt adapter, use the [MSYS2 UCRT64 build](#msys2-ucrt64-dynarec-buil
 
 ## 86Box integration
 
-`RDV2X_FOUNDATION=ON` compiles the portable core into 86Box.
-`RDV2X_REGISTER_RESEARCH_CARDS=ON` enables the experimental V2200 PCI card.
+86Box builds the V2200 core and exposes the experimental V2200 PCI card by
+default. CMake controls these through `RDV2X_FOUNDATION` and
+`RDV2X_REGISTER_RESEARCH_CARDS`, respectively.
 Place a separately supplied V2200 option ROM at `video/rendition/v2200.bin`
 under an 86Box ROM search directory, then select **Rendition Verite V2200
 (experimental)** in the guest machine configuration.
 
 The device settings group graphics and timing, video input, and experimental
 rendering options. RISC recompilation, native RISC cache timing, and shared
-VRAM timing are enabled by default. The optional CMake flags
-`RDV2X_THREADED_PIXELS=ON` and `RDV2X_ALLOW_UNALIGNED_DMA=ON` enable host pixel
-workers and unaligned DMA compatibility, respectively.
+VRAM timing are enabled by default. The 86Box build also defaults to host
+rendering workers (`RDV2X_THREADED_PIXELS`) and unaligned DMA compatibility
+(`RDV2X_ALLOW_UNALIGNED_DMA`). Existing CMake build directories retain their
+cached option values.
 
 ## Directory structure
 
@@ -104,7 +106,7 @@ src/video/rendition/v2x00/
   evidence/                 # machine-readable sources, claims, patents
   docs/                     # architecture, measurements, roadmap, known unknowns
   scripts/                  # evidence lint, UC inspector, report generation
-  86box_sources.cmake       # opt-in 86Box object source integration
+  86box_sources.cmake       # 86Box video library integration
   CMakeLists.txt            # standalone library and CTest
 ```
 
@@ -250,14 +252,13 @@ MSYS2 UCRT64 shell. It builds and tests the standalone core, runs the
 benchmarks exercise arithmetic loops, VRAM store loops, and exact invalidation
 checks with 2,048 resident code blocks.
 
-The build script enables `RDV2X_DEBUG_MENU` by default. Set the environment
-variable `RDV2X_DEBUG_MENU=OFF` to omit the menu. With the option enabled,
-open **Tools › Vérité Debug › Dynarec Settings** to force the interpreter,
-toggle block chaining, self-loop compilation, or IR optimization, and change
-the maximum number of instructions compiled per block. Changing settings
-takes effect on the next device tick, flushes the native code cache, and
-lasts for the emulator process. The per-device RISC dynarec setting must be
-enabled to switch back to native execution. **Log Dynarec Statistics** writes
+Set the environment variable `RDV2X_DEBUG_MENU=ON` before running the script
+to enable the optional Qt debug menu. Open **Tools › Vérité Debug › Dynarec
+Settings** to force the interpreter, toggle block chaining, self-loop
+compilation, or IR optimization, and change the maximum number of instructions
+compiled per block. Changes take effect on the next device tick, flush the
+native code cache, and last for the emulator process. Enable the per-device
+RISC dynarec setting to switch back to native execution. **Log Dynarec Statistics** writes
 lifetime counters for the active card to the 86Box log. Use `-L path` to
 capture the log in a file.
 
