@@ -946,11 +946,11 @@ rdv_result rdv_software_pixel_coverage(rdv_software_graphics *e, int32_t x, int3
     need_dst = (mask != full_mask) || e->need_dst_base;
     read_dst = need_dst && !e->dst_rd_disable;
     if (need_dst && !read_dst) {
-        destination_color = s[22]; /* DstColor is canonical ARGB and never BGR-swapped. */
+        destination_color = s[22]; /* Keep the canonical ARGB value for blending. */
         /* A full-plane Replace only needs the canonical color for blending.
-         * Native destination bits matter for masking and destination-based ROPs. */
+         * Scalar masks and ROPs need both operands in the destination bit order. */
         if (mask != full_mask || e->rop_mode != 12u)
-            old = pack(s[22], e->dst_fmt, 0u);
+            old = pack_ordered(destination_color, e->dst_fmt, 0u, !e->parallel && e->dst_bgr);
     }
     if (read_dst) {
         rc = vram_read_fast(e, address, e->bytes_per_pixel, &old);
@@ -961,6 +961,7 @@ rdv_result rdv_software_pixel_coverage(rdv_software_graphics *e, int32_t x, int3
     }
     if (e->blend_en)
         color = blend_pixel_fast(color, destination_color, (s[5] >> 4u) & 15u, (s[5] >> 8u) & 15u);
+    /* Parallel draws already supply packed destination lanes. */
     if (!e->parallel) {
         unsigned dither = 0u;
         if (e->dither_en) {
@@ -969,8 +970,7 @@ rdv_result rdv_software_pixel_coverage(rdv_software_graphics *e, int32_t x, int3
             dither = matrix[((unsigned)y + (s[17] >> 4u)) & 3u][((unsigned)x + s[17]) & 3u];
         }
         color = pack_ordered(color, e->dst_fmt, dither, e->dst_bgr);
-    } else if (e->dst_bgr && e->bytes_per_pixel == 4u)
-        color = swap_rb(color);
+    }
     value = rop(e->rop_mode, color, old);
     value = ((value & mask) | (old & ~mask)) & full_mask;
     if (!read_dst || value != old)

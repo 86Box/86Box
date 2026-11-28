@@ -1,0 +1,59 @@
+# Vérité V1000 implementation notes
+
+The 1996 Rendition `RELDIAG5` suite labels `DIAG4M9` for the 4 MiB V1000
+mask steps X and Y. Its archived reference words are the starting point
+for a V1000 core. The same payloads have been replayed on the V2200 and on
+the linked V1000 branch at `27bce6f169caede1c62a743d77968ffc4a9e5667`.
+The [baseline comparison](../v2x00/docs/V1000_DIAGNOSTIC_COMPARISON.md)
+records the individual results. The [residual audit](../v2x00/docs/V1000_DIAGNOSTIC_RESIDUALS.md)
+records controls that isolate the causes.
+
+## RISC and board behavior
+
+| Area | V1000 fixture or replay evidence | V2200 contract |
+| --- | --- | --- |
+| Taken jumps in a delay slot | `TRALU` begins with a chain of jumps whose delay slots contain other jumps. The linked core completes it with `PC` and next `PC`. Replacing the entry chain with a legal jump preserves all of that core's FIFO output. | Rev. B §2.5 excludes jumps in jump delay slots. The original `TRALU` faults at `0x14`. |
+| Reciprocal seed | All 28 `TRALU` output mismatches on the linked V1000 are reads of the seed register. Its exact-division approximation differs from the archived seed values. | The captured `RUN0017` V2200 table matches all 30 seeds exercised by `TRALU` after the entry edit. Other V1000 seed values still need independent validation. |
+| Repeated draw writeback | The tests expect iterated values in the RISC destination pairs after `rdraw`. The compatibility control uses `S2 + Cnt × S1` for each pair. It matches `PET111B`, `PETST11S`, `PETEST4`, `PETEST40`, `PETEST41`, `PETEST8`, `PETEST8A`, `PETEST8X`, and `PETEST13`. For example, `PETEST13` subtracts 40 from X after a 40-pixel draw. | Rev. B §2.9 leaves the RISC registers unchanged on `rdraw`. Four earlier microcode edits remove explicit compensation in the scanline and BIK probes. |
+| PCI and host FIFO | The linked V1000 boots using PHX49 and the original DOS diagnostic reaches `TRALU`. Its guest output file stays empty in the timed run with either RISC worker setting. Its direct core supplies all 2,790 FIFO words. | The V1000 DOS diagnostic stops at `vInquirePCI` on the V2200. Direct replay supplies the same input payload after PCI discovery. |
+
+The entry sequence and the host FIFO handoff are separate tests. A working
+V1000 core should pass the entry sequence with the original payload and
+complete the guest's programmed I/O and DMA path as well.
+
+## Pixel engine
+
+| Area | V1000 fixture behavior or remaining question | V2200 contract or control |
+| --- | --- | --- |
+| Scissor | The original out-of-range and high-bit cases use wider bounds. A full-width scratch control matches `PET103D` and reaches 131/132 in `PET103A` and 70/72 in `PET103K`. The remaining edge cases need silicon tests. | Rev. B §4 uses 12-bit scissor fields and limits destination coordinates to `[0, 2048)`. |
+| Packed parallel source | In `PET104B` a 32-bit parallel Replace writes the packed foreground word, including when `DstBGR` is set. This also accounts for part of `PET107B` and `PET119`. | Rev. B §4.9 specifies native destination lanes for parallel foreground data. The packed path can share this rule. |
+| Parallel constant destination | `PET105A` expects two different 565 operands from one packed `DstColor` word. The same control contributes 64 matches in `PET107B` and 100 in `PET119`. `PET107B` still differs in 271 words after both packed controls. | Rev. B §4.12 defines canonical ARGB for `DstColor`. Keep the V1000 parallel-lane convention explicit. |
+| Scalar BGR logical operations | The XOR and XNOR fixtures combine operands in destination order. | Scalar `DstColor` stays canonical for blending. The pack into the native destination format precedes the logical operation and plane mask. This explains the 14 BGR constant-color regressions. |
+| 8-bit BGR and chroma key | Several archived packed BGR and point-sampled chroma-key probes validate these paths. Exact results and remaining cases are in the comparison. | Preserve the RGB332 component widths in BGR order and use the Rev. B transparency behavior for textured draws and parallel byte enables. |
+| Fog precision | `PET106` and `PETEST9` match with rounded Q8 weights `f/256` and `(256-f)/256`, including `f=255`. | Rev. B §4.11 specifies no fog at `f=255`. Retain that endpoint for V2200. |
+| YUV conversion ties | With their draw-coordinate edits, `BIK422`, `BBIK422`, and `PET123` match the archived words after lowering the conversion bias by one. In both BIK probes every previously differing channel was on an exact `/255` boundary. | Rev. B §4.15 specifies `+128` and floor division. The `+127` control measures the V1000 reference and leaves physical V2200 ties unmeasured. |
+| Bilinear YUV | `BBIK422` matches staged horizontal and vertical rounding with the YUV tie control. The linked V1000 branch's single four-tap rounding leaves extra differences. `CR_YUV10` still differs at filtered samples, and the two wider-fraction controls do not reproduce it. | Test filter precision and conversion precision independently. |
+| Modulate and decal | Rounded Q8 modulation matches all `PLANET2` words and improves `PET114A` and `PET114F`. The decal controls leave residuals in `PET114A`, `PET114C`, and `PET114F`. | Rev. B describes the operations without specifying the full internal precision. The current V2200 uses normalized `/255` arithmetic. |
+| Packed alpha dithering | `PET112` matches when the dither offset also contributes to alpha quantization in 4444 and 1555. | Rev. B §4.8 gives color dither equations. Alpha dithering remains unverified on V2200. |
+| Texture-coordinate and filter edges | `PTST18A` has three residual samples at extreme perspective coordinates. `PETEST14` has two one-step differences in filtered, dithered 565 output. | Use independently measured V1000 and V2200 results to resolve arithmetic precision, overflow, wrapping, and clamping. |
+
+## First implementation milestones
+
+1. Add a V1000-specific core state and board interface. Use the original
+   V1000 option ROM and separate PCI, FIFO, and DMA validation. Reuse device
+   plumbing where the host interface matches.
+2. Cover the original `TRALU` branch chain, FIFO output and `rdraw`
+   writeback in the interpreter before adding native blocks. Check the
+   seed unit against V1000 data and add interpreter/recompiler comparison
+   once the rules are established.
+3. Reuse packed pixel and memory helpers where the output is shared.
+   Keep the clip rules, packed destination constant, and the fog, texture
+   and color-conversion precision as V1000 behavior with independent tests.
+   Start with the probes that isolate one behavior.
+4. Replay all 114 untouched fixtures at 4 MiB and then run the original DOS
+   diagnostic. Capture the FIFO and framebuffer at the guest boundary so
+   a direct-core success can be compared with a guest run.
+
+Sources include the archived Rendition `RELDIAG5` payloads, the [V2200
+Technical Specification, Rev. B](https://vgamuseum.info/images/doc/rendition/v2200_technical_specifications.pdf),
+and the [tested V1000 comparison revision](https://github.com/Cacodemon345/86Box/commit/27bce6f169caede1c62a743d77968ffc4a9e5667).

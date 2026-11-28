@@ -1,5 +1,8 @@
 # Validation ledger / known departures from hardware
 
+See the [V1000 diagnostic comparison](V1000_DIAGNOSTIC_COMPARISON.md) for
+legacy raster and RISC payload results, emulator fixes, and open differences.
+
 ## V2200 silicon capture RUN0017
 
 The FreeDOS v15 PCI I/O probe completed on a physical PCI 1163:2000 rev 06

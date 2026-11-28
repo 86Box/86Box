@@ -38,6 +38,9 @@ tables. Physical measurements so far cover one V2200 rev 06 board. V2100 shares
 the standalone model and still needs hardware validation. V1000 uses its own
 implementation in 86Box.
 
+The [V1000 implementation notes](../v1000/README.md) record the differences
+found by replaying Rendition's original diagnostics on both generations.
+
 ### VQuake after RUN0020
 
 VQuake 1.08 beta 1 completed the 969-frame `demo1` at all 11 tested resolutions

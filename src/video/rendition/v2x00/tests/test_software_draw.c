@@ -343,6 +343,42 @@ static void parallel(void) {
         }
     }
 }
+static void bgr_destination_rops(void) {
+    setup(4u);
+    spr(5u, 0x01800006u); /* BGR565, DstRdDisable, XOR. */
+    spr(19u, 0xffa000b8u);
+    spr(22u, 0x12785634u);
+    rdv_graphics_packet p = packet(RDV_IC_DRAW, 0xf0u);
+    p.parameter_pairs = 1u;
+    p.drawctl = 2u; /* X/Y. */
+    p.count = 1u;
+    run(&p);
+    assert(at(0u, 0u) == 0x8abb0000u); /* Packed 0xb814 XOR 0x32af. */
+    assert(px.dst_color_valid);
+
+    setup(12u);
+    spr(5u, 0x0100000cu); /* DstBGR, Replace. */
+    spr(19u, 0xc73cc01cu);
+    xy(0u, 0u, false);
+    p = packet(RDV_IC_DRAW, 0xe1u);
+    p.count = 2u;
+    p.repeated = 1u;
+    run(&p);
+    assert(at(0u, 0u) == 0xc73cc01cu && at(1u, 0u) == 0xc73cc01cu);
+
+    spr(0u, 16384u);
+    spr(1u, 0x10u); /* Replace with native packed source lanes. */
+    spr(2u, UINT32_MAX);
+    spr(3u, 0x3030u);
+    assert(rdv_memory_write(&mem, 16384u, 4u, 0x12785634u) == RDV_OK);
+    rdv_graphics_packet step_v = packet(RDV_IC_STEP, 0xd2u);
+    step_v.source1 = step_v.source2 = 1u;
+    run(&step_v);
+    xy(0u, 1u, false);
+    p.count = 1u;
+    run(&p);
+    assert(at(0u, 1u) == 0x12785634u);
+}
 static rdv_graphics_packet tri(void) {
     rdv_graphics_packet p = packet(RDV_IC_TRIANGLE, 0xfe);
     p.drawctl = 11;
@@ -3157,6 +3193,7 @@ int main(void) {
     parameter_colors();
     rops_masks_patterns();
     parallel();
+    bgr_destination_rops();
     triangles();
     triangle_flat_shadow_color();
     triangle_specular_color();
