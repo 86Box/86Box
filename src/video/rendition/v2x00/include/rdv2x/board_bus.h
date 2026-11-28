@@ -55,6 +55,7 @@ typedef struct rdv_board_bus {
     uint32_t memctl, memdiag, bank_select;
     /* Configurable V2200 board with all of its fitted VRAM on CS0. */
     bool v2200_fixed_vram_straps;
+    bool fixed_sgram;
     uint64_t clock;
     uint64_t dma_due;
     bool dma_due_valid;

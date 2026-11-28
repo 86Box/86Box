@@ -41,6 +41,11 @@ FAMILY_NAMES = {"pentium_p55c": "Pentium MMX", "pentium_tillamook": "Mobile Pent
 RESOLUTIONS = ("320x200", "320x240", "384x288", "400x300", "512x384", "640x400",
                "640x480", "720x400", "720x480", "768x576", "856x480")
 DIMENSIONS = {resolution: tuple(map(int, resolution.split("x"))) for resolution in RESOLUTIONS}
+VERITE_CARDS = {
+    "rdv2x_v2200_experimental",  # Saved ID of the original generic V2200.
+    "rdv2x_stealth_ii_s220",
+    "rdv2x_thriller3d",
+}
 KEYS = {
     **dict(zip("1234567890", range(2, 12))),
     **dict(zip("qwertyuiop", range(0x10, 0x1A))),
@@ -76,8 +81,9 @@ def parse_score(log, lookup, resolution):
 def prepare_config(template, case, cpu):
     config = configparser.ConfigParser(interpolation=None, delimiters=("=",))
     config.read(template / "86box.cfg", encoding="utf-8-sig")
-    if config.get("Video", "gfxcard", fallback="") != "rdv2x_v2200_experimental":
-        raise ValueError("the VM template must use the experimental Rendition V2200")
+    card = config.get("Video", "gfxcard", fallback="")
+    if card not in VERITE_CARDS:
+        raise ValueError("the VM template must use a Rendition Vérité V2x00 card")
     if not config.has_section("Hard disks") or not config.has_section("Machine"):
         raise ValueError("the VM template needs Hard disks and Machine sections")
     disks = config["Hard disks"]
@@ -100,6 +106,7 @@ def prepare_config(template, case, cpu):
     with (case / "86box.cfg").open("w", encoding="utf-8") as file:
         config.write(file)
     (case / "global.cfg").write_text("[General]\n", encoding="utf-8")
+    return card
 
 
 class Guest:
@@ -290,7 +297,7 @@ def run_case(args, cpu_id, resolution, lookup, image_module):
     guest = Guest(case)
     process = None
     try:
-        prepare_config(args.template, case, cpu)
+        card = prepare_config(args.template, case, cpu)
         with socket.socket() as reserve:
             reserve.bind(("127.0.0.1", 0))
             port = reserve.getsockname()[1]
@@ -303,6 +310,8 @@ def run_case(args, cpu_id, resolution, lookup, image_module):
             )
         guest.connect(port, process)
         info = guest.run("info")
+        if info["video"] != card:
+            raise RuntimeError(f"86Box selected {info['video']} instead of {card}")
         if info["cpu_hz"] != cpu.hz or info["machine"] != cpu.machine:
             raise RuntimeError(f"86Box selected {info['machine']} / {info['cpu_hz']} Hz")
         if info["cpu_family"] != FAMILY_NAMES[cpu.family]:

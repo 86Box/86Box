@@ -40,6 +40,8 @@
 
 #ifdef RDV2X_RESEARCH_CARD
 extern const device_t verite_v2200_research_device;
+extern const device_t verite_diamond_s220_device;
+extern const device_t verite_hercules_thriller3d_device;
 #endif
 
 typedef struct video_card_t {
@@ -250,6 +252,10 @@ video_cards[] = {
     { .device = &s3_virge_gx2_agp_device,                       .flags = VIDEO_FLAG_TYPE_NONE      },
     /* LPT */
     { .device = &hd44780_device,                                .flags = VIDEO_FLAG_TYPE_SEC       },
+#ifdef RDV2X_RESEARCH_CARD
+    { .device = &verite_diamond_s220_device,                    .flags = VIDEO_FLAG_TYPE_SPECIAL   },
+    { .device = &verite_hercules_thriller3d_device,              .flags = VIDEO_FLAG_TYPE_SPECIAL   },
+#endif
     { .device = NULL,                                           .flags = VIDEO_FLAG_TYPE_NONE      }
   // clang-format on
 };

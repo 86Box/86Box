@@ -654,6 +654,8 @@ rdv_result rdv_board_native_write(rdv_board_bus *b, unsigned off, unsigned width
                                  fitted_mb == 8u ? 3u : 4u;
             ctl = (ctl & ~(0x3fu << 2u)) | (cs0 << 2u);
         }
+        if (b->fixed_sgram)
+            ctl |= 1u;
         rc = rdv_fabric_configure_memctl(&b->fabric, ctl, diag, fitted_mb);
         if (rc != RDV_OK)
             return rc;

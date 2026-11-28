@@ -2,8 +2,9 @@
 
 ## Current status (28 November 2026)
 
-86Box registers an experimental V2200 PCI card. It boots with a genuine option ROM
-and supports legacy VGA, native scanout, PCI DMA, and an x86-64 or ARM64 RISC
+86Box registers a generic Vérité V2200 and PCI profiles for the Diamond
+Stealth II S220 and Hercules Thriller 3D. They boot with their own option ROMs
+and support legacy VGA, native scanout, PCI DMA, and an x86-64 or ARM64 RISC
 recompiler. The graphics backend implements all nine fill instructions and supports
 textured draws, depth testing, blending, and triangle rasterization. The native
 RAMDAC palette also supports the Win9x driver's gamma and color-temperature controls.
@@ -69,12 +70,33 @@ includes the Qt adapter, use the [MSYS2 UCRT64 build](#msys2-ucrt64-dynarec-buil
 
 ## 86Box integration
 
-86Box builds the V2200 core and exposes the experimental V2200 PCI card by
-default. CMake controls these through `RDV2X_FOUNDATION` and
+86Box builds the V2x00 core and exposes the PCI cards by default.
+CMake controls these through `RDV2X_FOUNDATION` and
 `RDV2X_REGISTER_RESEARCH_CARDS`, respectively.
-Place a separately supplied V2200 option ROM at `video/rendition/v2200.bin`
-under an 86Box ROM search directory, then select **Rendition Verite V2200
-(experimental)** in the guest machine configuration.
+Install the option ROM for the card you want in the ROM tree under
+`video/rendition/`, then select the card in the guest's Display settings.
+
+| PCI card | Chip | Fitted memory | ROM filename |
+| --- | --- | --- | --- |
+| Rendition Verite V2200 | V2200 | Selectable | `v2200.bin` |
+| Diamond Stealth II S220 | V2100 | 4 MiB SGRAM | `stealth_ii_s220.bin` |
+| Hercules Thriller 3D | V2200 | 4 or 8 MiB SGRAM | `thriller3d_4mb.bin` or `thriller3d_8mb.bin` |
+
+The Thriller's **Memory size** setting selects TH2204 at 4 MB or TH2218SG
+at 8 MB. Each choice loads the corresponding firmware.
+
+The generic card retains the saved configuration ID
+`rdv2x_v2200_experimental`. 86Box migrates existing settings sections to the
+shorter device name.
+
+The S220 uses Diamond BIOS 1.31, supplied as `PHX2131.ROM`.
+The Thriller boards use Hercules BIOS 1.04.141, extracted as complete
+32 KiB PCI option ROMs from `FT141_4.EXE` and `FT141_8N.EXE`. Their PLL
+settings come from the corresponding guest ROM and driver. The 8 MiB Video
+card has the VPX 3225D connected by default.
+[Diamond firmware archive](https://vogonsdrivers.com/getfile.php?fileid=321&menustate=0)
+· [Hercules firmware archive](https://www.vogonsdrivers.com/getfile.php?fileid=320&menustate=0)
+· [Hercules specifications and capture driver notes](https://qsl.net/oh7fes/cameras/hercules.htm).
 
 The device settings group graphics and timing, video input, and experimental
 rendering options. RISC recompilation, native RISC cache timing, and shared

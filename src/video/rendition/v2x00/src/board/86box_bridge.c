@@ -48,7 +48,6 @@
 #    include "../video_input/host_video.h"
 #endif
 
-#define RDV86_V2200_ROM "roms/video/rendition/v2200.bin"
 #define RDV86_ROM_APERTURE 0x20000u
 #define RDV86_MMIO_APERTURE 0x40000u
 #define RDV86_LFB_APERTURE 0x1000000u
@@ -59,6 +58,8 @@
 #define RDV86_CRTC_DDC_CLOCK     0x00000040u
 #define RDV86_CRTC_DDC_DATA      0x00000080u
 #define RDV86_CRTC_DDC_MASK      (RDV86_CRTC_DDC_OUTPUT_EN | RDV86_CRTC_DDC_CLOCK | RDV86_CRTC_DDC_DATA)
+#define RDV86_THRILLER_4MB_ROM   "roms/video/rendition/thriller3d_4mb.bin"
+#define RDV86_THRILLER_8MB_ROM   "roms/video/rendition/thriller3d_8mb.bin"
 
 /* Experimental scheduler: the RISC is held at reset through legacy VGA
  * POST. One microsecond callbacks are needlessly expensive in that state.
@@ -68,7 +69,46 @@
 #define RDV86_ACTIVE_QUANTUM_US 50u
 #define RDV86_MAX_CLOCKS_PER_SLICE 3500u
 #define RDV86_MAX_X86_CLOCKS_PER_SLICE 6000u
-#define RDV86_ENGINE_TICKS_PER_QUANTUM 1250u
+
+enum {
+    RDV86_GENERIC_V2200,
+    RDV86_DIAMOND_S220,
+    RDV86_HERCULES_4MB,
+    RDV86_HERCULES_8MB,
+};
+
+typedef struct {
+    const char *bios_path;
+    rdv_chip chip;
+    int memory_mb;
+    bool vpx_fitted;
+    uint32_t pci_subsystem;
+} rdv86_board_model;
+
+/* RDV-EVID-231: OEM firmware, fitted memory, and Diamond's display INF. */
+static const rdv86_board_model rdv86_models[] = {
+    [RDV86_GENERIC_V2200] = {
+        .bios_path = "roms/video/rendition/v2200.bin",
+        .chip = RDV_CHIP_V2200,
+    },
+    [RDV86_DIAMOND_S220] = {
+        .bios_path = "roms/video/rendition/stealth_ii_s220.bin",
+        .chip = RDV_CHIP_V2100,
+        .memory_mb = 4,
+        .pci_subsystem = 0x01001092u,
+    },
+    [RDV86_HERCULES_4MB] = {
+        .bios_path = RDV86_THRILLER_4MB_ROM,
+        .chip = RDV_CHIP_V2200,
+        .memory_mb = 4,
+    },
+    [RDV86_HERCULES_8MB] = {
+        .bios_path = RDV86_THRILLER_8MB_ROM,
+        .chip = RDV_CHIP_V2200,
+        .memory_mb = 8,
+        .vpx_fitted = true,
+    },
+};
 
 /* No guesses about V2x00 native pixel clock. This is a VGA compatibility
  * scaffold powered by 86Box's existing VGA logic. */
@@ -657,9 +697,14 @@ static void rdv86_video_input_select(rdv86 *d, int mode, const char *source, con
     rdv86_video_input_sync(d);
 }
 
-void rdv86_video_input_apply(int instance, int mode, const char *source, const char *ffmpeg, bool pal) {
-    rdv86 *d = device_get_priv_inst(&verite_v2200_research_device, instance);
-    if (d)
+bool rdv86_has_video_input(const device_t *device) {
+    return device == &verite_v2200_research_device || device == &verite_hercules_thriller3d_device;
+}
+
+void rdv86_video_input_apply(const device_t *device, int instance, int mode, const char *source,
+                             const char *ffmpeg, bool pal) {
+    rdv86 *d = device_get_priv_inst(device, instance);
+    if (d && (device == &verite_v2200_research_device || d->vpx_present))
         rdv86_video_input_select(d, mode, source, ffmpeg, pal);
 }
 #endif
@@ -903,8 +948,8 @@ static void rdv86_tick(void *opaque) {
      * second even in this state, penalizing BIOS POST for no benefit.
      * Never accumulate a millisecond of work while RISC is held. */
     const bool have_work = d->engine_sclk_debt > 0u || rdv_board_work_pending(&d->board);
-    unsigned budget = RDV86_ENGINE_TICKS_PER_QUANTUM;
-    if (have_work && d->board.device.chip == RDV_CHIP_V2200) {
+    unsigned budget = 0u;
+    if (have_work) {
         /* Work discovered on the idle tick receives a single active slice. */
         const unsigned elapsed = d->engine_timer_us == RDV86_IDLE_QUANTUM_US
                                      ? d->engine_active_us : d->engine_timer_us;
@@ -987,8 +1032,7 @@ static void rdv86_tick(void *opaque) {
         d->trace_vram_writes = d->trace_vga_writes = 0u;
     }
 #endif
-    if (d->board.device.chip == RDV_CHIP_V2200)
-        rdv86_update_engine_clock(d);
+    rdv86_update_engine_clock(d);
 #ifdef RDV2X_DEBUG_MENU
     rdv86_debug_clock_poll(d);
 #endif
@@ -1882,14 +1926,16 @@ static void recalc_maps(rdv86 *d) {
     rdv86_update_legacy(d);
 }
 static uint8_t rdv86_pci_read(int function, int address, int len, void *opaque) {
-    (void)function;
     (void)len;
+    if (function)
+        return 0xffu;
     return rdv_board_pci_read(&((rdv86 *)opaque)->board, (unsigned)address);
 }
 static void rdv86_pci_write(int function, int address, int len, uint8_t value, void *opaque) {
     rdv86 *d = (rdv86 *)opaque;
-    (void)function;
     (void)len;
+    if (function)
+        return;
     if (rdv_board_pci_write(&d->board, (unsigned)address, value) == RDV_OK &&
         (address == 4 || (address >= 0x10 && address < 0x1c) ||
          (address >= 0x30 && address < 0x34))) {
@@ -1937,7 +1983,14 @@ static rdv_fabric_profile profile(void) {
     return p;
 }
 static void *rdv86_init(const device_t *info) {
-    const char *path = RDV86_V2200_ROM;
+    uintptr_t model_id = info->local;
+    if (model_id == RDV86_HERCULES_4MB) {
+        model_id = device_get_bios_local(info, device_get_config_string("bios"));
+        if (!rom_present(rdv86_models[model_id].bios_path))
+            model_id = model_id == RDV86_HERCULES_8MB ? RDV86_HERCULES_4MB : RDV86_HERCULES_8MB;
+    }
+    const rdv86_board_model *model = &rdv86_models[model_id];
+    const char *path = model->bios_path;
     rdv86 *d;
     rdv_fabric_profile cfg = profile();
     if (!device_get_config_int("experimental_vram_timing")) {
@@ -1946,9 +1999,12 @@ static void *rdv86_init(const device_t *info) {
         cfg.refresh_duration_mclks = 0u;
     }
     cfg.native_cache_timing = device_get_config_int("experimental_native_cache_timing") != 0;
-    int memory_mb = device_get_config_int("memory");
-    if (memory_mb != 2 && memory_mb != 4 && memory_mb != 8 && memory_mb != 16)
-        memory_mb = 4;
+    int memory_mb = model->memory_mb;
+    if (memory_mb == 0) {
+        memory_mb = device_get_config_int("memory");
+        if (memory_mb != 2 && memory_mb != 4 && memory_mb != 8 && memory_mb != 16)
+            memory_mb = 4;
+    }
     if (!rom_present(path))
         return NULL;
     d = calloc(1, sizeof(*d));
@@ -1969,7 +2025,7 @@ static void *rdv86_init(const device_t *info) {
     d->trace_native_written = (uint8_t *)calloc((size_t)memory_mb << 20, 1u);
     /* A missing optional trace buffer never prevents normal emulation. */
 #endif
-    if (rdv_board_bus_init(&d->board, RDV_CHIP_V2200, d->vga.svga.vram,
+    if (rdv_board_bus_init(&d->board, model->chip, d->vga.svga.vram,
                            d->vga.svga.vram_max, NULL, 0, &cfg) != RDV_OK) {
         rdv86_shutdown_svga(d);
 #ifdef RDV86_TRACE_LEGACY_VGA
@@ -1980,12 +2036,15 @@ static void *rdv86_init(const device_t *info) {
     }
     if (!device_get_config_int("risc_dynarec"))
         rdv_board_jit_disable(&d->board);
+    for (unsigned lane = 0u; lane < 4u; ++lane)
+        d->board.pci_config[0x2cu + lane] = (uint8_t)(model->pci_subsystem >> (8u * lane));
     rdv86_apply_hardware_mode(d);
     pclog("RDV2X RISC execution: %s\n", d->board.dynarec ? "dynamic recompiler" : "interpreter");
     /* Program MemCtl with the fitted VRAM size code (MemSizeCS0) and SGRAM strap,
      * and seed BIOS Scratch[1] (0x71) with the configured megabytes so a pre-POST
      * reader never interprets 0x00 as 16 MB. */
     d->board.v2200_fixed_vram_straps = true;
+    d->board.fixed_sgram = model->memory_mb != 0;
     (void)rdv_board_native_write(&d->board, 0xa0u, 4u, RDV86_MEMCTL_RESET);
     d->board.native[0x71] = (uint8_t)(d->vga.svga.vram_max >> 20u);
     /* Wire 86Box DDC/EDID over CRTCCtl bits 5-7 so Windows enumerates full monitor modes. */
@@ -1993,7 +2052,8 @@ static void *rdv86_init(const device_t *info) {
     if (d->i2c) {
         void *bus = i2c_gpio_get_bus(d->i2c);
         d->ddc = ddc_init(bus);
-        d->vpx_present = device_get_config_int("vin_vpx") != 0;
+        d->vpx_present = model->vpx_fitted ||
+                         (info->local == RDV86_GENERIC_V2200 && device_get_config_int("vin_vpx") != 0);
         if (d->vpx_present) {
             rdv_vpx3225d_reset(&d->vpx);
             i2c_sethandler(bus, RDV_VPX3225D_ADDRESS, 1, vpx_i2c_start, vpx_i2c_read,
@@ -2086,6 +2146,7 @@ static void *rdv86_init(const device_t *info) {
                                                      RDV_ROM_BYTES) == RDV_OK) {
             d->board.device.mem.rom = d->risc_rom;
             d->board.device.mem.rom_bytes = RDV_ROM_BYTES;
+            d->board.risc_reset_armed = true;
 #ifdef RDV86_TRACE_LEGACY_VGA
             pclog("RDV2X V2200 EPROM profile: source=%u bytes aperture=%u "
                   "word-lane reversal and mirroring inferred from genuine reset code\n",
@@ -2119,9 +2180,11 @@ static void *rdv86_init(const device_t *info) {
     timer_add(&d->native_timer, rdv86_native_poll, d, 0);
     d->native_timer_registered = true;
 #ifdef RDV2X_HOST_VIDEO
-    const int mode = device_get_config_int("vin_source_mode");
-    rdv86_video_input_select(d, mode, device_get_config_string(mode == 2 ? "vin_url" : "vin_file"),
-                             device_get_config_string("vin_ffmpeg"), device_get_config_int("vin_standard") == 1);
+    if (info->local == RDV86_GENERIC_V2200 || model->vpx_fitted) {
+        const int mode = device_get_config_int("vin_source_mode");
+        rdv86_video_input_select(d, mode, device_get_config_string(mode == 2 ? "vin_url" : "vin_file"),
+                                 device_get_config_string("vin_ffmpeg"), device_get_config_int("vin_standard") == 1);
+    }
 #else
     if (d->vpx_present) {
         timer_add(&d->video_input_timer, rdv86_video_input_poll, d, 0);
@@ -2139,7 +2202,10 @@ static void *rdv86_init(const device_t *info) {
     return d;
 }
 static int rdv86_v2200_available(void) {
-    return rom_present(RDV86_V2200_ROM);
+    return rom_present(rdv86_models[RDV86_GENERIC_V2200].bios_path);
+}
+static int rdv86_diamond_s220_available(void) {
+    return rom_present(rdv86_models[RDV86_DIAMOND_S220].bios_path);
 }
 static void rdv86_close(void *opaque) {
     rdv86 *d = (rdv86 *)opaque;
@@ -2240,8 +2306,7 @@ static void rdv86_reset(void *opaque) {
 }
 static void rdv86_speed_changed(void *opaque) {
     rdv86 *d = (rdv86 *)opaque;
-    if (d->board.device.chip == RDV_CHIP_V2200)
-        d->engine_active_us = rdv86_engine_slice_us(&d->engine_clock);
+    d->engine_active_us = rdv86_engine_slice_us(&d->engine_clock);
     svga_recalctimings(&d->vga.svga);
 }
 static void rdv86_force_redraw(void *opaque) {
@@ -2250,86 +2315,94 @@ static void rdv86_force_redraw(void *opaque) {
      * the emulated beam or interrupt an in-flight line capture. */
     d->vga.svga.fullchange = d->vga.svga.monitor->mon_changeframecount;
 }
+#define RDV86_TIMING_CONFIG \
+    {.name = "risc_dynarec", .description = "Enable RISC dynamic recompiler", .type = CONFIG_BINARY, \
+     .default_int = 1}, \
+    {.name = "experimental_vram_timing", .description = "Model shared VRAM timing", .type = CONFIG_BINARY, \
+     .default_int = 1}, \
+    {.name = "experimental_native_cache_timing", .description = "Model native RISC cache timing", \
+     .type = CONFIG_BINARY, .default_int = 1},
+
+#ifdef RDV2X_HOST_VIDEO
+#    ifdef _WIN32
+#        define RDV86_EXEC_FILTER "Executables (*.exe)"
+#    else
+#        define RDV86_EXEC_FILTER "All files (*)"
+#    endif
+#    define RDV86_MEDIA_CONFIG \
+    {.name = "vin_source_mode", .description = "Source", .type = CONFIG_SELECTION, .default_int = 0, \
+     .selection = {{.description = "Disabled", .value = 0}, \
+                   {.description = "Video, GIF, or still image", .value = 1}, \
+                   {.description = "Network stream", .value = 2}, {.description = ""}}}, \
+    {.name = "vin_file", .description = "Media file", .type = CONFIG_FNAME, .default_string = "", \
+     .file_filter = "Media files (*.mp4 *.mkv *.avi *.mov *.webm *.mpg *.mpeg *.m4v *.wmv *.ts " \
+                    "*.gif *.png *.jpg *.jpeg *.bmp *.webp *.tif *.tiff)"}, \
+    {.name = "vin_url", .description = "Stream URL", .type = CONFIG_STRING, .default_string = ""}, \
+    {.name = "vin_ffmpeg", .description = "FFmpeg executable (blank to use PATH)", \
+     .type = CONFIG_FNAME, .default_string = "", .file_filter = RDV86_EXEC_FILTER}, \
+    {.name = "vin_standard", .description = "Field rate", .type = CONFIG_SELECTION, .default_int = 0, \
+     .selection = {{.description = "NTSC (59.94 fields/s)", .value = 0}, \
+                   {.description = "PAL (50 fields/s)", .value = 1}, {.description = ""}}},
+#endif
+
+#define RDV86_RENDERING_CONFIG \
+    {.name = "", .description = "Experimental rendering", .type = CONFIG_GROUP}, \
+    {.name = "experimental_math_perspective", .description = "Mathematical perspective correction", \
+     .type = CONFIG_BINARY, .default_int = 0},
+#ifdef RDV2X_DEBUG_MENU
+#    define RDV86_MULTIPASS_CONFIG \
+    {.name = "experimental_multipass_z_tolerance", \
+     .description = "Allow one depth step in read-only multiplicative passes", \
+     .type = CONFIG_BINARY, .default_int = 0},
+#else
+#    define RDV86_MULTIPASS_CONFIG
+#endif
+
 static const device_config_t rdv86_v2200_config[] = {
     {.name = "", .description = "Graphics card and timing", .type = CONFIG_GROUP},
-    {.name = "memory",
-     .description = "Memory size",
-     .type = CONFIG_SELECTION,
-     .default_int = 4,
-     .selection = {{.description = "2 MB", .value = 2},
-                   {.description = "4 MB", .value = 4},
-                   {.description = "8 MB", .value = 8},
-                   {.description = "16 MB", .value = 16},
+    {.name = "memory", .description = "Memory size", .type = CONFIG_SELECTION, .default_int = 4,
+     .selection = {{.description = "2 MB", .value = 2}, {.description = "4 MB", .value = 4},
+                   {.description = "8 MB", .value = 8}, {.description = "16 MB", .value = 16},
                    {.description = ""}}},
-    {.name = "risc_dynarec",
-     .description = "Enable RISC dynamic recompiler",
-     .type = CONFIG_BINARY,
-     .default_int = 1},
-    {.name = "experimental_vram_timing",
-     .description = "Model shared VRAM timing",
-     .type = CONFIG_BINARY,
-     .default_int = 1},
-    {.name = "experimental_native_cache_timing",
-     .description = "Model native RISC cache timing",
-     .type = CONFIG_BINARY,
-     .default_int = 1},
+    RDV86_TIMING_CONFIG
     {.name = "", .description = "Video input", .type = CONFIG_GROUP},
-    {.name = "vin_vpx",
-     .description = "Enable VPX 3225D video pixel decoder",
-     .type = CONFIG_BINARY,
-     .default_int = 0},
+    {.name = "vin_vpx", .description = "Enable VPX 3225D video pixel decoder",
+     .type = CONFIG_BINARY, .default_int = 0},
 #ifdef RDV2X_HOST_VIDEO
-    {.name = "vin_source_mode",
-     .description = "Source",
-     .type = CONFIG_SELECTION,
-     .default_int = 0,
-     .selection = {{.description = "Disabled", .value = 0},
-                   {.description = "Video, GIF, or still image", .value = 1},
-                   {.description = "Network stream", .value = 2},
-                   {.description = ""}}},
-    {.name = "vin_file",
-     .description = "Media file",
-     .type = CONFIG_FNAME,
-     .default_string = "",
-     .file_filter = "Media files (*.mp4 *.mkv *.avi *.mov *.webm *.mpg *.mpeg *.m4v *.wmv *.ts "
-                    "*.gif *.png *.jpg *.jpeg *.bmp *.webp *.tif *.tiff)"},
-    {.name = "vin_url",
-     .description = "Stream URL",
-     .type = CONFIG_STRING,
-     .default_string = ""},
-    {.name = "vin_ffmpeg",
-     .description = "FFmpeg executable (blank to use PATH)",
-     .type = CONFIG_FNAME,
-     .default_string = "",
-#    ifdef _WIN32
-     .file_filter = "Executables (*.exe)"},
-#    else
-     .file_filter = "All files (*)"},
-#    endif
-    {.name = "vin_standard",
-     .description = "Field rate",
-     .type = CONFIG_SELECTION,
-     .default_int = 0,
-     .selection = {{.description = "NTSC (59.94 fields/s)", .value = 0},
-                   {.description = "PAL (50 fields/s)", .value = 1},
-                   {.description = ""}}},
+    RDV86_MEDIA_CONFIG
 #endif
-    {.name = "", .description = "Experimental rendering", .type = CONFIG_GROUP},
-    {.name = "experimental_math_perspective",
-     .description = "Mathematical perspective correction",
-     .type = CONFIG_BINARY,
-     .default_int = 0},
-#ifdef RDV2X_DEBUG_MENU
-    {.name = "experimental_multipass_z_tolerance",
-     .description = "Allow one depth step in read-only multiplicative passes",
-     .type = CONFIG_BINARY,
-     .default_int = 0},
-#endif
+    RDV86_RENDERING_CONFIG
+    RDV86_MULTIPASS_CONFIG
     {.name = "", .description = "", .type = CONFIG_END}};
-const device_t verite_v2200_research_device = {.name = "Rendition Verite V2200 (experimental)",
+
+static const device_config_t rdv86_fixed_memory_config[] = {
+    {.name = "", .description = "Graphics card and timing", .type = CONFIG_GROUP},
+    RDV86_TIMING_CONFIG
+    RDV86_RENDERING_CONFIG
+    RDV86_MULTIPASS_CONFIG
+    {.name = "", .description = "", .type = CONFIG_END}};
+
+static const device_config_t rdv86_thriller_config[] = {
+    {.name = "bios", .description = "Memory size", .type = CONFIG_BIOS, .default_string = "4mb",
+     .bios = {{.name = "4 MB", .internal_name = "4mb", .files_no = 1,
+               .local = RDV86_HERCULES_4MB, .files = {RDV86_THRILLER_4MB_ROM}},
+              {.name = "8 MB", .internal_name = "8mb", .files_no = 1,
+               .local = RDV86_HERCULES_8MB, .files = {RDV86_THRILLER_8MB_ROM}},
+              {0}}},
+    {.name = "", .description = "Graphics card and timing", .type = CONFIG_GROUP},
+    RDV86_TIMING_CONFIG
+#ifdef RDV2X_HOST_VIDEO
+    {.name = "", .description = "Video input (8 MB)", .type = CONFIG_GROUP},
+    RDV86_MEDIA_CONFIG
+#endif
+    RDV86_RENDERING_CONFIG
+    RDV86_MULTIPASS_CONFIG
+    {.name = "", .description = "", .type = CONFIG_END}};
+
+const device_t verite_v2200_research_device = {.name = "Rendition Verite V2200",
                                                .internal_name = "rdv2x_v2200_experimental",
                                                .flags = DEVICE_PCI | DEVICE_SOFTRESET,
-                                               .local = 1,
+                                               .local = RDV86_GENERIC_V2200,
                                                .init = rdv86_init,
                                                .close = rdv86_close,
                                                .reset = rdv86_reset,
@@ -2337,3 +2410,28 @@ const device_t verite_v2200_research_device = {.name = "Rendition Verite V2200 (
                                                .speed_changed = rdv86_speed_changed,
                                                .force_redraw = rdv86_force_redraw,
                                                .config = rdv86_v2200_config};
+
+const device_t verite_diamond_s220_device = {
+    .name = "Diamond Stealth II S220",
+    .internal_name = "rdv2x_stealth_ii_s220",
+    .flags = DEVICE_PCI | DEVICE_SOFTRESET,
+    .local = RDV86_DIAMOND_S220,
+    .init = rdv86_init,
+    .close = rdv86_close,
+    .reset = rdv86_reset,
+    .available = rdv86_diamond_s220_available,
+    .speed_changed = rdv86_speed_changed,
+    .force_redraw = rdv86_force_redraw,
+    .config = rdv86_fixed_memory_config};
+
+const device_t verite_hercules_thriller3d_device = {
+    .name = "Hercules Thriller 3D",
+    .internal_name = "rdv2x_thriller3d",
+    .flags = DEVICE_PCI | DEVICE_SOFTRESET,
+    .local = RDV86_HERCULES_4MB,
+    .init = rdv86_init,
+    .close = rdv86_close,
+    .reset = rdv86_reset,
+    .speed_changed = rdv86_speed_changed,
+    .force_redraw = rdv86_force_redraw,
+    .config = rdv86_thriller_config};

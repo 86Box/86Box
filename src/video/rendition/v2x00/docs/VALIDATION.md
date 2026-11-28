@@ -144,7 +144,7 @@ Python with Pillow, 7-Zip, and a ROM tree with the Biostar M5ATA, ASUS P3B-F,
 and Rendition V2200 ROMs. Point `--template` at a VM directory with `86box.cfg`,
 a single VHD that boots to DOS or offers the Windows 95 **Command prompt only**
 startup option, and VQuake and its `id1` data installed in `C:\VQUAKE`. The VM
-must be configured for the experimental V2200. The runner uses a fresh VHD copy
+must be configured for a supported Vérité V2x00 card. The runner uses a fresh VHD copy
 for each case and resets VQuake's saved settings on the copy.
 
 ```bash
@@ -186,7 +186,7 @@ The V2200 RISC and PCI share a single 16-byte data buffer. A request for
 another data line replaces the previous line. Standalone profiles can
 configure a direct-mapped data cache. See V2200 Rev B §2.4.
 
-**Model shared VRAM timing** is enabled by default on the experimental V2200.
+**Model shared VRAM timing** is enabled by default on the Vérité V2x00 cards.
 Native scanout requests discrete FIFO refills paced by the programmed pixel
 clock, FIFO size, and active display width. The scheduler uses the latched
 frame base and pitch, leaves time for blanking, and gives due refills the bus

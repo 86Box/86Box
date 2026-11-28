@@ -134,6 +134,7 @@ static const rdv_claim claims[]={
  {"RDV-EVID-228","RUN0020 observes about 12 extra clocks per strided read when instruction fetches also bypass the cache","FreeDOS v18 RUN0020 MIXED.CSV four-way comparison against same-word reads and warm instructions. The internal timing split is modeled",RDV_E4_HW_OBSERVED,RDV_F3_TIMED,2},
  {"RDV-EVID-229","RUN0020 alternating data reads gain about six clocks per request when crossing the observed 2 KiB boundary","FreeDOS v18 RUN0020 BANKS.CSV scanout disabled at two anchors. Other bank-address bits remain inferred",RDV_E4_HW_OBSERVED,RDV_F3_TIMED,2},
  {"RDV-EVID-230","The solid fill lets the RISC continue immediately and uses SGRAM block writes","FreeDOS v18 RUN0020 ENGINE.CSV warm launch and idle reads. V2200 Rev B sections 2.11 and 5.13. Burst geometry remains modeled",RDV_E4_HW_OBSERVED,RDV_F3_TIMED,2},
+ {"RDV-EVID-231","The Diamond S220 and Hercules Thriller 3D PCI boards share PCI 1163:2000 and use board-specific option ROMs and fitted SGRAM","Diamond BIOS 1.31 and SII95110 display INF; Hercules THB141_4 and THB141_8 flash images and board documentation",RDV_E3_SW_CORROBORATED,RDV_F1_FUNCTIONAL,3},
 };
 const rdv_claim *rdv_claims(size_t *count){
     if(count)*count=sizeof(claims)/sizeof(claims[0]);

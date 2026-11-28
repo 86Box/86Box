@@ -274,9 +274,12 @@ void
 SettingsDisplay::configureVideoDevice(const _device_ *device, int slot, int instance)
 {
 #ifdef RDV2X_HOST_VIDEO
-    if (device == &verite_v2200_research_device) {
+    if (rdv86_has_video_input(device)) {
         auto &input = videoInput[slot];
-        if (input.original.isEmpty()) {
+        if (input.device != device || input.instance != instance) {
+            input = {};
+            input.device = device;
+            input.instance = instance;
             device_context_t context;
             device_set_context(&context, device, instance);
             for (const auto *name : { "vin_source_mode", "vin_standard" })
@@ -298,11 +301,11 @@ SettingsDisplay::saveVideoInput(bool live)
 {
     for (int slot = 0; slot < VIDEOCARD_MAX; ++slot) {
         const auto &input = videoInput[slot];
-        if (input.staged == input.original)
+        if (!input.device || input.staged == input.original)
             continue;
 
         device_context_t context;
-        device_set_context(&context, &verite_v2200_research_device, slot + 1);
+        device_set_context(&context, input.device, input.instance);
         for (const auto *name : { "vin_source_mode", "vin_standard" })
             config_set_int(context.name, name, input.staged.value(QLatin1String(name)).toInt());
         for (const auto *name : { "vin_file", "vin_url", "vin_ffmpeg" })
@@ -318,7 +321,7 @@ SettingsDisplay::saveVideoInput(bool live)
                                    input.original.value(ffmpegKey) != input.staged.value(ffmpegKey);
         if (live && (modeChanged || standardChanged || (mode != 0 && sourceChanged))) {
             // MainWindow parks the CPU for the lifetime of the settings dialog.
-            rdv86_video_input_apply(slot + 1, mode, input.staged.value(sourceKey).toString().toUtf8().constData(),
+            rdv86_video_input_apply(input.device, input.instance, mode, input.staged.value(sourceKey).toString().toUtf8().constData(),
                                    input.staged.value(ffmpegKey).toString().toUtf8().constData(),
                                    input.staged.value(standardKey).toInt() == 1);
         }

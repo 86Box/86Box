@@ -177,6 +177,12 @@ static void test_pci_and_dma(void) {
         assert(rdv_board_native_write(b, 0xa0, 4u, 1u << 13) == RDV_OK);
         assert(b->memctl == (1u << 13) && b->fabric.memctl_configured);
     }
+    /* The S220 keeps its fitted 4 MiB SGRAM organization on a MemCtl write. */
+    b->v2200_fixed_vram_straps = true;
+    b->fixed_sgram = true;
+    assert(rdv_board_native_write(b, 0xa0u, 4u, 1u << 13u) == RDV_OK);
+    assert(rdv_board_native_read(b, 0xa0u, 4u, &v) == RDV_OK && v == ((1u << 13u) | 9u));
+    assert(b->software_graphics.sgram && b->fabric.fitted_megabytes == 4u);
     assert(rdv_board_native_write(b, 0x43, 1u, 1u) == RDV_OK);
     assert(rdv_board_host_vram_write(b, 0, 1u, 0x44u) == RDV_OK);
     assert(ram[0] == 0x44u); /* MemEndian=01 preserves RISC byte address */

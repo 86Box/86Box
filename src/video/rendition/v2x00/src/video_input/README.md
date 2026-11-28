@@ -1,7 +1,7 @@
 # Vérité V2200 video input
 
-In the Qt build, select the experimental Vérité V2200 and open its device
-configuration. Set **Video input source** to **Video, GIF, or still image**
+In the Qt build, select the Rendition Verite V2200 or the Hercules Thriller
+3D with **Memory size** set to **8 MB**. Set **Video input source** to **Video, GIF, or still image**
 or **Network stream**. Provide the file or stream URL. The **FFmpeg executable**
 field can point to an installed binary. Leave it blank to use `ffmpeg` on
 the emulator's PATH. The setting defaults to **Disabled**.
@@ -31,7 +31,9 @@ captured image, including any YUV-to-RGB conversion or overlay.
 ## VPX 3225D video pixel decoder
 
 Select **Enable VPX 3225D video pixel decoder** in the same device
-configuration for guests whose capture driver uses this chip. Choose the same
+configuration on the generic V2200 for guests whose capture driver uses
+this chip. The Hercules Thriller 3D 8 MB Video has the VPX connected by
+default. Choose the same
 field rate in 86Box and the guest's capture settings. A local file starts
 advancing when the guest enables capture.
 

@@ -79,6 +79,8 @@ private:
     void configureVideoDevice(const _device_ *device, int slot, int instance);
 #ifdef RDV2X_HOST_VIDEO
     struct VideoInputSettings {
+        const _device_ *device = nullptr;
+        int instance = 0;
         QVariantMap original;
         QVariantMap staged;
     };
