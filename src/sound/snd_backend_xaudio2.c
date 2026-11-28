@@ -287,6 +287,22 @@ xaudio2_init_source(void *priv, int sample_rate, int buffer_size)
         return NULL;
 
     (void) IXAudio2SourceVoice_SetVolume(source->srcvoice, 1, XAUDIO2_COMMIT_NOW);
+
+    /* Queue silence ahead of the first real block, as the other backends do, so
+       that a source that has just been (re)opened, e.g. after a rate change,
+       does not run dry and glitch before the guest's audio catches up. */
+    for (int c = 0; c < 4; c++) {
+        XAUDIO2_BUFFER buffer = { 0 };
+
+        buffer.pAudioData = calloc(buffer_size, sizeof(int16_t));
+        if (buffer.pAudioData == NULL)
+            break;
+        buffer.AudioBytes = buffer_size * sizeof(int16_t);
+        buffer.PlayLength = (uint32_t) (buffer_size >> 1);
+        buffer.pContext   = (void *) buffer.pAudioData;
+        (void) IXAudio2SourceVoice_SubmitSourceBuffer(source->srcvoice, &buffer, NULL);
+    }
+
     (void) IXAudio2SourceVoice_Start(source->srcvoice, 0, XAUDIO2_COMMIT_NOW);
 
     return source;
