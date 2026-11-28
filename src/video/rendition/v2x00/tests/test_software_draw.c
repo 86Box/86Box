@@ -1108,6 +1108,48 @@ static void source_formats(void) {
             assert(at(0, 0) == (no_pad ? samples[n].padded_zero : samples[n].expected));
         }
 }
+
+static void bgr332_formats(void) {
+    for (unsigned permissive = 0; permissive < 2u; ++permissive) {
+        setup(12u);
+        px.permissive_hardware = permissive != 0;
+        rdv_graphics_packet p = textured_one(1u, 1u);
+        spr(1u, 0x2011u); /* BGR332, Replace. */
+        assert(rdv_memory_write(&mem, 16385u, 1u, 0x5du) == RDV_OK); /* B=1, G=3, R=5 */
+        run(&p);
+        assert(at(0u, 0u) == 0xffb66d55u);
+        spr(1u, 0x2211u); /* With SrcColorNoPad. */
+        run(&p);
+        assert(at(0u, 0u) == 0xffa06040u);
+
+        setup(1u);
+        px.permissive_hardware = permissive != 0;
+        spr(5u, 0x0100000cu); /* DstBGR, Replace. */
+        spr(19u, 0xffb66d55u);
+        p = packet(RDV_IC_DRAW, 0xf1u);
+        p.drawctl = 2u;
+        p.parameter_pairs = 1u;
+        p.repeated = 1u;
+        p.count = 1u;
+        run(&p);
+        assert(vram[4096u] == 0x5du);
+
+        spr(5u, 0x0108077cu); /* DstBGR, additive blend. */
+        spr(19u, 0xff200000u);
+        run(&p);
+        assert(vram[4096u] == 0x5eu); /* Increase red by one packed step. */
+    }
+
+    setup(1u);
+    px.permissive_hardware = true;
+    spr(5u, 0x0108077cu);
+    spr(19u, 0xff200000u);
+    vram[4096u + 2u * 64u + 1u] = 0x5du;
+    rdv_graphics_packet p = tri();
+    assert(rdv_software_graphics_fast_triangle(&e, &p, NULL) == RDV_OK);
+    assert(vram[4096u + 2u * 64u + 1u] == 0x5eu);
+}
+
 static void destination_formats(void) {
     static const struct {
         unsigned format, bytes;
@@ -2502,7 +2544,7 @@ static void spec_conformance_regressions(void) {
             assert(vram8[2] == 0x07u);
             assert(vram8[3] == 0xffu);
         }
-        /* Regression 6: Scalar ChromaKey discard with AlphaTestEnable == 0 on live hardware. */
+        /* Regression 6: a keyed texel reaches the scalar destination alpha test. */
         {
             uint8_t vramc[2048];
             rdv_memory lm = {0};
@@ -2536,7 +2578,7 @@ static void spec_conformance_regressions(void) {
             rdv_pixel_registers_write(&lpx, 2u, 0x00000001u);
             rdv_pixel_registers_write(&lpx, 3u, 0x00001010u); /* Src/Dst stride = 16 */
             rdv_pixel_registers_write(&lpx, 4u, 0u);
-            rdv_pixel_registers_write(&lpx, 5u, 12u); /* AlphaTestEnable == 0! */
+            rdv_pixel_registers_write(&lpx, 5u, 12u); /* Replace, alpha test disabled. */
             rdv_pixel_registers_write(&lpx, 6u, 4u);
             rdv_pixel_registers_write(&lpx, 7u, UINT32_MAX);
             rdv_pixel_registers_write(&lpx, 14u, 16u);
@@ -2556,10 +2598,17 @@ static void spec_conformance_regressions(void) {
             assert(iface.submit(&le, &tp, &tok) == RDV_OK);
             while (le.active)
                 assert(iface.tick(&le, 1u) == RDV_OK);
-            /* Pixel 0 matched chroma key -> discarded, background 0x1234 preserved! */
-            assert(vramc[0] == 0x12u && vramc[1] == 0x34u);
-            /* Pixel 1 did not match -> green 0x07e0 written! */
+            assert(vramc[0] == 0u && vramc[1] == 0u); /* Keyed texel writes black. */
             assert(vramc[2] == 0x07u && vramc[3] == 0xe0u);
+
+            rdv_pixel_registers_write(&lpx, 5u, 0x0200000cu); /* Replace with alpha test. */
+            rdv_pixel_registers_write(&lpx, 29u, 0u);
+            vramc[0] = 0x12u;
+            vramc[1] = 0x34u;
+            assert(iface.submit(&le, &tp, &tok) == RDV_OK);
+            while (le.active)
+                assert(iface.tick(&le, 1u) == RDV_OK);
+            assert(vramc[0] == 0x12u && vramc[1] == 0x34u); /* Zero alpha fails the test. */
         }
         /* Regression 7: Unpopulated VRAM write drops cleanly without modulo-wrapping onto low VRAM. */
         {
@@ -2740,6 +2789,14 @@ static void scalar_keyed_point_copy(void) {
         assert(e.native_point_copy && color == (x == 2u ? 0x9234u : 0u));
         assert(px.pick_hit == (x == 2u));
     }
+
+    spr(5u, 0x0050002cu); /* Dither and Replace with alpha test disabled. */
+    assert(rdv_memory_write(&mem, 4096u, 2u, 0x9234u) == RDV_OK);
+    p.operands[1][0] = p.operands[1][1] = 0u;
+    assert(rdv_software_graphics_fast_draw(&e, &p, NULL) == RDV_OK);
+    uint32_t color;
+    assert(rdv_memory_read(&mem, 4096u, 2u, &color) == RDV_OK);
+    assert(e.native_point_copy && color == 0u);
 }
 
 static void prepared_draw1_sequence(bool cached, bool wrap, uint8_t *image, uint64_t *trace) {
@@ -2857,6 +2914,7 @@ static void prepared_rdraw1_sequence(bool burst, bool wrap, uint8_t *image, uint
          * observers may still take the existing coalesced-write path. */
         mem.write_observer = opaque ? NULL : tally_writes;
         spr(1u, opaque ? 0x210u : 0xa10u);
+        spr(5u, i & 4u ? 0x0250002cu : 0x0050002cu);
         spr(29u, (i & 4u) && reverse ? 255u : 0u);
         p.operands[1][0] = reverse ? 16u << 16u : 0u;
         p.operands[1][1] = (i + 3u) << 16u;
@@ -3118,6 +3176,7 @@ int main(void) {
     depth_scissor_latch();
     filtered_texels();
     source_formats();
+    bgr332_formats();
     destination_formats();
     dithered_destinations();
     converted_color_interpolation();

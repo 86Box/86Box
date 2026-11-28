@@ -71,6 +71,19 @@ static inline uint32_t unpack(uint32_t value, unsigned format, bool no_pad) {
     }
     return (a << 24u) | (r << 16u) | (g << 8u) | b;
 }
+
+static inline uint32_t unpack_ordered(uint32_t value, unsigned format, bool no_pad, bool bgr) {
+    if (!bgr)
+        return unpack(value, format, no_pad);
+    /* Rev B §§4.1, 4.4: BGR moves red to the low bits. In the 8-bit
+     * format, red keeps three bits and blue keeps two (BBGGGRRR). */
+    if (format == 1u) {
+        const uint32_t rgb = ((value & 7u) << 5u) | ((value & 0x38u) >> 1u) | ((value >> 6u) & 3u);
+        return unpack(rgb, format, no_pad);
+    }
+    return swap_rb(unpack(value, format, no_pad));
+}
+
 static inline unsigned quantize(unsigned value, unsigned bits, unsigned dither) {
     unsigned shift = 8u - bits;
     unsigned add = shift >= 4u ? dither << (shift - 4u) : dither >> (4u - shift);
@@ -103,6 +116,17 @@ static inline uint32_t pack(uint32_t color, unsigned format, unsigned dither) {
         return 0u;
     }
 }
+
+static inline uint32_t pack_ordered(uint32_t color, unsigned format, unsigned dither, bool bgr) {
+    if (!bgr)
+        return pack(color, format, dither);
+    if (format == 1u) {
+        const uint32_t rgb = pack(color, format, dither);
+        return ((rgb & 3u) << 6u) | ((rgb & 0x1cu) << 1u) | (rgb >> 5u);
+    }
+    return pack(swap_rb(color), format, dither);
+}
+
 /* RDV-EVID-161: conversion to the destination format occurs after shading. */
 static inline uint32_t resolve_scalar_8bpp_color(const rdv_software_graphics *e, uint32_t value,
                                                  bool is_fg) {
@@ -378,10 +402,7 @@ static inline uint32_t direct_texel_fast(const uint8_t *local, uint32_t mask, ui
     } else {
         val = 0u;
     }
-    uint32_t color = unpack(val, format, no_pad);
-    if (bgr)
-        color = swap_rb(color);
-    return color;
+    return unpack_ordered(val, format, no_pad, bgr);
 }
 
 static inline bool chroma_matches(const uint32_t *pixel, uint32_t value, unsigned bytes) {
@@ -412,10 +433,15 @@ static inline rdv_result store_covered_native(rdv_software_graphics *e, uint32_t
 static inline rdv_result point_copy_native(rdv_software_graphics *e, uint32_t src,
                                             uint32_t dst, unsigned bytes, unsigned format) {
     const uint32_t *s = e->pixel;
-    const uint32_t native = vram_read_unchecked(e->risc->memory->local, src, bytes);
-    if ((e->chroma_en && chroma_matches(s, native, bytes)) ||
-        (e->alpha_test_en && native_alpha(native, format, e->src_nopad) <= (s[29] & 255u)))
+    uint32_t native = vram_read_unchecked(e->risc->memory->local, src, bytes);
+    if (e->chroma_en && chroma_matches(s, native, bytes)) {
+        /* A matched texel supplies zero alpha even in an opaque packed format. */
+        if (e->alpha_test_en)
+            return RDV_OK;
+        native = 0u;
+    } else if (e->alpha_test_en && native_alpha(native, format, e->src_nopad) <= (s[29] & 255u)) {
         return RDV_OK;
+    }
     return store_covered_native(e, dst, bytes, native);
 }
 
@@ -434,9 +460,13 @@ static inline __attribute__((always_inline)) void span_copy565_words(
     const uint32_t *s = e->pixel;
     for (unsigned i = 0u; i < count; ++i, dst += destination_step, u += du) {
         const uint32_t src = (source_row + (((u >> 16u) & umask) * 2u)) & mask;
-        const uint32_t texel = vram_read_unchecked(local, src, 2u);
-        if (!keyed || !chroma_matches(s, texel, 2u))
-            (void)store_covered_native(e, dst & mask, 2u, texel);
+        uint32_t texel = vram_read_unchecked(local, src, 2u);
+        if (keyed && chroma_matches(s, texel, 2u)) {
+            if (e->alpha_test_en)
+                continue;
+            texel = 0u;
+        }
+        (void)store_covered_native(e, dst & mask, 2u, texel);
     }
 }
 
@@ -452,7 +482,7 @@ void rdv_software_pixel_span_copy565(rdv_software_graphics *e, uint32_t source_r
 }
 
 static rdv_result texture_texel(rdv_software_graphics *e, unsigned format, uint32_t u, uint32_t v,
-                                uint32_t *color, bool *chroma_match) {
+                                uint32_t *color) {
     uint32_t value = 0u, raw, row_bytes, bytes;
     uint64_t address;
     rdv_result rc;
@@ -461,7 +491,6 @@ static rdv_result texture_texel(rdv_software_graphics *e, unsigned format, uint3
     /* V2200 Rev B Table 4.1 p29: SrcFmt 8/9/10 map 4-bit palette entries
      * to 565 (4), 4444 (5), and 1555 (6) respectively. */
     unsigned palette_format = format - 4u;
-    *chroma_match = false;
     row_bytes = e->src_stride;
     if (indexed) {
         uint64_t offset = (uint64_t)v * row_bytes + (u >> 1u);
@@ -471,9 +500,7 @@ static rdv_result texture_texel(rdv_software_graphics *e, unsigned format, uint3
         value = (u & 1u) ? value & 15u : value >> 4u;
         raw = e->pixel[32u + value / 2u];
         value = value & 1u ? raw & 0xffffu : raw >> 16u;
-        *color = unpack(value, palette_format, e->src_nopad);
-        if (e->src_bgr)
-            *color = swap_rb(*color);
+        *color = unpack_ordered(value, palette_format, e->src_nopad, e->src_bgr);
         return RDV_OK;
     }
     bytes = yuv ? 4u : rdv_software_format_bytes(format);
@@ -498,15 +525,11 @@ static rdv_result texture_texel(rdv_software_graphics *e, unsigned format, uint3
         }
         *color = 0xff000000u | (cr << 16u) | (y << 8u) | cb;
     } else {
-        *color = unpack(value, format, e->src_nopad);
-        if (e->src_bgr)
-            *color = swap_rb(*color);
+        *color = unpack_ordered(value, format, e->src_nopad, e->src_bgr);
     }
-    if (e->chroma_en) {
-        *chroma_match = chroma_matches(e->pixel, raw, bytes);
-        if (*chroma_match)
-            *color = (e->pixel[1] & 0x4000u) ? 0x00801080u : 0u;
-    }
+    /* Rev B §4.14: a match supplies a transparent texel to the texture unit. */
+    if (e->chroma_en && chroma_matches(e->pixel, raw, bytes))
+        *color = (e->pixel[1] & 0x4000u) ? 0x00801080u : 0u;
     return RDV_OK;
 }
 /* Parallel SrcFmt=0 consumes one native packed source lane per destination
@@ -574,7 +597,6 @@ static inline rdv_result texture(rdv_software_graphics *e, uint32_t *color, bool
     const uint32_t umask = e->uv_mask[0], vmask = e->uv_mask[1];
     const unsigned function = e->src_func, format = e->src_fmt;
     unsigned fu, fv;
-    bool chroma_match;
     rdv_result rc;
     *parallel_discard = false;
     if (!function)
@@ -635,28 +657,20 @@ static inline rdv_result texture(rdv_software_graphics *e, uint32_t *color, bool
             }
         }
     } else {
-        rc = texture_texel(e, format, u, v, &value, &chroma_match);
+        rc = texture_texel(e, format, u, v, &value);
         if (rc != RDV_OK)
             return rc;
-        /* Preserve the point-sampled compatibility path used by keyed blits.
-         * In bilinear mode, each matching tap contributes transparent black. */
-        if (!e->src_filter && e->chroma_en && chroma_match && !(e->pixel[1] & 0x4000u) &&
-            e->pixel_state && e->pixel_state->permissive_hardware) {
-            *parallel_discard = true;
-            return RDV_OK;
-        }
         if (e->src_filter) {
             uint32_t c10, c01, c11;
-            bool ignored;
             const uint32_t u1 = texture_neighbor(u, umask, e->u_clamp);
             const uint32_t v1 = texture_neighbor(v, vmask, e->v_clamp);
-            rc = texture_texel(e, format, u1, v, &c10, &ignored);
+            rc = texture_texel(e, format, u1, v, &c10);
             if (rc != RDV_OK)
                 return rc;
-            rc = texture_texel(e, format, u, v1, &c01, &ignored);
+            rc = texture_texel(e, format, u, v1, &c01);
             if (rc != RDV_OK)
                 return rc;
-            rc = texture_texel(e, format, u1, v1, &c11, &ignored);
+            rc = texture_texel(e, format, u1, v1, &c11);
             if (rc != RDV_OK)
                 return rc;
             value = lerp_color(lerp_color(value, c10, fu), lerp_color(c01, c11, fu), fv);
@@ -943,9 +957,7 @@ rdv_result rdv_software_pixel_coverage(rdv_software_graphics *e, int32_t x, int3
         if (rc != RDV_OK)
             return rc;
         rdv_pixel_registers_note_destination_read(e->pixel_state);
-        destination_color = unpack(old, e->dst_fmt, e->dst_nopad);
-        if (e->dst_bgr)
-            destination_color = swap_rb(destination_color);
+        destination_color = unpack_ordered(old, e->dst_fmt, e->dst_nopad, e->dst_bgr);
     }
     if (e->blend_en)
         color = blend_pixel_fast(color, destination_color, (s[5] >> 4u) & 15u, (s[5] >> 8u) & 15u);
@@ -956,9 +968,7 @@ rdv_result rdv_software_pixel_coverage(rdv_software_graphics *e, int32_t x, int3
                 {0u, 12u, 3u, 15u}, {7u, 11u, 4u, 8u}, {13u, 1u, 14u, 2u}, {10u, 6u, 9u, 5u}};
             dither = matrix[((unsigned)y + (s[17] >> 4u)) & 3u][((unsigned)x + s[17]) & 3u];
         }
-        if (e->dst_bgr)
-            color = swap_rb(color);
-        color = pack(color, e->dst_fmt, dither);
+        color = pack_ordered(color, e->dst_fmt, dither, e->dst_bgr);
     } else if (e->dst_bgr && e->bytes_per_pixel == 4u)
         color = swap_rb(color);
     value = rop(e->rop_mode, color, old);
@@ -1102,7 +1112,7 @@ bool rdv_software_pixel_flat_span(rdv_software_graphics *e, unsigned x, unsigned
     if (begin + size > m->local_bytes)
         return false;
 
-    const uint32_t packed = pack(e->dst_bgr ? swap_rb(color) : color, e->dst_fmt, 0u);
+    const uint32_t packed = pack_ordered(color, e->dst_fmt, 0u, e->dst_bgr);
     rdv_software_solid_span(m->local + begin, bpp, count, packed);
     if (!e->pixel_state->pick_hit)
         rdv_pixel_registers_set_pick_hit(e->pixel_state, true);
@@ -1215,8 +1225,7 @@ static const uint32_t *span_palette(rdv_software_graphics *e) {
         for (unsigned i = 0u; i < 16u; ++i) {
             const uint32_t pair = e->pixel[32u + (i >> 1u)];
             const uint32_t entry = (i & 1u) ? pair & 0xffffu : pair >> 16u;
-            const uint32_t color = unpack(entry, e->src_fmt - 4u, e->src_nopad);
-            e->span_palette[i] = e->src_bgr ? swap_rb(color) : color;
+            e->span_palette[i] = unpack_ordered(entry, e->src_fmt - 4u, e->src_nopad, e->src_bgr);
         }
         e->span_palette_valid = true;
     }
@@ -1570,8 +1579,8 @@ rdv_result rdv_software_pixel_span_fast(rdv_software_graphics *e, rdv_span_args 
         const uint32_t size = count * bpp;
         if ((uint64_t)first + size <= local_bytes) {
             if (src_func == 0u && !iter_d && (!iter_a || dst_fmt == 4u)) {
-                const uint32_t color = e->dst_bgr ? swap_rb(base_color) : base_color;
-                rdv_software_solid_span(local + first, bpp, count, pack(color, dst_fmt, 0u));
+                const uint32_t color = pack_ordered(base_color, dst_fmt, 0u, e->dst_bgr);
+                rdv_software_solid_span(local + first, bpp, count, color);
                 any_dst_write = true;
             } else if (dst_fmt == 4u && src_fmt == 4u && src_func == 1u && !persp_en &&
                        !e->src_filter && !e->src_nopad && !e->src_bgr && !e->dst_bgr &&
@@ -2089,17 +2098,13 @@ rdv_result rdv_software_pixel_span_fast(rdv_software_graphics *e, rdv_span_args 
                     if (blend_en) {
                         uint32_t dst_col = constant_dst;
                         if (read_dst) {
-                            dst_col = unpack(old, dst_fmt, dst_nopad);
-                            if (dst_bgr)
-                                dst_col = swap_rb(dst_col);
+                            dst_col = unpack_ordered(old, dst_fmt, dst_nopad, dst_bgr);
                         }
                         color = blend_pixel_fast(color, dst_col, blend_src_f, blend_dst_f);
                     }
                     const unsigned dith =
                         dither_en ? dither_row[((unsigned)x + dither_xoff) & 3u] : 0u;
-                    if (dst_bgr)
-                        color = swap_rb(color);
-                    const uint32_t packed = pack(color, dst_fmt, dith);
+                    const uint32_t packed = pack_ordered(color, dst_fmt, dith, dst_bgr);
                     if (!read_dst || packed != old) {
                         if (bpp == 2u) {
                             store_be16(local + daddr, packed);
