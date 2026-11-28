@@ -32,13 +32,19 @@
 #include <86box/plat_unused.h>
 #include <86box/runctl.h>
 
+/* Four are queued at the start; the rest absorb a guest running slightly
+   ahead of the host, so that a block is not dropped (which would pop). */
+#define OPENAL_BUFFERS 8
+
 #define SNDIN_CAPTURE_BUFLEN (SOUNDBUFLEN * 16)
 
 typedef struct _openal_source_ {
     ALuint      source;
     int         sample_rate;
 
-    ALuint      buffers[4];    /* Front and back buffers. */
+    ALuint      buffers[OPENAL_BUFFERS];
+    ALuint      free_buffers[OPENAL_BUFFERS]; /* Not queued at the moment. */
+    int         free_count;
 } openal_source_t;
 
 typedef struct _openal_ {
@@ -56,12 +62,12 @@ static void
 openal_give_buffer(void *priv, void *src, const void *buf, const int size, UNUSED(int gain))
 {
     const openal_t *       dev    = (openal_t *) priv;
-    const openal_source_t *source = (openal_source_t *) src;
+    openal_source_t *      source = (openal_source_t *) src;
 
     if ((runctl_mode() != RUN_MODE_FAST) && (dev != NULL) && (source != NULL)) {
         int    processed;
         int    state;
-        ALuint buffer;
+        ALuint buffer = 0;
 
         alGetSourcei(source->source, AL_SOURCE_STATE, &state);
 
@@ -75,8 +81,13 @@ openal_give_buffer(void *priv, void *src, const void *buf, const int size, UNUSE
 
         alGetSourcei(source->source, AL_BUFFERS_PROCESSED, &processed);
 
-        if (processed >= 1) {
+        while ((processed-- > 0) && (source->free_count < OPENAL_BUFFERS)) {
             alSourceUnqueueBuffers(source->source, 1, &buffer);
+            source->free_buffers[source->free_count++] = buffer;
+        }
+
+        if (source->free_count > 0) {
+            buffer = source->free_buffers[--source->free_count];
 
             alBufferData(buffer, AL_FORMAT_STEREO16, buf, size * (int) sizeof(int16_t), source->sample_rate);
 
@@ -94,7 +105,7 @@ openal_init_source(void *priv, int sample_rate, int buffer_size)
 
     buf16 = (int16_t *) calloc(buffer_size, sizeof(int16_t));
 
-    alGenBuffers(4, source->buffers);
+    alGenBuffers(OPENAL_BUFFERS, source->buffers);
 
     /* Create source. */
     alGenSources(1, &source->source);
@@ -116,6 +127,9 @@ openal_init_source(void *priv, int sample_rate, int buffer_size)
     }
 
     alSourceQueueBuffers(source->source, 4, source->buffers);
+
+    for (int c = 4; c < OPENAL_BUFFERS; c++)
+        source->free_buffers[source->free_count++] = source->buffers[c];
     alSourcePlay(source->source);
 
     free(buf16);
@@ -132,7 +146,7 @@ openal_close_source(UNUSED(void *priv), void *src)
 
     alDeleteSources(1, &source->source);
 
-    alDeleteBuffers(4, source->buffers);
+    alDeleteBuffers(OPENAL_BUFFERS, source->buffers);
 
     free(source);
 }
