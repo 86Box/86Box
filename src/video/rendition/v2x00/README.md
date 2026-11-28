@@ -1,14 +1,57 @@
 # RDV2X — Rendition Vérité V2100/V2200 reconstruction
 
-**Current status (20 November 2026):** The V2200 research board binds a functional partial software renderer: all nine fill opcodes, scalar/vector step state, parallel and parameterized draw, direct-color pixel conversion, nearest affine textures, depth/alpha, blending and DDA triangle coverage. See the precise [renderer capability matrix](docs/RENDERER_CAPABILITIES.md), including reconstructed rounding and explicit unsupported modes. A full MSYS2 MINGW64 86Box build has run a genuine V2200 BIOS and VBE/raw-fill diagnostics; this is software integration evidence, not physical-chip conformance or proof of accelerated Windows-driver compatibility. V2100 behavior and silicon timing remain unvalidated. The existing V1000 implementation remains separate.
+## Current status (28 November 2026)
 
-For the full integration results, timing assumptions and remaining work, see [the implementation checkpoint](docs/IMPLEMENTATION_STATUS_2026-11-20.md). From the 86Box root, bash scripts/build_verite_mingw64.sh builds both the core tests and the experimental adapter in MINGW64.
+86Box registers an experimental V2200 PCI card. It boots with a genuine option ROM
+and supports legacy VGA, native scanout, PCI DMA, and an x86-64 or ARM64 RISC
+recompiler. The graphics backend implements all nine fill instructions and supports
+textured draws, depth testing, blending, and triangle rasterization. The native
+RAMDAC palette also supports the Win9x driver's gamma and color-temperature controls.
+See the [renderer capability matrix](docs/RENDERER_CAPABILITIES.md) for supported modes.
+
+Video input accepts still images, animated GIFs, video files, and network streams
+through FFmpeg. Local videos and GIFs loop, and changing sources takes effect
+without resetting the guest. The optional VPX 3225D video pixel decoder exposes
+the register and field controls used by the Genoa V-CAM driver. See the
+[video input setup and decoder limits](src/video_input/README.md).
+
+### Physical V2200 validation
+
+- **RUN0017** supplied the 4,096 reachable reciprocal seeds used by the adapter.
+  All 4,130 sampled reciprocal results and all seven tested raster and depth
+  buffers matched. The timing tests also calibrated scalar issue, the native
+  load-use interlock, and VRAM data reads.
+- **RUN0018** measured 24 RISC clocks per 32-byte instruction-cache refill at
+  equal memory and core clocks. The emulator matched all five warm-pass medians
+  after the Timer counting fix.
+- **RUN0020** calibrated mixed instruction-fetch and data-read stalls, VRAM row
+  timing, and asynchronous SGRAM fills. The emulator replayed all 455 cases at
+  the card's measured boot-clock setting of about 7.159 MHz for both core and
+  memory. With scanout off, mixed-access overhead was 12.76 cycles per strided
+  load in 86Box versus 12.01 on the card. Alternating reads 2 KiB apart take
+  about 7% fewer cycles in 86Box, while a warm 512-pixel fill takes 160.5 cycles
+  versus 152 on the card. The exact bank mapping, refresh timing, and short-fill
+  launch delay remain open.
+
+See the [validation ledger](docs/VALIDATION.md) for test conditions and cycle
+tables. Physical measurements so far cover one V2200 rev 06 board. V2100 shares
+the standalone model and still needs hardware validation. V1000 uses its own
+implementation in 86Box.
+
+### VQuake after RUN0020
+
+VQuake 1.08 beta 1 completed the 969-frame `demo1` at all 11 tested resolutions
+with both texture conversion settings on a Pentium II 450 guest. At 640×480 it
+reached **32.0 FPS** with `r_surfacelookup 1` (Vérité conversion) and **37.9 FPS**
+with `r_surfacelookup 0` (CPU conversion). CPU conversion is sensitive to the
+guest CPU, so compare that setting using matched CPU configurations. See the
+[sweep procedure](docs/VALIDATION.md#vquake-cpu-and-resolution-sweeps).
 
 **Primary source:** *V2200 Integrated 3D / 2D / Video Accelerator — Technical Specifications (including RISC Programming)*, 1159-001, ECN#0058, Rev B (January 1998), 69 pages.
 
 **Code policy:** Never pretend that an inferred register, synthetic firmware, guessed bus access, statistical microcode transformation, or unimplemented graphics opcode is real silicon. Unknown means error, not a silent NOP. A decoded or dispatchable opcode is not necessarily hardware-execution-complete. Every claim has an evidence ID and a separate fidelity rating.
 
-## Build the independent Stage-1 core
+## Build the standalone core
 
 ```sh
 cmake -S src/video/rendition/v2x00 -B build/rdv2x -DBUILD_TESTING=ON
@@ -17,11 +60,23 @@ ctest --test-dir build/rdv2x --output-on-failure
 python3 src/video/rendition/v2x00/scripts/verify_evidence.py
 ```
 
-Run from the top-level 86Box directory, or change the source path to `.` inside this module. C11, no external dependencies. The current Windows validation uses the MSYS2 **MINGW64** login shell and GNU 16.2 targeting `x86_64-w64-mingw32`; UCRT64 is not the selected build environment. Compiler temporary files must be placed in a writable workspace directory. Earlier Linux runs are historical validation records.
+Run from the top-level 86Box directory, or change the source path to `.` inside
+this module. The standalone core uses C11. For a Windows build that also
+includes the Qt adapter, use the [MSYS2 UCRT64 build](#msys2-ucrt64-dynarec-build).
 
-## 86Box integration (opt-in research cards)
+## 86Box integration
 
-`RDV2X_FOUNDATION=ON` compiles the portable core into 86Box. `RDV2X_REGISTER_RESEARCH_CARDS=ON` enables the experimental board registrations. The board binds the pixel SPR container and partial software graphics backend. A compatible external option ROM and machine configuration are required; firmware is not fabricated or bundled. These flags enable a research implementation and do not establish full V2100/V2200 or guest-driver compatibility.
+`RDV2X_FOUNDATION=ON` compiles the portable core into 86Box.
+`RDV2X_REGISTER_RESEARCH_CARDS=ON` enables the experimental V2200 PCI card.
+Place a separately supplied V2200 option ROM at `video/rendition/v2200.bin`
+under an 86Box ROM search directory, then select **Rendition Verite V2200
+(experimental)** in the guest machine configuration.
+
+The device settings group graphics and timing, video input, and experimental
+rendering options. RISC recompilation, native RISC cache timing, and shared
+VRAM timing are enabled by default. The optional CMake flags
+`RDV2X_THREADED_PIXELS=ON` and `RDV2X_ALLOW_UNALIGNED_DMA=ON` enable host pixel
+workers and unaligned DMA compatibility, respectively.
 
 ## Directory structure
 
@@ -30,6 +85,7 @@ src/video/rendition/v2x00/
   include/rdv2x/            # stable C API; no 86Box-specific dependencies
     types.h evidence.h isa.h risc.h memory.h fifo.h dma.h pci.h timing.h
     device.h trace.h
+  dynarec/                  # RISC recompiler and x86-64/ARM64 backends
   src/evidence/             # structured claim ledger exposed in C
   src/board/                # lifecycle and board-strap ownership
   src/pci/                  # PCI identification and config/interrupts (Stage 2)
@@ -39,8 +95,8 @@ src/video/rendition/v2x00/
   src/debug/                # cycle/stage traces and differential-debug hooks
   src/display/              # native CRTC/cursor/format conversion and scanout
   src/graphics/             # instruction handoff and partial software rasterizer
-  src/memory_controller/    # cache snapshots and inferred memory scheduling
-  src/video_input/          # reserved: capture interface
+  src/memory_controller/    # caches and shared VRAM timing
+  src/video_input/          # FFmpeg host sources and VPX 3225D decoder
   tests/                    # no fake hardware-oracle tests
   evidence/                 # machine-readable sources, claims, patents
   docs/                     # architecture, measurements, roadmap, known unknowns
@@ -49,7 +105,7 @@ src/video/rendition/v2x00/
   CMakeLists.txt            # standalone library and CTest
 ```
 
-Subsystem `README.md` files describe their boundaries; `video_input` remains reserved. Current renderer support is listed in `docs/RENDERER_CAPABILITIES.md`. Earlier stage documents describe historical checkpoints, not the current feature inventory.
+Subsystem `README.md` files describe their boundaries. The [20 November checkpoint](docs/IMPLEMENTATION_STATUS_2026-11-20.md) records the earlier integration.
 
 ## Design principles
 
@@ -57,11 +113,14 @@ Subsystem `README.md` files describe their boundaries; `video_input` remains res
 2. **No hidden microcode decoder.** ELF program segments and Creative CGL streams are distinct software formats. Any version-specific transform must be fingerprinted, tested and isolated above the device.
 3. **No magic C entry points.** Hardware-visible operations happen through MMIO/I/O, DMA and RISC instructions. Host callbacks only supply the bus implementation.
 4. **Unimplemented means visible failure.** Missing graphics engines or seed-ROM data return `RDV_ERR_UNIMPLEMENTED`, even when the opcode has an executable dispatch path.
-5. **Forwarding and timing are not presumed accurate.** Pipeline occupancy exists, but cycle timing is `E1/F2` until physical measurements.
+5. **Calibrate timing against hardware.** The validation ledger records measured cases and identifies where arbitration, burst geometry, and scheduling still rely on inference.
 6. **V2100 and V2200 are not automatically identical.** Rev B directly documents V2200; V2100 inheritance is explicitly E1 until corroborated.
 7. **Original proprietary source remains external.** Never copy the recovered Rendition `WINSPD3D/CSIM` source into redistributed 86Box code.
 
-Stage 1B-1/1B-2 interfaces: `rdv_risc_bind_seed_rom` (requires authentic 8192-word reciprocal table), `rdv_risc_bind_pixel_registers` (SPR writes), and `rdv_risc_bind_prefetch` (cache hint request). Without the seed table, `seedsr` fails explicitly. Without a pixel sink, SPR fails explicitly. Prefetch is not a fabricated cache implementation.
+The V2200 adapter binds the measured reciprocal table with
+`rdv_risc_bind_v2200_seed_rom`. Standalone users can supply their own table through
+`rdv_risc_bind_seed_rom`. The core also exposes `rdv_risc_bind_pixel_registers`
+for SPR writes and `rdv_risc_bind_prefetch` for cache hints.
 
 See `docs/STAGE1B1.md`, `docs/ARCHITECTURE.md`, `docs/EVIDENCE_POLICY.md`, `docs/VALIDATION.md` and `docs/ROADMAP.md` before extending the emulator.
 
@@ -199,16 +258,9 @@ enabled to switch back to native execution. **Log Dynarec Statistics** writes
 lifetime counters for the active card to the 86Box log. Use `-L path` to
 capture the log in a file.
 
-The standalone differential suite automatically uses the bundled V2200 EPROM.
-Set `RDV2X_TEST_ROM` to substitute a ROM or `RDV2X_TEST_UC_2D` and
-`RDV2X_TEST_UC_3D` to add optional driver microcode fixtures. The native RISC
+The standalone differential suite finds the EPROM if `roms/video/rendition/v2200.bin`
+is present in the source tree at configure time. Set `RDV2X_TEST_ROM` to its
+full path when keeping the ROM elsewhere. `RDV2X_TEST_UC_2D` and
+`RDV2X_TEST_UC_3D` add optional driver microcode fixtures. The native RISC
 and fast graphics paths use the board's permissive timing model. Strict
 hazard checking uses the five-stage pipeline.
-
-### Upstream V2200 integration
-
-The 86Box integration registers only the experimental V2200 PCI card. Shared
-V2x00 model code remains available to the standalone core and its tests.
-Place a V2200 option ROM at `video/rendition/v2200.bin` under an 86Box ROM
-search directory. For the standalone EPROM regression, set `RDV2X_TEST_ROM`
-to the full path to that ROM. ROM images are distributed separately.
