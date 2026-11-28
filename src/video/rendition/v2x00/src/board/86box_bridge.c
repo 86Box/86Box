@@ -1908,11 +1908,16 @@ static void recalc_maps(rdv86 *d) {
             mem_mapping_set_addr(&d->mmio, new_mmio, RDV86_MMIO_APERTURE);
         else
             mem_mapping_disable(&d->mmio);
+        /* Once PCI firmware assigns an address, the ROM BAR enable controls
+         * decode. Leaving a ROM at C0000 while the assigned BAR is disabled
+         * makes Award BIOS detect a legacy ROM and skip PCI VGA initialization. */
         if (d->board.expansion_rom_bar & 1u)
             mem_mapping_set_addr(&d->bios.mapping, d->board.expansion_rom_bar & 0xfffe0000u,
                                  RDV86_ROM_APERTURE);
-        else
+        else if (!d->board.expansion_rom_bar)
             mem_mapping_set_addr(&d->bios.mapping, 0xc0000u, (uint32_t)d->bios.sz);
+        else
+            mem_mapping_disable(&d->bios.mapping);
     } else {
         mem_mapping_disable(&d->lfb);
         mem_mapping_disable(&d->mmio);
