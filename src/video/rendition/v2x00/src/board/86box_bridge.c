@@ -1914,19 +1914,24 @@ static rdv_fabric_profile profile(void) {
      * a bypass read. Clock scaling follows the memory timing profile. */
     p.i_refill_mclks = 16u;
     p.i_bypass_mclks = 20u;
+    /* RDV-EVID-226: RUN0017 data-line miss penalty at the 1:1 clock ratio. */
+    p.d_read_miss_mclks = 14u;
+    /* RDV-EVID-228: additional completion delay under sustained ICacheOff. */
+    p.d_read_bypass_mclks = 10u;
     p.d_sets = 64u;
     p.banks = 4u;
     p.bank_bit = 4u;
-    p.row_bit = 12u;
+    p.row_bit = 11u; /* RDV-EVID-229: observed row-boundary step at 2 KiB. */
     /* Table 5.15b first row: an inferred reset profile, not observed straps. */
     p.mclk_numerator = 4u;
     p.mclk_denominator = 3u;
     p.hit_cycles = 1u;
     p.row_hit_mclks = 2u;
-    p.row_miss_mclks = 4u;
-    p.precharge_mclks = 2u;
+    p.row_miss_mclks = 5u;
+    p.precharge_mclks = 3u;
     p.burst_mclks = 2u;
     p.pixel_burst_bytes = 64u;
+    p.sgram_block_fill = true;
     p.refresh_interval_mclks = RDV86_REFRESH_FIELD * 32u + 31u;
     p.refresh_duration_mclks = 7u; /* Nominal 70 ns at 100 MHz, F2 board estimate. */
     return p;

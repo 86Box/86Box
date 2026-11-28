@@ -100,7 +100,8 @@ rdv_result rdv_fabric_init(rdv_fabric *f, const rdv_fabric_profile *p) {
         !p->row_miss_mclks || !p->burst_mclks || p->row_hit_mclks > 100000u ||
         p->row_miss_mclks > 100000u || p->precharge_mclks > 100000u || p->burst_mclks > 100000u ||
         p->refresh_duration_mclks > 100000u || p->i_refill_mclks > 100000u ||
-        p->i_bypass_mclks > 100000u ||
+        p->i_bypass_mclks > 100000u || p->d_read_miss_mclks > 100000u ||
+        p->d_read_bypass_mclks > 100000u ||
         (p->refresh_duration_mclks && !p->refresh_interval_mclks) ||
         (p->pixel_burst_bytes && (p->pixel_burst_bytes < 8u || p->pixel_burst_bytes > 256u ||
                                 !power2(p->pixel_burst_bytes))))
@@ -601,12 +602,26 @@ static rdv_result request_impl(rdv_fabric *f, rdv_fabric_master master, rdv_acce
                 return RDV_ERR_CONFIG;
             if (!mclk_to_sclk(&f->cfg, finished_mclk, &end))
                 return RDV_ERR_CONFIG;
+            const uint64_t line_ready = end;
+            /* RDV-EVID-226: model the measured demand-miss penalty as a
+             * RISC completion delay after the shared buffer is ready. */
+            if (master == RDV_MASTER_RISC_D && kind == RDV_ACCESS_READ) {
+                unsigned delay = f->cfg.d_read_miss_mclks;
+                /* RDV-EVID-228: RUN0020 isolates a further demand-miss
+                 * penalty when the instruction stream also bypasses cache. */
+                if (f->cfg.d_read_bypass_mclks &&
+                    (f->bound_risc ? (f->bound_risc->flag & 8u) != 0u : !f->icache_enabled))
+                    delay += f->cfg.d_read_bypass_mclks;
+                if (delay && (!plus(finished_mclk, delay, &finished_mclk) ||
+                              !mclk_to_sclk(&f->cfg, finished_mclk, &end)))
+                    return RDV_ERR_CONFIG;
+            }
             completion = max64(completion, end);
             if (entry) {
                 entry->valid = true;
                 entry->payload_valid = false;
                 entry->tag = (uint32_t)line;
-                entry->ready_sclk = end;
+                entry->ready_sclk = line_ready;
             }
         }
     }
@@ -646,7 +661,8 @@ rdv_result rdv_fabric_request(rdv_fabric *f, rdv_fabric_master master, rdv_acces
         (!f->cfg.refresh_interval_mclks || f->next_refresh <= UINT64_MAX / 64u) &&
         (uint64_t)f->cfg.hit_cycles + f->cfg.row_hit_mclks + f->cfg.row_miss_mclks +
                 f->cfg.precharge_mclks + f->cfg.burst_mclks + f->cfg.refresh_duration_mclks +
-                f->cfg.i_refill_mclks + f->cfg.i_bypass_mclks <=
+                f->cfg.i_refill_mclks + f->cfg.i_bypass_mclks + f->cfg.d_read_miss_mclks +
+                f->cfg.d_read_bypass_mclks <=
             1000u)
         return request_impl(f, master, kind, address, bytes, cycle, complete_cycle);
     return request_transactional(f, master, kind, address, bytes, cycle, complete_cycle);
@@ -745,9 +761,9 @@ void rdv_fabric_set_scanout(rdv_fabric *f, const rdv_fabric_scanout *s, uint64_t
     next_refill(f);
 }
 
-rdv_result rdv_fabric_reserve_graphics(rdv_fabric *f, rdv_fabric_master master, uint32_t address,
-                                       uint32_t wrap_mask, uint64_t bytes, uint64_t start,
-                                       uint64_t *ready) {
+static rdv_result reserve_graphics(rdv_fabric *f, rdv_fabric_master master, uint32_t address,
+                                    uint32_t wrap_mask, uint64_t bytes, uint64_t start,
+                                    uint64_t *ready, bool sgram_fill) {
     uint64_t now;
     if (!f || !f->ready || !ready || master < RDV_MASTER_PIXEL || master > RDV_MASTER_TRIANGLE ||
         bytes > RDV_LOCAL_MAX || (wrap_mask & (wrap_mask + 1u)) ||
@@ -774,8 +790,13 @@ rdv_result rdv_fabric_reserve_graphics(rdv_fabric *f, rdv_fabric_master master, 
         if (wrap_mask && n > (uint64_t)wrap_mask + 1u - address)
             n = (unsigned)((uint64_t)wrap_mask + 1u - address);
         rdv_result rc = service_scanout(f, now);
-        if (rc == RDV_OK)
-            rc = dram_transfer(f, address, now, ((address & 7u) + n + 7u) / 8u, &done);
+        if (rc == RDV_OK) {
+            /* RDV-EVID-230: an SGRAM block write covers the aligned
+             * portion of a fill burst in one memory command. */
+            const unsigned clocks = sgram_fill ? ((f->memdiag & (1u << 8u)) ? 1u : 2u)
+                                               : ((address & 7u) + n + 7u) / 8u;
+            rc = dram_transfer(f, address, now, clocks, &done);
+        }
         if (rc != RDV_OK)
             return rc;
         f->stats.pixel_bursts++;
@@ -786,6 +807,17 @@ rdv_result rdv_fabric_reserve_graphics(rdv_fabric *f, rdv_fabric_master master, 
         now = done;
     }
     return mclk_to_sclk(&f->cfg, done, ready) ? RDV_OK : RDV_ERR_CONFIG;
+}
+
+rdv_result rdv_fabric_reserve_graphics(rdv_fabric *f, rdv_fabric_master master, uint32_t address,
+                                       uint32_t wrap_mask, uint64_t bytes, uint64_t start,
+                                       uint64_t *ready) {
+    return reserve_graphics(f, master, address, wrap_mask, bytes, start, ready, false);
+}
+
+rdv_result rdv_fabric_reserve_sgram_fill(rdv_fabric *f, uint32_t address, uint64_t bytes,
+                                        uint64_t start, uint64_t *ready) {
+    return reserve_graphics(f, RDV_MASTER_FILL, address, 0u, bytes, start, ready, true);
 }
 
 /* RDV-EVID-083: rational divider conversion without dropping queued service.

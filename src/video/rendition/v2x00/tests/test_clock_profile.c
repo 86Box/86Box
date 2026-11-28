@@ -17,7 +17,7 @@ static void wr_be32(uint8_t *mem, unsigned address, uint32_t value) {
     mem[address + 3u] = (uint8_t)value;
 }
 
-static uint64_t run_native_fill_case(unsigned mclk_num, bool do_fill) {
+static uint64_t run_native_fill_case(unsigned mclk_num, bool do_fill, bool timed) {
     const size_t vram_size = 256u * 1024u;
     uint8_t *vram = (uint8_t *)calloc(1u, vram_size);
     rdv_board_bus board;
@@ -34,16 +34,21 @@ static uint64_t run_native_fill_case(unsigned mclk_num, bool do_fill) {
         .row_hit_mclks = 2u,
         .row_miss_mclks = 5u,
         .precharge_mclks = 2u,
-        .burst_mclks = 2u
+        .burst_mclks = 2u,
+        .pixel_burst_bytes = timed ? 64u : 0u,
+        .native_cache_timing = timed,
+        .sgram_block_fill = timed
     };
     const uint32_t program[] = {
         (0x10u << 24u),
         (0x10u << 24u),
         (0x10u << 24u),
         (0x10u << 24u),
-        (0x10u << 24u),
-        0u, /* replaced below: native fill or NOP */
-        0x6du << 24u                              /* halt */
+        0x10b40027u, /* mov r180, Timer */
+        0u,          /* replaced below: fill or NOP */
+        0x10b50027u, /* mov r181, Timer */
+        0x10b60025u, /* mov r182, Flag */
+        0x6du << 24u /* halt */
     };
     assert(vram);
     assert(rdv_board_bus_init(&board, RDV_CHIP_V2200, vram, vram_size, NULL, 0u, &profile) ==
@@ -52,10 +57,11 @@ static uint64_t run_native_fill_case(unsigned mclk_num, bool do_fill) {
     board.device.mem.wrap_local = true;
     rdv_pixel_registers_apply_hardware_defaults(&board.pixel_state);
     rdv_software_graphics_apply_hardware_defaults(&board.software_graphics);
+    board.software_graphics.sgram = timed;
     rdv_board_jit_bind_hardware_mode(&board);
     board.device.risc.gpr[128] = 2u;      /* 16 bpp */
     board.device.risc.gpr[129] = UINT32_MAX; /* enable every destination byte */
-    board.device.risc.gpr[130] = 0x1234u; /* fill color */
+    board.device.risc.gpr[130] = 0x12341234u; /* packed fill color */
     board.device.risc.gpr[144] = 0x8000u; /* destination */
     board.device.risc.gpr[145] = 1984u;   /* maximum valid fast solid-fill length */
     board.device.risc.gpr[150] = 256u;    /* stride */
@@ -78,6 +84,13 @@ static uint64_t run_native_fill_case(unsigned mclk_num, bool do_fill) {
                 (unsigned long long)board.device.risc.cycles);
     assert(run_result == RDV_OK);
     assert(board.device.risc.halted && !board.device.risc.faulted);
+    if (timed && do_fill) {
+        const uint32_t launch = board.device.risc.gpr[181] - board.device.risc.gpr[180];
+        assert(launch > 0u && launch < 16u);
+        assert(board.device.risc.gpr[182] & 2u);
+        assert(vram[0x8000u] == 0x12u && vram[0x8001u] == 0x34u);
+        assert(vram[0x8000u + 3966u] == 0x12u && vram[0x8000u + 3967u] == 0x34u);
+    }
     const uint64_t cycles = board.device.risc.cycles;
     rdv_board_bus_destroy(&board);
     free(vram);
@@ -146,7 +159,13 @@ int main(void) {
     assert(rdv_clock_system_hz(&p) == 75169500u);
     assert(p.numerator_hz / p.memory_divisor == 150339000u);
     assert(rdv_clock_decode(normal | (1u << 25u), &p) == RDV_OK && !p.assumed_reset);
-    assert(rdv_clock_decode(normal | (1u << 23u), &p) == RDV_OK && p.assumed_reset);
+    assert(rdv_clock_decode(0x008a443au, &p) == RDV_OK && !p.assumed_reset);
+    assert(rdv_clock_system_hz(&p) == 7159000u && rdv_clock_memory_hz(&p) == 7159000u);
+    assert(p.memory_ratio_num == 1u && p.memory_ratio_den == 1u);
+    assert(!p.phase_out_of_range && !p.vco_out_of_range);
+    assert(rdv_clock_decode(normal | (1u << 23u) | (1u << 24u), &p) == RDV_OK);
+    assert(rdv_clock_system_hz(&p) == 3579500u && p.memory_ratio_num == 4u &&
+           p.memory_ratio_den == 3u);
     assert(rdv_clock_decode(0u, &p) == RDV_OK && p.assumed_reset);
     /* Reject inverted clock domains and outputs beyond the modeled range. */
     assert(rdv_clock_decode(70u | (2u << 9u) | (3u << 13u) | (5u << 17u), &p) == RDV_OK &&
@@ -170,16 +189,17 @@ int main(void) {
     /* End-to-end: same native JIT program and instruction fetch traffic at each
      * ratio; subtract the no-fill run to isolate the MClk-sensitive fill cost. */
     {
-        const uint64_t base_1x = run_native_fill_case(1u, false);
-        const uint64_t fill_1x = run_native_fill_case(1u, true);
-        const uint64_t base_2x = run_native_fill_case(2u, false);
-        const uint64_t fill_2x = run_native_fill_case(2u, true);
+        const uint64_t base_1x = run_native_fill_case(1u, false, false);
+        const uint64_t fill_1x = run_native_fill_case(1u, true, false);
+        const uint64_t base_2x = run_native_fill_case(2u, false, false);
+        const uint64_t fill_2x = run_native_fill_case(2u, true, false);
         assert(fill_1x > base_1x && fill_2x > base_2x);
         assert(fill_1x - base_1x > fill_2x - base_2x);
         printf("native fill incremental guest cycles: MClk/SClk 1:1=%llu, 2:1=%llu\n",
                (unsigned long long)(fill_1x - base_1x),
                (unsigned long long)(fill_2x - base_2x));
     }
+    (void)run_native_fill_case(1u, true, true);
     memory_profile.line_bytes = 16u;
     memory_profile.i_sets = 4u;
     memory_profile.d_sets = 4u;

@@ -273,6 +273,11 @@ static inline uint32_t solid_fill_lane(uint32_t color, uint32_t address, unsigne
     return color >> ((4u - bpp - (address & 3u)) * 8u);
 }
 
+static bool sgram_solid_block_fill(const rdv_software_graphics *e, const rdv_graphics_packet *p) {
+    return e->sgram && p->kind == RDV_IC_FILL && p->opcode == 0xe8u &&
+           p->fill_registers[1] == UINT32_MAX && e->fabric && e->fabric->cfg.sgram_block_fill;
+}
+
 uint64_t rdv_software_fill_memory_ready(const rdv_software_graphics *e, const rdv_graphics_packet *p,
                                         uint32_t address, unsigned pixels, uint64_t start) {
     const uint64_t bytes = (uint64_t)pixels * e->bytes_per_pixel;
@@ -281,6 +286,10 @@ uint64_t rdv_software_fill_memory_ready(const rdv_software_graphics *e, const rd
     uint64_t ready = start;
     if (!enabled || !bytes)
         return ready;
+    if (sgram_solid_block_fill(e, p)) {
+        (void)rdv_fabric_reserve_sgram_fill(e->fabric, address, bytes, ready, &ready);
+        return ready;
+    }
     /* SGRAM bit masks can require an old value. SDRAM uses byte enables. */
     if (e->sgram && mask != UINT32_MAX)
         (void)rdv_fabric_reserve_graphics(e->fabric, RDV_MASTER_FILL, address, 0u, bytes, ready, &ready);
@@ -460,21 +469,34 @@ static rdv_result tick_one(void *user, uint64_t cycle, unsigned fill_pixel_budge
     }
     return RDV_OK;
 }
+
+static unsigned fill_burst_pixels(const rdv_software_graphics *e, uint32_t address) {
+    const unsigned burst = e->fabric->cfg.pixel_burst_bytes;
+    const unsigned pixels = (burst - (address & (burst - 1u))) / e->bytes_per_pixel;
+    const unsigned remaining = e->packet.length - e->position;
+    return pixels < remaining ? pixels : remaining;
+}
+
+static void reserve_fill_batch(rdv_software_graphics *e, uint32_t address, unsigned pixels,
+                               uint64_t cycle) {
+    e->fill_batch_pixels = pixels;
+    e->fill_ready_cycle = rdv_software_fill_memory_ready(e, &e->packet, address, pixels, cycle);
+}
+
 static rdv_result tick(void *user, uint64_t cycle) {
     rdv_software_graphics *e = user;
     unsigned budget = 1u;
+    bool chain_block_write = false;
     if (!e || !e->risc)
         return RDV_ERR_CONFIG;
     if (e->active && e->packet.kind == RDV_IC_FILL && !e->fill_startup_remaining) {
         const rdv_graphics_packet *p = &e->packet;
         if (e->fabric && e->fabric->cfg.pixel_burst_bytes) {
+            chain_block_write = sgram_solid_block_fill(e, p);
             if (!e->fill_batch_pixels) {
                 const unsigned bpp = e->bytes_per_pixel;
                 const uint32_t address = p->base_address + e->position * bpp;
-                const unsigned burst = e->fabric->cfg.pixel_burst_bytes;
-                budget = (burst - (address & (burst - 1u))) / bpp;
-                if (budget > p->length - e->position)
-                    budget = p->length - e->position;
+                budget = fill_burst_pixels(e, address);
                 if (p->opcode == 0xe7u || p->opcode == 0xebu || p->opcode == 0xefu) {
                     const unsigned per_word = p->opcode == 0xefu ? 4u / bpp : 32u;
                     const unsigned items = e->source_remaining + e->risc->input.size * per_word;
@@ -483,8 +505,7 @@ static rdv_result tick(void *user, uint64_t cycle) {
                     if (budget > items - e->source_skip)
                         budget = items - e->source_skip;
                 }
-                e->fill_batch_pixels = budget;
-                e->fill_ready_cycle = rdv_software_fill_memory_ready(e, p, address, budget, cycle);
+                reserve_fill_batch(e, address, budget, cycle);
             }
             if (cycle < e->fill_ready_cycle)
                 return RDV_OK;
@@ -507,6 +528,12 @@ static rdv_result tick(void *user, uint64_t cycle) {
         if (!e->active || e->position == position)
             break; /* Startup, an empty FIFO, or non-fill work. */
         consumed += e->position - position;
+    }
+    /* A completed block write can hand the bus directly to the next
+     * block. The next data still appears only at its own completion. */
+    if (chain_block_write && e->active) {
+        const uint32_t address = e->packet.base_address + e->position * e->bytes_per_pixel;
+        reserve_fill_batch(e, address, fill_burst_pixels(e, address), cycle);
     }
     return RDV_OK;
 }

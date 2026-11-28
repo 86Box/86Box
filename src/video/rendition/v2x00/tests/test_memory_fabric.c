@@ -122,6 +122,60 @@ static void test_instruction_completion_delay(void) {
     assert(f.stats.i_misses == 1u && f.stats.i_hits == 2u);
 }
 
+static void test_data_read_completion_delay(void) {
+    rdv_fabric f;
+    rdv_fabric_profile p = profile();
+    p.hit_cycles = 1u;
+    p.shared_line_bytes = 16u;
+    p.row_miss_mclks = 4u;
+    p.d_read_miss_mclks = 14u;
+    p.d_read_bypass_mclks = 10u;
+
+    for (unsigned ratio = 1u; ratio <= 2u; ++ratio) {
+        p.mclk_numerator = ratio;
+        assert(rdv_fabric_init(&f, &p) == RDV_OK);
+        rdv_fabric_set_icache_enabled(&f, true);
+        /* The PCI read opens the row. RISC and PCI share the data buffer. */
+        assert(request(&f, RDV_MASTER_PCI, RDV_ACCESS_READ, 0u, 4u, 0u) == 6u / ratio);
+        const uint64_t start = 32u;
+        const uint64_t ready = request(&f, RDV_MASTER_RISC_D, RDV_ACCESS_READ, 0x20u, 4u, start);
+        const uint64_t buffer_ready = start + 4u / ratio;
+        assert(ready == start + 18u / ratio && f.bus_busy_until == start * ratio + 4u);
+        assert(request(&f, RDV_MASTER_PCI, RDV_ACCESS_READ, 0x24u, 4u, start) == buffer_ready);
+        assert(request(&f, RDV_MASTER_RISC_D, RDV_ACCESS_READ, 0x28u, 4u, ready) == ready + 1u);
+        const uint64_t prefetched =
+            request(&f, RDV_MASTER_RISC_D, RDV_ACCESS_PREFETCH, 0x40u, 4u, ready);
+        assert(prefetched == ready + 4u / ratio);
+        assert(request(&f, RDV_MASTER_RISC_D, RDV_ACCESS_READ, 0x40u, 4u, prefetched) ==
+               prefetched + 1u);
+        rdv_fabric_set_icache_enabled(&f, false);
+        assert(request(&f, RDV_MASTER_RISC_D, RDV_ACCESS_READ, 0x40u, 4u, 64u) == 65u);
+        assert(request(&f, RDV_MASTER_RISC_D, RDV_ACCESS_READ, 0x60u, 4u, 64u) ==
+               64u + 28u / ratio);
+        assert(f.bus_busy_until == 64u * ratio + 4u);
+    }
+}
+
+static void test_observed_row_and_sgram_block_costs(void) {
+    rdv_fabric f;
+    rdv_fabric_profile p = profile();
+    uint64_t ready;
+    p.mclk_numerator = 1u;
+    p.row_bit = 11u;
+    p.row_miss_mclks = 5u;
+    p.pixel_burst_bytes = 64u;
+    assert(rdv_fabric_init(&f, &p) == RDV_OK);
+    assert(request(&f, RDV_MASTER_PCI, RDV_ACCESS_WRITE, 0x410u, 4u, 0u) == 7u);
+    assert(request(&f, RDV_MASTER_PCI, RDV_ACCESS_WRITE, 0x610u, 4u, 10u) == 14u);
+    assert(request(&f, RDV_MASTER_PCI, RDV_ACCESS_WRITE, 0x810u, 4u, 20u) == 30u);
+    assert(request(&f, RDV_MASTER_PCI, RDV_ACCESS_WRITE, 0x840u, 4u, 32u) == 39u);
+    assert(rdv_fabric_reserve_sgram_fill(&f, 0x810u, 64u, 40u, &ready) == RDV_OK);
+    assert(ready == 48u && f.stats.pixel_bursts == 2u);
+    assert(rdv_fabric_configure_memctl(&f, 1u, 1u << 8u, 4u) == RDV_OK);
+    assert(rdv_fabric_reserve_sgram_fill(&f, 0x810u, 64u, 48u, &ready) == RDV_OK);
+    assert(ready == 54u && f.stats.pixel_bursts == 4u);
+}
+
 static void test_external_write_and_direct_write_contract(void) {
     uint8_t ram[256] = {0};
     rdv_memory mem = {0};
@@ -444,6 +498,8 @@ int main(void) {
         return 1;
     test_misses_hits_merging_and_collisions();
     test_instruction_completion_delay();
+    test_data_read_completion_delay();
+    test_observed_row_and_sgram_block_costs();
     test_external_write_and_direct_write_contract();
     test_line_crossing_bank_rows_and_refresh();
     test_programmed_refresh_and_pending_queue();

@@ -44,8 +44,11 @@ typedef struct rdv_fabric_profile {
     unsigned i_line_bytes;      /* 0 inherits line_bytes; otherwise power of two, 8..64 */
     unsigned i_refill_mclks;    /* instruction-side completion delay after a cached line read */
     unsigned i_bypass_mclks;    /* completion delay for each ICacheOff fetch */
+    unsigned d_read_miss_mclks; /* RISC demand-read completion delay after a data fill */
+    unsigned d_read_bypass_mclks; /* additional delay when instruction fetches bypass cache */
     bool icache_noncoherent;    /* research profile: VRAM writes do not snoop I-cache */
     unsigned pixel_burst_bytes; /* zero retains the ideal span model */
+    bool sgram_block_fill;     /* time solid SGRAM writes as memory block commands */
     bool native_cache_timing;   /* time dynarec fetches and loads */
 } rdv_fabric_profile;
 
@@ -149,6 +152,8 @@ void rdv_fabric_set_scanout(rdv_fabric *f, const rdv_fabric_scanout *mode, uint6
 rdv_result rdv_fabric_reserve_graphics(rdv_fabric *f, rdv_fabric_master master,
                                        uint32_t address, uint32_t wrap_mask, uint64_t bytes,
                                        uint64_t start_sclk, uint64_t *ready_sclk);
+rdv_result rdv_fabric_reserve_sgram_fill(rdv_fabric *f, uint32_t address, uint64_t bytes,
+                                        uint64_t start_sclk, uint64_t *ready_sclk);
 /* RDV-EVID-083: preserve already queued logical SClk deadlines when a
  * documented PLL divider ratio changes. This is inferred transition policy. */
 rdv_result rdv_fabric_reclock(rdv_fabric *f, unsigned numerator, unsigned denominator);

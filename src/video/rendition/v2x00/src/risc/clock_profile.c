@@ -18,6 +18,7 @@ rdv_result rdv_clock_decode(uint32_t raw, rdv_clock_profile *out) {
     unsigned m = raw & 511u, sp = (raw >> 9u) & 15u;
     unsigned mp = (raw >> 13u) & 15u, n = (raw >> 17u) & 63u;
     const uint64_t vco_numerator = 14318000ull * m;
+    const bool direct = (raw & (1u << 23u)) && mp && sp >= mp;
     unsigned common;
     bool assumed = false;
     if (!out)
@@ -27,7 +28,11 @@ rdv_result rdv_clock_decode(uint32_t raw, rdv_clock_profile *out) {
      * outputs. Keep the original modeled output bounds (125MHz/15 to 250MHz).
      * SClkStart is a programming pulse, not a frequency-divider field.
      */
-    if ((raw & ((1u << 23u) | (1u << 24u))) || !m || !n || !sp || !mp || sp < mp ||
+    /* RDV-EVID-227: RUN0020 implies a nominal 14.318 MHz direct input.
+     * DirectMClk bypasses the PLL and feeds both output dividers. */
+    if (direct) {
+        m = n = 1u;
+    } else if ((raw & ((1u << 23u) | (1u << 24u))) || !m || !n || !sp || !mp || sp < mp ||
         15u * vco_numerator < 125000000ull * n * sp ||
         vco_numerator > 250000000ull * n * mp) {
         m = 70u;
@@ -50,9 +55,9 @@ rdv_result rdv_clock_decode(uint32_t raw, rdv_clock_profile *out) {
      * digital divider ratio and surface the discrepancy instead of replacing
      * its 2:1 memory/system clock ratio with a guessed reset profile. */
     out->phase_out_of_range =
-        !assumed && (14318000ull < 1000000ull * n || 14318000ull > 3000000ull * n);
+        !direct && !assumed && (14318000ull < 1000000ull * n || 14318000ull > 3000000ull * n);
     out->vco_out_of_range =
-        !assumed && (vco_numerator < 125000000ull * n || vco_numerator > 250000000ull * n);
+        !direct && !assumed && (vco_numerator < 125000000ull * n || vco_numerator > 250000000ull * n);
     return RDV_OK;
 }
 

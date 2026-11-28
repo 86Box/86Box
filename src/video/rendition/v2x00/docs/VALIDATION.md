@@ -45,6 +45,23 @@ With MClk and SClk at 1:1, the controlled native warm-load loop took
 consumer across 4,096 loads. The physical dependent loop took 13,201
 cycles in RUN0017.
 
+RUN0017 also calibrates the RISC data-read path (RDV-EVID-226). The live
+profile adds 14 MClks to demand-read completion after a data-buffer miss.
+The underlying DRAM service cost and shared buffer availability follow
+the existing scheduler. The 14 MClks represent an effective completion
+delay. The capture does not isolate DRAM timing from the RISC return path.
+
+| RUN0017 probe, scanout off | Before at 1:1 | Updated at 1:1 | Physical V2200 |
+| --- | ---: | ---: | ---: |
+| Repeated load of one word | 13,160 | 13,174 | 13,201 |
+| Contiguous loads | 17,111 | 30,787 | 29,131 |
+| Loads with 32-byte stride | 29,472 | 83,311 | 83,101 |
+| Loads with 32-byte stride and ICacheOff | 249,629 | 303,713 | 365,719 |
+
+The table reports RISC cycles. The mixed instruction-miss and strided-load
+test still runs 17% short at 1:1. The default VM's 2:1 memory-to-core ratio
+measured 46,147 cycles for strided loads with instruction caching enabled.
+
 FreeDOS capture kit v16 adds `V2200 COLD`. Run it from a fresh boot.
 `COLD.CSV` compares two passes through the same previously unexecuted,
 aligned payload with scanout off. Use the Flag 0 cold-minus-warm cycle
@@ -70,8 +87,45 @@ The table subtracts the zero-line cold-minus-warm overhead. With Flag 8,
 the 32-line second pass took 6,507 clocks on the card and 6,520 at 1:1
 in the emulator, about 25 clocks per payload word after subtracting the
 zero-line control. The calibration places the added fetch completion
-delay in MClk and keeps the existing DRAM service costs. The physical
-DirectMClk frequency was unmeasured and other clock ratios are modeled.
+delay in MClk and keeps the existing DRAM service costs. RUN0020 below
+establishes the direct clock used by this board.
+
+## V2200 silicon capture RUN0020
+
+FreeDOS v18 `V2200 TIMING` measured a median Timer rate of 7,159,035 Hz.
+`SClkPLL=008A443A` selects equal dividers on the direct clock, which
+implies a 14.318 MHz input on this board (RDV-EVID-227). The emulator
+uses that nominal input in DirectMClk mode and preserves both dividers.
+
+The live VRAM profile adds 10 MClks to a RISC data-buffer demand miss
+while ICacheOff is set (RDV-EVID-228). This approximates the measured
+mixed-access cost without charging the PCI path or changing bus
+occupancy. The row model uses a 2 KiB boundary and six more MClks to
+replace an open row than to access it (RDV-EVID-229). The other bank
+address bits remain estimates.
+
+Timed solid fills launch through the asynchronous engine. Its pending
+token controls PixelBusy and Sync, and VRAM writes become visible as
+the scheduled batches complete. Full-mask SGRAM solid fills use block
+writes, with the next command eligible at the end of the previous
+batch (RDV-EVID-230). The modeled burst geometry remains provisional.
+
+The emulator replayed all 455 cases at the captured clock setting. The
+emulator's PIT estimate was 7,158,947 Hz. The VM kept its normal MemCtl
+profile because the physical capture did not establish the programmed
+refresh period. Scanout-off medians are shown below.
+
+| Probe | Physical V2200 | Matched-clock 86Box |
+| --- | ---: | ---: |
+| Mixed-access overhead per strided load, no NOP gap | 12.01 | 12.76 |
+| Alternating reads 16 bytes apart | 2,694 | 2,692 |
+| Alternating reads 2 KiB apart | 3,685.5 | 3,433 |
+| 512-pixel fill time to first post-launch Timer read | 2 | 7 |
+| 512-pixel fill time to idle | 152 | 160.5 |
+
+Times are in RISC cycles. Fill values use the second pass at a given
+code address. A short launch gap remains at the JIT-to-interpreter
+handoff, and short-fill completion is still too slow.
 
 ## VQuake CPU and resolution sweeps
 

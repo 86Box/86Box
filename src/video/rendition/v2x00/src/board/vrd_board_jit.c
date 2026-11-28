@@ -429,6 +429,10 @@ static uint32_t bridge_gfx_exec(void *user, vrd_cpu *c, uint32_t pc, uint32_t ra
 
     /* ---- 2. FILL ENGINE (0xe7..0xef) ---- */
     if (op >= 0xe7u && op <= 0xefu) {
+        /* RDV-EVID-230: use the existing asynchronous engine for timed
+         * solid fills. Its pending token governs PixelBusy and Sync. */
+        if (op == 0xe8u && b->fabric.cfg.pixel_burst_bytes && b->fabric.cfg.sgram_block_fill)
+            return 1u;
         if ((s2 & 1u) || is_fifo_r(s2) || is_fifo_r((uint8_t)(s2 + 1u)) ||
             is_fifo_r(s1) || is_fifo_r(d))
             return 1u;
