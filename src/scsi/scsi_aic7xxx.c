@@ -1765,10 +1765,10 @@ aic_cmd_execute(aic7xxx_t *dev, aic_cmd_t *c)
     scsi_device_command_phase0(sd, c->cdb);
 
     c->status = sd->status;
-    p         = scsi_device_get_callback(sd);
-    c->delay  = (p > 0.0) ? p : 1.0;
 
     if ((sd->phase == SCSI_PHASE_DATA_IN) && (sd->buffer_length > 0)) {
+        p = scsi_device_get_callback(sd);
+        c->delay  = (p > 0.0) ? p : sd->buffer_length;
         c->data_in  = 1;
         c->data_len = sd->buffer_length;
         c->data     = (uint8_t *) malloc(c->data_len);
@@ -1776,6 +1776,8 @@ aic_cmd_execute(aic7xxx_t *dev, aic_cmd_t *c)
         scsi_device_command_phase1(sd);
         c->status = sd->status;
     } else if ((sd->phase == SCSI_PHASE_DATA_OUT) && (sd->buffer_length > 0)) {
+        p = scsi_device_get_callback(sd);
+        c->delay  = (p > 0.0) ? p : sd->buffer_length;
         c->data_in  = 0;
         c->data_len = sd->buffer_length;
         c->data     = (uint8_t *) calloc(1, c->data_len);
@@ -1811,7 +1813,7 @@ aic_cmd_finish_out(aic7xxx_t *dev, aic_cmd_t *c)
 static void
 aic_tgt_schedule(aic7xxx_t *dev)
 {
-    timer_on_auto(&dev->tgt_timer, 1.0);
+    timer_on_auto(&dev->tgt_timer, 10.0);
 }
 
 /* How many sequencer instructions pass between ACK for one PIO byte and
@@ -2008,7 +2010,7 @@ aic_tgt_next(aic7xxx_t *dev)
        until it has something to say. */
     if (dev->timed_dev && !c->delayed) {
         c->delayed = 1;
-        if (c->delay > 1.0) {
+        if (c->delay > 10.0) {
             dev->tgt_req = 0;
             aic_bus_changed(dev);
             timer_on_auto(&dev->tgt_timer, c->delay);
@@ -5057,7 +5059,7 @@ aic_loop_wake(aic7xxx_t *dev)
     if (dev->seq_timer.in_callback)
         return;
     timer_stop(&dev->seq_timer);
-    timer_on_auto(&dev->seq_timer, 1.0);
+    timer_on_auto(&dev->seq_timer, 10.0);
 }
 
 /* The sequencer's own register accesses, watched for a polling loop's
@@ -5606,7 +5608,7 @@ aic_seq_kick(aic7xxx_t *dev)
     /* timer_is_on() asks whether a long period has been split, not whether
        the timer is running; a ten microsecond one never is. */
     if (!timer_is_enabled(&dev->seq_timer))
-        timer_on_auto(&dev->seq_timer, 1.0);
+        timer_on_auto(&dev->seq_timer, 10.0);
 }
 
 /* ---- reset -------------------------------------------------------------- */
