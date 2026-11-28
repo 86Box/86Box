@@ -802,7 +802,6 @@ mach64_ragepro_dump(mach64_t *mach64)
           mach64->accel.busy, mach64->accel.source_host, mach64->accel.op, mach64->dp_src, mach64->dp_mix, mach64->src_cntl, mach64->dst_cntl,
           mach64->dst_y_x, mach64->dst_height_width, mach64->dp_set_gui_engine, (int) mach64->fifo_read_idx, (int) mach64->fifo_write_idx,
           (int) mach64->blitter_busy);
-    mach64_timing_dump(mach64);
     pclog("Rage Pro: GUI_STAT %08X FIFO_STAT %08X\n", mach64_ext_readl(0x738, mach64), mach64_ext_readl(0x710, mach64));
     {
         char pll[64 * 3 + 1];
