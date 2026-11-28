@@ -130,7 +130,8 @@ static void test_smc_page_count_saturation(void) {
     printf("  [PASS] Saturated SMC page counts stay watched until cache flush!\n");
 }
 
-static void setup_board(rdv_board_bus *b, uint8_t *vram, size_t vram_bytes, bool enable_jit) {
+static void setup_board_chip(rdv_board_bus *b, rdv_chip chip, uint8_t *vram, size_t vram_bytes,
+                             bool enable_jit) {
     const rdv_fabric_profile prof = {
         .line_bytes = 32u,
         .shared_line_bytes = 0u,
@@ -150,7 +151,7 @@ static void setup_board(rdv_board_bus *b, uint8_t *vram, size_t vram_bytes, bool
         .refresh_duration_mclks = 0u
     };
     memset(vram, 0, vram_bytes);
-    CHECK(rdv_board_bus_init(b, RDV_CHIP_V2200, vram, vram_bytes, NULL, 0u, &prof) == RDV_OK);
+    CHECK(rdv_board_bus_init(b, chip, vram, vram_bytes, NULL, 0u, &prof) == RDV_OK);
     b->device.risc.strict_hazards = false;
     b->device.mem.wrap_local = true;
     CHECK(rdv_risc_bind_seed_rom_candidate(&b->device.risc, g_seed_table, RDV_SEED_ROM_WORDS,
@@ -170,6 +171,10 @@ static void setup_board(rdv_board_bus *b, uint8_t *vram, size_t vram_bytes, bool
     b->risc_reset_armed = false;
     b->native[0x48] = 0u;
     b->device.risc.host_hold = false;
+}
+
+static void setup_board(rdv_board_bus *b, uint8_t *vram, size_t vram_bytes, bool enable_jit) {
+    setup_board_chip(b, RDV_CHIP_V2200, vram, vram_bytes, enable_jit);
 }
 
 static void compare_boards(const char *name, const rdv_board_bus *ref, const rdv_board_bus *jit,
@@ -1707,7 +1712,7 @@ static void test_dynarec_coverage_extensions(void) {
     printf("  [PASS] Test 11: Link+FIFO rollback, Link+STEP/STEPV, bgz+64-word cbltf, STEP->OutFIFO/Seg, Dual-FIFO spr (0 fallbacks, 100%% bit-exact)!\n");
 }
 
-static void test_win95_2d_resume_z_clear(void) {
+static void test_win95_2d_resume_z_clear(rdv_chip chip) {
     const size_t vram_size = 256u * 1024u;
     uint8_t *vram = calloc(1u, vram_size);
     rdv_board_bus board;
@@ -1716,7 +1721,7 @@ static void test_win95_2d_resume_z_clear(void) {
     for (unsigned scenario = 0u; scenario < 4u; ++scenario) {
         const bool allowed = scenario < 2u;
         const uint8_t z_source = scenario == 3u ? 192u : 0u;
-        setup_board(&board, vram, vram_size, scenario != 0u);
+        setup_board_chip(&board, chip, vram, vram_size, scenario != 0u);
         board.device.risc.strict_hazards = scenario == 2u;
         const uint32_t program[] = {
             enc_imm16(0x76u, 192u, 0x1800u),
@@ -2855,7 +2860,8 @@ int main(void) {
     test_mono_mask_foreground_after_3d();
     test_vquake_hardware_reliability();
     test_dynarec_coverage_extensions();
-    test_win95_2d_resume_z_clear();
+    test_win95_2d_resume_z_clear(RDV_CHIP_V2100);
+    test_win95_2d_resume_z_clear(RDV_CHIP_V2200);
     test_3dmark99_fixes();
     printf("ALL NUCLEAR HYBRID DYNAREC & FAST GRAPHICS TESTS PASSED (0 MISMATCHES)!\n");
     return 0;

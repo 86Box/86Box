@@ -11,8 +11,8 @@ static inline bool rdv_graphics_step_mode_valid(const rdv_risc *r, const rdv_gra
     /* Rev B §2.6 forbids STEP in triangle mode. The Win95 V20002D.UC
      * Startup path issues STEP Z with all operands zero on reentry from
      * 3D, before the dispatcher sets DrawCtl. Allow only this Z clear
-     * in the permissive V2200 model. */
-    return r->chip == RDV_CHIP_V2200 && !r->strict_hazards && p->opcode == 0xd6u &&
+     * in the permissive V2x00 model. */
+    return !r->strict_hazards && p->opcode == 0xd6u &&
            p->destination == 0u && p->source2 == 0u && p->source1 == 0u;
 }
 

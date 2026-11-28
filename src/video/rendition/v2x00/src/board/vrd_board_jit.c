@@ -858,7 +858,7 @@ static bool fetch_be32(const rdv_memory *m, uint32_t pc, uint32_t *out) {
 }
 
 static bool board_allows_tri_z_clear(const rdv_risc *r) {
-    return r->chip == RDV_CHIP_V2200 && !r->strict_hazards;
+    return !r->strict_hazards;
 }
 
 bool vrd_board_jit_can_exec_pc(const rdv_board_bus *b, uint32_t pc) {
