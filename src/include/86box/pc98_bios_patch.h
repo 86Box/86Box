@@ -19,10 +19,9 @@ typedef enum pc98_bios_patch_result_t {
  * still program the PIT; their fatal exits are bypassed. */
 pc98_bios_patch_result_t pc98_bios_patch_vx_timer(uint8_t *itf, size_t size);
 
-/* Extend successful AH=84h SENSE calls on the supported PC-9801-27 ROM
- * with geometry from its initialized drive table. Only the loaded buffer
- * is changed. */
-pc98_bios_patch_result_t pc98_bios_patch_sasi_geometry(uint8_t *rom, size_t size);
+/* Adapt the supported PC-9801-27 ROM to the dual-mode floppy interface.
+ * Optionally extend successful AH=84h SENSE calls with disk geometry. */
+pc98_bios_patch_result_t pc98_bios_patch_sasi(uint8_t *rom, size_t size, int extended_sense);
 
 #ifdef __cplusplus
 }

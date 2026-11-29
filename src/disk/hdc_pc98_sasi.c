@@ -621,9 +621,9 @@ pc98_sasi_dev_init(UNUSED(const device_t *info))
     sasi_log("[PC98] SASI: %s mapped at %05Xh; DMA channel 0\n", rom_path,
           (unsigned) dev->rom_addr);
 
-    if (device_get_config_int("freedos_compat") &&
-        pc98_bios_patch_sasi_geometry(dev->bios->rom, PC98_SASI_ROM_SIZE) == PC98_BIOS_PATCH_UNSUPPORTED)
-        pclog("[PC98] SASI: FreeDOS boot compatibility does not recognize this BIOS revision\n");
+    if (pc98_bios_patch_sasi(dev->bios->rom, PC98_SASI_ROM_SIZE,
+                            device_get_config_int("freedos_compat")) == PC98_BIOS_PATCH_UNSUPPORTED)
+        sasi_log("[PC98] SASI: compatibility fixes do not recognize this BIOS revision\n");
 
     io_sethandler(PC98_SASI_PORT_DATA, 1, sasi_in, NULL, NULL, sasi_out, NULL,
                   NULL, dev);

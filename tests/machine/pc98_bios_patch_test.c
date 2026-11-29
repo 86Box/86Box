@@ -47,7 +47,7 @@ test_sasi_rom(const char *directory)
         return 77;
 
     memcpy(image, original, sizeof(image));
-    const pc98_bios_patch_result_t result = pc98_bios_patch_sasi_geometry(image, sizeof(image));
+    const pc98_bios_patch_result_t result = pc98_bios_patch_sasi(image, sizeof(image), 1);
     if (result == PC98_BIOS_PATCH_UNSUPPORTED) {
         CHECK(!memcmp(image, original, sizeof(image)));
         printf("Supplied PC-9801-27 ROM revision is unsupported\n");
@@ -56,15 +56,31 @@ test_sasi_rom(const char *directory)
     CHECK(result == PC98_BIOS_PATCH_APPLIED);
     CHECK(image[0x75f] == 0x00 && image[0x760] == 0x05);
     CHECK(image[0x500] == 0xe8 && image[0x563] == 0xc3);
+    CHECK(!memcmp(image + 0x2d9, (const uint8_t[]) { 0xe9, 0xa4, 0x02 }, 3));
+    CHECK(!memcmp(image + 0x030, (const uint8_t[]) { 0xe9, 0x5d, 0x05 }, 3));
+    CHECK(!memcmp(image + 0x03d, (const uint8_t[]) { 0xe9, 0x60, 0x05 }, 3));
+    CHECK(image[0x580] == 0xe4 && image[0x58e] == 0xfd);
+    CHECK(image[0x590] == 0xc6 && image[0x59e] == 0xc3);
+    CHECK(image[0x5a0] == 0x50 && image[0x5ab] == 0xc3);
     check_lanes(image, sizeof(image));
     for (size_t i = 0; i < sizeof(image); i++) {
-        if ((i >= 0x500 && i <= 0x563) || i == 0x5fe || i == 0x5ff || i == 0x75f || i == 0x760)
+        if ((i >= 0x500 && i <= 0x563) || (i >= 0x580 && i <= 0x5ab) ||
+            (i >= 0x2d9 && i <= 0x2db) || (i >= 0x30 && i <= 0x32) ||
+            (i >= 0x3d && i <= 0x3f) || i == 0x5fe || i == 0x5ff || i == 0x75f || i == 0x760)
             continue;
         CHECK(image[i] == original[i]);
     }
     memcpy(snapshot, image, sizeof(image));
-    CHECK(pc98_bios_patch_sasi_geometry(image, sizeof(image)) == PC98_BIOS_PATCH_ALREADY_APPLIED);
+    CHECK(pc98_bios_patch_sasi(image, sizeof(image), 1) == PC98_BIOS_PATCH_ALREADY_APPLIED);
     CHECK(!memcmp(image, snapshot, sizeof(image)));
+
+    memcpy(image, original, sizeof(image));
+    CHECK(pc98_bios_patch_sasi(image, sizeof(image), 0) == PC98_BIOS_PATCH_APPLIED);
+    CHECK(!memcmp(image + 0x75f, original + 0x75f, 2));
+    CHECK(!memcmp(image + 0x500, original + 0x500, 0x64));
+    CHECK(!memcmp(image + 0x580, snapshot + 0x580, 0x2c));
+    check_lanes(image, sizeof(image));
+    CHECK(pc98_bios_patch_sasi(image, sizeof(image), 0) == PC98_BIOS_PATCH_ALREADY_APPLIED);
     printf("%u checks, %u failures\n", checks, failures);
     return failures ? 1 : 0;
 }
@@ -80,9 +96,9 @@ main(int argc, char **argv)
     CHECK(pc98_bios_patch_vx_timer(image, 0x8001) == PC98_BIOS_PATCH_UNSUPPORTED);
     CHECK(pc98_bios_patch_vx_timer(image, sizeof(image)) == PC98_BIOS_PATCH_UNSUPPORTED);
     CHECK(!memcmp(image, snapshot, sizeof(image)));
-    CHECK(pc98_bios_patch_sasi_geometry(NULL, 0x1000) == PC98_BIOS_PATCH_UNSUPPORTED);
-    CHECK(pc98_bios_patch_sasi_geometry(image, 0x0fff) == PC98_BIOS_PATCH_UNSUPPORTED);
-    CHECK(pc98_bios_patch_sasi_geometry(image, 0x1000) == PC98_BIOS_PATCH_UNSUPPORTED);
+    CHECK(pc98_bios_patch_sasi(NULL, 0x1000, 1) == PC98_BIOS_PATCH_UNSUPPORTED);
+    CHECK(pc98_bios_patch_sasi(image, 0x0fff, 1) == PC98_BIOS_PATCH_UNSUPPORTED);
+    CHECK(pc98_bios_patch_sasi(image, 0x1000, 1) == PC98_BIOS_PATCH_UNSUPPORTED);
     CHECK(!memcmp(image, snapshot, sizeof(image)));
 
     if (argc == 3 && !strcmp(argv[1], "--sasi"))
