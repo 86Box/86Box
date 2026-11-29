@@ -4125,6 +4125,13 @@ s3_recalctimings(svga_t *svga)
         }
     }
 
+    /* An end of 0 that isn't reached before the line wraps blanks until the end of the line. Other
+       ends after the wrap also blank the first characters, up to the end (checked on a Trio64V+). */
+    const int last_char = (svga->htotal & 0x7fff) - 1;
+
+    if (!(svga->hblank_end_val & 0x3f) && (((svga->hblankstart + 0x3f) & ~0x3f) > last_char))
+        svga->hblank_end_val = last_char;
+
     svga->packed_4bpp = s3_accel_packed4(s3);
 
     if (enhanced_8bpp_modes) {
