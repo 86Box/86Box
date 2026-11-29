@@ -486,19 +486,12 @@ static const video_timings_t pc98_timings = {
 };
 
 static uint32_t
-pc98_rgb(unsigned pen)
+pc98_digital_rgb(unsigned color)
 {
-    unsigned bright = (pen & 8u) ? 0x55u : 0u;
-    unsigned b      = (pen & 1u) ? 0xaau + bright : bright;
-    unsigned r      = (pen & 2u) ? 0xaau + bright : bright;
-    unsigned g      = (pen & 4u) ? 0xaau + bright : bright;
-    if (r > 255)
-        r = 255;
-    if (g > 255)
-        g = 255;
-    if (b > 255)
-        b = 255;
-    return makecol((uint8_t) r, (uint8_t) g, (uint8_t) b);
+    const uint8_t b = (color & 1u) ? 0xffu : 0u;
+    const uint8_t r = (color & 2u) ? 0xffu : 0u;
+    const uint8_t g = (color & 4u) ? 0xffu : 0u;
+    return makecol(r, g, b);
 }
 
 static uint32_t
@@ -511,20 +504,7 @@ pc98_graphics_rgb(const pc98_video_t *v, unsigned pen)
                        (uint8_t) (rgb[2] * 0x11u));
     }
 
-    return pc98_rgb(pen);
-}
-
-/* NP2/W's text palette is not the 0xAA digital graphics palette.
- * Its pal_maketext() uses the eight degpal1[] entries, and degpal1[] is
- * generated with each asserted B/R/G bit at full 0xFF intensity.  Keep this
- * separate from pc98_rgb(): the latter is still used by the bitmap layer. */
-static uint32_t
-pc98_text_rgb(unsigned color)
-{
-    const uint8_t b = (color & 1u) ? 0xffu : 0u;
-    const uint8_t r = (color & 2u) ? 0xffu : 0u;
-    const uint8_t g = (color & 4u) ? 0xffu : 0u;
-    return makecol(r, g, b);
+    return pc98_digital_rgb(pc98_video_digital_color(v, pen));
 }
 
 static uint32_t
@@ -782,9 +762,9 @@ pc98_render_text_scanline(pc98_86box_t *d, const upd7220_t *g,
                 const unsigned x = ((col + half) * 8u + sx) * widthmul;
                 if (x >= 640u)
                     continue;
-                buffer32->line[y][x] = pc98_text_rgb(color);
+                buffer32->line[y][x] = pc98_digital_rgb(color);
                 if (widthmul == 2u && x + 1u < 640u)
-                    buffer32->line[y][x + 1u] = pc98_text_rgb(color);
+                    buffer32->line[y][x + 1u] = pc98_digital_rgb(color);
             }
             last_underline = underline;
         }
