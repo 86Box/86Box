@@ -36,7 +36,7 @@ add_executable(pc98_machine_tests
     ../../../src/cpu/cpu.c
     ../../../src/cpu/cpu_table.c
     ../../../src/utils/ini.c
-    ../../../src/machine/pc98_rom.c)
+    ../../../src/mem/pc98_rom.c)
 target_include_directories(pc98_machine_tests PRIVATE
     ../../../src/include ../../../src/cpu "${CMAKE_CURRENT_BINARY_DIR}")
 target_compile_features(pc98_machine_tests PRIVATE c_std_11)
@@ -57,8 +57,8 @@ add_test(NAME pc98_machine COMMAND pc98_machine_tests)
 
 add_executable(pc98_video_mapping_tests ../pc98_video_mapping_test.c
     ../../../src/cpu/pc98_wait.c
-    ../../../src/machine/pc98_rom.c
-    ../../../src/machine/pc98_bios_patch.c
+    ../../../src/mem/pc98_rom.c
+    ../../../src/mem/pc98_bios_patch.c
     ../../../src/video/vid_pc98.c ../../../src/video/vid_upd7220.c)
 target_include_directories(pc98_video_mapping_tests PRIVATE ../../../src/include)
 target_include_directories(pc98_video_mapping_tests PRIVATE ../../../src/cpu)

@@ -24,6 +24,7 @@
 #include <86box/device.h>
 #include <86box/io.h>
 #include <86box/mem.h>
+#include <86box/pc98_log.h>
 #include <86box/pic.h>
 #include <86box/dma.h>
 #include <86box/timer.h>
@@ -38,7 +39,7 @@ static void pc98_55_log(const char *fmt, ...) __attribute__((format(printf, 1, 2
 static void
 pc98_55_log(const char *fmt, ...)
 {
-#    if defined(ENABLE_PC98_SCSI_LOG) && ENABLE_PC98_SCSI_LOG
+#if PC98_LOG_ENABLED || (defined(ENABLE_PC98_SCSI_LOG) && ENABLE_PC98_SCSI_LOG)
     va_list ap;
     va_start(ap, fmt);
     pclog_ex(fmt, ap);
@@ -70,6 +71,7 @@ typedef struct pc98_55_t {
     pc_timer_t timer;
     uint8_t    board_addr;
     uint8_t    memory_bank;
+    uint8_t    reg32;
     uint8_t    board_dma_status;
     uint8_t    dma_channel;
     uint8_t    source_id;
@@ -222,6 +224,10 @@ pc98_55_in(uint16_t port, void *priv)
         case 2:
             if (dev->board_addr == PC98_55_REG_MEMORY_BANK)
                 return dev->memory_bank;
+            if (dev->board_addr == 0x31)
+                return 0x66;
+            if (dev->board_addr == 0x32)
+                return dev->reg32;
             if (dev->board_addr == PC98_55_REG_RESET_IRQ)
                 return (dev->source_id & 7) | ((dev->irq == 3) ? 0x00 : (dev->irq == 5) ? 0x08
                                                    : (dev->irq == 6)                    ? 0x10
@@ -270,6 +276,13 @@ pc98_55_out(uint16_t port, uint8_t value, void *priv)
                     pc98_55_reset_wd_idle(dev, 1);
                     dev->board_addr = PC98_55_REG_MEMORY_BANK;
                 }
+                return;
+            }
+            if (dev->board_addr == 0x32) {
+                if (value == 0x55)
+                    value = ~value;
+
+                dev->reg32 = value;
                 return;
             }
             if (dev->board_addr < WD_REG_COUNT) {
@@ -333,7 +346,7 @@ pc98_55_available(void)
 
     if (available) {
         if (pc98_55_missing_rom_reported)
-            pclog("[PC98-55] required ROM pair is now available\n");
+            pc98_55_log("[PC98-55] required ROM pair is now available\n");
         pc98_55_missing_rom_reported = 0;
     } else if (!pc98_55_missing_rom_reported) {
         pclog("[PC98-55] SCSI option hidden: install eta1b_00.bin and eta3b_00.bin under roms/scsi/nec/pc9801_55l/ (or jnc2b_00.bin and jnc3b_00.bin under pc9801_55u/)\n");
@@ -394,7 +407,7 @@ pc98_55_init(const device_t *info)
         free(dev);
         return NULL;
     }
-    pclog("[PC98-55] ROM pair loaded: low=%s high=%s map=%05X size=%04X window=%04X\n",
+    pc98_55_log("[PC98-55] ROM pair loaded: low=%s high=%s map=%05X size=%04X window=%04X\n",
           bios_low, bios_high, dev->rom_addr, PC98_55_ROM_SIZE,
           PC98_55_ROM_WINDOW_SIZE);
 
@@ -435,7 +448,7 @@ pc98_55_init(const device_t *info)
     io_sethandler(base, 6, pc98_55_in, NULL, NULL, pc98_55_out, NULL, NULL, dev);
     scsi_bus_set_speed(bus, 5000000.0);
 
-    pclog("[PC98-55] initialized (mainline WD33C93): bus=%u I/O=%04X IRQ=%u DMA=%u host_id=%u ROM=%05X\n",
+    pc98_55_log("[PC98-55] initialized (mainline WD33C93): bus=%u I/O=%04X IRQ=%u DMA=%u host_id=%u ROM=%05X\n",
           bus, dev->io_base, dev->irq, dev->dma_channel, dev->source_id,
           dev->rom_addr);
 
@@ -448,7 +461,7 @@ pc98_55_close(void *priv)
     pc98_55_t *dev = (pc98_55_t *) priv;
 
     if (dev) {
-        pclog("[PC98-55] closing bus=%u I/O=%04X\n", dev->wd.bus, dev->io_base);
+        pc98_55_log("[PC98-55] closing bus=%u I/O=%04X\n", dev->wd.bus, dev->io_base);
         timer_disable(&dev->timer);
         io_removehandler(dev->io_base, 6, pc98_55_in, NULL, NULL, pc98_55_out, NULL, NULL, dev);
         dma_set_drq(dev->dma_channel, 0);

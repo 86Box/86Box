@@ -31,6 +31,7 @@
 #include <86box/mem.h>
 #include <86box/pic.h>
 #include <86box/plat_unused.h>
+#include <86box/pc98_log.h>
 #include <86box/pc98_rom.h>
 #include <86box/rom.h>
 #include <86box/snd_pc98_opn.h>
@@ -764,7 +765,7 @@ pc98_86_init(UNUSED(const device_t *info))
                 dev->bios = NULL;
             }
             if (dev->has_rom)
-                pclog("[PC98] 86: %s mapped at CC000h\n", bios_path);
+                pc98_log("[PC98] 86: %s mapped at CC000h\n", bios_path);
         }
         if (!dev->has_rom)
             pclog("[PC98] 86: no sound BIOS ROM found under any configured "
@@ -793,7 +794,7 @@ pc98_86_init(UNUSED(const device_t *info))
 
     pc98_86_reset(dev);
 
-    pclog("[PC98] 86: YM2608 at %03Xh, IRQ %d%s\n", dev->base, dev->irq,
+    pc98_log("[PC98] 86: YM2608 at %03Xh, IRQ %d%s\n", dev->base, dev->irq,
           dev->has_rom ? ", sound BIOS at CC000h" : "");
     return dev;
 }
