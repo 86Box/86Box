@@ -487,6 +487,8 @@ extern uint32_t bt473_ramdac_get_overlay(void *priv, int index);
 
 extern void    bt481_ramdac_out(uint16_t addr, int rs2, uint8_t val, void *priv, svga_t *svga);
 extern uint8_t bt481_ramdac_in(uint16_t addr, int rs2, void *priv, svga_t *svga);
+extern void    bt481_render_24bpp_lowres(svga_t *svga);
+extern void    bt481_render_24bpp_highres(svga_t *svga);
 extern void    bt481_recalctimings(void *priv, svga_t *svga);
 
 extern void    bt48x_ramdac_out(uint16_t addr, int rs2, int rs3, uint8_t val, void *priv, svga_t *svga);

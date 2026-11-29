@@ -105,7 +105,7 @@ bt481_lookup_lut_ram(svga_t* svga, uint32_t val)
 
 #define lookup_lut(val) bt481_lookup_lut_ram(svga, val)
 
-static void
+void
 bt481_render_24bpp_lowres(svga_t *svga)
 {
     int       x;
@@ -185,7 +185,7 @@ bt481_render_24bpp_lowres(svga_t *svga)
     }
 }
 
-static void
+void
 bt481_render_24bpp_highres(svga_t *svga)
 {
     int       x;
