@@ -511,9 +511,13 @@ static void test_repeated_decode_injection_preserves_pc_order(void) {
     uint32_t pc;
     assert(ram && b);
     assert(rdv_board_bus_init(b, RDV_CHIP_V2200, ram, 2u << 20, NULL, 0u, &p) == RDV_OK);
+    assert(rdv_board_native_write(b, 0x60u, 1u, 129u) == RDV_OK);
     for (unsigned i = 0u; i < sizeof(words) / sizeof(words[0]); ++i) {
+        /* Before injection, an empty D must expose the pending fetch or
+         * branch slot at the same PC the write will use. */
+        assert(rdv_board_native_read(b, 0x64u, 4u, &pc) == RDV_OK);
+        assert(pc == expected_pc[i]);
         assert(rdv_board_native_write(b, 0x64u, 4u, words[i]) == RDV_OK);
-        assert(rdv_board_native_write(b, 0x60u, 1u, 129u) == RDV_OK);
         assert(rdv_board_native_read(b, 0x64u, 4u, &pc) == RDV_OK);
         assert(pc == expected_pc[i]);
         assert(rdv_board_native_write(b, 0x48u, 1u, 6u) == RDV_OK);

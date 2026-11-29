@@ -415,7 +415,6 @@ static bool board_core_drained(const rdv_board_bus *b) {
            !rdv_risc_graphics_busy(r);
 }
 static rdv_result board_state_read(rdv_board_bus *b, uint32_t *out) {
-    const rdv_latch *d = &b->device.risc.stage[RDV_D];
     /* RDV-EVID-090: E1 compatibility interpretation of §5.9 Idle, which
      * defines a host context-access boundary,
      * including FIFO stalls. Reconcile that with §5's held-only wording by
@@ -430,31 +429,27 @@ static rdv_result board_state_read(rdv_board_bus *b, uint32_t *out) {
     if (!b->risc_held && !stable_idle)
         return RDV_ERR_CONFIG;
     switch (b->native[0x60]) {
-    case 128u: {
-        if (d->valid) {
-            *out = d->ir.raw;
-            return RDV_OK;
-        }
-        uint32_t pc = r->host_delay_slot_valid ? r->delay_slot_pc : r->fetch_pc;
-        uint32_t raw = 0u;
-        (void)rdv_memory_fetch(&b->device.mem, pc, &raw);
-        *out = raw;
-        return RDV_OK;
-    }
+    case 128u:
     case 129u:
-        *out = d->valid ? d->pc : r->host_delay_slot_valid ? r->delay_slot_pc : r->fetch_pc;
-        return RDV_OK;
     case 130u: {
-        if (d->valid) {
-            *out = rdv_risc_peek_reg(&b->device.risc, d->ir.s1);
+        /* StateData observes the same instruction it would replace.
+         * After a debug step D may be empty while F holds the next word
+         * and fetch_pc already points past it. */
+        const rdv_latch *next = r->stage[RDV_D].valid ? &r->stage[RDV_D] : &r->stage[RDV_F];
+        const uint32_t pc = next->valid ? next->pc
+                            : r->host_delay_slot_valid ? r->delay_slot_pc
+                            : r->fetch_request_active ? r->fetch_request_pc
+                                                      : r->fetch_pc;
+        if (b->native[0x60] == 129u) {
+            *out = pc;
             return RDV_OK;
         }
-        uint32_t pc = r->host_delay_slot_valid ? r->delay_slot_pc : r->fetch_pc;
         uint32_t raw = 0u;
-        if (rdv_memory_fetch(&b->device.mem, pc, &raw) == RDV_OK)
-            *out = rdv_risc_peek_reg(&b->device.risc, (uint8_t)(raw & 0xffu));
+        if (next->valid)
+            raw = next->ir.raw;
         else
-            *out = 0u;
+            (void)rdv_memory_fetch(&b->device.mem, pc, &raw);
+        *out = b->native[0x60] == 128u ? raw : rdv_risc_peek_reg(r, (uint8_t)raw);
         return RDV_OK;
     }
     default:
