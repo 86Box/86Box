@@ -4,7 +4,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     enable_testing()
 endif()
 add_executable(pc98_bios_patch_tests
-    ../pc98_bios_patch_test.c ../../../src/machine/pc98_bios_patch.c)
+    ../pc98_bios_patch_test.c ../../../src/mem/pc98_bios_patch.c)
 target_include_directories(pc98_bios_patch_tests PRIVATE ../../../src/include)
 target_compile_features(pc98_bios_patch_tests PRIVATE c_std_11)
 add_test(NAME pc98_bios_patch COMMAND pc98_bios_patch_tests)
