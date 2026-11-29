@@ -3,7 +3,7 @@
 In the VM's **Settings → Display**, select the generic V2200, Diamond
 Stealth II S220 (V2100), or Hercules Thriller 3D in the **Video** field.
 Click **Configure** beside that card and open its **Advanced** tab.
-All six boxes start checked. Select **I know what I'm doing** to edit them. The warning icon
+All boxes start checked. Select **I know what I'm doing** to edit them. The warning icon
 marks the tab and each setting that differs from its default. The unlock
 checkbox resets when the dialog closes. Compatibility choices are stored
 per card and VM and take effect when the machine is reset.
@@ -20,6 +20,7 @@ During card initialization, any override is listed under
 | Allow STEP Z clear in triangle mode | Allows only the all-zero `STEP Z` used by Windows 95 2D microcode during restoration. | Rejects the instruction while triangle mode is still active. | Win95 `V20002D.UC` clears Z before replacing DrawCtl on return from 3D. This affects V2100 as well as V2200. Both RISC execution paths enforce Rev. B §2.6 when unchecked. See `af26295da`. |
 | Allow unaligned native control register access | Allows unaligned multi-byte accesses across the byte-addressed control blocks supported by the bridge. | Requires natural alignment for these accesses. Byte reads, byte writes and documented packed writes still work. | VQuake polls `FIFOOutValid` with a dword read at `I/O base + 0x41`. Rev. B §5 describes the individual register offsets and widths. This option is independent of DMA payload alignment. |
 | Allow packed RGB palette reads | Reads and advances through three palette components in one dword access at `PaletteData`. | Uses byte reads for palette components. A packed read returns all ones without advancing the palette position. | The existing bridge supports packed reads for guests. Rev. B §7 documents byte reads and a packed RGB **write**. The packed write works in both modes. Physical read behavior for this width is unmeasured. |
+| Allow one depth step in read-only multiplicative passes | Accepts a fragment one depth unit behind the stored value in perspective-textured, read-only multiplicative triangle passes using LEQUAL. | Uses exact LEQUAL for those passes. | Different triangulations of a surface can straddle a 16-bit depth boundary. The workaround is limited to the qualifying blend and leaves the depth buffer unchanged. |
 
 PCI bus mastering and `DMA_En` must still be enabled before a list can start.
 Command and link addresses retain eight-byte alignment, and the DMA engine
@@ -80,10 +81,10 @@ control register alignment in both modes.
   [per-probe results](V1000_DIAGNOSTIC_COMPARISON.md#per-probe-comparison).
   The original emulator-versus-card scene comparison also showed a sky
   color difference and distant geometry differences. The responsible
-  texture, color, or geometry operation remains unresolved. Exact
-  mathematical perspective and a one-step multipass depth
-  tolerance are experimental comparison controls. The measured reciprocal
-  seed profile remains the default.
+  texture, color, or geometry operation remains unresolved. The measured
+  reciprocal seed profile remains the default, with exact mathematical
+  perspective available for comparison. The one-step multipass tolerance
+  described above is enabled by default.
 - **Other firmware tolerance**. The live adapter accepts zero-length
   fills, applies hardware-compatible default pixel state, and tolerates
   certain address and operand forms that the strict conformance harness

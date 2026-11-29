@@ -399,7 +399,7 @@ static rdv_result validate_pixel(rdv_software_graphics *e) {
                       (e->packet.kind == RDV_IC_DRAW && !e->parallel && (e->packet.drawctl & 1u));
         /* Successive passes may triangulate the same surface differently.
          * The resulting depth gradients can straddle a 16-bit Z boundary.
-         * The opt-in workaround applies only to perspective textured triangles
+         * The compatibility tolerance applies only to perspective textured triangles
          * with the read-only DstColor × SrcColor blend and a LEQUAL comparison. */
         if (e->multipass_depth_tolerance && e->packet.kind == RDV_IC_TRIANGLE &&
             (e->packet.triangle_registers[32] & 0xeu) == 0u &&

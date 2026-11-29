@@ -99,7 +99,7 @@ card has the VPX 3225D connected by default.
 · [Hercules specifications and capture driver notes](https://qsl.net/oh7fes/cameras/hercules.htm).
 
 The device configuration has an **Advanced** tab for driver compatibility.
-Its six settings start enabled on each card. Select **I know what I'm
+Its settings start enabled on each card. Select **I know what I'm
 doing** to edit them. A warning icon marks settings that differ from their
 defaults. Clear an individual setting to use the corresponding datasheet
 rule at the next machine reset. See the

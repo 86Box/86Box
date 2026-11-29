@@ -2074,6 +2074,14 @@ static void *rdv86_init(const device_t *info) {
     d->board.strict_native_io_alignment = device_get_config_int("compat_unaligned_io") <= 0;
     d->board.device.risc.strict_triangle_step = device_get_config_int("compat_triangle_z_clear") <= 0;
     d->allow_packed_palette_read = device_get_config_int("compat_packed_palette_read") > 0;
+    d->board.software_graphics.multipass_depth_tolerance =
+        device_get_config_int("experimental_multipass_z_tolerance") > 0;
+#ifdef RDV2X_DEBUG_MENU
+    if (d->board.software_graphics.multipass_depth_tolerance)
+        atomic_fetch_or_explicit(&debug_options, RDV86_DEBUG_MULTIPASS_Z, memory_order_relaxed);
+    else
+        atomic_fetch_and_explicit(&debug_options, ~RDV86_DEBUG_MULTIPASS_Z, memory_order_relaxed);
+#endif
     rdv86_log_compatibility_overrides(info);
     for (unsigned lane = 0u; lane < 4u; ++lane)
         d->board.pci_config[0x2cu + lane] = (uint8_t)(model->pci_subsystem >> (8u * lane));
@@ -2113,10 +2121,6 @@ static void *rdv86_init(const device_t *info) {
             RDV_OK)
             pclog("RDV2X: experimental perspective math configuration rejected\n");
     }
-#ifdef RDV2X_DEBUG_MENU
-    if (device_get_config_int("experimental_multipass_z_tolerance"))
-        atomic_fetch_or_explicit(&debug_options, RDV86_DEBUG_MULTIPASS_Z, memory_order_relaxed);
-#endif
     d->board.native_changed_user = d;
     rdv86_apply_engine_clock(d);
     d->board.native_changed = risc_native_changed;
@@ -2397,21 +2401,15 @@ static void rdv86_force_redraw(void *opaque) {
     {.name = "compat_unaligned_io", .description = "Allow unaligned native control register access", \
      .type = CONFIG_BINARY, .default_int = 1}, \
     {.name = "compat_packed_palette_read", .description = "Allow packed RGB palette reads", \
+     .type = CONFIG_BINARY, .default_int = 1}, \
+    {.name = "experimental_multipass_z_tolerance", \
+     .description = "Allow one depth step in read-only multiplicative passes", \
      .type = CONFIG_BINARY, .default_int = 1},
 
 #define RDV86_RENDERING_CONFIG \
     {.name = "", .description = "Experimental rendering", .type = CONFIG_GROUP}, \
     {.name = "experimental_math_perspective", .description = "Mathematical perspective correction", \
      .type = CONFIG_BINARY, .default_int = 0},
-#ifdef RDV2X_DEBUG_MENU
-#    define RDV86_MULTIPASS_CONFIG \
-    {.name = "experimental_multipass_z_tolerance", \
-     .description = "Allow one depth step in read-only multiplicative passes", \
-     .type = CONFIG_BINARY, .default_int = 0},
-#else
-#    define RDV86_MULTIPASS_CONFIG
-#endif
-
 static const device_config_t rdv86_v2200_config[] = {
     {.name = "", .description = "Graphics card and timing", .type = CONFIG_GROUP},
     {.name = "memory", .description = "Memory size", .type = CONFIG_SELECTION, .default_int = 4,
@@ -2426,7 +2424,6 @@ static const device_config_t rdv86_v2200_config[] = {
     RDV86_MEDIA_CONFIG
 #endif
     RDV86_RENDERING_CONFIG
-    RDV86_MULTIPASS_CONFIG
     RDV86_COMPATIBILITY_CONFIG
     {.name = "", .description = "", .type = CONFIG_END}};
 
@@ -2434,7 +2431,6 @@ static const device_config_t rdv86_fixed_memory_config[] = {
     {.name = "", .description = "Graphics card and timing", .type = CONFIG_GROUP},
     RDV86_TIMING_CONFIG
     RDV86_RENDERING_CONFIG
-    RDV86_MULTIPASS_CONFIG
     RDV86_COMPATIBILITY_CONFIG
     {.name = "", .description = "", .type = CONFIG_END}};
 
@@ -2452,7 +2448,6 @@ static const device_config_t rdv86_thriller_config[] = {
     RDV86_MEDIA_CONFIG
 #endif
     RDV86_RENDERING_CONFIG
-    RDV86_MULTIPASS_CONFIG
     RDV86_COMPATIBILITY_CONFIG
     {.name = "", .description = "", .type = CONFIG_END}};
 
