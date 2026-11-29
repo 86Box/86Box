@@ -986,10 +986,10 @@ svga_render_indexed_gfx(svga_t *svga, bool highres, bool combine8bits)
                     if (svga->half_pixel) {
                         col                 &= 0xf0;
                         col                 |= (ccombined >> 4) & 0xff;
-                        p0                  = svga->map8[col & (svga->ignore_dac_mask ? 0xff : svga->dac_mask)];
+                        p0                  = svga->map8[col & svga->dac_mask];
                         col                 = (ccombined << 4) & 0xff;
                     } else {
-                        p0                  = svga->map8[ccombined & (svga->ignore_dac_mask ? 0xff : svga->dac_mask)];
+                        p0                  = svga->map8[ccombined & svga->dac_mask];
                         col                 = p0;
                     }
                     const int outoffs   = (i >> 1) << dwshift;
@@ -1034,23 +1034,8 @@ void svga_render_2bpp_lowres(svga_t *svga) { svga_render_indexed_gfx(svga, false
 void svga_render_2bpp_highres(svga_t *svga) { svga_render_indexed_gfx(svga, true, false); }
 void svga_render_4bpp_lowres(svga_t *svga) { svga_render_indexed_gfx(svga, false, false); }
 void svga_render_4bpp_highres(svga_t *svga) { svga_render_indexed_gfx(svga, true, false); }
-void svga_render_8bpp_lowres(svga_t *svga)
-{
-    svga->ignore_dac_mask = 0;
-    svga_render_indexed_gfx(svga, false, true);
-}
-
-void svga_render_8bpp_highres(svga_t *svga)
-{
-    svga->ignore_dac_mask = 0;
-    svga_render_indexed_gfx(svga, true, true);
-}
-
-void svga_render_8bpp_s3_highres(svga_t *svga)
-{
-    svga->ignore_dac_mask = 1;
-    svga_render_indexed_gfx(svga, true, true);
-}
+void svga_render_8bpp_lowres(svga_t *svga) { svga_render_indexed_gfx(svga, false, true); }
+void svga_render_8bpp_highres(svga_t *svga) { svga_render_indexed_gfx(svga, true, true); }
 
 void
 svga_render_4bpp_tseng_highres(svga_t *svga)

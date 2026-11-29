@@ -5101,7 +5101,7 @@ s3_trio64v_recalctimings(svga_t *svga)
         if ((svga->crtc[0x3a] & 0x10) && !svga->lowres) {
             switch (svga->bpp) {
                 case 8:
-                    svga->render = svga_render_8bpp_s3_highres;
+                    svga->render = svga_render_8bpp_highres;
                     break;
                 case 15:
                     svga->render = svga_render_15bpp_highres;
