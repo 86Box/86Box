@@ -120,6 +120,7 @@ typedef struct rdv_risc {
     /* RDV-EVID-089: hold blocks decode issue while older stages drain. */
     bool host_hold;
     bool halted, stopping, faulted, strict_hazards;
+    bool strict_triangle_step;
     bool graphics_tick_only_when_busy;
     rdv_result last_error;
     uint32_t fault_pc, fault_ir;

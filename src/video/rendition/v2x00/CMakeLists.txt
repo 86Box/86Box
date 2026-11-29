@@ -57,10 +57,6 @@ set(RDV2X_SOURCES
     src/debug/trace.c
 )
 add_library(rdv2x STATIC ${RDV2X_SOURCES})
-option(RDV2X_ALLOW_UNALIGNED_DMA "Allow unaligned Vérité DMA data transfers for compatibility" OFF)
-if(RDV2X_ALLOW_UNALIGNED_DMA)
-    target_compile_definitions(rdv2x PUBLIC RDV2X_ALLOW_UNALIGNED_DMA)
-endif()
 option(RDV2X_THREADED_PIXELS "Run eligible Vérité rendering on host workers" ON)
 if(RDV2X_THREADED_PIXELS)
     enable_language(CXX)
@@ -263,13 +259,6 @@ endif()
 option(RDV2X_TRACE_LEGACY_VGA "Trace research VGA BIOS port programming" OFF)
 if(RDV2X_TRACE_LEGACY_VGA AND TARGET rdv2x_host_bridge_check)
     target_compile_definitions(rdv2x_host_bridge_check PRIVATE RDV86_TRACE_LEGACY_VGA)
-endif()
-
-# Stage 2C no-native-renderer compatibility. Strict mode can be compiled in
-# the full 86Box target with -DRDV2X_STRICT_NATIVE_SCANOUT=ON.
-option(RDV2X_STRICT_NATIVE_SCANOUT "Disable software-only VGA POST fallback" OFF)
-if(RDV2X_STRICT_NATIVE_SCANOUT AND TARGET rdv2x_host_bridge_check)
-    target_compile_definitions(rdv2x_host_bridge_check PRIVATE RDV86_STRICT_NATIVE_SCANOUT)
 endif()
 
 if(BUILD_TESTING)

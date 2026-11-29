@@ -98,12 +98,17 @@ card has the VPX 3225D connected by default.
 · [Hercules firmware archive](https://www.vogonsdrivers.com/getfile.php?fileid=320&menustate=0)
 · [Hercules specifications and capture driver notes](https://qsl.net/oh7fes/cameras/hercules.htm).
 
-The device settings group graphics and timing, video input, and experimental
-rendering options. RISC recompilation, native RISC cache timing, and shared
-VRAM timing are enabled by default. Both 86Box and the standalone core enable
-host rendering and scanout workers (`RDV2X_THREADED_PIXELS`) by default. 86Box
-also enables unaligned DMA compatibility (`RDV2X_ALLOW_UNALIGNED_DMA`). Existing
-CMake build directories retain their cached option values.
+The device configuration has an **Advanced** tab for driver compatibility.
+Its six settings start enabled on each card. Select **I know what I'm
+doing** to edit them. A warning icon marks settings that differ from their
+defaults. Clear an individual setting to use the corresponding datasheet
+rule at the next machine reset. See the
+[compatibility and discrepancy ledger](docs/COMPATIBILITY.md) for the options,
+software affected, verified fixes, and remaining differences.
+
+RISC recompilation, native RISC cache timing, and shared VRAM timing are enabled
+by default. Both 86Box and the standalone core enable host rendering and scanout
+workers (`RDV2X_THREADED_PIXELS`) by default.
 
 ## Directory structure
 

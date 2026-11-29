@@ -152,13 +152,15 @@ static unsigned host_read_prefix(void *ctx, uint32_t address, uint32_t *out, uns
 static void test_dma_plain_memory_burst(void) {
     rdv_dma dma;
     host_mem mem = {0};
-    rdv_host_bus bus = {&mem, host_read, true, host_read_prefix};
+    rdv_host_bus bus = {.user = &mem, .read_dword = host_read,
+                        .bus_master_enabled = true, .read_dwords = host_read_prefix};
     uint32_t slots[4] = {0};
     mem.words[0x100u / 4u] = 0xff8u;
     mem.words[0x104u / 4u] = (3u << 2u) | 1u;
     mem.words[0xff8u / 4u] = 0x11223344u;
     mem.words[0xffcu / 4u] = 0xaabbccddu;
     mem.words[0x1000u / 4u] = 0x01234567u;
+    mem.words[0x10cu / 4u] = 0x80000000u;
     assert(rdv_dma_start(&dma, 0x100u) == RDV_OK);
     assert(rdv_dma_read_burst(&dma, &bus, slots, 4u) == 0u);
     assert(rdv_dma_step_to_slot(&dma, &bus, slots) == RDV_OK && mem.reads == 2u);
@@ -174,12 +176,14 @@ static void test_dma_plain_memory_burst(void) {
     assert(dma.done && rdv_dma_command_status(&dma) == 0x108u);
 }
 
-#ifdef RDV2X_ALLOW_UNALIGNED_DMA
 static void test_dma_unaligned_burst(void) {
     host_mem mem = {0};
-    rdv_host_bus bus = {&mem, host_read, true, host_read_prefix};
+    rdv_host_bus bus = {.user = &mem, .read_dword = host_read,
+                        .bus_master_enabled = true, .read_dwords = host_read_prefix,
+                        .allow_unaligned_payload = true};
     for (unsigned i = 0u; i < 5u; ++i)
         mem.words[0xff4u / 4u + i] = UINT32_C(0x03020100) + i * UINT32_C(0x04040404);
+    mem.words[0x10cu / 4u] = 0x80000000u;
     for (unsigned offset = 1u; offset < 4u; ++offset) {
         for (unsigned mode = 0u; mode < 4u; ++mode) {
             rdv_dma dma, reference;
@@ -207,12 +211,11 @@ static void test_dma_unaligned_burst(void) {
         }
     }
 }
-#endif
 
 static void test_dma_resumable(void) {
     rdv_dma dma;
     rdv_fifo fifo;
-    rdv_host_bus bus;
+    rdv_host_bus bus = {0};
     rdv_pci_identity pci;
     host_mem mem = {{0}, 0};
     uint32_t x = 0;
@@ -254,18 +257,23 @@ static void test_dma_unaligned_payload(void) {
     rdv_dma dma;
     rdv_fifo fifo;
     host_mem mem = {0};
-    rdv_host_bus bus = {&mem, host_read, true, NULL};
+    rdv_host_bus bus = {.user = &mem, .read_dword = host_read, .bus_master_enabled = true};
     rdv_fifo_init(&fifo, 1u);
 
     /* Two halfword-swapped words, starting two bytes before a page boundary.
      * The bus callback only serves aligned words. */
     mem.words[0x100u / 4u] = 0x0ffeu;
     mem.words[0x104u / 4u] = (2u << 2u) | 3u;
+    mem.words[0x10cu / 4u] = 0x80000000u;
     mem.words[0x0ffcu / 4u] = 0x03020100u;
     mem.words[0x1000u / 4u] = 0x07060504u;
     mem.words[0x1004u / 4u] = 0x0b0a0908u;
     assert(rdv_dma_start(&dma, 0x100u) == RDV_OK);
-#ifdef RDV2X_ALLOW_UNALIGNED_DMA
+    assert(rdv_dma_step(&dma, &bus, &fifo) == RDV_ERR_ALIGNMENT);
+    assert(dma.faulted && !dma.done && fifo.size == 0u && mem.reads == 2u);
+    bus.allow_unaligned_payload = true;
+    mem.reads = 0u;
+    assert(rdv_dma_start(&dma, 0x100u) == RDV_OK);
     uint32_t word;
     assert(rdv_dma_step(&dma, &bus, &fifo) == RDV_OK);
     assert(rdv_dma_step(&dma, &bus, &fifo) == RDV_OK);
@@ -288,16 +296,30 @@ static void test_dma_unaligned_payload(void) {
     assert(rdv_dma_step(&dma, &bus, &fifo) == RDV_OK);
     assert(rdv_dma_step(&dma, &bus, &fifo) == RDV_ERR_MEMORY);
     assert(dma.faulted && !dma.done && fifo.size == 0u && mem.reads == 2u);
-#else
-    assert(rdv_dma_step(&dma, &bus, &fifo) == RDV_ERR_ALIGNMENT);
-    assert(dma.faulted && !dma.done && fifo.size == 0u && mem.reads == 2u);
-#endif
 
     /* Linked command lists retain their eight-byte alignment requirement. */
     mem.words[0x100u / 4u] = 0x10cu;
     mem.words[0x104u / 4u] = 0x80000000u;
     assert(rdv_dma_start(&dma, 0x100u) == RDV_OK);
     assert(rdv_dma_step(&dma, &bus, &fifo) == RDV_ERR_ALIGNMENT);
+}
+static void test_dma_legacy_terminator(void) {
+    rdv_dma dma;
+    uint32_t out = 0u;
+    host_mem mem = {0};
+    rdv_host_bus bus = {.user = &mem, .read_dword = host_read, .bus_master_enabled = true,
+                        .allow_zero_terminator = true};
+    mem.words[0] = 0x12345678u;
+    mem.words[0x10cu / 4u] = 4u; /* One data word at physical address zero. */
+    mem.words[0x114u / 4u] = 0x80000000u;
+    assert(rdv_dma_start(&dma, 0x100u) == RDV_OK);
+    assert(rdv_dma_step_to_slot(&dma, &bus, &out) == RDV_HALT && dma.done);
+    bus.allow_zero_terminator = false;
+    assert(rdv_dma_start(&dma, 0x100u) == RDV_OK);
+    assert(rdv_dma_step_to_slot(&dma, &bus, &out) == RDV_OK && dma.command_ptr == 0x108u);
+    assert(rdv_dma_step_to_slot(&dma, &bus, &out) == RDV_OK && dma.descriptor_loaded);
+    assert(rdv_dma_step_to_slot(&dma, &bus, &out) == RDV_OK && out == 0x12345678u);
+    assert(rdv_dma_step_to_slot(&dma, &bus, &out) == RDV_HALT && dma.done);
 }
 static void test_trace_and_no_fake_rom(void) {
     uint8_t mem[64] = {0};
@@ -340,9 +362,8 @@ int main(void) {
     test_dma_resumable();
     test_dma_plain_memory_burst();
     test_dma_unaligned_payload();
-#ifdef RDV2X_ALLOW_UNALIGNED_DMA
     test_dma_unaligned_burst();
-#endif
+    test_dma_legacy_terminator();
     test_vector_scalar_pairs();
     test_trace_and_no_fake_rom();
     puts("RDV2X Stage-1 tests PASS (software-only; not silicon validated)");

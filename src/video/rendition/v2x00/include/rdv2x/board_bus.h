@@ -56,6 +56,8 @@ typedef struct rdv_board_bus {
     /* Configurable V2200 board with all of its fitted VRAM on CS0. */
     bool v2200_fixed_vram_straps;
     bool fixed_sgram;
+    bool preserve_dma_enable_on_soft_reset;
+    bool strict_native_io_alignment;
     uint64_t clock;
     uint64_t dma_due;
     bool dma_due_valid;

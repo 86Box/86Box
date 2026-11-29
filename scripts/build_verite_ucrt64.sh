@@ -14,7 +14,7 @@ export TMPDIR="$build_root/tmp"
 export TMP="$(cygpath -aw "$TMPDIR")"
 export TEMP="$TMP"
 
-verite_options=(-DRDV2X_THREADED_PIXELS=ON -DRDV2X_ALLOW_UNALIGNED_DMA=ON)
+verite_options=(-DRDV2X_THREADED_PIXELS=ON)
 
 cmake -S "$source_root/src/video/rendition/v2x00" -B "$build_root/core" -G Ninja \
     -DCMAKE_BUILD_TYPE=RelWithDebInfo -DBUILD_TESTING=ON -DRDV2X_BUILD_JIT_PROFILE=ON \

@@ -127,6 +127,7 @@ typedef struct rdv86 {
     bool engine_timer_registered;
     pc_timer_t native_timer;
     rdv_native_crtc native_crtc;
+    bool allow_packed_palette_read;
     bool native_timer_registered;
     bool core_fault_reported;
 #ifdef RDV2X_DEBUG_MENU
@@ -1246,6 +1247,10 @@ static bool native_read_peripheral(rdv86 *d, unsigned offset, unsigned width, ui
         if (width == 4u && offset == 0xb1u) {
             /* Compatibility with existing guests that use a packed read.
              * V2200 §7 documents byte reads and the packed write. */
+            if (!d->allow_packed_palette_read) {
+                *out = UINT32_MAX;
+                return true;
+            }
             const uint32_t r = vga_in(0x3c9u, &d->vga);
             const uint32_t g = vga_in(0x3c9u, &d->vga);
             const uint32_t b = vga_in(0x3c9u, &d->vga);
@@ -1291,7 +1296,8 @@ static uint32_t native_read(rdv86 *d, unsigned offset, unsigned width) {
     if (offset == 0x50u && width == 4u && d->board.initialized)
         return rdv_dma_command_status(&d->board.dma);
     uint32_t value = 0xffffffffu;
-    if (offset == 0x64u || (offset <= 0x4au && offset + width > 0x4au))
+    const bool can_drain = !d->board.strict_native_io_alignment || !(offset & (width - 1u));
+    if (offset == 0x64u || (can_drain && offset <= 0x4au && offset + width > 0x4au))
         rdv86_drain_hold_or_step(d);
     if (native_read_peripheral(d, offset, width, &value))
         return value;
@@ -1420,7 +1426,8 @@ static void native_write(rdv86 *d, unsigned offset, unsigned width, uint32_t val
         /* 86Box cannot report a PCI retry to the x86 store. Stage an
          * overflowing FIFO word for later ordered admission rather than
          * silently dropping it when a bounded synchronous wait expires. */
-        if (offset == 0x64u || (offset <= 0x48u && offset + width > 0x48u))
+        const bool can_drain = !d->board.strict_native_io_alignment || !(offset & (width - 1u));
+        if (offset == 0x64u || (can_drain && offset <= 0x48u && offset + width > 0x48u))
             rdv86_drain_hold_or_step(d);
         const rdv_result result = offset <= 0x0cu && width == 4u
                                       ? rdv_board_host_fifo_write(&d->board, offset, width, value)
@@ -1987,6 +1994,28 @@ static rdv_fabric_profile profile(void) {
     p.refresh_duration_mclks = 7u; /* Nominal 70 ns at 100 MHz, F2 board estimate. */
     return p;
 }
+static void rdv86_log_compatibility_overrides(const device_t *info) {
+    bool advanced = false;
+    bool announced = false;
+    for (const device_config_t *cfg = info->config; cfg->type != CONFIG_END; ++cfg) {
+        if (cfg->type == CONFIG_ADVANCED)
+            advanced = true;
+        if (!advanced || cfg->type != CONFIG_BINARY)
+            continue;
+        const bool enabled = device_get_config_int(cfg->name) > 0;
+        const bool default_enabled = cfg->default_int > 0;
+        if (enabled == default_enabled)
+            continue;
+        if (!announced) {
+            always_log("RDV2X WARNING: COMPATIBILITY OVERRIDES ARE ENABLED\n"
+                       "  Card: %s\n", info->name);
+            announced = true;
+        }
+        always_log("  %s (%s): %s (default: %s)\n", cfg->description, cfg->name,
+                   enabled ? "Enabled" : "Disabled", default_enabled ? "Enabled" : "Disabled");
+    }
+}
+
 static void *rdv86_init(const device_t *info) {
     uintptr_t model_id = info->local;
     if (model_id == RDV86_HERCULES_4MB) {
@@ -2041,6 +2070,11 @@ static void *rdv86_init(const device_t *info) {
     }
     if (!device_get_config_int("risc_dynarec"))
         rdv_board_jit_disable(&d->board);
+    d->board.preserve_dma_enable_on_soft_reset = device_get_config_int("compat_dma_reset") > 0;
+    d->board.strict_native_io_alignment = device_get_config_int("compat_unaligned_io") <= 0;
+    d->board.device.risc.strict_triangle_step = device_get_config_int("compat_triangle_z_clear") <= 0;
+    d->allow_packed_palette_read = device_get_config_int("compat_packed_palette_read") > 0;
+    rdv86_log_compatibility_overrides(info);
     for (unsigned lane = 0u; lane < 4u; ++lane)
         d->board.pci_config[0x2cu + lane] = (uint8_t)(model->pci_subsystem >> (8u * lane));
     rdv86_apply_hardware_mode(d);
@@ -2099,14 +2133,14 @@ static void *rdv86_init(const device_t *info) {
      * native register bank. The PClk M/N/P strap values are not guessed. */
     d->board.native[0x85] |= 0x03u; /* CRTCCtl: VSyncHi, HSyncHi */
     d->board.native[0xc2] |= 0x38u; /* PClkPLL: VOut/VGAClk/ExtraDiv2 */
-    {
-        rdv_host_bus host;
-        host.user = d;
-        host.read_dword = host_phys_read;
-        host.bus_master_enabled = true;
-        host.read_dwords = host_phys_read_dwords;
-        rdv_board_bind_host_dma(&d->board, host);
-    }
+    rdv_board_bind_host_dma(&d->board, (rdv_host_bus){
+        .user = d,
+        .read_dword = host_phys_read,
+        .bus_master_enabled = true,
+        .read_dwords = host_phys_read_dwords,
+        .allow_unaligned_payload = device_get_config_int("compat_unaligned_dma") > 0,
+        .allow_zero_terminator = device_get_config_int("compat_zero_dma_terminator") > 0,
+    });
     /* The SVGA core can restore its default mapping handlers in response
      * to GDC6 changes: point both its saved handler table AND the mapping
      * at coherent wrappers, otherwise later VGA writes bypass invalidation.
@@ -2350,6 +2384,21 @@ static void rdv86_force_redraw(void *opaque) {
                    {.description = "PAL (50 fields/s)", .value = 1}, {.description = ""}}},
 #endif
 
+#define RDV86_COMPATIBILITY_CONFIG \
+    {.name = "", .type = CONFIG_ADVANCED}, \
+    {.name = "compat_unaligned_dma", .description = "Allow unaligned DMA data addresses", \
+     .type = CONFIG_BINARY, .default_int = 1}, \
+    {.name = "compat_dma_reset", .description = "Keep DMA enabled across card soft reset", \
+     .type = CONFIG_BINARY, .default_int = 1}, \
+    {.name = "compat_zero_dma_terminator", .description = "Accept legacy zero DMA list terminator", \
+     .type = CONFIG_BINARY, .default_int = 1}, \
+    {.name = "compat_triangle_z_clear", .description = "Allow STEP Z clear in triangle mode", \
+     .type = CONFIG_BINARY, .default_int = 1}, \
+    {.name = "compat_unaligned_io", .description = "Allow unaligned native control register access", \
+     .type = CONFIG_BINARY, .default_int = 1}, \
+    {.name = "compat_packed_palette_read", .description = "Allow packed RGB palette reads", \
+     .type = CONFIG_BINARY, .default_int = 1},
+
 #define RDV86_RENDERING_CONFIG \
     {.name = "", .description = "Experimental rendering", .type = CONFIG_GROUP}, \
     {.name = "experimental_math_perspective", .description = "Mathematical perspective correction", \
@@ -2378,6 +2427,7 @@ static const device_config_t rdv86_v2200_config[] = {
 #endif
     RDV86_RENDERING_CONFIG
     RDV86_MULTIPASS_CONFIG
+    RDV86_COMPATIBILITY_CONFIG
     {.name = "", .description = "", .type = CONFIG_END}};
 
 static const device_config_t rdv86_fixed_memory_config[] = {
@@ -2385,6 +2435,7 @@ static const device_config_t rdv86_fixed_memory_config[] = {
     RDV86_TIMING_CONFIG
     RDV86_RENDERING_CONFIG
     RDV86_MULTIPASS_CONFIG
+    RDV86_COMPATIBILITY_CONFIG
     {.name = "", .description = "", .type = CONFIG_END}};
 
 static const device_config_t rdv86_thriller_config[] = {
@@ -2402,6 +2453,7 @@ static const device_config_t rdv86_thriller_config[] = {
 #endif
     RDV86_RENDERING_CONFIG
     RDV86_MULTIPASS_CONFIG
+    RDV86_COMPATIBILITY_CONFIG
     {.name = "", .description = "", .type = CONFIG_END}};
 
 const device_t verite_v2200_research_device = {.name = "Rendition Verite V2200",

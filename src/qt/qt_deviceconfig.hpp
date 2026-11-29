@@ -2,6 +2,8 @@
 #define QT_DEVICECONFIG_HPP
 
 #include <QDialog>
+#include <QList>
+#include <QPair>
 #include <QVariant>
 
 #include "qt_settings.hpp"
@@ -16,6 +18,7 @@ class DeviceConfig;
 }
 
 class Settings;
+class QCheckBox;
 
 class DeviceConfig : public QDialog {
     Q_OBJECT
@@ -33,6 +36,8 @@ private:
     Ui::DeviceConfig * ui;
     int                machine_cfg_changed;
     QVariantMap       *stagedConfig = nullptr;
+    QWidget           *advancedPage = nullptr;
+    QList<QPair<QCheckBox *, bool>> advancedDefaults;
 
     bool               ProcessConfig(void *dc, const void *c, bool is_dep);
     void               GreyOutTakenEisaSlots(class QComboBox *cbox, int instance);

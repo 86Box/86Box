@@ -12,7 +12,7 @@ static inline bool rdv_graphics_step_mode_valid(const rdv_risc *r, const rdv_gra
      * Startup path issues STEP Z with all operands zero on reentry from
      * 3D, before the dispatcher sets DrawCtl. Allow only this Z clear
      * in the permissive V2x00 model. */
-    return !r->strict_hazards && p->opcode == 0xd6u &&
+    return !r->strict_hazards && !r->strict_triangle_step && p->opcode == 0xd6u &&
            p->destination == 0u && p->source2 == 0u && p->source1 == 0u;
 }
 

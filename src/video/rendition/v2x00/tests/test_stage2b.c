@@ -159,7 +159,7 @@ static void test_pci_and_dma(void) {
     uint8_t *ram = (uint8_t *)calloc(1, 4u << 20);
     rdv_fabric_profile p = profile();
     uint32_t v = 0;
-    rdv_host_bus h = {NULL, host_read, true, NULL};
+    rdv_host_bus h = {.read_dword = host_read, .bus_master_enabled = true};
     assert(b && ram);
     assert(rdv_board_bus_init(b, RDV_CHIP_V2100, ram, 4u << 20, NULL, 0, &p) == RDV_OK);
     assert(rdv_board_pci_read(b, 0) == 0x63u && rdv_board_pci_read(b, 1) == 0x11u);
@@ -437,9 +437,22 @@ static void test_board_context_and_soft_reset(void) {
     assert(rdv_board_native_read(b, 0x68u, 4u, &out) == RDV_OK && out == 0xdeadbeefu);
     assert(rdv_board_native_read(b, 0xc0u, 4u, &out) == RDV_OK && out == 0x13579bdfu);
     assert(b->memctl == 1u << 13 && !b->device.vga_mode && b->native[0x72] == 0u);
+    assert(rdv_board_native_write(b, 0x50u, 4u, 0x100u) == RDV_ERR_CONFIG);
     assert(ram[37] == 0x5au);
     assert((rdv_risc_peek_reg(&b->device.risc, 37u) & 0x30000u) == 0u);
     assert(rdv_board_tick(b) == RDV_OK && !rdv_board_work_pending(b));
+    assert(rdv_board_native_write(b, 0x48u, 1u, 2u) == RDV_OK);
+    b->preserve_dma_enable_on_soft_reset = true;
+    b->device.risc.strict_triangle_step = true;
+    assert(rdv_board_native_write(b, 0x72u, 1u, 9u) == RDV_OK);
+    assert(rdv_board_native_write(b, 0x50u, 4u, 0x100u) == RDV_OK && b->dma.busy);
+    assert(rdv_board_native_write(b, 0x48u, 1u, 3u) == RDV_OK);
+    assert(b->native[0x72] == 8u && !b->dma.busy && !b->dma_due_valid);
+    assert(b->device.risc.strict_triangle_step);
+    assert(rdv_board_native_write(b, 0x48u, 1u, 2u) == RDV_OK);
+    assert(rdv_board_native_write(b, 0x50u, 4u, 0x100u) == RDV_OK && b->dma.busy);
+    assert(rdv_board_native_write(b, 0x72u, 1u, 0u) == RDV_OK);
+    assert(rdv_board_native_write(b, 0x50u, 4u, 0x100u) == RDV_ERR_CONFIG);
     rdv_board_bus_destroy(b);
     free(b);
     free(ram);
@@ -861,7 +874,7 @@ static void configure_batch_case(rdv_board_bus *b, unsigned scenario) {
         assert(rdv_board_native_write(b, 0u, 4u, 0x89abcdefu) == RDV_OK);
         break;
     case 3u: { /* Accepted real DMA must run and feed the stalled ALU. */
-        rdv_host_bus h = {NULL, host_read, true, NULL};
+        rdv_host_bus h = {.read_dword = host_read, .bus_master_enabled = true};
         rdv_board_bind_host_dma(b, h);
         assert(rdv_board_pci_write(b, 4u, 7u) == RDV_OK);
         assert(rdv_board_native_write(b, 0x72u, 1u, 0x0au) == RDV_OK);
@@ -1049,21 +1062,17 @@ static void test_spec_mmio_context_and_interrupts(void) {
     b->dma_due_valid = true;
     assert(rdv_board_native_write(b, 0x72u, 1u, 0x02u) == RDV_OK);
     assert(b->dma.busy && !b->dma_due_valid);
-    /* vQuake / Speedy3D DMA {0, 0} list terminator & DMACmdPtr=0 reset. */
-    {
-        uint32_t words[2] = {0u, 0u};
-        rdv_host_bus host = {words, NULL, true, NULL};
-        rdv_dma dma;
-        rdv_fifo fifo;
-        (void)host;
-        rdv_dma_reset(&dma);
-        rdv_fifo_init(&fifo, 32u);
-        assert(rdv_board_native_write(b, 0x50u, 4u, 0u) == RDV_OK);
-        assert(!b->dma.busy && !b->dma.done);
-    }
+    assert(rdv_board_native_write(b, 0x50u, 4u, 0u) == RDV_OK);
+    assert(!b->dma.busy && !b->dma.done);
     /* vQuake / Speedy3D hardware defaults allow unwritten SPR StateData readback
      * and RISC 32-bit sw to PaletteData (0xffe00588) writes R, G, B bytes. */
     rdv_pixel_registers_apply_hardware_defaults(&b->pixel_state);
+    assert(rdv_board_native_read(b, 0x41u, 4u, &v) == RDV_OK);
+    assert(rdv_board_native_write(b, 0x43u, 2u, 0u) == RDV_OK);
+    b->strict_native_io_alignment = true;
+    assert(rdv_board_native_read(b, 0x41u, 4u, &v) == RDV_ERR_CONFIG);
+    assert(rdv_board_native_write(b, 0x43u, 2u, 0u) == RDV_ERR_CONFIG);
+    assert(rdv_board_native_read(b, 0x41u, 1u, &v) == RDV_OK);
     assert(rdv_board_native_write(b, 0x60u, 1u, RDV_PIXEL_Z_BASE) == RDV_OK);
     assert(rdv_board_native_read(b, 0x64u, 4u, &v) == RDV_OK && v == 0u);
     assert(rdv_memory_write(&b->device.mem, 0xffe00588u, 4u, 0x00123456u) == RDV_OK);

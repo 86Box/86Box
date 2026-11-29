@@ -12,6 +12,8 @@ typedef struct rdv_host_bus {
     /* Optional plain-memory read returning a contiguous prefix of whole
      * aligned words. Stop before any address that needs a bus handler. */
     unsigned (*read_dwords)(void *user, uint32_t phys, uint32_t *out, unsigned count);
+    bool allow_unaligned_payload;
+    bool allow_zero_terminator;
 } rdv_host_bus;
 typedef struct rdv_dma {
     bool busy, done, faulted, descriptor_loaded;

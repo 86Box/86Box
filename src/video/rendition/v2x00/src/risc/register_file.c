@@ -160,6 +160,7 @@ void rdv_risc_reset_held(rdv_risc *r) {
     rdv_memory *mem = r->memory;
     rdv_graphics_interface graphics = r->graphics;
     bool graphics_tick_only_when_busy = r->graphics_tick_only_when_busy;
+    bool strict_triangle_step = r->strict_triangle_step;
     void (*log)(void *, const char *) = r->log;
     void *user = r->log_user;
     rdv_timing_callback timing_callback = r->timing_callback;
@@ -192,6 +193,7 @@ void rdv_risc_reset_held(rdv_risc *r) {
     r->timing_user = timing_user;
     r->timing_callback = timing_callback;
     r->strict_hazards = true;
+    r->strict_triangle_step = strict_triangle_step;
     r->halted = true;
     r->flag = (1u << 3); /* SPEC §3.2: ICacheOff forced on reset. */
     if (r->timing_callback == rdv_fabric_timing)

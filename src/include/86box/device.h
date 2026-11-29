@@ -72,6 +72,7 @@
 #define CONFIG_MAC          (0 | CONFIG_TYPE_MAC)        /* N/A */
 
 #define CONFIG_GROUP        (5 << CONFIG_SHIFT)         /* UI heading for subsequent options. Use an empty name. */
+#define CONFIG_ADVANCED     (1 | CONFIG_GROUP)          /* Starts the Advanced page. Use an empty name. */
 
 #define CONFIG_SUBTYPE_MASK (CONFIG_IS_STRING - 1)
 

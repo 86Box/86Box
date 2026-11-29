@@ -397,12 +397,13 @@ static void board_soft_reset(rdv_board_bus *b) {
     b->chip_idle_previous = true;
     memset(b->flag_host_delay, 0, sizeof(b->flag_host_delay));
     rdv_fabric_invalidate_all(&b->fabric);
-    /* MemCtl and PLL state survive. VGA/native selection survives, but
-     * reset clears DMA_En and VESA_Mode. Timing registers are not reset. */
+    /* MemCtl, PLLs, timing and VGA/native selection survive. Hercules 1.80
+     * enables DMA before SoftReset and later submits DMA without re-enabling it.
+     * The compatibility option retains DMA_En while canceling the transfer. */
     b->native[0x42] = b->native[0x43] = b->native[0x49] = 0u;
     b->native[0x60] = 0u;
     b->native[0x5c] = 4u;
-    b->native[0x72] &= 2u;
+    b->native[0x72] &= b->preserve_dma_enable_on_soft_reset ? 0x0au : 2u;
     b->bank_select = 0u;
     wr32(b->native, 0x74u, 0u);
     wr32(b->native, 0x84u, 0x300u); /* Sync polarity defaults; outputs off. */
@@ -539,10 +540,11 @@ rdv_result rdv_board_native_read(rdv_board_bus *b, unsigned off, unsigned width,
     uint32_t v = 0;
     if (!b || !b->initialized || !out)
         return RDV_ERR_CONFIG;
-    /* On live hardware (e.g. VQuake INL(io_base + 0x41) reading FIFOOutValid),
-     * allow unaligned multi-byte reads across byte-addressed control blocks. */
+    /* The live adapter accepts VQuake's INL(io_base + 0x41) and other
+     * unaligned reads across byte-addressed control blocks when enabled. */
     const bool allow_unaligned =
-        b->pixel_state.permissive_hardware && (width == 1u || width == 2u || width == 4u) &&
+        b->pixel_state.permissive_hardware && !b->strict_native_io_alignment &&
+        (width == 1u || width == 2u || width == 4u) &&
         ((off >= 0x40u && off + width <= 0x4cu) || (off >= 0x5cu && off + width <= 0x60u) ||
          (off >= 0x70u && off + width <= 0x78u));
     if (!allow_unaligned && !width_ok(off, width))
@@ -618,7 +620,8 @@ rdv_result rdv_board_native_write(rdv_board_bus *b, unsigned off, unsigned width
      * writes across byte-addressed control registers 0x40..0x4b on live hardware. */
     const bool allow_unaligned_write =
         (off == 0xb1u && width == 4u) ||
-        (b->pixel_state.permissive_hardware && (width == 1u || width == 2u || width == 4u) &&
+        (b->pixel_state.permissive_hardware && !b->strict_native_io_alignment &&
+         (width == 1u || width == 2u || width == 4u) &&
          off >= 0x40u && off + width <= 0x4cu);
     if (!allow_unaligned_write && !width_ok(off, width))
         return RDV_ERR_CONFIG;

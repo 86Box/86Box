@@ -2,6 +2,8 @@
 
 See the [V1000 diagnostic comparison](V1000_DIAGNOSTIC_COMPARISON.md) for
 legacy raster and RISC payload results, emulator fixes, and open differences.
+The [compatibility and discrepancy ledger](COMPATIBILITY.md) links these
+measurements with the board, driver, and application findings.
 
 ## V2200 silicon capture RUN0017
 
@@ -236,14 +238,14 @@ and from 27.3 to 26.0 FPS at 83.522 MHz. The native cache option also measured
 
 ## Legacy Speedy3D DMA compatibility
 
-The default build requires 4-byte-aligned DMA data addresses as documented
-in the V2200 specification, section 6. Rebel Moon submits some DMA data
-addresses with two-byte alignment.
-Set `-DRDV2X_ALLOW_UNALIGNED_DMA=ON` when configuring 86Box or the standalone
-Vérité core to enable a compatibility mode. It assembles the requested four
-bytes from adjacent aligned host reads, then applies the requested DMA byte
-swap. DMA command and link addresses still require eight-byte alignment.
-Silicon behavior for unaligned data addresses is unverified.
+Rebel Moon submits some DMA data addresses with two-byte alignment. The card's
+**Allow unaligned DMA data addresses** setting is enabled by default in 86Box.
+It assembles the requested four bytes from adjacent aligned host reads, then
+applies the requested DMA byte swap. Clear the setting to require four-byte
+alignment as specified in Rev. B §6. DMA command and link addresses require
+eight-byte alignment in both modes. Standalone clients choose the behavior
+through `rdv_host_bus.allow_unaligned_payload`. Silicon behavior for unaligned
+data addresses is unverified.
 
 ## Rendition host-code comparison
 

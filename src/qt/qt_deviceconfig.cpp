@@ -28,6 +28,7 @@
 #include <QSpinBox>
 #include <QCheckBox>
 #include <QFrame>
+#include <QIcon>
 #include <QLineEdit>
 #include <QLabel>
 #include <QDir>
@@ -38,6 +39,8 @@
 #include <QSet>
 #include <QStandardItemModel>
 #include <QStyle>
+#include <QTabWidget>
+#include <QVBoxLayout>
 #include <QCollator>
 
 extern "C" {
@@ -248,6 +251,30 @@ DeviceConfig::ProcessConfig(void *dc, const void *c, const bool is_dep)
             ui->formLayout->addRow(group);
             continue;
         }
+        if (config_type == CONFIG_ADVANCED) {
+            advancedPage = new QWidget(this);
+            auto *pageLayout = new QVBoxLayout(advancedPage);
+            auto *caution = new QLabel(tr("Do not touch unless you know what you're doing."));
+            auto font = caution->font();
+            font.setBold(true);
+            caution->setFont(font);
+            caution->setWordWrap(true);
+            pageLayout->addWidget(caution);
+            auto *hint = new QLabel(tr("Clear a switch to use the corresponding datasheet behavior."));
+            hint->setWordWrap(true);
+            pageLayout->addWidget(hint);
+            auto *unlock = new QCheckBox(tr("I know what I'm doing"));
+            unlock->setObjectName(QStringLiteral("unlockAdvancedSettings"));
+            pageLayout->addWidget(unlock);
+
+            auto *overrides = new QGroupBox(tr("Driver compatibility"));
+            overrides->setEnabled(false);
+            connect(unlock, &QCheckBox::toggled, overrides, &QGroupBox::setEnabled);
+            pageLayout->addWidget(overrides);
+            pageLayout->addStretch();
+            formLayout = new QFormLayout(overrides);
+            continue;
+        }
 
         const int config_major_type = (config_type >> CONFIG_SHIFT) << CONFIG_SHIFT;
 
@@ -291,6 +318,8 @@ DeviceConfig::ProcessConfig(void *dc, const void *c, const bool is_dep)
                         cbox->setText(tr(config->description));
                         formLayout->addRow(cbox);
                     }
+                    if (advancedPage && advancedPage->isAncestorOf(cbox))
+                        advancedDefaults.append({cbox, config->default_int > 0});
                     break;
                 }
 #ifdef USE_RTMIDI
@@ -627,12 +656,34 @@ DeviceConfig::ConfigureDevice(const _device_ *device, int instance, Settings *se
         scroll->setFrameShape(QFrame::NoFrame);
         scroll->setWidgetResizable(true);
         scroll->setWidget(contents);
-        dc.ui->verticalLayout->insertWidget(0, scroll);
+        if (dc.advancedPage) {
+            auto *tabs = new QTabWidget;
+            tabs->addTab(scroll, tr("General"));
+            const int advanced = tabs->addTab(dc.advancedPage, tr("Advanced"));
+            const QIcon warningIcon(QStringLiteral(":/misc/qt/icons/warning.ico"));
+            const auto updateWarning = [tabs, advanced, checks = dc.advancedDefaults, warningIcon] {
+                bool changed = false;
+                for (const auto &option : checks) {
+                    const bool differs = option.first->isChecked() != option.second;
+                    option.first->setIcon(differs ? warningIcon : QIcon());
+                    changed |= differs;
+                }
+                tabs->setTabIcon(advanced, changed ? warningIcon : QIcon());
+                tabs->setTabToolTip(advanced, changed ? tr("Advanced settings differ from their defaults.") : QString());
+            };
+            for (const auto &option : dc.advancedDefaults)
+                connect(option.first, &QCheckBox::toggled, tabs, updateWarning);
+            updateWarning();
+            dc.ui->verticalLayout->insertWidget(0, tabs);
+        } else {
+            dc.ui->verticalLayout->insertWidget(0, scroll);
+        }
 
         const int border = 2 * dc.style()->pixelMetric(QStyle::PM_DefaultFrameWidth, nullptr, &dc);
         const int caption = dc.style()->pixelMetric(QStyle::PM_TitleBarHeight, nullptr, &dc);
         const QSize workArea = util::screenOfWidget(&dc)->availableGeometry().size();
-        dc.resize(preferredSize.boundedTo(workArea - QSize(border, border + caption)));
+        const QSize contentSize = dc.advancedPage ? preferredSize.expandedTo(dc.sizeHint()) : preferredSize;
+        dc.resize(contentSize.boundedTo(workArea - QSize(border, border + caption)));
     } else {
         const auto device_label = new QLabel(DeviceName(device, device->internal_name, -1));
         device_label->setAlignment(Qt::AlignCenter);
@@ -649,7 +700,8 @@ DeviceConfig::ConfigureDevice(const _device_ *device, int instance, Settings *se
             return 0;
 
         for (config = device->config; config->type != CONFIG_END; ++config) {
-            if ((config->type & CONFIG_TYPE_MASK) == CONFIG_GROUP)
+            const int config_type = config->type & CONFIG_TYPE_MASK;
+            if (config_type == CONFIG_GROUP || config_type == CONFIG_ADVANCED)
                 continue;
 
             // These settings are committed by the parent dialog.
@@ -669,7 +721,6 @@ DeviceConfig::ConfigureDevice(const _device_ *device, int instance, Settings *se
                     }
                 }
             }
-            const int config_type       = config->type & CONFIG_TYPE_MASK;
             const int config_major_type = (config_type >> CONFIG_SHIFT) << CONFIG_SHIFT;
 
             int  value    = 0;

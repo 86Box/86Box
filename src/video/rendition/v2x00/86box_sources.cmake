@@ -1,11 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # RDV-EVID-000: include the V2200 core in the 86Box video library.
 set(_rdv2x_root "${CMAKE_CURRENT_LIST_DIR}")
-option(RDV2X_ALLOW_UNALIGNED_DMA "Allow unaligned Vérité DMA data transfers for compatibility" ON)
-if(RDV2X_ALLOW_UNALIGNED_DMA)
-    set_property(SOURCE "${_rdv2x_root}/src/dma/engine.c"
-        APPEND PROPERTY COMPILE_DEFINITIONS RDV2X_ALLOW_UNALIGNED_DMA)
-endif()
 option(RDV2X_THREADED_PIXELS "Run eligible Vérité rendering on host workers" ON)
 if(RDV2X_THREADED_PIXELS)
     find_package(Threads REQUIRED)

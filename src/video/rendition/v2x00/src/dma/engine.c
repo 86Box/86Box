@@ -45,7 +45,6 @@ static rdv_result dma_error(rdv_dma *d, rdv_result error) {
     return error;
 }
 static inline rdv_result read_payload(const rdv_host_bus *host, uint32_t address, uint32_t *out) {
-#ifdef RDV2X_ALLOW_UNALIGNED_DMA
     const unsigned shift = (address & 3u) * 8u;
     if (shift) {
         uint32_t low, high;
@@ -62,7 +61,6 @@ static inline rdv_result read_payload(const rdv_host_bus *host, uint32_t address
         *out = (low >> shift) | (high << (32u - shift));
         return RDV_OK;
     }
-#endif
     return host->read_dword(host->user, address, out);
 }
 
@@ -76,7 +74,6 @@ static void retire_payload(rdv_dma *d, unsigned count) {
     }
 }
 
-#ifdef RDV2X_ALLOW_UNALIGNED_DMA
 static unsigned read_unaligned_burst(const rdv_host_bus *host, uint32_t address,
                                      uint32_t *slots, unsigned count) {
     /* A contiguous RAM prefix can serve every overlapping pair once.
@@ -96,28 +93,22 @@ static unsigned read_unaligned_burst(const rdv_host_bus *host, uint32_t address,
         slots[i] = (aligned[i] >> shift) | (aligned[i + 1u] << (32u - shift));
     return words;
 }
-#endif
 
 unsigned rdv_dma_read_burst(rdv_dma *d, const rdv_host_bus *host, uint32_t *slots, unsigned count) {
     if (!d->busy || d->faulted || !d->descriptor_loaded ||
         !host->read_dwords || !host->bus_master_enabled || !count)
         return 0u;
     const bool aligned = (d->data_address & 3u) == 0u;
-#ifndef RDV2X_ALLOW_UNALIGNED_DMA
-    if (!aligned)
+    if (!aligned && !host->allow_unaligned_payload)
         return 0u;
-#endif
     /* Unaligned words also need the next aligned word to exist. */
     const unsigned to_wrap = ((UINT32_MAX - d->data_address) >> 2u) + aligned;
     if (count > to_wrap)
         count = to_wrap;
     if (count > d->words_left)
         count = d->words_left;
-    const unsigned copied =
-#ifdef RDV2X_ALLOW_UNALIGNED_DMA
-        !aligned ? read_unaligned_burst(host, d->data_address, slots, count) :
-#endif
-        host->read_dwords(host->user, d->data_address, slots, count);
+    const unsigned copied = aligned ? host->read_dwords(host->user, d->data_address, slots, count)
+                                    : read_unaligned_burst(host, d->data_address, slots, count);
     if (!copied)
         return 0u;
     if (d->swap)
@@ -149,7 +140,7 @@ static inline rdv_result dma_step(rdv_dma *d, const rdv_host_bus *host, rdv_fifo
         if (rc != RDV_OK)
             return dma_error(d, rc);
         d->descriptors_consumed++;
-        if (address == 0u) {
+        if (address == 0u && ((length & 0x80000000u) || (host->allow_zero_terminator && !length))) {
             /* Terminate cleanly on both {0, 0x80000000} (V2200 §6) and
              * {0, 0} (Speedy3D/V1000 DMA list terminator). */
             d->busy = false;
@@ -165,10 +156,8 @@ static inline rdv_result dma_step(rdv_dma *d, const rdv_host_bus *host, rdv_fifo
         d->data_address = address;
         d->words_left = (length >> 2) & 0x003fffffu;
         d->swap = (uint8_t)(length & 3u);
-#ifndef RDV2X_ALLOW_UNALIGNED_DMA
-        if (d->data_address & 3u)
+        if ((d->data_address & 3u) && !host->allow_unaligned_payload)
             return dma_error(d, RDV_ERR_ALIGNMENT);
-#endif
         d->descriptor_loaded = true;
         if (!d->words_left) {
             d->descriptor_loaded = false;
