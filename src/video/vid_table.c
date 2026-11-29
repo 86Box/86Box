@@ -209,6 +209,7 @@ video_cards[] = {
     { .device = &s3_virge_dx_pci_device,                        .flags = VIDEO_FLAG_TYPE_SEC       },
     { .device = &s3_virge_gx_pci_device,                        .flags = VIDEO_FLAG_TYPE_SEC       },
     { .device = &s3_virge_gx2_pci_device,                       .flags = VIDEO_FLAG_TYPE_NONE      },
+    { .device = &s3_savage4_pci_device,                         .flags = VIDEO_FLAG_TYPE_NONE      },
     { .device = &s3_virge_vx_pci_device,                        .flags = VIDEO_FLAG_TYPE_SEC       },
     { .device = &s3_vision864_pci_device,                       .flags = VIDEO_FLAG_TYPE_NONE      },
     { .device = &s3_vision964_pci_device,                       .flags = VIDEO_FLAG_TYPE_NONE      },
@@ -240,6 +241,7 @@ video_cards[] = {
     { .device = &productiva_g100_device,                        .flags = VIDEO_FLAG_TYPE_SEC       },
 #endif /*USE_G100 */
     { .device = &s3_trio3d2x_agp_device,                        .flags = VIDEO_FLAG_TYPE_NONE      },
+    { .device = &s3_savage4_agp_device,                         .flags = VIDEO_FLAG_TYPE_NONE      },
     { .device = &s3_virge_gx2_agp_device,                       .flags = VIDEO_FLAG_TYPE_NONE      },
     /* LPT */
     { .device = &hd44780_device,                                .flags = VIDEO_FLAG_TYPE_SEC       },
