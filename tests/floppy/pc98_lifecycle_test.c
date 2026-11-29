@@ -4,12 +4,6 @@
 #undef main
 
 void
-ui_sb_update_icon_state(int a, int b)
-{
-    (void) a;
-    (void) b;
-}
-void
 fdd_tape_eject(void)
 {
 }
@@ -90,7 +84,7 @@ test_close_execution(void)
     fdc_close(f);
     CHECK(!drq[2]);
     CHECK(!(asserted_irqs & (1 << 11)));
-    CHECK(drives[0].fdc == NULL);
+    CHECK(drives[0].ctrl == NULL && drives[0].ctrl_priv == NULL);
     CHECK(!timer_is_enabled(&drives[0].seek_timer));
     CHECK(!timer_is_enabled(&drives[0].poll_time));
     fdd_close(&drives[0]);
