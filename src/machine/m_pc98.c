@@ -120,6 +120,8 @@
 #define PC98_FDC_MODE_FDE  0x02u /* drive switch:    0 = 640KB, 1 = 1MB */
 #define PC98_FDC_MODE_PE   0x01u /* I/O port switch: 0 = 640KB, 1 = 1MB */
 
+#define PC98_VX_DSW3_DEFAULT 0x7eu
+
 /* 86Box CPU core: 80286 software reset that leaves RAM and devices alone. */
 extern void softresetx86(void);
 
@@ -2859,20 +2861,9 @@ pc98_mb_init(const device_t *info)
     d->dsw2 = 0xe3;
     if (d->video)
         d->video->graph_clock_fast = !(d->dsw2 & 0x80u);
-    /* DIP switch SW3.  Only SW3-1 and SW3-2 are read through BEh:
-     *
-     *   SW3-1  internal FD operating mode   ON: fixed      OFF: auto-switching
-     *   SW3-2  internal FD format           ON: 2DD mode   OFF: 2HD mode
-     *
-     * Both were being reported as set, and the firmware read that as "fixed,
-     * 2DD": it locked onto the 640KB interface, did all its work through
-     * CAh/CCh, and handed the booted code a 2DD device address.  The boot
-     * loader then asked for 512-byte sectors on 1024-byte media and every read
-     * came back as ND.  The IPL never even issued a READ ID on the 1MB bank.
-     *
-     * Clearing them selects 2HD with auto-switching, which is how a VX with
-     * 1.25MB media is meant to come up. */
-    d->dsw3 = 0x7c;
+    /* The VX ships with SW3-1 and SW3-2 OFF. BEh D2 reads 0 for automatic
+     * switching and D3 reads 1 for the 1MB startup preference. */
+    d->dsw3 = PC98_VX_DSW3_DEFAULT;
     if (d->model == PC98_MODEL_BX4)
         pc98_sdip_load(d);
 

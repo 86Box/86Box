@@ -449,6 +449,7 @@ setup(pc98_mb_t *board, fdc_t *fdc)
     fdc->fifo_p = fifo16_init();
     timer_add(&fdc->timer, fdc_callback, fdc, 0);
     board->fdc = fdc;
+    board->dsw3 = PC98_VX_DSW3_DEFAULT;
     timer_add(&board->seek_irq_timer[0], pc98_seek_irq_640_tick, board, 0);
     timer_add(&board->seek_irq_timer[1], pc98_seek_irq_1mb_tick, board, 0);
     fdd_set_type(&drives[0], fdd_get_from_internal_name("35_2hd_nec"));
@@ -565,7 +566,7 @@ test_port_exchange(void)
     pc98_mb_t b;
     fdc_t     f;
     setup(&b, &f);
-    CHECK((fdc_in(0xbe, &b) & 3) == 0);
+    CHECK((fdc_in(0xbe, &b) & 0x0f) == 0x08);
     CHECK(fdc_in(0x90, &b) == 0xff);
     CHECK((fdc_in(0xc8, &b) & 0xf0) == 0x80);
 
