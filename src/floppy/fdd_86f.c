@@ -813,6 +813,20 @@ d86f_get_encoding(void *priv)
     return (d86f_track_flags(drv) & 0x18) >> 3;
 }
 
+static int
+d86f_use_turbo(fdd_drive_t *drv, const d86f_t *dev)
+{
+    if (!fdd_get_turbo(drv) || (dev->version != 0x0063) ||
+        (dev->state == STATE_SECTOR_NOT_FOUND))
+        return 0;
+
+    /* PC-98 loaders such as MEG-DOS use consecutive READ ID commands to
+       observe the sector IDs passing the head. Use the track decoder and
+       its bit timing instead of returning the last cached sector ID. */
+    return ((dev->state != STATE_0A_FIND_ID) && (dev->state != STATE_0A_READ_ID)) ||
+           !drv->ctrl->is_pc98(drv->ctrl_priv);
+}
+
 uint64_t
 d86f_byteperiod(void *priv)
 {
@@ -821,8 +835,7 @@ d86f_byteperiod(void *priv)
 
     uint64_t     ret = 32ULL * TIMER_USEC;
 
-    if (!fdd_get_turbo(drv) || (dev->version != 0x0063) ||
-        (dev->state == STATE_SECTOR_NOT_FOUND)) {
+    if (!d86f_use_turbo(drv, dev)) {
         const double dusec = (double) TIMER_USEC;
         double       p     = 2.0;
 
@@ -2687,8 +2700,7 @@ d86f_poll(void *priv)
        Do normal poll if DENSEL is wrong, because Windows 95 is very strict about
        timings there.
      */
-    if (fdd_get_turbo(drv) && (dev->version == 0x0063) &&
-        (dev->state != STATE_SECTOR_NOT_FOUND)) {
+    if (d86f_use_turbo(drv, dev)) {
         d86f_turbo_poll(drv, side);
         return;
     }
