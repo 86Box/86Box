@@ -540,7 +540,7 @@ op0F01_common(UNUSED(uint32_t fetchdat), int is32, int is286, UNUSED(int ea32))
                 if (is486 || isibm486)
                     seteaw(msw | 0x10); /* ET is hardwired to 1 from the 486 on */
                 else if (is386 && !cpu_16bitbus)
-                    seteaw(msw | /* 0xFF00 */ 0xFFE0);
+                    seteaw(msw | 0x7FE0); /* bit 15 is PG on a 386, not a reserved 1 as on the 286 */
                 else
                     seteaw(msw | 0xFFF0);
             }
