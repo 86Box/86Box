@@ -1998,6 +1998,33 @@ pc98_fdc_report_transfer(pc98_mb_t *d)
 #endif
 }
 
+/* The built-in 1MB/640KB dual-mode interface has one uPD765A, and software
+ * sees the whole interface at either the 1MB interface's addresses (90h/92h/
+ * 94h) or the 640KB interface's (C8h/CAh/CCh), never both.  NEC PC-9800
+ * Technical Data Book (Hardware, 1993), section 8.3, pp. 213 and 217-219:
+ *
+ *   BEh D0 PORT EXC: 1 = same addresses as the 1MB interface,
+ *                    0 = same addresses as the 640KB interface.
+ *   BEh read D2 FIX (DIP SW3-1): 1 = fixed mode, which ignores PORT EXC;
+ *                    0 = automatic switching mode, in which PORT EXC is used.
+ *   DIP SW3-2 (BEh read D3 DSW, 1 = 1MB) gives the mode in fixed mode.
+ *
+ * The address set that is not selected is not decoded: reads float high and
+ * writes are lost. */
+static int
+pc98_fdc_if_1mb(const pc98_mb_t *d)
+{
+    if (d->dsw3 & 1u) /* FIX: fixed mode, PORT EXC disabled */
+        return !!(d->dsw3 & 2u);
+    return !!(d->fdc_mode & PC98_FDC_MODE_PE);
+}
+
+static int
+pc98_fdc_port_decoded(const pc98_mb_t *d, uint16_t port)
+{
+    return ((port & 0xf0u) == 0x90u) == pc98_fdc_if_1mb(d);
+}
+
 static uint8_t
 fdc_in(uint16_t port, void *priv)
 {
@@ -2007,6 +2034,8 @@ fdc_in(uint16_t port, void *priv)
         case 0xc8:
             {
                 const unsigned bank = (port == 0x90u) ? 1u : 0u;
+                if (!pc98_fdc_port_decoded(d, port))
+                    return 0xffu;
                 /* While this identity owns a buffered SIS result, report a result
                  * phase independently of the other identity. */
                 if (d->sis_res_n[bank] || d->cmd_res_n[bank])
@@ -2027,6 +2056,9 @@ fdc_in(uint16_t port, void *priv)
                 const unsigned bank = (port == 0x92u) ? 1u : 0u;
                 uint8_t        v;
                 int            core_result_completed = 0;
+
+                if (!pc98_fdc_port_decoded(d, port))
+                    return 0xffu;
 
                 if (d->sis_res_n[bank]) {
                     v = d->sis_res[bank][d->sis_res_i[bank]++];
@@ -2072,11 +2104,13 @@ fdc_in(uint16_t port, void *priv)
                 return v;
             }
         case 0x94:
-            return pc98_fdc_switch_value(d, 0);
         case 0xcc:
-            return pc98_fdc_switch_value(d, 1);
+            if (!pc98_fdc_port_decoded(d, port))
+                return 0xffu;
+            return pc98_fdc_switch_value(d, port == 0xccu);
         case 0xbe:
-            /* D7..D4 undefined, D3 = SW3-2, D2 = SW3-1, D1 = FDE, D0 = PE. */
+            /* D7..D4 undefined, D3 = DSW (SW3-2), D2 = FIX (SW3-1),
+             * D1 = FDD EXC, D0 = PORT EXC. */
             return (uint8_t) (0xf0u | ((d->dsw3 & 3u) << 2) | /* D3 = SW3-2, D2 = SW3-1 */
                               (d->fdc_mode & (PC98_FDC_MODE_FDE | PC98_FDC_MODE_PE)));
         case 0x04be:
@@ -2109,6 +2143,9 @@ fdc_out(uint16_t port, uint8_t val, void *priv)
         case 0xca:
             {
                 const unsigned bank = (port == 0x92u) ? 1u : 0u;
+
+                if (!pc98_fdc_port_decoded(d, port))
+                    return;
 
                 /* RQM/NDM/CB with DIO clear is a programmed-I/O execution byte,
                  * not a new command. Sector data may have the same value as SEEK,
@@ -2282,6 +2319,8 @@ fdc_out(uint16_t port, uint8_t val, void *priv)
             }
         case 0x94:
         case 0xcc:
+            if (!pc98_fdc_port_decoded(d, port))
+                return;
             pc98_fdc_trace("ctrl  ", port, val);
             pc98_fdc_ctrl_write(d, port, val);
             return;
@@ -2298,7 +2337,7 @@ fdc_out(uint16_t port, uint8_t val, void *priv)
                 d->fdc_mode = new_mode;
                 if (old_1mb != new_1mb)
                     pc98_fdc_density(d, new_1mb);
-                pc98_fdc_route(d, !!(new_mode & PC98_FDC_MODE_PE));
+                pc98_fdc_route(d, pc98_fdc_if_1mb(d));
                 return;
             }
         case 0x04be:
@@ -2690,15 +2729,15 @@ pc98_mb_reset(void *priv)
     if (d->fdc)
         fdc_write(2, 0x08u, d->fdc);
 
-    /* Reset leaves both control registers with RESET deasserted, and BEh
-     * selecting the 1MB port identity and 1MB drive mode, which is how a VX
-     * comes up. */
+    /* Reset leaves both control registers with RESET deasserted.  BEh
+     * initialises to 00h (NEC PC-9800 Technical Data Book, p. 217): 640KB
+     * addresses and 640KB drive mode until the firmware programs it. */
     d->fdc_ctrl_1mb = d->fdc_ctrl_640 = 0;
     /* Motors stay down until the firmware asks: see pc98_fdc_motor_update(). */
     d->motor_1mb = d->motor_640 = d->motor_on = 0;
     d->dmae_640                               = 1;
     pc98_fdc_forget_results(d);
-    d->fdc_mode          = PC98_FDC_MODE_FDE | PC98_FDC_MODE_PE;
+    d->fdc_mode          = 0;
     d->fdc_3mode_dev_sel = 2;
     d->fdc_3mode_144[0]  = 0;
     d->fdc_3mode_144[1]  = 0;
@@ -2729,9 +2768,9 @@ pc98_mb_reset(void *priv)
          * of which the board drives from 94h/CCh.  Come up with reset released
          * and the motors off so the first command starts media polling even if
          * the firmware never pulses RESET. */
-        pc98_fdc_route(d, 1);
+        pc98_fdc_route(d, pc98_fdc_if_1mb(d));
         pc98_fdc_apply_dma_gate(d);
-        pc98_fdc_density(d, 1);
+        pc98_fdc_density(d, !!(d->fdc_mode & PC98_FDC_MODE_FDE));
         fdc_write(2, 0x0cu, d->fdc);
     }
     pc98_ppi8255_reset(&d->ppi_sys);
