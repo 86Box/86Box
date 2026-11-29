@@ -301,6 +301,8 @@ typedef struct svga_t {
     uint16_t ksc5601_english_font_type;
 
     int vertical_linedbl;
+    int doubling_swapped; /* a lowres renderer was replaced by its highres counterpart */
+    int doubling_disabled; /* disable_doubling as last applied by recalctimings */
 
     /*Used to implement CRTC[0x17] bit 2 hsync divisor*/
     int hsync_divisor;
@@ -486,6 +488,8 @@ extern uint32_t bt473_ramdac_get_overlay(void *priv, int index);
 
 extern void    bt481_ramdac_out(uint16_t addr, int rs2, uint8_t val, void *priv, svga_t *svga);
 extern uint8_t bt481_ramdac_in(uint16_t addr, int rs2, void *priv, svga_t *svga);
+extern void    bt481_render_24bpp_lowres(svga_t *svga);
+extern void    bt481_render_24bpp_highres(svga_t *svga);
 extern void    bt481_recalctimings(void *priv, svga_t *svga);
 
 extern void    bt48x_ramdac_out(uint16_t addr, int rs2, int rs3, uint8_t val, void *priv, svga_t *svga);

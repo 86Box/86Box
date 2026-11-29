@@ -2250,7 +2250,7 @@ gd54xx_hwcursor_draw(svga_t *svga, int displine)
     int             pitch   = (svga->hwcursor.cur_xsize == 64) ? 16 : 4;
     uint32_t        bgcol   = gd54xx->extpallook[0x00];
     uint32_t        fgcol   = gd54xx->extpallook[0x0f];
-    uint8_t         linedbl = svga->dispend * 9 / 10 >= svga->hdisp;
+    uint8_t         linedbl = (svga->dispend * 9 / 10 >= svga->hdisp) && !disable_doubling;
 
     offset <<= linedbl;
 
