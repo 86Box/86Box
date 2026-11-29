@@ -101,6 +101,7 @@ program_dma(pc98_mb_t *board, unsigned channel, uint16_t address, uint8_t page)
 static void
 read_with_dma(pc98_mb_t *board, uint16_t address, uint8_t page)
 {
+    select_bank(board, 1);
     fdc_out(0x94, 0, board);
     for (unsigned i = 0; i < 1000000 && !fdd_is_ready(&drives[0]); i++)
         if (!tick(board))
@@ -198,6 +199,7 @@ main(void)
         CHECK(dma_mask == 0x000fffff);
         /* Reset clears PCN, but does not teleport the physical head. */
         CHECK(controller.pcn[0] == 0 && drives[0].track == 16);
+        select_bank(&board, 1);
         const uint8_t recalibrate[] = { 0x07, 0 };
         command(&board, 1, recalibrate, sizeof(recalibrate));
         CHECK(drives[0].track == 0);

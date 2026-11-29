@@ -19,6 +19,7 @@ lifecycle_insert(pc98_mb_t *b)
     drives[0].image_close = img_close;
     drives[0].empty       = 0;
     fdd_do_seek(&drives[0], 0);
+    select_bank(b, 1);
     fdc_out(0x94, 0, b);
     for (unsigned i = 0; i < 1000000 && !fdd_is_ready(&drives[0]); i++)
         if (!tick(b))
@@ -188,6 +189,7 @@ test_not_ready_commands(void)
             pc98_mb_t b;
             fdc_t    *f = calloc(1, sizeof(*f));
             setup(&b, f); /* Unit 0 installed empty; unit 1 absent. */
+            select_bank(&b, 1);
             const uint8_t rw[]     = { ops[op], unit, 0, 0, 1, 3, 1, 0x1b, 0xff };
             const uint8_t format[] = { 0x4d, unit, 3, 8, 0x54, 0xe5 };
             const uint8_t id[]     = { 0x4a, unit };

@@ -1278,9 +1278,6 @@ dma_access_ctrl_out(uint16_t port, uint8_t val, void *priv)
 #endif
 }
 
-/* PC-9801VM/VX uses one uPD765 through two legacy I/O identities.  BEh
- * selects which identity is active; VX resets in 2HD mode (mode=3), so the
- * normal 90h/92h/94h interface uses slave-PIC IR3 and DMA channel 2. */
 extern void fdc_update_rates(fdc_t *fdc);
 
 static void
@@ -1352,6 +1349,18 @@ pc98_fdc_cmd_has_drivesel(uint8_t cmd)
     }
 }
 
+/* NEC PC-9800 Hardware Technical Databook §8.3. In fixed mode, SW3-2
+ * selects the address range. In automatic mode, BEh PORT EXC selects it. */
+static unsigned
+pc98_fdc_selected_bank(const pc98_mb_t *d)
+{
+    const unsigned dip = (d->dsw3 & 3u) << 2;
+
+    if (dip & PC98_FDC_MODE_SW31)
+        return !!(dip & PC98_FDC_MODE_SW32);
+    return !!(d->fdc_mode & PC98_FDC_MODE_PE);
+}
+
 /* PC-9801VM/VX normal-mode floppy routing, from NEC/ASCII PC-9800
  * hardware documentation: the 1 MB interface uses slave IR3 (IRQ 11 in
  * 86Box's flattened numbering) and DMA channel 2; the 640 KB interface uses
@@ -1365,7 +1374,7 @@ pc98_fdc_cmd_has_drivesel(uint8_t cmd)
 static unsigned
 pc98_fdc_core_bank(const pc98_mb_t *d)
 {
-    return d->fdc_route_lock ? d->fdc_route_lock_bank : !!(d->fdc_mode & PC98_FDC_MODE_PE);
+    return d->fdc_route_lock ? d->fdc_route_lock_bank : pc98_fdc_selected_bank(d);
 }
 
 static void
@@ -1981,7 +1990,6 @@ pc98_fdc_report_transfer(pc98_mb_t *d)
 #endif
 }
 
-/* BEh D0 switches the address decode of the shared controller. */
 static int
 pc98_fdc_port_selected(const pc98_mb_t *d, uint16_t port)
 {
@@ -1989,11 +1997,11 @@ pc98_fdc_port_selected(const pc98_mb_t *d, uint16_t port)
         case 0x90:
         case 0x92:
         case 0x94:
-            return !!(d->fdc_mode & PC98_FDC_MODE_PE);
+            return pc98_fdc_selected_bank(d);
         case 0xc8:
         case 0xca:
         case 0xcc:
-            return !(d->fdc_mode & PC98_FDC_MODE_PE);
+            return !pc98_fdc_selected_bank(d);
         default:
             return 1;
     }
@@ -2400,9 +2408,15 @@ pc98_a20_enabled(void)
 static void
 pc98_sdip_translate(pc98_mb_t *d)
 {
+    const unsigned old_bank = pc98_fdc_selected_bank(d);
+
     d->dsw1 = d->sdip[0] | 1u;
     d->dsw2 = (d->sdip[1] & 0xefu) | ((d->sdip[3] & 0x20u) >> 1);
     d->dsw3 = ((d->sdip[2] & 3u) ^ 2u) | (d->sdip[2] & 0x7cu);
+    if (pc98_fdc_selected_bank(d) != old_bank) {
+        pc98_fdc_apply_core_route(d);
+        pc98_fdc_apply_dma_gate(d);
+    }
     if (d->video)
         d->video->graph_clock_fast = !(d->dsw2 & 0x80u);
 }
@@ -2700,15 +2714,14 @@ pc98_mb_reset(void *priv)
     if (d->fdc)
         fdc_write(2, 0x08u, d->fdc);
 
-    /* Reset leaves both control registers with RESET deasserted, and BEh
-     * selecting the 1MB port identity and 1MB drive mode, which is how a VX
-     * comes up. */
+    /* RESET is deasserted and the BEh mode latch starts at 00h
+     * (NEC PC-9800 Hardware Technical Databook, p. 217). */
     d->fdc_ctrl_1mb = d->fdc_ctrl_640 = 0;
     /* Motors stay down until the firmware asks: see pc98_fdc_motor_update(). */
     d->motor_1mb = d->motor_640 = d->motor_on = 0;
     d->dmae_640                               = 1;
     pc98_fdc_forget_results(d);
-    d->fdc_mode          = PC98_FDC_MODE_FDE | PC98_FDC_MODE_PE;
+    d->fdc_mode          = 0;
     d->fdc_3mode_dev_sel = 2;
     d->fdc_3mode_144[0]  = 0;
     d->fdc_3mode_144[1]  = 0;
@@ -2741,7 +2754,7 @@ pc98_mb_reset(void *priv)
          * the firmware never pulses RESET. */
         pc98_fdc_apply_core_route(d);
         pc98_fdc_apply_dma_gate(d);
-        pc98_fdc_density(d, 1);
+        pc98_fdc_density(d, 0);
         fdc_write(2, 0x0cu, d->fdc);
     }
     pc98_ppi8255_reset(&d->ppi_sys);
