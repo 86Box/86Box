@@ -57,20 +57,22 @@ Harddrives::populateBuses(QAbstractItemModel *model)
     model->insertRows(0, 7);
 
     model->setData(model->index(0, 0), "ST-506/ST-412 (MFM/RLL)");
-    model->setData(model->index(1, 0), "XTA");
-    model->setData(model->index(2, 0), "ESDI");
-    model->setData(model->index(3, 0), "IDE");
-    model->setData(model->index(4, 0), "ATAPI");
-    model->setData(model->index(5, 0), "SCSI");
-    model->setData(model->index(6, 0), "LPT");
+    model->setData(model->index(1, 0), "SASI");
+    model->setData(model->index(2, 0), "XTA");
+    model->setData(model->index(3, 0), "ESDI");
+    model->setData(model->index(4, 0), "IDE");
+    model->setData(model->index(5, 0), "ATAPI");
+    model->setData(model->index(6, 0), "SCSI");
+    model->setData(model->index(7, 0), "LPT");
 
     model->setData(model->index(0, 0), HDD_BUS_MFM, Qt::UserRole);
-    model->setData(model->index(1, 0), HDD_BUS_XTA, Qt::UserRole);
-    model->setData(model->index(2, 0), HDD_BUS_ESDI, Qt::UserRole);
-    model->setData(model->index(3, 0), HDD_BUS_IDE, Qt::UserRole);
-    model->setData(model->index(4, 0), HDD_BUS_ATAPI, Qt::UserRole);
-    model->setData(model->index(5, 0), HDD_BUS_SCSI, Qt::UserRole);
-    model->setData(model->index(6, 0), HDD_BUS_LPT, Qt::UserRole);
+    model->setData(model->index(1, 0), HDD_BUS_SASI, Qt::UserRole);
+    model->setData(model->index(2, 0), HDD_BUS_XTA, Qt::UserRole);
+    model->setData(model->index(3, 0), HDD_BUS_ESDI, Qt::UserRole);
+    model->setData(model->index(4, 0), HDD_BUS_IDE, Qt::UserRole);
+    model->setData(model->index(5, 0), HDD_BUS_ATAPI, Qt::UserRole);
+    model->setData(model->index(6, 0), HDD_BUS_SCSI, Qt::UserRole);
+    model->setData(model->index(7, 0), HDD_BUS_LPT, Qt::UserRole);
 }
 
 void
@@ -119,15 +121,34 @@ Harddrives::populateRemovableBuses(QAbstractItemModel *model)
     model->setData(model->index(3, 0), HDD_BUS_LPT, Qt::UserRole);
 }
 
-void
-Harddrives::populateSpeeds(QAbstractItemModel *model, SettingsCompleter *sc, int bus)
+const char *
+Harddrives::scsiBusOwnerInternalName(int channel)
 {
-    int num_preset;
+    if (channel < 0)
+        return nullptr;
+
+    bus_owner_t owners[SCSI_BUS_MAX];
+    const int   owned   = scsiPlan(owners);
+    const int   scsiBus = (channel >> 4) & 0x0f;
+
+    if ((scsiBus < owned) && (owners[scsiBus].device != nullptr))
+        return owners[scsiBus].device->internal_name;
+
+    return nullptr;
+}
+
+void
+Harddrives::populateSpeeds(QAbstractItemModel *model, SettingsCompleter *sc, int bus, int channel)
+{
+    int         num_preset;
+    const char *ctrl = ((bus == HDD_BUS_SCSI) && (channel >= 0)) ? scsiBusOwnerInternalName(channel) : nullptr;
+    QList<int>  presets;
 
     sc->removeRows();
 
     switch (bus) {
         case HDD_BUS_MFM:
+        case HDD_BUS_SASI:
         case HDD_BUS_XTA:
         case HDD_BUS_ESDI:
         case HDD_BUS_IDE:
@@ -141,14 +162,20 @@ Harddrives::populateSpeeds(QAbstractItemModel *model, SettingsCompleter *sc, int
             num_preset = 1;
     }
 
-    model->removeRows(0, model->rowCount());
-    model->insertRows(0, num_preset);
-
     for (int i = 0; i < num_preset; i++) {
-        model->setData(model->index(i, 0), QObject::tr(hdd_preset_getname(i)));
-        model->setData(model->index(i, 0), i, Qt::UserRole);
+        if ((bus != HDD_BUS_SCSI) || hdd_preset_allowed_for_scsi_controller(i, ctrl))
+            presets.append(i);
+    }
 
-        sc->addDevice(nullptr, QObject::tr(hdd_preset_getname(i)));
+    model->removeRows(0, model->rowCount());
+    model->insertRows(0, presets.size());
+
+    for (int r = 0; r < presets.size(); r++) {
+        const int presetIdx = presets[r];
+        model->setData(model->index(r, 0), QObject::tr(hdd_preset_getname(presetIdx)));
+        model->setData(model->index(r, 0), presetIdx, Qt::UserRole);
+
+        sc->addDevice(nullptr, QObject::tr(hdd_preset_getname(presetIdx)));
     }
 }
 
@@ -184,6 +211,15 @@ Harddrives::populateBusChannels(QAbstractItemModel *model, int bus, SettingsBusT
     const bool  is_hdc  = (bus == HDD_BUS_MFM) || (bus == HDD_BUS_XTA) || (bus == HDD_BUS_ESDI);
     switch (bus) {
         case HDD_BUS_MFM:
+            owned   = hdcPlan(owners, bus);
+            busRows = 2;
+            busesToCheck.append(HDD_BUS_MFM);
+            break;
+        case HDD_BUS_SASI:
+            owned   = hdcPlan(owners, bus);
+            busRows = 2;
+            busesToCheck.append(HDD_BUS_SASI);
+            break;
         case HDD_BUS_XTA:
         case HDD_BUS_ESDI:
             /* The one controller of the bus, to name on its channels. */
@@ -282,6 +318,8 @@ Harddrives::populateBusChannels(QAbstractItemModel *model, int bus, SettingsBusT
         auto idx = model->index(i, 0);
         if (bus == TAPE_BUS_LPT)
             model->setData(idx, QString("LPT%1").arg(i + 1));
+        else if (bus == HDD_BUS_SASI)
+            model->setData(idx, QString("Unit %1").arg(i));
         else if (is_ide)
             model->setData(idx, QString("%1:%2 %3").arg(i >> 1).arg(i & 1).arg(ownerName(i >> 1, owners, owned, conflicts, conflictCount)));
         else if (is_scsi)
@@ -327,13 +365,28 @@ Harddrives::BusChannelName(uint8_t bus, uint8_t channel)
         case HDD_BUS_DISABLED:
             busName = QString(QObject::tr("Disabled"));
             break;
-        case HDD_BUS_MFM:
+        case HDD_BUS_MFM: {
+            bus_owner_t owner;
+            const int   owned = hdcPlan(&owner, bus);
+
+            busName = QString("MFM/RLL %1:%2 %3").arg(channel >> 1).arg(channel & 1)
+                          .arg(ownerName(channel >> 1, &owner, owned));
+            break;
+        }
+        case HDD_BUS_SASI: {
+            bus_owner_t owner;
+            const int   owned = hdcPlan(&owner, bus);
+
+            busName = QString("SASI %1:%2 %3").arg(channel >> 1).arg(channel & 1)
+                          .arg(ownerName(channel >> 1, &owner, owned));
+            break;
+        }
         case HDD_BUS_XTA:
         case HDD_BUS_ESDI: {
             bus_owner_t owner;
             const int   owned = hdcPlan(&owner, bus);
 
-            busName = QString("%1 %2:%3 %4").arg((bus == HDD_BUS_MFM) ? "MFM/RLL" : ((bus == HDD_BUS_XTA) ? "XTA" : "ESDI"))
+            busName = QString("%1 %2:%3 %4").arg((bus == HDD_BUS_XTA) ? "XTA" : "ESDI")
                           .arg(channel >> 1).arg(channel & 1)
                           .arg(ownerName(channel >> 1, &owner, owned));
             break;
