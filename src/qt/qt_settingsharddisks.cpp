@@ -148,18 +148,7 @@ SettingsHarddisks::addRow(QAbstractItemModel *model, void *priv)
     is[row] = hd->spt;
     ia[row] = hd->audio_profile;
     ib[row] = hd->vhd_blocksize;
-    uint64_t sector_size = 512u;
-    if (hd->bus_type == HDD_BUS_SASI) {
-        hdd_image_info_t info = {};
-        if (hdd_image_probe(hd->fn, &info) == HDD_IMAGE_OK && info.sector_size)
-            sector_size = info.sector_size;
-        else if (image_is_hdi(hd->fn) || image_is_nhd(hd->fn, 0))
-            sector_size = 256u;
-    }
-    const uint64_t bytes    = static_cast<uint64_t>(hd->tracks) * hd->hpc * hd->spt * sector_size;
-    const uint64_t shownMiB = (hd->bus_type == HDD_BUS_SASI && sector_size == 256u)
-        ? ((bytes + 0xfffffu) >> 20)
-        : (bytes >> 20);
+    const uint64_t shownMiB = static_cast<uint64_t>(hd->tracks) * hd->hpc * hd->spt * 512u >> 20;
     QString strGeometry = QString("%1, %2, %3 (%4 %5)").arg(hd->tracks).arg(hd->hpc).arg(hd->spt).arg(shownMiB).arg(tr("MiB"));
     model->setData(model->index(row, ColumnGeometry), strGeometry);
     auto speedIndex = model->index(row, ColumnSpeed);
@@ -387,9 +376,6 @@ SettingsHarddisks::on_comboBoxBus_currentIndexChanged(int index)
     switch (ui->comboBoxBus->currentData().toInt()) {
         case HDD_BUS_MFM:
             chanIdx = (Harddrives::busTrackClass->next_free_mfm_channel());
-            break;
-        case HDD_BUS_SASI:
-            chanIdx = (Harddrives::busTrackClass->next_free_sasi_channel());
             break;
         case HDD_BUS_XTA:
             chanIdx = (Harddrives::busTrackClass->next_free_xta_channel());

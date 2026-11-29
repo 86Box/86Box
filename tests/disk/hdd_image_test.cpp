@@ -139,9 +139,9 @@ TEST_F(HddImage, IncreasingRawImageGeometryPreservesDataAndZeroFillsAddedCapacit
         << "Added capacity must contain zero-filled sectors";
 }
 
-TEST_F(HddImage, CreateProbeAndSasiReadWrite256ByteHdi)
+TEST_F(HddImage, CreateAndProbe256ByteHdi)
 {
-    const auto hdi_path = directory / "sasi256.hdi";
+    const auto hdi_path = directory / "disk256.hdi";
     const auto hdi_str  = hdi_path.string();
 
     hdd_image_create_params_t params = {};
@@ -161,26 +161,9 @@ TEST_F(HddImage, CreateProbeAndSasiReadWrite256ByteHdi)
     EXPECT_EQ(info.heads, 4u);
     EXPECT_EQ(info.spt, 33u);
     EXPECT_EQ(info.base, 0x1000u);
-
-    std::memcpy(hdd[0].fn, hdi_str.c_str(), hdi_str.size() + 1);
-    hdd[0].bus_type     = HDD_BUS_SASI;
-    hdd[0].sasi_channel = 0;
-    ASSERT_EQ(hdd_image_load(0), 1);
-    EXPECT_EQ(hdd_image_get_type(0), HDD_IMAGE_HDI);
-    EXPECT_EQ(hdd_image_get_sector_size(0), 256u);
-    EXPECT_EQ(hdd_image_get_last_sector(0), 10u * 4u * 33u - 1u);
-    EXPECT_EQ(hdd_image_sasi_blocks(0, 33), 10u * 4u * 33u);
-
-    std::vector<uint8_t> wr(512), rd(512, 0);
-    for (size_t i = 0; i < wr.size(); ++i)
-        wr[i] = static_cast<uint8_t>((i * 7 + 3) & 0xff);
-    ASSERT_EQ(hdd_image_sasi_write(0, 32, 2, 33, wr.data()), 1);
-    ASSERT_EQ(hdd_image_sasi_read(0, 32, 2, 33, rd.data()), 1);
-    EXPECT_EQ(wr, rd);
-    hdd_image_close(0);
 }
 
-TEST_F(HddImage, CreateProbeAndSasiReadWriteNhd256And512)
+TEST_F(HddImage, CreateProbeAndReadWriteNhd)
 {
     const auto nhd_path = directory / "disk256.nhd";
     const auto nhd_str  = nhd_path.string();
@@ -208,7 +191,7 @@ TEST_F(HddImage, CreateProbeAndSasiReadWriteNhd256And512)
     EXPECT_EQ(info.type, HDD_IMAGE_NHD);
     EXPECT_EQ(info.sector_size, 256u);
 
-    // 512-byte NHD on SASI (linear 512 -> 256-byte SASI block view).
+    // A disk with 512-byte sectors can be mounted and used by a controller.
     const auto nhd512_path = directory / "disk512.nhd";
     const auto nhd512_str  = nhd512_path.string();
     params.path        = nhd512_str.c_str();
@@ -220,21 +203,20 @@ TEST_F(HddImage, CreateProbeAndSasiReadWriteNhd256And512)
     ASSERT_EQ(hdd_image_create(&params), HDD_IMAGE_OK);
 
     std::memcpy(hdd[0].fn, nhd512_str.c_str(), nhd512_str.size() + 1);
-    hdd[0].bus_type     = HDD_BUS_SASI;
-    hdd[0].sasi_channel = 0;
+    hdd[0].bus_type = HDD_BUS_SCSI;
     ASSERT_EQ(hdd_image_load(0), 1);
     EXPECT_EQ(hdd_image_get_type(0), HDD_IMAGE_NHD);
     EXPECT_EQ(hdd_image_get_sector_size(0), 512u);
-    EXPECT_EQ(hdd_image_sasi_blocks(0, 33), 8u * 4u * 33u);
+    EXPECT_EQ(hdd_image_get_last_sector(0), 8u * 4u * 17u - 1u);
 
-    std::vector<uint8_t> blk(256, 0x5a), blk_rd(256, 0);
-    ASSERT_EQ(hdd_image_sasi_write(0, 33, 1, 33, blk.data()), 1);
-    ASSERT_EQ(hdd_image_sasi_read(0, 33, 1, 33, blk_rd.data()), 1);
+    std::vector<uint8_t> blk(512, 0x5a), blk_rd(512, 0);
+    hdd_image_write(0, 33, 1, blk.data());
+    hdd_image_read(0, 33, 1, blk_rd.data());
     EXPECT_EQ(blk, blk_rd);
     hdd_image_close(0);
 }
 
-TEST_F(HddImage, NonSasiRejects256ByteHdi)
+TEST_F(HddImage, RejectsMounting256ByteHdi)
 {
     const auto hdi_path = directory / "bad_ide.hdi";
     const auto hdi_str  = hdi_path.string();
@@ -253,17 +235,6 @@ TEST_F(HddImage, NonSasiRejects256ByteHdi)
     EXPECT_EQ(hdd_image_load(0), 1);
     EXPECT_EQ(hdd[0].fn[0], '\0');
     hdd_image_close(0);
-}
-
-TEST_F(HddImage, Linear512RawImageSupportsSasiBlockAccess)
-{
-    ASSERT_EQ(hdd_image_load(0), 1);
-    EXPECT_EQ(hdd_image_sasi_blocks(0, 33), 2u * 4u * 4u * 17u);
-
-    std::vector<uint8_t> blk(256, 0xa3), rd(256, 0);
-    ASSERT_EQ(hdd_image_sasi_write(0, 1, 1, 33, blk.data()), 1);
-    ASSERT_EQ(hdd_image_sasi_read(0, 1, 1, 33, rd.data()), 1);
-    EXPECT_EQ(blk, rd);
 }
 
 } // namespace

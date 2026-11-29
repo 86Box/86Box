@@ -11,7 +11,8 @@ add_executable(pc98_scsi_tests ../pc98_55_test.c
     ../../../src/scsi/scsi_wd33c93.c
     ../../../src/scsi/scsi_device.c)
 target_include_directories(pc98_scsi_tests PRIVATE
-    ../../../src/include ../../../src/cpu ${CMAKE_CURRENT_BINARY_DIR}/include)
+    ../../../src/include ../../../src/cpu
+    ${PROJECT_BINARY_DIR}/src/include ${CMAKE_CURRENT_BINARY_DIR}/include)
 if(UNIX)
     target_link_libraries(pc98_scsi_tests PRIVATE m)
 endif()

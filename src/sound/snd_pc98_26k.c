@@ -190,15 +190,6 @@ pc98_26k_load_rom(pc98_26k_t *dev, uint32_t addr)
         return 0;
     }
 
-    /*
-     * The board's ROM window overlaps the SASI card's when the jumper is
-     * set to D0000h, which is a real hardware conflict rather than
-     * something to paper over - say so and carry on, as the machine would.
-     */
-    if (addr == 0x000d0000u)
-        pclog("[PC98] 26K: sound ROM jumpered to D0000h, which is also "
-              "where a PC-9801-27 SASI board maps its own BIOS\n");
-
     char p1[PC98_ROM_PATH_MAX];
     char p2[PC98_ROM_PATH_MAX];
 

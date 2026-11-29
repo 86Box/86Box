@@ -13,7 +13,7 @@
  *          one next to the executable.  What it does not do is try more than
  *          one relative path, and PC-98 ROM sets are laid out several
  *          different ways in the wild - MAME-style per-board directories
- *          (pc9801_26/, pc9801_27/, pc9801_86/), everything dropped into one
+ *          (pc9801_26/, pc9801_86/), everything dropped into one
  *          pc9801/ directory, or the Yamaha sample ROM under sound/.
  *
  *          pc98_rom_find() walks a candidate list against every configured
@@ -42,7 +42,6 @@ typedef enum pc98_model_t {
 #define PC98_BX4_BANKS_SIZE (8u * PC98_BX4_BANK_SIZE)
 int      pc98_ipl_available_for_model(pc98_model_t model);
 uint8_t *pc98_ipl_load_for_model(pc98_model_t model);
-uint32_t pc98_ipl_window_offset_for_model(uint32_t addr, pc98_model_t model);
 /* Exact, complete getitf98 dump; never falls back to VX firmware. */
 uint8_t *pc98_bx4_banks_load(void);
 
