@@ -520,10 +520,17 @@ HarddiskDialog::on_comboBoxBus_currentIndexChanged(int index)
             max_cylinders = 2047;
             break;
         case HDD_BUS_SASI:
-            max_sectors   = 33;
-            max_heads     = 8;
-            max_cylinders = 615;
-            if (!existingImageDialog) {
+            if (existingImageDialog) {
+                /* Existing SASI attachments may be 256-byte images with
+                 * alternate cylinders (up to 665) or 512-byte HDI/NHD images
+                 * destined for automatic SASI import. */
+                max_sectors   = 255;
+                max_heads     = 255;
+                max_cylinders = 266305;
+            } else {
+                max_sectors   = 33;
+                max_heads     = 8;
+                max_cylinders = 665;
                 /* Start new PC-9801-27 media with its 5 MB user geometry.
                  * A SASI HDI stores 256-byte sectors and travels between
                  * emulators without a private 512-byte translation. */
@@ -650,12 +657,29 @@ HarddiskDialog::on_lineEditSize_textEdited(const QString &text)
     disallowSizeModifications = true;
     uint32_t size             = text.toUInt();
     if (!existingImageDialog && bus() == HDD_BUS_SASI && ui->comboBoxFormat->currentIndex() == IMG_FMT_HDI) {
-        /* The board BIOS offers four user geometries.  Keep a newly made
-         * SASI HDI on one of them instead of calculating a PC/AT CHS. */
-        cylinders_ = size <= 5 ? 153u : size <= 10 ? 310u
-                                                   : 615u;
-        heads_     = size <= 20 ? 4u : 8u;
-        sectors_   = 33u;
+        /* The board BIOS offers clean 5/10/15/20/30/40 MB user geometries.
+         * Keep a newly made SASI HDI on one of them instead of calculating
+         * a PC/AT CHS. */
+        if (size <= 5) {
+            cylinders_ = 153u;
+            heads_     = 4u;
+        } else if (size <= 10) {
+            cylinders_ = 310u;
+            heads_     = 4u;
+        } else if (size <= 15) {
+            cylinders_ = 310u;
+            heads_     = 6u;
+        } else if (size <= 20) {
+            cylinders_ = 310u;
+            heads_     = 8u;
+        } else if (size <= 30) {
+            cylinders_ = 615u;
+            heads_     = 6u;
+        } else {
+            cylinders_ = 615u;
+            heads_     = 8u;
+        }
+        sectors_ = 33u;
     } else {
         /* This is needed to ensure VHD standard compliance. */
         hdd_image_calc_chs(&cylinders_, &heads_, &sectors_, size);

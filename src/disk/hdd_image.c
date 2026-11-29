@@ -844,8 +844,10 @@ sasi_detect_padded_512(FILE *fp, uint32_t base, uint32_t spt, uint32_t sector_si
         return 0;
 
     if ((fseeko64(fp, (int64_t) base + 256LL, SEEK_SET) == 0) && (fread(table, 1, sizeof(table), fp) == sizeof(table))) {
-        for (unsigned i = 0; i < 8; i++)
-            native_table |= ((table[i * 32] & 0x80u) && (table[i * 32 + 1] & 0x80u));
+        for (unsigned i = 0; i < 8; i++) {
+            const uint8_t *e = table + i * 32u;
+            native_table |= ((e[0] & 0x80u) && (e[1] & 0x80u)) || ((e[0] & 0x7fu) == 0x21u && (e[1] & 0x7fu) == 0x01u);
+        }
     }
     if ((fseeko64(fp, (int64_t) base + 512LL, SEEK_SET) == 0) && (fread(table, 1, sizeof(table), fp) == sizeof(table))) {
         for (unsigned i = 0; i < 8; i++)
