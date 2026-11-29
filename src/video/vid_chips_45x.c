@@ -1376,7 +1376,7 @@ const device_t chips_82c450_device = {
 const device_t chips_82c451_device = {
     .name          = "Chips & Technologies 82C451",
     .internal_name = "chips_82c451",
-    .flags         = DEVICE_ISA,
+    .flags         = DEVICE_ISA | DEVICE_ISA16,
     .local         = CHIPS_82C451,
     .init          = chips_45x_init,
     .close         = chips_45x_close,
@@ -1384,7 +1384,8 @@ const device_t chips_82c451_device = {
     .available     = chips_82c451_available,
     .speed_changed = chips_45x_speed_changed,
     .force_redraw  = chips_45x_force_redraw,
-    .config        = NULL
+    .config        = NULL,
+    .alias         = "Octek EVGA-16"
 };
 
 const device_t chips_82c452_device = {
