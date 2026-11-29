@@ -684,6 +684,10 @@ extern int             machine_at_svc386sxp1_init(const machine_t *);
 
 /* OPTi 291 */
 extern int             machine_at_awardsx_init(const machine_t *);
+#ifdef EMU_DEVICE_H
+extern const device_t  goupil_golf_device;
+#endif
+extern int             machine_at_goupil_golf_init(const machine_t *);
 
 /* SCAMP */
 extern int             machine_at_cmdsl386sx25_init(const machine_t *);
