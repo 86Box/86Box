@@ -537,8 +537,8 @@ reset_common(int hard, int src)
         cr0 = 0;
     if (is386 && !is486 && ((fpu_type == FPU_387) || (fpu_type == FPU_NONE)))
         cr0 |= 0x10;
-    if (is486 || isibm486 || (is386 && cpu_16bitbus))
-        cr0 |= 0x10; /* ET is hardwired to 1 (the SX has no other coprocessor than the 387SX) */
+    if (is486 || isibm486)
+        cr0 |= 0x10; /* ET is hardwired to 1 */
     /* The cache timing follows CD: INIT keeps it (above), and a CD of 0
        kept is a cache still on. */
     cpu_cache_int_enabled = hascache && !(cr0 & (1 << 30));
