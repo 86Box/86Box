@@ -2486,7 +2486,7 @@ rage128_recalctimings(svga_t *svga)
        above). Setting hdisp to 640 also keeps the svga core's own
        320-to-640 handling from switching to its lowres renderers. */
     dev->render_hdbl_base = NULL;
-    if ((svga->hdisp == 320) && (svga->dispend >= 400)
+    if (!disable_doubling && (svga->hdisp == 320) && (svga->dispend >= 400)
         && (svga->render != svga_render_blank)) {
         dev->render_hdbl_base = svga->render;
         svga->render          = rage128_render_hdbl;
