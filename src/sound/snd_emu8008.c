@@ -894,8 +894,6 @@ emu8008_io_remap(emu8008_t *dev, uint16_t new_base)
         io_sethandler(dev->io_base, EMU8008_IO_SIZE,
                       emu8008_inb, emu8008_inw, emu8008_inl,
                       emu8008_outb, emu8008_outw, emu8008_outl, dev);
-        if (dev->mpu)
-            mpu401_change_addr(dev->mpu, dev->io_base + 0x14);
         emu8008_log(dev->log, "EMU8008: BAR0 mapped at %04X\n", dev->io_base);
     }
 }
