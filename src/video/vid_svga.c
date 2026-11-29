@@ -1405,7 +1405,7 @@ svga_recalctimings(svga_t *svga)
         video_force_resize_set_monitor(1, svga->monitor_index);
 
     svga->force_shifter_bypass = 0;
-    if ((svga->hdisp == 320) && (svga->dispend >= 400) && !svga->override && (svga->render != svga_render_8bpp_clone_highres)) {
+    if (!disable_doubling && (svga->hdisp == 320) && (svga->dispend >= 400) && !svga->override && (svga->render != svga_render_8bpp_clone_highres)) {
         svga->hdisp <<= 1;
         if (svga->render == svga_render_16bpp_highres)
             svga->render = svga_render_16bpp_lowres;
@@ -1423,6 +1423,45 @@ svga_recalctimings(svga_t *svga)
         }
         else
             svga->hdisp >>= 1;
+    }
+
+    if (disable_doubling) {
+        void (*highres)(svga_t *) = NULL;
+
+        if (svga->render == svga_render_2bpp_lowres)
+            highres = svga_render_2bpp_highres;
+        else if (svga->render == svga_render_2bpp_s3_lowres)
+            highres = svga_render_2bpp_s3_highres;
+        else if (svga->render == svga_render_4bpp_lowres)
+            highres = svga_render_4bpp_highres;
+        else if (svga->render == svga_render_8bpp_lowres)
+            highres = svga_render_8bpp_highres;
+        else if (svga->render == svga_render_8bpp_tseng_lowres)
+            highres = svga_render_8bpp_tseng_highres;
+        else if (svga->render == svga_render_15bpp_lowres)
+            highres = svga_render_15bpp_highres;
+        else if (svga->render == svga_render_15bpp_mix_lowres)
+            highres = svga_render_15bpp_mix_highres;
+        else if (svga->render == svga_render_16bpp_lowres)
+            highres = svga_render_16bpp_highres;
+        else if (svga->render == svga_render_24bpp_lowres)
+            highres = svga_render_24bpp_highres;
+        else if (svga->render == svga_render_32bpp_lowres)
+            highres = svga_render_32bpp_highres;
+        else if (svga->render == svga_render_ABGR8888_lowres)
+            highres = svga_render_ABGR8888_highres;
+        else if (svga->render == svga_render_RGBA8888_lowres)
+            highres = svga_render_RGBA8888_highres;
+
+        /* The lowres renderers emit each pixel twice, so the horizontal geometry is halved. */
+        if (highres != NULL) {
+            svga->render = highres;
+            svga->hdisp >>= 1;
+            svga->x_add >>= 1;
+            svga->left_overscan >>= 1;
+            svga->monitor->mon_overscan_x >>= 1;
+            svga->force_shifter_bypass = 0;
+        }
     }
 
     svga->monitor->mon_interlace = 0;

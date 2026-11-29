@@ -35,6 +35,8 @@
 #include <86box/vid_ega.h>
 #include <86box/plat_unused.h>
 
+#define EGA_VDBL(e) ((e)->vres && !disable_doubling)
+
 void ega_doblit(int wx, int wy, ega_t *ega);
 
 #define BIOS_IBM_PATH    "roms/video/ega/ibm_6277356_ega_card_u44_27128.bin"
@@ -698,7 +700,7 @@ ega_recalctimings(ega_t *ega)
 
     overscan_x = (ega->seqregs[1] & 1) ? 16 : 18;
 
-    if (ega->vres)
+    if (EGA_VDBL(ega))
         overscan_y <<= 1;
 
     if (ega->seqregs[1] & 8)
@@ -707,7 +709,7 @@ ega_recalctimings(ega_t *ega)
     ega->y_add = (overscan_y >> 1);
     ega->x_add = (overscan_x >> 1) - ega->scrollcache;
 
-    if (ega->vres)
+    if (EGA_VDBL(ega))
         ega->y_add >>= 1;
 
     if (ega->seqregs[1] & 8) {
@@ -866,9 +868,9 @@ ega_poll(void *priv)
             }
 
             old_ma = ega->memaddr;
-            ega->displine *= ega->vres + 1;
-            ega->y_add *= ega->vres + 1;
-            for (int y = 0; y <= ega->vres; y++) {
+            ega->displine *= EGA_VDBL(ega) + 1;
+            ega->y_add *= EGA_VDBL(ega) + 1;
+            for (int y = 0; y <= EGA_VDBL(ega); y++) {
                 /* Render scanline */
                 ega->render(ega);
 
@@ -878,13 +880,13 @@ ega_poll(void *priv)
                 ega_render_overscan_right(ega);
                 ega->x_add = (overscan_x >> 1) - ega->scrollcache;
 
-                if (y != ega->vres) {
+                if (y != EGA_VDBL(ega)) {
                     ega->memaddr = old_ma;
                     ega->displine++;
                 }
             }
-            ega->displine /= ega->vres + 1;
-            ega->y_add /= ega->vres + 1;
+            ega->displine /= EGA_VDBL(ega) + 1;
+            ega->y_add /= EGA_VDBL(ega) + 1;
 
             if (ega->lastline < ega->displine)
                 ega->lastline = ega->displine;
@@ -1000,7 +1002,7 @@ ega_poll(void *priv)
 
             wx = ega->hdisp;
 
-            if (ega->vres) {
+            if (EGA_VDBL(ega)) {
                 wy = (ega->lastline - ega->firstline) << 1;
                 if ((ega->actual_type == EGA_SUPEREGA) && (ega->crtc[0xf9] & 0x02))
                     wy >>= 1;
@@ -1063,7 +1065,7 @@ ega_poll(void *priv)
 void
 ega_doblit(int wx, int wy, ega_t *ega)
 {
-    int       unscaled_overscan_y = ega->vres ? overscan_y >> 1 : overscan_y;
+    int       unscaled_overscan_y = EGA_VDBL(ega) ? overscan_y >> 1 : overscan_y;
     int       y_add   = enable_overscan ? unscaled_overscan_y : 0;
     int       x_add   = enable_overscan ? overscan_x : 0;
     int       y_start = enable_overscan ? 0 : (unscaled_overscan_y >> 1);
@@ -1072,7 +1074,7 @@ ega_doblit(int wx, int wy, ega_t *ega)
     int       xs_temp;
     int       ys_temp;
 
-    if (ega->vres) {
+    if (EGA_VDBL(ega)) {
         y_add <<= 1;
         y_start <<= 1;
         bottom <<= 1;
@@ -1081,12 +1083,12 @@ ega_doblit(int wx, int wy, ega_t *ega)
     if ((wx <= 0) || (wy <= 0))
         return;
 
-    if (ega->vres)
+    if (EGA_VDBL(ega))
         ega->y_add <<= 1;
 
     xs_temp = wx;
     ys_temp = wy + 1;
-    if (ega->vres)
+    if (EGA_VDBL(ega))
         ys_temp++;
     if (xs_temp < 64)
         xs_temp = 640;
@@ -1132,7 +1134,7 @@ ega_doblit(int wx, int wy, ega_t *ega)
 
     video_blit_memtoscreen(x_start, y_start, xsize + x_add, ysize + y_add);
 
-    if (ega->vres)
+    if (EGA_VDBL(ega))
         ega->y_add >>= 1;
 }
 
