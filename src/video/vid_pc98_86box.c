@@ -388,7 +388,7 @@ static uint8_t
 ipl_rb(uint32_t addr, void *priv)
 {
     pc98_86box_t *d   = (pc98_86box_t *) priv;
-    uint32_t      off = pc98_ipl_window_offset_for_model(addr, d->model);
+    uint32_t      off = pc98_ipl_window_offset(addr);
     if (!d->ipl || off >= PC98_IPL_WINDOW_SIZE)
         return 0xff;
     if (d->firmware_banks && d->flash_bank < 8 && off >= 0x10000u)
@@ -1397,7 +1397,8 @@ pc98_init(const device_t *info)
     mem_mapping_add(&d->ipl_high_map, 0x00fe8000, PC98_IPL_WINDOW_SIZE,
                     ipl_rb, ipl_rw, ipl_rl, NULL, NULL, NULL,
                     NULL, MEM_MAPPING_EXTERNAL | MEM_MAPPING_ROM, d);
-    if (d->model == PC98_MODEL_BX4)
+    /* 32-bit upgrades fetch the reset vector at FFFFFFF0h. */
+    if (d->model == PC98_MODEL_BX4 || (is386 && !cpu_16bitbus))
         mem_mapping_add(&d->ipl_reset_map, 0xfffe8000u, PC98_IPL_WINDOW_SIZE,
                         ipl_rb, ipl_rw, ipl_rl, NULL, NULL, NULL,
                         NULL, MEM_MAPPING_EXTERNAL | MEM_MAPPING_ROM, d);

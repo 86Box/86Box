@@ -14,7 +14,13 @@ static unsigned checks, failures;
         }                                                              \
     } while (0)
 uint64_t        tsc, TIMER_USEC = 1ULL << 32, timer_target;
-int             is286;
+int             is286, is386, cpu_16bitbus = 1;
+int             acpi_sleeping;
+uint32_t        cpu_fast_off_flags;
+cpu_events_t    cpu_events;
+void cpu_fast_off_advance(void) {}
+void acpi_irq_resume(UNUSED(uint16_t lines), UNUSED(uint16_t unmasked)) {}
+void ioapic_legacy_irq(UNUSED(uint16_t mask), UNUSED(int level), UNUSED(int set)) {}
 static unsigned vram_stall_clocks;
 void
 cpu_bus_stall(int clocks)
@@ -239,20 +245,21 @@ test_model(const device_t *dev, unsigned aliases, unsigned seed)
         CHECK(m->base == base[n] && m->size == 0x18000);
         CHECK(m->write_b == NULL && m->write_w == NULL && m->write_l == NULL);
         uint32_t       reset     = base[n] + 0x17ff0u;
-        const unsigned reset_off = aliases == 3 ? 0x7f : 0x17f;
+        const int      bx4       = d->model == PC98_MODEL_BX4;
+        const unsigned reset_off = bx4 ? 0x7f : 0x17f;
         CHECK(m->read_b(reset, m->priv) == (uint8_t) (seed * 31 + reset_off + 0xf0));
         uint32_t expected = 0;
         for (unsigned b = 0; b < 4; b++)
             expected |= (uint32_t) (uint8_t) (seed * 31 + reset_off + 0xf0 + b) << (b * 8);
         CHECK(m->read_l(reset, m->priv) == expected);
         ipl_bank_out(0x43d, 2, d);
-        CHECK(m->read_b(reset, m->priv) == (uint8_t) ((aliases == 3 ? 17 : seed) * 31 + (aliases == 3 ? 0x7f : 0x2ff) + 0xf0));
+        CHECK(m->read_b(reset, m->priv) == (uint8_t) ((bx4 ? 17 : seed) * 31 + (bx4 ? 0x7f : 0x2ff) + 0xf0));
         ipl_bank_out(0x43d, 0xff, d); /* reserved writes do not change the bank */
         CHECK(d->ipl_bank == 1);
         dev->reset(d);
         CHECK(d->ipl_bank == 0);
         CHECK(m->read_b(reset, m->priv) == (uint8_t) (seed * 31 + reset_off + 0xf0));
-        if (aliases == 3) {
+        if (bx4) {
             for (unsigned bank = 0; bank < 8; bank++) {
                 pc98_flash_bank_out(0x43f, 0xe0 + bank * 2, d);
                 CHECK(m->read_b(reset, m->priv) == (uint8_t) ((10 + bank) * 31 + 0x7f + 0xf0));
@@ -676,6 +683,11 @@ main(void)
     CHECK(pc9801_video_device.init(&pc9801_video_device) == NULL);
     font_roms = 1;
     test_model(&pc9801_video_device, 2, 3);
+    is386        = 1;
+    cpu_16bitbus = 0;
+    test_model(&pc9801_video_device, 3, 3);
+    cpu_16bitbus = 1;
+    is386        = 0;
     timer_patch_option = 1;
     map_count          = 0;
     CHECK(pc9801_video_device.init(&pc9801_video_device) == NULL);

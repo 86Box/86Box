@@ -178,6 +178,8 @@ pc98_ipl_available(void)
 uint32_t
 pc98_ipl_window_offset(uint32_t addr)
 {
+    if (addr >= 0xfffe8000u)
+        return addr - 0xfffe8000u;
     if (addr >= 0x00fe8000u && addr <= 0x00ffffffu)
         return addr - 0x00fe8000u;
     if (addr >= 0x000e8000u && addr <= 0x000fffffu)
@@ -246,12 +248,4 @@ pc98_ipl_load_for_model(pc98_model_t model)
     }
     free(banks);
     return ipl;
-}
-
-uint32_t
-pc98_ipl_window_offset_for_model(uint32_t addr, pc98_model_t model)
-{
-    if (model == PC98_MODEL_BX4 && addr >= 0xfffe8000u)
-        return addr - 0xfffe8000u;
-    return pc98_ipl_window_offset(addr);
 }

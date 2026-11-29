@@ -246,7 +246,7 @@ dma_xt8237_can_service(int channel)
      *
      * Do not let another queued hardware request (especially PIT refresh on
      * channel 0) make a synchronous peripheral callback return DMA_NODATA.
-     * Native PC-98 channel 0 is also a peripheral: the PC-9801-27 SASI board.
+     * PC-98 channel 0 is also available to peripherals.
      * Software requests retain actual 8237 priority arbitration.
      */
     if (((channel != 0) || IS_ARCH(machine, MACHINE_PC98)) && !dma_req_is_soft)

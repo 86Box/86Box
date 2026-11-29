@@ -227,9 +227,9 @@ postcard_init(UNUSED(const device_t *info))
 
     if (machine_has_bus(machine, MACHINE_BUS_CBUS)) {
         /* NEC PC-98 does not have the AT convention of an 8-bit POST code
-         * latch on 80h.  80h is SASI data on these machines.  The motherboard
-         * calls postcard_pc98_diag_write() when its system-PPI C diagnostic/
-         * control latch changes, so no I/O handler is installed here. */
+         * latch on 80h. The motherboard calls postcard_pc98_diag_write() when
+         * its system-PPI C diagnostic/control latch changes, so no I/O
+         * handler is installed here. */
         postcard_pc98_mode = 1;
         postcard_port      = 0;
     } else if (machine_has_bus(machine, MACHINE_BUS_MCA))

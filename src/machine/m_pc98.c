@@ -43,7 +43,6 @@
 #include <86box/pc98_i8251.h>
 #include <86box/pc98_log.h>
 #include <86box/pc98_mouse.h>
-#include <86box/pc98_sasi.h>
 #include <86box/plat.h>
 #include <86box/plat_unused.h>
 
@@ -302,8 +301,7 @@ typedef struct pc98_mb_t {
     /* The VM/VX exposes one physical uPD765 through two I/O identities, but
      * the two identities terminate on different PIC inputs.  SEEK/RECALIBRATE
      * completions therefore have to remember which bank issued them; a single
-     * shared queue/timer lets a later CAh command steal a 92h completion and is
-     * exactly what deadlocked the PC-9801-27 SASI ROM at BIOS work byte 055Eh.
+     * shared queue/timer lets a later CAh command steal a 92h completion.
      *
      * Index 0 = 640KB (C8h/CAh/CCh, IRQ10)
      * Index 1 = 1MB   (90h/92h/94h, IRQ11) */
@@ -1568,16 +1566,12 @@ pc98_fdc_apply_ctrl(pc98_mb_t *d, uint8_t val,
 /* Concurrent seeks and the dual PC-98 FDC identities.
  *
  * A real uPD765 can have a seek/recalibrate outstanding for more than one
- * drive.  The PC-9801-27 SASI ROM relies on this during its own init: through
- * the 1MB identity it issues RECALIBRATE to drives 3,2,1,0, installs an IRQ11
- * handler which marks BIOS work byte 055Eh, and its second option-ROM entry
- * then waits forever for 055Eh == 0Fh.
+ * drive. Firmware can issue several commands before draining completions.
  *
  * The generic 86Box FDC has one pending seek status (`fintr` + ST0), and this
  * motherboard also used to have one *shared* delayed IRQ timer.  A following
  * CAh/640KB recalibrate therefore replaced the pending 92h/1MB timer and, when
- * it fired, used the now-current bank to raise IRQ10.  The 1MB handler never
- * ran and the SASI ROM deadlocked before it ever touched ports 80h/82h.
+ * it fired, used the now-current bank to raise IRQ10 instead of IRQ11.
  *
  * SEEK/RECALIBRATE are consequently owned by this board wrapper.  We apply the
  * mechanical position change synchronously and queue the two-byte SIS result
@@ -2162,9 +2156,9 @@ fdc_out(uint16_t port, uint8_t val, void *priv)
                     /* Generic media commands finish asynchronously.  Pin the shared
                      * 765's physical IRQ/DMA route to the identity which issued the
                      * command until its result phase is completely drained.  Without
-                     * this, a BEh switch, an opposite-bank control access, or the
-                     * PC-9801-27 SASI ROM probing 92h can retarget a CAh command from
-                     * DMA3/IRQ10 to DMA2/IRQ11 while the floppy image layer is still
+                     * this, a BEh switch or an opposite-bank control access can
+                     * retarget a CAh command from DMA3/IRQ10 to DMA2/IRQ11 while
+                     * the floppy image layer is still
                      * working.  READ ID is delayed until its drive parameter tells us
                      * whether the wrapper will synthesize NOT READY instead. */
                     if (d->fdc_cmd != 0x0au && pc98_fdc_cmd_owns_interrupt(d->fdc_cmd))
@@ -2849,12 +2843,8 @@ pc98_mb_init(const device_t *info)
      *
      * A switch reads 1 when OFF.  At reset the firmware programs BEh from
      * SW3-2 alone: a 1 (OFF, 2HD) writes BEh=03h, putting the shared drives
-     * in 1MB mode; a 0 (ON, 2DD) writes BEh=00h.  Its own disk BIOS then
-     * flips FDE per access, so either value boots there.  A disk BIOS that
-     * knows nothing of BEh does not: the PC-9801-27 SASI board ROM installs
-     * its own 1MB floppy handler and, left in 2DD mode, every READ ID on a
-     * 1.25MB disk misses its address marks, so neither the floppy nor the
-     * SASI disk ever boots.  SW3-1 is not consulted by the VX firmware.
+     * in 1MB mode; a 0 (ON, 2DD) writes BEh=00h. Its disk BIOS then
+     * flips FDE per access. SW3-1 is not consulted by the VX firmware.
      *
      * Factory setting: SW3-1 ON, SW3-2 OFF (2HD). */
     d->dsw3 = 0x7e;
@@ -2948,9 +2938,6 @@ pc98_machine_init(const machine_t *model, pc98_model_t firmware_model)
     if (!video)
         return 0;
     device_add_params(firmware_model == PC98_MODEL_BX4 ? &pc9801bx4_motherboard_device : &pc9801vx_motherboard_device, video);
-
-    /* hdc_reset() installs explicitly selected cards. A disk image does not
-     * imply a controller: the UI's None selection must leave SASI absent. */
 
     return 1;
 }
