@@ -162,9 +162,8 @@ enum {
 /* The chips with the LT register block (LCD_INDEX/LCD_DATA, the extended VPLL). */
 #define MACH64_LT_REGS(m) ((m)->ragexl || (m)->ragelt)
 
-typedef struct mach64_3d_t     mach64_3d_t;
-typedef struct mach64_timing_t mach64_timing_t;
-typedef struct mach64_idct_t   mach64_idct_t;
+typedef struct mach64_3d_t   mach64_3d_t;
+typedef struct mach64_idct_t mach64_idct_t;
 
 typedef struct mach64_t {
     mem_mapping_t linear_mapping;
@@ -389,6 +388,8 @@ typedef struct mach64_t {
 
     uint64_t blitter_time;
     uint64_t status_time;
+    int      stat_poll_widx;
+    uint8_t  stat_poll_busy;
 
     uint16_t pci_id;
     uint32_t config_chip_id;
@@ -449,10 +450,9 @@ typedef struct mach64_t {
     void   *ddc;
 
     /* 3D Rage II+ (GT-B) */
-    mach64_3d_t     *gt3d;        /* 3D engine and scaler, vid_ati_mach64_3d.c */
-    mach64_timing_t *timing;      /* draw engine timing, vid_ati_mach64_accel.c */
-    mach64_idct_t   *idct;        /* the Rage XL's MPEG IDCT, vid_ati_mach64_idct.c */
-    int              render_threads; /* threads drawing a large trapezoid's rows */
+    mach64_3d_t   *gt3d;           /* 3D engine and scaler, vid_ati_mach64_3d.c */
+    mach64_idct_t *idct;           /* the Rage XL's MPEG IDCT, vid_ati_mach64_idct.c */
+    int            render_threads; /* threads drawing a large trapezoid's rows */
     mem_mapping_t    aux_mapping; /* the register aperture at BAR2 */
     uint32_t         aux_base;
     uint8_t          gtb_regs[256]; /* control registers kept as written */
@@ -491,6 +491,7 @@ typedef struct mach64_t {
         int      wlog;          /* log the next N GUI register writes */
         uint32_t last_dst;      /* the last triangle's destination base and pitch, bytes */
         uint32_t last_pitch;
+        atomic_uint agp_gen;    /* bumped when guest execution may have updated AGP/GART */
         uint32_t i2c_cntl0;     /* I2C_CNTL_0 but for GO, which the engine clears */
         uint32_t i2c_cntl1;     /* I2C_CNTL_1; its 7:0 are the data FIFO's port */
         uint8_t  i2c_fifo[16];  /* the I2C engine's data FIFO */
@@ -617,7 +618,6 @@ void     mach64_ragepro_bm_eol(mach64_t *mach64);   /* in vid_ati_mach64.c: BUSM
 void     mach64_ragepro_dump(mach64_t *mach64);
 uint8_t  mach64_ragepro_i2c_readb(mach64_t *mach64, uint32_t reg);
 void     mach64_ragepro_i2c_writeb(mach64_t *mach64, uint32_t reg, uint8_t val);
-void     mach64_timing_dump(mach64_t *mach64);
 
 /* The setup engine, in vid_ati_mach64_3d.c. reg is the dword index of the
    block 1 register, 90h-CFh (VERTEX_1_S at 90h, as 190h in ATI's MM index). */
@@ -647,26 +647,10 @@ void           mach64_idct_draw_end(mach64_t *mach64);
 uint8_t  mach64_readb_be(uint32_t addr, void *priv);
 void     mach64_writeb_be(uint32_t addr, uint8_t val, void *priv);
 
-/* What a 3D draw takes from the GT-B's memory, for the timing model. */
-typedef struct mach64_3d_work_t {
-    uint32_t pixels;
-    uint32_t rows;
-    uint32_t dst_bits;
-    uint32_t tex_bits;
-    uint32_t texels; /* fetched per pixel */
-    int      z_read;
-    int      z_write;
-    int      dst_read;
-} mach64_3d_work_t;
-
-mach64_3d_t     *mach64_3d_init(mach64_t *mach64);
-void             mach64_3d_close(mach64_3d_t *ctx);
-int              mach64_3d_read(mach64_t *mach64, uint32_t addr, uint32_t *val);
-int              mach64_3d_write(mach64_t *mach64, uint32_t addr, uint32_t val, uint32_t type);
-mach64_timing_t *mach64_timing_init(void);
-void             mach64_timing_close(mach64_timing_t *timing);
-void             mach64_timing_3d(mach64_t *mach64, const mach64_3d_work_t *work);
-int              mach64_timing_status(mach64_t *mach64, uint32_t *used, int *busy);
+mach64_3d_t *mach64_3d_init(mach64_t *mach64);
+void         mach64_3d_close(mach64_3d_t *ctx);
+int          mach64_3d_read(mach64_t *mach64, uint32_t addr, uint32_t *val);
+int          mach64_3d_write(mach64_t *mach64, uint32_t addr, uint32_t val, uint32_t type);
 
 #ifdef ENABLE_MACH64_LOG
 extern int mach64_do_log;
@@ -708,6 +692,37 @@ mach64_fifo_depth(const mach64_t *mach64)
         default:
             return 192;
     }
+}
+
+static inline uint32_t
+mach64_status_fifo_used(mach64_t *mach64)
+{
+    int      ridx = mach64->fifo_read_idx;
+    int      widx = mach64->fifo_write_idx;
+    uint32_t used = (uint32_t) (widx - ridx);
+
+    if (!used) {
+        mach64->stat_poll_busy = 0;
+        return 0;
+    }
+
+    if (!mach64->blitter_busy)
+        mach64_wake_fifo_thread(mach64);
+
+    /* A consecutive status read with no intervening FIFO write indicates
+       the guest is spinning on FIFO/GUI status; drain synchronously via
+       fifo_mutex instead of burning emulated cycles on host thread lag.
+       Single checks (e.g. WaitForFifo when room is free) keep async
+       CPU/GPU overlap. */
+    if (mach64->stat_poll_busy && (mach64->stat_poll_widx == widx)) {
+        mach64_wait_fifo_idle(mach64);
+        mach64->stat_poll_busy = 0;
+        return (uint32_t) (mach64->fifo_write_idx - mach64->fifo_read_idx);
+    }
+
+    mach64->stat_poll_widx = widx;
+    mach64->stat_poll_busy = 1;
+    return used;
 }
 
 /* MEM_BNDRY (MEM_CNTL 17:16): 0, 256K, 512K or 1M, enabled by

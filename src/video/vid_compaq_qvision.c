@@ -1,6 +1,17 @@
-/* SPDX-License-Identifier: GPL-2.0-only */
 /*
- * Compaq QVision 1024/E (CPQ3011) and 1024/I (CPQ3021), 1 MiB, single controller.
+ * 86Box    A hypervisor and IBM PC system emulator that specializes in
+ *          running old operating systems and software designed for IBM
+ *          PC systems and compatibles from 1981 through fairly recent
+ *          system designs based on the PCI bus.
+ *
+ *          This file is part of the 86Box distribution.
+ *
+ *          Compaq QVision 1024/E (CPQ3011) and 1024/I (CPQ3021) emulation.
+ *          1 MiB, single controller.
+ *
+ * Authors: BlueRain-debug.
+ *
+ *          Copyright 2026 BlueRain-debug.
  */
 #include <stdbool.h>
 #include <stdint.h>
@@ -112,7 +123,17 @@ qvision_render_4bpp(svga_t *svga)
 static void
 qvision_recalctimings(svga_t *svga)
 {
-    qvision_t *s = svga->priv;
+    qvision_t *s         = svga->priv;
+    unsigned   clock     = (svga->miscout >> 2) & 3;
+    float      frequency;
+
+    /* The packed pixel port uses the extended clock bank and MISC.4. */
+    if (qvision_packed(s))
+        clock |= 8 | ((svga->miscout >> 2) & 4);
+    frequency = svga->getclock ? svga->getclock(clock, svga->clock_gen) : 0.0;
+    if (frequency > 0.0)
+        svga->clock = (uint64_t) (cpuclock * (double) (1ULL << 32) / frequency);
+
     if (qvision_packed(s)) {
         svga->memaddr_latch |= (svga->gdcreg[0x42] & 0x0c) << 14;
         svga->rowoffset |= (svga->gdcreg[0x42] & 3) << 8;
@@ -910,6 +931,8 @@ qvision_init(const device_t *info)
     video_inform(VIDEO_FLAG_TYPE_SPECIAL, &timing);
     svga_init(info, &s->svga, s, 1U << 20, qvision_recalctimings, qvision_in, qvision_out, NULL, NULL);
     s->svga.ramdac            = device_add(&bt484_ramdac_device);
+    s->svga.clock_gen         = device_add(&icd2042_6_device);
+    s->svga.getclock          = icd2042_getclock;
     s->svga.dac_hwcursor_draw = bt48x_hwcursor_draw;
     s->svga.packed_chain4     = 1;
     mem_mapping_set_handler(&s->svga.mapping, qvision_mem_read, qvision_mem_readw, qvision_mem_readl,
