@@ -292,14 +292,31 @@ test_bank_and_reset(void *dev)
     CHECK(read_reg(dev, 0x17) == 0);
     CHECK(io_read(0xcc0, dev) == 0 && irq_mask == 0);
     CHECK(read_reg(dev, 0x33) == 0x0f); /* IRQ5, host ID7 */
+
+    /* Pulsing PC98_55_BUS_RESET must not leave a spurious reset IRQ or clobber own_id. */
+    write_reg(dev, 0x30, 0x06);
+    write_reg(dev, 0x30, 0x04);
+    CHECK(irq_mask == 0);
+    CHECK(io_read(0xcc0, dev) == 0);
+    CHECK(((pc98_55_t *) dev)->wd.own_id == 7);
+    scsi_devices[0][0].type = SCSI_FIXED_DISK;
+    write_reg(dev, 0x15, 0);
+    write_reg(dev, 0x18, 0x07);
+    CHECK(read_reg(dev, 0x17) == 0x11);
+    CHECK(read_reg(dev, 0x17) == 0x8a);
+    CHECK(irq_mask == 0);
+    write_reg(dev, 0x18, 0x04); /* DISCONNECT */
+    scsi_devices[0][0].type = SCSI_NONE;
 }
 static void
-test_bios_transfer(void *dev, int use_dma)
+test_bios_transfer(void *dev, int use_dma, int control_before_select)
 {
     const uint8_t inquiry[] = { 0x12, 0, 0, 0, sizeof(target_buffer), 0 };
     target_commands = target_completions = dma_position = 0;
     dma_accept                                          = use_dma;
     write_reg(dev, 0x30, 0x04);
+    if (use_dma && control_before_select)
+        write_reg(dev, 0x01, 0x88);
     write_reg(dev, 0x15, 2);
     write_reg(dev, 0x18, 0x07);
     CHECK(read_reg(dev, 0x17) == 0x11);
@@ -318,8 +335,11 @@ test_bios_transfer(void *dev, int use_dma)
     CHECK(read_reg(dev, 0x17) == 0x19);
     set_count(dev, sizeof(target_buffer));
     if (use_dma) {
-        write_reg(dev, 0x01, 0x88);
+        CHECK(io_read(0xcc4, dev) == 0);
+        if (!control_before_select)
+            write_reg(dev, 0x01, 0x88);
         io_write(0xcc4, 0x01, dev);
+        CHECK(io_read(0xcc4, dev) == 0);
     }
     const unsigned before_completion = irq_assertions;
     write_reg(dev, 0x18, 0x20);
@@ -353,6 +373,31 @@ test_bios_transfer(void *dev, int use_dma)
     CHECK(read_reg(dev, 0x17) == 0x85);
     CHECK(io_read(0xcc0, dev) == 0 && irq_mask == 0);
     CHECK(read_reg(dev, 0x13) == 0 && read_reg(dev, 0x14) == 0);
+}
+static void
+test_level2_select_transfer_dma(void *dev)
+{
+    const uint8_t inquiry[] = { 0x12, 0, 0, 0, sizeof(target_buffer), 0 };
+    target_commands = target_completions = dma_position = 0;
+    dma_accept                                          = 1;
+    memset(dma_memory, 0, sizeof(dma_memory));
+    write_reg(dev, 0x30, 0x04);
+    write_reg(dev, 0x01, 0x88);
+    io_write(0xcc0, 0x03, dev);
+    for (unsigned n = 0; n < sizeof(inquiry); n++)
+        io_write(0xcc2, inquiry[n], dev);
+    write_reg(dev, 0x15, 2);
+    set_count(dev, sizeof(target_buffer));
+    io_write(0xcc4, 0x01, dev);
+    write_reg(dev, 0x18, 0x09); /* WD_CMD_SELECT_TRANSFER */
+    CHECK(dma_position == sizeof(target_buffer));
+    CHECK(!memcmp(dma_memory, target_buffer, sizeof(target_buffer)));
+    CHECK(irq_mask == (1u << 5));
+    CHECK(io_read(0xcc0, dev) == 0x80);
+    CHECK(read_reg(dev, 0x17) == 0x16);
+    CHECK(read_reg(dev, 0x0f) == 0);
+    CHECK(io_read(0xcc0, dev) == 0 && irq_mask == 0);
+    io_write(0xcc4, 0x02, dev);
 }
 static void
 test_irq_jumper_readback(void)
@@ -403,9 +448,13 @@ main(void)
     CHECK(dev != NULL);
     if (dev) {
         test_bank_and_reset(dev);
-        test_bios_transfer(dev, 0);
+        test_bios_transfer(dev, 0, 0);
         scsi_pc9801_55_device.reset(dev);
-        test_bios_transfer(dev, 1);
+        test_bios_transfer(dev, 1, 0);
+        scsi_pc9801_55_device.reset(dev);
+        test_bios_transfer(dev, 1, 1);
+        scsi_pc9801_55_device.reset(dev);
+        test_level2_select_transfer_dma(dev);
         close_adapter(dev);
     }
     test_irq_jumper_readback();

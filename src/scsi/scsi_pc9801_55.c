@@ -236,7 +236,7 @@ pc98_55_in(uint16_t port, void *priv)
             return 0xff;
 
         case 4:
-            return dev->board_dma_status;
+            return (uint8_t) (dev->dma_channel & 0x03);
 
         default:
             return 0xff;
@@ -267,9 +267,8 @@ pc98_55_out(uint16_t port, uint8_t value, void *priv)
                     mem_mapping_set_exec(&dev->bios->mapping,
                                          dev->bios->rom + ((value & PC98_55_ROM_BANK) ? PC98_55_ROM_WINDOW_SIZE : 0));
                 if ((value & PC98_55_BUS_RESET) && !(previous & PC98_55_BUS_RESET)) {
-                    for (uint8_t id = 0; id < SCSI_ID_MAX; id++)
-                        scsi_device_reset(&scsi_devices[dev->wd.bus][id]);
-                    wd33c93_reset(&dev->wd);
+                    pc98_55_reset_wd_idle(dev, 1);
+                    dev->board_addr = PC98_55_REG_MEMORY_BANK;
                 }
                 return;
             }

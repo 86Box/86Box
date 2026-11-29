@@ -202,7 +202,8 @@ static void wd33c93_run(wd33c93_t *wd, uint8_t cc);
 static int
 wd33c93_use_dma(const wd33c93_t *wd)
 {
-    if ((wd->regs[WD_COMMAND] & WD_CMD_SBT) || (wd->tx_mode == WD_TX_PIO))
+    if ((wd->regs[WD_COMMAND] & WD_CMD_SBT) ||
+        !(wd->regs[WD_CONTROL] & WD_CONTROL_DM))
         return 0;
     if (wd->dma_enabled && !wd->dma_enabled(wd->priv))
         return 0;
@@ -520,6 +521,9 @@ wd33c93_dma_in(wd33c93_t *wd)
     uint32_t start = wd->xfer_count;
     int      bus   = wd->scsibus.bus_out;
 
+    if (!wd33c93_use_dma(wd) || (wd->dma_write == NULL))
+        return;
+
     while ((wd->state == WD_STATE_TRANSFER) && (wd->level2 || (wd->xfer_count > 0))) {
         bus = wd33c93_wait_req(wd, 16);
 
@@ -744,7 +748,7 @@ wd33c93_run(wd33c93_t *wd, uint8_t cc)
 
     switch (bus & SCSI_PHASE_MESSAGE_IN) {
         case SCSI_PHASE_DATA_IN:
-            if (wd->tx_mode == WD_TX_PIO) {
+            if (!(wd->regs[WD_CONTROL] & WD_CONTROL_DM)) {
                 wd33c93_pause(wd, bus);
             } else {
                 /* The host programs the DMA channel after this command
@@ -752,15 +756,19 @@ wd33c93_run(wd33c93_t *wd, uint8_t cc)
                    only set the phase up here. */
                 wd->state = WD_STATE_TRANSFER;
                 wd33c93_set_tx(wd, DMA_IN_TX_BUS);
+                if (wd->dma_enabled && wd->dma_enabled(wd->priv))
+                    wd33c93_dma_in(wd);
             }
             break;
 
         case SCSI_PHASE_DATA_OUT:
-            if (wd->tx_mode == WD_TX_PIO) {
+            if (!(wd->regs[WD_CONTROL] & WD_CONTROL_DM)) {
                 wd33c93_pause(wd, bus);
             } else {
                 wd->state = WD_STATE_TRANSFER;
                 wd33c93_set_tx(wd, DMA_OUT_TX_BUS);
+                if (wd->dma_enabled && wd->dma_enabled(wd->priv))
+                    wd33c93_dma_out(wd);
             }
             break;
 
