@@ -183,6 +183,9 @@ typedef struct gus_t {
 
     int32_t out_l;
     int32_t out_r;
+    int32_t prev_l;      /* the GF1 sample before out_l/out_r */
+    int32_t prev_r;
+    double  resamp_pos;  /* position between prev and out, in GF1 samples */
 
     int16_t buffer[2][SOUNDBUFLEN];
     int     pos;
@@ -2299,22 +2302,50 @@ gus_poll_timer_2(void *priv)
     gus_update_int_status(gus);
 }
 
+/* The models that run fixed-rate filters stay at the host rate. */
+static int
+gus_follows_rate(const gus_t *gus)
+{
+    return ((gus->type <= GUS_CLASSIC_37) && !gus->daughter) || (gus->type == GUS_EXTREME)
+           || (gus->type == GUS_VIPERMAX);
+}
+
 static void
 gus_update(gus_t *gus)
 {
+    /* The GF1 rate follows the voice count, but the host stream stays at a fixed
+       rate: resample linearly instead of reopening the backend stream, which drops
+       audio. The position runs off the output rate, so a late GF1 sample only holds. */
+    const int    follow = gus_follows_rate(gus);
+    const double step   = follow ? (((double) TIMER_USEC * 1000000.0) / (double) gus->samp_latch)
+                                   / (double) sound_source_get_rate(gus->src_snd) : 0.0;
+
     for (; gus->pos < SOUND_CLOCK(gus->clock, sound_pos_global); gus->pos++) {
-        if (gus->out_l < -32768)
+        double l = gus->out_l;
+        double r = gus->out_r;
+
+        if (follow) {
+            const double t = (gus->resamp_pos < 1.0) ? gus->resamp_pos : 1.0;
+
+            l = gus->prev_l + (l - gus->prev_l) * t;
+            r = gus->prev_r + (r - gus->prev_r) * t;
+            gus->resamp_pos += step;
+            if (gus->resamp_pos > 2.0)
+                gus->resamp_pos = 2.0;
+        }
+
+        if (l < -32768.0)
             gus->buffer[0][gus->pos] = -32768;
-        else if (gus->out_l > 32767)
+        else if (l > 32767.0)
             gus->buffer[0][gus->pos] = 32767;
         else
-            gus->buffer[0][gus->pos] = gus->out_l;
-        if (gus->out_r < -32768)
+            gus->buffer[0][gus->pos] = (int16_t) l;
+        if (r < -32768.0)
             gus->buffer[1][gus->pos] = -32768;
-        else if (gus->out_r > 32767)
+        else if (r > 32767.0)
             gus->buffer[1][gus->pos] = 32767;
         else
-            gus->buffer[1][gus->pos] = gus->out_r;
+            gus->buffer[1][gus->pos] = (int16_t) r;
     }
 }
 
@@ -2354,10 +2385,12 @@ gus_poll_wave(void *priv)
     } else
         timer_advance_u64(&gus->samp_timer, gus->samp_latch);
 
-    /* Let the host source run at the GF1 rate the guest programmed. The
-       models that mix in a codec or run fixed-rate filters stay at the host rate. */
-    if (((gus->type <= GUS_CLASSIC_37) && !gus->daughter) || (gus->type == GUS_EXTREME))
-        sound_source_set_rate(gus->src_snd, ((double) TIMER_USEC * 1000000.0) / (double) gus->samp_latch);
+    gus->prev_l = gus->out_l;
+    gus->prev_r = gus->out_r;
+    if (gus->resamp_pos >= 1.0)
+        gus->resamp_pos -= 1.0;
+    else
+        gus->resamp_pos = 0.0;
 
     gus->out_l = gus->out_r = 0;
 
