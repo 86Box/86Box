@@ -89,6 +89,7 @@ video_cards[] = {
     { .device = &mda_device,                                    .flags = VIDEO_FLAG_TYPE_MDA       },
     { .device = &pgc_device,                                    .flags = VIDEO_FLAG_TYPE_NONE      },
     { .device = &vga_device,                                    .flags = VIDEO_FLAG_TYPE_NONE      },
+    { .device = &gb1024_device,                                 .flags = VIDEO_FLAG_TYPE_NONE      },
     { .device = &im1024_device,                                 .flags = VIDEO_FLAG_TYPE_NONE      },
     { .device = &iskra_ega_device,                              .flags = VIDEO_FLAG_TYPE_NONE      },
     { .device = &jega_device,                                   .flags = VIDEO_FLAG_TYPE_NONE      },

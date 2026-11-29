@@ -528,6 +528,7 @@ extern const device_t genius_device;
 extern const device_t hercules_device;
 extern const device_t herculesplus_device;
 extern const device_t incolor_device;
+extern const device_t gb1024_device;
 
 /* Headland GC-2xx/HT-2xx */
 extern const device_t g2_gc205_device;
