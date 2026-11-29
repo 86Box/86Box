@@ -186,6 +186,10 @@ add_library(vid OBJECT
     # Weitek
     vid_p9100.c
 
+    # Texas Instruments TMS34010 (TIGA)
+    vid_tms34010.c
+    vid_tms34010_ops.c
+
     # SiS
     vid_sis6306.c
 

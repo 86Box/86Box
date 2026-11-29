@@ -138,5 +138,18 @@ if(BUILD_TESTING)
     endif()
     add_test(NAME Voodoo.LodLog2 COMMAND voodoo_lod_log2_tests)
 
+    # TMS34010 core: known-answer rows, coverage gate, and a boot test that
+    # runs when TMS34010_TIGAGM names a TIGA graphics manager file.
+    add_executable(tms34010_tests
+        vid_tms34010_test.c
+        ../../src/video/vid_tms34010.c
+        ../../src/video/vid_tms34010_ops.c
+    )
+    target_include_directories(tms34010_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    add_test(NAME TMS34010 COMMAND tms34010_tests)
+
     add_subdirectory(rage128)
 endif()
