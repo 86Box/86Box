@@ -55,7 +55,6 @@ static int was_reset = 0;
 static const VIDEO_CARD
 video_cards[] = {
   // clang-format off
-  // TO CONTRIBUTORS: New device additions should be sorted alphabetically.
     { .device = &device_none,                                   .flags = VIDEO_FLAG_TYPE_NONE      },
     { .device = &device_internal,                               .flags = VIDEO_FLAG_TYPE_NONE      },
     { .device = &device_external,                               .flags = VIDEO_FLAG_TYPE_SEC       },
