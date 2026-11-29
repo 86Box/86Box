@@ -876,6 +876,7 @@ svga_recalctimings(svga_t *svga)
 
     svga->clock = (svga->vidclock) ? VGACONST2 : VGACONST1;
     svga->doubling_disabled = disable_doubling;
+    svga->doubling_swapped  = 0;
 
     svga->lowres = !!(svga->attrregs[0x10] & 0x40);
 
@@ -1455,6 +1456,7 @@ svga_recalctimings(svga_t *svga)
         /* The lowres renderers emit each pixel twice, so the horizontal geometry is halved. */
         if (highres != NULL) {
             svga->render = highres;
+            svga->doubling_swapped = 1;
             svga->hdisp >>= 1;
             svga->x_add >>= 1;
             svga->left_overscan >>= 1;
@@ -1587,7 +1589,7 @@ svga_latch_panning(svga_t *svga)
             svga->scrollcache = (svga->scrollcache & 0x06) >> 1;
         }
 
-        if ((svga->seqregs[1] & 8) || (svga->render == svga_render_8bpp_lowres))
+        if (!svga->doubling_swapped && ((svga->seqregs[1] & 8) || (svga->render == svga_render_8bpp_lowres)))
             svga->scrollcache <<= 1;
 
         svga->x_add = svga->left_overscan - svga->scrollcache;
@@ -1747,7 +1749,7 @@ svga_poll(void *priv)
                     svga->scrollcache = (svga->scrollcache & 0x06) >> 1;
                 }
 
-                if ((svga->seqregs[1] & 8) || (svga->render == svga_render_8bpp_lowres))
+                if (!svga->doubling_swapped && ((svga->seqregs[1] & 8) || (svga->render == svga_render_8bpp_lowres)))
                     svga->scrollcache <<= 1;
 
                 svga->x_add = svga->left_overscan - svga->scrollcache;
