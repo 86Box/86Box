@@ -67,8 +67,9 @@ extern void ui_progress_wait(const char *message, int total,
 extern void  ui_emu_status(int speed_percent);
 
 /* ui_notify() events; posted from any thread, handled on the UI thread. */
-#define UI_NOTIFY_RUN_STATE 1 /* see runctl.h */
-#define UI_NOTIFY_SPEED     2 /* runctl_speed() has a new value */
+#define UI_NOTIFY_RUN_STATE  1 /* see runctl.h */
+#define UI_NOTIFY_SPEED      2 /* runctl_speed() has a new value */
+#define UI_NOTIFY_INDICATORS 3 /* an indicator's empty or write protect state changed; see indicator.h */
 extern void  ui_notify(int what);
 extern void  ui_hard_reset_completed(void);
 extern void  ui_init_monitor(int monitor_index);

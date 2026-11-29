@@ -124,7 +124,7 @@ MediaHistoryManager::maxDevicesSupported(ui::MediaType type)
         case ui::MediaType::Cassette:
             return 1;
         case ui::MediaType::Cartridge:
-            return 2;
+            return CART_NUM;
         case ui::MediaType::Tape:
             return TAPE_NUM;
         case ui::MediaType::Md:

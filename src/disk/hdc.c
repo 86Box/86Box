@@ -58,6 +58,7 @@ static const struct {
     int             bus;
 } controllers[] = {
     // clang-format off
+    // TO CONTRIBUTORS: New device additions should be sorted alphabetically.
     { &device_none                          },
     { &device_internal                      },
     /* ISA */

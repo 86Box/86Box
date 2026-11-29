@@ -115,32 +115,32 @@ static mouse_t mouse_devices[] = {
 #ifdef USE_GENIBUS
     { &mouse_genibus_device            },
 #endif
-
     { &mouse_mssystems_device          },
     { &mouse_mssystems_bus_device      },
     { &mouse_msserial_device           },
     { &mouse_msserial_ballpoint_device },
     { &mouse_ltserial_device           },
     { &mouse_ps2_device                },
-    { &mouse_usb_device                },
 #ifdef USE_STANDALONE_QUICKPORT
     { &mouse_upc_standalone_device     },
 #endif
+    { &mouse_usb_device                },
     { NULL                             }
     // clang-format on
 };
 
+    // TO CONTRIBUTORS: New device additions should be sorted alphabetically.
 static mouse_t tablet_devices[] = {
     { &mouse_none_device                },
     { &tablet_internal_device           },
-    { &mouse_wacom_tablet_device        },
-    { &mouse_wacom_artpad_tablet_device },
     { &mouse_mtouch_device              },
-    { &mouse_ibm7690_touch_device        },
     { &mouse_cga_lightpen_device        },
-    { &mouse_pxl_380_device             },
-    { &tablet_usb_device                },
     { &mouse_elo_device                 },
+    { &mouse_ibm7690_touch_device       },
+    { &mouse_pxl_380_device             },
+    { &mouse_wacom_artpad_tablet_device },
+    { &mouse_wacom_tablet_device        },
+    { &tablet_usb_device                },
     { NULL                              }
 };
 

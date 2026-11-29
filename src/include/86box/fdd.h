@@ -155,6 +155,7 @@ typedef struct fdd_ctrl_t {
     int         (*is_interface_gated)(void *priv);
     void        (*seek_complete_interrupt)(void *priv, int drive);
     void        (*diskchange_interrupt)(void *priv, int drive);
+    void        (*media_removed)(void *priv, int drive);
 
     /* ---- Flux side ------------------------------------------------ */
     int         (*get_bit_rate)(void *priv);

@@ -89,6 +89,7 @@ exercise(const char *filename, int turbo, unsigned last, int blank)
     d88_load(&drives[0], (char *) filename);
     CHECK(drives[0].local != NULL && drives[0].writeprot);
     drives[0].empty = 0;
+    select_bank(&b, 1);
     fdc_out(0x94, 0, &b);
     for (unsigned i = 0; i < 1000000 && !fdd_is_ready(&drives[0]); i++)
         if (!tick(&b))

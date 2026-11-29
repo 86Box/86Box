@@ -44,7 +44,7 @@ extern "C" {
 #include <86box/usb.h>
 #include <86box/pcmcia.h>
 #include <86box/ui.h>
-#include <86box/machine_status.h>
+#include <86box/indicator.h>
 #include <86box/config.h>
 #include <86box/board_led.h>
 #include <86box/runctl.h>
@@ -538,7 +538,7 @@ struct MachineStatus::States {
             usb->setPixmapIfChanged(set.normal);
     }
 
-    std::array<StateEmpty, 2>                  cartridge;
+    std::array<StateEmpty, CART_NUM>           cartridge;
     StateEmptyActive                           cassette;
     std::array<StateEmptyActive, FDD_NUM>      fdd;
     std::array<StateEmptyActive, CDROM_NUM>    cdrom;
@@ -803,37 +803,35 @@ MachineStatus::refreshEmptyIcons()
     if (!sbar_initialized)
         return;
 
-    for (size_t i = 0; i < FDD_NUM; ++i) {
-        d->fdd[i].setEmpty(machine_status.fdd[i].empty);
-        d->fdd[i].setWriteProtected(machine_status.fdd[i].write_prot);
-    }
-    for (size_t i = 0; i < CDROM_NUM; ++i)
-        d->cdrom[i].setEmpty(machine_status.cdrom[i].empty);
-    for (size_t i = 0; i < RDISK_NUM; i++) {
-        d->rdisk[i].setEmpty(machine_status.rdisk[i].empty);
-        d->rdisk[i].setWriteProtected(machine_status.rdisk[i].write_prot);
-    }
-    for (size_t i = 0; i < MO_NUM; i++) {
-        d->mo[i].setEmpty(machine_status.mo[i].empty);
-        d->mo[i].setWriteProtected(machine_status.mo[i].write_prot);
-    }
-    for (size_t i = 0; i < TAPE_NUM; i++) {
-        d->tape[i].setEmpty(machine_status.tape[i].empty);
-        d->tape[i].setWriteProtected(machine_status.tape[i].write_prot);
-    }
-    for (size_t i = 0; i < MD_NUM; i++) {
-        d->md[i].setEmpty(machine_status.md[i].empty);
-        d->md[i].setWriteProtected(machine_status.md[i].write_prot);
-    }
+    const auto showEmpty = [](auto &icon, indicator_kind_t kind, int i) {
+        icon.setEmpty(indicator_get(kind, i) & IND_EMPTY);
+    };
+    const auto showEmptyWp = [](auto &icon, indicator_kind_t kind, int i) {
+        const uint32_t f = indicator_get(kind, i);
+        icon.setEmpty(f & IND_EMPTY);
+        icon.setWriteProtected(f & IND_WRITE_PROTECT);
+    };
 
-    d->cassette.setEmpty(machine_status.cassette.empty);
-    d->cassette.setWriteProtected(machine_status.cassette.write_prot);
+    for (size_t i = 0; i < FDD_NUM; ++i)
+        showEmptyWp(d->fdd[i], IND_FLOPPY, i);
+    for (size_t i = 0; i < CDROM_NUM; ++i)
+        showEmpty(d->cdrom[i], IND_CDROM, i);
+    for (size_t i = 0; i < RDISK_NUM; i++)
+        showEmptyWp(d->rdisk[i], IND_RDISK, i);
+    for (size_t i = 0; i < MO_NUM; i++)
+        showEmptyWp(d->mo[i], IND_MO, i);
+    for (size_t i = 0; i < TAPE_NUM; i++)
+        showEmptyWp(d->tape[i], IND_TAPE, i);
+    for (size_t i = 0; i < MD_NUM; i++)
+        showEmptyWp(d->md[i], IND_MD, i);
+
+    showEmptyWp(d->cassette, IND_CASSETTE, 0);
 
     for (size_t i = 0; i < NET_CONF_MAX; i++)
-        d->net[i].setEmpty(machine_status.net[i].empty);
+        showEmpty(d->net[i], IND_NETWORK, i);
 
-    for (int i = 0; i < 2; ++i)
-        d->cartridge[i].setEmpty(machine_status.cartridge[i].empty);
+    for (int i = 0; i < CART_NUM; ++i)
+        showEmpty(d->cartridge[i], IND_CARTRIDGE, i);
 }
 
 void
@@ -904,74 +902,36 @@ MachineStatus::refreshIcons()
     if (!update_icons)
         return;
 
-    if (cassette_enable) {
-        d->cassette.setWriteActive(machine_status.cassette.write_active);
-        d->cassette.setActive(machine_status.cassette.active);
-    }
+    /* Shows an icon's read and write access. Latched kinds are cleared once
+       shown, so a short burst stays visible for a whole tick. */
+    const auto showActivity = [](auto &icon, indicator_kind_t kind, int i, bool latched) {
+        const uint32_t f = latched ? indicator_take(kind, i, IND_ACCESS) : indicator_get(kind, i);
+        icon.setActive(f & IND_READ);
+        icon.setWriteActive(f & IND_WRITE);
+    };
 
-    for (size_t i = 0; i < FDD_NUM; ++i) {
-        d->fdd[i].setActive(machine_status.fdd[i].active);
-        d->fdd[i].setWriteActive(machine_status.fdd[i].write_active);
-    }
+    if (cassette_enable)
+        showActivity(d->cassette, IND_CASSETTE, 0, false);
+
+    for (size_t i = 0; i < FDD_NUM; ++i)
+        showActivity(d->fdd[i], IND_FLOPPY, i, false);
     for (size_t i = 0; i < CDROM_NUM; ++i) {
-        d->cdrom[i].setActive(machine_status.cdrom[i].active);
-        d->cdrom[i].setWriteActive(machine_status.cdrom[i].write_active);
+        showActivity(d->cdrom[i], IND_CDROM, i, true);
         d->cdrom[i].setPlay(cdrom_is_playing(i));
         d->cdrom[i].setPause(cdrom_is_paused(i));
-        if (machine_status.cdrom[i].active) {
-            ui_sb_update_icon(SB_CDROM | i, 0);
-        }
-        if (machine_status.cdrom[i].write_active) {
-            ui_sb_update_icon_write(SB_CDROM | i, 0);
-        }
     }
-    for (size_t i = 0; i < RDISK_NUM; i++) {
-        d->rdisk[i].setActive(machine_status.rdisk[i].active);
-        d->rdisk[i].setWriteActive(machine_status.rdisk[i].write_active);
-        if (machine_status.rdisk[i].active)
-            ui_sb_update_icon(SB_RDISK | i, 0);
-        if (machine_status.rdisk[i].write_active)
-            ui_sb_update_icon_write(SB_RDISK | i, 0);
-    }
-    for (size_t i = 0; i < MO_NUM; i++) {
-        d->mo[i].setActive(machine_status.mo[i].active);
-        d->mo[i].setWriteActive(machine_status.mo[i].write_active);
-        if (machine_status.mo[i].active)
-            ui_sb_update_icon(SB_MO | i, 0);
-        if (machine_status.mo[i].write_active)
-            ui_sb_update_icon_write(SB_MO | i, 0);
-    }
-    for (size_t i = 0; i < TAPE_NUM; i++) {
-        d->tape[i].setActive(machine_status.tape[i].active);
-        d->tape[i].setWriteActive(machine_status.tape[i].write_active);
-        if (machine_status.tape[i].active)
-            ui_sb_update_icon(SB_TAPE | i, 0);
-        if (machine_status.tape[i].write_active)
-            ui_sb_update_icon_write(SB_TAPE | i, 0);
-    }
-    for (size_t i = 0; i < MD_NUM; i++) {
-        d->md[i].setActive(machine_status.md[i].active);
-        d->md[i].setWriteActive(machine_status.md[i].write_active);
-        if (machine_status.md[i].active)
-            ui_sb_update_icon(SB_MD | i, 0);
-        if (machine_status.md[i].write_active)
-            ui_sb_update_icon_write(SB_MD | i, 0);
-    }
-
-    for (size_t i = 0; i < HDD_BUS_MAX; i++) {
-        d->hdds[i].setActive(machine_status.hdd[i].active);
-        d->hdds[i].setWriteActive(machine_status.hdd[i].write_active);
-        const int tag = SB_HDD | i;
-        if (machine_status.hdd[i].active)
-            ui_sb_update_icon(tag, 0);
-        if (machine_status.hdd[i].write_active)
-            ui_sb_update_icon_write(tag, 0);
-    }
-
-    for (size_t i = 0; i < NET_CONF_MAX; i++) {
-        d->net[i].setActive(machine_status.net[i].active);
-        d->net[i].setWriteActive(machine_status.net[i].write_active);
-    }
+    for (size_t i = 0; i < RDISK_NUM; i++)
+        showActivity(d->rdisk[i], IND_RDISK, i, true);
+    for (size_t i = 0; i < MO_NUM; i++)
+        showActivity(d->mo[i], IND_MO, i, true);
+    for (size_t i = 0; i < TAPE_NUM; i++)
+        showActivity(d->tape[i], IND_TAPE, i, true);
+    for (size_t i = 0; i < MD_NUM; i++)
+        showActivity(d->md[i], IND_MD, i, true);
+    for (size_t i = 0; i < HDD_BUS_MAX; i++)
+        showActivity(d->hdds[i], IND_HDD, i, true);
+    for (size_t i = 0; i < NET_CONF_MAX; i++)
+        showActivity(d->net[i], IND_NETWORK, i, false);
 }
 
 void
@@ -1027,7 +987,7 @@ MachineStatus::refresh(QStatusBar *sbar)
     int c_scsi  = hdd_count(HDD_BUS_SCSI);
 
     sbar->removeWidget(d->cassette.label.get());
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < CART_NUM; ++i) {
         sbar->removeWidget(d->cartridge[i].label.get());
     }
     for (size_t i = 0; i < FDD_NUM; ++i) {
@@ -1087,7 +1047,7 @@ MachineStatus::refresh(QStatusBar *sbar)
     }
 
     if (machine_has_cartridge(machine)) {
-        for (int i = 0; i < 2; ++i) {
+        for (int i = 0; i < CART_NUM; ++i) {
             d->cartridge[i].label = std::make_unique<ClickableLabel>();
             d->cartridge[i].setEmpty(QString(cart_fns[i]).isEmpty());
             d->cartridge[i].refresh();

@@ -19,10 +19,11 @@
 extern "C" {
 #endif
 
+#define CART_NUM              2
 #define CART_IMAGE_HISTORY    10
 
-extern char cart_fns[2][MAX_IMAGE_PATH_LEN];
-extern char *cart_image_history[2][CART_IMAGE_HISTORY];
+extern char cart_fns[CART_NUM][MAX_IMAGE_PATH_LEN];
+extern char *cart_image_history[CART_NUM][CART_IMAGE_HISTORY];
 
 extern void cart_load(int drive, char *fn);
 extern void cart_close(int drive);

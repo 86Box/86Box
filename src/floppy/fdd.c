@@ -1040,10 +1040,22 @@ fdd_close(void *priv)
         return;
     }
 
-    d86f_stop(drv); /* Call this first of all to make sure the 86F poll is back to idle state. */
+    const int pc98 = drv->ctrl && drv->ctrl->is_pc98 && drv->ctrl->is_pc98(drv->ctrl_priv);
+    /* A standalone mechanical seek can finish without a disk. A deferred
+     * media command must stop before its image is closed. */
+    const int keep_seek = pc98 && drv->seek_in_progress && !drv->pending.pending;
+    if (pc98 && !keep_seek) {
+        timer_disable(&drv->seek_timer);
+        memset(&drv->pending, 0, sizeof(drv->pending));
+    }
+    if (!keep_seek)
+        drv->seek_in_progress = 0;
+
+    d86f_stop(drv);
+    if (pc98 && !drv->empty && drv->ctrl->media_removed)
+        drv->ctrl->media_removed(drv->ctrl_priv, drv->id & 3);
 
     fdd_format_clear(drv);
-    drv->seek_in_progress = 0;
 
     if (drv->folder_image) {
         img_close(drv);
