@@ -1826,7 +1826,8 @@ scsi_disk_hard_reset(void)
 
             valid = 1;
 
-            hdd_preset_apply(c);
+            const char *ctrl_name = scsi_bus_get_controller_internal_name(scsi_bus);
+            hdd_preset_apply_for_scsi_controller(c, ctrl_name);
 
             if (hdd[c].priv == NULL) {
                 hdd[c].priv  = (scsi_disk_t *) calloc(1, sizeof(scsi_disk_t));

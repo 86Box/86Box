@@ -43,6 +43,7 @@ private:
     Ui::SettingsHarddisks *ui;
     void                   enableCurrentlySelectedChannel();
     void                   populateAudioProfiles();
+    void                   repopulateSpeeds(int bus, int channel, uint32_t preferredSpeed, bool updateSelectedRow);
     void                   addRow(QAbstractItemModel *model, void *priv);
     void                   addDriveFromDialog(Ui::SettingsHarddisks *ui, const HarddiskDialog &dlg);
 

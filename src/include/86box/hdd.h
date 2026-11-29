@@ -353,6 +353,12 @@ extern const char *hdd_preset_get_internal_name(int preset);
 extern int         hdd_preset_is_generic(int preset);
 extern uint32_t    hdd_preset_get_rpm(int preset);
 extern int         hdd_preset_get_from_internal_name(char *s);
+extern int         hdd_preset_is_nec_scsi1(int preset);
+extern int         hdd_preset_default_nec_scsi1(void);
+extern int         hdd_scsi_controller_requires_nec_scsi1(const char *controller_internal_name);
+extern int         hdd_preset_allowed_for_scsi_controller(int preset, const char *controller_internal_name);
+extern int         hdd_preset_resolve_for_scsi_controller(int preset, const char *controller_internal_name);
 extern void        hdd_preset_apply(int hdd_id);
+extern void        hdd_preset_apply_for_scsi_controller(int hdd_id, const char *controller_internal_name);
 
 #endif /*EMU_HDD_H*/

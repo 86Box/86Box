@@ -34,6 +34,7 @@ extern "C" {
 #include <QFileDialog>
 #include <QProgressDialog>
 #include <QPushButton>
+#include <QSignalBlocker>
 #include <QStringBuilder>
 #include <QStringList>
 
@@ -581,40 +582,66 @@ HarddiskDialog::on_comboBoxBus_currentIndexChanged(int index)
     ui->lineEditHeads->setValidator(new QIntValidator(1, max_heads, this));
     ui->lineEditSectors->setValidator(new QIntValidator(1, max_sectors, this));
 
-    Harddrives::populateBusChannels(ui->comboBoxChannel->model(), ui->comboBoxBus->currentData().toInt(), Harddrives::busTrackClass, Harddrives::LptBridgesHdd);
-    Harddrives::populateSpeeds(ui->comboBoxSpeed->model(), scSpeed, ui->comboBoxBus->currentData().toInt());
+    {
+        const QSignalBlocker blocker(ui->comboBoxChannel);
+        Harddrives::populateBusChannels(ui->comboBoxChannel->model(), ui->comboBoxBus->currentData().toInt(), Harddrives::busTrackClass, Harddrives::LptBridgesHdd);
 
-    switch (ui->comboBoxBus->currentData().toInt()) {
-        case HDD_BUS_MFM:
-            chanIdx = (Harddrives::busTrackClass->next_free_mfm_channel());
-            break;
-        case HDD_BUS_SASI:
-            chanIdx = (Harddrives::busTrackClass->next_free_sasi_channel());
-            break;
-        case HDD_BUS_XTA:
-            chanIdx = (Harddrives::busTrackClass->next_free_xta_channel());
-            break;
-        case HDD_BUS_ESDI:
-            chanIdx = (Harddrives::busTrackClass->next_free_esdi_channel());
-            break;
-        case HDD_BUS_ATAPI:
-        case HDD_BUS_IDE:
-            chanIdx = (Harddrives::busTrackClass->next_free_ide_channel());
-            break;
-        case HDD_BUS_SCSI:
-            chanIdx = (Harddrives::busTrackClass->next_free_scsi_id());
-            break;
-        case HDD_BUS_LPT:
-            /* The port's first entry: the OnSpec 90c26. */
-            chanIdx = (Harddrives::busTrackClass->next_free_lpt_port());
-            if (chanIdx != 0xFF)
-                chanIdx *= HDD_LPT_BRIDGES;
-            break;
+        switch (ui->comboBoxBus->currentData().toInt()) {
+            case HDD_BUS_MFM:
+                chanIdx = (Harddrives::busTrackClass->next_free_mfm_channel());
+                break;
+            case HDD_BUS_SASI:
+                chanIdx = (Harddrives::busTrackClass->next_free_sasi_channel());
+                break;
+            case HDD_BUS_XTA:
+                chanIdx = (Harddrives::busTrackClass->next_free_xta_channel());
+                break;
+            case HDD_BUS_ESDI:
+                chanIdx = (Harddrives::busTrackClass->next_free_esdi_channel());
+                break;
+            case HDD_BUS_ATAPI:
+            case HDD_BUS_IDE:
+                chanIdx = (Harddrives::busTrackClass->next_free_ide_channel());
+                break;
+            case HDD_BUS_SCSI:
+                chanIdx = (Harddrives::busTrackClass->next_free_scsi_id());
+                break;
+            case HDD_BUS_LPT:
+                /* The port's first entry: the OnSpec 90c26. */
+                chanIdx = (Harddrives::busTrackClass->next_free_lpt_port());
+                if (chanIdx != 0xFF)
+                    chanIdx *= HDD_LPT_BRIDGES;
+                break;
+        }
+
+        if (chanIdx == 0xFF)
+            chanIdx = 0;
+        ui->comboBoxChannel->setCurrentIndex(chanIdx);
     }
 
-    if (chanIdx == 0xFF)
-        chanIdx = 0;
-    ui->comboBoxChannel->setCurrentIndex(chanIdx);
+    refreshSpeeds();
+}
+
+void
+HarddiskDialog::refreshSpeeds()
+{
+    const uint32_t prevSpeed = ui->comboBoxSpeed->currentData(Qt::UserRole).toUInt();
+    const int      curChan   = (ui->comboBoxChannel->currentIndex() >= 0) ? static_cast<int>(channel()) : -1;
+
+    Harddrives::populateSpeeds(ui->comboBoxSpeed->model(), scSpeed, bus(), curChan);
+
+    auto *model = ui->comboBoxSpeed->model();
+    auto  match = model->match(model->index(0, 0), Qt::UserRole, prevSpeed);
+    ui->comboBoxSpeed->setCurrentIndex(match.isEmpty() ? 0 : match.first().row());
+}
+
+void
+HarddiskDialog::on_comboBoxChannel_currentIndexChanged(int index)
+{
+    if (index < 0)
+        return;
+
+    refreshSpeeds();
 }
 
 void

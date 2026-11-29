@@ -1,7 +1,23 @@
 /* Exercise the real adapter's registered I/O and ROM handlers without
  * redistributing firmware. Synthetic banks have distinct executable bytes. */
 #include "../../src/scsi/scsi_pc9801_55.c"
+#include <86box/hdd.h>
 #include <86box/hdc_ide.h>
+
+double         cpuclock        = 1000000.0;
+uint64_t       tsc             = 0;
+const device_t lpt_on26_device = { 0 };
+const device_t lpt_epat_device = { 0 };
+const device_t lpt_epia_device = { 0 };
+const device_t lpt_bpck_device = { 0 };
+const device_t lpt_frpw_device = { 0 };
+const device_t lpt_friq_device = { 0 };
+void
+hdd_audio_seek(hard_disk_t *hd, uint32_t new_cylinder)
+{
+    (void) hd;
+    (void) new_cylinder;
+}
 
 static unsigned checks, failures, irq_mask, target_commands, target_completions;
 static unsigned irq_assertions, dma_accept, dma_position, dma_drq;
@@ -429,6 +445,81 @@ test_irq_jumper_readback(void)
     configured_irq          = 5;
     configured_id           = 7;
 }
+static void
+test_nec_scsi1_presets_and_restrictions(void)
+{
+    static const char *const nec_models[] = {
+        "D3835", "D3841", "D3855", "D3856", "D3861", "D3872",
+        "D3881", "D5852", "D5862", "D5882", "D5892"
+    };
+    const int total     = hdd_preset_get_num();
+    int       nec_count = 0;
+
+    for (int i = 0; i < total; i++) {
+        if (hdd_preset_is_nec_scsi1(i))
+            nec_count++;
+    }
+    CHECK(nec_count == (int) (sizeof(nec_models) / sizeof(nec_models[0])));
+
+    const int def_nec = hdd_preset_default_nec_scsi1();
+    CHECK(hdd_preset_is_nec_scsi1(def_nec));
+    CHECK(!strcmp(hdd_preset_get_internal_name(def_nec), "D3835"));
+
+    for (size_t i = 0; i < sizeof(nec_models) / sizeof(nec_models[0]); i++) {
+        char name_buf[16];
+        snprintf(name_buf, sizeof(name_buf), "%s", nec_models[i]);
+        const int idx = hdd_preset_get_from_internal_name(name_buf);
+        CHECK(idx > 0);
+        CHECK(hdd_preset_is_nec_scsi1(idx));
+        CHECK(strstr(hdd_preset_getname(idx), "RPM)") != NULL);
+        CHECK(hdd_preset_allowed_for_scsi_controller(idx, scsi_pc9801_55_device.internal_name));
+        CHECK(hdd_preset_resolve_for_scsi_controller(idx, scsi_pc9801_55_device.internal_name) == idx);
+    }
+
+    const int ibm_scsi2 = hdd_preset_get_from_internal_name((char *) "DPES30540");
+    CHECK(ibm_scsi2 > 0);
+    CHECK(!hdd_preset_is_nec_scsi1(ibm_scsi2));
+    CHECK(hdd_preset_allowed_for_scsi_controller(0, scsi_pc9801_55_device.internal_name));
+    CHECK(hdd_preset_resolve_for_scsi_controller(0, scsi_pc9801_55_device.internal_name) == 0);
+    CHECK(!hdd_preset_allowed_for_scsi_controller(ibm_scsi2, scsi_pc9801_55_device.internal_name));
+    CHECK(hdd_preset_resolve_for_scsi_controller(ibm_scsi2, scsi_pc9801_55_device.internal_name) == def_nec);
+
+    CHECK(hdd_preset_allowed_for_scsi_controller(0, NULL));
+    CHECK(hdd_preset_allowed_for_scsi_controller(ibm_scsi2, "aha154xa"));
+    CHECK(hdd_preset_resolve_for_scsi_controller(0, "aha154xa") == 0);
+    CHECK(hdd_preset_resolve_for_scsi_controller(ibm_scsi2, "aha154xa") == ibm_scsi2);
+
+    hdd_init();
+    hdd[0].tracks       = 306;
+    hdd[0].hpc          = 4;
+    hdd[0].spt          = 17;
+    hdd[0].speed_preset = 0;
+    strcpy(hdd[0].custom_vendor, "OTHER");
+    hdd_preset_apply_for_scsi_controller(0, scsi_pc9801_55_device.internal_name);
+    CHECK(hdd[0].speed_preset == 0);
+    CHECK(hdd[0].vendor != NULL && !strcmp(hdd[0].vendor, "NEC"));
+
+    hdd_init();
+    hdd[0].tracks       = 306;
+    hdd[0].hpc          = 4;
+    hdd[0].spt          = 17;
+    hdd[0].speed_preset = (uint32_t) ibm_scsi2;
+    hdd_preset_apply_for_scsi_controller(0, scsi_pc9801_55_device.internal_name);
+    CHECK(hdd[0].speed_preset == (uint32_t) def_nec);
+    CHECK(hdd[0].vendor != NULL && !strcmp(hdd[0].vendor, "NEC"));
+    CHECK(hdd[0].model != NULL && !strcmp(hdd[0].model, "D3835"));
+
+    hdd_init();
+    const int d5892     = hdd_preset_get_from_internal_name((char *) "D5892");
+    hdd[0].tracks       = 306;
+    hdd[0].hpc          = 4;
+    hdd[0].spt          = 17;
+    hdd[0].speed_preset = (uint32_t) d5892;
+    hdd_preset_apply(0);
+    CHECK(hdd[0].vendor != NULL && !strcmp(hdd[0].vendor, "NEC"));
+    CHECK(hdd[0].model != NULL && !strcmp(hdd[0].model, "D5892"));
+    CHECK(hdd[0].num_zones >= 1);
+}
 int
 main(void)
 {
@@ -468,6 +559,7 @@ main(void)
     CHECK(dev != NULL); /* saved missing 55L selection falls back to 55U */
     if (dev)
         close_adapter(dev);
+    test_nec_scsi1_presets_and_restrictions();
     printf("PC-9801-55: %u checks, %u failures\n", checks, failures);
     return failures ? 1 : 0;
 }
