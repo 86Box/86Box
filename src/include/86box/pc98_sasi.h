@@ -117,11 +117,12 @@ typedef struct pc98_sasi_lines_t {
 #define PC98_SASI_CHECK 0x02u
 
 /* Sense keys as the PC-9801-27 BIOS interprets them. */
-#define PC98_SASI_SENSE_NONE       0x00u
-#define PC98_SASI_SENSE_NO_INDEX   0x01u
-#define PC98_SASI_SENSE_SEEK_FAIL  0x02u
-#define PC98_SASI_SENSE_NOT_READY  0x04u
-#define PC98_SASI_SENSE_BAD_TRACK  0x19u
+#define PC98_SASI_SENSE_NONE          0x00u
+#define PC98_SASI_SENSE_NO_INDEX      0x01u
+#define PC98_SASI_SENSE_SEEK_FAIL     0x02u
+#define PC98_SASI_SENSE_NOT_READY     0x04u
+#define PC98_SASI_SENSE_WRITE_PROTECT 0x17u
+#define PC98_SASI_SENSE_BAD_TRACK     0x19u
 #define PC98_SASI_SENSE_DIRECT_ALT 0x1cu
 #define PC98_SASI_SENSE_ALT_USED   0x1du
 #define PC98_SASI_SENSE_ALT_BROKEN 0x1eu
@@ -148,6 +149,8 @@ typedef struct pc98_sasi_ops_t {
                         uint32_t count, const uint8_t *buf);
     /* Total capacity in 256-byte SASI blocks; 0 if absent. */
     uint32_t (*capacity)(void *priv, unsigned unit);
+    /* Optional write-protect query; NULL means writable. */
+    int (*is_read_only)(void *priv, unsigned unit);
     /* INT3 output.  The board asserts it in status phase when CTL_IEN is set. */
     void (*set_irq)(void *priv, int level);
     /*
@@ -195,6 +198,7 @@ typedef struct pc98_sasi_t {
     uint8_t  max_ecc_burst;
     uint8_t  last_ecc_burst;
     uint8_t  assign_params[PC98_SASI_MAX_UNITS][10];
+    uint32_t assign_blocks[PC98_SASI_MAX_UNITS];
 
     /* Bad/alternate-track ID-field state.  These flags survive a controller
      * reset, like the information written into real on-disk ID fields.  The
@@ -234,9 +238,10 @@ typedef struct pc98_sasi_t {
 typedef struct pc98_sasi_geometry_t {
     uint16_t user_cylinders;  /* usable area                               */
     uint16_t total_cylinders; /* including the alternate-track area        */
-    uint8_t  heads;
-    uint8_t  sectors;      /* 256-byte format sectors/track             */
-    uint32_t total_blocks; /* total_cylinders * heads * sectors         */
+    uint8_t  heads;           /* physical heads programmed in C2h          */
+    uint8_t  sectors;         /* 256-byte format sectors/track             */
+    uint32_t total_blocks;    /* total_cylinders * heads * sectors         */
+    uint8_t  bios_heads;      /* INT 1Bh CHS head count ([es:bx+0x18])     */
 } pc98_sasi_geometry_t;
 
 #define PC98_SASI_DIP_COUNT        8u
@@ -254,6 +259,8 @@ extern const pc98_sasi_geometry_t pc98_sasi_geometry[PC98_SASI_DIP_COUNT];
 /* Largest *valid connected* DIP entry whose usable LBA range the image can
  * back, or -1 if the image is smaller than the 5 MB setting. */
 int      pc98_sasi_dip_for_blocks(uint32_t blocks); /* legacy 256-byte helper */
+int      pc98_sasi_dip_for_geometry(uint32_t cylinders, uint32_t heads,
+                                    uint32_t spt, uint32_t blocks);
 uint32_t pc98_sasi_dip_capacity(unsigned dip);      /* legacy 256-byte helper */
 int      pc98_sasi_dip_for_media(uint32_t blocks, unsigned sector_size);
 uint32_t pc98_sasi_dip_capacity_for_sector(unsigned dip, unsigned sector_size);

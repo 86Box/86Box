@@ -226,7 +226,7 @@ plan_import(import_source_t *src, import_plan_t *plan, char *error, size_t error
     if (!plan->count || active != 1)
         return fail(error, error_size, "Automatic import requires exactly one active MS-DOS partition.");
 
-    const unsigned dips[] = { 0, 1, 4, 6 };
+    const unsigned dips[] = { 0, 1, 2, 3, 5, 6 };
     for (unsigned i = 0; i < sizeof(dips) / sizeof(dips[0]); i++) {
         const pc98_sasi_geometry_t *g              = &pc98_sasi_geometry[dips[i]];
         const uint32_t              cylinder_bytes = g->heads * 33u * 256u;
@@ -455,10 +455,14 @@ pc98_sasi_prepare_image(const char *path, char *out_path, size_t out_size,
     if (opened <= 0)
         return opened;
 
-    const uint32_t blocks       = source_sasi_blocks(&src);
-    const int      dip          = pc98_sasi_dip_for_blocks(blocks);
-    const unsigned native_heads = dip >= 0 ? pc98_sasi_geometry[dip].heads : 4u;
-    if (src.info.sector_size == 256u && src.info.spt == 33u && src.info.heads == native_heads) {
+    const uint32_t blocks    = source_sasi_blocks(&src);
+    const int      dip       = src.info.sector_size == 256u
+              ? pc98_sasi_dip_for_geometry(src.info.cylinders, src.info.heads, src.info.spt, blocks)
+              : pc98_sasi_dip_for_blocks(blocks);
+    const int      native_ok = dip >= 0
+             ? (src.info.heads == pc98_sasi_geometry[dip].heads || src.info.heads == pc98_sasi_geometry[dip].bios_heads)
+             : (src.info.heads == 4u || src.info.heads == 6u || src.info.heads == 8u);
+    if (src.info.sector_size == 256u && src.info.spt == 33u && native_ok) {
         close_import_source(&src);
         return 0;
     }
@@ -468,9 +472,12 @@ pc98_sasi_prepare_image(const char *path, char *out_path, size_t out_size,
      * table at physical sector 1 must instead be relocated by import. */
     uint8_t table[256];
     int     native_table = 0, physical_table = 0;
-    if (read_at(&src, 256, table, sizeof(table)))
-        for (unsigned i = 0; i < 8; i++)
-            native_table |= active_entry(table + i * 32);
+    if (read_at(&src, 256, table, sizeof(table))) {
+        for (unsigned i = 0; i < 8; i++) {
+            const uint8_t *e = table + i * 32u;
+            native_table |= active_entry(e) || ((e[0] & 0x7fu) == 0x21u && (e[1] & 0x7fu) == 0x01u);
+        }
+    }
     if (read_at(&src, src.info.sector_size, table, sizeof(table)))
         for (unsigned i = 0; i < 8; i++)
             physical_table |= table[i * 32] != 0 || table[i * 32 + 1] != 0;

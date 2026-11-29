@@ -114,6 +114,16 @@ sasi_capacity_cb(void *priv, unsigned unit)
     return unit < PC98_SASI_MAX_UNITS ? dev->unit_capacity[unit] : 0u;
 }
 
+static int
+sasi_is_read_only_cb(void *priv, unsigned unit)
+{
+    pc98_sasi_dev_t *dev = (pc98_sasi_dev_t *) priv;
+    const int        id  = sasi_hdd_id(dev, unit);
+    if (id < 0)
+        return 0;
+    return hdd_image_is_read_only((uint8_t) id) || hdd[id].wp;
+}
+
 static void
 sasi_log_bytes(const char *tag, unsigned unit, uint32_t lba,
                uint32_t count, uint32_t file_off, const uint8_t *buf,
@@ -223,33 +233,10 @@ sasi_dma_write_cb(void *priv, const uint8_t *buf, uint32_t len)
 {
     pc98_sasi_dev_t *dev = (pc98_sasi_dev_t *) priv;
     uint32_t         i;
-    const uint32_t   start_ac               = dma[dev->dma_ch].ac;
-    const uint32_t   start_ab               = dma[dev->dma_ch].ab;
-    const uint8_t    saved_mode             = dma[dev->dma_ch].mode;
-    const int        board_drives_mem_write = ((saved_mode & 0x0cu) == 0x00u);
+    const uint32_t   start_ac = dma[dev->dma_ch].ac;
+    const uint32_t   start_ab = dma[dev->dma_ch].ab;
 
     sasi_log_dma_count(dev, len);
-
-    /*
-     * PC-9801-27 DMA is not wired like an IBM-PC peripheral.
-     *
-     * The original NEC board ROM at D8906h programs channel 0 with mode 40h
-     * for its normal SASI READ path (AH=08h), then enables the board and lets
-     * the C-BUS adapter supply the memory-write strobe while the uPD8237A
-     * supplies address/count/DACK.  On a bare 8237, transfer type 00b is
-     * VERIFY; 86Box therefore advances AC/CC but deliberately does not copy
-     * the byte.  The trace then says "moved=..." even though RAM still
-     * contains stale data.  That is exactly the corruption that lets IO.SYS
-     * start and later makes COMMAND.COM fail to load.
-     *
-     * Model the board-side strobe locally instead of changing generic 8237
-     * VERIFY semantics.  Temporarily select the ordinary I/O->memory cycle
-     * while this PC-9801-27 DATA IN callback services DACK, then restore the
-     * guest-programmed mode byte.  The ROM's alternate path already programs
-     * 44h, in which case this is a no-op.
-     */
-    if (board_drives_mem_write)
-        dma[dev->dma_ch].mode = (uint8_t) ((saved_mode & ~0x0cu) | 0x04u);
 
     dma_set_drq(dev->dma_ch, 1);
     for (i = 0; i < len; i++) {
@@ -262,13 +249,11 @@ sasi_dma_write_cb(void *priv, const uint8_t *buf, uint32_t len)
         }
     }
 
-    dma[dev->dma_ch].mode = saved_mode;
     dma_set_drq(dev->dma_ch, 0);
 
-    sasi_log("[PC98-SASI-DMA] ch=%d len=%u moved=%u mode=%02X%s ab=%08X "
+    sasi_log("[PC98-SASI-DMA] ch=%d len=%u moved=%u mode=%02X ab=%08X "
              "ac_start=%08X ac_end=%08X first=%02X %02X %02X %02X %02X %02X %02X %02X\n",
-             dev->dma_ch, (unsigned) len, (unsigned) i, saved_mode,
-             board_drives_mem_write ? " (PC-9801-27 ext-MW)" : "",
+             dev->dma_ch, (unsigned) len, (unsigned) i, dma[dev->dma_ch].mode,
              (unsigned) start_ab, (unsigned) start_ac,
              (unsigned) dma[dev->dma_ch].ac,
              len > 0u ? buf[0] : 0u, len > 1u ? buf[1] : 0u,
@@ -495,7 +480,9 @@ sasi_attach_drives(pc98_sasi_dev_t *dev)
                   hdd_image_is_read_only(id) ? ", read-only" : "");
         }
 
-        int       dip     = pc98_sasi_dip_for_blocks(logical_blocks);
+        int       dip     = (native && container_sector_size == 256u)
+            ? pc98_sasi_dip_for_geometry(image_cylinders, image_heads, image_spt, logical_blocks)
+            : pc98_sasi_dip_for_blocks(logical_blocks);
         const int profile = dev->unit_profile[u];
 
         if (profile == PC98_SASI_PROFILE_DISCONNECTED) {
@@ -506,7 +493,7 @@ sasi_attach_drives(pc98_sasi_dev_t *dev)
         }
 
         if (profile != PC98_SASI_PROFILE_AUTO) {
-            if (profile != 0 && profile != 1 && profile != 4 && profile != 6) {
+            if (profile < 0 || profile >= (int) PC98_SASI_DIP_DISCONNECTED) {
                 pclog("[PC98] SASI unit %u: invalid PC-9801-27 drive type %d; "
                       "using Automatic\n",
                       u, profile);
@@ -526,13 +513,14 @@ sasi_attach_drives(pc98_sasi_dev_t *dev)
 
         pc98_sasi_set_unit_dip(&dev->core, u, (unsigned) dip);
 
-        const uint32_t profile_capacity = pc98_sasi_dip_capacity((unsigned) dip);
-        dev->unit_backing_blocks[u]     = logical_blocks;
-        dev->unit_capacity[u]           = logical_blocks < profile_capacity
+        const uint32_t profile_capacity     = pc98_sasi_dip_capacity((unsigned) dip);
+        const uint32_t total_profile_blocks = pc98_sasi_geometry[dip].total_blocks;
+        dev->unit_backing_blocks[u]         = logical_blocks;
+        dev->unit_capacity[u]               = logical_blocks < total_profile_blocks
             ? logical_blocks
-            : profile_capacity;
+            : total_profile_blocks;
 
-        if (native && (image_heads != pc98_sasi_geometry[dip].heads || image_spt != pc98_sasi_geometry[dip].sectors || image_cylinders < pc98_sasi_geometry[dip].user_cylinders)) {
+        if (native && ((image_heads != pc98_sasi_geometry[dip].heads && image_heads != pc98_sasi_geometry[dip].bios_heads) || image_spt != pc98_sasi_geometry[dip].sectors || image_cylinders < pc98_sasi_geometry[dip].user_cylinders)) {
             pclog("[PC98] SASI unit %u: container geometry %u/%u/%u @ %u-byte "
                   "differs from drive profile %u/%u/%u @ 256-byte; exposing "
                   "the container through 256-byte SASI blocks\n",
@@ -594,6 +582,7 @@ pc98_sasi_dev_init(UNUSED(const device_t *info))
         .read_blocks  = sasi_read_cb,
         .write_blocks = sasi_write_cb,
         .capacity     = sasi_capacity_cb,
+        .is_read_only = sasi_is_read_only_cb,
         .set_irq      = sasi_irq_cb,
         .dma_write    = sasi_dma_write_cb,
         .dma_read     = sasi_dma_read_cb,
@@ -692,7 +681,10 @@ static const device_config_t pc98_sasi_config[] = {
             { .description = "Disconnected", .value = PC98_SASI_PROFILE_DISCONNECTED },
             { .description = "5 MB", .value = 0 },
             { .description = "10 MB", .value = 1 },
-            { .description = "20 MB", .value = 4 },
+            { .description = "15 MB", .value = 2 },
+            { .description = "20 MB (8-head)", .value = 3 },
+            { .description = "20 MB (4-head)", .value = 4 },
+            { .description = "30 MB", .value = 5 },
             { .description = "40 MB", .value = 6 },
             { .description = "" }
         },
@@ -711,7 +703,10 @@ static const device_config_t pc98_sasi_config[] = {
             { .description = "Disconnected", .value = PC98_SASI_PROFILE_DISCONNECTED },
             { .description = "5 MB", .value = 0 },
             { .description = "10 MB", .value = 1 },
-            { .description = "20 MB", .value = 4 },
+            { .description = "15 MB", .value = 2 },
+            { .description = "20 MB (8-head)", .value = 3 },
+            { .description = "20 MB (4-head)", .value = 4 },
+            { .description = "30 MB", .value = 5 },
             { .description = "40 MB", .value = 6 },
             { .description = "" }
         },

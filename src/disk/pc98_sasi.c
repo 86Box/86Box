@@ -41,28 +41,29 @@
  * spare area, so the old wrapper detached it before the ROM ever ran.
  */
 const pc98_sasi_geometry_t pc98_sasi_geometry[PC98_SASI_DIP_COUNT] = {
-    /* user, total, heads, sectors, blocks */
-    { 153, 340, 4, 33, 44880u  },
-    { 310, 340, 4, 33, 44880u  },
-    { 310, 340, 6, 33, 67320u  },
-    { 310, 340, 8, 33, 89760u  },
-    { 615, 664, 4, 33, 87648u  },
-    { 615, 664, 6, 33, 131472u },
-    { 615, 664, 8, 33, 175296u },
-    { 310, 332, 4, 33, 43824u  }
+    /* user, total, heads, sectors, blocks, bios_heads */
+    { 153, 340, 4, 33, 44880u,  4 },
+    { 310, 340, 4, 33, 44880u,  4 },
+    { 310, 340, 6, 33, 67320u,  6 },
+    { 310, 340, 8, 33, 89760u,  8 },
+    { 615, 664, 4, 33, 87648u,  8 },
+    { 615, 664, 6, 33, 131472u, 6 },
+    { 615, 664, 8, 33, 175296u, 8 },
+    { 310, 332, 4, 33, 43824u,  4 }
 };
 
 static int
 pc98_sasi_dip_is_connected(unsigned dip)
 {
     /*
-     * PC-9801-27 SW1 only wires these four capacity encodings:
-     *   0 = 5 MB, 1 = 10 MB, 4 = 20 MB, 6 = 40 MB.
-     * The other encodings route to the unconnected state.  The option ROM's
-     * pointer table nevertheless has eight entries, so they must not be
-     * inferred to be valid merely because data exists at those indices.
+     * In the PC-9801-27 option ROM (sasi.rom 0x0816..0x0827 and 0x0C7C),
+     * selector values 0..6 are all valid connected drive types:
+     *   0 = 5 MB (153x4x33), 1 = 10 MB (310x4x33), 2 = 15 MB (310x6x33),
+     *   3 = 20 MB 8-head (310x8x33), 4 = 20 MB 4-head / 8 BIOS heads (615x4x33),
+     *   5 = 30 MB (615x6x33), 6 = 40 MB (615x8x33).
+     * Only selector 7 (all switches OFF) means disconnected.
      */
-    return dip == 0u || dip == 1u || dip == 4u || dip == 6u;
+    return dip < PC98_SASI_DIP_DISCONNECTED;
 }
 
 uint32_t
@@ -123,6 +124,40 @@ pc98_sasi_dip_for_blocks(uint32_t blocks)
         }
     }
     return best;
+}
+
+int
+pc98_sasi_dip_for_geometry(uint32_t cylinders, uint32_t heads,
+                           uint32_t spt, uint32_t blocks)
+{
+    if (spt == PC98_SASI_TRACK_BLOCKS_256 && cylinders > 0u && heads > 0u) {
+        int      best            = -1;
+        int      best_exact_head = 0;
+        uint32_t best_size       = 0u;
+
+        for (unsigned i = 0; i < PC98_SASI_DIP_COUNT; i++) {
+            if (!pc98_sasi_dip_is_connected(i))
+                continue;
+            const pc98_sasi_geometry_t *g          = &pc98_sasi_geometry[i];
+            const int                   exact_head = (heads == g->heads);
+            if (!exact_head && heads != g->bios_heads)
+                continue;
+            if (cylinders < g->user_cylinders || cylinders > (uint32_t) g->total_cylinders + 1u)
+                continue;
+            const uint32_t cap = pc98_sasi_dip_capacity(i);
+            if (cap > blocks)
+                continue;
+            if (best < 0 || (exact_head && !best_exact_head) || (exact_head == best_exact_head && cap > best_size)) {
+                best            = (int) i;
+                best_exact_head = exact_head;
+                best_size       = cap;
+            }
+        }
+        if (best >= 0)
+            return best;
+    }
+
+    return pc98_sasi_dip_for_blocks(blocks);
 }
 
 static uint32_t
@@ -239,6 +274,7 @@ pc98_sasi_reset(pc98_sasi_t *s)
     s->max_ecc_burst          = 11u;
     s->last_ecc_burst         = 0u;
     memset(s->assign_params, 0, sizeof(s->assign_params));
+    memset(s->assign_blocks, 0, sizeof(s->assign_blocks));
     for (unsigned i = 0; i < PC98_SASI_MAX_UNITS; i++) {
         s->sense[i]       = PC98_SASI_SENSE_NONE;
         s->sense_valid[i] = 0u;
@@ -363,9 +399,28 @@ sasi_ok(pc98_sasi_t *s)
 }
 
 static int
+sasi_is_read_only(pc98_sasi_t *s, unsigned unit)
+{
+    if (unit >= PC98_SASI_MAX_UNITS || !s->ops.is_read_only)
+        return 0;
+    return s->ops.is_read_only(s->ops.priv, unit) != 0;
+}
+
+static uint32_t
+sasi_effective_capacity(pc98_sasi_t *s, unsigned unit)
+{
+    const uint32_t cap = sasi_capacity(s, unit);
+    if (!cap)
+        return 0u;
+    if (unit < PC98_SASI_MAX_UNITS && s->assign_blocks[unit] && s->assign_blocks[unit] < cap)
+        return s->assign_blocks[unit];
+    return cap;
+}
+
+static int
 sasi_validate_range(pc98_sasi_t *s, uint32_t lba, uint32_t count)
 {
-    const uint32_t cap = sasi_capacity(s, s->unit);
+    const uint32_t cap = sasi_effective_capacity(s, s->unit);
 
     if (!cap) {
         sasi_fail(s, PC98_SASI_SENSE_NOT_READY, lba, 1);
@@ -540,6 +595,11 @@ sasi_media_write(pc98_sasi_t *s, uint32_t lba, uint32_t count,
         *sense      = PC98_SASI_SENSE_NOT_READY;
         return 0;
     }
+    if (sasi_is_read_only(s, s->unit)) {
+        *failed_lba = lba;
+        *sense      = PC98_SASI_SENSE_WRITE_PROTECT;
+        return 0;
+    }
 
     for (uint32_t i = 0; i < count; i++) {
         uint32_t physical;
@@ -622,19 +682,49 @@ static void sasi_complete_dataout(pc98_sasi_t *s);
  * data phase falls back to the byte-at-a-time handshake the ROM implements.
  */
 static void
+sasi_run_dma_datain(pc98_sasi_t *s)
+{
+    if (s->phase != PC98_SASI_DATAIN || !s->ops.dma_write || !(s->ctrl & PC98_SASI_CTL_DMA))
+        return;
+    if (s->buf_pos >= s->buf_len)
+        return;
+
+    const uint32_t rem = s->buf_len - s->buf_pos;
+    uint32_t       moved = s->ops.dma_write(s->ops.priv, s->buf + s->buf_pos, rem);
+    if (moved > rem)
+        moved = rem;
+    s->buf_pos += moved;
+    if (s->buf_pos >= s->buf_len)
+        sasi_ok(s);
+    else if (moved > 0u)
+        sasi_raise_irq(s);
+}
+
+static void
+sasi_run_dma_dataout(pc98_sasi_t *s)
+{
+    if (s->phase != PC98_SASI_DATAOUT || !s->ops.dma_read || !(s->ctrl & PC98_SASI_CTL_DMA))
+        return;
+    if (s->buf_pos >= s->buf_len)
+        return;
+
+    const uint32_t rem = s->buf_len - s->buf_pos;
+    uint32_t       moved = s->ops.dma_read(s->ops.priv, s->buf + s->buf_pos, rem);
+    if (moved > rem)
+        moved = rem;
+    s->buf_pos += moved;
+    if (s->buf_pos >= s->buf_len)
+        sasi_complete_dataout(s);
+    else if (moved > 0u)
+        sasi_raise_irq(s);
+}
+
+static void
 sasi_begin_datain(pc98_sasi_t *s)
 {
     s->buf_pos = 0u;
     sasi_set_phase(s, PC98_SASI_DATAIN);
-
-    if (s->ops.dma_write && (s->ctrl & PC98_SASI_CTL_DMA)) {
-        uint32_t moved = s->ops.dma_write(s->ops.priv, s->buf, s->buf_len);
-        if (moved > s->buf_len)
-            moved = s->buf_len;
-        s->buf_pos = moved;
-        if (s->buf_pos >= s->buf_len)
-            sasi_ok(s);
-    }
+    sasi_run_dma_datain(s);
 }
 
 static void
@@ -651,15 +741,7 @@ sasi_begin_dataout(pc98_sasi_t *s, uint32_t len,
     s->buf_pos        = 0u;
     s->dataout_action = action;
     sasi_set_phase(s, PC98_SASI_DATAOUT);
-
-    if (s->ops.dma_read && (s->ctrl & PC98_SASI_CTL_DMA)) {
-        uint32_t moved = s->ops.dma_read(s->ops.priv, s->buf, len);
-        if (moved > len)
-            moved = len;
-        s->buf_pos = moved;
-        if (s->buf_pos >= len)
-            sasi_complete_dataout(s);
-    }
+    sasi_run_dma_dataout(s);
 }
 
 static void
@@ -718,6 +800,10 @@ sasi_complete_dataout(pc98_sasi_t *s)
                     sasi_fail(s, PC98_SASI_SENSE_NOT_READY, bad_start, 1);
                     break;
                 }
+                if (sasi_is_read_only(s, s->unit)) {
+                    sasi_fail(s, PC98_SASI_SENSE_WRITE_PROTECT, bad_start, 1);
+                    break;
+                }
                 if (bad_start >= cap || alt_start >= cap || bad_track >= PC98_SASI_MAX_TRACKS || alt_track >= PC98_SASI_MAX_TRACKS) {
                     sasi_fail(s, PC98_SASI_SENSE_BAD_LBA,
                               bad_start >= cap ? bad_start : alt_start, 1);
@@ -739,7 +825,8 @@ sasi_complete_dataout(pc98_sasi_t *s)
                 const uint32_t alt_n = sasi_track_length(s, alt_start, cap);
                 const uint32_t bad_n = sasi_track_length(s, bad_start, cap);
                 if (!sasi_format_raw_range(s, alt_start, alt_n, 0x6cu, &failed) || !sasi_format_raw_range(s, bad_start, bad_n, 0x6cu, &failed)) {
-                    sasi_fail(s, PC98_SASI_SENSE_NOT_READY, failed, 1);
+                    sasi_fail(s, sasi_is_read_only(s, s->unit) ? PC98_SASI_SENSE_WRITE_PROTECT : PC98_SASI_SENSE_NOT_READY,
+                              failed, 1);
                     break;
                 }
 
@@ -777,10 +864,20 @@ sasi_complete_dataout(pc98_sasi_t *s)
             }
 
         case PC98_SASI_DATAOUT_ASSIGN_DRIVE:
-            memcpy(s->assign_params[s->unit], s->buf,
-                   sizeof(s->assign_params[s->unit]));
-            sasi_ok(s);
-            break;
+            {
+                memcpy(s->assign_params[s->unit], s->buf,
+                       sizeof(s->assign_params[s->unit]));
+                const uint32_t assign_heads = (((uint32_t) s->buf[2] << 8) | (uint32_t) s->buf[3]) + 1u;
+                const uint32_t assign_cyls  = (((uint32_t) s->buf[4] << 8) | (uint32_t) s->buf[5]) + 1u;
+                if (assign_heads >= 1u && assign_heads <= 16u && assign_cyls >= 1u && assign_cyls <= 65536u) {
+                    const uint64_t blocks = (uint64_t) assign_cyls * (uint64_t) assign_heads * (uint64_t) PC98_SASI_TRACK_BLOCKS_256;
+                    s->assign_blocks[s->unit] = blocks <= 0xffffffffu ? (uint32_t) blocks : 0xffffffffu;
+                } else {
+                    s->assign_blocks[s->unit] = 0u;
+                }
+                sasi_ok(s);
+                break;
+            }
 
         case PC98_SASI_DATAOUT_NONE:
         default:
@@ -842,31 +939,37 @@ sasi_execute(pc98_sasi_t *s)
 
         case 0x04u:
             { /* FORMAT DRIVE */
-                const uint32_t start = sasi_track_start(s, lba);
+                const uint32_t start   = sasi_track_start(s, lba);
+                const uint32_t eff_cap = sasi_effective_capacity(s, s->unit);
                 uint32_t       failed;
 
-                if (!cap) {
+                if (!eff_cap) {
                     sasi_fail(s, PC98_SASI_SENSE_NOT_READY, start, 1);
                     break;
                 }
-                if (start >= cap) {
+                if (sasi_is_read_only(s, s->unit)) {
+                    sasi_fail(s, PC98_SASI_SENSE_WRITE_PROTECT, start, 1);
+                    break;
+                }
+                if (start >= eff_cap) {
                     sasi_fail(s, PC98_SASI_SENSE_BAD_LBA, start, 1);
                     break;
                 }
                 if (!sasi_validate_interleave(s))
                     break;
-                if (!sasi_format_raw_range(s, start, cap - start, 0x6cu, &failed)) {
-                    sasi_fail(s, PC98_SASI_SENSE_NOT_READY, failed, 1);
+                if (!sasi_format_raw_range(s, start, eff_cap - start, 0x6cu, &failed)) {
+                    sasi_fail(s, sasi_is_read_only(s, s->unit) ? PC98_SASI_SENSE_WRITE_PROTECT : PC98_SASI_SENSE_NOT_READY,
+                              failed, 1);
                     break;
                 }
 
                 const unsigned first_track = sasi_track_of(s, start);
-                const unsigned end_track   = sasi_track_of(s, cap - 1u);
+                const unsigned end_track   = sasi_track_of(s, eff_cap - 1u);
                 for (unsigned t = first_track;
                      t <= end_track && t < PC98_SASI_MAX_TRACKS; t++)
                     sasi_clear_track_metadata(s, t);
 
-                sasi_set_success_address(s, cap);
+                sasi_set_success_address(s, eff_cap);
                 sasi_ok(s);
                 break;
             }
@@ -904,26 +1007,32 @@ sasi_execute(pc98_sasi_t *s)
 
         case 0x06u:
             { /* FORMAT TRACK */
-                const uint32_t start = sasi_track_start(s, lba);
+                const uint32_t start   = sasi_track_start(s, lba);
+                const uint32_t eff_cap = sasi_effective_capacity(s, s->unit);
                 uint32_t       failed;
-                if (!cap) {
+                if (!eff_cap) {
                     sasi_fail(s, PC98_SASI_SENSE_NOT_READY, start, 1);
                     break;
                 }
-                if (start >= cap) {
+                if (sasi_is_read_only(s, s->unit)) {
+                    sasi_fail(s, PC98_SASI_SENSE_WRITE_PROTECT, start, 1);
+                    break;
+                }
+                if (start >= eff_cap) {
                     sasi_fail(s, PC98_SASI_SENSE_BAD_LBA, start, 1);
                     break;
                 }
                 if (!sasi_validate_interleave(s))
                     break;
-                const uint32_t n = sasi_track_length(s, start, cap);
+                const uint32_t n = sasi_track_length(s, start, eff_cap);
                 /* NEC's PC-98 "standard format" path depends on FORMAT TRACK
                  * (06h) leaving an E5h-filled data field.  FORMAT DRIVE (04h)
                  * retains the controller-family 6Ch default; only 06h gets this
                  * PC-98 compatibility behavior.  A control-bit-5 sector-buffer
                  * pattern still overrides the default in either case. */
                 if (!sasi_format_raw_range(s, start, n, 0xe5u, &failed)) {
-                    sasi_fail(s, PC98_SASI_SENSE_NOT_READY, failed, 1);
+                    sasi_fail(s, sasi_is_read_only(s, s->unit) ? PC98_SASI_SENSE_WRITE_PROTECT : PC98_SASI_SENSE_NOT_READY,
+                              failed, 1);
                     break;
                 }
                 sasi_clear_track_metadata(s, sasi_track_of(s, start));
@@ -934,12 +1043,17 @@ sasi_execute(pc98_sasi_t *s)
 
         case 0x07u:
             { /* FORMAT BAD TRACK */
-                const uint32_t start = sasi_track_start(s, lba);
-                if (!cap) {
+                const uint32_t start   = sasi_track_start(s, lba);
+                const uint32_t eff_cap = sasi_effective_capacity(s, s->unit);
+                if (!eff_cap) {
                     sasi_fail(s, PC98_SASI_SENSE_NOT_READY, start, 1);
                     break;
                 }
-                if (start >= cap) {
+                if (sasi_is_read_only(s, s->unit)) {
+                    sasi_fail(s, PC98_SASI_SENSE_WRITE_PROTECT, start, 1);
+                    break;
+                }
+                if (start >= eff_cap) {
                     sasi_fail(s, PC98_SASI_SENSE_BAD_LBA, start, 1);
                     break;
                 }
@@ -951,7 +1065,7 @@ sasi_execute(pc98_sasi_t *s)
                     s->alt_track[s->unit][track]   = 0u;
                 }
                 /* FORMAT BAD TRACK writes ID fields only; preserve data bytes. */
-                sasi_set_success_address(s, start + sasi_track_length(s, start, cap));
+                sasi_set_success_address(s, start + sasi_track_length(s, start, eff_cap));
                 sasi_ok(s);
                 break;
             }
@@ -993,6 +1107,10 @@ sasi_execute(pc98_sasi_t *s)
         case 0x0au: /* WRITE */
             if (!sasi_validate_range(s, lba, count))
                 break;
+            if (sasi_is_read_only(s, s->unit)) {
+                sasi_fail(s, PC98_SASI_SENSE_WRITE_PROTECT, lba, 1);
+                break;
+            }
             s->xfer_lba    = lba;
             s->xfer_blocks = count;
             s->status      = sasi_completion_status(s, 0);
@@ -1002,11 +1120,18 @@ sasi_execute(pc98_sasi_t *s)
 
         case 0x0bu:
             { /* SEEK */
-                uint32_t physical;
-                uint8_t  sense;
-                if (!sasi_validate_range(s, lba, 1u))
+                uint32_t       physical;
+                uint8_t        sense;
+                const uint32_t seek_limit = s->assign_blocks[s->unit] ? s->assign_blocks[s->unit] : cap;
+                if (!cap) {
+                    sasi_fail(s, PC98_SASI_SENSE_NOT_READY, lba, 1);
                     break;
-                if (!sasi_translate_lba(s, lba, &physical, &sense)) {
+                }
+                if (lba >= seek_limit) {
+                    sasi_fail(s, PC98_SASI_SENSE_BAD_LBA, lba, 1);
+                    break;
+                }
+                if (lba < cap && !sasi_translate_lba(s, lba, &physical, &sense)) {
                     sasi_fail(s, sense, lba, 1);
                     break;
                 }
@@ -1028,11 +1153,15 @@ sasi_execute(pc98_sasi_t *s)
             break;
 
         case 0x0eu: /* FORMAT ALTERNATE TRACK - Rev E/S1410A */
-            if (!cap) {
+            if (!sasi_effective_capacity(s, s->unit)) {
                 sasi_fail(s, PC98_SASI_SENSE_NOT_READY, lba, 1);
                 break;
             }
-            if (sasi_track_start(s, lba) >= cap) {
+            if (sasi_is_read_only(s, s->unit)) {
+                sasi_fail(s, PC98_SASI_SENSE_WRITE_PROTECT, lba, 1);
+                break;
+            }
+            if (sasi_track_start(s, lba) >= sasi_effective_capacity(s, s->unit)) {
                 sasi_fail(s, PC98_SASI_SENSE_BAD_LBA, lba, 1);
                 break;
             }
@@ -1122,6 +1251,10 @@ sasi_execute(pc98_sasi_t *s)
         case 0xe6u: /* WRITE LONG */
             if (!sasi_validate_range(s, lba, count))
                 break;
+            if (sasi_is_read_only(s, s->unit)) {
+                sasi_fail(s, PC98_SASI_SENSE_WRITE_PROTECT, lba, 1);
+                break;
+            }
             s->xfer_lba    = lba;
             s->xfer_blocks = count;
             s->status      = sasi_completion_status(s, 0);
@@ -1218,20 +1351,22 @@ pc98_sasi_ctrl_out(pc98_sasi_t *s, uint8_t val)
 
     /*
      * Rising SEL selects the SASI controller target.  The PC-9801-27 ROM
-     * always writes 01h here: both physical drive connectors are LUNs 0/1
-     * behind target ID 0, selected later by CDB byte 1 bits 7:5.  Treating
-     * bit 1 as a second target makes the topology disagree with the ROM.
+     * always writes 01h here (bit 0 = target 0; initiator ID bit 7 may also
+     * be present on some SASI drivers): both physical drive connectors are
+     * LUNs 0/1 behind target ID 0, selected later by CDB byte 1 bits 7:5.
      *
      * The controller target itself responds even if no media is attached;
      * media absence is reported by commands such as TEST UNIT READY.
      */
     if ((val & PC98_SASI_CTL_SEL) && !(prev & PC98_SASI_CTL_SEL)) {
-        if (s->sel_id == 0x01u) {
-            s->unit    = 0u;
-            s->cdb_pos = 0u;
-            sasi_set_phase(s, PC98_SASI_SELECT);
-        } else {
-            sasi_set_phase(s, PC98_SASI_BUSFREE);
+        if (s->phase == PC98_SASI_BUSFREE) {
+            if ((s->sel_id & 0x7fu) == 0x01u) {
+                s->unit    = 0u;
+                s->cdb_pos = 0u;
+                sasi_set_phase(s, PC98_SASI_SELECT);
+            } else {
+                sasi_set_phase(s, PC98_SASI_BUSFREE);
+            }
         }
         return;
     }
@@ -1244,6 +1379,18 @@ pc98_sasi_ctrl_out(pc98_sasi_t *s, uint8_t val)
         sasi_set_phase(s, PC98_SASI_COMMAND);
         s->cdb_pos = 0u;
         return;
+    }
+
+    /*
+     * Rising DMA enable while already in a data phase (for example when a
+     * guest sends the CDB with CTL=0xC0 and enables DMA afterward with
+     * CTL=0xC3) starts or resumes the DMA transfer.
+     */
+    if ((val & PC98_SASI_CTL_DMA) && !(prev & PC98_SASI_CTL_DMA)) {
+        if (s->phase == PC98_SASI_DATAIN)
+            sasi_run_dma_datain(s);
+        else if (s->phase == PC98_SASI_DATAOUT)
+            sasi_run_dma_dataout(s);
     }
 }
 
@@ -1258,6 +1405,8 @@ pc98_sasi_data_in(pc98_sasi_t *s)
 
     switch (s->phase) {
         case PC98_SASI_DATAIN:
+            if (s->int_pending)
+                sasi_clear_irq(s);
             if (s->buf_pos < s->buf_len) {
                 v = s->buf[s->buf_pos++];
                 if (s->buf_pos >= s->buf_len)
@@ -1321,6 +1470,8 @@ pc98_sasi_data_out(pc98_sasi_t *s, uint8_t val)
             break;
 
         case PC98_SASI_DATAOUT:
+            if (s->int_pending)
+                sasi_clear_irq(s);
             if (s->buf_pos < s->buf_len) {
                 s->buf[s->buf_pos++] = val;
                 if (s->buf_pos >= s->buf_len)
