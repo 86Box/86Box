@@ -1,6 +1,7 @@
 /* Exercise production PC-98 mouse/PPI/PIC and printer with host services mocked. */
 #include "../../src/machine/m_pc98.c"
 #include "../../src/pic.c"
+#include "../pc98_pic_stubs.h"
 
 static unsigned checks, failures;
 #define CHECK(expr)                                                    \

@@ -3,6 +3,7 @@
 #include "../../src/video/vid_pc98_86box.c"
 #include <86box/pit.h>
 #include "../../src/pic.c"
+#include "../pc98_pic_stubs.h"
 
 static unsigned checks, failures;
 #define CHECK(expr)                                                    \
@@ -15,12 +16,6 @@ static unsigned checks, failures;
     } while (0)
 uint64_t        tsc, TIMER_USEC = 1ULL << 32, timer_target;
 int             is286, is386, cpu_16bitbus = 1;
-int             acpi_sleeping;
-uint32_t        cpu_fast_off_flags;
-cpu_events_t    cpu_events;
-void cpu_fast_off_advance(void) {}
-void acpi_irq_resume(UNUSED(uint16_t lines), UNUSED(uint16_t unmasked)) {}
-void ioapic_legacy_irq(UNUSED(uint16_t mask), UNUSED(int level), UNUSED(int set)) {}
 static unsigned vram_stall_clocks;
 void
 cpu_bus_stall(int clocks)
