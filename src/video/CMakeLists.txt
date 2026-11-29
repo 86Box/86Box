@@ -191,6 +191,10 @@ add_library(vid OBJECT
     # S3 Graphics
     vid_s3.c 
     vid_s3_virge.c
+    vid_s3_savage.c
+    vid_s3_savage_engine.c
+    vid_s3_savage_3d.c
+    vid_s3_savage_legacy.c
 
     # Weitek
     vid_p9100.c

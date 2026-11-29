@@ -41,8 +41,8 @@
 #include <86box/vid_pc98.h>
 #include <86box/pc98_ppi8255.h>
 #include <86box/pc98_i8251.h>
+#include <86box/pc98_log.h>
 #include <86box/pc98_mouse.h>
-#include <86box/pc98_sasi.h>
 #include <86box/plat.h>
 #include <86box/plat_unused.h>
 
@@ -174,7 +174,7 @@ enum {
  * 86Box's log collapses consecutive identical entries, so emitting one pclog
  * per byte turns every dump into "00 *** 15 repeats ***" and has to be
  * reassembled by hand.  Format the whole line first. */
-#ifndef RELEASE_BUILD
+#if PC98_LOG_ENABLED
 static void
 pc98_hexdump(const char *tag, uint32_t addr, unsigned count)
 {
@@ -227,10 +227,10 @@ pc98_find_walk_descriptors(void)
         pclog("[PC98] no walk descriptor pair found in conventional RAM\n");
 }
 
-#endif
-
+static unsigned pc98_fdc_logged              = 0;
 static unsigned pc98_dma_logged              = 0;
 static int      pc98_firmware_memsize_logged = 0;
+#endif
 
 static void
 pc98_configure_ram_map(void)
@@ -241,6 +241,7 @@ pc98_configure_ram_map(void)
      * 32-bit address bus can place this backing above 16 MiB. */
     mem_remap_top_extended(384);
 
+#if PC98_LOG_ENABLED
     const unsigned ext_kb = (mem_size > 640) ? (unsigned) (mem_size - 640) : 0u;
     if (ext_kb)
         pclog("[PC98] RAM map: configured %dKB total; "
@@ -251,6 +252,7 @@ pc98_configure_ram_map(void)
         pclog("[PC98] RAM map: 640KB conventional only, no extended RAM "
               "(configured %dKB)\n",
               mem_size);
+#endif
 }
 
 typedef struct pc98_mb_t {
@@ -291,14 +293,15 @@ typedef struct pc98_mb_t {
     uint8_t  fdc_route_lock;
     uint8_t  fdc_route_lock_bank; /* 0=640KB/CAh, 1=1MB/92h */
     uint8_t  dmae_640;
+#if PC98_LOG_ENABLED
     uint8_t  fdc_xfer_ch;
     uint8_t  fdc_xfer_pending;
     uint32_t fdc_xfer_addr;
+#endif
     /* The VM/VX exposes one physical uPD765 through two I/O identities, but
      * the two identities terminate on different PIC inputs.  SEEK/RECALIBRATE
      * completions therefore have to remember which bank issued them; a single
-     * shared queue/timer lets a later CAh command steal a 92h completion and is
-     * exactly what deadlocked the PC-9801-27 SASI ROM at BIOS work byte 055Eh.
+     * shared queue/timer lets a later CAh command steal a 92h completion.
      *
      * Index 0 = 640KB (C8h/CAh/CCh, IRQ10)
      * Index 1 = 1MB   (90h/92h/94h, IRQ11) */
@@ -332,8 +335,10 @@ typedef struct pc98_mb_t {
     uint8_t    fdc_cmd;
     uint8_t    trace_cmd[10];
     uint8_t    trace_cmd_n;
+#if PC98_LOG_ENABLED
     uint8_t    trace_res[8];
     uint8_t    trace_res_n;
+#endif
     uint8_t    fdc_3mode_dev_sel;
     uint8_t    fdc_3mode_144[2];
     uint8_t    dsw3;
@@ -1210,15 +1215,17 @@ dma_page_out(uint16_t port, uint8_t val, void *priv)
          * 8237/page-latch address.  Otherwise the first byte after each page
          * programming operation can escape to xxBxxxxx before the generic DMA
          * core applies dma_mask while advancing AC. */
+#if PC98_LOG_ENABLED
         if (pc98_dma_logged < 200u)
             pclog("[PC98] DMA page write: channel %u <- %02X (effective=%02X, %s)\n",
                   ch, val, (unsigned) ((page_addr >> 16) & 0xffu),
                   (d->dma_access_ctrl & 0x04u) ? "20-bit" : "24-bit");
+#endif
         dma[ch].page = dma[ch].page_l = val;
         dma[ch].ab                    = (dma[ch].ab & 0x0000ffffu) | page_addr;
         dma[ch].ac                    = (dma[ch].ac & 0x0000ffffu) | page_addr;
     } else if (off == 4) {
-        pclog("[PC98] DMA port 29h write: %02X (ch %u mode %u)\n", val, val & 3u, (val >> 2) & 3u);
+        pc98_log("[PC98] DMA port 29h write: %02X (ch %u mode %u)\n", val, val & 3u, (val >> 2) & 3u);
         d->dma_autoinc_latch    = val & 0x0fu;
         d->dma_autoinc[val & 3] = (val >> 2) & 3;
         dma_set_pc98_autoinc((uint8_t) (val & 3u), (uint8_t) ((val >> 2) & 3u));
@@ -1265,9 +1272,11 @@ dma_access_ctrl_out(uint16_t port, uint8_t val, void *priv)
     for (unsigned ch = 0; ch < 4; ch++)
         pc98_dma_reapply_page(d, ch);
 
+#if PC98_LOG_ENABLED
     if (pc98_dma_logged < 200u)
         pclog("[PC98] DMA access 439h <- %02X (A23-A20 %s)\n", val,
               (val & 0x04u) ? "masked" : "enabled");
+#endif
 }
 
 /* PC-9801VM/VX uses one uPD765 through two legacy I/O identities.  BEh
@@ -1343,8 +1352,6 @@ pc98_fdc_cmd_has_drivesel(uint8_t cmd)
             return 0;
     }
 }
-
-static unsigned pc98_fdc_logged;
 
 /* PC-9801VM/VX normal-mode floppy routing, from NEC/ASCII PC-9800
  * hardware documentation: the 1 MB interface uses slave IR3 (IRQ 11 in
@@ -1457,10 +1464,12 @@ pc98_fdc_lock_route(pc98_mb_t *d, unsigned bank)
     pc98_fdc_apply_core_route(d);
     pc98_fdc_apply_dma_gate(d);
 
+#if PC98_LOG_ENABLED
     if (pc98_fdc_logged < 200u)
         pclog("[PC98] FDC route lock: %s -> IRQ%d/DMA%d\n",
               bank ? "1MB/92h" : "640KB/CAh",
               bank ? 11 : 10, bank ? 2 : 3);
+#endif
 }
 
 static void
@@ -1473,10 +1482,12 @@ pc98_fdc_unlock_route(pc98_mb_t *d)
     pc98_fdc_apply_core_route(d);
     pc98_fdc_apply_dma_gate(d);
 
+#if PC98_LOG_ENABLED
     if (pc98_fdc_logged < 200u)
         pclog("[PC98] FDC route unlock: selected=%s -> IRQ%d/DMA%d\n",
               d->fdc_bank_1mb ? "1MB/92h" : "640KB/CAh",
               d->fdc_bank_1mb ? 11 : 10, d->fdc_bank_1mb ? 2 : 3);
+#endif
 }
 
 static void
@@ -1555,16 +1566,12 @@ pc98_fdc_apply_ctrl(pc98_mb_t *d, uint8_t val,
 /* Concurrent seeks and the dual PC-98 FDC identities.
  *
  * A real uPD765 can have a seek/recalibrate outstanding for more than one
- * drive.  The PC-9801-27 SASI ROM relies on this during its own init: through
- * the 1MB identity it issues RECALIBRATE to drives 3,2,1,0, installs an IRQ11
- * handler which marks BIOS work byte 055Eh, and its second option-ROM entry
- * then waits forever for 055Eh == 0Fh.
+ * drive. Firmware can issue several commands before draining completions.
  *
  * The generic 86Box FDC has one pending seek status (`fintr` + ST0), and this
  * motherboard also used to have one *shared* delayed IRQ timer.  A following
  * CAh/640KB recalibrate therefore replaced the pending 92h/1MB timer and, when
- * it fired, used the now-current bank to raise IRQ10.  The 1MB handler never
- * ran and the SASI ROM deadlocked before it ever touched ports 80h/82h.
+ * it fired, used the now-current bank to raise IRQ10 instead of IRQ11.
  *
  * SEEK/RECALIBRATE are consequently owned by this board wrapper.  We apply the
  * mechanical position change synchronously and queue the two-byte SIS result
@@ -1704,7 +1711,7 @@ pc98_fdc_complete_seek(pc98_mb_t *d, unsigned bank)
 
     pc98_fdc_queue_sis(d, bank, st0, pcn);
 
-    pclog("[PC98] %s completion queued on %s bank: "
+    pc98_log("[PC98] %s completion queued on %s bank: "
           "ST0=%02X PCN=%u -> IRQ%d\n",
           (cmd == 0x07u) ? "RECALIBRATE" : "SEEK",
           bank ? "1MB/92h" : "640KB/CAh",
@@ -1732,7 +1739,7 @@ pc98_fdc_complete_not_ready_read_id(pc98_mb_t *d, unsigned bank,
     d->fdc->head     = head;
     pc98_fdc_queue_cmd_result(d, bank, res, sizeof(res));
 
-    pclog("[PC98] READ ID not-ready drive %u on %s bank: "
+    pc98_log("[PC98] READ ID not-ready drive %u on %s bank: "
           "ST0=%02X (NOT READY) -> IRQ%d\n",
           drive, bank ? "1MB/92h" : "640KB/CAh", res[0],
           bank ? 11 : 10);
@@ -1759,11 +1766,13 @@ pc98_fdc_forget_results(pc98_mb_t *d)
     d->fdc_cmd             = 0;
     d->fdc_route_lock      = 0;
     d->fdc_route_lock_bank = 0;
+#if PC98_LOG_ENABLED
     d->fdc_xfer_ch         = 0;
     d->fdc_xfer_pending    = 0;
     d->fdc_xfer_addr       = 0;
-    d->trace_cmd_n         = 0;
     d->trace_res_n         = 0;
+#endif
+    d->trace_cmd_n         = 0;
 }
 
 /* Boot diagnostics.  The disk BIOS issues a command by polling the main status
@@ -1774,7 +1783,6 @@ pc98_fdc_forget_results(pc98_mb_t *d)
  * that sequence gets: no command at all, a command with no result phase (the
  * interrupt never arrived), or a full exchange (in which case the problem is
  * DMA or the disk image, not the controller). */
-static unsigned pc98_fdc_logged = 0;
 
 /* Decoded command/result tracing.
  *
@@ -1783,7 +1791,7 @@ static unsigned pc98_fdc_logged = 0;
  * same port, and mistaking a parameter for a command byte - or reading ST0
  * bit 2, the head address, as a fault - sends you chasing the wrong thing.
  * Collect a whole phase and print it decoded. */
-#ifndef RELEASE_BUILD
+#if PC98_LOG_ENABLED
 static const char *
 pc98_fdc_cmd_name(uint8_t cmd)
 {
@@ -1897,18 +1905,19 @@ pc98_fdc_log_result(pc98_mb_t *d, uint16_t port)
 }
 
 #else
-#    define pc98_fdc_log_cmd(...)    ((void) 0)
-#    define pc98_fdc_log_result(...) ((void) 0)
+#    define pc98_fdc_log_cmd(...) ((void) 0)
 #endif
 
 static void
 pc98_fdc_trace_flush(pc98_mb_t *d, uint16_t port)
 {
     (void) port;
+#if PC98_LOG_ENABLED
     if (d->trace_res_n) {
         pc98_fdc_log_result(d, port);
         d->trace_res_n = 0;
     }
+#endif
     if (d->trace_cmd_n) {
         pc98_fdc_log_cmd(d, port);
         d->trace_cmd_n = 0;
@@ -1924,7 +1933,7 @@ static void pc98_fdc_report_transfer(pc98_mb_t *d);
 static void
 pc98_fdc_trace(const char *what, uint16_t port, uint8_t val)
 {
-#ifndef RELEASE_BUILD
+#if PC98_LOG_ENABLED
     if (pc98_fdc_logged >= 600u)
         return;
     pc98_fdc_logged++;
@@ -1939,7 +1948,7 @@ pc98_fdc_trace(const char *what, uint16_t port, uint8_t val)
 static void
 pc98_fdc_report_transfer(pc98_mb_t *d)
 {
-#ifndef RELEASE_BUILD
+#if PC98_LOG_ENABLED
     const int ch = pc98_fdc_core_bank(d) ? 2 : 3;
 
     /* By the time the IPL starts its first floppy transfer it has returned
@@ -2023,10 +2032,12 @@ fdc_in(uint16_t port, void *priv)
                     v = d->sis_res[bank][d->sis_res_i[bank]++];
                     if (d->sis_res_i[bank] >= d->sis_res_n[bank]) {
                         d->sis_res_n[bank] = d->sis_res_i[bank] = 0;
+#if PC98_LOG_ENABLED
                         if (d->trace_res_n < sizeof(d->trace_res))
                             d->trace_res[d->trace_res_n++] = v;
                         pc98_fdc_log_result(d, port);
                         d->trace_res_n = 0;
+#endif
                         return v;
                     }
                 } else if (d->cmd_res_n[bank]) {
@@ -2041,6 +2052,7 @@ fdc_in(uint16_t port, void *priv)
                     v                              = fdc_read(5, d->fdc);
                     core_result_completed          = in_result_phase && results_before && !d->fdc->paramstogo;
                 }
+#if PC98_LOG_ENABLED
                 if (d->trace_res_n < sizeof(d->trace_res))
                     d->trace_res[d->trace_res_n++] = v;
 
@@ -2049,6 +2061,7 @@ fdc_in(uint16_t port, void *priv)
                     pc98_fdc_log_result(d, port);
                     d->trace_res_n = 0;
                 }
+#endif
                 /* A programmed-I/O data byte also leaves RQM/DIO clear while the
                  * decoder supplies the next byte. Only draining the final actual
                  * 765 result byte completes the asynchronous command and releases
@@ -2143,9 +2156,9 @@ fdc_out(uint16_t port, uint8_t val, void *priv)
                     /* Generic media commands finish asynchronously.  Pin the shared
                      * 765's physical IRQ/DMA route to the identity which issued the
                      * command until its result phase is completely drained.  Without
-                     * this, a BEh switch, an opposite-bank control access, or the
-                     * PC-9801-27 SASI ROM probing 92h can retarget a CAh command from
-                     * DMA3/IRQ10 to DMA2/IRQ11 while the floppy image layer is still
+                     * this, a BEh switch or an opposite-bank control access can
+                     * retarget a CAh command from DMA3/IRQ10 to DMA2/IRQ11 while
+                     * the floppy image layer is still
                      * working.  READ ID is delayed until its drive parameter tells us
                      * whether the wrapper will synthesize NOT READY instead. */
                     if (d->fdc_cmd != 0x0au && pc98_fdc_cmd_owns_interrupt(d->fdc_cmd))
@@ -2348,7 +2361,7 @@ vrtc_clear_out(uint16_t port, uint8_t val, void *priv)
     (void) val;
     pc9801_video_vrtc_reset(d->video_dev);
 
-#ifndef RELEASE_BUILD
+#if PC98_LOG_ENABLED
     static int vrtc_count = 0;
     if (++vrtc_count >= 60) {
         vrtc_count = 0;
@@ -2505,18 +2518,18 @@ a20_out(uint16_t port, uint8_t val, void *priv)
 static void
 pc98_cpu_reset_out(uint16_t port, uint8_t val, void *priv)
 {
-#ifndef RELEASE_BUILD
+#if PC98_LOG_ENABLED
     pc98_mb_t *d = (pc98_mb_t *) priv;
 #endif
     (void) priv;
     (void) port;
     (void) val;
 
-    pclog("[PC98] CPU reset via F0h (SHUT0=%u SHUT1=%u)\n",
+    pc98_log("[PC98] CPU reset via F0h (SHUT0=%u SHUT1=%u)\n",
           !!(d->sys_port_c & PC98_SYS_C_SHUT0),
           !!(d->sys_port_c & PC98_SYS_C_SHUT1));
 
-#ifndef RELEASE_BUILD
+#if PC98_LOG_ENABLED
     /* The ITF sizes extended memory by walking a protected-mode descriptor
      * upward in 128 KiB steps, then resets the CPU through this port and, back
      * in real mode, converts the descriptor's final base into the answer:
@@ -2578,12 +2591,14 @@ pc98_cpu_reset_out(uint16_t port, uint8_t val, void *priv)
      * guest resets the controller at 94h/CCh. Dropping just the wrapper here
      * orphaned a live DMA request and its media callback on a CPU-only reset. */
 
+#if PC98_LOG_ENABLED
     /* F0h starts a new firmware pass without rebuilding the motherboard.
      * Reset the bounded trace counters so a warm boot still captures the
      * command and result phases which follow the reset. */
     pc98_fdc_logged              = 0;
     pc98_dma_logged              = 0;
     pc98_firmware_memsize_logged = 0;
+#endif
 
     /* F0h resets the CPU and returns the PC-98 address bus to its reset
      * compatibility state.  Reassert the board state here as well as in the
@@ -2749,9 +2764,9 @@ pc98_mb_close(void *priv)
     pc98_rtc_save(&d->rtc);
     if (d->model == PC98_MODEL_BX4)
         pc98_sdip_save(d);
-    pclog("[PC98-SHUTDOWN-CPU] CS:IP=%04X:%04X AX=%04X BX=%04X CX=%04X DX=%04X SP=%04X BP=%04X SI=%04X DI=%04X DS=%04X ES=%04X SS=%04X\n",
+    pc98_log("[PC98-SHUTDOWN-CPU] CS:IP=%04X:%04X AX=%04X BX=%04X CX=%04X DX=%04X SP=%04X BP=%04X SI=%04X DI=%04X DS=%04X ES=%04X SS=%04X\n",
           CS, (uint16_t) cpu_state.pc, AX, BX, CX, DX, SP, BP, SI, DI, DS, ES, SS);
-#ifndef RELEASE_BUILD
+#if PC98_LOG_ENABLED
     uint32_t phys_ip = (CS << 4) + (uint16_t) cpu_state.pc;
     if (ram != NULL && phys_ip < (uint32_t) mem_size * 1024u)
         pc98_hexdump("CS:IP bytes", phys_ip, 16u);
@@ -2804,9 +2819,11 @@ pc98_mb_init(const device_t *info)
     /* Diagnostic limits are per machine instance.  Keeping the static count
      * from a previous reset/recreate hid the useful READ/READ-ID trace exactly
      * when a boot fell through to the next device. */
+#if PC98_LOG_ENABLED
     pc98_fdc_logged              = 0;
     pc98_dma_logged              = 0;
     pc98_firmware_memsize_logged = 0;
+#endif
     pc98_configure_ram_map();
 
     d->video_dev = (void *) info->local;
@@ -2923,9 +2940,6 @@ pc98_machine_init(const machine_t *model, pc98_model_t firmware_model)
     if (!video)
         return 0;
     device_add_params(firmware_model == PC98_MODEL_BX4 ? &pc9801bx4_motherboard_device : &pc9801vx_motherboard_device, video);
-
-    /* hdc_reset() installs explicitly selected cards. A disk image does not
-     * imply a controller: the UI's None selection must leave SASI absent. */
 
     return 1;
 }

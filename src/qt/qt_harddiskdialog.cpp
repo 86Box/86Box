@@ -165,10 +165,6 @@ HarddiskDialog::speed() const
 void
 HarddiskDialog::on_comboBoxFormat_currentIndexChanged(int index)
 {
-    if (!existingImageDialog) {
-        sectorSize_ = (bus() == HDD_BUS_SASI && index == IMG_FMT_HDI) ? 256u : 512u;
-        recalcSize();
-    }
     bool enabled;
     if (index == 5) { /* They switched to a diff VHD; disable the geometry fields. */
         enabled = false;
@@ -262,9 +258,7 @@ HarddiskDialog::onCreateNewFile()
     ui->progressBar->setEnabled(true);
     setResult(QDialog::Rejected);
     const int img_format  = ui->comboBoxFormat->currentIndex();
-    uint32_t  sector_size = (bus() == HDD_BUS_SASI && img_format == IMG_FMT_HDI)
-         ? 256u
-         : 512u;
+    const uint32_t sector_size = 512u;
     quint64   size        = (static_cast<uint64_t>(cylinders_) * static_cast<uint64_t>(heads_) * static_cast<uint64_t>(sectors_) * static_cast<uint64_t>(sector_size));
     if (img_format != IMG_FMT_VHD_DIFF && size > 0x1FFFFFFE00LL) {
         QMessageBox::critical(this, tr("Disk image too large"), tr("Disk images cannot be larger than 127 GB."));
@@ -420,10 +414,9 @@ HarddiskDialog::onExistingFileSelected(const QString &fileName, bool precheck)
         return;
     }
 
-    if (sector_size == 256 && (info.type == HDD_IMAGE_HDI || info.type == HDD_IMAGE_NHD)) {
-        const int sasiIndex = ui->comboBoxBus->findData(HDD_BUS_SASI);
-        if (sasiIndex >= 0)
-            ui->comboBoxBus->setCurrentIndex(sasiIndex);
+    if ((info.type == HDD_IMAGE_HDI || info.type == HDD_IMAGE_NHD) && sector_size != 512u) {
+        QMessageBox::critical(this, tr("Unsupported disk image"), tr("Invalid disk image header or unsupported sector size."));
+        return;
     }
     if (!sectors || !heads || !cylinders || (sectors > max_sectors) || (heads > max_heads) || (cylinders > max_cylinders)) {
         QMessageBox::critical(this, tr("Unable to read file"), tr("Failed to read the disk image.") % QChar(' ') % tr("Make sure the file exists and is readable."));
@@ -433,7 +426,6 @@ HarddiskDialog::onExistingFileSelected(const QString &fileName, bool precheck)
     heads_      = heads;
     sectors_    = sectors;
     cylinders_  = cylinders;
-    sectorSize_ = sector_size ? sector_size : 512u;
     ui->lineEditCylinders->setText(QString::number(cylinders));
     ui->lineEditHeads->setText(QString::number(heads));
     ui->lineEditSectors->setText(QString::number(sectors));
@@ -453,12 +445,7 @@ HarddiskDialog::recalcSize()
 {
     if (disallowSizeModifications)
         return;
-    uint64_t size = static_cast<uint64_t>(cylinders_) * heads_ * sectors_ * sectorSize_;
-    /* The four SASI drive classes are just below their nominal size in MiB;
-     * truncating 5 MB to "4 MB" makes the selected class misleading. */
-    const uint64_t shownMiB = (!existingImageDialog && bus() == HDD_BUS_SASI && sectorSize_ == 256u)
-        ? (size + 0xfffffu) >> 20
-        : size >> 20;
+    const uint64_t shownMiB = static_cast<uint64_t>(cylinders_) * heads_ * sectors_ * 512u >> 20;
     ui->lineEditSize->setText(QString::number(shownMiB));
 }
 
@@ -519,34 +506,6 @@ HarddiskDialog::on_comboBoxBus_currentIndexChanged(int index)
             max_heads     = 15;
             max_cylinders = 2047;
             break;
-        case HDD_BUS_SASI:
-            if (existingImageDialog) {
-                /* Existing SASI attachments may be 256-byte images with
-                 * alternate cylinders (up to 665) or 512-byte HDI/NHD images
-                 * destined for automatic SASI import. */
-                max_sectors   = 255;
-                max_heads     = 255;
-                max_cylinders = 266305;
-            } else {
-                max_sectors   = 33;
-                max_heads     = 8;
-                max_cylinders = 665;
-                /* Start new PC-9801-27 media with its 5 MB user geometry.
-                 * A SASI HDI stores 256-byte sectors and travels between
-                 * emulators without a private 512-byte translation. */
-                ui->comboBoxType->setCurrentIndex(127);
-                cylinders_ = 153;
-                heads_     = 4;
-                sectors_   = 33;
-                ui->lineEditCylinders->setText(QString::number(cylinders_));
-                ui->lineEditHeads->setText(QString::number(heads_));
-                ui->lineEditSectors->setText(QString::number(sectors_));
-                if (ui->comboBoxFormat->currentIndex() == DEFAULT_DISK_FORMAT)
-                    ui->comboBoxFormat->setCurrentIndex(IMG_FMT_HDI);
-                sectorSize_ = ui->comboBoxFormat->currentIndex() == IMG_FMT_HDI ? 256u : 512u;
-                recalcSize();
-            }
-            break;
         case HDD_BUS_XTA:
             max_sectors   = 63;
             max_heads     = 16;
@@ -596,9 +555,6 @@ HarddiskDialog::on_comboBoxBus_currentIndexChanged(int index)
         switch (ui->comboBoxBus->currentData().toInt()) {
             case HDD_BUS_MFM:
                 chanIdx = (Harddrives::busTrackClass->next_free_mfm_channel());
-                break;
-            case HDD_BUS_SASI:
-                chanIdx = (Harddrives::busTrackClass->next_free_sasi_channel());
                 break;
             case HDD_BUS_XTA:
                 chanIdx = (Harddrives::busTrackClass->next_free_xta_channel());
@@ -656,34 +612,8 @@ HarddiskDialog::on_lineEditSize_textEdited(const QString &text)
 {
     disallowSizeModifications = true;
     uint32_t size             = text.toUInt();
-    if (!existingImageDialog && bus() == HDD_BUS_SASI && ui->comboBoxFormat->currentIndex() == IMG_FMT_HDI) {
-        /* The board BIOS offers clean 5/10/15/20/30/40 MB user geometries.
-         * Keep a newly made SASI HDI on one of them instead of calculating
-         * a PC/AT CHS. */
-        if (size <= 5) {
-            cylinders_ = 153u;
-            heads_     = 4u;
-        } else if (size <= 10) {
-            cylinders_ = 310u;
-            heads_     = 4u;
-        } else if (size <= 15) {
-            cylinders_ = 310u;
-            heads_     = 6u;
-        } else if (size <= 20) {
-            cylinders_ = 310u;
-            heads_     = 8u;
-        } else if (size <= 30) {
-            cylinders_ = 615u;
-            heads_     = 6u;
-        } else {
-            cylinders_ = 615u;
-            heads_     = 8u;
-        }
-        sectors_ = 33u;
-    } else {
-        /* This is needed to ensure VHD standard compliance. */
-        hdd_image_calc_chs(&cylinders_, &heads_, &sectors_, size);
-    }
+    /* This is needed to ensure VHD standard compliance. */
+    hdd_image_calc_chs(&cylinders_, &heads_, &sectors_, size);
     ui->lineEditCylinders->setText(QString::number(cylinders_));
     ui->lineEditHeads->setText(QString::number(heads_));
     ui->lineEditSectors->setText(QString::number(sectors_));

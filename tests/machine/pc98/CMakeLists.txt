@@ -9,15 +9,19 @@ endif()
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/../../../src/machine/machine_table.c" table)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/../../../src/machine/machine_table.c")
-string(FIND "${table}" "/* NEC PC-9801VX:" profile_start)
-string(FIND "${table}" "/* End of native PC-98 machine registrations. */" profile_end)
-if(profile_start LESS 0 OR profile_end LESS profile_start)
-    message(FATAL_ERROR "Cannot find native PC-98 machine registrations")
-endif()
-math(EXPR profile_size "${profile_end} - ${profile_start}")
-string(SUBSTRING "${table}" ${profile_start} ${profile_size} profiles)
+function(pc98_registration internal_name output)
+    string(REGEX MATCH
+        "\n    \\{\n(        [^\n]*\n)*        \\.internal_name[ \t]*=[ \t]*\"${internal_name}\",\n(        [^\n]*\n)*    \\},"
+        entry "${table}")
+    if(NOT entry)
+        message(FATAL_ERROR "Cannot find machine registration for ${internal_name}")
+    endif()
+    set(${output} "${entry}" PARENT_SCOPE)
+endfunction()
+pc98_registration(pc9801vx vx_profile)
+pc98_registration(pc9801bx4 bx4_profile)
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/pc98_profiles.inc"
-    "const machine_t machines[] = {\n${profiles}\n{ .cpu = { .package = CPU_PKG_286, .min_bus = 8000000, .max_bus = 10000000 } }\n};\n")
+    "const machine_t machines[] = {\n${vx_profile}\n#ifdef PC98_EXPERIMENTAL\n${bx4_profile}\n#endif\n{ .cpu = { .package = CPU_PKG_286, .min_bus = 8000000, .max_bus = 10000000 } }\n};\n")
 
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/../../../src/machine/m_pc98.c" motherboard)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
@@ -36,7 +40,7 @@ add_executable(pc98_machine_tests
     ../../../src/cpu/cpu.c
     ../../../src/cpu/cpu_table.c
     ../../../src/utils/ini.c
-    ../../../src/machine/pc98_rom.c)
+    ../../../src/mem/pc98_rom.c)
 target_include_directories(pc98_machine_tests PRIVATE
     ../../../src/include ../../../src/cpu "${CMAKE_CURRENT_BINARY_DIR}")
 target_compile_features(pc98_machine_tests PRIVATE c_std_11)
@@ -57,8 +61,8 @@ add_test(NAME pc98_machine COMMAND pc98_machine_tests)
 
 add_executable(pc98_video_mapping_tests ../pc98_video_mapping_test.c
     ../../../src/cpu/pc98_wait.c
-    ../../../src/machine/pc98_rom.c
-    ../../../src/machine/pc98_bios_patch.c
+    ../../../src/mem/pc98_rom.c
+    ../../../src/mem/pc98_bios_patch.c
     ../../../src/video/vid_pc98.c ../../../src/video/vid_upd7220.c)
 target_include_directories(pc98_video_mapping_tests PRIVATE ../../../src/include)
 target_include_directories(pc98_video_mapping_tests PRIVATE ../../../src/cpu)

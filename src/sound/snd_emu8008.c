@@ -81,6 +81,36 @@ emu8008_log(void *priv, const char *fmt, ...)
 /* BAR0 I/O Space Size */
 #define EMU8008_IO_SIZE             0x20
 
+/* Legacy configuration (PCI 40h-43h, as one dword), from EMU8008.VXD and EMU8008.SYS:
+     40h bit 0:    Sound Blaster enable
+     40h bit 1:    AdLib enable
+     40h bit 2:    Joystick enable
+     40h bit 3:    MPU-401 enable
+     40h bit 5:    cleared by both drivers, unknown
+     40h bits 7-6: Sound Blaster DMA channel
+     41h bits 1-0: Sound Blaster IRQ (5, 7, 9, 10)
+     41h bit 6:    set by both drivers with the IRQ, unknown
+     41h bit 7:    legacy disable (set while no legacy device is started)
+     42h bits 1-0: Sound Blaster address (220h + 20h * n)
+     42h bits 3-2: MPU-401 address (300h + 10h * n)
+     42h bits 5-4: AdLib address (388h + 4 * n)
+     43h bits 3-0: Joystick address (200h + n)
+     43h bit 7:    set by both drivers with the IRQ, unknown
+   The legacy DMA and IRQ reach the chipset as PC/PCI DMA and serial IRQ. */
+#define EMU8008_LEG_SB_EN           0x00000001u
+#define EMU8008_LEG_ADLIB_EN        0x00000002u
+#define EMU8008_LEG_JOY_EN          0x00000004u
+#define EMU8008_LEG_MPU_EN          0x00000008u
+#define EMU8008_LEG_DMA_SHIFT       6
+#define EMU8008_LEG_IRQ_SHIFT       8
+#define EMU8008_LEG_DISABLE         0x00008000u
+#define EMU8008_LEG_SB_SHIFT        16
+#define EMU8008_LEG_MPU_SHIFT       18
+#define EMU8008_LEG_ADLIB_SHIFT     20
+#define EMU8008_LEG_JOY_SHIFT       24
+/* What the drivers program for 220h, IRQ 5, DMA 1, 330h, 388h and 200h. */
+#define EMU8008_LEG_DEFAULT         0x800C404Fu
+
 /* Interrupt Status bits (IOBase + 0x10, 32-bit W1C) */
 #define EMU8008_INT_BIT23           0x00800000u /* Callback +0x3E724 */
 #define EMU8008_INT_BIT22_20        0x00700000u /* Callback +0x3E728 */
@@ -880,6 +910,29 @@ emu8008_outl(uint16_t port, uint32_t val, void *priv)
 /* --- PCI Configuration Space --- */
 
 static void
+emu8008_legacy_update(emu8008_t *dev)
+{
+    static const int irqs[4] = { 5, 7, 9, 10 };
+    uint32_t         cfg     = dev->pci_conf[0x40] | (dev->pci_conf[0x41] << 8) |
+                               (dev->pci_conf[0x42] << 16) | ((uint32_t) dev->pci_conf[0x43] << 24);
+    int              enable  = !(cfg & EMU8008_LEG_DISABLE);
+    int              sb      = enable && (cfg & EMU8008_LEG_SB_EN);
+    int              adlib   = enable && (cfg & EMU8008_LEG_ADLIB_EN);
+
+    sb_emu8008_legacy_config(dev->sb_legacy,
+                             sb ? (0x220 + (((cfg >> EMU8008_LEG_SB_SHIFT) & 0x03) << 5)) : 0,
+                             adlib ? (0x388 + (((cfg >> EMU8008_LEG_ADLIB_SHIFT) & 0x03) << 2)) : 0,
+                             sb ? irqs[(cfg >> EMU8008_LEG_IRQ_SHIFT) & 0x03] : 0,
+                             sb ? (int) ((cfg >> EMU8008_LEG_DMA_SHIFT) & 0x03) : -1);
+
+    mpu401_change_addr(dev->mpu, (enable && (cfg & EMU8008_LEG_MPU_EN)) ?
+                                 (0x300 + (((cfg >> EMU8008_LEG_MPU_SHIFT) & 0x03) << 4)) : 0);
+
+    gameport_remap(dev->gameport, (enable && (cfg & EMU8008_LEG_JOY_EN)) ?
+                                  (0x200 + ((cfg >> EMU8008_LEG_JOY_SHIFT) & 0x0f)) : 0);
+}
+
+static void
 emu8008_io_remap(emu8008_t *dev, uint16_t new_base)
 {
     if (dev->io_base) {
@@ -894,8 +947,6 @@ emu8008_io_remap(emu8008_t *dev, uint16_t new_base)
         io_sethandler(dev->io_base, EMU8008_IO_SIZE,
                       emu8008_inb, emu8008_inw, emu8008_inl,
                       emu8008_outb, emu8008_outw, emu8008_outl, dev);
-        if (dev->mpu)
-            mpu401_change_addr(dev->mpu, dev->io_base + 0x14);
         emu8008_log(dev->log, "EMU8008: BAR0 mapped at %04X\n", dev->io_base);
     }
 }
@@ -938,6 +989,10 @@ emu8008_pci_write(int func, int addr, UNUSED(int len), uint8_t val, void *priv)
         case 0x3C:
             dev->pci_conf[0x3C] = val;
             break;
+        case 0x40 ... 0x43:
+            dev->pci_conf[addr] = val;
+            emu8008_legacy_update(dev);
+            break;
         default:
             break;
     }
@@ -949,6 +1004,12 @@ static void
 emu8008_reset(void *priv)
 {
     emu8008_t *dev = (emu8008_t *) priv;
+
+    dev->pci_conf[0x40] = EMU8008_LEG_DEFAULT & 0xFF;
+    dev->pci_conf[0x41] = (EMU8008_LEG_DEFAULT >> 8) & 0xFF;
+    dev->pci_conf[0x42] = (EMU8008_LEG_DEFAULT >> 16) & 0xFF;
+    dev->pci_conf[0x43] = EMU8008_LEG_DEFAULT >> 24;
+    emu8008_legacy_update(dev);
 
     dev->int_status   = 0;
     dev->int_enable   = 0;
@@ -1059,6 +1120,7 @@ emu8008_close(void *priv)
         emu8k_close(dev->emu8k);
         free(dev->emu8k);
     }
+    mpu401_change_addr(dev->mpu, 0);
     free(dev->mpu);
     free(dev);
 }

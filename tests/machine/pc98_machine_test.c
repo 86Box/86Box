@@ -150,7 +150,7 @@ test_cpus(void)
         return;
     CHECK(machines[0].type == MACHINE_TYPE_286);
     CHECK(machines[0].flags & MACHINE_MOUSE);
-    CHECK(machines[0].ram.min == 640 && machines[0].ram.max == 32768);
+    CHECK(machines[0].ram.min == 640 && machines[0].ram.max == 15360);
     CHECK(machines[0].cpu.max_bus == 33333333);
     for (cpu_override = 0; cpu_override <= 2; cpu_override++) {
         /* Check every catalogue entry, including CPUs with the same core type
@@ -335,10 +335,6 @@ test_bx4_roms(void)
         }
         free(banks);
     }
-    CHECK(pc98_ipl_window_offset_for_model(0xfffffff0u, PC98_MODEL_BX4) == 0x17ff0u);
-    CHECK(pc98_ipl_window_offset_for_model(0xfffe8000u, PC98_MODEL_BX4) == 0);
-    CHECK(pc98_ipl_window_offset_for_model(0xfffe7fffu, PC98_MODEL_BX4) == UINT32_MAX);
-    CHECK(pc98_ipl_window_offset_for_model(0xfffffff0u, PC98_MODEL_VX) == UINT32_MAX);
 }
 
 static void
@@ -394,8 +390,8 @@ test_roms(void)
     files[4].size--;
     CHECK(!pc98_ipl_available());
     CHECK(pc98_ipl_load() == NULL);
-    const uint32_t bases[] = { 0xe8000u, 0xfe8000u };
-    for (unsigned n = 0; n < 2; n++) {
+    const uint32_t bases[] = { 0xe8000u, 0xfe8000u, 0xfffe8000u };
+    for (unsigned n = 0; n < sizeof(bases) / sizeof(bases[0]); n++) {
         CHECK(pc98_ipl_window_offset(bases[n]) == 0);
         CHECK(pc98_ipl_window_offset(bases[n] + 0x17ff0u) == 0x17ff0u);
         CHECK(pc98_ipl_window_offset(bases[n] + 0x17fffu) == 0x17fffu);
@@ -403,7 +399,6 @@ test_roms(void)
     }
     CHECK(pc98_ipl_window_offset(0x100000u) == UINT32_MAX);
     CHECK(pc98_ipl_window_offset(0x1000000u) == UINT32_MAX);
-    CHECK(pc98_ipl_window_offset(0xfffffff0u) == UINT32_MAX);
 }
 
 int

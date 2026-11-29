@@ -1,5 +1,7 @@
 # LemonSpin FreeDOS(98) compatibility image
 
+This procedure applies to older 86Box builds with PC-9801-27 support.
+
 The supplied LemonSpin SASI image uses FreeDOS(98) build 2043. Its disk
 initialization expects INT 1Bh/AH=84h to return sector size and geometry.
 The loaded PC-9801-27 ROM returns successful SENSE status for that function

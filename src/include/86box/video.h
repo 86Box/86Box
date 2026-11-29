@@ -632,6 +632,10 @@ extern const device_t s3_virge_375_onboard_pci_device;
 extern const device_t s3_virge_gx_pci_device;
 extern const device_t s3_virge_gx2_pci_device;
 extern const device_t s3_virge_gx2_agp_device;
+
+/* S3 Savage4 */
+extern const device_t s3_savage4_pci_device;
+extern const device_t s3_savage4_agp_device;
 extern const device_t s3_trio3d2x_pci_device;
 extern const device_t s3_trio3d2x_agp_device;
 

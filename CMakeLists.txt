@@ -141,6 +141,7 @@ option(AUTOMATION   "Enable the automation control socket"                      
 option(DISASM       "Disassembler in the memory viewer (Zydis)"                   ON)
 option(DEV_BRANCH   "Development branch"                                         OFF)
 option(DISCORD      "Discord Rich Presence support"                              ON)
+option(ENABLE_PC98_LOG "Enable PC-98 diagnostics in logging builds"                OFF)
 option(ENABLE_MODEM_LOG "Enable modem logging"                                   OFF)
 option(ENABLE_MODEM_DEBUG "Enable detailed modem logging (requires ENABLE_MODEM_LOG)" OFF)
 option(ENABLE_MODEM_ADVANCED_CONFIG "Show advanced modem configuration options" OFF)
@@ -323,5 +324,9 @@ if(LIBASAN)
 endif()
 
 set(CMAKE_TOP_LEVEL_PROCESSED TRUE)
+
+if(ENABLE_PC98_LOG)
+    add_compile_definitions(ENABLE_PC98_LOG=1)
+endif()
 
 add_subdirectory(src)
