@@ -2841,13 +2841,15 @@ pc98_mb_init(const device_t *info)
      *   SW3-1  internal FD operating mode   ON: fixed      OFF: auto-switching
      *   SW3-2  internal FD format           ON: 2DD mode   OFF: 2HD mode
      *
-     * A switch reads 1 when OFF.  At reset the firmware programs BEh from
-     * SW3-2 alone: a 1 (OFF, 2HD) writes BEh=03h, putting the shared drives
-     * in 1MB mode; a 0 (ON, 2DD) writes BEh=00h. Its disk BIOS then
-     * flips FDE per access. SW3-1 is not consulted by the VX firmware.
+     * Both were being reported as set, and the firmware read that as "fixed,
+     * 2DD": it locked onto the 640KB interface, did all its work through
+     * CAh/CCh, and handed the booted code a 2DD device address.  The boot
+     * loader then asked for 512-byte sectors on 1024-byte media and every read
+     * came back as ND.  The IPL never even issued a READ ID on the 1MB bank.
      *
-     * Factory setting: SW3-1 ON, SW3-2 OFF (2HD). */
-    d->dsw3 = 0x7e;
+     * Clearing them selects 2HD with auto-switching, which is how a VX with
+     * 1.25MB media is meant to come up. */
+    d->dsw3 = 0x7c;
     if (d->model == PC98_MODEL_BX4)
         pc98_sdip_load(d);
 
