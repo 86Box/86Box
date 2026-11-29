@@ -595,6 +595,41 @@ test_port_exchange(void)
 }
 
 static void
+test_selected_drive_ready(void)
+{
+    pc98_mb_t b;
+    fdc_t     f;
+    setup(&b, &f);
+    fdd_set_type(&drives[1], fdd_get_from_internal_name("35_2hd_nec"));
+    fdc_out(0xbe, 0, &b);
+    fdc_out(0xcc, 0x18, &b);
+    drives[0].empty        = 0;
+    drives[0].ready_spinup = 0;
+    CHECK(fdc_in(0xcc, &b) & 0x10);
+
+    for (unsigned unit = 0; unit < 2; unit++) {
+        const uint8_t sense[] = { 0x04, unit };
+        uint8_t       res[7]  = { 0 };
+        command(&b, 0, sense, sizeof(sense));
+        CHECK(!!(fdc_in(0xcc, &b) & 0x10) == (unit == 0));
+        fire(&f.timer);
+        CHECK(result(&b, 0, res) == 1);
+        CHECK(!!(res[0] & 0x20) == (unit == 0));
+    }
+
+    fdc_out(0x4be, 0x10, &b); /* Unit A on the 3-mode register is a separate selection. */
+    CHECK(!(fdc_in(0xcc, &b) & 0x10));
+    const uint8_t seek[] = { 0x0f, 0 };
+    command(&b, 0, seek, sizeof(seek));
+    CHECK(fdc_in(0xcc, &b) & 0x10);
+    fdc_out(0xca, 1, &b); /* Finish sending the seek cylinder. */
+    const uint8_t read_id[] = { 0x4a, 1 };
+    command(&b, 0, read_id, sizeof(read_id));
+    CHECK(!(fdc_in(0xcc, &b) & 0x10));
+    fifo_close(f.fifo_p);
+}
+
+static void
 test_specify_dma_mode(void)
 {
     for (unsigned bank = 0; bank < 2; bank++) {
@@ -1190,6 +1225,7 @@ main(void)
     test_drive_presence();
     test_bios_floppy_equipment();
     test_port_exchange();
+    test_selected_drive_ready();
     test_specify_dma_mode();
     test_live_route_access();
     test_pio_write_payload();

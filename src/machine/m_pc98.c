@@ -1381,9 +1381,8 @@ pc98_fdc_apply_core_route(pc98_mb_t *d)
 
 /* Switch register read back at 94h (1MB) or CCh (640KB).  TYP0/TYP1 describe
  * the installed drive pairs; the VX's internal pair is 1MB/640KB dual-mode and
- * there is no external pair.  Only the 640KB identity exposes READY.  The two
- * internal drives share that READY input, wired so either ready drive asserts
- * it; it is not an installed-drive or media-change bit. */
+ * there is no external pair. NEC documents reading CCh READY after selecting
+ * the unit with SENSE DRIVE STATUS (Hardware Technical Databook, §§8.2–8.3). */
 static uint8_t
 pc98_fdc_switch_value(pc98_mb_t *d, int port_640)
 {
@@ -1391,13 +1390,10 @@ pc98_fdc_switch_value(pc98_mb_t *d, int port_640)
 
     if (port_640) {
         v |= PC98_FDC_SW_640;
-        if (d && d->fdc) {
-            for (unsigned drive = 0; drive < 2u; drive++) {
-                if (fdd_is_ready(d->fdc->fdd[drive])) {
-                    v |= PC98_FDC_SW_RDY;
-                    break;
-                }
-            }
+        if (d->fdc) {
+            const int drive = real_drive(d->fdc, d->fdc->drive);
+            if (drive < 2 && fdd_is_ready(d->fdc->fdd[drive]))
+                v |= PC98_FDC_SW_RDY;
         }
     }
     return v;
@@ -1692,7 +1688,6 @@ pc98_fdc_complete_seek(pc98_mb_t *d, unsigned bank)
         fdd_forced_seek(d->fdc->fdd[drive], delta);
     }
 
-    d->fdc->drive      = (uint8_t) drive;
     d->fdc->rw_drive   = (uint8_t) drive;
     d->fdc->head       = head;
     d->fdc->pcn[drive] = pcn;
@@ -2227,6 +2222,7 @@ fdc_out(uint16_t port, uint8_t val, void *priv)
 
                     d->wrapper_readid_need = 0u;
                     d->fdc_in_params       = 0u;
+                    d->fdc->drive          = (uint8_t) drive;
 
                     pc98_fdc_density_for_drive(
                         d, !!(d->fdc_mode & PC98_FDC_MODE_FDE), drive);
@@ -2255,9 +2251,11 @@ fdc_out(uint16_t port, uint8_t val, void *priv)
                     /* Parameter byte for a wrapper-owned seek command.  The first
                      * parameter carries drive/head, so make the physical spindle mode
                      * follow that drive before any later media command uses it. */
-                    if (d->trace_cmd_n == 2u)
+                    if (d->trace_cmd_n == 2u) {
+                        d->fdc->drive = val & 3u;
                         pc98_fdc_density_for_drive(
-                            d, !!(d->fdc_mode & PC98_FDC_MODE_FDE), val & 3u);
+                            d, !!(d->fdc_mode & PC98_FDC_MODE_FDE), d->fdc->drive);
+                    }
                     d->wrapper_seek_need--;
                     if (!d->wrapper_seek_need) {
                         d->fdc_in_params = 0;
