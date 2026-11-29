@@ -1450,10 +1450,6 @@ svga_recalctimings(svga_t *svga)
             highres = svga_render_32bpp_highres;
         else if (svga->render == bt481_render_24bpp_lowres)
             highres = bt481_render_24bpp_highres;
-        else if (svga->render == svga_render_ABGR8888_lowres)
-            highres = svga_render_ABGR8888_highres;
-        else if (svga->render == svga_render_RGBA8888_lowres)
-            highres = svga_render_RGBA8888_highres;
 
         /* The lowres renderers emit each pixel twice, so the horizontal geometry is halved. */
         if (highres != NULL) {
