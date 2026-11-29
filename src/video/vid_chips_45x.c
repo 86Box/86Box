@@ -1384,8 +1384,7 @@ const device_t chips_82c451_device = {
     .available     = chips_82c451_available,
     .speed_changed = chips_45x_speed_changed,
     .force_redraw  = chips_45x_force_redraw,
-    .config        = NULL,
-    .alias         = "Octek EVGA-16"
+    .config        = NULL
 };
 
 const device_t chips_82c452_device = {
