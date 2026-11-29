@@ -595,6 +595,13 @@ test_port_exchange(void)
     CHECK(f.dma);
     select_bank(&b, 0);
     CHECK(!f.dma);
+
+    fdd_set_type(&drives[0], fdd_get_from_internal_name("35_2dd"));
+    pc98_mb_reset(&b);
+    CHECK((fdc_in(0xbe, &b) & 0x0f) == 0);
+    fdd_set_type(&drives[1], fdd_get_from_internal_name("35_2hd_nec"));
+    pc98_mb_reset(&b);
+    CHECK((fdc_in(0xbe, &b) & 0x0f) == 0x08);
     fifo_close(f.fifo_p);
 }
 

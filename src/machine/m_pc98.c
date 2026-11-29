@@ -1363,6 +1363,20 @@ pc98_fdc_selected_bank(const pc98_mb_t *d)
     return !!(d->fdc_mode & PC98_FDC_MODE_PE);
 }
 
+static int
+pc98_fdc_prefers_1mb(const fdc_t *fdc)
+{
+    int has_drive = 0;
+
+    for (unsigned unit = 0; unit < 2; unit++) {
+        if (fdd_is_hd(fdc->fdd[unit]))
+            return 1;
+        has_drive |= !!fdd_get_type(fdc->fdd[unit]);
+    }
+
+    return !has_drive;
+}
+
 /* PC-9801VM/VX normal-mode floppy routing, from NEC/ASCII PC-9800
  * hardware documentation: the 1 MB interface uses slave IR3 (IRQ 11 in
  * 86Box's flattened numbering) and DMA channel 2; the 640 KB interface uses
@@ -2723,6 +2737,10 @@ pc98_mb_reset(void *priv)
     d->motor_1mb = d->motor_640 = d->motor_on = 0;
     d->dmae_640                               = 1;
     pc98_fdc_forget_results(d);
+    /* In automatic mode, the VX firmware uses SW3-2 as its startup
+     * preference. Use 640KB when the configured internal drives are DD-only. */
+    if (d->model == PC98_MODEL_VX && d->fdc && !(d->dsw3 & 1u))
+        d->dsw3 = (d->dsw3 & ~2u) | (pc98_fdc_prefers_1mb(d->fdc) << 1);
     d->fdc_mode          = 0;
     d->fdc_3mode_dev_sel = 2;
     d->fdc_3mode_144[0]  = 0;
