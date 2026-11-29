@@ -112,7 +112,9 @@ enum {
 #define WD_CSR_SELECT_TRANSFER_SUCCESS 0x16
 #define WD_CSR_TRANSFER_SUCCESS        0x18
 #define WD_CSR_TRANSFER_INFO           0x20
+#define WD_CSR_ABORT                   0x28
 #define WD_CSR_DISCONNECT              0x85
+#define WD_CSR_SERVICE_REQ             0x88
 #define WD_CSR_INVALID_COMMAND         0x40
 #define WD_CSR_SELECTION_TIMEOUT       0x42
 #define WD_CSR_PARITY_ERROR            0x43
@@ -204,6 +206,10 @@ typedef struct wd33c93_t {
     uint8_t state;
     uint8_t tx_mode;
     uint8_t status;
+    uint8_t level2;
+    uint8_t ack_held;
+    uint8_t own_id_valid;
+    uint8_t xfer_phase;
 
     /* Transfer counter. */
     uint32_t xfer_count;
@@ -215,6 +221,7 @@ typedef struct wd33c93_t {
     /* Injected by the board layer. */
     void  *priv;
     void (*irq_ena)(void *priv, int state);
+    int (*dma_enabled)(void *priv);
     int (*dma_read)(void *priv, uint8_t *val);
     int (*dma_write)(void *priv, uint8_t val);
 

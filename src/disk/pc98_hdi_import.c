@@ -4,17 +4,25 @@
  * boot loader's physical-sector metadata change. No guest BIOS calls are
  * intercepted. This file is part of 86Box, licensed under GPLv2 or later. */
 #define _GNU_SOURCE
+#include <errno.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <86box/pc98_hdi.h>
+#include <86box/86box.h>
+#include <86box/hdd.h>
 #include <86box/pc98_sasi.h>
 #include <86box/plat.h>
 
 #define IMPORT_HEADER_SIZE 4096u
 #define IMPORT_MARK        "86BoxSASI2"
 #define MAX_PARTITIONS     8u
+
+typedef struct import_source_t {
+    FILE            *f;
+    hdd_image_info_t info;
+    uint32_t         blocks;
+} import_source_t;
 
 typedef struct import_partition_t {
     uint8_t  entry[32];
@@ -71,10 +79,42 @@ fail(char *error, size_t size, const char *message)
 }
 
 static int
-read_at(pc98_hdi_t *img, uint64_t offset, void *buf, size_t size)
+open_import_source(import_source_t *src, const char *path, char *error, size_t error_size)
 {
-    const uint64_t bytes = (uint64_t) img->blocks * img->sector_size;
-    return offset <= bytes && size <= bytes - offset && fseeko64(img->f, (int64_t) ((uint64_t) img->base + offset), SEEK_SET) == 0 && fread(buf, 1, size, img->f) == size;
+    memset(src, 0, sizeof(*src));
+    if (!path || !*path)
+        return 0;
+
+    if (!image_is_hdi(path) && !image_is_nhd(path, 0))
+        return 0;
+
+    if (hdd_image_probe(path, &src->info) != HDD_IMAGE_OK)
+        return fail(error, error_size, "Native disk container cannot be opened or has an invalid header.");
+
+    if (src->info.type != HDD_IMAGE_HDI && src->info.type != HDD_IMAGE_NHD)
+        return fail(error, error_size, "Native disk container cannot be opened or has an invalid header.");
+
+    src->f = plat_fopen(path, "rb");
+    if (!src->f)
+        return fail(error, error_size, "Native disk container cannot be opened or has an invalid header.");
+
+    src->blocks = (uint32_t) ((uint64_t) src->info.spt * src->info.heads * src->info.cylinders);
+    return 1;
+}
+
+static void
+close_import_source(import_source_t *src)
+{
+    if (src->f)
+        fclose(src->f);
+    memset(src, 0, sizeof(*src));
+}
+
+static int
+read_at(import_source_t *img, uint64_t offset, void *buf, size_t size)
+{
+    const uint64_t bytes = (uint64_t) img->blocks * img->info.sector_size;
+    return offset <= bytes && size <= bytes - offset && fseeko64(img->f, (int64_t) ((uint64_t) img->info.base + offset), SEEK_SET) == 0 && fread(buf, 1, size, img->f) == size;
 }
 
 static int
@@ -84,22 +124,22 @@ active_entry(const uint8_t *entry)
 }
 
 static uint64_t
-chs_offset(const pc98_hdi_t *img, const uint8_t *chs)
+chs_offset(const import_source_t *img, const uint8_t *chs)
 {
-    return (((uint64_t) get16(chs + 2) * img->hpc + chs[1]) * img->spt + chs[0]) * img->sector_size;
+    return (((uint64_t) get16(chs + 2) * img->info.heads + chs[1]) * img->info.spt + chs[0]) * img->info.sector_size;
 }
 
 static int
-plan_import(pc98_hdi_t *src, import_plan_t *plan, char *error, size_t error_size)
+plan_import(import_source_t *src, import_plan_t *plan, char *error, size_t error_size)
 {
     uint8_t        ipl[8], table[4096];
-    const uint64_t source_bytes = (uint64_t) src->blocks * src->sector_size;
+    const uint64_t source_bytes = (uint64_t) src->blocks * src->info.sector_size;
     unsigned       active       = 0;
     memset(plan, 0, sizeof(*plan));
-    if (!read_at(src, 0, ipl, sizeof(ipl)) || memcmp(ipl + 4, "IPL1", 4) || !read_at(src, src->sector_size, table, src->sector_size))
+    if (!read_at(src, 0, ipl, sizeof(ipl)) || memcmp(ipl + 4, "IPL1", 4) || !read_at(src, src->info.sector_size, table, src->info.sector_size))
         return fail(error, error_size, "No supported PC-98 IPL1 partition table; use a controller matching this disk.");
 
-    for (unsigned slot = 0; slot < src->sector_size / 32u; slot++) {
+    for (unsigned slot = 0; slot < src->info.sector_size / 32u; slot++) {
         const uint8_t *entry = table + slot * 32u;
         if (!entry[0] && !entry[1])
             continue;
@@ -108,7 +148,7 @@ plan_import(pc98_hdi_t *src, import_plan_t *plan, char *error, size_t error_size
         /* PC-98 MS-DOS partition IDs; preserve flags and the partition name. */
         if ((entry[0] & 0x7f) != 0x21 || (entry[1] & 0x7f) != 0x01)
             return fail(error, error_size, "Automatic SASI import supports MS-DOS FAT12/16 partitions only.");
-        if (entry[8] >= src->spt || entry[9] >= src->hpc || get16(entry + 10) >= src->cylinders)
+        if (entry[8] >= src->info.spt || entry[9] >= src->info.heads || get16(entry + 10) >= src->info.cylinders)
             return fail(error, error_size, "Partition start is outside the image geometry.");
         if (memcmp(entry + 4, entry + 8, 4))
             return fail(error, error_size, "Separate partition IPL locations require a controller matching the original disk.");
@@ -137,7 +177,7 @@ plan_import(pc98_hdi_t *src, import_plan_t *plan, char *error, size_t error_size
             return fail(error, error_size, "FAT is too small or this is not a FAT12/16 volume.");
         part->bytes      = (uint32_t) volume_bytes;
         part->data_bytes = data_sectors * part->bps;
-        if (part->data_bytes % src->sector_size || !read_at(src, part->source_offset, part->boot, part->bps))
+        if (part->data_bytes % src->info.sector_size || !read_at(src, part->source_offset, part->boot, part->bps))
             return fail(error, error_size, "FAT boot layout is not aligned to the source physical sectors.");
         for (unsigned i = 0; i + 1 < plan->count; i++) {
             const import_partition_t *other = &plan->partitions[i];
@@ -147,9 +187,9 @@ plan_import(pc98_hdi_t *src, import_plan_t *plan, char *error, size_t error_size
         /* The old NEC DOS BPB stores these fields at 24, where a standard
          * BPB would put CHS. NEC DOS 6.x places them after its extended BPB. */
         uint8_t metadata[8];
-        put32(metadata, part->source_offset / src->sector_size);
-        put16(metadata + 4, part->data_bytes / src->sector_size);
-        put16(metadata + 6, src->sector_size);
+        put32(metadata, part->source_offset / src->info.sector_size);
+        put16(metadata + 4, part->data_bytes / src->info.sector_size);
+        put16(metadata + 6, src->info.sector_size);
         unsigned matches = 0;
         for (unsigned at = 24; at + 8 <= 128; at++) {
             if (!memcmp(part->boot + at, metadata, 8)) {
@@ -238,7 +278,7 @@ hash_range(FILE *file, uint64_t offset, uint64_t bytes, uint64_t *hash)
  * partitions need not be scanned, even in a very large source container.
  * This is a stale-import check, not an authentication hash. */
 static int
-source_marker(pc98_hdi_t *src, const import_plan_t *plan, uint8_t marker[32])
+source_marker(import_source_t *src, const import_plan_t *plan, uint8_t marker[32])
 {
     uint64_t hash = UINT64_C(14695981039346656037);
     if (fseeko64(src->f, 0, SEEK_END))
@@ -246,11 +286,11 @@ source_marker(pc98_hdi_t *src, const import_plan_t *plan, uint8_t marker[32])
     const int64_t end = ftello64(src->f);
     if (end < 0)
         return 0;
-    const size_t header_bytes = src->format == PC98_HDI_T98NEXT ? 0x120 : 0x20;
-    if (!hash_range(src->f, 0, header_bytes, &hash) || !hash_range(src->f, src->base, boot_area_size(plan), &hash))
+    const size_t header_bytes = src->info.type == HDD_IMAGE_NHD ? 0x120 : 0x20;
+    if (!hash_range(src->f, 0, header_bytes, &hash) || !hash_range(src->f, src->info.base, boot_area_size(plan), &hash))
         return 0;
     for (unsigned i = 0; i < plan->count; i++)
-        if (!hash_range(src->f, (uint64_t) src->base + plan->partitions[i].source_offset,
+        if (!hash_range(src->f, (uint64_t) src->info.base + plan->partitions[i].source_offset,
                         plan->partitions[i].bytes, &hash))
             return 0;
     memset(marker, 0, 32);
@@ -267,7 +307,7 @@ write_at(FILE *f, uint64_t offset, const void *buf, size_t bytes)
 }
 
 static int
-copy_bytes(pc98_hdi_t *src, uint64_t offset, FILE *out, uint64_t target, uint32_t bytes)
+copy_bytes(import_source_t *src, uint64_t offset, FILE *out, uint64_t target, uint32_t bytes)
 {
     uint8_t buf[65536];
     while (bytes) {
@@ -281,37 +321,40 @@ copy_bytes(pc98_hdi_t *src, uint64_t offset, FILE *out, uint64_t target, uint32_
     return 1;
 }
 
-int
-pc98_hdi_import_sasi(pc98_hdi_t *src, const char *output, char *error, size_t error_size)
+static int
+import_source_to_path(import_source_t *src, const import_plan_t *plan_in,
+                      const uint8_t marker_in[32], const char *output,
+                      char *error, size_t error_size)
 {
-    import_plan_t plan;
-    uint8_t       header[IMPORT_HEADER_SIZE] = { 0 }, marker[32], table[256] = { 0 };
-    if (!src || !src->f || !output || !*output)
-        return fail(error, error_size, "Missing source image or import output path.");
-    if (plan_import(src, &plan, error, error_size) < 0)
-        return -1;
-    if (!source_marker(src, &plan, marker))
-        return fail(error, error_size, "Cannot fingerprint the source image.");
-    const pc98_sasi_geometry_t *g              = &pc98_sasi_geometry[plan.dip];
-    const uint32_t              cylinder_bytes = g->heads * 33u * 256u;
-    const uint32_t              disk_bytes     = g->user_cylinders * cylinder_bytes;
-    put32(header + 8, IMPORT_HEADER_SIZE);
-    put32(header + 12, disk_bytes);
-    put32(header + 16, 256);
-    put32(header + 20, 33);
-    put32(header + 24, g->heads);
-    put32(header + 28, g->user_cylinders);
+    import_plan_t plan = *plan_in;
+    uint8_t       marker[32], table[256] = { 0 };
+    memcpy(marker, marker_in, sizeof(marker));
+
+    const pc98_sasi_geometry_t *g = &pc98_sasi_geometry[plan.dip];
+
+    hdd_image_create_params_t create_params = { 0 };
+    create_params.path                      = output;
+    create_params.format                    = IMG_FMT_HDI;
+    create_params.cylinders                 = g->user_cylinders;
+    create_params.heads                     = g->heads;
+    create_params.spt                       = 33u;
+    create_params.sector_size               = 256u;
+    create_params.exclusive                 = 1;
+
     /* Exclusive creation protects both existing imports and the original. */
-    FILE *out = plat_fopen(output, "w+bx");
-    if (!out)
+    if (hdd_image_create(&create_params) != HDD_IMAGE_OK)
         return fail(error, error_size, "Cannot create SASI import; an existing file is never overwritten.");
-    int           ok   = write_at(out, 0, header, sizeof(header));
-    const uint8_t zero = 0;
-    ok                 = ok && write_at(out, IMPORT_HEADER_SIZE + (uint64_t) disk_bytes - 1u, &zero, 1);
+
+    FILE *out = plat_fopen(output, "r+b");
+    if (!out) {
+        plat_remove((char *) output);
+        return fail(error, error_size, "SASI import failed while opening the target image; the original was not changed.");
+    }
+
     /* Preserve the source IPL/partition-menu program in its reserved area.
      * IPL1 asks BIOS AH=84h for sector size, so its 256/512-sector branches
      * continue to execute normally on the target controller. */
-    ok = ok && copy_bytes(src, 0, out, IMPORT_HEADER_SIZE, boot_area_size(&plan));
+    int ok = copy_bytes(src, 0, out, IMPORT_HEADER_SIZE, boot_area_size(&plan));
     for (unsigned i = 0; ok && i < plan.count; i++) {
         import_partition_t *p              = &plan.partitions[i];
         const uint32_t      first_cylinder = p->target_lba / (g->heads * 33u);
@@ -349,64 +392,128 @@ pc98_hdi_import_sasi(pc98_hdi_t *src, const char *output, char *error, size_t er
 }
 
 int
-pc98_hdi_open_sasi(pc98_hdi_t *img, const char *path, char *error, size_t error_size)
+pc98_sasi_import_image(const char *source_path, const char *output_path,
+                       char *error, size_t error_size)
 {
+    import_source_t src;
+    import_plan_t   plan;
+    uint8_t         marker[32];
+
     if (error && error_size)
         error[0] = 0;
-    const int result = pc98_hdi_open(img, path);
-    if (result <= 0) {
-        if (result < 0)
-            fail(error, error_size, "Native disk container cannot be opened or has an invalid header.");
-        return result;
+    if (!source_path || !*source_path || !output_path || !*output_path)
+        return fail(error, error_size, "Missing source image or import output path.");
+
+    const int opened = open_import_source(&src, source_path, error, error_size);
+    if (opened <= 0)
+        return opened < 0 ? -1 : fail(error, error_size, "Native disk container cannot be opened or has an invalid header.");
+
+    if (plan_import(&src, &plan, error, error_size) < 0 || !source_marker(&src, &plan, marker)) {
+        close_import_source(&src);
+        if (error && !error[0])
+            fail(error, error_size, "Cannot fingerprint the source image.");
+        return -1;
     }
-    const uint32_t blocks       = pc98_hdi_sasi_blocks(img, 33);
+
+    const int res = import_source_to_path(&src, &plan, marker, output_path, error, error_size);
+    close_import_source(&src);
+    return res;
+}
+
+static uint32_t
+source_sasi_blocks(const import_source_t *src)
+{
+    if (src->info.sector_size == 256u)
+        return src->blocks;
+    if (src->info.sector_size != 512u || !src->info.spt || (src->blocks % src->info.spt) != 0u || ((uint64_t) src->info.spt * src->info.sector_size) < (33ULL * 256ULL))
+        return 0u;
+    const uint64_t tracks = src->blocks / src->info.spt;
+    const uint64_t blocks = tracks * 33ULL;
+    return blocks <= UINT32_MAX ? (uint32_t) blocks : 0u;
+}
+
+int
+pc98_sasi_prepare_image(const char *path, char *out_path, size_t out_size,
+                        char *error, size_t error_size)
+{
+    import_source_t src;
+
+    if (error && error_size)
+        error[0] = 0;
+    if (out_path && out_size)
+        out_path[0] = 0;
+
+    if (path && *path && (image_is_hdi(path) || image_is_nhd(path, 0))) {
+        FILE *probe = plat_fopen(path, "rb");
+        if (probe)
+            fclose(probe);
+        else if (errno == ENOENT)
+            return 0;
+    }
+
+    const int opened = open_import_source(&src, path, error, error_size);
+    if (opened <= 0)
+        return opened;
+
+    const uint32_t blocks       = source_sasi_blocks(&src);
     const int      dip          = pc98_sasi_dip_for_blocks(blocks);
     const unsigned native_heads = dip >= 0 ? pc98_sasi_geometry[dip].heads : 4u;
-    if (img->sector_size == 256 && img->spt == 33 && img->hpc == native_heads)
-        return 1;
+    if (src.info.sector_size == 256u && src.info.spt == 33u && src.info.heads == native_heads) {
+        close_import_source(&src);
+        return 0;
+    }
+
     /* Retain the explicit padded-track format, including blank images that
      * users intend to format with the native controller. An ordinary DOS
      * table at physical sector 1 must instead be relocated by import. */
     uint8_t table[256];
     int     native_table = 0, physical_table = 0;
-    if (read_at(img, 256, table, sizeof(table)))
+    if (read_at(&src, 256, table, sizeof(table)))
         for (unsigned i = 0; i < 8; i++)
             native_table |= active_entry(table + i * 32);
-    if (read_at(img, img->sector_size, table, sizeof(table)))
+    if (read_at(&src, src.info.sector_size, table, sizeof(table)))
         for (unsigned i = 0; i < 8; i++)
             physical_table |= table[i * 32] != 0 || table[i * 32 + 1] != 0;
-    if (img->sector_size == 512 && img->spt == 17 && (native_table || !physical_table))
-        return 1;
+    if (src.info.sector_size == 512u && src.info.spt == 17u && (native_table || !physical_table)) {
+        close_import_source(&src);
+        return 0;
+    }
+
     char output[4096];
     if (snprintf(output, sizeof(output), "%s.sasi.hdi", path) >= (int) sizeof(output)) {
-        pc98_hdi_close(img);
+        close_import_source(&src);
         return fail(error, error_size, "The SASI import path is too long.");
     }
+
     uint8_t       marker[32], existing[32];
     import_plan_t plan;
-    if (plan_import(img, &plan, error, error_size) < 0) {
-        pc98_hdi_close(img);
+    if (plan_import(&src, &plan, error, error_size) < 0) {
+        close_import_source(&src);
         return -1;
     }
-    if (!source_marker(img, &plan, marker)) {
-        pc98_hdi_close(img);
+    if (!source_marker(&src, &plan, marker)) {
+        close_import_source(&src);
         return fail(error, error_size, "Cannot fingerprint the original disk.");
     }
+
     FILE *cached = plat_fopen(output, "rb");
     if (cached) {
         const int matches = fseeko64(cached, 64, SEEK_SET) == 0 && fread(existing, 1, 32, cached) == 32 && !memcmp(existing, marker, 32);
         fclose(cached);
         if (!matches) {
-            pc98_hdi_close(img);
+            close_import_source(&src);
             return fail(error, error_size, "Existing .sasi.hdi belongs to a different source; move it aside to import again.");
         }
-    } else if (pc98_hdi_import_sasi(img, output, error, error_size) < 0) {
-        pc98_hdi_close(img);
+    } else if (import_source_to_path(&src, &plan, marker, output, error, error_size) < 0) {
+        close_import_source(&src);
         return -1;
     }
-    pc98_hdi_close(img);
-    if (pc98_hdi_open(img, output) != 1)
-        return fail(error, error_size, "The imported SASI image cannot be opened; its file has been preserved.");
-    img->sasi_imported = 1;
+
+    close_import_source(&src);
+
+    if (out_path && out_size) {
+        if (snprintf(out_path, out_size, "%s", output) >= (int) out_size)
+            return fail(error, error_size, "The imported SASI image path exceeds the disk settings limit.");
+    }
     return 1;
 }

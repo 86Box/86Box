@@ -23,6 +23,16 @@
 #define IMG_FMT_VHD_FIXED   3
 #define IMG_FMT_VHD_DYNAMIC 4
 #define IMG_FMT_VHD_DIFF    5
+#define IMG_FMT_NHD         6
+
+#define HDD_IMAGE_RAW       0
+#define HDD_IMAGE_HDI       1
+#define HDD_IMAGE_HDX       2
+#define HDD_IMAGE_VHD       3
+#define HDD_IMAGE_NHD       4
+
+#define HDD_VHD_BLOCK_LARGE 4096
+#define HDD_VHD_BLOCK_SMALL 1024
 
 #define HDD_NUM             88 /* total of 88 images supported */
 /*
@@ -248,6 +258,48 @@ extern int   hdd_string_to_bus(char *str, int cdrom);
 extern char *hdd_bus_to_string(int bus, int cdrom);
 extern int   hdd_is_valid(int c);
 
+typedef enum hdd_image_result_t {
+    HDD_IMAGE_OK                = 0,
+    HDD_IMAGE_ERR_INVALID_PARAM = -1,
+    HDD_IMAGE_ERR_OPEN          = -2,
+    HDD_IMAGE_ERR_IO            = -3,
+    HDD_IMAGE_ERR_TOO_LARGE     = -4,
+    HDD_IMAGE_ERR_UNSUPPORTED   = -5,
+    HDD_IMAGE_ERR_TRUNCATED     = -6,
+    HDD_IMAGE_ERR_VHD_TIMESTAMP = -7,
+    HDD_IMAGE_ERR_VHD           = -8,
+    HDD_IMAGE_ERR_EXISTS        = -9
+} hdd_image_result_t;
+
+typedef void (*hdd_image_progress_cb_t)(int percent, void *priv);
+
+typedef struct hdd_image_create_params_t {
+    const char             *path;
+    int                     format;
+    uint32_t                cylinders;
+    uint32_t                heads;
+    uint32_t                spt;
+    uint32_t                sector_size;
+    uint32_t                vhd_blocksize;
+    const char             *vhd_parent;
+    int                     exclusive;
+    hdd_image_progress_cb_t progress_cb;
+    void                   *progress_priv;
+} hdd_image_create_params_t;
+
+typedef struct hdd_image_info_t {
+    uint8_t  type;
+    uint8_t  is_block_device;
+    uint8_t  read_only;
+    uint32_t base;
+    uint32_t sector_size;
+    uint32_t cylinders;
+    uint32_t heads;
+    uint32_t spt;
+    uint32_t vhd_blocksize;
+    uint64_t size_bytes;
+} hdd_image_info_t;
+
 extern void     hdd_image_init(void);
 extern int      hdd_image_load(int id);
 extern int      hdd_image_seek(uint8_t id, uint32_t sector);
@@ -260,11 +312,20 @@ extern int      hdd_image_zero_ex(uint8_t id, uint32_t sector, uint32_t count);
 extern uint32_t hdd_image_get_last_sector(uint8_t id);
 extern uint32_t hdd_image_get_pos(uint8_t id);
 extern uint8_t  hdd_image_get_type(uint8_t id);
+extern uint32_t hdd_image_get_sector_size(uint8_t id);
+extern int      hdd_image_is_read_only(uint8_t id);
+extern uint32_t hdd_image_sasi_blocks(uint8_t id, uint32_t bios_spt);
+extern int      hdd_image_sasi_read(uint8_t id, uint32_t lba, uint32_t count, uint32_t bios_spt, uint8_t *buffer);
+extern int      hdd_image_sasi_write(uint8_t id, uint32_t lba, uint32_t count, uint32_t bios_spt, const uint8_t *buffer);
 extern void     hdd_image_unload(uint8_t id, int fn_preserve);
 extern void     hdd_image_close(uint8_t id);
 extern void     hdd_image_sync(uint8_t id);
 extern void     hdd_image_sync_all(void);
 extern void     hdd_image_calc_chs(uint32_t *c, uint32_t *h, uint32_t *s, uint32_t size);
+extern int      hdd_image_header_is_sane(uint8_t type, uint32_t base, uint32_t sector_size, uint32_t cylinders, uint32_t heads, uint32_t spt, uint64_t file_size);
+extern int      hdd_image_probe(const char *path, hdd_image_info_t *info);
+extern int      hdd_image_fix_vhd_timestamp(const char *path);
+extern int      hdd_image_create(hdd_image_create_params_t *params);
 
 /* Sector I/O of a removable drive's slot, implemented in rdisk.c. */
 extern int      rdisk_ata_read(int slot, uint32_t sector, uint32_t count, uint8_t *buffer);
@@ -281,6 +342,7 @@ extern int      rdisk_ata_soft_protect(int slot, uint8_t subcommand); /* -1: uns
 extern int image_is_hdi(const char *s);
 extern int image_is_hdx(const char *s, int check_signature);
 extern int image_is_vhd(const char *s, int check_signature);
+extern int image_is_nhd(const char *s, int check_signature);
 
 extern double      hdd_timing_write(hard_disk_t *hdd, uint32_t addr, uint32_t len);
 extern double      hdd_timing_read(hard_disk_t *hdd, uint32_t addr, uint32_t len);

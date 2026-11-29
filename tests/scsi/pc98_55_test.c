@@ -1,6 +1,7 @@
 /* Exercise the real adapter's registered I/O and ROM handlers without
  * redistributing firmware. Synthetic banks have distinct executable bytes. */
 #include "../../src/scsi/scsi_pc9801_55.c"
+#include <86box/hdc_ide.h>
 
 static unsigned checks, failures, irq_mask, target_commands, target_completions;
 static unsigned irq_assertions, dma_accept, dma_position, dma_drq;
@@ -11,8 +12,8 @@ static uint8_t (*io_read)(uint16_t, void *);
 static void (*io_write)(uint16_t, uint8_t, void *);
 static mem_mapping_t *rom_mapping;
 static uint8_t        target_buffer[36];
+static ide_tf_t       target_tf;
 static scsi_common_t  target_common;
-scsi_device_t         scsi_devices[SCSI_BUS_MAX][SCSI_ID_MAX];
 #define CHECK(expr)                                                    \
     do {                                                               \
         checks++;                                                      \
@@ -59,6 +60,30 @@ dma_channel_write(int ch, uint16_t value)
         return DMA_NODATA;
     dma_memory[dma_position++] = (uint8_t) value;
     return dma_position == sizeof(dma_memory) ? DMA_OVER : 0;
+}
+void
+timer_add(pc_timer_t *timer, void (*callback)(void *priv), void *priv, int start_timer)
+{
+    (void) timer;
+    (void) callback;
+    (void) priv;
+    (void) start_timer;
+}
+void
+timer_on_auto(pc_timer_t *timer, double period)
+{
+    (void) timer;
+    (void) period;
+}
+void
+timer_stop(pc_timer_t *timer)
+{
+    (void) timer;
+}
+void
+timer_disable(pc_timer_t *timer)
+{
+    (void) timer;
 }
 int
 device_get_config_int(const char *name)
@@ -190,42 +215,25 @@ scsi_bus_set_speed(uint8_t bus, double speed)
 {
     CHECK(bus == 0 && speed == 5000000.0);
 }
-void
-scsi_device_reset(scsi_device_t *sd)
+
+static void
+target_command(scsi_common_t *sc, const uint8_t *cdb)
 {
-    (void) sd;
-}
-int
-scsi_device_present(scsi_device_t *sd)
-{
-    return sd->type != SCSI_NONE;
-}
-void
-scsi_device_identify(scsi_device_t *sd, uint8_t lun)
-{
-    if (sd->sc)
-        sd->sc->cur_lun = lun;
-}
-void
-scsi_device_command_stop(scsi_device_t *sd)
-{
-    (void) sd;
-}
-void
-scsi_device_command_phase0(scsi_device_t *sd, uint8_t *cdb)
-{
+    (void) sc;
     CHECK(cdb[0] == 0x12 && cdb[4] == sizeof(target_buffer));
-    CHECK(sd->buffer_length == -1);
+    CHECK(scsi_devices[0][2].buffer_length == -1);
     target_commands++;
-    sd->status        = 0;
-    sd->phase         = SCSI_PHASE_DATA_IN;
-    sd->buffer_length = sizeof(target_buffer);
+    target_tf.status                   = 0;
+    scsi_devices[0][2].phase           = SCSI_PHASE_DATA_IN;
+    scsi_devices[0][2].buffer_length   = sizeof(target_buffer);
 }
-void
-scsi_device_command_phase1(scsi_device_t *sd)
+
+static void
+target_command_stop(scsi_common_t *sc)
 {
+    (void) sc;
     target_completions++;
-    sd->phase = SCSI_PHASE_STATUS;
+    scsi_devices[0][2].phase = SCSI_PHASE_STATUS;
 }
 
 static void
@@ -369,7 +377,7 @@ test_irq_jumper_readback(void)
         write_reg(dev, 0x15, 0);
         write_reg(dev, 0x18, 0x07);
         CHECK(read_reg(dev, 0x17) == 0x42 && irq_mask == 0);
-        CHECK(!((pc98_55_t *) dev)->selected);
+        CHECK(((pc98_55_t *) dev)->wd.scsibus.state == STATE_IDLE);
         close_adapter(dev);
     }
     scsi_devices[0][0].type = SCSI_NONE;
@@ -384,9 +392,12 @@ main(void)
             scsi_devices[b][id].type = SCSI_NONE;
     for (unsigned n = 0; n < sizeof(target_buffer); n++)
         target_buffer[n] = (uint8_t) (n ^ 0x5a);
-    target_common.temp_buffer = target_buffer;
-    scsi_devices[0][2].type   = SCSI_FIXED_DISK;
-    scsi_devices[0][2].sc     = &target_common;
+    target_common.temp_buffer        = target_buffer;
+    target_common.tf                 = &target_tf;
+    scsi_devices[0][2].type          = SCSI_FIXED_DISK;
+    scsi_devices[0][2].sc            = &target_common;
+    scsi_devices[0][2].command       = target_command;
+    scsi_devices[0][2].command_stop  = target_command_stop;
     CHECK(scsi_pc9801_55_device.available());
     void *dev = scsi_pc9801_55_device.init(&scsi_pc9801_55_device);
     CHECK(dev != NULL);

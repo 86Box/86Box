@@ -46,7 +46,6 @@ add_library(hdd OBJECT
     hdd_audio.c
     # NEC PC-9801-27 SASI interface
     pc98_sasi.c
-    pc98_hdi.c
     pc98_hdi_import.c
     hdc_pc98_sasi.c
 )
