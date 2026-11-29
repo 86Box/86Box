@@ -166,7 +166,7 @@ MediaMenu::refresh(QMenu *parentMenu)
 
     cartridgeMenus.clear();
     if (machine_has_cartridge(machine)) {
-        for (int i = 0; i < 2; i++) {
+        for (int i = 0; i < CART_NUM; i++) {
             auto *menu     = parentMenu->addMenu("");
             QIcon img_icon = QIcon(":/settings/qt/icons/cartridge_image.ico");
             menu->addAction(getIconWithIndicator(img_icon, pixmap_size, QIcon::Normal, Browse), tr("&Image…"), [this, i]() { cartridgeSelectImage(i); });

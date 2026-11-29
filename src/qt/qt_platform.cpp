@@ -824,6 +824,9 @@ gamemode_session_bus_available(void)
    changes (automation steps) collapses into one update with the latest state. */
 static std::atomic_flag run_state_queued = ATOMIC_FLAG_INIT;
 
+/* The same for indicator changes (indicator.h). */
+static std::atomic_flag indicators_queued = ATOMIC_FLAG_INIT;
+
 /* Host-side reactions to a run state change (runctl.h), on the GUI thread. */
 static void
 run_state_changed(void)
@@ -884,6 +887,17 @@ ui_notify(int what)
             if (run_state_queued.test_and_set())
                 break;
             QMetaObject::invokeMethod(main_window, [] { run_state_changed(); }, Qt::QueuedConnection);
+            break;
+        case UI_NOTIFY_INDICATORS:
+            if (indicators_queued.test_and_set())
+                break;
+            QMetaObject::invokeMethod(
+                main_window, [] {
+                    /* Clear first: a change after this point queues another refresh. */
+                    indicators_queued.clear();
+                    main_window->updateStatusEmptyIcons();
+                },
+                Qt::QueuedConnection);
             break;
         case UI_NOTIFY_SPEED:
             QMetaObject::invokeMethod(main_window, [] { ui_emu_status(runctl_speed()); }, Qt::QueuedConnection);

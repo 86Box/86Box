@@ -21,12 +21,6 @@ extern int osd_handle(SDL_Event event);
 // draw the osd interface, if it's open
 extern void osd_present(int output_w, int output_h);
 
-// future ui
-extern void osd_ui_sb_update_icon_state(int tag, int state);
-extern void osd_ui_sb_update_icon(int tag, int active);
-extern void osd_ui_sb_update_icon_write(int tag, int active);
-extern void osd_ui_sb_update_icon_wp(int tag, int state);
-
 #ifdef __cplusplus
 }
 #endif
