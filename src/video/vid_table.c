@@ -70,7 +70,6 @@ video_cards[] = {
     { .device = &sega_device,                                   .flags = VIDEO_FLAG_TYPE_NONE      },
     { .device = &chips_82c450_device,                           .flags = VIDEO_FLAG_TYPE_NONE      },
     { .device = &chips_82c451_device,                           .flags = VIDEO_FLAG_TYPE_NONE      },
-    { .device = &chips_82c452_device,                           .flags = VIDEO_FLAG_TYPE_NONE      },
     { .device = &compaq_cga_device,                             .flags = VIDEO_FLAG_TYPE_CGA       },
     { .device = &compaq_cga_2_device,                           .flags = VIDEO_FLAG_TYPE_CGA       },
     { .device = &cpqega_device,                                 .flags = VIDEO_FLAG_TYPE_NONE      },
@@ -107,6 +106,7 @@ video_cards[] = {
     /* ISA/ISA16 */
     { .device = &mach8_vga_isa_device,                          .flags = VIDEO_FLAG_TYPE_8514      },
     { .device = &mach32_isa_device,                             .flags = VIDEO_FLAG_TYPE_8514      },
+    { .device = &chips_82c452_device,                           .flags = VIDEO_FLAG_TYPE_NONE      },
     { .device = &gd5401_isa_device,                             .flags = VIDEO_FLAG_TYPE_NONE      },
     { .device = &gd5402_isa_device,                             .flags = VIDEO_FLAG_TYPE_NONE      },
     { .device = &gb1024_device,                                 .flags = VIDEO_FLAG_TYPE_NONE      },
