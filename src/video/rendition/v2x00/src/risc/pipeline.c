@@ -618,7 +618,7 @@ static rdv_result execute_x1(rdv_risc *r, rdv_latch *s, bool *redirect, bool *no
             uint8_t base = (uint8_t)(op < 0x30u ? op - 0x10u : op - 0x20u);
             s->result = rdv_alu_eval_fast(base, s->a, s->b);
             s->result_odd = rdv_alu_eval_fast(base, s->a_odd, s->b_odd);
-            if (base >= 0x18u && base <= 0x1du) {
+            if (rdv_vector_multiply(op)) {
                 /* §2.3 p8: vector multiply occupies two launch clocks.
                  * Even product is available with 0 extra interlocked delay;
                  * odd product with 1 after the second launch clock. */

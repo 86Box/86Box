@@ -329,7 +329,6 @@ static void insn_fifo_needs(const vrd_insn *in, uint32_t *pops_out, uint32_t *ne
     bool rs1 = false, rs2 = false, wd = false;
     uint32_t pops = 0u;
     bool peek = false;
-    bool odd_peek_after_pop = false;
 
     if (cls == VRD_IC_SYSTEM) {
         if (op == 0x4fu)
@@ -371,14 +370,10 @@ static void insn_fifo_needs(const vrd_insn *in, uint32_t *pops_out, uint32_t *ne
         if (is_fifo_pop_reg(in->s2)) pops++;
         else if (is_fifo_peek_reg(in->s2)) peek = true;
     }
-    /* Vector-vector ops evaluate odd lane after even lane pops (e.g. s2=32, s1=40 peeks r41 after r32 pop). */
-    if (cls == VRD_IC_ALU && op >= 0x20u && op <= 0x2eu && pops > 0u) {
-        if ((in->s2 != 32u && is_fifo_peek_reg((uint8_t)(in->s2 + 1u))) ||
-            (in->s1 != 32u && is_fifo_peek_reg((uint8_t)(in->s1 + 1u))))
-            odd_peek_after_pop = true;
-    }
+    /* The pipeline reserves one extra word for any peek before allowing
+     * pops, including the odd-lane peek of a vector-scalar instruction. */
     *pops_out      = pops;
-    *need_in_out   = odd_peek_after_pop ? (pops + 1u) : (pops > 0u ? pops : (peek ? 1u : 0u));
+    *need_in_out   = pops + (peek ? 1u : 0u);
     *out_words_out = (wd && in->d == 33u) ? 1u : 0u;
 }
 
@@ -610,9 +605,13 @@ static bool lower_single_insn(const vrd_cpu *cpu, vrd_ir_block *b, const vrd_ins
     if (cls == VRD_IC_LOAD) {
         uint16_t base = lower_read(b, in->s1, restart_pc, &next_tmp);
         if (op == 0x73u) { /* pre */
-            emit_op(b, (vrd_ir_node){.op = VRD_IR_PREFETCH, .dst = VRD_REG_NONE,
+            const bool timed = cpu->timed_prefetch != NULL;
+            emit_op(b, (vrd_ir_node){.op = timed ? VRD_IR_PREFETCH_TIMED : VRD_IR_PREFETCH,
+                                     .dst = VRD_REG_NONE,
                                      .src1 = base, .src2 = VRD_REG_NONE,
-                                     .imm = (uint32_t)in->s2 * 8u});
+                                     .aux = (uint8_t)b->guest_insns,
+                                     .imm = (uint32_t)in->s2 * 8u, .imm2 = restart_pc});
+            *end_after = timed;
             return true;
         }
         if (op == 0x74u || op == 0x75u) { /* lv / lvra: 8-byte aligned pair */
@@ -702,6 +701,10 @@ static bool insn_needs_fallback(const vrd_lowering_mode *mode, const vrd_insn *i
     if ((op == 0x73u || op == 0x75u) && mode->prefetch_requires_interpreter)
         return true;
 
+    /* A rejected fabric request must not replay a special-register read. */
+    if (op == 0x73u && mode->timed_prefetch && in->s1 >= 32u && in->s1 < 64u)
+        return true;
+
     if (cls == VRD_IC_SYSTEM)
         return !mode->has_spr || (op != 0x4eu && op != 0x4fu && op != 0x5fu);
 
@@ -779,6 +782,18 @@ bool vrd_ir_can_lower(const vrd_lowering_mode *mode, const vrd_insn *in, const v
         return true;
     if (!slot || slot->info->has_delay_slot || slot->op == 0x6du || insn_needs_fallback(mode, slot))
         return false;
+    if (mode->timed_prefetch && slot->op == 0x73u) {
+        /* Replay is safe if the branch only reads ordinary registers and
+         * any link can be committed after the hint is accepted. */
+        if ((in->info->cls == VRD_IC_BRANCH || in->op == 0x6fu) &&
+            in->s1 >= 32u && in->s1 < 64u)
+            return false;
+        if (writes_link(in)) {
+            const uint16_t link = resolve_reg_const(mode->seg, link_register(in));
+            return link >= 128u && link != resolve_reg_const(mode->seg, slot->s1);
+        }
+        return true;
+    }
     if (in->op == 0x6fu && is_key_special_reg(in->d)) {
         /* Commit the link after the slot only if its operands and result
          * are independent of the link. Leave timing-sensitive Seg operands,
@@ -840,7 +855,9 @@ static void account_issue(vrd_ir_block *b, const vrd_insn *in, unsigned first,
             b->has_timer = true;
         }
     }
-    b->guest_cycles += clocks;
+    /* Vector multiply launches the odd lane on the second clock. Its
+     * own operands, including Timer, were read before that extra clock. */
+    b->guest_cycles += clocks + rdv_vector_multiply(in->op);
     for (unsigned i = 1u; i <= count; ++i)
         b->cycles_at[first + i] = (uint8_t)b->guest_cycles;
 }
@@ -863,7 +880,8 @@ bool vrd_ir_build(const vrd_cpu *cpu, uint32_t start_pc, bool hot_smc_page,
         .seg = cpu->seg, .drawctl = cpu->drawctl,
         .has_spr = cpu->spr_write != NULL, .has_graphics = cpu->gfx_exec != NULL,
         .allow_tri_z_clear = cpu->allow_tri_z_clear,
-        .prefetch_requires_interpreter = cpu->prefetch_requires_interpreter
+        .prefetch_requires_interpreter = cpu->prefetch_requires_interpreter,
+        .timed_prefetch = cpu->timed_prefetch != NULL
     };
 
     for (uint32_t count = 0u; count < max_insns; ++count) {
@@ -923,6 +941,7 @@ bool vrd_ir_build(const vrd_cpu *cpu, uint32_t start_pc, bool hot_smc_page,
 
             const uint8_t link_reg = link_register(&in);
             const bool slot_is_gfx = is_graphics_insn(&delay_in);
+            const bool slot_is_timed_prefetch = mode.timed_prefetch && delay_in.op == 0x73u;
             uint16_t gfx_link = VRD_REG_NONE;
             if (slot_is_gfx && writes_link(&in)) {
                 /* A disjoint link can still be deferred. The slot's aliases
@@ -933,7 +952,10 @@ bool vrd_ir_build(const vrd_cpu *cpu, uint32_t start_pc, bool hot_smc_page,
                     gfx_link = phys;
             }
             const bool defer_link = writes_link(&in) &&
-                (slot_is_gfx || (op == 0x6fu && (link_reg == 35u || link_reg == 40u)));
+                (slot_is_gfx || slot_is_timed_prefetch ||
+                 (op == 0x6fu && (link_reg == 35u || link_reg == 40u)));
+            if (slot_is_timed_prefetch && writes_link(&in))
+                out->uses_seg = true; /* Link/base disjointness may depend on Seg. */
             uint32_t br_pops = 0u, br_need = 0u, br_out = 0u;
             uint32_t slot_pops = 0u, slot_need = 0u, slot_out = 0u;
             insn_fifo_needs(&in, &br_pops, &br_need, &br_out);

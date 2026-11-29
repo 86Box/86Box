@@ -57,6 +57,7 @@ typedef enum vrd_helper_id {
     VRD_H_FIFO_CHECK,        /* uint32_t(vrd_cpu *c, uint32_t packed_need) -> 0 ok, 1 stall */
     VRD_H_GFX_LINK,          /* uint32_t(vrd_cpu *c, uint32_t pc, uint32_t raw_ir, uint32_t link) */
     VRD_H_TIMED_BLOCK_ENTRY, /* uint32_t(vrd_cpu *c, uint32_t block_id) -> 1 if ready */
+    VRD_H_TIMED_PREFETCH,    /* uint32_t(vrd_cpu *c, uint32_t addr, uint32_t pc, uint32_t phase) */
     VRD_HELPER_COUNT
 } vrd_helper_id;
 
@@ -72,6 +73,7 @@ typedef void (*vrd_fifo_refill_fn)(void *user, struct vrd_cpu *cpu);
 typedef void (*vrd_vram_timing_fn)(void *user, struct vrd_cpu *cpu, uint32_t address,
                                    unsigned bytes, bool instruction);
 typedef bool (*vrd_warm_instruction_fn)(void *user, const struct vrd_cpu *cpu, uint32_t pc);
+typedef bool (*vrd_timed_prefetch_fn)(void *user, uint32_t address, uint64_t cycle, uint32_t *wait);
 
 /* Architectural state shared 1:1 with compiled x86-64 / ARM64 code.
  * Keep hot fields within the first 2 KiB for compact immediate displacements. */
@@ -153,6 +155,7 @@ typedef struct vrd_cpu {
     void               *vram_timing_user;
     vrd_vram_timing_fn  vram_timing;
     vrd_warm_instruction_fn warm_instruction; /* zero-wait hit that survives a pure loop */
+    vrd_timed_prefetch_fn timed_prefetch;
     uint64_t extra_loop_fetch_hits;
 
     bool halted;
@@ -197,5 +200,6 @@ void     vrd_helper_graphics_exit(vrd_cpu *c, uint32_t pc, uint32_t ir);
 void     vrd_helper_spr(vrd_cpu *c, uint32_t index, uint32_t val);
 uint32_t vrd_helper_gfx_cmd(vrd_cpu *c, uint32_t pc, uint32_t raw_ir);
 uint32_t vrd_helper_gfx_link(vrd_cpu *c, uint32_t pc, uint32_t raw_ir, uint32_t link);
+uint32_t vrd_helper_timed_prefetch(vrd_cpu *c, uint32_t address, uint32_t pc, uint32_t phase);
 
 #endif

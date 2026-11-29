@@ -86,6 +86,7 @@ typedef enum vrd_ir_op {
     VRD_IR_SMC_CHECK,    /* stop after committing aux guest instructions if code changed */
     VRD_IR_STORE_YUV,    /* helper_store_yuv(aux=op, src1 + imm, src2) */
     VRD_IR_PREFETCH,     /* record the 8-byte aligned hint at src1 + imm */
+    VRD_IR_PREFETCH_TIMED, /* schedule PRE at src1 + imm, imm2=PC, aux=prior insns */
     VRD_IR_READ_SPEC,    /* dst = helper_read_special(imm=reg), aux=Timer issue offset */
     VRD_IR_WRITE_SPEC,   /* helper_write_special(imm=reg, src1), aux=Timer issue offset */
     VRD_IR_FIFO_POP,     /* dst = helper_fifo_pop(imm=swap), imm2=pc (exits if empty) */
@@ -157,6 +158,7 @@ typedef struct vrd_lowering_mode {
     uint32_t seg, drawctl;
     bool has_spr, has_graphics, allow_tri_z_clear;
     bool prefetch_requires_interpreter;
+    bool timed_prefetch;
 } vrd_lowering_mode;
 
 bool vrd_ir_can_lower(const vrd_lowering_mode *mode, const vrd_insn *in, const vrd_insn *slot);

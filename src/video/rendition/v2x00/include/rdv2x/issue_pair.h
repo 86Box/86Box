@@ -15,6 +15,10 @@ static inline bool rdv_scalar_multiply(unsigned op) {
     return op >= 0x08u && op <= 0x0du;
 }
 
+static inline bool rdv_vector_multiply(unsigned op) {
+    return (op >= 0x28u && op <= 0x2du) || (op >= 0x38u && op <= 0x3du);
+}
+
 /* Dest, source A, source B packed as resolved register indices. Zero means
  * the word cannot pair; unused sources are the immutable zero register. */
 static inline uint32_t rdv_pair_alu_registers(uint32_t word, uint32_t seg) {

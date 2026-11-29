@@ -131,6 +131,7 @@ static bool block_has_helpers_or_early_exit(const vrd_ir_block *ir) {
             continue;
         switch (n->op) {
         case VRD_IR_LOAD: case VRD_IR_STORE: case VRD_IR_STORE_YUV: case VRD_IR_SMC_CHECK:
+        case VRD_IR_PREFETCH_TIMED:
         case VRD_IR_F2I: case VRD_IR_F2II: case VRD_IR_SEEDSR: case VRD_IR_SEEDSRI:
         case VRD_IR_SORT: case VRD_IR_READ_SPEC: case VRD_IR_WRITE_SPEC:
         case VRD_IR_FIFO_POP: case VRD_IR_FIFO_PUSH: case VRD_IR_FIFO_CHECK: case VRD_IR_TRI_SHADOW:
@@ -553,6 +554,21 @@ bool vrd_a64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
             emit_add_mem64_imm(&b, off_cpu(offsetof(vrd_cpu, prefetch_requests)), 1u);
             break;
         }
+        case VRD_IR_PREFETCH_TIMED: {
+            const int base = a64_ra_read(&ra, &b, n->src1, VRD_REG_NONE);
+            emit_memory_address(&b, base, n->imm, 8u);
+            a64_ra_prepare_call(&ra, &b, true);
+            a64_mov_rr64(&b, A64_X0, A64_X19);
+            a64_mov_wi(&b, A64_X2, n->imm2);
+            a64_mov_wi(&b, A64_X3, ir->guest_cycles - 1u);
+            emit_call_helper(&b, VRD_H_TIMED_PREFETCH);
+            size_t cbz_ok = a64_cbz_w(&b, A64_X0, 0);
+            if (n->aux)
+                emit_progress(&b, ir->cycles_at[n->aux], n->aux);
+            a64_b_abs_ptr(&b, jit->epilogue_code);
+            a64_patch_branch_pos(&b, cbz_ok, b.pos);
+            break;
+        }
         case VRD_IR_F2I: case VRD_IR_F2II:
         case VRD_IR_SEEDSR: case VRD_IR_SEEDSRI: {
             bool is_imm = (n->op == VRD_IR_F2II || n->op == VRD_IR_SEEDSRI);
@@ -742,7 +758,7 @@ bool vrd_a64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
             break;
         }
         default:
-            break;
+            return false;
         }
     }
 

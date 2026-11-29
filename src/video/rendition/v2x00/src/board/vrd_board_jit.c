@@ -114,6 +114,17 @@ static bool bridge_warm_instruction(void *user, const vrd_cpu *cpu, uint32_t pc)
     return !(cpu->flag & 8u) && line && line->ready_sclk <= cpu->cycles;
 }
 
+static bool bridge_timed_prefetch(void *user, uint32_t address, uint64_t cycle, uint32_t *wait) {
+    rdv_board_bus *b = user;
+    const rdv_memory *mem = &b->device.mem;
+    const uint32_t offset = mem->wrap_local && address < VRD_LOCAL_MAX
+                                ? address & ((uint32_t)mem->local_bytes - 1u) : address;
+    const rdv_timing_request request = {
+        .kind = RDV_ACCESS_PREFETCH, .address = offset, .bytes = 8u, .cycle = cycle
+    };
+    return rdv_fabric_timing(&b->fabric, &request, wait) == RDV_OK;
+}
+
 static void bridge_vram_timing(void *user, vrd_cpu *cpu, uint32_t address, unsigned bytes,
                               bool instruction) {
     rdv_board_bus *b = user;
@@ -361,7 +372,6 @@ static uint32_t bridge_gfx_exec(void *user, vrd_cpu *c, uint32_t pc, uint32_t ra
         /* Check input FIFO readiness atomically before popping */
         unsigned pops = 0u;
         bool has_peek = false;
-        bool odd_peek_after_pop = false;
         if (is_fifo_pop_r(s2)) pops++;
         else if (is_fifo_peek_r(s2)) has_peek = true;
         if (is_fifo_pop_r(s1)) pops++;
@@ -369,20 +379,16 @@ static uint32_t bridge_gfx_exec(void *user, vrd_cpu *c, uint32_t pc, uint32_t ra
         if (is_vec) {
             if (s2 != 32u) {
                 if (is_fifo_pop_r((uint8_t)(s2 + 1u))) pops++;
-                else if (is_fifo_peek_r((uint8_t)(s2 + 1u))) {
+                else if (is_fifo_peek_r((uint8_t)(s2 + 1u)))
                     has_peek = true;
-                    if (pops) odd_peek_after_pop = true;
-                }
             }
             if (s1 != 32u) {
                 if (is_fifo_pop_r((uint8_t)(s1 + 1u))) pops++;
-                else if (is_fifo_peek_r((uint8_t)(s1 + 1u))) {
+                else if (is_fifo_peek_r((uint8_t)(s1 + 1u)))
                     has_peek = true;
-                    if (pops) odd_peek_after_pop = true;
-                }
             }
         }
-        const unsigned need_in = odd_peek_after_pop ? (pops + 1u) : (pops ? pops : (has_peek ? 1u : 0u));
+        const unsigned need_in = pops + (has_peek ? 1u : 0u);
         if (need_in) {
             if (b->host_fifo_count || b->dma.busy)
                 bridge_pump_host_fifo(b, c);
@@ -788,6 +794,7 @@ bool vrd_board_jit_init(rdv_board_bus *b) {
         j->cpu.vram_timing_user = b;
         j->cpu.vram_timing = bridge_vram_timing;
         j->cpu.warm_instruction = bridge_warm_instruction;
+        j->cpu.timed_prefetch = bridge_timed_prefetch;
     }
 
     b->dynarec = j;
@@ -871,6 +878,7 @@ static bool board_allows_tri_z_clear(const rdv_risc *r) {
 
 bool vrd_board_jit_can_exec_pc(const rdv_board_bus *b, uint32_t pc) {
     const rdv_risc *r = &b->device.risc;
+    const vrd_board_jit *j = b->dynarec;
     uint32_t raw;
     vrd_insn in, slot;
     if (!fetch_be32(&b->device.mem, pc, &raw) || !vrd_decode(pc, raw, &in))
@@ -883,7 +891,8 @@ bool vrd_board_jit_can_exec_pc(const rdv_board_bus *b, uint32_t pc) {
     const vrd_lowering_mode mode = {
         .seg = r->seg, .drawctl = r->drawctl, .has_spr = true, .has_graphics = true,
         .allow_tri_z_clear = board_allows_tri_z_clear(r),
-        .prefetch_requires_interpreter = r->prefetch || r->timing_callback
+        .prefetch_requires_interpreter = r->prefetch || r->timing_callback,
+        .timed_prefetch = j && j->cpu.timed_prefetch
     };
     return vrd_ir_can_lower(&mode, &in, in.info->has_delay_slot ? &slot : NULL);
 }

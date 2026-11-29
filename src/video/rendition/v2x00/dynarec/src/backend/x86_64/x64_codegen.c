@@ -196,6 +196,7 @@ static bool block_can_pin_loop(const vrd_ir_block *ir, bool *has_vram) {
                 return false;
             break;
         case VRD_IR_STORE_YUV:
+        case VRD_IR_PREFETCH_TIMED:
         case VRD_IR_SORT:
         case VRD_IR_WRITE_SPEC:
         case VRD_IR_FIFO_POP:
@@ -1000,6 +1001,23 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
             x64_add_mem64_imm(&b, X64_RBP, off_cpu(offsetof(vrd_cpu, prefetch_requests)), 1);
             break;
         }
+        case VRD_IR_PREFETCH_TIMED: {
+            const int base = x64_ra_read(&ra, &b, n->src1, VRD_REG_NONE);
+            x64_lea_disp32(&b, X64_ARG1, base, (int32_t)n->imm);
+            x64_and_ri32(&b, X64_ARG1, ~7u);
+            x64_ra_prepare_call(&ra, &b, true);
+            x64_mov_rr64(&b, X64_ARG0, X64_RBP);
+            x64_mov_ri32(&b, X64_ARG2, n->imm2);
+            x64_mov_ri32(&b, X64_ARG3, ir->guest_cycles - 1u);
+            emit_call_helper(&b, VRD_H_TIMED_PREFETCH);
+            x64_test_rr32(&b, X64_RAX, X64_RAX);
+            size_t jz_ok = x64_jcc_rel32(&b, X64_CC_E, 0);
+            if (n->aux)
+                emit_progress(&b, ir, ir->cycles_at[n->aux], n->aux);
+            x64_jmp_abs_ptr(&b, jit->epilogue_code);
+            x64_patch_rel32(&b, jz_ok, b.pos);
+            break;
+        }
         case VRD_IR_F2I:
         case VRD_IR_F2II: {
             const bool immediate = n->op == VRD_IR_F2II;
@@ -1248,7 +1266,7 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
             break;
         }
         default:
-            break;
+            return false;
         }
         x64_ra_discard_temp(&ra, n->dst, live_after[i]);
         x64_ra_discard_temp(&ra, n->src1, live_after[i]);

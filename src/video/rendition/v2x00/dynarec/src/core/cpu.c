@@ -48,6 +48,7 @@ void vrd_cpu_init(vrd_cpu *c, uint8_t *vram, uint32_t vram_bytes, const uint8_t 
     c->helpers[VRD_H_GFX_LINK]      = (uint64_t)(uintptr_t)&vrd_helper_gfx_link;
     c->helpers[VRD_H_FIFO_CHECK]    = (uint64_t)(uintptr_t)&vrd_helper_fifo_check;
     c->helpers[VRD_H_TIMED_BLOCK_ENTRY] = (uint64_t)(uintptr_t)&vrd_jit_enter_timed_block;
+    c->helpers[VRD_H_TIMED_PREFETCH] = (uint64_t)(uintptr_t)&vrd_helper_timed_prefetch;
 }
 
 void vrd_cpu_reset(vrd_cpu *c, uint32_t start_pc) {
@@ -150,6 +151,24 @@ uint32_t vrd_helper_write_special(vrd_cpu *c, uint32_t reg, uint32_t val) {
     default:
         return 0u;
     }
+}
+
+uint32_t vrd_helper_timed_prefetch(vrd_cpu *c, uint32_t address, uint32_t pc, uint32_t phase) {
+    uint32_t wait;
+    if (!c->timed_prefetch(c->vram_timing_user, address, c->cycles + phase, &wait)) {
+        vrd_helper_graphics_exit(c, pc, 0u);
+        return 1u;
+    }
+    /* The IR already charges the instruction's issue clock. */
+    if (wait > 1u) {
+        c->cycles += wait - 1u;
+        c->cycles_left -= (int32_t)(wait - 1u);
+    }
+    /* A different hint can evict the shared read line. */
+    c->last_timed_data_line = UINT32_MAX;
+    c->last_prefetch_address = address;
+    ++c->prefetch_requests;
+    return 0u;
 }
 
 uint32_t vrd_helper_read_mem_slow(vrd_cpu *c, uint32_t addr, uint32_t width) {

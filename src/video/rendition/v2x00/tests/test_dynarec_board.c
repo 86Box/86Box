@@ -15,6 +15,7 @@
  */
 #include "rdv2x/board_bus.h"
 #include "rdv2x/boot_rom.h"
+#include "rdv2x/issue_pair.h"
 #include "rdv2x/memory_fabric.h"
 #include "rdv2x/pixel_registers.h"
 #include "rdv2x/seed_rom.h"
@@ -2005,8 +2006,18 @@ static void test_opcode_differential(void) {
                 d = 1u;
             if (op < 0x10u || (op >= 0x40u && op < 0x4eu))
                 s1 = variant == 0u ? 255u : 0u;
-            const uint32_t program[] = {enc_nop(), enc_rrr((uint8_t)op, d, s2, s1), enc_halt()};
-            for (size_t i = 0; i < sizeof(program) / sizeof(program[0]); ++i)
+            const bool vector_multiply = rdv_vector_multiply(op);
+            /* Measure issue clocks independently of instruction-fetch bubbles. */
+            if (vector_multiply)
+                rdv_risc_bind_timing(&reference.device.risc, NULL, NULL);
+            const uint32_t program[] = {
+                vector_multiply ? enc_rrr(0x10u, 192u, 39u, 0u) : enc_nop(),
+                enc_rrr((uint8_t)op, d, s2, s1),
+                vector_multiply ? enc_rrr(0x10u, 193u, 39u, 0u) : enc_halt(),
+                enc_halt()
+            };
+            const unsigned instruction_count = vector_multiply ? 4u : 3u;
+            for (unsigned i = 0; i < instruction_count; ++i)
                 wr_be32(ref_vram, 0x1000u + (uint32_t)i * 4u, program[i]);
             for (uint32_t i = 0; i < 32u; i += 4u)
                 wr_be32(ref_vram, 0x2000u + i, 0x8127a5b4u ^ (i * 0x10420401u));
@@ -2023,6 +2034,18 @@ static void test_opcode_differential(void) {
             if (ref_rc != RDV_OK || jit_rc != RDV_OK)
                 fprintf(stderr, "[%s] exits: reference=%d, native=%d\n", label, ref_rc, jit_rc);
             CHECK(ref_rc == RDV_OK && jit_rc == RDV_OK);
+            if (vector_multiply) {
+                const uint32_t ref_ticks = reference.device.risc.gpr[193u] - reference.device.risc.gpr[192u];
+                const uint32_t jit_ticks = native.device.risc.gpr[193u] - native.device.risc.gpr[192u];
+                if (ref_ticks != 3u || jit_ticks != 3u)
+                    fprintf(stderr, "[%s] Timer delta: pipeline=%u native=%u\n", label, ref_ticks, jit_ticks);
+                rdv_risc *r[] = {&reference.device.risc, &native.device.risc};
+                for (unsigned i = 0; i < 2u; ++i) {
+                    r[i]->gpr[193u] -= r[i]->gpr[192u];
+                    r[i]->gpr[192u] = 0u;
+                    CHECK(r[i]->gpr[193u] == 3u);
+                }
+            }
             compare_boards(label, &reference, &native, ref_vram, jit_vram, bytes);
             if (reference.device.risc.clip != native.device.risc.clip ||
                 reference.device.risc.scale != native.device.risc.scale ||
@@ -2035,7 +2058,8 @@ static void test_opcode_differential(void) {
             CHECK(reference.device.risc.last_prefetch_address == native.device.risc.last_prefetch_address);
             rdv_board_jit_profile p;
             CHECK(rdv_board_jit_get_profile(&native, &p));
-            CHECK(p.native_retired == 3u && p.interpreter_exits == 0u && native.device.risc.issued == 0u);
+            CHECK(p.native_retired == instruction_count && p.interpreter_exits == 0u &&
+                  native.device.risc.issued == 0u);
             rdv_board_bus_destroy(&reference);
             rdv_board_bus_destroy(&native);
             ++checked;
@@ -2192,10 +2216,59 @@ static void test_native_fifo_partial_input(void) {
     CHECK(cpu.retired == 5u && cpu.in_head == 1u && cpu.in_size == 0u);
     CHECK(cpu.gpr[183] == 0x8a8a8a8au);
 
+    wr_be32(vram, 0x1100u, enc_rrr(0x30u, 180u, 40u, 33u));
+    wr_be32(vram, 0x1104u, enc_halt());
+    vrd_cpu_reset(&cpu, 0x1100u);
+    CHECK(vrd_cpu_fifo_push_in(&cpu, 0x12345678u));
+    CHECK(vrd_jit_run(jit, &cpu, 100) == VRD_EXIT_STALL_INPUT);
+    CHECK(cpu.pc == 0x1100u && cpu.retired == 5u && cpu.in_size == 1u);
+    CHECK(vrd_cpu_fifo_push_in(&cpu, 0x01020304u));
+    CHECK(vrd_jit_run(jit, &cpu, 100) == VRD_EXIT_HALT);
+    CHECK(cpu.retired == 7u && cpu.in_size == 1u);
+    CHECK(cpu.gpr[180u] == 0x8a8a8a8au && cpu.gpr[181u] == 0x1336597cu);
+
     vrd_jit_destroy(jit);
     free(jit);
     free(vram);
     puts("  [PASS] FIFO peeks preserve the word, dual reads stall atomically, and the ring wraps.");
+}
+
+static void test_native_fifo_mixed_peek_pop(void) {
+    const uint32_t bytes = 65536u;
+    uint8_t *ref_vram = calloc(1u, bytes);
+    uint8_t *jit_vram = calloc(1u, bytes);
+    const uint8_t ops[] = {0x10u, 0x20u, 0x30u, 0xd2u, 0xdau};
+    CHECK(ref_vram && jit_vram);
+    for (unsigned i = 0u; i < sizeof(ops); ++i) {
+        for (unsigned delay = 0u; delay < 2u; ++delay) {
+            rdv_board_bus reference, native;
+            setup_board(&reference, ref_vram, bytes, false);
+            setup_board(&native, jit_vram, bytes, true);
+            wr_be32(ref_vram, 0x1000u, delay ? enc_j24(0x6eu, 0x1010u / 4u) : enc_nop());
+            const bool pair_sources = ops[i] == 0x20u || ops[i] == 0xdau;
+            wr_be32(ref_vram, 0x1004u, enc_rrr(ops[i], 180u, 40u, pair_sources ? 32u : 33u));
+            wr_be32(ref_vram, 0x1008u, enc_halt());
+            wr_be32(ref_vram, 0x1010u, enc_halt());
+            memcpy(jit_vram, ref_vram, bytes);
+            rdv_board_bus *boards[] = {&reference, &native};
+            for (unsigned k = 0u; k < 2u; ++k) {
+                rdv_board_bus *b = boards[k];
+                CHECK(rdv_board_host_fifo_write(b, 0u, 4u, 0x12345678u) == RDV_OK);
+                CHECK(rdv_board_run_clocks(b, 100u) == RDV_OK);
+                CHECK(!b->device.risc.halted && b->risc_tick_status == RDV_STALL_INPUT);
+                CHECK(b->device.risc.input.size == 1u && b->device.risc.gpr[180u] == 0u);
+                CHECK(rdv_board_host_fifo_write(b, 0u, 4u, 0x01020304u) == RDV_OK);
+                CHECK(rdv_board_run_clocks(b, 100u) == RDV_OK);
+                CHECK(b->device.risc.halted && b->device.risc.input.size == 1u);
+            }
+            compare_boards("mixed FIFO peek/pop", &reference, &native, ref_vram, jit_vram, bytes);
+            rdv_board_bus_destroy(&reference);
+            rdv_board_bus_destroy(&native);
+        }
+    }
+    free(ref_vram);
+    free(jit_vram);
+    puts("  [PASS] Mixed FIFO inputs stall atomically in ALU, STEP and branch delay slots.");
 }
 
 typedef struct test_graphics_link {
@@ -2355,6 +2428,105 @@ static void test_prefetch_observer_rebind(void) {
     rdv_board_bus_destroy(&board);
     free(vram);
     puts("  [PASS] Native PRE/LVRA record aligned hints and honor observer rebinding.");
+}
+
+static void test_native_timed_prefetch(void) {
+    const uint32_t bytes = 65536u;
+    uint8_t *ref_vram = calloc(1u, bytes);
+    uint8_t *jit_vram = calloc(1u, bytes);
+    rdv_fabric_profile timing = native_timing_profile;
+    timing.shared_line_bytes = 16u;
+    rdv_board_bus reference, native;
+    CHECK(ref_vram && jit_vram);
+    CHECK(rdv_board_bus_init(&reference, RDV_CHIP_V2200, ref_vram, bytes, NULL, 0u, &timing) == RDV_OK);
+    CHECK(rdv_board_bus_init(&native, RDV_CHIP_V2200, jit_vram, bytes, NULL, 0u, &timing) == RDV_OK);
+    rdv_board_jit_disable(&reference);
+    rdv_board_jit_bind_hardware_mode(&native);
+
+    wr_be32(ref_vram, 0x1000u, enc_imm16(0x76u, 184u, 0x2003u));
+    wr_be32(ref_vram, 0x1004u, enc_rrr(0x72u, 186u, 0u, 184u));
+    wr_be32(ref_vram, 0x1008u, enc_j24(0x6eu, 0x1018u / 4u));
+    wr_be32(ref_vram, 0x100cu, enc_rrr(0x73u, 0u, 3u, 184u)); /* Populate line 0x2010. */
+    wr_be32(ref_vram, 0x1010u, enc_rrr(0x10u, 184u, 33u, 0u)); /* Wrong path. */
+    wr_be32(ref_vram, 0x1018u, enc_rrr(0x75u, 188u, 3u, 184u)); /* Same line, hint 0x2020. */
+    wr_be32(ref_vram, 0x101cu, enc_rrr(0x72u, 190u, 0u, 184u)); /* Line 0x2000 was evicted. */
+    wr_be32(ref_vram, 0x1020u, enc_halt());
+    wr_be32(ref_vram, 0x2000u, 0x32547698u);
+    wr_be32(ref_vram, 0x2018u, 0xa1b2c3d4u);
+    wr_be32(ref_vram, 0x201cu, 0x55667788u);
+    memcpy(jit_vram, ref_vram, bytes);
+
+    rdv_board_bus *boards[] = {&reference, &native};
+    for (unsigned i = 0u; i < 2u; ++i) {
+        rdv_board_bus *b = boards[i];
+        rdv_risc *r = &b->device.risc;
+        b->device.mem.wrap_local = true;
+        r->strict_hazards = false;
+        rdv_pixel_registers_apply_hardware_defaults(&b->pixel_state);
+        rdv_risc_host_start(r, 0x1000u);
+        r->flag = 0u;
+        b->native[0x48] = 0u;
+        b->risc_held = false;
+        b->risc_reset_armed = false;
+        r->host_hold = false;
+        CHECK(rdv_board_run_clocks(b, 500u) == RDV_OK);
+        CHECK(r->halted && r->prefetch_requests == 2u && r->last_prefetch_address == 0x2020u);
+        CHECK(r->gpr[254u] == 0x1010u);
+        CHECK(r->gpr[186u] == 0x32547698u && r->gpr[190u] == 0x32547698u);
+        CHECK(r->gpr[188u] == 0xa1b2c3d4u && r->gpr[189u] == 0x55667788u);
+        CHECK(b->fabric.stats.requests[RDV_MASTER_RISC_D] == 4u);
+        CHECK(b->fabric.stats.shared_misses == 3u && b->fabric.stats.shared_hits == 1u);
+    }
+    rdv_board_jit_profile profile;
+    CHECK(rdv_board_jit_get_profile(&native, &profile));
+    CHECK(profile.native_retired == 7u && profile.interpreter_exits == 0u);
+    rdv_board_bus_destroy(&reference);
+    rdv_board_bus_destroy(&native);
+    free(ref_vram);
+    free(jit_vram);
+    puts("  [PASS] Timed native PRE and LVRA match the pipeline's shared-buffer requests.");
+}
+
+static bool reject_first_prefetch(void *user, uint32_t address, uint64_t cycle, uint32_t *wait) {
+    unsigned *calls = user;
+    CHECK(address == 0x2018u && cycle == 2u);
+    *wait = 4u;
+    return ++*calls == 2u;
+}
+
+static void test_native_timed_prefetch_retry(void) {
+    const uint32_t bytes = 65536u;
+    uint8_t *vram = calloc(1u, bytes);
+    vrd_jit *jit = calloc(1u, sizeof(*jit));
+    CHECK(vram && jit);
+#if defined(__aarch64__) || defined(_M_ARM64)
+    CHECK(vrd_jit_init(jit, VRD_ARCH_ARM64, 0u));
+#else
+    CHECK(vrd_jit_init(jit, VRD_ARCH_X86_64, 0u));
+#endif
+    vrd_cpu cpu;
+    unsigned calls = 0u;
+    vrd_cpu_init(&cpu, vram, bytes, NULL);
+    cpu.pc = 0x1000u;
+    cpu.gpr[184u] = 0x2015u;
+    cpu.gpr[254u] = 0x5555u;
+    cpu.vram_timing_user = &calls;
+    cpu.timed_prefetch = reject_first_prefetch;
+    wr_be32(vram, 0x1000u, enc_rrr(0x00u, 190u, 190u, 1u));
+    wr_be32(vram, 0x1004u, enc_j24(0x6eu, 0x1018u / 4u));
+    wr_be32(vram, 0x1008u, enc_rrr(0x73u, 0u, 1u, 184u));
+    wr_be32(vram, 0x1018u, enc_halt());
+
+    CHECK(vrd_jit_run(jit, &cpu, 100) == VRD_EXIT_GRAPHICS);
+    CHECK(cpu.pc == 0x1004u && cpu.retired == 1u && cpu.cycles == 1u);
+    CHECK(cpu.gpr[190u] == 1u && cpu.gpr[254u] == 0x5555u && cpu.prefetch_requests == 0u);
+    CHECK(vrd_jit_run(jit, &cpu, 100) == VRD_EXIT_HALT);
+    CHECK(cpu.gpr[190u] == 1u && cpu.gpr[254u] == 0x100cu && cpu.prefetch_requests == 1u);
+    CHECK(cpu.last_prefetch_address == 0x2018u && cpu.retired == 4u && cpu.cycles == 7u);
+    vrd_jit_destroy(jit);
+    free(jit);
+    free(vram);
+    puts("  [PASS] Rejected timed PRE preserves the link and retries without replaying older instructions.");
 }
 
 static void test_native_even_odd_issue(void) {
@@ -2949,9 +3121,12 @@ int main(void) {
     test_special_register_reads_and_links();
     test_fifo_spr_loop();
     test_native_fifo_partial_input();
+    test_native_fifo_mixed_peek_pop();
     test_native_graphics_linking();
     test_graphics_fifo_branch();
     test_prefetch_observer_rebind();
+    test_native_timed_prefetch();
+    test_native_timed_prefetch_retry();
     test_drawctl_and_sort_chaining();
     test_fast_fill_all_opcodes();
     test_native_parallel_span_clocks();
