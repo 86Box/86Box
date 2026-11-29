@@ -57,6 +57,21 @@ static unsigned a20_recalculations;
 static uint32_t board_dma_mask;
 static uint8_t  board_dma_autoinc[4];
 
+/* The standalone harness has no concurrent media operations. */
+int
+thread_wait_mutex(mutex_t *mutex)
+{
+    (void) mutex;
+    return 0;
+}
+
+int
+thread_release_mutex(mutex_t *mutex)
+{
+    (void) mutex;
+    return 0;
+}
+
 void
 softresetx86(void)
 {
@@ -444,6 +459,12 @@ setup(pc98_mb_t *board, fdc_t *fdc)
 }
 
 static void
+select_bank(pc98_mb_t *b, unsigned bank)
+{
+    fdc_out(0xbe, bank ? 3 : 2, b); /* Switch ports while keeping the 1MB drive mode. */
+}
+
+static void
 command(pc98_mb_t *b, unsigned bank, const uint8_t *bytes, unsigned n)
 {
     for (unsigned i = 0; i < n; i++)
@@ -506,6 +527,7 @@ test_bios_floppy_equipment(void)
         fdd_set_type(&drives[0], installed ? fdd_get_from_internal_name("35_2hd_nec") : 0);
         fdd_set_type(&drives[1], installed == 2 ? fdd_get_from_internal_name("35_2hd_nec") : 0);
         for (unsigned bank = 0; bank < 2; bank++) {
+            select_bank(&b, bank);
             uint8_t res[7];
             for (unsigned unit = 0; unit < 4; unit++) {
                 const uint8_t recal[] = { 0x07, (uint8_t) unit };
@@ -537,12 +559,49 @@ test_bios_floppy_equipment(void)
 }
 
 static void
+test_port_exchange(void)
+{
+    pc98_mb_t b;
+    fdc_t     f;
+    setup(&b, &f);
+    CHECK((fdc_in(0xbe, &b) & 3) == 3);
+
+    for (unsigned mode = 0; mode < 4; mode++) {
+        const unsigned bank = mode & 1;
+        const uint16_t inactive[] = { bank ? 0xc8 : 0x90, bank ? 0xca : 0x92, bank ? 0xcc : 0x94 };
+
+        fdc_out(0xbe, mode, &b);
+        CHECK((fdc_in(0xbe, &b) & 3) == mode);
+        CHECK((fdc_in(bank ? 0x90 : 0xc8, &b) & 0xf0) == 0x80);
+        CHECK(fdc_in(bank ? 0x94 : 0xcc, &b) != 0xff);
+        for (unsigned i = 0; i < sizeof(inactive) / sizeof(inactive[0]); i++)
+            CHECK(fdc_in(inactive[i], &b) == 0xff);
+
+        fdc_out(inactive[1], 0x0a, &b); /* READ ID must not start. */
+        fdc_out(inactive[2], 0x88, &b); /* Neither reset nor change motor/DMAE. */
+        CHECK(!b.fdc_in_params && !b.wrapper_readid_need);
+        CHECK((f.dor & 4) && !b.motor_on && b.dmae_640);
+        CHECK(f.dma_ch == (bank ? 2 : 3) && f.irq == (bank ? 11 : 10));
+    }
+
+    select_bank(&b, 0);
+    fdc_out(0xcc, 0, &b);
+    CHECK(!f.dma);
+    select_bank(&b, 1);
+    CHECK(f.dma);
+    select_bank(&b, 0);
+    CHECK(!f.dma);
+    fifo_close(f.fifo_p);
+}
+
+static void
 test_specify_dma_mode(void)
 {
     for (unsigned bank = 0; bank < 2; bank++) {
         pc98_mb_t b;
         fdc_t     f;
         setup(&b, &f);
+        select_bank(&b, bank);
         const uint8_t specify[] = { 0x03, 0xef, 0x03 }; /* ND=1: programmed I/O. */
         command(&b, bank, specify, sizeof(specify));
         CHECK(f.specify[1] == 0x03 && !f.dma);
@@ -569,30 +628,32 @@ test_live_route_access(void)
         pc98_mb_t b;
         fdc_t     f;
         setup(&b, &f);
+        select_bank(&b, bank);
         const uint8_t specify[] = { 0x03, 0xef, 0x03 };
         command(&b, bank, specify, sizeof(specify));
         fdc_out(bank ? 0x94 : 0xcc, bank ? 0 : 0x18, &b);
         const uint8_t read[] = { 0x46, 0, 0, 0, 1, 3, 1, 0x1b, 0xff };
         command(&b, bank, read, sizeof(read));
         CHECK(b.fdc_route_lock && b.fdc_route_lock_bank == bank);
-        fdc_out(0xbe, bank ? 2 : 3, &b); /* Select the idle opposite identity. */
+        select_bank(&b, !bank);
         CHECK(f.dma_ch == (bank ? 2 : 3) && f.irq == (bank ? 11 : 10));
-        /* The core also accepts programmed-I/O sector bytes. Inject a byte
-         * through its actual media callback, then read the owning FIFO. */
+        /* The shared FIFO moves to the selected port while the transfer route
+         * stays pinned. An access to the inactive port must not consume data. */
         CHECK(fdc_data(&f, 0xa5, 0) == 0);
-        CHECK((fdc_in(bank ? 0x90 : 0xc8, &b) & 0xf0) == 0xf0);
-        CHECK(fdc_in(bank ? 0x92 : 0xca, &b) == 0xa5);
+        CHECK(fdc_in(bank ? 0x90 : 0xc8, &b) == 0xff);
+        CHECK(fdc_in(bank ? 0x92 : 0xca, &b) == 0xff);
+        CHECK(fdc_in(bank ? 0xca : 0x92, &b) == 0xa5);
         CHECK(b.fdc_route_lock);
         CHECK(f.dma_ch == (bank ? 2 : 3) && f.irq == (bank ? 11 : 10));
         /* A FIFO probe without a pending result likewise cannot finish it. */
-        (void) fdc_in(bank ? 0x92 : 0xca, &b);
+        (void) fdc_in(bank ? 0xca : 0x92, &b);
         CHECK(b.fdc_route_lock);
         fdc_error(&f, 0x04, 0); /* Complete through the production result path. */
         uint8_t res[7];
-        CHECK(result(&b, bank, res) == 7);
+        CHECK(result(&b, !bank, res) == 7);
         CHECK(!b.fdc_route_lock);
         CHECK(f.dma_ch == (bank ? 3 : 2) && f.irq == (bank ? 10 : 11));
-        fdc_out(bank ? 0x94 : 0xcc, 0x80, &b);
+        fdc_out(bank ? 0xcc : 0x94, 0x80, &b);
         fifo_close(f.fifo_p);
     }
 }
@@ -606,6 +667,7 @@ test_pio_write_payload(void)
             pc98_mb_t b;
             fdc_t     f;
             setup(&b, &f);
+            select_bank(&b, bank);
             const uint8_t specify[] = { 0x03, 0xef, 0x03 };
             command(&b, bank, specify, sizeof(specify));
             fdc_out(bank ? 0x94 : 0xcc, bank ? 0 : 0x18, &b);
@@ -641,11 +703,12 @@ test_busy_fifo_writes(void)
             pc98_mb_t b;
             fdc_t     f;
             setup(&b, &f);
+            select_bank(&b, bank);
             fdc_out(bank ? 0x94 : 0xcc, bank ? 0 : 0x18, &b);
             const uint8_t read[] = { 0x46, 0, 0, 0, 1, 3, 1, 0x1b, 0xff };
             command(&b, bank, read, sizeof(read));
             CHECK((fdc_in(bank ? 0x90 : 0xc8, &b) & 0xf0) != 0x80);
-            fdc_out(bank ? 0xca : 0x92, commands[byte], &b);
+            fdc_out(bank ? 0x92 : 0xca, commands[byte], &b);
             CHECK(b.fdc_cmd == 0x06 && !b.fdc_in_params);
             CHECK(!b.wrapper_seek_need && !b.wrapper_readid_need);
             CHECK(b.fdc_route_lock && b.fdc_route_lock_bank == bank);
@@ -674,6 +737,7 @@ test_reset_routes(void)
         timer_set_delay_u64(&f.timer, 100 * TIMER_USEC);
         dma_set_drq(bank ? 2 : 3, 1);
         uint16_t ctrl = bank ? 0xcc : 0x94; /* Reset through the opposite identity. */
+        select_bank(&b, !bank);
         fdc_out(ctrl, 0x80, &b);
         CHECK(!drq[2] && !drq[3]);
         CHECK(!timer_is_enabled(&f.timer));
@@ -701,13 +765,14 @@ test_reset_across_identities(void)
         const uint16_t assert_port  = bank ? 0x94 : 0xcc;
         const uint16_t release_port = bank ? 0xcc : 0x94;
         for (unsigned repetition = 0; repetition < 2; repetition++) {
+            select_bank(&b, bank);
             pc98_fdc_lock_route(&b, bank);
             dma_set_drq(bank ? 2 : 3, 1);
             fdc_out(assert_port, 0x80, &b);
             CHECK(!(f.dor & 4) && f.stat == 0);
             CHECK(!drq[2] && !drq[3] && !b.fdc_route_lock);
             /* Address exchange does not create a second reset pin/latch. */
-            fdc_out(0xbe, bank ? 2 : 3, &b);
+            select_bank(&b, !bank);
             fdc_out(release_port, 0, &b);
             CHECK(f.dor & 4);
             CHECK(timer_is_enabled(&f.timer));
@@ -801,6 +866,7 @@ test_recalibrate_after_reset(void)
             pc98_mb_t b;
             fdc_t     f;
             setup(&b, &f);
+            select_bank(&b, bank);
             fdd_set_type(&drives[unit], fdd_get_from_internal_name("35_2hd_nec"));
             /* RESET clears the controller's position counters, while a real
              * mechanism stays where its head last stepped. RECALIBRATE must
@@ -1123,6 +1189,7 @@ main(void)
 {
     test_drive_presence();
     test_bios_floppy_equipment();
+    test_port_exchange();
     test_specify_dma_mode();
     test_live_route_access();
     test_pio_write_payload();

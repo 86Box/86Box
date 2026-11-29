@@ -283,7 +283,6 @@ typedef struct pc98_mb_t {
     uint8_t motor_1mb;
     uint8_t motor_640;
     uint8_t motor_on;
-    uint8_t fdc_bank_1mb;
     /* The generic 86Box uPD765 has one mutable IRQ/DMA route, while a PC-98
      * exposes that one controller through two identities.  Media commands are
      * asynchronous, so once one identity starts such a command its physical
@@ -1366,8 +1365,7 @@ pc98_fdc_cmd_has_drivesel(uint8_t cmd)
 static unsigned
 pc98_fdc_core_bank(const pc98_mb_t *d)
 {
-    return d->fdc_route_lock ? (unsigned) d->fdc_route_lock_bank
-                             : (unsigned) d->fdc_bank_1mb;
+    return d->fdc_route_lock ? d->fdc_route_lock_bank : !!(d->fdc_mode & PC98_FDC_MODE_PE);
 }
 
 static void
@@ -1379,16 +1377,6 @@ pc98_fdc_apply_core_route(pc98_mb_t *d)
         return;
     fdc_set_irq(d->fdc, bank ? 11 : 10);
     fdc_set_dma_ch(d->fdc, bank ? 2 : 3);
-}
-
-static void
-pc98_fdc_route(pc98_mb_t *d, int port_1mb)
-{
-    /* Record which identity the guest most recently selected, but do not let
-     * that selection steal the physical IRQ/DMA lines from an asynchronous
-     * command which is already in flight on the other identity. */
-    d->fdc_bank_1mb = (uint8_t) !!port_1mb;
-    pc98_fdc_apply_core_route(d);
 }
 
 /* Switch register read back at 94h (1MB) or CCh (640KB).  TYP0/TYP1 describe
@@ -1483,10 +1471,10 @@ pc98_fdc_unlock_route(pc98_mb_t *d)
     pc98_fdc_apply_dma_gate(d);
 
 #if PC98_LOG_ENABLED
+    const unsigned bank = pc98_fdc_core_bank(d);
     if (pc98_fdc_logged < 200u)
         pclog("[PC98] FDC route unlock: selected=%s -> IRQ%d/DMA%d\n",
-              d->fdc_bank_1mb ? "1MB/92h" : "640KB/CAh",
-              d->fdc_bank_1mb ? 11 : 10, d->fdc_bank_1mb ? 2 : 3);
+              bank ? "1MB/92h" : "640KB/CAh", bank ? 11 : 10, bank ? 2 : 3);
 #endif
 }
 
@@ -1547,9 +1535,9 @@ pc98_fdc_apply_ctrl(pc98_mb_t *d, uint8_t val,
         picintc((1u << 10) | (1u << 11));
     }
 
-    /* Select the bank before touching /RESET: releasing it can schedule the
+    /* Apply the selected route before touching /RESET: releasing it can schedule the
      * post-reset interrupt straight away, so routing afterwards is too late. */
-    pc98_fdc_route(d, !port_640);
+    pc98_fdc_apply_core_route(d);
     pc98_fdc_apply_dma_gate(d);
 
     if (was_in_reset == in_reset)
@@ -1998,10 +1986,31 @@ pc98_fdc_report_transfer(pc98_mb_t *d)
 #endif
 }
 
+/* BEh D0 switches the address decode of the shared controller. */
+static int
+pc98_fdc_port_selected(const pc98_mb_t *d, uint16_t port)
+{
+    switch (port) {
+        case 0x90:
+        case 0x92:
+        case 0x94:
+            return !!(d->fdc_mode & PC98_FDC_MODE_PE);
+        case 0xc8:
+        case 0xca:
+        case 0xcc:
+            return !(d->fdc_mode & PC98_FDC_MODE_PE);
+        default:
+            return 1;
+    }
+}
+
 static uint8_t
 fdc_in(uint16_t port, void *priv)
 {
     pc98_mb_t *d = (pc98_mb_t *) priv;
+    if (!pc98_fdc_port_selected(d, port))
+        return 0xff;
+
     switch (port) {
         case 0x90:
         case 0xc8:
@@ -2017,7 +2026,7 @@ fdc_in(uint16_t port, void *priv)
                     return 0x90u;
                 /* A wrapper-owned seek is parameter-driven even though the generic
                  * core is idle.  Expose CB while its parameters are being accepted. */
-                if (d->wrapper_seek_need && d->fdc_bank_1mb == bank)
+                if (d->wrapper_seek_need)
                     return 0x90u;
                 return fdc_read(4, d->fdc);
             }
@@ -2104,6 +2113,9 @@ static void
 fdc_out(uint16_t port, uint8_t val, void *priv)
 {
     pc98_mb_t *d = (pc98_mb_t *) priv;
+    if (!pc98_fdc_port_selected(d, port))
+        return;
+
     switch (port) {
         case 0x92:
         case 0xca:
@@ -2145,7 +2157,6 @@ fdc_out(uint16_t port, uint8_t val, void *priv)
                         picintc(1u << (bank ? 11 : 10));
                     }
 
-                    pc98_fdc_route(d, bank != 0u);
                     pc98_fdc_apply_dma_gate(d);
                     if (bank)
                         d->motor_1mb = 1;
@@ -2298,7 +2309,8 @@ fdc_out(uint16_t port, uint8_t val, void *priv)
                 d->fdc_mode = new_mode;
                 if (old_1mb != new_1mb)
                     pc98_fdc_density(d, new_1mb);
-                pc98_fdc_route(d, !!(new_mode & PC98_FDC_MODE_PE));
+                pc98_fdc_apply_core_route(d);
+                pc98_fdc_apply_dma_gate(d);
                 return;
             }
         case 0x04be:
@@ -2729,7 +2741,7 @@ pc98_mb_reset(void *priv)
          * of which the board drives from 94h/CCh.  Come up with reset released
          * and the motors off so the first command starts media polling even if
          * the firmware never pulses RESET. */
-        pc98_fdc_route(d, 1);
+        pc98_fdc_apply_core_route(d);
         pc98_fdc_apply_dma_gate(d);
         pc98_fdc_density(d, 1);
         fdc_write(2, 0x0cu, d->fdc);
