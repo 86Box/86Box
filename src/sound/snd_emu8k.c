@@ -1689,6 +1689,8 @@ emu8k_outw(uint16_t addr, uint16_t val, void *priv)
                         emu8k_envelope_t *const vol_env              = &emu8k->voice[emu8k->cur_voice].vol_envelope;
                         int                     old_on               = emu8k->voice[emu8k->cur_voice].env_engine_on;
                         emu8k->voice[emu8k->cur_voice].env_engine_on = DCYSUSV_GENERATOR_ENGINE_ON(val);
+                        if (!emu8k->voice[emu8k->cur_voice].env_engine_on)
+                            emu8k->voice[emu8k->cur_voice].vol_trigger_pending = 0;
 
                         if (emu8k->voice[emu8k->cur_voice].env_engine_on && old_on != emu8k->voice[emu8k->cur_voice].env_engine_on) {
                             if (!emu8k->hwcf3_written && !DCYSUSV_IS_RELEASE(val) && emu8k->hwcf3 != 0x04) {
@@ -1705,6 +1707,8 @@ emu8k_outw(uint16_t addr, uint16_t val, void *priv)
                             emu8k->voice[emu8k->cur_voice].lfo2_count.addr = 0;
                             // Trigger envelopes
                             if (ATKHLDV_TRIGGER(emu8k->voice[emu8k->cur_voice].atkhldv)) {
+                                emu8k->voice[emu8k->cur_voice].vol_trigger_clock   = emu8k->wc;
+                                emu8k->voice[emu8k->cur_voice].vol_trigger_pending = 1;
                                 vol_env->value_amp_hz = 0;
                                 emu8k->voice[emu8k->cur_voice].overshoot_samples = -1; /* AWE32Emu */
                                 if (vol_env->delay_samples) {
@@ -1972,6 +1976,8 @@ emu8k_outw(uint16_t addr, uint16_t val, void *priv)
                         }
                         vol_env->hold_samples = ATKHLDV_HOLD_TO_EMU_SAMPLES(val);
                         if (ATKHLDV_TRIGGER(val) && emu8k->voice[emu8k->cur_voice].env_engine_on) {
+                            emu8k->voice[emu8k->cur_voice].vol_trigger_clock   = emu8k->wc;
+                            emu8k->voice[emu8k->cur_voice].vol_trigger_pending = 1;
                             /*TODO: I assume that "envelope trigger" is the same as new note
                              * (since changing the IP can be done when modulating pitch too) */
                             emu8k->voice[emu8k->cur_voice].lfo1_count.addr = 0;
@@ -2543,17 +2549,10 @@ emu8k_voice_mix(emu8k_voice_t *emu_voice, int32_t dat, int32_t *mix,
     *chorus += (dat * emu_voice->csl_chor_send) >> 8;
 }
 
-static inline uint64_t
-emu8k_voice_envelope_tick(emu8k_voice_t *emu_voice)
+static inline int32_t
+emu8k_voice_volume_envelope_tick(emu8k_voice_t *emu_voice)
 {
-    if (!emu_voice->env_engine_on)
-        return freqtable[emu_voice->ip];
-
-    int32_t attenuation  = emu_voice->initial_att;
-    int32_t filtercut    = emu_voice->initial_filter;
-    int32_t currentpitch = emu_voice->ip;
-
-    /* run envelopes */
+    int32_t attenuation = 0;
     emu8k_envelope_t *volenv = &emu_voice->vol_envelope;
     switch (volenv->state) {
         case ENV_DELAY:
@@ -2621,6 +2620,22 @@ emu8k_voice_envelope_tick(emu8k_voice_t *emu_voice)
         default:
             break;
     }
+
+    return attenuation;
+}
+
+static inline uint64_t
+emu8k_voice_envelope_tick(emu8k_voice_t *emu_voice, int advance_volume, int latch_volume)
+{
+    if (!emu_voice->env_engine_on)
+        return freqtable[emu_voice->ip];
+
+    int32_t attenuation  = emu_voice->initial_att;
+    int32_t filtercut    = emu_voice->initial_filter;
+    int32_t currentpitch = emu_voice->ip;
+
+    if (advance_volume)
+        attenuation += emu8k_voice_volume_envelope_tick(emu_voice);
 
     emu8k_envelope_t *modenv = &emu_voice->mod_envelope;
     switch (modenv->state) {
@@ -2742,7 +2757,8 @@ emu8k_voice_envelope_tick(emu8k_voice_t *emu_voice)
     if (filtercut < 0)
         filtercut = 0;
 
-    emu_voice->vtft_vol_target    = env_vol_db_to_vol_target[attenuation >> 5];
+    if (latch_volume)
+        emu_voice->vtft_vol_target = env_vol_db_to_vol_target[attenuation >> 5];
     emu_voice->vtft_filter_target = filtercut >> 5;
     emu_voice->ptrx_pit_target    = freqtable[currentpitch] >> 18;
     return freqtable[currentpitch];
@@ -2768,7 +2784,7 @@ emu8k_pci_voice_tick(emu8k_voice_t *voice, emu8k_sample_read_t read_sample,
         emu8k_voice_mix(voice, dat, mix, &sends->reverb, &sends->chorus);
     }
 
-    const uint64_t target = emu8k_voice_envelope_tick(voice);
+    const uint64_t target = emu8k_voice_envelope_tick(voice, 1, 1);
     /* Keep the full precision of IP once the current pitch reaches its target. */
     const uint64_t step = voice->cpf_curr_pitch == voice->ptrx_pit_target
         ? target
@@ -2808,7 +2824,19 @@ emu8k_update_chunk(emu8k_t *emu8k, const int target)
                                     &emu8k->reverb_in_buffer[pos], &emu8k->chorus_in_buffer[pos]);
             }
 
-            emu8k_voice_envelope_tick(emu_voice);
+            /* The ISA envelope engine publishes one volume target per sample,
+             * with each voice assigned a slot in a 32-sample cycle. A trigger
+             * takes effect at the first slot at least two samples after the
+             * write. A cleared target stays zero until the next slot. */
+            const uint16_t clock = emu8k->wc + (pos - emu8k->pos) + 1;
+            int latch_volume = (clock & 31) == ((c + 1) & 31);
+            if (emu_voice->vol_trigger_pending && latch_volume &&
+                (uint16_t) (clock - emu_voice->vol_trigger_clock) >= 2) {
+                emu_voice->vol_trigger_pending = 0;
+                latch_volume = emu_voice->vtft_vol_target != 0;
+            }
+            emu8k_voice_envelope_tick(emu_voice, !emu_voice->vol_trigger_pending,
+                                      latch_volume && !emu_voice->vol_trigger_pending);
             /*
             I've recopilated these sentences to get an idea of how to loop
 
