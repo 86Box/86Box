@@ -1683,7 +1683,12 @@ scsi_command_check_ready(const scsi_cdrom_t *dev, const uint8_t *cdb)
                            check for ready status but they do on Y vendor.
                            Quite confusing I know.
          */
-        if (!dev->drv->is_sony || (cdb[0] != 0xc0))
+        if (dev->drv->is_nec && ((cdb[0] == GPCMD_NO_OPERATION_NEC) ||
+            (cdb[0] == GPCMD_UNKNOWN_SCSI2_NEC) || (cdb[0] == GPCMD_CADDY_EJECT_NEC) ||
+            (cdb[0] == GPCMD_READ_SUBCODEQ_PLAYING_STATUS_NEC)))
+            /* NEC drivers use these to find the drive, with or without a disc. */
+            ret = 0;
+        else if (!dev->drv->is_sony || (cdb[0] != 0xc0))
             ret = 1;
     } else if ((cdb[0] == GPCMD_READ_DVD_STRUCTURE) && (cdb[7] < 0xc0))
         ret = 1;
