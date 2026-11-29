@@ -2403,7 +2403,7 @@ static void rdv86_force_redraw(void *opaque) {
     {.name = "experimental_vram_timing", .description = "Model shared VRAM timing", .type = CONFIG_BINARY, \
      .default_int = 1}, \
     {.name = "experimental_native_cache_timing", .description = "Model native RISC cache timing", \
-     .type = CONFIG_BINARY, .default_int = 1},
+     .type = CONFIG_BINARY | CONFIG_WARN_PERFORMANCE, .default_int = 0},
 
 #ifdef RDV2X_HOST_VIDEO
 #    ifdef _WIN32

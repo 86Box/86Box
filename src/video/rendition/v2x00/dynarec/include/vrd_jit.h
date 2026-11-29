@@ -66,6 +66,8 @@ typedef struct vrd_block {
     bool              smc_hot;
     bool              has_self_loop;
     bool              has_timer;
+    bool              timed;
+    bool              timed_fetch_loop; /* a pinned loop contained in one VRAM I-cache line */
     vrd_block_exit    exits[VRD_MAX_BLOCK_EXITS];
     vrd_chain_edge   *incoming;      /* all blocks currently chained TO this block */
     vrd_code_page_ref page_refs[VRD_MAX_BLOCK_CODE_PAGES];
@@ -118,6 +120,7 @@ void       vrd_jit_invalidate_range(vrd_jit *jit, vrd_cpu *cpu, uint32_t addr, u
 
 /* Execute up to cycle_budget cycles using the configured backend (x86-64 or ARM64). */
 vrd_exit_reason vrd_jit_run(vrd_jit *jit, vrd_cpu *cpu, int32_t cycle_budget);
+uint32_t        vrd_jit_enter_timed_block(vrd_cpu *cpu, uint32_t block_id);
 
 #if defined(__APPLE__) && defined(__aarch64__) && defined(RDV2X_86BOX_HOST) && defined(USE_DYNAREC)
 void vrd_jit_call_apple_arm64(vrd_cpu *cpu, const uint8_t *entry);

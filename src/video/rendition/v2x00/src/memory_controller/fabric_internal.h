@@ -33,36 +33,42 @@ static inline uint32_t rdv_fabric_bswap16(const uint8_t *p) {
 #endif
 }
 
-static inline bool rdv_fabric_icache_timing_fast(rdv_fabric *f, uint32_t address, uint64_t cycle,
-                                                 uint32_t *extra) {
+static inline const rdv_fabric_line *rdv_fabric_icache_timing_line(const rdv_fabric *f,
+                                                                   uint32_t address, uint64_t cycle) {
     if (!f || !f->ready || (address & 3u) != 0u || address > 0x00fffffcu ||
-        !f->icache_active_last || !f->bound_risc || (f->bound_risc->flag & 8u) ||
-        cycle > UINT64_MAX / 64u)
-        return false;
+        !f->icache_active_last || !f->bound_risc || cycle > UINT64_MAX / 64u)
+        return NULL;
     if (f->memctl_configured &&
         ((f->memdiag & (1u << 6u)) || ((f->memctl & (1u << 14u)) && !f->video_blank)))
+        return NULL;
+
+    const uint32_t line = address >> f->i_line_shift;
+    const rdv_fabric_line *entry = &f->i_line[line & (f->cfg.i_sets - 1u)];
+    return entry->valid && entry->tag == line ? entry : NULL;
+}
+
+static inline bool rdv_fabric_icache_timing_hit(rdv_fabric *f, uint32_t address, uint64_t cycle,
+                                                uint32_t *extra) {
+    const rdv_fabric_line *entry = rdv_fabric_icache_timing_line(f, address, cycle);
+    if (!entry)
         return false;
-    {
-        const uint32_t line = address >> f->i_line_shift;
-        rdv_fabric_line *entry = &f->i_line[line & (f->cfg.i_sets - 1u)];
-        if (!entry->valid || entry->tag != line)
-            return false;
-        if (entry->ready_sclk > cycle) {
-            const uint64_t wait = entry->ready_sclk - cycle;
-            if (wait > 1000000u)
-                return false;
-            f->stats.requests[RDV_MASTER_RISC_I]++;
-            f->stats.i_hits++;
-            f->stats.merged_misses++;
-            *extra = (uint32_t)wait;
-            return true;
-        }
-        f->stats.requests[RDV_MASTER_RISC_I]++;
-        f->stats.i_hits++;
-        /* RDV-EVID-031: a ready hit completes in the F stage (V2200 §2.12). */
-        *extra = 0u;
-        return true;
-    }
+
+    const bool pending = entry->ready_sclk > cycle;
+    const uint64_t wait = pending ? entry->ready_sclk - cycle : 0u;
+    if (wait > 1000000u)
+        return false;
+    f->stats.requests[RDV_MASTER_RISC_I]++;
+    f->stats.i_hits++;
+    f->stats.merged_misses += pending;
+    /* RDV-EVID-031: a ready hit completes in the F stage (V2200 §2.12). */
+    *extra = (uint32_t)wait;
+    return true;
+}
+
+static inline bool rdv_fabric_icache_timing_fast(rdv_fabric *f, uint32_t address, uint64_t cycle,
+                                                 uint32_t *extra) {
+    return f && f->bound_risc && !(f->bound_risc->flag & 8u) &&
+           rdv_fabric_icache_timing_hit(f, address, cycle, extra);
 }
 
 static inline bool rdv_fabric_icache_fetch_fast(rdv_fabric *f, uint32_t address, uint32_t *out) {

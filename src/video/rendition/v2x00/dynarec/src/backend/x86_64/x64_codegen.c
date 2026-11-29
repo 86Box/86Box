@@ -92,19 +92,21 @@ static void emit_call_helper(x64_buf *b, vrd_helper_id id) {
     x64_call_mem64(b, X64_RBP, h_off);
 }
 
-static void emit_progress(x64_buf *b, unsigned cycles, unsigned insns) {
+static void emit_progress(x64_buf *b, const vrd_ir_block *ir, unsigned cycles, unsigned insns) {
     x64_sub_mem32_imm(b, X64_RBP, off_cpu(offsetof(vrd_cpu, cycles_left)), (int32_t)cycles);
     x64_add_mem64_imm(b, X64_RBP, off_cpu(offsetof(vrd_cpu, cycles)), (int32_t)cycles);
     x64_add_mem64_imm(b, X64_RBP, off_cpu(offsetof(vrd_cpu, retired)), (int32_t)insns);
+    if (ir->timed_loads && insns)
+        x64_store32_imm(b, X64_RBP, off_cpu(offsetof(vrd_cpu, pending_load)), ir->load_at[insns]);
 }
 
-static void emit_account(x64_buf *b, unsigned cycles, unsigned insns) {
-    emit_progress(b, cycles, insns);
+static void emit_account(x64_buf *b, const vrd_ir_block *ir, unsigned cycles, unsigned insns) {
+    emit_progress(b, ir, cycles, insns);
     x64_add_mem64_imm(b, X64_RBP, off_cpu(offsetof(vrd_cpu, block_execs)), 1);
 }
 
 static void emit_account_block(x64_buf *b, const vrd_ir_block *ir) {
-    emit_account(b, ir->guest_cycles, ir->guest_insns);
+    emit_account(b, ir, ir->guest_cycles, ir->guest_insns);
 }
 
 static int branch_op_to_cc(uint8_t op) {
@@ -185,7 +187,13 @@ static bool block_can_pin_loop(const vrd_ir_block *ir, bool *has_vram) {
             return false;
         case VRD_IR_LOAD:
         case VRD_IR_STORE:
+            if (ir->timed_loads)
+                return false;
             *has_vram = true;
+            break;
+        case VRD_IR_SMC_CHECK:
+            if (ir->timed_loads)
+                return false;
             break;
         case VRD_IR_STORE_YUV:
         case VRD_IR_SORT:
@@ -404,6 +412,12 @@ static void emit_settle_loop_stats(x64_buf *b, const vrd_ir_block *ir, int budge
             inverse *= 2u - odd_cycles * inverse;
         x64_imul_ri(b, false, X64_RAX, X64_RAX, (int32_t)inverse);
     }
+    if (ir->timed_loads && ir->start_pc < VRD_LOCAL_MAX) {
+        /* The first iteration's fetch was charged by the block entry.
+         * Every subsequent iteration hit the same ready instruction line. */
+        x64_lea_disp32(b, X64_RDX, X64_RAX, -1);
+        x64_add_mem64_reg(b, X64_RBP, off_cpu(offsetof(vrd_cpu, extra_loop_fetch_hits)), X64_RDX);
+    }
     x64_add_mem64_reg(b, X64_RBP, off_cpu(offsetof(vrd_cpu, branches)), X64_RAX);
     x64_add_mem64_reg(b, X64_RBP, off_cpu(offsetof(vrd_cpu, block_execs)), X64_RAX);
     if (ir->guest_cycles != ir->guest_insns) {
@@ -414,9 +428,22 @@ static void emit_settle_loop_stats(x64_buf *b, const vrd_ir_block *ir, int budge
 
 static void emit_leave_loop(x64_buf *b, const x64_ra *ra, const vrd_ir_block *ir, int budget_reg) {
     emit_settle_loop_stats(b, ir, budget_reg);
+    if (ir->timed_loads)
+        x64_store32_imm(b, X64_RBP, off_cpu(offsetof(vrd_cpu, pending_load)), 0u);
     emit_flush_pinned_written(b, ra, ir);
     if (budget_reg == X64_RBX)
         x64_load64(b, X64_RBX, X64_RBP, off_cpu(offsetof(vrd_cpu, vram)));
+}
+
+static void emit_loop_backedge(x64_buf *b, bool timed_fetch, size_t head) {
+    if (timed_fetch) {
+        const size_t exhausted = x64_jcc_rel32(b, X64_CC_LE, 0);
+        x64_cmp_mem32_imm0(b, X64_RBP, off_cpu(offsetof(vrd_cpu, timed_loop_ready)));
+        x64_patch_rel32(b, x64_jcc_rel32(b, X64_CC_NE, 0), head);
+        x64_patch_rel32(b, exhausted, b->pos);
+    } else {
+        x64_patch_rel32(b, x64_jcc_rel32(b, X64_CC_G, 0), head);
+    }
 }
 
 static void emit_memory_loop_checkpoint(x64_buf *b, const vrd_ir_block *ir, int budget_reg,
@@ -483,7 +510,7 @@ static void emit_slow_fifo(x64_buf *b, const vrd_jit *jit, const vrd_ir_block *i
     }
     size_t je_ok = x64_jcc_rel32(b, X64_CC_E, 0);
     if (n->aux)
-        emit_progress(b, ir->cycles_at[n->aux], n->aux);
+        emit_progress(b, ir, ir->cycles_at[n->aux], n->aux);
     x64_store32_imm(b, X64_RBP, off_cpu(offsetof(vrd_cpu, pc)), n->imm2);
     x64_jmp_abs_ptr(b, jit->epilogue_code);
     x64_patch_rel32(b, je_ok, b->pos);
@@ -521,16 +548,28 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
     uint32_t live_after[VRD_MAX_IR_OPS];
     const unsigned peak_temps = temp_liveness(ir, capture, live_after);
     bool has_vram = false;
+    const bool timed_fetch = ir->timed_loads && ir->start_pc < VRD_LOCAL_MAX;
     const bool zero_spill_loop = ir->has_self_loop &&
                                  ir->guest_cycles != 0u &&
+                                 (!timed_fetch || ir->guest_insns * 4u <= 32u - (ir->start_pc & 31u)) &&
                                  block_can_pin_loop(ir, &has_vram) &&
                                  count_distinct_gprs(ir) + peak_temps <=
                                      X64_POOL_SIZE - (has_vram ? 1u : 0u);
+    blk->timed_fetch_loop = zero_spill_loop && timed_fetch;
     const int budget_reg = has_vram ? X64_R15 : X64_RBX;
 
     /* Chained entry can arrive with an exhausted budget. */
     x64_cmp_mem32_imm0(&b, X64_RBP, off_cpu(offsetof(vrd_cpu, cycles_left)));
     size_t jle_budget = x64_jcc_rel32(&b, X64_CC_LE, 0);
+
+    size_t jz_timing_budget = 0u;
+    if (ir->timed_loads) {
+        x64_mov_rr64(&b, X64_ARG0, X64_RBP);
+        x64_mov_ri32(&b, X64_ARG1, blk->id);
+        emit_call_helper(&b, VRD_H_TIMED_BLOCK_ENTRY);
+        x64_test_rr32(&b, X64_RAX, X64_RAX);
+        jz_timing_budget = x64_jcc_rel32(&b, X64_CC_E, 0);
+    }
 
     if (zero_spill_loop) {
         x64_ra_preload_loop(&ra, &b, ir, budget_reg);
@@ -946,7 +985,7 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
                 emit_settle_loop_stats(&b, ir, budget_reg);
             x64_ra cold = ra;
             x64_ra_flush_gprs(&cold, &b, false);
-            emit_account(&b, ir->cycles_at[n->aux], n->aux);
+            emit_account(&b, ir, ir->cycles_at[n->aux], n->aux);
             x64_store32_imm(&b, X64_RBP, off_cpu(offsetof(vrd_cpu, pc)), n->imm);
             x64_store32_imm(&b, X64_RBP, off_cpu(offsetof(vrd_cpu, exit_reason)), VRD_EXIT_SMC);
             x64_jmp_abs_ptr(&b, jit->epilogue_code);
@@ -1099,7 +1138,7 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
             x64_test_rr32(&b, X64_RAX, X64_RAX);
             size_t je_ok = x64_jcc_rel32(&b, X64_CC_E, 0);
             if (n->aux)
-                emit_progress(&b, ir->cycles_at[n->aux], n->aux);
+                emit_progress(&b, ir, ir->cycles_at[n->aux], n->aux);
             x64_store32_imm(&b, X64_RBP, off_cpu(offsetof(vrd_cpu, pc)), n->imm2);
             x64_jmp_abs_ptr(&b, jit->epilogue_code);
             x64_patch_rel32(&b, je_ok, b.pos);
@@ -1120,7 +1159,7 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
             x64_test_rr32(&b, X64_RAX, X64_RAX);
             size_t je_ok = x64_jcc_rel32(&b, X64_CC_E, 0);
             if (n->aux)
-                emit_progress(&b, ir->cycles_at[n->aux], n->aux);
+                emit_progress(&b, ir, ir->cycles_at[n->aux], n->aux);
             x64_store32_imm(&b, X64_RBP, off_cpu(offsetof(vrd_cpu, pc)), n->imm2);
             x64_jmp_abs_ptr(&b, jit->epilogue_code);
             x64_patch_rel32(&b, je_ok, b.pos);
@@ -1183,7 +1222,7 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
             x64_test_rr32(&b, X64_RAX, X64_RAX);
             size_t jz_ok = x64_jcc_rel32(&b, X64_CC_E, 0);
             if (n->aux)
-                emit_progress(&b, ir->cycles_at[n->aux], n->aux);
+                emit_progress(&b, ir, ir->cycles_at[n->aux], n->aux);
             x64_jmp_abs_ptr(&b, jit->epilogue_code);
             x64_patch_rel32(&b, jz_ok, b.pos);
             break;
@@ -1234,7 +1273,7 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
     } else if (ir->term == VRD_TERM_JUMP_DIRECT) {
         if (zero_spill_loop) {
             x64_sub_ri32(&b, budget_reg, ir->guest_cycles);
-            x64_patch_rel32(&b, x64_jcc_rel32(&b, X64_CC_G, 0), loop_head_pos);
+            emit_loop_backedge(&b, blk->timed_fetch_loop, loop_head_pos);
         } else {
             emit_account_block(&b, ir);
             x64_add_mem64_imm(&b, X64_RBP, off_cpu(offsetof(vrd_cpu, branches)), 1);
@@ -1259,7 +1298,7 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
                 x64_test_rr32(&b, hc, hc);
             size_t jcc_fallthrough = x64_jcc_rel32(&b, branch_op_to_cc(ir->branch_op) ^ 1, 0);
             x64_sub_ri32(&b, budget_reg, ir->guest_cycles);
-            x64_patch_rel32(&b, x64_jcc_rel32(&b, X64_CC_G, 0), loop_head_pos);
+            emit_loop_backedge(&b, blk->timed_fetch_loop, loop_head_pos);
             jmp_loop_budget = x64_jmp_rel32(&b, 0);
 
             /* Fallthrough exits loop -> settle stats & flush all modified loop GPRs */
@@ -1333,6 +1372,8 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
         emit_leave_loop(&b, &ra, ir, budget_reg);
     }
     x64_patch_rel32(&b, jle_budget, b.pos);
+    if (jz_timing_budget)
+        x64_patch_rel32(&b, jz_timing_budget, b.pos);
     x64_store32_imm(&b, X64_RBP, off_cpu(offsetof(vrd_cpu, pc)), ir->start_pc);
     x64_store32_imm(&b, X64_RBP, off_cpu(offsetof(vrd_cpu, exit_reason)), VRD_EXIT_BUDGET);
     x64_jmp_abs_ptr(&b, jit->epilogue_code);

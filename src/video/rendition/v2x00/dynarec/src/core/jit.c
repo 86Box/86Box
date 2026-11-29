@@ -43,6 +43,33 @@ static void reserve_block_fetches(vrd_cpu *cpu, const vrd_block *blk) {
     }
 }
 
+uint32_t vrd_jit_enter_timed_block(vrd_cpu *cpu, uint32_t block_id) {
+    const vrd_block *blk = &cpu->jit->blocks[block_id];
+    cpu->pc = blk->start_pc;
+    if (blk->start_pc < VRD_LOCAL_MAX && cpu->prefetched_pc != blk->start_pc) {
+        reserve_block_fetches(cpu, blk);
+        if (cpu->cycles_left <= 0) {
+            cpu->prefetched_pc = blk->start_pc;
+            return 0u;
+        }
+    }
+
+    cpu->prefetched_pc = UINT32_MAX;
+    if (vrd_load_use_conflict(cpu->pending_load, blk->entry_reads)) {
+        cpu->pending_load = 0u;
+        ++cpu->cycles;
+        if (--cpu->cycles_left == 0) {
+            cpu->prefetched_pc = blk->start_pc;
+            return 0u;
+        }
+    }
+
+    if (blk->timed_fetch_loop)
+        cpu->timed_loop_ready = cpu->warm_instruction &&
+            cpu->warm_instruction(cpu->vram_timing_user, cpu, blk->start_pc);
+    return 1u;
+}
+
 vrd_exit_reason vrd_jit_run(vrd_jit *jit, vrd_cpu *cpu, int32_t cycle_budget) {
     if (!jit || !cpu || cycle_budget <= 0)
         return VRD_EXIT_BUDGET;
@@ -58,6 +85,9 @@ vrd_exit_reason vrd_jit_run(vrd_jit *jit, vrd_cpu *cpu, int32_t cycle_budget) {
     if (cpu->faulted)
         return VRD_EXIT_FAULT;
 
+    /* The x86-64 body prepares timing at every entry, including native chains.
+     * Other backends prepare and recover the pending load in the dispatcher. */
+    const bool dispatch_timing = cpu->vram_timing && jit->arch != VRD_ARCH_X86_64;
     while (cpu->cycles_left > 0) {
         jit->stats.dispatches++;
         vrd_block *blk = vrd_jit_lookup(jit, cpu, cpu->pc);
@@ -74,26 +104,9 @@ vrd_exit_reason vrd_jit_run(vrd_jit *jit, vrd_cpu *cpu, int32_t cycle_budget) {
             }
         }
 
-        if (cpu->vram_timing && blk->start_pc < VRD_LOCAL_MAX &&
-            cpu->prefetched_pc != blk->start_pc) {
-            reserve_block_fetches(cpu, blk);
-            if (cpu->cycles_left <= 0) {
-                cpu->prefetched_pc = blk->start_pc;
-                return VRD_EXIT_BUDGET;
-            }
-        }
-        if (cpu->vram_timing) {
-            cpu->prefetched_pc = UINT32_MAX;
-            if (vrd_load_use_conflict(cpu->pending_load, blk->entry_reads)) {
-                cpu->pending_load = 0u;
-                ++cpu->cycles;
-                if (--cpu->cycles_left == 0) {
-                    cpu->prefetched_pc = blk->start_pc;
-                    return VRD_EXIT_BUDGET;
-                }
-            }
-        }
-        const uint64_t start_retired = cpu->retired;
+        if (dispatch_timing && !vrd_jit_enter_timed_block(cpu, blk->id))
+            return VRD_EXIT_BUDGET;
+        const uint64_t start_retired = dispatch_timing ? cpu->retired : 0u;
 
         /* Complete deferred block chaining if the previous block exited unchained */
         if ((cpu->last_exit_tag & 0x80000000u) != 0u) {
@@ -135,7 +148,7 @@ vrd_exit_reason vrd_jit_run(vrd_jit *jit, vrd_cpu *cpu, int32_t cycle_budget) {
             }
         }
 
-        if (cpu->vram_timing && cpu->retired != start_retired) {
+        if (dispatch_timing && cpu->retired != start_retired) {
             const uint64_t count = cpu->retired - start_retired;
             cpu->pending_load = count <= blk->guest_insns ? blk->load_at[count] : 0u;
         }

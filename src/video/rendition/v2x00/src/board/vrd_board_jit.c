@@ -107,27 +107,36 @@ static void board_jit_set_timed_memory(rdv_board_bus *b, bool enabled) {
     rdv_risc_bind_timing(r, enabled ? &b->fabric : NULL, enabled ? rdv_fabric_timing : NULL);
 }
 
+static bool bridge_warm_instruction(void *user, const vrd_cpu *cpu, uint32_t pc) {
+    const rdv_board_bus *b = user;
+    const uint32_t offset = cpu->wrap_local ? pc & cpu->vram_mask : pc;
+    const rdv_fabric_line *line = rdv_fabric_icache_timing_line(&b->fabric, offset, cpu->cycles);
+    return !(cpu->flag & 8u) && line && line->ready_sclk <= cpu->cycles;
+}
+
 static void bridge_vram_timing(void *user, vrd_cpu *cpu, uint32_t address, unsigned bytes,
                               bool instruction) {
     rdv_board_bus *b = user;
     rdv_risc *r = &b->device.risc;
-    const uint32_t saved_flag = r->flag;
     const uint32_t offset = cpu->wrap_local ? address & cpu->vram_mask : address;
     uint64_t ready;
     uint32_t extra;
-    r->flag = cpu->flag; /* JIT special-register writes are synchronized at slice exit. */
     const bool cache_hit = instruction
-        ? bytes == 4u && rdv_fabric_icache_timing_fast(&b->fabric, offset, cpu->cycles, &extra)
+        ? bytes == 4u && !(cpu->flag & 8u) &&
+          rdv_fabric_icache_timing_hit(&b->fabric, offset, cpu->cycles, &extra)
         : rdv_fabric_dcache_timing_fast(&b->fabric, offset, bytes, cpu->cycles, &extra);
     rdv_result result = RDV_OK;
     if (cache_hit)
         ready = cpu->cycles + extra;
-    else
+    else {
+        const uint32_t saved_flag = r->flag;
+        r->flag = cpu->flag; /* Guest register changes become visible at slice exit. */
         result = rdv_fabric_request(
             &b->fabric, instruction ? RDV_MASTER_RISC_I : RDV_MASTER_RISC_D,
             instruction ? RDV_ACCESS_INSTRUCTION : RDV_ACCESS_READ, offset, bytes, cpu->cycles,
             &ready);
-    r->flag = saved_flag;
+        r->flag = saved_flag;
+    }
     if (result != RDV_OK)
         return;
     if (!instruction)
@@ -778,8 +787,7 @@ bool vrd_board_jit_init(rdv_board_bus *b) {
         b->fabric.cfg.i_line_bytes == 32u) {
         j->cpu.vram_timing_user = b;
         j->cpu.vram_timing = bridge_vram_timing;
-        j->jit.enable_chaining = false;
-        j->jit.enable_self_loops = false;
+        j->cpu.warm_instruction = bridge_warm_instruction;
     }
 
     b->dynarec = j;
@@ -1033,9 +1041,6 @@ void rdv_board_jit_configure(rdv_board_bus *b, bool force_interpreter, bool chai
     if (!j)
         return;
 
-    if (j->cpu.vram_timing)
-        chaining = self_loops = false;
-
     if (block_limit == 0u || block_limit > VRD_MAX_BLOCK_INSNS)
         block_limit = VRD_MAX_BLOCK_INSNS;
 
@@ -1093,6 +1098,11 @@ bool vrd_board_jit_run(rdv_board_bus *b, unsigned budget, unsigned *ran_out,
 
     const vrd_exit_reason ex = vrd_jit_run(&j->jit, &j->cpu, (int32_t)budget);
 
+    if (j->cpu.extra_loop_fetch_hits) {
+        b->fabric.stats.requests[RDV_MASTER_RISC_I] += j->cpu.extra_loop_fetch_hits;
+        b->fabric.stats.i_hits += j->cpu.extra_loop_fetch_hits;
+        j->cpu.extra_loop_fetch_hits = 0u;
+    }
     const uint64_t delta = j->cpu.cycles - start_cycles;
     j->native_retired += j->cpu.retired - start_retired;
     j->input_stalls += ex == VRD_EXIT_STALL_INPUT;

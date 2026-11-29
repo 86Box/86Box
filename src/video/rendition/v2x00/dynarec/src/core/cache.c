@@ -35,7 +35,7 @@ static inline uint32_t l1_index(uint32_t pc) {
 }
 
 static inline bool block_matches_cpu(const vrd_block *b, const vrd_cpu *cpu, uint32_t pc) {
-    if (!b || !b->valid || b->start_pc != pc)
+    if (!b || !b->valid || b->start_pc != pc || b->timed != (cpu->vram_timing != NULL))
         return false;
     if (b->uses_seg && b->seg_key != (cpu->seg & 0x7777u))
         return false;
@@ -330,7 +330,7 @@ vrd_block *vrd_jit_compile(vrd_jit *jit, vrd_cpu *cpu, uint32_t pc) {
 
     if (!vrd_ir_build(cpu, pc, hot_page, jit->max_block_insns, &ir) || ir.overflow)
         return NULL;
-    if (!jit->enable_self_loops)
+    if (!jit->enable_self_loops || (ir.timed_loads && jit->arch != VRD_ARCH_X86_64))
         ir.has_self_loop = false;
     vrd_ir_optimize(&ir, jit->enable_ir_optimization);
 
@@ -359,6 +359,7 @@ vrd_block *vrd_jit_compile(vrd_jit *jit, vrd_cpu *cpu, uint32_t pc) {
     blk->smc_hot         = ir.smc_sensitive;
     blk->has_self_loop   = ir.has_self_loop;
     blk->has_timer       = ir.has_timer;
+    blk->timed           = ir.timed_loads;
 
     jit->code_used = (jit->code_used + 15u) & ~(size_t)15u;
     size_t start_off = jit->code_used;
@@ -393,6 +394,8 @@ void vrd_jit_chain(vrd_jit *jit, vrd_block *src, unsigned exit_idx, vrd_block *d
     if (!jit->enable_chaining || !src || !dst || !src->valid || !dst->valid)
         return;
     if (exit_idx >= VRD_MAX_BLOCK_EXITS)
+        return;
+    if (src->timed != dst->timed || (src->timed && jit->arch != VRD_ARCH_X86_64))
         return;
     /* Do not chain into or out of hot SMC pages (prevents patch/unlink thrashing!)
      * or out of blocks that mutate Seg / DrawCtl (exit keys differ from entry keys!). */

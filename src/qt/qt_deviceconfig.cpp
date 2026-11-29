@@ -21,6 +21,7 @@
 #include "qt_settings.hpp"
 
 #include <QDebug>
+#include <QCoreApplication>
 #include <QComboBox>
 #include <QPushButton>
 #include <QFormLayout>
@@ -304,7 +305,7 @@ DeviceConfig::ProcessConfig(void *dc, const void *c, const bool is_dep)
                 break;
         }
 
-        switch (config->type) {
+        switch (config->type & ~CONFIG_WARN_PERFORMANCE) {
             default:
                 break;
             case CONFIG_BINARY:
@@ -312,6 +313,18 @@ DeviceConfig::ProcessConfig(void *dc, const void *c, const bool is_dep)
                     auto *cbox = new QCheckBox();
                     cbox->setObjectName(config->name);
                     cbox->setChecked(value > 0);
+                    if (config->type & CONFIG_WARN_PERFORMANCE) {
+                        const QIcon icon(QStringLiteral(":/misc/qt/icons/warning.ico"));
+                        const QString warning = QCoreApplication::translate(
+                            "SettingsMachine", "These settings are only needed by software that depends on "
+                                               "very specific hardware behavior. They can greatly reduce performance.");
+                        const auto updateWarning = [cbox, icon, warning](bool enabled) {
+                            cbox->setIcon(enabled ? icon : QIcon());
+                            cbox->setToolTip(enabled ? warning : QString());
+                        };
+                        connect(cbox, &QCheckBox::toggled, cbox, updateWarning);
+                        updateWarning(cbox->isChecked());
+                    }
                     if (formLayout == ui->formLayout) {
                         formLayout->addRow(tr(config->description).append(colon), cbox);
                     } else {
@@ -747,7 +760,7 @@ DeviceConfig::ConfigureDevice(const _device_ *device, int instance, Settings *se
                     break;
             }
 
-            switch (config->type) {
+            switch (config->type & ~CONFIG_WARN_PERFORMANCE) {
                 default:
                     break;
                 case CONFIG_BINARY:

@@ -56,6 +56,7 @@ typedef enum vrd_helper_id {
     VRD_H_GFX_CMD,           /* uint32_t(vrd_cpu *c, uint32_t pc, uint32_t raw_ir) -> 0 ok, !=0 fallback */
     VRD_H_FIFO_CHECK,        /* uint32_t(vrd_cpu *c, uint32_t packed_need) -> 0 ok, 1 stall */
     VRD_H_GFX_LINK,          /* uint32_t(vrd_cpu *c, uint32_t pc, uint32_t raw_ir, uint32_t link) */
+    VRD_H_TIMED_BLOCK_ENTRY, /* uint32_t(vrd_cpu *c, uint32_t block_id) -> 1 if ready */
     VRD_HELPER_COUNT
 } vrd_helper_id;
 
@@ -70,6 +71,7 @@ typedef uint32_t (*vrd_gfx_exec_fn)(void *user, struct vrd_cpu *cpu, uint32_t pc
 typedef void (*vrd_fifo_refill_fn)(void *user, struct vrd_cpu *cpu);
 typedef void (*vrd_vram_timing_fn)(void *user, struct vrd_cpu *cpu, uint32_t address,
                                    unsigned bytes, bool instruction);
+typedef bool (*vrd_warm_instruction_fn)(void *user, const struct vrd_cpu *cpu, uint32_t pc);
 
 /* Architectural state shared 1:1 with compiled x86-64 / ARM64 code.
  * Keep hot fields within the first 2 KiB for compact immediate displacements. */
@@ -100,6 +102,7 @@ typedef struct vrd_cpu {
     uint32_t last_timed_data_line;
     unsigned pending_load;
     uint32_t prefetched_pc;
+    uint32_t timed_loop_ready;
     uint32_t current_block_id;
     uint32_t active_block_invalidated;
     bool allow_tri_z_clear;
@@ -149,6 +152,8 @@ typedef struct vrd_cpu {
     vrd_fifo_refill_fn  fifo_refill;
     void               *vram_timing_user;
     vrd_vram_timing_fn  vram_timing;
+    vrd_warm_instruction_fn warm_instruction; /* zero-wait hit that survives a pure loop */
+    uint64_t extra_loop_fetch_hits;
 
     bool halted;
     bool faulted;

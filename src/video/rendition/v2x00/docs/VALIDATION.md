@@ -215,12 +215,14 @@ period in MClks. Scheduled refresh honors blanking and the stop and disable
 controls. Physical bank mapping, FIFO watermark and phase, and DRAM times
 still require measurements on a fitted board.
 
-**Model native RISC cache timing** is enabled by default. It dispatches each
-compiled block to account for instruction fetches, including branch delay
-slots, and times load misses through the fabric. Data loads within the most
-recently timed line still run inline. Translated instructions use authoritative
-VRAM contents. Users can turn off the option to restore block chaining and
-self-loop optimization.
+**Model native RISC cache timing** is opt-in. It accounts for instruction
+fetches, including branch delay slots, and times data loads through the fabric.
+Data loads within the most recently timed line run inline. On x86-64, chained
+blocks run the same fetch, budget and load-use checks as dispatched blocks.
+A register-only self-loop within one ready instruction line can keep guest
+registers in host registers across iterations and tally the extra cache hits
+at exit. Loops that miss this check still take the normal timed path.
+Translated instructions use authoritative VRAM contents.
 
 The fabric and draw tests check address-dependent bursts, explicit refills,
 programmed refresh, and completion clocks at two memory ratios. The draw

@@ -67,18 +67,19 @@ static void wr_be32(uint8_t *vram, uint32_t addr, uint32_t w) {
 
 static uint32_t g_seed_table[RDV_SEED_ROM_WORDS];
 
+static const rdv_fabric_profile native_timing_profile = {
+    .line_bytes = 16u, .i_line_bytes = 32u, .i_sets = 64u, .d_sets = 64u,
+    .banks = 4u, .bank_bit = 4u, .row_bit = 12u, .mclk_numerator = 2u,
+    .mclk_denominator = 1u, .hit_cycles = 1u, .row_hit_mclks = 2u,
+    .row_miss_mclks = 4u, .precharge_mclks = 2u, .burst_mclks = 2u,
+    .pixel_burst_bytes = 64u, .native_cache_timing = true,
+};
+
 static void test_native_vram_cache_timing(bool icache_off) {
-    const rdv_fabric_profile profile = {
-        .line_bytes = 16u, .i_line_bytes = 32u, .i_sets = 64u, .d_sets = 64u,
-        .banks = 4u, .bank_bit = 4u, .row_bit = 12u, .mclk_numerator = 2u,
-        .mclk_denominator = 1u, .hit_cycles = 1u, .row_hit_mclks = 2u,
-        .row_miss_mclks = 4u, .precharge_mclks = 2u, .burst_mclks = 2u,
-        .pixel_burst_bytes = 64u, .native_cache_timing = true,
-    };
     uint8_t *vram = calloc(65536u, 1u);
     rdv_board_bus *b = calloc(1u, sizeof(*b));
     CHECK(vram && b);
-    CHECK(rdv_board_bus_init(b, RDV_CHIP_V2200, vram, 65536u, NULL, 0u, &profile) == RDV_OK);
+    CHECK(rdv_board_bus_init(b, RDV_CHIP_V2200, vram, 65536u, NULL, 0u, &native_timing_profile) == RDV_OK);
     if (b->dynarec) {
         b->device.mem.wrap_local = true;
         b->device.risc.strict_hazards = false;
@@ -2725,6 +2726,106 @@ static void test_x64_native_load_use(void) {
     free(vram);
 }
 
+static void test_x64_timed_chains(void) {
+    uint8_t *vram = calloc(1u, 65536u);
+    vrd_jit *dispatched = calloc(1u, sizeof(*dispatched));
+    vrd_jit *chained = calloc(1u, sizeof(*chained));
+    CHECK(vram && dispatched && chained);
+    CHECK(vrd_jit_init(dispatched, VRD_ARCH_X86_64, 0u) && vrd_jit_init(chained, VRD_ARCH_X86_64, 0u));
+    dispatched->enable_chaining = false;
+
+    /* The forward jump loads r176 in its delay slot. The target immediately
+     * reads r176 and then Timer. A second block jumps back for more visits. */
+    wr_be32(vram, 0x1000u, enc_j24(0x68u, 15));
+    wr_be32(vram, 0x1004u, enc_rrr(0x72u, 176u, 0u, 200u));
+    wr_be32(vram, 0x1040u, enc_rrr(0x00u, 180u, 176u, 1u));
+    wr_be32(vram, 0x1044u, enc_rrr(0x10u, 181u, 0u, 39u));
+    wr_be32(vram, 0x1048u, enc_rrr(0x01u, 182u, 182u, 1u));
+    wr_be32(vram, 0x104cu, enc_br(0x61u, -20, 182u));
+    wr_be32(vram, 0x1050u, enc_nop());
+    wr_be32(vram, 0x1054u, enc_halt());
+    wr_be32(vram, 0x2000u, 7u);
+    const int32_t fetch_wait = 3;
+    vrd_cpu expected, actual;
+    vrd_cpu_init(&expected, vram, 65536u, NULL);
+    expected.pc = 0x1000u;
+    expected.gpr[182] = 80u;
+    expected.gpr[200] = 0x2000u;
+    expected.vram_timing = fixed_fetch_wait;
+    expected.vram_timing_user = (void *)&fetch_wait;
+    actual = expected;
+
+    for (unsigned slice = 0u; slice < 160u && !expected.halted; ++slice) {
+        static const int32_t budgets[] = {3, 31, 5, 15, 10, 25};
+        const int32_t budget = budgets[slice % (sizeof(budgets) / sizeof(budgets[0]))];
+        const vrd_exit_reason reason = vrd_jit_run(dispatched, &expected, budget);
+        CHECK(vrd_jit_run(chained, &actual, budget) == reason);
+        CHECK(actual.pc == expected.pc && actual.cycles == expected.cycles &&
+              actual.retired == expected.retired && actual.branches == expected.branches);
+        CHECK(actual.pending_load == expected.pending_load && actual.prefetched_pc == expected.prefetched_pc);
+        CHECK(memcmp(actual.gpr, expected.gpr, sizeof(actual.gpr)) == 0);
+    }
+    CHECK(actual.halted && expected.halted && actual.gpr[180] == 8u && actual.gpr[182] == 0u);
+    CHECK(chained->stats.chains_patched >= 2u && chained->stats.dispatches < dispatched->stats.dispatches);
+    vrd_jit_destroy(chained);
+    vrd_jit_destroy(dispatched);
+    free(chained);
+    free(dispatched);
+    free(vram);
+}
+
+static void test_x64_timed_self_loops(void) {
+    for (unsigned mode = 0u; mode < 3u; ++mode) {
+        uint64_t cycles[2], requests[2], hits[2], misses[2], dispatches[2];
+        uint32_t timer[2];
+        for (unsigned fast = 0u; fast < 2u; ++fast) {
+            uint8_t *vram = calloc(65536u, 1u);
+            rdv_board_bus *b = calloc(1u, sizeof(*b));
+            CHECK(vram && b);
+            CHECK(rdv_board_bus_init(b, RDV_CHIP_V2200, vram, 65536u, NULL, 0u, &native_timing_profile) == RDV_OK);
+            CHECK(b->dynarec);
+            b->device.mem.wrap_local = true;
+            b->device.risc.strict_hazards = false;
+            rdv_pixel_registers_apply_hardware_defaults(&b->pixel_state);
+            rdv_board_jit_bind_hardware_mode(b);
+            rdv_board_jit_configure(b, false, false, fast != 0u, true, 0u);
+
+            /* A line-contained loop may pin its registers. Run the same
+             * loop with ICacheOff and across a line boundary as controls. */
+            const uint32_t pc = mode == 2u ? 0x101cu : 0x1000u;
+            wr_be32(vram, pc,       enc_rrr(0x01u, 182u, 182u, 1u));
+            wr_be32(vram, pc + 4u,  enc_rrr(0x10u, 180u, 0u, 39u));
+            wr_be32(vram, pc + 8u,  enc_br(0x61u, -3, 182u));
+            wr_be32(vram, pc + 12u, enc_nop());
+            wr_be32(vram, pc + 16u, enc_halt());
+            rdv_risc_host_start(&b->device.risc, pc);
+            b->device.risc.gpr[182] = 128u;
+            b->device.risc.flag = mode == 1u ? 8u : 0u;
+            b->native[0x48] = 0u;
+            b->risc_held = false;
+            b->risc_reset_armed = false;
+            b->device.risc.host_hold = false;
+            CHECK(rdv_board_run_clocks(b, 10000u) == RDV_OK);
+            CHECK(b->device.risc.halted && !b->device.risc.faulted && b->device.risc.gpr[182] == 0u);
+            CHECK(b->device.risc.retired == 513u && b->device.risc.branches == 128u);
+            rdv_board_jit_profile stats;
+            CHECK(rdv_board_jit_get_profile(b, &stats));
+            cycles[fast] = b->device.risc.cycles;
+            timer[fast] = b->device.risc.gpr[180];
+            requests[fast] = b->fabric.stats.requests[RDV_MASTER_RISC_I];
+            hits[fast] = b->fabric.stats.i_hits;
+            misses[fast] = b->fabric.stats.i_misses;
+            dispatches[fast] = stats.dispatches;
+            rdv_board_bus_destroy(b);
+            free(b);
+            free(vram);
+        }
+        CHECK(cycles[0] == cycles[1] && timer[0] == timer[1]);
+        CHECK(requests[0] == requests[1] && hits[0] == hits[1] && misses[0] == misses[1]);
+        CHECK(mode == 0u ? dispatches[1] < dispatches[0] : dispatches[1] == dispatches[0]);
+    }
+}
+
 static void test_x64_native_seedsr(void) {
     static const uint32_t shifts[] = {0u, 1u, 12u, 31u, 32u, 63u, 64u, 255u,
                                       UINT32_MAX, 0xffffffe1u, 0x80000000u, 0x7fffffffu};
@@ -2840,6 +2941,8 @@ int main(void) {
     test_x64_native_f2i();
     test_x64_native_seedsr();
     test_x64_native_load_use();
+    test_x64_timed_chains();
+    test_x64_timed_self_loops();
     test_x64_loop_temp_reuse();
 #endif
     test_opcode_differential();

@@ -47,6 +47,7 @@ void vrd_cpu_init(vrd_cpu *c, uint8_t *vram, uint32_t vram_bytes, const uint8_t 
     c->helpers[VRD_H_GFX_CMD]       = (uint64_t)(uintptr_t)&vrd_helper_gfx_cmd;
     c->helpers[VRD_H_GFX_LINK]      = (uint64_t)(uintptr_t)&vrd_helper_gfx_link;
     c->helpers[VRD_H_FIFO_CHECK]    = (uint64_t)(uintptr_t)&vrd_helper_fifo_check;
+    c->helpers[VRD_H_TIMED_BLOCK_ENTRY] = (uint64_t)(uintptr_t)&vrd_jit_enter_timed_block;
 }
 
 void vrd_cpu_reset(vrd_cpu *c, uint32_t start_pc) {
