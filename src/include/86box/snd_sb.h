@@ -333,6 +333,8 @@ extern void    ess_solo1_legacy_mpu_write(void *priv, uint16_t addr, uint8_t val
 extern void    ess_solo1_legacy_native_gameport(void *priv, uint16_t addr);
 extern void    ess_solo1_legacy_close(void *priv);
 
+extern void    sb_emu8008_legacy_config(void *priv, uint16_t sb_addr, uint16_t fm_addr, int irq, int dma);
+
 #ifdef EMU_DEVICE_H
 extern const device_t sb_emu8008_legacy_device;
 #endif

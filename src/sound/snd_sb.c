@@ -10513,6 +10513,21 @@ const device_t ess_1869_onboard_device = {
     .config        = ess_1688_pnp_config
 };
 
+/* IRQ 0 means no IRQ selected. */
+static void
+sb_emu8008_legacy_irq_update(void *priv, int set)
+{
+    const sb_dsp_t *dsp = (sb_dsp_t *) priv;
+
+    if (!dsp->sb_irqnum)
+        return;
+
+    if (set)
+        picint(1 << dsp->sb_irqnum);
+    else
+        picintc(1 << dsp->sb_irqnum);
+}
+
 static void *
 sb_emu8008_legacy_init(UNUSED(const device_t *info))
 {
@@ -10534,17 +10549,54 @@ sb_emu8008_legacy_init(UNUSED(const device_t *info))
     sb_add_music_source(sb, sb_get_music_buffer_sb16_awe32);
     sound_set_cd_audio_filter(sb16_awe32_filter_cd_audio, sb);
 
-    sb_dsp_setaddr(&sb->dsp, 0x0220);
-    sb_dsp_setirq(&sb->dsp, 5);
-    sb_dsp_setdma8(&sb->dsp, 1);
-    sb_dsp_setdma16(&sb->dsp, 5);
+    /* There is no high DMA channel; 16-bit transfers use the 8-bit one. */
+    sb_dsp_setdma16(&sb->dsp, ISAPNP_DMA_DISABLED);
+    sb_dsp_setdma16_enabled(&sb->dsp, 0);
+    sb_dsp_irq_attach(&sb->dsp, sb_emu8008_legacy_irq_update, &sb->dsp);
 
-    io_sethandler(0x0220, 0x0004, sb->opl.read, NULL, NULL, sb->opl.write, NULL, NULL, sb->opl.priv);
-    io_sethandler(0x0228, 0x0002, sb->opl.read, NULL, NULL, sb->opl.write, NULL, NULL, sb->opl.priv);
-    io_sethandler(0x0388, 0x0004, sb->opl.read, NULL, NULL, sb->opl.write, NULL, NULL, sb->opl.priv);
-    io_sethandler(0x0224, 0x0002, sb_ct1745_mixer_read, NULL, NULL, sb_ct1745_mixer_write, NULL, NULL, sb);
+    /* Resources are decoded by the PCI device (sb_emu8008_legacy_config). */
+    sb_dsp_setaddr(&sb->dsp, 0);
+    sb_dsp_setirq(&sb->dsp, 0);
+    sb_dsp_setdma8(&sb->dsp, ISAPNP_DMA_DISABLED);
+    sb_dsp_setdma16_8(&sb->dsp, 0xff);
 
     return sb;
+}
+
+void
+sb_emu8008_legacy_config(void *priv, uint16_t sb_addr, uint16_t fm_addr, int irq, int dma)
+{
+    sb_t    *sb     = (sb_t *) priv;
+    uint16_t old_sb;
+
+    if (sb == NULL)
+        return;
+
+    old_sb = sb->dsp.sb_addr;
+    if (old_sb) {
+        io_removehandler(old_sb, 0x0004, sb->opl.read, NULL, NULL, sb->opl.write, NULL, NULL, sb->opl.priv);
+        io_removehandler(old_sb + 8, 0x0002, sb->opl.read, NULL, NULL, sb->opl.write, NULL, NULL, sb->opl.priv);
+        io_removehandler(old_sb + 4, 0x0002, sb_ct1745_mixer_read, NULL, NULL, sb_ct1745_mixer_write, NULL, NULL, sb);
+    }
+    sb_dsp_setaddr(&sb->dsp, sb_addr);
+    if (sb_addr) {
+        io_sethandler(sb_addr, 0x0004, sb->opl.read, NULL, NULL, sb->opl.write, NULL, NULL, sb->opl.priv);
+        io_sethandler(sb_addr + 8, 0x0002, sb->opl.read, NULL, NULL, sb->opl.write, NULL, NULL, sb->opl.priv);
+        io_sethandler(sb_addr + 4, 0x0002, sb_ct1745_mixer_read, NULL, NULL, sb_ct1745_mixer_write, NULL, NULL, sb);
+    }
+
+    if (sb->opl_pnp_addr)
+        io_removehandler(sb->opl_pnp_addr, 0x0004, sb->opl.read, NULL, NULL, sb->opl.write, NULL, NULL, sb->opl.priv);
+    sb->opl_pnp_addr = fm_addr;
+    if (fm_addr)
+        io_sethandler(fm_addr, 0x0004, sb->opl.read, NULL, NULL, sb->opl.write, NULL, NULL, sb->opl.priv);
+
+    if ((irq != sb->dsp.sb_irqnum) && sb->dsp.sb_irqnum)
+        picintc(1 << sb->dsp.sb_irqnum);
+    sb_dsp_setirq(&sb->dsp, irq);
+
+    sb_dsp_setdma8(&sb->dsp, (dma >= 0) ? dma : ISAPNP_DMA_DISABLED);
+    sb_dsp_setdma16_8(&sb->dsp, (dma >= 0) ? dma : 0xff);
 }
 
 static void
