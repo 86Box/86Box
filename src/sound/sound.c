@@ -144,13 +144,9 @@ void *filter_midi_p                                          = NULL;
 
 static const SOUND_CARD sound_cards[] = {
     // clang-format off
+    // TO CONTRIBUTORS: New device additions should be sorted alphabetically.
     { &device_none                  },
     { &device_internal              },
-    /* NEC C-BUS, added by the PC-9801VX integration. */
-    { &pc98_26k_device              },
-    { &pc98_86_device               },
-    { &pc98_speakboard_device       },
-    { &pc98_sparkboard_device       },
     /* ISA */
     { &adgold_device                },
     { &soundmaster_device           },
@@ -242,6 +238,11 @@ static const SOUND_CARD sound_cards[] = {
     { &ymf701_device                },
     { &ymf718_device                },
     { &ymf719_device                },
+    /* C-BUS */
+    { &pc98_26k_device              },
+    { &pc98_86_device               },
+    { &pc98_speakboard_device       },
+    { &pc98_sparkboard_device       },
     /* MCA */
     { &adlib_mca_device             },
     { &ess_chipchat_16_mca_device   },
