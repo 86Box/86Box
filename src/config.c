@@ -404,6 +404,7 @@ load_general(void)
 
     enable_overscan  = !!ini_section_get_int(cat, "enable_overscan", 0);
     vid_cga_contrast = !!ini_section_get_int(cat, "vid_cga_contrast", 0);
+    disable_doubling = !!ini_section_get_int(cat, "disable_doubling", 0);
     video_grayscale  = ini_section_get_int(cat, "video_grayscale", 0);
     video_graytype   = ini_section_get_int(cat, "video_graytype", 0);
 
@@ -3683,6 +3684,11 @@ save_general(void)
         ini_section_delete_var(cat, "vid_cga_contrast");
     else
         ini_section_set_int(cat, "vid_cga_contrast", vid_cga_contrast);
+
+    if (disable_doubling == 0)
+        ini_section_delete_var(cat, "disable_doubling");
+    else
+        ini_section_set_int(cat, "disable_doubling", disable_doubling);
 
     if (video_grayscale == 0)
         ini_section_delete_var(cat, "video_grayscale");
