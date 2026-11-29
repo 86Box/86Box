@@ -1,7 +1,7 @@
 /* Exercise the production board ports, 765, drive timers and IMG/86F decoder.
  * Only host services (clock, IRQs, DMA memory and UI) are adapted. */
 #ifndef PC98_FDC_SOURCE
-#    define PC98_FDC_SOURCE "../../src/floppy/fdc.c"
+#    define PC98_FDC_SOURCE "../../src/floppy/fdc_common_upd765.c"
 #endif
 #ifndef PC98_FDD_SOURCE
 #    define PC98_FDD_SOURCE "../../src/floppy/fdd.c"
@@ -18,6 +18,7 @@
 double fdd_audio_get_seek_time(void *priv, int tracks, int direction);
 #include PC98_FDD_SOURCE
 #include PC98_FDC_SOURCE
+#include "../../src/floppy/fdc_common_ctrl.c"
 #include PC98_BOARD_SOURCE
 #ifdef PC98_REAL_DMA
 #    include "../../src/dma.c"
@@ -209,6 +210,18 @@ ui_sb_update_icon(int a, int b)
 }
 void
 ui_sb_update_icon_write(int a, int b)
+{
+    (void) a;
+    (void) b;
+}
+void
+ui_sb_update_icon_state(int a, int b)
+{
+    (void) a;
+    (void) b;
+}
+void
+ui_sb_update_icon_wp(int a, int b)
 {
     (void) a;
     (void) b;
@@ -410,9 +423,10 @@ setup(pc98_mb_t *board, fdc_t *fdc)
     memset(drq, 0, sizeof(drq));
     asserted_irqs = 0;
     for (int i = 0; i < 4; i++) {
-        fdc->fdd[i]     = &drives[i];
-        drives[i].fdc   = fdc;
-        drives[i].empty = 1;
+        fdc->fdd[i]         = &drives[i];
+        drives[i].ctrl     = &fdc_ctrl;
+        drives[i].ctrl_priv = fdc;
+        drives[i].empty    = 1;
     }
     fdc->flags  = FDC_FLAG_PC98 | FDC_FLAG_NEC | FDC_FLAG_NO_TDR;
     fdc->irq    = 11;
@@ -861,6 +875,29 @@ read_sector(pc98_mb_t *b)
 }
 
 static void
+test_turbo_read_id(pc98_mb_t *b)
+{
+    const uint8_t id[] = { 0x4a, 0 };
+    uint8_t       first_sector = 0;
+
+    fdd_set_turbo(&drives[0], 1);
+    for (unsigned attempt = 0; attempt < 2; attempt++) {
+        uint8_t res[7] = { 0 };
+        command(b, 1, id, sizeof(id));
+        for (unsigned i = 0; i < 200000 && (fdc_in(0x90, b) & 0xf0) != 0xd0; i++)
+            if (!tick(b))
+                break;
+        CHECK(result(b, 1, res) == 7);
+        CHECK(!(res[0] & 0xc0) && !res[1] && !res[2]);
+        CHECK(res[3] == 0 && res[4] == 0 && res[5] >= 1 && res[5] <= 8 && res[6] == 3);
+        if (attempt)
+            CHECK(res[5] != first_sector);
+        first_sector = res[5];
+    }
+    fdd_set_turbo(&drives[0], 0);
+}
+
+static void
 test_real_media_resets(void)
 {
     char  filename[] = "pc98-floppy-test-generated.img";
@@ -883,10 +920,11 @@ test_real_media_resets(void)
     fdd_set_check_bpb(&drives[0], 0);
     d86f_setup(&drives[0]);
     img_load(&drives[0], filename);
-    CHECK(drives[0].readsector != NULL);
+    CHECK(drives[0].fmt.readsector != NULL);
     drives[0].empty = 0;
     fdd_do_seek(&drives[0], 0);
     read_sector(&b); /* Fresh emulator startup. */
+    test_turbo_read_id(&b);
     /* Retaining a mounted IMG across a motherboard/core reset must not
      * leave its decoder on the cylinder reached before the reset. */
     fdd_forced_seek(&drives[0], 16);
@@ -916,7 +954,7 @@ test_real_media_resets(void)
     /* The UI hard reset closes and recreates devices while retaining media. */
     for (unsigned i = 0; i < 3; i++) {
         fdc_close(f);
-        CHECK(drives[0].local != NULL && drives[0].fdc == NULL);
+        CHECK(drives[0].local != NULL && drives[0].ctrl_priv == NULL);
         f     = fdc_init(&fdc_pc98_device);
         b.fdc = f;
         pc98_mb_reset(&b);
@@ -1054,9 +1092,9 @@ test_model_a20_ports(void)
         for (unsigned enabled = 0; enabled < 2; enabled++) {
             rammask = enabled ? 0xffffffffu : 0x000fffffu;
             CHECK(a20_in(0xf2, &b) == (enabled ? 0xfe : 0xff));
-            for (unsigned nmi = 0; nmi < 2; nmi++) {
-                b.nmi_ff = nmi;
-                CHECK(a20_in(0xf6, &b) == (model == PC98_MODEL_VX ? 0xff : (enabled ? 0u : 1u) | (nmi << 1)));
+            for (unsigned nmi_enabled = 0; nmi_enabled < 2; nmi_enabled++) {
+                b.nmi_ff = nmi_enabled;
+                CHECK(a20_in(0xf6, &b) == (model == PC98_MODEL_VX ? 0xff : (enabled ? 0u : 1u) | (nmi_enabled << 1)));
             }
         }
         for (unsigned value = 0; value < 256; value++) {
