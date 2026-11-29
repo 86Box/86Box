@@ -414,7 +414,7 @@ ps2_close(void *priv)
 {
     atkbc_dev_t *dev = (atkbc_dev_t *) priv;
 
-    free(dev);
+    kbc_at_dev_close(dev);
 }
 
 static const device_config_t ps2_config[] = {

@@ -17,6 +17,7 @@
 #include "cpu.h"
 #include <86box/device.h>
 #include <86box/timer.h>
+#include <86box/thread.h>
 #include <86box/dma.h>
 #include <86box/fdc.h>
 #include <86box/fdc_ext.h>
@@ -125,6 +126,7 @@ extern void softresetx86(void);
 /* Start with a small keyboard FIFO and grow it if the guest stops draining
  * the USART. Dropping a queued break byte would leave that guest key held. */
 #define PC98_KBD_FIFO_INITIAL 64u
+#define PC98_KBD_BYTE_US      (11.0 * 1000000.0 / 19200.0) /* start + 8 data + parity + stop */
 
 /* NEC uPD4990A-compatible serial RTC as wired in PC-9801VM/VX-class
  * systems.  Port 20h supplies C0/C1/C2, STB, CLK and DATA IN; DATA OUT
@@ -348,7 +350,9 @@ typedef struct pc98_mb_t {
      * unaffected by 8255 mode words and by an 80286 software reset. */
     uint8_t sys_port_c;
 
-    uint8_t *kbd_fifo;
+    mutex_t   *kbd_lock;
+    pc_timer_t kbd_timer;
+    uint8_t   *kbd_fifo;
     size_t   kbd_rp;
     size_t   kbd_count;
     size_t   kbd_capacity;
@@ -481,18 +485,48 @@ pc98_translate_scan(uint16_t scan)
     }
 }
 
+/* Host keys arrive on the UI (or automation) thread, while the 8251 and IRQ1
+ * belong to the emulation thread.  The FIFO is the only state the two share:
+ * the host side only appends to it, under kbd_lock, and bytes move into the
+ * 8251 only from the emulation thread (the port handlers and kbd_timer).
+ * Pumping from both threads let two deliveries race for the last queued
+ * byte, wrapping kbd_count and replaying stale codes until the BIOS key
+ * buffer overflowed into continuous beeping with the keyboard locked out. */
 static void
 pc98_kbd_pump(pc98_mb_t *d)
 {
-    if (!d->kbd_count || !(d->usart_kbd.command & 0x04) || (d->usart_kbd.status & PC98_I8251_ST_RXRDY))
-        return;
-    pc98_i8251_receive(&d->usart_kbd, d->kbd_fifo[d->kbd_rp], 0, 0);
-    d->kbd_rp = (d->kbd_rp + 1) % d->kbd_capacity;
-    d->kbd_count--;
-    if (!d->kbd_count)
-        d->kbd_rp = 0;
+    thread_wait_mutex(d->kbd_lock);
+    if (d->kbd_count && (d->usart_kbd.command & 0x04) && !(d->usart_kbd.status & PC98_I8251_ST_RXRDY)) {
+        pc98_i8251_receive(&d->usart_kbd, d->kbd_fifo[d->kbd_rp], 0, 0);
+        d->kbd_rp = (d->kbd_rp + 1) % d->kbd_capacity;
+        d->kbd_count--;
+        if (!d->kbd_count)
+            d->kbd_rp = 0;
+    }
+    thread_release_mutex(d->kbd_lock);
 }
 
+static void
+pc98_kbd_tick(void *priv)
+{
+    pc98_mb_t *d = (pc98_mb_t *) priv;
+
+    /* One 8251 character time at the keyboard's 19200 bps. */
+    timer_advance_u64(&d->kbd_timer, (uint64_t) (PC98_KBD_BYTE_US * TIMER_USEC));
+    pc98_kbd_pump(d);
+}
+
+static void
+pc98_kbd_clear(pc98_mb_t *d)
+{
+    thread_wait_mutex(d->kbd_lock);
+    d->kbd_rp = d->kbd_count = 0;
+    memset(d->host_down, 0, sizeof(d->host_down));
+    memset(d->kbd_code_users, 0, sizeof(d->kbd_code_users));
+    thread_release_mutex(d->kbd_lock);
+}
+
+/* Called with kbd_lock held. */
 static void
 pc98_kbd_queue(pc98_mb_t *d, uint8_t value)
 {
@@ -521,7 +555,6 @@ pc98_kbd_queue(pc98_mb_t *d, uint8_t value)
 
     d->kbd_fifo[(d->kbd_rp + d->kbd_count) % d->kbd_capacity] = value;
     d->kbd_count++;
-    pc98_kbd_pump(d);
 }
 
 static void
@@ -533,22 +566,24 @@ pc98_keyboard_host(uint16_t scan, int down, void *priv)
     if (scan >= 512)
         return;
     down = !!down;
-    if (d->host_down[scan] == down)
-        return;
-    d->host_down[scan] = (uint8_t) down;
-
     code = pc98_translate_scan(scan);
-    if (code == 0xff)
-        return;
 
-    /* Left/right modifiers share one physical PC-98 key. Keep that guest key
-     * held until both corresponding host keys have been released. */
-    if (down) {
-        if (d->kbd_code_users[code]++ == 0)
-            pc98_kbd_queue(d, code);
-    } else if (d->kbd_code_users[code] && --d->kbd_code_users[code] == 0) {
-        pc98_kbd_queue(d, (uint8_t) (code | 0x80));
+    thread_wait_mutex(d->kbd_lock);
+    if (d->host_down[scan] != down) {
+        d->host_down[scan] = (uint8_t) down;
+
+        /* Left/right modifiers share one physical PC-98 key. Keep that guest
+         * key held until both corresponding host keys have been released. */
+        if (code == 0xff)
+            ;
+        else if (down) {
+            if (d->kbd_code_users[code]++ == 0)
+                pc98_kbd_queue(d, code);
+        } else if (d->kbd_code_users[code] && --d->kbd_code_users[code] == 0) {
+            pc98_kbd_queue(d, (uint8_t) (code | 0x80));
+        }
     }
+    thread_release_mutex(d->kbd_lock);
 }
 
 static void
@@ -557,11 +592,8 @@ pc98_kbd_tx(void *opaque, uint8_t value)
     pc98_mb_t *d = (pc98_mb_t *) opaque;
     /* The standard pre-119 keyboard meaningfully requires reset only; later
      * 9xh command families are keyboard-model specific. */
-    if (value == 0xff) {
-        d->kbd_rp = d->kbd_count = 0;
-        memset(d->host_down, 0, sizeof(d->host_down));
-        memset(d->kbd_code_users, 0, sizeof(d->kbd_code_users));
-    }
+    if (value == 0xff)
+        pc98_kbd_clear(d);
 }
 
 static void
@@ -2664,9 +2696,7 @@ pc98_mb_reset(void *priv)
     d->rtc_ctrl   = 0;
     pc98_rtc_reset(&d->rtc);
     d->rs_irq_mask = d->rs_irq_pending = 0;
-    d->kbd_rp = d->kbd_count = 0;
-    memset(d->host_down, 0, sizeof(d->host_down));
-    memset(d->kbd_code_users, 0, sizeof(d->kbd_code_users));
+    pc98_kbd_clear(d);
     memset(d->dma_autoinc, 0, sizeof(d->dma_autoinc));
     d->dma_autoinc_latch = 0;
     for (uint8_t ch = 0; ch < 4; ch++)
@@ -2730,9 +2760,11 @@ pc98_mb_close(void *priv)
     timer_disable(&d->seek_irq_timer[0]);
     timer_disable(&d->seek_irq_timer[1]);
     timer_disable(&d->mouse_timer);
+    timer_disable(&d->kbd_timer);
     if (mouse_type == MOUSE_TYPE_INTERNAL)
         mouse_set_poll(NULL, NULL);
     free(d->kbd_fifo);
+    thread_close_mutex(d->kbd_lock);
     free(d);
 }
 
@@ -2742,6 +2774,7 @@ pc98_mb_init(const device_t *info)
     pc98_mb_t *d = (pc98_mb_t *) calloc(1, sizeof(*d));
     if (!d)
         return NULL;
+    d->kbd_lock = thread_create_mutex();
 
     pc98_rtc_load(&d->rtc);
 
@@ -2761,6 +2794,8 @@ pc98_mb_init(const device_t *info)
     timer_add(&d->seek_irq_timer[0], pc98_seek_irq_640_tick, d, 0);
     timer_add(&d->seek_irq_timer[1], pc98_seek_irq_1mb_tick, d, 0);
     timer_add(&d->mouse_timer, pc98_mouse_tick, d, 0);
+    timer_add(&d->kbd_timer, pc98_kbd_tick, d, 0);
+    timer_set_delay_u64(&d->kbd_timer, (uint64_t) (PC98_KBD_BYTE_US * TIMER_USEC));
     if (mouse_type == MOUSE_TYPE_INTERNAL) {
         mouse_set_buttons(2);
         mouse_set_poll(pc98_mouse_poll, d);
@@ -2789,15 +2824,17 @@ pc98_mb_init(const device_t *info)
      *   SW3-1  internal FD operating mode   ON: fixed      OFF: auto-switching
      *   SW3-2  internal FD format           ON: 2DD mode   OFF: 2HD mode
      *
-     * Both were being reported as set, and the firmware read that as "fixed,
-     * 2DD": it locked onto the 640KB interface, did all its work through
-     * CAh/CCh, and handed the booted code a 2DD device address.  The boot
-     * loader then asked for 512-byte sectors on 1024-byte media and every read
-     * came back as ND.  The IPL never even issued a READ ID on the 1MB bank.
+     * A switch reads 1 when OFF.  At reset the firmware programs BEh from
+     * SW3-2 alone: a 1 (OFF, 2HD) writes BEh=03h, putting the shared drives
+     * in 1MB mode; a 0 (ON, 2DD) writes BEh=00h.  Its own disk BIOS then
+     * flips FDE per access, so either value boots there.  A disk BIOS that
+     * knows nothing of BEh does not: the PC-9801-27 SASI board ROM installs
+     * its own 1MB floppy handler and, left in 2DD mode, every READ ID on a
+     * 1.25MB disk misses its address marks, so neither the floppy nor the
+     * SASI disk ever boots.  SW3-1 is not consulted by the VX firmware.
      *
-     * Clearing them selects 2HD with auto-switching, which is how a VX with
-     * 1.25MB media is meant to come up. */
-    d->dsw3 = 0x7c;
+     * Factory setting: SW3-1 ON, SW3-2 OFF (2HD). */
+    d->dsw3 = 0x7e;
     if (d->model == PC98_MODEL_BX4)
         pc98_sdip_load(d);
 
