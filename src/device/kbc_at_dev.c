@@ -23,6 +23,7 @@
 #include <86box/device.h>
 #include <86box/plat_fallthrough.h>
 #include <86box/keyboard.h>
+#include <86box/thread.h>
 
 #ifdef ENABLE_KBC_AT_DEV_LOG
 int kbc_at_dev_do_log = ENABLE_KBC_AT_DEV_LOG;
@@ -42,12 +43,22 @@ kbc_at_dev_log(const char *fmt, ...)
 #    define kbc_at_dev_log(fmt, ...)
 #endif
 
+/* The main queue is shared between threads: the keyboard's scan codes are
+   added from the UI (or automation) thread through keyboard_send, while the
+   emulation thread drains it in kbc_at_dev_poll() and empties it on resets and
+   keyboard commands.  Without the lock a key arriving during a reset could
+   advance queue_end past a freshly cleared buffer and hand the guest stale or
+   zero scan codes, and on weakly ordered hosts the consumer could see the new
+   queue_end before the byte it covers.  The command queue is only ever used
+   on the emulation thread. */
 void
 kbc_at_dev_queue_reset(atkbc_dev_t *dev, uint8_t reset_main)
 {
     if (reset_main) {
+        thread_wait_mutex(dev->queue_lock);
         dev->queue_start = dev->queue_end = 0;
         memset(dev->queue, 0x00, sizeof(dev->queue));
+        thread_release_mutex(dev->queue_lock);
     }
 
     dev->cmd_queue_start = dev->cmd_queue_end = 0;
@@ -59,9 +70,11 @@ kbc_at_dev_queue_pos(atkbc_dev_t *dev, uint8_t main)
 {
     uint8_t ret;
 
-    if (main)
+    if (main) {
+        thread_wait_mutex(dev->queue_lock);
         ret = ((dev->queue_end - dev->queue_start) & dev->fifo_mask);
-    else
+        thread_release_mutex(dev->queue_lock);
+    } else
         ret = ((dev->cmd_queue_end - dev->cmd_queue_start) & 0xf);
 
     return ret;
@@ -71,9 +84,15 @@ void
 kbc_at_dev_queue_add(atkbc_dev_t *dev, uint8_t val, uint8_t main)
 {
     if (main) {
-        kbc_at_dev_log("%s: dev->queue[%02X]     = %02X;\n", dev->name, dev->queue_end, val);
-        dev->queue[dev->queue_end]         = val;
-        dev->queue_end                     = (dev->queue_end + 1) & dev->fifo_mask;
+        thread_wait_mutex(dev->queue_lock);
+        /* A full queue drops the byte rather than wrapping onto the unread
+           ones, which would make the whole queue look empty. */
+        if (((dev->queue_end + 1) & dev->fifo_mask) != dev->queue_start) {
+            kbc_at_dev_log("%s: dev->queue[%02X]     = %02X;\n", dev->name, dev->queue_end, val);
+            dev->queue[dev->queue_end]         = val;
+            dev->queue_end                     = (dev->queue_end + 1) & dev->fifo_mask;
+        }
+        thread_release_mutex(dev->queue_lock);
     } else {
         kbc_at_dev_log("%s: dev->cmd_queue[%02X] = %02X;\n", dev->name, dev->cmd_queue_end, val);
         dev->cmd_queue[dev->cmd_queue_end] = val;
@@ -99,13 +118,16 @@ kbc_at_dev_poll(void *priv)
             break;
         case DEV_STATE_MAIN_2:
             /* Output from scan queue if needed and then return to main loop #1. */
-            if (!dev->ignore && *dev->scan && (dev->port->out_new == -1) &&
-                !dev->port->wantcmd && (dev->queue_start != dev->queue_end)) {
-                kbc_at_dev_log("%s: %02X (DATA) on channel 1\n", dev->name, dev->queue[dev->queue_start]);
-                dev->port->out_new   = dev->queue[dev->queue_start];
-                if (dev->port->out_new != 0xfe)
-                    dev->last_scan_code = dev->port->out_new;
-                dev->queue_start     = (dev->queue_start + 1) & dev->fifo_mask;
+            if (!dev->ignore && *dev->scan && (dev->port->out_new == -1) && !dev->port->wantcmd) {
+                thread_wait_mutex(dev->queue_lock);
+                if (dev->queue_start != dev->queue_end) {
+                    kbc_at_dev_log("%s: %02X (DATA) on channel 1\n", dev->name, dev->queue[dev->queue_start]);
+                    dev->port->out_new   = dev->queue[dev->queue_start];
+                    if (dev->port->out_new != 0xfe)
+                        dev->last_scan_code = dev->port->out_new;
+                    dev->queue_start     = (dev->queue_start + 1) & dev->fifo_mask;
+                }
+                thread_release_mutex(dev->queue_lock);
             }
             if (dev->ignore || !(*dev->scan) || dev->port->wantcmd)
                 dev->state = DEV_STATE_MAIN_1;
@@ -197,6 +219,8 @@ kbc_at_dev_init(uint8_t inst)
 
     dev = (atkbc_dev_t *) calloc(1, sizeof(atkbc_dev_t));
 
+    dev->queue_lock = thread_create_mutex();
+
     dev->port = kbc_at_ports[inst];
 
     if (dev->port != NULL) {
@@ -206,4 +230,11 @@ kbc_at_dev_init(uint8_t inst)
 
     /* Return our private data to the I/O layer. */
     return dev;
+}
+
+void
+kbc_at_dev_close(atkbc_dev_t *dev)
+{
+    thread_close_mutex(dev->queue_lock);
+    free(dev);
 }
