@@ -32,7 +32,6 @@
 #include <86box/hdd.h>
 #include <86box/io.h>
 #include <86box/mem.h>
-#include <86box/pc98_bios_patch.h>
 #include <86box/pc98_rom.h>
 #include <86box/pc98_sasi.h>
 #include <86box/pic.h>
@@ -619,10 +618,6 @@ pc98_sasi_dev_init(UNUSED(const device_t *info))
     pclog("[PC98] SASI: %s mapped at %05Xh; DMA channel 0\n", rom_path,
           (unsigned) dev->rom_addr);
 
-    if (device_get_config_int("freedos_compat") &&
-        pc98_bios_patch_sasi_geometry(dev->bios->rom, PC98_SASI_ROM_SIZE) == PC98_BIOS_PATCH_UNSUPPORTED)
-        pclog("[PC98] SASI: FreeDOS boot compatibility does not recognize this BIOS revision\n");
-
     io_sethandler(PC98_SASI_PORT_DATA, 1, sasi_in, NULL, NULL, sasi_out, NULL,
                   NULL, dev);
     io_sethandler(PC98_SASI_PORT_CTRL, 1, sasi_in, NULL, NULL, sasi_out, NULL,
@@ -673,12 +668,6 @@ pc98_sasi_available(void)
 
 static const device_config_t pc98_sasi_config[] = {
     // clang-format off
-    {
-        .name           = "freedos_compat",
-        .description    = "FreeDOS(98) boot compatibility",
-        .type           = CONFIG_BINARY,
-        .default_int    = 1,
-    },
     {
         .name           = "unit0_profile",
         .description    = "Unit 0 drive type switches",
