@@ -1597,6 +1597,23 @@ svga_latch_panning(svga_t *svga)
     }
 }
 
+/* With doubling disabled, only the first scanline of each group repeated by the
+   line doubling bit (and by the row scan counter in graphics modes) is drawn. */
+static int
+svga_skip_repeated_line(svga_t *svga)
+{
+    const int text = !(svga->gdcreg[6] & 1) && !(svga->attrregs[0x10] & 1);
+
+    if (!disable_doubling || (svga->vc == 0) || svga->override || svga->interlace)
+        return 0;
+
+    /* The low CRTC 0x17 bits make the row scan counter select the VRAM bank (CGA modes). */
+    if (!text && ((svga->crtc[0x17] & 3) != 3))
+        return 0;
+
+    return svga->linecountff || (!text && (svga->scanline != 0));
+}
+
 void
 svga_poll(void *priv)
 {
@@ -1607,6 +1624,7 @@ svga_poll(void *priv)
     int        wy;
     int        ret;
     int        old_ma;
+    int        skip = 0;
 
     svga_log("SVGA Poll.\n");
     if (!svga->linepos) {
@@ -1672,17 +1690,21 @@ svga_poll(void *priv)
 
                 svga->y_add >>= 1;
                 svga->displine >>= 1;
-            } else
+            } else if (svga_skip_repeated_line(svga))
+                skip = 1;
+            else
                 svga_do_render(svga);
 
-            if (svga->lastline < svga->displine)
+            if (!skip && (svga->lastline < svga->displine))
                 svga->lastline = svga->displine;
         }
 
         video_lightpen_check_trigger_strobe(svga->x_add, svga->displine, 0, svga->firstline, 1. / (svga->clock / (cpuclock * (double) (1ULL << 32))), svga->monitor_index);
-        svga->displine++;
-        if (svga->interlace)
+        if (!skip) {
             svga->displine++;
+            if (svga->interlace)
+                svga->displine++;
+        }
         if ((svga->cgastat & 8) && ((svga->displine & 15) == (svga->crtc[0x11] & 15)) && svga->vslines) {
             svga->cgastat &= ~8;
             /* Latch the panning in the same event that ends retrace, so that anything the guest
