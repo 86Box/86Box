@@ -1,15 +1,12 @@
 #!/usr/bin/env python3
-"""Rendition reciprocal seed ROM study generator (RDV-EVID-025/026).
+"""Generate Rendition reciprocal seed tables from the patent's two-table method.
 
-Patent US6240338B1 / WO1997008615A1 discloses a 256x13 seed ROM and a
-256x6 correction ROM for a 12-bit normalized fraction; its actual ROM
-contents and a directly equivalent 8192-entry V2200 ROM dump are absent.
-
-This file deliberately produces a RECONSTRUCTION/CANDIDATE, not a silicon ROM.
-It neither asserts nor supplies proven Rendition table contents.
+The V2200 profile reproduces all reachable SEED values in RUN0017.
+The default profile preserves the earlier experimental study outputs.
 """
 from __future__ import annotations
 import argparse
+import csv
 import hashlib
 import json
 import struct
@@ -34,22 +31,22 @@ def true_q15(mantissa12: int) -> int:
     return ((1 << 14) * 4096) // (4096 + mantissa12)
 
 
-def patent_dual_reconstruction() -> tuple[list[int], list[int], dict]:
-    """Implement the patent's address-sharing/minimum-error procedure.
-
-    Seed uses bits 11..4; correction uses bits 11..8 and 3..0. All
-    entries are selected from the minimum across equivalent input groups.
-    The *numerical fixed-point convention* is our own, NOT patent ROM data.
-    """
-    base = [min(true_q15((hi << 4) | lo) for lo in range(16))
-            for hi in range(256)]
-    correction = []
-    for address in range(256):
-        upper4, lower4 = address >> 4, address & 15
-        correction.append(min(true_q15((upper4 << 8) | (middle << 4) | lower4)
-                              - base[(upper4 << 4) | middle]
-                              for middle in range(16)))
+def _patent_table_terms(reciprocals: list[int]) -> tuple[list[int], list[int]]:
+    # US6240338B1 Fig. 2. Estimate uses bits 11..4; correction uses bits 11..8
+    # and 3..0, minimizing over the omitted middle four bits.
+    base = [min(reciprocals[start:start + 16]) for start in range(0, 4096, 16)]
+    correction = [
+        min(reciprocals[(upper << 8) | (middle << 4) | lower]
+            - base[(upper << 4) | middle] for middle in range(16))
+        for upper in range(16) for lower in range(16)
+    ]
     assert all(0 <= v < 64 for v in correction)
+    return base, correction
+
+
+def patent_dual_reconstruction() -> tuple[list[int], list[int], dict]:
+    """Apply the patent's address sharing to the earlier research convention."""
+    base, correction = _patent_table_terms([true_q15(m) for m in range(4096)])
     worst_error = 0
     exact = 0
     for m in range(4096):
@@ -65,6 +62,47 @@ def patent_dual_reconstruction() -> tuple[list[int], list[int], dict]:
         "chosen_q_point": 14, "max_correction": max(correction),
         "max_error_q14": worst_error, "exact_inputs": exact,
     }
+
+
+def v2200_seed_rom() -> tuple[list[int], list[int], list[int]]:
+    """Return the Q14 estimate, correction, and expanded V2200 SEED words."""
+    # Each 12-bit fraction buckets [1 + m/4096, 1 + (m+1)/4096).
+    # RUN0017 matches truncation at the upper endpoint before subtraction.
+    reciprocals = [(1 << 26) // (4096 + fraction + 1) for fraction in range(4096)]
+    base, correction = _patent_table_terms(reciprocals)
+    words = [0] * (WORDS // 2)
+    words.extend((base[m >> 4] + correction[((m >> 8) << 4) | (m & 15)]) << 17
+                 for m in range(WORDS // 2))
+    return base, correction, words
+
+
+def verify_capture(path: Path, words: list[int]) -> int:
+    """Verify RUN0017's reachability, Seed, Scale, Seg index, and SEEDSR result."""
+    seen = set()
+    with path.open(encoding="utf-8-sig", newline="") as source:
+        for count, row in enumerate(csv.DictReader(source), 1):
+            operand = int(row["input"], 16)
+            scale = operand.bit_length()
+            index = (operand << (32 - scale)) >> SHIFT if operand else WORDS // 2
+            seed = words[index]
+            shift = scale - int(row["s1"])
+            if abs(shift) >= 32:
+                shifted = 0
+            elif shift >= 0:
+                shifted = seed >> shift
+            else:
+                shifted = (seed << -shift) & 0xFFFFFFFF
+            observed = (int(row["index"], 16), int(row["seed"], 16), int(row["scale"]),
+                        int(row["seg"], 16) >> SHIFT, int(row["shifted"], 16))
+            expected = (index, seed, scale, index, shifted)
+            if observed != expected:
+                raise ValueError(f"{path}: data row {count}, input 0x{operand:08x}: "
+                                 f"expected {expected}, observed {observed} "
+                                 "(index, seed, scale, Seg index, shifted)")
+            seen.add(index)
+    if len(seen) != WORDS // 2:
+        raise ValueError(f"{path}: covers {len(seen)} of {WORDS // 2} reachable indices")
+    return count
 
 
 def candidate_word(index: int, precision: int = PRECISION) -> int:
@@ -113,7 +151,7 @@ def write_outputs(destination: Path, precision: int = PRECISION) -> dict:
         "index": "(input << clz32(input)) >> 19 for nonzero inputs",
         "normalization": "32-bit unsigned, leading one aligned to bit31",
         "unreachable_indexes": "0x0000..0x0fff (zeroed)",
-        "candidate_formula": "floor(2^63 / ((((index+1) << 19) - 1))) quantized downward",
+        "candidate_formula": "floor(2^62 / ((((index+1) << 19) - 1))) quantized downward",
         "sha256": hashlib.sha256(be).hexdigest(),
         "first_reachable_index": f"0x{words[4096]:08x}",
         "last_index": f"0x{words[-1]:08x}",
@@ -128,10 +166,32 @@ def write_outputs(destination: Path, precision: int = PRECISION) -> dict:
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--output-dir", type=Path, required=True)
-    p.add_argument("--precision", type=int, choices=range(1, 33), default=PRECISION,
-                   metavar="1..32")
+    p.add_argument("--precision", type=int, choices=range(1, 33), metavar="1..32",
+                   help="significant bits for the experimental profile (default: 15)")
+    p.add_argument("--v2200", action="store_true", help="generate the RUN0017-matched profile")
+    p.add_argument("--capture", type=Path, help="verify against a complete V2200 SEED.CSV")
     args = p.parse_args()
-    md = write_outputs(args.output_dir, args.precision)
+    if args.capture and not args.v2200:
+        p.error("--capture requires --v2200")
+    if args.v2200:
+        if args.precision is not None:
+            p.error("--v2200 uses the measured fixed-point format")
+        base, correction, words = v2200_seed_rom()
+        if args.capture:
+            try:
+                rows = verify_capture(args.capture, words)
+            except (OSError, ValueError, KeyError) as exc:
+                p.exit(1, f"{exc}\n")
+            print(f"Matched {rows:,} capture rows across {WORDS // 2:,} reachable indices.")
+        image = struct.pack(f">{WORDS}I", *words)
+        args.output_dir.mkdir(parents=True, exist_ok=True)
+        (args.output_dir / "v2200_estimate256_be16.bin").write_bytes(struct.pack(">256H", *base))
+        (args.output_dir / "v2200_correction256_u8.bin").write_bytes(bytes(correction))
+        destination = args.output_dir / "v2200_seed_8192_be32.bin"
+        destination.write_bytes(image)
+        print(f"{destination}: SHA-256 {hashlib.sha256(image).hexdigest()}")
+        return
+    md = write_outputs(args.output_dir, args.precision or PRECISION)
     print("EXPERIMENTAL PATENT-INSPIRED SEED ROM (NOT hardware-validated)")
     print(json.dumps({k: md[k] for k in ("table_words", "sha256", "first_reachable_index",
                                           "last_index", "patent_two_table_reconstruction")}, indent=2))

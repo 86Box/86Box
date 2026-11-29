@@ -22,6 +22,8 @@ the register and field controls used by the Genoa V-CAM driver. See the
   All 4,130 sampled reciprocal results and all seven tested raster and depth
   buffers matched. The timing tests also calibrated scalar issue, the native
   load-use interlock, and VRAM data reads.
+  The [patent-based generator](docs/SEED_ROM_PATENT.md#v2200-generator-verified-against-run0017)
+  reproduces every captured seed from integer arithmetic.
 - **RUN0018** measured 24 RISC clocks per 32-byte instruction-cache refill at
   equal memory and core clocks. The emulator matched all five warm-pass medians
   after the Timer counting fix.
@@ -106,9 +108,10 @@ rule at the next machine reset. See the
 [compatibility and discrepancy ledger](docs/COMPATIBILITY.md) for the options,
 software affected, verified fixes, and remaining differences.
 
-RISC recompilation, native RISC cache timing, and shared VRAM timing are enabled
-by default. Both 86Box and the standalone core enable host rendering and scanout
-workers (`RDV2X_THREADED_PIXELS`) by default.
+RISC recompilation and shared VRAM timing are enabled by default. The
+**Model native RISC cache timing** option in General is opt-in. Checking it
+shows 86Box's accuracy warning. Both 86Box and the standalone core enable host
+rendering and scanout workers (`RDV2X_THREADED_PIXELS`) by default.
 
 ## Directory structure
 
@@ -162,7 +165,10 @@ The following stage entries retain their original scope and limitations. Current
 
 ## Stage 1B-2 update
 
-See [`docs/STAGE1B2.md`](docs/STAGE1B2.md) and [`docs/SEED_ROM_PATENT.md`](docs/SEED_ROM_PATENT.md). The generated seed ROM is a **mathematical patent-inspired candidate**, not a hardware dump. The core does not automatically bind it. New sources: `src/risc/hazard.c`, `src/risc/seed_rom.c` and updated register-file/forwarding logic. New regression executable `rdv2x_stage1b2_tests` and optional Python seed generator CTest. Use `python3 scripts/generate_seed_rom.py --output-dir ./seed-studies` explicitly.
+See [`docs/STAGE1B2.md`](docs/STAGE1B2.md) for the original research candidate
+and [`docs/SEED_ROM_PATENT.md`](docs/SEED_ROM_PATENT.md) for the later
+RUN0017-verified generator. This stage introduced `src/risc/hazard.c`,
+`src/risc/seed_rom.c`, updated forwarding logic, and regression tests.
 
 ## Stage 1B-3 — latency-injection scheduling (new)
 
