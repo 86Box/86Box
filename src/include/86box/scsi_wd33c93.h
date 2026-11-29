@@ -139,7 +139,7 @@ enum {
 #define WD_CMD_SEND_DISCONNECT         0x0e
 #define WD_CMD_SET_IDI                 0x0f
 #define WD_CMD_TRANSLATE_ADDRESS       0x18
-#define WD_CMD_TRANSFER_PAD            0x19
+#define WD_CMD_TRANSFER_PAD            0x21
 #define WD_CMD_TRANSFER_INFO           0x20
 #define WD_CMD_SBT                     0x80
 
@@ -153,6 +153,7 @@ enum {
 #define WD_PHASE_DISCONNECT            0x42
 #define WD_PHASE_DISCONNECTED          0x43
 #define WD_PHASE_RESELECTED            0x44
+#define WD_PHASE_IDENTIFY_RECV         0x45
 #define WD_PHASE_TRANSFER_COUNT        0x46
 #define WD_PHASE_RECEIVE_STATUS        0x47
 #define WD_PHASE_STATUS_RECEIVED       0x50
