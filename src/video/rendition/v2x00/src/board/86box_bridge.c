@@ -19,6 +19,10 @@
 #include <86box/pci.h>
 #include <86box/rom.h>
 #include <86box/timer.h>
+#ifdef USE_DYNAREC
+#include "cpu.h"
+#undef cycles
+#endif
 #ifdef RDV2X_DEBUG_MENU
 #include <stdatomic.h>
 #include <inttypes.h>
@@ -124,7 +128,7 @@ typedef struct rdv86 {
     uint16_t io_base;
     uint8_t pci_slot;
     pc_timer_t engine_timer;
-    bool engine_timer_registered;
+    bool engine_timer_registered, engine_running;
     pc_timer_t native_timer;
     rdv_native_crtc native_crtc;
     bool allow_packed_palette_read;
@@ -138,6 +142,7 @@ typedef struct rdv86 {
     rdv_clock_profile guest_engine_clock, engine_clock;
     uint64_t engine_clock_phase;
     uint64_t engine_sclk_debt;
+    unsigned engine_slice_accounted;
     uint32_t engine_clock_raw;
     unsigned engine_pll_settle_us;
     unsigned engine_active_us;
@@ -712,6 +717,7 @@ void rdv86_video_input_apply(const device_t *device, int instance, int mode, con
 
 static void rdv86_schedule_engine(rdv86 *d, bool active) {
     d->engine_timer_us = active ? d->engine_active_us : RDV86_IDLE_QUANTUM_US;
+    d->engine_slice_accounted = 0u;
     timer_on_auto(&d->engine_timer, (double)d->engine_timer_us);
 }
 
@@ -938,48 +944,76 @@ static void rdv86_debug_poll(rdv86 *d) {
 }
 #endif
 
+static void rdv86_run_engine(rdv86 *d, unsigned budget) {
+    if (d->engine_sclk_debt) {
+        const uint64_t pay = d->engine_sclk_debt < budget ? d->engine_sclk_debt : budget;
+        d->engine_sclk_debt -= pay;
+        budget -= (unsigned)pay;
+    }
+    if (!budget || !rdv_board_work_pending(&d->board))
+        return;
+    const uint64_t clock_before = d->board.clock;
+    d->engine_running = true;
+    const rdv_result result = rdv_board_run_clocks(&d->board, budget);
+    d->engine_running = false;
+    const uint64_t spent = d->board.clock - clock_before;
+    if (spent > budget)
+        d->engine_sclk_debt += spent - budget;
+    if (d->board.device.risc.faulted)
+        rdv86_report_core_fault(d, d->board.device.risc.last_error);
+    else if (result != RDV_OK && result != RDV_HALT && result != RDV_STALL_INPUT &&
+             result != RDV_STALL_OUTPUT && result != RDV_STALL_DEPENDENCY &&
+             result != RDV_STALL_MEMORY)
+        rdv86_report_core_fault(d, result);
+}
+
+/* Debug and Comm transactions can arrive between engine callbacks. Run the
+ * elapsed part of the slice before exposing or changing the RISC state.
+ * Win9x can otherwise hold the core again before its interrupt handler has
+ * executed the first instruction, and save the handler as its own return PC. */
+static void rdv86_sync_engine_control(rdv86 *d) {
+    if (!d->engine_timer_registered || d->engine_running ||
+        d->engine_timer_us == RDV86_IDLE_QUANTUM_US)
+        return;
+#ifdef USE_DYNAREC
+    if (cpu_use_dynarec)
+        update_tsc();
+#endif
+    if (d->engine_timer_us == RDV86_IDLE_QUANTUM_US || !timer_is_enabled(&d->engine_timer))
+        return;
+    const uint128_t remaining = timer_get_remaining_u64(&d->engine_timer);
+    const uint64_t duration = TIMER_USEC * d->engine_timer_us;
+    if (remaining >= duration)
+        return;
+    const uint64_t elapsed = duration - (uint64_t)remaining;
+    const rdv_clock_profile *clock = &d->engine_clock;
+    const uint128_t total = (uint128_t)d->engine_clock_phase * TIMER_USEC +
+                            (uint128_t)elapsed * clock->numerator_hz;
+    const uint128_t divisor = (uint128_t)clock->system_divisor * 1000000u * TIMER_USEC;
+    const unsigned clocks = (unsigned)(total / divisor);
+    if (clocks > d->engine_slice_accounted) {
+        const unsigned budget = clocks - d->engine_slice_accounted;
+        d->engine_slice_accounted = clocks;
+        rdv86_run_engine(d, budget);
+        rdv86_update_irq(d);
+    }
+}
+
 static void rdv86_tick(void *opaque) {
     rdv86 *d = (rdv86 *)opaque;
 #ifdef RDV2X_DEBUG_MENU
     rdv86_debug_poll(d);
 #endif
-    /* No native RISC, DMA, or graphics work can be performed while the
-     * chip's HoldRISC reset bit is asserted and the engines are idle.
-     * The old 1us/25-tick loop ran 25 million model ticks per emulated
-     * second even in this state, penalizing BIOS POST for no benefit.
-     * Never accumulate a millisecond of work while RISC is held. */
     const bool have_work = d->engine_sclk_debt > 0u || rdv_board_work_pending(&d->board);
-    unsigned budget = 0u;
-    if (have_work) {
+    if (have_work || d->engine_slice_accounted) {
         /* Work discovered on the idle tick receives a single active slice. */
         const unsigned elapsed = d->engine_timer_us == RDV86_IDLE_QUANTUM_US
                                      ? d->engine_active_us : d->engine_timer_us;
-        if (rdv_clock_budget(&d->engine_clock, elapsed, &d->engine_clock_phase, &budget) != RDV_OK) {
+        unsigned budget;
+        if (rdv_clock_budget(&d->engine_clock, elapsed, &d->engine_clock_phase, &budget) != RDV_OK)
             rdv86_report_core_fault(d, RDV_ERR_CONFIG);
-            budget = 0u;
-        }
-    }
-    if (have_work) {
-        if (d->engine_sclk_debt > 0u) {
-            const uint64_t pay = d->engine_sclk_debt < budget ? d->engine_sclk_debt : budget;
-            d->engine_sclk_debt -= pay;
-            budget -= (unsigned)pay;
-        }
-        if (budget > 0u) {
-            /* RDV-EVID-094: only proven no-change FIFO waits are batched; the
-             * board retains all emulated clocks and stops at the first fault. */
-            const uint64_t clock_before = d->board.clock;
-            const rdv_result result = rdv_board_run_clocks(&d->board, budget);
-            const uint64_t spent = d->board.clock - clock_before;
-            if (spent > budget)
-                d->engine_sclk_debt += spent - budget;
-            if (d->board.device.risc.faulted)
-                rdv86_report_core_fault(d, d->board.device.risc.last_error);
-            else if (result != RDV_OK && result != RDV_HALT && result != RDV_STALL_INPUT &&
-                     result != RDV_STALL_OUTPUT && result != RDV_STALL_DEPENDENCY &&
-                     result != RDV_STALL_MEMORY)
-                rdv86_report_core_fault(d, result);
-        }
+        else if (budget > d->engine_slice_accounted)
+            rdv86_run_engine(d, budget - d->engine_slice_accounted);
     }
     rdv86_update_irq(d);
 #ifdef RDV86_TRACE_LEGACY_VGA
@@ -1410,6 +1444,9 @@ static void native_write(rdv86 *d, unsigned offset, unsigned width, uint32_t val
     sub_cycles(width == 4u   ? monitor->mon_video_timing_write_l
                : width == 2u ? monitor->mon_video_timing_write_w
                              : monitor->mon_video_timing_write_b);
+    if ((offset <= 0x42u && offset + width > 0x42u) ||
+        (offset <= 0x48u && offset + width > 0x48u))
+        rdv86_sync_engine_control(d);
 #ifdef RDV86_TRACE_LEGACY_VGA
     const bool video_reg =
         (offset <= 0x72u && offset + width > 0x72u) || (offset < 0x88u && offset + width > 0x84u);
@@ -1528,8 +1565,10 @@ static uint32_t native_host_read(rdv86 *d, unsigned offset, unsigned width) {
     sub_cycles(width == 4u   ? monitor->mon_video_timing_read_l
                : width == 2u ? monitor->mon_video_timing_read_w
                              : monitor->mon_video_timing_read_b);
-    /* FIFO and engine status observe the scheduled clock. Tight polling
-     * must never grant the RISC additional SClks. */
+    /* Context control reads observe elapsed time within the slice. FIFO
+     * polling still uses the scheduled clock. */
+    if (offset == 0x42u || offset == 0x48u || offset == 0x4au || offset == 0x64u)
+        rdv86_sync_engine_control(d);
     const uint32_t value = native_read(d, offset, width);
 #ifdef RDV86_TRACE_LEGACY_VGA
     const bool fifo_status = offset >= 0x40u && offset <= 0x42u;
