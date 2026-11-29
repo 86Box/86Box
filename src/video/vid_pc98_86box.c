@@ -19,6 +19,7 @@
 #include <86box/mem.h>
 #include <86box/pic.h>
 #include <86box/rom.h>
+#include <86box/pc98_log.h>
 #include <86box/pc98_rom.h>
 #include <86box/pc98_bios_patch.h>
 #include <86box/timer.h>
@@ -67,8 +68,10 @@ struct pc98_86box_t {
     uint8_t          vrtc_armed;
     uint8_t          raster_phase;
     uint8_t          need_resize;
+#if PC98_LOG_ENABLED
     uint8_t          display_on; /* last presented state of video FF 7 */
     uint8_t          logged_state;
+#endif
     uint8_t         *ipl;
     uint8_t         *firmware_banks;
     pc98_model_t     model;
@@ -412,8 +415,10 @@ ipl_bank_out(uint16_t port, uint8_t val, void *priv)
     (void) port;
     if (((val & 0xf0u) == 0x00u || (val & 0xf0u) == 0x10u) && ((val & 0xedu) == 0x00u)) {
         uint8_t bank = (val >> 1) & 1u;
+#if PC98_LOG_ENABLED
         if (bank != d->ipl_bank)
             pclog("[PC98] IPL bank %u -> %u (43D=%02X)\n", d->ipl_bank, bank, val);
+#endif
         d->ipl_bank   = bank;
         d->flash_bank = 0xffu;
     }
@@ -1279,7 +1284,7 @@ pc98_present_frame(pc98_86box_t *d)
     if (!buffer32)
         return 0;
 
-#ifndef RELEASE_BUILD
+#if PC98_LOG_ENABLED
     if (d->core.video_ff[7] != d->display_on || !d->logged_state) {
         d->display_on   = d->core.video_ff[7];
         d->logged_state = 1;
@@ -1374,7 +1379,7 @@ pc98_init(const device_t *info)
     }
     d->ipl_bank   = 0; /* hardware reset enters the ITF bank */
     d->flash_bank = 0xffu;
-#ifndef RELEASE_BUILD
+#if PC98_LOG_ENABLED
     pclog("[PC98] IPL reset vector bytes:");
     for (unsigned i = 0; i < 16; i++)
         pclog(" %02X", d->ipl[0x17ff0u + i]);
@@ -1454,7 +1459,9 @@ pc98_reset(void *priv)
     d->ipl_bank     = 0;
     d->flash_bank   = 0xffu;
     d->need_resize  = 1;
+#if PC98_LOG_ENABLED
     d->logged_state = 0;
+#endif
     pc98_video_reset(&d->core);
     d->vram_page_deadline = 0;
     d->vram_write_read    = 0;
