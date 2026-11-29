@@ -7,6 +7,8 @@ the linked V1000 branch at `27bce6f169caede1c62a743d77968ffc4a9e5667`.
 The [baseline comparison](../v2x00/docs/V1000_DIAGNOSTIC_COMPARISON.md)
 records the individual results. The [residual audit](../v2x00/docs/V1000_DIAGNOSTIC_RESIDUALS.md)
 records controls that isolate the causes.
+The [current V1000 replay](RELDIAG5_RESULTS.md) tests the newer
+`bfb1a3660` revision and records V1000-specific repair controls.
 
 ## RISC and board behavior
 
