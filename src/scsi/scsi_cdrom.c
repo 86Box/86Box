@@ -1686,7 +1686,8 @@ scsi_command_check_ready(const scsi_cdrom_t *dev, const uint8_t *cdb)
         if (dev->drv->is_nec && ((cdb[0] == GPCMD_NO_OPERATION_NEC) ||
             (cdb[0] == GPCMD_UNKNOWN_SCSI2_NEC) || (cdb[0] == GPCMD_CADDY_EJECT_NEC) ||
             (cdb[0] == GPCMD_READ_SUBCODEQ_PLAYING_STATUS_NEC) ||
-            (cdb[0] == GPCMD_READ_DISC_INFORMATION_NEC) || (cdb[0] == GPCMD_PREVENT_REMOVAL)))
+            (cdb[0] == GPCMD_READ_DISC_INFORMATION_NEC) || (cdb[0] == GPCMD_PREVENT_REMOVAL) ||
+            (cdb[0] == GPCMD_SET_STOP_TIME_NEC)))
             /* NEC drivers use these to find the drive, with or without a disc. */
             ret = 0;
         else if (!dev->drv->is_sony || (cdb[0] != 0xc0))
