@@ -41,6 +41,10 @@ extern void agpgart_set_aperture(agpgart_t *dev, uint32_t base, uint32_t size, i
 extern void agpgart_set_gart(agpgart_t *dev, uint32_t base);
 extern const uint8_t *agpgart_bus_ptr(uint32_t addr, uint32_t len);
 extern int agpgart_is_aperture(const mem_mapping_t *map);
+/* The system memory address behind an address in an enabled AGP
+   aperture, for devices that read guest memory in bulk: 1 and
+   *ram_addr set, or 0 when <addr> is not in an aperture. */
+extern int  agpgart_resolve(uint32_t addr, uint32_t *ram_addr);
 extern const uint32_t *agpgart_cpu_entry(const mem_mapping_t *map, uint32_t addr, _Atomic uint32_t **gen, uint32_t *val, uint32_t *ra);
 
 #ifdef EMU_DEVICE_H
