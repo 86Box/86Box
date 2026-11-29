@@ -546,7 +546,7 @@ struct MachineStatus::States {
     std::array<StateEmptyActive, MO_NUM>       mo;
     std::array<StateEmptyActive, TAPE_NUM>     tape;
     std::array<StateEmptyActive, MD_NUM>       md;
-    std::array<StateActive, HDD_BUS_USB>       hdds;
+    std::array<StateActive, HDD_BUS_MAX>       hdds;
     std::array<StateEmptyActive, NET_CONF_MAX> net; /* then a PC Card NIC per socket */
     std::unique_ptr<ClickableLabel>            usb;
     std::unique_ptr<QMenu>                     usbMenu;
@@ -1056,8 +1056,8 @@ MachineStatus::refresh(QStatusBar *sbar)
     for (size_t i = 0; i < MD_NUM; i++) {
         sbar->removeWidget(d->md[i].label.get());
     }
-    for (size_t i = 0; i < HDD_BUS_USB; i++) {
-        sbar->removeWidget(d->hdds[i].label.get());
+    for (const auto &hdd : d->hdds) {
+        sbar->removeWidget(hdd.label.get());
     }
     for (size_t i = 0; i < NET_CONF_MAX; i++) {
         sbar->removeWidget(d->net[i].label.get());

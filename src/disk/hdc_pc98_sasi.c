@@ -542,7 +542,7 @@ sasi_attach_drives(pc98_sasi_dev_t *dev)
             continue;
         }
 
-        if (!hdd_image_load(i))
+        if (hdd_image_load(i) <= 0)
             continue;
 
         dev->unit_hdd[unit] = (int8_t) i;

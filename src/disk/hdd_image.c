@@ -355,8 +355,7 @@ hdd_image_load(int id)
     /* Try to open existing hard disk image */
     if (fn[0] == '.') {
         hdd_image_log("File name starts with .\n");
-        memset(hdd[id].fn, 0, sizeof(hdd[id].fn));
-        goto fail_raw;
+        goto fail_image_path;
     }
     hdd_images[id].file = plat_fopen(fn, "rb+");
     if (hdd_images[id].file == NULL) {
@@ -366,15 +365,13 @@ hdd_image_load(int id)
                so try to create new file */
             if (hdd[id].wp) {
                 hdd_image_log("A write-protected image must exist\n");
-                memset(hdd[id].fn, 0, sizeof(hdd[id].fn));
-                goto fail_raw;
+                goto fail_image_path;
             }
 
             hdd_images[id].file = plat_fopen(fn, "wb+");
             if (hdd_images[id].file == NULL) {
                 hdd_image_log("Unable to open image\n");
-                memset(hdd[id].fn, 0, sizeof(hdd[id].fn));
-                goto fail_raw;
+                goto fail_image_path;
             } else {
                 if (image_is_hdi(fn)) {
                     full_size           = ((uint64_t) hdd[id].spt) * ((uint64_t) hdd[id].hpc) * ((uint64_t) hdd[id].tracks) << 9LL;
@@ -456,10 +453,7 @@ retry_vhd:
         } else {
             /* Failed for another reason */
             hdd_image_log("Failed for another reason\n");
-fail_raw:
-            hdd_images[id].type        = HDD_IMAGE_RAW;
-            hdd_images[id].last_sector = (uint32_t) (((uint64_t) hdd[id].spt) * ((uint64_t) hdd[id].hpc) * ((uint64_t) hdd[id].tracks)) - 1;
-            return 1;
+            goto fail_raw;
         }
     } else {
         if (image_is_hdi(fn)) {
@@ -481,8 +475,7 @@ fail_raw:
                 hdd_image_log("HDI: Sector size is not 512\n");
                 fclose(hdd_images[id].file);
                 hdd_images[id].file = NULL;
-                memset(hdd[id].fn, 0, sizeof(hdd[id].fn));
-                goto fail_raw;
+                goto fail_image_path;
             }
             if (fread(&spt, 1, 4, hdd_images[id].file) != 4)
                 fatal("hdd_image_load(): HDI: Error reading sectors per track\n");
@@ -509,8 +502,7 @@ fail_raw:
                 hdd_image_log("HDX: Sector size is not 512\n");
                 fclose(hdd_images[id].file);
                 hdd_images[id].file = NULL;
-                memset(hdd[id].fn, 0, sizeof(hdd[id].fn));
-                goto fail_raw;
+                goto fail_image_path;
             }
             if (fread(&spt, 1, 4, hdd_images[id].file) != 4)
                 fatal("hdd_image_load(): HDI: Error reading sectors per track\n");
@@ -567,6 +559,20 @@ fail_raw:
     }
 
     return ret;
+
+fail_image_path:
+    if (hdd[id].bus_type != HDD_BUS_SASI)
+        memset(hdd[id].fn, 0, sizeof(hdd[id].fn));
+
+fail_raw:
+    /* SASI requires accessible backing media. Keep its configured path so
+       settings can still show the attachment and retry it on the next open. */
+    if (hdd[id].bus_type == HDD_BUS_SASI)
+        return 0;
+
+    hdd_images[id].type        = HDD_IMAGE_RAW;
+    hdd_images[id].last_sector = (uint32_t) (((uint64_t) hdd[id].spt) * ((uint64_t) hdd[id].hpc) * ((uint64_t) hdd[id].tracks)) - 1;
+    return 1;
 }
 
 int

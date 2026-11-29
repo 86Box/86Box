@@ -1023,6 +1023,9 @@ pic_init_pc98(void)
     for (uint8_t irq = 0; irq < 8; irq++)
         irq_vector_override[irq] = -1;
 
+    pic_clear_output_callback();
+    /* The slave 8259 signals the master on IR7. */
+    cascade = 1;
     pic_reset_hard();
     shadow = 0;
 
