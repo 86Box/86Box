@@ -89,6 +89,13 @@ static bios_boot_status_t bios_boot_status = BIOS_BOOT_POST;
 fdd_drive_t drives[FDD_NUM];
 
 static void
+fdd_ready_spinup_complete(void *priv)
+{
+    fdd_drive_t *drv = (fdd_drive_t *) priv;
+    drv->ready_spinup = 0;
+}
+
+static void
 fdd_ready_cancel(fdd_drive_t *drv)
 {
     timer_disable(&drv->ready_timer);
@@ -104,6 +111,8 @@ fdd_ready_start_spinup(fdd_drive_t *drv)
     }
     const int      rpm       = fdd_getrpm(drv);
     const uint64_t spinup_us = rpm > 0 ? 120000000ULL / (uint64_t) rpm : 400000ULL;
+    if (!drv->ready_timer.callback)
+        timer_add(&drv->ready_timer, fdd_ready_spinup_complete, drv, 0);
     drv->ready_spinup        = 1;
     timer_set_delay_u64(&drv->ready_timer, spinup_us * TIMER_USEC);
 }
@@ -810,6 +819,7 @@ static void
 fdd_media_inserted(fdd_drive_t *drv)
 {
     drv->empty = 0;
+    fdd_ready_start_spinup(drv);
     fdd_forced_seek(drv, 0);
     drv->changed = 1;
     /* A drive with its motor already running may have no poll timer. */
@@ -960,7 +970,7 @@ fdd_load(void *priv, char *fn)
         int c = 0;
         while (loaders[c].ext) {
             if (!strcasecmp(p, (char *) loaders[c].ext) && (size == loaders[c].size || loaders[c].size == -1)) {
-                drv->driveloader = c;
+                drv->image_close = loaders[c].close;
                 if (drv->image_path != (fn - offs)) {
                     strncpy(drv->image_path, fn - offs,
                            sizeof(drv->image_path) - 1);
@@ -968,7 +978,8 @@ fdd_load(void *priv, char *fn)
                 }
                 d86f_setup(drv);
                 loaders[c].load(drv, drv->image_path + offs);
-                fdd_ready_start_spinup(drv);
+                if (!drv->image_path[0])
+                    goto load_failed;
                 fdd_media_inserted(drv);
                 return;
             }
@@ -1040,10 +1051,12 @@ fdd_close(void *priv)
     } else if (strstr(drv->image_path, "ioctl://") != NULL) {
         floppy_ioctl_close(drv);
         img_close(drv);
-    } else if (loaders[drv->driveloader].close)
-        loaders[drv->driveloader].close(drv);
+    } else if (drv->image_close)
+        drv->image_close(drv);
 
+    drv->image_close = NULL;
     drv->empty = 1;
+    fdd_ready_cancel(drv);
     drv->read_only = 0;
     fdd_set_head(drv, 0);
     drv->image_path[0] = 0;

@@ -287,6 +287,12 @@ void    pc98_sasi_ctrl_out(pc98_sasi_t *s, uint8_t val); /* 82h write */
 uint8_t pc98_sasi_data_in(pc98_sasi_t *s);               /* port 80h read  */
 void    pc98_sasi_data_out(pc98_sasi_t *s, uint8_t val); /* 80h write */
 
+/* PC-98 MS-DOS media import for the PC-9801-27's fixed 33x256 layout. */
+int pc98_sasi_import_image(const char *source_path, const char *output_path,
+                           char *error, size_t error_size);
+int pc98_sasi_prepare_image(const char *path, char *out_path, size_t out_size,
+                            char *error, size_t error_size);
+
 #ifdef __cplusplus
 }
 #endif

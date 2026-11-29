@@ -64,7 +64,7 @@ static const struct {
     { &device_none                          },
     { &device_internal                      },
     /* NEC C-BUS, added by the PC-9801VX integration. */
-    { &pc98_sasi_device                     },
+    { &pc98_sasi_device,                  HDD_BUS_SASI },
     /* ISA */
     { &xtide_acculogic_device               },
     { &st506_xt_dtc5150x_device,          HDD_BUS_MFM  },
@@ -206,7 +206,7 @@ hdc_get_flags(int hdc)
     return (controllers[hdc].device->flags);
 }
 
-/* Who has the drives of an MFM/RLL, XTA or ESDI bus, for a machine and
+/* Who has the drives of an MFM/RLL, XTA, ESDI or SASI bus, for a machine and
    the disk controllers selected: the machine's own controller, with the
    Internal one selected, or else the first card that takes that bus.
    Returns 0 when nothing does. */
@@ -227,6 +227,10 @@ hdc_plan(bus_owner_t *owner, int bus, int mach, const int hdc[])
             break;
         case HDD_BUS_ESDI:
             flag = MACHINE_ESDI;
+            break;
+        case HDD_BUS_SASI:
+            if (!IS_ARCH(mach, MACHINE_PC98))
+                return 0;
             break;
         default:
             return 0;

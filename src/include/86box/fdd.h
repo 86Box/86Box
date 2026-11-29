@@ -295,7 +295,7 @@ typedef struct fdd_drive_t {
     int                turbo;
     int                check_bpb;
     int                seek_in_progress;
-    int                driveloader;
+    void             (*image_close)(void *priv);
     int                folder_image;
     int                audio_profile;
     /*

@@ -15,11 +15,10 @@
  *          valid expansion ROM in the wrong C-BUS option-ROM slot.
  *
  *          PC-98 native containers (.hdi, .nhd) are opened through
- *          src/disk/pc98_hdi.c.  The PC-9801-27 presents 256-byte SASI
+ *          src/disk/hdd_image.c.  The PC-9801-27 presents 256-byte SASI
  *          logical blocks.  On 17x512 containers, the ROM's 33-block track
  *          leaves the upper half of physical sector 16 as padding.
  */
-#include <stdarg.h>
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -33,7 +32,6 @@
 #include <86box/hdd.h>
 #include <86box/io.h>
 #include <86box/mem.h>
-#include <86box/pc98_hdi.h>
 #include <86box/pc98_rom.h>
 #include <86box/pc98_sasi.h>
 #include <86box/pic.h>
@@ -95,10 +93,6 @@ typedef struct pc98_sasi_dev_t {
     uint32_t    unit_backing_blocks[PC98_SASI_MAX_UNITS];
     uint32_t    rom_addr;
     int8_t      unit_hdd[PC98_SASI_MAX_UNITS]; /* index into hdd[], -1 = none */
-    /* Native HDI/NHD access preserves the container's 256- or 512-byte
-     * sectors.  86Box's generic image layer rejects 256-byte HDI sectors. */
-    pc98_hdi_t unit_img[PC98_SASI_MAX_UNITS];
-    uint8_t    sector_buf[PC98_SASI_BUF_SIZE + 512u];
 } pc98_sasi_dev_t;
 
 /* ------------------------------------------------------------------ */
@@ -144,19 +138,6 @@ sasi_log_bytes(const char *tag, unsigned unit, uint32_t lba,
              (unsigned) count, (unsigned) len, (unsigned) file_off, hex);
 }
 
-static uint32_t
-sasi_hdi_file_offset(const pc98_hdi_t *img, uint32_t lba)
-{
-    uint64_t off = (uint64_t) img->base + (uint64_t) lba * PC98_SASI_BLOCK_SIZE;
-
-    if (img->sector_size == 512u) {
-        const uint32_t bios_spt = PC98_SASI_TRACK_BLOCKS_256;
-        off                     = (uint64_t) img->base + (uint64_t) (lba / bios_spt) * img->spt * img->sector_size + (uint64_t) (lba % bios_spt) * PC98_SASI_BLOCK_SIZE;
-    }
-
-    return (uint32_t) off;
-}
-
 static int
 sasi_read_cb(void *priv, unsigned unit, uint32_t lba, uint32_t count,
              uint8_t *buf)
@@ -168,34 +149,15 @@ sasi_read_cb(void *priv, unsigned unit, uint32_t lba, uint32_t count,
     if (unit >= PC98_SASI_MAX_UNITS || !count || count > PC98_SASI_BUF_BLOCKS || lba >= dev->unit_backing_blocks[unit] || count > dev->unit_backing_blocks[unit] - lba)
         return 0;
 
-    if (unit < PC98_SASI_MAX_UNITS && dev->unit_img[unit].f) {
-        pc98_hdi_t *img = &dev->unit_img[unit];
-        const int   ok  = pc98_hdi_sasi_read(img, lba, count,
-                                             PC98_SASI_TRACK_BLOCKS_256,
-                                             img->hpc, buf);
-        if (ok)
-            sasi_log_bytes("READ-HDI", unit, lba, count,
-                           sasi_hdi_file_offset(img, lba), buf,
-                           count * PC98_SASI_BLOCK_SIZE);
-        return ok;
-    }
-
     const int id = sasi_hdd_id(dev, unit);
     if (id < 0)
         return 0;
 
-    const uint32_t first = lba >> 1;
-    const uint32_t last  = (lba + count - 1u) >> 1;
-    const uint32_t n512  = (last - first) + 1u;
-
-    if (hdd_image_read((uint8_t) id, first, n512, dev->sector_buf) < 0)
-        return 0;
-
-    memcpy(buf, dev->sector_buf + ((lba & 1u) * PC98_SASI_BLOCK_SIZE),
-           (size_t) count * PC98_SASI_BLOCK_SIZE);
-    sasi_log_bytes("READ-HDD", unit, lba, count, first * 512u, buf,
-                   count * PC98_SASI_BLOCK_SIZE);
-    return 1;
+    const int ok = hdd_image_sasi_read((uint8_t) id, lba, count, PC98_SASI_TRACK_BLOCKS_256, buf);
+    if (ok)
+        sasi_log_bytes("READ-HDD", unit, lba, count, lba * PC98_SASI_BLOCK_SIZE, buf,
+                       count * PC98_SASI_BLOCK_SIZE);
+    return ok;
 }
 
 static int
@@ -209,36 +171,15 @@ sasi_write_cb(void *priv, unsigned unit, uint32_t lba, uint32_t count,
     if (unit >= PC98_SASI_MAX_UNITS || !count || count > PC98_SASI_BUF_BLOCKS || lba >= dev->unit_backing_blocks[unit] || count > dev->unit_backing_blocks[unit] - lba)
         return 0;
 
-    if (unit < PC98_SASI_MAX_UNITS && dev->unit_img[unit].f) {
-        pc98_hdi_t *img = &dev->unit_img[unit];
-        const int   ok  = pc98_hdi_sasi_write(img, lba, count,
-                                              PC98_SASI_TRACK_BLOCKS_256,
-                                              img->hpc, buf);
-        if (ok)
-            sasi_log_bytes("WRITE-HDI", unit, lba, count,
-                           sasi_hdi_file_offset(img, lba), buf,
-                           count * PC98_SASI_BLOCK_SIZE);
-        return ok;
-    }
-
     const int id = sasi_hdd_id(dev, unit);
     if (id < 0)
         return 0;
 
-    const uint32_t first = lba >> 1;
-    const uint32_t last  = (lba + count - 1u) >> 1;
-    const uint32_t n512  = (last - first) + 1u;
-    const uint32_t head  = (lba & 1u) * PC98_SASI_BLOCK_SIZE;
-    const int      tail  = ((lba + count) & 1u) != 0u;
-
-    /* Preserve the untouched half of an odd first/last 512-byte host sector. */
-    if (head || tail) {
-        if (hdd_image_read((uint8_t) id, first, n512, dev->sector_buf) < 0)
-            return 0;
-    }
-
-    memcpy(dev->sector_buf + head, buf, (size_t) count * PC98_SASI_BLOCK_SIZE);
-    return hdd_image_write((uint8_t) id, first, n512, dev->sector_buf) >= 0;
+    const int ok = hdd_image_sasi_write((uint8_t) id, lba, count, PC98_SASI_TRACK_BLOCKS_256, buf);
+    if (ok)
+        sasi_log_bytes("WRITE-HDD", unit, lba, count, lba * PC98_SASI_BLOCK_SIZE, buf,
+                       count * PC98_SASI_BLOCK_SIZE);
+    return ok;
 }
 
 /* ------------------------------------------------------------------ */
@@ -471,7 +412,6 @@ sasi_attach_drives(pc98_sasi_dev_t *dev)
         dev->unit_hdd[i]            = -1;
         dev->unit_capacity[i]       = 0u;
         dev->unit_backing_blocks[i] = 0u;
-        pc98_hdi_close(&dev->unit_img[i]);
         pc98_sasi_set_unit_dip(&dev->core, i, PC98_SASI_DIP_DISCONNECTED);
     }
 
@@ -488,61 +428,31 @@ sasi_attach_drives(pc98_sasi_dev_t *dev)
             continue;
 
         const unsigned unit = hdd[i].sasi_channel;
-        if (dev->unit_hdd[unit] >= 0 || dev->unit_img[unit].f)
+        if (dev->unit_hdd[unit] >= 0)
             continue;
 
-        /*
-         * Try the PC-98 native containers first.  86Box's image layer
-         * cannot open a 256-byte-sector HDI at all - hdd_image_load()
-         * refuses it and silently falls back to reading the file as
-         * headerless raw, which yields a drive full of noise - so this has
-         * to come before it rather than after.
-         */
         char      import_error[256];
-        const int native_result = pc98_hdi_open_sasi(&dev->unit_img[unit], hdd[i].fn,
-                                                     import_error, sizeof(import_error));
-        if (native_result < 0) {
+        char      imported[sizeof(hdd[i].fn)];
+        const int prep = pc98_sasi_prepare_image(hdd[i].fn, imported, sizeof(imported),
+                                                 import_error, sizeof(import_error));
+        if (prep < 0) {
             char message[sizeof(hdd[i].fn) + 512];
             snprintf(message, sizeof(message), "SASI disk %u could not be attached:\n%s\n\n%s",
                      unit, hdd[i].fn, import_error);
             ui_msgbox(MBX_ERROR, message);
             continue;
         }
-        if (native_result > 0) {
-            if (dev->unit_img[unit].sasi_imported) {
-                char      imported[sizeof(hdd[i].fn)];
-                const int length = snprintf(imported, sizeof(imported), "%s.sasi.hdi", hdd[i].fn);
-                if (length < 0 || (size_t) length >= sizeof(imported)) {
-                    pc98_hdi_close(&dev->unit_img[unit]);
-                    ui_msgbox(MBX_ERROR, "The imported SASI image path exceeds the disk settings limit.");
-                    continue;
-                }
-                memcpy(hdd[i].fn, imported, (size_t) length + 1u);
-                hdd[i].tracks = dev->unit_img[unit].cylinders;
-                hdd[i].hpc    = dev->unit_img[unit].hpc;
-                hdd[i].spt    = dev->unit_img[unit].spt;
-                char message[sizeof(hdd[i].fn) + 512];
-                snprintf(message, sizeof(message),
-                         "A SASI-compatible copy was selected:\n%s\n\n"
-                         "The original disk is unchanged. Disk writes go to this copy.",
-                         imported);
-                ui_msgbox(MBX_INFO, message);
-            }
-            pclog("[PC98] SASI unit %u: %s, %u-byte sectors, "
-                  "%u cyl / %u heads / %u sec, %u blocks%s\n",
-                  unit,
-                  dev->unit_img[unit].format == PC98_HDI_T98NEXT ? "NHD" : "HDI",
-                  (unsigned) dev->unit_img[unit].sector_size,
-                  (unsigned) dev->unit_img[unit].cylinders,
-                  (unsigned) dev->unit_img[unit].hpc,
-                  (unsigned) dev->unit_img[unit].spt,
-                  (unsigned) dev->unit_img[unit].blocks,
-                  dev->unit_img[unit].read_only ? ", read-only" : "");
-            next++;
-            continue;
+        if (prep > 0) {
+            memcpy(hdd[i].fn, imported, strlen(imported) + 1u);
+            char message[sizeof(hdd[i].fn) + 512];
+            snprintf(message, sizeof(message),
+                     "A SASI-compatible copy was selected:\n%s\n\n"
+                     "The original disk is unchanged. Disk writes go to this copy.",
+                     imported);
+            ui_msgbox(MBX_INFO, message);
         }
 
-        if (!hdd_image_load(i))
+        if (hdd_image_load(i) <= 0)
             continue;
 
         dev->unit_hdd[unit] = (int8_t) i;
@@ -553,38 +463,36 @@ sasi_attach_drives(pc98_sasi_dev_t *dev)
      * single controller-type field and is fixed at 00 for PC-9801-27.  Host
      * container sector size never changes this readback. */
     for (unsigned u = 0; u < PC98_SASI_MAX_UNITS; u++) {
-        uint32_t logical_blocks;
-        unsigned image_spt = 0u, image_heads = 0u, image_cylinders = 0u;
-        unsigned container_sector_size = 512u;
-        (void) container_sector_size; /* used only by non-release diagnostics */
-        int native = 0;
-
-        if (dev->unit_img[u].f) {
-            const pc98_hdi_t *img = &dev->unit_img[u];
-            logical_blocks        = pc98_hdi_sasi_blocks(
-                img, PC98_SASI_TRACK_BLOCKS_256);
-            if (!logical_blocks) {
-                pclog("[PC98] SASI unit %u: native geometry cannot supply 33 logical blocks per track\n", u);
-                pc98_hdi_close(&dev->unit_img[u]);
-                continue;
-            }
-            container_sector_size = img->sector_size;
-            image_spt             = img->spt;
-            image_heads           = img->hpc;
-            image_cylinders       = img->cylinders;
-            native                = 1;
-        } else if (dev->unit_hdd[u] >= 0) {
-            const uint64_t sectors512 = (uint64_t) hdd_image_get_last_sector((uint8_t) dev->unit_hdd[u]) + 1u;
-            const uint64_t blocks256  = sectors512 * 2u;
-            if (blocks256 > UINT32_MAX) {
-                pclog("[PC98] SASI unit %u: backing exceeds the logical block address range\n", u);
-                hdd_image_close((uint8_t) dev->unit_hdd[u]);
-                dev->unit_hdd[u] = -1;
-                continue;
-            }
-            logical_blocks = (uint32_t) blocks256;
-        } else {
+        if (dev->unit_hdd[u] < 0)
             continue;
+
+        const uint8_t  id                    = (uint8_t) dev->unit_hdd[u];
+        const uint8_t  img_type              = hdd_image_get_type(id);
+        const int      native                = (img_type == HDD_IMAGE_HDI || img_type == HDD_IMAGE_NHD);
+        const unsigned container_sector_size = hdd_image_get_sector_size(id);
+        const unsigned image_spt             = hdd[id].spt;
+        const unsigned image_heads           = hdd[id].hpc;
+        const unsigned image_cylinders       = hdd[id].tracks;
+        const uint32_t logical_blocks        = hdd_image_sasi_blocks(id, PC98_SASI_TRACK_BLOCKS_256);
+
+        (void) container_sector_size; /* used only by non-release diagnostics */
+
+        if (!logical_blocks) {
+            pclog("[PC98] SASI unit %u: container geometry cannot supply 33 logical blocks per track\n", u);
+            hdd_image_close(id);
+            dev->unit_hdd[u] = -1;
+            continue;
+        }
+
+        if (native) {
+            pclog("[PC98] SASI unit %u: %s, %u-byte sectors, "
+                  "%u cyl / %u heads / %u sec, %u blocks%s\n",
+                  u,
+                  img_type == HDD_IMAGE_NHD ? "NHD" : "HDI",
+                  container_sector_size,
+                  image_cylinders, image_heads, image_spt,
+                  (unsigned) (hdd_image_get_last_sector(id) + 1u),
+                  hdd_image_is_read_only(id) ? ", read-only" : "");
         }
 
         int       dip     = pc98_sasi_dip_for_blocks(logical_blocks);
@@ -592,12 +500,8 @@ sasi_attach_drives(pc98_sasi_dev_t *dev)
 
         if (profile == PC98_SASI_PROFILE_DISCONNECTED) {
             pclog("[PC98] SASI unit %u: disconnected by SW1\n", u);
-            if (native)
-                pc98_hdi_close(&dev->unit_img[u]);
-            else {
-                hdd_image_close((uint8_t) dev->unit_hdd[u]);
-                dev->unit_hdd[u] = -1;
-            }
+            hdd_image_close(id);
+            dev->unit_hdd[u] = -1;
             continue;
         }
 
@@ -760,7 +664,6 @@ pc98_sasi_dev_close(void *priv)
     for (unsigned u = 0; u < PC98_SASI_MAX_UNITS; u++) {
         if (dev->unit_hdd[u] >= 0)
             hdd_image_close((uint8_t) dev->unit_hdd[u]);
-        pc98_hdi_close(&dev->unit_img[u]);
     }
 
     free(dev);
