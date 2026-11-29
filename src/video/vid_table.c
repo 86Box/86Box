@@ -106,7 +106,6 @@ video_cards[] = {
     /* ISA/ISA16 */
     { .device = &mach8_vga_isa_device,                          .flags = VIDEO_FLAG_TYPE_8514      },
     { .device = &mach32_isa_device,                             .flags = VIDEO_FLAG_TYPE_8514      },
-    { .device = &chips_82c452_device,                           .flags = VIDEO_FLAG_TYPE_NONE      },
     { .device = &gd5401_isa_device,                             .flags = VIDEO_FLAG_TYPE_NONE      },
     { .device = &gd5402_isa_device,                             .flags = VIDEO_FLAG_TYPE_NONE      },
     { .device = &gb1024_device,                                 .flags = VIDEO_FLAG_TYPE_NONE      },
@@ -118,6 +117,7 @@ video_cards[] = {
     { .device = &et4000_isa_device,                             .flags = VIDEO_FLAG_TYPE_NONE      },
     /* ISA16 */
     { .device = &mach64gx_isa_device,                           .flags = VIDEO_FLAG_TYPE_NONE      },
+    { .device = &chips_82c452_device,                           .flags = VIDEO_FLAG_TYPE_NONE      },
     { .device = &gd5420_isa_device,                             .flags = VIDEO_FLAG_TYPE_NONE      },
     { .device = &gd5422_isa_device,                             .flags = VIDEO_FLAG_TYPE_NONE      },
     { .device = &gd5426_isa_device,                             .flags = VIDEO_FLAG_TYPE_NONE      },
