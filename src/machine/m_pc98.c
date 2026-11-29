@@ -120,6 +120,8 @@
 #define PC98_FDC_MODE_FDE  0x02u /* drive switch:    0 = 640KB, 1 = 1MB */
 #define PC98_FDC_MODE_PE   0x01u /* I/O port switch: 0 = 640KB, 1 = 1MB */
 
+#define PC98_VX_DSW3_DEFAULT 0x7eu
+
 /* 86Box CPU core: 80286 software reset that leaves RAM and devices alone. */
 extern void softresetx86(void);
 
@@ -283,7 +285,6 @@ typedef struct pc98_mb_t {
     uint8_t motor_1mb;
     uint8_t motor_640;
     uint8_t motor_on;
-    uint8_t fdc_bank_1mb;
     /* The generic 86Box uPD765 has one mutable IRQ/DMA route, while a PC-98
      * exposes that one controller through two identities.  Media commands are
      * asynchronous, so once one identity starts such a command its physical
@@ -1279,9 +1280,6 @@ dma_access_ctrl_out(uint16_t port, uint8_t val, void *priv)
 #endif
 }
 
-/* PC-9801VM/VX uses one uPD765 through two legacy I/O identities.  BEh
- * selects which identity is active; VX resets in 2HD mode (mode=3), so the
- * normal 90h/92h/94h interface uses slave-PIC IR3 and DMA channel 2. */
 extern void fdc_update_rates(fdc_t *fdc);
 
 static void
@@ -1353,6 +1351,32 @@ pc98_fdc_cmd_has_drivesel(uint8_t cmd)
     }
 }
 
+/* NEC PC-9800 Hardware Technical Databook §8.3. In fixed mode, SW3-2
+ * selects the address range. In automatic mode, BEh PORT EXC selects it. */
+static unsigned
+pc98_fdc_selected_bank(const pc98_mb_t *d)
+{
+    const unsigned dip = (d->dsw3 & 3u) << 2;
+
+    if (dip & PC98_FDC_MODE_SW31)
+        return !!(dip & PC98_FDC_MODE_SW32);
+    return !!(d->fdc_mode & PC98_FDC_MODE_PE);
+}
+
+static int
+pc98_fdc_prefers_1mb(const fdc_t *fdc)
+{
+    int has_drive = 0;
+
+    for (unsigned unit = 0; unit < 2; unit++) {
+        if (fdd_is_hd(fdc->fdd[unit]))
+            return 1;
+        has_drive |= !!fdd_get_type(fdc->fdd[unit]);
+    }
+
+    return !has_drive;
+}
+
 /* PC-9801VM/VX normal-mode floppy routing, from NEC/ASCII PC-9800
  * hardware documentation: the 1 MB interface uses slave IR3 (IRQ 11 in
  * 86Box's flattened numbering) and DMA channel 2; the 640 KB interface uses
@@ -1366,8 +1390,7 @@ pc98_fdc_cmd_has_drivesel(uint8_t cmd)
 static unsigned
 pc98_fdc_core_bank(const pc98_mb_t *d)
 {
-    return d->fdc_route_lock ? (unsigned) d->fdc_route_lock_bank
-                             : (unsigned) d->fdc_bank_1mb;
+    return d->fdc_route_lock ? d->fdc_route_lock_bank : pc98_fdc_selected_bank(d);
 }
 
 static void
@@ -1381,21 +1404,10 @@ pc98_fdc_apply_core_route(pc98_mb_t *d)
     fdc_set_dma_ch(d->fdc, bank ? 2 : 3);
 }
 
-static void
-pc98_fdc_route(pc98_mb_t *d, int port_1mb)
-{
-    /* Record which identity the guest most recently selected, but do not let
-     * that selection steal the physical IRQ/DMA lines from an asynchronous
-     * command which is already in flight on the other identity. */
-    d->fdc_bank_1mb = (uint8_t) !!port_1mb;
-    pc98_fdc_apply_core_route(d);
-}
-
 /* Switch register read back at 94h (1MB) or CCh (640KB).  TYP0/TYP1 describe
  * the installed drive pairs; the VX's internal pair is 1MB/640KB dual-mode and
- * there is no external pair.  Only the 640KB identity exposes READY.  The two
- * internal drives share that READY input, wired so either ready drive asserts
- * it; it is not an installed-drive or media-change bit. */
+ * there is no external pair. NEC documents reading CCh READY after selecting
+ * the unit with SENSE DRIVE STATUS (Hardware Technical Databook, §§8.2–8.3). */
 static uint8_t
 pc98_fdc_switch_value(pc98_mb_t *d, int port_640)
 {
@@ -1403,13 +1415,10 @@ pc98_fdc_switch_value(pc98_mb_t *d, int port_640)
 
     if (port_640) {
         v |= PC98_FDC_SW_640;
-        if (d && d->fdc) {
-            for (unsigned drive = 0; drive < 2u; drive++) {
-                if (fdd_is_ready(d->fdc->fdd[drive])) {
-                    v |= PC98_FDC_SW_RDY;
-                    break;
-                }
-            }
+        if (d->fdc) {
+            const int drive = real_drive(d->fdc, d->fdc->drive);
+            if (drive < 2 && fdd_is_ready(d->fdc->fdd[drive]))
+                v |= PC98_FDC_SW_RDY;
         }
     }
     return v;
@@ -1483,10 +1492,10 @@ pc98_fdc_unlock_route(pc98_mb_t *d)
     pc98_fdc_apply_dma_gate(d);
 
 #if PC98_LOG_ENABLED
+    const unsigned bank = pc98_fdc_core_bank(d);
     if (pc98_fdc_logged < 200u)
         pclog("[PC98] FDC route unlock: selected=%s -> IRQ%d/DMA%d\n",
-              d->fdc_bank_1mb ? "1MB/92h" : "640KB/CAh",
-              d->fdc_bank_1mb ? 11 : 10, d->fdc_bank_1mb ? 2 : 3);
+              bank ? "1MB/92h" : "640KB/CAh", bank ? 11 : 10, bank ? 2 : 3);
 #endif
 }
 
@@ -1547,9 +1556,9 @@ pc98_fdc_apply_ctrl(pc98_mb_t *d, uint8_t val,
         picintc((1u << 10) | (1u << 11));
     }
 
-    /* Select the bank before touching /RESET: releasing it can schedule the
+    /* Apply the selected route before touching /RESET: releasing it can schedule the
      * post-reset interrupt straight away, so routing afterwards is too late. */
-    pc98_fdc_route(d, !port_640);
+    pc98_fdc_apply_core_route(d);
     pc98_fdc_apply_dma_gate(d);
 
     if (was_in_reset == in_reset)
@@ -1704,7 +1713,6 @@ pc98_fdc_complete_seek(pc98_mb_t *d, unsigned bank)
         fdd_forced_seek(d->fdc->fdd[drive], delta);
     }
 
-    d->fdc->drive      = (uint8_t) drive;
     d->fdc->rw_drive   = (uint8_t) drive;
     d->fdc->head       = head;
     d->fdc->pcn[drive] = pcn;
@@ -1998,10 +2006,30 @@ pc98_fdc_report_transfer(pc98_mb_t *d)
 #endif
 }
 
+static int
+pc98_fdc_port_selected(const pc98_mb_t *d, uint16_t port)
+{
+    switch (port) {
+        case 0x90:
+        case 0x92:
+        case 0x94:
+            return pc98_fdc_selected_bank(d);
+        case 0xc8:
+        case 0xca:
+        case 0xcc:
+            return !pc98_fdc_selected_bank(d);
+        default:
+            return 1;
+    }
+}
+
 static uint8_t
 fdc_in(uint16_t port, void *priv)
 {
     pc98_mb_t *d = (pc98_mb_t *) priv;
+    if (!pc98_fdc_port_selected(d, port))
+        return 0xff;
+
     switch (port) {
         case 0x90:
         case 0xc8:
@@ -2017,7 +2045,7 @@ fdc_in(uint16_t port, void *priv)
                     return 0x90u;
                 /* A wrapper-owned seek is parameter-driven even though the generic
                  * core is idle.  Expose CB while its parameters are being accepted. */
-                if (d->wrapper_seek_need && d->fdc_bank_1mb == bank)
+                if (d->wrapper_seek_need)
                     return 0x90u;
                 return fdc_read(4, d->fdc);
             }
@@ -2104,6 +2132,9 @@ static void
 fdc_out(uint16_t port, uint8_t val, void *priv)
 {
     pc98_mb_t *d = (pc98_mb_t *) priv;
+    if (!pc98_fdc_port_selected(d, port))
+        return;
+
     switch (port) {
         case 0x92:
         case 0xca:
@@ -2145,7 +2176,6 @@ fdc_out(uint16_t port, uint8_t val, void *priv)
                         picintc(1u << (bank ? 11 : 10));
                     }
 
-                    pc98_fdc_route(d, bank != 0u);
                     pc98_fdc_apply_dma_gate(d);
                     if (bank)
                         d->motor_1mb = 1;
@@ -2216,6 +2246,7 @@ fdc_out(uint16_t port, uint8_t val, void *priv)
 
                     d->wrapper_readid_need = 0u;
                     d->fdc_in_params       = 0u;
+                    d->fdc->drive          = (uint8_t) drive;
 
                     pc98_fdc_density_for_drive(
                         d, !!(d->fdc_mode & PC98_FDC_MODE_FDE), drive);
@@ -2244,9 +2275,11 @@ fdc_out(uint16_t port, uint8_t val, void *priv)
                     /* Parameter byte for a wrapper-owned seek command.  The first
                      * parameter carries drive/head, so make the physical spindle mode
                      * follow that drive before any later media command uses it. */
-                    if (d->trace_cmd_n == 2u)
+                    if (d->trace_cmd_n == 2u) {
+                        d->fdc->drive = val & 3u;
                         pc98_fdc_density_for_drive(
-                            d, !!(d->fdc_mode & PC98_FDC_MODE_FDE), val & 3u);
+                            d, !!(d->fdc_mode & PC98_FDC_MODE_FDE), d->fdc->drive);
+                    }
                     d->wrapper_seek_need--;
                     if (!d->wrapper_seek_need) {
                         d->fdc_in_params = 0;
@@ -2298,7 +2331,8 @@ fdc_out(uint16_t port, uint8_t val, void *priv)
                 d->fdc_mode = new_mode;
                 if (old_1mb != new_1mb)
                     pc98_fdc_density(d, new_1mb);
-                pc98_fdc_route(d, !!(new_mode & PC98_FDC_MODE_PE));
+                pc98_fdc_apply_core_route(d);
+                pc98_fdc_apply_dma_gate(d);
                 return;
             }
         case 0x04be:
@@ -2390,9 +2424,15 @@ pc98_a20_enabled(void)
 static void
 pc98_sdip_translate(pc98_mb_t *d)
 {
+    const unsigned old_bank = pc98_fdc_selected_bank(d);
+
     d->dsw1 = d->sdip[0] | 1u;
     d->dsw2 = (d->sdip[1] & 0xefu) | ((d->sdip[3] & 0x20u) >> 1);
     d->dsw3 = ((d->sdip[2] & 3u) ^ 2u) | (d->sdip[2] & 0x7cu);
+    if (pc98_fdc_selected_bank(d) != old_bank) {
+        pc98_fdc_apply_core_route(d);
+        pc98_fdc_apply_dma_gate(d);
+    }
     if (d->video)
         d->video->graph_clock_fast = !(d->dsw2 & 0x80u);
 }
@@ -2690,15 +2730,18 @@ pc98_mb_reset(void *priv)
     if (d->fdc)
         fdc_write(2, 0x08u, d->fdc);
 
-    /* Reset leaves both control registers with RESET deasserted, and BEh
-     * selecting the 1MB port identity and 1MB drive mode, which is how a VX
-     * comes up. */
+    /* RESET is deasserted and the BEh mode latch starts at 00h
+     * (NEC PC-9800 Hardware Technical Databook, p. 217). */
     d->fdc_ctrl_1mb = d->fdc_ctrl_640 = 0;
     /* Motors stay down until the firmware asks: see pc98_fdc_motor_update(). */
     d->motor_1mb = d->motor_640 = d->motor_on = 0;
     d->dmae_640                               = 1;
     pc98_fdc_forget_results(d);
-    d->fdc_mode          = PC98_FDC_MODE_FDE | PC98_FDC_MODE_PE;
+    /* In automatic mode, the VX firmware uses SW3-2 as its startup
+     * preference. Use 640KB when the configured internal drives are DD-only. */
+    if (d->model == PC98_MODEL_VX && d->fdc && !(d->dsw3 & 1u))
+        d->dsw3 = (d->dsw3 & ~2u) | (pc98_fdc_prefers_1mb(d->fdc) << 1);
+    d->fdc_mode          = 0;
     d->fdc_3mode_dev_sel = 2;
     d->fdc_3mode_144[0]  = 0;
     d->fdc_3mode_144[1]  = 0;
@@ -2729,9 +2772,9 @@ pc98_mb_reset(void *priv)
          * of which the board drives from 94h/CCh.  Come up with reset released
          * and the motors off so the first command starts media polling even if
          * the firmware never pulses RESET. */
-        pc98_fdc_route(d, 1);
+        pc98_fdc_apply_core_route(d);
         pc98_fdc_apply_dma_gate(d);
-        pc98_fdc_density(d, 1);
+        pc98_fdc_density(d, 0);
         fdc_write(2, 0x0cu, d->fdc);
     }
     pc98_ppi8255_reset(&d->ppi_sys);
@@ -2836,20 +2879,9 @@ pc98_mb_init(const device_t *info)
     d->dsw2 = 0xe3;
     if (d->video)
         d->video->graph_clock_fast = !(d->dsw2 & 0x80u);
-    /* DIP switch SW3.  Only SW3-1 and SW3-2 are read through BEh:
-     *
-     *   SW3-1  internal FD operating mode   ON: fixed      OFF: auto-switching
-     *   SW3-2  internal FD format           ON: 2DD mode   OFF: 2HD mode
-     *
-     * Both were being reported as set, and the firmware read that as "fixed,
-     * 2DD": it locked onto the 640KB interface, did all its work through
-     * CAh/CCh, and handed the booted code a 2DD device address.  The boot
-     * loader then asked for 512-byte sectors on 1024-byte media and every read
-     * came back as ND.  The IPL never even issued a READ ID on the 1MB bank.
-     *
-     * Clearing them selects 2HD with auto-switching, which is how a VX with
-     * 1.25MB media is meant to come up. */
-    d->dsw3 = 0x7c;
+    /* The VX ships with SW3-1 and SW3-2 OFF. BEh D2 reads 0 for automatic
+     * switching and D3 reads 1 for the 1MB startup preference. */
+    d->dsw3 = PC98_VX_DSW3_DEFAULT;
     if (d->model == PC98_MODEL_BX4)
         pc98_sdip_load(d);
 

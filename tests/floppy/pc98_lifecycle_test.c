@@ -4,12 +4,6 @@
 #undef main
 
 void
-ui_sb_update_icon_state(int a, int b)
-{
-    (void) a;
-    (void) b;
-}
-void
 fdd_tape_eject(void)
 {
 }
@@ -25,6 +19,7 @@ lifecycle_insert(pc98_mb_t *b)
     drives[0].image_close = img_close;
     drives[0].empty       = 0;
     fdd_do_seek(&drives[0], 0);
+    select_bank(b, 1);
     fdc_out(0x94, 0, b);
     for (unsigned i = 0; i < 1000000 && !fdd_is_ready(&drives[0]); i++)
         if (!tick(b))
@@ -90,7 +85,7 @@ test_close_execution(void)
     fdc_close(f);
     CHECK(!drq[2]);
     CHECK(!(asserted_irqs & (1 << 11)));
-    CHECK(drives[0].fdc == NULL);
+    CHECK(drives[0].ctrl == NULL && drives[0].ctrl_priv == NULL);
     CHECK(!timer_is_enabled(&drives[0].seek_timer));
     CHECK(!timer_is_enabled(&drives[0].poll_time));
     fdd_close(&drives[0]);
@@ -194,6 +189,7 @@ test_not_ready_commands(void)
             pc98_mb_t b;
             fdc_t    *f = calloc(1, sizeof(*f));
             setup(&b, f); /* Unit 0 installed empty; unit 1 absent. */
+            select_bank(&b, 1);
             const uint8_t rw[]     = { ops[op], unit, 0, 0, 1, 3, 1, 0x1b, 0xff };
             const uint8_t format[] = { 0x4d, unit, 3, 8, 0x54, 0xe5 };
             const uint8_t id[]     = { 0x4a, unit };

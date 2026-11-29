@@ -80,6 +80,12 @@ fdc_ctrl_diskchange_interrupt(void *priv, int drive)
     fdc_diskchange_interrupt((fdc_t *) priv, drive);
 }
 
+static void
+fdc_ctrl_media_removed(void *priv, int drive)
+{
+    fdc_media_removed((fdc_t *) priv, drive);
+}
+
 /* ------------------------------------------------------------------------- */
 /* Flux side                                                                 */
 /* ------------------------------------------------------------------------- */
@@ -269,6 +275,7 @@ const fdd_ctrl_t fdc_ctrl = {
     .is_interface_gated      = fdc_ctrl_is_interface_gated,
     .seek_complete_interrupt = fdc_ctrl_seek_complete_interrupt,
     .diskchange_interrupt    = fdc_ctrl_diskchange_interrupt,
+    .media_removed           = fdc_ctrl_media_removed,
 
     /* Flux side. */
     .is_mfm                  = fdc_ctrl_is_mfm,
