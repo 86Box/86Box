@@ -151,5 +151,28 @@ if(BUILD_TESTING)
     )
     add_test(NAME TMS34010 COMMAND tms34010_tests)
 
+    # The GB1024 test includes the board and RAMDAC sources it tests and
+    # links the svga, VGA and TMS34010 code they use.
+    add_executable(gb1024_tests
+        vid_gb1024_test.c
+        ../../src/video/vid_svga.c
+        ../../src/video/vid_svga_render.c
+        ../../src/video/vid_vga.c
+        ../../src/video/vid_tms34010.c
+        ../../src/video/vid_tms34010_ops.c
+    )
+    target_include_directories(gb1024_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_SOURCE_DIR}/src/cpu
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    if(NOT MSVC)
+        target_link_libraries(gb1024_tests PRIVATE m)
+    endif()
+    add_test(NAME GB1024 COMMAND gb1024_tests)
+    add_test(NAME GB1024.PlainVGA COMMAND gb1024_tests --plain-vga)
+    # Row 9 hangs if the line callback never returns.
+    set_tests_properties(GB1024 GB1024.PlainVGA PROPERTIES TIMEOUT 60)
+
     add_subdirectory(rage128)
 endif()
