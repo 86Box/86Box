@@ -30,10 +30,12 @@ enum {
     ISAROM_CARD = 0,
     ISAROM_CARD_DUAL,
     ISAROM_CARD_QUAD,
-    ISAROM_CARD_LBA_ENHANCER
+    ISAROM_CARD_LBA_ENHANCER,
+    ISAROM_CARD_SIIG_LBA_ENHANCER
 };
 
-#define BIOS_LBA_ENHANCER  "roms/hdd/misc/lbaenhancer.bin"
+#define BIOS_LBA_ENHANCER      "roms/hdd/misc/lbaenhancer.bin"
+#define BIOS_SIIG_LBA_ENHANCER  "roms/hdd/misc/SC-JE0022.BIN"
 
 #ifdef ENABLE_ISAROM_LOG
 int isarom_do_log = ENABLE_ISAROM_LOG;
@@ -138,6 +140,12 @@ isarom_init(const device_t *info)
                 dev->socket[i].size = 0x4000;
                 break;
 
+            case ISAROM_CARD_SIIG_LBA_ENHANCER:
+                dev->socket[i].fn       = BIOS_SIIG_LBA_ENHANCER;
+                dev->socket[i].size     = 0x8000;
+                dev->socket[i].writable = 0;
+                break;
+
             default:
                 snprintf(str, sizeof(str), "bios_fn%s", suffix);
                 dev->socket[i].fn = device_get_config_string(str);
@@ -191,6 +199,12 @@ static int
 isarom_lba_enhancer_available(void)
 {
     return rom_present(BIOS_LBA_ENHANCER);
+}
+
+static int
+isarom_siig_lba_enhancer_available(void)
+{
+    return rom_present(BIOS_SIIG_LBA_ENHANCER);
 }
 
 #define BIOS_FILE_FILTER "ROM files (*.bin *.rom)|*.bin,*.rom"
@@ -576,6 +590,27 @@ static const device_config_t lba_enhancer_config[] = {
     },
     { .name = "", .description = "", .type = CONFIG_END }
 };
+
+static const device_config_t siig_lba_enhancer_config[] = {
+    {
+        .name           = "bios_addr",
+        .description    = "BIOS address",
+        .type           = CONFIG_HEX20,
+        .default_string = NULL,
+        .default_int    = 0xc8000,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description = "C800H", .value = 0xc8000 },
+            { .description = "CC00H", .value = 0xcc000 },
+            { .description = "D800H", .value = 0xd8000 },
+            { .description = "DC00H", .value = 0xdc000 },
+            { .description = ""                        }
+        },
+        .bios           = { { 0 } }
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+};
 // clang-format on
 
 static const device_t isarom_device = {
@@ -634,16 +669,31 @@ static const device_t lba_enhancer_device = {
     .config        = lba_enhancer_config
 };
 
+static const device_t siig_lba_enhancer_device = {
+    .name          = "SIIG IDE LBA Enhancer",
+    .internal_name = "siig_lba_enhancer",
+    .flags         = DEVICE_ISA,
+    .local         = ISAROM_CARD_SIIG_LBA_ENHANCER,
+    .init          = isarom_init,
+    .close         = isarom_close,
+    .reset         = NULL,
+    .available     = isarom_siig_lba_enhancer_available,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = siig_lba_enhancer_config
+};
+
 static const struct {
     const device_t *dev;
 } boards[] = {
     // clang-format off
-    { &device_none         },
-    { &isarom_device       },
-    { &isarom_dual_device  },
-    { &isarom_quad_device  },
-    { &lba_enhancer_device },
-    { NULL                 }
+    { &device_none              },
+    { &isarom_device            },
+    { &isarom_dual_device       },
+    { &isarom_quad_device       },
+    { &lba_enhancer_device      },
+    { &siig_lba_enhancer_device },
+    { NULL                      }
     // clang-format on
 };
 
