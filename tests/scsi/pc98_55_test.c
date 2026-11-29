@@ -21,9 +21,15 @@ hdd_audio_seek(hard_disk_t *hd, uint32_t new_cylinder)
 
 static unsigned checks, failures, irq_mask, target_commands, target_completions;
 static unsigned irq_assertions, dma_accept, dma_position, dma_drq;
-static uint8_t  dma_memory[36];
+static unsigned dma_limit = 36, dma_verify_mode;
+static int      target_expected_len = 36;
+static uint8_t  dma_memory[1024];
+static uint8_t  dma_source[1024];
+static uint8_t  disk_read_buf[1024];
+static uint8_t  disk_write_buf[1024];
 static unsigned rom_variants   = 1, next_bus;
 static unsigned configured_irq = 5, configured_id = 7;
+static const char *configured_bios = "pc9801_55l";
 static uint8_t (*io_read)(uint16_t, void *);
 static void (*io_write)(uint16_t, uint8_t, void *);
 static mem_mapping_t *rom_mapping;
@@ -65,17 +71,22 @@ dma_set_drq(int ch, int set)
 int
 dma_channel_read(int ch)
 {
-    (void) ch;
-    return DMA_NODATA;
+    CHECK(ch == 0 && dma_drq);
+    if (dma_verify_mode)
+        return DMA_VERIFY;
+    if (!dma_accept || dma_position >= dma_limit || dma_position >= sizeof(dma_source))
+        return DMA_NODATA;
+    const uint8_t val = dma_source[dma_position++];
+    return val | (dma_position == dma_limit ? DMA_OVER : 0);
 }
 int
 dma_channel_write(int ch, uint16_t value)
 {
     CHECK(ch == 0 && dma_drq);
-    if (!dma_accept || dma_position >= sizeof(dma_memory))
+    if (!dma_accept || dma_position >= dma_limit || dma_position >= sizeof(dma_memory))
         return DMA_NODATA;
     dma_memory[dma_position++] = (uint8_t) value;
-    return dma_position == sizeof(dma_memory) ? DMA_OVER : 0;
+    return dma_position == dma_limit ? DMA_OVER : 0;
 }
 void
 timer_add(pc_timer_t *timer, void (*callback)(void *priv), void *priv, int start_timer)
@@ -122,13 +133,14 @@ const char *
 device_get_config_bios(const char *name)
 {
     (void) name;
-    return "pc9801_55l";
+    return configured_bios;
 }
 const char *
 device_get_bios_file(const device_t *d, const char *name, unsigned int n)
 {
     (void) d;
-    (void) name;
+    if (name && !strcmp(name, "pc9801_55u"))
+        return n ? PC98_55U_ROM_HIGH : PC98_55U_ROM_LOW;
     return n ? PC98_55L_ROM_HIGH : PC98_55L_ROM_LOW;
 }
 int
@@ -236,12 +248,25 @@ static void
 target_command(scsi_common_t *sc, const uint8_t *cdb)
 {
     (void) sc;
-    CHECK(cdb[0] == 0x12 && cdb[4] == sizeof(target_buffer));
     CHECK(scsi_devices[0][2].buffer_length == -1);
     target_commands++;
-    target_tf.status                   = 0;
-    scsi_devices[0][2].phase           = SCSI_PHASE_DATA_IN;
-    scsi_devices[0][2].buffer_length   = sizeof(target_buffer);
+    target_tf.status = 0;
+    if (cdb[0] == 0x12) {
+        CHECK(cdb[4] == sizeof(target_buffer));
+        target_common.temp_buffer        = target_buffer;
+        scsi_devices[0][2].phase         = SCSI_PHASE_DATA_IN;
+        scsi_devices[0][2].buffer_length = sizeof(target_buffer);
+    } else if (cdb[0] == 0x28) {
+        target_common.temp_buffer        = disk_read_buf;
+        scsi_devices[0][2].phase         = SCSI_PHASE_DATA_IN;
+        scsi_devices[0][2].buffer_length = target_expected_len;
+    } else if (cdb[0] == 0x2a) {
+        target_common.temp_buffer        = disk_write_buf;
+        scsi_devices[0][2].phase         = SCSI_PHASE_DATA_OUT;
+        scsi_devices[0][2].buffer_length = target_expected_len;
+    } else {
+        CHECK(0);
+    }
 }
 
 static void
@@ -250,6 +275,15 @@ target_command_stop(scsi_common_t *sc)
     (void) sc;
     target_completions++;
     scsi_devices[0][2].phase = SCSI_PHASE_STATUS;
+}
+
+static uint8_t
+target_phase_data_out(scsi_common_t *sc)
+{
+    (void) sc;
+    target_completions++;
+    scsi_devices[0][2].phase = SCSI_PHASE_STATUS;
+    return 0;
 }
 
 static void
@@ -416,6 +450,233 @@ test_level2_select_transfer_dma(void *dev)
     io_write(0xcc4, 0x02, dev);
 }
 static void
+test_level2_split_read_dma(void *dev)
+{
+    const uint8_t read10[] = { 0x28, 0, 0, 0, 0, 1, 0, 0, 1, 0 };
+    for (unsigned n = 0; n < 100; n++)
+        disk_read_buf[n] = (uint8_t) (0xa0 ^ n);
+    memset(dma_memory, 0, sizeof(dma_memory));
+    target_expected_len = 100;
+    target_commands = target_completions = dma_position = 0;
+    dma_accept = 1;
+    dma_limit  = 200; /* Oversized 8237 count, as programmed by the BIOS */
+    write_reg(dev, 0x30, 0x04);
+    write_reg(dev, 0x01, 0x88);
+    io_write(0xcc0, 0x03, dev);
+    for (unsigned n = 0; n < sizeof(read10); n++)
+        io_write(0xcc2, read10[n], dev);
+    write_reg(dev, 0x15, 2);
+
+    /* Chunk 1: 60 bytes */
+    set_count(dev, 60);
+    io_write(0xcc4, 0x01, dev);
+    write_reg(dev, 0x18, 0x09); /* WD_CMD_SELECT_TRANSFER */
+    CHECK(target_commands == 1);
+    CHECK(target_completions == 0);
+    CHECK(dma_position == 60);
+    CHECK(!memcmp(dma_memory, disk_read_buf, 60));
+    CHECK(io_read(0xcc0, dev) == 0x80);
+    CHECK(read_reg(dev, 0x17) == 0x49); /* Unexpected Data-In phase */
+    CHECK(read_reg(dev, 0x10) == 0x46); /* WD_PHASE_TRANSFER_COUNT */
+    CHECK(read_reg(dev, 0x13) == 0 && read_reg(dev, 0x14) == 0);
+    io_write(0xcc4, 0x02, dev);
+
+    /* Chunk 2: 55U writes WD_COMMAND_PHASE = 0x45 and re-issues 0x09 */
+    write_reg(dev, 0x10, 0x45);
+    set_count(dev, 40);
+    io_write(0xcc4, 0x01, dev);
+    write_reg(dev, 0x18, 0x09);
+    CHECK(target_commands == 1); /* Must NOT re-send CDB */
+    CHECK(target_completions == 1);
+    CHECK(dma_position == 100);
+    CHECK(!memcmp(dma_memory, disk_read_buf, 100));
+    CHECK(io_read(0xcc0, dev) == 0x80);
+    CHECK(read_reg(dev, 0x17) == 0x16); /* WD_CSR_SELECT_TRANSFER_SUCCESS */
+    CHECK(read_reg(dev, 0x0f) == 0);
+    CHECK(io_read(0xcc0, dev) == 0 && irq_mask == 0);
+    io_write(0xcc4, 0x02, dev);
+    dma_limit           = 36;
+    target_expected_len = 36;
+}
+
+static void
+test_level2_split_write_dma(void *dev, int write_phase_45)
+{
+    const uint8_t write10[] = { 0x2a, 0, 0, 0, 0, 2, 0, 0, 1, 0 };
+    for (unsigned n = 0; n < 100; n++)
+        dma_source[n] = (uint8_t) (0x33 + n);
+    memset(disk_write_buf, 0, sizeof(disk_write_buf));
+    target_expected_len = 100;
+    target_commands = target_completions = dma_position = 0;
+    dma_accept = 1;
+    dma_limit  = 200;
+    write_reg(dev, 0x30, 0x04);
+    write_reg(dev, 0x01, 0x88);
+    io_write(0xcc0, 0x03, dev);
+    for (unsigned n = 0; n < sizeof(write10); n++)
+        io_write(0xcc2, write10[n], dev);
+    write_reg(dev, 0x15, 2);
+
+    /* Chunk 1: 64 bytes */
+    set_count(dev, 64);
+    io_write(0xcc4, 0x01, dev);
+    write_reg(dev, 0x18, 0x09);
+    CHECK(target_commands == 1);
+    CHECK(target_completions == 0);
+    CHECK(dma_position == 64);
+    CHECK(io_read(0xcc0, dev) == 0x80);
+    CHECK(read_reg(dev, 0x17) == 0x48); /* Unexpected Data-Out phase */
+    CHECK(read_reg(dev, 0x10) == 0x46); /* WD_PHASE_TRANSFER_COUNT */
+    io_write(0xcc4, 0x02, dev);
+
+    /* Chunk 2: 55U writes 0x45; 55L leaves 0x46 */
+    if (write_phase_45)
+        write_reg(dev, 0x10, 0x45);
+    set_count(dev, 36);
+    io_write(0xcc4, 0x01, dev);
+    write_reg(dev, 0x18, 0x09);
+    CHECK(target_commands == 1);
+    CHECK(target_completions == 1);
+    CHECK(dma_position == 100);
+    CHECK(!memcmp(disk_write_buf, dma_source, 100));
+    CHECK(read_reg(dev, 0x17) == 0x16);
+    CHECK(read_reg(dev, 0x0f) == 0);
+    CHECK(io_read(0xcc0, dev) == 0 && irq_mask == 0);
+    io_write(0xcc4, 0x02, dev);
+    dma_limit           = 36;
+    target_expected_len = 36;
+}
+
+static void
+test_short_target_write_and_fifo_clean(void *dev)
+{
+    const uint8_t write10[] = { 0x2a, 0, 0, 0, 0, 3, 0, 0, 1, 0 };
+    for (unsigned n = 0; n < 36; n++)
+        dma_source[n] = (uint8_t) (0x70 + n);
+    memset(disk_write_buf, 0, sizeof(disk_write_buf));
+    target_expected_len = 20;
+    target_commands = target_completions = dma_position = 0;
+    dma_accept = 1;
+    dma_limit  = 36;
+    write_reg(dev, 0x30, 0x04);
+    write_reg(dev, 0x01, 0x88);
+    io_write(0xcc0, 0x03, dev);
+    for (unsigned n = 0; n < sizeof(write10); n++)
+        io_write(0xcc2, write10[n], dev);
+    write_reg(dev, 0x15, 2);
+    set_count(dev, 36);
+    io_write(0xcc4, 0x01, dev);
+    write_reg(dev, 0x18, 0x09);
+    CHECK(target_completions == 1);
+    CHECK(dma_position == 20); /* No 12-byte FIFO over-prefetch */
+    CHECK(!memcmp(disk_write_buf, dma_source, 20));
+    CHECK(read_reg(dev, 0x17) == 0x16);
+    CHECK(read_reg(dev, 0x14) == 16); /* Residual TC = 36 - 20 */
+    CHECK(((pc98_55_t *) dev)->wd.fifo_cnt == 0);
+    io_write(0xcc4, 0x02, dev);
+
+    /* Second WRITE(10) must not inherit any stale bytes */
+    for (unsigned n = 0; n < 20; n++)
+        dma_source[n] = (uint8_t) (0x10 + n);
+    memset(disk_write_buf, 0, sizeof(disk_write_buf));
+    dma_position = 0;
+    io_write(0xcc0, 0x03, dev);
+    for (unsigned n = 0; n < sizeof(write10); n++)
+        io_write(0xcc2, write10[n], dev);
+    write_reg(dev, 0x15, 2);
+    set_count(dev, 20);
+    io_write(0xcc4, 0x01, dev);
+    write_reg(dev, 0x18, 0x09);
+    CHECK(dma_position == 20);
+    CHECK(!memcmp(disk_write_buf, dma_source, 20));
+    CHECK(read_reg(dev, 0x17) == 0x16);
+    io_write(0xcc4, 0x02, dev);
+    target_expected_len = 36;
+}
+
+static void
+test_zero_count_and_transfer_pad_and_verify(void *dev)
+{
+    const uint8_t read10[]  = { 0x28, 0, 0, 0, 0, 4, 0, 0, 1, 0 };
+    const uint8_t write10[] = { 0x2a, 0, 0, 0, 0, 5, 0, 0, 1, 0 };
+
+    /* 1. Zero transfer count on Level-2 Data In moves 0 bytes and pauses at 0x46/0x49 */
+    target_expected_len = 8;
+    target_commands = target_completions = dma_position = 0;
+    dma_accept = 1;
+    dma_limit  = 36;
+    write_reg(dev, 0x30, 0x04);
+    write_reg(dev, 0x01, 0x88);
+    io_write(0xcc0, 0x03, dev);
+    for (unsigned n = 0; n < sizeof(read10); n++)
+        io_write(0xcc2, read10[n], dev);
+    write_reg(dev, 0x15, 2);
+    set_count(dev, 0);
+    io_write(0xcc4, 0x01, dev);
+    write_reg(dev, 0x18, 0x09);
+    CHECK(dma_position == 0);
+    CHECK(read_reg(dev, 0x17) == 0x49);
+    CHECK(read_reg(dev, 0x10) == 0x46);
+    io_write(0xcc4, 0x02, dev);
+
+    /* 2. WD_CMD_TRANSFER_PAD (0x21) drains Data In without touching DMA */
+    set_count(dev, 8);
+    write_reg(dev, 0x18, 0x21);
+    CHECK(dma_position == 0);
+    CHECK(target_completions == 1);
+    CHECK(read_reg(dev, 0x17) == 0x16);
+
+    /* 3. WD_CMD_TRANSFER_PAD (0x21) pads Data Out with WD_DATA without touching DMA */
+    memset(disk_write_buf, 0, sizeof(disk_write_buf));
+    target_expected_len = 6;
+    target_commands = target_completions = dma_position = 0;
+    write_reg(dev, 0x01, 0x00);
+    write_reg(dev, 0x15, 2);
+    write_reg(dev, 0x18, 0x07);
+    CHECK(read_reg(dev, 0x17) == 0x11);
+    CHECK(read_reg(dev, 0x17) == 0x8a);
+    set_count(dev, sizeof(write10));
+    write_reg(dev, 0x18, 0x20);
+    io_write(0xcc0, 0x19, dev);
+    for (unsigned n = 0; n < sizeof(write10); n++) {
+        CHECK(io_read(0xcc0, dev) == 0x21);
+        io_write(0xcc2, write10[n], dev);
+    }
+    CHECK(read_reg(dev, 0x17) == 0x18); /* Data Out phase */
+    write_reg(dev, 0x19, 0xa5);
+    set_count(dev, 6);
+    write_reg(dev, 0x18, 0x21);
+    CHECK(dma_position == 0);
+    CHECK(target_completions == 1);
+    CHECK(read_reg(dev, 0x17) == 0x1b);
+    for (unsigned n = 0; n < 6; n++)
+        CHECK(disk_write_buf[n] == 0xa5);
+    write_reg(dev, 0x18, 0x04); /* DISCONNECT */
+
+    /* 4. DMA_VERIFY must not feed 0x00 bytes onto the SCSI bus */
+    target_expected_len = 4;
+    memset(disk_write_buf, 0xff, 4);
+    dma_verify_mode = 1;
+    dma_position    = 0;
+    write_reg(dev, 0x01, 0x88);
+    io_write(0xcc0, 0x03, dev);
+    for (unsigned n = 0; n < sizeof(write10); n++)
+        io_write(0xcc2, write10[n], dev);
+    write_reg(dev, 0x15, 2);
+    set_count(dev, 4);
+    io_write(0xcc4, 0x01, dev);
+    write_reg(dev, 0x18, 0x09);
+    CHECK(((pc98_55_t *) dev)->wd.state == WD_STATE_TRANSFER);
+    CHECK(disk_write_buf[0] == 0xff);
+    io_write(0xcc4, 0x02, dev);
+    write_reg(dev, 0x18, 0x01); /* ABORT */
+    CHECK(read_reg(dev, 0x17) == 0x28);
+    write_reg(dev, 0x18, 0x04);
+    dma_verify_mode     = 0;
+    target_expected_len = 36;
+}
+
+static void
 test_irq_jumper_readback(void)
 {
     const unsigned jumpers[] = { 3, 5, 6, 9, 12, 13 };
@@ -534,6 +795,7 @@ main(void)
     scsi_devices[0][2].sc            = &target_common;
     scsi_devices[0][2].command       = target_command;
     scsi_devices[0][2].command_stop  = target_command_stop;
+    scsi_devices[0][2].phase_data_out = target_phase_data_out;
     CHECK(scsi_pc9801_55_device.available());
     void *dev = scsi_pc9801_55_device.init(&scsi_pc9801_55_device);
     CHECK(dev != NULL);
@@ -546,16 +808,35 @@ main(void)
         test_bios_transfer(dev, 1, 1);
         scsi_pc9801_55_device.reset(dev);
         test_level2_select_transfer_dma(dev);
+        scsi_pc9801_55_device.reset(dev);
+        test_level2_split_read_dma(dev);
+        scsi_pc9801_55_device.reset(dev);
+        test_level2_split_write_dma(dev, 1);
+        scsi_pc9801_55_device.reset(dev);
+        test_level2_split_write_dma(dev, 0);
+        scsi_pc9801_55_device.reset(dev);
+        test_short_target_write_and_fifo_clean(dev);
+        scsi_pc9801_55_device.reset(dev);
+        test_zero_count_and_transfer_pad_and_verify(dev);
         close_adapter(dev);
     }
     test_irq_jumper_readback();
     rom_variants = 0;
     CHECK(!scsi_pc9801_55_device.available());
     CHECK(scsi_pc9801_55_device.init(&scsi_pc9801_55_device) == NULL);
-    rom_variants = 2;
-    next_bus     = 0;
+    CHECK(strstr(PC98_55U_ROM_LOW, "jnc2b_00.bin") != NULL);
+    CHECK(strstr(PC98_55U_ROM_HIGH, "jnc3b_00.bin") != NULL);
+    rom_variants    = 2;
+    configured_bios = "pc9801_55u";
+    next_bus        = 0;
     CHECK(scsi_pc9801_55_device.available());
     dev = scsi_pc9801_55_device.init(&scsi_pc9801_55_device);
+    CHECK(dev != NULL);
+    if (dev)
+        close_adapter(dev);
+    configured_bios = "pc9801_55l";
+    next_bus        = 0;
+    dev             = scsi_pc9801_55_device.init(&scsi_pc9801_55_device);
     CHECK(dev != NULL); /* saved missing 55L selection falls back to 55U */
     if (dev)
         close_adapter(dev);

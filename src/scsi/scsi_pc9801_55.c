@@ -53,8 +53,8 @@ pc98_55_log(const char *fmt, ...)
 
 #define PC98_55L_ROM_LOW        "roms/scsi/nec/pc9801_55l/eta1b_00.bin"
 #define PC98_55L_ROM_HIGH       "roms/scsi/nec/pc9801_55l/eta3b_00.bin"
-#define PC98_55U_ROM_LOW        "roms/scsi/nec/pc9801_55u/eta1b_00.bin"
-#define PC98_55U_ROM_HIGH       "roms/scsi/nec/pc9801_55u/eta3b_00.bin"
+#define PC98_55U_ROM_LOW        "roms/scsi/nec/pc9801_55u/jnc2b_00.bin"
+#define PC98_55U_ROM_HIGH       "roms/scsi/nec/pc9801_55u/jnc3b_00.bin"
 #define PC98_55_ROM_SIZE        0x2000
 #define PC98_55_ROM_WINDOW_SIZE 0x1000
 
@@ -124,7 +124,7 @@ pc98_55_dma_read(void *priv, uint8_t *val)
     dma_set_drq(dev->dma_channel, 1);
     ret = dma_channel_read(dev->dma_channel);
     dma_set_drq(dev->dma_channel, 0);
-    if (ret == DMA_NODATA)
+    if (ret == DMA_NODATA || (ret & DMA_VERIFY))
         return -1;
 
     *val = (uint8_t) ret;
@@ -143,7 +143,7 @@ pc98_55_dma_write(void *priv, uint8_t val)
     dma_set_drq(dev->dma_channel, 1);
     ret = dma_channel_write(dev->dma_channel, val);
     dma_set_drq(dev->dma_channel, 0);
-    if (ret == DMA_NODATA)
+    if (ret == DMA_NODATA || (ret & DMA_VERIFY))
         return -1;
 
     return 0;
@@ -275,6 +275,9 @@ pc98_55_out(uint16_t port, uint8_t value, void *priv)
             if (dev->board_addr < WD_REG_COUNT) {
                 wd33c93_port_write(&dev->wd, 1, value);
                 dev->board_addr = dev->wd.addr;
+                if ((dev->wd.state == WD_STATE_TRANSFER) && dev->board_dma_status &&
+                    !timer_is_enabled(&dev->timer))
+                    timer_on_auto(&dev->timer, 10.0);
             }
             break;
 
@@ -282,8 +285,11 @@ pc98_55_out(uint16_t port, uint8_t value, void *priv)
             if (value == 0x01) {
                 dev->board_dma_status = 1;
                 wd33c93_service_dma(&dev->wd);
+                if ((dev->wd.state == WD_STATE_TRANSFER) && !timer_is_enabled(&dev->timer))
+                    timer_on_auto(&dev->timer, 10.0);
             } else if (value == 0x02) {
                 dev->board_dma_status = 0;
+                timer_stop(&dev->timer);
             }
             break;
 
@@ -330,7 +336,7 @@ pc98_55_available(void)
             pclog("[PC98-55] required ROM pair is now available\n");
         pc98_55_missing_rom_reported = 0;
     } else if (!pc98_55_missing_rom_reported) {
-        pclog("[PC98-55] SCSI option hidden: install eta1b_00.bin and eta3b_00.bin under roms/scsi/nec/pc9801_55l/ (or pc9801_55u/)\n");
+        pclog("[PC98-55] SCSI option hidden: install eta1b_00.bin and eta3b_00.bin under roms/scsi/nec/pc9801_55l/ (or jnc2b_00.bin and jnc3b_00.bin under pc9801_55u/)\n");
         pc98_55_missing_rom_reported = 1;
     }
 
