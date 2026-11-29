@@ -595,6 +595,8 @@ ega_recalctimings(ega_t *ega)
         ega->split |= 0x200;
     ega->split++;
 
+    ega->doubling_disabled = disable_doubling;
+
     ega->hdisp = ega->crtc[1];
     ega->hdisp++;
 
@@ -990,6 +992,8 @@ ega_poll(void *priv)
         }
         if (ega->vc == ega->dispend) {
             ega->dispon = 0;
+            if (ega->doubling_disabled != disable_doubling)
+                ega_recalctimings(ega);
             uint32_t blink_delay = (ega->crtc[11] & 0x60) >> 5;
             if (ega->crtc[10] & 0x20)
                 ega->cursoron = 0;
