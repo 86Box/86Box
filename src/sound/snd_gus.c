@@ -2302,11 +2302,12 @@ gus_poll_timer_2(void *priv)
     gus_update_int_status(gus);
 }
 
-/* The models that mix in a codec or run fixed-rate filters stay at the host rate. */
+/* The models that run fixed-rate filters stay at the host rate. */
 static int
 gus_follows_rate(const gus_t *gus)
 {
-    return ((gus->type <= GUS_CLASSIC_37) && !gus->daughter) || (gus->type == GUS_EXTREME);
+    return ((gus->type <= GUS_CLASSIC_37) && !gus->daughter) || (gus->type == GUS_EXTREME)
+           || (gus->type == GUS_VIPERMAX);
 }
 
 static void
