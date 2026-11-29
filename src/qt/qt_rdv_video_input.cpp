@@ -16,13 +16,19 @@
 #include <QUrl>
 #include <QWaitCondition>
 #ifdef Q_OS_WIN
+#    include <QUuid>
 #    include <qt_windows.h>
+#    include <memory>
 #endif
 
 #include <chrono>
 #include <utility>
 
 using Clock = std::chrono::steady_clock;
+
+#ifdef Q_OS_WIN
+using PipeHandle = std::unique_ptr<void, decltype(&CloseHandle)>;
+#endif
 
 struct rdv_host_video : QThread {
     rdv_host_video(QString executable, QString input, bool network, bool pal)
@@ -90,17 +96,48 @@ protected:
              << QStringLiteral("-f") << QStringLiteral("rawvideo") << QStringLiteral("pipe:1");
 
         do {
+#ifdef Q_OS_WIN
+            // Qt's Windows pipe reader buffers stdout even while the guest is paused.
+            // Read only on demand from a bounded pipe to apply backpressure to FFmpeg.
+            const QString name = QStringLiteral("\\\\.\\pipe\\86Box-video-") + QUuid::createUuid().toString();
+            const auto *path = reinterpret_cast<LPCWSTR>(name.utf16());
+            HANDLE readHandle = CreateNamedPipeW(path, PIPE_ACCESS_INBOUND | FILE_FLAG_OVERLAPPED |
+                                                          FILE_FLAG_FIRST_PIPE_INSTANCE,
+                                                 PIPE_REJECT_REMOTE_CLIENTS, 1, 0, 64 * 1024, 0, nullptr);
+            if (readHandle == INVALID_HANDLE_VALUE) {
+                qWarning("V2200 video input: could not create the FFmpeg output pipe");
+                return;
+            }
+            const PipeHandle pipeRead(readHandle, CloseHandle);
+            SECURITY_ATTRIBUTES attributes{sizeof(attributes), nullptr, TRUE};
+            HANDLE writeHandle = CreateFileW(path, GENERIC_WRITE, 0, &attributes, OPEN_EXISTING, 0, nullptr);
+            if (writeHandle == INVALID_HANDLE_VALUE) {
+                qWarning("V2200 video input: could not open the FFmpeg output pipe");
+                return;
+            }
+            PipeHandle pipeWrite(writeHandle, CloseHandle);
+            const PipeHandle readEvent(CreateEventW(nullptr, TRUE, FALSE, nullptr), CloseHandle);
+            if (!readEvent) {
+                qWarning("V2200 video input: could not create the FFmpeg pipe event");
+                return;
+            }
+#endif
             QProcess process;
             process.setStandardInputFile(QProcess::nullDevice());
             process.setStandardErrorFile(QProcess::nullDevice());
 #ifdef Q_OS_WIN
-            process.setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments *a) {
+            process.setStandardOutputFile(QProcess::nullDevice());
+            process.setCreateProcessArgumentsModifier([writeHandle](QProcess::CreateProcessArguments *a) {
                 a->flags |= CREATE_NO_WINDOW;
+                a->startupInfo->hStdOutput = writeHandle;
             });
 #endif
             process.start(executable, args, QIODevice::ReadOnly);
             while (process.state() == QProcess::Starting && !isInterruptionRequested())
                 process.waitForStarted(50);
+#ifdef Q_OS_WIN
+            pipeWrite.reset();
+#endif
             if (process.error() == QProcess::FailedToStart) {
                 qWarning("V2200 video input: could not start FFmpeg");
                 return;
@@ -109,6 +146,14 @@ protected:
             int filled = 0;
             bool received = false;
             while (!isInterruptionRequested()) {
+#ifdef Q_OS_WIN
+                const DWORD count = readPipe(pipeRead.get(), readEvent.get(),
+                                             frame.data() + filled, frameSize - filled);
+                if (!count) {
+                    process.waitForFinished(0);
+                    break;
+                }
+#else
                 const qint64 count = process.read(frame.data() + filled, frameSize - filled);
                 if (count <= 0) {
                     if (process.state() == QProcess::NotRunning)
@@ -116,6 +161,7 @@ protected:
                     process.waitForReadyRead(50);
                     continue;
                 }
+#endif
                 filled += static_cast<int>(count);
                 if (filled != frameSize)
                     continue;
@@ -135,7 +181,8 @@ protected:
             if (process.state() != QProcess::NotRunning) {
                 process.kill();
                 process.waitForFinished();
-            } else if (!received && !isInterruptionRequested()) {
+            }
+            if (!received && !isInterruptionRequested()) {
                 qWarning("V2200 video input: FFmpeg returned no usable video frames");
             }
             if (network) {
@@ -147,6 +194,30 @@ protected:
     }
 
 private:
+#ifdef Q_OS_WIN
+    DWORD readPipe(HANDLE pipe, HANDLE event, char *buffer, DWORD length)
+    {
+        OVERLAPPED operation{};
+        operation.hEvent = event;
+        DWORD count = 0;
+        if (!ReadFile(pipe, buffer, length, nullptr, &operation)) {
+            if (GetLastError() != ERROR_IO_PENDING)
+                return 0;
+            DWORD result;
+            do {
+                result = WaitForSingleObject(event, 50);
+            } while (result == WAIT_TIMEOUT && !isInterruptionRequested());
+            if (result != WAIT_OBJECT_0) {
+                // Keep the request and its buffer alive until cancellation completes.
+                CancelIoEx(pipe, &operation);
+                GetOverlappedResult(pipe, &operation, &count, TRUE);
+                return 0;
+            }
+        }
+        return GetOverlappedResult(pipe, &operation, &count, FALSE) ? count : 0;
+    }
+#endif
+
     static bool fresh(Clock::time_point frameAt, Clock::time_point now)
     {
         return now - frameAt <= std::chrono::milliseconds(1500);
