@@ -121,10 +121,28 @@ Harddrives::populateRemovableBuses(QAbstractItemModel *model)
     model->setData(model->index(3, 0), HDD_BUS_LPT, Qt::UserRole);
 }
 
-void
-Harddrives::populateSpeeds(QAbstractItemModel *model, SettingsCompleter *sc, int bus)
+const char *
+Harddrives::scsiBusOwnerInternalName(int channel)
 {
-    int num_preset;
+    if (channel < 0)
+        return nullptr;
+
+    bus_owner_t owners[SCSI_BUS_MAX];
+    const int   owned   = scsiPlan(owners);
+    const int   scsiBus = (channel >> 4) & 0x0f;
+
+    if ((scsiBus < owned) && (owners[scsiBus].device != nullptr))
+        return owners[scsiBus].device->internal_name;
+
+    return nullptr;
+}
+
+void
+Harddrives::populateSpeeds(QAbstractItemModel *model, SettingsCompleter *sc, int bus, int channel)
+{
+    int         num_preset;
+    const char *ctrl = ((bus == HDD_BUS_SCSI) && (channel >= 0)) ? scsiBusOwnerInternalName(channel) : nullptr;
+    QList<int>  presets;
 
     sc->removeRows();
 
@@ -144,14 +162,20 @@ Harddrives::populateSpeeds(QAbstractItemModel *model, SettingsCompleter *sc, int
             num_preset = 1;
     }
 
-    model->removeRows(0, model->rowCount());
-    model->insertRows(0, num_preset);
-
     for (int i = 0; i < num_preset; i++) {
-        model->setData(model->index(i, 0), QObject::tr(hdd_preset_getname(i)));
-        model->setData(model->index(i, 0), i, Qt::UserRole);
+        if ((bus != HDD_BUS_SCSI) || hdd_preset_allowed_for_scsi_controller(i, ctrl))
+            presets.append(i);
+    }
 
-        sc->addDevice(nullptr, QObject::tr(hdd_preset_getname(i)));
+    model->removeRows(0, model->rowCount());
+    model->insertRows(0, presets.size());
+
+    for (int r = 0; r < presets.size(); r++) {
+        const int presetIdx = presets[r];
+        model->setData(model->index(r, 0), QObject::tr(hdd_preset_getname(presetIdx)));
+        model->setData(model->index(r, 0), presetIdx, Qt::UserRole);
+
+        sc->addDevice(nullptr, QObject::tr(hdd_preset_getname(presetIdx)));
     }
 }
 

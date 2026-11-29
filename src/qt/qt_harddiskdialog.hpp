@@ -37,6 +37,7 @@ private slots:
     void on_lineEditCylinders_textEdited(const QString &arg1);
     void on_lineEditSize_textEdited(const QString &arg1);
     void on_comboBoxBus_currentIndexChanged(int index);
+    void on_comboBoxChannel_currentIndexChanged(int index);
     void on_comboBoxFormat_currentIndexChanged(int index);
     void onCreateNewFile();
     void onExistingFileSelected(const QString &fileName, bool precheck);
@@ -66,6 +67,7 @@ private:
     bool checkAndAdjustSectors();
     void recalcSize();
     void recalcSelection();
+    void refreshSpeeds();
 
     SettingsCompleter *scSpeed;
 };

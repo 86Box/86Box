@@ -50,6 +50,7 @@ extern const device_t *scsi_card_getdevice(int card);
 extern int  scsi_plan(bus_owner_t owners[SCSI_BUS_MAX], int mach, const int snd[], const int net[], const int scsi[], int msd, const int pccard[]);
 #endif
 extern void scsi_plan_check(void);
+extern const char     *scsi_bus_get_controller_internal_name(uint8_t bus);
 extern int             scsi_card_has_config(int card);
 extern const char     *scsi_card_get_internal_name(int card);
 extern int             scsi_card_get_from_internal_name(char *s);
