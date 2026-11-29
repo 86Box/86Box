@@ -875,6 +875,7 @@ svga_recalctimings(svga_t *svga)
     svga->rowoffset = svga->crtc[0x13];
 
     svga->clock = (svga->vidclock) ? VGACONST2 : VGACONST1;
+    svga->doubling_disabled = disable_doubling;
 
     svga->lowres = !!(svga->attrregs[0x10] & 0x40);
 
@@ -1858,6 +1859,9 @@ svga_poll(void *priv)
             uint8_t blank = (svga->scrblank & ~0x20) | (svga->seqregs[1] & 0x20);
             if (svga->scrblank != blank) {
                 svga->scrblank   = blank;
+                svga->fullchange = 3;
+                svga_recalctimings(svga);
+            } else if (svga->doubling_disabled != disable_doubling) {
                 svga->fullchange = 3;
                 svga_recalctimings(svga);
             }

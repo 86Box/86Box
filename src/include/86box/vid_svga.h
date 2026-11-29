@@ -302,6 +302,7 @@ typedef struct svga_t {
     uint16_t ksc5601_english_font_type;
 
     int vertical_linedbl;
+    int doubling_disabled; /* disable_doubling as last applied by recalctimings */
 
     /*Used to implement CRTC[0x17] bit 2 hsync divisor*/
     int hsync_divisor;

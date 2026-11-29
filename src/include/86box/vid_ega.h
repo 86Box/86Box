@@ -69,6 +69,7 @@ typedef struct ega_t {
     int oddeven_page;
     int oddeven_chain;
     int vc;
+    int doubling_disabled; /* disable_doubling as last applied by recalctimings */
     int real_vc;
     int scanline;
     int dispon;
