@@ -3159,6 +3159,10 @@ s3_out(uint16_t addr, uint8_t val, void *priv)
         case 0x3C9:
         case 0x3CA: /*0x3c6 alias*/
         case 0x3CB: /*0x3c7 alias*/
+            /* CR33 bit 4 (LOCK DACW) disables writes to the RAMDAC (3C6h-3C9h). */
+            if ((svga->crtc[0x33] & 0x10) && (addr <= 0x3c9))
+                return;
+
             if ((svga->crtc[0x55] & 0x03) == 0x00)
                 rs2 = !!(svga->crtc[0x43] & 2);
             else

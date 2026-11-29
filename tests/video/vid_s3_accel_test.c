@@ -161,7 +161,8 @@ void mem_mapping_set_handler(mem_mapping_t *map, uint8_t (*read_b)(uint32_t addr
                              void (*write_w)(uint32_t addr, uint16_t val, void *priv),
                              void (*write_l)(uint32_t addr, uint32_t val, void *priv)) { }
 void pci_irq(uint8_t slot, uint8_t pci_int, int level, int set, uint8_t *irq_state) { }
-void svga_out(uint16_t addr, uint8_t val, void *priv) { }
+static int dac_writes; /* Writes that reach the DAC (3C6h-3C9h) */
+void svga_out(uint16_t addr, uint8_t val, void *priv) { dac_writes += (addr >= 0x3c6) && (addr <= 0x3c9); }
 void svga_recalctimings(svga_t *svga) { }
 void svga_vert_int_crtc_write(svga_t *svga) { }
 int svga_vert_int_active(const svga_t *svga) { return 0; }
@@ -527,6 +528,21 @@ test_init_io(void)
     }
     check(dev->chip == S3_TRIO64V, "init set chip %d", dev->chip);
     check((n + bytes) == 1, "a word write to B2E8h runs %d times (%d word handlers)", n + bytes, n);
+}
+
+/* CR33 bit 4 disables writes to the RAMDAC, 3C6h-3C9h: 86C928 p. 7-3, Vision864 p. 15-3, Trio32/64
+   p. 15-4, Trio64V+ pp. 14-2 and 17-5, S3.TXT line 171. A real Trio64V+ drops all four. */
+static void
+test_dac_lock(void)
+{
+    for (int lock = 0; lock <= 1; lock++) {
+        crtc_w(0x33, lock ? 0x10 : 0x00);
+        for (uint16_t port = 0x3c6; port <= 0x3c9; port++) {
+            dac_writes = 0;
+            s3_out(port, 0x0f, &s3);
+            check(dac_writes == !lock, "CR33 bit 4 = %d: a write to %03Xh reaches the DAC %d times", lock, port, dac_writes);
+        }
+    }
 }
 
 /* CUR_X and CUR_Y (86E8h, 82E8h) are read/write: 86C928 p. 10-5, Vision864 p. 18-4,
@@ -975,6 +991,7 @@ main(int argc, char **argv)
 
     test_init_io();
 
+    run("dac_lock", test_dac_lock, C_ALL);
     run("cur_xy", test_cur_xy, C_ALL);
     run("bee8_port", test_bee8_port, C_ALL);
     run("bee8_mmio32", test_bee8_mmio32,
