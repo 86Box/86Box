@@ -32,6 +32,7 @@
 #include <86box/hdd.h>
 #include <86box/io.h>
 #include <86box/mem.h>
+#include <86box/pc98_log.h>
 #include <86box/pc98_rom.h>
 #include <86box/pc98_sasi.h>
 #include <86box/pic.h>
@@ -44,7 +45,7 @@ static void sasi_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)))
 static void
 sasi_log(const char *fmt, ...)
 {
-#if defined(ENABLE_PC98_SASI_LOG) && ENABLE_PC98_SASI_LOG
+#if PC98_LOG_ENABLED || (defined(ENABLE_PC98_SASI_LOG) && ENABLE_PC98_SASI_LOG)
     va_list ap;
     va_start(ap, fmt);
     pclog_ex(fmt, ap);
@@ -470,7 +471,7 @@ sasi_attach_drives(pc98_sasi_dev_t *dev)
         }
 
         if (native) {
-            pclog("[PC98] SASI unit %u: %s, %u-byte sectors, "
+            sasi_log("[PC98] SASI unit %u: %s, %u-byte sectors, "
                   "%u cyl / %u heads / %u sec, %u blocks%s\n",
                   u,
                   img_type == HDD_IMAGE_NHD ? "NHD" : "HDI",
@@ -486,7 +487,7 @@ sasi_attach_drives(pc98_sasi_dev_t *dev)
         const int profile = dev->unit_profile[u];
 
         if (profile == PC98_SASI_PROFILE_DISCONNECTED) {
-            pclog("[PC98] SASI unit %u: disconnected by SW1\n", u);
+            sasi_log("[PC98] SASI unit %u: disconnected by SW1\n", u);
             hdd_image_close(id);
             dev->unit_hdd[u] = -1;
             continue;
@@ -539,7 +540,7 @@ sasi_attach_drives(pc98_sasi_dev_t *dev)
                   logical_blocks ? (unsigned) (logical_blocks - 1u) : 0u);
         }
 
-        pclog("[PC98] SASI unit %u: backing=%u x 256-byte logical blocks, "
+        sasi_log("[PC98] SASI unit %u: backing=%u x 256-byte logical blocks, "
               "DT=%d, effective=%u blocks, CT=0 (PC-9801-27), "
               "container-sector=%u\n",
               u, (unsigned) logical_blocks, dip,
@@ -615,7 +616,7 @@ pc98_sasi_dev_init(UNUSED(const device_t *info))
         free(dev);
         return NULL;
     }
-    pclog("[PC98] SASI: %s mapped at %05Xh; DMA channel 0\n", rom_path,
+    sasi_log("[PC98] SASI: %s mapped at %05Xh; DMA channel 0\n", rom_path,
           (unsigned) dev->rom_addr);
 
     io_sethandler(PC98_SASI_PORT_DATA, 1, sasi_in, NULL, NULL, sasi_out, NULL,

@@ -29,6 +29,7 @@
 #include <86box/mem.h>
 #include <86box/pic.h>
 #include <86box/plat_unused.h>
+#include <86box/pc98_log.h>
 #include <86box/pc98_rom.h>
 #include <86box/rom.h>
 #include <86box/snd_pc98_opn.h>
@@ -185,7 +186,7 @@ static int
 pc98_26k_load_rom(pc98_26k_t *dev, uint32_t addr)
 {
     if (!addr) {
-        pclog("[PC98] 26K: sound ROM disabled by jumper\n");
+        pc98_log("[PC98] 26K: sound ROM disabled by jumper\n");
         return 0;
     }
 
@@ -208,7 +209,7 @@ pc98_26k_load_rom(pc98_26k_t *dev, uint32_t addr)
     if (pc98_rom_find_quiet(pc98_26k_rom_linear, p1, sizeof(p1))) {
         if (!rom_init(dev->bios, p1, addr, PC98_26K_ROM_SIZE,
                       PC98_26K_ROM_SIZE - 1, 0, MEM_MAPPING_EXTERNAL)) {
-            pclog("[PC98] 26K: %s mapped at %05X\n", p1, (unsigned) addr);
+            pc98_log("[PC98] 26K: %s mapped at %05X\n", p1, (unsigned) addr);
             return 1;
         }
     }
@@ -216,7 +217,7 @@ pc98_26k_load_rom(pc98_26k_t *dev, uint32_t addr)
     if (pc98_rom_find_quiet(pc98_26k_rom_9821, p1, sizeof(p1))) {
         if (!rom_init(dev->bios, p1, addr, PC98_26K_ROM_SIZE,
                       PC98_26K_ROM_SIZE - 1, 0, MEM_MAPPING_EXTERNAL)) {
-            pclog("[PC98] 26K: %s mapped at %05X\n", p1, (unsigned) addr);
+            pc98_log("[PC98] 26K: %s mapped at %05X\n", p1, (unsigned) addr);
             return 1;
         }
     }
@@ -226,7 +227,7 @@ pc98_26k_load_rom(pc98_26k_t *dev, uint32_t addr)
         if (!rom_init_interleaved(dev->bios, p1, p2, addr,
                                   PC98_26K_ROM_SIZE, PC98_26K_ROM_SIZE - 1, 0,
                                   MEM_MAPPING_EXTERNAL)) {
-            pclog("[PC98] 26K: %s + %s mapped at %05X\n", p1, p2,
+            pc98_log("[PC98] 26K: %s + %s mapped at %05X\n", p1, p2,
                   (unsigned) addr);
             return 1;
         }
@@ -289,7 +290,7 @@ pc98_26k_init(UNUSED(const device_t *info))
     io_sethandler(dev->base, 4, pc98_26k_in, NULL, NULL, pc98_26k_out, NULL,
                   NULL, dev);
 
-    pclog("[PC98] 26K: YM2203 at %03Xh, INT%d (IRQ %d)%s\n", dev->base,
+    pc98_log("[PC98] 26K: YM2203 at %03Xh, INT%d (IRQ %d)%s\n", dev->base,
           dev->int_level, dev->irq, dev->has_rom ? ", sound BIOS mapped" : "");
 
     pc98_26k_reset(dev);
