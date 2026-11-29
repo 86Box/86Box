@@ -70,6 +70,7 @@ typedef struct pc98_55_t {
     pc_timer_t timer;
     uint8_t    board_addr;
     uint8_t    memory_bank;
+    uint8_t    reg32;
     uint8_t    board_dma_status;
     uint8_t    dma_channel;
     uint8_t    source_id;
@@ -222,6 +223,10 @@ pc98_55_in(uint16_t port, void *priv)
         case 2:
             if (dev->board_addr == PC98_55_REG_MEMORY_BANK)
                 return dev->memory_bank;
+            if (dev->board_addr == 0x31)
+                return 0x66;
+            if (dev->board_addr == 0x32)
+                return dev->reg32;
             if (dev->board_addr == PC98_55_REG_RESET_IRQ)
                 return (dev->source_id & 7) | ((dev->irq == 3) ? 0x00 : (dev->irq == 5) ? 0x08
                                                    : (dev->irq == 6)                    ? 0x10
@@ -270,6 +275,13 @@ pc98_55_out(uint16_t port, uint8_t value, void *priv)
                     pc98_55_reset_wd_idle(dev, 1);
                     dev->board_addr = PC98_55_REG_MEMORY_BANK;
                 }
+                return;
+            }
+            if (dev->board_addr == 0x32) {
+                if (value == 0x55)
+                    value = ~value;
+
+                dev->reg32 = value;
                 return;
             }
             if (dev->board_addr < WD_REG_COUNT) {
