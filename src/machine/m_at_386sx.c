@@ -622,6 +622,76 @@ machine_at_awardsx_init(const machine_t *model)
     return ret;
 }
 
+static const device_config_t goupil_golf_config[] = {
+    // clang-format off
+    {
+        .name           = "bios",
+        .description    = "BIOS Version",
+        .type           = CONFIG_BIOS,
+        .default_string = "v1r7",
+        .bios = {
+            {
+                .name          = "GLMON-SX V1R6",
+                .internal_name = "v1r6",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 65536,
+                .files         = { "roms/machines/goupil-golf/GOLF_SX_V1R6.BIN", "" }
+            },
+            {
+                .name          = "GLMON-SX V1R7",
+                .internal_name = "v1r7",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 65536,
+                .files         = { "roms/machines/goupil-golf/GOLF_SX_V1R7.BIN", "" }
+            },
+            { .files_no = 0 }
+        }
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+    // clang-format on
+};
+
+const device_t goupil_golf_device = {
+    .name          = "SMT Goupil Golf SX",
+    .internal_name = "goupil-golf",
+    .config        = goupil_golf_config
+};
+
+int
+machine_at_goupil_golf_init(const machine_t *model)
+{
+    int         ret;
+    const char *fn;
+
+    if (!device_available(model->device))
+        return 0;
+
+    device_context(model->device);
+    fn = device_get_bios_file(model->device, device_get_config_bios("bios"), 0);
+    device_context_restore();
+
+    if (fn == NULL)
+        return 0;
+
+    ret = bios_load_linear(fn, 0x000f0000, 65536, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_init(model);
+
+    device_add(&opti291_device);
+
+    if (fdc_current[0] == FDC_INTERNAL)
+        device_add(&fdc_at_device);
+
+    return ret;
+}
+
 /* SCAMP */
 int
 machine_at_cmdsl386sx25_init(const machine_t *model)
