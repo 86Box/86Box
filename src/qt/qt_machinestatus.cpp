@@ -538,7 +538,7 @@ struct MachineStatus::States {
             usb->setPixmapIfChanged(set.normal);
     }
 
-    std::array<StateEmpty, 2>                  cartridge;
+    std::array<StateEmpty, CART_NUM>           cartridge;
     StateEmptyActive                           cassette;
     std::array<StateEmptyActive, FDD_NUM>      fdd;
     std::array<StateEmptyActive, CDROM_NUM>    cdrom;
@@ -830,7 +830,7 @@ MachineStatus::refreshEmptyIcons()
     for (size_t i = 0; i < NET_CONF_MAX; i++)
         showEmpty(d->net[i], IND_NETWORK, i);
 
-    for (int i = 0; i < 2; ++i)
+    for (int i = 0; i < CART_NUM; ++i)
         showEmpty(d->cartridge[i], IND_CARTRIDGE, i);
 }
 
@@ -987,7 +987,7 @@ MachineStatus::refresh(QStatusBar *sbar)
     int c_scsi  = hdd_count(HDD_BUS_SCSI);
 
     sbar->removeWidget(d->cassette.label.get());
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < CART_NUM; ++i) {
         sbar->removeWidget(d->cartridge[i].label.get());
     }
     for (size_t i = 0; i < FDD_NUM; ++i) {
@@ -1047,7 +1047,7 @@ MachineStatus::refresh(QStatusBar *sbar)
     }
 
     if (machine_has_cartridge(machine)) {
-        for (int i = 0; i < 2; ++i) {
+        for (int i = 0; i < CART_NUM; ++i) {
             d->cartridge[i].label = std::make_unique<ClickableLabel>();
             d->cartridge[i].setEmpty(QString(cart_fns[i]).isEmpty());
             d->cartridge[i].refresh();

@@ -42,7 +42,7 @@
 
 /* One mask of IND_* flags per indicator. */
 static atomic_uint cassette_slot;
-static atomic_uint cartridge_slots[2];
+static atomic_uint cartridge_slots[CART_NUM];
 static atomic_uint fdd_slots[FDD_NUM];
 static atomic_uint cdrom_slots[CDROM_NUM];
 static atomic_uint rdisk_slots[RDISK_NUM];
@@ -107,7 +107,7 @@ indicator_init(void)
         slot_init(&tape_slots[i], tape_drives[i].image_path[0] == '\0', !!tape_drives[i].read_only);
     for (int i = 0; i < MD_NUM; i++)
         slot_init(&md_slots[i], md_drives[i].image_path[0] == '\0', !!md_drives[i].read_only);
-    for (int i = 0; i < 2; i++)
+    for (int i = 0; i < CART_NUM; i++)
         slot_init(&cartridge_slots[i], cart_fns[i][0] == '\0', false);
     slot_init(&cassette_slot, cassette_fname[0] == '\0', !!cassette_ui_writeprot);
     for (int i = 0; i < HDD_BUS_MAX; i++)
