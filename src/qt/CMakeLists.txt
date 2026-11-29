@@ -815,4 +815,7 @@ if(BUILD_TESTING)
         endif()
     endif()
     add_test(NAME DebuggerCommands COMMAND debugger_commands_tests)
+
+    # Added here, as the Qt targets are only visible in this directory and below.
+    add_subdirectory(${PROJECT_SOURCE_DIR}/tests/ui/pc98 ${PROJECT_BINARY_DIR}/tests/ui/pc98)
 endif()
