@@ -132,12 +132,12 @@ chs_offset(const import_source_t *img, const uint8_t *chs)
 static int
 plan_import(import_source_t *src, import_plan_t *plan, char *error, size_t error_size)
 {
-    uint8_t        ipl[8], table[4096];
+    uint8_t        table[4096];
     const uint64_t source_bytes = (uint64_t) src->blocks * src->info.sector_size;
     unsigned       active       = 0;
     memset(plan, 0, sizeof(*plan));
-    if (!read_at(src, 0, ipl, sizeof(ipl)) || memcmp(ipl + 4, "IPL1", 4) || !read_at(src, src->info.sector_size, table, src->info.sector_size))
-        return fail(error, error_size, "No supported PC-98 IPL1 partition table; use a controller matching this disk.");
+    if (!read_at(src, src->info.sector_size, table, src->info.sector_size))
+        return fail(error, error_size, "Cannot read the PC-98 partition table.");
 
     for (unsigned slot = 0; slot < src->info.sector_size / 32u; slot++) {
         const uint8_t *entry = table + slot * 32u;
@@ -352,8 +352,7 @@ import_source_to_path(import_source_t *src, const import_plan_t *plan_in,
     }
 
     /* Preserve the source IPL/partition-menu program in its reserved area.
-     * IPL1 asks BIOS AH=84h for sector size, so its 256/512-sector branches
-     * continue to execute normally on the target controller. */
+     * Its code is responsible for handling the target sector size. */
     int ok = copy_bytes(src, 0, out, IMPORT_HEADER_SIZE, boot_area_size(&plan));
     for (unsigned i = 0; ok && i < plan.count; i++) {
         import_partition_t *p              = &plan.partitions[i];

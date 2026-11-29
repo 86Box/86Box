@@ -286,7 +286,33 @@ regressions(void)
     remove(source);
     remove("pc98-source.hdi.sasi.hdi");
 
-    /* Invalid BPB and unknown guest loader must not create an output. */
+    /* The importer validates the partition and preserves an alternate IPL. */
+    fixture(source, 512, 17, 4, 0, 1);
+    f = fopen(source, "r+b");
+    CHECK(f != NULL);
+    CHECK(fseek(f, 4096 + 4, SEEK_SET) == 0 && fwrite("BOOT", 1, 4, f) == 4);
+    CHECK(fclose(f) == 0);
+    CHECK(hdd_image_probe(source, &src) == HDD_IMAGE_OK);
+    CHECK(pc98_sasi_prepare_image(source, prepared, sizeof(prepared), error, sizeof(error)) == 1);
+    CHECK(hdd_image_probe(prepared, &dst) == HDD_IMAGE_OK);
+    compare_volume(source, &src, prepared, &dst, 0, 0);
+    f = fopen(prepared, "rb");
+    CHECK(f != NULL);
+    CHECK(fseeko64(f, dst.base + 4, SEEK_SET) == 0 && fread(back, 1, 4, f) == 4);
+    CHECK(!memcmp(back, "BOOT", 4));
+    CHECK(fclose(f) == 0);
+    remove(prepared);
+
+    f = fopen(source, "r+b");
+    CHECK(f != NULL);
+    CHECK(fseeko64(f, src.base + src.sector_size, SEEK_SET) == 0 && fputc(0xe1, f) != EOF);
+    CHECK(fclose(f) == 0);
+    CHECK(pc98_sasi_import_image(source, output, error, sizeof(error)) < 0);
+    CHECK(strstr(error, "supports MS-DOS FAT12/16 partitions only") != NULL);
+    CHECK(fopen(output, "rb") == NULL);
+    remove(source);
+
+    /* Invalid FAT layout must be rejected before creating an output. */
     fixture(source, 512, 17, 4, 0, 1);
     f = fopen(source, "r+b");
     CHECK(f != NULL);
