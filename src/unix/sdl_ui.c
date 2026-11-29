@@ -134,30 +134,6 @@ ui_confirm_unsupported_hardware(const ui_unsupported_hardware_t *items, int coun
 }
 
 void
-ui_sb_update_icon_state(int tag, int state)
-{
-    osd_ui_sb_update_icon_state(tag, state);
-}
-
-void
-ui_sb_update_icon(int tag, int active)
-{
-    osd_ui_sb_update_icon(tag, active);
-}
-
-void
-ui_sb_update_icon_write(int tag, int active)
-{
-    osd_ui_sb_update_icon_write(tag, active);
-}
-
-void
-ui_sb_update_icon_wp(int tag, int state)
-{
-    osd_ui_sb_update_icon_wp(tag, state);
-}
-
-void
 ui_sb_update_tip(UNUSED(int arg))
 {
     /* No-op. */

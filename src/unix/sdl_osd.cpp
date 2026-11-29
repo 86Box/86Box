@@ -350,11 +350,3 @@ void osd_present(int output_w, int output_h)
 #endif
 #endif
 }
-
-/* ------------------------------------------------------------------ */
-/*  Stubs for status bar icons (not yet implemented)                   */
-/* ------------------------------------------------------------------ */
-void osd_ui_sb_update_icon_state(int tag, int state)   { (void)tag; (void)state; }
-void osd_ui_sb_update_icon(int tag, int active)        { (void)tag; (void)active; }
-void osd_ui_sb_update_icon_write(int tag, int active)  { (void)tag; (void)active; }
-void osd_ui_sb_update_icon_wp(int tag, int state)      { (void)tag; (void)state; }
