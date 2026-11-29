@@ -566,6 +566,12 @@ cpu_is_eligible(const cpu_family_t *cpu_family, int cpu, int machine)
     if ((machine_s->init == machine_at_tandy_vis_init) && (cpu_s->rspeed != 12500000))
         return 0;
 
+    /* The Golf SX was sold with 16 or 20 MHz Intel 386SX processors. */
+    if ((machine_s->init == machine_at_goupil_golf_init) &&
+        (strcmp(cpu_family->internal_name, "i386sx") ||
+         (cpu_s->rspeed != 16000000 && cpu_s->rspeed != 20000000)))
+        return 0;
+
     /* Check CPU blocklist. */
     if (machine_s->cpu.block) {
         i = 0;
