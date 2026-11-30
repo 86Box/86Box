@@ -567,7 +567,7 @@ s3_savage_render_tiled(svga_t *svga)
         else {
             uint16_t c = *(uint16_t *) &svga->vram[a & ~1];
 
-            p[x] = (svga->bpp == 15) ? video_15to32[c & 0x7fff] : video_16to32[c];
+            p[x] = svga_lookup_lut_ram(svga, (svga->bpp == 15) ? video_15to32[c & 0x7fff] : video_16to32[c]);
         }
     }
 }
@@ -636,6 +636,10 @@ s3_savage_recalctimings(svga_t *svga)
     svga->hdisp = svga->hdisp_old;
 
     svga_set_ramdac_type(svga, (svga->seqregs[0x1b] & 0x10) ? RAMDAC_8BIT : RAMDAC_6BIT);
+    /* SR1B bit 3: pass 15/16/24/32 bpp pixels through the palette RAM, one
+       entry per colour component (the gamma correction LUT), as on the
+       Trio3D/2X. */
+    svga->lut_map = !!(svga->seqregs[0x1b] & 0x08);
 
     /* The character clock does not change while the screen is blanked
        (SR01 bit 5, which drivers and the BIOS set around DPMS changes and
