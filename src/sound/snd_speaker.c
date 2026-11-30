@@ -36,6 +36,8 @@ typedef struct speaker_t {
     uint8_t pin_driven;
     uint8_t pin_enabled;
     uint8_t pin_output;
+    double  pin_phase; /* Where in the open sample the pins were last seen. */
+    double  pin_high;  /* Time the speaker was on in it, in sample periods. */
 
     void      *source;
     const int *clock;
@@ -63,10 +65,49 @@ speaker_set_pc98_state(int enabled, int output)
     }
 }
 
+/*
+ * PC-98: the speaker is a one-bit output, PIT OUT1 gated by /BUZ. Software
+ * plays samples by pulse-width modulating it, reprogramming counter 1 in
+ * mode 0 for every sample (Lemmings does so at about 24.6 kHz), which is
+ * close to the output rate. Sampling the pin once per output sample aliases
+ * that carrier into noise, so average the pin over each sample period
+ * instead, as the speaker cone and its filter on the real board would.
+ */
+static void
+speaker_update_pc98(speaker_t *dev)
+{
+    const int    clk   = SOUND_CLOCK(dev->clock, music_pos_global);
+    const double phase = (dev->clock != NULL) ? sound_source_get_phase(dev->source) : 0.0;
+    const double level = (dev->pin_enabled && dev->pin_output) ? 1.0 : 0.0;
+
+    if (dev->pos >= clk) {
+        /* Still in the same sample period. */
+        if (phase > dev->pin_phase) {
+            dev->pin_high += level * (phase - dev->pin_phase);
+            dev->pin_phase = phase;
+        }
+        return;
+    }
+
+    /* Close the open sample, then fill any whole periods since. */
+    dev->pin_high += level * (1.0 - dev->pin_phase);
+    if (dev->pin_high > 1.0)
+        dev->pin_high = 1.0;
+    dev->buffer[dev->pos++] = (int32_t) (dev->pin_high * 5120.0);
+
+    for (; dev->pos < clk; dev->pos++)
+        dev->buffer[dev->pos] = (int32_t) (level * 5120.0);
+
+    dev->pin_high  = level * phase;
+    dev->pin_phase = phase;
+}
+
 void
 speaker_update(void)
 {
-    if (speaker != NULL) {
+    if ((speaker != NULL) && speaker->pin_driven)
+        speaker_update_pc98(speaker);
+    else if (speaker != NULL) {
         double amplitude = ((speaker->count / 256.0) * 10240.0) - 5120.0;
 
         if (amplitude > 5120.0)
@@ -78,11 +119,7 @@ speaker_update(void)
             int32_t val;
 
             for (; speaker->pos < clk; speaker->pos++) {
-                if (speaker->pin_driven) {
-                    /* PC-98 drives the speaker from PIT OUT1 and /BUZ.
-                     * The IBM channel-2 count/PWM shortcuts do not apply. */
-                    val = (speaker->pin_enabled && speaker->pin_output) ? 0x1400 : 0;
-                } else if (speaker_gated && was_speaker_enable) {
+                if (speaker_gated && was_speaker_enable) {
                     if ((speaker->mode == 0) || (speaker->mode == 4))
                         val = (int32_t) amplitude;
                     else if (speaker->count < 64.0)
