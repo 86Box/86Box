@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-11-28 15:00+0000\n"
+"PO-Revision-Date: 2026-11-30 22:13+0000\n"
 "Last-Translator: sharkbyte16 <mjacobs74@protonmail.com>\n"
 "Language-Team: Dutch <https://weblate.86box.net/projects/86box/86box/nl/>\n"
 "Language: nl-NL\n"
@@ -205,7 +205,7 @@ msgid "Change contrast for monochrome display"
 msgstr "Contrast wijzigen voor monochroom beeldscherm"
 
 msgid "Disable pixel and line doubling"
-msgstr ""
+msgstr "Pixel- en lijnverdubbeling uitschakelen"
 
 msgid "&Media"
 msgstr "&Media"
@@ -1517,46 +1517,46 @@ msgid "%1 Device Configuration"
 msgstr "%1 Apparaatconfiguratie"
 
 msgid "Advanced"
-msgstr ""
+msgstr "Geavanceerd"
 
 msgid "Compatibility"
-msgstr ""
+msgstr "Compatibiliteit"
 
 msgid "Floppy port switching (SW3-1)"
-msgstr ""
+msgstr "Diskettepoortomschakeling (SW3-1)"
 
 msgid "Automatic port exchange"
-msgstr ""
+msgstr "Automatische poortwisseling"
 
 msgid "Fixed port range"
-msgstr ""
+msgstr "Vast poortbereik"
 
 msgid "Floppy density preference (SW3-2)"
-msgstr ""
+msgstr "Voorkeursinstelling voor diskettestationdichtheid (SW3-2)"
 
 msgid "From configured drives"
-msgstr ""
+msgstr "Van geconfigureerde stations"
 
 msgid "1 MB (2HD)"
-msgstr ""
+msgstr "1 MB (2HD)"
 
 msgid "640 KB (2DD)"
-msgstr ""
+msgstr "640 KB (2DD)"
 
 msgid "Raise IRQ 2 on every vertical retrace"
-msgstr ""
+msgstr "IRQ 2 genereren bij elke verticale beeldverversing"
 
 msgid "Skip BIOS timer checks (CPU upgrades)"
-msgstr ""
+msgstr "BIOS-timercontroles overslaan (CPU-upgrades)"
 
 msgid "Graphics GDC clock (SW2-8)"
-msgstr ""
+msgstr "Grafische GDC-klok (SW2-8)"
 
 msgid "2.5 MHz"
-msgstr ""
+msgstr "2,5 MHz"
 
 msgid "5 MHz"
-msgstr ""
+msgstr "5 MHz"
 
 msgid "Monitor in sleep mode"
 msgstr "Monitor in slaapstand"
