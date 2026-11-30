@@ -6,9 +6,8 @@ description: >-
 
 # setup-msys2 keys its package cache on its inputs except for the pacboy
 # packages, so all builds use the same package list (both the static and the
-# shared Qt, for both Qt 5 and Qt 6) to not restore each other's caches.
-# Builds made with a static Qt look it up in its own prefix, so the shared one
-# doesn't get in the way.
+# shared Qt) to not restore each other's caches. Builds made with the static
+# Qt look it up in its own prefix, so the shared one doesn't get in the way.
 
 inputs:
 
