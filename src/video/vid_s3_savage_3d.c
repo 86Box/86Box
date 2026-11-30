@@ -213,10 +213,15 @@ typedef struct raster_t {
     /* Decoded S3TC blocks, valid for one triangle. */
     uint32_t    dxt_addr[64];
     uint32_t    dxt_tag[64];
+    uint32_t    dxt_gen[64];
     uint32_t    dxt_texel[64][16];
     /* Decoded rows of 4 texels (one subtile row), valid for one triangle. */
     uint32_t    row_tag[256];
+    uint32_t    row_gen[256];
     uint32_t    row_texel[256][4];
+    /* The texel caches hold entries of the current triangle only: an entry
+       is valid when its generation matches. */
+    uint32_t    tri_gen;
 } raster_t;
 
 static int
@@ -739,12 +744,13 @@ tex_row(raster_t *r, const tex_state_t *t, int level, int x, int y)
                    ((uint32_t) (y & 0xfff) << 11) | ((uint32_t) (x >> 2) & 0x7ff);
     int      e   = ((x >> 2) + (y << 3) + (level << 5)) & 255;
 
-    if (r->row_tag[e] != tag) {
+    if ((r->row_tag[e] != tag) || (r->row_gen[e] != r->tri_gen)) {
         uint32_t ra = tex_addr(t, level, x & ~3, y);
 
         for (int i = 0; i < 4; i++)
             r->row_texel[e][i] = tex_convert(r, t, ra + i * t->bpp);
         r->row_tag[e] = tag;
+        r->row_gen[e] = r->tri_gen;
     }
     return r->row_texel[e];
 }
@@ -760,10 +766,11 @@ tex_fetch(raster_t *r, const tex_state_t *t, int level, int x, int y)
         uint32_t tag = 0x80000000 | (t->fmt << 1) | t->in_sys;
         int      e   = ((blk >> 3) ^ (blk >> 9)) & 63;
 
-        if ((r->dxt_addr[e] != blk) || (r->dxt_tag[e] != tag)) {
+        if ((r->dxt_addr[e] != blk) || (r->dxt_tag[e] != tag) || (r->dxt_gen[e] != r->tri_gen)) {
             dxt_decode(dev, t, blk, r->dxt_texel[e]);
             r->dxt_addr[e] = blk;
             r->dxt_tag[e]  = tag;
+            r->dxt_gen[e]  = r->tri_gen;
         }
         return r->dxt_texel[e][((y & 3) << 2) | (x & 3)];
     }
@@ -1662,6 +1669,28 @@ draw_triangle(savage_t *dev, const float *v0, const float *v1, const float *v2)
         thread_set_event(c->wake);
 }
 
+/* Whether pixel centre (px, py) is inside all three edges. Top-left rule:
+   a pixel centre exactly on an edge belongs to the triangle only for its
+   top and left edges (tl). */
+static inline int
+tri_inside(const float ex[3][3], const int *tl, float px, float py)
+{
+    for (int i = 0; i < 3; i++) {
+        float e = ex[i][0] + ex[i][1] * px + ex[i][2] * py;
+
+        if ((e < 0.0f) || ((e == 0.0f) && !tl[i]))
+            return 0;
+    }
+    return 1;
+}
+
+static inline void
+interp_step(double *at, const double *dt)
+{
+    for (int k = V_Z; k < V_N; k++)
+        at[k] += dt[k];
+}
+
 static void
 draw_triangle_exec(raster_t *r, const float *v0, const float *v1, const float *v2)
 {
@@ -1671,6 +1700,8 @@ draw_triangle_exec(raster_t *r, const float *v0, const float *v1, const float *v
     float        attr[3][V_N];
     float        pl[V_N][3]; /* plane: value at (0,0), d/dx, d/dy */
     float        ex[3][3];   /* edge functions: value at (0,0), d/dx, d/dy */
+    double       at[V_N];    /* attributes at the current pixel */
+    double       dt[V_N];    /* and their step per pixel */
     int          tl[3];      /* edge owns the pixel centres lying on it */
     float        dx1;
     float        dy1;
@@ -1693,10 +1724,13 @@ draw_triangle_exec(raster_t *r, const float *v0, const float *v1, const float *v
     if ((r->cull == 3) && (area < 0.0f))
         return;
     sgn = (area < 0.0f) ? -1.0f : 1.0f;
-    if (r->tex[0].s3tc || r->tex[1].s3tc)
-        memset(r->dxt_tag, 0, sizeof(r->dxt_tag));
-    else if (r->tex[0].enabled || r->tex[1].enabled)
-        memset(r->row_tag, 0, sizeof(r->row_tag));
+    /* Texture memory may change between triangles: start the texel caches
+       afresh. */
+    if (!++r->tri_gen) {
+        memset(r->dxt_gen, 0, sizeof(r->dxt_gen));
+        memset(r->row_gen, 0, sizeof(r->row_gen));
+        r->tri_gen = 1;
+    }
 
     /* Perspective: interpolate attribute * rhw and rhw. */
     for (int i = 0; i < 3; i++) {
@@ -1802,8 +1836,29 @@ draw_triangle_exec(raster_t *r, const float *v0, const float *v1, const float *v
         if (xe > x1)
             xe = x1;
 
-        for (int x = xs; x < xe; x++) {
-            float px = (float) x;
+        /* The span above can be a pixel too wide at either end. Each edge
+           function, evaluated along the row, never decreases or never
+           increases with px (also in floating point), so the pixels inside
+           all three edges form one run, found by testing from both ends. */
+        while ((xs < xe) && !tri_inside(ex, tl, (float) xs, py))
+            xs++;
+        while ((xe > xs) && !tri_inside(ex, tl, (float) (xe - 1), py))
+            xe--;
+        if (xs >= xe)
+            continue;
+
+        /* The attributes at the first pixel, then one step per pixel. Double
+           precision keeps the accumulated error far below a float's. */
+        {
+            double px0 = (double) xs;
+
+            for (int k = V_Z; k < V_N; k++) {
+                at[k] = (double) pl[k][0] + (double) pl[k][1] * px0 + (double) pl[k][2] * (double) py;
+                dt[k] = pl[k][1];
+            }
+        }
+
+        for (int x = xs; x < xe; x++, interp_step(at, dt)) {
             float rhw;
             float inv;
             float z;
@@ -1812,24 +1867,7 @@ draw_triangle_exec(raster_t *r, const float *v0, const float *v1, const float *v
             int   spec[3] = { 0, 0, 0 };
             int   fog     = 255;
 
-            /* Top-left rule: a pixel centre exactly on an edge belongs to
-               the triangle only for its top and left edges. */
-            {
-                int out = 0;
-
-                for (int i = 0; i < 3; i++) {
-                    float e = ex[i][0] + ex[i][1] * px + ex[i][2] * py;
-
-                    if ((e < 0.0f) || ((e == 0.0f) && !tl[i])) {
-                        out = 1;
-                        break;
-                    }
-                }
-                if (out)
-                    continue;
-            }
-
-#define PL(k) (pl[k][0] + pl[k][1] * px + pl[k][2] * py)
+#define PL(k) ((float) at[k])
             rhw = PL(V_W);
             if (rhw <= 0.0f)
                 rhw = 1e-6f;
