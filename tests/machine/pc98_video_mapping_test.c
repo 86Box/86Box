@@ -1,6 +1,6 @@
 /* Initialize the actual video wrapper with synthetic ROMs and inspect the
    registered bus handlers. Host presentation and clocks are passive adapters. */
-#include "../../src/video/vid_pc98_86box.c"
+#include "../../src/video/vid_pc98.c"
 #include <86box/pit.h>
 #include "../../src/pic.c"
 #include "../pc98_pic_stubs.h"
