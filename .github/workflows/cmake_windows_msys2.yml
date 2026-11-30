@@ -142,6 +142,7 @@ jobs:
         uses: ./.github/actions/setup-msys2
         with:
           msystem: ${{ matrix.environment.msystem }}
+          qt5: ${{ matrix.ui.qt == 'on' && matrix.ui.qt6 == 'off' }}
 
       - name: Configure CMake
         run: >-
