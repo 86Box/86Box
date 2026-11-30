@@ -491,6 +491,10 @@ extern const device_t compaq_cga_device;
 extern const device_t compaq_cga_2_device;
 extern const device_t compaq_plasma_device;
 
+/* Compaq QVision */
+extern const device_t compaq_qvision_1024e_device;
+extern const device_t compaq_qvision_1024i_device;
+
 /* Olivetti OGC */
 extern const device_t ogc_device;
 extern const device_t ogc_m24_device;
@@ -524,6 +528,7 @@ extern const device_t genius_device;
 extern const device_t hercules_device;
 extern const device_t herculesplus_device;
 extern const device_t incolor_device;
+extern const device_t gb1024_device;
 
 /* Headland GC-2xx/HT-2xx */
 extern const device_t g2_gc205_device;
@@ -627,6 +632,10 @@ extern const device_t s3_virge_375_onboard_pci_device;
 extern const device_t s3_virge_gx_pci_device;
 extern const device_t s3_virge_gx2_pci_device;
 extern const device_t s3_virge_gx2_agp_device;
+
+/* S3 Savage4 */
+extern const device_t s3_savage4_pci_device;
+extern const device_t s3_savage4_agp_device;
 extern const device_t s3_trio3d2x_pci_device;
 extern const device_t s3_trio3d2x_agp_device;
 

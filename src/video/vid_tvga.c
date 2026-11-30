@@ -627,7 +627,7 @@ static const device_config_t tvga9000b_config[] = {
 const device_t tvga8900_device = {
     .name          = "Trident TVGA 8900",
     .internal_name = "tvga8900",
-    .flags         = DEVICE_ISA | DEVICE_BIOS_ALIAS,
+    .flags         = DEVICE_ISA | DEVICE_ISA16 | DEVICE_BIOS_ALIAS,
     .local         = 0,
     .init          = tvga_init,
     .close         = tvga_close,
@@ -660,7 +660,7 @@ const device_t tvga9000b_device = {
        be expected here, which would cause the migrated variants to recursively migrate.
      */
     .internal_name = "tvga9000b_migrated",
-    .flags         = DEVICE_ISA,
+    .flags         = DEVICE_ISA | DEVICE_ISA16,
     .local         = TVGA9000B_ID,
     .init          = tvga_init,
     .close         = tvga_close,

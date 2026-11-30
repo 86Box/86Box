@@ -23,6 +23,7 @@
 #endif
 
 #include <cstdio>
+#include <cstring>
 
 #include <atomic>
 #include <mutex>
@@ -83,6 +84,8 @@
 #endif
 
 #ifdef Q_OS_WINDOWS
+#    include <io.h>
+#    include <fcntl.h>
 #    ifndef NOMINMAX
 #        define NOMINMAX
 #    endif
@@ -260,6 +263,28 @@ plat_fopen(const char *path, const char *mode)
     QString   filename = (fi.isRelative() && !fi.filePath().isEmpty()) ? usr_path + fi.filePath() : fi.filePath();
     return fopen(filename.toUtf8().constData(), mode);
 #else
+#    ifdef Q_OS_WINDOWS
+    /* The legacy Windows CRT used by some MinGW builds rejects fopen's
+     * C11 "x" mode. Preserve exclusive creation with the descriptor API. */
+    if (std::strchr(mode, 'x')) {
+        const QString filename = QString::fromUtf8(path);
+        const int     access   = std::strchr(mode, '+') ? _O_RDWR : _O_WRONLY;
+        const int     fd       = _wopen(reinterpret_cast<const wchar_t *>(filename.utf16()),
+                                        _O_CREAT | _O_EXCL | _O_BINARY | access,
+                                        _S_IREAD | _S_IWRITE);
+        if (fd < 0)
+            return nullptr;
+        char   stream_mode[16] = { 0 };
+        size_t n               = 0;
+        for (const char *p = mode; *p && n + 1 < sizeof(stream_mode); ++p)
+            if (*p != 'x')
+                stream_mode[n++] = *p;
+        FILE *stream = _fdopen(fd, stream_mode);
+        if (!stream)
+            _close(fd);
+        return stream;
+    }
+#    endif
     return fopen(QString::fromUtf8(path).toLocal8Bit(), mode);
 #endif
 }
@@ -799,6 +824,9 @@ gamemode_session_bus_available(void)
    changes (automation steps) collapses into one update with the latest state. */
 static std::atomic_flag run_state_queued = ATOMIC_FLAG_INIT;
 
+/* The same for indicator changes (indicator.h). */
+static std::atomic_flag indicators_queued = ATOMIC_FLAG_INIT;
+
 /* Host-side reactions to a run state change (runctl.h), on the GUI thread. */
 static void
 run_state_changed(void)
@@ -859,6 +887,17 @@ ui_notify(int what)
             if (run_state_queued.test_and_set())
                 break;
             QMetaObject::invokeMethod(main_window, [] { run_state_changed(); }, Qt::QueuedConnection);
+            break;
+        case UI_NOTIFY_INDICATORS:
+            if (indicators_queued.test_and_set())
+                break;
+            QMetaObject::invokeMethod(
+                main_window, [] {
+                    /* Clear first: a change after this point queues another refresh. */
+                    indicators_queued.clear();
+                    main_window->updateStatusEmptyIcons();
+                },
+                Qt::QueuedConnection);
             break;
         case UI_NOTIFY_SPEED:
             QMetaObject::invokeMethod(main_window, [] { ui_emu_status(runctl_speed()); }, Qt::QueuedConnection);

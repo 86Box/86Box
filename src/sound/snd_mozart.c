@@ -80,6 +80,7 @@
 #include <86box/snd_opl.h>
 #include <86box/snd_sb.h>
 #include <86box/plat_unused.h>
+#include <86box/filters.h>
 
 #define MOZART_PASSWORD 0xe2
 
@@ -121,6 +122,8 @@ static double mozart_input_gain_vols[16];
 
 typedef struct mozart_t {
     int     chip;
+    void   *src_snd;
+    void   *src_music;
     uint8_t regs[10];
     uint8_t unlocked;
     uint8_t wss_config;
@@ -175,7 +178,7 @@ mozart_put_buffer(int16_t *buffer, int len, void *priv)
     mozart_t *dev      = (mozart_t *) priv;
     ad1848_t *ad1848   = &dev->ad1848;
     sb_dsp_t *dsp      = &dev->sb->dsp;
-    const int cap_rate = al_capture_get_rate();
+    const int cap_rate = sound_backend_input_get_rate();
     const int denom    = (cap_rate > 0) ? cap_rate : SOUND_FREQ;
     const int rate     = (ad1848->regs[9] & 0x02) ? ad1848->freq : dsp->sb_freq;
 
@@ -274,6 +277,10 @@ mozart_get_buffer(int32_t *buffer, uint16_t len, void *priv)
     const double   dac_l  = (ad1848->mce || (ad1848->regs[6] & 0x80)) ? 0.0 : mozart_dac_vols[ad1848->regs[6] & 0x3f];
     const double   dac_r  = (ad1848->mce || (ad1848->regs[7] & 0x80)) ? 0.0 : mozart_dac_vols[ad1848->regs[7] & 0x3f];
 
+    /* The SB DSP shares this source and requests its own rate. */
+    if (ad1848->enable && ad1848->freq > 0)
+        sound_source_set_rate(dev->src_snd, (double) ad1848->freq);
+
     ad1848_update(ad1848);
     sb_dsp_update(dsp);
 
@@ -282,8 +289,8 @@ mozart_get_buffer(int32_t *buffer, uint16_t len, void *priv)
             /* The DSP is mono. */
             const double dsp_out = dsp->buffer[c] / 2.0;
 
-            buffer[c] += (ad1848->buffer[c] / 2) + (int32_t) (dsp_out * dac_l);
-            buffer[c + 1] += (ad1848->buffer[c + 1] / 2) + (int32_t) (dsp_out * dac_r);
+            buffer[c] += (int32_t) (low_fir_ad1848(0, (double) ad1848->buffer[c]) / 2) + (int32_t) (dsp_out * dac_l);
+            buffer[c + 1] += (int32_t) (low_fir_ad1848(1, (double) ad1848->buffer[c + 1]) / 2) + (int32_t) (dsp_out * dac_r);
         }
     }
 
@@ -539,8 +546,12 @@ mozart_init(UNUSED(const device_t *info))
 
     io_sethandler(0xf8d, 10, mozart_reg_read, NULL, NULL, mozart_reg_write, NULL, NULL, dev);
 
-    sound_add_handler(mozart_get_buffer, dev);
-    music_add_handler(mozart_get_music_buffer, dev);
+    dev->src_snd      = sound_source_add_stream(I_NORMAL, mozart_get_buffer, dev);
+    dev->ad1848.clock = sound_source_get_pos_ptr(dev->src_snd);
+    sb->dsp.clock     = dev->ad1848.clock;
+    dev->src_music    = sound_source_add_stream(I_MUSIC, mozart_get_music_buffer, dev);
+    if (sb->opl.set_clock != NULL)
+        sb->opl.set_clock(sb->opl.priv, sound_source_get_pos_ptr(dev->src_music));
     sound_in_add_handler(mozart_put_buffer, dev);
     sound_in_start_input();
 
@@ -566,6 +577,8 @@ mozart_close(void *priv)
 {
     mozart_t *dev = (mozart_t *) priv;
 
+    sound_source_remove(dev->src_snd);
+    sound_source_remove(dev->src_music);
     sb_close(dev->sb);
     free(dev->mpu);
     free(dev);

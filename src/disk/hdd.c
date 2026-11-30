@@ -56,6 +56,9 @@ hdd_string_to_bus(char *str, int cdrom)
     if (!strcmp(str, "mfm") && !cdrom)
         return HDD_BUS_MFM;
 
+    if (!strcmp(str, "sasi") && !cdrom)
+        return HDD_BUS_SASI;
+
     if (!strcmp(str, "esdi") && !cdrom)
         return HDD_BUS_ESDI;
 
@@ -116,6 +119,11 @@ hdd_bus_to_string(int bus, int cdrom)
         case HDD_BUS_MFM:
             if (!cdrom)
                 s = "mfm";
+            break;
+
+        case HDD_BUS_SASI:
+            if (!cdrom)
+                s = "sasi";
             break;
 
         case HDD_BUS_XTA:
@@ -1090,6 +1098,18 @@ static hdd_preset_t hdd_speed_presets[] = {
     { .name = "[ATA-7] Maxtor DiamondMax Plus 9 (6Y080P0)",       .internal_name = "6Y068P0",                          .model = "Maxtor 6Y080P0",                                              .zones = 16, .avg_spt = 610, .heads =  2, .rpm = 7200,  .full_stroke_ms = 18, .track_seek_ms = 0.9, .rcache_num_seg = 16, .rcache_seg_size = 1024, .max_multiple = 32 },
     { .name = "[ATA-7] Maxtor DiamondMax Plus 9 (6Y120L0)",       .internal_name = "6Y120L0",                          .model = "Maxtor 6Y120L0",                                              .zones = 16, .avg_spt = 610, .heads =  4, .rpm = 7200,  .full_stroke_ms = 18, .track_seek_ms = 0.9, .rcache_num_seg = 16, .rcache_seg_size =  256, .max_multiple = 32 },
     { .name = "[ATA-7] Maxtor DiamondMax Plus 9 (6Y120P0)",       .internal_name = "6Y120P0",                          .model = "Maxtor 6Y120P0",                                              .zones = 16, .avg_spt = 610, .heads =  4, .rpm = 7200,  .full_stroke_ms = 18, .track_seek_ms = 0.9, .rcache_num_seg = 16, .rcache_seg_size = 1024, .max_multiple = 32 },
+    /* SCSI-1 NEC drives */
+    { .name = "[SCSI-1] NEC D3835 (40 MB, 3600 RPM)",             .internal_name = "D3835",       .vendor = "NEC",     .model = "D3835",                                                       .zones =  1, .avg_spt =  41, .heads =  2, .rpm = 3600,  .full_stroke_ms = 40, .track_seek_ms = 6,   .rcache_num_seg =  1, .rcache_seg_size =  128, .max_multiple =  1 },
+    { .name = "[SCSI-1] NEC D3841 (45 MB, 3600 RPM)",             .internal_name = "D3841",       .vendor = "NEC",     .model = "D3841",                                                       .zones =  1, .avg_spt =  25, .heads =  8, .rpm = 3600,  .full_stroke_ms = 28, .track_seek_ms = 8,   .rcache_num_seg =  1, .rcache_seg_size =   16, .max_multiple =  1 },
+    { .name = "[SCSI-1] NEC D3855 (105 MB, 3456 RPM)",            .internal_name = "D3855",       .vendor = "NEC",     .model = "D3855",                                                       .zones =  1, .avg_spt =  41, .heads =  4, .rpm = 3456,  .full_stroke_ms = 45, .track_seek_ms = 8,   .rcache_num_seg =  1, .rcache_seg_size =   64, .max_multiple =  1 },
+    { .name = "[SCSI-1] NEC D3856 (105 MB, 3456 RPM)",            .internal_name = "D3856",       .vendor = "NEC",     .model = "D3856",                                                       .zones =  1, .avg_spt =  41, .heads =  4, .rpm = 3456,  .full_stroke_ms = 38, .track_seek_ms = 8,   .rcache_num_seg =  1, .rcache_seg_size =  128, .max_multiple =  1 },
+    { .name = "[SCSI-1] NEC D3861 (114 MB, 3573 RPM)",            .internal_name = "D3861",       .vendor = "NEC",     .model = "D3861",                                                       .zones =  1, .avg_spt =  35, .heads =  7, .rpm = 3573,  .full_stroke_ms = 40, .track_seek_ms = 5,   .rcache_num_seg =  1, .rcache_seg_size =   32, .max_multiple =  1 },
+    { .name = "[SCSI-1] NEC D3872 (331 MB, 3600 RPM)",            .internal_name = "D3872",       .vendor = "NEC",     .model = "D3872",                                                       .zones =  1, .avg_spt =  63, .heads =  7, .rpm = 3600,  .full_stroke_ms = 28, .track_seek_ms = 4,   .rcache_num_seg =  1, .rcache_seg_size =   64, .max_multiple =  1 },
+    { .name = "[SCSI-1] NEC D3881 (420 MB, 3600 RPM)",            .internal_name = "D3881",       .vendor = "NEC",     .model = "D3881",                                                       .zones =  1, .avg_spt =  63, .heads =  9, .rpm = 3600,  .full_stroke_ms = 30, .track_seek_ms = 4,   .rcache_num_seg =  1, .rcache_seg_size =  128, .max_multiple =  1 },
+    { .name = "[SCSI-1] NEC D5852 (147 MB, 3573 RPM)",            .internal_name = "D5852",       .vendor = "NEC",     .model = "D5852",                                                       .zones =  1, .avg_spt =  35, .heads = 10, .rpm = 3573,  .full_stroke_ms = 46, .track_seek_ms = 5,   .rcache_num_seg =  1, .rcache_seg_size =   32, .max_multiple =  1 },
+    { .name = "[SCSI-1] NEC D5862 (350 MB, 3573 RPM)",            .internal_name = "D5862",       .vendor = "NEC",     .model = "D5862",                                                       .zones =  1, .avg_spt =  35, .heads = 15, .rpm = 3573,  .full_stroke_ms = 36, .track_seek_ms = 4,   .rcache_num_seg =  1, .rcache_seg_size =    8, .max_multiple =  1 },
+    { .name = "[SCSI-1] NEC D5882 (631 MB, 3573 RPM)",            .internal_name = "D5882",       .vendor = "NEC",     .model = "D5882",                                                       .zones =  4, .avg_spt =  53, .heads = 15, .rpm = 3573,  .full_stroke_ms = 32, .track_seek_ms = 4,   .rcache_num_seg =  1, .rcache_seg_size =   64, .max_multiple =  1 },
+    { .name = "[SCSI-1] NEC D5892 (1.4 GB, 3603 RPM)",            .internal_name = "D5892",       .vendor = "NEC",     .model = "D5892",                                                       .zones =  8, .avg_spt =  86, .heads = 19, .rpm = 3603,  .full_stroke_ms = 28, .track_seek_ms = 3.5, .rcache_num_seg =  2, .rcache_seg_size =  128, .max_multiple =  1 },
     { .name = "[SCSI-2] IBM Deskstar XP 540",                     .internal_name = "DPES30540",   .vendor = "IBM",     .model = "DPES-30540",                                                  .zones = 16, .avg_spt = 280, .heads =  4, .rpm = 5400,  .full_stroke_ms = 22, .track_seek_ms = 2.3, .rcache_num_seg = 16, .rcache_seg_size =   56, .max_multiple = 16 },
     { .name = "[SCSI-2] IBM Deskstar XP 810",                     .internal_name = "DPES30810",   .vendor = "IBM",     .model = "DPES-30810",                                                  .zones = 16, .avg_spt = 280, .heads =  4, .rpm = 5400,  .full_stroke_ms = 22, .track_seek_ms = 2.3, .rcache_num_seg = 16, .rcache_seg_size =   56, .max_multiple = 16 },
     { .name = "[SCSI-2] IBM Deskstar XP 1080",                    .internal_name = "DPES31080",   .vendor = "IBM",     .model = "DPES-31080",                                                  .zones = 16, .avg_spt = 280, .heads =  4, .rpm = 5400,  .full_stroke_ms = 22, .track_seek_ms = 2.3, .rcache_num_seg = 16, .rcache_seg_size =   56, .max_multiple = 16 },
@@ -1152,6 +1172,50 @@ hdd_preset_is_generic(int preset)
             !strncmp(hdd_speed_presets[preset].name, "[Generic]", 9));
 }
 
+int
+hdd_preset_is_nec_scsi1(int preset)
+{
+    return (preset >= 0) && (preset < hdd_preset_get_num()) &&
+           !strncmp(hdd_speed_presets[preset].name, "[SCSI-1] NEC ", 13) &&
+           (hdd_speed_presets[preset].vendor != NULL) &&
+           !strcmp(hdd_speed_presets[preset].vendor, "NEC");
+}
+
+int
+hdd_preset_default_nec_scsi1(void)
+{
+    for (int i = 0; i < hdd_preset_get_num(); i++) {
+        if (hdd_preset_is_nec_scsi1(i))
+            return i;
+    }
+
+    return 0;
+}
+
+int
+hdd_scsi_controller_requires_nec_scsi1(const char *controller_internal_name)
+{
+    return (controller_internal_name != NULL) && !strcmp(controller_internal_name, "pc9801_55_scsi");
+}
+
+int
+hdd_preset_allowed_for_scsi_controller(int preset, const char *controller_internal_name)
+{
+    if (hdd_scsi_controller_requires_nec_scsi1(controller_internal_name))
+        return (preset == 0) || hdd_preset_is_nec_scsi1(preset);
+
+    return (preset >= 0) && (preset < hdd_preset_get_num());
+}
+
+int
+hdd_preset_resolve_for_scsi_controller(int preset, const char *controller_internal_name)
+{
+    if (hdd_preset_allowed_for_scsi_controller(preset, controller_internal_name))
+        return preset;
+
+    return hdd_scsi_controller_requires_nec_scsi1(controller_internal_name) ? hdd_preset_default_nec_scsi1() : 0;
+}
+
 void
 hdd_preset_apply(int hdd_id)
 {
@@ -1200,23 +1264,27 @@ hdd_preset_apply(int hdd_id)
 
     hd->cache.write_size = 64;
 
-    hd->num_zones = preset->zones;
-
     disk_sectors        = hd->tracks * hd->hpc * hd->spt;
     sectors_per_surface = (uint32_t) ceil((double) disk_sectors / (double) hd->phy_heads);
     cylinders           = (uint32_t) ceil((double) sectors_per_surface / (double) preset->avg_spt);
+    if (cylinders == 0)
+        cylinders = 1;
     hd->phy_cyl         = cylinders;
-    cylinders_per_zone  = cylinders / preset->zones;
+    uint32_t num_zones  = (cylinders < preset->zones) ? cylinders : preset->zones;
+    hd->num_zones       = num_zones;
+    cylinders_per_zone  = cylinders / num_zones;
 
-    for (uint32_t i = 0; i < preset->zones; i++) {
-        zone_percent = i * 100 / (double) preset->zones;
+    for (uint32_t i = 0; i < num_zones; i++) {
+        zone_percent = i * 100 / (double) num_zones;
 
-        if (i < preset->zones - 1) {
+        if (i < num_zones - 1) {
             /* Function for realistic zone sector density */
             double spt_percent = -0.00341684 * pow(zone_percent, 2) - 0.175811 * zone_percent + 118.48;
             spt                = (uint32_t) ceil((double) preset->avg_spt * spt_percent / 100);
-        } else
-            spt = (uint32_t) ceil((double) (disk_sectors - total_sectors) / (double) (cylinders_per_zone * preset->heads));
+        } else {
+            uint32_t rem_sectors = (disk_sectors > total_sectors) ? (disk_sectors - total_sectors) : 1;
+            spt                  = (uint32_t) ceil((double) rem_sectors / (double) (cylinders_per_zone * preset->heads));
+        }
 
         zone_sectors = spt * cylinders_per_zone * preset->heads;
         total_sectors += zone_sectors;
@@ -1227,6 +1295,19 @@ hdd_preset_apply(int hdd_id)
 
     hdd_zones_init(hd);
     hdd_cache_init(hd);
+}
+
+void
+hdd_preset_apply_for_scsi_controller(int hdd_id, const char *controller_internal_name)
+{
+    hard_disk_t *hd = &hdd[hdd_id];
+
+    hd->speed_preset = (uint32_t) hdd_preset_resolve_for_scsi_controller((int) hd->speed_preset,
+                                                                         controller_internal_name);
+    hdd_preset_apply(hdd_id);
+
+    if (hdd_scsi_controller_requires_nec_scsi1(controller_internal_name))
+        hd->vendor = "NEC";
 }
 
 /* The bridges a hard disk on bus LPT can sit behind, by HDD_LPT_*. */

@@ -375,6 +375,7 @@ typedef struct emu8k_t {
     uint16_t hwcf1;
     uint16_t hwcf2;
     uint16_t hwcf3;
+    uint8_t  hwcf3_written;
     uint32_t hwcf4;
     uint32_t hwcf5;
     uint32_t hwcf6;
@@ -464,6 +465,8 @@ typedef struct emu8k_t {
 
     int     pos;
     int32_t buffer[WTBUFLEN * 2];
+
+    const int *clock; /* NULL: the shared wavetable clock */
 
     uint16_t addr;
 } emu8k_t;

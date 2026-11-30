@@ -168,6 +168,9 @@ add_library(ui STATIC
     qt_preferencesemulator.cpp
     qt_preferencesemulator.hpp
     qt_preferencesemulator.ui
+    qt_preferencessound.cpp
+    qt_preferencessound.hpp
+    qt_preferencessound.ui
     qt_preferencesinput.cpp
     qt_preferencesinput.hpp
     qt_preferencesinput.ui
@@ -196,6 +199,9 @@ add_library(ui STATIC
     qt_settingsnetwork.cpp
     qt_settingsnetwork.hpp
     qt_settingsnetwork.ui
+
+    qt_slirpforwardingdialog.cpp
+    qt_slirpforwardingdialog.hpp
     qt_settingsports.cpp
     qt_settingsports.hpp
     qt_settingsports.ui
@@ -809,4 +815,7 @@ if(BUILD_TESTING)
         endif()
     endif()
     add_test(NAME DebuggerCommands COMMAND debugger_commands_tests)
+
+    # Added here, as the Qt targets are only visible in this directory and below.
+    add_subdirectory(${PROJECT_SOURCE_DIR}/tests/ui/pc98 ${PROJECT_BINARY_DIR}/tests/ui/pc98)
 endif()

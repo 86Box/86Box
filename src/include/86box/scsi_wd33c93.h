@@ -112,7 +112,9 @@ enum {
 #define WD_CSR_SELECT_TRANSFER_SUCCESS 0x16
 #define WD_CSR_TRANSFER_SUCCESS        0x18
 #define WD_CSR_TRANSFER_INFO           0x20
+#define WD_CSR_ABORT                   0x28
 #define WD_CSR_DISCONNECT              0x85
+#define WD_CSR_SERVICE_REQ             0x88
 #define WD_CSR_INVALID_COMMAND         0x40
 #define WD_CSR_SELECTION_TIMEOUT       0x42
 #define WD_CSR_PARITY_ERROR            0x43
@@ -137,7 +139,7 @@ enum {
 #define WD_CMD_SEND_DISCONNECT         0x0e
 #define WD_CMD_SET_IDI                 0x0f
 #define WD_CMD_TRANSLATE_ADDRESS       0x18
-#define WD_CMD_TRANSFER_PAD            0x19
+#define WD_CMD_TRANSFER_PAD            0x21
 #define WD_CMD_TRANSFER_INFO           0x20
 #define WD_CMD_SBT                     0x80
 
@@ -151,6 +153,7 @@ enum {
 #define WD_PHASE_DISCONNECT            0x42
 #define WD_PHASE_DISCONNECTED          0x43
 #define WD_PHASE_RESELECTED            0x44
+#define WD_PHASE_IDENTIFY_RECV         0x45
 #define WD_PHASE_TRANSFER_COUNT        0x46
 #define WD_PHASE_RECEIVE_STATUS        0x47
 #define WD_PHASE_STATUS_RECEIVED       0x50
@@ -204,6 +207,10 @@ typedef struct wd33c93_t {
     uint8_t state;
     uint8_t tx_mode;
     uint8_t status;
+    uint8_t level2;
+    uint8_t ack_held;
+    uint8_t own_id_valid;
+    uint8_t xfer_phase;
 
     /* Transfer counter. */
     uint32_t xfer_count;
@@ -215,6 +222,7 @@ typedef struct wd33c93_t {
     /* Injected by the board layer. */
     void  *priv;
     void (*irq_ena)(void *priv, int state);
+    int (*dma_enabled)(void *priv);
     int (*dma_read)(void *priv, uint8_t *val);
     int (*dma_write)(void *priv, uint8_t val);
 

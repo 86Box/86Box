@@ -166,7 +166,7 @@ MediaMenu::refresh(QMenu *parentMenu)
 
     cartridgeMenus.clear();
     if (machine_has_cartridge(machine)) {
-        for (int i = 0; i < 2; i++) {
+        for (int i = 0; i < CART_NUM; i++) {
             auto *menu     = parentMenu->addMenu("");
             QIcon img_icon = QIcon(":/settings/qt/icons/cartridge_image.ico");
             menu->addAction(getIconWithIndicator(img_icon, pixmap_size, QIcon::Normal, Browse), tr("&Image…"), [this, i]() { cartridgeSelectImage(i); });
@@ -739,9 +739,8 @@ MediaMenu::floppyMount(int i, const QString &filename, bool wp)
         }
         mhm.addImageToHistory(i, ui::MediaType::Floppy, previous_image.filePath(), QString::fromUtf8(drv->image_path));
     } else {
-        const bool was_folder = drv->folder_image;
-        if (was_folder)
-            runctl_pause_wait(RUN_PAUSE_SYNC);
+        // The CPU thread can poll any disk image while it is mounted.
+        runctl_pause_wait(RUN_PAUSE_SYNC);
         fdd_close(drv);
         drv->read_only = wp ? 1 : 0;
         QByteArray filenameBytes = filename.toUtf8();
@@ -753,8 +752,7 @@ MediaMenu::floppyMount(int i, const QString &filename, bool wp)
                 filenameBytes.prepend("wp://");
             fdd_load(drv, filenameBytes.data());
         }
-        if (was_folder)
-            runctl_resume(RUN_PAUSE_SYNC);
+        runctl_resume(RUN_PAUSE_SYNC);
         mhm.addImageToHistory(i, ui::MediaType::Floppy, previous_image.filePath(), QString(filenameBytes));
     }
     ui_sb_update_icon_state(SB_FLOPPY | i, drv->empty);
@@ -774,12 +772,9 @@ MediaMenu::floppyEject(int i)
     fdd_drive_t *drv = &drives[i];
 
     mhm.addImageToHistory(i, ui::MediaType::Floppy, drv->image_path, QString());
-    const bool was_folder = drv->folder_image;
-    if (was_folder)
-        runctl_pause_wait(RUN_PAUSE_SYNC);
+    runctl_pause_wait(RUN_PAUSE_SYNC);
     fdd_close(drv);
-    if (was_folder)
-        runctl_resume(RUN_PAUSE_SYNC);
+    runctl_resume(RUN_PAUSE_SYNC);
     ui_sb_update_icon_state(SB_FLOPPY | i, 1);
     floppyUpdateMenu(i);
     ui_sb_update_tip(SB_FLOPPY | i);

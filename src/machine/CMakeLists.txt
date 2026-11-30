@@ -32,6 +32,8 @@ add_library(mch OBJECT
     m_elt.c
     m_xt_olivetti.c
     m_xt_ibm5550.c
+    # NEC PC-9801 motherboard support
+    m_pc98.c
     m_tandy1k.c
     m_tandy2k.c
     m_v86p.c
@@ -71,7 +73,3 @@ add_library(mch OBJECT
     m_at_socket370.c
     m_at_misc.c
 )
-
-if(AIC7890)
-    target_compile_definitions(mch PRIVATE USE_AIC7890)
-endif()

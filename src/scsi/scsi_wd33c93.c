@@ -192,11 +192,23 @@ wd33c93_decrement_count(wd33c93_t *wd)
 }
 
 static void wd33c93_finish(wd33c93_t *wd);
+static void wd33c93_transfer_done(wd33c93_t *wd);
 static void wd33c93_fill_fifo(wd33c93_t *wd);
 static void wd33c93_flush_out(wd33c93_t *wd);
 static void wd33c93_dma_in(wd33c93_t *wd);
 static void wd33c93_dma_out(wd33c93_t *wd);
 static void wd33c93_run(wd33c93_t *wd, uint8_t cc);
+
+static int
+wd33c93_use_dma(const wd33c93_t *wd)
+{
+    if ((wd->regs[WD_COMMAND] & WD_CMD_SBT) ||
+        !(wd->regs[WD_CONTROL] & WD_CONTROL_DM))
+        return 0;
+    if (wd->dma_enabled && !wd->dma_enabled(wd->priv))
+        return 0;
+    return 1;
+}
 
 static void
 wd33c93_set_tx(wd33c93_t *wd, uint8_t mode)
@@ -216,9 +228,6 @@ wd33c93_load_count(wd33c93_t *wd)
     wd->xfer_count = ((uint32_t) wd->regs[WD_TRANSFER_COUNT_MSB] << 16) |
                      ((uint32_t) wd->regs[WD_TRANSFER_COUNT_MID] << 8) |
                      (uint32_t) wd->regs[WD_TRANSFER_COUNT_LSB];
-
-    if (wd->xfer_count == 0)
-        wd->xfer_count = 1;
 }
 
 /* Advance the command state machine. Only the "finished" transition
@@ -283,16 +292,20 @@ wd33c93_ack_pulse(wd33c93_t *wd, uint8_t data)
 static uint8_t
 wd33c93_cdb_length(wd33c93_t *wd)
 {
-    if ((wd->regs[WD_OWN_ID] & WD_OWN_ID_EAF) &&
-        (wd->cdbsize & WD_OWN_ID_CDB_SIZE))
-        return wd->cdbsize & WD_OWN_ID_CDB_SIZE;
+    const uint8_t group = wd->regs[WD_CDB1] >> 5;
 
-    switch (wd->regs[WD_CDB1] >> 5) {
+    if ((group >= 6) &&
+        (wd->regs[WD_OWN_ID] & WD_OWN_ID_EAF) &&
+        (wd->cdbsize & WD_OWN_ID_CDB_SIZE)) {
+        const uint8_t len = wd->cdbsize & WD_OWN_ID_CDB_SIZE;
+        return (len > 12) ? 12 : len;
+    }
+
+    switch (group) {
         case 1: /* group 1: 10-byte CDB */
         case 2: /* group 2: 10-byte CDB (e.g. READ TOC, 0x43) */
             return 10;
-        case 4: /* group 4: 16-byte CDB */
-            return 16;
+        case 4: /* group 4: 16-byte CDB (clamped to 12 CDB registers) */
         case 5: /* group 5: 12-byte CDB */
             return 12;
         default: /* group 0: 6-byte CDB */
@@ -307,6 +320,11 @@ wd33c93_select(wd33c93_t *wd, uint8_t cc)
     int     bus;
 
     wd33c93_log("[WD33C93] select id=%d cmd=%02X\n", dest, cc);
+
+    if (wd->own_id_valid && (dest == wd->own_id)) {
+        wd33c93_log("[WD33C93] select: target %d matches own_id\n", dest);
+        return 0;
+    }
 
     /* A previous command can leave engine parked mid-phase (for example
        a message or status byte that was never delivered). Release the bus,
@@ -440,13 +458,15 @@ wd33c93_fill_fifo(wd33c93_t *wd)
     while ((guard-- > 0) && !wd33c93_fifo_full(wd)) {
         if ((bus & SCSI_PHASE_MESSAGE_IN) != SCSI_PHASE_DATA_IN)
             break;
+        if (wd->xfer_count == 0)
+            break;
 
         wd33c93_fifo_push(wd, BUS_GETDATA(bus));
         wd->data_pos++;
         wd33c93_decrement_count(wd);
 
         wd33c93_ack_pulse(wd, BUS_GETDATA(bus));
-        bus = wd33c93_wait_req(wd, 8);
+        bus = wd33c93_wait_req(wd, 16);
     }
 
     wd33c93_dma_drain(wd);
@@ -454,14 +474,15 @@ wd33c93_fill_fifo(wd33c93_t *wd)
     /* Once the target has left the data phase, a byte that the DMA channel
        refused can never be delivered, so drop it and end the command rather
        than leaving CIP set forever. PIO keeps the FIFO for the host to read. */
-    if ((wd->tx_mode != WD_TX_PIO) &&
+    if (wd33c93_use_dma(wd) &&
         ((bus & SCSI_PHASE_MESSAGE_IN) != SCSI_PHASE_DATA_IN))
         wd33c93_fifo_reset(wd);
 
     if (!wd33c93_fifo_empty(wd))
         wd->regs[WD_AUX_STATUS] |= WD_ASR_DBR;
-    else if ((bus & SCSI_PHASE_MESSAGE_IN) != SCSI_PHASE_DATA_IN)
-        wd33c93_finish(wd);
+    else if (((bus & SCSI_PHASE_MESSAGE_IN) != SCSI_PHASE_DATA_IN) ||
+             (wd->xfer_count == 0))
+        wd33c93_transfer_done(wd);
 }
 
 static void
@@ -473,21 +494,24 @@ wd33c93_flush_out(wd33c93_t *wd)
     if (wd->state != WD_STATE_TRANSFER)
         return;
 
-    bus = wd33c93_wait_req(wd, 8);
+    bus = wd33c93_wait_req(wd, 16);
 
     while ((guard-- > 0) && !wd33c93_fifo_empty(wd)) {
         if ((bus & SCSI_PHASE_MESSAGE_IN) != SCSI_PHASE_DATA_OUT)
             break;
 
         wd33c93_ack_pulse(wd, wd33c93_fifo_pop(wd));
-        bus = wd33c93_wait_req(wd, 8);
+        bus = wd33c93_wait_req(wd, 16);
     }
 
-    if (wd33c93_fifo_empty(wd)) {
-        if ((bus & SCSI_PHASE_MESSAGE_IN) == SCSI_PHASE_DATA_OUT)
+    if ((bus & SCSI_PHASE_MESSAGE_IN) != SCSI_PHASE_DATA_OUT) {
+        wd33c93_fifo_reset(wd);
+        wd33c93_transfer_done(wd);
+    } else if (wd33c93_fifo_empty(wd)) {
+        if (wd->xfer_count == 0)
+            wd33c93_transfer_done(wd);
+        else if (!wd33c93_use_dma(wd))
             wd->regs[WD_AUX_STATUS] |= WD_ASR_DBR;
-        else
-            wd33c93_finish(wd);
     }
 }
 
@@ -500,8 +524,11 @@ wd33c93_dma_in(wd33c93_t *wd)
     uint32_t start = wd->xfer_count;
     int      bus   = wd->scsibus.bus_out;
 
-    while (wd->state == WD_STATE_TRANSFER) {
-        bus = wd33c93_wait_req(wd, 8);
+    if (!wd33c93_use_dma(wd) || (wd->dma_write == NULL))
+        return;
+
+    while ((wd->state == WD_STATE_TRANSFER) && (wd->xfer_count > 0)) {
+        bus = wd33c93_wait_req(wd, 16);
 
         if (!(bus & BUS_REQ))
             break;
@@ -521,39 +548,45 @@ wd33c93_dma_in(wd33c93_t *wd)
                     (unsigned) (start - wd->xfer_count), (unsigned) start);
 
     if ((wd->state == WD_STATE_TRANSFER) &&
-        ((bus & SCSI_PHASE_MESSAGE_IN) != SCSI_PHASE_DATA_IN))
-        wd33c93_finish(wd);
+        (((bus & SCSI_PHASE_MESSAGE_IN) != SCSI_PHASE_DATA_IN) ||
+         (wd->xfer_count == 0)))
+        wd33c93_transfer_done(wd);
 }
 
 static void
 wd33c93_dma_out(wd33c93_t *wd)
 {
-    uint8_t val;
-    int     got;
-    int     guard = 8192;
+    uint32_t start = wd->xfer_count;
+    int      bus   = wd->scsibus.bus_out;
+    uint8_t  val;
 
-    if ((wd->tx_mode == WD_TX_PIO) || (wd->dma_read == NULL)) {
-        wd->regs[WD_AUX_STATUS] |= WD_ASR_DBR;
+    if (!wd33c93_use_dma(wd) || (wd->dma_read == NULL))
         return;
-    }
 
-    while ((guard-- > 0) && (wd->state == WD_STATE_TRANSFER) &&
-           ((wd->scsibus.bus_out & SCSI_PHASE_MESSAGE_IN) == SCSI_PHASE_DATA_OUT)) {
-        got = 0;
+    while ((wd->state == WD_STATE_TRANSFER) && (wd->xfer_count > 0)) {
+        bus = wd33c93_wait_req(wd, 16);
 
-        while (!wd33c93_fifo_full(wd)) {
-            if (wd->dma_read(wd->priv, &val) != 0)
-                break;
-            wd33c93_fifo_push(wd, val);
-            wd33c93_decrement_count(wd);
-            got = 1;
-        }
-
-        if (!got)
+        if (!(bus & BUS_REQ))
             break;
 
-        wd33c93_flush_out(wd);
+        if ((bus & SCSI_PHASE_MESSAGE_IN) != SCSI_PHASE_DATA_OUT)
+            break;
+
+        if (wd->dma_read(wd->priv, &val) != 0)
+            break;
+
+        wd33c93_decrement_count(wd);
+        wd33c93_ack_pulse(wd, val);
     }
+
+    if (start != wd->xfer_count)
+        wd33c93_log("[WD33C93] dma out: %u of %u bytes moved\n",
+                    (unsigned) (start - wd->xfer_count), (unsigned) start);
+
+    if ((wd->state == WD_STATE_TRANSFER) &&
+        (((bus & SCSI_PHASE_MESSAGE_IN) != SCSI_PHASE_DATA_OUT) ||
+         (wd->xfer_count == 0)))
+        wd33c93_transfer_done(wd);
 }
 
 static void
@@ -561,6 +594,7 @@ wd33c93_finish(wd33c93_t *wd)
 {
     int bus;
 
+    wd33c93_fifo_reset(wd);
     wd->regs[WD_AUX_STATUS] &= ~WD_ASR_DBR;
 
     bus = wd33c93_wait_req(wd, 8);
@@ -613,6 +647,39 @@ wd33c93_mci(int bus)
     }
 }
 
+static void
+wd33c93_transfer_done(wd33c93_t *wd)
+{
+    int     bus;
+    uint8_t phase;
+
+    (void) wd33c93_pump(wd, 4);
+    bus   = wd33c93_wait_req(wd, 16);
+    phase = (uint8_t) (bus & SCSI_PHASE_MESSAGE_IN);
+
+    if (wd->level2) {
+        if ((wd->xfer_count == 0) &&
+            ((phase == SCSI_PHASE_DATA_IN) || (phase == SCSI_PHASE_DATA_OUT))) {
+            wd33c93_fifo_reset(wd);
+            wd->regs[WD_AUX_STATUS] &= ~(WD_ASR_BSY | WD_ASR_CIP | WD_ASR_DBR);
+            wd->state                  = WD_STATE_IDLE;
+            wd->regs[WD_COMMAND_PHASE] = WD_PHASE_TRANSFER_COUNT;
+            wd33c93_csr_push(wd, WD_CSR_UNEXPECTED_PHASE | wd33c93_mci(bus));
+            wd33c93_update_irq(wd);
+            return;
+        }
+        wd33c93_finish(wd);
+        return;
+    }
+
+    wd33c93_fifo_reset(wd);
+    wd->regs[WD_AUX_STATUS] &= ~(WD_ASR_BSY | WD_ASR_CIP | WD_ASR_DBR);
+    wd->state = WD_STATE_IDLE;
+
+    wd33c93_csr_push(wd, WD_CSR_TRANSFER_SUCCESS | wd33c93_mci(bus));
+    wd33c93_update_irq(wd);
+}
+
 /* A Select-And-Transfer command ends at the first phase boundary: the new
    phase goes out in the CSR and the host is expected to move the bytes with
    a later Transfer Info command. Ending the command clears CIP, which is
@@ -638,6 +705,7 @@ wd33c93_pause(wd33c93_t *wd, int bus)
 static void
 wd33c93_select_only(wd33c93_t *wd, uint8_t cc)
 {
+    wd33c93_fifo_reset(wd);
     wd->regs[WD_AUX_STATUS] |= WD_ASR_CIP | WD_ASR_BSY;
 
     if (!wd33c93_select(wd, cc)) {
@@ -648,71 +716,94 @@ wd33c93_select_only(wd33c93_t *wd, uint8_t cc)
         return;
     }
 
-    wd->regs[WD_AUX_STATUS] &= ~WD_ASR_CIP;
+    wd->level2   = 0;
+    wd->ack_held = 0;
+    wd->regs[WD_AUX_STATUS] &= ~(WD_ASR_BSY | WD_ASR_CIP);
     wd->state                  = WD_STATE_IDLE;
     wd->regs[WD_COMMAND_PHASE] = WD_PHASE_SELECTED;
 
     wd33c93_csr_push(wd, WD_CSR_SELECT_SUCCESS);
+    if (wd->scsibus.bus_out & BUS_REQ)
+        wd33c93_csr_push(wd, WD_CSR_SERVICE_REQ | wd33c93_mci(wd->scsibus.bus_out));
     wd33c93_update_irq(wd);
 }
 
 static void
 wd33c93_run(wd33c93_t *wd, uint8_t cc)
 {
-    int bus;
+    int       bus;
+    const int resume_data = (wd->scsibus.bus_out & BUS_BSY) &&
+                            ((wd->regs[WD_COMMAND_PHASE] == WD_PHASE_IDENTIFY_RECV) ||
+                             (wd->regs[WD_COMMAND_PHASE] == WD_PHASE_TRANSFER_COUNT));
 
+    wd->level2   = 1;
+    wd->ack_held = 0;
+    wd33c93_fifo_reset(wd);
     wd33c93_load_count(wd);
     wd->regs[WD_AUX_STATUS] |= WD_ASR_CIP | WD_ASR_BSY;
 
-    if (!wd33c93_select(wd, cc)) {
-        wd->regs[WD_AUX_STATUS] &= ~(WD_ASR_BSY | WD_ASR_CIP);
-        wd33c93_csr_push(wd, WD_CSR_SELECTION_TIMEOUT);
-        wd33c93_update_irq(wd);
-        wd->state = WD_STATE_IDLE;
-        return;
+    if (!resume_data) {
+        if (!wd33c93_select(wd, cc)) {
+            wd->regs[WD_AUX_STATUS] &= ~(WD_ASR_BSY | WD_ASR_CIP);
+            wd33c93_csr_push(wd, WD_CSR_SELECTION_TIMEOUT);
+            wd33c93_update_irq(wd);
+            wd->state = WD_STATE_IDLE;
+            return;
+        }
+
+        wd->regs[WD_COMMAND_PHASE] = WD_PHASE_SELECTED;
+
+        if ((cc == WD_CMD_SELECT_ATN_TRANSFER) && !wd33c93_send_identify(wd)) {
+            wd->regs[WD_AUX_STATUS] &= ~(WD_ASR_BSY | WD_ASR_CIP);
+            wd33c93_csr_push(wd, WD_CSR_UNEXPECTED_PHASE);
+            wd33c93_update_irq(wd);
+            wd->state = WD_STATE_IDLE;
+            return;
+        }
+
+        if (!wd33c93_send_cdb(wd)) {
+            wd->regs[WD_AUX_STATUS] &= ~(WD_ASR_BSY | WD_ASR_CIP);
+            wd33c93_csr_push(wd, WD_CSR_UNEXPECTED_PHASE);
+            wd33c93_update_irq(wd);
+            wd->state = WD_STATE_IDLE;
+            return;
+        }
+
+        /* Enter the data (or status) phase selected by the target. */
+        (void) wd33c93_pump(wd, 4);
     }
 
-    wd->regs[WD_COMMAND_PHASE] = WD_PHASE_SELECTED;
-
-    if ((cc == WD_CMD_SELECT_ATN_TRANSFER) && !wd33c93_send_identify(wd)) {
-        wd->regs[WD_AUX_STATUS] &= ~(WD_ASR_BSY | WD_ASR_CIP);
-        wd33c93_csr_push(wd, WD_CSR_UNEXPECTED_PHASE);
-        wd33c93_update_irq(wd);
-        wd->state = WD_STATE_IDLE;
-        return;
-    }
-
-    if (!wd33c93_send_cdb(wd)) {
-        wd->regs[WD_AUX_STATUS] &= ~(WD_ASR_BSY | WD_ASR_CIP);
-        wd33c93_csr_push(wd, WD_CSR_UNEXPECTED_PHASE);
-        wd33c93_update_irq(wd);
-        wd->state = WD_STATE_IDLE;
-        return;
-    }
-
-    /* Enter the data (or status) phase selected by the target. */
-    (void) wd33c93_pump(wd, 4);
     bus = wd33c93_wait_req(wd, 8);
 
     switch (bus & SCSI_PHASE_MESSAGE_IN) {
         case SCSI_PHASE_DATA_IN:
-            if (wd->tx_mode == WD_TX_PIO) {
+            if (!(wd->regs[WD_CONTROL] & WD_CONTROL_DM)) {
                 wd33c93_pause(wd, bus);
+            } else if (wd->xfer_count == 0) {
+                wd->state = WD_STATE_TRANSFER;
+                wd33c93_transfer_done(wd);
             } else {
                 /* The host programs the DMA channel after this command
                    returns and then starts it with base+4/base+5, so
                    only set the phase up here. */
                 wd->state = WD_STATE_TRANSFER;
                 wd33c93_set_tx(wd, DMA_IN_TX_BUS);
+                if (wd->dma_enabled && wd->dma_enabled(wd->priv))
+                    wd33c93_dma_in(wd);
             }
             break;
 
         case SCSI_PHASE_DATA_OUT:
-            if (wd->tx_mode == WD_TX_PIO) {
+            if (!(wd->regs[WD_CONTROL] & WD_CONTROL_DM)) {
                 wd33c93_pause(wd, bus);
+            } else if (wd->xfer_count == 0) {
+                wd->state = WD_STATE_TRANSFER;
+                wd33c93_transfer_done(wd);
             } else {
                 wd->state = WD_STATE_TRANSFER;
                 wd33c93_set_tx(wd, DMA_OUT_TX_BUS);
+                if (wd->dma_enabled && wd->dma_enabled(wd->priv))
+                    wd33c93_dma_out(wd);
             }
             break;
 
@@ -723,6 +814,41 @@ wd33c93_run(wd33c93_t *wd, uint8_t cc)
     }
 }
 
+static void
+wd33c93_transfer_pad(wd33c93_t *wd)
+{
+    int     bus;
+    uint8_t phase;
+    uint8_t pad;
+
+    wd33c93_fifo_reset(wd);
+    wd33c93_load_count(wd);
+    if (wd->level2)
+        wd->regs[WD_AUX_STATUS] |= WD_ASR_CIP;
+    else
+        wd->regs[WD_AUX_STATUS] = (wd->regs[WD_AUX_STATUS] & ~WD_ASR_CIP) | WD_ASR_BSY;
+
+    wd->regs[WD_AUX_STATUS] &= ~WD_ASR_DBR;
+    wd->state = WD_STATE_TRANSFER;
+    wd33c93_set_tx(wd, WD_TX_PIO);
+
+    bus   = wd33c93_wait_req(wd, 16);
+    phase = (uint8_t) (bus & SCSI_PHASE_MESSAGE_IN);
+    pad   = ((phase == SCSI_PHASE_DATA_OUT) || (phase == SCSI_PHASE_COMMAND) ||
+             (phase == SCSI_PHASE_MESSAGE_OUT))
+                ? wd->regs[WD_DATA]
+                : 0x00;
+
+    while ((wd->xfer_count > 0) && (bus & BUS_REQ) &&
+           ((bus & SCSI_PHASE_MESSAGE_IN) == phase)) {
+        wd33c93_decrement_count(wd);
+        wd33c93_ack_pulse(wd, pad);
+        bus = wd33c93_wait_req(wd, 16);
+    }
+
+    wd33c93_transfer_done(wd);
+}
+
 /* Transfer Information continues the phase the target is currently asking
    for, using the transfer counter as the byte limit. The host programs
    the counter and, in DMA mode, the DMA channel before issuing it. */
@@ -731,22 +857,34 @@ wd33c93_transfer_info(wd33c93_t *wd)
 {
     int bus;
 
+    wd33c93_fifo_reset(wd);
     wd33c93_load_count(wd);
-    wd->regs[WD_AUX_STATUS] |= WD_ASR_CIP;
+    if (wd->level2)
+        wd->regs[WD_AUX_STATUS] |= WD_ASR_CIP;
+    else
+        wd->regs[WD_AUX_STATUS] = (wd->regs[WD_AUX_STATUS] & ~WD_ASR_CIP) | WD_ASR_BSY;
 
     /* DBR is also reset whenever a Transfer Info command is issued. */
     wd->regs[WD_AUX_STATUS] &= ~WD_ASR_DBR;
 
-    bus = wd->scsibus.bus_out;
+    if (wd->xfer_count == 0) {
+        wd->state = WD_STATE_TRANSFER;
+        wd33c93_transfer_done(wd);
+        return;
+    }
+
+    bus            = wd33c93_wait_req(wd, 16);
+    wd->xfer_phase = (uint8_t) (bus & SCSI_PHASE_MESSAGE_IN);
 
     wd33c93_log("[WD33C93] transfer info, phase %02X, count %06X, %s\n",
-                bus & SCSI_PHASE_MESSAGE_IN, wd->xfer_count,
-                (wd->tx_mode == WD_TX_PIO) ? "PIO" : "DMA");
+                wd->xfer_phase, wd->xfer_count,
+                wd33c93_use_dma(wd) ? "DMA" : "PIO");
 
-    switch (bus & SCSI_PHASE_MESSAGE_IN) {
+    switch (wd->xfer_phase) {
+        case SCSI_PHASE_COMMAND:
         case SCSI_PHASE_MESSAGE_OUT:
-            /* Messages are short and always move through the DATA register:
-               raise DBR and let the host write the byte out. */
+            /* Command / Message-out bytes move through the DATA register:
+               raise DBR and let the host write each byte out. */
             wd->state = WD_STATE_TRANSFER;
             wd33c93_set_tx(wd, WD_TX_PIO);
             wd->regs[WD_AUX_STATUS] |= WD_ASR_DBR;
@@ -754,7 +892,7 @@ wd33c93_transfer_info(wd33c93_t *wd)
 
         case SCSI_PHASE_DATA_IN:
             wd->state = WD_STATE_TRANSFER;
-            if (wd->tx_mode == WD_TX_PIO) {
+            if (!wd33c93_use_dma(wd)) {
                 wd33c93_set_tx(wd, WD_TX_PIO);
                 wd33c93_fill_fifo(wd);
             } else {
@@ -765,7 +903,7 @@ wd33c93_transfer_info(wd33c93_t *wd)
 
         case SCSI_PHASE_DATA_OUT:
             wd->state = WD_STATE_TRANSFER;
-            if (wd->tx_mode == WD_TX_PIO) {
+            if (!wd33c93_use_dma(wd)) {
                 wd33c93_set_tx(wd, WD_TX_PIO);
                 wd->regs[WD_AUX_STATUS] |= WD_ASR_DBR;
             } else {
@@ -773,6 +911,18 @@ wd33c93_transfer_info(wd33c93_t *wd)
                 wd33c93_dma_out(wd);
             }
             break;
+
+        case SCSI_PHASE_STATUS:
+        case SCSI_PHASE_MESSAGE_IN:
+            if (!wd->level2) {
+                wd33c93_fifo_reset(wd);
+                wd33c93_fifo_push(wd, BUS_GETDATA(bus));
+                wd->state = WD_STATE_TRANSFER;
+                wd33c93_set_tx(wd, WD_TX_PIO);
+                wd->regs[WD_AUX_STATUS] |= WD_ASR_DBR;
+                break;
+            }
+            /* fallthrough */
 
         default:
             wd->state = WD_STATE_TRANSFER;
@@ -797,14 +947,54 @@ wd33c93_start_command(wd33c93_t *wd)
             wd->regs[WD_COMMAND]     = 0x00;
             wd->regs[WD_AUX_STATUS] &= ~WD_ASR_DBR;
             wd->own_id               = wd->regs[WD_OWN_ID] & WD_OWN_ID_MASK;
+            wd->level2               = 0;
+            wd->ack_held             = 0;
             wd33c93_set_tx(wd, WD_TX_PIO);
             wd33c93_fifo_reset(wd);
             wd33c93_csr_reset(wd);
+            scsi_bus_update(&wd->scsibus, BUS_ARB);
+            wd->scsibus.bus_out = 0;
             wd33c93_update_irq(wd);
             wd->state = WD_STATE_FINISHED;
             wd33c93_csr_push(wd, (wd->regs[WD_OWN_ID] & WD_OWN_ID_EAF) ?
                                      WD_CSR_RESET_EAF : WD_CSR_RESET);
             wd33c93_step(wd);
+            break;
+
+        case WD_CMD_ABORT:
+            wd33c93_fifo_reset(wd);
+            wd->regs[WD_AUX_STATUS] &= ~(WD_ASR_BSY | WD_ASR_CIP | WD_ASR_DBR);
+            wd->state    = WD_STATE_IDLE;
+            wd->ack_held = 0;
+            wd33c93_csr_push(wd, WD_CSR_ABORT);
+            wd33c93_update_irq(wd);
+            break;
+
+        case WD_CMD_ASSERT_ATN:
+            scsi_bus_update(&wd->scsibus, BUS_ATN);
+            break;
+
+        case WD_CMD_NEGATE_ACK:
+            if (wd->ack_held) {
+                wd->ack_held = 0;
+                wd33c93_ack_pulse(wd, 0x00);
+                (void) wd33c93_pump(wd, 16);
+                if (!(wd->scsibus.bus_out & BUS_BSY)) {
+                    wd->regs[WD_AUX_STATUS] &= ~(WD_ASR_BSY | WD_ASR_CIP | WD_ASR_DBR);
+                    wd->state                  = WD_STATE_IDLE;
+                    wd->regs[WD_COMMAND_PHASE] = WD_PHASE_COMMAND_COMPLETE;
+                    wd33c93_csr_push(wd, WD_CSR_DISCONNECT);
+                } else {
+                    wd33c93_csr_push(wd, WD_CSR_TRANSFER_SUCCESS | wd33c93_mci(wd->scsibus.bus_out));
+                }
+                wd33c93_update_irq(wd);
+            } else if (wd->scsibus.bus_out & BUS_BSY) {
+                wd33c93_csr_push(wd, WD_CSR_TRANSFER_SUCCESS | wd33c93_mci(wd->scsibus.bus_out));
+                wd33c93_update_irq(wd);
+            } else {
+                wd33c93_csr_push(wd, WD_CSR_INVALID_COMMAND);
+                wd33c93_update_irq(wd);
+            }
             break;
 
         case WD_CMD_SELECT_ATN_TRANSFER:
@@ -817,6 +1007,10 @@ wd33c93_start_command(wd33c93_t *wd)
             wd33c93_select_only(wd, cc);
             break;
 
+        case WD_CMD_TRANSFER_PAD:
+            wd33c93_transfer_pad(wd);
+            break;
+
         case WD_CMD_TRANSFER_INFO:
             wd33c93_transfer_info(wd);
             break;
@@ -827,7 +1021,8 @@ wd33c93_start_command(wd33c93_t *wd)
             wd->regs[WD_AUX_STATUS] &= ~(WD_ASR_BSY | WD_ASR_CIP | WD_ASR_DBR);
             scsi_bus_update(&wd->scsibus, 0);
             (void) wd33c93_pump(wd, 8);
-            wd->state = WD_STATE_IDLE;
+            wd->state    = WD_STATE_IDLE;
+            wd->ack_held = 0;
             break;
 
         default:
@@ -856,7 +1051,20 @@ wd33c93_reg_read(wd33c93_t *wd, uint8_t reg)
                 ret = wd33c93_fifo_pop(wd);
                 if (wd33c93_fifo_empty(wd))
                     wd->regs[WD_AUX_STATUS] &= ~WD_ASR_DBR;
-                wd33c93_fill_fifo(wd);
+                if (!wd->level2 && (wd->xfer_phase == SCSI_PHASE_STATUS)) {
+                    wd33c93_decrement_count(wd);
+                    wd33c93_ack_pulse(wd, 0x00);
+                    wd33c93_transfer_done(wd);
+                } else if (!wd->level2 && (wd->xfer_phase == SCSI_PHASE_MESSAGE_IN)) {
+                    wd33c93_decrement_count(wd);
+                    wd->ack_held = 1;
+                    wd->regs[WD_AUX_STATUS] &= ~(WD_ASR_BSY | WD_ASR_CIP | WD_ASR_DBR);
+                    wd->state = WD_STATE_IDLE;
+                    wd33c93_csr_push(wd, WD_CSR_TRANSFER_INFO);
+                    wd33c93_update_irq(wd);
+                } else {
+                    wd33c93_fill_fifo(wd);
+                }
             }
             /* The data register does not advance the indirect address. */
             return ret;
@@ -900,18 +1108,31 @@ wd33c93_reg_write(wd33c93_t *wd, uint8_t reg, uint8_t val)
             return;
 
         case WD_DATA:
+            wd->regs[WD_DATA] = val;
             if (!(wd->regs[WD_AUX_STATUS] & WD_ASR_DBR))
                 return;
 
-            /* Message-out bytes go straight onto the bus; the target then
-               switches to the phase that follows the message. */
+            /* Command and Message-out bytes go straight onto the bus; when
+               the target switches phase or the count reaches 0, complete. */
             if ((wd->state == WD_STATE_TRANSFER) &&
-                ((wd->scsibus.bus_out & SCSI_PHASE_MESSAGE_IN) ==
-                 SCSI_PHASE_MESSAGE_OUT)) {
+                (((wd->scsibus.bus_out & SCSI_PHASE_MESSAGE_IN) == SCSI_PHASE_COMMAND) ||
+                 ((wd->scsibus.bus_out & SCSI_PHASE_MESSAGE_IN) == SCSI_PHASE_MESSAGE_OUT))) {
+                const int expected_phase = wd->scsibus.bus_out & SCSI_PHASE_MESSAGE_IN;
+                int       bus;
                 wd->regs[WD_AUX_STATUS] &= ~WD_ASR_DBR;
-                wd33c93_log("[WD33C93] message out %02X\n", val);
+                wd33c93_log("[WD33C93] %s out %02X\n",
+                            (expected_phase == SCSI_PHASE_COMMAND) ? "cmd" : "message", val);
                 wd33c93_ack_pulse(wd, val);
-                (void) wd33c93_pump(wd, 8);
+                wd33c93_decrement_count(wd);
+                (void) wd33c93_pump(wd, 4);
+                bus = wd33c93_wait_req(wd, 16);
+                if (!wd->level2 &&
+                    ((bus & SCSI_PHASE_MESSAGE_IN) == expected_phase) &&
+                    (wd->xfer_count > 0)) {
+                    wd->regs[WD_AUX_STATUS] |= WD_ASR_DBR;
+                } else if (!wd->level2) {
+                    wd33c93_transfer_done(wd);
+                }
                 return;
             }
 
@@ -954,11 +1175,15 @@ wd33c93_reset(wd33c93_t *wd)
     wd->xfer_count = 0;
     wd->data_pos   = 0;
     wd->status     = 0;
+    wd->level2     = 0;
+    wd->ack_held   = 0;
 
     wd33c93_set_tx(wd, WD_TX_PIO);
 
     wd33c93_fifo_reset(wd);
     wd33c93_csr_reset(wd);
+    scsi_bus_update(&wd->scsibus, BUS_ARB);
+    wd->scsibus.bus_out = 0;
     wd33c93_set_irq(wd, 0);
 
     /* A hardware reset raises the reset status interrupt. */

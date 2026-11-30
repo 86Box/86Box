@@ -31,9 +31,8 @@ if(NOT DEFINED QT OR QT)
     list(APPEND VCPKG_MANIFEST_FEATURES "qt-ui")
 endif()
 
-if(NOT DEFINED OPENAL OR OPENAL)
-    list(APPEND VCPKG_MANIFEST_FEATURES "openal")
-endif()
+# OpenAL is always built; the old OPENAL option is obsolete and ignored.
+list(APPEND VCPKG_MANIFEST_FEATURES "openal")
 
 if(MUNT_EXTERNAL)
     list(APPEND VCPKG_MANIFEST_FEATURES "munt")
@@ -122,10 +121,6 @@ if(STATIC_BUILD AND MINGW)
     endif()
 endif()
 
-if(HAIKU)
-    set(OPENAL ON)
-endif()
-
 include(DetectTargetArch)
 include(CompilerFlags)
 
@@ -135,7 +130,6 @@ include(CompilerFlags)
 #      ------       -----------                                                  ----
 option(RELEASE      "Release build"                                              OFF)
 option(DYNAREC      "Dynamic recompiler"                                         ON)
-option(OPENAL       "OpenAL"                                                     ON)
 option(RTMIDI       "RtMidi"                                                     ON)
 option(FLUIDSYNTH   "FluidSynth"                                                 ON)
 option(MUNT         "MUNT"                                                       ON)
@@ -147,6 +141,7 @@ option(AUTOMATION   "Enable the automation control socket"                      
 option(DISASM       "Disassembler in the memory viewer (Zydis)"                   ON)
 option(DEV_BRANCH   "Development branch"                                         OFF)
 option(DISCORD      "Discord Rich Presence support"                              ON)
+option(ENABLE_PC98_LOG "Enable PC-98 diagnostics in logging builds"                OFF)
 option(ENABLE_MODEM_LOG "Enable modem logging"                                   OFF)
 option(ENABLE_MODEM_DEBUG "Enable detailed modem logging (requires ENABLE_MODEM_LOG)" OFF)
 option(ENABLE_MODEM_ADVANCED_CONFIG "Show advanced modem configuration options" OFF)
@@ -173,9 +168,11 @@ option(SDL2         "Use SDL2 instead of SDL3"                                  
 option(BUILD_TESTING "Build the unit test suite"                                  OFF)
 option(BUILD_BENCHMARKS "Build performance benchmarks"                            OFF)
 
+if(DEV_BRANCH)
+    add_compile_definitions(PC98_EXPERIMENTAL)
+endif()
 option(POWERVR_PCX_DEV "PowerVR PCX: developer/test settings in the device" OFF)
 option(ENABLE_VORTEX2_LOG "Enable Aureal Vortex 2 logging"                  OFF)
-
 
 if(BUILD_TESTING)
     enable_testing()
@@ -188,15 +185,26 @@ if(BUILD_TESTING OR BUILD_BENCHMARKS)
     add_subdirectory(tests)
 endif()
 
-if(CMAKE_SYSTEM_NAME STREQUAL "NetBSD")
-    option(AUDIO4 "Use audio(4) as sound backend" ON)
+# Optional sound backends, built when the platform provides them.
+if(CMAKE_SYSTEM_NAME MATCHES "^(Linux|NetBSD|OpenBSD|FreeBSD|DragonFly)$")
+    include(CheckIncludeFile)
+    check_include_file("sys/audioio.h" HAVE_SYS_AUDIOIO_H)
+    option(AUDIO4 "Use audio(4) as sound backend" ${HAVE_SYS_AUDIOIO_H})
+
+    find_package(PkgConfig QUIET)
+    set(SNDIO_DEFAULT OFF)
+    if(PkgConfig_FOUND)
+        pkg_check_modules(SNDIO_PROBE QUIET sndio)
+        if(SNDIO_PROBE_FOUND)
+            set(SNDIO_DEFAULT ON)
+        endif()
+    endif()
+    if(CMAKE_SYSTEM_NAME STREQUAL "OpenBSD")
+        set(SNDIO_DEFAULT ON)
+    endif()
+    option(SNDIO "Use sndio as sound backend" ${SNDIO_DEFAULT})
 else()
     set(AUDIO4 OFF)
-endif()
-
-if(CMAKE_SYSTEM_NAME STREQUAL "OpenBSD")
-    option(SNDIO "Use sndio as sound backend" ON)
-else()
     set(SNDIO OFF)
 endif()
 
@@ -232,7 +240,6 @@ endif()
 #
 #                      Option         Description                                Def.  Condition     Otherwise
 #                      ------         -----------                                ----  ------------  ---------
-cmake_dependent_option(AIC7890        "Adaptec AIC-7890"                         ON    "DEV_BRANCH"  OFF)
 cmake_dependent_option(AMD_K5         "AMD K5"                                   ON    "DEV_BRANCH"  OFF)
 cmake_dependent_option(G100           "Matrox Productiva G100"                   ON    "DEV_BRANCH"  OFF)
 cmake_dependent_option(ISAMEM_RAMPAGE "AST Rampage"                              ON    "DEV_BRANCH"  OFF)
@@ -277,6 +284,9 @@ if(QT)
 endif()
 
 # Determine the build type
+# CMake's Release configuration must also silence diagnostics, including with
+# multi-configuration generators and when the packaging RELEASE option is off.
+add_compile_definitions("$<$<CONFIG:Release>:RELEASE_BUILD>")
 set(RELEASE_BUILD   OFF)
 set(BETA_BUILD      OFF)
 set(ALPHA_BUILD     OFF)
@@ -285,7 +295,7 @@ string(TOLOWER "${BUILD_TYPE}" BUILD_TYPE_LOWER)
 if(BUILD_TYPE_LOWER STREQUAL "release")
     # Release build
     set(RELEASE_BUILD ON)
-    add_compile_definitions(RELEASE_BUILD)
+    add_compile_definitions("$<$<NOT:$<CONFIG:Debug>>:RELEASE_BUILD>")
 elseif(BUILD_TYPE_LOWER STREQUAL "beta")
     # Beta build
     set(BETA_BUILD ON)
@@ -314,5 +324,9 @@ if(LIBASAN)
 endif()
 
 set(CMAKE_TOP_LEVEL_PROCESSED TRUE)
+
+if(ENABLE_PC98_LOG)
+    add_compile_definitions(ENABLE_PC98_LOG=1)
+endif()
 
 add_subdirectory(src)

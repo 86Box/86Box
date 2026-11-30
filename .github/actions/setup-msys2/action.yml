@@ -6,15 +6,20 @@ description: >-
 
 # setup-msys2 keys its package cache on its inputs except for the pacboy
 # packages, so all builds use the same package list (both the static and the
-# shared Qt, for both Qt 5 and Qt 6) to not restore each other's caches.
-# Builds made with a static Qt look it up in its own prefix, so the shared one
-# doesn't get in the way.
+# shared Qt) to not restore each other's caches. Builds made with the static
+# Qt look it up in its own prefix, so the shared one doesn't get in the way.
 
 inputs:
 
   msystem:
     description: MSYS2 environment to set by default (UCRT64, CLANGARM64, ...).
     required: true
+
+  qt5:
+    description: >-
+      Whether to also install the static Qt 5 ("true" or "false"). As that
+      would change the cached packages, the package cache isn't used then.
+    default: "false"
 
 outputs:
 
@@ -33,11 +38,12 @@ runs:
       with:
         release: true
         update: true
-        cache: true
+        cache: ${{ inputs.qt5 != 'true' }}
         msystem: ${{ inputs.msystem }}
         # The static Qt 6's image format plugins need libwebp and libtiff, but
         # its package doesn't install them
         pacboy: >-
+          ${{ inputs.qt5 == 'true' && 'qt5-static:p qt5-tools:p' || '' }}
           ninja:p
           cmake:p
           gcc:p
@@ -51,9 +57,6 @@ runs:
           libslirp:p
           fluidsynth:p
           libserialport:p
-          qt5-static:p
-          qt5-base:p
-          qt5-tools:p
           qt6-static:p
           libwebp:p
           libtiff:p

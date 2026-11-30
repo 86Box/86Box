@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-11-26 08:57+0000\n"
+"PO-Revision-Date: 2026-11-27 02:27+0000\n"
 "Last-Translator: bozoscum <bozoscum@users.noreply.weblate.86box.net>\n"
 "Language-Team: Chinese (Traditional Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hant/>\n"
@@ -456,7 +456,7 @@ msgstr "浮點運算器 (FPU):"
 
 msgid "Memory-mapped floating-point coprocessor at C0000000h. Compatible programs can use it alongside or in place of a 387."
 msgstr "記憶空間映射浮點協同處理器位於 C000000h。相容程式可將其與 387 "
-"配使用，或取代之。"
+"搭配使用，或取代之。"
 
 msgid "Weitek WTL 3167 coprocessor"
 msgstr "Weitek WTL 3167 協同處理器"
@@ -530,23 +530,8 @@ msgstr "動態重編譯啟用中"
 msgid "Dynamic recompiler is inactive"
 msgstr "動態重編譯停用中"
 
-msgid "Accurate FPU environment on the dynamic recompiler"
-msgstr "動態重編譯時精確的浮點運算器模擬"
-
-msgid "Block linking on the dynamic recompiler"
-msgstr "動態重編譯時的區塊連結"
-
 msgid "Debug registers on 486 and later processors"
 msgstr "486 及之後處理器的除錯暫存器"
-
-msgid "CPU frame size"
-msgstr "CPU 執行期框架大小"
-
-msgid "Larger frames (less smooth)"
-msgstr "大執行期框架 (運行欠平順)"
-
-msgid "Smaller frames (smoother)"
-msgstr "小執行期框架 (運行更平順)"
 
 msgid "Video:"
 msgstr "顯示卡:"
@@ -2162,9 +2147,6 @@ msgstr "PIT 模式:"
 msgid "Auto"
 msgstr "自動"
 
-msgid "Slow"
-msgstr "慢"
-
 msgid "Fast"
 msgstr "快"
 
@@ -3329,11 +3311,9 @@ msgstr "退出 %1(&J)"
 msgid "&Unmute"
 msgstr "解除靜音(&U)"
 
-msgid "Softfloat FPU"
+#, fuzzy
+msgid "Exact 80-bit FPU arithmetic (SoftFloat)"
 msgstr "Softfloat 浮點運算器模擬"
-
-msgid "High performance impact"
-msgstr "對效能影響高"
 
 msgid "[Generic] RAM Disk (max. speed)"
 msgstr "[通用] RAM 磁碟 (最大速度)"
@@ -3768,18 +3748,6 @@ msgstr "允許重編譯(&A)"
 
 msgid "&Fast forward"
 msgstr "快轉(&F)"
-
-msgid "Fast forward at startup"
-msgstr "啟動時快轉"
-
-msgid "Start new machines in fast forward"
-msgstr "開始新機器時快轉"
-
-msgid "Only affects machines created from now on. Each machine can be changed in its settings, under Machine > Performance."
-msgstr "僅影響現在及之後創建的機器。各別機器可於「機器 > 效能」設定頁中修改此一設定。"
-
-msgid "Fast forward at &startup"
-msgstr "啟動時快轉(&S)"
 
 msgid "Fast forward"
 msgstr "快轉"
@@ -4782,3 +4750,33 @@ msgstr "板卡"
 
 msgid "now in port %1"
 msgstr "現位於埠 %1"
+
+msgid "Accurate"
+msgstr ""
+
+msgid "Accuracy"
+msgstr ""
+
+msgid "These settings are only needed by software that depends on very specific hardware behavior. They can greatly reduce performance."
+msgstr ""
+
+msgid "Track FPU instruction and data pointers"
+msgstr ""
+
+msgid "How the emulated programmable interval timer (PIT) works.\nSome software reads its counters for precise timing.\n\nAuto: Chooses the recommended mode for the selected machine.\nAccurate: Advances the counters on every tick like the real chip, but is slower.\nFast: Only updates the counters on demand, which may break timing-sensitive software."
+msgstr ""
+
+msgid "Translates guest code into host code in blocks instead of interpreting it one instruction at a time. Much faster, and required by the fastest processors."
+msgstr ""
+
+msgid "Runs these processors on the faster interpreter used for the 486 instead of their own, more accurate one. Has no effect while the dynamic recompiler is on."
+msgstr ""
+
+msgid "Emulates the FPU's 80-bit arithmetic, rounding and exceptions exactly, instead of the faster but less precise 64-bit approximation."
+msgstr ""
+
+msgid "Keeps the FPU's last instruction and operand pointers, as saved by FNSTENV and FNSAVE, up to date in recompiled code. Some FPU exception handlers and diagnostics need them."
+msgstr ""
+
+msgid "Makes breakpoints set in the debug registers (DR0 to DR7) trigger on 486 and later processors. Only needed by debuggers and software that relies on them."
+msgstr ""

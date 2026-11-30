@@ -1081,7 +1081,7 @@ net_slirp_init(const netcard_t *card, const uint8_t *mac_addr, UNUSED(void *priv
     int  external;
     int  internal;
     char category[32];
-    snprintf(category, sizeof(category), "SLiRP Port Forwarding #%d", card->card_num + 1);
+    snprintf(category, sizeof(category), NET_SLIRP_FWD_SECTION, card->card_num + 1);
     char key[20];
     while (1) {
         sprintf(key, "%d_protocol", i);
@@ -1116,7 +1116,8 @@ net_slirp_init(const netcard_t *card, const uint8_t *mac_addr, UNUSED(void *priv
     slirp->sock_event = CreateEvent(NULL, FALSE, FALSE, NULL);
 #endif
 
-    if (!strcmp(nic_name, "modem") || !strcmp(nic_name, "plip")) {
+    if (card->internal_modem
+        || (nic_name && (!strcmp(nic_name, "modem") || !strcmp(nic_name, "plip")))) {
         /* Send a gratuitous ARP here to make SLiRP work properly with SLIP/PLIP connections. */
         struct arphdr_local arphdr;
         /* ARP part. */

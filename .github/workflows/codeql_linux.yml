@@ -85,14 +85,12 @@ jobs:
           - name: SDL GUI
             id: sdl
             qt: off
-            qt6: off
             sdl_shader: on
             slug: -SDL
             static: on
           - name: Qt 6 GUI
             id: qt6
             qt: on
-            qt6: on
             sdl_shader: off
             slug: -Qt6
             packages: >-
@@ -155,7 +153,6 @@ jobs:
         run: >-
           cmake -S . -B build --preset ${{ matrix.build.preset }}
           -D QT=${{ matrix.ui.qt }}
-          -D USE_QT6=${{ matrix.ui.qt6 }}
           -D USE_SDL_SHADER=${{ matrix.ui.sdl_shader }}
 
       - name: Build

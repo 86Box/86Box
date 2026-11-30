@@ -90,13 +90,13 @@ jobs:
             slug: ""
             packages: >-
               qt@5
+            manual: true
           - name: Qt 6 GUI
             qt: on
             qt6: on
             slug: -Qt6
             packages: >-
               qt
-            manual: true
           - name: SDL GUI
             qt: off
             qt6: off

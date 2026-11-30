@@ -35,6 +35,8 @@
 #include <86box/vid_ega.h>
 #include <86box/plat_unused.h>
 
+#define EGA_VDBL(e) ((e)->vres && !disable_doubling)
+
 void ega_doblit(int wx, int wy, ega_t *ega);
 
 #define BIOS_IBM_PATH    "roms/video/ega/ibm_6277356_ega_card_u44_27128.bin"
@@ -593,6 +595,8 @@ ega_recalctimings(ega_t *ega)
         ega->split |= 0x200;
     ega->split++;
 
+    ega->doubling_disabled = disable_doubling;
+
     ega->hdisp = ega->crtc[1];
     ega->hdisp++;
 
@@ -698,7 +702,7 @@ ega_recalctimings(ega_t *ega)
 
     overscan_x = (ega->seqregs[1] & 1) ? 16 : 18;
 
-    if (ega->vres)
+    if (EGA_VDBL(ega))
         overscan_y <<= 1;
 
     if (ega->seqregs[1] & 8)
@@ -707,7 +711,7 @@ ega_recalctimings(ega_t *ega)
     ega->y_add = (overscan_y >> 1);
     ega->x_add = (overscan_x >> 1) - ega->scrollcache;
 
-    if (ega->vres)
+    if (EGA_VDBL(ega))
         ega->y_add >>= 1;
 
     if (ega->seqregs[1] & 8) {
@@ -843,6 +847,19 @@ ega_dot_poll(void *priv)
     }
 }
 
+/* With doubling disabled, only the first scanline of each group repeated by the
+   line doubling bit (and by the row scan counter in graphics modes) is drawn. */
+static int
+ega_skip_repeated_line(ega_t *ega)
+{
+    const int text = !(ega->gdcreg[6] & 1) && !(ega->attrregs[0x10] & 1);
+
+    if (!disable_doubling || (ega->vc == 0) || ega->interlace)
+        return 0;
+
+    return ega->linecountff || (!text && (ega->scanline != 0));
+}
+
 void
 ega_poll(void *priv)
 {
@@ -850,6 +867,7 @@ ega_poll(void *priv)
     int      old_ma;
     int      wx = 640;
     int      wy = 350;
+    int      skip = 0;
 
     if (!ega->linepos) {
         timer_advance_u64(&ega->timer, ega->dispofftime);
@@ -866,34 +884,39 @@ ega_poll(void *priv)
             }
 
             old_ma = ega->memaddr;
-            ega->displine *= ega->vres + 1;
-            ega->y_add *= ega->vres + 1;
-            for (int y = 0; y <= ega->vres; y++) {
-                /* Render scanline */
-                ega->render(ega);
+            skip   = ega_skip_repeated_line(ega);
+            if (!skip) {
+                ega->displine *= EGA_VDBL(ega) + 1;
+                ega->y_add *= EGA_VDBL(ega) + 1;
+                for (int y = 0; y <= EGA_VDBL(ega); y++) {
+                    /* Render scanline */
+                    ega->render(ega);
 
-                /* Render overscan */
-                ega->x_add = (overscan_x >> 1);
-                ega_render_overscan_left(ega);
-                ega_render_overscan_right(ega);
-                ega->x_add = (overscan_x >> 1) - ega->scrollcache;
+                    /* Render overscan */
+                    ega->x_add = (overscan_x >> 1);
+                    ega_render_overscan_left(ega);
+                    ega_render_overscan_right(ega);
+                    ega->x_add = (overscan_x >> 1) - ega->scrollcache;
 
-                if (y != ega->vres) {
-                    ega->memaddr = old_ma;
-                    ega->displine++;
+                    if (y != EGA_VDBL(ega)) {
+                        ega->memaddr = old_ma;
+                        ega->displine++;
+                    }
                 }
-            }
-            ega->displine /= ega->vres + 1;
-            ega->y_add /= ega->vres + 1;
+                ega->displine /= EGA_VDBL(ega) + 1;
+                ega->y_add /= EGA_VDBL(ega) + 1;
 
-            if (ega->lastline < ega->displine)
-                ega->lastline = ega->displine;
+                if (ega->lastline < ega->displine)
+                    ega->lastline = ega->displine;
+            }
         }
 
         video_lightpen_check_trigger_strobe(8, ega->displine, 0, ega->firstline, (1. / (ega->dot_clock / (cpuclock * (double) (1ULL << 32)))) * ((ega->seqregs[1] & 1) ? 8.0 : 9.0), 0);
-        ega->displine++;
-        if (ega->interlace)
+        if (!skip) {
             ega->displine++;
+            if (ega->interlace)
+                ega->displine++;
+        }
         if ((ega->status & 8) && ((ega->displine & 15) == (ega->crtc[0x11] & 15)) && ega->vslines)
             ega->status &= ~8;
         ega->vslines++;
@@ -969,6 +992,8 @@ ega_poll(void *priv)
         }
         if (ega->vc == ega->dispend) {
             ega->dispon = 0;
+            if (ega->doubling_disabled != disable_doubling)
+                ega_recalctimings(ega);
             uint32_t blink_delay = (ega->crtc[11] & 0x60) >> 5;
             if (ega->crtc[10] & 0x20)
                 ega->cursoron = 0;
@@ -1000,7 +1025,7 @@ ega_poll(void *priv)
 
             wx = ega->hdisp;
 
-            if (ega->vres) {
+            if (EGA_VDBL(ega)) {
                 wy = (ega->lastline - ega->firstline) << 1;
                 if ((ega->actual_type == EGA_SUPEREGA) && (ega->crtc[0xf9] & 0x02))
                     wy >>= 1;
@@ -1063,7 +1088,7 @@ ega_poll(void *priv)
 void
 ega_doblit(int wx, int wy, ega_t *ega)
 {
-    int       unscaled_overscan_y = ega->vres ? overscan_y >> 1 : overscan_y;
+    int       unscaled_overscan_y = EGA_VDBL(ega) ? overscan_y >> 1 : overscan_y;
     int       y_add   = enable_overscan ? unscaled_overscan_y : 0;
     int       x_add   = enable_overscan ? overscan_x : 0;
     int       y_start = enable_overscan ? 0 : (unscaled_overscan_y >> 1);
@@ -1072,7 +1097,7 @@ ega_doblit(int wx, int wy, ega_t *ega)
     int       xs_temp;
     int       ys_temp;
 
-    if (ega->vres) {
+    if (EGA_VDBL(ega)) {
         y_add <<= 1;
         y_start <<= 1;
         bottom <<= 1;
@@ -1081,12 +1106,12 @@ ega_doblit(int wx, int wy, ega_t *ega)
     if ((wx <= 0) || (wy <= 0))
         return;
 
-    if (ega->vres)
+    if (EGA_VDBL(ega))
         ega->y_add <<= 1;
 
     xs_temp = wx;
     ys_temp = wy + 1;
-    if (ega->vres)
+    if (EGA_VDBL(ega))
         ys_temp++;
     if (xs_temp < 64)
         xs_temp = 640;
@@ -1132,7 +1157,7 @@ ega_doblit(int wx, int wy, ega_t *ega)
 
     video_blit_memtoscreen(x_start, y_start, xsize + x_add, ysize + y_add);
 
-    if (ega->vres)
+    if (EGA_VDBL(ega))
         ega->y_add >>= 1;
 }
 

@@ -38,6 +38,8 @@ extern "C" {
 
 #include "qt_settingspcmcia.hpp"
 #include "qt_deviceconfig.hpp"
+#include "qt_models_common.hpp"
+#include "qt_util.hpp"
 #include "qt_defs.hpp"
 
 static bool
@@ -75,6 +77,7 @@ SettingsPcmcia::SettingsPcmcia(QWidget *parent)
 
         k.group     = new QGroupBox(tr("Socket %1").arg(QChar('A' + s)));
         auto *form  = new QFormLayout(k.group);
+        util::setupFormLayout(form);
         auto *row   = new QHBoxLayout;
         k.card      = new QComboBox;
         k.configure = new QPushButton(tr("Configure"));
@@ -83,11 +86,11 @@ SettingsPcmcia::SettingsPcmcia(QWidget *parent)
         row->addWidget(k.configure);
         form->addRow(label(labels[0]), row);
 
-        for (int c = 0; c < pcmcia_card_count(); c++) {
+        for (const auto &card : Models::Devices(pcmcia_card_get_device, pcmcia_card_get_internal_name, nullptr, 0)) {
             /* A CompactFlash card is inserted with its image from the status bar. */
-            if (pcmcia_card_is_cf(c) && (c != pcmcia_card_type[s]))
+            if (pcmcia_card_is_cf(card.id) && (card.id != pcmcia_card_type[s]))
                 continue;
-            k.card->addItem((c == 0) ? tr("None") : DeviceConfig::DeviceName(pcmcia_card_get_device(c), pcmcia_card_get_internal_name(c), 0), c);
+            k.card->addItem(card.name, card.id);
         }
         k.card->setCurrentIndex(k.card->findData(pcmcia_card_type[s]));
 
@@ -109,6 +112,8 @@ SettingsPcmcia::SettingsPcmcia(QWidget *parent)
                 k.host->setCurrentIndex(k.host->count() - 1);
         }
         form->addRow(k.hostLabel, k.host);
+        k.slirpFwd = new QPushButton(tr("Port Forwarding…"));
+        form->addRow(QString(), k.slirpFwd);
 
         layout->addWidget(k.group);
 
@@ -119,6 +124,15 @@ SettingsPcmcia::SettingsPcmcia(QWidget *parent)
         connect(k.netType, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this, s](int) { updateSocket(s); });
         connect(k.configure, &QPushButton::clicked, this, [this, s]() {
             sock[s].cfgChanged |= DeviceConfig::ConfigureDevice(pcmcia_card_get_device(sock[s].card->currentData().toInt()), s + 1);
+        });
+        connect(k.slirpFwd, &QPushButton::clicked, this, [this, s]() {
+            /* The PC Card sockets follow the four adapters of the
+               Network settings in the forwarding rule numbering. */
+            SlirpForwardingDialog dlg(NET_CARD_MAX + s, this);
+            if (dlg.exec() == QDialog::Accepted) {
+                fwdNew[s]     = dlg.rules();
+                fwdChanged[s] = dlg.changed();
+            }
         });
     }
     layout->addStretch();
@@ -154,12 +168,14 @@ SettingsPcmcia::updateSocket(int s)
     const int  c   = k.card->currentData().toInt();
     const bool net = pcmcia_card_is_network(c);
     const bool cap = net && (k.netType->currentData().toInt() == NET_TYPE_PCAP);
+    const bool slirp = net && (k.netType->currentData().toInt() == NET_TYPE_SLIRP);
 
     k.configure->setEnabled(pcmcia_card_has_config(c));
     k.netLabel->setVisible(net);
     k.netType->setVisible(net);
     k.hostLabel->setVisible(cap);
     k.host->setVisible(cap);
+    k.slirpFwd->setVisible(slirp);
 }
 
 int
@@ -179,6 +195,7 @@ SettingsPcmcia::cardSettingsChanged(int s) const
     if (pcmcia_card_is_network(c)) {
         const int t = sock[s].netType->currentData().toInt();
         changed |= (t != pcmcia_net_type[s]);
+        changed |= fwdChanged[s];
         if ((t == NET_TYPE_PCAP) && (hostIndex(s) >= 0))
             changed |= strcmp(network_devs[hostIndex(s)].device, pcmcia_net_host[s]) != 0;
     }
@@ -226,6 +243,14 @@ SettingsPcmcia::save(int soft)
     for (int s = 0; s < PCMCIA_SOCKETS; s++) {
         type[s]  = sock[s].card->currentData().toInt();
         again[s] = (type[s] == pcmcia_card_type[s]) && (type[s] > 0) && cardSettingsChanged(s);
+    }
+
+    /* Write the port forwarding rules the dialog accepted, before the
+       requests below (re-)attach a card whose SLiRP reads them. */
+    for (int s = 0; s < PCMCIA_SOCKETS; s++) {
+        if (fwdChanged[s])
+            SlirpForwardingDialog::writeRules(NET_CARD_MAX + s, fwdNew[s]);
+        fwdChanged[s] = false;
     }
 
     pcmcia_enabled = hasIsaBus(machineId) && enable->isChecked();

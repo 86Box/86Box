@@ -264,9 +264,61 @@ test_16color(int chip, int width, int accelerated)
     assert(svga->render == (accelerated ? svga_render_8bpp_highres : s3_render_4bpp_highres));
 }
 
+/* Horizontal blanking: an end of 0 that isn't reached before the line wraps blanks until the end of
+   the line (a real Trio64V+ shows the first character; ends of 1 and 2 hide the first 2 and 3). The
+   CRTC values are those of VBE modes 101h and 103h in BIOSes of the Vision864. */
+static void
+test_hblank_end(int chip)
+{
+    static const struct {
+        uint8_t cr0, cr2, cr3, cr5;
+        int     end; /* Expected hblank_end_val */
+    } cases[] = {
+        { 0x64, 0x4f, 0x80, 0x1a, 104 }, /* Phoenix, 640x480: ends at 0, at the wrap */
+        { 0x7b, 0x64, 0x80, 0x11, 127 }, /* DEC, 800x600: the same */
+        { 0x64, 0x4f, 0x81, 0x1a, 1   }, /* Ends at 1 after the wrap */
+        { 0x7f, 0x63, 0x00, 0x10, 0   }, /* Phoenix, 800x600: ends at 80h, before the wrap */
+        { 0x5f, 0x50, 0x82, 0x80, 34  }  /* VGA, 640x480: ends before the wrap */
+    };
+    static s3_t      s3;
+    static uint8_t   vram[0x100000];
+    static monitor_t monitor;
+    svga_t          *svga = &s3.svga;
+
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        memset(&s3, 0, sizeof(s3));
+        svga->priv                = &s3;
+        svga->monitor             = &monitor;
+        svga->getclock            = test_clock;
+        svga->vram                = vram;
+        svga->bpp                 = 8;
+        svga->miscout             = 0x01;
+        svga->attr_palette_enable = 1;
+        svga->gdcreg[6]           = 5;
+        svga->crtc[0]             = cases[i].cr0;
+        svga->crtc[2]             = cases[i].cr2;
+        svga->crtc[3]             = cases[i].cr3;
+        svga->crtc[5]             = cases[i].cr5;
+        svga->htotal              = cases[i].cr0 + 5;
+        svga->hblankstart         = cases[i].cr2; /* As svga_recalctimings() sets them before the card's part */
+        svga->hblank_end_val      = (cases[i].cr3 & 0x1f) | ((cases[i].cr5 & 0x80) ? 0x20 : 0x00);
+        s3.chip                   = chip;
+        s3.vram_mask              = sizeof(vram) - 1;
+        s3_recalctimings(svga);
+        assert(svga->hblankstart == cases[i].cr2);
+        assert(svga->hblank_end_val == cases[i].end);
+    }
+}
+
 int
 main(void)
 {
+    static const int hblank_chips[] = { S3_86C911, S3_86C924, S3_86C928, S3_86C928PCI, S3_86C801, S3_86C805, S3_86C805I,
+                                        S3_VISION964, S3_VISION864, S3_VISION868, S3_TRIO32, S3_TRIO64 };
+
+    for (size_t i = 0; i < sizeof(hblank_chips) / sizeof(hblank_chips[0]); i++)
+        test_hblank_end(hblank_chips[i]);
+
     for (int chip = S3_86C911; chip <= S3_86C924; chip += 2) {
         for (int accelerated = 0; accelerated <= 1; accelerated++) {
             test_16color(chip, 800, accelerated);

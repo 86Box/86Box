@@ -21,6 +21,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
+#include <limits.h>
 #include <time.h>
 #include <wchar.h>
 #include <errno.h>
@@ -40,26 +41,33 @@
 #include "minivhd/minivhd.h"
 #include "minivhd/internal.h"
 
-#define HDD_IMAGE_RAW 0
-#define HDD_IMAGE_HDI 1
-#define HDD_IMAGE_HDX 2
-#define HDD_IMAGE_VHD 3
+#define NHD_SIGNATURE        "T98HDDIMAGE.R0"
+#define NHD_SIGNATURE_LEN    14u
+#define HDX_SIGNATURE        0xD778A82044445459ULL
+#define HDD_MAX_IMAGE_BYTES  0x1FFFFFFE00ULL
+#define HDI_MAX_IMAGE_BYTES  0x100000000ULL
 
 typedef struct hdd_image_t {
-    FILE     *file; /* Used for HDD_IMAGE_RAW, HDD_IMAGE_HDI, and HDD_IMAGE_HDX. */
+    FILE     *file; /* Used for HDD_IMAGE_RAW, HDD_IMAGE_HDI, HDD_IMAGE_NHD, and HDD_IMAGE_HDX. */
     MVHDMeta *vhd;  /* Used for HDD_IMAGE_VHD. */
     uint32_t  base;
     uint32_t  pos;
     uint32_t  last_sector;
-    uint8_t   type; /* HDD_IMAGE_RAW, HDD_IMAGE_HDI, HDD_IMAGE_HDX, or HDD_IMAGE_VHD */
+    uint32_t  sector_size;
+    uint32_t  spt;
+    uint32_t  hpc;
+    uint32_t  cylinders;
+    uint8_t   type; /* HDD_IMAGE_RAW, HDD_IMAGE_HDI, HDD_IMAGE_HDX, HDD_IMAGE_VHD, or HDD_IMAGE_NHD */
     uint8_t   loaded;
     uint8_t   is_block_device; /* 1 if this is a raw block device (e.g., /dev/disk4s1) */
+    uint8_t   read_only;
+    uint8_t   sasi_padded; /* 17x512 container with 33x256 SASI track layout */
     plat_device_vol_locked_t *locked_drives;
 } hdd_image_t;
 
 hdd_image_t hdd_images[HDD_SLOTS];
 
-static char  empty_sector[512];
+static char  empty_sector[4096];
 #ifndef __unix__
 static char *empty_sector_1mb;
 #endif
@@ -82,6 +90,51 @@ hdd_image_log(const char *fmt, ...)
 #    define hdd_image_log(fmt, ...)
 #endif
 
+static uint16_t
+rd16(const uint8_t *p)
+{
+    return (uint16_t) ((uint16_t) p[0] | ((uint16_t) p[1] << 8));
+}
+
+static uint32_t
+rd32(const uint8_t *p)
+{
+    return (uint32_t) p[0] | ((uint32_t) p[1] << 8) | ((uint32_t) p[2] << 16) | ((uint32_t) p[3] << 24);
+}
+
+static uint64_t
+rd64(const uint8_t *p)
+{
+    return (uint64_t) rd32(p) | ((uint64_t) rd32(p + 4) << 32);
+}
+
+static void
+wr16(uint8_t *p, uint16_t v)
+{
+    p[0] = (uint8_t) (v & 0xffu);
+    p[1] = (uint8_t) ((v >> 8) & 0xffu);
+}
+
+static void
+wr32(uint8_t *p, uint32_t v)
+{
+    wr16(p, (uint16_t) (v & 0xffffu));
+    wr16(p + 2, (uint16_t) (v >> 16));
+}
+
+static void
+wr64(uint8_t *p, uint64_t v)
+{
+    wr32(p, (uint32_t) (v & 0xffffffffu));
+    wr32(p + 4, (uint32_t) (v >> 32));
+}
+
+static uint32_t
+hdd_image_sector_bytes(uint8_t id)
+{
+    return hdd_images[id].sector_size ? hdd_images[id].sector_size : 512u;
+}
+
 int
 image_is_hdi(const char *s)
 {
@@ -89,6 +142,27 @@ image_is_hdi(const char *s)
         return 1;
     else
         return 0;
+}
+
+int
+image_is_nhd(const char *s, int check_signature)
+{
+    FILE   *fp;
+    uint8_t sig[NHD_SIGNATURE_LEN];
+
+    if (!strcasecmp(path_get_extension((char *) s), "NHD")) {
+        if (check_signature) {
+            fp = plat_fopen(s, "rb");
+            if (!fp)
+                return 0;
+            size_t n = fread(sig, 1, sizeof(sig), fp);
+            fclose(fp);
+            if ((n != sizeof(sig)) || (memcmp(sig, NHD_SIGNATURE, NHD_SIGNATURE_LEN) != 0))
+                return 0;
+        }
+        return 1;
+    }
+    return 0;
 }
 
 int
@@ -116,7 +190,7 @@ image_is_hdx(const char *s, int check_signature)
             if (fread(&signature, 1, 8, fp) != 8)
                 fatal("image_is_hdx(): Error reading signature\n");
             fclose(fp);
-            if (signature == 0xD778A82044445459LL)
+            if (signature == HDX_SIGNATURE)
                 return 1;
             else
                 return 0;
@@ -187,16 +261,523 @@ hdd_image_calc_chs(uint32_t *c, uint32_t *h, uint32_t *s, uint32_t size)
     *s  = spt;
 }
 
+int
+hdd_image_header_is_sane(uint8_t type, uint32_t base, uint32_t sector_size,
+                         uint32_t cylinders, uint32_t heads, uint32_t spt,
+                         uint64_t file_size)
+{
+    uint32_t min_header;
+
+    if ((sector_size < 256u) || (sector_size > 4096u) || (sector_size & (sector_size - 1u)))
+        return 0;
+
+    if (!spt || !heads || !cylinders)
+        return 0;
+
+    if ((spt > 0x10000u) || (heads > 0x100u) || (cylinders > 0x10000u))
+        return 0;
+
+    if ((uint64_t) spt * heads * cylinders > UINT32_MAX)
+        return 0;
+
+    switch (type) {
+        case HDD_IMAGE_NHD:
+            min_header = 0x120u;
+            break;
+        case HDD_IMAGE_HDI:
+            min_header = 0x20u;
+            break;
+        case HDD_IMAGE_HDX:
+            min_header = 0x28u;
+            break;
+        default:
+            min_header = 0u;
+            break;
+    }
+    if (base < min_header)
+        return 0;
+
+    if (file_size <= (uint64_t) base)
+        return 0;
+
+    const uint64_t geometry = (uint64_t) spt * heads * cylinders * sector_size;
+    const uint64_t payload  = file_size - (uint64_t) base;
+    if (geometry > payload)
+        return 0;
+
+    return 1;
+}
+
+static void
+adjust_86box_geometry_for_vhd(uint32_t *cyl, uint32_t *heads, uint32_t *spt, MVHDGeom *vhd_geometry)
+{
+    if (*cyl <= 65535u) {
+        vhd_geometry->cyl   = (uint16_t) *cyl;
+        vhd_geometry->heads = (uint8_t) *heads;
+        vhd_geometry->spt   = (uint8_t) *spt;
+        return;
+    }
+
+    uint64_t desired_sectors = (uint64_t) (*cyl) * (*heads) * (*spt);
+    if (desired_sectors > 267321600ULL)
+        desired_sectors = 267321600ULL;
+
+    uint64_t remainder = desired_sectors % 85680ULL;
+    if (remainder > 0)
+        desired_sectors += (85680ULL - remainder);
+
+    *cyl   = (uint32_t) (desired_sectors / (16ULL * 63ULL));
+    *heads = 16u;
+    *spt   = 63u;
+
+    vhd_geometry->cyl   = (uint16_t) (desired_sectors / (16ULL * 255ULL));
+    vhd_geometry->heads = 16u;
+    vhd_geometry->spt   = 255u;
+}
+
+static void
+adjust_vhd_geometry_for_86box(const MVHDGeom *vhd_geometry, uint32_t *cyl, uint32_t *heads, uint32_t *spt)
+{
+    if (vhd_geometry->spt <= 63u) {
+        *cyl   = vhd_geometry->cyl;
+        *heads = vhd_geometry->heads;
+        *spt   = vhd_geometry->spt;
+        return;
+    }
+
+    uint64_t desired_sectors = (uint64_t) vhd_geometry->cyl * vhd_geometry->heads * vhd_geometry->spt;
+    if (desired_sectors > 267321600ULL)
+        desired_sectors = 267321600ULL;
+
+    uint64_t remainder = desired_sectors % 85680ULL;
+    if (remainder > 0)
+        desired_sectors -= remainder;
+
+    *cyl   = (uint32_t) (desired_sectors / (16ULL * 63ULL));
+    *heads = 16u;
+    *spt   = 63u;
+}
+
+static void
+calc_raw_chs(uint64_t size, uint32_t *cyl, uint32_t *heads, uint32_t *spt)
+{
+    uint32_t h = 16u;
+    uint32_t s = 63u;
+
+    if (((size % 17ULL) == 0ULL) && (size <= 142606336ULL)) {
+        s = 17u;
+        if (size <= 26738688ULL)
+            h = 4u;
+        else if (((size % 3072ULL) == 0ULL) && (size <= 53477376ULL))
+            h = 6u;
+        else {
+            uint32_t i;
+            for (i = 5u; i < 16u; i++) {
+                if (((size % ((uint64_t) i << 9)) == 0ULL) && (size <= (((uint64_t) i * 17ULL) << 19)))
+                    break;
+                if (i == 5u)
+                    i++;
+            }
+            h = i;
+        }
+    }
+
+    *heads = h;
+    *spt   = s;
+    *cyl   = (uint32_t) (((size >> 9) / h) / s);
+}
+
+static int
+parse_nhd_header(FILE *fp, uint64_t file_size, hdd_image_info_t *info)
+{
+    uint8_t hdr[0x120];
+
+    if (fseeko64(fp, 0, SEEK_SET) != 0)
+        return HDD_IMAGE_ERR_IO;
+    if (fread(hdr, 1, sizeof(hdr), fp) != sizeof(hdr))
+        return HDD_IMAGE_ERR_TRUNCATED;
+    if (memcmp(hdr, NHD_SIGNATURE, NHD_SIGNATURE_LEN) != 0)
+        return HDD_IMAGE_ERR_UNSUPPORTED;
+
+    const uint32_t base        = rd32(hdr + 0x110);
+    const uint32_t cylinders   = rd32(hdr + 0x114);
+    const uint32_t heads       = rd16(hdr + 0x118);
+    const uint32_t spt         = rd16(hdr + 0x11a);
+    const uint32_t sector_size = rd16(hdr + 0x11c);
+
+    if (!hdd_image_header_is_sane(HDD_IMAGE_NHD, base, sector_size, cylinders, heads, spt, file_size))
+        return (file_size < (uint64_t) base + (uint64_t) cylinders * heads * spt * sector_size)
+            ? HDD_IMAGE_ERR_TRUNCATED
+            : HDD_IMAGE_ERR_UNSUPPORTED;
+
+    info->type        = HDD_IMAGE_NHD;
+    info->base        = base;
+    info->sector_size = sector_size;
+    info->cylinders   = cylinders;
+    info->heads       = heads;
+    info->spt         = spt;
+    info->size_bytes  = (uint64_t) cylinders * heads * spt * sector_size;
+    return HDD_IMAGE_OK;
+}
+
+static int
+parse_hdi_header(FILE *fp, uint64_t file_size, hdd_image_info_t *info)
+{
+    uint8_t hdr[0x20];
+
+    if (fseeko64(fp, 0, SEEK_SET) != 0)
+        return HDD_IMAGE_ERR_IO;
+    if (fread(hdr, 1, sizeof(hdr), fp) != sizeof(hdr))
+        return HDD_IMAGE_ERR_TRUNCATED;
+
+    const uint32_t base        = rd32(hdr + 0x08);
+    const uint32_t sector_size = rd32(hdr + 0x10);
+    const uint32_t spt         = rd32(hdr + 0x14);
+    const uint32_t heads       = rd32(hdr + 0x18);
+    const uint32_t cylinders   = rd32(hdr + 0x1c);
+
+    if (!hdd_image_header_is_sane(HDD_IMAGE_HDI, base, sector_size, cylinders, heads, spt, file_size))
+        return (file_size < (uint64_t) base + (uint64_t) cylinders * heads * spt * sector_size)
+            ? HDD_IMAGE_ERR_TRUNCATED
+            : HDD_IMAGE_ERR_UNSUPPORTED;
+
+    info->type        = HDD_IMAGE_HDI;
+    info->base        = base;
+    info->sector_size = sector_size;
+    info->cylinders   = cylinders;
+    info->heads       = heads;
+    info->spt         = spt;
+    info->size_bytes  = (uint64_t) cylinders * heads * spt * sector_size;
+    return HDD_IMAGE_OK;
+}
+
+static int
+parse_hdx_header(FILE *fp, uint64_t file_size, hdd_image_info_t *info)
+{
+    uint8_t hdr[0x28];
+
+    if (fseeko64(fp, 0, SEEK_SET) != 0)
+        return HDD_IMAGE_ERR_IO;
+    if (fread(hdr, 1, sizeof(hdr), fp) != sizeof(hdr))
+        return HDD_IMAGE_ERR_TRUNCATED;
+    if (rd64(hdr) != HDX_SIGNATURE)
+        return HDD_IMAGE_ERR_UNSUPPORTED;
+
+    const uint64_t full_size   = rd64(hdr + 0x08);
+    const uint32_t sector_size = rd32(hdr + 0x10);
+    const uint32_t spt         = rd32(hdr + 0x14);
+    const uint32_t heads       = rd32(hdr + 0x18);
+    const uint32_t cylinders   = rd32(hdr + 0x1c);
+
+    if (sector_size != 512u || !hdd_image_header_is_sane(HDD_IMAGE_HDX, 0x28u, sector_size, cylinders, heads, spt, file_size))
+        return HDD_IMAGE_ERR_UNSUPPORTED;
+
+    info->type        = HDD_IMAGE_HDX;
+    info->base        = 0x28u;
+    info->sector_size = sector_size;
+    info->cylinders   = cylinders;
+    info->heads       = heads;
+    info->spt         = spt;
+    info->size_bytes  = full_size ? full_size : (uint64_t) cylinders * heads * spt * sector_size;
+    return HDD_IMAGE_OK;
+}
+
+int
+hdd_image_probe(const char *path, hdd_image_info_t *info)
+{
+    if (!path || !*path || !info)
+        return HDD_IMAGE_ERR_INVALID_PARAM;
+
+    memset(info, 0, sizeof(*info));
+
+    if (plat_is_block_device(path)) {
+        const int64_t dev_size = plat_get_block_device_size(path);
+        if (dev_size <= 0)
+            return HDD_IMAGE_ERR_OPEN;
+
+        const uint64_t size = (uint64_t) dev_size;
+        info->type            = HDD_IMAGE_RAW;
+        info->is_block_device = 1;
+        info->sector_size     = 512u;
+        info->spt             = 63u;
+        info->heads           = 16u;
+        info->cylinders       = (uint32_t) (((size >> 9) / info->heads) / info->spt);
+        info->size_bytes      = size;
+        return HDD_IMAGE_OK;
+    }
+
+    FILE *fp = plat_fopen(path, "rb");
+    if (!fp)
+        return HDD_IMAGE_ERR_OPEN;
+
+    if (fseeko64(fp, 0, SEEK_END) != 0) {
+        fclose(fp);
+        return HDD_IMAGE_ERR_IO;
+    }
+    const int64_t end = ftello64(fp);
+    if (end < 0) {
+        fclose(fp);
+        return HDD_IMAGE_ERR_IO;
+    }
+    const uint64_t file_size = (uint64_t) end;
+
+    const int maybe_hdi = image_is_hdi(path);
+    const int maybe_nhd = image_is_nhd(path, 0);
+    if (maybe_nhd || maybe_hdi) {
+        /* NHD has an unambiguous signature; some collections rename it .hdi. */
+        int res = parse_nhd_header(fp, file_size, info);
+        if (res == HDD_IMAGE_OK) {
+            fclose(fp);
+            return HDD_IMAGE_OK;
+        }
+        if (maybe_nhd) {
+            fclose(fp);
+            return res;
+        }
+        res = parse_hdi_header(fp, file_size, info);
+        fclose(fp);
+        return res;
+    }
+
+    if (image_is_hdx(path, 1)) {
+        const int res = parse_hdx_header(fp, file_size, info);
+        fclose(fp);
+        return res;
+    }
+
+    if (image_is_vhd(path, 1)) {
+        fclose(fp);
+        int       vhd_error = 0;
+        MVHDMeta *vhd       = mvhd_open(path, false, &vhd_error);
+        if (!vhd)
+            return (vhd_error == MVHD_ERR_TIMESTAMP) ? HDD_IMAGE_ERR_VHD_TIMESTAMP : HDD_IMAGE_ERR_OPEN;
+
+        const MVHDGeom vhd_geom = mvhd_get_geometry(vhd);
+        adjust_vhd_geometry_for_86box(&vhd_geom, &info->cylinders, &info->heads, &info->spt);
+        info->type          = HDD_IMAGE_VHD;
+        info->sector_size   = 512u;
+        info->vhd_blocksize = (vhd->footer.disk_type == MVHD_TYPE_FIXED) ? 0u : (vhd->sparse.block_sz / MVHD_SECTOR_SIZE);
+        info->size_bytes    = (uint64_t) info->cylinders * info->heads * info->spt * 512ULL;
+        mvhd_close(vhd);
+        return HDD_IMAGE_OK;
+    }
+
+    fclose(fp);
+    info->type        = HDD_IMAGE_RAW;
+    info->sector_size = 512u;
+    info->size_bytes  = file_size;
+    calc_raw_chs(file_size, &info->cylinders, &info->heads, &info->spt);
+    return HDD_IMAGE_OK;
+}
+
+int
+hdd_image_fix_vhd_timestamp(const char *path)
+{
+    int       vhd_error = 0;
+    MVHDMeta *vhd;
+
+    if (!path || !*path)
+        return HDD_IMAGE_ERR_INVALID_PARAM;
+
+    vhd = mvhd_open(path, false, &vhd_error);
+    if (!vhd)
+        return HDD_IMAGE_ERR_OPEN;
+
+    const int ts_res = mvhd_diff_update_par_timestamp(vhd, &vhd_error);
+    mvhd_close(vhd);
+    return (ts_res == 0) ? HDD_IMAGE_OK : HDD_IMAGE_ERR_VHD;
+}
+
+typedef struct vhd_progress_ctx_t {
+    hdd_image_progress_cb_t cb;
+    void                   *priv;
+} vhd_progress_ctx_t;
+
+static vhd_progress_ctx_t vhd_progress_ctx;
+
+static void
+vhd_fixed_progress_cb(uint32_t current_sector, uint32_t total_sectors)
+{
+    if (vhd_progress_ctx.cb && total_sectors)
+        vhd_progress_ctx.cb((int) (((uint64_t) current_sector * 100ULL) / total_sectors), vhd_progress_ctx.priv);
+}
+
+int
+hdd_image_create(hdd_image_create_params_t *params)
+{
+    if (!params || !params->path || !*params->path)
+        return HDD_IMAGE_ERR_INVALID_PARAM;
+
+    const uint32_t sector_size = params->sector_size ? params->sector_size : 512u;
+
+    if (params->format >= IMG_FMT_VHD_FIXED && params->format <= IMG_FMT_VHD_DIFF) {
+        if (sector_size != 512u)
+            return HDD_IMAGE_ERR_UNSUPPORTED;
+
+        int                 vhd_error = 0;
+        MVHDMeta           *vhd       = NULL;
+        MVHDGeom            vhd_geom  = { 0 };
+        MVHDCreationOptions options   = { 0 };
+
+        if (params->format != IMG_FMT_VHD_DIFF) {
+            if (!params->cylinders || !params->heads || !params->spt)
+                return HDD_IMAGE_ERR_INVALID_PARAM;
+            const uint64_t size = (uint64_t) params->cylinders * params->heads * params->spt * 512ULL;
+            if (size > HDD_MAX_IMAGE_BYTES)
+                return HDD_IMAGE_ERR_TOO_LARGE;
+
+            adjust_86box_geometry_for_vhd(&params->cylinders, &params->heads, &params->spt, &vhd_geom);
+        }
+
+        switch (params->format) {
+            case IMG_FMT_VHD_FIXED:
+                vhd_progress_ctx.cb   = params->progress_cb;
+                vhd_progress_ctx.priv = params->progress_priv;
+                vhd                   = mvhd_create_fixed(params->path, vhd_geom, &vhd_error,
+                                                          params->progress_cb ? vhd_fixed_progress_cb : NULL);
+                vhd_progress_ctx.cb   = NULL;
+                vhd_progress_ctx.priv = NULL;
+                break;
+
+            case IMG_FMT_VHD_DYNAMIC:
+                options.block_size_in_sectors = params->vhd_blocksize ? params->vhd_blocksize : HDD_VHD_BLOCK_LARGE;
+                options.path                  = (char *) params->path;
+                options.size_in_bytes         = 0;
+                options.geometry              = vhd_geom;
+                options.type                  = MVHD_TYPE_DYNAMIC;
+                vhd                           = mvhd_create_ex(options, &vhd_error);
+                break;
+
+            case IMG_FMT_VHD_DIFF:
+                if (!params->vhd_parent || !params->vhd_parent[0])
+                    return HDD_IMAGE_ERR_INVALID_PARAM;
+                options.block_size_in_sectors = params->vhd_blocksize ? params->vhd_blocksize : HDD_VHD_BLOCK_LARGE;
+                options.path                  = (char *) params->path;
+                options.parent_path           = (char *) params->vhd_parent;
+                options.type                  = MVHD_TYPE_DIFF;
+                vhd                           = mvhd_create_ex(options, &vhd_error);
+                if (vhd) {
+                    const MVHDGeom g = mvhd_get_geometry(vhd);
+                    adjust_vhd_geometry_for_86box(&g, &params->cylinders, &params->heads, &params->spt);
+                }
+                break;
+        }
+
+        if (!vhd)
+            return HDD_IMAGE_ERR_VHD;
+
+        mvhd_close(vhd);
+        return HDD_IMAGE_OK;
+    }
+
+    if (params->format != IMG_FMT_RAW && params->format != IMG_FMT_HDI && params->format != IMG_FMT_HDX && params->format != IMG_FMT_NHD)
+        return HDD_IMAGE_ERR_INVALID_PARAM;
+
+    if ((params->format == IMG_FMT_HDI || params->format == IMG_FMT_NHD)
+            ? (sector_size != 256u && sector_size != 512u)
+            : (sector_size != 512u))
+        return HDD_IMAGE_ERR_UNSUPPORTED;
+
+    if (!params->cylinders || !params->heads || !params->spt)
+        return HDD_IMAGE_ERR_INVALID_PARAM;
+
+    const uint64_t size = (uint64_t) params->cylinders * params->heads * params->spt * sector_size;
+    if (size > HDD_MAX_IMAGE_BYTES)
+        return HDD_IMAGE_ERR_TOO_LARGE;
+    if (params->format == IMG_FMT_HDI && size >= HDI_MAX_IMAGE_BYTES)
+        return HDD_IMAGE_ERR_TOO_LARGE;
+
+    FILE *fp = plat_fopen(params->path, params->exclusive ? "w+bx" : "wb+");
+    if (!fp)
+        return (params->exclusive && errno == EEXIST) ? HDD_IMAGE_ERR_EXISTS : HDD_IMAGE_ERR_OPEN;
+
+    uint32_t base = 0;
+    int      io_ok = 1;
+
+    if (params->format == IMG_FMT_HDI) {
+        uint8_t hdr[0x1000] = { 0 };
+        base                = 0x1000u;
+        wr32(hdr + 0x08, base);
+        wr32(hdr + 0x0c, (uint32_t) size);
+        wr32(hdr + 0x10, sector_size);
+        wr32(hdr + 0x14, params->spt);
+        wr32(hdr + 0x18, params->heads);
+        wr32(hdr + 0x1c, params->cylinders);
+        io_ok = (fwrite(hdr, 1, sizeof(hdr), fp) == sizeof(hdr));
+    } else if (params->format == IMG_FMT_NHD) {
+        uint8_t hdr[0x120] = { 0 };
+        base               = 0x120u;
+        memcpy(hdr, NHD_SIGNATURE, NHD_SIGNATURE_LEN);
+        wr32(hdr + 0x110, base);
+        wr32(hdr + 0x114, params->cylinders);
+        wr16(hdr + 0x118, (uint16_t) params->heads);
+        wr16(hdr + 0x11a, (uint16_t) params->spt);
+        wr16(hdr + 0x11c, (uint16_t) sector_size);
+        io_ok = (fwrite(hdr, 1, sizeof(hdr), fp) == sizeof(hdr));
+    } else if (params->format == IMG_FMT_HDX) {
+        uint8_t hdr[0x28] = { 0 };
+        base              = 0x28u;
+        wr64(hdr + 0x00, HDX_SIGNATURE);
+        wr64(hdr + 0x08, size);
+        wr32(hdr + 0x10, sector_size);
+        wr32(hdr + 0x14, params->spt);
+        wr32(hdr + 0x18, params->heads);
+        wr32(hdr + 0x1c, params->cylinders);
+        io_ok = (fwrite(hdr, 1, sizeof(hdr), fp) == sizeof(hdr));
+    }
+
+    if (io_ok) {
+#ifndef __unix__
+        uint8_t *zero_buf = (uint8_t *) calloc(1, 1048576);
+        if (!zero_buf) {
+            io_ok = 0;
+        } else {
+            const uint64_t mib_blocks = size >> 20;
+            const size_t   rest_bytes = (size_t) (size & 0xfffffULL);
+
+            if (rest_bytes)
+                io_ok = (fwrite(zero_buf, 1, rest_bytes, fp) == rest_bytes);
+
+            for (uint64_t i = 0; io_ok && (i < mib_blocks); i++) {
+                if (fwrite(zero_buf, 1, 1048576, fp) != 1048576) {
+                    io_ok = 0;
+                    break;
+                }
+                if (params->progress_cb)
+                    params->progress_cb((int) ((i * 100ULL) / mib_blocks), params->progress_priv);
+            }
+            free(zero_buf);
+            if (io_ok && params->progress_cb)
+                params->progress_cb(100, params->progress_priv);
+        }
+#else
+        if (ftruncate(fileno(fp), (off_t) (base + size)) != 0)
+            io_ok = 0;
+        else if (params->progress_cb)
+            params->progress_cb(100, params->progress_priv);
+#endif
+    }
+
+    if (fflush(fp) != 0)
+        io_ok = 0;
+    if (fclose(fp) != 0)
+        io_ok = 0;
+
+    return io_ok ? HDD_IMAGE_OK : HDD_IMAGE_ERR_IO;
+}
+
 static int
 prepare_new_hard_disk(uint8_t id, uint64_t full_size)
 {
+    const uint32_t ss = hdd_image_sector_bytes(id);
+
     if (!hdd_images[id].file)
         return -1;
 
     /* Skip file creation/expansion for block devices */
     if (hdd_images[id].is_block_device) {
-        hdd_images[id].last_sector = (uint32_t) (full_size >> 9) - 1;
-        hdd_images[id].loaded = 1;
+        hdd_images[id].last_sector = (uint32_t) (full_size / ss) - 1;
+        hdd_images[id].loaded      = 1;
         return 1;
     }
 
@@ -245,11 +826,35 @@ prepare_new_hard_disk(uint8_t id, uint64_t full_size)
     }
     pclog("OK!\n");
 #endif
-    hdd_images[id].last_sector = (uint32_t) (full_size >> 9) - 1;
+    hdd_images[id].last_sector = (uint32_t) (full_size / ss) - 1;
 
     hdd_images[id].loaded = 1;
 
     return 1;
+}
+
+static int
+sasi_detect_padded_512(FILE *fp, uint32_t base, uint32_t spt, uint32_t sector_size)
+{
+    uint8_t  table[256];
+    int      native_table   = 0;
+    int      physical_table = 0;
+
+    if (sector_size != 512u || spt != 17u)
+        return 0;
+
+    if ((fseeko64(fp, (int64_t) base + 256LL, SEEK_SET) == 0) && (fread(table, 1, sizeof(table), fp) == sizeof(table))) {
+        for (unsigned i = 0; i < 8; i++) {
+            const uint8_t *e = table + i * 32u;
+            native_table |= ((e[0] & 0x80u) && (e[1] & 0x80u)) || ((e[0] & 0x7fu) == 0x21u && (e[1] & 0x7fu) == 0x01u);
+        }
+    }
+    if ((fseeko64(fp, (int64_t) base + 512LL, SEEK_SET) == 0) && (fread(table, 1, sizeof(table), fp) == sizeof(table))) {
+        for (unsigned i = 0; i < 8; i++)
+            physical_table |= (table[i * 32] != 0 || table[i * 32 + 1] != 0);
+    }
+
+    return native_table || !physical_table;
 }
 
 void
@@ -262,13 +867,7 @@ hdd_image_init(void)
 int
 hdd_image_load(int id)
 {
-    uint32_t sector_size = 512;
-    uint32_t zero        = 0;
-    uint64_t signature   = 0xD778A82044445459LL;
-    uint64_t full_size   = 0;
-    uint64_t spt         = 0;
-    uint64_t hpc         = 0;
-    uint64_t tracks      = 0;
+    uint64_t full_size = 0;
     int      ret;
     uint64_t s         = 0;
     char    *fn        = hdd[id].fn;
@@ -290,8 +889,11 @@ hdd_image_load(int id)
         path_normalize(fn);
     }
 
-    hdd_images[id].base = 0;
+    hdd_images[id].base            = 0;
+    hdd_images[id].sector_size     = 512u;
     hdd_images[id].is_block_device = 0;
+    hdd_images[id].read_only       = hdd[id].wp ? 1 : 0;
+    hdd_images[id].sasi_padded     = 0;
 
     if (hdd_images[id].loaded) {
         if (hdd_images[id].file) {
@@ -308,39 +910,38 @@ hdd_image_load(int id)
         int64_t dev_size = plat_get_block_device_size(fn);
         if (dev_size <= 0) {
             hdd_image_log("Block device: Unable to get size\n");
-            /* Don't clear hdd[id].fn - preserve config even if device is unavailable */
             goto fail_raw;
         }
 
         hdd_images[id].file = plat_fopen(fn, hdd[id].wp ? "rb" : "rb+");
         if (hdd_images[id].file == NULL) {
             hdd_image_log("Block device: Unable to open\n");
-            /* Don't clear hdd[id].fn - preserve config even if device is unavailable */
             goto fail_raw;
         }
 
-        hdd_images[id].locked_drives = plat_lock_volumes(hdd_images[id].file);
-
+        hdd_images[id].locked_drives   = plat_lock_volumes(hdd_images[id].file);
         hdd_images[id].is_block_device = 1;
-        hdd_images[id].type = HDD_IMAGE_RAW;
-        hdd_images[id].base = 0;
-        hdd_images[id].pos = 0;
+        hdd_images[id].type            = HDD_IMAGE_RAW;
+        hdd_images[id].base            = 0;
+        hdd_images[id].pos             = 0;
+        hdd_images[id].sector_size     = 512u;
 
-        /* Use provided geometry, or calculate from device size */
         if (hdd[id].spt && hdd[id].hpc && hdd[id].tracks) {
             full_size = ((uint64_t) hdd[id].spt) * ((uint64_t) hdd[id].hpc) * ((uint64_t) hdd[id].tracks) << 9LL;
         } else {
             full_size = (uint64_t) dev_size;
-            /* Calculate geometry from size */
-            hdd_image_calc_chs(&hdd[id].tracks, &hdd[id].hpc, &hdd[id].spt, (uint32_t)(full_size >> 20));
+            hdd_image_calc_chs(&hdd[id].tracks, &hdd[id].hpc, &hdd[id].spt, (uint32_t) (full_size >> 20));
             full_size = ((uint64_t) hdd[id].spt) * ((uint64_t) hdd[id].hpc) * ((uint64_t) hdd[id].tracks) << 9LL;
         }
 
+        hdd_images[id].spt         = hdd[id].spt;
+        hdd_images[id].hpc         = hdd[id].hpc;
+        hdd_images[id].cylinders   = hdd[id].tracks;
         hdd_images[id].last_sector = (uint32_t) (full_size >> 9) - 1;
-        hdd_images[id].loaded = 1;
+        hdd_images[id].loaded      = 1;
 
         hdd_image_log("Block device: %s, size=%llu, C=%u H=%u S=%u\n",
-                      fn, (unsigned long long)full_size, hdd[id].tracks, hdd[id].hpc, hdd[id].spt);
+                      fn, (unsigned long long) full_size, hdd[id].tracks, hdd[id].hpc, hdd[id].spt);
         return 1;
     }
 
@@ -352,232 +953,236 @@ hdd_image_load(int id)
 
     hdd_images[id].pos = 0;
 
-    /* Try to open existing hard disk image */
     if (fn[0] == '.') {
         hdd_image_log("File name starts with .\n");
-        memset(hdd[id].fn, 0, sizeof(hdd[id].fn));
-        goto fail_raw;
+        goto fail_image_path;
     }
-    hdd_images[id].file = plat_fopen(fn, "rb+");
+
+    hdd_images[id].file = plat_fopen(fn, hdd[id].wp ? "rb" : "rb+");
+    if (hdd_images[id].file == NULL && !hdd[id].wp && errno != ENOENT) {
+        hdd_images[id].file = plat_fopen(fn, "rb");
+        if (hdd_images[id].file != NULL)
+            hdd_images[id].read_only = 1;
+    }
+
     if (hdd_images[id].file == NULL) {
-        /* Failed to open existing hard disk image */
         if (errno == ENOENT) {
-            /* Failed because it does not exist,
-               so try to create new file */
             if (hdd[id].wp) {
                 hdd_image_log("A write-protected image must exist\n");
-                memset(hdd[id].fn, 0, sizeof(hdd[id].fn));
-                goto fail_raw;
+                goto fail_image_path;
             }
 
-            hdd_images[id].file = plat_fopen(fn, "wb+");
-            if (hdd_images[id].file == NULL) {
-                hdd_image_log("Unable to open image\n");
-                memset(hdd[id].fn, 0, sizeof(hdd[id].fn));
-                goto fail_raw;
-            } else {
-                if (image_is_hdi(fn)) {
-                    full_size           = ((uint64_t) hdd[id].spt) * ((uint64_t) hdd[id].hpc) * ((uint64_t) hdd[id].tracks) << 9LL;
-                    hdd_images[id].base = 0x1000;
-                    fwrite(&zero, 1, 4, hdd_images[id].file);
-                    fwrite(&zero, 1, 4, hdd_images[id].file);
-                    fwrite(&(hdd_images[id].base), 1, 4, hdd_images[id].file);
-                    fwrite(&full_size, 1, 4, hdd_images[id].file);
-                    fwrite(&sector_size, 1, 4, hdd_images[id].file);
-                    fwrite(&(hdd[id].spt), 1, 4, hdd_images[id].file);
-                    fwrite(&(hdd[id].hpc), 1, 4, hdd_images[id].file);
-                    fwrite(&(hdd[id].tracks), 1, 4, hdd_images[id].file);
-                    for (uint16_t c = 0; c < 0x3f8; c++)
-                        fwrite(&zero, 1, 4, hdd_images[id].file);
-                    hdd_images[id].type = HDD_IMAGE_HDI;
-                } else if (is_hdx[0]) {
-                    full_size           = ((uint64_t) hdd[id].spt) * ((uint64_t) hdd[id].hpc) * ((uint64_t) hdd[id].tracks) << 9LL;
-                    hdd_images[id].base = 0x28;
-                    fwrite(&signature, 1, 8, hdd_images[id].file);
-                    fwrite(&full_size, 1, 8, hdd_images[id].file);
-                    fwrite(&sector_size, 1, 4, hdd_images[id].file);
-                    fwrite(&(hdd[id].spt), 1, 4, hdd_images[id].file);
-                    fwrite(&(hdd[id].hpc), 1, 4, hdd_images[id].file);
-                    fwrite(&(hdd[id].tracks), 1, 4, hdd_images[id].file);
-                    fwrite(&zero, 1, 4, hdd_images[id].file);
-                    fwrite(&zero, 1, 4, hdd_images[id].file);
-                    hdd_images[id].type = HDD_IMAGE_HDX;
-                } else if (is_vhd[0]) {
-                    fclose(hdd_images[id].file);
-                    MVHDGeom geometry = { 0 };
-                    geometry.cyl               = hdd[id].tracks;
-                    geometry.heads             = hdd[id].hpc;
-                    geometry.spt               = hdd[id].spt;
-                    full_size                  = ((uint64_t) hdd[id].spt) * ((uint64_t) hdd[id].hpc) * ((uint64_t) hdd[id].tracks) << 9LL;
-                    hdd_images[id].last_sector = (full_size >> 9LL) - 1;
+            hdd_image_create_params_t params = { 0 };
+            params.path          = fn;
+            params.cylinders     = hdd[id].tracks;
+            params.heads         = hdd[id].hpc;
+            params.spt           = hdd[id].spt;
+            params.vhd_blocksize = hdd[id].vhd_blocksize;
+            params.vhd_parent    = hdd[id].vhd_parent[0] ? hdd[id].vhd_parent : NULL;
 
-                    if (hdd[id].vhd_blocksize || hdd[id].vhd_parent[0]) {
-                        MVHDCreationOptions options = { 0 };
-retry_vhd:
-                        options.block_size_in_sectors = hdd[id].vhd_blocksize;
-                        options.path                  = fn;
-                        options.size_in_bytes         = 0;
-                        options.geometry              = geometry;
-                        if (hdd[id].vhd_parent[0]) {
-                            options.type        = MVHD_TYPE_DIFF;
-                            options.parent_path = hdd[id].vhd_parent;
-                        } else {
-                            options.type        = MVHD_TYPE_DYNAMIC;
-                            options.parent_path = NULL;
-                        }
-
-                        hdd_images[id].vhd = mvhd_create_ex(options, &vhd_error);
-                    } else {
-                        hdd_images[id].vhd = mvhd_create_fixed(fn, geometry, &vhd_error, NULL);
-                    }
-                    if (hdd_images[id].vhd == NULL) {
-                        /* Don't lock out if the parent of a differential VHD doesn't exist. */
-                        if (hdd[id].vhd_parent[0]) {
-                            hdd[id].vhd_parent[0] = '\0';
-                            goto retry_vhd;
-                        }
-                        fatal("hdd_image_load(): VHD: Could not create VHD : %s\n", mvhd_strerr(vhd_error));
-                    }
-                    hdd_images[id].type = HDD_IMAGE_VHD;
-
-                    return 1;
-                } else {
-                    hdd_images[id].type = HDD_IMAGE_RAW;
-                }
-                hdd_images[id].last_sector = 0;
-            }
-
-            s = full_size = ((uint64_t) hdd[id].spt) * ((uint64_t) hdd[id].hpc) * ((uint64_t) hdd[id].tracks) << 9LL;
-
-            ret = prepare_new_hard_disk(id, full_size);
-            if (ret <= 0)
-                goto fail_raw;
-            return ret;
-        } else {
-            /* Failed for another reason */
-            hdd_image_log("Failed for another reason\n");
-fail_raw:
-            hdd_images[id].type        = HDD_IMAGE_RAW;
-            hdd_images[id].last_sector = (uint32_t) (((uint64_t) hdd[id].spt) * ((uint64_t) hdd[id].hpc) * ((uint64_t) hdd[id].tracks)) - 1;
-            return 1;
-        }
-    } else {
-        if (image_is_hdi(fn)) {
-            if (fseeko64(hdd_images[id].file, 0x8, SEEK_SET) == -1)
-                fatal("hdd_image_load(): HDI: Error seeking to offset 0x8\n");
-            if (fread(&(hdd_images[id].base), 1, 4, hdd_images[id].file) != 4)
-                fatal("hdd_image_load(): HDI: Error reading base offset\n");
-            if (fseeko64(hdd_images[id].file, 0xC, SEEK_SET) == -1)
-                fatal("hdd_image_load(): HDI: Error seeking to offest 0xC\n");
-            full_size = 0LL;
-            if (fread(&full_size, 1, 4, hdd_images[id].file) != 4)
-                fatal("hdd_image_load(): HDI: Error reading full size\n");
-            if (fseeko64(hdd_images[id].file, 0x10, SEEK_SET) == -1)
-                fatal("hdd_image_load(): HDI: Error seeking to offset 0x10\n");
-            if (fread(&sector_size, 1, 4, hdd_images[id].file) != 4)
-                fatal("hdd_image_load(): HDI: Error reading sector size\n");
-            if (sector_size != 512) {
-                /* Sector size is not 512 */
-                hdd_image_log("HDI: Sector size is not 512\n");
-                fclose(hdd_images[id].file);
-                hdd_images[id].file = NULL;
-                memset(hdd[id].fn, 0, sizeof(hdd[id].fn));
-                goto fail_raw;
-            }
-            if (fread(&spt, 1, 4, hdd_images[id].file) != 4)
-                fatal("hdd_image_load(): HDI: Error reading sectors per track\n");
-            if (fread(&hpc, 1, 4, hdd_images[id].file) != 4)
-                fatal("hdd_image_load(): HDI: Error reading heads per cylinder\n");
-            if (fread(&tracks, 1, 4, hdd_images[id].file) != 4)
-                fatal("hdd_image_load(): HDI: Error reading number of tracks\n");
-            hdd[id].spt         = spt;
-            hdd[id].hpc         = hpc;
-            hdd[id].tracks      = tracks;
-            hdd_images[id].type = HDD_IMAGE_HDI;
-        } else if (is_hdx[1]) {
-            hdd_images[id].base = 0x28;
-            if (fseeko64(hdd_images[id].file, 8, SEEK_SET) == -1)
-                fatal("hdd_image_load(): HDX: Error seeking to offset 0x8\n");
-            if (fread(&full_size, 1, 8, hdd_images[id].file) != 8)
-                fatal("hdd_image_load(): HDX: Error reading full size\n");
-            if (fseeko64(hdd_images[id].file, 0x10, SEEK_SET) == -1)
-                fatal("hdd_image_load(): HDX: Error seeking to offset 0x10\n");
-            if (fread(&sector_size, 1, 4, hdd_images[id].file) != 4)
-                fatal("hdd_image_load(): HDX: Error reading sector size\n");
-            if (sector_size != 512) {
-                /* Sector size is not 512 */
-                hdd_image_log("HDX: Sector size is not 512\n");
-                fclose(hdd_images[id].file);
-                hdd_images[id].file = NULL;
-                memset(hdd[id].fn, 0, sizeof(hdd[id].fn));
-                goto fail_raw;
-            }
-            if (fread(&spt, 1, 4, hdd_images[id].file) != 4)
-                fatal("hdd_image_load(): HDI: Error reading sectors per track\n");
-            if (fread(&hpc, 1, 4, hdd_images[id].file) != 4)
-                fatal("hdd_image_load(): HDI: Error reading heads per cylinder\n");
-            if (fread(&tracks, 1, 4, hdd_images[id].file) != 4)
-                fatal("hdd_image_load(): HDX: Error reading number of tracks\n");
-            hdd[id].spt         = spt;
-            hdd[id].hpc         = hpc;
-            hdd[id].tracks      = tracks;
-            hdd_images[id].type = HDD_IMAGE_HDX;
-        } else if (is_vhd[1]) {
-            fclose(hdd_images[id].file);
-            hdd_images[id].file = NULL;
-            hdd_images[id].vhd  = mvhd_open(fn, (bool) 0, &vhd_error);
-            if (hdd_images[id].vhd == NULL) {
-                if (vhd_error == MVHD_ERR_FILE)
-                    fatal("hdd_image_load(): VHD: Error opening VHD file '%s': %s\n", fn, strerror(mvhd_errno));
+            if (image_is_hdi(fn)) {
+                params.format      = IMG_FMT_HDI;
+                params.sector_size = (hdd[id].bus_type == HDD_BUS_SASI) ? 256u : 512u;
+            } else if (image_is_nhd(fn, 0)) {
+                params.format      = IMG_FMT_NHD;
+                params.sector_size = (hdd[id].bus_type == HDD_BUS_SASI) ? 256u : 512u;
+            } else if (is_hdx[0]) {
+                params.format      = IMG_FMT_HDX;
+                params.sector_size = 512u;
+            } else if (is_vhd[0]) {
+                if (hdd[id].vhd_parent[0])
+                    params.format = IMG_FMT_VHD_DIFF;
+                else if (hdd[id].vhd_blocksize)
+                    params.format = IMG_FMT_VHD_DYNAMIC;
                 else
-                    fatal("hdd_image_load(): VHD: Error opening VHD file '%s': %s\n", fn, mvhd_strerr(vhd_error));
-            } else if (vhd_error == MVHD_ERR_TIMESTAMP) {
-                pclog("hdd_image_load(): VHD: Parent/child timestamp mismatch for VHD file '%s'\n", fn);
+                    params.format = IMG_FMT_VHD_FIXED;
+                params.sector_size = 512u;
+            } else {
+                params.format      = IMG_FMT_RAW;
+                params.sector_size = 512u;
             }
 
-            hdd[id].tracks        = hdd_images[id].vhd->footer.geom.cyl;
-            hdd[id].hpc           = hdd_images[id].vhd->footer.geom.heads;
-            hdd[id].spt           = hdd_images[id].vhd->footer.geom.spt;
-            hdd[id].vhd_blocksize = (hdd_images[id].vhd->footer.disk_type == MVHD_TYPE_FIXED) ? 0 : (hdd_images[id].vhd->sparse.block_sz / MVHD_SECTOR_SIZE);
-            if (hdd_images[id].vhd->parent && hdd_images[id].vhd->parent->filename[0])
-                strncpy(hdd[id].vhd_parent, hdd_images[id].vhd->parent->filename, sizeof(hdd[id].vhd_parent) - 1);
-            full_size           = ((uint64_t) hdd[id].spt) * ((uint64_t) hdd[id].hpc) * ((uint64_t) hdd[id].tracks) << 9LL;
-            hdd_images[id].type = HDD_IMAGE_VHD;
-            /* If we're here, this means there is a valid VHD footer in the
-               image, which means that by definition, all valid sectors
-               are there. */
-            hdd_images[id].last_sector = (uint32_t) (full_size >> 9) - 1;
-            hdd_images[id].loaded      = 1;
-            return 1;
+            int create_res = hdd_image_create(&params);
+            if (create_res != HDD_IMAGE_OK && is_vhd[0] && hdd[id].vhd_parent[0]) {
+                hdd[id].vhd_parent[0] = '\0';
+                params.format         = IMG_FMT_VHD_DYNAMIC;
+                params.vhd_parent     = NULL;
+                create_res            = hdd_image_create(&params);
+            }
+            if (create_res != HDD_IMAGE_OK) {
+                if (is_vhd[0])
+                    fatal("hdd_image_load(): VHD: Could not create VHD\n");
+                hdd_image_log("Unable to create image (%d)\n", create_res);
+                goto fail_raw;
+            }
+
+            if (is_vhd[0]) {
+                hdd_images[id].vhd = mvhd_open(fn, false, &vhd_error);
+                if (hdd_images[id].vhd == NULL)
+                    fatal("hdd_image_load(): VHD: Could not open created VHD : %s\n", mvhd_strerr(vhd_error));
+                hdd[id].tracks             = hdd_images[id].vhd->footer.geom.cyl;
+                hdd[id].hpc                = hdd_images[id].vhd->footer.geom.heads;
+                hdd[id].spt                = hdd_images[id].vhd->footer.geom.spt;
+                full_size                  = ((uint64_t) hdd[id].spt) * ((uint64_t) hdd[id].hpc) * ((uint64_t) hdd[id].tracks) << 9LL;
+                hdd_images[id].type        = HDD_IMAGE_VHD;
+                hdd_images[id].sector_size = 512u;
+                hdd_images[id].spt         = hdd[id].spt;
+                hdd_images[id].hpc         = hdd[id].hpc;
+                hdd_images[id].cylinders   = hdd[id].tracks;
+                hdd_images[id].last_sector = (uint32_t) (full_size >> 9) - 1;
+                hdd_images[id].loaded      = 1;
+                return 1;
+            }
+
+            hdd_images[id].file = plat_fopen(fn, "rb+");
+            if (hdd_images[id].file == NULL) {
+                hdd_image_log("Unable to reopen created image\n");
+                goto fail_raw;
+            }
         } else {
-            full_size           = ((uint64_t) hdd[id].spt) * ((uint64_t) hdd[id].hpc) * ((uint64_t) hdd[id].tracks) << 9LL;
-            hdd_images[id].type = HDD_IMAGE_RAW;
+            hdd_image_log("Failed for another reason\n");
+            goto fail_raw;
         }
     }
 
     if (fseeko64(hdd_images[id].file, 0, SEEK_END) == -1)
         fatal("hdd_image_load(): Error seeking to the end of file\n");
-    s = ftello64(hdd_images[id].file);
+    s = (uint64_t) ftello64(hdd_images[id].file);
+
+    const int maybe_hdi = image_is_hdi(fn);
+    const int maybe_nhd = image_is_nhd(fn, 0);
+
+    if (maybe_nhd || maybe_hdi) {
+        hdd_image_info_t info = { 0 };
+        int              res  = parse_nhd_header(hdd_images[id].file, s, &info);
+        if (res != HDD_IMAGE_OK && maybe_hdi)
+            res = parse_hdi_header(hdd_images[id].file, s, &info);
+
+        if (res != HDD_IMAGE_OK) {
+            hdd_image_log("HDI/NHD: Invalid header or truncated image\n");
+            fclose(hdd_images[id].file);
+            hdd_images[id].file = NULL;
+            goto fail_image_path;
+        }
+
+        if (hdd[id].bus_type != HDD_BUS_SASI && info.sector_size != 512u) {
+            hdd_image_log("HDI: Sector size is not 512\n");
+            fclose(hdd_images[id].file);
+            hdd_images[id].file = NULL;
+            goto fail_image_path;
+        }
+
+        if (hdd[id].bus_type == HDD_BUS_SASI && info.sector_size != 256u && info.sector_size != 512u) {
+            hdd_image_log("SASI HDI/NHD: Unsupported sector size %u\n", info.sector_size);
+            fclose(hdd_images[id].file);
+            hdd_images[id].file = NULL;
+            goto fail_image_path;
+        }
+
+        hdd_images[id].base        = info.base;
+        hdd_images[id].sector_size = info.sector_size;
+        hdd_images[id].spt         = info.spt;
+        hdd_images[id].hpc         = info.heads;
+        hdd_images[id].cylinders   = info.cylinders;
+        hdd_images[id].type        = info.type;
+        if (hdd[id].bus_type == HDD_BUS_SASI)
+            hdd_images[id].sasi_padded = (uint8_t) sasi_detect_padded_512(hdd_images[id].file, info.base, info.spt, info.sector_size);
+
+        hdd[id].spt    = info.spt;
+        hdd[id].hpc    = info.heads;
+        hdd[id].tracks = info.cylinders;
+        full_size      = info.size_bytes;
+    } else if (is_hdx[1]) {
+        hdd_image_info_t info = { 0 };
+        if (parse_hdx_header(hdd_images[id].file, s, &info) != HDD_IMAGE_OK) {
+            hdd_image_log("HDX: Sector size is not 512 or invalid header\n");
+            fclose(hdd_images[id].file);
+            hdd_images[id].file = NULL;
+            goto fail_image_path;
+        }
+        hdd_images[id].base        = info.base;
+        hdd_images[id].sector_size = info.sector_size;
+        hdd_images[id].spt         = info.spt;
+        hdd_images[id].hpc         = info.heads;
+        hdd_images[id].cylinders   = info.cylinders;
+        hdd_images[id].type        = HDD_IMAGE_HDX;
+        hdd[id].spt                = info.spt;
+        hdd[id].hpc                = info.heads;
+        hdd[id].tracks             = info.cylinders;
+        full_size                  = info.size_bytes;
+    } else if (is_vhd[1]) {
+        fclose(hdd_images[id].file);
+        hdd_images[id].file = NULL;
+        hdd_images[id].vhd  = mvhd_open(fn, (bool) 0, &vhd_error);
+        if (hdd_images[id].vhd == NULL) {
+            if (vhd_error == MVHD_ERR_FILE)
+                fatal("hdd_image_load(): VHD: Error opening VHD file '%s': %s\n", fn, strerror(mvhd_errno));
+            else
+                fatal("hdd_image_load(): VHD: Error opening VHD file '%s': %s\n", fn, mvhd_strerr(vhd_error));
+        } else if (vhd_error == MVHD_ERR_TIMESTAMP) {
+            pclog("hdd_image_load(): VHD: Parent/child timestamp mismatch for VHD file '%s'\n", fn);
+        }
+
+        hdd[id].tracks        = hdd_images[id].vhd->footer.geom.cyl;
+        hdd[id].hpc           = hdd_images[id].vhd->footer.geom.heads;
+        hdd[id].spt           = hdd_images[id].vhd->footer.geom.spt;
+        hdd[id].vhd_blocksize = (hdd_images[id].vhd->footer.disk_type == MVHD_TYPE_FIXED) ? 0 : (hdd_images[id].vhd->sparse.block_sz / MVHD_SECTOR_SIZE);
+        if (hdd_images[id].vhd->parent && hdd_images[id].vhd->parent->filename[0])
+            strncpy(hdd[id].vhd_parent, hdd_images[id].vhd->parent->filename, sizeof(hdd[id].vhd_parent) - 1);
+        full_size                  = ((uint64_t) hdd[id].spt) * ((uint64_t) hdd[id].hpc) * ((uint64_t) hdd[id].tracks) << 9LL;
+        hdd_images[id].type        = HDD_IMAGE_VHD;
+        hdd_images[id].sector_size = 512u;
+        hdd_images[id].spt         = hdd[id].spt;
+        hdd_images[id].hpc         = hdd[id].hpc;
+        hdd_images[id].cylinders   = hdd[id].tracks;
+        hdd_images[id].last_sector = (uint32_t) (full_size >> 9) - 1;
+        hdd_images[id].loaded      = 1;
+        return 1;
+    } else {
+        full_size                  = ((uint64_t) hdd[id].spt) * ((uint64_t) hdd[id].hpc) * ((uint64_t) hdd[id].tracks) << 9LL;
+        hdd_images[id].type        = HDD_IMAGE_RAW;
+        hdd_images[id].sector_size = 512u;
+        hdd_images[id].spt         = hdd[id].spt;
+        hdd_images[id].hpc         = hdd[id].hpc;
+        hdd_images[id].cylinders   = hdd[id].tracks;
+    }
+
     if (s < (full_size + hdd_images[id].base))
         ret = prepare_new_hard_disk(id, full_size);
     else {
-        hdd_images[id].last_sector = (uint32_t) (full_size >> 9) - 1;
+        const uint32_t ss          = hdd_image_sector_bytes((uint8_t) id);
+        hdd_images[id].last_sector = (uint32_t) (full_size / ss) - 1;
         hdd_images[id].loaded      = 1;
         ret                        = 1;
     }
 
     return ret;
+
+fail_image_path:
+    if (hdd[id].bus_type != HDD_BUS_SASI)
+        memset(hdd[id].fn, 0, sizeof(hdd[id].fn));
+
+fail_raw:
+    /* SASI requires accessible backing media. Keep its configured path so
+       settings can still show the attachment and retry it on the next open. */
+    if (hdd[id].bus_type == HDD_BUS_SASI)
+        return 0;
+
+    hdd_images[id].type        = HDD_IMAGE_RAW;
+    hdd_images[id].sector_size = 512u;
+    hdd_images[id].last_sector = (uint32_t) (((uint64_t) hdd[id].spt) * ((uint64_t) hdd[id].hpc) * ((uint64_t) hdd[id].tracks)) - 1;
+    return 1;
 }
 
 int
 hdd_image_seek(uint8_t id, uint32_t sector)
 {
-    off64_t addr = sector;
-    addr         = (uint64_t) sector << 9LL;
+    const uint32_t ss   = hdd_image_sector_bytes(id);
+    const uint64_t addr = (uint64_t) sector * ss;
 
     hdd_images[id].pos = sector;
     if (hdd_images[id].type != HDD_IMAGE_VHD) {
-        if (!hdd_images[id].file || (fseeko64(hdd_images[id].file, addr + hdd_images[id].base, SEEK_SET) == -1)) {
+        if (!hdd_images[id].file || (fseeko64(hdd_images[id].file, (int64_t) (addr + hdd_images[id].base), SEEK_SET) == -1)) {
             hdd_image_log("hdd_image_seek(): Error seeking\n");
             return -1;
         }
@@ -589,8 +1194,9 @@ hdd_image_seek(uint8_t id, uint32_t sector)
 int
 hdd_image_read(uint8_t id, uint32_t sector, uint32_t count, uint8_t *buffer)
 {
-    int    non_transferred_sectors;
-    size_t num_read;
+    int            non_transferred_sectors;
+    size_t         num_read;
+    const uint32_t ss = hdd_image_sector_bytes(id);
 
 #ifndef IS_TEST
     if (HDD_IS_RDISK_SLOT(id))
@@ -601,17 +1207,17 @@ hdd_image_read(uint8_t id, uint32_t sector, uint32_t count, uint8_t *buffer)
         hdd_images[id].vhd->error = 0;
         non_transferred_sectors   = mvhd_read_sectors(hdd_images[id].vhd, sector, count, buffer);
         hdd_images[id].pos        = sector + count - non_transferred_sectors - 1;
-        if (hdd_images[id].vhd->error)
+        if (hdd_images[id].vhd->error || non_transferred_sectors)
             return -1;
     } else {
-        if (!hdd_images[id].file || (fseeko64(hdd_images[id].file, ((uint64_t) (sector) << 9LL) + hdd_images[id].base, SEEK_SET) == -1)) {
+        if (!hdd_images[id].file || (fseeko64(hdd_images[id].file, (int64_t) (((uint64_t) sector * ss) + hdd_images[id].base), SEEK_SET) == -1)) {
             hdd_image_log("Hard disk image %i: Read error during seek\n", id);
             return -1;
         }
 
-        num_read           = fread(buffer, 512, count, hdd_images[id].file);
-        hdd_images[id].pos = sector + num_read;
-        if ((num_read < count) && !feof(hdd_images[id].file))
+        num_read           = fread(buffer, ss, count, hdd_images[id].file);
+        hdd_images[id].pos = sector + (uint32_t) num_read;
+        if (num_read < count)
             return -1;
     }
 
@@ -629,22 +1235,23 @@ hdd_image_get_last_sector(uint8_t id)
     return hdd_images[id].last_sector;
 }
 
-uint32_t
-hdd_sectors(uint8_t id)
+static uint32_t
+hdd_image_transfer_count(uint8_t id, uint32_t sector, uint32_t count)
 {
-    return hdd_image_get_last_sector(id) - 1;
+    /* last_sector is an inclusive LBA.  Use 64 bits so a full 32-bit
+     * address space can be represented without wrapping the capacity. */
+    const uint64_t sectors = (uint64_t) hdd_image_get_last_sector(id) + 1u;
+    if (sector >= sectors)
+        return 0;
+    return (sectors - sector < count) ? (uint32_t) (sectors - sector) : count;
 }
 
 int
 hdd_image_read_ex(uint8_t id, uint32_t sector, uint32_t count, uint8_t *buffer)
 {
-    uint32_t transfer_sectors = count;
-    uint32_t sectors          = hdd_sectors(id);
+    const uint32_t transfer_sectors = hdd_image_transfer_count(id, sector, count);
 
-    if ((sectors - sector) < transfer_sectors)
-        transfer_sectors = sectors - sector;
-
-    if (hdd_image_read(id, sector, transfer_sectors, buffer) < 0)
+    if (transfer_sectors && hdd_image_read(id, sector, transfer_sectors, buffer) < 0)
         return -1;
 
     if (count != transfer_sectors)
@@ -655,30 +1262,33 @@ hdd_image_read_ex(uint8_t id, uint32_t sector, uint32_t count, uint8_t *buffer)
 int
 hdd_image_write(uint8_t id, uint32_t sector, uint32_t count, uint8_t *buffer)
 {
-    int    non_transferred_sectors;
-    size_t num_write;
+    int            non_transferred_sectors;
+    size_t         num_write;
+    const uint32_t ss = hdd_image_sector_bytes(id);
 
 #ifndef IS_TEST
     if (HDD_IS_RDISK_SLOT(id))
         return rdisk_ata_write(id - HDD_NUM, sector, count, buffer);
 #endif
 
+    if (hdd_images[id].read_only || hdd[id].wp)
+        return -1;
+
     if (hdd_images[id].type == HDD_IMAGE_VHD) {
         hdd_images[id].vhd->error = 0;
         non_transferred_sectors   = mvhd_write_sectors(hdd_images[id].vhd, sector, count, buffer);
         hdd_images[id].pos        = sector + count - non_transferred_sectors - 1;
-        if (hdd_images[id].vhd->error)
+        if (hdd_images[id].vhd->error || non_transferred_sectors)
             return -1;
     } else {
-        if (!hdd_images[id].file || (fseeko64(hdd_images[id].file, ((uint64_t) (sector) << 9LL) + hdd_images[id].base, SEEK_SET) == -1)) {
+        if (!hdd_images[id].file || (fseeko64(hdd_images[id].file, (int64_t) (((uint64_t) sector * ss) + hdd_images[id].base), SEEK_SET) == -1)) {
             hdd_image_log("Hard disk image %i: Write error during seek\n", id);
             return -1;
         }
 
-        num_write          = fwrite(buffer, 512, count, hdd_images[id].file);
-        hdd_images[id].pos = sector + num_write;
-        fflush(hdd_images[id].file);
-        if (num_write < count)
+        num_write          = fwrite(buffer, ss, count, hdd_images[id].file);
+        hdd_images[id].pos = sector + (uint32_t) num_write;
+        if (fflush(hdd_images[id].file) != 0 || num_write < count)
             return -1;
     }
 
@@ -688,13 +1298,9 @@ hdd_image_write(uint8_t id, uint32_t sector, uint32_t count, uint8_t *buffer)
 int
 hdd_image_write_ex(uint8_t id, uint32_t sector, uint32_t count, uint8_t *buffer)
 {
-    uint32_t transfer_sectors = count;
-    uint32_t sectors          = hdd_sectors(id);
+    const uint32_t transfer_sectors = hdd_image_transfer_count(id, sector, count);
 
-    if ((sectors - sector) < transfer_sectors)
-        transfer_sectors = sectors - sector;
-
-    if (hdd_image_write(id, sector, transfer_sectors, buffer) < 0)
+    if (transfer_sectors && hdd_image_write(id, sector, transfer_sectors, buffer) < 0)
         return -1;
 
     if (count != transfer_sectors)
@@ -705,35 +1311,38 @@ hdd_image_write_ex(uint8_t id, uint32_t sector, uint32_t count, uint8_t *buffer)
 int
 hdd_image_zero(uint8_t id, uint32_t sector, uint32_t count)
 {
+    const uint32_t ss = hdd_image_sector_bytes(id);
+
 #ifndef IS_TEST
     if (HDD_IS_RDISK_SLOT(id))
         return rdisk_ata_zero(id - HDD_NUM, sector, count);
 #endif
 
+    if (hdd_images[id].read_only || hdd[id].wp)
+        return -1;
+
     if (hdd_images[id].type == HDD_IMAGE_VHD) {
         hdd_images[id].vhd->error   = 0;
         int non_transferred_sectors = mvhd_format_sectors(hdd_images[id].vhd, sector, count);
         hdd_images[id].pos          = sector + count - non_transferred_sectors - 1;
-        if (hdd_images[id].vhd->error)
+        if (hdd_images[id].vhd->error || non_transferred_sectors)
             return -1;
     } else {
-        memset(empty_sector, 0, 512);
+        memset(empty_sector, 0, ss);
 
-        if (!hdd_images[id].file || (fseeko64(hdd_images[id].file, ((uint64_t) (sector) << 9LL) + hdd_images[id].base, SEEK_SET) == -1)) {
+        if (!hdd_images[id].file || (fseeko64(hdd_images[id].file, (int64_t) (((uint64_t) sector * ss) + hdd_images[id].base), SEEK_SET) == -1)) {
             hdd_image_log("Hard disk image %i: Zero error during seek\n", id);
             return -1;
         }
 
         for (uint32_t i = 0; i < count; i++) {
-            if (feof(hdd_images[id].file))
-                break;
-
             hdd_images[id].pos = sector + i;
-            if (!fwrite(empty_sector, 512, 1, hdd_images[id].file))
+            if (!fwrite(empty_sector, ss, 1, hdd_images[id].file))
                 return -1;
         }
 
-        fflush(hdd_images[id].file);
+        if (fflush(hdd_images[id].file) != 0)
+            return -1;
     }
 
     return 0;
@@ -742,13 +1351,10 @@ hdd_image_zero(uint8_t id, uint32_t sector, uint32_t count)
 int
 hdd_image_zero_ex(uint8_t id, uint32_t sector, uint32_t count)
 {
-    uint32_t transfer_sectors = count;
-    uint32_t sectors          = hdd_sectors(id);
+    const uint32_t transfer_sectors = hdd_image_transfer_count(id, sector, count);
 
-    if ((sectors - sector) < transfer_sectors)
-        transfer_sectors = sectors - sector;
-
-    hdd_image_zero(id, sector, transfer_sectors);
+    if (transfer_sectors && hdd_image_zero(id, sector, transfer_sectors) < 0)
+        return -1;
 
     if (count != transfer_sectors)
         return 1;
@@ -765,6 +1371,179 @@ uint8_t
 hdd_image_get_type(uint8_t id)
 {
     return hdd_images[id].type;
+}
+
+uint32_t
+hdd_image_get_sector_size(uint8_t id)
+{
+    return hdd_image_sector_bytes(id);
+}
+
+int
+hdd_image_is_read_only(uint8_t id)
+{
+    return hdd_images[id].read_only ? 1 : 0;
+}
+
+uint32_t
+hdd_image_sasi_blocks(uint8_t id, uint32_t bios_spt)
+{
+    if (!hdd_images[id].loaded || !bios_spt)
+        return 0u;
+
+    const uint32_t ss     = hdd_image_sector_bytes(id);
+    const uint64_t blocks = (uint64_t) hdd_images[id].last_sector + 1u;
+
+    if (ss == 256u)
+        return blocks <= UINT32_MAX ? (uint32_t) blocks : 0u;
+
+    if (ss != 512u)
+        return 0u;
+
+    if (hdd_images[id].sasi_padded) {
+        const uint32_t spt = hdd_images[id].spt;
+        if (!spt || (blocks % spt) != 0u || ((uint64_t) spt * ss) < ((uint64_t) bios_spt * 256u))
+            return 0u;
+        const uint64_t tracks       = blocks / spt;
+        const uint64_t sasi_blocks  = tracks * bios_spt;
+        return sasi_blocks <= UINT32_MAX ? (uint32_t) sasi_blocks : 0u;
+    }
+
+    const uint64_t blocks256 = blocks * 2u;
+    return blocks256 <= UINT32_MAX ? (uint32_t) blocks256 : 0u;
+}
+
+int
+hdd_image_sasi_read(uint8_t id, uint32_t lba, uint32_t count, uint32_t bios_spt, uint8_t *buffer)
+{
+    if (!hdd_images[id].loaded || !count || !buffer)
+        return 0;
+
+    const uint32_t ss = hdd_image_sector_bytes(id);
+    if (ss == 256u) {
+        const uint32_t blocks = hdd_image_sasi_blocks(id, bios_spt);
+        if (!blocks || lba >= blocks || count > blocks - lba)
+            return 0;
+        return hdd_image_read(id, lba, count, buffer) == 0;
+    }
+
+    if (ss != 512u)
+        return 0;
+
+    const uint32_t blocks = hdd_image_sasi_blocks(id, bios_spt);
+    if (!blocks || lba >= blocks || count > blocks - lba)
+        return 0;
+
+    if (hdd_images[id].sasi_padded) {
+        if (!hdd_images[id].file)
+            return 0;
+        while (count) {
+            const uint32_t track = lba / bios_spt;
+            const uint32_t slot  = lba % bios_spt;
+            uint32_t       chunk = bios_spt - slot;
+            if (chunk > count)
+                chunk = count;
+
+            const uint64_t off = (uint64_t) hdd_images[id].base +
+                                 (uint64_t) track * hdd_images[id].spt * 512ULL +
+                                 (uint64_t) slot * 256ULL;
+            if (fseeko64(hdd_images[id].file, (int64_t) off, SEEK_SET) != 0 || fread(buffer, 256u, chunk, hdd_images[id].file) != chunk)
+                return 0;
+
+            lba += chunk;
+            count -= chunk;
+            buffer += (size_t) chunk * 256u;
+        }
+        return 1;
+    }
+
+    uint8_t sec512[512];
+    while (count) {
+        const uint32_t sector = lba >> 1;
+        if (hdd_image_read(id, sector, 1u, sec512) < 0)
+            return 0;
+
+        if ((lba & 1u) == 0u && count >= 2u) {
+            memcpy(buffer, sec512, 512u);
+            lba += 2u;
+            count -= 2u;
+            buffer += 512u;
+        } else {
+            memcpy(buffer, sec512 + ((lba & 1u) * 256u), 256u);
+            lba += 1u;
+            count -= 1u;
+            buffer += 256u;
+        }
+    }
+    return 1;
+}
+
+int
+hdd_image_sasi_write(uint8_t id, uint32_t lba, uint32_t count, uint32_t bios_spt, const uint8_t *buffer)
+{
+    if (!hdd_images[id].loaded || !count || !buffer || hdd_images[id].read_only || hdd[id].wp)
+        return 0;
+
+    const uint32_t ss = hdd_image_sector_bytes(id);
+    if (ss == 256u) {
+        const uint32_t blocks = hdd_image_sasi_blocks(id, bios_spt);
+        if (!blocks || lba >= blocks || count > blocks - lba)
+            return 0;
+        return hdd_image_write(id, lba, count, (uint8_t *) buffer) == 0;
+    }
+
+    if (ss != 512u)
+        return 0;
+
+    const uint32_t blocks = hdd_image_sasi_blocks(id, bios_spt);
+    if (!blocks || lba >= blocks || count > blocks - lba)
+        return 0;
+
+    if (hdd_images[id].sasi_padded) {
+        if (!hdd_images[id].file)
+            return 0;
+        while (count) {
+            const uint32_t track = lba / bios_spt;
+            const uint32_t slot  = lba % bios_spt;
+            uint32_t       chunk = bios_spt - slot;
+            if (chunk > count)
+                chunk = count;
+
+            const uint64_t off = (uint64_t) hdd_images[id].base +
+                                 (uint64_t) track * hdd_images[id].spt * 512ULL +
+                                 (uint64_t) slot * 256ULL;
+            if (fseeko64(hdd_images[id].file, (int64_t) off, SEEK_SET) != 0 || fwrite(buffer, 256u, chunk, hdd_images[id].file) != chunk)
+                return 0;
+
+            lba += chunk;
+            count -= chunk;
+            buffer += (size_t) chunk * 256u;
+        }
+        return fflush(hdd_images[id].file) == 0;
+    }
+
+    uint8_t sec512[512];
+    while (count) {
+        const uint32_t sector = lba >> 1;
+        if ((lba & 1u) == 0u && count >= 2u) {
+            memcpy(sec512, buffer, 512u);
+            if (hdd_image_write(id, sector, 1u, sec512) < 0)
+                return 0;
+            lba += 2u;
+            count -= 2u;
+            buffer += 512u;
+        } else {
+            if (hdd_image_read(id, sector, 1u, sec512) < 0)
+                return 0;
+            memcpy(sec512 + ((lba & 1u) * 256u), buffer, 256u);
+            if (hdd_image_write(id, sector, 1u, sec512) < 0)
+                return 0;
+            lba += 1u;
+            count -= 1u;
+            buffer += 256u;
+        }
+    }
+    return 1;
 }
 
 void

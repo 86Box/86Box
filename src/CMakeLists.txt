@@ -63,7 +63,7 @@ add_executable(86Box
     nvr.c
     nvr_at.c
     nvr_ps2.c
-    machine_status.cpp
+    indicator.c
 )
 
 if(CMAKE_SYSTEM_NAME MATCHES "Linux")
@@ -88,7 +88,9 @@ if(AUTOMATION)
 endif()
 
 if(RELEASE)
-    add_compile_definitions(RELEASE_BUILD)
+    # Explicit Debug configurations retain diagnostics even in a release
+    # packaging checkout.
+    add_compile_definitions("$<$<NOT:$<CONFIG:Debug>>:RELEASE_BUILD>")
 endif()
 
 if(DYNAREC)

@@ -149,8 +149,6 @@ static float cubic_table[CUBIC_RESOLUTION * 4];
 
 /* conversion from current pitch to linear frequency change (in 32.32 fixed point). */
 static int64_t freqtable[65536];
-/* Conversion from initial attenuation to 16 bit unsigned lineal amplitude (currently only a way to update volume target register) */
-static int32_t attentable[256];
 /* Conversion from envelope dbs (once rigth shifted) (0 = 0dBFS, 65535 = -96dbFS and silence ) to 16 bit unsigned lineal amplitude,
  * to convert to current volume. (0 to 65536) */
 static int32_t env_vol_db_to_vol_target[65537];
@@ -822,6 +820,11 @@ static void
 emu8k_voice_sync(emu8k_voice_t *voice, unsigned reg, int high)
 {
     switch (reg) {
+        case EMU8K_VOICE_CVCF:
+            /* Keep the volume slew in sync with writes to the current volume. */
+            if (high)
+                voice->volumeslide.last = voice->cvcf_curr_volume;
+            break;
         case EMU8K_VOICE_PSST:
             voice->loop_start.int_address = voice->psst & EMU8K_MEM_ADDRESS_MASK;
             if (high) {
@@ -855,18 +858,19 @@ emu8k_voice_write(emu8k_voice_t *voice, unsigned reg, uint32_t val)
 static void
 emu8k_voice_set_ip(emu8k_voice_t *voice, uint16_t val)
 {
-    voice->ip              = val;
-    voice->ptrx_pit_target = freqtable[val] >> 18;
+    /* IP feeds the envelope/modulation engine; PTRX is only updated by the
+     * envelope tick when the engine is enabled, or by direct host writes. */
+    voice->ip = val;
 }
 
 static void
 emu8k_voice_set_ifatn(emu8k_voice_t *voice, uint16_t val)
 {
-    voice->ifatn              = val;
-    voice->initial_att        = ((int32_t) voice->ifatn_attenuation << 21) / 0xFF;
-    voice->vtft_vol_target    = attentable[voice->ifatn_attenuation];
-    voice->initial_filter     = ((int32_t) voice->ifatn_init_filter << 21) / 0xFF;
-    voice->vtft_filter_target = voice->ifatn_init_filter == 0xFF ? 0xFFFF : voice->initial_filter >> 5;
+    /* IFATN feeds the envelope engine; VTFT is only updated by the envelope
+     * tick when the engine is enabled, or by direct host writes. */
+    voice->ifatn          = val;
+    voice->initial_att    = ((int32_t) voice->ifatn_attenuation << 21) / 0xFF;
+    voice->initial_filter = ((int32_t) voice->ifatn_init_filter << 21) / 0xFF;
 }
 
 static inline void
@@ -1579,7 +1583,8 @@ emu8k_outw(uint16_t addr, uint16_t val, void *priv)
                             emu8k->hwcf2 = val;
                             return;
                         case 31:
-                            emu8k->hwcf3 = val;
+                            emu8k->hwcf3         = val;
+                            emu8k->hwcf3_written = 1;
                             return;
 
                         default:
@@ -1686,7 +1691,7 @@ emu8k_outw(uint16_t addr, uint16_t val, void *priv)
                         emu8k->voice[emu8k->cur_voice].env_engine_on = DCYSUSV_GENERATOR_ENGINE_ON(val);
 
                         if (emu8k->voice[emu8k->cur_voice].env_engine_on && old_on != emu8k->voice[emu8k->cur_voice].env_engine_on) {
-                            if (emu8k->hwcf3 != 0x04) {
+                            if (!emu8k->hwcf3_written && !DCYSUSV_IS_RELEASE(val) && emu8k->hwcf3 != 0x04) {
                                 /* This is a hack for some programs like Doom or cubic player 1.7 that don't initialize
                                    the hwcfg and init registers (doom does not init the card at all. only tests the cfg registers) */
                                 emu8k->hwcf3 = 0x04;
@@ -2775,12 +2780,12 @@ emu8k_pci_voice_tick(emu8k_voice_t *voice, emu8k_sample_read_t read_sample,
 }
 
 static void /* AWE32Emu: one chunk; emu8k_update() below splits at state dump frames */
-emu8k_update_chunk(emu8k_t *emu8k)
+emu8k_update_chunk(emu8k_t *emu8k, const int target)
 {
-    if (emu8k->pos >= wavetable_pos_global)
+    if (emu8k->pos >= target)
         return;
 
-    const int      num_samples = wavetable_pos_global - emu8k->pos;
+    const int      num_samples = target - emu8k->pos;
     int32_t       *buf;
     emu8k_voice_t *emu_voice;
     int            pos;
@@ -2795,7 +2800,7 @@ emu8k_update_chunk(emu8k_t *emu8k)
         if (emu_voice->env_engine_on || emu_voice->cvcf_curr_volume)
             num_active++;
 
-        for (pos = emu8k->pos; pos < wavetable_pos_global; pos++) {
+        for (pos = emu8k->pos; pos < target; pos++) {
             if (emu_voice->cvcf_curr_volume) {
                 int32_t dat = emu8k_voice_sample(emu_voice, emu8k_ram_sample, emu8k, WT_FREQ);
                 if ((emu8k->hwcf3 & 0x04) && !CCCA_DMA_ACTIVE(emu_voice->ccca))
@@ -2865,7 +2870,7 @@ emu8k_update_chunk(emu8k_t *emu8k)
     /* Update EMU clock. */
     emu8k->wc += num_samples;
 
-    emu8k->pos = wavetable_pos_global;
+    emu8k->pos = target;
 }
 
 /* AWE32Emu: local addition, not upstream. Layered state dump.
@@ -2929,28 +2934,27 @@ emu8k_state_dump_write(emu8k_t *emu8k)
 void
 emu8k_update(emu8k_t *emu8k)
 {
+    const int clk = (emu8k->clock != NULL) ? *emu8k->clock : wavetable_pos_global;
+
     if (!emu8k->state_dump) {
         const int before = emu8k->pos;
-        emu8k_update_chunk(emu8k);
+        emu8k_update_chunk(emu8k, clk);
         if (emu8k->pos > before)
             emu8k->state_frame += (uint64_t) (emu8k->pos - before);
         return;
     }
     /* Split the call at the dump frames. */
-    const int target = wavetable_pos_global;
-    while (emu8k->pos < target) {
+    while (emu8k->pos < clk) {
         const uint64_t to_dump = emu8k->state_step - (emu8k->state_frame % emu8k->state_step);
-        int            end     = target;
-        if ((uint64_t) (target - emu8k->pos) >= to_dump)
+        int            end     = clk;
+        if ((uint64_t) (clk - emu8k->pos) >= to_dump)
             end = emu8k->pos + (int) to_dump;
         const int before     = emu8k->pos;
-        wavetable_pos_global = end;
-        emu8k_update_chunk(emu8k);
+        emu8k_update_chunk(emu8k, end);
         emu8k->state_frame += (uint64_t) (emu8k->pos - before);
         if (emu8k->state_frame % emu8k->state_step == 0)
             emu8k_state_dump_write(emu8k);
     }
-    wavetable_pos_global = target;
 }
 
 void
@@ -3067,15 +3071,6 @@ emu8k_init(emu8k_t *emu8k, uint16_t emu_addr, int onboard_ram)
     /* Shortcut: minimum pitch equals stopped. I don't really know if this is true, but it's better
      * since some programs set the pitch to 0 for unused channels. */
     freqtable[0] = 0;
-
-    /* starting at 65535 because it is used for "volume target" register conversion. */
-    out = 65535.0;
-    for (c = 0; c < 256; c++) {
-        attentable[c] = (int32_t) out;
-        out /= sqrt(1.09018); /*0.375 dB steps*/
-    }
-    /* Shortcut: max attenuation is silent, not -96dB. */
-    attentable[255] = 0;
 
     /* Note: these two tables have "db" inverted: 0 dB is max volume, 65535 "db" (-96.32dBFS) is silence.
      * Important: Using 65535 as max output value because this is intended to be used with the volume target register! */
@@ -3249,7 +3244,8 @@ emu8k_init(emu8k_t *emu8k, uint16_t emu_addr, int onboard_ram)
     emu8k->hwcf1 = 0x59;
     emu8k->hwcf2 = 0x20;
     /* Initial state is muted. 0x04 is unmuted. */
-    emu8k->hwcf3 = 0x00;
+    emu8k->hwcf3         = 0x00;
+    emu8k->hwcf3_written = 0;
 }
 
 void
