@@ -391,6 +391,8 @@ test_raster_page_switch(void)
     pc98_video_t *v           = &d->core;
     upd7220_t    *g           = &v->graph_gdc;
     v->video_ff[7]            = 1;
+    pc98_video_out8(v, 0xaa, 0x10); /* Pen 1: blue. */
+    pc98_video_out8(v, 0xac, 0x20); /* Pen 2: red. */
     g->mode                   = 2;
     g->de                     = 1;
     g->lr                     = 1;
@@ -409,23 +411,23 @@ test_raster_page_switch(void)
     d->raster_phase     = 4;
     d->raster_line      = 24;
     pc98_scan_tick(d); /* First active scanline, after the back porch. */
-    CHECK(b->line[0][0] == makecol(0, 0, 0xaa));
+    CHECK(b->line[0][0] == makecol(0, 0, 0xff));
     v->display_page = 1;
     pc98_scan_tick(d);
     pc98_scan_tick(d);
     pc98_scan_tick(d);
     pc98_scan_tick(d);
-    CHECK(b->line[1][0] == makecol(0xaa, 0, 0));
-    CHECK(b->line[0][0] == makecol(0, 0, 0xaa));
+    CHECK(b->line[1][0] == makecol(0xff, 0, 0));
+    CHECK(b->line[0][0] == makecol(0, 0, 0xff));
     pc98_present_frame(d);
-    CHECK(b->line[0][0] == makecol(0, 0, 0xaa));
+    CHECK(b->line[0][0] == makecol(0, 0, 0xff));
     v->video_ff[7] = 0;
     pc98_render_lines(d, 2, 3);
-    CHECK(b->line[2][0] == 0 && b->line[1][0] == makecol(0xaa, 0, 0));
+    CHECK(b->line[2][0] == 0 && b->line[1][0] == makecol(0xff, 0, 0));
     v->video_ff[7] = 1;
     g->disp        = 1;
     pc98_render_lines(d, 2, 3);
-    CHECK(b->line[2][0] == makecol(0xaa, 0, 0) && b->line[3][0] == 0);
+    CHECK(b->line[2][0] == makecol(0xff, 0, 0) && b->line[3][0] == 0);
     pc98_active = saved;
     free(b->dat);
     free(b);
