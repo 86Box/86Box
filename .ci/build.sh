@@ -652,7 +652,7 @@ then
 	[ "$arch" = "x86_64" -a -e "/opt/intel/bin/port" ] && macports="/opt/intel"
 	export PATH="$macports/bin:$macports/sbin:$macports/libexec/qt5/bin:$PATH"
 
-	# Stay on Qt 5, as MacPorts' Qt 6 needs a much newer macOS than we target.
+	# Stay on Qt 5.
 	cmake_flags_extra="$cmake_flags_extra -D USE_QT6=OFF"
 
 	# Enable MoltenVK.
