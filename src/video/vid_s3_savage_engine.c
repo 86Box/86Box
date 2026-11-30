@@ -69,6 +69,7 @@ s3_savage_engine_log(const char *fmt, ...)
 #define CMD_PAT_TRANSPARENT 0x00000010
 #define CMD_RECT_XP         0x01000000
 #define CMD_RECT_YP         0x02000000
+#define CMD_TEXT_WIDE_HDR   0x04000000 /* text: four-dword glyph header */
 
 #define CMD_CLIP(c) (((c) >> 13) & 3)
 #define CMD_DST(c)  (((c) >> 10) & 7)
@@ -503,7 +504,7 @@ header_len(int op, uint32_t cmd)
             n += 3; /* XY, steps, misc */
             break;
         case OP_TEXT:
-            n += 2;
+            n += (cmd & CMD_TEXT_WIDE_HDR) ? 5 : 2; /* origin, glyph header */
             break;
         default:
             break;
@@ -964,9 +965,12 @@ line_execute(savage_t *dev)
    After the usual BD / clip / color fields come the glyph origin (x in
    bits 15:0, y in bits 31:16) and a glyph header with the bytes
    [x offset (signed), ascent, width, height]. The glyph's top-left pixel is
-   (x + x offset, y - ascent). The bitmap follows MSB first: byte text pads
-   each row to a byte, bit text packs the rows; the whole bitmap is padded
-   to a dword. Layout as emitted by the S3 Windows 9x and NT drivers. */
+   (x + x offset, y - ascent). With command bit 26 set (67h, 6Ch) the glyph
+   header is four dwords instead: x offset, y offset (both signed, the
+   glyph's top-left pixel is origin + offset), width and height. The bitmap
+   follows MSB first: byte text pads each row to a byte, bit text packs the
+   rows; the whole bitmap is padded to a dword. The S3 Windows 9x and 2000
+   drivers send 63h; the Windows NT 4 driver sends both 63h and 67h. */
 static void
 text_execute(savage_t *dev)
 {
@@ -985,12 +989,18 @@ text_execute(savage_t *dev)
     e->cont_ok  = 1;
     e->last_cmd = e->cmd;
     v = e->hdr[i++];
-    g = e->hdr[i++];
-
-    e->dx       = (int16_t) (v & 0xffff) + (int8_t) (g & 0xff);
-    e->dy       = (int16_t) (v >> 16) - (int) ((g >> 8) & 0xff);
-    e->w        = (g >> 16) & 0xff;
-    e->h        = (g >> 24) & 0xff;
+    if (e->cmd & CMD_TEXT_WIDE_HDR) {
+        e->dx = (int16_t) (v & 0xffff) + (int32_t) e->hdr[i];
+        e->dy = (int16_t) (v >> 16) + (int32_t) e->hdr[i + 1];
+        e->w  = e->hdr[i + 2] & 0xfff;
+        e->h  = e->hdr[i + 3] & 0xfff;
+    } else {
+        g     = e->hdr[i];
+        e->dx = (int16_t) (v & 0xffff) + (int8_t) (g & 0xff);
+        e->dy = (int16_t) (v >> 16) - (int) ((g >> 8) & 0xff);
+        e->w  = (g >> 16) & 0xff;
+        e->h  = (g >> 24) & 0xff;
+    }
     e->cur_y    = 0;
     e->row_px   = 0;
     e->row_bits = (e->cmd >> 24) >= 0x68; /* packed rows */
@@ -1121,8 +1131,8 @@ command_word(savage_t *dev, uint32_t val)
         e->cont     = 1;
         e->hdr[0]   = val;
         e->hdr_n    = 1;
-        if (((e->last_cmd >> 24) & 0xf0) == 0x60)
-            e->hdr_need = 2; /* text: glyph origin and glyph header */
+        if (((e->last_cmd >> 24) & 0xf0) == 0x60) /* text: origin, glyph header */
+            e->hdr_need = (e->last_cmd & CMD_TEXT_WIDE_HDR) ? 5 : 2;
         else
             e->hdr_need = (src_is_bd(src) ? 1 : 0) + (pat_has_xy(pat) ? 1 : 0) + 2;
         e->state    = BCI_HEADER;
@@ -1463,12 +1473,15 @@ s3_savage_tiled_addr(savage_t *dev, uint32_t off)
     }
     width_px = ((reg >> 20) & 0x3f) * (128 / bpb);
     base     = (reg & 0x1fff) << 13;
-    /* MM850C bit 15 selects the MS-1 tile mode, whose aperture has a fixed
-       pitch (4 KB at 16 bpp, 8 KB at 32 bpp). Otherwise the aperture pitch is
-       the surface width rounded up to a power of two, at least 2 KB at 16 bpp
-       and 4 KB at 32 bpp (X.Org GetTileAperturePitch2000; S3's Windows 9x
-       driver at 1024x768x16 = 2 KB and 800x600x32 = 4 KB). */
-    if ((dev->advfunc_cntl & 0x8000) || !width_px)
+    /* The aperture has a fixed pitch (4 KB at 16 bpp, 8 KB at 32 bpp) in the
+       MS-1 tile mode (MM850C bit 15) and for surfaces with bit 29 (the
+       "Y range" flag) clear: S3's Windows NT 4 driver programs 81000000h /
+       C2000000h at 1024x768x16 / x32 and writes its rows 4 / 8 KB apart.
+       With bit 29 set the pitch is the surface width rounded up to a power
+       of two, at least 2 KB at 16 bpp and 4 KB at 32 bpp (X.Org
+       GetTileAperturePitch2000; S3's Windows 9x driver at 1024x768x16 = 2 KB
+       and 800x600x32 = 4 KB, the Windows 2000 driver at 1024x768x32 = 4 KB). */
+    if ((dev->advfunc_cntl & 0x8000) || !(reg & 0x20000000) || !width_px)
         pitch = (bpb == 2) ? 0x1000 : 0x2000;
     else {
         pitch = (bpb == 2) ? 0x800 : 0x1000;

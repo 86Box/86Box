@@ -49,11 +49,18 @@
 
 #define ROM_SAVAGE4 "roms/video/s3savage/savage4.rom"
 
-/* Status word idle bits, the union of what the drivers poll for with the
-   FIFO count (bits 20:0) zero: bit 27 (S3 Windows 3.x driver, MM48C00),
-   bits 26/24/23/22 (S3 Windows NT driver), bits 23/21 (X.Org and Linux,
-   MM48C60) and bit 19 (Savage3D-style idle). */
-#define SAVAGE_IDLE_STATUS 0x0de80000
+/* Status word idle values, with the FIFO count (bits 20:0) zero.
+   MM48C00 (STATUS_WORD0): the union of what the drivers poll for: bit 27
+   (S3 Windows 3.x driver), bits 26/24/23/22/21 (S3 Windows NT 4/2000
+   drivers) and bits 23/21 (X.Org and Linux).
+   MM48C60 (ALT_STATUS_WORD0): the same without bit 27, which the S3 Windows
+   2000 driver reads as busy there (DirectDraw GetFlipStatus/GetBltStatus
+   return DDERR_WASSTILLDRAWING while it is set).
+   Bit 19 (the Savage3D idle bit) must stay clear in both: on the Savage4 it
+   is part of the FIFO count, and the Windows 2000 driver hangs at startup
+   waiting for (ALT_STATUS_WORD0 & 05FFFFFFh) == 05E00000h. */
+#define SAVAGE_IDLE_STATUS     0x0de00000
+#define SAVAGE_ALT_IDLE_STATUS 0x05e00000
 
 #ifdef ENABLE_S3_SAVAGE_LOG
 int s3_savage_do_log = ENABLE_S3_SAVAGE_LOG;
@@ -508,18 +515,17 @@ s3_savage_in(uint16_t addr, void *priv)
 /* Timings                                                             */
 /* ------------------------------------------------------------------ */
 
-/* Tiled scanout for the primary stream (MM81C8 bits 31:30 = 10b 16 bpp
-   tiles, 11b 32 bpp tiles): 2 KB tiles of 128 bytes x 16 lines, in the
-   same layout as the graphics engines and the tiled apertures. */
+/* Tiled scanout: 2 KB tiles of 128 bytes x 16 lines, in the same layout as
+   the graphics engines and the tiled apertures. The layout comes from
+   s3_savage_display_tiling(). */
 static void
 s3_savage_render_tiled(svga_t *svga)
 {
-    savage_t *dev    = (savage_t *) svga->priv;
-    int       bpb    = (dev->streams.pri_stride & 0x40000000) ? 4 : 2;
-    uint32_t  stride = dev->streams.pri_stride & 0x1fff;
-    int       tiles  = stride >> 7;
-    int       y      = svga->displine;
-    uint32_t  base   = svga->memaddr_latch << 2;
+    savage_t *dev   = (savage_t *) svga->priv;
+    int       bpb   = dev->disp_tile_bpb;
+    uint32_t  tiles = dev->disp_tile_width;
+    int       y     = svga->displine;
+    uint32_t  base  = svga->memaddr_latch << 2;
     uint32_t *p;
 
     if (((svga->displine + svga->y_add) < 0) || (svga->monitor->target_buffer == NULL) ||
@@ -541,6 +547,58 @@ s3_savage_render_tiled(svga_t *svga)
             uint16_t c = *(uint16_t *) &svga->vram[a & ~1];
 
             p[x] = (svga->bpp == 15) ? video_15to32[c & 0x7fff] : video_16to32[c];
+        }
+    }
+}
+
+/* Whether the primary stream (CR69 bit 7) scans out a tiled surface, and its
+   layout. Two ways to say so:
+   - MM81C8 bits 31:30 = 10b (16 bpp tiles) or 11b (32 bpp tiles), the
+     stride in bits 12:0 (S3's Windows 9x driver; X.Org on the MX);
+   - a tiled surface register (MM48C40-MM48C50: bits 31:30 depth, 25:20
+     width in tiles, 12:0 base in 8 KB units) of the display depth that
+     covers the display start. The Windows 2000 drivers (S3's 5.12.01.8011
+     and the one in Windows 2000) only set tiled surface 0 and leave
+     MM81C0-MM81C8 at zero; the Windows 9x driver sets both, with the same
+     width and depth. */
+static void
+s3_savage_display_tiling(savage_t *dev)
+{
+    svga_t  *svga  = &dev->svga;
+    uint32_t start = (svga->memaddr_latch << 2) & dev->vram_mask;
+    uint32_t best  = 0;
+    int      bpb   = 0;
+
+    dev->disp_tile_bpb   = 0;
+    dev->disp_tile_width = 0;
+
+    if (!(svga->crtc[0x69] & 0x80) || svga->lowres)
+        return;
+
+    if (dev->streams.pri_stride & 0x80000000) {
+        dev->disp_tile_bpb   = (dev->streams.pri_stride & 0x40000000) ? 4 : 2;
+        dev->disp_tile_width = (dev->streams.pri_stride & 0x1fff) >> 7;
+        return;
+    }
+
+    if ((svga->bpp == 15) || (svga->bpp == 16))
+        bpb = 2;
+    else if (svga->bpp == 32)
+        bpb = 4;
+    else
+        return;
+
+    for (int i = 0; i < 5; i++) {
+        uint32_t reg   = dev->tiled_surf[i];
+        uint32_t base  = (reg & 0x1fff) << 13;
+        uint32_t width = (reg >> 20) & 0x3f;
+
+        if (((reg >> 30) != ((bpb == 2) ? 2 : 3)) || !width || (base > start))
+            continue;
+        if (!dev->disp_tile_bpb || (base >= best)) {
+            best                 = base;
+            dev->disp_tile_bpb   = bpb;
+            dev->disp_tile_width = width;
         }
     }
 }
@@ -693,7 +751,8 @@ s3_savage_recalctimings(svga_t *svga)
 
     svga->vram_display_mask = dev->vram_mask;
 
-    if ((svga->crtc[0x69] & 0x80) && (dev->streams.pri_stride & 0x80000000) && !svga->lowres)
+    s3_savage_display_tiling(dev);
+    if (dev->disp_tile_bpb)
         svga->render = s3_savage_render_tiled;
 
     if (svga->bpp > 8 && !svga->lowres)
@@ -930,7 +989,7 @@ s3_savage_mmio_readl_reg(savage_t *dev, uint32_t addr)
             return dev->tiled_surf[(addr - 0x48c40) >> 2];
         case 0x48c60: /* ALT_STATUS_WORD0: idle, FIFO empty */
             s3_savage_engine_sync(dev);
-            return (dev->leg.busy || s3_savage_engine_busy(dev)) ? 0x00000001 : SAVAGE_IDLE_STATUS;
+            return (dev->leg.busy || s3_savage_engine_busy(dev)) ? 0x00000001 : SAVAGE_ALT_IDLE_STATUS;
         case 0x48c64:
             return s3_savage_status_word1(dev);
 
@@ -1034,7 +1093,12 @@ s3_savage_mmio_writel_reg(savage_t *dev, uint32_t addr, uint32_t val)
             dev->bci_ctrl = val;
             break;
         case 0x48c40 ... 0x48c53:
-            dev->tiled_surf[(addr - 0x48c40) >> 2] = val;
+            if (dev->tiled_surf[(addr - 0x48c40) >> 2] != val) {
+                dev->tiled_surf[(addr - 0x48c40) >> 2] = val;
+                /* The display may scan out a tiled surface. */
+                dev->svga.fullchange = changeframecount;
+                svga_recalctimings(&dev->svga);
+            }
             break;
 
         default:

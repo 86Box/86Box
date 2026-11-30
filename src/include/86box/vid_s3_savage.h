@@ -207,6 +207,9 @@ typedef struct savage_t {
     uint32_t tiled_surf[5];
     uint32_t gx_regs[0x400];
 
+    int      disp_tile_bpb;   /* tiled scanout: bytes per pixel (2/4), 0 = linear */
+    uint32_t disp_tile_width; /* tiled scanout: tiles per row */
+
     int      legacy_io;
 
     uint32_t bci_word;
