@@ -47,7 +47,14 @@
 #include <86box/vid_svga_render.h>
 #include <86box/vid_s3_savage.h>
 
-#define ROM_SAVAGE4 "roms/video/s3savage/savage4.rom"
+#define ROM_SAVAGE4           "roms/video/s3savage/savage4.rom"
+#define ROM_STEALTHIII_S540   "roms/video/s3savage/stealthiii.rom"
+
+/* Board variants */
+enum {
+    SAVAGE4_GENERIC = 0,
+    SAVAGE4_STEALTHIII_S540
+};
 
 /* Status word idle values, with the FIFO count (bits 20:0) zero.
    MM48C00 (STATUS_WORD0): the union of what the drivers poll for: bit 27
@@ -1639,6 +1646,9 @@ s3_savage_init(const device_t *info)
 {
     savage_t *dev = (savage_t *) calloc(1, sizeof(savage_t));
 
+    const char *bios_fn;
+    int         variant = device_get_bios_local(info, device_get_config_bios("bios"));
+
     dev->memory_size = device_get_config_int("memory");
     dev->is_agp      = !!(info->flags & DEVICE_AGP);
     dev->id_high     = 0x8a;
@@ -1646,7 +1656,17 @@ s3_savage_init(const device_t *info)
     dev->revision    = 0x02;
     dev->vram_mask   = (dev->memory_size << 20) - 1;
 
-    rom_init(&dev->bios_rom, ROM_SAVAGE4, 0xc0000, 0x10000, 0xffff, 0, MEM_MAPPING_EXTERNAL);
+    switch (variant) {
+        default:
+        case SAVAGE4_GENERIC:
+            bios_fn = ROM_SAVAGE4;
+            break;
+        case SAVAGE4_STEALTHIII_S540:
+            bios_fn = ROM_STEALTHIII_S540;
+            break;
+    }
+
+    rom_init(&dev->bios_rom, bios_fn, 0xc0000, 0x10000, 0xffff, 0, MEM_MAPPING_EXTERNAL);
     mem_mapping_disable(&dev->bios_rom.mapping);
 
     svga_init(info, &dev->svga, dev, dev->memory_size << 20,
@@ -1724,12 +1744,6 @@ s3_savage_close(void *priv)
     free(dev);
 }
 
-static int
-s3_savage4_available(void)
-{
-    return rom_present(ROM_SAVAGE4);
-}
-
 static void
 s3_savage_speed_changed(void *priv)
 {
@@ -1748,6 +1762,37 @@ s3_savage_force_redraw(void *priv)
 
 static const device_config_t s3_savage4_config[] = {
     // clang-format off
+    {
+        .name           = "bios",
+        .description    = "Variant",
+        .type           = CONFIG_BIOS,
+        .default_string = "savage4",
+        .default_int    = 0,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = {
+            {
+                .name          = "Generic",
+                .internal_name = "savage4",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = SAVAGE4_GENERIC,
+                .size          = 65536,
+                .files         = { ROM_SAVAGE4, "" }
+            },
+            {
+                .name          = "Diamond Stealth III S540",
+                .internal_name = "stealthiii_s540",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = SAVAGE4_STEALTHIII_S540,
+                .size          = 65536,
+                .files         = { ROM_STEALTHIII_S540, "" }
+            },
+            { .files_no = 0 }
+        },
+    },
     {
         .name           = "memory",
         .description    = "Memory size",
@@ -1776,7 +1821,7 @@ const device_t s3_savage4_pci_device = {
     .init          = s3_savage_init,
     .close         = s3_savage_close,
     .reset         = s3_savage_reset,
-    .available     = s3_savage4_available,
+    .available     = NULL,
     .speed_changed = s3_savage_speed_changed,
     .force_redraw  = s3_savage_force_redraw,
     .config        = s3_savage4_config
@@ -1790,7 +1835,7 @@ const device_t s3_savage4_agp_device = {
     .init          = s3_savage_init,
     .close         = s3_savage_close,
     .reset         = s3_savage_reset,
-    .available     = s3_savage4_available,
+    .available     = NULL,
     .speed_changed = s3_savage_speed_changed,
     .force_redraw  = s3_savage_force_redraw,
     .config        = s3_savage4_config
