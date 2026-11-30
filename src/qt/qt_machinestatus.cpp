@@ -980,6 +980,7 @@ MachineStatus::refresh(QStatusBar *sbar)
     bool has_esdi = machine_has_flags(machine, MACHINE_ESDI) > 0;
 
     int c_mfm   = hdd_count(HDD_BUS_MFM);
+    int c_sasi  = hdd_count(HDD_BUS_SASI);
     int c_esdi  = hdd_count(HDD_BUS_ESDI);
     int c_xta   = hdd_count(HDD_BUS_XTA);
     int c_ide   = hdd_count(HDD_BUS_IDE);
@@ -1280,6 +1281,23 @@ MachineStatus::refresh(QStatusBar *sbar)
         }
         d->hdds[HDD_BUS_MFM].label->setToolTip(tooltip);
         sbar->addWidget(d->hdds[HDD_BUS_MFM].label.get());
+    }
+    bus_owner_t sasi_owner;
+    if (c_sasi > 0 && hdc_plan(&sasi_owner, HDD_BUS_SASI, machine, hdc_current)) {
+        auto &sasi = d->hdds[HDD_BUS_SASI];
+        sasi.label = std::make_unique<QLabel>();
+        sasi.setActive(false);
+        sasi.setWriteActive(false);
+        sasi.refresh();
+        QString tooltip = tr("Hard disk (%1)").arg("SASI");
+        for (int i = 0; i < HDD_NUM; i++) {
+            if (hdd[i].bus_type == HDD_BUS_SASI && hdd[i].fn[0] != 0) {
+                tooltip.append(QString("\n\nUnit %1: %2")
+                                   .arg(QString::number(hdd[i].sasi_channel), QString::fromUtf8(hdd[i].fn)));
+            }
+        }
+        sasi.label->setToolTip(tooltip);
+        sbar->addWidget(sasi.label.get());
     }
     if ((has_esdi || (hdc_name.left(4) == QStringLiteral("esdi"))) && (c_esdi > 0)) {
         d->hdds[HDD_BUS_ESDI].label = std::make_unique<QLabel>();

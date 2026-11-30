@@ -144,7 +144,6 @@ void *filter_midi_p                                          = NULL;
 
 static const SOUND_CARD sound_cards[] = {
     // clang-format off
-    // TO CONTRIBUTORS: New device additions should be sorted alphabetically.
     { &device_none                  },
     { &device_internal              },
     /* ISA */

@@ -151,6 +151,7 @@ mach64_crtc_write_filter(const mach64_t *mach64, int reg, uint8_t old, uint8_t *
 }
 
 static int mach64_lt_vga_shadowed(const mach64_t *mach64, uint8_t index);
+static double mach64_vga_clock(const mach64_t *mach64);
 
 /* ATIX bits 7:6 carry the index offset, which must match the one GDC 51h
    set (VGA Register Guide 5-4); anything else addresses no register. */
@@ -289,6 +290,10 @@ mach64_out(uint16_t addr, uint8_t val, void *priv)
                 svga->gdcreg[6] = val;
                 if ((svga->gdcreg[6] & 0xc) != (old_val & 0xc))
                     mach64_updatemapping(mach64);
+                /* Graphics/alphanumeric (bit 0) picks the renderer, as in
+                   svga_out(). */
+                if ((svga->gdcreg[6] ^ old_val) & 1)
+                    svga_recalctimings(svga);
                 return;
             }
             break;
@@ -460,6 +465,8 @@ mach64_recalctimings(svga_t *svga)
 {
     mach64_t *mach64 = (mach64_t *) svga->priv;
 
+    svga->adv_flags &= ~FLAG_NO_SHIFT3;
+
     if (((mach64->crtc_gen_cntl >> 24) & 3) == 3) {
         /* CRTC_INTERLACE_EN (CRTC_GEN_CNTL bit 1): the vertical registers
            count the lines of the whole frame, and each field scans half of
@@ -513,9 +520,17 @@ mach64_recalctimings(svga_t *svga)
 
         switch ((mach64->crtc_gen_cntl >> 8) & 7) {
             case BPP_4:
+                /* CRTC_PITCH counts 8 pixels, 4 bytes here: an odd pitch is
+                   a line of a whole number of dwords but not of qwords, so
+                   the start and the pitch are counted in bytes. (The core's
+                   interlaced odd field then starts two lines down, not one:
+                   interlace at 4 bpp is not modelled.) */
                 svga->render = mach64_render_4bpp;
                 svga->hdisp <<= 3;
                 svga->bpp = 4;
+                svga->adv_flags |= FLAG_NO_SHIFT3;
+                svga->rowoffset     = (mach64->crtc_off_pitch >> 22) << 2;
+                svga->memaddr_latch = (mach64->crtc_off_pitch & 0xfffff) * 8;
                 break;
             case BPP_8:
                 if (mach64->type != MACH64_GX)
@@ -593,7 +608,12 @@ mach64_recalctimings(svga_t *svga)
         if (svga->interlace)
             svga->dispend >>= 1;
 
-        if (mach64->type == MACH64_GX) {
+        if (mach64->type != MACH64_GX) {
+            const double freq = mach64_vga_clock(mach64);
+
+            if (freq > 0.0)
+                svga->clock = (cpuclock * (double) (1ULL << 32)) / freq;
+        } else {
             /* The dot clock is one of the clock chip's 16 entries: GENMO bits
                3:2 are select bits 1:0, ATI39 bit 1 select bit 2 and ATI3E bit 4
                select bit 3 (VGA Register Guide 4-2, 5-23, 5-27); ATI38 bit 6
@@ -1030,65 +1050,78 @@ mach64_line_callback(svga_t *svga)
    XTALIN or the PLL through its post divider, and PLL_PRESET (bit 2) holds
    the PLL in reset (VT RRG B-2). DCLK is the feature connector's clock,
    which nothing drives here. A clock of 0 keeps the last timing. */
+static double
+mach64_pll_clock(const mach64_t *mach64, int c, int ext_vpll)
+{
+    /* From the VT-B (the GT-B and the VT3 here), PLL register 0Bh bits 7:4 are
+       VCLK0-3_XDIV: each picks the post dividers 3, 6 and 12 over
+       1, 2, 4 and 8, index 5 being unused. The VT RRG (B-3) has the
+       VT-A's 0Bh, which has no such bits; every driver for the
+       later chips programs them the same way (xf86-video-mach64
+       aticlock.c, atidsp.c; XFree86 3.3.6 mach64init.c; Haiku). */
+    static const uint8_t vtb_post_div[8] = { 1, 2, 4, 8, 3, 0, 6, 12 };
+    int                  idx = (mach64->pll_regs[VCLK_POST_DIV] >> (c * 2)) & 3;
+    double               m   = (double) mach64->pll_regs[PLL_REF_DIV];
+    double               n   = (double) mach64->pll_regs[VCLK0_FB_DIV + c];
+    double               r   = mach64->ragelt ? RAGELT_PLL_REF_HZ : 14318184.0;
+    double               p;
+
+    if (mach64->type >= MACH64_VT) {
+        switch (mach64->pll_regs[PLL_VCLK_CNTL] & 3) {
+            case 0:
+                return (double) cpu_pci_speed;
+            case 1:
+                return 0.0;
+            case 2:
+                return r;
+            default:
+                if (mach64->pll_regs[PLL_VCLK_CNTL] & 4)
+                    return 0.0;
+                break;
+        }
+    }
+
+    if (mach64->type >= MACH64_GTB)
+        idx |= ((mach64->pll_regs[PLL_XCLK_CNTL] >> (4 + c)) & 1) << 2;
+    p = (double) vtb_post_div[idx];
+    /* The Rage XL's extended VPLL (XL/XC RRG 4-83..4-85): with
+       EXT_VPLL_EN (EXT_VPLL_CNTL, PLL 19h, bit 2) every clock of the
+       accelerator CRTC takes the 10-bit reference and 11-bit feedback
+       dividers of 1Ah-1Ch, the feedback not doubled; EXT_VPLL_VGA_EN
+       (bit 3) extends it to the VGA CRTC's clocks (ext_vpll says which
+       the caller wants). The reference source (bits 1:0) is XTALIN here:
+       the other two, PLLMCLK/2 and PLLSCLK/2, are not used by the BIOS. */
+    if (ext_vpll && MACH64_LT_REGS(mach64) && (mach64->pll_regs[0x19] & 0x04)) {
+        m = (double) (mach64->pll_regs[0x1a] | ((mach64->pll_regs[0x1c] & 0x03) << 8));
+        n = (double) (mach64->pll_regs[0x1b] | ((mach64->pll_regs[0x1c] & 0x70) << 4)) / 2.0;
+    }
+    if ((p == 0.0) || (m == 0.0))
+        return 0.0;
+
+    mach64_log("PLLfreq %i = %g  %g m=%02x n=%02x p=%02x\n", c, (2.0 * r * n) / (m * p), p, mach64->pll_regs[PLL_REF_DIV], mach64->pll_regs[VCLK0_FB_DIV + c], mach64->pll_regs[VCLK_POST_DIV]);
+    return (2.0 * r * n) / (m * p);
+}
+
+/* The clock of the VGA CRTC on the CT and later: GENMO (3C2h) bits 3:2
+   select VCLK0-3 of the PLL. The Rage Pro, XL and LT Pro BIOSes program
+   VCLK2 for their 132-column text modes (VBE 10Bh, 10Ch) and extended VGA
+   modes, and select it there. VCLK0 and 1 are left at the VGA's own 25.175
+   and 28.322 MHz. Returns 0 to keep the VGA's clock. */
+static double
+mach64_vga_clock(const mach64_t *mach64)
+{
+    const int idx = (mach64->svga.miscout >> 2) & 3;
+
+    if (idx < 2)
+        return 0.0;
+    return mach64_pll_clock(mach64, idx, !MACH64_LT_REGS(mach64) || (mach64->pll_regs[0x19] & 0x08));
+}
+
 static void
 mach64_pll_recalc(mach64_t *mach64)
 {
-    for (uint8_t c = 0; c < 4; c++) {
-        /* From the VT-B (the GT-B and the VT3 here), PLL register 0Bh bits 7:4 are
-           VCLK0-3_XDIV: each picks the post dividers 3, 6 and 12 over
-           1, 2, 4 and 8, index 5 being unused. The VT RRG (B-3) has the
-           VT-A's 0Bh, which has no such bits; every driver for the
-           later chips programs them the same way (xf86-video-mach64
-           aticlock.c, atidsp.c; XFree86 3.3.6 mach64init.c; Haiku). */
-        static const uint8_t vtb_post_div[8] = { 1, 2, 4, 8, 3, 0, 6, 12 };
-        int                  idx = (mach64->pll_regs[VCLK_POST_DIV] >> (c * 2)) & 3;
-        double               m   = (double) mach64->pll_regs[PLL_REF_DIV];
-        double               n   = (double) mach64->pll_regs[VCLK0_FB_DIV + c];
-        double               r   = mach64->ragelt ? RAGELT_PLL_REF_HZ : 14318184.0;
-        double               p;
-
-        if (mach64->type >= MACH64_VT) {
-            switch (mach64->pll_regs[PLL_VCLK_CNTL] & 3) {
-                case 0:
-                    mach64->pll_freq[c] = (double) cpu_pci_speed;
-                    continue;
-                case 1:
-                    mach64->pll_freq[c] = 0.0;
-                    continue;
-                case 2:
-                    mach64->pll_freq[c] = r;
-                    continue;
-                default:
-                    if (mach64->pll_regs[PLL_VCLK_CNTL] & 4) {
-                        mach64->pll_freq[c] = 0.0;
-                        continue;
-                    }
-                    break;
-            }
-        }
-
-        if (mach64->type >= MACH64_GTB)
-            idx |= ((mach64->pll_regs[PLL_XCLK_CNTL] >> (4 + c)) & 1) << 2;
-        p = (double) vtb_post_div[idx];
-        /* The Rage XL's extended VPLL (XL/XC RRG 4-83..4-85): with
-           EXT_VPLL_EN (EXT_VPLL_CNTL, PLL 19h, bit 2) every clock takes the
-           10-bit reference and 11-bit feedback dividers of 1Ah-1Ch, the
-           feedback not doubled. (EXT_VPLL_VGA_EN, bit 3, would extend it to
-           the VGA modes, whose clocks are the VGA's here.) The reference
-           source (bits 1:0) is XTALIN here: the other two, PLLMCLK/2 and
-           PLLSCLK/2, are not used by the BIOS. */
-        if (MACH64_LT_REGS(mach64) && (mach64->pll_regs[0x19] & 0x04)) {
-            m = (double) (mach64->pll_regs[0x1a] | ((mach64->pll_regs[0x1c] & 0x03) << 8));
-            n = (double) (mach64->pll_regs[0x1b] | ((mach64->pll_regs[0x1c] & 0x70) << 4)) / 2.0;
-        }
-        if ((p == 0.0) || (m == 0.0)) {
-            mach64->pll_freq[c] = 0.0;
-            continue;
-        }
-
-        mach64_log("PLLfreq %i = %g  %g m=%02x n=%02x p=%02x\n", c, (2.0 * r * n) / (m * p), p, mach64->pll_regs[PLL_REF_DIV], mach64->pll_regs[VCLK0_FB_DIV + c], mach64->pll_regs[VCLK_POST_DIV]);
-        mach64->pll_freq[c] = (2.0 * r * n) / (m * p);
-    }
+    for (uint8_t c = 0; c < 4; c++)
+        mach64->pll_freq[c] = mach64_pll_clock(mach64, c, 1);
 }
 
 /* PLL_TEST_CNTL is forced to 00h outside the PLL test mode, GEN_TEST_MODE
@@ -1407,8 +1440,9 @@ mach64_gtb_gp_io_read(mach64_t *mach64, uint32_t addr)
 /*
  * the Rage LT Pro's shadow and second CRTC registers (LT Pro RRG
  * 4-33..4-37, LCD_GEN_CTRL 8-4). With CRTC_RW_SELECT the accelerator CRTC's
- * timing, VLINE, OFF_PITCH and overscan width registers are the second
- * CRTC's; with SHADOW_RW_EN the five timing registers (00h-13h) and the
+ * timing, VLINE, OFF_PITCH, overscan colour and overscan width registers
+ * are the second CRTC's (the BIOS's VBE 4F04h saves and restores both
+ * sets); with SHADOW_RW_EN the five timing registers (00h-13h) and the
  * VGA CRTC's timing registers are the panel's shadow copies. Both are kept
  * as written: the second CRTC and the panel are not displayed (CRT only),
  * and the CRT is timed from the normal registers, as with a CRT and no
@@ -1419,9 +1453,9 @@ mach64_gtb_gp_io_read(mach64_t *mach64, uint32_t addr)
 #define RAGELT_CRTC_RW_SELECT        (1u << 27)
 #define RAGELT_SHADOW_RW_EN          (1u << 31)
 #define RAGELT_PWR_MGT_ON            (1u << 0)
-#define RAGELT_STANDBY_NOW           (1u << 27)
-#define RAGELT_SUSPEND_NOW           (1u << 28)
-#define RAGELT_PWR_MGT_STATUS        (3u << 29)
+#define RAGELT_STANDBY_NOW           (1u << 28)
+#define RAGELT_SUSPEND_NOW           (1u << 29)
+#define RAGELT_PWR_MGT_STATUS        (3u << 30)
 
 static uint32_t *
 mach64_lt_crtc_reg(mach64_t *mach64, uint32_t reg)
@@ -1429,7 +1463,7 @@ mach64_lt_crtc_reg(mach64_t *mach64, uint32_t reg)
     const uint32_t gen = mach64->lcd_regs[RAGELT_LCD_GEN_CTRL];
 
     if (gen & RAGELT_CRTC_RW_SELECT) {
-        if ((reg < 0x18) || ((reg & 0xfc) == 0x44) || ((reg & 0xfc) == 0x48))
+        if ((reg < 0x18) || ((reg & 0xfc) == 0x40) || ((reg & 0xfc) == 0x44) || ((reg & 0xfc) == 0x48))
             return &mach64->lt_crtc2[reg >> 2];
     } else if ((gen & RAGELT_SHADOW_RW_EN) && (reg < 0x14))
         return &mach64->lt_shadow[reg >> 2];
@@ -1456,10 +1490,13 @@ mach64_lt_vga_shadowed(const mach64_t *mach64, uint8_t index)
     }
 }
 
-/* POWER_MANAGEMENT (LCD index 8, RRG 8-16): with PWR_MGT_ON, STANDBY_NOW and
-   SUSPEND_NOW put the chip in standby or suspend at once; PWR_MGT_STATUS
-   (30:29, read only) says which, and the display is off in either. The
-   timers, pins and the keyboard snoop are not emulated. */
+/* POWER_MANAGEMENT (LCD index 8, RRG 8-16), on the Rage LT Pro and the
+   Rage XL: with PWR_MGT_ON, STANDBY_NOW (28) and SUSPEND_NOW (29) put the
+   chip in standby or suspend at once; PWR_MGT_STATUS (31:30, read only)
+   says which (1 standby, 2 suspend), and the display is off in either. The
+   VBE 4F10h code of both BIOSes sets the bits in LCD_DATA's top byte and
+   waits on the status there. The timers, pins and the keyboard snoop are
+   not emulated. */
 static uint32_t
 mach64_lt_pm_status(const mach64_t *mach64)
 {
@@ -1468,9 +1505,9 @@ mach64_lt_pm_status(const mach64_t *mach64)
     if (!(pm & RAGELT_PWR_MGT_ON))
         return 0;
     if (pm & RAGELT_SUSPEND_NOW)
-        return 2u << 29;
+        return 2u << 30;
     if (pm & RAGELT_STANDBY_NOW)
-        return 1u << 29;
+        return 1u << 30;
     return 0;
 }
 
@@ -1479,7 +1516,7 @@ mach64_update_dpms(mach64_t *mach64)
 {
     svga_t *svga = &mach64->svga;
 
-    svga->dpms = !!(mach64->crtc_gen_cntl & 0x0c) || (mach64->ragelt && mach64_lt_pm_status(mach64));
+    svga->dpms = !!(mach64->crtc_gen_cntl & 0x0c) || (MACH64_LT_REGS(mach64) && mach64_lt_pm_status(mach64));
 }
 
 /* The GT-B's own registers in block 0: returns 0 for those of the core. */
@@ -1506,7 +1543,7 @@ mach64_gtb_readb(mach64_t *mach64, uint32_t addr, uint8_t *val)
     {
         uint32_t lcd = mach64->lcd_regs[mach64->gtb_regs[0xa4] & 0x3f];
 
-        if (mach64->ragelt && ((mach64->gtb_regs[0xa4] & 0x3f) == RAGELT_LCD_POWER_MANAGEMENT))
+        if ((mach64->gtb_regs[0xa4] & 0x3f) == RAGELT_LCD_POWER_MANAGEMENT)
             lcd = (lcd & ~RAGELT_PWR_MGT_STATUS) | mach64_lt_pm_status(mach64);
 
         if ((mach64->gtb_regs[0xa4] & 0x3f) == RAGEXL_LCD_LT_GIO) {
@@ -1541,7 +1578,7 @@ mach64_gtb_writeb(mach64_t *mach64, uint32_t addr, uint8_t val)
         WRITE8(addr, mach64->lcd_regs[mach64->gtb_regs[0xa4] & 0x3f], val);
         if ((mach64->gtb_regs[0xa4] & 0x3f) == RAGEXL_LCD_LT_GIO)
             mach64_ragexl_lt_gio_drive(mach64);
-        if (mach64->ragelt && ((mach64->gtb_regs[0xa4] & 0x3f) == RAGELT_LCD_POWER_MANAGEMENT))
+        if ((mach64->gtb_regs[0xa4] & 0x3f) == RAGELT_LCD_POWER_MANAGEMENT)
             mach64_update_dpms(mach64);
     } else if (mach64->ragepro && (((reg & 0xfc) == 0x3c) || ((reg & 0xfc) == 0xbc)))
         mach64_ragepro_i2c_writeb(mach64, reg, val);
@@ -1842,7 +1879,10 @@ mach64_ext_readb(uint32_t addr, void *priv)
                     break;
                 case 0xc7:
                     READ8(addr, mach64->dac_cntl);
-                    if (mach64->type >= MACH64_CT && mach64->type != MACH64_VT3) {
+                    /* DAC_CNTL's GIO pins carry the DDC lines on the CT, VT
+                       and GT; from the GT-B (Rage II to LT Pro) and on the
+                       VT3 they are on GP_IO or LT_GIO instead. */
+                    if ((mach64->type >= MACH64_CT) && (mach64->type != MACH64_GTB) && (mach64->type != MACH64_VT3)) {
                         ret &= 0xf9;
                         if (i2c_gpio_get_scl(mach64->i2c))
                             ret |= 0x04;
@@ -2533,7 +2573,7 @@ mach64_ext_writeb(uint32_t addr, uint8_t val, void *priv)
                         if (mach64->type == MACH64_GX)
                             ati68860_set_ramdac_type(svga->ramdac, !!(mach64->dac_cntl & 0x100));
                     }
-                    if (mach64->type != MACH64_VT3)
+                    if ((mach64->type != MACH64_GTB) && (mach64->type != MACH64_VT3))
                         i2c_gpio_set(mach64->i2c, !(mach64->dac_cntl & 0x20000000) || (mach64->dac_cntl & 0x04000000), !(mach64->dac_cntl & 0x10000000) || (mach64->dac_cntl & 0x02000000));
                     break;
                 case 0xa0 ... 0xa3:
@@ -3118,16 +3158,19 @@ mach64_conv_16to32(svga_t* svga, uint16_t color, uint8_t bpp)
 {
     uint32_t ret = 0x00000000;
 
+    /* Each component goes through its own channel of the palette, as in
+       svga_lookup_lut_ram(): red through the red LUT, blue through the
+       blue (VBE 4F09h loads them apart). */
     if (svga->lut_map) {
         if (bpp == 15) {
-            uint8_t b = getcolr(svga->pallook[(color & 0x1f) << 3]);
+            uint8_t b = getcolb(svga->pallook[(color & 0x1f) << 3]);
             uint8_t g = getcolg(svga->pallook[(color & 0x3e0) >> 2]);
-            uint8_t r = getcolb(svga->pallook[(color & 0x7c00) >> 7]);
+            uint8_t r = getcolr(svga->pallook[(color & 0x7c00) >> 7]);
             ret = (video_15to32[color] & 0xFF000000) | makecol(r, g, b);
         } else {
-            uint8_t b = getcolr(svga->pallook[(color & 0x1f) << 3]);
+            uint8_t b = getcolb(svga->pallook[(color & 0x1f) << 3]);
             uint8_t g = getcolg(svga->pallook[(color & 0x7e0) >> 3]);
-            uint8_t r = getcolb(svga->pallook[(color & 0xf800) >> 8]);
+            uint8_t r = getcolr(svga->pallook[(color & 0xf800) >> 8]);
             ret = (video_16to32[color] & 0xFF000000) | makecol(r, g, b);
         }
     } else
@@ -3908,6 +3951,12 @@ mach64_common_init(const device_t *info)
         mach64->vram_size = 4;
     else
         mach64->vram_size = (mach64->type == MACH64_CT || mach64->type == MACH64_VT || mach64->type == MACH64_VT3) ? 2 : (device_get_config_int("memory"));
+    /* The 113-49801-101 BIOSes are for 8 MB boards: they do not size the
+       memory at POST but write MEM_SIZE 0Bh (8 MB, from 50EEh) whatever is
+       fitted, and their VBE functions take that, so the card has 8 MB with
+       them whatever the memory option says. */
+    if (info->config && !strncmp(device_get_config_bios("bios_ver"), "113_49801_101", 13))
+        mach64->vram_size = 8;
     mach64->vram_mask = (mach64->vram_size << 20) - 1;
     mach64->io_base = 0; /* PCI 40h select: 0 = 2ECh */
 
@@ -4197,8 +4246,18 @@ mach64gtb_init(const device_t *info)
     }
     mach64->dac_cntl                      = 1 << 16;      /*Internal 24-bit DAC*/
     mach64->config_stat0                  = ((original || rage2) ? 4 : 5) | (1 << 4); /* EDO DRAM (4) or SGRAM (5), VGA enabled. */
-    /* GT encodes 2/4 MiB as 2/3; GT-B counts 512 KiB units minus one (2/4/8 MB = 3/7/F). */
-    mach64->mem_cntl                      = original ? (mach64->vram_size == 2 ? 2 : 3) : (mach64->vram_size * 2 - 1);
+    /* GT encodes 2/4 MiB as 2/3. From the GT-B, MEM_SIZE counts 512K steps
+       to 4 MB (0-7), 1 MB steps to 8 MB (8-Bh) and 2 MB steps to 16 MB
+       (C-Fh): 2/4/8/16 MB = 3/7/B/F, as the Rage Pro, XL and LT Pro BIOSes
+       decode it for VBE 4F00h when POST does not size the memory. */
+    if (original)
+        mach64->mem_cntl = (mach64->vram_size == 2) ? 2 : 3;
+    else if (mach64->vram_size <= 4)
+        mach64->mem_cntl = mach64->vram_size * 2 - 1;
+    else if (mach64->vram_size <= 8)
+        mach64->mem_cntl = mach64->vram_size + 3;
+    else
+        mach64->mem_cntl = 11 + ((mach64->vram_size - 8) / 2);
     if (mach64->rage2c)
         mach64->config_stat0 = device_get_bios_local(info, device_get_config_bios("bios_ver")) | (1 << 4);
     if (info->local & MACH64_FLAG_RAGEPRO) {

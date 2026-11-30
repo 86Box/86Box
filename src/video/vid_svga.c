@@ -1407,9 +1407,16 @@ svga_recalctimings(svga_t *svga)
         video_force_resize_set_monitor(1, svga->monitor_index);
 
     svga->force_shifter_bypass = 0;
-    if (!disable_doubling && (svga->hdisp == 320) && (svga->dispend >= 400) && !svga->override && (svga->render != svga_render_8bpp_clone_highres)) {
+    /* A double-scanned low resolution mode (320 pixels on 400 or more lines,
+       or 400 on 600 scanned twice: the 320x200, 320x240 and 400x300 VESA
+       modes of the Mach64 BIOSes) is drawn twice as wide, keeping 4:3. */
+    if (!disable_doubling && !svga->override &&
+        (((svga->hdisp == 320) && (svga->dispend >= 400)) ||
+         ((svga->hdisp == 400) && (svga->dispend >= 600) && ((svga->rowcount == 1) || svga->linedbl)))) {
         svga->hdisp <<= 1;
-        if (svga->render == svga_render_16bpp_highres)
+        if (svga->render == svga_render_8bpp_clone_highres)
+            svga->render = svga_render_8bpp_clone_lowres;
+        else if (svga->render == svga_render_16bpp_highres)
             svga->render = svga_render_16bpp_lowres;
         else if (svga->render == svga_render_15bpp_highres)
             svga->render = svga_render_15bpp_lowres;
@@ -1438,6 +1445,8 @@ svga_recalctimings(svga_t *svga)
             highres = svga_render_4bpp_highres;
         else if (svga->render == svga_render_8bpp_lowres)
             highres = svga_render_8bpp_highres;
+        else if (svga->render == svga_render_8bpp_clone_lowres)
+            highres = svga_render_8bpp_clone_highres;
         else if (svga->render == svga_render_8bpp_tseng_lowres)
             highres = svga_render_8bpp_tseng_highres;
         else if (svga->render == svga_render_15bpp_lowres)

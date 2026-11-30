@@ -71,7 +71,7 @@ typedef struct pc98_video_t {
     uint8_t  font_lr;
     uint8_t  kac;
 
-    uint8_t palette[4]; /* digital palette register readback */
+    uint8_t palette[4]; /* packed digital palette registers A8h through AEh */
     uint8_t palette_index;
     uint8_t analog_palette[16][3]; /* indexed RGB, 4 bits per component */
     uint8_t txt_scroll[6];
@@ -109,6 +109,16 @@ uint8_t  pc98_video_in8(pc98_video_t *v, uint16_t port);
 void     pc98_video_out8(pc98_video_t *v, uint16_t port, uint8_t data);
 uint16_t pc98_video_in16(pc98_video_t *v, uint16_t port);
 void     pc98_video_out16(pc98_video_t *v, uint16_t port, uint16_t data);
+
+static inline uint8_t
+pc98_video_digital_color(const pc98_video_t *v, unsigned pen)
+{
+    /* A8h, AAh, ACh, AEh hold pens 3/7, 1/5, 2/6 and 0/4, respectively.
+     * Pens 0-3 use the upper nibble and pens 4-7 use the lower nibble. */
+    static const uint8_t reg_for_pen[4] = { 3, 1, 2, 0 };
+    const unsigned shift = (pen & 4u) ? 0u : 4u;
+    return (v->palette[reg_for_pen[pen & 3u]] >> shift) & 7u;
+}
 
 /* Planar GVRAM access through GRCG/EGC. word_off is 0..0x3fff. */
 uint16_t pc98_gvram_read16(pc98_video_t *v, unsigned plane, uint16_t word_off, uint16_t mem_mask);

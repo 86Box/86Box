@@ -359,13 +359,20 @@ SettingsMachine::on_comboBoxMachineType_currentIndexChanged(int index)
                those machines cannot take. */
             const QSignalBlocker blocker(ui->comboBoxMachine);
 
-            Models::Batch rows(model);
+            QVector<int> ids;
             for (int i = 0; i < machine_count(); ++i) {
-                if ((machine_get_type(i) == ui->comboBoxMachineType->currentData().toInt()) && machine_available(i)) {
-                    int row = rows.add(machines[i].name, i);
-                    if (i == machine)
-                        selectedMachineRow = row - removeRows;
-                }
+                if ((machine_get_type(i) == ui->comboBoxMachineType->currentData().toInt()) && machine_available(i))
+                    ids.append(i);
+            }
+            std::stable_sort(ids.begin(), ids.end(), [](int a, int b) {
+                return Models::NameLess(machines[a].name, machines[b].name);
+            });
+
+            Models::Batch rows(model);
+            for (const int i : ids) {
+                int row = rows.add(machines[i].name, i);
+                if (i == machine)
+                    selectedMachineRow = row - removeRows;
             }
             rows.commit();
             model->removeRows(0, removeRows);
