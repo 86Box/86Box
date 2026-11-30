@@ -23,7 +23,9 @@ occupies an AGP slot would misrepresent its hardware.
 
 - IIC initialization selects the memory strap from BIOS metadata: EDO = 2,
   SDRAM = 4. The pre-existing 38816 BIOS entry retains its SGRAM strap = 5.
-  `MEM_CNTL` initially matches allocated VRAM: 2/4/8 MiB encode as 3/7/F.
+  `MEM_CNTL` initially matches allocated VRAM: 2/4/8/16 MiB encode as
+  3/7/B/F (GT-B `MEM_SIZE`: 512 KiB steps to 4 MiB, 1 MiB steps to 8 MiB,
+  2 MiB steps to 16 MiB).
 - The IIC driver waits for 128 free entries in `GUI_STAT`. Before the FIFO
   correction, the real driver stalled with EAX = 48 and ECX = 128 during
   the first Direct3D probe. It now proceeds to rendering. `FIFO_STAT` also
