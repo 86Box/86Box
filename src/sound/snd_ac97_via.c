@@ -636,13 +636,12 @@ ac97_via_remap_modem_codec(void *priv, uint16_t new_io_base, uint8_t enable)
 static void
 ac97_via_update_stereo(ac97_via_t *dev, ac97_via_sgd_t *sgd)
 {
-    /* Codec gain can exceed unity, so scale before narrowing the sample. */
 #ifdef OLD_CODE
-    int64_t l = ((((int64_t) sgd->out_l * sgd->vol_l) >> 15) * dev->master_vol_l) >> 15;
-    int64_t r = ((((int64_t) sgd->out_r * sgd->vol_r) >> 15) * dev->master_vol_r) >> 15;
+    int32_t l = (((sgd->out_l * sgd->vol_l) >> 15) * dev->master_vol_l) >> 15;
+    int32_t r = (((sgd->out_r * sgd->vol_r) >> 15) * dev->master_vol_r) >> 15;
 #else
-    int64_t l = ((((int64_t) sgd->out_l * sgd->vol_l) / 208925) * dev->master_vol_l) >> 15;
-    int64_t r = ((((int64_t) sgd->out_r * sgd->vol_r) / 208925) * dev->master_vol_r) >> 15;
+    int32_t l = (((sgd->out_l * sgd->vol_l) / 208925) * dev->master_vol_l) >> 15;
+    int32_t r = (((sgd->out_r * sgd->vol_r) / 208925) * dev->master_vol_r) >> 15;
 #endif
 
     if (l < -32768)
