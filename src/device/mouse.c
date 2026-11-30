@@ -129,7 +129,6 @@ static mouse_t mouse_devices[] = {
     // clang-format on
 };
 
-    // TO CONTRIBUTORS: New device additions should be sorted alphabetically.
 static mouse_t tablet_devices[] = {
     { &mouse_none_device                },
     { &tablet_internal_device           },

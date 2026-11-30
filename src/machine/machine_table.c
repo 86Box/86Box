@@ -210,7 +210,6 @@ const machine_filter_t machine_chipsets[] = {
 
 const machine_t machines[] = {
     // clang-format off
-    // TO CONTRIBUTORS: New machine additions should be sorted alphabetically.
     /* 8088 Machines */
     {
         .name              = "[8088] IBM PC (1981)",
