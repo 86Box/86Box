@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-11-30 13:47+0000\n"
+"PO-Revision-Date: 2026-11-30 17:42+0000\n"
 "Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
@@ -1485,10 +1485,10 @@ msgid "%1 Device Configuration"
 msgstr "%1 设备配置"
 
 msgid "Advanced"
-msgstr ""
+msgstr "高级"
 
 msgid "Compatibility"
-msgstr ""
+msgstr "兼容性"
 
 msgid "Floppy port switching (SW3-1)"
 msgstr ""
@@ -3346,9 +3346,8 @@ msgstr "弹出 %1(&J)"
 msgid "&Unmute"
 msgstr "解除静音(&U)"
 
-#, fuzzy
 msgid "Exact 80-bit FPU arithmetic (SoftFloat)"
-msgstr "软浮点FPU"
+msgstr "精确80位浮点运算（SoftFloat）"
 
 msgid "[Generic] RAM Disk (max. speed)"
 msgstr "[通用] 内存盘 (最大速度)"
