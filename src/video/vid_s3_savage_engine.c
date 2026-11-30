@@ -1745,7 +1745,10 @@ s3_savage_tiled_addr(savage_t *dev, uint32_t off)
             break;
     }
     width_px = ((reg >> 20) & 0x3f) * (128 / bpb);
-    base     = (reg & 0x1fff) << 13;
+    /* Bits 19:0: surface offset in 32-byte units. The S3 Windows 9x driver
+       points surface 2 at each DirectDraw back buffer in turn before
+       locking it (A0A05500h for a 640x480x16 buffer at AA000h). */
+    base     = (reg & 0xfffff) << 5;
     /* The aperture has a fixed pitch (4 KB at 16 bpp, 8 KB at 32 bpp) in the
        MS-1 tile mode (MM850C bit 15) and for surfaces with bit 29 (the
        "Y range" flag) clear: S3's Windows NT 4 driver programs 81000000h /

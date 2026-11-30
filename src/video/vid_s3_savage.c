@@ -611,7 +611,7 @@ s3_savage_display_tiling(savage_t *dev)
 
     for (int i = 0; i < 5; i++) {
         uint32_t reg   = dev->tiled_surf[i];
-        uint32_t base  = (reg & 0x1fff) << 13;
+        uint32_t base  = (reg & 0xfffff) << 5;
         uint32_t width = (reg >> 20) & 0x3f;
 
         if (((reg >> 30) != ((bpb == 2) ? 2 : 3)) || !width || (base > start))
