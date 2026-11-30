@@ -66,6 +66,7 @@ struct pc98_86box_t {
     uint8_t          vram_write_read;
     uint8_t          in_vsync;
     uint8_t          vrtc_armed;
+    uint8_t          continuous_vrtc;
     uint8_t          raster_phase;
     uint8_t          need_resize;
 #if PC98_LOG_ENABLED
@@ -1095,9 +1096,8 @@ pc98_begin_vsync(pc98_86box_t *d)
     d->in_vsync = 1;
     upd7220_set_retrace(&d->core.text_gdc, 0, 1);
     upd7220_set_retrace(&d->core.graph_gdc, 0, 1);
-    /* CRTV fires once after power-on and then once per reset write at 64h.
-     * EOI alone cannot request another frame interrupt. */
-    if (d->vrtc_armed) {
+    /* By default, CRTV fires once after power-on and once per reset write at 64h. */
+    if (d->vrtc_armed || d->continuous_vrtc) {
         d->vrtc_armed = 0;
         picint(1u << 2);
     }
@@ -1355,6 +1355,7 @@ pc98_init(const device_t *info)
     }
 
     d->model = (pc98_model_t) info->local;
+    d->continuous_vrtc = (d->model == PC98_MODEL_VX) && machine_get_config_int("continuous_vrtc");
     d->ipl   = pc98_ipl_load_for_model(d->model);
     if (d->ipl && d->model == PC98_MODEL_BX4) {
         d->firmware_banks = pc98_bx4_banks_load();

@@ -33,7 +33,11 @@ if(config_start LESS 0 OR config_end LESS config_start)
 endif()
 math(EXPR config_size "${config_end} - ${config_start}")
 string(SUBSTRING "${motherboard}" ${config_start} ${config_size} config_descriptor)
-file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/pc98_config.inc" "${config_descriptor}")
+string(REGEX MATCH "enum \\{[\n \t]+PC98_FLOPPY_DENSITY_AUTO[^}]+\\};" floppy_density "${motherboard}")
+if(NOT floppy_density)
+    message(FATAL_ERROR "Cannot find PC-9801VX floppy density values")
+endif()
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/pc98_config.inc" "${floppy_density}\n${config_descriptor}")
 
 add_executable(pc98_machine_tests
     ../pc98_machine_test.c

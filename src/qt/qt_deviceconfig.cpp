@@ -233,9 +233,18 @@ DeviceConfig::ProcessConfig(void *dc, const void *c, const bool is_dep)
         const int config_type = config->type & CONFIG_TYPE_MASK;
 
         if (config_type == CONFIG_ADVANCED && !is_dep) {
-            advancedPage = new QWidget(this);
-            formLayout   = new QFormLayout(advancedPage);
+            if (!configTabs) {
+                configTabs = new QTabWidget(this);
+                ui->verticalLayout->removeWidget(ui->generalPage);
+                configTabs->addTab(ui->generalPage, tr("General"));
+                ui->verticalLayout->insertWidget(0, configTabs);
+            }
+
+            auto *page = new QWidget(configTabs);
+            formLayout = new QFormLayout(page);
             formLayout->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+            /* A marker can name a separate page using its description. */
+            configTabs->addTab(page, config->description && config->description[0] ? tr(config->description) : tr("Advanced"));
             continue;
         }
 
@@ -623,14 +632,6 @@ DeviceConfig::ConfigureDevice(const _device_ *device, int instance, Settings *se
     const _device_config_ *config = device->config;
 
     dc.ProcessConfig(&device_context, config, false);
-
-    if (dc.advancedPage) {
-        auto *tabs = new QTabWidget(&dc);
-        dc.ui->verticalLayout->removeWidget(dc.ui->generalPage);
-        tabs->addTab(dc.ui->generalPage, tr("General"));
-        tabs->addTab(dc.advancedPage, tr("Advanced"));
-        dc.ui->verticalLayout->insertWidget(0, tabs);
-    }
 
     dc.setFixedSize(dc.minimumSizeHint());
 
