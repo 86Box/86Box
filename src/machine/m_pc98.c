@@ -122,6 +122,12 @@
 
 #define PC98_VX_DSW3_DEFAULT 0x7eu
 
+enum {
+    PC98_FLOPPY_DENSITY_AUTO = 0,
+    PC98_FLOPPY_DENSITY_HD,
+    PC98_FLOPPY_DENSITY_DD
+};
+
 /* 86Box CPU core: 80286 software reset that leaves RAM and devices alone. */
 extern void softresetx86(void);
 
@@ -343,6 +349,7 @@ typedef struct pc98_mb_t {
     uint8_t    fdc_3mode_dev_sel;
     uint8_t    fdc_3mode_144[2];
     uint8_t    dsw3;
+    uint8_t    floppy_startup_density;
     uint8_t    nmi_ff;
     uint8_t    rtc_ctrl;
     pc98_rtc_t rtc;
@@ -2737,10 +2744,14 @@ pc98_mb_reset(void *priv)
     d->motor_1mb = d->motor_640 = d->motor_on = 0;
     d->dmae_640                               = 1;
     pc98_fdc_forget_results(d);
-    /* In automatic mode, the VX firmware uses SW3-2 as its startup
-     * preference. Use 640KB when the configured internal drives are DD-only. */
-    if (d->model == PC98_MODEL_VX && d->fdc && !(d->dsw3 & 1u))
-        d->dsw3 = (d->dsw3 & ~2u) | (pc98_fdc_prefers_1mb(d->fdc) << 1);
+    /* SW3-2 selects the fixed bank or the firmware's startup density.
+     * The automatic preference follows the configured internal drives. */
+    if (d->model == PC98_MODEL_VX && d->fdc) {
+        const int density = d->floppy_startup_density;
+        const int one_mb  = density == PC98_FLOPPY_DENSITY_HD ||
+                            (density != PC98_FLOPPY_DENSITY_DD && pc98_fdc_prefers_1mb(d->fdc));
+        d->dsw3 = (d->dsw3 & ~2u) | (one_mb << 1);
+    }
     d->fdc_mode          = 0;
     d->fdc_3mode_dev_sel = 2;
     d->fdc_3mode_144[0]  = 0;
@@ -2877,13 +2888,20 @@ pc98_mb_init(const device_t *info)
      * local display path.  SW1 bit 0 selects the normal PC-98 24 kHz display. */
     d->dsw1 = 0x01;
     d->dsw2 = 0xe3;
+    if (d->model == PC98_MODEL_VX && machine_get_config_int("gdc_clock_fast"))
+        d->dsw2 &= ~0x80u;
     if (d->video)
         d->video->graph_clock_fast = !(d->dsw2 & 0x80u);
     /* The VX ships with SW3-1 and SW3-2 OFF. BEh D2 reads 0 for automatic
      * switching and D3 reads 1 for the 1MB startup preference. */
     d->dsw3 = PC98_VX_DSW3_DEFAULT;
-    if (d->model == PC98_MODEL_BX4)
+    if (d->model == PC98_MODEL_VX) {
+        if (machine_get_config_int("floppy_fixed_ports"))
+            d->dsw3 |= 1u;
+        d->floppy_startup_density = machine_get_config_int("floppy_startup_density");
+    } else if (d->model == PC98_MODEL_BX4) {
         pc98_sdip_load(d);
+    }
 
     ppi_ctx_sys.mb      = d;
     ppi_ctx_sys.which   = 0;
@@ -2921,10 +2939,37 @@ pc98_mb_init(const device_t *info)
 }
 
 static const device_config_t pc9801vx_config[] = {
+    { .name        = "floppy_fixed_ports",
+      .description = "Floppy port switching (SW3-1)",
+      .type        = CONFIG_SELECTION,
+      .default_int = 0,
+      .selection   = {
+          { .description = "Automatic port exchange", .value = 0 },
+          { .description = "Fixed port range", .value = 1 },
+          { .description = "" } } },
+    { .name        = "floppy_startup_density",
+      .description = "Floppy density preference (SW3-2)",
+      .type        = CONFIG_SELECTION,
+      .default_int = PC98_FLOPPY_DENSITY_AUTO,
+      .selection   = {
+          { .description = "From configured drives", .value = PC98_FLOPPY_DENSITY_AUTO },
+          { .description = "1 MB (2HD)", .value = PC98_FLOPPY_DENSITY_HD },
+          { .description = "640 KB (2DD)", .value = PC98_FLOPPY_DENSITY_DD },
+          { .description = "" } } },
+    { .name        = "",
+      .type        = CONFIG_ADVANCED },
+    { .name        = "gdc_clock_fast",
+      .description = "Graphics GDC clock (SW2-8)",
+      .type        = CONFIG_SELECTION,
+      .default_int = 0,
+      .selection   = {
+          { .description = "2.5 MHz", .value = 0 },
+          { .description = "5 MHz", .value = 1 },
+          { .description = "" } } },
     { .name        = "skip_timer_checks",
-     .description = "Skip BIOS timer checks (CPU upgrades)",
-     .type        = CONFIG_BINARY,
-     .default_int = 0 },
+      .description = "Skip BIOS timer checks (CPU upgrades)",
+      .type        = CONFIG_BINARY,
+      .default_int = 0 },
     { .name = "", .type = CONFIG_END }
 };
 

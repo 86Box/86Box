@@ -612,12 +612,13 @@ test_fixed_port_selection(void)
         pc98_mb_t b;
         fdc_t     f;
         setup(&b, &f);
-        b.dsw3 = 1u | (bank << 1);
+        b.dsw3 |= 1u;
+        b.floppy_startup_density = bank ? PC98_FLOPPY_DENSITY_HD : PC98_FLOPPY_DENSITY_DD;
         pc98_mb_reset(&b);
         fdc_reset(&f);
         fire(&f.timer);
 
-        const unsigned dip = b.dsw3 << 2;
+        const unsigned dip = 4u | (bank << 3);
         CHECK((fdc_in(0xbe, &b) & 0x0f) == dip);
         CHECK(f.dma_ch == (bank ? 2 : 3) && f.irq == (bank ? 11 : 10));
         if (!bank)

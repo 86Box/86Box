@@ -31,6 +31,7 @@ public:
 private:
     Ui::DeviceConfig * ui;
     int                machine_cfg_changed;
+    QWidget           *advancedPage = nullptr;
 
     void               ProcessConfig(void *dc, const void *c, bool is_dep);
     void               GreyOutTakenEisaSlots(class QComboBox *cbox, int instance);
