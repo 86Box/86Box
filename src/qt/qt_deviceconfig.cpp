@@ -33,6 +33,7 @@
 #include <QSettings>
 #include <QSet>
 #include <QStandardItemModel>
+#include <QTabWidget>
 #include <QStringBuilder>
 #include <QCollator>
 
@@ -223,12 +224,29 @@ DeviceConfig::ProcessConfig(void *dc, const void *c, const bool is_dep)
     int           bios           = -1;
     int           p;
     int           q;
+    auto         *formLayout     = ui->formLayout;
 
     if (config == NULL)
         return;
 
-    while (config->type != CONFIG_END) {
+    for (; config->type != CONFIG_END; ++config) {
         const int config_type = config->type & CONFIG_TYPE_MASK;
+
+        if (config_type == CONFIG_ADVANCED && !is_dep) {
+            if (!configTabs) {
+                configTabs = new QTabWidget(this);
+                ui->verticalLayout->removeWidget(ui->generalPage);
+                configTabs->addTab(ui->generalPage, tr("General"));
+                ui->verticalLayout->insertWidget(0, configTabs);
+            }
+
+            auto *page = new QWidget(configTabs);
+            formLayout = new QFormLayout(page);
+            formLayout->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+            /* A marker can name a separate page using its description. */
+            configTabs->addTab(page, config->description && config->description[0] ? tr(config->description) : tr("Advanced"));
+            continue;
+        }
 
         /* Ignore options of the wrong class. */
         if (!!(config->type & CONFIG_DEP) != is_dep)
@@ -272,7 +290,7 @@ DeviceConfig::ProcessConfig(void *dc, const void *c, const bool is_dep)
                     auto *cbox = new QCheckBox();
                     cbox->setObjectName(config->name);
                     cbox->setChecked(value > 0);
-                    this->ui->formLayout->addRow(tr(config->description).append(colon), cbox);
+                    formLayout->addRow(tr(config->description).append(colon), cbox);
                     break;
                 }
 #ifdef USE_RTMIDI
@@ -291,7 +309,7 @@ DeviceConfig::ProcessConfig(void *dc, const void *c, const bool is_dep)
                         if (i == value)
                             currentIndex = i;
                     }
-                    this->ui->formLayout->addRow(tr(config->description).append(colon), cbox);
+                    formLayout->addRow(tr(config->description).append(colon), cbox);
                     cbox->setCurrentIndex(currentIndex);
                     break;
                 }
@@ -310,7 +328,7 @@ DeviceConfig::ProcessConfig(void *dc, const void *c, const bool is_dep)
                         if (i == value)
                             currentIndex = i;
                     }
-                    this->ui->formLayout->addRow(tr(config->description).append(colon), cbox);
+                    formLayout->addRow(tr(config->description).append(colon), cbox);
                     cbox->setCurrentIndex(currentIndex);
                     break;
                 }
@@ -336,7 +354,7 @@ DeviceConfig::ProcessConfig(void *dc, const void *c, const bool is_dep)
 
                         rows++;
                     }
-                    this->ui->formLayout->addRow(tr(config->description).append(colon), cbox);
+                    formLayout->addRow(tr(config->description).append(colon), cbox);
                     cbox->setCurrentIndex(currentIndex);
                     if (rows < 2)
                         cbox->setEnabled(false);
@@ -400,7 +418,7 @@ DeviceConfig::ProcessConfig(void *dc, const void *c, const bool is_dep)
                     bios = currentIndex;
                     cbox->setCurrentIndex(currentIndex);
                     if (rows > 0) {
-                        this->ui->formLayout->addRow(tr(config->description).append(colon), cbox);
+                        formLayout->addRow(tr(config->description).append(colon), cbox);
                         cbox->setEnabled(rows > 1);
                     } else {
                         delete cbox;
@@ -420,7 +438,7 @@ DeviceConfig::ProcessConfig(void *dc, const void *c, const bool is_dep)
                     if (config->spinner.step > 0)
                         spinBox->setSingleStep(config->spinner.step);
                     spinBox->setValue(value);
-                    this->ui->formLayout->addRow(tr(config->description).append(colon), spinBox);
+                    formLayout->addRow(tr(config->description).append(colon), spinBox);
                     break;
                 }
             case CONFIG_FNAME:
@@ -455,7 +473,7 @@ DeviceConfig::ProcessConfig(void *dc, const void *c, const bool is_dep)
                         extensionList[i] = re.match(extensionList[i]).captured(1);
 #endif
                     fileField->setFilter(tr(description.toUtf8().constData()) % util::DlgFilter(extensionList) % tr("All files") % util::DlgFilter({ "*" }, true));
-                    this->ui->formLayout->addRow(tr(config->description).append(colon), fileField);
+                    formLayout->addRow(tr(config->description).append(colon), fileField);
                     break;
                 }
             case CONFIG_STRING:
@@ -466,7 +484,7 @@ DeviceConfig::ProcessConfig(void *dc, const void *c, const bool is_dep)
                     lineEdit->setText(selected);
                     lineEdit->setSizePolicy(QSizePolicy::MinimumExpanding, QSizePolicy::Preferred);
                     lineEdit->setMinimumWidth(150);
-                    this->ui->formLayout->addRow(tr(config->description).append(colon), lineEdit);
+                    formLayout->addRow(tr(config->description).append(colon), lineEdit);
                     break;
                 }
             case CONFIG_STRHEX:
@@ -478,7 +496,7 @@ DeviceConfig::ProcessConfig(void *dc, const void *c, const bool is_dep)
                     lineEdit->setInputMask("HHHH;0");
                     lineEdit->setText(selected.toUpper());
                     lineEdit->setSizePolicy(QSizePolicy::MinimumExpanding, QSizePolicy::Preferred);
-                    this->ui->formLayout->addRow(tr(config->description).append(colon), lineEdit);
+                    formLayout->addRow(tr(config->description).append(colon), lineEdit);
                     break;
                 }
             case CONFIG_SERPORT:
@@ -504,7 +522,7 @@ DeviceConfig::ProcessConfig(void *dc, const void *c, const bool is_dep)
                             currentIndex = row;
                     }
 
-                    this->ui->formLayout->addRow(tr(config->description).append(colon), cbox);
+                    formLayout->addRow(tr(config->description).append(colon), cbox);
                     cbox->setCurrentIndex(currentIndex);
                     break;
                 }
@@ -518,7 +536,7 @@ DeviceConfig::ProcessConfig(void *dc, const void *c, const bool is_dep)
                     lineEdit->setText(selected.toUpper());
                     lineEdit->setInputMask("99999999HHHH;0");
                     lineEdit->setSizePolicy(QSizePolicy::MinimumExpanding, QSizePolicy::Preferred);
-                    this->ui->formLayout->addRow(tr(config->description).append(colon), lineEdit);
+                    formLayout->addRow(tr(config->description).append(colon), lineEdit);
                     break;
                 }
             case CONFIG_MAC:
@@ -561,11 +579,10 @@ DeviceConfig::ProcessConfig(void *dc, const void *c, const bool is_dep)
                     });
                     hboxLayout->addWidget(lineEdit);
                     hboxLayout->addWidget(generateButton);
-                    this->ui->formLayout->addRow(tr(config->description).append(colon), hboxLayout);
+                    formLayout->addRow(tr(config->description).append(colon), hboxLayout);
                     break;
                 }
         }
-        ++config;
     }
 
     if ((cbox_bios != nullptr) && (cfg_bios != nullptr) && (bios != -1) &&
@@ -625,6 +642,10 @@ DeviceConfig::ConfigureDevice(const _device_ *device, int instance, Settings *se
         config = device->config;
         while (config->type != CONFIG_END) {
             const int config_type       = config->type & CONFIG_TYPE_MASK;
+            if (config_type == CONFIG_ADVANCED) {
+                ++config;
+                continue;
+            }
             const int config_major_type = (config_type >> CONFIG_SHIFT) << CONFIG_SHIFT;
 
             int  value    = 0;

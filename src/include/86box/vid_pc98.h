@@ -140,7 +140,7 @@ uint32_t pc98_font_window_offset(const pc98_video_t *v);
  * lane for L/R; 56xx/57xx programmable characters use the A5h LR latch. */
 uint32_t pc98_cg_window_offset(const pc98_video_t *v, uint32_t window_off,
                                int *writable);
-/* Shared by the A4000h window and the A5h/A9h port pair; see vid_pc98.c.
+/* Shared by the A4000h window and the A5h/A9h port pair; see vid_pc98_core.c.
  * `writable` reports whether the selection is the programmable area. */
 uint32_t pc98_cg_offset(const pc98_video_t *v, uint32_t line, uint32_t lr,
                         int *writable);

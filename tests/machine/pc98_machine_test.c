@@ -238,10 +238,15 @@ test_cpu_upgrades(void)
     CHECK(machines[0].device == &pc9801vx_device);
     CHECK(pc9801vx_device.init == NULL);
     const device_config_t *cfg = pc9801vx_device.config;
-    CHECK(cfg && cfg->type == CONFIG_BINARY && cfg->default_int == 0);
-    CHECK(!strcmp(cfg->name, "skip_timer_checks"));
-    CHECK(!strcmp(cfg->description, "Skip BIOS timer checks (CPU upgrades)"));
-    CHECK(cfg[1].type == CONFIG_END);
+    while (cfg->type != CONFIG_END && cfg->type != CONFIG_ADVANCED)
+        cfg++;
+    CHECK(cfg->type == CONFIG_ADVANCED);
+    if (cfg->type == CONFIG_ADVANCED) {
+        CHECK(cfg->description && !strcmp(cfg->description, "Compatibility"));
+        CHECK(cfg[1].type == CONFIG_BINARY && !strcmp(cfg[1].name, "continuous_vrtc") && cfg[1].default_int == 1);
+        CHECK(cfg[2].type == CONFIG_BINARY && !strcmp(cfg[2].name, "skip_timer_checks") && cfg[2].default_int == 0);
+        CHECK(cfg[3].type == CONFIG_ADVANCED && !cfg[3].description);
+    }
     const char *families[] = { "i486sx", "i486dx", "i486dx2", "idx4",
                                "am486sx", "am486dx", "am486dx2", "am486dx4" };
     for (int enabled = 0; enabled <= 1; enabled++) {

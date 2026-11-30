@@ -33,7 +33,11 @@ if(config_start LESS 0 OR config_end LESS config_start)
 endif()
 math(EXPR config_size "${config_end} - ${config_start}")
 string(SUBSTRING "${motherboard}" ${config_start} ${config_size} config_descriptor)
-file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/pc98_config.inc" "${config_descriptor}")
+string(REGEX MATCH "enum \\{[\n \t]+PC98_FLOPPY_DENSITY_AUTO[^}]+\\};" floppy_density "${motherboard}")
+if(NOT floppy_density)
+    message(FATAL_ERROR "Cannot find PC-9801VX floppy density values")
+endif()
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/pc98_config.inc" "${floppy_density}\n${config_descriptor}")
 
 add_executable(pc98_machine_tests
     ../pc98_machine_test.c
@@ -63,7 +67,7 @@ add_executable(pc98_video_mapping_tests ../pc98_video_mapping_test.c
     ../../../src/cpu/pc98_wait.c
     ../../../src/mem/pc98_rom.c
     ../../../src/mem/pc98_bios_patch.c
-    ../../../src/video/vid_pc98.c ../../../src/video/vid_upd7220.c)
+    ../../../src/video/vid_pc98_core.c ../../../src/video/vid_upd7220.c)
 target_include_directories(pc98_video_mapping_tests PRIVATE ../../../src/include)
 target_include_directories(pc98_video_mapping_tests PRIVATE ../../../src/cpu)
 set_property(TARGET pc98_video_mapping_tests PROPERTY INTERPROCEDURAL_OPTIMIZATION TRUE)

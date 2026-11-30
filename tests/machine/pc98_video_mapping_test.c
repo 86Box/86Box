@@ -1,6 +1,6 @@
 /* Initialize the actual video wrapper with synthetic ROMs and inspect the
    registered bus handlers. Host presentation and clocks are passive adapters. */
-#include "../../src/video/vid_pc98_86box.c"
+#include "../../src/video/vid_pc98.c"
 #include <86box/pit.h>
 #include "../../src/pic.c"
 #include "../pc98_pic_stubs.h"
@@ -30,10 +30,13 @@ static unsigned       map_count;
 static int            vx_roms, bx4_roms, font_roms = 1;
 static unsigned       vrtc_raises;
 static int            timer_patch_option;
+static int            continuous_vrtc_option;
 static unsigned       timer_patch_errors;
 int
 machine_get_config_int(char *name)
 {
+    if (!strcmp(name, "continuous_vrtc"))
+        return continuous_vrtc_option;
     return !strcmp(name, "skip_timer_checks") && timer_patch_option;
 }
 int
@@ -388,6 +391,8 @@ test_raster_page_switch(void)
     pc98_video_t *v           = &d->core;
     upd7220_t    *g           = &v->graph_gdc;
     v->video_ff[7]            = 1;
+    pc98_video_out8(v, 0xaa, 0x10); /* Pen 1: blue. */
+    pc98_video_out8(v, 0xac, 0x20); /* Pen 2: red. */
     g->mode                   = 2;
     g->de                     = 1;
     g->lr                     = 1;
@@ -406,23 +411,23 @@ test_raster_page_switch(void)
     d->raster_phase     = 4;
     d->raster_line      = 24;
     pc98_scan_tick(d); /* First active scanline, after the back porch. */
-    CHECK(b->line[0][0] == makecol(0, 0, 0xaa));
+    CHECK(b->line[0][0] == makecol(0, 0, 0xff));
     v->display_page = 1;
     pc98_scan_tick(d);
     pc98_scan_tick(d);
     pc98_scan_tick(d);
     pc98_scan_tick(d);
-    CHECK(b->line[1][0] == makecol(0xaa, 0, 0));
-    CHECK(b->line[0][0] == makecol(0, 0, 0xaa));
+    CHECK(b->line[1][0] == makecol(0xff, 0, 0));
+    CHECK(b->line[0][0] == makecol(0, 0, 0xff));
     pc98_present_frame(d);
-    CHECK(b->line[0][0] == makecol(0, 0, 0xaa));
+    CHECK(b->line[0][0] == makecol(0, 0, 0xff));
     v->video_ff[7] = 0;
     pc98_render_lines(d, 2, 3);
-    CHECK(b->line[2][0] == 0 && b->line[1][0] == makecol(0xaa, 0, 0));
+    CHECK(b->line[2][0] == 0 && b->line[1][0] == makecol(0xff, 0, 0));
     v->video_ff[7] = 1;
     g->disp        = 1;
     pc98_render_lines(d, 2, 3);
-    CHECK(b->line[2][0] == makecol(0xaa, 0, 0) && b->line[3][0] == 0);
+    CHECK(b->line[2][0] == makecol(0xff, 0, 0) && b->line[3][0] == 0);
     pc98_active = saved;
     free(b->dat);
     free(b);
@@ -660,6 +665,28 @@ test_vram_stock_waits_and_upgrades(void)
     TIMER_USEC = saved_usec;
 }
 
+static void
+test_continuous_vrtc(void)
+{
+    map_count = 0;
+    pc98_86box_t *d = pc9801_video_device.init(&pc9801_video_device);
+    CHECK(d != NULL);
+    if (!d)
+        return;
+
+    pc9801_video_device.reset(d);
+    const unsigned initial_vrtc = vrtc_raises;
+    for (unsigned frame = 1; frame <= 3; frame++) {
+        pc98_begin_vsync(d);
+        CHECK(vrtc_raises == initial_vrtc + frame);
+        CHECK(pic.irr & (1u << 2));
+        pic.interrupt = 2;
+        pic_acknowledge(&pic);
+        pic_write(0, 0x20, &pic); /* No write to 64h. */
+    }
+    pc9801_video_device.close(d);
+}
+
 int
 main(void)
 {
@@ -690,8 +717,12 @@ main(void)
     CHECK(map_count == 0);          /* Reject before installing partial firmware maps. */
     bx4_roms = 1;
     CHECK(pc9801bx4_video_device.available());
+    continuous_vrtc_option = 1;
     test_model(&pc9801bx4_video_device, 3, 14);
-    CHECK(timer_patch_errors == 1); /* VX option does not patch BX4 firmware. */
+    CHECK(timer_patch_errors == 1); /* VX overrides do not affect the BX4. */
+    timer_patch_option = 0;
+    test_continuous_vrtc();
+    continuous_vrtc_option = 0;
     test_text_partitions();
     test_raster_page_switch();
     test_gdc_clock_domains();
