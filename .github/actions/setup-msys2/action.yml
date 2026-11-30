@@ -15,9 +15,9 @@ inputs:
     description: MSYS2 environment to set by default (UCRT64, CLANGARM64, ...).
     required: true
 
-  qt6:
+  qt5:
     description: >-
-      Whether to also install the static Qt 6 ("true" or "false"). As that
+      Whether to also install the static Qt 5 ("true" or "false"). As that
       would change the cached packages, the package cache isn't used then.
     default: "false"
 
@@ -38,12 +38,12 @@ runs:
       with:
         release: true
         update: true
-        cache: ${{ inputs.qt6 != 'true' }}
+        cache: ${{ inputs.qt5 != 'true' }}
         msystem: ${{ inputs.msystem }}
         # The static Qt 6's image format plugins need libwebp and libtiff, but
         # its package doesn't install them
         pacboy: >-
-          ${{ inputs.qt6 == 'true' && 'qt6-static:p libwebp:p libtiff:p' || '' }}
+          ${{ inputs.qt5 == 'true' && 'qt5-static:p qt5-tools:p' || '' }}
           ninja:p
           cmake:p
           gcc:p
@@ -57,9 +57,12 @@ runs:
           libslirp:p
           fluidsynth:p
           libserialport:p
-          qt5-static:p
-          qt5-base:p
-          qt5-tools:p
+          qt6-static:p
+          libwebp:p
+          libtiff:p
+          qt6-base:p
+          qt6-tools:p
+          qt6-translations:p
           vulkan-headers:p
           llvm-openmp:p
           zstd:p
