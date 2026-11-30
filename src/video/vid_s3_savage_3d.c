@@ -159,6 +159,7 @@ typedef struct tex_state_t {
     int                max_level;
     int                fast_c, fast_a; /* combiner shortcut, see comb_classify() */
     int                xpr;
+    uint32_t           xpr_key; /* TexXprClr in the texel's ARGB8888 form */
     float              lod_bias;
     const tile_info_t *ti;
     int                bpp; /* bytes per texel, or per block for S3TC */
@@ -345,6 +346,8 @@ level_size(const tex_state_t *t, int w, int h)
     return 64 * t->bpp;
 }
 
+static inline uint32_t rgb565_to_argb(uint16_t c);
+
 static void
 tex_setup(raster_t *r, int n)
 {
@@ -444,6 +447,38 @@ tex_setup(raster_t *r, int n)
     t->max_level = t->levels - 1;
     if (((ctrl >> 12) & 0xf) < t->max_level)
         t->max_level = (ctrl >> 12) & 0xf;
+
+    /* texXprEn is a colour key, not an alpha test: a texel equal to
+       TexXprClr (26h) is dropped. S3's Windows 9x OpenGL ICD and D3D driver
+       set it on every stage with a key of 0, which only drops black texels
+       of zero alpha (they add nothing under the usual blends); dropping
+       every zero-alpha texel loses additive layers such as the Quake III
+       menu banner. The key is held in the texel's own format, so convert it
+       like a texel; for S3TC, the zero key matches transparent black. */
+    t->xpr_key = 0;
+    if (t->xpr && !t->s3tc) {
+        uint32_t key = dev->s3d.regs[R_TEXXPRCLR];
+
+        switch (t->fmt) {
+            case TFT_ARGB8888:
+                t->xpr_key = key;
+                break;
+            case TFT_ARGB1555:
+                t->xpr_key = ((key & 0x8000) ? 0xff000000 : 0) | ((((key >> 10) & 0x1f) * 255 / 31) << 16) |
+                             ((((key >> 5) & 0x1f) * 255 / 31) << 8) | ((key & 0x1f) * 255 / 31);
+                break;
+            case TFT_ARGB4444:
+                t->xpr_key = (((key >> 12) & 0xf) * 0x11 << 24) | (((key >> 8) & 0xf) * 0x11 << 16) |
+                             (((key >> 4) & 0xf) * 0x11 << 8) | ((key & 0xf) * 0x11);
+                break;
+            case TFT_RGB565:
+                t->xpr_key = rgb565_to_argb(key & 0xffff);
+                break;
+            default:
+                /* Palettized and 8-bit formats: transparent black. */
+                break;
+        }
+    }
 }
 
 static void apply_texture(raster_t *r, const tex_state_t *t, uint32_t texel, const int *diff, int *cur);
@@ -593,7 +628,10 @@ tex_addr(const tex_state_t *t, int level, int x, int y)
 
             return base + (x >> t->tws) * tile_stride + (sy * ti->win + sx) * t->subsz + in;
         }
-        return base + (sy * (w >> t->sws) + sx) * t->subsz + in;
+        /* Narrower than a tile: one column of row-major subtiles for the
+           whole height, which can exceed a tile's (a 32x32 16-bit texture
+           is 4 subtile rows, not 2). */
+        return base + ((y >> t->shs) * (w >> t->sws) + sx) * t->subsz + in;
     }
 
     /* Small levels. */
@@ -1605,6 +1643,7 @@ draw_triangle(savage_t *dev, const float *v0, const float *v1, const float *v2)
     tri_job_t    *j;
     int           t;
 
+
     if (!c->threaded) {
         draw_triangle_exec(&c->slot[sl], v0, v1, v2);
         return;
@@ -1634,6 +1673,7 @@ draw_triangle_exec(raster_t *r, const float *v0, const float *v1, const float *v
     float        attr[3][V_N];
     float        pl[V_N][3]; /* plane: value at (0,0), d/dx, d/dy */
     float        ex[3][3];   /* edge functions: value at (0,0), d/dx, d/dy */
+    int          tl[3];      /* edge owns the pixel centres lying on it */
     float        dx1;
     float        dy1;
     float        dx2;
@@ -1718,15 +1758,23 @@ draw_triangle_exec(raster_t *r, const float *v0, const float *v1, const float *v
         ex[i][1] = -(b[V_Y] - a[V_Y]) * sgn;
         ex[i][2] = (b[V_X] - a[V_X]) * sgn;
         ex[i][0] = -(ex[i][1] * a[V_X] + ex[i][2] * a[V_Y]);
+        /* Left edge: the inside lies towards +x; top edge: horizontal with
+           the inside below it (y grows downwards). */
+        tl[i] = (ex[i][1] > 0.0f) || ((ex[i][1] == 0.0f) && (ex[i][2] > 0.0f));
     }
 
+    /* Pixel centres are at integer coordinates (the Direct3D convention):
+       S3's OpenGL ICD subtracts 0.5 from every vertex, so a full-screen
+       quad arrives as -0.5..639.5 x -0.5..479.5. Sampling at x + 0.5 put
+       the last row and column exactly on the quad's edges and left them
+       undrawn (stale lines at the bottom and right of Quake III's menus). */
     x0 = clampi((int) floorf(fminf(v0[V_X], fminf(v1[V_X], v2[V_X]))), r->sc_x0, r->sc_x1);
-    x1 = clampi((int) ceilf(fmaxf(v0[V_X], fmaxf(v1[V_X], v2[V_X]))), r->sc_x0, r->sc_x1 + 1);
+    x1 = clampi((int) floorf(fmaxf(v0[V_X], fmaxf(v1[V_X], v2[V_X]))) + 1, r->sc_x0, r->sc_x1 + 1);
     y0 = clampi((int) floorf(fminf(v0[V_Y], fminf(v1[V_Y], v2[V_Y]))), r->sc_y0, r->sc_y1);
-    y1 = clampi((int) ceilf(fmaxf(v0[V_Y], fmaxf(v1[V_Y], v2[V_Y]))), r->sc_y0, r->sc_y1 + 1);
+    y1 = clampi((int) floorf(fmaxf(v0[V_Y], fmaxf(v1[V_Y], v2[V_Y]))) + 1, r->sc_y0, r->sc_y1 + 1);
 
     for (int y = y0; y < y1; y++) {
-        float py = (float) y + 0.5f;
+        float py = (float) y;
         float lo = (float) x0;
         float hi = (float) x1;
         int   xs;
@@ -1737,12 +1785,12 @@ draw_triangle_exec(raster_t *r, const float *v0, const float *v1, const float *v
             float e = ex[i][0] + ex[i][2] * py;
 
             if (ex[i][1] > 0.0f) {
-                float b = -e / ex[i][1] - 0.5f;
+                float b = -e / ex[i][1];
 
                 if (b > lo)
                     lo = b;
             } else if (ex[i][1] < 0.0f) {
-                float b = -e / ex[i][1] - 0.5f + 1.0f;
+                float b = -e / ex[i][1] + 1.0f;
 
                 if (b < hi)
                     hi = b;
@@ -1757,7 +1805,7 @@ draw_triangle_exec(raster_t *r, const float *v0, const float *v1, const float *v
             xe = x1;
 
         for (int x = xs; x < xe; x++) {
-            float px = (float) x + 0.5f;
+            float px = (float) x;
             float rhw;
             float inv;
             float z;
@@ -1766,11 +1814,22 @@ draw_triangle_exec(raster_t *r, const float *v0, const float *v1, const float *v
             int   spec[3] = { 0, 0, 0 };
             int   fog     = 255;
 
-            /* Top-left rule: include edges with w == 0 only on top/left. */
-            if (((ex[0][0] + ex[0][1] * px + ex[0][2] * py) < 0.0f) ||
-                ((ex[1][0] + ex[1][1] * px + ex[1][2] * py) < 0.0f) ||
-                ((ex[2][0] + ex[2][1] * px + ex[2][2] * py) < 0.0f))
-                continue;
+            /* Top-left rule: a pixel centre exactly on an edge belongs to
+               the triangle only for its top and left edges. */
+            {
+                int out = 0;
+
+                for (int i = 0; i < 3; i++) {
+                    float e = ex[i][0] + ex[i][1] * px + ex[i][2] * py;
+
+                    if ((e < 0.0f) || ((e == 0.0f) && !tl[i])) {
+                        out = 1;
+                        break;
+                    }
+                }
+                if (out)
+                    continue;
+            }
 
 #define PL(k) (pl[k][0] + pl[k][1] * px + pl[k][2] * py)
             rhw = PL(V_W);
@@ -1801,7 +1860,7 @@ draw_triangle_exec(raster_t *r, const float *v0, const float *v1, const float *v
                 float    lod   = r->tex[0].mipmap ? pixel_lod(r, &r->tex[0], pl[V_U0], pl[V_V0], pl[V_W], u, vv, rhw) : 0.0f;
                 uint32_t texel = tex_sample(r, &r->tex[0], u, vv, lod);
 
-                if (r->tex[0].xpr && !(texel & 0xff000000))
+                if (r->tex[0].xpr && (texel == r->tex[0].xpr_key))
                     continue;
                 apply_texture_fast(r, &r->tex[0], texel, diff, c);
             }

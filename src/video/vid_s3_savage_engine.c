@@ -1565,13 +1565,21 @@ s3_savage_engine_busy(savage_t *dev)
 }
 
 static void s3_savage_apply_flip(savage_t *dev);
+static void s3_savage_engine_apply_pending(savage_t *dev);
 
 void
 s3_savage_engine_vblank(savage_t *dev)
 {
+    s3_savage_engine_apply_pending(dev);
+}
+
+/* Apply the pending flip and run the queued commands up to the next one. */
+static void
+s3_savage_engine_apply_pending(savage_t *dev)
+{
     savage_engine_t *e = &dev->eng;
 
-    if (!dev->streams.flip_pending)
+    if (!dev->streams.flip_pending || e->draining)
         return;
     s3_savage_apply_flip(dev);
 
@@ -1586,11 +1594,21 @@ s3_savage_engine_vblank(savage_t *dev)
     s3_savage_update_shadow(dev);
 }
 
+/* Complete every pending and queued page flip now, running the commands
+   queued behind them. */
+static void
+s3_savage_engine_flush_flips(savage_t *dev)
+{
+    int n = 0;
+
+    while (dev->streams.flip_pending && (n++ < 64))
+        s3_savage_engine_apply_pending(dev);
+}
+
 static void
 s3_savage_bci_execute(savage_t *dev, uint32_t val)
 {
     savage_engine_t *e = &dev->eng;
-
 
     switch (e->state) {
         case BCI_IDLE:
@@ -1665,9 +1683,13 @@ s3_savage_engine_sync(savage_t *dev)
 static void
 s3_savage_apply_flip(savage_t *dev)
 {
+    /* The flip loads the primary stream address registers themselves, so
+       reading them back gives the address on display. */
     dev->streams.flip_pending = 0;
     dev->streams.pri_fb0      = dev->streams.flip_addr;
     dev->streams.pri_fb1      = dev->streams.flip_addr;
+    dev->streams.regs[(0x81c0 - 0x8180) >> 2] = dev->streams.flip_addr;
+    dev->streams.regs[(0x81c4 - 0x8180) >> 2] = dev->streams.flip_addr;
     dev->svga.fullchange      = changeframecount;
     svga_recalctimings(&dev->svga);
 }
@@ -1819,10 +1841,20 @@ s3_savage_streams_write(savage_t *dev, uint32_t addr, uint32_t val)
         case 0x81a0:
             s->blend_ctrl = val;
             break;
+        /* The hardware loads these registers when it executes a BCI page
+           flip; here a flip waits for vertical blank and holds back the
+           commands after it. A direct write comes later in the guest's
+           order than every flip already submitted, so those flips are
+           completed first, or they land afterwards and put the old address
+           back (S3's Windows 9x driver writes the desktop address while a
+           full-screen program's last flips are still queued, leaving its
+           final frame on the screen). */
         case 0x81c0:
+            s3_savage_engine_flush_flips(dev);
             s->pri_fb0 = val;
             break;
         case 0x81c4:
+            s3_savage_engine_flush_flips(dev);
             s->pri_fb1 = val;
             break;
         case 0x81c8:
