@@ -114,6 +114,7 @@ video_cards[] = {
     { .device = &jvga_device,                                   .flags = VIDEO_FLAG_TYPE_NONE      },
     { .device = &tvga8900_device,                               .flags = VIDEO_FLAG_TYPE_NONE      },
     { .device = &tvga9000b_device,                              .flags = VIDEO_FLAG_TYPE_NONE      },
+    { .device = &mga_impression_plus_isa_device,                .flags = VIDEO_FLAG_TYPE_NONE      },
     { .device = &et4000_isa_device,                             .flags = VIDEO_FLAG_TYPE_NONE      },
     /* ISA16 */
     { .device = &mach64gx_isa_device,                           .flags = VIDEO_FLAG_TYPE_NONE      },
@@ -147,6 +148,7 @@ video_cards[] = {
     { .device = &radius_svga_multiview_mca_device,              .flags = VIDEO_FLAG_TYPE_NONE      },
     { .device = &et4000_mca_device,                             .flags = VIDEO_FLAG_TYPE_NONE      },
     /* VLB */
+    { .device = &mga_impression_plus_vlb_device,                .flags = VIDEO_FLAG_TYPE_NONE      },
     { .device = &mach32_vlb_device,                             .flags = VIDEO_FLAG_TYPE_8514      },
     { .device = &mach64gx_vlb_device,                           .flags = VIDEO_FLAG_TYPE_NONE      },
     { .device = &mach64gx_xpression_vlb_device,                 .flags = VIDEO_FLAG_TYPE_NONE      },
@@ -196,6 +198,7 @@ video_cards[] = {
     { .device = &gd5440_pci_device,                             .flags = VIDEO_FLAG_TYPE_NONE      },
     { .device = &gd5446_pci_device,                             .flags = VIDEO_FLAG_TYPE_SEC       },
     { .device = &gd5480_pci_device,                             .flags = VIDEO_FLAG_TYPE_NONE      },
+    { .device = &mga_impression_plus_pci_device,                .flags = VIDEO_FLAG_TYPE_NONE      },
     { .device = &millennium_device,                             .flags = VIDEO_FLAG_TYPE_SEC       },
     { .device = &millennium_ii_device,                          .flags = VIDEO_FLAG_TYPE_SEC       },
     { .device = &mystique_device,                               .flags = VIDEO_FLAG_TYPE_SEC       },
