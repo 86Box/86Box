@@ -52,6 +52,7 @@
 #include <86box/snd_es5506.h>
 #include <86box/plat_unused.h>
 #include "musashi/m68k.h"
+#include <86box/filters.h>
 
 /* from cpu.h, which defines macros that clash with Musashi */
 extern void nmi_raise(void);
@@ -1833,8 +1834,10 @@ sscape_get_buffer(int32_t *buffer, uint16_t len, void *priv)
     sound_source_set_rate(dev->src_snd, (dev->ad1848.enable && dev->ad1848.freq > 0) ? (double) dev->ad1848.freq : 0.0);
 
     ad1848_update(&dev->ad1848);
-    for (int c = 0; c < len * 2; c++)
-        buffer[c] += dev->ad1848.buffer[c] / 2;
+    for (int c = 0; c < len * 2; c += 2) {
+        buffer[c] += (int32_t) (low_fir_ad1848(0, (double) dev->ad1848.buffer[c]));
+        buffer[c + 1] += (int32_t) (low_fir_ad1848(1, (double) dev->ad1848.buffer[c + 1]));
+    }
     dev->ad1848.pos = 0;
 }
 

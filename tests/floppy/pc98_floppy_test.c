@@ -612,12 +612,13 @@ test_fixed_port_selection(void)
         pc98_mb_t b;
         fdc_t     f;
         setup(&b, &f);
-        b.dsw3 = 1u | (bank << 1);
+        b.dsw3 |= 1u;
+        b.floppy_startup_density = bank ? PC98_FLOPPY_DENSITY_HD : PC98_FLOPPY_DENSITY_DD;
         pc98_mb_reset(&b);
         fdc_reset(&f);
         fire(&f.timer);
 
-        const unsigned dip = b.dsw3 << 2;
+        const unsigned dip = 4u | (bank << 3);
         CHECK((fdc_in(0xbe, &b) & 0x0f) == dip);
         CHECK(f.dma_ch == (bank ? 2 : 3) && f.irq == (bank ? 11 : 10));
         if (!bank)
@@ -1239,6 +1240,108 @@ test_bx4_sdip(void)
     fifo_close(f.fifo_p);
 }
 
+/* Poll READY once; return the attention ST0 read back through SIS, or 0. */
+static uint8_t
+ready_attention(pc98_mb_t *b)
+{
+    asserted_irqs = 0;
+    pc98_fdc_ready_poll(b);
+    if (!b->sis_q_n[1])
+        return 0;
+    CHECK(b->sis_q_n[1] == 1);
+    fire(&b->seek_irq_timer[1]);
+    CHECK(asserted_irqs & (1u << 11));
+    const uint8_t sis[]  = { 0x08 };
+    uint8_t       res[7] = { 0 };
+    command(b, 1, sis, sizeof(sis));
+    CHECK(result(b, 1, res) == 2);
+    return res[0];
+}
+
+/* fdd_load() without its loader table. */
+static void
+insert_image(char *filename)
+{
+    d86f_setup(&drives[0]);
+    drives[0].image_close = img_close;
+    img_load(&drives[0], filename);
+    CHECK(drives[0].fmt.readsector != NULL);
+    fdd_media_inserted(&drives[0]);
+}
+
+/* READY changes interrupt with ST0 IC=11 unless FRY forces READY. */
+static void
+test_ready_change_attention(void)
+{
+    char  filename[] = "pc98-floppy-test-ready.img";
+    int   fd         = open(filename, O_WRONLY | O_CREAT | O_EXCL | O_BINARY, 0600);
+    FILE *file       = fd < 0 ? NULL : fdopen(fd, "wb"); /* Never overwrite an existing file. */
+    if (!file)
+        fatal("Cannot create test image %s\n", filename);
+    uint8_t sector[1024] = { 0 };
+    for (unsigned i = 0; i < 77 * 2 * 8; i++)
+        if (fwrite(sector, 1, sizeof(sector), file) != sizeof(sector))
+            fatal("Image write failed\n");
+    CHECK(fclose(file) == 0);
+
+    pc98_mb_t b;
+    fdc_t     f;
+    setup(&b, &f);
+    timer_add(&b.ready_poll_timer, pc98_fdc_ready_poll, &b, 0);
+    fdd_set_check_bpb(&drives[0], 0);
+    select_bank(&b, 1);
+
+    /* FRY set, as during firmware initialisation. */
+    fdc_out(0x94, 0x50, &b);
+    insert_image(filename);
+    fire(&drives[0].ready_timer);
+    CHECK(fdd_is_ready(&drives[0]));
+    CHECK(ready_attention(&b) == 0);
+    fdd_close(&drives[0]);
+    CHECK(ready_attention(&b) == 0);
+
+    /* Releasing FRY is not itself a change. */
+    fdc_out(0x94, 0x10, &b);
+    CHECK(ready_attention(&b) == 0);
+    insert_image(filename);
+    CHECK(ready_attention(&b) == 0); /* Still spinning up: READY low. */
+    fire(&drives[0].ready_timer);
+    CHECK(ready_attention(&b) == 0xc0); /* Insertion: READY rises. */
+    CHECK(ready_attention(&b) == 0);
+    fdd_close(&drives[0]);
+    CHECK(ready_attention(&b) == 0xc0); /* Removal: READY falls. */
+
+    /* A swap while paused leaves READY looking unchanged. */
+    insert_image(filename);
+    fire(&drives[0].ready_timer);
+    CHECK(ready_attention(&b) == 0xc0);
+    fdd_close(&drives[0]);
+    insert_image(filename);
+    fire(&drives[0].ready_timer);
+    CHECK(fdd_is_ready(&drives[0]));
+    CHECK(ready_attention(&b) == 0xc0);
+    CHECK(ready_attention(&b) == 0);
+
+    /* Deferred while a command owns the controller. */
+    b.fdc_route_lock = 1;
+    fdd_close(&drives[0]);
+    CHECK(ready_attention(&b) == 0);
+    b.fdc_route_lock = 0;
+    CHECK(ready_attention(&b) == 0xc0);
+
+    /* Not reported on the 640KB identity. */
+    select_bank(&b, 0);
+    insert_image(filename);
+    fire(&drives[0].ready_timer);
+    CHECK(ready_attention(&b) == 0);
+    select_bank(&b, 1);
+    CHECK(ready_attention(&b) == 0);
+
+    fdd_close(&drives[0]);
+    CHECK(remove(filename) == 0);
+    fifo_close(f.fifo_p);
+}
+
 static void
 test_model_a20_ports(void)
 {
@@ -1293,6 +1396,7 @@ main(void)
     test_cpu_only_reset();
     test_recalibrate_after_reset();
     test_real_media_resets();
+    test_ready_change_attention();
     test_rtc_reset();
     test_dma_address_gate();
     test_model_a20_ports();

@@ -611,6 +611,27 @@ external_memory_ownership(void)
     CHECK(!f.g.host_bus_requested); /* Reset cannot strand bus ownership. */
 }
 
+static void
+digital_palette_lookup(void)
+{
+    static const uint8_t expected[8] = { 3, 4, 5, 2, 1, 6, 7, 0 };
+
+    pc98_video_init(&v);
+    /* Each nibble has a distinct color and its unused bit set. */
+    pc98_video_out8(&v, 0xa8, 0xa8);
+    pc98_video_out8(&v, 0xaa, 0xce);
+    pc98_video_out8(&v, 0xac, 0xdf);
+    pc98_video_out8(&v, 0xae, 0xb9);
+    for (unsigned pen = 0; pen < 8; pen++)
+        CHECK(pc98_video_digital_color(&v, pen) == expected[pen]);
+
+    pc98_video_out8(&v, 0xa8, 0x76);
+    CHECK(pc98_video_digital_color(&v, 3) == 7);
+    CHECK(pc98_video_digital_color(&v, 7) == 6);
+    CHECK(pc98_video_digital_color(&v, 0) == expected[0]);
+    pc98_video_destroy(&v);
+}
+
 int
 main(void)
 {
@@ -636,6 +657,7 @@ main(void)
     character_row_preparation();
     dma_blanking_windows();
     external_memory_ownership();
+    digital_palette_lookup();
     printf("PC-98 graphics: %u checks, %u failures\n", checks, failures);
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }

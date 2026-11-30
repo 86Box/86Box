@@ -9,7 +9,7 @@ name: CMake (Linux)
 # builds remain the more portable Linux builds.
 #
 # The build types marked manual are only built on manual runs with the full
-# matrix option. Among them are the x86_64 SDL and Qt 5 Dev Debug builds, which
+# matrix option. Among them are the x86_64 SDL and Qt 6 Dev Debug builds, which
 # the CodeQL workflow already makes.
 
 on:
@@ -100,6 +100,7 @@ jobs:
             qt6: off
             sdl_shader: off
             qmake: /usr/lib/qt5/bin/qmake
+            manual: true
             packages: >-
               qtbase5-dev
               qtbase5-private-dev
@@ -134,6 +135,8 @@ jobs:
         # 'never', which no entry has, instead
         exclude:
           - build:
+              manual: ${{ !inputs.full_matrix || 'never' }}
+          - ui:
               manual: ${{ !inputs.full_matrix || 'never' }}
 
     steps:

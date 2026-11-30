@@ -88,7 +88,6 @@ typedef struct net_card_migrate_t {
 
 static const NETWORK_CARD net_cards[] = {
     // clang-format off
-    // TO CONTRIBUTORS: New device additions should be sorted alphabetically.
     { &device_none                },
     { &device_internal            },
     /* ISA */

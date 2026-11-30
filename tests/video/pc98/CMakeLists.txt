@@ -7,7 +7,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
 endif()
 add_executable(pc98_graphics_tests
     ../pc98_graphics_test.c
-    ../../../src/video/vid_pc98.c
+    ../../../src/video/vid_pc98_core.c
     ../../../src/video/vid_upd7220.c
 )
 target_include_directories(pc98_graphics_tests PRIVATE ../../../src/include)

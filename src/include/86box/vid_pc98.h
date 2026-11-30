@@ -71,7 +71,7 @@ typedef struct pc98_video_t {
     uint8_t  font_lr;
     uint8_t  kac;
 
-    uint8_t palette[4]; /* digital palette register readback */
+    uint8_t palette[4]; /* packed digital palette registers A8h through AEh */
     uint8_t palette_index;
     uint8_t analog_palette[16][3]; /* indexed RGB, 4 bits per component */
     uint8_t txt_scroll[6];
@@ -110,6 +110,16 @@ void     pc98_video_out8(pc98_video_t *v, uint16_t port, uint8_t data);
 uint16_t pc98_video_in16(pc98_video_t *v, uint16_t port);
 void     pc98_video_out16(pc98_video_t *v, uint16_t port, uint16_t data);
 
+static inline uint8_t
+pc98_video_digital_color(const pc98_video_t *v, unsigned pen)
+{
+    /* A8h, AAh, ACh, AEh hold pens 3/7, 1/5, 2/6 and 0/4, respectively.
+     * Pens 0-3 use the upper nibble and pens 4-7 use the lower nibble. */
+    static const uint8_t reg_for_pen[4] = { 3, 1, 2, 0 };
+    const unsigned shift = (pen & 4u) ? 0u : 4u;
+    return (v->palette[reg_for_pen[pen & 3u]] >> shift) & 7u;
+}
+
 /* Planar GVRAM access through GRCG/EGC. word_off is 0..0x3fff. */
 uint16_t pc98_gvram_read16(pc98_video_t *v, unsigned plane, uint16_t word_off, uint16_t mem_mask);
 void     pc98_gvram_write16(pc98_video_t *v, unsigned plane, uint16_t word_off, uint16_t data, uint16_t mem_mask);
@@ -130,7 +140,7 @@ uint32_t pc98_font_window_offset(const pc98_video_t *v);
  * lane for L/R; 56xx/57xx programmable characters use the A5h LR latch. */
 uint32_t pc98_cg_window_offset(const pc98_video_t *v, uint32_t window_off,
                                int *writable);
-/* Shared by the A4000h window and the A5h/A9h port pair; see vid_pc98.c.
+/* Shared by the A4000h window and the A5h/A9h port pair; see vid_pc98_core.c.
  * `writable` reports whether the selection is the programmable area. */
 uint32_t pc98_cg_offset(const pc98_video_t *v, uint32_t line, uint32_t lr,
                         int *writable);

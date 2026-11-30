@@ -66,7 +66,6 @@ typedef const struct {
 
 static SCSI_CARD scsi_cards[] = {
     // clang-format off
-    // TO CONTRIBUTORS: New device additions should be sorted alphabetically.
     { &device_none,              },
     { &device_internal,          },
     /* ISA */
