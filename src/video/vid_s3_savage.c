@@ -639,9 +639,20 @@ s3_savage_recalctimings(svga_t *svga)
 
     /* The character clock does not change while the screen is blanked
        (SR01 bit 5, which drivers and the BIOS set around DPMS changes and
-       mode sets). The VGA core leaves it at 1 then, which would shrink the
-       display width to the character count and resize the screen to a
-       sliver until the screen is turned back on. */
+       mode sets) or the CRTC is in sync reset. The VGA core leaves it at 1
+       then, which would shrink the display width to the character count
+       and resize the screen to a sliver (128 pixels at 1024x768) until the
+       screen is turned back on. Use the clock the core picks with the
+       screen on. */
+    if (svga->scrblank || !(svga->crtc[0x17] & 0x80)) {
+        if (!(svga->gdcreg[6] & 1) && !(svga->attrregs[0x10] & 1)) {
+            if (svga->seqregs[1] & 8)
+                svga->dots_per_clock = (svga->seqregs[1] & 1) ? 16 : 18;
+            else
+                svga->dots_per_clock = (svga->seqregs[1] & 1) ? 8 : 9;
+        } else
+            svga->dots_per_clock = (svga->seqregs[1] & 8) ? 16 : 8;
+    }
     if (svga->crtc[0x43] & 0x80)
         svga->dots_per_clock = ((svga->seqregs[1] & 1) ? 16 : 18);
     if ((svga->crtc[0x33] & 0x20) || ((svga->crtc[0x67] & 0x0c) == 0x0c))
