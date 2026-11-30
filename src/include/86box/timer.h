@@ -157,6 +157,18 @@ timer_get_remaining_us(pc_timer_t *timer)
     return 0;
 }
 
+extern int       timer_cb_active;
+extern uint128_t timer_cb_ts;
+
+/*The current time in 32:32 format: the due time of the timer whose callback
+  is running, as the CPU may have run past it, else the TSC. For devices that
+  timestamp events finer than the CPU's timer processing.*/
+static __inline uint128_t
+timer_get_now_u64(void)
+{
+    return timer_cb_active ? timer_cb_ts : ((uint128_t) tsc << 32);
+}
+
 /*Return remaining time before timer expires, in 32:32 timestamp format. If the
   timer has already expired then return 0*/
 static __inline uint128_t

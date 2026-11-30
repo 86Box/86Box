@@ -19,12 +19,23 @@
 
 extern int speaker_mute;
 
+/* Timer gate and speaker data bits, as last set by speaker_set_input(). */
 extern int speaker_gated;
 extern int speaker_enable;
-extern int was_speaker_enable;
 
+/* PIT load function of the speaker counter. */
 extern void speaker_set_count(uint8_t new_m, int new_count);
+/* Speaker counter output, called on every edge. */
+extern void speaker_set_out(int out);
+/* Timer gate and speaker data bits (port 61h bits 0 and 1 on a PC). */
+extern void speaker_set_input(int gated, int enable);
+/* PC-98: /BUZ and PIT OUT1. */
 extern void speaker_set_pc98_state(int enabled, int output);
-extern void speaker_update(void);
+
+/* Mix the speaker into another sound source (Tandy 1000 76496 AUDIO IN):
+   the speaker follows that source's clock, and its buffer callback calls
+   speaker_render_routed(). NULL ends the routing. */
+extern void speaker_set_route(void *source);
+extern void speaker_render_routed(int32_t *buffer, uint16_t len, int mute);
 
 #endif /*SOUND_SPEAKER_H*/

@@ -636,11 +636,7 @@ m24_kbd_write(uint16_t port, uint8_t val, void *priv)
         case 0x61:
             ppi.pb = val;
 
-            speaker_update();
-            speaker_gated  = val & 1;
-            speaker_enable = val & 2;
-            if (speaker_enable)
-                was_speaker_enable = 1;
+            speaker_set_input(val & 1, val & 2);
             pit_devs[0].set_gate(pit_devs[0].data, 2, val & 1);
             break;
 

@@ -160,7 +160,6 @@ enum {
 };
 
 extern int ppispeakon;
-extern int speakon;
 
 extern int midi_freq;
 extern int midi_buf_size;
@@ -455,6 +454,7 @@ extern const device_t soundman_device;
 extern const device_t pssj_device;
 extern const device_t pssj_isa_device;
 extern const device_t pssj_1e0_device;
+extern void           pssj_connect_speaker(void *priv);
 
 /* Tandy PSG */
 extern const device_t tndy_device;

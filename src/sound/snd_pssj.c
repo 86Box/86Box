@@ -459,6 +459,17 @@ pssj_isa_init(UNUSED(const device_t *info))
     return pssj;
 }
 
+/* Tandy 1000 SL/TL/RL: the timer 2 output drives the AUDIO IN pin of the
+   8079021, which mixes it with the 76496 part. */
+void
+pssj_connect_speaker(void *priv)
+{
+    pssj_t *pssj = (pssj_t *) priv;
+
+    if (pssj != NULL)
+        sn76489_connect_speaker(&pssj->sn76489);
+}
+
 void
 pssj_close(void *priv)
 {
