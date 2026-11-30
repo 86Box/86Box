@@ -89,20 +89,12 @@ jobs:
             preset: development
             slug: -Dev
         ui:
-          - name: Qt 5 GUI
-            qt: on
-            qt6: off
-            slug: ""
-            static: on
           - name: Qt 6 GUI
             qt: on
-            qt6: on
             slug: -Qt6
             static: on
-            manual: true
           - name: SDL GUI
             qt: off
-            qt6: off
             slug: -SDL
             static: on
             manual: true
@@ -147,7 +139,6 @@ jobs:
         run: >-
           cmake -S . -B build --preset ${{ matrix.build.preset }}
           -D QT=${{ matrix.ui.qt }}
-          -D USE_QT6=${{ matrix.ui.qt6 }}
 
       - name: Build
         run: cmake --build build
