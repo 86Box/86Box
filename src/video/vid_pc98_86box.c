@@ -1096,7 +1096,7 @@ pc98_begin_vsync(pc98_86box_t *d)
     d->in_vsync = 1;
     upd7220_set_retrace(&d->core.text_gdc, 0, 1);
     upd7220_set_retrace(&d->core.graph_gdc, 0, 1);
-    /* By default, CRTV fires once after power-on and once per reset write at 64h. */
+    /* In one-shot mode, CRTV fires once after power-on and once per reset write at 64h. */
     if (d->vrtc_armed || d->continuous_vrtc) {
         d->vrtc_armed = 0;
         picint(1u << 2);
