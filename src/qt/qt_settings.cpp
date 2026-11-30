@@ -544,6 +544,7 @@ plat_path_is_empty(char *path)
 void
 Settings::reject()
 {
+    machine->restore();
     if (plat_path_is_empty(usr_path))
         rmdir(usr_path);
 
