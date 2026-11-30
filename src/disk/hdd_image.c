@@ -61,6 +61,7 @@ typedef struct hdd_image_t {
     uint8_t   loaded;
     uint8_t   is_block_device; /* 1 if this is a raw block device (e.g., /dev/disk4s1) */
     uint8_t   read_only;
+    uint8_t   sasi_padded; /* 17x512 container with 33x256 SASI track layout */
     plat_device_vol_locked_t *locked_drives;
 } hdd_image_t;
 
@@ -832,6 +833,30 @@ prepare_new_hard_disk(uint8_t id, uint64_t full_size)
     return 1;
 }
 
+static int
+sasi_detect_padded_512(FILE *fp, uint32_t base, uint32_t spt, uint32_t sector_size)
+{
+    uint8_t  table[256];
+    int      native_table   = 0;
+    int      physical_table = 0;
+
+    if (sector_size != 512u || spt != 17u)
+        return 0;
+
+    if ((fseeko64(fp, (int64_t) base + 256LL, SEEK_SET) == 0) && (fread(table, 1, sizeof(table), fp) == sizeof(table))) {
+        for (unsigned i = 0; i < 8; i++) {
+            const uint8_t *e = table + i * 32u;
+            native_table |= ((e[0] & 0x80u) && (e[1] & 0x80u)) || ((e[0] & 0x7fu) == 0x21u && (e[1] & 0x7fu) == 0x01u);
+        }
+    }
+    if ((fseeko64(fp, (int64_t) base + 512LL, SEEK_SET) == 0) && (fread(table, 1, sizeof(table), fp) == sizeof(table))) {
+        for (unsigned i = 0; i < 8; i++)
+            physical_table |= (table[i * 32] != 0 || table[i * 32 + 1] != 0);
+    }
+
+    return native_table || !physical_table;
+}
+
 void
 hdd_image_init(void)
 {
@@ -868,6 +893,7 @@ hdd_image_load(int id)
     hdd_images[id].sector_size     = 512u;
     hdd_images[id].is_block_device = 0;
     hdd_images[id].read_only       = hdd[id].wp ? 1 : 0;
+    hdd_images[id].sasi_padded     = 0;
 
     if (hdd_images[id].loaded) {
         if (hdd_images[id].file) {
@@ -956,10 +982,10 @@ hdd_image_load(int id)
 
             if (image_is_hdi(fn)) {
                 params.format      = IMG_FMT_HDI;
-                params.sector_size = 512u;
+                params.sector_size = (hdd[id].bus_type == HDD_BUS_SASI) ? 256u : 512u;
             } else if (image_is_nhd(fn, 0)) {
                 params.format      = IMG_FMT_NHD;
-                params.sector_size = 512u;
+                params.sector_size = (hdd[id].bus_type == HDD_BUS_SASI) ? 256u : 512u;
             } else if (is_hdx[0]) {
                 params.format      = IMG_FMT_HDX;
                 params.sector_size = 512u;
@@ -1039,8 +1065,15 @@ hdd_image_load(int id)
             goto fail_image_path;
         }
 
-        if (info.sector_size != 512u) {
-            hdd_image_log("HDI/NHD: Sector size is not 512\n");
+        if (hdd[id].bus_type != HDD_BUS_SASI && info.sector_size != 512u) {
+            hdd_image_log("HDI: Sector size is not 512\n");
+            fclose(hdd_images[id].file);
+            hdd_images[id].file = NULL;
+            goto fail_image_path;
+        }
+
+        if (hdd[id].bus_type == HDD_BUS_SASI && info.sector_size != 256u && info.sector_size != 512u) {
+            hdd_image_log("SASI HDI/NHD: Unsupported sector size %u\n", info.sector_size);
             fclose(hdd_images[id].file);
             hdd_images[id].file = NULL;
             goto fail_image_path;
@@ -1052,6 +1085,8 @@ hdd_image_load(int id)
         hdd_images[id].hpc         = info.heads;
         hdd_images[id].cylinders   = info.cylinders;
         hdd_images[id].type        = info.type;
+        if (hdd[id].bus_type == HDD_BUS_SASI)
+            hdd_images[id].sasi_padded = (uint8_t) sasi_detect_padded_512(hdd_images[id].file, info.base, info.spt, info.sector_size);
 
         hdd[id].spt    = info.spt;
         hdd[id].hpc    = info.heads;
@@ -1124,9 +1159,15 @@ hdd_image_load(int id)
     return ret;
 
 fail_image_path:
-    memset(hdd[id].fn, 0, sizeof(hdd[id].fn));
+    if (hdd[id].bus_type != HDD_BUS_SASI)
+        memset(hdd[id].fn, 0, sizeof(hdd[id].fn));
 
 fail_raw:
+    /* SASI requires accessible backing media. Keep its configured path so
+       settings can still show the attachment and retry it on the next open. */
+    if (hdd[id].bus_type == HDD_BUS_SASI)
+        return 0;
+
     hdd_images[id].type        = HDD_IMAGE_RAW;
     hdd_images[id].sector_size = 512u;
     hdd_images[id].last_sector = (uint32_t) (((uint64_t) hdd[id].spt) * ((uint64_t) hdd[id].hpc) * ((uint64_t) hdd[id].tracks)) - 1;
@@ -1336,6 +1377,173 @@ uint32_t
 hdd_image_get_sector_size(uint8_t id)
 {
     return hdd_image_sector_bytes(id);
+}
+
+int
+hdd_image_is_read_only(uint8_t id)
+{
+    return hdd_images[id].read_only ? 1 : 0;
+}
+
+uint32_t
+hdd_image_sasi_blocks(uint8_t id, uint32_t bios_spt)
+{
+    if (!hdd_images[id].loaded || !bios_spt)
+        return 0u;
+
+    const uint32_t ss     = hdd_image_sector_bytes(id);
+    const uint64_t blocks = (uint64_t) hdd_images[id].last_sector + 1u;
+
+    if (ss == 256u)
+        return blocks <= UINT32_MAX ? (uint32_t) blocks : 0u;
+
+    if (ss != 512u)
+        return 0u;
+
+    if (hdd_images[id].sasi_padded) {
+        const uint32_t spt = hdd_images[id].spt;
+        if (!spt || (blocks % spt) != 0u || ((uint64_t) spt * ss) < ((uint64_t) bios_spt * 256u))
+            return 0u;
+        const uint64_t tracks       = blocks / spt;
+        const uint64_t sasi_blocks  = tracks * bios_spt;
+        return sasi_blocks <= UINT32_MAX ? (uint32_t) sasi_blocks : 0u;
+    }
+
+    const uint64_t blocks256 = blocks * 2u;
+    return blocks256 <= UINT32_MAX ? (uint32_t) blocks256 : 0u;
+}
+
+int
+hdd_image_sasi_read(uint8_t id, uint32_t lba, uint32_t count, uint32_t bios_spt, uint8_t *buffer)
+{
+    if (!hdd_images[id].loaded || !count || !buffer)
+        return 0;
+
+    const uint32_t ss = hdd_image_sector_bytes(id);
+    if (ss == 256u) {
+        const uint32_t blocks = hdd_image_sasi_blocks(id, bios_spt);
+        if (!blocks || lba >= blocks || count > blocks - lba)
+            return 0;
+        return hdd_image_read(id, lba, count, buffer) == 0;
+    }
+
+    if (ss != 512u)
+        return 0;
+
+    const uint32_t blocks = hdd_image_sasi_blocks(id, bios_spt);
+    if (!blocks || lba >= blocks || count > blocks - lba)
+        return 0;
+
+    if (hdd_images[id].sasi_padded) {
+        if (!hdd_images[id].file)
+            return 0;
+        while (count) {
+            const uint32_t track = lba / bios_spt;
+            const uint32_t slot  = lba % bios_spt;
+            uint32_t       chunk = bios_spt - slot;
+            if (chunk > count)
+                chunk = count;
+
+            const uint64_t off = (uint64_t) hdd_images[id].base +
+                                 (uint64_t) track * hdd_images[id].spt * 512ULL +
+                                 (uint64_t) slot * 256ULL;
+            if (fseeko64(hdd_images[id].file, (int64_t) off, SEEK_SET) != 0 || fread(buffer, 256u, chunk, hdd_images[id].file) != chunk)
+                return 0;
+
+            lba += chunk;
+            count -= chunk;
+            buffer += (size_t) chunk * 256u;
+        }
+        return 1;
+    }
+
+    uint8_t sec512[512];
+    while (count) {
+        const uint32_t sector = lba >> 1;
+        if (hdd_image_read(id, sector, 1u, sec512) < 0)
+            return 0;
+
+        if ((lba & 1u) == 0u && count >= 2u) {
+            memcpy(buffer, sec512, 512u);
+            lba += 2u;
+            count -= 2u;
+            buffer += 512u;
+        } else {
+            memcpy(buffer, sec512 + ((lba & 1u) * 256u), 256u);
+            lba += 1u;
+            count -= 1u;
+            buffer += 256u;
+        }
+    }
+    return 1;
+}
+
+int
+hdd_image_sasi_write(uint8_t id, uint32_t lba, uint32_t count, uint32_t bios_spt, const uint8_t *buffer)
+{
+    if (!hdd_images[id].loaded || !count || !buffer || hdd_images[id].read_only || hdd[id].wp)
+        return 0;
+
+    const uint32_t ss = hdd_image_sector_bytes(id);
+    if (ss == 256u) {
+        const uint32_t blocks = hdd_image_sasi_blocks(id, bios_spt);
+        if (!blocks || lba >= blocks || count > blocks - lba)
+            return 0;
+        return hdd_image_write(id, lba, count, (uint8_t *) buffer) == 0;
+    }
+
+    if (ss != 512u)
+        return 0;
+
+    const uint32_t blocks = hdd_image_sasi_blocks(id, bios_spt);
+    if (!blocks || lba >= blocks || count > blocks - lba)
+        return 0;
+
+    if (hdd_images[id].sasi_padded) {
+        if (!hdd_images[id].file)
+            return 0;
+        while (count) {
+            const uint32_t track = lba / bios_spt;
+            const uint32_t slot  = lba % bios_spt;
+            uint32_t       chunk = bios_spt - slot;
+            if (chunk > count)
+                chunk = count;
+
+            const uint64_t off = (uint64_t) hdd_images[id].base +
+                                 (uint64_t) track * hdd_images[id].spt * 512ULL +
+                                 (uint64_t) slot * 256ULL;
+            if (fseeko64(hdd_images[id].file, (int64_t) off, SEEK_SET) != 0 || fwrite(buffer, 256u, chunk, hdd_images[id].file) != chunk)
+                return 0;
+
+            lba += chunk;
+            count -= chunk;
+            buffer += (size_t) chunk * 256u;
+        }
+        return fflush(hdd_images[id].file) == 0;
+    }
+
+    uint8_t sec512[512];
+    while (count) {
+        const uint32_t sector = lba >> 1;
+        if ((lba & 1u) == 0u && count >= 2u) {
+            memcpy(sec512, buffer, 512u);
+            if (hdd_image_write(id, sector, 1u, sec512) < 0)
+                return 0;
+            lba += 2u;
+            count -= 2u;
+            buffer += 512u;
+        } else {
+            if (hdd_image_read(id, sector, 1u, sec512) < 0)
+                return 0;
+            memcpy(sec512 + ((lba & 1u) * 256u), buffer, 256u);
+            if (hdd_image_write(id, sector, 1u, sec512) < 0)
+                return 0;
+            lba += 1u;
+            count -= 1u;
+            buffer += 256u;
+        }
+    }
+    return 1;
 }
 
 void

@@ -74,6 +74,9 @@ enum {
     BUS_ATAPI_R_PIO_ONLY    = 0x26,
     BUS_ATAPI_R_PIO_AND_DMA = 0x36,
 
+    BUS_SASI                = 0x07,
+    BUS_SASI_R              = 0x27,
+
     BUS_SCSI                = 0x08,
     BUS_SCSI_R              = 0x28,
 
@@ -91,7 +94,8 @@ enum {
     HDD_BUS_ATAPI    = 8,
     HDD_BUS_SCSI     = 9,
     HDD_BUS_USB      = 10,
-    HDD_BUS_MAX      = HDD_BUS_USB + 1
+    HDD_BUS_SASI     = 16, /* Shared storage UI IDs 12..15 belong to CD-ROM buses. */
+    HDD_BUS_MAX      = HDD_BUS_SASI + 1
 };
 #endif
 
@@ -175,6 +179,7 @@ typedef struct hard_disk_t {
         uint8_t           channel;
 
         uint8_t           mfm_channel;
+        uint8_t           sasi_channel;
         uint8_t           esdi_channel;
         uint8_t           xta_channel;
         uint8_t           ide_channel;
@@ -308,6 +313,10 @@ extern uint32_t hdd_image_get_last_sector(uint8_t id);
 extern uint32_t hdd_image_get_pos(uint8_t id);
 extern uint8_t  hdd_image_get_type(uint8_t id);
 extern uint32_t hdd_image_get_sector_size(uint8_t id);
+extern int      hdd_image_is_read_only(uint8_t id);
+extern uint32_t hdd_image_sasi_blocks(uint8_t id, uint32_t bios_spt);
+extern int      hdd_image_sasi_read(uint8_t id, uint32_t lba, uint32_t count, uint32_t bios_spt, uint8_t *buffer);
+extern int      hdd_image_sasi_write(uint8_t id, uint32_t lba, uint32_t count, uint32_t bios_spt, const uint8_t *buffer);
 extern void     hdd_image_unload(uint8_t id, int fn_preserve);
 extern void     hdd_image_close(uint8_t id);
 extern void     hdd_image_sync(uint8_t id);
