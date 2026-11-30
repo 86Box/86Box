@@ -21,10 +21,9 @@ the onboard device retains its SDRAM strap and uses the system BIOS.
 
 The two `113-49801-101` images (`_2000` and `_1998`) do not size video
 memory at POST: they write `MEM_CNTL[3:0] = 0Bh` (8 MB, from the byte at
-offset `50EEh`) whatever is fitted. Configure these BIOSes with 8 MB. With
-2 or 4 MB selected, VBE functions 4F00h, 4F01h and 4F02h still assume
-8 MB, so modes that need more memory than is present may be offered and
-set.
+offset `50EEh`) whatever is fitted, and VBE functions 4F00h, 4F01h and
+4F02h take that size. With either of them selected the card always has
+8 MB; the **Memory size** option is ignored.
 
 With no POST sizing (as with an on-board Rage Pro using the system BIOS),
 the BIOS reads the size from `MEM_CNTL` as the emulator sets it at power-on:

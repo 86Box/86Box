@@ -3951,6 +3951,12 @@ mach64_common_init(const device_t *info)
         mach64->vram_size = 4;
     else
         mach64->vram_size = (mach64->type == MACH64_CT || mach64->type == MACH64_VT || mach64->type == MACH64_VT3) ? 2 : (device_get_config_int("memory"));
+    /* The 113-49801-101 BIOSes are for 8 MB boards: they do not size the
+       memory at POST but write MEM_SIZE 0Bh (8 MB, from 50EEh) whatever is
+       fitted, and their VBE functions take that, so the card has 8 MB with
+       them whatever the memory option says. */
+    if (info->config && !strncmp(device_get_config_bios("bios_ver"), "113_49801_101", 13))
+        mach64->vram_size = 8;
     mach64->vram_mask = (mach64->vram_size << 20) - 1;
     mach64->io_base = 0; /* PCI 40h select: 0 = 2ECh */
 
