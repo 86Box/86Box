@@ -1240,21 +1240,24 @@ test_bx4_sdip(void)
     fifo_close(f.fifo_p);
 }
 
-/* Poll READY once; return the attention ST0 read back through SIS, or 0. */
+/* Poll READY once; return the attention ST0 read back through SIS on the
+ * selected identity, or 0. */
 static uint8_t
 ready_attention(pc98_mb_t *b)
 {
-    asserted_irqs = 0;
+    const unsigned bank = pc98_fdc_selected_bank(b);
+    asserted_irqs       = 0;
     pc98_fdc_ready_poll(b);
-    if (!b->sis_q_n[1])
+    CHECK(!b->sis_q_n[!bank]);
+    if (!b->sis_q_n[bank])
         return 0;
-    CHECK(b->sis_q_n[1] == 1);
-    fire(&b->seek_irq_timer[1]);
-    CHECK(asserted_irqs & (1u << 11));
+    CHECK(b->sis_q_n[bank] == 1);
+    fire(&b->seek_irq_timer[bank]);
+    CHECK(asserted_irqs & (1u << (bank ? 11 : 10)));
     const uint8_t sis[]  = { 0x08 };
     uint8_t       res[7] = { 0 };
-    command(b, 1, sis, sizeof(sis));
-    CHECK(result(b, 1, res) == 2);
+    command(b, bank, sis, sizeof(sis));
+    CHECK(result(b, bank, res) == 2);
     return res[0];
 }
 
@@ -1329,12 +1332,51 @@ test_ready_change_attention(void)
     b.fdc_route_lock = 0;
     CHECK(ready_attention(&b) == 0xc0);
 
-    /* Not reported on the 640KB identity. */
+    /* On the 640KB identity FRY is latched and starts set. */
     select_bank(&b, 0);
+    fdc_out(0xcc, 0x08, &b);
     insert_image(filename);
     fire(&drives[0].ready_timer);
     CHECK(ready_attention(&b) == 0);
+    fdd_close(&drives[0]);
+    CHECK(ready_attention(&b) == 0);
+
+    /* AIE with FRY clear resets the latch. */
+    fdc_out(0xcc, 0x28, &b);
+    fdc_out(0xcc, 0x08, &b);
+    CHECK(ready_attention(&b) == 0);
+    insert_image(filename);
+    fire(&drives[0].ready_timer);
+    CHECK(ready_attention(&b) == 0xc0);
+
+    /* Without AIE, FRY and RST writes leave the latch alone. */
+    fdc_out(0xcc, 0xc8, &b);
+    fdc_out(0xcc, 0x48, &b);
+    fdc_out(0xcc, 0x18, &b);
+    fdd_close(&drives[0]);
+    CHECK(ready_attention(&b) == 0xc0);
+
+    /* AIE with FRY set forces READY again. */
+    fdc_out(0xcc, 0x68, &b);
+    insert_image(filename);
+    fire(&drives[0].ready_timer);
+    CHECK(ready_attention(&b) == 0);
+    fdc_out(0xcc, 0x28, &b);
+    CHECK(ready_attention(&b) == 0);
+
+    /* The 640KB latch does not gate the 1MB identity. */
     select_bank(&b, 1);
+    fdc_out(0x94, 0x50, &b);
+    fdd_close(&drives[0]);
+    CHECK(ready_attention(&b) == 0);
+    fdc_out(0x94, 0x10, &b);
+
+    /* Reset sets the latch again. */
+    pc98_mb_reset(&b);
+    select_bank(&b, 0);
+    fdc_out(0xcc, 0x08, &b);
+    insert_image(filename);
+    fire(&drives[0].ready_timer);
     CHECK(ready_attention(&b) == 0);
 
     fdd_close(&drives[0]);
