@@ -8,9 +8,9 @@ name: CMake (Linux)
 # extras build.sh adds (librashader, MDSX, Aaru, Ghostscript). The pull request
 # builds remain the more portable Linux builds.
 #
-# The build types and user interfaces marked manual are only built on manual
-# runs with the full matrix option. Among them are the x86_64 SDL and Qt 6 Dev
-# Debug builds, which the CodeQL workflow already makes.
+# The build types marked manual are only built on manual runs with the full
+# matrix option. Among them are the x86_64 SDL and Qt 6 Dev Debug builds, which
+# the CodeQL workflow already makes.
 
 on:
 
@@ -75,8 +75,8 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        # Build types and user interfaces marked manual are only built on
-        # manual runs with the full matrix option
+        # Build types marked manual are only built on manual runs with the
+        # full matrix option
         build:
 #          - name: Regular
 #            preset: regular
