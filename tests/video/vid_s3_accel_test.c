@@ -1339,6 +1339,108 @@ test_ext_clip(void)
         }
 }
 
+enum {
+    LINE_BRESENHAM,
+    LINE_RADIAL,
+    LINE_SSV
+};
+
+static const char *const line_names[3] = { "line", "radial line", "short stroke" };
+
+/* A step in each of the 8 directions, counterclockwise from +X (Trio32/64 p. 18-12). */
+static const int dir_x[8] = { 1, 1, 0, -1, -1, -1, 0, 1 };
+static const int dir_y[8] = { 0, -1, -1, -1, 0, 1, 1, 1 };
+
+/* Draw `count` connected lines of `len` + 1 pixels from (x, y), in the directions `dirs`, as in
+   Trio32/64 13.3.3.1 (p. 13-9) and 13.3.3.10 (p. 13-22). `last_off` is CMD bit 2. */
+static void
+draw_chain(int kind, int last_off, int x, int y, const int *dirs, int count, int len)
+{
+    port_w(0x86e8, x);
+    port_w(0x82e8, y);
+    if (kind == LINE_SSV)
+        port_w(0x9ae8, 0x121b | (last_off << 2));
+
+    for (int i = 0; i < count; i++) {
+        int d   = dirs[i];
+        int min = dir_x[d] && dir_y[d] ? len : 0; /* The major axis is `len` long */
+
+        switch (kind) {
+            case LINE_BRESENHAM:
+                port_w(0x86e8, x);
+                port_w(0x82e8, y);
+                port_w(0x96e8, len);
+                port_w(0x8ae8, 2 * min);
+                port_w(0x8ee8, 2 * (min - len));
+                port_w(0x92e8, 2 * min - len - (dir_x[d] < 0));
+                port_w(0x9ae8, 0x2011 | (last_off << 2) | (dir_x[d] >= 0 ? 0x20 : 0) | (!dir_x[d] ? 0x40 : 0) | (dir_y[d] >= 0 ? 0x80 : 0));
+                break;
+            case LINE_RADIAL:
+                port_w(0x86e8, x);
+                port_w(0x82e8, y);
+                port_w(0x96e8, len);
+                port_w(0x9ae8, 0x2019 | (last_off << 2) | (d << 5));
+                break;
+            default:
+                if (i & 1)
+                    port_w(0x9ee8, (dirs[i - 1] << 5 | 0x10 | len) | ((d << 5 | 0x10 | len) << 8));
+                else if (i == count - 1)
+                    port_w(0x9ee8, d << 5 | 0x10 | len);
+                break;
+        }
+        x += dir_x[d] * len;
+        y += dir_y[d] * len;
+    }
+}
+
+/* CMD bit 2: "Last pixel of line or vector draw will not be drawn" (86C928 p. 10-9, Vision864 and
+   Vision964 p. 18-8, Trio32/64 p. 18-11, Trio64V+ p. 20-8), and S3.TXT lines 915-918 "for mixes such
+   as XOR where drawing the same pixel twice would give the wrong color". Connected lines drawn in
+   XOR, each from the last one's end, with the bit set draw every pixel once. A real Trio64V+
+   (rev 44) does so for all three kinds of line, also a line of one pixel. */
+static void
+test_last_pixel(void)
+{
+    static const int square[4]  = { 0, 6, 4, 2 };
+    static const int diamond[4] = { 7, 5, 3, 1 };
+    uint32_t         old        = 0x5a5a5a5a & depth_mask();
+
+    for (int kind = LINE_BRESENHAM; kind <= LINE_SSV; kind++)
+        for (int last_off = 0; last_off < 2; last_off++)
+            for (int shape = 0; shape < 3; shape++) {
+                /* A closed square, a closed diamond, and a line of one pixel. */
+                const int *dirs  = (shape == 1) ? diamond : square;
+                int        count = (shape == 2) ? 1 : 4;
+                int        len   = (shape == 2) ? 0 : 8;
+                int        hits[30][24];
+                int        x   = 50;
+                int        y   = 40;
+                int        bad = 0;
+
+                memset(hits, 0, sizeof(hits));
+                memset(vram, 0x5a, sizeof(vram));
+                port_w(0xbee8, 0xa000);
+                port_w(0xbae8, 0x0025); /* FRGD_MIX: FRGD_COLOR, XOR */
+                color_w(0xa6e8, color());
+                draw_chain(kind, last_off, x, y, dirs, count, len);
+
+                for (int i = 0; i < count; i++) {
+                    for (int k = 0; k <= len - last_off; k++)
+                        hits[y + dir_y[dirs[i]] * k - 30][x + dir_x[dirs[i]] * k - 40]++;
+                    x += dir_x[dirs[i]] * len;
+                    y += dir_y[dirs[i]] * len;
+                }
+                for (y = 30; y < 60; y++)
+                    for (x = 40; x < 64; x++) {
+                        uint32_t want = (hits[y - 30][x - 40] & 1) ? old ^ color() : old;
+
+                        if ((pix(x, y) != want) && !bad++)
+                            check(0, "%s, shape %d, CMD bit 2 = %d: pixel (%d, %d) is %X, not %X", line_names[kind],
+                                  shape, last_off, x, y, pix(x, y), want);
+                    }
+            }
+}
+
 int
 main(int argc, char **argv)
 {
@@ -1368,6 +1470,7 @@ main(int argc, char **argv)
     run("blt_color_cmp", test_blt_color_cmp, C_BOOK);
     run("blt_end", test_blt_end, C_TRIO64V);
     run("ext_clip", test_ext_clip, C_BOOK);
+    run("last_pixel", test_last_pixel, C_ALL);
 
     if (verbose)
         print_matrix();
