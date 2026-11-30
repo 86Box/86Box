@@ -1008,16 +1008,17 @@ blend_factor(int mode, int src, const int *s, const int *d, int c)
    follow from the TBC_* values its driver and S3's Windows driver use:
 
      arg1 select    0 = texel, 1..3 = current colour (diffuse in stage 0)
-     arg2 select    0, 4 = texel, 3 = blend colour (39h), others current
-     mod1 select    0 = arg2, 1 = zero
-     mod2 select    0 = arg1, 1 = blend alpha (TexCtrl blend alpha select),
+     arg2 select    0 = current colour, 4 = texel
+     mod1 select    0 = arg1, 1 = zero
+     mod2 select    0 = arg2, 1 = blend alpha (TexCtrl blend alpha select),
                     2 = one, 3 = blend colour
      add select     0 = zero, 1 = arg1, 2 = arg2, 3 = blend colour
      doBlend        result = mod1 * (1 - mod2) + add * mod2
      otherwise      result = mod1 * mod2 + add (or minus add, 2's complement)
 
    followed by the optional -0.5 bias, the left shift (x1/x2/x4) and the
-   stage clamp. */
+   stage clamp. MeTaL uses a zero blend control on texture unit 1 to
+   multiply the first stage's result by the lightmap texel. */
 static inline int
 comb_alpha_sel(int sel, int ta, const int *cur, const int *diff, uint32_t bc)
 {
@@ -1069,7 +1070,6 @@ apply_texture(raster_t *r, const tex_state_t *t, uint32_t texel, const int *diff
     for (int i = 0; i < 3; i++) {
         a1[i] = (tbc & 3) ? cur[i] : tx[i];
         switch ((tbc >> 2) & 7) {
-            case 0:
             case 4:
                 a2[i] = tx[i];
                 break;
@@ -1083,7 +1083,6 @@ apply_texture(raster_t *r, const tex_state_t *t, uint32_t texel, const int *diff
     }
     a1[3] = (tbc & 3) ? cur[3] : tx[3];
     switch ((tbc >> 2) & 7) {
-        case 0:
         case 4:
             a2[3] = tx[3];
             break;
@@ -1109,13 +1108,13 @@ apply_texture(raster_t *r, const tex_state_t *t, uint32_t texel, const int *diff
         int blend_a = comb_alpha_sel(ctrl >> 22, tx[3], cur, diff, bc);
 
         for (int i = 0; i < 3; i++) {
-            int m1 = (tbc & (1 << 8)) ? 0 : a2[i];
+            int m1 = (tbc & (1 << 8)) ? 0 : a1[i];
             int m2;
             int add;
 
             switch ((tbc >> 9) & 3) {
                 case 0:
-                    m2 = a1[i];
+                    m2 = a2[i];
                     break;
                 case 1:
                     m2 = blend_a;
@@ -1155,7 +1154,6 @@ apply_texture(raster_t *r, const tex_state_t *t, uint32_t texel, const int *diff
         int add;
 
         switch ((tbc >> 18) & 7) {
-            case 0:
             case 4:
                 aa2 = tx[3];
                 break;
@@ -1170,10 +1168,10 @@ apply_texture(raster_t *r, const tex_state_t *t, uint32_t texel, const int *diff
             aa1 = 255 - aa1;
         if (ctrl & (1u << 31))
             aa2 = 255 - aa2;
-        m1 = (tbc & (1 << 21)) ? 0 : aa2;
+        m1 = (tbc & (1 << 21)) ? 0 : aa1;
         switch ((tbc >> 22) & 3) {
             case 0:
-                m2 = aa1;
+                m2 = aa2;
                 break;
             case 1:
                 m2 = comb_alpha_sel(ctrl >> 28, tx[3], cur, diff, bc);
