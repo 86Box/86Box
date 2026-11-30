@@ -27,6 +27,7 @@
 #include <86box/86box.h>
 #include <86box/cdrom.h>
 #include <86box/device.h>
+#include <86box/machine.h>
 #include <86box/midi.h>
 #include <86box/plat.h>
 #include <86box/thread.h>
@@ -143,13 +144,9 @@ void *filter_midi_p                                          = NULL;
 
 static const SOUND_CARD sound_cards[] = {
     // clang-format off
+    // TO CONTRIBUTORS: New device additions should be sorted alphabetically.
     { &device_none                  },
     { &device_internal              },
-    /* NEC C-BUS, added by the PC-9801VX integration. */
-    { &pc98_26k_device              },
-    { &pc98_86_device               },
-    { &pc98_speakboard_device       },
-    { &pc98_sparkboard_device       },
     /* ISA */
     { &adgold_device                },
     { &soundmaster_device           },
@@ -241,6 +238,11 @@ static const SOUND_CARD sound_cards[] = {
     { &ymf701_device                },
     { &ymf718_device                },
     { &ymf719_device                },
+    /* C-BUS */
+    { &pc98_26k_device              },
+    { &pc98_86_device               },
+    { &pc98_speakboard_device       },
+    { &pc98_sparkboard_device       },
     /* MCA */
     { &adlib_mca_device             },
     { &ess_chipchat_16_mca_device   },
@@ -1053,7 +1055,7 @@ sound_reset(void)
 void
 sound_card_reset(void)
 {
-    device_add(&speaker_device);
+    device_add(IS_ARCH(machine, MACHINE_PC98) ? &speaker_pc98_device : &speaker_device);
 
     sound_card_init();
 

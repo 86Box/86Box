@@ -22,7 +22,8 @@ void                        populateBusChannels(QAbstractItemModel *model, int b
 /* Hard disks on bus LPT: one channel per port and bridge, port | bridge << 2. */
 QString                     lptBridgeName(int bridge);
 bool                        lptPortEnabled(int port);
-void                        populateSpeeds(QAbstractItemModel *model, SettingsCompleter *sc, int bus);
+void                        populateSpeeds(QAbstractItemModel *model, SettingsCompleter *sc, int bus, int channel = -1);
+const char                 *scsiBusOwnerInternalName(int channel);
 QString                     BusChannelName(uint8_t bus, uint8_t channel);
 int                         idePlan(bus_owner_t *owners, ide_conflict_t *conflicts = nullptr, int *conflictCount = nullptr);
 int                         scsiPlan(bus_owner_t *owners);

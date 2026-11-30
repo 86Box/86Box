@@ -1390,7 +1390,7 @@ const device_t chips_82c451_device = {
 const device_t chips_82c452_device = {
     .name          = "Chips & Technologies 82C452",
     .internal_name = "chips_82c452",
-    .flags         = DEVICE_ISA,
+    .flags         = DEVICE_ISA16,
     .local         = CHIPS_82C452,
     .init          = chips_45x_init,
     .close         = chips_45x_close,
@@ -1398,5 +1398,6 @@ const device_t chips_82c452_device = {
     .available     = chips_82c452_available,
     .speed_changed = chips_45x_speed_changed,
     .force_redraw  = chips_45x_force_redraw,
-    .config        = chips_82c452_config
+    .config        = chips_82c452_config,
+    .alias         = "Wang WVGA-16S"
 };

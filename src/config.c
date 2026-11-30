@@ -404,6 +404,7 @@ load_general(void)
 
     enable_overscan  = !!ini_section_get_int(cat, "enable_overscan", 0);
     vid_cga_contrast = !!ini_section_get_int(cat, "vid_cga_contrast", 0);
+    disable_doubling = !!ini_section_get_int(cat, "disable_doubling", 0);
     video_grayscale  = ini_section_get_int(cat, "video_grayscale", 0);
     video_graytype   = ini_section_get_int(cat, "video_graytype", 0);
 
@@ -732,6 +733,11 @@ load_machine(void)
 
     if (mem_size > machine_get_max_ram(machine))
         mem_size = machine_get_max_ram(machine);
+
+    /* PC-98 factory RAM includes 640 KiB conventional memory.  In particular
+       the RA must not inherit the generic 64 KiB default from an empty INI. */
+    if (IS_ARCH(machine, MACHINE_PC98) && mem_size < machine_get_min_ram(machine))
+        mem_size = machine_get_min_ram(machine);
 
     cpu_use_dynarec = !!ini_section_get_int(cat, "cpu_use_dynarec", 0);
     fpu_softfloat = !!ini_section_get_int(cat, "fpu_softfloat", 0);
@@ -1677,7 +1683,11 @@ load_storage_controllers(void)
         if (p != NULL) {
             /* The integrated ESDI controller became a planar device, so a config
                that picked this from the list now means the Internal controller. */
-            const char *hdc_name = !strcmp(p, "esdi_integrated_mca") ? "internal" : p;
+            const char *hdc_name = p;
+            if (!strcmp(p, "esdi_integrated_mca"))
+                hdc_name = "internal";
+            else if (!strcmp(p, "pc9801_27"))
+                hdc_name = "none";
 
             hdc_current[c] = config_known(hdc_get_from_internal_name(hdc_name), STRING_UNSUPPORTED_HDC, hdc_name);
         } else
@@ -1708,6 +1718,8 @@ load_storage_controllers(void)
                             sprintf(temp, "PC/AT XTIDE #%i", j + 1);
                             migration_cat = ini_find_or_create_section(config, temp);
                             ini_section_set_string(migration_cat, "bios", "at_386");
+                        } else if (!strcmp(p, "pc9801_27")) {
+                            hdc_current[j] = 0;
                         } else {
                             hdc_current[j] = config_known(hdc_get_from_internal_name(p), STRING_UNSUPPORTED_HDC, p);
                         }
@@ -1803,7 +1815,7 @@ load_storage_controllers(void)
         ini_section_delete_var(cat, "cassette_ui_writeprot");
     }
 
-    for (int c = 0; c < 2; c++) {
+    for (int c = 0; c < CART_NUM; c++) {
         sprintf(temp, "cartridge_%02i_fn", c + 1);
         p = ini_section_get_string(cat, temp, "");
 
@@ -1948,6 +1960,10 @@ load_hard_disks(void)
             hdd[c].xta_channel = !!ini_section_get_int(cat, temp, c & 1);
         else
             ini_section_delete_var(cat, temp);
+
+        /* Remove the obsolete channel setting from older configurations. */
+        sprintf(temp, "hdd_%02i_sasi_channel", c + 1);
+        ini_section_delete_var(cat, temp);
 
         /* ESDI */
         sprintf(temp, "hdd_%02i_esdi_channel", c + 1);
@@ -3684,6 +3700,11 @@ save_general(void)
     else
         ini_section_set_int(cat, "vid_cga_contrast", vid_cga_contrast);
 
+    if (disable_doubling == 0)
+        ini_section_delete_var(cat, "disable_doubling");
+    else
+        ini_section_set_int(cat, "disable_doubling", disable_doubling);
+
     if (video_grayscale == 0)
         ini_section_delete_var(cat, "video_grayscale");
     else
@@ -4649,7 +4670,7 @@ save_storage_controllers(void)
 
     ini_section_delete_var(cat, "cassette_writeprot");
 
-    for (c = 0; c < 2; c++) {
+    for (c = 0; c < CART_NUM; c++) {
         sprintf(temp, "cartridge_%02i_fn", c + 1);
 
         if (strlen(cart_fns[c]) == 0)

@@ -45,6 +45,7 @@
 #endif
 
 #define HAVE_STDARG_H
+#define PCLOG_IMPLEMENTATION
 #include <86box/86box.h>
 #include <86box/config.h>
 #include <86box/mem.h>
@@ -115,7 +116,7 @@
 #else
 #    define AUTOMATION_ACTIVE 0
 #endif
-#include <86box/machine_status.h>
+#include <86box/indicator.h>
 #include <86box/acpi.h>
 #include <86box/nv/vid_nv_rivatimer.h>
 #include <86box/vfio.h>
@@ -167,6 +168,7 @@ int      auto_dialog_paused                     = 0;
 int      window_remember;
 int      vid_resize;                                              /* (C) allow resizing */
 int      invert_display                         = 0;              /* (C) invert the display */
+int      disable_doubling                       = 0;              /* (C) disable pixel and line doubling */
 int      suppress_overscan                      = 0;              /* (C) suppress overscans */
 int      lang_id                                = 0;              /* (G) language id */
 int      scale                                  = 0;              /* (C) screen scale factor */
@@ -1772,7 +1774,7 @@ pc_init_modules(void)
 
     video_reset_close();
 
-    machine_status_init();
+    indicator_init();
 
     serial_set_next_inst(0);
 

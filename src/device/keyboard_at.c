@@ -6250,7 +6250,7 @@ keyboard_at_close(void *priv)
 
     SavedKbd = NULL;
 
-    free(dev);
+    kbc_at_dev_close(dev);
 }
 
 static const device_config_t keyboard_at_config[] = {

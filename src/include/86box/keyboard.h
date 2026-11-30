@@ -110,6 +110,10 @@ typedef struct atkbc_dev_t {
 
     uint8_t queue[64];
 
+    /* Guards queue/queue_start/queue_end: host keys are added from the UI
+       thread while the emulation thread drains and resets the queue. */
+    void   *queue_lock;
+
     int     fifo_mask;
     int     mode;
     int     x;
@@ -291,6 +295,7 @@ extern void         kbc_at_dev_queue_add(atkbc_dev_t *dev, uint8_t val, uint8_t 
 extern void         kbc_at_dev_reset(atkbc_dev_t *dev, int do_fa);
 extern void         kbc_at_dev_discard(atkbc_dev_t *dev);
 extern atkbc_dev_t *kbc_at_dev_init(uint8_t inst);
+extern void         kbc_at_dev_close(atkbc_dev_t *dev);
 /* This is so we can disambiguate scan codes that would otherwise conflict and get
    passed on incorrectly. */
 extern uint16_t     convert_scan_code(uint16_t scan_code);

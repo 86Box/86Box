@@ -97,6 +97,7 @@
 #define ROM_MIROVIDEO_VISION868        "roms/video/s3/miroVIDEO 20SD PCI (S3 Vision868).bin"
 #define ROM_SPEA_TRIO32                "roms/video/s3/SPEA V7-Mirage P-32 (S3 Trio32 PCI).bin"
 #define ROM_DIAMOND_TRIO64V            "roms/video/s3/Diamond Stealth64 Video 2001 (S3 Trio64V+ PCI).bin"
+#define ROM_ELSAWIN1K_TRIO64V          "roms/video/s3/ELSA Winner 1000 Trio-V (S3 Trio64V+ PCI).bin"
 #define ROM_HERCULES_TRIO64V           "roms/video/s3/Hercules Terminator 64 Video (S3 Trio64V+ PCI).BIN"
 #define ROM_MIROMEDIA_TV               "roms/video/s3/miroMEDIA TV (S3 Trio64V+ PCI).rom"
 #define ROM_MIRO_TRIO64V               "roms/video/s3/miroVIDEO 22SD (S3 Trio64V+ PCI).BIN"
@@ -166,6 +167,7 @@ enum {
     S3_MIRO_TRIO64V,
     S3_ACER_TRIO64V2,
     S3_ASUS_TRIO64V2,
+    S3_ELSAWIN1K_TRIO64V,
     S3_USE_CONFIG_BIOS
 };
 
@@ -3159,6 +3161,10 @@ s3_out(uint16_t addr, uint8_t val, void *priv)
         case 0x3C9:
         case 0x3CA: /*0x3c6 alias*/
         case 0x3CB: /*0x3c7 alias*/
+            /* CR33 bit 4 (LOCK DACW) disables writes to the RAMDAC (3C6h-3C9h). */
+            if ((svga->crtc[0x33] & 0x10) && (addr <= 0x3c9))
+                return;
+
             if ((svga->crtc[0x55] & 0x03) == 0x00)
                 rs2 = !!(svga->crtc[0x43] & 2);
             else
@@ -3580,6 +3586,7 @@ s3_in(uint16_t addr, void *priv)
                     (s3->card_type == S3_PHOENIX_TRIO64VPLUS_ONBOARD) ||
                     (s3->card_type == S3_CARDEX_TRIO64VPLUS) ||
                     (s3->card_type == S3_DIAMOND_TRIO64V) ||
+                    (s3->card_type == S3_ELSAWIN1K_TRIO64V) ||
                     (s3->card_type == S3_HERCULES_TRIO64V) ||
                     (s3->card_type == S3_MIROMEDIA_TV) ||
                     (s3->card_type == S3_MIRO_TRIO64V)) && (svga->seqaddr == 0x17))
@@ -4120,6 +4127,13 @@ s3_recalctimings(svga_t *svga)
             svga->hsync_ext      = (svga->crtc[0x5d] & 0x20) ? 32 : 0;
         }
     }
+
+    /* An end of 0 that isn't reached before the line wraps blanks until the end of the line. Other
+       ends after the wrap also blank the first characters, up to the end (checked on a Trio64V+). */
+    const int last_char = (svga->htotal & 0x7fff) - 1;
+
+    if (!(svga->hblank_end_val & 0x3f) && (((svga->hblankstart + 0x3f) & ~0x3f) > last_char))
+        svga->hblank_end_val = last_char;
 
     svga->packed_4bpp = s3_accel_packed4(s3);
 
@@ -5101,7 +5115,7 @@ s3_trio64v_recalctimings(svga_t *svga)
         if ((svga->crtc[0x3a] & 0x10) && !svga->lowres) {
             switch (svga->bpp) {
                 case 8:
-                    svga->render = svga_render_8bpp_s3_highres;
+                    svga->render = svga_render_8bpp_highres;
                     break;
                 case 15:
                     svga->render = svga_render_15bpp_highres;
@@ -10864,6 +10878,11 @@ s3_init(const device_t *info)
             chip    = S3_TRIO64V;
             video_inform(VIDEO_FLAG_TYPE_SPECIAL, &timing_s3_trio64_pci);
             break;
+        case S3_ELSAWIN1K_TRIO64V:
+            bios_fn = ROM_ELSAWIN1K_TRIO64V;
+            chip    = S3_TRIO64V;
+            video_inform(VIDEO_FLAG_TYPE_SPECIAL, &timing_s3_trio64_pci);
+            break;
         case S3_HERCULES_TRIO64V:
             bios_fn = ROM_HERCULES_TRIO64V;
             chip    = S3_TRIO64V;
@@ -11512,6 +11531,7 @@ s3_init(const device_t *info)
         case S3_PHOENIX_TRIO64VPLUS_ONBOARD:
         case S3_CARDEX_TRIO64VPLUS:
         case S3_DIAMOND_TRIO64V:
+        case S3_ELSAWIN1K_TRIO64V:
         case S3_HERCULES_TRIO64V:
         case S3_MIROMEDIA_TV:
         case S3_MIRO_TRIO64V:
@@ -13076,6 +13096,16 @@ static const device_config_t s3_trio64vplus_pci_config[] = {
                 .size          = 32768,
                 .flags         = BIOS_LIMIT_MAX_MEMORY | (2 << 8),
                 .files         = { ROM_DIAMOND_TRIO64V, "" }
+            },
+            {
+                .name          = "ELSA Winner 1000 Trio/V",
+                .internal_name = "elsawin1ktriov_pci",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = S3_ELSAWIN1K_TRIO64V,
+                .size          = 32768,
+                .flags         = BIOS_LIMIT_MAX_MEMORY | (2 << 8),
+                .files         = { ROM_ELSAWIN1K_TRIO64V, "" }
             },
             {
                 .name          = "Hercules Terminator 64 Video",

@@ -54,7 +54,6 @@ extern void svga_render_8bpp_lowres(svga_t *svga);
 extern void svga_render_8bpp_highres(svga_t *svga);
 extern void svga_render_4bpp_tseng_highres(svga_t *svga);
 extern void svga_render_8bpp_clone_highres(svga_t *svga);
-extern void svga_render_8bpp_s3_highres(svga_t *svga);
 extern void svga_render_8bpp_tseng_lowres(svga_t *svga);
 extern void svga_render_8bpp_tseng_highres(svga_t *svga);
 extern void svga_render_15bpp_lowres(svga_t *svga);
@@ -67,9 +66,7 @@ extern void svga_render_24bpp_lowres(svga_t *svga);
 extern void svga_render_24bpp_highres(svga_t *svga);
 extern void svga_render_32bpp_lowres(svga_t *svga);
 extern void svga_render_32bpp_highres(svga_t *svga);
-extern void svga_render_ABGR8888_lowres(svga_t *svga);
 extern void svga_render_ABGR8888_highres(svga_t *svga);
-extern void svga_render_RGBA8888_lowres(svga_t *svga);
 extern void svga_render_RGBA8888_highres(svga_t *svga);
 
 extern void ibm8514_render_blank(svga_t *svga);

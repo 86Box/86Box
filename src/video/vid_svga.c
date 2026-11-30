@@ -875,6 +875,8 @@ svga_recalctimings(svga_t *svga)
     svga->rowoffset = svga->crtc[0x13];
 
     svga->clock = (svga->vidclock) ? VGACONST2 : VGACONST1;
+    svga->doubling_disabled = disable_doubling;
+    svga->doubling_swapped  = 0;
 
     svga->lowres = !!(svga->attrregs[0x10] & 0x40);
 
@@ -1405,7 +1407,7 @@ svga_recalctimings(svga_t *svga)
         video_force_resize_set_monitor(1, svga->monitor_index);
 
     svga->force_shifter_bypass = 0;
-    if ((svga->hdisp == 320) && (svga->dispend >= 400) && !svga->override && (svga->render != svga_render_8bpp_clone_highres)) {
+    if (!disable_doubling && (svga->hdisp == 320) && (svga->dispend >= 400) && !svga->override && (svga->render != svga_render_8bpp_clone_highres)) {
         svga->hdisp <<= 1;
         if (svga->render == svga_render_16bpp_highres)
             svga->render = svga_render_16bpp_lowres;
@@ -1423,6 +1425,44 @@ svga_recalctimings(svga_t *svga)
         }
         else
             svga->hdisp >>= 1;
+    }
+
+    if (disable_doubling) {
+        void (*highres)(svga_t *) = NULL;
+
+        if (svga->render == svga_render_2bpp_lowres)
+            highres = svga_render_2bpp_highres;
+        else if (svga->render == svga_render_2bpp_s3_lowres)
+            highres = svga_render_2bpp_s3_highres;
+        else if (svga->render == svga_render_4bpp_lowres)
+            highres = svga_render_4bpp_highres;
+        else if (svga->render == svga_render_8bpp_lowres)
+            highres = svga_render_8bpp_highres;
+        else if (svga->render == svga_render_8bpp_tseng_lowres)
+            highres = svga_render_8bpp_tseng_highres;
+        else if (svga->render == svga_render_15bpp_lowres)
+            highres = svga_render_15bpp_highres;
+        else if (svga->render == svga_render_15bpp_mix_lowres)
+            highres = svga_render_15bpp_mix_highres;
+        else if (svga->render == svga_render_16bpp_lowres)
+            highres = svga_render_16bpp_highres;
+        else if (svga->render == svga_render_24bpp_lowres)
+            highres = svga_render_24bpp_highres;
+        else if (svga->render == svga_render_32bpp_lowres)
+            highres = svga_render_32bpp_highres;
+        else if (svga->render == bt481_render_24bpp_lowres)
+            highres = bt481_render_24bpp_highres;
+
+        /* The lowres renderers emit each pixel twice, so the horizontal geometry is halved. */
+        if (highres != NULL) {
+            svga->render = highres;
+            svga->doubling_swapped = 1;
+            svga->hdisp >>= 1;
+            svga->x_add >>= 1;
+            svga->left_overscan >>= 1;
+            svga->monitor->mon_overscan_x >>= 1;
+            svga->force_shifter_bypass = 0;
+        }
     }
 
     svga->monitor->mon_interlace = 0;
@@ -1549,11 +1589,28 @@ svga_latch_panning(svga_t *svga)
             svga->scrollcache = (svga->scrollcache & 0x06) >> 1;
         }
 
-        if ((svga->seqregs[1] & 8) || (svga->render == svga_render_8bpp_lowres))
+        if (!svga->doubling_swapped && ((svga->seqregs[1] & 8) || (svga->render == svga_render_8bpp_lowres)))
             svga->scrollcache <<= 1;
 
         svga->x_add = svga->left_overscan - svga->scrollcache;
     }
+}
+
+/* With doubling disabled, only the first scanline of each group repeated by the
+   line doubling bit (and by the row scan counter in graphics modes) is drawn. */
+static int
+svga_skip_repeated_line(svga_t *svga)
+{
+    const int text = !(svga->gdcreg[6] & 1) && !(svga->attrregs[0x10] & 1);
+
+    if (!disable_doubling || (svga->vc == 0) || svga->override || svga->interlace)
+        return 0;
+
+    /* The low CRTC 0x17 bits make the row scan counter select the VRAM bank (CGA modes). */
+    if (!text && ((svga->crtc[0x17] & 3) != 3))
+        return 0;
+
+    return svga->linecountff || (!text && (svga->scanline != 0));
 }
 
 void
@@ -1566,6 +1623,7 @@ svga_poll(void *priv)
     int        wy;
     int        ret;
     int        old_ma;
+    int        skip = 0;
 
     svga_log("SVGA Poll.\n");
     if (!svga->linepos) {
@@ -1631,17 +1689,21 @@ svga_poll(void *priv)
 
                 svga->y_add >>= 1;
                 svga->displine >>= 1;
-            } else
+            } else if (svga_skip_repeated_line(svga))
+                skip = 1;
+            else
                 svga_do_render(svga);
 
-            if (svga->lastline < svga->displine)
+            if (!skip && (svga->lastline < svga->displine))
                 svga->lastline = svga->displine;
         }
 
         video_lightpen_check_trigger_strobe(svga->x_add, svga->displine, 0, svga->firstline, 1. / (svga->clock / (cpuclock * (double) (1ULL << 32))), svga->monitor_index);
-        svga->displine++;
-        if (svga->interlace)
+        if (!skip) {
             svga->displine++;
+            if (svga->interlace)
+                svga->displine++;
+        }
         if ((svga->cgastat & 8) && ((svga->displine & 15) == (svga->crtc[0x11] & 15)) && svga->vslines) {
             svga->cgastat &= ~8;
             /* Latch the panning in the same event that ends retrace, so that anything the guest
@@ -1687,7 +1749,7 @@ svga_poll(void *priv)
                     svga->scrollcache = (svga->scrollcache & 0x06) >> 1;
                 }
 
-                if ((svga->seqregs[1] & 8) || (svga->render == svga_render_8bpp_lowres))
+                if (!svga->doubling_swapped && ((svga->seqregs[1] & 8) || (svga->render == svga_render_8bpp_lowres)))
                     svga->scrollcache <<= 1;
 
                 svga->x_add = svga->left_overscan - svga->scrollcache;
@@ -1799,6 +1861,9 @@ svga_poll(void *priv)
             uint8_t blank = (svga->scrblank & ~0x20) | (svga->seqregs[1] & 0x20);
             if (svga->scrblank != blank) {
                 svga->scrblank   = blank;
+                svga->fullchange = 3;
+                svga_recalctimings(svga);
+            } else if (svga->doubling_disabled != disable_doubling) {
                 svga->fullchange = 3;
                 svga_recalctimings(svga);
             }
@@ -1947,8 +2012,6 @@ svga_init(const device_t *info, svga_t *svga, void *priv, int memsize,
 
     svga->cable_connected = 1;
     svga->ksc5601_english_font_type = 0;
-
-    svga->ignore_dac_mask = 0;
 
     /* TODO: Move DEVICE_MCA to 16-bit once the device flags have been appropriately corrected. */
     if ((info->flags & DEVICE_MCA) || (info->flags & DEVICE_MCA32) ||

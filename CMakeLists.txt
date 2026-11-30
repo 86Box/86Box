@@ -141,6 +141,7 @@ option(AUTOMATION   "Enable the automation control socket"                      
 option(DISASM       "Disassembler in the memory viewer (Zydis)"                   ON)
 option(DEV_BRANCH   "Development branch"                                         OFF)
 option(DISCORD      "Discord Rich Presence support"                              ON)
+option(ENABLE_PC98_LOG "Enable PC-98 diagnostics in logging builds"                OFF)
 option(ENABLE_MODEM_LOG "Enable modem logging"                                   OFF)
 option(ENABLE_MODEM_DEBUG "Enable detailed modem logging (requires ENABLE_MODEM_LOG)" OFF)
 option(ENABLE_MODEM_ADVANCED_CONFIG "Show advanced modem configuration options" OFF)
@@ -167,9 +168,11 @@ option(SDL2         "Use SDL2 instead of SDL3"                                  
 option(BUILD_TESTING "Build the unit test suite"                                  OFF)
 option(BUILD_BENCHMARKS "Build performance benchmarks"                            OFF)
 
+if(DEV_BRANCH)
+    add_compile_definitions(PC98_EXPERIMENTAL)
+endif()
 option(POWERVR_PCX_DEV "PowerVR PCX: developer/test settings in the device" OFF)
 option(ENABLE_VORTEX2_LOG "Enable Aureal Vortex 2 logging"                  OFF)
-
 
 if(BUILD_TESTING)
     enable_testing()
@@ -281,6 +284,9 @@ if(QT)
 endif()
 
 # Determine the build type
+# CMake's Release configuration must also silence diagnostics, including with
+# multi-configuration generators and when the packaging RELEASE option is off.
+add_compile_definitions("$<$<CONFIG:Release>:RELEASE_BUILD>")
 set(RELEASE_BUILD   OFF)
 set(BETA_BUILD      OFF)
 set(ALPHA_BUILD     OFF)
@@ -289,7 +295,7 @@ string(TOLOWER "${BUILD_TYPE}" BUILD_TYPE_LOWER)
 if(BUILD_TYPE_LOWER STREQUAL "release")
     # Release build
     set(RELEASE_BUILD ON)
-    add_compile_definitions(RELEASE_BUILD)
+    add_compile_definitions("$<$<NOT:$<CONFIG:Debug>>:RELEASE_BUILD>")
 elseif(BUILD_TYPE_LOWER STREQUAL "beta")
     # Beta build
     set(BETA_BUILD ON)
@@ -318,5 +324,9 @@ if(LIBASAN)
 endif()
 
 set(CMAKE_TOP_LEVEL_PROCESSED TRUE)
+
+if(ENABLE_PC98_LOG)
+    add_compile_definitions(ENABLE_PC98_LOG=1)
+endif()
 
 add_subdirectory(src)
