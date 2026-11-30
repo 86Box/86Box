@@ -8,9 +8,9 @@ name: CMake (Linux)
 # extras build.sh adds (librashader, MDSX, Aaru, Ghostscript). The pull request
 # builds remain the more portable Linux builds.
 #
-# The build types marked manual are only built on manual runs with the full
-# matrix option. Among them are the x86_64 SDL and Qt 6 Dev Debug builds, which
-# the CodeQL workflow already makes.
+# The build types and user interfaces marked manual are only built on manual
+# runs with the full matrix option. Among them are the x86_64 SDL and Qt 6 Dev
+# Debug builds, which the CodeQL workflow already makes.
 
 on:
 
@@ -75,8 +75,8 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        # Build types marked manual are only built on manual runs with the
-        # full matrix option
+        # Build types and user interfaces marked manual are only built on
+        # manual runs with the full matrix option
         build:
 #          - name: Regular
 #            preset: regular
@@ -91,11 +91,27 @@ jobs:
           - name: SDL GUI
             slug: SDL
             qt: off
+            qt6: off
             sdl_shader: on
             static: on
+          - name: Qt 5 GUI
+            slug: Qt5
+            qt: on
+            qt6: off
+            sdl_shader: off
+            qmake: /usr/lib/qt5/bin/qmake
+            manual: true
+            packages: >-
+              qtbase5-dev
+              qtbase5-private-dev
+              qttools5-dev
+              qttranslations5-l10n
+              libevdev-dev
+              libxkbcommon-x11-dev
           - name: Qt 6 GUI
             slug: Qt6
             qt: on
+            qt6: on
             sdl_shader: off
             qmake: /usr/lib/qt6/bin/qmake
             packages: >-
@@ -119,6 +135,8 @@ jobs:
         # 'never', which no entry has, instead
         exclude:
           - build:
+              manual: ${{ !inputs.full_matrix || 'never' }}
+          - ui:
               manual: ${{ !inputs.full_matrix || 'never' }}
 
     steps:
@@ -151,6 +169,7 @@ jobs:
         run: >-
           cmake -S . -B build --preset ${{ matrix.build.preset }}
           -D QT=${{ matrix.ui.qt }}
+          -D USE_QT6=${{ matrix.ui.qt6 }}
           -D USE_SDL_SHADER=${{ matrix.ui.sdl_shader }}
 
       - name: Build
