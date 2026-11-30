@@ -159,6 +159,7 @@ typedef struct tex_state_t {
     int                max_level;
     int                fast_c, fast_a; /* combiner shortcut, see comb_classify() */
     int                xpr;
+    uint32_t           xpr_key; /* TexXprClr in the texel's ARGB8888 form */
     float              lod_bias;
     const tile_info_t *ti;
     int                bpp; /* bytes per texel, or per block for S3TC */
@@ -345,6 +346,8 @@ level_size(const tex_state_t *t, int w, int h)
     return 64 * t->bpp;
 }
 
+static inline uint32_t rgb565_to_argb(uint16_t c);
+
 static void
 tex_setup(raster_t *r, int n)
 {
@@ -444,6 +447,38 @@ tex_setup(raster_t *r, int n)
     t->max_level = t->levels - 1;
     if (((ctrl >> 12) & 0xf) < t->max_level)
         t->max_level = (ctrl >> 12) & 0xf;
+
+    /* texXprEn is a colour key, not an alpha test: a texel equal to
+       TexXprClr (26h) is dropped. S3's Windows 9x OpenGL ICD and D3D driver
+       set it on every stage with a key of 0, which only drops black texels
+       of zero alpha (they add nothing under the usual blends); dropping
+       every zero-alpha texel loses additive layers such as the Quake III
+       menu banner. The key is held in the texel's own format, so convert it
+       like a texel; for S3TC, the zero key matches transparent black. */
+    t->xpr_key = 0;
+    if (t->xpr && !t->s3tc) {
+        uint32_t key = dev->s3d.regs[R_TEXXPRCLR];
+
+        switch (t->fmt) {
+            case TFT_ARGB8888:
+                t->xpr_key = key;
+                break;
+            case TFT_ARGB1555:
+                t->xpr_key = ((key & 0x8000) ? 0xff000000 : 0) | ((((key >> 10) & 0x1f) * 255 / 31) << 16) |
+                             ((((key >> 5) & 0x1f) * 255 / 31) << 8) | ((key & 0x1f) * 255 / 31);
+                break;
+            case TFT_ARGB4444:
+                t->xpr_key = (((key >> 12) & 0xf) * 0x11 << 24) | (((key >> 8) & 0xf) * 0x11 << 16) |
+                             (((key >> 4) & 0xf) * 0x11 << 8) | ((key & 0xf) * 0x11);
+                break;
+            case TFT_RGB565:
+                t->xpr_key = rgb565_to_argb(key & 0xffff);
+                break;
+            default:
+                /* Palettized and 8-bit formats: transparent black. */
+                break;
+        }
+    }
 }
 
 static void apply_texture(raster_t *r, const tex_state_t *t, uint32_t texel, const int *diff, int *cur);
@@ -593,7 +628,10 @@ tex_addr(const tex_state_t *t, int level, int x, int y)
 
             return base + (x >> t->tws) * tile_stride + (sy * ti->win + sx) * t->subsz + in;
         }
-        return base + (sy * (w >> t->sws) + sx) * t->subsz + in;
+        /* Narrower than a tile: one column of row-major subtiles for the
+           whole height, which can exceed a tile's (a 32x32 16-bit texture
+           is 4 subtile rows, not 2). */
+        return base + ((y >> t->shs) * (w >> t->sws) + sx) * t->subsz + in;
     }
 
     /* Small levels. */
@@ -970,16 +1008,17 @@ blend_factor(int mode, int src, const int *s, const int *d, int c)
    follow from the TBC_* values its driver and S3's Windows driver use:
 
      arg1 select    0 = texel, 1..3 = current colour (diffuse in stage 0)
-     arg2 select    0, 4 = texel, 3 = blend colour (39h), others current
-     mod1 select    0 = arg2, 1 = zero
-     mod2 select    0 = arg1, 1 = blend alpha (TexCtrl blend alpha select),
+     arg2 select    0 = current colour, 4 = texel
+     mod1 select    0 = arg1, 1 = zero
+     mod2 select    0 = arg2, 1 = blend alpha (TexCtrl blend alpha select),
                     2 = one, 3 = blend colour
      add select     0 = zero, 1 = arg1, 2 = arg2, 3 = blend colour
      doBlend        result = mod1 * (1 - mod2) + add * mod2
      otherwise      result = mod1 * mod2 + add (or minus add, 2's complement)
 
    followed by the optional -0.5 bias, the left shift (x1/x2/x4) and the
-   stage clamp. */
+   stage clamp. MeTaL uses a zero blend control on texture unit 1 to
+   multiply the first stage's result by the lightmap texel. */
 static inline int
 comb_alpha_sel(int sel, int ta, const int *cur, const int *diff, uint32_t bc)
 {
@@ -1031,7 +1070,6 @@ apply_texture(raster_t *r, const tex_state_t *t, uint32_t texel, const int *diff
     for (int i = 0; i < 3; i++) {
         a1[i] = (tbc & 3) ? cur[i] : tx[i];
         switch ((tbc >> 2) & 7) {
-            case 0:
             case 4:
                 a2[i] = tx[i];
                 break;
@@ -1045,7 +1083,6 @@ apply_texture(raster_t *r, const tex_state_t *t, uint32_t texel, const int *diff
     }
     a1[3] = (tbc & 3) ? cur[3] : tx[3];
     switch ((tbc >> 2) & 7) {
-        case 0:
         case 4:
             a2[3] = tx[3];
             break;
@@ -1071,13 +1108,13 @@ apply_texture(raster_t *r, const tex_state_t *t, uint32_t texel, const int *diff
         int blend_a = comb_alpha_sel(ctrl >> 22, tx[3], cur, diff, bc);
 
         for (int i = 0; i < 3; i++) {
-            int m1 = (tbc & (1 << 8)) ? 0 : a2[i];
+            int m1 = (tbc & (1 << 8)) ? 0 : a1[i];
             int m2;
             int add;
 
             switch ((tbc >> 9) & 3) {
                 case 0:
-                    m2 = a1[i];
+                    m2 = a2[i];
                     break;
                 case 1:
                     m2 = blend_a;
@@ -1117,7 +1154,6 @@ apply_texture(raster_t *r, const tex_state_t *t, uint32_t texel, const int *diff
         int add;
 
         switch ((tbc >> 18) & 7) {
-            case 0:
             case 4:
                 aa2 = tx[3];
                 break;
@@ -1132,10 +1168,10 @@ apply_texture(raster_t *r, const tex_state_t *t, uint32_t texel, const int *diff
             aa1 = 255 - aa1;
         if (ctrl & (1u << 31))
             aa2 = 255 - aa2;
-        m1 = (tbc & (1 << 21)) ? 0 : aa2;
+        m1 = (tbc & (1 << 21)) ? 0 : aa1;
         switch ((tbc >> 22) & 3) {
             case 0:
-                m2 = aa1;
+                m2 = aa2;
                 break;
             case 1:
                 m2 = comb_alpha_sel(ctrl >> 28, tx[3], cur, diff, bc);
@@ -1318,8 +1354,42 @@ plot(raster_t *r, int x, int y, float z, int *c, int *spec, int fog)
 /* Triangle setup and scan conversion                                  */
 /* ------------------------------------------------------------------ */
 
+/* comb_classify() runs the full combiner a dozen times; its result only
+   depends on the stage's TexBlendCtrl and TexCtrl and on the blend color,
+   which games switch between a handful of values. */
+#define COMB_CACHE_SIZE 64
+
+typedef struct comb_cache_t {
+    uint32_t tbc[COMB_CACHE_SIZE];
+    uint32_t ctrl[COMB_CACHE_SIZE];
+    uint32_t bc[COMB_CACHE_SIZE];
+    uint8_t  fast[COMB_CACHE_SIZE]; /* fast_c | (fast_a << 4) */
+    uint8_t  valid[COMB_CACHE_SIZE];
+} comb_cache_t;
+
 static void
-raster_setup(raster_t *r, savage_t *dev)
+comb_classify_cached(raster_t *r, tex_state_t *t, comb_cache_t *cc)
+{
+    uint32_t h = t->tbc ^ (t->ctrl * 0x9e3779b1u) ^ (r->blend_color * 0x85ebca6bu);
+    int      e = (h ^ (h >> 16) ^ (h >> 8)) & (COMB_CACHE_SIZE - 1);
+
+    if (cc && cc->valid[e] && (cc->tbc[e] == t->tbc) && (cc->ctrl[e] == t->ctrl) && (cc->bc[e] == r->blend_color)) {
+        t->fast_c = cc->fast[e] & 0x0f;
+        t->fast_a = cc->fast[e] >> 4;
+        return;
+    }
+    comb_classify(r, t);
+    if (cc) {
+        cc->tbc[e]   = t->tbc;
+        cc->ctrl[e]  = t->ctrl;
+        cc->bc[e]    = r->blend_color;
+        cc->fast[e]  = (uint8_t) (t->fast_c | (t->fast_a << 4));
+        cc->valid[e] = 1;
+    }
+}
+
+static void
+raster_setup(raster_t *r, savage_t *dev, comb_cache_t *cc)
 {
     uint32_t dlc  = dev->s3d.regs[R_DRAWLOCALCTRL];
     uint32_t zc   = dev->s3d.regs[R_ZBUFCTRL];
@@ -1387,7 +1457,7 @@ raster_setup(raster_t *r, savage_t *dev)
     tex_setup(r, 1);
     for (int n = 0; n < 2; n++) {
         if (r->tex[n].enabled)
-            comb_classify(r, &r->tex[n]);
+            comb_classify_cached(r, &r->tex[n], cc);
     }
     if (r->tex[0].enabled && ((r->tex[0].fmt == TFT_Pal8Bit565) || (r->tex[0].fmt == TFT_Pal8Bit1555) ||
                               (r->tex[0].fmt == TFT_Pal8Bit4444)))
@@ -1441,7 +1511,7 @@ pixel_lod(const raster_t *r, const tex_state_t *t, const float *pu, const float 
    waits for the queue to drain, so the guest sees the usual in-order
    engine. */
 #define RQ_SIZE  4096
-#define R_SLOTS  8
+#define R_SLOTS  32
 
 typedef struct tri_job_t {
     int   slot;
@@ -1458,10 +1528,12 @@ typedef struct render_ctx_t {
     ATOMIC_INT tail; /* jobs queued (monotonic) */
     ATOMIC_INT run;
     ATOMIC_INT sleeping;
+    ATOMIC_INT waiting; /* the CPU thread waits for a particular job */
     thread_t  *thread;
     event_t   *wake;
     event_t   *idle;
     int        threaded;
+    comb_cache_t comb;
 } render_ctx_t;
 
 static void draw_triangle_exec(raster_t *r, const float *v0, const float *v1, const float *v2);
@@ -1489,6 +1561,8 @@ render_thread(void *priv)
             draw_triangle_exec(&c->slot[j->slot], j->v[0], j->v[1], j->v[2]);
         }
         c->head = h + 1;
+        if (c->waiting)
+            thread_set_event(c->idle);
     }
     thread_set_event(c->idle);
 }
@@ -1518,8 +1592,28 @@ s3_savage_3d_wait_idle(savage_t *dev)
     }
 }
 
+/* Wait until queued job number job has been drawn (not for the whole
+   queue to drain). */
+static void
+wait_job(render_ctx_t *c, int job)
+{
+    if (!c->threaded)
+        return;
+    c->waiting = 1;
+    while ((int) (c->head - job) <= 0) {
+        thread_reset_event(c->idle);
+        if ((int) (c->head - job) > 0)
+            break;
+        if (c->sleeping)
+            thread_set_event(c->wake);
+        thread_wait_event(c->idle, 1);
+    }
+    c->waiting = 0;
+}
+
 /* Current state slot, decoding the registers into a free slot after they
-   changed. */
+   changed. A slot is reused once the last triangle queued with it has been
+   drawn. */
 static int
 raster_get(savage_t *dev)
 {
@@ -1529,8 +1623,8 @@ raster_get(savage_t *dev)
         int n = (c->cur + 1) % R_SLOTS;
 
         if (c->slot_used[n] && ((int) (c->head - (int) c->slot_job[n]) <= 0))
-            s3_savage_3d_wait_idle(dev);
-        raster_setup(&c->slot[n], dev);
+            wait_job(c, (int) c->slot_job[n]);
+        raster_setup(&c->slot[n], dev, &c->comb);
         c->slot[n].hdisp      = dev->svga.hdisp;
         c->slot_used[n]       = 0;
         c->cur                = n;
@@ -1546,6 +1640,7 @@ draw_triangle(savage_t *dev, const float *v0, const float *v1, const float *v2)
     int           sl = raster_get(dev);
     tri_job_t    *j;
     int           t;
+
 
     if (!c->threaded) {
         draw_triangle_exec(&c->slot[sl], v0, v1, v2);
@@ -1576,6 +1671,7 @@ draw_triangle_exec(raster_t *r, const float *v0, const float *v1, const float *v
     float        attr[3][V_N];
     float        pl[V_N][3]; /* plane: value at (0,0), d/dx, d/dy */
     float        ex[3][3];   /* edge functions: value at (0,0), d/dx, d/dy */
+    int          tl[3];      /* edge owns the pixel centres lying on it */
     float        dx1;
     float        dy1;
     float        dx2;
@@ -1660,15 +1756,23 @@ draw_triangle_exec(raster_t *r, const float *v0, const float *v1, const float *v
         ex[i][1] = -(b[V_Y] - a[V_Y]) * sgn;
         ex[i][2] = (b[V_X] - a[V_X]) * sgn;
         ex[i][0] = -(ex[i][1] * a[V_X] + ex[i][2] * a[V_Y]);
+        /* Left edge: the inside lies towards +x; top edge: horizontal with
+           the inside below it (y grows downwards). */
+        tl[i] = (ex[i][1] > 0.0f) || ((ex[i][1] == 0.0f) && (ex[i][2] > 0.0f));
     }
 
+    /* Pixel centres are at integer coordinates (the Direct3D convention):
+       S3's OpenGL ICD subtracts 0.5 from every vertex, so a full-screen
+       quad arrives as -0.5..639.5 x -0.5..479.5. Sampling at x + 0.5 put
+       the last row and column exactly on the quad's edges and left them
+       undrawn (stale lines at the bottom and right of Quake III's menus). */
     x0 = clampi((int) floorf(fminf(v0[V_X], fminf(v1[V_X], v2[V_X]))), r->sc_x0, r->sc_x1);
-    x1 = clampi((int) ceilf(fmaxf(v0[V_X], fmaxf(v1[V_X], v2[V_X]))), r->sc_x0, r->sc_x1 + 1);
+    x1 = clampi((int) floorf(fmaxf(v0[V_X], fmaxf(v1[V_X], v2[V_X]))) + 1, r->sc_x0, r->sc_x1 + 1);
     y0 = clampi((int) floorf(fminf(v0[V_Y], fminf(v1[V_Y], v2[V_Y]))), r->sc_y0, r->sc_y1);
-    y1 = clampi((int) ceilf(fmaxf(v0[V_Y], fmaxf(v1[V_Y], v2[V_Y]))), r->sc_y0, r->sc_y1 + 1);
+    y1 = clampi((int) floorf(fmaxf(v0[V_Y], fmaxf(v1[V_Y], v2[V_Y]))) + 1, r->sc_y0, r->sc_y1 + 1);
 
     for (int y = y0; y < y1; y++) {
-        float py = (float) y + 0.5f;
+        float py = (float) y;
         float lo = (float) x0;
         float hi = (float) x1;
         int   xs;
@@ -1679,12 +1783,12 @@ draw_triangle_exec(raster_t *r, const float *v0, const float *v1, const float *v
             float e = ex[i][0] + ex[i][2] * py;
 
             if (ex[i][1] > 0.0f) {
-                float b = -e / ex[i][1] - 0.5f;
+                float b = -e / ex[i][1];
 
                 if (b > lo)
                     lo = b;
             } else if (ex[i][1] < 0.0f) {
-                float b = -e / ex[i][1] - 0.5f + 1.0f;
+                float b = -e / ex[i][1] + 1.0f;
 
                 if (b < hi)
                     hi = b;
@@ -1699,7 +1803,7 @@ draw_triangle_exec(raster_t *r, const float *v0, const float *v1, const float *v
             xe = x1;
 
         for (int x = xs; x < xe; x++) {
-            float px = (float) x + 0.5f;
+            float px = (float) x;
             float rhw;
             float inv;
             float z;
@@ -1708,11 +1812,22 @@ draw_triangle_exec(raster_t *r, const float *v0, const float *v1, const float *v
             int   spec[3] = { 0, 0, 0 };
             int   fog     = 255;
 
-            /* Top-left rule: include edges with w == 0 only on top/left. */
-            if (((ex[0][0] + ex[0][1] * px + ex[0][2] * py) < 0.0f) ||
-                ((ex[1][0] + ex[1][1] * px + ex[1][2] * py) < 0.0f) ||
-                ((ex[2][0] + ex[2][1] * px + ex[2][2] * py) < 0.0f))
-                continue;
+            /* Top-left rule: a pixel centre exactly on an edge belongs to
+               the triangle only for its top and left edges. */
+            {
+                int out = 0;
+
+                for (int i = 0; i < 3; i++) {
+                    float e = ex[i][0] + ex[i][1] * px + ex[i][2] * py;
+
+                    if ((e < 0.0f) || ((e == 0.0f) && !tl[i])) {
+                        out = 1;
+                        break;
+                    }
+                }
+                if (out)
+                    continue;
+            }
 
 #define PL(k) (pl[k][0] + pl[k][1] * px + pl[k][2] * py)
             rhw = PL(V_W);
@@ -1743,7 +1858,7 @@ draw_triangle_exec(raster_t *r, const float *v0, const float *v1, const float *v
                 float    lod   = r->tex[0].mipmap ? pixel_lod(r, &r->tex[0], pl[V_U0], pl[V_V0], pl[V_W], u, vv, rhw) : 0.0f;
                 uint32_t texel = tex_sample(r, &r->tex[0], u, vv, lod);
 
-                if (r->tex[0].xpr && !(texel & 0xff000000))
+                if (r->tex[0].xpr && (texel == r->tex[0].xpr_key))
                     continue;
                 apply_texture_fast(r, &r->tex[0], texel, diff, c);
             }
@@ -1839,11 +1954,20 @@ emit_vertex(savage_t *dev, const float *vtx)
     dev->eng.ops++;
 }
 
+/* Register loads only cost a new render state when they change what
+   raster_setup() decodes. Drivers reload whole register blocks before every
+   draw, mostly with the values already there. The vertex buffer address is
+   not part of the render state; rewriting the palette address reloads the
+   palette from video memory even with the same value. */
 void
-s3_savage_3d_reg_write(savage_t *dev, int idx, uint32_t val)
+s3_savage_3d_reg_write(savage_t *dev, int idx, uint32_t old, uint32_t val)
 {
-    dev->s3d.regs[idx & 0xff] = val;
-    dev->s3d.raster_valid     = 0;
+    idx &= 0xff;
+    dev->s3d.regs[idx] = val;
+    if (idx == R_VERTBUFADDR)
+        return;
+    if ((old != val) || (idx == R_TEXPALADDR))
+        dev->s3d.raster_valid = 0;
 }
 
 void
