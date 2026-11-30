@@ -663,13 +663,7 @@ tandy2k_pit1_load(UNUSED(uint8_t mode), int count)
 static void
 tandy2k_spkr_out(int new_out, UNUSED(int old_out), UNUSED(void *priv))
 {
-    const uint16_t count = pit_devs[0].get_count(pit_devs[0].data, 0);
-
-    speaker_update();
-
-    /* Anything under 25 counts is shorter than one sample at 44 kHz and
-       would only alias, so the PC speaker model silences it. */
-    speakon = ((count ? count : 0x10000) < 25) ? 0 : new_out;
+    speaker_set_out(!new_out);
 }
 
 /* PC3 (INTR A) drives LPRINT13. The board also acknowledges the printer
@@ -745,11 +739,7 @@ tandy2k_write(uint16_t addr, uint8_t val, void *priv)
             /* SPKRGATE enables counter 0 (the tone generator) and SPKRDATA
                is the speaker data bit, which the board ANDs with the counter
                output. RFRQGATE gates the refresh and baud rate counters. */
-            speaker_update();
-            speaker_gated  = (uint8_t) ((val >> 2) & 0x01);
-            speaker_enable = (uint8_t) ((val >> 3) & 0x01);
-            if (speaker_enable)
-                was_speaker_enable = 1;
+            speaker_set_input((uint8_t) ((val >> 2) & 0x01), (uint8_t) ((val >> 3) & 0x01));
             pit_devs[0].set_gate(pit_devs[0].data, 0, speaker_gated);
 
             /* RFRQGATE gates the refresh and baud clocks, EXTCLK switches the

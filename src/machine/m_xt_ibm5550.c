@@ -2405,13 +2405,8 @@ kbd_write(uint16_t port, uint8_t val, void *priv)
                 kbd->clk_hold = !!(kbd->pb & 0x04);
 
             timer_process();
-            speaker_update();
             // if(!speaker_enable && (val & 2)) epoch_log("Buz!\n");
-            speaker_gated  = val & 2;
-            speaker_enable = val & 2;
-
-            if (speaker_enable)
-                was_speaker_enable = 1;
+            speaker_set_input(val & 2, val & 2);
             pit_devs[0].set_gate(pit_devs[0].data, TIMER_CTR_2, val & 2);
 
             if (val & 0x80) {

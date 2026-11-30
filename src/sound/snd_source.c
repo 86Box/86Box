@@ -649,7 +649,14 @@ sound_source_get_phase(void *priv)
     if ((src == NULL) || !src->latch || !timer_is_enabled(&src->timer))
         return 0.0;
 
-    phase = 1.0 - ((double) timer_get_remaining_u64(&src->timer) / (double) src->latch);
+    /* In a timer callback, take the time the event was due: the CPU may
+       have run on past it before timers were processed. */
+    {
+        const int128_t rem = (int128_t) ((((uint128_t) src->timer.ts_integer << 32) | src->timer.ts_frac) -
+                                         timer_get_now_u64());
+
+        phase = 1.0 - ((double) ((rem > 0) ? rem : 0) / (double) src->latch);
+    }
     if (phase < 0.0)
         phase = 0.0;
     else if (phase > 1.0)

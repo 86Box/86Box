@@ -10,6 +10,10 @@
 uint64_t TIMER_USEC;
 uint64_t timer_target;
 
+/* The due time of the timer whose callback is running, in 32:32 format. */
+int       timer_cb_active = 0;
+uint128_t timer_cb_ts     = 0;
+
 /*Enabled timers are stored in a linked list, with the first timer to expire at
   the head.*/
 pc_timer_t *timer_head = NULL;
@@ -134,9 +138,16 @@ timer_process(void)
                have a NULL callback when no operation
                is needed.
              */
+            const int       was_active = timer_cb_active;
+            const uint128_t was_ts     = timer_cb_ts;
+
+            timer_cb_active    = 1;
+            timer_cb_ts        = ((uint128_t) timer->ts_integer << 32) | timer->ts_frac;
             timer->in_callback = 1;
             timer->callback(timer->priv);
             timer->in_callback = 0;
+            timer_cb_active    = was_active;
+            timer_cb_ts        = was_ts;
         }
     }
 
