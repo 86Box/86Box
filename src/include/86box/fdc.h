@@ -195,6 +195,7 @@ typedef struct fdc_t {
     void *fifo_p;
     int fifointest;
     uint8_t drive_interface_gated;
+    uint8_t ready_dropped; /* PC-98: units whose media was removed */
 
     sector_id_t read_track_sector;
     sector_id_t format_sector_id;

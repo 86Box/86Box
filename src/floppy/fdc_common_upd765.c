@@ -2760,7 +2760,10 @@ fdc_media_removed(fdc_t *fdc, int drive)
 {
     /* PC-98 wires the mechanism's READY input to the 765. IBM PC adapters
      * tie it active and still detect absent media by searching for IDs. */
-    if (!(fdc->flags & FDC_FLAG_PC98) || real_drive(fdc, fdc->drive) != drive || fdc->pnum != fdc->ptot || !(fdc->stat & 0x10) || (fdc->stat & 0xf0) == 0xd0 || (fdc->stat & 0xf0) == 0x90)
+    if (!(fdc->flags & FDC_FLAG_PC98))
+        return;
+    fdc->ready_dropped |= 1 << (drive & 3);
+    if (real_drive(fdc, fdc->drive) != drive || fdc->pnum != fdc->ptot || !(fdc->stat & 0x10) || (fdc->stat & 0xf0) == 0xd0 || (fdc->stat & 0xf0) == 0x90)
         return;
 
     if (fdc_command_uses_media(fdc->processed_cmd)) {
