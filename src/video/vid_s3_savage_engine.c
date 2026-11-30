@@ -204,12 +204,6 @@ bd_bytes(const savage_bd_t *bd)
 }
 
 static inline uint32_t
-tile_addr(uint32_t base, uint32_t pitch_px, int bpp_bytes, int x, int y)
-{
-    return base + savage_tile_offset(x, y, bpp_bytes, savage_tiles_per_row(pitch_px, bpp_bytes));
-}
-
-static inline uint32_t
 bd_addr(savage_t *dev, const savage_bd_t *bd, int x, int y)
 {
     if (bd->tiled)
@@ -1735,62 +1729,74 @@ s3_savage_engine_close(savage_t *dev)
 /* Tiled apertures                                                     */
 /* ------------------------------------------------------------------ */
 
+/* Work out the layout of the five tiled surface apertures. */
+void
+s3_savage_aperture_update(savage_t *dev)
+{
+    for (int i = 0; i < 5; i++) {
+        savage_aperture_t *a        = &dev->aper[i];
+        uint32_t           reg      = dev->tiled_surf[i];
+        uint32_t           width    = (reg >> 20) & 0x3f; /* tiles */
+        int                bpb;
+        uint32_t           pitch;
+
+        if ((reg >> 30) < 2) {
+            /* 4/8 bpp surfaces are not tiled on the Savage4. */
+            a->bpb = 0;
+            continue;
+        }
+        bpb = ((reg >> 30) == 2) ? 2 : 4;
+
+        /* The aperture has a fixed pitch (4 KB at 16 bpp, 8 KB at 32 bpp)
+           in the MS-1 tile mode (MM850C bit 15) and for surfaces with bit
+           29 (the "Y range" flag) clear: S3's Windows NT 4 driver programs
+           81000000h / C2000000h at 1024x768x16 / x32 and writes its rows
+           4 / 8 KB apart. With bit 29 set the pitch is the surface width
+           rounded up to a power of two, at least 2 KB at 16 bpp and 4 KB
+           at 32 bpp (X.Org GetTileAperturePitch2000; S3's Windows 9x driver
+           at 1024x768x16 = 2 KB and 800x600x32 = 4 KB, the Windows 2000
+           driver at 1024x768x32 = 4 KB). */
+        if ((dev->advfunc_cntl & 0x8000) || !(reg & 0x20000000) || !width)
+            pitch = (bpb == 2) ? 0x1000 : 0x2000;
+        else {
+            pitch = (bpb == 2) ? 0x800 : 0x1000;
+            while (pitch < (width << 7))
+                pitch <<= 1;
+        }
+
+        a->bpb         = bpb;
+        a->pitch_shift = 0;
+        while ((1u << a->pitch_shift) < pitch)
+            a->pitch_shift++;
+        /* Bits 19:0: surface offset in 32-byte units. The S3 Windows 9x
+           driver points surface 2 at each DirectDraw back buffer in turn
+           before locking it (A0A05500h for a 640x480x16 buffer at AA000h). */
+        a->base = (reg & 0xfffff) << 5;
+        /* A surface without a width is as wide as the aperture pitch. */
+        a->tpr = width ? width : (pitch >> 7);
+    }
+}
+
 uint32_t
 s3_savage_tiled_addr(savage_t *dev, uint32_t off)
 {
-    int      surf;
-    uint32_t reg;
-    int      bpb;
-    uint32_t pitch;
-    uint32_t width_px;
-    int      x;
-    int      y;
-    uint32_t base;
+    const savage_aperture_t *a;
+    uint32_t                 x;
+    uint32_t                 y;
+    int                      sh;
 
     off -= 0x2000000;
-    surf = off >> 24;
-    if (surf > 4)
+    if ((off >> 24) > 4)
         return off & dev->vram_mask;
+    a = &dev->aper[off >> 24];
     off &= 0xffffff;
-    reg  = dev->tiled_surf[surf];
+    if (!a->bpb)
+        return off & dev->vram_mask;
 
-    switch (reg >> 30) {
-        case 0:
-        case 1:
-            /* 4/8 bpp surfaces are not tiled on the Savage4. */
-            return off & dev->vram_mask;
-        case 2:
-            bpb = 2;
-            break;
-        default:
-            bpb = 4;
-            break;
-    }
-    width_px = ((reg >> 20) & 0x3f) * (128 / bpb);
-    /* Bits 19:0: surface offset in 32-byte units. The S3 Windows 9x driver
-       points surface 2 at each DirectDraw back buffer in turn before
-       locking it (A0A05500h for a 640x480x16 buffer at AA000h). */
-    base     = (reg & 0xfffff) << 5;
-    /* The aperture has a fixed pitch (4 KB at 16 bpp, 8 KB at 32 bpp) in the
-       MS-1 tile mode (MM850C bit 15) and for surfaces with bit 29 (the
-       "Y range" flag) clear: S3's Windows NT 4 driver programs 81000000h /
-       C2000000h at 1024x768x16 / x32 and writes its rows 4 / 8 KB apart.
-       With bit 29 set the pitch is the surface width rounded up to a power
-       of two, at least 2 KB at 16 bpp and 4 KB at 32 bpp (X.Org
-       GetTileAperturePitch2000; S3's Windows 9x driver at 1024x768x16 = 2 KB
-       and 800x600x32 = 4 KB, the Windows 2000 driver at 1024x768x32 = 4 KB). */
-    if ((dev->advfunc_cntl & 0x8000) || !(reg & 0x20000000) || !width_px)
-        pitch = (bpb == 2) ? 0x1000 : 0x2000;
-    else {
-        pitch = (bpb == 2) ? 0x800 : 0x1000;
-        while (pitch < width_px * bpb)
-            pitch <<= 1;
-    }
-    y = off / pitch;
-    x = (off % pitch) / bpb;
-    if (!width_px)
-        width_px = pitch / bpb;
-    return (tile_addr(base, width_px, bpb, x, y) + (off % bpb)) & dev->vram_mask;
+    sh = (a->bpb == 4) ? 2 : 1;
+    y  = off >> a->pitch_shift;
+    x  = (off & ((1u << a->pitch_shift) - 1)) >> sh;
+    return (a->base + savage_tile_offset((int) x, (int) y, a->bpb, a->tpr) + (off & (a->bpb - 1))) & dev->vram_mask;
 }
 
 /* ------------------------------------------------------------------ */
@@ -1812,12 +1818,30 @@ s3_savage_streams_write(savage_t *dev, uint32_t addr, uint32_t val)
 {
     savage_streams_t *s    = &dev->streams;
     svga_t           *svga = &dev->svga;
+    uint32_t          old;
 
     if (addr >= 0x8300) {
         s->regs[0x20 + ((addr - 0x8300) >> 2)] = val;
         return;
     }
+    /* The hardware loads the primary stream addresses when it executes a
+       BCI page flip; here a flip waits for vertical blank and holds back
+       the commands after it. A direct write comes later in the guest's
+       order than every flip already submitted, so those flips are
+       completed first, or they land afterwards and put the old address
+       back (S3's Windows 9x driver writes the desktop address while a
+       full-screen program's last flips are still queued, leaving its
+       final frame on the screen). This comes before the check below: the
+       desktop address can equal the register while flips are pending. */
+    if ((addr == 0x81c0) || (addr == 0x81c4))
+        s3_savage_engine_flush_flips(dev);
+
+    old                           = s->regs[(addr - 0x8180) >> 2];
     s->regs[(addr - 0x8180) >> 2] = val;
+    /* Drivers rewrite these registers often (the frame buffer address on
+       every flip, the whole set on every overlay update). */
+    if (old == val)
+        return;
 
     switch (addr) {
         case 0x8180:
@@ -1841,20 +1865,10 @@ s3_savage_streams_write(savage_t *dev, uint32_t addr, uint32_t val)
         case 0x81a0:
             s->blend_ctrl = val;
             break;
-        /* The hardware loads these registers when it executes a BCI page
-           flip; here a flip waits for vertical blank and holds back the
-           commands after it. A direct write comes later in the guest's
-           order than every flip already submitted, so those flips are
-           completed first, or they land afterwards and put the old address
-           back (S3's Windows 9x driver writes the desktop address while a
-           full-screen program's last flips are still queued, leaving its
-           final frame on the screen). */
         case 0x81c0:
-            s3_savage_engine_flush_flips(dev);
             s->pri_fb0 = val;
             break;
         case 0x81c4:
-            s3_savage_engine_flush_flips(dev);
             s->pri_fb1 = val;
             break;
         case 0x81c8:
@@ -1900,8 +1914,35 @@ s3_savage_streams_write(savage_t *dev, uint32_t addr, uint32_t val)
             break;
     }
 
-    svga->fullchange = changeframecount;
-    svga_recalctimings(svga);
+    switch (addr) {
+        case 0x81c0:
+        case 0x81c4:
+        case 0x81c8:
+        case 0x81cc:
+            /* Primary stream: display start, pitch, tiling and the
+               double-buffer select (which also picks the overlay buffer). */
+            svga->fullchange = changeframecount;
+            svga_recalctimings(svga);
+            break;
+        case 0x8190:
+        case 0x81a0:
+        case 0x81d0:
+        case 0x81d4:
+        case 0x81d8:
+        case 0x81f8:
+        case 0x81fc:
+            /* Overlay format, composition, buffers, position and size. The
+               lines the overlay leaves need redrawing; the ones it covers
+               are redrawn every frame. */
+            s3_savage_overlay_recalc(dev);
+            svga->fullchange = changeframecount;
+            break;
+        default:
+            /* Colour key, scaling, colour adjustment and the registers the
+               emulation does not use: the overlay is redrawn every frame on
+               the lines it covers, which picks these up. */
+            break;
+    }
 }
 
 void

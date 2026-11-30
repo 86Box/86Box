@@ -545,36 +545,67 @@ s3_savage_in(uint16_t addr, void *priv)
 
 /* Tiled scanout: 2 KB tiles of 128 bytes x 16 lines, in the same layout as
    the graphics engines and the tiled apertures. The layout comes from
-   s3_savage_display_tiling(). */
+   s3_savage_display_tiling().
+
+   A display line lies inside one row of tiles, so it is redrawn only when
+   a page of that tile row changed (or the whole screen must be redrawn, or
+   the cursor or overlay is on the line: the VGA core marks the pages of
+   the linear address for those, which do not cover a tiled line). Four
+   pixels of a line are contiguous in a subtile, so each run of four takes
+   one address computation. */
 static void
 s3_savage_render_tiled(svga_t *svga)
 {
     savage_t *dev   = (savage_t *) svga->priv;
     int       bpb   = dev->disp_tile_bpb;
     uint32_t  tiles = dev->disp_tile_width;
+    uint32_t  mask  = dev->vram_mask;
     int       y     = svga->displine;
     uint32_t  base  = svga->memaddr_latch << 2;
+    uint8_t  *vram  = svga->vram;
     uint32_t *p;
+    int       hdisp = svga->hdisp;
 
     if (((svga->displine + svga->y_add) < 0) || (svga->monitor->target_buffer == NULL) ||
         (svga->monitor->target_buffer->line[svga->displine + svga->y_add] == NULL))
         return;
     if (!tiles)
         tiles = 1;
+
+    if (!svga->fullchange && !svga->hwcursor_on && !svga->dac_hwcursor_on && !svga->overlay_on) {
+        uint32_t row     = base + (((uint32_t) (y >> 4) * tiles) << 11);
+        uint32_t row_len = tiles << 11;
+        int      changed = svga->changedvram[((row + row_len - 1) & mask) >> 12];
+
+        for (uint32_t o = 0; !changed && (o < row_len); o += 0x1000)
+            changed = svga->changedvram[((row + o) & mask) >> 12];
+        if (!changed)
+            return;
+    }
+
     p = &svga->monitor->target_buffer->line[svga->displine + svga->y_add][svga->x_add];
     if (svga->firstline_draw == 2000)
         svga->firstline_draw = svga->displine;
     svga->lastline_draw = svga->displine;
 
-    for (int x = 0; x < svga->hdisp; x++) {
-        uint32_t a = (base + savage_tile_offset(x, y, bpb, tiles)) & dev->vram_mask;
+    if (bpb == 4) {
+        for (int x = 0; x < hdisp; x += 4) {
+            uint32_t a = (base + savage_tile_offset(x, y, 4, tiles)) & mask;
+            int      n = ((hdisp - x) < 4) ? (hdisp - x) : 4;
 
-        if (bpb == 4)
-            p[x] = svga_lookup_lut_ram(svga, *(uint32_t *) &svga->vram[a & ~3] & 0xffffff);
-        else {
-            uint16_t c = *(uint16_t *) &svga->vram[a & ~1];
+            for (int i = 0; i < n; i++)
+                p[x + i] = svga_lookup_lut_ram(svga, *(uint32_t *) &vram[(a + (i << 2)) & mask] & 0xffffff);
+        }
+    } else {
+        const uint32_t *conv = (svga->bpp == 15) ? video_15to32 : video_16to32;
+        uint32_t        cm   = (svga->bpp == 15) ? 0x7fff : 0xffff;
 
-            p[x] = svga_lookup_lut_ram(svga, (svga->bpp == 15) ? video_15to32[c & 0x7fff] : video_16to32[c]);
+        for (int x = 0; x < hdisp; x += 4) {
+            uint32_t a = (base + savage_tile_offset(x, y, 2, tiles)) & mask & ~1;
+            int      n = ((hdisp - x) < 4) ? (hdisp - x) : 4;
+
+            for (int i = 0; i < n; i++)
+                p[x + i] = svga_lookup_lut_ram(svga, conv[*(uint16_t *) &vram[(a + (i << 1)) & mask] & cm]);
         }
     }
 }
@@ -886,6 +917,9 @@ s3_savage_lfb_addr(savage_t *dev, uint32_t addr)
     return addr & dev->vram_mask;
 }
 
+/* An aligned word or dword always lands on contiguous bytes: the tiled
+   apertures hold 16 or 32 bpp pixels, and 4 pixels of a row sit next to
+   each other in a subtile. Only unaligned accesses go byte by byte. */
 static uint8_t
 s3_savage_lfb_readb(uint32_t addr, void *priv)
 {
@@ -898,39 +932,47 @@ s3_savage_lfb_readb(uint32_t addr, void *priv)
 static uint16_t
 s3_savage_lfb_readw(uint32_t addr, void *priv)
 {
-    savage_t *dev = (savage_t *) priv;
-    uint32_t  a;
+    savage_t *dev  = (savage_t *) priv;
+    uint8_t  *vram = dev->svga.vram;
 
     s3_savage_engine_sync(dev);
-    a = s3_savage_lfb_addr(dev, addr);
-    if ((a & 1) || (addr - dev->linear_base) >= 0x2000000)
-        return dev->svga.vram[a] | (dev->svga.vram[s3_savage_lfb_addr(dev, addr + 1)] << 8);
-    return *(uint16_t *) &dev->svga.vram[a];
+    if (addr & 1)
+        return vram[s3_savage_lfb_addr(dev, addr)] | (vram[s3_savage_lfb_addr(dev, addr + 1)] << 8);
+    return *(uint16_t *) &vram[s3_savage_lfb_addr(dev, addr)];
 }
 
 static uint32_t
 s3_savage_lfb_readl(uint32_t addr, void *priv)
 {
-    savage_t *dev = (savage_t *) priv;
-    uint32_t  a;
+    savage_t *dev  = (savage_t *) priv;
+    uint8_t  *vram = dev->svga.vram;
+    uint32_t  ret  = 0;
 
     s3_savage_engine_sync(dev);
-    a = s3_savage_lfb_addr(dev, addr);
-    if ((a & 3) || (addr - dev->linear_base) >= 0x2000000)
-        return s3_savage_lfb_readw(addr, priv) | (s3_savage_lfb_readw(addr + 2, priv) << 16);
-    return *(uint32_t *) &dev->svga.vram[a];
+    if (addr & 3) {
+        for (int i = 0; i < 4; i++)
+            ret |= (uint32_t) vram[s3_savage_lfb_addr(dev, addr + i)] << (i << 3);
+        return ret;
+    }
+    return *(uint32_t *) &vram[s3_savage_lfb_addr(dev, addr)];
+}
+
+static inline void
+s3_savage_lfb_putb(savage_t *dev, uint32_t addr, uint8_t val)
+{
+    uint32_t a = s3_savage_lfb_addr(dev, addr);
+
+    dev->svga.vram[a]              = val;
+    dev->svga.changedvram[a >> 12] = changeframecount;
 }
 
 static void
 s3_savage_lfb_writeb(uint32_t addr, uint8_t val, void *priv)
 {
     savage_t *dev = (savage_t *) priv;
-    uint32_t  a;
 
     s3_savage_engine_sync(dev);
-    a                                   = s3_savage_lfb_addr(dev, addr);
-    dev->svga.vram[a]                   = val;
-    dev->svga.changedvram[a >> 12]      = changeframecount;
+    s3_savage_lfb_putb(dev, addr, val);
 }
 
 static void
@@ -940,12 +982,12 @@ s3_savage_lfb_writew(uint32_t addr, uint16_t val, void *priv)
     uint32_t  a;
 
     s3_savage_engine_sync(dev);
-    a = s3_savage_lfb_addr(dev, addr);
-    if ((a & 1) || (addr - dev->linear_base) >= 0x2000000) {
-        s3_savage_lfb_writeb(addr, val & 0xff, priv);
-        s3_savage_lfb_writeb(addr + 1, val >> 8, priv);
+    if (addr & 1) {
+        s3_savage_lfb_putb(dev, addr, val & 0xff);
+        s3_savage_lfb_putb(dev, addr + 1, val >> 8);
         return;
     }
+    a                                = s3_savage_lfb_addr(dev, addr);
     *(uint16_t *) &dev->svga.vram[a] = val;
     dev->svga.changedvram[a >> 12]   = changeframecount;
 }
@@ -957,12 +999,12 @@ s3_savage_lfb_writel(uint32_t addr, uint32_t val, void *priv)
     uint32_t  a;
 
     s3_savage_engine_sync(dev);
-    a = s3_savage_lfb_addr(dev, addr);
-    if ((a & 3) || (addr - dev->linear_base) >= 0x2000000) {
-        s3_savage_lfb_writew(addr, val & 0xffff, priv);
-        s3_savage_lfb_writew(addr + 2, val >> 16, priv);
+    if (addr & 3) {
+        for (int i = 0; i < 4; i++)
+            s3_savage_lfb_putb(dev, addr + i, val >> (i << 3));
         return;
     }
+    a                                = s3_savage_lfb_addr(dev, addr);
     *(uint32_t *) &dev->svga.vram[a] = val;
     dev->svga.changedvram[a >> 12]   = changeframecount;
 }
@@ -1117,6 +1159,7 @@ s3_savage_mmio_writel_reg(savage_t *dev, uint32_t addr, uint32_t val)
             break;
         case 0x850c:
             dev->advfunc_cntl = val;
+            s3_savage_aperture_update(dev);
             s3_savage_updatemapping(dev);
             break;
 
@@ -1147,6 +1190,7 @@ s3_savage_mmio_writel_reg(savage_t *dev, uint32_t addr, uint32_t val)
         case 0x48c40 ... 0x48c53:
             if (dev->tiled_surf[(addr - 0x48c40) >> 2] != val) {
                 dev->tiled_surf[(addr - 0x48c40) >> 2] = val;
+                s3_savage_aperture_update(dev);
                 /* The display may scan out a tiled surface. */
                 dev->svga.fullchange = changeframecount;
                 svga_recalctimings(&dev->svga);

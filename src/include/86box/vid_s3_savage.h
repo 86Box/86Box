@@ -72,6 +72,15 @@ savage_tiles_per_row(uint32_t pitch_px, int bpb)
     return (pitch_px + (128 / bpb) - 1) / (128 / bpb);
 }
 
+/* Layout of a tiled surface aperture, worked out when MM48C40-MM48C50 or
+   MM850C change (s3_savage_aperture_update()). */
+typedef struct savage_aperture_t {
+    int      bpb;         /* 2 or 4; 0 = the aperture is linear */
+    int      pitch_shift; /* log2 of the aperture pitch in bytes */
+    uint32_t base;
+    uint32_t tpr;         /* tiles per row */
+} savage_aperture_t;
+
 typedef struct savage_bd_t {
     uint32_t offset;
     uint32_t stride; /* pixels */
@@ -252,6 +261,7 @@ typedef struct savage_t {
     uint32_t old2d[16];
     uint32_t shadow_status, bci_threshold, cob_ctrl, bci_ctrl;
     uint32_t tiled_surf[5];
+    savage_aperture_t aper[5];
     uint32_t gx_regs[0x400];
 
     int      disp_tile_bpb;   /* tiled scanout: bytes per pixel (2/4), 0 = linear */
@@ -282,6 +292,7 @@ extern int      s3_savage_engine_busy(savage_t *dev);
 extern void     s3_savage_update_shadow(savage_t *dev);
 extern uint32_t s3_savage_status_word1(savage_t *dev);
 extern uint32_t s3_savage_tiled_addr(savage_t *dev, uint32_t aperture_off);
+extern void     s3_savage_aperture_update(savage_t *dev);
 
 /* Legacy engine (vid_s3_savage_legacy.c). */
 extern void     s3_savage_legacy_reset(savage_t *dev);
