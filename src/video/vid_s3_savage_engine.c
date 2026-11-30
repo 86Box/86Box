@@ -1189,7 +1189,12 @@ line_execute(savage_t *dev)
     s3_savage_engine_log("Savage4 BCI: line %d,%d len=%d ym=%d xp=%d yp=%d k=%d/%d e=%d\n",
                          x, y, len, ymajor, xp, yp, k_diag, k_axial, err);
 
-    err -= k_axial;
+    /* Plain Bresenham: the high word of the step dword is the axial
+       increment (2 * minor delta), the low word the diagonal increment
+       (2 * minor - 2 * major), and the error term starts at
+       2 * minor - major. A pixel steps along the minor axis as well when
+       the error is not negative. That is what the S3 Windows 9x driver
+       sends (gamma curves in its S3 Gamma tab, polylines). */
     for (int n = 0; n < len; n++) {
         if (x >= 0 && y >= 0)
             draw_px(dev, x, y, e->fg);
@@ -1202,9 +1207,9 @@ line_execute(savage_t *dev)
                 x += xp ? 1 : -1;
             else
                 y += yp ? 1 : -1;
-            err += k_axial;
+            err += k_diag;
         } else
-            err += k_axial - k_diag;
+            err += k_axial;
     }
     e->state = BCI_IDLE;
 }
