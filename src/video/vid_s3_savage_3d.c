@@ -1318,8 +1318,42 @@ plot(raster_t *r, int x, int y, float z, int *c, int *spec, int fog)
 /* Triangle setup and scan conversion                                  */
 /* ------------------------------------------------------------------ */
 
+/* comb_classify() runs the full combiner a dozen times; its result only
+   depends on the stage's TexBlendCtrl and TexCtrl and on the blend color,
+   which games switch between a handful of values. */
+#define COMB_CACHE_SIZE 64
+
+typedef struct comb_cache_t {
+    uint32_t tbc[COMB_CACHE_SIZE];
+    uint32_t ctrl[COMB_CACHE_SIZE];
+    uint32_t bc[COMB_CACHE_SIZE];
+    uint8_t  fast[COMB_CACHE_SIZE]; /* fast_c | (fast_a << 4) */
+    uint8_t  valid[COMB_CACHE_SIZE];
+} comb_cache_t;
+
 static void
-raster_setup(raster_t *r, savage_t *dev)
+comb_classify_cached(raster_t *r, tex_state_t *t, comb_cache_t *cc)
+{
+    uint32_t h = t->tbc ^ (t->ctrl * 0x9e3779b1u) ^ (r->blend_color * 0x85ebca6bu);
+    int      e = (h ^ (h >> 16) ^ (h >> 8)) & (COMB_CACHE_SIZE - 1);
+
+    if (cc && cc->valid[e] && (cc->tbc[e] == t->tbc) && (cc->ctrl[e] == t->ctrl) && (cc->bc[e] == r->blend_color)) {
+        t->fast_c = cc->fast[e] & 0x0f;
+        t->fast_a = cc->fast[e] >> 4;
+        return;
+    }
+    comb_classify(r, t);
+    if (cc) {
+        cc->tbc[e]   = t->tbc;
+        cc->ctrl[e]  = t->ctrl;
+        cc->bc[e]    = r->blend_color;
+        cc->fast[e]  = (uint8_t) (t->fast_c | (t->fast_a << 4));
+        cc->valid[e] = 1;
+    }
+}
+
+static void
+raster_setup(raster_t *r, savage_t *dev, comb_cache_t *cc)
 {
     uint32_t dlc  = dev->s3d.regs[R_DRAWLOCALCTRL];
     uint32_t zc   = dev->s3d.regs[R_ZBUFCTRL];
@@ -1387,7 +1421,7 @@ raster_setup(raster_t *r, savage_t *dev)
     tex_setup(r, 1);
     for (int n = 0; n < 2; n++) {
         if (r->tex[n].enabled)
-            comb_classify(r, &r->tex[n]);
+            comb_classify_cached(r, &r->tex[n], cc);
     }
     if (r->tex[0].enabled && ((r->tex[0].fmt == TFT_Pal8Bit565) || (r->tex[0].fmt == TFT_Pal8Bit1555) ||
                               (r->tex[0].fmt == TFT_Pal8Bit4444)))
@@ -1441,7 +1475,7 @@ pixel_lod(const raster_t *r, const tex_state_t *t, const float *pu, const float 
    waits for the queue to drain, so the guest sees the usual in-order
    engine. */
 #define RQ_SIZE  4096
-#define R_SLOTS  8
+#define R_SLOTS  32
 
 typedef struct tri_job_t {
     int   slot;
@@ -1458,10 +1492,12 @@ typedef struct render_ctx_t {
     ATOMIC_INT tail; /* jobs queued (monotonic) */
     ATOMIC_INT run;
     ATOMIC_INT sleeping;
+    ATOMIC_INT waiting; /* the CPU thread waits for a particular job */
     thread_t  *thread;
     event_t   *wake;
     event_t   *idle;
     int        threaded;
+    comb_cache_t comb;
 } render_ctx_t;
 
 static void draw_triangle_exec(raster_t *r, const float *v0, const float *v1, const float *v2);
@@ -1489,6 +1525,8 @@ render_thread(void *priv)
             draw_triangle_exec(&c->slot[j->slot], j->v[0], j->v[1], j->v[2]);
         }
         c->head = h + 1;
+        if (c->waiting)
+            thread_set_event(c->idle);
     }
     thread_set_event(c->idle);
 }
@@ -1518,8 +1556,28 @@ s3_savage_3d_wait_idle(savage_t *dev)
     }
 }
 
+/* Wait until queued job number job has been drawn (not for the whole
+   queue to drain). */
+static void
+wait_job(render_ctx_t *c, int job)
+{
+    if (!c->threaded)
+        return;
+    c->waiting = 1;
+    while ((int) (c->head - job) <= 0) {
+        thread_reset_event(c->idle);
+        if ((int) (c->head - job) > 0)
+            break;
+        if (c->sleeping)
+            thread_set_event(c->wake);
+        thread_wait_event(c->idle, 1);
+    }
+    c->waiting = 0;
+}
+
 /* Current state slot, decoding the registers into a free slot after they
-   changed. */
+   changed. A slot is reused once the last triangle queued with it has been
+   drawn. */
 static int
 raster_get(savage_t *dev)
 {
@@ -1529,8 +1587,8 @@ raster_get(savage_t *dev)
         int n = (c->cur + 1) % R_SLOTS;
 
         if (c->slot_used[n] && ((int) (c->head - (int) c->slot_job[n]) <= 0))
-            s3_savage_3d_wait_idle(dev);
-        raster_setup(&c->slot[n], dev);
+            wait_job(c, (int) c->slot_job[n]);
+        raster_setup(&c->slot[n], dev, &c->comb);
         c->slot[n].hdisp      = dev->svga.hdisp;
         c->slot_used[n]       = 0;
         c->cur                = n;
@@ -1839,11 +1897,20 @@ emit_vertex(savage_t *dev, const float *vtx)
     dev->eng.ops++;
 }
 
+/* Register loads only cost a new render state when they change what
+   raster_setup() decodes. Drivers reload whole register blocks before every
+   draw, mostly with the values already there. The vertex buffer address is
+   not part of the render state; rewriting the palette address reloads the
+   palette from video memory even with the same value. */
 void
-s3_savage_3d_reg_write(savage_t *dev, int idx, uint32_t val)
+s3_savage_3d_reg_write(savage_t *dev, int idx, uint32_t old, uint32_t val)
 {
-    dev->s3d.regs[idx & 0xff] = val;
-    dev->s3d.raster_valid     = 0;
+    idx &= 0xff;
+    dev->s3d.regs[idx] = val;
+    if (idx == R_VERTBUFADDR)
+        return;
+    if ((old != val) || (idx == R_TEXPALADDR))
+        dev->s3d.raster_valid = 0;
 }
 
 void

@@ -24,8 +24,9 @@
    with the tiles of a surface stored row after row. The same layout serves
    the screen, the 3D destination and Z buffers and textures (Mesa
    savagetex.c, tileInfo_s3d_s4), so every unit addresses it the same way. */
+/* Reference form, for depths without tiles and negative coordinates. */
 static inline uint32_t
-savage_tile_offset(int x, int y, int bpb, uint32_t tiles_per_row)
+savage_tile_offset_slow(int x, int y, int bpb, uint32_t tiles_per_row)
 {
     int      tw   = 128 / bpb;
     int      win  = tw >> 2;
@@ -37,11 +38,50 @@ savage_tile_offset(int x, int y, int bpb, uint32_t tiles_per_row)
     return (tile << 11) + sub * (uint32_t) (32 * bpb) + (uint32_t) ((yy & 7) * 4 * bpb) + (uint32_t) ((xx & 3) * bpb);
 }
 
+/* The tiled depths have power-of-two tile widths (64 or 32 pixels), so the
+   tile, subtile and pixel positions come from shifts and masks. This runs
+   for every pixel that the display, the engines and the tiled apertures
+   touch. */
+static inline uint32_t
+savage_tile_offset(int x, int y, int bpb, uint32_t tiles_per_row)
+{
+    if (((bpb == 2) || (bpb == 4)) && (x >= 0) && (y >= 0)) {
+        int      sh   = (bpb == 4) ? 2 : 1; /* log2 bytes per pixel */
+        int      tws  = 7 - sh;             /* log2 tile width */
+        uint32_t ux   = (uint32_t) x;
+        uint32_t uy   = (uint32_t) y;
+        uint32_t xx   = ux & ((1u << tws) - 1);
+        uint32_t yy   = uy & 15;
+        uint32_t tile = ((uy >> 4) * tiles_per_row) + (ux >> tws);
+        uint32_t sub  = ((yy >> 3) << (tws - 2)) + (xx >> 2);
+
+        return (tile << 11) + (sub << (5 + sh)) + ((yy & 7) << (2 + sh)) + ((xx & 3) << sh);
+    }
+
+    return savage_tile_offset_slow(x, y, bpb, tiles_per_row);
+}
+
+/* Tiles per row of a surface pitch_px pixels wide. */
+static inline uint32_t
+savage_tiles_per_row(uint32_t pitch_px, int bpb)
+{
+    if (bpb == 2)
+        return (pitch_px + 63) >> 6;
+    if (bpb == 4)
+        return (pitch_px + 31) >> 5;
+    return (pitch_px + (128 / bpb) - 1) / (128 / bpb);
+}
+
 typedef struct savage_bd_t {
     uint32_t offset;
     uint32_t stride; /* pixels */
     int      bpp;    /* bits */
     int      tile;   /* 0 linear, 2 16bpp tiles, 3 32bpp tiles */
+    /* Derived by bd_decode(). */
+    int      bpb;    /* address step per pixel, in bytes */
+    int      acc;    /* bytes read or written per pixel */
+    int      tiled;  /* tiled addressing in use */
+    uint32_t tpr;    /* tiles per row */
 } savage_bd_t;
 
 typedef struct savage_s3d_t {
@@ -105,6 +145,13 @@ typedef struct savage_engine_t {
     uint32_t    pending_bytes; /* color host data byte accumulator */
     int         pending_n;
     uint8_t     pending[8];
+
+    /* Per-command pixel pipeline state, set by engine_prepare(). */
+    int      rop;
+    int      pat_kind;   /* PK_* in the engine */
+    int      pat_transp; /* transparent mono pattern */
+    uint32_t pmask;      /* destination pixel mask */
+    uint32_t wmask;      /* write mask within the pixel */
 
     uint64_t ops; /* statistics */
 
@@ -248,7 +295,7 @@ extern void     s3_savage_legacy_io_set(savage_t *dev, int enable);
 extern void s3_savage_3d_init(savage_t *dev);
 extern void s3_savage_3d_close(savage_t *dev);
 extern void s3_savage_3d_reset(savage_t *dev);
-extern void s3_savage_3d_reg_write(savage_t *dev, int idx, uint32_t val);
+extern void s3_savage_3d_reg_write(savage_t *dev, int idx, uint32_t old, uint32_t val);
 extern void s3_savage_3d_wait_idle(savage_t *dev);
 extern int  s3_savage_3d_busy(savage_t *dev);
 extern void s3_savage_3d_prim_begin(savage_t *dev, uint32_t cmd);

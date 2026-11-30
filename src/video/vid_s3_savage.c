@@ -202,6 +202,29 @@ s3_savage_update_bank(savage_t *dev)
 }
 
 /* ------------------------------------------------------------------ */
+/* Power management                                                    */
+/* ------------------------------------------------------------------ */
+
+/* DPMS: SR0D bits 4/6 turn the sync signals off (X.Org, the BIOS), CR56
+   bits 1/2 do the same through the CRTC. Entering DPMS blanks the monitor's
+   buffer (svga_recalctimings()); leaving it has to redraw every line, not
+   just the lines whose video memory changed in the meantime, or the screen
+   comes back black with only freshly drawn areas (the cursor's rows,
+   repainted windows) showing. */
+static void
+s3_savage_update_dpms(savage_t *dev)
+{
+    svga_t *svga = &dev->svga;
+    int     dpms = (svga->seqregs[0x0d] & 0x50) || (svga->crtc[0x56] & 0x06);
+
+    if (dpms == svga->dpms)
+        return;
+    svga->dpms       = dpms;
+    svga->fullchange = changeframecount;
+    svga_recalctimings(svga);
+}
+
+/* ------------------------------------------------------------------ */
 /* I/O ports                                                           */
 /* ------------------------------------------------------------------ */
 
@@ -234,8 +257,7 @@ s3_savage_out(uint16_t addr, uint8_t val, void *priv)
                 s3_savage_log("Savage4: SR%02X = %02X (%04X:%04X)\n", svga->seqaddr, val, CS, cpu_state.pc);
                 switch (svga->seqaddr) {
                     case 0x0d:
-                        svga->dpms = (svga->seqregs[0x0d] & 0x50) || (svga->crtc[0x56] & 0x06);
-                        svga_recalctimings(svga);
+                        s3_savage_update_dpms(dev);
                         break;
                     case 0x10 ... 0x13:
                     case 0x15:
@@ -350,8 +372,7 @@ s3_savage_out(uint16_t addr, uint8_t val, void *priv)
                     break;
 
                 case 0x56:
-                    svga->dpms = (svga->seqregs[0x0d] & 0x50) || (svga->crtc[0x56] & 0x06);
-                    old        = ~val;
+                    s3_savage_update_dpms(dev);
                     break;
 
                 case 0x5c:
@@ -616,12 +637,15 @@ s3_savage_recalctimings(svga_t *svga)
 
     svga_set_ramdac_type(svga, (svga->seqregs[0x1b] & 0x10) ? RAMDAC_8BIT : RAMDAC_6BIT);
 
-    if (!svga->scrblank) {
-        if (svga->crtc[0x43] & 0x80)
-            svga->dots_per_clock = ((svga->seqregs[1] & 1) ? 16 : 18);
-        if ((svga->crtc[0x33] & 0x20) || ((svga->crtc[0x67] & 0x0c) == 0x0c))
-            svga->dots_per_clock = (svga->seqregs[1] & 8) ? 16 : 8;
-    }
+    /* The character clock does not change while the screen is blanked
+       (SR01 bit 5, which drivers and the BIOS set around DPMS changes and
+       mode sets). The VGA core leaves it at 1 then, which would shrink the
+       display width to the character count and resize the screen to a
+       sliver until the screen is turned back on. */
+    if (svga->crtc[0x43] & 0x80)
+        svga->dots_per_clock = ((svga->seqregs[1] & 1) ? 16 : 18);
+    if ((svga->crtc[0x33] & 0x20) || ((svga->crtc[0x67] & 0x0c) == 0x0c))
+        svga->dots_per_clock = (svga->seqregs[1] & 8) ? 16 : 8;
 
     svga->htotal = svga->crtc[0] + ((svga->crtc[0x5d] & 0x01) ? 0x100 : 0);
     svga->htotal += 5;
@@ -764,6 +788,12 @@ s3_savage_recalctimings(svga_t *svga)
         svga->render = svga_render_2bpp_s3_lowres;
     else if (svga->render == svga_render_2bpp_highres)
         svga->render = svga_render_2bpp_s3_highres;
+
+    /* Screen off (SR01 bit 5) or CRTC sync reset (CR17 bit 7 clear): keep
+       the blank renderer the VGA core chose instead of scanning out video
+       memory with the extended renderers above. */
+    if (svga->scrblank || !(svga->crtc[0x17] & 0x80))
+        svga->render = svga_render_blank;
 
     s3_savage_overlay_recalc(dev);
 }
@@ -958,10 +988,13 @@ s3_savage_mmio_readl_reg(savage_t *dev, uint32_t addr)
             return dev->misc_timeout;
 
         case 0x8504:
-            s3_savage_engine_sync(dev);
-            /* Low byte: interrupt status; bit 13: engine idle. */
-            ret = dev->subsys_stat | 0x3000 | (dev->subsys_cntl << 16);
-            return ret;
+            /* Low byte: interrupt status; bit 13: engine idle.
+               The status registers no longer wait for queued 3D work:
+               drivers poll them in loops, and draining the render thread on
+               every read stalled the emulated CPU instead of letting the two
+               run side by side. Everything that touches video memory (the
+               apertures, 2D commands, event tags) still waits for it. */
+            return dev->subsys_stat | 0x3000 | (dev->subsys_cntl << 16);
         case 0x850c:
             return dev->advfunc_cntl;
 
@@ -972,10 +1005,8 @@ s3_savage_mmio_readl_reg(savage_t *dev, uint32_t addr)
             return s3_savage_serial_read(dev);
 
         case 0x48c00: /* STATUS_WORD0: bit 27 = Savage4 engine idle */
-            s3_savage_engine_sync(dev);
             return (dev->leg.busy || s3_savage_engine_busy(dev)) ? 0x00000001 : SAVAGE_IDLE_STATUS;
-        case 0x48c04: /* STATUS_WORD1: event tags */
-            s3_savage_engine_sync(dev);
+        case 0x48c04: /* STATUS_WORD1: event tags (set in command order) */
             return s3_savage_status_word1(dev);
         case 0x48c0c:
             return dev->shadow_status;
@@ -988,7 +1019,6 @@ s3_savage_mmio_readl_reg(savage_t *dev, uint32_t addr)
         case 0x48c40 ... 0x48c53:
             return dev->tiled_surf[(addr - 0x48c40) >> 2];
         case 0x48c60: /* ALT_STATUS_WORD0: idle, FIFO empty */
-            s3_savage_engine_sync(dev);
             return (dev->leg.busy || s3_savage_engine_busy(dev)) ? 0x00000001 : SAVAGE_ALT_IDLE_STATUS;
         case 0x48c64:
             return s3_savage_status_word1(dev);
@@ -1296,6 +1326,7 @@ s3_savage_hwcursor_draw(svga_t *svga, int displine)
     int       offset = svga->hwcursor_latch.x - svga->hwcursor_latch.xoff;
     uint32_t  fg     = s3_savage_cursor_color(dev, dev->hwc_fg_col, dev->hwc_fg_n);
     uint32_t  bg     = s3_savage_cursor_color(dev, dev->hwc_bg_col, dev->hwc_bg_n);
+    uint32_t *p      = svga->monitor->target_buffer->line[displine]; /* this card's monitor */
     uint16_t  dat[2];
 
     if (svga->interlace && svga->hwcursor_oddeven)
@@ -1312,13 +1343,13 @@ s3_savage_hwcursor_draw(svga_t *svga, int displine)
                 if (svga->crtc[0x55] & 0x10) {
                     /* X11 */
                     if (dat[0] & 0x8000)
-                        buffer32->line[displine][offset + svga->x_add] = (dat[1] & 0x8000) ? fg : bg;
+                        p[offset + svga->x_add] = (dat[1] & 0x8000) ? fg : bg;
                 } else {
                     /* Windows */
                     if (!(dat[0] & 0x8000))
-                        buffer32->line[displine][offset + svga->x_add] = (dat[1] & 0x8000) ? fg : bg;
+                        p[offset + svga->x_add] = (dat[1] & 0x8000) ? fg : bg;
                     else if (dat[1] & 0x8000)
-                        buffer32->line[displine][offset + svga->x_add] ^= 0xffffff;
+                        p[offset + svga->x_add] ^= 0xffffff;
                 }
             }
             offset++;
