@@ -114,7 +114,16 @@ endif()
 # every find_package(ZLIB) (ours and the ones inside FindPNG etc.) would
 # then link libz-1.dll. Define ZLIB::ZLIB up front as the static library;
 # the zlib config and FindZLIB both leave an existing ZLIB::ZLIB alone.
+#
+# zlib before 1.4 has no config package, so FindZLIB is used instead, and it
+# would pick libz.dll.a too unless told otherwise (this runs before the .a-only
+# library suffixes are set). Drop a cached import library left by an older
+# configure, as the static archive reader supplies its own zlib import pointers.
 if(STATIC_BUILD AND MINGW)
+    set(ZLIB_USE_STATIC_LIBS ON)
+    if(ZLIB_LIBRARY_RELEASE MATCHES "\\.dll\\.a$")
+        unset(ZLIB_LIBRARY_RELEASE CACHE)
+    endif()
     find_package(ZLIB COMPONENTS static QUIET)
     if(TARGET ZLIB::ZLIBSTATIC AND NOT TARGET ZLIB::ZLIB)
         add_library(ZLIB::ZLIB INTERFACE IMPORTED)
