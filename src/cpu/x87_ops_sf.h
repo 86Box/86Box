@@ -371,12 +371,14 @@ sf_FRSTOR_a16(UNUSED(uint32_t fetchdat))
     SEG_CHECK_READ(cpu_state.ea_seg);
     CHECK_READ_EA((cpu_state.op32 & 0x100) ? 108 : 94);
     PROBE_READ_EA((cpu_state.op32 & 0x100) ? 108 : 94);
+    const int misaligned = x87_state_xfer_begin();
     offset = fpu_load_environment();
     for (int n = 0; n < 8; n++) {
         tmp.signif  = readmemq(easeg, offset + (n * 10));
         tmp.signExp = readmemw(easeg, offset + (n * 10) + 8);
         FPU_save_regi_tag(tmp, IS_TAG_EMPTY(n) ? X87_TAG_EMPTY : FPU_tagof(tmp), n);
     }
+    x87_state_xfer_end(misaligned);
     CLOCK_CYCLES_FPU((fpu_type >= FPU_487SX) ? (x87_timings.frstor) : (x87_timings.frstor * cpu_multi));
     CONCURRENCY_CYCLES((fpu_type >= FPU_487SX) ? (x87_concurrency.frstor) : (x87_concurrency.frstor * cpu_multi));
     return cpu_state.abrt;
@@ -394,12 +396,14 @@ sf_FRSTOR_a32(uint32_t fetchdat)
     SEG_CHECK_READ(cpu_state.ea_seg);
     CHECK_READ_EA((cpu_state.op32 & 0x100) ? 108 : 94);
     PROBE_READ_EA((cpu_state.op32 & 0x100) ? 108 : 94);
+    const int misaligned = x87_state_xfer_begin();
     offset = fpu_load_environment();
     for (int n = 0; n < 8; n++) {
         tmp.signif   = readmemq(easeg, offset + (n * 10));
         tmp.signExp  = readmemw(easeg, offset + (n * 10) + 8);
         FPU_save_regi_tag(tmp, IS_TAG_EMPTY(n) ? X87_TAG_EMPTY : FPU_tagof(tmp), n);
     }
+    x87_state_xfer_end(misaligned);
     CLOCK_CYCLES_FPU((fpu_type >= FPU_487SX) ? (x87_timings.frstor) : (x87_timings.frstor * cpu_multi));
     CONCURRENCY_CYCLES((fpu_type >= FPU_487SX) ? (x87_concurrency.frstor) : (x87_concurrency.frstor * cpu_multi));
     return cpu_state.abrt;
@@ -416,6 +420,7 @@ sf_FNSAVE_a16(UNUSED(uint32_t fetchdat))
     fetch_ea_16(fetchdat);
     SEG_CHECK_WRITE(cpu_state.ea_seg);
     CHECK_WRITE_EA((cpu_state.op32 & 0x100) ? 108 : 94);
+    const int misaligned = x87_state_xfer_begin();
     offset = fpu_save_environment();
     /* save all registers in stack order. */
     for (int m = 0; m < 8; m++) {
@@ -423,6 +428,7 @@ sf_FNSAVE_a16(UNUSED(uint32_t fetchdat))
         writememq(easeg, offset + (m * 10), stn.signif);
         writememw(easeg, offset + (m * 10) + 8, stn.signExp);
     }
+    x87_state_xfer_end(misaligned);
     if (cpu_state.abrt)
         return 1; /* a faulting save leaves the FPU as it was */
 
@@ -452,6 +458,7 @@ sf_FNSAVE_a32(uint32_t fetchdat)
     fetch_ea_32(fetchdat);
     SEG_CHECK_WRITE(cpu_state.ea_seg);
     CHECK_WRITE_EA((cpu_state.op32 & 0x100) ? 108 : 94);
+    const int misaligned = x87_state_xfer_begin();
     offset = fpu_save_environment();
     /* save all registers in stack order. */
     for (int m = 0; m < 8; m++) {
@@ -459,6 +466,7 @@ sf_FNSAVE_a32(uint32_t fetchdat)
         writememq(easeg, offset + (m * 10), stn.signif);
         writememw(easeg, offset + (m * 10) + 8, stn.signExp);
     }
+    x87_state_xfer_end(misaligned);
     if (cpu_state.abrt)
         return 1; /* a faulting save leaves the FPU as it was */
 
@@ -525,7 +533,9 @@ sf_FLDENV_a16(UNUSED(uint32_t fetchdat))
     SEG_CHECK_READ(cpu_state.ea_seg);
     CHECK_READ_EA((cpu_state.op32 & 0x100) ? 28 : 14);
     PROBE_READ_EA((cpu_state.op32 & 0x100) ? 28 : 14);
+    const int misaligned = x87_state_xfer_begin();
     fpu_load_environment();
+    x87_state_xfer_end(misaligned);
     /* read all registers in stack order and update x87 tag word */
     for (int n = 0; n < 8; n++) {
         // update tag only if it is not empty
@@ -550,7 +560,9 @@ sf_FLDENV_a32(uint32_t fetchdat)
     SEG_CHECK_READ(cpu_state.ea_seg);
     CHECK_READ_EA((cpu_state.op32 & 0x100) ? 28 : 14);
     PROBE_READ_EA((cpu_state.op32 & 0x100) ? 28 : 14);
+    const int misaligned = x87_state_xfer_begin();
     fpu_load_environment();
+    x87_state_xfer_end(misaligned);
     /* read all registers in stack order and update x87 tag word */
     for (int n = 0; n < 8; n++) {
         // update tag only if it is not empty
@@ -572,7 +584,9 @@ sf_FNSTENV_a16(UNUSED(uint32_t fetchdat))
     fetch_ea_16(fetchdat);
     SEG_CHECK_WRITE(cpu_state.ea_seg);
     CHECK_WRITE_EA((cpu_state.op32 & 0x100) ? 28 : 14);
+    const int misaligned = x87_state_xfer_begin();
     fpu_save_environment();
+    x87_state_xfer_end(misaligned);
     if (cpu_state.abrt)
         return 1; /* a faulting save leaves the FPU as it was */
     /* mask all floating point exceptions */
@@ -591,7 +605,9 @@ sf_FNSTENV_a32(uint32_t fetchdat)
     fetch_ea_32(fetchdat);
     SEG_CHECK_WRITE(cpu_state.ea_seg);
     CHECK_WRITE_EA((cpu_state.op32 & 0x100) ? 28 : 14);
+    const int misaligned = x87_state_xfer_begin();
     fpu_save_environment();
+    x87_state_xfer_end(misaligned);
     if (cpu_state.abrt)
         return 1; /* a faulting save leaves the FPU as it was */
     /* mask all floating point exceptions */

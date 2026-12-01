@@ -1,0 +1,59 @@
+k5cw -- AMD-K5 sixth disk: the 64-bit store before and after FLDCW
+results -> K5CW.TXT
+CPUID.1 EAX 00000514  EDX 000021BF
+handler self-test  UD 1/06 1/0D   (must read 1/06 1/0D)
+FINIT control word  037F   (must read 037F: 64-bit precision, all masked)
+=== 0. anchors: the rows every disk repeats ===
+Disks 1, 4 and 5 agree on all of these to 0.01. This one must too.
+measurement            param ins        c1        c2   cycles
+NOP                        0   4         60       188     0.50
+ADD r32,r32 chain          0   4         74       330     1.00
+ADD r32,r32 indep          0   4         60       188     0.50
+IMUL r32,r32 chain         0   4        139       907     3.00
+FADD st0,st1 chain         0   4        174       942     3.00
+FADD st(i),st0 ind         0   4        112       368     1.00
+FMUL st0,st1 chain         0   4        174       942     3.00
+FMUL st(i),st0 ind         0   4        112       368     1.00
+FXCH st1                   0   4        110       366     1.00
+=== A. before any FLDCW: the 64-bit stores under p_gen ===
+No FLDCW has run yet this boot. nocw rows = the divide preamble without its FLDCW line.
+measurement            param ins        c1        c2   cycles
+  ld/st only (64)          0   1        249      1689    22.50
+FLD st0 + FSTP m64         0   1        248      1688    22.50
+FST real_64                0   4        787      6547    22.50
+FLD + FISTP int_64         0   1        249      1689    22.50
+FRNDINT +ld/st             0   1        296      2088    28.00
+FLD st0+FSCALE+FSTPm       0   1        254      1694    22.50
+FLD + FSTP real_80         0   1        401      3089    42.00
+ld/st only, div nocw      64   1        254      1694    22.50
+FIDIV int_32, nocw        64   1        744      6056    83.00
+=== B. the trigger: one row under p_gen + FLDCW 037F ===
+The word FLDCW loads is the one FINIT leaves. Only the instruction is new.
+measurement            param ins        c1        c2   cycles
+ld/st only, gen+FLDCW      0   1        128       512     6.00
+=== C. after: the same stores again, param 1 = after the first FLDCW ===
+p_div64 rows = disk 5 section 5. FNSAVE row = store after FNSAVE then FRSTOR.
+measurement            param ins        c1        c2   cycles
+  ld/st only (64)          1   1        122       506     6.00
+FLD st0 + FSTP m64         1   1        106       362     4.00
+FST real_64                1   4        200      1224     4.00
+FLD + FISTP int_64         1   1        123       507     6.00
+FRNDINT +ld/st             1   1        153       761     9.50
+  ld/st only (64)         64   1        258      1698    22.50
+FIDIV int_32 +ld/st       64   1        748      6060    83.00
+ld/st only, FNSAVE         1   1        473      1913    22.50
+=== D. the stack rows at two line offsets ===
+GEN+20 sits where disk 5 put it (offset 12); @20 rows use disk 1 offset (20).
+measurement            param ins        c1        c2   cycles
+PUSH mem + ADD SP          0   1         62       254     3.00
+SUB SP + POP mem           0   1         67       259     3.00
+4 microcoded PUSH/POP      0   1        134       902    12.00
+PUSH m + POP m same        0   1         86       470     6.00
+PUSH mem + ADD SP @20      0   1         59       187     2.00
+SUB SP + POP mem @20       0   1         67       259     3.00
+4 mcode PUSH/POP @20       0   1        122       762    10.00
+PUSH m+POP m same @20      0   1         82       402     5.00
+=== SUMMARY ===
+CPUID.1 EAX 00000514  EDX 000021BF
+Read section C beside section A row for row; the anchors in section 0 must agree with disks 1, 4 and 5.
+done.

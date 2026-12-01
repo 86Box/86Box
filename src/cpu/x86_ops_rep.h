@@ -302,10 +302,10 @@
                 SRC_REG++;                                                                                        \
             }                                                                                                     \
             CNT_REG--;                                                                                            \
-            cycles -= is486 ? 3 : 4;                                                                              \
+            cycles -= RMOV(CNT_REG);                                                                              \
             reads++;                                                                                              \
             writes++;                                                                                             \
-            total_cycles += is486 ? 3 : 4;                                                                        \
+            total_cycles += RMOV(CNT_REG);                                                                        \
             if ((cycles < cycles_end) || smi_line)                                                                \
                 break;                                                                                            \
         }                                                                                                         \
@@ -355,10 +355,10 @@
                 SRC_REG += 2;                                                                                     \
             }                                                                                                     \
             CNT_REG--;                                                                                            \
-            cycles -= is486 ? 3 : 4;                                                                              \
+            cycles -= RMOV(CNT_REG);                                                                              \
             reads++;                                                                                              \
             writes++;                                                                                             \
-            total_cycles += is486 ? 3 : 4;                                                                        \
+            total_cycles += RMOV(CNT_REG);                                                                        \
             if ((cycles < cycles_end) || smi_line)                                                                \
                 break;                                                                                            \
         }                                                                                                         \
@@ -408,10 +408,10 @@
                 SRC_REG += 4;                                                                                     \
             }                                                                                                     \
             CNT_REG--;                                                                                            \
-            cycles -= is486 ? 3 : 4;                                                                              \
+            cycles -= RMOV(CNT_REG);                                                                              \
             reads++;                                                                                              \
             writes++;                                                                                             \
-            total_cycles += is486 ? 3 : 4;                                                                        \
+            total_cycles += RMOV(CNT_REG);                                                                        \
             if ((cycles < cycles_end) || smi_line)                                                                \
                 break;                                                                                            \
         }                                                                                                         \
@@ -443,9 +443,9 @@
             else                                                                                                  \
                 DEST_REG++;                                                                                       \
             CNT_REG--;                                                                                            \
-            cycles -= is486 ? 4 : 5;                                                                              \
+            cycles -= RSTS(CNT_REG);                                                                              \
             writes++;                                                                                             \
-            total_cycles += is486 ? 4 : 5;                                                                        \
+            total_cycles += RSTS(CNT_REG);                                                                        \
             if ((cycles < cycles_end) || smi_line)                                                                \
                 break;                                                                                            \
         }                                                                                                         \
@@ -476,9 +476,9 @@
             else                                                                                                  \
                 DEST_REG += 2;                                                                                    \
             CNT_REG--;                                                                                            \
-            cycles -= is486 ? 4 : 5;                                                                              \
+            cycles -= RSTS(CNT_REG);                                                                              \
             writes++;                                                                                             \
-            total_cycles += is486 ? 4 : 5;                                                                        \
+            total_cycles += RSTS(CNT_REG);                                                                        \
             if ((cycles < cycles_end) || smi_line)                                                                \
                 break;                                                                                            \
         }                                                                                                         \
@@ -509,9 +509,9 @@
             else                                                                                                  \
                 DEST_REG += 4;                                                                                    \
             CNT_REG--;                                                                                            \
-            cycles -= is486 ? 4 : 5;                                                                              \
+            cycles -= RSTS(CNT_REG);                                                                              \
             writes++;                                                                                             \
-            total_cycles += is486 ? 4 : 5;                                                                        \
+            total_cycles += RSTS(CNT_REG);                                                                        \
             if ((cycles < cycles_end) || smi_line)                                                                \
                 break;                                                                                            \
         }                                                                                                         \
@@ -544,9 +544,9 @@
             else                                                                                                  \
                 SRC_REG++;                                                                                        \
             CNT_REG--;                                                                                            \
-            cycles -= is486 ? 4 : 5;                                                                              \
+            cycles -= RLDS(CNT_REG);                                                                              \
             reads++;                                                                                              \
-            total_cycles += is486 ? 4 : 5;                                                                        \
+            total_cycles += RLDS(CNT_REG);                                                                        \
             if ((cycles < cycles_end) || smi_line)                                                                \
                 break;                                                                                            \
         }                                                                                                         \
@@ -578,9 +578,9 @@
             else                                                                                                  \
                 SRC_REG += 2;                                                                                     \
             CNT_REG--;                                                                                            \
-            cycles -= is486 ? 4 : 5;                                                                              \
+            cycles -= RLDS(CNT_REG);                                                                              \
             reads++;                                                                                              \
-            total_cycles += is486 ? 4 : 5;                                                                        \
+            total_cycles += RLDS(CNT_REG);                                                                        \
             if ((cycles < cycles_end) || smi_line)                                                                \
                 break;                                                                                            \
         }                                                                                                         \
@@ -612,9 +612,9 @@
             else                                                                                                  \
                 SRC_REG += 4;                                                                                     \
             CNT_REG--;                                                                                            \
-            cycles -= is486 ? 4 : 5;                                                                              \
+            cycles -= RLDS(CNT_REG);                                                                              \
             reads++;                                                                                              \
-            total_cycles += is486 ? 4 : 5;                                                                        \
+            total_cycles += RLDS(CNT_REG);                                                                        \
             if ((cycles < cycles_end) || smi_line)                                                                \
                 break;                                                                                            \
         }                                                                                                         \
@@ -808,9 +808,9 @@
             else                                                                                                  \
                 DEST_REG++;                                                                                       \
             CNT_REG--;                                                                                            \
-            cycles -= is486 ? 5 : 8;                                                                              \
+            cycles -= RSCS(CNT_REG);                                                                              \
             reads++;                                                                                              \
-            total_cycles += is486 ? 5 : 8;                                                                        \
+            total_cycles += RSCS(CNT_REG);                                                                        \
             if ((cycles < cycles_end) || smi_line)                                                                \
                 break;                                                                                            \
         }                                                                                                         \
@@ -843,9 +843,9 @@
             else                                                                                                  \
                 DEST_REG += 2;                                                                                    \
             CNT_REG--;                                                                                            \
-            cycles -= is486 ? 5 : 8;                                                                              \
+            cycles -= RSCS(CNT_REG);                                                                              \
             reads++;                                                                                              \
-            total_cycles += is486 ? 5 : 8;                                                                        \
+            total_cycles += RSCS(CNT_REG);                                                                        \
             if ((cycles < cycles_end) || smi_line)                                                                \
                 break;                                                                                            \
         }                                                                                                         \
@@ -878,9 +878,9 @@
             else                                                                                                  \
                 DEST_REG += 4;                                                                                    \
             CNT_REG--;                                                                                            \
-            cycles -= is486 ? 5 : 8;                                                                              \
+            cycles -= RSCS(CNT_REG);                                                                              \
             reads++;                                                                                              \
-            total_cycles += is486 ? 5 : 8;                                                                        \
+            total_cycles += RSCS(CNT_REG);                                                                        \
             if ((cycles < cycles_end) || smi_line)                                                                \
                 break;                                                                                            \
         }                                                                                                         \

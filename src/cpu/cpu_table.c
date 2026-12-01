@@ -4817,7 +4817,6 @@ const cpu_family_t cpu_families[] = {
             { .name = "", 0 }
         }
     },
-#ifdef USE_AMD_K5
     {
         .package       = CPU_PKG_SOCKET5_7,
         .manufacturer  = "AMD",
@@ -4883,13 +4882,19 @@ const cpu_family_t cpu_families[] = {
         .manufacturer  = "AMD",
         .name          = "K5 (Model 1/2/3)",
         .internal_name = "k5_5k86",
+        /* rspeed is the CLOCK, and on these parts it is not the P-rating: a
+           PR133 runs at 100 MHz. Model 0 above is the trap -- there the two
+           were equal, so copying the rating gave the right answer. The
+           EVEREST panel shipped with each InstLatx64 dump measures the clock
+           in the .name column. bus_speed is rspeed / multi, so the pairs
+           below give the 60 and 66.67 MHz buses these parts shipped on. */
         .cpus          = (const CPU[]) {
             {
                 .name               = "90 (PR120)",
                 .cpu_type           = CPU_5K86,
                 .fpus               = fpus_internal,
-                .rspeed             = 120000000,
-                .multi              = 2.0,
+                .rspeed             = 90000000,
+                .multi              = 1.5,
                 .voltage            = 3520,
                 .edx_reset          = 0x511,
                 .cpuid_model        = 0x511,
@@ -4899,14 +4904,14 @@ const cpu_family_t cpu_families[] = {
                 .mem_write_cycles   = 12,
                 .cache_read_cycles  = 6,
                 .cache_write_cycles = 6,
-                .atclk_div          = 14
+                .atclk_div          = 21/2
             },
             {
                 .name               = "100 (PR133)",
                 .cpu_type           = CPU_5K86,
                 .fpus               = fpus_internal,
-                .rspeed             = 133333333,
-                .multi              = 2.0,
+                .rspeed             = 100000000,
+                .multi              = 1.5,
                 .voltage            = 3520,
                 .edx_reset          = 0x514,
                 .cpuid_model        = 0x514,
@@ -4916,14 +4921,14 @@ const cpu_family_t cpu_families[] = {
                 .mem_write_cycles   = 12,
                 .cache_read_cycles  = 6,
                 .cache_write_cycles = 6,
-                .atclk_div          = 16
+                .atclk_div          = 12
             },
             {
                 .name               = "105 (PR150)",
                 .cpu_type           = CPU_5K86,
                 .fpus               = fpus_internal,
-                .rspeed             = 150000000,
-                .multi              = 2.5,
+                .rspeed             = 105000000,
+                .multi              = 1.75,
                 .voltage            = 3520,
                 .edx_reset          = 0x524,
                 .cpuid_model        = 0x524,
@@ -4933,14 +4938,14 @@ const cpu_family_t cpu_families[] = {
                 .mem_write_cycles   = 15,
                 .cache_read_cycles  = 7,
                 .cache_write_cycles = 7,
-                .atclk_div          = 35/2
+                .atclk_div          = 13
             },
             {
                 .name               = "116.7 (PR166)",
                 .cpu_type           = CPU_5K86,
                 .fpus               = fpus_internal,
-                .rspeed             = 166666666,
-                .multi              = 2.5,
+                .rspeed             = 116666666,
+                .multi              = 1.75,
                 .voltage            = 3520,
                 .edx_reset          = 0x524,
                 .cpuid_model        = 0x524,
@@ -4950,14 +4955,14 @@ const cpu_family_t cpu_families[] = {
                 .mem_write_cycles   = 15,
                 .cache_read_cycles  = 7,
                 .cache_write_cycles = 7,
-                .atclk_div          = 20
+                .atclk_div          = 14
             },
             {
                 .name               = "133 (PR200)",
                 .cpu_type           = CPU_5K86,
                 .fpus               = fpus_internal,
-                .rspeed             = 200000000,
-                .multi              = 3.0,
+                .rspeed             = 133333333,
+                .multi              = 2.0,
                 .voltage            = 3520,
                 .edx_reset          = 0x534,
                 .cpuid_model        = 0x534,
@@ -4967,12 +4972,11 @@ const cpu_family_t cpu_families[] = {
                 .mem_write_cycles   = 18,
                 .cache_read_cycles  = 9,
                 .cache_write_cycles = 9,
-                .atclk_div          = 24
+                .atclk_div          = 16
             },
             { .name = "", 0 }
         }
     },
-#endif /* USE_AMD_K5 */
     {
         .package       = CPU_PKG_SOCKET5_7,
         .manufacturer  = "AMD",
