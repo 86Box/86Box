@@ -274,6 +274,13 @@ typedef struct savage_t {
     uint32_t reg_8134;
     uint32_t old2d[16];
     uint32_t shadow_status, bci_threshold, cob_ctrl, bci_ctrl;
+    /* Refreshes the shadow status while queued 3D work retires event tags. */
+    pc_timer_t shadow_timer;
+    uint32_t   shadow_last[2];
+    /* A screen-sourced rectangle queued behind the triangles (see
+       s3_savage_engine_run_deferred()). */
+    savage_engine_t def_eng;
+    int             def_have;
     uint32_t tiled_surf[5];
     savage_aperture_t aper[5];
     uint32_t gx_regs[0x400];
@@ -328,7 +335,11 @@ extern void s3_savage_3d_reset(savage_t *dev);
 extern void s3_savage_3d_reg_write(savage_t *dev, int idx, uint32_t old, uint32_t val);
 extern void s3_savage_3d_wait_idle(savage_t *dev);
 extern int  s3_savage_3d_busy(savage_t *dev);
-extern int  s3_savage_3d_queue_tag(savage_t *dev, uint32_t tag);
+extern int  s3_savage_3d_queue_tag(savage_t *dev, uint32_t tag, int is_2d);
+extern int  s3_savage_3d_queue_marker(savage_t *dev, const uint32_t *lo, const uint32_t *hi, const int *wr, int n);
+extern int  s3_savage_3d_marker_ready(savage_t *dev);
+extern void s3_savage_3d_marker_done(savage_t *dev);
+extern void s3_savage_engine_run_deferred(savage_t *dev);
 extern void s3_savage_3d_prim_begin(savage_t *dev, uint32_t cmd);
 extern int  s3_savage_3d_vertex_dword(savage_t *dev, uint32_t val);
 extern void s3_savage_3d_index(savage_t *dev, uint32_t idx);
@@ -355,6 +366,17 @@ static inline void
 s3_savage_engine_sync(savage_t *dev)
 {
     if (s3_savage_3d_pending(dev))
+        s3_savage_3d_wait_idle(dev);
+}
+
+/* CPU access to video memory [a, a + len): finish queued 3D work first
+   when it may read or write that memory. */
+extern int s3_savage_3d_touches(savage_t *dev, uint32_t a, uint32_t len, int write);
+
+static inline void
+s3_savage_engine_sync_vram(savage_t *dev, uint32_t a, uint32_t len, int write)
+{
+    if (s3_savage_3d_pending(dev) && s3_savage_3d_touches(dev, a, len, write))
         s3_savage_3d_wait_idle(dev);
 }
 

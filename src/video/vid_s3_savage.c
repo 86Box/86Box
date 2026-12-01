@@ -1115,7 +1115,7 @@ s3_savage_updatemapping(savage_t *dev)
     {                                                                                                        \
         savage_t *dev = (savage_t *) priv;                                                                   \
                                                                                                              \
-        s3_savage_engine_sync(dev);                                                                          \
+        s3_savage_engine_sync_vram(dev, name##_addr(dev, addr & ~3), 8, 0);                                  \
         return dev->svga.vram[name##_addr(dev, addr)];                                                       \
     }                                                                                                        \
                                                                                                              \
@@ -1125,7 +1125,7 @@ s3_savage_updatemapping(savage_t *dev)
         savage_t *dev  = (savage_t *) priv;                                                                  \
         uint8_t  *vram = dev->svga.vram;                                                                     \
                                                                                                              \
-        s3_savage_engine_sync(dev);                                                                          \
+        s3_savage_engine_sync_vram(dev, name##_addr(dev, addr & ~3), 8, 0);                                  \
         if (addr & 1)                                                                                        \
             return vram[name##_addr(dev, addr)] | (vram[name##_addr(dev, addr + 1)] << 8);                   \
         return *(uint16_t *) &vram[name##_addr(dev, addr)];                                                  \
@@ -1138,7 +1138,7 @@ s3_savage_updatemapping(savage_t *dev)
         uint8_t  *vram = dev->svga.vram;                                                                     \
         uint32_t  ret  = 0;                                                                                  \
                                                                                                              \
-        s3_savage_engine_sync(dev);                                                                          \
+        s3_savage_engine_sync_vram(dev, name##_addr(dev, addr & ~3), 8, 0);                                  \
         if (addr & 3) {                                                                                      \
             for (int i = 0; i < 4; i++)                                                                      \
                 ret |= (uint32_t) vram[name##_addr(dev, addr + i)] << (i << 3);                              \
@@ -1161,7 +1161,7 @@ s3_savage_updatemapping(savage_t *dev)
     {                                                                                                        \
         savage_t *dev = (savage_t *) priv;                                                                   \
                                                                                                              \
-        s3_savage_engine_sync(dev);                                                                          \
+        s3_savage_engine_sync_vram(dev, name##_addr(dev, addr & ~3), 8, 1);                                  \
         name##_putb(dev, addr, val);                                                                         \
     }                                                                                                        \
                                                                                                              \
@@ -1171,7 +1171,7 @@ s3_savage_updatemapping(savage_t *dev)
         savage_t *dev = (savage_t *) priv;                                                                   \
         uint32_t  a;                                                                                         \
                                                                                                              \
-        s3_savage_engine_sync(dev);                                                                          \
+        s3_savage_engine_sync_vram(dev, name##_addr(dev, addr & ~3), 8, 1);                                  \
         if (addr & 1) {                                                                                      \
             name##_putb(dev, addr, val & 0xff);                                                              \
             name##_putb(dev, addr + 1, val >> 8);                                                            \
@@ -1188,7 +1188,7 @@ s3_savage_updatemapping(savage_t *dev)
         savage_t *dev = (savage_t *) priv;                                                                   \
         uint32_t  a;                                                                                         \
                                                                                                              \
-        s3_savage_engine_sync(dev);                                                                          \
+        s3_savage_engine_sync_vram(dev, name##_addr(dev, addr & ~3), 8, 1);                                  \
         if (addr & 3) {                                                                                      \
             for (int i = 0; i < 4; i++)                                                                      \
                 name##_putb(dev, addr + i, val >> (i << 3));                                                 \

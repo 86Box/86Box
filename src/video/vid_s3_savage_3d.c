@@ -197,6 +197,7 @@ typedef struct tex_state_t {
     } lv[12];
     float              scale_u, scale_v; /* level 0 size as floats (1 when unnormalised) */
     uint32_t           range_lo, range_hi; /* video memory the texture can occupy */
+    uint32_t           size; /* bytes of all its levels */
 } tex_state_t;
 
 enum {
@@ -236,6 +237,9 @@ typedef struct raster_t {
     int         nonnorm;
     uint32_t    blend_color;
     int         w_buffer;
+    int         z_float;    /* ZBufCtrl floatZEn: depth stored as float */
+    int         z_exp_off;  /* ZBufCtrl zExpOffset */
+    int         z_from_w;   /* the vertices carry no Z: depth is W */
     int         st_en;
     int         st_func;
     int         st_ref;
@@ -251,6 +255,10 @@ typedef struct raster_t {
        at will) or where this state draws (render to texture). */
     int         tex_volatile;
     int         tex_rtt; /* a texture within reach of the destination or Z buffer */
+    /* Video memory this state writes: destination and Z rows up to the
+       scissor, plus a row of tiles for columns past the surface width. */
+    uint32_t    fp_lo[2], fp_hi[2];
+    int         fp_n;
 } raster_t;
 
 /* Texel caches of a render thread. An entry is valid while its generation
@@ -534,6 +542,7 @@ tex_setup(raster_t *r, int n)
     /* Generous bounds of the memory the texture can occupy. */
     t->range_lo = t->base;
     t->range_hi = t->base + off + 0x10000;
+    t->size     = off;
 
     /* dMax: last mip level the application supplied. */
     t->max_level = t->levels - 1;
@@ -653,7 +662,7 @@ pal_setup(raster_t *r)
 {
     savage_t *dev  = r->dev;
     uint32_t  addr = dev->s3d.regs[R_TEXPALADDR] & ~7;
-    int       size = 64 << ((dev->s3d.regs[R_TEXDESCR] >> 29) & 3);
+    int       size = 64 * (((dev->s3d.regs[R_TEXDESCR] >> 29) & 3) + 1); /* 64, 128, 192, 256 */
     int       fmt  = (dev->s3d.regs[R_TEXDESCR] >> 8) & 0xf;
 
     if (size > 256)
@@ -1501,6 +1510,34 @@ mark_page(savage_t *dev, uint32_t a, uint32_t *last)
     }
 }
 
+/* The depth buffer value of depth z. With floatZEn the buffer holds an
+   unsigned float (Mesa savagespan.h): 16 bits = 4-bit exponent, 12-bit
+   mantissa; 32 bits = 5-bit exponent, 19-bit mantissa; exponent e covers
+   [2^(e - zExpOffset), 2^(e + 1 - zExpOffset)). Mesa sends Z in [0, 1] with
+   offsets 16 / 32; Unreal Tournament's MeTaL renderer sends no Z at all,
+   offset 0, so the eye-space W (1..65536 world units) is the depth. */
+S3D_INLINE uint32_t
+depth_code(const raster_t *r, float z)
+{
+    if (r->z_float) {
+        uint32_t b;
+        int      e;
+
+        memcpy(&b, &z, 4);
+        if ((int32_t) b <= 0)
+            return 0;
+        e = (int) (b >> 23) - 127 + r->z_exp_off;
+        if (e < 0)
+            return 0;
+        if (r->z_32)
+            return (e > 31) ? 0xffffff : (((uint32_t) e << 19) | ((b >> 4) & 0x7ffff));
+        return (e > 15) ? 0xffff : (((uint32_t) e << 12) | ((b >> 11) & 0xfff));
+    }
+    if (r->z_32)
+        return (uint32_t) (clampf(z, 0.0f, 1.0f) * 16777215.0f);
+    return (uint32_t) (clampf(z, 0.0f, 1.0f) * 65535.0f);
+}
+
 /* Stencil and depth test of one pixel, with the buffer update. Returns
    whether the pixel passes. The 32-bit depth buffer holds 24 bits of Z and,
    in bits 31:24, the 8-bit stencil (Mesa: zDepthSelect "24-bit depth buffer
@@ -1529,13 +1566,8 @@ px_depth(const raster_t *r, span_t *sp, int x, float z)
         uint32_t zn;
         uint32_t zo;
 
-        if (r->z_32) {
-            zn = (uint32_t) (clampf(z, 0.0f, 1.0f) * 16777215.0f);
-            zo = old & 0xffffff;
-        } else {
-            zn = (uint32_t) (clampf(z, 0.0f, 1.0f) * 65535.0f);
-            zo = old;
-        }
+        zn = depth_code(r, z);
+        zo = r->z_32 ? (old & 0xffffff) : old;
         if (!cmp_pass(r->zfunc, zn, zo)) {
             sop  = r->st_zfail;
             pass = 0;
@@ -1788,6 +1820,9 @@ raster_setup(raster_t *r, savage_t *dev, comb_cache_t *cc)
     r->fog_color  = fogc & 0xffffff;
     r->blend_color = dev->s3d.regs[R_TEXBLENDCOLOR];
     r->w_buffer   = !!(zc & 0x80000000);
+    r->z_float    = !!(zc & 0x40000000);
+    r->z_exp_off  = (zc >> 7) & 0xff;
+    r->z_from_w   = !!(dev->s3d.prim_skip & 0x01);
     r->dither     = !!(c1 & (1 << 24));
     {
         uint32_t sc = dev->s3d.regs[R_STENCILCTRL];
@@ -1823,6 +1858,20 @@ raster_setup(raster_t *r, savage_t *dev, comb_cache_t *cc)
     if (r->tex[0].enabled && ((r->tex[0].fmt == TFT_Pal8Bit565) || (r->tex[0].fmt == TFT_Pal8Bit1555) ||
                               (r->tex[0].fmt == TFT_Pal8Bit4444)))
         pal_setup(r);
+
+    r->fp_n = 0;
+    {
+        uint32_t rows = ((uint32_t) r->sc_y1 >> 4) + 2;
+
+        r->fp_lo[r->fp_n] = r->dst_off;
+        r->fp_hi[r->fp_n] = r->dst_off + ((rows * r->dst_wtiles) << 11);
+        r->fp_n++;
+        if (r->z_en || r->st_en) {
+            r->fp_lo[r->fp_n] = r->z_off;
+            r->fp_hi[r->fp_n] = r->z_off + ((rows * r->z_wtiles) << 11);
+            r->fp_n++;
+        }
+    }
 
     /* Whether decoded texels can go stale from one triangle to the next
        with this state: a texture in system memory, or one within reach of
@@ -1896,7 +1945,7 @@ pixel_lod(const raster_t *r, const tex_state_t *t, const float *pu, const float 
    waits for the queue to drain, so the guest sees the usual in-order
    engine. */
 #define RQ_SIZE  4096
-#define R_SLOTS  32
+#define R_SLOTS  256
 
 #define R_MAX_THREADS 4
 
@@ -1909,7 +1958,7 @@ typedef struct wregion_t {
 } wregion_t;
 
 typedef struct tri_job_t {
-    int      slot;    /* state slot, -1 for an event tag */
+    int      slot;    /* state slot, -1 for a 3D event tag, -2 for a 2D one, -3 a 2D operation */
     int      barrier; /* wait for the earlier triangles in every band */
     int      serial;  /* drawn whole by thread 0, the others wait */
     uint32_t gen;     /* texel cache generation, or the event tag */
@@ -1962,9 +2011,24 @@ typedef struct render_ctx_t {
     /* And the textures they read. */
     int          nrs;
     uint32_t     rs_lo[8], rs_hi[8];
+    int          pub_head[R_MAX_THREADS]; /* each render thread's head as last published */
+    /* A 2D operation queued as a marker (slot -3): the render threads stop
+       there until the CPU thread has run it. */
+    ATOMIC_INT   mk_pending;
+    int          mk_job;
+    /* Video memory the queued triangles may read (textures) or write
+       (destination, Z), from the CPU thread's view: CPU accesses through
+       the apertures only wait for the queue when they touch it. Reset
+       whenever the queue is seen empty. */
+    int          fp_all;  /* too many ranges: assume everything */
+    int          fp_slot; /* state slot whose ranges were added last */
+    int          fp_nw, fp_nr;
+    uint32_t     fpw_lo[16], fpw_hi[16];
+    uint32_t     fpr_lo[16], fpr_hi[16];
 } render_ctx_t;
 
 static void wait_job(render_ctx_t *c, int job);
+static void fp_add(struct render_ctx_t *c, int wr, uint32_t lo, uint32_t hi);
 static void draw_triangle_exec(const raster_t *r, tex_cache_t *tc, int tid, int nthr, const float *v0, const float *v1,
                                const float *v2);
 
@@ -1986,6 +2050,7 @@ publish(render_ctx_t *c, render_worker_t *w, int h)
     int m;
 
     w->head = h + 1;
+    c->pub_head[w->tid] = h + 1;
     if (c->n > 1)
         thread_wait_mutex(c->mutex);
     m = w->head;
@@ -1998,15 +2063,17 @@ publish(render_ctx_t *c, render_worker_t *w, int h)
         for (int k = old; k != m; k++) {
             const tri_job_t *j = &c->q[k & (RQ_SIZE - 1)];
 
-            if (j->slot < 0)
+            if (j->slot == -1)
                 c->dev->eng.event_tag = j->gen;
+            else if (j->slot == -2)
+                c->dev->eng.event_tag2d = j->gen;
         }
         c->rq.head = m;
     }
     if (c->n > 1)
         thread_release_mutex(c->mutex);
     if ((int) (m - old) > 0) {
-        if (c->waiting && ((int) (m - c->wait_target) >= 0))
+        if (c->waiting && (((int) (m - c->wait_target) >= 0) || (c->mk_pending && (m == c->mk_job))))
             thread_set_event(c->idle);
         if (c->n > 1) {
             for (int i = 0; i < c->n; i++) {
@@ -2015,6 +2082,17 @@ publish(render_ctx_t *c, render_worker_t *w, int h)
             }
         }
     }
+}
+
+/* Whether a render thread other than tid waits at a barrier. */
+static inline int
+any_blocked(render_ctx_t *c, int tid)
+{
+    for (int i = 0; i < c->n; i++) {
+        if ((i != tid) && c->w[i].blocked)
+            return 1;
+    }
+    return 0;
 }
 
 static void
@@ -2027,6 +2105,8 @@ render_thread(void *priv)
         int h = w->head;
 
         if (h == c->rq.tail) {
+            if (h != c->pub_head[w->tid])
+                publish(c, w, h - 1);
             w->sleeping = 1;
             if ((w->head == c->rq.tail) && c->run)
                 thread_wait_event(w->wake, 2);
@@ -2037,7 +2117,18 @@ render_thread(void *priv)
         {
             tri_job_t *j = &c->q[h & (RQ_SIZE - 1)];
 
-            if ((j->slot >= 0) && j->serial && (c->n > 1)) {
+            if (j->slot == -3) {
+                /* A 2D operation: everything before it must be drawn, and
+                   nothing after it until the CPU thread has run it. */
+                if (h != c->pub_head[w->tid])
+                    publish(c, w, h - 1);
+                w->blocked = 1;
+                while (c->mk_pending && (c->mk_job == h) && c->run) {
+                    thread_wait_event(w->wake, 1);
+                    thread_reset_event(w->wake);
+                }
+                w->blocked = 0;
+            } else if ((j->slot >= 0) && j->serial && (c->n > 1)) {
                 /* Rows of different bands share memory: thread 0 draws the
                    whole triangle once everything before it is drawn, the
                    others wait for it. */
@@ -2051,6 +2142,8 @@ render_thread(void *priv)
                     w->blocked = 0;
                     continue;
                 }
+                if (w->head != c->pub_head[w->tid])
+                    publish(c, w, h - 1);
                 w->blocked = 1;
                 while (((int) (c->rq.head - h) < 0) && c->run) {
                     thread_wait_event(w->wake, 1);
@@ -2063,6 +2156,8 @@ render_thread(void *priv)
                 /* Memory earlier triangles may still be writing in other
                    bands: those triangles must be done first. */
                 if (j->barrier && (c->n > 1)) {
+                    if (w->head != c->pub_head[w->tid])
+                        publish(c, w, h - 1);
                     w->blocked = 1;
                     while (((int) (c->rq.head - h) < 0) && c->run) {
                         thread_wait_event(w->wake, 1);
@@ -2073,8 +2168,17 @@ render_thread(void *priv)
                 w->tc->gen = j->gen;
                 draw_triangle_exec(&c->slot[j->slot], w->tc, w->tid, c->n, j->v[0], j->v[1], j->v[2]);
             }
+            /* Publishing takes the mutex: with several threads and small
+               triangles, doing it after every job is most of the cost.
+               Only make progress visible where someone needs it: event
+               tags, the CPU thread or another render thread waiting, the
+               queue running dry, and every 32 jobs. */
+            if ((j->slot < 0) || (c->n <= 1) || c->waiting || (((h + 1) & 31) == 0) || ((h + 1) == c->rq.tail) ||
+                any_blocked(c, w->tid))
+                publish(c, w, h);
+            else
+                w->head = h + 1;
         }
-        publish(c, w, h);
     }
     thread_set_event(c->idle);
 }
@@ -2083,7 +2187,7 @@ render_thread(void *priv)
    so the tag reads back once they are drawn, without the CPU waiting.
    Returns 0 when there is no render thread to queue it on. */
 int
-s3_savage_3d_queue_tag(savage_t *dev, uint32_t tag)
+s3_savage_3d_queue_tag(savage_t *dev, uint32_t tag, int is_2d)
 {
     render_ctx_t *c = (render_ctx_t *) dev->s3d.raster;
     tri_job_t    *j;
@@ -2095,13 +2199,69 @@ s3_savage_3d_queue_tag(savage_t *dev, uint32_t tag)
         wait_job(c, c->rq.tail - RQ_SIZE + 64);
     t       = c->rq.tail;
     j       = &c->q[t & (RQ_SIZE - 1)];
-    j->slot    = -1;
+    j->slot    = is_2d ? -2 : -1;
     j->barrier = 0;
     j->serial  = 0;
     j->gen     = tag;
     c->rq.tail = t + 1;
     wake_workers(c);
     return 1;
+}
+
+/* Queue a 2D operation the CPU thread runs once every triangle before it
+   is drawn (s3_savage_3d_marker_ready()), with the triangles after it
+   waiting for it. Returns 0 when there is no render thread or one is
+   pending already. */
+int
+s3_savage_3d_queue_marker(savage_t *dev, const uint32_t *lo, const uint32_t *hi, const int *wr, int n)
+{
+    render_ctx_t *c = (render_ctx_t *) dev->s3d.raster;
+    tri_job_t    *j;
+    int           t;
+
+    if (!c || !c->threaded || c->mk_pending)
+        return 0;
+    if ((c->rq.tail - c->rq.head) >= RQ_SIZE)
+        wait_job(c, c->rq.tail - RQ_SIZE + 64);
+    t          = c->rq.tail;
+    j          = &c->q[t & (RQ_SIZE - 1)];
+    j->slot    = -3;
+    j->barrier = 0;
+    j->serial  = 0;
+    j->gen     = 0;
+    c->mk_job  = t;
+    /* The CPU must not touch what it reads or writes until it ran. */
+    if (c->rq.head == c->rq.tail) {
+        c->fp_all  = 0;
+        c->fp_nw   = 0;
+        c->fp_nr   = 0;
+        c->fp_slot = -1;
+    }
+    for (int i = 0; i < n; i++)
+        fp_add(c, wr[i], lo[i], hi[i]);
+    c->slot_new   = 1; /* it may write textures: drop decoded texels */
+    c->mk_pending = 1;
+    c->rq.tail    = t + 1;
+    wake_workers(c);
+    return 1;
+}
+
+int
+s3_savage_3d_marker_ready(savage_t *dev)
+{
+    render_ctx_t *c = (render_ctx_t *) dev->s3d.raster;
+
+    return c && c->mk_pending && (c->rq.head == c->mk_job);
+}
+
+void
+s3_savage_3d_marker_done(savage_t *dev)
+{
+    render_ctx_t *c = (render_ctx_t *) dev->s3d.raster;
+
+    c->mk_pending = 0;
+    for (int i = 0; i < c->n; i++)
+        thread_set_event(c->w[i].wake);
 }
 
 int
@@ -2124,6 +2284,7 @@ s3_savage_3d_wait_idle(savage_t *dev)
     c->wait_target = c->rq.tail;
     c->waiting     = 1;
     while (c->rq.head != c->rq.tail) {
+        s3_savage_engine_run_deferred(dev);
         thread_reset_event(c->idle);
         if (c->rq.head == c->rq.tail)
             break;
@@ -2143,6 +2304,7 @@ wait_job(render_ctx_t *c, int job)
     c->wait_target = job + 1;
     c->waiting     = 1;
     while ((int) (c->rq.head - job) <= 0) {
+        s3_savage_engine_run_deferred(c->dev);
         thread_reset_event(c->idle);
         if ((int) (c->rq.head - job) > 0)
             break;
@@ -2166,6 +2328,8 @@ raster_get(savage_t *dev)
         if (c->slot_used[n] && ((int) (c->rq.head - (int) c->slot_job[n]) <= 0))
             wait_job(c, (int) c->slot_job[n]);
         raster_setup(&c->slot[n], dev, &c->comb);
+        if (c->fp_slot == n)
+            c->fp_slot = -1;
         c->slot[n].hdisp      = dev->svga.hdisp;
         c->slot_used[n]       = 0;
         c->cur                = n;
@@ -2278,10 +2442,38 @@ hazards(render_ctx_t *c, const raster_t *r, int x1, int y0, int y1, int *barrier
         if (dup)
             continue;
         if (c->nrs == 8) {
-            /* Too many to track: order everything from here. */
-            b      = 1;
-            c->nws = 0;
-            c->nrs = 0;
+            /* Too many to track one by one: grow the nearest range to
+               cover this texture too (a superset only adds barriers that
+               are not needed, and games keep textures away from where
+               they draw). Each surface with a lightmap brings a texture of
+               its own, so ordering everything here instead would make
+               every few surfaces wait for all the threads. */
+            uint32_t lo   = r->tex[n].range_lo;
+            uint32_t hi   = r->tex[n].range_hi;
+            int      best = 0;
+            uint32_t bgap = 0xffffffff;
+
+            for (int i = 0; i < c->nrs; i++) {
+                uint32_t gap = (lo > c->rs_hi[i]) ? (lo - c->rs_hi[i]) : ((c->rs_lo[i] > hi) ? (c->rs_lo[i] - hi) : 0);
+
+                if (gap < bgap) {
+                    bgap = gap;
+                    best = i;
+                }
+            }
+            if ((((hi > c->rs_hi[best]) ? hi : c->rs_hi[best]) - ((lo < c->rs_lo[best]) ? lo : c->rs_lo[best])) > mask) {
+                /* The hull would span all of video memory: order
+                   everything from here. */
+                b      = 1;
+                c->nws = 0;
+                c->nrs = 0;
+            } else {
+                if (lo < c->rs_lo[best])
+                    c->rs_lo[best] = lo;
+                if (hi > c->rs_hi[best])
+                    c->rs_hi[best] = hi;
+                continue;
+            }
         }
         c->rs_lo[c->nrs] = r->tex[n].range_lo;
         c->rs_hi[c->nrs] = r->tex[n].range_hi;
@@ -2322,13 +2514,88 @@ hazards(render_ctx_t *c, const raster_t *r, int x1, int y0, int y1, int *barrier
 }
 
 static void
+fp_add(render_ctx_t *c, int wr, uint32_t lo, uint32_t hi)
+{
+    uint32_t *l = wr ? c->fpw_lo : c->fpr_lo;
+    uint32_t *h = wr ? c->fpw_hi : c->fpr_hi;
+    int      *n = wr ? &c->fp_nw : &c->fp_nr;
+
+    for (int i = 0; i < *n; i++) {
+        if ((lo <= h[i]) && (hi >= l[i])) {
+            if (lo < l[i])
+                l[i] = lo;
+            if (hi > h[i])
+                h[i] = hi;
+            return;
+        }
+    }
+    if (*n == 16) {
+        c->fp_all = 1;
+        return;
+    }
+    l[*n] = lo;
+    h[*n] = hi;
+    (*n)++;
+}
+
+/* Add the memory triangles of state slot sl touch to the footprint. */
+static void
+fp_note(render_ctx_t *c, int sl)
+{
+    const raster_t *r = &c->slot[sl];
+
+    if (c->rq.head == c->rq.tail) {
+        c->fp_all  = 0;
+        c->fp_nw   = 0;
+        c->fp_nr   = 0;
+        c->fp_slot = -1;
+    }
+    if (sl == c->fp_slot)
+        return;
+    c->fp_slot = sl;
+    for (int i = 0; i < r->fp_n; i++)
+        fp_add(c, 1, r->fp_lo[i], r->fp_hi[i]);
+    for (int n = 0; n < 2; n++) {
+        if (r->tex[n].enabled && !r->tex[n].in_sys)
+            fp_add(c, 0, r->tex[n].base, r->tex[n].base + r->tex[n].size + 0x800);
+    }
+}
+
+/* Whether a CPU access to video memory [a, a + len) may touch what the
+   queued triangles read (a write) or write (any access). */
+int
+s3_savage_3d_touches(savage_t *dev, uint32_t a, uint32_t len, int write)
+{
+    render_ctx_t *c    = (render_ctx_t *) dev->s3d.raster;
+    uint32_t      mask = dev->vram_mask;
+
+    if (!c || c->fp_all)
+        return 1;
+    for (int i = 0; i < c->fp_nw; i++) {
+        if (ranges_meet(a, a + len, c->fpw_lo[i], c->fpw_hi[i], mask))
+            return 1;
+    }
+    if (write) {
+        for (int i = 0; i < c->fp_nr; i++) {
+            if (ranges_meet(a, a + len, c->fpr_lo[i], c->fpr_hi[i], mask))
+                return 1;
+        }
+    }
+    return 0;
+}
+
+static void
 draw_triangle(savage_t *dev, const float *v0, const float *v1, const float *v2)
 {
-    render_ctx_t *c  = (render_ctx_t *) dev->s3d.raster;
-    int           sl = raster_get(dev);
+    render_ctx_t *c = (render_ctx_t *) dev->s3d.raster;
+    int           sl;
     tri_job_t    *j;
     int           t;
     int           box[4];
+
+    if (c->mk_pending)
+        s3_savage_engine_run_deferred(dev);
+    sl = raster_get(dev);
 
     /* Triangles that draw nothing are not queued: degenerate, culled, or
        outside the scissor (the same tests draw_triangle_exec() starts
@@ -2379,6 +2646,7 @@ draw_triangle(savage_t *dev, const float *v0, const float *v1, const float *v2)
     if ((c->rq.tail - c->rq.head) >= RQ_SIZE)
         wait_job(c, c->rq.tail - RQ_SIZE + 64);
 
+    fp_note(c, sl);
     t       = c->rq.tail;
     j       = &c->q[t & (RQ_SIZE - 1)];
     j->slot    = sl;
@@ -2463,7 +2731,7 @@ draw_triangle_body(const raster_t *r, tex_cache_t *tc, int tid, int nthr, const 
     need_fog  = r->fog_en && r->fog_vertex;
     need_t0   = T0;
     need_t1   = T1;
-    need_z    = r->z_en || (r->fog_en && !r->fog_vertex);
+    need_z    = (r->z_en || (r->fog_en && !r->fog_vertex)) && !r->z_from_w;
 
     /* Depth first, before any shading: without stencil, a pixel that fails
        it writes nothing. Its Z write waits for the tests that come after
@@ -2653,7 +2921,9 @@ draw_triangle_body(const raster_t *r, tex_cache_t *tc, int tid, int nthr, const 
             if (rhw <= 0.0f)
                 rhw = 1e-6f;
             z = need_z ? PL(V_Z) : 0.0f;
-            if (r->w_buffer)
+            if (r->z_from_w)
+                z = const_w ? inv_row : (1.0f / rhw);
+            else if (r->w_buffer)
                 z = 1.0f - rhw;
 
             if (early_z) {
@@ -2663,13 +2933,8 @@ draw_triangle_body(const raster_t *r, tex_cache_t *tc, int tid, int nthr, const 
 
                 za  = (sp.zrow + surf_col(zb, x)) & msk;
                 old = r->z_32 ? *(uint32_t *) &vram[za & ~3] : *(uint16_t *) &vram[za & ~1];
-                if (r->z_32) {
-                    zn = (uint32_t) (clampf(z, 0.0f, 1.0f) * 16777215.0f);
-                    zo = old & 0xffffff;
-                } else {
-                    zn = (uint32_t) (clampf(z, 0.0f, 1.0f) * 65535.0f);
-                    zo = old;
-                }
+                zn  = depth_code(r, z);
+                zo  = r->z_32 ? (old & 0xffffff) : old;
                 if (!cmp_pass(r->zfunc, zn, zo))
                     continue;
                 if (r->z_write) {
@@ -2863,6 +3128,8 @@ s3_savage_3d_prim_begin(savage_t *dev, uint32_t cmd)
 
     s->prim_cmd   = cmd;
     s->indexed    = ((cmd >> 24) & 0xf8) == 0x88;
+    if ((s->prim_skip ^ cmd) & 0x01)
+        s->raster_valid = 0; /* depth source: Z or W */
     s->prim_skip  = cmd & 0xff;
     s->vtx_size   = vtx_size(s->prim_skip);
     s->prim_count = (cmd >> 16) & 0xff;

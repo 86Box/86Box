@@ -381,9 +381,38 @@ s3_savage_update_shadow(savage_t *dev)
     if (dev->shadow_status & 1) {
         uint32_t addr = dev->shadow_status & ~3;
 
-        mem_writel_phys(addr, s3_savage_engine_busy(dev) ? 0x00000001 : 0x5e000000);
-        mem_writel_phys(addr + 4, s3_savage_status_word1(dev));
+        dev->shadow_last[0] = s3_savage_engine_busy(dev) ? 0x00000001 : 0x5e000000;
+        dev->shadow_last[1] = s3_savage_status_word1(dev);
+        mem_writel_phys(addr, dev->shadow_last[0]);
+        mem_writel_phys(addr + 4, dev->shadow_last[1]);
     }
+}
+
+/* While the render threads work through queued triangles and the 3D event
+   tags between them, mirror the tag they have reached (and the engine
+   going idle) into the shadow status, from the CPU thread. Drivers that
+   poll the shadow (UT's MeTaL renderer writes a 3D event tag after every
+   batch) then never make the BCI wait for the queue to drain. */
+static void
+s3_savage_shadow_timer(void *priv)
+{
+    savage_t *dev = (savage_t *) priv;
+
+    if (!(dev->shadow_status & 1))
+        return;
+    if (((s3_savage_engine_busy(dev) ? 0x00000001 : 0x5e000000) != dev->shadow_last[0]) ||
+        (s3_savage_status_word1(dev) != dev->shadow_last[1]))
+        s3_savage_update_shadow(dev);
+    if (s3_savage_3d_pending(dev))
+        timer_on_auto(&dev->shadow_timer, 10.0);
+}
+
+static void
+s3_savage_shadow_watch(savage_t *dev)
+{
+    s3_savage_update_shadow(dev);
+    if ((dev->shadow_status & 1) && !timer_is_enabled(&dev->shadow_timer))
+        timer_on_auto(&dev->shadow_timer, 10.0);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1300,6 +1329,78 @@ host_color_dword(savage_t *dev, uint32_t val)
     }
 }
 
+/* A screen-to-screen or solid rectangle while triangles are queued (Unreal
+   Tournament's MeTaL renderer clears the Z buffer with a SRCCOPY before
+   every frame): instead of waiting for the render threads, queue a marker
+   behind the triangles and run the rectangle on this thread, from a copy
+   of the engine state, once they reach it; later triangles wait for it.
+   One at a time: a second one waits for the first. */
+void
+s3_savage_engine_run_deferred(savage_t *dev)
+{
+    savage_engine_t cur;
+
+    if (!dev->def_have || !s3_savage_3d_marker_ready(dev))
+        return;
+    dev->def_have = 0;
+    cur           = dev->eng;
+    dev->eng      = dev->def_eng;
+    rect_from_screen(dev);
+    dev->eng = cur;
+    s3_savage_3d_marker_done(dev);
+}
+
+/* Bytes of video memory a descriptor's rows 0 to rows - 1 span, from its
+   offset (a row of tiles more, for columns past its width). */
+static uint32_t
+bd_span(const savage_bd_t *bd, int rows)
+{
+    if (rows < 1)
+        rows = 1;
+    if (bd->tiled)
+        return ((((uint32_t) (rows - 1) >> 4) + 2) * bd->tpr) << 11;
+    return ((uint32_t) rows + 1) * bd->stride * (uint32_t) bd->bpb;
+}
+
+static void
+rect_from_screen_queued(savage_t *dev)
+{
+    savage_engine_t *e = &dev->eng;
+
+    if (s3_savage_3d_pending(dev)) {
+        int      src  = CMD_SRC(e->cmd);
+        uint32_t lo[3];
+        uint32_t hi[3];
+        int      wr[3] = { 1, 0, 0 };
+        int      n     = 0;
+        int      ymax  = e->dy + e->h + 1;
+
+        /* Rows 0 to the bottom of the rectangle (either Y direction). */
+        lo[n] = e->dst.offset;
+        hi[n] = e->dst.offset + bd_span(&e->dst, ((e->dy > ymax) ? e->dy : ymax) + 1);
+        n++;
+        if (src_is_bd(src)) {
+            int sy = e->sy + e->h + 1;
+
+            lo[n] = e->src.offset;
+            hi[n] = e->src.offset + bd_span(&e->src, ((e->sy > sy) ? e->sy : sy) + 1);
+            n++;
+        }
+        if (pat_is_bd(CMD_PAT(e->cmd))) {
+            lo[n] = e->pat.offset;
+            hi[n] = e->pat.offset + bd_span(&e->pat, e->py + 9);
+            n++;
+        }
+        if (!dev->def_have && (ymax < 4096) && s3_savage_3d_queue_marker(dev, lo, hi, wr, n)) {
+            dev->def_eng  = dev->eng;
+            dev->def_have = 1;
+            return;
+        }
+        s3_savage_engine_sync(dev);
+    }
+    rect_from_screen(dev);
+}
+
 static void
 rect_execute(savage_t *dev)
 {
@@ -1308,6 +1409,12 @@ rect_execute(savage_t *dev)
     int              src = CMD_SRC(e->cmd);
     int              pat = CMD_PAT(e->cmd);
     uint32_t         v;
+
+    /* Rectangles with host or pattern data take it from the BCI as it
+       comes: let queued triangles finish first. The others can be queued
+       behind them (see rect_from_screen_queued()). */
+    if ((pat == 2) || (pat == 3) || (src == SRC_COLOR) || (src == SRC_MONO))
+        s3_savage_engine_sync(dev);
 
     if (!e->cont) {
         /* With both a new source and a new destination descriptor, the
@@ -1379,7 +1486,7 @@ rect_execute(savage_t *dev)
         return;
     }
 
-    rect_from_screen(dev);
+    rect_from_screen_queued(dev);
     e->state = BCI_IDLE;
 }
 
@@ -1672,6 +1779,8 @@ command_word(savage_t *dev, uint32_t val)
     savage_engine_t *e  = &dev->eng;
     uint8_t          op = val >> 24;
 
+    s3_savage_engine_run_deferred(dev);
+
     /* A dword that is not a command (bits 31:30 clear) right after a
        rectangle repeats that command with new coordinates: [src XY]
        [pat XY] dest XY, WH, then any host data, reusing the bitmap
@@ -1696,12 +1805,13 @@ command_word(savage_t *dev, uint32_t val)
     }
 
     /* Everything but 3D drawing, register loads, command DMA, WAIT, page
-       flips (which wait at vertical blank, see s3_savage_apply_flip()) and
-       3D event tags without an interrupt or a shadow copy to update (queued
-       behind the triangles) reads or writes video memory or reports
-       progress: let queued triangles finish first. */
+       flips (which wait at vertical blank, see s3_savage_apply_flip()),
+       rectangles (which wait in rect_execute() as needed) and event tags
+       without an interrupt (queued behind the triangles) reads or writes
+       video memory or reports progress: let queued triangles finish
+       first. */
     if (!(((op >= 0x80) && (op <= 0x8f)) || (op == 0x96) || ((op >= 0xa0) && (op <= 0xaf)) || ((op & 0xf8) == 0xc0) ||
-          ((op == 0x98) && !(val & 0x00400000) && !(dev->subsys_cntl & 0x20) && !(dev->shadow_status & 1))))
+          ((op >= 0x48) && (op <= 0x4b)) || ((op == 0x98) && !(dev->subsys_cntl & 0x20))))
         s3_savage_engine_sync(dev);
 
     e->cmd     = val;
@@ -1750,9 +1860,12 @@ command_word(savage_t *dev, uint32_t val)
             break;
 
         case 0x98: /* UPDATE_EVENT_TAG: bit 22 selects the 2D tag */
-            if (!(val & 0x00400000) && !(dev->subsys_cntl & 0x20) && !(dev->shadow_status & 1) &&
-                s3_savage_3d_pending(dev) && s3_savage_3d_queue_tag(dev, val & 0xffff))
+            if (!(dev->subsys_cntl & 0x20) && s3_savage_3d_pending(dev) &&
+                s3_savage_3d_queue_tag(dev, val & 0xffff, !!(val & 0x00400000))) {
+                if (dev->shadow_status & 1)
+                    s3_savage_shadow_watch(dev);
                 break;
+            }
             s3_savage_engine_sync(dev);
             if (val & 0x00400000)
                 e->event_tag2d = val & 0xffff;
@@ -1851,6 +1964,7 @@ s3_savage_bci_process(savage_t *dev, uint32_t val)
 int
 s3_savage_engine_busy(savage_t *dev)
 {
+    s3_savage_engine_run_deferred(dev);
     return dev->streams.flip_pending || (dev->eng.q_head != dev->eng.q_tail) || s3_savage_3d_busy(dev);
 }
 
@@ -2005,6 +2119,7 @@ void
 s3_savage_engine_init(savage_t *dev)
 {
     dev->eng.queue = (uint32_t *) calloc(SAVAGE_QUEUE_SIZE, sizeof(uint32_t));
+    timer_add(&dev->shadow_timer, s3_savage_shadow_timer, dev, 0);
     s3_savage_engine_reset(dev);
     s3_savage_3d_init(dev);
 }
