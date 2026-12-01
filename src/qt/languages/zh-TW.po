@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-11-27 02:27+0000\n"
+"PO-Revision-Date: 2026-12-01 05:46+0000\n"
 "Last-Translator: bozoscum <bozoscum@users.noreply.weblate.86box.net>\n"
 "Language-Team: Chinese (Traditional Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hant/>\n"
@@ -206,7 +206,7 @@ msgid "Change contrast for monochrome display"
 msgstr "變更單色顯示對比度"
 
 msgid "Disable pixel and line doubling"
-msgstr ""
+msgstr "關閉像素及掃描線倍增"
 
 msgid "&Media"
 msgstr "媒體(&M)"
@@ -455,7 +455,7 @@ msgid "%1 MHz"
 msgstr "%1 MHz"
 
 msgid "FPU:"
-msgstr "浮點運算器 (FPU):"
+msgstr "浮點運算單元 (FPU):"
 
 msgid "Memory-mapped floating-point coprocessor at C0000000h. Compatible programs can use it alongside or in place of a 387."
 msgstr "記憶空間映射浮點協同處理器位於 C000000h。相容程式可將其與 387 "
@@ -1504,46 +1504,46 @@ msgid "%1 Device Configuration"
 msgstr "%1 裝置組態"
 
 msgid "Advanced"
-msgstr ""
+msgstr "進階"
 
 msgid "Compatibility"
-msgstr ""
+msgstr "相容性"
 
 msgid "Floppy port switching (SW3-1)"
-msgstr ""
+msgstr "軟碟埠互換 (SW3-1)"
 
 msgid "Automatic port exchange"
-msgstr ""
+msgstr "自動埠互換"
 
 msgid "Fixed port range"
-msgstr ""
+msgstr "固定埠範圍"
 
 msgid "Floppy density preference (SW3-2)"
-msgstr ""
+msgstr "軟碟密度偏好 (SW3-2)"
 
 msgid "From configured drives"
-msgstr ""
+msgstr "從已設定的軟碟機"
 
 msgid "1 MB (2HD)"
-msgstr ""
+msgstr "1 MB (2HD)"
 
 msgid "640 KB (2DD)"
-msgstr ""
+msgstr "640 KB (2DD)"
 
 msgid "Raise IRQ 2 on every vertical retrace"
-msgstr ""
+msgstr "每個垂直返回均觸發 IRQ 2"
 
 msgid "Skip BIOS timer checks (CPU upgrades)"
-msgstr ""
+msgstr "略過 BIOS 計時器檢查 (CPU 昇級)"
 
 msgid "Graphics GDC clock (SW2-8)"
-msgstr ""
+msgstr "圖形 GDC 時脈 (SW2-8)"
 
 msgid "2.5 MHz"
-msgstr ""
+msgstr "2.5 MHz"
 
 msgid "5 MHz"
-msgstr ""
+msgstr "5 MHz"
 
 msgid "Monitor in sleep mode"
 msgstr "監視器處於睡眠模式"
@@ -3356,9 +3356,8 @@ msgstr "退出 %1(&J)"
 msgid "&Unmute"
 msgstr "解除靜音(&U)"
 
-#, fuzzy
 msgid "Exact 80-bit FPU arithmetic (SoftFloat)"
-msgstr "Softfloat 浮點運算器模擬"
+msgstr "精確 80 位元浮點運算 (SoftFloat)"
 
 msgid "[Generic] RAM Disk (max. speed)"
 msgstr "[通用] RAM 磁碟 (最大速度)"
@@ -4797,31 +4796,43 @@ msgid "now in port %1"
 msgstr "現位於埠 %1"
 
 msgid "Accurate"
-msgstr ""
+msgstr "精確"
 
 msgid "Accuracy"
-msgstr ""
+msgstr "精確度"
 
 msgid "These settings are only needed by software that depends on very specific hardware behavior. They can greatly reduce performance."
-msgstr ""
+msgstr "此些設定僅由高度特定硬體依賴之軟體所需要，可預期造成性能大幅下降。"
 
 msgid "Track FPU instruction and data pointers"
-msgstr ""
+msgstr "追踪浮點運算單元指令及資料指標"
 
 msgid "How the emulated programmable interval timer (PIT) works.\nSome software reads its counters for precise timing.\n\nAuto: Chooses the recommended mode for the selected machine.\nAccurate: Advances the counters on every tick like the real chip, but is slower.\nFast: Only updates the counters on demand, which may break timing-sensitive software."
 msgstr ""
+"可程式化計時器 (PIT) 模擬運作方式:\n"
+"部分軟體讀取其計數器以求得精準計時。\n"
+"\n"
+"自動: 為選取的機器取用推薦模式。\n"
+"精確: 計數器每時脈加一，如同真實晶片但較慢。\n"
+"快速: 只在需要時新計數器，可能造成時序敏感的軟體運作異常。"
 
 msgid "Translates guest code into host code in blocks instead of interpreting it one instruction at a time. Much faster, and required by the fastest processors."
-msgstr ""
+msgstr "客體處理器指令碼以區塊而非逐一指令轉譯。執行速度快上許多，模擬高時脈處理器時"
+"必需使用。"
 
 msgid "Runs these processors on the faster interpreter used for the 486 instead of their own, more accurate one. Has no effect while the dynamic recompiler is on."
-msgstr ""
+msgstr "為模擬的處理器使用 486 高速直譯器而非對應型號的直譯器。選用動態重編譯時無效。"
 
 msgid "Emulates the FPU's 80-bit arithmetic, rounding and exceptions exactly, instead of the faster but less precise 64-bit approximation."
-msgstr ""
+msgstr "確實模擬浮點運算單元之 80 位元運算、捨入及異常，而非快速但低精確度的 64 "
+"位元趨近。"
 
 msgid "Keeps the FPU's last instruction and operand pointers, as saved by FNSTENV and FNSAVE, up to date in recompiled code. Some FPU exception handlers and diagnostics need them."
 msgstr ""
+"如同 FNSTENV 及 FNSAVE "
+"浮點運算單元指令保存最後的指令碼及運算元，並於重編譯的指令碼中更新。為部分浮"
+"點運算單元異常處理及診斷所需要。"
 
 msgid "Makes breakpoints set in the debug registers (DR0 to DR7) trigger on 486 and later processors. Only needed by debuggers and software that relies on them."
-msgstr ""
+msgstr "設置執行中斷點於 486 及其之後處理器的除錯暫存器 (DR0 至 DR7) "
+"中。僅除錯器或依賴除錯暫存器之軟體所需要。"
