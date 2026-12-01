@@ -103,6 +103,7 @@ typedef struct savage_s3d_t {
     int      prim_count;
     uint32_t prim_cmd;
     int      prim_skip;
+    int      vtx_size;    /* dwords per vertex of the current primitive */
     int      prim_idx;    /* vertices received for the current primitive */
     int      vtx_dw;      /* dwords received for the current vertex */
     uint32_t vtx_raw[16];
@@ -161,6 +162,7 @@ typedef struct savage_engine_t {
     int      pat_transp; /* transparent mono pattern */
     uint32_t pmask;      /* destination pixel mask */
     uint32_t wmask;      /* write mask within the pixel */
+    int      need_d;     /* the ROP or the write mask keeps destination bits */
 
     uint64_t ops; /* statistics */
 
@@ -225,10 +227,22 @@ typedef struct savage_streams_t {
     uint32_t flip_addr;
 } savage_streams_t;
 
+/* Progress of the 3D render thread: triangles queued (tail) and drawn
+   (head), each on its own cache line, written by one thread and read by the
+   other. Kept out of savage_s3d_t (which a 3D reset clears) and shared so
+   the CPU paths can tell, without a call, whether any 3D work is pending. */
+typedef struct savage_rq_t {
+    ATOMIC_INT head;
+    char       pad0[128 - sizeof(ATOMIC_INT)];
+    ATOMIC_INT tail;
+    char       pad1[128 - sizeof(ATOMIC_INT)];
+} savage_rq_t;
+
 typedef struct savage_t {
     svga_t        svga;
     rom_t         bios_rom;
-    mem_mapping_t linear_mapping;
+    mem_mapping_t linear_mapping; /* BAR 1, first 32 MB: linear frame buffer */
+    mem_mapping_t tiled_mapping;  /* BAR 1, the next 80 MB: tiled apertures */
     mem_mapping_t mmio_mapping;
 
     uint8_t pci_regs[256];
@@ -267,6 +281,11 @@ typedef struct savage_t {
     int      disp_tile_bpb;   /* tiled scanout: bytes per pixel (2/4), 0 = linear */
     uint32_t disp_tile_width; /* tiled scanout: tiles per row */
 
+    /* Display geometry last passed to the monitor (forced resizes). */
+    int      last_hdisp, last_dispend, last_ovx, last_ovy;
+
+    savage_rq_t *rq; /* 3D queue progress, NULL without a render thread */
+
     int      legacy_io;
 
     uint32_t bci_word;
@@ -280,18 +299,17 @@ typedef struct savage_t {
 
 /* Core. */
 extern void s3_savage_update_irqs(savage_t *dev);
+extern void s3_savage_update_display_start(savage_t *dev);
 
 /* Engine (vid_s3_savage_engine.c). */
 extern void     s3_savage_engine_init(savage_t *dev);
 extern void     s3_savage_engine_close(savage_t *dev);
 extern void     s3_savage_engine_reset(savage_t *dev);
-extern void     s3_savage_engine_sync(savage_t *dev);
 extern void     s3_savage_bci_write(savage_t *dev, uint32_t val);
 extern void     s3_savage_engine_vblank(savage_t *dev);
 extern int      s3_savage_engine_busy(savage_t *dev);
 extern void     s3_savage_update_shadow(savage_t *dev);
 extern uint32_t s3_savage_status_word1(savage_t *dev);
-extern uint32_t s3_savage_tiled_addr(savage_t *dev, uint32_t aperture_off);
 extern void     s3_savage_aperture_update(savage_t *dev);
 
 /* Legacy engine (vid_s3_savage_legacy.c). */
@@ -309,6 +327,7 @@ extern void s3_savage_3d_reset(savage_t *dev);
 extern void s3_savage_3d_reg_write(savage_t *dev, int idx, uint32_t old, uint32_t val);
 extern void s3_savage_3d_wait_idle(savage_t *dev);
 extern int  s3_savage_3d_busy(savage_t *dev);
+extern int  s3_savage_3d_queue_tag(savage_t *dev, uint32_t tag);
 extern void s3_savage_3d_prim_begin(savage_t *dev, uint32_t cmd);
 extern int  s3_savage_3d_vertex_dword(savage_t *dev, uint32_t val);
 extern void s3_savage_3d_index(savage_t *dev, uint32_t idx);
@@ -318,5 +337,47 @@ extern uint32_t s3_savage_streams_read(savage_t *dev, uint32_t addr);
 extern void     s3_savage_streams_write(savage_t *dev, uint32_t addr, uint32_t val);
 extern void     s3_savage_overlay_recalc(savage_t *dev);
 extern void     s3_savage_overlay_draw(svga_t *svga, int displine);
+
+/* Whether the render thread still has triangles to draw. */
+static inline int
+s3_savage_3d_pending(const savage_t *dev)
+{
+    const savage_rq_t *rq = dev->rq;
+
+    return rq && (rq->head != rq->tail);
+}
+
+/* CPU access to video memory: finish queued 3D work first (the 2D engine
+   runs synchronously with the BCI writes). Without pending work this costs
+   a compare, no call. */
+static inline void
+s3_savage_engine_sync(savage_t *dev)
+{
+    if (s3_savage_3d_pending(dev))
+        s3_savage_3d_wait_idle(dev);
+}
+
+/* Video memory address of offset off (from the start of the 32 MB at the
+   start of the tiled apertures) in tiled aperture off >> 24. */
+static inline uint32_t
+s3_savage_tiled_addr(const savage_t *dev, uint32_t off)
+{
+    const savage_aperture_t *a;
+    uint32_t                 x;
+    uint32_t                 y;
+    int                      sh;
+
+    if ((off >> 24) > 4)
+        return off & dev->vram_mask;
+    a = &dev->aper[off >> 24];
+    off &= 0xffffff;
+    if (!a->bpb)
+        return off & dev->vram_mask;
+
+    sh = (a->bpb == 4) ? 2 : 1;
+    y  = off >> a->pitch_shift;
+    x  = (off & ((1u << a->pitch_shift) - 1)) >> sh;
+    return (a->base + savage_tile_offset((int) x, (int) y, a->bpb, a->tpr) + (off & (a->bpb - 1))) & dev->vram_mask;
+}
 
 #endif /* VIDEO_S3_SAVAGE_H */

@@ -68,6 +68,16 @@ s3_savage_3d_log(const char *fmt, ...)
 #    define s3_savage_3d_log(fmt, ...)
 #endif
 
+/* Hot pixel-path helpers are forced inline into the specialised span
+   loops (draw_triangle_exec()). */
+#if defined(__GNUC__) || defined(__clang__)
+#    define S3D_INLINE static inline __attribute__((always_inline))
+#elif defined(_MSC_VER)
+#    define S3D_INLINE static __forceinline
+#else
+#    define S3D_INLINE static inline
+#endif
+
 /* Register indices. */
 #define R_DRAWLOCALCTRL 0x1e
 #define R_TEXPALADDR    0x1f
@@ -147,6 +157,7 @@ static const tile_info_t tile_32   = { 32, 16, 8, 2, 4, 8, { 0xc0, 0x80 } };
 
 typedef struct tex_state_t {
     int                enabled;
+    int                stage; /* 0 or 1 */
     int                fmt;
     int                lw, lh; /* log2 size */
     uint32_t           base;
@@ -158,6 +169,12 @@ typedef struct tex_state_t {
     uint32_t           ctrl; /* TexCtrl: filter, wrap, combiner argument modifiers */
     int                max_level;
     int                fast_c, fast_a; /* combiner shortcut, see comb_classify() */
+    struct {                           /* TexBlendCtrl / TexCtrl fields, see comb_decode() */
+        uint8_t a1_cur, a2_sel, rep1, rep2, inv1, inv2, ba_sel, m1_zero, m2_sel, add_sel;
+        uint8_t blend, sub, bias, shift;
+        uint8_t aa1_cur, aa2_sel, ainv1, ainv2, am1_zero, am2_sel, aba_sel, aadd, ablend, asub;
+        int     bcc[4]; /* blend colour, b g r a */
+    } cb;
     int                xpr;
     uint32_t           xpr_key; /* TexXprClr in the texel's ARGB8888 form */
     float              lod_bias;
@@ -169,7 +186,26 @@ typedef struct tex_state_t {
     int                tws, ths, sws, shs; /* log2 of tile / subtile size */
     uint32_t           subsz; /* bytes per subtile */
     int                levels;
+    /* Per-level addressing, worked out by tex_setup() for tex_addr(). */
+    struct {
+        uint32_t base;    /* texture base + level offset */
+        int      kind;    /* LK_* */
+        int      wt;      /* tiles per row (LK_TILED) */
+        uint32_t tstride; /* bytes per column of tiles (LK_WIDE) */
+        int      cols;    /* subtiles per row (LK_NARROW) */
+        int      extra;   /* LK_SMALL: subtile rows are a subtile apart */
+    } lv[12];
+    float              scale_u, scale_v; /* level 0 size as floats (1 when unnormalised) */
+    uint32_t           range_lo, range_hi; /* video memory the texture can occupy */
 } tex_state_t;
+
+enum {
+    LK_TILED = 0, /* whole tiles */
+    LK_WIDE,      /* a row of tiles, shorter than a tile */
+    LK_NARROW,    /* narrower than a tile: one column of subtiles */
+    LK_SUBCOLS,   /* small level wider than a subtile */
+    LK_SMALL      /* small level within one subtile column */
+};
 
 typedef struct raster_t {
     savage_t   *dev;
@@ -210,19 +246,38 @@ typedef struct raster_t {
     int         st_zpass;
     int         dither;
     int         hdisp; /* display width the defaults were derived from */
-    /* Decoded S3TC blocks, valid for one triangle. */
-    uint32_t    dxt_addr[64];
-    uint32_t    dxt_tag[64];
-    uint32_t    dxt_gen[64];
-    uint32_t    dxt_texel[64][16];
-    /* Decoded rows of 4 texels (one subtile row), valid for one triangle. */
-    uint32_t    row_tag[256];
-    uint32_t    row_gen[256];
-    uint32_t    row_texel[256][4];
-    /* The texel caches hold entries of the current triangle only: an entry
-       is valid when its generation matches. */
-    uint32_t    tri_gen;
+    /* The decoded texels of one triangle stay valid for the next one with
+       this state unless a texture lies in system memory (the CPU writes it
+       at will) or where this state draws (render to texture). */
+    int         tex_volatile;
+    int         tex_rtt; /* a texture within reach of the destination or Z buffer */
 } raster_t;
+
+/* Texel caches of a render thread. An entry is valid while its generation
+   matches the current one; the CPU thread decides, per triangle, whether a
+   new generation starts (see draw_triangle()). */
+#define DXT_CACHE 256
+#define ROW_CACHE 512
+
+typedef struct tex_cache_t {
+    const raster_t *r;
+    uint32_t        gen;
+    /* Decoded S3TC blocks. */
+    uint32_t dxt_addr[DXT_CACHE];
+    uint32_t dxt_tag[DXT_CACHE];
+    uint32_t dxt_gen[DXT_CACHE];
+    uint32_t dxt_texel[DXT_CACHE][16];
+    /* Decoded rows of 4 texels (one subtile row). */
+    uint32_t row_tag[ROW_CACHE];
+    uint32_t row_gen[ROW_CACHE];
+    uint32_t row_texel[ROW_CACHE][4];
+} tex_cache_t;
+
+/* x * 255 / 31 for 5-bit channels. */
+static const uint8_t c5to8[32] = {
+    0, 8, 16, 24, 32, 41, 49, 57, 65, 74, 82, 90, 98, 106, 115, 123,
+    131, 139, 148, 156, 164, 172, 180, 189, 197, 205, 213, 222, 230, 238, 246, 255
+};
 
 static int
 vtx_size(int skip)
@@ -287,15 +342,6 @@ tex_rw(savage_t *dev, const tex_state_t *t, uint32_t addr)
     return tex_rb(dev, t, addr) | (tex_rb(dev, t, addr + 1) << 8);
 }
 
-/* Destination / Z tiled addressing: 2 KB tiles of 128 bytes x 16 lines. */
-static inline uint32_t
-surf_addr(uint32_t base, int wtiles, int bpb, int x, int y)
-{
-    int tw = 128 / bpb;
-
-    (void) tw;
-    return base + savage_tile_offset(x, y, bpb, wtiles);
-}
 
 /* ------------------------------------------------------------------ */
 /* Textures                                                            */
@@ -367,6 +413,7 @@ tex_setup(raster_t *r, int n)
     int          h;
 
     t->enabled = !!(desc & (1 << (25 + n)));
+    t->stage   = n;
     if (!t->enabled)
         return;
 
@@ -448,6 +495,46 @@ tex_setup(raster_t *r, int n)
     t->shs   = log2i(t->ti->sh);
     t->subsz = t->ti->sw * t->ti->sh * t->bpp;
 
+    /* Per-level addressing (the cases of tex_addr()). */
+    for (int l = 0; l < t->levels; l++) {
+        const tile_info_t *ti = t->ti;
+        int                lw = t->lvw[l];
+        int                lh = t->lvh[l];
+        int                sz = (lw > lh) ? lw : lh;
+
+        t->lv[l].base  = t->base + t->level_off[l];
+        t->lv[l].extra = 0;
+        if (t->s3tc) {
+            lw = (lw + 3) >> 2;
+            lh = (lh + 3) >> 2;
+        }
+        if (t->s3tc ? (lw >= 2 && lh >= 2) : (lw >= 8 && lh >= 8)) {
+            if (lw >= ti->tw && lh >= ti->th) {
+                t->lv[l].kind = LK_TILED;
+                t->lv[l].wt   = lw >> t->tws;
+            } else if (lw >= ti->tw) {
+                t->lv[l].kind    = LK_WIDE;
+                t->lv[l].tstride = ti->tw * t->bpp * lh;
+            } else {
+                t->lv[l].kind = LK_NARROW;
+                t->lv[l].cols = lw >> t->sws;
+            }
+        } else if (lw > ti->sw)
+            t->lv[l].kind = LK_SUBCOLS;
+        else {
+            t->lv[l].kind = LK_SMALL;
+            if (!t->s3tc && (sz > 4))
+                t->lv[l].extra = (ti->sw <= 4);
+            else if (sz <= 2)
+                t->lv[l].base += ti->tiny[sz - 1];
+        }
+    }
+    t->scale_u = (float) (1 << t->lw);
+    t->scale_v = (float) (1 << t->lh);
+    /* Generous bounds of the memory the texture can occupy. */
+    t->range_lo = t->base;
+    t->range_hi = t->base + off + 0x10000;
+
     /* dMax: last mip level the application supplied. */
     t->max_level = t->levels - 1;
     if (((ctrl >> 12) & 0xf) < t->max_level)
@@ -486,7 +573,7 @@ tex_setup(raster_t *r, int n)
     }
 }
 
-static void apply_texture(raster_t *r, const tex_state_t *t, uint32_t texel, const int *diff, int *cur);
+static void apply_texture(const raster_t *r, const tex_state_t *t, uint32_t texel, const int *diff, int *cur);
 
 enum {
     FAST_NONE = 0,
@@ -537,11 +624,13 @@ comb_classify(raster_t *r, tex_state_t *t)
         t->fast_c = t->fast_a = FAST_NONE;
 }
 
-static inline void
-apply_texture_fast(raster_t *r, const tex_state_t *t, uint32_t texel, const int *diff, int *cur)
+S3D_INLINE void apply_texture_dec(const tex_state_t *t, uint32_t texel, const int *diff, int *cur);
+
+S3D_INLINE void
+apply_texture_fast(const raster_t *r, const tex_state_t *t, uint32_t texel, const int *diff, int *cur)
 {
     if (t->fast_c == FAST_NONE) {
-        apply_texture(r, t, texel, diff, cur);
+        apply_texture_dec(t, texel, diff, cur);
         return;
     }
     if (t->fast_c == FAST_MODULATE) {
@@ -601,58 +690,47 @@ pal_setup(raster_t *r)
     }
 }
 
-/* Address of texel (x, y) (blocks for S3TC) in a level of w x h texels. */
-static inline uint32_t
+/* Address of texel (x, y) (blocks for S3TC; both >= 0) in a level, with
+   the level's layout worked out by tex_setup(). */
+S3D_INLINE uint32_t
 tex_addr(const tex_state_t *t, int level, int x, int y)
 {
-    const tile_info_t *ti   = t->ti;
-    int                w    = t->lvw[level];
-    int                h    = t->lvh[level];
-    int                size = (w > h) ? w : h;
-    int                sub_stride;
-    uint32_t           base = t->base + t->level_off[level];
+    const tile_info_t *ti = t->ti;
+    uint32_t           base = t->lv[level].base;
+    int                sub_stride = ti->sw * t->bpp;
 
-    if (t->s3tc) {
-        w = (w + 3) >> 2;
-        h = (h + 3) >> 2;
-    }
-    sub_stride = ti->sw * t->bpp;
-
-    if (t->s3tc ? (w >= 2 && h >= 2) : (w >= 8 && h >= 8)) {
-        int sx = (x & (ti->tw - 1)) >> t->sws;
-        int sy = (y & (ti->th - 1)) >> t->shs;
-        int in = (((y & (ti->sh - 1)) << t->sws) + (x & (ti->sw - 1))) * t->bpp;
-
-        if (w >= ti->tw && h >= ti->th) {
-            int tile = (y >> t->ths) * (w >> t->tws) + (x >> t->tws);
+    switch (t->lv[level].kind) {
+        case LK_TILED: {
+            int sx   = (x & (ti->tw - 1)) >> t->sws;
+            int sy   = (y & (ti->th - 1)) >> t->shs;
+            int in   = (((y & (ti->sh - 1)) << t->sws) + (x & (ti->sw - 1))) * t->bpp;
+            int tile = (y >> t->ths) * t->lv[level].wt + (x >> t->tws);
 
             return base + (tile << 11) + (sy * ti->win + sx) * t->subsz + in;
         }
-        if (w >= ti->tw) {
-            uint32_t tile_stride = ti->tw * t->bpp * h;
+        case LK_WIDE: {
+            int sx = (x & (ti->tw - 1)) >> t->sws;
+            int sy = (y & (ti->th - 1)) >> t->shs;
+            int in = (((y & (ti->sh - 1)) << t->sws) + (x & (ti->sw - 1))) * t->bpp;
 
-            return base + (x >> t->tws) * tile_stride + (sy * ti->win + sx) * t->subsz + in;
+            return base + (x >> t->tws) * t->lv[level].tstride + (sy * ti->win + sx) * t->subsz + in;
         }
-        /* Narrower than a tile: one column of row-major subtiles for the
-           whole height, which can exceed a tile's (a 32x32 16-bit texture
-           is 4 subtile rows, not 2). */
-        return base + ((y >> t->shs) * (w >> t->sws) + sx) * t->subsz + in;
-    }
+        case LK_NARROW: {
+            /* Narrower than a tile: one column of row-major subtiles for the
+               whole height, which can exceed a tile's (a 32x32 16-bit texture
+               is 4 subtile rows, not 2). */
+            int sx = (x & (ti->tw - 1)) >> t->sws;
+            int in = (((y & (ti->sh - 1)) << t->sws) + (x & (ti->sw - 1))) * t->bpp;
 
-    /* Small levels. */
-    if (w > ti->sw) {
-        int sx = x / ti->sw;
-
-        return base + sx * (sub_stride * ti->sh) + y * sub_stride + (x % ti->sw) * t->bpp;
+            return base + ((y >> t->shs) * t->lv[level].cols + sx) * t->subsz + in;
+        }
+        case LK_SUBCOLS:
+            return base + (x >> t->sws) * (sub_stride * ti->sh) + y * sub_stride + (x & (ti->sw - 1)) * t->bpp;
+        default:
+            if (t->lv[level].extra)
+                return base + y * sub_stride + (uint32_t) (y >> t->shs) * sub_stride * ti->sh + x * t->bpp;
+            return base + y * sub_stride + x * t->bpp;
     }
-    if (!t->s3tc && size > 4) {
-        uint32_t extra = (ti->sw <= 4) ? (uint32_t) (y / ti->sh) * sub_stride * ti->sh : 0;
-
-        return base + y * sub_stride + extra + x * t->bpp;
-    }
-    if (t->s3tc && size > 4)
-        return base + y * sub_stride + x * t->bpp;
-    return base + ((size <= 2) ? ti->tiny[size - 1] : 0) + y * sub_stride + x * t->bpp;
 }
 
 static inline uint32_t
@@ -708,79 +786,84 @@ dxt_decode(savage_t *dev, const tex_state_t *t, uint32_t blk, uint32_t *out)
         int      a0 = tex_rb(dev, t, blk);
         int      a1 = tex_rb(dev, t, blk + 1);
         uint64_t ab = 0;
+        int      apal[8];
 
         for (int i = 0; i < 6; i++)
             ab |= (uint64_t) tex_rb(dev, t, blk + 2 + i) << (8 * i);
-        for (int i = 0; i < 16; i++) {
-            int ai = (ab >> (3 * i)) & 7;
-
-            if (ai == 0)
-                al[i] = a0;
-            else if (ai == 1)
-                al[i] = a1;
-            else if (a0 > a1)
-                al[i] = ((8 - ai) * a0 + (ai - 1) * a1) / 7;
+        /* The block's eight alpha values. */
+        apal[0] = a0;
+        apal[1] = a1;
+        for (int ai = 2; ai < 8; ai++) {
+            if (a0 > a1)
+                apal[ai] = ((8 - ai) * a0 + (ai - 1) * a1) / 7;
             else if (ai == 6)
-                al[i] = 0;
+                apal[ai] = 0;
             else if (ai == 7)
-                al[i] = 255;
+                apal[ai] = 255;
             else
-                al[i] = ((6 - ai) * a0 + (ai - 1) * a1) / 5;
+                apal[ai] = ((6 - ai) * a0 + (ai - 1) * a1) / 5;
         }
+        for (int i = 0; i < 16; i++)
+            al[i] = apal[(ab >> (3 * i)) & 7];
     }
     for (int i = 0; i < 16; i++)
         out[i] = (pal[(bits >> (2 * i)) & 3] & 0xffffff) | ((uint32_t) al[i] << 24);
 }
 
-static inline uint32_t tex_convert(raster_t *r, const tex_state_t *t, uint32_t a);
+S3D_INLINE uint32_t tex_convert(const raster_t *r, const tex_state_t *t, uint32_t a);
 
 /* Four horizontally adjacent texels (x & ~3 .. x | 3) are contiguous in
    every uncompressed layout (subtiles are 4 texels wide), so they are
-   decoded together and kept for the rest of the triangle. */
-static inline const uint32_t *
-tex_row(raster_t *r, const tex_state_t *t, int level, int x, int y)
+   decoded together and kept while the cache generation lasts. */
+S3D_INLINE const uint32_t *
+tex_row(tex_cache_t *tc, const tex_state_t *t, int level, int x, int y)
 {
-    uint32_t tag = 0x80000000u | ((uint32_t) (t - r->tex) << 27) | ((uint32_t) level << 23) |
-                   ((uint32_t) (y & 0xfff) << 11) | ((uint32_t) (x >> 2) & 0x7ff);
-    int      e   = ((x >> 2) + (y << 3) + (level << 5)) & 255;
+    const raster_t *r     = tc->r;
+    uint32_t        stage = (uint32_t) t->stage;
+    uint32_t        tag   = 0x80000000u | (stage << 27) | ((uint32_t) level << 23) | ((uint32_t) (y & 0xfff) << 11) |
+                     ((uint32_t) (x >> 2) & 0x7ff);
+    int             e     = ((x >> 2) + (y << 3) + (level << 5) + (stage << 8)) & (ROW_CACHE - 1);
 
-    if ((r->row_tag[e] != tag) || (r->row_gen[e] != r->tri_gen)) {
+    if ((tc->row_tag[e] != tag) || (tc->row_gen[e] != tc->gen)) {
         uint32_t ra = tex_addr(t, level, x & ~3, y);
 
         for (int i = 0; i < 4; i++)
-            r->row_texel[e][i] = tex_convert(r, t, ra + i * t->bpp);
-        r->row_tag[e] = tag;
-        r->row_gen[e] = r->tri_gen;
+            tc->row_texel[e][i] = tex_convert(r, t, ra + i * t->bpp);
+        tc->row_tag[e] = tag;
+        tc->row_gen[e] = tc->gen;
     }
-    return r->row_texel[e];
+    return tc->row_texel[e];
+}
+
+/* The 16 decoded texels of S3TC block (bx, by) of a level. */
+S3D_INLINE const uint32_t *
+tex_block(tex_cache_t *tc, const tex_state_t *t, int level, int bx, int by)
+{
+    uint32_t blk = tex_addr(t, level, bx, by);
+    uint32_t tag = 0x80000000 | (t->fmt << 1) | t->in_sys;
+    int      e   = ((blk >> 3) ^ (blk >> 11)) & (DXT_CACHE - 1);
+
+    if ((tc->dxt_addr[e] != blk) || (tc->dxt_tag[e] != tag) || (tc->dxt_gen[e] != tc->gen)) {
+        dxt_decode(tc->r->dev, t, blk, tc->dxt_texel[e]);
+        tc->dxt_addr[e] = blk;
+        tc->dxt_tag[e]  = tag;
+        tc->dxt_gen[e]  = tc->gen;
+    }
+    return tc->dxt_texel[e];
 }
 
 /* Fetch texel (x, y) of a level as ARGB8888. */
-static uint32_t
-tex_fetch(raster_t *r, const tex_state_t *t, int level, int x, int y)
+S3D_INLINE uint32_t
+tex_fetch(tex_cache_t *tc, const tex_state_t *t, int level, int x, int y)
 {
-    savage_t *dev = r->dev;
-
-    if (t->s3tc) {
-        uint32_t blk = tex_addr(t, level, x >> 2, y >> 2);
-        uint32_t tag = 0x80000000 | (t->fmt << 1) | t->in_sys;
-        int      e   = ((blk >> 3) ^ (blk >> 9)) & 63;
-
-        if ((r->dxt_addr[e] != blk) || (r->dxt_tag[e] != tag) || (r->dxt_gen[e] != r->tri_gen)) {
-            dxt_decode(dev, t, blk, r->dxt_texel[e]);
-            r->dxt_addr[e] = blk;
-            r->dxt_tag[e]  = tag;
-            r->dxt_gen[e]  = r->tri_gen;
-        }
-        return r->dxt_texel[e][((y & 3) << 2) | (x & 3)];
-    }
-
-    return tex_row(r, t, level, x, y)[x & 3];
+    if (t->s3tc)
+        return tex_block(tc, t, level, x >> 2, y >> 2)[((y & 3) << 2) | (x & 3)];
+    return tex_row(tc, t, level, x, y)[x & 3];
 }
 
 /* One texel of an uncompressed format at addr, as ARGB8888. */
-static inline uint32_t
-tex_convert(raster_t *r, const tex_state_t *t, uint32_t a)
+S3D_INLINE uint32_t
+tex_convert(const raster_t *r, const tex_state_t *t, uint32_t a)
 {
     savage_t *dev = r->dev;
     uint32_t  v;
@@ -790,8 +873,8 @@ tex_convert(raster_t *r, const tex_state_t *t, uint32_t a)
             return tex_rl(dev, t, a);
         case TFT_ARGB1555:
             v = tex_rw(dev, t, a);
-            return ((v & 0x8000) ? 0xff000000 : 0) | ((((v >> 10) & 0x1f) * 255 / 31) << 16) |
-                   ((((v >> 5) & 0x1f) * 255 / 31) << 8) | ((v & 0x1f) * 255 / 31);
+            return ((v & 0x8000) ? 0xff000000 : 0) | ((uint32_t) c5to8[(v >> 10) & 0x1f] << 16) |
+                   ((uint32_t) c5to8[(v >> 5) & 0x1f] << 8) | c5to8[v & 0x1f];
         case TFT_ARGB4444:
             v = tex_rw(dev, t, a);
             return (((v >> 12) & 0xf) * 0x11 << 24) | (((v >> 8) & 0xf) * 0x11 << 16) |
@@ -849,9 +932,10 @@ lerp_argb(uint32_t a, uint32_t b, int f)
     return rb | (ag << 8);
 }
 
-static uint32_t
-tex_sample_level(raster_t *r, const tex_state_t *t, int level, float u, float v, int linear)
+S3D_INLINE uint32_t
+tex_sample_level(tex_cache_t *tc, const tex_state_t *t, int level, float u, float v, int linear)
 {
+    const raster_t *r = tc->r;
     int      w = t->lvw[level];
     int      h = t->lvh[level];
     float    fu;
@@ -869,7 +953,7 @@ tex_sample_level(raster_t *r, const tex_state_t *t, int level, float u, float v,
         int x = tex_wrap(ifloor(fu), w, t->umode);
         int y = tex_wrap(ifloor(fv), h, t->vmode);
 
-        return tex_fetch(r, t, level, x, y);
+        return tex_fetch(tc, t, level, x, y);
     }
 
     {
@@ -887,18 +971,26 @@ tex_sample_level(raster_t *r, const tex_state_t *t, int level, float u, float v,
 
         if (!t->s3tc && (xb == xa + 1) && ((xa & 3) != 3)) {
             /* Both columns in one decoded row of 4. */
-            const uint32_t *ra = tex_row(r, t, level, xa, ya);
+            const uint32_t *ra = tex_row(tc, t, level, xa, ya);
 
             c[0] = ra[xa & 3];
             c[1] = ra[xb & 3];
-            ra   = tex_row(r, t, level, xa, yb);
+            ra   = tex_row(tc, t, level, xa, yb);
             c[2] = ra[xa & 3];
             c[3] = ra[xb & 3];
+        } else if (t->s3tc && ((xa >> 2) == (xb >> 2)) && ((ya >> 2) == (yb >> 2))) {
+            /* All four taps in one S3TC block. */
+            const uint32_t *b = tex_block(tc, t, level, xa >> 2, ya >> 2);
+
+            c[0] = b[((ya & 3) << 2) | (xa & 3)];
+            c[1] = b[((ya & 3) << 2) | (xb & 3)];
+            c[2] = b[((yb & 3) << 2) | (xa & 3)];
+            c[3] = b[((yb & 3) << 2) | (xb & 3)];
         } else {
-            c[0] = tex_fetch(r, t, level, xa, ya);
-            c[1] = tex_fetch(r, t, level, xb, ya);
-            c[2] = tex_fetch(r, t, level, xa, yb);
-            c[3] = tex_fetch(r, t, level, xb, yb);
+            c[0] = tex_fetch(tc, t, level, xa, ya);
+            c[1] = tex_fetch(tc, t, level, xb, ya);
+            c[2] = tex_fetch(tc, t, level, xa, yb);
+            c[3] = tex_fetch(tc, t, level, xb, yb);
         }
         out = lerp_argb(lerp_argb(c[0], c[1], fx), lerp_argb(c[2], c[3], fx), fy);
     }
@@ -908,8 +1000,8 @@ tex_sample_level(raster_t *r, const tex_state_t *t, int level, float u, float v,
 /* Filter modes (TexCtrl bits 1:0): 0 point, 1 bilinear, 3 trilinear (bilinear
    in the two nearest mip levels, blended by the LOD fraction). Point and
    bilinear use the nearest mip level when mipmapping is on. */
-static uint32_t
-tex_sample(raster_t *r, const tex_state_t *t, float u, float v, float lod)
+S3D_INLINE uint32_t
+tex_sample(tex_cache_t *tc, const tex_state_t *t, float u, float v, float lod)
 {
     int      linear = (t->filter != 0);
     int      level;
@@ -918,23 +1010,23 @@ tex_sample(raster_t *r, const tex_state_t *t, float u, float v, float lod)
     uint32_t b;
 
     if (!t->mipmap || (lod <= 0.0f) || (t->max_level <= 0))
-        return tex_sample_level(r, t, 0, u, v, linear);
+        return tex_sample_level(tc, t, 0, u, v, linear);
 
     if (t->filter != 3) {
         level = (int) (lod + 0.5f);
         if (level > t->max_level)
             level = t->max_level;
-        return tex_sample_level(r, t, level, u, v, linear);
+        return tex_sample_level(tc, t, level, u, v, linear);
     }
 
     level = (int) lod;
     if (level >= t->max_level)
-        return tex_sample_level(r, t, t->max_level, u, v, 1);
+        return tex_sample_level(tc, t, t->max_level, u, v, 1);
     frac = (int) ((lod - (float) level) * 256.0f);
-    a    = tex_sample_level(r, t, level, u, v, 1);
+    a    = tex_sample_level(tc, t, level, u, v, 1);
     if (!frac)
         return a;
-    b = tex_sample_level(r, t, level + 1, u, v, 1);
+    b = tex_sample_level(tc, t, level + 1, u, v, 1);
     return lerp_argb(a, b, frac);
 }
 
@@ -1058,7 +1150,7 @@ comb_finish(int prod, int add, int do_blend, int m2, int m1, int sub, int bias, 
 }
 
 static void
-apply_texture(raster_t *r, const tex_state_t *t, uint32_t texel, const int *diff, int *cur)
+apply_texture(const raster_t *r, const tex_state_t *t, uint32_t texel, const int *diff, int *cur)
 {
     uint32_t tbc   = t->tbc;
     uint32_t ctrl  = t->ctrl;
@@ -1199,104 +1291,319 @@ apply_texture(raster_t *r, const tex_state_t *t, uint32_t texel, const int *diff
         cur[i] = out[i];
 }
 
+/* The combiner fields of a stage, decoded once per state for
+   apply_texture_dec(). Selector values: arguments 0 = current, 1 = texel,
+   2 = blend colour; blend alpha 0 = texel, 1 = current, 2 = blend colour,
+   3 = diffuse. */
 static void
-plot(raster_t *r, int x, int y, float z, int *c, int *spec, int fog)
+comb_decode(const raster_t *r, tex_state_t *t)
 {
-    savage_t *dev = r->dev;
-    uint8_t  *vram = dev->svga.vram;
-    uint32_t  da;
-    uint32_t  dst;
-    int       d[4];
-    int       s[4];
-    uint32_t  out;
+    uint32_t tbc  = t->tbc;
+    uint32_t ctrl = t->ctrl;
+    uint32_t bc   = r->blend_color;
+    int      sh   = (tbc >> 30) & 3;
+    int      a2   = (tbc >> 2) & 7;
+    int      aa2  = (tbc >> 18) & 7;
 
-    /* Alpha test. */
-    if (r->a_test && !cmp_pass(r->afunc, (uint32_t) c[3], (uint32_t) r->a_ref))
-        return;
+    t->cb.a1_cur   = !!(tbc & 3);
+    t->cb.a2_sel   = (a2 == 4) ? 1 : ((a2 == 3) ? 2 : 0);
+    t->cb.rep1     = !!(ctrl & (1 << 24));
+    t->cb.rep2     = !!(ctrl & (1 << 25));
+    t->cb.inv1     = !!(ctrl & (1 << 26));
+    t->cb.inv2     = !!(ctrl & (1 << 27));
+    t->cb.ba_sel   = (ctrl >> 22) & 3;
+    t->cb.m1_zero  = !!(tbc & (1 << 8));
+    t->cb.m2_sel   = (tbc >> 9) & 3;
+    t->cb.add_sel  = (tbc >> 11) & 3;
+    t->cb.blend    = !!(tbc & (1 << 13));
+    t->cb.sub      = !!(tbc & (1 << 14));
+    t->cb.bias     = !!(tbc & (1 << 15));
+    t->cb.shift    = (sh == 3) ? 2 : sh;
+    t->cb.aa1_cur  = !!((tbc >> 16) & 3);
+    t->cb.aa2_sel  = (aa2 == 4) ? 1 : ((aa2 == 3) ? 2 : 0);
+    t->cb.ainv1    = !!(ctrl & (1 << 30));
+    t->cb.ainv2    = !!(ctrl & (1u << 31));
+    t->cb.am1_zero = !!(tbc & (1 << 21));
+    t->cb.am2_sel  = (tbc >> 22) & 3;
+    t->cb.aba_sel  = (ctrl >> 28) & 3;
+    t->cb.aadd     = !!(tbc & (1 << 24));
+    t->cb.ablend   = !!(tbc & (1 << 25));
+    t->cb.asub     = !!(tbc & (1 << 26));
+    t->cb.bcc[0]   = bc & 0xff;
+    t->cb.bcc[1]   = (bc >> 8) & 0xff;
+    t->cb.bcc[2]   = (bc >> 16) & 0xff;
+    t->cb.bcc[3]   = bc >> 24;
+}
 
-    /* Stencil and depth. The 32-bit depth buffer holds 24 bits of Z and,
-       in bits 31:24, the 8-bit stencil (Mesa: zDepthSelect "24-bit depth
-       buffer with 8 bits for stencil"). */
-    if (r->z_en || r->st_en) {
-        uint32_t za  = surf_addr(r->z_off, r->z_wtiles, r->z_32 ? 4 : 2, x, y) & dev->vram_mask;
-        uint32_t old = r->z_32 ? *(uint32_t *) &vram[za & ~3] : *(uint16_t *) &vram[za & ~1];
-        uint32_t nv  = old;
-        int      st  = r->st_en && r->z_32;
-        int      sop = -1;
-        int      pass = 1;
+/* apply_texture() on the decoded fields. */
+S3D_INLINE void
+apply_texture_dec(const tex_state_t *t, uint32_t texel, const int *diff, int *cur)
+{
+    const int *bcc   = t->cb.bcc;
+    int        tx[4] = { texel & 0xff, (texel >> 8) & 0xff, (texel >> 16) & 0xff, texel >> 24 };
+    const int *src[3] = { cur, tx, bcc };
+    const int *s1    = t->cb.a1_cur ? cur : tx;
+    const int *s2    = src[t->cb.a2_sel];
+    int        a1[4];
+    int        a2[4];
+    int        out[4];
+    int        ba;
 
-        if (st) {
-            uint32_t sv = old >> 24;
-
-            if (!cmp_pass(r->st_func, (uint32_t) (r->st_ref & r->st_rmask), sv & r->st_rmask)) {
-                sop  = r->st_fail;
-                pass = 0;
-            }
-        }
-        if (pass && r->z_en) {
-            uint32_t zn;
-            uint32_t zo;
-
-            if (r->z_32) {
-                zn = (uint32_t) (clampf(z, 0.0f, 1.0f) * 16777215.0f);
-                zo = old & 0xffffff;
-            } else {
-                zn = (uint32_t) (clampf(z, 0.0f, 1.0f) * 65535.0f);
-                zo = old;
-            }
-            if (!cmp_pass(r->zfunc, zn, zo)) {
-                sop  = r->st_zfail;
-                pass = 0;
-            } else if (r->z_write)
-                nv = r->z_32 ? ((nv & 0xff000000) | zn) : zn;
-        }
-        if (st) {
-            uint32_t sv = old >> 24;
-            uint32_t sn = sv;
-
-            if (pass)
-                sop = r->st_zpass;
-            switch (sop) {
-                case 1:
-                    sn = 0;
-                    break;
-                case 2:
-                    sn = r->st_ref;
-                    break;
-                case 3:
-                    sn = (sv < 255) ? sv + 1 : 255;
-                    break;
-                case 4:
-                    sn = sv ? sv - 1 : 0;
-                    break;
-                case 5:
-                    sn = ~sv;
-                    break;
-                case 6:
-                    sn = sv + 1;
-                    break;
-                case 7:
-                    sn = sv - 1;
-                    break;
-                default:
-                    break;
-            }
-            sn = ((sn & r->st_wmask) | (sv & ~r->st_wmask)) & 0xff;
-            nv = (nv & 0xffffff) | (sn << 24);
-        }
-        if (nv != old) {
-            if (r->z_32)
-                *(uint32_t *) &vram[za & ~3] = nv;
-            else
-                *(uint16_t *) &vram[za & ~1] = nv;
-            dev->svga.changedvram[za >> 12] = changeframecount;
-        }
-        if (!pass)
-            return;
+    for (int i = 0; i < 4; i++) {
+        a1[i] = s1[i];
+        a2[i] = s2[i];
+    }
+    if (t->cb.rep1)
+        a1[0] = a1[1] = a1[2] = a1[3];
+    if (t->cb.rep2)
+        a2[0] = a2[1] = a2[2] = a2[3];
+    if (t->cb.inv1) {
+        for (int i = 0; i < 3; i++)
+            a1[i] = 255 - a1[i];
+    }
+    if (t->cb.inv2) {
+        for (int i = 0; i < 3; i++)
+            a2[i] = 255 - a2[i];
+    }
+    switch (t->cb.ba_sel) {
+        case 0:
+            ba = tx[3];
+            break;
+        case 1:
+            ba = cur[3];
+            break;
+        case 2:
+            ba = bcc[3];
+            break;
+        default:
+            ba = diff[3];
+            break;
     }
 
-    if (!r->draw_en)
-        return;
+    for (int i = 0; i < 3; i++) {
+        int m1 = t->cb.m1_zero ? 0 : a1[i];
+        int m2;
+        int add;
+
+        switch (t->cb.m2_sel) {
+            case 0:
+                m2 = a2[i];
+                break;
+            case 1:
+                m2 = ba;
+                break;
+            case 2:
+                m2 = 255;
+                break;
+            default:
+                m2 = bcc[i];
+                break;
+        }
+        switch (t->cb.add_sel) {
+            case 0:
+                add = 0;
+                break;
+            case 1:
+                add = a1[i];
+                break;
+            case 2:
+                add = a2[i];
+                break;
+            default:
+                add = bcc[i];
+                break;
+        }
+        out[i] = comb_finish((m1 * m2 + 127) / 255, add, t->cb.blend, m2, m1, t->cb.sub, t->cb.bias, t->cb.shift, 0);
+    }
+
+    {
+        int aa1 = t->cb.aa1_cur ? cur[3] : tx[3];
+        int aa2 = src[t->cb.aa2_sel][3];
+        int m1;
+        int m2;
+
+        if (t->cb.ainv1)
+            aa1 = 255 - aa1;
+        if (t->cb.ainv2)
+            aa2 = 255 - aa2;
+        m1 = t->cb.am1_zero ? 0 : aa1;
+        switch (t->cb.am2_sel) {
+            case 0:
+                m2 = aa2;
+                break;
+            case 1:
+                switch (t->cb.aba_sel) {
+                    case 0:
+                        m2 = tx[3];
+                        break;
+                    case 1:
+                        m2 = cur[3];
+                        break;
+                    case 2:
+                        m2 = bcc[3];
+                        break;
+                    default:
+                        m2 = diff[3];
+                        break;
+                }
+                break;
+            case 2:
+                m2 = 255;
+                break;
+            default:
+                m2 = bcc[3];
+                break;
+        }
+        out[3] = comb_finish((m1 * m2 + 127) / 255, t->cb.aadd ? aa1 : 0, t->cb.ablend, m2, m1, t->cb.asub, 0, 0, 0);
+    }
+
+    for (int i = 0; i < 4; i++)
+        cur[i] = out[i];
+}
+
+/* Tiled destination / Z addressing split into a part per line and a part
+   per column: (row + col) & mask == (base + savage_tile_offset(x, y, bpb, wtiles)) & mask
+   for x, y >= 0. */
+static inline uint32_t
+surf_row(uint32_t base, int wtiles, int bpb, int y)
+{
+    uint32_t uy = (uint32_t) y;
+
+    return base + ((uy >> 4) * (uint32_t) wtiles << 11) + (((uy & 15) >> 3) << 10) + ((uy & 7) << ((bpb == 4) ? 4 : 3));
+}
+
+static inline uint32_t
+surf_col(int bpb, int x)
+{
+    uint32_t ux = (uint32_t) x;
+
+    if (bpb == 4)
+        return ((ux >> 5) << 11) + (((ux & 31) >> 2) << 7) + ((ux & 3) << 2);
+    return ((ux >> 6) << 11) + (((ux & 63) >> 2) << 6) + ((ux & 3) << 1);
+}
+
+/* Per-line state of the pixel pipeline. */
+typedef struct span_t {
+    uint32_t drow;   /* destination line address part */
+    uint32_t zrow;   /* Z line address part */
+    uint32_t dpage;  /* last page marked changed by a colour write, + 1 */
+    uint32_t zpage;  /* and by a Z write */
+} span_t;
+
+static inline void
+mark_page(savage_t *dev, uint32_t a, uint32_t *last)
+{
+    uint32_t pg = (a >> 12) + 1;
+
+    if (pg != *last) {
+        dev->svga.changedvram[pg - 1] = changeframecount;
+        *last                         = pg;
+    }
+}
+
+/* Stencil and depth test of one pixel, with the buffer update. Returns
+   whether the pixel passes. The 32-bit depth buffer holds 24 bits of Z and,
+   in bits 31:24, the 8-bit stencil (Mesa: zDepthSelect "24-bit depth buffer
+   with 8 bits for stencil"). */
+S3D_INLINE int
+px_depth(const raster_t *r, span_t *sp, int x, float z)
+{
+    savage_t *dev  = r->dev;
+    uint8_t  *vram = dev->svga.vram;
+    uint32_t  za   = (sp->zrow + surf_col(r->z_32 ? 4 : 2, x)) & dev->vram_mask;
+    uint32_t  old  = r->z_32 ? *(uint32_t *) &vram[za & ~3] : *(uint16_t *) &vram[za & ~1];
+    uint32_t  nv   = old;
+    int       st   = r->st_en && r->z_32;
+    int       sop  = -1;
+    int       pass = 1;
+
+    if (st) {
+        uint32_t sv = old >> 24;
+
+        if (!cmp_pass(r->st_func, (uint32_t) (r->st_ref & r->st_rmask), sv & r->st_rmask)) {
+            sop  = r->st_fail;
+            pass = 0;
+        }
+    }
+    if (pass && r->z_en) {
+        uint32_t zn;
+        uint32_t zo;
+
+        if (r->z_32) {
+            zn = (uint32_t) (clampf(z, 0.0f, 1.0f) * 16777215.0f);
+            zo = old & 0xffffff;
+        } else {
+            zn = (uint32_t) (clampf(z, 0.0f, 1.0f) * 65535.0f);
+            zo = old;
+        }
+        if (!cmp_pass(r->zfunc, zn, zo)) {
+            sop  = r->st_zfail;
+            pass = 0;
+        } else if (r->z_write)
+            nv = r->z_32 ? ((nv & 0xff000000) | zn) : zn;
+    }
+    if (st) {
+        uint32_t sv = old >> 24;
+        uint32_t sn = sv;
+
+        if (pass)
+            sop = r->st_zpass;
+        switch (sop) {
+            case 1:
+                sn = 0;
+                break;
+            case 2:
+                sn = r->st_ref;
+                break;
+            case 3:
+                sn = (sv < 255) ? sv + 1 : 255;
+                break;
+            case 4:
+                sn = sv ? sv - 1 : 0;
+                break;
+            case 5:
+                sn = ~sv;
+                break;
+            case 6:
+                sn = sv + 1;
+                break;
+            case 7:
+                sn = sv - 1;
+                break;
+            default:
+                break;
+        }
+        sn = ((sn & r->st_wmask) | (sv & ~r->st_wmask)) & 0xff;
+        nv = (nv & 0xffffff) | (sn << 24);
+    }
+    if (nv != old) {
+        if (r->z_32)
+            *(uint32_t *) &vram[za & ~3] = nv;
+        else
+            *(uint16_t *) &vram[za & ~1] = nv;
+        mark_page(dev, za, &sp->zpage);
+    }
+    return pass;
+}
+
+/* Blend modes with a shortcut (src | dst << 3, no subtraction). */
+enum {
+    BL_NONE      = 1 | (0 << 3),  /* ONE, ZERO: no blending */
+    BL_ALPHA     = 4 | (5 << 3),  /* SRC_ALPHA, INV_SRC_ALPHA */
+    BL_ADD       = 1 | (1 << 3),  /* ONE, ONE */
+    BL_MOD_DST   = 2 | (0 << 3),  /* DST_COLOR, ZERO */
+    BL_MOD_SRC   = 0 | (2 << 3)   /* ZERO, SRC_COLOR */
+};
+
+/* Colour stage of one pixel that passed every test: specular, fog,
+   blending, dithering and the write. */
+S3D_INLINE void
+px_color(const raster_t *r, span_t *sp, int x, int y, int *c, const int *spec, int fog)
+{
+    savage_t *dev  = r->dev;
+    uint8_t  *vram = dev->svga.vram;
+    uint32_t  da;
+    uint32_t  out;
 
     if (r->spec) {
         for (int i = 0; i < 3; i++)
@@ -1307,34 +1614,62 @@ plot(raster_t *r, int x, int y, float z, int *c, int *spec, int fog)
             c[i] = (c[i] * fog + (int) ((r->fog_color >> (i * 8)) & 0xff) * (255 - fog)) / 255;
     }
 
-    da = surf_addr(r->dst_off, r->dst_wtiles, r->dst_32 ? 4 : 2, x, y) & dev->vram_mask;
-    if (r->dst_32) {
-        dst  = *(uint32_t *) &vram[da & ~3];
-        d[0] = dst & 0xff;
-        d[1] = (dst >> 8) & 0xff;
-        d[2] = (dst >> 16) & 0xff;
-        d[3] = dst >> 24;
-    } else {
-        dst  = *(uint16_t *) &vram[da & ~1];
-        d[0] = ((dst & 0x1f) << 3) | ((dst & 0x1f) >> 2);
-        d[1] = (((dst >> 5) & 0x3f) << 2) | (((dst >> 5) & 0x3f) >> 4);
-        d[2] = (((dst >> 11) & 0x1f) << 3) | (((dst >> 11) & 0x1f) >> 2);
-        d[3] = 255;
-    }
-
-    for (int i = 0; i < 4; i++)
-        s[i] = c[i];
+    da = (sp->drow + surf_col(r->dst_32 ? 4 : 2, x)) & dev->vram_mask;
     if ((r->src_mode != 1) || (r->dst_mode != 0)) {
-        for (int i = 0; i < 4; i++) {
-            int sf = blend_factor(r->src_mode, 1, s, d, i);
-            int df = blend_factor(r->dst_mode, 0, s, d, i);
-            int v;
+        uint32_t dst;
+        int      d[4];
+        int      s[4];
+        int      mode = r->sub ? -1 : (r->src_mode | (r->dst_mode << 3));
 
-            if (r->sub)
-                v = (d[i] * df - s[i] * sf) / 255;
-            else
-                v = (s[i] * sf + d[i] * df) / 255;
-            c[i] = clampi(v, 0, 255);
+        if (r->dst_32) {
+            dst  = *(uint32_t *) &vram[da & ~3];
+            d[0] = dst & 0xff;
+            d[1] = (dst >> 8) & 0xff;
+            d[2] = (dst >> 16) & 0xff;
+            d[3] = dst >> 24;
+        } else {
+            dst  = *(uint16_t *) &vram[da & ~1];
+            d[0] = ((dst & 0x1f) << 3) | ((dst & 0x1f) >> 2);
+            d[1] = (((dst >> 5) & 0x3f) << 2) | (((dst >> 5) & 0x3f) >> 4);
+            d[2] = (((dst >> 11) & 0x1f) << 3) | (((dst >> 11) & 0x1f) >> 2);
+            d[3] = 255;
+        }
+        for (int i = 0; i < 4; i++)
+            s[i] = c[i];
+        switch (mode) {
+            case BL_ALPHA: {
+                int a  = s[3];
+                int ia = 255 - a;
+
+                for (int i = 0; i < 4; i++)
+                    c[i] = clampi((s[i] * a + d[i] * ia) / 255, 0, 255);
+                break;
+            }
+            case BL_ADD:
+                for (int i = 0; i < 4; i++)
+                    c[i] = clampi((s[i] * 255 + d[i] * 255) / 255, 0, 255);
+                break;
+            case BL_MOD_DST:
+                for (int i = 0; i < 4; i++)
+                    c[i] = clampi((s[i] * d[i]) / 255, 0, 255);
+                break;
+            case BL_MOD_SRC:
+                for (int i = 0; i < 4; i++)
+                    c[i] = clampi((d[i] * s[i]) / 255, 0, 255);
+                break;
+            default:
+                for (int i = 0; i < 4; i++) {
+                    int sf = blend_factor(r->src_mode, 1, s, d, i);
+                    int df = blend_factor(r->dst_mode, 0, s, d, i);
+                    int v;
+
+                    if (r->sub)
+                        v = (d[i] * df - s[i] * sf) / 255;
+                    else
+                        v = (s[i] * sf + d[i] * df) / 255;
+                    c[i] = clampi(v, 0, 255);
+                }
+                break;
         }
     }
 
@@ -1354,7 +1689,7 @@ plot(raster_t *r, int x, int y, float z, int *c, int *spec, int fog)
         out = (c[0] >> 3) | ((c[1] >> 2) << 5) | ((c[2] >> 3) << 11);
         *(uint16_t *) &vram[da & ~1] = out;
     }
-    dev->svga.changedvram[da >> 12] = changeframecount;
+    mark_page(dev, da, &sp->dpage);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1393,6 +1728,23 @@ comb_classify_cached(raster_t *r, tex_state_t *t, comb_cache_t *cc)
         cc->fast[e]  = (uint8_t) (t->fast_c | (t->fast_a << 4));
         cc->valid[e] = 1;
     }
+}
+
+/* Whether [a0, a1) and [b0, b1), as video memory addresses (wrapping at
+   the end of it), can share a byte. Ranges as large as video memory meet
+   everything. */
+static int
+ranges_meet(uint32_t a0, uint32_t a1, uint32_t b0, uint32_t b1, uint32_t mask)
+{
+    uint32_t la = a1 - a0;
+    uint32_t lb = b1 - b0;
+
+    if ((la > mask) || (lb > mask))
+        return 1;
+    a0 &= mask;
+    b0 &= mask;
+    /* Distance from a0 up to b0 and from b0 up to a0, modulo the size. */
+    return (((b0 - a0) & mask) < la) || (((a0 - b0) & mask) < lb);
 }
 
 static void
@@ -1463,12 +1815,39 @@ raster_setup(raster_t *r, savage_t *dev, comb_cache_t *cc)
     tex_setup(r, 0);
     tex_setup(r, 1);
     for (int n = 0; n < 2; n++) {
-        if (r->tex[n].enabled)
+        if (r->tex[n].enabled) {
             comb_classify_cached(r, &r->tex[n], cc);
+            comb_decode(r, &r->tex[n]);
+        }
     }
     if (r->tex[0].enabled && ((r->tex[0].fmt == TFT_Pal8Bit565) || (r->tex[0].fmt == TFT_Pal8Bit1555) ||
                               (r->tex[0].fmt == TFT_Pal8Bit4444)))
         pal_setup(r);
+
+    /* Whether decoded texels can go stale from one triangle to the next
+       with this state: a texture in system memory, or one within reach of
+       the destination or the Z buffer (the rows up to the scissor). */
+    r->tex_volatile = 0;
+    r->tex_rtt      = 0;
+    for (int n = 0; n < 2; n++) {
+        const tex_state_t *t = &r->tex[n];
+        uint32_t           rows;
+
+        if (!t->enabled)
+            continue;
+        if (t->in_sys) {
+            r->tex_volatile = 1;
+            continue;
+        }
+        rows = ((uint32_t) r->sc_y1 >> 4) + 1;
+        if (ranges_meet(t->range_lo, t->range_hi, r->dst_off, r->dst_off + ((rows * r->dst_wtiles) << 11), dev->vram_mask) ||
+            ((r->z_en || r->st_en) &&
+             ranges_meet(t->range_lo, t->range_hi, r->z_off, r->z_off + ((rows * r->z_wtiles) << 11), dev->vram_mask))) {
+            r->tex_volatile = 1;
+            r->tex_rtt      = 1;
+            break;
+        }
+    }
 }
 
 /* Fast log2 for the mip level: exponent plus a linear mantissa term
@@ -1488,13 +1867,12 @@ fast_log2(float v)
 /* Mip level from the larger screen-space footprint of a pixel. The texture
    coordinates are U/W' and V/W' with U, V and W' (= rhw) affine in screen
    space, so du/dx = (dU/dx - u dW'/dx) / W'. */
-static inline float
+S3D_INLINE float
 pixel_lod(const raster_t *r, const tex_state_t *t, const float *pu, const float *pv, const float *pw,
-          float u, float v, float rhw)
+          float u, float v, float inv)
 {
-    float tw  = r->nonnorm ? 1.0f : (float) (1 << t->lw);
-    float th  = r->nonnorm ? 1.0f : (float) (1 << t->lh);
-    float inv = 1.0f / rhw;
+    float tw  = r->nonnorm ? 1.0f : t->scale_u;
+    float th  = r->nonnorm ? 1.0f : t->scale_v;
     float ux  = (pu[1] - u * pw[1]) * inv * tw;
     float vx  = (pv[1] - v * pw[1]) * inv * th;
     float uy  = (pu[2] - u * pw[2]) * inv * tw;
@@ -1520,10 +1898,40 @@ pixel_lod(const raster_t *r, const tex_state_t *t, const float *pu, const float 
 #define RQ_SIZE  4096
 #define R_SLOTS  32
 
+#define R_MAX_THREADS 4
+
+/* Memory a triangle writes (destination or Z): band layout (offset, tiles
+   per row) and byte range. */
+typedef struct wregion_t {
+    uint32_t off;
+    int      wt;
+    uint32_t lo, hi;
+} wregion_t;
+
 typedef struct tri_job_t {
-    int   slot;
-    float v[3][V_N];
+    int      slot;    /* state slot, -1 for an event tag */
+    int      barrier; /* wait for the earlier triangles in every band */
+    int      serial;  /* drawn whole by thread 0, the others wait */
+    uint32_t gen;     /* texel cache generation, or the event tag */
+    float    v[3][V_N];
 } tri_job_t;
+
+struct render_ctx_t;
+
+/* A render thread. Every thread goes through every triangle but draws
+   only its own rows of tiles: 16-line bands b with b % threads == tid, so
+   no two threads write the same destination or Z tile. */
+typedef struct render_worker_t {
+    struct render_ctx_t *c;
+    int                  tid;
+    ATOMIC_INT           head; /* jobs this thread is done with */
+    ATOMIC_INT           sleeping;
+    ATOMIC_INT           blocked; /* waiting for the others (barrier) */
+    thread_t            *thread;
+    event_t             *wake;
+    tex_cache_t         *tc;
+    char                 pad[64];
+} render_worker_t;
 
 typedef struct render_ctx_t {
     raster_t   slot[R_SLOTS];
@@ -1531,47 +1939,169 @@ typedef struct render_ctx_t {
     int        slot_used[R_SLOTS];
     int        cur;
     tri_job_t *q;
-    ATOMIC_INT head; /* jobs finished (monotonic) */
-    ATOMIC_INT tail; /* jobs queued (monotonic) */
+    savage_rq_t rq;  /* jobs finished by every thread (head) and queued (tail), monotonic */
     ATOMIC_INT run;
-    ATOMIC_INT sleeping;
-    ATOMIC_INT waiting; /* the CPU thread waits for a particular job */
-    thread_t  *thread;
-    event_t   *wake;
+    ATOMIC_INT waiting;     /* the CPU thread waits for a particular job */
+    ATOMIC_INT wait_target; /* for head to reach this */
+    savage_t  *dev;
     event_t   *idle;
+    mutex_t   *mutex;       /* advancing rq.head */
     int        threaded;
+    int        n;           /* render threads */
+    render_worker_t w[R_MAX_THREADS];
     comb_cache_t comb;
+    /* Texel cache generations, from the CPU thread's view: the one of the
+       last queued triangle and the state slot set up since. */
+    uint32_t     gen;
+    int          gen_slot;
+    int          slot_new;
+    /* What the triangles queued since the last barrier write (CPU thread):
+       their regions and band layouts. */
+    int          nws;
+    wregion_t    ws[8];
+    /* And the textures they read. */
+    int          nrs;
+    uint32_t     rs_lo[8], rs_hi[8];
 } render_ctx_t;
 
-static void draw_triangle_exec(raster_t *r, const float *v0, const float *v1, const float *v2);
+static void wait_job(render_ctx_t *c, int job);
+static void draw_triangle_exec(const raster_t *r, tex_cache_t *tc, int tid, int nthr, const float *v0, const float *v1,
+                               const float *v2);
+
+static void
+wake_workers(render_ctx_t *c)
+{
+    for (int i = 0; i < c->n; i++) {
+        if (c->w[i].sleeping || c->w[i].blocked)
+            thread_set_event(c->w[i].wake);
+    }
+}
+
+/* A thread finished job h: move rq.head to the job every thread is done
+   with, applying the event tags it passes, in order. */
+static void
+publish(render_ctx_t *c, render_worker_t *w, int h)
+{
+    int old;
+    int m;
+
+    w->head = h + 1;
+    if (c->n > 1)
+        thread_wait_mutex(c->mutex);
+    m = w->head;
+    for (int i = 0; i < c->n; i++) {
+        if ((int) (c->w[i].head - m) < 0)
+            m = c->w[i].head;
+    }
+    old = c->rq.head;
+    if ((int) (m - old) > 0) {
+        for (int k = old; k != m; k++) {
+            const tri_job_t *j = &c->q[k & (RQ_SIZE - 1)];
+
+            if (j->slot < 0)
+                c->dev->eng.event_tag = j->gen;
+        }
+        c->rq.head = m;
+    }
+    if (c->n > 1)
+        thread_release_mutex(c->mutex);
+    if ((int) (m - old) > 0) {
+        if (c->waiting && ((int) (m - c->wait_target) >= 0))
+            thread_set_event(c->idle);
+        if (c->n > 1) {
+            for (int i = 0; i < c->n; i++) {
+                if (c->w[i].blocked)
+                    thread_set_event(c->w[i].wake);
+            }
+        }
+    }
+}
 
 static void
 render_thread(void *priv)
 {
-    render_ctx_t *c = (render_ctx_t *) priv;
+    render_worker_t *w = (render_worker_t *) priv;
+    render_ctx_t    *c = w->c;
 
     while (c->run) {
-        int h = c->head;
+        int h = w->head;
 
-        if (h == c->tail) {
-            thread_set_event(c->idle);
-            c->sleeping = 1;
-            if ((c->head == c->tail) && c->run)
-                thread_wait_event(c->wake, 2);
-            c->sleeping = 0;
-            thread_reset_event(c->wake);
+        if (h == c->rq.tail) {
+            w->sleeping = 1;
+            if ((w->head == c->rq.tail) && c->run)
+                thread_wait_event(w->wake, 2);
+            w->sleeping = 0;
+            thread_reset_event(w->wake);
             continue;
         }
         {
             tri_job_t *j = &c->q[h & (RQ_SIZE - 1)];
 
-            draw_triangle_exec(&c->slot[j->slot], j->v[0], j->v[1], j->v[2]);
+            if ((j->slot >= 0) && j->serial && (c->n > 1)) {
+                /* Rows of different bands share memory: thread 0 draws the
+                   whole triangle once everything before it is drawn, the
+                   others wait for it. */
+                if (w->tid) {
+                    publish(c, w, h);
+                    w->blocked = 1;
+                    while (((int) (c->rq.head - (h + 1)) < 0) && c->run) {
+                        thread_wait_event(w->wake, 1);
+                        thread_reset_event(w->wake);
+                    }
+                    w->blocked = 0;
+                    continue;
+                }
+                w->blocked = 1;
+                while (((int) (c->rq.head - h) < 0) && c->run) {
+                    thread_wait_event(w->wake, 1);
+                    thread_reset_event(w->wake);
+                }
+                w->blocked = 0;
+                w->tc->gen = j->gen;
+                draw_triangle_exec(&c->slot[j->slot], w->tc, 0, 1, j->v[0], j->v[1], j->v[2]);
+            } else if (j->slot >= 0) {
+                /* Memory earlier triangles may still be writing in other
+                   bands: those triangles must be done first. */
+                if (j->barrier && (c->n > 1)) {
+                    w->blocked = 1;
+                    while (((int) (c->rq.head - h) < 0) && c->run) {
+                        thread_wait_event(w->wake, 1);
+                        thread_reset_event(w->wake);
+                    }
+                    w->blocked = 0;
+                }
+                w->tc->gen = j->gen;
+                draw_triangle_exec(&c->slot[j->slot], w->tc, w->tid, c->n, j->v[0], j->v[1], j->v[2]);
+            }
         }
-        c->head = h + 1;
-        if (c->waiting)
-            thread_set_event(c->idle);
+        publish(c, w, h);
     }
     thread_set_event(c->idle);
+}
+
+/* UPDATE_EVENT_TAG for the 3D tag: queued behind the triangles before it,
+   so the tag reads back once they are drawn, without the CPU waiting.
+   Returns 0 when there is no render thread to queue it on. */
+int
+s3_savage_3d_queue_tag(savage_t *dev, uint32_t tag)
+{
+    render_ctx_t *c = (render_ctx_t *) dev->s3d.raster;
+    tri_job_t    *j;
+    int           t;
+
+    if (!c || !c->threaded)
+        return 0;
+    if ((c->rq.tail - c->rq.head) >= RQ_SIZE)
+        wait_job(c, c->rq.tail - RQ_SIZE + 64);
+    t       = c->rq.tail;
+    j       = &c->q[t & (RQ_SIZE - 1)];
+    j->slot    = -1;
+    j->barrier = 0;
+    j->serial  = 0;
+    j->gen     = tag;
+    c->rq.tail = t + 1;
+    wake_workers(c);
+    return 1;
 }
 
 int
@@ -1579,7 +2109,7 @@ s3_savage_3d_busy(savage_t *dev)
 {
     render_ctx_t *c = (render_ctx_t *) dev->s3d.raster;
 
-    return c && c->threaded && (c->head != c->tail);
+    return c && c->threaded && (c->rq.head != c->rq.tail);
 }
 
 void
@@ -1589,14 +2119,18 @@ s3_savage_3d_wait_idle(savage_t *dev)
 
     if (!c || !c->threaded)
         return;
-    while (c->head != c->tail) {
+    if (c->rq.head == c->rq.tail)
+        return;
+    c->wait_target = c->rq.tail;
+    c->waiting     = 1;
+    while (c->rq.head != c->rq.tail) {
         thread_reset_event(c->idle);
-        if (c->head == c->tail)
+        if (c->rq.head == c->rq.tail)
             break;
-        if (c->sleeping)
-            thread_set_event(c->wake);
+        wake_workers(c);
         thread_wait_event(c->idle, 1);
     }
+    c->waiting = 0;
 }
 
 /* Wait until queued job number job has been drawn (not for the whole
@@ -1606,13 +2140,13 @@ wait_job(render_ctx_t *c, int job)
 {
     if (!c->threaded)
         return;
-    c->waiting = 1;
-    while ((int) (c->head - job) <= 0) {
+    c->wait_target = job + 1;
+    c->waiting     = 1;
+    while ((int) (c->rq.head - job) <= 0) {
         thread_reset_event(c->idle);
-        if ((int) (c->head - job) > 0)
+        if ((int) (c->rq.head - job) > 0)
             break;
-        if (c->sleeping)
-            thread_set_event(c->wake);
+        wake_workers(c);
         thread_wait_event(c->idle, 1);
     }
     c->waiting = 0;
@@ -1629,15 +2163,162 @@ raster_get(savage_t *dev)
     if (!dev->s3d.raster_valid || (c->slot[c->cur].hdisp != dev->svga.hdisp)) {
         int n = (c->cur + 1) % R_SLOTS;
 
-        if (c->slot_used[n] && ((int) (c->head - (int) c->slot_job[n]) <= 0))
+        if (c->slot_used[n] && ((int) (c->rq.head - (int) c->slot_job[n]) <= 0))
             wait_job(c, (int) c->slot_job[n]);
         raster_setup(&c->slot[n], dev, &c->comb);
         c->slot[n].hdisp      = dev->svga.hdisp;
         c->slot_used[n]       = 0;
         c->cur                = n;
+        c->slot_new           = 1;
         dev->s3d.raster_valid = 1;
     }
     return c->cur;
+}
+
+/* Ordering between the render threads for a triangle with state r and
+   bounding box right edge x1 and lines [y0, y1). A thread may run ahead of the others
+   by many triangles, each drawing its own bands; that is only invisible
+   when, since the last barrier, no triangle writes memory this one reads
+   as a texture, and all writes to shared memory use the same band layout.
+   Otherwise this triangle waits for everything before it (barrier). A
+   triangle whose own rows of different bands can share memory (Z and
+   destination overlapping in another layout, columns past the surface's
+   width running into the next row of tiles, a region larger than video
+   memory, a texture where it draws) is drawn by one thread (serial). */
+static void
+hazards(render_ctx_t *c, const raster_t *r, int x1, int y0, int y1, int *barrier, int *serial)
+{
+    uint32_t  mask = c->dev->vram_mask;
+    int       b    = 0;
+    int       ser  = 0;
+    wregion_t wr[2];
+    int       nwr = 0;
+
+    *serial = 0;
+    if (c->n <= 1) {
+        *barrier = 0;
+        return;
+    }
+
+    /* What this triangle writes, as rows of tiles. */
+    for (int k = 0; k < 2; k++) {
+        uint32_t off;
+        int      wt;
+        int      tws;
+        uint32_t reach;
+
+        if (k == 0) {
+            off = r->dst_off;
+            wt  = r->dst_wtiles;
+            tws = r->dst_32 ? 5 : 6;
+        } else {
+            if (!r->z_en && !r->st_en)
+                break;
+            off = r->z_off;
+            wt  = r->z_wtiles;
+            tws = r->z_32 ? 5 : 6;
+        }
+        reach = ((uint32_t) (x1 - 1) >> tws) + 1;
+        if (reach > (uint32_t) wt)
+            ser = 1;
+        else
+            reach = wt;
+        wr[nwr].off = off;
+        wr[nwr].wt  = wt;
+        wr[nwr].lo  = off + (((uint32_t) y0 >> 4) * wt << 11);
+        wr[nwr].hi  = off + (((((uint32_t) (y1 - 1) >> 4)) * wt + reach) << 11);
+        if ((wr[nwr].hi - wr[nwr].lo) > mask)
+            ser = 1;
+        nwr++;
+    }
+    if ((nwr == 2) && ((wr[0].off != wr[1].off) || (wr[0].wt != wr[1].wt)) &&
+        ranges_meet(wr[0].lo, wr[0].hi, wr[1].lo, wr[1].hi, mask))
+        ser = 1;
+    for (int n = 0; n < 2; n++) {
+        if (!r->tex[n].enabled || r->tex[n].in_sys)
+            continue;
+        for (int k = 0; k < nwr; k++) {
+            if (ranges_meet(r->tex[n].range_lo, r->tex[n].range_hi, wr[k].lo, wr[k].hi, mask))
+                ser = 1;
+        }
+        for (int i = 0; i < c->nws; i++) {
+            if (ranges_meet(r->tex[n].range_lo, r->tex[n].range_hi, c->ws[i].lo, c->ws[i].hi, mask))
+                b = 1;
+        }
+    }
+    for (int k = 0; k < nwr; k++) {
+        for (int i = 0; i < c->nws; i++) {
+            if (((wr[k].off != c->ws[i].off) || (wr[k].wt != c->ws[i].wt)) &&
+                ranges_meet(wr[k].lo, wr[k].hi, c->ws[i].lo, c->ws[i].hi, mask))
+                b = 1;
+        }
+        /* Memory earlier triangles may still be reading as a texture. */
+        for (int i = 0; i < c->nrs; i++) {
+            if (ranges_meet(wr[k].lo, wr[k].hi, c->rs_lo[i], c->rs_hi[i], mask))
+                b = 1;
+        }
+    }
+    if (ser)
+        b = 1;
+    if (b) {
+        c->nws = 0;
+        c->nrs = 0;
+    }
+
+    /* Record the textures this triangle reads. */
+    for (int n = 0; n < 2; n++) {
+        int dup = 0;
+
+        if (!r->tex[n].enabled || r->tex[n].in_sys)
+            continue;
+        for (int i = 0; i < c->nrs; i++) {
+            if ((c->rs_lo[i] == r->tex[n].range_lo) && (c->rs_hi[i] == r->tex[n].range_hi))
+                dup = 1;
+        }
+        if (dup)
+            continue;
+        if (c->nrs == 8) {
+            /* Too many to track: order everything from here. */
+            b      = 1;
+            c->nws = 0;
+            c->nrs = 0;
+        }
+        c->rs_lo[c->nrs] = r->tex[n].range_lo;
+        c->rs_hi[c->nrs] = r->tex[n].range_hi;
+        c->nrs++;
+    }
+
+    /* Record this triangle's writes, merging regions of one layout. */
+    for (int k = 0; k < nwr; k++) {
+        int done = 0;
+
+        for (int i = 0; i < c->nws; i++) {
+            if ((c->ws[i].off == wr[k].off) && (c->ws[i].wt == wr[k].wt)) {
+                /* Same layout: grow the region (within one wrap of video
+                   memory; else keep both). */
+                uint32_t lo = ((wr[k].lo - c->ws[i].lo) & 0x80000000) ? wr[k].lo : c->ws[i].lo;
+                uint32_t hi = ((c->ws[i].hi - wr[k].hi) & 0x80000000) ? wr[k].hi : c->ws[i].hi;
+
+                if ((hi - lo) <= mask) {
+                    c->ws[i].lo = lo;
+                    c->ws[i].hi = hi;
+                    done        = 1;
+                    break;
+                }
+            }
+        }
+        if (done)
+            continue;
+        if (c->nws == 8) {
+            /* Too many to track: order everything from here (keeping this
+               triangle's reads). */
+            b      = 1;
+            c->nws = 0;
+        }
+        c->ws[c->nws++] = wr[k];
+    }
+    *barrier = b;
+    *serial  = ser;
 }
 
 static void
@@ -1647,26 +2328,69 @@ draw_triangle(savage_t *dev, const float *v0, const float *v1, const float *v2)
     int           sl = raster_get(dev);
     tri_job_t    *j;
     int           t;
+    int           box[4];
 
+    /* Triangles that draw nothing are not queued: degenerate, culled, or
+       outside the scissor (the same tests draw_triangle_exec() starts
+       with). */
+    {
+        const raster_t *r    = &c->slot[sl];
+        float           area = (v1[V_X] - v0[V_X]) * (v2[V_Y] - v0[V_Y]) - (v2[V_X] - v0[V_X]) * (v1[V_Y] - v0[V_Y]);
+        int             bx0;
+        int             bx1;
+        int             by0;
+        int             by1;
+
+        if (fabsf(area) < 1e-6f)
+            return;
+        if ((r->cull == 2) && (area > 0.0f))
+            return;
+        if ((r->cull == 3) && (area < 0.0f))
+            return;
+        bx0 = clampi((int) floorf(fminf(v0[V_X], fminf(v1[V_X], v2[V_X]))), r->sc_x0, r->sc_x1);
+        bx1 = clampi((int) floorf(fmaxf(v0[V_X], fmaxf(v1[V_X], v2[V_X]))) + 1, r->sc_x0, r->sc_x1 + 1);
+        by0 = clampi((int) floorf(fminf(v0[V_Y], fminf(v1[V_Y], v2[V_Y]))), r->sc_y0, r->sc_y1);
+        by1 = clampi((int) floorf(fmaxf(v0[V_Y], fmaxf(v1[V_Y], v2[V_Y]))) + 1, r->sc_y0, r->sc_y1 + 1);
+        if ((bx0 >= bx1) || (by0 >= by1))
+            return;
+        box[0] = bx0;
+        box[1] = bx1;
+        box[2] = by0;
+        box[3] = by1;
+    }
+
+    /* A new texel cache generation unless nothing can have changed the
+       textures since the last triangle: the same state, still queued
+       behind it (with the queue drained, the CPU may have written video
+       memory), textures neither in system memory nor where it draws. */
+    if (c->slot_new || (sl != c->gen_slot) || (c->rq.head == c->rq.tail) || c->slot[sl].tex_volatile) {
+        if (!++c->gen)
+            c->gen = 1;
+        c->gen_slot = sl;
+        c->slot_new = 0;
+    }
 
     if (!c->threaded) {
-        draw_triangle_exec(&c->slot[sl], v0, v1, v2);
+        c->w[0].tc->gen = c->gen;
+        draw_triangle_exec(&c->slot[sl], c->w[0].tc, 0, 1, v0, v1, v2);
         return;
     }
-    if ((c->tail - c->head) >= RQ_SIZE)
-        s3_savage_3d_wait_idle(dev);
+    /* Queue full: wait for room for a batch, not for the whole queue. */
+    if ((c->rq.tail - c->rq.head) >= RQ_SIZE)
+        wait_job(c, c->rq.tail - RQ_SIZE + 64);
 
-    t       = c->tail;
+    t       = c->rq.tail;
     j       = &c->q[t & (RQ_SIZE - 1)];
-    j->slot = sl;
+    j->slot    = sl;
+    j->gen     = c->gen;
+    hazards(c, &c->slot[sl], box[1], box[2], box[3], &j->barrier, &j->serial);
     memcpy(j->v[0], v0, sizeof(j->v[0]));
     memcpy(j->v[1], v1, sizeof(j->v[1]));
     memcpy(j->v[2], v2, sizeof(j->v[2]));
     c->slot_job[sl]  = t;
     c->slot_used[sl] = 1;
-    c->tail          = t + 1;
-    if (c->sleeping)
-        thread_set_event(c->wake);
+    c->rq.tail          = t + 1;
+    wake_workers(c);
 }
 
 /* Whether pixel centre (px, py) is inside all three edges. Top-left rule:
@@ -1684,17 +2408,15 @@ tri_inside(const float ex[3][3], const int *tl, float px, float py)
     return 1;
 }
 
-static inline void
-interp_step(double *at, const double *dt)
-{
-    for (int k = V_Z; k < V_N; k++)
-        at[k] += dt[k];
-}
 
-static void
-draw_triangle_exec(raster_t *r, const float *v0, const float *v1, const float *v2)
+/* The span loop, instantiated per texture configuration (T0, T1 constant)
+   by draw_triangle_exec() so each copy carries only the stages it uses. */
+S3D_INLINE void
+draw_triangle_body(const raster_t *r, tex_cache_t *tc, int tid, int nthr, const float *v0, const float *v1, const float *v2,
+                   const int T0, const int T1)
 {
     const float *v[3] = { v0, v1, v2 };
+    savage_t    *dev  = r->dev;
     float        area;
     float        sgn;
     float        attr[3][V_N];
@@ -1702,6 +2424,8 @@ draw_triangle_exec(raster_t *r, const float *v0, const float *v1, const float *v
     float        ex[3][3];   /* edge functions: value at (0,0), d/dx, d/dy */
     double       at[V_N];    /* attributes at the current pixel */
     double       dt[V_N];    /* and their step per pixel */
+    int          act[V_N];   /* the attributes this state uses */
+    int          nact = 0;
     int          tl[3];      /* edge owns the pixel centres lying on it */
     float        dx1;
     float        dy1;
@@ -1715,6 +2439,15 @@ draw_triangle_exec(raster_t *r, const float *v0, const float *v1, const float *v
     int          need_fog;
     int          need_t0;
     int          need_t1;
+    int          need_z;
+    int          early_z;
+    int          defer_z;
+    int          skip_shade;
+    int          zb  = r->z_32 ? 4 : 2;
+    int          db  = r->dst_32 ? 4 : 2;
+    uint32_t     msk = dev->vram_mask;
+    uint8_t     *vram = dev->svga.vram;
+    span_t       sp;
 
     area = (v1[V_X] - v0[V_X]) * (v2[V_Y] - v0[V_Y]) - (v2[V_X] - v0[V_X]) * (v1[V_Y] - v0[V_Y]);
     if (fabsf(area) < 1e-6f)
@@ -1723,13 +2456,44 @@ draw_triangle_exec(raster_t *r, const float *v0, const float *v1, const float *v
         return;
     if ((r->cull == 3) && (area < 0.0f))
         return;
-    sgn = (area < 0.0f) ? -1.0f : 1.0f;
-    /* Texture memory may change between triangles: start the texel caches
-       afresh. */
-    if (!++r->tri_gen) {
-        memset(r->dxt_gen, 0, sizeof(r->dxt_gen));
-        memset(r->row_gen, 0, sizeof(r->row_gen));
-        r->tri_gen = 1;
+    sgn   = (area < 0.0f) ? -1.0f : 1.0f;
+    tc->r = r;
+
+    need_spec = r->spec;
+    need_fog  = r->fog_en && r->fog_vertex;
+    need_t0   = T0;
+    need_t1   = T1;
+    need_z    = r->z_en || (r->fog_en && !r->fog_vertex);
+
+    /* Depth first, before any shading: without stencil, a pixel that fails
+       it writes nothing. Its Z write waits for the tests that come after
+       shading in the pipeline (alpha test, texture colour key). */
+    early_z    = r->z_en && !r->st_en;
+    defer_z    = r->a_test || (need_t0 && r->tex[0].xpr);
+    skip_shade = early_z && !r->draw_en && !defer_z;
+
+    /* The attributes to interpolate. */
+    if (need_z)
+        act[nact++] = V_Z;
+    act[nact++] = V_W;
+    if (!skip_shade) {
+        for (int k = V_B; k <= V_A; k++)
+            act[nact++] = k;
+        if (need_spec) {
+            act[nact++] = V_SB;
+            act[nact++] = V_SG;
+            act[nact++] = V_SR;
+        }
+        if (need_fog)
+            act[nact++] = V_F;
+        if (need_t0) {
+            act[nact++] = V_U0;
+            act[nact++] = V_V0;
+        }
+        if (need_t1) {
+            act[nact++] = V_U1;
+            act[nact++] = V_V1;
+        }
     }
 
     /* Perspective: interpolate attribute * rhw and rhw. */
@@ -1750,17 +2514,13 @@ draw_triangle_exec(raster_t *r, const float *v0, const float *v1, const float *v
                 attr[i][k] = attr[0][k] / attr[0][V_W] * attr[i][V_W];
     }
 
-    need_spec = r->spec;
-    need_fog  = r->fog_en && r->fog_vertex;
-    need_t0   = r->tex[0].enabled;
-    need_t1   = r->tex[1].enabled;
-
-    /* Attribute planes. */
+    /* Attribute planes. Z is interpolated linearly (not divided by W'). */
     dx1 = v1[V_X] - v0[V_X];
     dy1 = v1[V_Y] - v0[V_Y];
     dx2 = v2[V_X] - v0[V_X];
     dy2 = v2[V_Y] - v0[V_Y];
-    for (int k = V_Z; k < V_N; k++) {
+    for (int n = 0; n < nact; n++) {
+        int   k  = act[n];
         float d1 = attr[1][k] - attr[0][k];
         float d2 = attr[2][k] - attr[0][k];
         float fx = (d1 * dy2 - d2 * dy1) / area;
@@ -1769,17 +2529,6 @@ draw_triangle_exec(raster_t *r, const float *v0, const float *v1, const float *v
         pl[k][1] = fx;
         pl[k][2] = fy;
         pl[k][0] = attr[0][k] - fx * v0[V_X] - fy * v0[V_Y];
-    }
-    /* Z is interpolated linearly (not divided by W'). */
-    {
-        float d1 = v1[V_Z] - v0[V_Z];
-        float d2 = v2[V_Z] - v0[V_Z];
-        float fx = (d1 * dy2 - d2 * dy1) / area;
-        float fy = (d2 * dx1 - d1 * dx2) / area;
-
-        pl[V_Z][1] = fx;
-        pl[V_Z][2] = fy;
-        pl[V_Z][0] = v0[V_Z] - fx * v0[V_X] - fy * v0[V_Y];
     }
 
     /* Edge i is opposite vertex i, oriented so the inside is >= 0. */
@@ -1805,12 +2554,22 @@ draw_triangle_exec(raster_t *r, const float *v0, const float *v1, const float *v
     y0 = clampi((int) floorf(fminf(v0[V_Y], fminf(v1[V_Y], v2[V_Y]))), r->sc_y0, r->sc_y1);
     y1 = clampi((int) floorf(fmaxf(v0[V_Y], fmaxf(v1[V_Y], v2[V_Y]))) + 1, r->sc_y0, r->sc_y1 + 1);
 
+    sp.dpage = 0;
+    sp.zpage = 0;
     for (int y = y0; y < y1; y++) {
         float py = (float) y;
         float lo = (float) x0;
         float hi = (float) x1;
         int   xs;
         int   xe;
+        int   const_w;
+        float inv_row = 0.0f;
+
+        /* Another thread's band of 16 lines. */
+        if ((nthr > 1) && (((y >> 4) % nthr) != tid)) {
+            y |= 15;
+            continue;
+        }
 
         /* Exact span: each edge bounds px on one side. */
         for (int i = 0; i < 3; i++) {
@@ -1852,30 +2611,86 @@ draw_triangle_exec(raster_t *r, const float *v0, const float *v1, const float *v
         {
             double px0 = (double) xs;
 
-            for (int k = V_Z; k < V_N; k++) {
+            for (int n = 0; n < nact; n++) {
+                int k = act[n];
+
                 at[k] = (double) pl[k][0] + (double) pl[k][1] * px0 + (double) pl[k][2] * (double) py;
                 dt[k] = pl[k][1];
             }
         }
+        /* W' constant along the line (W constant over the triangle): one
+           division per line. */
+        const_w = (dt[V_W] == 0.0);
+        if (const_w) {
+            float rhw = (float) at[V_W];
 
-        for (int x = xs; x < xe; x++, interp_step(at, dt)) {
-            float rhw;
-            float inv;
-            float z;
-            int   c[4];
-            int   diff[4];
-            int   spec[3] = { 0, 0, 0 };
-            int   fog     = 255;
+            if (rhw <= 0.0f)
+                rhw = 1e-6f;
+            inv_row = 1.0f / rhw;
+        }
+        sp.drow = surf_row(r->dst_off, r->dst_wtiles, db, y);
+        sp.zrow = surf_row(r->z_off, r->z_wtiles, zb, y);
+
+        for (int x = xs; x < xe; x++) {
+            float    rhw;
+            float    inv;
+            float    z;
+            int      c[4];
+            int      diff[4];
+            int      spec[3] = { 0, 0, 0 };
+            int      fog     = 255;
+            int      zpend   = 0;
+            uint32_t za      = 0;
+            uint32_t znv     = 0;
+
+            if (x != xs) {
+                for (int n = 0; n < nact; n++)
+                    at[act[n]] += dt[act[n]];
+            }
 
 #define PL(k) ((float) at[k])
             rhw = PL(V_W);
             if (rhw <= 0.0f)
                 rhw = 1e-6f;
-            inv = 1.0f / rhw;
-            z   = PL(V_Z);
+            z = need_z ? PL(V_Z) : 0.0f;
             if (r->w_buffer)
                 z = 1.0f - rhw;
 
+            if (early_z) {
+                uint32_t old;
+                uint32_t zn;
+                uint32_t zo;
+
+                za  = (sp.zrow + surf_col(zb, x)) & msk;
+                old = r->z_32 ? *(uint32_t *) &vram[za & ~3] : *(uint16_t *) &vram[za & ~1];
+                if (r->z_32) {
+                    zn = (uint32_t) (clampf(z, 0.0f, 1.0f) * 16777215.0f);
+                    zo = old & 0xffffff;
+                } else {
+                    zn = (uint32_t) (clampf(z, 0.0f, 1.0f) * 65535.0f);
+                    zo = old;
+                }
+                if (!cmp_pass(r->zfunc, zn, zo))
+                    continue;
+                if (r->z_write) {
+                    znv = r->z_32 ? ((old & 0xff000000) | zn) : zn;
+                    if (znv != old) {
+                        if (defer_z)
+                            zpend = 1;
+                        else {
+                            if (r->z_32)
+                                *(uint32_t *) &vram[za & ~3] = znv;
+                            else
+                                *(uint16_t *) &vram[za & ~1] = znv;
+                            mark_page(dev, za, &sp.zpage);
+                        }
+                    }
+                }
+                if (skip_shade)
+                    continue;
+            }
+
+            inv  = const_w ? inv_row : (1.0f / rhw);
             c[0] = clampi((int) (PL(V_B) * inv + 0.5f), 0, 255);
             c[1] = clampi((int) (PL(V_G) * inv + 0.5f), 0, 255);
             c[2] = clampi((int) (PL(V_R) * inv + 0.5f), 0, 255);
@@ -1893,8 +2708,8 @@ draw_triangle_exec(raster_t *r, const float *v0, const float *v1, const float *v
             if (need_t0) {
                 float    u     = PL(V_U0) * inv;
                 float    vv    = PL(V_V0) * inv;
-                float    lod   = r->tex[0].mipmap ? pixel_lod(r, &r->tex[0], pl[V_U0], pl[V_V0], pl[V_W], u, vv, rhw) : 0.0f;
-                uint32_t texel = tex_sample(r, &r->tex[0], u, vv, lod);
+                float    lod   = r->tex[0].mipmap ? pixel_lod(r, &r->tex[0], pl[V_U0], pl[V_V0], pl[V_W], u, vv, inv) : 0.0f;
+                uint32_t texel = tex_sample(tc, &r->tex[0], u, vv, lod);
 
                 if (r->tex[0].xpr && (texel == r->tex[0].xpr_key))
                     continue;
@@ -1903,16 +2718,47 @@ draw_triangle_exec(raster_t *r, const float *v0, const float *v1, const float *v
             if (need_t1) {
                 float    u     = PL(V_U1) * inv;
                 float    vv    = PL(V_V1) * inv;
-                float    lod   = r->tex[1].mipmap ? pixel_lod(r, &r->tex[1], pl[V_U1], pl[V_V1], pl[V_W], u, vv, rhw) : 0.0f;
-                uint32_t texel = tex_sample(r, &r->tex[1], u, vv, lod);
+                float    lod   = r->tex[1].mipmap ? pixel_lod(r, &r->tex[1], pl[V_U1], pl[V_V1], pl[V_W], u, vv, inv) : 0.0f;
+                uint32_t texel = tex_sample(tc, &r->tex[1], u, vv, lod);
 
                 apply_texture_fast(r, &r->tex[1], texel, diff, c);
             }
 #undef PL
 
-            plot(r, x, y, z, c, spec, fog);
+            /* Alpha test. */
+            if (r->a_test && !cmp_pass(r->afunc, (uint32_t) c[3], (uint32_t) r->a_ref))
+                continue;
+
+            if (early_z) {
+                if (zpend) {
+                    if (r->z_32)
+                        *(uint32_t *) &vram[za & ~3] = znv;
+                    else
+                        *(uint16_t *) &vram[za & ~1] = znv;
+                    mark_page(dev, za, &sp.zpage);
+                }
+            } else if ((r->z_en || r->st_en) && !px_depth(r, &sp, x, z))
+                continue;
+
+            if (!r->draw_en)
+                continue;
+            px_color(r, &sp, x, y, c, spec, fog);
         }
     }
+}
+
+static void
+draw_triangle_exec(const raster_t *r, tex_cache_t *tc, int tid, int nthr, const float *v0, const float *v1, const float *v2)
+{
+    if (r->tex[0].enabled) {
+        if (r->tex[1].enabled)
+            draw_triangle_body(r, tc, tid, nthr, v0, v1, v2, 1, 1);
+        else
+            draw_triangle_body(r, tc, tid, nthr, v0, v1, v2, 1, 0);
+    } else if (r->tex[1].enabled)
+        draw_triangle_body(r, tc, tid, nthr, v0, v1, v2, 0, 1);
+    else
+        draw_triangle_body(r, tc, tid, nthr, v0, v1, v2, 0, 0);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1926,7 +2772,6 @@ decode_vertex(const uint32_t *raw, int skip, float *out)
     uint32_t cd;
     uint32_t cs;
 
-    memset(out, 0, sizeof(float) * V_N);
     out[V_X] = dw2f(raw[i++]);
     out[V_Y] = dw2f(raw[i++]);
     out[V_Z] = (skip & 0x01) ? 0.0f : dw2f(raw[i++]);
@@ -2002,7 +2847,9 @@ s3_savage_3d_reg_write(savage_t *dev, int idx, uint32_t old, uint32_t val)
 {
     idx &= 0xff;
     dev->s3d.regs[idx] = val;
-    if (idx == R_VERTBUFADDR)
+    /* Only the registers raster_setup() decodes make a new state. */
+    if (!(((idx >= R_DRAWLOCALCTRL) && (idx <= R_TEXDESCR)) || ((idx >= R_FOGCTRL) && (idx <= R_DRAWCTRL1)) ||
+          (idx == R_TEXBLENDCOLOR)))
         return;
     if ((old != val) || (idx == R_TEXPALADDR))
         dev->s3d.raster_valid = 0;
@@ -2017,6 +2864,7 @@ s3_savage_3d_prim_begin(savage_t *dev, uint32_t cmd)
     s->prim_cmd   = cmd;
     s->indexed    = ((cmd >> 24) & 0xf8) == 0x88;
     s->prim_skip  = cmd & 0xff;
+    s->vtx_size   = vtx_size(s->prim_skip);
     s->prim_count = (cmd >> 16) & 0xff;
     s->prim_idx   = 0;
     s->vtx_dw     = 0;
@@ -2034,7 +2882,7 @@ s3_savage_3d_vertex_dword(savage_t *dev, uint32_t val)
     savage_s3d_t *s = &dev->s3d;
 
     s->vtx_raw[s->vtx_dw++] = val;
-    if (s->vtx_dw >= vtx_size(s->prim_skip)) {
+    if (s->vtx_dw >= s->vtx_size) {
         float v[V_N];
 
         decode_vertex(s->vtx_raw, s->prim_skip, v);
@@ -2050,15 +2898,16 @@ s3_savage_3d_index(savage_t *dev, uint32_t idx)
 {
     savage_s3d_t *s      = &dev->s3d;
     uint32_t      vb     = s->regs[R_VERTBUFADDR];
-    int           size   = vtx_size(s->prim_skip);
+    int           size   = s->vtx_size;
     uint32_t      addr   = (vb & ~7) + idx * size * 4;
     uint32_t      raw[10];
     float         v[V_N];
 
-    for (int i = 0; i < size; i++) {
-        if (vb & 3)
+    if (vb & 3) {
+        for (int i = 0; i < size; i++)
             raw[i] = mem_readl_phys(addr + i * 4);
-        else
+    } else {
+        for (int i = 0; i < size; i++)
             raw[i] = *(uint32_t *) &dev->svga.vram[(addr + i * 4) & dev->vram_mask & ~3];
     }
     decode_vertex(raw, s->prim_skip, v);
@@ -2080,16 +2929,45 @@ void
 s3_savage_3d_init(savage_t *dev)
 {
     render_ctx_t *c;
+    int           n = device_get_config_int("render_threads");
 
+    if ((n != 1) && (n != 2) && (n != 4))
+        n = 1;
     s3_savage_3d_reset(dev);
     c               = (render_ctx_t *) calloc(1, sizeof(render_ctx_t));
     dev->s3d.raster = c;
     c->q            = (tri_job_t *) calloc(RQ_SIZE, sizeof(tri_job_t));
-    c->wake         = thread_create_event();
+    c->dev          = dev;
+    c->gen          = 1;
     c->idle         = thread_create_event();
+    c->mutex        = thread_create_mutex();
     c->run          = 1;
-    c->thread       = thread_create(render_thread, c);
-    c->threaded     = (c->thread != NULL);
+    c->n            = n;
+    c->threaded     = 1;
+    for (int i = 0; i < n; i++) {
+        render_worker_t *w = &c->w[i];
+
+        w->c    = c;
+        w->tid  = i;
+        w->tc   = (tex_cache_t *) calloc(1, sizeof(tex_cache_t));
+        w->wake = thread_create_event();
+    }
+    for (int i = 0; i < n; i++) {
+        c->w[i].thread = thread_create(render_thread, &c->w[i]);
+        if (!c->w[i].thread)
+            c->threaded = 0;
+    }
+    if (!c->threaded) {
+        /* Without threads, triangles are drawn as they arrive. */
+        c->run = 0;
+        for (int i = 0; i < n; i++) {
+            if (c->w[i].thread)
+                thread_wait(c->w[i].thread);
+            c->w[i].thread = NULL;
+        }
+        c->n = 1;
+    }
+    dev->rq = c->threaded ? &c->rq : NULL;
 }
 
 void
@@ -2099,15 +2977,23 @@ s3_savage_3d_close(savage_t *dev)
 
     if (!c)
         return;
-    if (c->thread) {
+    if (c->threaded) {
         s3_savage_3d_wait_idle(dev);
         c->run = 0;
-        thread_set_event(c->wake);
-        thread_wait(c->thread);
+        for (int i = 0; i < c->n; i++)
+            thread_set_event(c->w[i].wake);
+        for (int i = 0; i < c->n; i++)
+            thread_wait(c->w[i].thread);
     }
-    thread_destroy_event(c->wake);
+    for (int i = 0; i < R_MAX_THREADS; i++) {
+        if (c->w[i].wake)
+            thread_destroy_event(c->w[i].wake);
+        free(c->w[i].tc);
+    }
     thread_destroy_event(c->idle);
+    thread_close_mutex(c->mutex);
     free(c->q);
     free(c);
     dev->s3d.raster = NULL;
+    dev->rq         = NULL;
 }
