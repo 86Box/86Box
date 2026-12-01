@@ -349,7 +349,7 @@ MPU401_Reset(mpu_t *mpu)
 static uint8_t
 MPU401_ReadStatus(mpu_t *mpu)
 {
-    uint8_t ret = 0x3f;
+    uint8_t ret = 0x3f & ~mpu->status_clear;
 
     if (!mpu->queue_used)
         ret |= STATUS_INPUT_NOT_READY;
@@ -1686,6 +1686,14 @@ mpu401_set_tx_cb(mpu_t *mpu, void (*tx_cb)(void *priv, uint8_t val), int (*tx_re
     mpu->tx_cb       = tx_cb;
     mpu->tx_ready_cb = tx_ready_cb;
     mpu->tx_priv     = priv;
+}
+
+/* Clones differ in what the unused status bits (0-5) read as; the
+   default is all ones. */
+void
+mpu401_set_status_clear(mpu_t *mpu, uint8_t mask)
+{
+    mpu->status_clear = mask & 0x3f;
 }
 
 void

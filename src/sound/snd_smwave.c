@@ -752,6 +752,9 @@ smwave_init(UNUSED(const device_t *info))
         sb->mpu = (mpu_t *) calloc(1, sizeof(mpu_t));
         mpu401_set_tx_cb(sb->mpu, smwave_mpu_tx_cb, smwave_mpu_tx_ready_cb, smw);
         mpu401_init(sb->mpu, 0, 0, M_UART, device_get_config_int("receive_input401"));
+        /* The idle status reads A8h; SETUP.EXE's MPU-401 test requires
+           exactly that before it sends the reset. */
+        mpu401_set_status_clear(sb->mpu, 0x17);
     }
     sb_dsp_set_mpu(&sb->dsp, sb->mpu);
 
