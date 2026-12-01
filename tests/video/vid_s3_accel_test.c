@@ -84,7 +84,7 @@ static const chip_t chips[] = {
 };
 
 #define NUM_CHIPS (sizeof(chips) / sizeof(chips[0]))
-#define MAX_TESTS 32
+#define MAX_TESTS 64
 
 double    cpuclock = 50000000.0;
 monitor_t monitors[MONITORS_NUM];
@@ -1641,6 +1641,328 @@ test_last_pixel(void)
             }
 }
 
+/* Where the lines start, and how far they reach. */
+#define LX 60
+#define LY 50
+#define LR 20
+
+static uint32_t line_want[2 * LR + 1][2 * LR + 1];
+
+static void
+line_clear(void)
+{
+    memset(vram, 0x5a, sizeof(vram));
+    for (int y = 0; y <= 2 * LR; y++)
+        for (int x = 0; x <= 2 * LR; x++)
+            line_want[y][x] = BLT_OLD & depth_mask();
+}
+
+/* Pixel `k` of a line from (LX, LY) to (LX + dx, LY + dy), as an offset from its start: the nearest
+   one to the ideal line. Halfway between two pixels the Bresenham constants of the books' example
+   step away from the start if X goes right, else a pixel later. */
+static void
+line_pixel(int dx, int dy, int k, int *x, int *y)
+{
+    int max   = MAX(abs(dx), abs(dy));
+    int min   = MIN(abs(dx), abs(dy));
+    int minor = max ? ((2 * k * min + max - (dx < 0)) / (2 * max)) : 0;
+
+    *x = (abs(dx) >= abs(dy) ? k : minor) * (dx < 0 ? -1 : 1);
+    *y = (abs(dx) >= abs(dy) ? minor : k) * (dy < 0 ? -1 : 1);
+}
+
+/* What is wanted for `len` pixels of a line, the first `len` bits of `pattern` choosing the colour. */
+static void
+line_expect(int dx, int dy, int len, uint32_t pattern, uint32_t fg, uint32_t bg)
+{
+    for (int k = 0; k < len; k++) {
+        int x, y;
+
+        line_pixel(dx, dy, k, &x, &y);
+        line_want[LR + y][LR + x] = (pattern & (0x80000000u >> (k & 31))) ? fg : bg;
+    }
+}
+
+static void
+check_line(const char *what, int dx, int dy)
+{
+    int bad = 0;
+
+    for (int y = -LR; y <= LR; y++)
+        for (int x = -LR; x <= LR; x++)
+            if ((pix(LX + x, LY + y) != line_want[LR + y][LR + x]) && !bad++)
+                check(0, "%s to %+d,%+d: pixel %+d,%+d is %X, not %X", what, dx, dy, x, y, pix(LX + x, LY + y),
+                      line_want[LR + y][LR + x]);
+}
+
+/* Solid line as in the books' example, MAJ_AXIS_PCNT "the number of pixels along the major axis - 1". */
+static void
+line(int dx, int dy, uint16_t cmd)
+{
+    int max = MAX(abs(dx), abs(dy));
+    int min = MIN(abs(dx), abs(dy));
+
+    port_w(0x86e8, LX);
+    port_w(0x82e8, LY);
+    port_w(0x96e8, max);
+    port_w(0x8ae8, 2 * min);
+    port_w(0x8ee8, 2 * (min - max));
+    port_w(0x92e8, 2 * min - max - (dx < 0));
+    port_w(0x9ae8, cmd | (dx >= 0 ? 0x20 : 0) | (abs(dy) > abs(dx) ? 0x40 : 0) | (dy >= 0 ? 0x80 : 0));
+}
+
+/* Radial line: CMD bits 7-5 are the direction. */
+static void
+line_radial(int d, int len, uint16_t cmd)
+{
+    port_w(0x86e8, LX);
+    port_w(0x82e8, LY);
+    port_w(0x96e8, len);
+    port_w(0x9ae8, cmd | 0x0008 | (d << 5));
+}
+
+static void
+line_setup(void)
+{
+    line_clear();
+    port_w(0xbee8, 0xa000);
+    port_w(0xbae8, 0x0027); /* FRGD_MIX: FRGD_COLOR, NEW */
+    color_w(0xa6e8, color());
+}
+
+/* One of the 8 octants of a line that is `a` pixels long in the major axis and `b` in the other one. */
+static void
+octant(int o, int a, int b, int *dx, int *dy)
+{
+    *dx = ((o & 1) ? b : a) * ((o & 2) ? -1 : 1);
+    *dy = ((o & 1) ? a : b) * ((o & 4) ? -1 : 1);
+}
+
+/* Bresenham lines (86C928 11.3.1, p. 11-3; Vision864 and Vision964 11.3.3.1, p. 11-7; Vision868 and
+   Vision968 5.4.3.1, p. 5-11; Trio32/64 13.3.3.1, p. 13-9; Trio64V+ 15.4.3.1, p. 15-9) and radial lines
+   (CMD bits 7-5 and 3: 86C928 p. 10-9, Vision864 and Vision964 p. 18-8, Trio32/64 p. 18-12, Trio64V+
+   p. 20-8) in all directions. The Bresenham lines have an odd length, so that no ideal point is halfway
+   between two pixels, where the books say nothing. */
+static void
+test_lines(void)
+{
+    static const int minor[] = { 0, 1, 6, 13, 17 };
+    int              dx, dy;
+
+    for (size_t i = 0; i < sizeof(minor) / sizeof(minor[0]); i++)
+        for (int o = 0; o < 8; o++) {
+            octant(o, 17, minor[i], &dx, &dy);
+            line_setup();
+            line(dx, dy, 0x2011);
+            line_expect(dx, dy, 18, ~0u, color(), 0);
+            check_line("line", dx, dy);
+        }
+    for (int d = 0; d < 8; d++) {
+        line_setup();
+        line_radial(d, 13, 0x2011);
+        line_expect(dir_x[d] * 13, dir_y[d] * 13, 14, ~0u, color(), 0);
+        check_line("radial line", dir_x[d] * 13, dir_y[d] * 13);
+    }
+}
+
+/* Lines go through the mix, the write mask, the scissors and the colour compare (same pages as in
+   test_blt_mix_mask() and test_blt_color_cmp()). */
+static void
+test_line_mix_mask(void)
+{
+    uint32_t mask = 0x0ff0f03c & depth_mask();
+    uint32_t old  = BLT_OLD & depth_mask();
+
+    for (int steep = 0; steep < 2; steep++) {
+        int dx = steep ? -6 : 17;
+        int dy = steep ? 17 : 6;
+
+        line_setup();
+        port_w(0xbae8, 0x0025); /* FRGD_MIX: FRGD_COLOR, XOR */
+        line(dx, dy, 0x2011);
+        line_expect(dx, dy, 18, ~0u, color() ^ old, 0);
+        check_line("XOR line", dx, dy);
+
+        line_setup();
+        color_w(0xaae8, mask);
+        line(dx, dy, 0x2011);
+        line_expect(dx, dy, 18, ~0u, (color() & mask) | (old & ~mask), 0);
+        check_line("WRT_MASK line", dx, dy);
+        color_w(0xaae8, 0xffffffff);
+
+        line_setup();
+        port_w(0xbee8, 0x1000 | (LY + 1)); /* SCISSORS_T */
+        port_w(0xbee8, 0x2000 | (LX - 2)); /* SCISSORS_L */
+        port_w(0xbee8, 0x3000 | (LY + 5)); /* SCISSORS_B */
+        port_w(0xbee8, 0x4000 | (LX + 9)); /* SCISSORS_R */
+        line(dx, dy, 0x2011);
+        line_expect(dx, dy, 18, ~0u, color(), 0);
+        for (int y = -LR; y <= LR; y++)
+            for (int x = -LR; x <= LR; x++)
+                if ((x < -2) || (x > 9) || (y < 1) || (y > 5))
+                    line_want[LR + y][LR + x] = old;
+        check_line("line with scissors", dx, dy);
+        port_w(0xbee8, 0x1000);
+        port_w(0xbee8, 0x2000);
+        port_w(0xbee8, 0x3000 | 767);
+        port_w(0xbee8, 0x4000 | 1023);
+
+        for (int srcne = 0; srcne < 2; srcne++)
+            for (int eq = 0; eq < 2; eq++) {
+                line_setup();
+                port_w(0xbee8, 0xe100 | (srcne << 7)); /* MULT_MISC: compare on */
+                color_w(0xb2e8, eq ? color() : old);   /* COLOR_CMP */
+                line(dx, dy, 0x2011);
+                if (eq == srcne)
+                    line_expect(dx, dy, 18, ~0u, color(), 0);
+                check_line(srcne ? "line, SRC NE 1" : "line, SRC NE 0", dx, dy);
+                port_w(0xbee8, 0xe000);
+            }
+    }
+}
+
+/* Short strokes: 8 directions, length "# pixels - 1", and with bit 4 = 0 "Move current position only -
+   don't draw"; the byte swap (CMD bit 12) selects which byte goes first (86C928 11.3.12, p. 11-15, and
+   p. 10-11; Vision864 and Vision964 11.3.3.10, p. 11-20, and p. 18-10; Vision868 and Vision968 5.4.3.10,
+   p. 5-24; Trio32/64 13.3.3.10, p. 13-22, and p. 18-15; Trio64V+ 15.4.3.10, p. 15-22, and p. 20-10). Each
+   case writes two strokes; `draw` bit 0 is the first one's bit 4, bit 1 the second one's. */
+static void
+test_short_strokes(void)
+{
+    for (int d = 0; d < 8; d++)
+        for (int draw = 0; draw < 4; draw++)
+            for (int swap = 0; swap < 2; swap++) {
+                int      d2    = (d + 2) & 7;
+                int      first = d << 5 | ((draw & 1) << 4) | 7;
+                int      next  = d2 << 5 | ((draw >> 1) << 4) | 4;
+                uint16_t val   = swap ? (first | (next << 8)) : ((first << 8) | next);
+                int      x     = 0;
+                int      y     = 0;
+
+                line_setup();
+                port_w(0x86e8, LX);
+                port_w(0x82e8, LY);
+                port_w(0x9ae8, 0x021b | (swap << 12));
+                port_w(0x9ee8, val);
+                for (int k = 0; k <= 7; k++)
+                    if (draw & 1)
+                        line_want[LR + dir_y[d] * k][LR + dir_x[d] * k] = color();
+                x = dir_x[d] * 7;
+                y = dir_y[d] * 7;
+                for (int k = 0; k <= 4; k++)
+                    if (draw & 2)
+                        line_want[LR + y + dir_y[d2] * k][LR + x + dir_x[d2] * k] = color();
+                check_line(swap ? "short strokes, swap" : "short strokes", dir_x[d], dir_y[d]);
+            }
+}
+
+/* Textured lines: PIX_CNTL A080h, the CPU data selects the mix (86C928 11.3.2, p. 11-4; Vision864 and
+   Vision964 11.3.3.2, p. 11-8; Vision868 and Vision968 5.4.3.2, p. 5-12; Trio32/64 13.3.3.2, p. 13-10;
+   Trio64V+ 15.4.3.2, p. 15-10), in 16-bit writes and, on the chips with a 32-bit bus size, in 32-bit
+   writes. The books don't say which bit is the first pixel; a real Trio64V+ (rev 44) with the byte swap
+   (CMD bit 12) off, as in their example, starts with the highest one. */
+static void
+line_textured(int dx, int dy, int bus32, uint16_t cmd)
+{
+    line(dx, dy, cmd | 0x0102 | (bus32 ? 0x0400 : 0x0200));
+    if (bus32)
+        port_l(0xe2e8, 0x30f3a5c1);
+    else {
+        port_w(0xe2e8, 0x30f3);
+        port_w(0xe2e8, 0xa5c1);
+    }
+}
+
+static void
+test_line_textured(void)
+{
+    uint32_t bg = ~color() & depth_mask();
+
+    for (int bus32 = 0; bus32 < 2; bus32++) {
+        if (bus32 && !(cur_chip->bit & C_BUS32))
+            continue;
+        for (int o = 0; o < 8; o++) {
+            int dx, dy;
+
+            octant(o, 17, 6, &dx, &dy);
+            line_setup();
+            port_w(0xb6e8, 0x0007); /* BKGD_MIX: BKGD_COLOR, NEW */
+            color_w(0xa2e8, bg);
+            port_w(0xbee8, 0xa080); /* PIX_CNTL: CPU data selects the mix */
+            line_textured(dx, dy, bus32, 0x2011);
+            line_expect(dx, dy, 18, 0x30f3a5c1, color(), bg);
+            check_line(bus32 ? "textured line, 32-bit" : "textured line, 16-bit", dx, dy);
+        }
+    }
+}
+
+/* CMD bit 4: "Move the current position only - don't draw" (86C928 p. 10-9, Vision864 and Vision964
+   p. 18-8, Trio32/64 p. 18-12, Trio64V+ p. 20-8). A real Trio64V+ (rev 44) does so for these three kinds
+   of line; the position ends where a drawn line ends. */
+static void
+test_line_draw_off(void)
+{
+    for (int kind = 0; kind < 3; kind++) {
+        line_setup();
+        if (kind == 0)
+            line(17, 6, 0x2001);
+        else if (kind == 1)
+            line_radial(3, 13, 0x2001);
+        else {
+            port_w(0xbee8, 0xa080);
+            line_textured(17, 6, 0, 0x2001);
+        }
+        drain();
+        check_line("line with CMD bit 4 = 0", kind, 0);
+        if (kind == 0)
+            check((port_r(0x86e8) == LX + 17) && (port_r(0x82e8) == LY + 6),
+                  "line, CMD bit 4 = 0: CUR_X/CUR_Y end at %u,%u", port_r(0x86e8), port_r(0x82e8));
+        else if (kind == 1)
+            check((port_r(0x86e8) == LX - 13) && (port_r(0x82e8) == LY - 13),
+                  "radial line, CMD bit 4 = 0: CUR_X/CUR_Y end at %u,%u", port_r(0x86e8), port_r(0x82e8));
+    }
+}
+
+/* What the books leave open, as a real Trio64V+ (rev 44) does it: which pixel a Bresenham line takes
+   halfway between two, and that CUR_X and CUR_Y end at the last pixel, also of a textured line. */
+static void
+test_line_end(void)
+{
+    static const int slopes[][2] = {
+        { 16, 4 },
+        { 18, 5 },
+        { 18, 9 }
+    };
+    int dx, dy;
+
+    for (size_t i = 0; i < sizeof(slopes) / sizeof(slopes[0]); i++)
+        for (int o = 0; o < 8; o++) {
+            octant(o, slopes[i][0], slopes[i][1], &dx, &dy);
+            line_setup();
+            line(dx, dy, 0x2011);
+            line_expect(dx, dy, slopes[i][0] + 1, ~0u, color(), 0);
+            check_line("line", dx, dy);
+            check((port_r(0x86e8) == LX + dx) && (port_r(0x82e8) == LY + dy),
+                  "line: CUR_X/CUR_Y end at %u,%u, not %d,%d", port_r(0x86e8), port_r(0x82e8), LX + dx, LY + dy);
+        }
+    for (int bus32 = 0; bus32 < 2; bus32++)
+        for (int o = 0; o < 8; o++) {
+            octant(o, 17, 6, &dx, &dy);
+            line_setup();
+            port_w(0xbee8, 0xa080);
+            line_textured(dx, dy, bus32, 0x2011);
+            check((port_r(0x86e8) == LX + dx) && (port_r(0x82e8) == LY + dy),
+                  "textured line: CUR_X/CUR_Y end at %u,%u, not %d,%d", port_r(0x86e8), port_r(0x82e8), LX + dx,
+                  LY + dy);
+        }
+    for (int d = 0; d < 8; d++) {
+        line_setup();
+        line_radial(d, 13, 0x2011);
+        check((port_r(0x86e8) == LX + dir_x[d] * 13) && (port_r(0x82e8) == LY + dir_y[d] * 13),
+              "radial line: CUR_X/CUR_Y end at %u,%u", port_r(0x86e8), port_r(0x82e8));
+    }
+}
+
 int
 main(int argc, char **argv)
 {
@@ -1675,6 +1997,12 @@ main(int argc, char **argv)
     run("patblt_across", test_patblt_across, C_BOOK);
     run("ext_clip", test_ext_clip, C_BOOK);
     run("last_pixel", test_last_pixel, C_ALL);
+    run("lines", test_lines, C_BOOK);
+    run("line_mix_mask", test_line_mix_mask, C_BOOK);
+    run("short_strokes", test_short_strokes, C_BOOK);
+    run("line_textured", test_line_textured, C_BOOK);
+    run("line_draw_off", test_line_draw_off, C_BOOK);
+    run("line_end", test_line_end, C_TRIO64V);
 
     if (verbose)
         print_matrix();
