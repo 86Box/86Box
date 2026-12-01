@@ -170,7 +170,7 @@ int main(int argc,char **argv){
         rc=jit ? rdv_risc_tick_native(&d.risc, false, vrd_jit_execute_x1, jit)
                : rdv_risc_tick(&d.risc);
         for(k=0;k<RDV_PIPELINE_DEPTH;k++)
-            pc[k]=r->stage[k].valid?r->stage[k].pc:UINT32_MAX;
+            pc[k]=r->stage[k]->valid?r->stage[k]->pc:UINT32_MAX;
         printf("%" PRIu64 ",%" PRIu64 ",%" PRIu64 ",%" PRIu64
                ",%08" PRIx32 ",%08" PRIx32 ",%08" PRIx32
                ",%08" PRIx32 ",%08" PRIx32 ",%u,%" PRIu64
@@ -179,7 +179,7 @@ int main(int argc,char **argv){
                r->cycles,r->issued,r->retired,r->stalls,
                pc[RDV_F],pc[RDV_D],pc[RDV_X1],pc[RDV_X2],pc[RDV_W],
                r->fetch_request_active?1u:0u,r->fetch_ready_cycle,
-               r->stage[RDV_X2].memory_ready_cycle,
+               r->stage[RDV_X2]->memory_ready_cycle,
                r->delay_slot_pending?1u:0u,
                r->timing_counters.fetch_wait_cycles,
                r->timing_counters.data_wait_cycles,

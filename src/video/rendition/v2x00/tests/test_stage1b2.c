@@ -68,10 +68,10 @@ static void test_resolve_destination_at_issue(void) {
     rdv_risc_host_start(&d.risc, 0);
     for (j = 0; j < 8u; j++) {
         (void)rdv_risc_tick(&d.risc);
-        if (d.risc.stage[RDV_X1].valid)
+        if (d.risc.stage[RDV_X1]->valid)
             break;
     }
-    assert(d.risc.stage[RDV_X1].valid && d.risc.stage[RDV_X1].dest_physical == 128u);
+    assert(d.risc.stage[RDV_X1]->valid && d.risc.stage[RDV_X1]->dest_physical == 128u);
     /* Host diagnostic mutation between issue and retirement. */
     assert(rdv_risc_write_reg(&d.risc, 35u, 1u) == RDV_OK);
     (void)rdv_risc_run(&d.risc, 40);

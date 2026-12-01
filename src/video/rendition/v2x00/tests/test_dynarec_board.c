@@ -365,9 +365,9 @@ static void test_native_clocked_pipeline(rdv_chip chip) {
             CHECK(!memcmp(a->resource_ready, b->resource_ready, sizeof(a->resource_ready)));
             CHECK(!memcmp(a->gpr, b->gpr, sizeof(a->gpr)));
             for (unsigned stage = 0u; stage < RDV_PIPELINE_DEPTH; ++stage) {
-                CHECK(a->stage[stage].valid == b->stage[stage].valid);
-                if (a->stage[stage].valid)
-                    CHECK(!memcmp(&a->stage[stage], &b->stage[stage], sizeof(rdv_latch)));
+                CHECK(a->stage[stage]->valid == b->stage[stage]->valid);
+                if (a->stage[stage]->valid)
+                    CHECK(!memcmp(a->stage[stage], b->stage[stage], sizeof(rdv_latch)));
             }
         }
         CHECK(a->halted && b->halted && b->retired == 12u && b->cycles > 2u * UINT16_MAX);

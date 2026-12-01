@@ -519,7 +519,7 @@ static void board_soft_reset(rdv_board_bus *b) {
 }
 static bool board_core_drained(const rdv_board_bus *b) {
     const rdv_risc *r = &b->device.risc;
-    return !r->stage[RDV_X1].valid && !r->stage[RDV_X2].valid && !r->stage[RDV_W].valid &&
+    return !r->stage[RDV_X1]->valid && !r->stage[RDV_X2]->valid && !r->stage[RDV_W]->valid &&
            !rdv_risc_graphics_busy(r);
 }
 static rdv_result board_state_read(rdv_board_bus *b, uint32_t *out) {
@@ -543,7 +543,7 @@ static rdv_result board_state_read(rdv_board_bus *b, uint32_t *out) {
         /* StateData observes the same instruction it would replace.
          * After a debug step D may be empty while F holds the next word
          * and fetch_pc already points past it. */
-        const rdv_latch *next = r->stage[RDV_D].valid ? &r->stage[RDV_D] : &r->stage[RDV_F];
+        const rdv_latch *next = r->stage[RDV_D]->valid ? r->stage[RDV_D] : r->stage[RDV_F];
         const uint32_t pc = next->valid ? next->pc
                             : r->host_delay_slot_valid ? r->delay_slot_pc
                             : r->fetch_request_active ? r->fetch_request_pc
@@ -816,7 +816,7 @@ rdv_result rdv_board_native_write(rdv_board_bus *b, unsigned off, unsigned width
         return RDV_OK; /* Padding lanes 0x61..0x63 have no state. */
     case 0x64u: {
         rdv_risc *r = &b->device.risc;
-        rdv_latch *d = &r->stage[RDV_D];
+        rdv_latch *d = r->stage[RDV_D];
         rdv_instruction instruction;
         if (width != 4u)
             return RDV_ERR_ALIGNMENT;
@@ -828,11 +828,11 @@ rdv_result rdv_board_native_write(rdv_board_bus *b, unsigned off, unsigned width
         uint32_t pc;
         if (d->valid)
             pc = d->pc;
-        else if (r->stage[RDV_F].valid) {
+        else if (r->stage[RDV_F]->valid) {
             /* Consume the next fetched instruction; never insert a
              * later decode PC in front of an older fetch latch. */
-            pc = r->stage[RDV_F].pc;
-            memset(&r->stage[RDV_F], 0, sizeof(r->stage[RDV_F]));
+            pc = r->stage[RDV_F]->pc;
+            memset(r->stage[RDV_F], 0, sizeof(*r->stage[RDV_F]));
         } else if (r->host_delay_slot_valid) {
             /* RDV-EVID-091: the driver explicitly injects a NOP after
              * stepping JMP. Its decode location is the held slot, while
@@ -1374,10 +1374,10 @@ static inline rdv_result board_tick_impl(rdv_board_bus *b) {
             rc = b->risc_step_active ? rdv_risc_tick_single(&b->device.risc)
                                      : rdv_risc_tick(&b->device.risc);
         b->risc_tick_status = rc;
-        b->risc_input_stall_valid = rc == RDV_STALL_INPUT && b->device.risc.stage[RDV_D].valid;
+        b->risc_input_stall_valid = rc == RDV_STALL_INPUT && b->device.risc.stage[RDV_D]->valid;
         if (b->risc_input_stall_valid) {
-            b->risc_input_stall_pc = b->device.risc.stage[RDV_D].pc;
-            b->risc_input_stall_ir = b->device.risc.stage[RDV_D].ir.raw;
+            b->risc_input_stall_pc = b->device.risc.stage[RDV_D]->pc;
+            b->risc_input_stall_ir = b->device.risc.stage[RDV_D]->ir.raw;
         }
         if (b->risc_step_active && b->device.risc.issued != b->risc_step_issued)
             b->device.risc.host_hold = true;
@@ -1425,7 +1425,7 @@ rdv_result rdv_board_tick(rdv_board_bus *b) {
  * it does in the single-clock issue-stall path. */
 static bool board_batchable_input_stall(const rdv_board_bus *b) {
     const rdv_risc *r = &b->device.risc;
-    const rdv_latch *d = &r->stage[RDV_D];
+    const rdv_latch *d = r->stage[RDV_D];
     const uint8_t flag = (uint8_t)(r->flag & 0xf1u);
     const bool live_hw_stall_class_ok = b->pixel_state.permissive_hardware;
     const rdv_graphics_interface software =
@@ -1452,7 +1452,7 @@ static bool board_batchable_input_stall(const rdv_board_bus *b) {
  * Preserves every cycle, stall, timing counter, cache tag, and pipeline register bit-for-bit. */
 static unsigned board_batchable_memory_wait(rdv_board_bus *b, unsigned budget) {
     rdv_risc *r = &b->device.risc;
-    const rdv_latch *x2 = &r->stage[RDV_X2];
+    const rdv_latch *x2 = r->stage[RDV_X2];
     const uint8_t flag = (uint8_t)(r->flag & 0xf1u);
     const rdv_graphics_interface software =
         rdv_software_graphics_interface(&b->software_graphics);
@@ -1469,13 +1469,13 @@ static unsigned board_batchable_memory_wait(rdv_board_bus *b, unsigned budget) {
          (r->graphics.tick != software.tick || r->graphics.user != &b->software_graphics ||
           b->software_graphics.risc != r)))
         return 0u;
-    if (x2->valid && x2->memory_requested && !x2->mem_done && !r->stage[RDV_W].valid &&
+    if (x2->valid && x2->memory_requested && !x2->mem_done && !r->stage[RDV_W]->valid &&
         r->cycles + 1u < x2->memory_ready_cycle && !b->chip_idle_previous) {
         wait_left = x2->memory_ready_cycle - r->cycles - 1u;
         is_data_wait = true;
     } else if (r->fetch_request_active && r->cycles + 1u < r->fetch_ready_cycle &&
-               !r->stage[RDV_F].valid && !r->stage[RDV_D].valid && !r->stage[RDV_X1].valid &&
-               !r->stage[RDV_X2].valid && !r->stage[RDV_W].valid &&
+               !r->stage[RDV_F]->valid && !r->stage[RDV_D]->valid && !r->stage[RDV_X1]->valid &&
+               !r->stage[RDV_X2]->valid && !r->stage[RDV_W]->valid &&
                b->chip_idle_previous == board_chip_idle(b)) {
         wait_left = r->fetch_ready_cycle - r->cycles - 1u;
     } else {
@@ -1617,40 +1617,40 @@ rdv_result rdv_board_run_clocks(rdv_board_bus *b, unsigned budget) {
                 (!(flag_now & 1u) || (b->interrupt_status & 4u)) &&
                 b->fifo_low_above == (free_in > (b->native[0x49] & 31u));
             if (bus_quiet) {
-                const bool exec_empty = !r->stage[RDV_X1].valid && !r->stage[RDV_X2].valid &&
-                                        !r->stage[RDV_W].valid && !r->delay_slot_pending &&
+                const bool exec_empty = !r->stage[RDV_X1]->valid && !r->stage[RDV_X2]->valid &&
+                                        !r->stage[RDV_W]->valid && !r->delay_slot_pending &&
                                         !r->branch_redirect_pending && !r->host_delay_slot_valid;
-                const bool pipe_empty = exec_empty && !r->stage[RDV_F].valid &&
-                                        !r->stage[RDV_D].valid && !r->fetch_request_active;
+                const bool pipe_empty = exec_empty && !r->stage[RDV_F]->valid &&
+                                        !r->stage[RDV_D]->valid && !r->fetch_request_active;
                 if (b->dynarec_fallback_active) {
                     /* Only reclaim back to dynarec AFTER the fallback instruction (and its
                      * delay slot, if a branch) has actually issued AND all in-flight X1/X2/W
                      * stages have retired! Never assert host_hold while a delayed branch/jump
                      * occupies X1 or while a delay-slot/redirect is pending. */
                     const bool x1_has_delayed_branch =
-                        r->stage[RDV_X1].valid &&
-                        (r->stage[RDV_X1].ir.desc->cls == RDV_IC_BRANCH ||
-                         (r->stage[RDV_X1].ir.desc->cls == RDV_IC_JUMP &&
-                          r->stage[RDV_X1].ir.opcode != 0x6bu &&
-                          r->stage[RDV_X1].ir.opcode != 0x6du));
+                        r->stage[RDV_X1]->valid &&
+                        (r->stage[RDV_X1]->ir.desc->cls == RDV_IC_BRANCH ||
+                         (r->stage[RDV_X1]->ir.desc->cls == RDV_IC_JUMP &&
+                          r->stage[RDV_X1]->ir.opcode != 0x6bu &&
+                          r->stage[RDV_X1]->ir.opcode != 0x6du));
                     if (r->issued >= b->dynarec_fallback_issued && !x1_has_delayed_branch &&
                         !r->delay_slot_pending && !r->branch_redirect_pending) {
                         if (exec_empty) {
                             const bool d_can_jit =
-                                !r->stage[RDV_D].valid ||
-                                vrd_board_jit_can_exec_pc(b, r->stage[RDV_D].pc);
+                                !r->stage[RDV_D]->valid ||
+                                vrd_board_jit_can_exec_pc(b, r->stage[RDV_D]->pc);
                             const bool f_can_jit =
-                                r->stage[RDV_D].valid || !r->stage[RDV_F].valid ||
-                                vrd_board_jit_can_exec_pc(b, r->stage[RDV_F].pc);
+                                r->stage[RDV_D]->valid || !r->stage[RDV_F]->valid ||
+                                vrd_board_jit_can_exec_pc(b, r->stage[RDV_F]->pc);
                             if (d_can_jit && f_can_jit) {
-                                if (r->stage[RDV_D].valid) {
-                                    r->fetch_pc = r->stage[RDV_D].pc;
-                                    r->stage[RDV_D].valid = false;
-                                    r->stage[RDV_F].valid = false;
+                                if (r->stage[RDV_D]->valid) {
+                                    r->fetch_pc = r->stage[RDV_D]->pc;
+                                    r->stage[RDV_D]->valid = false;
+                                    r->stage[RDV_F]->valid = false;
                                     r->fetch_request_active = false;
-                                } else if (r->stage[RDV_F].valid) {
-                                    r->fetch_pc = r->stage[RDV_F].pc;
-                                    r->stage[RDV_F].valid = false;
+                                } else if (r->stage[RDV_F]->valid) {
+                                    r->fetch_pc = r->stage[RDV_F]->pc;
+                                    r->stage[RDV_F]->valid = false;
                                     r->fetch_request_active = false;
                                 } else if (r->fetch_request_active) {
                                     r->fetch_pc = r->fetch_request_pc;
@@ -1661,14 +1661,14 @@ rdv_result rdv_board_run_clocks(rdv_board_bus *b, unsigned budget) {
                             } else {
                                 /* Next instruction in D/F also requires 5-stage fallback */
                                 const uint32_t next_pc =
-                                    r->stage[RDV_D].valid   ? r->stage[RDV_D].pc
-                                    : r->stage[RDV_F].valid ? r->stage[RDV_F].pc
+                                    r->stage[RDV_D]->valid   ? r->stage[RDV_D]->pc
+                                    : r->stage[RDV_F]->valid ? r->stage[RDV_F]->pc
                                     : r->fetch_request_active ? r->fetch_request_pc
                                                               : r->fetch_pc;
                                 b->dynarec_fallback_issued =
                                     r->issued + vrd_board_jit_min_fallback_insns(b, next_pc);
                             }
-                        } else if (r->stage[RDV_D].valid) {
+                        } else if (r->stage[RDV_D]->valid) {
                             /* Pause younger D while X1/X2/W finish retiring fallback op */
                             hold_for_jit_drain = true;
                         }
@@ -1800,9 +1800,9 @@ rdv_result rdv_board_run_clocks(rdv_board_bus *b, unsigned budget) {
             }
         }
         if (budget > 1u &&
-            ((b->device.risc.stage[RDV_X2].valid &&
-              b->device.risc.stage[RDV_X2].memory_requested &&
-              b->device.risc.cycles + 1u < b->device.risc.stage[RDV_X2].memory_ready_cycle) ||
+            ((b->device.risc.stage[RDV_X2]->valid &&
+              b->device.risc.stage[RDV_X2]->memory_requested &&
+              b->device.risc.cycles + 1u < b->device.risc.stage[RDV_X2]->memory_ready_cycle) ||
              (b->device.risc.fetch_request_active &&
               b->device.risc.cycles + 1u < b->device.risc.fetch_ready_cycle))) {
             const unsigned skipped = board_batchable_memory_wait(b, budget);
@@ -1815,7 +1815,7 @@ rdv_result rdv_board_run_clocks(rdv_board_bus *b, unsigned budget) {
         const uint64_t prev_gfx = b->device.risc.graphics_submissions;
         const unsigned prev_in = b->device.risc.input.size;
         const unsigned prev_out = b->device.risc.output.size;
-        const rdv_latch *x2 = &b->device.risc.stage[RDV_X2];
+        const rdv_latch *x2 = b->device.risc.stage[RDV_X2];
         const bool had_side_effect =
             live_hw && x2->valid &&
             (x2->ir.desc->cls == RDV_IC_STORE || x2->pixel_write ||

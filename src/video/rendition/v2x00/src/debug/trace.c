@@ -16,7 +16,7 @@ size_t rdv_pipeline_format(const rdv_risc *r, char *dst, size_t len) {
         return 0;
     at = (size_t)n;
     for (i = 0; i < RDV_PIPELINE_DEPTH && at < len; i++) {
-        const rdv_latch *s = &r->stage[i];
+        const rdv_latch *s = r->stage[i];
         n = snprintf(dst + at, len - at, " | %s:%s%08X/%08X", names[i], s->valid ? "" : "-",
                      (unsigned)s->pc, s->valid ? (unsigned)s->ir.raw : 0u);
         if (n < 0)
@@ -33,7 +33,7 @@ size_t rdv_timing_format(const rdv_risc *r, char *dst, size_t len) {
     const rdv_latch *x2;
     if (!r || !dst || !len)
         return 0u;
-    x2 = &r->stage[RDV_X2];
+    x2 = r->stage[RDV_X2];
     n = snprintf(
         dst, len,
         "cycle=%llu issued=%llu retired=%llu stalls=%llu "

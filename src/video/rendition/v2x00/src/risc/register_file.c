@@ -161,6 +161,7 @@ void rdv_risc_reset_held(rdv_risc *r) {
     uint64_t profile_revision = r->profile_revision;
     bool custom_profile = r->custom_profile;
     bool custom_instruction_timing = r->custom_instruction_timing;
+    bool custom_issue_rules = r->custom_issue_rules;
     bool board_wrap_local = r->board_wrap_local;
     rdv_memory *mem = r->memory;
     rdv_graphics_interface graphics = r->graphics;
@@ -179,11 +180,14 @@ void rdv_risc_reset_held(rdv_risc *r) {
     rdv_result (*pixel_write)(void *, uint8_t, uint32_t) = r->pixel_register_write;
     rdv_result (*prefetch)(void *, uint32_t) = r->prefetch;
     memset(r, 0, sizeof(*r));
+    for (unsigned i = 0; i < RDV_PIPELINE_DEPTH; ++i)
+        r->stage[i] = &r->stage_storage[i];
     r->chip = chip;
     r->profile = profile;
     r->profile_revision = profile_revision;
     r->custom_profile = custom_profile;
     r->custom_instruction_timing = custom_instruction_timing;
+    r->custom_issue_rules = custom_issue_rules;
     r->board_wrap_local = board_wrap_local;
     r->memory = mem;
     r->seed_rom = table;
@@ -241,12 +245,12 @@ rdv_result rdv_risc_set_profile(rdv_risc *r, const rvux_profile *profile) {
     r->profile_revision++;
     r->custom_profile = !rvux_profile_is_default(profile);
     r->custom_instruction_timing = false;
+    r->custom_issue_rules = false;
     for (unsigned i = 0; i < RVUX_OP_COUNT; ++i) {
         const rvux_operation *op = &profile->risc.opcode[i];
-        if (op->latency || op->odd_latency || op->launch_clocks || op->resources) {
-            r->custom_instruction_timing = true;
-            break;
-        }
+        r->custom_instruction_timing |= op->latency || op->odd_latency || op->launch_clocks ||
+                                        op->resources;
+        r->custom_issue_rules |= op->disabled || op->resources || profile->pixel.opcode[i].disabled;
     }
     rdv_fifo_init(&r->input, profile->risc.input_fifo_words);
     rdv_fifo_init(&r->output, profile->risc.output_fifo_words);
@@ -255,7 +259,7 @@ rdv_result rdv_risc_set_profile(rdv_risc *r, const rvux_profile *profile) {
 void rdv_risc_host_start(rdv_risc *r, uint32_t address) {
     size_t n;
     for (n = 0; n < RDV_PIPELINE_DEPTH; n++)
-        memset(&r->stage[n], 0, sizeof(r->stage[n]));
+        memset(r->stage[n], 0, sizeof(*r->stage[n]));
     r->fetch_pc = address;
     r->halted = false;
     r->stopping = false;

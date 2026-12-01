@@ -115,7 +115,7 @@ static void test_supplied_v2200_bios(const char *path) {
                     fprintf(stderr,
                             "ROM step %u error=%u pc=%08x D=%08x delay=%u/%08x fetch=%08x\n",
                             instruction, (unsigned)rc, board->device.risc.fault_pc,
-                            board->device.risc.stage[RDV_D].pc,
+                            board->device.risc.stage[RDV_D]->pc,
                             (unsigned)board->device.risc.delay_slot_pending,
                             board->device.risc.delay_slot_pc, board->device.risc.fetch_pc);
                 assert(rc == RDV_OK);

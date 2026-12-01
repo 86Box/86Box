@@ -111,8 +111,8 @@ static void test_writeback_never_retires_twice(void) {
         if (rc == RDV_STALL_MEMORY) {
             stalls_seen++;
             assert(d.risc.retired >= last_retired);
-            assert(!d.risc.stage[RDV_W].valid);
-            assert(d.risc.stage[RDV_X2].valid);
+            assert(!d.risc.stage[RDV_W]->valid);
+            assert(d.risc.stage[RDV_X2]->valid);
         }
         last_retired = d.risc.retired;
     }
@@ -168,7 +168,7 @@ static void test_paired_multiply_interlock(void) {
         emit(&d, 12, HALT);
         rdv_risc_host_start(&d.risc, 0u);
         (void)rdv_risc_run(&d.risc, 3u);
-        assert(d.risc.issued == 2u && d.risc.stage[RDV_X1].paired_raw != 0u);
+        assert(d.risc.issued == 2u && d.risc.stage[RDV_X1]->paired_raw != 0u);
         (void)rdv_risc_run(&d.risc, 100u);
         assert(!d.risc.faulted && d.risc.halted && d.risc.retired == 4u);
         assert(d.risc.gpr[132] == 9u && d.risc.gpr[133] == 39u && d.risc.gpr[134] == 48u);
@@ -187,7 +187,7 @@ static void test_independent_scalar_addi_issue(void) {
             emit(&d, 8u, HALT);
             rdv_risc_host_start(&d.risc, 0u);
             (void)rdv_risc_run(&d.risc, 3u);
-            assert(d.risc.issued == 1u && d.risc.stage[RDV_X1].paired_raw == 0u);
+            assert(d.risc.issued == 1u && d.risc.stage[RDV_X1]->paired_raw == 0u);
             (void)rdv_risc_run(&d.risc, 100u);
             assert(!d.risc.faulted && d.risc.halted);
             assert(d.risc.gpr[160] == 1u && d.risc.gpr[161] == (op ? 0u - 3u : 3u));
@@ -205,16 +205,16 @@ static void test_fifo_output_wb_backpressure(void) {
     emit(&d, 4, HALT);
     rdv_risc_host_start(&d.risc, 0u);
     for (k = 0; k < 20u; k++) {
-        if (d.risc.stage[RDV_W].valid)
+        if (d.risc.stage[RDV_W]->valid)
             break;
         assert(rdv_risc_tick(&d.risc) == RDV_OK);
     }
-    assert(d.risc.stage[RDV_W].valid);
+    assert(d.risc.stage[RDV_W]->valid);
     retired = d.risc.retired;
     for (k = 0; k < RDV_OUTPUT_FIFO_DEPTH; k++)
         assert(rdv_fifo_push(&d.risc.output, k + 1u));
     assert(rdv_risc_tick(&d.risc) == RDV_STALL_OUTPUT);
-    assert(d.risc.retired == retired && d.risc.stage[RDV_W].valid);
+    assert(d.risc.retired == retired && d.risc.stage[RDV_W]->valid);
     assert(d.risc.timing_counters.output_backpressure_cycles == 1u);
     assert(rdv_fifo_pop(&d.risc.output, &value));
     assert(rdv_risc_tick(&d.risc) == RDV_OK || d.risc.halted);

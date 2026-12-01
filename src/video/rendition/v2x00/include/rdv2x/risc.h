@@ -55,8 +55,8 @@ typedef struct rdv_latch {
     bool has_graphics;
     bool fast_scalar;
     rdv_instruction ir;
-    /* Keep the large graphics packet and multi-output arrays last so
-     * non-graphics instructions only copy the compact prefix across stages. */
+    /* Fetch initializes the compact prefix. Graphics issue builds the packet
+     * and multi-output arrays only for instructions that use them. */
     uint8_t graphics_write_physical[RDV_GRAPHICS_OPERANDS];
     uint32_t graphics_write_value[RDV_GRAPHICS_OPERANDS];
     rdv_graphics_packet graphics;
@@ -67,6 +67,7 @@ typedef struct rdv_risc {
     uint64_t profile_revision;
     bool custom_profile;
     bool custom_instruction_timing;
+    bool custom_issue_rules;
     bool board_wrap_local;
     uint64_t resource_ready[RVUX_RESOURCE_COUNT];
     rdv_memory *memory;
@@ -108,7 +109,9 @@ typedef struct rdv_risc {
     bool triangle_issued_valid;
     uint32_t last_prefetch_address;
     uint64_t prefetch_requests;
-    rdv_latch stage[RDV_PIPELINE_DEPTH];
+    /* Each stage owns one slot, recycled as instructions advance. */
+    rdv_latch *stage[RDV_PIPELINE_DEPTH];
+    rdv_latch stage_storage[RDV_PIPELINE_DEPTH];
     uint64_t cycles, retired, stalls, branches, issued;
     rdv_timing_counters timing_counters;
     void *timing_user;

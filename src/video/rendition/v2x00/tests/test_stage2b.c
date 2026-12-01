@@ -467,11 +467,11 @@ static void test_board_hold_drains_older_stages(void) {
     /* Start held with an injected instruction, then put an older independent
      * result directly in W. Hold must retire W and preserve the decode IR. */
     assert(rdv_board_native_write(b, 0x64u, 4u, 0x76811234u) == RDV_OK);
-    b->device.risc.stage[RDV_W].valid = true;
-    b->device.risc.stage[RDV_W].writes_result = true;
-    b->device.risc.stage[RDV_W].dest = 128u;
-    b->device.risc.stage[RDV_W].dest_physical = 128u;
-    b->device.risc.stage[RDV_W].result = 0xcafebabeu;
+    b->device.risc.stage[RDV_W]->valid = true;
+    b->device.risc.stage[RDV_W]->writes_result = true;
+    b->device.risc.stage[RDV_W]->dest = 128u;
+    b->device.risc.stage[RDV_W]->dest_physical = 128u;
+    b->device.risc.stage[RDV_W]->result = 0xcafebabeu;
     b->device.risc.halted = false;
     b->risc_held = false;
     assert(rdv_board_native_write(b, 0x48u, 1u, 2u) == RDV_OK);
@@ -479,7 +479,7 @@ static void test_board_hold_drains_older_stages(void) {
     assert(rdv_board_work_pending(b));
     assert(rdv_board_tick(b) == RDV_OK);
     assert(b->risc_held && b->device.risc.gpr[128] == 0xcafebabeu);
-    assert(b->device.risc.stage[RDV_D].valid && b->device.risc.issued == 0u);
+    assert(b->device.risc.stage[RDV_D]->valid && b->device.risc.issued == 0u);
     assert(b->interrupt_status & 0x400u);
     assert(rdv_board_native_read(b, 0x4au, 1u, &status) == RDV_OK && (status & 0x8eu) == 0x8eu);
     assert(!rdv_board_work_pending(b));
@@ -709,9 +709,9 @@ static void test_idle_state_reads_without_explicit_hold(void) {
         assert(b->device.risc.issued == 0u && b->device.risc.retired == 0u);
         /* An older unretired result makes decode inspection unsafe even if
          * the previous tick returned a FIFO stall. */
-        b->device.risc.stage[RDV_W].valid = true;
+        b->device.risc.stage[RDV_W]->valid = true;
         assert(rdv_board_native_read(b, 0x64u, 4u, &value) == RDV_ERR_CONFIG);
-        b->device.risc.stage[RDV_W].valid = false;
+        b->device.risc.stage[RDV_W]->valid = false;
         if (output)
             assert(rdv_fifo_pop(&b->device.risc.output, &value));
         else
@@ -780,10 +780,19 @@ static void test_injected_jump_nop_preserves_first_target_instruction(void) {
         free(ram);
     }
 }
-/* RDV-EVID-094: compare the complete board state, normalizing only the
- * addresses of equivalent per-instance objects and their backing memory. */
+/* RDV-EVID-094: compare complete board state by logical stage, normalizing
+ * per-instance addresses and unused instruction storage. */
 static void normalize_board_addresses(rdv_board_bus *b) {
     rdv_risc *r = &b->device.risc;
+    memset(r->stage_storage, 0, sizeof(r->stage_storage));
+    for (unsigned i = 0; i < RDV_PIPELINE_DEPTH; ++i) {
+        const rdv_latch *latch = r->stage[i];
+        if (latch->valid)
+            memcpy(&r->stage_storage[i], latch,
+                   latch->has_graphics ? sizeof(*latch)
+                                       : offsetof(rdv_latch, graphics_write_physical));
+        r->stage[i] = NULL;
+    }
     b->dynarec = NULL;
     b->device.mem.local = NULL;
     b->device.mem.rom = NULL;
@@ -837,7 +846,7 @@ static void prepare_batch_stall(rdv_board_bus *b, uint8_t *ram) {
     assert(rdv_board_native_write(b, 0x48u, 1u, 0u) == RDV_OK);
     for (unsigned n = 0u; n < 100u && b->risc_tick_status != RDV_STALL_INPUT; ++n)
         assert(rdv_board_tick(b) == RDV_OK);
-    assert(b->risc_input_stall_valid && b->device.risc.stage[RDV_D].pc == 0x800u);
+    assert(b->risc_input_stall_valid && b->device.risc.stage[RDV_D]->pc == 0x800u);
     assert(rdv_risc_write_reg(&b->device.risc, 39u, 0x12345678u) == RDV_OK);
 }
 /* Input FIFO stalls are legitimate idle transitions even with an unheld
@@ -907,7 +916,7 @@ static void configure_batch_case(rdv_board_bus *b, unsigned scenario) {
         break;
     }
     case 6u: { /* An older W result must retire before batching begins. */
-        rdv_latch *w = &r->stage[RDV_W];
+        rdv_latch *w = r->stage[RDV_W];
         memset(w, 0, sizeof(*w));
         assert(rdv_decode(0x76823344u, &w->ir) == RDV_OK);
         w->valid = true;
@@ -932,7 +941,7 @@ static void configure_batch_case(rdv_board_bus *b, unsigned scenario) {
         assert(!b->risc_input_stall_valid);
         break;
     case 10u: /* An immutable-PC guard must also verify the actual IR. */
-        assert(rdv_decode(0x768255aau, &r->stage[RDV_D].ir) == RDV_OK);
+        assert(rdv_decode(0x768255aau, &r->stage[RDV_D]->ir) == RDV_OK);
         break;
     case 11u: /* A not-yet-reflected DMA completion interrupt must latch. */
         b->dma.done = true;
@@ -1149,10 +1158,10 @@ static void test_fast_risc_executor(void) {
         assert(rdv_board_tick(a) == RDV_OK);
     assert(rdv_board_run_clocks(b, 400u) == RDV_OK);
     assert(a->risc_tick_status == RDV_STALL_INPUT && b->risc_tick_status == RDV_STALL_INPUT);
-    assert(a->device.risc.stage[RDV_D].valid && a->device.risc.stage[RDV_D].pc == 0x20u);
+    assert(a->device.risc.stage[RDV_D]->valid && a->device.risc.stage[RDV_D]->pc == 0x20u);
     /* Native dispatch can stall before filling the interpreter's decode latch. */
     const rdv_risc *fast_risc = &b->device.risc;
-    assert((fast_risc->stage[RDV_D].valid ? fast_risc->stage[RDV_D].pc : fast_risc->fetch_pc) == 0x20u);
+    assert((fast_risc->stage[RDV_D]->valid ? fast_risc->stage[RDV_D]->pc : fast_risc->fetch_pc) == 0x20u);
     assert(a->device.risc.gpr[129] == 55u && b->device.risc.gpr[129] == 55u);
     assert(a->device.risc.gpr[131] == 55u && b->device.risc.gpr[131] == 55u);
     /* Push input word and resume both to HALT. */

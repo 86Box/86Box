@@ -76,7 +76,7 @@ static bool aligned_base(uint8_t base, unsigned number) {
 static uint32_t pending_drawctl(const rdv_risc *r) {
     unsigned stage;
     for (stage = RDV_W; stage >= RDV_X1; --stage) {
-        const rdv_latch *candidate = &r->stage[stage];
+        const rdv_latch *candidate = r->stage[stage];
         if (candidate->valid && candidate->executed && candidate->writes_result &&
             candidate->dest == 40u)
             return candidate->result;
@@ -93,7 +93,7 @@ static bool pending_shadow_write(const rdv_risc *r, unsigned physical, uint64_t 
     uint64_t newest = 0u;
     uint32_t drawctl = r->drawctl;
     for (stage = RDV_W; stage >= RDV_X1; --stage) {
-        const rdv_latch *l = &r->stage[stage];
+        const rdv_latch *l = r->stage[stage];
         if (!l->valid)
             continue;
         if (l->executed && l->writes_result && l->dest == 40u)

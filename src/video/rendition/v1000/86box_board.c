@@ -538,7 +538,7 @@ verite_sync(verite_t *v)
         if (rc >= RDV_ERR_UNIMPLEMENTED && rc <= RDV_ERR_CONFIG) {
             const rdv_risc *r = &v->board.device.risc;
             pclog("V1000 board error %d, fetch PC %08x, fault PC %08x instruction %08x address %08x\n",
-                  rc, r->fetch_pc, r->fault_pc, r->fault_ir, r->stage[RDV_X2].address);
+                  rc, r->fetch_pc, r->fault_pc, r->fault_ir, r->stage[RDV_X2]->address);
         }
     } else {
         v->board.clock += budget;

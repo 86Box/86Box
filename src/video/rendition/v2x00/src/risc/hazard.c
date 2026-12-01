@@ -76,7 +76,7 @@ rdv_result rdv_special_read_pending(const rdv_risc *r, unsigned reg, uint32_t *o
     *provided = false;
     if (r->custom_profile) {
         for (k = RDV_X1; k <= RDV_X2; ++k) {
-            const rdv_latch *s = &r->stage[k];
+            const rdv_latch *s = r->stage[k];
             if (s->valid && ((s->writes_seed && (reg == 34u || reg == 35u || reg == 36u)) ||
                              (s->writes_clip && (reg == 38u || reg == 46u))) &&
                 (r->profile.risc.special_forwarding == RVUX_FORWARD_WRITEBACK ||
@@ -88,7 +88,7 @@ rdv_result rdv_special_read_pending(const rdv_risc *r, unsigned reg, uint32_t *o
     }
     if (reg == 34u || reg == 36u) {
         for (k = RDV_X2; k >= RDV_X1; k--) {
-            const rdv_latch *s = &r->stage[k];
+            const rdv_latch *s = r->stage[k];
             if (s->valid && s->writes_seed) {
                 *out = reg == 34u ? s->seed_value : s->scale_value;
                 *provided = true;
@@ -98,7 +98,7 @@ rdv_result rdv_special_read_pending(const rdv_risc *r, unsigned reg, uint32_t *o
         }
     } else if (reg == 35u) {
         for (k = RDV_X2; k >= RDV_X1; k--) {
-            const rdv_latch *s = &r->stage[k];
+            const rdv_latch *s = r->stage[k];
             if (s->valid && s->writes_seed) {
                 *out = (r->seg | 0x8888u) | (s->seed_index << 19u);
                 *provided = true;
@@ -107,8 +107,8 @@ rdv_result rdv_special_read_pending(const rdv_risc *r, unsigned reg, uint32_t *o
                 break;
         }
     } else if (reg == 38u || reg == 46u) {
-        clip = clip_append(clip, &r->stage[RDV_X2]);
-        clip = clip_append(clip, &r->stage[RDV_X1]);
+        clip = clip_append(clip, r->stage[RDV_X2]);
+        clip = clip_append(clip, r->stage[RDV_X1]);
         *out = reg == 46u ? clip & 0x3cu : clip;
         *provided = true;
     }

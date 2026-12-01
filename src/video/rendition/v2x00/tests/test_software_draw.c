@@ -1712,7 +1712,7 @@ static void triangle_shadow_barriers(void) {
             rdv_result rc = rdv_risc_tick(&r);
             assert(rc == RDV_OK || rc == RDV_HALT || rc == RDV_STALL_DEPENDENCY ||
                    rc == RDV_STALL_MEMORY);
-            if (e.active && r.stage[RDV_W].valid && r.stage[RDV_W].dest == destination)
+            if (e.active && r.stage[RDV_W]->valid && r.stage[RDV_W]->dest == destination)
                 observed = true;
             if (e.active && trial < 2u)
                 assert(r.gpr[160] == 0u);

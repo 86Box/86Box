@@ -219,9 +219,9 @@ int main(int argc, char **argv) {
            " input_words=%u output_words=%u graphics_busy=%u\n",
            result_name(last_tick), input_stalls, output_stalls,
            risc.input.size, risc.output.size, (unsigned)rdv_risc_graphics_busy(&risc));
-    if (risc.stage[RDV_D].valid)
+    if (risc.stage[RDV_D]->valid)
         printf("decode_pc=0x%08" PRIx32 " decode_ir=0x%08" PRIx32 "\n",
-               risc.stage[RDV_D].pc, risc.stage[RDV_D].ir.raw);
+               risc.stage[RDV_D]->pc, risc.stage[RDV_D]->ir.raw);
     if (risc.faulted) {
         rdv_instruction fault_instruction;
         char disassembly[128];

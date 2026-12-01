@@ -152,7 +152,7 @@ static void test_debug_steps_one_word_of_pair(void) {
     rdv_risc_host_start(r, 0u);
     write_native(&b, DEBUG, 1, 0);
     clock_board(&b, 2);
-    assert(r->stage[RDV_D].valid && r->stage[RDV_F].valid && r->issued == 0);
+    assert(r->stage[RDV_D]->valid && r->stage[RDV_F]->valid && r->issued == 0);
     step(&b, HOLD);
     assert(r->gpr[192] == 1u && r->gpr[197] == 0u && r->retired == 1u);
     step(&b, HOLD);

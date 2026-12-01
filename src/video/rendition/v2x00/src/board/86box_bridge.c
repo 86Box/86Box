@@ -208,7 +208,7 @@ static void rdv86_risc_trace(void *user, const char *message) {
         pclog("%s\n", message);
         if (!strncmp(message, "RDV2X RETIRE ", 13u)) {
             const rdv_risc *r = &d->board.device.risc;
-            const rdv_latch *l = &r->stage[RDV_W];
+            const rdv_latch *l = r->stage[RDV_W];
             if (l->pc >= 0x2a00u && l->pc < 0x2d00u &&
                 (l->ir.s1 == 32u || l->ir.s1 == 33u || l->ir.s2 == 32u || l->ir.s2 == 33u))
                 pclog("RDV2X FIFO OPERAND pc=%08x a=%08x b=%08x result=%08x "
@@ -216,7 +216,7 @@ static void rdv86_risc_trace(void *user, const char *message) {
                       l->pc, l->a, l->b, l->result, l->result_odd, r->gpr[200], r->gpr[201]);
         }
         if (!strncmp(message, "RDV2X REDIRECT ", 15u)) {
-            const rdv_latch *l = &d->board.device.risc.stage[RDV_X1];
+            const rdv_latch *l = d->board.device.risc.stage[RDV_X1];
             pclog("RDV2X BRANCH TARGET pc=%08x target=%08x operand=%08x\n", l->pc, l->target, l->a);
         }
         if (d->trace_risc_events >= 65536u)
@@ -542,7 +542,7 @@ static void rdv86_report_core_fault(rdv86 *d, rdv_result result) {
         for (i = 0; i < 11u; ++i)
             pclog("RDV2X FAULT SHADOW index=%u value=%08x\n", i, engine->shadow[i]);
         for (k = 0; k < RDV_PIPELINE_DEPTH; ++k) {
-            const rdv_latch *l = &risc->stage[k];
+            const rdv_latch *l = risc->stage[k];
             const rdv_graphics_packet *p = &l->graphics;
             if (!l->valid || l->pc != risc->fault_pc)
                 continue;
@@ -1011,7 +1011,7 @@ static void rdv86_tick(void *opaque) {
         pclog("RDV2X ENGINE STATUS: pc=%08x ir=%08x tick=%u input=%u output=%u "
               "cycles=%llu retired=%llu flag=%08x graphics=%u count=%u "
               "host_fifo_pending=%llu staged=%llu drained=%llu\n",
-              r->stage[RDV_D].pc, r->stage[RDV_D].ir.raw, (unsigned)d->board.risc_tick_status,
+              r->stage[RDV_D]->pc, r->stage[RDV_D]->ir.raw, (unsigned)d->board.risc_tick_status,
               r->input.size, r->output.size, (unsigned long long)r->cycles,
               (unsigned long long)r->retired, r->flag, (unsigned)rdv_risc_graphics_busy(r),
               r->graphics_count, (unsigned long long)rdv_board_host_fifo_pending(&d->board),
@@ -1525,9 +1525,9 @@ static void native_write(rdv86 *d, unsigned offset, unsigned width, uint32_t val
               "D=%u:%08x:%08x F=%u:%08x:%08x X1=%u:%08x:%08x "
               "fetch=%08x slot=%u:%08x held=%u step=%u\n",
               offset, value, (unsigned long long)r->issued, (unsigned long long)r->retired,
-              (unsigned)r->stage[RDV_D].valid, r->stage[RDV_D].pc, r->stage[RDV_D].ir.raw,
-              (unsigned)r->stage[RDV_F].valid, r->stage[RDV_F].pc, r->stage[RDV_F].ir.raw,
-              (unsigned)r->stage[RDV_X1].valid, r->stage[RDV_X1].pc, r->stage[RDV_X1].ir.raw,
+              (unsigned)r->stage[RDV_D]->valid, r->stage[RDV_D]->pc, r->stage[RDV_D]->ir.raw,
+              (unsigned)r->stage[RDV_F]->valid, r->stage[RDV_F]->pc, r->stage[RDV_F]->ir.raw,
+              (unsigned)r->stage[RDV_X1]->valid, r->stage[RDV_X1]->pc, r->stage[RDV_X1]->ir.raw,
               r->fetch_pc, (unsigned)r->delay_slot_pending, r->delay_slot_pc,
               (unsigned)d->board.risc_held, (unsigned)d->board.risc_step_active);
     }
@@ -1567,8 +1567,8 @@ static uint32_t native_host_read(rdv86 *d, unsigned offset, unsigned width) {
         ++*count;
         pclog("RDV2X HOST STATUS READ off=%02x width=%u value=%08x "
               "pc=%08x ir=%08x index=%u input=%u output=%u held=%u tick=%d\n",
-              offset, width, value, d->board.device.risc.stage[RDV_D].pc,
-              d->board.device.risc.stage[RDV_D].ir.raw, (unsigned)d->board.native[0x60],
+              offset, width, value, d->board.device.risc.stage[RDV_D]->pc,
+              d->board.device.risc.stage[RDV_D]->ir.raw, (unsigned)d->board.native[0x60],
               d->board.device.risc.input.size, d->board.device.risc.output.size,
               (unsigned)d->board.risc_held, (int)d->board.risc_tick_status);
     }
