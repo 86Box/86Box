@@ -1380,18 +1380,24 @@ msgstr "(i %i pozostałe)"
 
 msgid "Loading the configuration anyway will replace the machine and overwrite the existing configuration."
 msgstr ""
+"Mimowolne załadowanie konfiguracji spowoduje zastąpienie maszyny i "
+"nadpisanie jej istniejącej konfiguracji."
 
 msgid "Loading the configuration anyway will remove these components and overwrite the existing configuration."
 msgstr ""
+"Mimowolne załadowanie konfiguracji spowoduje usunięcie jej komponentów i "
+"nadpisanie istniejącej konfiguracji."
 
 msgid "Loading the configuration anyway will replace the machine, remove the other components and overwrite the existing configuration."
 msgstr ""
+"Mimowolne załadowanie konfiguracji spowoduje zastąpienie maszyny, usunięcie "
+"pozostałych komponentów i nadpisanie jej istniejącej konfiguracji."
 
 msgid "Do you want to continue?"
-msgstr ""
+msgstr "Czy chcesz kontynuować?"
 
 msgid "Machine type \"%s\""
-msgstr ""
+msgstr "Typ maszyny \"%s\""
 
 msgid "Video card \"%s\""
 msgstr ""
