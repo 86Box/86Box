@@ -508,6 +508,47 @@ static void test_optional_caches(void) {
     rdv_fabric_detach(&f);
 }
 
+static void test_generation_cache_geometry(void) {
+    rvux_profile v1000, v2200;
+    rdv_fabric f;
+    uint8_t ram[4096] = {0};
+    rdv_memory mem = { .local = ram, .local_bytes = sizeof(ram) };
+    uint32_t value;
+    assert(rvux_profile_load(&v1000, "v1000") && rvux_profile_load(&v2200, "v2200"));
+    assert(v1000.fabric.i_line_bytes == 32u && v2200.fabric.i_line_bytes == 32u);
+    assert(v1000.fabric.i_sets == 64u && v2200.fabric.i_sets == 64u);
+    assert(v1000.fabric.d_sets == 256u && v1000.fabric.d_line_bytes == 8u);
+    assert(v2200.fabric.d_sets == 0u && v2200.fabric.shared_line_bytes == 16u);
+
+    assert(rdv_fabric_init(&f, &v1000.fabric) == RDV_OK);
+    assert(rdv_fabric_attach(&f, &mem) == RDV_OK);
+    uint64_t cycle = request(&f, RDV_MASTER_RISC_D, RDV_ACCESS_READ, 0u, 4u, 0u);
+    cycle = request(&f, RDV_MASTER_RISC_D, RDV_ACCESS_READ, 4u, 4u, cycle);
+    assert(f.stats.d_misses == 1u && f.stats.d_hits == 1u);
+    cycle = request(&f, RDV_MASTER_PCI, RDV_ACCESS_READ, 8u, 4u, cycle);
+    cycle = request(&f, RDV_MASTER_RISC_D, RDV_ACCESS_READ, 8u, 4u, cycle);
+    assert(f.stats.d_misses == 2u && f.stats.shared_hits == 0u);
+    assert(rdv_memory_read(&mem, 8u, 4u, &value) == RDV_OK && value == 0u);
+    assert(f.d_line[1].payload_valid);
+    assert(rdv_memory_write(&mem, 8u, 4u, 0x12345678u) == RDV_OK);
+    assert(f.d_line[0].valid && !f.d_line[1].valid);
+    cycle = request(&f, RDV_MASTER_RISC_D, RDV_ACCESS_READ, 8u, 4u, cycle);
+    assert(rdv_memory_read(&mem, 8u, 4u, &value) == RDV_OK && value == 0x12345678u);
+    cycle = request(&f, RDV_MASTER_RISC_D, RDV_ACCESS_READ, 2040u, 4u, cycle);
+    assert(f.d_line[255].valid && f.d_line[0].tag == 0u);
+    (void)request(&f, RDV_MASTER_RISC_D, RDV_ACCESS_READ, 2048u, 4u, cycle);
+    assert(f.d_line[0].valid && f.d_line[0].tag == 256u);
+    rdv_fabric_detach(&f);
+
+    assert(rdv_fabric_init(&f, &v2200.fabric) == RDV_OK);
+    cycle = request(&f, RDV_MASTER_RISC_D, RDV_ACCESS_READ, 0u, 4u, 0u);
+    cycle = request(&f, RDV_MASTER_PCI, RDV_ACCESS_READ, 8u, 4u, cycle);
+    assert(f.stats.shared_misses == 1u && f.stats.shared_hits == 1u);
+    cycle = request(&f, RDV_MASTER_PCI, RDV_ACCESS_READ, 16u, 4u, cycle);
+    (void)request(&f, RDV_MASTER_RISC_D, RDV_ACCESS_READ, 0u, 4u, cycle);
+    assert(f.stats.shared_misses == 3u && f.stats.d_misses == 0u);
+}
+
 int main(void) {
     test_scanout_and_graphics_share_service();
     const bool tick_full_rate = test_warm_instruction_fetch_throughput(false, WARM_SCALAR);
@@ -532,6 +573,7 @@ int main(void) {
     test_icache_off_transition();
     test_randomized_coherence_and_arbitration();
     test_optional_caches();
+    test_generation_cache_geometry();
     puts("Stage 2 memory-fabric tests passed");
     return 0;
 }

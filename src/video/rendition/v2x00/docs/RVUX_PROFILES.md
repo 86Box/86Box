@@ -13,11 +13,13 @@ setting. Select a preset first, then override any individual value.
 out/rvux-core/rdv2x_trace.exe --list-profiles
 out/rvux-core/rdv2x_trace.exe --native --profile v1000 --raw program.bin --set opcode.18.latency=7 --set opcode.18.resources=3 --set opcode.18.occupancy=5
 out/rvux-core/rdv2x_trace.exe --profile v2200 --raw program.bin --fabric --set fabric.i-sets=0 --set fabric.shared-line-bytes=0
+out/rvux-core/rdv2x_trace.exe --profile v1000 --raw program.bin --fabric --native --set fabric.enabled=1
 ```
 
 In C, call `rvux_profile_load`, change a typed field or call `rvux_profile_set`,
 then pass it to `rdv_risc_set_profile` before host start. Pass the fabric member
-separately to `rdv_fabric_init` or `rdv_board_bus_init` when using the fabric.
+to `rdv_fabric_init` for standalone use, or initialize both together with
+`rdv_board_bus_init_profile`.
 An external board can provide its own memory access and timing callbacks.
 The RISC takes a copy so a running command cannot see a partially edited
 profile. Reset clears in-flight state and preserves the installed profile.
@@ -31,7 +33,7 @@ profile. Reset clears in-flight state and preserves the installed profile.
 | Instruction capabilities | Per-opcode RISC and pixel capability entries can disable existing instructions. An opcode without a decoder or implementation still faults. |
 | FIFO and ALU | Separate queue depths and decode/status thresholds, reservation of pending writes, zero seed index and float conversion, SORT and SEED shift policies |
 | Pixel engine | Per-command startup wait and beat interval, repeated draw writeback, scissor fields and coordinate limit, parallel operation mask, packed color and plane-mask rules, YUV boundary and rounding rules, fog, decal, modulation, alpha dither and perspective overflow |
-| Cache and DRAM | Local address wrapping policy, independent I/D set counts and line sizes, shared data-line size, write snooping, DRAM bank/row mapping, refresh, burst timing and clock ratio. Zero sets bypass the corresponding cache. |
+| Cache and DRAM | Local address wrapping policy, independent I/D set counts and line sizes, shared data-line size, transfer beat, write snooping, DRAM bank/row mapping, refresh, burst timing and clock ratio. Zero sets bypass the corresponding private cache. |
 | Clocks | `rdv_board_bus_set_clocks` accepts effective clocks and bus widths from a board provider. PLL register encoding and pixel scanout remain board responsibilities. |
 
 The dynarec uses generated X1 kernels under the shared clock scheduler when a
@@ -47,12 +49,23 @@ native links before execution resumes. Use `--native` to print the same
 per-clock trace with generated X1 operations and show the native operation count
 on stderr.
 
-The V1000 preset describes the behaviors observed in RELDIAG5 and in the
-current V1000 implementation. It disables fabric timing in the trace runner
-by default pending V1000 hardware measurements. Its cache geometry,
-instruction and pixel latencies, DRAM/EDO arbitration and pipeline topology
-still need physical evidence. The V1000 PCI adapter supplies the native
-register map, serial display PLL, and guest FIFO, interrupt and DMA interfaces.
+## Cache geometry
+
+`CTRL3221.ZIP` contains V1000 and V2K headers that specify 2 KiB of instruction
+cache with 32-byte lines. Both presets model 64 direct-mapped instruction
+sets. The set mapping is an emulator assumption.
+
+The V1000 preset models a private 2 KiB data cache with 8-byte lines and a
+separate 16-byte fabric transfer beat. The cache dimensions come from
+`W95S0920.ZIP`, `UCMAN/MYVPCI.H`, and the flush loop in `MYVPCI.C`. The
+V2200 preset uses one 16-byte line shared by RISC loads and PCI reads, as
+specified for production chips in V2200 Rev B §2.4.
+
+V1000 RISC cache timing is opt-in under **Configure → Model experimental RISC
+cache timing**. With the dynarec enabled, the shared scheduler runs compiled
+X1 operations and handles the cache requests. Its direct mapping, write
+invalidation and minimal EDO timing are model choices. Physical associativity,
+store policy, PCI coherence and refill timing still need hardware verification.
 
 ## Direct replay checkpoint
 

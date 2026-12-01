@@ -15,7 +15,8 @@ the native debug ports. A Creative CGL RISC boot ROM is still unavailable.
 
 Use **Configure** to set VRAM size, RISC dynamic recompilation, rendering and
 driver compatibility. The defaults are 4 MiB of VRAM and dynamic recompilation.
-Select 2 MiB to run diagnostics for that memory size.
+Driver compatibility options are enabled by default. Select 2 MiB to run
+diagnostics for that memory size.
 
 The original 4 MiB `RELDIAG5` guest suite completes at Pentium II 450 MHz
 after advancing the visual prompts. Native CRTC counters reach zero on the
@@ -34,9 +35,11 @@ framebuffer bytes. The full suite's 640×400 capture also matches the
 decoded chart pixel for pixel.
 
 The adapter schedules DMA on the board clock with the shared fabric.
-V1000 EDO and cache timing remain uncalibrated. The V1000 profile uses
-the shared dynarec and software pixel renderer. Active DMA transfers
-and nested transfers in delay slots use the cycle-by-cycle scheduler.
+**Model experimental RISC cache timing** enables the SDK-backed topology
+of 2 KiB with 32-byte instruction lines and 2 KiB with 8-byte data lines.
+EDO and cache timing remain uncalibrated. The shared dynarec uses the clock
+scheduler for experimental cache timing. Active DMA transfers and nested
+transfers in delay slots use the cycle-by-cycle scheduler.
 
 On Windows 95 OSR2, the inbox driver (4.03.00.2030) reaches a 640×480,
 16-bit desktop with 4 MiB of VRAM. DirectX 6.1 DxDiag displayed the

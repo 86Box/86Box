@@ -248,25 +248,29 @@ static void board_check_write_intr(rdv_board_bus *b, uint32_t address, unsigned 
 static void board_write_watch(void *user, uint32_t address, unsigned bytes) {
     board_check_write_intr((rdv_board_bus *)user, address, bytes);
 }
-rdv_result rdv_board_bus_init(rdv_board_bus *b, rdv_chip chip, uint8_t *vram, size_t bytes,
-                              const uint8_t *risc_rom, size_t rom_bytes,
-                              const rdv_fabric_profile *profile) {
+static rdv_result board_bus_init(rdv_board_bus *b, rdv_chip chip, uint8_t *vram, size_t bytes,
+                                  const uint8_t *risc_rom, size_t rom_bytes,
+                                  const rdv_fabric_profile *fabric, const rvux_profile *profile) {
     rdv_pci_identity identity;
     rdv_result rc;
-    if (!b || !vram || !profile || bytes < 4u || (bytes & 3u) || bytes > RDV_LOCAL_MAX ||
+    rvux_profile v1000;
+    if (!b || !vram || !fabric || bytes < 4u || (bytes & 3u) || bytes > RDV_LOCAL_MAX ||
         rdv_pci_identity_for(chip, &identity) != RDV_OK)
         return RDV_ERR_CONFIG;
     memset(b, 0, sizeof(*b));
     rdv_device_init(&b->device, chip, vram, bytes, risc_rom, rom_bytes);
-    if (chip == RDV_CHIP_V1000) {
-        rvux_profile v1000;
+    if (!profile && chip == RDV_CHIP_V1000) {
         if (!rvux_profile_load(&v1000, "v1000"))
             return RDV_ERR_CONFIG;
-        rc = rdv_risc_set_profile(&b->device.risc, &v1000);
+        profile = &v1000;
+    }
+    if (profile) {
+        rc = rdv_risc_set_profile(&b->device.risc, profile);
         if (rc != RDV_OK)
             return rc;
-        b->device.risc.strict_hazards = false;
     }
+    if (chip == RDV_CHIP_V1000)
+        b->device.risc.strict_hazards = false;
     b->device.mem.mmio_user = b;
     b->device.mem.mmio_write = board_risc_mmio_write;
     b->device.mem.mmio_read = board_risc_mmio_read;
@@ -276,13 +280,14 @@ rdv_result rdv_board_bus_init(rdv_board_bus *b, rdv_chip chip, uint8_t *vram, si
     b->device.mem.write_watch_user = b;
     b->device.mem.write_watch = board_write_watch;
     b->risc_reset_armed = chip == RDV_CHIP_V2200 || (chip == RDV_CHIP_V1000 && rom_bytes);
-    rc = rdv_fabric_init(&b->fabric, profile);
+    rc = rdv_fabric_init(&b->fabric, fabric);
     if (rc != RDV_OK)
         return rc;
     rc = rdv_fabric_attach(&b->fabric, &b->device.mem);
     if (rc != RDV_OK)
         return rc;
-    rc = chip == RDV_CHIP_V1000 ? RDV_OK : rdv_fabric_bind_risc(&b->fabric, &b->device.risc);
+    rc = b->device.risc.profile.fabric_enabled
+             ? rdv_fabric_bind_risc(&b->fabric, &b->device.risc) : RDV_OK;
     if (rc != RDV_OK) {
         rdv_fabric_detach(&b->fabric);
         return rc;
@@ -322,6 +327,21 @@ rdv_result rdv_board_bus_init(rdv_board_bus *b, rdv_chip chip, uint8_t *vram, si
     b->initialized = true;
     return RDV_OK;
 }
+
+rdv_result rdv_board_bus_init(rdv_board_bus *b, rdv_chip chip, uint8_t *vram, size_t bytes,
+                              const uint8_t *risc_rom, size_t rom_bytes,
+                              const rdv_fabric_profile *profile) {
+    return board_bus_init(b, chip, vram, bytes, risc_rom, rom_bytes, profile, NULL);
+}
+
+rdv_result rdv_board_bus_init_profile(rdv_board_bus *b, rdv_chip chip, uint8_t *vram, size_t bytes,
+                                      const uint8_t *risc_rom, size_t rom_bytes,
+                                      const rvux_profile *profile) {
+    if (!profile)
+        return RDV_ERR_CONFIG;
+    return board_bus_init(b, chip, vram, bytes, risc_rom, rom_bytes, &profile->fabric, profile);
+}
+
 rdv_result rdv_board_bus_set_clocks(rdv_board_bus *b, const rdv_clock_profile *clocks,
                                     unsigned memory_bus_bytes, unsigned pci_hz) {
     if (!b || !b->initialized || !clocks || !memory_bus_bytes || !pci_hz ||
@@ -1335,7 +1355,7 @@ static inline rdv_result board_tick_impl(rdv_board_bus *b) {
         }
     }
     if (!b->device.risc.halted && !b->risc_held) {
-        if (b->device.risc.custom_instruction_timing && b->dynarec && !b->dynarec_force_interpreter)
+        if (b->dynarec && !b->dynarec_force_interpreter && vrd_board_jit_uses_scheduler(b))
             rc = vrd_board_jit_tick(b);
         else
             rc = b->risc_step_active ? rdv_risc_tick_single(&b->device.risc)
@@ -1498,9 +1518,6 @@ static rdv_result board_dma_pump_to_fifo(rdv_board_bus *b) {
 }
 
 static bool board_jit_can_schedule(const rdv_risc *r) {
-    /* Timing overrides run native X1 kernels under the shared scheduler. */
-    if (r->custom_instruction_timing)
-        return false;
     if (!r->custom_profile)
         return true;
     const rvux_risc_config *cfg = &r->profile.risc;
@@ -1519,8 +1536,8 @@ rdv_result rdv_board_run_clocks(rdv_board_bus *b, unsigned budget) {
     const bool live_hw = b && b->initialized && b->pixel_state.permissive_hardware;
     if (!b || !b->initialized)
         return RDV_ERR_CONFIG;
-    const bool batch_dma = live_hw && b->dynarec && !b->dynarec_pace_dma &&
-                           !b->device.risc.custom_instruction_timing;
+    const bool scheduled_timing = vrd_board_jit_uses_scheduler(b);
+    const bool batch_dma = live_hw && b->dynarec && !b->dynarec_pace_dma && !scheduled_timing;
     while (budget) {
         if (b->risc_input_stall_valid && board_batchable_input_stall(b)) {
             b->clock += budget;
@@ -1553,7 +1570,8 @@ rdv_result rdv_board_run_clocks(rdv_board_bus *b, unsigned budget) {
          * to the accurate 5-stage + software_graphics core. */
         rdv_risc *r = &b->device.risc;
         const bool jit_env_ok =
-            live_hw && b->dynarec && !b->dynarec_force_interpreter && board_jit_can_schedule(r) &&
+            live_hw && b->dynarec && !b->dynarec_force_interpreter && !scheduled_timing &&
+            board_jit_can_schedule(r) &&
             !b->dma.faulted && (batch_dma || !b->dma.busy) &&
             !(b->native[0x48] & 7u) && !b->risc_held && !b->risc_step_active && !r->host_hold &&
             !r->strict_hazards &&
@@ -1722,7 +1740,8 @@ rdv_result rdv_board_run_clocks(rdv_board_bus *b, unsigned budget) {
                 }
             }
         }
-        if (budget > 1u && !b->host_fifo_count && !b->dma.busy && !b->dma.done &&
+        if (budget > 1u && !(scheduled_timing && b->dynarec && !b->dynarec_force_interpreter) &&
+            !b->host_fifo_count && !b->dma.busy && !b->dma.done &&
             !b->dma_due_valid && !b->chip_idle_previous && !(b->native[0x48] & 7u) &&
             !b->risc_held && !b->risc_step_active && b->clock == b->device.risc.cycles &&
             !b->device.risc.strict_hazards && b->device.risc.graphics_tick_only_when_busy &&

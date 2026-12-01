@@ -241,6 +241,61 @@ static void test_clocked_kernel_coverage(void) {
     }
 }
 
+static void test_v1000_cache_timing(void) {
+    const uint32_t program[] = {
+        enc_imm16(0x76u, 192u, 0x2000u),
+        enc_rrr(0x72u, 180u, 0u, 192u),
+        enc_rrr(0x72u, 181u, 1u, 192u),
+        enc_rrr(0x72u, 182u, 2u, 192u),
+        enc_halt()
+    };
+    rvux_profile profile;
+    uint64_t interpreter_cycles = 0u;
+    CHECK(rvux_profile_load(&profile, "v1000"));
+    profile.fabric_enabled = true;
+    profile.fabric.native_cache_timing = true;
+    for (unsigned native = 0u; native < 2u; ++native) {
+        uint8_t *vram = calloc(65536u, 1u);
+        rdv_board_bus *b = calloc(1u, sizeof(*b));
+        CHECK(vram && b);
+        CHECK(rdv_board_bus_init_profile(b, RDV_CHIP_V1000, vram, 65536u, NULL, 0u, &profile)
+              == RDV_OK);
+        if (native)
+            rdv_board_jit_bind_hardware_mode(b);
+        else
+            rdv_board_jit_disable(b);
+
+        for (unsigned i = 0u; i < sizeof(program) / sizeof(program[0]); ++i)
+            wr_be32(vram, 0x1000u + i * 4u, program[i]);
+        for (unsigned i = 0u; i < 3u; ++i)
+            wr_be32(vram, 0x2000u + i * 4u, 0x12345678u + i);
+        rdv_risc *r = &b->device.risc;
+        rdv_risc_host_start(r, 0x1000u);
+        r->flag = 0u;
+        r->host_hold = false;
+        b->risc_held = false;
+        b->native[0x48] = 0u;
+        CHECK(rdv_board_run_clocks(b, 128u) == RDV_OK);
+        CHECK(r->halted && !r->faulted);
+        for (unsigned i = 0u; i < 3u; ++i)
+            CHECK(r->gpr[180u + i] == 0x12345678u + i);
+        CHECK(b->fabric.stats.i_misses == 1u && b->fabric.stats.i_hits > 0u);
+        CHECK(b->fabric.stats.d_misses == 2u && b->fabric.stats.d_hits == 1u);
+        CHECK(b->fabric.stats.shared_misses == 0u && b->fabric.stats.shared_hits == 0u);
+        if (native && b->dynarec) {
+            rdv_board_jit_profile stats;
+            CHECK(rdv_board_jit_get_profile(b, &stats));
+            CHECK(stats.native_retired == r->retired && stats.native_retired > 0u);
+            CHECK(r->cycles == interpreter_cycles);
+        } else {
+            interpreter_cycles = r->cycles;
+        }
+        rdv_board_bus_destroy(b);
+        free(b);
+        free(vram);
+    }
+}
+
 static void test_native_clocked_pipeline(rdv_chip chip) {
     const unsigned ram_bytes = 65536u;
     rdv_board_bus *ref = calloc(1u, sizeof(*ref));
@@ -3273,6 +3328,7 @@ int main(void) {
     test_special_register_reads_and_links();
     test_native_custom_profile();
     test_clocked_kernel_coverage();
+    test_v1000_cache_timing();
     test_native_clocked_pipeline(RDV_CHIP_V1000);
     test_native_clocked_pipeline(RDV_CHIP_V2200);
     test_fifo_spr_loop();

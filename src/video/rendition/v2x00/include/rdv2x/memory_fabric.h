@@ -12,11 +12,11 @@
 
 struct rdv_risc;
 
-#define RDV_FABRIC_MAX_SETS 128u
+#define RDV_FABRIC_MAX_SETS 256u
 #define RDV_FABRIC_MAX_BANKS 8u
-/* Rendition CTRL3221.ZIP, CENTRAL/V2KREGS.H. Direct mapping is a model choice. */
-#define RDV_V2K_ICACHE_BYTES 2048u
-#define RDV_V2K_ICACHE_LINE_BYTES 32u
+/* Rendition CTRL3221.ZIP, CENTRAL/V1KREGS.H and CENTRAL/V2KREGS.H. */
+#define RDV_ICACHE_BYTES 2048u
+#define RDV_ICACHE_LINE_BYTES 32u
 
 typedef enum rdv_fabric_master {
     RDV_MASTER_RISC_I = 0,
@@ -31,9 +31,9 @@ typedef enum rdv_fabric_master {
 } rdv_fabric_master;
 
 typedef struct rdv_fabric_profile {
-    unsigned line_bytes;        /* data-cache line and modeled transfer beat, 8..64 */
+    unsigned line_bytes;        /* modeled transfer beat, 8..64 */
     unsigned shared_line_bytes; /* 0 off, else 8 or 16; same size as line_bytes here */
-    unsigned i_sets, d_sets;    /* 0 bypasses this cache; 1..128 power-of-two direct mapping */
+    unsigned i_sets, d_sets;    /* 0 bypasses this cache; 1..256 power-of-two direct mapping */
     unsigned banks;             /* power of two, 1..8 */
     unsigned bank_bit, row_bit; /* modeled mapping; NOT chip bit assignments */
     unsigned mclk_numerator, mclk_denominator; /* MClk/SClk ratio */
@@ -42,6 +42,7 @@ typedef struct rdv_fabric_profile {
     unsigned burst_mclks;
     unsigned refresh_interval_mclks, refresh_duration_mclks;
     unsigned i_line_bytes;      /* 0 inherits line_bytes; otherwise power of two, 8..64 */
+    unsigned d_line_bytes;      /* private data-cache line; same constraints as i_line_bytes */
     unsigned i_refill_mclks;    /* instruction-side completion delay after a cached line read */
     unsigned i_bypass_mclks;    /* completion delay for each ICacheOff fetch */
     unsigned d_read_miss_mclks; /* RISC demand-read completion delay after a data fill */
@@ -91,6 +92,7 @@ typedef struct rdv_fabric {
     uint32_t line_mask;
     unsigned i_line_shift;
     uint32_t i_line_mask;
+    unsigned d_line_shift;
     rdv_memory *attached;
     const struct rdv_risc *bound_risc; /* optional; honors Flag.ICacheOff */
     bool icache_enabled;               /* manual control when no RISC is bound */

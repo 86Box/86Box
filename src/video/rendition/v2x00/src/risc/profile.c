@@ -50,23 +50,24 @@
     X(pixel.modulate, "modulate-arithmetic", 0, 1, RVUX_ROUNDED_Q8, "V1000 RELDIAG5 reconstruction; PLANET2 residuals") \
     X(pixel.perspective_overflow, "perspective-overflow", RVUX_PERSPECTIVE_SATURATE, RVUX_PERSPECTIVE_KEEP_WIDE, RVUX_PERSPECTIVE_KEEP_WIDE, "V1000 RELDIAG5 PTST18A clamps or wraps the wide coordinate per axis") \
     X(pixel.perspective_zero_uses_uv, "perspective-zero-uses-uv", 0, 0, 1, "Caco uses unprojected UV at zero Q; silicon behavior unresolved") \
-    X(fabric_enabled, "fabric.enabled", 1, 0, 1, "V2200 board fabric / V1000 EDO model pending integration") \
+    X(fabric_enabled, "fabric.enabled", 1, 0, 1, "V2200 board fabric / V1000 timing is experimental") \
     X(local_addressing, "local-addressing", 0, 2, RVUX_LOCAL_WRAP, "V2200 board policy / V1000 VRAM address mask and RELDIAG5 scissor") \
     X(fabric.line_bytes, "fabric.line-bytes", 16, 16, 64, "modeled DRAM transfer beat") \
     X(fabric.shared_line_bytes, "fabric.shared-line-bytes", 16, 0, 16, "V2200 Rev B section 2.4") \
-    X(fabric.i_line_bytes, "fabric.i-line-bytes", 32, 0, 64, "V2200 RUN0018; V1000 geometry unmeasured") \
-    X(fabric.i_sets, "fabric.i-sets", 64, 0, RDV_FABRIC_MAX_SETS, "V2200 2 KiB capacity; mapping assumption") \
-    X(fabric.d_sets, "fabric.d-sets", 64, 0, RDV_FABRIC_MAX_SETS, "fallback data cache; V2200 normally uses shared line") \
+    X(fabric.i_line_bytes, "fabric.i-line-bytes", RDV_ICACHE_LINE_BYTES, RDV_ICACHE_LINE_BYTES, 64, "Rendition CTRL3221 V1KREGS.H / V2KREGS.H") \
+    X(fabric.i_sets, "fabric.i-sets", RDV_ICACHE_BYTES / RDV_ICACHE_LINE_BYTES, RDV_ICACHE_BYTES / RDV_ICACHE_LINE_BYTES, RDV_FABRIC_MAX_SETS, "2 KiB per CTRL3221; direct mapping is an emulator assumption") \
+    X(fabric.d_line_bytes, "fabric.d-line-bytes", 0, 8, 64, "private data line per V1000 W95S0920 MYVPCI.H; 0 inherits transfer beat") \
+    X(fabric.d_sets, "fabric.d-sets", 0, 256, RDV_FABRIC_MAX_SETS, "V2200 shared buffer / V1000 2 KiB in W95S0920; modeled direct mapping") \
     X(fabric.banks, "fabric.banks", 4, 1, RDV_FABRIC_MAX_BANKS, "model geometry; V1000 values for experiments only") \
     X(fabric.bank_bit, "fabric.bank-bit", 4, 0, 28, "model address mapping") \
-    X(fabric.row_bit, "fabric.row-bit", 11, 11, 31, "V2200 RUN0020 / V1000 current EDO row model") \
+    X(fabric.row_bit, "fabric.row-bit", 11, 12, 31, "V2200 RUN0020 / V1000 minimal DMA model") \
     X(fabric.mclk_numerator, "fabric.mclk-numerator", 4, 1, UINT32_MAX, "initial memory-to-core clock ratio") \
     X(fabric.mclk_denominator, "fabric.mclk-denominator", 3, 1, UINT32_MAX, "initial memory-to-core clock ratio") \
-    X(fabric.hit_cycles, "fabric.hit-cycles", 1, 1, 100000, "data-hit and external-access wait") \
-    X(fabric.row_hit_mclks, "fabric.row-hit-mclks", 2, 2, 100000, "DRAM scheduler timing") \
-    X(fabric.row_miss_mclks, "fabric.row-miss-mclks", 5, 5, 100000, "DRAM scheduler timing") \
-    X(fabric.precharge_mclks, "fabric.precharge-mclks", 3, 3, 100000, "DRAM scheduler timing") \
-    X(fabric.burst_mclks, "fabric.burst-mclks", 2, 2, 100000, "DRAM scheduler timing") \
+    X(fabric.hit_cycles, "fabric.hit-cycles", 1, 0, 100000, "data-hit and external-access wait") \
+    X(fabric.row_hit_mclks, "fabric.row-hit-mclks", 2, 1, 100000, "DRAM scheduler timing") \
+    X(fabric.row_miss_mclks, "fabric.row-miss-mclks", 5, 1, 100000, "DRAM scheduler timing") \
+    X(fabric.precharge_mclks, "fabric.precharge-mclks", 3, 0, 100000, "DRAM scheduler timing") \
+    X(fabric.burst_mclks, "fabric.burst-mclks", 2, 1, 100000, "DRAM scheduler timing") \
     X(fabric.refresh_interval_mclks, "fabric.refresh-interval-mclks", 1567, 0, UINT32_MAX, "V2200 board reset refresh field") \
     X(fabric.refresh_duration_mclks, "fabric.refresh-duration-mclks", 7, 0, 100000, "V2200 board timing estimate") \
     X(fabric.i_refill_mclks, "fabric.i-refill-mclks", 16, 0, 100000, "V2200 RUN0018 completion delay") \

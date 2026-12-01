@@ -89,7 +89,9 @@ rdv_result rdv_fabric_init(rdv_fabric *f, const rdv_fabric_profile *p) {
     if (!f || !p)
         return RDV_ERR_CONFIG;
     const unsigned i_bytes = p->i_line_bytes ? p->i_line_bytes : p->line_bytes;
+    const unsigned d_bytes = p->d_line_bytes ? p->d_line_bytes : p->line_bytes;
     if (!power2(i_bytes) || i_bytes < 8u || i_bytes > 64u ||
+        !power2(d_bytes) || d_bytes < 8u || d_bytes > 64u ||
         !power2(p->line_bytes) || p->line_bytes < 8 || p->line_bytes > 64 ||
         (p->shared_line_bytes && (p->shared_line_bytes != p->line_bytes ||
                                   (p->shared_line_bytes != 8 && p->shared_line_bytes != 16))) ||
@@ -113,6 +115,7 @@ rdv_result rdv_fabric_init(rdv_fabric *f, const rdv_fabric_profile *p) {
     f->line_mask = p->line_bytes - 1u;
     f->i_line_shift = line_shift(i_bytes);
     f->i_line_mask = i_bytes - 1u;
+    f->d_line_shift = line_shift(d_bytes);
     /* Spec §3.2: ICacheOff is set at reset. Without a bound CPU,
      * the caller must explicitly enable I-cache to model it. */
     f->icache_enabled = false;
@@ -173,7 +176,7 @@ static inline void invalidate_local(rdv_fabric *f, uint32_t address, unsigned by
         return;
     if (invalidate_instruction)
         invalidate_range(f->i_line, f->cfg.i_sets, f->i_line_shift, address, bytes);
-    invalidate_range(f->d_line, f->cfg.d_sets, f->line_shift, address, bytes);
+    invalidate_range(f->d_line, f->cfg.d_sets, f->d_line_shift, address, bytes);
     if (f->cfg.shared_line_bytes && f->shared_line.valid)
         invalidate_range(&f->shared_line, 1u, f->line_shift, address, bytes);
     f->stats.invalidations++;
@@ -217,9 +220,9 @@ rdv_result rdv_fabric_cached_read(void *user, uint32_t address, unsigned bytes, 
     }
     if (!sets)
         return RDV_OK;
-    const unsigned shift = instruction ? f->i_line_shift : f->line_shift;
-    const uint32_t mask = instruction ? f->i_line_mask : f->line_mask;
-    const unsigned line_bytes = mask + 1u;
+    const unsigned shift = instruction ? f->i_line_shift : rdv_fabric_data_shift(f);
+    const unsigned line_bytes = 1u << shift;
+    const uint32_t mask = line_bytes - 1u;
     tag = address >> shift;
     offset = address & mask;
     if (offset + bytes > line_bytes)
@@ -556,7 +559,8 @@ static rdv_result request_impl(rdv_fabric *f, rdv_fabric_master master, rdv_acce
     }
     if (!tags)
         f->stats.uncached_requests++;
-    shift = kind == RDV_ACCESS_INSTRUCTION && tags ? f->i_line_shift : f->line_shift;
+    shift = tags ? (kind == RDV_ACCESS_INSTRUCTION ? f->i_line_shift : rdv_fabric_data_shift(f))
+                 : f->line_shift;
     last = ((uint64_t)address + bytes - 1u) >> shift;
     for (line = (uint64_t)address >> shift; line <= last; ++line) {
         const uint64_t beat = line << shift;

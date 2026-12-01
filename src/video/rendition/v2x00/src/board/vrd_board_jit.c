@@ -95,7 +95,7 @@ static void bridge_spr_write(void *user, uint8_t index, uint32_t val) {
 static void board_jit_write_observer(void *user, uint32_t address, unsigned bytes) {
     rdv_board_bus *b = (rdv_board_bus *)user;
     vrd_board_jit_invalidate(b, address, bytes);
-    if (b->dynarec_force_interpreter || b->device.risc.custom_instruction_timing)
+    if (b->dynarec_force_interpreter || vrd_board_jit_uses_scheduler(b))
         rdv_fabric_local_written(&b->fabric, address, bytes);
 }
 
@@ -168,9 +168,7 @@ static void bridge_vram_timing(void *user, vrd_cpu *cpu, uint32_t address, unsig
 }
 
 static void board_jit_bind_native_timing(const rdv_board_bus *b, vrd_cpu *c) {
-    const bool timed = b->device.risc.profile.fabric_enabled &&
-                       b->fabric.cfg.native_cache_timing && b->fabric.cfg.line_bytes == 16u &&
-                       b->fabric.cfg.i_line_bytes == 32u;
+    const bool timed = vrd_board_jit_has_cache_timing(b) && !vrd_board_jit_uses_scheduler(b);
     c->vram_timing = timed ? bridge_vram_timing : NULL;
     c->warm_instruction = timed ? bridge_warm_instruction : NULL;
     c->timed_prefetch = timed ? bridge_timed_prefetch : NULL;
@@ -1034,8 +1032,7 @@ void vrd_board_jit_bind_observers(rdv_board_bus *b) {
     }
     b->device.mem.write_observer_user = b;
     b->device.mem.write_observer      = board_jit_write_observer;
-    board_jit_set_timed_memory(b, b->dynarec_force_interpreter ||
-                                  b->device.risc.custom_instruction_timing);
+    board_jit_set_timed_memory(b, b->dynarec_force_interpreter || vrd_board_jit_uses_scheduler(b));
 }
 
 bool rdv_board_jit_get_profile(const rdv_board_bus *b, rdv_board_jit_profile *out) {
@@ -1077,8 +1074,7 @@ void rdv_board_jit_configure(rdv_board_bus *b, bool force_interpreter, bool chai
         j->cpu.last_exit_tag = 0u;
         b->dynarec_force_interpreter = force_interpreter;
         if (j->hardware_mode)
-            board_jit_set_timed_memory(b, force_interpreter ||
-                                          b->device.risc.custom_instruction_timing);
+            board_jit_set_timed_memory(b, force_interpreter || vrd_board_jit_uses_scheduler(b));
         j->jit.enable_chaining = chaining;
         j->jit.enable_self_loops = self_loops;
         j->jit.enable_ir_optimization = optimize_ir;
@@ -1095,7 +1091,7 @@ static void board_jit_update_profile(rdv_board_bus *b, vrd_board_jit *j) {
     j->cpu.pending_load = 0u;
     board_jit_bind_native_timing(b, &j->cpu);
     if (j->hardware_mode)
-        board_jit_set_timed_memory(b, b->dynarec_force_interpreter || r->custom_instruction_timing);
+        board_jit_set_timed_memory(b, b->dynarec_force_interpreter || vrd_board_jit_uses_scheduler(b));
     j->profile_revision = r->profile_revision;
 }
 

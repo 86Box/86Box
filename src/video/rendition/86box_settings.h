@@ -21,9 +21,9 @@
 #define RDV86_ADVANCED_CONFIG \
     {.name = "", .type = CONFIG_ADVANCED},
 
-#define RDV86_UNALIGNED_DMA_CONFIG(enabled) \
+#define RDV86_UNALIGNED_DMA_CONFIG \
     {.name = "compat_unaligned_dma", .description = "Allow unaligned DMA data addresses", \
-     .type = CONFIG_BINARY, .default_int = (enabled)},
+     .type = CONFIG_BINARY, .default_int = 1},
 
 #define RDV86_ZERO_DMA_TERMINATOR_CONFIG \
     {.name = "compat_zero_dma_terminator", .description = "Accept legacy zero DMA list terminator", \
@@ -35,10 +35,10 @@
     {.name = "compat_unaligned_io", .description = "Allow unaligned native control register access", \
      .type = CONFIG_BINARY, .default_int = 1},
 
-#define RDV86_MULTIPASS_Z_CONFIG(enabled) \
+#define RDV86_MULTIPASS_Z_CONFIG \
     {.name = "experimental_multipass_z_tolerance", \
      .description = "Allow one depth step in read-only multiplicative passes", \
-     .type = CONFIG_BINARY, .default_int = (enabled)},
+     .type = CONFIG_BINARY, .default_int = 1},
 
 static inline void
 rdv86_apply_shared_settings(rdv_board_bus *board)

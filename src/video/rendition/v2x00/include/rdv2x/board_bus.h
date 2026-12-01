@@ -100,6 +100,9 @@ void rdv_board_jit_disable(rdv_board_bus *b);
 rdv_result rdv_board_bus_init(rdv_board_bus *b, rdv_chip chip, uint8_t *vram, size_t bytes,
                               const uint8_t *risc_rom, size_t rom_bytes,
                               const rdv_fabric_profile *profile);
+rdv_result rdv_board_bus_init_profile(rdv_board_bus *b, rdv_chip chip, uint8_t *vram, size_t bytes,
+                                      const uint8_t *risc_rom, size_t rom_bytes,
+                                      const rvux_profile *profile);
 void rdv_board_bus_destroy(rdv_board_bus *b);
 /* Board-owned clock providers pass effective frequencies and bus geometry.
  * The scheduler does not depend on the encoding or location of the PLL. */

@@ -974,13 +974,11 @@ verite_reset(void *priv)
 static void *
 verite_init(const device_t *info)
 {
-    /* No V1000 EDO or cache timing has been calibrated. The DMA scheduler
-       still needs a minimal fabric clock to arbitrate host requests. */
-    static const rdv_fabric_profile fabric = {
-        .line_bytes = 16, .banks = 1, .row_bit = 12,
-        .mclk_numerator = 1, .mclk_denominator = 1,
-        .row_hit_mclks = 1, .row_miss_mclks = 1, .burst_mclks = 1
-    };
+    rvux_profile profile;
+    if (!rvux_profile_load(&profile, "v1000"))
+        return NULL;
+    profile.fabric_enabled = device_get_config_int("experimental_native_cache_timing") != 0;
+    profile.fabric.native_cache_timing = profile.fabric_enabled;
     const unsigned memory_mb = device_get_config_int("memory") == 2 ? 2u : 4u;
     const unsigned vram_size = memory_mb << 20;
     verite_t *v = calloc(1, sizeof(*v));
@@ -995,8 +993,8 @@ verite_init(const device_t *info)
                   verite_vga_in, verite_vga_out, NULL, NULL))
         goto fail_rom;
     v->vga.svga.chain2_page_select = 1;
-    if (rdv_board_bus_init(&v->board, RDV_CHIP_V1000, v->vga.svga.vram, vram_size,
-                           NULL, 0, &fabric) != RDV_OK)
+    if (rdv_board_bus_init_profile(&v->board, RDV_CHIP_V1000, v->vga.svga.vram, vram_size,
+                                   NULL, 0, &profile) != RDV_OK)
         goto fail_svga;
     rdv86_apply_shared_settings(&v->board);
     rdv_board_jit_bind_hardware_mode(&v->board);
@@ -1005,6 +1003,9 @@ verite_init(const device_t *info)
         rdv86_apply_perspective_setting(&v->board) != RDV_OK)
         goto fail_board;
     pclog("V1000 RISC execution: %s\n", v->board.dynarec ? "dynamic recompiler" : "interpreter");
+    if (profile.fabric_enabled)
+        pclog("V1000 experimental cache timing: %u-byte instruction and %u-byte data lines\n",
+              profile.fabric.i_line_bytes, profile.fabric.d_line_bytes);
     v->board.native_read_hook = verite_risc_read;
     v->board.native_changed = verite_risc_write;
     v->board.native_changed_user = v;
@@ -1079,12 +1080,14 @@ static const device_config_t verite_config[] = {
       .selection = { { .description = "2 MB", .value = 2 }, { .description = "4 MB", .value = 4 },
                      { .description = "" } } },
     RDV86_DYNAREC_CONFIG
+    { .name = "experimental_native_cache_timing", .description = "Model experimental RISC cache timing",
+      .type = CONFIG_BINARY | CONFIG_WARN_PERFORMANCE, .default_int = 0 },
     RDV86_RENDERING_CONFIG
     RDV86_ADVANCED_CONFIG
-    RDV86_UNALIGNED_DMA_CONFIG(0)
+    RDV86_UNALIGNED_DMA_CONFIG
     RDV86_ZERO_DMA_TERMINATOR_CONFIG
     RDV86_RISC_COMPATIBILITY_CONFIG
-    RDV86_MULTIPASS_Z_CONFIG(0)
+    RDV86_MULTIPASS_Z_CONFIG
     { .name = "", .description = "", .type = CONFIG_END }
 };
 

@@ -17,8 +17,8 @@ enum {
 static rdv_fabric_profile reference_profile(bool noncoherent) {
     return (rdv_fabric_profile){
         .line_bytes = 16, .shared_line_bytes = 16,
-        .i_line_bytes = RDV_V2K_ICACHE_LINE_BYTES,
-        .i_sets = RDV_V2K_ICACHE_BYTES / RDV_V2K_ICACHE_LINE_BYTES,
+        .i_line_bytes = RDV_ICACHE_LINE_BYTES,
+        .i_sets = RDV_ICACHE_BYTES / RDV_ICACHE_LINE_BYTES,
         .d_sets = 64, .banks = 4, .bank_bit = 4, .row_bit = 12,
         .mclk_numerator = 1, .mclk_denominator = 1, .hit_cycles = 1,
         .row_hit_mclks = 2, .row_miss_mclks = 4, .precharge_mclks = 2, .burst_mclks = 2,
@@ -119,7 +119,7 @@ static void force_flush(rdv_board_bus *b) {
     assert(b->device.risc.flag & ICACHE_OFF);
     for (unsigned n = 0; n < 3; ++n)
         force_step(b, 0);
-    for (unsigned off = 0; off < 2 * RDV_V2K_ICACHE_BYTES; off += RDV_V2K_ICACHE_LINE_BYTES)
+    for (unsigned off = 0; off < 2 * RDV_ICACHE_BYTES; off += RDV_ICACHE_LINE_BYTES)
         force_step(b, 0x6c000000u | (off >> 2));
     force_step(b, rrr(0x12, FLAG, FLAG, RA));
     force_step(b, 0);

@@ -1984,41 +1984,6 @@ static void rdv86_pci_write(int function, int address, int len, uint8_t value, v
         recalc_maps(d);
     }
 }
-static rdv_fabric_profile profile(void) {
-    rdv_fabric_profile p = {0};
-    /* E1 illustrative latency values, NOT chip measurements. */
-    p.line_bytes = 16u;
-    p.shared_line_bytes = 16u;
-    /* RDV-EVID-211: 64 modeled sets x 32 bytes; the data path stays at 16 bytes. */
-    p.i_line_bytes = RDV_V2K_ICACHE_LINE_BYTES;
-    p.i_sets = RDV_V2K_ICACHE_BYTES / RDV_V2K_ICACHE_LINE_BYTES;
-    /* RDV-EVID-225: effective RUN0018 completion costs at MClk/SClk=1.
-     * The modeled DRAM component is eight MClks for a line and four for
-     * a bypass read. Clock scaling follows the memory timing profile. */
-    p.i_refill_mclks = 16u;
-    p.i_bypass_mclks = 20u;
-    /* RDV-EVID-226: RUN0017 data-line miss penalty at the 1:1 clock ratio. */
-    p.d_read_miss_mclks = 14u;
-    /* RDV-EVID-228: additional completion delay under sustained ICacheOff. */
-    p.d_read_bypass_mclks = 10u;
-    p.d_sets = 64u;
-    p.banks = 4u;
-    p.bank_bit = 4u;
-    p.row_bit = 11u; /* RDV-EVID-229: observed row-boundary step at 2 KiB. */
-    /* Table 5.15b first row: an inferred reset profile, not observed straps. */
-    p.mclk_numerator = 4u;
-    p.mclk_denominator = 3u;
-    p.hit_cycles = 1u;
-    p.row_hit_mclks = 2u;
-    p.row_miss_mclks = 5u;
-    p.precharge_mclks = 3u;
-    p.burst_mclks = 2u;
-    p.pixel_burst_bytes = 64u;
-    p.sgram_block_fill = true;
-    p.refresh_interval_mclks = RDV86_REFRESH_FIELD * 32u + 31u;
-    p.refresh_duration_mclks = 7u; /* Nominal 70 ns at 100 MHz, F2 board estimate. */
-    return p;
-}
 static void rdv86_log_compatibility_overrides(const device_t *info) {
     bool advanced = false;
     bool announced = false;
@@ -2051,7 +2016,10 @@ static void *rdv86_init(const device_t *info) {
     const rdv86_board_model *model = &rdv86_models[model_id];
     const char *path = model->bios_path;
     rdv86 *d;
-    rdv_fabric_profile cfg = profile();
+    rvux_profile profile;
+    if (!rvux_profile_load(&profile, "v2200"))
+        return NULL;
+    rdv_fabric_profile cfg = profile.fabric;
     if (!device_get_config_int("experimental_vram_timing")) {
         cfg.pixel_burst_bytes = 0u;
         cfg.refresh_interval_mclks = 0u;
@@ -2402,14 +2370,14 @@ static void rdv86_force_redraw(void *opaque) {
 
 #define RDV86_COMPATIBILITY_CONFIG \
     RDV86_ADVANCED_CONFIG \
-    RDV86_UNALIGNED_DMA_CONFIG(1) \
+    RDV86_UNALIGNED_DMA_CONFIG \
     {.name = "compat_dma_reset", .description = "Keep DMA enabled across card soft reset", \
      .type = CONFIG_BINARY, .default_int = 1}, \
     RDV86_ZERO_DMA_TERMINATOR_CONFIG \
     RDV86_RISC_COMPATIBILITY_CONFIG \
     {.name = "compat_packed_palette_read", .description = "Allow packed RGB palette reads", \
      .type = CONFIG_BINARY, .default_int = 1}, \
-    RDV86_MULTIPASS_Z_CONFIG(1)
+    RDV86_MULTIPASS_Z_CONFIG
 
 static const device_config_t rdv86_v2200_config[] = {
     RDV86_GRAPHICS_CONFIG

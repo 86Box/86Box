@@ -18,4 +18,18 @@ unsigned vrd_board_jit_min_fallback_insns(const rdv_board_bus *b, uint32_t pc);
 bool vrd_board_jit_run(rdv_board_bus *b, unsigned budget, unsigned *ran_out,
                        vrd_exit_reason *reason_out);
 
+static inline bool vrd_board_jit_has_cache_timing(const rdv_board_bus *b) {
+    return b->device.risc.profile.fabric_enabled && b->fabric.cfg.native_cache_timing;
+}
+
+static inline bool vrd_board_jit_uses_scheduler(const rdv_board_bus *b) {
+    const unsigned data_shift = b->fabric.cfg.shared_line_bytes ? b->fabric.line_shift
+                                                               : b->fabric.d_line_shift;
+    /* Block fetch and load coalescing specialize for 32-byte instruction lines
+     * and 16-byte data lines. Schedule native X1 operations for other geometries. */
+    return b->device.risc.custom_instruction_timing ||
+           (vrd_board_jit_has_cache_timing(b) &&
+            (b->fabric.i_line_shift != 5u || data_shift != 4u));
+}
+
 #endif

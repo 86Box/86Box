@@ -13,6 +13,10 @@ void rdv_fabric_sync_icache(rdv_fabric *f, bool enabled);
 rdv_result rdv_fabric_cached_read(void *user, uint32_t address, unsigned bytes, bool instruction,
                                   uint32_t *out, bool *handled);
 
+static inline unsigned rdv_fabric_data_shift(const rdv_fabric *f) {
+    return f->cfg.shared_line_bytes ? f->line_shift : f->d_line_shift;
+}
+
 static inline uint32_t rdv_fabric_bswap32(const uint8_t *p) {
 #if defined(__GNUC__) || defined(__clang__)
     uint32_t w;
@@ -98,7 +102,7 @@ static inline bool rdv_fabric_dcache_timing_fast(rdv_fabric *f, uint32_t address
         ((f->memdiag & (1u << 3u)) || ((f->memctl & (1u << 14u)) && !f->video_blank)))
         return false;
     {
-        const uint32_t line = address >> f->line_shift;
+        const uint32_t line = address >> rdv_fabric_data_shift(f);
         const bool shared = f->cfg.shared_line_bytes != 0u;
         rdv_fabric_line *entry = shared ? &f->shared_line : &f->d_line[line & (f->cfg.d_sets - 1u)];
         if (!entry->valid || entry->tag != line)
@@ -127,13 +131,15 @@ static inline bool rdv_fabric_dcache_read_fast(rdv_fabric *f, uint32_t address, 
         (address & (bytes - 1u)) != 0u || address > 0x00fffffcu || !f->bound_risc)
         return false;
     {
-        const uint32_t line = address >> f->line_shift;
-        const uint32_t offset = address & f->line_mask;
+        const unsigned shift = rdv_fabric_data_shift(f);
+        const unsigned line_bytes = 1u << shift;
+        const uint32_t line = address >> shift;
+        const uint32_t offset = address & (line_bytes - 1u);
         const rdv_fabric_line *entry = f->cfg.shared_line_bytes
                                            ? &f->shared_line
                                            : &f->d_line[line & (f->cfg.d_sets - 1u)];
         if (!entry->valid || entry->tag != line || !entry->payload_valid ||
-            entry->ready_sclk > f->bound_risc->cycles || offset + bytes > f->cfg.line_bytes)
+            entry->ready_sclk > f->bound_risc->cycles || offset + bytes > line_bytes)
             return false;
         if (bytes == 4u)
             *out = rdv_fabric_bswap32(entry->payload + offset);
