@@ -69,7 +69,7 @@ add_library(snd OBJECT
     snd_pas16.c
     snd_jazz16.c
     snd_smwave.c
-    mcs51/mcs51.cpp
+    mcs51/mcs51.c
     snd_saaym.c
     snd_sn76489.c
     snd_sscape.c
@@ -110,11 +110,6 @@ set_source_files_properties(
     PROPERTIES COMPILE_OPTIONS "$<IF:$<C_COMPILER_ID:MSVC>,/w,-w>"
 )
 
-# Vendored MAME MCS-51 (8031) core (Logitech SoundMan Wave on-board processor)
-set_source_files_properties(
-    mcs51/mcs51.cpp
-    PROPERTIES COMPILE_OPTIONS "$<IF:$<CXX_COMPILER_ID:MSVC>,/w,-w>"
-)
 
 # Sound backends: every backend that is available on the platform is built,
 # and the one to use is selected in the Preferences dialog.
