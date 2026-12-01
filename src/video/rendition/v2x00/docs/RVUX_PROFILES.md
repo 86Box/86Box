@@ -34,18 +34,24 @@ profile. Reset clears in-flight state and preserves the installed profile.
 | Cache and DRAM | Local address wrapping policy, independent I/D set counts and line sizes, shared data-line size, write snooping, DRAM bank/row mapping, refresh, burst timing and clock ratio. Zero sets bypass the corresponding cache. |
 | Clocks | `rdv_board_bus_set_clocks` accepts effective clocks and bus widths from a board provider. PLL register encoding and pixel scanout remain board responsibilities. |
 
-Custom profiles use the cycle-by-cycle interpreter and the scalar renderer.
-The stock V2K configuration still uses its existing optimized interpreter
-loop, native dynarec and span paths. Profile-aware native lowering and a
-matched in-guest performance check are separate work.
+The board dynarec specializes blocks for the installed profile. It uses
+the configured issue width, opcode legality, scalar ALU launch clocks,
+SEED and SORT arithmetic, FIFO limits, and repeated draw writeback.
+Installing a profile invalidates blocks and their native links before
+execution resumes.
+
+The cycle-by-cycle scheduler handles configurations with additional
+pipeline stage clocks or writeback-only forwarding. Individual instructions
+also return to it when they use explicit result latency, shared resource
+reservations, nested delay slots or custom pixel startup and beat timing.
+The native graphics bridge executes commands through the shared renderer.
 
 The V1000 preset describes the behaviors observed in RELDIAG5 and in the
 current V1000 implementation. It disables fabric timing in the trace runner
 by default pending V1000 hardware measurements. Its cache geometry,
 instruction and pixel latencies, DRAM/EDO arbitration and pipeline topology
-still need physical evidence. The preset does not register a V1000 PCI
-device. A board adapter still needs to connect Caco's native register map,
-serial display PLL, guest FIFO/interrupt/DMA handoff, and ROM handling.
+still need physical evidence. The V1000 PCI adapter supplies the native
+register map, serial display PLL, and guest FIFO, interrupt and DMA interfaces.
 
 ## Direct replay checkpoint
 

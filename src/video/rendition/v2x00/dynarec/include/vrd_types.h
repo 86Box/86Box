@@ -8,6 +8,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include "rvux/profile.h"
 
 #define VRD_LOCAL_MAX       0x01000000u /* 16 MiB local VRAM space */
 #define VRD_ROM_BASE        0xfffe0000u /* 128 KiB RISC EPROM */
@@ -16,6 +17,7 @@
 #define VRD_MMIO_BASE       0xffe00000u
 #define VRD_MMIO_END        0xffe00ffcu
 #define VRD_SEED_ROM_WORDS  8192u
+#define VRD_FIFO_CAPACITY   32u
 #define VRD_SMC_PAGE_SHIFT  8u          /* 256-byte pages = 64 instructions/page */
 #define VRD_SMC_PAGE_BYTES  (1u << VRD_SMC_PAGE_SHIFT)
 #define VRD_SMC_NUM_PAGES   (VRD_LOCAL_MAX >> VRD_SMC_PAGE_SHIFT) /* 65536 pages */
@@ -130,10 +132,10 @@ typedef struct vrd_cpu {
     /* Helper trampoline addresses (native pointers on x64, stub addresses on Unicorn ARM64) */
     uint64_t helpers[VRD_HELPER_COUNT];
 
-    /* FIFOs (32-word input, 8-word output, V2200 thresholds) */
-    uint32_t in_fifo[32];
+    /* Physical rings can hold the largest supported profile. */
+    uint32_t in_fifo[VRD_FIFO_CAPACITY];
     uint32_t in_head, in_size, in_limit;
-    uint32_t out_fifo[8];
+    uint32_t out_fifo[VRD_FIFO_CAPACITY];
     uint32_t out_head, out_size, out_limit;
 
     /* Triangle Engine private shadow of a0..a31, q0..q15 */
@@ -163,10 +165,19 @@ typedef struct vrd_cpu {
     bool wrap_local;
     bool strict_mode;
     bool prefetch_requires_interpreter;
+    bool strict_memory_bounds;
+    const rvux_profile *profile;
+    uint32_t mmio_alias_base;
     uint32_t last_prefetch_address;
     uint64_t prefetch_requests;
     uint32_t timer_fetch_tail[VRD_MAX_BLOCK_INSNS]; /* fetch wait after each issue slot */
 } vrd_cpu;
+
+static inline uint32_t vrd_output_limit(const vrd_cpu *c, bool flag_read) {
+    const unsigned limit = c->profile ? (flag_read ? c->profile->risc.output_flag_limit :
+                                                     c->profile->risc.output_decode_limit) : 6u;
+    return (c->flag & (1u << 30u)) || !limit || limit > c->out_limit ? c->out_limit : limit;
+}
 
 void     vrd_cpu_init(vrd_cpu *c, uint8_t *vram, uint32_t vram_bytes, const uint8_t *rom);
 void     vrd_cpu_reset(vrd_cpu *c, uint32_t start_pc);

@@ -19,10 +19,10 @@ last line or character clock of each phase. The earlier capture of a solid
 pink frame came from the suite waiting for that zero before the VGA tests.
 
 The fresh guest log `LOG/EMU` records all 2,790 `TRALU` words matching,
-successful DMA tests and 66 comparison errors across `perdstat` (25),
-the CRTC register tests (18), `vgareg1` (19) and `t0702` (4). The
-archive's `LOG/1` is a hardware reference. Direct replay matches all
-321,900 reference words across the 114 fixtures.
+successful DMA tests and zero comparison errors with either the interpreter
+or the dynarec. The archive's `LOG/1` contains the hardware reference.
+Both execution paths match all 321,900 reference words across the 114
+direct replay fixtures.
 
 The Doom-named Mode X fixture `VGA/DOOM.VGA` contains a 320×200
 diagnostic color chart. An isolated VGA replay matches all 64,000
@@ -30,8 +30,9 @@ framebuffer bytes. The full suite's 640×400 capture also matches the
 decoded chart pixel for pixel.
 
 The adapter schedules DMA with the shared board fabric. V1000 EDO and
-cache timing remain uncalibrated. The V1000 profile uses the interpreter
-and scalar renderer.
+cache timing remain uncalibrated. The V1000 profile uses the shared
+dynarec and software pixel renderer. Nested transfers in delay slots
+execute in the cycle-by-cycle scheduler.
 
 On Windows 95 OSR2, the inbox driver (4.03.00.2030) reaches a 640×480,
 16-bit desktop with 4 MiB of VRAM. DirectX 6.1 DxDiag displayed the

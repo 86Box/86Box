@@ -78,7 +78,7 @@ bool vrd_cpu_fifo_pop_out(vrd_cpu *c, uint32_t *word) {
     if (!c->out_size)
         return false;
     *word = c->out_fifo[c->out_head];
-    c->out_head = (c->out_head + 1u) & 7u;
+    c->out_head = (c->out_head + 1u) & (VRD_FIFO_CAPACITY - 1u);
     c->out_size--;
     return true;
 }
@@ -99,7 +99,7 @@ uint32_t vrd_helper_read_special(vrd_cpu *c, uint32_t reg) {
             v |= (1u << 31u);
         else
             v &= ~(1u << 31u);
-        if (c->out_size < ((c->flag & (1u << 30u)) ? 8u : 6u))
+        if (c->out_size < vrd_output_limit(c, true))
             v |= (1u << 2u);
         else
             v &= ~(1u << 2u);
@@ -172,6 +172,8 @@ uint32_t vrd_helper_timed_prefetch(vrd_cpu *c, uint32_t address, uint32_t pc, ui
 }
 
 uint32_t vrd_helper_read_mem_slow(vrd_cpu *c, uint32_t addr, uint32_t width) {
+    if (c->mmio_alias_base && addr - c->mmio_alias_base <= VRD_MMIO_END - VRD_MMIO_BASE)
+        addr = VRD_MMIO_BASE + (addr - c->mmio_alias_base);
     if (addr >= VRD_MMIO_BASE && addr <= VRD_MMIO_END) {
         if (c->mmio_read)
             return c->mmio_read(c->mmio_user, addr, width);
@@ -204,6 +206,8 @@ uint32_t vrd_helper_read_mem_slow(vrd_cpu *c, uint32_t addr, uint32_t width) {
 }
 
 void vrd_helper_write_mem_slow(vrd_cpu *c, uint32_t addr, uint32_t width, uint32_t val) {
+    if (c->mmio_alias_base && addr - c->mmio_alias_base <= VRD_MMIO_END - VRD_MMIO_BASE)
+        addr = VRD_MMIO_BASE + (addr - c->mmio_alias_base);
     if (addr >= VRD_MMIO_BASE && addr <= VRD_MMIO_END) {
         if (c->mmio_write)
             c->mmio_write(c->mmio_user, addr, width, val);
@@ -276,12 +280,14 @@ uint32_t vrd_helper_seedsr(vrd_cpu *c, uint32_t val, uint32_t shift_arg) {
         while (tmp) { ++width; tmp >>= 1u; }
 #endif
     }
-    uint32_t index = width ? ((val << (32u - width)) >> 19u) : VRD_SEED_ROM_WORDS / 2u;
+    uint32_t index = width ? ((val << (32u - width)) >> 19u) :
+                     c->profile ? c->profile->risc.zero_seed_index : VRD_SEED_ROM_WORDS / 2u;
     uint32_t raw   = (c->seed_rom && index < VRD_SEED_ROM_WORDS) ? c->seed_rom[index] : 0u;
     c->seed        = raw;
     c->seed_index  = index;
     c->scale       = width;
-    int64_t shift  = (int64_t)width - (int64_t)(int32_t)shift_arg;
+    const bool unsigned_shift = c->profile && c->profile->risc.seed_shift == RVUX_SEED_SHIFT_UNSIGNED;
+    int64_t shift  = (int64_t)width - (unsigned_shift ? (int64_t)shift_arg : (int64_t)(int32_t)shift_arg);
     if (shift >= 0)
         return shift < 32 ? (raw >> (unsigned)shift) : 0u;
     uint64_t lsh = (uint64_t)(-shift);
@@ -311,9 +317,10 @@ void vrd_helper_sort(vrd_cpu *c, uint32_t packed_regs, uint32_t s1v, uint32_t s2
                     (((uint32_t)(v[1].idx >> 4u) & 7u) << 4u) |
                     (((uint32_t)(v[2].idx >> 4u) & 7u) << 8u);
     c->seg = (c->seg & 0x7000u) | (segv & 0x0777u);
-    uint8_t cbits = (fixed_ceil_s32((uint32_t)v[2].val) - 1 < fixed_ceil_s32((uint32_t)v[0].val))
-                        ? 15u
-                        : 0u;
+    const bool short_span = c->profile && c->profile->risc.sort_comparison == RVUX_SORT_RAW_COORDINATES ?
+                            (int64_t)v[2].val - 1 < v[0].val :
+                            fixed_ceil_s32((uint32_t)v[2].val) - 1 < fixed_ceil_s32((uint32_t)v[0].val);
+    uint8_t cbits = short_span ? 15u : 0u;
     for (unsigned n = 0u; n < 4u; ++n) {
         unsigned bit = ((unsigned)cbits >> n) & 1u;
         c->clip = ((c->clip << 1u) & 0xfcu) | (bit << 2u);
@@ -366,9 +373,7 @@ uint32_t vrd_helper_fifo_check(vrd_cpu *c, uint32_t packed_need) {
         return 1u;
     }
     if (need_out) {
-        uint32_t thresh = (c->flag & (1u << 30u)) ? 8u : 6u;
-        if (c->out_limit < thresh)
-            thresh = c->out_limit;
+        const uint32_t thresh = vrd_output_limit(c, false);
         if (c->out_size + need_out > thresh) {
             c->exit_reason = VRD_EXIT_STALL_OUTPUT;
             return 1u;
@@ -395,14 +400,12 @@ uint32_t vrd_helper_fifo_pop(vrd_cpu *c, uint32_t mode) {
 }
 
 uint32_t vrd_helper_fifo_push(vrd_cpu *c, uint32_t val) {
-    uint32_t thresh = (c->flag & (1u << 30u)) ? 8u : 6u;
-    if (c->out_limit < thresh)
-        thresh = c->out_limit;
+    const uint32_t thresh = vrd_output_limit(c, false);
     if (c->out_size >= thresh) {
         c->exit_reason = VRD_EXIT_STALL_OUTPUT;
         return 1u;
     }
-    c->out_fifo[(c->out_head + c->out_size) & 7u] = val;
+    c->out_fifo[(c->out_head + c->out_size) & (VRD_FIFO_CAPACITY - 1u)] = val;
     c->out_size++;
     return 0u;
 }

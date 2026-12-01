@@ -158,6 +158,7 @@ void rdv_risc_write_gpr(rdv_risc *r, unsigned physical, uint32_t value) {
 void rdv_risc_reset_held(rdv_risc *r) {
     rdv_chip chip = r->chip;
     rvux_profile profile = r->profile;
+    uint64_t profile_revision = r->profile_revision;
     bool custom_profile = r->custom_profile;
     bool board_wrap_local = r->board_wrap_local;
     rdv_memory *mem = r->memory;
@@ -179,6 +180,7 @@ void rdv_risc_reset_held(rdv_risc *r) {
     memset(r, 0, sizeof(*r));
     r->chip = chip;
     r->profile = profile;
+    r->profile_revision = profile_revision;
     r->custom_profile = custom_profile;
     r->board_wrap_local = board_wrap_local;
     r->memory = mem;
@@ -234,6 +236,7 @@ rdv_result rdv_risc_set_profile(rdv_risc *r, const rvux_profile *profile) {
             r->board_wrap_local : profile->local_addressing == RVUX_LOCAL_WRAP;
     }
     r->profile = *profile;
+    r->profile_revision++;
     r->custom_profile = !rvux_profile_is_default(profile);
     rdv_fifo_init(&r->input, profile->risc.input_fifo_words);
     rdv_fifo_init(&r->output, profile->risc.output_fifo_words);

@@ -318,8 +318,7 @@ rdv_result rdv_board_bus_init(rdv_board_bus *b, rdv_chip chip, uint8_t *vram, si
     }
     wr32(b->native, 0xa0, b->memctl);
     rdv_dma_reset(&b->dma);
-    if (chip != RDV_CHIP_V1000)
-        (void)vrd_board_jit_init(b);
+    (void)vrd_board_jit_init(b);
     b->initialized = true;
     return RDV_OK;
 }
@@ -1491,6 +1490,20 @@ static rdv_result board_dma_pump_to_fifo(rdv_board_bus *b) {
     return RDV_OK;
 }
 
+static bool board_jit_can_schedule(const rdv_risc *r) {
+    if (!r->custom_profile)
+        return true;
+    const rvux_risc_config *cfg = &r->profile.risc;
+    if (cfg->forwarding != RVUX_FORWARD_PIPELINE ||
+        cfg->special_forwarding != RVUX_FORWARD_PIPELINE ||
+        rdv_risc_hazard_enabled(r, RVUX_HAZARD_REGISTER_TIMING))
+        return false;
+    for (unsigned stage = 0; stage < r->profile.risc.pipeline_depth; ++stage)
+        if (cfg->stage_extra_clocks[stage])
+            return false;
+    return true;
+}
+
 rdv_result rdv_board_run_clocks(rdv_board_bus *b, unsigned budget) {
     unsigned poll_reads = 0u;
     const bool live_hw = b && b->initialized && b->pixel_state.permissive_hardware;
@@ -1528,7 +1541,7 @@ rdv_result rdv_board_run_clocks(rdv_board_bus *b, unsigned budget) {
          * to the accurate 5-stage + software_graphics core. */
         rdv_risc *r = &b->device.risc;
         const bool jit_env_ok =
-            live_hw && b->dynarec && !b->dynarec_force_interpreter && !r->custom_profile &&
+            live_hw && b->dynarec && !b->dynarec_force_interpreter && board_jit_can_schedule(r) &&
             !b->dma.faulted &&
             !(b->native[0x48] & 7u) && !b->risc_held && !b->risc_step_active && !r->host_hold &&
             !r->strict_hazards &&

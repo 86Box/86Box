@@ -179,6 +179,51 @@ static void setup_board(rdv_board_bus *b, uint8_t *vram, size_t vram_bytes, bool
     setup_board_chip(b, RDV_CHIP_V2200, vram, vram_bytes, enable_jit);
 }
 
+static void test_native_custom_profile(void) {
+    uint8_t *vram = calloc(65536u, 1u);
+    rdv_board_bus *b = calloc(1u, sizeof(*b));
+    CHECK(vram && b);
+    setup_board_chip(b, RDV_CHIP_V1000, vram, 65536u, true);
+    if (b->dynarec) {
+        rvux_profile profile = b->device.risc.profile;
+        rdv_risc *r = &b->device.risc;
+        rdv_board_jit_profile stats;
+        const uint64_t expected_clocks[] = {3u, 5u, 2u};
+        wr_be32(vram, 0x1000u, enc_rrr(0x10u, 180u, 0u, 7u));
+        wr_be32(vram, 0x1004u, enc_rrr(0x15u, 181u, 0u, 7u));
+        wr_be32(vram, 0x1008u, enc_halt());
+        for (unsigned run = 0u; run < 3u; ++run) {
+            rdv_risc_reset_held(r);
+            b->clock = 0u;
+            profile.risc.opcode[0x10u].launch_clocks = run == 1u ? 2u : 0u;
+            profile.risc.opcode[0x15u].launch_clocks = profile.risc.opcode[0x10u].launch_clocks;
+            profile.risc.issue_width = run == 2u ? 2u : 1u;
+            CHECK(rdv_risc_set_profile(r, &profile) == RDV_OK);
+            r->strict_hazards = false;
+            rdv_risc_host_start(r, 0x1000u);
+            CHECK(rdv_board_run_clocks(b, 64u) == RDV_OK);
+            CHECK(r->halted && r->cycles == expected_clocks[run]);
+            CHECK(r->gpr[180] == 0xffu && r->gpr[181] == 0xffu);
+            CHECK(rdv_board_jit_get_profile(b, &stats));
+            CHECK(stats.native_retired == 3u * (run + 1u));
+        }
+
+        /* Disabling the second member of a formerly compiled pair must fault
+         * before it writes a register, even at the same guest address. */
+        rdv_risc_reset_held(r);
+        b->clock = 0u;
+        CHECK(rvux_profile_set(&profile, "opcode.15.legal", 0u));
+        CHECK(rdv_risc_set_profile(r, &profile) == RDV_OK);
+        r->strict_hazards = false;
+        rdv_risc_host_start(r, 0x1000u);
+        CHECK(rdv_board_run_clocks(b, 64u) == RDV_ERR_UNDEFINED);
+        CHECK(r->fault_pc == 0x1004u && r->gpr[180] == 0xffu && r->gpr[181] == 0u);
+    }
+    rdv_board_bus_destroy(b);
+    free(b);
+    free(vram);
+}
+
 static void compare_boards(const char *name, const rdv_board_bus *ref, const rdv_board_bus *jit,
                            const uint8_t *vram_ref, const uint8_t *vram_jit, size_t vram_sz) {
     CHECK(ref->device.risc.halted == jit->device.risc.halted);
@@ -3119,6 +3164,7 @@ int main(void) {
 #endif
     test_opcode_differential();
     test_special_register_reads_and_links();
+    test_native_custom_profile();
     test_fifo_spr_loop();
     test_native_fifo_partial_input();
     test_native_fifo_mixed_peek_pop();

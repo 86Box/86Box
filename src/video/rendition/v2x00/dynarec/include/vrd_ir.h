@@ -138,6 +138,8 @@ typedef struct vrd_ir_block {
     bool          smc_sensitive;  /* true if page is marked hot-SMC */
     bool          timed_loads;
     bool          has_timer;
+    uint16_t      zero_seed_index;
+    bool          unsigned_seed_shift;
 
     vrd_ir_node   ops[VRD_MAX_IR_OPS];
     uint32_t      op_count;
@@ -156,6 +158,9 @@ typedef struct vrd_ir_block {
 
 typedef struct vrd_lowering_mode {
     uint32_t seg, drawctl;
+    const rvux_profile *profile;
+    bool has_seed;
+    bool strict_memory_bounds;
     bool has_spr, has_graphics, allow_tri_z_clear;
     bool prefetch_requires_interpreter;
     bool timed_prefetch;

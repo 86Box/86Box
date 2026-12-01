@@ -322,7 +322,8 @@ static void emit_f2i(x64_buf *b, int dst, int bits, int scale_reg, uint32_t scal
 
 /* Normalize the input exactly as the seed ROM lookup does. Scale and the
  * unshifted seed remain visible even when the requested shift yields zero. */
-static void emit_seedsr(x64_buf *b, int dst, int value, int shift_reg, uint32_t shift) {
+static void emit_seedsr(x64_buf *b, int dst, int value, int shift_reg, uint32_t shift,
+                        const vrd_ir_block *ir) {
     x64_bsr32(b, X64_RDX, value);
     const size_t zero_input = x64_jcc_rel32(b, X64_CC_E, 0);
     x64_add_ri32(b, X64_RDX, 1u); /* width */
@@ -334,7 +335,7 @@ static void emit_seedsr(x64_buf *b, int dst, int value, int shift_reg, uint32_t 
     const size_t normalized = x64_jmp_rel32(b, 0);
     x64_patch_rel32(b, zero_input, b->pos);
     x64_mov_ri32(b, X64_RDX, 0u);
-    x64_mov_ri32(b, X64_RAX, VRD_SEED_ROM_WORDS / 2u);
+    x64_mov_ri32(b, X64_RAX, ir->zero_seed_index);
     x64_patch_rel32(b, normalized, b->pos);
 
     x64_store32(b, X64_RBP, off_cpu(offsetof(vrd_cpu, scale)), X64_RDX);
@@ -352,7 +353,12 @@ static void emit_seedsr(x64_buf *b, int dst, int value, int shift_reg, uint32_t 
 
     x64_mov_rr32(b, X64_RCX, X64_RDX);
     size_t overflow = 0;
+    size_t unsigned_overflow = 0;
     if (shift_reg >= 0) {
+        if (ir->unsigned_seed_shift) {
+            x64_cmp_ri32(b, shift_reg, 63u);
+            unsigned_overflow = x64_jcc_rel32(b, X64_CC_A, 0);
+        }
         x64_sub_rr32(b, X64_RCX, shift_reg);
         overflow = x64_jcc_rel32(b, X64_CC_O, 0);
     } else {
@@ -374,6 +380,8 @@ static void emit_seedsr(x64_buf *b, int dst, int value, int shift_reg, uint32_t 
 
     if (shift_reg >= 0)
         x64_patch_rel32(b, overflow, b->pos);
+    if (unsigned_overflow)
+        x64_patch_rel32(b, unsigned_overflow, b->pos);
     x64_patch_rel32(b, too_far_right, b->pos);
     x64_patch_rel32(b, too_far_left, b->pos);
     x64_mov_ri32(b, X64_RAX, 0u);
@@ -1033,7 +1041,7 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
             const int value = x64_ra_read(&ra, &b, n->src1, n->src2);
             const int shift = immediate ? -1 : x64_ra_read(&ra, &b, n->src2, n->src1);
             const int dst = x64_ra_write(&ra, &b, n->dst, n->src1, n->src2);
-            emit_seedsr(&b, dst, value, shift, n->imm);
+            emit_seedsr(&b, dst, value, shift, n->imm, ir);
             break;
         }
         case VRD_IR_SORT: {

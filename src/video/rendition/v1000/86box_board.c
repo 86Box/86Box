@@ -995,6 +995,7 @@ verite_init(const device_t *info)
     if (rdv_board_bus_init(&v->board, RDV_CHIP_V1000, v->vga.svga.vram, VRAM_SIZE,
                            NULL, 0, &fabric) != RDV_OK)
         goto fail_svga;
+    rdv_board_jit_bind_hardware_mode(&v->board);
     if (rdv_risc_bind_v2200_seed_rom(&v->board.device.risc, v->seeds, RDV_SEED_ROM_WORDS) != RDV_OK ||
         rdv_software_graphics_set_perspective_profile(&v->board.software_graphics,
                                                        RDV_PERSPECTIVE_SEED_ROM) != RDV_OK)

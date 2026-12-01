@@ -22,6 +22,7 @@ typedef struct vrd_board_jit {
     bool     stalled_input_valid;
     uint32_t stalled_input_pc;
     uint64_t native_retired;
+    uint64_t profile_revision;
     uint64_t input_stalls, output_stalls, interpreter_exits;
     bool hardware_mode;
     void *fabric_write_user;
@@ -99,6 +100,7 @@ static void board_jit_write_observer(void *user, uint32_t address, unsigned byte
 
 static void board_jit_set_timed_memory(rdv_board_bus *b, bool enabled) {
     rdv_risc *r = &b->device.risc;
+    enabled = enabled && r->profile.fabric_enabled;
     if ((r->timing_callback == rdv_fabric_timing) == enabled)
         return;
     rdv_fabric_invalidate_all(&b->fabric);
@@ -160,6 +162,15 @@ static void bridge_vram_timing(void *user, vrd_cpu *cpu, uint32_t address, unsig
         cpu->cycles += wait;
         cpu->cycles_left -= (int32_t)wait;
     }
+}
+
+static void board_jit_bind_native_timing(const rdv_board_bus *b, vrd_cpu *c) {
+    const bool timed = b->device.risc.profile.fabric_enabled &&
+                       b->fabric.cfg.native_cache_timing && b->fabric.cfg.line_bytes == 16u &&
+                       b->fabric.cfg.i_line_bytes == 32u;
+    c->vram_timing = timed ? bridge_vram_timing : NULL;
+    c->warm_instruction = timed ? bridge_warm_instruction : NULL;
+    c->timed_prefetch = timed ? bridge_timed_prefetch : NULL;
 }
 
 /* Read any Verite architectural register from live vrd_cpu (popping/peeking FIFO if needed).
@@ -327,13 +338,6 @@ static void bridge_fast_fill_refill(void *user) {
     bridge_pump_host_fifo(ctx->b, ctx->c);
 }
 
-static inline uint32_t jit_out_fifo_thresh(const vrd_cpu *c) {
-    uint32_t thresh = (c->flag & (1u << 30u)) ? 8u : 6u;
-    if (c->out_limit < thresh)
-        thresh = c->out_limit;
-    return thresh;
-}
-
 static inline bool is_fifo_pop_r(uint8_t r) {
     return r == 32u || r == 33u;
 }
@@ -367,7 +371,7 @@ static uint32_t bridge_gfx_exec(void *user, vrd_cpu *c, uint32_t pc, uint32_t ra
             return 1u;
         /* Check output FIFO readiness atomically (scalar STEP can target d == 33) */
         const unsigned need_out = (d == 33u) ? 1u : 0u;
-        if (need_out && c->out_size + need_out > jit_out_fifo_thresh(c))
+        if (need_out && c->out_size + need_out > vrd_output_limit(c, false))
             return 1u;
         /* Check input FIFO readiness atomically before popping */
         unsigned pops = 0u;
@@ -528,7 +532,7 @@ static uint32_t bridge_gfx_exec(void *user, vrd_cpu *c, uint32_t pc, uint32_t ra
         const bool pops_s1 = 32u - bases[2] < count;
         const bool has_peek = 40u - bases[1] < count || 40u - bases[2] < count;
         const unsigned need_in = 2u * (pops_s2 + pops_s1) + has_peek;
-        if (writes_out && c->out_size >= jit_out_fifo_thresh(c))
+        if (writes_out && c->out_size >= vrd_output_limit(c, false))
             return 1u;
         if (need_in) {
             if (b->host_fifo_count || b->dma.busy)
@@ -602,10 +606,14 @@ static uint32_t bridge_gfx_exec(void *user, vrd_cpu *c, uint32_t pc, uint32_t ra
         }
 
         /* Apply RISC destination pair updates matching rdv_graphics_draw_x1 */
-        if ((!pkt->repeated || op == 0xe5u) && draw_count_active(op, old_count)) {
+        const bool repeat_writeback = pkt->repeated && pkt->parameter_pairs &&
+                                      r->profile.pixel.repeated_parameter_writeback;
+        if ((!pkt->repeated || op == 0xe5u || repeat_writeback) &&
+            draw_count_active(op, old_count)) {
+            const uint32_t repeats = repeat_writeback ? old_count & 0xffffu : 1u;
             for (unsigned i = 0u; i < count; ++i) {
                 const uint8_t reg = pkt->physical[0][i];
-                const uint32_t value = pkt->operands[1][i] + pkt->operands[2][i];
+                const uint32_t value = pkt->operands[1][i] + repeats * pkt->operands[2][i];
                 if (reg >= 128u)
                     c->gpr[reg] = value; /* DRAW cannot be issued in Triangle mode. */
                 else
@@ -639,7 +647,7 @@ static uint32_t bridge_gfx_exec(void *user, vrd_cpu *c, uint32_t pc, uint32_t ra
     if (op == 0xfeu) {
         if ((c->drawctl & 15u) != 11u || ((d | s2 | s1) & 1u))
             return 1u;
-        if (d == 32u && c->out_size + 1u > jit_out_fifo_thresh(c))
+        if (d == 32u && c->out_size + 1u > vrd_output_limit(c, false))
             return 1u;
         unsigned pops = 0u;
         bool has_peek = false;
@@ -789,13 +797,8 @@ bool vrd_board_jit_init(rdv_board_bus *b) {
     j->cpu.vram_fast_limit   = j->cpu.wrap_local ? VRD_LOCAL_MAX : j->cpu.vram_bytes;
     j->cpu.jit               = &j->jit;
     j->cpu.smc_bitmap        = j->jit.smc.page_count;
-    if (b->fabric.cfg.native_cache_timing && b->fabric.cfg.line_bytes == 16u &&
-        b->fabric.cfg.i_line_bytes == 32u) {
-        j->cpu.vram_timing_user = b;
-        j->cpu.vram_timing = bridge_vram_timing;
-        j->cpu.warm_instruction = bridge_warm_instruction;
-        j->cpu.timed_prefetch = bridge_timed_prefetch;
-    }
+    j->cpu.vram_timing_user = b;
+    board_jit_bind_native_timing(b, &j->cpu);
 
     b->dynarec = j;
     return true;
@@ -876,12 +879,16 @@ static bool board_allows_tri_z_clear(const rdv_risc *r) {
     return !r->strict_hazards && !r->strict_triangle_step;
 }
 
+static bool board_requires_memory_bounds(const rdv_memory *mem) {
+    return mem && !mem->wrap_local && !mem->permissive_unpopulated;
+}
+
 bool vrd_board_jit_can_exec_pc(const rdv_board_bus *b, uint32_t pc) {
     const rdv_risc *r = &b->device.risc;
     const vrd_board_jit *j = b->dynarec;
     uint32_t raw;
     vrd_insn in, slot;
-    if (r->custom_profile || !fetch_be32(&b->device.mem, pc, &raw) || !vrd_decode(pc, raw, &in))
+    if (!fetch_be32(&b->device.mem, pc, &raw) || !vrd_decode(pc, raw, &in))
         return false;
     if (in.info->has_delay_slot) {
         const uint32_t slot_pc = vrd_pc_next(pc);
@@ -890,6 +897,8 @@ bool vrd_board_jit_can_exec_pc(const rdv_board_bus *b, uint32_t pc) {
     }
     const vrd_lowering_mode mode = {
         .seg = r->seg, .drawctl = r->drawctl, .has_spr = true, .has_graphics = true,
+        .profile = r->custom_profile ? &r->profile : NULL, .has_seed = r->seed_rom != NULL,
+        .strict_memory_bounds = board_requires_memory_bounds(r->memory),
         .allow_tri_z_clear = board_allows_tri_z_clear(r),
         .prefetch_requires_interpreter = r->prefetch || r->timing_callback,
         .timed_prefetch = j && j->cpu.timed_prefetch
@@ -941,6 +950,9 @@ static void sync_risc_to_cpu(const rdv_risc *r, vrd_cpu *c) {
     c->timer_epoch_cycle = r->timer_epoch_cycle;
     c->cycles            = r->cycles;
     c->retired           = r->retired;
+    c->profile           = r->custom_profile ? &r->profile : NULL;
+    c->mmio_alias_base   = r->memory ? r->memory->mmio_alias_base : 0u;
+    c->strict_memory_bounds = board_requires_memory_bounds(r->memory);
     c->branches          = r->branches;
     c->seed_rom          = r->seed_rom;
     c->halted            = r->halted;
@@ -999,7 +1011,7 @@ static void sync_cpu_to_risc(const vrd_cpu *c, rdv_risc *r) {
     r->output.head = 0u;
     r->output.size = (uint8_t)c->out_size;
     r->output.tail = c->out_size == r->output.limit ? 0u : r->output.size;
-    copy_fifo_words(r->output.data, c->out_fifo, c->out_head, c->out_size, RDV_OUTPUT_FIFO_DEPTH);
+    copy_fifo_words(r->output.data, c->out_fifo, c->out_head, c->out_size, VRD_FIFO_CAPACITY);
 
     if (c->triangle_shadow_valid || r->triangle_shadow_valid) {
         memcpy(r->triangle_shadow, c->triangle_shadow, sizeof(r->triangle_shadow));
@@ -1071,10 +1083,17 @@ void rdv_board_jit_configure(rdv_board_bus *b, bool force_interpreter, bool chai
 bool vrd_board_jit_run(rdv_board_bus *b, unsigned budget, unsigned *ran_out,
                        vrd_exit_reason *reason_out) {
     vrd_board_jit *j = (vrd_board_jit *)b->dynarec;
-    if (!j || !budget || b->device.risc.custom_profile)
+    if (!j || !budget)
         return false;
 
     rdv_risc *r = &b->device.risc;
+    if (j->profile_revision != r->profile_revision) {
+        /* Profile-specific lowering and native links share the code cache. */
+        vrd_board_jit_flush(b);
+        j->cpu.pending_load = 0u;
+        board_jit_bind_native_timing(b, &j->cpu);
+        j->profile_revision = r->profile_revision;
+    }
     const bool dma_active = b->dma.busy && !b->dma.faulted && b->host.read_dword &&
                             b->host.bus_master_enabled && (b->pci_config[4] & 4u) &&
                             (b->native[0x72] & 8u);
@@ -1094,6 +1113,10 @@ bool vrd_board_jit_run(rdv_board_bus *b, unsigned budget, unsigned *ran_out,
                 j->cpu.rom != (mem->rom_bytes >= VRD_ROM_BYTES ? mem->rom : NULL))) {
         vrd_board_jit_flush(b);
     }
+    if (r->custom_profile &&
+        (((j->cpu.seed_rom != NULL) != (r->seed_rom != NULL)) ||
+         j->cpu.strict_memory_bounds != board_requires_memory_bounds(mem)))
+        vrd_board_jit_flush(b);
     const bool observed_prefetch = r->prefetch || r->timing_callback;
     if (j->cpu.prefetch_requires_interpreter != observed_prefetch) {
         /* Blocks can contain hints after their entry instruction. Discard

@@ -64,6 +64,7 @@ typedef struct rdv_latch {
 typedef struct rdv_risc {
     rdv_chip chip;
     rvux_profile profile;
+    uint64_t profile_revision;
     bool custom_profile;
     bool board_wrap_local;
     uint64_t resource_ready[RVUX_RESOURCE_COUNT];
