@@ -446,9 +446,8 @@ ibm5140_board_reset(ibm5140_power_t *dev)
     dev->rtc.regs[RTC_C] = 0;
     nmi = 0;
     nmi_mask = 0x80;
-    speaker_update();
     speaker_mute = 1;
-    speaker_gated = speaker_enable = was_speaker_enable = 0;
+    speaker_set_input(0, 0);
     pit_devs[0].set_gate(pit_devs[0].data, 2, 0);
     ibm5140_update_clock(dev);
     ibm5140_feature_control(dev->port7c);
@@ -648,7 +647,6 @@ ibm5140_cutoff(void *priv)
     dev->powered_off = 1;
     dev->causes = dev->nmi_line = 0;
     nmi = 0;
-    speaker_update();
     speaker_mute = 1;
     ibm5140_update_clock(dev);
     /* Use the same host VM shutdown path as ACPI and the soft-power card.
@@ -797,12 +795,8 @@ ibm5140_write(uint16_t port, uint8_t value, void *priv)
             break;
         case 0x61:
             old = dev->port61 | (dev->clear_pending ? 0x80 : 0);
-            speaker_update();
             dev->port61 = value;
-            speaker_gated = value & 1;
-            speaker_enable = value & 2;
-            if (speaker_enable)
-                was_speaker_enable = 1;
+            speaker_set_input(value & 1, value & 2);
             speaker_mute = !(value & 4);
             pit_devs[0].set_gate(pit_devs[0].data, 2, value & 1);
             if ((value & 0x80) && !(old & 0x80)) {

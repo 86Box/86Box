@@ -171,6 +171,18 @@ pat_has_xy(int pat)
     return pat_is_new(pat);
 }
 
+/* Address step, access size and tile layout of a descriptor, worked out
+   once per command instead of per pixel. A 1 bpp descriptor steps one byte
+   per pixel but, as a destination, is accessed as a dword. */
+static void
+bd_derive(savage_bd_t *bd)
+{
+    bd->bpb   = (bd->bpp + 7) >> 3;
+    bd->acc   = (bd->bpp == 8) ? 1 : ((bd->bpp == 16) ? 2 : ((bd->bpp == 24) ? 3 : 4));
+    bd->tiled = (bd->tile >= 2) && (bd->bpb >= 2);
+    bd->tpr   = bd->tiled ? savage_tiles_per_row(bd->stride, bd->bpb) : 0;
+}
+
 static void
 bd_decode(savage_bd_t *bd, uint32_t lo, uint32_t hi, int global)
 {
@@ -182,80 +194,97 @@ bd_decode(savage_bd_t *bd, uint32_t lo, uint32_t hi, int global)
     bd->tile = (hi >> 24) & 3;
     if ((bd->bpp != 8) && (bd->bpp != 16) && (bd->bpp != 24) && (bd->bpp != 32) && (bd->bpp != 1))
         bd->bpp = 8;
+    bd_derive(bd);
 }
 
 static inline int
 bd_bytes(const savage_bd_t *bd)
 {
-    return (bd->bpp + 7) >> 3;
-}
-
-static inline uint32_t
-tile_addr(uint32_t base, uint32_t pitch_px, int bpp_bytes, int x, int y)
-{
-    int tw = 128 / bpp_bytes;
-
-    return base + savage_tile_offset(x, y, bpp_bytes, (pitch_px + tw - 1) / tw);
+    return bd->bpb;
 }
 
 static inline uint32_t
 bd_addr(savage_t *dev, const savage_bd_t *bd, int x, int y)
 {
-    int bpb = bd_bytes(bd);
+    if (bd->tiled)
+        return (bd->offset + savage_tile_offset(x, y, bd->bpb, bd->tpr)) & dev->vram_mask;
+    return (bd->offset + (y * bd->stride + x) * bd->bpb) & dev->vram_mask;
+}
 
-    if (bd->tile >= 2 && bpb >= 2)
-        return tile_addr(bd->offset, bd->stride, bpb, x, y) & dev->vram_mask;
-    return (bd->offset + (y * bd->stride + x) * bpb) & dev->vram_mask;
+/* Little-endian access of acc bytes at a (already masked); only the bytes
+   that run past the end of video memory wrap around. */
+static inline uint32_t
+vram_rd(savage_t *dev, uint32_t a, int acc)
+{
+    const uint8_t *vram = dev->svga.vram;
+    uint32_t       v    = 0;
+
+    if ((a + (uint32_t) acc - 1) <= dev->vram_mask) {
+        switch (acc) {
+            case 1:
+                return vram[a];
+            case 2: {
+                uint16_t w;
+
+                memcpy(&w, &vram[a], 2);
+                return w;
+            }
+            case 3:
+                return vram[a] | (vram[a + 1] << 8) | (vram[a + 2] << 16);
+            default:
+                memcpy(&v, &vram[a], 4);
+                return v;
+        }
+    }
+    for (int i = 0; i < acc; i++)
+        v |= (uint32_t) vram[(a + i) & dev->vram_mask] << (i * 8);
+    return v;
+}
+
+static inline void
+vram_wr(savage_t *dev, uint32_t a, int acc, uint32_t val)
+{
+    uint8_t *vram = dev->svga.vram;
+
+    if ((a + (uint32_t) acc - 1) <= dev->vram_mask) {
+        switch (acc) {
+            case 1:
+                vram[a] = val;
+                break;
+            case 2: {
+                uint16_t w = val;
+
+                memcpy(&vram[a], &w, 2);
+                break;
+            }
+            case 3:
+                vram[a]     = val;
+                vram[a + 1] = val >> 8;
+                vram[a + 2] = val >> 16;
+                break;
+            default:
+                memcpy(&vram[a], &val, 4);
+                break;
+        }
+    } else {
+        for (int i = 0; i < acc; i++)
+            vram[(a + i) & dev->vram_mask] = val >> (i * 8);
+    }
+    dev->svga.changedvram[a >> 12] = changeframecount;
 }
 
 static inline uint32_t
 px_read(savage_t *dev, const savage_bd_t *bd, int x, int y)
 {
-    uint8_t *vram = dev->svga.vram;
-    uint32_t a    = bd_addr(dev, bd, x, y);
-
-    switch (bd->bpp) {
-        case 8:
-            return vram[a];
-        case 15:
-        case 16:
-            return vram[a] | (vram[(a + 1) & dev->vram_mask] << 8);
-        case 24:
-            return vram[a] | (vram[(a + 1) & dev->vram_mask] << 8) | (vram[(a + 2) & dev->vram_mask] << 16);
-        default:
-            return vram[a] | (vram[(a + 1) & dev->vram_mask] << 8) |
-                   (vram[(a + 2) & dev->vram_mask] << 16) | ((uint32_t) vram[(a + 3) & dev->vram_mask] << 24);
-    }
+    return vram_rd(dev, bd_addr(dev, bd, x, y), bd->acc);
 }
 
+/* Mark the pages of [lo, lo + len) as changed (no wrap). */
 static inline void
-px_write(savage_t *dev, const savage_bd_t *bd, int x, int y, uint32_t val)
+mark_changed(savage_t *dev, uint32_t lo, uint32_t len)
 {
-    uint8_t *vram = dev->svga.vram;
-    uint32_t a    = bd_addr(dev, bd, x, y);
-
-    switch (bd->bpp) {
-        case 8:
-            vram[a] = val;
-            break;
-        case 15:
-        case 16:
-            vram[a]                         = val;
-            vram[(a + 1) & dev->vram_mask]  = val >> 8;
-            break;
-        case 24:
-            vram[a]                         = val;
-            vram[(a + 1) & dev->vram_mask]  = val >> 8;
-            vram[(a + 2) & dev->vram_mask]  = val >> 16;
-            break;
-        default:
-            vram[a]                         = val;
-            vram[(a + 1) & dev->vram_mask]  = val >> 8;
-            vram[(a + 2) & dev->vram_mask]  = val >> 16;
-            vram[(a + 3) & dev->vram_mask]  = val >> 24;
-            break;
-    }
-    dev->svga.changedvram[a >> 12] = changeframecount;
+    for (uint32_t pg = lo >> 12; pg <= ((lo + len - 1) >> 12); pg++)
+        dev->svga.changedvram[pg] = changeframecount;
 }
 
 static inline uint32_t
@@ -367,74 +396,139 @@ clip_ok(const savage_engine_t *e, int x, int y)
     return (x >= e->cl) && (x <= e->cr) && (y >= e->ct) && (y <= e->cb);
 }
 
-static inline uint32_t
-pattern_px(savage_t *dev, int x, int y)
+/* ROP3 operand dependencies: whether the result ignores D, S or P. */
+static inline int
+rop_no_d(int rop)
+{
+    return !((rop ^ (rop >> 1)) & 0x55);
+}
+
+static inline int
+rop_no_s(int rop)
+{
+    return !((rop ^ (rop >> 2)) & 0x33);
+}
+
+static inline int
+rop_no_p(int rop)
+{
+    return !((rop ^ (rop >> 4)) & 0x0f);
+}
+
+/* Pattern sources, decided once per command. */
+enum {
+    PK_SOLID = 0,  /* foreground color */
+    PK_MONO_REGS,  /* 8x8 mono pattern sent with the command */
+    PK_MONO_BD,    /* 8x8 mono pattern in a bitmap */
+    PK_COLOR,      /* 8x8 color pattern sent with the command */
+    PK_COLOR_BD    /* 8x8 color pattern in a bitmap */
+};
+
+static inline int
+pk_is_mono(int pk)
+{
+    return (pk == PK_MONO_REGS) || (pk == PK_MONO_BD);
+}
+
+/* Latch what the pixel pipeline needs from the command and the engine
+   registers, so draw_px() does not decode them per pixel. */
+static void
+engine_prepare(savage_t *dev)
 {
     savage_engine_t *e   = &dev->eng;
     int              pat = CMD_PAT(e->cmd);
 
     if (pat == 0)
-        return e->fg;
-    if (pat_is_mono(pat)) {
-        uint32_t row;
-        int      yy = y & 7;
-        int      bit;
-
-        if (pat == 3)
-            row = (e->mono_pat[yy >> 2] >> ((yy & 3) * 8)) & 0xff;
-        else {
-            /* Mono pattern in a bitmap: 8 bytes, one per row. */
-            uint32_t a = (e->pat.offset + ((e->py + yy) * (e->pat.stride >> 3)) + (e->px >> 3)) & dev->vram_mask;
-            row        = dev->svga.vram[a];
-        }
-        bit = (row >> (7 - (x & 7))) & 1;
-        return bit ? e->fg : e->bg;
-    }
-    if (pat == 2)
-        return e->color_pat[((y & 7) << 3) | (x & 7)];
-    return px_read(dev, &e->pat, e->px + (x & 7), e->py + (y & 7));
+        e->pat_kind = PK_SOLID;
+    else if (pat == 3)
+        e->pat_kind = PK_MONO_REGS;
+    else if (pat_is_mono(pat))
+        e->pat_kind = PK_MONO_BD;
+    else if (pat == 2)
+        e->pat_kind = PK_COLOR;
+    else
+        e->pat_kind = PK_COLOR_BD;
+    e->pat_transp = pk_is_mono(e->pat_kind) && !!(e->cmd & CMD_PAT_TRANSPARENT);
+    e->rop        = CMD_ROP(e->cmd);
+    e->pmask      = bpp_mask(e->dst.bpp);
+    e->wmask      = e->write_mask & e->pmask;
+    /* The destination is read only when the ROP or the write mask keeps
+       some of it. */
+    e->need_d     = !rop_no_d(e->rop) || (e->wmask != e->pmask);
 }
 
-static inline int
-pattern_transparent(savage_t *dev, int x, int y)
+/* Row of an 8x8 mono pattern (MSB = leftmost pixel). */
+static inline uint32_t
+pattern_mono_row(savage_t *dev, int y)
 {
-    savage_engine_t *e   = &dev->eng;
-    int              pat = CMD_PAT(e->cmd);
-    uint32_t         row;
+    savage_engine_t *e  = &dev->eng;
     int              yy = y & 7;
 
-    if (!(e->cmd & CMD_PAT_TRANSPARENT) || !pat_is_mono(pat))
-        return 0;
-    if (pat == 3)
-        row = (e->mono_pat[yy >> 2] >> ((yy & 3) * 8)) & 0xff;
-    else {
-        uint32_t a = (e->pat.offset + ((e->py + yy) * (e->pat.stride >> 3)) + (e->px >> 3)) & dev->vram_mask;
-        row        = dev->svga.vram[a];
-    }
-    return !((row >> (7 - (x & 7))) & 1);
+    if (e->pat_kind == PK_MONO_REGS)
+        return (e->mono_pat[yy >> 2] >> ((yy & 3) * 8)) & 0xff;
+    /* Mono pattern in a bitmap: 8 bytes, one per row. */
+    return dev->svga.vram[(e->pat.offset + ((e->py + yy) * (e->pat.stride >> 3)) + (e->px >> 3)) & dev->vram_mask];
 }
 
-/* Draw one pixel at (x, y) of the destination with source value S. */
+/* Raster operation and write of one pixel at (x, y) with source S and
+   pattern P. */
 static inline void
-draw_px(savage_t *dev, int x, int y, uint32_t S)
+draw_px_sp(savage_t *dev, int x, int y, uint32_t S, uint32_t P)
+{
+    savage_engine_t *e = &dev->eng;
+    uint32_t         a = bd_addr(dev, &e->dst, x, y);
+    uint32_t         D;
+    uint32_t         R;
+
+    if (!e->need_d) {
+        /* With the whole pixel written and a ROP without D, the old
+           pixel does not matter. */
+        vram_wr(dev, a, e->dst.acc, rop3(e->rop, P, S, 0) & e->pmask);
+        return;
+    }
+    D = vram_rd(dev, a, e->dst.acc);
+    R = rop3(e->rop, P, S, D);
+    R = (D & ~e->wmask) | (R & e->wmask);
+    vram_wr(dev, a, e->dst.acc, R & e->pmask);
+}
+
+/* Draw one pixel at (x, y), already known to be inside the clip
+   rectangle, with source value S. */
+static inline void
+draw_px_noclip(savage_t *dev, int x, int y, uint32_t S)
 {
     savage_engine_t *e = &dev->eng;
     uint32_t         P;
-    uint32_t         D;
-    uint32_t         R;
-    uint32_t         m;
 
-    if (!clip_ok(e, x, y))
-        return;
-    if (pattern_transparent(dev, x, y))
-        return;
+    switch (e->pat_kind) {
+        case PK_SOLID:
+            P = e->fg;
+            break;
+        case PK_MONO_REGS:
+        case PK_MONO_BD:
+            if ((pattern_mono_row(dev, y) >> (7 - (x & 7))) & 1)
+                P = e->fg;
+            else if (e->pat_transp)
+                return;
+            else
+                P = e->bg;
+            break;
+        case PK_COLOR:
+            P = e->color_pat[((y & 7) << 3) | (x & 7)];
+            break;
+        default:
+            P = px_read(dev, &e->pat, e->px + (x & 7), e->py + (y & 7));
+            break;
+    }
 
-    P = pattern_px(dev, x, y);
-    D = px_read(dev, &e->dst, x, y);
-    R = rop3(CMD_ROP(e->cmd), P, S, D);
-    m = e->write_mask & bpp_mask(e->dst.bpp);
-    R = (D & ~m) | (R & m);
-    px_write(dev, &e->dst, x, y, R & bpp_mask(e->dst.bpp));
+    draw_px_sp(dev, x, y, S, P);
+}
+
+static inline void
+draw_px(savage_t *dev, int x, int y, uint32_t S)
+{
+    if (clip_ok(&dev->eng, x, y))
+        draw_px_noclip(dev, x, y, S);
 }
 
 /* ------------------------------------------------------------------ */
@@ -678,23 +772,395 @@ step_y(const savage_engine_t *e, int row)
     return (e->cmd & CMD_RECT_YP) ? row : -row;
 }
 
+/* Columns [*c0, *c1] of a w-pixel run starting at d (stepping by dir) that
+   fall within [lo, hi]. Returns 0 if none does. */
+static inline int
+clip_span(int d, int dir, int n, int lo, int hi, int *c0, int *c1)
+{
+    int64_t a;
+    int64_t b;
+
+    if (dir > 0) {
+        a = (int64_t) lo - d;
+        b = (int64_t) hi - d;
+    } else {
+        a = (int64_t) d - hi;
+        b = (int64_t) d - lo;
+    }
+    if (a < 0)
+        a = 0;
+    if (b > (n - 1))
+        b = n - 1;
+    if (a > b)
+        return 0;
+    *c0 = (int) a;
+    *c1 = (int) b;
+    return 1;
+}
+
+/* Fill len bytes at p with copies of the acc-byte pixel C (little
+   endian): one pixel, then copies of what is already filled, doubling each
+   time. */
+static inline void
+fill_bytes(uint8_t *p, uint32_t len, uint32_t C, int acc)
+{
+    uint32_t done = acc;
+
+    if (acc == 1) {
+        memset(p, C, len);
+        return;
+    }
+    if (acc == 2 && len == 8) {
+        uint16_t c = C;
+
+        memcpy(p, &c, 2);
+        memcpy(p + 2, &c, 2);
+        memcpy(p + 4, p, 4);
+        return;
+    }
+    memcpy(p, &C, acc);
+    while (done < len) {
+        uint32_t chunk = ((len - done) < done) ? (len - done) : done;
+
+        memcpy(p + done, p, chunk);
+        done += chunk;
+    }
+}
+
+/* Solid fill of pixels [xlo, xhi] of row y of a tiled surface, run of
+   subtile pixels by run of subtile pixels (four pixels of a subtile row
+   are contiguous). Every pixel gets the same value, so the order does not
+   matter. */
+static void
+fill_span_tiled(savage_t *dev, const savage_bd_t *bd, int xlo, int xhi, int y, uint32_t C)
+{
+    uint8_t *vram = dev->svga.vram;
+    uint32_t mask = dev->vram_mask;
+    int      bpb  = bd->bpb;
+
+    for (int x = xlo; x <= xhi;) {
+        int      n   = 4 - (x & 3);
+        uint32_t a   = bd_addr(dev, bd, x, y);
+        uint32_t len;
+
+        if (n > (xhi - x + 1))
+            n = xhi - x + 1;
+        len = (uint32_t) n * bpb;
+        if ((a + len - 1) <= mask) {
+            fill_bytes(&vram[a], len, C, bpb);
+            mark_changed(dev, a, len);
+        } else {
+            for (int i = 0; i < n; i++)
+                vram_wr(dev, bd_addr(dev, bd, x + i, y), bpb, C);
+        }
+        x += n;
+    }
+}
+
+/* Solid fill of the tiled rectangle [xlo, xhi] x [ylo, yhi]. Where it
+   covers all 16 lines of a row of tiles, the whole tiles in it are one
+   contiguous block (tiles of a row follow each other): filled at once. */
+static void
+fill_rect_tiled(savage_t *dev, int xlo, int xhi, int ylo, int yhi, uint32_t C)
+{
+    const savage_bd_t *bd   = &dev->eng.dst;
+    uint32_t           mask = dev->vram_mask;
+    int                tws  = (bd->bpb == 4) ? 5 : 6; /* log2 tile width */
+    int                tw   = 1 << tws;
+
+    for (int y = ylo; y <= yhi;) {
+        int ty_end = (y | 15);
+
+        if (((y & 15) == 0) && (ty_end <= yhi)) {
+            /* A whole row of tiles: full tiles in one go, the partial ones
+               at both ends line by line. */
+            int ftx0 = (xlo + tw - 1) >> tws;   /* first full tile */
+            int ftx1 = ((xhi + 1) >> tws) - 1;  /* last full tile */
+
+            if (ftx0 <= ftx1) {
+                uint32_t a   = bd_addr(dev, bd, ftx0 << tws, y);
+                uint32_t len = (uint32_t) (ftx1 - ftx0 + 1) << 11;
+
+                if ((a + len - 1) <= mask) {
+                    fill_bytes(&dev->svga.vram[a], len, C, bd->bpb);
+                    mark_changed(dev, a, len);
+                    for (int yy = y; yy <= ty_end; yy++) {
+                        if (xlo < (ftx0 << tws))
+                            fill_span_tiled(dev, bd, xlo, (ftx0 << tws) - 1, yy, C);
+                        if (xhi > (((ftx1 + 1) << tws) - 1))
+                            fill_span_tiled(dev, bd, (ftx1 + 1) << tws, xhi, yy, C);
+                    }
+                    y = ty_end + 1;
+                    continue;
+                }
+            }
+        }
+        fill_span_tiled(dev, bd, xlo, xhi, y, C);
+        y++;
+    }
+}
+
+/* Solid fill of the columns [c0, c1] of one row with color C. */
+static void
+fill_row(savage_t *dev, int xdir, int c0, int c1, int y, uint32_t C)
+{
+    savage_engine_t   *e   = &dev->eng;
+    const savage_bd_t *bd  = &e->dst;
+    int                xlo = (xdir > 0) ? (e->dx + c0) : (e->dx - c1);
+    int                n   = c1 - c0 + 1;
+    int                acc = bd->acc;
+
+    if (e->wmask == e->pmask) {
+        C &= e->pmask;
+        if (!bd->tiled && (acc == bd->bpb)) {
+            uint32_t a   = bd_addr(dev, bd, xlo, y);
+            uint32_t len = (uint32_t) n * acc;
+
+            if ((a + len - 1) <= dev->vram_mask) {
+                fill_bytes(&dev->svga.vram[a], len, C, acc);
+                mark_changed(dev, a, len);
+                return;
+            }
+        } else if (bd->tiled && (acc == bd->bpb) && (xlo >= 0) && (y >= 0)) {
+            fill_span_tiled(dev, bd, xlo, xlo + n - 1, y, C);
+            return;
+        }
+    }
+
+    /* Pixel by pixel, in the command's X order: a 1 bpp destination is
+       written a dword at a time at byte steps, so the writes overlap. */
+    for (int col = c0; col <= c1; col++) {
+        uint32_t a = bd_addr(dev, bd, e->dx + step_x(e, col), y);
+
+        if (e->wmask == e->pmask)
+            vram_wr(dev, a, acc, C);
+        else {
+            uint32_t D = vram_rd(dev, a, acc);
+
+            vram_wr(dev, a, acc, ((D & ~e->wmask) | (C & e->wmask)) & e->pmask);
+        }
+    }
+}
+
+/* Straight copy of the columns [c0, c1] of one row between surfaces of
+   the same depth. Between linear surfaces a row is one memmove, unless it
+   wraps at the end of video memory or overlaps in a way the per-pixel
+   order (the command's X direction) would smear; otherwise the row is
+   copied pixel by pixel in that order, without the ROP and pattern
+   stages. */
+static void
+copy_row_px(savage_t *dev, int c0, int c1, int y, int ys)
+{
+    savage_engine_t *e   = &dev->eng;
+    int              acc = e->dst.acc;
+
+    for (int col = c0; col <= c1; col++) {
+        uint32_t S = px_read(dev, &e->src, e->sx + step_x(e, col), ys);
+
+        vram_wr(dev, bd_addr(dev, &e->dst, e->dx + step_x(e, col), y), acc, S & e->pmask);
+    }
+}
+
+/* A descriptor's address splits into a part from the row and a part from
+   the column (for x, y >= 0): bd_addr() == (bd->offset + row + col) & mask. */
+static inline uint32_t
+bd_row_off(const savage_bd_t *bd, int y)
+{
+    uint32_t uy = (uint32_t) y;
+
+    if (bd->tiled) {
+        int sh = (bd->bpb == 4) ? 2 : 1;
+
+        return ((uy >> 4) * bd->tpr << 11) + (((uy & 15) >> 3) << 10) + ((uy & 7) << (2 + sh));
+    }
+    return uy * bd->stride * (uint32_t) bd->bpb;
+}
+
+static inline uint32_t
+bd_col_off(const savage_bd_t *bd, int x)
+{
+    uint32_t ux = (uint32_t) x;
+
+    if (bd->tiled) {
+        int sh  = (bd->bpb == 4) ? 2 : 1;
+        int tws = 7 - sh;
+
+        return ((ux >> tws) << 11) + (((ux & ((1u << tws) - 1)) >> 2) << (5 + sh)) + ((ux & 3) << sh);
+    }
+    return ux * (uint32_t) bd->bpb;
+}
+
+/* Copy of a row where either surface is tiled: in runs of pixels that are
+   contiguous in both (up to the end of a subtile row of the tiled one), in
+   the command's X order. A run whose source and destination bytes overlap
+   goes pixel by pixel, as does anything at negative coordinates. */
+static void
+copy_row_tiled(savage_t *dev, int xdir, int c0, int c1, int y, int ys)
+{
+    savage_engine_t *e    = &dev->eng;
+    uint32_t         mask = dev->vram_mask;
+    int              bpb  = e->dst.bpb;
+    uint8_t         *vram = dev->svga.vram;
+    uint32_t         drow;
+    uint32_t         srow;
+
+    if ((y < 0) || (ys < 0)) {
+        copy_row_px(dev, c0, c1, y, ys);
+        return;
+    }
+    drow = e->dst.offset + bd_row_off(&e->dst, y);
+    srow = e->src.offset + bd_row_off(&e->src, ys);
+    for (int col = c0; col <= c1;) {
+        int      x  = e->dx + step_x(e, col);
+        int      xs = e->sx + step_x(e, col);
+        int      n  = c1 - col + 1;
+        int      xlo;
+        int      slo;
+        uint32_t da;
+        uint32_t sa;
+        uint32_t len;
+
+        if (xdir > 0) {
+            if (e->dst.tiled && (n > (4 - (x & 3))))
+                n = 4 - (x & 3);
+            if (e->src.tiled && (n > (4 - (xs & 3))))
+                n = 4 - (xs & 3);
+            xlo = x;
+            slo = xs;
+        } else {
+            if (e->dst.tiled && (n > ((x & 3) + 1)))
+                n = (x & 3) + 1;
+            if (e->src.tiled && (n > ((xs & 3) + 1)))
+                n = (xs & 3) + 1;
+            xlo = x - n + 1;
+            slo = xs - n + 1;
+        }
+        len = (uint32_t) n * bpb;
+        if ((xlo >= 0) && (slo >= 0)) {
+            da = (drow + bd_col_off(&e->dst, xlo)) & mask;
+            sa = (srow + bd_col_off(&e->src, slo)) & mask;
+            if (((da + len - 1) <= mask) && ((sa + len - 1) <= mask) &&
+                ((da == sa) || (sa >= (da + len)) || (da >= (sa + len)))) {
+                /* No overlap: a plain copy. */
+                if (len == 16) {
+                    uint64_t t[2];
+
+                    memcpy(t, &vram[sa], 16);
+                    memcpy(&vram[da], t, 16);
+                } else if (len == 8) {
+                    uint64_t t;
+
+                    memcpy(&t, &vram[sa], 8);
+                    memcpy(&vram[da], &t, 8);
+                } else
+                    memmove(&vram[da], &vram[sa], len);
+                mark_changed(dev, da, len);
+                col += n;
+                continue;
+            }
+        }
+        copy_row_px(dev, col, col + n - 1, y, ys);
+        col += n;
+    }
+}
+
+static void
+copy_row(savage_t *dev, int xdir, int c0, int c1, int y, int ys)
+{
+    savage_engine_t *e   = &dev->eng;
+    int              xlo = (xdir > 0) ? (e->dx + c0) : (e->dx - c1);
+    int              slo = (xdir > 0) ? (e->sx + c0) : (e->sx - c1);
+    uint32_t         len = (uint32_t) (c1 - c0 + 1) * e->dst.bpb;
+    uint32_t         da;
+    uint32_t         sa;
+
+    if (e->src.tiled || e->dst.tiled) {
+        copy_row_tiled(dev, xdir, c0, c1, y, ys);
+        return;
+    }
+    da = bd_addr(dev, &e->dst, xlo, y);
+    sa = bd_addr(dev, &e->src, slo, ys);
+    if (((da + len - 1) > dev->vram_mask) || ((sa + len - 1) > dev->vram_mask) ||
+        ((sa < (da + len)) && (da < (sa + len)) && ((xdir > 0) ? (sa < da) : (sa > da)))) {
+        copy_row_px(dev, c0, c1, y, ys);
+        return;
+    }
+    memmove(&dev->svga.vram[da], &dev->svga.vram[sa], len);
+    mark_changed(dev, da, len);
+}
+
 static void
 rect_from_screen(savage_t *dev)
 {
-    savage_engine_t *e   = &dev->eng;
-    int              src = CMD_SRC(e->cmd);
-    int              mono = src_is_mono(src);
+    savage_engine_t *e      = &dev->eng;
+    int              src    = CMD_SRC(e->cmd);
+    int              mono   = src_is_mono(src);
     int              transp = !!(e->cmd & CMD_SRC_TRANSPARENT);
-    uint32_t         smask = bpp_mask(e->dst.bpp);
+    uint32_t         smask  = e->pmask;
+    int              xdir   = (e->cmd & CMD_RECT_XP) ? 1 : -1;
+    int              ydir   = (e->cmd & CMD_RECT_YP) ? 1 : -1;
+    int              rop    = e->rop;
+    int              fill   = 0;
+    int              copy   = 0;
+    uint32_t         C      = 0;
+    int              c0;
+    int              c1;
+    int              r0;
+    int              r1;
 
-    for (int row = 0; row < e->h; row++) {
-        int y  = e->dy + step_y(e, row);
-        int ys = e->sy + step_y(e, row);
+    /* Only the part of the rectangle inside the clip rectangle is drawn;
+       pixels outside it neither read nor write the destination. */
+    if (!clip_span(e->dx, xdir, e->w, e->cl, e->cr, &c0, &c1) ||
+        !clip_span(e->dy, ydir, e->h, e->ct, e->cb, &r0, &r1))
+        return;
 
-        for (int col = 0; col < e->w; col++) {
+    /* A result independent of the destination, from a constant source and
+       pattern: a solid fill. */
+    if (rop_no_d(rop) && ((src == SRC_SOLID) || (rop_no_s(rop) && !transp)) &&
+        ((e->pat_kind == PK_SOLID) || (rop_no_p(rop) && !e->pat_transp))) {
+        fill = 1;
+        C    = rop3(rop, e->fg, e->fg, 0);
+    } else if ((rop == 0xcc) && src_is_bd(src) && !mono && !transp && !e->pat_transp && (e->wmask == e->pmask) &&
+               (e->src.bpp == e->dst.bpp) && (e->dst.acc == e->dst.bpb))
+        copy = 1; /* SRCCOPY between surfaces of the same depth */
+
+    /* A tiled solid fill with every pixel written whole: every pixel gets
+       the same value, in any order. */
+    if (fill && e->dst.tiled && (e->wmask == e->pmask) && (e->dst.acc == e->dst.bpb)) {
+        int xlo = (xdir > 0) ? (e->dx + c0) : (e->dx - c1);
+        int xhi = (xdir > 0) ? (e->dx + c1) : (e->dx - c0);
+        int ylo = (ydir > 0) ? (e->dy + r0) : (e->dy - r1);
+        int yhi = (ydir > 0) ? (e->dy + r1) : (e->dy - r0);
+
+        if ((xlo >= 0) && (ylo >= 0)) {
+            fill_rect_tiled(dev, xlo, xhi, ylo, yhi, C & e->pmask);
+            return;
+        }
+    }
+
+    for (int row = r0; row <= r1; row++) {
+        int      y    = e->dy + step_y(e, row);
+        int      ys   = e->sy + step_y(e, row);
+        uint32_t mrow = 0;
+        int      pk   = e->pat_kind;
+
+        if (fill) {
+            fill_row(dev, xdir, c0, c1, y, C);
+            continue;
+        }
+        if (copy) {
+            copy_row(dev, xdir, c0, c1, y, ys);
+            continue;
+        }
+        /* The pattern row is the same for the whole row. */
+        if (pk_is_mono(pk))
+            mrow = pattern_mono_row(dev, y);
+
+        for (int col = c0; col <= c1; col++) {
             int      x  = e->dx + step_x(e, col);
             int      xs = e->sx + step_x(e, col);
             uint32_t S;
+            uint32_t P;
 
             if (src == SRC_SOLID)
                 S = e->fg;
@@ -710,7 +1176,27 @@ rect_from_screen(savage_t *dev)
                 if (transp && ((S & smask) == (e->bg & smask)))
                     continue;
             }
-            draw_px(dev, x, y, S);
+            switch (pk) {
+                case PK_SOLID:
+                    P = e->fg;
+                    break;
+                case PK_MONO_REGS:
+                case PK_MONO_BD:
+                    if ((mrow >> (7 - (x & 7))) & 1)
+                        P = e->fg;
+                    else if (e->pat_transp)
+                        continue;
+                    else
+                        P = e->bg;
+                    break;
+                case PK_COLOR:
+                    P = e->color_pat[((y & 7) << 3) | (x & 7)];
+                    break;
+                default:
+                    P = px_read(dev, &e->pat, e->px + (x & 7), e->py + (y & 7));
+                    break;
+            }
+            draw_px_sp(dev, x, y, S, P);
         }
     }
 }
@@ -721,17 +1207,23 @@ host_mono_dword(savage_t *dev, uint32_t val)
     savage_engine_t *e      = &dev->eng;
     int              transp = !!(e->cmd & CMD_SRC_TRANSPARENT);
     int              words  = (e->w + 31) >> 5;
+    int              y      = e->dy + step_y(e, e->cur_y);
+    int              yvis   = (y >= e->ct) && (y <= e->cb);
 
     for (int b = 0; b < 4; b++) {
         uint8_t byte = val >> (b * 8);
 
+        /* Nothing to draw: a clipped row, or transparent background bits. */
+        if (!yvis || (transp && !byte)) {
+            e->row_px += 8;
+            continue;
+        }
         for (int bit = 7; bit >= 0; bit--) {
             if (e->row_px < e->w) {
                 int set = (byte >> bit) & 1;
 
                 if (set || !transp)
-                    draw_px(dev, e->dx + step_x(e, e->row_px), e->dy + step_y(e, e->cur_y),
-                            set ? e->fg : e->bg);
+                    draw_px(dev, e->dx + step_x(e, e->row_px), y, set ? e->fg : e->bg);
             }
             e->row_px++;
         }
@@ -750,6 +1242,39 @@ host_color_dword(savage_t *dev, uint32_t val)
     int              transp = !!(e->cmd & CMD_SRC_TRANSPARENT);
     uint32_t         smask  = bpp_mask(e->dst.bpp);
     int              row_bytes = ((e->w * bpb) + 3) & ~3;
+
+    /* SRCCOPY of whole pixels (1, 2 or 4 bytes, so a dword holds whole
+       pixels and rows end on a dword): the pixels go straight to video
+       memory, without the pattern, ROP and destination stages. */
+    if ((e->rop == 0xcc) && !transp && !e->pat_transp && (e->wmask == e->pmask) && (bpb != 3) &&
+        (e->dst.acc == bpb) && !e->pending_n) {
+        int y   = e->dy + step_y(e, e->cur_y);
+        int npx = 4 / bpb;
+
+        if ((y >= e->ct) && (y <= e->cb)) {
+            for (int i = 0; i < npx; i++) {
+                int px = e->row_px + i;
+
+                if (px < e->w) {
+                    int x = e->dx + step_x(e, px);
+
+                    if ((x >= e->cl) && (x <= e->cr)) {
+                        uint32_t S = (bpb == 4) ? val : ((val >> (i * bpb * 8)) & ((1u << (bpb * 8)) - 1));
+
+                        vram_wr(dev, bd_addr(dev, &e->dst, x, y), bpb, S & e->pmask);
+                    }
+                }
+            }
+        }
+        e->row_px += npx;
+        e->row_bits += 32;
+        if (e->row_bits >= (row_bytes * 8)) {
+            e->row_bits = 0;
+            e->row_px   = 0;
+            e->cur_y++;
+        }
+        return;
+    }
 
     for (int b = 0; b < 4; b++) {
         e->pending[e->pending_n++] = val >> (b * 8);
@@ -790,13 +1315,16 @@ rect_execute(savage_t *dev)
         if (src_is_bd(src))
             setup_bd_operand(dev, &e->src, src_bd_sel(src), &i);
         setup_dest(dev, &i);
-        if (src_is_mono(src) && src_is_bd(src))
+        if (src_is_mono(src) && src_is_bd(src)) {
             e->src.bpp = 1;
+            bd_derive(&e->src);
+        }
         if (pat_is_bd(pat))
             setup_bd_operand(dev, &e->pat, pat_bd_sel(pat), &i);
         setup_clip(dev, &i);
         setup_colors(dev, &i);
     }
+    engine_prepare(dev);
     e->cont_ok  = 1;
     e->last_cmd = e->cmd;
     if (src_is_bd(src)) {
@@ -916,6 +1444,7 @@ line_execute(savage_t *dev)
     setup_dest(dev, &i);
     setup_clip(dev, &i);
     setup_colors(dev, &i);
+    engine_prepare(dev);
     v       = e->hdr[i++];
     x       = (int16_t) (v & 0xffff);
     y       = (int16_t) (v >> 16);
@@ -937,7 +1466,12 @@ line_execute(savage_t *dev)
     s3_savage_engine_log("Savage4 BCI: line %d,%d len=%d ym=%d xp=%d yp=%d k=%d/%d e=%d\n",
                          x, y, len, ymajor, xp, yp, k_diag, k_axial, err);
 
-    err -= k_axial;
+    /* Plain Bresenham: the high word of the step dword is the axial
+       increment (2 * minor delta), the low word the diagonal increment
+       (2 * minor - 2 * major), and the error term starts at
+       2 * minor - major. A pixel steps along the minor axis as well when
+       the error is not negative. That is what the S3 Windows 9x driver
+       sends (gamma curves in its S3 Gamma tab, polylines). */
     for (int n = 0; n < len; n++) {
         if (x >= 0 && y >= 0)
             draw_px(dev, x, y, e->fg);
@@ -950,9 +1484,9 @@ line_execute(savage_t *dev)
                 x += xp ? 1 : -1;
             else
                 y += yp ? 1 : -1;
-            err += k_axial;
+            err += k_diag;
         } else
-            err += k_axial - k_diag;
+            err += k_axial;
     }
     e->state = BCI_IDLE;
 }
@@ -985,6 +1519,7 @@ text_execute(savage_t *dev)
         setup_clip(dev, &i);
         setup_colors(dev, &i);
     }
+    engine_prepare(dev);
     /* Further glyphs follow as (origin, header, bitmap) groups. */
     e->cont_ok  = 1;
     e->last_cmd = e->cmd;
@@ -1025,6 +1560,21 @@ text_dword(savage_t *dev, uint32_t val)
     for (int b = 0; b < 4; b++) {
         uint8_t byte = val >> (b * 8);
 
+        /* Byte text: a byte of transparent background covers up to eight
+           pixels of one row, with nothing to draw; so does any byte of a row
+           outside the clip rectangle. */
+        if (!packed && ((transp && !byte) || (e->cur_y < e->h && (((e->dy + e->cur_y) < e->ct) ||
+                                                                   ((e->dy + e->cur_y) > e->cb) ||
+                                                                   ((e->dy + e->cur_y) < 0))))) {
+            if (e->cur_y >= e->h)
+                return;
+            if ((e->w - e->row_px) <= 8) {
+                e->row_px = 0;
+                e->cur_y++;
+            } else
+                e->row_px += 8;
+            continue;
+        }
         for (int bit = 7; bit >= 0; bit--) {
             int set;
 
@@ -1061,7 +1611,10 @@ setreg_write(savage_t *dev, int idx, uint32_t val)
 {
     savage_engine_t *e = &dev->eng;
 
+    uint32_t old;
+
     idx &= 0xff;
+    old                = dev->s3d.regs[idx];
     dev->s3d.regs[idx] = val;
     switch (idx) {
         case 0xd7:
@@ -1089,7 +1642,7 @@ setreg_write(savage_t *dev, int idx, uint32_t val)
             e->sbd_hi = val;
             break;
         default:
-            s3_savage_3d_reg_write(dev, idx, val);
+            s3_savage_3d_reg_write(dev, idx, old, val);
             break;
     }
 }
@@ -1124,7 +1677,7 @@ command_word(savage_t *dev, uint32_t val)
     if (!(val & 0xc0000000) && e->cont_ok) {
         int src = CMD_SRC(e->last_cmd);
 
-        s3_savage_3d_wait_idle(dev);
+        s3_savage_engine_sync(dev);
         int pat = CMD_PAT(e->last_cmd);
 
         e->cmd      = e->last_cmd;
@@ -1139,11 +1692,14 @@ command_word(savage_t *dev, uint32_t val)
         return;
     }
 
-    /* Everything but 3D drawing, register loads, command DMA and WAIT reads
-       or writes video memory or reports progress: let queued triangles
-       finish first. */
-    if (!(((op >= 0x80) && (op <= 0x8f)) || (op == 0x96) || ((op >= 0xa8) && (op <= 0xaf)) || ((op & 0xf8) == 0xc0)))
-        s3_savage_3d_wait_idle(dev);
+    /* Everything but 3D drawing, register loads, command DMA, WAIT, page
+       flips (which wait at vertical blank, see s3_savage_apply_flip()) and
+       3D event tags without an interrupt or a shadow copy to update (queued
+       behind the triangles) reads or writes video memory or reports
+       progress: let queued triangles finish first. */
+    if (!(((op >= 0x80) && (op <= 0x8f)) || (op == 0x96) || ((op >= 0xa0) && (op <= 0xaf)) || ((op & 0xf8) == 0xc0) ||
+          ((op == 0x98) && !(val & 0x00400000) && !(dev->subsys_cntl & 0x20) && !(dev->shadow_status & 1))))
+        s3_savage_engine_sync(dev);
 
     e->cmd     = val;
     e->hdr_n   = 0;
@@ -1191,6 +1747,10 @@ command_word(savage_t *dev, uint32_t val)
             break;
 
         case 0x98: /* UPDATE_EVENT_TAG: bit 22 selects the 2D tag */
+            if (!(val & 0x00400000) && !(dev->subsys_cntl & 0x20) && !(dev->shadow_status & 1) &&
+                s3_savage_3d_pending(dev) && s3_savage_3d_queue_tag(dev, val & 0xffff))
+                break;
+            s3_savage_engine_sync(dev);
             if (val & 0x00400000)
                 e->event_tag2d = val & 0xffff;
             else
@@ -1292,13 +1852,21 @@ s3_savage_engine_busy(savage_t *dev)
 }
 
 static void s3_savage_apply_flip(savage_t *dev);
+static void s3_savage_engine_apply_pending(savage_t *dev);
 
 void
 s3_savage_engine_vblank(savage_t *dev)
 {
+    s3_savage_engine_apply_pending(dev);
+}
+
+/* Apply the pending flip and run the queued commands up to the next one. */
+static void
+s3_savage_engine_apply_pending(savage_t *dev)
+{
     savage_engine_t *e = &dev->eng;
 
-    if (!dev->streams.flip_pending)
+    if (!dev->streams.flip_pending || e->draining)
         return;
     s3_savage_apply_flip(dev);
 
@@ -1313,11 +1881,21 @@ s3_savage_engine_vblank(savage_t *dev)
     s3_savage_update_shadow(dev);
 }
 
+/* Complete every pending and queued page flip now, running the commands
+   queued behind them. */
+static void
+s3_savage_engine_flush_flips(savage_t *dev)
+{
+    int n = 0;
+
+    while (dev->streams.flip_pending && (n++ < 64))
+        s3_savage_engine_apply_pending(dev);
+}
+
 static void
 s3_savage_bci_execute(savage_t *dev, uint32_t val)
 {
     savage_engine_t *e = &dev->eng;
-
 
     switch (e->state) {
         case BCI_IDLE:
@@ -1381,22 +1959,20 @@ s3_savage_bci_write(savage_t *dev, uint32_t val)
     s3_savage_bci_process(dev, val);
 }
 
-/* CPU access to video memory: finish queued 3D work first (the 2D engine
-   runs synchronously with the BCI writes). */
-void
-s3_savage_engine_sync(savage_t *dev)
-{
-    s3_savage_3d_wait_idle(dev);
-}
-
 static void
 s3_savage_apply_flip(savage_t *dev)
 {
+    /* The surface shown is complete: the triangles queued before the flip
+       are drawn. */
+    s3_savage_engine_sync(dev);
+    /* The flip loads the primary stream address registers themselves, so
+       reading them back gives the address on display. */
     dev->streams.flip_pending = 0;
     dev->streams.pri_fb0      = dev->streams.flip_addr;
     dev->streams.pri_fb1      = dev->streams.flip_addr;
-    dev->svga.fullchange      = changeframecount;
-    svga_recalctimings(&dev->svga);
+    dev->streams.regs[(0x81c0 - 0x8180) >> 2] = dev->streams.flip_addr;
+    dev->streams.regs[(0x81c4 - 0x8180) >> 2] = dev->streams.flip_addr;
+    s3_savage_update_display_start(dev);
 }
 
 void
@@ -1404,6 +1980,8 @@ s3_savage_engine_reset(savage_t *dev)
 {
     savage_engine_t *e = &dev->eng;
 
+    /* Queued 3D work (and event tags) lands before the reset. */
+    s3_savage_engine_sync(dev);
     e->q_head = e->q_tail = 0;
     e->draining           = 0;
     dev->streams.flip_pending = 0;
@@ -1440,59 +2018,52 @@ s3_savage_engine_close(savage_t *dev)
 /* Tiled apertures                                                     */
 /* ------------------------------------------------------------------ */
 
-uint32_t
-s3_savage_tiled_addr(savage_t *dev, uint32_t off)
+/* Work out the layout of the five tiled surface apertures. */
+void
+s3_savage_aperture_update(savage_t *dev)
 {
-    int      surf;
-    uint32_t reg;
-    int      bpb;
-    uint32_t pitch;
-    uint32_t width_px;
-    int      x;
-    int      y;
-    uint32_t base;
+    for (int i = 0; i < 5; i++) {
+        savage_aperture_t *a        = &dev->aper[i];
+        uint32_t           reg      = dev->tiled_surf[i];
+        uint32_t           width    = (reg >> 20) & 0x3f; /* tiles */
+        int                bpb;
+        uint32_t           pitch;
 
-    off -= 0x2000000;
-    surf = off >> 24;
-    if (surf > 4)
-        return off & dev->vram_mask;
-    off &= 0xffffff;
-    reg  = dev->tiled_surf[surf];
-
-    switch (reg >> 30) {
-        case 0:
-        case 1:
+        if ((reg >> 30) < 2) {
             /* 4/8 bpp surfaces are not tiled on the Savage4. */
-            return off & dev->vram_mask;
-        case 2:
-            bpb = 2;
-            break;
-        default:
-            bpb = 4;
-            break;
+            a->bpb = 0;
+            continue;
+        }
+        bpb = ((reg >> 30) == 2) ? 2 : 4;
+
+        /* The aperture has a fixed pitch (4 KB at 16 bpp, 8 KB at 32 bpp)
+           in the MS-1 tile mode (MM850C bit 15) and for surfaces with bit
+           29 (the "Y range" flag) clear: S3's Windows NT 4 driver programs
+           81000000h / C2000000h at 1024x768x16 / x32 and writes its rows
+           4 / 8 KB apart. With bit 29 set the pitch is the surface width
+           rounded up to a power of two, at least 2 KB at 16 bpp and 4 KB
+           at 32 bpp (X.Org GetTileAperturePitch2000; S3's Windows 9x driver
+           at 1024x768x16 = 2 KB and 800x600x32 = 4 KB, the Windows 2000
+           driver at 1024x768x32 = 4 KB). */
+        if ((dev->advfunc_cntl & 0x8000) || !(reg & 0x20000000) || !width)
+            pitch = (bpb == 2) ? 0x1000 : 0x2000;
+        else {
+            pitch = (bpb == 2) ? 0x800 : 0x1000;
+            while (pitch < (width << 7))
+                pitch <<= 1;
+        }
+
+        a->bpb         = bpb;
+        a->pitch_shift = 0;
+        while ((1u << a->pitch_shift) < pitch)
+            a->pitch_shift++;
+        /* Bits 19:0: surface offset in 32-byte units. The S3 Windows 9x
+           driver points surface 2 at each DirectDraw back buffer in turn
+           before locking it (A0A05500h for a 640x480x16 buffer at AA000h). */
+        a->base = (reg & 0xfffff) << 5;
+        /* A surface without a width is as wide as the aperture pitch. */
+        a->tpr = width ? width : (pitch >> 7);
     }
-    width_px = ((reg >> 20) & 0x3f) * (128 / bpb);
-    base     = (reg & 0x1fff) << 13;
-    /* The aperture has a fixed pitch (4 KB at 16 bpp, 8 KB at 32 bpp) in the
-       MS-1 tile mode (MM850C bit 15) and for surfaces with bit 29 (the
-       "Y range" flag) clear: S3's Windows NT 4 driver programs 81000000h /
-       C2000000h at 1024x768x16 / x32 and writes its rows 4 / 8 KB apart.
-       With bit 29 set the pitch is the surface width rounded up to a power
-       of two, at least 2 KB at 16 bpp and 4 KB at 32 bpp (X.Org
-       GetTileAperturePitch2000; S3's Windows 9x driver at 1024x768x16 = 2 KB
-       and 800x600x32 = 4 KB, the Windows 2000 driver at 1024x768x32 = 4 KB). */
-    if ((dev->advfunc_cntl & 0x8000) || !(reg & 0x20000000) || !width_px)
-        pitch = (bpb == 2) ? 0x1000 : 0x2000;
-    else {
-        pitch = (bpb == 2) ? 0x800 : 0x1000;
-        while (pitch < width_px * bpb)
-            pitch <<= 1;
-    }
-    y = off / pitch;
-    x = (off % pitch) / bpb;
-    if (!width_px)
-        width_px = pitch / bpb;
-    return (tile_addr(base, width_px, bpb, x, y) + (off % bpb)) & dev->vram_mask;
 }
 
 /* ------------------------------------------------------------------ */
@@ -1514,12 +2085,30 @@ s3_savage_streams_write(savage_t *dev, uint32_t addr, uint32_t val)
 {
     savage_streams_t *s    = &dev->streams;
     svga_t           *svga = &dev->svga;
+    uint32_t          old;
 
     if (addr >= 0x8300) {
         s->regs[0x20 + ((addr - 0x8300) >> 2)] = val;
         return;
     }
+    /* The hardware loads the primary stream addresses when it executes a
+       BCI page flip; here a flip waits for vertical blank and holds back
+       the commands after it. A direct write comes later in the guest's
+       order than every flip already submitted, so those flips are
+       completed first, or they land afterwards and put the old address
+       back (S3's Windows 9x driver writes the desktop address while a
+       full-screen program's last flips are still queued, leaving its
+       final frame on the screen). This comes before the check below: the
+       desktop address can equal the register while flips are pending. */
+    if ((addr == 0x81c0) || (addr == 0x81c4))
+        s3_savage_engine_flush_flips(dev);
+
+    old                           = s->regs[(addr - 0x8180) >> 2];
     s->regs[(addr - 0x8180) >> 2] = val;
+    /* Drivers rewrite these registers often (the frame buffer address on
+       every flip, the whole set on every overlay update). */
+    if (old == val)
+        return;
 
     switch (addr) {
         case 0x8180:
@@ -1592,8 +2181,38 @@ s3_savage_streams_write(savage_t *dev, uint32_t addr, uint32_t val)
             break;
     }
 
-    svga->fullchange = changeframecount;
-    svga_recalctimings(svga);
+    switch (addr) {
+        case 0x81c0:
+        case 0x81c4:
+            /* Display start only (flips, panning). */
+            s3_savage_update_display_start(dev);
+            break;
+        case 0x81c8:
+        case 0x81cc:
+            /* Primary stream: display start, pitch, tiling and the
+               double-buffer select (which also picks the overlay buffer). */
+            svga->fullchange = changeframecount;
+            svga_recalctimings(svga);
+            break;
+        case 0x8190:
+        case 0x81a0:
+        case 0x81d0:
+        case 0x81d4:
+        case 0x81d8:
+        case 0x81f8:
+        case 0x81fc:
+            /* Overlay format, composition, buffers, position and size. The
+               lines the overlay leaves need redrawing; the ones it covers
+               are redrawn every frame. */
+            s3_savage_overlay_recalc(dev);
+            svga->fullchange = changeframecount;
+            break;
+        default:
+            /* Colour key, scaling, colour adjustment and the registers the
+               emulation does not use: the overlay is redrawn every frame on
+               the lines it covers, which picks these up. */
+            break;
+    }
 }
 
 void
@@ -1661,68 +2280,95 @@ s3_savage_overlay_draw(svga_t *svga, int displine)
         src_line = src_h - 1;
 
     base = svga->overlay_latch.addr + src_line * stride;
-    p    = &buffer32->line[displine][svga->x_add + svga->overlay_latch.x];
+    p    = &svga->monitor->target_buffer->line[displine][svga->x_add + svga->overlay_latch.x];
 
-    for (int x = 0; x < svga->overlay_latch.cur_xsize; x++) {
-        int      sx = (x * s->sec_src_w) / svga->overlay_latch.cur_xsize;
-        uint32_t a;
-        uint32_t col;
+    /* Visible width, and the source column of each pixel as a fraction
+       stepped exactly: sx = (x * src_w) / ov_w. */
+    {
+        int      ov_w = svga->overlay_latch.cur_xsize;
+        int      n     = ov_w;
+        int      sw    = s->sec_src_w;
+        int      qi    = ov_w ? (sw / ov_w) : 0;
+        int      ri    = ov_w ? (sw % ov_w) : 0;
+        int      sx    = 0;
+        int      rem   = 0;
+        int      last  = -1;
+        uint32_t lcol  = 0;
+        uint32_t key   = s->chroma_ctrl & 0xffffff;
+        uint32_t k32   = key;
+        uint32_t mask  = dev->vram_mask;
+        uint32_t pa0   = 0;
 
-        if ((svga->overlay_latch.x + x) >= svga->hdisp)
-            break;
-
+        if (n > (svga->hdisp - svga->overlay_latch.x))
+            n = svga->hdisp - svga->overlay_latch.x;
         if (keyed) {
-            /* Color key on the primary stream: compare the displayed pixel. */
-            uint32_t key = s->chroma_ctrl & 0xffffff;
-
-            if (svga->bpp == 8) {
-                uint32_t pa = ((svga->memaddr_latch << 2) +
-                               (uint32_t) (displine - svga->y_add) * (svga->rowoffset << 3) +
-                               svga->overlay_latch.x + x) & dev->vram_mask;
-
-                if (svga->vram[pa] != (key & 0xff))
-                    continue;
-            } else if ((p[x] & 0xffffff) != key) {
-                uint32_t k32 = key;
-
-                if (svga->bpp == 16)
-                    k32 = video_16to32[((key >> 8) & 0xf800) | ((key >> 5) & 0x07e0) | ((key >> 3) & 0x1f)] & 0xffffff;
-                else if (svga->bpp == 15)
-                    k32 = video_15to32[((key >> 9) & 0x7c00) | ((key >> 6) & 0x03e0) | ((key >> 3) & 0x1f)] & 0xffffff;
-                if ((p[x] & 0xffffff) != k32)
-                    continue;
-            }
+            if (svga->bpp == 16)
+                k32 = video_16to32[((key >> 8) & 0xf800) | ((key >> 5) & 0x07e0) | ((key >> 3) & 0x1f)] & 0xffffff;
+            else if (svga->bpp == 15)
+                k32 = video_15to32[((key >> 9) & 0x7c00) | ((key >> 6) & 0x03e0) | ((key >> 3) & 0x1f)] & 0xffffff;
+            pa0 = (svga->memaddr_latch << 2) + (uint32_t) (displine - svga->y_add) * (svga->rowoffset << 3) +
+                  svga->overlay_latch.x;
         }
 
-        switch (fmt) {
-            case 1: /* YCbCr 4:2:2 (YUY2) */
-            case 2:
-            case 4: {
-                uint8_t *d;
+        for (int x = 0; x < n; x++) {
+            uint32_t a;
+            uint32_t col;
 
-                a   = (base + (sx & ~1) * 2) & dev->vram_mask;
-                d   = &svga->vram[a];
-                col = yuv_to_rgb((sx & 1) ? d[2] : d[0], d[1], d[3]);
-                break;
+            if (x) {
+                sx += qi;
+                rem += ri;
+                if (rem >= ov_w) {
+                    sx++;
+                    rem -= ov_w;
+                }
             }
-            case 3: /* KRGB 1555 */
-                a   = (base + sx * 2) & dev->vram_mask;
-                col = video_15to32[*(uint16_t *) &svga->vram[a & ~1] & 0x7fff];
-                break;
-            case 5: /* RGB 565 */
-                a   = (base + sx * 2) & dev->vram_mask;
-                col = video_16to32[*(uint16_t *) &svga->vram[a & ~1]];
-                break;
-            case 6: /* RGB 888 */
-                a   = (base + sx * 3) & dev->vram_mask;
-                col = svga->vram[a] | (svga->vram[(a + 1) & dev->vram_mask] << 8) |
-                      (svga->vram[(a + 2) & dev->vram_mask] << 16);
-                break;
-            default: /* XRGB 8888 */
-                a   = (base + sx * 4) & dev->vram_mask;
-                col = *(uint32_t *) &svga->vram[a & ~3] & 0xffffff;
-                break;
+
+            if (keyed) {
+                /* Color key on the primary stream: compare the displayed pixel. */
+                if (svga->bpp == 8) {
+                    if (svga->vram[(pa0 + x) & mask] != (key & 0xff))
+                        continue;
+                } else if (((p[x] & 0xffffff) != key) && ((p[x] & 0xffffff) != k32))
+                    continue;
+            }
+
+            /* Horizontally stretched pixels repeat the previous source pixel. */
+            if (sx == last) {
+                p[x] = lcol;
+                continue;
+            }
+
+            switch (fmt) {
+                case 1: /* YCbCr 4:2:2 (YUY2) */
+                case 2:
+                case 4: {
+                    uint8_t *d;
+
+                    a   = (base + (sx & ~1) * 2) & mask;
+                    d   = &svga->vram[a];
+                    col = yuv_to_rgb((sx & 1) ? d[2] : d[0], d[1], d[3]);
+                    break;
+                }
+                case 3: /* KRGB 1555 */
+                    a   = (base + sx * 2) & mask;
+                    col = video_15to32[*(uint16_t *) &svga->vram[a & ~1] & 0x7fff];
+                    break;
+                case 5: /* RGB 565 */
+                    a   = (base + sx * 2) & mask;
+                    col = video_16to32[*(uint16_t *) &svga->vram[a & ~1]];
+                    break;
+                case 6: /* RGB 888 */
+                    a   = (base + sx * 3) & mask;
+                    col = svga->vram[a] | (svga->vram[(a + 1) & mask] << 8) | (svga->vram[(a + 2) & mask] << 16);
+                    break;
+                default: /* XRGB 8888 */
+                    a   = (base + sx * 4) & mask;
+                    col = *(uint32_t *) &svga->vram[a & ~3] & 0xffffff;
+                    break;
+            }
+            last = sx;
+            lcol = col;
+            p[x] = col;
         }
-        p[x] = col;
     }
 }

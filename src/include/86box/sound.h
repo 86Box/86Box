@@ -89,6 +89,7 @@ extern void *          sound_source_add_stream(uint8_t stream,
                                                void (*get_buffer)(int32_t *buffer, uint16_t len, void *priv),
                                                void *priv);
 extern const int *     sound_source_get_pos_ptr(void *src);
+extern double          sound_source_get_phase(void *src);
 extern void            sound_source_set_rate(void *src, double rate);
 extern void            sound_source_set_rate_by_clock(const int *clock, double rate);
 extern int             sound_source_get_rate(void *src);
@@ -159,7 +160,6 @@ enum {
 };
 
 extern int ppispeakon;
-extern int speakon;
 
 extern int midi_freq;
 extern int midi_buf_size;
@@ -454,6 +454,7 @@ extern const device_t soundman_device;
 extern const device_t pssj_device;
 extern const device_t pssj_isa_device;
 extern const device_t pssj_1e0_device;
+extern void           pssj_connect_speaker(void *priv);
 
 /* Tandy PSG */
 extern const device_t tndy_device;

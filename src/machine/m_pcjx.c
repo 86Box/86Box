@@ -1033,15 +1033,11 @@ pcjx_ppi_out_pb(uint8_t value, void *priv)
 {
     pcjx_t *dev = (pcjx_t *) priv;
 
-    speaker_update();
     dev->pb = value;
     dev->video.pb = value;
-    speaker_gated = value & 1;
-    speaker_enable = value & 2;
-    if (speaker_enable)
-        was_speaker_enable = 1;
+    speaker_set_input(value & 1, value & 2);
     /* PB4 disables the internal beeper, not the selected external
-     * source. The existing mixer combines both PIT2 routes. */
+     * source. One output carries both PIT2 routes. */
     speaker_mute = (value & 0x10) && (value & 0x60);
     sn76489_mute = (value & 0x60) != 0x60;
     pit_devs[0].set_gate(pit_devs[0].data, 2, value & 1);

@@ -96,8 +96,8 @@
 
 /* 640KB (2DD) interface control register, written at CCh. */
 #define PC98_FDC_640_RST  0x80u
-#define PC98_FDC_640_EAI1 0x40u /* EAI1:EAI0 = 10 enables attention interrupts */
-#define PC98_FDC_640_EAI0 0x20u
+#define PC98_FDC_640_FRY  0x40u /* force READY, latched only while AIE is set */
+#define PC98_FDC_640_AIE  0x20u /* attention interrupt enable: FRY write enable */
 #define PC98_FDC_640_DMAE 0x10u /* 0: DMA inhibited */
 #define PC98_FDC_640_MTON 0x08u /* motor control */
 #define PC98_FDC_640_TMSK 0x04u /* motor timer interrupt mask */
@@ -287,6 +287,7 @@ typedef struct pc98_mb_t {
     uint8_t dma_access_ctrl;
     uint8_t fdc_ctrl_1mb;
     uint8_t fdc_ctrl_640;
+    uint8_t fry_640; /* 640KB interface FRY latch */
     uint8_t fdc_mode;
     uint8_t motor_1mb;
     uint8_t motor_640;
@@ -1696,8 +1697,9 @@ pc98_seek_irq_1mb_tick(void *priv)
 
 /* The uPD765 interrupts with ST0 IC=11 when a drive's READY changes (data
  * sheet, Table 5). PC-98 has no disk change line, so this is how the disk
- * BIOS sees a swap. FRY (94h bit 6) forces RDY, hiding changes. The 640KB
- * identity's AIE gate is not modelled. */
+ * BIOS sees a swap. FRY forces RDY, hiding changes. On the 640KB interface
+ * FRY is a latch that CCh loads only when AIE is also set (Technical Data
+ * Book, Hardware, pp. 208 and 218). */
 static uint8_t
 pc98_fdc_ready_lines(const pc98_mb_t *d)
 {
@@ -1722,14 +1724,17 @@ pc98_fdc_ready_poll(void *priv)
 
     const uint8_t ready = pc98_fdc_ready_lines(d);
 
-    if (!(d->fdc->dor & 0x04u) || (pc98_fdc_selected_bank(d) != 1u) || (d->fdc_ctrl_1mb & PC98_FDC_1MB_RDY)) {
+    const unsigned bank    = pc98_fdc_selected_bank(d);
+    const int      enabled = bank ? !(d->fdc_ctrl_1mb & PC98_FDC_1MB_RDY) : !d->fry_640;
+
+    if (!(d->fdc->dor & 0x04u) || !enabled) {
         d->ready_seen         = ready;
         d->fdc->ready_dropped = 0u;
         return;
     }
 
     /* Changes during a command are reported once the controller is idle. */
-    if (d->fdc_in_params || d->wrapper_seek_need || d->fdc_route_lock || d->cmd_res_n[1] || (d->fdc->stat & 0x10u))
+    if (d->fdc_in_params || d->wrapper_seek_need || d->fdc_route_lock || d->cmd_res_n[bank] || (d->fdc->stat & 0x10u))
         return;
 
     /* A host swap ejects and inserts while paused, so READY may look
@@ -1737,7 +1742,7 @@ pc98_fdc_ready_poll(void *priv)
     const uint8_t changed = (ready ^ d->ready_seen) | (d->fdc->ready_dropped & d->ready_seen);
     for (unsigned unit = 0; unit < 4u; unit++) {
         if (changed & (1u << unit))
-            pc98_fdc_queue_sis(d, 1u, (uint8_t) (0xc0u | unit), (uint8_t) d->fdc->pcn[unit]);
+            pc98_fdc_queue_sis(d, bank, (uint8_t) (0xc0u | unit), (uint8_t) d->fdc->pcn[unit]);
     }
     d->ready_seen         = ready;
     d->fdc->ready_dropped = 0u;
@@ -2184,6 +2189,8 @@ pc98_fdc_ctrl_write(pc98_mb_t *d, uint16_t port, uint8_t val)
     const int port_640 = (port == 0xccu);
     uint8_t  *slot     = port_640 ? &d->fdc_ctrl_640 : &d->fdc_ctrl_1mb;
     *slot              = val;
+    if (port_640 && (val & PC98_FDC_640_AIE))
+        d->fry_640 = !!(val & PC98_FDC_640_FRY);
     pc98_fdc_apply_ctrl(d, val, port_640);
 }
 
@@ -2792,6 +2799,9 @@ pc98_mb_reset(void *priv)
     /* RESET is deasserted and the BEh mode latch starts at 00h
      * (NEC PC-9800 Hardware Technical Databook, p. 217). */
     d->fdc_ctrl_1mb = d->fdc_ctrl_640 = 0;
+    /* The 640KB interface starts with attention interrupts off (Technical
+     * Data Book, BIOS, p. 274), so the FRY latch starts set. */
+    d->fry_640 = 1;
     /* Motors stay down until the firmware asks: see pc98_fdc_motor_update(). */
     d->motor_1mb = d->motor_640 = d->motor_on = 0;
     d->dmae_640                               = 1;

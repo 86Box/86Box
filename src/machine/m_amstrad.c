@@ -2215,11 +2215,7 @@ kbd_write(uint16_t port, uint8_t val, void *priv)
             ams->pb = val;
             ppi.pb  = val;
 
-            speaker_update();
-            speaker_gated  = val & 0x01;
-            speaker_enable = val & 0x02;
-            if (speaker_enable)
-                was_speaker_enable = 1;
+            speaker_set_input(val & 0x01, val & 0x02);
             pit_devs[0].set_gate(pit_devs[0].data, 2, val & 0x01);
 
             if (val & 0x80) {

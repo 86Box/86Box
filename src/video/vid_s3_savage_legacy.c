@@ -264,6 +264,12 @@ leg_plot(savage_t *dev, const leg_geom_t *g, int x, int y, int fg, uint32_t cpu,
             return;
     }
 
+    /* Mixes 1, 2, 4 and 7 (0, 1, ~S, S) ignore the destination: with the
+       whole pixel writable, it is not read. */
+    if (((0x96u >> (mix & 0xf)) & 1) && ((l->wrt_mask & mask) == mask)) {
+        leg_write(dev, g, g->base, x, y, leg_mix(mix, S, 0) & mask);
+        return;
+    }
     D = leg_read(dev, g, g->base, x, y);
     R = leg_mix(mix, S, D);
     R = (R & l->wrt_mask) | (D & ~l->wrt_mask);
@@ -487,6 +493,72 @@ leg_poly(savage_t *dev, const leg_geom_t *g)
     l->cur_y2  = y2 & 0xfff;
 }
 
+/* Rectangle fill with a constant colour (no CPU data, a mix of the
+   foreground or background colour that ignores the destination, every
+   pixel bit writable, no colour compare): every pixel inside the clip gets
+   the same value, so whole clipped rows are filled at once. Leaves the
+   registers as the pixel loop would. Returns 0 when it does not apply. */
+static int
+leg_fill_fast(savage_t *dev, const leg_geom_t *g)
+{
+    savage_legacy_t *l    = &dev->leg;
+    uint8_t          mix  = l->frgd_mix;
+    uint32_t         mask = leg_pixmask(g->bpb);
+    int              w    = (l->maj_axis_pcnt & 0xfff) + 1;
+    int              h    = (l->multifunc[0] & 0xfff) + 1;
+    int              xd   = leg_xdir(l);
+    int              yd   = leg_ydir(l);
+    int              cl   = l->multifunc[2] & 0xfff;
+    int              cr   = l->multifunc[4] & 0xfff;
+    int              ct   = l->multifunc[1] & 0xfff;
+    int              cb   = l->multifunc[3] & 0xfff;
+    int              xlo;
+    int              xhi;
+    uint32_t         C;
+    uint8_t         *vram = dev->svga.vram;
+
+    if ((l->cmd & 0x100) || !(l->cmd & 0x10) || ((l->PIX_CNTL & 0xc0) == 0xc0) || (l->MULT_MISC & 0x100) ||
+        (((mix >> 5) & 3) >= 2) || !((0x96u >> (mix & 0xf)) & 1) || ((l->wrt_mask & mask) != mask))
+        return 0;
+    /* Columns without wrapping at 4096. */
+    xlo = (xd > 0) ? l->cx : (l->cx - w + 1);
+    xhi = xlo + w - 1;
+    if ((xlo < 0) || (xhi > 0xfff))
+        return 0;
+    if (xlo < cl)
+        xlo = cl;
+    if (xhi > cr)
+        xhi = cr;
+
+    C = leg_mix(mix, (((mix >> 5) & 3) ? l->frgd_color : l->bkgd_color) & mask, 0) & mask;
+    for (int j = 0; (j < h) && (xlo <= xhi); j++) {
+        int      y   = (l->cy + j * yd) & 0xfff;
+        uint32_t a   = (g->base + y * g->pitch + xlo * g->bpb) & dev->vram_mask;
+        uint32_t len = (uint32_t) (xhi - xlo + 1) * g->bpb;
+
+        if ((y < ct) || (y > cb))
+            continue;
+        if ((a + len - 1) <= dev->vram_mask) {
+            for (uint32_t o = 0; o < len; o += g->bpb)
+                for (int i = 0; i < g->bpb; i++)
+                    vram[a + o + i] = C >> (i * 8);
+            /* The pages of the pixels' first bytes, as leg_write() marks. */
+            for (uint32_t pg = a >> 12; pg <= ((a + len - g->bpb) >> 12); pg++)
+                dev->svga.changedvram[pg] = changeframecount;
+        } else {
+            for (int x = xlo; x <= xhi; x++)
+                leg_write(dev, g, g->base, x, y, C);
+        }
+    }
+
+    l->cy += h * yd;
+    l->dy += h * yd;
+    l->sx   = w;
+    l->sy   = 0;
+    l->busy = 0;
+    return 1;
+}
+
 static void
 leg_start(savage_t *dev)
 {
@@ -494,7 +566,7 @@ leg_start(savage_t *dev)
     int              op = l->cmd >> 13;
     leg_geom_t       g;
 
-    s3_savage_3d_wait_idle(dev);
+    s3_savage_engine_sync(dev);
 
     leg_geometry(dev, &g);
     l->ops++;
@@ -554,6 +626,12 @@ leg_start(savage_t *dev)
     if (l->cmd & 0x100)
         return; /* wait for CPU data */
 
+    if ((op == LEG_RECT) && leg_fill_fast(dev, &g)) {
+        l->cur_x = l->cx & 0xfff;
+        l->cur_y = l->cy & 0xfff;
+        return;
+    }
+
     while (l->busy) {
         if (leg_pixel(dev, &g, 1, 0, 0) == 2)
             break;
@@ -574,7 +652,7 @@ leg_short_stroke(savage_t *dev, uint8_t ssv)
 
     if (!ssv)
         return;
-    s3_savage_3d_wait_idle(dev);
+    s3_savage_engine_sync(dev);
     leg_geometry(dev, &g);
     l->cmd = (cmd & ~0xf8) | 0x08 | (ssv & 0xe0) | ((ssv & 0x10) ? 0x10 : 0);
     l->cmd = (l->cmd & 0x1fff) | (LEG_LINE << 13);
@@ -603,7 +681,7 @@ s3_savage_legacy_pixtrans(savage_t *dev, uint32_t val, int len)
     if (!l->busy || !(l->cmd & 0x100))
         return;
 
-    s3_savage_3d_wait_idle(dev);
+    s3_savage_engine_sync(dev);
     leg_geometry(dev, &g);
     mono = ((l->PIX_CNTL & 0xc0) == 0x80) || (l->cmd & 0x02);
     if (((l->frgd_mix & 0x60) == 0x40) && ((l->bkgd_mix & 0x60) == 0x40))
@@ -736,7 +814,7 @@ s3_savage_legacy_pixtrans_read(savage_t *dev, int len)
     if (!l->busy || !(l->cmd & 0x100) || (l->cmd & 0x01))
         return 0xffffffff;
 
-    s3_savage_3d_wait_idle(dev);
+    s3_savage_engine_sync(dev);
     leg_geometry(dev, &g);
     n = len / g.bpb;
     if (!n)

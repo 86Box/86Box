@@ -637,6 +637,34 @@ sound_source_get_pos_ptr(void *priv)
     return (src == NULL) ? NULL : &src->pos;
 }
 
+/* How far into the current sample period the source's clock is, from 0
+   (the position has just advanced) to 1, for a card that needs sub-sample
+   timing, such as a one-bit output toggled faster than the sample rate. */
+double
+sound_source_get_phase(void *priv)
+{
+    sound_source_t *src = (sound_source_t *) priv;
+    double          phase;
+
+    if ((src == NULL) || !src->latch || !timer_is_enabled(&src->timer))
+        return 0.0;
+
+    /* In a timer callback, take the time the event was due: the CPU may
+       have run on past it before timers were processed. */
+    {
+        const int128_t rem = (int128_t) ((((uint128_t) src->timer.ts_integer << 32) | src->timer.ts_frac) -
+                                         timer_get_now_u64());
+
+        phase = 1.0 - ((double) ((rem > 0) ? rem : 0) / (double) src->latch);
+    }
+    if (phase < 0.0)
+        phase = 0.0;
+    else if (phase > 1.0)
+        phase = 1.0;
+
+    return phase;
+}
+
 /* Safe to call on a source that has already been removed. */
 void
 sound_source_remove(void *priv)

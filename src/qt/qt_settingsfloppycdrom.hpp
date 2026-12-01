@@ -39,7 +39,7 @@ private slots:
     void on_comboBoxFloppyAudio_activated(int index);
 
     void onCDROMRowChanged(const QModelIndex &current);
-#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0)
     void onUnlimitedCapacityChanged(Qt::CheckState state);
 #else
     void onUnlimitedCapacityChanged(int state);

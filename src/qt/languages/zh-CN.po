@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-11-25 08:50+0000\n"
+"PO-Revision-Date: 2026-11-30 17:42+0000\n"
 "Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
@@ -204,6 +204,9 @@ msgstr "过扫描"
 
 msgid "Change contrast for monochrome display"
 msgstr "更改单色显示对比度"
+
+msgid "Disable pixel and line doubling"
+msgstr ""
 
 msgid "&Media"
 msgstr "介质(&M)"
@@ -1480,6 +1483,48 @@ msgstr "无法创建镜像"
 
 msgid "%1 Device Configuration"
 msgstr "%1 设备配置"
+
+msgid "Advanced"
+msgstr "高级"
+
+msgid "Compatibility"
+msgstr "兼容性"
+
+msgid "Floppy port switching (SW3-1)"
+msgstr ""
+
+msgid "Automatic port exchange"
+msgstr ""
+
+msgid "Fixed port range"
+msgstr ""
+
+msgid "Floppy density preference (SW3-2)"
+msgstr ""
+
+msgid "From configured drives"
+msgstr ""
+
+msgid "1 MB (2HD)"
+msgstr ""
+
+msgid "640 KB (2DD)"
+msgstr ""
+
+msgid "Raise IRQ 2 on every vertical retrace"
+msgstr ""
+
+msgid "Skip BIOS timer checks (CPU upgrades)"
+msgstr ""
+
+msgid "Graphics GDC clock (SW2-8)"
+msgstr ""
+
+msgid "2.5 MHz"
+msgstr ""
+
+msgid "5 MHz"
+msgstr ""
 
 msgid "Monitor in sleep mode"
 msgstr "显示器处在睡眠状态"
@@ -3301,9 +3346,8 @@ msgstr "弹出 %1(&J)"
 msgid "&Unmute"
 msgstr "解除静音(&U)"
 
-#, fuzzy
 msgid "Exact 80-bit FPU arithmetic (SoftFloat)"
-msgstr "软浮点FPU"
+msgstr "精确80位浮点运算（SoftFloat）"
 
 msgid "[Generic] RAM Disk (max. speed)"
 msgstr "[通用] 内存盘 (最大速度)"
@@ -4285,7 +4329,7 @@ msgid "Too many breakpoints."
 msgstr "断点过多。"
 
 msgid "Stopped: %1"
-msgstr ""
+msgstr "已停止：%1"
 
 msgid "The emulator is busy; the view was not updated."
 msgstr "模拟器正忙，视图未更新。"
@@ -4622,10 +4666,10 @@ msgid "Unable to mount folder or archive"
 msgstr "无法挂载文件夹或存档"
 
 msgid "The contents don't fit on any medium the drive takes, or a file is 4 GB or larger."
-msgstr ""
+msgstr "内容超出该驱动器可使用的任一介质容量，或者存在大小达到4GB及以上的文件。"
 
 msgid "There are too many files in the top folder for the root directory of the medium."
-msgstr ""
+msgstr "根目录下的顶层文件夹内文件数量过多，超出了该介质根目录可容纳的上限。"
 
 msgid "The temporary image could not be written."
 msgstr "临时镜像无法被写入。"
@@ -4655,7 +4699,7 @@ msgid "&Unplug %1"
 msgstr "弹出%1(&U)"
 
 msgid "Plug in %1 (%2)"
-msgstr ""
+msgstr "插入%1（%2）"
 
 msgid "&Move %1 to"
 msgstr "将%1移动至(&M)"
@@ -4721,25 +4765,28 @@ msgid "Accuracy"
 msgstr ""
 
 msgid "These settings are only needed by software that depends on very specific hardware behavior. They can greatly reduce performance."
-msgstr ""
+msgstr "设置仅供依赖非常特定硬件行为的软件使用，可能会大幅降低性能。"
 
 msgid "Track FPU instruction and data pointers"
-msgstr ""
+msgstr "追踪FPU指令及数据指针"
 
 msgid "How the emulated programmable interval timer (PIT) works.\nSome software reads its counters for precise timing.\n\nAuto: Chooses the recommended mode for the selected machine.\nAccurate: Advances the counters on every tick like the real chip, but is slower.\nFast: Only updates the counters on demand, which may break timing-sensitive software."
 msgstr ""
 
 msgid "Translates guest code into host code in blocks instead of interpreting it one instruction at a time. Much faster, and required by the fastest processors."
-msgstr ""
+msgstr "将客户机代码按块翻译为主机代码，而非逐指令解释执行。速度较快，仿真高性能处理"
+"器需要该功能。"
 
 msgid "Runs these processors on the faster interpreter used for the 486 instead of their own, more accurate one. Has no effect while the dynamic recompiler is on."
-msgstr ""
+msgstr "对此类处理器应用面向486的高速解释器运行，而不使用它们自身更准确的解释器。动态"
+"重编译器开启时此项无效。"
 
 msgid "Emulates the FPU's 80-bit arithmetic, rounding and exceptions exactly, instead of the faster but less precise 64-bit approximation."
-msgstr ""
+msgstr "精确模拟FPU的80位运算、舍入及异常，而不是速度更快、精度更低的64位近似方案。"
 
 msgid "Keeps the FPU's last instruction and operand pointers, as saved by FNSTENV and FNSAVE, up to date in recompiled code. Some FPU exception handlers and diagnostics need them."
 msgstr ""
 
 msgid "Makes breakpoints set in the debug registers (DR0 to DR7) trigger on 486 and later processors. Only needed by debuggers and software that relies on them."
-msgstr ""
+msgstr "令在调试寄存器（DR0至DR7）上设置的断点在486及更新处理器上生效。仅调试器以及依"
+"赖该机制的软件需要此项。"
