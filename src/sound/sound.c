@@ -164,8 +164,6 @@ static const SOUND_CARD sound_cards[] = {
     { &sb_1_device                  },
     { &sb_15_device                 },
     { &sb_2_device                  },
-    { &sb_pro_v1_device             },
-    { &sb_pro_v2_device             },
     { &entertainer_device           },
     { &pssj_isa_device              },
     { &saaym_device                 },
@@ -177,6 +175,9 @@ static const SOUND_CARD sound_cards[] = {
     { &isadacr0_device              },
     { &isadacr1_device              },
     { &soundman_device              },
+    /* ISA/ISA16 */
+    { &sb_pro_v1_device             },
+    { &sb_pro_v2_device             },
     /* ISA16 */
     { &acermagic_s20_device         },
     { &ad1816_device                },
