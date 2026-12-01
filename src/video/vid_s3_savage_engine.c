@@ -1666,14 +1666,6 @@ s3_savage_bci_write(savage_t *dev, uint32_t val)
     s3_savage_bci_process(dev, val);
 }
 
-/* CPU access to video memory: finish queued 3D work first (the 2D engine
-   runs synchronously with the BCI writes). */
-void
-s3_savage_engine_sync(savage_t *dev)
-{
-    s3_savage_3d_wait_idle(dev);
-}
-
 static void
 s3_savage_apply_flip(savage_t *dev)
 {
@@ -1684,8 +1676,7 @@ s3_savage_apply_flip(savage_t *dev)
     dev->streams.pri_fb1      = dev->streams.flip_addr;
     dev->streams.regs[(0x81c0 - 0x8180) >> 2] = dev->streams.flip_addr;
     dev->streams.regs[(0x81c4 - 0x8180) >> 2] = dev->streams.flip_addr;
-    dev->svga.fullchange      = changeframecount;
-    svga_recalctimings(&dev->svga);
+    s3_savage_update_display_start(dev);
 }
 
 void
@@ -1775,28 +1766,6 @@ s3_savage_aperture_update(savage_t *dev)
         /* A surface without a width is as wide as the aperture pitch. */
         a->tpr = width ? width : (pitch >> 7);
     }
-}
-
-uint32_t
-s3_savage_tiled_addr(savage_t *dev, uint32_t off)
-{
-    const savage_aperture_t *a;
-    uint32_t                 x;
-    uint32_t                 y;
-    int                      sh;
-
-    off -= 0x2000000;
-    if ((off >> 24) > 4)
-        return off & dev->vram_mask;
-    a = &dev->aper[off >> 24];
-    off &= 0xffffff;
-    if (!a->bpb)
-        return off & dev->vram_mask;
-
-    sh = (a->bpb == 4) ? 2 : 1;
-    y  = off >> a->pitch_shift;
-    x  = (off & ((1u << a->pitch_shift) - 1)) >> sh;
-    return (a->base + savage_tile_offset((int) x, (int) y, a->bpb, a->tpr) + (off & (a->bpb - 1))) & dev->vram_mask;
 }
 
 /* ------------------------------------------------------------------ */
@@ -1917,6 +1886,9 @@ s3_savage_streams_write(savage_t *dev, uint32_t addr, uint32_t val)
     switch (addr) {
         case 0x81c0:
         case 0x81c4:
+            /* Display start only (flips, panning). */
+            s3_savage_update_display_start(dev);
+            break;
         case 0x81c8:
         case 0x81cc:
             /* Primary stream: display start, pitch, tiling and the

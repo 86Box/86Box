@@ -1531,8 +1531,7 @@ typedef struct render_ctx_t {
     int        slot_used[R_SLOTS];
     int        cur;
     tri_job_t *q;
-    ATOMIC_INT head; /* jobs finished (monotonic) */
-    ATOMIC_INT tail; /* jobs queued (monotonic) */
+    savage_rq_t rq;  /* jobs finished (head) and queued (tail), monotonic */
     ATOMIC_INT run;
     ATOMIC_INT sleeping;
     ATOMIC_INT waiting; /* the CPU thread waits for a particular job */
@@ -1551,12 +1550,12 @@ render_thread(void *priv)
     render_ctx_t *c = (render_ctx_t *) priv;
 
     while (c->run) {
-        int h = c->head;
+        int h = c->rq.head;
 
-        if (h == c->tail) {
+        if (h == c->rq.tail) {
             thread_set_event(c->idle);
             c->sleeping = 1;
-            if ((c->head == c->tail) && c->run)
+            if ((c->rq.head == c->rq.tail) && c->run)
                 thread_wait_event(c->wake, 2);
             c->sleeping = 0;
             thread_reset_event(c->wake);
@@ -1567,7 +1566,7 @@ render_thread(void *priv)
 
             draw_triangle_exec(&c->slot[j->slot], j->v[0], j->v[1], j->v[2]);
         }
-        c->head = h + 1;
+        c->rq.head = h + 1;
         if (c->waiting)
             thread_set_event(c->idle);
     }
@@ -1579,7 +1578,7 @@ s3_savage_3d_busy(savage_t *dev)
 {
     render_ctx_t *c = (render_ctx_t *) dev->s3d.raster;
 
-    return c && c->threaded && (c->head != c->tail);
+    return c && c->threaded && (c->rq.head != c->rq.tail);
 }
 
 void
@@ -1589,9 +1588,9 @@ s3_savage_3d_wait_idle(savage_t *dev)
 
     if (!c || !c->threaded)
         return;
-    while (c->head != c->tail) {
+    while (c->rq.head != c->rq.tail) {
         thread_reset_event(c->idle);
-        if (c->head == c->tail)
+        if (c->rq.head == c->rq.tail)
             break;
         if (c->sleeping)
             thread_set_event(c->wake);
@@ -1607,9 +1606,9 @@ wait_job(render_ctx_t *c, int job)
     if (!c->threaded)
         return;
     c->waiting = 1;
-    while ((int) (c->head - job) <= 0) {
+    while ((int) (c->rq.head - job) <= 0) {
         thread_reset_event(c->idle);
-        if ((int) (c->head - job) > 0)
+        if ((int) (c->rq.head - job) > 0)
             break;
         if (c->sleeping)
             thread_set_event(c->wake);
@@ -1629,7 +1628,7 @@ raster_get(savage_t *dev)
     if (!dev->s3d.raster_valid || (c->slot[c->cur].hdisp != dev->svga.hdisp)) {
         int n = (c->cur + 1) % R_SLOTS;
 
-        if (c->slot_used[n] && ((int) (c->head - (int) c->slot_job[n]) <= 0))
+        if (c->slot_used[n] && ((int) (c->rq.head - (int) c->slot_job[n]) <= 0))
             wait_job(c, (int) c->slot_job[n]);
         raster_setup(&c->slot[n], dev, &c->comb);
         c->slot[n].hdisp      = dev->svga.hdisp;
@@ -1653,10 +1652,10 @@ draw_triangle(savage_t *dev, const float *v0, const float *v1, const float *v2)
         draw_triangle_exec(&c->slot[sl], v0, v1, v2);
         return;
     }
-    if ((c->tail - c->head) >= RQ_SIZE)
+    if ((c->rq.tail - c->rq.head) >= RQ_SIZE)
         s3_savage_3d_wait_idle(dev);
 
-    t       = c->tail;
+    t       = c->rq.tail;
     j       = &c->q[t & (RQ_SIZE - 1)];
     j->slot = sl;
     memcpy(j->v[0], v0, sizeof(j->v[0]));
@@ -1664,7 +1663,7 @@ draw_triangle(savage_t *dev, const float *v0, const float *v1, const float *v2)
     memcpy(j->v[2], v2, sizeof(j->v[2]));
     c->slot_job[sl]  = t;
     c->slot_used[sl] = 1;
-    c->tail          = t + 1;
+    c->rq.tail          = t + 1;
     if (c->sleeping)
         thread_set_event(c->wake);
 }
@@ -2090,6 +2089,7 @@ s3_savage_3d_init(savage_t *dev)
     c->run          = 1;
     c->thread       = thread_create(render_thread, c);
     c->threaded     = (c->thread != NULL);
+    dev->rq         = c->threaded ? &c->rq : NULL;
 }
 
 void
@@ -2110,4 +2110,5 @@ s3_savage_3d_close(savage_t *dev)
     free(c->q);
     free(c);
     dev->s3d.raster = NULL;
+    dev->rq         = NULL;
 }
