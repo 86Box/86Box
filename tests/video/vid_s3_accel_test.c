@@ -1289,6 +1289,206 @@ test_blt_end(void)
     }
 }
 
+/* PatBLT, +X, +Y, draw, write, X major (bit 6 = 0). */
+#define CMD_PATBLT 0xe0b1
+
+/* Where the PatBLT tests put their 8x8 pattern: X on an 8-pixel boundary, as the books want it. */
+#define PAT_X 24
+
+/* PatBLT as in the books' example: the pattern at (PAT_X, y1), tiled into the rectangle at (x2, y2). */
+static void
+patblt(int y1, int x2, int y2, int w, int h, uint16_t extra)
+{
+    port_w(0x86e8, PAT_X); /* CUR_X: the pattern */
+    port_w(0x82e8, y1);    /* CUR_Y */
+    port_w(0x8ee8, x2);    /* DESTX_DISTP: the destination */
+    port_w(0x8ae8, y2);    /* DESTY_AXSTP */
+    port_w(0x96e8, w - 1);
+    port_w(0xbee8, 0x0000 | (h - 1));
+    port_w(0x9ae8, CMD_PATBLT | extra);
+}
+
+/* CMD bit 1 (multi-pixel) in the books' example of a PatBLT through the plane: set in the 86C928 and
+   Vision864/964 books, not in the later ones. */
+static uint16_t
+patblt_px_md(void)
+{
+    return (cur_chip->bit & (C_928 | C_928PCI | C_864 | C_964)) ? CMD_PX_MD : 0;
+}
+
+/* The pattern pixel for the destination pixel (x, y). */
+static uint32_t
+pat_pixel(int y1, int x, int y)
+{
+    return blt_pixel(PAT_X + (x & 7), y1 + (y & 7));
+}
+
+/* A PatBLT with the colour source display memory and the mix NEW: check the destination and the ring
+   around it. */
+static void
+patblt_copy(int y1, int x2, int y2, int w, int h)
+{
+    int bad = 0;
+
+    blt_source(PAT_X, y1, 8, 8);
+    port_w(0xbee8, 0xa000); /* PIX_CNTL: FRGD_MIX selects */
+    port_w(0xbae8, 0x0067); /* FRGD_MIX: display memory, NEW */
+    patblt(y1, x2, y2, w, h, patblt_px_md());
+    for (int y = y2 - 1; y <= y2 + h; y++)
+        for (int x = x2 - 1; x <= x2 + w; x++) {
+            int      in   = (x >= x2) && (x < x2 + w) && (y >= y2) && (y < y2 + h);
+            uint32_t want = in ? pat_pixel(y1, x, y) : (BLT_OLD & depth_mask());
+
+            if ((pix(x, y) != want) && !bad++)
+                check(0, "pattern at y %d, %dx%d at (%d, %d): pixel (%d, %d) is %X, not %X", y1, w, h, x2, y2, x, y,
+                      pix(x, y), want);
+        }
+}
+
+/* PatBLT through the plane: an 8x8 pattern is tiled into the destination, each copy "aligned to an
+   8-pixel boundary (x coordinate = 0, 8, etc.)", "with pixels outside the destination rectangle boundary
+   not being drawn" (86C928 11.3.10, p. 11-13; Vision864 and Vision964 11.3.3.8, p. 11-18; Vision868 and
+   Vision968 5.4.3.8, p. 5-22; Trio32/64 13.3.3.8, p. 13-20; Trio64V+ 15.4.3.8, p. 15-20; the second
+   quote only from the 868 on). The top line is a multiple of 8, as the books say nothing about Y. */
+static void
+test_patblt(void)
+{
+    static const int sizes[][2] = {
+        { 1, 1 },
+        { 3, 2 },
+        { 8, 8 },
+        { 9, 9 }
+    };
+
+    for (int k = 0; k < 8; k++)
+        patblt_copy(16, 56 + k, 32, 19, 11);
+    for (size_t i = 0; i < sizeof(sizes) / sizeof(sizes[0]); i++)
+        patblt_copy(16, 59, 32, sizes[i][0], sizes[i][1]);
+}
+
+/* The pattern's lines: a real Trio64V+ (rev 44) aligns them to the screen too, line (y & 7) counted
+   from CUR_Y, also with CUR_Y not a multiple of 8. CUR_X and CUR_Y stay at the pattern, DESTX_DISTP at
+   the destination's left edge, DESTY_AXSTP ends one line past its last line. */
+static void
+test_patblt_y(void)
+{
+    static const int pos[][2] = {
+        { 16, 35 },
+        { 16, 39 },
+        { 17, 32 },
+        { 17, 35 },
+        { 19, 32 },
+        { 22, 37 },
+        { 23, 39 }
+    };
+
+    for (size_t i = 0; i < sizeof(pos) / sizeof(pos[0]); i++) {
+        int y1 = pos[i][0], y2 = pos[i][1];
+
+        patblt_copy(y1, 59, y2, 19, 11);
+        check((port_r(0x86e8) == PAT_X) && (port_r(0x82e8) == y1), "CUR_X/CUR_Y end at %u,%u, not %d,%d",
+              port_r(0x86e8), port_r(0x82e8), PAT_X, y1);
+        check((port_r(0x8ee8) == 59) && (port_r(0x8ae8) == y2 + 11), "DESTX/DESTY end at %u,%u, not %d,%d",
+              port_r(0x8ee8), port_r(0x8ae8), 59, y2 + 11);
+    }
+}
+
+/* A PatBLT goes through the mix, the write mask, the scissors and the colour compare like a BitBLT
+   (same pages as in test_blt_mix_mask() and test_blt_color_cmp()). Colours "are affected only by the
+   mix selected" (the 868 and later books, same pages as in test_patblt()). */
+static void
+test_patblt_mix_mask(void)
+{
+    enum {
+        XOR,
+        MASK,
+        SCISSORS,
+        CMP_EQ,
+        CMP_NE
+    };
+    static const char *const names[] = { "XOR", "WRT_MASK", "scissors", "SRC NE 0", "SRC NE 1" };
+    uint32_t                 mask    = 0x0ff0f03c & depth_mask();
+    uint32_t                 old     = BLT_OLD & depth_mask();
+    uint32_t                 key     = blt_pixel(PAT_X + 2, 16 + 3);
+
+    for (int kind = XOR; kind <= CMP_NE; kind++) {
+        int bad = 0;
+
+        blt_source(PAT_X, 16, 8, 8);
+        for (int i = 0; i < 4; i++) /* The colour compare skips or keeps this column */
+            pix_w(PAT_X + 5, 16 + i, key);
+        port_w(0xbee8, 0xe000 | ((kind == CMP_EQ) ? 0x100 : ((kind == CMP_NE) ? 0x180 : 0)));
+        color_w(0xb2e8, key); /* COLOR_CMP */
+        color_w(0xaae8, (kind == MASK) ? mask : 0xffffffff);
+        port_w(0xbee8, 0x1000 | ((kind == SCISSORS) ? 34 : 0)); /* SCISSORS_T */
+        port_w(0xbee8, 0x2000 | ((kind == SCISSORS) ? 62 : 0)); /* SCISSORS_L */
+        port_w(0xbee8, 0x3000 | ((kind == SCISSORS) ? 40 : 767));
+        port_w(0xbee8, 0x4000 | ((kind == SCISSORS) ? 71 : 1023));
+        port_w(0xbee8, 0xa000);
+        port_w(0xbae8, (kind == XOR) ? 0x0065 : 0x0067);
+        patblt(16, 59, 32, 19, 11, patblt_px_md());
+        for (int y = 31; y <= 43; y++)
+            for (int x = 58; x <= 78; x++) {
+                uint32_t src  = pix(PAT_X + (x & 7), 16 + (y & 7));
+                uint32_t want = src;
+
+                if (kind == XOR)
+                    want = src ^ old;
+                else if (kind == MASK)
+                    want = (src & mask) | (old & ~mask);
+                else if (kind == SCISSORS)
+                    want = ((x >= 62) && (x <= 71) && (y >= 34) && (y <= 40)) ? src : old;
+                else if (kind == CMP_EQ)
+                    want = (src == key) ? old : src;
+                else if (kind == CMP_NE)
+                    want = (src == key) ? src : old;
+                if ((x < 59) || (x > 77) || (y < 32) || (y > 42))
+                    want = old;
+
+                if ((pix(x, y) != want) && !bad++)
+                    check(0, "%s: pixel (%d, %d) is %X, not %X", names[kind], x, y, pix(x, y), want);
+            }
+    }
+}
+
+/* PatBLT across the plane: PIX_CNTL A0C0h, the pattern selects the mix. A pixel reads as 1 if all its
+   bits enabled in RD_MASK are 1s (86C928 11.3.11, p. 11-14; Vision864 and Vision964 11.3.3.9, p. 11-19;
+   Vision868 and Vision968 5.4.3.9, p. 5-23; Trio32/64 13.3.3.9, p. 13-21; Trio64V+ 15.4.3.9, p. 15-21).
+   The books' example (plane 0 to plane 2) and their note (a 2-colour pattern, here from planes 0 and 1). */
+static void
+patblt_across(uint32_t rd, uint32_t wrt, uint16_t fmix, uint16_t bmix, uint32_t fg, uint32_t bg, const char *what)
+{
+    uint32_t old = BLT_OLD & depth_mask();
+    int      bad = 0;
+
+    blt_source(PAT_X, 16, 8, 8);
+    color_w(0xa6e8, fg);
+    color_w(0xa2e8, bg);
+    color_w(0xaee8, rd);
+    color_w(0xaae8, wrt);
+    port_w(0xbee8, 0xa0c0); /* PIX_CNTL: display memory selects the mix */
+    port_w(0xbae8, fmix);
+    port_w(0xb6e8, bmix);
+    patblt(16, 59, 32, 19, 11, CMD_PX_MD);
+    for (int y = 31; y <= 43; y++)
+        for (int x = 58; x <= 78; x++) {
+            uint32_t bit  = (pat_pixel(16, x, y) & rd) == rd;
+            uint32_t new  = (fmix == 0x0002) ? (bit ? ~0 : 0) : (bit ? fg : bg);
+            int      in   = (x >= 59) && (x <= 77) && (y >= 32) && (y <= 42);
+            uint32_t want = in ? (((new & wrt) | (old & ~wrt)) & depth_mask()) : old;
+
+            if ((pix(x, y) != want) && !bad++)
+                check(0, "%s: pixel (%d, %d) is %X, not %X", what, x, y, pix(x, y), want);
+        }
+}
+
+static void
+test_patblt_across(void)
+{
+    patblt_across(0x0001, 0x0004, 0x0002, 0x0001, 0, 0, "plane 0 to plane 2");
+    patblt_across(0x0003, 0xffffffff, 0x0027, 0x0007, color(), ~color() & depth_mask(), "planes 0+1, 2 colours");
+}
+
 /* External clipping (MULT_MISC, BEE8h index E, bit 5): "Only pixels outside the clipping rectangle are
    drawn" (86C928 p. 10-18, Vision864 and Vision964 p. 18-18, Trio32/64 p. 18-23, Trio64V+ p. 20-18),
    and it applies to all bitmap updates (86C928 p. 11-2, Vision864 and Vision964 p. 11-5, Vision868 and
@@ -1469,6 +1669,10 @@ main(int argc, char **argv)
     run("blt_across", test_blt_across, C_BOOK);
     run("blt_color_cmp", test_blt_color_cmp, C_BOOK);
     run("blt_end", test_blt_end, C_TRIO64V);
+    run("patblt", test_patblt, C_BOOK);
+    run("patblt_y", test_patblt_y, C_TRIO64V);
+    run("patblt_mix_mask", test_patblt_mix_mask, C_BOOK);
+    run("patblt_across", test_patblt_across, C_BOOK);
     run("ext_clip", test_ext_clip, C_BOOK);
     run("last_pixel", test_last_pixel, C_ALL);
 
