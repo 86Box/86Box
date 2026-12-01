@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
 "PO-Revision-Date: 2026-12-01 14:01+0000\n"
-"Last-Translator: Lili Kurek <lili@lili.lgbt>\n"
+"Last-Translator: ciapa <thepatryczek12@gmail.com>\n"
 "Language-Team: Polish <https://weblate.86box.net/projects/86box/86box/pl/>\n"
 "Language: pl-PL\n"
 "MIME-Version: 1.0\n"
@@ -1555,7 +1555,7 @@ msgid "2.5 MHz"
 msgstr "2,5 MHz"
 
 msgid "5 MHz"
-msgstr ""
+msgstr "5 MHz"
 
 msgid "Monitor in sleep mode"
 msgstr "Monitor w trybie czuwania"
@@ -1942,10 +1942,10 @@ msgid "Power &off"
 msgstr "Wyłącz &zasilanie"
 
 msgid "Suspen&d"
-msgstr ""
+msgstr "Wstrzyman&y"
 
 msgid "Suspend"
-msgstr ""
+msgstr "Wstrzymany"
 
 msgid "Powering off the emulated machine may cause data loss. Are you sure you want to continue?"
 msgstr ""
@@ -2423,7 +2423,7 @@ msgid "PS/55 Keyboard"
 msgstr "Klawiatura PS/55"
 
 msgid "USB Keyboard"
-msgstr ""
+msgstr "Klawiatura USB"
 
 msgid "Keys"
 msgstr "Klawisze"
@@ -2456,13 +2456,13 @@ msgid "PS/2 QuickPort Mouse"
 msgstr "Mysz PS/2 QuickPort"
 
 msgid "USB Mouse"
-msgstr ""
+msgstr "Mysz USB"
 
 msgid "3M MicroTouch (Serial)"
 msgstr "3M MicroTouch (szeregowy)"
 
 msgid "USB Tablet"
-msgstr ""
+msgstr "Tablet USB"
 
 msgid "Default Baud rate"
 msgstr "Domyślna szybkość transmisji"
@@ -2489,7 +2489,7 @@ msgid "System MIDI"
 msgstr "System MIDI"
 
 msgid "USB Speaker"
-msgstr ""
+msgstr "Głośnik USB"
 
 msgid "MIDI Input Device"
 msgstr "Urządzenie wejściowe MIDI"
@@ -2864,7 +2864,7 @@ msgid "Snow emulation"
 msgstr "Emulacja śniegu"
 
 msgid "Display Enhancement Board (GO329)"
-msgstr ""
+msgstr "Karta rozszerzeń grafiki (GO329)"
 
 msgid "Monitor type"
 msgstr "Typ monitora"
@@ -3373,9 +3373,8 @@ msgstr "W&yjmij %1"
 msgid "&Unmute"
 msgstr "&Odcisz"
 
-#, fuzzy
 msgid "Exact 80-bit FPU arithmetic (SoftFloat)"
-msgstr "FPU Softfloat"
+msgstr "Precyzyjna 80-bitowa arytmetyka w FPU (SoftFloat)"
 
 msgid "[Generic] RAM Disk (max. speed)"
 msgstr "[generyczny] Dysk RAM (maks. prędkość)"
@@ -3780,16 +3779,16 @@ msgid "Dark"
 msgstr "Ciemny"
 
 msgid "Style:"
-msgstr ""
+msgstr "Wygląd:"
 
 msgid "Windows 11"
-msgstr ""
+msgstr "Windows 11"
 
 msgid "Windows Native"
-msgstr ""
+msgstr "Natywny Windows"
 
 msgid "Windows Classic"
-msgstr ""
+msgstr "Klasyczny Windows"
 
 msgid "Force interpretation"
 msgstr "Wymuś interpretację"
@@ -4025,21 +4024,25 @@ msgstr "Próg luminancji (%)"
 
 msgid "VFIO: Could not open /dev/vfio/vfio: %s. Make sure the vfio-pci module is loaded."
 msgstr ""
+"VFIO: Nie można otworzyć /dev/vfio/vfio: %s. Upewnij się, że moduł vfio-pci "
+"jest załadowany."
 
 msgid "VFIO %s: Invalid device location."
-msgstr ""
+msgstr "VFIO %s: Nieprawidłowa lokalizacja urządzenia."
 
 msgid "VFIO %s: Device not found."
 msgstr "VFIO %s: Nie znaleziono urządzenia."
 
 msgid "VFIO %s: Device has no IOMMU group. Make sure VT-d or IOMMU is enabled on your system."
 msgstr ""
+"VFIO %s: Urządzenie nie ma grupy IOMMU. Upewnij się, że w systemie włączono "
+"VT-d lub IOMMU."
 
 msgid "VFIO %s: Device is not bound to vfio-pci."
-msgstr ""
+msgstr "VFIO %s: Urządzenie nie jest powiązane z vfio-pci."
 
 msgid "VFIO %s: Could not open IOMMU group %d: %s"
-msgstr ""
+msgstr "VFIO %s: Nie można otworzyć grupy IOMMU %d: %s"
 
 msgid "VFIO %s: IOMMU group %d is not viable. All devices in the group must be bound to vfio-pci."
 msgstr ""
