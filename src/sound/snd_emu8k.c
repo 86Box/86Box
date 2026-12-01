@@ -351,6 +351,11 @@ emu8k_isa_volume_target(unsigned attenuation)
     return emu8k_isa_vol_mantissa[attenuation & 0xFFF] >> (attenuation >> 12);
 }
 
+enum {
+    EMU8K_VOL_ATTACK_PENDING = 1,
+    EMU8K_VOL_RELEASE_PENDING,
+};
+
 static void
 emu8k_trigger_volume_envelope(emu8k_t *emu8k, unsigned channel)
 {
@@ -359,7 +364,7 @@ emu8k_trigger_volume_envelope(emu8k_t *emu8k, unsigned channel)
     const int isa = !(emu8k->pci_voices & (1u << channel));
 
     voice->vol_trigger_clock = emu8k->wc;
-    voice->vol_trigger_pending = isa;
+    voice->vol_trigger_pending = isa ? EMU8K_VOL_ATTACK_PENDING : 0;
     /* With delay disabled, ENVVOL also sets the initial attack phase.
      * 0x8000 starts at zero and 0xBFFF starts at the end of the attack. */
     env->value_amp_hz = isa && (voice->envvol & 0x8000) ? (voice->envvol & 0x3FFF) << 7 : 0;
@@ -1748,12 +1753,13 @@ emu8k_outw(uint16_t addr, uint16_t val, void *priv)
 
                 case 5:
                     {
-                        emu8k->voice[emu8k->cur_voice].dcysusv       = val;
-                        emu8k_envelope_t *const vol_env              = &emu8k->voice[emu8k->cur_voice].vol_envelope;
-                        int                     old_on               = emu8k->voice[emu8k->cur_voice].env_engine_on;
-                        emu8k->voice[emu8k->cur_voice].env_engine_on = DCYSUSV_GENERATOR_ENGINE_ON(val);
-                        if (!emu8k->voice[emu8k->cur_voice].env_engine_on)
-                            emu8k->voice[emu8k->cur_voice].vol_trigger_pending = 0;
+                        emu8k_voice_t *const    voice   = &emu8k->voice[emu8k->cur_voice];
+                        emu8k_envelope_t *const vol_env = &voice->vol_envelope;
+                        const int               old_on  = voice->env_engine_on;
+                        voice->dcysusv                  = val;
+                        voice->env_engine_on            = DCYSUSV_GENERATOR_ENGINE_ON(val);
+                        if (!voice->env_engine_on || voice->vol_trigger_pending == EMU8K_VOL_RELEASE_PENDING)
+                            voice->vol_trigger_pending = 0;
 
                         if (emu8k->voice[emu8k->cur_voice].env_engine_on && old_on != emu8k->voice[emu8k->cur_voice].env_engine_on) {
                             if (!emu8k->hwcf3_written && !DCYSUSV_IS_RELEASE(val) && emu8k->hwcf3 != 0x04) {
@@ -1797,9 +1803,14 @@ emu8k_outw(uint16_t addr, uint16_t val, void *priv)
                         vol_env->sustain_value_db_oct = DCYSUSV_SUS_TO_ENV_RANGE(DCYSUSV_SUSVALUE_GET(val));
                         vol_env->ramp_amount_db_oct   = env_decay_to_dbs_or_oct[DCYSUSV_DECAYRELEASE_GET(val)];
                         if (DCYSUSV_IS_RELEASE(val)) {
+                            const int isa = !(emu8k->pci_voices & (1u << emu8k->cur_voice));
+                            if (isa && voice->env_engine_on) {
+                                voice->vol_trigger_clock   = emu8k->wc;
+                                voice->vol_trigger_pending = EMU8K_VOL_RELEASE_PENDING;
+                            }
                             if (vol_env->state == ENV_DELAY || vol_env->state == ENV_ATTACK || vol_env->state == ENV_HOLD) {
-                                if (emu8k->pci_voices & (1u << emu8k->cur_voice))
-                                    vol_env->value_db_oct = env_vol_amplitude_to_db[emu8k_attack_amp_index(&emu8k->voice[emu8k->cur_voice])] << 5;
+                                if (!isa)
+                                    vol_env->value_db_oct = env_vol_amplitude_to_db[emu8k_attack_amp_index(voice)] << 5;
                                 else if (vol_env->state == ENV_HOLD)
                                     vol_env->value_db_oct = 0;
                                 else
@@ -2581,6 +2592,16 @@ emu8k_voice_mix(emu8k_voice_t *emu_voice, int32_t dat, int32_t *mix,
 }
 
 static inline int32_t
+emu8k_volume_ramp_step(emu8k_voice_t *voice, int isa)
+{
+    /* An ISA note-off advances once per voice slot. Release code zero
+     * still advances by one logarithmic attenuation unit per slot. */
+    if (isa && DCYSUSV_IS_RELEASE(voice->dcysusv))
+        return emu8k_rate_divisor(DCYSUSV_DECAYRELEASE_GET(voice->dcysusv) + 1) << 5;
+    return emu8k_ramp_step(&voice->vol_envelope);
+}
+
+static inline int32_t
 emu8k_voice_volume_envelope_tick(emu8k_voice_t *emu_voice, int isa, int latch_volume)
 {
     int32_t attenuation = 0;
@@ -2628,7 +2649,7 @@ emu8k_voice_volume_envelope_tick(emu8k_voice_t *emu_voice, int isa, int latch_vo
 
         case ENV_RAMP_DOWN:
             /* Decay/release amount is in fraction of dBs and is always positive */
-            volenv->value_db_oct -= emu8k_ramp_step(volenv); /* AWE32Emu: Q16 step */
+            volenv->value_db_oct -= emu8k_volume_ramp_step(emu_voice, isa);
             if (volenv->value_db_oct <= volenv->sustain_value_db_oct) {
                 volenv->value_db_oct = volenv->sustain_value_db_oct;
                 volenv->state        = ENV_SUSTAIN;
@@ -2638,7 +2659,7 @@ emu8k_voice_volume_envelope_tick(emu8k_voice_t *emu_voice, int isa, int latch_vo
 
         case ENV_RAMP_UP:
             /* Decay/release amount is in fraction of dBs and is always positive */
-            volenv->value_db_oct += emu8k_ramp_step(volenv); /* AWE32Emu: Q16 step */
+            volenv->value_db_oct += emu8k_volume_ramp_step(emu_voice, isa);
             if (volenv->value_db_oct >= volenv->sustain_value_db_oct) {
                 volenv->value_db_oct = volenv->sustain_value_db_oct;
                 volenv->state        = ENV_SUSTAIN;
@@ -2868,11 +2889,16 @@ emu8k_update_chunk(emu8k_t *emu8k, const int target)
              * takes effect at the first slot at least two samples after the
              * write. Until then, preserve the guest's target. */
             const uint16_t clock = emu8k->wc + (pos - emu8k->pos) + 1;
-            const int latch_volume = (clock & 31) == ((c + 1) & 31);
+            int latch_volume = (clock & 31) == ((c + 1) & 31);
             if (emu_voice->vol_trigger_pending && latch_volume &&
-                (uint16_t) (clock - emu_voice->vol_trigger_clock) >= 2)
+                (uint16_t) (clock - emu_voice->vol_trigger_clock) >= 2) {
+                /* The first release slot keeps the existing target. */
+                latch_volume = emu_voice->vol_trigger_pending != EMU8K_VOL_RELEASE_PENDING;
                 emu_voice->vol_trigger_pending = 0;
-            emu8k_voice_envelope_tick(emu_voice, 1, !emu_voice->vol_trigger_pending,
+            }
+            const int advance_volume = !emu_voice->vol_trigger_pending &&
+                (latch_volume || !DCYSUSV_IS_RELEASE(emu_voice->dcysusv));
+            emu8k_voice_envelope_tick(emu_voice, 1, advance_volume,
                                       latch_volume && !emu_voice->vol_trigger_pending);
             /*
             I've recopilated these sentences to get an idea of how to loop
