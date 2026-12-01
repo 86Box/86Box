@@ -96,6 +96,13 @@ extern bool cpu_thread_running;
 #include <QUrl>
 #include <QMenuBar>
 #include <QCheckBox>
+#ifdef RDV2X_DEBUG_MENU
+#    include <QDialogButtonBox>
+#    include <QDoubleSpinBox>
+#    include <QFormLayout>
+#    include <QSpinBox>
+#    include <86box/vid_rdv2x_debug.h>
+#endif
 #include <QActionGroup>
 #include <QOpenGLContext>
 #include <QScreen>
@@ -227,6 +234,102 @@ MainWindow::MainWindow(QWidget *parent)
     extern MainWindow *main_window;
     main_window = this;
     ui->setupUi(this);
+#ifdef RDV2X_DEBUG_MENU
+    auto *veriteDebugMenu = ui->menuTools->addMenu(tr("Vérité Debug"));
+    auto *veriteConfigure = veriteDebugMenu->addAction(tr("Dynarec Settings…"));
+    connect(veriteConfigure, &QAction::triggered, this, [this] {
+        QDialog dialog(this);
+        dialog.setWindowTitle(tr("Vérité Dynarec Settings"));
+        QFormLayout form(&dialog);
+        const unsigned options = rdv86_debug_get_options();
+        QCheckBox interpret(&dialog), chaining(&dialog), loops(&dialog), fold(&dialog);
+        interpret.setChecked(options & RDV86_DEBUG_INTERPRET);
+        chaining.setChecked(options & RDV86_DEBUG_CHAIN);
+        loops.setChecked(options & RDV86_DEBUG_LOOPS);
+        fold.setChecked(options & RDV86_DEBUG_FOLD);
+        QSpinBox blockLimit(&dialog);
+        blockLimit.setRange(2, RDV86_DEBUG_MAX_BLOCK);
+        blockLimit.setValue(static_cast<int>(options >> RDV86_DEBUG_SHIFT));
+        form.addRow(tr("Force interpreter"), &interpret);
+        form.addRow(tr("Direct block chaining"), &chaining);
+        form.addRow(tr("Compile self-loops"), &loops);
+        form.addRow(tr("Optimize intermediate code"), &fold);
+        form.addRow(tr("Maximum instructions per block"), &blockLimit);
+        QDialogButtonBox actions(QDialogButtonBox::Ok | QDialogButtonBox::Cancel |
+                                 QDialogButtonBox::RestoreDefaults, &dialog);
+        connect(&actions, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+        connect(&actions, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+        connect(actions.button(QDialogButtonBox::RestoreDefaults), &QPushButton::clicked,
+                &dialog, [&] {
+                    interpret.setChecked(false);
+                    chaining.setChecked(true);
+                    loops.setChecked(true);
+                    fold.setChecked(true);
+                    blockLimit.setValue(RDV86_DEBUG_MAX_BLOCK);
+                });
+        form.addRow(&actions);
+        if (dialog.exec() == QDialog::Accepted) {
+            unsigned updated = rdv86_debug_get_options() & RDV86_DEBUG_MULTIPASS_Z;
+            updated |= static_cast<unsigned>(blockLimit.value()) << RDV86_DEBUG_SHIFT;
+            if (interpret.isChecked()) updated |= RDV86_DEBUG_INTERPRET;
+            if (chaining.isChecked()) updated |= RDV86_DEBUG_CHAIN;
+            if (loops.isChecked()) updated |= RDV86_DEBUG_LOOPS;
+            if (fold.isChecked()) updated |= RDV86_DEBUG_FOLD;
+            rdv86_debug_set_options(updated);
+        }
+    });
+    auto *veriteDepth = veriteDebugMenu->addAction(tr("Allow one depth step in multipass blending"));
+    veriteDepth->setCheckable(true);
+    connect(veriteDebugMenu, &QMenu::aboutToShow, this, [veriteDepth] {
+        veriteDepth->setChecked((rdv86_debug_get_options() & RDV86_DEBUG_MULTIPASS_Z) != 0);
+    });
+    connect(veriteDepth, &QAction::triggered, this, [](bool enabled) {
+        unsigned options = rdv86_debug_get_options() & ~RDV86_DEBUG_MULTIPASS_Z;
+        if (enabled)
+            options |= RDV86_DEBUG_MULTIPASS_Z;
+        rdv86_debug_set_options(options);
+    });
+    auto *veriteClocks = veriteDebugMenu->addAction(tr("Clock Overrides…"));
+    connect(veriteClocks, &QAction::triggered, this, [this] {
+        QDialog dialog(this);
+        dialog.setWindowTitle(tr("Vérité Clock Overrides"));
+        QFormLayout form(&dialog);
+        const rdv86_debug_clocks clocks = rdv86_debug_get_clocks();
+        QDoubleSpinBox system(&dialog), memory(&dialog), pixel(&dialog);
+        const auto configureClock = [](QDoubleSpinBox &input, unsigned khz) {
+            input.setDecimals(1);
+            input.setRange(0.0, RDV86_CLOCK_MAX_KHZ / 1000.0);
+            input.setSingleStep(RDV86_CLOCK_MIN_KHZ / 1000.0);
+            input.setSuffix(tr(" MHz"));
+            input.setSpecialValueText(tr("Guest PLL"));
+            input.setValue(khz / 1000.0);
+        };
+        configureClock(system, clocks.system_khz);
+        configureClock(memory, clocks.memory_khz);
+        configureClock(pixel, clocks.pixel_khz);
+        form.addRow(tr("RISC clock (SClk)"), &system);
+        form.addRow(tr("Memory clock (MClk)"), &memory);
+        form.addRow(tr("Native pixel clock (PClk)"), &pixel);
+        QDialogButtonBox actions(QDialogButtonBox::Ok | QDialogButtonBox::Cancel |
+                                 QDialogButtonBox::RestoreDefaults, &dialog);
+        connect(&actions, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+        connect(&actions, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+        connect(actions.button(QDialogButtonBox::RestoreDefaults), &QPushButton::clicked,
+                &dialog, [&] {
+                    system.setValue(0.0);
+                    memory.setValue(0.0);
+                    pixel.setValue(0.0);
+                });
+        form.addRow(&actions);
+        if (dialog.exec() == QDialog::Accepted) {
+            rdv86_debug_set_clocks({static_cast<unsigned>(qRound(system.value() * 1000.0)),
+                                    static_cast<unsigned>(qRound(memory.value() * 1000.0)),
+                                    static_cast<unsigned>(qRound(pixel.value() * 1000.0))});
+        }
+    });
+    auto *veriteProfile = veriteDebugMenu->addAction(tr("Log Dynarec Statistics"));
+    connect(veriteProfile, &QAction::triggered, this, &rdv86_debug_request_profile);
+#endif
     updateMenuKeyboardState();
     status->setSoundMenu(ui->menuSound);
     midiOutGroup = new QActionGroup(this);

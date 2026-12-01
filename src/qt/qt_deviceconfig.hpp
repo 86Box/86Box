@@ -2,6 +2,9 @@
 #define QT_DEVICECONFIG_HPP
 
 #include <QDialog>
+#include <QList>
+#include <QPair>
+#include <QVariant>
 
 #include "qt_settings.hpp"
 #include "qt_settings_completer.hpp"
@@ -16,6 +19,7 @@ class DeviceConfig;
 
 class QTabWidget;
 class Settings;
+class QCheckBox;
 
 class DeviceConfig : public QDialog {
     Q_OBJECT
@@ -25,16 +29,20 @@ public:
     ~DeviceConfig() override;
 
     static int     ConfigureDevice(const _device_ *device, int instance = 0,
-                                   Settings *settings = qobject_cast<Settings *>(Settings::settings));
+                                   Settings *settings = qobject_cast<Settings *>(Settings::settings),
+                                   QVariantMap *stagedConfig = nullptr);
     static QString DeviceName(const _device_ *device, const char *internalName = nullptr, int bus = 0);
     static QString MouseName(int mouseId, int machineId);
 
 private:
     Ui::DeviceConfig * ui;
     int                machine_cfg_changed;
+    QVariantMap       *stagedConfig = nullptr;
     QTabWidget        *configTabs = nullptr;
+    QWidget           *advancedPage = nullptr;
+    QList<QPair<QCheckBox *, bool>> advancedDefaults;
 
-    void               ProcessConfig(void *dc, const void *c, bool is_dep);
+    bool               ProcessConfig(void *dc, const void *c, bool is_dep);
     void               GreyOutTakenEisaSlots(class QComboBox *cbox, int instance);
 
 private slots:

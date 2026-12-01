@@ -21,20 +21,27 @@
 #include "qt_settings.hpp"
 
 #include <QDebug>
+#include <QCoreApplication>
 #include <QComboBox>
 #include <QPushButton>
 #include <QFormLayout>
+#include <QGroupBox>
 #include <QSpinBox>
 #include <QCheckBox>
 #include <QFrame>
+#include <QIcon>
 #include <QLineEdit>
 #include <QLabel>
 #include <QDir>
+#include <QRegularExpression>
+#include <QScreen>
+#include <QScrollArea>
 #include <QSettings>
 #include <QSet>
 #include <QStandardItemModel>
+#include <QStyle>
 #include <QTabWidget>
-#include <QStringBuilder>
+#include <QVBoxLayout>
 #include <QCollator>
 
 extern "C" {
@@ -214,7 +221,7 @@ DeviceConfig::GreyOutTakenEisaSlots(QComboBox *cbox, int instance)
     }
 }
 
-void
+bool
 DeviceConfig::ProcessConfig(void *dc, const void *c, const bool is_dep)
 {
     auto         *device_context = static_cast<device_context_t *>(dc);
@@ -225,28 +232,13 @@ DeviceConfig::ProcessConfig(void *dc, const void *c, const bool is_dep)
     int           p;
     int           q;
     auto         *formLayout     = ui->formLayout;
+    auto         *pageForm       = formLayout;
 
     if (config == NULL)
-        return;
+        return false;
 
     for (; config->type != CONFIG_END; ++config) {
         const int config_type = config->type & CONFIG_TYPE_MASK;
-
-        if (config_type == CONFIG_ADVANCED && !is_dep) {
-            if (!configTabs) {
-                configTabs = new QTabWidget(this);
-                ui->verticalLayout->removeWidget(ui->generalPage);
-                configTabs->addTab(ui->generalPage, tr("General"));
-                ui->verticalLayout->insertWidget(0, configTabs);
-            }
-
-            auto *page = new QWidget(configTabs);
-            formLayout = new QFormLayout(page);
-            formLayout->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
-            /* A marker can name a separate page using its description. */
-            configTabs->addTab(page, config->description && config->description[0] ? tr(config->description) : tr("Advanced"));
-            continue;
-        }
 
         /* Ignore options of the wrong class. */
         if (!!(config->type & CONFIG_DEP) != is_dep)
@@ -256,17 +248,67 @@ DeviceConfig::ProcessConfig(void *dc, const void *c, const bool is_dep)
         if (!!(config->type & CONFIG_DEP) && (config_type == CONFIG_BIOS))
             continue;
 
+        if (!is_dep && (config_type == CONFIG_ADVANCED || config_type == CONFIG_DRIVER_COMPAT)) {
+            if (!configTabs) {
+                configTabs = new QTabWidget(this);
+                ui->verticalLayout->removeWidget(ui->generalPage);
+                configTabs->addTab(ui->generalPage, tr("General"));
+                ui->verticalLayout->insertWidget(0, configTabs);
+            }
+
+            auto *page = new QWidget(configTabs);
+            if (config_type == CONFIG_DRIVER_COMPAT) {
+                advancedPage = page;
+                auto *pageLayout = new QVBoxLayout(page);
+                auto *caution = new QLabel(tr("Do not touch unless you know what you're doing."));
+                auto font = caution->font();
+                font.setBold(true);
+                caution->setFont(font);
+                caution->setWordWrap(true);
+                pageLayout->addWidget(caution);
+                auto *hint = new QLabel(tr("Clear a switch to use the corresponding datasheet behavior."));
+                hint->setWordWrap(true);
+                pageLayout->addWidget(hint);
+                auto *unlock = new QCheckBox(tr("I know what I'm doing"));
+                unlock->setObjectName(QStringLiteral("unlockAdvancedSettings"));
+                pageLayout->addWidget(unlock);
+
+                auto *overrides = new QGroupBox(tr("Driver compatibility"));
+                overrides->setEnabled(false);
+                connect(unlock, &QCheckBox::toggled, overrides, &QGroupBox::setEnabled);
+                pageLayout->addWidget(overrides);
+                pageLayout->addStretch();
+                formLayout = new QFormLayout(overrides);
+            } else {
+                formLayout = new QFormLayout(page);
+            }
+            formLayout->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+            pageForm = formLayout;
+            /* A marker can name a separate page using its description. */
+            configTabs->addTab(page, config->description && config->description[0] ? tr(config->description) : tr("Advanced"));
+            continue;
+        }
+
+        if (config_type == CONFIG_GROUP) {
+            auto *group = new QGroupBox(tr(config->description));
+            formLayout = new QFormLayout(group);
+            formLayout->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+            pageForm->addRow(group);
+            continue;
+        }
+
         const int config_major_type = (config_type >> CONFIG_SHIFT) << CONFIG_SHIFT;
 
         int  value    = 0;
         auto selected = blank;
+        const QVariant staged = stagedConfig ? stagedConfig->value(QLatin1String(config->name)) : QVariant();
 
         switch (config_major_type) {
             default:
                 break;
             case CONFIG_TYPE_INT:
-                value = config_get_int(device_context->name, const_cast<char *>(config->name),
-                                       config->default_int);
+                value = staged.isValid() ? staged.toInt()
+                                         : config_get_int(device_context->name, config->name, config->default_int);
                 break;
             case CONFIG_TYPE_HEX16:
                 value = config_get_hex16(device_context->name, const_cast<char *>(config->name),
@@ -277,12 +319,13 @@ DeviceConfig::ProcessConfig(void *dc, const void *c, const bool is_dep)
                                          config->default_int);
                 break;
             case CONFIG_TYPE_STRING:
-                selected = config_get_string(device_context->name, const_cast<char *>(config->name),
-                                             const_cast<char *>(config->default_string));
+                selected = staged.isValid() ? staged.toString()
+                                            : QString::fromUtf8(config_get_string(device_context->name, config->name,
+                                                                                 const_cast<char *>(config->default_string)));
                 break;
         }
 
-        switch (config->type) {
+        switch (config->type & ~CONFIG_WARN_PERFORMANCE) {
             default:
                 break;
             case CONFIG_BINARY:
@@ -290,7 +333,27 @@ DeviceConfig::ProcessConfig(void *dc, const void *c, const bool is_dep)
                     auto *cbox = new QCheckBox();
                     cbox->setObjectName(config->name);
                     cbox->setChecked(value > 0);
-                    formLayout->addRow(tr(config->description).append(colon), cbox);
+                    if (config->type & CONFIG_WARN_PERFORMANCE) {
+                        const QIcon icon(QStringLiteral(":/misc/qt/icons/warning.ico"));
+                        const QString warning = QCoreApplication::translate(
+                            "SettingsMachine", "These settings are only needed by software that depends on "
+                                               "very specific hardware behavior. They can greatly reduce performance.");
+                        const auto updateWarning = [cbox, icon, warning](bool enabled) {
+                            cbox->setIcon(enabled ? icon : QIcon());
+                            cbox->setToolTip(enabled ? warning : QString());
+                        };
+                        connect(cbox, &QCheckBox::toggled, cbox, updateWarning);
+                        updateWarning(cbox->isChecked());
+                    }
+                    if (formLayout == pageForm &&
+                        !(advancedPage && advancedPage->isAncestorOf(formLayout->parentWidget()))) {
+                        formLayout->addRow(tr(config->description).append(colon), cbox);
+                    } else {
+                        cbox->setText(tr(config->description));
+                        formLayout->addRow(cbox);
+                    }
+                    if (advancedPage && advancedPage->isAncestorOf(cbox))
+                        advancedDefaults.append({cbox, config->default_int > 0});
                     break;
                 }
 #ifdef USE_RTMIDI
@@ -447,32 +510,22 @@ DeviceConfig::ProcessConfig(void *dc, const void *c, const bool is_dep)
                     fileField->setObjectName(config->name);
                     fileField->setFileName(selected);
                     fileField->setCreateFile(!!config->default_int);
-                    /* Get the actually used part of the filter */
-#if QT_VERSION < QT_VERSION_CHECK(5, 14, 0)
-                    QString filter = QString(config->file_filter).left(static_cast<int>(strcspn(config->file_filter, "|")));
-#else
-                    QString filter = QString(config->file_filter).split("|").at(0);
-#endif
-                    /* Extract the description and the extension list */
-                    QRegularExpressionMatch match       = QRegularExpression("(.+) \\((.+)\\)$").match(filter);
-                    QString                 description = match.captured(1);
-                    QString                 extensions  = match.captured(2);
-                    /* Split the extension list up and strip the filename globs */
-                    QRegularExpression re("\\*\\.(.*)");
-#if QT_VERSION < QT_VERSION_CHECK(5, 14, 0)
-                    QStringList extensionList;
-                    int         i = 0;
-                    while (extensions.section(' ', i, i) != "") {
-                        QString extension = re.match(extensions.section(' ', i, i)).captured(1);
-                        extensionList.append(extension);
-                        i++;
+                    const QString filter = QString::fromUtf8(config->file_filter).section('|', 0, 0);
+                    static const QRegularExpression extensionFilter(
+                        QStringLiteral(R"(^(.+) \((\*\.[^\s()]+(?:\s+\*\.[^\s()]+)*)\)$)"));
+                    const auto match = extensionFilter.match(filter);
+                    QString nameFilters = tr("All files") + QStringLiteral(" (*)");
+                    if (match.hasMatch()) {
+                        QStringList extensions = match.captured(2).simplified().split(' ');
+                        for (auto &extension : extensions)
+                            extension.remove(0, 2); // Strip "*." for DlgFilter.
+                        nameFilters.prepend(tr(match.captured(1).toUtf8().constData()) + util::DlgFilter(extensions));
                     }
-#else
-                    QStringList extensionList = extensions.split(" ");
-                    for (int i = 0; i < extensionList.count(); i++)
-                        extensionList[i] = re.match(extensionList[i]).captured(1);
-#endif
-                    fileField->setFilter(tr(description.toUtf8().constData()) % util::DlgFilter(extensionList) % tr("All files") % util::DlgFilter({ "*" }, true));
+                    fileField->setFilter(nameFilters);
+                    if (formLayout != ui->formLayout) {
+                        fileField->setMinimumWidth(fileField->minimumSizeHint().width());
+                        fileField->setMaximumWidth(QWIDGETSIZE_MAX);
+                    }
                     formLayout->addRow(tr(config->description).append(colon), fileField);
                     break;
                 }
@@ -591,10 +644,11 @@ DeviceConfig::ProcessConfig(void *dc, const void *c, const bool is_dep)
         connect(cbox_bios, QOverload<int>::of(&QComboBox::currentIndexChanged), this, &DeviceConfig::on_comboIndexChanged);
 
     on_comboIndexChanged(bios);
+    return formLayout != ui->formLayout;
 }
 
 int
-DeviceConfig::ConfigureDevice(const _device_ *device, int instance, Settings *settings)
+DeviceConfig::ConfigureDevice(const _device_ *device, int instance, Settings *settings, QVariantMap *stagedConfig)
 {
     const QString blank          = "";
 
@@ -617,34 +671,90 @@ DeviceConfig::ConfigureDevice(const _device_ *device, int instance, Settings *se
     bios_rows     = 0;
 
     DeviceConfig dc(settings);
+    dc.stagedConfig = stagedConfig;
     dc.setWindowTitle(tr("%1 Device Configuration").arg(DeviceName(device, device->internal_name, -1)));
 
     device_context_t device_context;
     device_set_context(&device_context, device, instance);
 
-    const auto device_label = new QLabel(DeviceName(device, device->internal_name, -1));
-    device_label->setAlignment(Qt::AlignCenter);
-    dc.ui->formLayout->addRow(device_label);
-    const auto line = new QFrame;
-    line->setFrameShape(QFrame::HLine);
-    line->setFrameShadow(QFrame::Sunken);
-    dc.ui->formLayout->addRow(line);
     const _device_config_ *config = device->config;
 
-    dc.ProcessConfig(&device_context, config, false);
+    if (dc.ProcessConfig(&device_context, config, false)) {
+        const QSize preferredSize = dc.sizeHint();
+        auto *scroll = new QScrollArea;
+        scroll->setFrameShape(QFrame::NoFrame);
+        scroll->setWidgetResizable(true);
+        auto *tabs = dc.configTabs;
+        if (tabs)
+            tabs->removeTab(tabs->indexOf(dc.ui->generalPage));
+        else
+            dc.ui->verticalLayout->removeWidget(dc.ui->generalPage);
+        scroll->setWidget(dc.ui->generalPage);
+        if (tabs) {
+            tabs->insertTab(0, scroll, tr("General"));
+            tabs->setCurrentIndex(0);
+        } else {
+            dc.ui->verticalLayout->insertWidget(0, scroll);
+        }
+        if (dc.advancedPage) {
+            const int advanced = tabs->indexOf(dc.advancedPage);
+            const QIcon warningIcon(QStringLiteral(":/misc/qt/icons/warning.ico"));
+            const auto updateWarning = [tabs, advanced, checks = dc.advancedDefaults, warningIcon] {
+                bool changed = false;
+                for (const auto &option : checks) {
+                    const bool differs = option.first->isChecked() != option.second;
+                    option.first->setIcon(differs ? warningIcon : QIcon());
+                    changed |= differs;
+                }
+                tabs->setTabIcon(advanced, changed ? warningIcon : QIcon());
+                tabs->setTabToolTip(advanced, changed ? tr("Advanced settings differ from their defaults.") : QString());
+            };
+            for (const auto &option : dc.advancedDefaults)
+                connect(option.first, &QCheckBox::toggled, tabs, updateWarning);
+            updateWarning();
+        }
 
-    dc.setFixedSize(dc.minimumSizeHint());
+        const int border = 2 * dc.style()->pixelMetric(QStyle::PM_DefaultFrameWidth, nullptr, &dc);
+        const int caption = dc.style()->pixelMetric(QStyle::PM_TitleBarHeight, nullptr, &dc);
+        const QSize workArea = util::screenOfWidget(&dc)->availableGeometry().size();
+        const QSize contentSize = tabs ? preferredSize.expandedTo(dc.sizeHint()) : preferredSize;
+        dc.resize(contentSize.boundedTo(workArea - QSize(border, border + caption)));
+    } else {
+        const auto device_label = new QLabel(DeviceName(device, device->internal_name, -1));
+        device_label->setAlignment(Qt::AlignCenter);
+        dc.ui->formLayout->insertRow(0, device_label);
+        const auto line = new QFrame;
+        line->setFrameShape(QFrame::HLine);
+        line->setFrameShadow(QFrame::Sunken);
+        dc.ui->formLayout->insertRow(1, line);
+        dc.setFixedSize(dc.minimumSizeHint());
+    }
 
     if (dc.exec() == QDialog::Accepted) {
         if (config == NULL)
             return 0;
 
-        config = device->config;
-        while (config->type != CONFIG_END) {
-            const int config_type       = config->type & CONFIG_TYPE_MASK;
-            if (config_type == CONFIG_ADVANCED) {
-                ++config;
+        for (config = device->config; config->type != CONFIG_END; ++config) {
+            const int config_type = config->type & CONFIG_TYPE_MASK;
+            if (config_type == CONFIG_GROUP || config_type == CONFIG_ADVANCED || config_type == CONFIG_DRIVER_COMPAT)
                 continue;
+
+            // These settings are committed by the parent dialog.
+            if (stagedConfig) {
+                auto option = stagedConfig->find(QLatin1String(config->name));
+                if (option != stagedConfig->end()) {
+                    switch (config->type) {
+                        case CONFIG_SELECTION:
+                            option.value() = dc.findChild<QComboBox *>(config->name)->currentData();
+                            continue;
+                        case CONFIG_FNAME:
+                            option.value() = dc.findChild<FileField *>(config->name)->fileName();
+                            continue;
+                        case CONFIG_STRING:
+                            option.value() = dc.findChild<QLineEdit *>(config->name)->text();
+                            continue;
+                    }
+                }
             }
             const int config_major_type = (config_type >> CONFIG_SHIFT) << CONFIG_SHIFT;
 
@@ -672,7 +782,7 @@ DeviceConfig::ConfigureDevice(const _device_ *device, int instance, Settings *se
                     break;
             }
 
-            switch (config->type) {
+            switch (config->type & ~CONFIG_WARN_PERFORMANCE) {
                 default:
                     break;
                 case CONFIG_BINARY:
@@ -821,7 +931,6 @@ DeviceConfig::ConfigureDevice(const _device_ *device, int instance, Settings *se
                         break;
                     }
             }
-            config++;
         }
     }
 

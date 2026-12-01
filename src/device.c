@@ -271,22 +271,31 @@ device_set_context(device_context_t *ctx, const device_t *dev, int inst)
         { .old = "ATI 3D Rage IIC AGP", .new = "ATI Rage IIc AGP" },
         { .old = "ATI 3D Rage Pro Turbo AGP (On-Board)", .new = "ATI Rage Pro Turbo AGP (On-Board)" },
         { .old = "Novell NE2100/NE1500T", .new = "Novell NE2100" },
+        { .old = "Rendition Verite V2200 (experimental)", .new = "Rendition Verite V2200" },
         { 0 }
     };
+
+    /* The INI reader encodes section names in the current locale. Use
+       ASCII keys for these UTF-8 labels and keep the V2200's existing key. */
+    const char *name = dev->name;
+    if (!strcmp(name, "Rendition Vérité V1000"))
+        name = "Rendition Verite V1000";
+    else if (!strcmp(name, "Rendition Vérité V2200"))
+        name = "Rendition Verite V2200";
 
     ctx->dev      = dev;
     ctx->instance = inst;
     if (inst)
-        sprintf(ctx->name, "%s #%i", dev->name, inst);
+        sprintf(ctx->name, "%s #%i", name, inst);
     else
-        strncpy(ctx->name, dev->name, sizeof(ctx->name) - 1);
+        strncpy(ctx->name, name, sizeof(ctx->name) - 1);
 
     if (!config_find_section(ctx->name)) {
         /* Find and migrate old config sections. */
         void *old_sec;
         char  old_name[2048];
         for (int i = 0; section_migrations[i].new; i++) {
-            if (!strcmp(dev->name, section_migrations[i].new)) {
+            if (!strcmp(name, section_migrations[i].new)) {
                 if (inst) {
                     sprintf(old_name, "%s #%i", section_migrations[i].old, inst);
                     old_sec = config_find_section(old_name);
@@ -306,7 +315,7 @@ device_set_context(device_context_t *ctx, const device_t *dev, int inst)
         if (inst) {
             /* If a numbered section is not present, but a non-numbered of
                the same name is, rename the non-numbered section to numbered. */
-            old_sec = config_find_section((char *) dev->name);
+            old_sec = config_find_section((char *) name);
             if (old_sec)
                 config_rename_section(old_sec, ctx->name);
         }
@@ -682,6 +691,16 @@ device_get_priv(const device_t *dev)
     }
 
     return (NULL);
+}
+
+void *
+device_get_priv_inst(const device_t *dev, int inst)
+{
+    for (uint16_t c = 0; c < DEVICE_MAX; c++) {
+        if (devices[c] == dev && device_state[c].inst == inst)
+            return device_priv[c];
+    }
+    return NULL;
 }
 
 int
