@@ -68,6 +68,16 @@ s3_savage_3d_log(const char *fmt, ...)
 #    define s3_savage_3d_log(fmt, ...)
 #endif
 
+/* Hot pixel-path helpers are forced inline into the specialised span
+   loops (draw_triangle_exec()). */
+#if defined(__GNUC__) || defined(__clang__)
+#    define S3D_INLINE static inline __attribute__((always_inline))
+#elif defined(_MSC_VER)
+#    define S3D_INLINE static __forceinline
+#else
+#    define S3D_INLINE static inline
+#endif
+
 /* Register indices. */
 #define R_DRAWLOCALCTRL 0x1e
 #define R_TEXPALADDR    0x1f
@@ -147,6 +157,7 @@ static const tile_info_t tile_32   = { 32, 16, 8, 2, 4, 8, { 0xc0, 0x80 } };
 
 typedef struct tex_state_t {
     int                enabled;
+    int                stage; /* 0 or 1 */
     int                fmt;
     int                lw, lh; /* log2 size */
     uint32_t           base;
@@ -411,6 +422,7 @@ tex_setup(raster_t *r, int n)
     int          h;
 
     t->enabled = !!(desc & (1 << (25 + n)));
+    t->stage   = n;
     if (!t->enabled)
         return;
 
@@ -621,9 +633,9 @@ comb_classify(raster_t *r, tex_state_t *t)
         t->fast_c = t->fast_a = FAST_NONE;
 }
 
-static inline void apply_texture_dec(const tex_state_t *t, uint32_t texel, const int *diff, int *cur);
+S3D_INLINE void apply_texture_dec(const tex_state_t *t, uint32_t texel, const int *diff, int *cur);
 
-static inline void
+S3D_INLINE void
 apply_texture_fast(const raster_t *r, const tex_state_t *t, uint32_t texel, const int *diff, int *cur)
 {
     if (t->fast_c == FAST_NONE) {
@@ -689,7 +701,7 @@ pal_setup(raster_t *r)
 
 /* Address of texel (x, y) (blocks for S3TC; both >= 0) in a level, with
    the level's layout worked out by tex_setup(). */
-static inline uint32_t
+S3D_INLINE uint32_t
 tex_addr(const tex_state_t *t, int level, int x, int y)
 {
     const tile_info_t *ti = t->ti;
@@ -807,16 +819,16 @@ dxt_decode(savage_t *dev, const tex_state_t *t, uint32_t blk, uint32_t *out)
         out[i] = (pal[(bits >> (2 * i)) & 3] & 0xffffff) | ((uint32_t) al[i] << 24);
 }
 
-static inline uint32_t tex_convert(const raster_t *r, const tex_state_t *t, uint32_t a);
+S3D_INLINE uint32_t tex_convert(const raster_t *r, const tex_state_t *t, uint32_t a);
 
 /* Four horizontally adjacent texels (x & ~3 .. x | 3) are contiguous in
    every uncompressed layout (subtiles are 4 texels wide), so they are
    decoded together and kept while the cache generation lasts. */
-static inline const uint32_t *
+S3D_INLINE const uint32_t *
 tex_row(tex_cache_t *tc, const tex_state_t *t, int level, int x, int y)
 {
     const raster_t *r     = tc->r;
-    uint32_t        stage = (uint32_t) (t - r->tex);
+    uint32_t        stage = (uint32_t) t->stage;
     uint32_t        tag   = 0x80000000u | (stage << 27) | ((uint32_t) level << 23) | ((uint32_t) (y & 0xfff) << 11) |
                      ((uint32_t) (x >> 2) & 0x7ff);
     int             e     = ((x >> 2) + (y << 3) + (level << 5) + (stage << 8)) & (ROW_CACHE - 1);
@@ -833,7 +845,7 @@ tex_row(tex_cache_t *tc, const tex_state_t *t, int level, int x, int y)
 }
 
 /* The 16 decoded texels of S3TC block (bx, by) of a level. */
-static inline const uint32_t *
+S3D_INLINE const uint32_t *
 tex_block(tex_cache_t *tc, const tex_state_t *t, int level, int bx, int by)
 {
     uint32_t blk = tex_addr(t, level, bx, by);
@@ -850,7 +862,7 @@ tex_block(tex_cache_t *tc, const tex_state_t *t, int level, int bx, int by)
 }
 
 /* Fetch texel (x, y) of a level as ARGB8888. */
-static inline uint32_t
+S3D_INLINE uint32_t
 tex_fetch(tex_cache_t *tc, const tex_state_t *t, int level, int x, int y)
 {
     if (t->s3tc)
@@ -859,7 +871,7 @@ tex_fetch(tex_cache_t *tc, const tex_state_t *t, int level, int x, int y)
 }
 
 /* One texel of an uncompressed format at addr, as ARGB8888. */
-static inline uint32_t
+S3D_INLINE uint32_t
 tex_convert(const raster_t *r, const tex_state_t *t, uint32_t a)
 {
     savage_t *dev = r->dev;
@@ -929,7 +941,7 @@ lerp_argb(uint32_t a, uint32_t b, int f)
     return rb | (ag << 8);
 }
 
-static inline uint32_t
+S3D_INLINE uint32_t
 tex_sample_level(tex_cache_t *tc, const tex_state_t *t, int level, float u, float v, int linear)
 {
     const raster_t *r = tc->r;
@@ -997,7 +1009,7 @@ tex_sample_level(tex_cache_t *tc, const tex_state_t *t, int level, float u, floa
 /* Filter modes (TexCtrl bits 1:0): 0 point, 1 bilinear, 3 trilinear (bilinear
    in the two nearest mip levels, blended by the LOD fraction). Point and
    bilinear use the nearest mip level when mipmapping is on. */
-static inline uint32_t
+S3D_INLINE uint32_t
 tex_sample(tex_cache_t *tc, const tex_state_t *t, float u, float v, float lod)
 {
     int      linear = (t->filter != 0);
@@ -1333,7 +1345,7 @@ comb_decode(const raster_t *r, tex_state_t *t)
 }
 
 /* apply_texture() on the decoded fields. */
-static inline void
+S3D_INLINE void
 apply_texture_dec(const tex_state_t *t, uint32_t texel, const int *diff, int *cur)
 {
     const int *bcc   = t->cb.bcc;
@@ -1502,7 +1514,7 @@ mark_page(savage_t *dev, uint32_t a, uint32_t *last)
    whether the pixel passes. The 32-bit depth buffer holds 24 bits of Z and,
    in bits 31:24, the 8-bit stencil (Mesa: zDepthSelect "24-bit depth buffer
    with 8 bits for stencil"). */
-static inline int
+S3D_INLINE int
 px_depth(const raster_t *r, span_t *sp, int x, float z)
 {
     savage_t *dev  = r->dev;
@@ -1594,7 +1606,7 @@ enum {
 
 /* Colour stage of one pixel that passed every test: specular, fog,
    blending, dithering and the write. */
-static inline void
+S3D_INLINE void
 px_color(const raster_t *r, span_t *sp, int x, int y, int *c, const int *spec, int fog)
 {
     savage_t *dev  = r->dev;
@@ -1864,7 +1876,7 @@ fast_log2(float v)
 /* Mip level from the larger screen-space footprint of a pixel. The texture
    coordinates are U/W' and V/W' with U, V and W' (= rhw) affine in screen
    space, so du/dx = (dU/dx - u dW'/dx) / W'. */
-static inline float
+S3D_INLINE float
 pixel_lod(const raster_t *r, const tex_state_t *t, const float *pu, const float *pv, const float *pw,
           float u, float v, float inv)
 {
@@ -2406,8 +2418,11 @@ tri_inside(const float ex[3][3], const int *tl, float px, float py)
 }
 
 
-static void
-draw_triangle_exec(const raster_t *r, tex_cache_t *tc, int tid, int nthr, const float *v0, const float *v1, const float *v2)
+/* The span loop, instantiated per texture configuration (T0, T1 constant)
+   by draw_triangle_exec() so each copy carries only the stages it uses. */
+S3D_INLINE void
+draw_triangle_body(const raster_t *r, tex_cache_t *tc, int tid, int nthr, const float *v0, const float *v1, const float *v2,
+                   const int T0, const int T1)
 {
     const float *v[3] = { v0, v1, v2 };
     savage_t    *dev  = r->dev;
@@ -2455,8 +2470,8 @@ draw_triangle_exec(const raster_t *r, tex_cache_t *tc, int tid, int nthr, const 
 
     need_spec = r->spec;
     need_fog  = r->fog_en && r->fog_vertex;
-    need_t0   = r->tex[0].enabled;
-    need_t1   = r->tex[1].enabled;
+    need_t0   = T0;
+    need_t1   = T1;
     need_z    = r->z_en || (r->fog_en && !r->fog_vertex);
 
     /* Depth first, before any shading: without stencil, a pixel that fails
@@ -2739,6 +2754,20 @@ draw_triangle_exec(const raster_t *r, tex_cache_t *tc, int tid, int nthr, const 
             px_color(r, &sp, x, y, c, spec, fog);
         }
     }
+}
+
+static void
+draw_triangle_exec(const raster_t *r, tex_cache_t *tc, int tid, int nthr, const float *v0, const float *v1, const float *v2)
+{
+    if (r->tex[0].enabled) {
+        if (r->tex[1].enabled)
+            draw_triangle_body(r, tc, tid, nthr, v0, v1, v2, 1, 1);
+        else
+            draw_triangle_body(r, tc, tid, nthr, v0, v1, v2, 1, 0);
+    } else if (r->tex[1].enabled)
+        draw_triangle_body(r, tc, tid, nthr, v0, v1, v2, 0, 1);
+    else
+        draw_triangle_body(r, tc, tid, nthr, v0, v1, v2, 0, 0);
 }
 
 /* ------------------------------------------------------------------ */
