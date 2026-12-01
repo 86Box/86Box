@@ -1,5 +1,47 @@
 # Vérité V1000 implementation notes
 
+Cacodemon345 wrote the V1000 PCI/VGA, Bt485 RAMDAC, DDC, native scanout and
+serial PLL code adapted for the shared RVUX core. The board code comes from
+[his V1000 branch at a6e91442](https://github.com/Cacodemon345/86Box/commit/a6e91442).
+
+## 86Box device
+
+Select **Rendition Vérité V1000** on a PCI machine and provide the 32 KiB
+Phoenix option ROM as `roms/video/verite/phx49.rom`. The board runs the RVUX
+V1000 profile and software pixel engine synchronously at the board's
+25 MHz RISC clock. The serial pixel PLL is independent of that clock.
+The RISC starts held, and the guest can load and start microcode through
+the native debug ports. A Creative CGL RISC boot ROM is still unavailable.
+
+The original 4 MiB `RELDIAG5` guest run at Pentium II 450 MHz reached the
+Mode X visual check. `TRALU` accepted 151 words and returned all 2,790
+reference words. The guest log reports zero comparison errors and successful
+DMA tests. The final visual output still needs to be checked against hardware.
+Direct replay also matches all 321,900 reference words across the 114 fixtures.
+
+The adapter schedules DMA with the shared board fabric. V1000 EDO and
+cache timing remain uncalibrated. The V1000 profile uses the interpreter
+and scalar renderer.
+
+On Windows 95 OSR2, the inbox driver (4.03.00.2030) reaches a 640×480,
+16-bit desktop with 4 MiB of VRAM. DirectX 6.1 DxDiag displayed the
+windowed rectangles and both windowed and full-screen bouncing boxes.
+
+The same PRISM3D Speedy3D probe completed 60 frames at 640×480 RGB565
+on both cards in the same Pentium II 450 MHz setup. The probe programs the
+appropriate PLL and pixel format for each board.
+
+| Adapter | Guest seconds | Host wall seconds | Host process CPU seconds |
+| --- | ---: | ---: | ---: |
+| V1000 interpreter | 2.25 | 19.66 | 19.89 |
+| V2200 default execution path | 1.25 | 3.14 | 3.27 |
+
+This is one run per card, timed from launching the demo through its
+60-frame completion message. VQuake 1.08 with V1000 microcode entered
+640×400 native mode and stayed black in the initial check.
+
+## Fixture analysis
+
 The 1996 Rendition `RELDIAG5` suite labels `DIAG4M9` for the 4 MiB V1000
 mask steps X and Y. Its archived reference words are the starting point
 for a V1000 core. The same payloads have been replayed on the V2200 and on
@@ -38,23 +80,6 @@ complete the guest's programmed I/O and DMA path as well.
 | Modulate and decal | Rounded Q8 modulation matches all `PLANET2` words and improves `PET114A` and `PET114F`. The decal controls leave residuals in `PET114A`, `PET114C`, and `PET114F`. | Rev. B describes the operations without specifying the full internal precision. The current V2200 uses normalized `/255` arithmetic. |
 | Packed alpha dithering | `PET112` matches when the dither offset also contributes to alpha quantization in 4444 and 1555. | Rev. B §4.8 gives color dither equations. Alpha dithering remains unverified on V2200. |
 | Texture-coordinate and filter edges | `PTST18A` has three residual samples at extreme perspective coordinates. `PETEST14` has two one-step differences in filtered, dithered 565 output. | Use independently measured V1000 and V2200 results to resolve arithmetic precision, overflow, wrapping, and clamping. |
-
-## First implementation milestones
-
-1. Add a V1000-specific core state and board interface. Use the original
-   V1000 option ROM and separate PCI, FIFO, and DMA validation. Reuse device
-   plumbing where the host interface matches.
-2. Cover the original `TRALU` branch chain, FIFO output and `rdraw`
-   writeback in the interpreter before adding native blocks. Check the
-   seed unit against V1000 data and add interpreter/recompiler comparison
-   once the rules are established.
-3. Reuse packed pixel and memory helpers where the output is shared.
-   Keep the clip rules, packed destination constant, and the fog, texture
-   and color-conversion precision as V1000 behavior with independent tests.
-   Start with the probes that isolate one behavior.
-4. Replay all 114 untouched fixtures at 4 MiB and then run the original DOS
-   diagnostic. Capture the FIFO and framebuffer at the guest boundary so
-   a direct-core success can be compared with a guest run.
 
 Sources include the archived Rendition `RELDIAG5` payloads, the [V2200
 Technical Specification, Rev. B](https://vgamuseum.info/images/doc/rendition/v2200_technical_specifications.pdf),

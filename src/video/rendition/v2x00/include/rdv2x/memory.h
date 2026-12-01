@@ -24,6 +24,7 @@ typedef struct rdv_memory {
     void *mmio_user;
     rdv_result (*mmio_read)(void *, uint32_t, unsigned, uint32_t *);
     rdv_result (*mmio_write)(void *, uint32_t, unsigned, uint32_t);
+    uint32_t mmio_alias_base; /* Optional second address for the peripheral window. */
     /* Optional power-of-two local VRAM address wrap for live hardware boards. */
     bool wrap_local;
     /* On live hardware, unpopulated local DRAM (>= local_bytes, < RDV_LOCAL_MAX)

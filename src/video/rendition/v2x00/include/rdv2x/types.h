@@ -9,7 +9,11 @@
 #include <stddef.h>
 #include <stdint.h>
 
-typedef enum rdv_chip { RDV_CHIP_V2100 = 0x2100, RDV_CHIP_V2200 = 0x2200 } rdv_chip;
+typedef enum rdv_chip {
+    RDV_CHIP_V1000 = 0x1000,
+    RDV_CHIP_V2100 = 0x2100,
+    RDV_CHIP_V2200 = 0x2200
+} rdv_chip;
 
 typedef enum rdv_result {
     RDV_OK = 0,

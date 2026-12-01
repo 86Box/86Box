@@ -15,6 +15,10 @@ static inline uint32_t load_be32(const uint8_t *p) {
     return ((uint32_t)p[0] << 24u) | ((uint32_t)p[1] << 16u) | ((uint32_t)p[2] << 8u) | p[3];
 #endif
 }
+static inline uint32_t map_peripheral_alias(const rdv_memory *m, uint32_t address) {
+    const uint32_t offset = address - m->mmio_alias_base;
+    return m->mmio_alias_base && offset <= 0xffcu ? 0xffe00000u + offset : address;
+}
 static inline uint32_t load_be16(const uint8_t *p) {
 #if defined(__GNUC__) || defined(__clang__)
     uint16_t w;
@@ -77,6 +81,7 @@ static rdv_result read_impl(rdv_memory *m, uint32_t address, unsigned size, uint
     uint32_t v;
     if (!m || !out)
         return RDV_ERR_CONFIG;
+    address = map_peripheral_alias(m, address);
     if (address >= 0xffe00000u && address <= 0xffe00ffcu) {
         if (!m->mmio_read)
             return RDV_ERR_UNIMPLEMENTED;
@@ -158,6 +163,7 @@ rdv_result rdv_memory_write(rdv_memory *m, uint32_t address, unsigned size, uint
     rdv_result rc;
     if (!m)
         return RDV_ERR_CONFIG;
+    address = map_peripheral_alias(m, address);
     if (address >= 0xffe00000u && address <= 0xffe00ffcu) {
         if (!m->mmio_write)
             return RDV_ERR_UNIMPLEMENTED;

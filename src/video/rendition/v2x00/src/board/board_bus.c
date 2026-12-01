@@ -49,6 +49,13 @@ static bool risc_native_map(uint32_t address, unsigned *offset, bool *byte_reg, 
     }
     return false;
 }
+
+static bool v1000_peripheral(uint32_t address, unsigned *offset) {
+    if (address < 0xffe00400u || address >= 0xffe00800u)
+        return false;
+    *offset = 0x80u + (address - 0xffe00400u) / 8u;
+    return true;
+}
 /* Rev B §10 Table 10: context readback has zero in unused bits. Keep raw
  * SPR values available to the register model and the renderer. */
 static rdv_result board_pixel_state_read(const rdv_board_bus *b, uint8_t index, uint32_t *out) {
@@ -82,7 +89,18 @@ static rdv_result board_risc_mmio_read(void *user, uint32_t address, unsigned wi
     bool byte_reg, read_only;
     if (!b || !b->initialized || !out)
         return RDV_ERR_CONFIG;
-    if (risc_native_map(address, &off, &byte_reg, &read_only)) {
+    const bool v1000 = b->device.chip == RDV_CHIP_V1000;
+    if (v1000 && v1000_peripheral(address, &off)) {
+        const bool ramdac = off >= 0xb0u && off < 0xc0u;
+        const unsigned native_width = ramdac ? 1u : width == 2u ? 4u : width;
+        if (!b->native_read_hook ||
+            !b->native_read_hook(b->native_changed_user, off, native_width, out))
+            return RDV_ERR_UNIMPLEMENTED;
+        if (width == 2u)
+            *out = (*out >> ((address & 2u) ? 0u : 16u)) & 0xffffu;
+        return RDV_OK;
+    }
+    if (!v1000 && risc_native_map(address, &off, &byte_reg, &read_only)) {
         const unsigned native_width = byte_reg ? 1u : 4u;
         if (byte_reg ? (width != 1u && width != 4u)
                      : (width != 4u && !b->pixel_state.permissive_hardware))
@@ -94,7 +112,7 @@ static rdv_result board_risc_mmio_read(void *user, uint32_t address, unsigned wi
     }
     /* Pixel Engine & Draw shadow state readback: StateIndex * 8 (§10 Table 10 p56).
      * Indices 128..130 (Decode IR/PC/S1) are host-only (n/a for RISC). */
-    if (address >= 0xffe00800u && address <= 0xffe00ff8u && !(address & 7u)) {
+    if (address >= 0xffe00800u && address < 0xffe01000u && (v1000 || !(address & 7u))) {
         unsigned index = (address - 0xffe00800u) / 8u;
         if (width != 4u)
             return RDV_ERR_ALIGNMENT;
@@ -124,6 +142,14 @@ static rdv_result board_risc_mmio_write(void *user, uint32_t address, unsigned w
         return RDV_ERR_CONFIG;
     unsigned off;
     bool byte_reg, read_only;
+    if (b->device.chip == RDV_CHIP_V1000) {
+        if (v1000_peripheral(address, &off) && off >= 0x90u && b->native_changed) {
+            const bool ramdac = off >= 0xb0u && off < 0xc0u;
+            const unsigned native_width = ramdac && (off != 0xb1u || width != 4u) ? 1u : 4u;
+            b->native_changed(b->native_changed_user, off, native_width, value);
+        }
+        return RDV_OK;
+    }
     if (risc_native_map(address, &off, &byte_reg, &read_only)) {
         const bool pal_data_32 = (off == 0xb1u && width == 4u);
         const unsigned native_width = pal_data_32 ? 4u : (byte_reg ? 1u : 4u);
@@ -170,6 +196,10 @@ static rdv_result board_pixel_sync(void *user, bool conditional) {
 }
 static void board_pixel_initialize(rdv_board_bus *b) {
     rdv_pixel_registers_init(&b->pixel_state, &b->device.mem);
+    if (b->device.chip == RDV_CHIP_V1000) {
+        rdv_pixel_registers_apply_hardware_defaults(&b->pixel_state);
+        rdv_software_graphics_apply_hardware_defaults(&b->software_graphics);
+    }
     /* RDV-EVID-133: correct GETPC relocation lets the reference driver
      * initialize the pixel state before drawing. No inferred empty reset
      * scissor is needed; unspecified reset fields remain unknown. */
@@ -222,19 +252,31 @@ rdv_result rdv_board_bus_init(rdv_board_bus *b, rdv_chip chip, uint8_t *vram, si
         return RDV_ERR_CONFIG;
     memset(b, 0, sizeof(*b));
     rdv_device_init(&b->device, chip, vram, bytes, risc_rom, rom_bytes);
+    if (chip == RDV_CHIP_V1000) {
+        rvux_profile v1000;
+        if (!rvux_profile_load(&v1000, "v1000"))
+            return RDV_ERR_CONFIG;
+        rc = rdv_risc_set_profile(&b->device.risc, &v1000);
+        if (rc != RDV_OK)
+            return rc;
+        b->device.risc.strict_hazards = false;
+    }
     b->device.mem.mmio_user = b;
     b->device.mem.mmio_write = board_risc_mmio_write;
     b->device.mem.mmio_read = board_risc_mmio_read;
+    /* RELDIAG5 builds 0x01e00400 for host-injected CRTC stores. */
+    if (chip == RDV_CHIP_V1000)
+        b->device.mem.mmio_alias_base = 0x01e00000u;
     b->device.mem.write_watch_user = b;
     b->device.mem.write_watch = board_write_watch;
-    b->risc_reset_armed = chip == RDV_CHIP_V2200;
+    b->risc_reset_armed = chip == RDV_CHIP_V2200 || (chip == RDV_CHIP_V1000 && rom_bytes);
     rc = rdv_fabric_init(&b->fabric, profile);
     if (rc != RDV_OK)
         return rc;
     rc = rdv_fabric_attach(&b->fabric, &b->device.mem);
     if (rc != RDV_OK)
         return rc;
-    rc = rdv_fabric_bind_risc(&b->fabric, &b->device.risc);
+    rc = chip == RDV_CHIP_V1000 ? RDV_OK : rdv_fabric_bind_risc(&b->fabric, &b->device.risc);
     if (rc != RDV_OK) {
         rdv_fabric_detach(&b->fabric);
         return rc;
@@ -270,7 +312,8 @@ rdv_result rdv_board_bus_init(rdv_board_bus *b, rdv_chip chip, uint8_t *vram, si
     }
     wr32(b->native, 0xa0, b->memctl);
     rdv_dma_reset(&b->dma);
-    (void)vrd_board_jit_init(b);
+    if (chip != RDV_CHIP_V1000)
+        (void)vrd_board_jit_init(b);
     b->initialized = true;
     return RDV_OK;
 }
@@ -412,17 +455,21 @@ static void board_soft_reset(rdv_board_bus *b) {
     rdv_risc_bind_pixel_status(&b->device.risc, &b->pixel_state, board_pixel_status);
     rdv_dma_reset(&b->dma);
     b->dma_due_valid = false;
-    b->interrupt_status = b->interrupt_enable = 0u;
+    b->interrupt_status = 0u;
+    if (b->device.chip != RDV_CHIP_V1000)
+        b->interrupt_enable = 0u;
     b->write_intr_armed[0] = b->write_intr_armed[1] = false;
     b->risc_tick_status = RDV_OK;
     b->risc_input_stall_valid = false;
     b->risc_step_active = false;
-    b->risc_reset_armed = true;
+    b->risc_reset_armed = b->device.chip != RDV_CHIP_V1000 || b->device.mem.rom_bytes != 0u;
     b->risc_held = true;
     b->fifo_low_above = true;
     b->chip_idle_previous = true;
     memset(b->flag_host_delay, 0, sizeof(b->flag_host_delay));
     rdv_fabric_invalidate_all(&b->fabric);
+    if (b->device.chip == RDV_CHIP_V1000)
+        return; /* The board's I/O configuration survives RISC reset. */
     /* MemCtl, PLLs, timing and VGA/native selection survive. Hercules 1.80
      * enables DMA before SoftReset and later submits DMA without re-enabling it.
      * The compatibility option retains DMA_En while canceling the transfer. */
@@ -447,7 +494,7 @@ static rdv_result board_state_read(rdv_board_bus *b, uint32_t *out) {
      * allowing read-only inspection at a drained, stable Idle boundary.
      * StateData instruction injection still requires an explicit hold. */
     const rdv_risc *r = &b->device.risc;
-    const unsigned out_limit = r->chip == RDV_CHIP_V2200 && !(r->flag & (1u << 30)) ? 6u : 8u;
+    const unsigned out_limit = rdv_risc_fifo_threshold(r, r->profile.risc.output_decode_limit);
     const bool stable_idle =
         board_core_drained(b) &&
         (r->halted || (b->risc_tick_status == RDV_STALL_INPUT && r->input.size == 0u) ||
@@ -540,7 +587,7 @@ static bool board_chip_idle(const rdv_board_bus *b) {
     if (b->risc_tick_status == RDV_STALL_INPUT && (r->input.size || b->host_fifo_count))
         idle = false;
     if (b->risc_tick_status == RDV_STALL_OUTPUT &&
-        r->output.size < (r->chip == RDV_CHIP_V2200 && !(r->flag & (1u << 30)) ? 6u : 8u))
+        r->output.size < rdv_risc_fifo_threshold(r, r->profile.risc.output_decode_limit))
         idle = false;
     return idle;
 }
