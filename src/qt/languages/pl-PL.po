@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
 "PO-Revision-Date: 2026-12-01 14:08+0000\n"
-"Last-Translator: Lili Kurek <lili@lili.lgbt>\n"
+"Last-Translator: ciapa <thepatryczek12@gmail.com>\n"
 "Language-Team: Polish <https://weblate.86box.net/projects/86box/86box/pl/>\n"
 "Language: pl-PL\n"
 "MIME-Version: 1.0\n"
@@ -4805,22 +4805,22 @@ msgid "%1 (write-protected)"
 msgstr "&1 (chroniony przed zapisem)"
 
 msgid "USB flash drive"
-msgstr ""
+msgstr "Pamięć flash USB"
 
 msgid "%1 is not a disk image."
-msgstr ""
+msgstr "%1 nie jest obrazem dysku."
 
 msgid "Flash drive images"
-msgstr ""
+msgstr "Obrazy pamięci flash USB"
 
 msgid "PCI card"
-msgstr ""
+msgstr "Karta PCI"
 
 msgid "hub"
-msgstr ""
+msgstr "hub"
 
 msgid "board"
-msgstr ""
+msgstr "płyta"
 
 msgid "now in port %1"
 msgstr ""
