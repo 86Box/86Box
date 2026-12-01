@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-01 14:06+0000\n"
+"PO-Revision-Date: 2026-12-01 14:07+0000\n"
 "Last-Translator: ciapa <thepatryczek12@gmail.com>\n"
 "Language-Team: Polish <https://weblate.86box.net/projects/86box/86box/pl/>\n"
 "Language: pl-PL\n"
@@ -4592,10 +4592,10 @@ msgid "Japan"
 msgstr "Japonia"
 
 msgid "Handshake Modem Standard"
-msgstr ""
+msgstr "Procedura nawiązywania połączenia"
 
 msgid "Automatic (from DTE speed)"
-msgstr ""
+msgstr "Automatyczna (wg prędkości DTE)"
 
 msgid "Connection Type"
 msgstr "Typ łącza"
@@ -4607,46 +4607,46 @@ msgid "Password"
 msgstr "Hasło"
 
 msgid "PPP Compression and Encryption"
-msgstr ""
+msgstr "Kompresja i szyfrowanie w protokole PPP"
 
 msgid "Automatic"
-msgstr ""
+msgstr "Automatyczna"
 
 msgid "Require MPPE"
-msgstr ""
+msgstr "Wymaga MPPE"
 
 msgid "PPP Multilink Group (same on each link)"
-msgstr ""
+msgstr "Grupa Multilink PPP (identyczna na każdym łączu)"
 
 msgid "PPP Primary DNS Server"
-msgstr ""
+msgstr "Główny serwer DNS (PPP)"
 
 msgid "PPP Secondary DNS Server"
-msgstr ""
+msgstr "Alternatywny serwer DNS PPP"
 
 msgid "CCP Directional Negotiation"
-msgstr ""
+msgstr "Negocjacja kierunkowa protokołu CCP"
 
 msgid "Bidirectional"
-msgstr ""
+msgstr "Dwukierunkowa"
 
 msgid "Transmit-Only"
-msgstr ""
+msgstr "Tylko nadawanie"
 
 msgid "Receive-Only"
-msgstr ""
+msgstr "Tylko odbieranie"
 
 msgid "Asymmetric Preferred"
-msgstr ""
+msgstr "Preferowane połączenie asymetryczne"
 
 msgid "PPP Callback (Microsoft CBCP)"
-msgstr ""
+msgstr "Wywołanie zwrotne PPP (Microsoft CBCP)"
 
 msgid "Offered (caller may decline)"
-msgstr ""
+msgstr "Przekierowano (dzwoniący może odrzucić)"
 
 msgid "Required (caller must accept)"
-msgstr ""
+msgstr "Wymagane (dzwoniący musi zaakceptować)"
 
 msgid "PPP Keepalive Interval (seconds, 0 = off)"
 msgstr ""
@@ -4685,16 +4685,20 @@ msgid "TCP send timeout"
 msgstr ""
 
 msgid "Card:"
-msgstr ""
+msgstr "Karta:"
 
 msgid "Hub:"
-msgstr ""
+msgstr "Hub:"
 
 msgid "Mass storage:"
-msgstr ""
+msgstr "Pamięć masowa:"
 
 msgid "Its drives are hard disks, CD-ROM drives and other removable devices set up on their own pages, on bus SCSI, in the channels named \"USB Mass Storage\". Each drive is one logical unit, in channel order."
 msgstr ""
+"Dyski twarde, napędy CD-ROM i inne urządzenia wymienne są skonfigurowane w "
+"osobnych zakładkach i podłączone do magistrali SCSI w sekcji "
+"\"Pamięć masowa USB\". Każdy napęd stanowi jedną jednostkę logiczną, zgodnie "
+"z kolejnością kanałów."
 
 msgid "Hard disks…"
 msgstr "Dyski twarde…"
