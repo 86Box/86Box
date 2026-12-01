@@ -564,15 +564,6 @@ pc98_attribute_blink_off(const pc98_86box_t *d, const upd7220_t *g)
     return phase >= 6u * br;
 }
 
-static void pc98_render_graphics_text_area(pc98_86box_t              *d,
-                                           const upd7220_t           *g,
-                                           const upd7220_partition_t *area,
-                                           unsigned                   back_y,
-                                           unsigned                   zoom,
-                                           unsigned                   lines,
-                                           unsigned                   first,
-                                           unsigned                   last);
-
 static void
 pc98_render_graphics(pc98_86box_t *d, unsigned first, unsigned last)
 {
@@ -610,11 +601,9 @@ pc98_render_graphics(pc98_86box_t *d, unsigned first, unsigned last)
             if (interlace)
                 lines <<= 1;
         } else {
-            /* In mixed mode, non-bitmap partitions are text from this GDC.
-             * Their zero LEN field is empty (the 1024-line rule is bitmap-only). */
+            /* The graphics GDC is not connected to TVRAM or the character
+             * generator. Non-bitmap areas produce no text on this board. */
             lines = area.len ? ((area.len + lr - 1u) / lr) * lr : 0u;
-            pc98_render_graphics_text_area(d, g, &area, back_y, zoom, lines,
-                                           first, last);
             back_y += lines * zoom;
             continue;
         }
@@ -774,65 +763,6 @@ pc98_render_text_scanline(pc98_86box_t *d, const upd7220_t *g,
 }
 
 static void
-pc98_render_graphics_text_area(pc98_86box_t              *d,
-                               const upd7220_t           *g,
-                               const upd7220_partition_t *area,
-                               unsigned                   back_y,
-                               unsigned                   zoom,
-                               unsigned                   lines,
-                               unsigned                   first,
-                               unsigned                   last)
-{
-    pc98_video_t *v = &d->core;
-    unsigned      pitch, lr, widthmul, char_size;
-    const int     cursor_on = pc98_cursor_phase(d, g);
-    const int     blink_off = pc98_attribute_blink_off(d, g);
-
-    if (!g->de || !v->font_rom || !lines)
-        return;
-
-    pitch = g->pitch ? g->pitch : 80u;
-    if (pitch > 80u)
-        pitch = 80u;
-    lr = g->lr ? g->lr : 1u;
-    if (lr > 32u)
-        lr = 32u;
-    widthmul  = v->video_ff[2] ? 2u : 1u;
-    char_size = v->video_ff[3] ? 16u : 8u;
-    if (!v->video_ff[3] && lr >= 16u)
-        char_size = 16u;
-
-    const unsigned scroll       = v->txt_scroll[3] & 0x0fu;
-    const unsigned scroll_start = (32u - v->txt_scroll[4]) & 0x1fu;
-    unsigned       scroll_rows  = (unsigned) v->txt_scroll[5] + 1u;
-    if (scroll_rows > 32u)
-        scroll_rows = 32u;
-
-    unsigned start = first > back_y ? (first - back_y) / zoom / lr : 0u;
-    for (unsigned row = start; row * lr < area->len && back_y + row * lr * zoom < last; row++) {
-        const unsigned display_row = (back_y / lr) + row;
-        const int      in_scroll   = scroll && display_row >= scroll_start && display_row - scroll_start < scroll_rows;
-
-        for (unsigned sy = 0; sy < lr; sy++) {
-            const unsigned source_offset = in_scroll ? sy + scroll : sy;
-            const unsigned source_row    = row + source_offset / lr;
-            const unsigned source_sy     = source_offset % lr;
-            const uint32_t source_base   = (area->sad + source_row * pitch) & 0x0fffu;
-
-            for (unsigned z = 0; z < zoom; z++) {
-                const unsigned y = back_y + (row * lr + sy) * zoom + z;
-                if (y < first || y >= last || y >= 400u)
-                    continue;
-
-                pc98_render_text_scanline(d, g, source_base, pitch, widthmul,
-                                          lr, char_size, source_sy, y,
-                                          cursor_on, blink_off);
-            }
-        }
-    }
-}
-
-static void
 pc98_render_text(pc98_86box_t *d, const upd7220_t *g,
                  unsigned first, unsigned last)
 {
@@ -897,11 +827,7 @@ pc98_render_lines(pc98_86box_t *d, unsigned first, unsigned last)
         memset(buffer32->line[y], 0, 640u * sizeof(uint32_t));
 
     if (d->core.video_ff[7]) {
-        const unsigned graph_mode = d->core.graph_gdc.mode & 0x22u;
-        if (graph_mode == 0x20u)
-            pc98_render_text(d, &d->core.graph_gdc, first, last);
-        else
-            pc98_render_graphics(d, first, last);
+        pc98_render_graphics(d, first, last);
         pc98_render_text(d, &d->core.text_gdc, first, last);
     }
 }
