@@ -1,6 +1,6 @@
 # Vérité V2200 video input
 
-In the Qt build, select the Rendition Verite V2200 or the Hercules Thriller
+In the Qt build, select the Rendition Vérité V2200 or the Hercules Thriller
 3D with **Memory size** set to **8 MB**. Set **Video input source** to **Video, GIF, or still image**
 or **Network stream**. Provide the file or stream URL. The **FFmpeg executable**
 field can point to an installed binary. Leave it blank to use `ffmpeg` on

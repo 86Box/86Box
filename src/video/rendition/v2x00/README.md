@@ -80,7 +80,7 @@ Install the option ROM for the card you want in the ROM tree under
 
 | PCI card | Chip | Fitted memory | ROM filename |
 | --- | --- | --- | --- |
-| Rendition Verite V2200 | V2200 | Selectable | `v2200.bin` |
+| Rendition Vérité V2200 | V2200 | Selectable | `v2200.bin` |
 | Diamond Stealth II S220 | V2100 | 4 MiB SGRAM | `stealth_ii_s220.bin` |
 | Hercules Thriller 3D | V2200 | 4 or 8 MiB SGRAM | `thriller3d_4mb.bin` or `thriller3d_8mb.bin` |
 

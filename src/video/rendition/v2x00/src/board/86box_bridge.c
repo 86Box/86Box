@@ -38,7 +38,7 @@
 #include <86box/vid_vga.h>
 // clang-format on
 
-#include "rdv2x/board_bus.h"
+#include "../../../86box_settings.h"
 #include "rdv2x/boot_rom.h"
 #include "rdv2x/clock_profile.h"
 #include "rdv2x/native_crtc.h"
@@ -2093,14 +2093,9 @@ static void *rdv86_init(const device_t *info) {
         free(d);
         return NULL;
     }
-    if (!device_get_config_int("risc_dynarec"))
-        rdv_board_jit_disable(&d->board);
+    rdv86_apply_shared_settings(&d->board);
     d->board.preserve_dma_enable_on_soft_reset = device_get_config_int("compat_dma_reset") > 0;
-    d->board.strict_native_io_alignment = device_get_config_int("compat_unaligned_io") <= 0;
-    d->board.device.risc.strict_triangle_step = device_get_config_int("compat_triangle_z_clear") <= 0;
     d->allow_packed_palette_read = device_get_config_int("compat_packed_palette_read") > 0;
-    d->board.software_graphics.multipass_depth_tolerance =
-        device_get_config_int("experimental_multipass_z_tolerance") > 0;
 #ifdef RDV2X_DEBUG_MENU
     if (d->board.software_graphics.multipass_depth_tolerance)
         atomic_fetch_or_explicit(&debug_options, RDV86_DEBUG_MULTIPASS_Z, memory_order_relaxed);
@@ -2137,15 +2132,8 @@ static void *rdv86_init(const device_t *info) {
      * the caller opts into exact mathematical reference division. */
     if (rdv_risc_bind_v2200_seed_rom(&d->board.device.risc, d->seed_rom, RDV_SEED_ROM_WORDS) != RDV_OK)
         fatal("V2200: reciprocal ROM initialization failed.\n");
-    {
-        const rdv_perspective_profile pprofile =
-            device_get_config_int("experimental_math_perspective")
-                ? RDV_PERSPECTIVE_MATH_REFERENCE
-                : RDV_PERSPECTIVE_SEED_ROM;
-        if (rdv_software_graphics_set_perspective_profile(&d->board.software_graphics, pprofile) !=
-            RDV_OK)
-            pclog("RDV2X: experimental perspective math configuration rejected\n");
-    }
+    if (rdv86_apply_perspective_setting(&d->board) != RDV_OK)
+        pclog("RDV2X: experimental perspective math configuration rejected\n");
     d->board.native_changed_user = d;
     rdv86_apply_engine_clock(d);
     d->board.native_changed = risc_native_changed;
@@ -2384,8 +2372,7 @@ static void rdv86_force_redraw(void *opaque) {
     d->vga.svga.fullchange = d->vga.svga.monitor->mon_changeframecount;
 }
 #define RDV86_TIMING_CONFIG \
-    {.name = "risc_dynarec", .description = "Enable RISC dynamic recompiler", .type = CONFIG_BINARY, \
-     .default_int = 1}, \
+    RDV86_DYNAREC_CONFIG \
     {.name = "experimental_vram_timing", .description = "Model shared VRAM timing", .type = CONFIG_BINARY, \
      .default_int = 1}, \
     {.name = "experimental_native_cache_timing", .description = "Model native RISC cache timing", \
@@ -2414,29 +2401,18 @@ static void rdv86_force_redraw(void *opaque) {
 #endif
 
 #define RDV86_COMPATIBILITY_CONFIG \
-    {.name = "", .type = CONFIG_ADVANCED}, \
-    {.name = "compat_unaligned_dma", .description = "Allow unaligned DMA data addresses", \
-     .type = CONFIG_BINARY, .default_int = 1}, \
+    RDV86_ADVANCED_CONFIG \
+    RDV86_UNALIGNED_DMA_CONFIG(1) \
     {.name = "compat_dma_reset", .description = "Keep DMA enabled across card soft reset", \
      .type = CONFIG_BINARY, .default_int = 1}, \
-    {.name = "compat_zero_dma_terminator", .description = "Accept legacy zero DMA list terminator", \
-     .type = CONFIG_BINARY, .default_int = 1}, \
-    {.name = "compat_triangle_z_clear", .description = "Allow STEP Z clear in triangle mode", \
-     .type = CONFIG_BINARY, .default_int = 1}, \
-    {.name = "compat_unaligned_io", .description = "Allow unaligned native control register access", \
-     .type = CONFIG_BINARY, .default_int = 1}, \
+    RDV86_ZERO_DMA_TERMINATOR_CONFIG \
+    RDV86_RISC_COMPATIBILITY_CONFIG \
     {.name = "compat_packed_palette_read", .description = "Allow packed RGB palette reads", \
      .type = CONFIG_BINARY, .default_int = 1}, \
-    {.name = "experimental_multipass_z_tolerance", \
-     .description = "Allow one depth step in read-only multiplicative passes", \
-     .type = CONFIG_BINARY, .default_int = 1},
+    RDV86_MULTIPASS_Z_CONFIG(1)
 
-#define RDV86_RENDERING_CONFIG \
-    {.name = "", .description = "Experimental rendering", .type = CONFIG_GROUP}, \
-    {.name = "experimental_math_perspective", .description = "Mathematical perspective correction", \
-     .type = CONFIG_BINARY, .default_int = 0},
 static const device_config_t rdv86_v2200_config[] = {
-    {.name = "", .description = "Graphics card and timing", .type = CONFIG_GROUP},
+    RDV86_GRAPHICS_CONFIG
     {.name = "memory", .description = "Memory size", .type = CONFIG_SELECTION, .default_int = 4,
      .selection = {{.description = "2 MB", .value = 2}, {.description = "4 MB", .value = 4},
                    {.description = "8 MB", .value = 8}, {.description = "16 MB", .value = 16},
@@ -2453,7 +2429,7 @@ static const device_config_t rdv86_v2200_config[] = {
     {.name = "", .description = "", .type = CONFIG_END}};
 
 static const device_config_t rdv86_fixed_memory_config[] = {
-    {.name = "", .description = "Graphics card and timing", .type = CONFIG_GROUP},
+    RDV86_GRAPHICS_CONFIG
     RDV86_TIMING_CONFIG
     RDV86_RENDERING_CONFIG
     RDV86_COMPATIBILITY_CONFIG
@@ -2466,7 +2442,7 @@ static const device_config_t rdv86_thriller_config[] = {
               {.name = "8 MB", .internal_name = "8mb", .files_no = 1,
                .local = RDV86_HERCULES_8MB, .files = {RDV86_THRILLER_8MB_ROM}},
               {0}}},
-    {.name = "", .description = "Graphics card and timing", .type = CONFIG_GROUP},
+    RDV86_GRAPHICS_CONFIG
     RDV86_TIMING_CONFIG
 #ifdef RDV2X_HOST_VIDEO
     {.name = "", .description = "Video input (8 MB)", .type = CONFIG_GROUP},
@@ -2476,7 +2452,7 @@ static const device_config_t rdv86_thriller_config[] = {
     RDV86_COMPATIBILITY_CONFIG
     {.name = "", .description = "", .type = CONFIG_END}};
 
-const device_t verite_v2200_research_device = {.name = "Rendition Verite V2200",
+const device_t verite_v2200_research_device = {.name = "Rendition Vérité V2200",
                                                .internal_name = "rdv2x_v2200_experimental",
                                                .flags = DEVICE_PCI | DEVICE_SOFTRESET,
                                                .local = RDV86_GENERIC_V2200,

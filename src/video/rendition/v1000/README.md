@@ -13,6 +13,10 @@ V1000 profile and software pixel engine synchronously at the board's
 The RISC starts held, and the guest can load and start microcode through
 the native debug ports. A Creative CGL RISC boot ROM is still unavailable.
 
+Use **Configure** to set VRAM size, RISC dynamic recompilation, rendering and
+driver compatibility. The defaults are 4 MiB of VRAM and dynamic recompilation.
+Select 2 MiB to run diagnostics for that memory size.
+
 The original 4 MiB `RELDIAG5` guest suite completes at Pentium II 450 MHz
 after advancing the visual prompts. Native CRTC counters reach zero on the
 last line or character clock of each phase. The earlier capture of a solid

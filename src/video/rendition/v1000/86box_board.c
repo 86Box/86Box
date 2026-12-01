@@ -18,12 +18,11 @@
 #include <86box/vid_svga.h>
 #include <86box/vid_vga.h>
 
-#include "rdv2x/board_bus.h"
+#include "../86box_settings.h"
 #include "rdv2x/seed_rom.h"
 
 #define VERITE_ROM "roms/video/verite/phx49.rom"
 #define ROM_SIZE   0x8000
-#define VRAM_SIZE  0x400000
 #define BAR_SIZE   0x1000000
 #define TICK_US    50
 #define RISC_MHZ   25
@@ -162,7 +161,8 @@ verite_render(svga_t *svga)
     unsigned       eye   = (ctl & CRTC_CTL_STEREO) && !(v->frame_flags & CRTC_CTL_EVEN_FRAME);
     unsigned       row   = svga->displine >> !!(ctl & CRTC_CTL_LINE_DOUBLE);
     uint32_t      *pixel = &svga->monitor->target_buffer->line[y][svga->x_add];
-    uint32_t       addr  = (v->frame[eye] + v->pitch[eye] * row) & (VRAM_SIZE - 1);
+    uint32_t       mask  = svga->vram_mask;
+    uint32_t       addr  = (v->frame[eye] + v->pitch[eye] * row) & mask;
     const uint8_t *ram   = svga->vram;
     int            width = svga->hdisp / svga->dots_per_clock;
 
@@ -173,18 +173,18 @@ verite_render(svga_t *svga)
     if (v->native_bpp == 15 || v->native_bpp == 16) {
         const uint32_t *colors = verite_word_colors(v, ctl);
         for (int x = 0; x < width; x++, addr += 2) {
-            uint32_t a = addr & (VRAM_SIZE - 1);
-            pixel[x] = colors[(ram[a] << 8) | ram[(a + 1) & (VRAM_SIZE - 1)]];
+            uint32_t a = addr & mask;
+            pixel[x] = colors[(ram[a] << 8) | ram[(a + 1) & mask]];
         }
     } else if (v->native_bpp == 8) {
         for (int x = 0; x < width; x++, addr++)
-            pixel[x] = svga->map8[ram[addr & (VRAM_SIZE - 1)] & svga->dac_mask];
+            pixel[x] = svga->map8[ram[addr & mask] & svga->dac_mask];
     } else {
         for (int x = 0; x < width; x++, addr += 4) {
-            uint32_t a = addr & (VRAM_SIZE - 1);
-            uint32_t p = ((uint32_t) ram[(a + 1) & (VRAM_SIZE - 1)] << 16)
-                       | ((uint32_t) ram[(a + 2) & (VRAM_SIZE - 1)] << 8)
-                       | ram[(a + 3) & (VRAM_SIZE - 1)];
+            uint32_t a = addr & mask;
+            uint32_t p = ((uint32_t) ram[(a + 1) & mask] << 16)
+                       | ((uint32_t) ram[(a + 2) & mask] << 8)
+                       | ram[(a + 3) & mask];
             if (ctl & CRTC_CTL_BGR)
                 p = makecol32(getcolb(p), getcolg(p), getcolr(p));
             pixel[x] = svga->lut_map ? svga_lookup_lut_ram(svga, p) : p;
@@ -749,8 +749,9 @@ verite_lfb_write(verite_t *v, uint32_t offset, unsigned width, uint32_t value)
 {
     verite_sync(v);
     if (rdv_board_host_lfb_write(&v->board, offset, width, value) == RDV_OK) {
-        v->vga.svga.changedvram[(offset & (VRAM_SIZE - 1)) >> 12] = changeframecount;
-        v->vga.svga.changedvram[((offset + width - 1) & (VRAM_SIZE - 1)) >> 12] = changeframecount;
+        const uint32_t mask = v->vga.svga.vram_mask;
+        v->vga.svga.changedvram[(offset & mask) >> 12] = changeframecount;
+        v->vga.svga.changedvram[((offset + width - 1) & mask) >> 12] = changeframecount;
     }
 }
 
@@ -980,6 +981,8 @@ verite_init(const device_t *info)
         .mclk_numerator = 1, .mclk_denominator = 1,
         .row_hit_mclks = 1, .row_miss_mclks = 1, .burst_mclks = 1
     };
+    const unsigned memory_mb = device_get_config_int("memory") == 2 ? 2u : 4u;
+    const unsigned vram_size = memory_mb << 20;
     verite_t *v = calloc(1, sizeof(*v));
     if (!v)
         return NULL;
@@ -988,25 +991,27 @@ verite_init(const device_t *info)
                                      ROM_SIZE - 1, 0, MEM_MAPPING_EXTERNAL))
         goto fail;
     video_inform(VIDEO_FLAG_TYPE_SPECIAL, &verite_timing);
-    if (svga_init(info, &v->vga.svga, v, VRAM_SIZE, verite_recalctimings,
+    if (svga_init(info, &v->vga.svga, v, vram_size, verite_recalctimings,
                   verite_vga_in, verite_vga_out, NULL, NULL))
         goto fail_rom;
     v->vga.svga.chain2_page_select = 1;
-    if (rdv_board_bus_init(&v->board, RDV_CHIP_V1000, v->vga.svga.vram, VRAM_SIZE,
+    if (rdv_board_bus_init(&v->board, RDV_CHIP_V1000, v->vga.svga.vram, vram_size,
                            NULL, 0, &fabric) != RDV_OK)
         goto fail_svga;
+    rdv86_apply_shared_settings(&v->board);
     rdv_board_jit_bind_hardware_mode(&v->board);
     v->board.dynarec_pace_dma = true;
     if (rdv_risc_bind_v2200_seed_rom(&v->board.device.risc, v->seeds, RDV_SEED_ROM_WORDS) != RDV_OK ||
-        rdv_software_graphics_set_perspective_profile(&v->board.software_graphics,
-                                                       RDV_PERSPECTIVE_SEED_ROM) != RDV_OK)
+        rdv86_apply_perspective_setting(&v->board) != RDV_OK)
         goto fail_board;
+    pclog("V1000 RISC execution: %s\n", v->board.dynarec ? "dynamic recompiler" : "interpreter");
     v->board.native_read_hook = verite_risc_read;
     v->board.native_changed = verite_risc_write;
     v->board.native_changed_user = v;
     rdv_board_bind_host_dma(&v->board, (rdv_host_bus) {
         .read_dword = verite_dma_read, .bus_master_enabled = true,
-        .allow_zero_terminator = true
+        .allow_unaligned_payload = device_get_config_int("compat_unaligned_dma") > 0,
+        .allow_zero_terminator = device_get_config_int("compat_zero_dma_terminator") > 0
     });
 
     v->ramdac = device_add(&bt485_ramdac_device);
@@ -1068,6 +1073,21 @@ verite_close(void *priv)
     free(v);
 }
 
+static const device_config_t verite_config[] = {
+    RDV86_GRAPHICS_CONFIG
+    { .name = "memory", .description = "Memory size", .type = CONFIG_SELECTION, .default_int = 4,
+      .selection = { { .description = "2 MB", .value = 2 }, { .description = "4 MB", .value = 4 },
+                     { .description = "" } } },
+    RDV86_DYNAREC_CONFIG
+    RDV86_RENDERING_CONFIG
+    RDV86_ADVANCED_CONFIG
+    RDV86_UNALIGNED_DMA_CONFIG(0)
+    RDV86_ZERO_DMA_TERMINATOR_CONFIG
+    RDV86_RISC_COMPATIBILITY_CONFIG
+    RDV86_MULTIPASS_Z_CONFIG(0)
+    { .name = "", .description = "", .type = CONFIG_END }
+};
+
 const device_t verite_v1000_device = {
     .name = "Rendition Vérité V1000",
     .internal_name = "verite_v1000",
@@ -1077,5 +1097,6 @@ const device_t verite_v1000_device = {
     .reset = verite_reset,
     .available = verite_available,
     .speed_changed = verite_speed_changed,
-    .force_redraw = verite_redraw
+    .force_redraw = verite_redraw,
+    .config = verite_config
 };
