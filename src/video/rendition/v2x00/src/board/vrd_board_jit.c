@@ -881,7 +881,7 @@ bool vrd_board_jit_can_exec_pc(const rdv_board_bus *b, uint32_t pc) {
     const vrd_board_jit *j = b->dynarec;
     uint32_t raw;
     vrd_insn in, slot;
-    if (!fetch_be32(&b->device.mem, pc, &raw) || !vrd_decode(pc, raw, &in))
+    if (r->custom_profile || !fetch_be32(&b->device.mem, pc, &raw) || !vrd_decode(pc, raw, &in))
         return false;
     if (in.info->has_delay_slot) {
         const uint32_t slot_pc = vrd_pc_next(pc);
@@ -1071,7 +1071,7 @@ void rdv_board_jit_configure(rdv_board_bus *b, bool force_interpreter, bool chai
 bool vrd_board_jit_run(rdv_board_bus *b, unsigned budget, unsigned *ran_out,
                        vrd_exit_reason *reason_out) {
     vrd_board_jit *j = (vrd_board_jit *)b->dynarec;
-    if (!j || !budget)
+    if (!j || !budget || b->device.risc.custom_profile)
         return false;
 
     rdv_risc *r = &b->device.risc;

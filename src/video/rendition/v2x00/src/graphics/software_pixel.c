@@ -305,6 +305,10 @@ static inline uint32_t lerp_color(uint32_t a, uint32_t b, unsigned weight) {
     return rb | ag;
 }
 
+static inline unsigned color_product(unsigned value, rvux_arithmetic policy) {
+    return policy == RVUX_ROUNDED_Q8 ? (value + 128u) >> 8u : normalized(value);
+}
+
 #if defined(__x86_64__) || defined(_M_X64)
 static inline uint32_t span_bilinear_words(__m128i left, __m128i right,
                                            unsigned fu, unsigned fv) {
@@ -338,6 +342,8 @@ static inline uint32_t span_bilinear(uint32_t c00, uint32_t c10, uint32_t c01,
 }
 static inline bool fast_perspective(const rdv_software_graphics *e, uint32_t q, uint32_t uq, uint32_t vq,
                                     uint32_t *u, uint32_t *v) {
+    if (e->risc->custom_profile)
+        return rdv_software_perspective_correct(e, q, uq, vq, u, v);
     const rdv_perspective_profile profile =
         e->active ? e->active_perspective_profile : e->perspective_profile;
     if (profile == RDV_PERSPECTIVE_PATENT_CANDIDATE || profile == RDV_PERSPECTIVE_SEED_ROM) {
@@ -548,6 +554,11 @@ static rdv_result parallel_texture(rdv_software_graphics *e, uint32_t *color, bo
     if ((!permissive && (e->src_func != 1u || (e->pixel[1] & 15u) != 0u)) ||
         (bytes != 1u && bytes != 2u && bytes != 4u))
         return RDV_ERR_UNIMPLEMENTED;
+    if (e->risc->profile.pixel.parallel_explicit_source_width) {
+        bytes = rdv_software_format_bytes(e->src_fmt);
+        if (!bytes)
+            bytes = 1u;
+    }
     /* §2.8 fixes dU to 0 for forward spans and 0xfff80000 for reverse
      * spans. The span engine advances source lanes internally by one native
      * pixel; dU is not accumulated once per emitted pixel. */
@@ -613,7 +624,16 @@ static inline rdv_result texture(rdv_software_graphics *e, uint32_t *color, bool
             return RDV_ERR_UNIMPLEMENTED;
     }
     /* V2200 Rev B Table 4.1 p30: UClamp/VClamp clamp signed coordinates to [0, Mask]. */
-    const uint32_t uf = texture_axis(e->swap_uv ? v : u, umask, e->u_clamp);
+    const rvux_pixel_config *cfg = &e->risc->profile.pixel;
+    uint32_t u_fixed = e->swap_uv ? v : u;
+    const bool packed_yuv_clamp = format == 13u && e->u_clamp;
+    if (packed_yuv_clamp && cfg->yuv_clamp_left_boundary && (int32_t)u_fixed > 0)
+        --u_fixed;
+    uint32_t uf = texture_axis(u_fixed, umask, e->u_clamp);
+    const bool use_pair = packed_yuv_clamp && cfg->yuv_clamp_pair &&
+                          !(umask & 1u) && (int32_t)u_fixed >= (int32_t)(umask << 16u);
+    if (use_pair)
+        uf |= (u_fixed >> 8u) & 255u;
     const uint32_t vf = texture_axis(e->swap_uv ? u : v, vmask, e->v_clamp);
     u = uf >> 8u;
     v = vf >> 8u;
@@ -662,7 +682,7 @@ static inline rdv_result texture(rdv_software_graphics *e, uint32_t *color, bool
             return rc;
         if (e->src_filter) {
             uint32_t c10, c01, c11;
-            const uint32_t u1 = texture_neighbor(u, umask, e->u_clamp);
+            const uint32_t u1 = use_pair ? u + 1u : texture_neighbor(u, umask, e->u_clamp);
             const uint32_t v1 = texture_neighbor(v, vmask, e->v_clamp);
             rc = texture_texel(e, format, u1, v, &c10);
             if (rc != RDV_OK)
@@ -683,23 +703,28 @@ static inline rdv_result texture(rdv_software_graphics *e, uint32_t *color, bool
                        og = (original >> 8u) & 255u, ob = original & 255u;
         const unsigned ta = value >> 24u, tr = (value >> 16u) & 255u, tg = (value >> 8u) & 255u,
                        tb = value & 255u;
-        *color = (normalized(oa * ta) << 24u) | (normalized(or_ * tr) << 16u) |
-                 (normalized(og * tg) << 8u) | normalized(ob * tb);
+        *color = (color_product(oa * ta, cfg->modulate) << 24u) |
+                 (color_product(or_ * tr, cfg->modulate) << 16u) |
+                 (color_product(og * tg, cfg->modulate) << 8u) |
+                 color_product(ob * tb, cfg->modulate);
     } else {
-        const unsigned alpha = value >> 24u, inv = 255u - alpha;
+        const unsigned alpha = value >> 24u;
+        const unsigned inv = 255u + (cfg->decal == RVUX_ROUNDED_Q8) - alpha;
         const unsigned or_ = (original >> 16u) & 255u, og = (original >> 8u) & 255u,
                        ob = original & 255u;
         const unsigned tr = (value >> 16u) & 255u, tg = (value >> 8u) & 255u, tb = value & 255u;
-        *color = (original & 0xff000000u) | (normalized(or_ * inv + tr * alpha) << 16u) |
-                 (normalized(og * inv + tg * alpha) << 8u) | normalized(ob * inv + tb * alpha);
+        *color = (original & 0xff000000u) |
+                 (color_product(or_ * inv + tr * alpha, cfg->decal) << 16u) |
+                 (color_product(og * inv + tg * alpha, cfg->decal) << 8u) |
+                 color_product(ob * inv + tb * alpha, cfg->decal);
     }
     return RDV_OK;
 }
-static uint32_t convert_yuv(uint32_t color, uint32_t yuv_black, uint32_t contrast) {
+static uint32_t convert_yuv(uint32_t color, uint32_t yuv_black, uint32_t contrast, unsigned bias) {
     int64_t y = (int64_t)((color >> 8u) & 255u) - (int64_t)((yuv_black >> 8u) & 255u);
     int64_t cr = (int64_t)((color >> 16u) & 255u) - 128;
     int64_t cb = (int64_t)(color & 255u) - 128;
-    int64_t sy = ((int64_t)(contrast & 255u) + 256) * y + 128;
+    int64_t sy = ((int64_t)(contrast & 255u) + 256) * y + bias;
     int64_t r = floor_div_s32((int32_t)(sy + 407 * cr), 255);
     int64_t g = floor_div_s32((int32_t)(sy - 207 * cr - 100 * cb), 255);
     int64_t b = floor_div_s32((int32_t)(sy + 515 * cb), 255);
@@ -785,8 +810,9 @@ rdv_result rdv_software_pixel(rdv_software_graphics *e, int32_t x, int32_t y, ui
  * nearest-/255 integer policy; the patent documents the unit, not precision. */
 rdv_result rdv_software_pixel_coverage(rdv_software_graphics *e, int32_t x, int32_t y,
                                        uint32_t color, uint8_t coverage) {
+    const rvux_pixel_config *cfg = &e->risc->profile.pixel;
     uint32_t *s = e->pixel;
-    uint32_t address, old = 0u, mask, value;
+    uint32_t address, old = 0u, mask, value, rop_destination = 0u;
     const uint32_t full_mask = e->full_mask;
     unsigned parallel_shift = 0u;
     bool read_dst, need_dst;
@@ -870,8 +896,9 @@ rdv_result rdv_software_pixel_coverage(rdv_software_graphics *e, int32_t x, int3
         /* BGColor shares FGColor's canonical 8888 format for scalar draws
          * (Rev B §4.10); parallel draws above select its native packed lane. */
         color = resolve_scalar_8bpp_color(e, s[20], false);
-    mask = s[7] >> ((4u - e->bytes_per_pixel - (address & 3u)) * 8u);
-    if (e->src_func) {
+    mask = e->parallel && cfg->parallel_low_plane_mask ? s[7] :
+               s[7] >> ((4u - e->bytes_per_pixel - (address & 3u)) * 8u);
+    if (e->src_func && !(e->parallel && pattern_background && cfg->parallel_background_uses_color)) {
         bool parallel_discard = false;
         rc = texture(e, &color, &parallel_discard);
         if (rc != RDV_OK)
@@ -884,7 +911,7 @@ rdv_result rdv_software_pixel_coverage(rdv_software_graphics *e, int32_t x, int3
     if (e->alpha_test_en && (color >> 24u) <= (s[29] & 255u))
         return RDV_OK;
     if (e->yuv_en)
-        color = convert_yuv(color, s[21], s[24]);
+        color = convert_yuv(color, s[21], s[24], cfg->yuv_bias);
     if (e->spec_en) {
         /* V2200 Rev B §4.1 and RRedline's Specular Extensions example:
          * the S vertex attribute supplies RGB directly. The SpecColor SPR
@@ -895,8 +922,12 @@ rdv_result rdv_software_pixel_coverage(rdv_software_graphics *e, int32_t x, int3
             : s[30];
         color = add_specular(color, spec);
     }
-    if (e->fog_en)
-        color = apply_fog(color, s[21], clamp_fixed_color(e->draw_values[PX_F]));
+    if (e->fog_en) {
+        const unsigned fog = clamp_fixed_color(e->draw_values[PX_F]);
+        color = cfg->fog == RVUX_ROUNDED_Q8 ?
+            (color & 0xff000000u) | (lerp_color(s[21], color, fog) & 0x00ffffffu) :
+            apply_fog(color, s[21], fog);
+    }
     if (early_z_done) {
         if (e->zwrite && new_z != old_z && zaddress != UINT32_MAX) {
             rc = vram_write_fast(e, zaddress, 2u, new_z);
@@ -944,20 +975,27 @@ rdv_result rdv_software_pixel_coverage(rdv_software_graphics *e, int32_t x, int3
     if (!mask)
         return RDV_OK;
     need_dst = (mask != full_mask) || e->need_dst_base;
-    read_dst = need_dst && !e->dst_rd_disable;
-    if (need_dst && !read_dst) {
+    read_dst = need_dst && (!e->dst_rd_disable || (cfg->dst_mask_reads_memory && mask != full_mask));
+    if (need_dst && e->dst_rd_disable) {
         destination_color = s[22]; /* Keep the canonical ARGB value for blending. */
         /* A full-plane Replace only needs the canonical color for blending.
          * Scalar masks and ROPs need both operands in the destination bit order. */
         if (mask != full_mask || e->rop_mode != 12u)
-            old = pack_ordered(destination_color, e->dst_fmt, 0u, !e->parallel && e->dst_bgr);
+            rop_destination = e->parallel && cfg->packed_parallel_dst_color ?
+                (s[22] >> parallel_shift) & full_mask :
+                pack_ordered(destination_color, e->dst_fmt, 0u, !e->parallel && e->dst_bgr);
+        if (!read_dst)
+            old = rop_destination;
     }
     if (read_dst) {
         rc = vram_read_fast(e, address, e->bytes_per_pixel, &old);
         if (rc != RDV_OK)
             return rc;
         rdv_pixel_registers_note_destination_read(e->pixel_state);
-        destination_color = unpack_ordered(old, e->dst_fmt, e->dst_nopad, e->dst_bgr);
+        if (!e->dst_rd_disable) {
+            destination_color = unpack_ordered(old, e->dst_fmt, e->dst_nopad, e->dst_bgr);
+            rop_destination = old;
+        }
     }
     if (e->blend_en)
         color = blend_pixel_fast(color, destination_color, (s[5] >> 4u) & 15u, (s[5] >> 8u) & 15u);
@@ -969,9 +1007,13 @@ rdv_result rdv_software_pixel_coverage(rdv_software_graphics *e, int32_t x, int3
                 {0u, 12u, 3u, 15u}, {7u, 11u, 4u, 8u}, {13u, 1u, 14u, 2u}, {10u, 6u, 9u, 5u}};
             dither = matrix[((unsigned)y + (s[17] >> 4u)) & 3u][((unsigned)x + s[17]) & 3u];
         }
+        if (dither && cfg->alpha_dither && (e->dst_fmt == 5u || e->dst_fmt == 6u)) {
+            const unsigned bits = e->dst_fmt == 5u ? 4u : 1u;
+            color = (color & 0x00ffffffu) | (quantize(color >> 24u, bits, dither) << (32u - bits));
+        }
         color = pack_ordered(color, e->dst_fmt, dither, e->dst_bgr);
     }
-    value = rop(e->rop_mode, color, old);
+    value = rop(e->rop_mode, color, rop_destination);
     value = ((value & mask) | (old & ~mask)) & full_mask;
     if (!read_dst || value != old)
         return vram_write_fast(e, address, e->bytes_per_pixel, value);

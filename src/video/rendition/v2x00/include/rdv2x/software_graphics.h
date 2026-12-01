@@ -38,6 +38,7 @@ typedef struct rdv_software_graphics {
     uint64_t span_bus_credit;
     unsigned span_startup_remaining, span_bytes_per_pixel;
     unsigned span_batch_clocks, span_batch_pixels;
+    unsigned profile_startup_wait, profile_beat_wait;
     bool previous_fill_was_cbrush;
     uint32_t previous_cbrush_registers[10];
     uint64_t previous_cbrush_write_issued[10];

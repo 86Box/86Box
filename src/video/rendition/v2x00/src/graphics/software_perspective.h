@@ -9,8 +9,8 @@
 
 /* The product shift from the Q lookup is between 7 and 38. Bias negative
  * products before the arithmetic shift to retain truncation toward zero. */
-static inline uint32_t rdv_software_perspective_product(uint32_t weighted, uint32_t reciprocal,
-                                                       unsigned shift) {
+static inline uint32_t rdv_software_perspective_product_policy(uint32_t weighted, uint32_t reciprocal,
+                                                              unsigned shift, bool wrap) {
     const int64_t product = (int64_t)(int32_t)weighted * reciprocal;
 #if (-1 >> 1) == -1
     const int64_t bias = (int64_t)((UINT64_C(1) << shift) - 1u);
@@ -18,9 +18,14 @@ static inline uint32_t rdv_software_perspective_product(uint32_t weighted, uint3
 #else
     int64_t result = product / (INT64_C(1) << shift);
 #endif
-    if ((uint64_t)(result - INT32_MIN) > UINT32_MAX)
+    if (!wrap && (uint64_t)(result - INT32_MIN) > UINT32_MAX)
         result = result < 0 ? INT32_MIN : INT32_MAX;
-    return (uint32_t)(int32_t)result;
+    return (uint32_t)result;
+}
+
+static inline uint32_t rdv_software_perspective_product(uint32_t weighted, uint32_t reciprocal,
+                                                       unsigned shift) {
+    return rdv_software_perspective_product_policy(weighted, reciprocal, shift, false);
 }
 
 /* Read a Q31 reciprocal and return the product shift for 0.24 Q.

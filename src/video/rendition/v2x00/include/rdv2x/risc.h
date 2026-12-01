@@ -10,6 +10,7 @@
 #include "isa.h"
 #include "memory.h"
 #include "timing.h"
+#include "rvux/profile.h"
 /* RDV-EVID-026: explicit provenance is mandatory for research outputs.
  * No value in this enum implies the CPU has verified any ROM's silicon origin.
  */
@@ -19,13 +20,17 @@ typedef enum rdv_seed_origin {
     RDV_SEED_PATENT_CANDIDATE = 2,
     RDV_SEED_TEST_FIXTURE = 3
 } rdv_seed_origin;
-typedef enum rdv_stage_id { RDV_F = 0, RDV_D = 1, RDV_X1 = 2, RDV_X2 = 3, RDV_W = 4 } rdv_stage_id;
+typedef enum rdv_stage_id {
+    RDV_F = RVUX_FETCH, RDV_D = RVUX_DECODE, RDV_X1 = RVUX_EXECUTE,
+    RDV_X2 = RVUX_MEMORY, RDV_W = RVUX_WRITEBACK
+} rdv_stage_id;
 typedef struct rdv_latch {
     /* RDV-EVID-084: speculative instruction fetch failures retire only
      * when the instruction reaches issue on the surviving control path. */
     rdv_result fetch_error;
     bool valid, executed, mem_done, writes_result, branch_taken;
     uint32_t pc, a, b, result, address, target;
+    uint32_t next_pc; /* Architectural successor, including a preceding redirect. */
     uint32_t a_odd, b_odd, result_odd, c;
     uint32_t paired_raw; /* nonzero for a second scalar instruction in this latch */
     uint32_t seed_value, seed_index, scale_value, seg_value;
@@ -41,6 +46,7 @@ typedef struct rdv_latch {
     /* RDV-EVID-033: issue duration and result forwarding availability. */
     uint8_t extra_x1_launch_cycles;
     uint64_t result_ready_cycle, odd_result_ready_cycle;
+    uint64_t stage_ready_cycle;
     uint64_t graphics_token;
     uint8_t graphics_write_count;
     bool writes_graphics_count;
@@ -57,6 +63,10 @@ typedef struct rdv_latch {
 } rdv_latch;
 typedef struct rdv_risc {
     rdv_chip chip;
+    rvux_profile profile;
+    bool custom_profile;
+    bool board_wrap_local;
+    uint64_t resource_ready[RVUX_RESOURCE_COUNT];
     rdv_memory *memory;
     rdv_fifo input, output;
     uint32_t gpr[256];
@@ -109,7 +119,7 @@ typedef struct rdv_risc {
     /* RDV-EVID-091: held-drain NOP consumed the architectural slot, while
      * host DecodePC/StateData still address that paused decode location. */
     bool host_delay_slot_valid;
-    uint32_t delay_slot_pc, branch_redirect_target;
+    uint32_t delay_slot_pc, delay_slot_next_pc, branch_redirect_target;
     uint64_t hazards_rejected;
     uint32_t timer_base;
     uint64_t timer_epoch_cycle;
@@ -127,7 +137,18 @@ typedef struct rdv_risc {
     void *log_user;
     void (*log)(void *user, const char *message);
 } rdv_risc;
+static inline bool rdv_risc_hazard_enabled(const rdv_risc *r, unsigned rule) {
+    return (r->profile.risc.hazard_overrides & rule) ?
+               (r->profile.risc.hazard_rules & rule) != 0u : r->strict_hazards;
+}
+
+static inline unsigned rdv_risc_fifo_threshold(const rdv_risc *r, unsigned limit) {
+    return (r->flag & (1u << 30)) || !limit || limit > r->output.limit ? r->output.limit : limit;
+}
+
 void rdv_risc_init(rdv_risc *r, rdv_chip chip, rdv_memory *mem);
+/* Install a profile before starting the RISC, with an empty reset pipeline. */
+rdv_result rdv_risc_set_profile(rdv_risc *r, const rvux_profile *profile);
 /* Host starts firmware at a specified executable address. No fake reset ROM. */
 void rdv_risc_host_start(rdv_risc *r, uint32_t address);
 void rdv_risc_reset_held(rdv_risc *r);

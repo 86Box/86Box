@@ -274,6 +274,32 @@ rdv_result rdv_board_bus_init(rdv_board_bus *b, rdv_chip chip, uint8_t *vram, si
     b->initialized = true;
     return RDV_OK;
 }
+rdv_result rdv_board_bus_set_clocks(rdv_board_bus *b, const rdv_clock_profile *clocks,
+                                    unsigned memory_bus_bytes, unsigned pci_hz) {
+    if (!b || !b->initialized || !clocks || !memory_bus_bytes || !pci_hz ||
+        !clocks->system_divisor || !clocks->memory_divisor)
+        return RDV_ERR_CONFIG;
+    const uint64_t system_hz = rdv_clock_system_hz(clocks);
+    const uint64_t host_cycles = system_hz / pci_hz + (system_hz % pci_hz != 0u);
+    if (!host_cycles || host_cycles > UINT32_MAX)
+        return RDV_ERR_CONFIG;
+    const rdv_result rc = rdv_fabric_reclock(&b->fabric, clocks->memory_ratio_num,
+                                            clocks->memory_ratio_den);
+    if (rc != RDV_OK)
+        return rc;
+    rdv_software_graphics *graphics = &b->software_graphics;
+    const uint64_t bus_bytes = (uint64_t)memory_bus_bytes * clocks->memory_ratio_num;
+    if (graphics->memory_bytes_per_clock != bus_bytes ||
+        graphics->memory_clock_divisor != clocks->memory_ratio_den) {
+        graphics->fill_clock_phase = 0u;
+        graphics->span_bus_credit = 0u;
+    }
+    graphics->memory_bytes_per_clock = bus_bytes;
+    graphics->memory_clock_divisor = clocks->memory_ratio_den;
+    b->fabric.host_word_cycles = (uint32_t)host_cycles;
+    return RDV_OK;
+}
+
 void rdv_board_bus_destroy(rdv_board_bus *b) {
     if (!b || !b->initialized)
         return;
@@ -1449,7 +1475,8 @@ rdv_result rdv_board_run_clocks(rdv_board_bus *b, unsigned budget) {
          * to the accurate 5-stage + software_graphics core. */
         rdv_risc *r = &b->device.risc;
         const bool jit_env_ok =
-            live_hw && b->dynarec && !b->dynarec_force_interpreter && !b->dma.faulted &&
+            live_hw && b->dynarec && !b->dynarec_force_interpreter && !r->custom_profile &&
+            !b->dma.faulted &&
             !(b->native[0x48] & 7u) && !b->risc_held && !b->risc_step_active && !r->host_hold &&
             !r->strict_hazards &&
             !r->halted && !r->faulted && !r->stopping && !r->log && !board_graphics_busy(r) &&

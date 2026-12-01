@@ -70,7 +70,7 @@ static int64_t fixed_ceil(uint32_t word) {
     int64_t n = (int64_t)(int32_t)word;
     return n >= 0 ? (n + 65535) / 65536 : n / 65536;
 }
-static void sort_indices(rdv_latch *s) {
+static void sort_indices(const rdv_risc *r, rdv_latch *s) {
     struct item {
         int32_t value;
         uint8_t index;
@@ -98,9 +98,10 @@ static void sort_indices(rdv_latch *s) {
                    (((uint32_t)(v[2].index >> 4) & 7u) << 8);
     s->writes_clip = true;
     s->clip_count = 4u;
-    s->clip_bits =
-        (uint8_t)((fixed_ceil((uint32_t)v[2].value) - 1 < fixed_ceil((uint32_t)v[0].value)) ? 15u
-                                                                                            : 0u);
+    const bool short_span = r->profile.risc.sort_comparison == RVUX_SORT_RAW_COORDINATES ?
+        (int64_t)v[2].value - 1 < v[0].value :
+        fixed_ceil((uint32_t)v[2].value) - 1 < fixed_ceil((uint32_t)v[0].value);
+    s->clip_bits = short_span ? 15u : 0u;
 }
 rdv_result rdv_special_alu_execute(rdv_risc *r, rdv_latch *s) {
     uint8_t op = s->ir.opcode;
@@ -121,8 +122,12 @@ rdv_result rdv_special_alu_execute(rdv_risc *r, rdv_latch *s) {
                                  ((int32_t)s->a_odd > (int32_t)s->b_odd ? 2u : 0u));
         return RDV_OK;
     case 0x0f:
-    case 0x1f:
-        return f2i_bits(s->a, s->b, r->strict_hazards, &s->result);
+    case 0x1f: {
+        const rvux_integer_policy policy = r->profile.risc.float_to_int;
+        const bool strict = policy == RVUX_INTEGER_INHERIT ? r->strict_hazards :
+                                                             policy == RVUX_INTEGER_STRICT;
+        return f2i_bits(s->a, s->b, strict, &s->result);
+    }
     case 0x52: /* abs S1. INT_MIN wraps in 32-bit ALU. */
         s->result = ((int32_t)s->a) < 0 ? 0u - s->a : s->a;
         return RDV_OK;
@@ -131,7 +136,9 @@ rdv_result rdv_special_alu_execute(rdv_risc *r, rdv_latch *s) {
         rdv_result rc = rdv_seed_rom_lookup(r, s->a, &raw, &index, &scale);
         if (rc != RDV_OK)
             return rc;
-        shift = (int64_t)scale - (int64_t)(int32_t)s->b;
+        const int64_t operand = r->profile.risc.seed_shift == RVUX_SEED_SHIFT_UNSIGNED ?
+                                    (int64_t)s->b : (int64_t)(int32_t)s->b;
+        shift = (int64_t)scale - operand;
         s->seed_value = raw;
         s->seed_index = index;
         s->scale_value = scale;
@@ -161,7 +168,7 @@ rdv_result rdv_special_alu_execute(rdv_risc *r, rdv_latch *s) {
         s->result_odd = (s->a << 16) & 0x00ff0000u;
         return RDV_OK;
     case 0xc4:
-        sort_indices(s);
+        sort_indices(r, s);
         return RDV_OK;
     default:
         return RDV_ERR_UNIMPLEMENTED;

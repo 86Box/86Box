@@ -96,7 +96,7 @@ rdv_result rdv_software_graphics_enable_research_profile(rdv_software_graphics *
 static bool cbrush_startup_can_be_skipped(const rdv_software_graphics *,
                                           const rdv_graphics_packet *, unsigned);
 static void remember_cbrush(rdv_software_graphics *, const rdv_graphics_packet *);
-static rdv_result submit(void *user, const rdv_graphics_packet *p, uint64_t *token) {
+static rdv_result submit_command(void *user, const rdv_graphics_packet *p, uint64_t *token) {
     rdv_software_graphics *e = user;
     unsigned bpp, offset, max_offset;
     uint64_t end;
@@ -207,6 +207,20 @@ static rdv_result submit(void *user, const rdv_graphics_packet *p, uint64_t *tok
     e->active = true;
     *token = e->active_token;
     return RDV_OK;
+}
+static rdv_result submit(void *user, const rdv_graphics_packet *p, uint64_t *token) {
+    rdv_software_graphics *e = user;
+    if (!e || !e->risc || !p)
+        return RDV_ERR_CONFIG;
+    const rvux_pixel_operation *op = &e->risc->profile.pixel.opcode[p->opcode];
+    if (op->disabled)
+        return RDV_ERR_UNIMPLEMENTED;
+    const rdv_result rc = submit_command(user, p, token);
+    if (rc == RDV_OK) {
+        e->profile_startup_wait = op->startup_wait;
+        e->profile_beat_wait = 0u;
+    }
+    return rc;
 }
 static rdv_result poll(void *user, uint64_t token, bool *complete) {
     rdv_software_graphics *e = user;
@@ -489,6 +503,18 @@ static rdv_result tick(void *user, uint64_t cycle) {
     bool chain_block_write = false;
     if (!e || !e->risc)
         return RDV_ERR_CONFIG;
+    if (e->active && e->risc->custom_profile) {
+        if (e->profile_startup_wait) {
+            --e->profile_startup_wait;
+            return RDV_OK;
+        }
+        if (e->profile_beat_wait) {
+            --e->profile_beat_wait;
+            return RDV_OK;
+        }
+        const unsigned clocks = e->risc->profile.pixel.opcode[e->packet.opcode].beat_clocks;
+        e->profile_beat_wait = clocks ? clocks - 1u : 0u;
+    }
     if (e->active && e->packet.kind == RDV_IC_FILL && !e->fill_startup_remaining) {
         const rdv_graphics_packet *p = &e->packet;
         if (e->fabric && e->fabric->cfg.pixel_burst_bytes) {

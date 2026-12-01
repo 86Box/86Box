@@ -22,14 +22,18 @@ rdv_result rdv_graphics_draw_x1(rdv_risc *r, rdv_latch *l) {
     unsigned index;
 
     l->graphics.count = r->graphics_count;
-    if ((packet->repeated && packet->opcode != 0xe5u) ||
+    const bool repeated_writeback = packet->repeated && packet->parameter_pairs &&
+                                    r->profile.pixel.repeated_parameter_writeback;
+    if ((packet->repeated && packet->opcode != 0xe5u && !repeated_writeback) ||
         !rdv_graphics_draw_count_active(l->ir.opcode, r->graphics_count))
         return RDV_OK;
+    const uint32_t count = repeated_writeback ? r->graphics_count & 0xffffu : 1u;
 
     l->graphics_write_count = packet->operand_count;
     for (index = 0u; index < packet->operand_count; ++index) {
         l->graphics_write_physical[index] = packet->physical[0][index];
-        l->graphics_write_value[index] = packet->operands[1][index] + packet->operands[2][index];
+        l->graphics_write_value[index] =
+            packet->operands[1][index] + count * packet->operands[2][index];
     }
     return RDV_OK;
 }

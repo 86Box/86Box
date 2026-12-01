@@ -81,6 +81,26 @@ static void live_fill_clock_budget(void) {
     assert(api.tick(api.user, startup + 5) == RDV_OK);
     assert(api.poll(api.user, token, &done) == RDV_OK && done);
 }
+static void profile_pixel_timing(void) {
+    setup(true);
+    rvux_profile profile;
+    assert(rvux_profile_load(&profile, "v2200"));
+    assert(rvux_profile_set(&profile, "pixel.e8.startup-wait", 2u));
+    assert(rvux_profile_set(&profile, "pixel.e8.beat-clocks", 3u));
+    assert(rvux_profile_set(&profile, "pixel.e9.legal", 0u));
+    assert(rdv_risc_set_profile(&risc, &profile) == RDV_OK);
+    rdv_graphics_packet p = packet(0xe9u, 4u, 8u, 2u);
+    uint64_t token = 0u;
+    assert(api.submit(api.user, &p, &token) == RDV_ERR_UNIMPLEMENTED && !token);
+    p.opcode = 0xe8u;
+    token = start(&p);
+    for (unsigned cycle = 1u; cycle <= 6u; ++cycle) {
+        assert(api.tick(api.user, cycle) == RDV_OK);
+        assert(writes == (cycle < 3u ? 0u : cycle < 6u ? 1u : 2u));
+    }
+    bool complete = false;
+    assert(api.poll(api.user, token, &complete) == RDV_OK && complete);
+}
 static void solid_formats(void) {
     unsigned bpp, i;
     for (bpp = 1u; bpp <= 4u; bpp *= 2u) {
@@ -461,6 +481,7 @@ static void parallel_span_clock_budget(void) {
     assert(vram[4100] == 0x11u && vram[4103] == 0x44u && vram[4104] == 0xa5u);
 }
 int main(void) {
+    profile_pixel_timing();
     parallel_span_clock_budget();
     gpu_reads_bypass_cpu_cache();
     solid_formats();

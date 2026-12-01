@@ -31,7 +31,7 @@ static bool pending(const rdv_risc *r, unsigned reg, unsigned limit) {
 }
 rdv_result rdv_check_read_hazard(rdv_risc *r, unsigned reg) {
     unsigned n = hazard_cycles(reg);
-    if (!r->strict_hazards)
+    if (!rdv_risc_hazard_enabled(r, RVUX_HAZARD_REGISTER_TIMING))
         return RDV_OK;
     if ((reg >= 64u && reg <= 127u && pending(r, 35u, 3u)) || (n && pending(r, reg, n)) ||
         (reg == 35u && r->seed_index_written_valid &&
@@ -74,6 +74,18 @@ rdv_result rdv_special_read_pending(const rdv_risc *r, unsigned reg, uint32_t *o
     unsigned k;
     uint32_t clip = r->clip;
     *provided = false;
+    if (r->custom_profile) {
+        for (k = RDV_X1; k <= RDV_X2; ++k) {
+            const rdv_latch *s = &r->stage[k];
+            if (s->valid && ((s->writes_seed && (reg == 34u || reg == 35u || reg == 36u)) ||
+                             (s->writes_clip && (reg == 38u || reg == 46u))) &&
+                (r->profile.risc.special_forwarding == RVUX_FORWARD_WRITEBACK ||
+                 r->cycles < s->result_ready_cycle))
+                return RDV_STALL_DEPENDENCY;
+        }
+        if (r->profile.risc.special_forwarding == RVUX_FORWARD_WRITEBACK)
+            return RDV_OK;
+    }
     if (reg == 34u || reg == 36u) {
         for (k = RDV_X2; k >= RDV_X1; k--) {
             const rdv_latch *s = &r->stage[k];

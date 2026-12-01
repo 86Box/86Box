@@ -36,7 +36,7 @@ static inline uint32_t rdv_fabric_bswap16(const uint8_t *p) {
 static inline const rdv_fabric_line *rdv_fabric_icache_timing_line(const rdv_fabric *f,
                                                                    uint32_t address, uint64_t cycle) {
     if (!f || !f->ready || (address & 3u) != 0u || address > 0x00fffffcu ||
-        !f->icache_active_last || !f->bound_risc || cycle > UINT64_MAX / 64u)
+        !f->cfg.i_sets || !f->icache_active_last || !f->bound_risc || cycle > UINT64_MAX / 64u)
         return NULL;
     if (f->memctl_configured &&
         ((f->memdiag & (1u << 6u)) || ((f->memctl & (1u << 14u)) && !f->video_blank)))
@@ -74,7 +74,7 @@ static inline bool rdv_fabric_icache_timing_fast(rdv_fabric *f, uint32_t address
 static inline bool rdv_fabric_icache_fetch_fast(rdv_fabric *f, uint32_t address, uint32_t *out) {
     if (!f || !f->attached || f->attached->read_observer != rdv_fabric_cached_read ||
         f->attached->read_observer_user != f || (address & 3u) != 0u || address > 0x00fffffcu ||
-        !f->bound_risc || (f->bound_risc->flag & 8u))
+        !f->cfg.i_sets || !f->bound_risc || (f->bound_risc->flag & 8u))
         return false;
     {
         const uint32_t line = address >> f->i_line_shift;
@@ -90,7 +90,8 @@ static inline bool rdv_fabric_icache_fetch_fast(rdv_fabric *f, uint32_t address,
 
 static inline bool rdv_fabric_dcache_timing_fast(rdv_fabric *f, uint32_t address, unsigned bytes,
                                                  uint64_t cycle, uint32_t *extra) {
-    if (!f || !f->ready || !bytes || bytes > 4u || (address & (bytes - 1u)) != 0u ||
+    if (!f || !f->ready || (!f->cfg.shared_line_bytes && !f->cfg.d_sets) ||
+        !bytes || bytes > 4u || (address & (bytes - 1u)) != 0u ||
         address > 0x00fffffcu || cycle > UINT64_MAX / 64u)
         return false;
     if (f->memctl_configured &&
@@ -121,7 +122,8 @@ static inline bool rdv_fabric_dcache_timing_fast(rdv_fabric *f, uint32_t address
 static inline bool rdv_fabric_dcache_read_fast(rdv_fabric *f, uint32_t address, unsigned bytes,
                                                uint32_t *out) {
     if (!f || !f->attached || f->attached->read_observer != rdv_fabric_cached_read ||
-        f->attached->read_observer_user != f || !bytes || bytes > 4u ||
+        f->attached->read_observer_user != f || (!f->cfg.shared_line_bytes && !f->cfg.d_sets) ||
+        !bytes || bytes > 4u ||
         (address & (bytes - 1u)) != 0u || address > 0x00fffffcu || !f->bound_risc)
         return false;
     {

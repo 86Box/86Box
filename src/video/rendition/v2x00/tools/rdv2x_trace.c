@@ -21,8 +21,30 @@ static rdv_result inject(void *user,const rdv_timing_request *req,
 static int number(const char *s,uint32_t *v){
     char *end;unsigned long x;
     errno=0;x=strtoul(s,&end,0);
-    if(errno||end==s||*end||x>UINT32_MAX)return 0;
+    if(errno||*s=='-'||end==s||*end||x>UINT32_MAX)return 0;
     *v=(uint32_t)x;return 1;
+}
+static bool set_option(rvux_profile *profile, const char *assignment) {
+    char name[96];
+    const char *equals = strchr(assignment, '=');
+    uint32_t value;
+    if (!equals || equals == assignment || (size_t)(equals - assignment) >= sizeof(name) ||
+        !number(equals + 1, &value))
+        return false;
+    const size_t length = (size_t)(equals - assignment);
+    memcpy(name, assignment, length);
+    name[length] = '\0';
+    return rvux_profile_set(profile, name, value);
+}
+static void list_profiles(void) {
+    unsigned count;
+    const rvux_profile_option *options = rvux_profile_options(&count);
+    puts("setting\tv2200\tv1000\tevidence");
+    for (unsigned i = 0; i < count; ++i)
+        printf("%s\t%" PRIu32 "\t%" PRIu32 "\t%s\n", options[i].name,
+               options[i].v2200, options[i].v1000, options[i].evidence);
+    puts("opcode.XX.{legal,latency,odd-latency,occupancy,resources,launch-clocks}\tper opcode (hex XX)");
+    puts("pixel.XX.{legal,startup-wait,beat-clocks}\tper pixel instruction (hex XX)");
 }
 static int load_file(const char *name,uint8_t *memory,size_t cap,int exact){
     FILE *f;long n;
@@ -50,22 +72,32 @@ static void usage(const char *name){
     fprintf(stderr,
        "Usage: %s --raw BE32.bin [--rom genuine_128k.bin] [--start ADDR] "
        "[--cycles COUNT] [--fetch-wait CLOCKS] [--data-wait CLOCKS]\n"
+       "       [--profile v2200|v1000] [--set NAME=VALUE] [--fabric]\n"
+       "       %s --list-profiles\n"
        "Explicit host-start test runner; NO synthetic RISC boot firmware. "
-       "Wait states are synthetic test values, NOT hardware measurements.\n",name);
+       "Wait states are synthetic test values, NOT hardware measurements.\n",name,name);
 }
 int main(int argc,char **argv){
     uint8_t *ram=NULL,*rom=NULL;
     const char *input=NULL,*rom_name=NULL;
     rdv_device d;waits wait={0,0};
+    rvux_profile profile;
+    rdv_fabric fabric;
+    bool use_fabric = false, fabric_attached = false;
     uint32_t start=0,cycles=100,option;
     uint64_t step;
     rdv_result rc=RDV_OK;
     int i,result=1;
+    (void)rvux_profile_load(&profile, "v2200");
     for(i=1;i<argc;i++){
         if(!strcmp(argv[i],"--help")){usage(argv[0]);return 0;}
+        if(!strcmp(argv[i],"--list-profiles")){list_profiles();return 0;}
+        if(!strcmp(argv[i],"--fabric")){use_fabric=true;continue;}
         if(i+1==argc){usage(argv[0]);return 2;}
         if(!strcmp(argv[i],"--raw"))input=argv[++i];
         else if(!strcmp(argv[i],"--rom"))rom_name=argv[++i];
+        else if(!strcmp(argv[i],"--profile") && rvux_profile_load(&profile,argv[i+1]))++i;
+        else if(!strcmp(argv[i],"--set") && set_option(&profile,argv[i+1]))++i;
         else if(!strcmp(argv[i],"--start") && number(argv[i+1],&option)){
             start=option;++i;
         }else if(!strcmp(argv[i],"--cycles") && number(argv[i+1],&option)){
@@ -86,10 +118,26 @@ int main(int argc,char **argv){
     }
     rdv_device_init(&d,RDV_CHIP_V2200,ram,RDV_LOCAL_MAX,rom,
                     rom?RDV_ROM_BYTES:0u);
+    if (rdv_risc_set_profile(&d.risc, &profile) != RDV_OK) {
+        fprintf(stderr, "Invalid RVUX profile\n");
+        goto done;
+    }
     if(wait.fetch>1000000u || wait.data>1000000u){
         fprintf(stderr,"Wait latency too high\n");goto done;
     }
-    rdv_risc_bind_timing(&d.risc,&wait,inject);
+    if (use_fabric) {
+        if (!profile.fabric_enabled || wait.fetch || wait.data ||
+            rdv_fabric_init(&fabric, &profile.fabric) != RDV_OK ||
+            rdv_fabric_attach(&fabric, &d.mem) != RDV_OK) {
+            fprintf(stderr, "Invalid fabric configuration or conflicting wait options\n");
+            goto done;
+        }
+        fabric_attached = true;
+        if (rdv_fabric_bind_risc(&fabric, &d.risc) != RDV_OK)
+            goto done;
+    } else {
+        rdv_risc_bind_timing(&d.risc,&wait,inject);
+    }
     rdv_risc_host_start(&d.risc,start);
     puts("cycle,issued,retired,stalls,F,D,X1,X2,W,fetch_pending,fetch_ready,x2_ready,delay_slot_pending,fetch_wait,data_wait,vector_mul_hold,status");
     for(step=0;step<cycles;step++){
@@ -121,6 +169,8 @@ int main(int argc,char **argv){
     if(result==1 && !d.risc.faulted)
         fprintf(stderr,"Cycle limit reached without halt\n");
 done:
+    if (fabric_attached)
+        rdv_fabric_detach(&fabric);
     free(rom);free(ram);
     return result;
 }

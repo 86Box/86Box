@@ -118,6 +118,8 @@ rdv_result rdv_seed_rom_lookup(const rdv_risc *r, uint32_t input, uint32_t *word
     if (rc != RDV_OK)
         return rc;
     *word = r->seed_rom[*index];
+    if (!input)
+        *index = r->profile.risc.zero_seed_index;
     return RDV_OK;
 }
 rdv_result rdv_seed_rom_encode_be(const uint32_t *words, size_t count, uint8_t *bytes,

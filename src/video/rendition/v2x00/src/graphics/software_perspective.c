@@ -11,7 +11,7 @@
 
 enum { RDV_Q_FRACTION_BITS = 24 };
 
-static bool perspective_result(int64_t numerator, uint64_t denominator, uint32_t *result) {
+static bool perspective_result(int64_t numerator, uint64_t denominator, bool wrap, uint32_t *result) {
     int64_t quotient;
     if (!denominator || !result)
         return false;
@@ -19,11 +19,11 @@ static bool perspective_result(int64_t numerator, uint64_t denominator, uint32_t
      * fractional product rounding is not published in the V2200 spec.
      * Saturate extreme grazing-edge quotients to int32_t rather than faulting. */
     quotient = numerator / (int64_t)denominator;
-    if (quotient < INT32_MIN)
+    if (!wrap && quotient < INT32_MIN)
         quotient = INT32_MIN;
-    else if (quotient > INT32_MAX)
+    else if (!wrap && quotient > INT32_MAX)
         quotient = INT32_MAX;
-    *result = (uint32_t)(int32_t)quotient;
+    *result = (uint32_t)quotient;
     return true;
 }
 
@@ -56,7 +56,14 @@ bool rdv_software_perspective_correct(const rdv_software_graphics *e, uint32_t q
 
     if (!e || !e->risc || !u || !v)
         return false;
+    const rvux_pixel_config *config = &e->risc->profile.pixel;
+    const bool wrap = config->perspective_overflow == RVUX_PERSPECTIVE_WRAP;
     if (q == 0u) {
+        if (config->perspective_zero_uses_uv) {
+            *u = uq;
+            *v = vq;
+            return true;
+        }
         if (e->pixel_state && e->pixel_state->permissive_hardware) {
             *u = 0u;
             *v = 0u;
@@ -68,8 +75,8 @@ bool rdv_software_perspective_correct(const rdv_software_graphics *e, uint32_t q
     if (profile == RDV_PERSPECTIVE_MATH_REFERENCE) {
         u_numerator = (int64_t)(int32_t)uq * (INT64_C(1) << RDV_Q_FRACTION_BITS);
         v_numerator = (int64_t)(int32_t)vq * (INT64_C(1) << RDV_Q_FRACTION_BITS);
-        if (!perspective_result(u_numerator, q, &corrected_u) ||
-            !perspective_result(v_numerator, q, &corrected_v))
+        if (!perspective_result(u_numerator, q, wrap, &corrected_u) ||
+            !perspective_result(v_numerator, q, wrap, &corrected_v))
             return false;
         *u = corrected_u;
         *v = corrected_v;
@@ -86,7 +93,7 @@ bool rdv_software_perspective_correct(const rdv_software_graphics *e, uint32_t q
     if (reciprocal == 0u)
         return false;
 
-    *u = rdv_software_perspective_product(uq, reciprocal, shift);
-    *v = rdv_software_perspective_product(vq, reciprocal, shift);
+    *u = rdv_software_perspective_product_policy(uq, reciprocal, shift, wrap);
+    *v = rdv_software_perspective_product_policy(vq, reciprocal, shift, wrap);
     return true;
 }

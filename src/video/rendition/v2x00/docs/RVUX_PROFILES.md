@@ -1,0 +1,64 @@
+# Shared Vérité core profiles
+
+The shared configuration API lives in `include/rvux/profile.h`. The current
+V2x00 device, build targets and saved settings retain their existing names.
+Both presets populate the same structures. The executing core does not
+inspect a preset name. Install the profile before releasing reset. Board
+adapters can supply their own memory and clock configuration.
+
+The standalone trace tool lists both presets and the evidence behind each
+setting. Select a preset first, then override any individual value.
+
+```powershell
+out/rvux-core/rdv2x_trace.exe --list-profiles
+out/rvux-core/rdv2x_trace.exe --profile v1000 --raw program.bin --set issue-width=2 --set opcode.18.occupancy=3 --set opcode.18.resources=2
+out/rvux-core/rdv2x_trace.exe --profile v2200 --raw program.bin --fabric --set fabric.i-sets=0 --set fabric.shared-line-bytes=0
+```
+
+In C, call `rvux_profile_load`, change a typed field or call `rvux_profile_set`,
+then pass it to `rdv_risc_set_profile` before host start. Pass the fabric member
+separately to `rdv_fabric_init` or `rdv_board_bus_init` when using the fabric.
+An external board can provide its own memory access and timing callbacks.
+The RISC takes a copy so a running command cannot see a partially edited
+profile. Reset clears in-flight state and preserves the installed profile.
+
+| Area | Representation |
+| --- | --- |
+| Issue and forwarding | Issue width, GPR and special-register forwarding policies, independent hazard masks |
+| Control flow | Delay-slot legality mask with separate bits for conditional transfers, unconditional transfers, HALT and GETPC |
+| Instruction timing | Per-opcode launch clocks, result and odd-lane latency, resource mask and occupancy. Zero retains the existing timing. The resource mask selects units that share the configured reservation. |
+| Pipeline timing | Additional clocks at fetch, decode, execute, memory and writeback. The implemented topology has five stages. |
+| Instruction capabilities | Per-opcode RISC and pixel capability entries can disable existing instructions. An opcode without a decoder or implementation still faults. |
+| FIFO and ALU | Separate queue depths and decode/status thresholds, reservation of pending writes, zero seed index and float conversion, SORT and SEED shift policies |
+| Pixel engine | Per-command startup wait and beat interval, repeated draw writeback, scissor fields and coordinate limit, parallel operation mask, packed color and plane-mask rules, YUV boundary and rounding rules, fog, decal, modulation, alpha dither and perspective overflow |
+| Cache and DRAM | Local address wrapping policy, independent I/D set counts and line sizes, shared data-line size, write snooping, DRAM bank/row mapping, refresh, burst timing and clock ratio. Zero sets bypass the corresponding cache. |
+| Clocks | `rdv_board_bus_set_clocks` accepts effective clocks and bus widths from a board provider. PLL register encoding and pixel scanout remain board responsibilities. |
+
+Custom profiles use the cycle-by-cycle interpreter and the scalar renderer.
+The stock V2K configuration still uses its existing optimized interpreter
+loop, native dynarec and span paths. Profile-aware native lowering and a
+matched in-guest performance check are separate work.
+
+The V1000 preset describes the behaviors observed in RELDIAG5 and in the
+current V1000 implementation. It disables fabric timing in the trace runner
+by default pending V1000 hardware measurements. Its cache geometry,
+instruction and pixel latencies, DRAM/EDO arbitration and pipeline topology
+still need physical evidence. The preset does not register a V1000 PCI
+device. A board adapter still needs to connect Caco's native register map,
+serial display PLL, guest FIFO/interrupt/DMA handoff, and ROM handling.
+
+## Direct replay checkpoint
+
+The 4 MiB RELDIAG5 DIAG4M9 harness ran the original 114 payloads through
+the current board test interface and drained output while the RISC ran.
+The V1000 preset halted on all 114, matched 113 exactly, and matched
+321,897 of 321,900 checked words. `TRALU` matched all 2,790 FIFO words.
+The three remaining words are extreme perspective cases in `PTST18A`.
+Wrapping the seed-based perspective result matched 430 of 436 words in
+that probe. Truncating division with wrapping matched 425. The preset's
+seed-based saturating policy matched 433.
+
+The V2200 preset matched the pre-change replay row for row in the
+interpreter and x86-64 recompiler, including every differing word. These
+results check execution and rendering under the direct harness. Guest
+handshake and physical V1000 cycle timing require separate validation.

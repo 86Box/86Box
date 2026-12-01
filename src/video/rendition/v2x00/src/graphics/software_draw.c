@@ -214,9 +214,41 @@ static uint32_t draw_stride_bytes(uint32_t stride, unsigned shift) {
     static const uint16_t second[8] = {0u, 16u, 32u, 64u, 128u, 1024u, 2048u, 4096u};
     return (uint32_t)first[(stride >> shift) & 7u] + second[(stride >> (shift + 4u)) & 7u];
 }
+static int32_t scissor_min(uint32_t value, const rvux_pixel_config *cfg) {
+    const uint32_t sign = 1u << (cfg->scissor_min_bits - 1u);
+    const uint32_t field = (value >> 16u) & (sign * 2u - 1u);
+    return cfg->scissor_min_signed && (field & sign) ?
+               (int32_t)field - (int32_t)(sign * 2u) : (int32_t)field;
+}
+
+static int32_t scissor_end(uint32_t value, const rvux_pixel_config *cfg, bool cap) {
+    const uint32_t end = value & ((1u << cfg->scissor_max_bits) - 1u);
+    return (int32_t)(cap && cfg->coordinate_limit && end > cfg->coordinate_limit ?
+                        cfg->coordinate_limit : end);
+}
+
 static rdv_result validate_pixel(rdv_software_graphics *e) {
     const rdv_pixel_registers *s = e->pixel_state;
+    const rvux_pixel_config *cfg = &e->risc->profile.pixel;
     const bool permissive = s && s->permissive_hardware;
+    uint32_t sm = e->pixel[1], dm = e->pixel[5];
+    if (e->parallel) {
+        const uint32_t operations = cfg->parallel_operations;
+        if (!(operations & RVUX_PARALLEL_BLEND))
+            dm &= ~0x80000u;
+        if (!(operations & RVUX_PARALLEL_FOG))
+            dm &= ~0x200000u;
+        if (!(operations & RVUX_PARALLEL_YUV))
+            dm &= ~0x40000u;
+        if (!(operations & RVUX_PARALLEL_DEPTH)) {
+            dm &= ~0x17000u;
+            sm &= ~0x1000u;
+        }
+        if (!(operations & RVUX_PARALLEL_ALPHA_TEST))
+            dm &= ~0x2000000u;
+    }
+    const uint32_t scissor_fields = (((1u << cfg->scissor_min_bits) - 1u) << 16u) |
+                                     ((1u << cfg->scissor_max_bits) - 1u);
     unsigned fmt, source_function;
     e->native_point_copy = false;
     if (!s)
@@ -225,10 +257,10 @@ static rdv_result validate_pixel(rdv_software_graphics *e) {
      * This does not supply defaults for unknown source/destination modes.
      * Parameterized iteration and pattern offset still have architectural
      * effects; parallel lane budgeting needs a real destination format. */
-    if (e->packet.kind == RDV_IC_DRAW && !e->parallel && known(s, 14u, 0x0fff0fffu) &&
-        known(s, 15u, 0x0fff0fffu) &&
-        (((e->pixel[14] >> 16u) & 4095u) >= (e->pixel[14] & 4095u) ||
-         ((e->pixel[15] >> 16u) & 4095u) >= (e->pixel[15] & 4095u))) {
+    if (e->packet.kind == RDV_IC_DRAW && !e->parallel && known(s, 14u, scissor_fields) &&
+        known(s, 15u, scissor_fields) &&
+        (scissor_min(e->pixel[14], cfg) >= scissor_end(e->pixel[14], cfg, false) ||
+         scissor_min(e->pixel[15], cfg) >= scissor_end(e->pixel[15], cfg, false))) {
         if (!known(s, 12u, 0x1001fu) || ((e->pixel[12] & 0x10000u) && !known(s, 13u, 31u)))
             return RDV_ERR_UNIMPLEMENTED;
         e->all_scissored = true;
@@ -238,8 +270,8 @@ static rdv_result validate_pixel(rdv_software_graphics *e) {
     if (!permissive &&
         (!known(s, 1u, 0x3feffu) || !known(s, 3u, 0x7700u) || !known(s, 4u, UINT32_MAX) ||
          !known(s, 5u, 0x3fd7fffu) || !known(s, 6u, 15u) || !known(s, 7u, UINT32_MAX) ||
-         !known(s, 12u, 0x3001fu) || !known(s, 14u, 0x0fff0fffu) ||
-         !known(s, 15u, 0x0fff0fffu)))
+         !known(s, 12u, 0x3001fu) || !known(s, 14u, scissor_fields) ||
+         !known(s, 15u, scissor_fields)))
         return RDV_ERR_UNIMPLEMENTED;
     /* Fractional products use the declared nearest-/255 reconstruction
      * policy. Unsupported saturation/signed-add factor semantics reject. */
@@ -325,9 +357,9 @@ static rdv_result validate_pixel(rdv_software_graphics *e) {
         return RDV_ERR_UNIMPLEMENTED;
     if (!permissive && (e->pixel[5] & 0x40000u) && (e->pixel[5] & (0x80000u | 0x200000u)))
         return RDV_ERR_CONFIG;
-    if ((e->pixel[5] & 0x17000u) && (!known(s, 16u, UINT32_MAX) || !known(s, 3u, 0x770000u)))
+    if ((dm & 0x17000u) && (!known(s, 16u, UINT32_MAX) || !known(s, 3u, 0x770000u)))
         return RDV_ERR_UNIMPLEMENTED;
-    if ((e->pixel[1] & 0x1000u) && e->packet.kind != RDV_IC_TRIANGLE &&
+    if ((sm & 0x1000u) && e->packet.kind != RDV_IC_TRIANGLE &&
         !(e->shadow_valid & (1u << PX_Z)))
         return RDV_ERR_UNIMPLEMENTED;
     if (!permissive && e->parallel && (e->pixel[5] & 0x01000000u) && (e->pixel[6] & 15u) != 12u)
@@ -356,21 +388,12 @@ static rdv_result validate_pixel(rdv_software_graphics *e) {
     e->dst_stride = draw_stride_bytes(e->pixel[3], 8u);
     e->z_stride = draw_stride_bytes(e->pixel[3], 16u);
     {
-        const uint32_t sm = e->pixel[1], dm = e->pixel[5];
         const unsigned sf = sm & 15u;
         const size_t lb = e->risc && e->risc->memory ? e->risc->memory->local_bytes : 0u;
-        int32_t x0 = (int32_t)((e->pixel[14] >> 16u) & 4095u);
-        int32_t x1 = (int32_t)(e->pixel[14] & 4095u);
-        int32_t y0 = (int32_t)((e->pixel[15] >> 16u) & 4095u);
-        int32_t y1 = (int32_t)(e->pixel[15] & 4095u);
-        if (x1 > 2048)
-            x1 = 2048;
-        if (y1 > 2048)
-            y1 = 2048;
-        e->scissor_x0 = x0;
-        e->scissor_x1 = x1;
-        e->scissor_y0 = y0;
-        e->scissor_y1 = y1;
+        e->scissor_x0 = scissor_min(e->pixel[14], cfg);
+        e->scissor_x1 = scissor_end(e->pixel[14], cfg, true);
+        e->scissor_y0 = scissor_min(e->pixel[15], cfg);
+        e->scissor_y1 = scissor_end(e->pixel[15], cfg, true);
         e->src_fmt = (uint8_t)(sf ? sf : fmt);
         e->src_func = (uint8_t)((sm >> 4u) & 7u);
         e->dst_fmt = (uint8_t)fmt;
@@ -423,7 +446,8 @@ static rdv_result validate_pixel(rdv_software_graphics *e) {
                           permissive && e->local_pow2;
         /* Same-format point copies round-trip the native color exactly.
          * With SrcNoPad the dither add stays below the quantization step. */
-        e->native_point_copy = permissive && e->local_pow2 && e->packet.kind == RDV_IC_DRAW &&
+        e->native_point_copy = !e->risc->custom_profile && permissive && e->local_pow2 &&
+                               e->packet.kind == RDV_IC_DRAW &&
                                !e->parallel && e->src_func == 1u && e->src_fmt == e->dst_fmt &&
                                !e->src_filter && !e->persp_en && !e->u_clamp && !e->v_clamp &&
                                (!e->chroma_en || !(sm & 0x4000u)) &&
@@ -1079,6 +1103,14 @@ static bool try_rdraw1_copy565(rdv_software_graphics *e, unsigned max_pixels) {
 }
 
 rdv_result rdv_software_draw_burst(rdv_software_graphics *e, unsigned max_pixels) {
+    if (e->risc->custom_profile) {
+        for (unsigned pixel = 0u; pixel < max_pixels && e->active; ++pixel) {
+            const rdv_result rc = rdv_software_draw_tick(e);
+            if (rc != RDV_OK)
+                return rc;
+        }
+        return RDV_OK;
+    }
     if (try_rdraw1_copy565(e, max_pixels))
         return RDV_OK;
     /* Fast span path for parallel 2D solid fills and direct BitBlts (Win95 GDI /

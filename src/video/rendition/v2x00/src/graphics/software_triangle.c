@@ -375,7 +375,7 @@ static rdv_result triangle_burst(rdv_software_graphics *e, const uint32_t *t, bo
            e->active_seed_origin != RDV_SEED_PATENT_CANDIDATE)) &&
          e->active_seed_rom && e->active_seed_rom_count == RDV_SEED_ROM_WORDS);
     /* Coalesced notifications can't report which individual pixels passed Z. */
-    const bool use_span_fast =
+    const bool use_span_fast = !e->risc->custom_profile &&
         clip_scissor && !swap && !e->parallel && !e->pat_en && !e->yuv_en &&
         !e->chroma_en && e->rop_mode == 12u && e->pixel[7] == UINT32_MAX &&
         e->local_pow2 && e->pixel_state && e->pixel_state->permissive_hardware && e->zmode != 7u &&

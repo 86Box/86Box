@@ -93,7 +93,8 @@ rdv_result rdv_fabric_init(rdv_fabric *f, const rdv_fabric_profile *p) {
         !power2(p->line_bytes) || p->line_bytes < 8 || p->line_bytes > 64 ||
         (p->shared_line_bytes && (p->shared_line_bytes != p->line_bytes ||
                                   (p->shared_line_bytes != 8 && p->shared_line_bytes != 16))) ||
-        !power2(p->i_sets) || p->i_sets > RDV_FABRIC_MAX_SETS || !power2(p->d_sets) ||
+        (p->i_sets && !power2(p->i_sets)) || p->i_sets > RDV_FABRIC_MAX_SETS ||
+        (p->d_sets && !power2(p->d_sets)) ||
         p->d_sets > RDV_FABRIC_MAX_SETS || !power2(p->banks) || p->banks > RDV_FABRIC_MAX_BANKS ||
         p->bank_bit >= 29u || p->row_bit >= 32u || !p->mclk_numerator ||
         !p->mclk_denominator || !p->row_hit_mclks ||
@@ -135,6 +136,8 @@ void rdv_fabric_invalidate_all(rdv_fabric *f) {
 
 static inline void invalidate_range(rdv_fabric_line *lines, unsigned sets, unsigned shift,
                                     uint32_t address, unsigned bytes) {
+    if (!sets)
+        return;
     const uint64_t first = (uint64_t)address >> shift;
     const uint64_t last = ((uint64_t)address + bytes - 1u) >> shift;
     if (first == last) {
@@ -212,6 +215,8 @@ rdv_result rdv_fabric_cached_read(void *user, uint32_t address, unsigned bytes, 
         entry = f->d_line;
         sets = f->cfg.d_sets;
     }
+    if (!sets)
+        return RDV_OK;
     const unsigned shift = instruction ? f->i_line_shift : f->line_shift;
     const uint32_t mask = instruction ? f->i_line_mask : f->line_mask;
     const unsigned line_bytes = mask + 1u;
@@ -537,13 +542,14 @@ static rdv_result request_impl(rdv_fabric *f, rdv_fabric_master master, rdv_acce
         sets = 1u;
     } else if (kind != RDV_ACCESS_WRITE) {
         if (kind == RDV_ACCESS_INSTRUCTION) {
-            bool enabled = f->bound_risc ? !(f->bound_risc->flag & (1u << 3)) : f->icache_enabled;
+            bool enabled = f->cfg.i_sets &&
+                (f->bound_risc ? !(f->bound_risc->flag & (1u << 3)) : f->icache_enabled);
             rdv_fabric_sync_icache(f, enabled);
             if (enabled) {
                 tags = f->i_line;
                 sets = f->cfg.i_sets;
             }
-        } else if (master == RDV_MASTER_RISC_D) {
+        } else if (master == RDV_MASTER_RISC_D && f->cfg.d_sets) {
             tags = f->d_line;
             sets = f->cfg.d_sets;
         }
@@ -610,7 +616,8 @@ static rdv_result request_impl(rdv_fabric *f, rdv_fabric_master master, rdv_acce
                 /* RDV-EVID-228: RUN0020 isolates a further demand-miss
                  * penalty when the instruction stream also bypasses cache. */
                 if (f->cfg.d_read_bypass_mclks &&
-                    (f->bound_risc ? (f->bound_risc->flag & 8u) != 0u : !f->icache_enabled))
+                    (!f->cfg.i_sets ||
+                     (f->bound_risc ? (f->bound_risc->flag & 8u) != 0u : !f->icache_enabled)))
                     delay += f->cfg.d_read_bypass_mclks;
                 if (delay && (!plus(finished_mclk, delay, &finished_mclk) ||
                               !mclk_to_sclk(&f->cfg, finished_mclk, &end)))

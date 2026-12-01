@@ -4,6 +4,7 @@
  */
 #ifndef RDV2X_BOARD_BUS_H
 #define RDV2X_BOARD_BUS_H
+#include "clock_profile.h"
 #include "device.h"
 #include "dma.h"
 #include "memory_fabric.h"
@@ -99,6 +100,10 @@ rdv_result rdv_board_bus_init(rdv_board_bus *b, rdv_chip chip, uint8_t *vram, si
                               const uint8_t *risc_rom, size_t rom_bytes,
                               const rdv_fabric_profile *profile);
 void rdv_board_bus_destroy(rdv_board_bus *b);
+/* Board-owned clock providers pass effective frequencies and bus geometry.
+ * The scheduler does not depend on the encoding or location of the PLL. */
+rdv_result rdv_board_bus_set_clocks(rdv_board_bus *b, const rdv_clock_profile *clocks,
+                                    unsigned memory_bus_bytes, unsigned pci_hz);
 /* Inject a complete field at a board scheduling boundary. Blanking and field
  * parity have already been decoded. Returns bytes stored and latches the
  * field-completion interrupts independently of their enable bits. */

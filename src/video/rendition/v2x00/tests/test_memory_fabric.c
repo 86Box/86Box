@@ -487,6 +487,27 @@ static void test_randomized_coherence_and_arbitration(void) {
     rdv_fabric_detach(&a);
 }
 
+static void test_optional_caches(void) {
+    rdv_fabric f;
+    rdv_fabric_profile p = profile();
+    uint8_t ram[128] = {0};
+    rdv_memory mem = {.local = ram, .local_bytes = sizeof(ram)};
+    p.i_sets = p.d_sets = p.shared_line_bytes = 0u;
+    assert(rdv_fabric_init(&f, &p) == RDV_OK);
+    assert(rdv_fabric_attach(&f, &mem) == RDV_OK);
+    rdv_fabric_set_icache_enabled(&f, true);
+    uint64_t cycle = 0u;
+    for (unsigned i = 0u; i < 2u; ++i) {
+        cycle = request(&f, RDV_MASTER_RISC_I, RDV_ACCESS_INSTRUCTION, 0u, 4u, cycle);
+        cycle = request(&f, RDV_MASTER_RISC_D, RDV_ACCESS_READ, 0u, 4u, cycle);
+    }
+    assert(f.stats.uncached_requests == 4u && !f.stats.i_hits && !f.stats.d_hits);
+    assert(rdv_memory_write(&mem, 0u, 4u, 0x12345678u) == RDV_OK);
+    uint32_t value = 0u;
+    assert(rdv_memory_read(&mem, 0u, 4u, &value) == RDV_OK && value == 0x12345678u);
+    rdv_fabric_detach(&f);
+}
+
 int main(void) {
     test_scanout_and_graphics_share_service();
     const bool tick_full_rate = test_warm_instruction_fetch_throughput(false, WARM_SCALAR);
@@ -510,6 +531,7 @@ int main(void) {
     test_atomic_rejection();
     test_icache_off_transition();
     test_randomized_coherence_and_arbitration();
+    test_optional_caches();
     puts("Stage 2 memory-fabric tests passed");
     return 0;
 }

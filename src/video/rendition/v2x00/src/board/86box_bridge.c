@@ -815,8 +815,8 @@ static void rdv86_apply_engine_clock(rdv86 *d) {
         return;
     }
 #endif
-    if (rdv_fabric_reclock(&d->board.fabric, clock.memory_ratio_num,
-                           clock.memory_ratio_den) != RDV_OK) {
+    /* V2K has a 64-bit local bus and nominal 33.333 MHz PCI. */
+    if (rdv_board_bus_set_clocks(&d->board, &clock, 8u, 33333333u) != RDV_OK) {
         rdv86_report_core_fault(d, RDV_ERR_CONFIG);
         return;
     }
@@ -826,20 +826,6 @@ static void rdv86_apply_engine_clock(rdv86 *d) {
     d->engine_clock = clock;
     d->engine_active_us = rdv86_engine_slice_us(&clock);
     rdv86_update_scanout_timing(d);
-    /* RDV-EVID-135: ideal throughput of the 64-bit interface. Accumulate
-     * fractional throughput when MClk is slower than an engine clock. */
-    rdv_software_graphics *graphics = &d->board.software_graphics;
-    const uint64_t bus_bytes = UINT64_C(8) * clock.memory_ratio_num;
-    if (graphics->memory_bytes_per_clock != bus_bytes ||
-        graphics->memory_clock_divisor != clock.memory_ratio_den) {
-        graphics->fill_clock_phase = 0u;
-        graphics->span_bus_credit = 0u;
-    }
-    graphics->memory_bytes_per_clock = bus_bytes;
-    graphics->memory_clock_divisor = clock.memory_ratio_den;
-    /* Nominal 33.333MHz PCI, one dword per bus clock before overhead. */
-    d->board.fabric.host_word_cycles =
-        (unsigned)((rdv_clock_system_hz(&clock) + 33333332u) / 33333333u);
 #ifdef RDV86_TRACE_LEGACY_VGA
     pclog("RDV2X inferred engine clock: raw=%08x sclk=%llu Hz mclk=%llu Hz reset_assumed=%u "
           "phase_out_of_range=%u vco_out_of_range=%u\n",

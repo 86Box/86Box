@@ -33,7 +33,7 @@ typedef enum rdv_fabric_master {
 typedef struct rdv_fabric_profile {
     unsigned line_bytes;        /* data-cache line and modeled transfer beat, 8..64 */
     unsigned shared_line_bytes; /* 0 off, else 8 or 16; same size as line_bytes here */
-    unsigned i_sets, d_sets;    /* power of two, 1..128; direct-mapped hypothesis */
+    unsigned i_sets, d_sets;    /* 0 bypasses this cache; 1..128 power-of-two direct mapping */
     unsigned banks;             /* power of two, 1..8 */
     unsigned bank_bit, row_bit; /* modeled mapping; NOT chip bit assignments */
     unsigned mclk_numerator, mclk_denominator; /* MClk/SClk ratio */

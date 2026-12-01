@@ -14,6 +14,75 @@ static void run(rdv_risc *r) {
         (void)rdv_risc_tick(r);
     assert(n < 40u);
 }
+static void shared_profiles(void) {
+    uint8_t ram[64] = {0};
+    rdv_memory memory = {.local = ram, .local_bytes = sizeof(ram)};
+    rdv_risc risc;
+    rvux_profile profile;
+    assert(rvux_profile_load(&profile, "v1000"));
+    rdv_risc_init(&risc, RDV_CHIP_V2200, &memory);
+    assert(rdv_risc_set_profile(&risc, &profile) == RDV_OK);
+    assert(memory.wrap_local);
+    /* A relative jump in the first jump's slot uses 0x10 as its base,
+     * executes the word at 0x10, and then jumps to 0x20. */
+    assert(rdv_memory_write(&memory, 0x00u, 4u, 0x6c000004u) == RDV_OK);
+    assert(rdv_memory_write(&memory, 0x04u, 4u, 0x68000004u) == RDV_OK);
+    assert(rdv_memory_write(&memory, 0x08u, 4u, 0x6d000000u) == RDV_OK);
+    assert(rdv_memory_write(&memory, 0x10u, 4u, 0x76801234u) == RDV_OK);
+    assert(rdv_memory_write(&memory, 0x14u, 4u, 0x6d000000u) == RDV_OK);
+    assert(rdv_memory_write(&memory, 0x20u, 4u, 0x76814321u) == RDV_OK);
+    assert(rdv_memory_write(&memory, 0x24u, 4u, 0x6d000000u) == RDV_OK);
+    rdv_risc_host_start(&risc, 0u);
+    run(&risc);
+    assert(risc.retired == 5u && risc.gpr[128] == 0x1234u && risc.gpr[129] == 0x4321u);
+    uint64_t paired_cycles = 0u, single_cycles = 0u;
+    for (unsigned option = 0u; option < 5u; ++option) {
+        assert(rvux_profile_load(&profile, "v1000"));
+        rdv_risc_reset_held(&risc);
+        assert(rdv_memory_write(&memory, 0x00u, 4u, 0x76800001u) == RDV_OK);
+        assert(rdv_memory_write(&memory, 0x04u, 4u, 0x76810002u) == RDV_OK);
+        assert(rdv_memory_write(&memory, 0x08u, 4u, 0x10828081u) == RDV_OK);
+        assert(rdv_memory_write(&memory, 0x0cu, 4u, 0x6d000000u) == RDV_OK);
+        if (option == 0u)
+            assert(rvux_profile_set(&profile, "issue-width", 2u));
+        if (option == 2u) {
+            assert(rvux_profile_set(&profile, "opcode.76.resources", RVUX_RESOURCE_ALU));
+            assert(rvux_profile_set(&profile, "opcode.76.occupancy", 4u));
+            assert(rvux_profile_set(&profile, "opcode.76.latency", 5u));
+            assert(rvux_profile_set(&profile, "opcode.76.launch-clocks", 3u));
+        }
+        if (option == 3u)
+            assert(rvux_profile_set(&profile, "opcode.76.legal", 0u));
+        if (option == 4u) {
+            assert(rvux_profile_set(&profile, "stage.fetch-extra", 1u));
+            assert(rvux_profile_set(&profile, "stage.decode-extra", 1u));
+            assert(rvux_profile_set(&profile, "stage.execute-extra", 1u));
+            assert(rvux_profile_set(&profile, "stage.memory-extra", 1u));
+            assert(rvux_profile_set(&profile, "stage.writeback-extra", 1u));
+        }
+        assert(rdv_risc_set_profile(&risc, &profile) == RDV_OK);
+        rdv_risc_host_start(&risc, 0u);
+        run(&risc);
+        if (option == 3u) {
+            assert(risc.faulted && risc.last_error == RDV_ERR_UNDEFINED && risc.fault_pc == 0u);
+        } else {
+            assert(risc.halted && risc.retired == 4u && risc.gpr[130] == 3u);
+            if (option == 0u)
+                paired_cycles = risc.cycles;
+            else if (option == 1u)
+                single_cycles = risc.cycles;
+            else
+                assert(risc.cycles > single_cycles);
+        }
+        assert(rdv_risc_set_profile(&risc, &profile) == RDV_STALL_DEPENDENCY);
+    }
+    assert(single_cycles == paired_cycles + 1u);
+    rdv_risc_reset_held(&risc);
+    assert(memory.wrap_local && risc.profile.risc.issue_width == 1u);
+    assert(rvux_profile_load(&profile, "v2200"));
+    assert(rdv_risc_set_profile(&risc, &profile) == RDV_OK);
+    assert(!memory.wrap_local && !risc.custom_profile);
+}
 /* Table 2.6 restricts selected source parity, not scalar destinations to
  * general registers. The genuine V20002D startup uses step.z r0,r0,r0. */
 static void scalar_step_registers(void) {
@@ -112,6 +181,7 @@ int main(void) {
     run(&r);
     assert(r.halted && !r.faulted && r.gpr[128] == 8u && r.gpr[129] == 8u && r.gpr[130] == 0u);
     scalar_step_registers();
+    shared_profiles();
     puts("HALT squash, precise fetch faults and scalar STEP register regressions passed");
     return 0;
 }

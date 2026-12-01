@@ -46,6 +46,7 @@ target_sources(vid PRIVATE
     "${_rdv2x_root}/src/risc/special_alu.c"
     "${_rdv2x_root}/src/risc/memory_ops.c"
     "${_rdv2x_root}/src/risc/timing.c"
+    "${_rdv2x_root}/src/risc/profile.c"
     "${_rdv2x_root}/src/risc/clock_profile.c"
     "${_rdv2x_root}/src/risc/pipeline.c"
     "${_rdv2x_root}/src/graphics/packet.c"

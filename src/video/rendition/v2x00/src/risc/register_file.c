@@ -50,7 +50,7 @@ uint32_t rdv_risc_peek_reg(const rdv_risc *r, uint8_t index) {
             v |= (1u << 31);
         else
             v &= ~(1u << 31);
-        if (r->output.size < (r->chip == RDV_CHIP_V2200 && !(r->flag & (1u << 30)) ? 6u : 8u))
+        if (r->output.size < rdv_risc_fifo_threshold(r, r->profile.risc.output_flag_limit))
             v |= (1u << 2);
         else
             v &= ~(1u << 2);
@@ -157,6 +157,9 @@ void rdv_risc_write_gpr(rdv_risc *r, unsigned physical, uint32_t value) {
 }
 void rdv_risc_reset_held(rdv_risc *r) {
     rdv_chip chip = r->chip;
+    rvux_profile profile = r->profile;
+    bool custom_profile = r->custom_profile;
+    bool board_wrap_local = r->board_wrap_local;
     rdv_memory *mem = r->memory;
     rdv_graphics_interface graphics = r->graphics;
     bool graphics_tick_only_when_busy = r->graphics_tick_only_when_busy;
@@ -175,6 +178,9 @@ void rdv_risc_reset_held(rdv_risc *r) {
     rdv_result (*prefetch)(void *, uint32_t) = r->prefetch;
     memset(r, 0, sizeof(*r));
     r->chip = chip;
+    r->profile = profile;
+    r->custom_profile = custom_profile;
+    r->board_wrap_local = board_wrap_local;
     r->memory = mem;
     r->seed_rom = table;
     r->seed_rom_count = table_words;
@@ -198,14 +204,40 @@ void rdv_risc_reset_held(rdv_risc *r) {
     r->flag = (1u << 3); /* SPEC §3.2: ICacheOff forced on reset. */
     if (r->timing_callback == rdv_fabric_timing)
         rdv_fabric_sync_icache((rdv_fabric *)r->timing_user, false);
-    rdv_fifo_init(&r->input, RDV_INPUT_FIFO_DEPTH);
-    rdv_fifo_init(&r->output, RDV_OUTPUT_FIFO_DEPTH);
+    rdv_fifo_init(&r->input, profile.risc.input_fifo_words);
+    rdv_fifo_init(&r->output, profile.risc.output_fifo_words);
 }
 void rdv_risc_init(rdv_risc *r, rdv_chip chip, rdv_memory *mem) {
     memset(r, 0, sizeof(*r));
     r->chip = chip;
     r->memory = mem;
+    (void)rvux_profile_load(&r->profile, "v2200");
+    if (chip == RDV_CHIP_V2100) {
+        r->profile.risc.output_decode_limit = 0u;
+        r->profile.risc.output_flag_limit = 0u;
+    }
     rdv_risc_reset_held(r);
+}
+rdv_result rdv_risc_set_profile(rdv_risc *r, const rvux_profile *profile) {
+    if (!r || !rvux_profile_valid(profile))
+        return RDV_ERR_CONFIG;
+    if (profile->local_addressing == RVUX_LOCAL_WRAP &&
+        (!r->memory || !r->memory->local_bytes ||
+         (r->memory->local_bytes & (r->memory->local_bytes - 1u))))
+        return RDV_ERR_CONFIG;
+    if (r->cycles || !r->halted || r->input.size || r->output.size)
+        return RDV_STALL_DEPENDENCY;
+    if (r->memory) {
+        if (r->profile.local_addressing == RVUX_LOCAL_INHERIT)
+            r->board_wrap_local = r->memory->wrap_local;
+        r->memory->wrap_local = profile->local_addressing == RVUX_LOCAL_INHERIT ?
+            r->board_wrap_local : profile->local_addressing == RVUX_LOCAL_WRAP;
+    }
+    r->profile = *profile;
+    r->custom_profile = !rvux_profile_is_default(profile);
+    rdv_fifo_init(&r->input, profile->risc.input_fifo_words);
+    rdv_fifo_init(&r->output, profile->risc.output_fifo_words);
+    return RDV_OK;
 }
 void rdv_risc_host_start(rdv_risc *r, uint32_t address) {
     size_t n;

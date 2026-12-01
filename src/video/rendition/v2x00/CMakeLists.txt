@@ -35,6 +35,7 @@ set(RDV2X_SOURCES
     src/risc/special_alu.c
     src/risc/memory_ops.c
     src/risc/timing.c
+    src/risc/profile.c
     src/risc/clock_profile.c
     src/risc/pipeline.c
     src/graphics/packet.c
