@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-01 13:51+0000\n"
+"PO-Revision-Date: 2026-12-01 13:52+0000\n"
 "Last-Translator: Lili Kurek <lili@lili.lgbt>\n"
 "Language-Team: Polish <https://weblate.86box.net/projects/86box/86box/pl/>\n"
 "Language: pl-PL\n"
@@ -1397,7 +1397,7 @@ msgid "Do you want to continue?"
 msgstr "Czy chcesz kontynuować?"
 
 msgid "Machine type \"%s\""
-msgstr "Typ maszyny \"%s\""
+msgstr "Typ maszyny „%s”"
 
 msgid "Video card \"%s\""
 msgstr ""
