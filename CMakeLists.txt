@@ -284,9 +284,6 @@ if(QT)
 endif()
 
 # Determine the build type
-# CMake's Release configuration must also silence diagnostics, including with
-# multi-configuration generators and when the packaging RELEASE option is off.
-add_compile_definitions("$<$<CONFIG:Release>:RELEASE_BUILD>")
 set(RELEASE_BUILD   OFF)
 set(BETA_BUILD      OFF)
 set(ALPHA_BUILD     OFF)

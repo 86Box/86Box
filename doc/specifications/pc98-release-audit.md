@@ -60,7 +60,6 @@ erased bytes at `00000–0FFFF`, ITF at `10000–17FFF`, and BIOS at `18000–2F
 
 | Audit finding | Change |
 | --- | --- |
-| A CMake Release configuration did not necessarily set `RELEASE_BUILD` | Release configurations now set it even when `RELEASE=OFF` |
 | Packaging switches could disable diagnostics in Debug | Explicit Debug configurations retain logging even with `RELEASE=ON` or `BUILD_TYPE=release` |
 | No-op logging functions still evaluated arguments | Release callers omit `pclog` and `pclog_ex` arguments; callable no-op symbols remain available |
 | PC-9801-55 initialization and availability used `always_log` | Device diagnostics now use the release-gated logger |
