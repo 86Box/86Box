@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
 "PO-Revision-Date: 2026-12-01 13:53+0000\n"
-"Last-Translator: Lili Kurek <lili@lili.lgbt>\n"
+"Last-Translator: ciapa <thepatryczek12@gmail.com>\n"
 "Language-Team: Polish <https://weblate.86box.net/projects/86box/86box/pl/>\n"
 "Language: pl-PL\n"
 "MIME-Version: 1.0\n"
@@ -1415,7 +1415,7 @@ msgid "Joystick \"%s\""
 msgstr "Joystick „%s”"
 
 msgid "Sound card \"%s\""
-msgstr ""
+msgstr "Karta dźwiękowa \"%s\""
 
 msgid "MIDI output device \"%s\""
 msgstr ""
