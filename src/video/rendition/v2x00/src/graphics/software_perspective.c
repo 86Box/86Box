@@ -11,20 +11,14 @@
 
 enum { RDV_Q_FRACTION_BITS = 24 };
 
-static bool perspective_result(int64_t numerator, uint64_t denominator, bool wrap, uint32_t *result) {
-    int64_t quotient;
-    if (!denominator || !result)
-        return false;
-    /* C signed division is defined to truncate toward zero. Hardware's exact
-     * fractional product rounding is not published in the V2200 spec.
-     * Saturate extreme grazing-edge quotients to int32_t rather than faulting. */
-    quotient = numerator / (int64_t)denominator;
-    if (!wrap && quotient < INT32_MIN)
-        quotient = INT32_MIN;
-    else if (!wrap && quotient > INT32_MAX)
-        quotient = INT32_MAX;
-    *result = (uint32_t)quotient;
-    return true;
+static int64_t apply_overflow_policy(int64_t value, rvux_perspective_overflow policy) {
+    if (policy == RVUX_PERSPECTIVE_SATURATE)
+        return rdv_software_perspective_saturate(value);
+    if (policy == RVUX_PERSPECTIVE_WRAP) {
+        const uint32_t bits = (uint32_t)value;
+        return (int64_t)bits - ((bits & 0x80000000u) ? INT64_C(0x100000000) : 0);
+    }
+    return value;
 }
 
 static void active_seed_binding(const rdv_software_graphics *e, const uint32_t **table,
@@ -43,25 +37,21 @@ static void active_seed_binding(const rdv_software_graphics *e, const uint32_t *
     }
 }
 
-bool rdv_software_perspective_correct(const rdv_software_graphics *e, uint32_t q, uint32_t uq,
-                                      uint32_t vq, uint32_t *u, uint32_t *v) {
+bool rdv_software_perspective_project(const rdv_software_graphics *e, uint32_t q, uint32_t uq,
+                                      uint32_t vq, int64_t *u, int64_t *v) {
     const uint32_t *table;
     size_t count;
     rdv_seed_origin origin;
     rdv_perspective_profile profile;
-    int64_t u_numerator, v_numerator;
-    uint32_t reciprocal;
-    unsigned shift;
-    uint32_t corrected_u, corrected_v;
+    int64_t corrected_u, corrected_v;
 
     if (!e || !e->risc || !u || !v)
         return false;
     const rvux_pixel_config *config = &e->risc->profile.pixel;
-    const bool wrap = config->perspective_overflow == RVUX_PERSPECTIVE_WRAP;
     if (q == 0u) {
         if (config->perspective_zero_uses_uv) {
-            *u = uq;
-            *v = vq;
+            *u = (int32_t)uq;
+            *v = (int32_t)vq;
             return true;
         }
         if (e->pixel_state && e->pixel_state->permissive_hardware) {
@@ -73,27 +63,36 @@ bool rdv_software_perspective_correct(const rdv_software_graphics *e, uint32_t q
     }
     active_seed_binding(e, &table, &count, &origin, &profile);
     if (profile == RDV_PERSPECTIVE_MATH_REFERENCE) {
-        u_numerator = (int64_t)(int32_t)uq * (INT64_C(1) << RDV_Q_FRACTION_BITS);
-        v_numerator = (int64_t)(int32_t)vq * (INT64_C(1) << RDV_Q_FRACTION_BITS);
-        if (!perspective_result(u_numerator, q, wrap, &corrected_u) ||
-            !perspective_result(v_numerator, q, wrap, &corrected_v))
+        const int64_t scale = INT64_C(1) << RDV_Q_FRACTION_BITS;
+        corrected_u = (int64_t)(int32_t)uq * scale / q;
+        corrected_v = (int64_t)(int32_t)vq * scale / q;
+    } else {
+        if (profile != RDV_PERSPECTIVE_SEED_ROM && profile != RDV_PERSPECTIVE_PATENT_CANDIDATE)
             return false;
-        *u = corrected_u;
-        *v = corrected_v;
-        return true;
+        if (!table || count != RDV_SEED_ROM_WORDS)
+            return false;
+        if (profile == RDV_PERSPECTIVE_SEED_ROM && origin == RDV_SEED_PATENT_CANDIDATE)
+            return false;
+        unsigned shift;
+        const uint32_t reciprocal = rdv_software_perspective_reciprocal(
+            q, table, origin == RDV_SEED_PATENT_CANDIDATE, &shift);
+        if (reciprocal == 0u)
+            return false;
+        corrected_u = rdv_software_perspective_wide_product(uq, reciprocal, shift);
+        corrected_v = rdv_software_perspective_wide_product(vq, reciprocal, shift);
     }
-    if (profile != RDV_PERSPECTIVE_SEED_ROM && profile != RDV_PERSPECTIVE_PATENT_CANDIDATE)
-        return false;
-    if (!table || count != RDV_SEED_ROM_WORDS)
-        return false;
-    if (profile == RDV_PERSPECTIVE_SEED_ROM && origin == RDV_SEED_PATENT_CANDIDATE)
-        return false;
-    reciprocal = rdv_software_perspective_reciprocal(
-        q, table, origin == RDV_SEED_PATENT_CANDIDATE, &shift);
-    if (reciprocal == 0u)
-        return false;
+    *u = apply_overflow_policy(corrected_u, config->perspective_overflow);
+    *v = apply_overflow_policy(corrected_v, config->perspective_overflow);
+    return true;
+}
 
-    *u = rdv_software_perspective_product_policy(uq, reciprocal, shift, wrap);
-    *v = rdv_software_perspective_product_policy(vq, reciprocal, shift, wrap);
+bool rdv_software_perspective_correct(const rdv_software_graphics *e, uint32_t q, uint32_t uq,
+                                      uint32_t vq, uint32_t *u, uint32_t *v) {
+    int64_t projected_u, projected_v;
+    if (!e || !e->risc || e->risc->profile.pixel.perspective_overflow == RVUX_PERSPECTIVE_KEEP_WIDE ||
+        !u || !v || !rdv_software_perspective_project(e, q, uq, vq, &projected_u, &projected_v))
+        return false;
+    *u = (uint32_t)projected_u;
+    *v = (uint32_t)projected_v;
     return true;
 }

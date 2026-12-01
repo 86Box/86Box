@@ -9,23 +9,27 @@
 
 /* The product shift from the Q lookup is between 7 and 38. Bias negative
  * products before the arithmetic shift to retain truncation toward zero. */
-static inline uint32_t rdv_software_perspective_product_policy(uint32_t weighted, uint32_t reciprocal,
-                                                              unsigned shift, bool wrap) {
+static inline int64_t rdv_software_perspective_wide_product(uint32_t weighted, uint32_t reciprocal,
+                                                           unsigned shift) {
     const int64_t product = (int64_t)(int32_t)weighted * reciprocal;
 #if (-1 >> 1) == -1
     const int64_t bias = (int64_t)((UINT64_C(1) << shift) - 1u);
-    int64_t result = (product + ((product >> 63u) & bias)) >> shift;
+    return (product + ((product >> 63u) & bias)) >> shift;
 #else
-    int64_t result = product / (INT64_C(1) << shift);
+    return product / (INT64_C(1) << shift);
 #endif
-    if (!wrap && (uint64_t)(result - INT32_MIN) > UINT32_MAX)
-        result = result < 0 ? INT32_MIN : INT32_MAX;
-    return (uint32_t)result;
+}
+
+static inline int64_t rdv_software_perspective_saturate(int64_t value) {
+    if ((uint64_t)(value - INT32_MIN) > UINT32_MAX)
+        return value < 0 ? INT32_MIN : INT32_MAX;
+    return value;
 }
 
 static inline uint32_t rdv_software_perspective_product(uint32_t weighted, uint32_t reciprocal,
                                                        unsigned shift) {
-    return rdv_software_perspective_product_policy(weighted, reciprocal, shift, false);
+    const int64_t value = rdv_software_perspective_wide_product(weighted, reciprocal, shift);
+    return (uint32_t)rdv_software_perspective_saturate(value);
 }
 
 /* Read a Q31 reciprocal and return the product shift for 0.24 Q.
@@ -57,9 +61,11 @@ static inline uint32_t rdv_software_perspective_reciprocal(
     return reciprocal;
 }
 
-/* Research-compatible perspective correction. q is unsigned 0I.24F; uq and
- * vq are signed 16.16 Q-weighted numerators. Results are signed 16.16 U/V.
- * False means the selected profile cannot safely process these inputs. */
+/* Q is unsigned 0I.24F. U/V have 16 fractional bits and can retain the
+ * full signed projection until the texture unit applies its address modes. */
+bool rdv_software_perspective_project(const rdv_software_graphics *, uint32_t q, uint32_t uq, uint32_t vq,
+                                      int64_t *u, int64_t *v);
+/* Narrow results for the existing 32-bit span kernels. */
 bool rdv_software_perspective_correct(const rdv_software_graphics *, uint32_t q, uint32_t uq, uint32_t vq,
                                       uint32_t *u, uint32_t *v);
 

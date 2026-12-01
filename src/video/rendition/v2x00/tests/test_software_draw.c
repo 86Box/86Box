@@ -2736,6 +2736,59 @@ static void signed_perspective_products(void) {
     }
 }
 
+static void wide_perspective_axis_addressing(void) {
+    uint32_t seed[RDV_SEED_ROM_WORDS];
+    rvux_profile profile;
+    static const struct {
+        uint32_t uq, vq;
+        unsigned wrapped_u, wrapped_v, clamped_u, clamped_v;
+    } cases[] = {
+        /* PTST18A, where both projected coordinates fall below INT32_MIN. */
+        {0x80003400u, 0x80003400u, 0u, 0u, 0u, 0u},
+        {0x80013400u, 0x80013400u, 1u, 1u, 0u, 0u},
+        /* Positive U exceeds INT32_MAX and must still clamp to the high edge. */
+        {0x7fffcc00u, 0x80013400u, 7u, 1u, 7u, 0u},
+    };
+    const uint32_t q = 0x00fedcbau;
+    const uint32_t texture_base = 16384u;
+    setup(12u);
+    assert(rvux_profile_load(&profile, "v1000"));
+    assert(rdv_risc_set_profile(&r, &profile) == RDV_OK);
+    assert(rdv_risc_bind_v2200_seed_rom(&r, seed, RDV_SEED_ROM_WORDS) == RDV_OK);
+    spr(0u, texture_base);
+    spr(2u, 0x00070007u);
+    spr(3u, 0x3030u);
+    for (unsigned v = 0u; v < 8u; ++v)
+        for (unsigned u = 0u; u < 8u; ++u)
+            assert(rdv_memory_write(&mem, texture_base + v * 64u + u * 4u, 4u,
+                                    0xff000000u | (v << 8u) | u) == RDV_OK);
+    for (unsigned mode = 0u; mode < 4u; ++mode) {
+        const bool u_clamp = (mode & 1u) != 0u, v_clamp = (mode & 2u) != 0u;
+        spr(1u, 0x1cu | ((uint32_t)u_clamp << 15u) | ((uint32_t)v_clamp << 16u));
+        for (unsigned i = 0u; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+            xy(i, mode, false);
+            rdv_graphics_packet step = packet(RDV_IC_STEP, 0xd1);
+            step.operands[1][0] = q;
+            run(&step);
+            rdv_graphics_packet draw = packet(RDV_IC_DRAW, 0xf2);
+            draw.parameter_pairs = 2u;
+            draw.count = 1u;
+            draw.drawctl = 5u | (9u << 4u); /* Q,U / Y,V. */
+            draw.operands[1][0] = q;
+            draw.operands[1][1] = cases[i].uq;
+            draw.operands[1][2] = mode << 16u;
+            draw.operands[1][3] = cases[i].vq;
+            run(&draw);
+            const unsigned u = u_clamp ? cases[i].clamped_u : cases[i].wrapped_u;
+            const unsigned v = v_clamp ? cases[i].clamped_v : cases[i].wrapped_v;
+            assert(at(i, mode) == (0xff000000u | (v << 8u) | u));
+            uint32_t addresses[2];
+            rdv_software_texture_timing_rows(&e, q, cases[i].uq, cases[i].vq, addresses);
+            assert(addresses[0] == texture_base + v * 64u + u * 4u);
+        }
+    }
+}
+
 static void scalar_point_copy(void) {
     setup(4u);
     px.permissive_hardware = true;
@@ -3206,6 +3259,7 @@ int main(void) {
     triangle_depth_subpixel();
     affine_texture();
     signed_perspective_products();
+    wide_perspective_axis_addressing();
     texture_receive_state();
     mip_level_passes();
     repeated_filtered_perspective_texture();

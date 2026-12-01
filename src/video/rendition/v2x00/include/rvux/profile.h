@@ -49,6 +49,7 @@ enum rvux_parallel_operation {
 typedef enum rvux_perspective_overflow {
     RVUX_PERSPECTIVE_SATURATE,
     RVUX_PERSPECTIVE_WRAP,
+    RVUX_PERSPECTIVE_KEEP_WIDE,
 } rvux_perspective_overflow;
 
 typedef enum rvux_forwarding {

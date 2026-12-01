@@ -373,21 +373,42 @@ static inline bool fast_perspective(const rdv_software_graphics *e, uint32_t q, 
     return rdv_software_perspective_correct(e, q, uq, vq, u, v);
 }
 
-static uint32_t timing_uv(uint32_t value, uint32_t mask, bool clamp) {
+static bool texture_coordinates(const rdv_software_graphics *e, uint32_t q, uint32_t uq,
+                                uint32_t vq, int64_t *u, int64_t *v) {
+    *u = (int32_t)uq;
+    *v = (int32_t)vq;
+    if (!e->persp_en)
+        return true;
+    if (e->risc->custom_profile)
+        return rdv_software_perspective_project(e, q, uq, vq, u, v);
+    uint32_t projected_u, projected_v;
+    if (!fast_perspective(e, q, uq, vq, &projected_u, &projected_v))
+        return false;
+    *u = (int32_t)projected_u;
+    *v = (int32_t)projected_v;
+    return true;
+}
+
+/* Clamp from the signed projection. Wrapping only needs the fractional bits
+ * and the low integer bits selected by the texture mask. */
+static inline uint32_t texture_axis_wide(int64_t fixed, uint32_t mask, bool clamp) {
+    const uint32_t edge = mask << 8u;
     if (!clamp)
-        return (value >> 16u) & mask;
-    if (value >> 31u)
+        return ((uint32_t)fixed >> 8u) & (edge | 255u);
+    if (fixed < 0)
         return 0u;
-    const uint32_t texel = value >> 16u;
-    return texel < mask ? texel : mask;
+    const uint64_t coordinate = (uint64_t)fixed >> 8u;
+    return coordinate < edge ? (uint32_t)coordinate : edge;
 }
 
 void rdv_software_texture_timing_rows(const rdv_software_graphics *e, uint32_t q, uint32_t u,
                                        uint32_t v, uint32_t addresses[2]) {
-    if (e->persp_en)
-        (void)fast_perspective(e, q, u, v, &u, &v);
-    const uint32_t col = timing_uv(e->swap_uv ? v : u, e->uv_mask[0], e->u_clamp);
-    const uint32_t row = timing_uv(e->swap_uv ? u : v, e->uv_mask[1], e->v_clamp);
+    int64_t projected_u, projected_v;
+    (void)texture_coordinates(e, q, u, v, &projected_u, &projected_v);
+    const uint32_t col =
+        texture_axis_wide(e->swap_uv ? projected_v : projected_u, e->uv_mask[0], e->u_clamp) >> 8u;
+    const uint32_t row =
+        texture_axis_wide(e->swap_uv ? projected_u : projected_v, e->uv_mask[1], e->v_clamp) >> 8u;
     const unsigned fmt = e->src_fmt;
     const uint32_t byte_col = (fmt >= 8u && fmt <= 10u) ? col >> 1u :
                               fmt == 13u ? (col >> 1u) * 4u : col * rdv_software_format_bytes(fmt);
@@ -584,14 +605,7 @@ static rdv_result parallel_texture(rdv_software_graphics *e, uint32_t *color, bo
 /* Return the 11.8 texel position used by the sampler. A clamped coordinate
  * loses its fraction at both edges. A wrapped one retains it. */
 static inline uint32_t texture_axis(uint32_t fixed, uint32_t mask, bool clamp) {
-    const uint32_t integer = fixed >> 16u;
-    if (!clamp)
-        return ((integer & mask) << 8u) | ((fixed >> 8u) & 255u);
-    if ((int32_t)fixed < 0)
-        return 0u;
-    const uint32_t edge = mask << 8u;
-    const uint32_t coordinate = fixed >> 8u;
-    return coordinate < edge ? coordinate : edge;
+    return texture_axis_wide((int32_t)fixed, mask, clamp);
 }
 
 static inline uint32_t texture_neighbor(uint32_t integer, uint32_t mask, bool clamp) {
@@ -604,42 +618,37 @@ static inline uint32_t tex_load_be16_bounded(const uint8_t *local, uint32_t addr
                                             uint32_t local_bytes, bool wrap);
 
 static inline rdv_result texture(rdv_software_graphics *e, uint32_t *color, bool *parallel_discard) {
-    uint32_t u, v, value = 0u, original;
+    uint32_t value = 0u;
     const uint32_t umask = e->uv_mask[0], vmask = e->uv_mask[1];
     const unsigned function = e->src_func, format = e->src_fmt;
-    unsigned fu, fv;
     rdv_result rc;
     *parallel_discard = false;
     if (!function)
         return RDV_OK;
     if (e->parallel)
         return parallel_texture(e, color, parallel_discard);
-    u = e->draw_values[PX_U];
-    v = e->draw_values[PX_V];
     /* Rev B §2.9 also requires two Q divisions per pixel for odd pair1
      * parameterized draws. This reuses the explicit reciprocal profile and
      * its provenance restrictions, not an invented production seed ROM. */
-    if (e->persp_en) {
-        if (!fast_perspective(e, e->draw_values[PX_Q], u, v, &u, &v))
-            return RDV_ERR_UNIMPLEMENTED;
-    }
+    int64_t projected_u, projected_v;
+    if (!texture_coordinates(e, e->draw_values[PX_Q], e->draw_values[PX_U],
+                             e->draw_values[PX_V], &projected_u, &projected_v))
+        return RDV_ERR_UNIMPLEMENTED;
     /* V2200 Rev B Table 4.1 p30: UClamp/VClamp clamp signed coordinates to [0, Mask]. */
     const rvux_pixel_config *cfg = &e->risc->profile.pixel;
-    uint32_t u_fixed = e->swap_uv ? v : u;
+    int64_t u_fixed = e->swap_uv ? projected_v : projected_u;
     const bool packed_yuv_clamp = format == 13u && e->u_clamp;
-    if (packed_yuv_clamp && cfg->yuv_clamp_left_boundary && (int32_t)u_fixed > 0)
+    if (packed_yuv_clamp && cfg->yuv_clamp_left_boundary && u_fixed > 0)
         --u_fixed;
-    uint32_t uf = texture_axis(u_fixed, umask, e->u_clamp);
+    uint32_t uf = texture_axis_wide(u_fixed, umask, e->u_clamp);
     const bool use_pair = packed_yuv_clamp && cfg->yuv_clamp_pair &&
-                          !(umask & 1u) && (int32_t)u_fixed >= (int32_t)(umask << 16u);
+                          !(umask & 1u) && u_fixed >= ((int64_t)umask << 16u);
     if (use_pair)
-        uf |= (u_fixed >> 8u) & 255u;
-    const uint32_t vf = texture_axis(e->swap_uv ? u : v, vmask, e->v_clamp);
-    u = uf >> 8u;
-    v = vf >> 8u;
-    fu = uf & 255u;
-    fv = vf & 255u;
-    original = *color;
+        uf |= ((uint32_t)u_fixed >> 8u) & 255u;
+    const uint32_t vf = texture_axis_wide(e->swap_uv ? projected_u : projected_v, vmask, e->v_clamp);
+    const uint32_t u = uf >> 8u, v = vf >> 8u;
+    const unsigned fu = uf & 255u, fv = vf & 255u;
+    const uint32_t original = *color;
     /* Fast direct local-RAM texel fetch for direct-color formats without ChromaKey. */
     if (e->local_pow2 && e->pixel_state && e->pixel_state->permissive_hardware && !e->chroma_en &&
         (format <= 6u || format == 12u) && rdv_span_texture_bounded(e)) {

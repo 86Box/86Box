@@ -51,12 +51,16 @@ serial display PLL, guest FIFO/interrupt/DMA handoff, and ROM handling.
 
 The 4 MiB RELDIAG5 DIAG4M9 harness ran the original 114 payloads through
 the current board test interface and drained output while the RISC ran.
-The V1000 preset halted on all 114, matched 113 exactly, and matched
-321,897 of 321,900 checked words. `TRALU` matched all 2,790 FIFO words.
-The three remaining words are extreme perspective cases in `PTST18A`.
-Wrapping the seed-based perspective result matched 430 of 436 words in
-that probe. Truncating division with wrapping matched 425. The preset's
-seed-based saturating policy matched 433.
+The V1000 preset halted on all 114 and matched all 321,900 checked words,
+including the 2,790 `TRALU` FIFO words and all 436 `PTST18A` pixels.
+
+`PTST18A` exercises the same extreme perspective coordinates with each
+combination of U and V clamping. For Q `0x00fedcba`, the weighted coordinate
+`0x80013400` projects to `-0x808ecaa5`. With a texture mask of 7, wrapping
+selects texel 1 while clamping selects texel 0. The V1000 preset keeps the
+wide signed projection until each axis applies its address mode.
+`perspective-overflow` accepts 0 for saturation, 1 for 32-bit wrapping at
+projection, and 2 for the wide projection.
 
 The V2200 preset matched the pre-change replay row for row in the
 interpreter and x86-64 recompiler, including every differing word. These
