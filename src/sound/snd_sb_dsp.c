@@ -2377,10 +2377,17 @@ sb_exec_command(sb_dsp_t *dsp)
             if (IS_MV1216(dsp)) {
                 static const int dma_decode[8] = { -1, 1, 3, 5, 7, -1, -1, -1 };
                 static const int irq_decode[8] = { -1, 5, 2, 3, 7, 10, 15, -1 };
-                const int dma8  = dma_decode[dsp->sb_data[0] & 0x0f];
-                const int dma16 = dma_decode[(dsp->sb_data[0] >> 4) & 0x0f];
-                const int irq   = irq_decode[dsp->sb_data[1] & 0x0f];
-                const int mirq  = irq_decode[(dsp->sb_data[1] >> 4) & 0x0f];
+                const uint8_t dma8_code  = dsp->sb_data[0] & 0x07;
+                const uint8_t dma16_code = (dsp->sb_data[0] >> 4) & 0x07;
+                const uint8_t irq_code   = dsp->sb_data[1] & 0x07;
+                const uint8_t mirq_code  = (dsp->sb_data[1] >> 4) & 0x07;
+                const int dma8  = dma_decode[dma8_code];
+                const int dma16 = dma_decode[dma16_code];
+                const int irq   = irq_decode[irq_code];
+                const int mirq  = irq_decode[mirq_code];
+
+                dsp->jazz16_dma_cfg = (dma16_code << 3) | dma8_code;
+                dsp->jazz16_irq_cfg = (mirq_code << 3) | irq_code;
 
                 if (dma8 >= 0)
                     sb_dsp_setdma8(dsp, dma8);
@@ -2402,6 +2409,12 @@ sb_exec_command(sb_dsp_t *dsp)
 
                 if (dsp->mpu && mirq >= 0)
                     mpu401_setirq(dsp->mpu, mirq);
+            }
+            break;
+        case 0xFD: /* Jazz16 read DMA/IRQ configuration */
+            if (IS_MV1216(dsp)) {
+                sb_add_data(dsp, dsp->jazz16_dma_cfg);
+                sb_add_data(dsp, dsp->jazz16_irq_cfg);
             }
             break;
         case 0xFE: /* Jazz16 model/status identification */
@@ -2526,6 +2539,7 @@ sb_write(uint16_t addr, uint8_t val, void *priv)
                 if (IS_MV1216(dsp)) {
                     switch (dsp->sb_command) {
                         case 0xfa: /* Get Jazz16 board revision */
+                        case 0xfd: /* Read Jazz16 DMA/IRQ configuration */
                         case 0xfe: /* Get Jazz16 model */
                             sb_commands[dsp->sb_command] = 0;
                             break;
