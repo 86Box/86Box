@@ -4802,7 +4802,7 @@ msgid "USB port"
 msgstr "Port USB"
 
 msgid "%1 (write-protected)"
-msgstr "&1 (Chroniony przed zapisem)"
+msgstr "&1 (chroniony przed zapisem)"
 
 msgid "USB flash drive"
 msgstr ""
