@@ -161,6 +161,7 @@ typedef struct savage_engine_t {
     int      pat_transp; /* transparent mono pattern */
     uint32_t pmask;      /* destination pixel mask */
     uint32_t wmask;      /* write mask within the pixel */
+    int      need_d;     /* the ROP or the write mask keeps destination bits */
 
     uint64_t ops; /* statistics */
 
