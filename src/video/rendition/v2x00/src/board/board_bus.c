@@ -67,8 +67,6 @@ static rdv_result board_pixel_state_read(const rdv_board_bus *b, uint8_t index, 
         [RDV_PIXEL_DST_FMT] = 0x0000000fu,
         [RDV_PIXEL_PAT_MODE] = 0x0003001fu,
         [RDV_PIXEL_PAT_OFFSET] = 0x0000001fu,
-        [RDV_PIXEL_SCISSOR_X] = 0x0fff0fffu,
-        [RDV_PIXEL_SCISSOR_Y] = 0x0fff0fffu,
         [RDV_PIXEL_DITHER_OFFSET] = 0x00000033u,
         [RDV_PIXEL_FOG_COLOR] = 0x00ffffffu,
         [RDV_PIXEL_YUV_CONTRAST] = 0x000000ffu,
@@ -77,8 +75,16 @@ static rdv_result board_pixel_state_read(const rdv_board_bus *b, uint8_t index, 
         [RDV_PIXEL_SPEC_COLOR] = 0x00ffffffu,
     };
     rdv_result rc = rdv_pixel_registers_read(&b->pixel_state, index, out);
-    if (rc == RDV_OK && index < RDV_PIXEL_TEX4_PALETTE_FIRST && read_mask[index])
-        *out &= read_mask[index];
+    if (rc == RDV_OK && index < RDV_PIXEL_TEX4_PALETTE_FIRST) {
+        uint32_t mask = read_mask[index];
+        if (index == RDV_PIXEL_SCISSOR_X || index == RDV_PIXEL_SCISSOR_Y) {
+            const rvux_pixel_config *pixel = &b->device.risc.profile.pixel;
+            mask = ((1u << pixel->scissor_min_bits) - 1u) |
+                   (((1u << pixel->scissor_max_bits) - 1u) << 16);
+        }
+        if (mask)
+            *out &= mask;
+    }
     return rc;
 }
 
@@ -143,7 +149,7 @@ static rdv_result board_risc_mmio_write(void *user, uint32_t address, unsigned w
     unsigned off;
     bool byte_reg, read_only;
     if (b->device.chip == RDV_CHIP_V1000) {
-        if (v1000_peripheral(address, &off) && off >= 0x90u && b->native_changed) {
+        if (v1000_peripheral(address, &off) && b->native_changed) {
             const bool ramdac = off >= 0xb0u && off < 0xc0u;
             const unsigned native_width = ramdac && (off != 0xb1u || width != 4u) ? 1u : 4u;
             b->native_changed(b->native_changed_user, off, native_width, value);

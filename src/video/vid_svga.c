@@ -1944,6 +1944,7 @@ svga_init(const device_t *info, svga_t *svga, void *priv, int memsize,
     svga->dac_hwcursor.cur_xsize = svga->dac_hwcursor.cur_ysize = 32;
 
     svga->translate_address         = NULL;
+    svga->chain2_page_select        = 0;
 
     svga->cable_connected = 1;
     svga->ksc5601_english_font_type = 0;
@@ -2058,6 +2059,15 @@ svga_decode_addr(svga_t *svga, uint32_t addr, int write)
     return addr;
 }
 
+/* On this decode, odd/even selects the plane with host A0 and the word
+   within that plane with the active-low VGA page bit. */
+static inline uint32_t
+svga_chain2_address(const svga_t *svga, uint32_t addr)
+{
+    unsigned page = svga->chain2_page_select && (svga->gdcreg[6] & 2) && !(svga->miscout & 0x20);
+    return ((addr & ~1u) | page) << 2;
+}
+
 static __inline void
 svga_write_common(uint32_t addr, uint8_t val, uint8_t linear, void *priv)
 {
@@ -2100,8 +2110,7 @@ svga_write_common(uint32_t addr, uint8_t val, uint8_t linear, void *priv)
         addr = ((addr & 0xfffc) << 2) | ((addr & 0x30000) >> 14) | (addr & ~0x3ffff);
     } else if (svga->chain2_write) {
         writemask2 &= 0x5 << (addr & 1);
-        addr &= ~1;
-        addr <<= 2;
+        addr = svga_chain2_address(svga, addr);
     } else
         addr <<= 2;
 
@@ -2311,8 +2320,9 @@ svga_read_common(uint32_t addr, uint8_t linear, void *priv)
         latch_addr = addr;
     } else if (svga->chain2_read) {
         readplane = (readplane & 2) | (addr & 1);
-        addr &= ~1;
-        addr <<= 2;
+        addr = svga_chain2_address(svga, addr);
+        if (svga->chain2_page_select)
+            latch_addr = addr;
     } else
         addr <<= 2;
 
@@ -2413,8 +2423,7 @@ svga_debug_ptr_common(uint32_t addr, uint8_t linear, int write, svga_t *svga)
         addr      = ((addr & 0xfffc) << 2) | ((addr & 0x30000) >> 14) | (addr & ~0x3ffff);
     } else if (svga->chain2_read) {
         readplane = (readplane & 2) | (addr & 1);
-        addr &= ~1;
-        addr <<= 2;
+        addr = svga_chain2_address(svga, addr);
     } else
         addr <<= 2;
 
@@ -2670,8 +2679,7 @@ svga_write_planar(svga_t *svga, uint32_t addr, uint32_t val, int nbytes, uint8_t
             a = ((a & 0xfffc) << 2) | ((a & 0x30000) >> 14) | (a & ~0x3ffff);
         } else if (chain2) {
             writemask2 &= 0x5 << (a & 1);
-            a &= ~1;
-            a <<= 2;
+            a = svga_chain2_address(svga, a);
         } else
             a <<= 2;
 

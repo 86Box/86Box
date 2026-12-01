@@ -31,6 +31,8 @@
     X(pixel.scissor_min_bits, "scissor-min-bits", 12, 16, 16, "V2200 Rev B / RELDIAG5 scissor probes") \
     X(pixel.scissor_max_bits, "scissor-max-bits", 12, 16, 16, "V2200 Rev B / RELDIAG5 scissor probes") \
     X(pixel.scissor_min_signed, "scissor-min-signed", 0, 1, 1, "V2200 Rev B / RELDIAG5 scissor probes") \
+    X(pixel.x_direction_state_index, "x-direction-state-index", 0, 115, 115, "RELDIAG5 PERDSTAT X direction at state 0x73") \
+    X(pixel.z_readback_sign_sets_overflow, "z-readback-sign-sets-overflow", 0, 1, 1, "RELDIAG5 PERDSTAT Z overflow readback") \
     X(pixel.coordinate_limit, "coordinate-limit", 2048, 0, 65535, "V2200 Rev B / RELDIAG5 scissor probes") \
     X(pixel.repeated_parameter_writeback, "repeated-parameter-writeback", 0, 1, 1, "V2200 Rev B section 2.9 / RELDIAG5 PETEST13") \
     X(pixel.packed_parallel_dst_color, "packed-parallel-dst-color", 0, 1, 1, "V2200 canonical DstColor / RELDIAG5 PET105A") \

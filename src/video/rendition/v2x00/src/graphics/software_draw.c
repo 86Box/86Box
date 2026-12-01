@@ -1604,6 +1604,11 @@ bool rdv_software_graphics_read_state(const rdv_software_graphics *e, uint8_t st
                                       uint32_t *out) {
     if (!e || !out)
         return false;
+    const rvux_pixel_config *cfg = e->risc ? &e->risc->profile.pixel : NULL;
+    if (cfg && cfg->x_direction_state_index && state_index == cfg->x_direction_state_index) {
+        *out = e->x_negative ? 0x80000000u : 0u;
+        return true;
+    }
     switch (state_index) {
     case 112u: /* X (b31:b16) */
         *out = e->shadow[PX_X] & 0xffff0000u;
@@ -1611,9 +1616,13 @@ bool rdv_software_graphics_read_state(const rdv_software_graphics *e, uint8_t st
     case 113u: /* Y (b31:b16) */
         *out = e->shadow[PX_Y] & 0xffff0000u;
         return true;
-    case 114u: /* Z (b27 = ZOvf, b26:b11 = Z) — §4.1 Table 4.1 p30 */
-        *out = (e->z_overflow ? 0x08000000u : 0u) | (e->shadow[PX_Z] & 0x07fff800u);
+    case 114u: { /* Z (b27 = ZOvf, b26:b11 = Z) — §4.1 Table 4.1 p30 */
+        const uint32_t z = e->shadow[PX_Z];
+        const bool overflow = e->z_overflow ||
+                              (cfg && cfg->z_readback_sign_sets_overflow && (z >> 31u));
+        *out = (overflow ? 0x08000000u : 0u) | (z & 0x07fff800u);
         return true;
+    }
     case 117u: /* F (b23:b16) */
         *out = e->shadow[PX_F] & 0x00ff0000u;
         return true;

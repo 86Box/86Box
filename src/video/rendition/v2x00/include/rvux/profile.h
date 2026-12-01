@@ -124,6 +124,8 @@ typedef struct rvux_pixel_operation {
 typedef struct rvux_pixel_config {
     unsigned scissor_min_bits, scissor_max_bits;
     bool scissor_min_signed;
+    uint8_t x_direction_state_index;
+    bool z_readback_sign_sets_overflow;
     unsigned coordinate_limit; /* Zero means only the programmed bounds apply. */
     bool repeated_parameter_writeback;
     bool packed_parallel_dst_color;

@@ -43,6 +43,7 @@
 #define CRTC_CTL_FRAME_FLAGS (CRTC_CTL_DISPLAYED | CRTC_CTL_EVEN_FRAME | CRTC_CTL_SWITCHED)
 #define CRTC_TEST_VBLANK     0x40000
 #define CRTC_TEST_NOT_VBLANK 0x10000
+#define CRTC_TEST_LATENCY    0x1f
 #define PLL_VGA_CLOCK 0x40000
 #define PLL_WORD_MASK 0xfffff
 #define PLL_REF_HZ    14318180.0
@@ -78,12 +79,14 @@ typedef struct {
     unsigned      ddc1_bit;
     int           ddc2_active;
     uint8_t       regs[256];
+    uint8_t       vga_enable, vga_ext_index, vga_bandwidth, vga_trap_control;
     uint8_t       pci_slot, irq_state, irq_line, irq_asserted, command;
     uint8_t       bar_hi, io_hi, io_installed, pci_control, dac_command0;
     uint32_t      rom_bar, bank, frame_base_b, frame[2], pitch[2];
     unsigned      scanout_offset;
     int           native_bpp;
     uint32_t      frame_flags;
+    uint32_t      crtc_horz_readback;
     uint32_t      pll_shift;
     double        pixel_clock_hz;
     uint32_t     *word_colors; /* 16-bit scanout word to output colour */
@@ -397,7 +400,10 @@ verite_ext_read(void *priv, uint8_t reg, uint8_t len)
     if (reg <= PLL_DEVICE && reg + len > PLL_DEVICE)
         verite_latch_pixel_clock(v);
     svga_t   *svga   = &v->vga.svga;
-    uint32_t  status = (reg < CRTC_STATUS + 4 && reg + len > CRTC_STATUS) ? verite_crtc_status(v) : 0;
+    int       video  = !!(verite_reg(v, CRTC_CTL) & CRTC_CTL_VIDEO);
+    uint32_t  status = verite_reg(v, CRTC_STATUS);
+    if (video && reg < CRTC_STATUS + 4 && reg + len > CRTC_STATUS)
+        status = verite_crtc_status(v);
     uint32_t  test   = (verite_reg(v, CRTC_TEST) & ~(CRTC_TEST_VBLANK | CRTC_TEST_NOT_VBLANK))
                        | (svga->vc >= svga->vblankstart ? CRTC_TEST_VBLANK : CRTC_TEST_NOT_VBLANK);
 
@@ -411,6 +417,8 @@ verite_ext_read(void *priv, uint8_t reg, uint8_t len)
             byte = status >> (8 * (r - CRTC_STATUS));
         else if (r >= CRTC_TEST && r < CRTC_TEST + 4)
             byte = test >> (8 * (r - CRTC_TEST));
+        else if (r >= CRTC_HORZ && r < CRTC_HORZ + 4)
+            byte = v->crtc_horz_readback >> (8 * (r - CRTC_HORZ));
         else if (r >= FRAME_BASE_B && r < FRAME_BASE_A)
             byte = v->frame_base_b >> (8 * (r - FRAME_BASE_B));
         else if (r == CRTC_CTL)
@@ -421,6 +429,8 @@ verite_ext_read(void *priv, uint8_t reg, uint8_t len)
         }
         value |= (uint32_t) byte << (8 * i);
     }
+    if (reg < CRTC_STATUS + 4 && reg + len > CRTC_TEST)
+        v->crtc_horz_readback = verite_reg(v, CRTC_HORZ);
     return value;
 }
 
@@ -454,6 +464,8 @@ verite_ext_write(void *priv, uint8_t reg, uint32_t value, uint8_t len)
 {
     verite_t *v = priv;
     uint8_t   previous_ctl = v->regs[CRTC_CTL];
+    if (reg < CRTC_STATUS + 4 && reg + len > CRTC_TEST)
+        v->crtc_horz_readback = verite_reg(v, CRTC_HORZ);
     for (unsigned i = 0; i < len; i++) {
         uint8_t r    = reg + i;
         uint8_t byte = value >> (8 * i);
@@ -468,6 +480,13 @@ verite_ext_write(void *priv, uint8_t reg, uint32_t value, uint8_t len)
     }
     if (reg <= CRTC_CTL && reg + len > CRTC_CTL)
         verite_ddc_drive(v, previous_ctl);
+    if (verite_reg(v, CRTC_CTL) & CRTC_CTL_VIDEO)
+        v->crtc_horz_readback = verite_reg(v, CRTC_HORZ);
+    else if (reg < CRTC_STATUS && reg + len > CRTC_HORZ) {
+        /* Programming the stopped CRTC reloads its video request latency.
+           Its horizontal timing crosses into readback one access later. */
+        v->regs[CRTC_TEST] = (v->regs[CRTC_TEST] & ~CRTC_TEST_LATENCY) | 1;
+    }
     if (reg < FRAME_BASE_A + 4 && reg + len > FRAME_BASE_A) {
         /* Writing A commits the pending B address as part of the same pair. */
         v->frame_base_b = verite_reg(v, FRAME_BASE_B);
@@ -675,6 +694,17 @@ static uint8_t
 verite_vga_in(uint16_t port, void *priv)
 {
     verite_t *v = priv;
+    if (port == 0x3c3)
+        return v->vga_enable;
+    if (port == 0x3de)
+        return v->vga_ext_index;
+    if (port == 0x3df) {
+        if (v->vga_ext_index == 0x0d)
+            return v->vga_bandwidth;
+        if (v->vga_ext_index == 0x0e)
+            return v->vga_trap_control;
+        return 0xff;
+    }
     if (port >= 0x3c6 && port <= 0x3c9)
         return bt48x_ramdac_in(port, 0, 0, v->ramdac, &v->vga.svga);
     return vga_in(port, &v->vga);
@@ -684,6 +714,19 @@ static void
 verite_vga_out(uint16_t port, uint8_t value, void *priv)
 {
     verite_t *v = priv;
+    if (port == 0x3c3)
+        v->vga_enable = value & 1;
+    if (port == 0x3de) {
+        v->vga_ext_index = value & 0x1f;
+        return;
+    }
+    if (port == 0x3df) {
+        if (v->vga_ext_index == 0x0d)
+            v->vga_bandwidth = value & 0x38;
+        else if (v->vga_ext_index == 0x0e)
+            v->vga_trap_control = value & 0x80;
+        return;
+    }
     if (port >= 0x3c6 && port <= 0x3c9)
         verite_dac_write(v, port, 0, 0, value);
     else
@@ -911,6 +954,9 @@ verite_reset(void *priv)
     v->bar_hi = v->io_hi = v->irq_line = v->pci_control = 0;
     v->rom_bar = 0xc0001;
     v->frame_flags = v->frame_base_b = 0;
+    v->crtc_horz_readback = 0;
+    v->vga_enable = 1;
+    v->vga_ext_index = v->vga_bandwidth = v->vga_trap_control = 0;
     v->frame[0] = v->frame[1] = v->pitch[0] = v->pitch[1] = 0;
     v->scanout_offset = 0;
     v->pll_shift = PLL_VGA_CLOCK;
@@ -945,6 +991,7 @@ verite_init(const device_t *info)
     if (svga_init(info, &v->vga.svga, v, VRAM_SIZE, verite_recalctimings,
                   verite_vga_in, verite_vga_out, NULL, NULL))
         goto fail_rom;
+    v->vga.svga.chain2_page_select = 1;
     if (rdv_board_bus_init(&v->board, RDV_CHIP_V1000, v->vga.svga.vram, VRAM_SIZE,
                            NULL, 0, &fabric) != RDV_OK)
         goto fail_svga;
