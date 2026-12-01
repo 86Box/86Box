@@ -342,15 +342,6 @@ tex_rw(savage_t *dev, const tex_state_t *t, uint32_t addr)
     return tex_rb(dev, t, addr) | (tex_rb(dev, t, addr + 1) << 8);
 }
 
-/* Destination / Z tiled addressing: 2 KB tiles of 128 bytes x 16 lines. */
-static inline uint32_t
-surf_addr(uint32_t base, int wtiles, int bpb, int x, int y)
-{
-    int tw = 128 / bpb;
-
-    (void) tw;
-    return base + savage_tile_offset(x, y, bpb, wtiles);
-}
 
 /* ------------------------------------------------------------------ */
 /* Textures                                                            */
@@ -1471,7 +1462,7 @@ apply_texture_dec(const tex_state_t *t, uint32_t texel, const int *diff, int *cu
 }
 
 /* Tiled destination / Z addressing split into a part per line and a part
-   per column: (row + col) & mask == surf_addr(base, wtiles, bpb, x, y) & mask
+   per column: (row + col) & mask == (base + savage_tile_offset(x, y, bpb, wtiles)) & mask
    for x, y >= 0. */
 static inline uint32_t
 surf_row(uint32_t base, int wtiles, int bpb, int y)
@@ -2185,7 +2176,7 @@ raster_get(savage_t *dev)
 }
 
 /* Ordering between the render threads for a triangle with state r and
-   bounding box [x0, x1) x [y0, y1). A thread may run ahead of the others
+   bounding box right edge x1 and lines [y0, y1). A thread may run ahead of the others
    by many triangles, each drawing its own bands; that is only invisible
    when, since the last barrier, no triangle writes memory this one reads
    as a texture, and all writes to shared memory use the same band layout.
@@ -2195,7 +2186,7 @@ raster_get(savage_t *dev)
    width running into the next row of tiles, a region larger than video
    memory, a texture where it draws) is drawn by one thread (serial). */
 static void
-hazards(render_ctx_t *c, const raster_t *r, int x0, int x1, int y0, int y1, int *barrier, int *serial)
+hazards(render_ctx_t *c, const raster_t *r, int x1, int y0, int y1, int *barrier, int *serial)
 {
     uint32_t  mask = c->dev->vram_mask;
     int       b    = 0;
@@ -2392,7 +2383,7 @@ draw_triangle(savage_t *dev, const float *v0, const float *v1, const float *v2)
     j       = &c->q[t & (RQ_SIZE - 1)];
     j->slot    = sl;
     j->gen     = c->gen;
-    hazards(c, &c->slot[sl], box[0], box[1], box[2], box[3], &j->barrier, &j->serial);
+    hazards(c, &c->slot[sl], box[1], box[2], box[3], &j->barrier, &j->serial);
     memcpy(j->v[0], v0, sizeof(j->v[0]));
     memcpy(j->v[1], v1, sizeof(j->v[1]));
     memcpy(j->v[2], v2, sizeof(j->v[2]));
