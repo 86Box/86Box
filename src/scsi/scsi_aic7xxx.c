@@ -5058,6 +5058,13 @@ aic_loop_wake(aic7xxx_t *dev)
        period from now, stopped first so the start is a start. */
     if (dev->seq_timer.in_callback)
         return;
+    /* A tick that is already due soon is left alone. A host that polls
+       the chip more often than the period (the option ROM spins on
+       HCNTRL and INTSTAT every couple of microseconds) would otherwise
+       push the tick out on every access and starve it: nothing else
+       reselects a disconnected target, so INQUIRY never completes. */
+    if (timer_is_enabled(&dev->seq_timer) && (timer_get_remaining_us(&dev->seq_timer) <= 10))
+        return;
     timer_stop(&dev->seq_timer);
     timer_on_auto(&dev->seq_timer, 10.0);
 }
