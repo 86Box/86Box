@@ -89,6 +89,8 @@ static const struct {
     { &ide_qua_device                       },
     { &st506_at_wd1003_device,            HDD_BUS_MFM  },
     { &esdi_at_wd1007vse1_device,         HDD_BUS_ESDI },
+    /* C-BUS */
+    { &pc98_sasi_device,                  HDD_BUS_SASI },
     /* MCA */
     { &esdi_ps2_device,                   HDD_BUS_ESDI },
     { &st506_ps2_device,                  HDD_BUS_MFM  },  
@@ -112,8 +114,6 @@ static const struct {
     { &ide_pci_2ch_device                   },
     { &pdc20269_device                      },
     { &ide_w83769f_pci_device               }, /* PCI variant? TODO: to add implement W83759 IDE controller */
-    /* NEC C-BUS */
-    { &pc98_sasi_device,                  HDD_BUS_SASI },
     { NULL                                  }
     // clang-format on
 };
