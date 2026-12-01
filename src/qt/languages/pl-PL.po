@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-01 14:07+0000\n"
-"Last-Translator: Lili Kurek <lili@lili.lgbt>\n"
+"PO-Revision-Date: 2026-12-01 14:08+0000\n"
+"Last-Translator: ciapa <thepatryczek12@gmail.com>\n"
 "Language-Team: Polish <https://weblate.86box.net/projects/86box/86box/pl/>\n"
 "Language: pl-PL\n"
 "MIME-Version: 1.0\n"
@@ -4751,58 +4751,58 @@ msgid "Archives"
 msgstr "Pliki archiwum"
 
 msgid "New USB flash drive"
-msgstr ""
+msgstr "Nowa pamięć flash USB"
 
 msgid "&New USB flash drive…"
-msgstr ""
+msgstr "&Nowa pamięć flash USB…"
 
 msgid "unplugged"
-msgstr ""
+msgstr "odłączona"
 
 msgid "&Unplug"
-msgstr ""
+msgstr "&Odłącz"
 
 msgid "&Unplug %1"
-msgstr ""
+msgstr "&Odłącz %1"
 
 msgid "Plug in %1 (%2)"
-msgstr ""
+msgstr "Podłącz %1 (%2)"
 
 msgid "&Move %1 to"
-msgstr ""
+msgstr "&Przenieś %1 do"
 
 msgid "Size:"
-msgstr ""
+msgstr "Rozmiar:"
 
 msgid "Custom size:"
-msgstr ""
+msgstr "Niestandardowy rozmiar:"
 
 msgid "None (blank)"
-msgstr ""
+msgstr "Brak (pusta)"
 
 msgid "FAT16"
-msgstr ""
+msgstr "FAT16"
 
 msgid "FAT32"
-msgstr ""
+msgstr "FAT32"
 
 msgid "Format:"
-msgstr ""
+msgstr "Format:"
 
 msgid "Could not create %1."
-msgstr ""
+msgstr "Nie można utworzyć %1."
 
 msgid "%1 already exists. Replace it?"
-msgstr ""
+msgstr "%1 już istnieje. Czy chcesz go zastąpić?"
 
 msgid "USB port %1 (%2)"
-msgstr ""
+msgstr "Port USB %1 (%2)"
 
 msgid "USB port"
-msgstr ""
+msgstr "Port USB"
 
 msgid "%1 (write-protected)"
-msgstr ""
+msgstr "&1 (Chroniony przed zapisem)"
 
 msgid "USB flash drive"
 msgstr ""
