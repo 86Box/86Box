@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-01 14:01+0000\n"
+"PO-Revision-Date: 2026-12-01 14:03+0000\n"
 "Last-Translator: ciapa <thepatryczek12@gmail.com>\n"
 "Language-Team: Polish <https://weblate.86box.net/projects/86box/86box/pl/>\n"
 "Language: pl-PL\n"
@@ -4046,9 +4046,13 @@ msgstr "VFIO %s: Nie można otworzyć grupy IOMMU %d: %s"
 
 msgid "VFIO %s: IOMMU group %d is not viable. All devices in the group must be bound to vfio-pci."
 msgstr ""
+"VFIO %s: Grupa IOMMU %d jest nieprawidłowa. Wszystkie urządzenia w tej "
+"grupie muszą być przypisane do vfio-pci."
 
 msgid "VFIO: Could not map guest memory for DMA: %s. The locked memory limit (ulimit -l) may be too low."
 msgstr ""
+"VFIO: Nie można przydzielić pamięci gościa dla DMA: %s. Limit zablokowanej "
+"pamięci (ulimit -l) może być za niski."
 
 msgid "VFIO %s: Could not read ROM file \"%s\"; using the device's own ROM."
 msgstr ""
@@ -4061,15 +4065,26 @@ msgstr ""
 
 msgid "VFIO %s: The ROM looks invalid. A custom ROM can be loaded through the VFIO settings."
 msgstr ""
+"VFIO %s: Plik ROM wydaje się nieprawidłowy. Niestandardowy ROM można "
+"załadować w ustawieniach VFIO."
 
 msgid "VFIO: These devices must be bound to vfio-pci, which requires administrator rights:\n\n%s\nBind them now?"
 msgstr ""
+"VFIO: Przypisanie poniższych urządzeń do vfio-pci wymaga uprawnień "
+"administratora:\n"
+"\n"
+"%s\n"
+"Przypisać je teraz?"
 
 msgid "VFIO: Administrator rights are required to give 86Box access to the passed-through devices. Continue?"
 msgstr ""
+"VFIO: Aby przyznać dostęp programowi 86Box do urządzeń poprzez "
+"przekazywanie, wymagane są uprawnienia administratora. Kontynuować?"
 
 msgid "These devices were not selected, but share an IOMMU group with a selected device, so they will be bound as well:"
 msgstr ""
+"Urządzenia te nie zostały wybrane, ale należą do tej samej grupy IOMMU co "
+"wybrane urządzenie, dlatego również zostaną przypisane:"
 
 msgid "VFIO %s: IOMMU group %d also contains %s, which the host needs. The group will not be bound to vfio-pci."
 msgstr ""
@@ -4449,22 +4464,22 @@ msgid "Wrote %1 of %2 bytes; read-only or inaccessible bytes are skipped."
 msgstr ""
 
 msgid "Disassembly is not available in this build."
-msgstr ""
+msgstr "Dezasemblacja jest niedostępna w tej kompilacji."
 
 msgid "Breakpoint %1 at %2."
-msgstr ""
+msgstr "Punkt przerwania %1 w %2."
 
 msgid "set"
 msgstr ""
 
 msgid "cleared"
-msgstr ""
+msgstr "wyczyszczono"
 
 msgid "%n breakpoint(s), linear addresses:"
 msgid_plural "%n breakpoints, linear addresses:"
-msgstr[0] ""
-msgstr[1] ""
-msgstr[2] ""
+msgstr[0] "&n punkt(ów) przerwania, adresy liniowe:"
+msgstr[1] "&n punktów przerwania, adresy liniowe:"
+msgstr[2] "&n punktów przerwania, adresy liniowe:"
 
 msgid "Pause the processor before accessing I/O ports."
 msgstr ""
