@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
 "PO-Revision-Date: 2026-12-01 13:52+0000\n"
-"Last-Translator: ciapa <thepatryczek12@gmail.com>\n"
+"Last-Translator: Lili Kurek <lili@lili.lgbt>\n"
 "Language-Team: Polish <https://weblate.86box.net/projects/86box/86box/pl/>\n"
 "Language: pl-PL\n"
 "MIME-Version: 1.0\n"
@@ -1403,7 +1403,7 @@ msgid "Video card \"%s\""
 msgstr "Karta graficzna „%s”"
 
 msgid "Keyboard \"%s\""
-msgstr "Klawiatura \"%s\""
+msgstr "Klawiatura „%s”"
 
 msgid "Mouse \"%s\""
 msgstr ""
