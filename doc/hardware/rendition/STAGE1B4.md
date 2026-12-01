@@ -16,7 +16,7 @@ working Pixel/Fill/Triangle rasterization hardware. It is not a complete GPU.
 | Rendition V2200 Technical Specifications, 1159-001 Rev B, January 1998, §2.6–2.11 pp12–23 | ISA, operands, engine concurrency rules | E2 (documented V2200) |
 | Recovered WINSPD3D/CSIM | External historical simulation context only | E3 (authentic source), does **not** imply silicon-matched timing |
 | Rendition patent corpus | Hardware implementation ideas and test hypotheses | E1–E2 where individual details are traceable |
-| [Vérité reference site](https://verite.3d32.org/) | User-provided additional archival reference | E0 (site not retrievable in this environment; content not used as proof) |
+| [Vérité reference site](https://verite.3d32.org/) | Additional archival reference | E0 (unverified) |
 | Emulator packet and callback interface | Engineering contract, not a hardware register | E0/F2 |
 | V2100 inheritance of V2200 operations | Chip-family hypothesis | E1; unverified on V2100 silicon |
 
