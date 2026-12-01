@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
 "PO-Revision-Date: 2026-12-01 13:58+0000\n"
-"Last-Translator: Lili Kurek <lili@lili.lgbt>\n"
+"Last-Translator: ciapa <thepatryczek12@gmail.com>\n"
 "Language-Team: Polish <https://weblate.86box.net/projects/86box/86box/pl/>\n"
 "Language: pl-PL\n"
 "MIME-Version: 1.0\n"
@@ -1448,7 +1448,7 @@ msgid "CD-ROM interface \"%s\""
 msgstr "Interfejs CD-ROM „%s”"
 
 msgid "Memory expansion card \"%s\""
-msgstr ""
+msgstr "Karta rozszerzenia pamięci \"%s\""
 
 msgid "ROM expansion card \"%s\""
 msgstr ""
