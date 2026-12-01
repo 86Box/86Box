@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
 "PO-Revision-Date: 2026-12-01 14:07+0000\n"
-"Last-Translator: ciapa <thepatryczek12@gmail.com>\n"
+"Last-Translator: Lili Kurek <lili@lili.lgbt>\n"
 "Language-Team: Polish <https://weblate.86box.net/projects/86box/86box/pl/>\n"
 "Language: pl-PL\n"
 "MIME-Version: 1.0\n"
@@ -4586,7 +4586,7 @@ msgid "United Kingdom"
 msgstr "Wielka Brytania"
 
 msgid "Continental Europe"
-msgstr "Europa Kontynentalna"
+msgstr "Europa kontynentalna"
 
 msgid "Japan"
 msgstr "Japonia"
