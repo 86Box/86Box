@@ -280,6 +280,7 @@ typedef struct savage_t {
 
     int      disp_tile_bpb;   /* tiled scanout: bytes per pixel (2/4), 0 = linear */
     uint32_t disp_tile_width; /* tiled scanout: tiles per row */
+    int      disp_tile_dblx;  /* tiled scanout: each pixel drawn twice */
 
     /* Display geometry last passed to the monitor (forced resizes). */
     int      last_hdisp, last_dispend, last_ovx, last_ovy;

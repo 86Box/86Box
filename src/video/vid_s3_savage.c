@@ -635,11 +635,13 @@ s3_savage_render_tiled(svga_t *svga)
     int             bpb   = dev->disp_tile_bpb;
     uint32_t        tiles = dev->disp_tile_width;
     uint32_t        mask  = dev->vram_mask;
-    int             y     = svga->displine;
     uint32_t        base  = svga->memaddr_latch << 2;
+    uint32_t        pitch = svga->rowoffset << 3;
+    int             y;
     const uint8_t  *vram  = svga->vram;
     uint32_t       *p;
-    int             hdisp = svga->hdisp;
+    int             dblx  = dev->disp_tile_dblx;
+    int             hdisp = dblx ? (svga->hdisp >> 1) : svga->hdisp;
     int             sh    = (bpb == 4) ? 2 : 1;
     int             gsh   = 5 - sh;              /* log2 of the runs of four per tile */
     uint32_t        gmsk  = (1u << gsh) - 1;
@@ -652,6 +654,12 @@ s3_savage_render_tiled(svga_t *svga)
         return;
     if (!tiles)
         tiles = 1;
+
+    /* The surface row is the CRTC row counter, not the scanline: in the
+       double-scanned modes (400x300 is 600 scanlines, CR09 bit 7 or a row
+       scan count of 1) each row is shown on two scanlines. The row address
+       advances one CRTC offset per row from the display start. */
+    y = (int) (((svga->memaddr_backup - base) & mask) / (pitch ? pitch : 1));
 
     if (!svga->fullchange && !svga->hwcursor_on && !svga->dac_hwcursor_on && !svga->overlay_on) {
         uint32_t row     = base + (((uint32_t) (y >> 4) * tiles) << 11);
@@ -727,6 +735,12 @@ s3_savage_render_tiled(svga_t *svga)
                     p[x + i] = svga_lookup_lut_ram(svga, conv[*(const uint16_t *) &vram[(a + (i << 1)) & mask] & cm]);
             }
         }
+    }
+
+    /* Spread the line out to twice its width, from the right end in. */
+    if (dblx) {
+        for (int x = hdisp - 1; x >= 0; x--)
+            p[(x << 1) + 1] = p[x << 1] = p[x];
     }
 }
 
@@ -989,8 +1003,19 @@ s3_savage_recalctimings(svga_t *svga)
     svga->vram_display_mask = dev->vram_mask;
 
     s3_savage_display_tiling(dev);
-    if (dev->disp_tile_bpb)
+    dev->disp_tile_dblx = 0;
+    if (dev->disp_tile_bpb) {
         svga->render = s3_savage_render_tiled;
+        /* The double-scanned low resolution modes are drawn twice as wide,
+           as svga_recalctimings() does for the linear renderers (which it
+           cannot do for this one). */
+        if (!disable_doubling && !svga->override &&
+            (((svga->hdisp == 320) && (svga->dispend >= 400)) ||
+             ((svga->hdisp == 400) && (svga->dispend >= 600) && ((svga->rowcount == 1) || svga->linedbl)))) {
+            dev->disp_tile_dblx = 1;
+            svga->hdisp <<= 1;
+        }
+    }
 
     if (svga->bpp > 8 && !svga->lowres)
         svga->hoverride = 1;
