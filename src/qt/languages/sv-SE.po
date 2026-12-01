@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-11-23 11:20+0000\n"
+"PO-Revision-Date: 2026-12-01 11:20+0000\n"
 "Last-Translator: toshineon <pettersson.mk11@gmail.com>\n"
 "Language-Team: Swedish <https://weblate.86box.net/projects/86box/86box/sv/>\n"
 "Language: sv-SE\n"
@@ -205,7 +205,7 @@ msgid "Change contrast for monochrome display"
 msgstr "Ändra kontrast för monokroma skärmar"
 
 msgid "Disable pixel and line doubling"
-msgstr ""
+msgstr "Avaktivera pixel- och linjefördubbling"
 
 msgid "&Media"
 msgstr "&Media"
@@ -277,19 +277,19 @@ msgid "&MT-32 Reset"
 msgstr "&MT-32 Återställ"
 
 msgid "All &notes off"
-msgstr ""
+msgstr "Alla &anteckningar av"
 
 msgid "Show MIDI &LCD"
-msgstr ""
+msgstr "Visa &LCD för MIDI"
 
 msgid "MIDI LCD"
-msgstr ""
+msgstr "MIDI-LCD"
 
 msgid "Always on &top"
-msgstr ""
+msgstr "Alltid &överst"
 
 msgid "&Close"
-msgstr ""
+msgstr "&Stäng"
 
 msgid "Begin trace"
 msgstr "Börja spårning"
@@ -358,10 +358,10 @@ msgid "New Image"
 msgstr "Ny avbildning"
 
 msgid "Removable disk type:"
-msgstr ""
+msgstr "Flyttbar disktyp:"
 
 msgid "MO type:"
-msgstr ""
+msgstr "MO-typ:"
 
 msgid "Settings"
 msgstr "Inställningar"
@@ -458,9 +458,11 @@ msgstr "Flyttalsprocessor:"
 
 msgid "Memory-mapped floating-point coprocessor at C0000000h. Compatible programs can use it alongside or in place of a 387."
 msgstr ""
+"Minneskartlagd flyttalsprocessor på C0000000h. Kompatibla program kan "
+"använda den tillsammans med eller istället för en 387."
 
 msgid "Weitek WTL 3167 coprocessor"
-msgstr ""
+msgstr "Weitek WTL 3167 flyttalsprocessor"
 
 msgid "Memory-mapped floating-point coprocessor at C0000000h for compatible 486 software."
 msgstr ""
@@ -1505,46 +1507,46 @@ msgid "%1 Device Configuration"
 msgstr "%1 Enhetskonfiguration"
 
 msgid "Advanced"
-msgstr ""
+msgstr "Advancerad"
 
 msgid "Compatibility"
-msgstr ""
+msgstr "Kompatibilitet"
 
 msgid "Floppy port switching (SW3-1)"
-msgstr ""
+msgstr "Diskettportsväxling (SW3-1)"
 
 msgid "Automatic port exchange"
-msgstr ""
+msgstr "Automatiskt portbyte"
 
 msgid "Fixed port range"
-msgstr ""
+msgstr "Bestämt portspann"
 
 msgid "Floppy density preference (SW3-2)"
-msgstr ""
+msgstr "Preferens för diskettdensitet (SW3-2)"
 
 msgid "From configured drives"
-msgstr ""
+msgstr "Från inställda enheter"
 
 msgid "1 MB (2HD)"
-msgstr ""
+msgstr "1 MB (2HD)"
 
 msgid "640 KB (2DD)"
-msgstr ""
+msgstr "640 KB (2DD)"
 
 msgid "Raise IRQ 2 on every vertical retrace"
-msgstr ""
+msgstr "Öka IRQ 2 vid varje vertikal återgång"
 
 msgid "Skip BIOS timer checks (CPU upgrades)"
-msgstr ""
+msgstr "Hoppa över timerkontroller för BIOS (processoruppgraderingar)"
 
 msgid "Graphics GDC clock (SW2-8)"
 msgstr ""
 
 msgid "2.5 MHz"
-msgstr ""
+msgstr "2.5 MHz"
 
 msgid "5 MHz"
-msgstr ""
+msgstr "5 MHz"
 
 msgid "Monitor in sleep mode"
 msgstr "Skärm i viloläge"
@@ -1934,10 +1936,10 @@ msgid "Power &off"
 msgstr "Stäng &av"
 
 msgid "Suspen&d"
-msgstr ""
+msgstr "Viloläg&e"
 
 msgid "Suspend"
-msgstr ""
+msgstr "Viloläge"
 
 msgid "Powering off the emulated machine may cause data loss. Are you sure you want to continue?"
 msgstr ""
@@ -4457,13 +4459,13 @@ msgstr ""
 "instruktionsgräns."
 
 msgid "Pause the processor before side-effecting memory access."
-msgstr ""
+msgstr "Pausa processorn innan biverkande minnesåtkomst."
 
 msgid "Write exceeds 4096 bytes or wraps the address space."
-msgstr ""
+msgstr "Skrivning överskrider 4096 byte eller omsluter adressrymden."
 
 msgid "Pause the processor before writing memory."
-msgstr ""
+msgstr "Pausa processorn innan skrivningar till minne."
 
 msgid "Issued %1 of %2 byte writes; devices may ignore writes. Untranslated addresses are skipped."
 msgstr ""
