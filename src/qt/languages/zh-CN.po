@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-01 13:51+0000\n"
-"Last-Translator: Canadew <chun-awa@outlook.com>\n"
+"PO-Revision-Date: 2026-12-01 20:14+0000\n"
+"Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
 "Language: zh-CN\n"
@@ -1113,16 +1113,16 @@ msgid "CompactFlash"
 msgstr "CompactFlash"
 
 msgid "&New CompactFlash card…"
-msgstr "新建 CompactFlash 卡……（&N）"
+msgstr "新建CompactFlash（CF）卡(&N)…"
 
 msgid "New CompactFlash card"
-msgstr "新建 CompactFlash 卡"
+msgstr "新建CompactFlash（CF）卡"
 
 msgid "Insert CompactFlash card"
-msgstr "插入 CompactFlash 卡"
+msgstr "插入CompactFlash（CF）卡"
 
 msgid "&Remove CompactFlash card"
-msgstr "移除 CompactFlash 卡（&R）"
+msgstr "移除CompactFlash（CF）卡(&R)"
 
 msgid "Could not use %1 as a CompactFlash image."
 msgstr "无法将 %1 用作 CompactFlash 映像。"
@@ -1131,14 +1131,14 @@ msgid "PCMCIA"
 msgstr "PCMCIA"
 
 msgid "PC Card controller (Cirrus Logic CL-PD6722, ISA, ports 3E0h-3E1h)"
-msgstr "PC Card 控制器（Cirrus Logic CL-PD6722，ISA，端口 3E0h-3E1h）"
+msgstr "PC卡控制器（Cirrus Logic CL-PD6722，ISA，端口3E0h-3E1h）"
 
 msgid "An Intel 82365SL-compatible PC Card (PCMCIA) controller with two sockets, as found in laptops and on PC Card adapter cards.\nDOS card and socket services, Windows 95/98 and Linux (i82365) find it."
 msgstr ""
-"一种兼容 Intel 82365SL 的 PC Card (PCMCIA) 控制器，具备两个插槽；"
-"常见于笔记本电脑及 PC Card 适配卡中。\n"
-"DOS 环境下的“卡与插槽服务”（card and socket services）、Windows 95/98 以及 "
-"Linux（i82365 驱动）均可识别该控制器。"
+"带有两个插槽的Intel "
+"82365SL兼容PC卡（PCMCIA）控制器，常见于笔记本电脑和PC卡转接卡。\n"
+"DOS下的Card Services和Socket Services、Windows 95/"
+"98以及Linux（i82365）驱动均可识别该控制器。"
 
 msgid "Network:"
 msgstr "网络："
@@ -1319,7 +1319,7 @@ msgid "MD DATA images"
 msgstr "MD DATA镜像"
 
 msgid "&MD DATA %1 (%2): %3"
-msgstr ""
+msgstr "MD DATA %1 (%2): %3 (&M)"
 
 msgid "MD DATA %1 (%2): %3"
 msgstr "MD DATA %1 (%2): %3"
@@ -1436,13 +1436,13 @@ msgid "RTC card \"%s\""
 msgstr ""
 
 msgid "The image \"%s\" exceeds the maximum capacity of this drive and will be ignored."
-msgstr ""
+msgstr "镜像“%s”超出了驱动器支持的最大容量，将被忽略。"
 
 msgid "%s was not connected: every USB port of this machine is in use."
-msgstr ""
+msgstr "%s未连接：设备的所有USB口均已被占用。"
 
 msgid "%s was not connected: this machine has no USB controller that can take devices."
-msgstr ""
+msgstr "%s未连接：当前机型没有可供设备连接的USB控制器。"
 
 msgid "Do you want to save the settings?"
 msgstr "要保存设置吗？"
@@ -1496,46 +1496,46 @@ msgid "Compatibility"
 msgstr "兼容性"
 
 msgid "Floppy port switching (SW3-1)"
-msgstr ""
+msgstr "软驱端口切换（SW3-1）"
 
 msgid "Automatic port exchange"
-msgstr ""
+msgstr "自动端口交换"
 
 msgid "Fixed port range"
-msgstr ""
+msgstr "固定端口范围"
 
 msgid "Floppy density preference (SW3-2)"
-msgstr ""
+msgstr "软盘密度偏好（SW3-2）"
 
 msgid "From configured drives"
-msgstr ""
+msgstr "遵从驱动器设置"
 
 msgid "1 MB (2HD)"
-msgstr ""
+msgstr "1 MB (2HD)"
 
 msgid "640 KB (2DD)"
-msgstr ""
+msgstr "640 KB (2DD)"
 
 msgid "Raise IRQ 2 on every vertical retrace"
-msgstr ""
+msgstr "每次垂直回扫时触发IRQ 2"
 
 msgid "Skip BIOS timer checks (CPU upgrades)"
-msgstr ""
+msgstr "跳过BIOS计时器检查（升级CPU）"
 
 msgid "Graphics GDC clock (SW2-8)"
-msgstr ""
+msgstr "图形GDC时钟（SW2-8）"
 
 msgid "2.5 MHz"
-msgstr ""
+msgstr "2.5 MHz"
 
 msgid "5 MHz"
-msgstr ""
+msgstr "5 MHz"
 
 msgid "Monitor in sleep mode"
-msgstr "显示器处在睡眠状态"
+msgstr "显示器处于睡眠状态"
 
 msgid "GLSL shaders"
-msgstr "GLSL 着色器"
+msgstr "GLSL着色器"
 
 msgid "You are loading an unsupported configuration"
 msgstr "正在加载不受支持的配置"
@@ -2183,7 +2183,7 @@ msgid "Auto"
 msgstr "自动"
 
 msgid "Fast"
-msgstr "快"
+msgstr "快速"
 
 msgid "Auto-pause on focus loss"
 msgstr "失去焦点时自动暂停"
@@ -4554,7 +4554,7 @@ msgid "Automatic"
 msgstr "自动"
 
 msgid "Require MPPE"
-msgstr ""
+msgstr "需要MPPE"
 
 msgid "PPP Multilink Group (same on each link)"
 msgstr ""
@@ -4764,10 +4764,10 @@ msgid "now in port %1"
 msgstr "现在位于端口%1"
 
 msgid "Accurate"
-msgstr ""
+msgstr "精确"
 
 msgid "Accuracy"
-msgstr ""
+msgstr "仿真精度"
 
 msgid "These settings are only needed by software that depends on very specific hardware behavior. They can greatly reduce performance."
 msgstr "设置仅供依赖非常特定硬件行为的软件使用，可能会大幅降低性能。"
@@ -4777,6 +4777,12 @@ msgstr "追踪FPU指令及数据指针"
 
 msgid "How the emulated programmable interval timer (PIT) works.\nSome software reads its counters for precise timing.\n\nAuto: Chooses the recommended mode for the selected machine.\nAccurate: Advances the counters on every tick like the real chip, but is slower.\nFast: Only updates the counters on demand, which may break timing-sensitive software."
 msgstr ""
+"模拟的可编程间隔定时器（PIT）的工作方式。\n"
+"某些软件会读取其计数器，以实现精确定时。\n"
+"\n"
+"自动：为所选机型选择推荐的模式。\n"
+"精确：像真实芯片一样，在每个时钟节拍更新计数器，但速度较慢。\n"
+"快速：仅按需更新计数器，可能导致对时序敏感的软件运行异常。"
 
 msgid "Translates guest code into host code in blocks instead of interpreting it one instruction at a time. Much faster, and required by the fastest processors."
 msgstr "将客户机代码按块翻译为主机代码，而非逐指令解释执行。速度较快，仿真高性能处理"
@@ -4791,6 +4797,8 @@ msgstr "精确模拟FPU的80位运算、舍入及异常，而不是速度更快�
 
 msgid "Keeps the FPU's last instruction and operand pointers, as saved by FNSTENV and FNSAVE, up to date in recompiled code. Some FPU exception handlers and diagnostics need them."
 msgstr ""
+"在重编译代码中保持FPU的最后指令指针和操作数指针为最新值。这些指针由FNSTENV和F"
+"NSAVE指令保存，某些FPU异常处理程序和诊断工具需要。"
 
 msgid "Makes breakpoints set in the debug registers (DR0 to DR7) trigger on 486 and later processors. Only needed by debuggers and software that relies on them."
 msgstr "令在调试寄存器（DR0至DR7）上设置的断点在486及更新处理器上生效。仅调试器以及依"
