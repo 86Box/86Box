@@ -56,17 +56,20 @@ enum {
     SAVAGE4_STEALTHIII_S540
 };
 
-/* Status word idle values, with the FIFO count (bits 20:0) zero.
-   MM48C00 (STATUS_WORD0): the union of what the drivers poll for: bit 27
-   (S3 Windows 3.x driver), bits 26/24/23/22/21 (S3 Windows NT 4/2000
-   drivers) and bits 23/21 (X.Org and Linux).
-   MM48C60 (ALT_STATUS_WORD0): the same without bit 27, which the S3 Windows
-   2000 driver reads as busy there (DirectDraw GetFlipStatus/GetBltStatus
-   return DDERR_WASSTILLDRAWING while it is set).
+/* Status word idle values, with the FIFO count zero.
+   MM48C00 (STATUS_WORD0): idle bits 30/28/27/26/25, as in the shadow status
+   word 0. The S3 Windows 9x/ME VxD (S3VDD8.VXD, on PBT_APMQUERYSUSPEND)
+   waits for this register to read exactly 5E000000h, and the S3 Windows
+   3.x driver polls bit 27.
+   MM48C60 (ALT_STATUS_WORD0): the same idle bits shifted right by 4 (bits
+   26/24/23/22/21), which the S3 Windows 9x/ME/2000 drivers, X.Org and Linux
+   poll. Bit 27 must stay clear here: the S3 Windows 2000 driver reads it as
+   busy (DirectDraw GetFlipStatus/GetBltStatus return DDERR_WASSTILLDRAWING
+   while it is set).
    Bit 19 (the Savage3D idle bit) must stay clear in both: on the Savage4 it
    is part of the FIFO count, and the Windows 2000 driver hangs at startup
    waiting for (ALT_STATUS_WORD0 & 05FFFFFFh) == 05E00000h. */
-#define SAVAGE_IDLE_STATUS     0x0de00000
+#define SAVAGE_IDLE_STATUS     0x5e000000
 #define SAVAGE_ALT_IDLE_STATUS 0x05e00000
 
 #ifdef ENABLE_S3_SAVAGE_LOG
@@ -730,7 +733,12 @@ s3_savage_render_tiled(svga_t *svga)
 /* Whether the primary stream (CR69 bit 7) scans out a tiled surface, and its
    layout. Two ways to say so:
    - MM81C8 bits 31:30 = 10b (16 bpp tiles) or 11b (32 bpp tiles), the
-     stride in bits 12:0 (S3's Windows 9x driver; X.Org on the MX);
+     width in tiles in bits 29:24 and the stride in bytes in bits 12:0 (S3's
+     Windows 9x driver; X.Org on the MX). The width is what counts: after a
+     DPMS off/on the Windows 9x/ME driver resets the mode through its VBE
+     path, which writes the unpadded stride (1600 bytes at 800x600x16, 12.5
+     tiles) with the rounded-up width (13 tiles); the stride alone is only
+     a fallback when the width field is zero;
    - a tiled surface register (MM48C40-MM48C50: bits 31:30 depth, 25:20
      width in tiles, 12:0 base in 8 KB units) of the display depth that
      covers the display start. The Windows 2000 drivers (S3's 5.12.01.8011
@@ -753,7 +761,9 @@ s3_savage_display_tiling(savage_t *dev)
 
     if (dev->streams.pri_stride & 0x80000000) {
         dev->disp_tile_bpb   = (dev->streams.pri_stride & 0x40000000) ? 4 : 2;
-        dev->disp_tile_width = (dev->streams.pri_stride & 0x1fff) >> 7;
+        dev->disp_tile_width = (dev->streams.pri_stride >> 24) & 0x3f;
+        if (!dev->disp_tile_width)
+            dev->disp_tile_width = ((dev->streams.pri_stride & 0x1fff) + 0x7f) >> 7;
         return;
     }
 
@@ -1240,7 +1250,7 @@ s3_savage_mmio_readl_reg(savage_t *dev, uint32_t addr)
         case 0xff20:
             return s3_savage_serial_read(dev);
 
-        case 0x48c00: /* STATUS_WORD0: bit 27 = Savage4 engine idle */
+        case 0x48c00: /* STATUS_WORD0: idle, FIFO empty */
             return (dev->leg.busy || s3_savage_engine_busy(dev)) ? 0x00000001 : SAVAGE_IDLE_STATUS;
         case 0x48c04: /* STATUS_WORD1: event tags (set in command order) */
             return s3_savage_status_word1(dev);

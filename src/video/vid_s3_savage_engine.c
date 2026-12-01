@@ -1356,12 +1356,15 @@ rect_execute(savage_t *dev)
     e->pending_n   = 0;
     e->color_pat_n = 0;
 
-    if ((pat == 3) && !e->cont) {
+    /* The inline pattern follows every rectangle, continuations included:
+       the Windows 2000 driver sends PATINVERT (ROP 5Ah) rectangles as one
+       command and continuation groups of XY, WH and the 8x8 mono pattern. */
+    if (pat == 3) {
         e->data_left = 2;
         e->state     = BCI_POSTDATA;
         return;
     }
-    if ((pat == 2) && !e->cont) {
+    if (pat == 2) {
         e->data_left = (64 * bd_bytes(&e->dst) + 3) >> 2;
         e->state     = BCI_POSTDATA;
         return;
