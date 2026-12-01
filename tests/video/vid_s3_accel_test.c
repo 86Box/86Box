@@ -1896,6 +1896,125 @@ test_line_textured(void)
     }
 }
 
+/* The "alternate faster method" for a textured line (86C928 11.3.2, p. 11-4): one 16-bit pattern written
+   to COLOR_CMP (B2E8h) instead of the data, "repeated an appropriate number of times to render the
+   textured line", here through the port and through MMIO. The later books don't have it, but a real
+   Trio64V+ (rev 44) does it too. */
+static void
+test_line_pattern(void)
+{
+    uint32_t bg = ~color() & depth_mask();
+
+    for (int mmio = 0; mmio < 2; mmio++) {
+        int dx, dy;
+
+        for (int o = 0; o <= 8; o++) {
+            octant(o & 7, 19, 6, &dx, &dy);
+            if (o == 8) { /* Longer, for a pattern that repeats more than once */
+                dx = 50;
+                dy = 0;
+            }
+            port_w(0xbee8, 0xe000); /* MULT_MISC: RSF = 0, no colour compare */
+            line_setup();
+            port_w(0xb6e8, 0x0007); /* BKGD_MIX: BKGD_COLOR, NEW */
+            color_w(0xa2e8, bg);
+            port_w(0xbee8, 0xa080); /* PIX_CNTL: CPU data selects the mix */
+            line(dx, dy, 0x2313);
+            if (mmio)
+                mmio_w(0xab2e8, 0x30f3);
+            else
+                port_w(0xb2e8, 0x30f3);
+            if (o < 8) {
+                line_expect(dx, dy, 20, 0x30f330f3, color(), bg);
+                check_line("textured line, COLOR_CMP", dx, dy);
+            } else
+                for (int x = 0; x <= 51; x++) {
+                    uint32_t want = (x == 51) ? (BLT_OLD & depth_mask()) : ((0x30f3 & (0x8000 >> (x & 15))) ? color() : bg);
+
+                    check(pix(LX + x, LY) == want, "textured line, COLOR_CMP: pixel %d is %X, not %X", x, pix(LX + x, LY),
+                          want);
+                }
+        }
+
+        /* Only a line that waits for data takes it: not one that is done, nor a solid one. */
+        for (int kind = 0; kind < 2; kind++) {
+            port_w(0xbee8, 0xe000);
+            line_setup();
+            port_w(0xb6e8, 0x0007);
+            color_w(0xa2e8, bg);
+            port_w(0xbee8, kind ? 0xa000 : 0xa080);
+            if (kind)
+                line(17, 6, 0x2011);
+            else
+                line_textured(17, 6, 0, 0x2011);
+            line_expect(17, 6, 18, kind ? ~0u : 0x30f3a5c1, color(), bg);
+            color_w(0xa6e8, ~bg & 0x55555555 & depth_mask());
+            if (mmio)
+                mmio_w(0xab2e8, 0xffff);
+            else
+                port_w(0xb2e8, 0xffff);
+            check_line(kind ? "solid line, then COLOR_CMP" : "textured line, then COLOR_CMP", 17, 6);
+        }
+    }
+}
+
+/* What the 928 book leaves open, as a real Trio64V+ (rev 44) does it: BUS SIZE (CMD bits 10-9) bits of the
+   write are the pattern, a word is zero-extended; the byte swap (CMD bit 12), radial lines, and colour
+   compare, which compares with the written value at the same time. */
+static void
+test_line_pattern_var(void)
+{
+    static const struct {
+        uint16_t cmd;
+        int      dword;
+        uint32_t want;
+    } bus[] = {
+        { 0x2113, 0, 0xf3f3f3f3 },
+        { 0x2113, 1, 0xf3f3f3f3 },
+        { 0x2313, 1, 0x30f330f3 },
+        { 0x3313, 0, 0xf330f330 },
+        { 0x2513, 0, 0x000030f3 },
+        { 0x2513, 1, 0xa5c130f3 }
+    };
+    uint32_t bg = ~color() & depth_mask();
+
+    for (size_t i = 0; i < sizeof(bus) / sizeof(bus[0]) + 3 + 2; i++) {
+        int radial = (i >= 6) && (i < 9) ? (int) (i - 6) * 3 : -1;
+        int srcne  = (i >= 9) ? (int) (i - 9) : -1;
+        int dword  = (i < 6) && bus[i].dword;
+
+        if ((cur_bpp != 8) && (i != 3)) /* At 16 and 32 bpp only the byte swap was checked on the card */
+            continue;
+        port_w(0xbee8, 0xe000);
+        line_setup();
+        port_w(0xb6e8, 0x0007);
+        color_w(0xa2e8, bg);
+        port_w(0xbee8, 0xa080);
+        if (srcne >= 0)
+            port_w(0xbee8, 0xe100 | (srcne << 7)); /* MULT_MISC: compare on */
+        if (radial >= 0)
+            line_radial(radial, 19, 0x2313);
+        else
+            line(19, 0, (i < 6) ? bus[i].cmd : 0x2313);
+        if (dword && (i == 2))
+            mmio_l(0xab2e8, 0xa5c130f3);
+        else if (dword)
+            port_l(0xb2e8, 0xa5c130f3);
+        else
+            port_w(0xb2e8, (srcne >= 0) ? (0x3000 | color()) : 0x30f3);
+        if (radial >= 0) {
+            for (int k = 0; k < 20; k++)
+                line_want[LR + dir_y[radial] * k][LR + dir_x[radial] * k] = (0x30f330f3u & (0x80000000u >> k)) ? color() : bg;
+        } else if (i < 6)
+            line_expect(19, 0, 20, bus[i].want, color(), bg);
+        else /* SRC NE = 0 keeps back the foreground pixels, 1 the background ones */
+            line_expect(19, 0, 20, (0x3000 | color()) * 0x10001u, srcne ? color() : (BLT_OLD & depth_mask()),
+                        srcne ? (BLT_OLD & depth_mask()) : bg);
+        check_line((radial >= 0) ? "radial line, COLOR_CMP" : ((srcne >= 0) ? "line with colour compare, COLOR_CMP" : "textured line, COLOR_CMP"), (int) i, 0);
+    }
+    port_w(0xbee8, 0xe000);
+}
+
 /* CMD bit 4: "Move the current position only - don't draw" (86C928 p. 10-9, Vision864 and Vision964
    p. 18-8, Trio32/64 p. 18-12, Trio64V+ p. 20-8). A real Trio64V+ (rev 44) does so for these three kinds
    of line; the position ends where a drawn line ends. */
@@ -2001,6 +2120,8 @@ main(int argc, char **argv)
     run("line_mix_mask", test_line_mix_mask, C_BOOK);
     run("short_strokes", test_short_strokes, C_BOOK);
     run("line_textured", test_line_textured, C_BOOK);
+    run("line_pattern", test_line_pattern, C_928 | C_928PCI | C_TRIO64V);
+    run("line_pattern_var", test_line_pattern_var, C_TRIO64V);
     run("line_draw_off", test_line_draw_off, C_BOOK);
     run("line_end", test_line_end, C_TRIO64V);
 

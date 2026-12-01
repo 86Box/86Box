@@ -336,6 +336,7 @@ typedef struct s3_t {
         uint32_t dat_buf;
         int      dat_count;
         int      b2e8_pix, temp_cnt;
+        int      line_wait; /* A textured line waits for data from the CPU */
         int      ssv_len;
         uint8_t  ssv_dir;
         uint8_t  ssv_draw;
@@ -866,6 +867,23 @@ s3_accel_out_pixtrans_l(s3_t *s3, uint32_t val)
             default:
                 break;
         }
+    }
+}
+
+/* Besides from PIX_TRANS, a textured line takes its pattern from a write to COLOR_CMP, "repeated an
+   appropriate number of times to render the textured line" (86C928 11.3.2, p. 11-4). The later books
+   don't have it, but a real Trio64V+ does it too, with BUS SIZE bits (8, 16 or 32) of the write. */
+static void
+s3_accel_line_pattern(s3_t *s3, uint32_t val)
+{
+    if ((s3->chip < S3_86C928) || ((s3->accel.multifunc[0xa] & 0xc0) != 0x80) || ((s3->accel.cmd & 0xe902) != 0x2102) || ((s3->accel.cmd & 0x600) == 0x600))
+        return;
+
+    for (int i = 0; s3->accel.line_wait && (i < 4096); i++) { /* Each pass draws one pixel or more */
+        if (s3->accel.cmd & 0x400)
+            s3_accel_out_pixtrans_l(s3, val);
+        else
+            s3_accel_out_pixtrans_w(s3, val);
     }
 }
 
@@ -1929,6 +1947,7 @@ s3_accel_out_fifo_w(s3_t *s3, uint16_t port, uint16_t val)
                 s3->accel.b2e8_pix = 0;
                 s3_accel_out_fifo(s3, port, val);
                 s3_accel_out_fifo(s3, port + 1, val >> 8);
+                s3_accel_line_pattern(s3, val);
             } else {
                 s3->accel.b2e8_pix = 1;
                 s3_accel_out_pixtrans_w(s3, val);
@@ -1982,6 +2001,7 @@ s3_accel_out_fifo_l(s3_t *s3, uint16_t port, uint32_t val)
             s3_accel_out_fifo(s3, port + 1, val >> 8);
             s3_accel_out_fifo(s3, port + 2, val >> 16);
             s3_accel_out_fifo(s3, port + 3, val >> 24);
+            s3_accel_line_pattern(s3, val);
         } else {
             s3->accel.b2e8_pix = 1;
             s3_accel_out_pixtrans_l(s3, val);
@@ -2242,6 +2262,8 @@ s3_accel_write_fifo_w(s3_t *s3, uint32_t addr, uint16_t val)
         } else {
             s3_accel_write_fifo(s3, addr, val);
             s3_accel_write_fifo(s3, addr + 1, val >> 8);
+            if (((addr & 0x1fffe) == 0xb2e8) || (s3->packed_mmio && ((addr & 0x1fffe) == 0x8130)))
+                s3_accel_line_pattern(s3, val);
         }
     }
 }
@@ -2316,6 +2338,8 @@ s3_accel_write_fifo_l(s3_t *s3, uint32_t addr, uint32_t val)
             s3_accel_write_fifo(s3, addr + 1, val >> 8);
             s3_accel_write_fifo(s3, addr + 2, val >> 16);
             s3_accel_write_fifo(s3, addr + 3, val >> 24);
+            if (((addr & 0x1fffc) == 0xb2e8) || (s3->packed_mmio && ((addr & 0x1fffc) == 0x8130)))
+                s3_accel_line_pattern(s3, val);
         }
     }
 }
@@ -2915,7 +2939,7 @@ s3_io_remove_alt(s3_t *s3)
     io_removehandler(0xa948, 0x0004, s3_accel_in, NULL, NULL, s3_accel_out, NULL, NULL, s3);
     io_removehandler(0xad48, 0x0004, s3_accel_in, NULL, NULL, s3_accel_out, NULL, NULL, s3);
     if (s3->chip >= S3_86C928)
-        io_removehandler(0xb148, 0x0004, s3_accel_in, NULL, NULL, s3_accel_out, NULL, NULL, s3);
+        io_removehandler(0xb148, 0x0004, s3_accel_in, NULL, NULL, s3_accel_out, s3_accel_out_w, s3_accel_out_l, s3);
     else
         io_removehandler(0xb148, 0x0002, s3_accel_in, s3_accel_in_w, NULL, s3_accel_out, s3_accel_out_w, s3_accel_out_l, s3);
     io_removehandler(0xb548, 0x0002, s3_accel_in, NULL, NULL, s3_accel_out, NULL, NULL, s3);
@@ -2951,7 +2975,7 @@ s3_io_remove(s3_t *s3)
     io_removehandler(0xaae8, 0x0004, s3_accel_in, NULL, NULL, s3_accel_out, NULL, NULL, s3);
     io_removehandler(0xaee8, 0x0004, s3_accel_in, NULL, NULL, s3_accel_out, NULL, NULL, s3);
     if (s3->chip >= S3_86C928)
-        io_removehandler(0xb2e8, 0x0004, s3_accel_in, NULL, NULL, s3_accel_out, NULL, NULL, s3);
+        io_removehandler(0xb2e8, 0x0004, s3_accel_in, NULL, NULL, s3_accel_out, s3_accel_out_w, s3_accel_out_l, s3);
     else
         io_removehandler(0xb2e8, 0x0002, s3_accel_in, s3_accel_in_w, NULL, s3_accel_out, s3_accel_out_w, s3_accel_out_l, s3);
     io_removehandler(0xb6e8, 0x0002, s3_accel_in, NULL, NULL, s3_accel_out, NULL, NULL, s3);
@@ -3008,7 +3032,7 @@ s3_io_set_alt(s3_t *s3)
     io_sethandler(0xa948, 0x0004, s3_accel_in, NULL, NULL, s3_accel_out, NULL, NULL, s3);
     io_sethandler(0xad48, 0x0004, s3_accel_in, NULL, NULL, s3_accel_out, NULL, NULL, s3);
     if (s3->chip >= S3_86C928)
-        io_sethandler(0xb148, 0x0004, s3_accel_in, NULL, NULL, s3_accel_out, NULL, NULL, s3);
+        io_sethandler(0xb148, 0x0004, s3_accel_in, NULL, NULL, s3_accel_out, s3_accel_out_w, s3_accel_out_l, s3);
     else
         io_sethandler(0xb148, 0x0002, s3_accel_in, s3_accel_in_w, NULL, s3_accel_out, s3_accel_out_w, s3_accel_out_l, s3);
     io_sethandler(0xb548, 0x0002, s3_accel_in, NULL, NULL, s3_accel_out, NULL, NULL, s3);
@@ -3070,7 +3094,7 @@ s3_io_set(s3_t *s3)
     io_sethandler(0xaae8, 0x0004, s3_accel_in, NULL, NULL, s3_accel_out, NULL, NULL, s3);
     io_sethandler(0xaee8, 0x0004, s3_accel_in, NULL, NULL, s3_accel_out, NULL, NULL, s3);
     if (s3->chip >= S3_86C928)
-        io_sethandler(0xb2e8, 0x0004, s3_accel_in, NULL, NULL, s3_accel_out, NULL, NULL, s3);
+        io_sethandler(0xb2e8, 0x0004, s3_accel_in, NULL, NULL, s3_accel_out, s3_accel_out_w, s3_accel_out_l, s3);
     else
         io_sethandler(0xb2e8, 0x0002, s3_accel_in, s3_accel_in_w, NULL, s3_accel_out, s3_accel_out_w, s3_accel_out_l, s3);
     io_sethandler(0xb6e8, 0x0002, s3_accel_in, NULL, NULL, s3_accel_out, NULL, NULL, s3);
@@ -8663,8 +8687,10 @@ s3_accel_start(int count, int cpu_input, uint32_t mix_dat, uint32_t cpu_data, vo
         count *= 2;
     }
 
-    if (!cpu_input)
+    if (!cpu_input) {
         s3->accel.dat_count = 0;
+        s3->accel.line_wait = 0;
+    }
 
     if (cpu_input) {
         if (((s3->accel.multifunc[0xa] & 0xc0) != 0x80) || (!(s3->accel.cmd & 0x02))) {
@@ -8843,8 +8869,10 @@ s3_accel_start(int count, int cpu_input, uint32_t mix_dat, uint32_t cpu_data, vo
                 s3->accel.cy = (int16_t) (s3->accel.cur_y & 0xfff);
                 s3->accel.sy = s3->accel.maj_axis_pcnt;
 
-                if (s3_cpu_src(s3))
+                if (s3_cpu_src(s3)) {
+                    s3->accel.line_wait = 1;
                     return; /*Wait for data from CPU*/
+                }
             }
 
             if (s3->accel.cmd & 0x08) { /*Radial*/
@@ -8903,8 +8931,9 @@ s3_accel_start(int count, int cpu_input, uint32_t mix_dat, uint32_t cpu_data, vo
                         cpu_dat >>= 16;
 
                     if (!s3->accel.sy) {
-                        s3->accel.cur_x = s3->accel.cx & 0xfff;
-                        s3->accel.cur_y = s3->accel.cy & 0xfff;
+                        s3->accel.cur_x     = s3->accel.cx & 0xfff;
+                        s3->accel.cur_y     = s3->accel.cy & 0xfff;
+                        s3->accel.line_wait = 0;
                         break;
                     }
 
@@ -9020,8 +9049,9 @@ s3_accel_start(int count, int cpu_input, uint32_t mix_dat, uint32_t cpu_data, vo
                         cpu_dat >>= 16;
 
                     if (!s3->accel.sy) {
-                        s3->accel.cur_x = s3->accel.cx & 0xfff;
-                        s3->accel.cur_y = s3->accel.cy & 0xfff;
+                        s3->accel.cur_x     = s3->accel.cx & 0xfff;
+                        s3->accel.cur_y     = s3->accel.cy & 0xfff;
+                        s3->accel.line_wait = 0;
                         break;
                     }
 
