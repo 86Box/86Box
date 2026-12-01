@@ -4823,16 +4823,18 @@ msgid "board"
 msgstr "płyta"
 
 msgid "now in port %1"
-msgstr ""
+msgstr "w porcie %1"
 
 msgid "Accurate"
-msgstr ""
+msgstr "Dokładny"
 
 msgid "Accuracy"
-msgstr ""
+msgstr "Dokładność"
 
 msgid "These settings are only needed by software that depends on very specific hardware behavior. They can greatly reduce performance."
 msgstr ""
+"Te ustawienia są wymagane wyłącznie przez oprogramowanie, które polega na "
+"bardzo specyficznym zachowaniu sprzętu. Mogą one znacznie obniżyć wydajność."
 
 msgid "Track FPU instruction and data pointers"
 msgstr ""
