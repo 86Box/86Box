@@ -70,7 +70,7 @@ static int64_t fixed_ceil(uint32_t word) {
     int64_t n = (int64_t)(int32_t)word;
     return n >= 0 ? (n + 65535) / 65536 : n / 65536;
 }
-static void sort_indices(const rdv_risc *r, rdv_latch *s) {
+rdv_result rdv_x1_sort(rdv_risc *r, rdv_latch *s) {
     struct item {
         int32_t value;
         uint8_t index;
@@ -102,11 +102,36 @@ static void sort_indices(const rdv_risc *r, rdv_latch *s) {
         (int64_t)v[2].value - 1 < v[0].value :
         fixed_ceil((uint32_t)v[2].value) - 1 < fixed_ceil((uint32_t)v[0].value);
     s->clip_bits = short_span ? 15u : 0u;
+    return RDV_OK;
+}
+
+rdv_result rdv_x1_f2i(rdv_risc *r, rdv_latch *s) {
+    const rvux_integer_policy policy = r->profile.risc.float_to_int;
+    const bool strict = policy == RVUX_INTEGER_INHERIT ? r->strict_hazards :
+                                                        policy == RVUX_INTEGER_STRICT;
+    return f2i_bits(s->a, s->b, strict, &s->result);
+}
+
+rdv_result rdv_x1_seed(rdv_risc *r, rdv_latch *s) {
+    uint32_t index, raw, scale;
+    const rdv_result rc = rdv_seed_rom_lookup(r, s->a, &raw, &index, &scale);
+    if (rc != RDV_OK)
+        return rc;
+    const int64_t operand = r->profile.risc.seed_shift == RVUX_SEED_SHIFT_UNSIGNED ?
+                                (int64_t)s->b : (int64_t)(int32_t)s->b;
+    const int64_t shift = (int64_t)scale - operand;
+    s->seed_value = raw;
+    s->seed_index = index;
+    s->scale_value = scale;
+    s->writes_seed = true;
+    if (shift >= 0)
+        s->result = shift < 32 ? (raw >> (unsigned)shift) : 0u;
+    else
+        s->result = -shift < 32 ? (raw << (unsigned)-shift) : 0u;
+    return RDV_OK;
 }
 rdv_result rdv_special_alu_execute(rdv_risc *r, rdv_latch *s) {
     uint8_t op = s->ir.opcode;
-    uint32_t index, raw, scale;
-    int64_t shift;
     switch (op) {
     case 0x0e:
     case 0x1e: /* clip / clip immediate */
@@ -122,35 +147,14 @@ rdv_result rdv_special_alu_execute(rdv_risc *r, rdv_latch *s) {
                                  ((int32_t)s->a_odd > (int32_t)s->b_odd ? 2u : 0u));
         return RDV_OK;
     case 0x0f:
-    case 0x1f: {
-        const rvux_integer_policy policy = r->profile.risc.float_to_int;
-        const bool strict = policy == RVUX_INTEGER_INHERIT ? r->strict_hazards :
-                                                             policy == RVUX_INTEGER_STRICT;
-        return f2i_bits(s->a, s->b, strict, &s->result);
-    }
+    case 0x1f:
+        return rdv_x1_f2i(r, s);
     case 0x52: /* abs S1. INT_MIN wraps in 32-bit ALU. */
         s->result = ((int32_t)s->a) < 0 ? 0u - s->a : s->a;
         return RDV_OK;
     case 0x42:
-    case 0x53: {
-        rdv_result rc = rdv_seed_rom_lookup(r, s->a, &raw, &index, &scale);
-        if (rc != RDV_OK)
-            return rc;
-        const int64_t operand = r->profile.risc.seed_shift == RVUX_SEED_SHIFT_UNSIGNED ?
-                                    (int64_t)s->b : (int64_t)(int32_t)s->b;
-        shift = (int64_t)scale - operand;
-        s->seed_value = raw;
-        s->seed_index = index;
-        s->scale_value = scale;
-        s->writes_seed = true;
-        if (shift >= 0) {
-            s->result = shift < 32 ? (raw >> (unsigned)shift) : 0u;
-        } else {
-            uint64_t lshift = (uint64_t)(-shift);
-            s->result = lshift < 32u ? (raw << (unsigned)lshift) : 0u;
-        }
-        return RDV_OK;
-    }
+    case 0x53:
+        return rdv_x1_seed(r, s);
     case 0xc0: /* getxy */
         s->result = s->a & 0xffff0000u;
         s->result_odd = s->a << 16;
@@ -168,8 +172,7 @@ rdv_result rdv_special_alu_execute(rdv_risc *r, rdv_latch *s) {
         s->result_odd = (s->a << 16) & 0x00ff0000u;
         return RDV_OK;
     case 0xc4:
-        sort_indices(r, s);
-        return RDV_OK;
+        return rdv_x1_sort(r, s);
     default:
         return RDV_ERR_UNIMPLEMENTED;
     }

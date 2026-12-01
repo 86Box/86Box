@@ -6,4 +6,7 @@
 #define RDV2X_SPECIAL_INTERNAL_H
 #include "rdv2x/risc.h"
 rdv_result rdv_special_alu_execute(rdv_risc *r, rdv_latch *s);
+rdv_result rdv_x1_f2i(rdv_risc *r, rdv_latch *s);
+rdv_result rdv_x1_seed(rdv_risc *r, rdv_latch *s);
+rdv_result rdv_x1_sort(rdv_risc *r, rdv_latch *s);
 #endif

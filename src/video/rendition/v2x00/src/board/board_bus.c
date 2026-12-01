@@ -1335,8 +1335,11 @@ static inline rdv_result board_tick_impl(rdv_board_bus *b) {
         }
     }
     if (!b->device.risc.halted && !b->risc_held) {
-        rc = b->risc_step_active ? rdv_risc_tick_single(&b->device.risc)
-                                 : rdv_risc_tick(&b->device.risc);
+        if (b->device.risc.custom_instruction_timing && b->dynarec && !b->dynarec_force_interpreter)
+            rc = vrd_board_jit_tick(b);
+        else
+            rc = b->risc_step_active ? rdv_risc_tick_single(&b->device.risc)
+                                     : rdv_risc_tick(&b->device.risc);
         b->risc_tick_status = rc;
         b->risc_input_stall_valid = rc == RDV_STALL_INPUT && b->device.risc.stage[RDV_D].valid;
         if (b->risc_input_stall_valid) {
@@ -1495,6 +1498,9 @@ static rdv_result board_dma_pump_to_fifo(rdv_board_bus *b) {
 }
 
 static bool board_jit_can_schedule(const rdv_risc *r) {
+    /* Timing overrides run native X1 kernels under the shared scheduler. */
+    if (r->custom_instruction_timing)
+        return false;
     if (!r->custom_profile)
         return true;
     const rvux_risc_config *cfg = &r->profile.risc;
@@ -1513,7 +1519,8 @@ rdv_result rdv_board_run_clocks(rdv_board_bus *b, unsigned budget) {
     const bool live_hw = b && b->initialized && b->pixel_state.permissive_hardware;
     if (!b || !b->initialized)
         return RDV_ERR_CONFIG;
-    const bool batch_dma = live_hw && b->dynarec && !b->dynarec_pace_dma;
+    const bool batch_dma = live_hw && b->dynarec && !b->dynarec_pace_dma &&
+                           !b->device.risc.custom_instruction_timing;
     while (budget) {
         if (b->risc_input_stall_valid && board_batchable_input_stall(b)) {
             b->clock += budget;

@@ -13,6 +13,7 @@
 #include "rdv2x/clock_profile.h"
 #include "../graphics/software_internal.h"
 #include "../memory_controller/fabric_internal.h"
+#include "../risc/pipeline_internal.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -94,13 +95,15 @@ static void bridge_spr_write(void *user, uint8_t index, uint32_t val) {
 static void board_jit_write_observer(void *user, uint32_t address, unsigned bytes) {
     rdv_board_bus *b = (rdv_board_bus *)user;
     vrd_board_jit_invalidate(b, address, bytes);
-    if (b->dynarec_force_interpreter)
+    if (b->dynarec_force_interpreter || b->device.risc.custom_instruction_timing)
         rdv_fabric_local_written(&b->fabric, address, bytes);
 }
 
 static void board_jit_set_timed_memory(rdv_board_bus *b, bool enabled) {
     rdv_risc *r = &b->device.risc;
     enabled = enabled && r->profile.fabric_enabled;
+    if (r->timing_callback && r->timing_callback != rdv_fabric_timing)
+        return;
     if ((r->timing_callback == rdv_fabric_timing) == enabled)
         return;
     rdv_fabric_invalidate_all(&b->fabric);
@@ -1031,7 +1034,8 @@ void vrd_board_jit_bind_observers(rdv_board_bus *b) {
     }
     b->device.mem.write_observer_user = b;
     b->device.mem.write_observer      = board_jit_write_observer;
-    board_jit_set_timed_memory(b, b->dynarec_force_interpreter);
+    board_jit_set_timed_memory(b, b->dynarec_force_interpreter ||
+                                  b->device.risc.custom_instruction_timing);
 }
 
 bool rdv_board_jit_get_profile(const rdv_board_bus *b, rdv_board_jit_profile *out) {
@@ -1073,7 +1077,8 @@ void rdv_board_jit_configure(rdv_board_bus *b, bool force_interpreter, bool chai
         j->cpu.last_exit_tag = 0u;
         b->dynarec_force_interpreter = force_interpreter;
         if (j->hardware_mode)
-            board_jit_set_timed_memory(b, force_interpreter);
+            board_jit_set_timed_memory(b, force_interpreter ||
+                                          b->device.risc.custom_instruction_timing);
         j->jit.enable_chaining = chaining;
         j->jit.enable_self_loops = self_loops;
         j->jit.enable_ir_optimization = optimize_ir;
@@ -1081,20 +1086,39 @@ void rdv_board_jit_configure(rdv_board_bus *b, bool force_interpreter, bool chai
     }
 }
 
+static void board_jit_update_profile(rdv_board_bus *b, vrd_board_jit *j) {
+    const rdv_risc *r = &b->device.risc;
+    if (j->profile_revision == r->profile_revision)
+        return;
+    /* A profile can change which backend owns the code cache. */
+    vrd_board_jit_flush(b);
+    j->cpu.pending_load = 0u;
+    board_jit_bind_native_timing(b, &j->cpu);
+    if (j->hardware_mode)
+        board_jit_set_timed_memory(b, b->dynarec_force_interpreter || r->custom_instruction_timing);
+    j->profile_revision = r->profile_revision;
+}
+
+rdv_result vrd_board_jit_tick(rdv_board_bus *b) {
+    vrd_board_jit *j = b->dynarec;
+    rdv_risc *r = &b->device.risc;
+    board_jit_update_profile(b, j);
+    const uint64_t before = r->retired;
+    const rdv_result rc = rdv_risc_tick_native(r, b->risc_step_active, vrd_jit_execute_x1, &j->jit);
+    j->native_retired += r->retired - before;
+    j->input_stalls += rc == RDV_STALL_INPUT;
+    j->output_stalls += rc == RDV_STALL_OUTPUT;
+    return rc;
+}
+
 bool vrd_board_jit_run(rdv_board_bus *b, unsigned budget, unsigned *ran_out,
                        vrd_exit_reason *reason_out) {
-    vrd_board_jit *j = (vrd_board_jit *)b->dynarec;
+    vrd_board_jit *j = b->dynarec;
     if (!j || !budget)
         return false;
 
     rdv_risc *r = &b->device.risc;
-    if (j->profile_revision != r->profile_revision) {
-        /* Profile-specific lowering and native links share the code cache. */
-        vrd_board_jit_flush(b);
-        j->cpu.pending_load = 0u;
-        board_jit_bind_native_timing(b, &j->cpu);
-        j->profile_revision = r->profile_revision;
-    }
+    board_jit_update_profile(b, j);
     const bool dma_active = b->dma.busy && !b->dma.faulted && b->host.read_dword &&
                             b->host.bus_master_enabled && (b->pci_config[4] & 4u) &&
                             (b->native[0x72] & 8u);

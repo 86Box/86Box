@@ -606,7 +606,7 @@ static rdv_result issue(rdv_risc *r, rdv_latch *d) {
     }
     return RDV_OK;
 }
-static inline void execute_paired_alu(rdv_risc *r, rdv_latch *s) {
+static inline void execute_paired_alu(rdv_latch *s) {
     const uint8_t op = (uint8_t)(s->paired_raw >> 24u);
     if (op == 0x76u)
         s->result_odd = (uint16_t)s->paired_raw;
@@ -616,138 +616,115 @@ static inline void execute_paired_alu(rdv_risc *r, rdv_latch *s) {
         s->result_odd = (int32_t)s->a_odd < 0 ? 0u - s->a_odd : s->a_odd;
     else
         s->result_odd = rdv_alu_eval_fast(op, s->a_odd, s->b_odd);
-    s->odd_result_ready_cycle = r->cycles + rdv_scalar_multiply(op);
+}
+
+static inline void finish_paired_alu(rdv_risc *r, rdv_latch *s) {
+    s->odd_result_ready_cycle = r->cycles + rdv_scalar_multiply(s->paired_raw >> 24u);
     r->register_written_valid[s->dest_odd_physical] = 1u;
     r->register_written_issued[s->dest_odd_physical] = r->issued;
 }
 
-static rdv_result execute_x1(rdv_risc *r, rdv_latch *s, bool *redirect, bool *no_slot) {
+rdv_result rdv_x1_finish_address(rdv_risc *r, rdv_latch *s) {
+    const unsigned op = s->ir.opcode;
+    const unsigned scale = rdv_x1_memory_scale(op);
+    const unsigned alignment = (op == 0x7eu || op == 0x7fu) ? 16u : scale;
+    if (s->address & (alignment - 1u)) {
+        if (rdv_risc_hazard_enabled(r, RVUX_HAZARD_MEMORY_ALIGNMENT))
+            return RDV_ERR_ALIGNMENT;
+        s->address &= ~(uint32_t)(alignment - 1u);
+    }
+    s->width = op == 0x73u ? 0u : (uint8_t)scale;
+    if (op == 0x73u || op == 0x75u) {
+        s->prefetch_request = true;
+        s->prefetch_address = s->address + (op == 0x75u ? 8u : 0u);
+    }
+    return RDV_OK;
+}
+
+static rdv_result interpret_x1(rdv_risc *r, rdv_latch *s, uint32_t next_pc) {
     const rdv_instruction *i = &s->ir;
-    uint8_t op = i->opcode;
+    const uint8_t op = i->opcode;
+    if (i->desc->cls == RDV_IC_ALU) {
+        if (is_special_alu(op))
+            return rdv_special_alu_execute(r, s);
+        if (is_vector(op)) {
+            const uint8_t base = (uint8_t)(op < 0x30u ? op - 0x10u : op - 0x20u);
+            s->result = rdv_alu_eval_fast(base, s->a, s->b);
+            s->result_odd = rdv_alu_eval_fast(base, s->a_odd, s->b_odd);
+        } else if (op == 0x76u) {
+            s->result = i->imm16;
+        } else if (op == 0x77u) {
+            s->result = (uint32_t)i->imm16 << 16;
+        } else {
+            s->result = rdv_alu_eval_fast(op, s->a, s->b);
+        }
+    } else if (i->desc->cls == RDV_IC_LOAD || i->desc->cls == RDV_IC_STORE) {
+        const unsigned offset = i->desc->cls == RDV_IC_STORE ? i->d : i->s2;
+        s->address = s->a + (uint32_t)offset * rdv_x1_memory_scale(op);
+        return rdv_x1_finish_address(r, s);
+    } else if (i->desc->cls == RDV_IC_STEP || i->desc->cls == RDV_IC_FILL ||
+               i->desc->cls == RDV_IC_DRAW || i->desc->cls == RDV_IC_TRIANGLE) {
+        return rdv_graphics_execute_x1(r, s);
+    } else if (i->desc->cls == RDV_IC_BRANCH) {
+        const int32_t v = (int32_t)s->a;
+        s->branch_taken = op == 0x60u   ? v == 0
+                          : op == 0x61u ? v != 0
+                          : op == 0x62u ? v >= 0
+                          : op == 0x63u ? v < 0
+                          : op == 0x64u ? v > 0
+                                        : v <= 0;
+        s->target = pc_relative(next_pc, rdv_sign_extend16((uint16_t)(i->raw >> 8)));
+    } else if (i->desc->cls == RDV_IC_JUMP && op != 0x6du) {
+        if (op == 0x6bu || op == 0x6au || op == 0x6eu || op == 0x6fu) {
+            /* RDV-EVID-133: GETPC has the same PC+8 link as a delayed jump. */
+            s->result = pc_next(pc_next(s->pc));
+        }
+        if (op != 0x6bu) {
+            s->branch_taken = true;
+            if (op == 0x6fu)
+                s->target = s->a;
+            else if (op == 0x68u || op == 0x6au)
+                s->target = pc_relative(next_pc, sign_extend24(i->imm24));
+            else
+                s->target = (uint32_t)((int64_t)sign_extend24(i->imm24) * 4);
+        }
+    }
+    return RDV_OK;
+}
+
+static rdv_result execute_x1(rdv_risc *r, rdv_latch *s, bool *redirect, bool *no_slot,
+                            rdv_x1_execute native, void *user) {
+    const rdv_instruction *i = &s->ir;
+    const uint8_t op = i->opcode;
     const uint32_t next_pc = r->custom_profile ? s->next_pc : pc_next(s->pc);
-    int32_t off;
     if (s->executed)
         return RDV_OK;
     s->executed = true;
     s->branch_taken = false;
-    if (i->desc->cls == RDV_IC_ALU) {
-        if (is_special_alu(op)) {
-            rdv_result special_rc = rdv_special_alu_execute(r, s);
-            if (special_rc != RDV_OK)
-                return special_rc;
-        } else if (is_vector(op)) {
-            uint8_t base = (uint8_t)(op < 0x30u ? op - 0x10u : op - 0x20u);
-            s->result = rdv_alu_eval_fast(base, s->a, s->b);
-            s->result_odd = rdv_alu_eval_fast(base, s->a_odd, s->b_odd);
-            if (rdv_vector_multiply(op)) {
-                /* §2.3 p8: vector multiply occupies two launch clocks.
-                 * Even product is available with 0 extra interlocked delay;
-                 * odd product with 1 after the second launch clock. */
-                s->extra_x1_launch_cycles = 1u;
-                s->result_ready_cycle = r->cycles + 1u;
-                s->odd_result_ready_cycle = r->cycles + 2u;
-            }
-        } else if (op == 0x76u)
-            s->result = i->imm16;
-        else if (op == 0x77u)
-            s->result = (uint32_t)i->imm16 << 16;
-        else {
-            s->result = rdv_alu_eval_fast(op, s->a, s->b);
-            if (rdv_scalar_multiply(op))
-                s->result_ready_cycle = r->cycles + 1u;
+    rdv_result rc = native ? native(user, r, s, false) : interpret_x1(r, s, next_pc);
+    if (rc != RDV_OK)
+        return rc;
+    *no_slot = op == 0x6du;
+    if (!r->custom_profile && (*no_slot || op == 0x6bu))
+        return *no_slot ? RDV_HALT : RDV_OK;
+    *redirect = s->branch_taken;
+    if (rdv_vector_multiply(op)) {
+        /* Even/odd multipliers have separate availability clocks. */
+        s->extra_x1_launch_cycles = 1u;
+        s->result_ready_cycle = r->cycles + 1u;
+        s->odd_result_ready_cycle = r->cycles + 2u;
+    } else if (rdv_scalar_multiply(op)) {
+        s->result_ready_cycle = r->cycles + 1u;
+    }
+    if (s->paired_raw) {
+        if (native) {
+            rc = native(user, r, s, true);
+            if (rc != RDV_OK)
+                return rc;
+        } else {
+            execute_paired_alu(s);
         }
-        if (s->paired_raw)
-            execute_paired_alu(r, s);
-    } else if (i->desc->cls == RDV_IC_LOAD || i->desc->cls == RDV_IC_STORE) {
-        unsigned scale = (op == 0x73u || op == 0x74u || op == 0x75u || (op >= 0x7cu && op <= 0x7fu))
-                             ? 8u
-                         : (op == 0x70u || op == 0x78u) ? 1u
-                         : (op == 0x71u || op == 0x79u) ? 2u
-                                                        : 4u;
-        unsigned offset = (i->desc->cls == RDV_IC_STORE) ? i->d : i->s2;
-        s->width = (uint8_t)scale;
-        s->address = s->a + (uint32_t)offset * scale;
-        if (op == 0x7eu || op == 0x7fu) {
-            if (s->address & 15u) {
-                if (rdv_risc_hazard_enabled(r, RVUX_HAZARD_MEMORY_ALIGNMENT))
-                    return RDV_ERR_ALIGNMENT;
-                s->address &= ~15u;
-            }
-        } else if (s->address & (scale - 1u)) {
-            if (rdv_risc_hazard_enabled(r, RVUX_HAZARD_MEMORY_ALIGNMENT))
-                return RDV_ERR_ALIGNMENT;
-            s->address &= ~(uint32_t)(scale - 1u);
-        }
-        if (op == 0x73u) {
-            s->width = 0;
-            s->prefetch_request = true;
-            s->prefetch_address = s->address;
-        }
-        if (op == 0x74u || op == 0x75u) {
-            s->width = 8u;
-            if (op == 0x75u) {
-                s->prefetch_request = true;
-                s->prefetch_address = s->address + 8u;
-            }
-        }
-    } else if (i->desc->cls == RDV_IC_STEP || i->desc->cls == RDV_IC_FILL ||
-               i->desc->cls == RDV_IC_DRAW || i->desc->cls == RDV_IC_TRIANGLE) {
-        rdv_result graphics_rc = rdv_graphics_execute_x1(r, s);
-        if (graphics_rc != RDV_OK)
-            return graphics_rc;
-    } else if (i->desc->cls == RDV_IC_SYSTEM) {
-        /* Pixel register write was decoded and arguments captured in D. */
-    } else if (i->desc->cls == RDV_IC_BRANCH) {
-        int32_t v = (int32_t)s->a;
-        bool taken = op == 0x60u   ? v == 0
-                     : op == 0x61u ? v != 0
-                     : op == 0x62u ? v >= 0
-                     : op == 0x63u ? v < 0
-                     : op == 0x64u ? v > 0
-                                   : v <= 0;
-        off = rdv_sign_extend16((uint16_t)(i->raw >> 8));
-        s->target = pc_relative(next_pc, (int64_t)off);
-        s->branch_taken = taken;
-        *redirect = taken;
-        r->branches++;
-    } else if (i->desc->cls == RDV_IC_JUMP) {
-        if (op == 0x6du) {
-            *no_slot = true;
-            if (!r->custom_profile)
-                return RDV_HALT;
-        } else if (op == 0x6bu) {
-            /* RDV-EVID-133: jump-never uses the same PC+8 link as the other link
-             * instructions, despite having no delay slot (SPEC 2.5).
-             * The genuine V2000 2D startup subtracts its PC+8 label from
-             * this result to relocate its command table. */
-            s->result = pc_next(pc_next(s->pc));
-            if (!r->custom_profile)
-                return RDV_OK;
-        } else if (op == 0x68u || op == 0x6au) {
-            off = sign_extend24(i->imm24);
-            s->target = pc_relative(next_pc, (int64_t)off);
-            s->branch_taken = true;
-            *redirect = true;
-            r->branches++;
-            if (op == 0x6au)
-                s->result = pc_next(pc_next(s->pc));
-        } else if (op == 0x6cu || op == 0x6eu) {
-            /* RDV-EVID-023 (E1): high immediate bit selects ROM
-               by sign-extending the 24-bit absolute WORD address. */
-            off = sign_extend24(i->imm24);
-            s->target = (uint32_t)((int64_t)off * 4);
-            s->branch_taken = true;
-            *redirect = true;
-            r->branches++;
-            if (op == 0x6eu)
-                s->result = pc_next(pc_next(s->pc));
-        } else if (op == 0x6fu) {
-            s->target = s->a;
-            s->branch_taken = true;
-            *redirect = true;
-            s->result = pc_next(pc_next(s->pc));
-            r->branches++;
-        }
+        finish_paired_alu(r, s);
     }
     if (r->custom_profile) {
         const rvux_operation *op_timing = &r->profile.risc.opcode[op];
@@ -765,6 +742,7 @@ static rdv_result execute_x1(rdv_risc *r, rdv_latch *s, bool *redirect, bool *no
      * transfer selected it or its fetch has not completed yet. */
     if (i->desc->cls == RDV_IC_BRANCH ||
         (i->desc->cls == RDV_IC_JUMP && op != 0x6bu && op != 0x6du)) {
+        r->branches++;
         r->delay_slot_pending = true;
         r->delay_slot_pc = next_pc;
         r->delay_slot_next_pc = *redirect ? s->target : pc_next(next_pc);
@@ -1090,7 +1068,7 @@ static rdv_result issue_with_resources(rdv_risc *r, rdv_latch *s) {
     return rc;
 }
 
-static rdv_result risc_tick(rdv_risc *r, bool single_step) {
+static rdv_result risc_tick(rdv_risc *r, bool single_step, rdv_x1_execute native, void *user) {
     rdv_latch *s;
     rdv_result rc, issued = RDV_OK;
     bool redirect = false, no_slot = false, has_d, hold_x1 = false, paired = false;
@@ -1167,7 +1145,7 @@ static rdv_result risc_tick(rdv_risc *r, bool single_step) {
                 r->timing_counters.vector_multiply_hold_cycles++;
             hold_x1 = s->extra_x1_launch_cycles != 0u;
         } else {
-            rc = execute_x1(r, s, &redirect, &no_slot);
+            rc = execute_x1(r, s, &redirect, &no_slot, native, user);
             if (rc != RDV_OK && rc != RDV_HALT)
                 return fail(r, rc, s);
             hold_x1 = s->extra_x1_launch_cycles != 0;
@@ -1306,11 +1284,15 @@ static rdv_result risc_tick(rdv_risc *r, bool single_step) {
 }
 
 rdv_result rdv_risc_tick(rdv_risc *r) {
-    return risc_tick(r, false);
+    return risc_tick(r, false, NULL, NULL);
 }
 
 rdv_result rdv_risc_tick_single(rdv_risc *r) {
-    return risc_tick(r, true);
+    return risc_tick(r, true, NULL, NULL);
+}
+
+rdv_result rdv_risc_tick_native(rdv_risc *r, bool single_step, rdv_x1_execute execute, void *user) {
+    return risc_tick(r, single_step, execute, user);
 }
 static void sync_rotated_stages(rdv_risc *r, rdv_latch *const slots[RDV_PIPELINE_DEPTH]) {
     if (slots[RDV_F] == &r->stage[RDV_F] && slots[RDV_D] == &r->stage[RDV_D] &&
@@ -1582,8 +1564,10 @@ unsigned rdv_risc_run_steady(rdv_risc *r, unsigned budget, rdv_result *last_rc) 
                 r->register_written_issued[st_x1->dest_physical] =
                     r->issued - (st_x1->paired_raw != 0u);
             }
-            if (st_x1->paired_raw)
-                execute_paired_alu(r, st_x1);
+            if (st_x1->paired_raw) {
+                execute_paired_alu(st_x1);
+                finish_paired_alu(r, st_x1);
+            }
         }
 
         /* D stage: scalar issue with X1/X2 forwarding */

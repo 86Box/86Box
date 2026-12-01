@@ -66,6 +66,7 @@ typedef struct rdv_risc {
     rvux_profile profile;
     uint64_t profile_revision;
     bool custom_profile;
+    bool custom_instruction_timing;
     bool board_wrap_local;
     uint64_t resource_ready[RVUX_RESOURCE_COUNT];
     rdv_memory *memory;

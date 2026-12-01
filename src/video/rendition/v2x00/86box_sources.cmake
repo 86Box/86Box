@@ -30,6 +30,7 @@ target_sources(vid PRIVATE
     "${_rdv2x_root}/dynarec/src/core/smc.c"
     "${_rdv2x_root}/dynarec/src/core/cache.c"
     "${_rdv2x_root}/dynarec/src/core/jit.c"
+    "${_rdv2x_root}/dynarec/src/core/pipeline_codegen.c"
     "${_rdv2x_root}/dynarec/src/core/vrd_no_emu.c"
     "${_rdv2x_root}/dynarec/src/backend/x86_64/x64_codegen.c"
     "${_rdv2x_root}/dynarec/src/backend/arm64/a64_codegen.c"

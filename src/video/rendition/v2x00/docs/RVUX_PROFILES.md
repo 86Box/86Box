@@ -11,7 +11,7 @@ setting. Select a preset first, then override any individual value.
 
 ```powershell
 out/rvux-core/rdv2x_trace.exe --list-profiles
-out/rvux-core/rdv2x_trace.exe --profile v1000 --raw program.bin --set issue-width=2 --set opcode.18.occupancy=3 --set opcode.18.resources=2
+out/rvux-core/rdv2x_trace.exe --native --profile v1000 --raw program.bin --set opcode.18.latency=7 --set opcode.18.resources=3 --set opcode.18.occupancy=5
 out/rvux-core/rdv2x_trace.exe --profile v2200 --raw program.bin --fabric --set fabric.i-sets=0 --set fabric.shared-line-bytes=0
 ```
 
@@ -34,17 +34,18 @@ profile. Reset clears in-flight state and preserves the installed profile.
 | Cache and DRAM | Local address wrapping policy, independent I/D set counts and line sizes, shared data-line size, write snooping, DRAM bank/row mapping, refresh, burst timing and clock ratio. Zero sets bypass the corresponding cache. |
 | Clocks | `rdv_board_bus_set_clocks` accepts effective clocks and bus widths from a board provider. PLL register encoding and pixel scanout remain board responsibilities. |
 
-The board dynarec specializes blocks for the installed profile. It uses
-the configured issue width, opcode legality, scalar ALU launch clocks,
-SEED and SORT arithmetic, FIFO limits, and repeated draw writeback.
-Installing a profile invalidates blocks and their native links before
-execution resumes.
+The dynarec uses generated X1 kernels under the shared clock scheduler when a
+profile sets per-opcode launch clocks, result latency, odd-lane latency, or
+resource reservations. The scheduler carries the deadlines across guest clock
+slices and control transfers. Memory, FIFO and pixel-engine effects still run
+at their scheduled stages. Every implemented opcode has an x86-64 and ARM64
+kernel, including instructions with an overridden launch duration in delay slots.
 
-The cycle-by-cycle scheduler handles configurations with additional
-pipeline stage clocks or writeback-only forwarding. Individual instructions
-also return to it when they use explicit result latency, shared resource
-reservations, nested delay slots or custom pixel startup and beat timing.
-The native graphics bridge executes commands through the shared renderer.
+The basic-block backend remains available for profiles without opcode timing
+overrides. Installing a profile invalidates the previous backend's code and
+native links before execution resumes. Use `--native` to print the same
+per-clock trace with generated X1 operations and show the native operation count
+on stderr.
 
 The V1000 preset describes the behaviors observed in RELDIAG5 and in the
 current V1000 implementation. It disables fabric timing in the trace runner

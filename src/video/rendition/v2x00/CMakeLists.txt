@@ -19,6 +19,7 @@ set(RDV2X_SOURCES
     dynarec/src/core/smc.c
     dynarec/src/core/cache.c
     dynarec/src/core/jit.c
+    dynarec/src/core/pipeline_codegen.c
     dynarec/src/core/vrd_no_emu.c
     dynarec/src/backend/x86_64/x64_codegen.c
     dynarec/src/backend/arm64/a64_codegen.c

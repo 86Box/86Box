@@ -8,6 +8,7 @@
 #include "vrd_ir.h"
 #include "vrd_smc.h"
 #include "vrd_types.h"
+#include "rdv2x/risc.h"
 
 #define VRD_CODE_CACHE_BYTES (8u * 1024u * 1024u) /* 8 MiB native code cache */
 #define VRD_BLOCK_POOL_MAX   16384u
@@ -19,6 +20,7 @@
 
 struct vrd_block;
 struct vrd_arm64_emu;
+typedef rdv_result (*vrd_x1_kernel)(rdv_risc *, rdv_latch *);
 
 typedef struct vrd_chain_edge {
     struct vrd_block *src_block;
@@ -108,6 +110,8 @@ typedef struct vrd_jit {
     bool                   enable_self_loops;
     bool                   enable_ir_optimization;
     unsigned               max_block_insns;
+    vrd_x1_kernel          x1[2][RVUX_OP_COUNT]; /* primary and paired scalar */
+    unsigned               x1_count;
 } vrd_jit;
 
 bool       vrd_jit_init(vrd_jit *jit, vrd_arch arch, size_t code_bytes);
@@ -121,6 +125,9 @@ void       vrd_jit_invalidate_range(vrd_jit *jit, vrd_cpu *cpu, uint32_t addr, u
 /* Execute up to cycle_budget cycles using the configured backend (x86-64 or ARM64). */
 vrd_exit_reason vrd_jit_run(vrd_jit *jit, vrd_cpu *cpu, int32_t cycle_budget);
 uint32_t        vrd_jit_enter_timed_block(vrd_cpu *cpu, uint32_t block_id);
+
+size_t vrd_emit_x1_kernel(vrd_arch arch, uint8_t *code, size_t capacity, unsigned op, bool paired);
+rdv_result vrd_jit_execute_x1(void *user, rdv_risc *r, rdv_latch *l, bool paired);
 
 #if defined(__APPLE__) && defined(__aarch64__) && defined(RDV2X_86BOX_HOST) && defined(USE_DYNAREC)
 void vrd_jit_call_apple_arm64(vrd_cpu *cpu, const uint8_t *entry);

@@ -206,7 +206,7 @@ void vrd_jit_destroy(vrd_jit *jit) {
 }
 
 void vrd_jit_flush_all(vrd_jit *jit, vrd_cpu *cpu) {
-    if (!jit->block_count)
+    if (!jit->block_count && !jit->x1_count)
         return;
     free_all_edges(jit);
     if (jit->arm64_emu && jit->code_used > 0u)
@@ -219,6 +219,8 @@ void vrd_jit_flush_all(vrd_jit *jit, vrd_cpu *cpu) {
     vrd_smc_clear_counts(&jit->smc);
     memset(jit->code_pages, 0, VRD_SMC_NUM_PAGES * sizeof(*jit->code_pages));
     jit->block_count = 0u;
+    memset(jit->x1, 0, sizeof(jit->x1));
+    jit->x1_count = 0u;
     jit->stats.cache_flushes++;
     emit_shared_epilogue(jit);
     if (cpu) {
@@ -226,6 +228,50 @@ void vrd_jit_flush_all(vrd_jit *jit, vrd_cpu *cpu) {
         cpu->last_exit_tag = 0u;
         cpu->prefetched_pc = UINT32_MAX;
     }
+}
+
+rdv_result vrd_jit_execute_x1(void *user, rdv_risc *r, rdv_latch *l, bool paired) {
+    vrd_jit *jit = user;
+    const unsigned op = paired ? l->paired_raw >> 24u : l->ir.opcode;
+    vrd_x1_kernel entry = jit->x1[paired][op];
+    if (!entry) {
+        const size_t offset = (jit->code_used + 15u) & ~(size_t)15u;
+        if (offset >= jit->code_cap)
+            return RDV_ERR_CONFIG;
+        uint8_t *const code = jit->code_buf + offset;
+        set_code_writable(true);
+        const size_t size = vrd_emit_x1_kernel(jit->arch, code, jit->code_cap - offset, op, paired);
+        set_code_writable(false);
+        if (!size) {
+            jit->stats.compile_failures++;
+            return RDV_ERR_CONFIG;
+        }
+        publish_code(jit, code, size);
+        entry = (vrd_x1_kernel)(uintptr_t)(jit->code_rx + offset);
+        jit->x1[paired][op] = entry;
+        jit->x1_count++;
+        jit->code_used = offset + size;
+        jit->stats.blocks_compiled++;
+        jit->stats.bytes_emitted += size;
+    } else {
+        jit->stats.cache_hits++;
+    }
+    jit->stats.dispatches++;
+#if defined(__APPLE__) && defined(__aarch64__) && defined(RDV2X_86BOX_HOST) && defined(USE_DYNAREC)
+    const bool restore_host_write = codegen_in_recompile != 0;
+    if (restore_host_write) {
+        inside_vrd_execution = true;
+        set_code_writable(false);
+    }
+    const rdv_result rc = entry(r, l);
+    if (restore_host_write) {
+        inside_vrd_execution = false;
+        set_code_writable(true);
+    }
+    return rc;
+#else
+    return entry(r, l);
+#endif
 }
 
 vrd_block *vrd_jit_lookup(vrd_jit *jit, const vrd_cpu *cpu, uint32_t pc) {

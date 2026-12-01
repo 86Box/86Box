@@ -191,7 +191,7 @@ static void test_native_custom_profile(void) {
         rvux_profile profile = b->device.risc.profile;
         rdv_risc *r = &b->device.risc;
         rdv_board_jit_profile stats;
-        const uint64_t expected_clocks[] = {3u, 5u, 2u};
+        const uint64_t expected_clocks[] = {3u, 10u, 2u};
         wr_be32(vram, 0x1000u, enc_rrr(0x10u, 180u, 0u, 7u));
         wr_be32(vram, 0x1004u, enc_rrr(0x15u, 181u, 0u, 7u));
         wr_be32(vram, 0x1008u, enc_halt());
@@ -225,6 +225,110 @@ static void test_native_custom_profile(void) {
     rdv_board_bus_destroy(b);
     free(b);
     free(vram);
+}
+
+static void test_clocked_kernel_coverage(void) {
+    uint8_t code[256];
+    for (unsigned op = 0u; op < RVUX_OP_COUNT; ++op) {
+        if (!rdv_opcode_info(op)->implemented)
+            continue;
+        const uint32_t word = enc_rrr((uint8_t)op, 180u, 182u, 184u);
+        for (unsigned arch = VRD_ARCH_X86_64; arch <= VRD_ARCH_ARM64; ++arch) {
+            CHECK(vrd_emit_x1_kernel((vrd_arch)arch, code, sizeof(code), op, false));
+            if (rdv_pair_alu_registers(word, 0u))
+                CHECK(vrd_emit_x1_kernel((vrd_arch)arch, code, sizeof(code), op, true));
+        }
+    }
+}
+
+static void test_native_clocked_pipeline(rdv_chip chip) {
+    const unsigned ram_bytes = 65536u;
+    rdv_board_bus *ref = calloc(1u, sizeof(*ref));
+    rdv_board_bus *jit = calloc(1u, sizeof(*jit));
+    uint8_t *vram_ref = calloc(ram_bytes, 1u);
+    uint8_t *vram_jit = calloc(ram_bytes, 1u);
+    CHECK(ref && jit && vram_ref && vram_jit);
+    setup_board_chip(ref, chip, vram_ref, ram_bytes, false);
+    setup_board_chip(jit, chip, vram_jit, ram_bytes, true);
+    if (jit->dynarec) {
+        rvux_profile profile = ref->device.risc.profile;
+        profile.risc.opcode[0x00] = (rvux_operation){ .latency = 7u, .resources = 1u,
+                                                     .occupancy = UINT16_MAX };
+        profile.risc.opcode[0x20] = (rvux_operation){ .latency = 2u, .odd_latency = 14u,
+                                                     .resources = 2u, .occupancy = 3u };
+        profile.risc.opcode[0x10] = (rvux_operation){ .latency = 4u, .resources = 3u,
+                                                     .occupancy = 5u };
+        profile.risc.opcode[0x72] = (rvux_operation){ .latency = 5u, .resources = 4u,
+                                                     .occupancy = 12u };
+        profile.risc.opcode[0x61] = (rvux_operation){ .launch_clocks = 4u, .latency = 5u };
+        profile.risc.opcode[0x68] = (rvux_operation){ .launch_clocks = 2u, .resources = 4u,
+                                                     .occupancy = 4u };
+        profile.risc.opcode[0x7a] = (rvux_operation){ .latency = 5u, .resources = 4u,
+                                                     .occupancy = 4u };
+        profile.risc.opcode[0x4e] = (rvux_operation){ .latency = 4u, .resources = 0x80u,
+                                                     .occupancy = 5u };
+        profile.risc.opcode[0x6d] = (rvux_operation){ .launch_clocks = UINT8_MAX,
+                                                     .latency = UINT16_MAX };
+        profile.risc.delay_slot_rules |= RVUX_SLOT_UNCONDITIONAL;
+        if (chip != RDV_CHIP_V1000) {
+            profile.risc.forwarding = RVUX_FORWARD_WRITEBACK;
+            profile.risc.stage_extra_clocks[RVUX_EXECUTE] = 2u;
+        }
+
+        wr_be32(vram_ref, 0x1000u, enc_rrr(0x00u, 180u, 0u, 9u));
+        wr_be32(vram_ref, 0x1004u, enc_rrr(0x00u, 181u, 180u, 3u));
+        wr_be32(vram_ref, 0x1008u, enc_rrr(0x20u, 184u, 180u, 182u));
+        wr_be32(vram_ref, 0x100cu, enc_rrr(0x10u, 190u, 184u, 181u));
+        wr_be32(vram_ref, 0x1010u, enc_rrr(0x10u, 191u, 185u, 190u));
+        wr_be32(vram_ref, 0x1014u, enc_imm16(0x76u, 192u, 0x2000u));
+        wr_be32(vram_ref, 0x1018u, enc_rrr(0x72u, 194u, 1u, 192u));
+        wr_be32(vram_ref, 0x101cu, enc_br(0x61u, 8, 194u));
+        wr_be32(vram_ref, 0x1020u, enc_j24(0x68u, 2));
+        wr_be32(vram_ref, 0x1040u, enc_rrr(0x7au, 8u, 191u, 192u));
+        wr_be32(vram_ref, 0x1048u, enc_sprii(RDV_PIXEL_SCISSOR_X, 320u));
+        wr_be32(vram_ref, 0x104cu, enc_halt());
+        wr_be32(vram_ref, 0x2004u, 1u);
+        memcpy(vram_jit, vram_ref, ram_bytes);
+
+        rdv_risc *a = &ref->device.risc;
+        rdv_risc *b = &jit->device.risc;
+        rdv_risc_reset_held(a);
+        rdv_risc_reset_held(b);
+        CHECK(rdv_risc_set_profile(a, &profile) == RDV_OK);
+        CHECK(rdv_risc_set_profile(b, &profile) == RDV_OK);
+        a->strict_hazards = b->strict_hazards = false;
+        rdv_risc_host_start(a, 0x1000u);
+        rdv_risc_host_start(b, 0x1000u);
+        for (unsigned i = 0u; !a->halted && i < 40000u; ++i) {
+            const unsigned budget = 1u + i % 13u;
+            CHECK(rdv_board_run_clocks(ref, budget) == RDV_OK);
+            CHECK(rdv_board_run_clocks(jit, budget) == RDV_OK);
+            CHECK(ref->clock == jit->clock && a->cycles == b->cycles);
+            CHECK(ref->risc_tick_status == jit->risc_tick_status && a->halted == b->halted);
+            CHECK(a->issued == b->issued && a->retired == b->retired && a->stalls == b->stalls);
+            CHECK(a->fetch_pc == b->fetch_pc && a->branches == b->branches);
+            CHECK(!memcmp(a->resource_ready, b->resource_ready, sizeof(a->resource_ready)));
+            CHECK(!memcmp(a->gpr, b->gpr, sizeof(a->gpr)));
+            for (unsigned stage = 0u; stage < RDV_PIPELINE_DEPTH; ++stage) {
+                CHECK(a->stage[stage].valid == b->stage[stage].valid);
+                if (a->stage[stage].valid)
+                    CHECK(!memcmp(&a->stage[stage], &b->stage[stage], sizeof(rdv_latch)));
+            }
+        }
+        CHECK(a->halted && b->halted && b->retired == 12u && b->cycles > 2u * UINT16_MAX);
+        CHECK(vram_jit[0x2023u] == 33u && !memcmp(vram_ref, vram_jit, ram_bytes));
+        CHECK(jit->pixel_state.words[RDV_PIXEL_SCISSOR_X] == 320u);
+        rdv_board_jit_profile stats;
+        CHECK(rdv_board_jit_get_profile(jit, &stats));
+        CHECK(stats.native_retired == b->retired && stats.dispatches == b->issued);
+        CHECK(!stats.compile_failures && !stats.interpreter_exits);
+    }
+    rdv_board_bus_destroy(jit);
+    rdv_board_bus_destroy(ref);
+    free(vram_jit);
+    free(vram_ref);
+    free(jit);
+    free(ref);
 }
 
 static void compare_boards(const char *name, const rdv_board_bus *ref, const rdv_board_bus *jit,
@@ -3168,6 +3272,9 @@ int main(void) {
     test_opcode_differential();
     test_special_register_reads_and_links();
     test_native_custom_profile();
+    test_clocked_kernel_coverage();
+    test_native_clocked_pipeline(RDV_CHIP_V1000);
+    test_native_clocked_pipeline(RDV_CHIP_V2200);
     test_fifo_spr_loop();
     test_native_fifo_partial_input();
     test_native_fifo_mixed_peek_pop();

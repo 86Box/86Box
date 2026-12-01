@@ -5,6 +5,8 @@
  */
 #include "rdv2x/device.h"
 #include "rdv2x/timing.h"
+#include "vrd_jit.h"
+#include "../src/risc/pipeline_internal.h"
 #include <errno.h>
 #include <inttypes.h>
 #include <stdio.h>
@@ -72,7 +74,7 @@ static void usage(const char *name){
     fprintf(stderr,
        "Usage: %s --raw BE32.bin [--rom genuine_128k.bin] [--start ADDR] "
        "[--cycles COUNT] [--fetch-wait CLOCKS] [--data-wait CLOCKS]\n"
-       "       [--profile v2200|v1000] [--set NAME=VALUE] [--fabric]\n"
+       "       [--profile v2200|v1000] [--set NAME=VALUE] [--fabric] [--native]\n"
        "       %s --list-profiles\n"
        "Explicit host-start test runner; NO synthetic RISC boot firmware. "
        "Wait states are synthetic test values, NOT hardware measurements.\n",name,name);
@@ -83,6 +85,8 @@ int main(int argc,char **argv){
     rdv_device d;waits wait={0,0};
     rvux_profile profile;
     rdv_fabric fabric;
+    vrd_jit *jit = NULL;
+    bool native = false;
     bool use_fabric = false, fabric_attached = false;
     uint32_t start=0,cycles=100,option;
     uint64_t step;
@@ -93,6 +97,7 @@ int main(int argc,char **argv){
         if(!strcmp(argv[i],"--help")){usage(argv[0]);return 0;}
         if(!strcmp(argv[i],"--list-profiles")){list_profiles();return 0;}
         if(!strcmp(argv[i],"--fabric")){use_fabric=true;continue;}
+        if(!strcmp(argv[i],"--native")){native=true;continue;}
         if(i+1==argc){usage(argv[0]);return 2;}
         if(!strcmp(argv[i],"--raw"))input=argv[++i];
         else if(!strcmp(argv[i],"--rom"))rom_name=argv[++i];
@@ -138,12 +143,32 @@ int main(int argc,char **argv){
     } else {
         rdv_risc_bind_timing(&d.risc,&wait,inject);
     }
+    if (native) {
+#if defined(__aarch64__) || defined(_M_ARM64)
+        const vrd_arch arch = VRD_ARCH_ARM64;
+#elif defined(__x86_64__) || defined(_M_X64)
+        const vrd_arch arch = VRD_ARCH_X86_64;
+#endif
+#if defined(__aarch64__) || defined(_M_ARM64) || defined(__x86_64__) || defined(_M_X64)
+        jit = calloc(1u, sizeof(*jit));
+        if (!jit || !vrd_jit_init(jit, arch, VRD_CODE_CACHE_BYTES)) {
+            fprintf(stderr, "Cannot initialize native RISC code cache\n");
+            free(jit);
+            jit = NULL;
+            goto done;
+        }
+#else
+        fprintf(stderr, "Native RISC tracing requires x86-64 or ARM64\n");
+        goto done;
+#endif
+    }
     rdv_risc_host_start(&d.risc,start);
     puts("cycle,issued,retired,stalls,F,D,X1,X2,W,fetch_pending,fetch_ready,x2_ready,delay_slot_pending,fetch_wait,data_wait,vector_mul_hold,status");
     for(step=0;step<cycles;step++){
         const rdv_risc *r=&d.risc;
         uint32_t pc[RDV_PIPELINE_DEPTH];unsigned k;
-        rc=rdv_risc_tick(&d.risc);
+        rc=jit ? rdv_risc_tick_native(&d.risc, false, vrd_jit_execute_x1, jit)
+               : rdv_risc_tick(&d.risc);
         for(k=0;k<RDV_PIPELINE_DEPTH;k++)
             pc[k]=r->stage[k].valid?r->stage[k].pc:UINT32_MAX;
         printf("%" PRIu64 ",%" PRIu64 ",%" PRIu64 ",%" PRIu64
@@ -169,6 +194,12 @@ int main(int argc,char **argv){
     if(result==1 && !d.risc.faulted)
         fprintf(stderr,"Cycle limit reached without halt\n");
 done:
+    if (jit) {
+        fprintf(stderr, "Native X1 operations: %" PRIu64 " (%u kernels)\n",
+                jit->stats.dispatches, jit->x1_count);
+        vrd_jit_destroy(jit);
+        free(jit);
+    }
     if (fabric_attached)
         rdv_fabric_detach(&fabric);
     free(rom);free(ram);

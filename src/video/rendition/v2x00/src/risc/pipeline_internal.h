@@ -13,4 +13,19 @@
  * status of the last executed tick. */
 unsigned rdv_risc_run_steady(rdv_risc *r, unsigned budget, rdv_result *last_rc);
 rdv_result rdv_risc_tick_single(rdv_risc *r);
+
+/* The clock scheduler owns the latches, timing, forwarding and retirement.
+ * The native backend only supplies the instruction's X1 operation. */
+typedef rdv_result (*rdv_x1_execute)(void *user, rdv_risc *r, rdv_latch *l, bool paired);
+rdv_result rdv_risc_tick_native(rdv_risc *r, bool single_step, rdv_x1_execute execute, void *user);
+
+static inline unsigned rdv_x1_memory_scale(unsigned op) {
+    if (op == 0x73u || op == 0x74u || op == 0x75u || (op >= 0x7cu && op <= 0x7fu))
+        return 8u;
+    if (op == 0x70u || op == 0x78u)
+        return 1u;
+    return op == 0x71u || op == 0x79u ? 2u : 4u;
+}
+
+rdv_result rdv_x1_finish_address(rdv_risc *r, rdv_latch *l);
 #endif

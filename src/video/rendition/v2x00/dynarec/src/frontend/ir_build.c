@@ -705,12 +705,10 @@ static bool insn_needs_fallback(const vrd_lowering_mode *mode, const vrd_insn *i
         const rvux_risc_config *risc = &mode->profile->risc;
         const rvux_operation *timing = &risc->opcode[op];
         const uint32_t hazards = risc->hazard_rules & risc->hazard_overrides;
-        if (timing->disabled || timing->latency || timing->odd_latency || timing->resources)
-            return true;
-        /* Launch waits for ordinary ALU ops stay local to the issue slot.
-         * Control transfers and vector timing can affect younger stages. */
-        if (timing->launch_clocks &&
-            (cls != VRD_IC_ALU || in->info->is_vector || timing->launch_clocks > 32u))
+        /* The board dispatches clocked profiles to native X1 kernels before
+         * entering this basic-block builder. Keep the two contracts distinct. */
+        if (timing->disabled || timing->latency || timing->odd_latency || timing->resources ||
+            timing->launch_clocks)
             return true;
         if ((op == 0x42u || op == 0x53u) && !mode->has_seed)
             return true;
@@ -861,12 +859,7 @@ bool vrd_ir_can_lower(const vrd_lowering_mode *mode, const vrd_insn *in, const v
 /* Rev B §2.4: a load's next issue slot waits one clock when it needs a
  * loaded GPR. Ordinary issue clocks stay in the prefix accounting, so a
  * retry at a FIFO or graphics exit only charges completed issue slots. */
-static unsigned launch_clocks(const rvux_profile *profile, unsigned opcode) {
-    const unsigned configured = profile ? profile->risc.opcode[opcode].launch_clocks : 0u;
-    return configured ? configured : 1u + rdv_vector_multiply(opcode);
-}
-
-static void account_issue(vrd_ir_block *b, const rvux_profile *profile, const vrd_insn *in, unsigned first,
+static void account_issue(vrd_ir_block *b, const vrd_insn *in, unsigned first,
                           unsigned count, unsigned first_op) {
     unsigned clocks = 1u;
     if (b->timed_loads) {
@@ -892,7 +885,7 @@ static void account_issue(vrd_ir_block *b, const rvux_profile *profile, const vr
     }
     /* Vector multiply launches the odd lane on the second clock. Its
      * own operands, including Timer, were read before that extra clock. */
-    b->guest_cycles += clocks - 1u + launch_clocks(profile, in->op);
+    b->guest_cycles += clocks + rdv_vector_multiply(in->op);
     for (unsigned i = 1u; i <= count; ++i)
         b->cycles_at[first + i] = (uint8_t)b->guest_cycles;
 }
@@ -941,8 +934,7 @@ bool vrd_ir_build(const vrd_cpu *cpu, uint32_t start_pc, bool hot_smc_page,
 
         const vrd_insn_class cls = in.info->cls;
         const uint8_t op = in.op;
-        if (insn_needs_fallback(&mode, &in) ||
-            out->guest_cycles + launch_clocks(mode.profile, op) + 2u > UINT8_MAX)
+        if (insn_needs_fallback(&mode, &in))
             break;
         const unsigned first_op = out->op_count;
         const unsigned first = out->guest_insns;
@@ -982,9 +974,6 @@ bool vrd_ir_build(const vrd_cpu *cpu, uint32_t start_pc, bool hot_smc_page,
             }
 
             const uint8_t link_reg = link_register(&in);
-            if (out->guest_cycles + launch_clocks(mode.profile, op) +
-                launch_clocks(mode.profile, delay_in.op) + 2u > UINT8_MAX)
-                break;
             const bool slot_is_gfx = is_graphics_insn(&delay_in);
             const bool slot_is_timed_prefetch = mode.timed_prefetch && delay_in.op == 0x73u;
             uint16_t gfx_link = VRD_REG_NONE;
@@ -1070,7 +1059,7 @@ bool vrd_ir_build(const vrd_cpu *cpu, uint32_t start_pc, bool hot_smc_page,
                 }
             }
 
-            account_issue(out, mode.profile, &in, first, 1u, first_op);
+            account_issue(out, &in, first, 1u, first_op);
             out->issue_reads[0] = out->issue_reads[1] = 0u;
             const unsigned slot_op = out->op_count;
             /* 2. Lower delay slot instruction (pass branch `pc` as restart_pc!) */
@@ -1086,7 +1075,7 @@ bool vrd_ir_build(const vrd_cpu *cpu, uint32_t start_pc, bool hot_smc_page,
                 lower_write(out, link_reg, ltmp, pc, &dummy_end);
             }
 
-            account_issue(out, mode.profile, &delay_in, first + 1u, 1u, slot_op);
+            account_issue(out, &delay_in, first + 1u, 1u, slot_op);
             out->guest_insns  += 2u;
             out->end_pc        = vrd_pc_next(delay_pc);
 
@@ -1104,17 +1093,14 @@ bool vrd_ir_build(const vrd_cpu *cpu, uint32_t start_pc, bool hot_smc_page,
         vrd_insn odd;
         bool pair = false;
         const uint32_t first_regs = rdv_pair_alu_registers(raw, mode.seg);
-        if (max_insns > 1u && first_regs &&
-            (!mode.profile || (mode.profile->risc.issue_width > 1u &&
-                               !mode.profile->risc.opcode[op].launch_clocks))) {
+        if (max_insns > 1u && first_regs && (!mode.profile || mode.profile->risc.issue_width > 1u)) {
             const uint32_t next_pc = vrd_pc_next(pc);
             uint32_t next_word;
             pair = fetch_guest_word(cpu, next_pc, &next_word) &&
                    rdv_independent_alu_pair(raw, next_word, first_regs,
                                             rdv_pair_alu_registers(next_word, mode.seg)) &&
                    vrd_decode(next_pc, next_word, &odd) &&
-                   (!mode.profile || (!insn_needs_fallback(&mode, &odd) &&
-                                      !mode.profile->risc.opcode[odd.op].launch_clocks));
+                   (!mode.profile || !insn_needs_fallback(&mode, &odd));
             if (pair && max_insns - count < 2u)
                 break; /* Recompile the full pair at the next block entry. */
         }
@@ -1129,7 +1115,7 @@ bool vrd_ir_build(const vrd_cpu *cpu, uint32_t start_pc, bool hot_smc_page,
             pc = vrd_pc_next(pc);
             ++count;
         }
-        account_issue(out, mode.profile, &in, first, pair ? 2u : 1u, first_op);
+        account_issue(out, &in, first, pair ? 2u : 1u, first_op);
         out->end_pc = pc;
 
         /* Stores and graphics callbacks can overwrite later instructions in this
