@@ -8903,10 +8903,8 @@ s3_accel_start(int count, int cpu_input, uint32_t mix_dat, uint32_t cpu_data, vo
                         cpu_dat >>= 16;
 
                     if (!s3->accel.sy) {
-                        if (!cpu_input) {
-                            s3->accel.cur_x = s3->accel.cx & 0xfff;
-                            s3->accel.cur_y = s3->accel.cy & 0xfff;
-                        }
+                        s3->accel.cur_x = s3->accel.cx & 0xfff;
+                        s3->accel.cur_y = s3->accel.cy & 0xfff;
                         break;
                     }
 
@@ -9022,10 +9020,8 @@ s3_accel_start(int count, int cpu_input, uint32_t mix_dat, uint32_t cpu_data, vo
                         cpu_dat >>= 16;
 
                     if (!s3->accel.sy) {
-                        if (!cpu_input || s3->accel.b2e8_pix) {
-                            s3->accel.cur_x = s3->accel.cx & 0xfff;
-                            s3->accel.cur_y = s3->accel.cy & 0xfff;
-                        }
+                        s3->accel.cur_x = s3->accel.cx & 0xfff;
+                        s3->accel.cur_y = s3->accel.cy & 0xfff;
                         break;
                     }
 
