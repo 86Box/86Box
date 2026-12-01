@@ -26,7 +26,6 @@
 #define MPU401_QUEUE        32
 #define MPU401_INPUT_QUEUE  1024
 #define MPU401_TIMECONSTANT (60000000.0 / 1000.0)
-#define MPU401_RESETBUSY    27.0f
 
 /*helpers*/
 #define M_GETKEY key[key / 32] & (1 << (key % 32))
@@ -98,7 +97,6 @@ typedef struct mpu_t {
         int      cond_set;
         int      block_ack;
         int      playing;
-        int      reset;
         int      wsd;
         int      wsm;
         int      wsd_start;
@@ -121,7 +119,6 @@ typedef struct mpu_t {
         uint16_t midi_mask;
         uint16_t req_mask;
         uint32_t command_byte;
-        uint32_t cmd_pending;
         uint32_t track;
         uint32_t old_track;
     } state;
@@ -174,7 +171,6 @@ typedef struct mpu_t {
     } chanref[5], inputref[16];
     pc_timer_t mpu401_event_callback;
     pc_timer_t mpu401_eoi_callback;
-    pc_timer_t mpu401_reset_callback;
     void     (*ext_irq_update)(void *priv, int set);
     int      (*ext_irq_pending)(void *priv);
     void      *priv;
