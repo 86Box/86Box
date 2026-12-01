@@ -29,12 +29,16 @@ windowed rectangles and both windowed and full-screen bouncing boxes.
 The hardware Direct3D pass drew the spinning cube with continuous face
 edges in the captured frames. The software pass showed occasional black
 gaps along cube edges.
-The RRedline Typin' Cuber check stalled at startup with the Creative
-runtime DLLs and the inbox display driver.
 
-The same PRISM3D Speedy3D probe completed 60 frames at 640×480 RGB565
-on both cards in the same Pentium II 450 MHz setup. The probe programs the
-appropriate PLL and pixel format for each board.
+Quake II rendered a textured demo scene through the `ref_v1k` beta 5
+RRedline renderer with the matching V1000 reference driver and runtime
+from the Rendition SDK. The inbox driver returned “Cannot get board info”
+from `VL_OpenVerite`. The Creative driver attempted a RISC ROM read at
+`0xfff11000` during startup and reached a memory fault with the supplied ROMs.
+
+A build of the PRISM3D Speedy3D probe with V1000 PCI discovery and
+board-specific display setup completed 60 frames at 640×480 RGB565 on
+both cards in the same Pentium II 450 MHz setup.
 
 | Adapter | Guest seconds | Host wall seconds | Host process CPU seconds |
 | --- | ---: | ---: | ---: |
@@ -42,8 +46,9 @@ appropriate PLL and pixel format for each board.
 | V2200 default execution path | 1.25 | 3.14 | 3.27 |
 
 This is one run per card, timed from launching the demo through its
-60-frame completion message. VQuake 1.08 with V1000 microcode entered
-640×400 native mode and stayed black in the initial check.
+60-frame completion message. A separate VQuake 1.08 run paired with the
+September 1996 Speedy3D SDK microcode entered 640×400 native mode and
+stayed black.
 
 ## Fixture analysis
 
