@@ -57,9 +57,12 @@ int speaker_enable = 0;
 /* The leak of the integrator, per sample at 48 kHz. */
 #define SINC_FADE_48K         0.999
 
-/* Staging's speaker filter: 3rd-order high-pass and low-pass. */
+/* 3rd-order high-pass and low-pass. The high-pass is Staging's; its
+   4300 Hz low-pass took most of the edge off a square-wave beep, so the
+   cutoff sits higher, kept below Nyquist at low output rates. */
 #define FILTER_HP_HZ          120.0
-#define FILTER_LP_HZ          4300.0
+#define FILTER_LP_HZ          8000.0
+#define FILTER_LP_MAX_NYQUIST 0.8
 
 /* Rapid reloads of an undersampled mode 2/3 count, up to 1 ms apart,
    are a noise source, as in Staging. */
@@ -171,6 +174,7 @@ static void
 speaker_set_rate(speaker_t *dev, int rate)
 {
     double sum = 0.0;
+    double lp_hz;
 
     if (rate <= 0)
         rate = SOUND_FREQ;
@@ -198,8 +202,9 @@ speaker_set_rate(speaker_t *dev, int rate)
 
     speaker_set_biquad(&dev->filt[0], 1, 1, FILTER_HP_HZ, (double) rate);
     speaker_set_biquad(&dev->filt[1], 1, 0, FILTER_HP_HZ, (double) rate);
-    speaker_set_biquad(&dev->filt[2], 0, 1, FILTER_LP_HZ, (double) rate);
-    speaker_set_biquad(&dev->filt[3], 0, 0, FILTER_LP_HZ, (double) rate);
+    lp_hz = fmin(FILTER_LP_HZ, FILTER_LP_MAX_NYQUIST * (double) rate / 2.0);
+    speaker_set_biquad(&dev->filt[2], 0, 1, lp_hz, (double) rate);
+    speaker_set_biquad(&dev->filt[3], 0, 0, lp_hz, (double) rate);
 
     memset(dev->ring, 0, sizeof(dev->ring));
     dev->acc = 0.0;
