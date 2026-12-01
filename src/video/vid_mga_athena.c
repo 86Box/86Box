@@ -1633,8 +1633,16 @@ athena_draw_bitblt(athena_t *athena)
             }
             src += x_dir;
 
-            if (x == x_end)
+            if (x == x_end) {
+                /* The destination line ended before AR0: Metro-X re-arms
+                   AR3 for each 16x16 tile copy but leaves the AR0 the
+                   previous copy advanced, so the source end never matches.
+                   Start the next source line like a normal line end. */
+                dw->ar[0] = sext18(dw->ar[0] + dw->ar[5]);
+                dw->ar[3] = sext24(dw->ar[3] + dw->ar[5]);
+                src       = dw->ar[3];
                 break;
+            }
             x += x_dir;
         }
 
