@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-01 14:07+0000\n"
-"Last-Translator: Lili Kurek <lili@lili.lgbt>\n"
+"PO-Revision-Date: 2026-12-01 14:09+0000\n"
+"Last-Translator: ciapa <thepatryczek12@gmail.com>\n"
 "Language-Team: Polish <https://weblate.86box.net/projects/86box/86box/pl/>\n"
 "Language: pl-PL\n"
 "MIME-Version: 1.0\n"
@@ -4696,9 +4696,9 @@ msgstr "Pamięć masowa:"
 msgid "Its drives are hard disks, CD-ROM drives and other removable devices set up on their own pages, on bus SCSI, in the channels named \"USB Mass Storage\". Each drive is one logical unit, in channel order."
 msgstr ""
 "Dyski twarde, napędy CD-ROM i inne urządzenia wymienne są skonfigurowane w "
-"osobnych zakładkach i podłączone do magistrali SCSI w sekcji "
-"\"Pamięć masowa USB\". Każdy napęd stanowi jedną jednostkę logiczną, zgodnie "
-"z kolejnością kanałów."
+"osobnych zakładkach i podłączone do magistrali SCSI w sekcji „Pamięć masowa "
+"USB”. Każdy napęd stanowi jedną jednostkę logiczną, zgodnie z kolejnością "
+"kanałów."
 
 msgid "Hard disks…"
 msgstr "Dyski twarde…"
@@ -4751,91 +4751,93 @@ msgid "Archives"
 msgstr "Pliki archiwum"
 
 msgid "New USB flash drive"
-msgstr ""
+msgstr "Nowa pamięć flash USB"
 
 msgid "&New USB flash drive…"
-msgstr ""
+msgstr "&Nowa pamięć flash USB…"
 
 msgid "unplugged"
-msgstr ""
+msgstr "odłączona"
 
 msgid "&Unplug"
-msgstr ""
+msgstr "&Odłącz"
 
 msgid "&Unplug %1"
-msgstr ""
+msgstr "&Odłącz %1"
 
 msgid "Plug in %1 (%2)"
-msgstr ""
+msgstr "Podłącz %1 (%2)"
 
 msgid "&Move %1 to"
-msgstr ""
+msgstr "&Przenieś %1 do"
 
 msgid "Size:"
-msgstr ""
+msgstr "Rozmiar:"
 
 msgid "Custom size:"
-msgstr ""
+msgstr "Niestandardowy rozmiar:"
 
 msgid "None (blank)"
-msgstr ""
+msgstr "Brak (pusta)"
 
 msgid "FAT16"
-msgstr ""
+msgstr "FAT16"
 
 msgid "FAT32"
-msgstr ""
+msgstr "FAT32"
 
 msgid "Format:"
-msgstr ""
+msgstr "Format:"
 
 msgid "Could not create %1."
-msgstr ""
+msgstr "Nie można utworzyć %1."
 
 msgid "%1 already exists. Replace it?"
-msgstr ""
+msgstr "%1 już istnieje. Czy chcesz go zastąpić?"
 
 msgid "USB port %1 (%2)"
-msgstr ""
+msgstr "Port USB %1 (%2)"
 
 msgid "USB port"
-msgstr ""
+msgstr "Port USB"
 
 msgid "%1 (write-protected)"
-msgstr ""
+msgstr "&1 (chroniony przed zapisem)"
 
 msgid "USB flash drive"
-msgstr ""
+msgstr "Pamięć flash USB"
 
 msgid "%1 is not a disk image."
-msgstr ""
+msgstr "%1 nie jest obrazem dysku."
 
 msgid "Flash drive images"
-msgstr ""
+msgstr "Obrazy pamięci flash USB"
 
 msgid "PCI card"
-msgstr ""
+msgstr "Karta PCI"
 
 msgid "hub"
-msgstr ""
+msgstr "hub"
 
 msgid "board"
-msgstr ""
+msgstr "płyta"
 
 msgid "now in port %1"
-msgstr ""
+msgstr "w porcie %1"
 
 msgid "Accurate"
-msgstr ""
+msgstr "Dokładny"
 
 msgid "Accuracy"
-msgstr ""
+msgstr "Dokładność"
 
 msgid "These settings are only needed by software that depends on very specific hardware behavior. They can greatly reduce performance."
 msgstr ""
+"Te ustawienia są wymagane wyłącznie przez oprogramowanie, które polega na "
+"bardzo specyficznym zachowaniu sprzętu. Mogą one znacznie obniżyć wydajność."
 
 msgid "Track FPU instruction and data pointers"
-msgstr ""
+msgstr "Śledzenie wskaźników instrukcji i danych FPU"
 
 msgid "How the emulated programmable interval timer (PIT) works.\nSome software reads its counters for precise timing.\n\nAuto: Chooses the recommended mode for the selected machine.\nAccurate: Advances the counters on every tick like the real chip, but is slower.\nFast: Only updates the counters on demand, which may break timing-sensitive software."
 msgstr ""
