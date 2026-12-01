@@ -241,7 +241,7 @@ smwave_get_pcm_buffer(int32_t *buffer, uint16_t len, void *priv)
     const double scale_l = smw->gain_pcm_l * smw->gain_master_l;
     const double scale_r = smw->gain_pcm_r * smw->gain_master_r;
 
-    for (uint16_t c = 0; c < len * 2; c += 2) {
+    for (int c = 0; c < len * 2; c += 2) {
         buffer[c]     += (int32_t) ((double) sb->dsp.buffer[c] * scale_l);
         buffer[c + 1] += (int32_t) ((double) sb->dsp.buffer[c + 1] * scale_r);
     }
@@ -266,7 +266,7 @@ smwave_get_opl4_buffer(int32_t *buffer, uint16_t len, void *priv)
     const double scale_l = 2.0 * smw->gain_opl_l * smw->gain_master_l;
     const double scale_r = 2.0 * smw->gain_opl_r * smw->gain_master_r;
 
-    for (uint16_t c = 0; c < len * 2; c += 2) {
+    for (int c = 0; c < len * 2; c += 2) {
         buffer[c]     += (int32_t) ((double) opl_buf[c] * scale_l);
         buffer[c + 1] += (int32_t) ((double) opl_buf[c + 1] * scale_r);
     }

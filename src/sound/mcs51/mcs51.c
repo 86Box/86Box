@@ -622,7 +622,7 @@ transmit_receive(mcs51_t *c, int source)
     const int mode = (BIT(c->scon, SCON_SM0) << 1) | BIT(c->scon, SCON_SM1);
 
     if (source == 1)
-        c->uart.smod_div = (c->uart.smod_div + 1) & !BIT(c->pcon, PCON_SMOD);
+        c->uart.smod_div = BIT(c->pcon, PCON_SMOD) ? 0 : ((c->uart.smod_div + 1) & 1);
 
     switch (mode) {
         case 0:
