@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
 "PO-Revision-Date: 2026-12-01 13:51+0000\n"
-"Last-Translator: ciapa <thepatryczek12@gmail.com>\n"
+"Last-Translator: Lili Kurek <lili@lili.lgbt>\n"
 "Language-Team: Polish <https://weblate.86box.net/projects/86box/86box/pl/>\n"
 "Language: pl-PL\n"
 "MIME-Version: 1.0\n"
@@ -1368,7 +1368,7 @@ msgid "No ROMs found"
 msgstr "Nie znaleziono ROM-ów"
 
 msgid "Unsupported Hardware"
-msgstr "Sprzęt niewspierany"
+msgstr "Niewspierany sprzęt"
 
 msgid "Hardware in this machine profile is not supported by this current build of 86Box."
 msgstr ""
