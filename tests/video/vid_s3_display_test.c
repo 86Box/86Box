@@ -310,14 +310,80 @@ test_hblank_end(int chip)
     }
 }
 
+/* An 8 bpp pixel is ANDed with the DAC mask (3C6h) before the palette lookup: Trio32/64 8.1.1 and Trio64V+
+   8.2.1 (p. 8-2). "Selected bits in a pixel can be masked off from being displayed by programming the DAC Mask
+   register (3C6H)": 86C928 pp. 3-5 and 6-38, Vision864 and Vision964 pp. 11-2 and 14-40, Vision868 and Vision968
+   p. 5-5, Trio32/64 pp. 13-2 and 14-49, Trio64V+ pp. 15-2 and 16-49. A real Trio64V+ shows entry 05h for F5h
+   with a mask of 0Fh (checked with the SENSE bit, 3C2h bit 4). */
+static void
+test_dac_mask(int chip)
+{
+    static const uint8_t masks[] = { 0xff, 0x0f, 0x06, 0xf0, 0x00 };
+    static s3_t          s3;
+    static uint8_t       vram[1 << 20];
+    static uint8_t       changed[257];
+    static uint32_t      pixels[1040];
+    static bitmap_t      bitmap;
+    monitor_t            monitor = { 0 };
+    svga_t              *svga    = &s3.svga;
+
+    memset(&s3, 0, sizeof(s3));
+    for (int i = 0; i < 256; i++) {
+        vram[i]          = i;
+        svga->pallook[i] = 0x010203 * i;
+    }
+    bitmap.line[0]        = pixels;
+    monitor.target_buffer = &bitmap;
+    svga->priv            = &s3;
+    svga->monitor         = &monitor;
+    svga->getclock        = test_clock;
+    svga->vram            = vram;
+    svga->changedvram     = changed;
+    svga->map8            = svga->pallook;
+    svga->plane_mask      = 0x0f;
+    svga->force_old_addr  = 1;
+    svga->fullchange      = 1;
+    svga->bpp             = 8;
+    svga->hdisp_old       = 640;
+    svga->dispend         = 480;
+    svga->seqregs[1]      = 1;
+    svga->crtc[0x13]      = 80;
+    svga->crtc[0x17]      = 0xe3;
+    svga->crtc[0x31]      = 0x09; /* Enhanced mode, as VBE mode 101h */
+    svga->crtc[0x3a]      = 0x15;
+    svga->crtc[0x50]      = 0x40;
+    svga->rowoffset       = svga->crtc[0x13];
+    s3.chip               = chip;
+    s3.vram_mask          = sizeof(vram) - 1;
+
+    if (chip == S3_TRIO64V || chip == S3_TRIO64V2)
+        s3_trio64v_recalctimings(svga);
+    else
+        s3_recalctimings(svga);
+
+    for (size_t i = 0; i < sizeof(masks) / sizeof(masks[0]); i++) {
+        svga->dac_mask = masks[i];
+        svga->memaddr  = 0;
+        memset(pixels, 0xff, sizeof(pixels));
+        svga->render(svga);
+        for (int x = 0; x < 256; x++)
+            assert(pixels[x] == svga->pallook[x & masks[i]]);
+    }
+}
+
 int
 main(void)
 {
+    static const int dac_mask_chips[] = { S3_86C928, S3_86C928PCI, S3_VISION964, S3_VISION968, S3_VISION864, S3_VISION868,
+                                          S3_TRIO32, S3_TRIO64, S3_TRIO64V, S3_TRIO64V2 };
     static const int hblank_chips[] = { S3_86C911, S3_86C924, S3_86C928, S3_86C928PCI, S3_86C801, S3_86C805, S3_86C805I,
                                         S3_VISION964, S3_VISION864, S3_VISION868, S3_TRIO32, S3_TRIO64 };
 
     for (size_t i = 0; i < sizeof(hblank_chips) / sizeof(hblank_chips[0]); i++)
         test_hblank_end(hblank_chips[i]);
+
+    for (size_t i = 0; i < sizeof(dac_mask_chips) / sizeof(dac_mask_chips[0]); i++)
+        test_dac_mask(dac_mask_chips[i]);
 
     for (int chip = S3_86C911; chip <= S3_86C924; chip += 2) {
         for (int accelerated = 0; accelerated <= 1; accelerated++) {
