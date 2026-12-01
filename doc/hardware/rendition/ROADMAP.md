@@ -41,4 +41,4 @@ Set up capture matrices by chip and physical board revision. Re-run deterministi
 Implemented testable cache-byte snapshots, MemCtl field decoder, host PCI
 bus separation and experimental 86Box card adapter. Hardware correctness
 and native graphics/VGA mode transition remain open. See
-`docs/STAGE2B_CACHE_BOARD.md`.
+`doc/hardware/rendition/STAGE2B_CACHE_BOARD.md`.

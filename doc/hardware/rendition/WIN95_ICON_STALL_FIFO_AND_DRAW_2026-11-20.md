@@ -21,7 +21,7 @@ This is an **86Box compatibility policy**; it is not a claim that V2200 silicon 
 - The native `Mode` register at `0x72` rejects direct 16-/32-bit writes while preserving the separately documented `0x70` dword that spans Scratch/Mode/Scratch1.
 - The software Draw engine now accepts `DrawCtl.pair1=14` (vertical `Y,U`) and the documented odd `Q` pair forms with the required preceding `step q` and at least two pairs. These were previously rejected despite being listed in Table 2.9c and section 2.9 of the V2200 specification.
 - Parameterized textured draws can perform `UQ/Q` and `VQ/Q` interpolation with an explicitly selected reciprocal profile. The default remains strict: absent an authentic reciprocal table, it does **not** invent production seed-ROM data. The 86Box V2200 settings now offer `Experimental mathematical perspective correction (not hardware-exact)` (off by default), which enables the existing mathematical reference evaluator.
-- The 86Box periodic engine and first-fault logs report `host_fifo_pending`, cumulative `staged`, and `drained` counters. `scripts/analyze_win95_gpu_stall.py` recognizes the new `FIFO STAGED`, `FIFO WRITE FAILED`, and `ENGINE STATUS` messages and flags persistent unretired queues for inspection.
+- The 86Box periodic engine and first-fault logs report `host_fifo_pending`, cumulative `staged`, and `drained` counters. `scripts/rendition/analyze_win95_gpu_stall.py` recognizes the new `FIFO STAGED`, `FIFO WRITE FAILED`, and `ENGINE STATUS` messages and flags persistent unretired queues for inspection.
 - Updated regression expectations account for the explicitly modeled cbrush/mblt Table 2.11d setup clocks. No graphics latency was deleted just to make the tests pass. Updated reset-state tests respect documented partial known-bit defaults rather than inventing a reset scissor image.
 
 ## Tests executed
@@ -40,7 +40,7 @@ The test suite does **not** run the Windows 95 driver in a booted 86Box guest. N
 
 1. Back up the existing VM/VHD, apply the new source, and build 86Box with the V2200 research card enabled. Do not replace the guest driver while comparing this change.
 2. Enable the existing `RDV2X_TRACE_LEGACY_VGA` trace build switch, reproduce the desktop setup, and collect the 86Box log. Leave the math-perspective option off for the initial A/B comparison.
-3. Run `python src/video/rendition/v2x00/scripts/analyze_win95_gpu_stall.py 86box.log` and inspect the last `RDV2X ENGINE STATUS` and `RDV2X CORE FAULT` entries. If `host_fifo_pending > 0` while `retired` never advances, examine whether the RISC is held, halted, waiting for input or output, or faulted. A fault's opcode and packet state identify the next rendering feature to implement.
+3. Run `python scripts/rendition/analyze_win95_gpu_stall.py 86box.log` and inspect the last `RDV2X ENGINE STATUS` and `RDV2X CORE FAULT` entries. If `host_fifo_pending > 0` while `retired` never advances, examine whether the RISC is held, halted, waiting for input or output, or faulted. A fault's opcode and packet state identify the next rendering feature to implement.
 4. Verify that the icons finish drawing, pointer and keyboard input remain responsive, and a window can be moved/redrawn repeatedly. A mouse cursor that moves over a frozen desktop is not sufficient evidence of graphics-command completion.
 
 ## Remaining unsupported or unverified areas

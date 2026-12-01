@@ -38,7 +38,7 @@ select a text/graphics renderer.
 `tests/test_86box_vga_crtc.c` compiles **the original 86Box vid_vga.c** with
 only external SVGA/platform services stubbed; it verifies color CRTC index and
 data port readback, display address latch, protected registers, and mono
-aliases. `scripts/test_86box_vga_bridge.py` independently verifies callback
+aliases. `scripts/rendition/test_86box_vga_bridge.py` independently verifies callback
 routing in the actual experimental card source. Both run in CTest when the
 checkout is available (the CRTC C test requires Linux and GCC or Clang).
 

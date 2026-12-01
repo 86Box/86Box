@@ -15,7 +15,7 @@
 - `drawctl` is now retained on write through special register `%40`. Read of `%40` remains the separate `npswfifo` alias. No pixel engine is fabricated by doing this.
 - `rdv_risc_host_start` clears prior stopping/fault state for a new explicitly host-started stream.
 - `seed_rom.c` decodes/encodes exact-length external BE32 table files. `rdv_risc_bind_seed_rom_labeled` explicitly distinguishes unvalidated mathematical candidates from fixtures and verified external dumps. Actual authenticity remains the caller's responsibility.
-- `scripts/generate_seed_rom.py` supplies a patent-method reconstruction and an exploratory 8,192-entry `seedsr` candidate; see **SEED_ROM_PATENT.md** before using either.
+- `scripts/rendition/generate_seed_rom.py` supplies a patent-method reconstruction and an exploratory 8,192-entry `seedsr` candidate; see **SEED_ROM_PATENT.md** before using either.
 
 ## Evidence and precise limits
 
@@ -39,7 +39,7 @@ A patent-only generated seed table is useful for exploring the instruction path,
 
 1. Original stage1 and stage1B1 regression suites.
 2. `tests/test_stage1b2.c`: segmented hazards and alias destinations; FIFO vector one-pop/peek; clip/flag/seed availability; seed index; reset/restart; illegal delay-slot branches; provenance checks; binary-format sanity.
-3. `scripts/test_generate_seed_rom.py`: exhaustive 4,096 input and 8,192 index checks, deterministic hashes, correct file sizes.
+3. `scripts/rendition/test_generate_seed_rom.py`: exhaustive 4,096 input and 8,192 index checks, deterministic hashes, correct file sizes.
 4. GCC/Clang warnings-as-errors and address/undefined sanitizers.
 
 All tests are **specification-driven software tests**. Real hardware matching is a future milestone.

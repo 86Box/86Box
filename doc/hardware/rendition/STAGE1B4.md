@@ -108,7 +108,7 @@ The tests use a **software test adapter**, not a physical V2200 oracle.
 cmake -S src/video/rendition/v2x00 -B build/rdv2x -DBUILD_TESTING=ON
 cmake --build build/rdv2x --parallel
 ctest --test-dir build/rdv2x --output-on-failure
-python3 src/video/rendition/v2x00/scripts/verify_evidence.py
+python3 scripts/rendition/verify_evidence.py
 ```
 
 The next high-value stage is a graphics-engine implementation that consumes

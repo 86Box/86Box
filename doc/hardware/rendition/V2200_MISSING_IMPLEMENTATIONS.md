@@ -4,7 +4,7 @@
 
 **Target Tree**: `src/video/rendition/v2x00/`
 
-**Machine-Readable Index**: [V2200_MISSING_IMPLEMENTATIONS.json](file:///c:/Users/Clara/Downloads/Verite-V2200-Win95-Graphics-Fixed-Full-Source/86Box/src/video/rendition/v2x00/docs/V2200_MISSING_IMPLEMENTATIONS.json)
+**Machine-Readable Index**: [V2200_MISSING_IMPLEMENTATIONS.json](V2200_MISSING_IMPLEMENTATIONS.json)
 
 ---
 

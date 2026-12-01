@@ -134,7 +134,7 @@ handoff, and short-fill completion is still too slow.
 
 ## VQuake CPU and resolution sweeps
 
-`scripts/vquake_cpu_sweep.py` runs VQuake 1.08 beta 1 `timedemo demo1` with
+`scripts/rendition/vquake_cpu_sweep.py` runs VQuake 1.08 beta 1 `timedemo demo1` with
 `r_surfacelookup 1` (Vérité texture conversion) and `0` (CPU conversion).
 It checks the selected CPU, native scanout, VQuake's reported resolution and
 lookup setting, and the V2200's system and pixel PLLs and memory-control register.
@@ -150,7 +150,7 @@ must be configured for a supported Vérité V2x00 card. The runner uses a fresh 
 for each case and resets VQuake's saved settings on the copy.
 
 ```bash
-python src/video/rendition/v2x00/scripts/vquake_cpu_sweep.py \
+python scripts/rendition/vquake_cpu_sweep.py \
     --emulator /path/to/86Box.exe --template /path/to/vquake-vm \
     --roms /path/to/roms --sevenzip '/c/Program Files/7-Zip/7z.exe' \
     --cpu p2-450 --resolution all --jobs 4 --output out/vquake-resolution-sweep

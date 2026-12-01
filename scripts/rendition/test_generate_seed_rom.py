@@ -31,7 +31,7 @@ class SeedGeneratorTests(unittest.TestCase):
                 self.assertLessEqual(values[index], values[index - 1])
 
     def test_v2200_generator_matches_every_reachable_seed(self):
-        snapshot = Path(__file__).resolve().parents[1] / "src/risc/seed_rom_v2200.inc"
+        snapshot = Path(__file__).resolve().parents[2] / "src/video/rendition/v2x00" / "src/risc/seed_rom_v2200.inc"
         captured = [int(value, 16) << 16 for value in
                     re.findall(r"\b0x([0-9a-f]{4})u\b", snapshot.read_text(encoding="utf-8"))]
         base, correction, words = v2200_seed_rom()

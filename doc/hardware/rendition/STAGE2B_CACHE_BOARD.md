@@ -105,7 +105,7 @@ From an 86Box root containing this subsystem:
 cmake -S src/video/rendition/v2x00 -B build/rdv2x -DBUILD_TESTING=ON
 cmake --build build/rdv2x --parallel
 ctest --test-dir build/rdv2x --output-on-failure
-python3 src/video/rendition/v2x00/scripts/verify_evidence.py
+python3 scripts/rendition/verify_evidence.py
 ```
 
 Optional full 86Box build, only where all upstream build dependencies exist:

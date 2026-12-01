@@ -50,7 +50,7 @@ control register alignment in both modes.
 | Packed fills, destination formats and chroma key | `404f82b2c`, `9a672f0d8`, and `f064881a3` corrected packed solid fills, textured chroma key and parallel byte enables, RGB332/BGR channel widths, BGR constant-destination logical operations, and a redundant swap of already packed parallel data. Cases and match counts are in the [V1000 probe comparison](V1000_DIAGNOSTIC_COMPARISON.md). |
 | Rendering throughput and visibility | The untimed interpreter previously consumed large batches without charging corresponding graphics clocks. Scalar/parallel draw and triangle setup, per-line and per-pixel timing were corrected. Shared VRAM now accounts for display fetches, burst transfers, scanout priority and fills. SODA and VQuake optimizations retain the same pixel operations. See the [timing validation](VALIDATION.md). |
 | Physical RISC timing and reciprocal seeds | RUN0017 confirmed reciprocal/scale results and several raster, depth and fill results. It exposed excess scalar pairing, missing load-use costs, too-fast strided reads and uncharged uncached fetches. RUN0018 corrected the refill cost and Timer undercount on short warm passes. RUN0020 calibrated overlapping fetch/data stalls, bank/row timing and fill completion at the measured 7.159 MHz clock. See the [capture results](VALIDATION.md#v2200-silicon-capture-run0017). |
-| Video input and VPX 3225D | Genoa V-CAM needs the external decoder's identity, lock and frame controls as well as the V2200 capture registers. Tracks include VBI row placement, parity, crop and decoded field delivery. File filters, looped local media and live source changes are host integration behavior. See the [decoder and capture notes](../src/video_input/README.md). |
+| Video input and VPX 3225D | Genoa V-CAM needs the external decoder's identity, lock and frame controls as well as the V2200 capture registers. Tracks include VBI row placement, parity, crop and decoded field delivery. File filters, looped local media and live source changes are host integration behavior. See the [decoder and capture notes](internals/video_input.md). |
 
 ## Driver, application, and fixture findings
 
@@ -60,7 +60,7 @@ control register alignment in both modes.
 | nCubed/nFinal indexed palette | The reported Win9x `VL_SetSurfacePalette` quirk affects indexed `V_PIXFMT_565I` colors in the driver upload. It is distinct from the emulator's flat triangle and RGB/BGR fixes. A demo using its own asset or conversion path does not establish that the driver quirk occurred. |
 | nCubed quit at different desktop depths | On the S220 test guest, the 16-bit Q-key exit reached the frame-rate dialog. At 32-bit the same exit produced a guest invalid page fault in `VERITE.DLL` at `0137:10004488`. Closing the dialog returned to a readable desktop. The reported corrupt exit screen has different conditions from the fixed in-scene triangle colors. |
 | DOS titles in Win95 on BX6 | Duke 3D and Doom v1.666 were exercised with AWE64 in the test guest. Doom played music and effects and exited after Alt+Tab. The Hercules 0.85.3596 README nevertheless documents a Doom crash on this sequence. The successful Doom test used the BX6 guest's existing display driver, so the outcome does not settle that Hercules-specific warning. |
-| V1000 test fixtures on V2x00 | The V1000 diagnostics expect branch-in-delay-slot behavior, repeated-draw register writeback, wider scissor bounds, packed destination constants, and different fog or YUV arithmetic. The scratch controls that reproduce these cases are evidence about the legacy fixtures. The V2x00 boards retain their own chip rules. See the [generation notes](../../v1000/README.md) and [38-probe audit](V1000_DIAGNOSTIC_RESIDUALS.md). |
+| V1000 test fixtures on V2x00 | The V1000 diagnostics expect branch-in-delay-slot behavior, repeated-draw register writeback, wider scissor bounds, packed destination constants, and different fog or YUV arithmetic. The scratch controls that reproduce these cases are evidence about the legacy fixtures. The V2x00 boards retain their own chip rules. See the [generation notes](v1000.md) and [38-probe audit](V1000_DIAGNOSTIC_RESIDUALS.md). |
 | Physical capture setup | The ASM1083 bridge and non-primary card produced zero BARs, missing PCI register windows, and several stalled or incomplete RISC captures during bring-up. The completed captures are the hardware evidence. The failed transport and reset attempts do not establish V2200 instruction semantics. See the [capture ledger](VALIDATION.md). |
 | Host video input memory growth | A Windows FFmpeg pipe can buffer decoded output while guest capture is paused or idle. This is a host buffering issue in the video input path, separate from the card's VRAM and DMA behavior. |
 
@@ -105,7 +105,7 @@ control register alignment in both modes.
   driver and guest image.
 - **Video input**. FFmpeg supplies decoded fields. Analog demodulation,
   actual VBI payloads, decoder filter taps and pin-level timing remain open.
-  See the [VPX scope](../src/video_input/README.md#vpx-3225d-video-pixel-decoder).
+  See the [VPX scope](internals/video_input.md#vpx-3225d-video-pixel-decoder).
 
 Primary hardware reference is the *V2200 Technical Specification*, 1159-001,
 ECN#0058, Rev. B, January 1998. See the [source ledger](SOURCES.md).

@@ -11,7 +11,7 @@
 1. **Engine timer runaway during VGA POST.** `rdv86_tick` was scheduled every 1 microsecond and called `rdv_board_tick` 25 times unconditionally—even though native `HoldRISC` was asserted and graphics/DMA queues were inactive. This is 1 million timer callbacks and 25 million speculative board ticks per emulated second without meaningful work. New behavior: while idle, one callback per 1 millisecond, zero board ticks; native work resumes the old (unverified) 1 microsecond / 25-tick schedule. This removes avoidable host overhead without changing conventional VGA ports or scanout.
 2. **VGA controller state left implicit.** 86Box's generic `svga_init()` leaves `vga_enabled` false until the hosting adapter sets it. The V2100/V2200 adapter now synchronizes it with PCI/legacy mode decode. It also calls `svga_recalctimings()` after the documented VGA `MiscOut=0x01` reset default is applied. **It does not fabricate CRTC registers or force text mode**; the x86 option ROM still has to initialize VGA display registers.
 3. **Oversized legacy VGA option-ROM decode.** The previous adapter always mapped 128 KiB at `C0000h` for any x86 VGA ROM. The bridge now uses the conventional `55 AA`, length-in-512-byte-blocks header for a naturally aligned, power-of-two legacy mapping, retaining the original maximum when the image header is invalid or nonstandard. A 32 KiB x86 ROM now occupies only `C0000h..C7FFFh` in legacy decode; the separate PCI ROM BAR aperture remains 128 KiB. This is a host-emulation mapping correction, **not** the hardware RISC EPROM.
-4. **No useful 0 Hz diagnostics.** The opt-in `RDV2X_TRACE_LEGACY_VGA=ON` build emits one summary per emulated second with mode, PCI command, `MiscOut`, memory enable, CRTC17, palette state, blank renderer, renderer override, scanout timer, and counts of BIOS port writes and legacy VRAM writes. It logs PCI command / ROM BAR changes and the actual x86 option-ROM header. The included `scripts/diagnose_vga_log.py` summarizes these logs.
+4. **No useful 0 Hz diagnostics.** The opt-in `RDV2X_TRACE_LEGACY_VGA=ON` build emits one summary per emulated second with mode, PCI command, `MiscOut`, memory enable, CRTC17, palette state, blank renderer, renderer override, scanout timer, and counts of BIOS port writes and legacy VRAM writes. It logs PCI command / ROM BAR changes and the actual x86 option-ROM header. The included `scripts/rendition/diagnose_vga_log.py` summarizes these logs.
 
 ## Software tests performed
 
@@ -36,7 +36,7 @@ Use a genuine **x86 VGA option ROM** for the selected experimental V2100/V2200 c
 Once the Hz falls to zero, inspect the `RDV2X VGA STATUS:` records in the 86Box log and run:
 
 ```sh
-python src/video/rendition/v2x00/scripts/diagnose_vga_log.py 86Box.log
+python scripts/rendition/diagnose_vga_log.py 86Box.log
 ```
 
 - `port_writes=0`: no observed VGA BIOS I/O programming; confirm option ROM execution and legacy I/O decode.

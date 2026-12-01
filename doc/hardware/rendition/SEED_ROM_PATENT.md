@@ -40,8 +40,8 @@ requires only integer arithmetic, with no fitted entries or copied constants
 from the capture.
 
 ```sh
-python3 scripts/generate_seed_rom.py --v2200 --output-dir ./seed-v2200
-python3 scripts/generate_seed_rom.py --v2200 --output-dir ./seed-v2200 --capture /path/to/RUN0017/SEED.CSV
+python3 scripts/rendition/generate_seed_rom.py --v2200 --output-dir ./seed-v2200
+python3 scripts/rendition/generate_seed_rom.py --v2200 --output-dir ./seed-v2200 --capture /path/to/RUN0017/SEED.CSV
 ```
 
 This writes two lookup tables (`v2200_estimate256_be16.bin` and
@@ -107,8 +107,8 @@ reachable indices and preserve the revision and capture metadata.
 ## Usage
 
 ```sh
-python3 scripts/generate_seed_rom.py --output-dir /tmp/rdv-seed-study
-python3 scripts/test_generate_seed_rom.py -v
+python3 scripts/rendition/generate_seed_rom.py --output-dir /tmp/rdv-seed-study
+python3 scripts/rendition/test_generate_seed_rom.py -v
 ```
 
 The generated raw BE32 image is not a real ROM; opt-in to it only for research, never for hardware accuracy claims.
@@ -116,7 +116,7 @@ The generated raw BE32 image is not a real ROM; opt-in to it only for research, 
 ### Compare with a future physical capture
 
 ```
-python3 scripts/compare_seed_roms.py hardware_capture_8192_be32.bin seed_study/seedsr_candidate_8192_be32.bin --json comparison.json
+python3 scripts/rendition/compare_seed_roms.py hardware_capture_8192_be32.bin seed_study/seedsr_candidate_8192_be32.bin --json comparison.json
 ```
 
 The comparison reports exact word mismatches and hashes. **A matching file alone cannot prove a dump came from physical hardware; capture provenance must be retained separately.**

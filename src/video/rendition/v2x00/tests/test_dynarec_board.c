@@ -24,7 +24,7 @@
 #include "backend/x86_64/x64_emit.h"
 #include "vrd_smc.h"
 #include "../src/board/vrd_board_jit.h"
-#include "../tools/rdv2x_uc_elf.h"
+#include "rdv2x_uc_elf.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

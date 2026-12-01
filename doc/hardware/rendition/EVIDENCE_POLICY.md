@@ -1,6 +1,6 @@
 # Evidence confidence and implementation fidelity policy
 
-**Every hardware assertion must have an `RDV-EVID-nnn` claim.** The project's `evidence/claims.csv` is canonical. The generated C runtime ledger is `src/evidence/claims.c`. `scripts/verify_evidence.py` refuses to pass if the referenced claim is missing or if a C/H file has no evidence tag.
+**Every hardware assertion must have an `RDV-EVID-nnn` claim.** The project's `evidence/claims.csv` is canonical. The generated C runtime ledger is `src/evidence/claims.c`. `scripts/rendition/verify_evidence.py` refuses to pass if the referenced claim is missing or if a C/H file has no evidence tag.
 
 ## Evidence confidence (E)
 

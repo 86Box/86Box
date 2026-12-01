@@ -4,7 +4,7 @@ RDV-EVID-000: mechanical source labeling, not silicon validation.
 """
 import csv,re,sys
 from pathlib import Path
-ROOT=Path(__file__).resolve().parents[1]
+ROOT=Path(__file__).resolve().parents[2] / "src/video/rendition/v2x00"
 with (ROOT/'evidence/claims.csv').open(newline='') as f: rows=list(csv.DictReader(f))
 ids={r['id'] for r in rows}
 errors=[]

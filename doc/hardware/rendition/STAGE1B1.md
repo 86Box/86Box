@@ -47,7 +47,7 @@ This brings **execution-path coverage to 124 / 164 named opcodes**. The other 40
 cmake -S src/video/rendition/v2x00 -B build/rdv2x -DBUILD_TESTING=ON
 cmake --build build/rdv2x --parallel
 ctest --test-dir build/rdv2x --output-on-failure
-python3 src/video/rendition/v2x00/scripts/verify_evidence.py
+python3 scripts/rendition/verify_evidence.py
 ```
 
 The suite is specification-driven and intentionally synthetic: it checks software logic, **not** hardware equivalence.

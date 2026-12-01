@@ -6,7 +6,7 @@
 #include "rdv2x/device.h"
 #include "rdv2x/timing.h"
 #include "vrd_jit.h"
-#include "../src/risc/pipeline_internal.h"
+#include "pipeline_internal.h"
 #include <errno.h>
 #include <inttypes.h>
 #include <stdio.h>

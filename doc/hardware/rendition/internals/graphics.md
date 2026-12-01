@@ -9,6 +9,6 @@ The RISC instruction modules capture commands and perform architectural register
 - `software_draw.c`: step shadows, parameter mapping, pixel arithmetic/conversion, nearest affine texture and DDA triangle rendering.
 - `software_internal.h`: private backend interface.
 
-The authoritative current support and rejection matrix is [RENDERER_CAPABILITIES.md](../../docs/RENDERER_CAPABILITIES.md). [GRAPHICS_INTERFACE.md](../../docs/GRAPHICS_INTERFACE.md) describes the API. Stage 1B-4 documents are historical interface milestones and do not describe today's renderer coverage.
+The authoritative current support and rejection matrix is [RENDERER_CAPABILITIES.md](../RENDERER_CAPABILITIES.md). [GRAPHICS_INTERFACE.md](../GRAPHICS_INTERFACE.md) describes the API. Stage 1B-4 documents are historical interface milestones and do not describe today's renderer coverage.
 
 `RDV-EVID-085` includes explicitly reconstructed normalized-product rounding; `RDV-EVID-086` covers the documented triangle edge-register path. No synthetic seed ROM is presented as authentic, and no proprietary CSIM production code was copied.

@@ -63,8 +63,8 @@
       "files": [
         "src/video/rendition/v2x00/src/risc/seed_rom.c",
         "src/video/rendition/v2x00/src/graphics/software_perspective.c",
-        "src/video/rendition/v2x00/scripts/generate_seed_rom.py",
-        "src/video/rendition/v2x00/scripts/test_generate_seed_rom.py"
+        "scripts/rendition/generate_seed_rom.py",
+        "scripts/rendition/test_generate_seed_rom.py"
       ],
       "details": "seed_rom.c previously computed (1ULL << 63) / highest_input, producing negative 32-bit values [0x80000000, 0xFFFE0000] (2x too large) so PolylineSolid's signed mulsr* slope calculation produced garbage off-screen slopes on every non-horizontal segment.",
       "resolution": "Changed numerator to (1ULL << 62) producing positive signed Q31 reciprocals in [0x40000000, 0x7FFFFFFF] with 15 significant mantissa bits below the sign bit, and updated RDV_SEED_Q31_SCALE_OFFSET from 7 to 6 in software_perspective.c."

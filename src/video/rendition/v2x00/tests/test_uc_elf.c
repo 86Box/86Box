@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
  * RDV-EVID-081: strict ELF loader checks with an isolated synthetic fixture.
  */
-#include "../tools/rdv2x_uc_elf.h"
+#include "rdv2x_uc_elf.h"
 #include <assert.h>
 #include <stdint.h>
 #include <stdio.h>

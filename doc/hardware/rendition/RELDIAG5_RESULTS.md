@@ -163,7 +163,7 @@ index 92. Returning `0x7fea0000` for zero in the scratch build gives
 2,790/2,790 in both execution modes. This confirms the entries used by this
 probe. Validate the full lookup and zero-input scale/index behavior against
 V1000 hardware, then test both seed instructions and Q latching.
-[Seed implementation][seed] · [Archived seed trace discussion](../v2x00/docs/V1000_DIAGNOSTIC_COMPARISON.md#cacodemon345-v1000-branch)
+[Seed implementation][seed] · [Archived seed trace discussion](V1000_DIAGNOSTIC_COMPARISON.md#cacodemon345-v1000-branch)
 
 ## Remaining renderer work
 
@@ -175,7 +175,7 @@ V1000 hardware, then test both seed instructions and Q latching.
 | `PET114A/C/F`, `PLANET2` | Rounded Q8 modulation helps, with `PLANET2` reaching 14,813/17,675. `PET114A/C/F` reach 1,593/1,943, 198/222 and 212/228 in the combined replay. Isolate modulation, decal alpha endpoints and output quantization with single-pixel vectors. |
 | `PETEST14`, `PETEST16`, `PETEST25`, `PTRI1/2/3/4/6`, `PTST18A` | The all-format filter control fixes two probes and improves the triangle group. Record integer taps and UV fractions at the remaining triangle differences, then test perspective Q timing, overflow and wrapping using `PTST18A`. The Q8 modulation control closes only one of `PETEST14`'s two mismatches. |
 
-The [earlier comparison](../v2x00/docs/V1000_DIAGNOSTIC_COMPARISON.md)
+The [earlier comparison](V1000_DIAGNOSTIC_COMPARISON.md)
 covers V2200-specific controls and provides a second implementation for
 isolating shared behavior. This run used the RELDIAG5 V1000 mask-step X/Y
 references and the V1000 guest configuration.

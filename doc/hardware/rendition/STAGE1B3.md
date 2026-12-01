@@ -57,13 +57,13 @@ belong to Stage 5 and must be hardware-calibrated.
 
 `tests/test_stage1b3.c` exercises latency injection, retirement count,
 interlocks, FIFO backpressure, 0..7 wait-cycle branch matrices,
-slot illegality, and uncalibrated scheduling counters. Run:
+slot illegality, and uncalibrated scheduling counters. Run from the 86Box source root.
 
 ```sh
-cmake -S . -B build -DBUILD_TESTING=ON
-cmake --build build --parallel
-ctest --test-dir build --output-on-failure
-python3 scripts/verify_evidence.py
+cmake -S src/video/rendition/v2x00 -B build/rdv2x -DBUILD_TESTING=ON
+cmake --build build/rdv2x --parallel
+ctest --test-dir build/rdv2x --output-on-failure
+python3 scripts/rendition/verify_evidence.py
 ```
 
 ## Single-clock trace inspector

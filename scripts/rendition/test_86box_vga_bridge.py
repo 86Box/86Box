@@ -6,7 +6,7 @@ Tests only source integration invariants, not VGA timing or silicon fidelity.
 from pathlib import Path
 import re
 
-root = Path(__file__).resolve().parents[1]
+root = Path(__file__).resolve().parents[2] / "src/video/rendition/v2x00"
 src = (root / 'src/board/86box_bridge.c').read_text()
 upstream = (root / '../../vid_vga.c').resolve()
 svga = (root / '../../vid_svga.c').resolve()
