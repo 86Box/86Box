@@ -30,6 +30,7 @@
 #include <86box/plat_unused.h>
 #include <86box/gdbstub.h>
 #include <86box/debugger.h>
+#include <86box/automation.h>
 #ifndef OPS_286_386
 #    define OPS_286_386
 #endif
@@ -462,6 +463,8 @@ exec386_2386(int32_t cycs)
             if (gdbstub_instruction())
                 return;
 #endif
+            if (automation_int10_pending)
+                automation_int10_check();
             if (DEBUGGER_INSTRUCTION())
                 return;
         }
