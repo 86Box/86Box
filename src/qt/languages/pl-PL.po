@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-01 14:08+0000\n"
+"PO-Revision-Date: 2026-12-01 14:09+0000\n"
 "Last-Translator: ciapa <thepatryczek12@gmail.com>\n"
 "Language-Team: Polish <https://weblate.86box.net/projects/86box/86box/pl/>\n"
 "Language: pl-PL\n"
@@ -4837,7 +4837,7 @@ msgstr ""
 "bardzo specyficznym zachowaniu sprzętu. Mogą one znacznie obniżyć wydajność."
 
 msgid "Track FPU instruction and data pointers"
-msgstr ""
+msgstr "Śledzenie wskaźników instrukcji i danych FPU"
 
 msgid "How the emulated programmable interval timer (PIT) works.\nSome software reads its counters for precise timing.\n\nAuto: Chooses the recommended mode for the selected machine.\nAccurate: Advances the counters on every tick like the real chip, but is slower.\nFast: Only updates the counters on demand, which may break timing-sensitive software."
 msgstr ""
