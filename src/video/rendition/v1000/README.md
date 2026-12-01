@@ -13,11 +13,21 @@ V1000 profile and software pixel engine synchronously at the board's
 The RISC starts held, and the guest can load and start microcode through
 the native debug ports. A Creative CGL RISC boot ROM is still unavailable.
 
-The original 4 MiB `RELDIAG5` guest run at Pentium II 450 MHz reached the
-Mode X visual check. `TRALU` accepted 151 words and returned all 2,790
-reference words. The guest log reports zero comparison errors and successful
-DMA tests. The final visual output still needs to be checked against hardware.
-Direct replay also matches all 321,900 reference words across the 114 fixtures.
+The original 4 MiB `RELDIAG5` guest suite completes at Pentium II 450 MHz
+after advancing the visual prompts. Native CRTC counters reach zero on the
+last line or character clock of each phase. The earlier capture of a solid
+pink frame came from the suite waiting for that zero before the VGA tests.
+
+The fresh guest log `LOG/EMU` records all 2,790 `TRALU` words matching,
+successful DMA tests and 66 comparison errors across `perdstat` (25),
+the CRTC register tests (18), `vgareg1` (19) and `t0702` (4). The
+archive's `LOG/1` is a hardware reference. Direct replay matches all
+321,900 reference words across the 114 fixtures.
+
+The Doom-named Mode X fixture `VGA/DOOM.VGA` contains a 320×200
+diagnostic color chart. An isolated VGA replay matches all 64,000
+framebuffer bytes. The full suite's 640×400 capture also matches the
+decoded chart pixel for pixel.
 
 The adapter schedules DMA with the shared board fabric. V1000 EDO and
 cache timing remain uncalibrated. The V1000 profile uses the interpreter

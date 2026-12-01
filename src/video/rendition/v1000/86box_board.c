@@ -339,8 +339,11 @@ verite_crtc_status(verite_t *v)
             clocks -= back;
     }
 
-    /* Phase and clocks remaining in each direction. */
-    unsigned lines_left = end > line ? end - line : 0;
+    /* RELDIAG5's native counters read zero on the last line or character
+       clock of a phase. Convert after separating the horizontal phases. */
+    unsigned lines_left = end > line ? end - line - native : 0;
+    if (native && clocks)
+        --clocks;
     return ((uint32_t) phase << 22) | (MIN(lines_left, 0x7ffU) << 11)
            | (horizontal << 9) | MIN(clocks, 0xffU);
 }
