@@ -26,6 +26,11 @@ and scalar renderer.
 On Windows 95 OSR2, the inbox driver (4.03.00.2030) reaches a 640×480,
 16-bit desktop with 4 MiB of VRAM. DirectX 6.1 DxDiag displayed the
 windowed rectangles and both windowed and full-screen bouncing boxes.
+The hardware Direct3D pass drew the spinning cube with continuous face
+edges in the captured frames. The software pass showed occasional black
+gaps along cube edges.
+The RRedline Typin' Cuber check stalled at startup with the Creative
+runtime DLLs and the inbox display driver.
 
 The same PRISM3D Speedy3D probe completed 60 frames at 640×480 RGB565
 on both cards in the same Pentium II 450 MHz setup. The probe programs the
