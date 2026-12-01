@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-11-20 09:11+0000\n"
-"Last-Translator: Lili Kurek <lili@lili.lgbt>\n"
+"PO-Revision-Date: 2026-12-01 13:51+0000\n"
+"Last-Translator: ciapa <thepatryczek12@gmail.com>\n"
 "Language-Team: Polish <https://weblate.86box.net/projects/86box/86box/pl/>\n"
 "Language: pl-PL\n"
 "MIME-Version: 1.0\n"
@@ -50,7 +50,7 @@ msgid "&Hide status bar"
 msgstr "&Ukryj pasek statusu"
 
 msgid "Show US&B activity"
-msgstr ""
+msgstr "Pokaż aktywność US&B"
 
 msgid "Hide &toolbar"
 msgstr "Ukryj &pasek narzędzi"
@@ -86,7 +86,7 @@ msgid "Force &4:3 display ratio"
 msgstr "Wymuś proporcje wyświetlania &4:3"
 
 msgid "Force &machine display ratio"
-msgstr ""
+msgstr "Wymuś proporcje wyświetlania &maszyny"
 
 msgid "Force &%1:%2 display ratio"
 msgstr "Wymuś proporcje wyświetlania &%1:%2"
@@ -206,7 +206,7 @@ msgid "Change contrast for monochrome display"
 msgstr "Zmień kontrast dla ekranu monochromatycznego"
 
 msgid "Disable pixel and line doubling"
-msgstr ""
+msgstr "Wyłącz podwajanie pikseli i linii"
 
 msgid "&Media"
 msgstr "N&ośnik"
@@ -278,7 +278,7 @@ msgid "&MT-32 Reset"
 msgstr "&Zresetuj MT-32"
 
 msgid "All &notes off"
-msgstr ""
+msgstr "Wszystkie &notatki wyłączone"
 
 msgid "Show MIDI &LCD"
 msgstr "Pokaż MIDI &LCD"
@@ -359,10 +359,10 @@ msgid "New Image"
 msgstr "Nowy obraz"
 
 msgid "Removable disk type:"
-msgstr ""
+msgstr "Typ dysku wymiennego:"
 
 msgid "MO type:"
-msgstr ""
+msgstr "Typ MO:"
 
 msgid "Settings"
 msgstr "Ustawienia"
@@ -459,15 +459,20 @@ msgstr "Koprocesor FPU:"
 
 msgid "Memory-mapped floating-point coprocessor at C0000000h. Compatible programs can use it alongside or in place of a 387."
 msgstr ""
+"Koprocesor zmiennoprzecinkowy z mapowaniem pamięci w C0000000h. Kompatybilne "
+"programy mogą z niego korzystać równolegle z procesorem 387 lub zamiast "
+"niego."
 
 msgid "Weitek WTL 3167 coprocessor"
-msgstr ""
+msgstr "Koprocesor Weitek WTL 3167"
 
 msgid "Memory-mapped floating-point coprocessor at C0000000h for compatible 486 software."
 msgstr ""
+"Koprocesor zmiennoprzecinkowy z mapowaniem pamięci w C0000000h dla "
+"oprogramowania zgodnego z procesorem 486."
 
 msgid "Weitek WTL 4167 coprocessor"
-msgstr ""
+msgstr "Koprocesor Weitek WTL 4167"
 
 msgid "Internal"
 msgstr "Zintegrowany"
@@ -527,10 +532,10 @@ msgid "Dynamic recompiler"
 msgstr "Dynamiczny rekompilator"
 
 msgid "Dynamic recompiler is active"
-msgstr ""
+msgstr "Dynamiczny rekompilator jest aktywny"
 
 msgid "Dynamic recompiler is inactive"
-msgstr ""
+msgstr "Dynamiczny rekompilator jest nieaktywny"
 
 msgid "Debug registers on 486 and later processors"
 msgstr "Rejestry debugowania w 486 i nowszych procesorach"
@@ -754,28 +759,30 @@ msgid "Channel:"
 msgstr "Kanał:"
 
 msgid "%1 (Onboard)"
-msgstr ""
+msgstr "%1 (Wbudowany)"
 
 msgid "(none)"
-msgstr ""
+msgstr "(żaden)"
 
 msgid "Onboard"
-msgstr ""
+msgstr "Wbudowany"
 
 msgid "%1: no free channels"
-msgstr ""
+msgstr "%1: brak wolnych gniazd"
 
 msgid "%1: channels %2 in use"
-msgstr ""
+msgstr "%1: gniazda %2 są w użyciu"
 
 msgid "IDE Conflict"
-msgstr ""
+msgstr "Konflikt IDE"
 
 msgid "These IDE controllers need channels that another device already has, and will not work:"
 msgstr ""
+"Te kontrolery IDE wymagają kanałów, które są już zajęte przez inne "
+"urządzenie i nie będą działać:"
 
 msgid "Do you want to save the configuration anyway?"
-msgstr ""
+msgstr "Czy mimo to chcesz zapisać konfigurację?"
 
 msgid "ID:"
 msgstr "ID:"
@@ -856,7 +863,7 @@ msgid "MO drives"
 msgstr "Napędy MO"
 
 msgid "MD DATA drives"
-msgstr ""
+msgstr "Napędy MD DATA"
 
 msgid "MO:"
 msgstr "MO:"
@@ -899,24 +906,26 @@ msgstr "Generyczna płyta ROM ISA"
 
 msgid "No devices found. Make sure VT-d or IOMMU is enabled on your system."
 msgstr ""
+"Nie znaleziono żadnych urządzeń. Upewnij się, że w systemie włączono obsługę "
+"VT-d lub IOMMU."
 
 msgid "Custom ROM:"
-msgstr ""
+msgstr "Niestandardowy ROM:"
 
 msgid "Group"
-msgstr ""
+msgstr "Grupa"
 
 msgid "Location"
-msgstr ""
+msgstr "Lokalizacja"
 
 msgid "Name"
-msgstr ""
+msgstr "Nazwa"
 
 msgid "ROM images"
-msgstr ""
+msgstr "Pliki ROM"
 
 msgid "Unknown device"
-msgstr ""
+msgstr "Nieznane urządzenie"
 
 msgid "Generic Dual ISA ROM Board"
 msgstr "Generyczna podwójna płyta ROM ISA"
@@ -1018,7 +1027,7 @@ msgid "Sound"
 msgstr "Dźwięk"
 
 msgid "%1 (not detected)"
-msgstr ""
+msgstr "%1 (nie wykryto)"
 
 msgid "%1 Hz (host will resample)"
 msgstr ""
@@ -1027,7 +1036,7 @@ msgid "Network"
 msgstr "Sieć"
 
 msgid "Receive IPv4 and ARP as 802.3 LLC/SNAP"
-msgstr ""
+msgstr "Odbieraj pakiety IPv4 i ARP jako 802.3 LLC/SNAP"
 
 msgid "Ports (COM & LPT)"
 msgstr "Porty (COM & LPT)"
@@ -1099,52 +1108,57 @@ msgid "Other peripherals"
 msgstr "Inne urządzenia peryferyjne"
 
 msgid "empty"
-msgstr ""
+msgstr "pusty"
 
 msgid "CompactFlash: %1 (write-protected)"
-msgstr ""
+msgstr "CompactFlash: %1 (Chroniony przed zapisem)"
 
 msgid "CompactFlash: %1"
-msgstr ""
+msgstr "CompactFlash: %1"
 
 msgid "Empty (take the card out)"
-msgstr ""
+msgstr "Pusty (wyjmij kartę)"
 
 msgid "CompactFlash"
-msgstr ""
+msgstr "CompactFlash"
 
 msgid "&New CompactFlash card…"
-msgstr ""
+msgstr "&Nowa karta CompactFlash…"
 
 msgid "New CompactFlash card"
-msgstr ""
+msgstr "Nowa karta CompactFlash"
 
 msgid "Insert CompactFlash card"
-msgstr ""
+msgstr "Włóż kartę CompactFlash"
 
 msgid "&Remove CompactFlash card"
-msgstr ""
+msgstr "&Wysuń kartę CompactFlash"
 
 msgid "Could not use %1 as a CompactFlash image."
-msgstr ""
+msgstr "Nie udało się użyć pliku %1 jako obrazu karty CompactFlash."
 
 msgid "PCMCIA"
-msgstr ""
+msgstr "PCMCIA"
 
 msgid "PC Card controller (Cirrus Logic CL-PD6722, ISA, ports 3E0h-3E1h)"
 msgstr ""
+"Kontroler magistrali PC Card (Cirrus Logic CL-PD6722, ISA, porty 3E0h-3E1h)"
 
 msgid "An Intel 82365SL-compatible PC Card (PCMCIA) controller with two sockets, as found in laptops and on PC Card adapter cards.\nDOS card and socket services, Windows 95/98 and Linux (i82365) find it."
 msgstr ""
+"Kontroler PC Card (PCMCIA) zgodny ze standardem Intel 82365SL z dwoma "
+"gniazdami, stosowany w laptopach oraz w kartach rozszerzeń.\n"
+"Obsługuje karty i gniazda w DOS-ie; wykrywany przez Windowsa 95/98 oraz "
+"Linuxa (i82365)."
 
 msgid "Network:"
-msgstr ""
+msgstr "Sieć:"
 
 msgid "Socket %1"
-msgstr ""
+msgstr "Gniazdo %1"
 
 msgid "Socket %1: %2"
-msgstr ""
+msgstr "Gniazdo %1: %2"
 
 msgid "Other devices"
 msgstr "Inne urządzenia"
@@ -1315,13 +1329,13 @@ msgid "MO images"
 msgstr "Obrazy MO"
 
 msgid "MD DATA images"
-msgstr ""
+msgstr "Obrazy MD DATA"
 
 msgid "&MD DATA %1 (%2): %3"
-msgstr ""
+msgstr "&MD DATA %1 (%2): %3"
 
 msgid "MD DATA %1 (%2): %3"
-msgstr ""
+msgstr "MD DATA %1 (%2): %3"
 
 msgid "Welcome to 86Box!"
 msgstr "Witamy w 86Boxie!"
@@ -1330,7 +1344,7 @@ msgid "Internal device"
 msgstr "Urządzenie wewnętrzne"
 
 msgid "External"
-msgstr ""
+msgstr "Zewnętrzny"
 
 msgid "&File"
 msgstr "&Plik"
@@ -1354,7 +1368,7 @@ msgid "No ROMs found"
 msgstr "Nie znaleziono ROM-ów"
 
 msgid "Unsupported Hardware"
-msgstr ""
+msgstr "Sprzęt niewspierany"
 
 msgid "Hardware in this machine profile is not supported by this current build of 86Box."
 msgstr ""
