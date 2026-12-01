@@ -91,12 +91,24 @@ bool rdv_pixel_batch_prepare(const rdv_software_graphics *e, rdv_pixel_batch *ba
         (textured && (texture.end > m->local_bytes || ranges_overlap(dst, texture))))
         return false;
 
+    bool skip_observer = false;
+    if (m->write_observer && m->observer_min_addr) {
+        const uint32_t lo = *m->observer_min_addr;
+        const uint32_t hi = *m->observer_max_addr;
+        const pixel_range obs = {lo, hi};
+        skip_observer = !(lo < hi && ranges_overlap(dst, obs));
+    }
     if (e->zmode || e->zwrite) {
         const pixel_range z = target_range(e->pixel[16], e->z_stride, (uint32_t)x0, (uint32_t)x1,
                                            (uint32_t)y0, (uint32_t)y1, 2u);
         if (width_pixels * 2u > e->z_stride || z.end > m->local_bytes || ranges_overlap(dst, z) ||
             (textured && e->zwrite && ranges_overlap(z, texture)))
             return false;
+        if (skip_observer && e->zwrite) {
+            const pixel_range obs = {*m->observer_min_addr, *m->observer_max_addr};
+            if (obs.start < obs.end && ranges_overlap(z, obs))
+                skip_observer = false;
+        }
     }
     /* Avoid staging narrow triangles whose longest possible batch would
      * still be too small to hand off. Both dimensions are upper bounds. */
@@ -114,6 +126,7 @@ bool rdv_pixel_batch_prepare(const rdv_software_graphics *e, rdv_pixel_batch *ba
     batch->pixel_limit = affine_texture ? UINT_MAX
                          : rdv_pixel_worker_helpers(batch->worker) == 2u ? WIDE_BATCH_PIXELS
                                                                          : BATCH_TARGET_PIXELS;
+    batch->skip_observer = skip_observer;
     return true;
 }
 
@@ -139,6 +152,7 @@ static void render_rows(void *context, unsigned begin, unsigned end) {
                          .wrap_local = job->wrap,
                          .write_observer = job->observe_writes ? record_span_write : NULL};
     rdv_risc risc = {.memory = &memory};
+    risc.profile.pixel = job->pixel_profile;
     rdv_pixel_registers pixels = {.permissive_hardware = true, .dst_color_valid = true};
     rdv_software_graphics renderer = job->renderer;
     renderer.risc = &risc;
@@ -195,6 +209,7 @@ static void dispatch_batch(rdv_software_graphics *e, rdv_pixel_batch *batch) {
     const rdv_memory *m = e->risc->memory;
     rdv_pixel_batch_job *job = &batch->job;
     job->renderer = *e;
+    job->pixel_profile = e->risc->profile.pixel;
     job->renderer.risc = NULL;
     job->renderer.pixel_state = NULL;
     job->renderer.fabric = NULL;
@@ -206,7 +221,7 @@ static void dispatch_batch(rdv_software_graphics *e, rdv_pixel_batch *batch) {
     job->local = m->local;
     job->local_bytes = m->local_bytes;
     job->wrap = m->wrap_local;
-    job->observe_writes = m->write_observer != NULL;
+    job->observe_writes = m->write_observer != NULL && !batch->skip_observer;
     batch->staging ^= 1u;
 
     const bool wide = rows >= 3u && pixels >= WIDE_BATCH_PIXELS &&

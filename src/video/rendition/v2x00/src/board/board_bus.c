@@ -279,7 +279,7 @@ static rdv_result board_bus_init(rdv_board_bus *b, rdv_chip chip, uint8_t *vram,
     if (chip == RDV_CHIP_V1000)
         b->device.mem.mmio_alias_base = 0x01e00000u;
     b->device.mem.write_watch_user = b;
-    b->device.mem.write_watch = board_write_watch;
+    b->device.mem.write_watch = NULL;
     b->risc_reset_armed = chip == RDV_CHIP_V2200 || (chip == RDV_CHIP_V1000 && rom_bytes);
     rc = rdv_fabric_init(&b->fabric, fabric);
     if (rc != RDV_OK)
@@ -491,10 +491,13 @@ static void board_soft_reset(rdv_board_bus *b) {
     rdv_risc_bind_pixel_status(&b->device.risc, &b->pixel_state, board_pixel_status);
     rdv_dma_reset(&b->dma);
     b->dma_due_valid = false;
+    b->dma_pace_floor = 0u;
     b->interrupt_status = 0u;
     if (b->device.chip != RDV_CHIP_V1000)
         b->interrupt_enable = 0u;
     b->write_intr_armed[0] = b->write_intr_armed[1] = false;
+    if (b->device.mem.write_watch == board_write_watch && b->device.mem.write_watch_user == b)
+        b->device.mem.write_watch = NULL;
     b->risc_tick_status = RDV_OK;
     b->risc_input_stall_valid = false;
     b->risc_step_active = false;
@@ -925,6 +928,7 @@ rdv_result rdv_board_native_write(rdv_board_bus *b, unsigned off, unsigned width
         if ((value & ~3u) == 0u && (!(b->pci_config[4] & 4u) || !(b->native[0x72] & 8u))) {
             rdv_dma_reset(&b->dma);
             b->dma_due_valid = false;
+            b->dma_pace_floor = 0u;
             break;
         }
         if (!(b->pci_config[4] & 4u) || !(b->native[0x72] & 8u))
@@ -933,6 +937,7 @@ rdv_result rdv_board_native_write(rdv_board_bus *b, unsigned off, unsigned width
         if (rc != RDV_OK)
             return rc;
         b->dma_due_valid = false;
+        b->dma_pace_floor = 0u;
         break;
     default:
         break;
@@ -960,8 +965,10 @@ rdv_result rdv_board_native_write(rdv_board_bus *b, unsigned off, unsigned width
      * §6 p50 & §10 p56: clearing DMA_En (bit 3) stops active DMA. */
     if (off <= 0x72u && off + width > 0x72u) {
         b->device.vga_mode = (b->native[0x72] & 2u) != 0u;
-        if (!(b->native[0x72] & 8u))
+        if (!(b->native[0x72] & 8u)) {
             b->dma_due_valid = false;
+            b->dma_pace_floor = 0u;
+        }
     }
     if (off == 0x48u)
         board_update_idle_interrupt(b);
@@ -1443,7 +1450,8 @@ static rdv_result board_run_blocked_draw(rdv_board_bus *b, unsigned *budget) {
         b->clock != r->cycles || b->write_intr_armed[0] || b->write_intr_armed[1] ||
         b->flag_host_delay[0] != flag || b->flag_host_delay[1] != flag ||
         b->flag_host_delay[2] != flag || ((flag & 1u) && !(b->interrupt_status & 4u)) ||
-        r->memory->write_watch != board_write_watch || r->memory->write_watch_user != b ||
+        (r->memory->write_watch &&
+         (r->memory->write_watch != board_write_watch || r->memory->write_watch_user != b)) ||
         !vrd_board_jit_observes_writes(b))
         return RDV_OK;
     const rdv_graphics_interface software = rdv_software_graphics_interface(e);
@@ -1553,6 +1561,113 @@ static unsigned board_batchable_memory_wait(rdv_board_bus *b, unsigned budget) {
         r->timing_counters.fetch_wait_cycles += wait_left;
     }
     return (unsigned)wait_left;
+}
+
+static rdv_result board_dma_pump_paced(rdv_board_bus *b, uint64_t now) {
+    unsigned steps = 0u;
+    unsigned data_words = 0u;
+    rdv_fifo *in = &b->device.risc.input;
+    if (!b->dma.busy || b->dma.faulted || !b->host.read_dword || !b->host.bus_master_enabled ||
+        !(b->pci_config[4] & 4u) || !(b->native[0x72] & 8u))
+        return RDV_OK;
+    const uint64_t period = (uint64_t)b->fabric.host_word_cycles + 1u;
+    if (!b->dma_due_valid) {
+        uint64_t due = 0u;
+        rdv_result rc = rdv_fabric_request_host(&b->fabric, now + 1u, 1u, &due);
+        if (rc != RDV_OK)
+            return rc;
+        b->dma_due = due;
+        b->dma_due_valid = true;
+    }
+    while (b->dma.busy && !b->dma.faulted && b->dma_due_valid && b->dma_due <= now &&
+           steps < 64u) {
+        if (b->dma.descriptor_loaded && in->size >= in->limit) {
+            if (now + 1u > b->dma_pace_floor)
+                b->dma_pace_floor = now + 1u;
+            break;
+        }
+        uint64_t t_first = b->dma_due;
+        if (b->dma_pace_floor > t_first)
+            t_first = b->dma_pace_floor;
+        if (t_first > now)
+            break;
+        if (b->dma.descriptor_loaded && b->host.read_dwords && in->size < in->limit) {
+            const unsigned tail = in->tail;
+            unsigned space = (unsigned)(in->limit - in->size);
+            const unsigned contig = (unsigned)(in->limit - tail);
+            if (space > contig)
+                space = contig;
+            if (space > 64u - steps)
+                space = 64u - steps;
+            if (period) {
+                const uint64_t due_words = 1u + (now - t_first) / period;
+                if (due_words < space)
+                    space = (unsigned)due_words;
+            }
+            const unsigned copied = rdv_dma_read_burst(&b->dma, &b->host, &in->data[tail], space);
+            if (copied) {
+                in->size = (uint8_t)(in->size + copied);
+                in->tail = (uint8_t)((tail + copied) % in->limit);
+                steps += copied;
+                data_words += copied;
+                const uint64_t t_last = t_first + (uint64_t)(copied - 1u) * period;
+                if (copied > 1u) {
+                    b->fabric.host_requests += copied - 1u;
+                    b->fabric.stats.requests[RDV_MASTER_DMA] += copied - 1u;
+                    if (t_last > b->fabric.host_bus_busy_until)
+                        b->fabric.host_bus_busy_until = t_last;
+                }
+                b->dma_pace_floor = 0u;
+                if (b->dma.busy && t_last < now) {
+                    uint64_t due = 0u;
+                    rdv_result rrc = rdv_fabric_request_host(&b->fabric, t_last + 1u, 1u, &due);
+                    if (rrc != RDV_OK)
+                        return rrc;
+                    b->dma_due = due;
+                    b->dma_due_valid = true;
+                } else {
+                    b->dma_due_valid = false;
+                }
+                continue;
+            }
+        }
+        const unsigned before_in = in->size;
+        rdv_result rc = rdv_dma_step(&b->dma, &b->host, in);
+        ++steps;
+        if (in->size > before_in)
+            ++data_words;
+        if (rc != RDV_OK && rc != RDV_HALT && rc != RDV_STALL_INPUT) {
+            if (b->dma.faulted)
+                b->interrupt_status |= 0x20u;
+            return rc;
+        }
+        if (rc != RDV_STALL_INPUT) {
+            b->dma_pace_floor = 0u;
+            if (b->dma.busy && t_first < now) {
+                uint64_t due = 0u;
+                rdv_result rrc = rdv_fabric_request_host(&b->fabric, t_first + 1u, 1u, &due);
+                if (rrc != RDV_OK)
+                    return rrc;
+                b->dma_due = due;
+                b->dma_due_valid = true;
+            } else {
+                b->dma_due_valid = false;
+            }
+        }
+        if (rc == RDV_STALL_INPUT || rc == RDV_HALT)
+            break;
+    }
+    if (steps >= 64u && data_words == 0u && b->dma.busy && !b->dma.faulted) {
+        b->dma.busy = false;
+        b->dma.faulted = true;
+        b->dma.error = RDV_ERR_CONFIG;
+        b->interrupt_status |= 0x20u;
+    }
+    if (b->dma.done)
+        b->interrupt_status |= 0x40u;
+    if (steps)
+        board_update_fifo_low(b);
+    return RDV_OK;
 }
 
 static rdv_result board_dma_pump_to_fifo(rdv_board_bus *b) {
@@ -1711,6 +1826,8 @@ rdv_result rdv_board_run_clocks(rdv_board_bus *b, unsigned budget) {
     if (!b || !b->initialized)
         return RDV_ERR_CONFIG;
     const bool scheduled_timing = vrd_board_jit_uses_scheduler(b);
+    const bool paced_block_dma = live_hw && b->dynarec && !b->dynarec_force_interpreter &&
+                                 b->dynarec_paced_block_dma && !scheduled_timing;
     const bool batch_dma = live_hw && b->dynarec && !b->dynarec_pace_dma && !scheduled_timing;
     rdv_risc *const risc = &b->device.risc;
     const bool native_dma = b->device.chip == RDV_CHIP_V1000 && b->dynarec &&
@@ -1718,7 +1835,8 @@ rdv_result rdv_board_run_clocks(rdv_board_bus *b, unsigned budget) {
     while (budget) {
         /* DMA precedes RISC issue at each clock. A reserved nonfinal payload
          * remains pending while the input FIFO is full and the RISC leaves it alone. */
-        while (budget && b->dynarec_pace_dma && b->dma.busy && b->dma.descriptor_loaded &&
+        while (budget && b->dynarec_pace_dma && !paced_block_dma && b->dma.busy &&
+               b->dma.descriptor_loaded &&
                b->dma.words_left > 1u && !b->dma.done && !b->host_fifo_count &&
                !(b->native[0x48] & 1u)) {
             if (native_dma && budget >= 16u && b->dma_due_valid &&
@@ -1731,8 +1849,9 @@ rdv_result rdv_board_run_clocks(rdv_board_bus *b, unsigned budget) {
                 if (!ran &&
                     (b->risc_tick_status == RDV_OK || b->risc_tick_status == RDV_STALL_DEPENDENCY ||
                      b->risc_tick_status == RDV_STALL_MEMORY) &&
-                    b->device.mem.write_watch == board_write_watch &&
-                    b->device.mem.write_watch_user == b) {
+                    (!b->device.mem.write_watch ||
+                     (b->device.mem.write_watch == board_write_watch &&
+                      b->device.mem.write_watch_user == b))) {
                     ran = vrd_board_jit_run_scalar(b, budget, &status);
                     if (ran) {
                         b->risc_tick_status = status;
@@ -1784,6 +1903,10 @@ rdv_result rdv_board_run_clocks(rdv_board_bus *b, unsigned budget) {
             rdv_result drc = board_dma_pump_to_fifo(b);
             if (drc != RDV_OK)
                 return drc;
+        } else if (paced_block_dma && b->dma.busy && !b->dma.faulted) {
+            rdv_result drc = board_dma_pump_paced(b, b->clock);
+            if (drc != RDV_OK)
+                return drc;
         }
         if (b->dma.done && !(b->interrupt_status & 0x40u))
             b->interrupt_status |= 0x40u;
@@ -1797,7 +1920,7 @@ rdv_result rdv_board_run_clocks(rdv_board_bus *b, unsigned budget) {
         rdv_risc *r = &b->device.risc;
         const bool jit_env_ok =
             live_hw && b->dynarec && !b->dynarec_force_interpreter && !scheduled_timing &&
-            !b->dma.faulted && (batch_dma || !b->dma.busy) &&
+            !b->dma.faulted && (batch_dma || paced_block_dma || !b->dma.busy) &&
             !(b->native[0x48] & 7u) && !b->risc_held && !b->risc_step_active && !r->host_hold &&
             !r->strict_hazards &&
             !r->halted && !r->faulted && !r->stopping && !r->log && !board_graphics_busy(r) &&
@@ -1879,6 +2002,7 @@ rdv_result rdv_board_run_clocks(rdv_board_bus *b, unsigned budget) {
                             b->risc_input_stall_valid = false;
                             if (ran > 0u)
                                 b->chip_idle_previous = false;
+                            const unsigned in_after_jit = r->input.size;
                             if (b->host_fifo_count &&
                                 r->input.size < r->input.limit) {
                                 rdv_result hrc = board_host_fifo_pump(b);
@@ -1888,6 +2012,10 @@ rdv_result rdv_board_run_clocks(rdv_board_bus *b, unsigned budget) {
                             if (batch_dma && b->dma.busy && !b->dma.faulted &&
                                 r->input.size < r->input.limit) {
                                 rdv_result drc = board_dma_pump_to_fifo(b);
+                                if (drc != RDV_OK)
+                                    return drc;
+                            } else if (paced_block_dma && b->dma.busy && !b->dma.faulted) {
+                                rdv_result drc = board_dma_pump_paced(b, b->clock);
                                 if (drc != RDV_OK)
                                     return drc;
                             }
@@ -1921,6 +2049,41 @@ rdv_result rdv_board_run_clocks(rdv_board_bus *b, unsigned budget) {
                             if (ex == VRD_EXIT_HALT)
                                 return RDV_OK;
                             if (ex == VRD_EXIT_STALL_INPUT) {
+                                if (r->input.size > in_after_jit)
+                                    continue; /* Refilled at current clock! */
+                                if (paced_block_dma && b->dma.busy && !b->dma.faulted &&
+                                    b->host.read_dword && b->host.bus_master_enabled &&
+                                    (b->pci_config[4] & 4u) && (b->native[0x72] & 8u)) {
+                                    if (!b->dma_due_valid) {
+                                        uint64_t due = 0u;
+                                        rdv_result rrc = rdv_fabric_request_host(
+                                            &b->fabric, b->clock + 1u, 1u, &due);
+                                        if (rrc != RDV_OK)
+                                            return rrc;
+                                        b->dma_due = due;
+                                        b->dma_due_valid = true;
+                                    }
+                                    if (b->dma_due > b->clock) {
+                                        const uint64_t wait = b->dma_due - b->clock;
+                                        if (wait <= budget) {
+                                            b->clock += wait;
+                                            r->cycles += wait;
+                                            r->stalls += wait;
+                                            budget -= (unsigned)wait;
+                                            rdv_result drc = board_dma_pump_paced(b, b->clock);
+                                            if (drc != RDV_OK)
+                                                return drc;
+                                            board_update_idle_interrupt(b);
+                                            if (!budget)
+                                                return RDV_OK;
+                                            continue;
+                                        }
+                                        b->clock += budget;
+                                        r->cycles += budget;
+                                        r->stalls += budget;
+                                        return RDV_OK;
+                                    }
+                                }
                                 if (r->input.size > 0u) {
                                     if (ran > 0u)
                                         continue; /* Refilled from host_fifo_pump! */

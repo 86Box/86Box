@@ -138,6 +138,15 @@ typedef struct vrd_ir_block {
     bool          smc_sensitive;  /* true if page is marked hot-SMC */
     bool          timed_loads;
     bool          has_timer;
+    uint8_t       timed_i_line_shift;
+    uint8_t       timed_d_line_shift;
+    uint32_t      timed_i_line_off;
+    uint32_t      timed_i_line_tag;
+    uint32_t      dcache_set_mask;
+    uint16_t      line_off_tag;
+    uint16_t      line_off_ready;
+    uint16_t      line_off_valid;
+    uint16_t      line_stride;
     uint16_t      zero_seed_index;
     bool          unsigned_seed_shift;
 

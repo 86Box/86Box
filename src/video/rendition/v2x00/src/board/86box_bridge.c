@@ -1311,6 +1311,13 @@ static bool native_read_peripheral(rdv86 *d, unsigned offset, unsigned width, ui
 static bool risc_native_read(void *opaque, unsigned offset, unsigned width, uint32_t *out) {
     return native_read_peripheral((rdv86 *)opaque, offset, width, out);
 }
+static bool risc_native_stable_read(void *opaque, unsigned offset, unsigned width, uint32_t *out) {
+    /* CRTCTest (0x80), CRTCControl (0x84), and CRTCStatus (0x9c) have no read
+     * side effects and remain constant during a single rdv_board_run_clocks slice. */
+    if ((offset == 0x80u || offset == 0x84u || offset == 0x9cu) && width == 4u)
+        return native_read_peripheral((rdv86 *)opaque, offset, width, out);
+    return false;
+}
 static uint32_t native_read(rdv86 *d, unsigned offset, unsigned width) {
     /* DMACmdPtr polling only observes the current descriptor and busy bit. */
     if (offset == 0x50u && width == 4u && d->board.initialized)
@@ -2106,6 +2113,7 @@ static void *rdv86_init(const device_t *info) {
     rdv86_apply_engine_clock(d);
     d->board.native_changed = risc_native_changed;
     d->board.native_read_hook = risc_native_read;
+    d->board.native_stable_read = risc_native_stable_read;
 #ifdef RDV86_TRACE_LEGACY_VGA
     /* Per-instruction interpreter tracing suppresses native dispatch. Keep
      * VGA and board diagnostics in dynarec mode without enabling that hook. */

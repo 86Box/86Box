@@ -79,6 +79,7 @@ typedef struct rdv_software_graphics {
     bool tri_span, parallel, resetting;
     bool all_scissored;
     bool scalar_modes_valid;
+    uint64_t scalar_modes_generation;
     bool native_point_copy;
     bool q_pipelined;
     uint32_t next_q;
@@ -136,6 +137,9 @@ rdv_result rdv_software_graphics_fast_fill(rdv_software_graphics *e, const rdv_g
                                            unsigned *pixels_out);
 rdv_result rdv_software_graphics_fast_draw(rdv_software_graphics *e, const rdv_graphics_packet *p,
                                            unsigned *pixels_out);
+bool rdv_software_graphics_fast_draw1_copy565(rdv_software_graphics *e, uint32_t count_reg,
+                                              uint32_t start_x, uint32_t start_u,
+                                              uint32_t dx, uint32_t du);
 rdv_result rdv_software_graphics_fast_triangle(rdv_software_graphics *e,
                                                const rdv_graphics_packet *p, unsigned *pixels_out);
 #endif

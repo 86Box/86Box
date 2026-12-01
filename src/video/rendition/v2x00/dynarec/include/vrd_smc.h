@@ -15,6 +15,8 @@ typedef struct vrd_smc_state {
     uint8_t *page_count;                    /* 4 KiB-aligned 65536B table (1B per 256B page) */
     uint16_t page_heat[VRD_SMC_NUM_PAGES];  /* SMC write frequency per page for adaptive tuning */
     uint8_t  page_hot[VRD_SMC_NUM_PAGES];   /* 1 = hot SMC page (skip chaining, small blocks) */
+    uint32_t min_addr;                      /* inclusive lower bound of compiled VRAM code */
+    uint32_t max_addr;                      /* exclusive upper bound of compiled VRAM code */
     uint64_t total_writes_checked;
     uint64_t exact_invalidations;
     uint64_t false_sharing_skips;           /* same 256B page hit, but outside block's byte range */

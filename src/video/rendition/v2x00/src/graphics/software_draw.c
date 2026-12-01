@@ -46,6 +46,7 @@ static void color_shadow(rdv_software_graphics *e, unsigned field, uint32_t valu
     mask = 255u << shift;
     s->words[19] = (s->words[19] & ~mask) | (component(value) << shift);
     s->known_bits[19] |= mask;
+    s->generation++;
     e->foreground_argb = true;
 }
 static unsigned texture_shadow_field(const rdv_software_graphics *e, unsigned field) {
@@ -446,7 +447,7 @@ static rdv_result validate_pixel(rdv_software_graphics *e) {
                           permissive && e->local_pow2;
         /* Same-format point copies round-trip the native color exactly.
          * With SrcNoPad the dither add stays below the quantization step. */
-        e->native_point_copy = !e->risc->custom_profile && permissive && e->local_pow2 &&
+        e->native_point_copy = !rdv_has_custom_pixel_timing(e) && permissive && e->local_pow2 &&
                                e->packet.kind == RDV_IC_DRAW &&
                                !e->parallel && e->src_func == 1u && e->src_fmt == e->dst_fmt &&
                                !e->src_filter && !e->persp_en && !e->u_clamp && !e->v_clamp &&
@@ -475,6 +476,8 @@ static bool reuse_scalar_modes(const rdv_software_graphics *e, const rdv_graphic
     const rdv_memory *m = e->risc->memory;
     if (!m->local || m->local_bytes != (uint64_t)e->local_mask + 1u)
         return false;
+    if (e->scalar_modes_generation && e->pixel_state->generation == e->scalar_modes_generation)
+        return true;
     const uint32_t *current = e->pixel_state->words;
     /* A source-format change is caught in the common register block.
      * Only indexed draws consume the eight palette SPRs that follow it. */
@@ -804,6 +807,8 @@ static rdv_result submit_draw(rdv_software_graphics *dst, const rdv_graphics_pac
      * Reuse only a fully decoded snapshot with no such dependencies. */
     dst->scalar_modes_valid = scalar_draw && !dst->all_scissored && dst->local_pow2 &&
                              !dst->fog_en && !dst->z_scissor_en;
+    dst->scalar_modes_generation =
+        (dst->scalar_modes_valid && dst->pixel_state) ? dst->pixel_state->generation : 0u;
     dst->active_token = ++dst->next_token;
     dst->active = true;
     *token = dst->active_token;
@@ -1013,6 +1018,7 @@ rdv_result rdv_software_draw_tick(rdv_software_graphics *e) {
             unsigned off = e->pixel[13] & 31u;
             e->pixel[13] = off == (e->pixel[12] & 31u) ? 0u : off + 1u;
             e->pixel_state->words[13] = e->pixel[13];
+            e->pixel_state->generation++;
         }
         rc = RDV_OK;
     } else
@@ -1047,7 +1053,7 @@ static bool try_rdraw1_copy565(rdv_software_graphics *e, unsigned max_pixels) {
         e->risc->memory->write_watch)
         return false;
     /* The existing opaque span can coalesce its write notification. */
-    if (!e->chroma_en && e->risc->memory->write_observer)
+    if (!e->chroma_en && e->risc->memory->write_observer && !e->risc->memory->observer_min_addr)
         return false;
     const uint32_t dx = e->draw_delta[PX_X], du = e->draw_delta[PX_U];
     if (dx != 65536u && dx != 0xffff0000u)
@@ -1103,7 +1109,7 @@ static bool try_rdraw1_copy565(rdv_software_graphics *e, unsigned max_pixels) {
 }
 
 rdv_result rdv_software_draw_burst(rdv_software_graphics *e, unsigned max_pixels) {
-    if (e->risc->custom_profile) {
+    if (rdv_has_custom_pixel_timing(e)) {
         for (unsigned pixel = 0u; pixel < max_pixels && e->active; ++pixel) {
             const rdv_result rc = rdv_software_draw_tick(e);
             if (rc != RDV_OK)
@@ -1119,6 +1125,8 @@ rdv_result rdv_software_draw_burst(rdv_software_graphics *e, unsigned max_pixels
         !e->zwrite && !e->blend_en && !e->alpha_test_en && !e->chroma_en && !e->dst_rd_disable &&
         !e->z_scissor_en && !e->z_overflow && !e->dst_bgr && e->rop_mode == 12u && e->pixel[7] == UINT32_MAX &&
         e->local_pow2 && (e->src_func == 0u || e->src_func == 1u) &&
+        (!e->src_func || !e->risc->profile.pixel.parallel_explicit_source_width ||
+         e->src_fmt == e->dst_fmt) &&
         e->pixel_state && e->pixel_state->permissive_hardware) {
         rdv_memory *m = e->risc->memory;
         uint8_t *local = m->local;
@@ -1290,7 +1298,7 @@ rdv_result rdv_software_draw_burst(rdv_software_graphics *e, unsigned max_pixels
             if (m->write_observer || m->write_watch) {
                 const uint64_t span = (uint64_t)(hi - lo) + bpp;
                 const unsigned len = span > 0x01000000u ? 0x01000000u : (unsigned)span;
-                if (m->write_observer)
+                if (rdv_memory_write_observed(m, lo, len))
                     m->write_observer(m->write_observer_user, lo, len);
                 if (m->write_watch)
                     m->write_watch(m->write_watch_user, lo, len);
@@ -1445,15 +1453,18 @@ rdv_result rdv_software_graphics_fast_step(rdv_software_graphics *e, uint8_t opc
                                            uint32_t a, uint32_t b, uint32_t a_odd, uint32_t b_odd) {
     if (!e || !e->pixel_state || e->active || opcode < 0xd0u || opcode > 0xdfu)
         return RDV_ERR_CONFIG;
-    if (e->foreground_write_count != e->pixel_state->write_count[19] ||
-        e->foreground_rgb_write_count != e->pixel_state->write_count[27])
-        e->foreground_argb = false;
-    e->foreground_write_count = e->pixel_state->write_count[19];
-    e->foreground_rgb_write_count = e->pixel_state->write_count[27];
-    if (e->pixel[1] != e->pixel_state->words[1] || e->pixel[2] != e->pixel_state->words[2])
-        e->scalar_modes_valid = false;
-    e->pixel[1] = e->pixel_state->words[1];
-    e->pixel[2] = e->pixel_state->words[2];
+    if (!e->scalar_modes_valid || !e->scalar_modes_generation ||
+        e->pixel_state->generation != e->scalar_modes_generation) {
+        if (e->foreground_write_count != e->pixel_state->write_count[19] ||
+            e->foreground_rgb_write_count != e->pixel_state->write_count[27])
+            e->foreground_argb = false;
+        e->foreground_write_count = e->pixel_state->write_count[19];
+        e->foreground_rgb_write_count = e->pixel_state->write_count[27];
+        if (e->pixel[1] != e->pixel_state->words[1] || e->pixel[2] != e->pixel_state->words[2])
+            e->scalar_modes_valid = false;
+        e->pixel[1] = e->pixel_state->words[1];
+        e->pixel[2] = e->pixel_state->words[2];
+    }
 
     const bool permissive = e->pixel_state->permissive_hardware;
     unsigned fields[2], n = 1u;
@@ -1493,17 +1504,10 @@ static inline void latch_draw_perspective(rdv_software_graphics *e) {
     e->active_seed_origin = e->risc->seed_origin;
 }
 
-/* DrawCtl 4 supplies X/U. The previous accepted draw is the render-state
- * guard, while Y, V, operands and masks come from the live V2200 shadows.
- * This fixed-layout kernel is compiled with the host C compiler. */
-static bool try_draw1_copy565(rdv_software_graphics *e, const rdv_graphics_packet *p) {
-    if (!e->native_point_copy || e->dst_fmt != 4u || p->opcode != 0xf0u ||
-        p->kind != RDV_IC_DRAW || p->drawctl != 4u || p->parameter_pairs != 1u || p->repeated ||
-        !e->pixel_state || !e->pixel_state->permissive_hardware || e->next_token == UINT64_MAX ||
-        !reuse_scalar_modes(e, p))
-        return false;
-
-    const unsigned count = p->count & 65535u;
+static inline bool exec_draw1_copy565_core(rdv_software_graphics *e, uint32_t count_reg,
+                                           uint32_t start_x, uint32_t start_u,
+                                           uint32_t dx, uint32_t du) {
+    const unsigned count = count_reg & 65535u;
     const unsigned fixed_fields = (1u << PX_Y) | (1u << PX_V);
     if (!count || count >= 32768u || (e->pixel[1] & 0x400u) ||
         (e->shadow_valid & fixed_fields) != fixed_fields || !(e->uv_mask_valid & 2u) ||
@@ -1511,7 +1515,6 @@ static bool try_draw1_copy565(rdv_software_graphics *e, const rdv_graphics_packe
         (e->pixel_state->known_bits[2] & 2047u) != 2047u)
         return false;
 
-    const uint32_t start_x = p->operands[1][0], start_u = p->operands[1][1];
     const uint32_t u_mask = e->pixel[2] & 2047u;
     const int32_t x = fixed_floor_s32(start_x), y = fixed_floor_s32(e->shadow[PX_Y]);
     const bool visible = x >= e->scissor_x0 && x < e->scissor_x1 && y >= e->scissor_y0 &&
@@ -1534,36 +1537,55 @@ static bool try_draw1_copy565(rdv_software_graphics *e, const rdv_graphics_packe
         dst = (uint32_t)dest;
     }
 
-    begin_draw(e, p);
-    load_draw_shadows(e);
-    e->draw_values[PX_X] = start_x;
-    e->draw_values[PX_U] = start_u;
-    e->draw_delta[PX_X] = p->operands[2][0];
-    e->draw_delta[PX_U] = p->operands[2][1];
-    e->draw_fields[0] = PX_X;
-    e->draw_fields[1] = PX_U;
-    e->draw_iterates_color = false;
-    e->shadow_valid |= (1u << PX_X) | (1u << PX_U);
-    e->uv_mask[0] = u_mask;
-    e->uv_mask_valid |= 1u;
-    e->initial_count = count;
-    e->draw_remaining = 1u;
-    save_draw_origin(e);
-    e->active_token = ++e->next_token;
-    e->active = true;
-    latch_draw_perspective(e);
-
     if (visible)
         rdv_software_pixel_copy565(e, src, dst);
 
-    e->position = 1u;
-    e->draw_remaining = 0u;
-    e->draw_values[PX_X] += e->draw_delta[PX_X];
-    e->draw_values[PX_U] += e->draw_delta[PX_U];
-    /* The fixed X/U layout never resets X or writes Z. */
-    memcpy(e->shadow, e->draw_values, sizeof(e->shadow));
+    e->shadow[PX_X] = start_x + dx;
+    e->shadow[PX_U] = start_u + du;
+    e->shadow_valid |= (1u << PX_X) | (1u << PX_U);
+    e->uv_mask[0] = u_mask;
+    e->uv_mask_valid |= 1u;
     e->risc->graphics_count = count - 1u;
-    finish_command(e);
+    e->active_token = ++e->next_token;
+    e->completed_token = e->active_token;
+    return true;
+}
+
+bool rdv_software_graphics_fast_draw1_copy565(rdv_software_graphics *e, uint32_t count_reg,
+                                              uint32_t start_x, uint32_t start_u,
+                                              uint32_t dx, uint32_t du) {
+    if (!e->native_point_copy || e->dst_fmt != 4u || !e->scalar_modes_valid ||
+        !e->scalar_modes_generation || e->packet.kind != RDV_IC_DRAW ||
+        e->packet.opcode != 0xf0u || e->packet.drawctl != 4u ||
+        !e->pixel_state || e->pixel_state->generation != e->scalar_modes_generation ||
+        e->next_token == UINT64_MAX || !e->risc || !e->risc->memory ||
+        !e->risc->memory->local || e->risc->memory->local_bytes != (uint64_t)e->local_mask + 1u)
+        return false;
+    return exec_draw1_copy565_core(e, count_reg, start_x, start_u, dx, du);
+}
+
+/* DrawCtl 4 supplies X/U. The previous accepted draw is the render-state
+ * guard, while Y, V, operands and masks come from the live V2200 shadows.
+ * This fixed-layout kernel is compiled with the host C compiler. */
+static bool try_draw1_copy565(rdv_software_graphics *e, const rdv_graphics_packet *p) {
+    if (!e->native_point_copy || e->dst_fmt != 4u || p->opcode != 0xf0u ||
+        p->kind != RDV_IC_DRAW || p->drawctl != 4u || p->parameter_pairs != 1u || p->repeated ||
+        !e->pixel_state || !e->pixel_state->permissive_hardware || e->next_token == UINT64_MAX ||
+        !reuse_scalar_modes(e, p))
+        return false;
+
+    if (!exec_draw1_copy565_core(e, p->count, p->operands[1][0], p->operands[1][1],
+                                 p->operands[2][0], p->operands[2][1]))
+        return false;
+    memcpy(e->draw_values, e->shadow, sizeof(e->shadow));
+    if (e->foreground_write_count != e->pixel_state->write_count[19] ||
+        e->foreground_rgb_write_count != e->pixel_state->write_count[27])
+        e->foreground_argb = false;
+    e->foreground_write_count = e->pixel_state->write_count[19];
+    e->foreground_rgb_write_count = e->pixel_state->write_count[27];
+    if (p != &e->packet)
+        e->packet = *p;
+    e->scalar_modes_generation = e->pixel_state->generation;
     return true;
 }
 

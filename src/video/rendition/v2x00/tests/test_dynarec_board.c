@@ -3563,6 +3563,435 @@ static void test_x64_loop_temp_reuse(void) {
 }
 #endif
 
+static void test_v1000_block_cache_timing(void) {
+    /* Verify V1000 block dynarec with experimental cache timing ON (8B D-cache, 256 sets,
+     * 32B I-cache, 64 sets): inline single-line I-cache hits, inline multi-set D-cache hits,
+     * and Flag.ICacheOff mid-slice toggle. */
+    rvux_profile profile;
+    CHECK(rvux_profile_load(&profile, "v1000"));
+    profile.fabric_enabled = true;
+    profile.fabric.native_cache_timing = true;
+
+    const uint32_t program[] = {
+        enc_imm16(0x76u, 192u, 0x2000u), /* r192 = 0x2000 */
+        enc_rrr(0x72u, 180u, 0u, 192u),  /* lw r180, 0(r192) -> D-miss (8B line 0) */
+        enc_rrr(0x72u, 181u, 1u, 192u),  /* lw r181, 4(r192) -> D-hit  (8B line 0) */
+        enc_rrr(0x72u, 182u, 2u, 192u),  /* lw r182, 8(r192) -> D-miss (8B line 1) */
+        enc_rrr(0x72u, 183u, 0u, 192u),  /* lw r183, 0(r192) -> D-hit  (8B line 0, multi-set!) */
+        enc_imm16(0x76u, 190u, 8u),      /* r190 = ICacheOff (bit 3) */
+        enc_rrr(0x10u, 37u, 190u, 0u),   /* Flag = ICacheOff -> forces I-cache bypass */
+        enc_imm16(0x76u, 191u, 4u),      /* loop counter = 4 */
+        /* loop @ 0x1020: single-line loop with ICacheOff */
+        enc_rrr(0x01u, 191u, 191u, 1u),  /* subi r191, r191, 1 */
+        enc_br(0x61u, -2, 191u),         /* bnz r191, -2 */
+        enc_nop(),
+        enc_halt()
+    };
+
+    uint8_t *vram = calloc(65536u, 1u);
+    rdv_board_bus *b = calloc(1u, sizeof(*b));
+    CHECK(vram && b);
+    CHECK(rdv_board_bus_init_profile(b, RDV_CHIP_V1000, vram, 65536u, NULL, 0u, &profile) == RDV_OK);
+    rdv_board_jit_bind_hardware_mode(b);
+    b->dynarec_pace_dma = true;
+    b->dynarec_paced_block_dma = true;
+    for (unsigned i = 0u; i < sizeof(program) / sizeof(program[0]); ++i)
+        wr_be32(vram, 0x1000u + i * 4u, program[i]);
+    wr_be32(vram, 0x2000u, 0xaaaaaaaau);
+    wr_be32(vram, 0x2004u, 0xbbbbbbbbu);
+    wr_be32(vram, 0x2008u, 0xccccccccu);
+
+    rdv_risc *r = &b->device.risc;
+    rdv_risc_host_start(r, 0x1000u);
+    r->flag = 0u;
+    r->host_hold = false;
+    b->risc_held = false;
+    b->native[0x48] = 0u;
+    CHECK(rdv_board_run_clocks(b, 4096u) == RDV_OK);
+    CHECK(r->halted && !r->faulted);
+    CHECK(r->gpr[180] == 0xaaaaaaaau && r->gpr[181] == 0xbbbbbbbbu &&
+          r->gpr[182] == 0xccccccccu && r->gpr[183] == 0xaaaaaaaau);
+    CHECK(r->gpr[191] == 0u);
+    /* 2 distinct 8B D-lines missed (0x2000 and 0x2008), 2 hits (0x2004 and second 0x2000). */
+    CHECK(b->fabric.stats.d_misses == 2u && b->fabric.stats.d_hits >= 1u);
+    CHECK(b->fabric.stats.shared_misses == 0u && b->fabric.stats.shared_hits == 0u);
+    /* ICacheOff forced uncached instruction fetches during the loop! */
+    CHECK(b->fabric.stats.uncached_requests >= 4u);
+    rdv_board_bus_destroy(b);
+    free(b);
+    free(vram);
+    puts("  [PASS] V1000 block dynarec 8B D-cache + I-cache + ICacheOff toggle verified.");
+}
+
+static void test_paced_block_dma_equivalence(void) {
+    /* Compare dynarec_paced_block_dma=true (live V1000 mode) against authoritative
+     * 5-stage interpreter across burst DMA, full-FIFO backpressure, and empty-FIFO stalls. */
+    const size_t VRAM_SZ = 65536u;
+    uint8_t *vram_ref = calloc(1u, VRAM_SZ);
+    uint8_t *vram_jit = calloc(1u, VRAM_SZ);
+    rdv_board_bus *b_ref = calloc(1u, sizeof(*b_ref));
+    rdv_board_bus *b_jit = calloc(1u, sizeof(*b_jit));
+    CHECK(vram_ref && vram_jit && b_ref && b_jit);
+
+    test_dma_mem hmem;
+    memset(&hmem, 0, sizeof(hmem));
+    /* Descriptor 0 @ 0x0008: 64 words (256 bytes) from 0x0100
+     * Descriptor 1 @ 0x0010: 32 words (128 bytes) from 0x0200
+     * Terminator   @ 0x0018: {0, 0x80000000} */
+    hmem.words[2] = 0x00000100u;
+    hmem.words[3] = 64u * 4u;
+    hmem.words[4] = 0x00000200u;
+    hmem.words[5] = 32u * 4u;
+    hmem.words[6] = 0x00000000u;
+    hmem.words[7] = 0x80000000u;
+    for (unsigned i = 0u; i < 64u; ++i)
+        hmem.words[64u + i] = 0x55000000u ^ (i * 0x01020304u);
+    for (unsigned i = 0u; i < 32u; ++i)
+        hmem.words[128u + i] = 0xaa000000u ^ (i * 0x0507090bu);
+
+    uint32_t prog[32];
+    size_t n = 0u;
+    emit_li32(prog, &n, 180u, 96u);     /* total words */
+    emit_li32(prog, &n, 181u, 0x4000u); /* VRAM dest */
+    emit_li32(prog, &n, 182u, 0u);      /* XOR checksum */
+    const size_t loop_idx = n;
+    prog[n++] = enc_rrr(0x10u, 183u, 33u, 0u);    /* pop r183 from input FIFO */
+    prog[n++] = enc_rrr(0x7au, 0u, 183u, 181u);   /* sw r183, 0(r181) */
+    prog[n++] = enc_rrr(0x16u, 182u, 182u, 183u); /* xor r182, r182, r183 */
+    prog[n++] = enc_rrr(0x00u, 181u, 181u, 4u);   /* addi r181, r181, 4 */
+    prog[n++] = enc_rrr(0x01u, 180u, 180u, 1u);   /* subi r180, r180, 1 */
+    prog[n++] = enc_br(0x61u, (int16_t)((int)loop_idx - (int)n - 1), 180u);
+    prog[n++] = enc_nop();
+    prog[n++] = enc_halt();
+
+    setup_board_chip(b_ref, RDV_CHIP_V1000, vram_ref, VRAM_SZ, false);
+    setup_board_chip(b_jit, RDV_CHIP_V1000, vram_jit, VRAM_SZ, true);
+    b_jit->dynarec_pace_dma = true;
+    b_jit->dynarec_paced_block_dma = true;
+    for (size_t i = 0u; i < n; ++i) {
+        wr_be32(vram_ref, 0x1000u + (uint32_t)(i * 4u), prog[i]);
+        wr_be32(vram_jit, 0x1000u + (uint32_t)(i * 4u), prog[i]);
+    }
+    rdv_host_bus hbus = {.user = &hmem, .read_dword = test_dma_read_dword,
+                         .bus_master_enabled = true};
+    rdv_board_bind_host_dma(b_ref, hbus);
+    rdv_board_bind_host_dma(b_jit, hbus);
+    CHECK(rdv_board_pci_write(b_ref, 4u, 7u) == RDV_OK);
+    CHECK(rdv_board_pci_write(b_jit, 4u, 7u) == RDV_OK);
+    CHECK(rdv_board_native_write(b_ref, 0x72u, 1u, 0x08u) == RDV_OK);
+    CHECK(rdv_board_native_write(b_jit, 0x72u, 1u, 0x08u) == RDV_OK);
+    CHECK(rdv_board_native_write(b_ref, 0x50u, 4u, 0x00000008u) == RDV_OK);
+    CHECK(rdv_board_native_write(b_jit, 0x50u, 4u, 0x00000008u) == RDV_OK);
+
+    /* Step in small slices to exercise both mid-DMA stalls and full-FIFO pacing. */
+    for (unsigned step = 0u; step < 64u && (!b_ref->device.risc.halted || !b_jit->device.risc.halted); ++step) {
+        if (!b_ref->device.risc.halted)
+            CHECK(rdv_board_run_clocks(b_ref, 37u) == RDV_OK);
+        if (!b_jit->device.risc.halted)
+            CHECK(rdv_board_run_clocks(b_jit, 37u) == RDV_OK);
+    }
+    CHECK(b_ref->device.risc.halted && b_jit->device.risc.halted);
+    CHECK(b_ref->dma.done && b_jit->dma.done);
+    CHECK((b_ref->interrupt_status & 0x40u) != 0u && (b_jit->interrupt_status & 0x40u) != 0u);
+    CHECK(b_ref->device.risc.gpr[182] == b_jit->device.risc.gpr[182]);
+    CHECK(memcmp(vram_ref, vram_jit, VRAM_SZ) == 0);
+    rdv_board_bus_destroy(b_ref);
+    rdv_board_bus_destroy(b_jit);
+    free(b_ref);
+    free(b_jit);
+    free(vram_ref);
+    free(vram_jit);
+    puts("  [PASS] Paced block DMA equivalence (burst + backpressure + stalls) verified.");
+}
+
+static uint32_t g_test_crtc_ctl_val;
+static bool test_crtc_read_hook(void *user, unsigned off, unsigned width, uint32_t *out) {
+    (void)user;
+    if (off == 0x84u && width == 4u) {
+        *out = g_test_crtc_ctl_val;
+        return true;
+    }
+    return false;
+}
+
+static void test_indirect_jump_l1_and_poll_batching(void) {
+    const size_t VRAM_SZ = 65536u;
+    uint8_t *vram = calloc(1u, VRAM_SZ);
+    rdv_board_bus *b = calloc(1u, sizeof(*b));
+    CHECK(vram && b);
+    setup_board(b, vram, VRAM_SZ, true);
+
+    /* Part A: Indirect jump L1 cache + SMC invalidation of target subroutine!
+     * Subroutine @ 0x2000 initially adds +3 to r181 and returns via jmprl r0, r254, r0.
+     * After 10 calls (warming L1 IC), main patches 0x2000 to add +100 and calls 5 more times! */
+    uint32_t prog[48];
+    size_t n = 0u;
+    emit_li32(prog, &n, 180u, 10u);     /* loop 1 count */
+    emit_li32(prog, &n, 181u, 0u);      /* accumulator */
+    emit_li32(prog, &n, 182u, 0x2000u); /* target subroutine */
+    const size_t l1 = n;
+    prog[n++] = enc_rrr(0x6fu, 254u, 0u, 182u); /* jmprl r254, r182 */
+    prog[n++] = enc_nop();
+    prog[n++] = enc_rrr(0x01u, 180u, 180u, 1u);
+    prog[n++] = enc_br(0x61u, (int16_t)((int)l1 - (int)n - 1), 180u);
+    prog[n++] = enc_nop();
+    /* Patch 0x2000 with `addi r181, r181, 100` (SMC invalidates IC entry!) */
+    emit_li32(prog, &n, 183u, enc_rrr(0x00u, 181u, 181u, 100u));
+    prog[n++] = enc_rrr(0x7au, 0u, 183u, 182u); /* sw r183, 0(r182) */
+    emit_li32(prog, &n, 180u, 5u);
+    const size_t l2 = n;
+    prog[n++] = enc_rrr(0x6fu, 254u, 0u, 182u);
+    prog[n++] = enc_nop();
+    prog[n++] = enc_rrr(0x01u, 180u, 180u, 1u);
+    prog[n++] = enc_br(0x61u, (int16_t)((int)l2 - (int)n - 1), 180u);
+    prog[n++] = enc_nop();
+    prog[n++] = enc_halt();
+
+    for (size_t i = 0u; i < n; ++i)
+        wr_be32(vram, 0x1000u + (uint32_t)(i * 4u), prog[i]);
+    wr_be32(vram, 0x2000u, enc_rrr(0x00u, 181u, 181u, 3u)); /* addi r181, r181, 3 */
+    wr_be32(vram, 0x2004u, enc_rrr(0x6fu, 0u, 0u, 254u));   /* jmprl r0, r254 (return) */
+    wr_be32(vram, 0x2008u, enc_nop());
+
+    CHECK(rdv_board_run_clocks(b, 4096u) == RDV_OK);
+    CHECK(b->device.risc.halted && !b->device.risc.faulted);
+    CHECK(b->device.risc.gpr[181] == 10u * 3u + 5u * 100u);
+    rdv_board_bus_destroy(b);
+    free(b);
+
+    /* Part B: Stable CRTC poll loop batching inside JIT matches unbatched JIT bit-for-bit! */
+    uint8_t *vram2 = calloc(1u, VRAM_SZ);
+    rdv_board_bus *b_fast = calloc(1u, sizeof(*b_fast));
+    rdv_board_bus *b_base = calloc(1u, sizeof(*b_base));
+    CHECK(vram2 && b_fast && b_base);
+    memset(vram, 0, VRAM_SZ);
+    setup_board(b_fast, vram, VRAM_SZ, true);
+    setup_board(b_base, vram2, VRAM_SZ, true);
+    b_fast->native_read_hook = test_crtc_read_hook;
+    b_fast->native_stable_read = test_crtc_read_hook;
+    b_base->native_read_hook = test_crtc_read_hook;
+    b_base->native_stable_read = NULL;
+
+    /* AND r180, r180, r181; BEZ r180, -2; LW r180, 0(r182) (VQuake VBlank poll pattern!) */
+    n = 0u;
+    emit_li32(prog, &n, 180u, 0u);
+    emit_li32(prog, &n, 181u, 0x4000u);
+    emit_li32(prog, &n, 182u, 0xffe00420u); /* CRTCControl */
+    const size_t poll_idx = n;
+    prog[n++] = enc_rrr(0x14u, 180u, 180u, 181u); /* and r180, r180, r181 */
+    prog[n++] = enc_br(0x60u, (int16_t)((int)poll_idx - (int)n - 1), 180u); /* bez r180, poll */
+    prog[n++] = enc_rrr(0x72u, 180u, 0u, 182u);   /* delay slot: lw r180, 0(r182) */
+    prog[n++] = enc_halt();
+    for (size_t i = 0u; i < n; ++i) {
+        wr_be32(vram, 0x1000u + (uint32_t)(i * 4u), prog[i]);
+        wr_be32(vram2, 0x1000u + (uint32_t)(i * 4u), prog[i]);
+    }
+    g_test_crtc_ctl_val = 0u;
+    CHECK(rdv_board_run_clocks(b_fast, 300u) == RDV_OK);
+    CHECK(rdv_board_run_clocks(b_base, 300u) == RDV_OK);
+    CHECK(!b_fast->device.risc.halted && !b_base->device.risc.halted);
+    CHECK(b_fast->device.risc.cycles == b_base->device.risc.cycles);
+    CHECK(b_fast->device.risc.retired == b_base->device.risc.retired);
+    CHECK(b_fast->device.risc.branches == b_base->device.risc.branches);
+    CHECK(b_fast->device.risc.fetch_pc == b_base->device.risc.fetch_pc);
+    rdv_board_jit_profile pstats;
+    CHECK(rdv_board_jit_get_profile(b_fast, &pstats) && pstats.dma_poll_clocks > 0u);
+
+    /* Flip the polled bit and verify BOTH exit the poll loop identically and halt! */
+    g_test_crtc_ctl_val = 0x4000u;
+    CHECK(rdv_board_run_clocks(b_fast, 100u) == RDV_OK);
+    CHECK(rdv_board_run_clocks(b_base, 100u) == RDV_OK);
+    CHECK(b_fast->device.risc.halted && b_base->device.risc.halted);
+    CHECK(b_fast->device.risc.cycles == b_base->device.risc.cycles);
+    CHECK(b_fast->device.risc.retired == b_base->device.risc.retired);
+    CHECK(b_fast->device.risc.branches == b_base->device.risc.branches);
+    CHECK(b_fast->device.risc.gpr[180] == b_base->device.risc.gpr[180]);
+
+    rdv_board_bus_destroy(b_fast);
+    rdv_board_bus_destroy(b_base);
+    free(b_fast);
+    free(b_base);
+    free(vram);
+    free(vram2);
+    puts("  [PASS] Indirect jump L1 + SMC invalidation & stable CRTC poll batching verified.");
+}
+
+static void test_v1000_fast_graphics_parity(void) {
+    /* Verify V1000 fast span/triangle rasterizer (RVUX_ROUNDED_Q8 modulate/fog, wide
+     * perspective, bilinear RGB565, alpha_dither) matches authoritative 5-stage core bit-for-bit! */
+    const size_t VRAM_SZ = 256u * 1024u;
+    uint8_t *vram_ref = calloc(1u, VRAM_SZ);
+    uint8_t *vram_jit = calloc(1u, VRAM_SZ);
+    rdv_board_bus *b_ref = calloc(1u, sizeof(*b_ref));
+    rdv_board_bus *b_jit = calloc(1u, sizeof(*b_jit));
+    uint32_t seeds[RDV_SEED_ROM_WORDS];
+    CHECK(vram_ref && vram_jit && b_ref && b_jit);
+    setup_board_chip(b_ref, RDV_CHIP_V1000, vram_ref, VRAM_SZ, false);
+    setup_board_chip(b_jit, RDV_CHIP_V1000, vram_jit, VRAM_SZ, true);
+    CHECK(rdv_risc_bind_v2200_seed_rom(&b_ref->device.risc, seeds, RDV_SEED_ROM_WORDS) == RDV_OK);
+    CHECK(rdv_risc_bind_v2200_seed_rom(&b_jit->device.risc, seeds, RDV_SEED_ROM_WORDS) == RDV_OK);
+
+    /* Populate a 16x16 RGB565 texture @ 0x8000 (stride 32). */
+    for (unsigned y = 0u; y < 16u; ++y) {
+        for (unsigned x = 0u; x < 16u; ++x) {
+            const uint16_t c = (uint16_t)((((x + 4u) & 31u) << 11u) |
+                                          (((y * 3u + 8u) & 63u) << 5u) |
+                                          (((x ^ y) + 4u) & 31u));
+            const uint32_t off = 0x8000u + y * 32u + x * 2u;
+            vram_ref[off] = vram_jit[off] = (uint8_t)(c >> 8u);
+            vram_ref[off + 1u] = vram_jit[off + 1u] = (uint8_t)c;
+        }
+    }
+
+    uint32_t prog[128];
+    size_t n = 0u;
+    emit_li32(prog, &n, 200u, 0x8000u);  prog[n++] = enc_spri(0u, 200u);  /* SrcBase */
+    emit_li32(prog, &n, 200u, 0x00b4u);  prog[n++] = enc_spri(1u, 200u);  /* SrcMode: 565, Modulate(3), Bilinear */
+    emit_li32(prog, &n, 200u, 0x000f000fu); prog[n++] = enc_spri(2u, 200u); /* SrcMask 16x16 */
+    emit_li32(prog, &n, 200u, 0x00200220u); prog[n++] = enc_spri(3u, 200u); /* Src=32, Dst=512, Z=64 */
+    emit_li32(prog, &n, 200u, 0x10000u); prog[n++] = enc_spri(4u, 200u);  /* DstBase */
+    emit_li32(prog, &n, 200u, 0x0010000cu); prog[n++] = enc_spri(5u, 200u); /* DstMode: Dither + Copy */
+    prog[n++] = enc_sprii(6u, 4u);                                         /* DstFmt = RGB565 */
+    emit_li32(prog, &n, 200u, UINT32_MAX); prog[n++] = enc_spri(7u, 200u); /* PMask */
+    emit_li32(prog, &n, 200u, 0x00000040u); prog[n++] = enc_spri(14u, 200u);
+    emit_li32(prog, &n, 200u, 0x00000040u); prog[n++] = enc_spri(15u, 200u);
+    emit_li32(prog, &n, 200u, 0x00000021u); prog[n++] = enc_spri(17u, 200u); /* DitherOffset */
+    emit_li32(prog, &n, 200u, 0xffd09050u); prog[n++] = enc_spri(19u, 200u); /* FGColor */
+    /* Perspective + diffuse interpolated bilinear modulated RGB565 triangle (DrawCtl = 0x13b) */
+    emit_li32(prog, &n, 200u, 0x013bu);
+    prog[n++] = enc_rrr(0x10u, 40u, 200u, 0u);
+    prog[n++] = enc_nop();
+    prog[n++] = enc_nop();
+    prog[n++] = enc_nop();
+    emit_li32(prog, &n, 128u, 4u << 16u);   /* XTop */
+    emit_li32(prog, &n, 129u, 4u << 16u);   /* YTop */
+    emit_li32(prog, &n, 131u, 1u << 24u);   /* Q = 1.0 */
+    emit_li32(prog, &n, 132u, 200u << 16u); /* R */
+    emit_li32(prog, &n, 134u, 150u << 16u); /* G */
+    emit_li32(prog, &n, 135u, 100u << 16u); /* B */
+    emit_li32(prog, &n, 137u, 2u << 24u);   /* U*Q */
+    emit_li32(prog, &n, 138u, 2u << 24u);   /* V*Q */
+    emit_li32(prog, &n, 142u, 0u);          /* dXLong */
+    emit_li32(prog, &n, 144u, 24u << 16u);  /* XMid */
+    emit_li32(prog, &n, 145u, 24u << 16u);  /* YMid */
+    emit_li32(prog, &n, 147u, 1u << 19u);   /* dQdX */
+    emit_li32(prog, &n, 148u, 2u << 16u);   /* dRdX */
+    emit_li32(prog, &n, 150u, 1u << 16u);   /* dGdX */
+    emit_li32(prog, &n, 151u, 3u << 16u);   /* dBdX */
+    emit_li32(prog, &n, 153u, 1u << 22u);   /* dUdX */
+    emit_li32(prog, &n, 154u, 1u << 21u);   /* dVdX */
+    emit_li32(prog, &n, 158u, 1u << 16u);   /* dXTop */
+    emit_li32(prog, &n, 160u, 0u);          /* prim=0 */
+    emit_li32(prog, &n, 161u, 24u << 16u);  /* YBot */
+    emit_li32(prog, &n, 163u, 0u);          /* dQdY */
+    emit_li32(prog, &n, 169u, 1u << 21u);   /* dUdY */
+    emit_li32(prog, &n, 170u, 1u << 22u);   /* dVdY */
+    emit_li32(prog, &n, 174u, 0u);          /* dXBot */
+    prog[n++] = enc_rrr(0xfeu, 176u, 176u, 0u);
+    prog[n++] = enc_halt();
+
+    for (size_t i = 0u; i < n; ++i) {
+        wr_be32(vram_ref, 0x1000u + (uint32_t)(i * 4u), prog[i]);
+        wr_be32(vram_jit, 0x1000u + (uint32_t)(i * 4u), prog[i]);
+    }
+    CHECK(rdv_board_run_clocks(b_ref, 20000u) == RDV_OK);
+    CHECK(rdv_board_run_clocks(b_jit, 20000u) == RDV_OK);
+    CHECK(b_ref->device.risc.halted && b_jit->device.risc.halted);
+    CHECK(memcmp(vram_ref, vram_jit, VRAM_SZ) == 0);
+    /* Verify triangle actually drew non-zero pixels into framebuffer! */
+    CHECK(vram_jit[0x10000u + 12u * 512u + 8u * 2u] != 0u ||
+          vram_jit[0x10000u + 12u * 512u + 8u * 2u + 1u] != 0u);
+    rdv_board_bus_destroy(b_ref);
+    rdv_board_bus_destroy(b_jit);
+    free(b_ref);
+    free(b_jit);
+    free(vram_ref);
+    free(vram_jit);
+    puts("  [PASS] V1000 fast span/triangle graphics parity (Q8 modulate + perspective + bilinear) verified.");
+}
+
+/* Regression for RELDIAG5 dmatest1: overwriting microcode in VRAM while the
+ * RISC is stalled in Decode on an empty Input FIFO must NOT un-stall the core
+ * or execute newly written instructions before the host resets/holds/redirects
+ * the RISC (or pushes FIFO input). */
+static void test_input_stall_vram_rewrite_parity(void) {
+    enum { VRAM_SZ = 65536u };
+    uint8_t *vram_ref = calloc(VRAM_SZ, 1u);
+    uint8_t *vram_jit = calloc(VRAM_SZ, 1u);
+    rdv_board_bus *b_ref = calloc(1u, sizeof(*b_ref));
+    rdv_board_bus *b_jit = calloc(1u, sizeof(*b_jit));
+    CHECK(vram_ref && vram_jit && b_ref && b_jit);
+
+    /* Sink loop: 0x00..0x10 pop in_fifo; 0x14 jmp 0; 0x18 pop in_fifo (delay slot). */
+    const uint32_t sink[8] = {
+        0x10002100u, 0x10002100u, 0x10002100u, 0x10002100u,
+        0x10002100u, 0x6c000000u, 0x10012100u, 0x00000000u
+    };
+    const uint32_t echo[8] = {
+        0x108f2100u, 0x00000000u, 0x00000000u, 0x00000000u,
+        0x10218f00u, 0x00000000u, 0x6c000000u, 0x00000000u
+    };
+    setup_board_chip(b_ref, RDV_CHIP_V1000, vram_ref, VRAM_SZ, false);
+    setup_board_chip(b_jit, RDV_CHIP_V1000, vram_jit, VRAM_SZ, true);
+    for (unsigned i = 0u; i < 8u; ++i) {
+        wr_be32(vram_ref, i * 4u, sink[i]);
+        wr_be32(vram_jit, i * 4u, sink[i]);
+    }
+    rdv_board_bus *boards[2] = {b_ref, b_jit};
+    for (unsigned k = 0u; k < 2u; ++k) {
+        boards[k]->dynarec_pace_dma = true;
+        boards[k]->dynarec_paced_block_dma = (k == 1u);
+        rdv_risc_host_start(&boards[k]->device.risc, 0u);
+        boards[k]->native[0x48] = 0u;
+        boards[k]->risc_held = false;
+        boards[k]->risc_reset_armed = false;
+        boards[k]->device.risc.host_hold = false;
+        /* Consume 1 word so both cores stall on empty in_fifo at PC=0x04. */
+        CHECK(rdv_board_native_write(boards[k], 0x00u, 4u, 0x11223344u) == RDV_OK);
+        CHECK(rdv_board_run_clocks(boards[k], 32u) == RDV_OK);
+        CHECK(boards[k]->device.risc.input.size == 0u && boards[k]->device.risc.output.size == 0u);
+    }
+
+    /* Overwrite VRAM 0x00..0x1c word-by-word while stalled, ticking between writes! */
+    for (unsigned i = 0u; i < 8u; ++i) {
+        for (unsigned k = 0u; k < 2u; ++k) {
+            CHECK(rdv_memory_write(&boards[k]->device.mem, i * 4u, 4u, echo[i]) == RDV_OK);
+            CHECK(rdv_board_run_clocks(boards[k], 64u) == RDV_OK);
+            CHECK(boards[k]->device.risc.output.size == 0u);
+        }
+    }
+
+    /* Now hold, redirect PC to 0x00 via StateData JMP 0 + NOP, release, and echo 16 words! */
+    for (unsigned k = 0u; k < 2u; ++k) {
+        CHECK(rdv_board_native_write(boards[k], 0x48u, 1u, 0x02u) == RDV_OK);
+        CHECK(rdv_board_run_clocks(boards[k], 16u) == RDV_OK);
+        CHECK(rdv_board_native_write(boards[k], 0x64u, 4u, 0x6c000000u) == RDV_OK);
+        CHECK(rdv_board_native_write(boards[k], 0x48u, 1u, 0x06u) == RDV_OK);
+        CHECK(rdv_board_run_clocks(boards[k], 16u) == RDV_OK);
+        CHECK(rdv_board_native_write(boards[k], 0x64u, 4u, 0x00000000u) == RDV_OK);
+        CHECK(rdv_board_native_write(boards[k], 0x48u, 1u, 0x06u) == RDV_OK);
+        CHECK(rdv_board_run_clocks(boards[k], 16u) == RDV_OK);
+        CHECK(rdv_board_native_write(boards[k], 0x48u, 1u, 0x00u) == RDV_OK);
+        for (unsigned w = 0u; w < 16u; ++w) {
+            const uint32_t sent = 0xa5000000u + w * 0x1111u;
+            uint32_t recd = 0u;
+            CHECK(rdv_board_native_write(boards[k], 0x00u, 4u, sent) == RDV_OK);
+            CHECK(rdv_board_run_clocks(boards[k], 64u) == RDV_OK);
+            CHECK(rdv_board_native_read(boards[k], 0x00u, 4u, &recd) == RDV_OK);
+            CHECK(recd == sent);
+        }
+        CHECK(boards[k]->device.risc.output.size == 0u);
+    }
+
+    rdv_board_bus_destroy(b_ref);
+    rdv_board_bus_destroy(b_jit);
+    free(b_ref);
+    free(b_jit);
+    free(vram_ref);
+    free(vram_jit);
+    puts("  [PASS] Input-stall VRAM microcode rewrite parity (RELDIAG5 dmatest1) verified.");
+}
+
 int main(void) {
     test_native_vram_cache_timing(false);
     test_native_vram_cache_timing(true);
@@ -3586,6 +4015,11 @@ int main(void) {
     test_native_custom_profile();
     test_clocked_kernel_coverage();
     test_v1000_cache_timing();
+    test_v1000_block_cache_timing();
+    test_paced_block_dma_equivalence();
+    test_indirect_jump_l1_and_poll_batching();
+    test_v1000_fast_graphics_parity();
+    test_input_stall_vram_rewrite_parity();
     test_native_clocked_pipeline(RDV_CHIP_V1000);
     test_native_clocked_pipeline(RDV_CHIP_V2200);
     test_fifo_spr_loop();

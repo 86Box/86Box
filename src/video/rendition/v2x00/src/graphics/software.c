@@ -41,8 +41,11 @@ void rdv_software_graphics_apply_hardware_defaults(rdv_software_graphics *e) {
 }
 void rdv_software_graphics_bind_pixels(rdv_software_graphics *e,
                                        struct rdv_pixel_registers *pixels) {
-    if (e && !e->active)
+    if (e && !e->active) {
         e->pixel_state = pixels;
+        e->scalar_modes_valid = false;
+        e->scalar_modes_generation = 0u;
+    }
 }
 void rdv_software_graphics_init(rdv_software_graphics *e, rdv_risc *r, bool sgram) {
     memset(e, 0, sizeof(*e));
@@ -929,7 +932,7 @@ rdv_result rdv_software_graphics_fast_fill(rdv_software_graphics *e, const rdv_g
         return RDV_ERR_UNIMPLEMENTED;
     }
 
-    if (m->write_observer)
+    if (rdv_memory_write_observed(m, p->base_address, len * bpp))
         m->write_observer(m->write_observer_user, p->base_address, len * bpp);
     if (m->write_watch)
         m->write_watch(m->write_watch_user, p->base_address, len * bpp);

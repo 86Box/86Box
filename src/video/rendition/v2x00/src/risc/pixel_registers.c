@@ -111,6 +111,7 @@ void rdv_pixel_registers_init(rdv_pixel_registers *state, rdv_memory *memory) {
     state->known_bits[RDV_PIXEL_SRC_MODE] = 1u << 17u; /* SpecularEn cleared. */
     state->words[RDV_PIXEL_YUV_CONTRAST] = 41u;
     state->known_bits[RDV_PIXEL_YUV_CONTRAST] = 255u;
+    state->generation = 1u;
 }
 
 void rdv_pixel_registers_apply_hardware_defaults(rdv_pixel_registers *state) {
@@ -131,6 +132,7 @@ void rdv_pixel_registers_apply_hardware_defaults(rdv_pixel_registers *state) {
     state->words[RDV_PIXEL_FG_COLOR] = 0xff000000u;
     state->words[RDV_PIXEL_YUV_CONTRAST] = 41u;
     state->dst_color_valid = true;
+    state->generation++;
 }
 
 void rdv_pixel_registers_bind_sync(rdv_pixel_registers *state, void *user,
@@ -244,6 +246,7 @@ rdv_result rdv_pixel_registers_write(void *user, uint8_t index, uint32_t value) 
                 (state->words[RDV_PIXEL_STRIDE] & ~mask) | (value & mask);
             mark_written(state, RDV_PIXEL_STRIDE, mask);
             state->write_count[index]++;
+            state->generation++;
             return RDV_OK;
         }
     }
@@ -252,12 +255,15 @@ rdv_result rdv_pixel_registers_write(void *user, uint8_t index, uint32_t value) 
         state->words[field->target] = (state->words[field->target] & ~mask) | (value & mask);
         mark_written(state, field->target, mask);
         state->write_count[index]++;
+        state->generation++;
         return RDV_OK;
     }
 
     rc = write_direct(state, index, value);
-    if (rc == RDV_OK)
+    if (rc == RDV_OK) {
         state->write_count[index]++;
+        state->generation++;
+    }
     return rc;
 }
 
@@ -319,8 +325,12 @@ void rdv_pixel_registers_set_pick(rdv_pixel_registers *state, bool valid, bool h
         return;
     state->pick_valid = valid;
     state->pick_hit = hit;
-    state->words[RDV_PIXEL_PICK] = (state->words[RDV_PIXEL_PICK] & ~0x00030000u) |
-                                   ((uint32_t)valid << 16u) | ((uint32_t)hit << 17u);
+    const uint32_t next = (state->words[RDV_PIXEL_PICK] & ~0x00030000u) |
+                          ((uint32_t)valid << 16u) | ((uint32_t)hit << 17u);
+    if (next != state->words[RDV_PIXEL_PICK]) {
+        state->words[RDV_PIXEL_PICK] = next;
+        state->generation++;
+    }
     state->known_bits[RDV_PIXEL_PICK] |= 0x00030000u;
 }
 
@@ -328,9 +338,11 @@ void rdv_pixel_registers_set_pick_hit(rdv_pixel_registers *state, bool hit) {
     if (!state)
         return;
     state->pick_hit = hit;
-    if (hit)
-        state->words[RDV_PIXEL_PICK] |= 1u << 17u;
-    else
-        state->words[RDV_PIXEL_PICK] &= ~(1u << 17u);
+    const uint32_t next = hit ? (state->words[RDV_PIXEL_PICK] | (1u << 17u))
+                              : (state->words[RDV_PIXEL_PICK] & ~(1u << 17u));
+    if (next != state->words[RDV_PIXEL_PICK]) {
+        state->words[RDV_PIXEL_PICK] = next;
+        state->generation++;
+    }
     state->known_bits[RDV_PIXEL_PICK] |= 1u << 17u;
 }

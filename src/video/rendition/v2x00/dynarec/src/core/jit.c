@@ -12,7 +12,8 @@ typedef void (*vrd_native_entry_fn)(vrd_cpu *cpu);
 static void reserve_block_fetches(vrd_cpu *cpu, const vrd_block *blk) {
     /* Reserve complete cache-line portions, including the branch delay slot.
      * ICacheOff forces a miss on each instruction fetch. */
-    const unsigned fetch_step = (cpu->flag & 8u) ? 4u : 32u;
+    const unsigned line_bytes = 1u << (cpu->timed_i_line_shift ? cpu->timed_i_line_shift : 5u);
+    const unsigned fetch_step = (cpu->flag & 8u) ? 4u : line_bytes;
     const unsigned block_bytes = blk->guest_insns * 4u;
     uint32_t *tail = blk->has_timer ? cpu->timer_fetch_tail : NULL;
     if (tail)
@@ -76,6 +77,7 @@ vrd_exit_reason vrd_jit_run(vrd_jit *jit, vrd_cpu *cpu, int32_t cycle_budget) {
 
     cpu->jit        = jit;
     cpu->smc_bitmap = jit->smc.page_count;
+    cpu->ic_table   = jit->ic_table;
     cpu->current_block_id = UINT32_MAX;
     cpu->cycles_left = cycle_budget;
     cpu->exit_reason = VRD_EXIT_NONE;

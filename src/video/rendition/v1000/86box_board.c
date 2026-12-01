@@ -21,6 +21,9 @@
 
 #include "../86box_settings.h"
 #include "rdv2x/seed_rom.h"
+#ifdef RDV2X_THREADED_PIXELS
+#    include "../v2x00/src/graphics/software_pixel_worker.h"
+#endif
 
 #define VERITE_ROM "roms/video/verite/phx49.rom"
 #define ROM_SIZE   0x8000
@@ -568,8 +571,10 @@ verite_risc_stable_read(void *priv, unsigned offset, unsigned width, uint32_t *v
 {
     verite_t *v = priv;
     /* Scanout and DDC changes are serialized with verite_sync(). Once
-       CRTC_HORZ has been latched, another CRTC_CTL read leaves it unchanged. */
-    if (offset != CRTC_CTL || width != 4 || v->crtc_horz_readback != verite_reg(v, CRTC_HORZ))
+       CRTC_HORZ has been latched, CRTC_TEST / CRTC_CTL / CRTC_STATUS reads
+       have no side effects and stay constant during the current sync slice. */
+    if ((offset != CRTC_CTL && offset != CRTC_TEST && offset != CRTC_STATUS) ||
+        width != 4 || v->crtc_horz_readback != verite_reg(v, CRTC_HORZ))
         return false;
     *value = verite_ext_read(v, offset, width);
     return true;
@@ -594,6 +599,16 @@ verite_dma_read(void *priv, uint32_t address, uint32_t *value)
         return RDV_ERR_MEMORY;
     *value = le32_to_cpu(mem_readl_phys(address));
     return RDV_OK;
+}
+
+static unsigned
+verite_dma_read_dwords(void *priv, uint32_t address, uint32_t *words, unsigned count)
+{
+    (void) priv;
+    const unsigned copied = mem_read_phys_block(words, address, count * sizeof(*words)) / sizeof(*words);
+    for (unsigned i = 0; i < copied; ++i)
+        words[i] = le32_to_cpu(words[i]);
+    return copied;
 }
 
 static void
@@ -623,7 +638,17 @@ verite_port_read(uint16_t port, unsigned width, verite_t *v)
 {
     const unsigned reg = port & 0xff;
     uint32_t value = 0;
-    verite_sync(v);
+    if (reg < 0x10 || reg == 0x42 || reg == 0x48 || reg == 0x4a || reg == 0x64) {
+        verite_sync(v);
+    } else {
+        const uint64_t period = TICK_US * TIMER_USEC;
+        const uint64_t remaining = MIN(timer_get_remaining_u64(&v->timer), period);
+        const unsigned elapsed = (unsigned) ((period - remaining) * (TICK_US * RISC_MHZ) / period);
+        if (elapsed >= v->tick_cycles + 128u)
+            verite_sync(v);
+    }
+    if (reg == 0x50 && width == 4 && v->board.initialized)
+        return rdv_dma_command_status(&v->board.dma);
     if (reg >= 0x80)
         return verite_ext_read(v, reg, width);
     if (reg < 0x10) {
@@ -1012,6 +1037,7 @@ verite_init(const device_t *info)
     rdv86_apply_shared_settings(&v->board);
     rdv_board_jit_bind_hardware_mode(&v->board);
     v->board.dynarec_pace_dma = true;
+    v->board.dynarec_paced_block_dma = true;
     if (rdv_risc_bind_v2200_seed_rom(&v->board.device.risc, v->seeds, RDV_SEED_ROM_WORDS) != RDV_OK ||
         rdv86_apply_perspective_setting(&v->board) != RDV_OK)
         goto fail_board;
@@ -1024,10 +1050,14 @@ verite_init(const device_t *info)
     v->board.native_changed = verite_risc_write;
     v->board.native_changed_user = v;
     rdv_board_bind_host_dma(&v->board, (rdv_host_bus) {
-        .read_dword = verite_dma_read, .bus_master_enabled = true,
+        .read_dword = verite_dma_read, .read_dwords = verite_dma_read_dwords,
+        .bus_master_enabled = true,
         .allow_unaligned_payload = device_get_config_int("compat_unaligned_dma") > 0,
         .allow_zero_terminator = device_get_config_int("compat_zero_dma_terminator") > 0
     });
+#ifdef RDV2X_THREADED_PIXELS
+    v->board.pixel_worker = rdv_pixel_worker_create(v->seeds, RDV_SEED_ROM_WORDS);
+#endif
 
     v->ramdac = device_add(&bt485_ramdac_device);
     v->ddc_bus = i2c_gpio_init("Vérité DDC");
@@ -1052,6 +1082,10 @@ verite_init(const device_t *info)
     return v;
 
 fail_board:
+#ifdef RDV2X_THREADED_PIXELS
+    rdv_pixel_worker_destroy(v->board.pixel_worker);
+    v->board.pixel_worker = NULL;
+#endif
     rdv_board_bus_destroy(&v->board);
 fail_svga:
     timer_disable(&v->vga.svga.timer);
@@ -1086,6 +1120,10 @@ verite_close(void *priv)
                   " native_retired=%" PRIu64 "\n", stats.dma_poll_clocks, stats.dma_scalar_clocks,
                   v->board.clock, stats.native_retired);
     }
+#ifdef RDV2X_THREADED_PIXELS
+    rdv_pixel_worker_destroy(v->board.pixel_worker);
+    v->board.pixel_worker = NULL;
+#endif
     rdv_board_bus_destroy(&v->board);
     svga_close(&v->vga.svga);
     ddc_close(v->ddc_monitor);

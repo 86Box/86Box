@@ -65,13 +65,14 @@ typedef enum vrd_helper_id {
 
 struct vrd_cpu;
 struct vrd_jit;
+struct vrd_ic_entry;
 
 typedef uint32_t (*vrd_mmio_read_fn)(void *user, uint32_t addr, uint32_t width);
 typedef void (*vrd_mmio_write_fn)(void *user, uint32_t addr, uint32_t width, uint32_t value);
 typedef void (*vrd_spr_write_fn)(void *user, uint8_t index, uint32_t value);
 typedef uint32_t (*vrd_pixel_status_fn)(void *user);
 typedef uint32_t (*vrd_gfx_exec_fn)(void *user, struct vrd_cpu *cpu, uint32_t pc, uint32_t raw_ir);
-typedef void (*vrd_fifo_refill_fn)(void *user, struct vrd_cpu *cpu);
+typedef void (*vrd_fifo_refill_fn)(void *user, struct vrd_cpu *cpu, uint32_t min_words);
 typedef void (*vrd_vram_timing_fn)(void *user, struct vrd_cpu *cpu, uint32_t address,
                                    unsigned bytes, bool instruction);
 typedef bool (*vrd_warm_instruction_fn)(void *user, const struct vrd_cpu *cpu, uint32_t pc);
@@ -104,6 +105,15 @@ typedef struct vrd_cpu {
     uint32_t vram_bytes;
     uint32_t vram_fast_limit;
     uint32_t last_timed_data_line;
+    uint32_t timed_i_line_shift;
+    uint32_t timed_d_line_shift;
+    uint32_t icache_set_mask;
+    uint32_t dcache_set_mask;
+    uint32_t dcache_inline_ok;
+    uint16_t line_off_tag;
+    uint16_t line_off_ready;
+    uint16_t line_off_valid;
+    uint16_t line_stride;
     unsigned pending_load;
     uint32_t prefetched_pc;
     uint32_t timed_loop_ready;
@@ -159,6 +169,10 @@ typedef struct vrd_cpu {
     vrd_warm_instruction_fn warm_instruction; /* zero-wait hit that survives a pure loop */
     vrd_timed_prefetch_fn timed_prefetch;
     uint64_t extra_loop_fetch_hits;
+    uint64_t extra_d_hits;
+    const uint8_t *icache_lines;
+    const uint8_t *dcache_lines;
+    struct vrd_ic_entry *ic_table;
 
     bool halted;
     bool faulted;

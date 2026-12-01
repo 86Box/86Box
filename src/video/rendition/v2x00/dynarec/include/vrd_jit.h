@@ -13,6 +13,7 @@
 #define VRD_CODE_CACHE_BYTES (8u * 1024u * 1024u) /* 8 MiB native code cache */
 #define VRD_BLOCK_POOL_MAX   16384u
 #define VRD_L1_TABLE_SIZE    4096u
+#define VRD_IC_TABLE_SIZE    1024u                /* Inline indirect-jump L1 cache */
 #define VRD_HASH_TABLE_SIZE  32768u
 #define VRD_MAX_BLOCK_CODE_PAGES \
     ((VRD_MAX_BLOCK_INSNS * 4u + 2u * ((1u << VRD_SMC_PAGE_SHIFT) - 1u)) >> VRD_SMC_PAGE_SHIFT)
@@ -56,6 +57,7 @@ typedef struct vrd_block {
     uint32_t          seg_key;       /* 0xffffffff if !uses_seg */
     uint32_t          drawctl_key;   /* 0xffffffff if !uses_tri_shadow */
     uint32_t          guest_insns;
+    uint32_t          guest_cycles;
     uint16_t          load_at[VRD_MAX_BLOCK_INSNS + 1u];
     uint64_t          entry_reads[2];
     uint32_t          code_size;
@@ -70,6 +72,7 @@ typedef struct vrd_block {
     bool              has_timer;
     bool              timed;
     bool              timed_fetch_loop; /* a pinned loop contained in one VRAM I-cache line */
+    bool              pure_poll_loop;   /* pinned read-only loop with invariant single MMIO load */
     vrd_block_exit    exits[VRD_MAX_BLOCK_EXITS];
     vrd_chain_edge   *incoming;      /* all blocks currently chained TO this block */
     vrd_code_page_ref page_refs[VRD_MAX_BLOCK_CODE_PAGES];
@@ -90,6 +93,12 @@ typedef struct vrd_jit_stats {
     uint64_t compile_failures;
 } vrd_jit_stats;
 
+typedef struct vrd_ic_entry {
+    uint32_t pc;
+    uint32_t key;
+    uint8_t *body;
+} vrd_ic_entry;
+
 typedef struct vrd_jit {
     vrd_arch               arch;
     uint8_t               *code_buf;  /* emission and relative-address calculations */
@@ -101,6 +110,7 @@ typedef struct vrd_jit {
     uint32_t               block_count;
     uint32_t               block_cap;
     vrd_block             *l1[VRD_L1_TABLE_SIZE];
+    vrd_ic_entry           ic_table[VRD_IC_TABLE_SIZE];
     vrd_block             *hash[VRD_HASH_TABLE_SIZE];
     vrd_code_page_ref    **code_pages;
     vrd_smc_state          smc;

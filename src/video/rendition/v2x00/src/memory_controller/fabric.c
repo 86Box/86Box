@@ -795,6 +795,62 @@ static rdv_result reserve_graphics(rdv_fabric *f, rdv_fabric_master master, uint
     while (bytes) {
         const uint64_t until_row_end = row_bytes - (address & (row_bytes - 1u));
         const unsigned until_burst_end = burst - (address & (burst - 1u));
+        /* O(1) fast path for multiple aligned full bursts staying in the same
+         * open DRAM row and bank before the next scanout or refresh event. */
+        if (until_burst_end == burst && bytes >= (uint64_t)burst * 2u &&
+            until_row_end >= (uint64_t)burst * 2u && !f->refresh_pending &&
+            now >= f->bus_busy_until) {
+            uint64_t limit = bytes < until_row_end ? bytes : until_row_end;
+            if (f->cfg.banks > 1u && f->cfg.bank_bit < f->cfg.row_bit) {
+                const uint64_t bank_bytes = UINT64_C(1) << f->cfg.bank_bit;
+                const uint64_t until_bank_end = bank_bytes - (address & (bank_bytes - 1u));
+                if (until_bank_end < limit)
+                    limit = until_bank_end;
+            }
+            if (wrap_mask) {
+                const uint64_t until_wrap = (uint64_t)wrap_mask + 1u - address;
+                if (until_wrap < limit)
+                    limit = until_wrap;
+            }
+            uint64_t k = limit / burst;
+            if (k >= 2u) {
+                const unsigned bank_id = (address >> f->cfg.bank_bit) & (f->cfg.banks - 1u);
+                const uint32_t row = address >> f->cfg.row_bit;
+                rdv_fabric_bank *bank = &f->bank[bank_id];
+                if (bank->row_valid && bank->open_row == row && now >= bank->busy_until) {
+                    uint64_t horizon = UINT64_MAX;
+                    if (f->scanout.line_q8)
+                        horizon = f->scanout_next;
+                    if (f->cfg.refresh_interval_mclks && f->next_refresh < horizon)
+                        horizon = f->next_refresh;
+                    const unsigned clocks = sgram_fill ? ((f->memdiag & (1u << 8u)) ? 1u : 2u)
+                                                       : (burst + 7u) / 8u;
+                    const uint64_t dur = (uint64_t)f->cfg.row_hit_mclks + clocks;
+                    if (horizon > now && dur) {
+                        const uint64_t safe_k = 1u + (horizon - 1u - now) / dur;
+                        if (safe_k < k)
+                            k = safe_k;
+                        const uint64_t max_no_ovf = (UINT64_MAX - now) / dur;
+                        if (max_no_ovf < k)
+                            k = max_no_ovf;
+                        if (k >= 2u) {
+                            done = now + k * dur;
+                            bank->busy_until = done;
+                            f->bus_busy_until = done;
+                            f->stats.row_hits += k;
+                            f->stats.pixel_bursts += k;
+                            const uint64_t chunk = k * burst;
+                            address += (uint32_t)chunk;
+                            if (wrap_mask)
+                                address &= wrap_mask;
+                            bytes -= chunk;
+                            now = done;
+                            continue;
+                        }
+                    }
+                }
+            }
+        }
         unsigned n = bytes < until_burst_end ? (unsigned)bytes : until_burst_end;
         if (n > until_row_end)
             n = (unsigned)until_row_end;

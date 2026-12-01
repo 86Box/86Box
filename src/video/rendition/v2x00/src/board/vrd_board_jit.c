@@ -29,9 +29,16 @@ typedef struct vrd_board_jit {
     bool hardware_mode;
     void *fabric_write_user;
     void (*fabric_write)(void *, uint32_t, unsigned);
+    uint32_t poll_block_id;
+    uint32_t poll_addr;
+    uint32_t poll_width;
+    uint32_t poll_val;
+    uint64_t poll_branches;
+    unsigned poll_hits;
 } vrd_board_jit;
 
 static bool board_allows_tri_z_clear(const rdv_risc *r);
+static void bridge_pump_host_fifo(rdv_board_bus *b, vrd_cpu *c, uint32_t min_words);
 
 static inline uint32_t jit_bswap32(uint32_t v) {
     return (v >> 24u) | ((v >> 8u) & 0xff00u) | ((v << 8u) & 0xff0000u) | (v << 24u);
@@ -41,24 +48,126 @@ static inline bool is_fifo_r(uint8_t r) {
     return r == 32u || r == 33u || r == 40u || r == 41u;
 }
 
+static bool bridge_try_stable_mmio_read(rdv_board_bus *b, uint32_t addr, uint32_t width,
+                                        uint32_t *out) {
+    if (!b->native_stable_read || !b->device.mem.mmio_read)
+        return false;
+    uint32_t mapped = addr;
+    if (b->device.mem.mmio_alias_base && mapped - b->device.mem.mmio_alias_base <= 0xffcu)
+        mapped = 0xffe00000u + (mapped - b->device.mem.mmio_alias_base);
+    if (b->device.chip == RDV_CHIP_V1000) {
+        if (mapped < 0xffe00400u || mapped >= 0xffe00800u)
+            return false;
+        const unsigned off = 0x80u + (mapped - 0xffe00400u) / 8u;
+        if (off >= 0xb0u && off < 0xc0u)
+            return false;
+        const unsigned native_width = width == 2u ? 4u : width;
+        uint32_t val = 0u;
+        if (!b->native_stable_read(b->native_changed_user, off, native_width, &val))
+            return false;
+        if (width == 2u)
+            val = (val >> ((mapped & 2u) ? 0u : 16u)) & 0xffffu;
+        *out = val;
+        return true;
+    }
+    if (mapped >= 0xffe00400u && mapped <= 0xffe00560u && !(mapped & 31u)) {
+        const unsigned off = (mapped - 0xffe00000u) / 8u;
+        return b->native_stable_read(b->native_changed_user, off, width, out);
+    }
+    return false;
+}
+
 static uint32_t bridge_mmio_read(void *user, uint32_t addr, uint32_t width) {
     rdv_board_bus *b = (rdv_board_bus *)user;
     uint32_t out = 0u;
-    if (b->dynarec)
-        b->device.risc.drawctl = ((vrd_board_jit *)b->dynarec)->cpu.drawctl;
+    vrd_board_jit *j = (vrd_board_jit *)b->dynarec;
+    if (j) {
+        vrd_cpu *c = &j->cpu;
+        b->device.risc.drawctl = c->drawctl;
+        if (b->dynarec_paced_block_dma && b->dma.busy)
+            bridge_pump_host_fifo(b, c, 0u);
+        uint32_t stable_val = 0u;
+        if (c->current_block_id < j->jit.block_count &&
+            j->jit.blocks[c->current_block_id].pure_poll_loop &&
+            bridge_try_stable_mmio_read(b, addr, width, &stable_val)) {
+            const vrd_block *blk = &j->jit.blocks[c->current_block_id];
+            if (j->poll_block_id == blk->id && j->poll_addr == addr &&
+                j->poll_width == width && j->poll_val == stable_val &&
+                c->branches > j->poll_branches) {
+                j->poll_branches = c->branches;
+                if (++j->poll_hits >= 2u && c->cycles_left > (int32_t)blk->guest_cycles &&
+                    (!blk->timed_fetch_loop || c->timed_loop_ready)) {
+                    const uint32_t skip = (uint32_t)(c->cycles_left - 1) / blk->guest_cycles;
+                    if (skip) {
+                        const uint64_t skip_cycles = (uint64_t)skip * blk->guest_cycles;
+                        const uint64_t skip_insns  = (uint64_t)skip * blk->guest_insns;
+                        c->cycles      += skip_cycles;
+                        c->retired     += skip_insns;
+                        c->branches    += skip;
+                        c->block_execs += skip;
+                        c->cycles_left -= (int32_t)skip_cycles;
+                        if (blk->timed_fetch_loop)
+                            c->extra_loop_fetch_hits += skip;
+                        j->dma_poll_clocks += skip_cycles;
+                        j->poll_branches = c->branches;
+                    }
+                }
+            } else {
+                j->poll_block_id = blk->id;
+                j->poll_addr     = addr;
+                j->poll_width    = width;
+                j->poll_val      = stable_val;
+                j->poll_branches = c->branches;
+                j->poll_hits     = 0u;
+            }
+            return stable_val;
+        }
+        j->poll_block_id = UINT32_MAX;
+    }
     if (b->device.mem.mmio_read)
         (void)b->device.mem.mmio_read(b->device.mem.mmio_user, addr, width, &out);
     return out;
 }
 
+static void board_jit_refresh_cache_ptrs(const rdv_board_bus *b, vrd_cpu *c) {
+    const rdv_fabric *f = &b->fabric;
+    if (!c->vram_timing || !f->ready) {
+        c->icache_lines = NULL;
+        c->dcache_lines = NULL;
+        c->dcache_inline_ok = 0u;
+        return;
+    }
+    const bool i_bypass = f->memctl_configured &&
+                          ((f->memdiag & (1u << 6u)) || ((f->memctl & (1u << 14u)) && !f->video_blank));
+    c->icache_lines = (f->cfg.i_sets && f->icache_active_last && f->bound_risc && !i_bypass)
+                          ? (const uint8_t *)f->i_line
+                          : NULL;
+    const bool d_bypass = f->memctl_configured &&
+                          ((f->memdiag & (1u << 3u)) || ((f->memctl & (1u << 14u)) && !f->video_blank));
+    if (!f->cfg.shared_line_bytes && f->cfg.d_sets > 1u && f->cfg.hit_cycles <= 1u && !d_bypass) {
+        c->dcache_lines = (const uint8_t *)f->d_line;
+        c->dcache_inline_ok = 1u;
+    } else {
+        c->dcache_lines = NULL;
+        c->dcache_inline_ok = 0u;
+    }
+}
+
 static void bridge_mmio_write(void *user, uint32_t addr, uint32_t width, uint32_t val) {
     rdv_board_bus *b = (rdv_board_bus *)user;
-    if (b->dynarec)
-        b->device.risc.drawctl = ((vrd_board_jit *)b->dynarec)->cpu.drawctl;
+    if (b->dynarec) {
+        vrd_board_jit *j = (vrd_board_jit *)b->dynarec;
+        j->poll_block_id = UINT32_MAX;
+        b->device.risc.drawctl = j->cpu.drawctl;
+    }
     if (b->device.mem.mmio_write)
         (void)b->device.mem.mmio_write(b->device.mem.mmio_user, addr, width, val);
-    if (b->dynarec)
-        ((vrd_board_jit *)b->dynarec)->cpu.riscintr = b->device.risc.riscintr;
+    if (b->dynarec) {
+        vrd_cpu *c = &((vrd_board_jit *)b->dynarec)->cpu;
+        c->riscintr = b->device.risc.riscintr;
+        if (c->vram_timing)
+            board_jit_refresh_cache_ptrs(b, c);
+    }
 }
 
 static uint32_t bridge_pixel_status(void *user) {
@@ -103,6 +212,21 @@ static void board_jit_write_observer(void *user, uint32_t address, unsigned byte
 bool vrd_board_jit_observes_writes(const rdv_board_bus *b) {
     return b->device.mem.write_observer == board_jit_write_observer &&
            b->device.mem.write_observer_user == b;
+}
+
+static void board_jit_sync_write_observer_range(rdv_board_bus *b) {
+    vrd_board_jit *j = b ? (vrd_board_jit *)b->dynarec : NULL;
+    if (!j || !vrd_board_jit_observes_writes(b)) {
+        if (b) {
+            b->device.mem.observer_min_addr = NULL;
+            b->device.mem.observer_max_addr = NULL;
+        }
+        return;
+    }
+    const bool ranged = !j->cpu.vram_timing && !b->dynarec_force_interpreter &&
+                        !vrd_board_jit_uses_scheduler(b);
+    b->device.mem.observer_min_addr = ranged ? &j->jit.smc.min_addr : NULL;
+    b->device.mem.observer_max_addr = ranged ? &j->jit.smc.max_addr : NULL;
 }
 
 static void board_jit_set_timed_memory(rdv_board_bus *b, bool enabled) {
@@ -161,8 +285,10 @@ static void bridge_vram_timing(void *user, vrd_cpu *cpu, uint32_t address, unsig
     }
     if (result != RDV_OK)
         return;
-    if (!instruction)
-        cpu->last_timed_data_line = address >> 4u;
+    if (instruction)
+        board_jit_refresh_cache_ptrs(b, cpu);
+    else
+        cpu->last_timed_data_line = offset >> cpu->timed_d_line_shift;
     /* Fetch completion is measured from a zero-wait instruction hit.
      * For data accesses the base issue slot already covers one clock. */
     const unsigned base = instruction ? 0u : 1u;
@@ -178,6 +304,17 @@ static void board_jit_bind_native_timing(const rdv_board_bus *b, vrd_cpu *c) {
     c->vram_timing = timed ? bridge_vram_timing : NULL;
     c->warm_instruction = timed ? bridge_warm_instruction : NULL;
     c->timed_prefetch = timed ? bridge_timed_prefetch : NULL;
+    c->timed_i_line_shift = b->fabric.i_line_shift ? b->fabric.i_line_shift : 5u;
+    c->timed_d_line_shift = rdv_fabric_data_shift(&b->fabric) ? rdv_fabric_data_shift(&b->fabric) : 4u;
+    c->icache_set_mask = b->fabric.cfg.i_sets ? (b->fabric.cfg.i_sets - 1u) : 0u;
+    c->dcache_set_mask = (!b->fabric.cfg.shared_line_bytes && b->fabric.cfg.d_sets > 1u)
+                             ? (b->fabric.cfg.d_sets - 1u)
+                             : 0u;
+    c->line_off_tag = (uint16_t)offsetof(rdv_fabric_line, tag);
+    c->line_off_ready = (uint16_t)offsetof(rdv_fabric_line, ready_sclk);
+    c->line_off_valid = (uint16_t)offsetof(rdv_fabric_line, valid);
+    c->line_stride = (uint16_t)sizeof(rdv_fabric_line);
+    board_jit_refresh_cache_ptrs(b, c);
 }
 
 /* Read any Verite architectural register from live vrd_cpu (popping/peeking FIFO if needed).
@@ -265,7 +402,7 @@ static bool draw_count_active(uint8_t op, uint32_t count) {
 /* Pump host-staged FIFO words AND active PCI bus-master DMA words directly into
  * vrd_cpu's input FIFO so streaming 3D workloads (VQuake / Interstate '76 / RRedline)
  * run 100% natively in the JIT without falling back to the 5-stage interpreter! */
-static void bridge_pump_host_fifo(rdv_board_bus *b, vrd_cpu *c) {
+static void bridge_pump_host_fifo(rdv_board_bus *b, vrd_cpu *c, uint32_t min_words) {
     while (b->host_fifo_count && c->in_size < c->in_limit) {
         const rdv_host_fifo_word *head = &b->host_fifo[b->host_fifo_head];
         uint32_t word = rdv_dma_swap_word(head->value, head->offset >> 2u);
@@ -277,7 +414,130 @@ static void bridge_pump_host_fifo(rdv_board_bus *b, vrd_cpu *c) {
     }
     if (!b->host_fifo_count)
         b->host_fifo_head = 0u;
-    if (!b->dynarec_pace_dma && b->dma.busy && !b->dma.faulted && b->host.read_dword &&
+    if (b->dynarec_paced_block_dma && b->dma.busy && !b->dma.faulted && b->host.read_dword &&
+        b->host.bus_master_enabled && (b->pci_config[4] & 4u) && (b->native[0x72] & 8u)) {
+        uint64_t now = c->cycles;
+        const uint64_t period = (uint64_t)b->fabric.host_word_cycles + 1u;
+        unsigned steps = 0u;
+        unsigned data_words = 0u;
+        while (b->dma.busy && !b->dma.faulted && steps < 64u) {
+            if (!b->dma_due_valid) {
+                uint64_t due = 0u;
+                if (rdv_fabric_request_host(&b->fabric, now + 1u, 1u, &due) != RDV_OK)
+                    break;
+                b->dma_due = due;
+                b->dma_due_valid = true;
+            }
+            if (b->dma_due > now) {
+                if (!min_words || c->in_size >= min_words || c->cycles_left <= 0)
+                    break;
+                const uint64_t wait = b->dma_due - now;
+                if (wait > (uint64_t)c->cycles_left)
+                    break;
+                c->cycles += wait;
+                c->cycles_left -= (int32_t)wait;
+                b->device.risc.stalls += wait;
+                now = c->cycles;
+            }
+            if (b->dma.descriptor_loaded && c->in_size >= c->in_limit) {
+                if (now + 1u > b->dma_pace_floor)
+                    b->dma_pace_floor = now + 1u;
+                break;
+            }
+            uint64_t t_first = b->dma_due;
+            if (b->dma_pace_floor > t_first)
+                t_first = b->dma_pace_floor;
+            if (t_first > now) {
+                if (!min_words || c->in_size >= min_words || c->cycles_left <= 0)
+                    break;
+                const uint64_t wait = t_first - now;
+                if (wait > (uint64_t)c->cycles_left)
+                    break;
+                c->cycles += wait;
+                c->cycles_left -= (int32_t)wait;
+                b->device.risc.stalls += wait;
+                now = c->cycles;
+            }
+            const bool payload = b->dma.descriptor_loaded;
+            const unsigned tail = (c->in_head + c->in_size) & 31u;
+            uint32_t *slot = &c->in_fifo[tail];
+            if (payload && b->host.read_dwords) {
+                unsigned space = c->in_limit - c->in_size;
+                if (space > 32u - tail)
+                    space = 32u - tail;
+                if (space > 64u - steps)
+                    space = 64u - steps;
+                if (period) {
+                    const uint64_t due_words = 1u + (now - t_first) / period;
+                    if (due_words < space)
+                        space = (unsigned)due_words;
+                }
+                const unsigned copied = rdv_dma_read_burst(&b->dma, &b->host, slot, space);
+                if (copied) {
+                    c->in_size += copied;
+                    steps += copied;
+                    data_words += copied;
+                    const uint64_t t_last = t_first + (uint64_t)(copied - 1u) * period;
+                    if (copied > 1u) {
+                        b->fabric.host_requests += copied - 1u;
+                        b->fabric.stats.requests[RDV_MASTER_DMA] += copied - 1u;
+                        if (t_last > b->fabric.host_bus_busy_until)
+                            b->fabric.host_bus_busy_until = t_last;
+                    }
+                    b->dma_pace_floor = 0u;
+                    if (b->dma.busy && t_last < now) {
+                        uint64_t due = 0u;
+                        if (rdv_fabric_request_host(&b->fabric, t_last + 1u, 1u, &due) == RDV_OK) {
+                            b->dma_due = due;
+                            b->dma_due_valid = true;
+                        } else {
+                            b->dma_due_valid = false;
+                            break;
+                        }
+                    } else {
+                        b->dma_due_valid = false;
+                    }
+                    continue;
+                }
+            }
+            rdv_result rc = rdv_dma_step_to_slot(&b->dma, &b->host, slot);
+            ++steps;
+            if (rc != RDV_OK && rc != RDV_HALT && rc != RDV_STALL_INPUT) {
+                if (b->dma.faulted)
+                    b->interrupt_status |= 0x20u;
+                break;
+            }
+            if (payload && rc == RDV_OK) {
+                c->in_size++;
+                ++data_words;
+            }
+            if (rc != RDV_STALL_INPUT) {
+                b->dma_pace_floor = 0u;
+                if (b->dma.busy && t_first < now) {
+                    uint64_t due = 0u;
+                    if (rdv_fabric_request_host(&b->fabric, t_first + 1u, 1u, &due) == RDV_OK) {
+                        b->dma_due = due;
+                        b->dma_due_valid = true;
+                    } else {
+                        b->dma_due_valid = false;
+                        break;
+                    }
+                } else {
+                    b->dma_due_valid = false;
+                }
+            }
+            if (rc == RDV_STALL_INPUT || rc == RDV_HALT)
+                break;
+        }
+        if (steps >= 64u && data_words == 0u && b->dma.busy && !b->dma.faulted) {
+            b->dma.busy = false;
+            b->dma.faulted = true;
+            b->dma.error = RDV_ERR_CONFIG;
+            b->interrupt_status |= 0x20u;
+        }
+        if (b->dma.done)
+            b->interrupt_status |= 0x40u;
+    } else if (!b->dynarec_pace_dma && b->dma.busy && !b->dma.faulted && b->host.read_dword &&
         b->host.bus_master_enabled &&
         (b->pci_config[4] & 4u) && (b->native[0x72] & 8u)) {
         unsigned steps = 0u;
@@ -332,8 +592,8 @@ static void bridge_pump_host_fifo(rdv_board_bus *b, vrd_cpu *c) {
     b->fifo_low_above = above;
 }
 
-static void bridge_fifo_refill(void *user, vrd_cpu *c) {
-    bridge_pump_host_fifo((rdv_board_bus *)user, c);
+static void bridge_fifo_refill(void *user, vrd_cpu *c, uint32_t min_words) {
+    bridge_pump_host_fifo((rdv_board_bus *)user, c, min_words);
 }
 
 typedef struct bridge_fill_refill_ctx {
@@ -343,7 +603,7 @@ typedef struct bridge_fill_refill_ctx {
 
 static void bridge_fast_fill_refill(void *user) {
     bridge_fill_refill_ctx *ctx = (bridge_fill_refill_ctx *)user;
-    bridge_pump_host_fifo(ctx->b, ctx->c);
+    bridge_pump_host_fifo(ctx->b, ctx->c, 1u);
 }
 
 static inline bool is_fifo_pop_r(uint8_t r) {
@@ -403,7 +663,7 @@ static uint32_t bridge_gfx_exec(void *user, vrd_cpu *c, uint32_t pc, uint32_t ra
         const unsigned need_in = pops + (has_peek ? 1u : 0u);
         if (need_in) {
             if (b->host_fifo_count || b->dma.busy)
-                bridge_pump_host_fifo(b, c);
+                bridge_pump_host_fifo(b, c, need_in);
             if (c->in_size < need_in)
                 return 1u;
         }
@@ -464,7 +724,7 @@ static uint32_t bridge_gfx_exec(void *user, vrd_cpu *c, uint32_t pc, uint32_t ra
             is_fifo_r(s1) || is_fifo_r(d))
             return 1u;
         if ((op == 0xe7u || op == 0xebu || op == 0xefu) && (b->host_fifo_count || b->dma.busy))
-            bridge_pump_host_fifo(b, c);
+            bridge_pump_host_fifo(b, c, 1u);
 
         rdv_graphics_packet pkt;
         memset(&pkt, 0, sizeof(pkt));
@@ -526,6 +786,97 @@ static uint32_t bridge_gfx_exec(void *user, vrd_cpu *c, uint32_t pc, uint32_t ra
     if ((op >= 0xe0u && op <= 0xe5u) || (op >= 0xf0u && op <= 0xfdu)) {
         if ((c->drawctl & 15u) == 11u)
             return 1u;
+        /* Ultra-fast direct path for single-pixel RGB565 X/U DRAW (0xf0, DrawCtl=4)
+         * using direct GPR pairs: zero nested calls, zero packet staging, raw 16-bit VRAM copy. */
+        if (op == 0xf0u && c->drawctl == 4u && (d & s2 & s1 & 128u) &&
+            g->native_point_copy && g->dst_fmt == 4u && g->scalar_modes_valid &&
+            g->scalar_modes_generation && g->packet.kind == RDV_IC_DRAW &&
+            g->packet.opcode == 0xf0u && g->packet.drawctl == 4u &&
+            g->pixel_state && g->pixel_state->generation == g->scalar_modes_generation &&
+            g->next_token != UINT64_MAX) {
+            rdv_memory *const m = &b->device.mem;
+            const unsigned cnt = r->graphics_count & 65535u;
+            const unsigned yv_mask = (1u << 1u) | (1u << 10u);
+            if (m->local && m->local_bytes == (uint64_t)g->local_mask + 1u &&
+                cnt && cnt < 32768u && !(g->pixel[1] & 0x400u) &&
+                (g->shadow_valid & yv_mask) == yv_mask && (g->uv_mask_valid & 2u) &&
+                (g->pixel_state->known_bits[1] & 0x400u) &&
+                (g->pixel_state->known_bits[2] & 2047u) == 2047u) {
+                const uint8_t bd  = (uint8_t)(d & ~1u);
+                const uint8_t bs2 = (uint8_t)(s2 & ~1u);
+                const uint8_t bs1 = (uint8_t)(s1 & ~1u);
+                const uint32_t sx = c->gpr[bs2], su = c->gpr[bs2 + 1u];
+                const uint32_t dx = c->gpr[bs1], du = c->gpr[bs1 + 1u];
+                const uint32_t u_mask = g->pixel[2] & 2047u;
+                const int32_t x = (int32_t)((sx >> 16u) | ((sx & 0x80000000u) ? 0xffff0000u : 0u));
+                const uint32_t sy = g->shadow[1];
+                const int32_t y = (int32_t)((sy >> 16u) | ((sy & 0x80000000u) ? 0xffff0000u : 0u));
+                const bool visible = x >= g->scissor_x0 && x < g->scissor_x1 &&
+                                     y >= g->scissor_y0 && y < g->scissor_y1 && !g->z_overflow;
+                bool ok = true;
+                if (visible) {
+                    const uint32_t u = (su >> 16u) & u_mask;
+                    const uint32_t v = (g->shadow[10] >> 16u) & g->uv_mask[1];
+                    uint64_t source = (uint64_t)g->pixel[0] + (uint64_t)v * g->src_stride + u * 2u;
+                    uint64_t dest = (uint64_t)g->pixel[4] + (uint64_t)(uint32_t)y * g->dst_stride +
+                                    (uint64_t)(uint32_t)x * 2u;
+                    if (m->wrap_local) {
+                        source &= g->local_mask;
+                        dest &= g->local_mask;
+                    }
+                    const uint64_t limit = m->local_bytes < RDV_LOCAL_MAX ? m->local_bytes : RDV_LOCAL_MAX;
+                    if (source + 2u > limit || dest + 2u > limit) {
+                        ok = false;
+                    } else {
+                        uint16_t raw;
+                        memcpy(&raw, m->local + source, 2u);
+                        bool store = true;
+                        if (g->chroma_en || g->alpha_test_en) {
+#if defined(__GNUC__) || defined(__clang__)
+                            const uint32_t nat = (uint32_t)__builtin_bswap16(raw);
+#else
+                            const uint32_t nat = ((uint32_t)m->local[source] << 8u) | m->local[source + 1u];
+#endif
+                            if (g->chroma_en && (((nat * 0x00010001u) ^ g->pixel[23]) & g->pixel[26]) == 0u) {
+                                if (g->alpha_test_en)
+                                    store = false;
+                                else
+                                    raw = 0u;
+                            } else if (g->alpha_test_en && 255u <= (g->pixel[29] & 255u)) {
+                                store = false;
+                            }
+                        }
+                        if (store) {
+                            memcpy(m->local + dest, &raw, 2u);
+                            if (!g->pixel_state->pick_hit)
+                                rdv_pixel_registers_set_pick_hit(g->pixel_state, true);
+                            if (rdv_memory_write_observed(m, (uint32_t)dest, 2u))
+                                m->write_observer(m->write_observer_user, (uint32_t)dest, 2u);
+                            if (m->write_watch)
+                                m->write_watch(m->write_watch_user, (uint32_t)dest, 2u);
+                        }
+                    }
+                }
+                if (ok) {
+                    const uint32_t nx = sx + dx;
+                    const uint32_t nu = su + du;
+                    g->shadow[0] = nx;
+                    g->shadow[9] = nu;
+                    g->shadow_valid |= (1u << 0u) | (1u << 9u);
+                    g->uv_mask[0] = u_mask;
+                    g->uv_mask_valid |= 1u;
+                    r->graphics_count = cnt - 1u;
+                    g->active_token = ++g->next_token;
+                    g->completed_token = g->active_token;
+                    c->gpr[bd]      = nx;
+                    c->gpr[bd + 1u] = nu;
+                    r->graphics_submissions++;
+                    c->cycles      += 1u;
+                    c->cycles_left -= 1;
+                    return 0u;
+                }
+            }
+        }
         const uint8_t pairs = draw_param_pairs(op);
         const uint8_t count = pairs ? 2u * pairs : 2u;
         const uint8_t align = count <= 2u ? 2u : count <= 4u ? 4u : count <= 8u ? 8u : 16u;
@@ -544,7 +895,7 @@ static uint32_t bridge_gfx_exec(void *user, vrd_cpu *c, uint32_t pc, uint32_t ra
             return 1u;
         if (need_in) {
             if (b->host_fifo_count || b->dma.busy)
-                bridge_pump_host_fifo(b, c);
+                bridge_pump_host_fifo(b, c, need_in);
             if (c->in_size < need_in)
                 return 1u;
         }
@@ -681,7 +1032,7 @@ static uint32_t bridge_gfx_exec(void *user, vrd_cpu *c, uint32_t pc, uint32_t ra
         const unsigned need_in = odd_peek_after_pop ? (pops + 1u) : (pops ? pops : (has_peek ? 1u : 0u));
         if (need_in) {
             if (b->host_fifo_count || b->dma.busy)
-                bridge_pump_host_fifo(b, c);
+                bridge_pump_host_fifo(b, c, need_in);
             if (c->in_size < need_in)
                 return 1u;
         }
@@ -820,6 +1171,8 @@ void vrd_board_jit_destroy(rdv_board_bus *b) {
         board_jit_set_timed_memory(b, true);
         b->device.mem.write_observer = j->fabric_write;
         b->device.mem.write_observer_user = j->fabric_write_user;
+        b->device.mem.observer_min_addr = NULL;
+        b->device.mem.observer_max_addr = NULL;
     }
     vrd_jit_destroy(&j->jit);
     free(j);
@@ -831,6 +1184,7 @@ void vrd_board_jit_flush(rdv_board_bus *b) {
         return;
     vrd_board_jit *j = (vrd_board_jit *)b->dynarec;
     j->stalled_input_valid = false;
+    j->poll_block_id = UINT32_MAX;
     j->cpu.last_timed_data_line = UINT32_MAX;
     j->cpu.prefetched_pc = UINT32_MAX;
     vrd_jit_flush_all(&j->jit, &j->cpu);
@@ -840,7 +1194,9 @@ void vrd_board_jit_invalidate(rdv_board_bus *b, uint32_t addr, uint32_t size) {
     if (!b || !b->dynarec || !size)
         return;
     vrd_board_jit *j = (vrd_board_jit *)b->dynarec;
-    j->stalled_input_valid = false;
+    /* Do NOT clear j->stalled_input_valid on VRAM writes: on silicon and in the
+     * 5-stage pipeline, an instruction stalled in Decode on an empty Input FIFO
+     * stays latched until FIFO input arrives or the host resets/holds the core. */
     if (addr >= VRD_LOCAL_MAX || !j->jit.smc.page_count)
         return;
     if (j->cpu.vram_timing && !b->dynarec_force_interpreter) {
@@ -894,6 +1250,17 @@ static bool board_requires_memory_bounds(const rdv_memory *mem) {
 bool vrd_board_jit_can_exec_pc(const rdv_board_bus *b, uint32_t pc) {
     const rdv_risc *r = &b->device.risc;
     const vrd_board_jit *j = b->dynarec;
+    if (j && j->profile_revision == r->profile_revision &&
+        j->cpu.vram == b->device.mem.local &&
+        j->cpu.wrap_local == b->device.mem.wrap_local &&
+        j->cpu.prefetch_requires_interpreter == (r->prefetch || r->timing_callback)) {
+        const vrd_block *blk = j->jit.l1[(pc >> 2u) & (VRD_L1_TABLE_SIZE - 1u)];
+        if (blk && blk->valid && blk->start_pc == pc &&
+            blk->timed == (j->cpu.vram_timing != NULL) &&
+            (!blk->uses_seg || blk->seg_key == (r->seg & 0x7777u)) &&
+            (!blk->uses_tri_shadow || blk->drawctl_key == (r->drawctl & 0x400fu)))
+            return true;
+    }
     uint32_t raw;
     vrd_insn in, slot;
     if (!fetch_be32(&b->device.mem, pc, &raw) || !vrd_decode(pc, raw, &in))
@@ -1039,6 +1406,7 @@ void vrd_board_jit_bind_observers(rdv_board_bus *b) {
     b->device.mem.write_observer_user = b;
     b->device.mem.write_observer      = board_jit_write_observer;
     board_jit_set_timed_memory(b, b->dynarec_force_interpreter || vrd_board_jit_uses_scheduler(b));
+    board_jit_sync_write_observer_range(b);
 }
 
 bool rdv_board_jit_get_profile(const rdv_board_bus *b, rdv_board_jit_profile *out) {
@@ -1083,6 +1451,7 @@ void rdv_board_jit_configure(rdv_board_bus *b, bool force_interpreter, bool chai
         b->dynarec_force_interpreter = force_interpreter;
         if (j->hardware_mode)
             board_jit_set_timed_memory(b, force_interpreter || vrd_board_jit_uses_scheduler(b));
+        board_jit_sync_write_observer_range(b);
         j->jit.enable_chaining = chaining;
         j->jit.enable_self_loops = self_loops;
         j->jit.enable_ir_optimization = optimize_ir;
@@ -1100,6 +1469,7 @@ static void board_jit_update_profile(rdv_board_bus *b, vrd_board_jit *j) {
     board_jit_bind_native_timing(b, &j->cpu);
     if (j->hardware_mode)
         board_jit_set_timed_memory(b, b->dynarec_force_interpreter || vrd_board_jit_uses_scheduler(b));
+    board_jit_sync_write_observer_range(b);
     j->profile_revision = r->profile_revision;
 }
 
@@ -1213,6 +1583,10 @@ bool vrd_board_jit_run(rdv_board_bus *b, unsigned budget, unsigned *ran_out,
         j->cpu.prefetch_requires_interpreter = observed_prefetch;
     }
     sync_risc_to_cpu(r, &j->cpu);
+    j->poll_block_id = UINT32_MAX;
+    board_jit_sync_write_observer_range(b);
+    if (j->cpu.vram_timing)
+        board_jit_refresh_cache_ptrs(b, &j->cpu);
     const uint64_t start_cycles = j->cpu.cycles;
     const uint64_t start_retired = j->cpu.retired;
 
@@ -1222,6 +1596,14 @@ bool vrd_board_jit_run(rdv_board_bus *b, unsigned budget, unsigned *ran_out,
         b->fabric.stats.requests[RDV_MASTER_RISC_I] += j->cpu.extra_loop_fetch_hits;
         b->fabric.stats.i_hits += j->cpu.extra_loop_fetch_hits;
         j->cpu.extra_loop_fetch_hits = 0u;
+    }
+    if (j->cpu.extra_d_hits) {
+        b->fabric.stats.requests[RDV_MASTER_RISC_D] += j->cpu.extra_d_hits;
+        if (b->fabric.cfg.shared_line_bytes)
+            b->fabric.stats.shared_hits += j->cpu.extra_d_hits;
+        else
+            b->fabric.stats.d_hits += j->cpu.extra_d_hits;
+        j->cpu.extra_d_hits = 0u;
     }
     const uint64_t delta = j->cpu.cycles - start_cycles;
     j->native_retired += j->cpu.retired - start_retired;

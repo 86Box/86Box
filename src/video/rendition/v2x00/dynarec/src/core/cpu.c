@@ -94,7 +94,7 @@ uint32_t vrd_helper_read_special(vrd_cpu *c, uint32_t reg) {
             v = (v & ~0x30000u) | (c->pixel_status(c->pixel_status_user) & 0x30000u);
         v &= ~(1u << 1u); /* PixelBusy */
         if (!c->in_size && c->fifo_refill)
-            c->fifo_refill(c->fifo_refill_user, c);
+            c->fifo_refill(c->fifo_refill_user, c, 0u);
         if (c->in_size)
             v |= (1u << 31u);
         else
@@ -110,7 +110,7 @@ uint32_t vrd_helper_read_special(vrd_cpu *c, uint32_t reg) {
     case 40u:
     case 41u: {
         if (!c->in_size && c->fifo_refill)
-            c->fifo_refill(c->fifo_refill_user, c);
+            c->fifo_refill(c->fifo_refill_user, c, 0u);
         uint32_t v = c->in_size ? c->in_fifo[c->in_head] : 0u;
         return (reg == 40u) ? bswap32(v) : v;
     }
@@ -132,11 +132,15 @@ uint32_t vrd_helper_write_special(vrd_cpu *c, uint32_t reg, uint32_t val) {
     case 35u:
         c->seg = val & 0x7777u;
         return 0u;
-    case 37u:
+    case 37u: {
+        const uint32_t old_flag = c->flag;
         c->flag = (c->flag & ~0x400000f8u) | (val & 0x400000f9u);
+        if ((old_flag ^ c->flag) & 8u)
+            c->icache_lines = NULL;
         if (val & 1u)
             c->cycles_left = 0; /* Yield promptly to board_bus to latch SignalSys host IRQ */
         return 0u;
+    }
     case 39u:
         c->timer_base = val;
         c->timer_epoch_cycle = c->cycles;
@@ -367,7 +371,7 @@ uint32_t vrd_helper_fifo_check(vrd_cpu *c, uint32_t packed_need) {
     const uint32_t need_in  = packed_need & 0xffffu;
     const uint32_t need_out = packed_need >> 16u;
     if (need_in && c->in_size < need_in && c->fifo_refill)
-        c->fifo_refill(c->fifo_refill_user, c);
+        c->fifo_refill(c->fifo_refill_user, c, need_in);
     if (need_in && c->in_size < need_in) {
         c->exit_reason = VRD_EXIT_STALL_INPUT;
         return 1u;
@@ -386,7 +390,7 @@ uint32_t vrd_helper_fifo_check(vrd_cpu *c, uint32_t packed_need) {
  * Both popping (r32/r33) and non-popping (r40/r41) FIFO reads stall on empty FIFO! */
 uint32_t vrd_helper_fifo_pop(vrd_cpu *c, uint32_t mode) {
     if (!c->in_size && c->fifo_refill)
-        c->fifo_refill(c->fifo_refill_user, c);
+        c->fifo_refill(c->fifo_refill_user, c, 1u);
     if (!c->in_size) {
         c->exit_reason = VRD_EXIT_STALL_INPUT;
         return 0u;

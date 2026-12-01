@@ -58,6 +58,7 @@ typedef struct rdv_pixel_registers {
     void *sync_user;
     rdv_result (*sync_wait)(void *user, bool conditional);
     uint64_t write_count[RDV_PIXEL_REGISTER_COUNT];
+    uint64_t generation;
     /* RDV-EVID-093: active inferred empty-scissor reset fields, cleared by
      * an explicit guest write. Generic initialization selects no assumptions. */
     uint8_t reset_assumptions;

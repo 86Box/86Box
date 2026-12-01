@@ -279,6 +279,11 @@ static inline void x64_alu_rr32(x64_buf *b, uint8_t op, int dst, int src) {
 }
 
 static inline void x64_add_rr32(x64_buf *b, int dst, int src) { x64_alu_rr32(b, 0x01u, dst, src); }
+static inline void x64_add_rr64(x64_buf *b, int dst, int src) {
+    x64_rex(b, true, src, 0, dst);
+    x64_b(b, 0x01u);
+    x64_modrm_rr(b, src, dst);
+}
 static inline void x64_or_rr32(x64_buf *b, int dst, int src)  { x64_alu_rr32(b, 0x09u, dst, src); }
 static inline void x64_and_rr32(x64_buf *b, int dst, int src) { x64_alu_rr32(b, 0x21u, dst, src); }
 static inline void x64_sub_rr32(x64_buf *b, int dst, int src) { x64_alu_rr32(b, 0x29u, dst, src); }
@@ -362,6 +367,50 @@ static inline void x64_cmp_mem32_imm(x64_buf *b, int base, int32_t disp, int32_t
 
 static inline void x64_cmp_mem32_imm0(x64_buf *b, int base, int32_t disp) {
     x64_cmp_mem32_imm(b, base, disp, 0);
+}
+
+static inline void x64_cmp_mem8_imm0(x64_buf *b, int base, int32_t disp) {
+    x64_rex(b, false, 0, 0, base);
+    x64_b(b, 0x80u);
+    x64_modrm_disp(b, 7, base, disp);
+    x64_b(b, 0u);
+}
+
+static inline void x64_test_mem32_imm(x64_buf *b, int base, int32_t disp, uint32_t imm) {
+    x64_rex(b, false, 0, 0, base);
+    x64_b(b, 0xF7u);
+    x64_modrm_disp(b, 0, base, disp);
+    x64_u32(b, imm);
+}
+
+static inline void x64_test_rr64(x64_buf *b, int a, int c) {
+    x64_rex(b, true, c, 0, a);
+    x64_b(b, 0x85u);
+    x64_modrm_rr(b, c, a);
+}
+
+static inline void x64_add_rm64(x64_buf *b, int dst, int base, int32_t disp) {
+    x64_rex(b, true, dst, 0, base);
+    x64_b(b, 0x03u);
+    x64_modrm_disp(b, dst, base, disp);
+}
+
+static inline void x64_cmp_rm64(x64_buf *b, int reg, int base, int32_t disp) {
+    x64_rex(b, true, reg, 0, base);
+    x64_b(b, 0x3Bu);
+    x64_modrm_disp(b, reg, base, disp);
+}
+
+static inline void x64_jmp_r64(x64_buf *b, int reg) {
+    x64_rex(b, false, 0, 0, reg);
+    x64_b(b, 0xFFu);
+    x64_modrm_rr(b, 4, reg);
+}
+
+static inline void x64_call_r64(x64_buf *b, int reg) {
+    x64_rex(b, false, 0, 0, reg);
+    x64_b(b, 0xFFu);
+    x64_modrm_rr(b, 2, reg);
 }
 
 static inline void x64_and_rm32(x64_buf *b, int dst, int base, int32_t disp) {

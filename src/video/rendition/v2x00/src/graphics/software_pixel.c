@@ -272,7 +272,7 @@ static inline rdv_result vram_write_fast(rdv_software_graphics *e, uint32_t addr
         } else {
             p[0] = (uint8_t)value;
         }
-        if (m->write_observer)
+        if (rdv_memory_write_observed(m, address, bytes))
             m->write_observer(m->write_observer_user, address, bytes);
         if (m->write_watch)
             m->write_watch(m->write_watch_user, address, bytes);
@@ -340,10 +340,9 @@ static inline uint32_t span_bilinear(uint32_t c00, uint32_t c10, uint32_t c01,
     return lerp_color(lerp_color(c00, c10, fu), lerp_color(c01, c11, fu), fv);
 #endif
 }
-static inline bool fast_perspective(const rdv_software_graphics *e, uint32_t q, uint32_t uq, uint32_t vq,
-                                    uint32_t *u, uint32_t *v) {
-    if (e->risc->custom_profile)
-        return rdv_software_perspective_correct(e, q, uq, vq, u, v);
+static inline bool fast_perspective_wide(const rdv_software_graphics *e, uint32_t q, uint32_t uq,
+                                         uint32_t vq, int64_t *u, int64_t *v) {
+    const rvux_pixel_config *cfg = &e->risc->profile.pixel;
     const rdv_perspective_profile profile =
         e->active ? e->active_perspective_profile : e->perspective_profile;
     if (profile == RDV_PERSPECTIVE_PATENT_CANDIDATE || profile == RDV_PERSPECTIVE_SEED_ROM) {
@@ -351,9 +350,14 @@ static inline bool fast_perspective(const rdv_software_graphics *e, uint32_t q, 
         const size_t count = e->active ? e->active_seed_rom_count : e->risc->seed_rom_count;
         const rdv_seed_origin origin = e->active ? e->active_seed_origin : e->risc->seed_origin;
         if (q == 0u) {
+            if (cfg->perspective_zero_uses_uv) {
+                *u = (int32_t)uq;
+                *v = (int32_t)vq;
+                return true;
+            }
             if (e->pixel_state && e->pixel_state->permissive_hardware) {
-                *u = 0u;
-                *v = 0u;
+                *u = 0;
+                *v = 0;
                 return true;
             }
             return false;
@@ -364,13 +368,20 @@ static inline bool fast_perspective(const rdv_software_graphics *e, uint32_t q, 
             const uint32_t recip = rdv_software_perspective_reciprocal(
                 q, table, origin == RDV_SEED_PATENT_CANDIDATE, &shift);
             if (recip != 0u) {
-                *u = rdv_software_perspective_product(uq, recip, shift);
-                *v = rdv_software_perspective_product(vq, recip, shift);
+                const int64_t pu = rdv_software_perspective_wide_product(uq, recip, shift);
+                const int64_t pv = rdv_software_perspective_wide_product(vq, recip, shift);
+                if (cfg->perspective_overflow == RVUX_PERSPECTIVE_KEEP_WIDE) {
+                    *u = pu;
+                    *v = pv;
+                } else {
+                    *u = rdv_software_perspective_saturate(pu);
+                    *v = rdv_software_perspective_saturate(pv);
+                }
                 return true;
             }
         }
     }
-    return rdv_software_perspective_correct(e, q, uq, vq, u, v);
+    return rdv_software_perspective_project(e, q, uq, vq, u, v);
 }
 
 static bool texture_coordinates(const rdv_software_graphics *e, uint32_t q, uint32_t uq,
@@ -379,14 +390,7 @@ static bool texture_coordinates(const rdv_software_graphics *e, uint32_t q, uint
     *v = (int32_t)vq;
     if (!e->persp_en)
         return true;
-    if (e->risc->custom_profile)
-        return rdv_software_perspective_project(e, q, uq, vq, u, v);
-    uint32_t projected_u, projected_v;
-    if (!fast_perspective(e, q, uq, vq, &projected_u, &projected_v))
-        return false;
-    *u = (int32_t)projected_u;
-    *v = (int32_t)projected_v;
-    return true;
+    return fast_perspective_wide(e, q, uq, vq, u, v);
 }
 
 /* Clamp from the signed projection. Wrapping only needs the fractional bits
@@ -841,6 +845,7 @@ rdv_result rdv_software_pixel_coverage(rdv_software_graphics *e, int32_t x, int3
         }
         s[13] = off == (s[12] & 31u) ? 0u : off + 1u;
         ((rdv_pixel_registers *)e->pixel_state)->words[13] = s[13];
+        ((rdv_pixel_registers *)e->pixel_state)->generation++;
     }
     if (!enabled || x < e->scissor_x0 || x >= e->scissor_x1 || y < e->scissor_y0 ||
         y >= e->scissor_y1)
@@ -1096,8 +1101,8 @@ static inline __m128i unpack565_pair(uint32_t top, uint32_t bottom, bool nopad) 
 }
 #endif
 
-static inline uint32_t span_bilinear565(uint32_t w00, uint32_t w10, uint32_t w01,
-                                        uint32_t w11, unsigned fu, unsigned fv, bool nopad) {
+static inline __attribute__((always_inline)) uint32_t span_bilinear565(
+    uint32_t w00, uint32_t w10, uint32_t w01, uint32_t w11, unsigned fu, unsigned fv, bool nopad) {
 #if defined(__x86_64__) || defined(_M_X64)
     const __m128i left = unpack565_pair(w00, w01, nopad);
     const __m128i right = unpack565_pair(w10, w11, nopad);
@@ -1134,7 +1139,7 @@ static inline uint32_t unpack16_pad(uint32_t v, unsigned fmt) {
 static inline void span_notify_range(rdv_memory *m, uint32_t lo, uint32_t hi, unsigned bpp) {
     const uint64_t span = (uint64_t)(hi - lo) + bpp;
     const unsigned len = span > 0x01000000u ? 0x01000000u : (unsigned)span;
-    if (m->write_observer)
+    if (rdv_memory_write_observed(m, lo, len))
         m->write_observer(m->write_observer_user, lo, len);
     if (m->write_watch)
         m->write_watch(m->write_watch_user, lo, len);
@@ -1167,7 +1172,7 @@ bool rdv_software_pixel_flat_span(rdv_software_graphics *e, unsigned x, unsigned
     rdv_software_solid_span(m->local + begin, bpp, count, packed);
     if (!e->pixel_state->pick_hit)
         rdv_pixel_registers_set_pick_hit(e->pixel_state, true);
-    if (m->write_observer)
+    if (rdv_memory_write_observed(m, (uint32_t)begin, (unsigned)size))
         m->write_observer(m->write_observer_user, (uint32_t)begin, (unsigned)size);
     return true;
 }
@@ -1251,10 +1256,37 @@ static inline uint32_t blend_pixel_fast(uint32_t color, uint32_t destination_col
     }
 }
 
-static inline void fast_persp_mul(uint32_t u, uint32_t v, uint32_t recip, unsigned shift,
-                                  uint32_t *tu, uint32_t *tv) {
-    *tu = rdv_software_perspective_product(u, recip, shift);
-    *tv = rdv_software_perspective_product(v, recip, shift);
+static inline void fast_persp_mul_wide(uint32_t u, uint32_t v, uint32_t recip, unsigned shift,
+                                       bool keep_wide, int64_t *tu, int64_t *tv) {
+    const int64_t pu = rdv_software_perspective_wide_product(u, recip, shift);
+    const int64_t pv = rdv_software_perspective_wide_product(v, recip, shift);
+    *tu = keep_wide ? pu : rdv_software_perspective_saturate(pu);
+    *tv = keep_wide ? pv : rdv_software_perspective_saturate(pv);
+}
+
+static inline __attribute__((always_inline)) bool span_project_uv(
+    const rdv_software_graphics *e, uint32_t q, uint32_t u,
+    uint32_t v, bool const_q, uint32_t const_recip,
+    unsigned const_shift, const uint32_t *seed_table,
+    bool refine_candidate, bool keep_wide, bool zero_uses_uv,
+    int64_t *tu, int64_t *tv) {
+    if (q == 0u) {
+        *tu = zero_uses_uv ? (int32_t)u : 0;
+        *tv = zero_uses_uv ? (int32_t)v : 0;
+        return true;
+    }
+    if (const_q && const_recip != 0u) {
+        fast_persp_mul_wide(u, v, const_recip, const_shift, keep_wide, tu, tv);
+        return true;
+    }
+    unsigned shift;
+    const uint32_t recip =
+        rdv_software_perspective_reciprocal(q, seed_table, refine_candidate, &shift);
+    if (recip != 0u) {
+        fast_persp_mul_wide(u, v, recip, shift, keep_wide, tu, tv);
+        return true;
+    }
+    return rdv_software_perspective_project(e, q, u, v, tu, tv);
 }
 
 static inline uint32_t tex_load_be16_bounded(const uint8_t *local, uint32_t addr,
@@ -1339,18 +1371,22 @@ static inline uint32_t sample_span_direct16(const uint8_t *local, uint32_t mask,
                          u & 255u, v & 255u);
 }
 
-static inline uint32_t modulate_argb(uint32_t color, uint32_t texel) {
+static inline uint32_t modulate_argb_policy(uint32_t color, uint32_t texel, bool rounded_q8) {
 #if defined(__x86_64__) || defined(_M_X64)
     const __m128i zero = _mm_setzero_si128();
     const __m128i color16 = _mm_unpacklo_epi8(_mm_cvtsi32_si128((int)color), zero);
     const __m128i texel16 = _mm_unpacklo_epi8(_mm_cvtsi32_si128((int)texel), zero);
     const __m128i biased = _mm_add_epi16(_mm_mullo_epi16(color16, texel16), _mm_set1_epi16(128));
-    const __m128i scaled = _mm_srli_epi16(_mm_add_epi16(biased, _mm_srli_epi16(biased, 8)), 8);
+    const __m128i scaled = rounded_q8
+                               ? _mm_srli_epi16(biased, 8)
+                               : _mm_srli_epi16(_mm_add_epi16(biased, _mm_srli_epi16(biased, 8)), 8);
     return (uint32_t)_mm_cvtsi128_si32(_mm_packus_epi16(scaled, zero));
 #else
+    const rvux_arithmetic policy = rounded_q8 ? RVUX_ROUNDED_Q8 : RVUX_NORMALIZED_255;
     uint32_t result = 0u;
     for (unsigned shift = 0u; shift < 32u; shift += 8u)
-        result |= normalized(((color >> shift) & 255u) * ((texel >> shift) & 255u)) << shift;
+        result |= color_product(((color >> shift) & 255u) * ((texel >> shift) & 255u), policy)
+                  << shift;
     return result;
 #endif
 }
@@ -1415,19 +1451,24 @@ span_blended565(rdv_software_graphics *e, rdv_span_args *a, const uint8_t *dithe
     const bool src_bgr = e->src_bgr, dst_bgr = e->dst_bgr;
     const bool src_nopad = e->src_nopad, dst_nopad = e->dst_nopad;
     const bool swap_uv = e->swap_uv;
+    const rvux_pixel_config *cfg = &e->risc->profile.pixel;
+    const bool keep_wide = cfg->perspective_overflow == RVUX_PERSPECTIVE_KEEP_WIDE;
+    const bool zero_uses_uv = cfg->perspective_zero_uses_uv;
+    const bool mod_q8 = cfg->modulate == RVUX_ROUNDED_Q8;
+    const uint32_t *seed_table = e->active_seed_rom;
+    const bool refine_candidate = e->active_seed_origin == RDV_SEED_PATENT_CANDIDATE;
+    const bool const_q = persp_en && dq == 0u && seed_table != NULL;
     for (unsigned k = 0u; k < a->count; ++k) {
         uint32_t pending_z, depth = 0u;
         if (span_depth_test(local, local_mask, z_row_base, x, zmode, zwrite, z,
                             &pending_z, &depth)) {
-            uint32_t tu = u, tv = v;
-            if (persp_en) {
-                if (const_recip != 0u)
-                    fast_persp_mul(u, v, const_recip, const_shift, &tu, &tv);
-                else if (!fast_perspective(e, q, u, v, &tu, &tv))
-                    return RDV_ERR_UNIMPLEMENTED;
-            }
-            const uint32_t uf = texture_axis(swap_uv ? tv : tu, umask, clamp_u);
-            const uint32_t vf = texture_axis(swap_uv ? tu : tv, vmask, clamp_v);
+            int64_t tu = (int32_t)u, tv = (int32_t)v;
+            if (persp_en &&
+                !span_project_uv(e, q, u, v, const_q, const_recip, const_shift, seed_table,
+                                 refine_candidate, keep_wide, zero_uses_uv, &tu, &tv))
+                return RDV_ERR_UNIMPLEMENTED;
+            const uint32_t uf = texture_axis_wide(swap_uv ? tv : tu, umask, clamp_u);
+            const uint32_t vf = texture_axis_wide(swap_uv ? tu : tv, vmask, clamp_v);
             uint32_t color;
             if (indexed) {
                 color = sample_span_indexed(local, local_mask, local_bytes, wrap, palette,
@@ -1447,7 +1488,7 @@ span_blended565(rdv_software_graphics *e, rdv_span_args *a, const uint8_t *dithe
                               (clamp_c8(cg) << 8u) | clamp_c8(cb);
                 if (iter_a)
                     diffuse = (diffuse & 0x00ffffffu) | (clamp_c8(ca) << 24u);
-                color = modulate_argb(diffuse, color);
+                color = modulate_argb_policy(diffuse, color, mod_q8);
             }
             if (pending_z != UINT32_MAX) {
                 store_be16(local + pending_z, depth);
@@ -1543,6 +1584,14 @@ rdv_result rdv_software_pixel_span_fast(rdv_software_graphics *e, rdv_span_args 
     const bool iter_s = spec_en && (e->packet.drawctl & 0x400u);
     const uint32_t base_color = a->base_color;
     const uint32_t fog_color = s[21];
+    const rvux_pixel_config *cfg = &e->risc->profile.pixel;
+    const bool keep_wide = cfg->perspective_overflow == RVUX_PERSPECTIVE_KEEP_WIDE;
+    const bool zero_uses_uv = cfg->perspective_zero_uses_uv;
+    const rvux_arithmetic mod_policy = cfg->modulate;
+    const bool mod_q8 = mod_policy == RVUX_ROUNDED_Q8;
+    const rvux_arithmetic decal_policy = cfg->decal;
+    const bool fog_q8 = cfg->fog == RVUX_ROUNDED_Q8;
+    const bool alpha_dither = cfg->alpha_dither;
     const uint32_t *seed_table = e->active_seed_rom;
     const bool refine_candidate = e->active_seed_origin == RDV_SEED_PATENT_CANDIDATE;
     const int32_t x_step = a->x_step;
@@ -1708,32 +1757,23 @@ rdv_result rdv_software_pixel_span_fast(rdv_software_graphics *e, rdv_span_args 
          * so those modes do not add branches or live registers here. */
         if (!bilinear && !dither_en && !zmode && !zwrite && !u_clamp && !v_clamp && !read_dst) {
             for (unsigned k = 0u; k < a->count; ++k) {
-                uint32_t tu = u, tv = v;
-                if (persp_en) {
-                    if (const_recip) {
-                        fast_persp_mul(u, v, const_recip, const_shift, &tu, &tv);
-                    } else if (q == 0u) {
-                        tu = tv = 0u;
-                    } else {
-                        unsigned shift;
-                        const uint32_t recip = rdv_software_perspective_reciprocal(
-                            q, seed_table, refine_candidate, &shift);
-                        if (recip)
-                            fast_persp_mul(u, v, recip, shift, &tu, &tv);
-                        else if (!rdv_software_perspective_correct(e, q, u, v, &tu, &tv))
-                            return RDV_ERR_UNIMPLEMENTED;
-                    }
-                }
-                const uint32_t row = src_base + ((tv >> 16u) & vmask) * src_stride;
+                int64_t tu = (int32_t)u, tv = (int32_t)v;
+                if (persp_en &&
+                    !span_project_uv(e, q, u, v, const_q, const_recip, const_shift, seed_table,
+                                     refine_candidate, keep_wide, zero_uses_uv, &tu, &tv))
+                    return RDV_ERR_UNIMPLEMENTED;
+                const uint32_t row = src_base + (((uint32_t)tv >> 16u) & vmask) * src_stride;
                 uint32_t packed = tex_load_be16_bounded(
-                    local, row + ((tu >> 16u) & umask) * 2u, local_mask, local_bytes, wrap);
+                    local, row + (((uint32_t)tu >> 16u) & umask) * 2u, local_mask, local_bytes,
+                    wrap);
                 if (modulate) {
                     const uint32_t texel = unpack565_texture(packed, nopad);
-                    const unsigned r = normalized((iter_d ? clamp_c8(cr) : base_r) *
-                                                  ((texel >> 16u) & 255u));
-                    const unsigned g = normalized((iter_d ? clamp_c8(cg) : base_g) *
-                                                  ((texel >> 8u) & 255u));
-                    const unsigned b = normalized((iter_d ? clamp_c8(cb) : base_b) * (texel & 255u));
+                    const unsigned r = color_product((iter_d ? clamp_c8(cr) : base_r) *
+                                                     ((texel >> 16u) & 255u), mod_policy);
+                    const unsigned g = color_product((iter_d ? clamp_c8(cg) : base_g) *
+                                                     ((texel >> 8u) & 255u), mod_policy);
+                    const unsigned b = color_product((iter_d ? clamp_c8(cb) : base_b) *
+                                                     (texel & 255u), mod_policy);
                     packed = ((r >> 3u) << 11u) | ((g >> 2u) << 5u) | (b >> 3u);
                 }
                 store_be16(local + ((dst_row_base + (uint32_t)x * 2u) & local_mask), packed);
@@ -1756,30 +1796,97 @@ rdv_result rdv_software_pixel_span_fast(rdv_software_graphics *e, rdv_span_args 
             goto span_finish;
         }
 
+        const bool tex_in_bounds =
+            !wrap &&
+            (uint64_t)src_base + (uint64_t)vmask * src_stride + ((uint64_t)umask + 1u) * 2u <=
+                local_bytes;
+        /* Dedicated hot loop for bilinear RGB565 texturing (with optional Z, modulate, dither)
+         * when the texture fits cleanly inside VRAM: eliminates 4 bounds checks and 3 mode
+         * branches per pixel. */
+        if (bilinear && tex_in_bounds && !add_blend && !read_dst) {
+            for (unsigned k = 0u; k < a->count; ++k) {
+                uint32_t pending_z, depth = 0u;
+                if (!span_depth_test(local, local_mask, z_row_base, x, zmode, zwrite, z,
+                                     &pending_z, &depth))
+                    goto next_bilerp565;
+                {
+                    int64_t tu = (int32_t)u, tv = (int32_t)v;
+                    if (persp_en &&
+                        !span_project_uv(e, q, u, v, const_q, const_recip, const_shift, seed_table,
+                                         refine_candidate, keep_wide, zero_uses_uv, &tu, &tv))
+                        return RDV_ERR_UNIMPLEMENTED;
+                    const uint32_t uf = texture_axis_wide(tu, umask, u_clamp);
+                    const uint32_t vf = texture_axis_wide(tv, vmask, v_clamp);
+                    const uint32_t u0 = uf >> 8u;
+                    const uint32_t v0 = vf >> 8u;
+                    const uint32_t u1 = texture_neighbor(u0, umask, u_clamp);
+                    const uint32_t v1 = texture_neighbor(v0, vmask, v_clamp);
+                    const uint8_t *r0 = local + src_base + v0 * src_stride;
+                    const uint8_t *r1 = local + src_base + v1 * src_stride;
+                    uint32_t tex = span_bilinear565(
+                        load_be16(r0 + u0 * 2u), load_be16(r0 + u1 * 2u),
+                        load_be16(r1 + u0 * 2u), load_be16(r1 + u1 * 2u),
+                        uf & 255u, vf & 255u, nopad);
+                    unsigned r = (tex >> 16u) & 255u;
+                    unsigned g = (tex >> 8u) & 255u;
+                    unsigned b = tex & 255u;
+                    if (modulate) {
+                        const unsigned lr = iter_d ? clamp_c8(cr) : base_r;
+                        const unsigned lg = iter_d ? clamp_c8(cg) : base_g;
+                        const unsigned lb = iter_d ? clamp_c8(cb) : base_b;
+                        r = color_product(lr * r, mod_policy);
+                        g = color_product(lg * g, mod_policy);
+                        b = color_product(lb * b, mod_policy);
+                    }
+                    if (dither_en) {
+                        const unsigned dith = dither_row[((unsigned)x + dither_xoff) & 3u];
+                        r += dith >> 1u;
+                        g += dith >> 2u;
+                        b += dith >> 1u;
+                        if (r > 255u) r = 255u;
+                        if (g > 255u) g = 255u;
+                        if (b > 255u) b = 255u;
+                    }
+                    const uint32_t packed = ((r >> 3u) << 11u) | ((g >> 2u) << 5u) | (b >> 3u);
+                    if (pending_z != UINT32_MAX) {
+                        store_be16(local + pending_z, depth);
+                        any_z_write = true;
+                    }
+                    store_be16(local + ((dst_row_base + (uint32_t)x * 2u) & local_mask), packed);
+                    any_hit = any_dst_write = true;
+                }
+            next_bilerp565:
+                x += x_step;
+                z += dz;
+                q += dq;
+                u += du;
+                v += dv;
+                if (iter_d) {
+                    cr += dcr;
+                    cg += dcg;
+                    cb += dcb;
+                }
+                if (iter_a)
+                    ca += dca;
+            }
+            if (iter_f)
+                cf += dcf * (int64_t)a->count;
+            goto span_finish;
+        }
+
         for (unsigned k = 0u; k < a->count; ++k) {
             uint32_t pending_z, depth = 0u;
             if (!span_depth_test(local, local_mask, z_row_base, x, zmode, zwrite, z,
                                  &pending_z, &depth))
                 goto next_fast565;
             {
-                uint32_t tu = u, tv = v;
-                if (persp_en) {
-                    if (q == 0u) {
-                        tu = tv = 0u;
-                    } else if (const_q && const_recip != 0u) {
-                        fast_persp_mul(u, v, const_recip, const_shift, &tu, &tv);
-                    } else {
-                        unsigned shift;
-                        const uint32_t recip = rdv_software_perspective_reciprocal(
-                            q, seed_table, refine_candidate, &shift);
-                        if (recip != 0u)
-                            fast_persp_mul(u, v, recip, shift, &tu, &tv);
-                        else if (!rdv_software_perspective_correct(e, q, u, v, &tu, &tv))
-                            return RDV_ERR_UNIMPLEMENTED;
-                    }
-                }
-                const uint32_t uf = texture_axis(tu, umask, u_clamp);
-                const uint32_t vf = texture_axis(tv, vmask, v_clamp);
+                int64_t tu = (int32_t)u, tv = (int32_t)v;
+                if (persp_en &&
+                    !span_project_uv(e, q, u, v, const_q, const_recip, const_shift, seed_table,
+                                     refine_candidate, keep_wide, zero_uses_uv, &tu, &tv))
+                    return RDV_ERR_UNIMPLEMENTED;
+                const uint32_t uf = texture_axis_wide(tu, umask, u_clamp);
+                const uint32_t vf = texture_axis_wide(tv, vmask, v_clamp);
                 const uint32_t u0 = uf >> 8u;
                 const uint32_t v0 = vf >> 8u;
                 const uint32_t row0 = src_base + v0 * src_stride;
@@ -1818,9 +1925,9 @@ rdv_result rdv_software_pixel_span_fast(rdv_software_graphics *e, rdv_span_args 
                         const unsigned lr = iter_d ? clamp_c8(cr) : base_r;
                         const unsigned lg = iter_d ? clamp_c8(cg) : base_g;
                         const unsigned lb = iter_d ? clamp_c8(cb) : base_b;
-                        r = normalized(lr * r);
-                        g = normalized(lg * g);
-                        b = normalized(lb * b);
+                        r = color_product(lr * r, mod_policy);
+                        g = color_product(lg * g, mod_policy);
+                        b = color_product(lb * b, mod_policy);
                     }
                     if (add_blend) {
                         /* Sample before the Z write, then read color in guest
@@ -1909,24 +2016,13 @@ rdv_result rdv_software_pixel_span_fast(rdv_software_graphics *e, rdv_span_args 
                                  &pending_z, &depth))
                 goto next_idx4;
             {
-                uint32_t tu = u, tv = v;
-                if (persp_en) {
-                    if (q == 0u) {
-                        tu = tv = 0u;
-                    } else if (const_q && const_recip != 0u) {
-                        fast_persp_mul(u, v, const_recip, const_shift, &tu, &tv);
-                    } else {
-                        unsigned shift;
-                        const uint32_t recip = rdv_software_perspective_reciprocal(
-                            q, seed_table, refine_candidate, &shift);
-                        if (recip != 0u)
-                            fast_persp_mul(u, v, recip, shift, &tu, &tv);
-                        else if (!rdv_software_perspective_correct(e, q, u, v, &tu, &tv))
-                            return RDV_ERR_UNIMPLEMENTED;
-                    }
-                }
-                const uint32_t uf = texture_axis(swap_uv ? tv : tu, umask, clamp_u);
-                const uint32_t vf = texture_axis(swap_uv ? tu : tv, vmask, clamp_v);
+                int64_t tu = (int32_t)u, tv = (int32_t)v;
+                if (persp_en &&
+                    !span_project_uv(e, q, u, v, const_q, const_recip, const_shift, seed_table,
+                                     refine_candidate, keep_wide, zero_uses_uv, &tu, &tv))
+                    return RDV_ERR_UNIMPLEMENTED;
+                const uint32_t uf = texture_axis_wide(swap_uv ? tv : tu, umask, clamp_u);
+                const uint32_t vf = texture_axis_wide(swap_uv ? tu : tv, vmask, clamp_v);
                 const uint32_t tex = sample_span_indexed(local, local_mask, local_bytes, wrap, pal4,
                                                           src_base, src_stride, uf, vf, umask, vmask,
                                                           clamp_u, clamp_v, bilinear);
@@ -1937,9 +2033,9 @@ rdv_result rdv_software_pixel_span_fast(rdv_software_graphics *e, rdv_span_args 
                     const unsigned lr = iter_d ? clamp_c8(cr) : base_r;
                     const unsigned lg = iter_d ? clamp_c8(cg) : base_g;
                     const unsigned lb = iter_d ? clamp_c8(cb) : base_b;
-                    r = normalized(lr * r);
-                    g = normalized(lg * g);
-                    b = normalized(lb * b);
+                    r = color_product(lr * r, mod_policy);
+                    g = color_product(lg * g, mod_policy);
+                    b = color_product(lb * b, mod_policy);
                 }
                 if (dither_en) {
                     const unsigned dith = dither_row[((unsigned)x + dither_xoff) & 3u];
@@ -2072,16 +2168,14 @@ rdv_result rdv_software_pixel_span_fast(rdv_software_graphics *e, rdv_span_args 
                 if (iter_a)
                     color = (color & 0x00ffffffu) | (clamp_c8(ca) << 24u);
                 if (src_func) {
-                    uint32_t tu = u, tv = v, tex;
-                    if (persp_en) {
-                        if (const_q && const_recip != 0u) {
-                            fast_persp_mul(tu, tv, const_recip, const_shift, &tu, &tv);
-                        } else if (!fast_perspective(e, q, tu, tv, &tu, &tv)) {
-                            return RDV_ERR_UNIMPLEMENTED;
-                        }
-                    }
-                    const uint32_t uf = texture_axis(swap_uv ? tv : tu, umask, u_clamp);
-                    const uint32_t vf = texture_axis(swap_uv ? tu : tv, vmask, v_clamp);
+                    int64_t tu = (int32_t)u, tv = (int32_t)v;
+                    uint32_t tex;
+                    if (persp_en &&
+                        !span_project_uv(e, q, u, v, const_q, const_recip, const_shift, seed_table,
+                                         refine_candidate, keep_wide, zero_uses_uv, &tu, &tv))
+                        return RDV_ERR_UNIMPLEMENTED;
+                    const uint32_t uf = texture_axis_wide(swap_uv ? tv : tu, umask, u_clamp);
+                    const uint32_t vf = texture_axis_wide(swap_uv ? tu : tv, vmask, v_clamp);
                     const uint32_t u0 = uf >> 8u, v0 = vf >> 8u;
                     const unsigned fu = uf & 255u, fv = vf & 255u;
                     if (indexed4) {
@@ -2111,16 +2205,18 @@ rdv_result rdv_software_pixel_span_fast(rdv_software_graphics *e, rdv_span_args 
                     if (src_func == 1u) {
                         color = tex;
                     } else if (src_func == 3u) {
-                        color = modulate_argb(color, tex);
+                        color = modulate_argb_policy(color, tex, mod_q8);
                     } else {
-                        const unsigned alpha = tex >> 24u, inv = 255u - alpha;
+                        const unsigned alpha = tex >> 24u;
+                        const unsigned inv = 255u + (decal_policy == RVUX_ROUNDED_Q8) - alpha;
                         const unsigned or_ = (color >> 16u) & 255u, og = (color >> 8u) & 255u,
                                        ob = color & 255u;
                         const unsigned tr = (tex >> 16u) & 255u, tg = (tex >> 8u) & 255u,
                                        tb = tex & 255u;
-                        color = (color & 0xff000000u) | (normalized(or_ * inv + tr * alpha) << 16u) |
-                                (normalized(og * inv + tg * alpha) << 8u) |
-                                normalized(ob * inv + tb * alpha);
+                        color = (color & 0xff000000u) |
+                                (color_product(or_ * inv + tr * alpha, decal_policy) << 16u) |
+                                (color_product(og * inv + tg * alpha, decal_policy) << 8u) |
+                                color_product(ob * inv + tb * alpha, decal_policy);
                     }
                 }
                 if (alpha_test_en && (color >> 24u) <= alpha_thres)
@@ -2128,8 +2224,11 @@ rdv_result rdv_software_pixel_span_fast(rdv_software_graphics *e, rdv_span_args 
                 if (spec_en)
                     color = add_specular(color, iter_s ? span_specular(a, k) : s[30]);
                 /* F reaches the pixel stage as a signed 32-bit word. */
-                if (fog_en)
-                    color = apply_fog(color, fog_color, clamp_fixed_color((uint32_t)cf));
+                if (fog_en) {
+                    const unsigned fog = clamp_fixed_color((uint32_t)cf);
+                    color = fog_q8 ? (color & 0xff000000u) | (lerp_color(fog_color, color, fog) & 0x00ffffffu)
+                                   : apply_fog(color, fog_color, fog);
+                }
                 if (!early_z && !span_depth_test(local, local_mask, z_row_base, x, zmode, zwrite, z,
                                                  &pending_z, &depth))
                     goto next_general;
@@ -2155,6 +2254,11 @@ rdv_result rdv_software_pixel_span_fast(rdv_software_graphics *e, rdv_span_args 
                     }
                     const unsigned dith =
                         dither_en ? dither_row[((unsigned)x + dither_xoff) & 3u] : 0u;
+                    if (dith && alpha_dither && (dst_fmt == 5u || dst_fmt == 6u)) {
+                        const unsigned bits = dst_fmt == 5u ? 4u : 1u;
+                        color = (color & 0x00ffffffu) |
+                                (quantize(color >> 24u, bits, dith) << (32u - bits));
+                    }
                     const uint32_t packed = pack_ordered(color, dst_fmt, dith, dst_bgr);
                     if (!read_dst || packed != old) {
                         if (bpp == 2u) {

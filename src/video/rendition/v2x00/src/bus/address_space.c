@@ -183,7 +183,8 @@ rdv_result rdv_memory_write(rdv_memory *m, uint32_t address, unsigned size, uint
         store_be16(p, value);
     else
         p[0] = (uint8_t)value;
-    if (m->write_observer)
+    if (rdv_memory_write_observed(m, address, size) ||
+        (m->wrap_local && rdv_memory_write_observed(m, (uint32_t)(p - m->local), size)))
         m->write_observer(m->write_observer_user, address, size);
     if (m->write_watch)
         m->write_watch(m->write_watch_user, address, size);

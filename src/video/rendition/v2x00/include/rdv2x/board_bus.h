@@ -64,6 +64,7 @@ typedef struct rdv_board_bus {
     bool strict_native_io_alignment;
     uint64_t clock;
     uint64_t dma_due;
+    uint64_t dma_pace_floor;
     bool dma_due_valid;
     bool risc_reset_armed;
     bool risc_held;
@@ -81,6 +82,7 @@ typedef struct rdv_board_bus {
 #endif
     bool dynarec_force_interpreter;
     bool dynarec_pace_dma;
+    bool dynarec_paced_block_dma;
     bool dynarec_fallback_active;
     uint64_t dynarec_fallback_issued;
     bool initialized;

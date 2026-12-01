@@ -14,6 +14,7 @@ typedef struct rdv_pixel_span_report {
 
 typedef struct rdv_pixel_batch_job {
     rdv_software_graphics renderer;
+    rvux_pixel_config pixel_profile;
     const rdv_span_args *spans;
     uint8_t *local;
     size_t local_bytes;
@@ -28,6 +29,7 @@ typedef struct rdv_pixel_batch_job {
 typedef struct rdv_pixel_batch {
     struct rdv_pixel_worker *worker;
     unsigned rows, pixels, min_pixels, row_limit, pixel_limit, staging;
+    bool skip_observer;
     rdv_span_args spans[2][RDV_PIXEL_BATCH_ROWS];
     rdv_pixel_batch_job job;
 } rdv_pixel_batch;

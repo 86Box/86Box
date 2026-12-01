@@ -40,12 +40,23 @@ void vrd_smc_destroy(vrd_smc_state *smc) {
 void vrd_smc_clear_counts(vrd_smc_state *smc) {
     if (smc->page_count)
         memset(smc->page_count, 0, VRD_SMC_NUM_PAGES);
+    smc->min_addr = 0u;
+    smc->max_addr = 0u;
 }
 
 void vrd_smc_register_block(vrd_smc_state *smc, uint32_t start_pc, uint32_t end_pc) {
     if (!smc->page_count || start_pc >= VRD_LOCAL_MAX || end_pc <= start_pc)
         return;
     uint32_t clamped_end = (end_pc > VRD_LOCAL_MAX) ? VRD_LOCAL_MAX : end_pc;
+    if (smc->min_addr >= smc->max_addr) {
+        smc->min_addr = start_pc;
+        smc->max_addr = clamped_end;
+    } else {
+        if (start_pc < smc->min_addr)
+            smc->min_addr = start_pc;
+        if (clamped_end > smc->max_addr)
+            smc->max_addr = clamped_end;
+    }
     uint32_t first_page  = start_pc >> VRD_SMC_PAGE_SHIFT;
     uint32_t last_page   = (clamped_end - 1u) >> VRD_SMC_PAGE_SHIFT;
     for (uint32_t p = first_page; p <= last_page && p < VRD_SMC_NUM_PAGES; ++p) {

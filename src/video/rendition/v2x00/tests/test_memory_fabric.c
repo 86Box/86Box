@@ -549,6 +549,87 @@ static void test_generation_cache_geometry(void) {
     assert(f.stats.shared_misses == 3u && f.stats.d_misses == 0u);
 }
 
+static void test_reserve_graphics_fast_path_exactness(void) {
+    rvux_profile v2200;
+    assert(rvux_profile_load(&v2200, "v2200"));
+    /* Use 1:1 SClk:MClk so stepping the reference one burst at a time does not
+     * introduce extra SClk-to-MClk quantization boundaries between bursts. */
+    v2200.fabric.mclk_numerator = 1u;
+    v2200.fabric.mclk_denominator = 1u;
+    /* Step through aligned, unaligned, multi-row, wrapped, scanout-crossing,
+     * refresh-crossing, and SGRAM block-fill reservations and verify the O(1)
+     * same-row/same-bank fast path matches single-burst stepping bit-for-bit. */
+    const rdv_fabric_scanout scan = {
+        .line_q8 = 320u << 8u, .refill_q8 = 40u << 8u,
+        .base_a = 0x100000u, .pitch = 1280u, .address_mask = 0x3fffffu,
+        .bytes = 1280u, .fifo_bytes = 128u, .active_lines = 480u, .total_lines = 525u
+    };
+    const struct { uint32_t addr, wrap; uint64_t bytes, start; bool fill; } cases[] = {
+        { 0x000000u, 0u,         1024u,  100u, false },
+        { 0x000040u, 0u,         2048u,  150u, false },
+        { 0x000010u, 0u,          900u,  200u, false },
+        { 0x0007c0u, 0u,         1536u,  300u, false }, /* crosses row & bank */
+        { 0x003f80u, 0x3fffu,     512u,  400u, false }, /* wraps VRAM mask */
+        { 0x010000u, 0u,         4096u,  500u, true  }, /* SGRAM block fill */
+        { 0x020000u, 0u,         8192u, 1000u, false }, /* crosses scanout & refresh */
+    };
+    for (unsigned sgram_mode = 0u; sgram_mode < 2u; ++sgram_mode) {
+        rdv_fabric fast, ref;
+        assert(rdv_fabric_init(&fast, &v2200.fabric) == RDV_OK);
+        assert(rdv_fabric_init(&ref, &v2200.fabric) == RDV_OK);
+        if (sgram_mode) {
+            fast.memdiag |= 1u << 8u;
+            ref.memdiag |= 1u << 8u;
+        }
+        rdv_fabric_set_scanout(&fast, &scan, 0u, 0u, false);
+        rdv_fabric_set_scanout(&ref, &scan, 0u, 0u, false);
+        for (unsigned c = 0u; c < sizeof(cases) / sizeof(cases[0]); ++c) {
+            uint64_t ready_fast = 0u, ready_ref = cases[c].start;
+            if (cases[c].fill) {
+                assert(rdv_fabric_reserve_sgram_fill(&fast, cases[c].addr, cases[c].bytes,
+                                                     cases[c].start, &ready_fast) == RDV_OK);
+            } else {
+                assert(rdv_fabric_reserve_graphics(&fast, RDV_MASTER_PIXEL, cases[c].addr,
+                                                   cases[c].wrap, cases[c].bytes,
+                                                   cases[c].start, &ready_fast) == RDV_OK);
+            }
+            /* Reference: feed one burst (or smaller) at a time so the k>=2 fast path never fires. */
+            const unsigned burst = ref.cfg.pixel_burst_bytes;
+            uint32_t addr = cases[c].wrap ? (cases[c].addr & cases[c].wrap) : cases[c].addr;
+            uint64_t rem = cases[c].bytes;
+            while (rem) {
+                const unsigned step = rem < burst ? (unsigned)rem : burst;
+                const unsigned to_burst = burst - (addr & (burst - 1u));
+                const unsigned n = step < to_burst ? step : to_burst;
+                if (cases[c].fill) {
+                    assert(rdv_fabric_reserve_sgram_fill(&ref, addr, n, ready_ref, &ready_ref) == RDV_OK);
+                } else {
+                    assert(rdv_fabric_reserve_graphics(&ref, RDV_MASTER_PIXEL, addr, cases[c].wrap,
+                                                       n, ready_ref, &ready_ref) == RDV_OK);
+                }
+                addr += n;
+                if (cases[c].wrap)
+                    addr &= cases[c].wrap;
+                rem -= n;
+            }
+            assert(ready_fast == ready_ref);
+            assert(fast.bus_busy_until == ref.bus_busy_until);
+            assert(fast.stats.row_hits == ref.stats.row_hits);
+            assert(fast.stats.row_misses == ref.stats.row_misses);
+            assert(fast.stats.pixel_bursts == ref.stats.pixel_bursts);
+            assert(fast.stats.pixel_bytes == ref.stats.pixel_bytes);
+            assert(fast.stats.refresh_events == ref.stats.refresh_events);
+            assert(fast.stats.bus_conflicts == ref.stats.bus_conflicts);
+            assert(fast.stats.bank_conflicts == ref.stats.bank_conflicts);
+            for (unsigned bk = 0u; bk < fast.cfg.banks; ++bk) {
+                assert(fast.bank[bk].row_valid == ref.bank[bk].row_valid);
+                assert(fast.bank[bk].open_row == ref.bank[bk].open_row);
+                assert(fast.bank[bk].busy_until == ref.bank[bk].busy_until);
+            }
+        }
+    }
+}
+
 int main(void) {
     test_scanout_and_graphics_share_service();
     const bool tick_full_rate = test_warm_instruction_fetch_throughput(false, WARM_SCALAR);
@@ -574,6 +655,7 @@ int main(void) {
     test_randomized_coherence_and_arbitration();
     test_optional_caches();
     test_generation_cache_geometry();
+    test_reserve_graphics_fast_path_exactness();
     puts("Stage 2 memory-fabric tests passed");
     return 0;
 }

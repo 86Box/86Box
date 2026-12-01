@@ -38,6 +38,13 @@ static inline bool rdv_span_texture_bounded(const rdv_software_graphics *e) {
 
 /* Internal comparison mode outside the guest's three-bit ZBufMode field. */
 enum { RDV_Z_LEQUAL_PLUS_ONE = 8 };
+
+static inline bool rdv_has_custom_pixel_timing(const rdv_software_graphics *e) {
+    if (!e->risc->custom_profile)
+        return false;
+    const rvux_pixel_operation *op = &e->risc->profile.pixel.opcode[e->packet.opcode];
+    return e->profile_startup_wait || e->profile_beat_wait || op->startup_wait || op->beat_clocks;
+}
 rdv_result rdv_software_draw_submit(rdv_software_graphics *, const rdv_graphics_packet *,
                                     uint64_t *);
 rdv_result rdv_software_draw_tick(rdv_software_graphics *);

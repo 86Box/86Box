@@ -34,6 +34,24 @@ static inline uint32_t l1_index(uint32_t pc) {
     return (pc >> 2u) & (VRD_L1_TABLE_SIZE - 1u);
 }
 
+static inline uint32_t ic_index(uint32_t pc) {
+    return (pc >> 2u) & (VRD_IC_TABLE_SIZE - 1u);
+}
+
+static inline uint32_t cpu_ic_key(const vrd_cpu *cpu) {
+    return (cpu->seg & 0x7777u) | ((cpu->drawctl & 0x400fu) << 16u);
+}
+
+static inline void populate_ic(vrd_jit *jit, const vrd_cpu *cpu, const vrd_block *blk) {
+    if (!jit->enable_chaining || jit->arch != VRD_ARCH_X86_64 || !blk || !blk->valid ||
+        blk->smc_hot || !blk->body)
+        return;
+    vrd_ic_entry *e = &jit->ic_table[ic_index(blk->start_pc)];
+    e->pc   = blk->start_pc;
+    e->key  = cpu_ic_key(cpu);
+    e->body = jit->code_rx + (blk->body - jit->code_buf);
+}
+
 static inline bool block_matches_cpu(const vrd_block *b, const vrd_cpu *cpu, uint32_t pc) {
     if (!b || !b->valid || b->start_pc != pc || b->timed != (cpu->vram_timing != NULL))
         return false;
@@ -214,6 +232,7 @@ void vrd_jit_flush_all(vrd_jit *jit, vrd_cpu *cpu) {
 
     memset(jit->blocks, 0, (size_t)jit->block_count * sizeof(vrd_block));
     memset(jit->l1,     0, sizeof(jit->l1));
+    memset(jit->ic_table, 0, sizeof(jit->ic_table));
     memset(jit->hash,   0, sizeof(jit->hash));
     /* Preserve page_heat / page_hot across flushes so SMC tuning persists! */
     vrd_smc_clear_counts(&jit->smc);
@@ -276,8 +295,10 @@ rdv_result vrd_jit_execute_x1(void *user, rdv_risc *r, rdv_latch *l, bool paired
 
 vrd_block *vrd_jit_lookup(vrd_jit *jit, const vrd_cpu *cpu, uint32_t pc) {
     vrd_block *b = jit->l1[l1_index(pc)];
-    if (block_matches_cpu(b, cpu, pc))
+    if (block_matches_cpu(b, cpu, pc)) {
+        populate_ic(jit, cpu, b);
         return b;
+    }
 
     uint32_t seg = cpu->seg & 0x7777u;
     uint32_t dc  = cpu->drawctl & 0x400fu;
@@ -297,6 +318,7 @@ vrd_block *vrd_jit_lookup(vrd_jit *jit, const vrd_cpu *cpu, uint32_t pc) {
                 break;
             if (block_matches_cpu(cand, cpu, pc)) {
                 jit->l1[l1_index(pc)] = cand;
+                populate_ic(jit, cpu, cand);
                 return cand;
             }
         }
@@ -398,9 +420,18 @@ vrd_block *vrd_jit_compile(vrd_jit *jit, vrd_cpu *cpu, uint32_t pc) {
     blk->seg_key         = ir.uses_seg ? ir.seg_snapshot : 0xffffffffu;
     blk->drawctl_key     = ir.uses_tri_shadow ? ir.drawctl_key : 0xffffffffu;
     blk->guest_insns     = ir.guest_insns;
+    blk->guest_cycles    = ir.guest_cycles;
     if (ir.timed_loads) {
         memcpy(blk->load_at, ir.load_at, sizeof(blk->load_at));
         memcpy(blk->entry_reads, ir.entry_reads, sizeof(blk->entry_reads));
+        const unsigned line_bytes = 1u << ir.timed_i_line_shift;
+        if (!ir.has_timer && ir.start_pc < VRD_LOCAL_MAX && ir.line_stride &&
+            ir.guest_insns * 4u <= line_bytes - (ir.start_pc & (line_bytes - 1u))) {
+            const uint32_t off = cpu->wrap_local ? (ir.start_pc & cpu->vram_mask) : ir.start_pc;
+            const uint32_t tag = off >> ir.timed_i_line_shift;
+            ir.timed_i_line_tag = tag;
+            ir.timed_i_line_off = (tag & cpu->icache_set_mask) * ir.line_stride;
+        }
     }
     blk->smc_hot         = ir.smc_sensitive;
     blk->has_self_loop   = ir.has_self_loop;
@@ -430,6 +461,7 @@ vrd_block *vrd_jit_compile(vrd_jit *jit, vrd_cpu *cpu, uint32_t pc) {
         jit->stats.self_loop_blocks++;
 
     insert_block_hash(jit, blk);
+    populate_ic(jit, cpu, blk);
 
     if (jit->arm64_emu)
         vrd_arm64_emu_invalidate_tb(jit->arm64_emu, blk->code, blk->code_size);
@@ -544,6 +576,8 @@ void vrd_jit_invalidate_range(vrd_jit *jit, vrd_cpu *cpu, uint32_t addr, uint32_
             b->valid = false;
             if (jit->l1[l1_index(b->start_pc)] == b)
                 jit->l1[l1_index(b->start_pc)] = NULL;
+            if (jit->ic_table[ic_index(b->start_pc)].pc == b->start_pc)
+                jit->ic_table[ic_index(b->start_pc)].body = NULL;
             jit->stats.blocks_invalidated++;
             jit->smc.exact_invalidations++;
             if (cpu) {

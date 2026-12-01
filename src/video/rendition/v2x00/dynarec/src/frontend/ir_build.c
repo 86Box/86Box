@@ -903,6 +903,14 @@ bool vrd_ir_build(const vrd_cpu *cpu, uint32_t start_pc, bool hot_smc_page,
     out->drawctl_key   = cpu->drawctl & 0x400fu;
     out->smc_sensitive = hot_smc_page;
     out->timed_loads   = cpu->vram_timing != NULL;
+    out->timed_i_line_shift = (uint8_t)(cpu->timed_i_line_shift ? cpu->timed_i_line_shift : 5u);
+    out->timed_d_line_shift = (uint8_t)(cpu->timed_d_line_shift ? cpu->timed_d_line_shift : 4u);
+    out->timed_i_line_off   = UINT32_MAX;
+    out->dcache_set_mask    = cpu->dcache_set_mask;
+    out->line_off_tag       = cpu->line_off_tag;
+    out->line_off_ready     = cpu->line_off_ready;
+    out->line_off_valid     = cpu->line_off_valid;
+    out->line_stride        = cpu->line_stride;
     out->zero_seed_index = cpu->profile ? cpu->profile->risc.zero_seed_index : VRD_SEED_ROM_WORDS / 2u;
     out->unsigned_seed_shift = cpu->profile && cpu->profile->risc.seed_shift == RVUX_SEED_SHIFT_UNSIGNED;
     out->cond_reg      = VRD_REG_NONE;

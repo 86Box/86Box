@@ -29,11 +29,15 @@ static inline bool vrd_board_jit_has_cache_timing(const rdv_board_bus *b) {
 static inline bool vrd_board_jit_uses_scheduler(const rdv_board_bus *b) {
     const unsigned data_shift = b->fabric.cfg.shared_line_bytes ? b->fabric.line_shift
                                                                : b->fabric.d_line_shift;
-    /* Block fetch and load coalescing specialize for 32-byte instruction lines
-     * and 16-byte data lines. Schedule native X1 operations for other geometries. */
+    /* Block fetch and load coalescing support arbitrary power-of-two cache
+     * geometries when paced block execution is active; keep the legacy
+     * scheduler path for non-block custom-geometry tests. */
     return b->device.risc.custom_instruction_timing ||
            (vrd_board_jit_has_cache_timing(b) &&
-            (b->fabric.i_line_shift != 5u || data_shift != 4u));
+            (b->fabric.i_line_shift < 2u || b->fabric.i_line_shift > 6u ||
+             data_shift < 2u || data_shift > 6u ||
+             (!b->dynarec_paced_block_dma &&
+              (b->fabric.i_line_shift != 5u || data_shift != 4u))));
 }
 
 #endif

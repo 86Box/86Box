@@ -18,6 +18,11 @@ typedef struct rdv_memory {
     /* Optional observer for coherent timing-tag invalidation. */
     void *write_observer_user;
     void (*write_observer)(void *, uint32_t, unsigned);
+    /* Optional live [min, max) byte range that write_observer cares about.
+     * When non-NULL, VRAM writes completely outside [*min, *max) skip the
+     * observer callback with zero overhead (used for SMC-only JIT tracking). */
+    const uint32_t *observer_min_addr;
+    const uint32_t *observer_max_addr;
     /* Optional secondary observer for hardware write watchpoints (WriteIntr0/1). */
     void *write_watch_user;
     void (*write_watch)(void *, uint32_t, unsigned);
@@ -37,4 +42,15 @@ rdv_result rdv_memory_read(rdv_memory *m, uint32_t address, unsigned size, uint3
 rdv_result rdv_memory_read_local(rdv_memory *m, uint32_t address, unsigned size, uint32_t *out);
 rdv_result rdv_memory_fetch(rdv_memory *m, uint32_t address, uint32_t *out);
 rdv_result rdv_memory_write(rdv_memory *m, uint32_t address, unsigned size, uint32_t value);
+
+static inline bool rdv_memory_write_observed(const rdv_memory *m, uint32_t address,
+                                             uint32_t bytes) {
+    if (!m->write_observer)
+        return false;
+    if (!m->observer_min_addr)
+        return true;
+    const uint32_t lo = *m->observer_min_addr;
+    const uint32_t hi = *m->observer_max_addr;
+    return lo < hi && address < hi && (uint64_t)address + bytes > (uint64_t)lo;
+}
 #endif
