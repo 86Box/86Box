@@ -1490,6 +1490,78 @@ static rdv_result test_dma_read_dword(void *user, uint32_t phys, uint32_t *out) 
     return RDV_OK;
 }
 
+static void test_paced_dma_backpressure(void) {
+    const unsigned words = 48u;
+    const size_t vram_bytes = 65536u;
+    uint8_t *ref_vram = calloc(1u, vram_bytes);
+    uint8_t *jit_vram = calloc(1u, vram_bytes);
+    rdv_board_bus *ref = calloc(1u, sizeof(*ref));
+    rdv_board_bus *jit = calloc(1u, sizeof(*jit));
+    CHECK(ref && jit && ref_vram && jit_vram);
+
+    test_dma_mem host = {0};
+    host.words[2] = 0x40u;
+    host.words[3] = words * 4u;
+    host.words[5] = 0x80000000u;
+    for (unsigned i = 0; i < words; ++i)
+        host.words[16u + i] = 0x12340000u + i;
+    const rdv_host_bus bus = {.user = &host, .read_dword = test_dma_read_dword,
+                              .bus_master_enabled = true};
+    const uint32_t program[] = {
+        enc_imm16(0x76u, 190u, (uint16_t)words),
+        enc_rrr(0x01u, 190u, 190u, 1u), /* Decrement the remaining count. */
+        enc_br(0x61u, -2, 190u),
+        enc_rrr(0x00u, 191u, 33u, 0u), /* Pop one word in the branch delay slot. */
+        enc_halt(),
+    };
+    rdv_board_bus *boards[] = {ref, jit};
+    uint8_t *memories[] = {ref_vram, jit_vram};
+    for (unsigned i = 0; i < 2; ++i) {
+        rdv_board_bus *b = boards[i];
+        setup_board_chip(b, RDV_CHIP_V1000, memories[i], vram_bytes, i == 1u);
+        b->dynarec_pace_dma = true;
+        b->risc_held = true;
+        for (unsigned j = 0; j < sizeof(program) / sizeof(program[0]); ++j)
+            wr_be32(memories[i], 0x1000u + j * 4u, program[j]);
+        rdv_board_bind_host_dma(b, bus);
+        CHECK(rdv_board_pci_write(b, 4u, 7u) == RDV_OK);
+        CHECK(rdv_board_native_write(b, 0x72u, 1u, 8u) == RDV_OK);
+        CHECK(rdv_board_native_write(b, 0x50u, 4u, 8u) == RDV_OK);
+    }
+
+    for (unsigned pass = 0; pass < 100 && !ref->dma.done; ++pass) {
+        if (pass == 12u) {
+            CHECK(ref->dma.busy && ref->device.risc.input.size == ref->device.risc.input.limit);
+            ref->risc_held = jit->risc_held = false;
+        }
+        /* Stop on the completion clock, before the idle board can switch back
+         * to block execution. A seven-clock slice cannot drain eight words. */
+        const unsigned clocks = ref->dma.words_left > 7u || pass < 12u ? 7u : 1u;
+        for (unsigned tick = 0; tick < clocks; ++tick)
+            CHECK(rdv_board_tick(ref) == RDV_OK);
+        CHECK(rdv_board_run_clocks(jit, clocks) == RDV_OK);
+        CHECK(ref->clock == jit->clock && ref->device.risc.cycles == jit->device.risc.cycles);
+        CHECK(ref->dma.words_transferred == jit->dma.words_transferred);
+        CHECK(ref->dma_due_valid == jit->dma_due_valid && ref->dma_due == jit->dma_due);
+        CHECK(ref->interrupt_status == jit->interrupt_status);
+        CHECK(ref->device.risc.input.size == jit->device.risc.input.size);
+        CHECK(memcmp(ref->device.risc.input.data, jit->device.risc.input.data,
+                     sizeof(ref->device.risc.input.data)) == 0);
+        CHECK(ref->device.risc.gpr[191] == jit->device.risc.gpr[191]);
+    }
+    CHECK(ref->dma.done && jit->dma.done && jit->dma.words_transferred == words);
+    rdv_board_jit_profile stats;
+    if (rdv_board_jit_get_profile(jit, &stats))
+        CHECK(stats.native_retired > 0);
+
+    rdv_board_bus_destroy(jit);
+    rdv_board_bus_destroy(ref);
+    free(jit);
+    free(ref);
+    free(jit_vram);
+    free(ref_vram);
+}
+
 /* ---- TEST 9: PCI Bus-Master DMA + JIT + Delay-Slot FIFO Rollback + spr FGColor Triangle Shadow ---- */
 static void test_dma_jit_delayslot_and_tri_fgcolor(void) {
     const size_t VRAM_SZ = 256u * 1024u;
@@ -3348,6 +3420,7 @@ int main(void) {
     test_physical_code_alias_smc();
     test_streaming_cbltf_smc_overlay();
     test_real_firmware_differential();
+    test_paced_dma_backpressure();
     test_dma_jit_delayslot_and_tri_fgcolor();
     test_mono_mask_foreground_after_3d();
     test_vquake_hardware_reliability();

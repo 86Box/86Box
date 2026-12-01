@@ -37,9 +37,11 @@ decoded chart pixel for pixel.
 The adapter schedules DMA on the board clock with the shared fabric.
 **Model experimental RISC cache timing** enables the SDK-backed topology
 of 2 KiB with 32-byte instruction lines and 2 KiB with 8-byte data lines.
-EDO and cache timing remain uncalibrated. The shared dynarec uses the clock
-scheduler for experimental cache timing. Active DMA transfers and nested
-transfers in delay slots use the cycle-by-cycle scheduler.
+EDO and cache timing remain uncalibrated. The shared dynarec uses native
+RISC execution kernels within the cycle scheduler during experimental cache
+timing and active DMA. The scheduler preserves the order of FIFO delivery
+and instruction issue. Nested transfers in delay slots also use the
+cycle-by-cycle scheduler.
 
 On Windows 95 OSR2, the inbox driver (4.03.00.2030) reaches a 640×480,
 16-bit desktop with 4 MiB of VRAM. DirectX 6.1 DxDiag displayed the

@@ -37,8 +37,11 @@ static inline void latch_move(rdv_latch *dst, rdv_latch *src) {
         dst->has_graphics = false;
         return;
     }
-    memcpy(dst, src,
-           src->has_graphics ? sizeof(rdv_latch) : offsetof(rdv_latch, graphics_write_physical));
+    /* Keep the common copy size constant so it can be inlined. */
+    if (src->has_graphics)
+        *dst = *src;
+    else
+        memcpy(dst, src, offsetof(rdv_latch, graphics_write_physical));
     src->valid = false;
     src->has_graphics = false;
 }

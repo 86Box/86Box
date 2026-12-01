@@ -286,11 +286,17 @@ static rdv_result board_bus_init(rdv_board_bus *b, rdv_chip chip, uint8_t *vram,
     rc = rdv_fabric_attach(&b->fabric, &b->device.mem);
     if (rc != RDV_OK)
         return rc;
-    rc = b->device.risc.profile.fabric_enabled
-             ? rdv_fabric_bind_risc(&b->fabric, &b->device.risc) : RDV_OK;
-    if (rc != RDV_OK) {
-        rdv_fabric_detach(&b->fabric);
-        return rc;
+    if (b->device.risc.profile.fabric_enabled) {
+        rc = rdv_fabric_bind_risc(&b->fabric, &b->device.risc);
+        if (rc != RDV_OK) {
+            rdv_fabric_detach(&b->fabric);
+            return rc;
+        }
+    } else {
+        /* DMA and the renderer still use the fabric. With RISC timing off,
+         * instruction and data reads go directly to live memory. */
+        b->device.mem.read_observer = NULL;
+        b->device.mem.read_observer_user = NULL;
     }
     wr32(b->pci_config, 0, ((uint32_t)identity.device_id << 16) | identity.vendor_id);
     b->pci_config[0x0a] = 0x00u; /* VGA compatible class, see spec §5.1 */
@@ -1323,7 +1329,11 @@ static inline rdv_result board_tick_impl(rdv_board_bus *b) {
             b->dma_due = due;
             b->dma_due_valid = true;
         }
-        if (b->clock >= b->dma_due) {
+        /* A full FIFO stops payload delivery without moving its deadline.
+         * Descriptor fetches and faults still run even when the FIFO is full. */
+        if (b->clock >= b->dma_due &&
+            (!b->dma.descriptor_loaded || prev_in_size < b->device.risc.input.limit ||
+             b->dma.faulted)) {
             rc = rdv_dma_step(&b->dma, &b->host, &b->device.risc.input);
             if (rc != RDV_OK && rc != RDV_HALT && rc != RDV_STALL_INPUT) {
                 /* RDV-EVID-078: DMAErrorIntr is latched on a DMA transaction
@@ -1355,7 +1365,10 @@ static inline rdv_result board_tick_impl(rdv_board_bus *b) {
         }
     }
     if (!b->device.risc.halted && !b->risc_held) {
-        if (b->dynarec && !b->dynarec_force_interpreter && vrd_board_jit_uses_scheduler(b))
+        /* Clocked DMA keeps arbitration in the scheduler. Its X1 operations
+         * can still use native kernels without moving any DMA or FIFO event. */
+        if (b->dynarec && !b->dynarec_force_interpreter &&
+            ((b->dynarec_pace_dma && b->dma.busy) || vrd_board_jit_uses_scheduler(b)))
             rc = vrd_board_jit_tick(b);
         else
             rc = b->risc_step_active ? rdv_risc_tick_single(&b->device.risc)
@@ -1539,6 +1552,22 @@ rdv_result rdv_board_run_clocks(rdv_board_bus *b, unsigned budget) {
     const bool scheduled_timing = vrd_board_jit_uses_scheduler(b);
     const bool batch_dma = live_hw && b->dynarec && !b->dynarec_pace_dma && !scheduled_timing;
     while (budget) {
+        /* Paced DMA owns the clock while streaming a descriptor. A nonfinal
+         * word cannot complete the list, so no native block, idle batching,
+         * or polling-loop shortcut can run during these clocks. */
+        while (budget && b->dynarec_pace_dma && b->dma.busy && b->dma.descriptor_loaded &&
+               b->dma.words_left > 1u && !b->dma.done && !b->host_fifo_count &&
+               !(b->native[0x48] & 1u)) {
+            const rdv_result rc = board_tick_impl(b);
+            if (rc != RDV_OK)
+                return rc;
+            if (b->device.risc.faulted)
+                return b->device.risc.last_error;
+            --budget;
+            poll_reads = 0u;
+        }
+        if (!budget)
+            return RDV_OK;
         if (b->risc_input_stall_valid && board_batchable_input_stall(b)) {
             b->clock += budget;
             b->device.risc.cycles += budget;
@@ -1571,12 +1600,12 @@ rdv_result rdv_board_run_clocks(rdv_board_bus *b, unsigned budget) {
         rdv_risc *r = &b->device.risc;
         const bool jit_env_ok =
             live_hw && b->dynarec && !b->dynarec_force_interpreter && !scheduled_timing &&
-            board_jit_can_schedule(r) &&
             !b->dma.faulted && (batch_dma || !b->dma.busy) &&
             !(b->native[0x48] & 7u) && !b->risc_held && !b->risc_step_active && !r->host_hold &&
             !r->strict_hazards &&
             !r->halted && !r->faulted && !r->stopping && !r->log && !board_graphics_busy(r) &&
-            !b->write_intr_armed[0] && !b->write_intr_armed[1] && b->clock == r->cycles;
+            !b->write_intr_armed[0] && !b->write_intr_armed[1] && b->clock == r->cycles &&
+            board_jit_can_schedule(r);
         bool hold_for_jit_drain = false;
         if (jit_env_ok) {
             const uint8_t flag_now = (uint8_t)(r->flag & 0xf1u);
