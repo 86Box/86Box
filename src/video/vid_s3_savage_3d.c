@@ -1907,7 +1907,9 @@ typedef struct render_ctx_t {
     savage_rq_t rq;  /* jobs finished (head) and queued (tail), monotonic */
     ATOMIC_INT run;
     ATOMIC_INT sleeping;
-    ATOMIC_INT waiting; /* the CPU thread waits for a particular job */
+    ATOMIC_INT waiting;     /* the CPU thread waits for a particular job */
+    ATOMIC_INT wait_target; /* for head to reach this */
+    savage_t  *dev;
     thread_t  *thread;
     event_t   *wake;
     event_t   *idle;
@@ -1921,6 +1923,7 @@ typedef struct render_ctx_t {
     tex_cache_t *tc;
 } render_ctx_t;
 
+static void wait_job(render_ctx_t *c, int job);
 static void draw_triangle_exec(const raster_t *r, tex_cache_t *tc, const float *v0, const float *v1, const float *v2);
 
 static void
@@ -1943,14 +1946,43 @@ render_thread(void *priv)
         {
             tri_job_t *j = &c->q[h & (RQ_SIZE - 1)];
 
-            c->tc->gen = j->gen;
-            draw_triangle_exec(&c->slot[j->slot], c->tc, j->v[0], j->v[1], j->v[2]);
+            if (j->slot < 0) {
+                /* UPDATE_EVENT_TAG: the triangles before it are drawn. */
+                c->dev->eng.event_tag = j->gen;
+            } else {
+                c->tc->gen = j->gen;
+                draw_triangle_exec(&c->slot[j->slot], c->tc, j->v[0], j->v[1], j->v[2]);
+            }
         }
         c->rq.head = h + 1;
-        if (c->waiting)
+        if (c->waiting && ((int) (h + 1 - c->wait_target) >= 0))
             thread_set_event(c->idle);
     }
     thread_set_event(c->idle);
+}
+
+/* UPDATE_EVENT_TAG for the 3D tag: queued behind the triangles before it,
+   so the tag reads back once they are drawn, without the CPU waiting.
+   Returns 0 when there is no render thread to queue it on. */
+int
+s3_savage_3d_queue_tag(savage_t *dev, uint32_t tag)
+{
+    render_ctx_t *c = (render_ctx_t *) dev->s3d.raster;
+    tri_job_t    *j;
+    int           t;
+
+    if (!c || !c->threaded)
+        return 0;
+    if ((c->rq.tail - c->rq.head) >= RQ_SIZE)
+        wait_job(c, c->rq.tail - RQ_SIZE + 64);
+    t       = c->rq.tail;
+    j       = &c->q[t & (RQ_SIZE - 1)];
+    j->slot = -1;
+    j->gen  = tag;
+    c->rq.tail = t + 1;
+    if (c->sleeping)
+        thread_set_event(c->wake);
+    return 1;
 }
 
 int
@@ -1968,6 +2000,10 @@ s3_savage_3d_wait_idle(savage_t *dev)
 
     if (!c || !c->threaded)
         return;
+    if (c->rq.head == c->rq.tail)
+        return;
+    c->wait_target = c->rq.tail;
+    c->waiting     = 1;
     while (c->rq.head != c->rq.tail) {
         thread_reset_event(c->idle);
         if (c->rq.head == c->rq.tail)
@@ -1976,6 +2012,7 @@ s3_savage_3d_wait_idle(savage_t *dev)
             thread_set_event(c->wake);
         thread_wait_event(c->idle, 1);
     }
+    c->waiting = 0;
 }
 
 /* Wait until queued job number job has been drawn (not for the whole
@@ -1985,7 +2022,8 @@ wait_job(render_ctx_t *c, int job)
 {
     if (!c->threaded)
         return;
-    c->waiting = 1;
+    c->wait_target = job + 1;
+    c->waiting     = 1;
     while ((int) (c->rq.head - job) <= 0) {
         thread_reset_event(c->idle);
         if ((int) (c->rq.head - job) > 0)
@@ -2028,6 +2066,31 @@ draw_triangle(savage_t *dev, const float *v0, const float *v1, const float *v2)
     tri_job_t    *j;
     int           t;
 
+    /* Triangles that draw nothing are not queued: degenerate, culled, or
+       outside the scissor (the same tests draw_triangle_exec() starts
+       with). */
+    {
+        const raster_t *r    = &c->slot[sl];
+        float           area = (v1[V_X] - v0[V_X]) * (v2[V_Y] - v0[V_Y]) - (v2[V_X] - v0[V_X]) * (v1[V_Y] - v0[V_Y]);
+        int             bx0;
+        int             bx1;
+        int             by0;
+        int             by1;
+
+        if (fabsf(area) < 1e-6f)
+            return;
+        if ((r->cull == 2) && (area > 0.0f))
+            return;
+        if ((r->cull == 3) && (area < 0.0f))
+            return;
+        bx0 = clampi((int) floorf(fminf(v0[V_X], fminf(v1[V_X], v2[V_X]))), r->sc_x0, r->sc_x1);
+        bx1 = clampi((int) floorf(fmaxf(v0[V_X], fmaxf(v1[V_X], v2[V_X]))) + 1, r->sc_x0, r->sc_x1 + 1);
+        by0 = clampi((int) floorf(fminf(v0[V_Y], fminf(v1[V_Y], v2[V_Y]))), r->sc_y0, r->sc_y1);
+        by1 = clampi((int) floorf(fmaxf(v0[V_Y], fmaxf(v1[V_Y], v2[V_Y]))) + 1, r->sc_y0, r->sc_y1 + 1);
+        if ((bx0 >= bx1) || (by0 >= by1))
+            return;
+    }
+
     /* A new texel cache generation unless nothing can have changed the
        textures since the last triangle: the same state, still queued
        behind it (with the queue drained, the CPU may have written video
@@ -2044,8 +2107,9 @@ draw_triangle(savage_t *dev, const float *v0, const float *v1, const float *v2)
         draw_triangle_exec(&c->slot[sl], c->tc, v0, v1, v2);
         return;
     }
+    /* Queue full: wait for room for a batch, not for the whole queue. */
     if ((c->rq.tail - c->rq.head) >= RQ_SIZE)
-        s3_savage_3d_wait_idle(dev);
+        wait_job(c, c->rq.tail - RQ_SIZE + 64);
 
     t       = c->rq.tail;
     j       = &c->q[t & (RQ_SIZE - 1)];
@@ -2417,7 +2481,6 @@ decode_vertex(const uint32_t *raw, int skip, float *out)
     uint32_t cd;
     uint32_t cs;
 
-    memset(out, 0, sizeof(float) * V_N);
     out[V_X] = dw2f(raw[i++]);
     out[V_Y] = dw2f(raw[i++]);
     out[V_Z] = (skip & 0x01) ? 0.0f : dw2f(raw[i++]);
@@ -2493,7 +2556,9 @@ s3_savage_3d_reg_write(savage_t *dev, int idx, uint32_t old, uint32_t val)
 {
     idx &= 0xff;
     dev->s3d.regs[idx] = val;
-    if (idx == R_VERTBUFADDR)
+    /* Only the registers raster_setup() decodes make a new state. */
+    if (!(((idx >= R_DRAWLOCALCTRL) && (idx <= R_TEXDESCR)) || ((idx >= R_FOGCTRL) && (idx <= R_DRAWCTRL1)) ||
+          (idx == R_TEXBLENDCOLOR)))
         return;
     if ((old != val) || (idx == R_TEXPALADDR))
         dev->s3d.raster_valid = 0;
@@ -2508,6 +2573,7 @@ s3_savage_3d_prim_begin(savage_t *dev, uint32_t cmd)
     s->prim_cmd   = cmd;
     s->indexed    = ((cmd >> 24) & 0xf8) == 0x88;
     s->prim_skip  = cmd & 0xff;
+    s->vtx_size   = vtx_size(s->prim_skip);
     s->prim_count = (cmd >> 16) & 0xff;
     s->prim_idx   = 0;
     s->vtx_dw     = 0;
@@ -2525,7 +2591,7 @@ s3_savage_3d_vertex_dword(savage_t *dev, uint32_t val)
     savage_s3d_t *s = &dev->s3d;
 
     s->vtx_raw[s->vtx_dw++] = val;
-    if (s->vtx_dw >= vtx_size(s->prim_skip)) {
+    if (s->vtx_dw >= s->vtx_size) {
         float v[V_N];
 
         decode_vertex(s->vtx_raw, s->prim_skip, v);
@@ -2541,15 +2607,16 @@ s3_savage_3d_index(savage_t *dev, uint32_t idx)
 {
     savage_s3d_t *s      = &dev->s3d;
     uint32_t      vb     = s->regs[R_VERTBUFADDR];
-    int           size   = vtx_size(s->prim_skip);
+    int           size   = s->vtx_size;
     uint32_t      addr   = (vb & ~7) + idx * size * 4;
     uint32_t      raw[10];
     float         v[V_N];
 
-    for (int i = 0; i < size; i++) {
-        if (vb & 3)
+    if (vb & 3) {
+        for (int i = 0; i < size; i++)
             raw[i] = mem_readl_phys(addr + i * 4);
-        else
+    } else {
+        for (int i = 0; i < size; i++)
             raw[i] = *(uint32_t *) &dev->svga.vram[(addr + i * 4) & dev->vram_mask & ~3];
     }
     decode_vertex(raw, s->prim_skip, v);
@@ -2577,6 +2644,7 @@ s3_savage_3d_init(savage_t *dev)
     dev->s3d.raster = c;
     c->q            = (tri_job_t *) calloc(RQ_SIZE, sizeof(tri_job_t));
     c->tc           = (tex_cache_t *) calloc(1, sizeof(tex_cache_t));
+    c->dev          = dev;
     c->gen          = 1;
     c->wake         = thread_create_event();
     c->idle         = thread_create_event();

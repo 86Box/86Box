@@ -1677,7 +1677,7 @@ command_word(savage_t *dev, uint32_t val)
     if (!(val & 0xc0000000) && e->cont_ok) {
         int src = CMD_SRC(e->last_cmd);
 
-        s3_savage_3d_wait_idle(dev);
+        s3_savage_engine_sync(dev);
         int pat = CMD_PAT(e->last_cmd);
 
         e->cmd      = e->last_cmd;
@@ -1692,11 +1692,14 @@ command_word(savage_t *dev, uint32_t val)
         return;
     }
 
-    /* Everything but 3D drawing, register loads, command DMA and WAIT reads
-       or writes video memory or reports progress: let queued triangles
-       finish first. */
-    if (!(((op >= 0x80) && (op <= 0x8f)) || (op == 0x96) || ((op >= 0xa8) && (op <= 0xaf)) || ((op & 0xf8) == 0xc0)))
-        s3_savage_3d_wait_idle(dev);
+    /* Everything but 3D drawing, register loads, command DMA, WAIT, page
+       flips (which wait at vertical blank, see s3_savage_apply_flip()) and
+       3D event tags without an interrupt or a shadow copy to update (queued
+       behind the triangles) reads or writes video memory or reports
+       progress: let queued triangles finish first. */
+    if (!(((op >= 0x80) && (op <= 0x8f)) || (op == 0x96) || ((op >= 0xa0) && (op <= 0xaf)) || ((op & 0xf8) == 0xc0) ||
+          ((op == 0x98) && !(val & 0x00400000) && !(dev->subsys_cntl & 0x20) && !(dev->shadow_status & 1))))
+        s3_savage_engine_sync(dev);
 
     e->cmd     = val;
     e->hdr_n   = 0;
@@ -1744,6 +1747,10 @@ command_word(savage_t *dev, uint32_t val)
             break;
 
         case 0x98: /* UPDATE_EVENT_TAG: bit 22 selects the 2D tag */
+            if (!(val & 0x00400000) && !(dev->subsys_cntl & 0x20) && !(dev->shadow_status & 1) &&
+                s3_savage_3d_pending(dev) && s3_savage_3d_queue_tag(dev, val & 0xffff))
+                break;
+            s3_savage_engine_sync(dev);
             if (val & 0x00400000)
                 e->event_tag2d = val & 0xffff;
             else
@@ -1955,6 +1962,9 @@ s3_savage_bci_write(savage_t *dev, uint32_t val)
 static void
 s3_savage_apply_flip(savage_t *dev)
 {
+    /* The surface shown is complete: the triangles queued before the flip
+       are drawn. */
+    s3_savage_engine_sync(dev);
     /* The flip loads the primary stream address registers themselves, so
        reading them back gives the address on display. */
     dev->streams.flip_pending = 0;
@@ -1970,6 +1980,8 @@ s3_savage_engine_reset(savage_t *dev)
 {
     savage_engine_t *e = &dev->eng;
 
+    /* Queued 3D work (and event tags) lands before the reset. */
+    s3_savage_engine_sync(dev);
     e->q_head = e->q_tail = 0;
     e->draining           = 0;
     dev->streams.flip_pending = 0;

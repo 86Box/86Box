@@ -103,6 +103,7 @@ typedef struct savage_s3d_t {
     int      prim_count;
     uint32_t prim_cmd;
     int      prim_skip;
+    int      vtx_size;    /* dwords per vertex of the current primitive */
     int      prim_idx;    /* vertices received for the current primitive */
     int      vtx_dw;      /* dwords received for the current vertex */
     uint32_t vtx_raw[16];
@@ -326,6 +327,7 @@ extern void s3_savage_3d_reset(savage_t *dev);
 extern void s3_savage_3d_reg_write(savage_t *dev, int idx, uint32_t old, uint32_t val);
 extern void s3_savage_3d_wait_idle(savage_t *dev);
 extern int  s3_savage_3d_busy(savage_t *dev);
+extern int  s3_savage_3d_queue_tag(savage_t *dev, uint32_t tag);
 extern void s3_savage_3d_prim_begin(savage_t *dev, uint32_t cmd);
 extern int  s3_savage_3d_vertex_dword(savage_t *dev, uint32_t val);
 extern void s3_savage_3d_index(savage_t *dev, uint32_t idx);
