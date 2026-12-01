@@ -43,6 +43,9 @@ typedef struct rdv_board_bus {
     void *native_changed_user;
     void (*native_changed)(void *, unsigned, unsigned, uint32_t);
     bool (*native_read_hook)(void *, unsigned, unsigned, uint32_t *);
+    /* Supply a fixed value only when repeated reads are equivalent throughout
+     * the current board run, including any read side effects. */
+    bool (*native_stable_read)(void *, unsigned, unsigned, uint32_t *);
     uint8_t pci_config[256];
     uint8_t native[256];
     uint32_t bars[3];
@@ -87,6 +90,7 @@ typedef struct rdv_board_jit_profile {
     uint64_t native_retired, dispatches, cache_hits, compiled, compile_failures;
     uint64_t invalidated, self_invalidations, chains, cache_flushes, emitted_bytes;
     uint64_t input_stalls, output_stalls, interpreter_exits;
+    uint64_t dma_poll_clocks, dma_scalar_clocks;
 } rdv_board_jit_profile;
 
 bool rdv_board_jit_get_profile(const rdv_board_bus *b, rdv_board_jit_profile *out);

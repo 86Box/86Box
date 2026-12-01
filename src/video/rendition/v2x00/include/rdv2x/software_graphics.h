@@ -102,6 +102,10 @@ void rdv_software_graphics_reset(rdv_software_graphics *);
  * live board emulation after reset. */
 void rdv_software_graphics_apply_hardware_defaults(rdv_software_graphics *);
 rdv_graphics_interface rdv_software_graphics_interface(rdv_software_graphics *);
+/* Consume up to budget consecutive setup/interbeat wait clocks of a blocked
+ * V1000 repeated span. The caller advances RISC and board clocks and accounts
+ * for core stalls. The next pixel or fabric transaction still needs a tick. */
+unsigned rdv_software_graphics_consume_draw_wait(rdv_software_graphics *, unsigned budget);
 /* Profile changes while a packet is active return RDV_STALL_DEPENDENCY. */
 rdv_result rdv_software_graphics_set_perspective_profile(rdv_software_graphics *,
                                                          rdv_perspective_profile);

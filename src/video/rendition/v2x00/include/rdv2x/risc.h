@@ -61,6 +61,12 @@ typedef struct rdv_latch {
     uint32_t graphics_write_value[RDV_GRAPHICS_OPERANDS];
     rdv_graphics_packet graphics;
 } rdv_latch;
+
+typedef struct rdv_native_decode {
+    rdv_instruction ir;
+    bool fast_scalar;
+} rdv_native_decode;
+
 typedef struct rdv_risc {
     rdv_chip chip;
     rvux_profile profile;
@@ -141,6 +147,8 @@ typedef struct rdv_risc {
     uint32_t fault_pc, fault_ir;
     void *log_user;
     void (*log)(void *user, const char *message);
+    /* Host decode results only. The scheduled fetch still reads guest memory. */
+    rdv_native_decode native_decode[64];
 } rdv_risc;
 static inline bool rdv_risc_hazard_enabled(const rdv_risc *r, unsigned rule) {
     return (r->profile.risc.hazard_overrides & rule) ?

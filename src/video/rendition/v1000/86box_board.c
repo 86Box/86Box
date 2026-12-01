@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
+#include <inttypes.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -562,6 +563,18 @@ verite_risc_read(void *priv, unsigned offset, unsigned width, uint32_t *value)
     return true;
 }
 
+static bool
+verite_risc_stable_read(void *priv, unsigned offset, unsigned width, uint32_t *value)
+{
+    verite_t *v = priv;
+    /* Scanout and DDC changes are serialized with verite_sync(). Once
+       CRTC_HORZ has been latched, another CRTC_CTL read leaves it unchanged. */
+    if (offset != CRTC_CTL || width != 4 || v->crtc_horz_readback != verite_reg(v, CRTC_HORZ))
+        return false;
+    *value = verite_ext_read(v, offset, width);
+    return true;
+}
+
 static void
 verite_risc_write(void *priv, unsigned offset, unsigned width, uint32_t value)
 {
@@ -1007,6 +1020,7 @@ verite_init(const device_t *info)
         pclog("V1000 experimental cache timing: %u-byte instruction and %u-byte data lines\n",
               profile.fabric.i_line_bytes, profile.fabric.d_line_bytes);
     v->board.native_read_hook = verite_risc_read;
+    v->board.native_stable_read = verite_risc_stable_read;
     v->board.native_changed = verite_risc_write;
     v->board.native_changed_user = v;
     rdv_board_bind_host_dma(&v->board, (rdv_host_bus) {
@@ -1065,6 +1079,13 @@ verite_close(void *priv)
     mem_mapping_disable(&v->bios.mapping);
     v->board.interrupt_enable = 0;
     verite_irq(v);
+    if (getenv("RVUX_DMA_PROFILE")) {
+        rdv_board_jit_profile stats;
+        if (rdv_board_jit_get_profile(&v->board, &stats))
+            pclog("V1000 DMA profile: poll=%" PRIu64 " scalar=%" PRIu64 " board=%" PRIu64
+                  " native_retired=%" PRIu64 "\n", stats.dma_poll_clocks, stats.dma_scalar_clocks,
+                  v->board.clock, stats.native_retired);
+    }
     rdv_board_bus_destroy(&v->board);
     svga_close(&v->vga.svga);
     ddc_close(v->ddc_monitor);

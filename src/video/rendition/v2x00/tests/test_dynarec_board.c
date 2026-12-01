@@ -1490,6 +1490,191 @@ static rdv_result test_dma_read_dword(void *user, uint32_t phys, uint32_t *out) 
     return RDV_OK;
 }
 
+typedef struct test_scanout {
+    uint32_t status;
+    unsigned reads;
+} test_scanout;
+
+static bool test_scanout_stable(void *user, unsigned offset, unsigned width, uint32_t *out) {
+    CHECK(offset == 0x84u && width == 4u);
+    *out = ((test_scanout *)user)->status;
+    return true;
+}
+
+static bool test_scanout_read(void *user, unsigned offset, unsigned width, uint32_t *out) {
+    ++((test_scanout *)user)->reads;
+    return test_scanout_stable(user, offset, width, out);
+}
+
+static void test_paced_dma_native_window(void) {
+    uint8_t *vram[2] = {calloc(1u, 65536u), calloc(1u, 65536u)};
+    rdv_board_bus *boards[2] = {calloc(1u, sizeof(*boards[0])), calloc(1u, sizeof(*boards[1]))};
+    test_scanout scanout[2] = {{0x103184u, 0u}, {0x103184u, 0u}};
+    test_dma_mem host = {0};
+    host.words[2] = 0x40u;
+    host.words[3] = 48u * 4u;
+    host.words[5] = 0x80000000u;
+    for (unsigned j = 0; j < 48u; ++j)
+        host.words[16u + j] = 0x20000000u + j;
+    const uint32_t program[] = {
+        enc_rrr(0x72u, 162u, 0u, 160u),          /* Initial CRTC load. */
+        enc_rrr(0x14u, 162u, 162u, 161u),
+        enc_br(0x60u, -2, 162u),
+        enc_rrr(0x72u, 162u, 0u, 160u),          /* Delayed CRTC load. */
+        enc_rrr(0x01u, 165u, 165u, 1u),          /* Native scalar loop after scanout. */
+        enc_br(0x61u, -2, 165u),
+        enc_rrr(0x00u, 164u, 164u, 0u),
+        enc_rrr(0x00u, 163u, 33u, 0u),           /* First FIFO read after polling. */
+        enc_halt(),
+    };
+    rvux_profile profile;
+    CHECK(rvux_profile_load(&profile, "v1000"));
+    for (unsigned i = 0; i < 2; ++i) {
+        rdv_board_bus *b = boards[i];
+        CHECK(b && vram[i]);
+        CHECK(rdv_board_bus_init_profile(b, RDV_CHIP_V1000, vram[i], 65536u,
+                                         NULL, 0u, &profile) == RDV_OK);
+        if (i)
+            rdv_board_jit_bind_hardware_mode(b);
+        else
+            rdv_board_jit_disable(b);
+        rdv_risc *r = &b->device.risc;
+        rdv_risc_host_start(r, 0x1000u);
+        r->strict_hazards = false;
+        r->host_hold = false;
+        r->gpr[160] = 0xffe00420u;
+        r->gpr[161] = 0x00040000u;
+        r->gpr[165] = 64u;
+        r->gpr[166] = r->gpr[161];
+        b->native[0x48] = 0u;
+        b->risc_reset_armed = false;
+        b->dynarec_pace_dma = true;
+        b->risc_held = true;
+        b->native_changed_user = &scanout[i];
+        b->native_read_hook = test_scanout_read;
+        b->native_stable_read = test_scanout_stable;
+        for (unsigned j = 0; j < sizeof(program) / sizeof(program[0]); ++j)
+            wr_be32(vram[i], 0x1000u + j * 4u, program[j]);
+        rdv_board_bind_host_dma(b, (rdv_host_bus){.user = &host, .read_dword = test_dma_read_dword,
+                                                .bus_master_enabled = true});
+        CHECK(rdv_board_pci_write(b, 4u, 7u) == RDV_OK);
+        CHECK(rdv_board_native_write(b, 0x72u, 1u, 8u) == RDV_OK);
+        CHECK(rdv_board_native_write(b, 0x50u, 4u, 8u) == RDV_OK);
+        CHECK(rdv_board_run_clocks(b, 84u) == RDV_OK);
+        CHECK(b->dma_due_valid && r->input.size == r->input.limit);
+        b->risc_held = false;
+    }
+
+    rdv_board_bus *ref = boards[0], *batch = boards[1];
+    rdv_risc *a = &ref->device.risc, *b = &batch->device.risc;
+    for (unsigned pass = 0; pass < 24u; ++pass) {
+        if (pass == 5u) {
+            scanout[0].status = scanout[1].status ^= 0x20u;
+            const uint32_t replacement = enc_rrr(0x14u, 162u, 162u, 166u);
+            CHECK(rdv_memory_write(a->memory, 0x1004u, 4u, replacement) == RDV_OK);
+            CHECK(rdv_memory_write(b->memory, 0x1004u, 4u, replacement) == RDV_OK);
+        }
+        if (pass == 11u)
+            scanout[0].status = scanout[1].status |= 0x40000u;
+        const unsigned clocks = 16u + (pass * 17u) % 61u;
+        for (unsigned j = 0; j < clocks; ++j)
+            CHECK(rdv_board_tick(ref) == RDV_OK);
+        CHECK(rdv_board_run_clocks(batch, clocks) == RDV_OK);
+        CHECK(ref->clock == batch->clock && a->cycles == b->cycles);
+        CHECK(a->retired == b->retired && a->issued == b->issued && a->branches == b->branches);
+        CHECK(a->stalls == b->stalls && a->fetch_ready_cycle == b->fetch_ready_cycle);
+        CHECK(a->fetch_pc == b->fetch_pc && a->fetch_request_pc == b->fetch_request_pc);
+        CHECK(a->delay_slot_pending == b->delay_slot_pending && a->delay_slot_pc == b->delay_slot_pc);
+        CHECK(a->delay_slot_next_pc == b->delay_slot_next_pc);
+        CHECK(memcmp(a->gpr, b->gpr, sizeof(a->gpr)) == 0);
+        CHECK(memcmp(a->triangle_shadow, b->triangle_shadow, sizeof(a->triangle_shadow)) == 0);
+        CHECK(a->triangle_shadow_valid == b->triangle_shadow_valid);
+        CHECK(memcmp(&a->timing_counters, &b->timing_counters, sizeof(a->timing_counters)) == 0);
+        CHECK(memcmp(a->register_written_issued, b->register_written_issued,
+                     sizeof(a->register_written_issued)) == 0);
+        for (unsigned s = RDV_F; s <= RDV_W; ++s) {
+            CHECK(a->stage[s]->valid == b->stage[s]->valid);
+            if (a->stage[s]->valid)
+                CHECK(memcmp(a->stage[s], b->stage[s], offsetof(rdv_latch, graphics_write_physical)) == 0);
+        }
+        CHECK(ref->dma_due_valid == batch->dma_due_valid && ref->dma_due == batch->dma_due);
+        CHECK(ref->dma.words_left == batch->dma.words_left);
+        CHECK(ref->risc_tick_status == batch->risc_tick_status);
+        CHECK(ref->interrupt_status == batch->interrupt_status);
+        CHECK(memcmp(&a->input, &b->input, sizeof(a->input)) == 0);
+        if (a->halted)
+            break;
+    }
+    rdv_board_jit_profile stats;
+    CHECK(rdv_board_jit_get_profile(batch, &stats));
+    CHECK(stats.dma_poll_clocks && stats.dma_scalar_clocks);
+    CHECK(scanout[0].reads > scanout[1].reads);
+    CHECK(a->halted && b->halted && b->gpr[163] == 0x20000000u);
+    for (unsigned i = 0; i < 2; ++i) {
+        rdv_board_bus_destroy(boards[i]);
+        free(boards[i]);
+        free(vram[i]);
+    }
+}
+
+static void test_paced_dma_blocked_draw(void) {
+    uint8_t *vram[2] = {calloc(1u, 65536u), calloc(1u, 65536u)};
+    rdv_board_bus *boards[2] = {calloc(1u, sizeof(*boards[0])), calloc(1u, sizeof(*boards[1]))};
+    test_dma_mem host = {0};
+    host.words[2] = 0x40u;
+    host.words[3] = 48u * 4u;
+    host.words[5] = 0x80000000u;
+    const rdv_host_bus bus = {.user = &host, .read_dword = test_dma_read_dword,
+                              .bus_master_enabled = true};
+    const unsigned indices[] = {1u, 3u, 4u, 5u, 6u, 7u, 12u, 14u, 15u, 19u};
+    const uint32_t values[] = {0u, 0x3000u, 0x3000u, 0x8032cu, 4u, UINT32_MAX,
+                               0u, 32u, 16u, 0x80ff0000u};
+    for (unsigned i = 0; i < 2; ++i) {
+        rdv_board_bus *b = boards[i];
+        CHECK(b && vram[i]);
+        setup_board_chip(b, RDV_CHIP_V1000, vram[i], 65536u, true);
+        b->dynarec_pace_dma = true;
+        b->risc_held = true;
+        rdv_board_bind_host_dma(b, bus);
+        CHECK(rdv_board_pci_write(b, 4u, 7u) == RDV_OK);
+        CHECK(rdv_board_native_write(b, 0x72u, 1u, 8u) == RDV_OK);
+        CHECK(rdv_board_native_write(b, 0x50u, 4u, 8u) == RDV_OK);
+        CHECK(rdv_board_run_clocks(b, 84u) == RDV_OK);
+        CHECK(b->dma_due_valid && b->device.risc.input.size == b->device.risc.input.limit);
+        b->risc_held = false;
+        for (unsigned j = 0; j < sizeof(indices) / sizeof(indices[0]); ++j)
+            CHECK(rdv_pixel_registers_write(&b->pixel_state, (uint8_t)indices[j], values[j]) == RDV_OK);
+        CHECK(rdv_software_graphics_fast_step(&b->software_graphics, 0xd8u, 180u,
+                                              0u, 1u << 16u, 0u, 0u) == RDV_OK);
+        b->device.risc.graphics_count = 16u;
+        b->device.risc.gpr[194] = 1u << 16u;
+        wr_be32(vram[i], 0x1000u, enc_rrr(0xf1u, 196u, 192u, 194u));
+        wr_be32(vram[i], 0x1004u, enc_halt());
+    }
+    rdv_board_bus *ref = boards[0], *batch = boards[1];
+    bool waited = false;
+    for (unsigned pass = 0; pass < 24 && !ref->device.risc.halted; ++pass) {
+        waited |= ref->risc_tick_status == RDV_STALL_DEPENDENCY &&
+                  ref->software_graphics.draw_remaining > 1u;
+        for (unsigned t = 0; t < 4; ++t)
+            CHECK(rdv_board_tick(ref) == RDV_OK);
+        CHECK(rdv_board_run_clocks(batch, 4u) == RDV_OK);
+        CHECK(ref->clock == batch->clock && ref->device.risc.cycles == batch->device.risc.cycles);
+        CHECK(ref->device.risc.stalls == batch->device.risc.stalls);
+        CHECK(ref->risc_tick_status == batch->risc_tick_status);
+        CHECK(ref->dma_due_valid == batch->dma_due_valid && ref->dma_due == batch->dma_due);
+        CHECK(memcmp(&ref->device.risc.input, &batch->device.risc.input, sizeof(rdv_fifo)) == 0);
+        CHECK(ref->interrupt_status == batch->interrupt_status);
+        CHECK(memcmp(vram[0], vram[1], 65536u) == 0);
+    }
+    CHECK(waited && ref->device.risc.halted && batch->device.risc.halted);
+    for (unsigned i = 0; i < 2; ++i) {
+        rdv_board_bus_destroy(boards[i]);
+        free(boards[i]);
+        free(vram[i]);
+    }
+}
+
 static void test_paced_dma_backpressure(void) {
     const unsigned words = 48u;
     const size_t vram_bytes = 65536u;
@@ -3421,6 +3606,8 @@ int main(void) {
     test_streaming_cbltf_smc_overlay();
     test_real_firmware_differential();
     test_paced_dma_backpressure();
+    test_paced_dma_blocked_draw();
+    test_paced_dma_native_window();
     test_dma_jit_delayslot_and_tri_fgcolor();
     test_mono_mask_foreground_after_3d();
     test_vquake_hardware_reliability();

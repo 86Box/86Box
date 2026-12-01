@@ -3,6 +3,7 @@
  * bridge (Rendition §5/§6). No unknown register returns a fabricated success: unsupported writes
  * are stored only as diagnostic shadow bytes, not as functional hardware.
  */
+#include "../memory_controller/fabric_internal.h"
 #include "../risc/pipeline_internal.h"
 #include "rdv2x/board_bus.h"
 #include "rdv2x/vga_compat.h"
@@ -1417,6 +1418,66 @@ rdv_result rdv_board_tick(rdv_board_bus *b) {
     return board_tick_impl(b);
 }
 
+/* A launched nonparallel draw emits at most one pixel per clock. With an
+ * empty W stage and a full DMA FIFO, neither engine can release the RISC
+ * until the last pixel. Keep ticking the renderer at its real timestamps. */
+static inline bool board_draw_has_wait(const rdv_software_graphics *e) {
+    return e->draw_remaining > 1u || e->span_startup_remaining ||
+           (e->risc->custom_profile && (e->profile_startup_wait || e->profile_beat_wait));
+}
+
+static rdv_result board_run_blocked_draw(rdv_board_bus *b, unsigned *budget) {
+    rdv_risc *r = &b->device.risc;
+    rdv_software_graphics *e = &b->software_graphics;
+    const rdv_latch *x2 = r->stage[RDV_X2];
+    const uint8_t flag = (uint8_t)(r->flag & 0xf1u);
+    if (*budget <= 1u || e->parallel || e->packet.kind != RDV_IC_DRAW ||
+        b->risc_tick_status != RDV_STALL_DEPENDENCY ||
+        !x2->valid || !x2->graphics_submitted || x2->mem_done || x2->ir.desc->cls != RDV_IC_DRAW ||
+        x2->graphics_token != e->active_token || x2->stage_ready_cycle > r->cycles + 1u ||
+        r->stage[RDV_W]->valid || r->graphics_fill.valid || r->graphics_tri.valid ||
+        !r->graphics_draw.valid || r->graphics_draw.token != e->active_token ||
+        !b->dma_due_valid || b->dma.faulted || r->input.size != r->input.limit ||
+        b->fifo_low_above || b->chip_idle_previous || (b->native[0x48] & 7u) ||
+        b->risc_held || b->risc_step_active || r->halted || r->faulted || r->log ||
+        b->clock != r->cycles || b->write_intr_armed[0] || b->write_intr_armed[1] ||
+        b->flag_host_delay[0] != flag || b->flag_host_delay[1] != flag ||
+        b->flag_host_delay[2] != flag || ((flag & 1u) && !(b->interrupt_status & 4u)) ||
+        r->memory->write_watch != board_write_watch || r->memory->write_watch_user != b ||
+        !vrd_board_jit_observes_writes(b))
+        return RDV_OK;
+    const rdv_graphics_interface software = rdv_software_graphics_interface(e);
+    if (r->graphics.user != e || r->graphics.tick != software.tick ||
+        r->graphics.poll != software.poll || e->risc != r)
+        return RDV_OK;
+
+    while (*budget && board_draw_has_wait(e)) {
+        if (e->span_startup_remaining ||
+            (r->custom_profile && (e->profile_startup_wait || e->profile_beat_wait))) {
+            const unsigned wait = rdv_software_graphics_consume_draw_wait(e, *budget);
+            if (wait) {
+                b->clock += wait;
+                r->cycles += wait;
+                r->stalls += wait;
+                *budget -= wait;
+                continue;
+            }
+        }
+        ++b->clock;
+        --*budget;
+        const rdv_result rc = rdv_risc_graphics_tick(r);
+        if (rc != RDV_OK) {
+            r->faulted = true;
+            b->risc_tick_status = r->last_error = rc;
+            r->fault_pc = r->fetch_pc;
+            r->fault_ir = 0u;
+            return rc;
+        }
+        ++r->stalls;
+    }
+    return RDV_OK;
+}
+
 /* RDV-EVID-094: exact batching of an observed empty-input ALU stall. This
  * changes host iteration cost, not emulated SClk count, timer rate or FIFO
  * behavior. No external graphics callback or memory transaction is skipped. The
@@ -1544,6 +1605,106 @@ static bool board_jit_can_schedule(const rdv_risc *r) {
     return true;
 }
 
+/* Called inside a nonfinal paced descriptor with no staged host input.
+ * The existing DMA reservation stays pending until the next FIFO pop. */
+static bool board_dma_native_window(const rdv_board_bus *b) {
+    const rdv_risc *r = &b->device.risc;
+    const uint8_t flag = (uint8_t)(r->flag & 0xf1u);
+    return b->dynarec && !b->dynarec_force_interpreter && b->dma_due_valid && !b->dma.faulted &&
+           !b->software_graphics.active && r->input.size == r->input.limit &&
+           r->memory == &b->device.mem &&
+           !b->fifo_low_above && !b->chip_idle_previous && !(b->native[0x48] & 7u) &&
+           !b->risc_held && !b->risc_step_active && !r->host_hold && !r->halted &&
+           !r->stopping && !r->faulted && !r->log && b->clock == r->cycles &&
+           (!r->timing_callback || (r->timing_callback == rdv_fabric_timing &&
+                                    r->timing_user == &b->fabric)) &&
+           (!b->device.mem.read_observer || (b->device.mem.read_observer == rdv_fabric_cached_read &&
+                                            b->device.mem.read_observer_user == &b->fabric)) &&
+           vrd_board_jit_observes_writes(b) &&
+           !b->write_intr_armed[0] && !b->write_intr_armed[1] &&
+           b->flag_host_delay[0] == flag && b->flag_host_delay[1] == flag &&
+           b->flag_host_delay[2] == flag && (!(flag & 1u) || (b->interrupt_status & 4u)) &&
+           !board_graphics_busy(r);
+}
+
+static unsigned board_run_stable_poll(rdv_board_bus *b, unsigned budget) {
+    rdv_risc *r = &b->device.risc;
+    rdv_memory *mem = r->memory;
+    rdv_latch *load = r->stage[RDV_W];
+    const rdv_latch *alu = r->stage[RDV_X1];
+    const rdv_latch *branch = r->stage[RDV_D];
+    const rdv_latch *fetch = r->stage[RDV_F];
+    if (!b->native_stable_read || b->risc_tick_status != RDV_OK || !load->valid ||
+        load->ir.opcode != 0x72u || !alu->valid || alu->ir.opcode != 0x14u ||
+        !branch->valid || branch->ir.opcode != 0x60u || !fetch->valid ||
+        r->stage[RDV_X2]->valid || r->strict_hazards || r->custom_instruction_timing ||
+        r->custom_issue_rules || r->timing_callback || mem->read_observer ||
+        mem->mmio_read != board_risc_mmio_read || mem->mmio_user != b ||
+        (r->graphics.tick && !r->graphics_tick_only_when_busy) ||
+        r->profile.risc.issue_width != 1u || r->profile.risc.pipeline_depth != RDV_PIPELINE_DEPTH ||
+        !board_jit_can_schedule(r) ||
+        r->fetch_request_active || r->delay_slot_pending || r->branch_redirect_pending ||
+        r->host_delay_slot_valid)
+        return 0u;
+
+    /* AND tmp,tmp,mask; BEZ tmp,AND; LW tmp,disp(base) in the slot.
+     * The taken branch discards the fourth (speculatively fetched) word. */
+    const uint32_t pc = alu->pc;
+    const unsigned dest = alu->ir.d;
+    const unsigned mask = alu->ir.s1;
+    const unsigned base = load->ir.s1;
+    if (dest < 128u || mask < 128u || base < 128u || dest == mask || dest == base ||
+        alu->ir.s2 != dest || branch->ir.s1 != dest || load->ir.d != dest ||
+        (uint16_t)(branch->ir.raw >> 8u) != 0xfffeu ||
+        branch->pc != pc + 4u || load->pc != pc + 8u || fetch->pc != load->pc ||
+        fetch->ir.raw != load->ir.raw || r->fetch_pc != pc + 12u ||
+        r->fetch_request_pc != load->pc || r->fetch_ready_cycle != r->cycles ||
+        r->delay_slot_pc != load->pc || r->delay_slot_next_pc != pc ||
+        !load->executed || !load->mem_done || !load->memory_requested ||
+        load->memory_ready_cycle != r->cycles || load->width != 4u || load->next_pc != pc ||
+        load->dest_physical != dest || alu->executed ||
+        alu->a != load->result || alu->b != r->gpr[mask] || (alu->a & alu->b) != 0u ||
+        r->gpr[dest] != 0u || !r->register_written_valid[dest] ||
+        load->address != r->gpr[base] + load->ir.s2 * 4u ||
+        pc >= RDV_LOCAL_MAX - 12u || pc + 16u > mem->local_bytes)
+        return 0u;
+    uint32_t word;
+    if (rdv_memory_fetch(mem, pc, &word) != RDV_OK || word != alu->ir.raw ||
+        rdv_memory_fetch(mem, branch->pc, &word) != RDV_OK || word != branch->ir.raw ||
+        rdv_memory_fetch(mem, load->pc, &word) != RDV_OK || word != load->ir.raw)
+        return 0u;
+
+    uint32_t address = load->address;
+    if (mem->mmio_alias_base && address - mem->mmio_alias_base <= 0xffcu)
+        address = 0xffe00000u + (address - mem->mmio_alias_base);
+    unsigned offset;
+    uint32_t value;
+    if (!v1000_peripheral(address, &offset) || (offset >= 0xb0u && offset < 0xc0u) ||
+        !b->native_stable_read(b->native_changed_user, offset, 4u, &value) || value != load->result)
+        return 0u;
+    const unsigned clocks = budget & ~3u;
+    const unsigned periods = clocks / 4u;
+    if (!vrd_board_jit_run_poll(b, pc, address, dest, value, periods))
+        return 0u;
+
+    /* The live stages return to this phase after each four clocks. Keep
+     * their request timestamps and issue ordinals on the board timeline. */
+    const uint64_t insns = (uint64_t)periods * 3u;
+    b->clock += clocks;
+    r->cycles += clocks;
+    r->retired += insns;
+    r->issued += insns;
+    r->branches += periods;
+    r->timing_counters.retired_once_checks += insns;
+    r->timing_counters.fetch_requests += clocks;
+    r->timing_counters.data_requests += periods;
+    r->fetch_ready_cycle += clocks;
+    load->memory_ready_cycle += clocks;
+    r->register_written_issued[dest] += insns;
+    b->risc_input_stall_valid = false;
+    return clocks;
+}
+
 rdv_result rdv_board_run_clocks(rdv_board_bus *b, unsigned budget) {
     unsigned poll_reads = 0u;
     const bool live_hw = b && b->initialized && b->pixel_state.permissive_hardware;
@@ -1551,13 +1712,49 @@ rdv_result rdv_board_run_clocks(rdv_board_bus *b, unsigned budget) {
         return RDV_ERR_CONFIG;
     const bool scheduled_timing = vrd_board_jit_uses_scheduler(b);
     const bool batch_dma = live_hw && b->dynarec && !b->dynarec_pace_dma && !scheduled_timing;
+    rdv_risc *const risc = &b->device.risc;
+    const bool native_dma = b->device.chip == RDV_CHIP_V1000 && b->dynarec &&
+                            !b->dynarec_force_interpreter;
     while (budget) {
-        /* Paced DMA owns the clock while streaming a descriptor. A nonfinal
-         * word cannot complete the list, so no native block, idle batching,
-         * or polling-loop shortcut can run during these clocks. */
+        /* DMA precedes RISC issue at each clock. A reserved nonfinal payload
+         * remains pending while the input FIFO is full and the RISC leaves it alone. */
         while (budget && b->dynarec_pace_dma && b->dma.busy && b->dma.descriptor_loaded &&
                b->dma.words_left > 1u && !b->dma.done && !b->host_fifo_count &&
                !(b->native[0x48] & 1u)) {
+            if (native_dma && budget >= 16u && b->dma_due_valid &&
+                risc->input.size == risc->input.limit && !b->software_graphics.active &&
+                risc->stage[RDV_D]->valid && risc->stage[RDV_D]->fast_scalar &&
+                risc->stage[RDV_F]->valid && risc->stage[RDV_F]->fast_scalar &&
+                board_dma_native_window(b)) {
+                rdv_result status;
+                unsigned ran = board_run_stable_poll(b, budget);
+                if (!ran &&
+                    (b->risc_tick_status == RDV_OK || b->risc_tick_status == RDV_STALL_DEPENDENCY ||
+                     b->risc_tick_status == RDV_STALL_MEMORY) &&
+                    b->device.mem.write_watch == board_write_watch &&
+                    b->device.mem.write_watch_user == b) {
+                    ran = vrd_board_jit_run_scalar(b, budget, &status);
+                    if (ran) {
+                        b->risc_tick_status = status;
+                        b->risc_input_stall_valid = false;
+                        if (status != RDV_OK && status != RDV_STALL_DEPENDENCY &&
+                            status != RDV_STALL_MEMORY)
+                            return status;
+                    }
+                }
+                if (ran) {
+                    budget -= ran;
+                    poll_reads = 0u;
+                    continue;
+                }
+            }
+            if (b->software_graphics.active && board_draw_has_wait(&b->software_graphics)) {
+                const rdv_result rc = board_run_blocked_draw(b, &budget);
+                if (rc != RDV_OK)
+                    return rc;
+                if (!budget)
+                    return RDV_OK;
+            }
             const rdv_result rc = board_tick_impl(b);
             if (rc != RDV_OK)
                 return rc;

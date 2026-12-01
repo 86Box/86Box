@@ -25,6 +25,7 @@ typedef struct vrd_board_jit {
     uint64_t native_retired;
     uint64_t profile_revision;
     uint64_t input_stalls, output_stalls, interpreter_exits;
+    uint64_t dma_poll_clocks, dma_scalar_clocks;
     bool hardware_mode;
     void *fabric_write_user;
     void (*fabric_write)(void *, uint32_t, unsigned);
@@ -97,6 +98,11 @@ static void board_jit_write_observer(void *user, uint32_t address, unsigned byte
     vrd_board_jit_invalidate(b, address, bytes);
     if (b->dynarec_force_interpreter || vrd_board_jit_uses_scheduler(b))
         rdv_fabric_local_written(&b->fabric, address, bytes);
+}
+
+bool vrd_board_jit_observes_writes(const rdv_board_bus *b) {
+    return b->device.mem.write_observer == board_jit_write_observer &&
+           b->device.mem.write_observer_user == b;
 }
 
 static void board_jit_set_timed_memory(rdv_board_bus *b, bool enabled) {
@@ -1054,6 +1060,8 @@ bool rdv_board_jit_get_profile(const rdv_board_bus *b, rdv_board_jit_profile *ou
         .input_stalls = j->input_stalls,
         .output_stalls = j->output_stalls,
         .interpreter_exits = j->interpreter_exits,
+        .dma_poll_clocks = j->dma_poll_clocks,
+        .dma_scalar_clocks = j->dma_scalar_clocks,
     };
     return true;
 }
@@ -1105,6 +1113,65 @@ rdv_result vrd_board_jit_tick(rdv_board_bus *b) {
     j->input_stalls += rc == RDV_STALL_INPUT;
     j->output_stalls += rc == RDV_STALL_OUTPUT;
     return rc;
+}
+
+unsigned vrd_board_jit_run_scalar(rdv_board_bus *b, unsigned budget, rdv_result *status) {
+    vrd_board_jit *j = b->dynarec;
+    rdv_risc *r = &b->device.risc;
+    board_jit_update_profile(b, j);
+    const uint64_t before = r->retired;
+    const unsigned ran = rdv_risc_run_steady_native(r, budget, status, vrd_jit_execute_x1,
+                                                  &j->jit, &b->clock);
+    j->native_retired += r->retired - before;
+    j->dma_scalar_clocks += ran;
+    return ran;
+}
+
+typedef struct vrd_poll_sample {
+    uint32_t address, value;
+    unsigned reads;
+} vrd_poll_sample;
+
+static uint32_t board_jit_poll_read(void *user, uint32_t address, uint32_t width) {
+    vrd_poll_sample *sample = user;
+    if (address != sample->address || width != 4u)
+        return 0u;
+    ++sample->reads;
+    return sample->value;
+}
+
+bool vrd_board_jit_run_poll(rdv_board_bus *b, uint32_t pc, uint32_t address,
+                            unsigned dest, uint32_t value, unsigned periods) {
+    vrd_board_jit *j = b->dynarec;
+    vrd_cpu *cpu = &j->cpu;
+    const rdv_risc *r = &b->device.risc;
+    board_jit_update_profile(b, j);
+    if (cpu->vram_timing)
+        return false;
+    if (cpu->vram != r->memory->local || cpu->wrap_local != r->memory->wrap_local)
+        vrd_board_jit_flush(b);
+
+    /* Run the complete translated block against the stable MMIO sample.
+     * Its three architectural instructions span four scheduled clocks. */
+    sync_risc_to_cpu(r, cpu);
+    cpu->pc = pc;
+    cpu->gpr[dest] = value;
+    cpu->pending_load = 0u;
+    cpu->last_exit_tag = 0u;
+    vrd_poll_sample sample = {address, value, 0u};
+    cpu->mmio_read = board_jit_poll_read;
+    cpu->mmio_user = &sample;
+    const vrd_exit_reason exit = vrd_jit_run(&j->jit, cpu, 3);
+    cpu->mmio_read = bridge_mmio_read;
+    cpu->mmio_user = b;
+    cpu->last_exit_tag = 0u;
+    cpu->pending_load = 0u;
+    if (exit != VRD_EXIT_BUDGET || cpu->pc != pc || cpu->retired - r->retired != 3u ||
+        cpu->cycles - r->cycles != 3u || cpu->gpr[dest] != value || sample.reads != 1u)
+        return false;
+    j->native_retired += 3u;
+    j->dma_poll_clocks += (uint64_t)periods * 4u;
+    return true;
 }
 
 bool vrd_board_jit_run(rdv_board_bus *b, unsigned budget, unsigned *ran_out,

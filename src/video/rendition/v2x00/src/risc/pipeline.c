@@ -966,7 +966,7 @@ static inline bool classify_fast_scalar(const rdv_instruction *i) {
     }
     return false;
 }
-static inline void fetch_into(rdv_risc *r, rdv_latch *s) {
+static inline void fetch_into(rdv_risc *r, rdv_latch *s, bool native) {
     rdv_result rc;
     uint32_t raw = 0u;
     if (s->valid)
@@ -1016,8 +1016,18 @@ static inline void fetch_into(rdv_risc *r, rdv_latch *s) {
     s->valid = true;
     s->pc = r->fetch_request_pc;
     s->fetch_error = rc;
-    (void)rdv_decode_fast(raw, &s->ir); /* speculative F must not fault */
-    s->fast_scalar = rc == RDV_OK && classify_fast_scalar(&s->ir);
+    if (native && rc == RDV_OK) {
+        rdv_native_decode *entry = &r->native_decode[((s->pc >> 2u) ^ (s->pc >> 12u)) & 63u];
+        if (!entry->ir.desc || entry->ir.raw != raw) {
+            (void)rdv_decode_fast(raw, &entry->ir);
+            entry->fast_scalar = classify_fast_scalar(&entry->ir);
+        }
+        s->ir = entry->ir;
+        s->fast_scalar = entry->fast_scalar;
+    } else {
+        (void)rdv_decode_fast(raw, &s->ir); /* speculative F must not fault */
+        s->fast_scalar = rc == RDV_OK && classify_fast_scalar(&s->ir);
+    }
     if (r->branch_redirect_pending && s->pc == r->delay_slot_pc) {
         r->fetch_pc = r->branch_redirect_target;
         r->branch_redirect_pending = false;
@@ -1060,19 +1070,48 @@ static rdv_result issue_with_resources(rdv_risc *r, rdv_latch *s) {
     return rc;
 }
 
-static rdv_result risc_tick(rdv_risc *r, bool single_step, rdv_x1_execute native, void *user) {
+/* A classified scalar has no special-register, FIFO or graphics operands. */
+static inline rdv_result issue_scalar(rdv_risc *r, rdv_latch *d) {
+    const rdv_instruction *i = &d->ir;
+    uint32_t av = 0u, bv = 0u;
+    rdv_result rc;
+    if (uses_reg_source_a(i)) {
+        rc = read_forwarded_fast(r, source_a(i), &av);
+        if (rc != RDV_OK)
+            return rc;
+    }
+    if (uses_reg_source_b(i)) {
+        rc = read_forwarded_fast(r, source_b(i), &bv);
+        if (rc != RDV_OK)
+            return rc;
+    } else if (i->desc->format == RDV_FMT_D_S2_IMM8) {
+        bv = i->s1;
+    }
+    d->a = av;
+    d->b = bv;
+    d->dest = destination(i);
+    d->writes_result = has_destination(i);
+    d->dest_physical = (uint8_t)phys_reg(r, d->dest);
+    d->dest_odd_physical = (uint8_t)phys_reg(r, (uint8_t)(d->dest + 1u));
+    return RDV_OK;
+}
+
+static inline rdv_result risc_tick(rdv_risc *r, bool single_step, rdv_x1_execute native,
+                                   void *user, bool scalar) {
     rdv_latch *s;
     rdv_result rc, issued = RDV_OK;
     bool redirect = false, no_slot = false, has_d, hold_x1 = false, paired = false;
     rdv_fifo input_snapshot;
-    if (!r || !r->memory)
-        return RDV_ERR_CONFIG;
-    if (r->faulted)
-        return r->last_error;
-    if (r->halted)
-        return RDV_HALT;
+    if (!scalar) {
+        if (!r || !r->memory)
+            return RDV_ERR_CONFIG;
+        if (r->faulted)
+            return r->last_error;
+        if (r->halted)
+            return RDV_HALT;
+    }
     r->cycles++;
-    {
+    if (!scalar) {
         const bool gfx_busy = r->graphics_fill.valid || r->graphics_tri.valid ||
                               r->graphics_draw.valid ||
                               (r->stage[RDV_X2]->valid && r->stage[RDV_X2]->graphics_submitted);
@@ -1148,7 +1187,7 @@ static rdv_result risc_tick(rdv_risc *r, bool single_step, rdv_x1_execute native
     const bool decode_ready = r->cycles >= r->stage[RDV_D]->stage_ready_cycle;
     /* RDV-EVID-084: HALT and no-slot transfers squash younger decode
      * before operand reads, faults or FIFO pops can have side effects. */
-    if (has_d && decode_ready && !hold_x1 && !no_slot && !r->host_hold) {
+    if (has_d && decode_ready && !hold_x1 && (scalar || (!no_slot && !r->host_hold))) {
         s = r->stage[RDV_D];
         if (s->fetch_error != RDV_OK)
             return fail(r, s->fetch_error, s);
@@ -1162,22 +1201,37 @@ static rdv_result risc_tick(rdv_risc *r, bool single_step, rdv_x1_execute native
             return fail(r, RDV_ERR_HAZARD, s);
         /* Roll back all input FIFO pops if issue fails halfway through
          * source operand collection (non-invasive, local transaction). */
-        const bool may_pop_fifo = is_fifo_input(s->ir.s1) || is_fifo_input(s->ir.s2) ||
-                                  s->ir.desc->cls == RDV_IC_DRAW ||
-                                  (is_vector(s->ir.opcode) && (s->ir.s1 == 32u || s->ir.s2 == 32u));
-        if (may_pop_fifo)
-            input_snapshot = r->input;
-        issued = r->custom_issue_rules ? issue_with_resources(r, s) : issue(r, s);
+        const rdv_latch *producer = r->stage[RDV_X1];
+        /* Regular native clocks can use the same narrow operand collector.
+         * A FIFO fill can still contend for the shifter or a8. */
+        const bool scalar_issue = scalar ||
+            (native && s->fast_scalar && r->profile.risc.issue_width == 1u &&
+             !r->custom_issue_rules &&
+             !(r->graphics_fill.valid && fill_uses_fifo(r->graphics_fill.opcode)) &&
+             !(producer->valid && producer->ir.desc->cls == RDV_IC_FILL &&
+               fill_uses_fifo(producer->ir.opcode)));
+        if (scalar_issue) {
+            issued = issue_scalar(r, s);
+        } else {
+            const bool may_pop_fifo = is_fifo_input(s->ir.s1) || is_fifo_input(s->ir.s2) ||
+                                      s->ir.desc->cls == RDV_IC_DRAW ||
+                                      (is_vector(s->ir.opcode) &&
+                                       (s->ir.s1 == 32u || s->ir.s2 == 32u));
+            if (may_pop_fifo)
+                input_snapshot = r->input;
+            issued = r->custom_issue_rules ? issue_with_resources(r, s) : issue(r, s);
+            if (may_pop_fifo && issued != RDV_OK)
+                r->input = input_snapshot;
+        }
         if (issued == RDV_OK) {
             s->next_pc = r->delay_slot_pending ? r->delay_slot_next_pc : pc_next(s->pc);
-            if (!single_step && r->profile.risc.issue_width > 1u)
+            if (!scalar && !single_step && r->profile.risc.issue_width > 1u)
                 paired = issue_alu_pair(r, s, r->stage[RDV_F], r->stage[RDV_X1],
                                         r->stage[RDV_X2]);
             r->issued += paired ? 2u : 1u;
             if (r->delay_slot_pending && s->pc == r->delay_slot_pc)
                 r->delay_slot_pending = false;
-        } else if (may_pop_fifo)
-            r->input = input_snapshot;
+        }
         if (issued != RDV_OK && issued != RDV_STALL_INPUT && issued != RDV_STALL_OUTPUT &&
             issued != RDV_STALL_DEPENDENCY)
             return fail(r, issued, s);
@@ -1185,7 +1239,7 @@ static rdv_result risc_tick(rdv_risc *r, bool single_step, rdv_x1_execute native
             r->stalls++;
             trace(r, "STALL", s->pc, s->ir.raw);
         }
-    } else if (hold_x1 || (has_d && !decode_ready && !no_slot && !r->host_hold)) {
+    } else if (hold_x1 || (has_d && !decode_ready && (scalar || (!no_slot && !r->host_hold)))) {
         issued = RDV_STALL_DEPENDENCY;
         r->stalls++;
     }
@@ -1222,7 +1276,7 @@ static rdv_result risc_tick(rdv_risc *r, bool single_step, rdv_x1_execute native
      * injection can explicitly supply that NOP without overwriting the first
      * branch-target instruction. The exact hold clocks remain inferred;
      * ordinary unheld branch-slot legality is unchanged. */
-    if (r->host_hold && r->delay_slot_pending && r->stage[RDV_X1]->valid &&
+    if (!scalar && r->host_hold && r->delay_slot_pending && r->stage[RDV_X1]->valid &&
         (r->stage[RDV_X1]->ir.desc->cls == RDV_IC_BRANCH ||
          (r->stage[RDV_X1]->ir.desc->cls == RDV_IC_JUMP && r->stage[RDV_X1]->ir.opcode != 0x6bu &&
           r->stage[RDV_X1]->ir.opcode != 0x6du))) {
@@ -1234,7 +1288,7 @@ static rdv_result risc_tick(rdv_risc *r, bool single_step, rdv_x1_execute native
             r->branch_redirect_pending = false;
         }
     }
-    if (no_slot) {
+    if (!scalar && no_slot) {
         r->stage[RDV_D]->valid = false;
         r->stage[RDV_F]->valid = false;
         r->fetch_request_active = false;
@@ -1247,21 +1301,21 @@ static rdv_result risc_tick(rdv_risc *r, bool single_step, rdv_x1_execute native
     advance_latch(r, RDV_W, RDV_X2);
     if (!hold_x1) {
         advance_latch(r, RDV_X2, RDV_X1);
-        if (issued == RDV_OK && !r->host_hold) {
+        if (issued == RDV_OK && (scalar || !r->host_hold)) {
             if (has_d)
                 advance_latch(r, RDV_X1, RDV_D);
             advance_latch(r, RDV_D, RDV_F);
-            if (!no_slot && !r->stopping) {
+            if (scalar || (!no_slot && !r->stopping)) {
                 if (paired)
-                    fetch_into(r, r->stage[RDV_D]);
+                    fetch_into(r, r->stage[RDV_D], native && r->profile.risc.issue_width == 1u);
                 if (!paired || r->stage[RDV_D]->valid)
-                    fetch_into(r, r->stage[RDV_F]);
+            fetch_into(r, r->stage[RDV_F], native && r->profile.risc.issue_width == 1u);
             }
         }
     }
-    if (no_slot)
+    if (!scalar && no_slot)
         r->stopping = true;
-    if (r->stopping) {
+    if (!scalar && r->stopping) {
         unsigned k;
         bool pending = false;
         for (k = 0; k < RDV_PIPELINE_DEPTH; k++)
@@ -1276,15 +1330,83 @@ static rdv_result risc_tick(rdv_risc *r, bool single_step, rdv_x1_execute native
 }
 
 rdv_result rdv_risc_tick(rdv_risc *r) {
-    return risc_tick(r, false, NULL, NULL);
+    return risc_tick(r, false, NULL, NULL, false);
 }
 
 rdv_result rdv_risc_tick_single(rdv_risc *r) {
-    return risc_tick(r, true, NULL, NULL);
+    return risc_tick(r, true, NULL, NULL, false);
 }
 
 rdv_result rdv_risc_tick_native(rdv_risc *r, bool single_step, rdv_x1_execute execute, void *user) {
-    return risc_tick(r, single_step, execute, user);
+    return risc_tick(r, single_step, execute, user, false);
+}
+
+static inline bool scalar_fetch_address(uint32_t address) {
+    return address < RDV_LOCAL_MAX || address >= 0xfffe0000u;
+}
+
+static inline bool scalar_latch(const rdv_latch *l) {
+    return !l->valid || (l->fast_scalar && !l->paired_raw && !l->has_graphics && !l->graphics_submitted);
+}
+
+static inline bool scalar_clock_ready(const rdv_risc *r) {
+    if (!scalar_latch(r->stage[RDV_D]))
+        return false;
+    const rdv_latch *x2 = r->stage[RDV_X2];
+    if (x2->valid && !x2->mem_done && x2->address >= RDV_LOCAL_MAX &&
+        (x2->ir.desc->cls == RDV_IC_LOAD || x2->ir.desc->cls == RDV_IC_STORE))
+        return false;
+    if (!scalar_fetch_address(r->fetch_pc) ||
+        (r->fetch_request_active && !scalar_fetch_address(r->fetch_request_pc)) ||
+        (r->branch_redirect_pending && !scalar_fetch_address(r->branch_redirect_target)))
+        return false;
+    const rdv_latch *x1 = r->stage[RDV_X1];
+    const uint8_t op = x1->ir.opcode;
+    if (op >= 0x60u && op <= 0x6fu && x1->valid && !x1->executed) {
+        const uint32_t next_pc = r->custom_profile ? x1->next_pc : pc_next(x1->pc);
+        /* A redirect can fetch this clock. A ROM-relative target can land in
+         * the peripheral window even though the original PC was in ROM. */
+        if (op >= 0x60u && op <= 0x65u)
+            return scalar_fetch_address(pc_relative(next_pc,
+                rdv_sign_extend16((uint16_t)(x1->ir.raw >> 8u))));
+        if (op == 0x68u || op == 0x6au)
+            return scalar_fetch_address(pc_relative(next_pc, sign_extend24(x1->ir.imm24)));
+        if (op == 0x6cu || op == 0x6eu)
+            return scalar_fetch_address((uint32_t)(sign_extend24(x1->ir.imm24) * 4));
+        if (op == 0x6fu)
+            return scalar_fetch_address(x1->a);
+    }
+    return true;
+}
+
+unsigned rdv_risc_run_steady_native(rdv_risc *r, unsigned budget, rdv_result *last_rc,
+                                    rdv_x1_execute execute, void *user, uint64_t *board_clock) {
+    if (!r || !r->memory || !execute || !board_clock || *board_clock != r->cycles ||
+        r->profile.risc.issue_width != 1u || r->custom_issue_rules || r->host_hold ||
+        r->host_delay_slot_valid || r->halted || r->stopping || r->faulted || r->log ||
+        rdv_risc_graphics_busy(r) || (r->graphics.tick && !r->graphics_tick_only_when_busy))
+        return 0u;
+    const uint32_t alias = r->memory->mmio_alias_base;
+    if (alias && (alias < RDV_LOCAL_MAX || alias >= 0xfffe0000u - 0xffcu))
+        return 0u;
+    /* Once validated, these latches can only be replaced by an instruction
+     * that passed the D-stage check in this run. */
+    for (unsigned stage = RDV_X1; stage <= RDV_W; ++stage)
+        if (!scalar_latch(r->stage[stage]))
+            return 0u;
+
+    unsigned done = 0u;
+    rdv_result status = RDV_OK;
+    while (done < budget && scalar_clock_ready(r)) {
+        ++*board_clock;
+        ++done;
+        status = risc_tick(r, false, execute, user, true);
+        if (status != RDV_OK && status != RDV_STALL_DEPENDENCY && status != RDV_STALL_MEMORY)
+            break;
+    }
+    if (done && last_rc)
+        *last_rc = status;
+    return done;
 }
 static void sync_rotated_stages(rdv_risc *r, rdv_latch *const slots[RDV_PIPELINE_DEPTH]) {
     memcpy(r->stage, slots, sizeof(r->stage));
@@ -1650,7 +1772,7 @@ unsigned rdv_risc_run_steady(rdv_risc *r, unsigned budget, rdv_result *last_rc) 
             st_f->fast_scalar = false;
 
             if (paired) {
-                fetch_into(r, st_d);
+                fetch_into(r, st_d, false);
                 if (!st_d->valid) {
                     status = issued;
                     continue;

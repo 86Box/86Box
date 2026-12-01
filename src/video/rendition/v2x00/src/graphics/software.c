@@ -564,6 +564,47 @@ static rdv_result tick(void *user, uint64_t cycle) {
     return RDV_OK;
 }
 
+static inline unsigned consume_wait(unsigned *wait, unsigned budget) {
+    const unsigned clocks = *wait < budget ? *wait : budget;
+    *wait -= clocks;
+    return clocks;
+}
+
+unsigned rdv_software_graphics_consume_draw_wait(rdv_software_graphics *e, unsigned budget) {
+    if (!budget || !e || !e->risc || !e->active || !rdv_is_parameterized_span(e))
+        return 0u;
+    const rdv_risc *r = e->risc;
+    if (r->chip != RDV_CHIP_V1000 || r->graphics.user != e || r->graphics.tick != tick ||
+        r->graphics.poll != poll || r->graphics_fill.valid || r->graphics_tri.valid ||
+        !r->graphics_draw.valid || r->graphics_draw.token != e->active_token ||
+        e->active_token <= e->completed_token || e->active_token > e->next_token)
+        return 0u;
+
+    /* Each of these waits returns before any render or fabric operation.
+     * Polling the still-pending draw token cannot change state. */
+    unsigned clocks = 0u;
+    if (r->custom_profile) {
+        clocks = consume_wait(&e->profile_startup_wait, budget);
+        clocks += consume_wait(&e->profile_beat_wait, budget - clocks);
+    }
+    if (clocks == budget || !e->span_startup_remaining || e->fill_startup_remaining)
+        return clocks;
+
+    const unsigned beat = r->custom_profile ? r->profile.pixel.opcode[e->packet.opcode].beat_clocks : 0u;
+    if (beat <= 1u)
+        return clocks + consume_wait(&e->span_startup_remaining, budget - clocks);
+
+    /* tick() starts a new beat before tick_one() decrements span setup.
+     * A partial beat consumes its first setup clock and leaves the rest. */
+    const uint64_t setup_clocks = (uint64_t)e->span_startup_remaining * beat;
+    const unsigned remaining = budget - clocks;
+    const unsigned setup = setup_clocks < remaining ? (unsigned)setup_clocks : remaining;
+    const unsigned partial = setup % beat;
+    e->span_startup_remaining -= setup / beat + (partial != 0u);
+    e->profile_beat_wait = partial ? beat - partial : 0u;
+    return clocks + setup;
+}
+
 static inline void fill_write_pixel_be(uint8_t *dst, unsigned bpp, uint32_t val, uint32_t mask,
                                        uint32_t full_mask) {
     if (!mask)

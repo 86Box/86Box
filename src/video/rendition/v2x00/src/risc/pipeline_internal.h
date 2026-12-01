@@ -19,6 +19,15 @@ rdv_result rdv_risc_tick_single(rdv_risc *r);
 typedef rdv_result (*rdv_x1_execute)(void *user, rdv_risc *r, rdv_latch *l, bool paired);
 rdv_result rdv_risc_tick_native(rdv_risc *r, bool single_step, rdv_x1_execute execute, void *user);
 
+/* Run native X1 operations in the regular single-issue scheduler while its
+ * active stages remain scalar and local memory or ROM can satisfy fetches.
+ * The caller bounds budget to clocks with no board-side transitions and
+ * supplies the synchronized board clock. Updates it before each core tick
+ * so existing memory callbacks observe the correct timestamp. Returns the
+ * clocks actually consumed and sets last_rc after a nonempty run. */
+unsigned rdv_risc_run_steady_native(rdv_risc *r, unsigned budget, rdv_result *last_rc,
+                                    rdv_x1_execute execute, void *user, uint64_t *board_clock);
+
 static inline unsigned rdv_x1_memory_scale(unsigned op) {
     if (op == 0x73u || op == 0x74u || op == 0x75u || (op >= 0x7cu && op <= 0x7fu))
         return 8u;
