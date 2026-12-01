@@ -450,11 +450,15 @@ static rdv_result bank_write(rdv_board_bus *board, unsigned offset, unsigned wid
  * pulse is not enforced. Cancel host-owned backend work before core reset. */
 static void board_soft_reset(rdv_board_bus *b) {
     /* All host-issued FIFO writes prior to reset are cancelled as a group. */
+    const bool strict_hazards = b->device.risc.strict_hazards;
     vrd_board_jit_flush(b);
     b->dynarec_fallback_active = false;
     b->host_fifo_count = b->host_fifo_head = 0u;
     rdv_software_graphics_reset(&b->software_graphics);
     rdv_risc_reset_held(&b->device.risc);
+    /* V1000 resets retain the board's live execution policy. */
+    if (b->device.chip == RDV_CHIP_V1000)
+        b->device.risc.strict_hazards = strict_hazards;
     board_pixel_initialize(b);
     rdv_pixel_registers_bind_sync(&b->pixel_state, b, board_pixel_sync);
     rdv_risc_bind_pixel_status(&b->device.risc, &b->pixel_state, board_pixel_status);
@@ -1509,6 +1513,7 @@ rdv_result rdv_board_run_clocks(rdv_board_bus *b, unsigned budget) {
     const bool live_hw = b && b->initialized && b->pixel_state.permissive_hardware;
     if (!b || !b->initialized)
         return RDV_ERR_CONFIG;
+    const bool batch_dma = live_hw && b->dynarec && !b->dynarec_pace_dma;
     while (budget) {
         if (b->risc_input_stall_valid && board_batchable_input_stall(b)) {
             b->clock += budget;
@@ -1524,7 +1529,7 @@ rdv_result rdv_board_run_clocks(rdv_board_bus *b, unsigned budget) {
             if (hrc != RDV_OK)
                 return hrc;
         }
-        if (live_hw && b->dynarec && b->dma.busy && !b->dma.faulted &&
+        if (batch_dma && b->dma.busy && !b->dma.faulted &&
             b->device.risc.input.size < b->device.risc.input.limit) {
             rdv_result drc = board_dma_pump_to_fifo(b);
             if (drc != RDV_OK)
@@ -1542,7 +1547,7 @@ rdv_result rdv_board_run_clocks(rdv_board_bus *b, unsigned budget) {
         rdv_risc *r = &b->device.risc;
         const bool jit_env_ok =
             live_hw && b->dynarec && !b->dynarec_force_interpreter && board_jit_can_schedule(r) &&
-            !b->dma.faulted &&
+            !b->dma.faulted && (batch_dma || !b->dma.busy) &&
             !(b->native[0x48] & 7u) && !b->risc_held && !b->risc_step_active && !r->host_hold &&
             !r->strict_hazards &&
             !r->halted && !r->faulted && !r->stopping && !r->log && !board_graphics_busy(r) &&
@@ -1629,7 +1634,7 @@ rdv_result rdv_board_run_clocks(rdv_board_bus *b, unsigned budget) {
                                 if (hrc != RDV_OK)
                                     return hrc;
                             }
-                            if (b->dma.busy && !b->dma.faulted &&
+                            if (batch_dma && b->dma.busy && !b->dma.faulted &&
                                 r->input.size < r->input.limit) {
                                 rdv_result drc = board_dma_pump_to_fifo(b);
                                 if (drc != RDV_OK)

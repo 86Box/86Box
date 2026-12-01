@@ -185,6 +185,9 @@ static void test_native_custom_profile(void) {
     CHECK(vram && b);
     setup_board_chip(b, RDV_CHIP_V1000, vram, 65536u, true);
     if (b->dynarec) {
+        CHECK(rdv_board_native_write(b, 0x48u, 1u, 1u) == RDV_OK);
+        CHECK(!b->device.risc.strict_hazards);
+        CHECK(rdv_board_native_write(b, 0x48u, 1u, 0u) == RDV_OK);
         rvux_profile profile = b->device.risc.profile;
         rdv_risc *r = &b->device.risc;
         rdv_board_jit_profile stats;

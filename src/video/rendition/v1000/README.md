@@ -29,10 +29,10 @@ diagnostic color chart. An isolated VGA replay matches all 64,000
 framebuffer bytes. The full suite's 640×400 capture also matches the
 decoded chart pixel for pixel.
 
-The adapter schedules DMA with the shared board fabric. V1000 EDO and
-cache timing remain uncalibrated. The V1000 profile uses the shared
-dynarec and software pixel renderer. Nested transfers in delay slots
-execute in the cycle-by-cycle scheduler.
+The adapter schedules DMA on the board clock with the shared fabric.
+V1000 EDO and cache timing remain uncalibrated. The V1000 profile uses
+the shared dynarec and software pixel renderer. Active DMA transfers
+and nested transfers in delay slots use the cycle-by-cycle scheduler.
 
 On Windows 95 OSR2, the inbox driver (4.03.00.2030) reaches a 640×480,
 16-bit desktop with 4 MiB of VRAM. DirectX 6.1 DxDiag displayed the
@@ -53,10 +53,11 @@ both cards in the same Pentium II 450 MHz setup.
 
 | Adapter | Guest seconds | Host wall seconds | Host process CPU seconds |
 | --- | ---: | ---: | ---: |
-| V1000 interpreter | 2.25 | 19.66 | 19.89 |
-| V2200 default execution path | 1.25 | 3.14 | 3.27 |
+| V1000 interpreter | 2.25 | 18.55 | 18.89 |
+| V1000 dynarec with clocked DMA | 1.25 | 5.74 | 6.03 |
+| V2200 default execution path, earlier run | 1.25 | 3.14 | 3.27 |
 
-This is one run per card, timed from launching the demo through its
+Each row is one run, timed from launching the demo through its
 60-frame completion message. A separate VQuake 1.08 run paired with the
 September 1996 Speedy3D SDK microcode entered 640×400 native mode and
 stayed black.

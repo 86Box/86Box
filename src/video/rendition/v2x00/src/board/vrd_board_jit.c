@@ -270,7 +270,8 @@ static void bridge_pump_host_fifo(rdv_board_bus *b, vrd_cpu *c) {
     }
     if (!b->host_fifo_count)
         b->host_fifo_head = 0u;
-    if (b->dma.busy && !b->dma.faulted && b->host.read_dword && b->host.bus_master_enabled &&
+    if (!b->dynarec_pace_dma && b->dma.busy && !b->dma.faulted && b->host.read_dword &&
+        b->host.bus_master_enabled &&
         (b->pci_config[4] & 4u) && (b->native[0x72] & 8u)) {
         unsigned steps = 0u;
         unsigned data_words = 0u;

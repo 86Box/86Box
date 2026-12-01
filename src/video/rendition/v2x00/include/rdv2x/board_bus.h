@@ -77,6 +77,7 @@ typedef struct rdv_board_bus {
     struct rdv_pixel_worker *pixel_worker; /* owned by the 86Box emulation thread */
 #endif
     bool dynarec_force_interpreter;
+    bool dynarec_pace_dma;
     bool dynarec_fallback_active;
     uint64_t dynarec_fallback_issued;
     bool initialized;

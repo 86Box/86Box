@@ -996,6 +996,7 @@ verite_init(const device_t *info)
                            NULL, 0, &fabric) != RDV_OK)
         goto fail_svga;
     rdv_board_jit_bind_hardware_mode(&v->board);
+    v->board.dynarec_pace_dma = true;
     if (rdv_risc_bind_v2200_seed_rom(&v->board.device.risc, v->seeds, RDV_SEED_ROM_WORDS) != RDV_OK ||
         rdv_software_graphics_set_perspective_profile(&v->board.software_graphics,
                                                        RDV_PERSPECTIVE_SEED_ROM) != RDV_OK)
