@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-01 13:59+0000\n"
+"PO-Revision-Date: 2026-12-01 14:00+0000\n"
 "Last-Translator: ciapa <thepatryczek12@gmail.com>\n"
 "Language-Team: Polish <https://weblate.86box.net/projects/86box/86box/pl/>\n"
 "Language: pl-PL\n"
@@ -1462,9 +1462,13 @@ msgstr ""
 
 msgid "%s was not connected: every USB port of this machine is in use."
 msgstr ""
+"Urządzenie %s nie zostało podłączone: wszystkie porty USB tej konfiguracji "
+"są zajęte."
 
 msgid "%s was not connected: this machine has no USB controller that can take devices."
 msgstr ""
+"Urządzenie %s nie zostało podłączone: Ta konfiguracja nie posiada kontrolera "
+"USB umożliwiającego podłączenie urządzeń."
 
 msgid "Do you want to save the settings?"
 msgstr "Czy chcesz zapisać ustawienia?"
@@ -1491,64 +1495,64 @@ msgid "CD-ROM images"
 msgstr "Obrazy CD-ROM"
 
 msgid "&New CD-R image…"
-msgstr ""
+msgstr "&Nowy obraz płyty CD-R…"
 
 msgid "New CD-R&W image…"
-msgstr ""
+msgstr "Nowy obraz płyty CD-R&W…"
 
 msgid "CD-RW image"
-msgstr ""
+msgstr "Obraz CD-RW"
 
 msgid "CD-R image"
-msgstr ""
+msgstr "Obraz CD-R"
 
 msgid "Aaru images"
-msgstr ""
+msgstr "Obrazy Aaru"
 
 msgid "Unable to create image"
-msgstr ""
+msgstr "Nie można utworzyć obrazu płyty"
 
 msgid "%1 Device Configuration"
 msgstr "Konfiguracja urządzenia %1"
 
 msgid "Advanced"
-msgstr ""
+msgstr "Zaawansowane"
 
 msgid "Compatibility"
-msgstr ""
+msgstr "Kompatybilność"
 
 msgid "Floppy port switching (SW3-1)"
-msgstr ""
+msgstr "Przełączanie portu dyskietek (SW3-1)"
 
 msgid "Automatic port exchange"
-msgstr ""
+msgstr "Automatyczna wymiana portów"
 
 msgid "Fixed port range"
-msgstr ""
+msgstr "Stały zakres portów"
 
 msgid "Floppy density preference (SW3-2)"
-msgstr ""
+msgstr "Preferencje gęstości dyskietek (SW3-2)"
 
 msgid "From configured drives"
-msgstr ""
+msgstr "Ze skonfigurowanych dysków"
 
 msgid "1 MB (2HD)"
-msgstr ""
+msgstr "1 MB (2HD)"
 
 msgid "640 KB (2DD)"
-msgstr ""
+msgstr "640 KB (2DD)"
 
 msgid "Raise IRQ 2 on every vertical retrace"
 msgstr ""
 
 msgid "Skip BIOS timer checks (CPU upgrades)"
-msgstr ""
+msgstr "Pomiń sprawdzanie timerów BIOS-u (wymiana CPU)"
 
 msgid "Graphics GDC clock (SW2-8)"
-msgstr ""
+msgstr "Zegar kontrolera grafiki GDC (SW2-8)"
 
 msgid "2.5 MHz"
-msgstr ""
+msgstr "2.5 MHz"
 
 msgid "5 MHz"
 msgstr ""
