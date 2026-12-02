@@ -51,6 +51,10 @@
 #include <86box/video.h>
 #include <86box/snd_opl.h>
 #include <86box/snd_cqm_nuked.h>
+#include <86box/snd_fm_worker.h>
+
+/* How often the emulation thread lets the worker render up to now. */
+#define CQM_ADVANCE_US 1000.0
 
 #define RSM_FRAC    10
 
@@ -1338,46 +1342,79 @@ nuked_cqm_drv_set_do_cycles(void *priv, int8_t do_cycles)
         dev->flags &= ~FLAG_CYCLES;
 }
 
+static int
+nuked_cqm_drv_clock(const nuked_cqm_drv_t *dev)
+{
+    if (dev->clock != NULL)
+        return *dev->clock;
+
+    return dev->is_48k ? sound_pos_global : music_pos_global;
+}
+
+/* Renders samples [from, to) of the block. */
+static void
+nuked_cqm_drv_render(void *priv, const int from, const int to)
+{
+    nuked_cqm_drv_t *dev = (nuked_cqm_drv_t *) priv;
+
+    if (dev->is_48k)
+        CQM_GenerateStreamResampled(&dev->cqm, &dev->buffer[from * 2], to - from);
+    else
+        CQM_GenerateStream(&dev->cqm, &dev->buffer[from * 2], to - from);
+
+    for (int c = from; c < to; c++) {
+        dev->buffer[c * 2] /= 2;
+        dev->buffer[(c * 2) + 1] /= 2;
+    }
+}
+
+/* The register address an address port write selects, as
+   nuked_cqm_write_addr() decodes it, with a given NEW bit. */
+static uint16_t
+nuked_cqm_drv_decode(const uint16_t port, const uint8_t val, const uint8_t newm)
+{
+    uint16_t addr = val;
+
+    if ((port & 0x0002) && ((addr == 0x0005) || newm))
+        addr |= 0x0100;
+
+    return addr & 0x01ff;
+}
+
+/* Worker accesses: an address port write (the port), or a data write (the
+   value only, with this bit). */
+#define CQM_APPLY_DATA 0x10000
+
+/* An access to the core, on the worker. */
+static void
+nuked_cqm_drv_apply(void *priv, const uint32_t addr, const uint8_t val)
+{
+    nuked_cqm_drv_t *dev = (nuked_cqm_drv_t *) priv;
+
+    if (addr & CQM_APPLY_DATA)
+        CQM_WriteRegBuffered(&dev->cqm, dev->worker_port, val);
+    else
+        dev->worker_port = nuked_cqm_write_addr(&dev->cqm, (uint16_t) addr, val) & 0x01ff;
+}
+
 static int32_t *
 nuked_cqm_drv_update(void *priv)
 {
     nuked_cqm_drv_t *dev = (nuked_cqm_drv_t *) priv;
-    const int clk = (dev->clock != NULL) ? *dev->clock : music_pos_global;
 
-    if (dev->pos >= clk)
-        return dev->buffer;
-
-    CQM_GenerateStream(&dev->cqm,
-                       &dev->buffer[dev->pos * 2],
-             clk - dev->pos);
-
-    for (; dev->pos < clk; dev->pos++) {
-        dev->buffer[dev->pos * 2] /= 2;
-        dev->buffer[(dev->pos * 2) + 1] /= 2;
-    }
+    fm_worker_sync(dev->worker, nuked_cqm_drv_clock(dev));
 
     return dev->buffer;
 }
 
-static int32_t *
-nuked_cqm_drv_update_48k(void *priv)
+/* Lets the worker render up to now while the guest doesn't touch the chip. */
+static void
+nuked_cqm_drv_advance(void *priv)
 {
     nuked_cqm_drv_t *dev = (nuked_cqm_drv_t *) priv;
-    const int clk = (dev->clock != NULL) ? *dev->clock : sound_pos_global;
 
-    if (dev->pos >= clk)
-        return dev->buffer;
-
-    CQM_GenerateStreamResampled(&dev->cqm,
-                                &dev->buffer[dev->pos * 2],
-                      clk - dev->pos);
-
-    for (; dev->pos < clk; dev->pos++) {
-        dev->buffer[dev->pos * 2] /= 2;
-        dev->buffer[(dev->pos * 2) + 1] /= 2;
-    }
-
-    return dev->buffer;
+    fm_worker_advance(dev->worker, nuked_cqm_drv_clock(dev));
+    timer_on_auto(&dev->advance_timer, CQM_ADVANCE_US);
 }
 
 static uint8_t
@@ -1387,8 +1424,6 @@ nuked_cqm_drv_read(uint16_t port, void *priv)
 
     if (dev->flags & FLAG_CYCLES)
         cycles -= ((int) (isa_timing * 8));
-
-    dev->update(dev);
 
     uint8_t ret = 0xff;
 
@@ -1408,10 +1443,10 @@ nuked_cqm_drv_write(uint16_t port, uint8_t val, void *priv)
 {
     nuked_cqm_drv_t *dev = (nuked_cqm_drv_t *) priv;
 
-    dev->update(dev);
-
     if ((port & 0x0001) == 0x0001) {
-        CQM_WriteRegBuffered(&dev->cqm, dev->port, val);
+        fm_worker_write(dev->worker, nuked_cqm_drv_clock(dev), CQM_APPLY_DATA, val);
+        if (dev->port == 0x105)
+            dev->newm = val & 0x01;
 
         switch (dev->port) {
             case 0x002: // Timer 1
@@ -1439,8 +1474,12 @@ nuked_cqm_drv_write(uint16_t port, uint8_t val, void *priv)
             default:
                 break;
         }
-    } else
-        dev->port = nuked_cqm_write_addr(&dev->cqm, port, val) & 0x01ff;
+    } else {
+        /* The emulation thread's decoding is for the timers; the worker
+           decodes for the core, with the core's NEW bit at that sample. */
+        dev->port = nuked_cqm_drv_decode(port, val, dev->newm);
+        fm_worker_write(dev->worker, nuked_cqm_drv_clock(dev), port, val);
+    }
 }
 
 static void
@@ -1448,7 +1487,7 @@ nuked_cqm_drv_reset_buffer(void *priv)
 {
     nuked_cqm_drv_t *dev = (nuked_cqm_drv_t *) priv;
 
-    dev->pos = 0;
+    fm_worker_reset(dev->worker);
 }
 
 static void
@@ -1456,6 +1495,7 @@ nuked_cqm_drv_close(void *priv)
 {
     nuked_cqm_drv_t *dev = (nuked_cqm_drv_t *) priv;
 
+    fm_worker_close(dev->worker);
     free(dev);
 }
 
@@ -1469,16 +1509,17 @@ nuked_cqm_drv_init(const device_t *info)
     dev->is_cs       = !!(info->local & FM_CRYSTAL);
 
     // Initialize the NukedCQM object.
-    if (dev->is_48k) {
-        dev->update      = nuked_cqm_drv_update_48k;
+    if (dev->is_48k)
         CQM_Reset(&dev->cqm, FREQ_48000, FREQ_49716);
-    } else {
-        dev->update      = nuked_cqm_drv_update;
+    else
         CQM_Reset(&dev->cqm, FREQ_49716, FREQ_49716);
-    }
 
     timer_add(&dev->timers[0], nuked_cqm_timer_1, dev, 0);
     timer_add(&dev->timers[1], nuked_cqm_timer_2, dev, 0);
+
+    dev->worker = fm_worker_create(dev, nuked_cqm_drv_render, nuked_cqm_drv_apply);
+    timer_add(&dev->advance_timer, nuked_cqm_drv_advance, dev, 0);
+    timer_on_auto(&dev->advance_timer, CQM_ADVANCE_US);
 
     return dev;
 }
@@ -1511,7 +1552,7 @@ const fm_drv_t nuked_cqm_drv = {
 const fm_drv_t nuked_cqm_drv_48k = {
     .read          = &nuked_cqm_drv_read,
     .write         = &nuked_cqm_drv_write,
-    .update        = &nuked_cqm_drv_update_48k,
+    .update        = &nuked_cqm_drv_update,
     .reset_buffer  = &nuked_cqm_drv_reset_buffer,
     .set_do_cycles = &nuked_cqm_drv_set_do_cycles,
     .set_clock     = &nuked_cqm_drv_set_clock,
