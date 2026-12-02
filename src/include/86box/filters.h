@@ -3,6 +3,18 @@
 
 #include <math.h>
 
+/* An IIR filter fed with zeros decays into the denormals and, rounding at
+   their granularity, can stay there for good instead of reaching zero.
+   Every operation on a denormal is slow on x86. Values this small are far
+   below one output step. */
+#define FILTER_FLOOR 1e-20
+
+static inline double
+filter_flush(const double v)
+{
+    return (fabs(v) < FILTER_FLOOR) ? 0.0 : v;
+}
+
 #define NCoef 2
 
 /* fc=150Hz */
@@ -36,6 +48,7 @@ adgold_highpass_iir(int i, float NewSample)
     y[i][0] = ACoef[0] * x[i][0];
     for (n = 1; n <= NCoef; n++)
         y[i][0] += ACoef[n] * x[i][n] - BCoef[n] * y[i][n];
+    y[i][0] = filter_flush(y[i][0]);
 
     return y[i][0];
 }
@@ -71,6 +84,7 @@ adgold_lowpass_iir(int i, float NewSample)
     y[i][0] = ACoef[0] * x[i][0];
     for (n = 1; n <= NCoef; n++)
         y[i][0] += ACoef[n] * x[i][n] - BCoef[n] * y[i][n];
+    y[i][0] = filter_flush(y[i][0]);
 
     return y[i][0];
 }
@@ -106,6 +120,7 @@ adgold_pseudo_stereo_iir(int i, float NewSample)
     y[i][0] = ACoef[0] * x[i][0];
     for (n = 1; n <= NCoef; n++)
         y[i][0] += ACoef[n] * x[i][n] - BCoef[n] * y[i][n];
+    y[i][0] = filter_flush(y[i][0]);
 
     return y[i][0];
 }
@@ -141,6 +156,7 @@ dss_iir(float NewSample)
     y[0] = ACoef[0] * x[0];
     for (n = 1; n <= NCoef; n++)
         y[0] += ACoef[n] * x[n] - BCoef[n] * y[n];
+    y[0] = filter_flush(y[0]);
 
     return y[0];
 }
@@ -176,6 +192,7 @@ dac_iir(int i, float NewSample)
     y[i][0] = ACoef[0] * x[i][0];
     for (n = 1; n <= NCoef; n++)
         y[i][0] += ACoef[n] * x[i][n] - BCoef[n] * y[i][n];
+    y[i][0] = filter_flush(y[i][0]);
 
     return y[i][0];
 }
@@ -276,6 +293,7 @@ low_iir(int c, int i, double NewSample)
     y[c][i][0] = ACoef[0] * x[c][i][0];
     for (n = 1; n <= NCoef; n++)
         y[c][i][0] += ACoef[n] * x[c][i][n] - BCoef[n] * y[c][i][n];
+    y[c][i][0] = filter_flush(y[c][i][0]);
 
     return y[c][i][0];
 }
@@ -303,6 +321,7 @@ low_cut_iir(int c, int i, double NewSample)
     y[c][i][0] = ACoef[0] * x[c][i][0];
     for (n = 1; n <= NCoef; n++)
         y[c][i][0] += ACoef[n] * x[c][i][n] - BCoef[n] * y[c][i][n];
+    y[c][i][0] = filter_flush(y[c][i][0]);
 
     return y[c][i][0];
 }
@@ -329,6 +348,7 @@ high_iir(int c, int i, double NewSample)
     y[c][i][0] = ACoef[0] * x[c][i][0];
     for (n = 1; n <= NCoef; n++)
         y[c][i][0] += ACoef[n] * x[c][i][n] - BCoef[n] * y[c][i][n];
+    y[c][i][0] = filter_flush(y[c][i][0]);
 
     return y[c][i][0];
 }
@@ -355,6 +375,7 @@ high_cut_iir(int c, int i, double NewSample)
     y[c][i][0] = ACoef[0] * x[c][i][0];
     for (n = 1; n <= NCoef; n++)
         y[c][i][0] += ACoef[n] * x[c][i][n] - BCoef[n] * y[c][i][n];
+    y[c][i][0] = filter_flush(y[c][i][0]);
 
     return y[c][i][0];
 }
@@ -389,6 +410,7 @@ deemph_iir(int i, double NewSample)
     y[i][0] = ACoef[0] * x[i][0];
     for (n = 1; n <= NCoef; n++)
         y[i][0] += ACoef[n] * x[i][n] - BCoef[n] * y[i][n];
+    y[i][0] = filter_flush(y[i][0]);
 
     return y[i][0];
 }
@@ -419,6 +441,7 @@ sb_iir(int c, int i, double NewSample)
     y[c][i][0] = ACoef[0] * x[c][i][0];
     for (n = 1; n <= NCoef; n++)
         y[c][i][0] += ACoef[n] * x[c][i][n] - BCoef[n] * y[c][i][n];
+    y[c][i][0] = filter_flush(y[c][i][0]);
 
     return y[c][i][0];
 }
