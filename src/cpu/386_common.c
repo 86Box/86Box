@@ -570,8 +570,11 @@ prefetch_run(int instr_cycles, int bytes, int modrm, int reads, int reads_l, int
 {
     int mem_cycles = reads * cpu_cycles_read + reads_l * cpu_cycles_read_l + writes * cpu_cycles_write + writes_l * cpu_cycles_write_l;
 
-    if (instr_cycles < mem_cycles)
+    if (instr_cycles < mem_cycles) {
+        /* Memory accesses slower than the instruction itself (eg. dwords on a 16-bit bus) are not free. */
+        cycles -= mem_cycles - instr_cycles;
         instr_cycles = mem_cycles;
+    }
 
     prefetch_bytes -= prefetch_prefixes;
     prefetch_bytes -= bytes;
