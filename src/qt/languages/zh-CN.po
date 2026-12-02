@@ -1097,9 +1097,6 @@ msgstr "其他可移动设备"
 msgid "Other peripherals"
 msgstr "其他外围设备"
 
-msgid "empty"
-msgstr "空"
-
 msgid "CompactFlash: %1 (write-protected)"
 msgstr "CompactFlash： %1（写保护）"
 
@@ -3763,9 +3760,6 @@ msgstr "暗色"
 
 msgid "Style:"
 msgstr "样式："
-
-msgid "Windows 11"
-msgstr ""
 
 msgid "Windows Native"
 msgstr "Windows原生"

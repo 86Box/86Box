@@ -1111,9 +1111,6 @@ msgstr "Diğer kaldırılabilir aygıtlar"
 msgid "Other peripherals"
 msgstr "Diğer çevre birimleri"
 
-msgid "empty"
-msgstr "boş"
-
 msgid "CompactFlash: %1 (write-protected)"
 msgstr "CompactFlash: %1 (yazma korumalı)"
 
@@ -3823,9 +3820,6 @@ msgid "Dark"
 msgstr "Koyu"
 
 msgid "Style:"
-msgstr ""
-
-msgid "Windows 11"
 msgstr ""
 
 msgid "Windows Native"

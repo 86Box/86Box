@@ -1104,9 +1104,6 @@ msgstr "Andra flyttbara enheter"
 msgid "Other peripherals"
 msgstr "Andra tillbehör"
 
-msgid "empty"
-msgstr "tom"
-
 msgid "CompactFlash: %1 (write-protected)"
 msgstr "CompactFlash: %1 (skrivskyddad)"
 
@@ -3777,9 +3774,6 @@ msgstr "Mörk"
 
 msgid "Style:"
 msgstr "Stil:"
-
-msgid "Windows 11"
-msgstr "Windows 11"
 
 msgid "Windows Native"
 msgstr "Windows inbyggd"

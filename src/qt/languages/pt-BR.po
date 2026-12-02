@@ -1098,9 +1098,6 @@ msgstr "Outros dispositivos removíveis"
 msgid "Other peripherals"
 msgstr "Outros periféricos"
 
-msgid "empty"
-msgstr "vazio"
-
 msgid "CompactFlash: %1 (write-protected)"
 msgstr "CompactFlash: %1 (protegida contra gravação)"
 
@@ -3748,9 +3745,6 @@ msgstr "Escuro"
 
 msgid "Style:"
 msgstr "Estilo:"
-
-msgid "Windows 11"
-msgstr "Windows 11"
 
 msgid "Windows Native"
 msgstr "Windows Nativo"

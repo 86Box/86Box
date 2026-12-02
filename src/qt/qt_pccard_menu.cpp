@@ -62,11 +62,11 @@ PcCardMenu::socketCardName(int socket) const
         char fn[MAX_IMAGE_PATH_LEN];
         int  wp;
         if (!pcmcia_cf_get_image(socket, fn, sizeof(fn), &wp))
-            return tr("empty");
+            return tr("(empty)");
         const QString name = QFileInfo(QString::fromUtf8(fn)).fileName();
         return wp ? tr("CompactFlash: %1 (write-protected)").arg(name) : tr("CompactFlash: %1").arg(name);
     }
-    return type > 0 ? QString::fromUtf8(pcmcia_card_get_name(type)) : tr("empty");
+    return type > 0 ? QString::fromUtf8(pcmcia_card_get_name(type)) : tr("(empty)");
 }
 
 void

@@ -1109,9 +1109,6 @@ msgstr "Andere verwijderbare apparaten"
 msgid "Other peripherals"
 msgstr "Andere randapparatuur"
 
-msgid "empty"
-msgstr "leeg"
-
 msgid "CompactFlash: %1 (write-protected)"
 msgstr "CompactFlash: %1 (Beveiligd tegen schrijven)"
 
@@ -3792,9 +3789,6 @@ msgstr "Donker"
 
 msgid "Style:"
 msgstr "Stijl:"
-
-msgid "Windows 11"
-msgstr "Windows 11"
 
 msgid "Windows Native"
 msgstr "Windows Systeemeigen"

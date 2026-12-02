@@ -1106,9 +1106,6 @@ msgstr "Άλλες αφαιρούμενες συσκευές"
 msgid "Other peripherals"
 msgstr "Άλλα περιφερειακά"
 
-msgid "empty"
-msgstr "κενό"
-
 msgid "CompactFlash: %1 (write-protected)"
 msgstr "CompactFlash: %1 (προστασία εγγραφής)"
 
@@ -3829,9 +3826,6 @@ msgstr "Σκοτεινό"
 
 msgid "Style:"
 msgstr "Στυλ:"
-
-msgid "Windows 11"
-msgstr "Windows 11"
 
 msgid "Windows Native"
 msgstr "Εγγενές Windows"

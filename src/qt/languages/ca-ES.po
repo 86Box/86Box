@@ -1095,9 +1095,6 @@ msgstr "Altres dispositius extraïbles"
 msgid "Other peripherals"
 msgstr "Altres perifèrics"
 
-msgid "empty"
-msgstr ""
-
 msgid "CompactFlash: %1 (write-protected)"
 msgstr ""
 
@@ -3741,9 +3738,6 @@ msgid "Dark"
 msgstr "Fosc"
 
 msgid "Style:"
-msgstr ""
-
-msgid "Windows 11"
 msgstr ""
 
 msgid "Windows Native"
