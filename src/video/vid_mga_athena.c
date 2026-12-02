@@ -1637,10 +1637,16 @@ athena_draw_bitblt(athena_t *athena)
                 /* The destination line ended before AR0: Metro-X re-arms
                    AR3 for each 16x16 tile copy but leaves the AR0 the
                    previous copy advanced, so the source end never matches.
-                   Start the next source line like a normal line end. */
-                dw->ar[0] = sext18(dw->ar[0] + dw->ar[5]);
-                dw->ar[3] = sext24(dw->ar[3] + dw->ar[5]);
-                src       = dw->ar[3];
+                   Start the next source line like a normal line end.
+                   A linear BITBLT keeps reading on instead: the Windows
+                   drivers expand packed glyphs (BMONO, LINEAR) whose rows
+                   follow on in the source, so restarting the line would
+                   repeat the first row of every character. */
+                if (!(dw->dwgctl & DWG_LINEAR)) {
+                    dw->ar[0] = sext18(dw->ar[0] + dw->ar[5]);
+                    dw->ar[3] = sext24(dw->ar[3] + dw->ar[5]);
+                    src       = dw->ar[3];
+                }
                 break;
             }
             x += x_dir;
