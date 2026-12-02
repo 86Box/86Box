@@ -2028,8 +2028,9 @@ typedef struct render_ctx_t {
     int          pub_head[R_MAX_THREADS]; /* each render thread's head as last published */
     /* A 2D operation queued as a marker (slot -3): the render threads stop
        there until the CPU thread has run it. */
-    ATOMIC_INT   mk_pending;
-    int          mk_job;
+    ATOMIC_INT   mk_done;                /* markers run, monotonic */
+    int          mk_seq;                 /* markers queued */
+    int          mk_job[SAVAGE_DEF_MAX]; /* their jobs, by sequence number */
     /* Video memory the queued triangles may read (textures) or write
        (destination, Z), from the CPU thread's view: CPU accesses through
        the apertures only wait for the queue when they touch it. Reset
@@ -2087,7 +2088,8 @@ publish(render_ctx_t *c, render_worker_t *w, int h)
     if (c->n > 1)
         thread_release_mutex(c->mutex);
     if ((int) (m - old) > 0) {
-        if (c->waiting && (((int) (m - c->wait_target) >= 0) || (c->mk_pending && (m == c->mk_job))))
+        if (c->waiting && (((int) (m - c->wait_target) >= 0) ||
+                           ((c->mk_seq != c->mk_done) && (m == c->mk_job[c->mk_done % SAVAGE_DEF_MAX]))))
             thread_set_event(c->idle);
         if (c->n > 1) {
             for (int i = 0; i < c->n; i++) {
@@ -2137,7 +2139,7 @@ render_thread(void *priv)
                 if (h != c->pub_head[w->tid])
                     publish(c, w, h - 1);
                 w->blocked = 1;
-                while (c->mk_pending && (c->mk_job == h) && c->run) {
+                while (((int) (c->mk_done - (int) j->gen) < 0) && c->run) {
                     thread_wait_event(w->wake, 1);
                     thread_reset_event(w->wake);
                 }
@@ -2224,8 +2226,8 @@ s3_savage_3d_queue_tag(savage_t *dev, uint32_t tag, int is_2d)
 
 /* Queue a 2D operation the CPU thread runs once every triangle before it
    is drawn (s3_savage_3d_marker_ready()), with the triangles after it
-   waiting for it. Returns 0 when there is no render thread or one is
-   pending already. */
+   waiting for it. Returns 0 when there is no render thread or
+   SAVAGE_DEF_MAX are pending already. */
 int
 s3_savage_3d_queue_marker(savage_t *dev, const uint32_t *lo, const uint32_t *hi, const int *wr, int n)
 {
@@ -2233,7 +2235,7 @@ s3_savage_3d_queue_marker(savage_t *dev, const uint32_t *lo, const uint32_t *hi,
     tri_job_t    *j;
     int           t;
 
-    if (!c || !c->threaded || c->mk_pending)
+    if (!c || !c->threaded || ((c->mk_seq - c->mk_done) >= SAVAGE_DEF_MAX))
         return 0;
     if ((c->rq.tail - c->rq.head) >= RQ_SIZE)
         wait_job(c, c->rq.tail - RQ_SIZE + 64);
@@ -2242,8 +2244,8 @@ s3_savage_3d_queue_marker(savage_t *dev, const uint32_t *lo, const uint32_t *hi,
     j->slot    = -3;
     j->barrier = 0;
     j->serial  = 0;
-    j->gen     = 0;
-    c->mk_job  = t;
+    j->gen     = (uint32_t) (c->mk_seq + 1); /* runs once mk_done reaches it */
+    c->mk_job[c->mk_seq % SAVAGE_DEF_MAX] = t;
     /* The CPU must not touch what it reads or writes until it ran. */
     if (c->rq.head == c->rq.tail) {
         c->fp_all  = 0;
@@ -2254,8 +2256,8 @@ s3_savage_3d_queue_marker(savage_t *dev, const uint32_t *lo, const uint32_t *hi,
     for (int i = 0; i < n; i++)
         fp_add(c, wr[i], lo[i], hi[i]);
     c->slot_new   = 1; /* it may write textures: drop decoded texels */
-    c->mk_pending = 1;
-    c->rq.tail    = t + 1;
+    c->mk_seq++;
+    c->rq.tail = t + 1;
     wake_workers(c);
     return 1;
 }
@@ -2265,7 +2267,7 @@ s3_savage_3d_marker_ready(savage_t *dev)
 {
     render_ctx_t *c = (render_ctx_t *) dev->s3d.raster;
 
-    return c && c->mk_pending && (c->rq.head == c->mk_job);
+    return c && (c->mk_seq != c->mk_done) && (c->rq.head == c->mk_job[c->mk_done % SAVAGE_DEF_MAX]);
 }
 
 void
@@ -2273,7 +2275,7 @@ s3_savage_3d_marker_done(savage_t *dev)
 {
     render_ctx_t *c = (render_ctx_t *) dev->s3d.raster;
 
-    c->mk_pending = 0;
+    c->mk_done++;
     for (int i = 0; i < c->n; i++)
         thread_set_event(c->w[i].wake);
 }
@@ -2607,7 +2609,7 @@ draw_triangle(savage_t *dev, const float *v0, const float *v1, const float *v2)
     int           t;
     int           box[4];
 
-    if (c->mk_pending)
+    if (c->mk_seq != c->mk_done)
         s3_savage_engine_run_deferred(dev);
     sl = raster_get(dev);
 
