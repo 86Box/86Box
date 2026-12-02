@@ -335,22 +335,26 @@ MPU401_Reset(mpu_t *mpu)
     }
 
     /* Clear MIDI buffers, terminate notes. */
-    midi_clear_buffer();
+    if (mpu->tx_cb == NULL) {
+        midi_clear_buffer();
 
-    for (i = 0xb0; i <= 0xbf; i++) {
-        midi_raw_out_byte(i);
-        midi_raw_out_byte(0x7b);
-        midi_raw_out_byte(0);
+        for (i = 0xb0; i <= 0xbf; i++) {
+            midi_raw_out_byte(i);
+            midi_raw_out_byte(0x7b);
+            midi_raw_out_byte(0);
+        }
     }
 }
 
 static uint8_t
 MPU401_ReadStatus(mpu_t *mpu)
 {
-    uint8_t ret = 0x3f;
+    uint8_t ret = 0x3f & ~mpu->status_clear;
 
     if (!mpu->queue_used)
         ret |= STATUS_INPUT_NOT_READY;
+    if (mpu->tx_ready_cb && !mpu->tx_ready_cb(mpu->tx_priv))
+        ret |= STATUS_OUTPUT_NOT_READY;
 
     return ret;
 }
@@ -798,9 +802,13 @@ MPU401_WriteData(mpu_t *mpu, uint8_t val)
     static unsigned int posd;
 
     if (!mpu->intelligent || (mpu->mode == M_UART)) {
-        midi_raw_out_byte(val);
-        if (val == 0xff)
-            midi_reset();
+        if (mpu->tx_cb != NULL) {
+            mpu->tx_cb(mpu->tx_priv, val);
+        } else {
+            midi_raw_out_byte(val);
+            if (val == 0xff)
+                midi_reset();
+        }
         return;
     }
 
@@ -1670,6 +1678,22 @@ void
 mpu401_setirq(mpu_t *mpu, int irq)
 {
     mpu->irq = irq;
+}
+
+void
+mpu401_set_tx_cb(mpu_t *mpu, void (*tx_cb)(void *priv, uint8_t val), int (*tx_ready_cb)(void *priv), void *priv)
+{
+    mpu->tx_cb       = tx_cb;
+    mpu->tx_ready_cb = tx_ready_cb;
+    mpu->tx_priv     = priv;
+}
+
+/* Clones differ in what the unused status bits (0-5) read as; the
+   default is all ones. */
+void
+mpu401_set_status_clear(mpu_t *mpu, uint8_t mask)
+{
+    mpu->status_clear = mask & 0x3f;
 }
 
 void

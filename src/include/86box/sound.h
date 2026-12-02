@@ -415,6 +415,7 @@ extern const device_t mmb_device;
 /* Media Vision */
 extern const device_t thunderboard_device;
 extern const device_t jazz16_device;
+extern const device_t soundman_wave_device;
 
 /* Oak Technology OTI-601 */
 extern const device_t mozart_device;

@@ -213,6 +213,7 @@ static const SOUND_CARD sound_cards[] = {
     { &pas16_device                 },
     { &pas16d_device                },
     { &jazz16_device                },
+    { &soundman_wave_device         },
     { &mirosound_pcm10_device       },
     { &mozart_device                },
     { &opti_82c930_device           },

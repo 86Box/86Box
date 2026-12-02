@@ -60,6 +60,8 @@ typedef struct sb_dsp_t {
     int sb_16_dma_supported;
     int sb_16_dma_translate;
     int jazz16_16bit;
+    uint8_t jazz16_dma_cfg;
+    uint8_t jazz16_irq_cfg;
     int sb_pausetime;
     int (*dma_readb)(void *priv);
     int (*dma_readw)(void *priv);
