@@ -1,0 +1,702 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * Register-level capture tests for Voodoo3 3500 TV, Cirrus GD5446, and Cirrus GD5480:
+ * - I2C probe of VPX3225D (JEDEC/part ID)
+ * - Signal lock and field parity
+ * - Deterministic UYVY pattern capture into VRAM (stride, clipping, decimation,
+ *   byte order, buffer rotation, completion status/IRQ, overlay address update)
+ * - GD5446 CR25 (0x22/0x23), CR27 (0xb8), SR0F/SR17
+ * - GD5480 CR27 (0xbc), independent CB1/CB2/CB3, dword offset, vflip, CR6E, CR62
+ */
+#undef NDEBUG
+#include <assert.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+/* Test-time hooks: capture tests include the device C files directly, just like
+ * vid_ati_mach64_display_test.c and vid_voodoo_lod_log2_test.c. */
+#include <86box/86box.h>
+#include "cpu.h"
+#include <86box/ini.h>
+#include <86box/config.h>
+#include <86box/io.h>
+#include <86box/mca.h>
+#include <86box/mem.h>
+#include <86box/pci.h>
+#include <86box/rom.h>
+#include <86box/timer.h>
+#include <86box/device.h>
+#include <86box/plat.h>
+#include <86box/thread.h>
+#include <86box/video.h>
+#include <86box/i2c.h>
+#include <86box/vid_ddc.h>
+#include <86box/vid_xga.h>
+#include <86box/vid_svga.h>
+#include <86box/vid_svga_render.h>
+#include <86box/vid_voodoo_common.h>
+#include <86box/vid_voodoo_display.h>
+#include <86box/vid_voodoo_fb.h>
+#include <86box/vid_voodoo_fifo.h>
+#include <86box/vid_voodoo_regs.h>
+#include <86box/vid_voodoo_render.h>
+#include <86box/vid_voodoo_texture.h>
+#include <86box/vid_video_input.h>
+#include <86box/vid_vpx3225d.h>
+
+/* ---- Global stubs ---- */
+int       dopause = 0;
+uint64_t  tsc = 0, TIMER_USEC = 1000;
+int       monitor_index_global = 0;
+monitor_t monitors[MONITORS_NUM];
+int       machines_count = 0, cpu_effective = 0, cpus_in_group = 0;
+int      romspresent[256] = { 0 };
+int      pci_switch = 0;
+uint32_t svga_color_key = 0;
+
+void pclog(const char *fmt, ...) { (void) fmt; }
+void fatal(const char *fmt, ...) { (void) fmt; abort(); }
+
+/* Stubs for 86Box subsystems */
+static int g_cfg_memory   = 4;
+static int g_cfg_revision = 0x23;
+static int g_cfg_vpx      = 1;
+static char g_cfg_bios[64] = "voodoo3_3500_agp_ntsc";
+
+int   device_get_config_int(const char *name)
+{
+    if (strcmp(name, "memory") == 0) return g_cfg_memory;
+    if (strcmp(name, "revision") == 0) return g_cfg_revision;
+    if (strcmp(name, "vpx_capture") == 0) return g_cfg_vpx;
+    if (strcmp(name, "framebuffer_memory") == 0) return 16;
+    if (strcmp(name, "bilinear") == 0) return 1;
+    if (strcmp(name, "dither") == 0) return 1;
+    if (strcmp(name, "render_threads") == 0) return 1;
+    return 0;
+}
+const char *device_get_config_bios(const char *name) { (void) name; return g_cfg_bios; }
+const char *device_get_bios_file(const device_t *d, const char *n, unsigned int i) { (void) d; (void) n; (void) i; return NULL; }
+extern const device_t gd5446_pci_device;
+extern const device_t gd5480_pci_device;
+uint32_t    device_get_bios_local(const device_t *d, const char *n)
+{
+    if (d == &gd5446_pci_device) return 0xb8; /* CIRRUS_ID_CLGD5446 */
+    if (d == &gd5480_pci_device) return 0xbc; /* CIRRUS_ID_CLGD5480 */
+    if (n && strcmp(n, "compaq_voodoo3_3500_agp") == 0) return 6; /* TYPE_V3_3500_COMPAQ */
+    if (n && strcmp(n, "voodoo3_3500_si_agp") == 0) return 7;     /* TYPE_V3_3500_SI */
+    return 5;                                                      /* TYPE_V3_3500 */
+}
+void device_set_context(device_context_t *ctx, const device_t *d, int inst) { memset(ctx, 0, sizeof(*ctx)); (void) d; (void) inst; }
+int  device_available(const device_t *d) { return d != NULL; }
+const device_t *machine_get_vid_device(int id) { (void) id; return NULL; }
+const device_t *video_card_getdevice(int c) { (void) c; return NULL; }
+ini_t         config_get_ini(void) { return NULL; }
+ini_section_t ini_find_section(ini_t i, const char *h) { (void) i; (void) h; return NULL; }
+ini_section_t ini_find_or_create_section(ini_t i, const char *h) { (void) i; (void) h; return NULL; }
+char         *ini_section_get_string(ini_section_t s, const char *n, char *def) { (void) s; (void) n; return def; }
+int           ini_section_get_int(ini_section_t s, const char *n, int def) { (void) s; (void) n; return def; }
+void          ini_section_set_string(ini_section_t s, const char *n, const char *v) { (void) s; (void) n; (void) v; }
+void          ini_section_set_int(ini_section_t s, const char *n, int v) { (void) s; (void) n; (void) v; }
+void          ini_section_delete_var(ini_section_t s, const char *n) { (void) s; (void) n; }
+void          ini_delete_section_if_empty(ini_t i, ini_section_t s) { (void) i; (void) s; }
+
+int  rom_init(rom_t *r, const char *fn, uint32_t addr, int sz, int mask, int off, uint32_t flags)
+{
+    (void) fn; (void) addr; (void) mask; (void) off; (void) flags;
+    r->rom = calloc(1, (size_t) sz);
+    return 0;
+}
+int  rom_init_interleaved(rom_t *r, const char *a, const char *b, uint32_t addr, int sz, int mask, int off, uint32_t flags) { (void) r; (void) a; (void) b; (void) addr; (void) sz; (void) mask; (void) off; (void) flags; return 0; }
+int  rom_present(const char *fn) { (void) fn; return 1; }
+
+void io_sethandler(uint16_t b, uint16_t s, uint8_t (*ib)(uint16_t, void *), uint16_t (*iw)(uint16_t, void *), uint32_t (*il)(uint16_t, void *), void (*ob)(uint16_t, uint8_t, void *), void (*ow)(uint16_t, uint16_t, void *), void (*ol)(uint16_t, uint32_t, void *), void *p)
+{ (void) b; (void) s; (void) ib; (void) iw; (void) il; (void) ob; (void) ow; (void) ol; (void) p; }
+void io_removehandler(uint16_t b, uint16_t s, uint8_t (*ib)(uint16_t, void *), uint16_t (*iw)(uint16_t, void *), uint32_t (*il)(uint16_t, void *), void (*ob)(uint16_t, uint8_t, void *), void (*ow)(uint16_t, uint16_t, void *), void (*ol)(uint16_t, uint32_t, void *), void *p)
+{ (void) b; (void) s; (void) ib; (void) iw; (void) il; (void) ob; (void) ow; (void) ol; (void) p; }
+
+void mem_mapping_add(mem_mapping_t *m, uint32_t b, uint32_t s, uint8_t (*rb)(uint32_t, void *), uint16_t (*rw)(uint32_t, void *), uint32_t (*rl)(uint32_t, void *), void (*wb)(uint32_t, uint8_t, void *), void (*ww)(uint32_t, uint16_t, void *), void (*wl)(uint32_t, uint32_t, void *), uint8_t *exec, uint32_t fl, void *priv)
+{ memset(m, 0, sizeof(*m)); (void) b; (void) s; (void) rb; (void) rw; (void) rl; (void) wb; (void) ww; (void) wl; (void) exec; (void) fl; (void) priv; }
+void mem_mapping_set_handler(mem_mapping_t *m, uint8_t (*rb)(uint32_t, void *), uint16_t (*rw)(uint32_t, void *), uint32_t (*rl)(uint32_t, void *), void (*wb)(uint32_t, uint8_t, void *), void (*ww)(uint32_t, uint16_t, void *), void (*wl)(uint32_t, uint32_t, void *))
+{ (void) m; (void) rb; (void) rw; (void) rl; (void) wb; (void) ww; (void) wl; }
+void mem_mapping_set_addr(mem_mapping_t *m, uint32_t b, uint32_t s) { (void) m; (void) b; (void) s; }
+void mem_mapping_disable(mem_mapping_t *m) { (void) m; }
+void mem_mapping_enable(mem_mapping_t *m) { (void) m; }
+void mem_mapping_set_base_ignore(mem_mapping_t *m, uint32_t b) { (void) m; (void) b; }
+void mem_debug_add(uint8_t (*rb)(uint32_t, void *), void (*wb)(uint32_t, uint8_t, void *), mem_debug_ptr_t dp) { (void) rb; (void) wb; (void) dp; }
+
+static int g_pci_irq_state = 0;
+void pci_add_card(uint8_t t, uint8_t (*r)(int, int, int, void *), void (*w)(int, int, int, uint8_t, void *), void *p, uint8_t *slot) { (void) t; (void) r; (void) w; (void) p; *slot = 1; }
+void pci_irq(uint8_t slot, uint8_t pci_int, int level, int set, uint8_t *irq_state) { (void) slot; (void) pci_int; (void) level; if (irq_state) *irq_state = (uint8_t) set; g_pci_irq_state = set; }
+uint8_t mca_add(uint8_t (*r)(uint16_t, void *), void (*w)(uint16_t, uint8_t, void *), uint8_t (*fb)(void *), void (*rs)(void *), void *p) { (void) r; (void) w; (void) fb; (void) rs; (void) p; return 0; }
+
+void timer_add(pc_timer_t *t, void (*cb)(void *), void *p, int start) { memset(t, 0, sizeof(*t)); t->callback = cb; t->priv = p; t->flags = start ? TIMER_ENABLED : 0; }
+void timer_on_auto(pc_timer_t *t, double us) { (void) us; if (t) t->flags |= TIMER_ENABLED; }
+void timer_disable(pc_timer_t *t) { if (t) t->flags &= ~TIMER_ENABLED; }
+
+void video_inform_monitor(int type, const video_timings_t *t, int monitor_index) { (void) type; (void) t; (void) monitor_index; }
+void video_clamp_vram(uint64_t fl, int *v) { (void) fl; (void) v; }
+void *ddc_init(void *bus) { (void) bus; return (void *) 0x1; }
+void ddc_close(void *ddc) { (void) ddc; }
+
+int svga_init(const device_t *d, svga_t *svga, void *priv, int memsize, void (*rc)(svga_t *), uint8_t (*in)(uint16_t, void *), void (*out)(uint16_t, uint8_t, void *), void (*hc)(svga_t *, int), void (*ov)(svga_t *, int))
+{
+    (void) d;
+    memset(svga, 0, sizeof(*svga));
+    svga->priv             = priv;
+    svga->monitor          = &monitors[monitor_index_global];
+    svga->vram_max         = (uint32_t) memsize;
+    svga->vram_mask        = (uint32_t) memsize - 1u;
+    svga->vram             = calloc(1, (size_t) memsize);
+    svga->changedvram      = calloc(1, ((size_t) memsize >> 12) + 16u);
+    svga->recalctimings_ex = rc;
+    svga->hwcursor_draw    = hc;
+    svga->overlay_draw     = ov;
+    svga->bpp              = 16;
+    svga->hdisp            = 640;
+    svga->dispend          = 480;
+    svga->miscout          = 0x01;
+    (void) in; (void) out;
+    return 0;
+}
+void svga_close(svga_t *svga) { free(svga->vram); free(svga->changedvram); }
+void svga_recalctimings(svga_t *svga) { if (svga->recalctimings_ex) svga->recalctimings_ex(svga); }
+void svga_out(uint16_t a, uint8_t v, void *p) { (void) a; (void) v; (void) p; }
+uint8_t svga_in(uint16_t a, void *p) { (void) a; (void) p; return 0; }
+void svga_set_ramdac_type(svga_t *s, int t) { (void) s; (void) t; }
+uint8_t  svga_read(uint32_t a, void *p) { (void) a; (void) p; return 0xff; }
+uint16_t svga_readw(uint32_t a, void *p) { (void) a; (void) p; return 0xffff; }
+uint32_t svga_readl(uint32_t a, void *p) { (void) a; (void) p; return 0xffffffffu; }
+void     svga_write(uint32_t a, uint8_t v, void *p) { (void) a; (void) v; (void) p; }
+void     svga_writew(uint32_t a, uint16_t v, void *p) { (void) a; (void) v; (void) p; }
+void     svga_writel(uint32_t a, uint32_t v, void *p) { (void) a; (void) v; (void) p; }
+uint8_t  svga_read_linear(uint32_t a, void *p) { (void) a; (void) p; return 0xff; }
+uint16_t svga_readw_linear(uint32_t a, void *p) { (void) a; (void) p; return 0xffff; }
+uint32_t svga_readl_linear(uint32_t a, void *p) { (void) a; (void) p; return 0xffffffffu; }
+void     svga_write_linear(uint32_t a, uint8_t v, void *p) { (void) a; (void) v; (void) p; }
+void     svga_writew_linear(uint32_t a, uint16_t v, void *p) { (void) a; (void) v; (void) p; }
+void     svga_writel_linear(uint32_t a, uint32_t v, void *p) { (void) a; (void) v; (void) p; }
+uint8_t *svga_debug_ptr_common(uint32_t a, uint8_t l, int w, svga_t *s) { (void) a; (void) l; (void) w; (void) s; return NULL; }
+uint8_t  xga_read_test(uint32_t a, void *p) { (void) a; (void) p; return 0; }
+void     xga_write_test(uint32_t a, uint8_t v, void *p) { (void) a; (void) v; (void) p; }
+int      agp_burst_time = 0, agp_nonburst_time = 0, disable_doubling = 0;
+int      pci_burst_time = 0, pci_nonburst_time = 0, xga_active = 0, machine = 0;
+const machine_t machines[2] = { { 0 } };
+double   cpuclock = 0.0;
+uint32_t *video_16to32 = NULL, *video_6to8 = NULL, *video_8to32 = NULL, *video_8togs = NULL;
+uint8_t   edatlookup[4][4] = { { 0 } };
+dbcs_font_t *fontdatksc5601 = NULL, *fontdatksc5601_user = NULL;
+cpu_state_t cpu_state;
+
+/* Voodoo 2D/3D stubs */
+void *voodoo_2d3d_card_init(int type) { (void) type; return calloc(1, sizeof(voodoo_t)); }
+void voodoo_card_close(voodoo_t *v) { free(v); }
+void voodoo_generate_filter_v1(voodoo_t *v) { (void) v; }
+void voodoo_threshold_check(voodoo_t *v) { (void) v; }
+void voodoo_queue_command(voodoo_t *v, uint32_t a, uint32_t d) { (void) v; (void) a; (void) d; }
+void voodoo_flush(voodoo_t *v) { (void) v; }
+void voodoo_wake_fifo_thread(voodoo_t *v) { (void) v; }
+void voodoo_wake_fifo_threads(voodoo_set_t *s, voodoo_t *v) { (void) s; (void) v; }
+void voodoo_2d_reg_writel(voodoo_t *v, uint32_t a, uint32_t d) { (void) v; (void) a; (void) d; }
+void banshee_do_2d_blit(voodoo_t *v, int count, uint32_t data) { (void) v; (void) count; (void) data; }
+void voodoo_2d_write(voodoo_t *v, uint32_t a, uint32_t d) { (void) v; (void) a; (void) d; }
+void flush_texture_cache(voodoo_t *v, uint32_t a, int tmu) { (void) v; (void) a; (void) tmu; }
+void voodoo_fb_writel(uint32_t a, uint32_t d, void *p) { (void) a; (void) d; (void) p; }
+void voodoo_tex_writel(uint32_t a, uint32_t d, void *p) { (void) a; (void) d; (void) p; }
+void dma_bm_read(uint32_t pa, uint8_t *dr, uint32_t ts, int tsz) { (void) pa; (void) dr; (void) ts; (void) tsz; }
+uint32_t mem_readl_phys(uint32_t a) { (void) a; return 0; }
+uint64_t device_get_bios_flags(const device_t *d, const char *n) { (void) d; (void) n; return 0; }
+int machine_at_advantage40xxd_init(const machine_t *m) { (void) m; return 0; }
+int machine_at_acera1g_init(const machine_t *m) { (void) m; return 0; }
+int machine_at_sb486pv_init(const machine_t *m) { (void) m; return 0; }
+uint8_t  rom_read(uint32_t a, void *p) { (void) a; (void) p; return 0xff; }
+uint16_t rom_readw(uint32_t a, void *p) { (void) a; (void) p; return 0xffff; }
+uint32_t rom_readl(uint32_t a, void *p) { (void) a; (void) p; return 0xffffffffu; }
+mutex_t *thread_create_mutex(void) { return NULL; }
+int  thread_wait_mutex(mutex_t *m) { (void) m; return 0; }
+int  thread_release_mutex(mutex_t *m) { (void) m; return 0; }
+void thread_set_event(event_t *e) { (void) e; }
+
+/* Stubs for Rendition symbols referenced by vid_video_input.c (not used here) */
+const device_t verite_v2200_research_device      = { .name = "V2200", .internal_name = "v2200" };
+const device_t verite_hercules_thriller3d_device = { .name = "Thriller", .internal_name = "thriller" };
+
+/* Include real I2C + device implementations */
+#include "../../src/video/vid_voodoo_banshee.c"
+#undef DECODE_RGB565
+#undef OVERLAY_SAMPLE
+#include "../../src/video/vid_cl54xx.c"
+
+/* ---- Deterministic UYVY test pattern host backend ---- */
+static uint8_t  g_pattern_uyvy[VIDEO_INPUT_WIDTH * VIDEO_INPUT_NTSC_HEIGHT * 2u];
+static uint64_t g_pattern_seq = 1;
+
+static void *pat_open(const video_input_config_t *cfg, char *e, size_t err_sz) { (void) cfg; (void) e; (void) err_sz; return (void *) 0x1; }
+static void  pat_close(void *c) { (void) c; }
+static void  pat_paused(void *c, bool p) { (void) c; (void) p; }
+static bool  pat_signal(void *c) { return c != NULL; }
+static bool  pat_acquire(void *c, uint64_t t, video_input_frame_t *out, void **ref)
+{
+    (void) c; (void) t;
+    out->data       = g_pattern_uyvy;
+    out->width      = VIDEO_INPUT_WIDTH;
+    out->height     = VIDEO_INPUT_NTSC_HEIGHT;
+    out->stride     = VIDEO_INPUT_WIDTH * 2u;
+    out->standard   = VIDEO_INPUT_NTSC;
+    out->has_signal = true;
+    out->sequence   = g_pattern_seq++;
+    *ref            = (void *) 0x2;
+    return true;
+}
+static void pat_release(void *c, void *r) { (void) c; (void) r; }
+
+static const video_input_host_ops_t pat_ops = {
+    .open          = pat_open,
+    .close         = pat_close,
+    .set_paused    = pat_paused,
+    .has_signal    = pat_signal,
+    .acquire_frame = pat_acquire,
+    .release_frame = pat_release,
+    .validate      = NULL,
+};
+
+static void
+fill_deterministic_pattern(void)
+{
+    for (unsigned y = 0; y < VIDEO_INPUT_NTSC_HEIGHT; ++y) {
+        uint8_t *row = g_pattern_uyvy + y * VIDEO_INPUT_WIDTH * 2u;
+        for (unsigned x = 0; x < VIDEO_INPUT_WIDTH; x += 2u) {
+            row[x * 2u + 0u] = (uint8_t) (0x20u + ((x >> 4) & 0x7fu)); /* U */
+            row[x * 2u + 1u] = (uint8_t) (0x30u + (y & 0x7fu));        /* Y0 */
+            row[x * 2u + 2u] = (uint8_t) (0x80u + ((x >> 4) & 0x3fu)); /* V */
+            row[x * 2u + 3u] = (uint8_t) (0x31u + (y & 0x7fu));        /* Y1 */
+        }
+    }
+}
+
+/* ---- Software I2C bit-bang helpers ---- */
+typedef struct i2c_pins_t {
+    void (*set)(void *ctx, bool scl, bool sda);
+    bool (*get_scl)(void *ctx);
+    bool (*get_sda)(void *ctx);
+    void *ctx;
+} i2c_pins_t;
+
+static void
+sw_i2c_start(const i2c_pins_t *p)
+{
+    p->set(p->ctx, true, true);
+    p->set(p->ctx, true, false);
+    p->set(p->ctx, false, false);
+}
+
+static void
+sw_i2c_stop(const i2c_pins_t *p)
+{
+    p->set(p->ctx, false, false);
+    p->set(p->ctx, true, false);
+    p->set(p->ctx, true, true);
+}
+
+static bool
+sw_i2c_write_byte(const i2c_pins_t *p, uint8_t b)
+{
+    for (int i = 7; i >= 0; --i) {
+        p->set(p->ctx, false, (b >> i) & 1);
+        p->set(p->ctx, true, (b >> i) & 1);
+        p->set(p->ctx, false, (b >> i) & 1);
+    }
+    p->set(p->ctx, false, true); /* release SDA for ACK */
+    p->set(p->ctx, true, true);
+    const bool ack = !p->get_sda(p->ctx);
+    p->set(p->ctx, false, true);
+    return ack;
+}
+
+static uint8_t
+sw_i2c_read_byte(const i2c_pins_t *p, bool ack)
+{
+    uint8_t v = 0;
+    for (int i = 7; i >= 0; --i) {
+        p->set(p->ctx, false, true);
+        p->set(p->ctx, true, true);
+        if (p->get_sda(p->ctx))
+            v |= (uint8_t) (1u << i);
+        p->set(p->ctx, false, true);
+    }
+    p->set(p->ctx, false, !ack);
+    p->set(p->ctx, true, !ack);
+    p->set(p->ctx, false, true);
+    return v;
+}
+
+static uint8_t
+sw_vpx_read_direct(const i2c_pins_t *p, uint8_t sub)
+{
+    sw_i2c_start(p);
+    assert(sw_i2c_write_byte(p, 0x86u));
+    assert(sw_i2c_write_byte(p, sub));
+    sw_i2c_start(p);
+    assert(sw_i2c_write_byte(p, 0x87u));
+    const uint8_t v = sw_i2c_read_byte(p, false);
+    sw_i2c_stop(p);
+    return v;
+}
+
+static void
+sw_vpx_write_direct(const i2c_pins_t *p, uint8_t sub, uint8_t val)
+{
+    sw_i2c_start(p);
+    assert(sw_i2c_write_byte(p, 0x86u));
+    assert(sw_i2c_write_byte(p, sub));
+    assert(sw_i2c_write_byte(p, val));
+    sw_i2c_stop(p);
+}
+
+static void
+sw_vpx_write_fp(const i2c_pins_t *p, uint16_t reg, uint16_t val)
+{
+    sw_i2c_start(p);
+    assert(sw_i2c_write_byte(p, 0x86u));
+    assert(sw_i2c_write_byte(p, 0x37u));
+    assert(sw_i2c_write_byte(p, (uint8_t) (reg >> 8)));
+    assert(sw_i2c_write_byte(p, (uint8_t) reg));
+    sw_i2c_stop(p);
+
+    sw_i2c_start(p);
+    assert(sw_i2c_write_byte(p, 0x86u));
+    assert(sw_i2c_write_byte(p, 0x38u));
+    assert(sw_i2c_write_byte(p, (uint8_t) (val >> 8)));
+    assert(sw_i2c_write_byte(p, (uint8_t) val));
+    sw_i2c_stop(p);
+}
+
+static uint16_t
+sw_vpx_read_fp(const i2c_pins_t *p, uint16_t reg)
+{
+    sw_i2c_start(p);
+    assert(sw_i2c_write_byte(p, 0x86u));
+    assert(sw_i2c_write_byte(p, 0x36u));
+    assert(sw_i2c_write_byte(p, (uint8_t) (reg >> 8)));
+    assert(sw_i2c_write_byte(p, (uint8_t) reg));
+    sw_i2c_stop(p);
+
+    sw_i2c_start(p);
+    assert(sw_i2c_write_byte(p, 0x86u));
+    assert(sw_i2c_write_byte(p, 0x38u));
+    sw_i2c_start(p);
+    assert(sw_i2c_write_byte(p, 0x87u));
+    const uint8_t hi = sw_i2c_read_byte(p, true);
+    const uint8_t lo = sw_i2c_read_byte(p, false);
+    sw_i2c_stop(p);
+    return (uint16_t) (((uint16_t) hi << 8) | lo);
+}
+
+static void
+program_vpx_640x240_ntsc(const i2c_pins_t *p)
+{
+    /* Probe JEDEC & Part ID */
+    assert(sw_vpx_read_direct(p, 0x00u) == 0xecu);
+    assert(sw_vpx_read_direct(p, 0x01u) == 0x30u);
+    assert(sw_vpx_read_direct(p, 0x02u) == 0x72u);
+
+    sw_vpx_write_fp(p, 0x154u, 0x200u); /* Enable V-port mux */
+    sw_vpx_write_fp(p, 0x150u, 0x000u); /* Standard UYVY */
+    sw_vpx_write_fp(p, 0x120u, 22u);    /* Window 1 first_line = active_start */
+    sw_vpx_write_fp(p, 0x121u, 240u);   /* lines_in */
+    sw_vpx_write_fp(p, 0x122u, 240u);   /* lines_out */
+    sw_vpx_write_fp(p, 0x123u, 0u);     /* left */
+    sw_vpx_write_fp(p, 0x124u, 640u);   /* width */
+    sw_vpx_write_fp(p, 0x125u, 640u);   /* scaled_width */
+    sw_vpx_write_fp(p, 0x140u, 0x020u); /* Latch Window 1 */
+    sw_vpx_write_direct(p, 0xf2u, 0x0fu); /* OENA */
+    sw_vpx_write_direct(p, 0xaau, 0x00u); /* LLC active */
+}
+
+/* ---- Voodoo3 3500 TV Test ---- */
+static void
+v3_i2c_set(void *ctx, bool scl, bool sda)
+{
+    banshee_t *b = (banshee_t *) ctx;
+    uint32_t   v = b->vidSerialParallelPort & ~(VIDSERIAL_I2C_SCK_W | VIDSERIAL_I2C_SDA_W);
+    v |= VIDSERIAL_I2C_EN;
+    if (scl) v |= VIDSERIAL_I2C_SCK_W;
+    if (sda) v |= VIDSERIAL_I2C_SDA_W;
+    banshee_ext_outl(Video_vidSerialParallelPort, v, b);
+}
+static bool v3_i2c_get_scl(void *ctx) { return (banshee_ext_inl(Video_vidSerialParallelPort, ctx) & VIDSERIAL_I2C_SCK_R) != 0; }
+static bool v3_i2c_get_sda(void *ctx) { return (banshee_ext_inl(Video_vidSerialParallelPort, ctx) & VIDSERIAL_I2C_SDA_R) != 0; }
+
+static void
+test_voodoo3_3500(void)
+{
+    /* Compaq OEM must NOT attach VPX */
+    strcpy(g_cfg_bios, "compaq_voodoo3_3500_agp");
+    banshee_t *compaq = v3_3500_agp_bios_init(&voodoo_3_3500_agp_device);
+    assert(!compaq->vpx_present);
+    banshee_close(compaq);
+
+    /* Retail 3500 NTSC */
+    strcpy(g_cfg_bios, "voodoo3_3500_agp_ntsc");
+    banshee_t *b = v3_3500_agp_bios_init(&voodoo_3_3500_agp_device);
+    assert(b->vpx_present);
+    video_input_sync_active();
+
+    i2c_pins_t pins = { v3_i2c_set, v3_i2c_get_scl, v3_i2c_get_sda, b };
+    program_vpx_640x240_ntsc(&pins);
+
+    /* Before capture: vidInStatusCurrentLine buffer bits [17:16] == 3 */
+    assert(((banshee_ext_inl(Video_vidInStatusCurrentLine, b) >> 16) & 3u) == 3u);
+
+    /* Configure double-buffered linear UYVY capture + auto overlay display + VMI IRQ */
+    const uint32_t buf0 = 0x100000u;
+    const uint32_t buf1 = 0x200000u;
+    banshee_ext_outl(Video_vidInAddr0, buf0, b);
+    banshee_ext_outl(Video_vidInAddr1, buf1, b);
+    banshee_ext_outl(Video_vidInStride, 1280u, b);
+    banshee_ext_outl(Video_vidProcCfg, VIDPROCCFG_VIDPROC_ENABLE | VIDPROCCFG_OVERLAY_ENABLE |
+                                           (1u << 9) | (OVERLAY_FMT_UYVY422 << VIDPROCCFG_OVERLAY_PIX_FORMAT_SHIFT), b);
+    banshee_ext_outl(Video_vidSerialParallelPort, b->vidSerialParallelPort | (1u << 28), b); /* VMI_RESET_N = 1 */
+    banshee_write_intr_ctrl(b, (1u << 21)); /* Enable VMI IRQ */
+    banshee_ext_outl(Video_vidInFormat, (1u << 14) | (1u << 9) | (6u << 1), b); /* VMI on, double-buf, UYVY */
+
+    /* Field 0 (even) -> captures into buf0, completes buf0 */
+    banshee_vmi_poll(b);
+    assert(b->vpx.signal);
+    assert((sw_vpx_read_fp(&pins, 0x13u) & 0x0ffu) == 0x083u); /* ASR locked */
+    assert(((banshee_ext_inl(Video_vidInStatusCurrentLine, b) >> 16) & 3u) == 0u);
+    assert((banshee_ext_inl(Video_vidInStatusCurrentLine, b) & (1u << 18)) != 0u); /* Even */
+    assert(banshee_ext_inl(Video_vidCurrOverlayStartAddr, b) == buf0);
+    assert(g_pci_irq_state == 1);
+    assert(memcmp(b->svga.vram + buf0 + 10u * 1280u,
+                  g_pattern_uyvy + (2u * 10u + 0u) * 1280u, 1280u) == 0);
+
+    /* Clear VMI IRQ via bit 31 */
+    banshee_write_intr_ctrl(b, (1u << 31) | (1u << 21));
+    assert(g_pci_irq_state == 0);
+
+    /* Field 1 (odd) -> captures into buf1, completes buf1, flips overlay to buf1 */
+    banshee_vmi_poll(b);
+    assert(((banshee_ext_inl(Video_vidInStatusCurrentLine, b) >> 16) & 3u) == 1u);
+    assert((banshee_ext_inl(Video_vidInStatusCurrentLine, b) & (1u << 18)) == 0u); /* Odd */
+    assert(banshee_ext_inl(Video_vidCurrOverlayStartAddr, b) == buf1);
+    assert(memcmp(b->svga.vram + buf1 + 10u * 1280u,
+                  g_pattern_uyvy + (2u * 10u + 1u) * 1280u, 1280u) == 0);
+
+    /* Test YUYV byte-swap format (fmt = 5) */
+    banshee_ext_outl(Video_vidInFormat, (1u << 14) | (5u << 1), b); /* Single-buf YUYV */
+    banshee_vmi_poll(b);
+    assert(b->svga.vram[buf0 + 0] == g_pattern_uyvy[1]); /* Y0 */
+    assert(b->svga.vram[buf0 + 1] == g_pattern_uyvy[0]); /* U */
+    assert(b->svga.vram[buf0 + 2] == g_pattern_uyvy[3]); /* Y1 */
+    assert(b->svga.vram[buf0 + 3] == g_pattern_uyvy[2]); /* V */
+
+    /* Test Weave deinterlacing (bit 4) */
+    memset(b->svga.vram, 0, b->svga.vram_max);
+    banshee_ext_outl(Video_vidInFormat, (1u << 14) | (1u << 4) | (6u << 1), b);
+    banshee_vmi_poll(b); /* Odd/first field -> even lines */
+    banshee_vmi_poll(b); /* Second field -> odd lines */
+    assert(memcmp(b->svga.vram + buf0 + 0u * 1280u, g_pattern_uyvy + 0u * 1280u, 1280u) == 0);
+    assert(memcmp(b->svga.vram + buf0 + 1u * 1280u, g_pattern_uyvy + 1u * 1280u, 1280u) == 0);
+
+    banshee_close(b);
+    printf("test_voodoo3_3500: PASSED\n");
+}
+
+/* ---- Cirrus GD5446 / GD5480 I2C & CRTC helpers ---- */
+static void cl_wr_sr(gd54xx_t *g, uint8_t idx, uint8_t val) { gd54xx_out(0x3c4, idx, g); gd54xx_out(0x3c5, val, g); }
+static uint8_t cl_rd_sr(gd54xx_t *g, uint8_t idx) { gd54xx_out(0x3c4, idx, g); return gd54xx_in(0x3c5, g); }
+static void cl_wr_cr(gd54xx_t *g, uint8_t idx, uint8_t val) { gd54xx_out(0x3d4, idx, g); gd54xx_out(0x3d5, val, g); }
+static uint8_t cl_rd_cr(gd54xx_t *g, uint8_t idx) { gd54xx_out(0x3d4, idx, g); return gd54xx_in(0x3d5, g); }
+static void cl_wr_gr(gd54xx_t *g, uint8_t idx, uint8_t val) { gd54xx_out(0x3ce, idx, g); gd54xx_out(0x3cf, val, g); }
+static uint8_t cl_rd_gr(gd54xx_t *g, uint8_t idx) { gd54xx_out(0x3ce, idx, g); return gd54xx_in(0x3cf, g); }
+
+static void
+cl_i2c_set(void *ctx, bool scl, bool sda)
+{
+    uint8_t v = 0x40u; /* DDC2B/I2C mode bit per pvcl.c */
+    if (scl) v |= 0x01u;
+    if (sda) v |= 0x02u;
+    cl_wr_sr((gd54xx_t *) ctx, 0x08u, v);
+}
+static bool cl_i2c_get_scl(void *ctx) { return (cl_rd_sr((gd54xx_t *) ctx, 0x08u) & 0x04u) != 0u; }
+static bool cl_i2c_get_sda(void *ctx) { return (cl_rd_sr((gd54xx_t *) ctx, 0x08u) & 0x80u) != 0u; }
+
+static void
+test_cirrus_gd5446(void)
+{
+    /* Verify CR25 = 0x22 (Rev A) and 0x23 (Rev B), CR27 = 0xb8, SR0F/SR17 */
+    g_cfg_memory   = 4;
+    g_cfg_revision = 0x22;
+    g_cfg_vpx      = 1;
+    gd54xx_t *g    = gd54xx_init(&gd5446_pci_device);
+    assert(g->vpx_present);
+    cl_wr_sr(g, 0x06u, 0x12u); /* Unlock */
+    assert(cl_rd_cr(g, 0x27u) == CIRRUS_ID_CLGD5446);
+    assert(cl_rd_cr(g, 0x25u) == 0x22u);
+    gd54xx_close(g);
+
+    g_cfg_revision = 0x23;
+    g              = gd54xx_init(&gd5446_pci_device);
+    cl_wr_sr(g, 0x06u, 0x12u);
+    assert(cl_rd_cr(g, 0x25u) == 0x23u);
+    assert((cl_rd_sr(g, 0x0fu) & 0x98u) == 0x98u); /* 4 MB */
+    assert((cl_rd_sr(g, 0x17u) & 0x82u) == 0x00u);
+    video_input_sync_active();
+
+    i2c_pins_t pins = { cl_i2c_set, cl_i2c_get_scl, cl_i2c_get_sda, g };
+    program_vpx_640x240_ntsc(&pins);
+
+    /* Configure GD5446 V-Port capture:
+     * Buf1 = 0x100000 (dword 0x40000), Buf2 = 0x200000 (dword 0x80000)
+     * Pitch = 1280 bytes = 160 qwords (0xA0)
+     * Auto-switch CR5E[5:4] = 10b, V-Port IRQ enabled (CR3F = 0x22, GR17 = 0x04) */
+    cl_wr_cr(g, 0x3au, 0x00u);
+    cl_wr_cr(g, 0x3bu, 0x00u);
+    cl_wr_cr(g, 0x3cu, 0x04u);
+    cl_wr_cr(g, 0x59u, 0x00u);
+    cl_wr_cr(g, 0x5au, 0x00u);
+    cl_wr_cr(g, 0x58u, 0x08u);
+    cl_wr_cr(g, 0x3du, 160u);
+    cl_wr_cr(g, 0x5eu, 0x20u);
+    cl_wr_cr(g, 0x50u, 0x0bu); /* 8-bit double-edge, rising/falling HREF */
+    cl_wr_cr(g, 0x51u, 0x08u); /* Capture enable, YUV16 */
+    cl_wr_cr(g, 0x57u, 240u);  /* Max height = 240 */
+    cl_wr_gr(g, 0x17u, 0x04u); /* Enable INTA# */
+    cl_wr_cr(g, 0x3fu, 0x22u); /* VREF IRQ source + enable */
+
+    /* VREF rising edge -> captures into Buf2 (0x200000), toggles cur_buf -> 1 */
+    gd54xx_vport_poll(g);
+    assert((cl_rd_cr(g, 0x3fu) & 0x80u) != 0u);
+    assert((cl_rd_gr(g, 0x17u) & 0x10u) != 0u);
+    assert(g_pci_irq_state == 1);
+    assert(memcmp(g->svga.vram + 0x200000u + 5u * 1280u,
+                  g_pattern_uyvy + (2u * 5u + 0u) * 1280u, 1280u) == 0);
+    /* Overlay now displays Buf2 (0x200000 -> dword 0x80000) */
+    assert(g->svga.overlay.addr == 0x80000u);
+
+    /* Clear V-Port IRQ via CR3F[1] = 0 */
+    cl_wr_cr(g, 0x3fu, 0x20u);
+    assert((cl_rd_gr(g, 0x17u) & 0x10u) == 0u);
+    assert(g_pci_irq_state == 0);
+
+    /* VREF falling edge -> VREF = 0 */
+    gd54xx_vport_poll(g);
+    assert((cl_rd_cr(g, 0x3fu) & 0x80u) == 0u);
+
+    /* Next field -> captures into Buf1 (0x100000) */
+    gd54xx_vport_poll(g);
+    assert(memcmp(g->svga.vram + 0x100000u + 5u * 1280u,
+                  g_pattern_uyvy + (2u * 5u + 1u) * 1280u, 1280u) == 0);
+    assert(g->svga.overlay.addr == 0x40000u);
+
+    /* Test Y-only capture + horizontal/vertical 1/2 reduction + clipping */
+    gd54xx_vport_poll(g); /* falling */
+    cl_wr_cr(g, 0x5eu, 0x00u); /* Fixed Buf2 capture */
+    cl_wr_cr(g, 0x51u, 0x0fu); /* Y-only */
+    cl_wr_cr(g, 0x52u, 0x01u); /* Keep every 2nd pixel pair */
+    cl_wr_cr(g, 0x53u, 0x01u); /* Keep every 2nd line */
+    cl_wr_cr(g, 0x54u, 4u);    /* HDelay = 4 pixels */
+    cl_wr_cr(g, 0x56u, 2u);    /* VDelay = 2 lines */
+    cl_wr_cr(g, 0x57u, 10u);   /* Max height = 10 lines */
+    memset(g->svga.vram + 0x200000u, 0, 1280u * 12u);
+    gd54xx_vport_poll(g);
+    assert(g->svga.vram[0x200000u + 0u] == g_pattern_uyvy[(2u * 2u + 0u) * 1280u + 4u * 2u + 1u]);
+    assert(g->svga.vram[0x200000u + 1u] == g_pattern_uyvy[(2u * 2u + 0u) * 1280u + 4u * 2u + 3u]);
+
+    gd54xx_close(g);
+    printf("test_cirrus_gd5446: PASSED\n");
+}
+
+static void
+test_cirrus_gd5480(void)
+{
+    g_cfg_memory = 4;
+    g_cfg_vpx    = 1;
+    gd54xx_t *g  = gd54xx_init(&gd5480_pci_device);
+    assert(g->vpx_present);
+    cl_wr_sr(g, 0x06u, 0x12u);
+    assert(cl_rd_cr(g, 0x27u) == CIRRUS_ID_CLGD5480);
+
+    /* Verify ROM-backed PCI subsystem ID bytes 0x2c..0x2f */
+    g->bios_rom.rom[0x7ffc] = 0x13u;
+    g->bios_rom.rom[0x7ffd] = 0x10u;
+    g->bios_rom.rom[0x7ffe] = 0x80u;
+    g->bios_rom.rom[0x7fff] = 0x54u;
+    assert(cl_pci_read(0, 0x2c, 1, g) == 0x13u);
+    assert(cl_pci_read(0, 0x2d, 1, g) == 0x10u);
+    assert(cl_pci_read(0, 0x2e, 1, g) == 0x80u);
+    assert(cl_pci_read(0, 0x2f, 1, g) == 0x54u);
+
+    video_input_sync_active();
+    i2c_pins_t pins = { cl_i2c_set, cl_i2c_get_scl, cl_i2c_get_sda, g };
+    program_vpx_640x240_ntsc(&pins);
+
+    /* Independent addressing (CR66[6]=1), CB1=0x100000, CB2=0x200000, CB3=0x300000
+     * Dword pitch = 1280/4 = 320 (0x140 -> CR67=0x40, CR66[4]=1; CR6B=0x40, CR6A[4]=1) */
+    cl_wr_cr(g, 0x59u, 0x00u); cl_wr_cr(g, 0x5au, 0x00u); cl_wr_cr(g, 0x58u, 0x04u); /* CB1=0x100000 */
+    cl_wr_cr(g, 0x64u, 0x00u); cl_wr_cr(g, 0x65u, 0x00u); cl_wr_cr(g, 0x66u, 0x58u); /* CB2=0x200000, ind=1, off[8]=1 */
+    cl_wr_cr(g, 0x67u, 0x40u); /* CB1/2 offset = 320 dwords = 1280 bytes */
+    cl_wr_cr(g, 0x68u, 0x00u); cl_wr_cr(g, 0x69u, 0x00u); cl_wr_cr(g, 0x6au, 0x1cu); /* CB3=0x300000, off[8]=1 */
+    cl_wr_cr(g, 0x6bu, 0x40u); /* CB3 offset = 320 dwords */
+    cl_wr_cr(g, 0x6fu, 0x03u); /* Enable CB2 and CB3 */
+    cl_wr_cr(g, 0x50u, 0x09u); /* CCIR601 + double-edge */
+    cl_wr_cr(g, 0x51u, 0x08u); /* Capture enable, YUV16 */
+    cl_wr_cr(g, 0x57u, 200u);  /* Max height = 200 */
+    cl_wr_gr(g, 0x17u, 0x04u); /* Enable INTA# */
+
+    gd54xx_vport_poll(g);
+    assert(cl_rd_cr(g, 0x6eu) == 200u); /* Capture line readback */
+    assert((cl_rd_cr(g, 0x62u) & 0x01u) != 0u); /* CR62 VREF IRQ pending */
+    assert(g_pci_irq_state == 1);
+    assert(memcmp(g->svga.vram + 0x100000u + 10u * 1280u,
+                  g_pattern_uyvy + (2u * 10u + 0u) * 1280u, 1280u) == 0);
+
+    /* W1C CR62[0] clears IRQ */
+    cl_wr_cr(g, 0x62u, 0x01u);
+    assert((cl_rd_cr(g, 0x62u) & 0x01u) == 0u);
+    assert(g_pci_irq_state == 0);
+
+    /* Next field goes to CB2 (0x200000) */
+    gd54xx_vport_poll(g); /* falling */
+    gd54xx_vport_poll(g); /* rising -> CB2 */
+    assert(memcmp(g->svga.vram + 0x200000u + 10u * 1280u,
+                  g_pattern_uyvy + (2u * 10u + 1u) * 1280u, 1280u) == 0);
+
+    /* Next field goes to CB3 (0x300000) */
+    gd54xx_vport_poll(g); /* falling */
+    gd54xx_vport_poll(g); /* rising -> CB3 */
+    assert(memcmp(g->svga.vram + 0x300000u + 10u * 1280u,
+                  g_pattern_uyvy + (2u * 10u + 0u) * 1280u, 1280u) == 0);
+
+    /* Test vertical flip (CR66[7]=1) on CB1 */
+    cl_wr_cr(g, 0x6fu, 0x00u); /* Only CB1 */
+    cl_wr_cr(g, 0x66u, 0xd4u); /* vflip=1, ind=1, off[8]=1, addr[21:18]=0x4 */
+    cl_wr_cr(g, 0x5au, 0x00u); cl_wr_cr(g, 0x59u, 0x00u); /* CB1 = 0x100000 (last line) */
+    cl_wr_cr(g, 0x57u, 4u); /* 4 lines: writes 0x100000, 0x100000-1280, ... */
+    gd54xx_vport_poll(g); /* falling */
+    gd54xx_vport_poll(g); /* rising */
+    assert(memcmp(g->svga.vram + 0x100000u - 1280u,
+                  g_pattern_uyvy + (2u * 1u + 1u) * 1280u, 1280u) == 0);
+
+    gd54xx_close(g);
+    printf("test_cirrus_gd5480: PASSED\n");
+}
+
+int
+main(void)
+{
+    fill_deterministic_pattern();
+    video_input_set_host_ops(&pat_ops);
+    video_input_mode     = VIDEO_INPUT_IMAGE;
+    video_input_standard = VIDEO_INPUT_NTSC;
+
+    test_voodoo3_3500();
+    test_cirrus_gd5446();
+    test_cirrus_gd5480();
+
+    video_input_shutdown();
+    video_input_set_host_ops(NULL);
+    return 0;
+}

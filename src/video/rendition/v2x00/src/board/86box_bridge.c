@@ -44,12 +44,10 @@
 #include "rdv2x/native_crtc.h"
 #include "rdv2x/seed_rom.h"
 #include "rdv2x/vga_compat.h"
-#include "rdv2x/vpx3225d.h"
+#include <86box/vid_video_input.h>
+#include <86box/vid_vpx3225d.h>
 #ifdef RDV2X_THREADED_PIXELS
 #    include "../graphics/software_pixel_worker.h"
-#endif
-#ifdef RDV2X_HOST_VIDEO
-#    include "../video_input/host_video.h"
 #endif
 
 #define RDV86_ROM_APERTURE 0x20000u
@@ -156,16 +154,14 @@ typedef struct rdv86 {
     bool legacy_display;
     bool vga_fallback_active;
     rdv_native_dac_ramp dac_ramp;
-#ifdef RDV2X_HOST_VIDEO
-    rdv_host_video *video_input;
+    video_input_consumer_t *video_input_consumer;
     uint8_t *vpx_field_pixels;
-#endif
     pc_timer_t video_input_timer;
-    bool video_input_timer_registered, video_input_odd, video_input_pal;
+    bool video_input_timer_registered, video_input_odd, video_input_pal, video_input_active;
     uint8_t irq_asserted;
     void *i2c;
     void *ddc;
-    rdv_vpx3225d vpx;
+    vpx3225d_t vpx;
     bool vpx_present;
 #ifdef RDV86_TRACE_LEGACY_VGA
     unsigned trace_elapsed_us;
@@ -361,31 +357,6 @@ static void rdv86_update_ddc_lines(rdv86 *d) {
     i2c_gpio_set(d->i2c, scl, sda);
 }
 
-static uint8_t vpx_i2c_start(void *bus, uint8_t address, uint8_t read, void *opaque) {
-    (void)bus;
-    (void)address;
-    rdv_vpx3225d_start(opaque, read != 0u);
-    return 1u;
-}
-
-static uint8_t vpx_i2c_read(void *bus, uint8_t address, void *opaque) {
-    (void)bus;
-    (void)address;
-    return rdv_vpx3225d_read(opaque);
-}
-
-static uint8_t vpx_i2c_write(void *bus, uint8_t address, uint8_t byte, void *opaque) {
-    (void)bus;
-    (void)address;
-    return rdv_vpx3225d_write(opaque, byte);
-}
-
-static void vpx_i2c_stop(void *bus, uint8_t address, void *opaque) {
-    (void)bus;
-    (void)address;
-    rdv_vpx3225d_stop(opaque);
-}
-
 /* Allow real 2D/3D microcode to execute through hardware-tolerated hazards
  * while keeping the full RISC pipeline and memory fabric active. */
 static void rdv86_apply_hardware_mode(rdv86 *d) {
@@ -467,91 +438,49 @@ static void rdv86_update_irq(rdv86 *d) {
 /* RDV-EVID-216: host frames are progressive UYVY. Field order and base
  * selection belong to the VIn engine, independent of the output CRTC. */
 static double rdv86_video_input_period(const rdv86 *d) {
-    const bool pal = d->vpx_present ? rdv_vpx3225d_50hz(&d->vpx) : d->video_input_pal;
+    const bool pal = d->vpx_present ? vpx3225d_50hz(&d->vpx) : d->video_input_pal;
     return pal ? 20000.0 : 1000000.0 * 1001.0 / 60000.0;
 }
-
-#ifdef RDV2X_HOST_VIDEO
-/* VPX-compatible 625-line timing has at most 313 lines in one field. */
-#define RDV86_VPX_MAX_FIELD_LINES 313u
-
-static unsigned rdv86_vpx_lines(rdv86 *d, bool odd, const uint8_t *frame,
-                                unsigned field_rows, rdv_video_input_line *lines) {
-    const unsigned active_start = d->video_input_pal ? 23u : 22u;
-    const unsigned src_stride = RDV_VIDEO_INPUT_WIDTH * 2u;
-    uint8_t *dst = d->vpx_field_pixels;
-    bool blanked = false;
-    const unsigned vbi_rows = rdv_vpx3225d_vbi_lines(&d->vpx, odd, active_start, &blanked);
-    unsigned count = vbi_rows;
-    /* Preserve positions for guests that expect sliced VBI ahead of the
-     * picture. There are no analog VBI bytes in a decoded host frame. */
-    for (unsigned y = 0; y < vbi_rows; ++y)
-        lines[y] = (rdv_video_input_line){NULL, 0, blanked};
-    const unsigned limit = vbi_rows + field_rows;
-    const unsigned first_window = d->vpx.window[1].first_line < d->vpx.window[0].first_line ? 1u : 0u;
-    for (unsigned i = 0; i < 2u; ++i) {
-        const unsigned w = first_window ^ i;
-        const rdv_vpx_window *window = &d->vpx.window[w];
-        if (!rdv_vpx3225d_window_active(&d->vpx, w, odd))
-            continue;
-        /* The digital source starts at the first active line. A programmed
-         * window can omit lines or decimate them, but cannot read analog VBI. */
-        const unsigned first = window->first_line > active_start ? window->first_line - active_start : 0u;
-        if (first >= field_rows)
-            continue;
-        const unsigned available = field_rows - first;
-        const unsigned input_rows = window->lines_in < available ? window->lines_in : available;
-        const unsigned output_rows = window->lines_out < input_rows ? window->lines_out : input_rows;
-        const unsigned bytes = window->width * 2u;
-        for (unsigned y = 0; y < output_rows && count < limit; ++y) {
-            const unsigned src_y = first + y * input_rows / output_rows;
-            const uint8_t *src = frame + (2u * src_y + (unsigned)odd) * src_stride;
-            rdv_vpx3225d_row(&d->vpx, w, src, RDV_VIDEO_INPUT_WIDTH, dst);
-            lines[count++] = (rdv_video_input_line){dst, bytes, false};
-            dst += bytes;
-        }
-    }
-    return count;
-}
-#endif
 
 static void rdv86_video_input_poll(void *opaque) {
     rdv86 *d = opaque;
     const bool odd = d->video_input_odd;
     const bool capture = (d->board.native[0xd7u] & 0xc0u) &&
-                         (!d->vpx_present || rdv_vpx3225d_output(&d->vpx));
+                         (!d->vpx_present || vpx3225d_output(&d->vpx));
     bool signal = false;
-#ifdef RDV2X_HOST_VIDEO
-    const uint8_t *frame = NULL;
-    if (d->video_input) {
-        if (capture && (!d->vpx_present || !rdv_vpx3225d_scanning(&d->vpx)))
-            frame = rdv_host_video_frame(d->video_input, odd);
-        signal = frame != NULL || (d->vpx_present && rdv_host_video_has_signal(d->video_input));
+    video_input_frame_t frame = {0};
+    if (d->video_input_consumer && d->video_input_active) {
+        if (capture && (!d->vpx_present || !vpx3225d_scanning(&d->vpx)))
+            (void)video_input_consumer_acquire_frame(d->video_input_consumer, odd, &frame);
+        signal = frame.data != NULL ||
+                 (d->vpx_present && video_input_consumer_has_signal(d->video_input_consumer));
     }
-#endif
     if (d->vpx_present)
-        rdv_vpx3225d_field(&d->vpx, signal, d->video_input_pal, odd);
-    if (capture && d->vpx_present && rdv_vpx3225d_scanning(&d->vpx)) {
+        vpx3225d_field(&d->vpx, signal, d->video_input_pal, odd);
+    if (capture && d->vpx_present && vpx3225d_scanning(&d->vpx)) {
         /* Scan mode keeps sync running while suppressing the picture. */
         rdv_board_video_input_field(&d->board, odd, NULL, 0);
         rdv86_update_irq(d);
-    }
-#ifdef RDV2X_HOST_VIDEO
-    else if (frame && (!d->vpx_present || d->vpx.signal)) {
-        const unsigned height = d->video_input_pal ? RDV_VIDEO_INPUT_PAL_HEIGHT : RDV_VIDEO_INPUT_NTSC_HEIGHT;
-        const unsigned stride = RDV_VIDEO_INPUT_WIDTH * 2u;
-        rdv_video_input_line lines[RDV86_VPX_MAX_FIELD_LINES];
-        unsigned count = height / 2u;
+    } else if (frame.data && (!d->vpx_present || d->vpx.signal)) {
+        rdv_video_input_line lines[VPX3225D_MAX_FIELD_LINES];
+        unsigned count = frame.height / 2u;
+        if (count > VPX3225D_MAX_FIELD_LINES)
+            count = VPX3225D_MAX_FIELD_LINES;
         if (d->vpx_present) {
-            count = rdv86_vpx_lines(d, odd, frame, count, lines);
+            vpx3225d_field_line_t vpx_lines[VPX3225D_MAX_FIELD_LINES];
+            count = vpx3225d_build_field(&d->vpx, odd, frame.data, frame.width,
+                                         frame.height, frame.stride,
+                                         d->video_input_pal, d->vpx_field_pixels,
+                                         vpx_lines, VPX3225D_MAX_FIELD_LINES);
+            for (unsigned y = 0; y < count; ++y)
+                lines[y] = (rdv_video_input_line){vpx_lines[y].data, vpx_lines[y].bytes, vpx_lines[y].blanked};
         } else {
             for (unsigned y = 0; y < count; ++y)
-                lines[y] = (rdv_video_input_line){frame + (2u * y + (unsigned)odd) * stride, stride, false};
+                lines[y] = (rdv_video_input_line){frame.data + (2u * y + (unsigned)odd) * frame.stride, frame.stride, false};
         }
         rdv_board_video_input_field(&d->board, odd, lines, count);
         rdv86_update_irq(d);
     }
-#endif
     d->video_input_odd = !odd;
     timer_on_auto(&d->video_input_timer, rdv86_video_input_period(d));
 }
@@ -559,10 +488,7 @@ static void rdv86_video_input_poll(void *opaque) {
 static void rdv86_video_input_sync(rdv86 *d) {
     if (!d->video_input_timer_registered)
         return;
-    bool capture = false;
-#ifdef RDV2X_HOST_VIDEO
-    capture = d->video_input && (d->board.native[0xd7u] & 0xc0u);
-#endif
+    const bool capture = d->video_input_active && (d->board.native[0xd7u] & 0xc0u);
     if (!d->vpx_present && !capture) {
         timer_disable(&d->video_input_timer);
         d->video_input_odd = false;
@@ -571,42 +497,27 @@ static void rdv86_video_input_sync(rdv86 *d) {
     }
 }
 
-#ifdef RDV2X_HOST_VIDEO
-static void rdv86_video_input_select(rdv86 *d, int mode, const char *source, const char *ffmpeg, bool pal) {
+static void rdv86_video_input_notify(void *opaque, bool active, bool pal) {
+    rdv86 *d = opaque;
     if (d->video_input_timer_registered)
         timer_disable(&d->video_input_timer);
-    rdv_host_video_close(d->video_input);
-    d->video_input = NULL;
+    d->video_input_active = active;
     d->video_input_odd = false;
     d->video_input_pal = pal;
     d->vpx.signal = false;
     d->vpx.pal = pal;
 
-    if (mode == 1 || mode == 2)
-        d->video_input = rdv_host_video_open(ffmpeg, source, mode == 2, pal);
-    if (d->video_input && d->vpx_present && !d->vpx_field_pixels) {
-        d->vpx_field_pixels = malloc(RDV_VPX3225D_MAX_WIDTH * RDV_VIDEO_INPUT_PAL_HEIGHT);
+    if (active && d->vpx_present && !d->vpx_field_pixels) {
+        d->vpx_field_pixels = malloc(VPX3225D_MAX_WIDTH * VIDEO_INPUT_PAL_HEIGHT);
         if (!d->vpx_field_pixels)
             fatal("V2200: could not allocate VPX field buffer\n");
     }
-    if (!d->video_input_timer_registered && (d->vpx_present || d->video_input)) {
+    if (!d->video_input_timer_registered && (d->vpx_present || active)) {
         timer_add(&d->video_input_timer, rdv86_video_input_poll, d, 0);
         d->video_input_timer_registered = true;
     }
     rdv86_video_input_sync(d);
 }
-
-bool rdv86_has_video_input(const device_t *device) {
-    return device == &verite_v2200_research_device || device == &verite_hercules_thriller3d_device;
-}
-
-void rdv86_video_input_apply(const device_t *device, int instance, int mode, const char *source,
-                             const char *ffmpeg, bool pal) {
-    rdv86 *d = device_get_priv_inst(device, instance);
-    if (d && (device == &verite_v2200_research_device || d->vpx_present))
-        rdv86_video_input_select(d, mode, source, ffmpeg, pal);
-}
-#endif
 
 static void rdv86_schedule_engine(rdv86 *d, bool active) {
     d->engine_timer_us = active ? d->engine_active_us : RDV86_IDLE_QUANTUM_US;
@@ -1985,9 +1896,8 @@ static void *rdv86_init(const device_t *info) {
         d->vpx_present = model->vpx_fitted ||
                          (info->local == RDV86_GENERIC_V2200 && device_get_config_int("vin_vpx") != 0);
         if (d->vpx_present) {
-            rdv_vpx3225d_reset(&d->vpx);
-            i2c_sethandler(bus, RDV_VPX3225D_ADDRESS, 1, vpx_i2c_start, vpx_i2c_read,
-                           vpx_i2c_write, vpx_i2c_stop, &d->vpx);
+            vpx3225d_reset(&d->vpx);
+            vpx3225d_i2c_attach(bus, VPX3225D_DEFAULT_ADDRESS, &d->vpx);
         }
         rdv86_update_ddc_lines(d);
     }
@@ -2099,19 +2009,13 @@ static void *rdv86_init(const device_t *info) {
     d->engine_timer_registered = true;
     timer_add(&d->native_timer, rdv86_native_poll, d, 0);
     d->native_timer_registered = true;
-#ifdef RDV2X_HOST_VIDEO
-    if (info->local == RDV86_GENERIC_V2200 || model->vpx_fitted) {
-        const int mode = device_get_config_int("vin_source_mode");
-        rdv86_video_input_select(d, mode, device_get_config_string(mode == 2 ? "vin_url" : "vin_file"),
-                                 device_get_config_string("vin_ffmpeg"), device_get_config_int("vin_standard") == 1);
-    }
-#else
-    if (d->vpx_present) {
+    if (info->local == RDV86_GENERIC_V2200 || model->vpx_fitted)
+        d->video_input_consumer = video_input_consumer_attach(rdv86_video_input_notify, d);
+    if (d->vpx_present && !d->video_input_timer_registered) {
         timer_add(&d->video_input_timer, rdv86_video_input_poll, d, 0);
         d->video_input_timer_registered = true;
         rdv86_video_input_sync(d);
     }
-#endif
 #ifdef RDV2X_THREADED_PIXELS
     d->board.pixel_worker = rdv_pixel_worker_create(d->seed_rom, RDV_SEED_ROM_WORDS);
     d->scanout = rdv_native_scanout_create();
@@ -2142,11 +2046,11 @@ static void rdv86_close(void *opaque) {
     timer_disable(&d->native_timer);
     if (d->video_input_timer_registered)
         timer_disable(&d->video_input_timer);
-#ifdef RDV2X_HOST_VIDEO
-    if (d->video_input)
-        rdv_host_video_close(d->video_input);
+    if (d->video_input_consumer) {
+        video_input_consumer_detach(d->video_input_consumer);
+        d->video_input_consumer = NULL;
+    }
     free(d->vpx_field_pixels);
-#endif
     /* The registered memory windows and scanout timer must not retain
      * pointers into this card after device removal. */
     mem_mapping_disable(&d->lfb);
@@ -2209,7 +2113,7 @@ static void rdv86_reset(void *opaque) {
     d->board.native[0xc3] = 0u;
     rdv86_apply_hardware_mode(d);
     if (d->vpx_present)
-        rdv_vpx3225d_reset(&d->vpx);
+        vpx3225d_reset(&d->vpx);
     rdv86_update_ddc_lines(d);
     d->dac_ramp.valid = false;
     d->board_fault_reported = false;
@@ -2242,28 +2146,6 @@ static void rdv86_force_redraw(void *opaque) {
     {.name = "experimental_native_cache_timing", .description = "Model native RISC cache timing", \
      .type = CONFIG_BINARY | CONFIG_WARN_PERFORMANCE, .default_int = 0},
 
-#ifdef RDV2X_HOST_VIDEO
-#    ifdef _WIN32
-#        define RDV86_EXEC_FILTER "Executables (*.exe)"
-#    else
-#        define RDV86_EXEC_FILTER "All files (*)"
-#    endif
-#    define RDV86_MEDIA_CONFIG \
-    {.name = "vin_source_mode", .description = "Source", .type = CONFIG_SELECTION, .default_int = 0, \
-     .selection = {{.description = "Disabled", .value = 0}, \
-                   {.description = "Video, GIF, or still image", .value = 1}, \
-                   {.description = "Network stream", .value = 2}, {.description = ""}}}, \
-    {.name = "vin_file", .description = "Media file", .type = CONFIG_FNAME, .default_string = "", \
-     .file_filter = "Media files (*.mp4 *.mkv *.avi *.mov *.webm *.mpg *.mpeg *.m4v *.wmv *.ts " \
-                    "*.gif *.png *.jpg *.jpeg *.bmp *.webp *.tif *.tiff)"}, \
-    {.name = "vin_url", .description = "Stream URL", .type = CONFIG_STRING, .default_string = ""}, \
-    {.name = "vin_ffmpeg", .description = "FFmpeg executable (blank to use PATH)", \
-     .type = CONFIG_FNAME, .default_string = "", .file_filter = RDV86_EXEC_FILTER}, \
-    {.name = "vin_standard", .description = "Field rate", .type = CONFIG_SELECTION, .default_int = 0, \
-     .selection = {{.description = "NTSC (59.94 fields/s)", .value = 0}, \
-                   {.description = "PAL (50 fields/s)", .value = 1}, {.description = ""}}},
-#endif
-
 #define RDV86_COMPATIBILITY_CONFIG \
     RDV86_ADVANCED_CONFIG \
     RDV86_UNALIGNED_DMA_CONFIG \
@@ -2285,9 +2167,6 @@ static const device_config_t rdv86_v2200_config[] = {
     {.name = "", .description = "Video input", .type = CONFIG_GROUP},
     {.name = "vin_vpx", .description = "Enable VPX 3225D video pixel decoder",
      .type = CONFIG_BINARY, .default_int = 0},
-#ifdef RDV2X_HOST_VIDEO
-    RDV86_MEDIA_CONFIG
-#endif
     RDV86_RENDERING_CONFIG
     RDV86_COMPATIBILITY_CONFIG
     {.name = "", .description = "", .type = CONFIG_END}};
@@ -2308,10 +2187,6 @@ static const device_config_t rdv86_thriller_config[] = {
               {0}}},
     RDV86_GRAPHICS_CONFIG
     RDV86_TIMING_CONFIG
-#ifdef RDV2X_HOST_VIDEO
-    {.name = "", .description = "Video input (8 MB)", .type = CONFIG_GROUP},
-    RDV86_MEDIA_CONFIG
-#endif
     RDV86_RENDERING_CONFIG
     RDV86_COMPATIBILITY_CONFIG
     {.name = "", .description = "", .type = CONFIG_END}};

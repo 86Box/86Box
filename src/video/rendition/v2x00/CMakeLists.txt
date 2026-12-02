@@ -55,7 +55,7 @@ set(RDV2X_SOURCES
     src/memory_controller/fabric.c
     src/dma/engine.c
     src/pci/config.c
-    src/video_input/vpx3225d.c
+    ../../vid_vpx3225d.c
     src/debug/trace.c
 )
 add_library(rdv2x STATIC ${RDV2X_SOURCES})
@@ -71,6 +71,7 @@ if(RDV2X_THREADED_PIXELS)
 endif()
 target_include_directories(rdv2x PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../../include
     ${CMAKE_CURRENT_SOURCE_DIR}/dynarec/include
     ${CMAKE_CURRENT_SOURCE_DIR}/dynarec/src
 )

@@ -42,6 +42,8 @@
 #include <86box/plat_fallthrough.h>
 #include <86box/plat_unused.h>
 #include <86box/bswap.h>
+#include <86box/vid_video_input.h>
+#include <86box/vid_vpx3225d.h>
 
 #define BIOS_GD5401_PATH                "roms/video/cirruslogic/avga1.rom"
 #define BIOS_GD5401_ONBOARD_PATH        "roms/machines/drsm35286/qpaw01-6658237d5e3c2611427518.bin"
@@ -313,6 +315,26 @@ typedef struct gd54xx_t {
 
     void *i2c;
     void *ddc;
+
+    uint8_t                 cr25_rev;
+    vpx3225d_t              vpx;
+    int                     vpx_present;
+    video_input_consumer_t *vin_consumer;
+    bool                    vin_active;
+    bool                    vin_odd;
+    bool                    vin_pal;
+    uint8_t                *vpx_field_pixels;
+    pc_timer_t              vport_timer;
+    bool                    vport_timer_registered;
+    bool                    vport_vref;
+    bool                    vport_field_id;
+    bool                    vport_irq_status;
+    uint8_t                 vport_cur_buf;
+    uint8_t                 vport_cb_idx;
+    uint8_t                 vport_field_phase;
+    uint8_t                 vport_line_count;
+    uint8_t                 cr62_status;
+    uint8_t                 cr62_overrun;
 } gd54xx_t;
 
 static video_timings_t timing_gd54xx_isa = { .type = VIDEO_ISA,
@@ -578,7 +600,22 @@ gd54xx_update_irqs(gd54xx_t *gd54xx)
     if (!gd54xx->pci)
         return;
 
-    if ((gd54xx->vblank_irq > 0) && gd54xx_vga_vsync_enabled(gd54xx))
+    /* With a VPX fitted, CR3F bit 5 routes the interrupt to V-Port VREF instead
+       of VGA vsync. Other boards keep the plain vsync interrupt whatever CR3F holds. */
+    const bool vref_irq  = gd54xx->vpx_present && (gd54xx->svga.crtc[0x3f] & 0x20);
+    const bool vga_vsync = !vref_irq &&
+                           (gd54xx->vblank_irq > 0) && gd54xx_vga_vsync_enabled(gd54xx);
+    const bool vport_vref = gd54xx->vpx_present &&
+                            (gd54xx->svga.crtc[0x3f] & 0x20) &&
+                            (gd54xx->svga.crtc[0x3f] & 0x02) &&
+                            gd54xx->vport_irq_status &&
+                            gd54xx_interrupt_enabled(gd54xx);
+    const bool cr62_vref = gd54xx->vpx_present &&
+                           (gd54xx->svga.crtc[0x27] == CIRRUS_ID_CLGD5480) &&
+                           (gd54xx->cr62_status & 0x01) &&
+                           gd54xx_interrupt_enabled(gd54xx);
+
+    if (vga_vsync || vport_vref || cr62_vref)
         pci_set_irq(gd54xx->pci_slot, PCI_INTA, &gd54xx->irq_state);
     else
         pci_clear_irq(gd54xx->pci_slot, PCI_INTA, &gd54xx->irq_state);
@@ -686,6 +723,337 @@ gd54xx_update_overlay(gd54xx_t *gd54xx)
         (gd54xx->overlay.colorkeycomparemask << 8);
     else
         gd54xx->overlay.occlusion = 0;
+
+    if (gd54xx->vpx_present) {
+        const uint32_t w1s1 = ((uint32_t) (svga->crtc[0x3c] & 0x0fu) << 16) |
+                              ((uint32_t) svga->crtc[0x3b] << 8) | svga->crtc[0x3a];
+        const uint32_t cb1  = ((uint32_t) (svga->crtc[0x58] & 0x0fu) << 16) |
+                              ((uint32_t) svga->crtc[0x5a] << 8) | svga->crtc[0x59];
+        const uint32_t w1s2 = ((uint32_t) (svga->crtc[0x63] & 0xf0u) << 12) |
+                              ((uint32_t) svga->crtc[0x61] << 8) | svga->crtc[0x60];
+        const uint8_t  db   = (svga->crtc[0x5e] >> 4) & 3u;
+        const bool     ind  = (svga->crtc[0x27] == CIRRUS_ID_CLGD5480) && ((svga->crtc[0x66] & 0x40u) != 0u);
+
+        if (ind) {
+            if (db == 0u)
+                svga->overlay.addr = w1s1;
+            else if (db == 1u)
+                svga->overlay.addr = w1s2;
+            else if (db == 2u)
+                svga->overlay.addr = (gd54xx->vport_cb_idx == 1u) ? w1s2 : w1s1;
+        } else {
+            if (db == 0u)
+                svga->overlay.addr = w1s1;
+            else if (db == 1u)
+                svga->overlay.addr = cb1;
+            else if (db == 2u)
+                svga->overlay.addr = gd54xx->vport_cur_buf ? cb1 : w1s1;
+        }
+    }
+}
+
+static double
+gd54xx_vport_half_period(const gd54xx_t *gd54xx)
+{
+    const bool pal = gd54xx->vpx_present ? vpx3225d_50hz(&gd54xx->vpx) : gd54xx->vin_pal;
+    return (pal ? 20000.0 : (1000000.0 * 1001.0 / 60000.0)) * 0.5;
+}
+
+static uint16_t
+gd54xx_uyvy_to_rgb565(uint8_t u_in, uint8_t y_in, uint8_t v_in)
+{
+    const int y = (298 * ((int) y_in - 16)) >> 8;
+    const int u = (int) u_in - 128;
+    const int v = (int) v_in - 128;
+    int       r = y + ((409 * v + 128) >> 8);
+    int       g = y - ((100 * u + 208 * v - 128) >> 8);
+    int       b = y + ((516 * u + 128) >> 8);
+    if (r < 0) r = 0; else if (r > 255) r = 255;
+    if (g < 0) g = 0; else if (g > 255) g = 255;
+    if (b < 0) b = 0; else if (b > 255) b = 255;
+    return (uint16_t) (((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3));
+}
+
+static void
+gd54xx_vport_capture_field(gd54xx_t *gd54xx)
+{
+    svga_t             *svga    = &gd54xx->svga;
+    const bool          is_5480 = (svga->crtc[0x27] == CIRRUS_ID_CLGD5480);
+    const bool          odd     = gd54xx->vin_odd;
+    const uint8_t       pins    = svga->crtc[0x50] & 3u;
+    const bool          pins_ok = is_5480 ? (pins >= 1u) : (pins == 2u || pins == 3u);
+    const bool          cap_en  = pins_ok && ((svga->crtc[0x51] & 0x08u) != 0u);
+    const bool          vpx_out = vpx3225d_output(&gd54xx->vpx);
+    video_input_frame_t frame   = { 0 };
+    bool                signal  = false;
+
+    if (gd54xx->vin_consumer && gd54xx->vin_active) {
+        if (cap_en && vpx_out && !vpx3225d_scanning(&gd54xx->vpx))
+            (void) video_input_consumer_acquire_frame(gd54xx->vin_consumer, odd, &frame);
+        signal = frame.data != NULL || video_input_consumer_has_signal(gd54xx->vin_consumer);
+    }
+
+    vpx3225d_field(&gd54xx->vpx, signal, gd54xx->vin_pal, odd);
+    gd54xx->vport_field_id = odd ^ ((svga->crtc[0x58] & 0x40u) != 0u);
+
+    if (!cap_en || !vpx_out || vpx3225d_scanning(&gd54xx->vpx) ||
+        !gd54xx->vpx.signal || !frame.data || !gd54xx->vpx_field_pixels) {
+        gd54xx->vport_line_count = 0;
+        return;
+    }
+
+    const uint8_t fmode = ((svga->crtc[0x50] >> 6) & 2u) | ((svga->crtc[0x50] >> 2) & 1u);
+    bool          take_field = true;
+    if (fmode == 1u)
+        take_field = (gd54xx->vport_field_phase & 1u) == 0u;
+    else if (fmode == 2u)
+        take_field = gd54xx->vport_field_id;
+    else if (fmode == 3u)
+        take_field = gd54xx->vport_field_id && ((gd54xx->vport_field_phase & 2u) == 0u);
+    gd54xx->vport_field_phase = (gd54xx->vport_field_phase + 1u) & 3u;
+    if (!take_field)
+        return;
+
+    vpx3225d_field_line_t lines[VPX3225D_MAX_FIELD_LINES];
+    const unsigned        count = vpx3225d_build_field(&gd54xx->vpx, odd, frame.data,
+                                                       frame.width, frame.height, frame.stride,
+                                                       gd54xx->vin_pal, gd54xx->vpx_field_pixels,
+                                                       lines, VPX3225D_MAX_FIELD_LINES);
+
+    const bool     ind      = is_5480 && ((svga->crtc[0x66] & 0x40u) != 0u);
+    const unsigned hdelay   = is_5480 ? (unsigned) (svga->crtc[0x54] | ((svga->crtc[0x5f] & 3u) << 8))
+                                      : (unsigned) (svga->crtc[0x54] & 0x1fu);
+    const unsigned vdelay   = (svga->crtc[0x5c] & 0x20u)
+                                  ? 0u
+                                  : (is_5480 ? (unsigned) (svga->crtc[0x56] | ((svga->crtc[0x58] & 0x80u) << 1))
+                                             : (unsigned) (svga->crtc[0x56] & 0x1fu));
+    const unsigned max_h    = is_5480 ? (unsigned) (svga->crtc[0x57] | ((svga->crtc[0x58] & 0x20u) << 3) | ((svga->crtc[0x58] & 0x10u) << 5))
+                                      : (unsigned) (svga->crtc[0x57] | ((svga->crtc[0x58] & 0x20u) << 3));
+    const unsigned hwidth_b = ind ? ((unsigned) (svga->crtc[0x55] | ((svga->crtc[0x5f] & 4u) << 6)) * 4u) : 0u;
+    const uint8_t  fmt      = svga->crtc[0x51] & 7u;
+    const bool     var_shr  = is_5480 && ((svga->crtc[0x51] & 0x10u) != 0u);
+
+    uint32_t base  = 0;
+    uint32_t pitch = 0;
+    bool     vflip = false;
+    uint8_t  h_shr = 0;
+    uint8_t  v_shr = 0;
+
+    if (ind) {
+        if (gd54xx->vport_cb_idx == 2u && (svga->crtc[0x6f] & 0x01u)) {
+            base  = ((uint32_t) (svga->crtc[0x6a] & 0x0fu) << 18) |
+                    ((uint32_t) svga->crtc[0x69] << 10) | ((uint32_t) svga->crtc[0x68] << 2);
+            pitch = (((uint32_t) (svga->crtc[0x6a] & 0x10u) << 4) | svga->crtc[0x6b]) * 4u;
+            vflip = (svga->crtc[0x6a] & 0x80u) != 0u;
+            h_shr = svga->crtc[0x6c];
+            v_shr = svga->crtc[0x6d];
+        } else if (gd54xx->vport_cb_idx == 1u && (svga->crtc[0x6f] & 0x02u)) {
+            base  = ((uint32_t) (svga->crtc[0x66] & 0x0fu) << 18) |
+                    ((uint32_t) svga->crtc[0x65] << 10) | ((uint32_t) svga->crtc[0x64] << 2);
+            pitch = (((uint32_t) (svga->crtc[0x66] & 0x10u) << 4) | svga->crtc[0x67]) * 4u;
+            vflip = (svga->crtc[0x66] & 0x80u) != 0u;
+            h_shr = svga->crtc[0x52];
+            v_shr = svga->crtc[0x53];
+        } else {
+            gd54xx->vport_cb_idx = 0u;
+            base  = ((uint32_t) (svga->crtc[0x58] & 0x0fu) << 18) |
+                    ((uint32_t) svga->crtc[0x5a] << 10) | ((uint32_t) (svga->crtc[0x59] & 0xfeu) << 2);
+            pitch = (((uint32_t) (svga->crtc[0x66] & 0x10u) << 4) | svga->crtc[0x67]) * 4u;
+            vflip = (svga->crtc[0x66] & 0x80u) != 0u;
+            h_shr = svga->crtc[0x52];
+            v_shr = svga->crtc[0x53];
+        }
+    } else {
+        const uint8_t db = (svga->crtc[0x5e] >> 4) & 3u;
+        bool          use_buf1;
+        if (db == 0u)
+            use_buf1 = false;
+        else if (db == 1u)
+            use_buf1 = true;
+        else
+            use_buf1 = (gd54xx->vport_cur_buf != 0u);
+
+        if (use_buf1) {
+            base = ((uint32_t) (svga->crtc[0x3c] & 0x0fu) << 18) |
+                   ((uint32_t) svga->crtc[0x3b] << 10) | ((uint32_t) (svga->crtc[0x3a] & 0xfeu) << 2);
+        } else {
+            base = ((uint32_t) (svga->crtc[0x58] & 0x0fu) << 18) |
+                   ((uint32_t) svga->crtc[0x5a] << 10) | ((uint32_t) (svga->crtc[0x59] & 0xfeu) << 2);
+        }
+        if (!is_5480 && (svga->crtc[0x5c] & 0x80u))
+            pitch = 1024u;
+        else
+            pitch = (((uint32_t) (svga->crtc[0x3c] & 0x20u) << 3) | svga->crtc[0x3d]) * 8u;
+        h_shr = var_shr ? svga->crtc[0x52] : (svga->crtc[0x52] & 7u);
+        v_shr = var_shr ? svga->crtc[0x53] : (svga->crtc[0x53] & 7u);
+    }
+
+    const bool interlaced = ((svga->crtc[0x50] & 0x40u) != 0u) && ((svga->crtc[0x50] & 0x84u) == 0u);
+    const uint32_t row_step = interlaced ? (pitch * 2u) : pitch;
+    uint32_t       row_addr = base;
+    if (interlaced && gd54xx->vport_field_id)
+        row_addr = vflip ? (base - pitch) : (base + pitch);
+
+    unsigned active_idx = 0;
+    unsigned captured   = 0;
+    unsigned v_acc      = 0;
+
+    for (unsigned y = 0; y < count; ++y) {
+        if (!lines[y].data || lines[y].bytes < 4u)
+            continue;
+        if (active_idx++ < vdelay)
+            continue;
+
+        bool keep_line = true;
+        if (var_shr && v_shr != 0u) {
+            v_acc += v_shr;
+            if (v_acc < 256u)
+                keep_line = false;
+            else
+                v_acc -= 256u;
+        } else if (!var_shr && (v_shr & 7u) != 0u) {
+            const unsigned step = 1u << (v_shr & 7u);
+            if (((active_idx - 1u - vdelay) & (step - 1u)) != 0u)
+                keep_line = false;
+        }
+        if (!keep_line)
+            continue;
+        if (max_h != 0u && captured >= max_h)
+            break;
+
+        const unsigned total_px = lines[y].bytes / 2u;
+        if (hdelay < total_px) {
+            const uint8_t *src      = lines[y].data + (hdelay & ~1u) * 2u;
+            const unsigned rem_px   = total_px - (hdelay & ~1u);
+            const unsigned pairs    = rem_px / 2u;
+            unsigned       h_acc    = 0;
+            uint32_t       dst_off  = 0;
+
+            for (unsigned p = 0; p < pairs; ++p) {
+                bool keep_pair = true;
+                if (var_shr && h_shr != 0u) {
+                    h_acc += h_shr;
+                    if (h_acc < 256u)
+                        keep_pair = false;
+                    else
+                        h_acc -= 256u;
+                } else if (!var_shr && (h_shr & 7u) != 0u) {
+                    const unsigned step = 1u << (h_shr & 7u);
+                    if ((p & (step - 1u)) != 0u)
+                        keep_pair = false;
+                }
+                if (!keep_pair)
+                    continue;
+
+                const uint8_t u  = src[p * 4u + 0u];
+                const uint8_t y0 = src[p * 4u + 1u];
+                const uint8_t v  = src[p * 4u + 2u];
+                const uint8_t y1 = src[p * 4u + 3u];
+
+                uint8_t  out[4];
+                unsigned out_len = 4u;
+                if (fmt == 7u) {
+                    out[0]  = y0;
+                    out[1]  = y1;
+                    out_len = 2u;
+                } else if (fmt == 1u) {
+                    const uint16_t p0 = gd54xx_uyvy_to_rgb565(u, y0, v);
+                    const uint16_t p1 = gd54xx_uyvy_to_rgb565(u, y1, v);
+                    out[0]            = (uint8_t) (p0 & 0xffu);
+                    out[1]            = (uint8_t) (p0 >> 8);
+                    out[2]            = (uint8_t) (p1 & 0xffu);
+                    out[3]            = (uint8_t) (p1 >> 8);
+                } else {
+                    out[0] = u;
+                    out[1] = y0;
+                    out[2] = v;
+                    out[3] = y1;
+                }
+
+                for (unsigned b = 0; b < out_len; ++b) {
+                    if (hwidth_b != 0u && dst_off >= hwidth_b)
+                        break;
+                    const uint32_t addr = row_addr + dst_off;
+                    if (addr < gd54xx->vram_size) {
+                        svga->vram[addr]              = out[b];
+                        svga->changedvram[addr >> 12] = changeframecount;
+                    }
+                    ++dst_off;
+                }
+                if (hwidth_b != 0u && dst_off >= hwidth_b)
+                    break;
+            }
+        }
+
+        ++captured;
+        row_addr = vflip ? (row_addr - row_step) : (row_addr + row_step);
+    }
+
+    gd54xx->vport_line_count = (captured > 255u) ? 255u : (uint8_t) captured;
+
+    if (svga->crtc[0x3f] & 0x02u)
+        gd54xx->vport_irq_status = true;
+    if (is_5480) {
+        gd54xx->cr62_status |= 0x01u;
+        if (!(svga->crtc[0x7f] & 0x02u)) {
+            if (gd54xx->cr62_status & 0x02u)
+                gd54xx->cr62_overrun = (uint8_t) ((gd54xx->cr62_overrun + 1u) & 7u);
+            else
+                gd54xx->cr62_status |= 0x02u;
+        }
+    }
+
+    if (ind) {
+        uint8_t next = (uint8_t) ((gd54xx->vport_cb_idx + 1u) % 3u);
+        for (int tries = 0; tries < 3; ++tries) {
+            if (next == 0u || (next == 1u && (svga->crtc[0x6f] & 0x02u)) ||
+                (next == 2u && (svga->crtc[0x6f] & 0x01u)))
+                break;
+            next = (uint8_t) ((next + 1u) % 3u);
+        }
+        gd54xx->vport_cb_idx = next;
+    } else if (((svga->crtc[0x5e] >> 4) & 3u) == 2u) {
+        gd54xx->vport_cur_buf ^= 1u;
+    }
+
+    gd54xx_update_overlay(gd54xx);
+    svga->fullchange = changeframecount;
+    gd54xx_update_irqs(gd54xx);
+}
+
+static void
+gd54xx_vport_poll(void *priv)
+{
+    gd54xx_t *gd54xx = (gd54xx_t *) priv;
+    if (!gd54xx->vpx_present)
+        return;
+
+    gd54xx->vport_vref = !gd54xx->vport_vref;
+    if (gd54xx->vport_vref) {
+        gd54xx_vport_capture_field(gd54xx);
+        gd54xx->vin_odd = !gd54xx->vin_odd;
+    }
+
+    timer_on_auto(&gd54xx->vport_timer, gd54xx_vport_half_period(gd54xx));
+}
+
+static void
+gd54xx_vin_notify(void *priv, bool active, bool pal)
+{
+    gd54xx_t *gd54xx  = (gd54xx_t *) priv;
+    gd54xx->vin_active = active;
+    gd54xx->vin_odd    = false;
+    gd54xx->vin_pal    = pal;
+    gd54xx->vpx.signal = false;
+    gd54xx->vpx.pal    = pal;
+
+    if (active && gd54xx->vpx_present && !gd54xx->vpx_field_pixels) {
+        gd54xx->vpx_field_pixels = malloc(VPX3225D_MAX_WIDTH * VIDEO_INPUT_PAL_HEIGHT);
+        if (!gd54xx->vpx_field_pixels)
+            fatal("GD54xx: could not allocate VPX field buffer\n");
+    }
+    if (gd54xx->vpx_present && gd54xx->vport_timer_registered)
+        timer_on_auto(&gd54xx->vport_timer, gd54xx_vport_half_period(gd54xx));
 }
 
 /* Returns 1 if the card supports the 8-bpp/16-bpp transparency color or mask. */
@@ -819,8 +1187,12 @@ gd54xx_out(uint16_t addr, uint8_t val, void *priv)
                             gd54xx->unlocked = 1;
                         break;
                     case 0x08:
-                        if (gd54xx->i2c)
-                            i2c_gpio_set(gd54xx->i2c, !!(val & 0x01), !!(val & 0x02));
+                        /* On the VPX board, SR08 bit 6 hands the pins to the I2C
+                           bus; without it the plain DDC path is unchanged. */
+                        if (gd54xx->i2c) {
+                            if (!gd54xx->vpx_present || (svga->crtc[0x27] != CIRRUS_ID_CLGD5446) || (val & 0x40))
+                                i2c_gpio_set(gd54xx->i2c, !!(val & 0x01), !!(val & 0x02));
+                        }
                         break;
                     case 0x0b:
                     case 0x0c:
@@ -1239,6 +1611,11 @@ gd54xx_out(uint16_t addr, uint8_t val, void *priv)
                         gd543x_mmio_write(0xb8037, val, gd54xx);
                         break;
 
+                    case 0x17:
+                        svga->gdcreg[0x17] = val;
+                        gd54xx_update_irqs(gd54xx);
+                        break;
+
                     default:
                         break;
                 }
@@ -1256,6 +1633,26 @@ gd54xx_out(uint16_t addr, uint8_t val, void *priv)
                 return;
             if ((svga->crtcreg == 0x25) || (svga->crtcreg == 0x27))
                 return;
+            if ((svga->crtcreg == 0x6e) && (svga->crtc[0x27] == CIRRUS_ID_CLGD5480))
+                return;
+            if ((svga->crtcreg == 0x3f) && gd54xx->vpx_present) {
+                svga->crtc[0x3f] = (svga->crtc[0x3f] & 0xc4u) | (val & 0x3bu);
+                if (!(val & 0x02u))
+                    gd54xx->vport_irq_status = false;
+                gd54xx_update_irqs(gd54xx);
+                return;
+            }
+            if ((svga->crtcreg == 0x62) && (svga->crtc[0x27] == CIRRUS_ID_CLGD5480) && gd54xx->vpx_present) {
+                gd54xx->cr62_status &= (uint8_t) ~(val & 0x1fu);
+                if (val & 0x02u)
+                    gd54xx->cr62_overrun = 0;
+                gd54xx_update_irqs(gd54xx);
+                return;
+            }
+            if ((svga->crtcreg == 0x6f) && (svga->crtc[0x27] == CIRRUS_ID_CLGD5480) && gd54xx->vpx_present) {
+                svga->crtc[0x6f] = (svga->crtc[0x6f] & 0x0cu) | (val & 0xf3u);
+                return;
+            }
             if ((svga->crtcreg < 7) && (svga->crtc[0x11] & 0x80))
                 return;
             if ((svga->crtcreg == 7) && (svga->crtc[0x11] & 0x80))
@@ -1360,6 +1757,18 @@ gd54xx_out(uint16_t addr, uint8_t val, void *priv)
                         gd54xx_update_overlay(gd54xx);
                         break;
 
+                    case 0x58:
+                    case 0x59:
+                    case 0x5a:
+                    case 0x5d:
+                    case 0x5e:
+                    case 0x60:
+                    case 0x61:
+                    case 0x63:
+                    case 0x66:
+                        gd54xx_update_overlay(gd54xx);
+                        break;
+
                     default:
                         break;
                 }
@@ -1435,11 +1844,13 @@ gd54xx_in(uint16_t addr, void *priv)
                         break;
                     case 0x08:
                         if (gd54xx->i2c) {
-                            ret &= 0x7b;
-                            if (i2c_gpio_get_scl(gd54xx->i2c))
-                                ret |= 0x04;
-                            if (i2c_gpio_get_sda(gd54xx->i2c))
-                                ret |= 0x80;
+                            if (!gd54xx->vpx_present || (svga->crtc[0x27] != CIRRUS_ID_CLGD5446) || (ret & 0x40)) {
+                                ret &= 0x7b;
+                                if (i2c_gpio_get_scl(gd54xx->i2c))
+                                    ret |= 0x04;
+                                if (i2c_gpio_get_sda(gd54xx->i2c))
+                                    ret |= 0x80;
+                            }
                         }
                         break;
                     case 0x0a:
@@ -1726,11 +2137,21 @@ gd54xx_in(uint16_t addr, void *priv)
                             ret = gd543x_mmio_read(0xb8021, gd54xx);
                             break;
 
-                        case 0x3f:
-                            if (svga->crtc[0x27] == CIRRUS_ID_CLGD5446)
-                                gd54xx->vportsync = !gd54xx->vportsync;
+                        case 0x17:
+                            ret = (svga->gdcreg[0x17] & 0xecu) |
+                                  (gd54xx->vport_irq_status ? 0x10u : 0x00u) |
+                                  ((uint8_t) (svga->vc >> 8) & 0x03u);
+                            break;
 
-                            ret = gd54xx->vportsync ? 0x80 : 0x00;
+                        case 0x3f:
+                            if (gd54xx->vpx_present)
+                                ret = gd54xx->vport_vref ? 0x80 : 0x00;
+                            else {
+                                if (svga->crtc[0x27] == CIRRUS_ID_CLGD5446)
+                                    gd54xx->vportsync = !gd54xx->vportsync;
+
+                                ret = gd54xx->vportsync ? 0x80 : 0x00;
+                            }
                             break;
 
                         default:
@@ -1771,6 +2192,31 @@ gd54xx_in(uint16_t addr, void *priv)
                     case 0x25: /* Part ID */
                         if (svga->crtc[0x27] == CIRRUS_ID_CLGD5434)
                             ret = 0xb0;
+                        else if (svga->crtc[0x27] == CIRRUS_ID_CLGD5446)
+                            ret = gd54xx->cr25_rev;
+                        break;
+                    case 0x3f:
+                        if (gd54xx->vpx_present) {
+                            ret = (svga->crtc[0x3f] & 0x3bu) |
+                                  (gd54xx->vport_vref ? 0x80u : 0u) |
+                                  (gd54xx->vport_field_id ? 0x40u : 0u) |
+                                  (gd54xx->vport_cur_buf ? 0x04u : 0u);
+                        }
+                        break;
+                    case 0x62:
+                        if (gd54xx->vpx_present && (svga->crtc[0x27] == CIRRUS_ID_CLGD5480))
+                            ret = (uint8_t) (((gd54xx->cr62_overrun & 7u) << 5) | (gd54xx->cr62_status & 0x1fu));
+                        break;
+                    case 0x6e:
+                        if (gd54xx->vpx_present && (svga->crtc[0x27] == CIRRUS_ID_CLGD5480))
+                            ret = gd54xx->vport_line_count;
+                        break;
+                    case 0x6f:
+                        if (gd54xx->vpx_present && (svga->crtc[0x27] == CIRRUS_ID_CLGD5480)) {
+                            const bool active = ((svga->crtc[0x50] & 3u) != 0u) && ((svga->crtc[0x51] & 0x08u) != 0u);
+                            const uint8_t st  = active ? (uint8_t) ((gd54xx->vport_cb_idx + 1u) & 3u) : 0u;
+                            ret = (svga->crtc[0x6f] & 0xf3u) | (uint8_t) (st << 2);
+                        }
                         break;
                     case 0x26: /*Attribute controller index readback (R)*/
                         ret = svga->attraddr & 0x3f;
@@ -4878,13 +5324,16 @@ cl_pci_read(UNUSED(int func), int addr, UNUSED(int len), void *priv)
                 break;
 
             case 0x2c:
-                ret = (svga->crtc[0x27] == CIRRUS_ID_CLGD5480) ? gd54xx->bios_rom.rom[0x7ffc] : 0x00;
+                ret = (svga->crtc[0x27] == CIRRUS_ID_CLGD5480 && gd54xx->bios_rom.rom) ? gd54xx->bios_rom.rom[0x7ffc] : 0x00;
                 break;
             case 0x2d:
-                ret = (svga->crtc[0x27] == CIRRUS_ID_CLGD5480) ? gd54xx->bios_rom.rom[0x7ffd] : 0x00;
+                ret = (svga->crtc[0x27] == CIRRUS_ID_CLGD5480 && gd54xx->bios_rom.rom) ? gd54xx->bios_rom.rom[0x7ffd] : 0x00;
                 break;
             case 0x2e:
-                ret = (svga->crtc[0x27] == CIRRUS_ID_CLGD5480) ? gd54xx->bios_rom.rom[0x7ffe] : 0x00;
+                ret = (svga->crtc[0x27] == CIRRUS_ID_CLGD5480 && gd54xx->bios_rom.rom) ? gd54xx->bios_rom.rom[0x7ffe] : 0x00;
+                break;
+            case 0x2f:
+                ret = (svga->crtc[0x27] == CIRRUS_ID_CLGD5480 && gd54xx->bios_rom.rom) ? gd54xx->bios_rom.rom[0x7fff] : 0x00;
                 break;
 
             case 0x30:
@@ -5034,6 +5483,19 @@ gd54xx_reset(void *priv)
     memset(svga->gdcreg, 0x00, sizeof(svga->gdcreg));
     svga->crtc[0]     = 63;
     svga->crtc[6]     = 255;
+
+    if (gd54xx->vpx_present) {
+        vpx3225d_reset(&gd54xx->vpx);
+        gd54xx->vport_vref        = false;
+        gd54xx->vport_field_id    = false;
+        gd54xx->vport_irq_status  = false;
+        gd54xx->vport_cur_buf     = 0;
+        gd54xx->vport_cb_idx      = 0;
+        gd54xx->vport_field_phase = 0;
+        gd54xx->vport_line_count  = 0;
+        gd54xx->cr62_status       = 0;
+        gd54xx->cr62_overrun      = 0;
+    }
     svga->dispontime  = 1000ULL << 32;
     svga->dispofftime = 1000ULL << 32;
     svga->bpp         = 8;
@@ -5462,6 +5924,22 @@ gd54xx_init(const device_t *info)
         gd54xx->ddc = ddc_init(i2c_gpio_get_bus(gd54xx->i2c));
     }
 
+    if (svga->crtc[0x27] == CIRRUS_ID_CLGD5446)
+        gd54xx->cr25_rev = (uint8_t) device_get_config_int("revision");
+
+    if ((svga->crtc[0x27] == CIRRUS_ID_CLGD5446 || svga->crtc[0x27] == CIRRUS_ID_CLGD5480) &&
+        device_get_config_int("vpx_capture") != 0 && gd54xx->i2c) {
+        gd54xx->vpx_present = 1;
+        vpx3225d_reset(&gd54xx->vpx);
+        i2c_gpio_set(gd54xx->i2c, 1, 1);
+        vpx3225d_i2c_attach(i2c_gpio_get_bus(gd54xx->i2c), VPX3225D_DEFAULT_ADDRESS, &gd54xx->vpx);
+        gd54xx->vpx_field_pixels = malloc(VPX3225D_MAX_WIDTH * VIDEO_INPUT_PAL_HEIGHT);
+        gd54xx->vin_consumer     = video_input_consumer_attach(gd54xx_vin_notify, gd54xx);
+        timer_add(&gd54xx->vport_timer, gd54xx_vport_poll, gd54xx, 0);
+        gd54xx->vport_timer_registered = true;
+        timer_on_auto(&gd54xx->vport_timer, gd54xx_vport_half_period(gd54xx));
+    }
+
     if (svga->crtc[0x27] >= CIRRUS_ID_CLGD5446)
         gd54xx->crtcreg_mask = 0x7f;
     else
@@ -5574,6 +6052,16 @@ void
 gd54xx_close(void *priv)
 {
     gd54xx_t *gd54xx = (gd54xx_t *) priv;
+
+    if (gd54xx->vport_timer_registered)
+        timer_disable(&gd54xx->vport_timer);
+    if (gd54xx->vin_consumer) {
+        video_input_consumer_detach(gd54xx->vin_consumer);
+        gd54xx->vin_consumer = NULL;
+    }
+    if (gd54xx->vpx_present && gd54xx->i2c)
+        vpx3225d_i2c_detach(i2c_gpio_get_bus(gd54xx->i2c), VPX3225D_DEFAULT_ADDRESS, &gd54xx->vpx);
+    free(gd54xx->vpx_field_pixels);
 
     svga_close(&gd54xx->svga);
 
@@ -6116,6 +6604,32 @@ static const device_config_t gd5446_pci_config[] = {
         },
         .bios           = { { 0 } }
     },
+    {
+        .name           = "revision",
+        .description    = "Chip revision",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = 0x23,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description = "Revision B (CR25 = 0x23)", .value = 0x23 },
+            { .description = "Revision A (CR25 = 0x22)", .value = 0x22 },
+            { .description = ""                                        }
+        },
+        .bios           = { { 0 } }
+    },
+    {
+        .name           = "vpx_capture",
+        .description    = "Enable VPX 3225D video capture",
+        .type           = CONFIG_BINARY,
+        .default_string = NULL,
+        .default_int    = 0,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = { { 0 } }
+    },
     { .name = "", .description = "", .type = CONFIG_END }
 };
 
@@ -6133,6 +6647,17 @@ static const device_config_t gd5480_config[] = {
             { .description = "4 MB", .value = 4 },
             { .description = ""                 }
         },
+        .bios           = { { 0 } }
+    },
+    {
+        .name           = "vpx_capture",
+        .description    = "Enable VPX 3225D video capture",
+        .type           = CONFIG_BINARY,
+        .default_string = NULL,
+        .default_int    = 0,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
         .bios           = { { 0 } }
     },
     { .name = "", .description = "", .type = CONFIG_END }

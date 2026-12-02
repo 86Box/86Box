@@ -78,6 +78,7 @@
 #include <86box/lpt.h>
 #include <86box/serial.h>
 #include <86box/keyboard.h>
+#include <86box/vid_video_input.h>
 #include <86box/mouse.h>
 #include <86box/gameport.h>
 #include <86box/fdd.h>
@@ -2209,6 +2210,8 @@ pc_close(UNUSED(thread_t *ptr))
     if (dump_on_exit)
         dumpregs(0);
 #endif
+
+    video_input_shutdown();
 
     video_close();
 

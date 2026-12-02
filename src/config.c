@@ -92,6 +92,7 @@
 #include <86box/midi.h>
 #include <86box/snd_mpu401.h>
 #include <86box/video.h>
+#include <86box/vid_video_input.h>
 #include <86box/path.h>
 #include <86box/plat.h>
 #include <86box/plat_dir.h>
@@ -909,6 +910,8 @@ load_video(void)
 
     monitor_edid_path[0] = 0;
     strncpy(monitor_edid_path, ini_section_get_string(cat, "monitor_edid_path", (char*)""), sizeof(monitor_edid_path) - 1);
+
+    video_input_load_ini(config, machine, gfxcard[0], gfxcard[1]);
 }
 
 /* Load "Input Devices" section. */
@@ -4060,6 +4063,7 @@ save_video(void)
         ini_section_set_int(cat, "video_fullscreen_scale_maximized", video_fullscreen_scale_maximized);
 
     ini_delete_section_if_empty(config, cat);
+    video_input_save_ini(config);
 }
 
 /* Save "Input Devices" section. */
