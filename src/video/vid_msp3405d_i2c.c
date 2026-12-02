@@ -1,0 +1,137 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * 86Box I2C adapter for the MSP 3405D sound processor model.
+ */
+#include <stddef.h>
+#include <stdint.h>
+#include <stdbool.h>
+#include <string.h>
+
+#include <86box/86box.h>
+#include <86box/i2c.h>
+#include <86box/sound.h>
+#include <86box/vid_video_input.h>
+#include <86box/vid_msp3405d.h>
+
+static uint8_t
+msp3405d_i2c_start(void *bus, uint8_t addr, uint8_t read, void *priv)
+{
+    msp3405d_t *msp = (msp3405d_t *) priv;
+
+    (void) bus;
+    (void) addr;
+    /* The tuner's sound carrier follows the VM-wide video input. */
+    msp3405d_set_input(msp, video_input_mode != VIDEO_INPUT_OFF, video_input_is_pal());
+    msp3405d_start(msp, read != 0u);
+    return 1;
+}
+
+static uint8_t
+msp3405d_i2c_read(void *bus, uint8_t addr, void *priv)
+{
+    (void) bus;
+    (void) addr;
+    return msp3405d_read((msp3405d_t *) priv);
+}
+
+static uint8_t
+msp3405d_i2c_write(void *bus, uint8_t addr, uint8_t byte, void *priv)
+{
+    (void) bus;
+    (void) addr;
+    return msp3405d_write((msp3405d_t *) priv, byte) ? 1u : 0u;
+}
+
+static void
+msp3405d_i2c_stop(void *bus, uint8_t addr, void *priv)
+{
+    (void) bus;
+    (void) addr;
+    msp3405d_stop((msp3405d_t *) priv);
+}
+
+void
+msp3405d_i2c_attach(void *i2c_bus, uint8_t addr7, msp3405d_t *msp)
+{
+    if (!i2c_bus || !msp)
+        return;
+    i2c_sethandler(i2c_bus, addr7, 1,
+                   msp3405d_i2c_start, msp3405d_i2c_read,
+                   msp3405d_i2c_write, msp3405d_i2c_stop, msp);
+}
+
+void
+msp3405d_i2c_detach(void *i2c_bus, uint8_t addr7, msp3405d_t *msp)
+{
+    if (!i2c_bus || !msp)
+        return;
+    i2c_removehandler(i2c_bus, addr7, 1,
+                      msp3405d_i2c_start, msp3405d_i2c_read,
+                      msp3405d_i2c_write, msp3405d_i2c_stop, msp);
+}
+
+/* Line-in source: SCART1 output at the rate the sound cards take input at.
+ * The source audio (48 kHz) is pulled in emulated time, run through the
+ * SCART1 path and resampled linearly; missing source audio is silence. */
+#define MSP_AUDIO_MAX_IN 8192u
+
+static void
+msp3405d_audio_mix(int16_t *buffer, int frames, int rate, void *priv)
+{
+    static int16_t in[(MSP_AUDIO_MAX_IN + 1u) * 2u];
+    msp3405d_t    *msp = (msp3405d_t *) priv;
+
+    if (frames <= 0 || rate <= 0)
+        return;
+
+    const uint32_t step   = (uint32_t) (((uint64_t) VIDEO_INPUT_AUDIO_RATE << 16) / (uint32_t) rate);
+    uint64_t       needed = ((uint64_t) msp->audio_pos + (uint64_t) step * (uint32_t) frames) >> 16;
+    if (needed > MSP_AUDIO_MAX_IN)
+        needed = MSP_AUDIO_MAX_IN;
+
+    /* in[0] is the last frame of the previous block. */
+    in[0] = msp->audio_prev[0];
+    in[1] = msp->audio_prev[1];
+    size_t got = video_input_read_audio(&in[2], (size_t) needed);
+    if (got < needed)
+        memset(&in[2u + got * 2u], 0, (size_t) (needed - got) * 2u * sizeof(int16_t));
+    msp3405d_render(msp, &in[2], (unsigned) needed);
+
+    uint32_t pos = msp->audio_pos;
+    for (int f = 0; f < frames; ++f) {
+        pos += step;
+        uint32_t idx = pos >> 16;
+        if (idx > (uint32_t) needed)
+            idx = (uint32_t) needed;
+        const uint32_t frac = idx ? (pos & 0xffffu) : 0u;
+        const int16_t *a    = &in[(idx ? idx - 1u : 0u) * 2u];
+        const int16_t *b    = &in[idx * 2u];
+        for (int c = 0; c < 2; ++c) {
+            const int32_t v = a[c] + (int32_t) (((int64_t) (b[c] - a[c]) * frac) >> 16);
+            int32_t       m = buffer[f * 2 + c] + v;
+            buffer[f * 2 + c] = (int16_t) (m > 32767 ? 32767 : m < -32768 ? -32768 : m);
+        }
+    }
+    msp->audio_pos     = pos - (uint32_t) (needed << 16);
+    msp->audio_prev[0] = in[needed * 2u];
+    msp->audio_prev[1] = in[needed * 2u + 1u];
+}
+
+void
+msp3405d_audio_attach(msp3405d_t *msp)
+{
+    if (!msp || msp->audio_attached)
+        return;
+    msp->audio_pos      = 0;
+    msp->audio_prev[0]  = msp->audio_prev[1] = 0;
+    msp->audio_attached = true;
+    sound_in_add_source(msp3405d_audio_mix, msp);
+}
+
+void
+msp3405d_audio_detach(msp3405d_t *msp)
+{
+    if (!msp || !msp->audio_attached)
+        return;
+    sound_in_remove_source(msp3405d_audio_mix, msp);
+    msp->audio_attached = false;
+}

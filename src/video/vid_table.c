@@ -30,6 +30,7 @@
 #include <86box/plat.h>
 #include <86box/video.h>
 #include <86box/vid_svga.h>
+#include <86box/vid_video_input.h>
 
 #include <86box/vid_cga.h>
 #include <86box/vid_ega.h>
@@ -457,6 +458,8 @@ video_update_framerates(void* priv)
 void
 video_reset_close(void)
 {
+    video_input_shutdown();
+
     for (int i = 1; i < MONITORS_NUM; i++)
         video_monitor_close(i);
 
@@ -621,6 +624,8 @@ video_post_reset(void)
 
     if (da2_standalone_enabled)
         da2_device_add();
+
+    video_input_sync_active();
 }
 
 void

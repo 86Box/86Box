@@ -28,6 +28,7 @@
 #include <86box/io.h>
 #include <86box/timer.h>
 #include <86box/nvr.h>
+#include <86box/vid_video_input.h>
 #include <86box/plat.h>
 #include <86box/thread.h>
 #include <86box/ui.h>
@@ -279,6 +280,9 @@ change(change_t c)
     dopause = !will_run;
 
     lock_release();
+
+    if (was_running != will_run)
+        video_input_set_paused(!will_run);
 
     if (visible)
         ui_notify(UI_NOTIFY_RUN_STATE);
