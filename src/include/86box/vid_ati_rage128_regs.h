@@ -925,6 +925,7 @@
    clock. It resets to 0, the PCICLK pin, until a mode set selects the
    PPLL (RRG: VCLK_ECP_CNTL, p. 3-95 / PDF 113). */
 #define RAGE128_VCLK_SRC_SEL_MASK 0x3
+#define RAGE128_VCLK_SRC_PCICLK   0
 #define RAGE128_VCLK_SRC_PPLL     3
 
 /* ------------------------------------------------------------------ */

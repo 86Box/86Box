@@ -2221,6 +2221,46 @@ vectors_vga_ppll_clock(rage128_t *dev)
 }
 
 /* ------------------------------------------------------------------ */
+/* VCLK_SRC_SEL 0, the reset value, clocks the extended CRTC from the  */
+/* PCICLK pin: the board's bus clock (the harness stubs model a 66 MHz */
+/* host bus, so 66.67 MHz AGP and 33.33 MHz PCI), not the reference   */
+/* oscillator (RRG: VCLK_ECP_CNTL, p. 3-95 / PDF 113). The selected    */
+/* set's post divider then divides the mux output whatever the source */
+/* (RRG: PPLL_DIV_0, p. 3-90 / PDF 108). Write-through mode loads set  */
+/* 0 at once.                                                          */
+/* ------------------------------------------------------------------ */
+static void
+vectors_vclk_pciclk(rage128_t *dev, const char *board, double bus_hz)
+{
+    uint32_t gen_save  = rd(dev, RAGE128_CRTC_GEN_CNTL);
+    uint32_t vclk_save = pll_rd(dev, RAGE128_PLL_VCLK_ECP_CNTL);
+    uint32_t cntl_save = pll_rd(dev, RAGE128_PLL_PPLL_CNTL);
+    uint32_t div_save  = pll_rd(dev, RAGE128_PLL_PPLL_DIV_0);
+    uint32_t idx_save  = dev->clock_cntl_index;
+    double   period    = (cpuclock * (double) (1ULL << 32)) / bus_hz;
+    char     name[96];
+
+    pll_wr(dev, RAGE128_PLL_PPLL_CNTL, 0x0000cc03);
+    pll_wr(dev, RAGE128_PLL_PPLL_DIV_0, 0); /* post divider /1 */
+    wr(dev, RAGE128_CLOCK_CNTL_INDEX, 0);
+    pll_wr(dev, RAGE128_PLL_VCLK_ECP_CNTL, vclk_save & ~RAGE128_VCLK_SRC_SEL_MASK);
+    wr(dev, RAGE128_CRTC_GEN_CNTL,
+       gen_save | RAGE128_CRTC_EXT_DISP_EN | RAGE128_CRTC_EN);
+    snprintf(name, sizeof(name), "pll: %s extended CRTC on PCICLK runs at the bus clock", board);
+    check_true(name, clock_is(dev->svga.clock, period));
+
+    pll_wr(dev, RAGE128_PLL_PPLL_DIV_0, 1u << RAGE128_PPLL_POST_DIV_SHIFT); /* /2 */
+    snprintf(name, sizeof(name), "pll: %s PCICLK goes through the post divider", board);
+    check_true(name, clock_is(dev->svga.clock, 2.0 * period));
+
+    pll_wr(dev, RAGE128_PLL_PPLL_DIV_0, div_save & ~RAGE128_PPLL_ATOMIC_UPDATE);
+    pll_wr(dev, RAGE128_PLL_PPLL_CNTL, cntl_save);
+    pll_wr(dev, RAGE128_PLL_VCLK_ECP_CNTL, vclk_save);
+    dev->clock_cntl_index = idx_save;
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save);
+}
+
+/* ------------------------------------------------------------------ */
 /* The core's direct-store flag (a word or dword CPU store to the VGA  */
 /* window goes straight to VRAM instead of through the planar byte     */
 /* path) follows the extended-mode switch. The core derives it from    */
@@ -2455,6 +2495,140 @@ vectors_test_clock_pciclk(rage128_t *dev, const char *board, double bus_hz)
     snprintf(name, sizeof(name), "pll: %s MCLK from PCICLK counts the bus clock", board);
     check32(name, tc_run(dev, 5), tc_expect(bus_hz, 5));
 
+    pll_wr(dev, RAGE128_PLL_TEST_CNTL, 1 << 9);
+    wr(dev, RAGE128_TEST_DEBUG_MUX, 0);
+}
+
+/* The remaining test mux codes with a documented rate (RRG:
+   TEST_DEBUG_MUX, p. 3-133 / PDF 151). The feedback divider taps read
+   the reference divider output of a locked PLL; YCLK follows
+   XCLK_CNTL.YCLK_SRC_SEL; GCP, RCP and PIPE3D_CP run at MCLK; ECP is
+   VCLK over 2^ECP_DIV. Codes with no documented rate stay at no clock. */
+static void
+vectors_test_clock_more(rage128_t *dev, double bus_hz)
+{
+    /* M = 4, XPLL N = 2, MPLL N = 4: reference divider output ref/4,
+       XPllClk = ref, MPllClk = 2 ref (same formulas as the device). */
+    double xpll = 2.0 * dev->ref_freq_hz * (double) 2 / (double) 4;
+    double mpll = 2.0 * dev->ref_freq_hz * (double) 4 / (double) 4;
+    double refm = dev->ref_freq_hz / (double) 4;
+    static const int fb_taps[] = { 0x0d, 0x0e, 0x15 };
+    static const int mclk_taps[] = { 0x17, 0x18, 0x19 };
+    static const int dead_taps[] = { 0x09, 0x1a, 0x1b, 0x1c };
+    char name[96];
+
+    pll_wr(dev, RAGE128_PLL_X_MPLL_REF_FB_DIV, 4 | (2 << 8) | (4 << 16));
+
+    for (unsigned i = 0; i < sizeof(fb_taps) / sizeof(fb_taps[0]); i++) {
+        wr(dev, RAGE128_TEST_DEBUG_MUX, fb_taps[i] << 8);
+        snprintf(name, sizeof(name), "pll: tap 0x%02x at Xtalin / X_MPLL_REF_DIV", fb_taps[i]);
+        check32(name, tc_run(dev, 10), tc_expect(refm, 10));
+    }
+
+    /* A divider below its minimum stops (RRG: X_MPLL_REF_FB_DIV,
+       p. 3-98 / PDF 116): M = 1 stops the reference divider tap, XPLL
+       N = 1 stops the XPLL feedback tap but not the MPLL one. */
+    pll_wr(dev, RAGE128_PLL_X_MPLL_REF_FB_DIV, 1 | (2 << 8) | (4 << 16));
+    wr(dev, RAGE128_TEST_DEBUG_MUX, 0x0d << 8);
+    check32("pll: reference divider M = 1 stops tap 0x0d", tc_run(dev, 10), 0);
+    pll_wr(dev, RAGE128_PLL_X_MPLL_REF_FB_DIV, 4 | (1 << 8) | (4 << 16));
+    wr(dev, RAGE128_TEST_DEBUG_MUX, 0x0e << 8);
+    check32("pll: XPLL feedback divider N = 1 stops tap 0x0e", tc_run(dev, 10), 0);
+    wr(dev, RAGE128_TEST_DEBUG_MUX, 0x15 << 8);
+    check32("pll: XPLL N = 1 leaves the MPLL feedback tap", tc_run(dev, 10), tc_expect(refm, 10));
+    pll_wr(dev, RAGE128_PLL_X_MPLL_REF_FB_DIV, 4 | (2 << 8) | (4 << 16));
+
+    /* YCLK_SRC_SEL [7:4]: XPllClk/4, PCICLK, and an HCLK pin (stopped). */
+    wr(dev, RAGE128_TEST_DEBUG_MUX, 0x10 << 8);
+    pll_wr(dev, RAGE128_PLL_XCLK_CNTL, 3 << 4);
+    check32("pll: YCLK tap at XPll/4", tc_run(dev, 10), tc_expect(xpll / 4.0, 10));
+    pll_wr(dev, RAGE128_PLL_XCLK_CNTL, 0);
+    check32("pll: YCLK tap at PCICLK counts the bus clock", tc_run(dev, 5), tc_expect(bus_hz, 5));
+    pll_wr(dev, RAGE128_PLL_XCLK_CNTL, 5 << 4);
+    check32("pll: YCLK on an HCLK pin stops the counter", tc_run(dev, 10), 0);
+    pll_wr(dev, RAGE128_PLL_XCLK_CNTL, 0);
+
+    /* MPllClk/8 with FORCE_GCP, FORCE_PIPE3D_CP and FORCE_RCP set, the
+       documented always-running case (RRG: MCLK_CNTL, p. 3-103 / PDF 121;
+       RRG: MCLK_CNTL, p. 3-104 / PDF 122). */
+    pll_wr(dev, RAGE128_PLL_MCLK_CNTL, 4 | (7u << 16));
+    for (unsigned i = 0; i < sizeof(mclk_taps) / sizeof(mclk_taps[0]); i++) {
+        wr(dev, RAGE128_TEST_DEBUG_MUX, mclk_taps[i] << 8);
+        snprintf(name, sizeof(name), "pll: tap 0x%02x at MCLK", mclk_taps[i]);
+        check32(name, tc_run(dev, 10), tc_expect(mpll / 8.0, 10));
+    }
+    pll_wr(dev, RAGE128_PLL_MCLK_CNTL, 0);
+
+    /* PPLL feedback divider tap equals the reference divider tap. */
+    {
+        uint32_t cntl_save = pll_rd(dev, RAGE128_PLL_PPLL_CNTL);
+        uint32_t ref_save  = pll_rd(dev, RAGE128_PLL_PPLL_REF_DIV);
+
+        uint32_t div_save  = pll_rd(dev, RAGE128_PLL_PPLL_DIV_0);
+        uint32_t idx_save  = dev->clock_cntl_index;
+
+        pll_wr(dev, RAGE128_PLL_PPLL_CNTL, 0x0000cc03);
+        pll_wr(dev, RAGE128_PLL_PPLL_REF_DIV, 2);
+        pll_wr(dev, RAGE128_PLL_PPLL_DIV_0, 100); /* N = 100 */
+        wr(dev, RAGE128_CLOCK_CNTL_INDEX, 0);
+        wr(dev, RAGE128_TEST_DEBUG_MUX, 0x04 << 8);
+        check32("pll: PPLL feedback divider tap at XTALIN / M",
+                tc_run(dev, 10), tc_expect(dev->ref_freq_hz / 2.0, 10));
+        /* the PPLL dividers stop below M = 2 and N = 4 (RRG: PPLL_REF_DIV,
+           p. 3-89 / PDF 107; RRG: PPLL_DIV_0, p. 3-90 / PDF 108) */
+        pll_wr(dev, RAGE128_PLL_PPLL_DIV_0, 3);
+        check32("pll: PPLL feedback divider N = 3 stops tap 0x04", tc_run(dev, 10), 0);
+        pll_wr(dev, RAGE128_PLL_PPLL_DIV_0, 100);
+        pll_wr(dev, RAGE128_PLL_PPLL_REF_DIV, 1);
+        check32("pll: PPLL reference divider M = 1 stops tap 0x04", tc_run(dev, 10), 0);
+        pll_wr(dev, RAGE128_PLL_PPLL_DIV_0, div_save & ~RAGE128_PPLL_ATOMIC_UPDATE);
+        dev->clock_cntl_index = idx_save;
+        pll_wr(dev, RAGE128_PLL_PPLL_REF_DIV, ref_save & ~RAGE128_PPLL_ATOMIC_UPDATE);
+        pll_wr(dev, RAGE128_PLL_PPLL_CNTL, cntl_save);
+    }
+
+    /* ECP: extended CRTC on PCICLK through post divider /1, ECP_DIV 1
+       halves it; ECP_DIV 3 has no documented rate. */
+    {
+        uint32_t gen_save  = rd(dev, RAGE128_CRTC_GEN_CNTL);
+        uint32_t vclk_save = pll_rd(dev, RAGE128_PLL_VCLK_ECP_CNTL);
+        uint32_t cntl_save = pll_rd(dev, RAGE128_PLL_PPLL_CNTL);
+        uint32_t div_save  = pll_rd(dev, RAGE128_PLL_PPLL_DIV_0);
+        uint32_t idx_save  = dev->clock_cntl_index;
+
+        pll_wr(dev, RAGE128_PLL_PPLL_CNTL, 0x0000cc03);
+        pll_wr(dev, RAGE128_PLL_PPLL_DIV_0, 0);
+        wr(dev, RAGE128_CLOCK_CNTL_INDEX, 0);
+        wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save | RAGE128_CRTC_EXT_DISP_EN | RAGE128_CRTC_EN);
+        wr(dev, RAGE128_TEST_DEBUG_MUX, 0x0a << 8);
+        pll_wr(dev, RAGE128_PLL_VCLK_ECP_CNTL, RAGE128_VCLK_SRC_PCICLK | (1u << RAGE128_ECP_DIV_SHIFT));
+        check32("pll: ECP tap at VCLK / 2", tc_run(dev, 5), tc_expect(bus_hz / 2.0, 5));
+        pll_wr(dev, RAGE128_PLL_VCLK_ECP_CNTL, RAGE128_VCLK_SRC_PCICLK | (3u << RAGE128_ECP_DIV_SHIFT));
+        check32("pll: ECP_DIV 3 reads as no clock", tc_run(dev, 10), 0);
+        /* VCLK from the PCLK pin or BYTE_CLK has no documented rate */
+        pll_wr(dev, RAGE128_PLL_VCLK_ECP_CNTL, 1u | (1u << RAGE128_ECP_DIV_SHIFT));
+        check32("pll: ECP on the PCLK pin reads as no clock", tc_run(dev, 10), 0);
+        pll_wr(dev, RAGE128_PLL_VCLK_ECP_CNTL, 2u | (1u << RAGE128_ECP_DIV_SHIFT));
+        check32("pll: ECP on BYTE_CLK reads as no clock", tc_run(dev, 10), 0);
+        /* reserved post divider code 5 (RRG: PPLL_DIV_0, p. 3-90 / PDF 108) */
+        pll_wr(dev, RAGE128_PLL_VCLK_ECP_CNTL, RAGE128_VCLK_SRC_PCICLK | (1u << RAGE128_ECP_DIV_SHIFT));
+        pll_wr(dev, RAGE128_PLL_PPLL_DIV_0, 5u << RAGE128_PPLL_POST_DIV_SHIFT);
+        check32("pll: ECP through reserved post divider 5 reads as no clock", tc_run(dev, 10), 0);
+
+        pll_wr(dev, RAGE128_PLL_PPLL_DIV_0, div_save & ~RAGE128_PPLL_ATOMIC_UPDATE);
+        pll_wr(dev, RAGE128_PLL_PPLL_CNTL, cntl_save);
+        pll_wr(dev, RAGE128_PLL_VCLK_ECP_CNTL, vclk_save);
+        dev->clock_cntl_index = idx_save;
+        wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save);
+    }
+
+    for (unsigned i = 0; i < sizeof(dead_taps) / sizeof(dead_taps[0]); i++) {
+        wr(dev, RAGE128_TEST_DEBUG_MUX, dead_taps[i] << 8);
+        snprintf(name, sizeof(name), "pll: tap 0x%02x has no documented rate, no clock", dead_taps[i]);
+        check32(name, tc_run(dev, 10), 0);
+    }
+
+    pll_wr(dev, RAGE128_PLL_X_MPLL_REF_FB_DIV, 0);
     pll_wr(dev, RAGE128_PLL_TEST_CNTL, 1 << 9);
     wr(dev, RAGE128_TEST_DEBUG_MUX, 0);
 }
@@ -15249,10 +15423,12 @@ run_agp_32mb(void)
     vectors_ppll_atomic(dev);
     vectors_ppll_ref_src(dev);
     vectors_vga_ppll_clock(dev);
+    vectors_vclk_pciclk(dev, "AGP board", (double) cpu_agp_speed);
     vectors_htotal_slip(dev);
     vectors_vga_fast_write(dev);
     vectors_test_clock_mux(dev);
     vectors_test_clock_pciclk(dev, "AGP", (double) cpu_agp_speed);
+    vectors_test_clock_more(dev, (double) cpu_agp_speed);
     vectors_test_clock_elapsed(dev);
     vectors_cursor_lock(dev);
     vectors_4bpp_ext(dev);
@@ -15468,6 +15644,7 @@ run_pci_xpert128(void)
     dev = rage128_init(&ati_xpert128_pci_device);
     vectors_gart_force_pci(dev);
     vectors_test_clock_pciclk(dev, "PCI", (double) cpu_pci_speed);
+    vectors_vclk_pciclk(dev, "PCI board", (double) cpu_pci_speed);
     vectors_bar0_bus_time(dev, "PCI board", 0, 16.0);
     close_dev(dev);
 }
@@ -30262,6 +30439,235 @@ vectors_eng_time_918(rage128_t *dev)
 #undef MC906_DPX
 
 /* ------------------------------------------------------------------ */
+/* A PLL divider below its documented minimum stops operating: PPLL    */
+/* reference divider under 2, PPLL feedback divider under 4            */
+/* (RRG: PPLL_REF_DIV, p. 3-89 / PDF 107;                              */
+/* RRG: PPLL_DIV_0, p. 3-90 / PDF 108), and the shared XPLL and MPLL   */
+/* reference divider or either feedback divider under 2                */
+/* (RRG: X_MPLL_REF_FB_DIV, p. 3-98 / PDF 116). Every test mux tap fed */
+/* by a stopped PLL reads no clock. The consumers keep their modeled   */
+/* answers to a stopped clock: the extended CRTC runs at the reference */
+/* oscillator rate, VGA scanout keeps the core's clock, and a 2D op on */
+/* a stopped engine clock takes no time. In the reset state every      */
+/* divider is 0, so the PLLs are stopped, but every clock the device   */
+/* runs on selects PCICLK and none comes from them.                    */
+/* ------------------------------------------------------------------ */
+static void
+pll_stop_tap(rage128_t *dev, int tap, const char *what, int nreads, double want_hz)
+{
+    char name[128];
+
+    wr(dev, RAGE128_TEST_DEBUG_MUX, (uint32_t) tap << 8);
+    snprintf(name, sizeof(name), "pll stop: tap 0x%02x %s", tap, what);
+    check32(name, tc_run(dev, nreads), (want_hz > 0.0) ? tc_expect(want_hz, nreads) : 0);
+}
+
+/* Starts the 64 x 48 fill of the engine timing rows and returns
+   GUI_STAT right after the start. */
+static uint32_t
+pll_stop_fill(rage128_t *dev)
+{
+    e918_gmc(dev, 0xf0, 0);
+    wr(dev, RAGE128_DST_Y_X, 0);
+    wr(dev, RAGE128_DST_HEIGHT_WIDTH, (48u << 16) | 64u);
+    return e918_stat(dev);
+}
+
+static void
+vectors_pll_div_stop(rage128_t *dev)
+{
+    double   ref       = dev->ref_freq_hz;
+    double   bus_hz    = dev->is_agp ? (double) cpu_agp_speed : (double) cpu_pci_speed;
+    uint32_t gen_save  = rd(dev, RAGE128_CRTC_GEN_CNTL);
+    uint32_t cntl_save = pll_rd(dev, RAGE128_PLL_PPLL_CNTL);
+    uint32_t ref_save  = pll_rd(dev, RAGE128_PLL_PPLL_REF_DIV) & ~RAGE128_PPLL_ATOMIC_UPDATE;
+    uint32_t div_save  = pll_rd(dev, RAGE128_PLL_PPLL_DIV_0) & ~RAGE128_PPLL_ATOMIC_UPDATE;
+    uint32_t vclk_save = pll_rd(dev, RAGE128_PLL_VCLK_ECP_CNTL);
+    uint32_t xm_save   = pll_rd(dev, RAGE128_PLL_X_MPLL_REF_FB_DIV);
+    uint32_t xc_save   = pll_rd(dev, RAGE128_PLL_XCLK_CNTL);
+    uint32_t mc_save   = pll_rd(dev, RAGE128_PLL_MCLK_CNTL);
+    uint32_t idx_save  = dev->clock_cntl_index;
+    uint8_t  misc_save = dev->svga.miscout;
+    uint64_t tsc_save  = tsc;
+    uint32_t po        = ((E918_PX / 8) << 21) | (E918_DST >> 5);
+    uint32_t *d        = (uint32_t *) &dev->svga.vram[E918_DST];
+    double   period    = (cpuclock * (double) (1ULL << 32)) / ref;
+    char     what[64];
+
+    /* Reset state: dividers 0, VCLK, XCLK, YCLK and MCLK on PCICLK. The
+       PLL taps read no clock; the clocks the device runs on count the
+       bus clock. */
+    pll_wr(dev, RAGE128_PLL_PPLL_CNTL, 0x0000cc03);
+    pll_wr(dev, RAGE128_PLL_PPLL_REF_DIV, 0);
+    pll_wr(dev, RAGE128_PLL_PPLL_DIV_0, 0);
+    pll_wr(dev, RAGE128_PLL_VCLK_ECP_CNTL, 0);
+    pll_wr(dev, RAGE128_PLL_X_MPLL_REF_FB_DIV, 0);
+    pll_wr(dev, RAGE128_PLL_XCLK_CNTL, 0);
+    pll_wr(dev, RAGE128_PLL_MCLK_CNTL, 0);
+    wr(dev, RAGE128_CLOCK_CNTL_INDEX, 0);
+    pll_stop_tap(dev, 0x02, "reads no clock at reset", 10, 0.0);
+    pll_stop_tap(dev, 0x03, "reads no clock at reset", 10, 0.0);
+    pll_stop_tap(dev, 0x05, "reads no clock at reset", 10, 0.0);
+    pll_stop_tap(dev, 0x0b, "reads no clock at reset", 10, 0.0);
+    pll_stop_tap(dev, 0x13, "reads no clock at reset", 10, 0.0);
+    pll_stop_tap(dev, 0x0f, "counts PCICLK at reset", 5, bus_hz);
+    pll_stop_tap(dev, 0x10, "counts PCICLK at reset", 5, bus_hz);
+    pll_stop_tap(dev, 0x16, "counts PCICLK at reset", 5, bus_hz);
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save | RAGE128_CRTC_EXT_DISP_EN | RAGE128_CRTC_EN);
+    check_true("pll stop: extended CRTC at reset runs at the bus clock",
+               clock_is(dev->svga.clock, (cpuclock * (double) (1ULL << 32)) / bus_hz));
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save);
+
+    /* PPLL, XTALIN reference: M = 4, N = 4 runs the VCO at Xtalin. */
+    pll_wr(dev, RAGE128_PLL_PPLL_REF_DIV, 4);
+    pll_wr(dev, RAGE128_PLL_PPLL_DIV_0, 4);
+    pll_stop_tap(dev, 0x02, "at VCO / 2, M = 4, N = 4", 10, ref / 2.0);
+    pll_stop_tap(dev, 0x03, "at XTALIN / 4, M = 4", 10, ref / 4.0);
+    pll_stop_tap(dev, 0x05, "at the VCO, M = 4, N = 4", 10, ref);
+    pll_stop_tap(dev, 0x06, "at the VCO, M = 4, N = 4", 10, ref);
+    pll_wr(dev, RAGE128_PLL_PPLL_REF_DIV, 1);
+    pll_stop_tap(dev, 0x02, "stops with PPLL M = 1", 10, 0.0);
+    pll_stop_tap(dev, 0x03, "stops with PPLL M = 1", 10, 0.0);
+    pll_stop_tap(dev, 0x05, "stops with PPLL M = 1", 10, 0.0);
+    pll_stop_tap(dev, 0x06, "stops with PPLL M = 1", 10, 0.0);
+    pll_wr(dev, RAGE128_PLL_PPLL_REF_DIV, 4);
+    pll_wr(dev, RAGE128_PLL_PPLL_DIV_0, 3);
+    pll_stop_tap(dev, 0x02, "stops with PPLL N = 3", 10, 0.0);
+    pll_stop_tap(dev, 0x05, "stops with PPLL N = 3", 10, 0.0);
+    pll_stop_tap(dev, 0x06, "stops with PPLL N = 3", 10, 0.0);
+    pll_stop_tap(dev, 0x03, "keeps running with PPLL N = 3", 10, ref / 4.0);
+    /* a stopped XPLL as the PPLL reference stops the PPLL taps too */
+    pll_wr(dev, RAGE128_PLL_PPLL_DIV_0, 4);
+    pll_wr(dev, RAGE128_PLL_X_MPLL_REF_FB_DIV, 4 | (1u << 8) | (4u << 16));
+    pll_wr(dev, RAGE128_PLL_PPLL_REF_DIV,
+           4 | (RAGE128_PPLL_REF_SRC_XPLL << RAGE128_PPLL_REF_DIV_SRC_SHIFT));
+    pll_stop_tap(dev, 0x03, "stops on a stopped XPLL reference", 10, 0.0);
+    pll_stop_tap(dev, 0x05, "stops on a stopped XPLL reference", 10, 0.0);
+    pll_wr(dev, RAGE128_PLL_PPLL_REF_DIV, 4);
+
+    /* ECP and the extended CRTC on the PPLL. */
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save | RAGE128_CRTC_EXT_DISP_EN | RAGE128_CRTC_EN);
+    pll_wr(dev, RAGE128_PLL_VCLK_ECP_CNTL, RAGE128_VCLK_SRC_PPLL | (1u << RAGE128_ECP_DIV_SHIFT));
+    pll_stop_tap(dev, 0x0a, "at the PPLL VCLK / 2", 10, ref / 2.0);
+    pll_wr(dev, RAGE128_PLL_PPLL_REF_DIV, 1);
+    pll_stop_tap(dev, 0x0a, "stops on a stopped PPLL VCLK", 10, 0.0);
+    pll_wr(dev, RAGE128_PLL_VCLK_ECP_CNTL, RAGE128_VCLK_SRC_PPLL);
+    pll_wr(dev, RAGE128_PLL_PPLL_DIV_0, 100);
+    check_true("pll stop: extended CRTC on a stopped PPLL runs at the reference oscillator rate",
+               clock_is(dev->svga.clock, period));
+    pll_wr(dev, RAGE128_PLL_PPLL_REF_DIV, 4);
+    check_true("pll stop: extended CRTC on a running PPLL runs at the VCO",
+               clock_is(dev->svga.clock, period / 25.0));
+
+    /* VGA scanout on a stopped PPLL keeps the core's clock. The sentinel
+       goes in after the divider write, which recalculates on its own. */
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save & ~RAGE128_CRTC_EXT_DISP_EN);
+    dev->svga.miscout = (uint8_t) (misc_save & ~0x0c);
+    pll_wr(dev, RAGE128_PLL_PPLL_REF_DIV, 1);
+    dev->svga.clock = 12345.0;
+    svga_recalctimings(&dev->svga);
+    check_true("pll stop: VGA scanout on a stopped PPLL keeps the core clock",
+               dev->svga.clock == 12345.0);
+    pll_wr(dev, RAGE128_PLL_PPLL_REF_DIV, 4);
+    dev->svga.clock = 12345.0;
+    svga_recalctimings(&dev->svga);
+    check_true("pll stop: VGA scanout on a running PPLL takes the PPLL clock",
+               clock_is(dev->svga.clock, period / 25.0));
+    dev->svga.miscout = misc_save;
+    pll_wr(dev, RAGE128_PLL_VCLK_ECP_CNTL, 0);
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save);
+
+    /* XPLL and MPLL: M = 4, XPLL N = 2, MPLL N = 4 give XPllClk = Xtalin
+       and MPllClk = 2 Xtalin (PllClk = 2 N Xtalin / M). */
+    pll_wr(dev, RAGE128_PLL_X_MPLL_REF_FB_DIV, 4 | (2u << 8) | (4u << 16));
+    pll_stop_tap(dev, 0x0b, "at XPllClk", 10, ref);
+    pll_stop_tap(dev, 0x0c, "at XPllClk / 2", 10, ref / 2.0);
+    pll_stop_tap(dev, 0x13, "at MPllClk", 5, 2.0 * ref);
+    pll_stop_tap(dev, 0x14, "at MPllClk / 2", 10, ref);
+    pll_wr(dev, RAGE128_PLL_X_MPLL_REF_FB_DIV, 1 | (2u << 8) | (4u << 16));
+    pll_stop_tap(dev, 0x0b, "stops with X_MPLL M = 1", 10, 0.0);
+    pll_stop_tap(dev, 0x0c, "stops with X_MPLL M = 1", 10, 0.0);
+    pll_stop_tap(dev, 0x13, "stops with X_MPLL M = 1", 10, 0.0);
+    pll_stop_tap(dev, 0x14, "stops with X_MPLL M = 1", 10, 0.0);
+
+    /* XPLL N = 1: XPLL and every clock taken from it stop; MPLL runs. */
+    pll_wr(dev, RAGE128_PLL_X_MPLL_REF_FB_DIV, 4 | (1u << 8) | (4u << 16));
+    pll_stop_tap(dev, 0x0b, "stops with XPLL N = 1", 10, 0.0);
+    pll_stop_tap(dev, 0x0c, "stops with XPLL N = 1", 10, 0.0);
+    pll_stop_tap(dev, 0x13, "keeps running with XPLL N = 1", 5, 2.0 * ref);
+    for (uint32_t k = 1; k <= 4; k++) {
+        pll_wr(dev, RAGE128_PLL_XCLK_CNTL, k);
+        snprintf(what, sizeof(what), "XCLK_SRC_SEL %u stops with XPLL N = 1", k);
+        pll_stop_tap(dev, 0x0f, what, 10, 0.0);
+        pll_wr(dev, RAGE128_PLL_XCLK_CNTL, k << 4);
+        snprintf(what, sizeof(what), "YCLK_SRC_SEL %u stops with XPLL N = 1", k);
+        pll_stop_tap(dev, 0x10, what, 10, 0.0);
+    }
+    pll_wr(dev, RAGE128_PLL_XCLK_CNTL, 1);
+    pll_wr(dev, RAGE128_PLL_MCLK_CNTL, 5);
+    pll_stop_tap(dev, 0x16, "MCLK on XCLK stops with XPLL N = 1", 10, 0.0);
+    pll_wr(dev, RAGE128_PLL_MCLK_CNTL, 0);
+    pll_wr(dev, RAGE128_PLL_XCLK_CNTL, 0);
+
+    /* MPLL N = 1: MPLL, MCLK on it, and the MCLK taps stop; XPLL runs. */
+    pll_wr(dev, RAGE128_PLL_X_MPLL_REF_FB_DIV, 4 | (2u << 8) | (1u << 16));
+    pll_stop_tap(dev, 0x13, "stops with MPLL N = 1", 10, 0.0);
+    pll_stop_tap(dev, 0x14, "stops with MPLL N = 1", 10, 0.0);
+    pll_stop_tap(dev, 0x0b, "keeps running with MPLL N = 1", 10, ref);
+    for (uint32_t k = 1; k <= 4; k++) {
+        pll_wr(dev, RAGE128_PLL_MCLK_CNTL, k);
+        snprintf(what, sizeof(what), "MCLK_SRC_SEL %u stops with MPLL N = 1", k);
+        pll_stop_tap(dev, 0x16, what, 10, 0.0);
+    }
+    pll_wr(dev, RAGE128_PLL_MCLK_CNTL, 4 | (7u << 16)); /* FORCE_* on */
+    pll_stop_tap(dev, 0x17, "stops with MPLL N = 1", 10, 0.0);
+    pll_stop_tap(dev, 0x18, "stops with MPLL N = 1", 10, 0.0);
+    pll_stop_tap(dev, 0x19, "stops with MPLL N = 1", 10, 0.0);
+
+    /* The 2D engine: on the reset MCLK (PCICLK) a 64 x 48 fill is busy
+       for 768 engine clocks, 115.2 harness cycles at 66.67 MHz; on MCLK
+       from a stopped MPLL it takes no time and still draws. */
+    flush_sync(dev);
+    pll_wr(dev, RAGE128_PLL_MCLK_CNTL, 0);
+    wr(dev, RAGE128_GEN_RESET_CNTL, RAGE128_GEN_SOFT_RESET_GUI);
+    wr(dev, RAGE128_GEN_RESET_CNTL, 0);
+    tsc = 1000000;
+    wr(dev, RAGE128_DST_PITCH_OFFSET, po);
+    wr(dev, RAGE128_SRC_PITCH_OFFSET, po);
+    wr(dev, RAGE128_DP_WRITE_MASK, 0xffffffff);
+    wr(dev, RAGE128_DEFAULT_SC_BOTTOM_RIGHT, 0x1fff1fff);
+    wr(dev, RAGE128_SC_TOP_LEFT, 0);
+    wr(dev, RAGE128_SC_BOTTOM_RIGHT, 0x1fff1fff);
+    wr(dev, RAGE128_DP_CNTL, 3);
+    check32("pll stop: fill on the reset MCLK reads busy at the start",
+            pll_stop_fill(dev), E918_BUSY | 0x40);
+    tsc += 200;
+    check32("pll stop: fill on the reset MCLK is done after its time",
+            e918_stat(dev), 0x40);
+    pll_wr(dev, RAGE128_PLL_MCLK_CNTL, 1);
+    memset(d, 0, E918_PX * 64 * 4);
+    check32("pll stop: fill on a stopped MPLL MCLK reads idle at once",
+            pll_stop_fill(dev), 0x40);
+    flush_sync(dev);
+    check_true("pll stop: fill on a stopped MPLL MCLK still draws",
+               d[0] == 0x00918918u && d[47 * E918_PX + 63] == 0x00918918u);
+
+    pll_wr(dev, RAGE128_PLL_MCLK_CNTL, mc_save);
+    pll_wr(dev, RAGE128_PLL_XCLK_CNTL, xc_save);
+    pll_wr(dev, RAGE128_PLL_X_MPLL_REF_FB_DIV, xm_save);
+    pll_wr(dev, RAGE128_PLL_PPLL_DIV_0, div_save);
+    pll_wr(dev, RAGE128_PLL_PPLL_REF_DIV, ref_save);
+    pll_wr(dev, RAGE128_PLL_PPLL_CNTL, cntl_save);
+    pll_wr(dev, RAGE128_PLL_VCLK_ECP_CNTL, vclk_save);
+    dev->clock_cntl_index = idx_save;
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save);
+    pll_wr(dev, RAGE128_PLL_TEST_CNTL, 1 << 9);
+    wr(dev, RAGE128_TEST_DEBUG_MUX, 0);
+    tsc = tsc_save;
+    (void) rd(dev, RAGE128_GUI_STAT);
+}
+
+/* ------------------------------------------------------------------ */
 /* The status registers follow the work the CCE holds, not its thread. */
 /* PM4_BUSY is the "State of PROMO_4 engine" and GUI_ACTIVE the OR of  */
 /* the busy bits (RRG: GUI_STAT, p. 3-244 / PDF 262). The executor     */
@@ -31306,6 +31712,7 @@ run_gpu2d_verify(void)
     vectors_scale_alpha_939(dev);
     vectors_fill_rows_929(dev);
     vectors_eng_time_918(dev);
+    vectors_pll_div_stop(dev);
     vectors_cce_status_follows_work(dev);
     if (gpu_lane)
         check_true("2d line: backend attached with the 2D oracle armed",
