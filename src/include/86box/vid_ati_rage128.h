@@ -66,16 +66,33 @@ void rage128_log(const char *fmt, ...);
 /* Parameter block for composing the OV0 overlay on the optional GPU
    backend. The field order is the push-constant layout of the compute
    kernel in vid_ati_rage128_gpu_ov0.comp, so a change here must be made
-   there too. The compose call is described at its declaration below. */
+   there too. The compose call is described at its declaration below.
+   Small fields share a word so the block stays within 128 bytes, the
+   push-constant size every Vulkan device must accept: x0s holds the
+   P1, P2 and P3 start pixels in bytes 0 to 2, p23_xe the P2 end in the
+   low half and the P3 end in the high half, src_h the luma height in
+   the low half and the chroma height in the high half, and adjust the
+   signed brightness in byte 0 and the two saturation gains in bytes 1
+   and 2. ctl holds OV0_FILTER_CNTL [3:0], OV0_P1_H_STEP_BY at [6:4],
+   OV0_P23_H_STEP_BY at [10:8], and OV0_HORZ_PICK_NEAREST and
+   OV0_VERT_PICK_NEAREST of OV0_SCALE_CNTL at bits 12 and 13, and
+   ECP_DIV of VCLK_ECP_CNTL at [15:14]. tile describes the P1, U and V
+   planes in bytes 0 to 2, each with OV0_VID_BUF0_TILED_ADRS in bit 0,
+   the OV0_PITCH0_SKIP_LINES code of the pitch register the plane
+   selects in bits 2:1 and OV0_BUF0_1ST_LINE_LSBS in bits 7:3. coef holds
+   OV0_FOUR_TAP_COEF_0 to OV0_FOUR_TAP_COEF_4 as written. */
 typedef struct r128_ov0_frame_t {
     uint32_t fmt, w, h, vram_mask;
     uint32_t h_step_y, h_step_c, h_rel0_y, h_rel0_c;
-    uint32_t p1_x0, p1_xe, p2_x0, p2_xe, p3_x0, p3_xe;
+    uint32_t x0s, p1_xe, p23_xe;
     uint32_t v_acc0_y, v_acc0_c, v_inc;
-    uint32_t src_h_y, src_h_c;
+    uint32_t src_h;
     uint32_t base0, pitch_y, base_u, pitch_u, base_v, pitch_v;
-    uint32_t bright, sat_u, sat_v;
+    uint32_t adjust;
     uint32_t vkey_clr, vkey_msk;
+    uint32_t ctl;
+    uint32_t tile;
+    uint32_t coef[5];
 } r128_ov0_frame_t;
 
 /* One queued MPEG-2 motion-compensation launch: a copy of the MC control
@@ -277,9 +294,19 @@ typedef struct rage128_t {
            state, which happens at the start of a vertical blank with
            OV0_LOCK clear (Multimedia supplement: OV0_AUTO_FLIP_CNTRL),
            so the compositor reads the buffer number from flip_sel, not
-           from the active register. Both are 0 at reset. */
+           from the active register. Both are 0 at reset. flip_sel is
+           the newest of the submitted fields the scaler keeps for
+           deinterlacing and cur_sel the one before it, in the same
+           format (SDK: Autoflipping and Advanced Deinterlacing, p. 7-25 /
+           PDF 195: Next and Curr). pat_ptr is the deinterlace pattern
+           pointer, the entry of OV0_DEINT_PAT in use (read back in
+           OV0_DEINT_PAT_PNTR), and pat_rst is set after a repeat field,
+           so the next field takes entry 0 (see ov0_take_flip). */
         uint32_t         eof_toggle;
         uint32_t         flip_sel;
+        uint32_t         cur_sel;
+        uint32_t         pat_ptr;
+        int              pat_rst;
         /* Compose state for the optional GPU backend. gpu_frame is
            frame_count + 1 for the frame the last dispatch ran in (0 =
            none yet), gpu_ok and gpu_w / gpu_h its result and size for the
@@ -558,12 +585,14 @@ typedef struct rage128_t {
     uint32_t brush_yx;             /* anchor: x [4:0] / y [12:8] added to the screen
                                       coordinate of the 8x8 pattern; [20:16] the 32x1
                                       line-pattern phase, written back under POLY_LINE */
-    uint32_t brush_data[32];       /* BRUSH_DATA0..31: dwords 0-1 = 8x8 mono
-                                      pattern (byte n = row n); the full file
-                                      is the 32x32 mono brush (dword n =
-                                      row n, its low byte the leftmost 8
+    uint32_t brush_data[64];       /* BRUSH_DATA0..63: dwords 0-1 = 8x8 mono
+                                      pattern (byte n = row n); dwords 0-31
+                                      the 32x32 mono brush (dword n = row
+                                      n, its low byte the leftmost 8
                                       pixels; the bit order inside each
-                                      byte follows DP_BYTE_PIX_ORDER) */
+                                      byte follows DP_BYTE_PIX_ORDER); all
+                                      64 the 8x8 color brush at 24 and
+                                      32 bpp */
     uint8_t brush_tile[8 * 8 * 4]; /* packet 8x1/1x8 brush expanded to the
                                       8x8 mono rows or color tile it repeats as */
     uint32_t dp_src_frgd_clr;

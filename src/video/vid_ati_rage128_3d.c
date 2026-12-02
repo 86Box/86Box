@@ -213,16 +213,32 @@ rage128_3d_reg_write(rage128_t *dev, uint32_t off, uint32_t val, uint32_t mask)
             MERGE(dev->t3d.sten_ref_mask);
             return 1;
         case RAGE128_PLANE_3D_MASK_C:
-            /* Kept apart from DP_WRITE_MASK. The guide says the value
-               "would be written into DP_WRITE_MASK" (RRG: PLANE_3D_MASK_C,
-               p. 3-260 / PDF 278), but the open-source drivers treat the
-               two as separate registers: linux r128 DRM r128_state.c
-               r128_emit_masks writes both, and Mesa r128 r128_state.c
-               r128UpdateMasks packs glColorMask in framebuffer format into
-               this register while r128DDInitState leaves DP_WRITE_MASK at
-               0xffffffff. Copying one into the other would let a packed
-               16 bpp 3D mask cut planes out of 2D drawing. */
+            /* The guide describes this mask as the value that "would be
+               written into DP_WRITE_MASK" (RRG: PLANE_3D_MASK_C, p. 3-260 /
+               PDF 278), so a write here also loads the 2D write mask. The
+               OpenGL drivers rely on it for a depth clear that keeps the
+               stencil: they set this register to 0x00ffffff, run a 2D
+               solid paint with DP_GUI_MASTER_CNTL GMC_WR_MSK_DIS clear
+               over the 32-bit depth buffer, whose top byte holds the
+               stencil, and then restore it (RE: atioglaa.dll @69005280;
+               the Windows 98 OpenGL driver sends the same sequence in
+               captured traffic).
+
+               The link runs one way only, which is modeled: a write to
+               DP_WRITE_MASK leaves this register alone. The Windows 98
+               Direct3D driver's clear sets DP_WRITE_MASK to the depth or
+               stencil planes and draws later triangles without restoring
+               it, while its plane-mask render state goes only to this
+               register (RE: ati3draa.dll @b00e7f40); one shared mask would
+               drop every color write after a stencil-only clear. linux
+               r128 DRM r128_state.c r128_emit_masks writes DP_WRITE_MASK
+               and then this register, so the 2D engine ends up with the
+               3D value; Mesa r128 r128_state.c r128UpdateMasks packs it
+               in framebuffer format, all planes on being 0x0000ffff at
+               16 bpp, and a 16 bpp 2D operation reads only the low two
+               bytes of DP_WRITE_MASK. */
             MERGE(dev->t3d.plane_3d_mask);
+            MERGE(dev->dp_write_mask);
             return 1;
 
         /* The _C aliases of 2D datapath registers. DST_PITCH_OFFSET_C,
@@ -668,9 +684,14 @@ rage128_test_tex_wrap(int c, int n, uint32_t mode, int next)
 
 /* Dimensions of the mip level in offset slot `slot`. The largest level
    sits at R3D_TOPSLOT(tsp) and each slot below halves both dimensions,
-   down to 1. Each level's pitch is its own width: the documents give
-   TEX_PITCH only for the largest map and say nothing about the pitch of
-   the smaller ones, so this is modeled. */
+   down to 1. Each level's pitch is its own width. The documents give
+   TEX_PITCH only for the largest map, but Mesa's driver stores every
+   level packed at its own width times height, starts each level on a
+   32-byte boundary and records a separate offset for each one (Mesa
+   r128_texstate.c r128SetTexImages), so the driver relies on the chip
+   reading each level at its own width. That driver does not show whether
+   a level narrower than 8 texels is read with a wider pitch; the model
+   uses its own width there too. */
 static void
 r3d_level_dims(uint32_t tsp, int slot, uint32_t *lw, uint32_t *lh)
 {
@@ -4353,10 +4374,13 @@ rage128_c_stage_writeback(rage128_t *dev)
    with a wide-open scissor (8191, 8191) a local surface's extent would
    otherwise cross into the AGP half, the surface would be staged as
    AGP, and the write-back of its tail would land on the guest's ring
-   buffer and indirect buffers. */
+   buffer and indirect buffers. *clamped tells whether the clamp cut the
+   extent: a local surface the scissor carries past the end of its half
+   then also writes, through vram_mask, from the bottom of memory up. */
 static uint32_t
 r3d_stage_extent(const rage128_raster_state_t *rs,
-                 uint32_t vm, uint32_t rowpx, uint32_t bpp, int tiled)
+                 uint32_t vm, uint32_t rowpx, uint32_t bpp, int tiled,
+                 int *clamped)
 {
     /* signed bounds; a negative one draws nothing, and row 0 covers it */
     int      sx1s = rage128_sx14(rs->sc_bottom_right);
@@ -4371,8 +4395,9 @@ r3d_stage_extent(const rage128_raster_state_t *rs,
         : ((uint64_t) sy1 * rowpx + sx1 + 1u) * bpp;
     uint64_t room   = R128_CARD_AGP_HALF - (vm & (R128_CARD_AGP_HALF - 1u));
 
-    extent = (extent + 3u) & ~3ull;
-    if (extent > room)
+    extent   = (extent + 3u) & ~3ull;
+    *clamped = extent > room;
+    if (*clamped)
         extent = room;
     return (uint32_t) extent;
 }
@@ -4399,6 +4424,7 @@ typedef struct r3d_surf_plan_t {
     uint32_t vm;     /* surface base in card space                       */
     uint32_t rowb;   /* row bytes: the transform's pitch, tiled only     */
     uint32_t extent; /* bytes this draw's scissor reaches (r3d_stage_extent) */
+    int      wraps;  /* the scissor reaches past the end of the base's half */
     int      tiled;
     int      agp;
     int      stage; /* = agp: only AGP-resident surfaces are staged     */
@@ -4441,7 +4467,7 @@ r3d_plan_zbuffer(const rage128_raster_state_t *rs, r3d_surf_plan_t *p)
     p->vm     = rs->t3d.z_offset & R3D_OFFSET_MASK;
     p->rowb   = rowpx * zbpp;
     p->tiled  = r128_tiled_ok((rs->t3d.z_pitch >> 16) & 1u, p->rowb);
-    p->extent = r3d_stage_extent(rs, p->vm, rowpx, zbpp, p->tiled);
+    p->extent = r3d_stage_extent(rs, p->vm, rowpx, zbpp, p->tiled, &p->wraps);
     /* The extent is clamped to the base's half, so both ends always
        agree; testing the last byte too only guards against that clamp
        breaking. */
@@ -4461,26 +4487,38 @@ r3d_plan_cbuffer(const rage128_raster_state_t *rs, r3d_surf_plan_t *p)
     p->rowb   = rs->dst_pitch * rs->dst_bpp;
     p->tiled  = r128_tiled_ok(rs->dst_tiled, p->rowb);
     p->extent = r3d_stage_extent(rs, p->vm, rs->dst_pitch, rs->dst_bpp,
-                                 p->tiled);
+                                 p->tiled, &p->wraps);
     p->agp    = r128_card_is_agp(p->vm)
         || r128_card_is_agp(p->vm + p->extent - 1u);
     p->stage = p->agp;
 }
 
+/* Does the draw's local Z or color surface run past the end of
+   installed memory? Its addresses then wrap through the VRAM mask onto
+   the bottom of memory, so the surface can land anywhere. On a 32 MB
+   card installed memory ends where the base's half does, the extent is
+   clamped there, and only the clamp shows the wrap; on a 16 MB card the
+   extent runs past the end, or the base lies past it. */
+static int
+r3d_surf_wraps_local(const rage128_t *dev, const r3d_surf_plan_t *p)
+{
+    return p->extent && !p->agp
+        && (p->wraps || (uint64_t) p->vm + p->extent > (uint64_t) dev->vram_mask + 1u);
+}
+
 /* Does the draw's Z or color surface reach the source bytes of a kept
    level? The draw renders after its levels are staged, so the caller
    lets it use the copies and has the next capture drop them. A local
-   surface that runs past the installed memory wraps through vram_mask
-   and can land anywhere, so it counts as reaching them. */
+   surface that wraps (r3d_surf_wraps_local) counts as reaching them. */
 static int
 r3d_keep_reached(const rage128_t *dev, const r3d_surf_plan_t *p)
 {
     const struct rage128_tex_stage *ts = &dev->tex_stage;
 
+    if (r3d_surf_wraps_local(dev, p))
+        return 1;
     if (!p->extent || p->agp)
         return 0;
-    if ((uint64_t) p->vm + p->extent > (uint64_t) dev->vram_mask + 1u)
-        return 1;
     return p->vm < ts->keep_hi && p->vm + p->extent > ts->keep_lo;
 }
 
@@ -4664,9 +4702,11 @@ r3d_draw_state_derive(rage128_raster_state_t *rs)
        framebuffer format (Mesa r128 r128_state.c r128UpdateMasks packs
        glColorMask per pixel depth, so all planes on is 0x0000ffff at
        16 bpp). It is applied to the packed pixel in r3d_dst_write, never
-       to the ARGB value. Whether DP_WRITE_MASK also masks 3D writes is
-       not documented (Mesa r128 and the DRM keep it all ones); the model
-       uses PLANE_3D_MASK_C only. */
+       to the ARGB value. DP_WRITE_MASK does not mask 3D writes: a
+       PLANE_3D_MASK_C write loads DP_WRITE_MASK, but a DP_WRITE_MASK
+       write leaves PLANE_3D_MASK_C alone (see the PLANE_3D_MASK_C case
+       in rage128_3d_reg_write), so a Direct3D clear that narrows
+       DP_WRITE_MASK does not mask the triangles drawn after it. */
     ds->wmask = rs->t3d.plane_3d_mask;
     /* TEX_CNTL_C DITHER_EN (bit 8); dithering matters only on the 16 bpp
        targets, which lose bits. Under table dither (SCALE_3D_CNTL
@@ -5083,6 +5123,15 @@ rage128_raster_state_capture(rage128_t *dev, rage128_raster_state_t *rs)
             r128_texcache_dirty(dev, zp.vm, zp.extent);
         if (cp.extent)
             r128_texcache_dirty(dev, cp.vm, cp.extent);
+        /* A local surface whose scissor reaches past the end of
+           installed memory wraps through the VRAM mask onto the bottom
+           of memory, which the unmasked extent above does not cover. On
+           a 32 MB card the extent is clamped where memory ends, and only
+           the clamp shows the wrap. Its rows there can reach any cached
+           level, so every one ends, as the GPU lane widens the
+           surface's write range to all of memory. */
+        if (r3d_surf_wraps_local(dev, &zp) || r3d_surf_wraps_local(dev, &cp))
+            r128_texcache_dirty(dev, 0, dev->vram_mask + 1u);
     }
     r3d_stage_guard(dev, &zp, &cp); /* end the batch the old stages belong to */
     r3d_stage_textures(dev, rs);    /* mip levels in AGP memory, and tiled ones */
