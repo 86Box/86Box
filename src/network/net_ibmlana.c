@@ -48,6 +48,7 @@
 /* Board Control Register (base + 0x80) */
 #define BCMREG_RAMEN     0x80
 #define BCMREG_IPEND     0x40
+#define BCMREG_ONES      0x30 /* reserved, always read as 1 */
 #define BCMREG_RESET     0x08
 #define BCMREG_16BIT     0x04
 #define BCMREG_RAMWIN    0x02
@@ -235,11 +236,13 @@ ibmlana_rom_readl(uint32_t addr, void *priv)
 
 /*
  * The boot ROM and the shared RAM share one memory window (POS 3).  The ROM
- * is visible there while BCMREG_RAMEN is clear: POST/RPL v1.10 sets only
- * BCMREG_RAMWIN and then calls back into the ROM window, while v2.2 sets
- * RAMEN | RAMWIN to reach the shared RAM after copying itself to the top of
- * conventional memory.  In a 32K window the ROM fills only the first 16K;
- * a mirror there would make the system BIOS run the ROM a second time.
+ * is visible there while BCMREG_RAMEN (boot ROM / shared RAM select) is
+ * clear, whatever BCMREG_RAMWIN (memory window enable) says: both are 0
+ * after reset, when the system BIOS has to find the ROM.  POST/RPL v1.10
+ * sets only BCMREG_RAMWIN and then calls back into the ROM window, while
+ * v2.2 sets RAMEN | RAMWIN to reach the shared RAM after copying itself to
+ * the top of conventional memory.  In a 32K window the ROM fills only the
+ * first 16K; a mirror there would make the system BIOS run the ROM twice.
  */
 static void
 ibmlana_update_mem(ibmlana_t *dev)
@@ -322,7 +325,7 @@ ibmlana_io_readb(uint16_t port, void *priv)
     }
 
     if (off == 0x80) {
-        return (dev->bcmreg & (BCMREG_RAMEN | BCMREG_RESET | BCMREG_RAMWIN | BCMREG_IEN)) |
+        return (dev->bcmreg & (BCMREG_RAMEN | BCMREG_RESET | BCMREG_RAMWIN | BCMREG_IEN)) | BCMREG_ONES |
                (dev->sonic.irq_level ? BCMREG_IPEND : 0x00);
     }
 
