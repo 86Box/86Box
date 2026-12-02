@@ -157,7 +157,7 @@ static void test_noncoherent_instruction_cache(void) {
     CHECK(rdv_memory_write(&b->device.mem, 0x11000u, 4u, replacement) == RDV_OK);
     uint32_t fetched = 0u;
     CHECK(rdv_memory_fetch(&b->device.mem, 0x11000u, &fetched) == RDV_OK && fetched == original);
-    rdv_risc_host_start(r, 0x1000u);
+    rdv_risc_host_start(r, 0x11000u);
     CHECK(rdv_board_run_clocks(b, 128u) == RDV_OK);
     CHECK(r->halted && r->gpr[180] == 0x1111u);
     rdv_fabric_invalidate(&b->fabric, 0x1000u, 4u);

@@ -687,15 +687,21 @@ rdv_result rdv_fabric_timing(void *user, const rdv_timing_request *request,
     rdv_result rc;
     if (!request || !additional_cycles)
         return RDV_ERR_CONFIG;
+    /* Local cache tags and VRAM payloads both use physical offsets. */
+    uint32_t address = request->address;
+    const rdv_memory *mem = f ? f->attached : NULL;
+    if (mem && mem->wrap_local && address >= mem->local_bytes && address < RDV_LOCAL_MAX &&
+        mem->local_bytes && !(mem->local_bytes & (mem->local_bytes - 1u)))
+        address &= (uint32_t)(mem->local_bytes - 1u);
     if (request->kind == RDV_ACCESS_INSTRUCTION && request->bytes == 4u &&
-        rdv_fabric_icache_timing_fast(f, request->address, request->cycle, additional_cycles))
+        rdv_fabric_icache_timing_fast(f, address, request->cycle, additional_cycles))
         return RDV_OK;
     if (request->kind == RDV_ACCESS_READ &&
-        rdv_fabric_dcache_timing_fast(f, request->address, request->bytes, request->cycle,
+        rdv_fabric_dcache_timing_fast(f, address, request->bytes, request->cycle,
                                      additional_cycles))
         return RDV_OK;
     master = request->kind == RDV_ACCESS_INSTRUCTION ? RDV_MASTER_RISC_I : RDV_MASTER_RISC_D;
-    rc = rdv_fabric_request(f, master, request->kind, request->address, request->bytes,
+    rc = rdv_fabric_request(f, master, request->kind, address, request->bytes,
                             request->cycle, &end);
     if (rc != RDV_OK)
         return rc;
