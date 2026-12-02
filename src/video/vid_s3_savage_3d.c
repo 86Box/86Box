@@ -667,8 +667,10 @@ pal_setup(raster_t *r)
     if (size > 256)
         size = 256;
     for (int i = 0; i < 256; i++) {
-        uint16_t c = (i < size) ? (dev->svga.vram[(addr + i * 2) & dev->vram_mask] |
-                                   (dev->svga.vram[(addr + i * 2 + 1) & dev->vram_mask] << 8)) : 0;
+        /* Assume the palette shares texture 0's space, as observed with
+           MeTaL's AGP texture and its adjacent palette. */
+        uint16_t c = (i < size) ? (tex_rb(dev, &r->tex[0], addr + i * 2) |
+                                   (tex_rb(dev, &r->tex[0], addr + i * 2 + 1) << 8)) : 0;
         uint32_t a;
         uint32_t rr;
         uint32_t g;
