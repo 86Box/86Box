@@ -1539,6 +1539,9 @@ msgstr "Öka IRQ 2 vid varje vertikal återgång"
 msgid "Skip BIOS timer checks (CPU upgrades)"
 msgstr "Hoppa över timerkontroller för BIOS (processoruppgraderingar)"
 
+msgid "Override CPU type in BDA (0480h)"
+msgstr ""
+
 msgid "Graphics GDC clock (SW2-8)"
 msgstr ""
 

@@ -1536,6 +1536,9 @@ msgstr "每個垂直返回均觸發 IRQ 2"
 msgid "Skip BIOS timer checks (CPU upgrades)"
 msgstr "略過 BIOS 計時器檢查 (CPU 昇級)"
 
+msgid "Override CPU type in BDA (0480h)"
+msgstr ""
+
 msgid "Graphics GDC clock (SW2-8)"
 msgstr "圖形 GDC 時脈 (SW2-8)"
 

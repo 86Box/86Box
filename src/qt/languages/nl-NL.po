@@ -1549,6 +1549,9 @@ msgstr "IRQ 2 genereren bij elke verticale beeldverversing"
 msgid "Skip BIOS timer checks (CPU upgrades)"
 msgstr "BIOS-timercontroles overslaan (CPU-upgrades)"
 
+msgid "Override CPU type in BDA (0480h)"
+msgstr ""
+
 msgid "Graphics GDC clock (SW2-8)"
 msgstr "Grafische GDC-klok (SW2-8)"
 

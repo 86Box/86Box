@@ -1520,6 +1520,9 @@ msgstr ""
 msgid "Skip BIOS timer checks (CPU upgrades)"
 msgstr ""
 
+msgid "Override CPU type in BDA (0480h)"
+msgstr ""
+
 msgid "Graphics GDC clock (SW2-8)"
 msgstr ""
 
