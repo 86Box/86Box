@@ -1107,9 +1107,6 @@ msgstr "Inne urządzenia wymienne"
 msgid "Other peripherals"
 msgstr "Inne urządzenia peryferyjne"
 
-msgid "empty"
-msgstr "pusty"
-
 msgid "CompactFlash: %1 (write-protected)"
 msgstr "CompactFlash: %1 (Chroniony przed zapisem)"
 
@@ -1547,6 +1544,9 @@ msgstr ""
 
 msgid "Skip BIOS timer checks (CPU upgrades)"
 msgstr "Pomiń sprawdzanie timerów BIOS-u (wymiana CPU)"
+
+msgid "Override CPU type in BDA (0480h)"
+msgstr ""
 
 msgid "Graphics GDC clock (SW2-8)"
 msgstr "Zegar kontrolera grafiki GDC (SW2-8)"
@@ -3780,9 +3780,6 @@ msgstr "Ciemny"
 
 msgid "Style:"
 msgstr "Wygląd:"
-
-msgid "Windows 11"
-msgstr "Windows 11"
 
 msgid "Windows Native"
 msgstr "Natywny Windows"

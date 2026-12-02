@@ -67,6 +67,7 @@ struct pc98_86box_t {
     uint8_t          in_vsync;
     uint8_t          vrtc_armed;
     uint8_t          continuous_vrtc;
+    uint8_t          override_cpu_type;
     uint8_t          raster_phase;
     uint8_t          need_resize;
 #if PC98_LOG_ENABLED
@@ -416,6 +417,12 @@ ipl_bank_out(uint16_t port, uint8_t val, void *priv)
     (void) port;
     if (((val & 0xf0u) == 0x00u || (val & 0xf0u) == 0x10u) && ((val & 0xedu) == 0x00u)) {
         uint8_t bank = (val >> 1) & 1u;
+        /* The VX ITF reports a 286 even with a CPU upgrade. Update only the
+         * BDA CPU bits after ITF initialization, before the main BIOS boots. */
+        if (d->override_cpu_type && bank && !d->ipl_bank) {
+            uint8_t cpu_type = is386 ? 0x03u : 0x01u;
+            mem_writeb_phys(0x480u, (mem_readb_phys(0x480u) & ~0x03u) | cpu_type);
+        }
 #if PC98_LOG_ENABLED
         if (bank != d->ipl_bank)
             pclog("[PC98] IPL bank %u -> %u (43D=%02X)\n", d->ipl_bank, bank, val);
@@ -1262,6 +1269,7 @@ pc98_init(const device_t *info)
 
     d->model = (pc98_model_t) info->local;
     d->continuous_vrtc = (d->model == PC98_MODEL_VX) && machine_get_config_int("continuous_vrtc");
+    d->override_cpu_type = (d->model == PC98_MODEL_VX) && machine_get_config_int("override_cpu_type");
     d->ipl   = pc98_ipl_load_for_model(d->model);
     if (d->ipl && d->model == PC98_MODEL_BX4) {
         d->firmware_banks = pc98_bx4_banks_load();

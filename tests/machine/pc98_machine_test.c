@@ -245,7 +245,7 @@ test_cpu_upgrades(void)
         CHECK(cfg->description && !strcmp(cfg->description, "Compatibility"));
         CHECK(cfg[1].type == CONFIG_BINARY && !strcmp(cfg[1].name, "continuous_vrtc") && cfg[1].default_int == 1);
         CHECK(cfg[2].type == CONFIG_BINARY && !strcmp(cfg[2].name, "skip_timer_checks") && cfg[2].default_int == 0);
-        CHECK(cfg[3].type == CONFIG_ADVANCED && !cfg[3].description);
+        CHECK(cfg[4].type == CONFIG_ADVANCED && !cfg[4].description);
     }
     const char *families[] = { "i486sx", "i486dx", "i486dx2", "idx4",
                                "am486sx", "am486dx", "am486dx2", "am486dx4" };

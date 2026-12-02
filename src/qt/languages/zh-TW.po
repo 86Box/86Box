@@ -1102,9 +1102,6 @@ msgstr "其他抽取式裝置"
 msgid "Other peripherals"
 msgstr "其他周邊裝置"
 
-msgid "empty"
-msgstr "空"
-
 msgid "CompactFlash: %1 (write-protected)"
 msgstr "CompactFlash: %1 (寫入保護)"
 
@@ -1535,6 +1532,9 @@ msgstr "每個垂直返回均觸發 IRQ 2"
 
 msgid "Skip BIOS timer checks (CPU upgrades)"
 msgstr "略過 BIOS 計時器檢查 (CPU 昇級)"
+
+msgid "Override CPU type in BDA (0480h)"
+msgstr ""
 
 msgid "Graphics GDC clock (SW2-8)"
 msgstr "圖形 GDC 時脈 (SW2-8)"
@@ -3768,9 +3768,6 @@ msgstr "暗色"
 
 msgid "Style:"
 msgstr "式樣:"
-
-msgid "Windows 11"
-msgstr "Windows 11"
 
 msgid "Windows Native"
 msgstr "Windows 原生"

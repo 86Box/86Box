@@ -1109,9 +1109,6 @@ msgstr "Andere verwijderbare apparaten"
 msgid "Other peripherals"
 msgstr "Andere randapparatuur"
 
-msgid "empty"
-msgstr "leeg"
-
 msgid "CompactFlash: %1 (write-protected)"
 msgstr "CompactFlash: %1 (Beveiligd tegen schrijven)"
 
@@ -1548,6 +1545,9 @@ msgstr "IRQ 2 genereren bij elke verticale beeldverversing"
 
 msgid "Skip BIOS timer checks (CPU upgrades)"
 msgstr "BIOS-timercontroles overslaan (CPU-upgrades)"
+
+msgid "Override CPU type in BDA (0480h)"
+msgstr ""
 
 msgid "Graphics GDC clock (SW2-8)"
 msgstr "Grafische GDC-klok (SW2-8)"
@@ -3789,9 +3789,6 @@ msgstr "Donker"
 
 msgid "Style:"
 msgstr "Stijl:"
-
-msgid "Windows 11"
-msgstr "Windows 11"
 
 msgid "Windows Native"
 msgstr "Windows Systeemeigen"

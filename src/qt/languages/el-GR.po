@@ -1106,9 +1106,6 @@ msgstr "Άλλες αφαιρούμενες συσκευές"
 msgid "Other peripherals"
 msgstr "Άλλα περιφερειακά"
 
-msgid "empty"
-msgstr "κενό"
-
 msgid "CompactFlash: %1 (write-protected)"
 msgstr "CompactFlash: %1 (προστασία εγγραφής)"
 
@@ -1545,6 +1542,9 @@ msgid "Raise IRQ 2 on every vertical retrace"
 msgstr ""
 
 msgid "Skip BIOS timer checks (CPU upgrades)"
+msgstr ""
+
+msgid "Override CPU type in BDA (0480h)"
 msgstr ""
 
 msgid "Graphics GDC clock (SW2-8)"
@@ -3826,9 +3826,6 @@ msgstr "Σκοτεινό"
 
 msgid "Style:"
 msgstr "Στυλ:"
-
-msgid "Windows 11"
-msgstr "Windows 11"
 
 msgid "Windows Native"
 msgstr "Εγγενές Windows"

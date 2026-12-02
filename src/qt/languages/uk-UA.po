@@ -1122,9 +1122,6 @@ msgstr "Інші знімні при-ої"
 msgid "Other peripherals"
 msgstr "Інша периферія"
 
-msgid "empty"
-msgstr "порожьно"
-
 msgid "CompactFlash: %1 (write-protected)"
 msgstr "CompactFlash: %1 (захищений від запису)"
 
@@ -1573,6 +1570,9 @@ msgid "Raise IRQ 2 on every vertical retrace"
 msgstr ""
 
 msgid "Skip BIOS timer checks (CPU upgrades)"
+msgstr ""
+
+msgid "Override CPU type in BDA (0480h)"
 msgstr ""
 
 msgid "Graphics GDC clock (SW2-8)"
@@ -3807,9 +3807,6 @@ msgstr "Темний"
 
 msgid "Style:"
 msgstr "Стиль:"
-
-msgid "Windows 11"
-msgstr "Windows 11"
 
 msgid "Windows Native"
 msgstr "Windows (нативний)"

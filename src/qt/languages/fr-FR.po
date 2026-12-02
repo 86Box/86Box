@@ -1099,9 +1099,6 @@ msgstr "Autres dispositifs amovibles"
 msgid "Other peripherals"
 msgstr "Autres périphériques"
 
-msgid "empty"
-msgstr ""
-
 msgid "CompactFlash: %1 (write-protected)"
 msgstr ""
 
@@ -1531,6 +1528,9 @@ msgid "Raise IRQ 2 on every vertical retrace"
 msgstr ""
 
 msgid "Skip BIOS timer checks (CPU upgrades)"
+msgstr ""
+
+msgid "Override CPU type in BDA (0480h)"
 msgstr ""
 
 msgid "Graphics GDC clock (SW2-8)"
@@ -3756,9 +3756,6 @@ msgid "Dark"
 msgstr "Sombre"
 
 msgid "Style:"
-msgstr ""
-
-msgid "Windows 11"
 msgstr ""
 
 msgid "Windows Native"
