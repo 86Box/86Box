@@ -438,7 +438,12 @@ rage128_lfb_write_full(uint32_t addr, uint32_t val, void *priv, uint32_t len)
         *(uint16_t *) &svga->vram[addr] = (uint16_t) val;
     else
         *(uint32_t *) &svga->vram[addr] = val;
+    /* A store that crosses a 4 KB page changes both pages, and the
+       display redraws a line only where its pages are marked, so the
+       page of the last byte is marked too. */
     svga->changedvram[addr >> 12] = svga->monitor->mon_changeframecount;
+    svga->changedvram[((addr + len - 1u) & dev->vram_mask) >> 12]
+        = svga->monitor->mon_changeframecount;
     r128_vram_hnew(dev, addr, len);
     if (t0)
         rage128_lfbt_leave(dev, t0, t1, t2, rage128_now_ns());

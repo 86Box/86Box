@@ -56,6 +56,7 @@ cpu_state_t cpu_state;
 extern int      harness_cfg_memory_mb;
 extern int      harness_cfg_render_threads;
 extern int      harness_cfg_recompiler;
+extern int      harness_cfg_instance;
 extern int      harness_log_quiet;
 extern int      harness_ticks_override;
 extern uint32_t harness_ticks_ms;
@@ -18658,6 +18659,41 @@ run_maxx(void)
     maxx_close(maxx);
 }
 
+/* The MAXX installed as the second video card (86Box adds it as
+   instance 2). Chip A takes the same vga_disable strap a single board
+   takes there, so both chips carry the strap that turns off legacy VGA
+   decode (the decode itself follows the strap in shared code); chip B's
+   strap and subsystem are the board's and do not change. */
+static void
+run_maxx_secondary(void)
+{
+    r128_maxx_t *maxx;
+    rage128_t   *a;
+    rage128_t   *b;
+
+    harness_cfg_memory_mb = 32;
+    harness_cfg_instance  = 2;
+    maxx                  = maxx_init(&ati_rage128_maxx_device);
+    harness_cfg_instance  = 1;
+    a                     = maxx->chip[MAXX_A];
+    b                     = maxx->chip[MAXX_B];
+
+    check32("maxx-secondary: chip A strapped VGA_DISABLE", (uint32_t) a->vga_disabled, 1);
+    check32("maxx-secondary: chip A CONFIG_XSTRAP = ADDIN_CARD | VGA_DISABLE",
+            rd(a, RAGE128_CONFIG_XSTRAP), 0x00002001);
+    check32("maxx-secondary: chip A class 0380 (other display)",
+            rd(a, RAGE128_CONFIG_MIRROR_BASE + 0x08) >> 16, 0x0380);
+    check32("maxx-secondary: chip A CONFIG_CNTL VGA_IO_DIS",
+            rd(a, RAGE128_CONFIG_CNTL) & RAGE128_CFG_VGA_IO_DIS, RAGE128_CFG_VGA_IO_DIS);
+    check32("maxx-secondary: chip B strapped VGA_DISABLE", (uint32_t) b->vga_disabled, 1);
+    check32("maxx-secondary: chip B CONFIG_XSTRAP = VGA_DISABLE",
+            rd(b, RAGE128_CONFIG_XSTRAP), 0x00000001);
+    check32("maxx-secondary: chip B subsystem 0x2001", (uint32_t) b->pci_subsys_id, 0x2001);
+    check32("maxx-secondary: chip B class 0380 (other display)",
+            rd(b, RAGE128_CONFIG_MIRROR_BASE + 0x08) >> 16, 0x0380);
+    maxx_close(maxx);
+}
+
 /* ------------------------------------------------------------------ */
 /* Monitor EDID choice. A Rage 128 board passes the shared DDC code its
    own monitor, the high-resolution CRT table ddc_edid_hires_crt, and the
@@ -19563,6 +19599,12 @@ vectors_bm910(rage128_t *dev)
     uint8_t  vb[64];
     uint32_t pkt[2];
 
+    /* 0: BM_QUEUE_STATUS at its reset value before any list: every VIP
+       queue's EMPTY count 2, BM_VIDCAP_EMPTY 8, every ACTIVE bit 0 (Bus
+       Master supplement: BM_QUEUE_STATUS, pages BM-1 to BM-2) */
+    check32("bm 910: BM_QUEUE_STATUS idle after init", rd(dev, RAGE128_BM_QUEUE_STATUS),
+            0x00802222);
+
     harness_ram_alloc();
     pci_wr8(0x04, pci_rd8(0x04) | 0x04);
     wr(dev, RAGE128_BUS_CNTL, rd(dev, RAGE128_BUS_CNTL) & ~RAGE128_BUS_CNTL_BUS_MASTER_DIS);
@@ -19587,6 +19629,9 @@ vectors_bm910(rage128_t *dev)
             0x5a5a5a5a);
     check32("bm 910: end of list sets BUSMASTER_EOL",
             rd(dev, RAGE128_GEN_INT_STATUS) & BM910_EOL_INT, BM910_EOL_INT);
+    /* the list has ended, so its queue is empty and idle again */
+    check32("bm 910: BM_QUEUE_STATUS idle after a list", rd(dev, RAGE128_BM_QUEUE_STATUS),
+            0x00802222);
 
     /* 4, 6, 7: three entries, one 320-byte row each at a 640-byte pitch,
        with the interrupt enabled: INTA rises at the end, and writing 1
@@ -19723,6 +19768,8 @@ vectors_bm910(rage128_t *dev)
     b = rd(dev, RAGE128_GEN_INT_STATUS) & BM910_EOL_INT;
     printf("bm 910: chip reset %08x %08x\n", a, b);
     check_true("bm 910: reset clears BUF and EOL", a == 0 && b == 0);
+    check32("bm 910: BM_QUEUE_STATUS idle after reset", rd(dev, RAGE128_BM_QUEUE_STATUS),
+            0x00802222);
 }
 
 static void
@@ -36052,13 +36099,13 @@ run_tex_cache_wrap(void)
 
 /* ------------------------------------------------------------------ */
 /* Unit lfb-marks: the store marks of a word or dword aperture store.  */
-/* After its bytes, every store into local memory sets changedvram of  */
-/* the page it starts in, and for every page it touches the 64 KB      */
-/* piece mark and then the any-mark of the levels the CPU lanes keep,  */
-/* the 4 KB page mark of the levels cached with a GPU backend, and the */
-/* host-newer page mark of the GPU mirror. The submit thread clears    */
-/* those marks as it copies, so a store that lands after a clear has   */
-/* to set them again even where an earlier store had set them already. */
+/* After its bytes, every store into local memory sets, for every page */
+/* it touches, changedvram, the 64 KB piece mark and then the any-mark */
+/* of the levels the CPU lanes keep, the 4 KB page mark of the levels  */
+/* cached with a GPU backend, and the host-newer page mark of the GPU  */
+/* mirror. The submit thread clears those marks as it copies, so a     */
+/* store that lands after a clear has to set them again even where an  */
+/* earlier store had set them already.                                 */
 /* Each leg stores once to mark the page, clears the marks on one      */
 /* thread, then stores into the same bytes on the other thread, both   */
 /* ways round. The thread join orders each clear before the next      */
@@ -36173,10 +36220,8 @@ lm_check(rage128_t *dev, const char *leg, const lm_job_t *j, int cst)
     snprintf(name, sizeof(name), "lfb marks: %s: kept-level any-mark set", leg);
     check32(name, atomic_load(&ts->keep_any), 1);
     for (uint32_t p = j->off >> 12; p <= (j->off + j->len - 1u) >> 12; p++) {
-        if (p == j->off >> 12) {
-            snprintf(name, sizeof(name), "lfb marks: %s: page %05x changedvram set", leg, p);
-            check32(name, dev->svga.changedvram[p], LM_CFC);
-        }
+        snprintf(name, sizeof(name), "lfb marks: %s: page %05x changedvram set", leg, p);
+        check32(name, dev->svga.changedvram[p], LM_CFC);
         snprintf(name, sizeof(name), "lfb marks: %s: page %05x kept-level piece mark set", leg, p);
         check32(name, atomic_load(&ts->keep_pg[p >> (R128_TEX_KEEP_SHIFT - 12)]), 1);
         snprintf(name, sizeof(name), "lfb marks: %s: page %05x host-newer mark set", leg, p);
@@ -36367,7 +36412,7 @@ static const char *const shard_units[] = {
     "sec-persp", "sec-only", "dst-1555-4444", "plane-mask-alias", "zoff-tfog",
     "stipple-fast", "lanegap-expectedfail", "gpu-carry", "gpu-r2d", "tex-keep",
     "tex-batch", "tex-cache-store", "gpu-stage-modes", "lfb-marks",
-    "tex-keep-wrap", "tex-cache-wrap"
+    "maxx-secondary", "tex-keep-wrap", "tex-cache-wrap"
 };
 static char *selected_units;
 
@@ -37062,6 +37107,8 @@ main(int argc, char **argv)
         run_amcgpio();
     if (unit_selected("maxx"))
         run_maxx();
+    if (unit_selected("maxx-secondary"))
+        run_maxx_secondary();
     if (unit_selected("ddc-edid"))
         run_ddc_edid();
     if (unit_selected("i2c-hw"))

@@ -17,8 +17,9 @@ offered only on arm64 and x86-64 hosts) and the GPU raster backend (off by
 default, offered only on builds with the Vulkan headers). A Rage Fury Pro
 or Xpert 128 added as a second video card is strapped as "not the system
 VGA controller": it decodes no legacy VGA I/O or memory and the driver
-reaches it through its PCI apertures only. The MAXX's first chip always
-decodes VGA.
+reaches it through its PCI apertures only. The Rage Fury MAXX follows
+the same rule: as the first video card its first chip decodes VGA, as a
+second video card neither chip does.
 
 ## Supplied ROMs
 
@@ -166,11 +167,12 @@ blend. The Pro register guide describes only the color conversion
 register from this block; the field layouts come from the Multimedia
 Registers supplement and from what xf86-video-r128 writes for Xv, and
 the subpicture registers, which no public document lays out, are modeled
-from what ATI's Windows driver writes. The compositor is a model of the
-result, not of the chip's datapath: it takes the nearest source pixel
-and line, where the chip filters with two- and four-tap filters. The
-filter coefficients, the programmable color conversion matrix, the
-deinterlacing pattern and tiled source surfaces are not modeled.
+from what ATI's Windows driver writes. The compositor runs the chip's
+two- and four-tap filters with the hard-coded or programmed
+coefficients, or takes the nearest source sample where the nearest-pick
+bits ask for it, follows the deinterlace pattern, reads tiled source
+surfaces and makes one output per ECP clock; the programmable color
+conversion matrix is not modeled.
 
 `vid_ati_rage128_2d.c` is the 2D GUI engine, a C interpreter for the 2D
 datapath: solid and pattern paints, screen-to-screen and host-data
@@ -456,8 +458,7 @@ Known limits:
   fetch happens at the write-pointer write.
 - The CCE microcode RAM is not modeled; packets run as C code.
 - Setup driven by CPU writes of the 3D vertex registers is not modeled.
-- The overlay takes the nearest source sample; its filters, color matrix,
-  deinterlacing and tiled sources are not modeled.
+- The overlay's programmable color conversion matrix is not modeled.
 - The video input port is not emulated, and extended overscan in VGA
   modes and memory checkerboarding are not modeled.
 - The 16-bit pseudocolor texture type samples as opaque white.

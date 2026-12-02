@@ -13,11 +13,14 @@
  *          On AGP a chip's idsel# strap picks AD16 or AD17 as its IDSEL,
  *          that is device 0 or 1 on the AGP bus (GCS: External Straps,
  *          p. 4-32 / PDF 80). The board is modeled with chip A as device 0
- *          and chip B as device 1. Chip A is the system VGA.
- *          Chip B is modeled with the vga_disable strap, which makes a chip
- *          "only an extended mode controller" (same page), so only chip A
- *          decodes the legacy VGA ranges. One video BIOS image sits behind
- *          chip A's expansion ROM BAR.
+ *          and chip B as device 1. Chip A is the system VGA when the board
+ *          is the first video card. Chip B is modeled with the vga_disable
+ *          strap, which makes a chip "only an extended mode controller"
+ *          (same page), so chip B never decodes the legacy VGA ranges.
+ *          Chip A decodes them when the board is the first video card; as
+ *          a second video card it takes the vga_disable strap too, like a
+ *          single board. One video BIOS image sits behind chip A's
+ *          expansion ROM BAR.
  *
  *          The two chips share one monitor connector. The chip documents
  *          do not describe the board logic that picks which chip's CRTC
@@ -494,8 +497,13 @@ maxx_init(const device_t *info)
     r128_maxx_t *maxx = calloc(1, sizeof(r128_maxx_t));
     const char  *lg   = getenv("R128_MAXX_LOG");
 
+    /* Chip A takes the strap a single board takes: the system VGA when
+       the board is the first video card, vga_disable when 86Box adds it
+       as a second one (instance 2 and up), so it does not decode the
+       legacy VGA ranges alongside the primary card. Chip B is strapped
+       vga_disable either way. */
     const rage128_chip_cfg_t cfg_a = {
-        .vga_disabled = 0,
+        .vga_disabled = device_get_instance() > 1,
         .subsys_strap = 0,
         .rom_path     = MAXX_ROM_PATH,
         .cap_tag      = "A",
@@ -509,8 +517,8 @@ maxx_init(const device_t *info)
        AX=A005 and uses the I/O base in the answer, which is the
        answering chip's own, for adapter 1, its primary (RE: ATI2I9AU.DLL
        @0002:0821; BIOS side RE: FuryMAXX_zerostate.VBI @c000:55b4). So
-       INT 10h has to stay with chip A, the VGA chip. In the emulator,
-       Windows 98 then re-POSTs chip B from the same image. */
+       INT 10h has to stay with chip A, the chip with the flash. In the
+       emulator, Windows 98 then re-POSTs chip B from the same image. */
     const rage128_chip_cfg_t cfg_b = {
         .vga_disabled = 1,
         .subsys_strap = MAXX_SUBSYS_SECONDARY,
@@ -553,8 +561,10 @@ maxx_init(const device_t *info)
     maxx->locked = 0;
     maxx_route_output(maxx);
 
-    rage128_log("MAXX: two chips, A subsys %04x (VGA), B subsys %04x (VGA_DISABLE)\n",
-                maxx->chip[MAXX_A]->pci_subsys_id, maxx->chip[MAXX_B]->pci_subsys_id);
+    rage128_log("MAXX: two chips, A subsys %04x (%s), B subsys %04x (VGA_DISABLE)\n",
+                maxx->chip[MAXX_A]->pci_subsys_id,
+                maxx->chip[MAXX_A]->vga_disabled ? "VGA_DISABLE" : "VGA",
+                maxx->chip[MAXX_B]->pci_subsys_id);
     return maxx;
 }
 

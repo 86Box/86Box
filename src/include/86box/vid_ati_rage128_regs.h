@@ -477,12 +477,19 @@
    paragraph-aligned physical address of a descriptor table in [31:4],
    and an ACTIVE register, [R], with the same layout. The three capture
    buffers, BM_VIDCAP_ACTIVE and BM_GUI have the same layout and are
-   [RW]. Every field resets to 0. */
+   [RW]. Every field resets to 0 except the EMPTY counts of
+   BM_QUEUE_STATUS. */
 #define RAGE128_BM_FRAME_BUF_OFFSET  0x0a00
 #define RAGE128_BM_SYSTEM_MEM_ADDR   0x0a04
 #define RAGE128_BM_COMMAND           0x0a08
 #define RAGE128_BM_STATUS            0x0a0c
 #define RAGE128_BM_QUEUE_STATUS      0x0a10
+/* BM_QUEUE_STATUS at its reset value, every queue empty and idle:
+   BM_VIP0_EMPTY to BM_VIP3_EMPTY [15:0] are 2 each, BM_VIDCAP_EMPTY
+   [23:20] is 8, and the _ACTIVE bits [31:24] are 0 (Bus Master
+   supplement: BM_QUEUE_STATUS, pages BM-1 to BM-2). Same bits as the
+   idle BM_QUEUE_FREE_STATUS. */
+#define RAGE128_BM_QUEUE_STATUS_IDLE 0x00802222
 #define RAGE128_BM_VIP0_BUF          0x0a20 /* VIPn_BUF at 0x0a20 + n * 0x10 */
 #define RAGE128_BM_VIP0_ACTIVE       0x0a24 /* VIPn_ACTIVE at 0x0a24 + n * 0x10 */
 #define RAGE128_BM_VIP3_ACTIVE       0x0a54
