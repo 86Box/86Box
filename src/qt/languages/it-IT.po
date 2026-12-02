@@ -458,17 +458,11 @@ msgstr "%1 MHz"
 msgid "FPU:"
 msgstr "FPU:"
 
-msgid "Memory-mapped floating-point coprocessor at C0000000h. Compatible programs can use it alongside or in place of a 387."
-msgstr "Coprocessore a virgola mobile mappato in memoria all'indirizzo C0000000h. I programmi compatibili possono utilizzarlo insieme a un 387, oppure al suo posto."
+msgid "Weitek WTL 3167/4167 coprocessor"
+msgstr "Coprocessore Weitek WTL 3167/4167"
 
-msgid "Weitek WTL 3167 coprocessor"
-msgstr "Coprocessore Weitek WTL 3167"
-
-msgid "Memory-mapped floating-point coprocessor at C0000000h for compatible 486 software."
-msgstr "Coprocessore a virgola mobile mappato in memoria all'indirizzo C0000000h per software compatibile con 486."
-
-msgid "Weitek WTL 4167 coprocessor"
-msgstr "Coprocessore Weitek WTL 4167"
+msgid "Memory-mapped floating-point coprocessor at C0000000h for compatible 386/486 software."
+msgstr "Coprocessore a virgola mobile mappato in memoria all'indirizzo C0000000h per software compatibile con 386/486."
 
 msgid "Internal"
 msgstr "Interno"

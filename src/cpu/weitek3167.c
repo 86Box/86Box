@@ -109,8 +109,7 @@ typedef struct weitek_t {
     mem_mapping_t mapping;
 } weitek_t;
 
-int weitek_3167 = 0;
-int weitek_4167 = 0;
+int weitek_fpu = 0;
 
 #ifdef ENABLE_WEITEK_LOG
 int weitek_do_log = ENABLE_WEITEK_LOG;
@@ -140,7 +139,7 @@ weitek_cpu_family_ok(const cpu_family_t *family)
 int
 weitek_fitted(void)
 {
-    return weitek_3167 && weitek_cpu_family_ok(cpu_f) && !machine_has_flags(machine, MACHINE_NO_FPU_SOCKET);
+    return weitek_fpu && weitek_cpu_family_ok(cpu_f) && !machine_has_flags(machine, MACHINE_NO_FPU_SOCKET);
 }
 
 int
@@ -149,27 +148,21 @@ weitek_4167_supported(const cpu_family_t *family, int machine_id)
     /* The option supplies the 4167 socket on a native 486 bus. A 486
        upgrade in a 386 socket still uses the 386 bus. */
     const uint32_t packages = CPU_PKG_SOCKET1 | CPU_PKG_SOCKET3 | CPU_PKG_SOCKET3_PC330;
-    uint32_t       board;
 
     if ((family == NULL) || machine_has_flags(machine_id, MACHINE_NO_FPU_SOCKET))
         return 0;
-
-    /* A Socket 3 board also takes the Socket 1 parts (as cpu_is_eligible()). */
-    board = machines[machine_id].cpu.package;
-    if (board & CPU_PKG_SOCKET3)
-        board |= CPU_PKG_SOCKET1;
 
     /* The Pentium OverDrive has no 4167 interface. */
     if (family->cpus[0].cpu_type == CPU_P24T)
         return 0;
 
-    return !!(family->package & board & packages);
+    return !!(family->package & packages);
 }
 
 int
 weitek_4167_fitted(void)
 {
-    return weitek_4167 && weitek_4167_supported(cpu_f, machine);
+    return weitek_fpu && weitek_4167_supported(cpu_f, machine);
 }
 
 /* INTR: an exception accumulated in AE whose mask bit in EM is low. It is a

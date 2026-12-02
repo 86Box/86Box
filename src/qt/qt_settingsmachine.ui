@@ -467,24 +467,10 @@
           <bool>false</bool>
          </property>
          <property name="toolTip">
-          <string>Memory-mapped floating-point coprocessor at C0000000h. Compatible programs can use it alongside or in place of a 387.</string>
+          <string>Memory-mapped floating-point coprocessor at C0000000h for compatible 386/486 software.</string>
          </property>
          <property name="text">
-          <string>Weitek WTL 3167 coprocessor</string>
-         </property>
-        </widget>
-       </item>
-
-       <item>
-        <widget class="QCheckBox" name="checkBoxWeitek4167">
-         <property name="enabled">
-          <bool>false</bool>
-         </property>
-         <property name="toolTip">
-          <string>Memory-mapped floating-point coprocessor at C0000000h for compatible 486 software.</string>
-         </property>
-         <property name="text">
-          <string>Weitek WTL 4167 coprocessor</string>
+          <string>Weitek WTL 3167/4167 coprocessor</string>
          </property>
         </widget>
        </item>
@@ -717,7 +703,6 @@ Fast: Only updates the counters on demand, which may break timing-sensitive soft
   <tabstop>comboBoxWaitStates</tabstop>
   <tabstop>spinBoxRAM</tabstop>
   <tabstop>checkBoxWeitek</tabstop>
-  <tabstop>checkBoxWeitek4167</tabstop>
   <tabstop>radioButtonPitModeAuto</tabstop>
   <tabstop>radioButtonPitModeAccurate</tabstop>
   <tabstop>radioButtonPitModeFast</tabstop>

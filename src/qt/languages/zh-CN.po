@@ -457,18 +457,11 @@ msgstr "%1 MHz"
 msgid "FPU:"
 msgstr "浮点处理器 (FPU):"
 
-msgid "Memory-mapped floating-point coprocessor at C0000000h. Compatible programs can use it alongside or in place of a 387."
-msgstr "位于 C0000000h 地址处的内存映射浮点协处理器。兼容程序既可将其与 387 "
-"配合使用，也可直接用其替代 387。"
+msgid "Weitek WTL 3167/4167 coprocessor"
+msgstr "Weitek WTL 3167/4167 协处理器"
 
-msgid "Weitek WTL 3167 coprocessor"
-msgstr "Weitek WTL 3167 协处理器"
-
-msgid "Memory-mapped floating-point coprocessor at C0000000h for compatible 486 software."
-msgstr "位于 C0000000h 地址处的内存映射浮点协处理器，供兼容 486 的软件使用。"
-
-msgid "Weitek WTL 4167 coprocessor"
-msgstr "Weitek WTL 4167 协处理器"
+msgid "Memory-mapped floating-point coprocessor at C0000000h for compatible 386/486 software."
+msgstr "位于 C0000000h 地址处的内存映射浮点协处理器，供兼容 386/486 的软件使用。"
 
 msgid "Internal"
 msgstr "内置"
