@@ -716,7 +716,7 @@ public:
             r[TB] = uint16_t((r[TB] + r[temporary]) & mask);
         }
 
-        r[TA] = uint16_t(((r[TA] << 1) | !division_negative_) & mask);
+        r[TA] = uint16_t(((r[TA] << 1) | (division_negative_ ? 0 : 1)) & mask);
         setupAlu<alu_repeat, writeFlags>(Alu::Div, temporary);
     }
 
