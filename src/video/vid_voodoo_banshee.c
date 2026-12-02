@@ -51,6 +51,7 @@
 #include <86box/vid_voodoo_texture.h>
 #include <86box/vid_video_input.h>
 #include <86box/vid_vpx3225d.h>
+#include <86box/vid_msp3405d.h>
 
 #define ROM_BANSHEE                 "roms/video/voodoo/Pci_sg.rom"
 #define ROM_BANSHEE_AGP             "roms/video/voodoo/Agp_sg.rom"
@@ -165,6 +166,7 @@ typedef struct banshee_t {
     void *i2c, *i2c_ddc, *ddc;
 
     vpx3225d_t              vpx;
+    msp3405d_t              msp;
     bool                    vpx_present;
     video_input_consumer_t *vin_consumer;
     bool                    vin_active;
@@ -3811,6 +3813,8 @@ banshee_init_common(const device_t *info, const char *fn, const int has_sgram,
     if (banshee->vpx_present) {
         vpx3225d_reset(&banshee->vpx);
         vpx3225d_i2c_attach(i2c_gpio_get_bus(banshee->i2c), VPX3225D_DEFAULT_ADDRESS, &banshee->vpx);
+        msp3405d_reset(&banshee->msp);
+        msp3405d_i2c_attach(i2c_gpio_get_bus(banshee->i2c), MSP3405D_DEFAULT_ADDRESS, &banshee->msp);
         banshee->vpx_field_pixels = malloc(VPX3225D_MAX_WIDTH * VIDEO_INPUT_PAL_HEIGHT);
         banshee->vin_consumer     = video_input_consumer_attach(banshee_vin_notify, banshee);
         timer_add(&banshee->vmi_timer, banshee_vmi_poll, banshee, 0);
@@ -4036,8 +4040,10 @@ banshee_close(void *priv)
         video_input_consumer_detach(banshee->vin_consumer);
         banshee->vin_consumer = NULL;
     }
-    if (banshee->vpx_present)
+    if (banshee->vpx_present) {
         vpx3225d_i2c_detach(i2c_gpio_get_bus(banshee->i2c), VPX3225D_DEFAULT_ADDRESS, &banshee->vpx);
+        msp3405d_i2c_detach(i2c_gpio_get_bus(banshee->i2c), MSP3405D_DEFAULT_ADDRESS, &banshee->msp);
+    }
     free(banshee->vpx_field_pixels);
 
     voodoo_card_close(banshee->voodoo);

@@ -233,6 +233,8 @@ if(BUILD_TESTING)
         ../../src/video/vid_video_input.c
         ../../src/video/vid_vpx3225d.c
         ../../src/video/vid_vpx3225d_i2c.c
+        ../../src/video/vid_msp3405d.c
+        ../../src/video/vid_msp3405d_i2c.c
         ../../src/video/vid_svga_render.c
         ../../src/device/i2c.c
         ../../src/device/i2c_gpio.c
@@ -254,4 +256,15 @@ if(BUILD_TESTING)
         target_link_libraries(vid_capture_cards_tests PRIVATE m)
     endif()
     add_test(NAME VideoInput.CaptureCards COMMAND vid_capture_cards_tests)
+
+    add_executable(vid_msp3405d_tests
+        vid_msp3405d_test.c
+        ../../src/video/vid_msp3405d.c
+    )
+    set_target_properties(vid_msp3405d_tests PROPERTIES WIN32_EXECUTABLE OFF)
+    target_include_directories(vid_msp3405d_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    add_test(NAME VideoInput.MSP3405D COMMAND vid_msp3405d_tests)
 endif()

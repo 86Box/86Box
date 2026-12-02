@@ -23,6 +23,8 @@ add_library(vid OBJECT
     vid_video_input.c
     vid_vpx3225d.c
     vid_vpx3225d_i2c.c
+    vid_msp3405d.c
+    vid_msp3405d_i2c.c
 
     # PowerVR PCX1/PCX2 add-on
     vid_powervr_pcx.c

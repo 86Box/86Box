@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
  * Register-level capture tests for Voodoo3 3500 TV, Cirrus GD5446, and Cirrus GD5480:
- * - I2C probe of VPX3225D (JEDEC/part ID)
+ * - I2C probe of VPX3225D (JEDEC/part ID) and MSP 3405D (version/product code)
  * - Signal lock and field parity
  * - Deterministic UYVY pattern capture into VRAM (stride, clipping, decimation,
  *   byte order, buffer rotation, completion status/IRQ, overlay address update)
@@ -45,6 +45,7 @@
 #include <86box/vid_voodoo_texture.h>
 #include <86box/vid_video_input.h>
 #include <86box/vid_vpx3225d.h>
+#include <86box/vid_msp3405d.h>
 
 /* ---- Global stubs ---- */
 int       dopause = 0;
@@ -428,6 +429,80 @@ v3_i2c_set(void *ctx, bool scl, bool sda)
 static bool v3_i2c_get_scl(void *ctx) { return (banshee_ext_inl(Video_vidSerialParallelPort, ctx) & VIDSERIAL_I2C_SCK_R) != 0; }
 static bool v3_i2c_get_sda(void *ctx) { return (banshee_ext_inl(Video_vidSerialParallelPort, ctx) & VIDSERIAL_I2C_SDA_R) != 0; }
 
+static bool
+sw_msp_probe(const i2c_pins_t *p)
+{
+    sw_i2c_start(p);
+    const bool ack = sw_i2c_write_byte(p, 0x80u);
+    sw_i2c_stop(p);
+    return ack;
+}
+
+static void
+sw_msp_write(const i2c_pins_t *p, uint8_t sub, uint16_t reg, uint16_t val)
+{
+    sw_i2c_start(p);
+    assert(sw_i2c_write_byte(p, 0x80u));
+    assert(sw_i2c_write_byte(p, sub));
+    assert(sw_i2c_write_byte(p, (uint8_t) (reg >> 8)));
+    assert(sw_i2c_write_byte(p, (uint8_t) reg));
+    assert(sw_i2c_write_byte(p, (uint8_t) (val >> 8)));
+    assert(sw_i2c_write_byte(p, (uint8_t) val));
+    sw_i2c_stop(p);
+}
+
+static uint16_t
+sw_msp_read(const i2c_pins_t *p, uint8_t sub, uint16_t reg)
+{
+    sw_i2c_start(p);
+    assert(sw_i2c_write_byte(p, 0x80u));
+    assert(sw_i2c_write_byte(p, sub));
+    assert(sw_i2c_write_byte(p, (uint8_t) (reg >> 8)));
+    assert(sw_i2c_write_byte(p, (uint8_t) reg));
+    sw_i2c_start(p);
+    assert(sw_i2c_write_byte(p, 0x81u));
+    const uint8_t hi = sw_i2c_read_byte(p, true);
+    const uint8_t lo = sw_i2c_read_byte(p, false);
+    sw_i2c_stop(p);
+    return (uint16_t) ((hi << 8) | lo);
+}
+
+static void
+test_voodoo3_msp(banshee_t *b)
+{
+    i2c_pins_t pins = { v3_i2c_set, v3_i2c_get_scl, v3_i2c_get_sda, b };
+
+    assert(sw_msp_probe(&pins));
+    /* mspapi.dll MSPInit reads DSP 001Eh/001Fh first. */
+    assert(sw_msp_read(&pins, 0x13u, 0x001eu) == MSP3405D_VERSION_CODE);
+    assert(sw_msp_read(&pins, 0x13u, 0x001fu) == MSP3405D_PRODUCT_CODE);
+
+    /* Reset telegrams <80 00 80 00>, <80 00 00 00>. */
+    sw_msp_write(&pins, 0x12u, 0x0000u, 0x7300u);
+    sw_i2c_start(&pins);
+    assert(sw_i2c_write_byte(&pins, 0x80u));
+    assert(sw_i2c_write_byte(&pins, 0x00u));
+    assert(sw_i2c_write_byte(&pins, 0x80u));
+    assert(sw_i2c_write_byte(&pins, 0x00u));
+    sw_i2c_stop(&pins);
+    assert(sw_msp_read(&pins, 0x13u, 0x0000u) == 0x0000u);
+    sw_i2c_start(&pins);
+    assert(sw_i2c_write_byte(&pins, 0x80u));
+    assert(sw_i2c_write_byte(&pins, 0x00u));
+    assert(sw_i2c_write_byte(&pins, 0x00u));
+    assert(sw_i2c_write_byte(&pins, 0x00u));
+    sw_i2c_stop(&pins);
+
+    /* DSP registers read back; autodetect follows the NTSC video input. */
+    sw_msp_write(&pins, 0x12u, 0x0008u, 0x0320u);
+    assert(sw_msp_read(&pins, 0x13u, 0x0008u) == 0x0320u);
+    sw_msp_write(&pins, 0x10u, 0x0020u, 0x0001u);
+    assert(sw_msp_read(&pins, 0x11u, 0x007eu) == 0x0002u);
+
+    /* The VPX at 43h still answers alongside. */
+    assert(sw_vpx_read_direct(&pins, 0x00u) == 0xecu);
+}
+
 static void
 test_voodoo3_3500(void)
 {
@@ -435,6 +510,10 @@ test_voodoo3_3500(void)
     strcpy(g_cfg_bios, "compaq_voodoo3_3500_agp");
     banshee_t *compaq = v3_3500_agp_bios_init(&voodoo_3_3500_agp_device);
     assert(!compaq->vpx_present);
+    {
+        i2c_pins_t cpins = { v3_i2c_set, v3_i2c_get_scl, v3_i2c_get_sda, compaq };
+        assert(!sw_msp_probe(&cpins)); /* no MSP 3405D either */
+    }
     banshee_close(compaq);
 
     /* Retail 3500 NTSC */
@@ -442,6 +521,8 @@ test_voodoo3_3500(void)
     banshee_t *b = v3_3500_agp_bios_init(&voodoo_3_3500_agp_device);
     assert(b->vpx_present);
     video_input_sync_active();
+
+    test_voodoo3_msp(b);
 
     i2c_pins_t pins = { v3_i2c_set, v3_i2c_get_scl, v3_i2c_get_sda, b };
     program_vpx_640x240_ntsc(&pins);
