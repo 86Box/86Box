@@ -73,11 +73,13 @@ void rage128_log(const char *fmt, ...);
    low half and the P3 end in the high half, src_h the luma height in
    the low half and the chroma height in the high half, and adjust the
    signed brightness in byte 0 and the two saturation gains in bytes 1
-   and 2. ctl holds OV0_FILTER_CNTL [3:0], OV0_P1_H_STEP_BY at [6:4] and
-   OV0_P23_H_STEP_BY at [10:8]. tile describes the P1, U and V planes in
-   bytes 0 to 2, each with OV0_VID_BUF0_TILED_ADRS in bit 0, the
-   OV0_PITCH0_SKIP_LINES code of the pitch register the plane selects in
-   bits 2:1 and OV0_BUF0_1ST_LINE_LSBS in bits 7:3. coef holds
+   and 2. ctl holds OV0_FILTER_CNTL [3:0], OV0_P1_H_STEP_BY at [6:4],
+   OV0_P23_H_STEP_BY at [10:8], and OV0_HORZ_PICK_NEAREST and
+   OV0_VERT_PICK_NEAREST of OV0_SCALE_CNTL at bits 12 and 13, and
+   ECP_DIV of VCLK_ECP_CNTL at [15:14]. tile describes the P1, U and V
+   planes in bytes 0 to 2, each with OV0_VID_BUF0_TILED_ADRS in bit 0,
+   the OV0_PITCH0_SKIP_LINES code of the pitch register the plane
+   selects in bits 2:1 and OV0_BUF0_1ST_LINE_LSBS in bits 7:3. coef holds
    OV0_FOUR_TAP_COEF_0 to OV0_FOUR_TAP_COEF_4 as written. */
 typedef struct r128_ov0_frame_t {
     uint32_t fmt, w, h, vram_mask;

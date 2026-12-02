@@ -23688,6 +23688,162 @@ vectors_ov0_filter(rage128_t *dev)
     }
     check_true("ov0 filter: 2x vertical four-tap kernel (STEP_BY 0)", ok && levels >= 6);
 
+    /* Legs 7 to 11: OV0_HORZ_PICK_NEAREST (bit 2) and OV0_VERT_PICK_NEAREST
+       (bit 3) of OV0_SCALE_CNTL fix the horizontal and vertical filter
+       phase at 0 (Multimedia supplement: OV0_SCALE_CNTL). The accumulator
+       still steps, so each output takes the kernel's phase-0 taps at the
+       position's integer part; ATI's phase 0 is (0, 32, 0, 0), so the
+       output is source pixel or line floor(position), each one twice at
+       2x. Each bit leaves the other direction filtering. */
+    {
+        const uint32_t pk = RAGE128_OV0_SCALER_ENABLE
+            | (RAGE128_OV0_SCALER_SOURCE_VYUY422 << RAGE128_OV0_SCALER_FORMAT_SHIFT);
+
+        for (int leg = 0; leg < 2; leg++) {
+            /* leg 7: the leg 1 setup with bit 2 (fixed); leg 8 with bit 3
+               (filters as leg 1) */
+            wr(dev, RAGE128_OV0_VID_BUF0_BASE_ADRS, 0x00500000);
+            wr(dev, RAGE128_OV0_H_INC, (0x0400u << 16) | 0x0800u);
+            wr(dev, RAGE128_OV0_STEP_BY, 0x0101);
+            wr(dev, RAGE128_OV0_V_INC, 0x100000);
+            wr(dev, RAGE128_OV0_P1_V_ACCUM_INIT, 0x00200000);
+            wr(dev, RAGE128_OV0_P1_H_ACCUM_INIT, 0x200c0000);
+            wr(dev, RAGE128_OV0_P23_H_ACCUM_INIT, 0x200a0000);
+            wr(dev, RAGE128_OV0_SCALE_CNTL,
+               pk | (leg ? RAGE128_OV0_SCALER_VERT_PICK_NEAREST : RAGE128_OV0_SCALER_HORZ_PICK_NEAREST));
+            svga->displine = 0;
+            memset(bm->line[0], 0, 64 * sizeof(uint32_t));
+            rage128_overlay_draw(svga, 0);
+            ok     = 1;
+            levels = 0;
+            for (int i = 1; i < 24; i++) {
+                int64_t pos = (int64_t) 0x80000 * i - 0x40000; /* 0.5 i - 0.25 */
+                int     y   = leg ? ov0f_tap4(col, 16, pos, ov0f_k)
+                                  : col[ov0f_clamp((int) (pos >> 20), 0, 15)];
+
+                if (y != 16 && y != 235)
+                    levels++;
+                if (bm->line[0][i] != ov0f_grey(y)) {
+                    if (ok)
+                        printf("  ov0 filter: pick nearest leg %d i=%d got %08x want Y %d\n", 7 + leg,
+                               i, bm->line[0][i], y);
+                    ok = 0;
+                }
+            }
+            check_true(leg ? "ov0 filter: VERT_PICK_NEAREST leaves the 2x horizontal filter"
+                           : "ov0 filter: HORZ_PICK_NEAREST, 2x horizontal -> phase 0, source pixel floor(pos)",
+                       ok && (leg ? levels >= 16 : levels == 0));
+        }
+
+        /* legs 9 to 11: 2x vertical as legs 5 and 6, horizontal 1:1 */
+        wr(dev, RAGE128_OV0_VID_BUF0_BASE_ADRS, 0x00501000);
+        wr(dev, RAGE128_OV0_H_INC, (0x0800u << 16) | 0x1000u);
+        wr(dev, RAGE128_OV0_P1_H_ACCUM_INIT, 0x30000000);
+        wr(dev, RAGE128_OV0_P23_H_ACCUM_INIT, 0x200c0000);
+        wr(dev, RAGE128_OV0_V_INC, 0x080000);
+        for (int leg = 0; leg < 3; leg++) {
+            int four = leg == 1;
+            int vert = leg < 2;
+
+            wr(dev, RAGE128_OV0_STEP_BY, four ? 0x0000 : 0x0101);
+            wr(dev, RAGE128_OV0_P1_V_ACCUM_INIT, four ? 0x002c0000 : 0x001c0000);
+            wr(dev, RAGE128_OV0_SCALE_CNTL,
+               pk | (vert ? RAGE128_OV0_SCALER_VERT_PICK_NEAREST : RAGE128_OV0_SCALER_HORZ_PICK_NEAREST));
+            ok     = 1;
+            levels = 0;
+            for (int r = 1; r < 8; r++) {
+                int64_t pos = (int64_t) 0x80000 * r - 0x40000;
+                int     j   = (int) (pos >> 20);
+                int     f   = (int) ((pos >> 17) & 7);
+                int     y   = vert ? line[ov0f_clamp(j, 0, 15)]
+                                   : ((8 - f) * 4 * line[ov0f_clamp(j, 0, 15)]
+                                    + f * 4 * line[ov0f_clamp(j + 1, 0, 15)] + 16)
+                        >> 5;
+
+                if (y != 16 && y != 235)
+                    levels++;
+                svga->displine = r;
+                memset(bm->line[r], 0, 64 * sizeof(uint32_t));
+                rage128_overlay_draw(svga, r);
+                for (int i = 0; i < 16; i++)
+                    if (bm->line[r][i] != ov0f_grey(y)) {
+                        if (ok)
+                            printf("  ov0 filter: pick nearest leg %d r=%d i=%d got %08x want Y %d\n",
+                                   9 + leg, r, i, bm->line[r][i], y);
+                        ok = 0;
+                    }
+            }
+            check_true(leg == 0   ? "ov0 filter: VERT_PICK_NEAREST, 2x two-tap -> phase 0, source line floor(pos)"
+                       : leg == 1 ? "ov0 filter: VERT_PICK_NEAREST, 2x four-tap -> phase 0, source line floor(pos)"
+                                  : "ov0 filter: HORZ_PICK_NEAREST leaves the 2x vertical blend",
+                       ok && (vert ? levels == 0 : levels >= 6));
+        }
+    }
+
+    /* Legs 12 and 13: the scaler makes one output pixel per ECP clock
+       and repeats it across the 2^ECP_DIV screen pixels of that clock
+       (RRG: VCLK_ECP_CNTL, p. 3-95 / PDF 113), so the drivers scale
+       H_INC by 2^ECP_DIV. A 1:1 window at ECP_DIV 1 has P1 H_INC 0x2000
+       (2.0 per ECP clock): screen pixels 2k and 2k + 1 both show source
+       pixel 2k. Leg 12 is the ECP_DIV 0 control at H_INC 0x1000. The
+       source at 0x502000 is a luma ramp, Y = 16 + 8 x, under neutral
+       chroma; the starts put every output at phase 0. */
+    {
+        uint32_t buf_save  = rd(dev, RAGE128_OV0_VID_BUF0_BASE_ADRS);
+        uint32_t hinc_save = rd(dev, RAGE128_OV0_H_INC);
+        uint32_t step_save = rd(dev, RAGE128_OV0_STEP_BY);
+        uint32_t vinc_save = rd(dev, RAGE128_OV0_V_INC);
+        uint32_t v1_save   = rd(dev, RAGE128_OV0_P1_V_ACCUM_INIT);
+        uint32_t h1_save   = rd(dev, RAGE128_OV0_P1_H_ACCUM_INIT);
+        uint32_t h23_save  = rd(dev, RAGE128_OV0_P23_H_ACCUM_INIT);
+
+        for (int y = 0; y < 16; y++)
+            for (int x = 0; x < 16; x++) {
+                svga->vram[0x502000 + y * 32 + x * 2]     = (uint8_t) (16 + 8 * x);
+                svga->vram[0x502000 + y * 32 + x * 2 + 1] = 0x80;
+            }
+        ov0_src_stored(dev, 0x502000, 0x200);
+        wr(dev, RAGE128_OV0_VID_BUF0_BASE_ADRS, 0x00502000);
+        wr(dev, RAGE128_OV0_STEP_BY, 0x0101);
+        wr(dev, RAGE128_OV0_V_INC, 0x100000);
+        wr(dev, RAGE128_OV0_P1_V_ACCUM_INIT, 0x00200000);
+        wr(dev, RAGE128_OV0_P1_H_ACCUM_INIT, 0x30000000);
+        wr(dev, RAGE128_OV0_P23_H_ACCUM_INIT, 0x30000000);
+        wr(dev, RAGE128_OV0_SCALE_CNTL,
+           RAGE128_OV0_SCALER_ENABLE
+               | (RAGE128_OV0_SCALER_SOURCE_VYUY422 << RAGE128_OV0_SCALER_FORMAT_SHIFT));
+        for (int ecp = 0; ecp < 2; ecp++) {
+            dev->pll_regs[RAGE128_PLL_VCLK_ECP_CNTL] =
+                (ecp_save & ~(3u << RAGE128_ECP_DIV_SHIFT)) | ((uint32_t) ecp << RAGE128_ECP_DIV_SHIFT);
+            wr(dev, RAGE128_OV0_H_INC, ((0x0800u << ecp) << 16) | (0x1000u << ecp));
+            svga->displine = 0;
+            memset(bm->line[0], 0, 64 * sizeof(uint32_t));
+            rage128_overlay_draw(svga, 0);
+            ok = 1;
+            for (int x = 0; x < 16; x++) {
+                int s = (x >> ecp) << ecp; /* source pixel of this ECP clock */
+
+                if (bm->line[0][x] != ov0f_grey(16 + 8 * s)) {
+                    if (ok)
+                        printf("  ov0 filter: ECP_DIV %d x=%d got %08x want source %d (%08x)\n", ecp, x,
+                               bm->line[0][x], s, ov0f_grey(16 + 8 * s));
+                    ok = 0;
+                }
+            }
+            check_true(ecp ? "ov0 filter: ECP_DIV 1, H_INC 0x2000 -> one output per ECP clock, repeated"
+                           : "ov0 filter: ECP_DIV 0, H_INC 0x1000 -> source pixel per screen pixel",
+                       ok);
+        }
+        dev->pll_regs[RAGE128_PLL_VCLK_ECP_CNTL] = ecp_save;
+        wr(dev, RAGE128_OV0_VID_BUF0_BASE_ADRS, buf_save);
+        wr(dev, RAGE128_OV0_H_INC, hinc_save);
+        wr(dev, RAGE128_OV0_STEP_BY, step_save);
+        wr(dev, RAGE128_OV0_V_INC, vinc_save);
+        wr(dev, RAGE128_OV0_P1_V_ACCUM_INIT, v1_save);
+        wr(dev, RAGE128_OV0_P1_H_ACCUM_INIT, h1_save);
+        wr(dev, RAGE128_OV0_P23_H_ACCUM_INIT, h23_save);
+    }
+
     wr(dev, RAGE128_OV0_SCALE_CNTL, 0);
     wr(dev, RAGE128_OV0_KEY_CNTL, 0);
     wr(dev, RAGE128_OV0_FILTER_CNTL, 0);
@@ -24768,6 +24924,112 @@ vectors_ov0_src_wrap_bounds(rage128_t *dev)
 
     wr(dev, RAGE128_OV0_VID_BUF0_BASE_ADRS, 0x00500000);
     wr(dev, RAGE128_OV0_SCALE_CNTL, 0);
+    wr(dev, RAGE128_OV0_KEY_CNTL, 0);
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save);
+    target_free(svga, bm);
+}
+
+/* A packed 4:2:2 source with an even P1 X end reads one chroma pair
+   past the last whole luma pixel: P1 X end 14 shows pixels 0 to 14, and
+   pixel 14's pair holds bytes 28 to 31, so that pair's Cr byte (byte 31
+   of a YUY2 line, byte 30 of a UYVY line) is read although pixel 15's
+   luma is not. A store to the last line's bytes 30 and 31 after a
+   compose must make the GPU lane compose again: under R128_GPU=verify
+   the frame count rises by two, and the CPU compositor diffs the GPU
+   row, so a mismatched pixel is a store the source bounds missed. YUY2
+   runs at the smallest nonzero pitch, 16, and at pitch 0, where every
+   line reads the same row; UYVY runs at pitch 0. The check needs the
+   verifying GPU backend, so other runs print SKIP. */
+static void
+vectors_ov0_packed_last_pair(rage128_t *dev)
+{
+    static const struct {
+        uint32_t    pitch;
+        uint32_t    fmt;
+        const char *what;
+    } legs[] = {
+        { 16, RAGE128_OV0_SCALER_SOURCE_VYUY422, "YUY2, pitch 16" },
+        { 0, RAGE128_OV0_SCALER_SOURCE_VYUY422, "YUY2, pitch 0" },
+        { 0, RAGE128_OV0_SCALER_SOURCE_YVYU422, "UYVY, pitch 0" },
+    };
+    svga_t   *svga = &dev->svga;
+    uint32_t  gen_save;
+    uint64_t  fr, bad;
+    bitmap_t *bm;
+
+    if (!harness_gpu_ov0_stats(dev, &fr, &bad)) {
+        printf("SKIP ov0: packed last chroma pair vectors (need R128_GPU=verify)\n");
+        return;
+    }
+
+    gen_save = rd(dev, RAGE128_CRTC_GEN_CNTL);
+    wr(dev, RAGE128_CRTC_H_TOTAL_DISP, (7u << 16) | 20u);
+    wr(dev, RAGE128_CRTC_PITCH, 8);
+    wr(dev, RAGE128_CRTC_GEN_CNTL,
+       (gen_save & ~((7u << RAGE128_CRTC_PIX_WIDTH_SHIFT)
+                     | RAGE128_CRTC_DISP_REQ_EN_B))
+           | (4u << RAGE128_CRTC_PIX_WIDTH_SHIFT)
+           | RAGE128_CRTC_EXT_DISP_EN | RAGE128_CRTC_EN);
+
+    bm = target_alloc(svga, 2048, 8);
+    svga->y_add = svga->x_add = 0;
+    svga->overlay_latch.y = 0;
+    svga->memaddr = svga->memaddr_backup = 0;
+
+    for (size_t l = 0; l < sizeof(legs) / sizeof(legs[0]); l++) {
+        uint32_t pitch = legs[l].pitch;
+        uint32_t last  = 0x500000 + 3 * pitch; /* line 3 of 4 */
+        uint64_t fr0 = 0, bad0 = 0, fr1 = 0, bad1 = 0;
+        char     name[128];
+
+        /* even bytes 0x20 + byte / 2, odd bytes a ramp: luma and chroma
+           both vary in either packed order; 128 bytes cover every line
+           at either pitch */
+        for (int b = 0; b < 128; b++)
+            svga->vram[0x500000 + b] = (b & 1) ? (uint8_t) (0x40 + 2 * (b & 63))
+                                               : (uint8_t) (0x20 + (b >> 1));
+        ov0_src_stored(dev, 0x500000, 128);
+
+        wr(dev, RAGE128_OV0_REG_LOAD_CNTL, 0);
+        wr(dev, RAGE128_OV0_SCALE_CNTL, 0);
+        wr(dev, RAGE128_OV0_AUTO_FLIP_CNTL, 0);
+        wr(dev, RAGE128_OV0_VID_BUF0_BASE_ADRS, 0x00500000);
+        wr(dev, RAGE128_OV0_VID_BUF_PITCH0_VALUE, pitch);
+        wr(dev, RAGE128_OV0_Y_X_START, 0);
+        wr(dev, RAGE128_OV0_Y_X_END, (3u << 16) | 14u);
+        wr(dev, RAGE128_OV0_H_INC, (0x0800u << 16) | 0x1000u);
+        wr(dev, RAGE128_OV0_STEP_BY, 0x0101);
+        wr(dev, RAGE128_OV0_V_INC, 0x100000);
+        ov0_driver_starts(dev);
+        wr(dev, RAGE128_OV0_P1_BLANK_LINES_AT_TOP, 3u << 16); /* 4 lines */
+        wr(dev, RAGE128_OV0_P23_BLANK_LINES_AT_TOP, 0);
+        wr(dev, RAGE128_OV0_P1_X_START_END, 14);
+        wr(dev, RAGE128_OV0_P2_X_START_END, 7);
+        wr(dev, RAGE128_OV0_P3_X_START_END, 7);
+        wr(dev, RAGE128_OV0_COLOUR_CNTL, 0x00101000);
+        wr(dev, RAGE128_OV0_KEY_CNTL, 0x11); /* video everywhere */
+        wr(dev, RAGE128_OV0_SCALE_CNTL,
+           RAGE128_OV0_SCALER_ENABLE | (legs[l].fmt << RAGE128_OV0_SCALER_FORMAT_SHIFT));
+
+        (void) harness_gpu_ov0_stats(dev, &fr0, &bad0);
+        dev->ov0.gpu_frame = 0;
+        (void) ov_v_accum_pixel(dev, bm, 3);
+        svga->vram[last + 30] = 0xe0;
+        svga->vram[last + 31] = 0x10;
+        ov0_src_stored(dev, last + 30, 2);
+        (void) ov_v_accum_pixel(dev, bm, 3);
+        (void) harness_gpu_ov0_stats(dev, &fr1, &bad1);
+        printf("ov0 packed last pair: %s frames=%llu mismatched=%llu\n", legs[l].what,
+               (unsigned long long) (fr1 - fr0), (unsigned long long) (bad1 - bad0));
+        snprintf(name, sizeof(name),
+                 "ov0: a store to the last chroma pair of a packed line recomposes, %s",
+                 legs[l].what);
+        check_true(name, fr1 - fr0 == 2 && bad1 == bad0);
+    }
+
+    dev->ov0.gpu_frame = 0; /* leave no compose armed with this frame */
+    wr(dev, RAGE128_OV0_SCALE_CNTL, 0);
+    wr(dev, RAGE128_OV0_COLOUR_CNTL, 0);
     wr(dev, RAGE128_OV0_KEY_CNTL, 0);
     wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save);
     target_free(svga, bm);
@@ -31642,6 +31904,7 @@ run_lanegap(void)
     vectors_ov0_v_accum_floor(dev);
     vectors_ov0_src_span_wrap(dev);
     vectors_ov0_src_wrap_bounds(dev);
+    vectors_ov0_packed_last_pair(dev);
     vectors_ov0_read_wrap(dev);
     vectors_lanegap_ov0_content(dev);
     vectors_ov0_interlace_vdda(dev);

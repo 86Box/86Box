@@ -247,6 +247,11 @@ main()
     bool tl_y    = (pc.tile & 1u) != 0u;
     bool tl_u    = ((pc.tile >> 8) & 1u) != 0u;
     bool tl_v    = ((pc.tile >> 16) & 1u) != 0u;
+    /* OV0_HORZ_PICK_NEAREST and OV0_VERT_PICK_NEAREST: clear the phase
+       bits of every horizontal position and vertical accumulator, as
+       rage128_overlay_draw does */
+    uint h_phase = ((pc.ctl & 0x1000u) != 0u) ? ~0x000e0000u : ~0u;
+    uint v_phase = ((pc.ctl & 0x2000u) != 0u) ? ~0x000e0000u : ~0u;
 
     /* Vertical taps, as rage128_overlay_draw takes them: the 32-bit
        accumulator sums, the four-tap filter where the plane's STEP_BY
@@ -257,8 +262,9 @@ main()
     uint acc_c = pc.v_acc0_c + row * (pc.v_inc >> 1);
     int  w_y[4], w_c[4];
     uint rows_y[4], rows_u[4], rows_v[4];
-    int  j_y = vtaps(acc_y, code_y == 0u, 2u, w_y);
-    int  j_c = planar ? vtaps(acc_c, code_c == 0u, 3u, w_c) : vtaps(acc_y, code_y == 0u, 3u, w_c);
+    int  j_y = vtaps(acc_y & v_phase, code_y == 0u, 2u, w_y);
+    int  j_c = planar ? vtaps(acc_c & v_phase, code_c == 0u, 3u, w_c)
+                      : vtaps(acc_y & v_phase, code_y == 0u, 3u, w_c);
 
     for (int t = 0; t < 4; t++) {
         int ly = clamp(j_y - 1 + t, 0, src_h_y - 1);
@@ -271,10 +277,13 @@ main()
 
     /* Horizontal taps (ov0_h_filter): the position's integer part names
        the second tap, its top three fraction bits the phase, and taps
-       outside the plane read its first or last pixel. */
-    int pos_y = int(pc.h_rel0_y + i * pc.h_step_y);
-    int jh_y  = pos_y >> 20;
-    int fh_y  = (pos_y >> 17) & 7;
+       outside the plane read its first or last pixel. The steps are per
+       ECP clock, and pixel i takes the output of ECP clock i >> ECP_DIV,
+       as rage128_overlay_draw steps them. */
+    uint ie    = i >> ((pc.ctl >> 14) & 3u);
+    int  pos_y = int(pc.h_rel0_y + ie * pc.h_step_y);
+    int  jh_y  = pos_y >> 20;
+    int  fh_y  = (int(uint(pos_y) & h_phase) >> 17) & 7;
 
     int  y  = 0;
     int  cb = 0;
@@ -306,7 +315,7 @@ main()
         }
         y = clamp((sy + 16) >> 5, 0, 255);
         if (planar) {
-            pos_c = int(pc.h_rel0_c + i * pc.h_step_c);
+            pos_c = int(pc.h_rel0_c + ie * pc.h_step_c);
             x0u   = p2_x0;
             xeu   = p2_xe;
             x0v   = p3_x0;
@@ -321,7 +330,7 @@ main()
         }
         {
             int jc = pos_c >> 20;
-            int fc = (pos_c >> 17) & 7;
+            int fc = (int(uint(pos_c) & h_phase) >> 17) & 7;
 
             for (int t = 0; t < 4; t++) {
                 int  xu = clamp(x0u + (jc - 1 + t) * (1 << dc), 0, xeu);
