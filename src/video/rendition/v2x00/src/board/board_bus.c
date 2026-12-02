@@ -1833,6 +1833,7 @@ rdv_result rdv_board_run_clocks(rdv_board_bus *b, unsigned budget) {
     const bool native_dma = b->device.chip == RDV_CHIP_V1000 && b->dynarec &&
                             !b->dynarec_force_interpreter;
     while (budget) {
+        vrd_board_jit_restore_fifo_latch(b);
         /* DMA precedes RISC issue at each clock. A reserved nonfinal payload
          * remains pending while the input FIFO is full and the RISC leaves it alone. */
         while (budget && b->dynarec_pace_dma && !paced_block_dma && b->dma.busy &&
@@ -1913,10 +1914,10 @@ rdv_result rdv_board_run_clocks(rdv_board_bus *b, unsigned budget) {
         /* Observe the busy side of short rendering transitions when input FIFO has data
          * before the current quantum can complete the work inside the dynarec. */
         board_update_idle_interrupt(b);
-        /* Native x86-64 / ARM64 Dynarec fast path for live hardware execution!
-         * Strictly paced to the caller's programmed SClk budget. Anything unsupported
-         * by the dynarec (multi-FIFO/delay-slot edge cases or faults) falls back cleanly
-         * to the accurate 5-stage + software_graphics core. */
+        /* Native blocks account for all clocks they execute, including an
+         * overrun at the end of a slice. The hardware adapters repay that
+         * excess. The clocked path handles per-cycle scheduling and operations
+         * that require the five-stage pipeline. */
         rdv_risc *r = &b->device.risc;
         const bool jit_env_ok =
             live_hw && b->dynarec && !b->dynarec_force_interpreter && !scheduled_timing &&

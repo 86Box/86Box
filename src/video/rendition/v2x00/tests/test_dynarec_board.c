@@ -132,6 +132,48 @@ static void test_smc_page_count_saturation(void) {
     printf("  [PASS] Saturated SMC page counts stay watched until cache flush!\n");
 }
 
+static void test_noncoherent_instruction_cache(void) {
+    uint8_t *vram = calloc(65536u, 1u);
+    rdv_board_bus *b = calloc(1u, sizeof(*b));
+    rdv_fabric_profile profile = native_timing_profile;
+    profile.icache_noncoherent = true;
+    CHECK(vram && b);
+    CHECK(rdv_board_bus_init(b, RDV_CHIP_V2200, vram, 65536u, NULL, 0u, &profile) == RDV_OK);
+    b->device.mem.wrap_local = true;
+    b->device.risc.strict_hazards = false;
+    rdv_pixel_registers_apply_hardware_defaults(&b->pixel_state);
+    rdv_board_jit_bind_hardware_mode(b);
+    b->risc_held = false;
+    b->native[0x48] = 0u;
+    rdv_risc *r = &b->device.risc;
+    r->flag = 0u;
+    const uint32_t original = enc_imm16(0x76u, 180u, 0x1111u);
+    const uint32_t replacement = enc_imm16(0x76u, 180u, 0x2222u);
+    wr_be32(vram, 0x1000u, original);
+    wr_be32(vram, 0x1004u, enc_halt());
+    rdv_risc_host_start(r, 0x1000u);
+    CHECK(rdv_board_run_clocks(b, 128u) == RDV_OK);
+    CHECK(r->halted && r->gpr[180] == 0x1111u);
+    CHECK(rdv_memory_write(&b->device.mem, 0x11000u, 4u, replacement) == RDV_OK);
+    uint32_t fetched = 0u;
+    CHECK(rdv_memory_fetch(&b->device.mem, 0x11000u, &fetched) == RDV_OK && fetched == original);
+    rdv_risc_host_start(r, 0x1000u);
+    CHECK(rdv_board_run_clocks(b, 128u) == RDV_OK);
+    CHECK(r->halted && r->gpr[180] == 0x1111u);
+    rdv_fabric_invalidate(&b->fabric, 0x1000u, 4u);
+    rdv_risc_host_start(r, 0x1000u);
+    CHECK(rdv_board_run_clocks(b, 128u) == RDV_OK);
+    CHECK(r->halted && r->gpr[180] == 0x2222u);
+    if (b->dynarec) {
+        rdv_board_jit_profile stats;
+        CHECK(rdv_board_jit_get_profile(b, &stats));
+        CHECK(r->issued == 6u && stats.native_retired == r->retired);
+    }
+    rdv_board_bus_destroy(b);
+    free(b);
+    free(vram);
+}
+
 static void setup_board_chip(rdv_board_bus *b, rdv_chip chip, uint8_t *vram, size_t vram_bytes,
                              bool enable_jit) {
     const rdv_fabric_profile prof = {
@@ -1199,6 +1241,14 @@ static void test_physical_code_alias_smc(void) {
     CHECK(b.device.risc.halted && !b.device.risc.faulted);
     CHECK(b.device.risc.gpr[200] == 0x1111u && b.device.risc.gpr[201] == 0x3333u);
 
+    /* A RISC store through a mirror goes through the ranged write observer. */
+    CHECK(rdv_memory_write(&b.device.mem, (uint32_t)VRAM_SZ, 4u,
+                           enc_imm16(0x76u, 201u, 0x4444u)) == RDV_OK);
+    b.risc_tick_status = RDV_OK;
+    rdv_risc_host_start(&b.device.risc, alias_pc);
+    CHECK(rdv_board_run_clocks(&b, 1000u) == RDV_OK);
+    CHECK(b.device.risc.halted && b.device.risc.gpr[201] == 0x4444u);
+
     rdv_board_bus_destroy(&b);
     free(vram);
     printf("  [PASS] Physical code alias wraps at VRAM end and host writes invalidate aliased JIT blocks!\n");
@@ -1727,6 +1777,8 @@ static void test_paced_dma_backpressure(void) {
         CHECK(rdv_board_run_clocks(jit, clocks) == RDV_OK);
         CHECK(ref->clock == jit->clock && ref->device.risc.cycles == jit->device.risc.cycles);
         CHECK(ref->dma.words_transferred == jit->dma.words_transferred);
+        CHECK(ref->dma.descriptor_loaded == jit->dma.descriptor_loaded);
+        CHECK(ref->dma.words_left == jit->dma.words_left);
         CHECK(ref->dma_due_valid == jit->dma_due_valid && ref->dma_due == jit->dma_due);
         CHECK(ref->interrupt_status == jit->interrupt_status);
         CHECK(ref->device.risc.input.size == jit->device.risc.input.size);
@@ -3660,7 +3712,8 @@ static void test_paced_block_dma_equivalence(void) {
     prog[n++] = enc_rrr(0x16u, 182u, 182u, 183u); /* xor r182, r182, r183 */
     prog[n++] = enc_rrr(0x00u, 181u, 181u, 4u);   /* addi r181, r181, 4 */
     prog[n++] = enc_rrr(0x01u, 180u, 180u, 1u);   /* subi r180, r180, 1 */
-    prog[n++] = enc_br(0x61u, (int16_t)((int)loop_idx - (int)n - 1), 180u);
+    prog[n] = enc_br(0x61u, (int16_t)((int)loop_idx - (int)n - 1), 180u);
+    ++n;
     prog[n++] = enc_nop();
     prog[n++] = enc_halt();
 
@@ -3684,12 +3737,21 @@ static void test_paced_block_dma_equivalence(void) {
     CHECK(rdv_board_native_write(b_jit, 0x50u, 4u, 0x00000008u) == RDV_OK);
 
     /* Step in small slices to exercise both mid-DMA stalls and full-FIFO pacing. */
+    bool native_during_dma = false;
+    rdv_board_jit_profile stats = {0};
     for (unsigned step = 0u; step < 64u && (!b_ref->device.risc.halted || !b_jit->device.risc.halted); ++step) {
         if (!b_ref->device.risc.halted)
             CHECK(rdv_board_run_clocks(b_ref, 37u) == RDV_OK);
-        if (!b_jit->device.risc.halted)
+        if (!b_jit->device.risc.halted) {
+            const uint64_t retired = stats.native_retired;
+            const bool dma_busy = b_jit->dma.busy;
             CHECK(rdv_board_run_clocks(b_jit, 37u) == RDV_OK);
+            if (rdv_board_jit_get_profile(b_jit, &stats) && dma_busy && b_jit->dma.busy &&
+                stats.native_retired > retired)
+                native_during_dma = true;
+        }
     }
+    CHECK(!b_jit->dynarec || native_during_dma);
     CHECK(b_ref->device.risc.halted && b_jit->device.risc.halted);
     CHECK(b_ref->dma.done && b_jit->dma.done);
     CHECK((b_ref->interrupt_status & 0x40u) != 0u && (b_jit->interrupt_status & 0x40u) != 0u);
@@ -3733,7 +3795,8 @@ static void test_indirect_jump_l1_and_poll_batching(void) {
     prog[n++] = enc_rrr(0x6fu, 254u, 0u, 182u); /* jmprl r254, r182 */
     prog[n++] = enc_nop();
     prog[n++] = enc_rrr(0x01u, 180u, 180u, 1u);
-    prog[n++] = enc_br(0x61u, (int16_t)((int)l1 - (int)n - 1), 180u);
+    prog[n] = enc_br(0x61u, (int16_t)((int)l1 - (int)n - 1), 180u);
+    ++n;
     prog[n++] = enc_nop();
     /* Patch 0x2000 with `addi r181, r181, 100` (SMC invalidates IC entry!) */
     emit_li32(prog, &n, 183u, enc_rrr(0x00u, 181u, 181u, 100u));
@@ -3743,7 +3806,8 @@ static void test_indirect_jump_l1_and_poll_batching(void) {
     prog[n++] = enc_rrr(0x6fu, 254u, 0u, 182u);
     prog[n++] = enc_nop();
     prog[n++] = enc_rrr(0x01u, 180u, 180u, 1u);
-    prog[n++] = enc_br(0x61u, (int16_t)((int)l2 - (int)n - 1), 180u);
+    prog[n] = enc_br(0x61u, (int16_t)((int)l2 - (int)n - 1), 180u);
+    ++n;
     prog[n++] = enc_nop();
     prog[n++] = enc_halt();
 
@@ -3779,7 +3843,8 @@ static void test_indirect_jump_l1_and_poll_batching(void) {
     emit_li32(prog, &n, 182u, 0xffe00420u); /* CRTCControl */
     const size_t poll_idx = n;
     prog[n++] = enc_rrr(0x14u, 180u, 180u, 181u); /* and r180, r180, r181 */
-    prog[n++] = enc_br(0x60u, (int16_t)((int)poll_idx - (int)n - 1), 180u); /* bez r180, poll */
+    prog[n] = enc_br(0x60u, (int16_t)((int)poll_idx - (int)n - 1), 180u); /* bez r180, poll */
+    ++n;
     prog[n++] = enc_rrr(0x72u, 180u, 0u, 182u);   /* delay slot: lw r180, 0(r182) */
     prog[n++] = enc_halt();
     for (size_t i = 0u; i < n; ++i) {
@@ -3914,6 +3979,69 @@ static void test_v1000_fast_graphics_parity(void) {
  * RISC is stalled in Decode on an empty Input FIFO must NOT un-stall the core
  * or execute newly written instructions before the host resets/holds/redirects
  * the RISC (or pushes FIFO input). */
+static void test_input_stall_vram_rewrite_refill(bool tick_before_refill, bool delay_slot) {
+    const unsigned bytes = 65536u;
+    uint8_t *vram = calloc(bytes, 1u);
+    rdv_board_bus *b = calloc(1u, sizeof(*b));
+    CHECK(vram && b);
+    setup_board_chip(b, RDV_CHIP_V1000, vram, bytes, true);
+    const uint32_t fifo_pc = delay_slot ? 0x1004u : 0x1000u;
+    if (delay_slot) {
+        wr_be32(vram, 0x1000u, enc_br(0x61u, 2, 1u));
+        wr_be32(vram, 0x1008u, enc_nop());
+        wr_be32(vram, 0x100cu, enc_halt());
+    } else {
+        wr_be32(vram, 0x1004u, enc_halt());
+    }
+    wr_be32(vram, fifo_pc, enc_rrr(0x10u, 180u, 33u, 0u));
+    CHECK(rdv_board_run_clocks(b, 64u) == RDV_OK);
+    CHECK(b->risc_tick_status == RDV_STALL_INPUT && !b->device.risc.halted);
+    if (b->dynarec) {
+        rdv_board_jit_profile stats;
+        CHECK(rdv_board_jit_get_profile(b, &stats));
+        CHECK(stats.dispatches != 0u && stats.input_stalls != 0u);
+    }
+    CHECK(rdv_memory_write(&b->device.mem, bytes + fifo_pc, 4u,
+                           enc_imm16(0x76u, 180u, 0x2222u)) == RDV_OK);
+    if (tick_before_refill)
+        CHECK(rdv_board_run_clocks(b, 5u) == RDV_OK);
+    CHECK(b->risc_tick_status == RDV_STALL_INPUT);
+    CHECK(rdv_board_native_write(b, 0x00u, 4u, 0x11223344u) == RDV_OK);
+    CHECK(rdv_board_run_clocks(b, 64u) == RDV_OK);
+    CHECK(b->device.risc.halted && !b->device.risc.faulted);
+    CHECK(b->device.risc.input.size == 0u && b->device.risc.gpr[180] == 0x11223344u);
+    rdv_board_bus_destroy(b);
+    free(b);
+    free(vram);
+}
+
+static void test_output_stall_vram_rewrite(void) {
+    const unsigned bytes = 65536u;
+    uint8_t *vram = calloc(bytes, 1u);
+    rdv_board_bus *b = calloc(1u, sizeof(*b));
+    CHECK(vram && b);
+    setup_board_chip(b, RDV_CHIP_V1000, vram, bytes, true);
+    rdv_risc *r = &b->device.risc;
+    r->gpr[180] = 0x11223344u;
+    for (unsigned i = 0; i < r->output.limit; ++i)
+        CHECK(rdv_fifo_push(&r->output, 0u));
+    wr_be32(vram, 0x1000u, enc_rrr(0x10u, 33u, 180u, 0u));
+    wr_be32(vram, 0x1004u, enc_halt());
+    CHECK(rdv_board_run_clocks(b, 64u) == RDV_OK);
+    CHECK(b->risc_tick_status == RDV_STALL_OUTPUT && !r->halted);
+    CHECK(rdv_memory_write(&b->device.mem, 0x11000u, 4u, enc_nop()) == RDV_OK);
+    uint32_t value = UINT32_MAX;
+    CHECK(rdv_board_native_read(b, 0x00u, 4u, &value) == RDV_OK && value == 0u);
+    CHECK(rdv_board_run_clocks(b, 64u) == RDV_OK);
+    CHECK(r->halted && !r->faulted && r->output.size == r->output.limit);
+    while (r->output.size > 1u)
+        CHECK(rdv_fifo_pop(&r->output, &value) && value == 0u);
+    CHECK(rdv_fifo_pop(&r->output, &value) && value == 0x11223344u);
+    rdv_board_bus_destroy(b);
+    free(b);
+    free(vram);
+}
+
 static void test_input_stall_vram_rewrite_parity(void) {
     enum { VRAM_SZ = 65536u };
     uint8_t *vram_ref = calloc(VRAM_SZ, 1u);
@@ -3997,6 +4125,11 @@ int main(void) {
     test_native_vram_cache_timing(true);
     printf("=== Verite V2200 Nuclear Dynarec + Fast Graphics Differential Suite ===\n");
     test_smc_page_count_saturation();
+    test_noncoherent_instruction_cache();
+    test_input_stall_vram_rewrite_refill(false, false);
+    test_input_stall_vram_rewrite_refill(true, false);
+    test_input_stall_vram_rewrite_refill(false, true);
+    test_output_stall_vram_rewrite();
     test_emitter_capacity();
     test_native_cache_exhaustion();
     test_native_even_odd_issue();

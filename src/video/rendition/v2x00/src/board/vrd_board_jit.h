@@ -17,6 +17,7 @@ unsigned vrd_board_jit_run_scalar(rdv_board_bus *b, unsigned budget, rdv_result 
 bool vrd_board_jit_run_poll(rdv_board_bus *b, uint32_t pc, uint32_t address,
                             unsigned dest, uint32_t value, unsigned periods);
 bool vrd_board_jit_observes_writes(const rdv_board_bus *b);
+void vrd_board_jit_restore_fifo_latch(rdv_board_bus *b);
 bool vrd_board_jit_can_exec_pc(const rdv_board_bus *b, uint32_t pc);
 unsigned vrd_board_jit_min_fallback_insns(const rdv_board_bus *b, uint32_t pc);
 bool vrd_board_jit_run(rdv_board_bus *b, unsigned budget, unsigned *ran_out,
@@ -33,6 +34,8 @@ static inline bool vrd_board_jit_uses_scheduler(const rdv_board_bus *b) {
      * geometries when paced block execution is active; keep the legacy
      * scheduler path for non-block custom-geometry tests. */
     return b->device.risc.custom_instruction_timing ||
+           (b->device.risc.profile.fabric_enabled && b->fabric.cfg.i_sets &&
+            b->fabric.cfg.icache_noncoherent) ||
            (vrd_board_jit_has_cache_timing(b) &&
             (b->fabric.i_line_shift < 2u || b->fabric.i_line_shift > 6u ||
              data_shift < 2u || data_shift > 6u ||

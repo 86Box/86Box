@@ -15,7 +15,8 @@ typedef struct rdv_memory {
      * to backing memory. Instruction and data traffic stay distinct. */
     void *read_observer_user;
     rdv_result (*read_observer)(void *, uint32_t, unsigned, bool, uint32_t *, bool *);
-    /* Optional observer for coherent timing-tag invalidation. */
+    /* Local read/write observers use physical VRAM offsets. The hardware
+     * write watch below still receives the original RISC address. */
     void *write_observer_user;
     void (*write_observer)(void *, uint32_t, unsigned);
     /* Optional live [min, max) byte range that write_observer cares about.

@@ -75,6 +75,7 @@ typedef struct {
     uint32_t      seeds[RDV_SEED_ROM_WORDS];
     uint32_t      fifo_partial, fifo_partial_mask;
     unsigned      tick_cycles;
+    uint64_t      engine_sclk_debt;
     void         *ramdac;
     void         *ddc_bus;
     void         *ddc_monitor;
@@ -535,10 +536,17 @@ verite_sync(verite_t *v)
     const unsigned elapsed = (unsigned) ((period - remaining) * (TICK_US * RISC_MHZ) / period);
     if (elapsed <= v->tick_cycles)
         return;
-    const unsigned budget = elapsed - v->tick_cycles;
+    unsigned budget = elapsed - v->tick_cycles;
     v->tick_cycles = elapsed;
-    if (rdv_board_work_pending(&v->board)) {
+    const unsigned repaid = (unsigned) MIN(v->engine_sclk_debt, budget);
+    v->engine_sclk_debt -= repaid;
+    budget -= repaid;
+    if (budget && rdv_board_work_pending(&v->board)) {
+        const uint64_t clock_before = v->board.clock;
         const rdv_result rc = rdv_board_run_clocks(&v->board, budget);
+        const uint64_t spent = v->board.clock - clock_before;
+        if (spent > budget)
+            v->engine_sclk_debt += spent - budget;
         if (rc >= RDV_ERR_UNIMPLEMENTED && rc <= RDV_ERR_CONFIG) {
             const rdv_risc *r = &v->board.device.risc;
             pclog("V1000 board error %d, fetch PC %08x, fault PC %08x instruction %08x address %08x\n",
@@ -683,8 +691,10 @@ verite_port_write(uint16_t port, uint32_t value, unsigned width, verite_t *v)
     } else {
         rc = rdv_board_native_write(&v->board, reg, width, value);
         if (reg <= 0x48 && reg + width > 0x48) {
-            if (v->board.native[0x48] & 1)
+            if (v->board.native[0x48] & 1) {
                 v->fifo_partial_mask = 0;
+                v->engine_sclk_debt = 0;
+            }
             verite_update_bank(v);
         }
         if (reg < 0x78 && reg + width > 0x72) {
@@ -983,6 +993,7 @@ verite_reset(void *priv)
     (void) rdv_board_native_write(&v->board, 0x48, 1, 1);
     (void) rdv_board_native_write(&v->board, 0x48, 1, 2);
     (void) rdv_board_native_write(&v->board, 0x72, 1, MODE_VGA);
+    v->engine_sclk_debt = 0;
     v->fifo_partial_mask = 0;
     (void) rdv_board_native_write(&v->board, 0x46, 2, 0);
     (void) rdv_board_native_write(&v->board, 0x43, 1, 0);

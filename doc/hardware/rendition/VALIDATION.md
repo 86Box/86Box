@@ -222,7 +222,9 @@ blocks run the same fetch, budget and load-use checks as dispatched blocks.
 A register-only self-loop within one ready instruction line can keep guest
 registers in host registers across iterations and tally the extra cache hits
 at exit. Loops that miss this check still take the normal timed path.
-Translated instructions use authoritative VRAM contents.
+The coherent block path translates instructions from VRAM. A research
+profile with noncoherent instruction caching uses the clocked pipeline to
+fetch cached instruction words and can still use native execution kernels.
 
 The fabric and draw tests check address-dependent bursts, explicit refills,
 programmed refresh, and completion clocks at two memory ratios. The draw

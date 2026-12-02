@@ -13,6 +13,7 @@
 #include "rdv2x/clock_profile.h"
 #include "../graphics/software_internal.h"
 #include "../memory_controller/fabric_internal.h"
+#include "../risc/decode_internal.h"
 #include "../risc/pipeline_internal.h"
 #include <stdlib.h>
 #include <string.h>
@@ -20,8 +21,8 @@
 typedef struct vrd_board_jit {
     vrd_jit  jit;
     vrd_cpu  cpu;
-    bool     stalled_input_valid;
-    uint32_t stalled_input_pc;
+    bool     fifo_stall_valid, fifo_stall_has_slot;
+    uint32_t fifo_stall_pc, fifo_stall_ir, fifo_stall_slot_ir;
     uint64_t native_retired;
     uint64_t profile_revision;
     uint64_t input_stalls, output_stalls, interpreter_exits;
@@ -1183,7 +1184,7 @@ void vrd_board_jit_flush(rdv_board_bus *b) {
     if (!b || !b->dynarec)
         return;
     vrd_board_jit *j = (vrd_board_jit *)b->dynarec;
-    j->stalled_input_valid = false;
+    j->fifo_stall_valid = false;
     j->poll_block_id = UINT32_MAX;
     j->cpu.last_timed_data_line = UINT32_MAX;
     j->cpu.prefetched_pc = UINT32_MAX;
@@ -1194,9 +1195,7 @@ void vrd_board_jit_invalidate(rdv_board_bus *b, uint32_t addr, uint32_t size) {
     if (!b || !b->dynarec || !size)
         return;
     vrd_board_jit *j = (vrd_board_jit *)b->dynarec;
-    /* Do NOT clear j->stalled_input_valid on VRAM writes: on silicon and in the
-     * 5-stage pipeline, an instruction stalled in Decode on an empty Input FIFO
-     * stays latched until FIFO input arrives or the host resets/holds the core. */
+    /* A FIFO stall retains its decoded word across VRAM invalidation. */
     if (addr >= VRD_LOCAL_MAX || !j->jit.smc.page_count)
         return;
     if (j->cpu.vram_timing && !b->dynarec_force_interpreter) {
@@ -1237,6 +1236,45 @@ static bool fetch_be32(const rdv_memory *m, uint32_t pc, uint32_t *out) {
         return true;
     }
     return false;
+}
+
+static void restore_decoded_word(rdv_latch *stage, uint32_t pc, uint32_t raw) {
+    memset(stage, 0, sizeof(*stage));
+    stage->valid = true;
+    stage->pc = pc;
+    (void)rdv_decode_fast(raw, &stage->ir);
+}
+
+void vrd_board_jit_restore_fifo_latch(rdv_board_bus *b) {
+    vrd_board_jit *j = b->dynarec;
+    if (!j || !j->fifo_stall_valid)
+        return;
+    rdv_risc *r = &b->device.risc;
+    const uint32_t pc = j->fifo_stall_pc;
+    rdv_latch *d = r->stage[RDV_D];
+    if (r->fetch_pc != pc || d->valid || r->stage[RDV_F]->valid ||
+        r->fetch_request_active || r->host_hold || r->halted || r->faulted) {
+        j->fifo_stall_valid = false;
+        return;
+    }
+
+    uint32_t current;
+    const uint32_t slot_pc = vrd_pc_next(pc);
+    if (fetch_be32(r->memory, pc, &current) && current == j->fifo_stall_ir &&
+        (!j->fifo_stall_has_slot ||
+         (fetch_be32(r->memory, slot_pc, &current) && current == j->fifo_stall_slot_ir)))
+        return;
+
+    /* Keep Decode and any delay slot covered by the native FIFO guard. */
+    restore_decoded_word(d, pc, j->fifo_stall_ir);
+    r->fetch_pc = slot_pc;
+    if (j->fifo_stall_has_slot) {
+        restore_decoded_word(r->stage[RDV_F], slot_pc, j->fifo_stall_slot_ir);
+        r->fetch_pc = vrd_pc_next(slot_pc);
+    }
+    b->dynarec_fallback_active = true;
+    b->dynarec_fallback_issued = r->issued + 1u;
+    j->fifo_stall_valid = false;
 }
 
 static bool board_allows_tri_z_clear(const rdv_risc *r) {
@@ -1555,7 +1593,7 @@ bool vrd_board_jit_run(rdv_board_bus *b, unsigned budget, unsigned *ran_out,
     const bool dma_active = b->dma.busy && !b->dma.faulted && b->host.read_dword &&
                             b->host.bus_master_enabled && (b->pci_config[4] & 4u) &&
                             (b->native[0x72] & 8u);
-    if (j->stalled_input_valid && j->stalled_input_pc == r->fetch_pc &&
+    if (j->fifo_stall_valid && j->fifo_stall_pc == r->fetch_pc &&
         b->risc_tick_status == RDV_STALL_INPUT && r->input.size == 0u &&
         b->host_fifo_count == 0u && !dma_active) {
         if (ran_out)
@@ -1564,7 +1602,7 @@ bool vrd_board_jit_run(rdv_board_bus *b, unsigned budget, unsigned *ran_out,
             *reason_out = VRD_EXIT_STALL_INPUT;
         return true;
     }
-    j->stalled_input_valid = false;
+    j->fifo_stall_valid = false;
 
     const rdv_memory *mem = r->memory;
     if (mem && (j->cpu.vram != mem->local || j->cpu.wrap_local != mem->wrap_local ||
@@ -1612,10 +1650,14 @@ bool vrd_board_jit_run(rdv_board_bus *b, unsigned budget, unsigned *ran_out,
     j->interpreter_exits += ex == VRD_EXIT_GRAPHICS || ex == VRD_EXIT_FAULT;
     sync_cpu_to_risc(&j->cpu, r);
 
-    if (ex == VRD_EXIT_STALL_INPUT && r->input.size == 0u && b->host_fifo_count == 0u &&
-        !b->dma.busy) {
-        j->stalled_input_valid = true;
-        j->stalled_input_pc    = r->fetch_pc;
+    if ((ex == VRD_EXIT_STALL_INPUT || ex == VRD_EXIT_STALL_OUTPUT) && mem) {
+        const uint32_t pc = r->fetch_pc;
+        vrd_insn in;
+        j->fifo_stall_pc = pc;
+        j->fifo_stall_valid = fetch_be32(mem, pc, &j->fifo_stall_ir);
+        j->fifo_stall_has_slot = j->fifo_stall_valid && vrd_decode(pc, j->fifo_stall_ir, &in) &&
+            in.info->has_delay_slot &&
+            fetch_be32(mem, vrd_pc_next(pc), &j->fifo_stall_slot_ir);
     }
 
     if (ran_out)
