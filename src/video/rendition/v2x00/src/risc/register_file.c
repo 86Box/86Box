@@ -167,6 +167,8 @@ void rdv_risc_reset_held(rdv_risc *r) {
     rdv_graphics_interface graphics = r->graphics;
     bool graphics_tick_only_when_busy = r->graphics_tick_only_when_busy;
     bool strict_triangle_step = r->strict_triangle_step;
+    rdv_risc_fault_callback fault_callback = r->fault_callback;
+    void *fault_user = r->fault_user;
     void (*log)(void *, const char *) = r->log;
     void *user = r->log_user;
     rdv_timing_callback timing_callback = r->timing_callback;
@@ -199,6 +201,8 @@ void rdv_risc_reset_held(rdv_risc *r) {
     r->pixel_status = pixel_status;
     r->prefetch_user = prefetch_user;
     r->prefetch = prefetch;
+    r->fault_callback = fault_callback;
+    r->fault_user = fault_user;
     r->log = log;
     r->log_user = user;
     r->fetch_pc = 0xfffffff0u;

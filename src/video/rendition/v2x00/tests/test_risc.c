@@ -86,12 +86,22 @@ static void test_pipeline_load_branch_slot(void) {
     assert(d.risc.branches == 1u);
     assert(d.risc.cycles > d.risc.retired);
 }
+static void capture_fault(void *user, const rdv_risc *r, const rdv_latch *latch) {
+    unsigned *count = user;
+    assert(r->faulted && r->last_error != RDV_OK);
+    assert(latch && latch->valid && latch->pc == r->fault_pc && latch->ir.raw == r->fault_ir);
+    ++*count;
+}
+
 static void test_fifo_and_diagnostics(void) {
     uint8_t ram[256] = {0};
     rdv_device d;
     uint32_t value;
     unsigned k;
+    unsigned faults = 0u;
     rdv_device_init(&d, RDV_CHIP_V2200, ram, sizeof(ram), NULL, 0);
+    d.risc.fault_user = &faults;
+    d.risc.fault_callback = capture_fault;
     for (k = 0; k < RDV_INPUT_FIFO_DEPTH; k++)
         assert(rdv_fifo_push(&d.risc.input, k));
     assert(!rdv_fifo_push(&d.risc.input, 123u));
@@ -106,11 +116,14 @@ static void test_fifo_and_diagnostics(void) {
     (void)rdv_risc_run(&d.risc, 12);
     assert(d.risc.faulted && d.risc.last_error == RDV_ERR_UNIMPLEMENTED);
     assert(d.risc.fault_pc == 0u && d.risc.fault_ir == 0xd0808284u);
+    assert(faults == 1u);
+    assert(rdv_risc_tick(&d.risc) == RDV_ERR_UNIMPLEMENTED && faults == 1u);
     rdv_risc_reset_held(&d.risc);
     put_insn(&d, 0, 0x97000000u); /* unknown -> never silently NOP */
     rdv_risc_host_start(&d.risc, 0);
     (void)rdv_risc_run(&d.risc, 12);
     assert(d.risc.faulted && d.risc.last_error == RDV_ERR_UNDEFINED);
+    assert(faults == 2u);
 }
 static void test_indirect_registers(void) {
     uint8_t ram[64] = {0};

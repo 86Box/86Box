@@ -49,6 +49,14 @@ native links before execution resumes. Use `--native` to print the same
 per-clock trace with generated X1 operations and show the native operation count
 on stderr.
 
+## RISC fault reports
+
+When the Vérité RISC stops on a fault, 86Box logs the instruction and pipeline
+state, registers, FIFO and DMA state, and any relevant graphics command. The
+same report is appended to `verite-fault.log` in the VM folder. Release builds
+report faults automatically. A guest `HALT` instruction and routine waits do
+not produce fault reports.
+
 ## Cache geometry
 
 `CTRL3221.ZIP` contains V1000 and V2K headers that specify 2 KiB of instruction

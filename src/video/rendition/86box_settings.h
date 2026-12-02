@@ -4,7 +4,7 @@
 
 #include <86box/device.h>
 
-#include "rdv2x/board_bus.h"
+#include "86box_fault.h"
 
 #define RDV86_GRAPHICS_CONFIG \
     {.name = "", .description = "Graphics card and timing", .type = CONFIG_GROUP},
@@ -43,6 +43,8 @@
 static inline void
 rdv86_apply_shared_settings(rdv_board_bus *board)
 {
+    board->device.risc.fault_user = board;
+    board->device.risc.fault_callback = rdv86_log_risc_fault;
     if (!device_get_config_int("risc_dynarec"))
         rdv_board_jit_disable(board);
     board->strict_native_io_alignment = device_get_config_int("compat_unaligned_io") <= 0;

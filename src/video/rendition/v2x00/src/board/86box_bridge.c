@@ -133,7 +133,7 @@ typedef struct rdv86 {
     rdv_native_crtc native_crtc;
     bool allow_packed_palette_read;
     bool native_timer_registered;
-    bool core_fault_reported;
+    bool board_fault_reported;
 #ifdef RDV2X_DEBUG_MENU
     unsigned debug_options_seen;
     unsigned debug_profile_seen;
@@ -446,118 +446,11 @@ static void rdv86_drain_hold_or_step(rdv86 *d) {
     }
 }
 
-static const char *rdv86_result_name(rdv_result result) {
-    switch (result) {
-    case RDV_OK:
-        return "ok";
-    case RDV_HALT:
-        return "halt";
-    case RDV_STALL_INPUT:
-        return "input-stall";
-    case RDV_STALL_OUTPUT:
-        return "output-stall";
-    case RDV_STALL_DEPENDENCY:
-        return "dependency-stall";
-    case RDV_ERR_UNIMPLEMENTED:
-        return "unimplemented";
-    case RDV_ERR_UNDEFINED:
-        return "undefined";
-    case RDV_ERR_MEMORY:
-        return "memory";
-    case RDV_ERR_ALIGNMENT:
-        return "alignment";
-    case RDV_ERR_HAZARD:
-        return "hazard";
-    case RDV_ERR_CONFIG:
-        return "configuration";
-    case RDV_STALL_MEMORY:
-        return "memory-stall";
-    }
-    return "unknown";
-}
-
-/* Keep the first non-recoverable core result visible at the 86Box boundary.
- * Expected HALT/backpressure results are handled by rdv_board_tick and never
- * reach this reporter. This is host diagnostics only; no guest exception is
- * synthesized from the research core's error model. */
-static void rdv86_report_core_fault(rdv86 *d, rdv_result result) {
-    rdv_risc *risc = &d->board.device.risc;
-    const uint32_t pc = risc->faulted ? risc->fault_pc : risc->fetch_pc;
-    const uint32_t ir = risc->faulted ? risc->fault_ir : 0u;
-    if (d->core_fault_reported)
+static void rdv86_report_board_fault(rdv86 *d, rdv_result result) {
+    if (d->board.device.risc.faulted || d->board_fault_reported)
         return;
-    d->core_fault_reported = true;
-    pclog("RDV2X CORE FAULT: chip=%04x result=%s(%d) clock=%llu "
-          "pc=%08x opcode=%02x ir=%08x risc_fault=%u risc_error=%s "
-          "cycles=%llu retired=%llu halted=%u input=%u/%u output=%u/%u "
-          "dma_busy=%u dma_done=%u dma_fault=%u dma_error=%s "
-          "dma_ptr=%08x dma_words_left=%u dma_words_done=%llu "
-          "graphics_busy=%u fill=%u triangle=%u draw=%u "
-          "host_fifo_pending=%llu staged=%llu drained=%llu\n",
-          (unsigned)d->board.device.chip, rdv86_result_name(result), (int)result,
-          (unsigned long long)d->board.clock, pc, (unsigned)(ir >> 24), ir, (unsigned)risc->faulted,
-          rdv86_result_name(risc->last_error), (unsigned long long)risc->cycles,
-          (unsigned long long)risc->retired, (unsigned)risc->halted, risc->input.size,
-          risc->input.limit, risc->output.size, risc->output.limit, (unsigned)d->board.dma.busy,
-          (unsigned)d->board.dma.done, (unsigned)d->board.dma.faulted,
-          rdv86_result_name(d->board.dma.error), d->board.dma.command_ptr, d->board.dma.words_left,
-          (unsigned long long)d->board.dma.words_transferred,
-          (unsigned)rdv_risc_graphics_busy(risc), (unsigned)risc->graphics_fill.valid,
-          (unsigned)risc->graphics_tri.valid, (unsigned)risc->graphics_draw.valid,
-          (unsigned long long)rdv_board_host_fifo_pending(&d->board),
-          (unsigned long long)d->board.host_fifo_staged,
-          (unsigned long long)d->board.host_fifo_drained);
-    /* Even without verbose tracing, preserve enough graphics state to
-     * distinguish an unsupported icon/blit command from a FIFO starvation
-     * or genuine RISC pipeline fault. */
-    if (d->board.software_graphics.active) {
-        const rdv_software_graphics *g = &d->board.software_graphics;
-        pclog("RDV2X CORE FAULT GRAPHICS: pc=%08x ir=%08x opcode=%02x "
-              "kind=%u token=%llu completed=%llu progress=%u left=%u "
-              "fifo_input=%u/%u source_bits=%u skip=%u startup=%u "
-              "triangle_xy=%d,%d span=%u\n",
-              g->packet.pc, g->packet.instruction, g->packet.opcode, (unsigned)g->packet.kind,
-              (unsigned long long)g->active_token, (unsigned long long)g->completed_token,
-              g->position, g->draw_remaining, risc->input.size, risc->input.limit,
-              g->source_remaining, g->source_skip, g->fill_startup_remaining, g->tri_x, g->tri_y,
-              (unsigned)g->tri_span);
-    }
-#ifdef RDV86_TRACE_LEGACY_VGA
-    {
-        const rdv_software_graphics *engine = &d->board.software_graphics;
-        unsigned i, k;
-        for (i = 128u; i < 256u; i += 4u)
-            pclog("RDV2X FAULT GPR base=%u values=%08x,%08x,%08x,%08x\n", i, risc->gpr[i],
-                  risc->gpr[i + 1u], risc->gpr[i + 2u], risc->gpr[i + 3u]);
-        pclog("RDV2X FAULT GRAPHICS drawctl=%08x count=%08x shadow_valid=%08x "
-              "uv_valid=%u fg_argb=%u fg_snapshot_argb=%u reset_assumptions=%u\n",
-              risc->drawctl, risc->graphics_count, engine->shadow_valid, engine->uv_mask_valid,
-              (unsigned)engine->foreground_argb, (unsigned)engine->foreground_snapshot_argb,
-              (unsigned)d->board.pixel_state.reset_assumptions);
-        for (i = 0; i < RDV_PIXEL_REGISTER_COUNT; ++i)
-            if (d->board.pixel_state.known_bits[i])
-                pclog("RDV2X FAULT PIXEL index=%u value=%08x known=%08x writes=%llu\n", i,
-                      d->board.pixel_state.words[i], d->board.pixel_state.known_bits[i],
-                      (unsigned long long)d->board.pixel_state.write_count[i]);
-        for (i = 0; i < 11u; ++i)
-            pclog("RDV2X FAULT SHADOW index=%u value=%08x\n", i, engine->shadow[i]);
-        for (k = 0; k < RDV_PIPELINE_DEPTH; ++k) {
-            const rdv_latch *l = risc->stage[k];
-            const rdv_graphics_packet *p = &l->graphics;
-            if (!l->valid || l->pc != risc->fault_pc)
-                continue;
-            pclog("RDV2X FAULT PACKET stage=%u pc=%08x ir=%08x kind=%u drawctl=%08x "
-                  "count=%08x operands=%u pairs=%u repeated=%u\n",
-                  k, p->pc, p->instruction, (unsigned)p->kind, p->drawctl, p->count,
-                  p->operand_count, p->parameter_pairs, p->repeated);
-            for (i = 0; i < p->operand_count && i < RDV_GRAPHICS_OPERANDS; ++i)
-                pclog("RDV2X FAULT OPERAND index=%u D=%08x S2=%08x S1=%08x "
-                      "physical=%u,%u,%u\n",
-                      i, p->operands[0][i], p->operands[1][i], p->operands[2][i], p->physical[0][i],
-                      p->physical[1][i], p->physical[2][i]);
-        }
-    }
-#endif
+    d->board_fault_reported = true;
+    rdv86_log_board_fault(&d->board, result);
 }
 
 static void rdv86_update_irq(rdv86 *d) {
@@ -811,13 +704,13 @@ static void rdv86_apply_engine_clock(rdv86 *d) {
     const rdv86_debug_clocks overrides = rdv86_unpack_clocks(d->debug_clock_seen);
     if (rdv_clock_override(&d->guest_engine_clock, overrides.system_khz * 1000u,
                            overrides.memory_khz * 1000u, &clock) != RDV_OK) {
-        rdv86_report_core_fault(d, RDV_ERR_CONFIG);
+        rdv86_report_board_fault(d, RDV_ERR_CONFIG);
         return;
     }
 #endif
     /* V2K has a 64-bit local bus and nominal 33.333 MHz PCI. */
     if (rdv_board_bus_set_clocks(&d->board, &clock, 8u, 33333333u) != RDV_OK) {
-        rdv86_report_core_fault(d, RDV_ERR_CONFIG);
+        rdv86_report_board_fault(d, RDV_ERR_CONFIG);
         return;
     }
     if (clock.numerator_hz != d->engine_clock.numerator_hz ||
@@ -945,12 +838,9 @@ static void rdv86_run_engine(rdv86 *d, unsigned budget) {
     const uint64_t spent = d->board.clock - clock_before;
     if (spent > budget)
         d->engine_sclk_debt += spent - budget;
-    if (d->board.device.risc.faulted)
-        rdv86_report_core_fault(d, d->board.device.risc.last_error);
-    else if (result != RDV_OK && result != RDV_HALT && result != RDV_STALL_INPUT &&
-             result != RDV_STALL_OUTPUT && result != RDV_STALL_DEPENDENCY &&
-             result != RDV_STALL_MEMORY)
-        rdv86_report_core_fault(d, result);
+    if (result != RDV_OK && result != RDV_HALT && result != RDV_STALL_INPUT &&
+        result != RDV_STALL_OUTPUT && result != RDV_STALL_DEPENDENCY && result != RDV_STALL_MEMORY)
+        rdv86_report_board_fault(d, result);
 }
 
 /* Debug and Comm transactions can arrive between engine callbacks. Run the
@@ -997,7 +887,7 @@ static void rdv86_tick(void *opaque) {
                                      ? d->engine_active_us : d->engine_timer_us;
         unsigned budget;
         if (rdv_clock_budget(&d->engine_clock, elapsed, &d->engine_clock_phase, &budget) != RDV_OK)
-            rdv86_report_core_fault(d, RDV_ERR_CONFIG);
+            rdv86_report_board_fault(d, RDV_ERR_CONFIG);
         else if (budget > d->engine_slice_accounted)
             rdv86_run_engine(d, budget - d->engine_slice_accounted);
     }
@@ -1366,7 +1256,7 @@ static void native_apply(rdv86 *d, unsigned offset, unsigned width, uint32_t val
         rdv86_update_ddc_lines(d);
         rdv_native_cursor_init(&d->native_crtc.cursor);
         rdv86_set_native_dac_type(d, d->native_display_active);
-        d->core_fault_reported = false;
+        d->board_fault_reported = false;
         d->engine_sclk_debt = 0u;
 #ifdef RDV86_TRACE_LEGACY_VGA
         d->trace_risc_events = 0u;
@@ -1462,8 +1352,6 @@ static void native_write(rdv86 *d, unsigned offset, unsigned width, uint32_t val
         const rdv_result result = offset <= 0x0cu && width == 4u
                                       ? rdv_board_host_fifo_write(&d->board, offset, width, value)
                                       : rdv_board_native_write(&d->board, offset, width, value);
-        if (d->board.device.risc.faulted)
-            rdv86_report_core_fault(d, d->board.device.risc.last_error);
         if (result != RDV_OK && offset <= 0x0cu)
             pclog("RDV2X FIFO WRITE FAILED: offset=%02x value=%08x "
                   "result=%d pending=%llu held=%u halted=%u faulted=%u "
@@ -2324,7 +2212,7 @@ static void rdv86_reset(void *opaque) {
         rdv_vpx3225d_reset(&d->vpx);
     rdv86_update_ddc_lines(d);
     d->dac_ramp.valid = false;
-    d->core_fault_reported = false;
+    d->board_fault_reported = false;
     d->engine_sclk_debt = 0u;
     d->native_display_active = false;
     d->legacy_display = true;

@@ -6,6 +6,8 @@
 #define RDV_PIPELINE_INTERNAL_H
 #include "rdv2x/risc.h"
 
+rdv_result rdv_risc_fail(rdv_risc *r, rdv_result error, const rdv_latch *latch);
+
 /* Run up to budget exact 5-stage pipeline clocks while all active stages hold
  * pure scalar instructions (no FIFO/special-reg/graphics/MMIO/HALT/fault).
  * Returns the exact number of clocks executed (0..budget). On return,

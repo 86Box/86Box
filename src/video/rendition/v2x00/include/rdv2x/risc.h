@@ -62,6 +62,11 @@ typedef struct rdv_latch {
     rdv_graphics_packet graphics;
 } rdv_latch;
 
+struct rdv_risc;
+/* Called once when the RISC faults. A NULL latch denotes an asynchronous
+ * graphics failure. The callback observes the state before it can be reset. */
+typedef void (*rdv_risc_fault_callback)(void *user, const struct rdv_risc *, const rdv_latch *);
+
 typedef struct rdv_native_decode {
     rdv_instruction ir;
     bool fast_scalar;
@@ -145,6 +150,8 @@ typedef struct rdv_risc {
     bool graphics_tick_only_when_busy;
     rdv_result last_error;
     uint32_t fault_pc, fault_ir;
+    void *fault_user;
+    rdv_risc_fault_callback fault_callback;
     void *log_user;
     void (*log)(void *user, const char *message);
     /* Host decode results only. The scheduled fetch still reads guest memory. */

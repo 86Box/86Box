@@ -15,6 +15,7 @@ if(APPLE)
     target_compile_definitions(vid PRIVATE RDV2X_86BOX_HOST)
 endif()
 target_sources(vid PRIVATE
+    "${_rdv2x_root}/../86box_fault.c"
     "${_rdv2x_root}/../v1000/86box_board.c"
     "${_rdv2x_root}/src/evidence/claims.c"
     "${_rdv2x_root}/src/bus/fifo.c"

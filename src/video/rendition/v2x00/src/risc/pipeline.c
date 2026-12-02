@@ -50,11 +50,15 @@ static void trace(rdv_risc *r, const char *what, uint32_t pc, uint32_t word) {
         r->log(r->log_user, buf);
     }
 }
-static rdv_result fail(rdv_risc *r, rdv_result rc, const rdv_latch *s) {
+rdv_result rdv_risc_fail(rdv_risc *r, rdv_result rc, const rdv_latch *s) {
+    if (r->faulted)
+        return r->last_error;
     r->faulted = true;
     r->last_error = rc;
     r->fault_pc = s ? s->pc : r->fetch_pc;
     r->fault_ir = s ? s->ir.raw : 0;
+    if (r->fault_callback)
+        r->fault_callback(r->fault_user, r, s);
     trace(r, "FAULT", r->fault_pc, r->fault_ir);
     return rc;
 }
@@ -1118,7 +1122,7 @@ static inline rdv_result risc_tick(rdv_risc *r, bool single_step, rdv_x1_execute
         if (r->graphics.tick && (gfx_busy || !r->graphics_tick_only_when_busy)) {
             rc = r->graphics.tick(r->graphics.user, r->cycles);
             if (rc != RDV_OK)
-                return fail(r, rc, NULL);
+                return rdv_risc_fail(r, rc, NULL);
         }
         /* Completed asynchronous commands must retire their tokens even while
          * HoldRISC drains the CPU. Otherwise the hold waits forever for a token
@@ -1126,7 +1130,7 @@ static inline rdv_result risc_tick(rdv_risc *r, bool single_step, rdv_x1_execute
         if (gfx_busy) {
             rc = rdv_risc_graphics_poll(r);
             if (rc != RDV_OK)
-                return fail(r, rc, NULL);
+                return rdv_risc_fail(r, rc, NULL);
         }
     }
 
@@ -1145,7 +1149,7 @@ static inline rdv_result risc_tick(rdv_risc *r, bool single_step, rdv_x1_execute
             return rc;
         }
         if (rc != RDV_OK)
-            return fail(r, rc, s);
+            return rdv_risc_fail(r, rc, s);
     }
 
     /* A pending X2 transaction holds X2/X1/D/F, not older W.
@@ -1163,7 +1167,7 @@ static inline rdv_result risc_tick(rdv_risc *r, bool single_step, rdv_x1_execute
             return rc;
         }
         if (rc != RDV_OK)
-            return fail(r, rc, s);
+            return rdv_risc_fail(r, rc, s);
     }
 
     s = r->stage[RDV_X1];
@@ -1178,7 +1182,7 @@ static inline rdv_result risc_tick(rdv_risc *r, bool single_step, rdv_x1_execute
         } else {
             rc = execute_x1(r, s, &redirect, &no_slot, native, user);
             if (rc != RDV_OK && rc != RDV_HALT)
-                return fail(r, rc, s);
+                return rdv_risc_fail(r, rc, s);
             hold_x1 = s->extra_x1_launch_cycles != 0;
         }
     }
@@ -1190,15 +1194,15 @@ static inline rdv_result risc_tick(rdv_risc *r, bool single_step, rdv_x1_execute
     if (has_d && decode_ready && !hold_x1 && (scalar || (!no_slot && !r->host_hold))) {
         s = r->stage[RDV_D];
         if (s->fetch_error != RDV_OK)
-            return fail(r, s->fetch_error, s);
+            return rdv_risc_fail(r, s->fetch_error, s);
         /* A delay slot may arrive arbitrarily late from instruction memory.
          * Never infer its legality solely from whether the branch still
          * occupies X1. A saved slot token persists until successful issue. */
         if (r->delay_slot_pending && s->pc != r->delay_slot_pc)
-            return fail(r, RDV_ERR_CONFIG, s);
+            return rdv_risc_fail(r, RDV_ERR_CONFIG, s);
         if (r->delay_slot_pending &&
             (delay_slot_rule(&s->ir) & ~r->profile.risc.delay_slot_rules))
-            return fail(r, RDV_ERR_HAZARD, s);
+            return rdv_risc_fail(r, RDV_ERR_HAZARD, s);
         /* Roll back all input FIFO pops if issue fails halfway through
          * source operand collection (non-invasive, local transaction). */
         const rdv_latch *producer = r->stage[RDV_X1];
@@ -1234,7 +1238,7 @@ static inline rdv_result risc_tick(rdv_risc *r, bool single_step, rdv_x1_execute
         }
         if (issued != RDV_OK && issued != RDV_STALL_INPUT && issued != RDV_STALL_OUTPUT &&
             issued != RDV_STALL_DEPENDENCY)
-            return fail(r, issued, s);
+            return rdv_risc_fail(r, issued, s);
         if (issued != RDV_OK) {
             r->stalls++;
             trace(r, "STALL", s->pc, s->ir.raw);
@@ -1248,7 +1252,7 @@ static inline rdv_result risc_tick(rdv_risc *r, bool single_step, rdv_x1_execute
         uint32_t delay_pc = r->delay_slot_pc;
         uint32_t target = r->stage[RDV_X1]->target;
         if (r->stage[RDV_D]->valid && r->stage[RDV_D]->pc != delay_pc)
-            return fail(r, RDV_ERR_CONFIG, r->stage[RDV_D]);
+            return rdv_risc_fail(r, RDV_ERR_CONFIG, r->stage[RDV_D]);
         if (r->stage[RDV_F]->valid && r->stage[RDV_F]->pc != delay_pc)
             r->stage[RDV_F]->valid = false;
         if ((r->stage[RDV_D]->valid && r->stage[RDV_D]->pc == delay_pc) ||
@@ -1530,7 +1534,7 @@ unsigned rdv_risc_run_steady(rdv_risc *r, unsigned budget, rdv_result *last_rc) 
                     if (rc != RDV_OK) {
                         rdv_latch *slots[5] = {st_f, st_d, st_x1, st_x2, st_w};
                         sync_rotated_stages(r, slots);
-                        status = fail(r, rc, r->stage[RDV_X2]);
+                        status = rdv_risc_fail(r, rc, r->stage[RDV_X2]);
                         goto out_synced;
                     }
                     st_x2->memory_requested = true;
@@ -1564,7 +1568,7 @@ unsigned rdv_risc_run_steady(rdv_risc *r, unsigned budget, rdv_result *last_rc) 
                     if (rc != RDV_OK) {
                         rdv_latch *slots[5] = {st_f, st_d, st_x1, st_x2, st_w};
                         sync_rotated_stages(r, slots);
-                        status = fail(r, rc, r->stage[RDV_X2]);
+                        status = rdv_risc_fail(r, rc, r->stage[RDV_X2]);
                         goto out_synced;
                     }
                     st_x2->result = value;
@@ -1574,7 +1578,7 @@ unsigned rdv_risc_run_steady(rdv_risc *r, unsigned budget, rdv_result *last_rc) 
                     if (rc != RDV_OK) {
                         rdv_latch *slots[5] = {st_f, st_d, st_x1, st_x2, st_w};
                         sync_rotated_stages(r, slots);
-                        status = fail(r, rc, r->stage[RDV_X2]);
+                        status = rdv_risc_fail(r, rc, r->stage[RDV_X2]);
                         goto out_synced;
                     }
                 }
@@ -1740,7 +1744,7 @@ unsigned rdv_risc_run_steady(rdv_risc *r, unsigned budget, rdv_result *last_rc) 
             if (st_d->valid && st_d->pc != delay_pc) {
                 rdv_latch *slots[5] = {st_f, st_d, st_x1, st_x2, st_w};
                 sync_rotated_stages(r, slots);
-                status = fail(r, RDV_ERR_CONFIG, r->stage[RDV_D]);
+                status = rdv_risc_fail(r, RDV_ERR_CONFIG, r->stage[RDV_D]);
                 goto out_synced;
             }
             if (st_f->valid && st_f->pc != delay_pc)

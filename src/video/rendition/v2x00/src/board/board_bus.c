@@ -1475,11 +1475,8 @@ static rdv_result board_run_blocked_draw(rdv_board_bus *b, unsigned *budget) {
         --*budget;
         const rdv_result rc = rdv_risc_graphics_tick(r);
         if (rc != RDV_OK) {
-            r->faulted = true;
-            b->risc_tick_status = r->last_error = rc;
-            r->fault_pc = r->fetch_pc;
-            r->fault_ir = 0u;
-            return rc;
+            b->risc_tick_status = rdv_risc_fail(r, rc, NULL);
+            return b->risc_tick_status;
         }
         ++r->stalls;
     }

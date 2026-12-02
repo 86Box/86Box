@@ -76,6 +76,7 @@ typedef struct {
     uint32_t      fifo_partial, fifo_partial_mask;
     unsigned      tick_cycles;
     uint64_t      engine_sclk_debt;
+    bool          board_fault_reported;
     void         *ramdac;
     void         *ddc_bus;
     void         *ddc_monitor;
@@ -547,10 +548,10 @@ verite_sync(verite_t *v)
         const uint64_t spent = v->board.clock - clock_before;
         if (spent > budget)
             v->engine_sclk_debt += spent - budget;
-        if (rc >= RDV_ERR_UNIMPLEMENTED && rc <= RDV_ERR_CONFIG) {
-            const rdv_risc *r = &v->board.device.risc;
-            pclog("V1000 board error %d, fetch PC %08x, fault PC %08x instruction %08x address %08x\n",
-                  rc, r->fetch_pc, r->fault_pc, r->fault_ir, r->stage[RDV_X2]->address);
+        if (rc >= RDV_ERR_UNIMPLEMENTED && rc <= RDV_ERR_CONFIG &&
+            !v->board.device.risc.faulted && !v->board_fault_reported) {
+            v->board_fault_reported = true;
+            rdv86_log_board_fault(&v->board, rc);
         }
     } else {
         v->board.clock += budget;
@@ -694,6 +695,7 @@ verite_port_write(uint16_t port, uint32_t value, unsigned width, verite_t *v)
             if (v->board.native[0x48] & 1) {
                 v->fifo_partial_mask = 0;
                 v->engine_sclk_debt = 0;
+                v->board_fault_reported = false;
             }
             verite_update_bank(v);
         }
@@ -994,6 +996,7 @@ verite_reset(void *priv)
     (void) rdv_board_native_write(&v->board, 0x48, 1, 2);
     (void) rdv_board_native_write(&v->board, 0x72, 1, MODE_VGA);
     v->engine_sclk_debt = 0;
+    v->board_fault_reported = false;
     v->fifo_partial_mask = 0;
     (void) rdv_board_native_write(&v->board, 0x46, 2, 0);
     (void) rdv_board_native_write(&v->board, 0x43, 1, 0);
