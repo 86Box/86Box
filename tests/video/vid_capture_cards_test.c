@@ -229,6 +229,29 @@ const device_t verite_hercules_thriller3d_device = { .name = "Thriller", .intern
 #undef OVERLAY_SAMPLE
 #include "../../src/video/vid_cl54xx.c"
 
+/* ---- Sound card line in: the stub records the cabled source ---- */
+static void (*g_line_in_mix)(int16_t *, int, int, void *) = NULL;
+static void *g_line_in_priv                               = NULL;
+static int   g_line_in_sources                            = 0;
+
+void
+sound_in_add_source(void (*mix)(int16_t *buffer, int frames, int rate, void *priv), void *priv)
+{
+    g_line_in_mix  = mix;
+    g_line_in_priv = priv;
+    g_line_in_sources++;
+}
+
+void
+sound_in_remove_source(void (*mix)(int16_t *buffer, int frames, int rate, void *priv), void *priv)
+{
+    if (mix == g_line_in_mix && priv == g_line_in_priv) {
+        g_line_in_mix  = NULL;
+        g_line_in_priv = NULL;
+        g_line_in_sources--;
+    }
+}
+
 /* ---- Deterministic UYVY test pattern host backend ---- */
 static uint8_t  g_pattern_uyvy[VIDEO_INPUT_WIDTH * VIDEO_INPUT_NTSC_HEIGHT * 2u];
 static uint64_t g_pattern_seq = 1;
@@ -251,6 +274,16 @@ static bool  pat_acquire(void *c, uint64_t t, video_input_frame_t *out, void **r
     return true;
 }
 static void pat_release(void *c, void *r) { (void) c; (void) r; }
+/* Source audio: a constant left/right pair. */
+static size_t pat_audio(void *c, int16_t *buf, size_t frames)
+{
+    (void) c;
+    for (size_t i = 0; i < frames; ++i) {
+        buf[2u * i]      = 8000;
+        buf[2u * i + 1u] = -4000;
+    }
+    return frames;
+}
 
 static const video_input_host_ops_t pat_ops = {
     .open          = pat_open,
@@ -260,6 +293,7 @@ static const video_input_host_ops_t pat_ops = {
     .acquire_frame = pat_acquire,
     .release_frame = pat_release,
     .validate      = NULL,
+    .read_audio    = pat_audio,
 };
 
 static void
@@ -492,6 +526,28 @@ test_voodoo3_msp(banshee_t *b)
     assert(sw_i2c_write_byte(&pins, 0x00u));
     assert(sw_i2c_write_byte(&pins, 0x00u));
     sw_i2c_stop(&pins);
+
+    /* The board's audio out is cabled to the line in: SCART1 at the driver's
+     * setting (SCART source, STEREO, prescale 0 dB, linear 40h = 0 dB) gives
+     * the 1 Vrms source at half scale, resampled to the card's rate. */
+    assert(g_line_in_sources == 1 && g_line_in_mix && g_line_in_priv == &b->msp);
+    sw_msp_write(&pins, 0x12u, 0x000au, 0x0220u);
+    sw_msp_write(&pins, 0x12u, 0x000du, 0x1900u);
+    sw_msp_write(&pins, 0x12u, 0x0007u, 0x4000u);
+    int16_t line_in[64 * 2];
+    for (int i = 0; i < 64 * 2; ++i)
+        line_in[i] = 100;
+    g_line_in_mix(line_in, 64, 44100, g_line_in_priv); /* primes the resampler */
+    for (int i = 0; i < 64 * 2; ++i)
+        line_in[i] = 100;
+    g_line_in_mix(line_in, 64, 44100, g_line_in_priv);
+    for (int i = 0; i < 64; ++i)
+        assert(line_in[2 * i] == 100 + 8000 / 2 && line_in[2 * i + 1] == 100 - 4000 / 2);
+    sw_msp_write(&pins, 0x12u, 0x0007u, 0x0000u); /* off: adds nothing */
+    for (int i = 0; i < 64 * 2; ++i)
+        line_in[i] = 100;
+    g_line_in_mix(line_in, 64, 44100, g_line_in_priv);
+    assert(line_in[126] == 100 && line_in[127] == 100);
 
     /* DSP registers read back; autodetect follows the NTSC video input. */
     sw_msp_write(&pins, 0x12u, 0x0008u, 0x0320u);
@@ -755,6 +811,7 @@ test_voodoo3_3500(void)
     test_voodoo3_vpx_colour(b, &pins, buf0);
 
     banshee_close(b);
+    assert(g_line_in_sources == 0 && !g_line_in_mix); /* uncabled on close */
     printf("test_voodoo3_3500: PASSED\n");
 }
 

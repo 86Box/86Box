@@ -293,6 +293,19 @@ mock_release_frame(void *ctx, void *ref)
     }
 }
 
+static size_t g_audio_frames_asked = 0;
+
+static size_t
+mock_read_audio(void *ctx, int16_t *buf, size_t frames)
+{
+    (void) ctx;
+    g_audio_frames_asked += frames;
+    const size_t got = frames > 3 ? 3 : frames; /* the source is short of audio */
+    for (size_t i = 0; i < got * 2u; ++i)
+        buf[i] = (int16_t) (100 + i);
+    return got;
+}
+
 static const video_input_host_ops_t mock_ops = {
     .open          = mock_open,
     .close         = mock_close,
@@ -301,6 +314,7 @@ static const video_input_host_ops_t mock_ops = {
     .acquire_frame = mock_acquire_frame,
     .release_frame = mock_release_frame,
     .validate      = NULL,
+    .read_audio    = mock_read_audio,
 };
 
 typedef struct consumer_log_t {
@@ -376,6 +390,12 @@ test_producer_and_two_consumers(void)
     assert(fa2.sequence == 3);
     assert(g_outstanding_refs == 2);
 
+    /* Source audio passes through, short reads included. */
+    int16_t audio[8] = { 0 };
+    assert(video_input_read_audio(audio, 4) == 3);
+    assert(audio[0] == 100 && audio[5] == 105 && audio[6] == 0);
+    assert(g_audio_frames_asked == 4);
+
     /* Pause / resume forwarding. */
     g_pause_true  = 0;
     g_pause_false = 0;
@@ -402,6 +422,7 @@ test_producer_and_two_consumers(void)
     video_input_consumer_detach(cb);
     assert(g_close_count == 2);
     assert(g_outstanding_refs == 0);
+    assert(video_input_read_audio(audio, 4) == 0); /* no source open */
 
     video_input_set_host_ops(NULL);
 }

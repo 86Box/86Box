@@ -185,6 +185,87 @@ test_demodulator(void)
     printf("test_demodulator: PASSED\n");
 }
 
+/* SCART1 output path as the 3dfx 3500 TV driver programs it. */
+static void
+test_scart1_audio(void)
+{
+    msp3405d_t msp = { 0 };
+    int16_t    buf[4];
+
+    msp3405d_reset(&msp);
+
+    /* Reset: SCART1 volume 0 is off. */
+    buf[0] = 10000; buf[1] = -10000;
+    msp3405d_render(&msp, buf, 1);
+    assert(buf[0] == 0 && buf[1] == 0);
+
+    /* Driver setup: SCART source, STEREO matrix, prescale 0 dB, linear
+     * volume 73h (+5 dB). A 1 Vrms source: gain 73h/40h/2. */
+    tg_write(&msp, MSP3405D_SUB_WR_DSP, 0x000a, 0x0220);
+    tg_write(&msp, MSP3405D_SUB_WR_DSP, 0x000d, 0x1900);
+    tg_write(&msp, MSP3405D_SUB_WR_DSP, 0x0007, 0x7300);
+    buf[0] = 10000; buf[1] = -6400;
+    msp3405d_render(&msp, buf, 1);
+    assert(buf[0] == (int16_t) (10000 * 0x73 / 0x40 / 2) && buf[1] == (int16_t) (-6400 * 0x73 / 0x40 / 2));
+
+    /* Matrix: SOUNDA copies left, SOUNDB right, MONO averages. */
+    tg_write(&msp, MSP3405D_SUB_WR_DSP, 0x0007, 0x4000); /* 0 dB */
+    tg_write(&msp, MSP3405D_SUB_WR_DSP, 0x000a, 0x0200);
+    buf[0] = 1000; buf[1] = 3000; buf[2] = -2000; buf[3] = 0;
+    msp3405d_render(&msp, buf, 2);
+    assert(buf[0] == 500 && buf[1] == 500 && buf[2] == -1000 && buf[3] == -1000);
+    tg_write(&msp, MSP3405D_SUB_WR_DSP, 0x000a, 0x0210);
+    buf[0] = 1000; buf[1] = 3000;
+    msp3405d_render(&msp, buf, 1);
+    assert(buf[0] == 1500 && buf[1] == 1500);
+    tg_write(&msp, MSP3405D_SUB_WR_DSP, 0x000a, 0x0230);
+    buf[0] = 1000; buf[1] = 3000;
+    msp3405d_render(&msp, buf, 1);
+    assert(buf[0] == 1000 && buf[1] == 1000);
+
+    /* SCART prescale scales the SCART input only; the demodulator path
+     * does not use it. +14 dB prescale (7Fh) then clips. */
+    tg_write(&msp, MSP3405D_SUB_WR_DSP, 0x000a, 0x0220);
+    tg_write(&msp, MSP3405D_SUB_WR_DSP, 0x000d, 0x3200); /* 2x */
+    buf[0] = 1000; buf[1] = 30000;
+    msp3405d_render(&msp, buf, 1);
+    assert(buf[0] == 1000 && buf[1] == 30000);
+    tg_write(&msp, MSP3405D_SUB_WR_DSP, 0x000a, 0x0020); /* FM/AM */
+    buf[0] = 1000; buf[1] = 30000;
+    msp3405d_render(&msp, buf, 1);
+    assert(buf[0] == 500 && buf[1] == 15000);
+    tg_write(&msp, MSP3405D_SUB_WR_DSP, 0x000a, 0x0520); /* I2S1: nothing connected */
+    buf[0] = 1000; buf[1] = 1000;
+    msp3405d_render(&msp, buf, 1);
+    assert(buf[0] == 0 && buf[1] == 0);
+
+    /* Logarithmic volume: 73h = 0 dB, 79h = +6 dB, below 01h mutes. */
+    tg_write(&msp, MSP3405D_SUB_WR_DSP, 0x000a, 0x0020);
+    tg_write(&msp, MSP3405D_SUB_WR_DSP, 0x0007, 0x7301);
+    buf[0] = 2000; buf[1] = 2000;
+    msp3405d_render(&msp, buf, 1);
+    assert(buf[0] >= 999 && buf[0] <= 1001);
+    tg_write(&msp, MSP3405D_SUB_WR_DSP, 0x0007, 0x7901);
+    buf[0] = 2000; buf[1] = 2000;
+    msp3405d_render(&msp, buf, 1);
+    assert(buf[0] >= 1990 && buf[0] <= 2000); /* +6 dB = x1.995 */
+    tg_write(&msp, MSP3405D_SUB_WR_DSP, 0x0007, 0x0001);
+    buf[0] = 2000; buf[1] = 2000;
+    msp3405d_render(&msp, buf, 1);
+    assert(buf[0] == 0);
+
+    /* While held in reset (CONTROL bit 15) the output is silent. */
+    tg_write(&msp, MSP3405D_SUB_WR_DSP, 0x0007, 0x4000);
+    tg_control(&msp, 0x8000);
+    tg_write(&msp, MSP3405D_SUB_WR_DSP, 0x0007, 0x4000);
+    buf[0] = 2000; buf[1] = 2000;
+    msp3405d_render(&msp, buf, 1);
+    assert(buf[0] == 0);
+    tg_control(&msp, 0x0000);
+
+    printf("test_scart1_audio: PASSED\n");
+}
+
 int
 main(void)
 {
@@ -192,5 +273,6 @@ main(void)
     test_dsp_registers();
     test_reset();
     test_demodulator();
+    test_scart1_audio();
     return 0;
 }

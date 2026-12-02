@@ -8,14 +8,21 @@
  *   <80 11 aa aa <81 dd dd>   read demodulator register
  *   <80 13 aa aa <81 dd dd>   read DSP register
  * Register state is stored and the identification and status registers
- * return values for a B3 part. No audio is produced: the board's audio
- * path is analogue and the VM-wide video input carries no sound, so a
- * present video signal only stands in for a detected FM mono carrier.
+ * return values for a B3 part. A present video signal stands in for a
+ * detected FM mono carrier.
+ *
+ * Audio: msp3405d_render() runs the source's audio through the SCART1
+ * output path (section 7.3: source select, channel matrix, SCART prescale,
+ * SCART1 volume), the output the 3dfx 3500 TV drivers program for the
+ * board's audio out. The source is taken as a 1 Vrms line signal on a
+ * SCART input (2 Vrms = digital full scale), and the output's 2 Vrms as
+ * full scale of the sound card's line in.
  */
 #include <stddef.h>
 #include <stdint.h>
 #include <stdbool.h>
 #include <string.h>
+#include <math.h>
 
 #include <86box/vid_msp3405d.h>
 
@@ -47,13 +54,72 @@ msp3405d_reset_regs(msp3405d_t *msp)
 void
 msp3405d_reset(msp3405d_t *msp)
 {
-    const bool carrier = msp->carrier;
-    const bool pal     = msp->pal;
+    const bool carrier  = msp->carrier;
+    const bool pal      = msp->pal;
+    const bool attached = msp->audio_attached;
 
     memset(msp, 0, sizeof(*msp));
-    msp->carrier = carrier;
-    msp->pal     = pal;
+    msp->carrier        = carrier;
+    msp->pal            = pal;
+    msp->audio_attached = attached;
     msp3405d_reset_regs(msp);
+}
+
+/* SCART1 volume (DSP 0007h), Q16. Linear mode (bits 3:0 = 0): high byte
+ * 40h = 0 dB, 7Fh = +6 dB, 00h = off. Logarithmic mode (1): high byte 73h =
+ * 0 dB in 1 dB steps (7Fh = +12 dB) plus bits 7:5 in 1/8 dB, below 01h =
+ * mute. */
+static uint32_t
+msp_scart1_volume(uint16_t reg)
+{
+    const unsigned high = reg >> 8;
+    if ((reg & 0x0fu) == 0x00u)
+        return (uint32_t) high << 10; /* high / 40h, Q16 */
+    if ((reg & 0x0fu) != 0x01u || high < 0x01u)
+        return 0;
+    /* 10^(dB/20) for dB = (high - 73h) + ((reg >> 5) & 7) / 8. */
+    const int eighths = ((int) high - 0x73) * 8 + (int) ((reg >> 5) & 7u);
+    return (uint32_t) (pow(10.0, eighths / 160.0) * 65536.0 + 0.5);
+}
+
+void
+msp3405d_render(const msp3405d_t *msp, int16_t *samples, unsigned frames)
+{
+    const uint16_t source = msp->dsp[0x0a];
+    const unsigned src    = source >> 8;
+    const unsigned matrix = (source >> 4) & 3u;
+    /* The SCART inputs go through the SCART prescale (0Dh high byte, 19h =
+     * 0 dB); the demodulator paths (FM/AM, NICAM) carry the same audio here
+     * at line level. The I2S inputs have nothing connected. */
+    uint64_t gain = msp_scart1_volume(msp->dsp[0x07]) / 2u; /* 1 Vrms source */
+    if (src == 0x02u)
+        gain = gain * (msp->dsp[0x0d] >> 8) / 0x19u;
+    else if (src == 0x05u || src == 0x06u)
+        gain = 0;
+    if (msp3405d_in_reset(msp))
+        gain = 0;
+
+    for (unsigned i = 0; i < frames; ++i) {
+        int32_t l = samples[2u * i];
+        int32_t r = samples[2u * i + 1u];
+        switch (matrix) {
+            case 0u: /* SOUNDA / left */
+                r = l;
+                break;
+            case 1u: /* SOUNDB / right */
+                l = r;
+                break;
+            case 3u: /* MONO */
+                l = r = (l + r) / 2;
+                break;
+            default: /* STEREO */
+                break;
+        }
+        int64_t ol = ((int64_t) l * (int64_t) gain) >> 16;
+        int64_t orr = ((int64_t) r * (int64_t) gain) >> 16;
+        samples[2u * i]      = (int16_t) (ol > 32767 ? 32767 : ol < -32768 ? -32768 : ol);
+        samples[2u * i + 1u] = (int16_t) (orr > 32767 ? 32767 : orr < -32768 ? -32768 : orr);
+    }
 }
 
 void

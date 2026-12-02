@@ -3940,6 +3940,8 @@ banshee_init_common(const device_t *info, const char *fn, const int has_sgram,
         banshee_vmi_pld_reset(banshee);
         msp3405d_reset(&banshee->msp);
         msp3405d_i2c_attach(i2c_gpio_get_bus(banshee->i2c), MSP3405D_DEFAULT_ADDRESS, &banshee->msp);
+        /* The board's audio out (MSP SCART1) goes to the sound card's line in. */
+        msp3405d_audio_attach(&banshee->msp);
         banshee->vpx_field_pixels = malloc(VPX3225D_MAX_WIDTH * VIDEO_INPUT_PAL_HEIGHT);
         banshee->vin_consumer     = video_input_consumer_attach(banshee_vin_notify, banshee);
         timer_add(&banshee->vmi_timer, banshee_vmi_poll, banshee, 0);
@@ -4168,6 +4170,7 @@ banshee_close(void *priv)
     if (banshee->vpx_present) {
         vpx3225d_i2c_detach(i2c_gpio_get_bus(banshee->i2c), VPX3225D_DEFAULT_ADDRESS, &banshee->vpx);
         msp3405d_i2c_detach(i2c_gpio_get_bus(banshee->i2c), MSP3405D_DEFAULT_ADDRESS, &banshee->msp);
+        msp3405d_audio_detach(&banshee->msp);
     }
     free(banshee->vpx_field_pixels);
 

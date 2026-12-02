@@ -398,6 +398,19 @@ video_input_consumer_acquire_frame(video_input_consumer_t *consumer,
     return ok;
 }
 
+size_t
+video_input_read_audio(int16_t *buf, size_t frames)
+{
+    size_t got = 0;
+    if (!buf || !frames)
+        return 0;
+    host_lock_acquire();
+    if (host_ctx && host_ops && host_ops->read_audio)
+        got = host_ops->read_audio(host_ctx, buf, frames);
+    host_lock_release();
+    return got;
+}
+
 static bool
 migrate_legacy_vin_section(ini_t ini, const device_t *dev, int instance,
                            int *out_mode, int *out_std,

@@ -12,6 +12,9 @@
 #define VIDEO_INPUT_NTSC_HEIGHT 480u
 #define VIDEO_INPUT_PAL_HEIGHT  576u
 
+/* Source audio, when the host backend has it: interleaved stereo 16-bit. */
+#define VIDEO_INPUT_AUDIO_RATE  48000u
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -58,6 +61,10 @@ typedef struct video_input_host_ops_t {
                           video_input_frame_t *frame_out, void **ref_out);
     void (*release_frame)(void *ctx, void *ref);
     bool (*validate)(const video_input_config_t *cfg, char *err_buf, size_t err_size);
+    /* Optional. Copies up to `frames` stereo frames of the source's audio at
+     * VIDEO_INPUT_AUDIO_RATE into buf and returns how many it copied; fewer
+     * than asked means the audio is not there yet (or the source has none). */
+    size_t (*read_audio)(void *ctx, int16_t *buf, size_t frames);
 } video_input_host_ops_t;
 
 typedef struct video_input_consumer_t video_input_consumer_t;
@@ -100,6 +107,10 @@ void                    video_input_consumer_detach(video_input_consumer_t *cons
 bool                    video_input_consumer_has_signal(video_input_consumer_t *consumer);
 bool                    video_input_consumer_acquire_frame(video_input_consumer_t *consumer,
                                                            bool odd, video_input_frame_t *out);
+
+/* Source audio for capture devices with an audio path (see read_audio).
+ * Returns the number of stereo frames copied; 0 with no source or no audio. */
+size_t                  video_input_read_audio(int16_t *buf, size_t frames);
 
 #ifdef __cplusplus
 }
