@@ -456,20 +456,12 @@ msgstr "%1 MHz"
 msgid "FPU:"
 msgstr "Flyttalsprocessor:"
 
-msgid "Memory-mapped floating-point coprocessor at C0000000h. Compatible programs can use it alongside or in place of a 387."
+msgid "Weitek WTL 3167/4167 coprocessor"
+msgstr "Weitek WTL 3167/4167 flyttalsprocessor"
+
+msgid "Memory-mapped floating-point coprocessor at C0000000h for compatible 386/486 software."
 msgstr ""
-"Minneskartlagd flyttalsprocessor på C0000000h. Kompatibla program kan "
-"använda den tillsammans med eller istället för en 387."
-
-msgid "Weitek WTL 3167 coprocessor"
-msgstr "Weitek WTL 3167 flyttalsprocessor"
-
-msgid "Memory-mapped floating-point coprocessor at C0000000h for compatible 486 software."
-msgstr ""
-"Minneskartlagd flyttalsprocessor på C0000000h för kompatibel 486-mjukvara."
-
-msgid "Weitek WTL 4167 coprocessor"
-msgstr "Weitek WTL 4167 flyttalsprocessor"
+"Minneskartlagd flyttalsprocessor på C0000000h för kompatibel 386/486-mjukvara."
 
 msgid "Internal"
 msgstr "Integrerad"

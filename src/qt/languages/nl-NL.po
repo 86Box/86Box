@@ -456,21 +456,13 @@ msgstr "%1 MHz"
 msgid "FPU:"
 msgstr "FPU:"
 
-msgid "Memory-mapped floating-point coprocessor at C0000000h. Compatible programs can use it alongside or in place of a 387."
-msgstr ""
-"Geheugengemapte floatingpoint-coprocessor op C0000000h. Compatibele "
-"programma's kunnen deze naast of in plaats van een 387 gebruiken."
+msgid "Weitek WTL 3167/4167 coprocessor"
+msgstr "Weitek WTL 3167/4167 coprocessor"
 
-msgid "Weitek WTL 3167 coprocessor"
-msgstr "Weitek WTL 3167 coprocessor"
-
-msgid "Memory-mapped floating-point coprocessor at C0000000h for compatible 486 software."
+msgid "Memory-mapped floating-point coprocessor at C0000000h for compatible 386/486 software."
 msgstr ""
-"Geheugengemapte floatingpoint-coprocessor op C0000000h voor compatibele 486 "
+"Geheugengemapte floatingpoint-coprocessor op C0000000h voor compatibele 386/486 "
 "software."
-
-msgid "Weitek WTL 4167 coprocessor"
-msgstr "Weitek WTL 4167 coprocessor"
 
 msgid "Internal"
 msgstr "Geïntegreerd"
