@@ -32,11 +32,18 @@ static inline uint32_t rdv_software_perspective_product(uint32_t weighted, uint3
     return (uint32_t)rdv_software_perspective_saturate(value);
 }
 
-/* Read a Q31 reciprocal and return the product shift for 0.24 Q.
- * Refine only the inferred table. Its bucket estimate can move highly
- * repeated textures by a whole texel before wrapping is applied. */
+static inline bool rdv_software_perspective_refines_seed(const rvux_pixel_config *config,
+                                                         rdv_seed_origin origin) {
+    return origin == RDV_SEED_PATENT_CANDIDATE ||
+           (origin == RDV_SEED_HARDWARE_DUMP &&
+            config->perspective_reciprocal == RVUX_PERSPECTIVE_REFINED_SEED);
+}
+
+/* The seed's bucket estimate can shift a repeated texture by a whole texel
+ * before address wrapping. Apply the profile's refinement only in the pixel
+ * pipeline. The RISC SEED instruction still reads the original ROM word. */
 static inline uint32_t rdv_software_perspective_reciprocal(
-    uint32_t q, const uint32_t *table, bool refine_candidate, unsigned *shift) {
+    uint32_t q, const uint32_t *table, bool refine_seed, unsigned *shift) {
     if (q == 0u) {
         *shift = 0u;
         return 0u;
@@ -51,7 +58,7 @@ static inline uint32_t rdv_software_perspective_reciprocal(
     const uint32_t normalized = q << normalization;
     uint32_t reciprocal = table[normalized >> 19u];
     *shift = 38u - normalization;
-    if (refine_candidate && reciprocal >= 0x40000000u && reciprocal < 0x80000000u) {
+    if (refine_seed && reciprocal >= 0x40000000u && reciprocal < 0x80000000u) {
         /* One fixed-point Newton step, r' = r * (2 - x*r).
          * x*r has 62 fractional bits. Rescale before the second multiply. */
         const uint64_t factor = ((UINT64_C(1) << 63u) -

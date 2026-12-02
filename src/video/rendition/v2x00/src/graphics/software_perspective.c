@@ -75,7 +75,7 @@ bool rdv_software_perspective_project(const rdv_software_graphics *e, uint32_t q
             return false;
         unsigned shift;
         const uint32_t reciprocal = rdv_software_perspective_reciprocal(
-            q, table, origin == RDV_SEED_PATENT_CANDIDATE, &shift);
+            q, table, rdv_software_perspective_refines_seed(config, origin), &shift);
         if (reciprocal == 0u)
             return false;
         corrected_u = rdv_software_perspective_wide_product(uq, reciprocal, shift);

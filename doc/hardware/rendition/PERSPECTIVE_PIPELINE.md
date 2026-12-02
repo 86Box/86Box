@@ -46,6 +46,13 @@ U = trunc_toward_zero((int32_t)UQ * seed[index] / 2^(scale + 7))
 V = trunc_toward_zero((int32_t)VQ * seed[index] / 2^(scale + 7))
 ```
 
+The V2200 preset uses one fixed-point Newton refinement of the measured seed
+before multiplying U and V. Using the seed directly can select the wrong texel
+on highly repeated textures, as seen in the 3DMark 99 point-sampling test.
+`perspective-reciprocal` selects the raw seed (0) or the refined seed (1) for
+measured tables. The V1000 preset uses the raw seed to preserve the measured
+`PTST18A` results. The separate RISC `SEED` operation returns the ROM word.
+
 The C generator can build a conservative candidate using the patent-inspired
 normalized reciprocal method. It is labeled `RDV_SEED_PATENT_CANDIDATE` and
 must be bound explicitly by an integration. The experimental 86Box V2200

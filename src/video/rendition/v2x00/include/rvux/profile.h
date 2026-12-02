@@ -52,6 +52,11 @@ typedef enum rvux_perspective_overflow {
     RVUX_PERSPECTIVE_KEEP_WIDE,
 } rvux_perspective_overflow;
 
+typedef enum rvux_perspective_reciprocal {
+    RVUX_PERSPECTIVE_RAW_SEED,
+    RVUX_PERSPECTIVE_REFINED_SEED,
+} rvux_perspective_reciprocal;
+
 typedef enum rvux_forwarding {
     RVUX_FORWARD_PIPELINE,
     RVUX_FORWARD_WRITEBACK,
@@ -139,6 +144,7 @@ typedef struct rvux_pixel_config {
     unsigned yuv_bias;
     rvux_arithmetic fog, decal, modulate;
     rvux_perspective_overflow perspective_overflow;
+    rvux_perspective_reciprocal perspective_reciprocal;
     bool perspective_zero_uses_uv;
     rvux_pixel_operation opcode[RVUX_OP_COUNT];
 } rvux_pixel_config;

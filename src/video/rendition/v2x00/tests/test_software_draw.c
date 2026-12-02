@@ -921,6 +921,40 @@ static void repeated_filtered_perspective_texture(void) {
     }
 }
 
+static void repeated_point_perspective_texture(void) {
+    uint32_t seed[RDV_SEED_ROM_WORDS];
+    for (unsigned fast = 0u; fast < 2u; ++fast) {
+        rdv_graphics_packet p = tri();
+        setup(12u);
+        px.permissive_hardware = fast != 0u;
+        assert(rdv_risc_bind_v2200_seed_rom(&r, seed, RDV_SEED_ROM_WORDS) == RDV_OK);
+        spr(0u, 16384u);
+        spr(1u, 0x1cu); /* Point-sampled ARGB8888. */
+        spr(2u, 3u);
+        spr(3u, 0x3030u);
+        assert(rdv_memory_write(&mem, 16384u, 4u, 0xffff0000u) == RDV_OK);
+        assert(rdv_memory_write(&mem, 16396u, 4u, 0xff0000ffu) == RDV_OK);
+
+        p.drawctl |= 0xe0u;
+        p.triangle_registers[3] = 0x00800000u; /* Q = 0.5. */
+        /* U=4096.125 wraps into texel zero. Increasing Q moves the next
+         * pixel across the boundary to texel three. */
+        p.triangle_registers[12] = 0x08001000u;
+        for (unsigned varying_q = 0u; varying_q < 2u; ++varying_q) {
+            p.triangle_registers[19] = varying_q ? 512u : 0u;
+            if (fast) {
+                unsigned pixels = 0u;
+                assert(rdv_software_graphics_fast_triangle(&e, &p, &pixels) == RDV_OK);
+                assert(pixels != 0u);
+            } else {
+                run(&p);
+            }
+            assert(at(1u, 2u) == 0xffff0000u);
+            assert(at(2u, 2u) == (varying_q ? 0xff0000ffu : 0xffff0000u));
+        }
+    }
+}
+
 static void multipass_depth_tolerance(void) {
     uint32_t seed[RDV_SEED_ROM_WORDS];
     const uint32_t dst_mode = 0x8360cu; /* LEQUAL, no Z write, DstColor × SrcColor. */
@@ -3263,6 +3297,7 @@ int main(void) {
     texture_receive_state();
     mip_level_passes();
     repeated_filtered_perspective_texture();
+    repeated_point_perspective_texture();
     multipass_depth_tolerance();
     depth_scissor_latch();
     filtered_texels();

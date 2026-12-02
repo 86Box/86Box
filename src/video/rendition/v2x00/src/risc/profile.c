@@ -49,6 +49,7 @@
     X(pixel.decal, "decal-arithmetic", 0, 1, RVUX_ROUNDED_Q8, "V1000 current pixel implementation") \
     X(pixel.modulate, "modulate-arithmetic", 0, 1, RVUX_ROUNDED_Q8, "V1000 RELDIAG5 reconstruction; PLANET2 residuals") \
     X(pixel.perspective_overflow, "perspective-overflow", RVUX_PERSPECTIVE_SATURATE, RVUX_PERSPECTIVE_KEEP_WIDE, RVUX_PERSPECTIVE_KEEP_WIDE, "V1000 RELDIAG5 PTST18A clamps or wraps the wide coordinate per axis") \
+    X(pixel.perspective_reciprocal, "perspective-reciprocal", RVUX_PERSPECTIVE_REFINED_SEED, RVUX_PERSPECTIVE_RAW_SEED, RVUX_PERSPECTIVE_REFINED_SEED, "V2200 texture precision reconstruction / V1000 RELDIAG5 PTST18A") \
     X(pixel.perspective_zero_uses_uv, "perspective-zero-uses-uv", 0, 0, 1, "Caco uses unprojected UV at zero Q; silicon behavior unresolved") \
     X(fabric_enabled, "fabric.enabled", 1, 0, 1, "V2200 board fabric / V1000 timing is experimental") \
     X(local_addressing, "local-addressing", 0, 2, RVUX_LOCAL_WRAP, "V2200 board policy / V1000 VRAM address mask and RELDIAG5 scissor") \
