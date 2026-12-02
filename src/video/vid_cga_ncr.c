@@ -92,10 +92,7 @@ nga_waitstates(UNUSED(void *priv))
 
     ws = ws_array[cycles & 0xf];
 
-    if (is_nec)
-        sub_cycles_vx0(ws);
-    else
-        sub_cycles(ws);
+    sub_cycles(ws);
 }
 
 void

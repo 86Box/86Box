@@ -10,7 +10,7 @@
  *          processors do differently from the modern instruction set it
  *          decodes worked around here, outside the library.
  *
- *          - The 8086 and 80186 (808x.c) and the NEC V20/V30 (vx0.c) alias
+ *          - The 8086 and 80186 (808x.c) and the NEC V20/V30 alias
  *            opcodes later processors gave other meanings: 60-6F are the
  *            70-7F jumps on the 8086, 0F is POP CS (and on the NEC a prefix
  *            for its own instructions), C0/C1/C8/C9 are returns, F1 is

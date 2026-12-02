@@ -29,7 +29,6 @@
 #include <math.h>
 #include <86box/86box.h>
 #include "cpu.h"
-#include "808x_marty_86box.h"
 #include <86box/io.h>
 #include <86box/timer.h>
 #include <86box/pit.h>
@@ -213,21 +212,10 @@ cga_pravetz_in(UNUSED(uint16_t addr), void *priv)
 void
 cga_waitstates(UNUSED(void *priv))
 {
-    /*
-     * NOCONA_CGA_WAIT_PHASE_808X_UPDATE_V1
-     *
-     * The Marty-derived CPU has already selected the physical CGA slot in T2
-     * and emitted the corresponding Tw clocks before invoking this callback.
-     * Charging the legacy countdown here would double the delay and, more
-     * importantly, would put VRAM/snow side effects back on the wrong edge.
-     */
     static const uint8_t legacy_waits[16] = {
         3, 4, 5, 6, 7, 8, 4, 5,
         6, 7, 8, 4, 5, 6, 7, 8
     };
-
-    if (m808x_86box_active())
-        return;
 
     cycles -= legacy_waits[cycles & 0x0f];
 }

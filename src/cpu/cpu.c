@@ -2572,8 +2572,8 @@ cpu_set(void)
                 cpu_exec = exec386_2386;
     } else if (cpu_s->cpu_type >= CPU_286)
         cpu_exec = exec386_2386;
-    else if (is_nec)
-        cpu_exec = execvx0;
+    else if (!is186 || is_nec)
+        cpu_exec = execxtce;
     else
         cpu_exec = execx86;
     mmx_init();
