@@ -311,6 +311,8 @@ extern void video_blit_memtoscreen_monitor(int x, int y, int w, int h, int monit
 extern void video_blit_complete_monitor(int monitor_index);
 extern void video_wait_for_blit_monitor(int monitor_index);
 extern void video_wait_for_buffer_monitor(int monitor_index);
+/* Asynchronous producers must finish writing before this monitor's bitmap is freed. */
+extern void video_set_target_release_monitor(int monitor_index, void (*release)(void *), void *opaque);
 
 extern int video_6845_get_hsync_delay(const uint8_t *crtc, int hsync_width);
 

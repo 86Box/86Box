@@ -52,6 +52,16 @@ if(CMAKE_BUILD_TYPE STREQUAL "Optimized" OR
     endforeach()
 endif()
 
+# MinGW GCC can discard thunks supplied by C++ LTO objects also present
+# in the static Qt archives. Keep LTO in the C emulator core on this setup.
+if(MINGW AND STATIC_BUILD AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    set(_optimized_compile_lto "$<$<AND:$<CONFIG:Optimized>,$<COMPILE_LANGUAGE:C>>:-flto=auto>")
+    set(_optimized_link_lto "-flto=12")
+else()
+    set(_optimized_compile_lto "$<$<CONFIG:Optimized>:-flto=auto>")
+    set(_optimized_link_lto "-flto=auto")
+endif()
+
 # Configuration-specific flags.
 add_compile_options(
     "$<$<CONFIG:Release>:-g0>"
@@ -63,11 +73,11 @@ add_compile_options(
     "$<$<CONFIG:UltraDebug>:-g3>"
     "$<$<CONFIG:Optimized>:-O3>"
     "$<$<CONFIG:Optimized>:-ffp-contract=fast>"
-    "$<$<CONFIG:Optimized>:-flto=auto>"
+    "${_optimized_compile_lto}"
 )
 
 add_link_options(
-    "$<$<CONFIG:Optimized>:-flto=auto>"
+    "$<$<CONFIG:Optimized>:${_optimized_link_lto}>"
 )
 
 add_compile_definitions(CMAKE)

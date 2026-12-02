@@ -218,6 +218,8 @@ typedef struct blit_data_struct {
     event_t  *wake_blit_thread;
     event_t  *blit_complete;
     event_t  *buffer_not_in_use;
+    void (*release_target)(void *);
+    void *release_target_opaque;
 } blit_data_t;
 
 static uint32_t cga_2_table[16];
@@ -275,6 +277,16 @@ video_wait_for_buffer_monitor(int monitor_index)
     while (blit_data_ptr->buffer_in_use)
         thread_wait_event(blit_data_ptr->buffer_not_in_use, -1);
     thread_reset_event(blit_data_ptr->buffer_not_in_use);
+}
+
+void
+video_set_target_release_monitor(int monitor_index, void (*release)(void *), void *opaque)
+{
+    blit_data_t *data = monitors[monitor_index].mon_blit_data_ptr;
+    if (data) {
+        data->release_target        = release;
+        data->release_target_opaque = opaque;
+    }
 }
 
 static png_structp png_ptr[MONITORS_NUM];
@@ -857,7 +869,10 @@ video_monitor_close(int monitor_index)
     if (monitors[monitor_index].target_buffer == NULL) {
         return;
     }
-    monitors[monitor_index].mon_blit_data_ptr->thread_run = 0;
+    blit_data_t *data = monitors[monitor_index].mon_blit_data_ptr;
+    if (data->release_target)
+        data->release_target(data->release_target_opaque);
+    data->thread_run = 0;
     thread_set_event(monitors[monitor_index].mon_blit_data_ptr->wake_blit_thread);
     thread_wait(monitors[monitor_index].mon_blit_data_ptr->blit_thread);
     if (monitor_index >= 1)

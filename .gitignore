@@ -63,6 +63,10 @@ Testing/
 
 # Windows resource compiler
 RC*
+!/src/qt/qdarkstyle/dark/rc/
+
+# Python bytecode
+__pycache__/
 
 # Qt Creator
 CMakeLists.txt.user
