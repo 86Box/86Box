@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-01 20:14+0000\n"
-"Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
+"PO-Revision-Date: 2026-12-02 05:17+0000\n"
+"Last-Translator: bozoscum <bozoscum@users.noreply.weblate.86box.net>\n"
 "Language-Team: Chinese (Traditional Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hant/>\n"
 "Language: zh-TW\n"
@@ -648,7 +648,7 @@ msgid "YMFM (faster)"
 msgstr "YMFM (更快)"
 
 msgid "Internal LPT ECP DMA:"
-msgstr "內建 LPT 的 ECP 的 DMA:"
+msgstr "內建 LPT 埠 ECP 模式的 DMA:"
 
 msgid "Floppy disk controller:"
 msgstr "軟碟控制器:"
@@ -2193,7 +2193,7 @@ msgid "Auto"
 msgstr "自動"
 
 msgid "Fast"
-msgstr "快"
+msgstr "快速"
 
 msgid "Auto-pause on focus loss"
 msgstr "失去焦點時自動暫停"
