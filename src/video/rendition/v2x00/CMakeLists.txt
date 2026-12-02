@@ -196,7 +196,7 @@ if(RDV2X_BUILD_JIT_PROFILE)
     target_link_libraries(rdv2x_jit_profile PRIVATE rdv2x)
 endif()
 
-option(RDV2X_BUILD_TRACE_TOOL "Build raw BE32 RISC timing CSV explorer" ON)
+option(RDV2X_BUILD_TRACE_TOOL "Build raw BE32 RISC timing CSV explorer" OFF)
 if(RDV2X_BUILD_TRACE_TOOL)
     add_executable(rdv2x_trace "${RDV2X_TOOLS_DIR}/rdv2x_trace.c")
     target_include_directories(rdv2x_trace PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/risc")
