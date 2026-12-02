@@ -27598,6 +27598,272 @@ vectors_brush_reg32(rage128_t *dev)
 #undef BRUSH_REG32
 }
 
+/* 977: a register-started fill and blit (ROP F0, PATCOPY) with the
+   8-pixel brushes, read from BRUSH_DATA0 on in the layout the packet
+   brush block uses (SDK: Table F-2, pp. F-16-F-17 / PDF 306-307):
+   types 2 and 3, the 8x1 mono row in the low byte of BRUSH_DATA0,
+   repeated on every row; 4 and 5, the 1x8 mono column in that byte,
+   bit 7 - r (bit r with DP_BYTE_PIX_ORDER set) for pattern row r; 10,
+   the 8x8 color pattern, 64 destination-format pixels packed from
+   BRUSH_DATA0 (all 64 dwords at 32 bpp); 11 and 12, the 8x1 and 1x8
+   color patterns, 8 packed pixels. 2 and 4 expand clear bits to the
+   background color, 3 and 5 leave the destination alone there. The
+   pattern lines up with the screen offset by BRUSH_Y_X: column (x +
+   BRUSH_X) mod 8, row (y + BRUSH_Y) mod 8. 32 bpp (8888) and 16 bpp
+   (565), 64-px pitch at 0x300000, a 19 x 11 rect at (3,2), prefill
+   0x99. */
+static void
+vectors_brush_reg8(rage128_t *dev)
+{
+    static const uint32_t types[7] = { 2, 3, 4, 5, 10, 11, 12 };
+    const uint32_t        fg = 0x00c08040u, bg = 0x00203060u;
+    const int             X0 = 3, Y0 = 2, W = 19, H = 11;
+    uint32_t              bd[64];
+    const uint8_t        *bb = (const uint8_t *) bd;
+    char                  name[128];
+
+    for (int i = 0; i < 64; i++)
+        bd[i] = brush_reg32_row(i + 5);
+    flush_sync(dev);
+    harness_log_tail_reset();
+    wr(dev, RAGE128_DEFAULT_SC_BOTTOM_RIGHT, 0x1fff1fff);
+    wr(dev, RAGE128_SC_TOP_LEFT, 0);
+    wr(dev, RAGE128_SC_BOTTOM_RIGHT, 0x1fff1fff);
+    wr(dev, RAGE128_AUX_SC_CNTL, 0);
+    wr(dev, RAGE128_CLR_CMP_CNTL, 0);
+    wr(dev, RAGE128_DP_WRITE_MASK, 0xffffffff);
+    wr(dev, RAGE128_DP_CNTL, 0x00000003);
+    wr(dev, RAGE128_DP_BRUSH_FRGD_CLR, fg);
+    wr(dev, RAGE128_DP_BRUSH_BKGD_CLR, bg);
+    for (int i = 0; i < 64; i++)
+        wr(dev, RAGE128_BRUSH_DATA0 + 4u * (uint32_t) i, bd[i]);
+    check_true("2d 977: BRUSH_DATA32 and BRUSH_DATA63 read back",
+               rd(dev, RAGE128_BRUSH_DATA0 + 32u * 4u) == bd[32]
+                   && rd(dev, RAGE128_BRUSH_DATA0 + 63u * 4u) == bd[63]);
+    for (int i = 0; i < 64 * 16 * 4; i++)
+        dev->svga.vram[0x00310000 + i] = (uint8_t) (0x35 + i * 7);
+
+    for (int di = 0; di < 2; di++) {
+        uint32_t dt   = di ? 4u : 6u;
+        int      bpp  = di ? 2 : 4;
+        uint32_t pmsk = di ? 0xffffu : 0xffffffffu;
+
+        wr(dev, RAGE128_DST_PITCH_OFFSET, (8u << 21) | (0x300000u >> 5));
+        wr(dev, RAGE128_SRC_PITCH_OFFSET, (8u << 21) | (0x310000u >> 5));
+        for (int ti = 0; ti < 7; ti++)
+            for (int form = 0; form < 2; form++)
+                for (int lsb = 0; lsb < 2; lsb++) {
+                    uint32_t bt  = types[ti];
+                    int      col = bt >= 10;
+                    int      la  = !col && (bt & 1);
+                    int      bx  = (form ^ lsb) ? 5 : 0, by = (form ^ lsb) ? 3 : 0;
+                    int      ok  = 1;
+
+                    flush_sync(dev);
+                    memset(&dev->svga.vram[0x00300000], 0x99, 64 * 16 * 4);
+                    wr(dev, RAGE128_DP_GUI_MASTER_CNTL,
+                       0x00000003u | (bt << 4) | (dt << 8) | (3u << 12) | (0xf0u << 16)
+                           | ((form ? 2u : 0u) << 24) | (1u << 28) | (1u << 29) | (1u << 30));
+                    wr(dev, RAGE128_DP_DATATYPE,
+                       dt | (bt << 8) | (dt << 16) | ((uint32_t) lsb << 30));
+                    wr(dev, RAGE128_DP_MIX, (0xf0u << 16) | ((form ? 2u : 0u) << 8));
+                    wr(dev, RAGE128_BRUSH_Y_X, ((uint32_t) by << 8) | (uint32_t) bx);
+                    wr(dev, RAGE128_SRC_Y_X, (1u << 16) | 1u);
+                    wr(dev, RAGE128_DST_Y_X, ((uint32_t) Y0 << 16) | (uint32_t) X0);
+                    wr(dev, RAGE128_DST_HEIGHT_WIDTH, ((uint32_t) H << 16) | (uint32_t) W);
+                    flush_sync(dev);
+                    for (int y = 0; y < Y0 + H + 2; y++)
+                        for (int x = 0; x < X0 + W + 2; x++) {
+                            uint32_t want = 0x99999999u & pmsk, got = 0;
+
+                            if (x >= X0 && x < X0 + W && y >= Y0 && y < Y0 + H) {
+                                int     px = (x + bx) & 7, py = (y + by) & 7;
+                                uint8_t m  = (uint8_t) bd[0];
+
+                                if (col) {
+                                    int k = bt == 10 ? py * 8 + px : (bt == 11 ? px : py);
+
+                                    want = 0;
+                                    memcpy(&want, &bb[k * bpp], (size_t) bpp);
+                                } else {
+                                    int sh  = bt <= 3 ? px : py;
+                                    int bit = lsb ? (m >> sh) & 1 : (m >> (7 - sh)) & 1;
+
+                                    if (bit)
+                                        want = fg & pmsk;
+                                    else if (!la)
+                                        want = bg & pmsk;
+                                }
+                            }
+                            memcpy(&got, &dev->svga.vram[0x00300000 + (y * 64 + x) * bpp],
+                                   (size_t) bpp);
+                            ok = ok && got == want;
+                        }
+                    snprintf(name, sizeof(name),
+                             "2d 977: reg %s brush %u, %d bpp, %s first",
+                             form ? "blit PATCOPY" : "fill", bt, bpp * 8,
+                             lsb ? "LSB" : "MSB");
+                    check_true(name, ok);
+                }
+    }
+
+    /* known answer: 16 bpp, brush 2, BRUSH_DATA0 = 0xAA, fill 16 x 2 at
+       (0,0): even columns foreground, odd columns background */
+    {
+        int ok = 1;
+
+        flush_sync(dev);
+        memset(&dev->svga.vram[0x00300000], 0x99, 64 * 16 * 4);
+        wr(dev, RAGE128_BRUSH_DATA0, 0x000000aau);
+        wr(dev, RAGE128_DST_PITCH_OFFSET, (8u << 21) | (0x300000u >> 5));
+        wr(dev, RAGE128_DP_GUI_MASTER_CNTL,
+           0x00000003u | (2u << 4) | (4u << 8) | (3u << 12) | (0xf0u << 16)
+               | (1u << 28) | (1u << 29) | (1u << 30));
+        wr(dev, RAGE128_DP_DATATYPE, 4u | (2u << 8) | (4u << 16));
+        wr(dev, RAGE128_DP_MIX, 0xf0u << 16);
+        wr(dev, RAGE128_BRUSH_Y_X, 0);
+        wr(dev, RAGE128_DST_Y_X, 0);
+        wr(dev, RAGE128_DST_HEIGHT_WIDTH, (2u << 16) | 16u);
+        flush_sync(dev);
+        for (int y = 0; y < 2; y++)
+            for (int x = 0; x < 16; x++)
+                ok = ok && *(uint16_t *) &dev->svga.vram[0x00300000 + (y * 64 + x) * 2]
+                        == (uint16_t) ((x & 1) ? bg : fg);
+        check_true("2d 977: known answer, 16 bpp brush 2 = 0xAA alternates frgd and bkgd", ok);
+    }
+    wr(dev, RAGE128_BRUSH_Y_X, 0);
+    check_log("2d 977: the 2D oracle saw no queued 8-pixel brush mismatch",
+              "VERIFY MISMATCH", 0);
+}
+
+/* 1008: packet 0x1d (PLY_NEXTSCAN) carries no brush data and paints
+   with the current settings, the latched brush, so for every documented
+   brush type (SDK: Table F-2, pp. F-16-F-17 / PDF 306-307) it must store
+   exactly what a register-started fill with the same latched state
+   stores; that fill is pinned by the 902 and 977 vectors. Types 0-13
+   at 32 bpp (8888) and 16 bpp (565), both pixel orders, a BRUSH_Y_X
+   offset in half the legs; BRUSH_DATA0-63 hold distinct rows, the
+   destination a 64-px pitch at 0x300000 prefilled with 0x99. A known
+   answer does not lean on the register path: the 8x8 color brush
+   (type 10) at 32 bpp, ROP 0xF0. */
+static void
+vectors_brush_1008(rage128_t *dev)
+{
+    const uint32_t fg = 0x00c08040u, bg = 0x00203060u;
+    const int      X0 = 3, Y0 = 2, W = 37, H = 35;
+    const uint32_t vb = 64 * 40 * 4;
+    uint32_t       bd[64];
+    uint8_t        ref[64 * 40 * 4];
+    uint32_t       pl[2];
+    char           name[128];
+
+    for (int i = 0; i < 64; i++)
+        bd[i] = brush_reg32_row(i + 9);
+    flush_sync(dev);
+    harness_log_tail_reset();
+    wr(dev, RAGE128_DEFAULT_SC_BOTTOM_RIGHT, 0x1fff1fff);
+    wr(dev, RAGE128_SC_TOP_LEFT, 0);
+    wr(dev, RAGE128_SC_BOTTOM_RIGHT, 0x1fff1fff);
+    wr(dev, RAGE128_AUX_SC_CNTL, 0);
+    wr(dev, RAGE128_CLR_CMP_CNTL, 0);
+    wr(dev, RAGE128_DP_WRITE_MASK, 0xffffffff);
+    wr(dev, RAGE128_DP_CNTL, 0x00000003);
+    wr(dev, RAGE128_DP_BRUSH_FRGD_CLR, fg);
+    wr(dev, RAGE128_DP_BRUSH_BKGD_CLR, bg);
+    wr(dev, RAGE128_DST_PITCH_OFFSET, (8u << 21) | (0x300000u >> 5));
+    for (int i = 0; i < 64; i++)
+        wr(dev, RAGE128_BRUSH_DATA0 + 4u * (uint32_t) i, bd[i]);
+
+    for (int di = 0; di < 2; di++) {
+        uint32_t dt  = di ? 4u : 6u;
+        int      bpp = di ? 2 : 4;
+        uint32_t f   = fg & (di ? 0xffffu : 0xffffffffu);
+
+        for (uint32_t bt = 0; bt <= 13; bt++) {
+            int ok        = 1;
+            int patterned = 1;
+
+            for (int lsb = 0; lsb < 2; lsb++) {
+                int bx = lsb ? 5 : 0, by = lsb ? 3 : 0;
+                int any = 0;
+
+                wr(dev, RAGE128_DP_GUI_MASTER_CNTL,
+                   0x00000003u | (bt << 4) | (dt << 8) | (3u << 12) | (0xf0u << 16)
+                       | (1u << 28) | (1u << 29) | (1u << 30));
+                wr(dev, RAGE128_DP_DATATYPE,
+                   dt | (bt << 8) | (dt << 16) | ((uint32_t) lsb << 30));
+                wr(dev, RAGE128_DP_MIX, 0xf0u << 16);
+                wr(dev, RAGE128_BRUSH_Y_X, ((uint32_t) by << 8) | (uint32_t) bx);
+
+                /* the reference: a register-started fill */
+                flush_sync(dev);
+                memset(&dev->svga.vram[0x00300000], 0x99, vb);
+                wr(dev, RAGE128_DST_Y_X, ((uint32_t) Y0 << 16) | (uint32_t) X0);
+                wr(dev, RAGE128_DST_HEIGHT_WIDTH, ((uint32_t) H << 16) | (uint32_t) W);
+                flush_sync(dev);
+                memcpy(ref, &dev->svga.vram[0x00300000], vb);
+                /* a pattern brush leaves some pixel of the rect that is
+                   not the foreground color */
+                for (int y = Y0; y < Y0 + H; y++)
+                    for (int x = X0; x < X0 + W; x++) {
+                        uint32_t got = 0;
+
+                        memcpy(&got, &ref[(y * 64 + x) * bpp], (size_t) bpp);
+                        any = any || got != f;
+                    }
+                patterned = patterned && any;
+
+                /* 0x1d: HEIGHT | TOP, END (excluded) | START */
+                flush_sync(dev);
+                memset(&dev->svga.vram[0x00300000], 0x99, vb);
+                pl[0] = ((uint32_t) H << 16) | (uint32_t) Y0;
+                pl[1] = ((uint32_t) (X0 + W) << 16) | (uint32_t) X0;
+                rage128_2d_packet3(dev, 0x1du << 8, pl, 2);
+                flush_sync(dev);
+                ok = ok && !memcmp(ref, &dev->svga.vram[0x00300000], vb);
+            }
+            if (bt != 13) {
+                snprintf(name, sizeof(name),
+                         "2d 1008: register fill brush %u, %d bpp is patterned", bt, bpp * 8);
+                check_true(name, patterned);
+            }
+            snprintf(name, sizeof(name),
+                     "2d 1008: PLY_NEXTSCAN brush %u, %d bpp == register fill", bt, bpp * 8);
+            check_true(name, ok);
+        }
+    }
+
+    /* known answer at 32 bpp, MSB first, BRUSH_Y_X 0: brush 10 */
+    {
+        int ok = 1;
+
+        wr(dev, RAGE128_DP_GUI_MASTER_CNTL,
+           0x00000003u | (10u << 4) | (6u << 8) | (3u << 12) | (0xf0u << 16)
+               | (1u << 28) | (1u << 29) | (1u << 30));
+        wr(dev, RAGE128_DP_DATATYPE, 6u | (10u << 8) | (6u << 16));
+        wr(dev, RAGE128_DP_MIX, 0xf0u << 16);
+        wr(dev, RAGE128_BRUSH_Y_X, 0);
+        flush_sync(dev);
+        memset(&dev->svga.vram[0x00300000], 0x99, vb);
+        pl[0] = ((uint32_t) H << 16) | (uint32_t) Y0;
+        pl[1] = ((uint32_t) (X0 + W) << 16) | (uint32_t) X0;
+        rage128_2d_packet3(dev, 0x1du << 8, pl, 2);
+        flush_sync(dev);
+        for (int y = 0; y < Y0 + H + 2; y++)
+            for (int x = 0; x < X0 + W + 2; x++) {
+                uint32_t want = 0x99999999u;
+
+                if (x >= X0 && x < X0 + W && y >= Y0 && y < Y0 + H)
+                    want = bd[(y & 7) * 8 + (x & 7)];
+                ok = ok && *(uint32_t *) &dev->svga.vram[0x00300000 + (y * 64 + x) * 4] == want;
+            }
+        check_true("2d 1008: known answer, PLY_NEXTSCAN brush 10 (8x8 color), 32 bpp", ok);
+    }
+    wr(dev, RAGE128_BRUSH_Y_X, 0);
+    check_log("2d 1008: the 2D oracle saw no PLY_NEXTSCAN brush mismatch",
+              "VERIFY MISMATCH", 0);
+}
+
 /* 903: the bit order inside a 32-pixel mono pattern row, on the users
    the earlier vectors do not cover at both settings of
    DP_BYTE_PIX_ORDER: a packet 32x32 brush (0x9a, type 8), a packet
@@ -27733,7 +27999,8 @@ vectors_brush_903(rage128_t *dev)
    in memory order (dword n holds bytes 4n to 4n + 3, low byte first),
    bits within a byte MSB first, or LSB first with DP_BYTE_PIX_ORDER
    set. Expected pixels are worked out here from the data dwords:
-   pixel (c, r) is stream bit r * w + c. Two ways to start the op:
+   pixel (c, r) is stream bit r * w + c for source 3, and bit
+   r * ((w + 7) & ~7) + c for source 4. Two ways to start the op:
    DST_X_Y + DST_WIDTH_HEIGHT with the default offset and pitch (as the
    SDK's mono expansion example does, SDK: Monochrome Expansion, p. 4-17
    / PDF 91) and DST_Y_X + DST_HEIGHT_WIDTH
@@ -27851,10 +28118,32 @@ vectors_hostdata_904(rage128_t *dev)
        back by the scissor */
     check_true("2d 904: control: X driver width padded to 32 and clipped to 20",
                hostdata904_run(dev, 1, 3, 1, 1, 32, 4, dw, 4, 22, 32, 4));
-    /* source 4 (byte-aligned host data) keeps dword-padded rows: 17
-       wide reads 32 bits per row, 4 rows from 4 dwords (modeled) */
-    check_true("2d 904: control: source 4 keeps dword-padded rows",
-               hostdata904_run(dev, 1, 4, 0, 1, 17, 4, dw, 4, 0, 32, 4));
+    /* source 4 ("linear trajectory & byte-aligned"): each row starts on
+       a byte, rows back to back, a dword pad only at the end of the
+       data. 17 wide reads 24 bits per row: 4 dwords hold 5 whole
+       rows */
+    check_true("2d 904: source 4, 17 wide, rows byte-aligned, 4 rows from 4 dwords",
+               hostdata904_run(dev, 1, 4, 0, 1, 17, 4, dw, 4, 0, 24, 4));
+    check_true("2d 904: source 4, 17 wide, 6 rows asked, 4 dwords paint the 5 whole rows",
+               hostdata904_run(dev, 0, 4, 1, 0, 17, 6, dw, 4, 0, 24, 5));
+    check_true("2d 904: control: source 4, 32 wide, byte and dword rows agree",
+               hostdata904_run(dev, 1, 4, 0, 0, 32, 4, dw, 4, 0, 32, 4));
+    /* known answer: 12 x 4, MSB first, rows F0 10 / 0F 00 / F0 10 /
+       0F 00 in 2 dwords; rows 0 and 2 set at columns 0-3 and 11, rows
+       1 and 3 at columns 4-7 */
+    {
+        static const uint32_t ka[2] = { 0x000f10f0u, 0x000f10f0u };
+        int                   ok    = hostdata904_run(dev, 1, 4, 0, 0, 12, 4, ka, 2, 0, 16, 4);
+
+        for (int r = 0; r < 4; r++)
+            for (int c = 0; c < 12; c++) {
+                int      set = (r & 1) ? (c >= 4 && c <= 7) : (c <= 3 || c == 11);
+                uint32_t px  = *(uint32_t *) &dev->svga.vram[0x00300000 + ((1 + r) * 128 + 2 + c) * 4];
+
+                ok = ok && px == (set ? 0x00c08040u : 0x00203040u);
+            }
+        check_true("2d 904: source 4, 12 x 4 known answer, byte-aligned rows", ok);
+    }
 
     wr(dev, RAGE128_SC_TOP_LEFT, 0);
     wr(dev, RAGE128_SC_BOTTOM_RIGHT, 0x1fff1fff);
@@ -30998,6 +31287,8 @@ run_gpu2d_verify(void)
     /* on this device the GPU lane runs the brush-type paints through the 2D queues */
     vectors_brush_types(dev);
     vectors_brush_reg32(dev);
+    vectors_brush_reg8(dev);
+    vectors_brush_1008(dev);
     vectors_brush_903(dev);
     vectors_hostdata_904(dev);
     vectors_line_brush_905(dev);

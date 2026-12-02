@@ -585,12 +585,14 @@ typedef struct rage128_t {
     uint32_t brush_yx;             /* anchor: x [4:0] / y [12:8] added to the screen
                                       coordinate of the 8x8 pattern; [20:16] the 32x1
                                       line-pattern phase, written back under POLY_LINE */
-    uint32_t brush_data[32];       /* BRUSH_DATA0..31: dwords 0-1 = 8x8 mono
-                                      pattern (byte n = row n); the full file
-                                      is the 32x32 mono brush (dword n =
-                                      row n, its low byte the leftmost 8
+    uint32_t brush_data[64];       /* BRUSH_DATA0..63: dwords 0-1 = 8x8 mono
+                                      pattern (byte n = row n); dwords 0-31
+                                      the 32x32 mono brush (dword n = row
+                                      n, its low byte the leftmost 8
                                       pixels; the bit order inside each
-                                      byte follows DP_BYTE_PIX_ORDER) */
+                                      byte follows DP_BYTE_PIX_ORDER); all
+                                      64 the 8x8 color brush at 24 and
+                                      32 bpp */
     uint8_t brush_tile[8 * 8 * 4]; /* packet 8x1/1x8 brush expanded to the
                                       8x8 mono rows or color tile it repeats as */
     uint32_t dp_src_frgd_clr;
