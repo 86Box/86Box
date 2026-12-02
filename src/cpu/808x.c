@@ -27,7 +27,6 @@
 #include <86box/device.h>
 #include "cpu.h"
 #include "x86.h"
-#include "i8080.h"
 #include <86box/i8018x.h>
 #include <86box/machine.h>
 #include <86box/io.h>
@@ -95,7 +94,6 @@ uint16_t        last_addr = 0x0000;
 static int       prefetching = 1;
 static int       refresh = 0, cycdiff;
 
-static i8080 emulated_processor;
 static bool cpu_md_write_disable = 1;
 
 /* Various things needed for 8087. */
@@ -620,33 +618,6 @@ load_seg(uint16_t seg, x86seg *s)
     s->seg  = seg & 0xffff;
 }
 
-uint8_t fetch_i8080_opcode(UNUSED(void* priv), uint16_t addr)
-{
-    return readmemb(cs, addr);
-}
-
-uint8_t fetch_i8080_data(UNUSED(void* priv), uint16_t addr)
-{
-    return readmemb(ds, addr);
-}
-
-void put_i8080_data(UNUSED(void* priv), uint16_t addr, uint8_t val)
-{
-    writememb(ds, addr, val);
-}
-
-static uint8_t i8080_port_in(UNUSED(void* priv), uint8_t port)
-{
-    cpu_io(8, 0, port);
-    return AL;
-}
-
-static void i8080_port_out(UNUSED(void* priv), uint8_t port, uint8_t val)
-{
-    AL = val;
-    cpu_io(8, 1, port);
-}
-
 void
 reset_808x(int hard)
 {
@@ -690,12 +661,6 @@ reset_808x(int hard)
     custom_nmi_vector     = 0x00000000;
 
     cpu_md_write_disable = 1;
-    i8080_init(&emulated_processor);
-    emulated_processor.write_byte    = put_i8080_data;
-    emulated_processor.read_byte     = fetch_i8080_data;
-    emulated_processor.read_byte_seg = fetch_i8080_opcode;
-    emulated_processor.port_in       = i8080_port_in;
-    emulated_processor.port_out      = i8080_port_out;
 }
 
 static void

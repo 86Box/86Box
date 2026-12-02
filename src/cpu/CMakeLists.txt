@@ -40,7 +40,6 @@ add_library(cpu OBJECT
     x87_ferr.c
     weitek3167.c
     x87_timings.c
-    i8080.c
 )
 
 # The XTCE-Blue cores (src/cpu/xtce) are C++20.
