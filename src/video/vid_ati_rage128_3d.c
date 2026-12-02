@@ -668,9 +668,14 @@ rage128_test_tex_wrap(int c, int n, uint32_t mode, int next)
 
 /* Dimensions of the mip level in offset slot `slot`. The largest level
    sits at R3D_TOPSLOT(tsp) and each slot below halves both dimensions,
-   down to 1. Each level's pitch is its own width: the documents give
-   TEX_PITCH only for the largest map and say nothing about the pitch of
-   the smaller ones, so this is modeled. */
+   down to 1. Each level's pitch is its own width. The documents give
+   TEX_PITCH only for the largest map, but Mesa's driver stores every
+   level packed at its own width times height, starts each level on a
+   32-byte boundary and records a separate offset for each one (Mesa
+   r128_texstate.c r128SetTexImages), so the driver relies on the chip
+   reading each level at its own width. That driver does not show whether
+   a level narrower than 8 texels is read with a wider pitch; the model
+   uses its own width there too. */
 static void
 r3d_level_dims(uint32_t tsp, int slot, uint32_t *lw, uint32_t *lh)
 {

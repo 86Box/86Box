@@ -523,12 +523,19 @@ rage128_lfb_writel(uint32_t addr, uint32_t val, void *priv)
 /* Byte-swapped views of the framebuffer aperture, selected by
    CONFIG_CNTL.APER_0_ENDIAN: 1 is "16 bpp swapping", 2 is "32 bpp
    swapping" (RRG: CONFIG_CNTL, p. 3-10 / PDF 28, which gives no more
-   detail). The swap is modeled as a byte address permutation that holds
-   for every access width: aperture byte n is card byte n ^ 1 in 16 bpp
-   mode and n ^ 3 in 32 bpp mode. An access aligned within one 16- or
-   32-bit unit is one stored access plus a byte reverse; a misaligned one
-   is split into narrower pieces. These handlers are installed only while
-   a swap is selected, so the unswapped handlers carry no mode test. */
+   detail). Driver use implies the swap reverses the bytes of each 16- or
+   32-bit unit: the X.Org driver selects the 16 or 32 bpp swap by depth on
+   big-endian hosts (xf86-video-r128 r128_crtc.c R128InitCrtcRegisters)
+   and writes the cursor's byte data through the aperture pre-swapped, a
+   byte swap of each 16-bit unit or a byte reverse of each 32-bit unit, so
+   the aperture swap cancels it (xf86-video-r128 r128_cursor.c
+   r128_crtc_load_cursor_image, r128_accel.c R128CopySwap). Here that is a
+   byte address permutation that holds for every access width: aperture
+   byte n is card byte n ^ 1 in 16 bpp mode and n ^ 3 in 32 bpp mode. An
+   access aligned within one 16- or 32-bit unit is one stored access plus
+   a byte reverse; a misaligned one is split into narrower pieces. These
+   handlers are installed only while a swap is selected, so the unswapped
+   handlers carry no mode test. */
 static uint8_t
 rage128_lfb_readb_sw16(uint32_t addr, void *priv)
 {
@@ -2257,9 +2264,14 @@ rage128_pci_read_reg(int addr, const rage128_t *dev)
         case PCI_REG_STATUS_L:
             /* CAP_LIST, PCI_66_EN and FAST_BACK_CAPABLE, all read-only
                with default 1 (RRG: STATUS, pp. 3-3-3-4 / PDF 21-22). The
-               guide does not describe PCI_66_EN; the device clears it on
-               the PCI board, modeled as a 33 MHz part, and keeps the
-               default on the AGP board. */
+               guide does not describe PCI_66_EN. ATI's errata for the
+               Rage 128 GL and VR lists the 66 MHz capability bit reading
+               1 in 33 MHz PCI implementations as a defect of the A13
+               engineering sample, fixed in the A21 (Rage 128 Rev A13
+               Errata & Branding, ER_R4B1, item 6). It does not say how
+               the fixed chip sets the bit, so clearing it on the PCI
+               board, a 33 MHz part, and keeping the default on the AGP
+               board is modeled. */
             if (dev->is_agp)
                 return PCI_STATUS_L_CAPAB | PCI_STATUS_L_66MHZ | PCI_STATUS_L_FAST_B2B;
             return PCI_STATUS_L_CAPAB | PCI_STATUS_L_FAST_B2B;
