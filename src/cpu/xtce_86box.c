@@ -125,7 +125,6 @@ static int      conv_phase = CONV_IDLE;
 static uint32_t conv_addr;
 static unsigned conv_lane;
 static uint16_t conv_rd;
-static int      inta_phase;
 
 /* While a device callback is running, deductions from the cycle count are
    wait states to be captured, not time to be accounted for right away. */
@@ -298,12 +297,8 @@ byte_start(uint32_t addr, int status, unsigned width, int lane)
     switch (status) {
         case ST_INTA:
             if (!xtce_is_nec) {
-                /* Two INTA cycles; the vector is read in the second. */
-                if (inta_phase == 0)
-                    rd_data = 0xff;
-                else
-                    rd_data = pic_irq_ack();
-                inta_phase ^= 1;
+                /* Two INTA cycles; the PIC sequences them itself and gives the vector in the second. */
+                rd_data = pic_irq_ack();
             }
             break;
         case ST_IOR:
@@ -728,7 +723,6 @@ import_state(void)
     acc_status = ST_PASSIVE;
     acc_cycle  = 0;
     acc_wait   = 0;
-    inta_phase = 0;
     nmi_line   = false;
 }
 
@@ -828,7 +822,6 @@ execxtce(int32_t cycs)
             nmi_enable = 1;
 
         export_state();
-
 #ifdef USE_GDBSTUB
         if (gdbstub_instruction())
             return;
