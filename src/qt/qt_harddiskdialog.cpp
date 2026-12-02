@@ -165,12 +165,9 @@ HarddiskDialog::speed() const
 void
 HarddiskDialog::on_comboBoxFormat_currentIndexChanged(int index)
 {
-    if (!existingImageDialog) {
-        sectorSize_ = (bus() == HDD_BUS_SASI && index == IMG_FMT_HDI) ? 256u : 512u;
-        recalcSize();
-    }
+    restoreDefaultFormatAfterSasi = false;
     bool enabled;
-    if (index == 5) { /* They switched to a diff VHD; disable the geometry fields. */
+    if (index == IMG_FMT_VHD_DIFF) { /* They switched to a diff VHD; disable the geometry fields. */
         enabled = false;
         ui->lineEditCylinders->setText(tr("(N/A)"));
         ui->lineEditHeads->setText(tr("(N/A)"));
@@ -189,7 +186,7 @@ HarddiskDialog::on_comboBoxFormat_currentIndexChanged(int index)
     ui->lineEditSize->setEnabled(enabled);
     ui->comboBoxType->setEnabled(enabled);
 
-    if (index < 4) {
+    if (index < IMG_FMT_VHD_DYNAMIC) {
         ui->comboBoxBlockSize->hide();
         ui->labelBlockSize->hide();
     } else {
@@ -261,11 +258,9 @@ HarddiskDialog::onCreateNewFile()
 
     ui->progressBar->setEnabled(true);
     setResult(QDialog::Rejected);
-    const int img_format  = ui->comboBoxFormat->currentIndex();
-    uint32_t  sector_size = (bus() == HDD_BUS_SASI && img_format == IMG_FMT_HDI)
-         ? 256u
-         : 512u;
-    quint64   size        = (static_cast<uint64_t>(cylinders_) * static_cast<uint64_t>(heads_) * static_cast<uint64_t>(sectors_) * static_cast<uint64_t>(sector_size));
+    const int      img_format  = ui->comboBoxFormat->currentIndex();
+    const uint32_t sector_size = sectorSize();
+    const quint64  size        = static_cast<uint64_t>(cylinders_) * heads_ * sectors_ * sector_size;
     if (img_format != IMG_FMT_VHD_DIFF && size > 0x1FFFFFFE00LL) {
         QMessageBox::critical(this, tr("Disk image too large"), tr("Disk images cannot be larger than 127 GB."));
         return;
@@ -430,10 +425,10 @@ HarddiskDialog::onExistingFileSelected(const QString &fileName, bool precheck)
         return;
     }
 
-    heads_      = heads;
-    sectors_    = sectors;
-    cylinders_  = cylinders;
-    sectorSize_ = sector_size ? sector_size : 512u;
+    heads_              = heads;
+    sectors_            = sectors;
+    cylinders_          = cylinders;
+    existingSectorSize_ = sector_size ? sector_size : 512u;
     ui->lineEditCylinders->setText(QString::number(cylinders));
     ui->lineEditHeads->setText(QString::number(heads));
     ui->lineEditSectors->setText(QString::number(sectors));
@@ -448,15 +443,25 @@ HarddiskDialog::onExistingFileSelected(const QString &fileName, bool precheck)
     ui->buttonBox->button(QDialogButtonBox::Ok)->setEnabled(true);
 }
 
+uint32_t
+HarddiskDialog::sectorSize() const
+{
+    if (existingImageDialog)
+        return existingSectorSize_;
+
+    return (bus() == HDD_BUS_SASI && ui->comboBoxFormat->currentIndex() == IMG_FMT_HDI) ? 256u : 512u;
+}
+
 void
 HarddiskDialog::recalcSize()
 {
-    if (disallowSizeModifications)
+    if (disallowSizeModifications || (!existingImageDialog && ui->comboBoxFormat->currentIndex() == IMG_FMT_VHD_DIFF))
         return;
-    uint64_t size = static_cast<uint64_t>(cylinders_) * heads_ * sectors_ * sectorSize_;
-    /* The four SASI drive classes are just below their nominal size in MiB;
+    const uint32_t sector_size = sectorSize();
+    const uint64_t size = static_cast<uint64_t>(cylinders_) * heads_ * sectors_ * sector_size;
+    /* SASI drive geometries are just below their nominal size in MiB;
      * truncating 5 MB to "4 MB" makes the selected class misleading. */
-    const uint64_t shownMiB = (!existingImageDialog && bus() == HDD_BUS_SASI && sectorSize_ == 256u)
+    const uint64_t shownMiB = (!existingImageDialog && sector_size == 256u)
         ? (size + 0xfffffu) >> 20
         : size >> 20;
     ui->lineEditSize->setText(QString::number(shownMiB));
@@ -541,10 +546,11 @@ HarddiskDialog::on_comboBoxBus_currentIndexChanged(int index)
                 ui->lineEditCylinders->setText(QString::number(cylinders_));
                 ui->lineEditHeads->setText(QString::number(heads_));
                 ui->lineEditSectors->setText(QString::number(sectors_));
-                if (ui->comboBoxFormat->currentIndex() == DEFAULT_DISK_FORMAT)
+                if (ui->comboBoxFormat->currentIndex() == DEFAULT_DISK_FORMAT) {
                     ui->comboBoxFormat->setCurrentIndex(IMG_FMT_HDI);
-                sectorSize_ = ui->comboBoxFormat->currentIndex() == IMG_FMT_HDI ? 256u : 512u;
-                recalcSize();
+                    /* Remember this after the format change clears it. */
+                    restoreDefaultFormatAfterSasi = true;
+                }
             }
             break;
         case HDD_BUS_XTA:
@@ -574,6 +580,13 @@ HarddiskDialog::on_comboBoxBus_currentIndexChanged(int index)
     checkAndAdjustCylinders();
     checkAndAdjustHeads();
     checkAndAdjustSectors();
+
+    if (!existingImageDialog) {
+        if (bus() != HDD_BUS_SASI && restoreDefaultFormatAfterSasi)
+            ui->comboBoxFormat->setCurrentIndex(DEFAULT_DISK_FORMAT);
+        else
+            recalcSize();
+    }
 
     if (ui->lineEditCylinders->validator() != nullptr) {
         delete ui->lineEditCylinders->validator();
