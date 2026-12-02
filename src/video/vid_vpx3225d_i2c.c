@@ -85,7 +85,11 @@ vpx3225d_build_field(vpx3225d_t *vpx, bool odd,
     for (unsigned y = 0; y < count; ++y)
         lines[y] = (vpx3225d_field_line_t) { NULL, 0, blanked };
 
-    const unsigned limit        = (vbi_rows + field_rows) < max_lines ? (vbi_rows + field_rows) : max_lines;
+    /* Active lines a window can reach in one field: NTSC lines 22..262,
+     * PAL lines 23..310. The host picture covers the first field_rows of
+     * them; a window reaching past it gets black lines. */
+    const unsigned field_lines  = field_rows > (pal ? 288u : 241u) ? field_rows : (pal ? 288u : 241u);
+    const unsigned limit        = (vbi_rows + field_lines) < max_lines ? (vbi_rows + field_lines) : max_lines;
     const unsigned first_window = vpx->window[1].first_line < vpx->window[0].first_line ? 1u : 0u;
     for (unsigned i = 0; i < 2u; ++i) {
         const unsigned           w      = first_window ^ i;
@@ -95,16 +99,25 @@ vpx3225d_build_field(vpx3225d_t *vpx, bool odd,
         /* The digital source starts at the first active line. A programmed
          * window can omit lines or decimate them, but cannot read analog VBI. */
         const unsigned first = window->first_line > active_start ? window->first_line - active_start : 0u;
-        if (first >= field_rows)
+        if (first >= field_lines)
             continue;
-        const unsigned available   = field_rows - first;
+        const unsigned available   = field_lines - first;
         const unsigned input_rows  = window->lines_in < available ? window->lines_in : available;
         const unsigned output_rows = window->lines_out < input_rows ? window->lines_out : input_rows;
         const unsigned bytes       = (unsigned) window->width * 2u;
         for (unsigned y = 0; y < output_rows && count < limit; ++y) {
             const unsigned src_y = first + y * input_rows / output_rows;
-            const uint8_t *src   = frame + (2u * src_y + (unsigned) odd) * frame_stride;
-            vpx3225d_row(vpx, w, src, frame_width, dst);
+            if (src_y >= field_rows) {
+                /* Black in the output byte order: FP 150h bit 2 sends luma first. */
+                const unsigned luma = (vpx->fp[0x150] & 4u) ? 0u : 1u;
+                for (unsigned x = 0; x + 1u < bytes; x += 2u) {
+                    dst[x + (luma ^ 1u)] = 0x80u;
+                    dst[x + luma]        = 0x10u;
+                }
+            } else {
+                const uint8_t *src = frame + (2u * src_y + (unsigned) odd) * frame_stride;
+                vpx3225d_row(vpx, w, src, frame_width, dst);
+            }
             lines[count++] = (vpx3225d_field_line_t) { dst, bytes, false };
             dst += bytes;
         }

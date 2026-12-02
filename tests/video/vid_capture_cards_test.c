@@ -503,6 +503,138 @@ test_voodoo3_msp(banshee_t *b)
     assert(sw_vpx_read_direct(&pins, 0x00u) == 0xecu);
 }
 
+/* VMI host-port cycles exactly as 3dfxv3.vxd drives them through
+   vidSerialParallelPort. */
+static uint8_t
+v3_vmi_read(banshee_t *b, uint8_t addr)
+{
+    uint32_t v = (banshee_ext_inl(Video_vidSerialParallelPort, b) & 0xfffc002fu) | 0x2fu;
+    banshee_ext_outl(Video_vidSerialParallelPort, v, b);
+    v |= (uint32_t) addr << 14;
+    banshee_ext_outl(Video_vidSerialParallelPort, v, b);
+    v &= ~2u; /* CS_N */
+    banshee_ext_outl(Video_vidSerialParallelPort, v, b);
+    v &= ~4u; /* DS_N */
+    banshee_ext_outl(Video_vidSerialParallelPort, v, b);
+    const uint32_t r = banshee_ext_inl(Video_vidSerialParallelPort, b);
+    v |= 4u;
+    banshee_ext_outl(Video_vidSerialParallelPort, v, b);
+    v |= 2u;
+    banshee_ext_outl(Video_vidSerialParallelPort, v, b);
+    v &= ~1u;
+    banshee_ext_outl(Video_vidSerialParallelPort, v, b);
+    return (uint8_t) (r >> 6);
+}
+
+static void
+v3_vmi_write(banshee_t *b, uint8_t addr, uint8_t data)
+{
+    uint32_t v = (banshee_ext_inl(Video_vidSerialParallelPort, b) & 0xfffc002fu) | 0x2fu;
+    banshee_ext_outl(Video_vidSerialParallelPort, v, b);
+    v |= (((uint32_t) addr << 8) | data) << 6;
+    banshee_ext_outl(Video_vidSerialParallelPort, v, b);
+    v &= ~2u; /* CS_N */
+    banshee_ext_outl(Video_vidSerialParallelPort, v, b);
+    v &= ~0x20u; /* drive data */
+    banshee_ext_outl(Video_vidSerialParallelPort, v, b);
+    v &= ~8u; /* RW_N low: write strobe */
+    banshee_ext_outl(Video_vidSerialParallelPort, v, b);
+    v |= 8u;
+    banshee_ext_outl(Video_vidSerialParallelPort, v, b);
+    v |= 0x20u;
+    banshee_ext_outl(Video_vidSerialParallelPort, v, b);
+    v |= 2u;
+    banshee_ext_outl(Video_vidSerialParallelPort, v, b);
+    v &= ~1u;
+    banshee_ext_outl(Video_vidSerialParallelPort, v, b);
+}
+
+/* The 3500 TV PLD on the VMI host bus: what 3dfxv3.vxd checks before the
+   display driver offers the CCIR656 video port, and the registers it uses. */
+static void
+test_voodoo3_pld(banshee_t *b)
+{
+    /* Detection as in the VxD: reg 1 bits 7:5 = 100b, revision in reg 3 bits 7:2. */
+    assert((v3_vmi_read(b, 1u) & 0xe0u) == 0x80u);
+    const uint8_t rev = v3_vmi_read(b, 3u) >> 2;
+    assert(rev >= 1u && rev < 0x3fu);
+
+    /* Field line count: reg 2 = bits 7:0, reg 3 bits 1:0 = bits 9:8. */
+    v3_vmi_write(b, 2u, 0xf4u);
+    v3_vmi_write(b, 3u, 0xffu);
+    assert(v3_vmi_read(b, 2u) == 0xf4u);
+    assert((v3_vmi_read(b, 3u) & 3u) == 3u);
+    assert((v3_vmi_read(b, 3u) >> 2) == rev); /* revision is read-only */
+
+    /* Reg 1 bits 4:0 are R/W; the ID bits are not. */
+    v3_vmi_write(b, 1u, 0x15u);
+    assert(v3_vmi_read(b, 1u) == (0x80u | 0x15u));
+    v3_vmi_write(b, 1u, 0x00u);
+    assert(v3_vmi_read(b, 1u) == 0x80u);
+
+    /* Reg 0: mode bits 3:0 R/W; bit 5 = video valid, bit 4 = last field odd. */
+    v3_vmi_write(b, 0u, 0xf6u);
+    b->vpx.signal     = false;
+    b->vmi_last_even  = true;
+    assert(v3_vmi_read(b, 0u) == 0x06u);
+    b->vpx.signal     = true;
+    b->vmi_last_even  = false;
+    assert(v3_vmi_read(b, 0u) == (0x06u | 0x20u | 0x10u));
+    v3_vmi_write(b, 0u, 0x00u);
+
+    /* A read with the host interface disabled does not drive the data lines. */
+    banshee_ext_outl(Video_vidSerialParallelPort, (b->vidSerialParallelPort & ~1u) & ~6u, b);
+    assert(((banshee_ext_inl(Video_vidSerialParallelPort, b) >> 6) & 0xffu) == 0u);
+    banshee_ext_outl(Video_vidSerialParallelPort, b->vidSerialParallelPort | 6u, b);
+}
+
+static bool
+v3_row_is_black(const banshee_t *b, uint32_t addr, unsigned bytes)
+{
+    for (unsigned x = 0; x < bytes; x += 2u) {
+        if (b->svga.vram[addr + x] != 0x80u || b->svga.vram[addr + x + 1u] != 0x10u)
+            return false;
+    }
+    return true;
+}
+
+/* With the VPX VBI window on, the VMI port stores the VBI lines ahead of the
+   picture (the 3dfx drivers size a field as 12 VBI + 240 picture lines), and
+   a window starting at line 23 still yields 240 lines, the last one past the
+   host picture. */
+static void
+test_voodoo3_vbi_rows(banshee_t *b, const i2c_pins_t *pins, uint32_t buf)
+{
+    const unsigned row = 1280u;
+
+    memset(b->svga.vram, 0, b->svga.vram_max);
+    sw_vpx_write_fp(pins, 0x134u, 273u); /* even field VBI lines 273..284 */
+    sw_vpx_write_fp(pins, 0x135u, 284u);
+    sw_vpx_write_fp(pins, 0x136u, 10u);  /* odd field VBI lines 10..21 */
+    sw_vpx_write_fp(pins, 0x137u, 21u);
+    sw_vpx_write_fp(pins, 0x138u, 0x801u);
+    sw_vpx_write_fp(pins, 0x120u, 23u);  /* window starts one line late */
+    sw_vpx_write_fp(pins, 0x140u, 0x020u);
+    banshee_ext_outl(Video_vidInStride, row, b);
+    banshee_ext_outl(Video_vidInFormat, (1u << 14) | (6u << 1), b); /* single buffer UYVY */
+    banshee_vmi_poll(b);
+    banshee_vmi_poll(b); /* both latched at the even field */
+
+    const unsigned odd = b->vin_odd ? 1u : 0u;
+    banshee_vmi_poll(b);
+    for (unsigned y = 0; y < 12u; ++y)
+        assert(v3_row_is_black(b, buf + y * row, row));
+    assert(memcmp(b->svga.vram + buf + 12u * row, g_pattern_uyvy + (2u * 1u + odd) * row, row) == 0);
+    assert(memcmp(b->svga.vram + buf + 250u * row, g_pattern_uyvy + (2u * 239u + odd) * row, row) == 0);
+    assert(v3_row_is_black(b, buf + 251u * row, row));
+
+    sw_vpx_write_fp(pins, 0x138u, 0x800u);
+    sw_vpx_write_fp(pins, 0x120u, 22u);
+    sw_vpx_write_fp(pins, 0x140u, 0x020u);
+    banshee_vmi_poll(b);
+    banshee_vmi_poll(b);
+}
+
 static void
 test_voodoo3_3500(void)
 {
@@ -514,6 +646,7 @@ test_voodoo3_3500(void)
         i2c_pins_t cpins = { v3_i2c_set, v3_i2c_get_scl, v3_i2c_get_sda, compaq };
         assert(!sw_msp_probe(&cpins)); /* no MSP 3405D either */
     }
+    assert((v3_vmi_read(compaq, 1u) & 0xe0u) != 0x80u); /* and no VMI PLD */
     banshee_close(compaq);
 
     /* Retail 3500 NTSC */
@@ -523,6 +656,7 @@ test_voodoo3_3500(void)
     video_input_sync_active();
 
     test_voodoo3_msp(b);
+    test_voodoo3_pld(b);
 
     i2c_pins_t pins = { v3_i2c_set, v3_i2c_get_scl, v3_i2c_get_sda, b };
     program_vpx_640x240_ntsc(&pins);
@@ -580,6 +714,8 @@ test_voodoo3_3500(void)
     banshee_vmi_poll(b); /* Second field -> odd lines */
     assert(memcmp(b->svga.vram + buf0 + 0u * 1280u, g_pattern_uyvy + 0u * 1280u, 1280u) == 0);
     assert(memcmp(b->svga.vram + buf0 + 1u * 1280u, g_pattern_uyvy + 1u * 1280u, 1280u) == 0);
+
+    test_voodoo3_vbi_rows(b, &pins, buf0);
 
     banshee_close(b);
     printf("test_voodoo3_3500: PASSED\n");
