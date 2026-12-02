@@ -85,6 +85,14 @@ typedef struct ide_tf_s {
         };
     };
     uint32_t pos;
+    /* ATA-6 48-bit "high order bytes": the previous contents of the
+       Features, Sector Count, LBA Low, LBA Mid and LBA High registers,
+       shifted in on every write and read back with Device Control HOB set. */
+    uint8_t  hob_features;
+    uint8_t  hob_secount;
+    uint8_t  hob_sector;
+    uint8_t  hob_lcyl;
+    uint8_t  hob_hcyl;
 } ide_tf_t;
 
 #ifdef _TIMER_H_
@@ -108,6 +116,8 @@ typedef struct ide_s {
     int      do_initial_read;
     uint8_t  is_jride;
     uint8_t  removable;  /* ATA removable drive (hdd_num is an rdisk slot) */
+    uint8_t  lba48;      /* Current command is a 48-bit (EXT) command */
+    uint8_t  lba48_oor;  /* Its 48-bit LBA does not fit the image */
     struct ide_cf_t *cf; /* private CompactFlash channel and image, if attached */
     uint32_t drive;
     uint32_t cfg_spt;
