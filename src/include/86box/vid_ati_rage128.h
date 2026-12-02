@@ -74,8 +74,11 @@ void rage128_log(const char *fmt, ...);
    the low half and the chroma height in the high half, and adjust the
    signed brightness in byte 0 and the two saturation gains in bytes 1
    and 2. ctl holds OV0_FILTER_CNTL [3:0], OV0_P1_H_STEP_BY at [6:4] and
-   OV0_P23_H_STEP_BY at [10:8]; coef holds OV0_FOUR_TAP_COEF_0 to
-   OV0_FOUR_TAP_COEF_4 as written. */
+   OV0_P23_H_STEP_BY at [10:8]. tile describes the P1, U and V planes in
+   bytes 0 to 2, each with OV0_VID_BUF0_TILED_ADRS in bit 0, the
+   OV0_PITCH0_SKIP_LINES code of the pitch register the plane selects in
+   bits 2:1 and OV0_BUF0_1ST_LINE_LSBS in bits 7:3. coef holds
+   OV0_FOUR_TAP_COEF_0 to OV0_FOUR_TAP_COEF_4 as written. */
 typedef struct r128_ov0_frame_t {
     uint32_t fmt, w, h, vram_mask;
     uint32_t h_step_y, h_step_c, h_rel0_y, h_rel0_c;
@@ -86,6 +89,7 @@ typedef struct r128_ov0_frame_t {
     uint32_t adjust;
     uint32_t vkey_clr, vkey_msk;
     uint32_t ctl;
+    uint32_t tile;
     uint32_t coef[5];
 } r128_ov0_frame_t;
 
@@ -288,9 +292,19 @@ typedef struct rage128_t {
            state, which happens at the start of a vertical blank with
            OV0_LOCK clear (Multimedia supplement: OV0_AUTO_FLIP_CNTRL),
            so the compositor reads the buffer number from flip_sel, not
-           from the active register. Both are 0 at reset. */
+           from the active register. Both are 0 at reset. flip_sel is
+           the newest of the submitted fields the scaler keeps for
+           deinterlacing and cur_sel the one before it, in the same
+           format (SDK: Autoflipping and Advanced Deinterlacing, p. 7-25 /
+           PDF 195: Next and Curr). pat_ptr is the deinterlace pattern
+           pointer, the entry of OV0_DEINT_PAT in use (read back in
+           OV0_DEINT_PAT_PNTR), and pat_rst is set after a repeat field,
+           so the next field takes entry 0 (see ov0_take_flip). */
         uint32_t         eof_toggle;
         uint32_t         flip_sel;
+        uint32_t         cur_sel;
+        uint32_t         pat_ptr;
+        int              pat_rst;
         /* Compose state for the optional GPU backend. gpu_frame is
            frame_count + 1 for the frame the last dispatch ran in (0 =
            none yet), gpu_ok and gpu_w / gpu_h its result and size for the

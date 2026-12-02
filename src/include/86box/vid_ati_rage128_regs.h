@@ -687,9 +687,18 @@
 #define RAGE128_OV0_AUTO_FLIP_CNTL             0x0470
 #define RAGE128_OV0_SOFT_BUF_NUM                     0x00000007 /* base address register 0-5 */
 #define RAGE128_OV0_SOFT_BUF_ODD                     0x00000010
+#define RAGE128_OV0_IGNORE_REPEAT_FIELD              0x00000020
 #define RAGE128_OV0_SOFT_EOF_TOGGLE                  0x00000040 /* double buffered: a change
                                                                    submits the field above */
+#define RAGE128_OV0_VID_PORT_SELECT_MASK             0x00000300
+#define RAGE128_OV0_VID_PORT_SOFTWARE                0x00000200
+#define RAGE128_OV0_SHIFT_EVEN_DOWN                  0x00040000
+#define RAGE128_OV0_SHIFT_ODD_DOWN                   0x00080000
 #define RAGE128_OV0_DEINTERLACE_PATTERN        0x0474
+#define RAGE128_OV0_DEINT_PAT_MASK                   0x000fffff /* ten 2-bit directives */
+#define RAGE128_OV0_DEINT_PAT_PNTR_SHIFT             24         /* [27:24], read only */
+#define RAGE128_OV0_DEINT_PAT_PNTR_MASK              0x0f000000
+#define RAGE128_OV0_DEINT_PAT_LEN_M1_SHIFT           28
 #define RAGE128_OV0_H_INC                      0x0480
 #define RAGE128_OV0_STEP_BY                    0x0484
 #define RAGE128_OV0_P1_H_ACCUM_INIT            0x0488

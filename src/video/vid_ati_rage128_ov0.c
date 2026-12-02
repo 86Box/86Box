@@ -151,17 +151,51 @@ ov0_double_buffered(rage128_t *dev)
    buffer whole at the vertical blank, never part-way down a frame
    (Multimedia supplement: OV0_AUTO_FLIP_CNTRL; SDK: Overlay Autonomous
    Updating, p. 7-12 / PDF 182). A buffer number written without a
-   toggle change switches nothing. */
+   toggle change switches nothing.
+
+   The scaler keeps the last three fields submitted, Next, Curr and
+   Prev, shifting each new one in, and its deinterlace pattern pointer
+   steps once per field to pick one of the up to ten two-bit directives
+   of OV0_DEINT_PAT (SDK: Autoflipping and Advanced Deinterlacing,
+   p. 7-25 / PDF 195; SDK: Autoflipping and Advanced Deinterlacing,
+   p. 7-26 / PDF 196). The pointer wraps to entry 0 after entry
+   OV0_DEINT_PAT_LEN_M1. OV0_DEINT_PAT holds ten entries, so a length
+   field above 9 is modeled as 9. A repeat field resets the pointer: the
+   entry in use still applies to the field that just arrived, and the
+   next field takes entry 0. With the software port selected
+   (OV0_VID_PORT_SELECT 2) every field counts as a repeat field unless
+   OV0_IGNORE_REPEAT_FIELD is set (Multimedia supplement:
+   OV0_AUTO_FLIP_CNTRL). The model has no capture engine, so its fields
+   always come from the register; on ports 0 and 1 they carry no repeat
+   flag, and they are submitted on any port, as the Windows 2000 driver
+   relies on when it flips buffer sets with the port field 0 (RE:
+   ati2dvaa.dll @23af6, @23d5f). Both are modeled. A new field moves the
+   pointer first and is shown with the entry it moves to, which
+   OV0_DEINT_PAT_PNTR then reads; the documents do not say whether the
+   step comes before or after the field is shown, so that order is
+   modeled. */
 static void
 ov0_take_flip(rage128_t *dev)
 {
     uint32_t flip   = OV0_ACT(dev, RAGE128_OV0_AUTO_FLIP_CNTL);
     uint32_t toggle = flip & RAGE128_OV0_SOFT_EOF_TOGGLE;
+    uint32_t len_m1 = OV0_ACT(dev, RAGE128_OV0_DEINTERLACE_PATTERN) >> RAGE128_OV0_DEINT_PAT_LEN_M1_SHIFT;
+    int      repeat = (flip & RAGE128_OV0_VID_PORT_SELECT_MASK) == RAGE128_OV0_VID_PORT_SOFTWARE
+        && !(flip & RAGE128_OV0_IGNORE_REPEAT_FIELD);
 
     if (toggle == dev->ov0.eof_toggle)
         return;
     dev->ov0.eof_toggle = toggle;
+    dev->ov0.cur_sel    = dev->ov0.flip_sel;
     dev->ov0.flip_sel   = flip & (RAGE128_OV0_SOFT_BUF_NUM | RAGE128_OV0_SOFT_BUF_ODD);
+
+    if (len_m1 > 9)
+        len_m1 = 9;
+    if (dev->ov0.pat_rst)
+        dev->ov0.pat_ptr = 0;
+    else if (!repeat)
+        dev->ov0.pat_ptr = (dev->ov0.pat_ptr >= len_m1) ? 0 : dev->ov0.pat_ptr + 1;
+    dev->ov0.pat_rst = repeat;
 }
 
 /* Publish block register idx from the shadow set, after an unlocked
@@ -306,8 +340,14 @@ rage128_ov0_reg_read(rage128_t *dev, uint32_t off, uint32_t *val)
         return 1;
     }
 
-    /* Registers read back the programmed (shadow) values. */
+    /* Registers read back the programmed (shadow) values, except the
+       read-only OV0_DEINT_PAT_PNTR, which reports the deinterlace
+       pattern entry in use (Multimedia supplement:
+       OV0_DEINTERLACE_PATTERN). */
     *val = dev->ov0.shadow[RAGE128_OV0_REG(off)];
+    if (off == RAGE128_OV0_DEINTERLACE_PATTERN)
+        *val = (*val & ~RAGE128_OV0_DEINT_PAT_PNTR_MASK)
+            | (dev->ov0.pat_ptr << RAGE128_OV0_DEINT_PAT_PNTR_SHIFT);
     return 1;
 }
 
@@ -473,8 +513,18 @@ subpic_blend(rage128_t *dev, int out_x, int out_row, int *y, int *cb, int *cr)
     if (!pitch)
         return;
 
-    int su = (int) ((r[RAGE128_SUBPIC_REG(RAGE128_SUBPIC_H_ACC)]
-                     + (uint32_t) out_x * r[RAGE128_SUBPIC_REG(RAGE128_SUBPIC_H_STEP)])
+    /* Like the chip's overlay scaler, the subpicture makes one sample
+       per ECP clock and repeats it across the 2^ECP_DIV screen pixels of
+       that clock (RRG: VCLK_ECP_CNTL, p. 3-95 / PDF 113).
+       RAGE128_SUBPIC_H_STEP is therefore the step per ECP clock: the
+       drivers double it when ECP_DIV is 1 (RE: atimcraa.dll @b0112461,
+       which reads ECP_DIV from VCLK_ECP_CNTL at RE: ati3draa.dll
+       @b00b3f12), so a 1:1 subpicture at ECP_DIV 1 has a step of 2.0.
+       Where the chip starts counting ECP clocks is not documented; it is
+       modeled as counting from the overlay window's first pixel. */
+    int ecp_div = (dev->pll_regs[RAGE128_PLL_VCLK_ECP_CNTL] >> RAGE128_ECP_DIV_SHIFT) & 3;
+    int su      = (int) ((r[RAGE128_SUBPIC_REG(RAGE128_SUBPIC_H_ACC)]
+                     + (uint32_t) (out_x >> ecp_div) * r[RAGE128_SUBPIC_REG(RAGE128_SUBPIC_H_STEP)])
                     >> 16);
     int sv = (int) ((r[RAGE128_SUBPIC_REG(RAGE128_SUBPIC_V_ACC)]
                      + (uint32_t) out_row * r[RAGE128_SUBPIC_REG(RAGE128_SUBPIC_V_STEP)])
@@ -632,19 +682,99 @@ ov0_v_taps(uint32_t acc, int four, const int k[8][4], int w[4])
     return pos >> 20;
 }
 
+/* Source line addressing (Multimedia supplement:
+   OV0_VID_BUF0_BASE_ADRS, OV0_VID_BUF_PITCH0_VALUE). buf is the
+   plane's base register and preg the pitch register it selects.
+
+   A linear plane (OV0_VID_BUF0_TILED_ADRS clear) starts line n at the
+   base plus n times OV0_PITCH0_VALUE, and ignores the tiled-only
+   fields: OV0_BUF0_1ST_LINE_LSBS [31:27], OV0_PITCH0_SKIP_LINES [27:26]
+   and OV0_PITCH0_IN_TILES_LSBS [31:28] of the pitch.
+
+   A tiled plane is stored in 64-byte by 16-line tiles (RRG:
+   CRTC_OFFSET, p. 3-70 / PDF 88), the layout r128_tile_off gives. Its
+   base names the octword of the shown region's top-left pixel inside
+   that layout, and the supplement describes how the scaler walks down
+   from it: it adds a constant, such as 64 bytes, to go from one line
+   to the next while both lie in the same row of tiles, and adds
+   OV0_PITCH0_VALUE to go from the last line it reads in one row of
+   tiles to the first line it reads in the next. The scaler takes the
+   shown region's first line from OV0_BUF0_1ST_LINE_LSBS, so it knows
+   where the tile rows end. OV0_PITCH0_SKIP_LINES picks the lines read:
+   0 every 8th, 1 every line, 2 every 2nd, 3 every 4th. The supplement
+   names 64 bytes only as an example of the in-row constant; the model
+   steps 64 bytes, one line of a tile, times that line step, which is
+   modeled. Each step crosses at most one tile row, so line n lies c
+   tile rows down, c counting the 16-line boundaries between the first
+   line and the first line plus n steps, and starts at the base plus c
+   times the pitch value plus 64 bytes times the lines stepped inside
+   the rows. With the pitch value the supplement defines, that is where
+   r128_tile_off puts the line. A line start is the byte of the
+   region's left edge within a 64-byte tile line; ov0_src_addr walks
+   right from it.
+
+   Tiles are 16 lines tall, so only the low four bits of the five-bit
+   OV0_BUF0_1ST_LINE_LSBS change the walk. The display's matching field,
+   CRTC_TILE_LINE, holds the start line MOD 32 so that the bank
+   checkerboard comes out right (RRG: CRTC_OFFSET_CNTL, p. 3-71 / PDF
+   89); the fifth bit serves that checkerboard, which the model does not
+   apply. OV0_PITCH0_IN_TILES_LSBS likewise sets the checkerboard
+   mapping of tiles into memory banks. The model
+   stores every tiled surface in the one r128_tile_off layout with no
+   bank mapping, so a mapping that the memory applied to every client
+   alike would not change which byte the scaler finds; the field is
+   latched and has no effect, which is modeled. */
+static const uint32_t ov0_skip_lines[4] = { 8, 1, 2, 4 };
+
+static inline uint32_t
+ov0_line_addr(uint32_t buf, uint32_t preg, uint32_t n)
+{
+    uint32_t base = buf & 0x03fffff0u;
+    uint32_t pv   = preg & 0x03fffff0u;
+    uint32_t s, c;
+
+    if (!(buf & 2))
+        return base + n * pv;
+    s = ov0_skip_lines[(preg >> 26) & 3];
+    c = (((buf >> 27) & 15u) + n * s) >> 4;
+    return base + 64u * s * (n - c) + pv * c;
+}
+
+/* One plane's byte of the GPU frame's tile word (r128_ov0_frame_t):
+   OV0_VID_BUF0_TILED_ADRS, the OV0_PITCH0_SKIP_LINES code of the
+   selected pitch register and OV0_BUF0_1ST_LINE_LSBS. A linear plane
+   ignores the other two fields, so its byte is 0 and a change to them
+   does not start a new compose. */
+static inline uint32_t
+ov0_tile_byte(uint32_t buf, uint32_t preg)
+{
+    if (!(buf & 2))
+        return 0;
+    return 1 | (((preg >> 26) & 3) << 1) | ((buf >> 27) << 3);
+}
+
+/* Byte off of the source line that starts at line. A tiled line runs
+   along its 64-byte tile line and continues in the tile to the right,
+   1 KB further on (r128_tile_x). */
+static inline uint32_t
+ov0_src_addr(uint32_t line, uint32_t off, int tiled)
+{
+    return tiled ? (line & ~63u) + r128_tile_x((line & 63u) + off) : line + off;
+}
+
 /* One vertically filtered byte: the byte at offset off in each of the
    four tap lines, weighted by w. The sum of 32nds is rounded to nearest
    and clamped to a byte; the rounding inside the chip's filters is not
    documented and is modeled. */
 static inline uint8_t
-ov0_v_filter(const uint8_t *vram, uint32_t vmask, const uint32_t row[4], uint32_t off,
-             const int w[4])
+ov0_v_filter(const uint8_t *vram, uint32_t vmask, const uint32_t row[4], int tiled,
+             uint32_t off, const int w[4])
 {
     int s = 0;
 
     for (int t = 0; t < 4; t++)
         if (w[t])
-            s += w[t] * vram[(row[t] + off) & vmask];
+            s += w[t] * vram[ov0_src_addr(row[t], off, tiled) & vmask];
     return (uint8_t) ov0_clampi((s + 16) >> 5, 0, 255);
 }
 
@@ -765,14 +895,27 @@ ov0_key_fn(uint32_t fn, int eq)
    formed in 64 bits because the pitch field, bits 25:4 of
    OV0_VID_BUF_PITCH0_VALUE, times the 12-bit line count of
    OV0_P1_BLANK_LINES_AT_TOP (Multimedia supplement) passes 32 bits.
-   Every fetch is masked by the VRAM size, so a longer span reads no more
-   than the whole of VRAM and is cut to that size; the 32-bit barrier
-   length and cached-source bounds built from it then never wrap. */
+   tb is the plane's byte of the frame's tile word. For a tiled plane
+   the span runs to the start of its last line, as ov0_line_addr walks
+   to it, plus the tiles one line's read can touch from any start within
+   a 64-byte tile line; that can claim more than the plane reads, which
+   costs only an extra barrier. Every fetch is masked by the VRAM size,
+   so a longer span reads no more than the whole of VRAM and is cut to
+   that size; the 32-bit barrier length and cached-source bounds built
+   from it then never wrap. */
 static uint32_t
-ov0_gpu_src_len(const rage128_t *dev, uint32_t lines, uint32_t pitch, uint32_t row_len)
+ov0_gpu_src_len(const rage128_t *dev, uint32_t lines, uint32_t pitch, uint32_t tb,
+                uint32_t row_len)
 {
     uint64_t len = (uint64_t) lines * pitch + row_len;
 
+    if (tb & 1) {
+        uint32_t last = lines ? lines - 1 : 0;
+        uint32_t s    = ov0_skip_lines[(tb >> 1) & 3];
+        uint32_t c    = (((tb >> 3) & 15u) + last * s) >> 4;
+
+        len = 64ull * s * (last - c) + (uint64_t) pitch * c + r128_tile_x(63 + row_len) + 1;
+    }
     return (len > (uint64_t) dev->vram_size) ? (uint32_t) dev->vram_size : (uint32_t) len;
 }
 
@@ -826,7 +969,7 @@ ov0_gpu_frame_row(rage128_t *dev, const r128_ov0_frame_t *f, int fmt,
                    : (fmt == RAGE128_OV0_SCALER_SOURCE_32BPP) ? 4
                                                               : 2);
 
-        uint32_t len_y  = ov0_gpu_src_len(dev, f->src_h & 0xffff, f->pitch_y, rl_y);
+        uint32_t len_y  = ov0_gpu_src_len(dev, f->src_h & 0xffff, f->pitch_y, f->tile & 0xff, rl_y);
         uint32_t src_lo = f->base0 & vmask;
         uint32_t src_hi = src_lo + len_y;
 
@@ -834,8 +977,8 @@ ov0_gpu_frame_row(rage128_t *dev, const r128_ov0_frame_t *f, int fmt,
         if (fmt == RAGE128_OV0_SCALER_SOURCE_YUV12) {
             uint32_t rl_u  = (uint32_t) (p2_xe + 1);
             uint32_t rl_v  = (uint32_t) (p3_xe + 1);
-            uint32_t len_u = ov0_gpu_src_len(dev, f->src_h >> 16, f->pitch_u, rl_u);
-            uint32_t len_v = ov0_gpu_src_len(dev, f->src_h >> 16, f->pitch_v, rl_v);
+            uint32_t len_u = ov0_gpu_src_len(dev, f->src_h >> 16, f->pitch_u, (f->tile >> 8) & 0xff, rl_u);
+            uint32_t len_v = ov0_gpu_src_len(dev, f->src_h >> 16, f->pitch_v, (f->tile >> 16) & 0xff, rl_v);
             uint32_t lo_u  = f->base_u & vmask;
             uint32_t lo_v  = f->base_v & vmask;
             uint32_t hi_u  = lo_u + len_u;
@@ -1051,11 +1194,42 @@ rage128_overlay_draw(svga_t *svga, int displine)
        writes the new set's three registers, sets OV0_SOFT_BUF_NUM to 0
        or 3 and toggles OV0_SOFT_EOF_TOGGLE (RE: ati2dvaa.dll @23d5f and
        @23e51), so its new buffer shows whole from the next frame.
-       Deinterlacing (OV0_DEINTERLACE_PATTERN, with the submitted
-       OV0_SOFT_BUF_ODD) and tiled surfaces are not modeled. */
-    int      buf_n = dev->ov0.flip_sel & RAGE128_OV0_SOFT_BUF_NUM;
+       Bit 1, OV0_VID_BUF0_TILED_ADRS, marks a tiled plane, and bits 31:27
+       hold the tiled plane's first line (see ov0_line_addr).
+
+       Deinterlacing picks which kept field is shown. The directive is the
+       entry of OV0_DEINT_PAT the pattern pointer names (see
+       ov0_take_flip). The field is not double buffered (Multimedia
+       supplement: OV0_DEINTERLACE_PATTERN), so a pattern write reaches the
+       active set at once and applies from the next line drawn. The
+       directives: 0 weaves Next with Curr, 1 weaves Curr with Prev, 2 bobs
+       Next and 3 bobs Curr (SDK: Autoflipping and Advanced Deinterlacing,
+       p. 7-26 / PDF 196). The SDK has weave read whole frames from the
+       frame buffer, with even and odd lines already interleaved there
+       (SDK: Autoflipping and Advanced Deinterlacing, p. 7-27 / PDF 197),
+       and documents no line interleave of two field buffers, so directives
+       0 and 1 show Next and Curr as frames. That is modeled; with it,
+       pattern 0, the reset value the DDX leaves in place, shows the newest
+       buffer. The model keeps no Prev record, since no directive it shows
+       reads one. A bobbed field labeled even by OV0_SOFT_BUF_ODD moves
+       down half a source line when OV0_SHIFT_EVEN_DOWN is set, one labeled
+       odd when OV0_SHIFT_ODD_DOWN is set (same SDK page; Multimedia
+       supplement: OV0_AUTO_FLIP_CNTRL). The model starts the vertical
+       accumulators half a luma line earlier for it, which is a quarter
+       line of a planar chroma plane; the chroma amount is modeled. */
+    uint32_t flip  = OV0_ACT(dev, RAGE128_OV0_AUTO_FLIP_CNTL);
+    uint32_t deint = OV0_ACT(dev, RAGE128_OV0_DEINTERLACE_PATTERN) & RAGE128_OV0_DEINT_PAT_MASK;
+    uint32_t dir   = (deint >> (2 * dev->ov0.pat_ptr)) & 3;
+    uint32_t field = (dir & 1) ? dev->ov0.cur_sel : dev->ov0.flip_sel;
+    int      buf_n = field & RAGE128_OV0_SOFT_BUF_NUM;
     uint32_t buf0, buf1, buf2;
 
+    if (dir >= 2
+        && (flip & ((field & RAGE128_OV0_SOFT_BUF_ODD) ? RAGE128_OV0_SHIFT_ODD_DOWN
+                                                       : RAGE128_OV0_SHIFT_EVEN_DOWN))) {
+        v_acc0_y -= 0x80000;
+        v_acc0_c -= 0x40000;
+    }
     if (buf_n > 5)
         buf_n = 5;
     buf0 = dev->ov0.active[RAGE128_OV0_REG(RAGE128_OV0_VID_BUF0_BASE_ADRS) + buf_n];
@@ -1065,9 +1239,15 @@ rage128_overlay_draw(svga_t *svga, int displine)
        pitch in bytes in bits 25:4; bits 3:0 are reserved and a pitch is
        a whole number of octwords (Multimedia supplement:
        OV0_VID_BUF_PITCH0_VALUE). The mask keeps the field at its byte
-       position, so the row address math below adds it directly. */
-    uint32_t pitch0 = OV0_ACT(dev, RAGE128_OV0_VID_BUF_PITCH0_VALUE) & 0x03fffff0u;
-    uint32_t pitch1 = OV0_ACT(dev, RAGE128_OV0_VID_BUF_PITCH1_VALUE) & 0x03fffff0u;
+       position, so the row address math below adds it directly. The
+       bits above it apply to tiled planes only (see ov0_line_addr). */
+    uint32_t preg0  = OV0_ACT(dev, RAGE128_OV0_VID_BUF_PITCH0_VALUE);
+    uint32_t preg1  = OV0_ACT(dev, RAGE128_OV0_VID_BUF_PITCH1_VALUE);
+    uint32_t pitch0 = preg0 & 0x03fffff0u;
+    uint32_t pitch1 = preg1 & 0x03fffff0u;
+    int      tl_y   = !!(buf0 & 2);
+    int      tl_u   = !!(buf1 & 2);
+    int      tl_v   = !!(buf2 & 2);
 
     /* Color adjust (Multimedia supplement: OV0_COLOUR_CNTL).
        OV0_BRIGHTNESS [6:0] is a signed offset added to Y, and
@@ -1127,9 +1307,9 @@ rage128_overlay_draw(svga_t *svga, int displine)
     {
         uint32_t acc_y  = v_acc0_y + (uint32_t) dda_row * v_inc;
         uint32_t acc_c  = v_acc0_c + (uint32_t) dda_row * (v_inc >> 1);
-        uint32_t pp_y   = (buf0 & 1) ? pitch1 : pitch0;
-        uint32_t pp_u   = (buf1 & 1) ? pitch1 : pitch0;
-        uint32_t pp_v   = (buf2 & 1) ? pitch1 : pitch0;
+        uint32_t pp_y   = (buf0 & 1) ? preg1 : preg0;
+        uint32_t pp_u   = (buf1 & 1) ? preg1 : preg0;
+        uint32_t pp_v   = (buf2 & 1) ? preg1 : preg0;
         int      j_y    = ov0_v_taps(acc_y, four_y, k_vy, w_y);
         int      planar = fmt == RAGE128_OV0_SCALER_SOURCE_YUV12;
         int      j_c    = planar ? ov0_v_taps(acc_c, four_c, k_vc, w_c)
@@ -1139,9 +1319,9 @@ rage128_overlay_draw(svga_t *svga, int displine)
             int ly = ov0_clampi(j_y - 1 + t, 0, src_h_y - 1);
             int lc = ov0_clampi(j_c - 1 + t, 0, src_h_c - 1);
 
-            row_y[t] = (buf0 & 0xfffffff0) + (uint32_t) ly * pp_y;
-            row_u[t] = (buf1 & 0xfffffff0) + (uint32_t) lc * pp_u;
-            row_v[t] = (buf2 & 0xfffffff0) + (uint32_t) lc * pp_v;
+            row_y[t] = ov0_line_addr(buf0, pp_y, (uint32_t) ly);
+            row_u[t] = ov0_line_addr(buf1, pp_u, (uint32_t) lc);
+            row_v[t] = ov0_line_addr(buf2, pp_v, (uint32_t) lc);
         }
     }
 
@@ -1192,16 +1372,19 @@ rage128_overlay_draw(svga_t *svga, int displine)
         f.v_acc0_c  = v_acc0_c;
         f.v_inc     = v_inc;
         f.src_h     = (uint32_t) src_h_y | ((uint32_t) src_h_c << 16);
-        f.base0     = buf0 & 0xfffffff0;
+        f.base0     = buf0 & 0x03fffff0u;
         f.pitch_y   = (buf0 & 1) ? pitch1 : pitch0;
-        f.base_u    = buf1 & 0xfffffff0;
+        f.base_u    = buf1 & 0x03fffff0u;
         f.pitch_u   = (buf1 & 1) ? pitch1 : pitch0;
-        f.base_v    = buf2 & 0xfffffff0;
+        f.base_v    = buf2 & 0x03fffff0u;
         f.pitch_v   = (buf2 & 1) ? pitch1 : pitch0;
         f.adjust    = ((uint32_t) bright & 0xff) | ((uint32_t) sat_u << 8) | ((uint32_t) sat_v << 16);
         f.vkey_clr  = vkey_clr;
         f.vkey_msk  = vkey_msk;
         f.ctl       = filt_cntl | ((step_reg & 7) << 4) | (step_reg & 0x700);
+        f.tile      = ov0_tile_byte(buf0, (buf0 & 1) ? preg1 : preg0)
+            | (ov0_tile_byte(buf1, (buf1 & 1) ? preg1 : preg0) << 8)
+            | (ov0_tile_byte(buf2, (buf2 & 1) ? preg1 : preg0) << 16);
         memcpy(f.coef, coef, sizeof(f.coef));
 
         grow = ov0_gpu_frame_row(dev, &f, fmt, p1_xe, p2_xe, p3_xe, vmask,
@@ -1239,30 +1422,31 @@ rage128_overlay_draw(svga_t *svga, int displine)
     for (int x = 0; x <= p1_xe; x++) {
         switch (fmt) {
             case RAGE128_OV0_SCALER_SOURCE_YUV12:
-                vrow[0][x] = ov0_v_filter(vram, vmask, row_y, (uint32_t) x, w_y);
+                vrow[0][x] = ov0_v_filter(vram, vmask, row_y, tl_y, (uint32_t) x, w_y);
                 break;
             case RAGE128_OV0_SCALER_SOURCE_VYUY422: /* YUY2: Y0 U Y1 V */
-                vrow[0][x] = ov0_v_filter(vram, vmask, row_y, (uint32_t) x * 2, w_y);
+                vrow[0][x] = ov0_v_filter(vram, vmask, row_y, tl_y, (uint32_t) x * 2, w_y);
                 break;
             case RAGE128_OV0_SCALER_SOURCE_YVYU422: /* UYVY: U Y0 V Y1 */
-                vrow[0][x] = ov0_v_filter(vram, vmask, row_y, (uint32_t) x * 2 + 1, w_y);
+                vrow[0][x] = ov0_v_filter(vram, vmask, row_y, tl_y, (uint32_t) x * 2 + 1, w_y);
                 break;
             case RAGE128_OV0_SCALER_SOURCE_32BPP:
                 for (int c = 0; c < 3; c++)
-                    vrow[c][x] = ov0_v_filter(vram, vmask, row_y, (uint32_t) x * 4 + (uint32_t) c, w_y);
+                    vrow[c][x] = ov0_v_filter(vram, vmask, row_y, tl_y, (uint32_t) x * 4 + (uint32_t) c, w_y);
                 break;
             default: /* 15 and 16 bpp */
                 {
                     int s[3] = { 0, 0, 0 };
 
                     for (int t = 0; t < 4; t++) {
-                        uint32_t a = row_y[t] + (uint32_t) x * 2;
+                        uint32_t a = ov0_src_addr(row_y[t], (uint32_t) x * 2, tl_y);
+                        uint32_t b = ov0_src_addr(row_y[t], (uint32_t) x * 2 + 1, tl_y);
                         uint16_t px;
                         uint32_t c32;
 
                         if (!w_y[t])
                             continue;
-                        px  = vram[a & vmask] | ((uint16_t) vram[(a + 1) & vmask] << 8);
+                        px  = vram[a & vmask] | ((uint16_t) vram[b & vmask] << 8);
                         c32 = (fmt == RAGE128_OV0_SCALER_SOURCE_15BPP) ? video_15to32[px]
                                                                        : video_16to32[px];
                         for (int c = 0; c < 3; c++)
@@ -1276,16 +1460,16 @@ rage128_overlay_draw(svga_t *svga, int displine)
     }
     if (fmt == RAGE128_OV0_SCALER_SOURCE_YUV12) {
         for (int x = 0; x <= p2_xe; x++)
-            vcb[x] = ov0_v_filter(vram, vmask, row_u, (uint32_t) x, w_c);
+            vcb[x] = ov0_v_filter(vram, vmask, row_u, tl_u, (uint32_t) x, w_c);
         for (int x = 0; x <= p3_xe; x++)
-            vcr[x] = ov0_v_filter(vram, vmask, row_v, (uint32_t) x, w_c);
+            vcr[x] = ov0_v_filter(vram, vmask, row_v, tl_v, (uint32_t) x, w_c);
     } else if (fmt == RAGE128_OV0_SCALER_SOURCE_VYUY422
                || fmt == RAGE128_OV0_SCALER_SOURCE_YVYU422) {
         uint32_t ob = (fmt == RAGE128_OV0_SCALER_SOURCE_VYUY422) ? 1 : 0;
 
         for (int x = 0; x <= (p1_xe >> 1); x++) {
-            vcb[x] = ov0_v_filter(vram, vmask, row_y, (uint32_t) x * 4 + ob, w_c);
-            vcr[x] = ov0_v_filter(vram, vmask, row_y, (uint32_t) x * 4 + ob + 2, w_c);
+            vcb[x] = ov0_v_filter(vram, vmask, row_y, tl_y, (uint32_t) x * 4 + ob, w_c);
+            vcr[x] = ov0_v_filter(vram, vmask, row_y, tl_y, (uint32_t) x * 4 + ob + 2, w_c);
         }
     }
 

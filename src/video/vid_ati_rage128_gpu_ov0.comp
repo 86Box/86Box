@@ -71,6 +71,7 @@ layout(push_constant) uniform P {
     uint adjust;
     uint vkey_clr, vkey_msk;
     uint ctl;
+    uint tile;
     uint coef[5];
 } pc;
 
@@ -81,6 +82,37 @@ vb(uint a)
 {
     a &= pc.vram_mask;
     return (vram[a >> 2] >> ((a & 3u) * 8u)) & 0xffu;
+}
+
+/* ov0_line_addr: the start of source line n of a plane, from its base,
+   pitch value and byte tb of the tile word. A linear plane steps by the
+   pitch; a tiled one by 64 bytes times the OV0_PITCH0_SKIP_LINES line
+   step inside a row of tiles and by the pitch value across into the
+   next row, counted from the first line OV0_BUF0_1ST_LINE_LSBS gives. */
+uint
+linead(uint base, uint pv, uint tb, uint n)
+{
+    if ((tb & 1u) == 0u)
+        return base + n * pv;
+
+    uint code = (tb >> 1) & 3u;
+    uint s    = (code == 0u) ? 8u : (1u << (code - 1u));
+    uint c    = (((tb >> 3) & 15u) + n * s) >> 4;
+
+    return base + 64u * s * (n - c) + pv * c;
+}
+
+/* ov0_src_addr: byte off of the line that starts at line; a tiled line
+   continues in the tile to the right, 1 KB further on. */
+uint
+srcad(uint line, uint off, bool tiled)
+{
+    if (!tiled)
+        return line + off;
+
+    uint xb = (line & 63u) + off;
+
+    return (line & ~63u) + ((xb >> 6) << 10) + (xb & 63u);
 }
 
 /* Expand a 5- or 6-bit channel to 8 bits as floor(c * 255 / 31) or
@@ -138,15 +170,15 @@ vtaps(uint acc, bool four, uint which, out int w[4])
 }
 
 /* ov0_v_filter: the byte at offset off of the four tap lines rows[],
-   weighted, rounded and clamped. */
+   tiled when tl is set, weighted, rounded and clamped. */
 int
-vfilt(uint rows[4], uint off, int w[4])
+vfilt(uint rows[4], bool tl, uint off, int w[4])
 {
     int s = 0;
 
     for (int t = 0; t < 4; t++)
         if (w[t] != 0)
-            s += w[t] * int(vb(rows[t] + off));
+            s += w[t] * int(vb(srcad(rows[t], off, tl)));
     return clamp((s + 16) >> 5, 0, 255);
 }
 
@@ -165,24 +197,25 @@ rgb16ch(uint px, uint c)
 /* One vertically filtered value of channel c at source column x of the
    P1 plane: luma for the YUV formats, a color channel for RGB. */
 int
-vp1(uint rows[4], int x, int w[4], uint c)
+vp1(uint rows[4], bool tl, int x, int w[4], uint c)
 {
     if (pc.fmt == 0xau)
-        return vfilt(rows, uint(x), w);
+        return vfilt(rows, tl, uint(x), w);
     if (pc.fmt == 0xbu)
-        return vfilt(rows, uint(x) * 2u, w);
+        return vfilt(rows, tl, uint(x) * 2u, w);
     if (pc.fmt == 0xcu)
-        return vfilt(rows, uint(x) * 2u + 1u, w);
+        return vfilt(rows, tl, uint(x) * 2u + 1u, w);
     if (pc.fmt == 0x6u)
-        return vfilt(rows, uint(x) * 4u + c, w);
+        return vfilt(rows, tl, uint(x) * 4u + c, w);
     {
         int s = 0;
 
         for (int t = 0; t < 4; t++)
             if (w[t] != 0) {
-                uint a = rows[t] + uint(x) * 2u;
+                uint a = srcad(rows[t], uint(x) * 2u, tl);
+                uint b = srcad(rows[t], uint(x) * 2u + 1u, tl);
 
-                s += w[t] * rgb16ch(vb(a) | (vb(a + 1u) << 8), c);
+                s += w[t] * rgb16ch(vb(a) | (vb(b) << 8), c);
             }
         return clamp((s + 16) >> 5, 0, 255);
     }
@@ -211,11 +244,15 @@ main()
     int  dsh_c   = (code_c > 1u) ? int(code_c) - 1 : 0;
     bool planar  = pc.fmt == 0xau;
     bool packed  = pc.fmt == 0xbu || pc.fmt == 0xcu;
+    bool tl_y    = (pc.tile & 1u) != 0u;
+    bool tl_u    = ((pc.tile >> 8) & 1u) != 0u;
+    bool tl_v    = ((pc.tile >> 16) & 1u) != 0u;
 
     /* Vertical taps, as rage128_overlay_draw takes them: the 32-bit
        accumulator sums, the four-tap filter where the plane's STEP_BY
        code is 0, packed chroma on the luma lines with the vertical
-       chroma kernel, and every line clamped to the active lines. */
+       chroma kernel, every line clamped to the active lines, and each
+       line's start from linead. */
     uint acc_y = pc.v_acc0_y + row * pc.v_inc;
     uint acc_c = pc.v_acc0_c + row * (pc.v_inc >> 1);
     int  w_y[4], w_c[4];
@@ -227,9 +264,9 @@ main()
         int ly = clamp(j_y - 1 + t, 0, src_h_y - 1);
         int lc = clamp(j_c - 1 + t, 0, src_h_c - 1);
 
-        rows_y[t] = pc.base0 + uint(ly) * pc.pitch_y;
-        rows_u[t] = pc.base_u + uint(lc) * pc.pitch_u;
-        rows_v[t] = pc.base_v + uint(lc) * pc.pitch_v;
+        rows_y[t] = linead(pc.base0, pc.pitch_y, pc.tile & 0xffu, uint(ly));
+        rows_u[t] = linead(pc.base_u, pc.pitch_u, (pc.tile >> 8) & 0xffu, uint(lc));
+        rows_v[t] = linead(pc.base_v, pc.pitch_v, (pc.tile >> 16) & 0xffu, uint(lc));
     }
 
     /* Horizontal taps (ov0_h_filter): the position's integer part names
@@ -253,7 +290,7 @@ main()
             for (int t = 0; t < 4; t++) {
                 int x = clamp(p1_x0 + (jh_y - 1 + t) * (1 << dsh_y), 0, p1_xe);
 
-                s += ktap(0u, fh_y, t) * vp1(rows_y, x, w_y, c);
+                s += ktap(0u, fh_y, t) * vp1(rows_y, tl_y, x, w_y, c);
             }
             rgb |= uint(clamp((s + 16) >> 5, 0, 255)) << (8u * c);
         }
@@ -265,7 +302,7 @@ main()
         for (int t = 0; t < 4; t++) {
             int x = clamp(p1_x0 + (jh_y - 1 + t) * (1 << dsh_y), 0, p1_xe);
 
-            sy += ktap(0u, fh_y, t) * vp1(rows_y, x, w_y, 0u);
+            sy += ktap(0u, fh_y, t) * vp1(rows_y, tl_y, x, w_y, 0u);
         }
         y = clamp((sy + 16) >> 5, 0, 255);
         if (planar) {
@@ -293,11 +330,11 @@ main()
                 uint ob = (pc.fmt == 0xbu) ? 1u : 0u;
 
                 if (planar) {
-                    su += k * vfilt(rows_u, uint(xu), w_c);
-                    sv += k * vfilt(rows_v, uint(xv), w_c);
+                    su += k * vfilt(rows_u, tl_u, uint(xu), w_c);
+                    sv += k * vfilt(rows_v, tl_v, uint(xv), w_c);
                 } else {
-                    su += k * vfilt(rows_y, uint(xu) * 4u + ob, w_c);
-                    sv += k * vfilt(rows_y, uint(xv) * 4u + ob + 2u, w_c);
+                    su += k * vfilt(rows_y, tl_y, uint(xu) * 4u + ob, w_c);
+                    sv += k * vfilt(rows_y, tl_y, uint(xv) * 4u + ob + 2u, w_c);
                 }
             }
         }
