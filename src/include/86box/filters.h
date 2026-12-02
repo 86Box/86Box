@@ -427,12 +427,26 @@ sb_iir(int c, int i, double NewSample)
 #define NCoef      1
 #define SB16_NCoef 51
 
+/* Counts the zero inputs in a row: once the whole history of a FIR filter
+   (SB16_NCoef + 1 samples) is zero, so is its output. */
+static inline int
+fir_all_zero(int *zeros, const double NewSample)
+{
+    if (NewSample != 0.0)
+        *zeros = 0;
+    else if (*zeros <= SB16_NCoef)
+        (*zeros)++;
+
+    return *zeros > SB16_NCoef;
+}
+
 extern double low_fir_sb16_coef[SB16_NCoef];
 
 static inline double
 low_fir_sb16(int i, double NewSample)
 {
     static double x[2][SB16_NCoef + 1]; // input samples
+    static int    zeros[2] = { SB16_NCoef + 1, SB16_NCoef + 1 };
     static int    pos    = 0;
     double        out    = 0.0;
     int           n;
@@ -440,10 +454,12 @@ low_fir_sb16(int i, double NewSample)
     /* Calculate the new output */
     x[i][pos] = NewSample;
 
-    for (n = 0; n < ((SB16_NCoef + 1) - pos) && n < SB16_NCoef; n++)
-        out += low_fir_sb16_coef[n] * x[i][n + pos];
-    for (; n < SB16_NCoef; n++)
-        out += low_fir_sb16_coef[n] * x[i][(n + pos) - (SB16_NCoef + 1)];
+    if (!fir_all_zero(&zeros[i], NewSample)) {
+        for (n = 0; n < ((SB16_NCoef + 1) - pos) && n < SB16_NCoef; n++)
+            out += low_fir_sb16_coef[n] * x[i][n + pos];
+        for (; n < SB16_NCoef; n++)
+            out += low_fir_sb16_coef[n] * x[i][(n + pos) - (SB16_NCoef + 1)];
+    }
 
     if (i == 1) {
         pos++;
@@ -460,6 +476,7 @@ static inline double
 low_fir_ad1848(int i, double NewSample)
 {
     static double x[2][SB16_NCoef + 1]; // input samples
+    static int    zeros[2] = { SB16_NCoef + 1, SB16_NCoef + 1 };
     static int    pos    = 0;
     double        out    = 0.0;
     int           n;
@@ -467,10 +484,12 @@ low_fir_ad1848(int i, double NewSample)
     /* Calculate the new output */
     x[i][pos] = NewSample;
 
-    for (n = 0; n < ((SB16_NCoef + 1) - pos) && n < SB16_NCoef; n++)
-        out += low_fir_ad1848_coef[n] * x[i][n + pos];
-    for (; n < SB16_NCoef; n++)
-        out += low_fir_ad1848_coef[n] * x[i][(n + pos) - (SB16_NCoef + 1)];
+    if (!fir_all_zero(&zeros[i], NewSample)) {
+        for (n = 0; n < ((SB16_NCoef + 1) - pos) && n < SB16_NCoef; n++)
+            out += low_fir_ad1848_coef[n] * x[i][n + pos];
+        for (; n < SB16_NCoef; n++)
+            out += low_fir_ad1848_coef[n] * x[i][(n + pos) - (SB16_NCoef + 1)];
+    }
 
     if (i == 1) {
         pos++;
@@ -487,6 +506,7 @@ static inline double
 low_fir_ess_dac2(int i, double NewSample)
 {
     static double x[2][SB16_NCoef + 1]; // input samples
+    static int    zeros[2] = { SB16_NCoef + 1, SB16_NCoef + 1 };
     static int    pos    = 0;
     double        out    = 0.0;
     int           n;
@@ -494,10 +514,12 @@ low_fir_ess_dac2(int i, double NewSample)
     /* Calculate the new output */
     x[i][pos] = NewSample;
 
-    for (n = 0; n < ((SB16_NCoef + 1) - pos) && n < SB16_NCoef; n++)
-        out += low_fir_ess_dac2_coef[n] * x[i][n + pos];
-    for (; n < SB16_NCoef; n++)
-        out += low_fir_ess_dac2_coef[n] * x[i][(n + pos) - (SB16_NCoef + 1)];
+    if (!fir_all_zero(&zeros[i], NewSample)) {
+        for (n = 0; n < ((SB16_NCoef + 1) - pos) && n < SB16_NCoef; n++)
+            out += low_fir_ess_dac2_coef[n] * x[i][n + pos];
+        for (; n < SB16_NCoef; n++)
+            out += low_fir_ess_dac2_coef[n] * x[i][(n + pos) - (SB16_NCoef + 1)];
+    }
 
     if (i == 1) {
         pos++;
@@ -514,6 +536,7 @@ static inline double
 low_fir_pas16(const int i, const double NewSample)
 {
     static double x[2][SB16_NCoef + 1]; // input samples
+    static int    zeros[2] = { SB16_NCoef + 1, SB16_NCoef + 1 };
     static int    pos = 0;
     double        out = 0.0;
     int           n;
@@ -521,10 +544,12 @@ low_fir_pas16(const int i, const double NewSample)
     /* Calculate the new output */
     x[i][pos] = NewSample;
 
-    for (n = 0; n < ((SB16_NCoef + 1) - pos) && n < SB16_NCoef; n++)
-        out += low_fir_pas16_coef[n] * x[i][n + pos];
-    for (; n < SB16_NCoef; n++)
-        out += low_fir_pas16_coef[n] * x[i][(n + pos) - (SB16_NCoef + 1)];
+    if (!fir_all_zero(&zeros[i], NewSample)) {
+        for (n = 0; n < ((SB16_NCoef + 1) - pos) && n < SB16_NCoef; n++)
+            out += low_fir_pas16_coef[n] * x[i][n + pos];
+        for (; n < SB16_NCoef; n++)
+            out += low_fir_pas16_coef[n] * x[i][(n + pos) - (SB16_NCoef + 1)];
+    }
 
     if (i == 1) {
         pos++;
