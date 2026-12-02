@@ -635,6 +635,42 @@ test_voodoo3_vbi_rows(banshee_t *b, const i2c_pins_t *pins, uint32_t buf)
     banshee_vmi_poll(b);
 }
 
+/* Brightness and saturation as vpxapi32 programs them: FP 127h brightness is
+   two's complement (driver level - 80h), FP 30h scales chroma around 128 with
+   2070 (the reset value) as unity. */
+static void
+test_voodoo3_vpx_colour(banshee_t *b, const i2c_pins_t *pins, uint32_t buf)
+{
+    const unsigned row = 1280u;
+
+    sw_vpx_write_fp(pins, 0x127u, 0xffe4u); /* brightness -28 */
+    sw_vpx_write_fp(pins, 0x128u, 0x020u);  /* contrast 1.0 */
+    sw_vpx_write_fp(pins, 0x030u, 1035u);   /* half saturation */
+    sw_vpx_write_fp(pins, 0x140u, 0x020u);
+    banshee_ext_outl(Video_vidInStride, row, b);
+    banshee_ext_outl(Video_vidInFormat, (1u << 14) | (6u << 1), b);
+    banshee_vmi_poll(b);
+    banshee_vmi_poll(b);
+
+    const unsigned odd = b->vin_odd ? 1u : 0u;
+    banshee_vmi_poll(b);
+    const uint8_t *src = g_pattern_uyvy + (2u * 10u + odd) * row;
+    const uint8_t *dst = b->svga.vram + buf + 10u * row;
+    assert(dst[0] == 128u - (128u - src[0]) / 2u); /* U 20h -> 50h */
+    assert(dst[1] == src[1] - 28u);                 /* Y0 */
+    assert(dst[2] == 128u + (src[2] - 128u) / 2u);  /* V 80h stays */
+    assert(dst[3] == src[3] - 28u);                 /* Y1 */
+
+    sw_vpx_write_fp(pins, 0x127u, 0x000u);
+    sw_vpx_write_fp(pins, 0x030u, 2070u);
+    sw_vpx_write_fp(pins, 0x140u, 0x020u);
+    banshee_vmi_poll(b);
+    banshee_vmi_poll(b);
+    banshee_vmi_poll(b);
+    assert(memcmp(b->svga.vram + buf + 10u * row,
+                  g_pattern_uyvy + (2u * 10u + (b->vin_odd ? 0u : 1u)) * row, row) == 0);
+}
+
 static void
 test_voodoo3_3500(void)
 {
@@ -716,6 +752,7 @@ test_voodoo3_3500(void)
     assert(memcmp(b->svga.vram + buf0 + 1u * 1280u, g_pattern_uyvy + 1u * 1280u, 1280u) == 0);
 
     test_voodoo3_vbi_rows(b, &pins, buf0);
+    test_voodoo3_vpx_colour(b, &pins, buf0);
 
     banshee_close(b);
     printf("test_voodoo3_3500: PASSED\n");

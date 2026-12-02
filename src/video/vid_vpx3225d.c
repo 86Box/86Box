@@ -6,6 +6,10 @@
 
 #include <string.h>
 
+/* FP 30h scales Cb/Cr around 128 (vpxapi32 writes saturation << 4, so its
+   default 128 gives 800h). The reset value is the unity level. */
+#define VPX_SATURATION_UNITY 2070u
+
 /* Micronas 6251-432-2PD, sections 2.14, 2.15 and 6. The external
  * decoder's input is already digitized by the host media backend. */
 enum {
@@ -17,6 +21,7 @@ enum {
     VPX_HSYNC_COUNT    = 0xb5,
     VPX_OENA           = 0xf2,
     VPX_ASR            = 0x13,
+    VPX_SATURATION     = 0x30,
     VPX_VCOUNT         = 0x15,
     VPX_STANDARD       = 0x20,
     VPX_INPUT          = 0x21,
@@ -51,7 +56,8 @@ vpx_latch_window(vpx3225d_window_t *window, const uint16_t *fp)
     window->disabled_fields = (uint8_t) (fp[1] >> 10u);
     window->decimate        = (fp[1] & 0x200u) != 0u;
     window->swap_chroma     = (fp[6] & 0x100u) != 0u;
-    window->brightness      = (int16_t) ((int) (fp[7] & 0xffu) - 127);
+    /* Brightness is two's complement (vpxapi32 writes level - 80h). */
+    window->brightness      = (int16_t) (int8_t) (fp[7] & 0xffu);
     window->contrast        = fp[8] & 0x7ffu;
     window->source_width    = 0u;
     if (window->scaled_width < 32u || window->scaled_width > VPX3225D_MAX_WIDTH ||
@@ -69,7 +75,7 @@ vpx3225d_reset(vpx3225d_t *vpx)
     vpx->fp[0x12]                     = 0x200u; /* Flywheel interlace disabled at reset. */
     vpx->fp[VPX_INPUT]                = 0x224u | VPX_READY;
     vpx->fp[VPX_STANDARD]             = VPX_READY;
-    vpx->fp[0x30]                     = 2070u;
+    vpx->fp[VPX_SATURATION]           = VPX_SATURATION_UNITY;
     vpx->fp[0x39]                     = 25u;
     vpx->fp[0x3a]                     = 5u;
     vpx->fp[0xf8]                     = 4096u - 720u;
@@ -80,8 +86,8 @@ vpx3225d_reset(vpx3225d_t *vpx)
     vpx->fp[VPX_WINDOW_2 + 1]         = 500u;
     vpx->fp[VPX_WINDOW_2 + 2]         = 240u;
     vpx->fp[VPX_WINDOW_2 + 4]         = vpx->fp[VPX_WINDOW_2 + 5] = 640u;
-    /* The documented reset brightness is zero offset (127 in binary offset format). */
-    vpx->fp[VPX_WINDOW_1 + 7]         = vpx->fp[VPX_WINDOW_2 + 7] = 127u;
+    /* Reset brightness is zero offset. */
+    vpx->fp[VPX_WINDOW_1 + 7]         = vpx->fp[VPX_WINDOW_2 + 7] = 0u;
     vpx->fp[VPX_WINDOW_1 + 8]         = vpx->fp[VPX_WINDOW_2 + 8] = 32u;
     vpx->fp[VPX_VBI_EVEN_BEGIN]       = 272u;
     vpx->fp[VPX_VBI_EVEN_BEGIN + 1]   = 283u;
@@ -367,6 +373,16 @@ vpx_limit(int value, int reserved)
 }
 
 static int
+vpx_saturate(unsigned c, unsigned saturation)
+{
+    if (saturation == VPX_SATURATION_UNITY)
+        return (int) c;
+    const int delta = ((int) c - 128) * (int) saturation;
+    return 128 + (delta >= 0 ? (delta + (int) VPX_SATURATION_UNITY / 2) : (delta - (int) VPX_SATURATION_UNITY / 2)) /
+                     (int) VPX_SATURATION_UNITY;
+}
+
+static int
 vpx_luma(unsigned y, unsigned gain, int pedestal, unsigned noise, unsigned *carry)
 {
     /* Work around the selected black pedestal in the already decoded input.
@@ -393,11 +409,13 @@ vpx3225d_row(vpx3225d_t *vpx, unsigned index,
     const int          brightness      = (window->contrast & 0x200u) ? 0 : window->brightness;
     const int          pedestal        = (window->contrast & 0x100u) ? 16 : 32;
     const unsigned     noise           = (window->contrast >> 6u) & 3u;
+    const unsigned     saturation      = vpx->fp[VPX_SATURATION] & 0xfffu;
 
     if (!window->width || src_width < 2u)
         return;
     if (src_width == window->scaled_width && !(window->left & 1u) && !shuffle &&
-        !window->swap_chroma && gain == 32u && brightness == 0 && !reserved_chroma) {
+        !window->swap_chroma && gain == 32u && brightness == 0 && !reserved_chroma &&
+        saturation == VPX_SATURATION_UNITY) {
         memcpy(dst, src + 2u * window->left, 2u * window->width);
         return;
     }
@@ -412,9 +430,9 @@ vpx3225d_row(vpx3225d_t *vpx, unsigned index,
         const uint32_t chroma             = window->chroma_phase[x / 2u];
         const unsigned y0                 = vpx_interpolate(src + 1u, 2u, window->luma_phase[x]);
         const unsigned y1                 = vpx_interpolate(src + 1u, 2u, window->luma_phase[x + 1u]);
-        dst[2u * x + shuffle]             = vpx_limit((int) vpx_interpolate(cb, 4u, chroma), reserved_chroma);
+        dst[2u * x + shuffle]             = vpx_limit(vpx_saturate(vpx_interpolate(cb, 4u, chroma), saturation), reserved_chroma);
         dst[2u * x + (shuffle ^ 1u)]      = vpx_limit(vpx_luma(y0, gain, pedestal, noise, &carry) + brightness, reserved_luma);
-        dst[2u * x + 2u + shuffle]        = vpx_limit((int) vpx_interpolate(cr, 4u, chroma), reserved_chroma);
+        dst[2u * x + 2u + shuffle]        = vpx_limit(vpx_saturate(vpx_interpolate(cr, 4u, chroma), saturation), reserved_chroma);
         dst[2u * x + 2u + (shuffle ^ 1u)] = vpx_limit(vpx_luma(y1, gain, pedestal, noise, &carry) + brightness, reserved_luma);
     }
 }
