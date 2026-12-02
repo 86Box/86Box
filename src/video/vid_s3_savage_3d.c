@@ -236,7 +236,6 @@ typedef struct raster_t {
     int         cull;
     int         nonnorm;
     uint32_t    blend_color;
-    int         w_buffer;
     int         z_float;    /* ZBufCtrl floatZEn: depth stored as float */
     int         z_exp_off;  /* ZBufCtrl zExpOffset */
     int         z_from_w;   /* the vertices carry no Z: depth is W */
@@ -1115,14 +1114,23 @@ blend_factor(int mode, int src, const int *s, const int *d, int c)
    Field layout from Mesa's savage_3d_reg.h; argument and operand encodings
    follow from the TBC_* values its driver and S3's Windows driver use:
 
-     arg1 select    0 = texel, 1..3 = current colour (diffuse in stage 0)
+     arg1 select    0 = texel, 1 and 3 = current colour (diffuse in stage
+                    0), 2 = the other stage's texel (stage 1 only; Mesa
+                    loops the same texture back through stage 1, so the
+                    stage's own texel stands in for it)
      arg2 select    0 = current colour, 4 = texel
      mod1 select    0 = arg1, 1 = zero
      mod2 select    0 = arg2, 1 = blend alpha (TexCtrl blend alpha select),
                     2 = one, 3 = blend colour
-     add select     0 = zero, 1 = arg1, 2 = arg2, 3 = blend colour
-     doBlend        result = mod1 * (1 - mod2) + add * mod2
+     add select     0 = zero, 1 = arg2, 2 = arg1, 3 = blend colour
+     doBlend        result = mod1 * mod2 + add * (1 - mod2)
      otherwise      result = mod1 * mod2 + add (or minus add, 2's complement)
+     alpha add      bit 24 adds alpha argument 2
+
+   Mesa's TBC_* values pin down the add select and doBlend: TBC_Add
+   (18110C11h) is diffuse + texel, TBC_DecalAlpha (00852A04h) is
+   diffuse * (1 - At) + texel * At, and TBC_Blend1 / TBC_BlendInt1 (GL_BLEND
+   through the loopback stage) need arg1 select 2 to be the texel.
 
    followed by the optional -0.5 bias, the left shift (x1/x2/x4) and the
    stage clamp. MeTaL uses a zero blend control on texture unit 1 to
@@ -1148,7 +1156,7 @@ comb_finish(int prod, int add, int do_blend, int m2, int m1, int sub, int bias, 
     int v;
 
     if (do_blend)
-        v = (m1 * (255 - m2) + add * m2 + 127) / 255;
+        v = (m1 * m2 + add * (255 - m2) + 127) / 255;
     else
         v = sub ? (prod - add) : (prod + add);
     if (bias)
@@ -1170,13 +1178,15 @@ apply_texture(const raster_t *r, const tex_state_t *t, uint32_t texel, const int
     int      a2[4];
     int      out[4];
     int      shift = (tbc >> 30) & 3;
+    int      a1_cur  = ((tbc & 3) == 2) ? !t->stage : !!(tbc & 3);
+    int      aa1_cur = (((tbc >> 16) & 3) == 2) ? !t->stage : !!((tbc >> 16) & 3);
 
     if (shift == 3)
         shift = 2;
 
     /* Colour arguments. */
     for (int i = 0; i < 3; i++) {
-        a1[i] = (tbc & 3) ? cur[i] : tx[i];
+        a1[i] = a1_cur ? cur[i] : tx[i];
         switch ((tbc >> 2) & 7) {
             case 4:
                 a2[i] = tx[i];
@@ -1189,7 +1199,7 @@ apply_texture(const raster_t *r, const tex_state_t *t, uint32_t texel, const int
                 break;
         }
     }
-    a1[3] = (tbc & 3) ? cur[3] : tx[3];
+    a1[3] = a1_cur ? cur[3] : tx[3];
     switch ((tbc >> 2) & 7) {
         case 4:
             a2[3] = tx[3];
@@ -1239,10 +1249,10 @@ apply_texture(const raster_t *r, const tex_state_t *t, uint32_t texel, const int
                     add = 0;
                     break;
                 case 1:
-                    add = a1[i];
+                    add = a2[i];
                     break;
                 case 2:
-                    add = a2[i];
+                    add = a1[i];
                     break;
                 default:
                     add = bcc[i];
@@ -1255,7 +1265,7 @@ apply_texture(const raster_t *r, const tex_state_t *t, uint32_t texel, const int
 
     /* Alpha. */
     {
-        int aa1 = ((tbc >> 16) & 3) ? cur[3] : tx[3];
+        int aa1 = aa1_cur ? cur[3] : tx[3];
         int aa2;
         int m1;
         int m2;
@@ -1291,7 +1301,7 @@ apply_texture(const raster_t *r, const tex_state_t *t, uint32_t texel, const int
                 m2 = bcc[3];
                 break;
         }
-        add    = (tbc & (1 << 24)) ? aa1 : 0;
+        add    = (tbc & (1 << 24)) ? aa2 : 0;
         out[3] = comb_finish((m1 * m2 + 127) / 255, add, !!(tbc & (1 << 25)), m2, m1, !!(tbc & (1 << 26)), 0, 0,
                              !!(tbc & (1 << 28)));
     }
@@ -1314,7 +1324,7 @@ comb_decode(const raster_t *r, tex_state_t *t)
     int      a2   = (tbc >> 2) & 7;
     int      aa2  = (tbc >> 18) & 7;
 
-    t->cb.a1_cur   = !!(tbc & 3);
+    t->cb.a1_cur   = ((tbc & 3) == 2) ? !t->stage : !!(tbc & 3);
     t->cb.a2_sel   = (a2 == 4) ? 1 : ((a2 == 3) ? 2 : 0);
     t->cb.rep1     = !!(ctrl & (1 << 24));
     t->cb.rep2     = !!(ctrl & (1 << 25));
@@ -1328,7 +1338,7 @@ comb_decode(const raster_t *r, tex_state_t *t)
     t->cb.sub      = !!(tbc & (1 << 14));
     t->cb.bias     = !!(tbc & (1 << 15));
     t->cb.shift    = (sh == 3) ? 2 : sh;
-    t->cb.aa1_cur  = !!((tbc >> 16) & 3);
+    t->cb.aa1_cur  = (((tbc >> 16) & 3) == 2) ? !t->stage : !!((tbc >> 16) & 3);
     t->cb.aa2_sel  = (aa2 == 4) ? 1 : ((aa2 == 3) ? 2 : 0);
     t->cb.ainv1    = !!(ctrl & (1 << 30));
     t->cb.ainv2    = !!(ctrl & (1u << 31));
@@ -1413,10 +1423,10 @@ apply_texture_dec(const tex_state_t *t, uint32_t texel, const int *diff, int *cu
                 add = 0;
                 break;
             case 1:
-                add = a1[i];
+                add = a2[i];
                 break;
             case 2:
-                add = a2[i];
+                add = a1[i];
                 break;
             default:
                 add = bcc[i];
@@ -1463,7 +1473,7 @@ apply_texture_dec(const tex_state_t *t, uint32_t texel, const int *diff, int *cu
                 m2 = bcc[3];
                 break;
         }
-        out[3] = comb_finish((m1 * m2 + 127) / 255, t->cb.aadd ? aa1 : 0, t->cb.ablend, m2, m1, t->cb.asub, 0, 0, 0);
+        out[3] = comb_finish((m1 * m2 + 127) / 255, t->cb.aadd ? aa2 : 0, t->cb.ablend, m2, m1, t->cb.asub, 0, 0, 0);
     }
 
     for (int i = 0; i < 4; i++)
@@ -1747,7 +1757,7 @@ comb_classify_cached(raster_t *r, tex_state_t *t, comb_cache_t *cc)
     uint32_t h = t->tbc ^ (t->ctrl * 0x9e3779b1u) ^ (r->blend_color * 0x85ebca6bu);
     int      e = (h ^ (h >> 16) ^ (h >> 8)) & (COMB_CACHE_SIZE - 1);
 
-    if (cc && cc->valid[e] && (cc->tbc[e] == t->tbc) && (cc->ctrl[e] == t->ctrl) && (cc->bc[e] == r->blend_color)) {
+    if (cc && (cc->valid[e] == 1 + t->stage) && (cc->tbc[e] == t->tbc) && (cc->ctrl[e] == t->ctrl) && (cc->bc[e] == r->blend_color)) {
         t->fast_c = cc->fast[e] & 0x0f;
         t->fast_a = cc->fast[e] >> 4;
         return;
@@ -1758,7 +1768,7 @@ comb_classify_cached(raster_t *r, tex_state_t *t, comb_cache_t *cc)
         cc->ctrl[e]  = t->ctrl;
         cc->bc[e]    = r->blend_color;
         cc->fast[e]  = (uint8_t) (t->fast_c | (t->fast_a << 4));
-        cc->valid[e] = 1;
+        cc->valid[e] = (uint8_t) (1 + t->stage); /* arg1 select 2 depends on the stage */
     }
 }
 
@@ -1819,9 +1829,13 @@ raster_setup(raster_t *r, savage_t *dev, comb_cache_t *cc)
     r->fog_vertex = !!(fogc & (1 << 29));
     r->fog_color  = fogc & 0xffffff;
     r->blend_color = dev->s3d.regs[R_TEXBLENDCOLOR];
-    r->w_buffer   = !!(zc & 0x80000000);
+    /* ZBufCtrl bit 31 (Rev. B) is the Z/W buffer select, 1 = Z: depth is
+       the vertex Z then. Mesa always sets it and sends Z, as does S3's
+       Windows 2000 Direct3D driver (80000023h). With the vertices' Z
+       skipped (Unreal Tournament's MeTaL renderer, bit 31 clear) the
+       depth is W, see z_from_w. */
     r->z_float    = !!(zc & 0x40000000);
-    r->z_exp_off  = (zc >> 7) & 0xff;
+    r->z_exp_off  = (int8_t) ((zc >> 7) & 0xff); /* two's complement */
     r->z_from_w   = !!(dev->s3d.prim_skip & 0x01);
     r->dither     = !!(c1 & (1 << 24));
     {
@@ -2923,8 +2937,6 @@ draw_triangle_body(const raster_t *r, tex_cache_t *tc, int tid, int nthr, const 
             z = need_z ? PL(V_Z) : 0.0f;
             if (r->z_from_w)
                 z = const_w ? inv_row : (1.0f / rhw);
-            else if (r->w_buffer)
-                z = 1.0f - rhw;
 
             if (early_z) {
                 uint32_t old;
@@ -3170,7 +3182,9 @@ s3_savage_3d_index(savage_t *dev, uint32_t idx)
     uint32_t      raw[10];
     float         v[V_N];
 
-    if (vb & 3) {
+    /* Bit 0: system memory (bit 1 then picks AGP over PCI); 2 alone is
+       video memory (Mesa VIDEO_MEM_ADR). */
+    if (vb & 1) {
         for (int i = 0; i < size; i++)
             raw[i] = mem_readl_phys(addr + i * 4);
     } else {
