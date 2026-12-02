@@ -33472,6 +33472,136 @@ run_dst_1555_4444(int verbose)
     harness_log_quiet = quiet;
 }
 
+/* PLANE_3D_MASK_C and DP_WRITE_MASK. The guide describes the 3D mask as
+   the value that "would be written into DP_WRITE_MASK" (RRG:
+   PLANE_3D_MASK_C, p. 3-260 / PDF 278). The model follows that sentence
+   in one direction only: a 3D-mask write also loads the 2D write mask,
+   and a DP_WRITE_MASK write leaves the 3D mask alone. Legs:
+   1. 3D mask 0x00ffffff, then a 32 bpp solid fill of 0x12345678 over
+      0xaabbccdd with DP_GUI_MASTER_CNTL GMC_WR_MSK_DIS (bit 30) clear: the
+      fill keeps the top byte, 0xaa345678, the depth-only clear an OpenGL
+      driver runs on a 32-bit depth buffer with stencil in the top byte.
+      DP_WRITE_MASK reads back the 3D-mask value.
+   2. 3D mask 0xffffffff, then DP_WRITE_MASK 0x0000ffff, then a 32 bpp
+      flat triangle: every byte of the pixel is written.
+   3. DP_WRITE_MASK 0xff000000, then an ARGB1555 flat triangle: the
+      16-bit cell is written in full.
+   Under R128_JIT=verify and R128_GPU=verify the triangle legs must reach
+   the compiled rows and the GPU segments and match the interpreter. */
+#define PMA_PIX32(x, y) (*(uint32_t *) &dev->svga.vram[X64L_A + ((y) * 64 + (x)) * 4])
+
+static void
+pma_draw32(rage128_t *dev, uint32_t argb)
+{
+    static rage128_raster_state_t rs;
+    r3d_vtx_t                     v[3];
+
+    for (int i = 0; i < 64 * 4; i++)
+        PMA_PIX32(i, 0) = 0xaabbccddu;
+    wr(dev, RAGE128_TEX_CNTL_C, 0);
+    memset(v, 0, sizeof(v));
+    for (int k = 0; k < 3; k++) {
+        v[k].z       = 0.25f;
+        v[k].rhw     = 1.0f;
+        v[k].diffuse = argb;
+    }
+    v[0].x = 0.0f;  v[0].y = 0.0f;
+    v[1].x = 64.0f; v[1].y = 0.0f;
+    v[2].x = 0.0f;  v[2].y = 4.0f;
+    rage128_raster_state_capture(dev, &rs);
+    rage128_raster_submit_tri(dev, &rs, &v[0], &v[1], &v[2]);
+    flush_sync(dev);
+}
+
+static void
+vectors_plane_mask_alias(rage128_t *dev)
+{
+    uint64_t jr0, jr1, jt, js, jm0, jm1;
+    uint64_t gs0 = 0, gs1 = 0, gb0 = 0, gb1 = 0;
+    int      jv = rage128_jit_verify_mode(dev);
+
+    harness_gpu_verify_stats(dev, &gs0, &gb0);
+    x64l_context(dev);
+    rage128_jit_verify_stats(dev, &jr0, &jt, &js, &jm0);
+
+    /* 1: the 3D-mask write reaches the 2D engine */
+    wr(dev, RAGE128_DP_WRITE_MASK, 0xffffffff);
+    wr(dev, RAGE128_PLANE_3D_MASK_C, 0x00ffffff);
+    check32("plane-mask-alias: PLANE_3D_MASK_C write loads DP_WRITE_MASK",
+            rd(dev, RAGE128_DP_WRITE_MASK), 0x00ffffff);
+    check32("plane-mask-alias: PLANE_3D_MASK_C reads back",
+            rd(dev, RAGE128_PLANE_3D_MASK_C), 0x00ffffff);
+    PMA_PIX32(0, 8) = 0xaabbccddu;
+    PMA_PIX32(1, 8) = 0xaabbccddu;
+    wr(dev, RAGE128_DP_GUI_MASTER_CNTL,
+       0x00000003u | (13u << 4) | (6u << 8) | (0xf0u << 16) | (1u << 28) | (1u << 29));
+    wr(dev, RAGE128_DP_BRUSH_FRGD_CLR, 0x12345678);
+    wr(dev, RAGE128_DST_OFFSET, X64L_A);
+    wr(dev, RAGE128_DST_PITCH, 8);
+    wr(dev, RAGE128_DST_X, 0);
+    wr(dev, RAGE128_DST_Y, 8);
+    wr(dev, RAGE128_DST_WIDTH_HEIGHT, (1u << 16) | 1u);
+    flush_sync(dev);
+    printf("plane-mask-alias: fill under 3D mask 00ffffff = %08x\n", PMA_PIX32(0, 8));
+    check32("plane-mask-alias: 32 bpp fill keeps the masked top byte", PMA_PIX32(0, 8), 0xaa345678);
+    check32("plane-mask-alias: fill width", PMA_PIX32(1, 8), 0xaabbccdd);
+
+    /* 2: a DP_WRITE_MASK write does not reach the 3D mask */
+    wr(dev, RAGE128_PLANE_3D_MASK_C, 0xffffffff);
+    wr(dev, RAGE128_DP_WRITE_MASK, 0x0000ffff);
+    check32("plane-mask-alias: DP_WRITE_MASK write leaves PLANE_3D_MASK_C",
+            rd(dev, RAGE128_PLANE_3D_MASK_C), 0xffffffff);
+    wr(dev, 0x16c4, 0x00000006);
+    pma_draw32(dev, 0x80402010u);
+    printf("plane-mask-alias: 32 bpp 3D pixel under DP_WRITE_MASK 0000ffff = %08x\n",
+           PMA_PIX32(0, 0));
+    check32("plane-mask-alias: 32 bpp 3D pixel ignores DP_WRITE_MASK", PMA_PIX32(0, 0), 0x80402010u);
+    check32("plane-mask-alias: 32 bpp 3D pixel ignores DP_WRITE_MASK (x 40)", PMA_PIX32(40, 0), 0x80402010u);
+
+    /* 3: a 16 bpp 3D draw under a DP_WRITE_MASK that covers no 16-bit plane */
+    wr(dev, RAGE128_DP_WRITE_MASK, 0xff000000);
+    wr(dev, 0x16c4, 0x00000003);
+    dfmt_draw(dev, 0, 0x87878787u);
+    printf("plane-mask-alias: 1555 3D pixel under DP_WRITE_MASK ff000000 = %04x want %04x\n",
+           DI_PIX(0, 0), dfmt_cell(3, 0x87878787u, 0));
+    check32("plane-mask-alias: 16 bpp 3D pixel ignores DP_WRITE_MASK", DI_PIX(0, 0),
+            dfmt_cell(3, 0x87878787u, 0));
+    check32("plane-mask-alias: DP_WRITE_MASK keeps its own value",
+            rd(dev, RAGE128_DP_WRITE_MASK), 0xff000000);
+
+    wr(dev, RAGE128_DP_WRITE_MASK, 0xffffffff);
+    wr(dev, 0x16c4, 0x00000006);
+    rage128_jit_verify_stats(dev, &jr1, &jt, &js, &jm1);
+    if (jv) {
+        printf("plane-mask-alias JIT: rows=%llu mismatch_rows=%llu\n",
+               (unsigned long long) (jr1 - jr0), (unsigned long long) (jm1 - jm0));
+        check_true("plane-mask-alias legs reach compiled rows", jr1 > jr0);
+        check_true("plane-mask-alias JIT matches", jm1 == jm0);
+    }
+    if (harness_gpu_verify_stats(dev, &gs1, &gb1)) {
+        printf("plane-mask-alias GPU: segments=%llu mismatched=%llu\n",
+               (unsigned long long) (gs1 - gs0), (unsigned long long) (gb1 - gb0));
+        check_true("plane-mask-alias legs reach GPU segments", gs1 > gs0);
+        check_true("plane-mask-alias GPU matches", gb1 == gb0);
+    } else if (getenv("R128_GPU") && !strcmp(getenv("R128_GPU"), "verify"))
+        printf("SKIP plane-mask-alias GPU: verify backend unavailable\n");
+}
+#undef PMA_PIX32
+
+static void
+run_plane_mask_alias(int verbose)
+{
+    int quiet = harness_log_quiet;
+
+    if (verbose)
+        harness_log_quiet = 0;
+    harness_cfg_memory_mb = 32;
+    rage128_t *dev = rage128_init(&ati_rage128_pro_device);
+    vectors_plane_mask_alias(dev);
+    close_dev(dev);
+    harness_log_quiet = quiet;
+}
+
 /* Table fog with the depth test off. MISC_3D_STATE_CNTL_REG FOG_TABLE_EN
    (bit 14) under TEX_CNTL_C FOG_EN (bit 7) takes the fog factor from the
    256-entry table indexed by the pixel's interpolated z (SDK: Setting
@@ -34510,6 +34640,73 @@ run_tex_keep(void)
     close_dev(dev);
 }
 
+/* Unit tex-keep-wrap: a draw whose color target runs past the end of
+   local memory wraps onto its bottom, through vram_mask, and a level
+   kept there for the batch must end at the next capture. The target is
+   64x64 ARGB8888 at 0x01fff000 on a 32 MB card: rows 0-15 fill the last
+   4 KB and rows 16-63 land on [0, 0x3000), over a tiled level kept at
+   card offset 0. Serial CPU lane, the one that keeps levels. */
+#define TKW_TGT 0x01fff000u
+
+static void
+vectors_tex_keep_wrap(rage128_t *dev)
+{
+    static rage128_raster_state_t rs, rs2;
+    uint32_t                      t59 = tl_off(5 * 4, 9, 256);
+
+    check32("tex keep wrap: setup: 32 MB of local memory", dev->vram_mask + 1u, 0x02000000u);
+    atomic_store(&rage128_harness_idle_hook, tk_idle_hook);
+    for (uint32_t i = 0; i < 16384; i += 4)
+        *(uint32_t *) &dev->svga.vram[TK_WRAP + i] = 0xff445566u;
+    tk_begin(dev);
+    tk_seed(dev, 0, 0);
+    tk_wr(dev, RAGE128_PRIM_TEX_OFFSET_C(0), 0u | (2u << 30));
+    tk_draw(dev, &rs, 0xffffffff, 0);
+    tk_draw(dev, &rs, 0xffffffff, 0);
+    check_true("tex keep wrap: control: the level at offset 0 is staged",
+               rs.prim_stage_off[0] != R128_TEX_STAGE_NONE);
+    check32("tex keep wrap: control: the draw samples it", TK_PIX(5, 9), TK_TEXEL(5, 9));
+    /* the wrapping draw samples a solid texture */
+    tk_wr(dev, RAGE128_PRIM_TEX_OFFSET_C(0), TK_WRAP | (2u << 30));
+    tk_wr(dev, RAGE128_DST_PITCH_OFFSET_C, 0x01000000u | (TKW_TGT >> 5));
+    tk_draw(dev, &rs2, 0xffffffff, 1);
+    tk_wr(dev, RAGE128_DST_PITCH_OFFSET_C, 0x01000000u | (HZ_A >> 5));
+    tk_wr(dev, RAGE128_PRIM_TEX_OFFSET_C(0), 0u | (2u << 30));
+    check32("tex keep wrap: control: row 0 of the target is at the top of memory",
+            *(uint32_t *) &dev->svga.vram[TKW_TGT], 0xff445566u);
+    check32("tex keep wrap: control: the wrapped rows rendered over the level",
+            *(uint32_t *) &dev->svga.vram[t59], 0xff445566u);
+    tk_target(dev);
+    tk_draw(dev, &rs, 0xffffffff, 0);
+    check32("tex keep wrap: the next draw samples the rendered texels", TK_PIX(5, 9),
+            0xff445566u);
+    tk_end();
+    atomic_store(&rage128_harness_idle_hook, NULL);
+}
+
+static void
+run_tex_keep_wrap(void)
+{
+    rage128_t  *dev;
+    const char *genv = getenv("R128_GPU");
+    char        gprev[32] = "";
+
+    if (genv)
+        snprintf(gprev, sizeof(gprev), "%s", genv);
+    setenv("R128_GPU", "0", 1);
+    harness_cfg_memory_mb      = 32;
+    harness_cfg_render_threads = 1;
+    dev = rage128_init(&ati_rage128_pro_device);
+    if (genv)
+        setenv("R128_GPU", gprev, 1);
+    else
+        unsetenv("R128_GPU");
+    vectors_tex_keep_wrap(dev);
+    close_dev(dev);
+}
+
+#undef TKW_TGT
+
 /* ------------------------------------------------------------------ */
 /* Unit tex-batch: a draw issued after new texels reach its texture's  */
 /* source samples them, in every lane, with no drain or flush between  */
@@ -35317,6 +35514,135 @@ run_tex_cache_store(void)
     close_dev(dev);
 }
 
+/* Unit tex-cache-wrap: with a GPU backend, a draw whose color target
+   runs past the end of local memory wraps onto its bottom through the
+   VRAM mask, and a level cached from the bytes it renders there must
+   end. Two cards: on a 32 MB card the target is 64x64 ARGB8888 at
+   0x01fff000, where the extent is clamped at the end of memory; on a
+   16 MB card it is at 0x00fff000, where the extent runs past the end
+   unclamped. Either way rows 16-63 land on [0, 0x3000), over the
+   watched texel at source byte 0x1234 of a 64x64 ARGB8888 level at card
+   offset 0, which is tiled: PRIM_TEX_0_OFFSET_C bits [31:30] (TEX_0_TILE)
+   hold 2. Draw 1 caches the level, draw 2 renders the new color through
+   the wrapping target, draw 3 samples the watched texel. With a real
+   backend the draws are submitted; with the fabricated one they are
+   captured only, and the rendered bytes are written straight into
+   memory, with no store marks, in their place. Under R128_GPU=verify
+   the interpreter's check of the GPU segment reports every byte the
+   wrapping draw stores, and that report ends every cached level by
+   itself, so there the real rows pass with or without the dirty marking
+   under test; they decide it in the plain GPU lane (R128_GPU=1), and
+   the fabricated rows in the CPU lanes. */
+#define CW_SOLID 0x00500000u /* a level of the new color, for draw 2 */
+#define CW_TILE  (2u << 30)  /* TEX_0_TILE = 2: the level is tiled */
+
+static void
+cw_leg(rage128_t *dev, int real, int mb, uint32_t tgt)
+{
+    const char *ln = real ? "real" : "fab";
+    uint32_t    off1, off3;
+    char        nm[200];
+
+    cs_len = CS_LEN;
+    cs_pb  = 256u;
+    cs_w   = 64u;
+    if (real)
+        flush_sync(dev);
+    for (uint32_t i = 0; i < CS_LEN; i += 4) {
+        *(uint32_t *) &dev->svga.vram[HZ_A + i] = HZ_MARK;
+        rage128_lfb_writel(dev->lfb_base + i, CS_OLD, dev);
+        rage128_lfb_writel(dev->lfb_base + CW_SOLID + i, CS_NEW, dev);
+    }
+    cs_regs(dev, 0u | CW_TILE, 0x10u);
+    if (real) {
+        drain_sync(dev);
+        flush_sync(dev);
+    }
+    cs_locate(dev, 0, CS_A);
+    memset(&cs_hk, 0, sizeof(cs_hk));
+    snprintf(nm, sizeof(nm), "tex cache wrap %d MB (%s): control: memory size", mb, ln);
+    check32(nm, dev->vram_mask + 1u, (uint32_t) mb << 20);
+    off1 = cs_draw(dev, 0.0f, 4.0f, real);
+    snprintf(nm, sizeof(nm), "tex cache wrap %d MB (%s): control: draw 1 stages the level", mb, ln);
+    check_true(nm, off1 != R128_TEX_STAGE_NONE);
+
+    wr_nomark(dev, RAGE128_PRIM_TEX_OFFSET_C(0), CW_SOLID | CW_TILE);
+    wr_nomark(dev, RAGE128_DST_PITCH_OFFSET_C, 0x01000000u | (tgt >> 5));
+    cs_draw(dev, 0.0f, 64.0f, real);
+    if (!real)
+        for (uint32_t i = 0; i < 0x3000u; i += 4)
+            *(uint32_t *) &dev->svga.vram[i] = CS_NEW;
+    wr_nomark(dev, RAGE128_DST_PITCH_OFFSET_C, 0x01000000u | (HZ_A >> 5));
+    wr_nomark(dev, RAGE128_PRIM_TEX_OFFSET_C(0), 0u | CW_TILE);
+
+    /* no flush between draws 2 and 3: they are one batch */
+    off3 = cs_draw(dev, 8.0f, 14.0f, real);
+    if (real)
+        flush_sync_nomark(dev);
+    snprintf(nm, sizeof(nm), "tex cache wrap %d MB (%s): control: the wrapped rows reach the texel",
+             mb, ln);
+    check32(nm, *(uint32_t *) &dev->svga.vram[CS_A], CS_NEW);
+    snprintf(nm, sizeof(nm), "tex cache wrap %d MB (%s): the level draw 3 samples equals memory",
+             mb, ln);
+    check32(nm, cs_diff(dev, 0, off3), 0);
+    if (real) {
+        snprintf(nm, sizeof(nm), "tex cache wrap %d MB (real): draw 3 shows the rendered texel", mb);
+        check32(nm, *(uint32_t *) &dev->svga.vram[HZ_A + (9 * 64 + 2) * 4], CS_NEW);
+        flush_sync(dev);
+        wr(dev, RAGE128_TEX_CNTL_C, 0x00000000);
+        wr(dev, RAGE128_PRIM_TEX_OFFSET_C(0), 0);
+        wr(dev, RAGE128_PRIM_TEX_COMBINE_CNTL_C, 0x00000000);
+        flush_sync(dev);
+    } else
+        rage128_gpu_cpu_barrier(dev, 0, CS_LEN, 1); /* end the cached level */
+}
+
+static void
+cw_card(int mb, uint32_t tgt)
+{
+    rage128_t *dev;
+
+    harness_cfg_memory_mb = mb;
+    dev                   = rage128_init(&ati_rage128_pro_device);
+    harness_ram_alloc();
+    cs_regs(dev, 0u | CW_TILE, 0x10u); /* a GUI register write starts a deferred backend */
+    if (dev->gpu)
+        cw_leg(dev, 1, mb, tgt);
+    else if (!harness_gpu_available())
+        printf("SKIP tex cache wrap: built without Vulkan headers\n");
+    else {
+        void *fab, *old_raster = dev->raster;
+
+        flush_sync(dev);
+        cs_regs(dev, 0u | CW_TILE, 0x10u);
+        dev->raster = NULL;
+        rage128_raster_state_capture(dev, &cs_rs); /* pre-size the arena */
+        fab = harness_gpu_fab_alloc();
+        fab_in(dev, fab);
+        cw_leg(dev, 0, mb, tgt);
+        fab_out(dev);
+        harness_gpu_fab_free(fab);
+        dev->raster = old_raster;
+        wr(dev, RAGE128_TEX_CNTL_C, 0);
+        wr(dev, RAGE128_PRIM_TEX_OFFSET_C(0), 0);
+        flush_sync(dev);
+    }
+    close_dev(dev);
+}
+
+static void
+run_tex_cache_wrap(void)
+{
+    int mb_saved = harness_cfg_memory_mb;
+
+    cw_card(32, 0x01fff000u);
+    cw_card(16, 0x00fff000u);
+    harness_cfg_memory_mb = mb_saved;
+}
+
+#undef CW_SOLID
+#undef CW_TILE
+
 /* ------------------------------------------------------------------ */
 /* Unit lfb-marks: the store marks of a word or dword aperture store.  */
 /* After its bytes, every store into local memory sets changedvram of  */
@@ -35631,9 +35957,10 @@ static const char *const shard_units[] = {
     "maxx", "ddc-edid", "i2c-hw", "bm-vip", "vga-decode", "lanegap", "lanegap-16mb",
     "gpu2d-verify",
     "x64legs", "synctel", "yuv-border", "texture-alpha", "dither-init",
-    "sec-persp", "sec-only", "dst-1555-4444", "zoff-tfog",
+    "sec-persp", "sec-only", "dst-1555-4444", "plane-mask-alias", "zoff-tfog",
     "stipple-fast", "lanegap-expectedfail", "gpu-carry", "gpu-r2d", "tex-keep",
-    "tex-batch", "tex-cache-store", "gpu-stage-modes", "lfb-marks"
+    "tex-batch", "tex-cache-store", "gpu-stage-modes", "lfb-marks",
+    "tex-keep-wrap", "tex-cache-wrap"
 };
 static char *selected_units;
 
@@ -36364,16 +36691,22 @@ main(int argc, char **argv)
         run_sec_only(argc > 1 && !strcmp(argv[1], "-v"));
     if (unit_selected("dst-1555-4444"))
         run_dst_1555_4444(argc > 1 && !strcmp(argv[1], "-v"));
+    if (unit_selected("plane-mask-alias"))
+        run_plane_mask_alias(argc > 1 && !strcmp(argv[1], "-v"));
     if (unit_selected("zoff-tfog"))
         run_zoff_tfog(argc > 1 && !strcmp(argv[1], "-v"));
     if (unit_selected("stipple-fast"))
         run_stipple_fast(argc > 1 && !strcmp(argv[1], "-v"));
     if (unit_selected("tex-keep"))
         run_tex_keep();
+    if (unit_selected("tex-keep-wrap"))
+        run_tex_keep_wrap();
     if (unit_selected("tex-batch"))
         run_tex_batch();
     if (unit_selected("tex-cache-store"))
         run_tex_cache_store();
+    if (unit_selected("tex-cache-wrap"))
+        run_tex_cache_wrap();
     if (unit_selected("lfb-marks"))
         run_lfb_marks();
     if (getenv("R128_LANEGAP"))
