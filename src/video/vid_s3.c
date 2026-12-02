@@ -262,7 +262,8 @@ typedef struct s3_t {
     svga_t svga;
 
     uint8_t bank;
-    uint8_t ma_ext;
+    uint8_t ma_ext;   /* Display start bits 19-16 from CR31 bits 5-4 and CR51 bits 1-0. */
+    uint8_t ma_ext69; /* CR69, the extended system control register 3. */
     int     width, bpp;
 
     int chip;
@@ -3113,6 +3114,15 @@ s3_io_set(s3_t *s3)
     s3_io_set_alt(s3);
 }
 
+/* Display start address bits 16 and up. CR69 is a register of its own:
+   when it is not 0, it replaces the older bits in CR31 and CR51, and
+   writing CR31 or CR51 does not change it. */
+static uint32_t
+s3_ma_ext(const s3_t *s3)
+{
+    return s3->ma_ext69 ? s3->ma_ext69 : s3->ma_ext;
+}
+
 static void
 s3_out(uint16_t addr, uint8_t val, void *priv)
 {
@@ -3323,7 +3333,7 @@ s3_out(uint16_t addr, uint8_t val, void *priv)
 
                 case 0x69:
                     if (s3->chip >= S3_VISION964)
-                        s3->ma_ext = val & 0x1f;
+                        s3->ma_ext69 = val & 0x1f;
                     break;
 
                 case 0x35:
@@ -3542,7 +3552,7 @@ s3_out(uint16_t addr, uint8_t val, void *priv)
                         svga->fullchange = 3;
                         svga->memaddr_latch   = ((svga->crtc[0xc] << 8) | svga->crtc[0xd]) + ((svga->crtc[8] & 0x60) >> 5);
                         if ((((svga->crtc[0x67] & 0xc) != 0xc) && (s3->chip >= S3_TRIO64V)) || (s3->chip < S3_TRIO64V))
-                            svga->memaddr_latch |= (s3->ma_ext << 16);
+                            svga->memaddr_latch |= (s3_ma_ext(s3) << 16);
                     } else {
                         svga->fullchange = svga->monitor->mon_changeframecount;
                         svga_recalctimings(svga);
@@ -3744,7 +3754,7 @@ s3_in(uint16_t addr, void *priv)
                     }
                     return temp;
                 case 0x69:
-                    return s3->ma_ext;
+                    return s3->ma_ext69;
                 case 0x6a:
                     return s3->bank;
                 /* Phoenix S3 video BIOS'es seem to expect CRTC registers 6B and 6C
@@ -3982,7 +3992,7 @@ s3_recalctimings(svga_t *svga)
         }
     }
 
-    svga->memaddr_latch |= (s3->ma_ext << 16);
+    svga->memaddr_latch |= (s3_ma_ext(s3) << 16);
 
     svga->lowres = (!!(svga->attrregs[0x10] & 0x40) && !(svga->crtc[0x3a] & 0x10));
 
@@ -5136,7 +5146,7 @@ s3_trio64v_recalctimings(svga_t *svga)
 
     if ((svga->crtc[0x67] & 0xc) != 0xc) /*VGA mode*/
     {
-        svga->memaddr_latch |= (s3->ma_ext << 16);
+        svga->memaddr_latch |= (s3_ma_ext(s3) << 16);
         if (svga->crtc[0x51] & 0x30)
             svga->rowoffset |= (svga->crtc[0x51] & 0x30) << 4;
         else if (svga->crtc[0x43] & 0x04)
