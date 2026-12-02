@@ -2675,20 +2675,37 @@ rage128_reset(void *priv)
        in MEM_ADDR_MAPPING [3:0], and MEM_BUS_WIDTH [8], 0 for 64 bits
        and 1 for 128 (RRG: MEM_ADDR_CONFIG, pp. 3-75-3-76 / PDF 93-94).
        The guide's default is 0; the device uses a board-specific reset
-       value instead, because the video BIOS POST is observed to change
-       only MEM_BUS_WIDTH, and the Windows 2000 miniport looks the POSTed
-       value up in its geometry tables (RE: ati2mtaa.sys @408d0, with a
-       second table at 40a00). With no matching row it sizes memory as 0
-       and Windows 2000 falls back to VGA.
+       value instead, because the AGP board's video BIOS POST is
+       observed to change only MEM_BUS_WIDTH, and the Windows 2000
+       miniport looks the POSTed value up in its geometry tables (RE:
+       ati2mtaa.sys @408d0, with a second table at 40a00). With no
+       matching row it sizes memory as 0 and Windows 2000 falls back to
+       VGA.
        AGP board, 128-bit, 32 MB: 0x0003012c, the top row of the 128-bit
        table. AGP board with 16 MB: the guide's default, 0.
-       PCI board (XPERT 128), 64-bit: 0x0002002c, the 64-bit row that
-       holds for both 16 MB and 32 MB; its video BIOS clears bit 8, which
-       is already 0. */
+       PCI board (XPERT 128), 128-bit: the value its video BIOS memory
+       sizer leaves. The sizer sets MEM_BUS_WIDTH, then tries a fixed
+       list of geometries, the first four of them for 32 MB, each with
+       MEM_BUS_WIDTH set, and keeps the first one whose pattern test
+       passes (RE: Rage128gl_xpert128pci_zerostate.VBI @c000:7df2, list
+       at 7f1c). Which row passes depends on the memory fitted; against
+       the modeled linear memory it is the first row, 0x0003012c, for
+       32 MB and the first 16 MB row, 0x00020102, for 16 MB, both rows of
+       the miniport's 128-bit table. This ROM image, a copy taken after
+       power-on, is observed not to run the sizer (MEM_ADDR_CONFIG keeps
+       its reset value through POST), so the modeled reset value stands
+       in for what the sizer would leave. The open-source X driver also
+       treats this chip as 128-bit SDR SGRAM (xf86-video-r128 r128_driver.c
+       R128PreInitConfig). The Windows 98 driver turns
+       MEM_BUS_WIDTH and the memory type in MEM_CNTL into the memory
+       cycles one display fetch costs, which its bandwidth and display
+       FIFO calculations use (RE: ati2i9aa.dll @1068:510e). With the bit
+       clear it is observed to set 1920x1200 at 32 bpp with a 1600-wide
+       CRTC, while 16 bpp gets the full width. */
     if (dev->is_agp)
         dev->mem_addr_config = (dev->vram_size == 0x02000000) ? 0x0003012c : 0x00000000;
     else
-        dev->mem_addr_config = 0x0002002c;
+        dev->mem_addr_config = (dev->vram_size == 0x02000000) ? 0x0003012c : 0x00020102;
     dev->mem_intf_cntl      = 0x00000000;
     dev->mem_str_cntl       = 0x00000000;
     dev->mem_init_lat_timer = RAGE128_MEM_INIT_LAT_DEFAULT;

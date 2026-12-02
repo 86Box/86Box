@@ -32360,8 +32360,8 @@ run_pci_variant(void)
 
     dev = rage128_init(&ati_xpert128_pci_device);
     vectors_pci_config(dev, 0);
-    check32("pci-variant: MEM_ADDR_CONFIG 64-bit strap",
-            rd(dev, RAGE128_MEM_ADDR_CONFIG), 0x0002002c);
+    check32("pci-variant: MEM_ADDR_CONFIG 128-bit 32MB sizer row",
+            rd(dev, RAGE128_MEM_ADDR_CONFIG), 0x0003012c);
     check32("pci-variant: CONFIG_CNTL rev (RE=3)",
             rd(dev, RAGE128_CONFIG_CNTL) & 0x000f0000, 0x00030000);
     /* GCS Table 4-8 mode 1 (refclk, BUS_CLK_SEL 1, BUSTYPE 00) + ADDIN_CARD. */
@@ -32393,6 +32393,15 @@ run_pci_variant(void)
     vectors_gpu_tiled_fill(dev);
     vectors_stage_arena(dev);
     close_dev(dev);
+
+    /* With 16 MB fitted, the modeled PCI video BIOS memory sizer
+       settles on its first 16 MB row, still 128-bit. */
+    harness_cfg_memory_mb = 16;
+    dev                   = rage128_init(&ati_xpert128_pci_device);
+    check32("pci-variant: MEM_ADDR_CONFIG 128-bit 16MB sizer row",
+            rd(dev, RAGE128_MEM_ADDR_CONFIG), 0x00020102);
+    close_dev(dev);
+    harness_cfg_memory_mb = 32;
 }
 
 /* Inline CPU draws and the emulation speed window. The controlled host
