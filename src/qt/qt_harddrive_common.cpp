@@ -18,6 +18,7 @@
 #include <cstdint>
 
 #include "qt_settings_completer.hpp"
+#include "qt_models_common.hpp"
 #include "qt_harddrive_common.hpp"
 
 extern "C" {
@@ -54,71 +55,46 @@ void
 Harddrives::populateBuses(QAbstractItemModel *model)
 {
     model->removeRows(0, model->rowCount());
-    model->insertRows(0, 7);
 
-    model->setData(model->index(0, 0), "ST-506/ST-412 (MFM/RLL)");
-    model->setData(model->index(1, 0), "SASI");
-    model->setData(model->index(2, 0), "XTA");
-    model->setData(model->index(3, 0), "ESDI");
-    model->setData(model->index(4, 0), "IDE");
-    model->setData(model->index(5, 0), "ATAPI");
-    model->setData(model->index(6, 0), "SCSI");
-    model->setData(model->index(7, 0), "LPT");
-
-    model->setData(model->index(0, 0), HDD_BUS_MFM, Qt::UserRole);
-    model->setData(model->index(1, 0), HDD_BUS_SASI, Qt::UserRole);
-    model->setData(model->index(2, 0), HDD_BUS_XTA, Qt::UserRole);
-    model->setData(model->index(3, 0), HDD_BUS_ESDI, Qt::UserRole);
-    model->setData(model->index(4, 0), HDD_BUS_IDE, Qt::UserRole);
-    model->setData(model->index(5, 0), HDD_BUS_ATAPI, Qt::UserRole);
-    model->setData(model->index(6, 0), HDD_BUS_SCSI, Qt::UserRole);
-    model->setData(model->index(7, 0), HDD_BUS_LPT, Qt::UserRole);
+    Models::Batch rows(model);
+    rows.add("ST-506/ST-412 (MFM/RLL)", HDD_BUS_MFM);
+    rows.add("SASI", HDD_BUS_SASI);
+    rows.add("XTA", HDD_BUS_XTA);
+    rows.add("ESDI", HDD_BUS_ESDI);
+    rows.add("IDE", HDD_BUS_IDE);
+    rows.add("ATAPI", HDD_BUS_ATAPI);
+    rows.add("SCSI", HDD_BUS_SCSI);
+    rows.add("LPT", HDD_BUS_LPT);
 }
 
 void
 Harddrives::populateCDROMBuses(QAbstractItemModel *model)
 {
     model->removeRows(0, model->rowCount());
-    model->insertRows(0, 10);
 
-    model->setData(model->index(0, 0), QObject::tr("Disabled"));
-    model->setData(model->index(1, 0), "ATAPI");
-    model->setData(model->index(2, 0), "LPT");
-    model->setData(model->index(3, 0), "SCSI");
-    model->setData(model->index(4, 0), "Hitachi");
-    model->setData(model->index(5, 0), "Mitsumi");
-    model->setData(model->index(6, 0), "Panasonic/MKE");
-    model->setData(model->index(7, 0), "Philips CM-100/CM-153");
-    model->setData(model->index(8, 0), "Philips/LMS");
-    model->setData(model->index(9, 0), "Sony");
-
-    model->setData(model->index(0, 0), HDD_BUS_DISABLED, Qt::UserRole);
-    model->setData(model->index(1, 0), HDD_BUS_ATAPI, Qt::UserRole);
-    model->setData(model->index(2, 0), CDROM_BUS_LPT, Qt::UserRole);
-    model->setData(model->index(3, 0), HDD_BUS_SCSI, Qt::UserRole);
-    model->setData(model->index(4, 0), CDROM_BUS_HITACHI, Qt::UserRole);
-    model->setData(model->index(5, 0), CDROM_BUS_MITSUMI, Qt::UserRole);
-    model->setData(model->index(6, 0), CDROM_BUS_MKE, Qt::UserRole);
-    model->setData(model->index(7, 0), CDROM_BUS_CM100, Qt::UserRole);
-    model->setData(model->index(8, 0), CDROM_BUS_PHILIPS, Qt::UserRole);
-    model->setData(model->index(9, 0), CDROM_BUS_SONY, Qt::UserRole);
+    Models::Batch rows(model);
+    rows.add(QObject::tr("Disabled"), CDROM_BUS_DISABLED);
+    rows.add("ATAPI", CDROM_BUS_ATAPI);
+    rows.add("LPT", CDROM_BUS_LPT);
+    rows.add("SCSI", CDROM_BUS_SCSI);
+    rows.add("Hitachi", CDROM_BUS_HITACHI);
+    rows.add("Mitsumi", CDROM_BUS_MITSUMI);
+    rows.add("Panasonic/MKE", CDROM_BUS_MKE);
+    rows.add("Philips CM-100/CM-153", CDROM_BUS_CM100);
+    rows.add("Philips/LMS", CDROM_BUS_PHILIPS);
+    rows.add("Sony", CDROM_BUS_SONY);
 }
 
 void
 Harddrives::populateRemovableBuses(QAbstractItemModel *model)
 {
     model->removeRows(0, model->rowCount());
-    model->insertRows(0, 4);
 
-    model->setData(model->index(0, 0), QObject::tr("Disabled"));
-    model->setData(model->index(1, 0), "ATAPI");
-    model->setData(model->index(2, 0), "SCSI");
-    model->setData(model->index(3, 0), "LPT");
-
-    model->setData(model->index(0, 0), HDD_BUS_DISABLED, Qt::UserRole);
-    model->setData(model->index(1, 0), HDD_BUS_ATAPI, Qt::UserRole);
-    model->setData(model->index(2, 0), HDD_BUS_SCSI, Qt::UserRole);
-    model->setData(model->index(3, 0), HDD_BUS_LPT, Qt::UserRole);
+    Models::Batch rows(model);
+    rows.add(QObject::tr("Disabled"), HDD_BUS_DISABLED);
+    rows.add("ATAPI", HDD_BUS_ATAPI);
+    rows.add("SCSI", HDD_BUS_SCSI);
+    rows.add("LPT", HDD_BUS_LPT);
 }
 
 const char *
