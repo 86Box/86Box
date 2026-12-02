@@ -108,8 +108,8 @@ vpx3225d_build_field(vpx3225d_t *vpx, bool odd,
         for (unsigned y = 0; y < output_rows && count < limit; ++y) {
             const unsigned src_y = first + y * input_rows / output_rows;
             if (src_y >= field_rows) {
-                /* Black in the output byte order: FP 150h bit 2 sends luma first. */
-                const unsigned luma = (vpx->fp[0x150] & 4u) ? 0u : 1u;
+                /* Black in the output byte order: FP 150h bit 2 sends luma first (3225D). */
+                const unsigned luma = (vpx->model == VPX_MODEL_3220A) ? 1u : ((vpx->fp[0x150] & 4u) ? 0u : 1u);
                 for (unsigned x = 0; x + 1u < bytes; x += 2u) {
                     dst[x + (luma ^ 1u)] = 0x80u;
                     dst[x + luma]        = 0x10u;

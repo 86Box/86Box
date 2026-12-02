@@ -165,6 +165,11 @@
 #define CL_GD543X_SYSTEM_BUS_VESA          6
 #define CL_GD543X_SYSTEM_BUS_ISA           7
 
+#define CL_CAPTURE_NONE   0
+#define CL_CAPTURE_VPX3225D 1
+#define CL_CAPTURE_PX4072   2
+#define CL_PX0002_I2C_ADDR  0x47u
+
 typedef struct gd54xx_t {
     mem_mapping_t mmio_mapping;
     mem_mapping_t linear_mapping;
@@ -319,6 +324,11 @@ typedef struct gd54xx_t {
     uint8_t                 cr25_rev;
     vpx3225d_t              vpx;
     int                     vpx_present;
+    int                     capture_mode;
+    uint8_t                 px0002_regs[8];
+    uint8_t                 px0002_subaddr;
+    uint8_t                 px0002_byte_index;
+    bool                    px0002_addressed;
     video_input_consumer_t *vin_consumer;
     bool                    vin_active;
     bool                    vin_odd;
@@ -423,7 +433,7 @@ gd54xx_normal_blit(uint32_t count, gd54xx_t *gd54xx, svga_t *svga);
 /*Both YUV formats are untested*/
 #define DECODE_YUV211()                  \
     do {                                 \
-        uint8_t y1, y2, y3, y4;          \
+        int     y1, y2, y3, y4;          \
         int8_t  U, V;                    \
         int     dR, dG, dB;              \
                                          \
@@ -435,7 +445,7 @@ gd54xx_normal_blit(uint32_t count, gd54xx_t *gd54xx, svga_t *svga);
         y4 = (298 * (src[5] - 16)) >> 8; \
         src += 6;                        \
                                          \
-        dR = (309 * V) >> 8;             \
+        dR = (409 * V) >> 8;             \
         dG = (100 * U + 208 * V) >> 8;   \
         dB = (516 * U) >> 8;             \
                                          \
@@ -475,7 +485,7 @@ gd54xx_normal_blit(uint32_t count, gd54xx_t *gd54xx, svga_t *svga);
         int c;                               \
                                              \
         for (c = 0; c < 2; c++) {            \
-            uint8_t y1, y2;                  \
+            int     y1, y2;                  \
             int8_t  U, V;                    \
             int     dR, dG, dB;              \
                                              \
@@ -485,7 +495,7 @@ gd54xx_normal_blit(uint32_t count, gd54xx_t *gd54xx, svga_t *svga);
             y2 = (298 * (src[3] - 16)) >> 8; \
             src += 4;                        \
                                              \
-            dR = (309 * V) >> 8;             \
+            dR = (409 * V) >> 8;             \
             dG = (100 * U + 208 * V) >> 8;   \
             dB = (516 * U) >> 8;             \
                                              \
@@ -517,9 +527,9 @@ gd54xx_normal_blit(uint32_t count, gd54xx_t *gd54xx, svga_t *svga);
             dat = *(uint16_t *) src;                                         \
             src += 2;                                                        \
                                                                              \
-            r[x_write + c] = ((dat & 0x001f) << 3) | ((dat & 0x001f) >> 2);  \
+            r[x_write + c] = ((dat & 0x7c00) >> 7) | ((dat & 0x7c00) >> 12); \
             g[x_write + c] = ((dat & 0x03e0) >> 2) | ((dat & 0x03e0) >> 7);  \
-            b[x_write + c] = ((dat & 0x7c00) >> 7) | ((dat & 0x7c00) >> 12); \
+            b[x_write + c] = ((dat & 0x001f) << 3) | ((dat & 0x001f) >> 2);  \
         }                                                                    \
         x_write = (x_write + 4) & 7;                                         \
     } while (0)
@@ -534,28 +544,28 @@ gd54xx_normal_blit(uint32_t count, gd54xx_t *gd54xx, svga_t *svga);
             dat = *(uint16_t *) src;                                         \
             src += 2;                                                        \
                                                                              \
-            r[x_write + c] = ((dat & 0x001f) << 3) | ((dat & 0x001f) >> 2);  \
+            r[x_write + c] = ((dat & 0xf800) >> 8) | ((dat & 0xf800) >> 13); \
             g[x_write + c] = ((dat & 0x07e0) >> 3) | ((dat & 0x07e0) >> 9);  \
-            b[x_write + c] = ((dat & 0xf800) >> 8) | ((dat & 0xf800) >> 13); \
+            b[x_write + c] = ((dat & 0x001f) << 3) | ((dat & 0x001f) >> 2);  \
         }                                                                    \
         x_write = (x_write + 4) & 7;                                         \
     } while (0)
 
-#define DECODE_CLUT()                                  \
-    do {                                               \
-        int c;                                         \
-                                                       \
-        for (c = 0; c < 4; c++) {                      \
-            uint8_t dat;                               \
-                                                       \
-            dat = *(uint8_t *) src;                    \
-            src++;                                     \
-                                                       \
-            r[x_write + c] = svga->pallook[dat] >> 0;  \
-            g[x_write + c] = svga->pallook[dat] >> 8;  \
-            b[x_write + c] = svga->pallook[dat] >> 16; \
-        }                                              \
-        x_write = (x_write + 4) & 7;                   \
+#define DECODE_CLUT()                                             \
+    do {                                                          \
+        int c;                                                    \
+                                                                  \
+        for (c = 0; c < 4; c++) {                                 \
+            uint8_t dat;                                          \
+                                                                  \
+            dat = *(uint8_t *) src;                               \
+            src++;                                                \
+                                                                  \
+            r[x_write + c] = (svga->pallook[dat] >> 16) & 0xff;   \
+            g[x_write + c] = (svga->pallook[dat] >> 8) & 0xff;    \
+            b[x_write + c] = (svga->pallook[dat] >> 0) & 0xff;    \
+        }                                                         \
+        x_write = (x_write + 4) & 7;                              \
     } while (0)
 
 #define OVERLAY_SAMPLE()                \
@@ -656,7 +666,7 @@ gd54xx_overlay_draw(svga_t *svga, int displine)
     uint8_t        *src         = &svga->vram[(svga->overlay_latch.addr << shift) & svga->vram_mask];
     int             bpp         = svga->bpp;
     int             bytesperpix = (bpp + 7) / 8;
-    uint8_t        *src2        = &svga->vram[(svga->memaddr - (svga->hdisp * bytesperpix)) & svga->vram_display_mask];
+    uint8_t        *src2        = &svga->vram[svga->memaddr_backup & svga->vram_display_mask];
     int             occl;
     int             ckval;
 
@@ -679,10 +689,11 @@ gd54xx_overlay_draw(svga_t *svga, int displine)
             } else
                 occl = 0;
             if (!occl)
-                *p++ = r[x_read] | (g[x_read] << 8) | (b[x_read] << 16);
+                *p = makecol32(r[x_read], g[x_read], b[x_read]);
+            p++;
             src2 += bytesperpix;
         } else
-            *p++ = r[x_read] | (g[x_read] << 8) | (b[x_read] << 16);
+            *p++ = makecol32(r[x_read], g[x_read], b[x_read]);
 
         h_acc += gd54xx->overlay.hzoom;
         if (h_acc >= 256) {
@@ -708,6 +719,8 @@ gd54xx_update_overlay(gd54xx_t *gd54xx)
     int     bpp  = svga->bpp;
 
     svga->overlay.cur_ysize     = gd54xx->overlay.wve - gd54xx->overlay.wvs + 1;
+    gd54xx->overlay.hzoom       = svga->crtc[0x31] == 0 ? 256 : svga->crtc[0x31];
+    gd54xx->overlay.vzoom       = svga->crtc[0x32] == 0 ? 256 : svga->crtc[0x32];
     gd54xx->overlay.region1size = 32 * gd54xx->overlay.r1sz / bpp +
                                   (gd54xx->overlay.r1adjust * 8 / bpp);
     gd54xx->overlay.region2size = 32 * gd54xx->overlay.r2sz / bpp +
@@ -752,6 +765,69 @@ gd54xx_update_overlay(gd54xx_t *gd54xx)
     }
 }
 
+static void
+cl_px0002_reset(gd54xx_t *gd54xx)
+{
+    memset(gd54xx->px0002_regs, 0, sizeof(gd54xx->px0002_regs));
+    /* Bits 7:6 = 00b selects PCI TVTap (board type 0x0E); reg 4 bit 1 = 1 releases 4072 reset. */
+    gd54xx->px0002_regs[3]    = 0x00u;
+    gd54xx->px0002_regs[4]    = 0x02u;
+    gd54xx->px0002_subaddr    = 0;
+    gd54xx->px0002_byte_index = 0;
+    gd54xx->px0002_addressed  = false;
+}
+
+static uint8_t
+cl_px0002_i2c_start(UNUSED(void *bus), UNUSED(uint8_t addr), uint8_t read, void *priv)
+{
+    gd54xx_t *gd54xx          = (gd54xx_t *) priv;
+    gd54xx->px0002_byte_index = 0;
+    if (!read)
+        gd54xx->px0002_addressed = false;
+    return 1;
+}
+
+static uint8_t
+cl_px0002_i2c_read(UNUSED(void *bus), UNUSED(uint8_t addr), void *priv)
+{
+    gd54xx_t *gd54xx = (gd54xx_t *) priv;
+    if (!gd54xx->px0002_addressed || gd54xx->px0002_byte_index != 0)
+        return 0xffu;
+    gd54xx->px0002_byte_index++;
+    return (gd54xx->px0002_subaddr < 8u) ? gd54xx->px0002_regs[gd54xx->px0002_subaddr] : 0xffu;
+}
+
+static uint8_t
+cl_px0002_i2c_write(UNUSED(void *bus), UNUSED(uint8_t addr), uint8_t byte, void *priv)
+{
+    gd54xx_t *gd54xx = (gd54xx_t *) priv;
+    if (!gd54xx->px0002_addressed) {
+        gd54xx->px0002_subaddr   = byte;
+        gd54xx->px0002_addressed = true;
+        return 1;
+    }
+    if (gd54xx->px0002_byte_index != 0)
+        return 0;
+    gd54xx->px0002_byte_index++;
+    if (gd54xx->px0002_subaddr < 8u) {
+        if (gd54xx->px0002_subaddr == 3u)
+            gd54xx->px0002_regs[3] = byte & 0x3fu;
+        else {
+            if (gd54xx->px0002_subaddr == 4u && (gd54xx->px0002_regs[4] & 0x02u) && !(byte & 0x02u))
+                vpx3225d_reset_model(&gd54xx->vpx, VPX_MODEL_3220A);
+            gd54xx->px0002_regs[gd54xx->px0002_subaddr] = byte;
+        }
+    }
+    return 1;
+}
+
+static void
+cl_px0002_i2c_stop(UNUSED(void *bus), UNUSED(uint8_t addr), void *priv)
+{
+    gd54xx_t *gd54xx         = (gd54xx_t *) priv;
+    gd54xx->px0002_addressed = false;
+}
+
 static double
 gd54xx_vport_half_period(const gd54xx_t *gd54xx)
 {
@@ -794,7 +870,9 @@ gd54xx_vport_capture_field(gd54xx_t *gd54xx)
     }
 
     vpx3225d_field(&gd54xx->vpx, signal, gd54xx->vin_pal, odd);
-    gd54xx->vport_field_id = odd ^ ((svga->crtc[0x58] & 0x40u) != 0u);
+    /* CL-PX4072 (VPX 3220A) drives FIELD low on odd fields; 5446VPM.DLL sets CR58[6] to invert it back. */
+    const bool raw_field   = (gd54xx->capture_mode == CL_CAPTURE_PX4072) ? !odd : odd;
+    gd54xx->vport_field_id = raw_field ^ ((svga->crtc[0x58] & 0x40u) != 0u);
 
     if (!cap_en || !vpx_out || vpx3225d_scanning(&gd54xx->vpx) ||
         !gd54xx->vpx.signal || !frame.data || !gd54xx->vpx_field_pixels) {
@@ -5485,7 +5563,10 @@ gd54xx_reset(void *priv)
     svga->crtc[6]     = 255;
 
     if (gd54xx->vpx_present) {
-        vpx3225d_reset(&gd54xx->vpx);
+        vpx3225d_reset_model(&gd54xx->vpx,
+                             (gd54xx->capture_mode == CL_CAPTURE_PX4072) ? VPX_MODEL_3220A : VPX_MODEL_3225D);
+        if (gd54xx->capture_mode == CL_CAPTURE_PX4072)
+            cl_px0002_reset(gd54xx);
         gd54xx->vport_vref        = false;
         gd54xx->vport_field_id    = false;
         gd54xx->vport_irq_status  = false;
@@ -5499,6 +5580,8 @@ gd54xx_reset(void *priv)
     svga->dispontime  = 1000ULL << 32;
     svga->dispofftime = 1000ULL << 32;
     svga->bpp         = 8;
+    gd54xx->overlay.hzoom = 256;
+    gd54xx->overlay.vzoom = 256;
 
     io_removehandler(0x03a0, 0x0040, gd54xx_in, NULL, NULL, gd54xx_out, NULL, NULL, gd54xx);
     if (!(svga->miscout & 0x01))
@@ -5927,12 +6010,21 @@ gd54xx_init(const device_t *info)
     if (svga->crtc[0x27] == CIRRUS_ID_CLGD5446)
         gd54xx->cr25_rev = (uint8_t) device_get_config_int("revision");
 
+    const int cap = device_get_config_int("vpx_capture");
     if ((svga->crtc[0x27] == CIRRUS_ID_CLGD5446 || svga->crtc[0x27] == CIRRUS_ID_CLGD5480) &&
-        device_get_config_int("vpx_capture") != 0 && gd54xx->i2c) {
-        gd54xx->vpx_present = 1;
-        vpx3225d_reset(&gd54xx->vpx);
+        cap != CL_CAPTURE_NONE && gd54xx->i2c) {
+        gd54xx->vpx_present  = 1;
+        gd54xx->capture_mode = (cap == CL_CAPTURE_PX4072) ? CL_CAPTURE_PX4072 : CL_CAPTURE_VPX3225D;
+        vpx3225d_reset_model(&gd54xx->vpx,
+                             (gd54xx->capture_mode == CL_CAPTURE_PX4072) ? VPX_MODEL_3220A : VPX_MODEL_3225D);
         i2c_gpio_set(gd54xx->i2c, 1, 1);
         vpx3225d_i2c_attach(i2c_gpio_get_bus(gd54xx->i2c), VPX3225D_DEFAULT_ADDRESS, &gd54xx->vpx);
+        if (gd54xx->capture_mode == CL_CAPTURE_PX4072) {
+            cl_px0002_reset(gd54xx);
+            i2c_sethandler(i2c_gpio_get_bus(gd54xx->i2c), CL_PX0002_I2C_ADDR, 1,
+                           cl_px0002_i2c_start, cl_px0002_i2c_read,
+                           cl_px0002_i2c_write, cl_px0002_i2c_stop, gd54xx);
+        }
         gd54xx->vpx_field_pixels = malloc(VPX3225D_MAX_WIDTH * VIDEO_INPUT_PAL_HEIGHT);
         gd54xx->vin_consumer     = video_input_consumer_attach(gd54xx_vin_notify, gd54xx);
         timer_add(&gd54xx->vport_timer, gd54xx_vport_poll, gd54xx, 0);
@@ -5946,6 +6038,8 @@ gd54xx_init(const device_t *info)
         gd54xx->crtcreg_mask = 0x3f;
 
     gd54xx->overlay.colorkeycompare = 0xff;
+    gd54xx->overlay.hzoom           = 256;
+    gd54xx->overlay.vzoom           = 256;
 
     svga->local = gd54xx;
 
@@ -6059,8 +6153,14 @@ gd54xx_close(void *priv)
         video_input_consumer_detach(gd54xx->vin_consumer);
         gd54xx->vin_consumer = NULL;
     }
-    if (gd54xx->vpx_present && gd54xx->i2c)
+    if (gd54xx->vpx_present && gd54xx->i2c) {
+        if (gd54xx->capture_mode == CL_CAPTURE_PX4072) {
+            i2c_removehandler(i2c_gpio_get_bus(gd54xx->i2c), CL_PX0002_I2C_ADDR, 1,
+                              cl_px0002_i2c_start, cl_px0002_i2c_read,
+                              cl_px0002_i2c_write, cl_px0002_i2c_stop, gd54xx);
+        }
         vpx3225d_i2c_detach(i2c_gpio_get_bus(gd54xx->i2c), VPX3225D_DEFAULT_ADDRESS, &gd54xx->vpx);
+    }
     free(gd54xx->vpx_field_pixels);
 
     svga_close(&gd54xx->svga);
@@ -6621,13 +6721,18 @@ static const device_config_t gd5446_pci_config[] = {
     },
     {
         .name           = "vpx_capture",
-        .description    = "Enable VPX 3225D video capture",
-        .type           = CONFIG_BINARY,
+        .description    = "Video capture",
+        .type           = CONFIG_SELECTION,
         .default_string = NULL,
         .default_int    = 0,
         .file_filter    = NULL,
         .spinner        = { 0 },
-        .selection      = { { 0 } },
+        .selection      = {
+            { .description = "Disabled",                               .value = CL_CAPTURE_NONE     },
+            { .description = "VPX 3225D (PixelView ComboTV)",          .value = CL_CAPTURE_VPX3225D },
+            { .description = "CL-PX4072 + CL-PX0002 (Cirrus TVTap)",   .value = CL_CAPTURE_PX4072   },
+            { .description = ""                                                                    }
+        },
         .bios           = { { 0 } }
     },
     { .name = "", .description = "", .type = CONFIG_END }
@@ -6651,13 +6756,18 @@ static const device_config_t gd5480_config[] = {
     },
     {
         .name           = "vpx_capture",
-        .description    = "Enable VPX 3225D video capture",
-        .type           = CONFIG_BINARY,
+        .description    = "Video capture",
+        .type           = CONFIG_SELECTION,
         .default_string = NULL,
         .default_int    = 0,
         .file_filter    = NULL,
         .spinner        = { 0 },
-        .selection      = { { 0 } },
+        .selection      = {
+            { .description = "Disabled",                               .value = CL_CAPTURE_NONE     },
+            { .description = "VPX 3225D (PixelView ComboTV)",          .value = CL_CAPTURE_VPX3225D },
+            { .description = "CL-PX4072 + CL-PX0002 (Cirrus TVTap)",   .value = CL_CAPTURE_PX4072   },
+            { .description = ""                                                                    }
+        },
         .bios           = { { 0 } }
     },
     { .name = "", .description = "", .type = CONFIG_END }

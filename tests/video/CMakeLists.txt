@@ -238,6 +238,8 @@ if(BUILD_TESTING)
         ../../src/video/vid_svga_render.c
         ../../src/device/i2c.c
         ../../src/device/i2c_gpio.c
+        ../../src/mem/i2c_eeprom.c
+        ../../src/video/vid_ddc.c
     )
     set_target_properties(vid_capture_cards_tests PROPERTIES WIN32_EXECUTABLE OFF)
     target_include_directories(vid_capture_cards_tests PRIVATE

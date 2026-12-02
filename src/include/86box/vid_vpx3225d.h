@@ -15,6 +15,11 @@
 extern "C" {
 #endif
 
+typedef enum vpx_model_t {
+    VPX_MODEL_3225D = 0,
+    VPX_MODEL_3220A = 1
+} vpx_model_t;
+
 typedef struct vpx3225d_window_t {
     uint16_t first_line, lines_in, lines_out;
     uint16_t left, width, scaled_width;
@@ -28,6 +33,7 @@ typedef struct vpx3225d_window_t {
 } vpx3225d_window_t;
 
 typedef struct vpx3225d_t {
+    vpx_model_t       model;
     uint16_t          fp[0x180];
     uint8_t           direct[256];
     uint16_t          fp_read_addr, fp_write_addr;
@@ -48,6 +54,7 @@ typedef struct vpx3225d_field_line_t {
     bool           blanked;
 } vpx3225d_field_line_t;
 
+void     vpx3225d_reset_model(vpx3225d_t *vpx, vpx_model_t model);
 void     vpx3225d_reset(vpx3225d_t *vpx);
 void     vpx3225d_start(vpx3225d_t *vpx, bool read);
 bool     vpx3225d_write(vpx3225d_t *vpx, uint8_t byte);

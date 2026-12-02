@@ -138,8 +138,11 @@ void timer_disable(pc_timer_t *t) { if (t) t->flags &= ~TIMER_ENABLED; }
 
 void video_inform_monitor(int type, const video_timings_t *t, int monitor_index) { (void) type; (void) t; (void) monitor_index; }
 void video_clamp_vram(uint64_t fl, int *v) { (void) fl; (void) v; }
-void *ddc_init(void *bus) { (void) bus; return (void *) 0x1; }
-void ddc_close(void *ddc) { (void) ddc; }
+int  monitor_edid            = 0;
+char monitor_edid_path[1024] = { 0 };
+char *plat_get_string(int id) { (void) id; return ""; }
+size_t ddc_load_edid(char *path, uint8_t *buf, size_t size) { (void) path; (void) buf; (void) size; return 0; }
+int ui_msgbox_header(int flags, char *header, char *message) { (void) flags; (void) header; (void) message; return 0; }
 
 int svga_init(const device_t *d, svga_t *svga, void *priv, int memsize, void (*rc)(svga_t *), uint8_t (*in)(uint16_t, void *), void (*out)(uint16_t, uint8_t, void *), void (*hc)(svga_t *, int), void (*ov)(svga_t *, int))
 {
@@ -995,6 +998,508 @@ test_cirrus_gd5480(void)
     printf("test_cirrus_gd5480: PASSED\n");
 }
 
+static uint8_t
+sw_px0002_read(const i2c_pins_t *p, uint8_t reg)
+{
+    sw_i2c_start(p);
+    assert(sw_i2c_write_byte(p, 0x8eu));
+    assert(sw_i2c_write_byte(p, reg));
+    sw_i2c_start(p);
+    assert(sw_i2c_write_byte(p, 0x8fu));
+    const uint8_t v = sw_i2c_read_byte(p, false);
+    sw_i2c_stop(p);
+    return v;
+}
+
+static void
+sw_px0002_write(const i2c_pins_t *p, uint8_t reg, uint8_t val)
+{
+    sw_i2c_start(p);
+    assert(sw_i2c_write_byte(p, 0x8eu));
+    assert(sw_i2c_write_byte(p, reg));
+    assert(sw_i2c_write_byte(p, val));
+    sw_i2c_stop(p);
+}
+
+static bool
+pxi2c_write_byte(const i2c_pins_t *p, uint8_t b, bool is_read_addr)
+{
+    for (int i = 7; i >= 0; --i) {
+        const bool bit = ((b >> i) & 1u) != 0u;
+        p->set(p->ctx, false, bit);
+        p->set(p->ctx, true, bit);
+        p->set(p->ctx, false, bit);
+    }
+    p->set(p->ctx, false, true);
+    const bool ack = !p->get_sda(p->ctx); /* PXI2C samples ACK while SCL == 0 */
+    p->set(p->ctx, true, true);
+    p->set(p->ctx, false, true);
+    if (ack && !is_read_addr)
+        assert(p->get_sda(p->ctx));
+    return ack;
+}
+
+static uint8_t
+pxi2c_read_byte(const i2c_pins_t *p, bool ack)
+{
+    uint8_t v = 0;
+    for (int i = 7; i >= 0; --i) {
+        if (p->get_sda(p->ctx)) /* PXI2C samples SDA while SCL == 0 */
+            v |= (uint8_t) (1u << i);
+        p->set(p->ctx, true, true);
+        p->set(p->ctx, false, true);
+    }
+    if (ack) {
+        p->set(p->ctx, false, false);
+        p->set(p->ctx, true, false);
+        p->set(p->ctx, false, false);
+        p->set(p->ctx, false, true);
+    } else {
+        p->set(p->ctx, false, true);
+        assert(p->get_sda(p->ctx)); /* PXI2C verifies NACK (SDA == 1) while SCL == 0 */
+        p->set(p->ctx, true, true);
+        p->set(p->ctx, false, true);
+    }
+    return v;
+}
+
+static void
+sw_px4072_write_fp(const i2c_pins_t *p, uint16_t reg, uint16_t val)
+{
+    sw_i2c_start(p);
+    assert(sw_i2c_write_byte(p, 0x86u));
+    assert(sw_i2c_write_byte(p, 0x27u));
+    assert(sw_i2c_write_byte(p, (uint8_t) (reg >> 8)));
+    assert(sw_i2c_write_byte(p, (uint8_t) reg));
+    sw_i2c_stop(p);
+
+    sw_i2c_start(p);
+    assert(sw_i2c_write_byte(p, 0x86u));
+    assert(sw_i2c_write_byte(p, 0x28u));
+    assert(sw_i2c_write_byte(p, (uint8_t) (val >> 8)));
+    assert(sw_i2c_write_byte(p, (uint8_t) val));
+    sw_i2c_stop(p);
+}
+
+static uint16_t
+sw_px4072_read_fp(const i2c_pins_t *p, uint16_t reg)
+{
+    assert((sw_vpx_read_direct(p, 0x29u) & 4u) == 0u);
+    sw_i2c_start(p);
+    assert(sw_i2c_write_byte(p, 0x86u));
+    assert(sw_i2c_write_byte(p, 0x26u));
+    assert(sw_i2c_write_byte(p, (uint8_t) (reg >> 8)));
+    assert(sw_i2c_write_byte(p, (uint8_t) reg));
+    sw_i2c_stop(p);
+
+    assert((sw_vpx_read_direct(p, 0x29u) & 4u) == 0u);
+    sw_i2c_start(p);
+    assert(sw_i2c_write_byte(p, 0x86u));
+    assert(sw_i2c_write_byte(p, 0x28u));
+    sw_i2c_start(p);
+    assert(sw_i2c_write_byte(p, 0x87u));
+    const uint8_t hi = sw_i2c_read_byte(p, true);
+    const uint8_t lo = sw_i2c_read_byte(p, false);
+    sw_i2c_stop(p);
+    return (uint16_t) (((uint16_t) hi << 8) | lo);
+}
+
+static void
+test_cirrus_gd5446_px4072(void)
+{
+    g_cfg_memory   = 4;
+    g_cfg_revision = 0x23;
+    g_cfg_vpx      = CL_CAPTURE_PX4072;
+    gd54xx_t *g    = gd54xx_init(&gd5446_pci_device);
+    assert(g->vpx_present && g->capture_mode == CL_CAPTURE_PX4072);
+    cl_wr_sr(g, 0x06u, 0x12u);
+    assert(g->overlay.hzoom == 256 && g->overlay.vzoom == 256);
+    cl_wr_cr(g, 0x31u, 0x00u);
+    cl_wr_cr(g, 0x32u, 0x00u);
+    cl_wr_cr(g, 0x3eu, 0x91u);
+    assert(g->overlay.hzoom == 256 && g->overlay.vzoom == 256);
+    cl_wr_cr(g, 0x3eu, 0x00u);
+    video_input_sync_active();
+
+    i2c_pins_t pins = { cl_i2c_set, cl_i2c_get_scl, cl_i2c_get_sda, g };
+
+    /* CL-PX0002 at 0x8E: board type strap bits [7:6] = 00b (PCI TVTap 0x0E) */
+    assert((sw_px0002_read(&pins, 0x03u) & 0xc0u) == 0x00u);
+    sw_px0002_write(&pins, 0x03u, 0xffu);
+    assert(sw_px0002_read(&pins, 0x03u) == 0x3fu);
+    assert((sw_px0002_read(&pins, 0x04u) & 0x02u) == 0x02u);
+
+    /* PXI2C.DLL bit-bang timing: read SDA/ACK while SCL == 0 */
+    sw_i2c_start(&pins);
+    assert(pxi2c_write_byte(&pins, 0x8eu, false));
+    assert(pxi2c_write_byte(&pins, 0x03u, false));
+    sw_i2c_start(&pins);
+    assert(pxi2c_write_byte(&pins, 0x8fu, true));
+    assert((pxi2c_read_byte(&pins, false) & 0xc0u) == 0x00u);
+    sw_i2c_stop(&pins);
+
+    sw_i2c_start(&pins);
+    assert(pxi2c_write_byte(&pins, 0x8eu, false));
+    assert(pxi2c_write_byte(&pins, 0x04u, false));
+    sw_i2c_start(&pins);
+    assert(pxi2c_write_byte(&pins, 0x8fu, true));
+    assert((pxi2c_read_byte(&pins, false) & 0x02u) == 0x02u);
+    sw_i2c_stop(&pins);
+
+    /* Probe missing Bt82x at 0x88 -> NACK while SCL == 0 and clean STOP */
+    sw_i2c_start(&pins);
+    assert(!pxi2c_write_byte(&pins, 0x88u, false));
+    sw_i2c_stop(&pins);
+
+    /* PXI2C read of CL-PX4072 FP_STATUS (0x29) and FP VERSION (0x0050 -> 0x0400) */
+    sw_i2c_start(&pins);
+    assert(pxi2c_write_byte(&pins, 0x86u, false));
+    assert(pxi2c_write_byte(&pins, 0x29u, false));
+    sw_i2c_start(&pins);
+    assert(pxi2c_write_byte(&pins, 0x87u, true));
+    assert((pxi2c_read_byte(&pins, false) & 4u) == 0u);
+    sw_i2c_stop(&pins);
+
+    sw_i2c_start(&pins);
+    assert(pxi2c_write_byte(&pins, 0x86u, false));
+    assert(pxi2c_write_byte(&pins, 0x26u, false));
+    assert(pxi2c_write_byte(&pins, 0x00u, false));
+    assert(pxi2c_write_byte(&pins, 0x50u, false));
+    sw_i2c_stop(&pins);
+
+    sw_i2c_start(&pins);
+    assert(pxi2c_write_byte(&pins, 0x86u, false));
+    assert(pxi2c_write_byte(&pins, 0x28u, false));
+    sw_i2c_start(&pins);
+    assert(pxi2c_write_byte(&pins, 0x87u, true));
+    assert(pxi2c_read_byte(&pins, true) == 0x04u);
+    assert(pxi2c_read_byte(&pins, false) == 0x00u);
+    sw_i2c_stop(&pins);
+
+    /* CL-PX4072 (VPX 3220A) at 0x86 */
+    assert(sw_vpx_read_direct(&pins, 0x00u) == 0xecu);
+    assert(sw_vpx_read_direct(&pins, 0x01u) == 0x46u);
+    assert(sw_vpx_read_direct(&pins, 0x02u) == 0x80u);
+    assert((sw_vpx_read_direct(&pins, 0x29u) & 4u) == 0u);
+    assert(sw_px4072_read_fp(&pins, 0x50u) == 0x400u);
+
+    /* Program CL-PX4072 per PX4072.INI */
+    sw_vpx_write_direct(&pins, 0x33u, 0x8eu);
+    sw_vpx_write_direct(&pins, 0xe6u, 0x00u);
+    sw_vpx_write_direct(&pins, 0xe7u, 0x20u);
+    sw_vpx_write_direct(&pins, 0xe8u, 0xf8u);
+    sw_vpx_write_direct(&pins, 0xf0u, 0x80u);
+    sw_vpx_write_direct(&pins, 0xf1u, 0x09u);
+    sw_vpx_write_direct(&pins, 0xf2u, 0x49u);
+    sw_px4072_write_fp(&pins, 0x88u, 22u);
+    sw_px4072_write_fp(&pins, 0x89u, 240u);
+    sw_px4072_write_fp(&pins, 0x8au, 240u);
+    sw_px4072_write_fp(&pins, 0x8bu, 0u);
+    sw_px4072_write_fp(&pins, 0x8cu, 640u);
+    sw_px4072_write_fp(&pins, 0x8du, 640u);
+    sw_px4072_write_fp(&pins, 0xf2u, 0x11u); /* 0-IRE mode for bit-exact capture check */
+    sw_px4072_write_fp(&pins, 0xf0u, 0x77u);
+
+    cl_wr_cr(g, 0x3au, 0x00u);
+    cl_wr_cr(g, 0x3bu, 0x00u);
+    cl_wr_cr(g, 0x3cu, 0x04u);
+    cl_wr_cr(g, 0x59u, 0x00u);
+    cl_wr_cr(g, 0x5au, 0x00u);
+    cl_wr_cr(g, 0x58u, 0x08u);
+    cl_wr_cr(g, 0x3du, 160u);
+    cl_wr_cr(g, 0x5eu, 0x00u); /* Fixed Buf2 (0x200000) */
+    cl_wr_cr(g, 0x50u, 0x0bu);
+    cl_wr_cr(g, 0x51u, 0x08u);
+    cl_wr_cr(g, 0x57u, 240u);
+
+    /* Latch on even field and capture */
+    gd54xx_vport_poll(g);
+    assert(sw_px4072_read_fp(&pins, 0xebu) == 262u);
+    assert(memcmp(g->svga.vram + 0x200000u + 5u * 1280u,
+                  g_pattern_uyvy + (2u * 5u + 0u) * 1280u, 1280u) == 0);
+
+    /* CBM_BRI (-28 = 0xE4) adjusts luma */
+    gd54xx_vport_poll(g); /* falling */
+    sw_vpx_write_direct(&pins, 0xe6u, 0xe4u);
+    gd54xx_vport_poll(g); /* rising */
+    assert(g->svga.vram[0x200000u + 10u * 1280u + 1u] ==
+           g_pattern_uyvy[(2u * 10u + 1u) * 1280u + 1u] - 28u);
+
+    /* Single-field mode per TVTap + 5446VPM.DLL: VLINI1 disables even field,
+     * CR58[6] inverts CL-PX4072 active-low ODD FIELD, CR50[7] captures only when FIELD==1. */
+    gd54xx_vport_poll(g); /* falling */
+    sw_vpx_write_direct(&pins, 0xe6u, 0x00u);
+    sw_px4072_write_fp(&pins, 0x89u, 0x800u | 240u);
+    sw_px4072_write_fp(&pins, 0xf0u, 0x77u);
+    cl_wr_cr(g, 0x58u, 0x48u); /* CR58[6] = 1 */
+    cl_wr_cr(g, 0x50u, 0x8bu); /* fmode = 2 (CR50[7] = 1, CR50[2] = 0) */
+    memset(g->svga.vram + 0x200000u, 0, 1280u * 20u);
+    gd54xx_vport_poll(g); /* rising (even field): CR3F[6] == 0, buffer remains cleared */
+    assert((cl_rd_cr(g, 0x3fu) & 0x40u) == 0u);
+    assert(g->svga.vram[0x200000u + 5u * 1280u + 1u] == 0u);
+    gd54xx_vport_poll(g); /* falling */
+    gd54xx_vport_poll(g); /* rising (odd field): CR3F[6] == 1, captures odd field */
+    assert((cl_rd_cr(g, 0x3fu) & 0x40u) != 0u);
+    assert(memcmp(g->svga.vram + 0x200000u + 5u * 1280u,
+                  g_pattern_uyvy + (2u * 5u + 1u) * 1280u, 1280u) == 0);
+
+    /* NTSC-M 7.5 IRE setup pedestal (SDT=0x13) with PX4072.INI defaults (CBM_BRI=0xDF, CBM_CON=0x25):
+     * luma should not be crushed and should stay within +/-3 of input, while CBM_BRI=-10 shifts by -10. */
+    gd54xx_vport_poll(g); /* falling */
+    sw_px4072_write_fp(&pins, 0xf2u, 0x13u);
+    sw_vpx_write_direct(&pins, 0xe6u, 0xdfu);
+    sw_vpx_write_direct(&pins, 0xe7u, 0x25u);
+    gd54xx_vport_poll(g); /* rising (even, skipped) */
+    gd54xx_vport_poll(g); /* falling */
+    gd54xx_vport_poll(g); /* rising (odd) */
+    const uint8_t y_ntsc = g->svga.vram[0x200000u + 10u * 1280u + 1u];
+    const uint8_t y_ref  = g_pattern_uyvy[(2u * 10u + 1u) * 1280u + 1u];
+    assert(abs((int) y_ntsc - (int) y_ref) <= 3);
+    assert(g->svga.vram[0x200000u + 10u * 1280u + 0u] == g_pattern_uyvy[(2u * 10u + 1u) * 1280u + 0u]);
+    gd54xx_vport_poll(g); /* falling */
+    sw_vpx_write_direct(&pins, 0xe6u, 0xd5u); /* CBM_BRI = 0xDF - 10 */
+    gd54xx_vport_poll(g); /* rising (even, skipped) */
+    gd54xx_vport_poll(g); /* falling */
+    gd54xx_vport_poll(g); /* rising (odd) */
+    assert(g->svga.vram[0x200000u + 10u * 1280u + 1u] == (uint8_t) (y_ntsc - 10u));
+
+    /* OENA=0x40 disables output */
+    gd54xx_vport_poll(g); /* falling */
+    sw_vpx_write_direct(&pins, 0xf2u, 0x40u);
+    memset(g->svga.vram + 0x200000u, 0, 1280u);
+    gd54xx_vport_poll(g); /* rising */
+    assert(g->svga.vram[0x200000u + 1u] == 0u);
+
+    gd54xx_close(g);
+    printf("test_cirrus_gd5446_px4072: PASSED\n");
+}
+
+/* ---- EDID readback tests over i2c_gpio + i2c_eeprom + vid_ddc ---- */
+static void
+gpio_i2c_set_cb(void *ctx, bool scl, bool sda)
+{
+    i2c_gpio_set(ctx, scl ? 1u : 0u, sda ? 1u : 0u);
+}
+
+static bool
+gpio_i2c_get_scl_cb(void *ctx)
+{
+    return i2c_gpio_get_scl(ctx) != 0u;
+}
+
+static bool
+gpio_i2c_get_sda_cb(void *ctx)
+{
+    return i2c_gpio_get_sda(ctx) != 0u;
+}
+
+static void
+v3_ddc_set(void *ctx, bool scl, bool sda)
+{
+    banshee_t *b = (banshee_t *) ctx;
+    uint32_t   v = b->vidSerialParallelPort & ~(VIDSERIAL_DDC_DCK_W | VIDSERIAL_DDC_DDA_W);
+    v |= VIDSERIAL_DDC_EN;
+    if (scl) v |= VIDSERIAL_DDC_DCK_W;
+    if (sda) v |= VIDSERIAL_DDC_DDA_W;
+    banshee_ext_outl(Video_vidSerialParallelPort, v, b);
+}
+
+static bool
+v3_ddc_get_scl(void *ctx)
+{
+    return (banshee_ext_inl(Video_vidSerialParallelPort, ctx) & VIDSERIAL_DDC_DCK_R) != 0u;
+}
+
+static bool
+v3_ddc_get_sda(void *ctx)
+{
+    return (banshee_ext_inl(Video_vidSerialParallelPort, ctx) & VIDSERIAL_DDC_DDA_R) != 0u;
+}
+
+static void
+cl_ddc_plain_set(void *ctx, bool scl, bool sda)
+{
+    uint8_t v = 0x00u; /* Plain GD5446 without VPX: no SR08 bit 6 needed */
+    if (scl) v |= 0x01u;
+    if (sda) v |= 0x02u;
+    cl_wr_sr((gd54xx_t *) ctx, 0x08u, v);
+}
+
+static uint8_t
+sim_i2c_read_byte(const i2c_pins_t *p, bool ack)
+{
+    /* Master changes SCL and SDA simultaneously on bit 0 falling edge and ACK falling edge. */
+    uint8_t v = 0;
+    for (int i = 7; i >= 0; --i) {
+        p->set(p->ctx, true, true);
+        if (p->get_sda(p->ctx))
+            v |= (uint8_t) (1u << i);
+        if (i == 0)
+            p->set(p->ctx, false, !ack); /* release/drive ACK on bit 0 falling edge */
+        else
+            p->set(p->ctx, false, true);
+    }
+    p->set(p->ctx, true, !ack);
+    p->set(p->ctx, false, true); /* release SDA on ACK falling edge */
+    return v;
+}
+
+static void
+read_edid_std(const i2c_pins_t *p, uint8_t *out, size_t n, bool stop_before_read)
+{
+    sw_i2c_start(p);
+    assert(sw_i2c_write_byte(p, 0xa0u));
+    assert(sw_i2c_write_byte(p, 0x00u));
+    if (stop_before_read)
+        sw_i2c_stop(p);
+    sw_i2c_start(p);
+    assert(sw_i2c_write_byte(p, 0xa1u));
+    for (size_t i = 0; i < n; ++i)
+        out[i] = sw_i2c_read_byte(p, i + 1u < n);
+    sw_i2c_stop(p);
+}
+
+static void
+read_edid_pxi2c(const i2c_pins_t *p, uint8_t *out, size_t n)
+{
+    sw_i2c_start(p);
+    assert(pxi2c_write_byte(p, 0xa0u, false));
+    assert(pxi2c_write_byte(p, 0x00u, false));
+    sw_i2c_start(p);
+    assert(pxi2c_write_byte(p, 0xa1u, true));
+    for (size_t i = 0; i < n; ++i)
+        out[i] = pxi2c_read_byte(p, i + 1u < n);
+    sw_i2c_stop(p);
+}
+
+static void
+read_edid_simultaneous(const i2c_pins_t *p, uint8_t *out, size_t n)
+{
+    sw_i2c_start(p);
+    assert(sw_i2c_write_byte(p, 0xa0u));
+    assert(sw_i2c_write_byte(p, 0x00u));
+    sw_i2c_start(p);
+    assert(sw_i2c_write_byte(p, 0xa1u));
+    for (size_t i = 0; i < n; ++i)
+        out[i] = sim_i2c_read_byte(p, i + 1u < n);
+    sw_i2c_stop(p);
+}
+
+static void
+test_edid_readback(void)
+{
+    static const uint8_t edid_magic[8] = { 0x00, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x00 };
+    uint8_t             *expected      = NULL;
+    const size_t         edid_len      = ddc_create_default_edid(&expected);
+    assert(edid_len == 256u);
+    assert(memcmp(expected, edid_magic, 8) == 0);
+    assert(memcmp(expected + 113, "86Box Monitor", 13) == 0);
+    uint8_t sum0 = 0, sum1 = 0;
+    for (size_t i = 0; i < 128u; ++i) sum0 += expected[i];
+    for (size_t i = 128u; i < 256u; ++i) sum1 += expected[i];
+    assert(sum0 == 0u && sum1 == 0u);
+
+    uint8_t got[256];
+
+    /* 1. Standalone i2c_gpio + ddc_init */
+    void      *gpio = i2c_gpio_init("test_ddc_edid");
+    void      *ddc  = ddc_init(i2c_gpio_get_bus(gpio));
+    i2c_pins_t pins = { gpio_i2c_set_cb, gpio_i2c_get_scl_cb, gpio_i2c_get_sda_cb, gpio };
+    gpio_i2c_set_cb(gpio, true, true);
+
+    /* Repeated START (SCL=1 sampling) */
+    memset(got, 0xaa, sizeof(got));
+    read_edid_std(&pins, got, sizeof(got), false);
+    assert(memcmp(got, expected, sizeof(got)) == 0);
+
+    /* STOP + START (SCL=1 sampling) */
+    memset(got, 0xaa, sizeof(got));
+    read_edid_std(&pins, got, sizeof(got), true);
+    assert(memcmp(got, expected, sizeof(got)) == 0);
+
+    /* Current-address continuation: read 0..127, STOP, START 0xA1, read 128..255 */
+    memset(got, 0xaa, sizeof(got));
+    read_edid_std(&pins, got, 128u, false);
+    sw_i2c_start(&pins);
+    assert(sw_i2c_write_byte(&pins, 0xa1u));
+    for (size_t i = 128u; i < 256u; ++i)
+        got[i] = sw_i2c_read_byte(&pins, i + 1u < 256u);
+    sw_i2c_stop(&pins);
+    assert(memcmp(got, expected, sizeof(got)) == 0);
+
+    /* Cirrus PXI2C.DLL (SCL=0 sampling) */
+    memset(got, 0xaa, sizeof(got));
+    read_edid_pxi2c(&pins, got, sizeof(got));
+    assert(memcmp(got, expected, sizeof(got)) == 0);
+
+    /* Simultaneous SCL/SDA transitions on bit 0 and ACK falling edges */
+    memset(got, 0xaa, sizeof(got));
+    read_edid_simultaneous(&pins, got, sizeof(got));
+    assert(memcmp(got, expected, sizeof(got)) == 0);
+
+    /* NACK recovery: probe non-existent 0x55 (0xAA/0xAB), read 0xFF, STOP, then full EDID */
+    sw_i2c_start(&pins);
+    assert(!sw_i2c_write_byte(&pins, 0xaau));
+    sw_i2c_start(&pins);
+    assert(!sw_i2c_write_byte(&pins, 0xabu));
+    assert(sw_i2c_read_byte(&pins, false) == 0xffu);
+    sw_i2c_stop(&pins);
+    memset(got, 0xaa, sizeof(got));
+    read_edid_std(&pins, got, sizeof(got), false);
+    assert(memcmp(got, expected, sizeof(got)) == 0);
+
+    ddc_close(ddc);
+    i2c_gpio_close(gpio);
+
+    /* 2. Voodoo3 3500 TV DDC bus */
+    g_cfg_memory = 16;
+    snprintf(g_cfg_bios, sizeof(g_cfg_bios), "voodoo3_3500_agp_ntsc");
+    banshee_t *b      = v3_3500_agp_bios_init(&voodoo_3_3500_agp_device);
+    i2c_pins_t v3_ddc = { v3_ddc_set, v3_ddc_get_scl, v3_ddc_get_sda, b };
+    memset(got, 0xaa, sizeof(got));
+    read_edid_std(&v3_ddc, got, sizeof(got), false);
+    assert(memcmp(got, expected, sizeof(got)) == 0);
+    banshee_close(b);
+
+    /* 3a. Cirrus GD5446 without VPX (SR08 without bit 6) */
+    g_cfg_memory   = 4;
+    g_cfg_revision = 0x23;
+    g_cfg_vpx      = 0;
+    gd54xx_t *g    = gd54xx_init(&gd5446_pci_device);
+    cl_wr_sr(g, 0x06u, 0x12u);
+    i2c_pins_t cl_plain = { cl_ddc_plain_set, cl_i2c_get_scl, cl_i2c_get_sda, g };
+    memset(got, 0xaa, sizeof(got));
+    read_edid_std(&cl_plain, got, sizeof(got), false);
+    assert(memcmp(got, expected, sizeof(got)) == 0);
+    gd54xx_close(g);
+
+    /* 3b. Cirrus GD5446 with CL-PX4072 + CL-PX0002 (SR08 bit 6): EDID + capture chips + EDID */
+    g_cfg_vpx = 2;
+    g         = gd54xx_init(&gd5446_pci_device);
+    cl_wr_sr(g, 0x06u, 0x12u);
+    i2c_pins_t cl_vpx = { cl_i2c_set, cl_i2c_get_scl, cl_i2c_get_sda, g };
+    memset(got, 0xaa, sizeof(got));
+    read_edid_std(&cl_vpx, got, sizeof(got), false);
+    assert(memcmp(got, expected, sizeof(got)) == 0);
+    sw_i2c_start(&cl_vpx);
+    assert(pxi2c_write_byte(&cl_vpx, 0x8eu, false));
+    assert(pxi2c_write_byte(&cl_vpx, 0x03u, false));
+    sw_i2c_start(&cl_vpx);
+    assert(pxi2c_write_byte(&cl_vpx, 0x8fu, true));
+    assert((pxi2c_read_byte(&cl_vpx, false) & 0xc0u) == 0x00u);
+    sw_i2c_stop(&cl_vpx);
+    assert(sw_vpx_read_direct(&cl_vpx, 0x00u) == 0xecu);
+    assert(sw_vpx_read_direct(&cl_vpx, 0x01u) == 0x46u);
+    assert(sw_vpx_read_direct(&cl_vpx, 0x02u) == 0x80u);
+    memset(got, 0xaa, sizeof(got));
+    read_edid_std(&cl_vpx, got, sizeof(got), false);
+    assert(memcmp(got, expected, sizeof(got)) == 0);
+    gd54xx_close(g);
+
+    free(expected);
+    printf("test_edid_readback: PASSED\n");
+}
+
 int
 main(void)
 {
@@ -1005,7 +1510,9 @@ main(void)
 
     test_voodoo3_3500();
     test_cirrus_gd5446();
+    test_cirrus_gd5446_px4072();
     test_cirrus_gd5480();
+    test_edid_readback();
 
     video_input_shutdown();
     video_input_set_host_ops(NULL);

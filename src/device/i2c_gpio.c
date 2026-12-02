@@ -106,10 +106,7 @@ i2c_gpio_set(void *dev_handle, uint8_t scl, uint8_t sda)
         }
     } else if (!dev->prev_scl && scl && dev->started) {
         if (dev->pos++ < 8) {
-            if (dev->slave_read == 1) {
-                dev->slave_sda = !!(dev->byte & 0x80);
-                dev->byte <<= 1;
-            } else {
+            if ((dev->slave_read == 0) || (dev->slave_read == 2)) {
                 dev->byte <<= 1;
                 dev->byte |= sda;
             }
@@ -133,7 +130,10 @@ i2c_gpio_set(void *dev_handle, uint8_t scl, uint8_t sda)
                     if (!dev->slave_sda && dev->slave_read) /* read first byte on an ACKed read transfer */
                         dev->byte = i2c_read(dev->i2c, dev->slave_addr);
 
-                    dev->slave_read |= 0x80; /* slave_read was overwritten; stop the master ACK read logic from running at the 9th bit if we're reading */
+                    if (dev->slave_sda)
+                        dev->slave_read = 0x83; /* NACKed address: transition to idle (3) after 9th clock */
+                    else
+                        dev->slave_read |= 0x80; /* slave_read was overwritten; stop the master ACK read logic from running at the 9th bit if we're reading */
                     break;
 
                 case 0: /* write transfer */
@@ -149,16 +149,27 @@ i2c_gpio_set(void *dev_handle, uint8_t scl, uint8_t sda)
                 case 1:       /* read transfer (unless we're in an address transfer) */
                     if (!sda) /* master ACKs? */
                         dev->byte = i2c_read(dev->i2c, dev->slave_addr);
+                    else
+                        dev->slave_read = 3; /* master NACKs: release bus so master can STOP */
                     i2c_gpio_log(2, "I2C GPIO %s: Read %02X %sACK\n", dev->bus_name, dev->byte, sda ? "N" : "");
                     break;
 
                 default:
-                    dev->slave_read &= 1; /* if we're in an address transfer, clear it */
+                    dev->slave_read &= 0x7f; /* if we're in an address transfer, clear it */
             }
             dev->pos = 0; /* start over */
         }
-    } else if (dev->prev_scl && !scl && (dev->pos != 8)) { /* keep (N)ACK computed at the 8th bit when transitioning to the 9th bit */
-        dev->slave_sda = 1;
+    } else if (dev->prev_scl && !scl) {
+        if (dev->started && (dev->slave_read == 1) && (dev->pos < 8)) {
+            /* Place each read bit on SDA on SCL's falling edge so it is valid both
+               before SCL rises (e.g. Cirrus PXI2C.DLL) and while SCL is high. */
+            dev->slave_sda = !!(dev->byte & 0x80);
+            dev->byte <<= 1;
+        } else if ((dev->pos != 8) || (dev->slave_read == 1)) {
+            /* Keep slave (N)ACK from the 8th bit during address/write transfers,
+               but release SDA after the 8th read bit so the master can ACK/NACK. */
+            dev->slave_sda = 1;
+        }
     }
 
     dev->prev_scl = scl;
