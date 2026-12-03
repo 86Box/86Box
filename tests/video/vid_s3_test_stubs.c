@@ -57,7 +57,7 @@ const device_t tvp3026_ramdac_device    = { 0 };
 
 // The display and acceleration fixtures do not install a Scenic/MX2.
 scenic_mx2_t *
-scenic_mx2_init(const scenic_mx2_host_t *host, int isa_irq)
+scenic_mx2_init(const scenic_mx2_host_t *host, int isa_irq, int digitizer)
 {
     abort();
 }

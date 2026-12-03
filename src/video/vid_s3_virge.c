@@ -1777,10 +1777,6 @@ s3_virge_lpb_timer(void *priv)
 
     if (!(lpb->r.mode & LPB_ENABLE) || ((LPB_MODE(virge) != LPB_MODE_V8) && (LPB_MODE(virge) != LPB_MODE_V16)))
         return;
-    /* a digitizer on a Scenic/MX2 board drives the LPB instead */
-    if (scenic_mx2_has_digitizer(virge->mx2))
-        return;
-
     s3_virge_lpb_take_frame(virge, (LPB_MODE(virge) == LPB_MODE_V16) ? 2 : 1, lpb->input.frame.height / 2,
                             lpb->input.frame.width * 2, s3_virge_lpb_input_line, lpb);
 }
@@ -7064,7 +7060,9 @@ s3_virge_init(const device_t *info)
 
     virge->lpb = calloc(1, sizeof(*virge->lpb));
     timer_add(&virge->lpb->timer, s3_virge_lpb_timer, virge, 0);
-    virge->lpb->input.consumer = video_input_consumer_attach(s3_virge_lpb_source_changed, virge);
+    const int digitizer = device_get_config_int("scenic_mx2_vpx");
+    if ((info->flags & DEVICE_VIDEO_IN) && digitizer == SCENIC_MX2_DIGITIZER_NONE)
+        virge->lpb->input.consumer = video_input_consumer_attach(s3_virge_lpb_source_changed, virge);
 
     for (const device_config_t *c = info->config; c && (c->type != CONFIG_END); c++) {
         if (!strcmp(c->name, "scenic_mx2")) {
@@ -7077,7 +7075,7 @@ s3_virge_init(const device_t *info)
                     .i2c_bus     = i2c_gpio_get_bus(virge->i2c),
                     .video_in    = s3_virge_mx2_video_in
                 };
-                virge->mx2 = scenic_mx2_init(&host, mx2_irq, device_get_config_int("scenic_mx2_vpx"));
+                virge->mx2 = scenic_mx2_init(&host, mx2_irq, digitizer);
             }
             break;
         }
@@ -7103,10 +7101,10 @@ s3_virge_close(void *priv)
 
     svga_close(&virge->svga);
 
+    scenic_mx2_close(virge->mx2);
     ddc_close(virge->ddc);
     i2c_gpio_close(virge->i2c);
 
-    scenic_mx2_close(virge->mx2);
     timer_disable(&virge->lpb->timer);
     video_input_consumer_detach(virge->lpb->input.consumer);
     free(virge->lpb);
@@ -7168,6 +7166,26 @@ s3_virge_force_redraw(void *priv)
         },                                                           \
         .bios = { { 0 } }                                            \
     }
+
+/* Keep value zero as the legacy direct LPB input on ViRGE. */
+#define S3_VIRGE_DIRECT_INPUT_OPTIONS \
+    { .description = "Direct LPB input", .value = SCENIC_MX2_DIGITIZER_NONE }, \
+    { .description = "Disabled", .value = S3_VIDEO_INPUT_DISABLED }
+
+#define S3_VIRGE_VIDEO_INPUT_CONFIG(...) \
+    { \
+        .name        = "scenic_mx2_vpx", \
+        .description = "Video input digitizer", \
+        .type        = CONFIG_SELECTION, \
+        .default_int = SCENIC_MX2_DIGITIZER_NONE, \
+        .selection   = { S3_VIRGE_DIRECT_INPUT_OPTIONS, __VA_ARGS__ } \
+    }
+
+#define S3_VIRGE_MX2_VIDEO_INPUT_CONFIG \
+    S3_VIRGE_VIDEO_INPUT_CONFIG( \
+        { .description = "ITT VPX 3220A (Scenic/MX2)", .value = SCENIC_MX2_DIGITIZER_VPX }, \
+        { .description = "Philips SAA7110 (Scenic/MX2)", .value = SCENIC_MX2_DIGITIZER_SAA7110 }, \
+        { .description = "" })
 
 static const device_config_t s3_virge_config[] = {
     // clang-format off
@@ -7238,17 +7256,7 @@ static const device_config_t s3_virge_config[] = {
         },
         .bios           = { { 0 } }
     },
-    {
-        .name           = "scenic_mx2_vpx",
-        .description    = "Scenic/MX2 video digitizer (ITT VPX 3220)",
-        .type           = CONFIG_BINARY,
-        .default_string = NULL,
-        .default_int    = 0,
-        .file_filter    = NULL,
-        .spinner        = { 0 },
-        .selection      = { { 0 } },
-        .bios           = { { 0 } }
-    },
+    S3_VIRGE_MX2_VIDEO_INPUT_CONFIG,
     { .name = "", .description = "", .type = CONFIG_END }
     // clang-format on
 };
@@ -7364,17 +7372,7 @@ static const device_config_t s3_virge_pci_config[] = {
         },
         .bios           = { { 0 } }
     },
-    {
-        .name           = "scenic_mx2_vpx",
-        .description    = "Scenic/MX2 video digitizer (ITT VPX 3220)",
-        .type           = CONFIG_BINARY,
-        .default_string = NULL,
-        .default_int    = 0,
-        .file_filter    = NULL,
-        .spinner        = { 0 },
-        .selection      = { { 0 } },
-        .bios           = { { 0 } }
-    },
+    S3_VIRGE_MX2_VIDEO_INPUT_CONFIG,
     { .name = "", .description = "", .type = CONFIG_END }
     // clang-format on
 };
@@ -7413,6 +7411,7 @@ static const device_config_t s3_virge_onboard_config[] = {
         .bios           = { { 0 } }
     },
     S3_VIRGE_RENDER_THREADS_CONFIG,
+    S3_VIRGE_VIDEO_INPUT_CONFIG({ .description = "" }),
     { .name = "", .description = "", .type = CONFIG_END }
     // clang-format on
 };
@@ -7519,17 +7518,7 @@ static const device_config_t s3_virge_vx_pci_config[] = {
         },
         .bios           = { { 0 } }
     },
-    {
-        .name           = "scenic_mx2_vpx",
-        .description    = "Scenic/MX2 video digitizer (ITT VPX 3220)",
-        .type           = CONFIG_BINARY,
-        .default_string = NULL,
-        .default_int    = 0,
-        .file_filter    = NULL,
-        .spinner        = { 0 },
-        .selection      = { { 0 } },
-        .bios           = { { 0 } }
-    },
+    S3_VIRGE_MX2_VIDEO_INPUT_CONFIG,
     { .name = "", .description = "", .type = CONFIG_END }
     // clang-format on
 };
@@ -7635,17 +7624,7 @@ static const device_config_t s3_virge_dx_pci_config[] = {
         },
         .bios           = { { 0 } }
     },
-    {
-        .name           = "scenic_mx2_vpx",
-        .description    = "Scenic/MX2 video digitizer (ITT VPX 3220)",
-        .type           = CONFIG_BINARY,
-        .default_string = NULL,
-        .default_int    = 0,
-        .file_filter    = NULL,
-        .spinner        = { 0 },
-        .selection      = { { 0 } },
-        .bios           = { { 0 } }
-    },
+    S3_VIRGE_MX2_VIDEO_INPUT_CONFIG,
     { .name = "", .description = "", .type = CONFIG_END }
     // clang-format on
 };
@@ -7699,6 +7678,7 @@ static const device_config_t s3_virge_gx2_pci_config[] = {
         .bios           = { { 0 } }
     },
     S3_VIRGE_RENDER_THREADS_CONFIG,
+    S3_VIRGE_VIDEO_INPUT_CONFIG({ .description = "" }),
     { .name = "", .description = "", .type = CONFIG_END }
     // clang-format on
 };
@@ -7784,6 +7764,7 @@ static const device_config_t s3_virge_gx2_agp_config[] = {
         .bios           = { { 0 } }
     },
     S3_VIRGE_RENDER_THREADS_CONFIG,
+    S3_VIRGE_VIDEO_INPUT_CONFIG({ .description = "" }),
     { .name = "", .description = "", .type = CONFIG_END }
     // clang-format on
 };

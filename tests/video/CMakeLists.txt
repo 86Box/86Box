@@ -232,6 +232,7 @@ if(BUILD_TESTING)
 
     add_executable(vid_capture_cards_tests
         vid_capture_cards_test.c
+        ../../src/video/vid_s3_scenic_mx2.c
         ../../src/video/vid_video_input.c
         ../../src/video/vid_video_input_native.c
         ../../src/video/vid_tv_i2c.c

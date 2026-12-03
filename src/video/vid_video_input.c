@@ -15,6 +15,7 @@
 #include <86box/timer.h>
 #include <86box/thread.h>
 #include <86box/video.h>
+#include <86box/vid_s3_scenic_mx2.h>
 #include <86box/vid_video_input.h>
 
 #ifdef RDV2X_RESEARCH_CARD
@@ -153,6 +154,16 @@ video_input_is_50hz(void)
     return video_input_standard_is_50hz(video_input_standard);
 }
 
+static const device_config_t *
+video_input_find_s3_digitizer(const device_t *dev)
+{
+    for (const device_config_t *option = dev->config; option && option->type != CONFIG_END; option++) {
+        if (option->type == CONFIG_SELECTION && !strcmp(option->name, "scenic_mx2_vpx"))
+            return option;
+    }
+    return NULL;
+}
+
 bool
 video_input_device_is_capable(const device_t *dev, int instance)
 {
@@ -184,12 +195,15 @@ video_input_device_is_capable(const device_t *dev, int instance)
         return config_get_int(ctx.name, "vpx_capture", 0) != 0;
     }
 
-    /* a Scenic/MX2 board with its video digitizer */
-    if (dev == &s3_trio64vplus_pci_device || dev == &s3_trio64vplus_vlb_device) {
+    const device_config_t *digitizer = video_input_find_s3_digitizer(dev);
+    if (digitizer) {
         device_context_t ctx;
         device_set_context(&ctx, dev, instance);
-        return config_get_int(ctx.name, "scenic_mx2", 0) != 0 &&
-               config_get_int(ctx.name, "scenic_mx2_vpx", 0) != 0;
+        const int selection = config_get_int(ctx.name, digitizer->name, digitizer->default_int);
+        if (selection == SCENIC_MX2_DIGITIZER_NONE)
+            return (dev->flags & DEVICE_VIDEO_IN) != 0;
+        return (selection == SCENIC_MX2_DIGITIZER_VPX || selection == SCENIC_MX2_DIGITIZER_SAA7110) &&
+               config_get_int(ctx.name, "scenic_mx2", 0) != 0;
     }
 
     return (dev->flags & DEVICE_VIDEO_IN) != 0;
