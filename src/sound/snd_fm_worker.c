@@ -119,6 +119,9 @@ fm_worker_wait(fm_worker_t *w, const uint32_t target)
         return;
 
     atomic_store(&w->waiting, 1);
+    /* Writes don't wake the worker, so it may sleep on queued commands. */
+    if (atomic_load(&w->sleeping))
+        thread_set_event(w->work_ev);
     for (;;) {
         if ((int32_t) (atomic_load(&w->tail) - target) >= 0)
             break;
@@ -131,7 +134,8 @@ fm_worker_wait(fm_worker_t *w, const uint32_t target)
 }
 
 static void
-fm_worker_push(fm_worker_t *w, const uint8_t type, const int pos, const uint32_t addr, const uint8_t val)
+fm_worker_push(fm_worker_t *w, const uint8_t type, const int pos, const uint32_t addr, const uint8_t val,
+               const int wake)
 {
     const uint32_t head = w->queued;
     fm_cmd_t      *cmd;
@@ -148,33 +152,34 @@ fm_worker_push(fm_worker_t *w, const uint8_t type, const int pos, const uint32_t
 
     w->queued = head + 1;
     atomic_store(&w->head, head + 1);
-    if (atomic_load(&w->sleeping))
+    if (wake && atomic_load(&w->sleeping))
         thread_set_event(w->work_ev);
 }
 
+/* Writes only queue: the next advance, sync or wait wakes the worker. */
 void
 fm_worker_write(fm_worker_t *w, const int pos, const uint32_t addr, const uint8_t val)
 {
-    fm_worker_push(w, FM_CMD_WRITE, pos, addr, val);
+    fm_worker_push(w, FM_CMD_WRITE, pos, addr, val, 0);
 }
 
 void
 fm_worker_advance(fm_worker_t *w, const int pos)
 {
-    fm_worker_push(w, FM_CMD_RENDER, pos, 0, 0);
+    fm_worker_push(w, FM_CMD_RENDER, pos, 0, 0, 1);
 }
 
 void
 fm_worker_sync(fm_worker_t *w, const int pos)
 {
-    fm_worker_push(w, FM_CMD_RENDER, pos, 0, 0);
+    fm_worker_push(w, FM_CMD_RENDER, pos, 0, 0, 1);
     fm_worker_wait(w, w->queued);
 }
 
 void
 fm_worker_reset(fm_worker_t *w)
 {
-    fm_worker_push(w, FM_CMD_RESET, 0, 0, 0);
+    fm_worker_push(w, FM_CMD_RESET, 0, 0, 0, 1);
 }
 
 fm_worker_t *
@@ -198,7 +203,7 @@ fm_worker_close(fm_worker_t *w)
     if (w == NULL)
         return;
 
-    fm_worker_push(w, FM_CMD_QUIT, 0, 0, 0);
+    fm_worker_push(w, FM_CMD_QUIT, 0, 0, 0, 1);
     thread_wait(w->thread);
     thread_destroy_event(w->work_ev);
     thread_destroy_event(w->done_ev);
