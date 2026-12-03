@@ -286,6 +286,10 @@ add_library(ui STATIC
     qt_mcadevicelist.cpp
     qt_mcadevicelist.ui
 
+    qt_eisadevicelist.hpp
+    qt_eisadevicelist.cpp
+    qt_eisadevicelist.ui
+
     qt_memoryviewer.hpp
     qt_memoryviewer.cpp
     qt_disasm.hpp
