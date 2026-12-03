@@ -126,6 +126,7 @@ static const NETWORK_CARD net_cards[] = {
     { &ibm_ethernet_efe5_device   },
     { &ibm_ethernet_efd5_device   },
     { &ibm_ethernet_efd4_device   },
+    { &ibm_lana_device            },
     { &ethernext_mc_device        },
     { &wd8003ea_device            },
     { &wd8003eta_device           },

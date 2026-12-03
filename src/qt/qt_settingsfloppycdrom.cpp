@@ -620,15 +620,13 @@ SettingsFloppyCDROM::onCDROMRowChanged(const QModelIndex &current)
     ui->checkBoxErrorCheck->setChecked(!inc[current.row()]);
 
     ui->comboBoxBus->setCurrentIndex(-1);
-    auto *model = ui->comboBoxBus->model();
-    auto  match = model->match(model->index(0, 0), Qt::UserRole, bus);
-    if (!match.isEmpty())
-        ui->comboBoxBus->setCurrentIndex(match.first().row());
+    const int busIndex = ui->comboBoxBus->findData(bus);
+    if (busIndex >= 0)
+        ui->comboBoxBus->setCurrentIndex(busIndex);
 
-    model = ui->comboBoxChannel->model();
-    match = model->match(model->index(0, 0), Qt::UserRole, channel);
-    if (!match.isEmpty())
-        ui->comboBoxChannel->setCurrentIndex(match.first().row());
+    const int channelIndex = ui->comboBoxChannel->findData(channel);
+    if (channelIndex >= 0)
+        ui->comboBoxChannel->setCurrentIndex(channelIndex);
 
     /* Unlimited capacity */
     ui->checkBoxUnlimitedCapacity->setChecked(!current.siblingAtColumn(1).data(Qt::UserRole + 4).toUInt());

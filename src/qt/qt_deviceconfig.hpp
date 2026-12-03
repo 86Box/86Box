@@ -29,15 +29,13 @@ public:
     ~DeviceConfig() override;
 
     static int     ConfigureDevice(const _device_ *device, int instance = 0,
-                                   Settings *settings = qobject_cast<Settings *>(Settings::settings),
-                                   QVariantMap *stagedConfig = nullptr);
+                                   Settings *settings = qobject_cast<Settings *>(Settings::settings));
     static QString DeviceName(const _device_ *device, const char *internalName = nullptr, int bus = 0);
     static QString MouseName(int mouseId, int machineId);
 
 private:
     Ui::DeviceConfig * ui;
     int                machine_cfg_changed;
-    QVariantMap       *stagedConfig = nullptr;
     QTabWidget        *configTabs = nullptr;
     QWidget           *advancedPage = nullptr;
     QList<QPair<QCheckBox *, bool>> advancedDefaults;

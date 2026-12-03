@@ -68,7 +68,6 @@ target_sources(vid PRIVATE
     "${_rdv2x_root}/src/memory_controller/fabric.c"
     "${_rdv2x_root}/src/dma/engine.c"
     "${_rdv2x_root}/src/pci/config.c"
-    "${_rdv2x_root}/src/video_input/vpx3225d.c"
     "${_rdv2x_root}/src/debug/trace.c"
 )
 target_include_directories(vid PRIVATE

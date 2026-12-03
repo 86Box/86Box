@@ -176,4 +176,97 @@ if(BUILD_TESTING)
     set_tests_properties(GB1024 GB1024.PlainVGA PROPERTIES TIMEOUT 60)
 
     add_subdirectory(rage128)
+
+    add_executable(vid_video_input_tests
+        vid_video_input_test.c
+        ../../src/video/vid_video_input.c
+    )
+    set_target_properties(vid_video_input_tests PROPERTIES WIN32_EXECUTABLE OFF)
+    target_include_directories(vid_video_input_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    if(RDV2X_FOUNDATION)
+        target_compile_definitions(vid_video_input_tests PRIVATE RDV2X_RESEARCH_CARD)
+    endif()
+    add_test(NAME VideoInput.Shared COMMAND vid_video_input_tests)
+
+    if(QT)
+        if(USE_QT6)
+            set(_vid_qt_major 6)
+        else()
+            set(_vid_qt_major 5)
+        endif()
+        find_package(Qt${_vid_qt_major} COMPONENTS Core Gui Widgets REQUIRED)
+        add_executable(qt_video_input_image_tests
+            qt_video_input_image_test.cpp
+            ../../src/qt/qt_video_input.cpp
+            ../../src/video/vid_video_input.c
+        )
+        set_target_properties(qt_video_input_image_tests PROPERTIES AUTOMOC ON WIN32_EXECUTABLE OFF)
+        target_include_directories(qt_video_input_image_tests PRIVATE
+            ${PROJECT_SOURCE_DIR}/src/include
+            ${PROJECT_SOURCE_DIR}/src/qt
+            ${PROJECT_BINARY_DIR}/src/include
+        )
+        target_link_libraries(qt_video_input_image_tests PRIVATE
+            Qt${_vid_qt_major}::Core
+            Qt${_vid_qt_major}::Gui
+            Qt${_vid_qt_major}::Widgets
+        )
+        if(STATIC_BUILD)
+            target_compile_definitions(qt_video_input_image_tests PRIVATE QT_STATIC)
+            if(TARGET Qt${_vid_qt_major}::QGifPlugin)
+                target_link_libraries(qt_video_input_image_tests PRIVATE Qt${_vid_qt_major}::QGifPlugin)
+                target_compile_definitions(qt_video_input_image_tests PRIVATE HAVE_QT_GIF_PLUGIN)
+            endif()
+            if(TARGET Qt${_vid_qt_major}::QJpegPlugin)
+                target_link_libraries(qt_video_input_image_tests PRIVATE Qt${_vid_qt_major}::QJpegPlugin)
+                target_compile_definitions(qt_video_input_image_tests PRIVATE HAVE_QT_JPEG_PLUGIN)
+            endif()
+        endif()
+        add_test(NAME VideoInput.QtImage COMMAND qt_video_input_image_tests)
+    endif()
+
+    add_executable(vid_capture_cards_tests
+        vid_capture_cards_test.c
+        ../../src/video/vid_video_input.c
+        ../../src/video/vid_vpx3225d.c
+        ../../src/video/vid_vpx3225d_i2c.c
+        ../../src/video/vid_msp3405d.c
+        ../../src/video/vid_msp3405d_i2c.c
+        ../../src/video/vid_svga_render.c
+        ../../src/device/i2c.c
+        ../../src/device/i2c_gpio.c
+        ../../src/mem/i2c_eeprom.c
+        ../../src/video/vid_ddc.c
+    )
+    set_target_properties(vid_capture_cards_tests PROPERTIES WIN32_EXECUTABLE OFF)
+    target_include_directories(vid_capture_cards_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_SOURCE_DIR}/src/cpu
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    target_compile_options(vid_capture_cards_tests PRIVATE
+        $<$<C_COMPILER_ID:GNU,Clang,AppleClang>:-ffunction-sections;-fdata-sections>
+    )
+    target_link_options(vid_capture_cards_tests PRIVATE
+        $<$<PLATFORM_ID:Darwin>:-Wl,-dead_strip>
+        $<$<AND:$<NOT:$<PLATFORM_ID:Darwin>>,$<C_COMPILER_ID:GNU,Clang>>:-Wl,--gc-sections>
+    )
+    if(NOT MSVC)
+        target_link_libraries(vid_capture_cards_tests PRIVATE m)
+    endif()
+    add_test(NAME VideoInput.CaptureCards COMMAND vid_capture_cards_tests)
+
+    add_executable(vid_msp3405d_tests
+        vid_msp3405d_test.c
+        ../../src/video/vid_msp3405d.c
+    )
+    set_target_properties(vid_msp3405d_tests PROPERTIES WIN32_EXECUTABLE OFF)
+    target_include_directories(vid_msp3405d_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    add_test(NAME VideoInput.MSP3405D COMMAND vid_msp3405d_tests)
 endif()

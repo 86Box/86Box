@@ -71,7 +71,9 @@ HarddiskDialog::HarddiskDialog(bool existing, QWidget *parent)
     ui->labelBlockSize->hide();
 
     Harddrives::populateBuses(ui->comboBoxBus->model());
-    ui->comboBoxBus->setCurrentIndex(4);
+    const int ideIndex = ui->comboBoxBus->findData(HDD_BUS_IDE);
+    if (ideIndex >= 0)
+        ui->comboBoxBus->setCurrentIndex(ideIndex);
 
     model = ui->comboBoxType->model();
     for (int i = 0; i < 127; i++) {

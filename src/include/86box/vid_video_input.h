@@ -1,0 +1,119 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * Shared VM-wide video input interface for capture-capable display adapters.
+ */
+#ifndef EMU_VID_VIDEO_INPUT_H
+#define EMU_VID_VIDEO_INPUT_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#define VIDEO_INPUT_WIDTH       640u
+#define VIDEO_INPUT_NTSC_HEIGHT 480u
+#define VIDEO_INPUT_PAL_HEIGHT  576u
+
+/* Source audio, when the host backend has it: interleaved stereo 16-bit. */
+#define VIDEO_INPUT_AUDIO_RATE  48000u
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+struct _device_;
+
+typedef enum video_input_mode_t {
+    VIDEO_INPUT_OFF    = 0,
+    VIDEO_INPUT_IMAGE  = 1,
+    VIDEO_INPUT_FILE   = 2,
+    VIDEO_INPUT_STREAM = 3
+} video_input_mode_t;
+
+typedef enum video_input_standard_t {
+    VIDEO_INPUT_NTSC = 0,
+    VIDEO_INPUT_PAL  = 1
+} video_input_standard_t;
+
+typedef struct video_input_frame_t {
+    const uint8_t         *data;
+    uint32_t               width;
+    uint32_t               height;
+    uint32_t               stride;
+    video_input_standard_t standard;
+    bool                   has_signal;
+    uint64_t               sequence;
+} video_input_frame_t;
+
+typedef struct video_input_config_t {
+    int         mode;
+    int         standard;
+    const char *image_path;
+    const char *file_path;
+    const char *stream_url;
+    const char *ffmpeg_path;
+} video_input_config_t;
+
+typedef struct video_input_host_ops_t {
+    void *(*open)(const video_input_config_t *cfg, char *err_buf, size_t err_size);
+    void (*close)(void *ctx);
+    void (*set_paused)(void *ctx, bool paused);
+    bool (*has_signal)(void *ctx);
+    bool (*acquire_frame)(void *ctx, uint64_t emu_time_us,
+                          video_input_frame_t *frame_out, void **ref_out);
+    void (*release_frame)(void *ctx, void *ref);
+    bool (*validate)(const video_input_config_t *cfg, char *err_buf, size_t err_size);
+    /* Optional. Copies up to `frames` stereo frames of the source's audio at
+     * VIDEO_INPUT_AUDIO_RATE into buf and returns how many it copied; fewer
+     * than asked means the audio is not there yet (or the source has none). */
+    size_t (*read_audio)(void *ctx, int16_t *buf, size_t frames);
+} video_input_host_ops_t;
+
+typedef struct video_input_consumer_t video_input_consumer_t;
+typedef void (*video_input_notify_cb_t)(void *priv, bool active, bool pal);
+
+/* VM-wide configuration stored under [Video] in config.c. */
+extern int  video_input_mode;
+extern int  video_input_standard;
+extern int  video_input_configured;
+extern char video_input_image[1024];
+extern char video_input_file[1024];
+extern char video_input_url[1024];
+extern char video_input_ffmpeg[1024];
+
+/* Host backend registration (called by Qt UI at startup). */
+void video_input_set_host_ops(const video_input_host_ops_t *ops);
+bool video_input_has_host_backend(void);
+
+/* Shared capability resolver used by both Display settings UI and runtime. */
+bool video_input_device_is_capable(const struct _device_ *dev, int instance);
+bool video_input_vm_is_capable(int machine_id, int primary_card, int secondary_card);
+
+/* VM-wide lifecycle & source control. */
+void video_input_load_ini(void *ini, int machine_id, int primary_card, int secondary_card);
+void video_input_save_ini(void *ini);
+void video_input_apply(void);
+void video_input_sync_active(void);
+void video_input_shutdown(void);
+void video_input_set_paused(bool paused);
+bool video_input_validate_config(const video_input_config_t *cfg, char *err_buf, size_t err_size);
+bool video_input_is_pal(void);
+
+/* Emulated time helper (with optional deterministic override for unit tests). */
+uint64_t video_input_get_emu_time_us(void);
+void     video_input_set_emu_time_override(bool enabled, uint64_t time_us);
+
+/* Consumer API (one per capture-capable card instance). */
+video_input_consumer_t *video_input_consumer_attach(video_input_notify_cb_t on_change, void *priv);
+void                    video_input_consumer_detach(video_input_consumer_t *consumer);
+bool                    video_input_consumer_has_signal(video_input_consumer_t *consumer);
+bool                    video_input_consumer_acquire_frame(video_input_consumer_t *consumer,
+                                                           bool odd, video_input_frame_t *out);
+
+/* Source audio for capture devices with an audio path (see read_audio).
+ * Returns the number of stereo frames copied; 0 with no source or no audio. */
+size_t                  video_input_read_audio(int16_t *buf, size_t frames);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* EMU_VID_VIDEO_INPUT_H */

@@ -329,6 +329,7 @@ struct TULIPState {
     uint8_t  rx_frame[2048];
     uint8_t  tx_frame[2048];
     uint16_t tx_frame_len;
+    uint32_t tx_frame_control;
     uint16_t rx_frame_len;
     uint16_t rx_frame_size;
 
@@ -731,6 +732,15 @@ tulip_tx(TULIPState *s, struct tulip_descriptor *desc)
 {
     //pclog("TX FrameLen = %d.\n", s->tx_frame_len);
     if (s->tx_frame_len) {
+        /* Unless the first descriptor disables it, the chip pads a frame shorter
+           than 64 bytes with zeroes up to 60 bytes plus the CRC. Protocols that
+           send short frames (802.2 LLC link frames like SABME and UA are 17 bytes) leave the
+           padding to the chip, and receivers drop runts. */
+        if (!(s->tx_frame_control & TDES1_DPD) && (s->tx_frame_len < 60)) {
+            memset(s->tx_frame + s->tx_frame_len, 0, 60 - s->tx_frame_len);
+            s->tx_frame_len = 60;
+        }
+
         if ((s->csr[6] >> CSR6_OM_SHIFT) & CSR6_OM_MASK) {
             /* Internal or external Loopback */
             tulip_receive(s, s->tx_frame, s->tx_frame_len);
@@ -857,7 +867,8 @@ tulip_xmit_list_update(TULIPState *s)
             tulip_setup_frame(s, &desc);
         } else {
             if (desc.control & TDES1_FS) {
-                s->tx_frame_len = 0;
+                s->tx_frame_len     = 0;
+                s->tx_frame_control = desc.control;
             }
 
             if (!tulip_copy_tx_buffers(s, &desc)) {

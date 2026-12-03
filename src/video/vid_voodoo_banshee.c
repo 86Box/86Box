@@ -49,6 +49,9 @@
 #include <86box/vid_voodoo_regs.h>
 #include <86box/vid_voodoo_render.h>
 #include <86box/vid_voodoo_texture.h>
+#include <86box/vid_video_input.h>
+#include <86box/vid_vpx3225d.h>
+#include <86box/vid_msp3405d.h>
 
 #define ROM_BANSHEE                 "roms/video/voodoo/Pci_sg.rom"
 #define ROM_BANSHEE_AGP             "roms/video/voodoo/Agp_sg.rom"
@@ -161,6 +164,33 @@ typedef struct banshee_t {
     bool chroma_key_enabled;
 
     void *i2c, *i2c_ddc, *ddc;
+
+    vpx3225d_t              vpx;
+    msp3405d_t              msp;
+    bool                    vpx_present;
+    video_input_consumer_t *vin_consumer;
+    bool                    vin_active;
+    bool                    vin_odd;
+    bool                    vin_pal;
+    uint8_t                *vpx_field_pixels;
+    pc_timer_t              vmi_timer;
+    bool                    vmi_timer_registered;
+    uint32_t                vidInFormat;
+    uint32_t                vidTvOutBlankHCount;
+    uint32_t                vidInXDecimDeltas;
+    uint32_t                vidInDecimInitErrs;
+    uint32_t                vidInYDecimDeltas;
+    uint32_t                vidPixelBufThold;
+    uint32_t                vidInAddr[3];
+    uint32_t                vidInStride;
+    uint8_t                 vmi_write_buf;
+    uint8_t                 vmi_last_buf;
+    uint8_t                 vmi_weave_phase;
+    bool                    vmi_last_even;
+
+    /* PLD on the VMI host bus of the 3500 TV (see banshee_vmi_host_*). */
+    bool                    vmi_pld_present;
+    uint8_t                 vmi_pld_regs[16];
 } banshee_t;
 
 enum {
@@ -192,9 +222,16 @@ enum {
     Video_hwCurLoc                     = 0x64,
     Video_hwCurC0                      = 0x68,
     Video_hwCurC1                      = 0x6c,
+    Video_vidInFormat                  = 0x70,
+    Video_vidTvOutBlankHCount          = 0x74,
     Video_vidSerialParallelPort        = 0x78,
+    Video_vidInXDecimDeltas            = 0x7c,
+    Video_vidInDecimInitErrs           = 0x80,
+    Video_vidInYDecimDeltas            = 0x84,
+    Video_vidPixelBufThold             = 0x88,
     Video_vidChromaKeyMin              = 0x8c,
     Video_vidChromaKeyMax              = 0x90,
+    Video_vidInStatusCurrentLine       = 0x94,
     Video_vidScreenSize                = 0x98,
     Video_vidOverlayStartCoords        = 0x9c,
     Video_vidOverlayEndScreenCoords    = 0xa0,
@@ -204,6 +241,11 @@ enum {
     Video_vidOverlayDvdyOffset         = 0xe0,
     Video_vidDesktopStartAddr          = 0xe4,
     Video_vidDesktopOverlayStride      = 0xe8,
+    Video_vidInAddr0                   = 0xec,
+    Video_vidInAddr1                   = 0xf0,
+    Video_vidInAddr2                   = 0xf4,
+    Video_vidInStride                  = 0xf8,
+    Video_vidCurrOverlayStartAddr      = 0xfc,
 };
 
 enum {
@@ -292,6 +334,35 @@ enum {
 #define PIX_FORMAT_RGB24                    2
 #define PIX_FORMAT_RGB32                    3
 
+/* VMI host interface (parallel bus to an external device) in vidSerialParallelPort. */
+#define VIDSERIAL_VMI_EN                    (1u << 0)
+#define VIDSERIAL_VMI_CS_N                  (1u << 1)
+#define VIDSERIAL_VMI_DS_N                  (1u << 2)
+#define VIDSERIAL_VMI_RW_N                  (1u << 3)
+#define VIDSERIAL_VMI_DTACK_N               (1u << 4)
+#define VIDSERIAL_VMI_DATA_OE_N             (1u << 5)
+#define VIDSERIAL_VMI_DATA_SHIFT            6
+#define VIDSERIAL_VMI_DATA_MASK             (0xffu << VIDSERIAL_VMI_DATA_SHIFT)
+#define VIDSERIAL_VMI_ADDR_SHIFT            14
+#define VIDSERIAL_VMI_ADDR_MASK             (0xfu << VIDSERIAL_VMI_ADDR_SHIFT)
+
+/* The 3500 TV has a PLD on the VMI host bus. 3dfxv3.vxd identifies it by
+   register 1 bits 7:5 = 100b, then takes its revision from register 3
+   bits 7:2 (valid range 1..3Eh). Register map, from the VxD's PLD helpers:
+     0: bits 3:0 mode (R/W), bit 4 last field odd, bit 5 video valid
+     1: bits 7:5 ID 100b, bits 4:0 R/W
+     2: field line count bits 7:0 (R/W)
+     3: bits 7:2 revision, bits 1:0 field line count bits 9:8 (R/W)
+   With no PLD the display driver leaves PLDRevisionID at 0 and DirectDraw
+   does not offer the CCIR656 video port connection that the capture drivers
+   use; while capturing, the VxD only hands over a buffer once reg 0 bit 5
+   is set. */
+#define V3TV_PLD_REG_STATUS                 0
+#define V3TV_PLD_REG_ID                     1
+#define V3TV_PLD_REG_REVISION               3
+#define V3TV_PLD_ID                         0x80
+#define V3TV_PLD_REVISION                   0x01
+
 #define VIDSERIAL_DDC_EN                    (1 << 18)
 #define VIDSERIAL_DDC_DCK_W                 (1 << 19)
 #define VIDSERIAL_DDC_DDA_W                 (1 << 20)
@@ -337,11 +408,308 @@ banshee_vga_vsync_enabled(banshee_t *banshee)
 static void
 banshee_update_irqs(banshee_t *banshee)
 {
-    if (banshee->vblank_irq > 0 && banshee_vga_vsync_enabled(banshee)) {
+    const bool vblank = (banshee->vblank_irq > 0) && banshee_vga_vsync_enabled(banshee);
+    const bool vmi    = (banshee->intrCtrl & (1u << 23)) && (banshee->intrCtrl & (1u << 21));
+    if (vblank || vmi) {
         pci_set_irq(banshee->pci_slot, PCI_INTA, &banshee->irq_state);
     } else {
         pci_clear_irq(banshee->pci_slot, PCI_INTA, &banshee->irq_state);
     }
+}
+
+static void
+banshee_write_intr_ctrl(banshee_t *banshee, uint32_t val)
+{
+    const uint32_t enable_mask  = 0x0030003fu;
+    const uint32_t pending_mask = 0x00c00fc0u;
+    if (val & (1u << 31)) {
+        const uint32_t clear = (~val) & pending_mask;
+        banshee->intrCtrl &= ~clear;
+    }
+    banshee->intrCtrl = (banshee->intrCtrl & ~enable_mask) | (val & enable_mask);
+    banshee_update_irqs(banshee);
+}
+
+static void
+banshee_vmi_pld_reset(banshee_t *banshee)
+{
+    memset(banshee->vmi_pld_regs, 0, sizeof(banshee->vmi_pld_regs));
+}
+
+static uint8_t
+banshee_vmi_pld_read(const banshee_t *banshee, uint8_t addr)
+{
+    const uint8_t *regs = banshee->vmi_pld_regs;
+
+    switch (addr) {
+        case V3TV_PLD_REG_STATUS:
+            /* Bits 3:0 are the mode set by the driver. Bit 5 reports a valid
+               video stream; the capture interrupt handler only hands over a
+               buffer while it is set. Bit 4 is the parity of the last
+               completed field (set = odd), the PLD's copy of vidInStatus
+               bit 18 inverted. */
+            return (regs[0] & 0x0f) | (banshee->vpx.signal ? 0x20 : 0x00) |
+                   (banshee->vmi_last_even ? 0x00 : 0x10);
+        case V3TV_PLD_REG_ID:
+            return V3TV_PLD_ID | (regs[1] & 0x1f);
+        case V3TV_PLD_REG_REVISION:
+            /* Bits 1:0 are bits 9:8 of the field line count, reg 2 holds 7:0. */
+            return (V3TV_PLD_REVISION << 2) | (regs[3] & 0x03);
+        default:
+            return regs[addr & 0xf];
+    }
+}
+
+static void
+banshee_vmi_pld_write(banshee_t *banshee, uint8_t addr, uint8_t val)
+{
+    static const uint8_t writable[16] = {
+        [V3TV_PLD_REG_STATUS]   = 0x0f,
+        [V3TV_PLD_REG_ID]       = 0x1f,
+        [2]                     = 0xff,
+        [V3TV_PLD_REG_REVISION] = 0x03,
+        [4 ... 15]              = 0xff,
+    };
+
+    addr &= 0xf;
+    banshee->vmi_pld_regs[addr] = val & writable[addr];
+}
+
+/* A host write cycle drives the data lines (DATA_OE_N low) and pulls RW_N
+   low while CS_N is low; latch the byte on the RW_N falling edge. */
+static void
+banshee_vmi_host_write(banshee_t *banshee, uint32_t old, uint32_t val)
+{
+    if (!banshee->vmi_pld_present || !(val & VIDSERIAL_VMI_EN))
+        return;
+    if ((val & (VIDSERIAL_VMI_CS_N | VIDSERIAL_VMI_RW_N | VIDSERIAL_VMI_DATA_OE_N)) != 0)
+        return;
+    if ((old & VIDSERIAL_VMI_EN) && !(old & VIDSERIAL_VMI_CS_N) && !(old & VIDSERIAL_VMI_RW_N))
+        return;
+
+    banshee_vmi_pld_write(banshee, (val & VIDSERIAL_VMI_ADDR_MASK) >> VIDSERIAL_VMI_ADDR_SHIFT,
+                          (val & VIDSERIAL_VMI_DATA_MASK) >> VIDSERIAL_VMI_DATA_SHIFT);
+}
+
+/* A host read cycle has CS_N and DS_N low with RW_N high; the PLD drives the
+   data lines and acknowledges at once. */
+static uint32_t
+banshee_vmi_host_read(const banshee_t *banshee, uint32_t ret)
+{
+    const uint32_t reg = banshee->vidSerialParallelPort;
+    if (!banshee->vmi_pld_present || !(reg & VIDSERIAL_VMI_EN) ||
+        (reg & (VIDSERIAL_VMI_CS_N | VIDSERIAL_VMI_DS_N)) || !(reg & VIDSERIAL_VMI_RW_N))
+        return ret;
+
+    const uint8_t addr = (reg & VIDSERIAL_VMI_ADDR_MASK) >> VIDSERIAL_VMI_ADDR_SHIFT;
+    ret &= ~(VIDSERIAL_VMI_DATA_MASK | VIDSERIAL_VMI_DTACK_N);
+    return ret | ((uint32_t) banshee_vmi_pld_read(banshee, addr) << VIDSERIAL_VMI_DATA_SHIFT);
+}
+
+static double
+banshee_vmi_period(const banshee_t *banshee)
+{
+    const bool pal = banshee->vpx_present ? vpx3225d_50hz(&banshee->vpx) : banshee->vin_pal;
+    return pal ? 20000.0 : (1000000.0 * 1001.0 / 60000.0);
+}
+
+static void
+banshee_vmi_reset_state(banshee_t *banshee)
+{
+    banshee->vmi_write_buf   = 0;
+    banshee->vmi_last_buf    = 3;
+    banshee->vmi_weave_phase = 0;
+    banshee->vmi_last_even   = false;
+}
+
+static int32_t
+banshee_sign_extend_13(uint32_t v)
+{
+    v &= 0x1fffu;
+    return (v & 0x1000u) ? (int32_t) (v | ~0x1fffu) : (int32_t) v;
+}
+
+static void
+banshee_vmi_write_vram(banshee_t *banshee, uint32_t addr, uint8_t byte, uint32_t y_line)
+{
+    if (addr >= banshee->svga.vram_max)
+        return;
+    banshee->svga.vram[addr]              = byte;
+    banshee->svga.changedvram[addr >> 12] = changeframecount;
+    if (y_line < 2048u)
+        banshee->voodoo->dirty_line[y_line] = 1;
+}
+
+static void
+banshee_vmi_poll(void *priv)
+{
+    banshee_t          *banshee = (banshee_t *) priv;
+    svga_t             *svga    = &banshee->svga;
+    const bool          odd     = banshee->vin_odd;
+    const bool          vmi_on  = (banshee->vidInFormat & (1u << 14)) != 0u &&
+                                  (banshee->vidSerialParallelPort & (1u << 28)) != 0u;
+    const bool          capture = vmi_on && vpx3225d_output(&banshee->vpx);
+    video_input_frame_t frame   = { 0 };
+    bool                signal  = false;
+
+    if (banshee->vin_consumer && banshee->vin_active) {
+        if (capture && !vpx3225d_scanning(&banshee->vpx))
+            (void) video_input_consumer_acquire_frame(banshee->vin_consumer, odd, &frame);
+        signal = frame.data != NULL || video_input_consumer_has_signal(banshee->vin_consumer);
+    }
+
+    vpx3225d_field(&banshee->vpx, signal, banshee->vin_pal, odd);
+
+    if (capture && !vpx3225d_scanning(&banshee->vpx) && banshee->vpx.signal && frame.data &&
+        banshee->vpx_field_pixels) {
+        vpx3225d_field_line_t lines[VPX3225D_MAX_FIELD_LINES];
+        const unsigned        count = vpx3225d_build_field(&banshee->vpx, odd, frame.data,
+                                                           frame.width, frame.height, frame.stride,
+                                                           banshee->vin_pal, banshee->vpx_field_pixels,
+                                                           lines, VPX3225D_MAX_FIELD_LINES);
+        const uint32_t base       = banshee->vidInAddr[banshee->vmi_write_buf] & 0xffffffu;
+        const uint32_t stride     = banshee->vidInStride & 0x7fffu;
+        const bool     tiled      = (banshee->vidInFormat & (1u << 11)) != 0u;
+        const bool     weave      = (banshee->vidInFormat & (1u << 4)) != 0u;
+        const uint32_t fmt        = (banshee->vidInFormat >> 1) & 7u;
+        const bool     h_decim    = (banshee->vidInFormat & (1u << 20)) != 0u;
+        const bool     v_decim    = (banshee->vidInFormat & (1u << 21)) != 0u;
+        const int32_t  x_d1       = (int32_t) (banshee->vidInXDecimDeltas & 0xfffu);
+        const int32_t  x_d2       = (int32_t) ((banshee->vidInXDecimDeltas >> 16) & 0xfffu);
+        const int32_t  y_d1       = (int32_t) (banshee->vidInYDecimDeltas & 0xfffu);
+        const int32_t  y_d2       = (int32_t) ((banshee->vidInYDecimDeltas >> 16) & 0xfffu);
+        int32_t        y_err      = v_decim ? banshee_sign_extend_13(banshee->vidInDecimInitErrs >> 16) : 0;
+        const int32_t  x_err_init = h_decim ? banshee_sign_extend_13(banshee->vidInDecimInitErrs) : 0;
+        const uint32_t tile_pitch = stride * 128u * 32u;
+        uint32_t       dst_y      = 0;
+
+        /* The VMI port stores every line the VPX sends, including the lines
+           of its VBI window ahead of the picture; the drivers size the field
+           as VBI lines + picture lines. There is no analog VBI in a host
+           frame, so those lines are sent as black at the picture width. */
+        static const uint8_t vbi_black[4] = { 0x80, 0x10, 0x80, 0x10 };
+        unsigned             vbi_bytes    = 0;
+        for (unsigned y = 0; y < count && !vbi_bytes; ++y) {
+            if (lines[y].data && lines[y].bytes >= 4u)
+                vbi_bytes = lines[y].bytes & ~3u;
+        }
+
+        for (unsigned y = 0; y < count; ++y) {
+            const bool vbi_line = !lines[y].data;
+            if (vbi_line ? !vbi_bytes : lines[y].bytes < 4u)
+                continue;
+            if (v_decim) {
+                if (y_err < 0) {
+                    y_err += y_d1;
+                    continue;
+                }
+                y_err -= y_d2;
+            }
+
+            const uint32_t y_line   = weave ? (2u * dst_y + (odd ? 1u : 0u)) : dst_y;
+            const uint32_t row_base = tiled ? (base + (y_line >> 5) * tile_pitch + (y_line & 31u) * 128u)
+                                            : (base + y_line * stride);
+            const unsigned pairs    = (vbi_line ? vbi_bytes : lines[y].bytes) / 4u;
+            int32_t        x_err    = x_err_init;
+            uint32_t       dst_x    = 0;
+
+            for (unsigned p = 0; p < pairs; ++p) {
+                const uint8_t *px = vbi_line ? vbi_black : &lines[y].data[p * 4u];
+                uint8_t        u  = px[0];
+                uint8_t        y0 = px[1];
+                uint8_t        v  = px[2];
+                uint8_t        y1 = px[3];
+                if (h_decim) {
+                    /* Evaluate two-pixel pair together so 4:2:2 chroma stays aligned. */
+                    bool keep0 = true, keep1 = true;
+                    if (x_err < 0) {
+                        x_err += x_d1;
+                        keep0 = false;
+                    } else {
+                        x_err -= x_d2;
+                    }
+                    if (x_err < 0) {
+                        x_err += x_d1;
+                        keep1 = false;
+                    } else {
+                        x_err -= x_d2;
+                    }
+                    if (!keep0 && !keep1)
+                        continue;
+                    if (!keep0)
+                        y0 = y1;
+                }
+
+                uint8_t out_bytes[4];
+                if (fmt == 5u) {
+                    /* YUYV 4:2:2 */
+                    out_bytes[0] = y0;
+                    out_bytes[1] = u;
+                    out_bytes[2] = y1;
+                    out_bytes[3] = v;
+                } else {
+                    /* UYVY 4:2:2 (fmt == 6) or unpacked 4:1:1 fallback (fmt == 4) */
+                    out_bytes[0] = u;
+                    out_bytes[1] = y0;
+                    out_bytes[2] = v;
+                    out_bytes[3] = y1;
+                }
+
+                for (uint32_t b = 0; b < 4u; ++b) {
+                    const uint32_t x_off = dst_x * 4u + b;
+                    const uint32_t addr  = tiled ? (row_base + (x_off & 127u) + (x_off >> 7) * 4096u)
+                                                 : (row_base + x_off);
+                    banshee_vmi_write_vram(banshee, addr, out_bytes[b], y_line);
+                }
+                ++dst_x;
+            }
+            ++dst_y;
+        }
+
+        const bool complete = !weave || (banshee->vmi_weave_phase & 1u) != 0u;
+        banshee->vmi_weave_phase ^= 1u;
+        if (complete) {
+            banshee->vmi_last_buf  = banshee->vmi_write_buf;
+            banshee->vmi_last_even = !odd;
+
+            const uint32_t buf_sel   = (banshee->vidInFormat >> 9) & 3u;
+            const uint8_t  buf_count = (buf_sel == 2u) ? 3u : ((buf_sel == 1u) ? 2u : 1u);
+            banshee->vmi_write_buf   = (uint8_t) ((banshee->vmi_write_buf + 1u) % buf_count);
+
+            if (banshee->vidProcCfg & (1u << 9)) {
+                const uint32_t ov_addr     = banshee->vidInAddr[banshee->vmi_last_buf] & 0xffffffu;
+                svga->overlay.addr         = ov_addr;
+                svga->overlay_latch.addr   = ov_addr;
+                svga->fullchange           = changeframecount;
+                memset(banshee->voodoo->dirty_line, 1, sizeof(banshee->voodoo->dirty_line));
+            }
+
+            banshee->intrCtrl |= (1u << 23);
+            banshee_update_irqs(banshee);
+        }
+    }
+
+    banshee->vin_odd = !odd;
+    timer_on_auto(&banshee->vmi_timer, banshee_vmi_period(banshee));
+}
+
+static void
+banshee_vin_notify(void *priv, bool active, bool pal)
+{
+    banshee_t *banshee = (banshee_t *) priv;
+    banshee->vin_active   = active;
+    banshee->vin_odd      = false;
+    banshee->vin_pal      = pal;
+    banshee->vpx.signal   = false;
+    banshee->vpx.pal      = pal;
+
+    if (active && banshee->vpx_present && !banshee->vpx_field_pixels) {
+        banshee->vpx_field_pixels = malloc(VPX3225D_MAX_WIDTH * VIDEO_INPUT_PAL_HEIGHT);
+        if (!banshee->vpx_field_pixels)
+            fatal("Voodoo3: could not allocate VPX field buffer\n");
+    }
+    if (banshee->vpx_present && banshee->vmi_timer_registered)
+        timer_on_auto(&banshee->vmi_timer, banshee_vmi_period(banshee));
 }
 
 static void
@@ -942,12 +1310,48 @@ banshee_ext_outl(uint16_t addr, uint32_t val, void *priv)
             break;
 
         case Video_vidSerialParallelPort:
+            if ((banshee->vidSerialParallelPort & (1u << 28)) && !(val & (1u << 28)))
+                banshee_vmi_reset_state(banshee);
+            banshee_vmi_host_write(banshee, banshee->vidSerialParallelPort, val);
             banshee->vidSerialParallelPort = val;
 #if 0
             banshee_log("vidSerialParallelPort: write %08x %08x %04x(%08x):%08x\n", val, val & (VIDSERIAL_DDC_DCK_W | VIDSERIAL_DDC_DDA_W), CS,cs,cpu_state.pc);
 #endif
             i2c_gpio_set(banshee->i2c_ddc, !!(val & VIDSERIAL_DDC_DCK_W), !!(val & VIDSERIAL_DDC_DDA_W));
             i2c_gpio_set(banshee->i2c, !!(val & VIDSERIAL_I2C_SCK_W), !!(val & VIDSERIAL_I2C_SDA_W));
+            break;
+
+        case Video_vidInFormat:
+            if (!(banshee->vidInFormat & (1u << 14)) && (val & (1u << 14)))
+                banshee_vmi_reset_state(banshee);
+            banshee->vidInFormat = val;
+            break;
+        case Video_vidTvOutBlankHCount:
+            banshee->vidTvOutBlankHCount = val;
+            break;
+        case Video_vidInXDecimDeltas:
+            banshee->vidInXDecimDeltas = val;
+            break;
+        case Video_vidInDecimInitErrs:
+            banshee->vidInDecimInitErrs = val;
+            break;
+        case Video_vidInYDecimDeltas:
+            banshee->vidInYDecimDeltas = val;
+            break;
+        case Video_vidPixelBufThold:
+            banshee->vidPixelBufThold = val;
+            break;
+        case Video_vidInAddr0:
+            banshee->vidInAddr[0] = val & 0xffffffu;
+            break;
+        case Video_vidInAddr1:
+            banshee->vidInAddr[1] = val & 0xffffffu;
+            break;
+        case Video_vidInAddr2:
+            banshee->vidInAddr[2] = val & 0xffffffu;
+            break;
+        case Video_vidInStride:
+            banshee->vidInStride = val & 0x7fffu;
             break;
 
         case Video_vidChromaKeyMin:
@@ -1222,6 +1626,7 @@ banshee_ext_inl(uint16_t addr, void *priv)
                 if (i2c_gpio_get_sda(banshee->i2c))
                     ret |= VIDSERIAL_I2C_SDA_R;
             }
+            ret = banshee_vmi_host_read(banshee, ret);
 #if 0
             banshee_log("vidSerialParallelPort: read %08x %08x  %04x(%08x):%08x\n", ret, ret & (VIDSERIAL_DDC_DCK_R | VIDSERIAL_DDC_DDA_R), CS,cs,cpu_state.pc);
 #endif
@@ -1260,6 +1665,44 @@ banshee_ext_inl(uint16_t addr, void *priv)
             break;
         case Video_vidDesktopOverlayStride:
             ret = banshee->vidDesktopOverlayStride;
+            break;
+        case Video_vidInFormat:
+            ret = banshee->vidInFormat;
+            break;
+        case Video_vidTvOutBlankHCount:
+            ret = banshee->vidTvOutBlankHCount;
+            break;
+        case Video_vidInXDecimDeltas:
+            ret = banshee->vidInXDecimDeltas;
+            break;
+        case Video_vidInDecimInitErrs:
+            ret = banshee->vidInDecimInitErrs;
+            break;
+        case Video_vidInYDecimDeltas:
+            ret = banshee->vidInYDecimDeltas;
+            break;
+        case Video_vidPixelBufThold:
+            ret = banshee->vidPixelBufThold;
+            break;
+        case Video_vidInStatusCurrentLine:
+            ret = ((uint32_t) svga->vc & 0x7ffu) |
+                  (((uint32_t) banshee->vmi_last_buf & 3u) << 16) |
+                  (banshee->vmi_last_even ? (1u << 18) : 0u);
+            break;
+        case Video_vidInAddr0:
+            ret = banshee->vidInAddr[0];
+            break;
+        case Video_vidInAddr1:
+            ret = banshee->vidInAddr[1];
+            break;
+        case Video_vidInAddr2:
+            ret = banshee->vidInAddr[2];
+            break;
+        case Video_vidInStride:
+            ret = banshee->vidInStride;
+            break;
+        case Video_vidCurrOverlayStartAddr:
+            ret = svga->overlay.addr & 0xffffffu;
             break;
 
         default:
@@ -1429,7 +1872,7 @@ banshee_reg_readl(uint32_t addr, void *priv)
                     break;
 
                 case SST_intrCtrl:
-                    ret = banshee->intrCtrl & 0x0030003f;
+                    ret = banshee->intrCtrl & 0x00f00fffu;
                     break;
 
                 case 0x08:
@@ -1483,7 +1926,7 @@ banshee_reg_readl(uint32_t addr, void *priv)
                     break;
 
                 case SST_intrCtrl:
-                    ret = banshee->intrCtrl & 0x0030003f;
+                    ret = banshee->intrCtrl & 0x00f00fffu;
                     break;
 
                 case SST_fbzColorPath:
@@ -1833,7 +2276,7 @@ banshee_reg_writel(uint32_t addr, uint32_t val, void *priv)
 
         case 0x0100000: /*2D registers*/
             if ((addr & 0x3fc) == SST_intrCtrl) {
-                banshee->intrCtrl = val & 0x0030003f;
+                banshee_write_intr_ctrl(banshee, val);
             } else {
                 voodoo_queue_command(voodoo, (addr & 0x1fc) | FIFO_WRITEL_2DREG, val);
             }
@@ -1845,7 +2288,7 @@ banshee_reg_writel(uint32_t addr, uint32_t val, void *priv)
         case 0x0500000: /*3D registers*/
             switch (addr & 0x3fc) {
                 case SST_intrCtrl:
-                    banshee->intrCtrl = val & 0x0030003f;
+                    banshee_write_intr_ctrl(banshee, val);
 #if 0
                     banshee_log("intrCtrl=%08x\n", val);
 #endif
@@ -2993,6 +3436,9 @@ banshee_set_overlay_addr(void *priv, UNUSED(uint32_t addr))
     banshee_t *banshee = (banshee_t *) priv;
     voodoo_t  *voodoo  = banshee->voodoo;
 
+    if (banshee->vpx_present && (banshee->vidProcCfg & (1u << 9)))
+        return;
+
     banshee->svga.overlay.addr       = banshee->voodoo->leftOverlayBuf & 0xfffffff;
     banshee->svga.overlay_latch.addr = banshee->voodoo->leftOverlayBuf & 0xfffffff;
     memset(voodoo->dirty_line, 1, sizeof(voodoo->dirty_line));
@@ -3478,11 +3924,30 @@ banshee_init_common(const device_t *info, const char *fn, const int has_sgram,
     banshee->voodoo->cmd_status_2 = (1 << 28);
     voodoo_generate_filter_v1(banshee->voodoo);
 
-    banshee->vidSerialParallelPort = VIDSERIAL_DDC_DCK_W | VIDSERIAL_DDC_DDA_W;
+    banshee->vidSerialParallelPort = VIDSERIAL_DDC_DCK_W | VIDSERIAL_DDC_DDA_W |
+                                     VIDSERIAL_I2C_SCK_W | VIDSERIAL_I2C_SDA_W;
 
     banshee->i2c     = i2c_gpio_init("i2c_voodoo_banshee");
     banshee->i2c_ddc = i2c_gpio_init("ddc_voodoo_banshee");
     banshee->ddc     = ddc_init(i2c_gpio_get_bus(banshee->i2c_ddc));
+
+    banshee_vmi_reset_state(banshee);
+    banshee->vpx_present = (type == TYPE_V3_3500 || type == TYPE_V3_3500_SI);
+    if (banshee->vpx_present) {
+        vpx3225d_reset(&banshee->vpx);
+        vpx3225d_i2c_attach(i2c_gpio_get_bus(banshee->i2c), VPX3225D_DEFAULT_ADDRESS, &banshee->vpx);
+        banshee->vmi_pld_present = true;
+        banshee_vmi_pld_reset(banshee);
+        msp3405d_reset(&banshee->msp);
+        msp3405d_i2c_attach(i2c_gpio_get_bus(banshee->i2c), MSP3405D_DEFAULT_ADDRESS, &banshee->msp);
+        /* The board's audio out (MSP SCART1) goes to the sound card's line in. */
+        msp3405d_audio_attach(&banshee->msp);
+        banshee->vpx_field_pixels = malloc(VPX3225D_MAX_WIDTH * VIDEO_INPUT_PAL_HEIGHT);
+        banshee->vin_consumer     = video_input_consumer_attach(banshee_vin_notify, banshee);
+        timer_add(&banshee->vmi_timer, banshee_vmi_poll, banshee, 0);
+        banshee->vmi_timer_registered = true;
+        timer_on_auto(&banshee->vmi_timer, banshee_vmi_period(banshee));
+    }
 
     banshee->svga.conv_16to32 = banshee_conv_16to32;
 
@@ -3695,6 +4160,19 @@ static void
 banshee_close(void *priv)
 {
     banshee_t *banshee = (banshee_t *) priv;
+
+    if (banshee->vmi_timer_registered)
+        timer_disable(&banshee->vmi_timer);
+    if (banshee->vin_consumer) {
+        video_input_consumer_detach(banshee->vin_consumer);
+        banshee->vin_consumer = NULL;
+    }
+    if (banshee->vpx_present) {
+        vpx3225d_i2c_detach(i2c_gpio_get_bus(banshee->i2c), VPX3225D_DEFAULT_ADDRESS, &banshee->vpx);
+        msp3405d_i2c_detach(i2c_gpio_get_bus(banshee->i2c), MSP3405D_DEFAULT_ADDRESS, &banshee->msp);
+        msp3405d_audio_detach(&banshee->msp);
+    }
+    free(banshee->vpx_field_pixels);
 
     voodoo_card_close(banshee->voodoo);
     svga_close(&banshee->svga);

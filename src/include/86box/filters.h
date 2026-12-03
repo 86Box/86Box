@@ -3,6 +3,18 @@
 
 #include <math.h>
 
+/* An IIR filter fed with zeros decays into the denormals and, rounding at
+   their granularity, can stay there for good instead of reaching zero.
+   Every operation on a denormal is slow on x86. Values this small are far
+   below one output step. */
+#define FILTER_FLOOR 1e-20
+
+static inline double
+filter_flush(const double v)
+{
+    return (fabs(v) < FILTER_FLOOR) ? 0.0 : v;
+}
+
 #define NCoef 2
 
 /* fc=150Hz */
@@ -36,6 +48,7 @@ adgold_highpass_iir(int i, float NewSample)
     y[i][0] = ACoef[0] * x[i][0];
     for (n = 1; n <= NCoef; n++)
         y[i][0] += ACoef[n] * x[i][n] - BCoef[n] * y[i][n];
+    y[i][0] = filter_flush(y[i][0]);
 
     return y[i][0];
 }
@@ -71,6 +84,7 @@ adgold_lowpass_iir(int i, float NewSample)
     y[i][0] = ACoef[0] * x[i][0];
     for (n = 1; n <= NCoef; n++)
         y[i][0] += ACoef[n] * x[i][n] - BCoef[n] * y[i][n];
+    y[i][0] = filter_flush(y[i][0]);
 
     return y[i][0];
 }
@@ -106,6 +120,7 @@ adgold_pseudo_stereo_iir(int i, float NewSample)
     y[i][0] = ACoef[0] * x[i][0];
     for (n = 1; n <= NCoef; n++)
         y[i][0] += ACoef[n] * x[i][n] - BCoef[n] * y[i][n];
+    y[i][0] = filter_flush(y[i][0]);
 
     return y[i][0];
 }
@@ -141,6 +156,7 @@ dss_iir(float NewSample)
     y[0] = ACoef[0] * x[0];
     for (n = 1; n <= NCoef; n++)
         y[0] += ACoef[n] * x[n] - BCoef[n] * y[n];
+    y[0] = filter_flush(y[0]);
 
     return y[0];
 }
@@ -176,6 +192,7 @@ dac_iir(int i, float NewSample)
     y[i][0] = ACoef[0] * x[i][0];
     for (n = 1; n <= NCoef; n++)
         y[i][0] += ACoef[n] * x[i][n] - BCoef[n] * y[i][n];
+    y[i][0] = filter_flush(y[i][0]);
 
     return y[i][0];
 }
@@ -276,6 +293,7 @@ low_iir(int c, int i, double NewSample)
     y[c][i][0] = ACoef[0] * x[c][i][0];
     for (n = 1; n <= NCoef; n++)
         y[c][i][0] += ACoef[n] * x[c][i][n] - BCoef[n] * y[c][i][n];
+    y[c][i][0] = filter_flush(y[c][i][0]);
 
     return y[c][i][0];
 }
@@ -303,6 +321,7 @@ low_cut_iir(int c, int i, double NewSample)
     y[c][i][0] = ACoef[0] * x[c][i][0];
     for (n = 1; n <= NCoef; n++)
         y[c][i][0] += ACoef[n] * x[c][i][n] - BCoef[n] * y[c][i][n];
+    y[c][i][0] = filter_flush(y[c][i][0]);
 
     return y[c][i][0];
 }
@@ -329,6 +348,7 @@ high_iir(int c, int i, double NewSample)
     y[c][i][0] = ACoef[0] * x[c][i][0];
     for (n = 1; n <= NCoef; n++)
         y[c][i][0] += ACoef[n] * x[c][i][n] - BCoef[n] * y[c][i][n];
+    y[c][i][0] = filter_flush(y[c][i][0]);
 
     return y[c][i][0];
 }
@@ -355,6 +375,7 @@ high_cut_iir(int c, int i, double NewSample)
     y[c][i][0] = ACoef[0] * x[c][i][0];
     for (n = 1; n <= NCoef; n++)
         y[c][i][0] += ACoef[n] * x[c][i][n] - BCoef[n] * y[c][i][n];
+    y[c][i][0] = filter_flush(y[c][i][0]);
 
     return y[c][i][0];
 }
@@ -389,6 +410,7 @@ deemph_iir(int i, double NewSample)
     y[i][0] = ACoef[0] * x[i][0];
     for (n = 1; n <= NCoef; n++)
         y[i][0] += ACoef[n] * x[i][n] - BCoef[n] * y[i][n];
+    y[i][0] = filter_flush(y[i][0]);
 
     return y[i][0];
 }
@@ -419,6 +441,7 @@ sb_iir(int c, int i, double NewSample)
     y[c][i][0] = ACoef[0] * x[c][i][0];
     for (n = 1; n <= NCoef; n++)
         y[c][i][0] += ACoef[n] * x[c][i][n] - BCoef[n] * y[c][i][n];
+    y[c][i][0] = filter_flush(y[c][i][0]);
 
     return y[c][i][0];
 }
@@ -427,12 +450,26 @@ sb_iir(int c, int i, double NewSample)
 #define NCoef      1
 #define SB16_NCoef 51
 
+/* Counts the zero inputs in a row: once the whole history of a FIR filter
+   (SB16_NCoef + 1 samples) is zero, so is its output. */
+static inline int
+fir_all_zero(int *zeros, const double NewSample)
+{
+    if (NewSample != 0.0)
+        *zeros = 0;
+    else if (*zeros <= SB16_NCoef)
+        (*zeros)++;
+
+    return *zeros > SB16_NCoef;
+}
+
 extern double low_fir_sb16_coef[SB16_NCoef];
 
 static inline double
 low_fir_sb16(int i, double NewSample)
 {
     static double x[2][SB16_NCoef + 1]; // input samples
+    static int    zeros[2] = { SB16_NCoef + 1, SB16_NCoef + 1 };
     static int    pos    = 0;
     double        out    = 0.0;
     int           n;
@@ -440,10 +477,12 @@ low_fir_sb16(int i, double NewSample)
     /* Calculate the new output */
     x[i][pos] = NewSample;
 
-    for (n = 0; n < ((SB16_NCoef + 1) - pos) && n < SB16_NCoef; n++)
-        out += low_fir_sb16_coef[n] * x[i][n + pos];
-    for (; n < SB16_NCoef; n++)
-        out += low_fir_sb16_coef[n] * x[i][(n + pos) - (SB16_NCoef + 1)];
+    if (!fir_all_zero(&zeros[i], NewSample)) {
+        for (n = 0; n < ((SB16_NCoef + 1) - pos) && n < SB16_NCoef; n++)
+            out += low_fir_sb16_coef[n] * x[i][n + pos];
+        for (; n < SB16_NCoef; n++)
+            out += low_fir_sb16_coef[n] * x[i][(n + pos) - (SB16_NCoef + 1)];
+    }
 
     if (i == 1) {
         pos++;
@@ -460,6 +499,7 @@ static inline double
 low_fir_ad1848(int i, double NewSample)
 {
     static double x[2][SB16_NCoef + 1]; // input samples
+    static int    zeros[2] = { SB16_NCoef + 1, SB16_NCoef + 1 };
     static int    pos    = 0;
     double        out    = 0.0;
     int           n;
@@ -467,10 +507,12 @@ low_fir_ad1848(int i, double NewSample)
     /* Calculate the new output */
     x[i][pos] = NewSample;
 
-    for (n = 0; n < ((SB16_NCoef + 1) - pos) && n < SB16_NCoef; n++)
-        out += low_fir_ad1848_coef[n] * x[i][n + pos];
-    for (; n < SB16_NCoef; n++)
-        out += low_fir_ad1848_coef[n] * x[i][(n + pos) - (SB16_NCoef + 1)];
+    if (!fir_all_zero(&zeros[i], NewSample)) {
+        for (n = 0; n < ((SB16_NCoef + 1) - pos) && n < SB16_NCoef; n++)
+            out += low_fir_ad1848_coef[n] * x[i][n + pos];
+        for (; n < SB16_NCoef; n++)
+            out += low_fir_ad1848_coef[n] * x[i][(n + pos) - (SB16_NCoef + 1)];
+    }
 
     if (i == 1) {
         pos++;
@@ -487,6 +529,7 @@ static inline double
 low_fir_ess_dac2(int i, double NewSample)
 {
     static double x[2][SB16_NCoef + 1]; // input samples
+    static int    zeros[2] = { SB16_NCoef + 1, SB16_NCoef + 1 };
     static int    pos    = 0;
     double        out    = 0.0;
     int           n;
@@ -494,10 +537,12 @@ low_fir_ess_dac2(int i, double NewSample)
     /* Calculate the new output */
     x[i][pos] = NewSample;
 
-    for (n = 0; n < ((SB16_NCoef + 1) - pos) && n < SB16_NCoef; n++)
-        out += low_fir_ess_dac2_coef[n] * x[i][n + pos];
-    for (; n < SB16_NCoef; n++)
-        out += low_fir_ess_dac2_coef[n] * x[i][(n + pos) - (SB16_NCoef + 1)];
+    if (!fir_all_zero(&zeros[i], NewSample)) {
+        for (n = 0; n < ((SB16_NCoef + 1) - pos) && n < SB16_NCoef; n++)
+            out += low_fir_ess_dac2_coef[n] * x[i][n + pos];
+        for (; n < SB16_NCoef; n++)
+            out += low_fir_ess_dac2_coef[n] * x[i][(n + pos) - (SB16_NCoef + 1)];
+    }
 
     if (i == 1) {
         pos++;
@@ -514,6 +559,7 @@ static inline double
 low_fir_pas16(const int i, const double NewSample)
 {
     static double x[2][SB16_NCoef + 1]; // input samples
+    static int    zeros[2] = { SB16_NCoef + 1, SB16_NCoef + 1 };
     static int    pos = 0;
     double        out = 0.0;
     int           n;
@@ -521,10 +567,12 @@ low_fir_pas16(const int i, const double NewSample)
     /* Calculate the new output */
     x[i][pos] = NewSample;
 
-    for (n = 0; n < ((SB16_NCoef + 1) - pos) && n < SB16_NCoef; n++)
-        out += low_fir_pas16_coef[n] * x[i][n + pos];
-    for (; n < SB16_NCoef; n++)
-        out += low_fir_pas16_coef[n] * x[i][(n + pos) - (SB16_NCoef + 1)];
+    if (!fir_all_zero(&zeros[i], NewSample)) {
+        for (n = 0; n < ((SB16_NCoef + 1) - pos) && n < SB16_NCoef; n++)
+            out += low_fir_pas16_coef[n] * x[i][n + pos];
+        for (; n < SB16_NCoef; n++)
+            out += low_fir_pas16_coef[n] * x[i][(n + pos) - (SB16_NCoef + 1)];
+    }
 
     if (i == 1) {
         pos++;

@@ -182,6 +182,14 @@ extern void sound_in_remove_handler(void (*put_buffer)(int16_t *buffer,
 struct pc_timer_t;
 extern uint64_t sound_poll_offset_delay(struct pc_timer_t *timer, uint64_t latch);
 
+/* A device cabled to the sound cards' line in (a TV card's audio out, say).
+   mix() adds `frames` stereo frames at `rate` Hz into buffer, saturating;
+   it is called whenever a card is taking input. */
+extern void sound_in_add_source(void (*mix)(int16_t *buffer, int frames, int rate, void *priv),
+                                void *priv);
+extern void sound_in_remove_source(void (*mix)(int16_t *buffer, int frames, int rate, void *priv),
+                                   void *priv);
+
 extern void sound_in_start_input(void);
 extern void sound_in_stop_input(void);
 extern void sound_in_set_test_tone(double hz, double dbfs); /* automation "audio tone" */

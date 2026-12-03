@@ -628,25 +628,22 @@ SettingsHarddisks::onTableRowChanged(const QModelIndex &current)
                                        (bus != HDD_BUS_IDE && bus != HDD_BUS_ATAPI && bus != HDD_BUS_SCSI &&
                                         bus != HDD_BUS_LPT));
 
-    auto *model = ui->comboBoxBus->model();
-    auto  match = model->match(model->index(0, 0), Qt::UserRole, bus);
-    if (!match.isEmpty())
-        ui->comboBoxBus->setCurrentIndex(match.first().row());
+    const int busIndex = ui->comboBoxBus->findData(bus);
+    if (busIndex >= 0)
+        ui->comboBoxBus->setCurrentIndex(busIndex);
 
-    model = ui->comboBoxChannel->model();
-    match = model->match(model->index(0, 0), Qt::UserRole, busChannel);
-    if (!match.isEmpty())
-        ui->comboBoxChannel->setCurrentIndex(match.first().row());
+    const int channelIndex = ui->comboBoxChannel->findData(busChannel);
+    if (channelIndex >= 0)
+        ui->comboBoxChannel->setCurrentIndex(channelIndex);
 
     if (!hidden)
         repopulateSpeeds(static_cast<int>(bus), static_cast<int>(busChannel), speed, true);
     else
         populateAudioProfiles();
 
-    model = ui->comboBoxAudio->model();
-    match = model->match(model->index(0, 0), Qt::UserRole, audio);
-    if (!match.isEmpty())
-        ui->comboBoxAudio->setCurrentIndex(match.first().row());
+    const int audioIndex = ui->comboBoxAudio->findData(audio);
+    if (audioIndex >= 0)
+        ui->comboBoxAudio->setCurrentIndex(audioIndex);
 
     reloadBusChannels();
 }
