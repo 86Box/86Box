@@ -28,6 +28,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include <stdio.h>
+#include <stdarg.h>
 #include <string.h>
 #include <wchar.h>
 #define HAVE_STDARG_H
@@ -48,6 +49,7 @@
 #include "xtce_core.h"
 #include "xtce_86box.h"
 
+#define ENABLE_XTCE_LOG 1
 #ifdef ENABLE_XTCE_LOG
 int xtce_do_log = ENABLE_XTCE_LOG;
 
@@ -822,6 +824,23 @@ execxtce(int32_t cycs)
             nmi_enable = 1;
 
         export_state();
+#ifdef ENABLE_XTCE_LOG
+        {
+            static uint32_t last_cs_ip = 0xffffffff;
+            static uint32_t same_count;
+            const uint32_t  cs_ip      = ((uint32_t) cpu_state.seg_cs.seg << 16) | cpu_state.pc;
+
+            if (cs_ip != last_cs_ip) {
+                last_cs_ip = cs_ip;
+                same_count = 0;
+            } else if ((++same_count & 0xffff) == 0x1000) {
+                xtce_log("XTCE: stuck at %04X:%04X x%u op=%02X AX=%04X BX=%04X CX=%04X DX=%04X SP=%04X "
+                         "FL=%04X nmi=%d/%d/%d cycles=%d\n",
+                         CS, cpu_state.pc, same_count, ret, AX, BX, CX, DX, SP, cpu_state.flags, nmi,
+                         nmi_enable, nmi_mask, cpu_state._cycles);
+            }
+        }
+#endif
 #ifdef USE_GDBSTUB
         if (gdbstub_instruction())
             return;
