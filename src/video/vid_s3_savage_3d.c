@@ -49,6 +49,7 @@
 #include <86box/video.h>
 #include <86box/vid_svga.h>
 #include <86box/vid_s3_savage.h>
+#include <86box/agpgart.h>
 
 #ifdef ENABLE_S3_SAVAGE_3D_LOG
 int s3_savage_3d_do_log = ENABLE_S3_SAVAGE_3D_LOG;
@@ -266,6 +267,7 @@ typedef struct raster_t {
    new generation starts (see draw_triangle()). */
 #define DXT_CACHE 256
 #define ROW_CACHE 512
+#define SYS_PAGES 64
 
 /* The four taps of the last bilinear lookup of a stage in a mip level (by
    the level's parity, for trilinear filtering): neighbouring pixels of a
@@ -297,6 +299,10 @@ typedef struct tex_cache_t {
     uint64_t row_key[ROW_CACHE];
     uint32_t row_texel[ROW_CACHE][4];
     tex_taps_t taps[2][2]; /* [stage][level & 1] */
+    /* System memory pages read this generation, see tex_bytes(). */
+    uint32_t       sys_page[SYS_PAGES];
+    uint32_t       sys_gen[SYS_PAGES];
+    const uint8_t *sys_ptr[SYS_PAGES];
 } tex_cache_t;
 
 /* x * 255 / 31 for 5-bit channels. */
@@ -353,38 +359,6 @@ clampf(float v, float lo, float hi)
 {
     return (v < lo) ? lo : ((v > hi) ? hi : v);
 }
-
-/* ------------------------------------------------------------------ */
-/* Memory                                                              */
-/* ------------------------------------------------------------------ */
-
-static inline uint8_t
-tex_rb(savage_t *dev, const tex_state_t *t, uint32_t addr)
-{
-    if (t->in_sys)
-        return mem_readb_phys(addr);
-    return dev->svga.vram[addr & dev->vram_mask];
-}
-
-static inline uint32_t
-tex_rl(savage_t *dev, const tex_state_t *t, uint32_t addr)
-{
-    if (t->in_sys)
-        return mem_readl_phys(addr);
-    if (!(addr & 3))
-        return *(uint32_t *) &dev->svga.vram[addr & dev->vram_mask];
-    return dev->svga.vram[addr & dev->vram_mask] | (dev->svga.vram[(addr + 1) & dev->vram_mask] << 8) |
-           (dev->svga.vram[(addr + 2) & dev->vram_mask] << 16) | ((uint32_t) dev->svga.vram[(addr + 3) & dev->vram_mask] << 24);
-}
-
-static inline uint16_t
-tex_rw(savage_t *dev, const tex_state_t *t, uint32_t addr)
-{
-    if (!t->in_sys && !(addr & 1))
-        return *(uint16_t *) &dev->svga.vram[addr & dev->vram_mask];
-    return tex_rb(dev, t, addr) | (tex_rb(dev, t, addr + 1) << 8);
-}
-
 
 /* ------------------------------------------------------------------ */
 /* Textures                                                            */
@@ -787,18 +761,62 @@ rgb565_to_argb(uint16_t c)
     return 0xff000000 | (((r << 3) | (r >> 2)) << 16) | (((g << 2) | (g >> 4)) << 8) | ((b << 3) | (b >> 2));
 }
 
+/* len (at most 16) bytes of texture memory at a, as the texel reads see
+   them. System memory is read in place through a page pointer looked up
+   once per page and cache generation (each triangle with such a texture
+   starts one), as the Mach64 rasteriser does: the AGP aperture's handlers
+   would otherwise translate every byte through the GART. */
+static void
+tex_bytes(tex_cache_t *tc, const tex_state_t *t, uint32_t a, uint8_t *buf, int len)
+{
+    savage_t *dev = tc->r->dev;
+
+    if (!t->in_sys) {
+        uint32_t m = dev->vram_mask;
+
+        if (((a & m) + (uint32_t) len) <= (m + 1))
+            memcpy(buf, &dev->svga.vram[a & m], len);
+        else {
+            for (int i = 0; i < len; i++)
+                buf[i] = dev->svga.vram[(a + i) & m];
+        }
+        return;
+    }
+    if (((a & 0xfff) + (uint32_t) len) <= 0x1000) {
+        uint32_t page = a & ~0xfffu;
+        int      e    = (page >> 12) & (SYS_PAGES - 1);
+
+        if ((tc->sys_page[e] != page) || (tc->sys_gen[e] != tc->gen)) {
+            tc->sys_page[e] = page;
+            tc->sys_gen[e]  = tc->gen;
+            tc->sys_ptr[e]  = agpgart_bus_ptr(page, 0x1000);
+        }
+        if (tc->sys_ptr[e]) {
+            memcpy(buf, tc->sys_ptr[e] + (a & 0xfff), len);
+            return;
+        }
+    }
+    for (int i = 0; i < len; i++)
+        buf[i] = mem_readb_phys(a + i);
+}
+
 /* Decode one 4x4 S3TC block into ARGB8888 texels. */
 static void
-dxt_decode(savage_t *dev, const tex_state_t *t, uint32_t blk, uint32_t *out)
+dxt_decode(tex_cache_t *tc, const tex_state_t *t, uint32_t blk, uint32_t *out)
 {
     int      dxt1 = (t->fmt == TFT_S3TC4Bit) || (t->fmt == TFT_S3TCL4);
-    uint32_t cb   = dxt1 ? blk : blk + 8;
-    uint16_t c0   = tex_rw(dev, t, cb);
-    uint16_t c1   = tex_rw(dev, t, cb + 2);
-    uint32_t bits = tex_rl(dev, t, cb + 4);
+    uint8_t  b[16];
+    uint8_t *cb = dxt1 ? b : (b + 8);
+    uint16_t c0;
+    uint16_t c1;
+    uint32_t bits;
     uint32_t pal[4];
     int      al[16];
 
+    tex_bytes(tc, t, blk, b, dxt1 ? 8 : 16);
+    c0   = cb[0] | (cb[1] << 8);
+    c1   = cb[2] | (cb[3] << 8);
+    bits = cb[4] | (cb[5] << 8) | (cb[6] << 16) | ((uint32_t) cb[7] << 24);
     pal[0] = rgb565_to_argb(c0);
     pal[1] = rgb565_to_argb(c1);
     pal[2] = pal[3] = 0;
@@ -821,8 +839,8 @@ dxt_decode(savage_t *dev, const tex_state_t *t, uint32_t blk, uint32_t *out)
         return;
     }
     if (t->fmt == TFT_S3TC4A4Bit) {
-        uint32_t lo = tex_rl(dev, t, blk);
-        uint32_t hi = tex_rl(dev, t, blk + 4);
+        uint32_t lo = b[0] | (b[1] << 8) | (b[2] << 16) | ((uint32_t) b[3] << 24);
+        uint32_t hi = b[4] | (b[5] << 8) | (b[6] << 16) | ((uint32_t) b[7] << 24);
 
         for (int i = 0; i < 16; i++)
             al[i] = (((i < 8) ? (lo >> (4 * i)) : (hi >> (4 * (i - 8)))) & 0xf) * 0x11;
@@ -833,13 +851,9 @@ dxt_decode(savage_t *dev, const tex_state_t *t, uint32_t blk, uint32_t *out)
         uint64_t ab;
         int      apal[8];
 
-        if (!t->in_sys && !(blk & 7))
-            memcpy(&q, &dev->svga.vram[blk & dev->vram_mask], 8);
-        else {
-            q = 0;
-            for (int i = 0; i < 8; i++)
-                q |= (uint64_t) tex_rb(dev, t, blk + i) << (8 * i);
-        }
+        q = 0;
+        for (int i = 0; i < 8; i++)
+            q |= (uint64_t) b[i] << (8 * i);
         a0 = q & 0xff;
         a1 = (q >> 8) & 0xff;
         ab = q >> 16;
@@ -863,46 +877,59 @@ dxt_decode(savage_t *dev, const tex_state_t *t, uint32_t blk, uint32_t *out)
         out[i] = (pal[(bits >> (2 * i)) & 3] & 0xffffff) | ((uint32_t) al[i] << 24);
 }
 
-S3D_INLINE uint32_t tex_convert(const raster_t *r, const tex_state_t *t, uint32_t a);
-
 /* Decode the four texels at ra (a row of a subtile) into out. */
 static void
-tex_row_decode(const raster_t *r, const tex_state_t *t, uint32_t ra, uint32_t *out)
+tex_row_decode(tex_cache_t *tc, const tex_state_t *t, uint32_t ra, uint32_t *out)
 {
-    savage_t *dev = r->dev;
+    const raster_t *r = tc->r;
+    uint8_t         b[16];
 
-    if (!t->in_sys && !(ra & 7) && (t->bpp == 2)) {
-        /* The 16-bit formats, from one 64-bit read. */
-        uint64_t q;
+    tex_bytes(tc, t, ra, b, 4 * t->bpp);
+    for (int i = 0; i < 4; i++) {
+        uint32_t v;
 
-        memcpy(&q, &dev->svga.vram[ra & dev->vram_mask], 8);
         switch (t->fmt) {
+            case TFT_ARGB8888:
+                out[i] = b[4 * i] | (b[4 * i + 1] << 8) | (b[4 * i + 2] << 16) | ((uint32_t) b[4 * i + 3] << 24);
+                break;
             case TFT_ARGB1555:
-                for (int i = 0; i < 4; i++) {
-                    uint32_t v = (uint32_t) (q >> (16 * i)) & 0xffff;
-
-                    out[i] = ((v & 0x8000) ? 0xff000000 : 0) | ((uint32_t) c5to8[(v >> 10) & 0x1f] << 16) |
-                             ((uint32_t) c5to8[(v >> 5) & 0x1f] << 8) | c5to8[v & 0x1f];
-                }
-                return;
+                v      = b[2 * i] | (b[2 * i + 1] << 8);
+                out[i] = ((v & 0x8000) ? 0xff000000 : 0) | ((uint32_t) c5to8[(v >> 10) & 0x1f] << 16) |
+                         ((uint32_t) c5to8[(v >> 5) & 0x1f] << 8) | c5to8[v & 0x1f];
+                break;
             case TFT_ARGB4444:
-                for (int i = 0; i < 4; i++) {
-                    uint32_t v = (uint32_t) (q >> (16 * i)) & 0xffff;
-
-                    out[i] = (((v >> 12) & 0xf) * 0x11 << 24) | (((v >> 8) & 0xf) * 0x11 << 16) |
-                             (((v >> 4) & 0xf) * 0x11 << 8) | ((v & 0xf) * 0x11);
-                }
-                return;
+                v      = b[2 * i] | (b[2 * i + 1] << 8);
+                out[i] = (((v >> 12) & 0xf) * 0x11 << 24) | (((v >> 8) & 0xf) * 0x11 << 16) |
+                         (((v >> 4) & 0xf) * 0x11 << 8) | ((v & 0xf) * 0x11);
+                break;
             case TFT_RGB565:
-                for (int i = 0; i < 4; i++)
-                    out[i] = rgb565_to_argb((uint16_t) (q >> (16 * i)));
-                return;
+                out[i] = rgb565_to_argb(b[2 * i] | (b[2 * i + 1] << 8));
+                break;
+            case TFT_Pal8Bit565:
+            case TFT_Pal8Bit1555:
+            case TFT_Pal8Bit4444:
+                out[i] = r->pal[b[i]];
+                break;
+            case TFT_L8:
+                v      = b[i];
+                out[i] = 0xff000000 | (v << 16) | (v << 8) | v;
+                break;
+            case TFT_A4L4:
+                v      = b[i];
+                out[i] = (((v >> 4) * 0x11) << 24) | (((v & 0xf) * 0x11) * 0x010101);
+                break;
+            case TFT_I8:
+                v      = b[i];
+                out[i] = (v << 24) | (v << 16) | (v << 8) | v;
+                break;
+            case TFT_A8:
+                out[i] = ((uint32_t) b[i] << 24) | 0xffffff;
+                break;
             default:
+                out[i] = 0xffffffff;
                 break;
         }
     }
-    for (int i = 0; i < 4; i++)
-        out[i] = tex_convert(r, t, ra + i * t->bpp);
 }
 
 /* Four horizontally adjacent texels (x & ~3 .. x | 3) are contiguous in
@@ -918,7 +945,7 @@ tex_row(tex_cache_t *tc, const tex_state_t *t, int level, int x, int y)
     int      e     = ((x >> 2) + (y << 3) + (level << 5) + (stage << 8)) & (ROW_CACHE - 1);
 
     if (tc->row_key[e] != key) {
-        tex_row_decode(tc->r, t, tex_addr(t, level, x & ~3, y), tc->row_texel[e]);
+        tex_row_decode(tc, t, tex_addr(t, level, x & ~3, y), tc->row_texel[e]);
         tc->row_key[e] = key;
     }
     return tc->row_texel[e];
@@ -945,7 +972,7 @@ tex_block(tex_cache_t *tc, const tex_state_t *t, int level, int bx, int by)
     key = ((uint64_t) tc->gen << 32) | blk;
     e   = ((blk >> 3) ^ (blk >> 11)) & (DXT_CACHE - 1);
     if ((tc->dxt_key[e] != key) || (tc->dxt_tag[e] != tag)) {
-        dxt_decode(tc->r->dev, t, blk, tc->dxt_texel[e]);
+        dxt_decode(tc, t, blk, tc->dxt_texel[e]);
         tc->dxt_key[e] = key;
         tc->dxt_tag[e] = tag;
     }
@@ -965,47 +992,6 @@ tex_fetch(tex_cache_t *tc, const tex_state_t *t, int level, int x, int y)
     if (t->s3tc)
         return tex_block(tc, t, level, x >> 2, y >> 2)[((y & 3) << 2) | (x & 3)];
     return tex_row(tc, t, level, x, y)[x & 3];
-}
-
-/* One texel of an uncompressed format at addr, as ARGB8888. */
-S3D_INLINE uint32_t
-tex_convert(const raster_t *r, const tex_state_t *t, uint32_t a)
-{
-    savage_t *dev = r->dev;
-    uint32_t  v;
-
-    switch (t->fmt) {
-        case TFT_ARGB8888:
-            return tex_rl(dev, t, a);
-        case TFT_ARGB1555:
-            v = tex_rw(dev, t, a);
-            return ((v & 0x8000) ? 0xff000000 : 0) | ((uint32_t) c5to8[(v >> 10) & 0x1f] << 16) |
-                   ((uint32_t) c5to8[(v >> 5) & 0x1f] << 8) | c5to8[v & 0x1f];
-        case TFT_ARGB4444:
-            v = tex_rw(dev, t, a);
-            return (((v >> 12) & 0xf) * 0x11 << 24) | (((v >> 8) & 0xf) * 0x11 << 16) |
-                   (((v >> 4) & 0xf) * 0x11 << 8) | ((v & 0xf) * 0x11);
-        case TFT_RGB565:
-            return rgb565_to_argb(tex_rw(dev, t, a));
-        case TFT_Pal8Bit565:
-        case TFT_Pal8Bit1555:
-        case TFT_Pal8Bit4444:
-            return r->pal[tex_rb(dev, t, a)];
-        case TFT_L8:
-            v = tex_rb(dev, t, a);
-            return 0xff000000 | (v << 16) | (v << 8) | v;
-        case TFT_A4L4:
-            v = tex_rb(dev, t, a);
-            return (((v >> 4) * 0x11) << 24) | (((v & 0xf) * 0x11) * 0x010101);
-        case TFT_I8:
-            v = tex_rb(dev, t, a);
-            return (v << 24) | (v << 16) | (v << 8) | v;
-        case TFT_A8:
-            v = tex_rb(dev, t, a);
-            return (v << 24) | 0xffffff;
-        default:
-            return 0xffffffff;
-    }
 }
 
 static inline int
