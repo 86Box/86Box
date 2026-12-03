@@ -41,6 +41,7 @@
 #include <86box/vid_svga.h>
 #include <86box/vid_svga_render.h>
 #include <86box/vid_video_input.h>
+#include <86box/vid_s3_scenic_mx2.h>
 
 #ifdef MIN
     #undef MIN
@@ -429,6 +430,8 @@ typedef struct virge_t {
     uint8_t subsys_cntl;
 
     struct virge_lpb_t *lpb; /* The Local Peripheral Bus (kept out of the reset copy) */
+    scenic_mx2_t       *mx2; /* a Scenic/MX2 on the LPB */
+    int                 mx2_inta;
 
     int local;
 
@@ -525,8 +528,11 @@ static virge_t *reset_state = NULL;
    buffer, and the secondary stream follows it when MM81CC 2:1 = 1x.
    Pass-through mode (100) sends the CPU's dwords (MMFF40-MMFF5C) through
    the same masks to the buffer, CPU HSYNC/VSYNC/load-base (bits 12/11/13)
-   driving it. There is no Scenic/MX2: its register accesses do nothing and
-   the output FIFO is always empty. */
+   driving it. With a Scenic/MX2 fitted (vid_s3_scenic_mx2.c), Scenic mode
+   (000) carries its registers and memory through Direct Read/Write
+   (MMFF14/MMFF18), compressed data bursts through the output FIFO, and
+   its decoded frames back to the input buffer; the output FIFO drains at
+   once. */
 typedef struct virge_lpb_t {
     struct {
         uint32_t mode;   /* FF00 */
@@ -667,6 +673,8 @@ s3_virge_update_irqs(virge_t *virge)
     if ((virge->svga.crtc[0x32] & 0x10) &&
         ((virge->subsys_stat & virge->subsys_cntl & 0x7f) || (virge->subsys_stat & 0x80) ||
          svga_vert_int_active(&virge->svga)))
+        pci_set_irq(virge->pci_slot, PCI_INTA, &virge->irq_state);
+    else if (virge->mx2_inta) /* the MX2's INTA shares the card's */
         pci_set_irq(virge->pci_slot, PCI_INTA, &virge->irq_state);
     else
         pci_clear_irq(virge->pci_slot, PCI_INTA, &virge->irq_state);
@@ -1535,6 +1543,17 @@ s3_virge_lpb_read(virge_t *virge, uint32_t addr)
     }
 }
 
+/* A read of MMFF18 after a read address in MMFF14 is a read cycle on the
+   LPB (for byte reads, the low byte's). */
+static void
+s3_virge_lpb_read_cycle(virge_t *virge, uint32_t addr)
+{
+    virge_lpb_t *lpb = virge->lpb;
+
+    if (virge->mx2 && (addr == 0xff18) && (((lpb->r.direct_addr >> 21) & 7) == 1))
+        lpb->r.direct_data = scenic_mx2_direct_read(virge->mx2, lpb->r.direct_addr);
+}
+
 static void
 s3_virge_lpb_store(virge_t *virge, uint8_t val)
 {
@@ -1644,8 +1663,10 @@ s3_virge_lpb_write(virge_t *virge, uint32_t addr, uint32_t val, uint32_t mask)
         case 0xff14:
             lpb->r.direct_addr = val & 0xffffff;
             break;
-        case 0xff18: /* no Scenic/MX2 answers */
+        case 0xff18: /* a write cycle on the LPB once the top byte is in */
             lpb->r.direct_data = val;
+            if (virge->mx2 && (mask & 0xff000000) && !((lpb->r.direct_addr >> 21) & 7))
+                scenic_mx2_direct_write(virge->mx2, lpb->r.direct_addr, val);
             break;
         case 0xff1c:
             lpb->r.gpio = val & 0x0f;
@@ -1666,7 +1687,9 @@ s3_virge_lpb_write(virge_t *virge, uint32_t addr, uint32_t val, uint32_t mask)
             lpb->r.stride = val & 0xfff;
             break;
         case 0xff40 ... 0xff5c: /* the output FIFO: in pass-through mode, to the video FIFO */
-            if ((mask == 0xffffffff) && (lpb->r.mode & LPB_ENABLE) && (LPB_MODE(virge) == LPB_MODE_PASS) &&
+            if (virge->mx2 && (mask == 0xffffffff) && (LPB_MODE(virge) != LPB_MODE_PASS))
+                scenic_mx2_burst_write(virge->mx2, val);
+            else if ((mask == 0xffffffff) && (lpb->r.mode & LPB_ENABLE) && (LPB_MODE(virge) == LPB_MODE_PASS) &&
                 !((lpb->r.vmask >> (lpb->r.line & 31)) & 1)) {
                 if (!((lpb->r.hmask >> (lpb->r.dword & 31)) & 1)) {
                     for (int i = 0; i < 4; i++)
@@ -1695,6 +1718,53 @@ s3_virge_lpb_source_changed(void *priv, bool active, bool pal)
         timer_disable(&virge->lpb->timer);
 }
 
+/* A frame arrives on the LPB: lines of linelen bytes, unit bytes a clock
+   (and a mask bit), through the offsets, masks and window to the buffer. */
+static void
+s3_virge_lpb_take_frame(virge_t *virge, int unit, int lines, int linelen,
+                        int (*get_line)(void *src, int line, uint8_t *buf), void *src)
+{
+    virge_lpb_t *lpb     = virge->lpb;
+    const int    width   = (unit == 2) ? (((lpb->r.window & 0xfff) + 2) * 2) : ((lpb->r.window & 0xfff) + 2);
+    const int    height  = ((lpb->r.window >> 16) & 0x1ff) + 1;
+    const int    hoff    = (lpb->r.offsets & 0xfff) * unit;
+    const int    voff    = (lpb->r.offsets >> 16) & 0x1ff;
+    int          written = 0;
+    uint8_t     *line    = malloc(linelen + 4);
+
+    s3_virge_lpb_load_base(virge);
+
+    if (!(lpb->r.mode & LPB_SKIP_FRAMES) || !(lpb->r.frames++ & 1)) {
+        for (int l = voff; (l < lines) && (written < height); l++) {
+            if (!get_line(src, l, line))
+                break;
+
+            if ((lpb->r.vmask >> (l & 31)) & 1)
+                continue; /* the line mask counts from VSYNC */
+
+            for (int b = 0; (b < width) && ((hoff + b) < linelen); b++) {
+                if (!((lpb->r.hmask >> ((b / unit) & 31)) & 1))
+                    s3_virge_lpb_store(virge, line[hoff + b]);
+            }
+            written++;
+            s3_virge_lpb_hsync(virge);
+        }
+        if (written)
+            lpb->r.intr |= LPB_INT_LINE;
+    }
+    free(line);
+
+    s3_virge_lpb_frame_end(virge);
+}
+
+static int
+s3_virge_lpb_input_line(void *src, int line, uint8_t *buf)
+{
+    virge_lpb_t *lpb = (virge_lpb_t *) src;
+
+    return video_input_field_yuyv_line(&lpb->input, line, buf, lpb->input.frame.width);
+}
+
 static void
 s3_virge_lpb_timer(void *priv)
 {
@@ -1708,39 +1778,44 @@ s3_virge_lpb_timer(void *priv)
     if (!(lpb->r.mode & LPB_ENABLE) || ((LPB_MODE(virge) != LPB_MODE_V8) && (LPB_MODE(virge) != LPB_MODE_V16)))
         return;
 
-    const int v16     = (LPB_MODE(virge) == LPB_MODE_V16);
-    const int unit    = v16 ? 2 : 1; /* bytes a clock (and a mask bit) */
-    const int width   = v16 ? (((lpb->r.window & 0xfff) + 2) * 2) : ((lpb->r.window & 0xfff) + 2);
-    const int height  = ((lpb->r.window >> 16) & 0x1ff) + 1;
-    const int hoff    = (lpb->r.offsets & 0xfff) * unit;
-    const int voff    = (lpb->r.offsets >> 16) & 0x1ff;
-    const int lines   = lpb->input.frame.height / 2;
-    const int linelen = lpb->input.frame.width * 2;
-    int       written = 0;
+    s3_virge_lpb_take_frame(virge, (LPB_MODE(virge) == LPB_MODE_V16) ? 2 : 1, lpb->input.frame.height / 2,
+                            lpb->input.frame.width * 2, s3_virge_lpb_input_line, lpb);
+}
 
-    s3_virge_lpb_load_base(virge);
+/* The Scenic/MX2's side: its interrupt on INTA, and its frames. */
+typedef struct {
+    scenic_mx2_line_fn fn;
+    void              *src;
+} virge_mx2_frame_t;
 
-    if (!(lpb->r.mode & LPB_SKIP_FRAMES) || !(lpb->r.frames++ & 1)) {
-        for (int l = voff; (l < lines) && (written < height); l++) {
-            uint8_t src[VIDEO_INPUT_RAW_WIDTH * 2];
-            if (!video_input_field_yuyv_line(&lpb->input, l, src, lpb->input.frame.width))
-                break;
+static int
+s3_virge_mx2_line(void *src, int line, uint8_t *buf)
+{
+    const virge_mx2_frame_t *f = (const virge_mx2_frame_t *) src;
 
-            if ((lpb->r.vmask >> (l & 31)) & 1)
-                continue; /* the line mask counts from VSYNC */
+    f->fn(f->src, line, buf);
+    return 1;
+}
 
-            for (int b = 0; (b < width) && ((hoff + b) < linelen); b++) {
-                if (!((lpb->r.hmask >> ((b / unit) & 31)) & 1))
-                    s3_virge_lpb_store(virge, src[hoff + b]);
-            }
-            written++;
-            s3_virge_lpb_hsync(virge);
-        }
-        if (written)
-            lpb->r.intr |= LPB_INT_LINE;
-    }
+static void
+s3_virge_mx2_frame(void *priv, int width, int height, scenic_mx2_line_fn get_line, void *src)
+{
+    virge_t          *virge = (virge_t *) priv;
+    virge_mx2_frame_t f     = { .fn = get_line, .src = src };
 
-    s3_virge_lpb_frame_end(virge);
+    if (!(virge->lpb->r.mode & LPB_ENABLE) || (LPB_MODE(virge) != LPB_MODE_SCENIC))
+        return;
+
+    s3_virge_lpb_take_frame(virge, 1, height, width * 2, s3_virge_mx2_line, &f);
+}
+
+static void
+s3_virge_mx2_set_irq(void *priv, int level)
+{
+    virge_t *virge = (virge_t *) priv;
+
+    virge->mx2_inta = level;
+    s3_virge_update_irqs(virge);
 }
 
 static void
@@ -1812,6 +1887,8 @@ s3_virge_mmio_read(uint32_t addr, void *priv)
 
         case 0xff00 ... 0xff1f:
         case 0xff24 ... 0xff5f:
+            if (!(addr & 3))
+                s3_virge_lpb_read_cycle(virge, addr & 0xfffc);
             return s3_virge_lpb_read(virge, addr & 0xfffc) >> ((addr & 3) << 3);
     }
     return 0xff;
@@ -1964,6 +2041,7 @@ s3_virge_mmio_read_l(uint32_t addr, void *priv)
 
         case 0xff00 ... 0xff1f:
         case 0xff24 ... 0xff5f:
+            s3_virge_lpb_read_cycle(virge, addr & 0xfffc);
             ret = s3_virge_lpb_read(virge, addr & 0xfffc);
             break;
 
@@ -6683,6 +6761,9 @@ s3_virge_reset(void *priv)
 
         /* the LPB registers back to their power-on values */
         memset(&dev->lpb->r, 0, sizeof(dev->lpb->r));
+        dev->mx2_inta = 0;
+        if (dev->mx2)
+            scenic_mx2_reset(dev->mx2);
     }
 }
 
@@ -6968,6 +7049,21 @@ s3_virge_init(const device_t *info)
     timer_add(&virge->lpb->timer, s3_virge_lpb_timer, virge, 0);
     virge->lpb->input.consumer = video_input_consumer_attach(s3_virge_lpb_source_changed, virge);
 
+    for (const device_config_t *c = info->config; c && (c->type != CONFIG_END); c++) {
+        if (!strcmp(c->name, "scenic_mx2")) {
+            const int mx2_irq = device_get_config_int("scenic_mx2");
+            if (mx2_irq) {
+                const scenic_mx2_host_t host = {
+                    .priv        = virge,
+                    .set_pci_irq = s3_virge_mx2_set_irq,
+                    .frame       = s3_virge_mx2_frame
+                };
+                virge->mx2 = scenic_mx2_init(&host, mx2_irq);
+            }
+            break;
+        }
+    }
+
     *reset_state = *virge;
 
     return virge;
@@ -6991,6 +7087,7 @@ s3_virge_close(void *priv)
     ddc_close(virge->ddc);
     i2c_gpio_close(virge->i2c);
 
+    scenic_mx2_close(virge->mx2);
     timer_disable(&virge->lpb->timer);
     video_input_consumer_detach(virge->lpb->input.consumer);
     free(virge->lpb);
@@ -7101,6 +7198,27 @@ static const device_config_t s3_virge_config[] = {
         .bios           = { { 0 } }
     },
     S3_VIRGE_RENDER_THREADS_CONFIG,
+    {
+        .name           = "scenic_mx2",
+        .description    = "S3 Scenic/MX2 MPEG decoder",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = 0,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description = "None",   .value =  0 },
+            { .description = "IRQ 5",  .value =  5 },
+            { .description = "IRQ 7",  .value =  7 },
+            { .description = "IRQ 9",  .value =  9 },
+            { .description = "IRQ 10", .value = 10 },
+            { .description = "IRQ 11", .value = 11 },
+            { .description = "IRQ 12", .value = 12 },
+            { .description = "IRQ 15", .value = 15 },
+            { .description = ""                    }
+        },
+        .bios           = { { 0 } }
+    },
     { .name = "", .description = "", .type = CONFIG_END }
     // clang-format on
 };
@@ -7195,6 +7313,27 @@ static const device_config_t s3_virge_pci_config[] = {
         .bios           = { { 0 } }
     },
     S3_VIRGE_RENDER_THREADS_CONFIG,
+    {
+        .name           = "scenic_mx2",
+        .description    = "S3 Scenic/MX2 MPEG decoder",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = 0,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description = "None",   .value =  0 },
+            { .description = "IRQ 5",  .value =  5 },
+            { .description = "IRQ 7",  .value =  7 },
+            { .description = "IRQ 9",  .value =  9 },
+            { .description = "IRQ 10", .value = 10 },
+            { .description = "IRQ 11", .value = 11 },
+            { .description = "IRQ 12", .value = 12 },
+            { .description = "IRQ 15", .value = 15 },
+            { .description = ""                    }
+        },
+        .bios           = { { 0 } }
+    },
     { .name = "", .description = "", .type = CONFIG_END }
     // clang-format on
 };
@@ -7318,6 +7457,27 @@ static const device_config_t s3_virge_vx_pci_config[] = {
         .bios           = { { 0 } }
     },
     S3_VIRGE_RENDER_THREADS_CONFIG,
+    {
+        .name           = "scenic_mx2",
+        .description    = "S3 Scenic/MX2 MPEG decoder",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = 0,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description = "None",   .value =  0 },
+            { .description = "IRQ 5",  .value =  5 },
+            { .description = "IRQ 7",  .value =  7 },
+            { .description = "IRQ 9",  .value =  9 },
+            { .description = "IRQ 10", .value = 10 },
+            { .description = "IRQ 11", .value = 11 },
+            { .description = "IRQ 12", .value = 12 },
+            { .description = "IRQ 15", .value = 15 },
+            { .description = ""                    }
+        },
+        .bios           = { { 0 } }
+    },
     { .name = "", .description = "", .type = CONFIG_END }
     // clang-format on
 };
@@ -7402,6 +7562,27 @@ static const device_config_t s3_virge_dx_pci_config[] = {
         .bios           = { { 0 } }
     },
     S3_VIRGE_RENDER_THREADS_CONFIG,
+    {
+        .name           = "scenic_mx2",
+        .description    = "S3 Scenic/MX2 MPEG decoder",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = 0,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description = "None",   .value =  0 },
+            { .description = "IRQ 5",  .value =  5 },
+            { .description = "IRQ 7",  .value =  7 },
+            { .description = "IRQ 9",  .value =  9 },
+            { .description = "IRQ 10", .value = 10 },
+            { .description = "IRQ 11", .value = 11 },
+            { .description = "IRQ 12", .value = 12 },
+            { .description = "IRQ 15", .value = 15 },
+            { .description = ""                    }
+        },
+        .bios           = { { 0 } }
+    },
     { .name = "", .description = "", .type = CONFIG_END }
     // clang-format on
 };
