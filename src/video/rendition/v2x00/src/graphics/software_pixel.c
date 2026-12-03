@@ -1143,6 +1143,17 @@ static inline uint32_t unpack16_pad(uint32_t v, unsigned fmt) {
     return fmt == 4u ? unpack565_pad(v) : (fmt == 5u ? unpack4444_pad(v) : unpack1555_pad(v));
 }
 
+static void fill_dithered565(uint8_t *dst, unsigned count, uint32_t color,
+                             const uint8_t *dither_row, unsigned phase, bool bgr) {
+    uint8_t tile[8];
+    for (unsigned i = 0u; i < 4u; ++i)
+        store_be16(tile + 2u * i, pack_ordered(color, 4u, dither_row[(phase + i) & 3u], bgr));
+    const unsigned blocks = count / 4u;
+    for (unsigned i = 0u; i < blocks; ++i)
+        memcpy(dst + 8u * i, tile, sizeof(tile));
+    memcpy(dst + 8u * blocks, tile, (count & 3u) * 2u);
+}
+
 static inline void span_notify_range(rdv_memory *m, uint32_t lo, uint32_t hi, unsigned bpp) {
     const uint64_t span = (uint64_t)(hi - lo) + bpp;
     const unsigned len = span > 0x01000000u ? 0x01000000u : (unsigned)span;
@@ -1638,7 +1649,6 @@ rdv_result rdv_software_pixel_span_fast(rdv_software_graphics *e, rdv_span_args 
     const bool dither_en = e->dither_en;
     const bool persp_en = e->persp_en;
     const bool fog_en = e->fog_en;
-    const bool alpha_test_en = e->alpha_test_en;
     const bool chroma_en = e->chroma_en;
     const unsigned blend_factors = (s[5] >> 4u) & 255u;
     /* ONE/ZERO is replacement. Keep the original BlendEnable for the
@@ -1652,6 +1662,14 @@ rdv_result rdv_software_pixel_span_fast(rdv_software_graphics *e, rdv_span_args 
     const bool spec_en = e->spec_en;
     const bool iter_s = spec_en && (e->packet.drawctl & 0x400u);
     const uint32_t base_color = a->base_color;
+    /* A 565 texel (direct or paletted) has alpha 255, including after
+     * filtering. Constant diffuse alpha is also known for untextured spans.
+     * Keep the original test when it controls depth/texture access order. */
+    const bool alpha_always_passes = !zmode && !zwrite &&
+        ((src_func == 0u && !iter_a && (base_color >> 24u) > alpha_thres) ||
+         (src_func == 1u && (src_fmt == 4u || src_fmt == 8u) && !chroma_en &&
+          alpha_thres < 255u));
+    const bool alpha_test_en = e->alpha_test_en && !alpha_always_passes;
     const uint32_t fog_color = s[21];
     const rvux_pixel_config *cfg = &e->risc->profile.pixel;
     const bool keep_wide = cfg->perspective_overflow == RVUX_PERSPECTIVE_KEEP_WIDE;
@@ -1741,16 +1759,36 @@ rdv_result rdv_software_pixel_span_fast(rdv_software_graphics *e, rdv_span_args 
         }
     }
 
-    if (!spec_en && (src_func == 0u || (src_func == 1u && !persp_en && !e->src_filter &&
-                           du == (uint32_t)x_step * 65536u)) &&
-        !dither_en && !zmode && !zwrite && !fog_en && !alpha_test_en && !blend_en && !z_scissor_en) {
+    const bool constant_565 = src_func == 0u && dst_fmt == 4u && !iter_d &&
+                              (!fog_en || !iter_f) && a->count >= 8u;
+    /* With no texture fetch or alpha iterator, a rejected span changes only
+     * the interpolants. The address checks above still precede rejection. */
+    const bool constant_alpha_reject = src_func == 0u && !iter_a && alpha_test_en &&
+                                       (base_color >> 24u) <= alpha_thres;
+    const bool plain_bulk = !dither_en && !fog_en &&
+        (src_func == 0u || (src_func == 1u && !persp_en && !e->src_filter &&
+                           du == (uint32_t)x_step * 65536u));
+    if (constant_alpha_reject)
+        goto span_advance;
+    if (!spec_en && !zmode && !zwrite && !alpha_test_en && !blend_en && !z_scissor_en &&
+        (constant_565 || plain_bulk)) {
         const uint32_t first = (dst_row_base + (uint32_t)x_lo * bpp) & local_mask;
         const unsigned count = a->count;
         const uint32_t size = count * bpp;
         if ((uint64_t)first + size <= local_bytes) {
             if (src_func == 0u && !iter_d && (!iter_a || dst_fmt == 4u)) {
-                const uint32_t color = pack_ordered(base_color, dst_fmt, 0u, e->dst_bgr);
-                rdv_software_solid_span(local + first, bpp, count, color);
+                uint32_t color = base_color;
+                if (fog_en) {
+                    const unsigned fog = clamp_fixed_color((uint32_t)cf);
+                    color = fog_q8 ? lerp_color(fog_color, color, fog)
+                                   : apply_fog(color, fog_color, fog);
+                }
+                if (dither_en)
+                    fill_dithered565(local + first, count, color, dither_row,
+                                     (unsigned)x_lo + dither_xoff, e->dst_bgr);
+                else
+                    rdv_software_solid_span(local + first, bpp, count,
+                                            pack_ordered(color, dst_fmt, 0u, e->dst_bgr));
                 any_dst_write = true;
             } else if (dst_fmt == 4u && src_fmt == 4u && src_func == 1u && !persp_en &&
                        !chroma_en && !e->src_filter && !e->src_nopad && !e->src_bgr && !e->dst_bgr &&
@@ -1773,22 +1811,8 @@ rdv_result rdv_software_pixel_span_fast(rdv_software_graphics *e, rdv_span_args 
             }
         }
         if (any_dst_write) {
-            x += (int32_t)count * x_step;
-            z += dz * count;
-            q += dq * count;
-            u += du * count;
-            v += dv * count;
-            if (iter_d) {
-                cr += dcr * (int64_t)count;
-                cg += dcg * (int64_t)count;
-                cb += dcb * (int64_t)count;
-            }
-            if (iter_a)
-                ca += dca * (int64_t)count;
-            if (iter_f)
-                cf += dcf * (int64_t)count;
             any_hit = true;
-            goto span_finish;
+            goto span_advance;
         }
     }
 
@@ -2652,6 +2676,23 @@ rdv_result rdv_software_pixel_span_fast(rdv_software_graphics *e, rdv_span_args 
         if (any_hit && read_dst)
             rdv_pixel_registers_note_destination_read(e->pixel_state);
     }
+    goto span_finish;
+
+span_advance:
+    x += (int32_t)a->count * x_step;
+    z += dz * a->count;
+    q += dq * a->count;
+    u += du * a->count;
+    v += dv * a->count;
+    if (iter_d) {
+        cr += dcr * (int64_t)a->count;
+        cg += dcg * (int64_t)a->count;
+        cb += dcb * (int64_t)a->count;
+    }
+    if (iter_a)
+        ca += dca * (int64_t)a->count;
+    if (iter_f)
+        cf += dcf * (int64_t)a->count;
 
 span_finish:
     a->x = x;

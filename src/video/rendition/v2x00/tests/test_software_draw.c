@@ -3078,14 +3078,16 @@ typedef struct {
 } filtered_draw_result;
 
 static void filtered_draw_no_destination_read(uint32_t *seeds, unsigned mode, bool reverse,
-                                              bool alias, bool scalar, struct rdv_pixel_worker *worker,
+                                              bool alias, bool alpha_reject, bool scalar,
+                                              struct rdv_pixel_worker *worker,
                                               uint8_t *image, filtered_draw_result *out) {
-    const uint32_t y = 1u, width = 1792u, dst = 16384u, dst_pitch = 4096u;
+    const uint32_t y = 1u, width = 1790u, dst = 16384u, dst_pitch = 4096u;
     const uint32_t row = dst + y * dst_pitch;
     const uint32_t texture = alias ? row : 4096u;
     const uint32_t depth = 32768u;
     const bool indexed = mode == 1u;
     const bool depth_test = mode == 3u;
+    const bool untextured = mode == 2u || mode == 4u;
     setup(4u);
     rvux_profile profile;
     assert(rvux_profile_load(&profile, "v1000"));
@@ -3100,18 +3102,20 @@ static void filtered_draw_no_destination_read(uint32_t *seeds, unsigned mode, bo
     for (unsigned i = 0u; indexed && i < 8u; ++i)
         spr(32u + i, 0x18a318a3u * (i + 1u));
     spr(0u, texture);
-    spr(1u, mode == 2u ? 4u : indexed ? 0x98u : 0x94u);
+    spr(1u, untextured ? 4u : indexed ? 0x98u : 0x94u);
     spr(2u, 0x00070007u);
     spr(3u, 0x707030u);
     spr(4u, dst);
     const uint32_t fog = indexed || mode == 2u ? 0x00200000u : 0u;
-    spr(5u, 0x0290000cu | fog | (depth_test ? 0x00011000u : 0u));
-    spr(14u, width);
+    spr(5u, 0x0290000cu | fog | (depth_test ? 0x00011000u : 0u) |
+                 (mode == 4u ? 0x01000000u : 0u));
+    spr(14u, (mode == 2u ? 3u << 16u : 0u) | width);
     spr(15u, 2u);
     spr(17u, 0x31u);
-    spr(19u, 0xffc07060u);
+    const unsigned alpha = untextured ? 127u : 255u;
+    spr(19u, (alpha << 24u) | 0x00c07060u);
     spr(21u, 0x00b45a30u);
-    spr(29u, 10u);
+    spr(29u, alpha_reject ? alpha : alpha - 1u);
     xy(reverse ? width - 1u : 0u, y, reverse);
     rdv_graphics_packet step = packet(RDV_IC_STEP, 0xd1u);
     step.operands[1][0] = 0x01000000u;
@@ -3130,13 +3134,13 @@ static void filtered_draw_no_destination_read(uint32_t *seeds, unsigned mode, bo
         run(&step);
     }
 
-    rdv_graphics_packet p = packet(RDV_IC_DRAW, mode == 2u ? 0xf1u : 0xf3u);
-    p.parameter_pairs = mode == 2u ? 1u : 2u;
+    rdv_graphics_packet p = packet(RDV_IC_DRAW, untextured ? 0xf1u : 0xf3u);
+    p.parameter_pairs = untextured ? 1u : 2u;
     p.operand_count = p.parameter_pairs * 2u;
     p.repeated = true;
     p.count = width;
-    p.drawctl = mode == 2u ? 2u : 0x155u; /* X/Y or Q/U, F/V. */
-    if (mode == 2u) {
+    p.drawctl = untextured ? 2u : 0x155u; /* X/Y or Q/U, F/V. */
+    if (untextured) {
         p.operands[1][0] = (reverse ? width - 1u : 0u) << 16u;
         p.operands[1][1] = y << 16u;
         p.operands[2][0] = reverse ? 0xffff0000u : 65536u;
@@ -3160,7 +3164,7 @@ static void filtered_draw_no_destination_read(uint32_t *seeds, unsigned mode, bo
         if (worker) {
             const uint64_t batches = rdv_pixel_worker_batches(worker);
             rc = rdv_software_fast_draw_threaded(&e, &p, &pixels, worker);
-            assert(rdv_pixel_worker_batches(worker) - batches == (!alias && mode != 2u));
+            assert(rdv_pixel_worker_batches(worker) - batches == (!alias && !untextured));
         } else
 #else
         (void)worker;
@@ -3170,10 +3174,11 @@ static void filtered_draw_no_destination_read(uint32_t *seeds, unsigned mode, bo
     }
     assert(e.dst_rd_disable && !e.need_dst_base && !e.active);
     uint32_t pixel;
-    assert(rdv_memory_read(&mem, row + 2u * 511u, 2u, &pixel) == RDV_OK && pixel != 0u);
+    assert(rdv_memory_read(&mem, row + 2u * 511u, 2u, &pixel) == RDV_OK);
+    assert((pixel == 0u) == alpha_reject);
     if (depth_test)
         assert(rdv_memory_read(&mem, depth + y * dst_pitch + 2u * 511u, 2u, &pixel) == RDV_OK &&
-               pixel == 40u);
+               pixel == (alpha_reject ? 100u : 40u));
     memcpy(image, vram, sizeof(vram));
     memcpy(out->shadow, e.shadow, sizeof(e.shadow));
     out->count = r.graphics_count;
@@ -3193,14 +3198,16 @@ static void filtered_draw_no_destination_read_differential(void) {
     worker = rdv_pixel_worker_create(seeds, RDV_SEED_ROM_WORDS);
     assert(worker);
 #endif
-    for (unsigned mode = 0u; mode < 4u; ++mode) {
+    for (unsigned mode = 0u; mode < 5u; ++mode) {
         for (unsigned direction = 0u; direction < 2u; ++direction) {
-            for (unsigned alias = 0u; alias < 2u; ++alias) {
+            for (unsigned variant = 0u; variant < 4u; ++variant) {
+                const bool alias = (variant & 1u) != 0u;
+                const bool alpha_reject = (variant & 2u) != 0u;
                 filtered_draw_result reference = {0}, candidate = {0};
-                filtered_draw_no_destination_read(seeds, mode, direction, alias, true, NULL,
-                                                  before, &reference);
-                filtered_draw_no_destination_read(seeds, mode, direction, alias, false, worker,
-                                                  after, &candidate);
+                filtered_draw_no_destination_read(seeds, mode, direction, alias, alpha_reject,
+                                                 true, NULL, before, &reference);
+                filtered_draw_no_destination_read(seeds, mode, direction, alias, alpha_reject,
+                                                 false, worker, after, &candidate);
                 assert(memcmp(before, after, sizeof(before)) == 0);
                 assert(memcmp(reference.shadow, candidate.shadow, sizeof(reference.shadow)) == 0);
                 assert(reference.count == candidate.count && reference.pick == candidate.pick);
