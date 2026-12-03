@@ -331,6 +331,23 @@ clampi(int v, int lo, int hi)
     return (v < lo) ? lo : ((v > hi) ? hi : v);
 }
 
+/* (a * b + 127) / 255 for a, b in [0, 255], without a division (checked
+   for every pair). */
+static inline int
+mul255(int a, int b)
+{
+    uint32_t x = (uint32_t) (a * b) + 128;
+
+    return (int) ((x + (x >> 8)) >> 8);
+}
+
+/* x / 255 for x in [0, 65025] (checked for every value). */
+static inline int
+div255(uint32_t x)
+{
+    return (int) ((x + 1 + (x >> 8)) >> 8);
+}
+
 static inline float
 clampf(float v, float lo, float hi)
 {
@@ -661,16 +678,16 @@ apply_texture_fast(const raster_t *r, const tex_state_t *t, uint32_t texel, cons
         return;
     }
     if (t->fast_c == FAST_MODULATE) {
-        cur[0] = ((int) (texel & 0xff) * cur[0] + 127) / 255;
-        cur[1] = ((int) ((texel >> 8) & 0xff) * cur[1] + 127) / 255;
-        cur[2] = ((int) ((texel >> 16) & 0xff) * cur[2] + 127) / 255;
+        cur[0] = mul255((int) (texel & 0xff), cur[0]);
+        cur[1] = mul255((int) ((texel >> 8) & 0xff), cur[1]);
+        cur[2] = mul255((int) ((texel >> 16) & 0xff), cur[2]);
     } else if (t->fast_c == FAST_TEX) {
         cur[0] = texel & 0xff;
         cur[1] = (texel >> 8) & 0xff;
         cur[2] = (texel >> 16) & 0xff;
     }
     if (t->fast_a == FAST_MODULATE)
-        cur[3] = ((int) (texel >> 24) * cur[3] + 127) / 255;
+        cur[3] = mul255((int) (texel >> 24), cur[3]);
     else if (t->fast_a == FAST_TEX)
         cur[3] = texel >> 24;
 }
@@ -1746,7 +1763,7 @@ px_color(const raster_t *r, span_t *sp, int x, int y, int *c, const int *spec, i
     }
     if (r->fog_en) {
         for (int i = 0; i < 3; i++)
-            c[i] = (c[i] * fog + (int) ((r->fog_color >> (i * 8)) & 0xff) * (255 - fog)) / 255;
+            c[i] = div255(c[i] * fog + (int) ((r->fog_color >> (i * 8)) & 0xff) * (255 - fog));
     }
 
     da = (sp->drow + surf_col(r->dst_32 ? 4 : 2, x)) & dev->vram_mask;
@@ -1776,21 +1793,19 @@ px_color(const raster_t *r, span_t *sp, int x, int y, int *c, const int *spec, i
                 int a  = s[3];
                 int ia = 255 - a;
 
+                /* Channels are 0..255: the sums stay in div255()'s range. */
                 for (int i = 0; i < 4; i++)
-                    c[i] = clampi((s[i] * a + d[i] * ia) / 255, 0, 255);
+                    c[i] = div255(s[i] * a + d[i] * ia);
                 break;
             }
             case BL_ADD:
                 for (int i = 0; i < 4; i++)
-                    c[i] = clampi((s[i] * 255 + d[i] * 255) / 255, 0, 255);
+                    c[i] = (s[i] + d[i] > 255) ? 255 : (s[i] + d[i]);
                 break;
             case BL_MOD_DST:
-                for (int i = 0; i < 4; i++)
-                    c[i] = clampi((s[i] * d[i]) / 255, 0, 255);
-                break;
             case BL_MOD_SRC:
                 for (int i = 0; i < 4; i++)
-                    c[i] = clampi((d[i] * s[i]) / 255, 0, 255);
+                    c[i] = div255(s[i] * d[i]);
                 break;
             default:
                 for (int i = 0; i < 4; i++) {
@@ -2931,6 +2946,8 @@ draw_triangle_body(const raster_t *r, tex_cache_t *tc, int tid, int nthr, const 
 
     sp.dpage = 0;
     sp.zpage = 0;
+    for (int k = 0; k < V_N; k++)
+        at[k] = dt[k] = 0.0;
     for (int y = y0; y < y1; y++) {
         float py = (float) y;
         float lo = (float) x0;
@@ -3019,8 +3036,10 @@ draw_triangle_body(const raster_t *r, tex_cache_t *tc, int tid, int nthr, const 
             uint32_t znv     = 0;
 
             if (x != xs) {
-                for (int n = 0; n < nact; n++)
-                    at[act[n]] += dt[act[n]];
+                /* Every attribute, unused ones step zero by zero: a fixed
+                   count the compiler turns into vector adds. */
+                for (int k = 0; k < V_N; k++)
+                    at[k] += dt[k];
             }
 
 #define PL(k) ((float) at[k])
