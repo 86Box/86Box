@@ -63,7 +63,8 @@ enum {
     VPX3220_LINES      = 0xeb,
     VPX3220_ASR        = 0xed,
     VPX3220_CMDWD      = 0xf0,
-    VPX3220_SDT        = 0xf2
+    VPX3220_SDT        = 0xf2,
+    VPX3220_SDT_READ   = 0xf3
 };
 
 static void
@@ -188,7 +189,8 @@ vpx_fp_write(vpx3225d_t *vpx, unsigned address, uint16_t word)
     if (address >= sizeof(vpx->fp) / sizeof(vpx->fp[0]))
         return;
     if (vpx->model == VPX_MODEL_3220A) {
-        if (address == VPX3220_VERSION || address == VPX3220_LINES || address == VPX3220_ASR)
+        if (address == VPX3220_VERSION || address == VPX3220_LINES || address == VPX3220_ASR ||
+            address == VPX3220_SDT_READ)
             return;
         vpx->fp[address] = word & VPX_FP_VALUE_MASK;
         return;
@@ -276,6 +278,35 @@ vpx3225d_write(vpx3225d_t *vpx, uint8_t byte)
     return true;
 }
 
+/* VPX 3220A data sheet 6251-368-2PD, TVstndRd. */
+static unsigned
+vpx3220_detected_standard(video_input_standard_t standard)
+{
+    switch (standard) {
+        case VIDEO_INPUT_NTSC_M:
+        case VIDEO_INPUT_NTSC_M_JP:
+        case VIDEO_INPUT_NTSC_KR:
+            return 1u;
+        case VIDEO_INPUT_SECAM_B:
+        case VIDEO_INPUT_SECAM_G:
+        case VIDEO_INPUT_SECAM_H:
+        case VIDEO_INPUT_SECAM_D:
+        case VIDEO_INPUT_SECAM_K:
+        case VIDEO_INPUT_SECAM_L:
+        case VIDEO_INPUT_SECAM_LC:
+            return 2u;
+        case VIDEO_INPUT_PAL_M:
+            return 4u;
+        case VIDEO_INPUT_PAL_N:
+        case VIDEO_INPUT_PAL_NC:
+            return 5u;
+        case VIDEO_INPUT_PAL_60:
+            return 6u;
+        default:
+            return 0u;
+    }
+}
+
 static uint16_t
 vpx_fp_read(const vpx3225d_t *vpx, unsigned address)
 {
@@ -287,6 +318,11 @@ vpx_fp_read(const vpx3225d_t *vpx, unsigned address)
                 return vpx->signal ? (vpx->pal ? 312u : 262u) : 0u;
             case VPX3220_ASR:
                 return vpx->signal ? 0x083u : 0x104u;
+            case VPX3220_SDT_READ:
+                if (!vpx->signal)
+                    return 0x020u;
+                return (vpx->pal ? 0x400u : 0u) | 0x3c0u |
+                       (vpx3220_detected_standard(vpx->input_standard) << 2);
             default:
                 return address < sizeof(vpx->fp) / sizeof(vpx->fp[0]) ? vpx->fp[address] : 0u;
         }
@@ -348,12 +384,14 @@ vpx3225d_read(vpx3225d_t *vpx)
 }
 
 void
-vpx3225d_field(vpx3225d_t *vpx, bool signal, bool pal, bool odd)
+vpx3225d_field(vpx3225d_t *vpx, bool signal, video_input_standard_t standard, bool odd)
 {
+    vpx->input_standard = standard;
+    vpx->pal            = video_input_standard_is_50hz(standard);
+    vpx->odd            = odd;
+
     if (vpx->model == VPX_MODEL_3220A) {
         vpx->signal = signal && (vpx->direct[VPX3220_AFEND] & 3u) != 3u && !(vpx->direct[VPX_LLC] & 3u);
-        vpx->pal    = pal;
-        vpx->odd    = odd;
         if (!odd) {
             if (vpx->fp[VPX3220_CMDWD] & 0x20u)
                 vpx3220_latch_window(&vpx->window[0], &vpx->fp[VPX3220_WINDOW_1]);
@@ -365,11 +403,9 @@ vpx3225d_field(vpx3225d_t *vpx, bool signal, bool pal, bool odd)
         return;
     }
     vpx->signal = signal && (vpx->fp[VPX_INPUT] & 3u) != 3u && !(vpx->direct[VPX_LLC] & 3u);
-    vpx->pal    = pal;
-    vpx->odd    = odd;
     if (!(vpx->fp[VPX_STANDARD] & VPX_READY)) {
-        const unsigned standard = vpx->fp[VPX_STANDARD] & 7u;
-        vpx->standard_50hz      = standard == 0u || standard == 2u || standard == 5u;
+        const unsigned selected = vpx->fp[VPX_STANDARD] & 7u;
+        vpx->standard_50hz      = selected == 0u || selected == 2u || selected == 5u;
         vpx->fp[VPX_STANDARD]  |= VPX_READY;
         vpx->fp[VPX_INPUT]     |= VPX_READY;
     }
@@ -542,7 +578,10 @@ vpx3225d_row(vpx3225d_t *vpx, unsigned index,
 {
     vpx3225d_window_t *window          = &vpx->window[index];
     const bool         is_3220         = (vpx->model == VPX_MODEL_3220A);
-    const bool         ntsc_setup      = is_3220 && !vpx->pal && ((vpx->fp[VPX3220_SDT] & 0x0eu) == 0x02u);
+    const bool         source_setup    = vpx->input_standard == VIDEO_INPUT_NTSC_M ||
+                                         vpx->input_standard == VIDEO_INPUT_NTSC_KR;
+    const bool         ntsc_setup      = is_3220 && source_setup &&
+                                         ((vpx->fp[VPX3220_SDT] & 0x0eu) == 0x02u);
     const uint16_t     format          = vpx->fp[VPX_FORMAT];
     const unsigned     shuffle         = is_3220 ? 0u : ((format & 4u) ? 1u : 0u);
     const int          reserved_chroma = is_3220 ? 0 : ((format & 3u) == 2u ? 2 : (format & 3u) == 1u ? 1 : 0);

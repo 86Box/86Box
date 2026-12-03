@@ -456,7 +456,7 @@ static void rdv86_video_input_poll(void *opaque) {
                  (d->vpx_present && video_input_consumer_has_signal(d->video_input_consumer));
     }
     if (d->vpx_present)
-        vpx3225d_field(&d->vpx, signal, d->video_input_pal, odd);
+        vpx3225d_field(&d->vpx, signal, video_input_standard, odd);
     if (capture && d->vpx_present && vpx3225d_scanning(&d->vpx)) {
         /* Scan mode keeps sync running while suppressing the picture. */
         rdv_board_video_input_field(&d->board, odd, NULL, 0);

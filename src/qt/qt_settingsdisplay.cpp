@@ -127,8 +127,35 @@ SettingsDisplay::SettingsDisplay(QWidget *parent)
     const int modeIdx = ui->comboBoxVideoInputMode->findData(video_input_mode);
     ui->comboBoxVideoInputMode->setCurrentIndex(modeIdx >= 0 ? modeIdx : 0);
 
-    ui->comboBoxVideoInputStandard->addItem(tr("NTSC (59.94 fields/s)"), VIDEO_INPUT_NTSC);
-    ui->comboBoxVideoInputStandard->addItem(tr("PAL (50 fields/s)"), VIDEO_INPUT_PAL);
+    const struct {
+        QString name;
+        video_input_standard_t standard;
+    } standards[] = {
+        { tr("NTSC-M"), VIDEO_INPUT_NTSC_M },
+        { tr("NTSC-Japan (NTSC-M-JP)"), VIDEO_INPUT_NTSC_M_JP },
+        { tr("NTSC-KR"), VIDEO_INPUT_NTSC_KR },
+        { tr("PAL-B"), VIDEO_INPUT_PAL_B },
+        { tr("PAL-G"), VIDEO_INPUT_PAL_G },
+        { tr("PAL-H"), VIDEO_INPUT_PAL_H },
+        { tr("PAL-I"), VIDEO_INPUT_PAL_I },
+        { tr("PAL-D"), VIDEO_INPUT_PAL_D },
+        { tr("PAL-M"), VIDEO_INPUT_PAL_M },
+        { tr("PAL-N"), VIDEO_INPUT_PAL_N },
+        { tr("PAL-Nc"), VIDEO_INPUT_PAL_NC },
+        { tr("PAL-60"), VIDEO_INPUT_PAL_60 },
+        { tr("SECAM-B"), VIDEO_INPUT_SECAM_B },
+        { tr("SECAM-G"), VIDEO_INPUT_SECAM_G },
+        { tr("SECAM-H"), VIDEO_INPUT_SECAM_H },
+        { tr("SECAM-D"), VIDEO_INPUT_SECAM_D },
+        { tr("SECAM-K"), VIDEO_INPUT_SECAM_K },
+        { tr("SECAM-L"), VIDEO_INPUT_SECAM_L },
+        { tr("SECAM-Lc"), VIDEO_INPUT_SECAM_LC },
+    };
+    for (const auto &entry : standards) {
+        const double rate = video_input_standard_is_50hz(entry.standard) ? 50.0 : 59.94;
+        const QString label = tr("%1 (%L2 fields/s)").arg(entry.name).arg(rate);
+        ui->comboBoxVideoInputStandard->addItem(label, entry.standard);
+    }
     const int stdIdx = ui->comboBoxVideoInputStandard->findData(video_input_standard);
     ui->comboBoxVideoInputStandard->setCurrentIndex(stdIdx >= 0 ? stdIdx : 0);
 

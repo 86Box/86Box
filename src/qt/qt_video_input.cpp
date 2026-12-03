@@ -110,8 +110,8 @@ fillFrameOut(const std::shared_ptr<SharedFrame> &frame, video_input_frame_t *out
  * on a worker thread, so the emulation thread only swaps pointers. */
 class ImageSource final : public QThread, public HostSource {
 public:
-    ImageSource(QString path, bool pal)
-        : path(std::move(path)), pal(pal)
+    ImageSource(QString path, video_input_standard_t standard)
+        : path(std::move(path)), standard(standard), is50Hz(video_input_standard_is_50hz(standard))
     {
     }
 
@@ -251,11 +251,11 @@ private:
     {
         auto f      = std::make_shared<SharedFrame>();
         f->width    = VIDEO_INPUT_WIDTH;
-        f->height   = pal ? VIDEO_INPUT_PAL_HEIGHT : VIDEO_INPUT_NTSC_HEIGHT;
+        f->height   = is50Hz ? VIDEO_INPUT_PAL_HEIGHT : VIDEO_INPUT_NTSC_HEIGHT;
         f->stride   = VIDEO_INPUT_WIDTH * 2u;
-        f->standard = pal ? VIDEO_INPUT_PAL : VIDEO_INPUT_NTSC;
+        f->standard = standard;
         f->sequence = seq;
-        f->uyvy     = qt_video_input_image_to_uyvy(img, pal);
+        f->uyvy     = qt_video_input_image_to_uyvy(img, is50Hz);
         return f;
     }
 
@@ -285,9 +285,10 @@ private:
         return next;
     }
 
-    const QString path;
-    const bool    pal;
-    bool          animated = false;
+    const QString                path;
+    const video_input_standard_t standard;
+    const bool                   is50Hz;
+    bool                         animated = false;
 
     /* Worker-owned after open(). */
     std::unique_ptr<QImageReader> reader;
@@ -563,8 +564,9 @@ private:
 
 class FfmpegSource final : public QThread, public HostSource {
 public:
-    FfmpegSource(QString executable, QString input, bool network, bool pal)
-        : executable(executable), input(input), network(network), pal(pal), audio(executable, input, network)
+    FfmpegSource(QString executable, QString input, bool network, video_input_standard_t standard)
+        : executable(executable), input(input), network(network), standard(standard),
+          is50Hz(video_input_standard_is_50hz(standard)), audio(executable, input, network)
     {
     }
 
@@ -625,7 +627,7 @@ public:
             QMutexLocker lock(&mutex);
             shown = framesShown;
         }
-        const uint64_t videoFrames = shown * VIDEO_INPUT_AUDIO_RATE * (pal ? 1u : 1001u) / (pal ? 25u : 30000u);
+        const uint64_t videoFrames = shown * VIDEO_INPUT_AUDIO_RATE * (is50Hz ? 1u : 1001u) / (is50Hz ? 25u : 30000u);
         if (videoFrames > audioFrames + VIDEO_INPUT_AUDIO_RATE / 5u)
             audioFrames += audio.skip(static_cast<size_t>(videoFrames - audioFrames));
         const size_t got = audio.read(buf, frames);
@@ -636,12 +638,12 @@ public:
 protected:
     void run() override
     {
-        const uint32_t height    = pal ? VIDEO_INPUT_PAL_HEIGHT : VIDEO_INPUT_NTSC_HEIGHT;
+        const uint32_t height    = is50Hz ? VIDEO_INPUT_PAL_HEIGHT : VIDEO_INPUT_NTSC_HEIGHT;
         const int      frameSize = static_cast<int>(VIDEO_INPUT_WIDTH * height * 2u);
         const QString  filter    = QStringLiteral(
             "fps=%1,scale=%2:%3:force_original_aspect_ratio=decrease:force_divisible_by=2"
             ":out_color_matrix=bt601:out_range=tv,pad=%2:%3:(ow-iw)/2:(oh-ih)/2,setsar=1")
-                                      .arg(pal ? QStringLiteral("25") : QStringLiteral("30000/1001"))
+                                      .arg(is50Hz ? QStringLiteral("25") : QStringLiteral("30000/1001"))
                                       .arg(VIDEO_INPUT_WIDTH)
                                       .arg(height);
         QStringList args = ffmpegInputArgs(input, network);
@@ -679,7 +681,7 @@ protected:
                 decoded->width    = VIDEO_INPUT_WIDTH;
                 decoded->height   = height;
                 decoded->stride   = VIDEO_INPUT_WIDTH * 2u;
-                decoded->standard = pal ? VIDEO_INPUT_PAL : VIDEO_INPUT_NTSC;
+                decoded->standard = standard;
                 decoded->sequence = ++sequence;
 
                 {
@@ -713,7 +715,9 @@ private:
     }
 
     QString                      executable, input;
-    bool                         network, pal;
+    bool                         network;
+    const video_input_standard_t standard;
+    const bool                   is50Hz;
     bool                         paused = false;
     uint64_t                     sequence = 0;
     uint64_t                     framesShown = 0;
@@ -787,7 +791,7 @@ openHostSource(const video_input_config_t *cfg, char *errBuf, size_t errSize)
     if (!cfg || cfg->mode == VIDEO_INPUT_OFF)
         return nullptr;
 
-    const bool pal = (cfg->standard == VIDEO_INPUT_PAL);
+    const auto standard = static_cast<video_input_standard_t>(cfg->standard);
 
     if (cfg->mode == VIDEO_INPUT_IMAGE) {
         const QString path = QString::fromUtf8(cfg->image_path ? cfg->image_path : "");
@@ -796,7 +800,7 @@ openHostSource(const video_input_config_t *cfg, char *errBuf, size_t errSize)
             writeErr(errBuf, errSize, QObject::tr("Image file was not found."));
             return nullptr;
         }
-        auto src = std::make_unique<ImageSource>(fi.absoluteFilePath(), pal);
+        auto src = std::make_unique<ImageSource>(fi.absoluteFilePath(), standard);
         if (!src->open(errBuf, errSize))
             return nullptr;
         return static_cast<HostSource *>(src.release());
@@ -828,7 +832,7 @@ openHostSource(const video_input_config_t *cfg, char *errBuf, size_t errSize)
             }
             input = fi.absoluteFilePath();
         }
-        auto *src = new FfmpegSource(exe, input, network, pal);
+        auto *src = new FfmpegSource(exe, input, network, standard);
         src->start();
         return static_cast<HostSource *>(src);
     }

@@ -626,12 +626,12 @@ bt_decoder_reset(bt848_t *dev)
 
 /* The standard the decoder runs: the source's, or as IFORM chooses. */
 static int
-bt_is_pal(const bt848_t *dev)
+bt_is_50hz(const bt848_t *dev)
 {
     const int fmt = R8(0x004) & 0x07;
 
     if (fmt == 0)
-        return video_input_is_pal();
+        return video_input_is_50hz();
 
     return (fmt == 3) || (fmt == 5) || (fmt == 6) || (fmt == 7);
 }
@@ -639,7 +639,7 @@ bt_is_pal(const bt848_t *dev)
 static double
 bt_field_period(const bt848_t *dev)
 {
-    return video_input_field_period(bt_is_pal(dev));
+    return video_input_field_period(bt_is_50hz(dev));
 }
 
 typedef struct bt_geo_t {
@@ -904,7 +904,7 @@ bt_decimate(bt848_t *dev, int odd)
 {
     const uint8_t tdec = R8(0x008);
     const int     rat  = tdec & 0x3f;
-    const int     base = bt_is_pal(dev) ? 50 : 60;
+    const int     base = bt_is_50hz(dev) ? 50 : 60;
 
     if (!rat)
         return 0;
@@ -939,7 +939,7 @@ bt_capture_field(bt848_t *dev, int odd)
     const uint8_t  cap   = R8(0x0dc);
     const int      img   = cap & (odd ? 0x02 : 0x01);
     const int      vbi   = cap & (odd ? 0x08 : 0x04);
-    const int      pal   = bt_is_pal(dev);
+    const int      pal   = bt_is_50hz(dev);
     const uint8_t  cctl  = R8(0x0d8);
     const int      bswap = cctl & (odd ? 0x02 : 0x01);
     const int      wswap = cctl & (odd ? 0x08 : 0x04);
@@ -1039,7 +1039,7 @@ bt_capture_field(bt848_t *dev, int odd)
 static double
 bt_vblank_period(const bt848_t *dev)
 {
-    return bt_is_pal(dev) ? (25 * 64.0) : (21 * 63.556);
+    return bt_is_50hz(dev) ? (25 * 64.0) : (21 * 63.556);
 }
 
 /* Two phases a field: at the end of its active video the field goes into the
@@ -1235,7 +1235,7 @@ bt_video_read(bt848_t *dev, uint32_t addr)
                     uint8_t ret = R8(0x000) & 0x03;
 
                     if (video_input_consumer_has_signal(dev->input.consumer))
-                        ret |= 0xc0 | (video_input_is_pal() ? 0x10 : 0x00);
+                        ret |= 0xc0 | (video_input_is_50hz() ? 0x10 : 0x00);
                     if (dev->field)
                         ret |= 0x20;
                     if (((R8(0x004) >> 3) & 0x03) == 0x02)

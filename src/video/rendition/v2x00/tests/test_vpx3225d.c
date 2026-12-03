@@ -52,7 +52,7 @@ static uint16_t read_fp(rdv_vpx3225d *vpx, uint16_t reg) {
 
 static void start_frame(rdv_vpx3225d *vpx, uint16_t latch) {
     write_fp(vpx, 0x140u, latch);
-    rdv_vpx3225d_field(vpx, true, true, false);
+    rdv_vpx3225d_field(vpx, true, VIDEO_INPUT_PAL_B, false);
 }
 
 static void test_row(void) {
@@ -133,7 +133,7 @@ static void test_timing(void) {
     assert(rdv_vpx3225d_scanning(&vpx) && !rdv_vpx3225d_50hz(&vpx));
     assert(read_fp(&vpx, 0xcbu) == 312u); // Detected input is PAL while scan runs at 60 fields/s.
     assert(read_direct(&vpx, 0xb5u) == 156u);
-    rdv_vpx3225d_field(&vpx, false, true, true);
+    rdv_vpx3225d_field(&vpx, false, VIDEO_INPUT_PAL_B, true);
     assert(read_fp(&vpx, 0x15u) == 2u); // Scan sync continues after input loss.
     assert(read_direct(&vpx, 0xb5u) == 0u);
 
@@ -143,15 +143,15 @@ static void test_timing(void) {
     start_frame(&vpx, 0xc60u); // Latch open mode, both windows and the frame rate.
     assert(!rdv_vpx3225d_scanning(&vpx) && rdv_vpx3225d_50hz(&vpx));
     assert(rdv_vpx3225d_window_active(&vpx, 0, false));
-    rdv_vpx3225d_field(&vpx, true, true, true);
+    rdv_vpx3225d_field(&vpx, true, VIDEO_INPUT_PAL_B, true);
     assert(rdv_vpx3225d_window_active(&vpx, 0, true));
-    rdv_vpx3225d_field(&vpx, true, true, false);
+    rdv_vpx3225d_field(&vpx, true, VIDEO_INPUT_PAL_B, false);
     assert(!rdv_vpx3225d_window_active(&vpx, 0, false));
     assert(rdv_vpx3225d_window_active(&vpx, 1, false));
 
     write_fp(&vpx, 0x21u, 3u); // Reserved input selection.
     assert(!(read_fp(&vpx, 0x21u) & 0x800u));
-    rdv_vpx3225d_field(&vpx, true, true, true);
+    rdv_vpx3225d_field(&vpx, true, VIDEO_INPUT_PAL_B, true);
     assert(read_fp(&vpx, 0x21u) & 0x800u);
     assert(read_fp(&vpx, 0x13u) & 4u);
 }
@@ -184,17 +184,17 @@ int main(void) {
     write_fp(&vpx, 0x124u, 200u);
     write_fp(&vpx, 0x125u, 160u);
     write_fp(&vpx, 0x140u, 0x020u);
-    rdv_vpx3225d_field(&vpx, false, false, true);
+    rdv_vpx3225d_field(&vpx, false, VIDEO_INPUT_NTSC_M, true);
     assert(read_fp(&vpx, 0x138u) == 0x803u);
     bool blanked = false;
     assert(rdv_vpx3225d_vbi_lines(&vpx, true, 23u, &blanked) == 0u);
     assert(read_fp(&vpx, 0x13u) & 4u);
-    rdv_vpx3225d_field(&vpx, true, true, false);
+    rdv_vpx3225d_field(&vpx, true, VIDEO_INPUT_PAL_B, false);
     assert(read_fp(&vpx, 0x138u) == 3u);
     assert(rdv_vpx3225d_vbi_lines(&vpx, false, 23u, &blanked) == 16u && !blanked);
     assert(rdv_vpx3225d_vbi_lines(&vpx, true, 23u, &blanked) == 16u && !blanked);
     write_fp(&vpx, 0x138u, 0x807u);
-    rdv_vpx3225d_field(&vpx, true, true, false);
+    rdv_vpx3225d_field(&vpx, true, VIDEO_INPUT_PAL_B, false);
     assert(rdv_vpx3225d_vbi_lines(&vpx, true, 23u, &blanked) == 16u && blanked);
     assert(read_fp(&vpx, 0x140u) == 0);
     assert((read_fp(&vpx, 0x13u) & 7u) == 3u);

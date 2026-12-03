@@ -20,7 +20,7 @@ msp3405d_i2c_start(void *bus, uint8_t addr, uint8_t read, void *priv)
     (void) bus;
     (void) addr;
     /* The tuner's sound carrier follows the VM-wide video input. */
-    msp3405d_set_input(msp, video_input_mode != VIDEO_INPUT_OFF, video_input_is_pal());
+    msp3405d_set_input(msp, video_input_mode != VIDEO_INPUT_OFF, video_input_is_50hz());
     msp3405d_start(msp, read != 0u);
     return 1;
 }

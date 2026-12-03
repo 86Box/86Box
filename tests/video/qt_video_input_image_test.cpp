@@ -65,6 +65,8 @@ const device_t *machine_get_vid_device(int) { return nullptr; }
 const device_t *video_card_getdevice(int) { return nullptr; }
 }
 const device_t voodoo_3_3500_agp_device          = { .name = "V3 3500", .internal_name = "v3_3500" };
+const device_t s3_trio64vplus_pci_device       = { .name = "Trio64V+ PCI", .internal_name = "trio64vp_pci" };
+const device_t s3_trio64vplus_vlb_device       = { .name = "Trio64V+ VLB", .internal_name = "trio64vp_vlb" };
 const device_t gd5446_pci_device                 = { .name = "GD5446", .internal_name = "gd5446" };
 const device_t gd5480_pci_device                 = { .name = "GD5480", .internal_name = "gd5480" };
 }
@@ -193,24 +195,29 @@ test_image_backend_files(void)
     assert(consumer != nullptr);
 
     video_input_mode     = VIDEO_INPUT_IMAGE;
-    video_input_standard = VIDEO_INPUT_NTSC;
+    video_input_standard = VIDEO_INPUT_PAL_60;
     snprintf(video_input_image, sizeof(video_input_image), "%s", pngPath.toUtf8().constData());
     video_input_apply();
 
     video_input_frame_t frame = {};
     assert(video_input_consumer_acquire_frame(consumer, false, &frame));
     assert(frame.data != nullptr && frame.width == 640 && frame.height == 480);
+    assert(frame.standard == VIDEO_INPUT_PAL_60);
     assert(abs(static_cast<int>(frame.data[1]) - 82) <= 1); /* Red Y */
 
     /* Live source replacement to JPEG */
+    video_input_standard = VIDEO_INPUT_SECAM_LC;
     snprintf(video_input_image, sizeof(video_input_image), "%s", jpgPath.toUtf8().constData());
     video_input_apply();
     assert(video_input_consumer_acquire_frame(consumer, false, &frame));
-    assert(frame.data != nullptr);
-    assert(abs(static_cast<int>(frame.data[1]) - 41) <= 2); /* Blue Y */
+    assert(frame.data != nullptr && frame.height == 576);
+    assert(frame.standard == VIDEO_INPUT_SECAM_LC);
+    const size_t blueCenter = (frame.height / 2u) * frame.stride + frame.width + 1u;
+    assert(abs(static_cast<int>(frame.data[blueCenter]) - 41) <= 2); /* Blue Y */
 
     /* Looping GIF with unequal frame delays (40ms, 160ms) if GIF plugin is loaded */
     if (QImageReader::supportedImageFormats().contains("gif")) {
+        video_input_standard = VIDEO_INPUT_NTSC_M;
         snprintf(video_input_image, sizeof(video_input_image), "%s", gifPath.toUtf8().constData());
         video_input_set_emu_time_override(true, 0);
         video_input_apply();

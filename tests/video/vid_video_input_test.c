@@ -583,6 +583,50 @@ test_config_persistence_and_migration(void)
 }
 
 static void
+test_standard_variants(void)
+{
+    mem_ini_t ini = { 0 };
+    char legacy_ffmpeg[sizeof(video_input_ffmpeg)];
+    video_input_field_t field = { .consumer = video_input_consumer_attach(NULL, NULL) };
+    assert(field.consumer != NULL);
+
+    for (int standard = 0; standard < VIDEO_INPUT_STANDARD_COUNT; ++standard) {
+        const bool is_50hz = standard != VIDEO_INPUT_NTSC_M && standard != VIDEO_INPUT_NTSC_M_JP &&
+                             standard != VIDEO_INPUT_NTSC_KR && standard != VIDEO_INPUT_PAL_M &&
+                             standard != VIDEO_INPUT_PAL_60;
+        video_input_mode       = VIDEO_INPUT_PATTERN;
+        video_input_standard   = standard;
+        video_input_configured = 1;
+        video_input_save_ini(&ini);
+        video_input_load_ini(&ini, 0, 0, 0, NULL, legacy_ffmpeg, sizeof(legacy_ffmpeg));
+        assert(video_input_standard == standard);
+        assert(video_input_is_50hz() == is_50hz);
+
+        video_input_field_reset(&field);
+        video_input_apply();
+        video_input_set_emu_time_override(true, 0);
+        assert(video_input_field_next(&field));
+        assert(field.frame.standard == (video_input_standard_t) standard);
+        assert(field.frame.height == (is_50hz ? 576u : 480u));
+        assert(field.frame.sequence == 0);
+
+        video_input_set_emu_time_override(true, 35000);
+        assert(video_input_field_next(&field));
+        assert(field.frame.sequence == 0);
+        assert(video_input_field_next(&field));
+        assert(field.frame.sequence == (is_50hz ? 0u : 1u));
+    }
+
+    ini_section_t video = ini_find_section(&ini, "Video");
+    ini_section_set_int(video, "video_input_standard", VIDEO_INPUT_STANDARD_COUNT);
+    video_input_load_ini(&ini, 0, 0, 0, NULL, legacy_ffmpeg, sizeof(legacy_ffmpeg));
+    assert(video_input_standard == VIDEO_INPUT_NTSC_M);
+    video_input_shutdown();
+    video_input_consumer_detach(field.consumer);
+    video_input_set_emu_time_override(false, 0);
+}
+
+static void
 test_builtin_sources(void)
 {
     video_input_set_host_ops(NULL);
@@ -622,6 +666,7 @@ main(void)
     assert(stub_mutex_depth == 0);
     test_capability_resolver();
     test_config_persistence_and_migration();
+    test_standard_variants();
     test_builtin_sources();
     printf("vid_video_input_test: ALL PASSED\n");
     return 0;
