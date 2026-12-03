@@ -494,8 +494,8 @@ video_input_load_ini(void *ini_ptr, int machine_id, int primary_card, int second
         const device_t *sec_dev  = (secondary_card > VID_INTERNAL) ? video_card_getdevice(secondary_card) : NULL;
 
         int  p_mode = 0, p_std = 0, s_mode = 0, s_std = 0;
-        char p_file[1024] = "", p_url[1024] = "", p_ff[1024] = "";
-        char s_file[1024] = "", s_url[1024] = "", s_ff[1024] = "";
+        char p_file[sizeof(video_input_file)] = "", p_url[sizeof(video_input_url)] = "", p_ff[sizeof(video_input_ffmpeg)] = "";
+        char s_file[sizeof(video_input_file)] = "", s_url[sizeof(video_input_url)] = "", s_ff[sizeof(video_input_ffmpeg)] = "";
 
         const bool has_pri = migrate_legacy_vin_section(ini, pri_dev, pri_inst, &p_mode, &p_std,
                                                         p_file, sizeof(p_file), p_url, sizeof(p_url), p_ff, sizeof(p_ff));
@@ -505,9 +505,9 @@ video_input_load_ini(void *ini_ptr, int machine_id, int primary_card, int second
             const bool use_pri     = (has_pri && p_mode != VIDEO_INPUT_OFF) || (!has_sec || s_mode == VIDEO_INPUT_OFF);
             video_input_mode       = use_pri ? (has_pri ? p_mode : s_mode) : s_mode;
             video_input_standard   = use_pri ? (has_pri ? p_std : s_std) : s_std;
-            strncpy(video_input_file, use_pri ? (has_pri ? p_file : s_file) : s_file, sizeof(video_input_file) - 1);
-            strncpy(video_input_url, use_pri ? (has_pri ? p_url : s_url) : s_url, sizeof(video_input_url) - 1);
-            strncpy(video_input_ffmpeg, use_pri ? (has_pri ? p_ff : s_ff) : s_ff, sizeof(video_input_ffmpeg) - 1);
+            memcpy(video_input_file, use_pri ? (has_pri ? p_file : s_file) : s_file, sizeof(video_input_file));
+            memcpy(video_input_url, use_pri ? (has_pri ? p_url : s_url) : s_url, sizeof(video_input_url));
+            memcpy(video_input_ffmpeg, use_pri ? (has_pri ? p_ff : s_ff) : s_ff, sizeof(video_input_ffmpeg));
             video_input_configured = 1;
         }
     }
