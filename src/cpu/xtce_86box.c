@@ -817,8 +817,22 @@ execxtce(int32_t cycs)
             xtce_core_set_nmi(0);
         }
 
-        if (ret == XTCE_RUN_BUDGET)
+        if (ret == XTCE_RUN_BUDGET) {
+#ifdef ENABLE_XTCE_LOG
+            static unsigned slices;
+
+            if ((++slices % 20000) == 0) {
+                xtce_regs_t r;
+
+                xtce_core_get_regs(&r);
+                xtce_log("XTCE: slice %u, last retired %04X:%04X, core IP=%04X CS=%04X halted=%d "
+                         "AX=%04X SP=%04X FL=%04X nmi=%d/%d/%d\n",
+                         slices, CS, cpu_state.pc, r.ip, r.seg[1], xtce_core_halted(), r.r[0], r.r[4],
+                         r.flags, nmi, nmi_enable, nmi_mask);
+            }
+#endif
             break;
+        }
 
         if (ret == 0xcf)
             nmi_enable = 1;
