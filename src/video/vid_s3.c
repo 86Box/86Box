@@ -418,6 +418,12 @@ typedef struct s3_t {
 
         int pri_x, pri_y, pri_w, pri_h;
         int sec_x, sec_y, sec_w, sec_h;
+
+        /* CR67 3-2 = 01b: the secondary stream over a VGA mode background
+           (D, E, 10, 12 or 13). The background is the VGA display, at the
+           screen origin, and the window follows its scan lines. */
+        int vga_bg;
+        int vga_line_rep; /* displayed lines per VGA row (double scan) */
     } streams;
 
     fifo_entry_t fifo[FIFO_SIZE];
@@ -624,7 +630,7 @@ s3_lpb_frame_end(s3_t *s3)
     } else if (s3->streams.buffer_ctrl & 0x40)
         s3->streams.buffer_ctrl ^= 0x10;
 
-    if ((svga->crtc[0x67] & 0x0c) == 0x0c)
+    if (svga->crtc[0x67] & 0x0c)
         svga->overlay.addr = s3_secondary_addr(s3);
     svga->fullchange = svga->monitor->mon_changeframecount;
 
@@ -3169,11 +3175,31 @@ s3_trio64v_colorkey(s3_t* s3, uint32_t x, uint32_t y)
     return !!(r == comp_r && g == comp_g && b == comp_b);
 }
 
+/* Color key against a VGA background pixel, as the RAMDAC put it out: the
+   key is an RGB 8.8.8 value compared to the given number of bits. */
+static bool
+s3_trio64v_colorkey_vga(const s3_t *s3, uint32_t pixel)
+{
+    const uint32_t key   = s3->streams.chroma_ctrl;
+    const int      shift = ((key >> 24) & 7) ^ 7;
+    const uint32_t mask  = (0xffu >> shift) << shift;
+
+    if (!s3->color_key_enabled || !(key & (1 << 28)))
+        return true;
+
+    return ((((pixel >> 16) ^ (key >> 16)) & mask) == 0) &&
+           ((((pixel >> 8) ^ (key >> 8)) & mask) == 0) &&
+           (((pixel ^ key) & mask) == 0);
+}
+
 static void
 s3_trio64v_overlay_draw(svga_t *svga, int displine)
 {
     s3_t       *s3     = (s3_t *) svga->priv;
-    int         offset = (s3->streams.sec_x - s3->streams.pri_x) + 1;
+    const int   vga_bg = s3->streams.vga_bg;
+    const int   pri_x  = vga_bg ? 1 : s3->streams.pri_x;
+    const int   pri_w  = vga_bg ? (svga->hdisp - 1) : s3->streams.pri_w;
+    int         offset = (s3->streams.sec_x - pri_x) + 1;
     int         r[8];
     int         g[8];
     int         b[8];
@@ -3183,17 +3209,23 @@ s3_trio64v_overlay_draw(svga_t *svga, int displine)
     uint32_t   *p;
     uint8_t    *src = &svga->vram[svga->overlay_latch.addr];
 
+    if (vga_bg)
+        offset--; /* the VGA display starts at the window's own origin */
+
     p = &((uint32_t *)buffer32->line[displine])[offset + svga->x_add];
 
-    if ((offset + s3->streams.sec_w) > s3->streams.pri_w)
-        x_size = (s3->streams.pri_w - s3->streams.sec_x) + 1;
+    if ((offset + s3->streams.sec_w) > pri_w)
+        x_size = (pri_w - (vga_bg ? offset : s3->streams.sec_x)) + 1;
     else
         x_size = s3->streams.sec_w + 1;
+
+    /* Each line starts the horizontal DDA from its initial value. */
+    svga->overlay_latch.h_acc = s3->streams.dda_horiz_accumulator;
 
     OVERLAY_SAMPLE();
 
     for (int x = 0; x < x_size; x++) {
-        if (s3_trio64v_colorkey(s3, offset + x, displine - svga->y_add))
+        if (vga_bg ? s3_trio64v_colorkey_vga(s3, *p) : s3_trio64v_colorkey(s3, offset + x, displine - svga->y_add))
             *p++ = r[x_read] | (g[x_read] << 8) | (b[x_read] << 16);
         else
             p++;
@@ -3207,6 +3239,13 @@ s3_trio64v_overlay_draw(svga_t *svga, int displine)
 
             svga->overlay_latch.h_acc += (s3->streams.k2_horiz_scale - s3->streams.k1_horiz_scale);
         }
+    }
+
+    if (vga_bg && (s3->streams.vga_line_rep > 1)) {
+        const int line = displine - svga->y_add - svga->overlay_latch.y;
+
+        if (((line + 1) % s3->streams.vga_line_rep) != 0)
+            return; /* the VGA row goes on */
     }
 
     svga->overlay_latch.v_acc += s3->streams.k1_vert_scale;
@@ -5562,6 +5601,27 @@ s3_trio64v_recalctimings(svga_t *svga)
         svga->render = svga_render_2bpp_s3_lowres;
     else if (svga->render == svga_render_2bpp_highres)
         svga->render = svga_render_2bpp_s3_highres;
+
+    s3->streams.vga_bg = ((svga->crtc[0x67] & 0x0c) == 0x04);
+    if (s3->streams.vga_bg) {
+        /* The VGA display is the primary stream: the window coordinates
+           count from its first pixel and line (1, 1), and a secondary line
+           lasts as long as a VGA row, so the double scan of modes 13h and
+           the like repeats it. */
+        s3->streams.vga_line_rep = ((svga->crtc[9] & 0x80) ? 2 : 1) *
+                                   ((svga->gdcreg[6] & 1) ? ((svga->crtc[9] & 0x1f) + 1) : 1);
+
+        svga->overlay.x         = s3->streams.sec_x - 1;
+        svga->overlay.y         = s3->streams.sec_y - 1;
+        svga->overlay.cur_ysize = s3->streams.sec_h;
+        svga->overlay.addr      = s3_secondary_addr(s3);
+        svga->overlay.h_acc     = s3->streams.dda_horiz_accumulator;
+        svga->overlay.v_acc     = s3->streams.dda_vert_accumulator;
+        svga->overlay.ena       = (svga->overlay.x >= 0) && (svga->overlay.y >= 0) &&
+                                  ((((s3->streams.blend_ctrl >> 24) & 7) == 0b000) ||
+                                   (((s3->streams.blend_ctrl >> 24) & 7) == 0b101));
+    } else if ((svga->crtc[0x67] & 0x0c) != 0x0c)
+        svga->overlay.ena = 0;
 }
 
 static void
@@ -7181,7 +7241,7 @@ s3_accel_write_l(uint32_t addr, uint32_t val, void *priv)
                 case 0x8190:
                     s3->streams.sec_ctrl = val;
                     s3->streams.dda_horiz_accumulator = (int32_t) (val & 0xfff);
-                    if (val & 0x1000)
+                    if (val & 0x800)
                         s3->streams.dda_horiz_accumulator |= ~0xfff;
 
                     s3->streams.sdif = (int32_t) ((val >> 24) & 7);
@@ -7192,11 +7252,11 @@ s3_accel_write_l(uint32_t addr, uint32_t val, void *priv)
                 case 0x8198:
                     s3->streams.sec_filter = val;
                     s3->streams.k1_horiz_scale = (int32_t) (val & 0x7ff);
-                    if (val & 0x800)
+                    if (val & 0x400)
                         s3->streams.k1_horiz_scale |= ~0x7ff;
 
                     s3->streams.k2_horiz_scale = (int32_t) ((val >> 16) & 0x7ff);
-                    if ((val >> 16) & 0x800)
+                    if ((val >> 16) & 0x400)
                         s3->streams.k2_horiz_scale |= ~0x7ff;
 
                     svga_recalctimings(svga);
@@ -7254,17 +7314,17 @@ s3_accel_write_l(uint32_t addr, uint32_t val, void *priv)
                     break;
                 case 0x81e0:
                     s3->streams.k1_vert_scale = (int32_t) (val & 0x7ff);
-                    if (val & 0x800)
+                    if (val & 0x400)
                         s3->streams.k1_vert_scale |= ~0x7ff;
                     break;
                 case 0x81e4:
                     s3->streams.k2_vert_scale = (int32_t) (val & 0x7ff);
-                    if (val & 0x800)
+                    if (val & 0x400)
                         s3->streams.k2_vert_scale |= ~0x7ff;
                     break;
                 case 0x81e8:
                     s3->streams.dda_vert_accumulator = (int32_t) (val & 0xfff);
-                    if (val & 0x1000)
+                    if (val & 0x800)
                         s3->streams.dda_vert_accumulator |= ~0xfff;
 
                     svga_recalctimings(svga);
@@ -7539,13 +7599,13 @@ s3_accel_read_l(uint32_t addr, void *priv)
                 temp = s3->streams.overlay_ctrl;
                 break;
             case 0x81e0:
-                temp = s3->streams.k1_vert_scale;
+                temp = s3->streams.k1_vert_scale & 0x7ff;
                 break;
             case 0x81e4:
-                temp = s3->streams.k2_vert_scale;
+                temp = s3->streams.k2_vert_scale & 0x7ff;
                 break;
             case 0x81e8:
-                temp = s3->streams.dda_vert_accumulator;
+                temp = s3->streams.dda_vert_accumulator & 0xfff;
                 break;
             case 0x81ec:
                 temp = s3->streams.fifo_ctrl;
