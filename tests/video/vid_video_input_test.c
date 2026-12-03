@@ -432,6 +432,9 @@ test_producer_and_two_consumers(void)
 static void
 test_capability_resolver(void)
 {
+    const device_t flagged_card = { .flags = DEVICE_PCI | DEVICE_VIDEO_IN };
+    assert(video_input_device_is_capable(&flagged_card, 1));
+
     stub_card_devs[2] = &verite_v2200_research_device;
     stub_card_devs[3] = &verite_hercules_thriller3d_device;
     stub_card_devs[4] = &voodoo_3_3500_agp_device;

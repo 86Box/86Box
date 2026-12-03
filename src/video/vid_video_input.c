@@ -156,7 +156,7 @@ video_input_is_pal(void)
 bool
 video_input_device_is_capable(const device_t *dev, int instance)
 {
-    if (!dev || !dev->internal_name)
+    if (!dev)
         return false;
 
 #ifdef RDV2X_RESEARCH_CARD
@@ -184,16 +184,7 @@ video_input_device_is_capable(const device_t *dev, int instance)
         return config_get_int(ctx.name, "vpx_capture", 0) != 0;
     }
 
-    static const char *const capture_adapters[] = {
-        "virge_pci", "virge325_onboard_pci", "virge_vx_pci", "virge_dx_pci",
-        "virge375_onboard_pci", "virge385_pci", "virge357_pci", "virge_gx2_agp"
-    };
-    for (unsigned i = 0; i < sizeof(capture_adapters) / sizeof(capture_adapters[0]); ++i) {
-        if (!strcmp(dev->internal_name, capture_adapters[i]))
-            return true;
-    }
-
-    return false;
+    return (dev->flags & DEVICE_VIDEO_IN) != 0;
 }
 
 bool
