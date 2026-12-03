@@ -50,6 +50,7 @@
 #include <86box/vid_voodoo_render.h>
 #include <86box/vid_voodoo_texture.h>
 #include <86box/vid_video_input.h>
+#include <86box/vid_tv_i2c.h>
 #include <86box/vid_vpx3225d.h>
 #include <86box/vid_msp3405d.h>
 
@@ -169,6 +170,9 @@ typedef struct banshee_t {
     msp3405d_t              msp;
     bool                    vpx_present;
     video_input_consumer_t *vin_consumer;
+    video_input_field_t     saa_input;
+    void                   *saa7114;
+    void                   *bt869;
     bool                    vin_active;
     bool                    vin_odd;
     bool                    vin_pal;
@@ -540,38 +544,68 @@ banshee_vmi_write_vram(banshee_t *banshee, uint32_t addr, uint8_t byte, uint32_t
         banshee->voodoo->dirty_line[y_line] = 1;
 }
 
+static unsigned
+banshee_saa7114_field(banshee_t *banshee, const video_input_frame_t *frame, bool odd, vpx3225d_field_line_t *lines)
+{
+    int width, height;
+
+    banshee->saa_input.frame = *frame;
+    banshee->saa_input.odd   = odd;
+    saa7114_output_size(banshee->saa7114, &width, &height);
+    if (width > VPX3225D_MAX_WIDTH)
+        width = VPX3225D_MAX_WIDTH;
+    if (height > VPX3225D_MAX_FIELD_LINES)
+        height = VPX3225D_MAX_FIELD_LINES;
+
+    if (!width || !height)
+        return 0;
+
+    for (int y = 0; y < height; ++y) {
+        uint8_t *row = banshee->vpx_field_pixels + y * width * 2;
+        saa7114_output_line(banshee->saa7114, y, width, height, row);
+        lines[y] = (vpx3225d_field_line_t) { .data = row, .bytes = width * 2 };
+    }
+    return height;
+}
+
 static void
 banshee_vmi_poll(void *priv)
 {
     banshee_t          *banshee = (banshee_t *) priv;
     svga_t             *svga    = &banshee->svga;
     const bool          odd     = banshee->vin_odd;
+    const bool          saa     = banshee->saa7114 != NULL;
     const bool          vmi_on  = (banshee->vidInFormat & (1u << 14)) != 0u &&
-                                  (banshee->vidSerialParallelPort & (1u << 28)) != 0u;
-    const bool          capture = vmi_on && vpx3225d_output(&banshee->vpx);
+                                  (saa || (banshee->vidSerialParallelPort & (1u << 28)) != 0u);
+    const unsigned      fmt     = (banshee->vidInFormat >> 1) & 7u;
+    const bool          capture = vmi_on && (saa ? (fmt == 5 || fmt == 6) :
+                                             (vpx3225d_output(&banshee->vpx) && !vpx3225d_scanning(&banshee->vpx)));
     video_input_frame_t frame   = { 0 };
-    bool                signal  = false;
 
-    if (banshee->vin_consumer && banshee->vin_active) {
-        if (capture && !vpx3225d_scanning(&banshee->vpx))
-            (void) video_input_consumer_acquire_frame(banshee->vin_consumer, odd, &frame);
-        signal = frame.data != NULL || video_input_consumer_has_signal(banshee->vin_consumer);
+    if (banshee->vin_consumer && banshee->vin_active && capture)
+        video_input_consumer_acquire_frame(banshee->vin_consumer, odd, &frame);
+
+    if (banshee->vpx_present) {
+        const bool signal = banshee->vin_active &&
+                            (frame.data != NULL || video_input_consumer_has_signal(banshee->vin_consumer));
+        vpx3225d_field(&banshee->vpx, signal, banshee->vin_pal, odd);
+    } else if (saa) {
+        banshee->saa_input.odd = odd;
     }
 
-    vpx3225d_field(&banshee->vpx, signal, banshee->vin_pal, odd);
-
-    if (capture && !vpx3225d_scanning(&banshee->vpx) && banshee->vpx.signal && frame.data &&
+    if (capture && (saa ? frame.has_signal : banshee->vpx.signal) && frame.data &&
         banshee->vpx_field_pixels) {
         vpx3225d_field_line_t lines[VPX3225D_MAX_FIELD_LINES];
-        const unsigned        count = vpx3225d_build_field(&banshee->vpx, odd, frame.data,
-                                                           frame.width, frame.height, frame.stride,
-                                                           banshee->vin_pal, banshee->vpx_field_pixels,
-                                                           lines, VPX3225D_MAX_FIELD_LINES);
+        const unsigned count = saa ? banshee_saa7114_field(banshee, &frame, odd, lines) :
+                                    vpx3225d_build_field(&banshee->vpx, odd, frame.data,
+                                                        frame.width, frame.height, frame.stride,
+                                                        banshee->vin_pal, banshee->vpx_field_pixels,
+                                                        lines, VPX3225D_MAX_FIELD_LINES);
+        const bool input_yuyv = saa && fmt == 5;
         const uint32_t base       = banshee->vidInAddr[banshee->vmi_write_buf] & 0xffffffu;
         const uint32_t stride     = banshee->vidInStride & 0x7fffu;
         const bool     tiled      = (banshee->vidInFormat & (1u << 11)) != 0u;
         const bool     weave      = (banshee->vidInFormat & (1u << 4)) != 0u;
-        const uint32_t fmt        = (banshee->vidInFormat >> 1) & 7u;
         const bool     h_decim    = (banshee->vidInFormat & (1u << 20)) != 0u;
         const bool     v_decim    = (banshee->vidInFormat & (1u << 21)) != 0u;
         const int32_t  x_d1       = (int32_t) (banshee->vidInXDecimDeltas & 0xfffu);
@@ -615,10 +649,10 @@ banshee_vmi_poll(void *priv)
 
             for (unsigned p = 0; p < pairs; ++p) {
                 const uint8_t *px = vbi_line ? vbi_black : &lines[y].data[p * 4u];
-                uint8_t        u  = px[0];
-                uint8_t        y0 = px[1];
-                uint8_t        v  = px[2];
-                uint8_t        y1 = px[3];
+                const uint8_t  u  = px[input_yuyv ? 1 : 0];
+                uint8_t        y0 = px[input_yuyv ? 0 : 1];
+                const uint8_t  v  = px[input_yuyv ? 3 : 2];
+                const uint8_t  y1 = px[input_yuyv ? 2 : 3];
                 if (h_decim) {
                     /* Evaluate two-pixel pair together so 4:2:2 chroma stays aligned. */
                     bool keep0 = true, keep1 = true;
@@ -703,12 +737,13 @@ banshee_vin_notify(void *priv, bool active, bool pal)
     banshee->vpx.signal   = false;
     banshee->vpx.pal      = pal;
 
-    if (active && banshee->vpx_present && !banshee->vpx_field_pixels) {
+    if (active && banshee->vmi_timer_registered && !banshee->vpx_field_pixels) {
         banshee->vpx_field_pixels = malloc(VPX3225D_MAX_WIDTH * VIDEO_INPUT_PAL_HEIGHT);
         if (!banshee->vpx_field_pixels)
-            fatal("Voodoo3: could not allocate VPX field buffer\n");
+            fatal("Voodoo3: could not allocate video input field buffer\n");
     }
-    if (banshee->vpx_present && banshee->vmi_timer_registered)
+    video_input_field_reset(&banshee->saa_input);
+    if (banshee->vmi_timer_registered)
         timer_on_auto(&banshee->vmi_timer, banshee_vmi_period(banshee));
 }
 
@@ -3436,7 +3471,7 @@ banshee_set_overlay_addr(void *priv, UNUSED(uint32_t addr))
     banshee_t *banshee = (banshee_t *) priv;
     voodoo_t  *voodoo  = banshee->voodoo;
 
-    if (banshee->vpx_present && (banshee->vidProcCfg & (1u << 9)))
+    if (banshee->vmi_timer_registered && (banshee->vidProcCfg & (1u << 9)))
         return;
 
     banshee->svga.overlay.addr       = banshee->voodoo->leftOverlayBuf & 0xfffffff;
@@ -3932,7 +3967,14 @@ banshee_init_common(const device_t *info, const char *fn, const int has_sgram,
     banshee->ddc     = ddc_init(i2c_gpio_get_bus(banshee->i2c_ddc));
 
     banshee_vmi_reset_state(banshee);
-    banshee->vpx_present = (type == TYPE_V3_3500 || type == TYPE_V3_3500_SI);
+    const bool tv = type == TYPE_V3_3500 || type == TYPE_V3_3500_SI;
+    const bool use_saa = tv && device_get_config_int("video_decoder") == 1;
+    banshee->vpx_present = tv && !use_saa;
+    if (use_saa) {
+        banshee->saa7114 = saa7114_init(i2c_gpio_get_bus(banshee->i2c), SAA7114_I2C_ADDR);
+        banshee->bt869   = bt868_init(i2c_gpio_get_bus(banshee->i2c), BT868_I2C_ADDR, BT868_ID_BT869);
+        saa7114_set_source(banshee->saa7114, &banshee->saa_input);
+    }
     if (banshee->vpx_present) {
         vpx3225d_reset(&banshee->vpx);
         vpx3225d_i2c_attach(i2c_gpio_get_bus(banshee->i2c), VPX3225D_DEFAULT_ADDRESS, &banshee->vpx);
@@ -3942,10 +3984,12 @@ banshee_init_common(const device_t *info, const char *fn, const int has_sgram,
         msp3405d_i2c_attach(i2c_gpio_get_bus(banshee->i2c), MSP3405D_DEFAULT_ADDRESS, &banshee->msp);
         /* The board's audio out (MSP SCART1) goes to the sound card's line in. */
         msp3405d_audio_attach(&banshee->msp);
-        banshee->vpx_field_pixels = malloc(VPX3225D_MAX_WIDTH * VIDEO_INPUT_PAL_HEIGHT);
-        banshee->vin_consumer     = video_input_consumer_attach(banshee_vin_notify, banshee);
+    }
+    if (tv) {
         timer_add(&banshee->vmi_timer, banshee_vmi_poll, banshee, 0);
         banshee->vmi_timer_registered = true;
+        banshee->vin_consumer = video_input_consumer_attach(banshee_vin_notify, banshee);
+        banshee->saa_input.consumer = banshee->vin_consumer;
         timer_on_auto(&banshee->vmi_timer, banshee_vmi_period(banshee));
     }
 
@@ -4172,6 +4216,10 @@ banshee_close(void *priv)
         msp3405d_i2c_detach(i2c_gpio_get_bus(banshee->i2c), MSP3405D_DEFAULT_ADDRESS, &banshee->msp);
         msp3405d_audio_detach(&banshee->msp);
     }
+    if (banshee->saa7114)
+        saa7114_close(banshee->saa7114);
+    if (banshee->bt869)
+        bt868_close(banshee->bt869);
     free(banshee->vpx_field_pixels);
 
     voodoo_card_close(banshee->voodoo);
@@ -4773,6 +4821,17 @@ static const device_config_t voodoo_3_3500_agp_config[] = {
         .bios           = { { 0 } }
     },
 #endif
+    {
+        .name        = "video_decoder",
+        .description = "Video input decoder",
+        .type        = CONFIG_SELECTION,
+        .default_int = 0,
+        .selection   = {
+            { .description = "Micronas VPX 3225D", .value = 0 },
+            { .description = "Philips SAA7114", .value = 1 },
+            { .description = "" }
+        }
+    },
     { .name = "", .description = "", .type = CONFIG_END }
 };
 // clang-format on

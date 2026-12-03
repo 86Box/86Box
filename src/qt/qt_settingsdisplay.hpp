@@ -76,6 +76,7 @@ private:
     void updateAccelerators();
     void configureVideoCard(int slot);
     void updateVideoInputVisibility();
+    int  selectedCaptureCard() const;
     void updateVideoInputControls();
     void updateVideoInputStatus();
 

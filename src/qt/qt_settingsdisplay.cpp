@@ -34,6 +34,7 @@ extern "C" {
 #include <86box/vid_xga_device.h>
 #include <86box/vid_ps55da2.h>
 #include <86box/vid_ddc.h>
+#include <86box/vid_capture.h>
 #include <86box/vid_video_input.h>
 }
 
@@ -116,9 +117,20 @@ SettingsDisplay::SettingsDisplay(QWidget *parent)
     ui->checkBoxXga->setChecked(xga_standalone_enabled);
     ui->checkBoxDa2->setChecked(da2_standalone_enabled);
 
+    ui->comboBoxCaptureCard->addItem(tr("None"), CAPTURE_CARD_NONE);
+    for (int card = CAPTURE_CARD_NONE + 1; card < CAPTURE_CARD_COUNT; ++card) {
+        const device_t *device = capture_card_get_device(card);
+        ui->comboBoxCaptureCard->addItem(DeviceConfig::DeviceName(device, device->internal_name, 0), card);
+    }
+    ui->comboBoxCaptureCard->setCurrentIndex(ui->comboBoxCaptureCard->findData(capture_card_type));
+    connect(ui->comboBoxCaptureCard, QOverload<int>::of(&QComboBox::currentIndexChanged),
+            this, &SettingsDisplay::updateVideoInputVisibility);
+
     ui->comboBoxVideoInputMode->addItem(tr("Off"), VIDEO_INPUT_OFF);
+    ui->comboBoxVideoInputMode->addItem(tr("Test pattern"), VIDEO_INPUT_PATTERN);
     ui->comboBoxVideoInputMode->addItem(tr("Image"), VIDEO_INPUT_IMAGE);
     ui->comboBoxVideoInputMode->addItem(tr("Local video"), VIDEO_INPUT_FILE);
+    ui->comboBoxVideoInputMode->addItem(tr("Raw YUYV file"), VIDEO_INPUT_RAW);
     ui->comboBoxVideoInputMode->addItem(tr("Network stream"), VIDEO_INPUT_STREAM);
     const int modeIdx = ui->comboBoxVideoInputMode->findData(video_input_mode);
     ui->comboBoxVideoInputMode->setCurrentIndex(modeIdx >= 0 ? modeIdx : 0);
@@ -132,29 +144,23 @@ SettingsDisplay::SettingsDisplay(QWidget *parent)
     if (imageExts.isEmpty())
         imageExts = QStringList{ QStringLiteral("png"), QStringLiteral("jpg"), QStringLiteral("jpeg"), QStringLiteral("bmp"), QStringLiteral("gif") };
     ui->fileFieldVideoInputImage->setFilter(tr("Images") % util::DlgFilter(imageExts) % tr("All files") % util::DlgFilter({ QStringLiteral("*") }, true));
-    ui->fileFieldVideoInputFile->setFilter(tr("Video files") % util::DlgFilter({ QStringLiteral("mp4"), QStringLiteral("mkv"), QStringLiteral("avi"), QStringLiteral("mov"), QStringLiteral("webm"), QStringLiteral("mpg"), QStringLiteral("mpeg"), QStringLiteral("m4v"), QStringLiteral("wmv"), QStringLiteral("ts"), QStringLiteral("gif") }) % tr("All files") % util::DlgFilter({ QStringLiteral("*") }, true));
-#ifdef _WIN32
-    ui->fileFieldVideoInputFfmpeg->setFilter(tr("Executables") % util::DlgFilter({ QStringLiteral("exe") }) % tr("All files") % util::DlgFilter({ QStringLiteral("*") }, true));
-#else
-    ui->fileFieldVideoInputFfmpeg->setFilter(tr("All files") % util::DlgFilter({ QStringLiteral("*") }, true));
-#endif
 
     ui->fileFieldVideoInputImage->setFileName(QString::fromUtf8(video_input_image));
     ui->fileFieldVideoInputFile->setFileName(QString::fromUtf8(video_input_file));
     ui->lineEditVideoInputUrl->setText(QString::fromUtf8(video_input_url));
-    ui->fileFieldVideoInputFfmpeg->setFileName(QString::fromUtf8(video_input_ffmpeg));
     ui->labelVideoInputStatus->setStyleSheet(QStringLiteral("color: #c62828;"));
 
     connect(ui->comboBoxVideoInputMode, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) {
         updateVideoInputControls();
+    });
+    connect(ui->comboBoxVideoInputStandard, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) {
+        updateVideoInputStatus();
     });
     connect(ui->fileFieldVideoInputImage, &FileField::fileSelected, this, [this](const QString &) { updateVideoInputStatus(); });
     connect(ui->fileFieldVideoInputImage, &FileField::fileTextEntered, this, [this](const QString &) { updateVideoInputStatus(); });
     connect(ui->fileFieldVideoInputFile, &FileField::fileSelected, this, [this](const QString &) { updateVideoInputStatus(); });
     connect(ui->fileFieldVideoInputFile, &FileField::fileTextEntered, this, [this](const QString &) { updateVideoInputStatus(); });
     connect(ui->lineEditVideoInputUrl, &QLineEdit::textChanged, this, [this](const QString &) { updateVideoInputStatus(); });
-    connect(ui->fileFieldVideoInputFfmpeg, &FileField::fileSelected, this, [this](const QString &) { updateVideoInputStatus(); });
-    connect(ui->fileFieldVideoInputFfmpeg, &FileField::fileTextEntered, this, [this](const QString &) { updateVideoInputStatus(); });
 
     updateVideoInputControls();
 
@@ -174,6 +180,8 @@ SettingsDisplay::changed()
 {
     int has_changed  = 0;
     int soft_changed = 0;
+
+    has_changed  |= (capture_card_type != selectedCaptureCard());
 
     for (int slot = 0; slot < GFXCARD_MAX; slot++)
         has_changed |= gfxcard[slot] != videoCard[slot];
@@ -210,8 +218,7 @@ SettingsDisplay::changed()
         ui->comboBoxVideoInputStandard->currentData().toInt() != video_input_standard ||
         ui->fileFieldVideoInputImage->fileName() != QString::fromUtf8(video_input_image) ||
         ui->fileFieldVideoInputFile->fileName() != QString::fromUtf8(video_input_file) ||
-        ui->lineEditVideoInputUrl->text() != QString::fromUtf8(video_input_url) ||
-        ui->fileFieldVideoInputFfmpeg->fileName() != QString::fromUtf8(video_input_ffmpeg)) {
+        ui->lineEditVideoInputUrl->text() != QString::fromUtf8(video_input_url)) {
         changed |= SETTINGS_VIDEO_INPUT_CHANGED;
     }
     return changed;
@@ -236,14 +243,12 @@ SettingsDisplay::save(int soft)
     const QByteArray newImage    = ui->fileFieldVideoInputImage->fileName().toUtf8();
     const QByteArray newFile     = ui->fileFieldVideoInputFile->fileName().toUtf8();
     const QByteArray newUrl      = ui->lineEditVideoInputUrl->text().toUtf8();
-    const QByteArray newFfmpeg   = ui->fileFieldVideoInputFfmpeg->fileName().toUtf8();
 
     const bool videoInputChanged = (newMode != video_input_mode) ||
                                    (newStandard != video_input_standard) ||
                                    (newImage != video_input_image) ||
                                    (newFile != video_input_file) ||
-                                   (newUrl != video_input_url) ||
-                                   (newFfmpeg != video_input_ffmpeg);
+                                   (newUrl != video_input_url);
 
     video_input_mode       = newMode;
     video_input_standard   = newStandard;
@@ -254,14 +259,14 @@ SettingsDisplay::save(int soft)
     video_input_file[sizeof(video_input_file) - 1] = '\0';
     strncpy(video_input_url, newUrl.constData(), sizeof(video_input_url) - 1);
     video_input_url[sizeof(video_input_url) - 1] = '\0';
-    strncpy(video_input_ffmpeg, newFfmpeg.constData(), sizeof(video_input_ffmpeg) - 1);
-    video_input_ffmpeg[sizeof(video_input_ffmpeg) - 1] = '\0';
 
     if (soft && videoInputChanged)
         video_input_apply();
 
     if (soft)
         goto end;
+
+    capture_card_type = selectedCaptureCard();
 
     std::copy_n(videoCard, GFXCARD_MAX, gfxcard);
 
@@ -282,6 +287,7 @@ void
 SettingsDisplay::onCurrentMachineChanged(int machineId)
 {
     this->machineId = machineId;
+    ui->groupBoxCaptureCard->setVisible(machine_has_bus(machineId, MACHINE_BUS_PCI) > 0);
     updateVideoSelectors();
 }
 
@@ -360,8 +366,16 @@ SettingsDisplay::configureVideoCard(int slot)
 void
 SettingsDisplay::updateVideoInputVisibility()
 {
-    const bool capable = video_input_vm_is_capable(machineId, videoCard);
+    const bool capable = selectedCaptureCard() != CAPTURE_CARD_NONE ||
+                         video_input_vm_is_capable(machineId, videoCard);
     ui->groupBoxVideoInput->setVisible(capable);
+}
+
+int
+SettingsDisplay::selectedCaptureCard() const
+{
+    return machine_has_bus(machineId, MACHINE_BUS_PCI) > 0 ?
+           ui->comboBoxCaptureCard->currentData().toInt() : CAPTURE_CARD_NONE;
 }
 
 void
@@ -371,18 +385,21 @@ SettingsDisplay::updateVideoInputControls()
     const bool off    = (mode == VIDEO_INPUT_OFF);
     const bool image  = (mode == VIDEO_INPUT_IMAGE);
     const bool file   = (mode == VIDEO_INPUT_FILE);
+    const bool raw    = (mode == VIDEO_INPUT_RAW);
     const bool stream = (mode == VIDEO_INPUT_STREAM);
 
     ui->labelVideoInputStandard->setVisible(!off);
     ui->comboBoxVideoInputStandard->setVisible(!off);
     ui->labelVideoInputImage->setVisible(image);
     ui->fileFieldVideoInputImage->setVisible(image);
-    ui->labelVideoInputFile->setVisible(file);
-    ui->fileFieldVideoInputFile->setVisible(file);
+    ui->labelVideoInputFile->setVisible(file || raw);
+    ui->fileFieldVideoInputFile->setVisible(file || raw);
+    if (raw)
+        ui->fileFieldVideoInputFile->setFilter(tr("Raw YUYV video") % util::DlgFilter({ "yuv", "raw" }) % tr("All files") % util::DlgFilter({ "*" }, true));
+    else
+        ui->fileFieldVideoInputFile->setFilter(tr("Video files") % util::DlgFilter({ QStringLiteral("mp4"), QStringLiteral("mkv"), QStringLiteral("avi"), QStringLiteral("mov"), QStringLiteral("webm"), QStringLiteral("mpg"), QStringLiteral("mpeg"), QStringLiteral("m4v"), QStringLiteral("wmv"), QStringLiteral("ts"), QStringLiteral("gif") }) % tr("All files") % util::DlgFilter({ QStringLiteral("*") }, true));
     ui->labelVideoInputUrl->setVisible(stream);
     ui->lineEditVideoInputUrl->setVisible(stream);
-    ui->labelVideoInputFfmpeg->setVisible(file || stream);
-    ui->fileFieldVideoInputFfmpeg->setVisible(file || stream);
 
     updateVideoInputStatus();
 }
@@ -400,7 +417,6 @@ SettingsDisplay::updateVideoInputStatus()
     const QByteArray image  = ui->fileFieldVideoInputImage->fileName().toUtf8();
     const QByteArray file   = ui->fileFieldVideoInputFile->fileName().toUtf8();
     const QByteArray url    = ui->lineEditVideoInputUrl->text().toUtf8();
-    const QByteArray ffmpeg = ui->fileFieldVideoInputFfmpeg->fileName().toUtf8();
 
     video_input_config_t cfg{};
     cfg.mode        = mode;
@@ -408,7 +424,7 @@ SettingsDisplay::updateVideoInputStatus()
     cfg.image_path  = image.constData();
     cfg.file_path   = file.constData();
     cfg.stream_url  = url.constData();
-    cfg.ffmpeg_path = ffmpeg.constData();
+    cfg.ffmpeg_path = video_input_ffmpeg;
 
     char err[256] = {};
     if (video_input_validate_config(&cfg, err, sizeof(err))) {

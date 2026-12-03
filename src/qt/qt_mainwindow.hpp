@@ -2,6 +2,7 @@
 #define QT_MAINWINDOW_HPP
 
 #include <QMainWindow>
+#include <QByteArray>
 #include <QLabel>
 #include <QEvent>
 #include <QFocusEvent>
@@ -194,6 +195,7 @@ private:
     Ui::MainWindow                *ui;
     std::unique_ptr<MachineStatus> status;
     std::shared_ptr<MediaMenu>     mm;
+    QByteArray                    appliedVideoInputFfmpegPath;
     QMenu                         *dynarecMenu  = nullptr;
     QActionGroup                  *midiOutGroup = nullptr;
     QActionGroup                  *mainMonitorActions = nullptr;

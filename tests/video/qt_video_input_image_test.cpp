@@ -43,6 +43,8 @@ uint64_t TIMER_USEC     = 1000;
 int      machines_count = 0;
 
 extern "C" {
+FILE *plat_fopen(const char *path, const char *mode) { return fopen(path, mode); }
+
 void pclog(const char *fmt, ...) { (void) fmt; }
 static int stub_mutex;
 mutex_t *thread_create_mutex(void) { return &stub_mutex; }
