@@ -1777,6 +1777,9 @@ s3_virge_lpb_timer(void *priv)
 
     if (!(lpb->r.mode & LPB_ENABLE) || ((LPB_MODE(virge) != LPB_MODE_V8) && (LPB_MODE(virge) != LPB_MODE_V16)))
         return;
+    /* a digitizer on a Scenic/MX2 board drives the LPB instead */
+    if (scenic_mx2_has_digitizer(virge->mx2))
+        return;
 
     s3_virge_lpb_take_frame(virge, (LPB_MODE(virge) == LPB_MODE_V16) ? 2 : 1, lpb->input.frame.height / 2,
                             lpb->input.frame.width * 2, s3_virge_lpb_input_line, lpb);
@@ -1807,6 +1810,20 @@ s3_virge_mx2_frame(void *priv, int width, int height, scenic_mx2_line_fn get_lin
         return;
 
     s3_virge_lpb_take_frame(virge, 1, height, width * 2, s3_virge_mx2_line, &f);
+}
+
+/* the Scenic/MX2 board's digitizer, straight onto the LPB */
+static void
+s3_virge_mx2_video_in(void *priv, int lines, int line_bytes, scenic_mx2_line_fn get_line, void *src)
+{
+    virge_t          *virge = (virge_t *) priv;
+    virge_mx2_frame_t f     = { .fn = get_line, .src = src };
+
+    if (!(virge->lpb->r.mode & LPB_ENABLE) || ((LPB_MODE(virge) != LPB_MODE_V8) && (LPB_MODE(virge) != LPB_MODE_V16)))
+        return;
+
+    s3_virge_lpb_take_frame(virge, (LPB_MODE(virge) == LPB_MODE_V16) ? 2 : 1, lines, line_bytes,
+                            s3_virge_mx2_line, &f);
 }
 
 static void
@@ -7056,9 +7073,11 @@ s3_virge_init(const device_t *info)
                 const scenic_mx2_host_t host = {
                     .priv        = virge,
                     .set_pci_irq = s3_virge_mx2_set_irq,
-                    .frame       = s3_virge_mx2_frame
+                    .frame       = s3_virge_mx2_frame,
+                    .i2c_bus     = i2c_gpio_get_bus(virge->i2c),
+                    .video_in    = s3_virge_mx2_video_in
                 };
-                virge->mx2 = scenic_mx2_init(&host, mx2_irq);
+                virge->mx2 = scenic_mx2_init(&host, mx2_irq, device_get_config_int("scenic_mx2_vpx"));
             }
             break;
         }
@@ -7219,6 +7238,17 @@ static const device_config_t s3_virge_config[] = {
         },
         .bios           = { { 0 } }
     },
+    {
+        .name           = "scenic_mx2_vpx",
+        .description    = "Scenic/MX2 video digitizer (ITT VPX 3220)",
+        .type           = CONFIG_BINARY,
+        .default_string = NULL,
+        .default_int    = 0,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = { { 0 } }
+    },
     { .name = "", .description = "", .type = CONFIG_END }
     // clang-format on
 };
@@ -7332,6 +7362,17 @@ static const device_config_t s3_virge_pci_config[] = {
             { .description = "IRQ 15", .value = 15 },
             { .description = ""                    }
         },
+        .bios           = { { 0 } }
+    },
+    {
+        .name           = "scenic_mx2_vpx",
+        .description    = "Scenic/MX2 video digitizer (ITT VPX 3220)",
+        .type           = CONFIG_BINARY,
+        .default_string = NULL,
+        .default_int    = 0,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
         .bios           = { { 0 } }
     },
     { .name = "", .description = "", .type = CONFIG_END }
@@ -7478,6 +7519,17 @@ static const device_config_t s3_virge_vx_pci_config[] = {
         },
         .bios           = { { 0 } }
     },
+    {
+        .name           = "scenic_mx2_vpx",
+        .description    = "Scenic/MX2 video digitizer (ITT VPX 3220)",
+        .type           = CONFIG_BINARY,
+        .default_string = NULL,
+        .default_int    = 0,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = { { 0 } }
+    },
     { .name = "", .description = "", .type = CONFIG_END }
     // clang-format on
 };
@@ -7581,6 +7633,17 @@ static const device_config_t s3_virge_dx_pci_config[] = {
             { .description = "IRQ 15", .value = 15 },
             { .description = ""                    }
         },
+        .bios           = { { 0 } }
+    },
+    {
+        .name           = "scenic_mx2_vpx",
+        .description    = "Scenic/MX2 video digitizer (ITT VPX 3220)",
+        .type           = CONFIG_BINARY,
+        .default_string = NULL,
+        .default_int    = 0,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
         .bios           = { { 0 } }
     },
     { .name = "", .description = "", .type = CONFIG_END }

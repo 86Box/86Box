@@ -249,11 +249,13 @@ typedef struct {
     uint32_t val;
 } fifo_entry_t;
 
-/* The Trio64V+ Local Peripheral Bus in Scenic Highway mode. */
+/* The Trio64V+ Local Peripheral Bus in Scenic Highway mode, and in the
+   Video 16 and Video 8 In modes for a digitizer on a Scenic/MX2 board. */
 typedef struct s3_lpb_t {
     uint32_t mode, intr;
     uint32_t fb[2];
     uint32_t direct_addr, direct_data;
+    uint32_t window, offsets;
     uint32_t hmask, vmask, stride;
     uint8_t  gpio;
     bool     read_latched;
@@ -464,6 +466,8 @@ typedef struct s3_t {
 
 #define S3_LPB_ENABLE         (1 << 0)
 #define S3_LPB_MODE_MASK      (7 << 1)
+#define S3_LPB_MODE_V16       (1 << 1)
+#define S3_LPB_MODE_V8        (2 << 1)
 #define S3_LPB_RESET          (1 << 4)
 #define S3_LPB_SKIP_FRAMES    (1 << 5)
 #define S3_LPB_NO_SWAP        (1 << 6)
@@ -665,6 +669,58 @@ s3_mx2_frame(void *priv, int width, int height, scenic_mx2_line_fn get_line, voi
     s3_lpb_frame_end(s3);
 }
 
+/* A field from the Scenic/MX2 board's digitizer in Video 16 (a pixel a
+   clock) or Video 8 In (a byte a clock): the vertical offset (MMFF28
+   24:16) and horizontal offset (11:0, in clocks) clip it, the line and
+   byte masks decimate it (a 1 discards), the window (MMFF24) bounds it. */
+static void
+s3_mx2_video_in(void *priv, int lines, int line_bytes, scenic_mx2_line_fn get_line, void *src)
+{
+    s3_t       *s3   = priv;
+    s3_lpb_t   *lpb  = &s3->lpb;
+    svga_t     *svga = &s3->svga;
+    const int   mode = lpb->mode & S3_LPB_MODE_MASK;
+    uint8_t     line[SCENIC_MX2_MAX_WIDTH * 2];
+
+    if (((lpb->mode & (S3_LPB_ENABLE | S3_LPB_RESET)) != S3_LPB_ENABLE) ||
+        ((mode != S3_LPB_MODE_V16) && (mode != S3_LPB_MODE_V8)))
+        return;
+    if (line_bytes > (int) sizeof(line))
+        line_bytes = sizeof(line);
+
+    const int      unit      = (mode == S3_LPB_MODE_V16) ? 2 : 1;
+    const int      width     = ((lpb->window & 0xfff) + 2) * unit;
+    const int      height    = ((lpb->window >> 16) & 0x1ff) + 1;
+    const int      hoff      = (lpb->offsets & 0xfff) * unit;
+    const int      voff      = (lpb->offsets >> 16) & 0x1ff;
+    const unsigned byte_swap = (lpb->mode & S3_LPB_NO_SWAP) ? 0 : 1;
+    uint32_t       base      = lpb->fb[(s3->streams.buffer_ctrl >> 4) & 1];
+    int            written   = 0;
+
+    if (!(lpb->mode & S3_LPB_SKIP_FRAMES) || !lpb->skip_frame) {
+        for (int l = voff; (l < lines) && (written < height); l++) {
+            if (lpb->vmask & (1u << (l & 31)))
+                continue; /* the line mask counts from VSYNC */
+
+            get_line(src, l, line);
+            unsigned bytes = 0;
+            for (int b = 0; (b < width) && ((hoff + b) < line_bytes); b++) {
+                if (lpb->hmask & (1u << ((b / unit) & 31)))
+                    continue;
+                const uint32_t addr = (base + (bytes++ ^ byte_swap)) & svga->vram_mask;
+                svga->vram[addr] = line[hoff + b];
+                svga->changedvram[addr >> 12] = svga->monitor->mon_changeframecount;
+            }
+            base += lpb->stride ? lpb->stride : ((bytes + byte_swap) & ~byte_swap);
+            written++;
+        }
+        if (written)
+            lpb->intr |= S3_LPB_INT_LINE;
+    }
+    lpb->skip_frame = (lpb->mode & S3_LPB_SKIP_FRAMES) && !lpb->skip_frame;
+    s3_lpb_frame_end(s3);
+}
+
 static void
 s3_mx2_set_irq(void *priv, int level)
 {
@@ -707,6 +763,10 @@ s3_lpb_read(s3_t *s3, uint32_t addr)
             return lpb->direct_data;
         case 0xff1c:
             return s3->pci ? lpb->gpio | 0xf0 : 0;
+        case 0xff24:
+            return lpb->window;
+        case 0xff28:
+            return lpb->offsets;
         case 0xff2c:
             return lpb->hmask;
         case 0xff30:
@@ -774,6 +834,12 @@ s3_lpb_write(s3_t *s3, uint32_t addr, uint32_t val, uint32_t mask)
         case 0xff1c:
             if (s3->pci && (mask & 0xff))
                 lpb->gpio = val & 0x0f;
+            break;
+        case 0xff24:
+            lpb->window = ((lpb->window & ~mask) | val) & 0x01ff0fff;
+            break;
+        case 0xff28:
+            lpb->offsets = ((lpb->offsets & ~mask) | val) & 0x01ff0fff;
             break;
         case 0xff2c:
             lpb->hmask = (lpb->hmask & ~mask) | val;
@@ -11977,10 +12043,13 @@ s3_init(const device_t *info)
             const scenic_mx2_host_t host = {
                 .priv        = s3,
                 .set_pci_irq = s3_mx2_set_irq,
-                .frame       = s3_mx2_frame
+                .frame       = s3_mx2_frame,
+                .i2c_bus     = i2c_gpio_get_bus(s3->i2c),
+                .video_in    = s3_mx2_video_in
             };
             /* PCI shares INTA with the video card. VLB uses the selected ISA line. */
-            s3->mx2 = scenic_mx2_init(&host, s3->pci ? 0 : mx2_config);
+            s3->mx2 = scenic_mx2_init(&host, s3->pci ? 0 : mx2_config,
+                                      device_get_config_int("scenic_mx2_vpx"));
         }
     }
 
@@ -13417,6 +13486,12 @@ static const device_config_t s3_trio64vplus_vlb_config[] = {
             { .description = ""                    }
         }
     },
+    {
+        .name        = "scenic_mx2_vpx",
+        .description = "Scenic/MX2 video digitizer (ITT VPX 3220)",
+        .type        = CONFIG_BINARY,
+        .default_int = 0
+    },
     { .name = "", .description = "", .type = CONFIG_END }
 };
 
@@ -13533,6 +13608,12 @@ static const device_config_t s3_trio64vplus_pci_config[] = {
     {
         .name        = "scenic_mx2",
         .description = "S3 Scenic/MX2 MPEG decoder",
+        .type        = CONFIG_BINARY,
+        .default_int = 0
+    },
+    {
+        .name        = "scenic_mx2_vpx",
+        .description = "Scenic/MX2 video digitizer (ITT VPX 3220)",
         .type        = CONFIG_BINARY,
         .default_int = 0
     },

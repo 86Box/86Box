@@ -27,9 +27,18 @@ typedef struct scenic_mx2_host_t {
     /* a frame of decoded video over the Scenic Highway: a VSYNC, then
        height lines of width * 2 bytes */
     void (*frame)(void *priv, int width, int height, scenic_mx2_line_fn get_line, void *src);
+    /* the S3 chip's I2C bus (its LPB serial port), for a digitizer on the
+       board */
+    void *i2c_bus;
+    /* a field from the digitizer straight onto the LPB, for its Video 8 In
+       and Video 16 modes: lines of line_bytes bytes, Y0-Cb-Y1-Cr */
+    void (*video_in)(void *priv, int lines, int line_bytes, scenic_mx2_line_fn get_line, void *src);
 } scenic_mx2_host_t;
 
-extern scenic_mx2_t *scenic_mx2_init(const scenic_mx2_host_t *host, int isa_irq);
+/* With digitizer set, an ITT VPX 3220A on the board digitizes the VM's
+   video input. */
+extern scenic_mx2_t *scenic_mx2_init(const scenic_mx2_host_t *host, int isa_irq, int digitizer);
+extern int           scenic_mx2_has_digitizer(const scenic_mx2_t *dev);
 extern void          scenic_mx2_close(scenic_mx2_t *dev);
 extern void          scenic_mx2_reset(scenic_mx2_t *dev);
 

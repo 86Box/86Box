@@ -70,6 +70,21 @@
  *
  *          The interrupt goes to INTA (R0020 bit 11) or one of the ISA
  *          lines IRQA-E (R0020 15:13), which the board wires to an IRQ.
+ *
+ *          Video input: a board can carry a video digitizer, here an ITT
+ *          VPX 3220A (the shared VPX model) at I2C address 86h on the S3
+ *          chip's LPB serial port, digitizing the VM's video input. Its
+ *          fields take one of two ways. With the Digitized Video Port
+ *          enabled (R0500 bit 0; the MODE0 strap in bit 16 reads 0 when
+ *          the digitizer is fitted), the MX2 passes each field over the
+ *          Scenic Highway like a decoded frame, Cb-Y0-Cr-Y1 or, with bit
+ *          5, Y0-Cb-Y1-Cr (S3's own drivers, BoardType S3_K2V_CP3_7110,
+ *          program R0500-R0510 so); decoded pictures stop meanwhile, as the
+ *          data book says. Otherwise the digitizer's 8-bit stream goes
+ *          past the MX2 onto the LPB for the S3 chip's Video 8 In (or 16)
+ *          mode (Diamond's STLTHK2V.DLL, BoardType S3_K2V_ITT3220, which
+ *          sets the VPX up over MMFF20 and leaves the MX2 alone). Bit 8
+ *          (line counter valid) sets again at the next field.
  */
 #include <stdarg.h>
 #include <stdint.h>
@@ -85,6 +100,8 @@
 #include <86box/sound.h>
 #include <86box/video.h>
 #include <86box/plat_unused.h>
+#include <86box/vid_video_input.h>
+#include <86box/vid_vpx3225d.h>
 #include <86box/vid_s3_scenic_mx2.h>
 
 #define PLM_NO_STDIO
@@ -130,6 +147,14 @@ s3_mx2_log(const char *fmt, ...)
 #define INT_TIMER     (1 << 0)
 #define INT_AUDIO_HALF (1 << 3)
 #define INT_AUDIO_POS (1 << 4)
+
+#define DVP_ENABLE    (1 << 0)
+#define DVP_YFIRST    (1 << 5)
+#define DVP_LC_VALID  (1 << 8)
+#define DVP_RW_MASK   0x000001bf
+#define DVP_NO_DIGITIZER 0x00050000 /* MODE0: no digitizer; MODE2: LCLK from MCLK */
+#define DVP_DIGITIZER    0x00040000 /* MODE0 low: DVP active, 16-bit data */
+#define VPX_I2C_ADDR  0x43        /* 86h/87h */
 
 #define R(dev, a)     ((dev)->regs[((a) >> 2) & 0x1ff])
 
@@ -204,6 +229,16 @@ struct scenic_mx2_t {
     int fq_head;
     int fq_cnt;
     void         *snd_src;
+
+    /* the video digitizer */
+    int                   digitizer;
+    vpx3225d_t            vpx;
+    video_input_field_t   input;
+    pc_timer_t            dvp_timer;
+    uint8_t              *dvp_pixels;
+    vpx3225d_field_line_t dvp_lines[VPX3225D_MAX_FIELD_LINES];
+    unsigned              dvp_count;
+    unsigned              dvp_bytes; /* the longest line */
 };
 
 static void mx2_soft_reset(scenic_mx2_t *dev);
@@ -626,6 +661,8 @@ mx2_out_timer(void *priv)
 
     if (!dev->out_on || !dev->host.frame)
         return;
+    if (dev->digitizer && (R(dev, 0x500) & DVP_ENABLE))
+        return; /* the highway carries the digitizer's fields */
 
     /* new pictures at once; the same one now and then, for an LPB set up
        after it was sent */
@@ -642,6 +679,108 @@ mx2_out_timer(void *priv)
 
     dev->out_sent_gen = dev->out_gen;
     dev->host.frame(dev->host.priv, width, height, mx2_out_line, dev);
+}
+
+/* --- the video digitizer --- */
+
+/* A line of the field, width * 2 bytes as the VPX sends it (Cb-Y0-Cr-Y1),
+   black past its end and on lines without picture. */
+static const uint8_t *
+mx2_dvp_line(const scenic_mx2_t *dev, int line, unsigned *bytes)
+{
+    const vpx3225d_field_line_t *l = &dev->dvp_lines[line];
+
+    *bytes = (l->data && !l->blanked) ? l->bytes : 0;
+    return l->data;
+}
+
+static void
+mx2_dvp_highway_line(void *src, int line, uint8_t *buf)
+{
+    const scenic_mx2_t *dev    = (const scenic_mx2_t *) src;
+    const int           yfirst = !!(R(dev, 0x500) & DVP_YFIRST);
+    unsigned            bytes;
+    const uint8_t      *p      = mx2_dvp_line(dev, line, &bytes);
+
+    for (unsigned x = 0; x + 1 < dev->dvp_bytes; x += 2) {
+        uint8_t c = 0x80;
+        uint8_t y = 0x10;
+        if (x + 1 < bytes) {
+            c = p[x];
+            y = p[x + 1];
+        }
+        buf[x + yfirst]       = c;
+        buf[x + (yfirst ^ 1)] = y;
+    }
+}
+
+/* the 8-bit stream on the LPB: Y0-Cb-Y1-Cr */
+static void
+mx2_dvp_lpb_line(void *src, int line, uint8_t *buf)
+{
+    const scenic_mx2_t *dev = (const scenic_mx2_t *) src;
+    unsigned            bytes;
+    const uint8_t      *p   = mx2_dvp_line(dev, line, &bytes);
+
+    for (unsigned x = 0; x + 1 < dev->dvp_bytes; x += 2) {
+        buf[x]     = (x + 1 < bytes) ? p[x + 1] : 0x10;
+        buf[x + 1] = (x + 1 < bytes) ? p[x] : 0x80;
+    }
+}
+
+static void
+mx2_dvp_timer(void *priv)
+{
+    scenic_mx2_t *dev = (scenic_mx2_t *) priv;
+    const bool    pal = video_input_is_pal();
+
+    timer_on_auto(&dev->dvp_timer, video_input_field_period(pal));
+
+    const bool signal = video_input_field_next(&dev->input);
+    vpx3225d_field(&dev->vpx, signal, pal, dev->input.odd);
+    R(dev, 0x500) |= DVP_LC_VALID;
+
+    if (!signal || !dev->vpx.signal || !vpx3225d_output(&dev->vpx))
+        return;
+
+    const video_input_frame_t *f = &dev->input.frame;
+    dev->dvp_count = vpx3225d_build_field(&dev->vpx, dev->input.odd, f->data, f->width, f->height,
+                                          f->stride, pal, dev->dvp_pixels, dev->dvp_lines,
+                                          VPX3225D_MAX_FIELD_LINES);
+    dev->dvp_bytes = 0;
+    for (unsigned i = 0; i < dev->dvp_count; i++) {
+        if (dev->dvp_lines[i].data && (dev->dvp_lines[i].bytes > dev->dvp_bytes))
+            dev->dvp_bytes = dev->dvp_lines[i].bytes;
+    }
+    dev->dvp_bytes &= ~3u;
+    if (dev->dvp_bytes > (SCENIC_MX2_MAX_WIDTH * 2))
+        dev->dvp_bytes = SCENIC_MX2_MAX_WIDTH * 2;
+    if (!dev->dvp_count || !dev->dvp_bytes)
+        return;
+
+    if (R(dev, 0x500) & DVP_ENABLE) {
+        if (dev->host.frame)
+            dev->host.frame(dev->host.priv, dev->dvp_bytes / 2, dev->dvp_count, mx2_dvp_highway_line, dev);
+    } else if (dev->host.video_in)
+        dev->host.video_in(dev->host.priv, dev->dvp_count, dev->dvp_bytes, mx2_dvp_lpb_line, dev);
+}
+
+static void
+mx2_dvp_source_changed(void *priv, bool active, UNUSED(bool pal))
+{
+    scenic_mx2_t *dev = (scenic_mx2_t *) priv;
+
+    video_input_field_reset(&dev->input);
+    if (active)
+        timer_on_auto(&dev->dvp_timer, video_input_field_period(video_input_is_pal()));
+    else
+        timer_disable(&dev->dvp_timer);
+}
+
+int
+scenic_mx2_has_digitizer(const scenic_mx2_t *dev)
+{
+    return dev && dev->digitizer;
 }
 
 /* --- audio decoder --- */
@@ -1110,6 +1249,9 @@ mx2_reg_write(scenic_mx2_t *dev, uint32_t reg, uint32_t val, uint32_t bmask)
                 dev->pending |= dev->read_cleared;
             mx2_update_irq(dev);
             return;
+        case 0x500: /* the DVP: the MODE straps read back */
+            R(dev, reg) = (val & DVP_RW_MASK) | (R(dev, reg) & 0x00070000);
+            return;
         case 0x710: /* the audio decoder starts over */
             R(dev, reg) = val;
             mx2_audio_reset_stream(dev);
@@ -1184,7 +1326,7 @@ mx2_soft_reset(scenic_mx2_t *dev)
     R(dev, 0x230) = 0x00000055;
     R(dev, 0x238) = 0x00001200;
     R(dev, 0x300) = 0x00000105; /* disabled, hard mute, 44.1 kHz */
-    R(dev, 0x500) = 0x00050000; /* no digitizer, LCLK from MCLK */
+    R(dev, 0x500) = dev->digitizer ? DVP_DIGITIZER : DVP_NO_DIGITIZER;
 
     dev->pending      = 0;
     dev->mask         = 0;
@@ -1209,15 +1351,18 @@ scenic_mx2_reset(scenic_mx2_t *dev)
     mx2_soft_reset(dev);
     mx2_vde_free(dev);
     memset(dev->mem, 0, MX2_MEM_SIZE);
+    if (dev->digitizer)
+        vpx3225d_reset_model(&dev->vpx, VPX_MODEL_3220A);
 }
 
 scenic_mx2_t *
-scenic_mx2_init(const scenic_mx2_host_t *host, int isa_irq)
+scenic_mx2_init(const scenic_mx2_host_t *host, int isa_irq, int digitizer)
 {
     scenic_mx2_t *dev = calloc(1, sizeof(scenic_mx2_t));
 
-    dev->host    = *host;
-    dev->isa_irq = isa_irq;
+    dev->host      = *host;
+    dev->isa_irq   = isa_irq;
+    dev->digitizer = digitizer && host->i2c_bus;
     dev->mem     = calloc(1, MX2_MEM_SIZE);
 
     dev->ade              = plm_audio_create_with_buffer(plm_buffer_create_with_capacity(16), TRUE);
@@ -1231,6 +1376,14 @@ scenic_mx2_init(const scenic_mx2_host_t *host, int isa_irq)
     timer_on_auto(&dev->out_timer, 1000000.0 / 60.0);
 
     mx2_soft_reset(dev);
+
+    if (dev->digitizer) {
+        vpx3225d_reset_model(&dev->vpx, VPX_MODEL_3220A);
+        vpx3225d_i2c_attach(host->i2c_bus, VPX_I2C_ADDR, &dev->vpx);
+        dev->dvp_pixels = malloc(VPX3225D_MAX_WIDTH * 2 * VPX3225D_MAX_FIELD_LINES);
+        timer_add(&dev->dvp_timer, mx2_dvp_timer, dev, 0);
+        dev->input.consumer = video_input_consumer_attach(mx2_dvp_source_changed, dev);
+    }
 
     dev->snd_src = sound_source_add_stream(I_NORMAL, mx2_get_buffer, dev);
     if (dev->snd_src)
@@ -1249,6 +1402,12 @@ scenic_mx2_close(scenic_mx2_t *dev)
         sound_source_remove(dev->snd_src);
     timer_disable(&dev->tmr_timer);
     timer_disable(&dev->out_timer);
+    if (dev->digitizer) {
+        timer_disable(&dev->dvp_timer);
+        video_input_consumer_detach(dev->input.consumer);
+        vpx3225d_i2c_detach(dev->host.i2c_bus, VPX_I2C_ADDR, &dev->vpx);
+        free(dev->dvp_pixels);
+    }
     if (dev->isa_state)
         picintc(1 << dev->isa_irq);
 
