@@ -470,9 +470,25 @@ static int32_t floor_fixed(uint32_t word) {
 }
 
 static bool reuse_scalar_modes(const rdv_software_graphics *e, const rdv_graphics_packet *p) {
-    if (!e->scalar_modes_valid || e->packet.kind != RDV_IC_DRAW || e->packet.opcode != p->opcode ||
-        e->packet.drawctl != p->drawctl || !e->risc || !e->risc->memory)
+    if (!e->scalar_modes_valid || e->packet.kind != p->kind || e->packet.opcode != p->opcode ||
+        e->packet.drawctl != p->drawctl || !e->risc || !e->risc->memory || !e->pixel_state)
         return false;
+    if (p->kind == RDV_IC_TRIANGLE) {
+        if (e->multipass_depth_tolerance != e->scalar_modes_multipass)
+            return false;
+        if (e->multipass_depth_tolerance &&
+            ((e->packet.triangle_registers[32] & 0xeu) != (p->triangle_registers[32] & 0xeu)))
+            return false;
+        if (e->fog_en && !(p->drawctl & 0x800u) && !(e->shadow_valid & (1u << PX_F)))
+            return false;
+    } else if (p->kind == RDV_IC_DRAW) {
+        if (e->fog_en && !(e->shadow_valid & (1u << PX_F)))
+            return false;
+        if (e->z_scissor_en && !(e->shadow_valid & (1u << PX_Z)))
+            return false;
+    } else {
+        return false;
+    }
     const rdv_memory *m = e->risc->memory;
     if (!m->local || m->local_bytes != (uint64_t)e->local_mask + 1u)
         return false;
@@ -544,8 +560,9 @@ static rdv_result submit_draw(rdv_software_graphics *dst, const rdv_graphics_pac
     rdv_result rc;
     unsigned i;
     uint8_t fields[10];
-    const bool scalar_draw = in_place && p->kind == RDV_IC_DRAW && p->opcode >= 0xf0u;
-    const bool reuse_modes = scalar_draw && reuse_scalar_modes(dst, p);
+    const bool cacheable_modes =
+        in_place && (p->kind == RDV_IC_TRIANGLE || (p->kind == RDV_IC_DRAW && p->opcode >= 0xf0u));
+    const bool reuse_modes = cacheable_modes && reuse_scalar_modes(dst, p);
     dst->scalar_modes_valid = false;
     begin_draw(dst, p);
     {
@@ -581,6 +598,8 @@ static rdv_result submit_draw(rdv_software_graphics *dst, const rdv_graphics_pac
             rc = validate_pixel(dst);
             if (rc != RDV_OK)
                 return rc;
+        } else if (p->kind == RDV_IC_TRIANGLE && dst->src_func && dst->uv_mask_valid != 3u) {
+            return RDV_ERR_UNIMPLEMENTED;
         }
         if (p->kind == RDV_IC_DRAW) {
             if ((p->drawctl & 15u) == 11u)
@@ -803,10 +822,11 @@ static rdv_result submit_draw(rdv_software_graphics *dst, const rdv_graphics_pac
             }
         }
     }
-    /* Fog and Z scissor validation also reads live coordinate shadow state.
-     * Reuse only a fully decoded snapshot with no such dependencies. */
-    dst->scalar_modes_valid = scalar_draw && !dst->all_scissored && dst->local_pow2 &&
-                             !dst->fog_en && !dst->z_scissor_en;
+    /* Reuse decoded scalar/triangle pixel modes across consecutive draws
+     * whenever pixel SPR generation (or full SPR contents) and shadow
+     * preconditions match. */
+    dst->scalar_modes_valid = cacheable_modes && !dst->all_scissored && dst->local_pow2;
+    dst->scalar_modes_multipass = dst->multipass_depth_tolerance;
     dst->scalar_modes_generation =
         (dst->scalar_modes_valid && dst->pixel_state) ? dst->pixel_state->generation : 0u;
     dst->active_token = ++dst->next_token;
@@ -1316,7 +1336,7 @@ rdv_result rdv_software_draw_burst(rdv_software_graphics *e, unsigned max_pixels
      * Also handles q_pipelined odd-pair1 perspective spans by ticking pixel 0 (shadow Q)
      * first, then running the remaining linearly-stepped Q pixels through span_fast! */
     if (!e->parallel && e->draw_remaining > 1u && !e->all_scissored && !e->pat_en && !e->yuv_en &&
-        !e->spec_en && !e->chroma_en && !e->dst_rd_disable && e->rop_mode == 12u &&
+        !e->spec_en && !e->dst_rd_disable && e->rop_mode == 12u &&
         e->pixel[7] == UINT32_MAX && e->local_pow2 && e->pixel_state &&
         e->pixel_state->permissive_hardware && e->zmode != 7u &&
         !e->risc->memory->write_watch &&

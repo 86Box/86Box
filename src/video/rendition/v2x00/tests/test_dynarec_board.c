@@ -4120,7 +4120,114 @@ static void test_input_stall_vram_rewrite_parity(void) {
     puts("  [PASS] Input-stall VRAM microcode rewrite parity (RELDIAG5 dmatest1) verified.");
 }
 
+typedef struct dma_cbltf_host {
+    const uint32_t *words;
+    size_t          word_count;
+} dma_cbltf_host;
+
+static rdv_result dma_cbltf_read_dword(void *user, uint32_t addr, uint32_t *out) {
+    const dma_cbltf_host *h = (const dma_cbltf_host *)user;
+    if ((addr & 3u) || (addr >> 2u) >= h->word_count)
+        return RDV_ERR_MEMORY;
+    *out = h->words[addr >> 2u];
+    return RDV_OK;
+}
+
+static unsigned dma_cbltf_read_dwords(void *user, uint32_t addr, uint32_t *dst, unsigned count) {
+    const dma_cbltf_host *h = (const dma_cbltf_host *)user;
+    if ((addr & 3u) || (addr >> 2u) >= h->word_count)
+        return 0u;
+    const size_t avail = h->word_count - (addr >> 2u);
+    const unsigned n = count < avail ? count : (unsigned)avail;
+    memcpy(dst, h->words + (addr >> 2u), n * sizeof(uint32_t));
+    return n;
+}
+
+static void test_dma_cbltf_jit_parity(void) {
+    /* Verify DMA-backed cbltf (0xef) texture uploads (>32 words) run natively
+     * inside the JIT with bit-exact VRAM & GPRs on both V2200 (batch DMA) and
+     * V1000 (paced block DMA)! */
+    const size_t VRAM_SZ = 64u * 1024u;
+    const unsigned PAYLOAD_WORDS = 128u; /* 512 bytes = 256 RGB565 pixels (>32-word FIFO) */
+    uint32_t host_mem[256];
+    memset(host_mem, 0, sizeof(host_mem));
+    /* Descriptor 0 @ 0x0008: 128 words (512 bytes) from 0x0100
+     * Terminator   @ 0x0010: {0, 0x80000000} */
+    host_mem[2] = 0x00000100u;
+    host_mem[3] = PAYLOAD_WORDS * 4u;
+    host_mem[4] = 0u;
+    host_mem[5] = 0x80000000u;
+    for (unsigned i = 0u; i < PAYLOAD_WORDS; ++i)
+        host_mem[64u + i] = 0x12340000u ^ (i * 0x01010101u) ^ (i << 12u);
+    dma_cbltf_host host_ctx = {host_mem, 256u};
+
+    uint32_t prog[32];
+    size_t n = 0u;
+    emit_li32(prog, &n, 128u, 2u);          /* 16bpp */
+    emit_li32(prog, &n, 129u, 0xffffffffu); /* full plane mask */
+    emit_li32(prog, &n, 131u, 0u);          /* offset = 0 */
+    emit_li32(prog, &n, 132u, 0x4000u);     /* VRAM dst base */
+    emit_li32(prog, &n, 133u, 256u);        /* 256 pixels = 128 DMA words */
+    emit_li32(prog, &n, 134u, 512u);        /* stride/delta = 512 bytes */
+    prog[n++] = enc_rrr(0xefu, 132u, 132u, 134u); /* cbltf r132, r132, r134 */
+    prog[n++] = enc_halt();
+
+    for (unsigned mode = 0u; mode < 2u; ++mode) {
+        const bool v1000 = (mode == 1u);
+        uint8_t *vram_ref = (uint8_t *)calloc(1u, VRAM_SZ);
+        uint8_t *vram_jit = (uint8_t *)calloc(1u, VRAM_SZ);
+        rdv_board_bus *b_ref = (rdv_board_bus *)calloc(1u, sizeof(*b_ref));
+        rdv_board_bus *b_jit = (rdv_board_bus *)calloc(1u, sizeof(*b_jit));
+        CHECK(vram_ref && vram_jit && b_ref && b_jit);
+
+        rdv_board_bus *boards[2] = {b_ref, b_jit};
+        uint8_t *vrams[2] = {vram_ref, vram_jit};
+        for (unsigned k = 0u; k < 2u; ++k) {
+            setup_board_chip(boards[k], v1000 ? RDV_CHIP_V1000 : RDV_CHIP_V2200,
+                             vrams[k], VRAM_SZ, k == 1u);
+            rdv_host_bus hbus = {.user = &host_ctx, .read_dword = dma_cbltf_read_dword,
+                                 .read_dwords = dma_cbltf_read_dwords, .bus_master_enabled = true};
+            rdv_board_bind_host_dma(boards[k], hbus);
+            CHECK(rdv_board_pci_write(boards[k], 4u, 7u) == RDV_OK);
+            CHECK(rdv_board_native_write(boards[k], 0x72u, 1u, 0x08u) == RDV_OK);
+            boards[k]->dynarec_pace_dma = v1000;
+            boards[k]->dynarec_paced_block_dma = v1000;
+            for (unsigned i = 0u; i < n; ++i)
+                wr_be32(vrams[k], 0x1000u + i * 4u, prog[i]);
+            /* Launch DMA descriptor at host address 0x08 (PC already started at 0x1000). */
+            CHECK(rdv_board_native_write(boards[k], 0x50u, 4u, 0x00000008u) == RDV_OK);
+        }
+
+        /* Run enough cycles for descriptor fetch + 128-word paced/batch DMA + cbltf + halt. */
+        CHECK(rdv_board_run_clocks(b_ref, 4000u) == RDV_OK);
+        CHECK(rdv_board_run_clocks(b_jit, 4000u) == RDV_OK);
+        CHECK(b_ref->device.risc.halted && b_jit->device.risc.halted);
+        CHECK(!b_ref->device.risc.faulted && !b_jit->device.risc.faulted);
+        CHECK(b_ref->device.risc.gpr[132] == 0x4200u);
+        CHECK(b_jit->device.risc.gpr[132] == 0x4200u);
+        CHECK(memcmp(vram_ref + 0x4000u, vram_jit + 0x4000u, PAYLOAD_WORDS * 4u) == 0);
+        for (unsigned i = 0u; i < PAYLOAD_WORDS; ++i) {
+            const uint8_t *word = vram_jit + 0x4000u + i * 4u;
+            const uint32_t value = ((uint32_t)word[0] << 24u) | ((uint32_t)word[1] << 16u) |
+                                   ((uint32_t)word[2] << 8u) | word[3];
+            CHECK(value == host_mem[64u + i]);
+        }
+        rdv_board_jit_profile stats;
+        if (rdv_board_jit_get_profile(b_jit, &stats))
+            CHECK(stats.native_retired == n && stats.interpreter_exits == 0u);
+
+        rdv_board_bus_destroy(b_ref);
+        rdv_board_bus_destroy(b_jit);
+        free(b_ref);
+        free(b_jit);
+        free(vram_ref);
+        free(vram_jit);
+    }
+    puts("  [PASS] DMA-backed cbltf (0xef) JIT parity verified for V2200 batch & V1000 paced DMA.");
+}
+
 int main(void) {
+    test_dma_cbltf_jit_parity();
     test_native_vram_cache_timing(false);
     test_native_vram_cache_timing(true);
     printf("=== Verite V2200 Nuclear Dynarec + Fast Graphics Differential Suite ===\n");

@@ -97,6 +97,8 @@ typedef struct {
     uint32_t     *word_colors; /* 16-bit scanout word to output colour */
     uint32_t      word_colors_key;
     int           word_colors_valid;
+    uint32_t      lfb_ops;
+    uint8_t       lfb_read_synced;
 } verite_t;
 
 static const uint16_t dac_ports[] = { 0x3c8, 0x3c9, 0x3c6, 0x3c7 };
@@ -178,22 +180,47 @@ verite_render(svga_t *svga)
 
     if (v->native_bpp == 15 || v->native_bpp == 16) {
         const uint32_t *colors = verite_word_colors(v, ctl);
-        for (int x = 0; x < width; x++, addr += 2) {
-            uint32_t a = addr & mask;
-            pixel[x] = colors[(ram[a] << 8) | ram[(a + 1) & mask]];
+        if ((uint64_t) addr + (uint64_t) width * 2u <= (uint64_t) mask + 1u) {
+            const uint8_t *src = ram + addr;
+            for (int x = 0; x < width; x++, src += 2)
+                pixel[x] = colors[((uint32_t) src[0] << 8) | src[1]];
+        } else {
+            for (int x = 0; x < width; x++, addr += 2) {
+                uint32_t a = addr & mask;
+                pixel[x] = colors[(ram[a] << 8) | ram[(a + 1) & mask]];
+            }
         }
     } else if (v->native_bpp == 8) {
-        for (int x = 0; x < width; x++, addr++)
-            pixel[x] = svga->map8[ram[addr & mask] & svga->dac_mask];
+        const uint8_t dac_mask = svga->dac_mask;
+        if ((uint64_t) addr + (uint64_t) width <= (uint64_t) mask + 1u) {
+            const uint8_t *src = ram + addr;
+            for (int x = 0; x < width; x++)
+                pixel[x] = svga->map8[src[x] & dac_mask];
+        } else {
+            for (int x = 0; x < width; x++, addr++)
+                pixel[x] = svga->map8[ram[addr & mask] & dac_mask];
+        }
     } else {
-        for (int x = 0; x < width; x++, addr += 4) {
-            uint32_t a = addr & mask;
-            uint32_t p = ((uint32_t) ram[(a + 1) & mask] << 16)
-                       | ((uint32_t) ram[(a + 2) & mask] << 8)
-                       | ram[(a + 3) & mask];
-            if (ctl & CRTC_CTL_BGR)
-                p = makecol32(getcolb(p), getcolg(p), getcolr(p));
-            pixel[x] = svga->lut_map ? svga_lookup_lut_ram(svga, p) : p;
+        const int bgr = !!(ctl & CRTC_CTL_BGR);
+        const int lut = !!svga->lut_map;
+        if ((uint64_t) addr + (uint64_t) width * 4u <= (uint64_t) mask + 1u) {
+            const uint8_t *src = ram + addr;
+            for (int x = 0; x < width; x++, src += 4) {
+                uint32_t p = ((uint32_t) src[1] << 16) | ((uint32_t) src[2] << 8) | src[3];
+                if (bgr)
+                    p = makecol32(getcolb(p), getcolg(p), getcolr(p));
+                pixel[x] = lut ? svga_lookup_lut_ram(svga, p) : p;
+            }
+        } else {
+            for (int x = 0; x < width; x++, addr += 4) {
+                uint32_t a = addr & mask;
+                uint32_t p = ((uint32_t) ram[(a + 1) & mask] << 16)
+                           | ((uint32_t) ram[(a + 2) & mask] << 8)
+                           | ram[(a + 3) & mask];
+                if (bgr)
+                    p = makecol32(getcolb(p), getcolg(p), getcolr(p));
+                pixel[x] = lut ? svga_lookup_lut_ram(svga, p) : p;
+            }
         }
     }
 
@@ -560,12 +587,23 @@ verite_sync(verite_t *v)
 }
 
 static void
+verite_sync_throttled(verite_t *v, unsigned min_cycles)
+{
+    const uint64_t period = TICK_US * TIMER_USEC;
+    const uint64_t remaining = MIN(timer_get_remaining_u64(&v->timer), period);
+    const unsigned elapsed = (unsigned) ((period - remaining) * (TICK_US * RISC_MHZ) / period);
+    if (elapsed >= v->tick_cycles + min_cycles)
+        verite_sync(v);
+}
+
+static void
 verite_timer(void *priv)
 {
     verite_t *v = priv;
     verite_sync(v);
     timer_advance_u64(&v->timer, TICK_US * TIMER_USEC);
     v->tick_cycles = 0;
+    v->lfb_read_synced = 0;
 }
 
 static bool
@@ -647,14 +685,13 @@ verite_port_read(uint16_t port, unsigned width, verite_t *v)
 {
     const unsigned reg = port & 0xff;
     uint32_t value = 0;
-    if (reg < 0x10 || reg == 0x42 || reg == 0x48 || reg == 0x4a || reg == 0x64) {
+    if (reg < 0x10 || reg == 0x42 || reg == 0x48 || reg == 0x4a || reg == 0x64 ||
+        (reg == 0x40 && (v->board.host_fifo_count != 0u ||
+                         v->board.device.risc.input.size >= v->board.device.risc.input.limit)) ||
+        (reg == 0x41 && v->board.device.risc.output.size == 0u && rdv_board_work_pending(&v->board))) {
         verite_sync(v);
     } else {
-        const uint64_t period = TICK_US * TIMER_USEC;
-        const uint64_t remaining = MIN(timer_get_remaining_u64(&v->timer), period);
-        const unsigned elapsed = (unsigned) ((period - remaining) * (TICK_US * RISC_MHZ) / period);
-        if (elapsed >= v->tick_cycles + 128u)
-            verite_sync(v);
+        verite_sync_throttled(v, 128u);
     }
     if (reg == 0x50 && width == 4 && v->board.initialized)
         return rdv_dma_command_status(&v->board.dma);
@@ -674,12 +711,7 @@ static void
 verite_port_write(uint16_t port, uint32_t value, unsigned width, verite_t *v)
 {
     const unsigned reg = port & 0xff;
-    verite_sync(v);
-    if (reg >= 0x80) {
-        verite_ext_write(v, reg, value, width);
-        return;
-    }
-    rdv_result rc;
+    v->lfb_read_synced = 0;
     if (reg < 0x10) {
         const unsigned shift = 8 * (reg & 3);
         const uint32_t mask = width == 4 ? UINT32_MAX : ((1u << (8 * width)) - 1) << shift;
@@ -688,21 +720,34 @@ verite_port_write(uint16_t port, uint32_t value, unsigned width, verite_t *v)
         if (v->fifo_partial_mask != UINT32_MAX)
             return;
         v->fifo_partial_mask = 0;
-        rc = rdv_board_host_fifo_write(&v->board, reg & ~3u, 4, v->fifo_partial);
-    } else {
-        rc = rdv_board_native_write(&v->board, reg, width, value);
-        if (reg <= 0x48 && reg + width > 0x48) {
-            if (v->board.native[0x48] & 1) {
-                v->fifo_partial_mask = 0;
-                v->engine_sclk_debt = 0;
-                v->board_fault_reported = false;
-            }
-            verite_update_bank(v);
+        const rdv_risc *r = &v->board.device.risc;
+        const bool was_empty = (r->input.size == 0u && v->board.host_fifo_count == 0u);
+        const bool was_full = (v->board.host_fifo_count != 0u || r->input.size >= r->input.limit);
+        if (was_empty || was_full)
+            verite_sync(v);
+        const rdv_result rc = rdv_board_host_fifo_write(&v->board, reg & ~3u, 4, v->fifo_partial);
+        if (rc >= RDV_ERR_UNIMPLEMENTED && rc <= RDV_ERR_CONFIG)
+            pclog("V1000 I/O write %02x/%u: %08x, status %d\n", reg, width, value, rc);
+        verite_irq(v);
+        return;
+    }
+    verite_sync(v);
+    if (reg >= 0x80) {
+        verite_ext_write(v, reg, value, width);
+        return;
+    }
+    const rdv_result rc = rdv_board_native_write(&v->board, reg, width, value);
+    if (reg <= 0x48 && reg + width > 0x48) {
+        if (v->board.native[0x48] & 1) {
+            v->fifo_partial_mask = 0;
+            v->engine_sclk_debt = 0;
+            v->board_fault_reported = false;
         }
-        if (reg < 0x78 && reg + width > 0x72) {
-            verite_update_bank(v);
-            svga_recalctimings(&v->vga.svga);
-        }
+        verite_update_bank(v);
+    }
+    if (reg < 0x78 && reg + width > 0x72) {
+        verite_update_bank(v);
+        svga_recalctimings(&v->vga.svga);
     }
     if (rc >= RDV_ERR_UNIMPLEMENTED && rc <= RDV_ERR_CONFIG)
         pclog("V1000 I/O write %02x/%u: %08x, status %d\n", reg, width, value, rc);
@@ -789,7 +834,14 @@ static uint32_t
 verite_lfb_read(verite_t *v, uint32_t offset, unsigned width)
 {
     uint32_t value = 0;
-    verite_sync(v);
+    if (rdv_board_work_pending(&v->board)) {
+        if (!v->lfb_read_synced) {
+            verite_sync(v);
+            v->lfb_read_synced = 1;
+        } else if ((++v->lfb_ops & 63u) == 0u) {
+            verite_sync_throttled(v, 128u);
+        }
+    }
     (void) rdv_board_host_lfb_read(&v->board, offset, width, &value);
     return value;
 }
@@ -797,9 +849,14 @@ verite_lfb_read(verite_t *v, uint32_t offset, unsigned width)
 static void
 verite_lfb_write(verite_t *v, uint32_t offset, unsigned width, uint32_t value)
 {
-    verite_sync(v);
+    const uint32_t mask = v->vga.svga.vram_mask;
+    if (rdv_memory_write_observed(&v->board.device.mem, offset & mask, width)) {
+        verite_sync(v);
+        v->lfb_read_synced = 0;
+    } else if (rdv_board_work_pending(&v->board) && (++v->lfb_ops & 63u) == 0u) {
+        verite_sync_throttled(v, 128u);
+    }
     if (rdv_board_host_lfb_write(&v->board, offset, width, value) == RDV_OK) {
-        const uint32_t mask = v->vga.svga.vram_mask;
         v->vga.svga.changedvram[(offset & mask) >> 12] = changeframecount;
         v->vga.svga.changedvram[((offset + width - 1) & mask) >> 12] = changeframecount;
     }
