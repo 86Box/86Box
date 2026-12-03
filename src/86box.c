@@ -79,6 +79,7 @@
 #include <86box/serial.h>
 #include <86box/keyboard.h>
 #include <86box/vid_video_input.h>
+#include <86box/vid_capture.h>
 #include <86box/mouse.h>
 #include <86box/gameport.h>
 #include <86box/fdd.h>
@@ -1999,6 +2000,11 @@ pc_reset_hard_init(void)
 
     /* Initialize the actual machine and its basic modules. */
     machine_init();
+
+    if (machine_has_bus(machine, MACHINE_BUS_PCI) && capture_card_type != CAPTURE_CARD_NONE) {
+        capture_card_reset();
+        video_input_sync_active();
+    }
 
     /* Reset some basic devices. */
     shadowbios = 0;

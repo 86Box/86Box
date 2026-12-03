@@ -75,6 +75,7 @@ private:
 
     void configureVideoDevice(const _device_ *device, int slot, int instance);
     void updateVideoInputVisibility();
+    int  selectedCaptureCard() const;
     void updateVideoInputControls();
     void updateVideoInputStatus();
 

@@ -220,6 +220,18 @@
        </item>
 
        <item>
+        <widget class="QGroupBox" name="groupBoxCaptureCard">
+         <property name="title">
+          <string>Video capture card</string>
+         </property>
+         <layout class="QVBoxLayout" name="verticalLayoutCaptureCard">
+          <item>
+           <widget class="QComboBox" name="comboBoxCaptureCard"/>
+          </item>
+         </layout>
+        </widget>
+       </item>
+       <item>
         <widget class="QGroupBox" name="groupBoxVideoInput">
          <property name="title">
           <string>Video input</string>
@@ -275,17 +287,7 @@
           <item row="4" column="1">
            <widget class="QLineEdit" name="lineEditVideoInputUrl"/>
           </item>
-          <item row="5" column="0">
-           <widget class="QLabel" name="labelVideoInputFfmpeg">
-            <property name="text">
-             <string>FFmpeg executable:</string>
-            </property>
-           </widget>
-          </item>
-          <item row="5" column="1">
-           <widget class="FileField" name="fileFieldVideoInputFfmpeg" native="true"/>
-          </item>
-          <item row="6" column="0" colspan="2">
+          <item row="5" column="0" colspan="2">
            <widget class="QLabel" name="labelVideoInputStatus">
             <property name="wordWrap">
              <bool>true</bool>

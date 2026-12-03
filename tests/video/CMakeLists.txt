@@ -180,6 +180,7 @@ if(BUILD_TESTING)
     add_executable(vid_video_input_tests
         vid_video_input_test.c
         ../../src/video/vid_video_input.c
+        ../../src/video/vid_video_input_native.c
     )
     set_target_properties(vid_video_input_tests PROPERTIES WIN32_EXECUTABLE OFF)
     target_include_directories(vid_video_input_tests PRIVATE
@@ -202,6 +203,7 @@ if(BUILD_TESTING)
             qt_video_input_image_test.cpp
             ../../src/qt/qt_video_input.cpp
             ../../src/video/vid_video_input.c
+            ../../src/video/vid_video_input_native.c
         )
         set_target_properties(qt_video_input_image_tests PROPERTIES AUTOMOC ON WIN32_EXECUTABLE OFF)
         target_include_directories(qt_video_input_image_tests PRIVATE
@@ -231,6 +233,8 @@ if(BUILD_TESTING)
     add_executable(vid_capture_cards_tests
         vid_capture_cards_test.c
         ../../src/video/vid_video_input.c
+        ../../src/video/vid_video_input_native.c
+        ../../src/video/vid_tv_i2c.c
         ../../src/video/vid_vpx3225d.c
         ../../src/video/vid_vpx3225d_i2c.c
         ../../src/video/vid_msp3405d.c

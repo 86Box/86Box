@@ -40,6 +40,7 @@
 #include <86box/vid_xga.h>
 #include <86box/vid_svga.h>
 #include <86box/vid_svga_render.h>
+#include <86box/vid_video_input.h>
 
 #ifdef MIN
     #undef MIN
@@ -427,6 +428,8 @@ typedef struct virge_t {
     uint8_t subsys_stat;
     uint8_t subsys_cntl;
 
+    struct virge_lpb_t *lpb; /* The Local Peripheral Bus (kept out of the reset copy) */
+
     int local;
 
     uint8_t serialport;
@@ -504,6 +507,72 @@ s3d_engine_busy(virge_t *virge)
 }
 
 static virge_t *reset_state = NULL;
+
+/* the Local Peripheral Bus (ViRGE data book DB019-B, section 11 and
+   B.9, MMFF00-MMFF5C). Its video input is the card's video input source, as
+   a Philips digitizer on the LPB would send it: Video 8 In (MMFF00 3:1 = 010,
+   Y0 U01 Y1 V01 a byte per LCLK) or Video 16 (001, a pixel per LCLK), a
+   field per VSYNC. Each field: the vertical offset (MMFF28 24:16) and
+   horizontal offset (11:0, in LCLKs) clip, the line mask (MMFF30) and byte
+   mask (MMFF2C) decimate -- a 1 discards, as the GX2 book has it (the
+   ViRGE book inverts the line mask's sense, which its power-on default of
+   0 contradicts) --, the window (MMFF24) bounds it, and the data go to the
+   LPB input buffer (MMFF0C/MMFF10 by MM81CC bit 4) at the line stride
+   (MMFF34; contiguous when 0), byte-swapped in pairs unless CBS (MMFF00
+   bit 6). Skip Frames (bit 5) writes every other one. At its end: End of
+   Frame and End of Line status (MMFF08, interrupt through MM8504 bit 7
+   and CR32 bit 4), MM81CC bit 5 (load) and bit 6 (toggle) move the input
+   buffer, and the secondary stream follows it when MM81CC 2:1 = 1x.
+   Pass-through mode (100) sends the CPU's dwords (MMFF40-MMFF5C) through
+   the same masks to the buffer, CPU HSYNC/VSYNC/load-base (bits 12/11/13)
+   driving it. There is no Scenic/MX2: its register accesses do nothing and
+   the output FIFO is always empty. */
+typedef struct virge_lpb_t {
+    struct {
+        uint32_t mode;   /* FF00 */
+        uint32_t intr;   /* FF08 */
+        uint32_t fb[2];  /* FF0C, FF10 */
+        uint32_t direct_addr; /* FF14 */
+        uint32_t direct_data; /* FF18 */
+        uint32_t gpio;   /* FF1C */
+        uint32_t window; /* FF24 */
+        uint32_t offsets; /* FF28 */
+        uint32_t hmask;  /* FF2C */
+        uint32_t vmask;  /* FF30 */
+        uint32_t stride; /* FF34 */
+
+        int      pending_sel; /* MM81CC bit 5: bit 4 at the end of the next frame */
+        int      frames;      /* Skip Frames count */
+        uint32_t line_start;  /* pass-through write pointer */
+        uint32_t addr;
+        int      line;
+        int      dword;
+        int      bytes;       /* bytes written this line, for the swap */
+        uint8_t  swap_hold;
+    } r;
+
+    video_input_field_t input;
+    pc_timer_t timer;
+} virge_lpb_t;
+
+#define LPB_ENABLE      (1 << 0)
+#define LPB_MODE(v)     (((v)->lpb->r.mode >> 1) & 7)
+#define LPB_MODE_SCENIC 0
+#define LPB_MODE_V16    1
+#define LPB_MODE_V8     2
+#define LPB_MODE_PASS   4
+#define LPB_RESET       (1 << 4)
+#define LPB_SKIP_FRAMES (1 << 5)
+#define LPB_NO_SWAP     (1 << 6)
+#define LPB_CPU_VSYNC   (1 << 11)
+#define LPB_CPU_HSYNC   (1 << 12)
+#define LPB_LOAD_BASE   (1 << 13)
+
+#define LPB_INT_FIFO_EMPTY (1 << 0)
+#define LPB_INT_LINE       (1 << 1)
+#define LPB_INT_FRAME      (1 << 2)
+
+static uint32_t s3_virge_sec_addr(const virge_t *virge);
 
 static video_timings_t timing_diamond_stealth3d_2000_pci = { .type = VIDEO_PCI, .write_b = 2, .write_w = 2, .write_l = 3, .read_b = 28, .read_w = 28, .read_l = 45 };
 static video_timings_t timing_diamond_stealth3d_3000_pci = { .type = VIDEO_PCI, .write_b = 2, .write_w = 2, .write_l = 4, .read_b = 26, .read_w = 26, .read_l = 42 };
@@ -589,8 +658,15 @@ enum {
 static void
 s3_virge_update_irqs(virge_t *virge)
 {
+    /* MM8504 bit 7 is the LPB's (MMFF08 status under its masks) */
+    if (virge->lpb && (virge->lpb->r.intr & (virge->lpb->r.intr >> 16) & 0x0f))
+        virge->subsys_stat |= 0x80;
+    else
+        virge->subsys_stat &= ~0x80;
+
     if ((virge->svga.crtc[0x32] & 0x10) &&
-        ((virge->subsys_stat & virge->subsys_cntl & INT_MASK) || svga_vert_int_active(&virge->svga)))
+        ((virge->subsys_stat & virge->subsys_cntl & 0x7f) || (virge->subsys_stat & 0x80) ||
+         svga_vert_int_active(&virge->svga)))
         pci_set_irq(virge->pci_slot, PCI_INTA, &virge->irq_state);
     else
         pci_clear_irq(virge->pci_slot, PCI_INTA, &virge->irq_state);
@@ -1209,10 +1285,7 @@ s3_virge_recalctimings(svga_t *svga)
 
         svga->overlay.cur_ysize = virge->streams.sec_h;
 
-        if (virge->streams.buffer_ctrl & 2)
-            svga->overlay.addr = virge->streams.sec_fb1;
-        else
-            svga->overlay.addr = virge->streams.sec_fb0;
+        svga->overlay.addr = s3_virge_sec_addr(virge);
 
         svga->overlay.ena   = (svga->overlay.x >= 0);
         svga->overlay.h_acc = virge->streams.dda_horiz_accumulator;
@@ -1413,6 +1486,263 @@ s3_virge_updatemapping(virge_t *virge)
         mem_mapping_disable(&virge->new_mmio_mapping);
 }
 
+/* The secondary stream buffer MM81CC 2:1 chooses: 0x fixed, 1x the
+   one paired with the LPB input buffer (bit 4): 10 the same, 11 the other. */
+static uint32_t
+s3_virge_sec_addr(const virge_t *virge)
+{
+    int idx = (virge->streams.buffer_ctrl >> 1) & 1;
+
+    if (virge->streams.buffer_ctrl & 4)
+        idx ^= (virge->streams.buffer_ctrl >> 4) & 1;
+    return idx ? virge->streams.sec_fb1 : virge->streams.sec_fb0;
+}
+
+static uint32_t
+s3_virge_lpb_read(virge_t *virge, uint32_t addr)
+{
+    const virge_lpb_t *lpb = virge->lpb;
+
+    switch (addr) {
+        case 0xff00:
+            return lpb->r.mode & ~(LPB_CPU_VSYNC | LPB_CPU_HSYNC | LPB_LOAD_BASE);
+        case 0xff04: /* output FIFO: 8 slots free, empty; both video FIFOs empty */
+            return 0x08 | (1 << 12) | (1 << 21) | (1 << 30);
+        case 0xff08:
+            return lpb->r.intr;
+        case 0xff0c:
+            return lpb->r.fb[0];
+        case 0xff10:
+            return lpb->r.fb[1];
+        case 0xff14:
+            return lpb->r.direct_addr;
+        case 0xff18:
+            return lpb->r.direct_data;
+        case 0xff1c: /* GOP as written; the GIP lines read high */
+            return (lpb->r.gpio & 0x0f) | 0xf0;
+        case 0xff24:
+            return lpb->r.window;
+        case 0xff28:
+            return lpb->r.offsets;
+        case 0xff2c:
+            return lpb->r.hmask;
+        case 0xff30:
+            return lpb->r.vmask;
+        case 0xff34:
+            return lpb->r.stride;
+        default:
+            return 0;
+    }
+}
+
+static void
+s3_virge_lpb_store(virge_t *virge, uint8_t val)
+{
+    virge_lpb_t *lpb  = virge->lpb;
+    svga_t      *svga = &virge->svga;
+    uint32_t     a;
+
+    /* Without CBS the bytes of each pair change places on the way in. */
+    if (!(lpb->r.mode & LPB_NO_SWAP)) {
+        if (!(lpb->r.bytes++ & 1)) {
+            lpb->r.swap_hold = val;
+            return;
+        }
+        a = lpb->r.addr & svga->vram_mask;
+        svga->vram[a]                = val;
+        svga->changedvram[a >> 12] = changeframecount;
+        val = lpb->r.swap_hold;
+        lpb->r.addr++;
+    }
+    a = lpb->r.addr++ & svga->vram_mask;
+    svga->vram[a]                = val;
+    svga->changedvram[a >> 12] = changeframecount;
+}
+
+/* HSYNC: the next line starts a stride on (contiguous with a stride of 0). */
+static void
+s3_virge_lpb_hsync(virge_t *virge)
+{
+    virge_lpb_t *lpb = virge->lpb;
+
+    if (lpb->r.stride & 0xfff)
+        lpb->r.line_start += lpb->r.stride & 0xfff;
+    else
+        lpb->r.line_start = lpb->r.addr;
+    lpb->r.addr  = lpb->r.line_start;
+    lpb->r.bytes = 0;
+    lpb->r.dword = 0;
+    lpb->r.line++;
+}
+
+static void
+s3_virge_lpb_load_base(virge_t *virge)
+{
+    virge_lpb_t *lpb = virge->lpb;
+
+    lpb->r.line_start = lpb->r.fb[(virge->streams.buffer_ctrl >> 4) & 1] & 0x7ffff8;
+    lpb->r.addr       = lpb->r.line_start;
+    lpb->r.bytes      = 0;
+    lpb->r.dword      = 0;
+    lpb->r.line       = 0;
+}
+
+/* VSYNC: the end of a frame. */
+static void
+s3_virge_lpb_frame_end(virge_t *virge)
+{
+    virge_lpb_t *lpb  = virge->lpb;
+    svga_t      *svga = &virge->svga;
+
+    if (lpb->r.pending_sel) {
+        virge->streams.buffer_ctrl = (virge->streams.buffer_ctrl & ~0x10) | ((lpb->r.pending_sel - 1) << 4);
+        lpb->r.pending_sel         = 0;
+    } else if (virge->streams.buffer_ctrl & 0x40)
+        virge->streams.buffer_ctrl ^= 0x10;
+    if ((svga->crtc[0x67] & 0x0c) == 0x0c)
+        svga->overlay.addr = s3_virge_sec_addr(virge);
+    svga->fullchange = changeframecount;
+
+    lpb->r.intr |= LPB_INT_FRAME;
+    s3_virge_update_irqs(virge);
+    s3_virge_lpb_load_base(virge);
+}
+
+static void
+s3_virge_lpb_write(virge_t *virge, uint32_t addr, uint32_t val, uint32_t mask)
+{
+    virge_lpb_t *lpb = virge->lpb;
+
+    switch (addr) {
+        case 0xff00:
+            if (val & LPB_RESET) {
+                lpb->r.frames      = 0;
+                lpb->r.pending_sel = 0;
+                lpb->r.intr &= ~0x0f;
+            }
+            lpb->r.mode = val & 0x0767fff7;
+            if ((mask & 0xff00) && (val & LPB_LOAD_BASE))
+                s3_virge_lpb_load_base(virge);
+            if ((mask & 0xff00) && (val & LPB_CPU_HSYNC)) {
+                s3_virge_lpb_hsync(virge);
+                lpb->r.intr |= LPB_INT_LINE;
+            }
+            if ((mask & 0xff00) && (val & LPB_CPU_VSYNC))
+                s3_virge_lpb_frame_end(virge);
+            s3_virge_update_irqs(virge);
+            break;
+        case 0xff08: /* status bits 3:0 clear by writing 1; masks 19:16; SPW 24 */
+            lpb->r.intr = (lpb->r.intr & ~(val & mask & 0x0f) & 0x0f) | (val & 0x010f0000);
+            s3_virge_update_irqs(virge);
+            break;
+        case 0xff0c:
+            lpb->r.fb[0] = val & 0x3fffff;
+            break;
+        case 0xff10:
+            lpb->r.fb[1] = val & 0x3fffff;
+            break;
+        case 0xff14:
+            lpb->r.direct_addr = val & 0xffffff;
+            break;
+        case 0xff18: /* no Scenic/MX2 answers */
+            lpb->r.direct_data = val;
+            break;
+        case 0xff1c:
+            lpb->r.gpio = val & 0x0f;
+            break;
+        case 0xff24:
+            lpb->r.window = val & 0x01ff0fff;
+            break;
+        case 0xff28:
+            lpb->r.offsets = val & 0x01ff0fff;
+            break;
+        case 0xff2c:
+            lpb->r.hmask = val;
+            break;
+        case 0xff30:
+            lpb->r.vmask = val;
+            break;
+        case 0xff34:
+            lpb->r.stride = val & 0xfff;
+            break;
+        case 0xff40 ... 0xff5c: /* the output FIFO: in pass-through mode, to the video FIFO */
+            if ((mask == 0xffffffff) && (lpb->r.mode & LPB_ENABLE) && (LPB_MODE(virge) == LPB_MODE_PASS) &&
+                !((lpb->r.vmask >> (lpb->r.line & 31)) & 1)) {
+                if (!((lpb->r.hmask >> (lpb->r.dword & 31)) & 1)) {
+                    for (int i = 0; i < 4; i++)
+                        s3_virge_lpb_store(virge, val >> (i << 3));
+                }
+                lpb->r.dword++;
+            }
+            lpb->r.intr |= LPB_INT_FIFO_EMPTY; /* drained at once */
+            s3_virge_update_irqs(virge);
+            break;
+        default:
+            break;
+    }
+}
+
+/* A field of the video input arrives on the LPB (Video 8 In / Video 16). */
+static void
+s3_virge_lpb_source_changed(void *priv, bool active, bool pal)
+{
+    virge_t *virge = priv;
+
+    video_input_field_reset(&virge->lpb->input);
+    if (active)
+        timer_on_auto(&virge->lpb->timer, video_input_field_period(pal));
+    else
+        timer_disable(&virge->lpb->timer);
+}
+
+static void
+s3_virge_lpb_timer(void *priv)
+{
+    virge_t     *virge = (virge_t *) priv;
+    virge_lpb_t *lpb   = virge->lpb;
+
+    timer_on_auto(&lpb->timer, video_input_field_period(video_input_is_pal()));
+    if (!video_input_field_next(&lpb->input))
+        return;
+
+    if (!(lpb->r.mode & LPB_ENABLE) || ((LPB_MODE(virge) != LPB_MODE_V8) && (LPB_MODE(virge) != LPB_MODE_V16)))
+        return;
+
+    const int v16     = (LPB_MODE(virge) == LPB_MODE_V16);
+    const int unit    = v16 ? 2 : 1; /* bytes a clock (and a mask bit) */
+    const int width   = v16 ? (((lpb->r.window & 0xfff) + 2) * 2) : ((lpb->r.window & 0xfff) + 2);
+    const int height  = ((lpb->r.window >> 16) & 0x1ff) + 1;
+    const int hoff    = (lpb->r.offsets & 0xfff) * unit;
+    const int voff    = (lpb->r.offsets >> 16) & 0x1ff;
+    const int lines   = lpb->input.frame.height / 2;
+    const int linelen = lpb->input.frame.width * 2;
+    int       written = 0;
+
+    s3_virge_lpb_load_base(virge);
+
+    if (!(lpb->r.mode & LPB_SKIP_FRAMES) || !(lpb->r.frames++ & 1)) {
+        for (int l = voff; (l < lines) && (written < height); l++) {
+            uint8_t src[VIDEO_INPUT_RAW_WIDTH * 2];
+            if (!video_input_field_yuyv_line(&lpb->input, l, src, lpb->input.frame.width))
+                break;
+
+            if ((lpb->r.vmask >> (l & 31)) & 1)
+                continue; /* the line mask counts from VSYNC */
+
+            for (int b = 0; (b < width) && ((hoff + b) < linelen); b++) {
+                if (!((lpb->r.hmask >> ((b / unit) & 31)) & 1))
+                    s3_virge_lpb_store(virge, src[hoff + b]);
+            }
+            written++;
+            s3_virge_lpb_hsync(virge);
+        }
+        if (written)
+            lpb->r.intr |= LPB_INT_LINE;
+    }
+
+    s3_virge_lpb_frame_end(virge);
+}
+
 static void
 s3_virge_vblank_start(svga_t *svga)
 {
@@ -1479,6 +1809,10 @@ s3_virge_mmio_read(uint32_t addr, void *priv)
         case 0xff21:
             ret = s3_virge_serialport_ddc_read(virge, virge->serialport);
             return ret;
+
+        case 0xff00 ... 0xff1f:
+        case 0xff24 ... 0xff5f:
+            return s3_virge_lpb_read(virge, addr & 0xfffc) >> ((addr & 3) << 3);
     }
     return 0xff;
 }
@@ -1626,6 +1960,11 @@ s3_virge_mmio_read_l(uint32_t addr, void *priv)
             break;
         case 0x859c:
             ret = 0; /*To prevent DMA overflows.*/
+            break;
+
+        case 0xff00 ... 0xff1f:
+        case 0xff24 ... 0xff5f:
+            ret = s3_virge_lpb_read(virge, addr & 0xfffc);
             break;
 
         case 0xa4d4:
@@ -2230,6 +2569,16 @@ s3_virge_mmio_write(uint32_t addr, uint8_t val, void *priv)
             case 0xff20:
                 s3_virge_serialport_ddc_write(virge, &virge->serialport, val);
                 break;
+
+            case 0xff00 ... 0xff1f:
+            case 0xff24 ... 0xff5f:
+                {
+                    const int      sh  = (addr & 3) << 3;
+                    const uint32_t old = s3_virge_lpb_read(virge, addr & 0xfffc);
+
+                    s3_virge_lpb_write(virge, addr & 0xfffc, (old & ~(0xffu << sh)) | ((uint32_t) val << sh), 0xffu << sh);
+                }
+                break;
         }
     }
 }
@@ -2323,9 +2672,20 @@ s3_virge_mmio_write_l(uint32_t addr, uint32_t val, void *priv)
                 svga->fullchange = changeframecount;
                 break;
             case 0x81cc:
+                /* bit 4 (the LPB input buffer) takes effect at once, or
+                   with bit 5 at the end of the next LPB frame */
+                if ((val & 0x20) && virge->lpb) {
+                    virge->lpb->r.pending_sel = 1 + ((val >> 4) & 1);
+                    val = (val & ~0x10) | (virge->streams.buffer_ctrl & 0x10);
+                }
                 virge->streams.buffer_ctrl = val;
                 svga_recalctimings(svga);
                 svga->fullchange = changeframecount;
+                break;
+
+            case 0xff00 ... 0xff1f:
+            case 0xff24 ... 0xff5f:
+                s3_virge_lpb_write(virge, addr & 0xfffc, val, 0xffffffff);
                 break;
             case 0x81d0:
                 virge->streams.sec_fb0 = ((virge->memory_size == 8) ?
@@ -6320,6 +6680,9 @@ s3_virge_reset(void *priv)
         reset_state->pci_slot = dev->pci_slot;
 
         *dev = *reset_state;
+
+        /* the LPB registers back to their power-on values */
+        memset(&dev->lpb->r, 0, sizeof(dev->lpb->r));
     }
 }
 
@@ -6601,6 +6964,10 @@ s3_virge_init(const device_t *info)
 
     virge->local = local;
 
+    virge->lpb = calloc(1, sizeof(*virge->lpb));
+    timer_add(&virge->lpb->timer, s3_virge_lpb_timer, virge, 0);
+    virge->lpb->input.consumer = video_input_consumer_attach(s3_virge_lpb_source_changed, virge);
+
     *reset_state = *virge;
 
     return virge;
@@ -6623,6 +6990,10 @@ s3_virge_close(void *priv)
 
     ddc_close(virge->ddc);
     i2c_gpio_close(virge->i2c);
+
+    timer_disable(&virge->lpb->timer);
+    video_input_consumer_detach(virge->lpb->input.consumer);
+    free(virge->lpb);
 
     free(reset_state);
     reset_state = NULL;
@@ -7231,7 +7602,7 @@ static const device_config_t s3_trio3d2x_config[] = {
 const device_t s3_virge_pci_device = {
     .name          = "S3 ViRGE PCI",
     .internal_name = "virge_pci",
-    .flags         = DEVICE_PCI,
+    .flags         = DEVICE_PCI | DEVICE_VIDEO_IN,
     .local         = S3_VIRGE_USE_CONFIG_BIOS,
     .init          = s3_virge_init,
     .close         = s3_virge_close,
@@ -7245,7 +7616,7 @@ const device_t s3_virge_pci_device = {
 const device_t s3_virge_325_onboard_pci_device = {
     .name          = "S3 ViRGE (325) On-Board PCI",
     .internal_name = "virge325_onboard_pci",
-    .flags         = DEVICE_PCI,
+    .flags         = DEVICE_PCI | DEVICE_VIDEO_IN,
     .local         = S3_VIRGE_325 | 0x100,
     .init          = s3_virge_init,
     .close         = s3_virge_close,
@@ -7259,7 +7630,7 @@ const device_t s3_virge_325_onboard_pci_device = {
 const device_t s3_virge_vx_pci_device = {
     .name          = "S3 ViRGE/VX PCI",
     .internal_name = "virge_vx_pci",
-    .flags         = DEVICE_PCI,
+    .flags         = DEVICE_PCI | DEVICE_VIDEO_IN,
     .local         = S3_VIRGE_USE_CONFIG_BIOS,
     .init          = s3_virge_init,
     .close         = s3_virge_close,
@@ -7273,7 +7644,7 @@ const device_t s3_virge_vx_pci_device = {
 const device_t s3_virge_dx_pci_device = {
     .name          = "S3 ViRGE/DX PCI",
     .internal_name = "virge_dx_pci",
-    .flags         = DEVICE_PCI,
+    .flags         = DEVICE_PCI | DEVICE_VIDEO_IN,
     .local         = S3_VIRGE_USE_CONFIG_BIOS,
     .init          = s3_virge_init,
     .close         = s3_virge_close,
@@ -7287,7 +7658,7 @@ const device_t s3_virge_dx_pci_device = {
 const device_t s3_virge_375_onboard_pci_device = {
     .name          = "S3 ViRGE/DX (375) On-Board PCI",
     .internal_name = "virge375_onboard_pci",
-    .flags         = DEVICE_PCI,
+    .flags         = DEVICE_PCI | DEVICE_VIDEO_IN,
     .local         = S3_VIRGE_DX | 0x100,
     .init          = s3_virge_init,
     .close         = s3_virge_close,
@@ -7301,7 +7672,7 @@ const device_t s3_virge_375_onboard_pci_device = {
 const device_t s3_virge_gx_pci_device = {
     .name          = "S3 ViRGE/GX PCI",
     .internal_name = "virge385_pci",
-    .flags         = DEVICE_PCI,
+    .flags         = DEVICE_PCI | DEVICE_VIDEO_IN,
     .local         = S3_VIRGE_GX,
     .init          = s3_virge_init,
     .close         = s3_virge_close,
@@ -7315,7 +7686,7 @@ const device_t s3_virge_gx_pci_device = {
 const device_t s3_virge_gx2_pci_device = {
     .name          = "S3 ViRGE/GX2 PCI",
     .internal_name = "virge357_pci",
-    .flags         = DEVICE_PCI,
+    .flags         = DEVICE_PCI | DEVICE_VIDEO_IN,
     .local         = S3_VIRGE_GX2,
     .init          = s3_virge_init,
     .close         = s3_virge_close,
@@ -7329,7 +7700,7 @@ const device_t s3_virge_gx2_pci_device = {
 const device_t s3_virge_gx2_agp_device = {
     .name          = "S3 ViRGE/GX2 AGP",
     .internal_name = "virge_gx2_agp",
-    .flags         = DEVICE_AGP,
+    .flags         = DEVICE_AGP | DEVICE_VIDEO_IN,
     .local         = S3_VIRGE_USE_CONFIG_BIOS,
     .init          = s3_virge_init,
     .close         = s3_virge_close,

@@ -53,6 +53,7 @@ extern "C" {
 #include <86box/ui.h>
 #include <86box/runctl.h>
 #include <86box/video.h>
+#include <86box/vid_video_input.h>
 #include <86box/mouse.h>
 #include <86box/machine.h>
 #include <86box/vid_ega.h>
@@ -222,6 +223,7 @@ processEventsOnlyWhenPausedOrModal()
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent)
     , ui(new Ui::MainWindow)
+    , appliedVideoInputFfmpegPath(video_input_ffmpeg)
 {
     mm             = std::make_shared<MediaMenu>(this);
     MediaMenu::ptr = mm;
@@ -2972,6 +2974,13 @@ MainWindow::on_actionPreferences_triggered()
 void
 MainWindow::applyGlobalPreferences()
 {
+    const QByteArray ffmpegPath(video_input_ffmpeg);
+    if (appliedVideoInputFfmpegPath != ffmpegPath) {
+        appliedVideoInputFfmpegPath = ffmpegPath;
+        if (cpu_thread_running && (video_input_mode == VIDEO_INPUT_FILE || video_input_mode == VIDEO_INPUT_STREAM))
+            runctl_call_wait([](void *) { video_input_apply(); }, nullptr);
+    }
+
     const auto size = centralWidget()->size();
 #ifdef HAS_COLOR_SCHEME_HINT
     util::applyColorScheme();
