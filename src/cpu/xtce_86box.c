@@ -647,6 +647,9 @@ void
 xtce_glue_esc(uint8_t opcode, uint8_t modrm, uint16_t ea, uint32_t seg_base)
 {
     dbg_esc++;
+    xtce_log("XTCE: ESC #%u %02X %02X ea=%04X at %04X:%04X AX=%04X swd=%04X cwd=%04X\n", dbg_esc, opcode,
+             modrm, ea, cpu_state.seg_cs.seg, cpu_state.pc, AX, (unsigned) cpu_state.npxs,
+             (unsigned) cpu_state.npxc);
     cpu_state.temp_CS = cpu_state.seg_cs.seg;
     cpu_state.temp_cs = cpu_state.seg_cs.base;
     cpu_state.temp_pc = cpu_state.pc;
