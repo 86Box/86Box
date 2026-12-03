@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
  * Built-in 720-pixel video sources based on the Beige colour bars and raw input.
- * Copyright 2026 Beige contributors.
+ * Copyright 2026 Xeon3D.
  */
 #include <stdio.h>
 #include <stdlib.h>

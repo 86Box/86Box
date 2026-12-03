@@ -8,7 +8,7 @@
  *
  *          The video capture card a machine can have fitted (Settings > Display): one per machine, PCI.
  *
- *          Copyright 2026 Beige contributors.
+ *          Copyright 2026 Xeon3D.
  */
 #ifndef EMU_VID_CAPTURE_H
 #define EMU_VID_CAPTURE_H

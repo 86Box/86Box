@@ -8,7 +8,7 @@
  *
  *          Register stubs of the I2C TV chips of TV-in/TV-out boards.
  *
- *          Copyright 2026 Beige contributors.
+ *          Copyright 2026 Xeon3D.
  */
 #ifndef EMU_VID_TV_I2C_H
 #define EMU_VID_TV_I2C_H

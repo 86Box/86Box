@@ -10,7 +10,7 @@
  *          (Settings > Display, `capture_card` in
  *          [Other peripherals]), added at the hard reset.
  *
- *          Copyright 2026 Beige contributors.
+ *          Copyright 2026 Xeon3D.
  */
 #include <stdint.h>
 #include <stdio.h>

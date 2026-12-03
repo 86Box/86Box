@@ -30,7 +30,7 @@
  *          00 = part ID and version (Table 2-2). SRESET and CHECK_STAT
  *          (BAh bits 7/6) clear themselves; no TV is ever detected.
  *
- *          Copyright 2026 Beige contributors.
+ *          Copyright 2026 Xeon3D.
  */
 #include <stdarg.h>
 #include <stdio.h>

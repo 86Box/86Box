@@ -52,9 +52,9 @@
  *          generator), the PLL (always locked), luma/chroma filters and
  *          combs, error diffusion, the complex FIFO latency behaviour.
  *
- * Authors: Beige contributors.
+ * Authors: Xeon3D.
  *
- *          Copyright 2026 Beige contributors.
+ *          Copyright 2026 Xeon3D.
  */
 #include <math.h>
 #include <stdarg.h>
