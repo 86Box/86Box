@@ -19,7 +19,8 @@ typedef struct pattern_frame_t {
 
 typedef struct native_source_t {
     int              height;
-    bool             pal;
+    video_input_standard_t standard;
+    bool             is_50hz;
     bool             started;
     uint64_t         start_us;
     uint64_t         last_us;
@@ -94,7 +95,7 @@ draw_bars(native_source_t *source, uint8_t *pixels, uint64_t sequence)
 static FILE *
 open_raw(const video_input_config_t *cfg, size_t *frames, char *err, size_t err_size)
 {
-    const int    height = cfg->standard == VIDEO_INPUT_PAL ? VIDEO_INPUT_PAL_HEIGHT : VIDEO_INPUT_NTSC_HEIGHT;
+    const int    height = video_input_standard_is_50hz(cfg->standard) ? VIDEO_INPUT_PAL_HEIGHT : VIDEO_INPUT_NTSC_HEIGHT;
     const size_t size   = NATIVE_WIDTH * height * 2u;
     FILE        *fp     = (cfg->file_path && *cfg->file_path) ? plat_fopen(cfg->file_path, "rb") : NULL;
 
@@ -136,8 +137,9 @@ native_open(const video_input_config_t *cfg, char *err, size_t err_size)
     if (!source)
         return NULL;
 
-    source->pal    = cfg->standard == VIDEO_INPUT_PAL;
-    source->height = source->pal ? VIDEO_INPUT_PAL_HEIGHT : VIDEO_INPUT_NTSC_HEIGHT;
+    source->standard = cfg->standard;
+    source->is_50hz  = video_input_standard_is_50hz(cfg->standard);
+    source->height   = source->is_50hz ? VIDEO_INPUT_PAL_HEIGHT : VIDEO_INPUT_NTSC_HEIGHT;
 
     if (cfg->mode == VIDEO_INPUT_RAW) {
         FILE *fp = open_raw(cfg, &source->raw_frames, err, err_size);
@@ -204,7 +206,7 @@ native_acquire(void *ctx, uint64_t now, video_input_frame_t *out, void **ref)
     }
     source->last_us = now;
     const uint64_t elapsed = now - source->start_us;
-    const uint64_t sequence = source->pal ? elapsed / 40000u : elapsed * 3u / 100100u;
+    const uint64_t sequence = source->is_50hz ? elapsed / 40000u : elapsed * 3u / 100100u;
     const uint8_t *pixels;
 
     if (source->raw) {
@@ -232,7 +234,7 @@ native_acquire(void *ctx, uint64_t now, video_input_frame_t *out, void **ref)
         .width      = NATIVE_WIDTH,
         .height     = source->height,
         .stride     = NATIVE_WIDTH * 2,
-        .standard   = source->pal ? VIDEO_INPUT_PAL : VIDEO_INPUT_NTSC,
+        .standard   = source->standard,
         .has_signal = true,
         .sequence   = sequence,
     };

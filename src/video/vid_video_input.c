@@ -87,11 +87,11 @@ release_all_consumer_frames(void)
 static void
 notify_all_consumers(void)
 {
-    const bool active = host_ctx != NULL;
-    const bool pal    = video_input_is_pal();
+    const bool active  = host_ctx != NULL;
+    const bool is_50hz = video_input_is_50hz();
     for (video_input_consumer_t *c = consumers; c != NULL; c = c->next) {
         if (c->on_change)
-            c->on_change(c->priv, active, pal);
+            c->on_change(c->priv, active, is_50hz);
     }
 }
 
@@ -148,9 +148,9 @@ video_input_has_host_backend(void)
 }
 
 bool
-video_input_is_pal(void)
+video_input_is_50hz(void)
 {
-    return video_input_standard == VIDEO_INPUT_PAL;
+    return video_input_standard_is_50hz(video_input_standard);
 }
 
 bool
@@ -333,7 +333,7 @@ video_input_consumer_attach(video_input_notify_cb_t on_change, void *priv)
     const bool active = host_ctx != NULL;
     host_lock_release();
     if (active && on_change)
-        on_change(priv, true, video_input_is_pal());
+        on_change(priv, true, video_input_is_50hz());
     return c;
 }
 
@@ -420,9 +420,9 @@ video_input_consumer_acquire_frame(video_input_consumer_t *consumer,
 }
 
 double
-video_input_field_period(bool pal)
+video_input_field_period(bool is_50hz)
 {
-    return pal ? 20000.0 : 1001000.0 / 60.0;
+    return is_50hz ? 20000.0 : 1001000.0 / 60.0;
 }
 
 void
@@ -556,7 +556,9 @@ video_input_load_ini(void *ini_ptr, int machine_id, int primary_card, int second
     video_input_file[0]    = '\0';
     video_input_url[0]     = '\0';
 
-    video_input_standard = ini_section_get_int(cat, "video_input_standard", VIDEO_INPUT_NTSC) ? VIDEO_INPUT_PAL : VIDEO_INPUT_NTSC;
+    const int standard = ini_section_get_int(cat, "video_input_standard", VIDEO_INPUT_NTSC);
+    if (standard >= 0 && standard < VIDEO_INPUT_STANDARD_COUNT)
+        video_input_standard = standard;
     strncpy(video_input_image, ini_section_get_string(cat, "video_input_image", (char *) ""), sizeof(video_input_image) - 1);
     strncpy(video_input_file, ini_section_get_string(cat, "video_input_file", (char *) ""), sizeof(video_input_file) - 1);
     strncpy(video_input_url, ini_section_get_string(cat, "video_input_url", (char *) ""), sizeof(video_input_url) - 1);

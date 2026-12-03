@@ -32,8 +32,29 @@ typedef enum video_input_mode_t {
 } video_input_mode_t;
 
 typedef enum video_input_standard_t {
-    VIDEO_INPUT_NTSC = 0,
-    VIDEO_INPUT_PAL  = 1
+    VIDEO_INPUT_NTSC_M = 0, /* Original NTSC preset. */
+    VIDEO_INPUT_PAL_B  = 1, /* Original PAL preset. */
+    VIDEO_INPUT_NTSC_M_JP,
+    VIDEO_INPUT_NTSC_KR,
+    VIDEO_INPUT_PAL_G,
+    VIDEO_INPUT_PAL_H,
+    VIDEO_INPUT_PAL_I,
+    VIDEO_INPUT_PAL_D,
+    VIDEO_INPUT_PAL_M,
+    VIDEO_INPUT_PAL_N,
+    VIDEO_INPUT_PAL_NC,
+    VIDEO_INPUT_PAL_60,
+    VIDEO_INPUT_SECAM_B,
+    VIDEO_INPUT_SECAM_G,
+    VIDEO_INPUT_SECAM_H,
+    VIDEO_INPUT_SECAM_D,
+    VIDEO_INPUT_SECAM_K,
+    VIDEO_INPUT_SECAM_L,
+    VIDEO_INPUT_SECAM_LC,
+    VIDEO_INPUT_STANDARD_COUNT,
+
+    VIDEO_INPUT_NTSC = VIDEO_INPUT_NTSC_M,
+    VIDEO_INPUT_PAL  = VIDEO_INPUT_PAL_B
 } video_input_standard_t;
 
 typedef struct video_input_frame_t {
@@ -71,7 +92,7 @@ typedef struct video_input_host_ops_t {
 } video_input_host_ops_t;
 
 typedef struct video_input_consumer_t video_input_consumer_t;
-typedef void (*video_input_notify_cb_t)(void *priv, bool active, bool pal);
+typedef void (*video_input_notify_cb_t)(void *priv, bool active, bool is_50hz);
 
 /* Field-oriented view for capture ports which expect YUYV rather than UYVY. */
 typedef struct video_input_field_t {
@@ -109,7 +130,23 @@ void video_input_sync_active(void);
 void video_input_shutdown(void);
 void video_input_set_paused(bool paused);
 bool video_input_validate_config(const video_input_config_t *cfg, char *err_buf, size_t err_size);
-bool video_input_is_pal(void);
+/* 625-line variants use 50 fields/s. The 525-line variants use 59.94. */
+static inline bool
+video_input_standard_is_50hz(int standard)
+{
+    switch (standard) {
+        case VIDEO_INPUT_NTSC_M:
+        case VIDEO_INPUT_NTSC_M_JP:
+        case VIDEO_INPUT_NTSC_KR:
+        case VIDEO_INPUT_PAL_M:
+        case VIDEO_INPUT_PAL_60:
+            return false;
+        default:
+            return standard >= 0 && standard < VIDEO_INPUT_STANDARD_COUNT;
+    }
+}
+
+bool video_input_is_50hz(void);
 
 /* Emulated time helper (with optional deterministic override for unit tests). */
 uint64_t video_input_get_emu_time_us(void);
@@ -121,7 +158,7 @@ void                    video_input_consumer_detach(video_input_consumer_t *cons
 bool                    video_input_consumer_has_signal(video_input_consumer_t *consumer);
 bool                    video_input_consumer_acquire_frame(video_input_consumer_t *consumer,
                                                            bool odd, video_input_frame_t *out);
-double                  video_input_field_period(bool pal);
+double                  video_input_field_period(bool is_50hz);
 void                    video_input_field_reset(video_input_field_t *field);
 bool                    video_input_field_next(video_input_field_t *field);
 bool                    video_input_field_yuyv_line(const video_input_field_t *field, unsigned line,

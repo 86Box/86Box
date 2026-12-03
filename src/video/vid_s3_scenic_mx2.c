@@ -754,12 +754,12 @@ static void
 mx2_dvp_timer(void *priv)
 {
     scenic_mx2_t *dev = (scenic_mx2_t *) priv;
-    const bool    pal = video_input_is_pal();
+    const bool    pal = video_input_is_50hz();
 
     timer_on_auto(&dev->dvp_timer, video_input_field_period(pal));
 
     const bool signal = video_input_field_next(&dev->input);
-    vpx3225d_field(&dev->vpx, signal, pal, dev->input.odd);
+    vpx3225d_field(&dev->vpx, signal, video_input_standard, dev->input.odd);
     R(dev, 0x500) |= DVP_LC_VALID;
 
     if (!signal || !dev->vpx.signal || !vpx3225d_output(&dev->vpx))
@@ -788,13 +788,14 @@ mx2_dvp_timer(void *priv)
 }
 
 static void
-mx2_dvp_source_changed(void *priv, bool active, UNUSED(bool pal))
+mx2_dvp_source_changed(void *priv, bool active, bool is_50hz)
 {
     scenic_mx2_t *dev = (scenic_mx2_t *) priv;
 
     video_input_field_reset(&dev->input);
+    dev->vpx.signal = false;
     if (active)
-        timer_on_auto(&dev->dvp_timer, video_input_field_period(video_input_is_pal()));
+        timer_on_auto(&dev->dvp_timer, video_input_field_period(is_50hz));
     else
         timer_disable(&dev->dvp_timer);
 }

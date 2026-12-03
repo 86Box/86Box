@@ -93,7 +93,7 @@ saa7114_reg_read(saa7114_t *dev, uint8_t reg)
             if (!dev->src || !video_input_consumer_has_signal(dev->src->consumer)) /* HLVLN (loops unlocked), not ready for capture */
                 return 0x40;
             /* INTL, loops locked (HLVLN/HLCK 0), FIDT 60 Hz, RDCAP/CODE */
-            return 0x81 | (video_input_is_pal() ? 0x00 : 0x20);
+            return 0x81 | (video_input_is_50hz() ? 0x00 : 0x20);
         case 0x8f: /* scaler status: PRDON copies DPROG (88h bit 4); FIDSCI/FIDSCO the field */
             return ((dev->regs[0x88] & 0x10) >> 1) |
                    ((dev->src && dev->src->odd) ? 0x03 : 0x00);

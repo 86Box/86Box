@@ -229,6 +229,8 @@ void thread_set_event(event_t *e) { (void) e; }
 /* Stubs for Rendition symbols referenced by vid_video_input.c (not used here) */
 const device_t verite_v2200_research_device      = { .name = "V2200", .internal_name = "v2200" };
 const device_t verite_hercules_thriller3d_device = { .name = "Thriller", .internal_name = "thriller" };
+const device_t s3_trio64vplus_pci_device         = { .name = "Trio64V+ PCI", .internal_name = "trio64vp_pci" };
+const device_t s3_trio64vplus_vlb_device         = { .name = "Trio64V+ VLB", .internal_name = "trio64vp_vlb" };
 
 /* Include real I2C + device implementations */
 #include "../../src/video/vid_voodoo_banshee.c"
@@ -1186,6 +1188,14 @@ test_cirrus_gd5446_px4072(void)
     assert(sw_vpx_read_direct(&pins, 0x02u) == 0x80u);
     assert((sw_vpx_read_direct(&pins, 0x29u) & 4u) == 0u);
     assert(sw_px4072_read_fp(&pins, 0x50u) == 0x400u);
+    vpx3225d_field(&g->vpx, true, VIDEO_INPUT_SECAM_LC, false);
+    assert(sw_px4072_read_fp(&pins, 0xf3u) == 0x7c8u);
+    assert(sw_px4072_read_fp(&pins, 0xebu) == 312u);
+    vpx3225d_field(&g->vpx, true, VIDEO_INPUT_PAL_60, false);
+    assert(sw_px4072_read_fp(&pins, 0xf3u) == 0x3d8u);
+    assert(sw_px4072_read_fp(&pins, 0xebu) == 262u);
+    vpx3225d_field(&g->vpx, false, VIDEO_INPUT_NTSC_M, false);
+    assert(sw_px4072_read_fp(&pins, 0xf3u) == 0x020u);
 
     /* Program CL-PX4072 per PX4072.INI */
     sw_vpx_write_direct(&pins, 0x33u, 0x8eu);

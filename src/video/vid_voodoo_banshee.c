@@ -588,7 +588,7 @@ banshee_vmi_poll(void *priv)
     if (banshee->vpx_present) {
         const bool signal = banshee->vin_active &&
                             (frame.data != NULL || video_input_consumer_has_signal(banshee->vin_consumer));
-        vpx3225d_field(&banshee->vpx, signal, banshee->vin_pal, odd);
+        vpx3225d_field(&banshee->vpx, signal, video_input_standard, odd);
     } else if (saa) {
         banshee->saa_input.odd = odd;
     }

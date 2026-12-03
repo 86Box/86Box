@@ -7,6 +7,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include <86box/vid_video_input.h>
+
 #define VPX3225D_DEFAULT_ADDRESS 0x43u
 #define VPX3225D_MAX_WIDTH       864u
 #define VPX3225D_MAX_FIELD_LINES 313u
@@ -40,6 +42,7 @@ typedef struct vpx3225d_t {
     uint16_t          word;
     uint8_t           subaddress, byte_index;
     bool              addressed, signal, pal, odd;
+    video_input_standard_t input_standard;
     vpx3225d_window_t window[2];
     uint16_t          vbi_start[2], vbi_end[2];
     uint8_t           vbi_control;
@@ -60,7 +63,7 @@ void     vpx3225d_start(vpx3225d_t *vpx, bool read);
 bool     vpx3225d_write(vpx3225d_t *vpx, uint8_t byte);
 uint8_t  vpx3225d_read(vpx3225d_t *vpx);
 void     vpx3225d_stop(vpx3225d_t *vpx);
-void     vpx3225d_field(vpx3225d_t *vpx, bool signal, bool pal, bool odd);
+void     vpx3225d_field(vpx3225d_t *vpx, bool signal, video_input_standard_t standard, bool odd);
 bool     vpx3225d_output(const vpx3225d_t *vpx);
 bool     vpx3225d_scanning(const vpx3225d_t *vpx);
 bool     vpx3225d_50hz(const vpx3225d_t *vpx);

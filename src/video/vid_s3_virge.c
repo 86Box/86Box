@@ -1771,7 +1771,7 @@ s3_virge_lpb_timer(void *priv)
     virge_t     *virge = (virge_t *) priv;
     virge_lpb_t *lpb   = virge->lpb;
 
-    timer_on_auto(&lpb->timer, video_input_field_period(video_input_is_pal()));
+    timer_on_auto(&lpb->timer, video_input_field_period(video_input_is_50hz()));
     if (!video_input_field_next(&lpb->input))
         return;
 
