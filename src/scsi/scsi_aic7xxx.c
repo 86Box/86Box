@@ -310,11 +310,32 @@ aic_log(const char *tag, const char *fmt, ...)
    what the board straps and which PCI IDs it answers with. */
 #define BOARD_2940U2W     13
 #define BOARD_7890        14
+/* The AIC-7896 boards: one PCI device holding two of the chip, PCI
+   function 0 as channel A and function 1 as channel B. The card is the
+   AHA-3940U2W, the 32-bit PCI member of the dual-channel Ultra2 family
+   -- the 64-bit one is the AHA-3950U2, built on the AIC-7897, which this
+   model has not got -- and it answers as its own device IDs with a
+   subsystem ID; the on-board part answers as the bare chip. The two
+   strappings it comes in: both channels wide LVD, and channel A wide
+   with channel B narrow single-ended. Their names below keep the ones
+   the aic7xxx ID table gives their PCI IDs -- Linux's ID_AHA_3950U2B and
+   ID_AHA_3950U2D, the pairs 9005:0050/F500 and 9005:0051/B500 -- so the
+   devid and subsystem code can be read against that table a line at a
+   time. */
+#define BOARD_3950U2B     15
+#define BOARD_3950U2D     16
+#define BOARD_7896        17
 #define AIC_BOARD_EISA(b) (((b) >= BOARD_2740) && ((b) <= BOARD_2744W))
 /* A card entry that covers several models takes the board from its Model
    option (and, for the 274x, its floppy jumper) instead of from .local. */
 #define BOARD_FROM_CONFIG 0xff
 #define AIC_BOARD_TWIN(b) (((b) == BOARD_2740T) || ((b) == BOARD_2742T))
+/* A dual-function part: two chips behind one PCI device, each function
+   with a register file, sequencer and interrupt of its own. This is not
+   the EISA twin-channel arrangement -- the AIC-7770's two buses share one
+   register file and SELBUSB switches it -- and the two must never be
+   confused: the 7896's functions are separate parts. */
+#define AIC_BOARD_DUALFN(b) (((b) == BOARD_3950U2B) || ((b) == BOARD_3950U2D) || ((b) == BOARD_7896))
 #define AIC_BOARD_WIDE(b) (((b) == BOARD_2740W) || ((b) == BOARD_2742W) || ((b) == BOARD_2744W))
 #define AIC_BOARD_DIFF(b) (((b) == BOARD_2744W) || ((b) == BOARD_2944UW))
 #define AIC_BOARD_FDC(b)  (((b) == BOARD_2742) || ((b) == BOARD_2742T) || ((b) == BOARD_2742W))
@@ -628,6 +649,7 @@ static const aic_chip_t aic_chip_788x = {
    and nothing else. */
 static const aic_chip_t aic_chip_7870;
 static const aic_chip_t aic_chip_7890;
+static const aic_chip_t aic_chip_7896;
 
 /* The part a board is built on. */
 static const aic_chip_t *
@@ -639,6 +661,8 @@ aic_board_chip(int board)
         return &aic_chip_7870;
     else if ((board == BOARD_2940U2W) || (board == BOARD_7890))
         return &aic_chip_7890;
+    else if (AIC_BOARD_DUALFN(board))
+        return &aic_chip_7896;
 
     return &aic_chip_788x;
 }
@@ -654,6 +678,11 @@ aic_scsi_buses(const device_t *dev)
        current configuration context here. */
     if (board == BOARD_FROM_CONFIG)
         board = device_get_config_int("model");
+
+    /* One chip, one bus -- except the AIC-7770's two (SELBUSB) and the
+       AIC-7896's two, which are two chips each owning a bus of its own. */
+    if (AIC_BOARD_DUALFN(board))
+        return 2;
 
     return (aic_board_chip(board)->sblkctl_mask & SELBUSB) ? 2 : 1;
 }
@@ -718,6 +747,47 @@ static const aic_chip_t aic_chip_7890 = {
     .sblkctl_reset  = DIAGLEDEN | DIAGLEDON,
     /* The book is explicit for this part: SCSIRSTI is set "only when the
        reset originates from the SCSI bus". */
+    .own_reset_seen = 0,
+    .bad_addr_err   = ILLOPCODE,
+    .host_pause_checked = 0,
+    .more_sram      = 1,
+    .cmd_chan       = 1,
+    .queue_regs     = 1,
+    .sg_preload     = 1,
+    .ultra2         = 1,
+    .scbcnt_mask    = 0x3f,
+};
+
+/* The AIC-7896: the 7890 twice. Linux's feature table makes it the
+   7890's features plus AHC_MULTI_FUNC and nothing else -- the register
+   file, the SCB format, the command channel, the queues, the
+   scatter/gather preload and the interrupt flow are all identical, so
+   this table is the 7890's with the name changed. The one number that
+   moves is the sequencer RAM: the driver sizes it at 768 instructions,
+   which SEQ_INSNS_MAX is. Two of them, one per PCI function, is how the
+   dual-function card below is built. */
+static const aic_chip_t aic_chip_7896 = {
+    .name           = "AIC-7896",
+    .scb_pages      = SCB_PAGES_MAX,
+    .scb_window     = SCB_SIZE_MAX,
+    .q_depth        = 256,
+    .scbptr_mask    = 0xff,
+    .sblkctl_mask   = DIAGLEDEN | DIAGLEDON | AUTOFLUSHDIS | SELWIDE,
+    .sxfrctl0_mask  = DFON | DFPEXP | CLRSTCNT | SPIOEN | SCAMEN | CLRCHN,
+    .sxfrctl1_mask  = BITBUCKET | ENSPCHK | STIMESEL | ENSTIMER | ACTNEGEN | STPWEN,
+    .simode0_mask   = 0xff,
+    .scsitest_mask  = 0,
+    .clrint_mask    = CLRPARERR | CLRBRKADRINT | CLRSCSIINT | CLRCMDINT | CLRSEQINT,
+    .aux_regs       = 1,
+    .fifo_addr_hi   = 1,
+    .fifo_word      = 8,
+    .selid_writable = 1,
+    .twin_capable   = 0,
+    .extarb_grant   = 1,
+    .seq_insns      = SEQ_INSNS_MAX,
+    .fifo_size      = FIFO_SIZE_MAX,
+    .seqctl_reset   = PERRORDIS | FASTMODE,
+    .sblkctl_reset  = DIAGLEDEN | DIAGLEDON,
     .own_reset_seen = 0,
     .bad_addr_err   = ILLOPCODE,
     .host_pause_checked = 0,
@@ -809,6 +879,7 @@ typedef struct aic_cell_t {
 typedef struct aic7xxx_t {
     /* PCI side */
     uint8_t           pci_slot;
+    struct aic7896_t *card;  /* the dual-function card this core is half of, if any: the slot is placed after every device's init, so the core reads it live through here */
     uint8_t           irq_state; /* belongs to the PCI layer */
     uint8_t           irq;       /* the EISA board's own interrupt */
     uint8_t           irq_level; /* what we last drove */
@@ -832,6 +903,7 @@ typedef struct aic7xxx_t {
     uint8_t           diff;  /* differential transceivers on channel A */
     void             *fdc;   /* the floppy controller a 2742 carries, when jumpered on */
     uint8_t           bus_b; /* and the second one it is wired to */
+    uint8_t           int_pin; /* PCI_INTA, or PCI_INTB on the 7896's fn 1 */
     uint8_t           eisa_id[4];
     const aic_chip_t *chip;
     uint8_t           board; /* info->local */
@@ -1104,7 +1176,24 @@ aic_bios_ramoff(UNUSED(const aic7xxx_t *dev))
 {
     return 0x3f80;
 }
-static void aic_write(aic7xxx_t *dev, uint8_t addr, uint8_t val, int seq);
+
+/* ---- the dual-function card --------------------------------------------- */
+
+/* The AIC-7896 and the AHA-3940U2W built on it: two 7890-class
+   cores behind one PCI device, function 0 as channel A and function 1 as
+   channel B. Each function carries its own register file, sequencer RAM
+   and FIFO, its own queues, its own BARs and its own interrupt state --
+   this is not the EISA twin-channel mechanism, where two buses share one
+   register file and SELBUSB switches it. What the functions share is the
+   slot, the reset line and the serial EEPROM: both wire to the one 93C56,
+   and the driver reads channel B's thirty-two word block at word 32 of
+   it. One pci_add_card below hands each access to the function it was
+   addressed to. */
+typedef struct aic7896_t {
+    aic7xxx_t core[2]; /* PCI function 0 is channel A, function 1 B */
+    uint8_t   pci_slot;
+} aic7896_t;
+
 
 /* Emulated time, in microseconds. It moves a translated block at a time
    and not an instruction at a time, which is as fine as anything here
@@ -1197,10 +1286,14 @@ aic_update_irq(aic7xxx_t *dev)
         return;
     }
 
+    /* On a dual-function card the slot is the card's, and it is not known
+       until the PCI bus places the card, after this core was set up. */
+    uint8_t slot = dev->card ? dev->card->pci_slot : dev->pci_slot;
+
     if (fire)
-        pci_set_irq(dev->pci_slot, PCI_INTA, &dev->irq_state);
+        pci_set_irq(slot, dev->int_pin, &dev->irq_state);
     else
-        pci_clear_irq(dev->pci_slot, PCI_INTA, &dev->irq_state);
+        pci_clear_irq(slot, dev->int_pin, &dev->irq_state);
 }
 
 /* Three of the four interrupts stop the sequencer, and the way they stop
@@ -4580,6 +4673,12 @@ command_channel:
             dev->ccscbcnt = val;
             break;
         case SCBBADDR:
+            /* On the dual-function parts the two functions share one SCB
+               SRAM and this bit picks the half a function's SCB base sits
+               at (fn * 8 KB). Each core here carries its own full array
+               and stores the bit, which is observationally the same: no
+               driver ever points a function at the other's half, since
+               the sequencer program indexes its own SCBs from zero. */
             dev->scbbaddr = val & 0x01;
             break;
         case CCSCBPTR:
@@ -6026,6 +6125,63 @@ aic_seeprom_build(const aic7xxx_t *dev, uint16_t *nvr)
     }
 }
 
+/* The AHA-3940U2W's, which is one EEPROM -- a 128-word 93C56 -- with a
+   thirty-two word block per channel in it: the driver reads channel A's
+   at word 0 and channel B's at 32, which is what start_addr =
+   32 * (channel - 'A') works out to, and the card's BIOS keeps its copy
+   at word 64 the way the Ultra2 builder above lays out its second half.
+   Same word layout and checksum scheme as every other card here; the one
+   difference between the two strappings is that the one with channel B
+   narrow single-ended leaves the wide bit out of its block. */
+static void
+aic_seeprom_3950(uint16_t *nvr, int ch_b_narrow)
+{
+    uint16_t sum;
+    uint16_t flags;
+
+    for (uint16_t i = 0; i < 128; i++)
+        nvr[i] = 0xffff;
+
+    for (uint8_t blk = 0; blk < 3; blk++) {
+        uint16_t *w = &nvr[blk * 32];
+
+        /* Per target: leave the write cache alone, include in the BIOS
+           scan, send START UNIT, synchronous at the Ultra2 rate,
+           disconnection allowed -- and wide, on every channel but the
+           single-ended narrow one of the two boards. */
+        flags = 0xc000 | 0x0200 | 0x0100 | 0x0040 | 0x0010 | 0x0008;
+        if (!(ch_b_narrow && (blk == 1)))
+            flags |= 0x0020;
+
+        for (uint8_t i = 0; i < 16; i++)
+            w[i] = flags;
+
+        w[16] = 0x1000 | 0x0800 | 0x0080 | 0x0020 | 0x0004 | 0x0002;
+        /* adapter_control: auto termination, Ultra, both halves
+           terminated, parity, reset the bus at start, and LVD's second
+           set of terminators. */
+        w[17] = 0x0001 | 0x0002 | 0x0004 | 0x0008 | 0x0010 | 0x0040
+              | 0x0400 | 0x0800 | 0x1000;
+        /* bus release time 0x28, and our SCSI ID is seven. */
+        w[18] = 0x2807;
+        w[19] = (ch_b_narrow && (blk == 1)) ? 0x0008 : 0x0010;
+
+        if (blk == 0) {
+            for (uint8_t i = 20; i < 30; i++)
+                w[i] = 0x0000;
+            /* The driver block says "an Adaptec card wrote this"; the
+               BIOS copy at 64 carries none, exactly as the second half
+               of the single-channel Ultra2 part does not. */
+            w[30] = 0x0250;
+        }
+
+        sum = 0;
+        for (uint8_t i = 0; i < 31; i++)
+            sum = (uint16_t) (sum + w[i]);
+        w[31] = sum;
+    }
+}
+
 /* ---- the register window ------------------------------------------------ */
 
 /* Put whichever of the two is showing into the image the rest of the
@@ -6506,6 +6662,7 @@ aic_pci_write(int func, int addr, UNUSED(int len), uint8_t val, void *priv)
 #define AHA2940_V123_ROM   "roms/scsi/adaptec/aha2940_v123.bin"
 #define AHA2944UW_V220_ROM "roms/scsi/adaptec/aha2944uw_v220.bin"
 #define AHA2940U2W_V2572_ROM "roms/scsi/adaptec/4U2W2572.ROM"
+#define AHA3950U2_V2200_ROM "roms/scsi/adaptec/50U22200.ROM"
 #define AHA2740_V210_ROM   "roms/scsi/adaptec/aha2740_v210.bin"
 #define AHA2740W_V211_ROM  "roms/scsi/adaptec/aha2740w.bin"
 #define AHA2742A_V211_ROM  "roms/scsi/adaptec/aha2742a.bin"
@@ -6537,18 +6694,11 @@ aic_reset(void *priv)
     }
 }
 
-static void *
-aic_init(const device_t *info)
+static int
+aic_core_setup(aic7xxx_t *dev, const device_t *info, uint8_t fn, uint8_t wide,
+               uint16_t *nvr)
 {
-    aic7xxx_t               *dev = (aic7xxx_t *) calloc(1, sizeof(aic7xxx_t));
-    nmc93cxx_eeprom_params_t params;
-    uint16_t                 nvr[128];
-    char                     fn[1024] = { 0 };
-    uint16_t                 devid;
-
-    /* A SCSI controller however it got here -- the board's own, an EISA
-       card or a PCI one: the status bar's disk and CD-ROM icons look for it. */
-    other_scsi_present++;
+    uint16_t devid;
 
     dev->board = info->local & 0xff;
     if (dev->board == BOARD_FROM_CONFIG) {
@@ -6572,7 +6722,7 @@ aic_init(const device_t *info)
             }
         }
     }
-    dev->wide  = (dev->board == BOARD_2940UW) || (dev->board == BOARD_2944UW) || (dev->board == BOARD_7880) || (dev->board == BOARD_2940W) || (dev->board == BOARD_2940U2W) || (dev->board == BOARD_7890) || AIC_BOARD_WIDE(dev->board);
+    dev->wide = wide;
     /* An AHA-2740 is one narrow bus. Other members of the family strap the
        same chip for two buses or for one wide one, and on the AIC-7770
        those are exclusive: the wide connection takes channel B's data
@@ -6614,9 +6764,15 @@ aic_init(const device_t *info)
     /* What every line of this board's log will say it is. Set before
        anything else can log, and before the slot is known, so it names
        the part and the bus -- which is what tells two boards of the same
-       part apart. */
-    snprintf(dev->tag, sizeof(dev->tag), "%s/%u: ",
-             dev->chip->name + 4, dev->bus);
+       part apart. On a dual-function card the function is the channel,
+       and the channel letter is what tells the two halves of the card
+       apart. */
+    if (fn > 0)
+        snprintf(dev->tag, sizeof(dev->tag), "%s/%c/%u: ",
+                 dev->chip->name + 4, 'A' + fn, dev->bus);
+    else
+        snprintf(dev->tag, sizeof(dev->tag), "%s/%u: ",
+                 dev->chip->name + 4, dev->bus);
     /* Channel B is a bus of its own, and the configuration utility gives it
        its own SCSICONF: !ADP7771.CFG declares IOPORT(3) as a word, so the
        firmware writes 5Ah and 5Bh together and the board comes up with both
@@ -6643,9 +6799,16 @@ aic_init(const device_t *info)
         devid = 0x0010;
     else if (dev->board == BOARD_7890)
         devid = 0x001f;
+    else if (dev->board == BOARD_3950U2B)
+        devid = 0x0050;
+    else if (dev->board == BOARD_3950U2D)
+        devid = 0x0051;
+    else if (dev->board == BOARD_7896)
+        devid = 0x005f;
     else
         devid = 0x8178;
 
+    dev->int_pin = fn ? PCI_INTB : PCI_INTA;
     dev->pci_regs[0x00] = dev->chip->ultra2 ? 0x05 : 0x04; /* Adaptec, 0x9004 or 0x9005 */
     dev->pci_regs[0x01] = 0x90;
     dev->pci_regs[0x02] = devid & 0xff;
@@ -6656,7 +6819,7 @@ aic_init(const device_t *info)
     dev->pci_regs[0x09] = 0x00;
     dev->pci_regs[0x0a] = 0x00; /* SCSI controller */
     dev->pci_regs[0x0b] = 0x01; /* mass storage */
-    dev->pci_regs[0x0e] = 0x00;
+    dev->pci_regs[0x0e] = AIC_BOARD_DUALFN(dev->board) ? 0x80 : 0x00; /* multifunction header */
     dev->pci_regs[0x10] = 0x01; /* BAR0 in I/O space */
     dev->pci_regs[0x14] = 0x00; /* BAR1 in memory space */
     /* The cards carry a subsystem ID of their own, and it is not the
@@ -6667,21 +6830,35 @@ aic_init(const device_t *info)
        chip on a motherboard leaves it at zero, which the same driver
        takes as "go by the device ID". So does the older AHA-2940:
        read off a real one, 2Ch to 2Fh are all zero; the 2940W is the same
-       card strapped wide. */
+       card strapped wide. The AHA-3940U2W answers the same on both
+       functions: 9005:F500 with channel B strapped narrow single-ended,
+       and 9005:B500 with both channels wide -- the subsystem pairs
+       Linux's ID table carries for the aic7896/97 duals. */
     if (dev->board == BOARD_2940U2W) {
         /* 9005:A180, the AHA-2940U2W's own subsystem ID. */
         dev->pci_regs[0x2c] = 0x05;
         dev->pci_regs[0x2d] = 0x90;
         dev->pci_regs[0x2e] = 0x80;
         dev->pci_regs[0x2f] = 0xa1;
+    } else if (dev->board == BOARD_3950U2B) {
+        dev->pci_regs[0x2c] = 0x05;
+        dev->pci_regs[0x2d] = 0x90;
+        dev->pci_regs[0x2e] = 0x00;
+        dev->pci_regs[0x2f] = 0xf5;
+    } else if (dev->board == BOARD_3950U2D) {
+        dev->pci_regs[0x2c] = 0x05;
+        dev->pci_regs[0x2d] = 0x90;
+        dev->pci_regs[0x2e] = 0x00;
+        dev->pci_regs[0x2f] = 0xb5;
     } else if ((dev->board != BOARD_7880) && (dev->board != BOARD_7890) &&
-               (dev->board != BOARD_2940) && (dev->board != BOARD_2940W)) {
+               (dev->board != BOARD_7896) && (dev->board != BOARD_2940) &&
+               (dev->board != BOARD_2940W)) {
         dev->pci_regs[0x2c] = 0x04;
         dev->pci_regs[0x2d] = 0x90;
         dev->pci_regs[0x2e] = (devid >> 8) & 0xff;
         dev->pci_regs[0x2f] = 0x78;
     }
-    dev->pci_regs[0x3d] = PCI_INTA;
+    dev->pci_regs[0x3d] = dev->int_pin;
     dev->pci_regs[0x3e] = 0x08; /* min grant */
     dev->pci_regs[0x3f] = 0x08; /* max latency */
 
@@ -6767,8 +6944,7 @@ aic_init(const device_t *info)
         if (!eisa_add(dev->eisa_slot, id, aic_eisa_read, aic_eisa_write,
                       NULL, dev)) {
             aic_log(dev->tag, "EISA slot %i is not free\n", dev->eisa_slot);
-            free(dev);
-            return NULL;
+            return 0;
         }
     }
 
@@ -6777,8 +6953,11 @@ aic_init(const device_t *info)
        card does, or an AHA-2940 BIOS naming 9004:7178; the PCI BIOS
        refuses to run one whose ID does not match.
        The images are shorter than the 64 KiB window the BAR asks for, and
-       what is not covered by the file reads back as 0xff. */
-    if ((dev->board != BOARD_7880) && (dev->board != BOARD_7890) && !dev->eisa && device_get_config_int("bios")) {
+       what is not covered by the file reads back as 0xff.
+       One ROM socket on a dual-function card too, decoded by function 0's
+       expansion BAR: it loads into the first core and the other
+       function's ROM BAR stays off. */
+    if ((fn == 0) && (dev->board != BOARD_7880) && (dev->board != BOARD_7890) && !dev->eisa && device_get_config_int("bios")) {
         const char *bios_rev  = device_get_config_bios("bios_rev");
         const char *bios_path = device_get_bios_file(info, bios_rev, 0);
         int         ok;
@@ -6798,9 +6977,61 @@ aic_init(const device_t *info)
     }
 
     /* An EISA board has no serial EEPROM: the configuration chip at the
+       top of scratch is where its settings live. Its content is built
+       here, from the settings this core's board straps; the EEPROM
+       device itself is created by the card's init, which is also where
+       the file it keeps is named -- one file per card, one EEPROM shared
+       by both functions of the 7896. */
+    if (!dev->eisa && !AIC_BOARD_DUALFN(dev->board))
+        aic_seeprom_build(dev, nvr);
+
+    mem_mapping_add(&dev->mmio, 0, 0, aic_mem_readb, aic_mem_readw, aic_mem_readl,
+                    aic_mem_writeb, aic_mem_writew, aic_mem_writel, NULL,
+                    MEM_MAPPING_EXTERNAL, dev);
+    mem_mapping_disable(&dev->mmio);
+
+    timer_add(&dev->seq_timer, aic_seq_timer, dev, 0);
+    timer_add(&dev->sel_timer, aic_select_done, dev, 0);
+    timer_add(&dev->tgt_timer, aic_tgt_timer, dev, 0);
+    timer_add(&dev->req_timer, aic_tgt_req_timer, dev, 0);
+
+    aic_ram_clear(dev);
+    aic_chip_reset(dev);
+
+    return 1;
+}
+
+static void *
+aic_init(const device_t *info)
+{
+    aic7xxx_t               *dev = (aic7xxx_t *) calloc(1, sizeof(aic7xxx_t));
+    nmc93cxx_eeprom_params_t params;
+    uint16_t                 nvr[128];
+    char                     fn[1024] = { 0 };
+    int                      board;
+
+    /* A SCSI controller however it got here -- the board's own, an EISA
+       card or a PCI one: the status bar's disk and CD-ROM icons look for it. */
+    other_scsi_present++;
+
+    /* The wide strap is the board's, so the board has to be known before
+       the core is set up -- which is what knows how to decode it. */
+    board = info->local & 0xff;
+    if (board == BOARD_FROM_CONFIG)
+        board = device_get_config_int("model");
+
+    if (!aic_core_setup(dev, info, 0,
+                        (board == BOARD_2940UW) || (board == BOARD_2944UW)
+                            || (board == BOARD_7880) || (board == BOARD_2940W)
+                            || (board == BOARD_2940U2W) || (board == BOARD_7890)
+                            || AIC_BOARD_WIDE(board), nvr)) {
+        free(dev);
+        return NULL;
+    }
+
+    /* An EISA board has no serial EEPROM: the configuration chip at the
        top of scratch is where its settings live. */
     if (!dev->eisa) {
-        aic_seeprom_build(dev, nvr);
         snprintf(fn, sizeof(fn), "nmc93cxx_eeprom_%s_%d.nvr", info->internal_name,
                  device_get_instance());
         /* The cards carry a 93C46. The chips on the two motherboards have a
@@ -6822,19 +7053,6 @@ aic_init(const device_t *info)
             return NULL;
         }
     }
-
-    mem_mapping_add(&dev->mmio, 0, 0, aic_mem_readb, aic_mem_readw, aic_mem_readl,
-                    aic_mem_writeb, aic_mem_writew, aic_mem_writel, NULL,
-                    MEM_MAPPING_EXTERNAL, dev);
-    mem_mapping_disable(&dev->mmio);
-
-    timer_add(&dev->seq_timer, aic_seq_timer, dev, 0);
-    timer_add(&dev->sel_timer, aic_select_done, dev, 0);
-    timer_add(&dev->tgt_timer, aic_tgt_timer, dev, 0);
-    timer_add(&dev->req_timer, aic_tgt_req_timer, dev, 0);
-
-    aic_ram_clear(dev);
-    aic_chip_reset(dev);
 
     /* The on-board part takes the slot the machine reserves for it: on
        the 54TDP that is device 8, and the BIOS knows the chip by that
@@ -6887,6 +7105,136 @@ aic_close(void *priv)
                          aic_io_writeb, aic_io_writew, aic_io_writel, dev);
 
     free(dev);
+}
+
+
+static uint8_t
+aic7896_pci_read(int func, int addr, int len, void *priv)
+{
+    aic7896_t *card = (aic7896_t *) priv;
+
+    /* A function the card has not got reads as absent, which on this bus
+       is all ones. */
+    if (func > 1)
+        return 0xff;
+
+    return aic_pci_read(0, addr, len, &card->core[func]);
+}
+
+static void
+aic7896_pci_write(int func, int addr, int len, uint8_t val, void *priv)
+{
+    aic7896_t *card = (aic7896_t *) priv;
+
+    if (func > 1)
+        return;
+
+    aic_pci_write(0, addr, len, val, &card->core[func]);
+}
+
+/* PCI RST# is one line for the whole card, so a machine reset resets both
+   functions together, exactly as the shared reset on a real card does. */
+static void
+aic7896_reset(void *priv)
+{
+    aic7896_t *card = (aic7896_t *) priv;
+
+    aic_reset(&card->core[0]);
+    aic_reset(&card->core[1]);
+}
+
+static void
+aic7896_close(void *priv)
+{
+    aic7896_t *card = (aic7896_t *) priv;
+
+    if (card == NULL)
+        return;
+
+    for (uint8_t fn = 0; fn < 2; fn++) {
+        aic7xxx_t *dev = &card->core[fn];
+
+        for (uint8_t i = 0; i < AIC_CMDS; i++) {
+            if (dev->cmds[i].used && (dev->cmds[i].data != NULL))
+                free(dev->cmds[i].data);
+        }
+
+        if (dev->io_live)
+            io_removehandler(dev->io_base, 0x100, aic_io_readb, aic_io_readw, aic_io_readl,
+                             aic_io_writeb, aic_io_writew, aic_io_writel, dev);
+    }
+
+    free(card);
+}
+
+static void *
+aic7896_init(const device_t *info)
+{
+    aic7896_t               *card = (aic7896_t *) calloc(1, sizeof(aic7896_t));
+    nmc93cxx_eeprom_params_t params;
+    uint16_t                 nvr[128];
+    int                      board;
+    char                     fn[1024] = { 0 };
+
+    /* One card however many channels it carries: the status bar's disk and
+       CD-ROM icons look for a SCSI controller. */
+    other_scsi_present++;
+
+    board = info->local & 0xff;
+    if (board == BOARD_FROM_CONFIG)
+        board = device_get_config_int("model");
+
+    /* Channel A is wide on every one of these boards, and channel B is
+       wide too unless the card is the strapping with channel B narrow
+       single-ended. The strap is per function, which is how the
+       2940/2940W pair was always told apart. */
+    if (!aic_core_setup(&card->core[0], info, 0, AIC_BOARD_DUALFN(board), nvr)) {
+        aic7896_close(card);
+        return NULL;
+    }
+    if (!aic_core_setup(&card->core[1], info, 1, board == BOARD_3950U2D, nvr)) {
+        aic7896_close(card);
+        return NULL;
+    }
+
+    /* One serial EEPROM behind both functions, and the driver reads a
+       thirty-two word block per channel out of the one image: channel
+       A's at word 0, channel B's at 32. One NVR file per card, whose
+       content says which of the two strappings this is. */
+    aic_seeprom_3950(nvr, board == BOARD_3950U2B);
+    snprintf(fn, sizeof(fn), "nmc93cxx_eeprom_%s_%d.nvr", info->internal_name,
+             device_get_instance());
+    params.type            = NMC_93C56_x16_128;
+    params.default_content = nvr;
+    params.filename        = fn;
+    card->core[0].eeprom = card->core[1].eeprom =
+        (nmc93cxx_eeprom_t *) device_add_inst_params(&nmc93cxx_device,
+                                                     device_get_instance(),
+                                                     &params);
+    if (card->core[0].eeprom == NULL) {
+        aic7896_close(card);
+        return NULL;
+    }
+
+    /* The on-board part takes the slot the machine reserves for SCSI, as
+       the on-board 7880 and 7890 do; an add-in card takes the next normal
+       slot, as every other AHA card does. */
+    pci_add_card((board == BOARD_7896) ? PCI_ADD_SCSI : PCI_ADD_NORMAL,
+                 aic7896_pci_read, aic7896_pci_write, card, &card->pci_slot);
+
+    /* The slot lands in card->pci_slot when the bus places the card,
+       after every device's init; each core reaches it through the card
+       pointer when it drives its interrupt pin. */
+    card->core[0].card = card->core[1].card = card;
+
+    aic_log(card->core[0].tag, "board %i, %s, channel A on bus %i\n",
+            card->core[0].board, card->core[0].wide ? "wide" : "narrow",
+            card->core[0].bus);
+    aic_log(card->core[1].tag, "board %i, %s, channel B on bus %i\n",
+            card->core[1].board, card->core[1].wide ? "wide" : "narrow",
+            card->core[1].bus);
+
+    return card;
 }
 
 static const device_config_t aic7770_config[] = {
@@ -7218,6 +7566,65 @@ static const device_config_t aha2940u2w_config[] = {
     // clang-format on
 };
 
+/* The card's own BIOS, dumped off a real board: 64 KiB, banner
+   "Adaptec AHA-3950U2B SCSI BIOS v2.20.0", PCIR naming 9005:0050. The
+   PCI BIOS runs an option ROM only against the device ID in its PCIR, so
+   this image is the one whose strapping answers 0050 -- the Model
+   option's default -- and no dump is known for the 0051 strapping. */
+static const device_config_t aha3950u2_config[] = {
+    // clang-format off
+    {
+        .name           = "model",
+        .description    = "Model",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = BOARD_3950U2B,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description = "AHA-3950U2B (Channel B Narrow SE)",          .value = BOARD_3950U2B },
+            { .description = "AHA-3950U2D (Dual Wide LVD)",                .value = BOARD_3950U2D },
+            { .description = ""                                                               }
+        },
+        .bios           = { { 0 } }
+    },
+    {
+        .name           = "bios",
+        .description    = "Enable BIOS",
+        .type           = CONFIG_BINARY,
+        .default_string = NULL,
+        .default_int    = 1,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = { { 0 } }
+    },
+    {
+        .name           = "bios_rev",
+        .description    = "BIOS Revision",
+        .type           = CONFIG_BIOS,
+        .default_string = "v2_20_0",
+        .default_int    = 0,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = {
+            {
+                .name          = "Version 2.20.0",
+                .internal_name = "v2_20_0",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 65536,
+                .files         = { AHA3950U2_V2200_ROM, "" }
+            },
+            { .files_no = 0 }
+        },
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+    // clang-format on
+};
+
 /* The bare chip, as found on a motherboard. It is not in the card list:
    a machine that has one adds it itself. */
 const device_t aic7880_pci_device = {
@@ -7404,5 +7811,50 @@ const device_t aha2940u2w_pci_device = {
     .force_redraw  = NULL,
     .config        = aha2940u2w_config,
     .short_name    = "AHA-2940U2W",
+    .scsi_buses    = aic_scsi_buses
+};
+
+/* The AHA-3940U2W and AHA-3950U2x: the dual-channel Ultra2 cards, two
+   channels behind one PCI device, function 0 as channel A and function
+   1 as channel B. The two strappings answer as their own device IDs on
+   either function -- 9005:0050 with channel B narrow single-ended,
+   9005:0051 with both channels wide LVD -- each carrying the card's
+   subsystem ID. The 32-bit AIC-7896 and the 64-bit AIC-7897 are the
+   same design bar the bus width, and every aic7xxx driver tables them
+   together as one ("aic7896/97"); on this bus, 32-bit, the one model
+   covers both cards. */
+const device_t aha3950u2_pci_device = {
+    .name          = "Adaptec AHA-3940U2W/3950U2x (AIC-7896/7897)",
+    .internal_name = "aha3950u2",
+    .flags         = DEVICE_PCI,
+    .local         = BOARD_FROM_CONFIG,
+    .init          = aic7896_init,
+    .close         = aic7896_close,
+    .reset         = aic7896_reset,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = aha3950u2_config,
+    .short_name    = "AHA-3940U2W/3950U2",
+    .scsi_buses    = aic_scsi_buses
+};
+
+/* The AIC-7896 as the part on a motherboard: the bare chip's own ID,
+   9005:005F, no subsystem, and no option ROM -- the board's firmware is
+   where its BIOS lives. Not in the card list; a machine that has one
+   adds it itself. */
+const device_t aic7896_pci_device = {
+    .name          = "Adaptec AIC-7896 (on-board)",
+    .internal_name = "aic7896_onboard",
+    .flags         = DEVICE_PCI | DEVICE_ONBOARD,
+    .local         = BOARD_7896,
+    .init          = aic7896_init,
+    .close         = aic7896_close,
+    .reset         = aic7896_reset,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = NULL,
+    .short_name    = "AIC-7896",
     .scsi_buses    = aic_scsi_buses
 };
