@@ -43,6 +43,7 @@ struct video_input_consumer_t {
  * thread changes the run state. host_lock serializes every host_ctx access. */
 static mutex_t                      *host_lock;
 static const video_input_host_ops_t *host_ops;
+static const video_input_host_ops_t *active_ops;
 static void                         *host_ctx;
 static video_input_consumer_t       *consumers;
 static bool                          current_paused;
@@ -68,8 +69,8 @@ static void
 release_consumer_frame(video_input_consumer_t *c)
 {
     if (c && c->held_ref) {
-        if (host_ctx && host_ops && host_ops->release_frame)
-            host_ops->release_frame(host_ctx, c->held_ref);
+        if (active_ops->release_frame)
+            active_ops->release_frame(host_ctx, c->held_ref);
         c->held_ref = NULL;
     }
     if (c)
@@ -100,10 +101,18 @@ close_host_source(void)
 {
     release_all_consumer_frames();
     if (host_ctx) {
-        if (host_ops && host_ops->close)
-            host_ops->close(host_ctx);
+        if (active_ops->close)
+            active_ops->close(host_ctx);
         host_ctx = NULL;
     }
+    active_ops = NULL;
+}
+
+static const video_input_host_ops_t *
+source_ops(int mode)
+{
+    const video_input_host_ops_t *native = video_input_native_ops(mode);
+    return native ? native : host_ops;
 }
 
 static video_input_config_t
@@ -147,7 +156,7 @@ video_input_is_pal(void)
 bool
 video_input_device_is_capable(const device_t *dev, int instance)
 {
-    if (!dev)
+    if (!dev || !dev->internal_name)
         return false;
 
 #ifdef RDV2X_RESEARCH_CARD
@@ -173,6 +182,15 @@ video_input_device_is_capable(const device_t *dev, int instance)
         device_context_t ctx;
         device_set_context(&ctx, dev, instance);
         return config_get_int(ctx.name, "vpx_capture", 0) != 0;
+    }
+
+    static const char *const capture_adapters[] = {
+        "virge_pci", "virge325_onboard_pci", "virge_vx_pci", "virge_dx_pci",
+        "virge375_onboard_pci", "virge385_pci", "virge357_pci", "virge_gx2_agp"
+    };
+    for (unsigned i = 0; i < sizeof(capture_adapters) / sizeof(capture_adapters[0]); ++i) {
+        if (!strcmp(dev->internal_name, capture_adapters[i]))
+            return true;
     }
 
     return false;
@@ -206,16 +224,19 @@ video_input_apply(void)
     host_lock_acquire();
     close_host_source();
 
-    if (consumers != NULL && host_ops != NULL && host_ops->open != NULL &&
-        video_input_mode != VIDEO_INPUT_OFF) {
+    const video_input_host_ops_t *ops = source_ops(video_input_mode);
+    if (consumers && ops && ops->open && video_input_mode != VIDEO_INPUT_OFF) {
         const video_input_config_t cfg = current_config();
         char                       err[256];
         err[0]   = '\0';
-        host_ctx = host_ops->open(&cfg, err, sizeof(err));
+        host_ctx = ops->open(&cfg, err, sizeof(err));
         if (!host_ctx && err[0] != '\0')
             pclog("Video input: %s\n", err);
-        if (host_ctx && host_ops->set_paused)
-            host_ops->set_paused(host_ctx, current_paused);
+        if (host_ctx) {
+            active_ops = ops;
+            if (active_ops->set_paused)
+                active_ops->set_paused(host_ctx, current_paused);
+        }
     }
     host_lock_release();
 
@@ -225,7 +246,7 @@ video_input_apply(void)
 void
 video_input_sync_active(void)
 {
-    const bool want_active = (consumers != NULL) && (host_ops != NULL) &&
+    const bool want_active = (consumers != NULL) && (source_ops(video_input_mode) != NULL) &&
                              (video_input_mode != VIDEO_INPUT_OFF);
     if (!want_active) {
         host_lock_acquire();
@@ -260,8 +281,8 @@ video_input_set_paused(bool paused)
 {
     host_lock_acquire();
     current_paused = paused;
-    if (host_ctx && host_ops && host_ops->set_paused)
-        host_ops->set_paused(host_ctx, paused);
+    if (host_ctx && active_ops->set_paused)
+        active_ops->set_paused(host_ctx, paused);
     host_lock_release();
 }
 
@@ -272,9 +293,10 @@ video_input_validate_config(const video_input_config_t *cfg, char *err_buf, size
         err_buf[0] = '\0';
     if (!cfg || cfg->mode == VIDEO_INPUT_OFF)
         return true;
-    if (!host_ops || !host_ops->validate)
+    const video_input_host_ops_t *ops = source_ops(cfg->mode);
+    if (!ops || !ops->validate)
         return true;
-    return host_ops->validate(cfg, err_buf, err_size);
+    return ops->validate(cfg, err_buf, err_size);
 }
 
 uint64_t
@@ -347,11 +369,11 @@ video_input_consumer_has_signal(video_input_consumer_t *consumer)
         return false;
     host_lock_acquire();
     bool signal = false;
-    if (host_ctx && host_ops) {
+    if (host_ctx) {
         if (consumer->held_frame.data != NULL && consumer->held_frame.has_signal)
             signal = true;
-        else if (host_ops->has_signal)
-            signal = host_ops->has_signal(host_ctx);
+        else if (active_ops->has_signal)
+            signal = active_ops->has_signal(host_ctx);
     }
     host_lock_release();
     return signal;
@@ -367,7 +389,7 @@ video_input_consumer_acquire_frame(video_input_consumer_t *consumer,
         return false;
 
     host_lock_acquire();
-    if (!host_ctx || !host_ops || !host_ops->acquire_frame) {
+    if (!host_ctx || !active_ops->acquire_frame) {
         host_lock_release();
         return false;
     }
@@ -377,10 +399,10 @@ video_input_consumer_acquire_frame(video_input_consumer_t *consumer,
         video_input_frame_t frame;
         void               *ref = NULL;
         memset(&frame, 0, sizeof(frame));
-        if (!host_ops->acquire_frame(host_ctx, video_input_get_emu_time_us(), &frame, &ref) ||
+        if (!active_ops->acquire_frame(host_ctx, video_input_get_emu_time_us(), &frame, &ref) ||
             frame.data == NULL) {
-            if (ref && host_ops->release_frame)
-                host_ops->release_frame(host_ctx, ref);
+            if (ref && active_ops->release_frame)
+                active_ops->release_frame(host_ctx, ref);
             host_lock_release();
             return false;
         }
@@ -398,6 +420,55 @@ video_input_consumer_acquire_frame(video_input_consumer_t *consumer,
     return ok;
 }
 
+double
+video_input_field_period(bool pal)
+{
+    return pal ? 20000.0 : 1001000.0 / 60.0;
+}
+
+void
+video_input_field_reset(video_input_field_t *field)
+{
+    field->odd   = true;
+    field->frame = (video_input_frame_t) { 0 };
+}
+
+bool
+video_input_field_next(video_input_field_t *field)
+{
+    field->odd = !field->odd;
+    return video_input_consumer_acquire_frame(field->consumer, field->odd, &field->frame) &&
+           field->frame.has_signal;
+}
+
+bool
+video_input_field_yuyv_line(const video_input_field_t *field, unsigned line, uint8_t *out, unsigned width)
+{
+    const video_input_frame_t *frame = &field->frame;
+    if (!frame->has_signal || !frame->data || frame->width < 2 || (frame->width & 1) ||
+        width < 2 || (width & 1) || line >= frame->height / 2)
+        return false;
+
+    const uint8_t *src = frame->data + (line * 2 + field->odd) * frame->stride;
+    if (width == frame->width) {
+        for (unsigned i = 0; i < width * 2; i += 2) {
+            out[i]     = src[i + 1];
+            out[i + 1] = src[i];
+        }
+        return true;
+    }
+    for (unsigned x = 0; x < width; x += 2) {
+        const unsigned a = x * frame->width / width;
+        const unsigned b = (x + 1) * frame->width / width;
+        const unsigned c = a & ~1u;
+        out[x * 2]     = src[a * 2 + 1];
+        out[x * 2 + 1] = src[c * 2];
+        out[x * 2 + 2] = src[b * 2 + 1];
+        out[x * 2 + 3] = src[c * 2 + 2];
+    }
+    return true;
+}
+
 size_t
 video_input_read_audio(int16_t *buf, size_t frames)
 {
@@ -405,8 +476,8 @@ video_input_read_audio(int16_t *buf, size_t frames)
     if (!buf || !frames)
         return 0;
     host_lock_acquire();
-    if (host_ctx && host_ops && host_ops->read_audio)
-        got = host_ops->read_audio(host_ctx, buf, frames);
+    if (host_ctx && active_ops->read_audio)
+        got = active_ops->read_audio(host_ctx, buf, frames);
     host_lock_release();
     return got;
 }
@@ -428,11 +499,12 @@ migrate_legacy_vin_section(ini_t ini, const device_t *dev, int instance,
         return false;
 
     const bool has_mode   = ini_section_get_string(sec, "vin_source_mode", NULL) != NULL;
+    const bool has_raw    = ini_section_get_string(sec, "vin_source", NULL) != NULL;
     const bool has_file   = ini_section_get_string(sec, "vin_file", NULL) != NULL;
     const bool has_url    = ini_section_get_string(sec, "vin_url", NULL) != NULL;
     const bool has_ffmpeg = ini_section_get_string(sec, "vin_ffmpeg", NULL) != NULL;
     const bool has_std    = ini_section_get_string(sec, "vin_standard", NULL) != NULL;
-    if (!has_mode && !has_file && !has_url && !has_ffmpeg && !has_std)
+    if (!has_mode && !has_raw && !has_file && !has_url && !has_ffmpeg && !has_std)
         return false;
 
     const int legacy_mode = ini_section_get_int(sec, "vin_source_mode", 0);
@@ -440,7 +512,17 @@ migrate_legacy_vin_section(ini_t ini, const device_t *dev, int instance,
         *out_mode = VIDEO_INPUT_FILE;
     else if (legacy_mode == 2)
         *out_mode = VIDEO_INPUT_STREAM;
-    else
+    else if (!has_mode && has_raw) {
+        const int private_mode = ini_section_get_int(sec, "vin_source", 0);
+        *out_mode = private_mode == 1 ? VIDEO_INPUT_PATTERN :
+                    private_mode == 2 ? VIDEO_INPUT_RAW : VIDEO_INPUT_OFF;
+        if (*out_mode != VIDEO_INPUT_OFF) {
+            if (dev == &gd5446_pci_device && !ini_section_get_string(sec, "vpx_capture", NULL))
+                ini_section_set_int(sec, "vpx_capture", CL_CAPTURE_DIRECT);
+            if (dev == &voodoo_3_3500_agp_device && !ini_section_get_string(sec, "video_decoder", NULL))
+                ini_section_set_int(sec, "video_decoder", 1);
+        }
+    } else
         *out_mode = VIDEO_INPUT_OFF;
 
     *out_std = ini_section_get_int(sec, "vin_standard", 0) ? VIDEO_INPUT_PAL : VIDEO_INPUT_NTSC;
@@ -452,6 +534,7 @@ migrate_legacy_vin_section(ini_t ini, const device_t *dev, int instance,
     out_ffmpeg[ffmpeg_size - 1] = '\0';
 
     ini_section_delete_var(sec, "vin_source_mode");
+    ini_section_delete_var(sec, "vin_source");
     ini_section_delete_var(sec, "vin_file");
     ini_section_delete_var(sec, "vin_url");
     ini_section_delete_var(sec, "vin_ffmpeg");
@@ -461,7 +544,8 @@ migrate_legacy_vin_section(ini_t ini, const device_t *dev, int instance,
 }
 
 void
-video_input_load_ini(void *ini_ptr, int machine_id, int primary_card, int secondary_card)
+video_input_load_ini(void *ini_ptr, int machine_id, int primary_card, int secondary_card,
+                     const device_t *capture_device, char *legacy_ffmpeg, size_t legacy_ffmpeg_size)
 {
     ini_t         ini = (ini_t) ini_ptr;
     ini_section_t cat = ini_find_section(ini, "Video");
@@ -472,17 +556,16 @@ video_input_load_ini(void *ini_ptr, int machine_id, int primary_card, int second
     video_input_image[0]   = '\0';
     video_input_file[0]    = '\0';
     video_input_url[0]     = '\0';
-    video_input_ffmpeg[0]  = '\0';
 
     video_input_standard = ini_section_get_int(cat, "video_input_standard", VIDEO_INPUT_NTSC) ? VIDEO_INPUT_PAL : VIDEO_INPUT_NTSC;
     strncpy(video_input_image, ini_section_get_string(cat, "video_input_image", (char *) ""), sizeof(video_input_image) - 1);
     strncpy(video_input_file, ini_section_get_string(cat, "video_input_file", (char *) ""), sizeof(video_input_file) - 1);
     strncpy(video_input_url, ini_section_get_string(cat, "video_input_url", (char *) ""), sizeof(video_input_url) - 1);
-    strncpy(video_input_ffmpeg, ini_section_get_string(cat, "video_input_ffmpeg", (char *) ""), sizeof(video_input_ffmpeg) - 1);
+    snprintf(legacy_ffmpeg, legacy_ffmpeg_size, "%s", ini_section_get_string(cat, "video_input_ffmpeg", ""));
 
     if (ini_section_get_string(cat, "video_input_mode", NULL) != NULL) {
         int mode = ini_section_get_int(cat, "video_input_mode", VIDEO_INPUT_OFF);
-        if (mode < VIDEO_INPUT_OFF || mode > VIDEO_INPUT_STREAM)
+        if (mode < VIDEO_INPUT_OFF || mode > VIDEO_INPUT_RAW)
             mode = VIDEO_INPUT_OFF;
         video_input_mode       = mode;
         video_input_configured = 1;
@@ -507,7 +590,30 @@ video_input_load_ini(void *ini_ptr, int machine_id, int primary_card, int second
             video_input_standard   = use_pri ? (has_pri ? p_std : s_std) : s_std;
             strncpy(video_input_file, use_pri ? (has_pri ? p_file : s_file) : s_file, sizeof(video_input_file) - 1);
             strncpy(video_input_url, use_pri ? (has_pri ? p_url : s_url) : s_url, sizeof(video_input_url) - 1);
-            strncpy(video_input_ffmpeg, use_pri ? (has_pri ? p_ff : s_ff) : s_ff, sizeof(video_input_ffmpeg) - 1);
+            if (!legacy_ffmpeg[0])
+                snprintf(legacy_ffmpeg, legacy_ffmpeg_size, "%s", use_pri ? (has_pri ? p_ff : s_ff) : s_ff);
+            video_input_configured = 1;
+        }
+
+        if (capture_device && video_input_mode == VIDEO_INPUT_OFF) {
+            int  mode = VIDEO_INPUT_OFF;
+            int  standard = video_input_standard;
+            char file[sizeof(video_input_file)] = "";
+            char url[sizeof(video_input_url)] = "";
+            char ffmpeg[sizeof(video_input_ffmpeg)] = "";
+
+            if (migrate_legacy_vin_section(ini, capture_device, 0, &mode, &standard,
+                                           file, sizeof(file), url, sizeof(url), ffmpeg, sizeof(ffmpeg))) {
+                video_input_mode     = mode;
+                video_input_standard = standard;
+                memcpy(video_input_file, file, sizeof(file));
+                memcpy(video_input_url, url, sizeof(url));
+                if (!legacy_ffmpeg[0])
+                    snprintf(legacy_ffmpeg, legacy_ffmpeg_size, "%s", ffmpeg);
+            } else if (!video_input_configured) {
+                /* Legacy Bt8x8 settings defaulted to the built-in pattern. */
+                video_input_mode = VIDEO_INPUT_PATTERN;
+            }
             video_input_configured = 1;
         }
     }
@@ -544,10 +650,7 @@ video_input_save_ini(void *ini_ptr)
     else
         ini_section_delete_var(cat, "video_input_url");
 
-    if (video_input_ffmpeg[0])
-        ini_section_set_string(cat, "video_input_ffmpeg", video_input_ffmpeg);
-    else
-        ini_section_delete_var(cat, "video_input_ffmpeg");
+    ini_section_delete_var(cat, "video_input_ffmpeg");
 
     ini_delete_section_if_empty(ini, cat);
 }

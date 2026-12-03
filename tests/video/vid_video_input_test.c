@@ -24,6 +24,8 @@ uint64_t tsc        = 0;
 uint64_t TIMER_USEC = 1000;
 int      machines_count = 0;
 
+FILE *plat_fopen(const char *path, const char *mode) { return fopen(path, mode); }
+
 void pclog(const char *fmt, ...) { (void) fmt; }
 
 static int stub_mutex;
@@ -485,6 +487,8 @@ test_config_persistence_and_migration(void)
 
     /* 1. One-time migration: primary takes precedence over secondary when both enabled. */
     mem_ini_t ini;
+    char legacy_ffmpeg[sizeof(video_input_ffmpeg)];
+    strcpy(video_input_ffmpeg, "global-ffmpeg.exe");
     memset(&ini, 0, sizeof(ini));
     ini_section_t pri = ini_find_or_create_section(&ini, "V2200 #1");
     ini_section_set_int(pri, "vin_source_mode", 1); /* File */
@@ -495,11 +499,12 @@ test_config_persistence_and_migration(void)
     ini_section_set_int(sec, "vin_source_mode", 2); /* Stream */
     ini_section_set_string(sec, "vin_url", "rtsp://sec");
 
-    video_input_load_ini(&ini, 0, 2, 4);
+    video_input_load_ini(&ini, 0, 2, 4, NULL, legacy_ffmpeg, sizeof(legacy_ffmpeg));
     assert(video_input_mode == VIDEO_INPUT_FILE);
     assert(video_input_standard == VIDEO_INPUT_PAL);
     assert(strcmp(video_input_file, "pri.mp4") == 0);
-    assert(strcmp(video_input_ffmpeg, "ffmpeg.exe") == 0);
+    assert(strcmp(legacy_ffmpeg, "ffmpeg.exe") == 0);
+    assert(strcmp(video_input_ffmpeg, "global-ffmpeg.exe") == 0);
     assert(video_input_configured == 1);
     /* Legacy keys deleted */
     assert(ini_find_section(&ini, "V2200 #1") == NULL);
@@ -513,9 +518,11 @@ test_config_persistence_and_migration(void)
     assert(ini_section_get_int(vid, "video_input_standard", -1) == VIDEO_INPUT_PAL);
     assert(strcmp(ini_section_get_string(vid, "video_input_file", ""), "pri.mp4") == 0);
 
-    video_input_load_ini(&ini, 0, 7, 0); /* Plain card */
+    video_input_load_ini(&ini, 0, 7, 0, NULL, legacy_ffmpeg, sizeof(legacy_ffmpeg)); /* Plain card */
     assert(video_input_mode == VIDEO_INPUT_FILE);
     assert(strcmp(video_input_file, "pri.mp4") == 0);
+    assert(legacy_ffmpeg[0] == '\0');
+    assert(strcmp(video_input_ffmpeg, "global-ffmpeg.exe") == 0);
     video_input_save_ini(&ini);
     assert(ini_section_get_int(ini_find_section(&ini, "Video"), "video_input_mode", -1) == VIDEO_INPUT_FILE);
 
@@ -527,7 +534,7 @@ test_config_persistence_and_migration(void)
     ini_section_set_int(sec, "vin_source_mode", 2);
     ini_section_set_string(sec, "vin_url", "rtsp://sec2");
 
-    video_input_load_ini(&ini, 0, 2, 4);
+    video_input_load_ini(&ini, 0, 2, 4, NULL, legacy_ffmpeg, sizeof(legacy_ffmpeg));
     assert(video_input_mode == VIDEO_INPUT_STREAM);
     assert(strcmp(video_input_url, "rtsp://sec2") == 0);
 
@@ -535,15 +542,52 @@ test_config_persistence_and_migration(void)
     memset(&ini, 0, sizeof(ini));
     vid = ini_find_or_create_section(&ini, "Video");
     ini_section_set_int(vid, "video_input_mode", VIDEO_INPUT_OFF);
+    ini_section_set_string(vid, "video_input_ffmpeg", "vm-ffmpeg.exe");
     pri = ini_find_or_create_section(&ini, "V2200 #1");
     ini_section_set_int(pri, "vin_source_mode", 1);
     ini_section_set_string(pri, "vin_file", "ignored.mp4");
 
-    video_input_load_ini(&ini, 0, 2, 0);
+    video_input_load_ini(&ini, 0, 2, 0, NULL, legacy_ffmpeg, sizeof(legacy_ffmpeg));
     assert(video_input_mode == VIDEO_INPUT_OFF);
     assert(video_input_configured == 1);
+    assert(strcmp(legacy_ffmpeg, "vm-ffmpeg.exe") == 0);
+    assert(strcmp(video_input_ffmpeg, "global-ffmpeg.exe") == 0);
     video_input_save_ini(&ini);
-    assert(ini_section_get_int(ini_find_section(&ini, "Video"), "video_input_mode", -1) == VIDEO_INPUT_OFF);
+    assert(ini_section_get_int(vid, "video_input_mode", -1) == VIDEO_INPUT_OFF);
+    assert(ini_section_get_string(vid, "video_input_ffmpeg", NULL) == NULL);
+    video_input_ffmpeg[0] = '\0';
+}
+
+static void
+test_builtin_sources(void)
+{
+    video_input_set_host_ops(NULL);
+    video_input_mode     = VIDEO_INPUT_PATTERN;
+    video_input_standard = VIDEO_INPUT_PAL;
+
+    video_input_field_t field = { .consumer = video_input_consumer_attach(NULL, NULL) };
+    video_input_field_reset(&field);
+    video_input_apply();
+
+    video_input_set_emu_time_override(true, 0);
+    assert(video_input_field_next(&field));
+    assert(!field.odd && field.frame.sequence == 0);
+    assert(field.frame.width == VIDEO_INPUT_RAW_WIDTH && field.frame.height == VIDEO_INPUT_PAL_HEIGHT);
+
+    uint8_t line[VIDEO_INPUT_RAW_WIDTH * 2];
+    assert(video_input_field_yuyv_line(&field, 0, line, VIDEO_INPUT_RAW_WIDTH));
+    assert(memcmp(line, (const uint8_t[]) { 180, 128, 180, 128 }, 4) == 0);
+
+    const uint8_t *first = field.frame.data;
+    video_input_set_emu_time_override(true, 40000);
+    assert(video_input_field_next(&field));
+    assert(field.odd && field.frame.data == first && field.frame.sequence == 0);
+    assert(video_input_field_next(&field));
+    assert(!field.odd && field.frame.sequence == 1);
+
+    video_input_shutdown();
+    video_input_consumer_detach(field.consumer);
+    video_input_set_emu_time_override(false, 0);
 }
 
 int
@@ -554,6 +598,7 @@ main(void)
     assert(stub_mutex_depth == 0);
     test_capability_resolver();
     test_config_persistence_and_migration();
+    test_builtin_sources();
     printf("vid_video_input_test: ALL PASSED\n");
     return 0;
 }

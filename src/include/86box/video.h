@@ -476,6 +476,13 @@ extern const device_t gd5436_onboard_pci_device;
 extern const device_t gd5436_onboard_pci_ics_device;
 extern const device_t gd5440_pci_device;
 extern const device_t gd5440_onboard_pci_device;
+enum {
+    CL_CAPTURE_NONE,
+    CL_CAPTURE_VPX3225D,
+    CL_CAPTURE_PX4072,
+    CL_CAPTURE_DIRECT
+};
+
 extern const device_t gd5446_pci_device;
 extern const device_t gd5480_pci_device;
 

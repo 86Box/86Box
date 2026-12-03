@@ -9,6 +9,7 @@
 #include <stdint.h>
 
 #define VIDEO_INPUT_WIDTH       640u
+#define VIDEO_INPUT_RAW_WIDTH   720u
 #define VIDEO_INPUT_NTSC_HEIGHT 480u
 #define VIDEO_INPUT_PAL_HEIGHT  576u
 
@@ -25,7 +26,9 @@ typedef enum video_input_mode_t {
     VIDEO_INPUT_OFF    = 0,
     VIDEO_INPUT_IMAGE  = 1,
     VIDEO_INPUT_FILE   = 2,
-    VIDEO_INPUT_STREAM = 3
+    VIDEO_INPUT_STREAM = 3,
+    VIDEO_INPUT_PATTERN = 4,
+    VIDEO_INPUT_RAW = 5
 } video_input_mode_t;
 
 typedef enum video_input_standard_t {
@@ -70,6 +73,13 @@ typedef struct video_input_host_ops_t {
 typedef struct video_input_consumer_t video_input_consumer_t;
 typedef void (*video_input_notify_cb_t)(void *priv, bool active, bool pal);
 
+/* Field-oriented view for capture ports which expect YUYV rather than UYVY. */
+typedef struct video_input_field_t {
+    video_input_consumer_t *consumer;
+    video_input_frame_t     frame;
+    bool                    odd;
+} video_input_field_t;
+
 /* VM-wide configuration stored under [Video] in config.c. */
 extern int  video_input_mode;
 extern int  video_input_standard;
@@ -77,6 +87,8 @@ extern int  video_input_configured;
 extern char video_input_image[1024];
 extern char video_input_file[1024];
 extern char video_input_url[1024];
+
+/* Application-wide FFmpeg executable override stored under [Emulator]. */
 extern char video_input_ffmpeg[1024];
 
 /* Host backend registration (called by Qt UI at startup). */
@@ -88,7 +100,9 @@ bool video_input_device_is_capable(const struct _device_ *dev, int instance);
 bool video_input_vm_is_capable(int machine_id, int primary_card, int secondary_card);
 
 /* VM-wide lifecycle & source control. */
-void video_input_load_ini(void *ini, int machine_id, int primary_card, int secondary_card);
+void video_input_load_ini(void *ini, int machine_id, int primary_card, int secondary_card,
+                          const struct _device_ *capture_device,
+                          char *legacy_ffmpeg, size_t legacy_ffmpeg_size);
 void video_input_save_ini(void *ini);
 void video_input_apply(void);
 void video_input_sync_active(void);
@@ -107,6 +121,14 @@ void                    video_input_consumer_detach(video_input_consumer_t *cons
 bool                    video_input_consumer_has_signal(video_input_consumer_t *consumer);
 bool                    video_input_consumer_acquire_frame(video_input_consumer_t *consumer,
                                                            bool odd, video_input_frame_t *out);
+double                  video_input_field_period(bool pal);
+void                    video_input_field_reset(video_input_field_t *field);
+bool                    video_input_field_next(video_input_field_t *field);
+bool                    video_input_field_yuyv_line(const video_input_field_t *field, unsigned line,
+                                                    uint8_t *out, unsigned width);
+
+/* Built-in sources work independently of the frontend backend. */
+const video_input_host_ops_t *video_input_native_ops(int mode);
 
 /* Source audio for capture devices with an audio path (see read_audio).
  * Returns the number of stereo frames copied; 0 with no source or no audio. */

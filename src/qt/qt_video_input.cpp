@@ -754,7 +754,7 @@ validateHostConfig(const video_input_config_t *cfg, char *errBuf, size_t errSize
 
     if (cfg->mode == VIDEO_INPUT_FILE || cfg->mode == VIDEO_INPUT_STREAM) {
         if (resolveFfmpegExecutable(cfg->ffmpeg_path).isEmpty()) {
-            writeErr(errBuf, errSize, QObject::tr("FFmpeg executable was not found."));
+            writeErr(errBuf, errSize, QObject::tr("FFmpeg executable was not found. Set its path in Preferences under Emulator."));
             return false;
         }
         if (cfg->mode == VIDEO_INPUT_STREAM) {
@@ -805,7 +805,7 @@ openHostSource(const video_input_config_t *cfg, char *errBuf, size_t errSize)
     if (cfg->mode == VIDEO_INPUT_FILE || cfg->mode == VIDEO_INPUT_STREAM) {
         const QString exe = resolveFfmpegExecutable(cfg->ffmpeg_path);
         if (exe.isEmpty()) {
-            writeErr(errBuf, errSize, QObject::tr("FFmpeg executable was not found."));
+            writeErr(errBuf, errSize, QObject::tr("FFmpeg executable was not found. Set its path in Preferences under Emulator."));
             return nullptr;
         }
         const bool network = (cfg->mode == VIDEO_INPUT_STREAM);
