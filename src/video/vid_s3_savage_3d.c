@@ -267,18 +267,36 @@ typedef struct raster_t {
 #define DXT_CACHE 256
 #define ROW_CACHE 512
 
+/* The four taps of the last bilinear lookup of a stage in a mip level (by
+   the level's parity, for trilinear filtering): neighbouring pixels of a
+   magnified texture mostly read the same four texels. */
+typedef struct tex_taps_t {
+    uint32_t gen; /* 0: empty */
+    int      level, xa, ya, xb, yb;
+    uint32_t c[4];
+} tex_taps_t;
+
+/* The S3TC block of the last lookup of a stage in a mip level (by the
+   level's parity) and the cache entry it was found in. */
+typedef struct tex_blk_memo_t {
+    int      bx, by, level, e;
+    uint64_t key;
+    uint32_t tag;
+} tex_blk_memo_t;
+
 typedef struct tex_cache_t {
     const raster_t *r;
     uint32_t        gen;
-    /* Decoded S3TC blocks. */
-    uint32_t dxt_addr[DXT_CACHE];
+    tex_blk_memo_t  blk[2][2]; /* [stage][level & 1] */
+    /* Decoded S3TC blocks: key = generation << 32 | block address. */
+    uint64_t dxt_key[DXT_CACHE];
     uint32_t dxt_tag[DXT_CACHE];
-    uint32_t dxt_gen[DXT_CACHE];
     uint32_t dxt_texel[DXT_CACHE][16];
-    /* Decoded rows of 4 texels (one subtile row). */
-    uint32_t row_tag[ROW_CACHE];
-    uint32_t row_gen[ROW_CACHE];
+    /* Decoded rows of 4 texels (one subtile row): key = generation << 32 |
+       tag. */
+    uint64_t row_key[ROW_CACHE];
     uint32_t row_texel[ROW_CACHE][4];
+    tex_taps_t taps[2][2]; /* [stage][level & 1] */
 } tex_cache_t;
 
 /* x * 255 / 31 for 5-bit channels. */
@@ -792,13 +810,22 @@ dxt_decode(savage_t *dev, const tex_state_t *t, uint32_t blk, uint32_t *out)
         for (int i = 0; i < 16; i++)
             al[i] = (((i < 8) ? (lo >> (4 * i)) : (hi >> (4 * (i - 8)))) & 0xf) * 0x11;
     } else {
-        int      a0 = tex_rb(dev, t, blk);
-        int      a1 = tex_rb(dev, t, blk + 1);
-        uint64_t ab = 0;
+        uint64_t q;
+        int      a0;
+        int      a1;
+        uint64_t ab;
         int      apal[8];
 
-        for (int i = 0; i < 6; i++)
-            ab |= (uint64_t) tex_rb(dev, t, blk + 2 + i) << (8 * i);
+        if (!t->in_sys && !(blk & 7))
+            memcpy(&q, &dev->svga.vram[blk & dev->vram_mask], 8);
+        else {
+            q = 0;
+            for (int i = 0; i < 8; i++)
+                q |= (uint64_t) tex_rb(dev, t, blk + i) << (8 * i);
+        }
+        a0 = q & 0xff;
+        a1 = (q >> 8) & 0xff;
+        ab = q >> 16;
         /* The block's eight alpha values. */
         apal[0] = a0;
         apal[1] = a1;
@@ -821,25 +848,61 @@ dxt_decode(savage_t *dev, const tex_state_t *t, uint32_t blk, uint32_t *out)
 
 S3D_INLINE uint32_t tex_convert(const raster_t *r, const tex_state_t *t, uint32_t a);
 
+/* Decode the four texels at ra (a row of a subtile) into out. */
+static void
+tex_row_decode(const raster_t *r, const tex_state_t *t, uint32_t ra, uint32_t *out)
+{
+    savage_t *dev = r->dev;
+
+    if (!t->in_sys && !(ra & 7) && (t->bpp == 2)) {
+        /* The 16-bit formats, from one 64-bit read. */
+        uint64_t q;
+
+        memcpy(&q, &dev->svga.vram[ra & dev->vram_mask], 8);
+        switch (t->fmt) {
+            case TFT_ARGB1555:
+                for (int i = 0; i < 4; i++) {
+                    uint32_t v = (uint32_t) (q >> (16 * i)) & 0xffff;
+
+                    out[i] = ((v & 0x8000) ? 0xff000000 : 0) | ((uint32_t) c5to8[(v >> 10) & 0x1f] << 16) |
+                             ((uint32_t) c5to8[(v >> 5) & 0x1f] << 8) | c5to8[v & 0x1f];
+                }
+                return;
+            case TFT_ARGB4444:
+                for (int i = 0; i < 4; i++) {
+                    uint32_t v = (uint32_t) (q >> (16 * i)) & 0xffff;
+
+                    out[i] = (((v >> 12) & 0xf) * 0x11 << 24) | (((v >> 8) & 0xf) * 0x11 << 16) |
+                             (((v >> 4) & 0xf) * 0x11 << 8) | ((v & 0xf) * 0x11);
+                }
+                return;
+            case TFT_RGB565:
+                for (int i = 0; i < 4; i++)
+                    out[i] = rgb565_to_argb((uint16_t) (q >> (16 * i)));
+                return;
+            default:
+                break;
+        }
+    }
+    for (int i = 0; i < 4; i++)
+        out[i] = tex_convert(r, t, ra + i * t->bpp);
+}
+
 /* Four horizontally adjacent texels (x & ~3 .. x | 3) are contiguous in
    every uncompressed layout (subtiles are 4 texels wide), so they are
    decoded together and kept while the cache generation lasts. */
 S3D_INLINE const uint32_t *
 tex_row(tex_cache_t *tc, const tex_state_t *t, int level, int x, int y)
 {
-    const raster_t *r     = tc->r;
-    uint32_t        stage = (uint32_t) t->stage;
-    uint32_t        tag   = 0x80000000u | (stage << 27) | ((uint32_t) level << 23) | ((uint32_t) (y & 0xfff) << 11) |
-                     ((uint32_t) (x >> 2) & 0x7ff);
-    int             e     = ((x >> 2) + (y << 3) + (level << 5) + (stage << 8)) & (ROW_CACHE - 1);
+    uint32_t stage = (uint32_t) t->stage;
+    uint32_t tag   = 0x80000000u | (stage << 27) | ((uint32_t) level << 23) | ((uint32_t) (y & 0xfff) << 11) |
+                   ((uint32_t) (x >> 2) & 0x7ff);
+    uint64_t key   = ((uint64_t) tc->gen << 32) | tag;
+    int      e     = ((x >> 2) + (y << 3) + (level << 5) + (stage << 8)) & (ROW_CACHE - 1);
 
-    if ((tc->row_tag[e] != tag) || (tc->row_gen[e] != tc->gen)) {
-        uint32_t ra = tex_addr(t, level, x & ~3, y);
-
-        for (int i = 0; i < 4; i++)
-            tc->row_texel[e][i] = tex_convert(r, t, ra + i * t->bpp);
-        tc->row_tag[e] = tag;
-        tc->row_gen[e] = tc->gen;
+    if (tc->row_key[e] != key) {
+        tex_row_decode(tc->r, t, tex_addr(t, level, x & ~3, y), tc->row_texel[e]);
+        tc->row_key[e] = key;
     }
     return tc->row_texel[e];
 }
@@ -848,16 +911,33 @@ tex_row(tex_cache_t *tc, const tex_state_t *t, int level, int x, int y)
 S3D_INLINE const uint32_t *
 tex_block(tex_cache_t *tc, const tex_state_t *t, int level, int bx, int by)
 {
-    uint32_t blk = tex_addr(t, level, bx, by);
-    uint32_t tag = 0x80000000 | (t->fmt << 1) | t->in_sys;
-    int      e   = ((blk >> 3) ^ (blk >> 11)) & (DXT_CACHE - 1);
+    tex_blk_memo_t *m = &tc->blk[t->stage][level & 1];
+    uint32_t        blk;
+    uint32_t        tag;
+    uint64_t        key;
+    int             e;
 
-    if ((tc->dxt_addr[e] != blk) || (tc->dxt_tag[e] != tag) || (tc->dxt_gen[e] != tc->gen)) {
+    /* Neighbouring pixels mostly stay in the block of the last lookup:
+       reuse its cache entry while it still holds that block. */
+    if ((m->bx == bx) && (m->by == by) && (m->level == level) && (tc->dxt_key[m->e] == m->key) &&
+        (tc->dxt_tag[m->e] == m->tag) && ((uint32_t) (m->key >> 32) == tc->gen))
+        return tc->dxt_texel[m->e];
+
+    blk = tex_addr(t, level, bx, by);
+    tag = 0x80000000 | (t->fmt << 1) | t->in_sys;
+    key = ((uint64_t) tc->gen << 32) | blk;
+    e   = ((blk >> 3) ^ (blk >> 11)) & (DXT_CACHE - 1);
+    if ((tc->dxt_key[e] != key) || (tc->dxt_tag[e] != tag)) {
         dxt_decode(tc->r->dev, t, blk, tc->dxt_texel[e]);
-        tc->dxt_addr[e] = blk;
-        tc->dxt_tag[e]  = tag;
-        tc->dxt_gen[e]  = tc->gen;
+        tc->dxt_key[e] = key;
+        tc->dxt_tag[e] = tag;
     }
+    m->bx    = bx;
+    m->by    = by;
+    m->level = level;
+    m->e     = e;
+    m->key   = key;
+    m->tag   = tag;
     return tc->dxt_texel[e];
 }
 
@@ -941,6 +1021,13 @@ lerp_argb(uint32_t a, uint32_t b, int f)
     return rb | (ag << 8);
 }
 
+/* The bilinear blend of taps c[0] c[1] (top row) and c[2] c[3]. */
+static inline uint32_t
+bilerp_argb(const uint32_t *c, int fx, int fy)
+{
+    return lerp_argb(lerp_argb(c[0], c[1], fx), lerp_argb(c[2], c[3], fx), fy);
+}
+
 S3D_INLINE uint32_t
 tex_sample_level(tex_cache_t *tc, const tex_state_t *t, int level, float u, float v, int linear)
 {
@@ -972,11 +1059,18 @@ tex_sample_level(tex_cache_t *tc, const tex_state_t *t, int level, float u, floa
         int      y0 = ifloor(yf);
         int      fx = (int) ((xf - x0) * 256.0f);
         int      fy = (int) ((yf - y0) * 256.0f);
-        uint32_t c[4];
-        int      xa = tex_wrap(x0, w, t->umode);
-        int      xb = tex_wrap(x0 + 1, w, t->umode);
-        int      ya = tex_wrap(y0, h, t->vmode);
-        int      yb = tex_wrap(y0 + 1, h, t->vmode);
+        uint32_t    c[4];
+        int         xa = tex_wrap(x0, w, t->umode);
+        int         xb = tex_wrap(x0 + 1, w, t->umode);
+        int         ya = tex_wrap(y0, h, t->vmode);
+        int         yb = tex_wrap(y0 + 1, h, t->vmode);
+        tex_taps_t *tp = &tc->taps[t->stage][level & 1];
+
+        /* The taps of the last lookup, while no texture can change under
+           the decoded texels within a triangle. */
+        if (!r->tex_volatile && (tp->gen == tc->gen) && (tp->xa == xa) && (tp->ya == ya) && (tp->xb == xb) &&
+            (tp->yb == yb) && (tp->level == level))
+            return bilerp_argb(tp->c, fx, fy);
 
         if (!t->s3tc && (xb == xa + 1) && ((xa & 3) != 3)) {
             /* Both columns in one decoded row of 4. */
@@ -1001,7 +1095,16 @@ tex_sample_level(tex_cache_t *tc, const tex_state_t *t, int level, float u, floa
             c[2] = tex_fetch(tc, t, level, xa, yb);
             c[3] = tex_fetch(tc, t, level, xb, yb);
         }
-        out = lerp_argb(lerp_argb(c[0], c[1], fx), lerp_argb(c[2], c[3], fx), fy);
+        if (!r->tex_volatile) {
+            tp->gen   = tc->gen;
+            tp->level = level;
+            tp->xa    = xa;
+            tp->ya    = ya;
+            tp->xb    = xb;
+            tp->yb    = yb;
+            memcpy(tp->c, c, sizeof(c));
+        }
+        out = bilerp_argb(c, fx, fy);
     }
     return out;
 }
@@ -1909,8 +2012,10 @@ fast_log2(float v)
         uint32_t u;
     } c;
 
+    /* (exponent - 127) + mantissa / 2^23 is the bit pattern minus 127 << 23,
+       over 2^23: one integer conversion, rounded like the sum (positive v). */
     c.f = v;
-    return (float) ((int) ((c.u >> 23) & 0xff) - 127) + (float) (c.u & 0x7fffff) / 8388608.0f;
+    return (float) ((int32_t) c.u - (127 << 23)) * (1.0f / 8388608.0f);
 }
 
 /* Mip level from the larger screen-space footprint of a pixel. The texture
