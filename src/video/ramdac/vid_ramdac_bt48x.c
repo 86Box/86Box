@@ -373,6 +373,41 @@ bt48x_ramdac_in(uint16_t addr, int rs2, int rs3, void *priv, svga_t *svga)
     return temp;
 }
 
+int
+bt48x_clock_doubled(const void *priv)
+{
+    const bt48x_ramdac_t *ramdac = priv;
+    return !!(ramdac->cmd_r3 & 0x08);
+}
+
+int
+bt48x_interlaced(const void *priv)
+{
+    const bt48x_ramdac_t *ramdac = priv;
+    return !!(ramdac->cmd_r2 & 0x08);
+}
+
+int
+bt48x_clut_bypass(const void *priv)
+{
+    const bt48x_ramdac_t *ramdac = priv;
+    return !!(ramdac->cmd_r1 & 0x10);
+}
+
+int
+bt48x_clut_contiguous(const void *priv)
+{
+    const bt48x_ramdac_t *ramdac = priv;
+    return !!(ramdac->cmd_r2 & 0x04);
+}
+
+int
+bt48x_rgb565(const void *priv)
+{
+    const bt48x_ramdac_t *ramdac = priv;
+    return !!(ramdac->cmd_r1 & 0x08);
+}
+
 void
 bt48x_recalctimings(void *priv, svga_t *svga)
 {

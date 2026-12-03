@@ -26,6 +26,7 @@ add_library(cpu OBJECT
     vx0.c
     vx0_biu.c
     386.c
+    pc98_wait.c
     386_common.c
     386_dynarec.c
     cache_as_ram.c
@@ -40,16 +41,6 @@ add_library(cpu OBJECT
     i8080.c
 )
 
-if(AMD_K5)
-    target_compile_definitions(cpu PRIVATE USE_AMD_K5)
-
-if(DYNAREC)
-    add_library(ctk5 OBJECT codegen_timing_k5.c)
-    target_link_libraries(86Box ctk5)
-endif()
-
-endif()
-
 if(DYNAREC)
     target_sources(cpu PRIVATE 386_dynarec_ops.c)
 
@@ -57,12 +48,18 @@ if(DYNAREC)
         codegen_timing_486.c
         codegen_timing_686.c
         codegen_timing_common.c
+        codegen_timing_k5.c
         codegen_timing_k6.c
         codegen_timing_pentium.c
         codegen_timing_p6.c
         codegen_timing_winchip.c
         codegen_timing_winchip2.c
+        codegen_timing_xdeps.c
     )
+endif()
+
+if(TIMING_TESTS)
+    add_subdirectory(tests)
 endif()
 
 add_subdirectory(softfloat3e)

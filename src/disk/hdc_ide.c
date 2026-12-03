@@ -123,6 +123,34 @@
 #define WIN_SYQUEST_WRITE_PROTECT      0xc0 /* SyQuest; CFA ERASE elsewhere */
 #define WIN_INVALID                    0xff
 
+/* ATA-6 48-bit commands. */
+#define WIN_READ_EXT                   0x24
+#define WIN_READ_DMA_EXT               0x25
+#define WIN_READ_NATIVE_MAX_EXT        0x27
+#define WIN_READ_MULTIPLE_EXT          0x29
+#define WIN_WRITE_EXT                  0x34
+#define WIN_WRITE_DMA_EXT              0x35
+#define WIN_WRITE_MULTIPLE_EXT         0x39
+#define WIN_VERIFY_EXT                 0x42
+#define WIN_FLUSH_CACHE_EXT            0xea
+
+/* S.M.A.R.T. and its subcommands (Features register). */
+#define WIN_SMART                      0xb0
+#define SMART_READ_DATA                0xd0
+#define SMART_READ_THRESHOLDS          0xd1
+#define SMART_AUTOSAVE                 0xd2
+#define SMART_SAVE_ATTRIBUTES          0xd3
+#define SMART_EXECUTE_OFFLINE          0xd4
+#define SMART_READ_LOG                 0xd5
+#define SMART_WRITE_LOG                0xd6
+#define SMART_ENABLE                   0xd8
+#define SMART_DISABLE                  0xd9
+#define SMART_RETURN_STATUS            0xda
+#define SMART_AUTO_OFFLINE             0xdb
+
+#define SMART_LCYL_KEY                 0x4f
+#define SMART_HCYL_KEY                 0xc2
+
 #define FEATURE_SET_TRANSFER_MODE      0x03
 #define FEATURE_ENABLE_IRQ_OVERLAPPED  0x5d
 #define FEATURE_ENABLE_IRQ_SERVICE     0x5e
@@ -363,6 +391,33 @@ typedef struct ide_async_read_s {
 
 static ide_async_read_t ide_async_reads[IDE_NUM];
 
+/*
+ * S.M.A.R.T. state of an IDE hard disk, by IDE channel. Like the read worker
+ * above, it is private to this module, so it lives outside ide_t. It is not
+ * saved: the drive comes up healthy, with empty logs, at every power on.
+ */
+#define IDE_SMART_SELFTEST_ENTRIES 21
+
+typedef struct ide_smart_selftest_s {
+    uint8_t  subcommand;
+    uint8_t  status;
+    uint16_t hours;
+} ide_smart_selftest_t;
+
+typedef struct ide_smart_s {
+    uint8_t              enabled;
+    uint8_t              autosave;
+    uint8_t              auto_offline;
+    uint8_t              offline_status;
+    uint8_t              selftest_status;
+    uint8_t              selftest_index; /* Most recent log entry, 1-based; 0 = none */
+    ide_smart_selftest_t selftest[IDE_SMART_SELFTEST_ENTRIES];
+    uint64_t             sectors_read;
+    uint64_t             sectors_written;
+} ide_smart_t;
+
+static ide_smart_t ide_smart[IDE_NUM];
+
 static void
 ide_async_read_worker(void *priv)
 {
@@ -437,8 +492,11 @@ ide_async_read_finish(ide_t *ide, int *result)
     thread_wait_event(state->complete_event, -1);
     thread_reset_event(state->complete_event);
     state->pending = 0;
-    if (result != NULL)
+    if (result != NULL) {
         *result = state->result;
+        if (state->result >= 0)
+            ide_smart[ide->channel].sectors_read += state->count;
+    }
 
     return 1;
 }
@@ -813,6 +871,413 @@ ide_get_timings(const ide_t *ide, const int type)
     return ret;
 }
 
+/* A fixed IDE hard disk, as opposed to an ATAPI device, a CompactFlash card or
+   a removable cartridge drive: the drives the 48-bit and S.M.A.R.T. feature
+   sets are emulated for. */
+static int
+ide_is_fixed_hdd(const ide_t *ide)
+{
+    return (ide->type == IDE_HDD) && !ide->cf && !ide->removable;
+}
+
+static uint64_t
+ide_hdd_sectors(const ide_t *ide)
+{
+    return ((uint64_t) hdd[ide->hdd_num].tracks) * hdd[ide->hdd_num].hpc * hdd[ide->hdd_num].spt;
+}
+
+/* The 48-bit Address feature set (ATA-6). A drive claims it with the rest of
+   ATA-6, on a bus mastering controller, and always when it is too big for
+   28-bit addressing, since 28-bit commands cannot reach the rest of it. */
+static int
+ide_lba48_supported(const ide_t *ide)
+{
+    if (!ide_is_fixed_hdd(ide))
+        return 0;
+
+    return ide_is_ata4(ide_drive_board(ide)) || (ide_hdd_sectors(ide) > 0x0fffffffULL);
+}
+
+/* The 28-bit command a 48-bit one runs as, or -1 if val is not a 48-bit command. */
+static int
+ide_lba48_base_command(const uint8_t val)
+{
+    switch (val) {
+        case WIN_READ_EXT:
+            return WIN_READ;
+        case WIN_READ_DMA_EXT:
+            return WIN_READ_DMA;
+        case WIN_READ_NATIVE_MAX_EXT:
+            return WIN_READ_NATIVE_MAX;
+        case WIN_READ_MULTIPLE_EXT:
+            return WIN_READ_MULTIPLE;
+        case WIN_WRITE_EXT:
+            return WIN_WRITE;
+        case WIN_WRITE_DMA_EXT:
+            return WIN_WRITE_DMA;
+        case WIN_WRITE_MULTIPLE_EXT:
+            return WIN_WRITE_MULTIPLE;
+        case WIN_VERIFY_EXT:
+            return WIN_VERIFY;
+        case WIN_FLUSH_CACHE_EXT:
+            return WIN_FLUSH_CACHE;
+        default:
+            return -1;
+    }
+}
+
+/* Latch the 48-bit LBA from the current and previous (HOB) register contents. */
+static void
+ide_lba48_setup(ide_t *ide)
+{
+    const ide_tf_t *tf  = ide->tf;
+    const uint64_t  lba = ((uint64_t) tf->hob_hcyl << 40) | ((uint64_t) tf->hob_lcyl << 32) |
+                          ((uint64_t) tf->hob_sector << 24) | ((uint64_t) tf->cylinder << 8) |
+                          tf->sector;
+
+    ide->lba48     = 1;
+    ide->lba_addr  = (uint32_t) lba;
+    /* Images are addressed with 32 bits: anything above is past their end. */
+    ide->lba48_oor = (lba >> 32) != 0;
+}
+
+/* Sectors the current command still has to transfer: 1 to 256, or 1 to 65536
+   for a 48-bit command, whose count is the HOB and current Sector Count. */
+static uint32_t
+ide_sector_count(const ide_t *ide)
+{
+    if (ide->lba48) {
+        const uint32_t count = (ide->tf->hob_secount << 8) | ide->tf->secount;
+        return count ? count : 65536;
+    }
+
+    return ide->tf->secount ? ide->tf->secount : 256;
+}
+
+/* One sector done: returns how many are still to go. */
+static uint32_t
+ide_sector_count_dec(ide_t *ide)
+{
+    if (ide->lba48) {
+        const uint16_t count = ((ide->tf->hob_secount << 8) | ide->tf->secount) - 1;
+
+        ide->tf->hob_secount = count >> 8;
+        ide->tf->secount     = count & 0xff;
+        return count;
+    }
+
+    return --ide->tf->secount;
+}
+
+/* What fits in the 256-sector buffer of what the command still has to transfer. */
+static uint32_t
+ide_sector_chunk(const ide_t *ide)
+{
+    const uint32_t count = ide_sector_count(ide);
+
+    return (count > 256) ? 256 : count;
+}
+
+/* Emulated power-on time of the drive, in hours. */
+static uint16_t
+ide_smart_hours(void)
+{
+    if (cpuclock <= 0.0)
+        return 0;
+
+    const double hours = ((double) tsc / cpuclock) / 3600.0;
+
+    return (hours > 65535.0) ? 65535 : (uint16_t) hours;
+}
+
+static void
+ide_smart_checksum(uint8_t *buf)
+{
+    uint8_t sum = 0;
+
+    for (int i = 0; i < 511; i++)
+        sum += buf[i];
+
+    buf[511] = -sum;
+}
+
+static void
+ide_smart_reset(ide_t *ide)
+{
+    ide_smart_t *smart = &ide_smart[ide->channel];
+
+    memset(smart, 0, sizeof(ide_smart_t));
+    smart->enabled  = 1;
+    smart->autosave = 1;
+}
+
+typedef struct ide_smart_attr_s {
+    uint8_t  id;
+    uint16_t flags;
+    uint8_t  value;
+    uint8_t  threshold;
+} ide_smart_attr_t;
+
+/* Flags: bit 0 = pre-failure, 1 = updated on line, 2 = performance,
+   3 = error rate, 4 = event count, 5 = self-preserving. */
+static const ide_smart_attr_t ide_smart_attrs[] = {
+    { 0x01, 0x000f, 100, 16 }, /* Raw Read Error Rate */
+    { 0x03, 0x0003, 100, 21 }, /* Spin-Up Time */
+    { 0x04, 0x0032, 100,  0 }, /* Start/Stop Count */
+    { 0x05, 0x0033, 100, 10 }, /* Reallocated Sectors Count */
+    { 0x07, 0x000f, 100, 30 }, /* Seek Error Rate */
+    { 0x09, 0x0032, 100,  0 }, /* Power-On Hours */
+    { 0x0a, 0x0013, 100, 51 }, /* Spin Retry Count */
+    { 0x0c, 0x0032, 100,  0 }, /* Power Cycle Count */
+    { 0xc2, 0x0022, 100,  0 }, /* Temperature */
+    { 0xc5, 0x0012, 100,  0 }, /* Current Pending Sector Count */
+    { 0xc6, 0x0010, 100,  0 }, /* Offline Uncorrectable */
+    { 0xc7, 0x003e, 200,  0 }, /* UltraDMA CRC Error Count */
+    { 0xf1, 0x0032, 100,  0 }, /* Total LBAs Written */
+    { 0xf2, 0x0032, 100,  0 }, /* Total LBAs Read */
+};
+
+#define IDE_SMART_ATTR_NUM (sizeof(ide_smart_attrs) / sizeof(ide_smart_attrs[0]))
+
+static uint64_t
+ide_smart_raw(const ide_smart_t *smart, const uint8_t id)
+{
+    switch (id) {
+        case 0x04: /* Start/Stop Count */
+        case 0x0c: /* Power Cycle Count */
+            return 1;
+        case 0x09:
+            return ide_smart_hours();
+        case 0xc2: /* 34 degrees Celsius */
+            return 34;
+        case 0xf1:
+            return smart->sectors_written;
+        case 0xf2:
+            return smart->sectors_read;
+        default:
+            return 0;
+    }
+}
+
+/* SMART READ DATA: the attribute values and the off-line and self-test status. */
+static void
+ide_smart_read_data(const ide_t *ide, uint8_t *buf)
+{
+    const ide_smart_t *smart = &ide_smart[ide->channel];
+
+    memset(buf, 0, 512);
+
+    buf[0] = 0x10; /* Data structure revision */
+    for (uint32_t i = 0; i < IDE_SMART_ATTR_NUM; i++) {
+        uint8_t       *attr = &buf[2 + (i * 12)];
+        const uint64_t raw  = ide_smart_raw(smart, ide_smart_attrs[i].id);
+
+        attr[0] = ide_smart_attrs[i].id;
+        attr[1] = ide_smart_attrs[i].flags & 0xff;
+        attr[2] = ide_smart_attrs[i].flags >> 8;
+        attr[3] = ide_smart_attrs[i].value; /* Current */
+        attr[4] = ide_smart_attrs[i].value; /* Worst */
+        for (int j = 0; j < 6; j++)
+            attr[5 + j] = (raw >> (j * 8)) & 0xff;
+    }
+
+    buf[362] = smart->offline_status | (smart->auto_offline ? 0x80 : 0x00);
+    buf[363] = smart->selftest_status;
+    buf[364] = 30;   /* Seconds to complete off-line data collection */
+    /* Off-line capability: EXECUTE OFF-LINE IMMEDIATE, off-line read
+       scanning, short and extended self-tests. */
+    buf[367] = 0x19;
+    buf[368] = 0x03; /* Saves data before power saving; attribute autosave */
+    buf[370] = 0x01; /* Error logging */
+    buf[372] = 1;    /* Short self-test polling time, in minutes */
+    buf[373] = 10;   /* Extended self-test polling time, in minutes */
+
+    ide_smart_checksum(buf);
+}
+
+/* SMART READ ATTRIBUTE THRESHOLDS. */
+static void
+ide_smart_read_thresholds(uint8_t *buf)
+{
+    memset(buf, 0, 512);
+
+    buf[0] = 0x10;
+    for (uint32_t i = 0; i < IDE_SMART_ATTR_NUM; i++) {
+        buf[2 + (i * 12)] = ide_smart_attrs[i].id;
+        buf[3 + (i * 12)] = ide_smart_attrs[i].threshold;
+    }
+
+    ide_smart_checksum(buf);
+}
+
+/* SMART READ LOG of one sector: returns 0 for a log the drive does not keep. */
+static int
+ide_smart_read_log(const ide_t *ide, const uint8_t log, uint8_t *buf)
+{
+    const ide_smart_t *smart = &ide_smart[ide->channel];
+
+    memset(buf, 0, 512);
+
+    switch (log) {
+        case 0x00: /* Log directory */
+            buf[0]        = 0x01;
+            buf[0x01 * 2] = 1; /* Summary SMART error log, one sector */
+            buf[0x06 * 2] = 1; /* SMART self-test log, one sector */
+            return 1;
+
+        case 0x01: /* Summary SMART error log: no errors */
+            buf[0] = 0x01;
+            break;
+
+        case 0x06: /* SMART self-test log */
+            buf[0] = 0x01;
+            for (int i = 0; i < IDE_SMART_SELFTEST_ENTRIES; i++) {
+                const ide_smart_selftest_t *entry = &smart->selftest[i];
+                uint8_t                    *desc  = &buf[2 + (i * 24)];
+
+                if (!entry->subcommand && !entry->status && !entry->hours)
+                    continue;
+
+                desc[0] = entry->subcommand;
+                desc[1] = entry->status;
+                desc[2] = entry->hours & 0xff;
+                desc[3] = entry->hours >> 8;
+            }
+            buf[508] = smart->selftest_index;
+            break;
+
+        default:
+            return 0;
+    }
+
+    ide_smart_checksum(buf);
+    return 1;
+}
+
+/* SMART EXECUTE OFF-LINE IMMEDIATE: the emulated medium has nothing to find,
+   so every test completes at once, without error. Returns 0 to abort. */
+static int
+ide_smart_execute_offline(const ide_t *ide, const uint8_t subcommand)
+{
+    ide_smart_t *smart = &ide_smart[ide->channel];
+
+    switch (subcommand) {
+        case 0x00: /* Off-line data collection */
+            smart->offline_status = 0x02; /* Completed without error */
+            return 1;
+
+        case 0x01: /* Short self-test, off-line */
+        case 0x02: /* Extended self-test, off-line */
+        case 0x81: /* Short self-test, captive */
+        case 0x82: /* Extended self-test, captive */
+            smart->selftest_status = 0x00; /* Completed without error */
+            smart->selftest_index  = (smart->selftest_index % IDE_SMART_SELFTEST_ENTRIES) + 1;
+
+            ide_smart_selftest_t *entry = &smart->selftest[smart->selftest_index - 1];
+            entry->subcommand = subcommand;
+            entry->status     = smart->selftest_status;
+            entry->hours      = ide_smart_hours();
+            return 1;
+
+        case 0x7f: /* Abort: nothing is ever running */
+            return 1;
+
+        default: /* Conveyance and selective self-tests are not supported. */
+            return 0;
+    }
+}
+
+/* The S.M.A.R.T. command: returns the error to report, or 0 when done. */
+static uint8_t
+ide_smart_command(ide_t *ide)
+{
+    ide_smart_t  *smart = &ide_smart[ide->channel];
+    uint8_t      *buf   = (uint8_t *) ide->buffer;
+    const uint8_t sub   = ide->tf->features;
+    int           data  = 0;
+
+    ide_log("IDE %i: SMART %02X\n", ide->channel, sub);
+
+    if (!ide_is_fixed_hdd(ide) ||
+        (ide->tf->cylinder != ((SMART_HCYL_KEY << 8) | SMART_LCYL_KEY)))
+        return ABRT_ERR;
+
+    if (!smart->enabled && (sub != SMART_ENABLE))
+        return ABRT_ERR;
+
+    switch (sub) {
+        case SMART_READ_DATA:
+            ide_smart_read_data(ide, buf);
+            data = 1;
+            break;
+
+        case SMART_READ_THRESHOLDS:
+            ide_smart_read_thresholds(buf);
+            data = 1;
+            break;
+
+        case SMART_AUTOSAVE:
+            if (ide->tf->secount == 0xf1)
+                smart->autosave = 1;
+            else if (ide->tf->secount == 0x00)
+                smart->autosave = 0;
+            else
+                return ABRT_ERR;
+            break;
+
+        case SMART_SAVE_ATTRIBUTES:
+            break;
+
+        case SMART_EXECUTE_OFFLINE:
+            if (!ide_smart_execute_offline(ide, ide->tf->sector))
+                return ABRT_ERR;
+            break;
+
+        case SMART_READ_LOG:
+            if ((ide->tf->secount != 1) || !ide_smart_read_log(ide, ide->tf->sector, buf))
+                return ABRT_ERR;
+            data = 1;
+            break;
+
+        case SMART_ENABLE:
+            smart->enabled = 1;
+            break;
+
+        case SMART_DISABLE:
+            smart->enabled = 0;
+            break;
+
+        case SMART_RETURN_STATUS:
+            /* No threshold exceeded: leave the key in LBA Mid and High.
+               A failing drive would return F4h and 2Ch there. */
+            ide->tf->cylinder = (SMART_HCYL_KEY << 8) | SMART_LCYL_KEY;
+            break;
+
+        case SMART_AUTO_OFFLINE:
+            if (ide->tf->secount == 0xf8)
+                smart->auto_offline = 1;
+            else if (ide->tf->secount == 0x00)
+                smart->auto_offline = 0;
+            else
+                return ABRT_ERR;
+            break;
+
+        default: /* Including SMART WRITE LOG: no log here is writable. */
+            return ABRT_ERR;
+    }
+
+    ide->tf->pos = 0;
+    if (data)
+        ide->tf->atastat = DRQ_STAT | DRDY_STAT | DSC_STAT;
+    else {
+        ide->tf->atastat = DRDY_STAT | DSC_STAT;
+        ide->command     = WIN_INVALID;
+    }
+    ide_irq_raise(ide);
+
+    return 0;
+}
+
 /**
  * Fill in ide->buffer with the output of the "IDENTIFY DEVICE" command
  */
@@ -900,8 +1365,12 @@ ide_hd_identify(const ide_t *ide)
         ide->buffer[49] = (1 << 9);
         ide_log("LBA supported\n");
 
-        ide->buffer[60] = full_size & 0xFFFF; /* Total addressable sectors (LBA) */
-        ide->buffer[61] = (full_size >> 16) & 0x0FFF;
+        /* Total addressable sectors (LBA); a drive bigger than 28-bit
+           addressing reaches reports 0FFFFFFFh and its real size in
+           words 100-103. */
+        const uint32_t lba28_size = (full_size > 0x0fffffffULL) ? 0x0fffffff : (uint32_t) full_size;
+        ide->buffer[60] = lba28_size & 0xFFFF;
+        ide->buffer[61] = lba28_size >> 16;
         ide_log("Full size: %" PRIu64 "\n", full_size);
 
         /*
@@ -950,6 +1419,30 @@ ide_hd_identify(const ide_t *ide)
     if (ata4) {
         ide->buffer[83] |= 0x1000;
         ide->buffer[86] |= 0x1000;
+    }
+
+    if (ide_lba48_supported(ide)) {
+        const uint64_t sectors = ide_hdd_sectors(ide);
+
+        /* 48-bit Address and FLUSH CACHE EXT supported and enabled. */
+        ide->buffer[83] |= 0x2400;
+        ide->buffer[86] |= 0x2400;
+
+        /* Maximum user LBA for the 48-bit Address feature set. */
+        ide->buffer[100] = sectors & 0xffff;
+        ide->buffer[101] = (sectors >> 16) & 0xffff;
+        ide->buffer[102] = (sectors >> 32) & 0xffff;
+        ide->buffer[103] = (sectors >> 48) & 0xffff;
+    }
+
+    if (ide_is_fixed_hdd(ide)) {
+        /* S.M.A.R.T. feature set supported, and enabled if so, with error
+           logging and self-tests. */
+        ide->buffer[82] |= 0x0001;
+        if (ide_smart[ide->channel].enabled)
+            ide->buffer[85] |= 0x0001;
+        ide->buffer[84] |= 0x0003;
+        ide->buffer[87] |= 0x0003;
     }
 }
 
@@ -1094,7 +1587,7 @@ ide_get_sector(ide_t *ide)
     uint32_t heads;
     uint32_t sectors;
 
-    if (ide->tf->lba)
+    if (ide->tf->lba || ide->lba48)
         return (off64_t) ide->lba_addr;
     else {
         heads   = ide->cfg_hpc;
@@ -1115,9 +1608,9 @@ ide_get_last_sector(ide_t *ide)
 {
     uint32_t heads;
     uint32_t sectors;
-    uint32_t add     = (ide->tf->secount ? ide->tf->secount : 256) - 1;
+    uint32_t add     = ide_sector_count(ide) - 1;
 
-    if (ide->tf->lba)
+    if (ide->tf->lba || ide->lba48)
         return (off64_t) ide->lba_addr + (off64_t) add;
     else {
         heads   = ide->cfg_hpc;
@@ -1133,11 +1626,14 @@ ide_get_last_sector(ide_t *ide)
 static int
 ide_sector_range_invalid(ide_t *ide)
 {
+    if (ide->lba48 && ide->lba48_oor)
+        return 1;
+
     if (ide->cf && !ide->tf->lba &&
         (!ide->tf->sector || (ide->tf->sector > ide->cfg_spt) || (ide->tf->head >= ide->cfg_hpc)))
         return 1;
 
-    if (!ide->tf->lba && (ide->cfg_spt == 0))
+    if (!ide->tf->lba && !ide->lba48 && (ide->cfg_spt == 0))
         return 1;
 
     if (!ide->cf)
@@ -1150,8 +1646,13 @@ ide_sector_range_invalid(ide_t *ide)
 static int
 ide_read_sectors(ide_t *ide, uint32_t sector, uint32_t count, uint8_t *buffer)
 {
-    if (!ide->cf)
-        return hdd_image_read(ide->hdd_num, sector, count, buffer);
+    if (!ide->cf) {
+        const int ret = hdd_image_read(ide->hdd_num, sector, count, buffer);
+
+        if (ret >= 0)
+            ide_smart[ide->channel].sectors_read += count;
+        return ret;
+    }
 
     FILE *image = ide->cf->image;
     return (fseeko64(image, (off64_t) sector * 512, SEEK_SET) == 0 &&
@@ -1161,8 +1662,13 @@ ide_read_sectors(ide_t *ide, uint32_t sector, uint32_t count, uint8_t *buffer)
 static int
 ide_write_sectors(ide_t *ide, uint32_t sector, uint32_t count, uint8_t *buffer)
 {
-    if (!ide->cf)
-        return hdd_image_write(ide->hdd_num, sector, count, buffer);
+    if (!ide->cf) {
+        const int ret = hdd_image_write(ide->hdd_num, sector, count, buffer);
+
+        if (ret >= 0)
+            ide_smart[ide->channel].sectors_written += count;
+        return ret;
+    }
 
     FILE *image = ide->cf->image;
     return (!ide->cf->wp && fseeko64(image, (off64_t) sector * 512, SEEK_SET) == 0 &&
@@ -1187,16 +1693,17 @@ ide_async_read_start_current(ide_t *ide)
     off64_t  sector;
 
     if ((ide == NULL) || ide->cf || (ide->type != IDE_HDD) ||
-        ((!ide->tf->lba) && (ide->cfg_spt == 0)) ||
+        ((!ide->tf->lba) && !ide->lba48 && (ide->cfg_spt == 0)) ||
         ((ide->command == WIN_READ_MULTIPLE) && (ide->blocksize == 0)))
         return;
 
+    /* Only what the command will read: a read started for a command that
+       fails would be taken by the next one. */
     sector = ide_get_sector(ide);
-    if ((sector < 0) || (sector > hdd_image_get_last_sector(ide->hdd_num)) ||
-        (ide_get_last_sector(ide) > hdd_image_get_last_sector(ide->hdd_num)))
+    if ((sector < 0) || ide_sector_range_invalid(ide))
         return;
 
-    count = ide->tf->secount ? ide->tf->secount : 256;
+    count = ide_sector_chunk(ide);
     ide_async_read_start(ide, (uint32_t) sector, count);
 }
 
@@ -1225,7 +1732,7 @@ ide_next_sector(ide_t *ide)
     uint32_t sector = ide->tf->sector;
     uint32_t head   = ide->tf->head;
 
-    if (ide->tf->lba)
+    if (ide->tf->lba || ide->lba48)
         ide->lba_addr++;
     else {
         sector++;
@@ -1258,6 +1765,8 @@ loadhd(ide_t *ide, int d, UNUSED(const char *fn))
     ide->tracks             = hdd[d].tracks;
     ide->type               = IDE_HDD;
     ide->hdd_num            = d;
+
+    ide_smart_reset(ide);
 }
 
 void
@@ -1902,7 +2411,7 @@ ide_write_data_width(ide_t *ide, const uint16_t val, unsigned width)
                     if (hdd[ide->hdd_num].speed_preset == 0) {
                         ide->pending_delay = 0;
                         ide_callback(ide);
-                    } else if ((ide->blockcount + 1) >= ide->blocksize || ide->tf->secount == 1) {
+                    } else if ((ide->blockcount + 1) >= ide->blocksize || ide_sector_count(ide) == 1) {
                         ide_set_callback(ide, seek_time + xfer_time + ide->pending_delay);
                         ide->pending_delay = 0;
                     } else {
@@ -2253,6 +2762,37 @@ ide_ata_removable_command(ide_t *ide, const uint8_t val)
     return 1;
 }
 
+/* Before a write to Features, Sector Count or LBA Low/Mid/High, keep what the
+   register held as its high order byte, for 48-bit commands. */
+static void
+ide_hob_latch(ide_t *ide, const uint16_t reg)
+{
+    ide_tf_t *tf = ide->tf;
+
+    if (tf->atastat & (BSY_STAT | DRQ_STAT))
+        return;
+
+    switch (reg) {
+        case 0x1:
+            tf->hob_features = tf->features;
+            break;
+        case 0x2:
+            tf->hob_secount = tf->secount;
+            break;
+        case 0x3:
+            tf->hob_sector = tf->sector;
+            break;
+        case 0x4:
+            tf->hob_lcyl = tf->cylinder & 0xff;
+            break;
+        case 0x5:
+            tf->hob_hcyl = tf->cylinder >> 8;
+            break;
+        default:
+            break;
+    }
+}
+
 void
 ide_writeb(uint16_t addr, uint8_t val, void *priv)
 {
@@ -2272,6 +2812,18 @@ ide_writeb(uint16_t addr, uint8_t val, void *priv)
     ide_log("[%04X:%08X] ide_writeb(%04X, %02X, %08X)\n", CS, cpu_state.pc, addr, val, priv);
 
     addr &= 0x7;
+
+    if (addr != 0x0) {
+        /* A write to any Command Block register clears HOB in Device Control. */
+        dev->devctl &= ~0x80;
+
+        if (addr <= 0x5) {
+            ide_hob_latch(ide, addr);
+            /* A shadow drive shares the task file of the present one. */
+            if (ide_other->tf != ide->tf)
+                ide_hob_latch(ide_other, addr);
+        }
+    }
 
     if ((ide->type != IDE_NONE) || ((addr != 0x0) && (addr != 0x7)))  switch (addr) {
         case 0x0: /* Data */
@@ -2403,6 +2955,19 @@ ide_writeb(uint16_t addr, uint8_t val, void *priv)
             if (ide->removable && ide_ata_removable_command(ide, val))
                 break;
 
+            ide->lba48     = 0;
+            ide->lba48_oor = 0;
+            if (ide_lba48_base_command(val) != -1) {
+                if (ide_lba48_supported(ide)) {
+                    /* Run a 48-bit command as its 28-bit counterpart, with
+                       the 48-bit address and count. */
+                    ide_lba48_setup(ide);
+                    val          = ide_lba48_base_command(val);
+                    ide->command = val;
+                } else
+                    val = WIN_INVALID;
+            }
+
             switch (val) {
                 case WIN_RECAL ... 0x1f:
                 case WIN_SEEK ... 0x7f:
@@ -2468,7 +3033,7 @@ ide_writeb(uint16_t addr, uint8_t val, void *priv)
                         ide_disk_activity(ide, 0, 1);
                         uint32_t sec_count;
                         double   wait_time;
-                        if ((val == WIN_READ) && (prev == WIN_SETIDLE1)) {
+                        if ((val == WIN_READ) && (prev == WIN_SETIDLE1) && !ide->lba48) {
                             /* Do the callback instantly - this happens on the Intel Monsoon. */
                             (void) ide_timing_read(&hdd[ide->hdd_num], ide_get_sector(ide), 1);
                             ide->do_initial_read = 1;
@@ -2476,7 +3041,7 @@ ide_writeb(uint16_t addr, uint8_t val, void *priv)
                             break;
                         } else if ((val == WIN_READ_DMA) || (val == WIN_READ_DMA_ALT)) {
                             /* TODO: Make DMA timing more accurate. */
-                            sec_count        = ide->tf->secount ? ide->tf->secount : 256;
+                            sec_count        = ide_sector_count(ide);
                             double seek_time = ide_timing_read(&hdd[ide->hdd_num],
                                                                ide_get_sector(ide), sec_count);
                             double xfer_time = ide_get_xfer_time(ide, 512 * sec_count);
@@ -2487,7 +3052,7 @@ ide_writeb(uint16_t addr, uint8_t val, void *priv)
                             ide_async_read_start_current(ide);
                             break;
                         } else if ((val == WIN_READ_MULTIPLE) && (ide->blocksize > 0)) {
-                            sec_count = ide->tf->secount ? ide->tf->secount : 256;
+                            sec_count = ide_sector_count(ide);
                             if (sec_count > ide->blocksize)
                                 sec_count = ide->blocksize;
                             double seek_time = ide_timing_read(&hdd[ide->hdd_num],
@@ -2536,6 +3101,15 @@ ide_writeb(uint16_t addr, uint8_t val, void *priv)
                     ide->tf->pos    = 0;
                     break;
 
+                case WIN_SMART:
+                    if (!ide_is_fixed_hdd(ide)) {
+                        bad = 1;
+                        break;
+                    }
+                    ide->tf->atastat = BSY_STAT;
+                    ide_callback(ide);
+                    break;
+
                 case WIN_WRITE_DMA:
                 case WIN_WRITE_DMA_ALT:
                 case WIN_VERIFY:
@@ -2551,14 +3125,14 @@ ide_writeb(uint16_t addr, uint8_t val, void *priv)
                     if (ide->cf)
                         ide_callback(ide);
                     else if ((ide->type == IDE_HDD) && ((val == WIN_WRITE_DMA) || (val == WIN_WRITE_DMA_ALT))) {
-                        uint32_t sec_count = ide->tf->secount ? ide->tf->secount : 256;
+                        uint32_t sec_count = ide_sector_count(ide);
                         double   seek_time = ide_timing_read(&hdd[ide->hdd_num],
                                                              ide_get_sector(ide), sec_count);
                         double   xfer_time = ide_get_xfer_time(ide, 512 * sec_count);
                         ide_set_callback(ide, ide_dma_wait_time(seek_time, xfer_time));
                     } else if ((ide->type == IDE_HDD) && ((val == WIN_VERIFY) ||
                                (val == WIN_VERIFY_ONCE))) {
-                        uint32_t sec_count = ide->tf->secount ? ide->tf->secount : 256;
+                        uint32_t sec_count = ide_sector_count(ide);
                         double   seek_time = ide_timing_read(&hdd[ide->hdd_num],
                                                              ide_get_sector(ide), sec_count);
                         ide_set_callback(ide, seek_time + ide_get_xfer_time(ide, 2));
@@ -2722,9 +3296,7 @@ ide_read_data_width(ide_t *ide, unsigned width)
                 (ide->command == WIN_READ_NORETRY) ||
                 (ide->command == WIN_READ_MULTIPLE)) {
 
-                ide->tf->secount--;
-
-                if (ide->tf->secount) {
+                if (ide_sector_count_dec(ide)) {
                     ide_next_sector(ide);
                     ide->tf->atastat = BSY_STAT | READY_STAT | DSC_STAT;
                     if (ide->cf)
@@ -2733,8 +3305,7 @@ ide_read_data_width(ide_t *ide, unsigned width)
                         if (hdd[ide->hdd_num].speed_preset == 0)
                             ide_callback(ide);
                         else if (!ide->blockcount) {
-                            uint32_t cnt = ide->tf->secount ?
-                                           ide->tf->secount : 256;
+                            uint32_t cnt = ide_sector_count(ide);
                             if (cnt > ide->blocksize)
                                 cnt = ide->blocksize;
                             const double seek_us = ide_timing_read(&hdd[ide->hdd_num],
@@ -2818,6 +3389,9 @@ ide_readb(uint16_t addr, void *priv)
     ch  = dev->cur_dev;
     ide = dev->ide[ch & 1];
 
+    /* Device Control HOB: read back the high order bytes of a 48-bit drive. */
+    const int hob = (dev->devctl & 0x80) && ide_lba48_supported(ide);
+
     switch (addr & 0x7) {
         case 0x0: /* Data */
             ret = ide_read_data_width(ide, ide->cf ? 1 : 2) & 0xff;
@@ -2849,6 +3423,8 @@ ide_readb(uint16_t addr, void *priv)
         case 0x2: /* Sector count */
             if (ide->type == IDE_NONE)
                 ret = 0x7f;
+            else if (hob)
+                ret = ide->tf->hob_secount;
             else
                 ret = ide->tf->secount;
             break;
@@ -2856,6 +3432,8 @@ ide_readb(uint16_t addr, void *priv)
         case 0x3: /* Sector */
             if (ide->type == IDE_NONE)
                 ret = 0x7f;
+            else if (hob)
+                ret = ide->tf->hob_sector;
             else
                 ret = (uint8_t) ide->tf->sector;
             break;
@@ -2865,6 +3443,8 @@ ide_readb(uint16_t addr, void *priv)
                 ret = 0x7f;
             else if (ide->type == IDE_ATAPI_SHADOW)
                 ret = 0x00;
+            else if (hob)
+                ret = ide->tf->hob_lcyl;
             else
                 ret = ide->tf->cylinder & 0xff;
 #if defined(ENABLE_IDE_LOG) && (ENABLE_IDE_LOG == 2)
@@ -2878,6 +3458,8 @@ ide_readb(uint16_t addr, void *priv)
                 ret = 0x7f;
             else if (ide->type == IDE_ATAPI_SHADOW)
                 ret = 0x00;
+            else if (hob)
+                ret = ide->tf->hob_hcyl;
             else
                 ret = ide->tf->cylinder >> 8;
 #if defined(ENABLE_IDE_LOG) && (ENABLE_IDE_LOG == 2)
@@ -3137,7 +3719,12 @@ ide_callback(void *priv)
                     ide->sector_pos      = 0;
                     if (!ide_async_read_finish(ide, &ret))
                         ret = ide_read_sectors(ide, ide_get_sector(ide),
-                                             ide->tf->secount ? ide->tf->secount : 256, ide->sector_buffer);
+                                             ide_sector_chunk(ide), ide->sector_buffer);
+                } else if (ide->sector_pos >= 256) {
+                    /* A 48-bit command past the 256 sectors the buffer holds. */
+                    ide->sector_pos = 0;
+                    ret = ide_read_sectors(ide, ide_get_sector(ide),
+                                           ide_sector_chunk(ide), ide->sector_buffer);
                 } else
                     ret = 0;
 
@@ -3166,49 +3753,64 @@ ide_callback(void *priv)
             } else if (ide_sector_range_invalid(ide)) {
                 ide_log("IDE %i: DMA read aborted (SPECIFY failed)\n", ide->channel);
                 err = IDNF_ERR;
+            } else if (!bm->dma) {
+                ide_log("IDE %i: DMA read aborted (no bus master)\n", ide->channel);
+                err = ABRT_ERR;
             } else {
-                ide->sector_pos = 0;
-                if (ide->tf->secount)
-                    ide->sector_pos = ide->tf->secount;
-                else
-                    ide->sector_pos = 256;
+                /* Up to 256 sectors at a time through the buffer: a 48-bit
+                   command can ask for 65536. */
+                uint32_t remaining = ide_sector_count(ide);
+                uint32_t sector    = (uint32_t) ide_get_sector(ide);
+                int      first     = 1;
 
                 ide->tf->pos = 0;
 
-                if (ide->do_initial_read) {
-                    ide->do_initial_read = 0;
-                    if (!ide_async_read_finish(ide, &ret))
-                        ret = ide_read_sectors(ide, ide_get_sector(ide), ide->sector_pos, ide->sector_buffer);
-                } else
-                    ret = 0;
+                while (remaining) {
+                    const uint32_t n = (remaining > 256) ? 256 : remaining;
 
-                if (ret < 0) {
-                    ide_log("IDE %i: DMA read aborted (image read error)\n", ide->channel);
-                    err = UNC_ERR;
-                } else if (!ide_drive_board(ide)->force_ata3 && bm->dma) {
-                    /* We should not abort - we should simply wait for the host to start DMA. */
-                    ret = bm->dma(ide->sector_buffer, ide->sector_pos * 512, 0, 0, bm->priv);
-                    if (ret == 2) {
+                    ide->sector_pos = n;
+
+                    if (!first)
+                        ret = ide_read_sectors(ide, sector, n, ide->sector_buffer);
+                    else if (ide->do_initial_read) {
+                        ide->do_initial_read = 0;
+                        if (!ide_async_read_finish(ide, &ret))
+                            ret = ide_read_sectors(ide, sector, n, ide->sector_buffer);
+                    } else
+                        ret = 0; /* Read before the host started the bus master. */
+
+                    if (ret < 0) {
+                        ide_log("IDE %i: DMA read aborted (image read error)\n", ide->channel);
+                        err = UNC_ERR;
+                        break;
+                    }
+
+                    ret = bm->dma(ide->sector_buffer, n * 512, (remaining - n) * 512, 0, bm->priv);
+                    if ((ret == 2) && first) {
                         /* Bus master DMA disabled, simply wait for the host to enable DMA. */
                         ide->tf->atastat = DRQ_STAT | DRDY_STAT | DSC_STAT;
                         ide_set_callback(ide, 6.0 * IDE_TIME);
                         return;
-                    } else if (ret & 1) {
-                        /* DMA successful */
-                        ide_log("IDE %i: DMA read successful\n", ide->channel);
-
-                        ide->tf->atastat = DRDY_STAT | DSC_STAT;
-
-                        ide_irq_raise(ide);
-                        ide_disk_activity(ide, 0, 0);
-                    } else {
-                        /* Bus master DMAS error, abort the command. */
+                    } else if (!(ret & 1) || ((ret == 3) && (remaining > n))) {
+                        /* Bus master DMA error, or the PRD table ended early: abort the command. */
                         ide_log("IDE %i: DMA read aborted (failed)\n", ide->channel);
                         err = ABRT_ERR;
+                        break;
                     }
-                } else {
-                    ide_log("IDE %i: DMA read aborted (no bus master)\n", ide->channel);
-                    err = ABRT_ERR;
+
+                    sector    += n;
+                    remaining -= n;
+                    first      = 0;
+                }
+
+                if (!err) {
+                    /* DMA successful */
+                    ide_log("IDE %i: DMA read successful\n", ide->channel);
+
+                    ide->tf->atastat = DRDY_STAT | DSC_STAT;
+
+                    ide_irq_raise(ide);
+                    ide_disk_activity(ide, 0, 0);
                 }
             }
             break;
@@ -3230,7 +3832,12 @@ ide_callback(void *priv)
                     ide->sector_pos      = 0;
                     if (!ide_async_read_finish(ide, &ret))
                         ret = ide_read_sectors(ide, ide_get_sector(ide),
-                                             ide->tf->secount ? ide->tf->secount : 256, ide->sector_buffer);
+                                             ide_sector_chunk(ide), ide->sector_buffer);
+                } else if (ide->sector_pos >= 256) {
+                    /* A 48-bit command past the 256 sectors the buffer holds. */
+                    ide->sector_pos = 0;
+                    ret = ide_read_sectors(ide, ide_get_sector(ide),
+                                           ide_sector_chunk(ide), ide->sector_buffer);
                 } else {
                     ret = 0;
                 }
@@ -3266,8 +3873,7 @@ ide_callback(void *priv)
                 ide_disk_activity(ide, 1, 1);
                 ret = ide_write_sectors(ide, ide_get_sector(ide), 1, (uint8_t *) ide->buffer);
                 ide_irq_raise(ide);
-                ide->tf->secount--;
-                if (ide->tf->secount) {
+                if (ide_sector_count_dec(ide)) {
                     ide->tf->atastat = DRQ_STAT | DRDY_STAT | DSC_STAT;
                     ide->tf->pos     = 0;
                     ide_next_sector(ide);
@@ -3290,41 +3896,53 @@ ide_callback(void *priv)
             } else if (ide_sector_range_invalid(ide)) {
                 ide_log("IDE %i: DMA write aborted (SPECIFY failed)\n", ide->channel);
                 err = IDNF_ERR;
+            } else if (!bm->dma) {
+                ide_log("IDE %i: DMA write aborted (no bus master)\n", ide->channel);
+                err = ABRT_ERR;
             } else {
-                if (!ide_drive_board(ide)->force_ata3 && bm->dma) {
-                    if (ide->tf->secount)
-                        ide->sector_pos = ide->tf->secount;
-                    else
-                        ide->sector_pos = 256;
+                /* Up to 256 sectors at a time through the buffer: a 48-bit
+                   command can ask for 65536. */
+                uint32_t remaining = ide_sector_count(ide);
+                uint32_t sector    = (uint32_t) ide_get_sector(ide);
+                int      first     = 1;
 
-                    ret = bm->dma(ide->sector_buffer, ide->sector_pos * 512, 0, 1, bm->priv);
+                while (remaining) {
+                    const uint32_t n = (remaining > 256) ? 256 : remaining;
 
-                    if (ret == 2) {
+                    ide->sector_pos = n;
+
+                    ret = bm->dma(ide->sector_buffer, n * 512, (remaining - n) * 512, 1, bm->priv);
+                    if ((ret == 2) && first) {
                         /* Bus master DMA disabled, simply wait for the host to enable DMA. */
                         ide->tf->atastat = DRQ_STAT | DRDY_STAT | DSC_STAT;
                         ide_set_callback(ide, 6.0 * IDE_TIME);
                         return;
-                    } else if (ret & 1) {
-                        /* DMA successful */
-                        ide_disk_activity(ide, 1, 1);
-                        ret = ide_write_sectors(ide, ide_get_sector(ide),
-                                              ide->sector_pos, ide->sector_buffer);
-
-                        ide_log("IDE %i: DMA write %ssuccessful\n", ide->channel, (ret < 0) ? "un" : "");
-
-                        ide->tf->atastat = DRDY_STAT | DSC_STAT;
-                        if (ret < 0)
-                            err = UNC_ERR;
-
-                        ide_irq_raise(ide);
-                    } else {
-                        /* Bus master DMA error, abort the command. */
-                        ide_log("IDE %i: DMA read aborted (failed)\n", ide->channel);
+                    } else if (!(ret & 1) || ((ret == 3) && (remaining > n))) {
+                        /* Bus master DMA error, or the PRD table ended early: abort the command. */
+                        ide_log("IDE %i: DMA write aborted (failed)\n", ide->channel);
                         err = ABRT_ERR;
+                        break;
                     }
-                } else {
-                    ide_log("IDE %i: DMA write aborted (no bus master)\n", ide->channel);
-                    err = ABRT_ERR;
+
+                    ide_disk_activity(ide, 1, 1);
+                    ret = ide_write_sectors(ide, sector, n, ide->sector_buffer);
+                    if (ret < 0) {
+                        ide_log("IDE %i: DMA write unsuccessful\n", ide->channel);
+                        err = UNC_ERR;
+                        break;
+                    }
+
+                    sector    += n;
+                    remaining -= n;
+                    first      = 0;
+                }
+
+                if (!err) {
+                    ide_log("IDE %i: DMA write successful\n", ide->channel);
+
+                    ide->tf->atastat = DRDY_STAT | DSC_STAT;
+
+                    ide_irq_raise(ide);
                 }
             }
             break;
@@ -3343,12 +3961,11 @@ ide_callback(void *priv)
             else {
                 ret = ide_write_sectors(ide, ide_get_sector(ide), 1, (uint8_t *) ide->buffer);
                 ide->blockcount++;
-                if (ide->blockcount >= ide->blocksize || ide->tf->secount == 1) {
+                if (ide->blockcount >= ide->blocksize || ide_sector_count(ide) == 1) {
                     ide->blockcount = 0;
                     ide_irq_raise(ide);
                 }
-                ide->tf->secount--;
-                if (ide->tf->secount) {
+                if (ide_sector_count_dec(ide)) {
                     ide->tf->atastat = DRQ_STAT | DRDY_STAT | DSC_STAT;
                     ide->tf->pos     = 0;
                     ide_next_sector(ide);
@@ -3366,7 +3983,8 @@ ide_callback(void *priv)
         case WIN_VERIFY_ONCE:
             if (ide->type == IDE_ATAPI)
                 err = ABRT_ERR;
-            else if (ide->cf ? ide_sector_range_invalid(ide) : (!ide->tf->lba && (ide->cfg_spt == 0)))
+            else if ((ide->cf || ide->lba48) ? ide_sector_range_invalid(ide) :
+                     (!ide->tf->lba && (ide->cfg_spt == 0)))
                 err = IDNF_ERR;
             else if (ide->cf && (ide_read_sectors(ide, ide_get_sector(ide),
                       ide->tf->secount ? ide->tf->secount : 256, ide->sector_buffer) < 0))
@@ -3458,11 +4076,24 @@ ide_callback(void *priv)
                 ide_set_sector(ide, ide->cf->sectors - 1);
                 ide->tf->atastat = DRDY_STAT | DSC_STAT;
                 ide_irq_raise(ide);
+            } else if ((ide->type == IDE_HDD) && ide->lba48) {
+                /* READ NATIVE MAX ADDRESS EXT: the address in the current
+                   and the HOB registers. */
+                const uint64_t max = ide_hdd_sectors(ide) - 1;
+
+                ide->tf->sector     = max & 0xff;
+                ide->tf->cylinder   = (max >> 8) & 0xffff;
+                ide->tf->hob_sector = (max >> 24) & 0xff;
+                ide->tf->hob_lcyl   = (max >> 32) & 0xff;
+                ide->tf->hob_hcyl   = (max >> 40) & 0xff;
+                ide->tf->atastat    = DRDY_STAT | DSC_STAT;
+                ide_irq_raise(ide);
             } else if (ide->type == IDE_HDD) {
-                int snum = hdd[ide->hdd_num].spt;
-                snum *= hdd[ide->hdd_num].hpc;
-                snum *= hdd[ide->hdd_num].tracks;
-                ide_set_sector(ide, snum - 1);
+                uint64_t snum = ide_hdd_sectors(ide);
+                /* 28 bits reach no further, however big the drive. */
+                if (ide->tf->lba && (snum > 0x10000000ULL))
+                    snum = 0x10000000ULL;
+                ide_set_sector(ide, (int64_t) snum - 1);
                 ide->tf->atastat = DRDY_STAT | DSC_STAT;
                 ide_irq_raise(ide);
             } else
@@ -3486,6 +4117,10 @@ ide_callback(void *priv)
                 ide_atapi_callback(ide);
             else
                 err = ABRT_ERR;
+            break;
+
+        case WIN_SMART:
+            err = ide_smart_command(ide);
             break;
 
         default:
@@ -4431,6 +5066,8 @@ ide_drive_reset(int d)
 
     ide_drives[d]->channel      = d;
     ide_drives[d]->service      = 0;
+    ide_drives[d]->lba48        = 0;
+    ide_drives[d]->lba48_oor    = 0;
     ide_drives[d]->board        = d >> 1;
     ide_drives[d]->selected     = !(d & 1);
     timer_stop(&ide_drives[d]->timer);

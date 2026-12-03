@@ -60,6 +60,8 @@ typedef struct sb_dsp_t {
     int sb_16_dma_supported;
     int sb_16_dma_translate;
     int jazz16_16bit;
+    uint8_t jazz16_dma_cfg;
+    uint8_t jazz16_irq_cfg;
     int sb_pausetime;
     int (*dma_readb)(void *priv);
     int (*dma_readw)(void *priv);
@@ -185,6 +187,9 @@ typedef struct sb_dsp_t {
     int16_t record_buffer[0x10000];
     int16_t buffer[SOUNDBUFLEN * 2];
     int     pos;
+
+    const int *clock; /* NULL: the shared stream clock */
+    double     rate_latch; /* Output period last passed on to the host source */
 
     uint8_t azt_eeprom[AZTECH_EEPROM_SIZE]; /* the eeprom in the Aztech cards is attached to the DSP */
 

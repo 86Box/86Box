@@ -205,6 +205,9 @@ msgstr "Overscan"
 msgid "Change contrast for monochrome display"
 msgstr "Alterar contraste para exibição monocromática"
 
+msgid "Disable pixel and line doubling"
+msgstr ""
+
 msgid "&Media"
 msgstr "&Mídia"
 
@@ -454,17 +457,11 @@ msgstr "%1 MHz"
 msgid "FPU:"
 msgstr "FPU:"
 
-msgid "Memory-mapped floating-point coprocessor at C0000000h. Compatible programs can use it alongside or in place of a 387."
-msgstr "Co-processador de ponto flutuante mapeado na memória em C0000000h. Programas compatíveis podem usá-lo em conjunto ou no lugar de um 387."
+msgid "Weitek WTL 3167/4167 coprocessor"
+msgstr "Co-processador Weitek WTL 3167/4167"
 
-msgid "Weitek WTL 3167 coprocessor"
-msgstr "Co-processador Weitek WTL 3167"
-
-msgid "Memory-mapped floating-point coprocessor at C0000000h for compatible 486 software."
-msgstr "Co-processador de ponto flutuante mapeado na memória em C0000000h para software compatível com 486."
-
-msgid "Weitek WTL 4167 coprocessor"
-msgstr "Co-processador Weitek WTL 4167"
+msgid "Memory-mapped floating-point coprocessor at C0000000h for compatible 386/486 software."
+msgstr "Co-processador de ponto flutuante mapeado na memória em C0000000h para software compatível com 386/486."
 
 msgid "Internal"
 msgstr "Interno"
@@ -1095,9 +1092,6 @@ msgstr "Outros dispositivos removíveis"
 msgid "Other peripherals"
 msgstr "Outros periféricos"
 
-msgid "empty"
-msgstr "vazio"
-
 msgid "CompactFlash: %1 (write-protected)"
 msgstr "CompactFlash: %1 (protegida contra gravação)"
 
@@ -1483,6 +1477,51 @@ msgstr "Não foi possível criar a imagem"
 
 msgid "%1 Device Configuration"
 msgstr "Configuração do dispositivo %1"
+
+msgid "Advanced"
+msgstr ""
+
+msgid "Compatibility"
+msgstr ""
+
+msgid "Floppy port switching (SW3-1)"
+msgstr ""
+
+msgid "Automatic port exchange"
+msgstr ""
+
+msgid "Fixed port range"
+msgstr ""
+
+msgid "Floppy density preference (SW3-2)"
+msgstr ""
+
+msgid "From configured drives"
+msgstr ""
+
+msgid "1 MB (2HD)"
+msgstr ""
+
+msgid "640 KB (2DD)"
+msgstr ""
+
+msgid "Raise IRQ 2 on every vertical retrace"
+msgstr ""
+
+msgid "Skip BIOS timer checks (CPU upgrades)"
+msgstr ""
+
+msgid "Override CPU type in BDA (0480h)"
+msgstr ""
+
+msgid "Graphics GDC clock (SW2-8)"
+msgstr ""
+
+msgid "2.5 MHz"
+msgstr ""
+
+msgid "5 MHz"
+msgstr ""
 
 msgid "Monitor in sleep mode"
 msgstr "Monitor em modo de suspensão"
@@ -3700,9 +3739,6 @@ msgstr "Escuro"
 
 msgid "Style:"
 msgstr "Estilo:"
-
-msgid "Windows 11"
-msgstr "Windows 11"
 
 msgid "Windows Native"
 msgstr "Windows Nativo"

@@ -318,7 +318,9 @@ opFSTOR_a16(UNUSED(uint32_t fetchdat))
     SEG_CHECK_READ(cpu_state.ea_seg);
     CHECK_READ_EA((cpu_state.op32 & 0x100) ? 108 : 94);
     PROBE_READ_EA((cpu_state.op32 & 0x100) ? 108 : 94);
+    const int misaligned = x87_state_xfer_begin();
     FSTOR();
+    x87_state_xfer_end(misaligned);
     return cpu_state.abrt;
 }
 #ifndef FPU_8087
@@ -330,7 +332,9 @@ opFSTOR_a32(uint32_t fetchdat)
     SEG_CHECK_READ(cpu_state.ea_seg);
     CHECK_READ_EA((cpu_state.op32 & 0x100) ? 108 : 94);
     PROBE_READ_EA((cpu_state.op32 & 0x100) ? 108 : 94);
+    const int misaligned = x87_state_xfer_begin();
     FSTOR();
+    x87_state_xfer_end(misaligned);
     return cpu_state.abrt;
 }
 #endif
@@ -554,7 +558,9 @@ opFSAVE_a16(UNUSED(uint32_t fetchdat))
     fetch_ea_16(fetchdat);
     SEG_CHECK_WRITE(cpu_state.ea_seg);
     CHECK_WRITE_EA((cpu_state.op32 & 0x100) ? 108 : 94);
+    const int misaligned = x87_state_xfer_begin();
     FSAVE();
+    x87_state_xfer_end(misaligned);
     return cpu_state.abrt;
 }
 #ifndef FPU_8087
@@ -565,7 +571,9 @@ opFSAVE_a32(uint32_t fetchdat)
     fetch_ea_32(fetchdat);
     SEG_CHECK_WRITE(cpu_state.ea_seg);
     CHECK_WRITE_EA((cpu_state.op32 & 0x100) ? 108 : 94);
+    const int misaligned = x87_state_xfer_begin();
     FSAVE();
+    x87_state_xfer_end(misaligned);
     return cpu_state.abrt;
 }
 #endif
@@ -1268,7 +1276,9 @@ opFLDENV_a16(UNUSED(uint32_t fetchdat))
     SEG_CHECK_READ(cpu_state.ea_seg);
     CHECK_READ_EA((cpu_state.op32 & 0x100) ? 28 : 14);
     PROBE_READ_EA((cpu_state.op32 & 0x100) ? 28 : 14);
+    const int misaligned = x87_state_xfer_begin();
     FLDENV();
+    x87_state_xfer_end(misaligned);
     return cpu_state.abrt;
 }
 #ifndef FPU_8087
@@ -1280,7 +1290,9 @@ opFLDENV_a32(uint32_t fetchdat)
     SEG_CHECK_READ(cpu_state.ea_seg);
     CHECK_READ_EA((cpu_state.op32 & 0x100) ? 28 : 14);
     PROBE_READ_EA((cpu_state.op32 & 0x100) ? 28 : 14);
+    const int misaligned = x87_state_xfer_begin();
     FLDENV();
+    x87_state_xfer_end(misaligned);
     return cpu_state.abrt;
 }
 #endif
@@ -1399,7 +1411,9 @@ opFSTENV_a16(UNUSED(uint32_t fetchdat))
     fetch_ea_16(fetchdat);
     SEG_CHECK_WRITE(cpu_state.ea_seg);
     CHECK_WRITE_EA((cpu_state.op32 & 0x100) ? 28 : 14);
+    const int misaligned = x87_state_xfer_begin();
     FSTENV();
+    x87_state_xfer_end(misaligned);
     /* After the save, every exception is masked */
     if (!cpu_state.abrt)
         cpu_state.npxc |= 0x3f;
@@ -1413,7 +1427,9 @@ opFSTENV_a32(uint32_t fetchdat)
     fetch_ea_32(fetchdat);
     SEG_CHECK_WRITE(cpu_state.ea_seg);
     CHECK_WRITE_EA((cpu_state.op32 & 0x100) ? 28 : 14);
+    const int misaligned = x87_state_xfer_begin();
     FSTENV();
+    x87_state_xfer_end(misaligned);
     /* After the save, every exception is masked */
     if (!cpu_state.abrt)
         cpu_state.npxc |= 0x3f;

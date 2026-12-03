@@ -1,0 +1,286 @@
+{
+  "schema_version": "1.0",
+  "document": "Rendition Verite V2200 Missing Implementations & Specification Conformance Audit",
+  "spec_source": {
+    "title": "V2200 3D/2D Graphics and Video Processor - Technical Specifications",
+    "document_id": "1159-001; ECN# 0058; Rev B 1/98",
+    "pages": 69
+  },
+  "target_tree": "src/video/rendition/v2x00",
+  "screenshot_symptom_map": [
+    {
+      "screenshot": "media_1795199397098_ff9cc2be.png",
+      "application": "Windows 95 Mystify Your Mind (ssmyst.scr)",
+      "symptom": "Only single isolated vertex dots render for each polygon corner; zero sloped polygon edges appear.",
+      "root_cause_ids": [
+        "SEED-001",
+        "TRI-001"
+      ],
+      "status": "fixed"
+    },
+    {
+      "screenshot": "media_1795199411734_5ba80a61.png",
+      "application": "Windows 95 Beziers (ssbezier.scr)",
+      "symptom": "Curved polyline segments render only as single vertex dots except strictly horizontal segments (dy == 0), which render as solid horizontal bars.",
+      "root_cause_ids": [
+        "SEED-001",
+        "TRI-001"
+      ],
+      "status": "fixed"
+    },
+    {
+      "screenshot": "media_1795199425451_a4ea46fd.png",
+      "application": "Windows 95 Verite 16x16 taskbar icon (MonoSourceBlt)",
+      "symptom": "Every odd scanline (rows 1, 3, 5, 7, 9, 11, 13) shows solid black horizontal stripes across the transparent icon background.",
+      "root_cause_ids": [
+        "PIPE-001"
+      ],
+      "status": "fixed"
+    }
+  ],
+  "items": [
+    {
+      "id": "PIPE-001",
+      "category": "RISC / Pixel Engine Synchronization",
+      "severity": "critical",
+      "status": "implemented",
+      "title": "spr/spri/sprii races against in-flight Triangle/Draw engine and clobbers PatOffset (causes striped 16x16 icons)",
+      "spec_ref": "V2200 Rev B §2.10 p19 ('The current triangle must finish before the Pixel Engine state can be modified by the RISC'); §4 p28 (in-order pipelined spr); §4.7 p33 (PatOffset)",
+      "files": [
+        "src/video/rendition/v2x00/src/risc/memory_ops.c",
+        "src/video/rendition/v2x00/src/graphics/software_pixel.c"
+      ],
+      "details": "rdv_memory_instruction() previously executed pixel_register_write immediately while r->graphics_tri or r->graphics_draw was still running asynchronously, allowing row 0's remaining TRI pixels to overwrite pixel_state->words[13] (PatOffset) to 16 after row 1's spr Pattern reset it to 0.",
+      "resolution": "Added rdv_graphics_poll() drains for both r->graphics_tri and r->graphics_draw before executing op 0x4e/0x4f/0x5f (sprii/spri/spr) in rdv_memory_instruction()."
+    },
+    {
+      "id": "SEED-001",
+      "category": "RISC Special ALU / Reciprocal Seed ROM",
+      "severity": "critical",
+      "status": "implemented",
+      "title": "Reciprocal seed table used 2^63 instead of 2^62, making every seed entry negative (bit 31 = 1) and 2x too large (broke PolylineSolid sloped lines in Mystify/Beziers)",
+      "spec_ref": "V2200 Rev B §2.3 Table 2.3a fn * p8 (all multiply instructions are signed 32x32->64); §2.3 Table 2.3b p8 (seedsr); §3.5 p26 (Seed/Scale registers)",
+      "files": [
+        "src/video/rendition/v2x00/src/risc/seed_rom.c",
+        "src/video/rendition/v2x00/src/graphics/software_perspective.c",
+        "scripts/rendition/generate_seed_rom.py",
+        "scripts/rendition/test_generate_seed_rom.py"
+      ],
+      "details": "seed_rom.c previously computed (1ULL << 63) / highest_input, producing negative 32-bit values [0x80000000, 0xFFFE0000] (2x too large) so PolylineSolid's signed mulsr* slope calculation produced garbage off-screen slopes on every non-horizontal segment.",
+      "resolution": "Changed numerator to (1ULL << 62) producing positive signed Q31 reciprocals in [0x40000000, 0x7FFFFFFF] with 15 significant mantissa bits below the sign bit, and updated RDV_SEED_Q31_SCALE_OFFSET from 7 to 6 in software_perspective.c."
+    },
+    {
+      "id": "SEED-002",
+      "category": "Board / Perspective Texturing",
+      "severity": "high",
+      "status": "implemented",
+      "title": "V2200 86Box bridge bound RDV_SEED_PATENT_CANDIDATE while leaving perspective_profile at RDV_PERSPECTIVE_SEED_ROM",
+      "spec_ref": "V2200 Rev B §2.10 p20 (Triangle Engine perspective correction)",
+      "files": [
+        "src/video/rendition/v2x00/src/board/86box_bridge.c"
+      ],
+      "details": "86box_bridge.c bound RDV_SEED_PATENT_CANDIDATE to RISC but left software_graphics.perspective_profile at RDV_PERSPECTIVE_SEED_ROM, which software_perspective.c rejected.",
+      "resolution": "Configured software_graphics.perspective_profile to RDV_PERSPECTIVE_PATENT_CANDIDATE by default on V2200 (or RDV_PERSPECTIVE_MATH_REFERENCE when experimental_math_perspective is set)."
+    },
+    {
+      "id": "TRI-001",
+      "category": "Triangle Engine",
+      "severity": "high",
+      "status": "implemented",
+      "title": "Decreasing edge walk (dX[0] == 1), zero-height primitives, and span/dot/line/aaedge parameter usage diverged from Tables 2.10e-f",
+      "spec_ref": "V2200 Rev B §2.10 Tables 2.10e-f pp18-19",
+      "files": [
+        "src/video/rendition/v2x00/src/graphics/software_draw.c",
+        "src/video/rendition/v2x00/src/graphics/software_triangle.c"
+      ],
+      "details": "Decreasing edge walks with YTop > YBot faulted; empty intervals faulted instead of drawing 0 pixels; span/dot checked unused YBot; span lacked X subpixel correction; line/aaedge erroneously applied span gradients and X subpixel correction.",
+      "resolution": "Implemented downward floor(YTop)->floor(YBot) decreasing edge walks, 0-pixel completion for empty intervals, skipped YBot checks for span/dot, added X subpixel correction to span_tick, and gated edge/span gradients strictly per Table 2.10f."
+    },
+    {
+      "id": "TRI-002",
+      "category": "Triangle Engine",
+      "severity": "high",
+      "status": "implemented",
+      "title": "DrawCtl iterate enable bits (Z, Q, U, V, S, F) were ignored and DrawCtl U/V bits (0xC0) were missing from the validation mask (0x5f3bu vs 0x5ffbu)",
+      "spec_ref": "V2200 Rev B §2.10 Tables 2.10b-c p17 & p19",
+      "files": [
+        "src/video/rendition/v2x00/src/graphics/software_triangle.c",
+        "src/video/rendition/v2x00/src/graphics/software_draw.c"
+      ],
+      "details": "software_triangle.c unconditionally accumulated gradients for Z, Q, U, V, F, Rs, Gs, Bs regardless of DrawCtl enable bits, and software_draw.c rejected DrawCtl bits 6 (U) and 7 (V) with mask ~0x5f3bu.",
+      "resolution": "Gated Z/Q/U/V/D/A/S/F gradient accumulation on DrawCtl bits 4..11, preserved constant start/shadow values when disabled, and fixed the TRI DrawCtl mask to 0x5ffbu."
+    },
+    {
+      "id": "TRI-003",
+      "category": "Triangle Engine / Texture",
+      "severity": "high",
+      "status": "implemented",
+      "title": "Textured V2000 triangles and SwapUV textures always faulted in validate_pixel/capture_uv_mask",
+      "spec_ref": "V2200 Rev B §2.10 pp17-19, §4.1-4.2 pp30-31",
+      "files": [
+        "src/video/rendition/v2x00/src/graphics/software_draw.c"
+      ],
+      "details": "capture_uv_mask() was never called for RDV_IC_TRIANGLE and cleared uv_mask_valid whenever SwapUV (bit 10) was set.",
+      "resolution": "Allowed SwapUV=1 in capture_uv_mask() and captured U/V masks for textured RDV_IC_TRIANGLE packets from current SrcMask/SrcMode."
+    },
+    {
+      "id": "DRAW-001",
+      "category": "Parameterized Draw Engine",
+      "severity": "high",
+      "status": "implemented",
+      "title": "Odd pair1 (perspective rdraw) did not auto-advance XShadow and used Q one pixel ahead",
+      "spec_ref": "V2200 Rev B §2.9 pp14-15, Table 2.9c",
+      "files": [
+        "src/video/rendition/v2x00/include/rdv2x/software_graphics.h",
+        "src/video/rendition/v2x00/src/graphics/software_draw.c"
+      ],
+      "details": "Odd pair1 values must auto-step XShadow (X, or Y for pair1=15) by +-1 according to XDir and draw each pixel with the previously latched Q while staging the next pixel's Q.",
+      "resolution": "Added q_pipelined/next_q sequencing and automatic +-1 XShadow stepping for odd pair1 parameterized draws."
+    },
+    {
+      "id": "DRAW-002",
+      "category": "Parameterized / Parallel Draw Validation",
+      "severity": "medium",
+      "status": "implemented",
+      "title": "validate_pixel() rejected legal V2200 register combinations (SrcFunc==0 leftover texture bits, parallel ChromaKey, YUV ChromaKey, general YUV2RGB, SpecularEn)",
+      "spec_ref": "V2200 Rev B §4.1 p30, §4.4 p32, §4.14 pp36-37, §4.15 p37",
+      "files": [
+        "src/video/rendition/v2x00/src/graphics/software_draw.c",
+        "src/video/rendition/v2x00/src/graphics/software_pixel.c"
+      ],
+      "details": "Overly strict checks rejected benign texture bits when SrcFunc==0, parallel ChromaKey, YUV (SrcFmt=13) ChromaKey, YUV2RGB on non-13 formats, and SpecularEn on non-triangles or DrawCtl.S==0.",
+      "resolution": "Aligned validate_pixel() with Rev B §§4.1, 4.14, 4.15 and implemented parallel ChromaKey discard in parallel_texture()/rdv_software_pixel_coverage()."
+    },
+    {
+      "id": "DRAW-003",
+      "category": "RISC / Draw Packet Issue",
+      "severity": "medium",
+      "status": "implemented",
+      "title": "RDV_IC_DRAW ignored FIFO/SWFIFO popping and stall checks when source operands were %32/%33",
+      "spec_ref": "V2200 Rev B §2.8-2.9 pp13-15, §3.1 p25",
+      "files": [
+        "src/video/rendition/v2x00/src/graphics/packet.c",
+        "src/video/rendition/v2x00/src/risc/pipeline.c"
+      ],
+      "details": "packet.c peeked operands < 64 instead of calling rdv_risc_read_forwarded(), and pipeline.c issue() did not reserve input FIFO words for RDV_IC_DRAW source banks.",
+      "resolution": "Reserved required input FIFO words for RDV_IC_DRAW source operands in issue() and routed RDV_IC_DRAW source reads through rdv_risc_read_forwarded() in packet.c."
+    },
+    {
+      "id": "PIXEL-001",
+      "category": "Pixel Engine",
+      "severity": "high",
+      "status": "implemented",
+      "title": "4-bit indexed texture palette format calculation used format - 7 instead of format - 4",
+      "spec_ref": "V2200 Rev B §4.1 Table 4.1 p29",
+      "files": [
+        "src/video/rendition/v2x00/src/graphics/software_pixel.c"
+      ],
+      "details": "SrcFmt 8/9/10 mapped to formats 1/2/3 instead of 4/5/6 (565/4444/1555).",
+      "resolution": "Changed palette_format = format - 4u."
+    },
+    {
+      "id": "PIXEL-002",
+      "category": "Pixel Engine",
+      "severity": "high",
+      "status": "implemented",
+      "title": "ChromaKey double-replicated 8-bit/16-bit texels before comparison",
+      "spec_ref": "V2200 Rev B §4.14 Table 4.14 pp36-37",
+      "files": [
+        "src/video/rendition/v2x00/src/graphics/software_pixel.c"
+      ],
+      "details": "8-bit/16-bit raw texel values were multiplied by 0x01010101u/0x00010001u twice before masking against ChromaMask/ChromaColor.",
+      "resolution": "Removed duplicate replication and replicated the active texel's Y lane for 4:2:2 YUV ChromaKey comparisons."
+    },
+    {
+      "id": "PIXEL-003",
+      "category": "Pixel Engine",
+      "severity": "high",
+      "status": "implemented",
+      "title": "Signed U/V clamping wrapped negatives to UMask/VMask, fog factor f wrapped negatives to 255, and ChromaBlackYUV disabled bilinear filtering",
+      "spec_ref": "V2200 Rev B §2.6 p12, §4.1 Table 4.1 p30",
+      "files": [
+        "src/video/rendition/v2x00/src/graphics/software_pixel.c"
+      ],
+      "details": "Unsigned coordinate shifts wrapped negative U/V to >= 0x8000; negative fog F wrapped instead of saturating to 0; ChromaBlackYUV gated off SrcFilter.",
+      "resolution": "Implemented signed int32_t clamping to [0, Mask] for UClamp/VClamp, saturated signed F to [0, 255], and enabled bilinear filtering regardless of ChromaBlackYUV."
+    },
+    {
+      "id": "FILL-001",
+      "category": "Fill Engine",
+      "severity": "high",
+      "status": "implemented",
+      "title": "cbrush_words() returned 0 for cbrush16 at 8 bpp; fill_registers[] bypassed forwarding; Fill Engine rejected constant/segmented S1/S2/D",
+      "spec_ref": "V2200 Rev B §2.11 pp21-23, Tables 2.11a-c",
+      "files": [
+        "src/video/rendition/v2x00/src/graphics/software.c",
+        "src/video/rendition/v2x00/src/graphics/packet.c",
+        "src/video/rendition/v2x00/src/risc/pipeline.c"
+      ],
+      "details": "cbrush_words() used 4u * (bpp / 2u); fill_registers[] read committed r->gpr[] directly; non-FIFO registers < 128 were rejected.",
+      "resolution": "Fixed cbrush_words() to 4u * bpp for 0xedu, forwarded fill_registers[0..15] via rdv_risc_read_forwarded(), and allowed non-FIFO constant/segmented registers for Fill Engine S1/S2/D."
+    },
+    {
+      "id": "RISC-001",
+      "category": "RISC Register File & Interrupts",
+      "severity": "medium",
+      "status": "implemented",
+      "title": "Added %56 (msk12) and %57 (msk11) constants, ignored RO special register writes, computed riscintr bit 31 (RISCIntr), and wired VertIntr to riscintr",
+      "spec_ref": "V2200 Rev B §2.2 Table 2.2b p7; §3.6 Table 3.6 p27",
+      "files": [
+        "src/video/rendition/v2x00/src/risc/register_file.c",
+        "src/video/rendition/v2x00/src/board/86box_bridge.c"
+      ],
+      "details": "%56/%57 returned 0 and faulted on write; RO special registers faulted on write; riscintr bit 31 was never asserted; VertIntr only latched host interrupt_status.",
+      "resolution": "Implemented %56 (0xFFFFF000) and %57 (0xFFFFF800), ignored writes to all RO constants/special registers, computed bit 31 on %47 reads, and latched risc.riscintr |= 1u on vertical retrace."
+    },
+    {
+      "id": "CTX-001",
+      "category": "Context Switching & RISC MMIO",
+      "severity": "medium",
+      "status": "implemented",
+      "title": "Implemented StateIndex 112-125, 131-133 readback and missing RISC MMIO ranges (Palette/Cursor, PClkPLL, SClkPLL RO, Video Input / WriteIntr, extended Pixel/Draw state)",
+      "spec_ref": "V2200 Rev B §5 Table 5 p38, §5.15 Table 5.15a p48, §7 Table 7a p51, §8 Table 8a p53, §10 Table 10 p56",
+      "files": [
+        "src/video/rendition/v2x00/include/rdv2x/software_graphics.h",
+        "src/video/rendition/v2x00/src/graphics/software_draw.c",
+        "src/video/rendition/v2x00/include/rdv2x/board_bus.h",
+        "src/video/rendition/v2x00/src/board/board_bus.c",
+        "src/video/rendition/v2x00/src/board/86box_bridge.c"
+      ],
+      "details": "StateIndex 112..125 and 131..133 returned RDV_ERR_UNIMPLEMENTED; RISC MMIO omitted Palette/Cursor, PLLs, Video Input / WriteIntr, and extended state readback.",
+      "resolution": "Added rdv_software_graphics_read_state() wired to both Host StateData (0x64) and RISC MMIO (0xffe00800..0xffe00ff8), mapped RISC MMIO for Palette/Cursor (0xffe00580..0xffe005f8), PClkPLL (0xffe00600), SClkPLL RO (0xffe00620), and VideoIn/WriteIntr (0xffe00680..0xffe006e0), and added native_read_hook for live 86Box peripheral reads."
+    },
+    {
+      "id": "BOARD-001",
+      "category": "Board, PCI, DMA, Palette, Memory Write Interrupts",
+      "severity": "medium",
+      "status": "implemented",
+      "title": "Implemented WriteIntr0/WriteIntr1 watchpoints, PCI config 0x50, DMA_En=0 pause cleanup, separate PixelIdle/FillIdle status bits, Palette Status/VGAStatus (0xba/0xbb), and CRTC FrameSwitched vblank semantics",
+      "spec_ref": "V2200 Rev B §5.5 p42, §5.9 p43, §5.14 p46, §6 p50, §7 pp51-52, §8 p53, §10 p56, §11 p57",
+      "files": [
+        "src/video/rendition/v2x00/include/rdv2x/memory.h",
+        "src/video/rendition/v2x00/src/bus/address_space.c",
+        "src/video/rendition/v2x00/include/rdv2x/board_bus.h",
+        "src/video/rendition/v2x00/src/board/board_bus.c",
+        "src/video/rendition/v2x00/src/board/86box_bridge.c",
+        "src/video/rendition/v2x00/src/display/native_crtc.c"
+      ],
+      "details": "WriteIntr0/1 had no watchpoint hook; PCI 0x50 was read-only; Status conflated PixelIdle and FillIdle; Palette 0xba/0xbb were unmapped; CRTC FrameSwitched cleared even during vertical blank.",
+      "resolution": "Added write_watch watchpoint hook for WriteIntr0/WriteIntr1 across host and RISC/GPU local memory writes (updating host Intr[12:11] and riscintr[5:4]/bit 15), enabled PCI 0x50 R/W, separated PixelIdle (bit 2) and FillIdle (bit 3) in Status (0x4a), cleared dma_due_valid on DMA_En=0 while preserving dma.busy for §10 context switches, mapped Palette Status (0xba) and VGAStatus (0xbb), and implemented §5.14 CRTC FrameSwitched vblank behavior."
+    },
+    {
+      "id": "EXT-001",
+      "category": "External Hardware / Board Pins (Deferred)",
+      "severity": "low",
+      "status": "deferred_external_hw",
+      "title": "External pin-level peripherals: Digital Video Input (VIn[7:0]/VBI), Digital Video Output (VOut), XBus Device1 (0xf0..0xff), DDC I2C pins, and authentic silicon 8192-word Seed ROM dump",
+      "spec_ref": "V2200 Rev B §3.5 p26, §5.10 p43, §5.14 p46, §8 pp53-54, §9 p55",
+      "files": [
+        "src/video/rendition/v2x00/src/board/board_bus.c",
+        "src/video/rendition/v2x00/src/risc/seed_rom.c"
+      ],
+      "details": "Features that require external video decoder/encoder chips, XBus daughterboards, DDC monitors, or physical V2200 silicon dump hardware. Control registers (VInEvenBase, VInOddBase, CRTCCtl DDC bits, XBusCtl) remain stored and accessible via host and RISC MMIO.",
+      "resolution": "Deferred explicitly; control registers are preserved without fabricating external hardware streams."
+    }
+  ]
+}

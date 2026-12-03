@@ -1,0 +1,447 @@
+index	set	form	0000500_lat	0000500_thr	0000501_lat	0000501_thr	0000511_lat	0000511_thr	0000514_lat	0000514_thr	0000524_lat	0000524_thr	lat_agree	thr_agree
+0	X86	NOP		0.5		0.5		0.5		0.5		0.5	none	yes
+1	X86	0x66 NOP		0.5		0.5		0.5		0.5		0.5	none	yes
+2	X86	 2x 0x66 NOP		0.5		0.5		0.5		0.5		0.5	none	yes
+3	X86	 3x 0x66 NOP		0.5		0.5		0.5		0.5		0.5	none	yes
+4	X86	 4x 0x66 NOP		0.67		0.67		0.67		0.67		0.67	none	yes
+5	X86	 5x 0x66 NOP		0.5		0.5		0.5		0.5		0.5	none	yes
+6	X86	 6x 0x66 NOP		0.56		0.56		0.53		0.53		0.53	none	no
+7	X86	 7x 0x66 NOP		0.5		0.5		0.5		0.5		0.5	none	yes
+8	X86	 8x 0x66 NOP		1		1		1		1		1	none	yes
+9	X86	 9x 0x66 NOP		2		2.08		2.25		2.17		2.25	none	no
+10	X86	10x 0x66 NOP		1.17		1.25		1.33		1.33		1.33	none	no
+11	X86	11x 0x66 NOP		4.92		5		4.75		4.75		4.75	none	no
+12	X86	12x 0x66 NOP		3.75		3.75		3.67		3.67		3.58	none	no
+13	X86	13x 0x66 NOP		7.33		7.5		12.67		12.75		9.83	none	no
+14	X86	14x 0x66 NOP		15.75		16.25		15		15		15.25	none	no
+16	X86	MOV r8, imm8	0.5	0.5	0.5	0.5	0.5	0.5	0.5	0.5	0.5	0.5	yes	yes
+17	X86	MOV r16, imm16	0.5	0.5	0.5	0.5	0.5	0.5	0.5	0.5	0.5	0.5	yes	yes
+18	X86	MOV r32, imm32	0.7	0.67	0.7	0.67	0.7	0.67	0.7	0.67	0.7	0.67	yes	yes
+20	X86	MOV r8, r8	1	0.5	1	0.5	1	0.5	1	0.5	1	0.5	yes	yes
+21	X86	MOV r16, r16	1	0.5	1	0.5	1	0.5	1	0.5	1	0.5	yes	yes
+22	X86	MOV r32, r32	1	0.5	1	0.5	1	0.5	1	0.5	1	0.5	yes	yes
+24	X86	MOV r8, [m8]	1	0.5	1	0.5	1	0.5	1	0.5	1	0.5	yes	yes
+25	X86	MOV r16, [m16]	1	0.5	1	0.5	1	0.5	1	0.5	1	0.5	yes	yes
+26	X86	MOV r32, [m32]	1	0.5	1	0.5	1	0.5	1	0.5	1	0.5	yes	yes
+28	X86	MOV [m8], r8		10.33		15.42		15.42		2		7.08	none	no
+29	X86	MOV [m16], r16		10.33		15.5		15.42		2		7	none	no
+30	X86	MOV [m32], r32		10.33		15.5		15.42		2		7	none	no
+31	X86	MOV [m32 + 8], r32		10.33		15.5		15.42		4		7	none	no
+34	X86	MOV r8,[m8]+MOV [m8],r8	2	2	2	4.08	2	3.33	2	2	2	2	yes	no
+43	X86	MOVSX r16, r8	1	1	1	1	1	1	1	1	1	1	yes	yes
+44	X86	MOVSX r32, r8	1	1	1	1	1	1	1	1	1	1	yes	yes
+46	X86	MOVSX r32, r16	1	1	1	1	1	1	1	1	1	1	yes	yes
+49	X86	MOVZX r16, r8	1	0.5	1	0.5	1	0.5	1	0.5	1	0.5	yes	yes
+50	X86	MOVZX r32, r8	1	0.5	1	0.5	1	0.5	1	0.5	1	0.5	yes	yes
+52	X86	MOVZX r32, r16	1	0.5	1	0.5	1	0.5	1	0.5	1	0.5	yes	yes
+54	X86	XCHG r8, r8	2	1.5	2	1.5	2	1.5	2	1.5	2	1.5	yes	yes
+55	X86	XCHG r16, r16	2	1.5	2	1.5	2	1.5	2	1.5	2	1.5	yes	yes
+56	X86	XCHG r32, r32	2	1.5	2	1.5	2	1.5	2	1.5	2	1.5	yes	yes
+58	X86	XCHG r1_8, r2_8	1.5	1.5	1.5	1.5	1.5	1.5	1.5	1.5	1.5	1.5	yes	yes
+59	X86	XCHG r1_16, r2_16	1.5	1.5	1.5	1.5	1.5	1.5	1.5	1.5	1.5	1.5	yes	yes
+60	X86	XCHG r1_32, r2_32	1.5	1.5	1.5	1.5	1.5	1.5	1.5	1.5	1.5	1.5	yes	yes
+62	X86	XCHG r8, [m8]	16.2	16.25	21.3	21.33	16.8	16.75	16.7	16.75	19.2	19.17	no	no
+63	X86	XCHG r16, [m16]	16.2	16.25	21.3	21.42	16.8	16.75	16.7	16.75	38.8	38.83	no	no
+64	X86	XCHG r32, [m32]	16.2	16.25	21.3	21.33	16.8	16.75	16.7	16.75	38.8	38.92	no	no
+66	X86	ADD r32, 0x04000	1	0.5	1	0.5	1	0.5	1	0.5	1	0.5	yes	yes
+67	X86	ADD r32, 0x08000	1	0.5	1	0.5	1	0.5	1	0.5	1	0.5	yes	yes
+68	X86	ADD r32, 0x10000	1	0.5	1	0.5	1	0.5	1	0.5	1	0.5	yes	yes
+69	X86	ADD r32, 0x20000	1	0.5	1	0.5	1	0.5	1	0.5	1	0.5	yes	yes
+70	X86	ADD r8, r8	1	0.5	1	0.5	1	0.5	1	0.5	1	0.5	yes	yes
+71	X86	ADD r16, r16	1	0.5	1	0.5	1	0.5	1	0.5	1	0.5	yes	yes
+72	X86	ADD r32, r32	1	0.5	1	0.5	1	0.5	1	0.5	1	0.5	yes	yes
+74	X86	ADD r8, [m8]	2	0.5	2	0.5	2	0.5	2	0.5	2	0.5	yes	yes
+75	X86	ADD r16, [m16]	2	0.5	2	0.5	2	0.5	2	0.5	2	0.5	yes	yes
+76	X86	ADD r32, [m32]	2	0.5	2	0.5	2	0.5	2	0.5	2	0.5	yes	yes
+78	X86	ADD [m8], r8	3	2	3	2	3	2	3	2	3	2	yes	yes
+79	X86	ADD [m16], r16	3	2	3	2	3	2	3	2	3	2	yes	yes
+80	X86	ADD [m32], r32	3	2	3	2	3	2	3	2	3	2	yes	yes
+81	X86	ADD [m32 + 8], r32	3	2	3	2	3	2	3	2	3	2	yes	yes
+84	X86	LOCK ADD [m8], r8	16.2	16.25	21.3	21.33	16.8	16.75	16.7	16.75	38.8	38.83	no	no
+85	X86	LOCK ADD [m16], r16	16.2	16.25	21.3	21.42	16.8	16.75	16.7	16.75	38.8	38.92	no	no
+86	X86	LOCK ADD [m32], r32	16.2	16.25	21.3	21.42	16.8	16.75	16.7	16.75	38.8	38.83	no	no
+87	X86	LOCK ADD [m32 + 8], r32	16.2	16.25	21.3	21.42	16.8	16.75	16.7	16.75	38.8	37	no	no
+90	X86	ADD r8, imm8	1	0.5	1	0.5	1	0.5	1	0.5	1	0.5	yes	yes
+91	X86	ADD r16, imm8	1	0.5	1	0.5	1	0.5	1	0.5	1	0.5	yes	yes
+92	X86	ADD r32, imm8	1	0.5	1	0.5	1	0.5	1	0.5	1	0.5	yes	yes
+94	X86	ADD r16, imm16	1	0.67	1	0.67	1	0.67	1	0.67	1	0.67	yes	yes
+95	X86	ADD r32, imm32	1	0.5	1	0.5	1	0.5	1	0.5	1	0.5	yes	yes
+97	X86	ADD [m8],  imm8	3	2	3	2	3	2	3	2	3	2	yes	yes
+98	X86	ADD [m16], imm8	3	2	3	2	3	2	3	2	3	2	yes	yes
+99	X86	ADD [m32], imm8	3	2	3	2	3	2	3	2	3	2	yes	yes
+101	X86	ADD [m16], imm16	3	2	3	2	3	2	3	2	3	2	yes	yes
+102	X86	ADD [m32], imm32	3	2	3	2	3	2	3	2	3	2	yes	yes
+104	X86	ADD al, imm8	1	1	1	1	1	1	1	1	1	1	yes	yes
+105	X86	ADD ax, imm16	1	1	1	1	1	1	1	1	1	1	yes	yes
+106	X86	ADD eax, imm32	1	1	1	1	1	1	1	1	1	1	yes	yes
+108	X86	SUB r8, r8	1	0.5	1	0.5	1	0.5	1	0.5	1	0.5	yes	yes
+109	X86	SUB r16, r16	1	0.5	1	0.5	1	0.5	1	0.5	1	0.5	yes	yes
+110	X86	SUB r32, r32	1	0.5	1	0.5	1	0.5	1	0.5	1	0.5	yes	yes
+112	X86	SUB r1_8, r2_8	1	0.5	1	0.5	1	0.5	1	0.5	1	0.5	yes	yes
+113	X86	SUB r1_16, r2_16	1	0.5	1	0.5	1	0.5	1	0.5	1	0.5	yes	yes
+114	X86	SUB r1_32, r2_32	1	0.5	1	0.5	1	0.5	1	0.5	1	0.5	yes	yes
+116	X86	ADC r8, r8	3	3	3	3	3	3	3	3	3	3	yes	yes
+117	X86	ADC r16, r16	3	3	3	3	3	3	3	3	3	3	yes	yes
+118	X86	ADC r32, r32	3	3	3	3	3	3	3	3	3	3	yes	yes
+120	X86	SBB r8, r8	3	3	3	3	3	3	3	3	3	3	yes	yes
+121	X86	SBB r16, r16	3	3	3	3	3	3	3	3	3	3	yes	yes
+122	X86	SBB r32, r32	3	3	3	3	3	3	3	3	3	3	yes	yes
+124	X86	SBB r1_8, r2_8	3	3	3	3	3	3	3	3	3	3	yes	yes
+125	X86	SBB r1_16, r2_16	3	3	3	3	3	3	3	3	3	3	yes	yes
+126	X86	SBB r1_32, r2_32	3	3	3	3	3	3	3	3	3	3	yes	yes
+128	X86	CMP r8, r8		0.5		0.5		0.5		0.5		0.5	none	yes
+129	X86	CMP r16, r16		0.5		0.5		0.5		0.5		0.5	none	yes
+130	X86	CMP r32, r32		0.5		0.5		0.5		0.5		0.5	none	yes
+132	X86	CMP r1_8, r2_8		0.5		0.5		0.5		0.5		0.5	none	yes
+133	X86	CMP r1_16, r2_16		0.5		0.5		0.5		0.5		0.5	none	yes
+134	X86	CMP r1_32, r2_32		0.5		0.5		0.5		0.5		0.5	none	yes
+136	X86	AND r8, r8	1	0.5	1	0.5	1	0.5	1	0.5	1	0.5	yes	yes
+137	X86	AND r16, r16	1	0.5	1	0.5	1	0.5	1	0.5	1	0.5	yes	yes
+138	X86	AND r32, r32	1	0.5	1	0.5	1	0.5	1	0.5	1	0.5	yes	yes
+140	X86	AND r1_8, r2_8	1	0.5	1	0.5	1	0.5	1	0.5	1	0.5	yes	yes
+141	X86	AND r1_16, r2_16	1	0.5	1	0.5	1	0.5	1	0.5	1	0.5	yes	yes
+142	X86	AND r1_32, r2_32	1	0.5	1	0.5	1	0.5	1	0.5	1	0.5	yes	yes
+144	X86	OR r8, r8	1	0.5	1	0.5	1	0.5	1	0.5	1	0.5	yes	yes
+145	X86	OR r16, r16	1	0.5	1	0.5	1	0.5	1	0.5	1	0.5	yes	yes
+146	X86	OR r32, r32	1	0.5	1	0.5	1	0.5	1	0.5	1	0.5	yes	yes
+148	X86	OR r1_8, r2_8	1	0.5	1	0.5	1	0.5	1	0.5	1	0.5	yes	yes
+149	X86	OR r1_16, r2_16	1	0.5	1	0.5	1	0.5	1	0.5	1	0.5	yes	yes
+150	X86	OR r1_32, r2_32	1	0.5	1	0.5	1	0.5	1	0.5	1	0.5	yes	yes
+152	X86	XOR r8, r8	1	0.5	1	0.5	1	0.5	1	0.5	1	0.5	yes	yes
+153	X86	XOR r16, r16	1	0.5	1	0.5	1	0.5	1	0.5	1	0.5	yes	yes
+154	X86	XOR r32, r32	1	0.5	1	0.5	1	0.5	1	0.5	1	0.5	yes	yes
+156	X86	XOR r1_8, r2_8	1	0.5	1	0.5	1	0.5	1	0.5	1	0.5	yes	yes
+157	X86	XOR r1_16, r2_16	1	0.5	1	0.5	1	0.5	1	0.5	1	0.5	yes	yes
+158	X86	XOR r1_32, r2_32	1	0.5	1	0.5	1	0.5	1	0.5	1	0.5	yes	yes
+160	X86	NEG r8	1	0.5	1	0.5	1	0.5	1	0.5	1	0.5	yes	yes
+161	X86	NEG r16	1	0.5	1	0.5	1	0.5	1	0.5	1	0.5	yes	yes
+162	X86	NEG r32	1	0.5	1	0.5	1	0.5	1	0.5	1	0.5	yes	yes
+164	X86	NOT r8	1	0.5	1	0.5	1	0.5	1	0.5	1	0.5	yes	yes
+165	X86	NOT r16	1	0.5	1	0.5	1	0.5	1	0.5	1	0.5	yes	yes
+166	X86	NOT r32	1	0.5	1	0.5	1	0.5	1	0.5	1	0.5	yes	yes
+168	X86	TEST r8, r8		0.5		0.5		0.5		0.5		0.5	none	yes
+169	X86	TEST r16, r16		0.5		0.5		0.5		0.5		0.5	none	yes
+170	X86	TEST r32, r32		0.5		0.5		0.5		0.5		0.5	none	yes
+172	X86	TEST r1_8, r2_8		0.5		0.5		0.5		0.5		0.5	none	yes
+173	X86	TEST r1_16, r2_16		0.5		0.5		0.5		0.5		0.5	none	yes
+174	X86	TEST r1_32, r2_32		0.5		0.5		0.5		0.5		0.5	none	yes
+176	X86	BT r16, r16		1		1		1		1		1	none	yes
+177	X86	BT r32, r32		1		1		1		1		1	none	yes
+179	X86	BT r16, imm8		1		1		1		1		1	none	yes
+180	X86	BT r32, imm8		1		1		1		1		1	none	yes
+182	X86	BTC r16, r16	1	1	1	1	1	1	1	1	1	1	yes	yes
+183	X86	BTC r32, r32	1	1	1	1	1	1	1	1	1	1	yes	yes
+185	X86	BTC r16, imm8	1	1	1	1	1	1	1	1	1	1	yes	yes
+186	X86	BTC r32, imm8	1	1	1	1	1	1	1	1	1	1	yes	yes
+188	X86	BTR r16, r16	1	1	1	1	1	1	1	1	1	1	yes	yes
+189	X86	BTR r32, r32	1	1	1	1	1	1	1	1	1	1	yes	yes
+191	X86	BTR r16, imm8	1	1	1	1	1	1	1	1	1	1	yes	yes
+192	X86	BTR r32, imm8	1	1	1	1	1	1	1	1	1	1	yes	yes
+194	X86	BTS r16, r16	1	1	1	1	1	1	1	1	1	1	yes	yes
+195	X86	BTS r32, r32	1	1	1	1	1	1	1	1	1	1	yes	yes
+197	X86	BTS r16, imm8	1	1	1	1	1	1	1	1	1	1	yes	yes
+198	X86	BTS r32, imm8	1	1	1	1	1	1	1	1	1	1	yes	yes
+200	X86	SETC r8	1	1	1	1	1	1	1	1	1	1	yes	yes
+201	X86	INC r8	1	0.5	1	0.5	1	0.5	1	0.5	1	0.5	yes	yes
+202	X86	INC r16	1	0.5	1	0.5	1	0.5	1	0.5	1	0.5	yes	yes
+203	X86	INC r32	1	0.5	1	0.5	1	0.5	1	0.5	1	0.5	yes	yes
+205	X86	LEA r16, [r16+r16]	1	0.5	1	0.5	1	0.5	1	0.5	1	0.5	yes	yes
+206	X86	LEA r32, [r32+r32]	1	0.5	1	0.5	1	0.5	1	0.5	1	0.5	yes	yes
+208	X86	LEA r16, [r+r+disp8]	1	0.67	1	0.67	1	0.67	1	0.67	1	0.67	yes	yes
+209	X86	LEA r32, [r+r+disp8]	1	0.5	1	0.5	1	0.5	1	0.5	1	0.5	yes	yes
+211	X86	LEA r16, [r+r*8]	1	0.5	1	0.5	1	0.5	1	0.5	1	0.5	yes	yes
+212	X86	LEA r32, [r+r*8]	1	0.5	1	0.5	1	0.5	1	0.5	1	0.5	yes	yes
+214	X86	LEA r16, [r+r*8+disp8]	1	0.67	1	0.67	1	0.67	1	0.67	1	0.67	yes	yes
+215	X86	LEA r32, [r+r*8+disp8]	1	0.5	1	0.5	1	0.5	1	0.5	1	0.5	yes	yes
+217	X86	SHL r8, 1	1	1	1	1	1	1	1	1	1	1	yes	yes
+218	X86	SHL r16, 1	1	1	1	1	1	1	1	1	1	1	yes	yes
+219	X86	SHL r32, 1	1	1	1	1	1	1	1	1	1	1	yes	yes
+221	X86	SHL r8, imm8	1	1	1	1	1	1	1	1	1	1	yes	yes
+222	X86	SHL r16, imm8	1	1	1	1	1	1	1	1	1	1	yes	yes
+223	X86	SHL r32, imm8	1	1	1	1	1	1	1	1	1	1	yes	yes
+225	X86	SHL r8, cl	7	7	7	7	7	7	7	7	7	7	yes	yes
+226	X86	SHL r16, cl	7	7	7	7	7	7	7	7	7	7	yes	yes
+227	X86	SHL r32, cl	7	7	7	7	7	7	7	7	7	7	yes	yes
+229	X86	SHR r8, 1	1	1	1	1	1	1	1	1	1	1	yes	yes
+230	X86	SHR r16, 1	1	1	1	1	1	1	1	1	1	1	yes	yes
+231	X86	SHR r32, 1	1	1	1	1	1	1	1	1	1	1	yes	yes
+233	X86	SHR r8, imm8	1	1	1	1	1	1	1	1	1	1	yes	yes
+234	X86	SHR r16, imm8	1	1	1	1	1	1	1	1	1	1	yes	yes
+235	X86	SHR r32, imm8	1	1	1	1	1	1	1	1	1	1	yes	yes
+237	X86	SHR r8, cl	7	7	7	7	7	7	7	7	7	7	yes	yes
+238	X86	SHR r16, cl	7	7	7	7	7	7	7	7	7	7	yes	yes
+239	X86	SHR r32, cl	7	7	7	7	7	7	7	7	7	7	yes	yes
+241	X86	SAR r8, 1	1	1	1	1	1	1	1	1	1	1	yes	yes
+242	X86	SAR r16, 1	1	1	1	1	1	1	1	1	1	1	yes	yes
+243	X86	SAR r32, 1	1	1	1	1	1	1	1	1	1	1	yes	yes
+245	X86	SAR r8, imm8	1	1	1	1	1	1	1	1	1	1	yes	yes
+246	X86	SAR r16, imm8	1	1	1	1	1	1	1	1	1	1	yes	yes
+247	X86	SAR r32, imm8	1	1	1	1	1	1	1	1	1	1	yes	yes
+249	X86	SAR r8, cl	7	7	7	7	7	7	7	7	7	7	yes	yes
+250	X86	SAR r16, cl	7	7	7	7	7	7	7	7	7	7	yes	yes
+251	X86	SAR r32, cl	7	7	7	7	7	7	7	7	7	7	yes	yes
+253	X86	SHLD r16, r16, imm8	2	2	2	2	2	2	2	2	2	2	yes	yes
+254	X86	SHLD r32, r32, imm8	2	2	2	2	2	2	2	2	2	2	yes	yes
+256	X86	SHLD r16, r16, cl	8	8	8	8	8	8	8	8	8	8	yes	yes
+257	X86	SHLD r32, r32, cl	8	8	8	8	8	8	8	8	8	8	yes	yes
+259	X86	SHRD r16, r16, imm8	2	2	2	2	2	2	2	2	2	2	yes	yes
+260	X86	SHRD r32, r32, imm8	2	2	2	2	2	2	2	2	2	2	yes	yes
+262	X86	SHRD r16, r16, cl	8	8	8	8	8	8	8	8	8	8	yes	yes
+263	X86	SHRD r32, r32, cl	8	8	8	8	8	8	8	8	8	8	yes	yes
+265	X86	ROL r8, 1	1	1	1	1	1	1	1	1	1	1	yes	yes
+266	X86	ROL r16, 1	1	1	1	1	1	1	1	1	1	1	yes	yes
+267	X86	ROL r32, 1	1	1	1	1	1	1	1	1	1	1	yes	yes
+269	X86	ROL r8, imm8	1	1	1	1	1	1	1	1	1	1	yes	yes
+270	X86	ROL r16, imm8	1	1	1	1	1	1	1	1	1	1	yes	yes
+271	X86	ROL r32, imm8	1	1	1	1	1	1	1	1	1	1	yes	yes
+273	X86	ROL r8, cl	7	7	7	7	7	7	7	7	7	7	yes	yes
+274	X86	ROL r16, cl	7	7	7	7	7	7	7	7	7	7	yes	yes
+275	X86	ROL r32, cl	7	7	7	7	7	7	7	7	7	7	yes	yes
+277	X86	ROR r8, 1	1	1	1	1	1	1	1	1	1	1	yes	yes
+278	X86	ROR r16, 1	1	1	1	1	1	1	1	1	1	1	yes	yes
+279	X86	ROR r32, 1	1	1	1	1	1	1	1	1	1	1	yes	yes
+281	X86	ROR r8, imm8	1	1	1	1	1	1	1	1	1	1	yes	yes
+282	X86	ROR r16, imm8	1	1	1	1	1	1	1	1	1	1	yes	yes
+283	X86	ROR r32, imm8	1	1	1	1	1	1	1	1	1	1	yes	yes
+285	X86	ROR r8, cl	7	7	7	7	7	7	7	7	7	7	yes	yes
+286	X86	ROR r16, cl	7	7	7	7	7	7	7	7	7	7	yes	yes
+287	X86	ROR r32, cl	7	7	7	7	7	7	7	7	7	7	yes	yes
+289	X86	RCL r8, 1	3	3	3	3	3	3	3	3	3	3	yes	yes
+290	X86	RCL r16, 1	3	3	3	3	3	3	3	3	3	3	yes	yes
+291	X86	RCL r32, 1	3	3	3	3	3	3	3	3	3	3	yes	yes
+293	X86	RCL r8, imm8	11	11	11	11	11	11	11	11	11	11	yes	yes
+294	X86	RCL r16, imm8	11	11	11	11	11	11	11	11	11	11	yes	yes
+295	X86	RCL r32, imm8	11	11	11	11	11	11	11	11	11	11	yes	yes
+297	X86	RCL r8, cl	6	6	6	6	6	6	6	6	6	6	yes	yes
+298	X86	RCL r16, cl	6	6	6	6	6	6	6	6	6	6	yes	yes
+299	X86	RCL r32, cl	6	6	6	6	6	6	6	6	6	6	yes	yes
+301	X86	RCR r8, 1	3	3	3	3	3	3	3	3	3	3	yes	yes
+302	X86	RCR r16, 1	3	3	3	3	3	3	3	3	3	3	yes	yes
+303	X86	RCR r32, 1	3	3	3	3	3	3	3	3	3	3	yes	yes
+305	X86	RCR r8, imm8	11	11	11	11	11	11	11	11	11	11	yes	yes
+306	X86	RCR r16, imm8	11	11	11	11	11	11	11	11	11	11	yes	yes
+307	X86	RCR r32, imm8	11	11	11	11	11	11	11	11	11	11	yes	yes
+309	X86	RCR r8, cl	6	6	6	6	6	6	6	6	6	6	yes	yes
+310	X86	RCR r16, cl	6	6	6	6	6	6	6	6	6	6	yes	yes
+311	X86	RCR r32, cl	6	6	6	6	6	6	6	6	6	6	yes	yes
+313	X86	BSF r16, r16	1	1	1	1	1	1	1	1	1	1	yes	yes
+314	X86	BSF r32, r32	1	1	1	1	1	1	1	1	1	1	yes	yes
+316	X86	BSR r16, r16	1	1	1	1	1	1	1	1	1	1	yes	yes
+317	X86	BSR r32, r32	1	1	1	1	1	1	1	1	1	1	yes	yes
+319	X86	BSWAP r32	1	1	1	1	1	1	1	1	1	1	yes	yes
+327	X86	IMUL r16, r16	3	1	3	1	3	1	3	1	3	1	yes	yes
+328	X86	IMUL r32, r32	3	1	3	1	3	1	3	1	3	1	yes	yes
+330	X86	IMUL r16, r16, imm8	3	1	3	1	3	1	3	1	3	1	yes	yes
+331	X86	IMUL r32, r32, imm8	3	1	3	1	3	1	3	1	3	1	yes	yes
+333	X86	IMUL r16, r16, imm16	3	1	3	1	3	1	3	1	3	1	yes	yes
+334	X86	IMUL r32, r32, imm32	3	1	3	1	3	1	3	1	3	1	yes	yes
+336	X86	IMUL r8  (ah)	4	4	4	4	4	4	4	4	4	4	yes	yes
+337	X86	IMUL r16 (dx)	4	3	4	3	4	3	4	3	4	3	yes	yes
+338	X86	IMUL r32 (edx)	4	3	4	3	4	3	4	3	4	3	yes	yes
+340	X86	MUL r8   (ah)	4	4	4	4	4	4	4	4	4	4	yes	yes
+341	X86	MUL r16  (dx)	4	3	4	3	4	3	4	3	4	3	yes	yes
+342	X86	MUL r32  (edx)	4	3	4	3	4	3	4	3	4	3	yes	yes
+344	X86	IMUL r8  (al)	4	4	4	4	4	4	4	4	4	4	yes	yes
+345	X86	IMUL r16 (ax)	3	3	3	3	3	3	3	3	3	3	yes	yes
+346	X86	IMUL r32 (eax)	3	3	3	3	3	3	3	3	3	3	yes	yes
+348	X86	MUL r8   (al)	4	4	4	4	4	4	4	4	4	4	yes	yes
+349	X86	MUL r16  (ax)	3	3	3	3	3	3	3	3	3	3	yes	yes
+350	X86	MUL r32  (eax)	3	3	3	3	3	3	3	3	3	3	yes	yes
+352	X86	IDIV r8 14/ 7b (full)	17	17	17	17	19	19	19	19	19	19	no	no
+353	X86	IDIV r8 12/ 7b ax upd	17	17	17	17	19	19	19	19	19	19	no	no
+354	X86	IDIV r8  7/ 7b ax upd	17	17	17	17	19	19	19	19	19	19	no	no
+355	X86	IDIV r8  4/ 7b ax upd		17		17		19		19		19	none	no
+356	X86	IDIV r8  0/ 7b		17		17		19		19		19	none	no
+357	X86	IDIV r8 11/ 4b ax upd	17	17	17	17	19	19	19	19	19	19	no	no
+358	X86	IDIV r8  8/ 4b ax upd		17		17		19		19		19	none	no
+359	X86	IDIV r8  4/ 4b ax upd	17	17	17	17	19	19	19	19	19	19	no	no
+360	X86	IDIV r8  0/ 4b		17		17		19		19		19	none	no
+361	X86	IDIV r8 2^12/2^6 ax upd		17		17		19		19		19	none	no
+362	X86	IDIV r8 1/1	17	17	17	17	19	19	19	19	19	19	no	no
+363	X86	IDIV r8 1/1 ax upd	17	17	17	17	19	19	19	19	19	19	no	no
+364	X86	IDIV r16 30/15b (full)	25	25	25	25	27	27	27	27	27	27	no	no
+365	X86	IDIV r16 24/15b ax upd	25	25	25	25	27	27	27	27	27	27	no	no
+366	X86	IDIV r16 15/15b ax upd	25	25	25	25	27	27	27	27	27	27	no	no
+367	X86	IDIV r16  8/15b ax/dx upd		25.17		25.08		27.08		27.08		27	none	no
+368	X86	IDIV r16  0/15b		25.08		25		27		27		27	none	no
+369	X86	IDIV r16 23/ 8b ax upd	25	25	25	25	27	27	27	27	27	27	no	no
+370	X86	IDIV r16 16/ 8b ax upd		25.08		25.08		27.08		27		27	none	no
+371	X86	IDIV r16  8/ 8b ax upd	25	25	25	25	27	27	27	27	27	27	no	no
+372	X86	IDIV r16  0/ 8b		25.08		25		27		27		27	none	no
+373	X86	IDIV r16 2^28/2^14 ax/dx		25.08		25.08		27.08		27.08		27	none	no
+374	X86	IDIV r16 1/1	25	25	25	25	27	27	27	27	27	27	no	no
+375	X86	IDIV r16 1/1 ax upd	25	25	25	25	27	27	27	27	27	27	no	no
+376	X86	IDIV r16 1/1 ax/dx upd	25	25	25	25	27	27	27	27	27	27	no	no
+377	X86	IDIV r32 62/31b (full)	41	41	41	41	43	43	43	43	43	43	no	no
+378	X86	IDIV r32 62/31b 0 rem.	41	41	41	41	43	43	43	43	43	43	no	no
+379	X86	IDIV r32 48/31b eax upd	41	41	41	41	43	43	43	43	43	43	no	no
+380	X86	IDIV r32 31/31b eax upd	41	41	41	41	43	43	43	43	43	43	no	no
+381	X86	IDIV r32 16/31b eax/edx		41.08		41.08		43.08		43.08		43.17	none	no
+382	X86	IDIV r32  0/31b		41.08		41.08		43.08		43		43.08	none	no
+383	X86	IDIV r32 47/16b eax upd	41	41	41	41	43	43	43	43	43	43	no	no
+384	X86	IDIV r32 32/16b eax upd		41.08		41.08		43.08		43.08		43.08	none	no
+385	X86	IDIV r32 16/16b eax upd	41	41	41	41	43	43	43	43	43	43	no	no
+386	X86	IDIV r32  0/16b		41.08		41.08		43.08		43.08		43.08	none	no
+387	X86	IDIV r32 2^60/2^30 eax/edx		41.17		41.08		43.08		43.08		43.17	none	no
+388	X86	IDIV r32 1/1	41	41	41	41	43	43	43	43	43	43	no	no
+389	X86	IDIV r32 1/1 eax upd	41	41	41	41	43	43	43	43	43	43	no	no
+390	X86	IDIV r32 1/1 eax/edx upd	41	41	41	41	43	43	43	43	43	43	no	no
+405	X86	DIV r8 16/ 8b (full)	13	13	13	13	13	13	13	13	13	13	yes	yes
+406	X86	DIV r8 12/ 8b ax upd	13	13	13	13	13	13	13	13	13	13	yes	yes
+407	X86	DIV r8  8/ 8b ax upd	13	13	13	13	13	13	13	13	13	13	yes	yes
+408	X86	DIV r8  4/ 8b ax upd		13		13		13		13		13	none	yes
+409	X86	DIV r8  0/ 8b		13		13		13		13		13	none	yes
+410	X86	DIV r8 12/ 4b ax upd	13	13	13	13	13	13	13	13	13	13	yes	yes
+411	X86	DIV r8  8/ 4b ax upd		13		13		13		13		13	none	yes
+412	X86	DIV r8  4/ 4b ax upd	13	13	13	13	13	13	13	13	13	13	yes	yes
+413	X86	DIV r8  0/ 4b		13		13		13		13		13	none	yes
+414	X86	DIV r8 2^14/2^7 ax upd		13		13		13		13		13	none	yes
+415	X86	DIV r8 1/1	13	13	13	13	13	13	13	13	13	13	yes	yes
+416	X86	DIV r8 1/1 ax upd	13	13	13	13	13	13	13	13	13	13	yes	yes
+417	X86	DIV r16 32/16b (full)	21	21	21	21	21	21	21	21	21	21	yes	yes
+418	X86	DIV r16 30/15b 0 rem.	21	21	21	21	21	21	21	21	21	21	yes	yes
+419	X86	DIV r16 24/16b ax upd	21	21	21	21	21	21	21	21	21	21	yes	yes
+420	X86	DIV r16 16/16b ax upd	21	21	21	21	21	21	21	21	21	21	yes	yes
+421	X86	DIV r16  8/16b ax/dx upd		21.08		21		21		21.08		21	none	no
+422	X86	DIV r16  0/16b		21		21		21		21		21	none	yes
+423	X86	DIV r16 24/ 8b ax upd	21	21	21	21	21	21	21	21	21	21	yes	yes
+424	X86	DIV r16 16/ 8b ax upd		21.08		21		21		21		21	none	no
+425	X86	DIV r16  8/ 8b ax upd	21	21	21	21	21	21	21	21	21	21	yes	yes
+426	X86	DIV r16  0/ 8b		21		21		21		21		21	none	yes
+427	X86	DIV r16 1/1	21	21	21	21	21	21	21	21	21	21	yes	yes
+428	X86	DIV r16 1/1 ax upd	21	21	21	21	21	21	21	21	21	21	yes	yes
+429	X86	DIV r16 1/1 ax/dx upd	21	21	21	21	21	21	21	21	21	21	yes	yes
+430	X86	DIV r32 64/32b (full)	37	37	37	37	37	37	37	37	37	37	yes	yes
+431	X86	DIV r32 62/31b 0 rem.	37	37	37	37	37	37	37	37	37	37	yes	yes
+432	X86	DIV r32 48/32b eax upd	37	37	37	37	37	37	37	37	37	37	yes	yes
+433	X86	DIV r32 32/32b eax upd	37	37	37	37	37	37	37	37	37	37	yes	yes
+434	X86	DIV r32 16/32b eax/edx		37.08		37.08		37.08		37.08		37.08	none	yes
+435	X86	DIV r32  0/32b		37.08		37.08		37		37		37.08	none	no
+436	X86	DIV r32 48/16b eax upd	37	37	37	37	37	37	37	37	37	37	yes	yes
+437	X86	DIV r32 32/16b eax upd		37.08		37.08		37.08		37.08		37.08	none	yes
+438	X86	DIV r32 16/16b eax upd	37	37	37	37	37	37	37	37	37	37	yes	yes
+439	X86	DIV r32  0/16b		37.08		37		37		37		37.08	none	no
+440	X86	DIV r32 2^62/2^31 eax/edx		37.17		37.08		37.08		37.08		37.08	none	no
+441	X86	DIV r32 1/1	37	37	37	37	37	37	37	37	37	37	yes	yes
+442	X86	DIV r32 1/1 eax upd	37	37	37	37	37	37	37	37	37	37	yes	yes
+443	X86	DIV r32 1/1 eax/edx upd	37	37	37	37	37	37	37	37	37	37	yes	yes
+458	X86	CBW	1	1	1	1	1	1	1	1	1	1	yes	yes
+459	X86	CWDE	1	1	1	1	1	1	1	1	1	1	yes	yes
+461	X86	CWD	1	1	1	1	1	1	1	1	1	1	yes	yes
+462	X86	CDQ	1	1	1	1	1	1	1	1	1	1	yes	yes
+464	X86	CLC	1	1	1	1	1	1	1	1	1	1	yes	yes
+465	X86	STC	1	1	1	1	1	1	1	1	1	1	yes	yes
+466	X86	CMC	4.3	4.25	4.3	4.25	4.3	4.25	4.3	4.25	4.3	4.25	yes	yes
+467	X86	CLD	6	6	6	6	6	6	6	6	6	6	yes	yes
+468	X86	STD	6	6	6	6	6	6	6	6	6	6	yes	yes
+469	X86	AAA	2	2	2	2	2	2	2	2	2	2	yes	yes
+470	X86	AAD	1.2	1.17	1.2	1.17	1.2	1.17	1.2	1.17	1.2	1.17	yes	yes
+471	X86	AAM	7	7	7	7	7	7	7	7	7	7	yes	yes
+472	X86	AAS	2	2	2	2	2	2	2	2	2	2	yes	yes
+473	X86	DAA	4	4	4	4	4	4	4	4	4	4	yes	yes
+474	X86	DAS	4	4	4	4	4	4	4	4	4	4	yes	yes
+475	X86	LAHF	4	4	4	4	4	4	4	4	4	4	yes	yes
+476	X86	SAHF	4	4	4	4	4	4	4	4	4	4	yes	yes
+477	X86	PUSHA		82.33		123.67		123.58		19.75		57.75	none	no
+478	X86	POPA		12		13.33		12.5		12.5		16.17	none	no
+479	X86	PUSHA + POPA	14	14	14	14	14	14	14	14	14	14	yes	yes
+480	X86	PUSHAD		82.33		123.58		123.58		31.75		57.75	none	no
+481	X86	POPAD		17.92		20.58		19		18.92		29.33	none	no
+482	X86	PUSHAD + POPAD	14	14	14	14	14	14	14	14	14	14	yes	yes
+483	X86	PUSH r16		10.33		15.42		15.42		1		7	none	no
+484	X86	POP r16		1		1		1		1		1	none	yes
+485	X86	PUSH r16 + POP r16	3	3	3	3	3	3	3	3	3	3	yes	yes
+486	X86	PUSH r32		10.33		15.42		15.42		1		7	none	no
+487	X86	POP r32		1		1		1		1		1	none	yes
+488	X86	PUSH r32 + POP r32	3	3	3	3	3	3	3	3	3	3	yes	yes
+489	X86	PUSH imm8		10.33		15.5		15.42		1.25		7	none	no
+490	X86	PUSH imm8 + POP r32	3	3	3	3	3	3	3	3	3	3	yes	yes
+491	X86	PUSH imm32		10.33		15.5		15.42		1.25		7.08	none	no
+492	X86	PUSH imm32 + POP r32	3	3	3	3	3	3	3	3	3	3	yes	yes
+493	X86	PUSH [m16]		10.33		15.5		15.42		2		7.08	none	no
+494	X86	POP [m16]		3		3		3		3		3	none	yes
+495	X86	PUSH [m16] + POP [m16]	5	5	5	5	5	5	5	5	5	5	yes	yes
+496	X86	PUSH [m32]		10.25		15.5		15.42		2		7.08	none	no
+497	X86	POP [m32]		3		3		3		3		3	none	yes
+498	X86	PUSH [m32] + POP [m32]	5	5.25	5	6.42	5	5	5	5	5	5	yes	no
+499	X86	PUSHF		10.25		15.5		15.42		2		7	none	no
+501	X86	PUSHF + POPF	17	17	17	17	8	8	8	8	8	8	no	no
+502	X86	PUSHFD		10.25		15.5		15.42		2		7	none	no
+503	X86	POPFD		11		11		6		6		6	none	no
+504	X86	PUSHFD + POPFD	17	17	17	17	8	8	8	8	8	8	no	no
+505	X86	CMPSB	3	3.42	3	3.5	3	3.42	3	3.42	3	3.67	yes	no
+506	X86	CMPSW	3.3	3.75	3.5	3.92	3.4	3.83	3.4	3.83	3.7	4.33	no	no
+507	X86	CMPSD	4.1	4.5	4.3	4.83	4.3	4.67	4.3	4.67	5.3	5.58	no	no
+513	X86	LODSB	1	1.33	1	1.42	1	1.33	1	1.33	1	1.58	yes	no
+514	X86	LODSW	1.3	1.58	1.3	1.75	1.3	1.75	1.3	1.75	1.5	2.17	no	no
+515	X86	LODSD	1.9	2.17	2.2	2.5	2	2.33	2	2.33	2.7	3.33	no	no
+521	X86	STOSB	10.3	10.33	15.3	15.5	15.3	15.42	1.3	1.92	7	7	no	no
+522	X86	STOSW	10.2	10.33	15.3	15.5	15.3	15.42	1.7	2.42	7	7	no	no
+523	X86	STOSD	10.3	10.33	15.3	15.42	15.3	15.42	3.3	3.92	7	7.08	no	no
+529	X86	MOVSB	2	2.5	2	2.75	2	2.58	2	2.58	2	2.83	yes	no
+530	X86	MOVSW	2.5	2.92	2.8	3.5	2.6	3.17	2.6	3.17	2.9	3.75	no	no
+531	X86	MOVSD	3.4	3.83	4.2	4.83	3.8	4.25	3.8	4.25	4.9	5.67	no	no
+537	X86	SCASB	1.3	1.58	1.3	1.75	1.3	1.67	1.3	1.67	1.3	1.92	yes	no
+538	X86	SCASW	1.6	2	1.8	2.17	1.7	2.08	1.7	2.08	1.9	2.58	no	no
+539	X86	SCASD	2.3	2.75	2.6	3	2.4	2.83	2.4	2.83	2.9	3.67	no	no
+545	X86	XADD r8, r8	2	1.5	2	1.5	2	1.5	2	1.5	2	1.5	yes	yes
+546	X86	XADD r16, r16	2	1.5	2	1.5	2	1.5	2	1.5	2	1.5	yes	yes
+547	X86	XADD r32, r32	2	1.5	2	1.5	2	1.5	2	1.5	2	1.5	yes	yes
+549	X86	CMPXCHG r8, r8	6	6	6	6	6	6	6	6	6	6	yes	yes
+550	X86	CMPXCHG r16, r16	3	2	3	2	3	2	3	2	3	2	yes	yes
+551	X86	CMPXCHG r32, r32	3	2	3	2	3	2	3	2	3	2	yes	yes
+553	CMPX8	CMPXCHG8B	23	25.08	23	25	18	22	18	22	18	22.08	no	no
+555	X86	RDTSC		29.08		29.08		25		25		25	none	no
+556	X86	CPUID (EAX = 0)	16	16	16	16	16	16	16	16	16	16	yes	yes
+557	X86	CPUID (EAX = 1)	19	19	19	19	19	19	34	34	37	37	no	no
+569	X87	FNOP		2		2		2		2		2	none	yes
+570	X87	FXCH st(i)	1	1	1	1	1	1	1	1	1	1	yes	yes
+571	X87	FCHS	2	2	2	2	2	2	2	2	2	2	yes	yes
+572	X87	FABS	2	2	2	2	2	2	2	2	2	2	yes	yes
+573	X87	FTST		1		1		1		1		1	none	yes
+574	X87	FXAM		1		1		1		1		1	none	yes
+576	X87	FADD st(i), st (st = 0.0)	2	1	2	1	2	1	2	1	2	1	yes	yes
+577	X87	FADD st(i), st	3	1	3	1	3	1	3	1	3	1	yes	yes
+578	X87	FADD st, st(i), FXCH st(i)	3	3	3	3	3	2.42	3	2.42	3	2.42	yes	no
+579	X87	FMUL st(i), st (st = 0.0)	2	1	2	1	2	1	2	1	2	1	yes	yes
+580	X87	FMUL st(i), st	6	4	6	4	3	1	3	1	3	1	no	no
+581	X87	FMUL st, st(i), FXCH st(i)	6	4	6	4	3	2	3	2	3	2	no	no
+582	X87	FMUL + FADD st, st(i)	9		9		6		6		6		no	none
+583	X87	FMUL st(2i) FADD st(2i+1)	6		6		3		3		3		no	none
+584	X87	FDIV32 st(i), st	73.1	71.17	73.1	71.17	73	71.17	73	71.08	73	71.17	no	no
+585	X87	FDIV64 st(i), st	80.1	78.17	80.1	78.17	80.1	78.17	80.1	78.17	80	78.17	no	yes
+586	X87	FDIV80 st(i), st	80.1	78.17	80.1	78.17	80.1	78.17	80.1	78.17	80	78.17	no	yes
+587	X87	FDIV80 (0.0l/x)	11	11	11	11	11	11	11	11	11	11	yes	yes
+588	X87	FDIV80 (x/1.0l)	67.1	65.17	67	65.17	67	65.08	67	65.08	67	65.17	no	no
+589	X87	FDIV80 (x/2.0l)	67.1	65.17	67	65.17	67	65.08	67	65.08	67	65.17	no	no
+590	X87	FDIV80 (x/0.5l)	64.1	62.08	64	62.08	64	62.08	64	62.08	64	62.17	no	no
+591	X87	FSQRT32 st	129.2	129.5	129.2	129.33	121.1	121.25	121.1	121.33	121.1	121.33	no	no
+592	X87	FSQRT64 st	129.2	129.5	129.2	129.33	126.1	126.33	126.1	126.33	126.1	126.5	no	no
+593	X87	FSQRT80 st	128.2	128.58	128.2	128.33	116.1	116.25	116.1	116.33	116.1	116.33	no	no
+594	X87	FSQRT80 (0.0l)	11	11	11	11	11	11	11	11	11	11	yes	yes
+595	X87	FSQRT80 (1.0l)	83.1	83.17	83.1	83.17	73	73.17	73	73.17	73	73.25	no	no
+596	X87	FDECSTP		2		2		2		2		2	none	yes
+597	X87	FINCSTP		13		13		13		13		13	none	yes
+598	X87	FCOM st(i)		1		1		1		1		1	none	yes
+600	X87	FSIN80 (0.0)	11	11	11	11	11	11	11	11	11	11	yes	yes
+601	X87	FSIN80 (0.0) + FADD	12	13	12	13	12	12	12	12	12	12	yes	no
+602	X87	FSIN80 (1.0) + FADD	440.8	440.75	440.8	441.25	429.6	428.92	429.5	428.67	429.9	428.67	no	no
+603	X87	FSIN80 (4Pi) + FADD	499	499	499	499.75	289.4	288.33	289.3	288.33	289.6	288.17	no	no
+604	X87	FSIN80 (2Pi) + FADD	499.1	500.08	498.9	499.67	289.4	288.33	289.3	288.25	289.6	288.42	no	no
+605	X87	FSIN80 (Pi) + FADD	499.1	499.25	498.9	499.67	289.4	288.33	289.3	288.25	289.6	288.33	no	no
+606	X87	FSIN80 (Pi/2) + FADD	499	499.25	499	499.5	289.4	288.08	289.3	288.25	289.5	288.33	no	no
+607	X87	FSIN80 (Pi/4) + FADD	442.8	442.92	442.8	442.67	431.6	430.83	431.6	430.58	432	430.92	no	no
+608	X87	FSIN80 (Pi/8) + FADD	321.5	321	321.5	320.83	312.4	311.25	312.4	311.33	312.7	311.42	no	no
+609	X87	FSIN80 (Pi/16) + FADD	321.4	320.83	321.5	320.75	312.4	311.42	312.3	311.33	312.6	311.33	no	no
+610	X87	FSIN80 (Pi/32) + FADD	321.6	321.25	321.5	320.42	312.3	311.5	312.3	311.17	312.6	311.42	no	no
+611	X87	FCOS80 (0.73908513...)	323.5	325	323.5	324.75	315.4	316.25	315.3	316.33	315.7	316.25	no	no
+613	X87	FCOS80 (0.0) + FADD	14	16	14	16	14	15	14	15	14	15	yes	no
+614	X87	FCOS80 (1.0) + FADD	444.8	445.42	444.8	445.58	434.7	435	434.5	434.75	435	434.75	no	no
+615	X87	FCOS80 (4Pi) + FADD	502	502.58	501.9	503.33	293.4	293.33	293.3	293.17	293.6	293.25	no	no
+616	X87	FCOS80 (2Pi) + FADD	502	502.75	501.9	503.58	293.4	293.33	293.3	293.33	293.6	293.25	no	no
+617	X87	FCOS80 (Pi) + FADD	501.9	503.17	501.9	503.25	293.4	293.17	293.3	293.33	293.6	293.17	no	no
+618	X87	FCOS80 (Pi/2) + FADD	502.1	503.25	501.8	504.58	293.4	293.5	293.4	293.42	293.6	293.25	no	no
+619	X87	FCOS80 (Pi/4) + FADD	445.8	447	445.8	446.75	435.7	435.92	435.6	435.92	435.9	435.75	no	no
+620	X87	FCOS80 (Pi/8) + FADD	324.6	324.92	324.5	324.92	316.4	316.42	316.3	316.25	316.6	316.42	no	no
+621	X87	FCOS80 (Pi/16) + FADD	325.7	325	325.5	324.75	317.4	316.42	317.4	316.5	317.7	316.5	no	no
+622	X87	FCOS80 (Pi/32) + FADD	325.6	325	325.5	325.08	317.4	316.5	317.4	316.33	317.7	316.42	no	no

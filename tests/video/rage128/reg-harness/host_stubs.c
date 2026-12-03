@@ -760,6 +760,11 @@ rom_present(const char *fn)
 int  monitor_edid            = 0;
 char monitor_edid_path[1024] = { 0 };
 
+/* The emulator's "disable pixel and line doubling" setting, off as in a
+   default configuration, so the 320-wide doubled modes keep their
+   doubled renderer. */
+int disable_doubling = 0;
+
 const uint8_t *harness_edid_file     = NULL;
 size_t         harness_edid_file_len = 0;
 int            harness_msgbox_count  = 0;

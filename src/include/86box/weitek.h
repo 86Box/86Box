@@ -11,9 +11,8 @@
 #ifndef EMU_WEITEK_H
 #define EMU_WEITEK_H
 
-/* Optional [Machine] settings for the 386DX and 486 buses respectively. */
-extern int weitek_3167;
-extern int weitek_4167;
+/* Optional [Machine] settings */
+extern int weitek_fpu;
 
 #ifdef EMU_CPU_H
 extern int weitek_cpu_family_ok(const cpu_family_t *family);

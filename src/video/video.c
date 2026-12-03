@@ -221,6 +221,8 @@ typedef struct blit_data_struct {
     event_t  *wake_blit_thread;
     event_t  *blit_complete;
     event_t  *buffer_not_in_use;
+    void (*release_target)(void *);
+    void *release_target_opaque;
 } blit_data_t;
 
 static uint32_t cga_2_table[16];
@@ -279,6 +281,16 @@ video_wait_for_buffer_monitor(monitor_t *monitor)
     while (blit_data_ptr->buffer_in_use)
         thread_wait_event(blit_data_ptr->buffer_not_in_use, -1);
     thread_reset_event(blit_data_ptr->buffer_not_in_use);
+}
+
+void
+video_set_target_release_monitor(monitor_t *monitor, void (*release)(void *), void *opaque)
+{
+    blit_data_t *data = monitor->mon_blit_data_ptr;
+    if (data) {
+        data->release_target        = release;
+        data->release_target_opaque = opaque;
+    }
 }
 
 static void
@@ -945,6 +957,8 @@ video_monitor_close(monitor_t *monitor)
 
     blit_data_t *data = monitor->mon_blit_data_ptr;
 
+    if (data->release_target)
+        data->release_target(data->release_target_opaque);
     video_wait_for_blit_monitor(monitor);
     data->thread_run = 0;
     thread_set_event(data->wake_blit_thread);

@@ -17,9 +17,10 @@
 
    This kernel does the source-side half of the OV0 overlay for the
    whole overlay window in one dispatch, one thread per output pixel:
-   pick the nearest source sample, convert it to RGB, apply the
-   brightness and saturation from OV0_COLOUR_CNTL, and compute the
-   video-key compare against OV0_VIDEO_KEY_CLR and OV0_VIDEO_KEY_MSK.
+   run the scaler's vertical and horizontal filters over the source,
+   convert the result to RGB, apply the brightness and saturation from
+   OV0_COLOUR_CNTL, and compute the video-key compare against
+   OV0_VIDEO_KEY_CLR and OV0_VIDEO_KEY_MSK.
    rage128_gpu_ov0_compose dispatches it with 64-thread groups across a
    row and one group row per output line, then waits on its fence.
 
@@ -28,16 +29,21 @@
    rendered line, combines it with the video-key bit from this kernel
    and overwrites the pixels where video shows. The kernel must match
    that function's CPU path bit for bit: the same source fetch, the same
-   clamps and the same integer math as ov0_yuv_to_rgb. With R128_GPU=verify
+   filter taps, weights and rounding, the same clamps and the same
+   integer math as ov0_yuv_to_rgb. With R128_GPU=verify
    the CPU path runs as well and compares every pixel and key bit with
    this kernel's output. The CPU path alone handles a frame with the
    subpicture enabled, because this kernel does not blend it, and a
    window that rage128_gpu_ov0_compose refuses: zero width or height,
    either one over 4096, or an output buffer it cannot allocate.
 
-   Like the CPU model, the kernel takes the nearest sample; the scaler's
-   filter taps (OV0_FILTER_CNTL) are not modeled. The math is integer
-   only, so no floating-point contraction can make the two sides differ.
+   The filter model is the CPU compositor's; the comments on ov0_kernels,
+   ov0_v_taps and ov0_h_filter in vid_ati_rage128_ov0.c give its sources.
+   The CPU path filters each source column vertically once into a row
+   and reads the horizontal taps from it; this kernel filters the four
+   columns it needs itself, which gives the same values. The math is
+   integer only, so no floating-point contraction can make the two
+   sides differ.
 
    Each output word is [23:0] RGB, [24] alpha, which the host expands to
    0xff000000, and [25] the video-key match. */
@@ -53,17 +59,20 @@ layout(std430, binding = 1) writeonly buffer O { uint outw[]; };
 
 /* The field order is r128_ov0_frame_t in vid_ati_rage128.h, which the
    host pushes as one block; a change on either side must be made on
-   both. rage128_overlay_draw fills it from the active OV0 registers.
-   bright holds a signed value stored as uint. */
+   both, and the packing of its shared words is described there.
+   rage128_overlay_draw fills it from the active OV0 registers. */
 layout(push_constant) uniform P {
     uint fmt, w, h, vram_mask;
     uint h_step_y, h_step_c, h_rel0_y, h_rel0_c;
-    uint p1_x0, p1_xe, p2_x0, p2_xe, p3_x0, p3_xe;
+    uint x0s, p1_xe, p23_xe;
     uint v_acc0_y, v_acc0_c, v_inc;
-    uint src_h_y, src_h_c;
+    uint src_h;
     uint base0, pitch_y, base_u, pitch_u, base_v, pitch_v;
-    uint bright, sat_u, sat_v;
+    uint adjust;
     uint vkey_clr, vkey_msk;
+    uint ctl;
+    uint tile;
+    uint coef[5];
 } pc;
 
 /* One byte of video memory. The address wraps at vram_mask, as the CPU
@@ -73,6 +82,37 @@ vb(uint a)
 {
     a &= pc.vram_mask;
     return (vram[a >> 2] >> ((a & 3u) * 8u)) & 0xffu;
+}
+
+/* ov0_line_addr: the start of source line n of a plane, from its base,
+   pitch value and byte tb of the tile word. A linear plane steps by the
+   pitch; a tiled one by 64 bytes times the OV0_PITCH0_SKIP_LINES line
+   step inside a row of tiles and by the pitch value across into the
+   next row, counted from the first line OV0_BUF0_1ST_LINE_LSBS gives. */
+uint
+linead(uint base, uint pv, uint tb, uint n)
+{
+    if ((tb & 1u) == 0u)
+        return base + n * pv;
+
+    uint code = (tb >> 1) & 3u;
+    uint s    = (code == 0u) ? 8u : (1u << (code - 1u));
+    uint c    = (((tb >> 3) & 15u) + n * s) >> 4;
+
+    return base + 64u * s * (n - c) + pv * c;
+}
+
+/* ov0_src_addr: byte off of the line that starts at line; a tiled line
+   continues in the tile to the right, 1 KB further on. */
+uint
+srcad(uint line, uint off, bool tiled)
+{
+    if (!tiled)
+        return line + off;
+
+    uint xb = (line & 63u) + off;
+
+    return (line & ~63u) + ((xb >> 6) << 10) + (xb & 63u);
 }
 
 /* Expand a 5- or 6-bit channel to 8 bits as floor(c * 255 / 31) or
@@ -93,6 +133,94 @@ exp6(uint c)
     return (c * 255u) / 63u;
 }
 
+/* ov0_hc_coef: the modeled hard-coded coefficient set. */
+const uint HC[5] = uint[5](0x00002000u, 0x00051d0eu, 0x0f091b0du, 0x0e0e180cu, 0x0d13130du);
+
+/* Tap t of phase ph of filter which (0 horizontal luma, 1 horizontal
+   chroma, 2 vertical luma, 3 vertical chroma), as ov0_kernels builds
+   it: phases 5 to 7 mirror registers 3 to 1, the outer taps are signed
+   4-bit fields and the middle ones unsigned 7-bit fields. */
+int
+ktap(uint which, int ph, int t)
+{
+    int  p  = (ph < 5) ? ph : 8 - ph;
+    int  tt = (ph < 5) ? t : 3 - t;
+    uint c  = (((pc.ctl >> which) & 1u) != 0u) ? HC[p] : pc.coef[p];
+
+    if (tt == 0)
+        return int((c & 0xfu) ^ 8u) - 8;
+    if (tt == 1)
+        return int((c >> 8) & 0x7fu);
+    if (tt == 2)
+        return int((c >> 16) & 0x7fu);
+    return int(((c >> 24) & 0xfu) ^ 8u) - 8;
+}
+
+/* ov0_v_taps: the line index j of the second tap, and the weights of
+   lines j - 1 to j + 2 in w. */
+int
+vtaps(uint acc, bool four, uint which, out int w[4])
+{
+    int pos = int(acc - (four ? 0x300000u : 0x200000u));
+    int f   = (pos >> 17) & 7;
+
+    for (int t = 0; t < 4; t++)
+        w[t] = four ? ktap(which, f, t) : ((t == 1) ? 32 - 4 * f : ((t == 2) ? 4 * f : 0));
+    return pos >> 20;
+}
+
+/* ov0_v_filter: the byte at offset off of the four tap lines rows[],
+   tiled when tl is set, weighted, rounded and clamped. */
+int
+vfilt(uint rows[4], bool tl, uint off, int w[4])
+{
+    int s = 0;
+
+    for (int t = 0; t < 4; t++)
+        if (w[t] != 0)
+            s += w[t] * int(vb(srcad(rows[t], off, tl)));
+    return clamp((s + 16) >> 5, 0, 255);
+}
+
+/* Channel c (0 blue, 1 green, 2 red) of a 15 or 16 bpp pixel widened
+   to 8 bits, as video_15to32 and video_16to32 give it. */
+int
+rgb16ch(uint px, uint c)
+{
+    if (pc.fmt == 0x3u)
+        return int(exp5((px >> (5u * c)) & 31u));
+    if (c == 1u)
+        return int(exp6((px >> 5) & 63u));
+    return int(exp5((px >> (c == 0u ? 0u : 11u)) & 31u));
+}
+
+/* One vertically filtered value of channel c at source column x of the
+   P1 plane: luma for the YUV formats, a color channel for RGB. */
+int
+vp1(uint rows[4], bool tl, int x, int w[4], uint c)
+{
+    if (pc.fmt == 0xau)
+        return vfilt(rows, tl, uint(x), w);
+    if (pc.fmt == 0xbu)
+        return vfilt(rows, tl, uint(x) * 2u, w);
+    if (pc.fmt == 0xcu)
+        return vfilt(rows, tl, uint(x) * 2u + 1u, w);
+    if (pc.fmt == 0x6u)
+        return vfilt(rows, tl, uint(x) * 4u + c, w);
+    {
+        int s = 0;
+
+        for (int t = 0; t < 4; t++)
+            if (w[t] != 0) {
+                uint a = srcad(rows[t], uint(x) * 2u, tl);
+                uint b = srcad(rows[t], uint(x) * 2u + 1u, tl);
+
+                s += w[t] * rgb16ch(vb(a) | (vb(b) << 8), c);
+            }
+        return clamp((s + 16) >> 5, 0, 255);
+    }
+}
+
 void
 main()
 {
@@ -102,88 +230,132 @@ main()
     if (i >= pc.w || row >= pc.h)
         return;
 
-    /* Source line for this output line, in .20 fixed point. Subtracting
-       0x180000 removes the 1.5-line bias the DDX adds to the start value
-       (xf86-video-r128 r128_video.c R128DisplayVideo422 and
-       R128DisplayVideo420). The accumulator sum is the 32-bit value the
-       CPU path forms; a sum below the bias floors at line 0 before the
-       shift, as the CPU path's signed subtraction does, so it never
-       wraps to a large line number that the clamp would turn into the
-       last source line. Chroma lines step at half the luma rate. */
+    int  src_h_y = int(pc.src_h & 0xffffu);
+    int  src_h_c = int(pc.src_h >> 16);
+    int  p1_x0   = int(pc.x0s & 0xffu);
+    int  p2_x0   = int((pc.x0s >> 8) & 0xffu);
+    int  p3_x0   = int((pc.x0s >> 16) & 0xffu);
+    int  p1_xe   = int(pc.p1_xe);
+    int  p2_xe   = int(pc.p23_xe & 0xffffu);
+    int  p3_xe   = int(pc.p23_xe >> 16);
+    uint code_y  = (pc.ctl >> 4) & 7u;
+    uint code_c  = (pc.ctl >> 8) & 7u;
+    int  dsh_y   = (code_y > 1u) ? int(code_y) - 1 : 0;
+    int  dsh_c   = (code_c > 1u) ? int(code_c) - 1 : 0;
+    bool planar  = pc.fmt == 0xau;
+    bool packed  = pc.fmt == 0xbu || pc.fmt == 0xcu;
+    bool tl_y    = (pc.tile & 1u) != 0u;
+    bool tl_u    = ((pc.tile >> 8) & 1u) != 0u;
+    bool tl_v    = ((pc.tile >> 16) & 1u) != 0u;
+    /* OV0_HORZ_PICK_NEAREST and OV0_VERT_PICK_NEAREST: clear the phase
+       bits of every horizontal position and vertical accumulator, as
+       rage128_overlay_draw does */
+    uint h_phase = ((pc.ctl & 0x1000u) != 0u) ? ~0x000e0000u : ~0u;
+    uint v_phase = ((pc.ctl & 0x2000u) != 0u) ? ~0x000e0000u : ~0u;
+
+    /* Vertical taps, as rage128_overlay_draw takes them: the 32-bit
+       accumulator sums, the four-tap filter where the plane's STEP_BY
+       code is 0, packed chroma on the luma lines with the vertical
+       chroma kernel, every line clamped to the active lines, and each
+       line's start from linead. */
     uint acc_y = pc.v_acc0_y + row * pc.v_inc;
     uint acc_c = pc.v_acc0_c + row * (pc.v_inc >> 1);
-    int src_y  = clamp(int((acc_y >= 0x180000u ? acc_y - 0x180000u : 0u) >> 20),
-                       0, int(pc.src_h_y) - 1);
-    int src_yc = clamp(int((acc_c >= 0x180000u ? acc_c - 0x180000u : 0u) >> 20),
-                       0, int(pc.src_h_c) - 1);
+    int  w_y[4], w_c[4];
+    uint rows_y[4], rows_u[4], rows_v[4];
+    int  j_y = vtaps(acc_y & v_phase, code_y == 0u, 2u, w_y);
+    int  j_c = planar ? vtaps(acc_c & v_phase, code_c == 0u, 3u, w_c)
+                      : vtaps(acc_y & v_phase, code_y == 0u, 3u, w_c);
 
-    uint base_y = pc.base0 + uint(src_y) * pc.pitch_y;
-    uint base_u = pc.base_u + uint(src_yc) * pc.pitch_u;
-    uint base_v = pc.base_v + uint(src_yc) * pc.pitch_v;
+    for (int t = 0; t < 4; t++) {
+        int ly = clamp(j_y - 1 + t, 0, src_h_y - 1);
+        int lc = clamp(j_c - 1 + t, 0, src_h_c - 1);
 
-    int sx = clamp(int(pc.p1_x0) + int((pc.h_rel0_y + i * pc.h_step_y) >> 20),
-                   0, int(pc.p1_xe));
+        rows_y[t] = linead(pc.base0, pc.pitch_y, pc.tile & 0xffu, uint(ly));
+        rows_u[t] = linead(pc.base_u, pc.pitch_u, (pc.tile >> 8) & 0xffu, uint(lc));
+        rows_v[t] = linead(pc.base_v, pc.pitch_v, (pc.tile >> 16) & 0xffu, uint(lc));
+    }
 
-    uint vpx;
+    /* Horizontal taps (ov0_h_filter): the position's integer part names
+       the second tap, its top three fraction bits the phase, and taps
+       outside the plane read its first or last pixel. The steps are per
+       ECP clock, and pixel i takes the output of ECP clock i >> ECP_DIV,
+       as rage128_overlay_draw steps them. */
+    uint ie    = i >> ((pc.ctl >> 14) & 3u);
+    int  pos_y = int(pc.h_rel0_y + ie * pc.h_step_y);
+    int  jh_y  = pos_y >> 20;
+    int  fh_y  = (int(uint(pos_y) & h_phase) >> 17) & 7;
+
     int  y  = 0;
     int  cb = 0;
     int  cr = 0;
     uint rgb;
     bool alpha = true;
 
-    /* fmt is the OV0_SCALE_CNTL source-format code; the numbers match
-       RAGE128_OV0_SCALER_SOURCE_YUV12 and the other format defines in
-       vid_ati_rage128_regs.h. vpx holds the source word for RGB format
-       expansion; YUV formats supply the channels to the matrix below. */
-    if (pc.fmt == 0xau) { /* YUV12 planar 4:2:0: Cb from P2, Cr from P3 */
-        int  hc    = int((pc.h_rel0_c + i * pc.h_step_c) >> 20);
-        int  sxc_u = clamp(int(pc.p2_x0) + hc, 0, int(pc.p2_xe));
-        int  sxc_v = clamp(int(pc.p3_x0) + hc, 0, int(pc.p3_xe));
+    if (pc.fmt == 0x3u || pc.fmt == 0x4u || pc.fmt == 0x6u) {
+        rgb = 0u;
+        for (uint c = 0u; c < 3u; c++) {
+            int s = 0;
 
-        y   = int(vb(base_y + uint(sx)));
-        cb  = int(vb(base_u + uint(sxc_u)));
-        cr  = int(vb(base_v + uint(sxc_v)));
-        vpx = (uint(cr) << 16) | (uint(cb) << 8) | uint(y);
-    } else if (pc.fmt == 0xbu) { /* VYUY422 = YUY2: Y0 U Y1 V */
-        y   = int(vb(base_y + uint(sx) * 2u));
-        cb  = int(vb(base_y + uint(sx & ~1) * 2u + 1u));
-        cr  = int(vb(base_y + uint(sx & ~1) * 2u + 3u));
-        vpx = (uint(cr) << 16) | (uint(cb) << 8) | uint(y);
-    } else if (pc.fmt == 0xcu) { /* YVYU422 = UYVY: U Y0 V Y1 */
-        y   = int(vb(base_y + uint(sx) * 2u + 1u));
-        cb  = int(vb(base_y + uint(sx & ~1) * 2u));
-        cr  = int(vb(base_y + uint(sx & ~1) * 2u + 2u));
-        vpx = (uint(cr) << 16) | (uint(cb) << 8) | uint(y);
-    } else if (pc.fmt == 0x6u) { /* 32BPP */
-        uint a = base_y + uint(sx) * 4u;
+            for (int t = 0; t < 4; t++) {
+                int x = clamp(p1_x0 + (jh_y - 1 + t) * (1 << dsh_y), 0, p1_xe);
 
-        vpx = vb(a) | (vb(a + 1u) << 8) | (vb(a + 2u) << 16)
-            | (vb(a + 3u) << 24);
-    } else { /* 15/16BPP */
-        vpx = vb(base_y + uint(sx) * 2u)
-            | (vb(base_y + uint(sx) * 2u + 1u) << 8);
-    }
-
-    if (pc.fmt == 0x3u) {
-        uint c = vpx & 0x7fffu;
-
-        rgb = (exp5((c >> 10) & 31u) << 16) | (exp5((c >> 5) & 31u) << 8)
-            | exp5(c & 31u);
-    } else if (pc.fmt == 0x4u) {
-        uint c = vpx & 0xffffu;
-
-        rgb = (exp5((c >> 11) & 31u) << 16) | (exp6((c >> 5) & 63u) << 8)
-            | exp5(c & 31u);
-    } else if (pc.fmt == 0x6u) {
-        rgb   = vpx & 0xffffffu;
-        alpha = false;
+                s += ktap(0u, fh_y, t) * vp1(rows_y, tl_y, x, w_y, c);
+            }
+            rgb |= uint(clamp((s + 16) >> 5, 0, 255)) << (8u * c);
+        }
+        alpha = pc.fmt != 0x6u;
     } else {
-        y = clamp(y + int(pc.bright), 0, 255);
+        int pos_c, x0u, x0v, xeu, xev, dc;
+        int sy = 0, su = 0, sv = 0;
+
+        for (int t = 0; t < 4; t++) {
+            int x = clamp(p1_x0 + (jh_y - 1 + t) * (1 << dsh_y), 0, p1_xe);
+
+            sy += ktap(0u, fh_y, t) * vp1(rows_y, tl_y, x, w_y, 0u);
+        }
+        y = clamp((sy + 16) >> 5, 0, 255);
+        if (planar) {
+            pos_c = int(pc.h_rel0_c + ie * pc.h_step_c);
+            x0u   = p2_x0;
+            xeu   = p2_xe;
+            x0v   = p3_x0;
+            xev   = p3_xe;
+            dc    = dsh_c;
+        } else {
+            /* packed 4:2:2: half the luma position, on the luma lines */
+            pos_c = pos_y >> 1;
+            x0u = x0v = p1_x0 >> 1;
+            xeu = xev = p1_xe >> 1;
+            dc        = dsh_y;
+        }
+        {
+            int jc = pos_c >> 20;
+            int fc = (int(uint(pos_c) & h_phase) >> 17) & 7;
+
+            for (int t = 0; t < 4; t++) {
+                int  xu = clamp(x0u + (jc - 1 + t) * (1 << dc), 0, xeu);
+                int  xv = clamp(x0v + (jc - 1 + t) * (1 << dc), 0, xev);
+                int  k  = ktap(1u, fc, t);
+                uint ob = (pc.fmt == 0xbu) ? 1u : 0u;
+
+                if (planar) {
+                    su += k * vfilt(rows_u, tl_u, uint(xu), w_c);
+                    sv += k * vfilt(rows_v, tl_v, uint(xv), w_c);
+                } else {
+                    su += k * vfilt(rows_y, tl_y, uint(xu) * 4u + ob, w_c);
+                    sv += k * vfilt(rows_y, tl_y, uint(xv) * 4u + ob + 2u, w_c);
+                }
+            }
+        }
+        cb  = clamp((su + 16) >> 5, 0, 255);
+        cr  = clamp((sv + 16) >> 5, 0, 255);
+
+        y = clamp(y + (int(pc.adjust << 24) >> 24), 0, 255);
         /* Saturation scales Cb and Cr about 128 by sat / 16. They are not
            clamped after it, as on the CPU path; only the RGB result of
            the matrix below is. The matrix is r128_yuv_to_rgb's. */
-        cb = 128 + (((cb - 128) * int(pc.sat_u)) >> 4);
-        cr = 128 + (((cr - 128) * int(pc.sat_v)) >> 4);
+        cb = 128 + (((cb - 128) * int((pc.adjust >> 8) & 0xffu)) >> 4);
+        cr = 128 + (((cr - 128) * int((pc.adjust >> 16) & 0xffu)) >> 4);
         {
             int c = y - 16;
             int d = cb - 128;

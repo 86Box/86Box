@@ -281,7 +281,7 @@ tvis_recalctimings(svga_t *svga)
     if (svga->crtc[0x30] || svga->vidclock)
         svga->clock = (cpuclock * (double) (1ULL << 32)) / 28636363.0;
 
-    svga->vertical_linedbl = !svga->interlace && (svga->vtotal < 400);
+    svga->vertical_linedbl = !svga->interlace && (svga->vtotal < 400) && !disable_doubling;
     tv_halved              = svga->crtc[0x30] && !(svga->seqregs[0x25] & 0x20);
     if (tv_halved && (svga->render != svga_render_blank)) {
         svga->hdisp >>= 1;

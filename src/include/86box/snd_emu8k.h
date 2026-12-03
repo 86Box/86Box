@@ -324,6 +324,8 @@ typedef struct emu8k_voice_t {
     };
 
     int env_engine_on;
+    uint16_t vol_trigger_clock;
+    uint8_t  vol_trigger_pending;
 
     emu8k_mem_internal_t addr;
     emu8k_mem_internal_t loop_start;
@@ -465,6 +467,8 @@ typedef struct emu8k_t {
 
     int     pos;
     int32_t buffer[WTBUFLEN * 2];
+
+    const int *clock; /* NULL: the shared wavetable clock */
 
     uint16_t addr;
 } emu8k_t;

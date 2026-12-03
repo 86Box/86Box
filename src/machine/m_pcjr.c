@@ -595,25 +595,13 @@ kbd_ppi_out_pb(uint8_t val, void *priv)
     if (cassette != NULL)
         pc_cas_set_motor(cassette, (pcjr->pb & 0x08) == 0);
 
-    speaker_update();
-    speaker_gated  = val & 1;
-    speaker_enable = val & 2;
-    if (speaker_enable)
-        was_speaker_enable = 1;
+    speaker_set_input(val & 1, val & 2);
     pit_devs[0].set_gate(pit_devs[0].data, 2, val & 1);
-    sn76489_mute = speaker_mute = 1;
-    switch (val & 0x60) {
-        case 0x00:
-            speaker_mute = 0;
-            break;
-
-        case 0x60:
-            sn76489_mute = 0;
-            break;
-
-        default:
-            break;
-    }
+    /* The internal piezo beeper only ever plays the timer and PB1, unless
+       PB4 disables it. PB5-PB6 pick one source for the audio output:
+       00 timer, 01 cassette, 10 I/O channel, 11 the 76496. */
+    speaker_mute = (val & 0x10) && (val & 0x60);
+    sn76489_mute = (val & 0x60) != 0x60;
 }
 
 /* 8255 port A is a plain latch on the PCjr. */

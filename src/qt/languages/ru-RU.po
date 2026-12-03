@@ -205,6 +205,9 @@ msgstr "Вылеты развёртки"
 msgid "Change contrast for monochrome display"
 msgstr "Изменить контрастность монохромного дисплея"
 
+msgid "Disable pixel and line doubling"
+msgstr ""
+
 msgid "&Media"
 msgstr "&Носители"
 
@@ -454,17 +457,11 @@ msgstr "%1 МГц"
 msgid "FPU:"
 msgstr "FPU:"
 
-msgid "Memory-mapped floating-point coprocessor at C0000000h. Compatible programs can use it alongside or in place of a 387."
+msgid "Weitek WTL 3167/4167 coprocessor"
+msgstr "Сопроцессор Weitek WTL 3167/4167"
+
+msgid "Memory-mapped floating-point coprocessor at C0000000h for compatible 386/486 software."
 msgstr ""
-
-msgid "Weitek WTL 3167 coprocessor"
-msgstr "Сопроцессор Weitek WTL 3167"
-
-msgid "Memory-mapped floating-point coprocessor at C0000000h for compatible 486 software."
-msgstr ""
-
-msgid "Weitek WTL 4167 coprocessor"
-msgstr "Сопроцессор Weitek WTL 4167"
 
 msgid "Internal"
 msgstr "Встроенный"
@@ -1095,9 +1092,6 @@ msgstr "Другие съёмные устройства"
 msgid "Other peripherals"
 msgstr "Другая периферия"
 
-msgid "empty"
-msgstr "пусто"
-
 msgid "CompactFlash: %1 (write-protected)"
 msgstr ""
 
@@ -1504,6 +1498,51 @@ msgstr ""
 
 msgid "%1 Device Configuration"
 msgstr "Конфигурация устройства %1"
+
+msgid "Advanced"
+msgstr ""
+
+msgid "Compatibility"
+msgstr ""
+
+msgid "Floppy port switching (SW3-1)"
+msgstr ""
+
+msgid "Automatic port exchange"
+msgstr ""
+
+msgid "Fixed port range"
+msgstr ""
+
+msgid "Floppy density preference (SW3-2)"
+msgstr ""
+
+msgid "From configured drives"
+msgstr ""
+
+msgid "1 MB (2HD)"
+msgstr ""
+
+msgid "640 KB (2DD)"
+msgstr ""
+
+msgid "Raise IRQ 2 on every vertical retrace"
+msgstr ""
+
+msgid "Skip BIOS timer checks (CPU upgrades)"
+msgstr ""
+
+msgid "Override CPU type in BDA (0480h)"
+msgstr ""
+
+msgid "Graphics GDC clock (SW2-8)"
+msgstr ""
+
+msgid "2.5 MHz"
+msgstr ""
+
+msgid "5 MHz"
+msgstr ""
 
 msgid "Monitor in sleep mode"
 msgstr "Монитор в спящем режиме"
@@ -3719,9 +3758,6 @@ msgid "Dark"
 msgstr "Тёмная"
 
 msgid "Style:"
-msgstr ""
-
-msgid "Windows 11"
 msgstr ""
 
 msgid "Windows Native"

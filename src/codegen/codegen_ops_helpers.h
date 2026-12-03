@@ -172,8 +172,17 @@ CHECK_STACK_LIMITS(codeblock_t *block, ir_data_t *ir, int addr_reg, int n, int t
 static inline int
 immediate_off_first_page(codeblock_t *block, uint32_t addr, int len)
 {
-    if (!(((addr + len - 1) ^ block->pc) & ~0xfff))
+    if (!(((addr + len - 1) ^ block->pc) & ~0xfff)) {
+        /*Read from RAM all the same, but a byte the timing model priced by
+          its value is code: a rewrite of it recompiles the block*/
+        for (int c = 0; c < 8; c++) {
+            if ((codegen_op_priced & (1 << c)) && ((codegen_op_priced_pc + c - addr) < (uint32_t) len)) {
+                codegen_mark_code_present(block, addr, len);
+                break;
+            }
+        }
         return 0;
+    }
     codegen_mark_code_present(block, addr, len);
     return 1;
 }

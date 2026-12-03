@@ -41,6 +41,7 @@
 #include <86box/rom.h>
 #include <86box/sound.h>
 #include <86box/snd_speaker.h>
+#include <86box/snd_sn76489.h>
 #include <86box/video.h>
 #include <86box/keyboard.h>
 #include <86box/plat_unused.h>
@@ -428,13 +429,11 @@ kbd_pb_w(xtkbd_t *kbd, uint8_t val)
         (kbd->type == KBD_TYPE_PRAVETZ)) && (cassette != NULL))
         pc_cas_set_motor(cassette, (kbd->pb & 0x08) == 0);
 
-    speaker_update();
-
-    speaker_gated  = val & 1;
-    speaker_enable = val & 2;
-
-    if (speaker_enable)
-        was_speaker_enable = 1;
+    speaker_set_input(val & 1, val & 2);
+    /* Tandy 1000: PB4 disables the internal speaker, which the 76496 drives
+       with its tones and the timer mixed in. */
+    if (kbd->type == KBD_TYPE_TANDY)
+        sn76489_mute = !!(val & 0x10);
     pit_devs[0].set_gate(pit_devs[0].data, 2, val & 1);
 
     if (val & 0x80) {

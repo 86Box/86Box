@@ -204,6 +204,9 @@ msgstr "오버스캔"
 msgid "Change contrast for monochrome display"
 msgstr "흑백 표시를 위한 밝기 조정"
 
+msgid "Disable pixel and line doubling"
+msgstr ""
+
 msgid "&Media"
 msgstr "미디어(&M)"
 
@@ -453,16 +456,10 @@ msgstr "%1 MHz"
 msgid "FPU:"
 msgstr "FPU:"
 
-msgid "Memory-mapped floating-point coprocessor at C0000000h. Compatible programs can use it alongside or in place of a 387."
+msgid "Weitek WTL 3167/4167 coprocessor"
 msgstr ""
 
-msgid "Weitek WTL 3167 coprocessor"
-msgstr ""
-
-msgid "Memory-mapped floating-point coprocessor at C0000000h for compatible 486 software."
-msgstr ""
-
-msgid "Weitek WTL 4167 coprocessor"
+msgid "Memory-mapped floating-point coprocessor at C0000000h for compatible 386/486 software."
 msgstr ""
 
 msgid "Internal"
@@ -1099,9 +1096,6 @@ msgstr "기타 이동식 저장장치"
 msgid "Other peripherals"
 msgstr "기타 주변기기"
 
-msgid "empty"
-msgstr ""
-
 msgid "CompactFlash: %1 (write-protected)"
 msgstr ""
 
@@ -1509,6 +1503,51 @@ msgstr ""
 
 msgid "%1 Device Configuration"
 msgstr "%1 장치 설정"
+
+msgid "Advanced"
+msgstr ""
+
+msgid "Compatibility"
+msgstr ""
+
+msgid "Floppy port switching (SW3-1)"
+msgstr ""
+
+msgid "Automatic port exchange"
+msgstr ""
+
+msgid "Fixed port range"
+msgstr ""
+
+msgid "Floppy density preference (SW3-2)"
+msgstr ""
+
+msgid "From configured drives"
+msgstr ""
+
+msgid "1 MB (2HD)"
+msgstr ""
+
+msgid "640 KB (2DD)"
+msgstr ""
+
+msgid "Raise IRQ 2 on every vertical retrace"
+msgstr ""
+
+msgid "Skip BIOS timer checks (CPU upgrades)"
+msgstr ""
+
+msgid "Override CPU type in BDA (0480h)"
+msgstr ""
+
+msgid "Graphics GDC clock (SW2-8)"
+msgstr ""
+
+msgid "2.5 MHz"
+msgstr ""
+
+msgid "5 MHz"
+msgstr ""
 
 msgid "Monitor in sleep mode"
 msgstr "모니터 절전 모드"
@@ -3763,9 +3802,6 @@ msgid "Dark"
 msgstr "어둡게"
 
 msgid "Style:"
-msgstr ""
-
-msgid "Windows 11"
 msgstr ""
 
 msgid "Windows Native"

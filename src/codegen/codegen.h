@@ -457,15 +457,51 @@ extern void (*codegen_timing_block_start)(void);
 extern void (*codegen_timing_block_end)(void);
 extern int (*codegen_timing_jump_cycles)(void);
 
+/*The AMD-K5's branch prediction tags: one per 16-byte half of an
+  instruction cache line, kept across blocks like the cache they live in*/
+#define CODEGEN_TIMING_K5_HALVES 1024
+
+typedef struct codegen_timing_k5_pred_t {
+    uint32_t start;   /*the branch's first byte*/
+    int      result;  /*-1 until its group is flushed*/
+    int      deficit; /*-1 until its successor dispatched*/
+} codegen_timing_k5_pred_t;
+
+typedef struct codegen_timing_k5_tag_t {
+    uint32_t                 half; /*address >> 4, so another line at the index is fresh*/
+    int                      valid;
+    int                      charged;
+    codegen_timing_k5_pred_t pred;
+} codegen_timing_k5_tag_t;
+
 /*What a model's block start keeps from the block before*/
 typedef struct codegen_timing_state_t {
     uint32_t regmask_modified;
     int      fpu_latency;
     int      fpu_st_latency[8];
+    /*The K5 model's only; no other model reads or writes these. k5_await
+      is -1 for none, CODEGEN_TIMING_K5_HALVES for k5_first, else the index
+      of the tag whose prediction it is*/
+    codegen_timing_k5_tag_t  k5_half_tag[CODEGEN_TIMING_K5_HALVES];
+    codegen_timing_k5_pred_t k5_first;
+    int                      k5_first_valid;
+    int                      k5_await;
 } codegen_timing_state_t;
 
 extern void (*codegen_timing_save)(codegen_timing_state_t *state);
 extern void (*codegen_timing_load)(const codegen_timing_state_t *state);
+
+/*Set by a timing model's opcode hook: bit n when the charge it gave depends on
+  the value of byte n counted from fetchdat's first byte (a displacement, an
+  immediate), not only on its length; past fetchdat's own bytes too, for one
+  the model read from the code. A block that reads its immediates from RAM
+  (CODEBLOCK_NO_IMMEDIATES) still marks such bytes as code, so a rewrite of
+  them compiles the block again and prices the new value. Copied, with the
+  address of fetchdat's first byte, into codegen_op_priced and
+  codegen_op_priced_pc as the instruction is compiled*/
+extern uint8_t  codegen_timing_priced;
+extern uint8_t  codegen_op_priced;
+extern uint32_t codegen_op_priced_pc;
 
 typedef struct codegen_timing_t {
     void (*start)(void);
@@ -486,6 +522,10 @@ extern codegen_timing_t codegen_timing_486;
 extern codegen_timing_t codegen_timing_winchip;
 extern codegen_timing_t codegen_timing_winchip2;
 extern codegen_timing_t codegen_timing_k5;
+/* Zero times an SSA/5 (CPUID model 0), one a 5k86 (models 1, 2 and 3). Set
+   where the K5 timing model is selected; the two generations differ by more
+   than a clock speed. */
+extern int              k5_model_1_2;
 extern codegen_timing_t codegen_timing_k6;
 extern codegen_timing_t codegen_timing_p6;
 

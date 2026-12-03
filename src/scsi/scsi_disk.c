@@ -1321,6 +1321,20 @@ scsi_disk_command(scsi_common_t *sc, const uint8_t *cdb)
                 if (cdb[0] == GPCMD_MODE_SENSE_6) {
                     len = scsi_disk_mode_sense(dev, dev->temp_buffer, 4,
                                                cdb[2], block_desc);
+                    if (block_desc && alloc_length == 0x40 &&
+                        ((cdb[2] == 0x3f) || (cdb[2] == 0xff)) &&
+                        dev->drv->bus_type == HDD_BUS_SCSI &&
+                        hdd_scsi_controller_requires_nec_scsi1(scsi_bus_get_controller_internal_name(scsi_bus))) {
+                        /* The PC-9801-55 BIOS reads geometry at fixed offsets in
+                           this reply. Its drive table shares the upper cylinder
+                           nibble with the sector size and drive flags. */
+                        const uint32_t cylinders = MIN(dev->drv->tracks, 0x1000u);
+                        dev->temp_buffer[0x17] = dev->drv->hpc;
+                        dev->temp_buffer[0x1f] = dev->drv->spt;
+                        dev->temp_buffer[0x28] &= ~0x40;
+                        dev->temp_buffer[0x2f] = cylinders >> 8;
+                        dev->temp_buffer[0x30] = cylinders & 0xff;
+                    }
                     dev->temp_buffer[0] = len - 1;
                     len                 = MIN(len, alloc_length);
                     dev->temp_buffer[1] = 0;
@@ -1826,7 +1840,8 @@ scsi_disk_hard_reset(void)
 
             valid = 1;
 
-            hdd_preset_apply(c);
+            const char *ctrl_name = scsi_bus_get_controller_internal_name(scsi_bus);
+            hdd_preset_apply_for_scsi_controller(c, ctrl_name);
 
             if (hdd[c].priv == NULL) {
                 hdd[c].priv  = (scsi_disk_t *) calloc(1, sizeof(scsi_disk_t));

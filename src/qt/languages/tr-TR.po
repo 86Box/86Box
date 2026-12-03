@@ -204,6 +204,9 @@ msgstr "Aşırı taraması"
 msgid "Change contrast for monochrome display"
 msgstr "Gri tonlu görüntü için kontrastı değiştir"
 
+msgid "Disable pixel and line doubling"
+msgstr ""
+
 msgid "&Media"
 msgstr "&Medya"
 
@@ -453,22 +456,13 @@ msgstr "%1 MHz"
 msgid "FPU:"
 msgstr "Matematik işlem birimi (FPU):"
 
-msgid "Memory-mapped floating-point coprocessor at C0000000h. Compatible programs can use it alongside or in place of a 387."
-msgstr ""
-"C0000000h adresindeki bellek-eşlenmiş matematik işlem birimi (FPU). "
-"Destekleyen programlar bu birimi bir 387'nin yanında ya da onun yerine "
-"kullanabilir."
+msgid "Weitek WTL 3167/4167 coprocessor"
+msgstr "Weitek WTL 3167/4167 matematik işlem birimi (FPU)"
 
-msgid "Weitek WTL 3167 coprocessor"
-msgstr "Weitek WTL 3167 matematik işlem birimi (FPU)"
-
-msgid "Memory-mapped floating-point coprocessor at C0000000h for compatible 486 software."
+msgid "Memory-mapped floating-point coprocessor at C0000000h for compatible 386/486 software."
 msgstr ""
-"Destekleyen 486 yazılımları için C0000000h adresindeki bellek-eşlenmiş "
+"Destekleyen 386/486 yazılımları için C0000000h adresindeki bellek-eşlenmiş "
 "matematik işlem birimi (FPU)."
-
-msgid "Weitek WTL 4167 coprocessor"
-msgstr "Weitek WTL 4167 matematik işlem birimi (FPU)"
 
 msgid "Internal"
 msgstr "Dahili"
@@ -1108,9 +1102,6 @@ msgstr "Diğer kaldırılabilir aygıtlar"
 msgid "Other peripherals"
 msgstr "Diğer çevre birimleri"
 
-msgid "empty"
-msgstr "boş"
-
 msgid "CompactFlash: %1 (write-protected)"
 msgstr "CompactFlash: %1 (yazma korumalı)"
 
@@ -1513,6 +1504,51 @@ msgstr ""
 
 msgid "%1 Device Configuration"
 msgstr "%1 Aygıt Seçenekleri"
+
+msgid "Advanced"
+msgstr ""
+
+msgid "Compatibility"
+msgstr ""
+
+msgid "Floppy port switching (SW3-1)"
+msgstr ""
+
+msgid "Automatic port exchange"
+msgstr ""
+
+msgid "Fixed port range"
+msgstr ""
+
+msgid "Floppy density preference (SW3-2)"
+msgstr ""
+
+msgid "From configured drives"
+msgstr ""
+
+msgid "1 MB (2HD)"
+msgstr ""
+
+msgid "640 KB (2DD)"
+msgstr ""
+
+msgid "Raise IRQ 2 on every vertical retrace"
+msgstr ""
+
+msgid "Skip BIOS timer checks (CPU upgrades)"
+msgstr ""
+
+msgid "Override CPU type in BDA (0480h)"
+msgstr ""
+
+msgid "Graphics GDC clock (SW2-8)"
+msgstr ""
+
+msgid "2.5 MHz"
+msgstr ""
+
+msgid "5 MHz"
+msgstr ""
 
 msgid "Monitor in sleep mode"
 msgstr "Monitör uyku modunda"
@@ -3775,9 +3811,6 @@ msgid "Dark"
 msgstr "Koyu"
 
 msgid "Style:"
-msgstr ""
-
-msgid "Windows 11"
 msgstr ""
 
 msgid "Windows Native"

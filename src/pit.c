@@ -437,19 +437,10 @@ pit_refresh_timer_at(int new_out, int old_out, UNUSED(void *priv))
 void
 pit_speaker_timer(int new_out, UNUSED(int old_out), UNUSED(void *priv))
 {
-    int l;
-
     if (cassette != NULL)
         pc_cas_set_out(cassette, new_out);
 
-    speaker_update();
-
-    uint16_t count = pit_devs[0].get_count(pit_devs[0].data, 2);
-    l              = count ? count : 0x10000;
-    if (l < 25)
-        speakon = 0;
-    else
-        speakon = new_out;
+    speaker_set_out(new_out);
 
     ppispeakon = new_out;
 }
@@ -538,8 +529,10 @@ pit_close(void *priv)
     if (dev == pit_ps2_watchdog)
         pit_ps2_watchdog = NULL;
 
-    if (dev != NULL)
+    if (dev != NULL) {
+        timer_disable(&dev->callback_timer);
         free(dev);
+    }
 }
 
 static void *
@@ -1568,19 +1561,10 @@ pit_refresh_timer_at(int new_out, int old_out, UNUSED(void *priv))
 void
 pit_speaker_timer(int new_out, UNUSED(int old_out), UNUSED(void *priv))
 {
-    int l;
-
     if (cassette != NULL)
         pc_cas_set_out(cassette, new_out);
 
-    speaker_update();
-
-    uint16_t count = pit_devs[0].get_count(pit_devs[0].data, 2);
-    l              = count ? count : 0x10000;
-    if (l < 25)
-        speakon = 0;
-    else
-        speakon = new_out;
+    speaker_set_out(new_out);
 
     ppispeakon = new_out;
 }
@@ -1667,8 +1651,10 @@ pit_close(void *priv)
     if (dev == pit_ps2_watchdog)
         pit_ps2_watchdog = NULL;
 
-    if (dev != NULL)
+    if (dev != NULL) {
+        timer_disable(&dev->callback_timer);
         free(dev);
+    }
 }
 
 static void *

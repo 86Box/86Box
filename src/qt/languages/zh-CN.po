@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-11-25 08:50+0000\n"
+"PO-Revision-Date: 2026-12-02 11:20+0000\n"
 "Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
@@ -204,6 +204,9 @@ msgstr "过扫描"
 
 msgid "Change contrast for monochrome display"
 msgstr "更改单色显示对比度"
+
+msgid "Disable pixel and line doubling"
+msgstr "禁用像素和行倍增"
 
 msgid "&Media"
 msgstr "介质(&M)"
@@ -454,17 +457,11 @@ msgstr "%1 MHz"
 msgid "FPU:"
 msgstr "浮点处理器 (FPU):"
 
-msgid "Memory-mapped floating-point coprocessor at C0000000h. Compatible programs can use it alongside or in place of a 387."
-msgstr ""
+msgid "Weitek WTL 3167/4167 coprocessor"
+msgstr "Weitek WTL 3167/4167 协处理器"
 
-msgid "Weitek WTL 3167 coprocessor"
-msgstr ""
-
-msgid "Memory-mapped floating-point coprocessor at C0000000h for compatible 486 software."
-msgstr ""
-
-msgid "Weitek WTL 4167 coprocessor"
-msgstr ""
+msgid "Memory-mapped floating-point coprocessor at C0000000h for compatible 386/486 software."
+msgstr "位于 C0000000h 地址处的内存映射浮点协处理器，供兼容 386/486 的软件使用。"
 
 msgid "Internal"
 msgstr "内置"
@@ -1016,7 +1013,7 @@ msgid "%1 (not detected)"
 msgstr "%1 (未检测到)"
 
 msgid "%1 Hz (host will resample)"
-msgstr ""
+msgstr "%1 Hz（主机将进行重采样）"
 
 msgid "Network"
 msgstr "网络"
@@ -1093,53 +1090,54 @@ msgstr "其他可移动设备"
 msgid "Other peripherals"
 msgstr "其他外围设备"
 
-msgid "empty"
-msgstr ""
-
 msgid "CompactFlash: %1 (write-protected)"
-msgstr ""
+msgstr "CompactFlash： %1（写保护）"
 
 msgid "CompactFlash: %1"
-msgstr ""
+msgstr "CompactFlash: %1"
 
 msgid "Empty (take the card out)"
-msgstr ""
+msgstr "清空（取出卡）"
 
 msgid "CompactFlash"
-msgstr ""
+msgstr "CompactFlash"
 
 msgid "&New CompactFlash card…"
-msgstr ""
+msgstr "新建CompactFlash（CF）卡(&N)…"
 
 msgid "New CompactFlash card"
-msgstr ""
+msgstr "新建CompactFlash（CF）卡"
 
 msgid "Insert CompactFlash card"
-msgstr ""
+msgstr "插入CompactFlash（CF）卡"
 
 msgid "&Remove CompactFlash card"
-msgstr ""
+msgstr "移除CompactFlash（CF）卡(&R)"
 
 msgid "Could not use %1 as a CompactFlash image."
-msgstr ""
+msgstr "无法将 %1 用作 CompactFlash 映像。"
 
 msgid "PCMCIA"
-msgstr ""
+msgstr "PCMCIA"
 
 msgid "PC Card controller (Cirrus Logic CL-PD6722, ISA, ports 3E0h-3E1h)"
-msgstr ""
+msgstr "PC卡控制器（Cirrus Logic CL-PD6722，ISA，端口3E0h-3E1h）"
 
 msgid "An Intel 82365SL-compatible PC Card (PCMCIA) controller with two sockets, as found in laptops and on PC Card adapter cards.\nDOS card and socket services, Windows 95/98 and Linux (i82365) find it."
 msgstr ""
+"带有两个插槽的Intel "
+"82365SL兼容PC卡（PCMCIA）控制器，常见于笔记本电脑和PC卡转接卡。\n"
+"DOS下的Card Services和Socket Services、Windows 95/"
+"98以及Linux（i82365）驱动均可识别该控制器。"
 
 msgid "Network:"
 msgstr "网络："
 
 msgid "Socket %1"
-msgstr ""
+msgstr "插槽 %1"
 
 msgid "Socket %1: %2"
-msgstr ""
+msgstr "插槽 %1：%2"
 
 msgid "Other devices"
 msgstr "其他设备"
@@ -1311,7 +1309,7 @@ msgid "MD DATA images"
 msgstr "MD DATA镜像"
 
 msgid "&MD DATA %1 (%2): %3"
-msgstr ""
+msgstr "MD DATA %1 (%2): %3 (&M)"
 
 msgid "MD DATA %1 (%2): %3"
 msgstr "MD DATA %1 (%2): %3"
@@ -1371,7 +1369,7 @@ msgid "Machine type \"%s\""
 msgstr ""
 
 msgid "Video card \"%s\""
-msgstr ""
+msgstr "显卡“%s”"
 
 msgid "Keyboard \"%s\""
 msgstr "键盘“%s”"
@@ -1410,16 +1408,16 @@ msgid "SCSI card \"%s\""
 msgstr "SCSI卡“%s”"
 
 msgid "Floppy controller \"%s\""
-msgstr ""
+msgstr "软盘控制器“%s”"
 
 msgid "Disk controller \"%s\""
-msgstr ""
+msgstr "磁盘控制器“%s”"
 
 msgid "CD-ROM interface \"%s\""
 msgstr ""
 
 msgid "Memory expansion card \"%s\""
-msgstr ""
+msgstr "内存扩展卡“%s”"
 
 msgid "ROM expansion card \"%s\""
 msgstr ""
@@ -1428,13 +1426,13 @@ msgid "RTC card \"%s\""
 msgstr ""
 
 msgid "The image \"%s\" exceeds the maximum capacity of this drive and will be ignored."
-msgstr ""
+msgstr "镜像“%s”超出了驱动器支持的最大容量，将被忽略。"
 
 msgid "%s was not connected: every USB port of this machine is in use."
-msgstr ""
+msgstr "%s未连接：设备的所有USB口均已被占用。"
 
 msgid "%s was not connected: this machine has no USB controller that can take devices."
-msgstr ""
+msgstr "%s未连接：当前机型没有可供设备连接的USB控制器。"
 
 msgid "Do you want to save the settings?"
 msgstr "要保存设置吗？"
@@ -1481,11 +1479,56 @@ msgstr "无法创建镜像"
 msgid "%1 Device Configuration"
 msgstr "%1 设备配置"
 
+msgid "Advanced"
+msgstr "高级"
+
+msgid "Compatibility"
+msgstr "兼容性"
+
+msgid "Floppy port switching (SW3-1)"
+msgstr "软驱端口切换（SW3-1）"
+
+msgid "Automatic port exchange"
+msgstr "自动端口交换"
+
+msgid "Fixed port range"
+msgstr "固定端口范围"
+
+msgid "Floppy density preference (SW3-2)"
+msgstr "软盘密度偏好（SW3-2）"
+
+msgid "From configured drives"
+msgstr "遵从驱动器设置"
+
+msgid "1 MB (2HD)"
+msgstr "1 MB (2HD)"
+
+msgid "640 KB (2DD)"
+msgstr "640 KB (2DD)"
+
+msgid "Raise IRQ 2 on every vertical retrace"
+msgstr "每次垂直回扫时触发IRQ 2"
+
+msgid "Skip BIOS timer checks (CPU upgrades)"
+msgstr "跳过BIOS计时器检查（升级CPU）"
+
+msgid "Override CPU type in BDA (0480h)"
+msgstr "覆写BDA（0480h）中的CPU类型信息"
+
+msgid "Graphics GDC clock (SW2-8)"
+msgstr "图形GDC时钟（SW2-8）"
+
+msgid "2.5 MHz"
+msgstr "2.5 MHz"
+
+msgid "5 MHz"
+msgstr "5 MHz"
+
 msgid "Monitor in sleep mode"
-msgstr "显示器处在睡眠状态"
+msgstr "显示器处于睡眠状态"
 
 msgid "GLSL shaders"
-msgstr "GLSL 着色器"
+msgstr "GLSL着色器"
 
 msgid "You are loading an unsupported configuration"
 msgstr "正在加载不受支持的配置"
@@ -2133,7 +2176,7 @@ msgid "Auto"
 msgstr "自动"
 
 msgid "Fast"
-msgstr "快"
+msgstr "快速"
 
 msgid "Auto-pause on focus loss"
 msgstr "失去焦点时自动暂停"
@@ -3301,9 +3344,8 @@ msgstr "弹出 %1(&J)"
 msgid "&Unmute"
 msgstr "解除静音(&U)"
 
-#, fuzzy
 msgid "Exact 80-bit FPU arithmetic (SoftFloat)"
-msgstr "软浮点FPU"
+msgstr "精确80位浮点运算（SoftFloat）"
 
 msgid "[Generic] RAM Disk (max. speed)"
 msgstr "[通用] 内存盘 (最大速度)"
@@ -3711,9 +3753,6 @@ msgstr "暗色"
 
 msgid "Style:"
 msgstr "样式："
-
-msgid "Windows 11"
-msgstr ""
 
 msgid "Windows Native"
 msgstr "Windows原生"
@@ -4285,7 +4324,7 @@ msgid "Too many breakpoints."
 msgstr "断点过多。"
 
 msgid "Stopped: %1"
-msgstr ""
+msgstr "已停止：%1"
 
 msgid "The emulator is busy; the view was not updated."
 msgstr "模拟器正忙，视图未更新。"
@@ -4505,7 +4544,7 @@ msgid "Automatic"
 msgstr "自动"
 
 msgid "Require MPPE"
-msgstr ""
+msgstr "需要MPPE"
 
 msgid "PPP Multilink Group (same on each link)"
 msgstr ""
@@ -4622,10 +4661,10 @@ msgid "Unable to mount folder or archive"
 msgstr "无法挂载文件夹或存档"
 
 msgid "The contents don't fit on any medium the drive takes, or a file is 4 GB or larger."
-msgstr ""
+msgstr "内容超出该驱动器可使用的任一介质容量，或者存在大小达到4GB及以上的文件。"
 
 msgid "There are too many files in the top folder for the root directory of the medium."
-msgstr ""
+msgstr "根目录下的顶层文件夹内文件数量过多，超出了该介质根目录可容纳的上限。"
 
 msgid "The temporary image could not be written."
 msgstr "临时镜像无法被写入。"
@@ -4655,7 +4694,7 @@ msgid "&Unplug %1"
 msgstr "弹出%1(&U)"
 
 msgid "Plug in %1 (%2)"
-msgstr ""
+msgstr "插入%1（%2）"
 
 msgid "&Move %1 to"
 msgstr "将%1移动至(&M)"
@@ -4715,31 +4754,42 @@ msgid "now in port %1"
 msgstr "现在位于端口%1"
 
 msgid "Accurate"
-msgstr ""
+msgstr "精确"
 
 msgid "Accuracy"
-msgstr ""
+msgstr "仿真精度"
 
 msgid "These settings are only needed by software that depends on very specific hardware behavior. They can greatly reduce performance."
-msgstr ""
+msgstr "设置仅供依赖非常特定硬件行为的软件使用，可能会大幅降低性能。"
 
 msgid "Track FPU instruction and data pointers"
-msgstr ""
+msgstr "追踪FPU指令及数据指针"
 
 msgid "How the emulated programmable interval timer (PIT) works.\nSome software reads its counters for precise timing.\n\nAuto: Chooses the recommended mode for the selected machine.\nAccurate: Advances the counters on every tick like the real chip, but is slower.\nFast: Only updates the counters on demand, which may break timing-sensitive software."
 msgstr ""
+"模拟的可编程间隔定时器（PIT）的工作方式。\n"
+"某些软件会读取其计数器，以实现精确定时。\n"
+"\n"
+"自动：为所选机型选择推荐的模式。\n"
+"精确：像真实芯片一样，在每个时钟节拍更新计数器，但速度较慢。\n"
+"快速：仅按需更新计数器，可能导致对时序敏感的软件运行异常。"
 
 msgid "Translates guest code into host code in blocks instead of interpreting it one instruction at a time. Much faster, and required by the fastest processors."
-msgstr ""
+msgstr "将客户机代码按块翻译为主机代码，而非逐指令解释执行。速度较快，仿真高性能处理"
+"器需要该功能。"
 
 msgid "Runs these processors on the faster interpreter used for the 486 instead of their own, more accurate one. Has no effect while the dynamic recompiler is on."
-msgstr ""
+msgstr "对此类处理器应用面向486的高速解释器运行，而不使用它们自身更准确的解释器。动态"
+"重编译器开启时此项无效。"
 
 msgid "Emulates the FPU's 80-bit arithmetic, rounding and exceptions exactly, instead of the faster but less precise 64-bit approximation."
-msgstr ""
+msgstr "精确模拟FPU的80位运算、舍入及异常，而不是速度更快、精度更低的64位近似方案。"
 
 msgid "Keeps the FPU's last instruction and operand pointers, as saved by FNSTENV and FNSAVE, up to date in recompiled code. Some FPU exception handlers and diagnostics need them."
 msgstr ""
+"在重编译代码中保持FPU的最后指令指针和操作数指针为最新值。这些指针由FNSTENV和F"
+"NSAVE指令保存，某些FPU异常处理程序和诊断工具需要。"
 
 msgid "Makes breakpoints set in the debug registers (DR0 to DR7) trigger on 486 and later processors. Only needed by debuggers and software that relies on them."
-msgstr ""
+msgstr "令在调试寄存器（DR0至DR7）上设置的断点在486及更新处理器上生效。仅调试器以及依"
+"赖该机制的软件需要此项。"

@@ -20,6 +20,11 @@ add_library(vid OBJECT
     agpgart.c
     video.c
     vid_table.c
+    vid_video_input.c
+    vid_vpx3225d.c
+    vid_vpx3225d_i2c.c
+    vid_msp3405d.c
+    vid_msp3405d_i2c.c
 
     # PowerVR PCX1/PCX2 add-on
     vid_powervr_pcx.c
@@ -30,6 +35,7 @@ add_library(vid OBJECT
     ramdac/vid_ramdac_ati68875.c 
     ramdac/vid_ramdac_att20c49x.c
     ramdac/vid_ramdac_att2xc498.c
+    ramdac/vid_ramdac_bt473.c
     ramdac/vid_ramdac_bt48x.c 
     ramdac/vid_ramdac_bt481.c 
     ramdac/vid_ramdac_ibm_rgb528.c
@@ -45,6 +51,7 @@ add_library(vid OBJECT
     clockgen/vid_clockgen_av9194.c 
     clockgen/vid_clockgen_ch9201.c
     clockgen/vid_clockgen_ch9204.c 
+    clockgen/vid_clockgen_icd2042.c
     clockgen/vid_clockgen_icd2047.c
     clockgen/vid_clockgen_icd2061.c
     clockgen/vid_clockgen_ics1494.c 
@@ -97,6 +104,10 @@ add_library(vid OBJECT
     # PGC / IM1024 / WY700 high-resolution
     vid_pgc.c
     vid_im1024.c
+    # NEC PC-9801 dual GDC / GRCG / EGC
+    vid_upd7220.c
+    vid_pc98_core.c
+    vid_pc98.c
     vid_wy700.c
 
     # EGA
@@ -107,6 +118,9 @@ add_library(vid OBJECT
     # (Real IBM) VGA 
     vid_vga.c
     vid_mcga.c
+
+    # Hercules Graphics Station GB1024 (TMS34010 + 82706 VGA)
+    vid_gb1024.c
 
     # Super VGA core
     vid_svga.c
@@ -182,15 +196,24 @@ add_library(vid OBJECT
     # S3 Graphics
     vid_s3.c 
     vid_s3_virge.c
+    vid_s3_savage.c
+    vid_s3_savage_engine.c
+    vid_s3_savage_3d.c
+    vid_s3_savage_legacy.c
 
     # Weitek
     vid_p9100.c
+
+    # Texas Instruments TMS34010 (TIGA)
+    vid_tms34010.c
+    vid_tms34010_ops.c
 
     # SiS
     vid_sis6306.c
 
     # Matrox
     vid_mga.c
+    vid_mga_athena.c
 
     # NVidia (pending)
     nv/nv_rivatimer.c
@@ -311,4 +334,22 @@ add_library(voodoo OBJECT
 
 if(NOT MSVC AND (ARCH STREQUAL "i386" OR ARCH STREQUAL "x86_64"))
     target_compile_options(voodoo PRIVATE "-msse2")
+endif()
+
+# ---------------------------------------------------------------
+# Shared Vérité core and experimental PCI cards.
+if(RDV2X_FOUNDATION)
+    include(rendition/v2x00/86box_sources.cmake)
+    if(RDV2X_REGISTER_RESEARCH_CARDS)
+        target_compile_definitions(vid PRIVATE RDV2X_RESEARCH_CARD)
+        if(QT AND RDV2X_DEBUG_MENU)
+            target_compile_definitions(vid PRIVATE RDV2X_DEBUG_MENU)
+        endif()
+        # Native video has its own CRTC now; the former compatibility-only
+        # VGA mux fallback is obsolete. Preserve guest-visible hardware mode.
+        option(RDV2X_TRACE_LEGACY_VGA "Trace Vérité legacy VGA BIOS port programming" OFF)
+        if(RDV2X_TRACE_LEGACY_VGA)
+            target_compile_definitions(vid PRIVATE RDV86_TRACE_LEGACY_VGA)
+        endif()
+    endif()
 endif()

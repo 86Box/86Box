@@ -1765,10 +1765,10 @@ aic_cmd_execute(aic7xxx_t *dev, aic_cmd_t *c)
     scsi_device_command_phase0(sd, c->cdb);
 
     c->status = sd->status;
-    p         = scsi_device_get_callback(sd);
-    c->delay  = (p > 0.0) ? p : 1.0;
 
     if ((sd->phase == SCSI_PHASE_DATA_IN) && (sd->buffer_length > 0)) {
+        p = scsi_device_get_callback(sd);
+        c->delay  = (p > 0.0) ? p : sd->buffer_length;
         c->data_in  = 1;
         c->data_len = sd->buffer_length;
         c->data     = (uint8_t *) malloc(c->data_len);
@@ -1776,6 +1776,8 @@ aic_cmd_execute(aic7xxx_t *dev, aic_cmd_t *c)
         scsi_device_command_phase1(sd);
         c->status = sd->status;
     } else if ((sd->phase == SCSI_PHASE_DATA_OUT) && (sd->buffer_length > 0)) {
+        p = scsi_device_get_callback(sd);
+        c->delay  = (p > 0.0) ? p : sd->buffer_length;
         c->data_in  = 0;
         c->data_len = sd->buffer_length;
         c->data     = (uint8_t *) calloc(1, c->data_len);
@@ -1811,7 +1813,7 @@ aic_cmd_finish_out(aic7xxx_t *dev, aic_cmd_t *c)
 static void
 aic_tgt_schedule(aic7xxx_t *dev)
 {
-    timer_on_auto(&dev->tgt_timer, 1.0);
+    timer_on_auto(&dev->tgt_timer, 10.0);
 }
 
 /* How many sequencer instructions pass between ACK for one PIO byte and
@@ -2008,7 +2010,7 @@ aic_tgt_next(aic7xxx_t *dev)
        until it has something to say. */
     if (dev->timed_dev && !c->delayed) {
         c->delayed = 1;
-        if (c->delay > 1.0) {
+        if (c->delay > 10.0) {
             dev->tgt_req = 0;
             aic_bus_changed(dev);
             timer_on_auto(&dev->tgt_timer, c->delay);
@@ -5056,8 +5058,15 @@ aic_loop_wake(aic7xxx_t *dev)
        period from now, stopped first so the start is a start. */
     if (dev->seq_timer.in_callback)
         return;
+    /* A tick that is already due soon is left alone. A host that polls
+       the chip more often than the period (the option ROM spins on
+       HCNTRL and INTSTAT every couple of microseconds) would otherwise
+       push the tick out on every access and starve it: nothing else
+       reselects a disconnected target, so INQUIRY never completes. */
+    if (timer_is_enabled(&dev->seq_timer) && (timer_get_remaining_us(&dev->seq_timer) <= 10))
+        return;
     timer_stop(&dev->seq_timer);
-    timer_on_auto(&dev->seq_timer, 1.0);
+    timer_on_auto(&dev->seq_timer, 10.0);
 }
 
 /* The sequencer's own register accesses, watched for a polling loop's
@@ -5606,7 +5615,7 @@ aic_seq_kick(aic7xxx_t *dev)
     /* timer_is_on() asks whether a long period has been split, not whether
        the timer is running; a ten microsecond one never is. */
     if (!timer_is_enabled(&dev->seq_timer))
-        timer_on_auto(&dev->seq_timer, 1.0);
+        timer_on_auto(&dev->seq_timer, 10.0);
 }
 
 /* ---- reset -------------------------------------------------------------- */
@@ -5848,6 +5857,90 @@ aic_seeprom_2940(uint16_t *nvr, int wide)
     nvr[31] = sum;
 }
 
+/* The SEEPROM image the AIC-7890's on-board firmware keeps on the chip,
+   taken from that firmware rather than read back out of a repaired part:
+   the Adaptec SCSI BIOS v3.10 an Award ROM (the ASUS P2B-LS's) carries.
+   The older on-board firmware never touches the part at all -- the
+   v2.50 a Supermicro ROM carries has no serial EEPROM code, and neither
+   has the 1998 one -- so this image is safe on every board with the
+   chip, and the one firmware that does read the part wants exactly this.
+
+   Its checksum for a configuration block is the sixteen-bit sum of the
+   first thirty-one words in the last, and it reads the block at word 0
+   and its records at word 64 of the 93C56, exactly where the card image
+   already puts things. What the card image does not carry:
+
+   - Word 20 of the configuration, which the firmware alone writes, at
+     0x0300. With any other value there it rewrites the block and asks
+     for a reboot.
+   - The two records in the upper half, which are not a copy of the
+     configuration. Words 64 to 74 hold the per-target flags, and words
+     75 to 95 the firmware's own tables: an identification record for
+     the AIC-7890 -- the name as a string, and version data -- and an
+     adapter record with the configuration words in it. Both end in a
+     byte the firmware computes before writing, the two's complement of
+     the sum of the bytes before it, which is why no word sum over the
+     upper half ever reproduces the last word.
+
+   With the AHA-2940U2W's image in their place the firmware stops a fresh
+   boot at "AIC-7890 A at slot 00, 00:06:00 - SEEPROM checksum error has
+   been corrected. Please press any key to reboot." and rewrites all this
+   itself; here it is what the board shipped with. */
+static void
+aic_seeprom_7890_onboard(uint16_t *nvr)
+{
+    /* The identification record as the firmware's own table carries it,
+       with the checksum byte left at zero because it computes that. */
+    static const uint16_t ident[13] = {
+        0x0882, 0x4100, 0x4349, 0x372d, 0x3938, 0x9030,
+        0x000a, 0x3056, 0x0107, 0x0c07, 0x0040, 0x0077, 0x0079
+    };
+    /* The adapter record, whose first three words say what the chip is
+       strapped as, and whose last word is the computed checksum byte. */
+    static const uint16_t adapter[8] = {
+        0xc3bb, 0x08f4, 0x005e, 0x2807, 0x0010, 0x0300, 0x0250, 0x0000
+    };
+    uint16_t sum = 0;
+
+    for (uint16_t i = 0; i < 128; i++)
+        nvr[i] = 0xffff;
+
+    for (uint8_t i = 0; i < 16; i++)
+        nvr[i] = 0xc378;
+    nvr[16] = 0x18a6; /* bios_control */
+    nvr[17] = 0x1c5f; /* adapter_control, with LVD's terminators */
+    nvr[18] = 0x2807; /* bus release time, and our SCSI ID is seven */
+    nvr[19] = 0x0010; /* sixteen targets */
+    nvr[20] = 0x0300; /* the firmware's own word, which no card image has */
+    for (uint8_t i = 21; i < 30; i++)
+        nvr[i] = 0x0000;
+    nvr[30] = 0x0250; /* the signature word */
+
+    for (uint8_t i = 0; i < 31; i++)
+        sum = (uint16_t) (sum + nvr[i]);
+    nvr[31] = sum;
+
+    for (uint8_t i = 0; i < 11; i++)
+        nvr[64 + i] = 0xc378;
+    memcpy(&nvr[75], ident, sizeof(ident));
+    memcpy(&nvr[88], adapter, sizeof(adapter));
+
+    /* The last byte of each record, the high byte of its last word on
+       this little-endian host: the two's complement of the sum of the
+       bytes before it. */
+    uint8_t *b  = (uint8_t *) &nvr[75];
+    uint8_t  c  = 0;
+    for (uint8_t i = 0; i < 25; i++)
+        c = (uint8_t) (c + b[i]);
+    b[25] = (uint8_t) (0x100 - c);
+
+    b = (uint8_t *) &nvr[88];
+    c = 0;
+    for (uint8_t i = 0; i < 15; i++)
+        c = (uint8_t) (c + b[i]);
+    b[15] = (uint8_t) (0x100 - c);
+}
+
 static void
 aic_seeprom_build(const aic7xxx_t *dev, uint16_t *nvr)
 {
@@ -5857,6 +5950,10 @@ aic_seeprom_build(const aic7xxx_t *dev, uint16_t *nvr)
     }
     if ((dev->board == BOARD_2940) || (dev->board == BOARD_2940W)) {
         aic_seeprom_2940(nvr, dev->wide);
+        return;
+    }
+    if (dev->board == BOARD_7890) {
+        aic_seeprom_7890_onboard(nvr);
         return;
     }
 

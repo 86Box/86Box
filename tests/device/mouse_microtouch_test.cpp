@@ -51,7 +51,7 @@ extern "C" {
 int       enable_overscan;
 monitor_t *mouse_get_input_monitor(void) { return nullptr; }
 
-void pclog(const char *, ...) { }
+void(pclog)(const char *, ...) { }
 
 void
 fatal(const char *fmt, ...)

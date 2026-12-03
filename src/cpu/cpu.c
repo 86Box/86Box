@@ -32,6 +32,8 @@
 #include "x86.h"
 #include "x87_sf.h"
 #include <86box/device.h>
+#include <86box/ini.h>
+#include <86box/config.h>
 #include <86box/machine.h>
 #include <86box/io.h>
 #include "x86_ops.h"
@@ -307,6 +309,7 @@ int timing_jmp_rm;
 int timing_jmp_pm;
 int timing_jmp_pm_gate;
 int timing_misaligned;
+int timing_misaligned_x87_state;
 
 uint32_t cpu_features;
 uint32_t cpu_fast_off_flags;
@@ -535,8 +538,51 @@ cpu_is_eligible(const cpu_family_t *cpu_family, int cpu, int machine)
     uint8_t          i;
     double           multi;
 
+    /* Native PC-98 choices stay bounded even under full override. The VX's
+       firmware patch explicitly enables selected CPU upgrades. Read the
+       prospective machine's section: Settings may not have saved it yet. */
+    const int allow_override = !(machine_s->bus_flags & MACHINE_PC98);
+    if (machine_s->init == machine_pc9801vx_init) {
+        const device_t *cfg_device = machine_get_device(machine);
+        const int       upgraded   = cfg_device && config_get_int(cfg_device->name, "skip_timer_checks", 0);
+        if (cpu_s->cpu_type == CPU_286) {
+            if ((cpu_s->rspeed != 8000000 && cpu_s->rspeed != 10000000) || cpu_s->multi != 1.0)
+                return 0;
+        } else {
+            const int   sx       = cpu_s->cpu_type == CPU_386SX && cpu_family->package == CPU_PKG_386SX && (!strcmp(cpu_family->internal_name, "i386sx") || !strcmp(cpu_family->internal_name, "am386sx"));
+            const int   dx       = cpu_s->cpu_type == CPU_386DX && cpu_family->package == CPU_PKG_386DX && (!strcmp(cpu_family->internal_name, "i386dx") || !strcmp(cpu_family->internal_name, "am386dx"));
+            const char *family   = cpu_family->internal_name;
+            const int   intel_sx = !strcmp(family, "i486sx") && cpu_s->cpu_type == CPU_i486SX;
+            const int   intel_dx = (!strcmp(family, "i486dx") || !strcmp(family, "i486dx2")) && cpu_s->cpu_type == CPU_i486DX;
+            /* Intel DX4 uses the SL-enhanced core in the catalogue. Admit
+               that requested family, but not the other enhanced families. */
+            const int      intel_dx4        = !strcmp(family, "idx4") && cpu_s->cpu_type == CPU_i486DX_SLENH;
+            const int      amd_sx           = !strcmp(family, "am486sx") && cpu_s->cpu_type == CPU_Am486SX;
+            const int      amd_dx           = (!strcmp(family, "am486dx") || !strcmp(family, "am486dx2") || !strcmp(family, "am486dx4")) && cpu_s->cpu_type == CPU_Am486DX;
+            const double   expected_multi   = intel_dx4 || !strcmp(family, "am486dx4") ? 3.0 : !strcmp(family, "i486dx2") || !strcmp(family, "am486dx2") ? 2.0
+                                                                                                                                                         : 1.0;
+            const uint32_t expected_package = !strcmp(family, "am486dx4") ? CPU_PKG_SOCKET3 : CPU_PKG_SOCKET1;
+            const int      cpu486           = (intel_sx || intel_dx || intel_dx4 || amd_sx || amd_dx) && (cpu_family->package & expected_package) && cpu_s->multi == expected_multi && cpu_s->rspeed >= 16000000 && cpu_s->rspeed <= 100000000;
+            if (upgraded && cpu486)
+                return 1;
+            if (!(sx || dx) || cpu_s->rspeed < 16000000 || cpu_s->rspeed > (upgraded ? 40000000 : 33333333) || cpu_s->multi != 1.0)
+                return 0;
+            if (upgraded)
+                return 1;
+        }
+    }
+
+    if (machine_s->init == machine_pc9801bx4_init) {
+        /* NEC's BX4/U2 has DX2-66; Intel DX4-100 is its documented ODP.
+         * Do not expose other Socket 1 CPUs merely because their package fits. */
+        const int dx2 = (!strcmp(cpu_family->internal_name, "i486dx2") || !strcmp(cpu_family->internal_name, "i486dx2_slenh")) && cpu_s->rspeed == 66666666 && cpu_s->multi == 2.0;
+        const int dx4 = !strcmp(cpu_family->internal_name, "idx4") && cpu_s->rspeed == 100000000 && cpu_s->multi == 3.0;
+        if (!(dx2 || dx4))
+            return 0;
+    }
+
     /* Full override. */
-    if (cpu_override > 1)
+    if (allow_override && cpu_override > 1)
         return 1;
 
     /* Add implicit CPU package compatibility. */
@@ -551,7 +597,7 @@ cpu_is_eligible(const cpu_family_t *cpu_family, int cpu, int machine)
         return 0;
 
     /* Partial override. */
-    if (cpu_override)
+    if (allow_override && cpu_override)
         return 1;
 
     /* Cyrix 6x86MX on the NuPRO 592. */
@@ -2190,7 +2236,6 @@ cpu_set(void)
                 CPUID = 0; /* Disabled on powerup by default */
             break;
 
-#ifdef USE_AMD_K5
         case CPU_K5:
         case CPU_5K86:
             /* No MMX on any K5 (AMD Processor Recognition, table 30): the
@@ -2208,6 +2253,13 @@ cpu_set(void)
             timing_rml = 2; /* register dest - memory src long */
             timing_mrl = 3; /* memory dest   - register src long */
             timing_mml = 3;
+            /* SDG p.42: "correctly predicted branches have no cost", and TRM
+               2.2.3 has the branch unit execute them "with zero delay", so a
+               taken branch adds nothing over the not-taken cost. The 1 is SDG
+               table 2-1's brn 1/1, which every Jcc form carries. The
+               three-clock misprediction penalty both documents state is not
+               here: the prediction it is conditional on is a fetch structure
+               this layer does not model. */
             timing_bt  = 0; /* branch taken */
             timing_bnt = 1; /* branch not taken */
 
@@ -2231,18 +2283,27 @@ cpu_set(void)
             timing_jmp_pm             = 3;
             timing_jmp_pm_gate        = 18;
 
-            timing_misaligned = 3;
+            /* K5 Technical Reference 18524C p.1-2: "Single-cycle
+               misalignment penalty". A PR133 measures it so: one clock
+               per misaligned access, the same for one crossing a cache
+               line */
+            timing_misaligned = 1;
 
             cpu_features = CPU_FEATURE_RDTSC | CPU_FEATURE_MSR | CPU_FEATURE_CR4 | CPU_FEATURE_VME;
             /* The K5 Technical Reference, table 3-1 */
             cpu_CR4_mask = CR4_VME | CR4_PVI | CR4_TSD | CR4_DE | CR4_PSE | CR4_MCE | CR4_PGE;
 
 #ifdef USE_DYNAREC
+            /* The two generations are not one part. The InstLatx64 dumps split
+               36 latency and 41 throughput figures cleanly along the CPUID
+               model line, FMUL by a factor of two, and chapter 2's tables are
+               the model 0 side of that split. Model 3 has no measured timings
+               anywhere and is assumed to follow models 1 and 2. */
+            k5_model_1_2 = (cpu_s->cpu_type == CPU_5K86);
             codegen_timing_set(&codegen_timing_k5);
 #endif /* USE_DYNAREC */
             break;
 
-#endif /* USE_AMD_K5 */
         case CPU_K6:
         case CPU_K6_2:
         case CPU_K6_2C:
@@ -2464,6 +2525,11 @@ cpu_set(void)
         default:
             fatal("cpu_set : unknown CPU type %" PRIu64 "\n", cpu_s->cpu_type);
     }
+
+    /* The charge inside the x87 whole-state helpers, see x87_state_xfer_begin() */
+    timing_misaligned_x87_state = timing_misaligned;
+    if ((cpu_s->cpu_type == CPU_K5) || (cpu_s->cpu_type == CPU_5K86))
+        timing_misaligned_x87_state = 0;
 
     switch (fpu_type) {
         case FPU_NONE:
@@ -2829,7 +2895,6 @@ cpu_CPUID(void)
                 EAX = EBX = ECX = EDX = 0;
             break;
 
-#ifdef USE_AMD_K5
         case CPU_K5:
             if (!EAX) {
                 EAX = 0x00000001;
@@ -2887,7 +2952,6 @@ cpu_CPUID(void)
                     break;
             }
             break;
-#endif /* USE_AMD_K5 */
 
         case CPU_K6:
             switch (EAX) {
@@ -3407,10 +3471,8 @@ cpu_ven_reset(void)
             msr.amd_psor = ((cpu_s->cpu_type >= CPU_K6_3) ? 0x000ULL : 0x100ULL) | ((CPUID & 0xf) << 4) | amd_k6_bf();
             fallthrough;
         case CPU_K6_2:
-#ifdef USE_AMD_K5
         case CPU_K5:
         case CPU_5K86:
-#endif /* USE_AMD_K5 */
         case CPU_K6:
             msr.amd_efer = (cpu_s->cpu_type >= CPU_K6_2C) ? 2ULL : 0ULL;
             break;
@@ -3685,10 +3747,8 @@ cpu_RDMSR(void)
             }
             break;
 
-#ifdef USE_AMD_K5
         case CPU_K5:
         case CPU_5K86:
-#endif /* USE_AMD_K5 */
         case CPU_K6:
         case CPU_K6_2:
         case CPU_K6_2C:
@@ -4604,10 +4664,8 @@ cpu_WRMSR(void)
             }
             break;
 
-#ifdef USE_AMD_K5
         case CPU_K5:
         case CPU_5K86:
-#endif /* USE_AMD_K5 */
         case CPU_K6:
         case CPU_K6_2:
         case CPU_K6_2C:

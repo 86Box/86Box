@@ -1,3 +1,19 @@
+/* Recompiler-only state for the K5's REP CMPS loop entry. The op ends the
+   block after every iteration and re-enters it, so the credit is set at
+   the re-entry site and consumed by the next iteration's cost: an
+   iteration that did not arrive by re-entering is the first of its
+   execution and pays RCMP_K5_ENTRY; the rest pay nothing. */
+static int k5_rep_cmps_credit = 0;
+
+static inline int
+k5_rep_cmps_cost(void)
+{
+    int cost = RCMP_K5_ENTRY - k5_rep_cmps_credit;
+
+    k5_rep_cmps_credit = 0;
+    return cost;
+}
+
 #define REP_OPS(size, CNT_REG, SRC_REG, DEST_REG)                                                                 \
     static int opREP_INSB_##size(UNUSED(uint32_t fetchdat))                                                       \
     {                                                                                                             \
@@ -265,7 +281,7 @@
                 SRC_REG++;                                                                                        \
             }                                                                                                     \
             CNT_REG--;                                                                                            \
-            cycles -= is486 ? 3 : 4;                                                                              \
+            cycles -= RMOV(CNT_REG);                                                                              \
             if ((cycles < cycles_end) || smi_line)                                                                \
                 break;                                                                                            \
         }                                                                                                         \
@@ -313,7 +329,7 @@
                 SRC_REG += 2;                                                                                     \
             }                                                                                                     \
             CNT_REG--;                                                                                            \
-            cycles -= is486 ? 3 : 4;                                                                              \
+            cycles -= RMOV(CNT_REG);                                                                              \
             if ((cycles < cycles_end) || smi_line)                                                                \
                 break;                                                                                            \
         }                                                                                                         \
@@ -361,7 +377,7 @@
                 SRC_REG += 4;                                                                                     \
             }                                                                                                     \
             CNT_REG--;                                                                                            \
-            cycles -= is486 ? 3 : 4;                                                                              \
+            cycles -= RMOV(CNT_REG);                                                                              \
             if ((cycles < cycles_end) || smi_line)                                                                \
                 break;                                                                                            \
         }                                                                                                         \
@@ -391,7 +407,7 @@
             else                                                                                                  \
                 DEST_REG++;                                                                                       \
             CNT_REG--;                                                                                            \
-            cycles -= is486 ? 4 : 5;                                                                              \
+            cycles -= RSTS(CNT_REG);                                                                              \
             if ((cycles < cycles_end) || smi_line)                                                                \
                 break;                                                                                            \
         }                                                                                                         \
@@ -420,7 +436,7 @@
             else                                                                                                  \
                 DEST_REG += 2;                                                                                    \
             CNT_REG--;                                                                                            \
-            cycles -= is486 ? 4 : 5;                                                                              \
+            cycles -= RSTS(CNT_REG);                                                                              \
             if ((cycles < cycles_end) || smi_line)                                                                \
                 break;                                                                                            \
         }                                                                                                         \
@@ -449,7 +465,7 @@
             else                                                                                                  \
                 DEST_REG += 4;                                                                                    \
             CNT_REG--;                                                                                            \
-            cycles -= is486 ? 4 : 5;                                                                              \
+            cycles -= RSTS(CNT_REG);                                                                              \
             if ((cycles < cycles_end) || smi_line)                                                                \
                 break;                                                                                            \
         }                                                                                                         \
@@ -480,7 +496,7 @@
             else                                                                                                  \
                 SRC_REG++;                                                                                        \
             CNT_REG--;                                                                                            \
-            cycles -= is486 ? 4 : 5;                                                                              \
+            cycles -= RLDS(CNT_REG);                                                                              \
             if ((cycles < cycles_end) || smi_line)                                                                \
                 break;                                                                                            \
         }                                                                                                         \
@@ -510,7 +526,7 @@
             else                                                                                                  \
                 SRC_REG += 2;                                                                                     \
             CNT_REG--;                                                                                            \
-            cycles -= is486 ? 4 : 5;                                                                              \
+            cycles -= RLDS(CNT_REG);                                                                              \
             if ((cycles < cycles_end) || smi_line)                                                                \
                 break;                                                                                            \
         }                                                                                                         \
@@ -540,7 +556,7 @@
             else                                                                                                  \
                 SRC_REG += 4;                                                                                     \
             CNT_REG--;                                                                                            \
-            cycles -= is486 ? 4 : 5;                                                                              \
+            cycles -= RLDS(CNT_REG);                                                                              \
             if ((cycles < cycles_end) || smi_line)                                                                \
                 break;                                                                                            \
         }                                                                                                         \
@@ -591,12 +607,14 @@
                 SRC_REG++;                                                                                        \
             }                                                                                                     \
             CNT_REG--;                                                                                            \
-            cycles -= is486 ? 7 : 9;                                                                              \
+            cycles -= RCMP(CNT_REG);                                                                              \
             setsub8(temp2, temp);                                                                                 \
             tempz = (ZF_SET()) ? 1 : 0;                                                                           \
         }                                                                                                         \
         if ((CNT_REG > 0) && (FV == tempz)) {                                                                     \
             CPU_BLOCK_END();                                                                                      \
+            if (is_k5)                                                                                            \
+                k5_rep_cmps_credit = RCMP_K5_ENTRY;                                                               \
             cpu_state.pc = cpu_state.oldpc;                                                                       \
             return 1;                                                                                             \
         }                                                                                                         \
@@ -641,12 +659,14 @@
                 SRC_REG += 2;                                                                                     \
             }                                                                                                     \
             CNT_REG--;                                                                                            \
-            cycles -= is486 ? 7 : 9;                                                                              \
+            cycles -= RCMP(CNT_REG);                                                                              \
             setsub16(temp2, temp);                                                                                \
             tempz = (ZF_SET()) ? 1 : 0;                                                                           \
         }                                                                                                         \
         if ((CNT_REG > 0) && (FV == tempz)) {                                                                     \
             CPU_BLOCK_END();                                                                                      \
+            if (is_k5)                                                                                            \
+                k5_rep_cmps_credit = RCMP_K5_ENTRY;                                                               \
             cpu_state.pc = cpu_state.oldpc;                                                                       \
             return 1;                                                                                             \
         }                                                                                                         \
@@ -691,12 +711,14 @@
                 SRC_REG += 4;                                                                                     \
             }                                                                                                     \
             CNT_REG--;                                                                                            \
-            cycles -= is486 ? 7 : 9;                                                                              \
+            cycles -= RCMP(CNT_REG);                                                                              \
             setsub32(temp2, temp);                                                                                \
             tempz = (ZF_SET()) ? 1 : 0;                                                                           \
         }                                                                                                         \
         if ((CNT_REG > 0) && (FV == tempz)) {                                                                     \
             CPU_BLOCK_END();                                                                                      \
+            if (is_k5)                                                                                            \
+                k5_rep_cmps_credit = RCMP_K5_ENTRY;                                                               \
             cpu_state.pc = cpu_state.oldpc;                                                                       \
             return 1;                                                                                             \
         }                                                                                                         \
@@ -724,7 +746,7 @@
             else                                                                                                  \
                 DEST_REG++;                                                                                       \
             CNT_REG--;                                                                                            \
-            cycles -= is486 ? 5 : 8;                                                                              \
+            cycles -= RSCS(CNT_REG);                                                                              \
             if ((cycles < cycles_end) || smi_line)                                                                \
                 break;                                                                                            \
         }                                                                                                         \
@@ -756,7 +778,7 @@
             else                                                                                                  \
                 DEST_REG += 2;                                                                                    \
             CNT_REG--;                                                                                            \
-            cycles -= is486 ? 5 : 8;                                                                              \
+            cycles -= RSCS(CNT_REG);                                                                              \
             if ((cycles < cycles_end) || smi_line)                                                                \
                 break;                                                                                            \
         }                                                                                                         \
@@ -788,7 +810,7 @@
             else                                                                                                  \
                 DEST_REG += 4;                                                                                    \
             CNT_REG--;                                                                                            \
-            cycles -= is486 ? 5 : 8;                                                                              \
+            cycles -= RSCS(CNT_REG);                                                                              \
             if ((cycles < cycles_end) || smi_line)                                                                \
                 break;                                                                                            \
         }                                                                                                         \

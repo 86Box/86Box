@@ -15,6 +15,7 @@ class SettingsDisplay;
 }
 
 class SettingsCompleter;
+struct _device_;
 
 class SettingsDisplay : public QWidget {
     Q_OBJECT
@@ -74,6 +75,9 @@ private:
     void updateVideoSelectors();
     void updateAccelerators();
     void configureVideoCard(int slot);
+    void updateVideoInputVisibility();
+    void updateVideoInputControls();
+    void updateVideoInputStatus();
 
     int cga_hue, cga_saturation, cga_sharpness, cga_brightness, cga_contrast;
 };

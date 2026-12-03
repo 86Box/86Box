@@ -171,6 +171,7 @@ typedef struct usb_audio_t {
     int       fill_set;    /* fill_avg and fill_target hold for this playback */
     double    fill_avg;    /* queue fill at each mixer call, smoothed */
     double    fill_target; /* the fill playback started at */
+    void     *source;
 } usb_audio_t;
 
 static void
@@ -356,12 +357,12 @@ usb_audio_data_out(usb_dev_t *usb, int ep, const uint8_t *buf, int len)
     return 0;
 }
 
-/* The mixer's 48 kHz frames, linearly interpolated from the stream rate. */
+/* The source's frames at the host rate, linearly interpolated from the stream rate. */
 static void
 usb_audio_get_buffer(int32_t *buffer, uint16_t len, void *priv)
 {
     usb_audio_t *dev  = (usb_audio_t *) priv;
-    double       step = (double) dev->rate / (double) SOUND_FREQ;
+    double       step = (double) dev->rate / (double) sound_source_get_rate(dev->source);
     double       gain = (dev->mute || (dev->volume == AUD_VOL_SILENCE)) ? 0.0 : pow(10.0, (double) dev->volume / (256.0 * 20.0));
     double       adj;
 
@@ -466,7 +467,7 @@ usb_audio_init(const device_t *info)
     dev->usb.priv      = dev;
     usb_dev_init(&dev->usb);
 
-    sound_add_handler(usb_audio_get_buffer, dev);
+    dev->source = sound_source_add_stream(I_NORMAL, usb_audio_get_buffer, dev);
 
     usb_dev_add(&dev->usb, info);
 
@@ -478,6 +479,7 @@ usb_audio_close(void *priv)
 {
     usb_audio_t *dev = (usb_audio_t *) priv;
 
+    sound_source_remove(dev->source);
     usb_dev_remove(&dev->usb);
     free(dev);
 }

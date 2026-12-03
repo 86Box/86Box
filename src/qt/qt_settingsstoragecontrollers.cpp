@@ -202,9 +202,9 @@ SettingsStorageControllers::onCurrentMachineChanged(int machineId)
 #endif
 
         if (fdcs[c].available && device_is_valid(fdcs[c].dev, machineId)) {
-            int row = fdcRows.add(fdcs[c].name, c);
+            int row = fdcRows.add(fdcs[c].name, fdcs[c].id);
             scFD->addDevice(nullptr, fdcs[c].name);
-            if (c == fdcCurrent[0]) {
+            if (fdcs[c].id == fdcCurrent[0]) {
                 selectedRow = row - removeRows;
             }
         }

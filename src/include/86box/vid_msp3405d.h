@@ -1,0 +1,105 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * Micronas MSP 3405D multistandard sound processor (I2C register model).
+ */
+#ifndef EMU_VID_MSP3405D_H
+#define EMU_VID_MSP3405D_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+/* ADR_SEL low: write 80h / read 81h. */
+#define MSP3405D_DEFAULT_ADDRESS 0x40u
+
+/* I2C subaddresses (datasheet table 5-2). */
+#define MSP3405D_SUB_CONTROL 0x00u
+#define MSP3405D_SUB_TEST    0x01u
+#define MSP3405D_SUB_WR_DEM  0x10u
+#define MSP3405D_SUB_RD_DEM  0x11u
+#define MSP3405D_SUB_WR_DSP  0x12u
+#define MSP3405D_SUB_RD_DSP  0x13u
+
+/* Demodulator registers. */
+#define MSP3405D_DEM_STANDARD  0x0020u /* short programming */
+#define MSP3405D_DEM_AUTO_FM   0x0021u
+#define MSP3405D_DEM_C_AD_BITS 0x0023u
+#define MSP3405D_DEM_AUTODET   0x007eu /* result of autodetection */
+#define MSP3405D_DEM_AGC_GAIN  0x021eu
+#define MSP3405D_DEM_PLL_CAPS  0x021fu
+
+/* DSP registers. */
+#define MSP3405D_DSP_VOLUME     0x0000u
+#define MSP3405D_DSP_IDENT_MODE 0x0015u
+#define MSP3405D_DSP_STEREO_DET 0x0018u
+#define MSP3405D_DSP_VERSION    0x001eu /* H: hardware version, L: major revision */
+#define MSP3405D_DSP_PRODUCT    0x001fu /* H: product code, L: ROM version */
+
+/* MSP 3405D-B3: hardware 02h, family revision 04h (D), product 05h, ROM 23h. */
+#define MSP3405D_VERSION_CODE 0x0204u
+#define MSP3405D_PRODUCT_CODE 0x0523u
+
+#define MSP3405D_DEM_REGS 0x100u
+#define MSP3405D_DSP_REGS 0x40u
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct msp3405d_t {
+    uint16_t dem[MSP3405D_DEM_REGS]; /* demodulator write registers */
+    uint16_t dsp[MSP3405D_DSP_REGS]; /* DSP write registers (readable) */
+    uint16_t control;
+    uint16_t autodetect;             /* demodulator 007Eh */
+
+    /* I2C transfer state. */
+    uint8_t  subaddress;
+    uint8_t  byte_index;
+    uint8_t  data[4];
+    uint16_t read_addr;
+    uint16_t read_word;
+    bool     reading;
+
+    /* Input carrier state: a present video signal stands in for a
+     * detected sound carrier. */
+    bool     carrier, pal;
+
+    /* Audio out to the sound cards' line in (vid_msp3405d_i2c.c). */
+    bool     audio_attached;
+    uint32_t audio_pos;     /* 16.16 position between audio_prev and the next frame */
+    int16_t  audio_prev[2]; /* last source frame used */
+} msp3405d_t;
+
+/* Power-on reset or CONTROL bit 15. */
+void     msp3405d_reset(msp3405d_t *msp);
+void     msp3405d_set_input(msp3405d_t *msp, bool carrier, bool pal);
+
+/* Bus protocol: start (with direction), byte writes (return ACK), byte reads, stop. */
+void     msp3405d_start(msp3405d_t *msp, bool read);
+bool     msp3405d_write(msp3405d_t *msp, uint8_t byte);
+uint8_t  msp3405d_read(msp3405d_t *msp);
+void     msp3405d_stop(msp3405d_t *msp);
+
+/* Register access without the bus, for card code and tests. */
+void     msp3405d_write_dem(msp3405d_t *msp, uint16_t addr, uint16_t val);
+void     msp3405d_write_dsp(msp3405d_t *msp, uint16_t addr, uint16_t val);
+uint16_t msp3405d_read_dem(const msp3405d_t *msp, uint16_t addr);
+uint16_t msp3405d_read_dsp(const msp3405d_t *msp, uint16_t addr);
+bool     msp3405d_in_reset(const msp3405d_t *msp);
+
+/* Runs stereo frames of source audio through the SCART1 output path in place. */
+void     msp3405d_render(const msp3405d_t *msp, int16_t *samples, unsigned frames);
+
+/* 86Box I2C adapter (vid_msp3405d_i2c.c). The adapter refreshes the input
+ * carrier from the VM-wide video input before each transfer. */
+void     msp3405d_i2c_attach(void *i2c_bus, uint8_t addr7, msp3405d_t *msp);
+void     msp3405d_i2c_detach(void *i2c_bus, uint8_t addr7, msp3405d_t *msp);
+
+/* Cables the SCART1 output to the sound cards' line in, fed from the
+ * VM-wide video input's audio. */
+void     msp3405d_audio_attach(msp3405d_t *msp);
+void     msp3405d_audio_detach(msp3405d_t *msp);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* EMU_VID_MSP3405D_H */

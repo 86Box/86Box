@@ -438,7 +438,12 @@ rage128_lfb_write_full(uint32_t addr, uint32_t val, void *priv, uint32_t len)
         *(uint16_t *) &svga->vram[addr] = (uint16_t) val;
     else
         *(uint32_t *) &svga->vram[addr] = val;
+    /* A store that crosses a 4 KB page changes both pages, and the
+       display redraws a line only where its pages are marked, so the
+       page of the last byte is marked too. */
     svga->changedvram[addr >> 12] = svga->monitor->mon_changeframecount;
+    svga->changedvram[((addr + len - 1u) & dev->vram_mask) >> 12]
+        = svga->monitor->mon_changeframecount;
     r128_vram_hnew(dev, addr, len);
     if (t0)
         rage128_lfbt_leave(dev, t0, t1, t2, rage128_now_ns());
@@ -523,12 +528,19 @@ rage128_lfb_writel(uint32_t addr, uint32_t val, void *priv)
 /* Byte-swapped views of the framebuffer aperture, selected by
    CONFIG_CNTL.APER_0_ENDIAN: 1 is "16 bpp swapping", 2 is "32 bpp
    swapping" (RRG: CONFIG_CNTL, p. 3-10 / PDF 28, which gives no more
-   detail). The swap is modeled as a byte address permutation that holds
-   for every access width: aperture byte n is card byte n ^ 1 in 16 bpp
-   mode and n ^ 3 in 32 bpp mode. An access aligned within one 16- or
-   32-bit unit is one stored access plus a byte reverse; a misaligned one
-   is split into narrower pieces. These handlers are installed only while
-   a swap is selected, so the unswapped handlers carry no mode test. */
+   detail). Driver use implies the swap reverses the bytes of each 16- or
+   32-bit unit: the X.Org driver selects the 16 or 32 bpp swap by depth on
+   big-endian hosts (xf86-video-r128 r128_crtc.c R128InitCrtcRegisters)
+   and writes the cursor's byte data through the aperture pre-swapped, a
+   byte swap of each 16-bit unit or a byte reverse of each 32-bit unit, so
+   the aperture swap cancels it (xf86-video-r128 r128_cursor.c
+   r128_crtc_load_cursor_image, r128_accel.c R128CopySwap). Here that is a
+   byte address permutation that holds for every access width: aperture
+   byte n is card byte n ^ 1 in 16 bpp mode and n ^ 3 in 32 bpp mode. An
+   access aligned within one 16- or 32-bit unit is one stored access plus
+   a byte reverse; a misaligned one is split into narrower pieces. These
+   handlers are installed only while a swap is selected, so the unswapped
+   handlers carry no mode test. */
 static uint8_t
 rage128_lfb_readb_sw16(uint32_t addr, void *priv)
 {
@@ -2257,9 +2269,14 @@ rage128_pci_read_reg(int addr, const rage128_t *dev)
         case PCI_REG_STATUS_L:
             /* CAP_LIST, PCI_66_EN and FAST_BACK_CAPABLE, all read-only
                with default 1 (RRG: STATUS, pp. 3-3-3-4 / PDF 21-22). The
-               guide does not describe PCI_66_EN; the device clears it on
-               the PCI board, modeled as a 33 MHz part, and keeps the
-               default on the AGP board. */
+               guide does not describe PCI_66_EN. ATI's errata for the
+               Rage 128 GL and VR lists the 66 MHz capability bit reading
+               1 in 33 MHz PCI implementations as a defect of the A13
+               engineering sample, fixed in the A21 (Rage 128 Rev A13
+               Errata & Branding, ER_R4B1, item 6). It does not say how
+               the fixed chip sets the bit, so clearing it on the PCI
+               board, a 33 MHz part, and keeping the default on the AGP
+               board is modeled. */
             if (dev->is_agp)
                 return PCI_STATUS_L_CAPAB | PCI_STATUS_L_66MHZ | PCI_STATUS_L_FAST_B2B;
             return PCI_STATUS_L_CAPAB | PCI_STATUS_L_FAST_B2B;
@@ -2675,20 +2692,37 @@ rage128_reset(void *priv)
        in MEM_ADDR_MAPPING [3:0], and MEM_BUS_WIDTH [8], 0 for 64 bits
        and 1 for 128 (RRG: MEM_ADDR_CONFIG, pp. 3-75-3-76 / PDF 93-94).
        The guide's default is 0; the device uses a board-specific reset
-       value instead, because the video BIOS POST is observed to change
-       only MEM_BUS_WIDTH, and the Windows 2000 miniport looks the POSTed
-       value up in its geometry tables (RE: ati2mtaa.sys @408d0, with a
-       second table at 40a00). With no matching row it sizes memory as 0
-       and Windows 2000 falls back to VGA.
+       value instead, because the AGP board's video BIOS POST is
+       observed to change only MEM_BUS_WIDTH, and the Windows 2000
+       miniport looks the POSTed value up in its geometry tables (RE:
+       ati2mtaa.sys @408d0, with a second table at 40a00). With no
+       matching row it sizes memory as 0 and Windows 2000 falls back to
+       VGA.
        AGP board, 128-bit, 32 MB: 0x0003012c, the top row of the 128-bit
        table. AGP board with 16 MB: the guide's default, 0.
-       PCI board (XPERT 128), 64-bit: 0x0002002c, the 64-bit row that
-       holds for both 16 MB and 32 MB; its video BIOS clears bit 8, which
-       is already 0. */
+       PCI board (XPERT 128), 128-bit: the value its video BIOS memory
+       sizer leaves. The sizer sets MEM_BUS_WIDTH, then tries a fixed
+       list of geometries, the first four of them for 32 MB, each with
+       MEM_BUS_WIDTH set, and keeps the first one whose pattern test
+       passes (RE: Rage128gl_xpert128pci_zerostate.VBI @c000:7df2, list
+       at 7f1c). Which row passes depends on the memory fitted; against
+       the modeled linear memory it is the first row, 0x0003012c, for
+       32 MB and the first 16 MB row, 0x00020102, for 16 MB, both rows of
+       the miniport's 128-bit table. This ROM image, a copy taken after
+       power-on, is observed not to run the sizer (MEM_ADDR_CONFIG keeps
+       its reset value through POST), so the modeled reset value stands
+       in for what the sizer would leave. The open-source X driver also
+       treats this chip as 128-bit SDR SGRAM (xf86-video-r128 r128_driver.c
+       R128PreInitConfig). The Windows 98 driver turns
+       MEM_BUS_WIDTH and the memory type in MEM_CNTL into the memory
+       cycles one display fetch costs, which its bandwidth and display
+       FIFO calculations use (RE: ati2i9aa.dll @1068:510e). With the bit
+       clear it is observed to set 1920x1200 at 32 bpp with a 1600-wide
+       CRTC, while 16 bpp gets the full width. */
     if (dev->is_agp)
         dev->mem_addr_config = (dev->vram_size == 0x02000000) ? 0x0003012c : 0x00000000;
     else
-        dev->mem_addr_config = 0x0002002c;
+        dev->mem_addr_config = (dev->vram_size == 0x02000000) ? 0x0003012c : 0x00020102;
     dev->mem_intf_cntl      = 0x00000000;
     dev->mem_str_cntl       = 0x00000000;
     dev->mem_init_lat_timer = RAGE128_MEM_INIT_LAT_DEFAULT;

@@ -29,6 +29,7 @@ extern "C" {
 #include <86box/86box.h>
 }
 
+
 PreferencesGeneral::PreferencesGeneral(QWidget *parent)
     : QWidget(parent)
     , ui(new Ui::PreferencesGeneral)
@@ -89,7 +90,7 @@ QString
 PreferencesGeneral::styleDisplayName(const QString &style)
 {
     if (!style.compare("windows11", Qt::CaseInsensitive))
-        return tr("Windows 11");
+        return QStringLiteral("Windows 11");
     if (!style.compare("windowsvista", Qt::CaseInsensitive))
         return tr("Windows Native");
     if (!style.compare("windows", Qt::CaseInsensitive))

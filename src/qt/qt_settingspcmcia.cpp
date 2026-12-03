@@ -38,6 +38,7 @@ extern "C" {
 
 #include "qt_settingspcmcia.hpp"
 #include "qt_deviceconfig.hpp"
+#include "qt_models_common.hpp"
 #include "qt_util.hpp"
 #include "qt_defs.hpp"
 
@@ -85,11 +86,11 @@ SettingsPcmcia::SettingsPcmcia(QWidget *parent)
         row->addWidget(k.configure);
         form->addRow(label(labels[0]), row);
 
-        for (int c = 0; c < pcmcia_card_count(); c++) {
+        for (const auto &card : Models::Devices(pcmcia_card_get_device, pcmcia_card_get_internal_name, nullptr, 0)) {
             /* A CompactFlash card is inserted with its image from the status bar. */
-            if (pcmcia_card_is_cf(c) && (c != pcmcia_card_type[s]))
+            if (pcmcia_card_is_cf(card.id) && (card.id != pcmcia_card_type[s]))
                 continue;
-            k.card->addItem((c == 0) ? tr("None") : DeviceConfig::DeviceName(pcmcia_card_get_device(c), pcmcia_card_get_internal_name(c), 0), c);
+            k.card->addItem(card.name, card.id);
         }
         k.card->setCurrentIndex(k.card->findData(pcmcia_card_type[s]));
 

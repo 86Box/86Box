@@ -1683,7 +1683,14 @@ scsi_command_check_ready(const scsi_cdrom_t *dev, const uint8_t *cdb)
                            check for ready status but they do on Y vendor.
                            Quite confusing I know.
          */
-        if (!dev->drv->is_sony || (cdb[0] != 0xc0))
+        if (dev->drv->is_nec && ((cdb[0] == GPCMD_NO_OPERATION_NEC) ||
+            (cdb[0] == GPCMD_UNKNOWN_SCSI2_NEC) || (cdb[0] == GPCMD_CADDY_EJECT_NEC) ||
+            (cdb[0] == GPCMD_READ_SUBCODEQ_PLAYING_STATUS_NEC) ||
+            (cdb[0] == GPCMD_READ_DISC_INFORMATION_NEC) || (cdb[0] == GPCMD_PREVENT_REMOVAL) ||
+            (cdb[0] == GPCMD_SET_STOP_TIME_NEC)))
+            /* NEC drivers use these to find the drive, with or without a disc. */
+            ret = 0;
+        else if (!dev->drv->is_sony || (cdb[0] != 0xc0))
             ret = 1;
     } else if ((cdb[0] == GPCMD_READ_DVD_STRUCTURE) && (cdb[7] < 0xc0))
         ret = 1;
@@ -2912,6 +2919,16 @@ scsi_cdrom_command_nec(void *sc, const uint8_t *cdb, int32_t *BufLen)
                 len = 22;
 
             scsi_cdrom_buf_alloc(dev, len);
+
+            if (dev->drv->ops == NULL) {
+                /* No disc: report an empty TOC instead of failing, the PC-98 driver probes with this. */
+                memset(dev->buffer, 0x00, len);
+                len = 4;
+                scsi_cdrom_set_buf_len(dev, BufLen, &len);
+                scsi_cdrom_data_command_finish(dev, len, len, len, 0);
+                cmd_stat = 0x01;
+                break;
+            }
 
             ret = cdrom_read_toc_nec(dev->drv, dev->buffer, cdb[2], cdb[1] & 0x03, len);
             if (ret) {

@@ -40,6 +40,12 @@
 /* Static builds need plugin imports */
 #    include <QtPlugin>
 Q_IMPORT_PLUGIN(QICOPlugin)
+#    ifdef HAVE_QT_GIF_PLUGIN
+Q_IMPORT_PLUGIN(QGifPlugin)
+#    endif
+#    ifdef HAVE_QT_JPEG_PLUGIN
+Q_IMPORT_PLUGIN(QJpegPlugin)
+#    endif
 #    ifdef Q_OS_WINDOWS
 Q_IMPORT_PLUGIN(QWindowsIntegrationPlugin)
 #        ifdef USE_AUTOMATION
@@ -87,6 +93,7 @@ extern "C" {
 #include "qt_styleoverride.hpp"
 #include "qt_unixmanagerfilter.hpp"
 #include "qt_util.hpp"
+#include "qt_video_input.hpp"
 #include "qt_vmmanager_clientsocket.hpp"
 #include "qt_vmmanager_config.hpp"
 #include "qt_vmmanager_mainwindow.hpp"
@@ -532,6 +539,8 @@ main(int argc, char *argv[])
         return 0;
     }
 
+    qt_video_input_init();
+
 #ifdef HAS_COLOR_SCHEME_HINT
     /* The configuration is loaded now, so apply the color scheme from it */
     util::applyColorScheme();
@@ -546,7 +555,9 @@ main(int argc, char *argv[])
     util::applyStyle();
 
     bool startMaximized = window_remember && monitor_primary_settings.mon_window_maximized;
+#ifndef RELEASE_BUILD
     fprintf(stderr, "Qt: version %s, platform \"%s\"\n", qVersion(), QApplication::platformName().toUtf8().data());
+#endif
     Preferences::loadTranslators(&app);
 #ifdef Q_OS_WINDOWS
     QApplication::setFont(Preferences::getUIFont());

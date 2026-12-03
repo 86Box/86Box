@@ -1,0 +1,107 @@
+k5pmode -- AMD-K5 protected-mode harness, third disk
+results -> K5PMODE.TXT
+CPUID.1 EAX 00000514  EDX 000021BF
+handler self-test  UD 1/06 1/0D   (must read 1/06 1/0D)
+CR4.PSE usable      1  (1 = the 4 MB page rows run)
+extended memory     31744 KB (INT 15h AH=88h)
+A20                 already open
+paging section      1  (1 = A20 open and 4 MB of extended memory present)
+=== 0. the same three rows through the SHARED 16-bit engine ===
+NOP carries no prefix in either mode. This row and the NOP row in section 2 must agree.
+measurement            param ins        c1        c2   cycles
+NOP (real mode)            0   4         60       188     0.50
+ADD chain (real)           0   4         74       330     1.00
+IMUL chain (real)          0   4        139       907     3.00
+protected mode      entered and left, this line is the proof
+PM handler self-test  UD 1/06 1/0D   (must read 1/06 1/0D)
+descriptor walk     C0DE4A1C  (must read C0DE4A1C)  usable: yes
+CR0 read in PM      00000011
+=== 1. segment loads that walk a descriptor ===
+Disk 1 section 6 is the real-mode path. The null-selector row is the control: it reads no descriptor.
+measurement            param ins        c1        c2   cycles
+mov es,sel                 0   4        107       619     2.00
+mov ds,sel                 0   4        107       619     2.00
+mov ss,sel                 0   4        315      2491     8.50
+mov fs,sel                 0   4        107       619     2.00
+mov gs,sel                 0   4        107       619     2.00
+mov es,null                0   4        137       905     3.00
+mov es, 2 sel alt          0   4        107       619     2.00
+push es + pop es           0   1         75       331     4.00
+les ebx,m48                0   4        202      1482     5.00
+lds ebx,m48                0   4        202      1482     5.00
+lfs ebx,m48                0   4        203      1483     5.00
+lgs ebx,m48                0   4        203      1483     5.00
+lss ebx,m48                0   4        299      2347     8.00
+far call + retf            0   1        196      1412    19.00
+int 60h + iretd            0   1        571      4795    66.00
+lar eax,sel                0   4        554      4650    16.00
+lsl eax,sel                0   4        426      3498    12.00
+verr sel                   0   4        394      3210    11.00
+verw sel                   0   4        394      3210    11.00
+arpl ax,cx                 0   4        298      2346     8.00
+mov eax,cr0                0   4        171      1195     4.00
+=== 2. native 32-bit forms, and the prefix ladder from zero ===
+SDG p.41: no penalty for prefixes. Disk 1 asks from one prefix upward; this asks from none.
+measurement            param ins        c1        c2   cycles
+NOP                        0   4         60       188     0.50
+ADD r32,r32 chain          0   4         75       331     1.00
+ADD r32,r32 indep          0   4         60       188     0.50
+MOV r32,r32                0   4         60       188     0.50
+IMUL r32,r32 chain         0   4        140       908     3.00
+SHLD r32,r32,imm           0   4        108       620     2.00
+ld32 0 prefixes            0   4         60       188     0.50
+ld32 1 pfx seg             1   4         60       188     0.50
+ld32 1 pfx 66h             1   4         60       188     0.50
+ld32 1 pfx 67h             1   4         60       188     0.50
+ld32 2 pfx 66+67           2   4         60       188     0.50
+ld32 3 pfx sg+66+67        3   4         66       236     0.66
+add32 0 prefixes           0   4         60       188     0.50
+add32 1 pfx 66h            1   4         60       188     0.50
+=== 3. SDG table 2-2 dot product, no 66h and no 67h ===
+The chart on p.57 draws six cycles an iteration. Disk 1 has the prefixed form of this same loop.
+measurement            param ins        c1        c2   cycles
+dot loop, no prefix      200 100       4917     43829     6.08
+dot body, no branch        0   1         81       369     4.50
+dot body + cmp             0   1         92       476     6.00
+=== 4. paging, and what a TLB miss costs ===
+One node per 4 KB page. Each size runs twice over the SAME addresses, paging on and paging off.
+measurement            param ins        c1        c2   cycles
+4 loads, paging off        0   4         57       185     0.50
+4 loads, paging on         0   4         57       185     0.50
+chase, paging off          1  16        169      1193     1.00
+chase, paging off          2  16        169      1193     1.00
+chase, paging off          4  16        169      1193     1.00
+chase, paging off          8  16       1385     12137    10.50
+chase, paging off         16  16       1385     12137    10.50
+chase, paging off         32  16       1385     12137    10.50
+chase, paging off         64  16       1385     12137    10.50
+chase, paging off        128  16       3519     31437    27.26
+chase, paging off        256  16       3519     31437    27.26
+chase, paging on           1  16        169      1193     1.00
+chase, paging on           2  16        169      1193     1.00
+chase, paging on           4  16        169      1193     1.00
+chase, paging on           8  16       1576     13863    11.99
+chase, paging on          16  16       1576     13863    11.99
+chase, paging on          32  16       1576     13863    11.99
+chase, paging on          64  16       1576     13863    11.99
+chase, paging on         128  16       3519     31438    27.26
+chase, paging on         256  16       3519     39748    35.37
+invlpg                     0   4        898      7602    26.18
+load after invlpg          0   1        446      3533    48.23
+mov cr3,eax (flush)        0   1        571      4417    60.09
+chase, 4M page             1  16        169      1193     1.00
+chase, 4M page             2  16        169      1193     1.00
+chase, 4M page             4  16        169      1193     1.00
+chase, 4M page             8  16       1576     13863    11.99
+chase, 4M page            16  16       1576     13863    11.99
+chase, 4M page            32  16       1576     13863    11.99
+chase, 4M page            64  16       1576     13863    11.99
+chase, 4M page           128  16       3520     31438    27.26
+chase, 4M page           256  16       3519     31438    27.26
+paging alias   on 5A5AA5A5  off DEADBEEF   (on must read 5A5AA5A5, off DEADBEEF)
+=== SUMMARY ===
+CPUID.1 EAX 00000514  EDX 000021BF
+descriptor walk ok  1
+paging section      1
+Read this beside the first two disks: same instrument, same columns. Section 2 repeats section 0 in 32-bit code.
+done.

@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-11-20 09:11+0000\n"
-"Last-Translator: Lili Kurek <lili@lili.lgbt>\n"
+"PO-Revision-Date: 2026-12-01 14:09+0000\n"
+"Last-Translator: ciapa <thepatryczek12@gmail.com>\n"
 "Language-Team: Polish <https://weblate.86box.net/projects/86box/86box/pl/>\n"
 "Language: pl-PL\n"
 "MIME-Version: 1.0\n"
@@ -50,7 +50,7 @@ msgid "&Hide status bar"
 msgstr "&Ukryj pasek statusu"
 
 msgid "Show US&B activity"
-msgstr ""
+msgstr "Pokaż aktywność US&B"
 
 msgid "Hide &toolbar"
 msgstr "Ukryj &pasek narzędzi"
@@ -86,7 +86,7 @@ msgid "Force &4:3 display ratio"
 msgstr "Wymuś proporcje wyświetlania &4:3"
 
 msgid "Force &machine display ratio"
-msgstr ""
+msgstr "Wymuś proporcje wyświetlania &maszyny"
 
 msgid "Force &%1:%2 display ratio"
 msgstr "Wymuś proporcje wyświetlania &%1:%2"
@@ -205,6 +205,9 @@ msgstr "Overscan"
 msgid "Change contrast for monochrome display"
 msgstr "Zmień kontrast dla ekranu monochromatycznego"
 
+msgid "Disable pixel and line doubling"
+msgstr "Wyłącz podwajanie pikseli i linii"
+
 msgid "&Media"
 msgstr "N&ośnik"
 
@@ -275,7 +278,7 @@ msgid "&MT-32 Reset"
 msgstr "&Zresetuj MT-32"
 
 msgid "All &notes off"
-msgstr ""
+msgstr "Wszystkie &notatki wyłączone"
 
 msgid "Show MIDI &LCD"
 msgstr "Pokaż MIDI &LCD"
@@ -356,10 +359,10 @@ msgid "New Image"
 msgstr "Nowy obraz"
 
 msgid "Removable disk type:"
-msgstr ""
+msgstr "Typ dysku wymiennego:"
 
 msgid "MO type:"
-msgstr ""
+msgstr "Typ MO:"
 
 msgid "Settings"
 msgstr "Ustawienia"
@@ -454,17 +457,13 @@ msgstr "%1 MHz"
 msgid "FPU:"
 msgstr "Koprocesor FPU:"
 
-msgid "Memory-mapped floating-point coprocessor at C0000000h. Compatible programs can use it alongside or in place of a 387."
-msgstr ""
+msgid "Weitek WTL 3167/4167 coprocessor"
+msgstr "Koprocesor Weitek WTL 3167/4167"
 
-msgid "Weitek WTL 3167 coprocessor"
+msgid "Memory-mapped floating-point coprocessor at C0000000h for compatible 386/486 software."
 msgstr ""
-
-msgid "Memory-mapped floating-point coprocessor at C0000000h for compatible 486 software."
-msgstr ""
-
-msgid "Weitek WTL 4167 coprocessor"
-msgstr ""
+"Koprocesor zmiennoprzecinkowy z mapowaniem pamięci w C0000000h dla "
+"oprogramowania zgodnego z procesorem 386/486."
 
 msgid "Internal"
 msgstr "Zintegrowany"
@@ -524,10 +523,10 @@ msgid "Dynamic recompiler"
 msgstr "Dynamiczny rekompilator"
 
 msgid "Dynamic recompiler is active"
-msgstr ""
+msgstr "Dynamiczny rekompilator jest aktywny"
 
 msgid "Dynamic recompiler is inactive"
-msgstr ""
+msgstr "Dynamiczny rekompilator jest nieaktywny"
 
 msgid "Debug registers on 486 and later processors"
 msgstr "Rejestry debugowania w 486 i nowszych procesorach"
@@ -751,28 +750,30 @@ msgid "Channel:"
 msgstr "Kanał:"
 
 msgid "%1 (Onboard)"
-msgstr ""
+msgstr "%1 (Wbudowany)"
 
 msgid "(none)"
-msgstr ""
+msgstr "(żaden)"
 
 msgid "Onboard"
-msgstr ""
+msgstr "Wbudowany"
 
 msgid "%1: no free channels"
-msgstr ""
+msgstr "%1: brak wolnych gniazd"
 
 msgid "%1: channels %2 in use"
-msgstr ""
+msgstr "%1: gniazda %2 są w użyciu"
 
 msgid "IDE Conflict"
-msgstr ""
+msgstr "Konflikt IDE"
 
 msgid "These IDE controllers need channels that another device already has, and will not work:"
 msgstr ""
+"Te kontrolery IDE wymagają kanałów, które są już zajęte przez inne "
+"urządzenie i nie będą działać:"
 
 msgid "Do you want to save the configuration anyway?"
-msgstr ""
+msgstr "Czy mimo to chcesz zapisać konfigurację?"
 
 msgid "ID:"
 msgstr "ID:"
@@ -853,7 +854,7 @@ msgid "MO drives"
 msgstr "Napędy MO"
 
 msgid "MD DATA drives"
-msgstr ""
+msgstr "Napędy MD DATA"
 
 msgid "MO:"
 msgstr "MO:"
@@ -896,24 +897,26 @@ msgstr "Generyczna płyta ROM ISA"
 
 msgid "No devices found. Make sure VT-d or IOMMU is enabled on your system."
 msgstr ""
+"Nie znaleziono żadnych urządzeń. Upewnij się, że w systemie włączono obsługę "
+"VT-d lub IOMMU."
 
 msgid "Custom ROM:"
-msgstr ""
+msgstr "Niestandardowy ROM:"
 
 msgid "Group"
-msgstr ""
+msgstr "Grupa"
 
 msgid "Location"
-msgstr ""
+msgstr "Lokalizacja"
 
 msgid "Name"
-msgstr ""
+msgstr "Nazwa"
 
 msgid "ROM images"
-msgstr ""
+msgstr "Pliki ROM"
 
 msgid "Unknown device"
-msgstr ""
+msgstr "Nieznane urządzenie"
 
 msgid "Generic Dual ISA ROM Board"
 msgstr "Generyczna podwójna płyta ROM ISA"
@@ -1015,7 +1018,7 @@ msgid "Sound"
 msgstr "Dźwięk"
 
 msgid "%1 (not detected)"
-msgstr ""
+msgstr "%1 (nie wykryto)"
 
 msgid "%1 Hz (host will resample)"
 msgstr ""
@@ -1024,7 +1027,7 @@ msgid "Network"
 msgstr "Sieć"
 
 msgid "Receive IPv4 and ARP as 802.3 LLC/SNAP"
-msgstr ""
+msgstr "Odbieraj pakiety IPv4 i ARP jako 802.3 LLC/SNAP"
 
 msgid "Ports (COM & LPT)"
 msgstr "Porty (COM & LPT)"
@@ -1095,53 +1098,55 @@ msgstr "Inne urządzenia wymienne"
 msgid "Other peripherals"
 msgstr "Inne urządzenia peryferyjne"
 
-msgid "empty"
-msgstr ""
-
 msgid "CompactFlash: %1 (write-protected)"
-msgstr ""
+msgstr "CompactFlash: %1 (Chroniony przed zapisem)"
 
 msgid "CompactFlash: %1"
-msgstr ""
+msgstr "CompactFlash: %1"
 
 msgid "Empty (take the card out)"
-msgstr ""
+msgstr "Pusty (wyjmij kartę)"
 
 msgid "CompactFlash"
-msgstr ""
+msgstr "CompactFlash"
 
 msgid "&New CompactFlash card…"
-msgstr ""
+msgstr "&Nowa karta CompactFlash…"
 
 msgid "New CompactFlash card"
-msgstr ""
+msgstr "Nowa karta CompactFlash"
 
 msgid "Insert CompactFlash card"
-msgstr ""
+msgstr "Włóż kartę CompactFlash"
 
 msgid "&Remove CompactFlash card"
-msgstr ""
+msgstr "&Wysuń kartę CompactFlash"
 
 msgid "Could not use %1 as a CompactFlash image."
-msgstr ""
+msgstr "Nie udało się użyć pliku %1 jako obrazu karty CompactFlash."
 
 msgid "PCMCIA"
-msgstr ""
+msgstr "PCMCIA"
 
 msgid "PC Card controller (Cirrus Logic CL-PD6722, ISA, ports 3E0h-3E1h)"
 msgstr ""
+"Kontroler magistrali PC Card (Cirrus Logic CL-PD6722, ISA, porty 3E0h-3E1h)"
 
 msgid "An Intel 82365SL-compatible PC Card (PCMCIA) controller with two sockets, as found in laptops and on PC Card adapter cards.\nDOS card and socket services, Windows 95/98 and Linux (i82365) find it."
 msgstr ""
+"Kontroler PC Card (PCMCIA) zgodny ze standardem Intel 82365SL z dwoma "
+"gniazdami, stosowany w laptopach oraz w kartach rozszerzeń.\n"
+"Obsługuje karty i gniazda w DOS-ie; wykrywany przez Windowsa 95/98 oraz "
+"Linuxa (i82365)."
 
 msgid "Network:"
-msgstr ""
+msgstr "Sieć:"
 
 msgid "Socket %1"
-msgstr ""
+msgstr "Gniazdo %1"
 
 msgid "Socket %1: %2"
-msgstr ""
+msgstr "Gniazdo %1: %2"
 
 msgid "Other devices"
 msgstr "Inne urządzenia"
@@ -1312,13 +1317,13 @@ msgid "MO images"
 msgstr "Obrazy MO"
 
 msgid "MD DATA images"
-msgstr ""
+msgstr "Obrazy MD DATA"
 
 msgid "&MD DATA %1 (%2): %3"
-msgstr ""
+msgstr "&MD DATA %1 (%2): %3"
 
 msgid "MD DATA %1 (%2): %3"
-msgstr ""
+msgstr "MD DATA %1 (%2): %3"
 
 msgid "Welcome to 86Box!"
 msgstr "Witamy w 86Boxie!"
@@ -1327,7 +1332,7 @@ msgid "Internal device"
 msgstr "Urządzenie wewnętrzne"
 
 msgid "External"
-msgstr ""
+msgstr "Zewnętrzny"
 
 msgid "&File"
 msgstr "&Plik"
@@ -1351,94 +1356,107 @@ msgid "No ROMs found"
 msgstr "Nie znaleziono ROM-ów"
 
 msgid "Unsupported Hardware"
-msgstr ""
+msgstr "Niewspierany sprzęt"
 
 msgid "Hardware in this machine profile is not supported by this current build of 86Box."
 msgstr ""
+"Sprzęt opisany w tej konfiguracji nie jest obsługiwany przez tę kompilację "
+"86Boxa."
 
 msgid "(and %i others)"
-msgstr ""
+msgstr "(i pozostałe %i)"
 
 msgid "Loading the configuration anyway will replace the machine and overwrite the existing configuration."
 msgstr ""
+"Mimowolne załadowanie konfiguracji spowoduje zastąpienie maszyny i "
+"nadpisanie jej istniejącej konfiguracji."
 
 msgid "Loading the configuration anyway will remove these components and overwrite the existing configuration."
 msgstr ""
+"Mimowolne załadowanie konfiguracji spowoduje usunięcie jej komponentów i "
+"nadpisanie istniejącej konfiguracji."
 
 msgid "Loading the configuration anyway will replace the machine, remove the other components and overwrite the existing configuration."
 msgstr ""
+"Mimowolne załadowanie konfiguracji spowoduje zastąpienie maszyny, usunięcie "
+"pozostałych komponentów i nadpisanie jej istniejącej konfiguracji."
 
 msgid "Do you want to continue?"
-msgstr ""
+msgstr "Czy chcesz kontynuować?"
 
 msgid "Machine type \"%s\""
-msgstr ""
+msgstr "Typ maszyny „%s”"
 
 msgid "Video card \"%s\""
-msgstr ""
+msgstr "Karta graficzna „%s”"
 
 msgid "Keyboard \"%s\""
-msgstr ""
+msgstr "Klawiatura „%s”"
 
 msgid "Mouse \"%s\""
-msgstr ""
+msgstr "Mysz „%s”"
 
 msgid "Tablet \"%s\""
-msgstr ""
+msgstr "Tablet „%s”"
 
 msgid "Joystick \"%s\""
-msgstr ""
+msgstr "Joystick „%s”"
 
 msgid "Sound card \"%s\""
-msgstr ""
+msgstr "Karta dźwiękowa „%s”"
 
 msgid "MIDI output device \"%s\""
-msgstr ""
+msgstr "Urządzenie wyjściowe MIDI „%s”"
 
 msgid "MIDI input device \"%s\""
-msgstr ""
+msgstr "Urządzenie wejściowe MIDI „%s”"
 
 msgid "Network card \"%s\""
-msgstr ""
+msgstr "Karta sieciowa „%s”"
 
 msgid "Serial port device \"%s\""
-msgstr ""
+msgstr "Urządzenie portu szeregowego „%s”"
 
 msgid "Parallel port device \"%s\""
-msgstr ""
+msgstr "Urządzenie portu równoległego „%s”"
 
 msgid "Game port \"%s\""
-msgstr ""
+msgstr "Port gier „%s”"
 
 msgid "SCSI card \"%s\""
-msgstr ""
+msgstr "Karta SCSI „%s”"
 
 msgid "Floppy controller \"%s\""
-msgstr ""
+msgstr "Kontroler dyskietek „%s”"
 
 msgid "Disk controller \"%s\""
-msgstr ""
+msgstr "Kontroler dysku „%s”"
 
 msgid "CD-ROM interface \"%s\""
-msgstr ""
+msgstr "Interfejs CD-ROM „%s”"
 
 msgid "Memory expansion card \"%s\""
-msgstr ""
+msgstr "Karta rozszerzenia pamięci „%s”"
 
 msgid "ROM expansion card \"%s\""
-msgstr ""
+msgstr "Karta rozszerzeń ROM „%s”"
 
 msgid "RTC card \"%s\""
-msgstr ""
+msgstr "Karta RTC „%s”"
 
 msgid "The image \"%s\" exceeds the maximum capacity of this drive and will be ignored."
 msgstr ""
+"Obraz „%s” przekracza maksymalną pojemność tej stacji i zostanie pominięty."
 
 msgid "%s was not connected: every USB port of this machine is in use."
 msgstr ""
+"Urządzenie %s nie zostało podłączone: wszystkie porty USB tej konfiguracji "
+"są zajęte."
 
 msgid "%s was not connected: this machine has no USB controller that can take devices."
 msgstr ""
+"Urządzenie %s nie zostało podłączone: Ta konfiguracja nie posiada kontrolera "
+"USB umożliwiającego podłączenie urządzeń."
 
 msgid "Do you want to save the settings?"
 msgstr "Czy chcesz zapisać ustawienia?"
@@ -1465,25 +1483,70 @@ msgid "CD-ROM images"
 msgstr "Obrazy CD-ROM"
 
 msgid "&New CD-R image…"
-msgstr ""
+msgstr "&Nowy obraz płyty CD-R…"
 
 msgid "New CD-R&W image…"
-msgstr ""
+msgstr "Nowy obraz płyty CD-R&W…"
 
 msgid "CD-RW image"
-msgstr ""
+msgstr "Obraz CD-RW"
 
 msgid "CD-R image"
-msgstr ""
+msgstr "Obraz CD-R"
 
 msgid "Aaru images"
-msgstr ""
+msgstr "Obrazy Aaru"
 
 msgid "Unable to create image"
-msgstr ""
+msgstr "Nie można utworzyć obrazu płyty"
 
 msgid "%1 Device Configuration"
 msgstr "Konfiguracja urządzenia %1"
+
+msgid "Advanced"
+msgstr "Zaawansowane"
+
+msgid "Compatibility"
+msgstr "Kompatybilność"
+
+msgid "Floppy port switching (SW3-1)"
+msgstr "Przełączanie portu dyskietek (SW3-1)"
+
+msgid "Automatic port exchange"
+msgstr "Automatyczna wymiana portów"
+
+msgid "Fixed port range"
+msgstr "Stały zakres portów"
+
+msgid "Floppy density preference (SW3-2)"
+msgstr "Preferencje gęstości dyskietek (SW3-2)"
+
+msgid "From configured drives"
+msgstr "Ze skonfigurowanych dysków"
+
+msgid "1 MB (2HD)"
+msgstr "1 MB (2HD)"
+
+msgid "640 KB (2DD)"
+msgstr "640 KB (2DD)"
+
+msgid "Raise IRQ 2 on every vertical retrace"
+msgstr ""
+
+msgid "Skip BIOS timer checks (CPU upgrades)"
+msgstr "Pomiń sprawdzanie timerów BIOS-u (wymiana CPU)"
+
+msgid "Override CPU type in BDA (0480h)"
+msgstr ""
+
+msgid "Graphics GDC clock (SW2-8)"
+msgstr "Zegar kontrolera grafiki GDC (SW2-8)"
+
+msgid "2.5 MHz"
+msgstr "2,5 MHz"
+
+msgid "5 MHz"
+msgstr "5 MHz"
 
 msgid "Monitor in sleep mode"
 msgstr "Monitor w trybie czuwania"
@@ -1870,10 +1933,10 @@ msgid "Power &off"
 msgstr "Wyłącz &zasilanie"
 
 msgid "Suspen&d"
-msgstr ""
+msgstr "Wstrzyman&y"
 
 msgid "Suspend"
-msgstr ""
+msgstr "Wstrzymany"
 
 msgid "Powering off the emulated machine may cause data loss. Are you sure you want to continue?"
 msgstr ""
@@ -2351,7 +2414,7 @@ msgid "PS/55 Keyboard"
 msgstr "Klawiatura PS/55"
 
 msgid "USB Keyboard"
-msgstr ""
+msgstr "Klawiatura USB"
 
 msgid "Keys"
 msgstr "Klawisze"
@@ -2384,13 +2447,13 @@ msgid "PS/2 QuickPort Mouse"
 msgstr "Mysz PS/2 QuickPort"
 
 msgid "USB Mouse"
-msgstr ""
+msgstr "Mysz USB"
 
 msgid "3M MicroTouch (Serial)"
 msgstr "3M MicroTouch (szeregowy)"
 
 msgid "USB Tablet"
-msgstr ""
+msgstr "Tablet USB"
 
 msgid "Default Baud rate"
 msgstr "Domyślna szybkość transmisji"
@@ -2417,7 +2480,7 @@ msgid "System MIDI"
 msgstr "System MIDI"
 
 msgid "USB Speaker"
-msgstr ""
+msgstr "Głośnik USB"
 
 msgid "MIDI Input Device"
 msgstr "Urządzenie wejściowe MIDI"
@@ -2792,7 +2855,7 @@ msgid "Snow emulation"
 msgstr "Emulacja śniegu"
 
 msgid "Display Enhancement Board (GO329)"
-msgstr ""
+msgstr "Karta rozszerzeń grafiki (GO329)"
 
 msgid "Monitor type"
 msgstr "Typ monitora"
@@ -3301,9 +3364,8 @@ msgstr "W&yjmij %1"
 msgid "&Unmute"
 msgstr "&Odcisz"
 
-#, fuzzy
 msgid "Exact 80-bit FPU arithmetic (SoftFloat)"
-msgstr "FPU Softfloat"
+msgstr "Precyzyjna 80-bitowa arytmetyka w FPU (SoftFloat)"
 
 msgid "[Generic] RAM Disk (max. speed)"
 msgstr "[generyczny] Dysk RAM (maks. prędkość)"
@@ -3708,16 +3770,13 @@ msgid "Dark"
 msgstr "Ciemny"
 
 msgid "Style:"
-msgstr ""
-
-msgid "Windows 11"
-msgstr ""
+msgstr "Wygląd:"
 
 msgid "Windows Native"
-msgstr ""
+msgstr "Natywny Windows"
 
 msgid "Windows Classic"
-msgstr ""
+msgstr "Klasyczny Windows"
 
 msgid "Force interpretation"
 msgstr "Wymuś interpretację"
@@ -3953,27 +4012,35 @@ msgstr "Próg luminancji (%)"
 
 msgid "VFIO: Could not open /dev/vfio/vfio: %s. Make sure the vfio-pci module is loaded."
 msgstr ""
+"VFIO: Nie można otworzyć /dev/vfio/vfio: %s. Upewnij się, że moduł vfio-pci "
+"jest załadowany."
 
 msgid "VFIO %s: Invalid device location."
-msgstr ""
+msgstr "VFIO %s: Nieprawidłowa lokalizacja urządzenia."
 
 msgid "VFIO %s: Device not found."
 msgstr "VFIO %s: Nie znaleziono urządzenia."
 
 msgid "VFIO %s: Device has no IOMMU group. Make sure VT-d or IOMMU is enabled on your system."
 msgstr ""
+"VFIO %s: Urządzenie nie ma grupy IOMMU. Upewnij się, że w systemie włączono "
+"VT-d lub IOMMU."
 
 msgid "VFIO %s: Device is not bound to vfio-pci."
-msgstr ""
+msgstr "VFIO %s: Urządzenie nie jest powiązane z vfio-pci."
 
 msgid "VFIO %s: Could not open IOMMU group %d: %s"
-msgstr ""
+msgstr "VFIO %s: Nie można otworzyć grupy IOMMU %d: %s"
 
 msgid "VFIO %s: IOMMU group %d is not viable. All devices in the group must be bound to vfio-pci."
 msgstr ""
+"VFIO %s: Grupa IOMMU %d jest nieprawidłowa. Wszystkie urządzenia w tej "
+"grupie muszą być przypisane do vfio-pci."
 
 msgid "VFIO: Could not map guest memory for DMA: %s. The locked memory limit (ulimit -l) may be too low."
 msgstr ""
+"VFIO: Nie można przydzielić pamięci gościa dla DMA: %s. Limit zablokowanej "
+"pamięci (ulimit -l) może być za niski."
 
 msgid "VFIO %s: Could not read ROM file \"%s\"; using the device's own ROM."
 msgstr ""
@@ -3986,15 +4053,26 @@ msgstr ""
 
 msgid "VFIO %s: The ROM looks invalid. A custom ROM can be loaded through the VFIO settings."
 msgstr ""
+"VFIO %s: Plik ROM wydaje się nieprawidłowy. Niestandardowy ROM można "
+"załadować w ustawieniach VFIO."
 
 msgid "VFIO: These devices must be bound to vfio-pci, which requires administrator rights:\n\n%s\nBind them now?"
 msgstr ""
+"VFIO: Przypisanie poniższych urządzeń do vfio-pci wymaga uprawnień "
+"administratora:\n"
+"\n"
+"%s\n"
+"Przypisać je teraz?"
 
 msgid "VFIO: Administrator rights are required to give 86Box access to the passed-through devices. Continue?"
 msgstr ""
+"VFIO: Aby przyznać dostęp programowi 86Box do urządzeń poprzez "
+"przekazywanie, wymagane są uprawnienia administratora. Kontynuować?"
 
 msgid "These devices were not selected, but share an IOMMU group with a selected device, so they will be bound as well:"
 msgstr ""
+"Urządzenia te nie zostały wybrane, ale należą do tej samej grupy IOMMU co "
+"wybrane urządzenie, dlatego również zostaną przypisane:"
 
 msgid "VFIO %s: IOMMU group %d also contains %s, which the host needs. The group will not be bound to vfio-pci."
 msgstr ""
@@ -4374,31 +4452,33 @@ msgid "Wrote %1 of %2 bytes; read-only or inaccessible bytes are skipped."
 msgstr ""
 
 msgid "Disassembly is not available in this build."
-msgstr ""
+msgstr "Dezasemblacja jest niedostępna w tej kompilacji."
 
 msgid "Breakpoint %1 at %2."
-msgstr ""
+msgstr "Punkt przerwania %1 w %2."
 
 msgid "set"
 msgstr ""
 
 msgid "cleared"
-msgstr ""
+msgstr "wyczyszczono"
 
 msgid "%n breakpoint(s), linear addresses:"
 msgid_plural "%n breakpoints, linear addresses:"
-msgstr[0] ""
-msgstr[1] ""
-msgstr[2] ""
+msgstr[0] "&n punkt przerwania, adres liniowy:"
+msgstr[1] "&n punkty przerwania, adresy liniowe:"
+msgstr[2] "&n punktów przerwania, adresy liniowe:"
 
 msgid "Pause the processor before accessing I/O ports."
 msgstr ""
 
 msgid "Unknown command or invalid arguments. Type help for syntax."
 msgstr ""
+"Nieznane polecenie lub nieprawidłowe argumenty. Wpisz help, aby zobaczyć "
+"składnię."
 
 msgid "Dump memory"
-msgstr ""
+msgstr "Zrzuć pamięć"
 
 msgid "Start (hex, register or seg:off):"
 msgstr ""
@@ -4413,13 +4493,13 @@ msgid "Fill byte for memory that cannot be read:"
 msgstr ""
 
 msgid "File:"
-msgstr ""
+msgstr "Plik:"
 
 msgid "Only RAM and other directly mapped memory is read. Unmapped and inaccessible bytes are not read; the fill byte is written in their place."
 msgstr ""
 
 msgid "Binary files"
-msgstr ""
+msgstr "Pliki binarne"
 
 msgid "The length must be a hex number above 0."
 msgstr ""
@@ -4431,7 +4511,7 @@ msgid "Could not open %1 for writing."
 msgstr ""
 
 msgid "Dumping memory…"
-msgstr ""
+msgstr "Trwa zrzut pamięci…"
 
 msgid "Could not write to %1."
 msgstr ""
@@ -4452,40 +4532,40 @@ msgid "The value is too large for %1 bytes."
 msgstr ""
 
 msgid "Enter something to search for."
-msgstr ""
+msgstr "Wpisz hasło do wyszukiwania."
 
 msgid "The range ends before it starts."
 msgstr ""
 
 msgid "Serial Plug and Play"
-msgstr ""
+msgstr "Serial Plug and Play"
 
 msgid "Standard 9600 bps modem (PNPC100)"
-msgstr ""
+msgstr "Standardowy modem 9600 bps (PNPC100)"
 
 msgid "Standard 14400 bps modem (PNPC101)"
-msgstr ""
+msgstr "Standardowy modem 14400 bps (PNPC101)"
 
 msgid "Standard 28800 bps modem (PNPC102)"
-msgstr ""
+msgstr "Standardowy modem 28800 bps (PNPC102)"
 
 msgid "Standard modem (PNPC103)"
-msgstr ""
+msgstr "Standardowy modem (PNPC103)"
 
 msgid "Enhanced 9600 bps modem (PNPC104)"
-msgstr ""
+msgstr "Ulepszony modem 9600 bps (PNPC104)"
 
 msgid "Enhanced 14400 bps modem (PNPC105)"
-msgstr ""
+msgstr "Ulepszony modem 14400 bps (PNPC105)"
 
 msgid "Enhanced 28800 bps modem (PNPC106)"
-msgstr ""
+msgstr "Ulepszony modem 28800 bps (PNPC106)"
 
 msgid "Enhanced modem (PNPC107)"
-msgstr ""
+msgstr "Ulepszony modem (PNPC107)"
 
 msgid "Telephone Tone Region"
-msgstr ""
+msgstr "Region sygnałów telefonicznych"
 
 msgid "North America"
 msgstr "Ameryka Północna"
@@ -4494,16 +4574,16 @@ msgid "United Kingdom"
 msgstr "Wielka Brytania"
 
 msgid "Continental Europe"
-msgstr ""
+msgstr "Europa kontynentalna"
 
 msgid "Japan"
 msgstr "Japonia"
 
 msgid "Handshake Modem Standard"
-msgstr ""
+msgstr "Procedura nawiązywania połączenia"
 
 msgid "Automatic (from DTE speed)"
-msgstr ""
+msgstr "Automatyczna (wg prędkości DTE)"
 
 msgid "Connection Type"
 msgstr "Typ łącza"
@@ -4515,46 +4595,46 @@ msgid "Password"
 msgstr "Hasło"
 
 msgid "PPP Compression and Encryption"
-msgstr ""
+msgstr "Kompresja i szyfrowanie w protokole PPP"
 
 msgid "Automatic"
-msgstr ""
+msgstr "Automatyczna"
 
 msgid "Require MPPE"
-msgstr ""
+msgstr "Wymaga MPPE"
 
 msgid "PPP Multilink Group (same on each link)"
-msgstr ""
+msgstr "Grupa Multilink PPP (identyczna na każdym łączu)"
 
 msgid "PPP Primary DNS Server"
-msgstr ""
+msgstr "Główny serwer DNS (PPP)"
 
 msgid "PPP Secondary DNS Server"
-msgstr ""
+msgstr "Alternatywny serwer DNS PPP"
 
 msgid "CCP Directional Negotiation"
-msgstr ""
+msgstr "Negocjacja kierunkowa protokołu CCP"
 
 msgid "Bidirectional"
-msgstr ""
+msgstr "Dwukierunkowa"
 
 msgid "Transmit-Only"
-msgstr ""
+msgstr "Tylko nadawanie"
 
 msgid "Receive-Only"
-msgstr ""
+msgstr "Tylko odbieranie"
 
 msgid "Asymmetric Preferred"
-msgstr ""
+msgstr "Preferowane połączenie asymetryczne"
 
 msgid "PPP Callback (Microsoft CBCP)"
-msgstr ""
+msgstr "Wywołanie zwrotne PPP (Microsoft CBCP)"
 
 msgid "Offered (caller may decline)"
-msgstr ""
+msgstr "Przekierowano (dzwoniący może odrzucić)"
 
 msgid "Required (caller must accept)"
-msgstr ""
+msgstr "Wymagane (dzwoniący musi zaakceptować)"
 
 msgid "PPP Keepalive Interval (seconds, 0 = off)"
 msgstr ""
@@ -4593,16 +4673,20 @@ msgid "TCP send timeout"
 msgstr ""
 
 msgid "Card:"
-msgstr ""
+msgstr "Karta:"
 
 msgid "Hub:"
-msgstr ""
+msgstr "Hub:"
 
 msgid "Mass storage:"
-msgstr ""
+msgstr "Pamięć masowa:"
 
 msgid "Its drives are hard disks, CD-ROM drives and other removable devices set up on their own pages, on bus SCSI, in the channels named \"USB Mass Storage\". Each drive is one logical unit, in channel order."
 msgstr ""
+"Dyski twarde, napędy CD-ROM i inne urządzenia wymienne są skonfigurowane w "
+"osobnych zakładkach i podłączone do magistrali SCSI w sekcji „Pamięć masowa "
+"USB”. Każdy napęd stanowi jedną jednostkę logiczną, zgodnie z kolejnością "
+"kanałów."
 
 msgid "Hard disks…"
 msgstr "Dyski twarde…"
@@ -4655,91 +4739,93 @@ msgid "Archives"
 msgstr "Pliki archiwum"
 
 msgid "New USB flash drive"
-msgstr ""
+msgstr "Nowa pamięć flash USB"
 
 msgid "&New USB flash drive…"
-msgstr ""
+msgstr "&Nowa pamięć flash USB…"
 
 msgid "unplugged"
-msgstr ""
+msgstr "odłączona"
 
 msgid "&Unplug"
-msgstr ""
+msgstr "&Odłącz"
 
 msgid "&Unplug %1"
-msgstr ""
+msgstr "&Odłącz %1"
 
 msgid "Plug in %1 (%2)"
-msgstr ""
+msgstr "Podłącz %1 (%2)"
 
 msgid "&Move %1 to"
-msgstr ""
+msgstr "&Przenieś %1 do"
 
 msgid "Size:"
-msgstr ""
+msgstr "Rozmiar:"
 
 msgid "Custom size:"
-msgstr ""
+msgstr "Niestandardowy rozmiar:"
 
 msgid "None (blank)"
-msgstr ""
+msgstr "Brak (pusta)"
 
 msgid "FAT16"
-msgstr ""
+msgstr "FAT16"
 
 msgid "FAT32"
-msgstr ""
+msgstr "FAT32"
 
 msgid "Format:"
-msgstr ""
+msgstr "Format:"
 
 msgid "Could not create %1."
-msgstr ""
+msgstr "Nie można utworzyć %1."
 
 msgid "%1 already exists. Replace it?"
-msgstr ""
+msgstr "%1 już istnieje. Czy chcesz go zastąpić?"
 
 msgid "USB port %1 (%2)"
-msgstr ""
+msgstr "Port USB %1 (%2)"
 
 msgid "USB port"
-msgstr ""
+msgstr "Port USB"
 
 msgid "%1 (write-protected)"
-msgstr ""
+msgstr "&1 (chroniony przed zapisem)"
 
 msgid "USB flash drive"
-msgstr ""
+msgstr "Pamięć flash USB"
 
 msgid "%1 is not a disk image."
-msgstr ""
+msgstr "%1 nie jest obrazem dysku."
 
 msgid "Flash drive images"
-msgstr ""
+msgstr "Obrazy pamięci flash USB"
 
 msgid "PCI card"
-msgstr ""
+msgstr "Karta PCI"
 
 msgid "hub"
-msgstr ""
+msgstr "hub"
 
 msgid "board"
-msgstr ""
+msgstr "płyta"
 
 msgid "now in port %1"
-msgstr ""
+msgstr "w porcie %1"
 
 msgid "Accurate"
-msgstr ""
+msgstr "Dokładny"
 
 msgid "Accuracy"
-msgstr ""
+msgstr "Dokładność"
 
 msgid "These settings are only needed by software that depends on very specific hardware behavior. They can greatly reduce performance."
 msgstr ""
+"Te ustawienia są wymagane wyłącznie przez oprogramowanie, które polega na "
+"bardzo specyficznym zachowaniu sprzętu. Mogą one znacznie obniżyć wydajność."
 
 msgid "Track FPU instruction and data pointers"
-msgstr ""
+msgstr "Śledzenie wskaźników instrukcji i danych FPU"
 
 msgid "How the emulated programmable interval timer (PIT) works.\nSome software reads its counters for precise timing.\n\nAuto: Chooses the recommended mode for the selected machine.\nAccurate: Advances the counters on every tick like the real chip, but is slower.\nFast: Only updates the counters on demand, which may break timing-sensitive software."
 msgstr ""

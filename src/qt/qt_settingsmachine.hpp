@@ -3,6 +3,8 @@
 
 #include <cstdint>
 
+#include <QByteArray>
+#include <QHash>
 #include <QWidget>
 
 namespace Ui {
@@ -10,6 +12,7 @@ class SettingsMachine;
 }
 
 class SettingsCompleter;
+struct _device_;
 
 class SettingsMachine : public QWidget {
     Q_OBJECT
@@ -44,6 +47,7 @@ private slots:
     void on_radioButtonFixedYear_toggled(bool checked);
 
 private:
+    void updateCpuChoices(int machineId);
     void updateCpuSpeeds(int preferredSpeed);
     uint32_t selectedRamKiB() const;
     void updateGuestYearLabel();
@@ -52,7 +56,7 @@ private:
     void timeSyncSettings(int &sync, int &offset_years, int &fixed_year, int &keep_date) const;
     Ui::SettingsMachine *ui;
 
-    int                  machine_cfg_changed;
+    QHash<const _device_ *, QHash<QByteArray, QByteArray>> originalMachineConfig;
     int                  ramUnitKiB = 0;
     int                  preferredWaitStates = 0;
     bool                 preferSoftFloat = false;
