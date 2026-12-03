@@ -132,6 +132,70 @@ static void test_smc_page_count_saturation(void) {
     printf("  [PASS] Saturated SMC page counts stay watched until cache flush!\n");
 }
 
+#if defined(__x86_64__) || defined(_M_X64)
+typedef struct timed_fetch_probe {
+    unsigned calls;
+    unsigned second_line_wait;
+} timed_fetch_probe;
+
+static void record_timed_fetch(void *user, vrd_cpu *cpu, uint32_t address, unsigned bytes,
+                               bool instruction) {
+    timed_fetch_probe *probe = user;
+    CHECK(instruction && bytes == 4u && address >= 0x107cu && address <= 0x1084u);
+    ++probe->calls;
+    if (address == 0x1080u) {
+        cpu->cycles += probe->second_line_wait;
+        cpu->cycles_left -= (int32_t)probe->second_line_wait;
+    }
+}
+
+static void test_native_multiline_fetch(void) {
+    const uint32_t bytes = 65536u;
+    uint8_t *vram = calloc(1u, bytes);
+    vrd_jit *jit = calloc(1u, sizeof(*jit));
+    CHECK(vram && jit && vrd_jit_init(jit, VRD_ARCH_X86_64, 0u));
+    wr_be32(vram, 0x107cu, enc_imm16(0x76u, 180u, 0x1111u));
+    wr_be32(vram, 0x1080u, enc_imm16(0x76u, 181u, 0x2222u));
+    wr_be32(vram, 0x1084u, enc_halt());
+
+    /* Two ready lines across the last and first sets. A pending second
+     * line must send the whole entry through the reservation helper. */
+    rdv_fabric_line lines[4] = {0};
+    lines[3] = (rdv_fabric_line){ .tag = 0x107cu >> 5u, .valid = true };
+    lines[0] = (rdv_fabric_line){ .tag = 0x1080u >> 5u, .valid = true };
+    vrd_cpu cpu;
+    vrd_cpu_init(&cpu, vram, bytes, NULL);
+    timed_fetch_probe probe = {0};
+    cpu.vram_timing = record_timed_fetch;
+    cpu.vram_timing_user = &probe;
+    cpu.icache_lines = (const uint8_t *)lines;
+    cpu.icache_set_mask = 3u;
+    cpu.timed_i_line_shift = 5u;
+    cpu.line_stride = sizeof(lines[0]);
+    cpu.line_off_tag = offsetof(rdv_fabric_line, tag);
+    cpu.line_off_ready = offsetof(rdv_fabric_line, ready_sclk);
+    cpu.line_off_valid = offsetof(rdv_fabric_line, valid);
+    cpu.flag = 0u;
+    cpu.pc = 0x107cu;
+    CHECK(vrd_jit_run(jit, &cpu, 64) == VRD_EXIT_HALT);
+    CHECK(cpu.gpr[180] == 0x1111u && cpu.gpr[181] == 0x2222u);
+    CHECK(probe.calls == 0u && cpu.extra_loop_fetch_hits == 2u);
+
+    const uint64_t base_cycles = cpu.cycles;
+    const unsigned wait = 5u;
+    probe.second_line_wait = wait;
+    lines[0].ready_sclk = cpu.cycles + wait;
+    cpu.halted = false;
+    cpu.pc = 0x107cu;
+    CHECK(vrd_jit_run(jit, &cpu, 64) == VRD_EXIT_HALT);
+    CHECK(cpu.cycles == 2u * base_cycles + wait);
+    CHECK(probe.calls == 2u && cpu.extra_loop_fetch_hits == 2u);
+    vrd_jit_destroy(jit);
+    free(jit);
+    free(vram);
+}
+#endif
+
 static void test_noncoherent_instruction_cache(void) {
     uint8_t *vram = calloc(65536u, 1u);
     rdv_board_bus *b = calloc(1u, sizeof(*b));
@@ -4230,6 +4294,9 @@ int main(void) {
     test_dma_cbltf_jit_parity();
     test_native_vram_cache_timing(false);
     test_native_vram_cache_timing(true);
+#if defined(__x86_64__) || defined(_M_X64)
+    test_native_multiline_fetch();
+#endif
     printf("=== Verite V2200 Nuclear Dynarec + Fast Graphics Differential Suite ===\n");
     test_smc_page_count_saturation();
     test_noncoherent_instruction_cache();

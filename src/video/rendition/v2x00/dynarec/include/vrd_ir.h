@@ -11,6 +11,7 @@
 
 #define VRD_MAX_IR_OPS       384u
 #define VRD_MAX_TEMPS        24u
+#define VRD_INLINE_ICACHE_LINES 3u
 #define VRD_IR_REG_LIMIT     (VRD_REG_TEMP_BASE + VRD_MAX_TEMPS)
 
 /* IR register encoding:
@@ -140,8 +141,9 @@ typedef struct vrd_ir_block {
     bool          has_timer;
     uint8_t       timed_i_line_shift;
     uint8_t       timed_d_line_shift;
-    uint32_t      timed_i_line_off;
+    uint8_t       timed_i_line_count;
     uint32_t      timed_i_line_tag;
+    uint32_t      icache_set_mask;
     uint32_t      dcache_set_mask;
     uint16_t      line_off_tag;
     uint16_t      line_off_ready;

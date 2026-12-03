@@ -286,9 +286,11 @@ static void bridge_vram_timing(void *user, vrd_cpu *cpu, uint32_t address, unsig
     }
     if (result != RDV_OK)
         return;
-    if (instruction)
-        board_jit_refresh_cache_ptrs(b, cpu);
-    else
+    if (instruction) {
+        /* A hit leaves the cache layout and enables unchanged. */
+        if (!cache_hit || !cpu->icache_lines)
+            board_jit_refresh_cache_ptrs(b, cpu);
+    } else
         cpu->last_timed_data_line = offset >> cpu->timed_d_line_shift;
     /* Fetch completion is measured from a zero-wait instruction hit.
      * For data accesses the base issue slot already covers one clock. */
