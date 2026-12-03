@@ -665,6 +665,16 @@ apply_texture_fast(const raster_t *r, const tex_state_t *t, uint32_t texel, cons
         cur[3] = texel >> 24;
 }
 
+/* One byte of the palette, read from texture 0's memory (video or
+   system memory). Runs on the CPU thread, without a texel cache. */
+static inline uint8_t
+pal_rb(savage_t *dev, const tex_state_t *t, uint32_t addr)
+{
+    if (t->in_sys)
+        return mem_readb_phys(addr);
+    return dev->svga.vram[addr & dev->vram_mask];
+}
+
 static void
 pal_setup(raster_t *r)
 {
@@ -678,8 +688,8 @@ pal_setup(raster_t *r)
     for (int i = 0; i < 256; i++) {
         /* Assume the palette shares texture 0's space, as observed with
            MeTaL's AGP texture and its adjacent palette. */
-        uint16_t c = (i < size) ? (tex_rb(dev, &r->tex[0], addr + i * 2) |
-                                   (tex_rb(dev, &r->tex[0], addr + i * 2 + 1) << 8)) : 0;
+        uint16_t c = (i < size) ? (pal_rb(dev, &r->tex[0], addr + i * 2) |
+                                   (pal_rb(dev, &r->tex[0], addr + i * 2 + 1) << 8)) : 0;
         uint32_t a;
         uint32_t rr;
         uint32_t g;
