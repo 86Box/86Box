@@ -377,7 +377,7 @@ static rdv_result triangle_burst(rdv_software_graphics *e, const uint32_t *t, bo
     /* Coalesced notifications can't report which individual pixels passed Z. */
     const bool use_span_fast = !rdv_has_custom_pixel_timing(e) &&
         clip_scissor && !swap && !e->parallel && !e->pat_en && !e->yuv_en &&
-        !e->chroma_en && e->rop_mode == 12u && e->pixel[7] == UINT32_MAX &&
+        e->rop_mode == 12u && e->pixel[7] == UINT32_MAX &&
         e->local_pow2 && e->pixel_state && e->pixel_state->permissive_hardware && e->zmode != 7u &&
         !e->risc->memory->write_watch &&
         (e->src_func == 0u || e->src_fmt <= 6u || (e->src_fmt >= 8u && e->src_fmt <= 10u) ||

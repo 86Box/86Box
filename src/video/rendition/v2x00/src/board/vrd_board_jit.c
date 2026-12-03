@@ -286,9 +286,11 @@ static void bridge_vram_timing(void *user, vrd_cpu *cpu, uint32_t address, unsig
     }
     if (result != RDV_OK)
         return;
-    if (instruction)
-        board_jit_refresh_cache_ptrs(b, cpu);
-    else
+    if (instruction) {
+        /* A hit leaves the cache layout and enables unchanged. */
+        if (!cache_hit || !cpu->icache_lines)
+            board_jit_refresh_cache_ptrs(b, cpu);
+    } else
         cpu->last_timed_data_line = offset >> cpu->timed_d_line_shift;
     /* Fetch completion is measured from a zero-wait instruction hit.
      * For data accesses the base issue slot already covers one clock. */
@@ -746,14 +748,43 @@ static uint32_t bridge_gfx_exec(void *user, vrd_cpu *c, uint32_t pc, uint32_t ra
         memcpy(pkt.fill_registers, &c->gpr[128], 16u * sizeof(uint32_t));
 
         bridge_fill_refill_ctx refill_ctx = {b, c};
-        const uint32_t total_avail =
-            c->in_size + (b->host_fifo_count <= UINT32_MAX - c->in_size
-                              ? (uint32_t)b->host_fifo_count
-                              : UINT32_MAX - c->in_size);
+        uint32_t dma_avail = 0u;
+        const bool dma_fill_ready =
+            (op == 0xe7u || op == 0xebu || op == 0xefu) && b->dma.busy && !b->dma.faulted &&
+            b->dma.descriptor_loaded && b->dma.words_left && b->host.read_dword &&
+            b->host.bus_master_enabled && (b->pci_config[4] & 4u) && (b->native[0x72] & 8u);
+        if (dma_fill_ready) {
+            if (!b->dynarec_pace_dma) {
+                dma_avail = b->dma.words_left;
+            } else if (b->dynarec_paced_block_dma && c->cycles_left > 0) {
+                const uint64_t period = (uint64_t)b->fabric.host_word_cycles + 1u;
+                uint64_t next_t =
+                    b->dma_due_valid
+                        ? b->dma_due
+                        : ((b->fabric.host_bus_busy_until > c->cycles + 1u
+                                ? b->fabric.host_bus_busy_until
+                                : c->cycles + 1u) +
+                           b->fabric.host_word_cycles);
+                if (b->dma_pace_floor > next_t)
+                    next_t = b->dma_pace_floor;
+                const uint64_t end_t = c->cycles + (uint64_t)c->cycles_left;
+                if (next_t <= end_t) {
+                    uint64_t can_deliver = 1u + (end_t - next_t) / period;
+                    if (can_deliver > b->dma.words_left)
+                        can_deliver = b->dma.words_left;
+                    dma_avail = (uint32_t)can_deliver;
+                }
+            }
+        }
+        const uint64_t avail64 =
+            (uint64_t)c->in_size + (uint64_t)b->host_fifo_count + (uint64_t)dma_avail;
+        const uint32_t total_avail = avail64 > UINT32_MAX ? UINT32_MAX : (uint32_t)avail64;
+        const uint64_t fill_start_cycles = c->cycles;
         unsigned pixels = 0u;
         rdv_result rc = rdv_software_graphics_fast_fill(
             g, &pkt, c->in_fifo, &c->in_head, &c->in_size, 31u, total_avail,
-            b->host_fifo_count ? bridge_fast_fill_refill : NULL, &refill_ctx, &pixels);
+            (b->host_fifo_count || dma_avail) ? bridge_fast_fill_refill : NULL, &refill_ctx,
+            &pixels);
         if (rc != RDV_OK)
             return 1u;
 
@@ -762,18 +793,20 @@ static uint32_t bridge_gfx_exec(void *user, vrd_cpu *c, uint32_t pc, uint32_t ra
             vrd_board_jit_invalidate(b, pkt.base_address, pixels * g->bytes_per_pixel);
         r->graphics_submissions++;
         /* RDV-EVID-135: either book shared DRAM bursts or use ideal interface
-         * throughput when the shared model is disabled. */
-        uint64_t extra = 0u;
+         * throughput when the shared model is disabled. Overlap with any host
+         * DMA wait already elapsed during refill. */
+        uint64_t target_cycles = fill_start_cycles;
         if (b->fabric.cfg.pixel_burst_bytes) {
-            extra = rdv_software_fill_memory_ready(g, &pkt, pkt.base_address, pixels, c->cycles) -
-                    c->cycles;
+            target_cycles =
+                rdv_software_fill_memory_ready(g, &pkt, pkt.base_address, pixels, fill_start_cycles);
         } else if (g->bytes_per_pixel) {
             unsigned ideal;
             if (rdv_clock_memory_transfer_clocks((uint64_t)pixels * g->bytes_per_pixel, 8u,
                                                  b->fabric.cfg.mclk_numerator,
                                                  b->fabric.cfg.mclk_denominator, &ideal) == RDV_OK)
-                extra = ideal;
+                target_cycles = fill_start_cycles + ideal;
         }
+        uint64_t extra = target_cycles > c->cycles ? target_cycles - c->cycles : 0u;
         if (extra > INT32_MAX / 2u)
             extra = INT32_MAX / 2u;
         if (extra) {
@@ -958,7 +991,14 @@ static uint32_t bridge_gfx_exec(void *user, vrd_cpu *c, uint32_t pc, uint32_t ra
 
         const uint32_t old_count = r->graphics_count;
         unsigned pixels = 0u;
-        rdv_result rc = rdv_software_graphics_fast_draw(g, pkt, &pixels);
+        rdv_result rc;
+#ifdef RDV2X_THREADED_PIXELS
+        if (b->pixel_worker && b->device.mem.write_observer == board_jit_write_observer &&
+            b->device.mem.write_observer_user == b)
+            rc = rdv_software_fast_draw_threaded(g, pkt, &pixels, b->pixel_worker);
+        else
+#endif
+            rc = rdv_software_graphics_fast_draw(g, pkt, &pixels);
         if (rc != RDV_OK) {
             c->in_head = saved_in_head;
             c->in_size = saved_in_size;
