@@ -101,8 +101,11 @@ install_hook()
 {
     if (core_is_nec)
         nec_cpu->setEscHook(esc_hook, nullptr);
-    else
+    else {
         intel_cpu->setEscHook(esc_hook, nullptr);
+        /* TEST is high while the 8087 is busy: the emulated one never is. */
+        intel_cpu->setTestPin(false);
+    }
 }
 
 } // namespace
