@@ -52,21 +52,24 @@
  *          the place in R021C (bit 20 enables it).
  *
  *          Audio: the host decodes the MPEG audio itself as far as the
- *          dequantized subband samples (S3ADE.DLL), 16-bit (1.0 = 32768),
- *          a time slot at a time: 32 subbands left, 32 right, in its own
- *          byte order. It stages them in a double buffer just below the
- *          decoder's ring (R0220 start, R0228 last word, both the same
- *          size), with commands for two descriptors (R0708/R070C: bit 3
- *          start, 4 a half's data, 8 the last; descriptors at R0704,
- *          which reads 001xh once set up). The chip takes a half into
- *          its ring when there is room, raising interrupt 3 for the host
- *          to refill it, and runs the samples through the MPEG
- *          polyphase synthesis filter (pl_mpeg's) to the Sonic/AD, at
- *          32, 44.1 or 48 kHz (R0300 3:2) or its PLL's rate (R0308).
- *          R021C points into the ring at the samples of a frame with a
- *          time stamp: interrupt 4 when they play. It runs while R022C
- *          bit 0 is set and R0300 bit 0 (disable) is clear; bit 7
- *          (freeze) holds the output, 9:8 mute it.
+ *          dequantized subband samples (S3ADE.DLL, FMPDRVS3.EXE), 16-bit
+ *          (1.0 = 32768), a time slot at a time: 32 subbands left, 32
+ *          right, in its own byte order. It stages them in a double
+ *          buffer just below the decoder's ring (R0220 start, R0228 last
+ *          word, both the same size), with two 6-dword big-endian
+ *          descriptors in DRAM (R0704 holds the descriptor address on
+ *          init; R0708/R070C command slots 0 and 1: bits 12:11 dst/src
+ *          half, 10:8 init/full/partial, bit 3 start, bit 4 data, and
+ *          R0710 reports busy/active/starved in bits 3/4/5). The chip
+ *          takes the descriptor's length (or a full half) into its ring
+ *          when there is room, raising interrupt 3 for the host to
+ *          refill it, and runs the samples through the MPEG polyphase
+ *          synthesis filter (pl_mpeg's) to the Sonic/AD, at 32, 44.1 or
+ *          48 kHz (R0300 3:2) or its PLL's rate (R0308). R021C points
+ *          into the ring at the samples of a frame with a time stamp:
+ *          interrupt 4 when they play. It runs while R022C bit 0 is set
+ *          and R0300 bit 0 (disable) is clear; bit 7 (freeze) holds the
+ *          output, 9:8 mute it.
  *
  *          The interrupt goes to INTA (R0020 bit 11) or one of the ISA
  *          lines IRQA-E (R0020 15:13), which the board wires to an IRQ.
@@ -140,9 +143,10 @@ s3_mx2_log(const char *fmt, ...)
 #define MX2_MCLK      39960000.0 /* 444 x 90 kHz */
 #define MX2_PCM_SIZE  8192       /* stereo frames */
 #define MX2_PCM_AHEAD 2304       /* decoded ahead */
-#define MX2_FQ_SIZE   16
-#define MX2_SLOTS     9          /* time slots synthesized at a time */
-#define MX2_ABUF_SIZE 0x30000
+#define MX2_FQ_SIZE     16
+#define MX2_ACHUNK_SIZE 16
+#define MX2_SLOTS       9        /* time slots synthesized at a time */
+#define MX2_ABUF_SIZE   0x30000
 
 #define INT_TIMER     (1 << 0)
 #define INT_AUDIO_HALF (1 << 3)
@@ -205,18 +209,30 @@ struct scenic_mx2_t {
     uint32_t      a_r1;   /* the input ring */
     uint32_t      a_r2;   /* the ring R021C points into */
     uint32_t      a_size; /* both rings' size */
-    uint64_t      a_fill; /* stream bytes the host has written */
-    uint64_t      a_fed;  /* stream bytes given to the decoder */
-    uint64_t      a_used; /* stream bytes the decoder has used */
-    int           a_started;   /* a start command came */
-    int           a_last;      /* the host has sent the last of it */
-    int           a_move_wait; /* a half moved: the host's turn */
-    int           a_end_raised;
+    uint32_t      a_desc_addr[2]; /* descriptor addresses in MX2 DRAM */
+    struct {
+        uint32_t cmd;
+        uint32_t r1;
+        uint32_t len;
+        int      src_half;
+        int      dst_half;
+        int      ready;
+    } a_slot[2];
+    int           a_active;  /* last active slot (R0710 bit 4) */
+    int           a_next;    /* next slot to transfer */
+    int           a_running; /* audio DMA running */
+    int           a_starved; /* starved flag (R0710 bit 5) */
     int           a_pos_armed;
     plm_audio_t  *ade;     /* the synthesis filter's state */
     uint8_t      *a_buf;   /* moved, not yet synthesized */
     uint32_t      a_rd;
     uint32_t      a_len;
+    struct {
+        uint32_t r2_off;
+        uint32_t len;
+    } a_chunks[MX2_ACHUNK_SIZE]; /* R2 ring offsets for bytes in a_buf[] */
+    int           a_chunk_head;
+    int           a_chunk_cnt;
     int16_t       pcm[MX2_PCM_SIZE * 2];
     int           pcm_rd;
     int           pcm_cnt;
@@ -344,9 +360,6 @@ mx2_tmr_callback(void *priv)
 
 /* --- private memory --- */
 
-static void
-mx2_audio_snoop(scenic_mx2_t *dev, uint32_t addr);
-
 static uint32_t
 mx2_mem_read(const scenic_mx2_t *dev, uint32_t addr)
 {
@@ -357,12 +370,21 @@ mx2_mem_read(const scenic_mx2_t *dev, uint32_t addr)
     return ret;
 }
 
+static uint32_t
+mx2_mem_read_be(const scenic_mx2_t *dev, uint32_t addr)
+{
+    uint32_t ret = 0;
+
+    for (int i = 0; i < 4; i++)
+        ret = (ret << 8) | dev->mem[(addr + i) & MX2_MEM_MASK];
+    return ret;
+}
+
 static void
 mx2_mem_write(scenic_mx2_t *dev, uint32_t addr, uint32_t val)
 {
     for (int i = 0; i < 4; i++)
         dev->mem[(addr + i) & MX2_MEM_MASK] = val >> (i * 8);
-    mx2_audio_snoop(dev, addr & MX2_MEM_MASK);
 }
 
 static void
@@ -793,13 +815,13 @@ mx2_audio_reset_stream(scenic_mx2_t *dev)
     dev->a_rd       = 0;
     dev->a_len      = 0;
 
-    dev->a_fill       = 0;
-    dev->a_fed        = 0;
-    dev->a_used       = 0;
-    dev->a_started    = 0;
-    dev->a_last       = 0;
-    dev->a_move_wait  = 0;
-    dev->a_end_raised = 0;
+    memset(dev->a_slot, 0, sizeof(dev->a_slot));
+    dev->a_active     = 0;
+    dev->a_next       = 0;
+    dev->a_running    = 0;
+    dev->a_starved    = 0;
+    dev->a_chunk_head = 0;
+    dev->a_chunk_cnt  = 0;
     dev->pcm_rd       = 0;
     dev->pcm_cnt      = 0;
     dev->pcm_phase    = 0.0;
@@ -830,78 +852,72 @@ mx2_audio_rings(scenic_mx2_t *dev)
     }
 }
 
-/* A half of the staging buffer goes to the decoder's ring when it is full
-   (or the last, and short) and the ring has room for it; interrupt 3 then
-   asks for the next. One at a time: the next waits for the host's word. */
 static void
-mx2_audio_move(scenic_mx2_t *dev)
+mx2_audio_chunk_push(scenic_mx2_t *dev, uint32_t r2_off, uint32_t len)
+{
+    if (!len || (dev->a_chunk_cnt >= MX2_ACHUNK_SIZE))
+        return;
+
+    const int idx = (dev->a_chunk_head + dev->a_chunk_cnt) % MX2_ACHUNK_SIZE;
+    dev->a_chunks[idx].r2_off = r2_off;
+    dev->a_chunks[idx].len    = len;
+    dev->a_chunk_cnt++;
+}
+
+/* Move the next ready descriptor's staging half (or partial length) into the
+   decoder's ring when there is room, and raise interrupt 3 for the host. */
+static void
+mx2_audio_move(scenic_mx2_t *dev, int allow_zero)
 {
     const uint32_t size = dev->a_size;
     const uint32_t half = size >> 1;
 
-    if (!half || !dev->a_started || dev->a_move_wait)
+    if (!half || !dev->a_running || !dev->a_slot[dev->a_next].ready || (dev->pending & INT_AUDIO_HALF))
         return;
 
-    const uint64_t staged = dev->a_fill - dev->a_fed;
-    if (!staged || ((staged < half) && !dev->a_last))
-        return;
+    const int      s     = dev->a_next;
+    const uint32_t len   = dev->a_slot[s].len;
+    const uint32_t in_r2 = dev->a_len - dev->a_rd;
 
-    const uint64_t n = (staged < half) ? staged : half;
-    if (size - (dev->a_fed - dev->a_used) < n)
+    if (len == 0) {
+        if (!allow_zero)
+            return;
+        if (!(dev->a_slot[s].cmd & 0x08) && (in_r2 >= 128))
+            return;
+        if (in_r2 < 128) {
+            dev->a_rd         = 0;
+            dev->a_len        = 0;
+            dev->a_chunk_head = 0;
+            dev->a_chunk_cnt  = 0;
+        }
+        dev->a_slot[s].ready = 0;
+        dev->a_active        = s;
+        dev->a_next          = s ^ 1;
+        mx2_raise(dev, INT_AUDIO_HALF);
+        return;
+    }
+
+    if (in_r2 + len > size)
         return; /* no room in the ring */
 
-    uint8_t  tmp[4096];
-    uint64_t left = n;
-    while (left) {
-        const uint32_t off = (uint32_t) (dev->a_fed % size);
-        uint64_t       c   = left;
-
-        if (c > size - off)
-            c = size - off;
-        if (c > sizeof(tmp))
-            c = sizeof(tmp);
-        mx2_mem_copy_out(dev, tmp, dev->a_r1 + off, (size_t) c);
-        if (dev->a_rd) {
-            memmove(dev->a_buf, dev->a_buf + dev->a_rd, dev->a_len - dev->a_rd);
-            dev->a_len -= dev->a_rd;
-            dev->a_rd = 0;
-        }
-        if (dev->a_len + c <= MX2_ABUF_SIZE) {
-            memcpy(dev->a_buf + dev->a_len, tmp, (size_t) c);
-            dev->a_len += (uint32_t) c;
-        }
-        dev->a_fed += c;
-        left -= c;
+    if (dev->a_rd) {
+        memmove(dev->a_buf, dev->a_buf + dev->a_rd, dev->a_len - dev->a_rd);
+        dev->a_len -= dev->a_rd;
+        dev->a_rd = 0;
     }
-
-    dev->a_move_wait  = 1;
-    dev->a_end_raised = 0;
-    mx2_raise(dev, INT_AUDIO_HALF);
-}
-
-/* A doubleword the host wrote: does it extend the stream? */
-static void
-mx2_audio_snoop(scenic_mx2_t *dev, uint32_t addr)
-{
-    const uint32_t size = dev->a_size;
-
-    if (!size || (addr < dev->a_r1) || (addr >= dev->a_r1 + size))
+    if (dev->a_len + len > MX2_ABUF_SIZE)
         return;
 
-    const uint32_t off  = addr - dev->a_r1;
-    const uint32_t fill = (uint32_t) (dev->a_fill % size);
-    const uint32_t d    = (off + 4 + size - fill) % size;
+    const uint32_t src = (dev->a_slot[s].r1 + (dev->a_slot[s].src_half ? half : 0)) & MX2_MEM_MASK;
+    mx2_mem_copy_out(dev, dev->a_buf + dev->a_len, src, len);
+    dev->a_len += len;
+    mx2_audio_chunk_push(dev, dev->a_slot[s].dst_half ? half : 0, len);
 
-    if (d && (d <= (size >> 1) + 4)) {
-        dev->a_fill += d;
-        mx2_audio_move(dev);
-    }
-}
-
-static uint64_t
-mx2_audio_used(const scenic_mx2_t *dev)
-{
-    return dev->a_fed - (dev->a_len - dev->a_rd);
+    dev->a_slot[s].ready = 0;
+    dev->a_active        = s;
+    dev->a_next          = s ^ 1;
+    dev->a_starved       = 0;
+    mx2_raise(dev, INT_AUDIO_HALF);
 }
 
 /* The rate the Sonic/AD runs at: R0300 3:2, or its PLL (from a
@@ -1010,24 +1026,26 @@ mx2_audio_check_pos(scenic_mx2_t *dev, uint64_t from, uint64_t to)
 static int
 mx2_audio_decode_frame(scenic_mx2_t *dev)
 {
-    const uint64_t from  = mx2_audio_used(dev);
-    int            slots = (int) ((dev->a_len - dev->a_rd) / 128);
+    int slots = (int) ((dev->a_len - dev->a_rd) / 128);
 
     if (slots > MX2_SLOTS)
         slots = MX2_SLOTS;
     if (!slots) {
-        mx2_audio_move(dev);
-        /* all used up: once more, for the host to see the end */
-        if (dev->a_last && !dev->a_move_wait && (dev->a_fed == dev->a_fill) && !dev->a_end_raised) {
-            dev->a_end_raised = 1;
-            mx2_raise(dev, INT_AUDIO_HALF);
-        }
+        mx2_audio_move(dev, 0);
         return 0;
+    }
+    if (dev->a_chunk_cnt) {
+        const int cslots = (int) (dev->a_chunks[dev->a_chunk_head].len / 128);
+        if ((cslots > 0) && (slots > cslots))
+            slots = cslots;
     }
     if ((dev->pcm_cnt + slots * 32 > MX2_PCM_SIZE) || (dev->fq_cnt >= MX2_FQ_SIZE))
         return 0;
 
-    const int muted = !!(R(dev, 0x300) & 0x300);
+    const uint64_t from  = dev->a_chunk_cnt ? dev->a_chunks[dev->a_chunk_head].r2_off : 0;
+    const uint64_t to    = from + (uint64_t) slots * 128;
+    const int      muted = !!(R(dev, 0x300) & 0x300);
+
     for (int i = 0; i < slots; i++) {
         int16_t out[64];
 
@@ -1041,9 +1059,20 @@ mx2_audio_decode_frame(scenic_mx2_t *dev)
         }
     }
 
-    const uint64_t to = mx2_audio_used(dev);
-    dev->a_used       = to;
-    mx2_audio_move(dev); /* room in the ring now? */
+    uint32_t rem = (uint32_t) slots * 128;
+    while (rem && dev->a_chunk_cnt) {
+        uint32_t *clen = &dev->a_chunks[dev->a_chunk_head].len;
+        uint32_t  d    = (rem < *clen) ? rem : *clen;
+        dev->a_chunks[dev->a_chunk_head].r2_off = (dev->a_chunks[dev->a_chunk_head].r2_off + d) % dev->a_size;
+        *clen -= d;
+        rem -= d;
+        if (!*clen) {
+            dev->a_chunk_head = (dev->a_chunk_head + 1) % MX2_ACHUNK_SIZE;
+            dev->a_chunk_cnt--;
+        }
+    }
+
+    mx2_audio_move(dev, 0); /* room in the ring now? */
 
     const int q = (dev->fq_head + dev->fq_cnt) % MX2_FQ_SIZE;
     dev->fq[q].from    = from;
@@ -1058,7 +1087,7 @@ mx2_audio_decode_frame(scenic_mx2_t *dev)
 static int
 mx2_audio_decoding(const scenic_mx2_t *dev)
 {
-    return dev->a_size && dev->a_started && (R(dev, 0x22c) & 1) && !(R(dev, 0x300) & 1);
+    return dev->a_size && dev->a_running && (R(dev, 0x22c) & 1) && !(R(dev, 0x300) & 1);
 }
 
 /* The Sonic/AD takes samples at the stream's rate; mixed at 48 kHz. */
@@ -1067,7 +1096,7 @@ mx2_get_buffer(int32_t *buffer, uint16_t len, void *priv)
 {
     scenic_mx2_t *dev = (scenic_mx2_t *) priv;
 
-    mx2_audio_move(dev);
+    mx2_audio_move(dev, 1);
     if (!mx2_audio_decoding(dev))
         return;
 
@@ -1087,8 +1116,11 @@ mx2_get_buffer(int32_t *buffer, uint16_t len, void *priv)
             if (!mx2_audio_decode_frame(dev))
                 break;
         }
-        if (dev->pcm_cnt < 2)
+        if (dev->pcm_cnt < 2) {
+            if (dev->a_running && !dev->a_slot[dev->a_next].ready)
+                dev->a_starved = 1;
             break; /* starved */
+        }
 
         if (dev->fq_cnt && !dev->fq[dev->fq_head].started) {
             dev->fq[dev->fq_head].started = 1;
@@ -1149,8 +1181,8 @@ mx2_reg_read(scenic_mx2_t *dev, uint32_t reg)
             return ret | ((uint32_t) dev->mask << 16);
         case 0x704: /* the audio decoder's state: ready */
             return 0x00000010;
-        case 0x710: /* idle, set 0, not starved */
-            return 0;
+        case 0x710: /* active slot (bit 4) and starved (bit 5) */
+            return (dev->a_active ? 0x10u : 0u) | (dev->a_starved ? 0x20u : 0u);
         default:
             return R(dev, reg);
     }
@@ -1257,17 +1289,62 @@ mx2_reg_write(scenic_mx2_t *dev, uint32_t reg, uint32_t val, uint32_t bmask)
             mx2_audio_reset_stream(dev);
             return;
         case 0x708: /* commands for the two descriptors */
-        case 0x70c:
+        case 0x70c: {
+            const int slot = (reg == 0x70c) ? 1 : 0;
+
             R(dev, reg) = val;
-            if (val & 0x18) {
-                dev->a_started = 1;
-                if ((val & 0x110) == 0x110)
-                    dev->a_last = 1;
-            } else if (!R(dev, 0x708) && !R(dev, 0x70c))
-                dev->a_started = 0;
-            dev->a_move_wait = 0;
-            mx2_audio_move(dev);
+            if (!(val & 0x18)) {
+                dev->a_slot[slot].ready = 0;
+                if (!R(dev, 0x708) && !R(dev, 0x70c)) {
+                    dev->a_running = 0;
+                    dev->a_starved = 0;
+                }
+                return;
+            }
+
+            const uint32_t mode = (val >> 8) & 7;
+            if (mode == 1) { /* INIT (0x0108) */
+                const uint32_t da    = R(dev, 0x704) & MX2_MEM_MASK;
+                const uint32_t desc0 = mx2_mem_read_be(dev, da + 0x14) & MX2_MEM_MASK;
+                const uint32_t r1    = mx2_mem_read_be(dev, da + 0x08) & MX2_MEM_MASK;
+
+                mx2_audio_reset_stream(dev);
+                if (desc0 && ((desc0 == da) || (((desc0 + 0x18) & MX2_MEM_MASK) == da))) {
+                    dev->a_desc_addr[0] = desc0;
+                    dev->a_desc_addr[1] = (desc0 + 0x18) & MX2_MEM_MASK;
+                } else {
+                    dev->a_desc_addr[slot]     = da;
+                    dev->a_desc_addr[slot ^ 1] = (da + (slot ? -0x18 : 0x18)) & MX2_MEM_MASK;
+                }
+                if (r1)
+                    dev->a_r1 = r1;
+                return;
+            }
+
+            const uint32_t da     = dev->a_desc_addr[slot];
+            const uint32_t dwords = mx2_mem_read_be(dev, da);
+            const uint32_t r1     = mx2_mem_read_be(dev, da + 0x08) & MX2_MEM_MASK;
+            const uint32_t half   = dev->a_size >> 1;
+            uint32_t       bytes  = (mode == 3) ? (dwords << 2) : half;
+
+            if (half && (bytes > half))
+                bytes = half;
+
+            dev->a_slot[slot].ready    = 1;
+            dev->a_slot[slot].cmd      = val;
+            dev->a_slot[slot].src_half = (val >> 11) & 1;
+            dev->a_slot[slot].dst_half = (val >> 12) & 1;
+            dev->a_slot[slot].len      = bytes;
+            dev->a_slot[slot].r1       = r1 ? r1 : dev->a_r1;
+
+            if ((val & 0x08) || !dev->a_running) {
+                dev->a_running = 1;
+                dev->a_next    = slot;
+                dev->a_starved = 0;
+            }
+            mx2_audio_move(dev, 0);
             return;
+        }
         default:
             R(dev, reg) = val;
             return;
@@ -1341,6 +1418,7 @@ mx2_soft_reset(scenic_mx2_t *dev)
     dev->out_on       = 0;
     dev->a_pos_armed  = 0;
     dev->a_r1 = dev->a_r2 = dev->a_size = 0;
+    dev->a_desc_addr[0] = dev->a_desc_addr[1] = 0;
     mx2_audio_reset_stream(dev);
     mx2_update_irq(dev);
 }
