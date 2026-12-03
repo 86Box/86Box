@@ -494,6 +494,9 @@ void
 codegen_link_patch(codegen_link_slot_t *from, codeblock_t *block, uint32_t phys)
 {
     const uint32_t       virt     = cs + cpu_state.pc;
+    const uint32_t       cr0_bits = cr0 & 0xc0000000;
+    const uint32_t       page     = phys & ~0xfff;
+    const uint16_t       npxc     = cpu_state.npxc & 0x0f00;
     uintptr_t           *xlat     = NULL;
     uintptr_t            xlat_val = 0;
     codegen_link_slot_t *slot;
@@ -520,6 +523,14 @@ codegen_link_patch(codegen_link_slot_t *from, codeblock_t *block, uint32_t phys)
 
     /*The exit's own slot, whatever it held*/
     slot = from;
+    /* A previously linked exit can return to the dispatcher for timing or
+       event checks. The block generation covers the target's compiled state;
+       current CPU and translation guards still have to match the record. */
+    if (slot->entry && slot->exit_pc == cpu_state.pc && slot->exit_cs == cs &&
+        slot->block == block && slot->gen == block->link_gen && slot->status == cpu_cur_status &&
+        slot->npxc == npxc && slot->cr0_bits == cr0_bits && slot->phys_page == page &&
+        slot->rammask == rammask && slot->xlat == xlat && slot->xlat_val == xlat_val)
+        return;
 #    ifdef CODEGEN_BACKEND_HAS_LINK_SETS
     if (slot->entry && ((slot->exit_pc != cpu_state.pc) || (slot->exit_cs != cs)))
         link_set_keep(slot);
@@ -531,10 +542,10 @@ codegen_link_patch(codegen_link_slot_t *from, codeblock_t *block, uint32_t phys)
     slot->block      = block;
     slot->gen        = block->link_gen;
     slot->status     = cpu_cur_status;
-    slot->npxc       = cpu_state.npxc & 0x0f00;
-    slot->cr0_bits   = cr0 & 0xc0000000;
+    slot->npxc       = npxc;
+    slot->cr0_bits   = cr0_bits;
     slot->virt       = virt;
-    slot->phys_page  = phys & ~0xfff;
+    slot->phys_page  = page;
     slot->rammask    = rammask;
     slot->xlat       = xlat;
     slot->xlat_val   = xlat_val;
