@@ -14,6 +14,8 @@
 
 typedef struct scenic_mx2_t scenic_mx2_t;
 
+#define SCENIC_MX2_MAX_WIDTH 1024
+
 /* Produces line `line` of a frame the MX2 sends: width pixels as
    4:2:2 bytes, in the order the MX2's output sequence selects. */
 typedef void (*scenic_mx2_line_fn)(void *src, int line, uint8_t *buf);

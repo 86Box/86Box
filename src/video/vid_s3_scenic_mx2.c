@@ -634,7 +634,7 @@ mx2_out_timer(void *priv)
     dev->out_ticks = 0;
 
     const int width = (R(dev, 0x58) & 0xffff) * 2;
-    if ((width <= 0) || (width > 1024))
+    if ((width <= 0) || (width > SCENIC_MX2_MAX_WIDTH))
         return;
     int height = (int) (((R(dev, 0x2c) & 0xfffff) * 2) / width);
     if ((height <= 0) || (height > 1024))

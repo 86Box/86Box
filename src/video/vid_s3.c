@@ -38,6 +38,7 @@
 #include <86box/video.h>
 #include <86box/i2c.h>
 #include <86box/vid_ddc.h>
+#include <86box/vid_s3_scenic_mx2.h>
 #include <86box/vid_xga.h>
 #include <86box/vid_svga.h>
 #include <86box/vid_svga_render.h>
@@ -248,7 +249,20 @@ typedef struct {
     uint32_t val;
 } fifo_entry_t;
 
+/* The Trio64V+ Local Peripheral Bus in Scenic Highway mode. */
+typedef struct s3_lpb_t {
+    uint32_t mode, intr;
+    uint32_t fb[2];
+    uint32_t direct_addr, direct_data;
+    uint32_t hmask, vmask, stride;
+    uint8_t  gpio;
+    bool     read_latched;
+    bool     skip_frame;
+    int      pending_buffer; /* zero for none, or one plus the buffer index */
+} s3_lpb_t;
+
 typedef struct s3_t {
+    struct s3_t *reset_state;
     mem_mapping_t linear_mapping;
     mem_mapping_t mmio_mapping;
     mem_mapping_t new_mmio_mapping;
@@ -281,6 +295,9 @@ typedef struct s3_t {
 
     uint8_t pci_slot;
     uint8_t irq_state;
+    int     mx2_inta;
+    scenic_mx2_t *mx2;
+    s3_lpb_t      lpb;
 
     uint32_t vram_mask;
     uint8_t  data_available;
@@ -439,13 +456,23 @@ typedef struct s3_t {
     void (*accel_start)(int count, int cpu_input, uint32_t mix_dat, uint32_t cpu_dat, void *priv);
 } s3_t;
 
-static s3_t             *reset_state = NULL;
-
 #define INT_VSY         (1 << 0)
 #define INT_GE_BSY      (1 << 1)
 #define INT_FIFO_OVR    (1 << 2)
 #define INT_FIFO_EMP    (1 << 3)
 #define INT_MASK        0xf
+
+#define S3_LPB_ENABLE         (1 << 0)
+#define S3_LPB_MODE_MASK      (7 << 1)
+#define S3_LPB_RESET          (1 << 4)
+#define S3_LPB_SKIP_FRAMES    (1 << 5)
+#define S3_LPB_NO_SWAP        (1 << 6)
+#define S3_LPB_CPU_VSYNC      (1 << 11)
+#define S3_LPB_CPU_HSYNC      (1 << 12)
+#define S3_LPB_INT_FIFO_EMPTY (1 << 0)
+#define S3_LPB_INT_LINE       (1 << 1)
+#define S3_LPB_INT_FRAME      (1 << 2)
+#define S3_LPB_INT_STATUS     0x0f
 
 #define SERIAL_PORT_SCW (1 << 0)
 #define SERIAL_PORT_SDW (1 << 1)
@@ -551,7 +578,8 @@ s3_update_irqs(s3_t *s3)
     if (!s3->pci)
         return;
 
-    if ((s3->subsys_cntl & s3->subsys_stat & INT_MASK) ||
+    if (s3->mx2_inta || (s3->lpb.intr & (s3->lpb.intr >> 16) & S3_LPB_INT_STATUS) ||
+        (s3->subsys_cntl & s3->subsys_stat & INT_MASK) ||
         ((s3->svga.crtc[0x32] & 0x10) && svga_vert_int_active(&s3->svga)))
         pci_set_irq(s3->pci_slot, PCI_INTA, &s3->irq_state);
     else
@@ -562,6 +590,210 @@ static void
 s3_vert_int_update(svga_t *svga)
 {
     s3_update_irqs((s3_t *) svga->priv);
+}
+
+static uint32_t
+s3_secondary_addr(const s3_t *s3)
+{
+    unsigned buffer = (s3->streams.buffer_ctrl >> 1) & 1;
+
+    if (s3->mx2 && (s3->streams.buffer_ctrl & 4))
+        buffer ^= (s3->streams.buffer_ctrl >> 4) & 1;
+    return buffer ? s3->streams.sec_fb1 : s3->streams.sec_fb0;
+}
+
+static bool
+s3_lpb_scenic_enabled(const s3_t *s3)
+{
+    return (s3->lpb.mode & (S3_LPB_ENABLE | S3_LPB_MODE_MASK | S3_LPB_RESET)) == S3_LPB_ENABLE;
+}
+
+static void
+s3_lpb_frame_end(s3_t *s3)
+{
+    s3_lpb_t *lpb  = &s3->lpb;
+    svga_t   *svga = &s3->svga;
+
+    if (lpb->pending_buffer) {
+        s3->streams.buffer_ctrl = (s3->streams.buffer_ctrl & ~0x10) | ((lpb->pending_buffer - 1) << 4);
+        lpb->pending_buffer = 0;
+    } else if (s3->streams.buffer_ctrl & 0x40)
+        s3->streams.buffer_ctrl ^= 0x10;
+
+    if ((svga->crtc[0x67] & 0x0c) == 0x0c)
+        svga->overlay.addr = s3_secondary_addr(s3);
+    svga->fullchange = svga->monitor->mon_changeframecount;
+
+    lpb->intr |= S3_LPB_INT_FRAME;
+    s3_update_irqs(s3);
+}
+
+static void
+s3_mx2_frame(void *priv, int width, int height, scenic_mx2_line_fn get_line, void *src)
+{
+    s3_t     *s3   = priv;
+    s3_lpb_t *lpb  = &s3->lpb;
+    svga_t   *svga = &s3->svga;
+    uint8_t   line[SCENIC_MX2_MAX_WIDTH * 2];
+    uint32_t  base = lpb->fb[(s3->streams.buffer_ctrl >> 4) & 1];
+
+    if (!s3_lpb_scenic_enabled(s3))
+        return;
+
+    /* Scenic mode receives complete lines. FF24/FF28 apply to video input modes. */
+    if (!(lpb->mode & S3_LPB_SKIP_FRAMES) || !lpb->skip_frame) {
+        const unsigned byte_swap = (lpb->mode & S3_LPB_NO_SWAP) ? 0 : 1;
+
+        for (int y = 0; y < height; y++) {
+            if (lpb->vmask & (1u << (y & 31)))
+                continue;
+
+            get_line(src, y, line);
+            unsigned bytes = 0;
+            for (int x = 0; x < width * 2; x++) {
+                if (lpb->hmask & (1u << (x & 31)))
+                    continue;
+                const uint32_t addr = (base + (bytes++ ^ byte_swap)) & svga->vram_mask;
+                svga->vram[addr] = line[x];
+                svga->changedvram[addr >> 12] = svga->monitor->mon_changeframecount;
+            }
+            base += lpb->stride ? lpb->stride : ((bytes + byte_swap) & ~byte_swap);
+        }
+    }
+    lpb->skip_frame = (lpb->mode & S3_LPB_SKIP_FRAMES) && !lpb->skip_frame;
+    lpb->intr |= S3_LPB_INT_LINE;
+    s3_lpb_frame_end(s3);
+}
+
+static void
+s3_mx2_set_irq(void *priv, int level)
+{
+    s3_t *s3 = priv;
+
+    s3->mx2_inta = level;
+    s3_update_irqs(s3);
+}
+
+static bool
+s3_lpb_mmio(const s3_t *s3, uint32_t addr)
+{
+    /* FF20 is the serial port, which also exists without a decoder. */
+    return s3->mx2 && (addr >= 0xff00) && (addr <= 0xff5c) && (addr != 0xff20);
+}
+
+static uint32_t
+s3_lpb_read(s3_t *s3, uint32_t addr)
+{
+    s3_lpb_t *lpb = &s3->lpb;
+
+    switch (addr) {
+        case 0xff00:
+            return lpb->mode;
+        case 0xff04: /* eight slots available and all FIFOs empty */
+            return 0x40201008;
+        case 0xff08:
+            return lpb->intr;
+        case 0xff0c:
+        case 0xff10:
+            return lpb->fb[(addr - 0xff0c) >> 2];
+        case 0xff14:
+            return lpb->direct_addr;
+        case 0xff18:
+            /* Also accept a read without a preceding MMFF18 trigger, as on ViRGE. */
+            if (!lpb->read_latched && s3_lpb_scenic_enabled(s3) && (lpb->direct_addr >> 21) == 1) {
+                lpb->direct_data = scenic_mx2_direct_read(s3->mx2, lpb->direct_addr);
+                lpb->read_latched = true;
+            }
+            return lpb->direct_data;
+        case 0xff1c:
+            return s3->pci ? lpb->gpio | 0xf0 : 0;
+        case 0xff2c:
+            return lpb->hmask;
+        case 0xff30:
+            return lpb->vmask;
+        case 0xff34:
+            return lpb->stride;
+        default:
+            return 0;
+    }
+}
+
+static void
+s3_lpb_write(s3_t *s3, uint32_t addr, uint32_t val, uint32_t mask)
+{
+    s3_lpb_t *lpb = &s3->lpb;
+
+    switch (addr) {
+        case 0xff00:
+            if (val & S3_LPB_RESET) {
+                lpb->skip_frame = false;
+                lpb->read_latched = false;
+                lpb->pending_buffer = 0;
+                lpb->intr &= ~S3_LPB_INT_STATUS;
+            }
+            /* Mask reserved bits and the write-only CPU sync and load commands. */
+            lpb->mode = ((lpb->mode & ~mask) | val) & 0x0763067f;
+            if (val & S3_LPB_CPU_HSYNC)
+                lpb->intr |= S3_LPB_INT_LINE;
+            if (val & S3_LPB_CPU_VSYNC)
+                s3_lpb_frame_end(s3);
+            s3_update_irqs(s3);
+            break;
+        case 0xff08:
+            lpb->intr &= ~(val & S3_LPB_INT_STATUS);
+            lpb->intr = (lpb->intr & ~(mask & 0x010f0000)) | (val & 0x010f0000);
+            s3_update_irqs(s3);
+            break;
+        case 0xff0c:
+        case 0xff10: {
+            uint32_t *fb = &lpb->fb[(addr - 0xff0c) >> 2];
+            *fb = ((*fb & ~mask) | val) & 0x3ffff8;
+            break;
+        }
+        case 0xff14:
+            lpb->direct_addr = ((lpb->direct_addr & ~mask) | val) & 0xffffff;
+            lpb->read_latched = false;
+            break;
+        case 0xff18:
+            lpb->direct_data = (lpb->direct_data & ~mask) | val;
+            lpb->read_latched = false;
+            if (s3_lpb_scenic_enabled(s3) && (mask & 0xff000000)) {
+                switch (lpb->direct_addr >> 21) {
+                    case 0:
+                        scenic_mx2_direct_write(s3->mx2, lpb->direct_addr, lpb->direct_data);
+                        break;
+                    case 1:
+                        lpb->direct_data = scenic_mx2_direct_read(s3->mx2, lpb->direct_addr);
+                        lpb->read_latched = true;
+                        break;
+                    default:
+                        break;
+                }
+            }
+            break;
+        case 0xff1c:
+            if (s3->pci && (mask & 0xff))
+                lpb->gpio = val & 0x0f;
+            break;
+        case 0xff2c:
+            lpb->hmask = (lpb->hmask & ~mask) | val;
+            break;
+        case 0xff30:
+            lpb->vmask = (lpb->vmask & ~mask) | val;
+            break;
+        case 0xff34:
+            lpb->stride = ((lpb->stride & ~mask) | val) & 0xfff;
+            break;
+        case 0xff40 ... 0xff5c:
+            if ((mask == 0xffffffff) && s3_lpb_scenic_enabled(s3)) {
+                scenic_mx2_burst_write(s3->mx2, val);
+                lpb->intr |= S3_LPB_INT_FIFO_EMPTY;
+                s3_update_irqs(s3);
+            }
+            break;
+        default:
+            break;
+    }
 }
 
 #define WRITE8(addr, var, val)                        \
@@ -5208,10 +5440,7 @@ s3_trio64v_recalctimings(svga_t *svga)
         svga->overlay.y         = s3->streams.sec_y - s3->streams.pri_y;
         svga->overlay.cur_ysize = s3->streams.sec_h;
 
-        if (s3->streams.buffer_ctrl & 2)
-            svga->overlay.addr = s3->streams.sec_fb1;
-        else
-            svga->overlay.addr = s3->streams.sec_fb0;
+        svga->overlay.addr = s3_secondary_addr(s3);
 
         svga->overlay.ena   = (svga->overlay.x >= 0);
         svga->overlay.h_acc = s3->streams.dda_horiz_accumulator;
@@ -6752,6 +6981,13 @@ s3_accel_write(uint32_t addr, uint8_t val, void *priv)
     s3_t         * s3        = (s3_t *) priv;
     const svga_t * svga      = &s3->svga;
     const uint32_t addr_mask = (svga->crtc[0x53] & 0x08) ? 0x1ffff : 0xffff;
+    const uint32_t reg       = addr & (addr_mask - 3);
+
+    if (s3_lpb_mmio(s3, reg)) {
+        const unsigned shift = (addr & 3) * 8;
+        s3_lpb_write(s3, reg, (uint32_t) val << shift, 0xffu << shift);
+        return;
+    }
 
     s3_log("%04X:%08X: WRITEB, 8514/A functions=%x.\n", CS, cpu_state.pc, s3->enable_8514);
 
@@ -6799,6 +7035,13 @@ s3_accel_write_w(uint32_t addr, uint16_t val, void *priv)
     s3_t *         s3        = (s3_t *) priv;
     const svga_t * svga      = &s3->svga;
     const uint32_t addr_mask = (svga->crtc[0x53] & 0x08) ? 0x1ffff : 0xffff;
+    const uint32_t reg       = addr & (addr_mask - 3);
+
+    if (s3_lpb_mmio(s3, reg)) {
+        const unsigned shift = (addr & 2) * 8;
+        s3_lpb_write(s3, reg, (uint32_t) val << shift, 0xffffu << shift);
+        return;
+    }
 
     if ((addr & (addr_mask - 1)) == 0xff20) {
         if (s3->chip >= S3_TRIO64V)
@@ -6838,6 +7081,12 @@ s3_accel_write_l(uint32_t addr, uint32_t val, void *priv)
     s3_t *         s3        = (s3_t *) priv;
     svga_t *       svga      = &s3->svga;
     const uint32_t addr_mask = (svga->crtc[0x53] & 0x08) ? 0x1ffff : 0xffff;
+    const uint32_t reg       = addr & (addr_mask - 3);
+
+    if (s3_lpb_mmio(s3, reg)) {
+        s3_lpb_write(s3, reg, val, 0xffffffff);
+        return;
+    }
 
     if ((addr & (addr_mask - 3)) == 0xff20) {
         if (s3->chip >= S3_TRIO64V)
@@ -6908,6 +7157,13 @@ s3_accel_write_l(uint32_t addr, uint32_t val, void *priv)
                     svga->fullchange = svga->monitor->mon_changeframecount;
                     break;
                 case 0x81cc:
+                    if (s3->mx2) {
+                        s3->lpb.pending_buffer = 0;
+                        if (val & 0x20) {
+                            s3->lpb.pending_buffer = 1 + ((val >> 4) & 1);
+                            val = (val & ~0x10) | (s3->streams.buffer_ctrl & 0x10);
+                        }
+                    }
                     s3->streams.buffer_ctrl = val;
                     svga_recalctimings(svga);
                     svga->fullchange = svga->monitor->mon_changeframecount;
@@ -7009,6 +7265,10 @@ s3_accel_read(uint32_t addr, void *priv)
     uint8_t temp = 0x00;
     const uint32_t addr_mask = (svga->crtc[0x53] & 0x08) ? 0x1ffff : 0xffff;
     int x_mul = s3->bpp + 1;
+    const uint32_t reg = addr & (addr_mask - 3);
+
+    if (s3_lpb_mmio(s3, reg))
+        return s3_lpb_read(s3, reg) >> ((addr & 3) * 8);
 
     if (((addr & addr_mask) >= 0xff20) && ((addr & addr_mask) <= 0xff23)) {
         if (s3->chip >= S3_TRIO64V) {
@@ -7080,7 +7340,10 @@ s3_accel_read_w(uint32_t addr, void *priv)
     const uint8_t  *vram   = svga->vram;
     int             x_mul  = s3->bpp + 1;
     const uint32_t  addr_mask = (svga->crtc[0x53] & 0x08) ? 0x1ffff : 0xffff;
+    const uint32_t  reg       = addr & (addr_mask - 3);
 
+    if (s3_lpb_mmio(s3, reg))
+        return s3_lpb_read(s3, reg) >> ((addr & 2) * 8);
 
     if (((addr & (addr_mask - 1)) == 0xff20) || ((addr & (addr_mask - 1)) == 0xff22)) {
         temp = s3_accel_read(addr, priv) | s3_accel_read(addr + 1, priv) << 8;
@@ -7152,7 +7415,10 @@ s3_accel_read_l(uint32_t addr, void *priv)
     const uint8_t  *vram   = svga->vram;
     int             x_mul  = s3->bpp + 1;
     const uint32_t  addr_mask = (svga->crtc[0x53] & 0x08) ? 0x1ffff : 0xffff;
+    const uint32_t  reg       = addr & (addr_mask - 3);
 
+    if (s3_lpb_mmio(s3, reg))
+        return s3_lpb_read(s3, reg);
 
     if (((addr & (addr_mask - 3)) == 0xff20)) {
         temp = s3_accel_read_w(addr, priv) | (s3_accel_read_w(addr + 2, priv) << 16);
@@ -10527,6 +10793,8 @@ static int vram_sizes[] = {
 static void
 s3_disable_handlers(s3_t *s3)
 {
+    s3_t *reset_state = s3->reset_state;
+
     if (s3->pci)
         s3_io_remove(s3);
 
@@ -10553,9 +10821,15 @@ s3_disable_handlers(s3_t *s3)
 static void
 s3_reset(void *priv)
 {
-    s3_t *s3 = (s3_t *) priv;
+    s3_t *s3          = (s3_t *) priv;
+    s3_t *reset_state = s3->reset_state;
 
     if (reset_state != NULL) {
+        if (s3->mx2) {
+            scenic_mx2_reset(s3->mx2);
+            if (s3->pci)
+                pci_clear_irq(s3->pci_slot, PCI_INTA, &s3->irq_state);
+        }
         s3_disable_handlers(s3);
         s3->accel.multifunc[0xd] = 0x000;
         s3->accel.multifunc[0xe] = 0x000;
@@ -10592,7 +10866,7 @@ static void *
 s3_init(const device_t *info)
 {
     s3_t *       s3          = calloc(1, sizeof(s3_t));
-                 reset_state = calloc(1, sizeof(s3_t));
+    s3->reset_state         = calloc(1, sizeof(s3_t));
     svga_t *     svga        = &s3->svga;
     char         fn[1024]    = { 0 };
     const char * bios_fn;
@@ -11696,7 +11970,21 @@ s3_init(const device_t *info)
     s3->fifo_thread_run     = 1;
     s3->fifo_thread         = thread_create(mach64_fifo_thread, s3);
 
-    *reset_state = *s3;
+    if ((chip == S3_TRIO64V) && (info->local == S3_USE_CONFIG_BIOS)) {
+        const int mx2_config = device_get_config_int("scenic_mx2");
+
+        if (mx2_config > 0) {
+            const scenic_mx2_host_t host = {
+                .priv        = s3,
+                .set_pci_irq = s3_mx2_set_irq,
+                .frame       = s3_mx2_frame
+            };
+            /* PCI shares INTA with the video card. VLB uses the selected ISA line. */
+            s3->mx2 = scenic_mx2_init(&host, s3->pci ? 0 : mx2_config);
+        }
+    }
+
+    *s3->reset_state = *s3;
 
     return s3;
 }
@@ -11712,13 +12000,16 @@ s3_close(void *priv)
     thread_destroy_event(s3->fifo_not_full_event);
     thread_destroy_event(s3->wake_fifo_thread);
 
+    if (s3->mx2 && s3->pci)
+        pci_clear_irq(s3->pci_slot, PCI_INTA, &s3->irq_state);
+    scenic_mx2_close(s3->mx2);
+
     svga_close(&s3->svga);
 
     ddc_close(s3->ddc);
     i2c_gpio_close(s3->i2c);
 
-    free(reset_state);
-    reset_state = NULL;
+    free(s3->reset_state);
 
     free(s3);
 }
@@ -13109,6 +13400,23 @@ static const device_config_t s3_trio64vplus_vlb_config[] = {
         .selection      = { { 0 } },
         .bios           = { { 0 } }
     },
+    {
+        .name        = "scenic_mx2",
+        .description = "S3 Scenic/MX2 MPEG decoder",
+        .type        = CONFIG_SELECTION,
+        .default_int = 0,
+        .selection   = {
+            { .description = "None",   .value =  0 },
+            { .description = "IRQ 5",  .value =  5 },
+            { .description = "IRQ 7",  .value =  7 },
+            { .description = "IRQ 9",  .value =  9 },
+            { .description = "IRQ 10", .value = 10 },
+            { .description = "IRQ 11", .value = 11 },
+            { .description = "IRQ 12", .value = 12 },
+            { .description = "IRQ 15", .value = 15 },
+            { .description = ""                    }
+        }
+    },
     { .name = "", .description = "", .type = CONFIG_END }
 };
 
@@ -13221,6 +13529,12 @@ static const device_config_t s3_trio64vplus_pci_config[] = {
         .spinner        = { 0 },
         .selection      = { { 0 } },
         .bios           = { { 0 } }
+    },
+    {
+        .name        = "scenic_mx2",
+        .description = "S3 Scenic/MX2 MPEG decoder",
+        .type        = CONFIG_BINARY,
+        .default_int = 0
     },
     { .name = "", .description = "", .type = CONFIG_END }
 };
