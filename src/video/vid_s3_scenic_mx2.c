@@ -78,7 +78,9 @@
  *          port. The Philips SAA7110 normally uses the MX2's own I2C port
  *          (R0060) and 16-bit Digitized Video Port (DB020 fig. 6-16).
  *          Diamond's SAA7110 profile uses the accelerator's LPB serial
- *          port (MMFF20) and Video 8 In capture mode.
+ *          port (MMFF20) and Video 8 In capture mode. Either way the
+ *          SAA7110 answers at I2C address 9Eh/9Fh, the only one the
+ *          Diamond RFMK2V driver supports.
  *          With the DVP enabled (R0500 bit 0), the MX2 passes each field
  *          over the Scenic Highway, Cb-Y0-Cr-Y1 or, with bit 5 set,
  *          Y0-Cb-Y1-Cr. Decoded MPEG pictures stop meanwhile. The VPX can
@@ -159,8 +161,7 @@ s3_mx2_log(const char *fmt, ...)
 #define MX2_I2C_ENABLE    0x10
 
 /* Philips SAA7110/SAA7110A product specification, sections 15-16. */
-#define SAA7110_I2C_ADDR 0x4e /* SA strapped low: 9ch/9dh */
-#define SAA7110_LPB_ADDR 0x4f /* Diamond driver: 9eh/9fh */
+#define SAA7110_I2C_ADDR 0x4f /* SA strapped high: 9eh/9fh */
 #define SAA7110_HUE      0x07
 #define SAA7110_CHROMA   0x0c
 #define SAA7110_MODE     0x0d
@@ -1651,7 +1652,7 @@ scenic_mx2_init(const scenic_mx2_host_t *host, int isa_irq, int digitizer)
             dev->saa7110_i2c = i2c_gpio_init("Scenic/MX2");
             bus = i2c_gpio_get_bus(dev->saa7110_i2c);
         }
-        i2c_sethandler(bus, host->saa7110_on_lpb ? SAA7110_LPB_ADDR : SAA7110_I2C_ADDR, 1,
+        i2c_sethandler(bus, SAA7110_I2C_ADDR, 1,
                        mx2_saa7110_start, mx2_saa7110_read, mx2_saa7110_write, NULL, dev);
     }
 
@@ -1688,7 +1689,7 @@ scenic_mx2_close(scenic_mx2_t *dev)
     if (dev->saa7110_i2c)
         i2c_gpio_close(dev->saa7110_i2c);
     else if (dev->digitizer == SCENIC_MX2_DIGITIZER_SAA7110)
-        i2c_removehandler(dev->host.i2c_bus, SAA7110_LPB_ADDR, 1,
+        i2c_removehandler(dev->host.i2c_bus, SAA7110_I2C_ADDR, 1,
                           mx2_saa7110_start, mx2_saa7110_read, mx2_saa7110_write, NULL, dev);
     if (dev->isa_state)
         picintc(1 << dev->isa_irq);

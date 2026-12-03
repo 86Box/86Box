@@ -1633,9 +1633,9 @@ test_saa7110_capture(void)
     assert(scenic_mx2_direct_read(mx2, 0x300500) == 0x40000);
     assert(scenic_mx2_direct_read(mx2, 0x300060) == 0);
     sw_i2c_start(&pins);
-    assert(!sw_i2c_write_byte(&pins, 0x9e)); /* SA is strapped low. */
+    assert(!sw_i2c_write_byte(&pins, 0x9c)); /* SA is strapped high. */
     sw_i2c_stop(&pins);
-    assert(saa7110_test_read(&pins, 0x9c) == 0x01);
+    assert(saa7110_test_read(&pins, 0x9e) == 0x01);
 
     video_input_sync_active();
     scenic_mx2_direct_write(mx2, 0x100500, 1);
@@ -1643,8 +1643,8 @@ test_saa7110_capture(void)
     assert(capture.fields == 0); /* Outputs are high impedance after reset. */
 
     /* Write a block starting at MODE, with auto field detection and CCIR gains. */
-    saa7110_test_setup(&pins, 0x9c);
-    assert(saa7110_test_read(&pins, 0x9c) == 0x21);
+    saa7110_test_setup(&pins, 0x9e);
+    assert(saa7110_test_read(&pins, 0x9e) == 0x21);
 
     field->callback(field->priv);
     assert(capture.fields == 1 && capture.width == 640 && capture.height == 240);
@@ -1655,17 +1655,17 @@ test_saa7110_capture(void)
     video_input_standard = VIDEO_INPUT_PAL;
     video_input_apply();
     field->callback(field->priv);
-    assert(saa7110_test_read(&pins, 0x9c) == 0x03);
+    assert(saa7110_test_read(&pins, 0x9e) == 0x03);
     assert(capture.fields == 2 && capture.width == 768 && capture.height == 288);
     assert(memcmp(capture.line, (const uint8_t[]) { 0x30, 0x20, 0x30, 0x80 }, 4) == 0);
 
     video_input_standard = VIDEO_INPUT_SECAM_B;
     video_input_apply();
     field->callback(field->priv);
-    assert(saa7110_test_read(&pins, 0x9c) == 0x03);
+    assert(saa7110_test_read(&pins, 0x9e) == 0x03);
     assert(capture.fields == 3 && capture.line[1] == 0x80);
     sw_i2c_start(&pins);
-    assert(sw_i2c_write_byte(&pins, 0x9c));
+    assert(sw_i2c_write_byte(&pins, 0x9e));
     assert(sw_i2c_write_byte(&pins, 0x0d));
     assert(sw_i2c_write_byte(&pins, 0x07)); /* Select SECAM chroma. */
     sw_i2c_stop(&pins);
@@ -1674,10 +1674,10 @@ test_saa7110_capture(void)
 
     video_input_shutdown();
     assert(!(field->flags & TIMER_ENABLED));
-    assert(saa7110_test_read(&pins, 0x9c) == 0x40);
+    assert(saa7110_test_read(&pins, 0x9e) == 0x40);
     assert(scenic_mx2_direct_read(mx2, 0x300500) == 0x40021);
     scenic_mx2_reset(mx2);
-    assert(saa7110_test_read(&pins, 0x9c) == 0x01);
+    assert(saa7110_test_read(&pins, 0x9e) == 0x01);
     scenic_mx2_close(mx2);
     video_input_standard = VIDEO_INPUT_NTSC;
 }
