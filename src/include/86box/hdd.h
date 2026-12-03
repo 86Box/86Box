@@ -125,6 +125,9 @@ typedef struct hdd_preset_t {
     const char *vendor;
     const char *model;
     const char *version;
+    uint32_t    tracks; /* Default image geometry; 0 = unknown. */
+    uint32_t    hpc;
+    uint32_t    spt;
     uint32_t    zones;
     uint32_t    avg_spt;
     uint32_t    heads;
@@ -252,6 +255,8 @@ extern int         cdrom_lpt_bridge_valid(int bridge);
 
 extern hard_disk_t  hdd[HDD_SLOTS];
 extern unsigned int hdd_table[128][3];
+extern hdd_preset_t hdd_speed_presets[];
+extern const int    hdd_speed_presets_num;
 
 extern int   hdd_init(void);
 extern int   hdd_string_to_bus(char *str, int cdrom);
