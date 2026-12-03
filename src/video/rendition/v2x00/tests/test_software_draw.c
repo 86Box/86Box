@@ -3070,6 +3070,151 @@ static void prepared_rdraw1_differential(void) {
     }
 }
 
+typedef struct {
+    uint32_t shadow[11], pick, count;
+    unsigned clocks;
+    uint64_t completed_token;
+    bool destination_valid;
+} filtered_draw_result;
+
+static void filtered_draw_no_destination_read(uint32_t *seeds, unsigned mode, bool reverse,
+                                              bool alias, bool scalar, struct rdv_pixel_worker *worker,
+                                              uint8_t *image, filtered_draw_result *out) {
+    const uint32_t y = 1u, width = 1792u, dst = 16384u, dst_pitch = 4096u;
+    const uint32_t row = dst + y * dst_pitch;
+    const uint32_t texture = alias ? row : 4096u;
+    const uint32_t depth = 32768u;
+    const bool indexed = mode == 1u;
+    const bool depth_test = mode == 3u;
+    setup(4u);
+    rvux_profile profile;
+    assert(rvux_profile_load(&profile, "v1000"));
+    assert(rdv_risc_set_profile(&r, &profile) == RDV_OK);
+    assert(rdv_risc_bind_v2200_seed_rom(&r, seeds, RDV_SEED_ROM_WORDS) == RDV_OK);
+    mem.wrap_local = true;
+    px.permissive_hardware = true;
+    for (unsigned v = 0u; v < 8u; ++v)
+        for (unsigned u = 0u; u < (indexed ? 4u : 8u); ++u)
+            assert(rdv_memory_write(&mem, texture + 64u * v + u * (indexed ? 1u : 2u),
+                                    indexed ? 1u : 2u, 1u + 17u * (u + v)) == RDV_OK);
+    for (unsigned i = 0u; indexed && i < 8u; ++i)
+        spr(32u + i, 0x18a318a3u * (i + 1u));
+    spr(0u, texture);
+    spr(1u, mode == 2u ? 4u : indexed ? 0x98u : 0x94u);
+    spr(2u, 0x00070007u);
+    spr(3u, 0x707030u);
+    spr(4u, dst);
+    const uint32_t fog = indexed || mode == 2u ? 0x00200000u : 0u;
+    spr(5u, 0x0290000cu | fog | (depth_test ? 0x00011000u : 0u));
+    spr(14u, width);
+    spr(15u, 2u);
+    spr(17u, 0x31u);
+    spr(19u, 0xffc07060u);
+    spr(21u, 0x00b45a30u);
+    spr(29u, 10u);
+    xy(reverse ? width - 1u : 0u, y, reverse);
+    rdv_graphics_packet step = packet(RDV_IC_STEP, 0xd1u);
+    step.operands[1][0] = 0x01000000u;
+    run(&step);
+    step = packet(RDV_IC_STEP, 0xd4u);
+    step.source2 = 1u;
+    step.operands[1][0] = 0x00904000u;
+    run(&step);
+    if (depth_test) {
+        spr(16u, depth);
+        for (unsigned x = 0u; x < width; ++x)
+            assert(rdv_memory_write(&mem, depth + y * dst_pitch + 2u * x, 2u,
+                                    x % 3u == 0u ? 20u : 100u) == RDV_OK);
+        step = packet(RDV_IC_STEP, 0xd6u);
+        step.operands[1][0] = 40u << 11u;
+        run(&step);
+    }
+
+    rdv_graphics_packet p = packet(RDV_IC_DRAW, mode == 2u ? 0xf1u : 0xf3u);
+    p.parameter_pairs = mode == 2u ? 1u : 2u;
+    p.operand_count = p.parameter_pairs * 2u;
+    p.repeated = true;
+    p.count = width;
+    p.drawctl = mode == 2u ? 2u : 0x155u; /* X/Y or Q/U, F/V. */
+    if (mode == 2u) {
+        p.operands[1][0] = (reverse ? width - 1u : 0u) << 16u;
+        p.operands[1][1] = y << 16u;
+        p.operands[2][0] = reverse ? 0xffff0000u : 65536u;
+    } else {
+        p.operands[1][0] = 0x01001000u;
+        p.operands[1][1] = 0x0000a000u;
+        p.operands[1][2] = 0x0080d000u;
+        p.operands[1][3] = 0x00021000u;
+        p.operands[2][0] = 4096u;
+        p.operands[2][1] = 0x0001a000u;
+        p.operands[2][2] = 4096u;
+        p.operands[2][3] = 4096u;
+    }
+
+    unsigned pixels = width;
+    if (scalar) {
+        run(&p);
+    } else {
+        rdv_result rc;
+#ifdef RDV2X_THREADED_PIXELS
+        if (worker) {
+            const uint64_t batches = rdv_pixel_worker_batches(worker);
+            rc = rdv_software_fast_draw_threaded(&e, &p, &pixels, worker);
+            assert(rdv_pixel_worker_batches(worker) - batches == (!alias && mode != 2u));
+        } else
+#else
+        (void)worker;
+#endif
+            rc = rdv_software_graphics_fast_draw(&e, &p, &pixels);
+        assert(rc == RDV_OK && pixels == width);
+    }
+    assert(e.dst_rd_disable && !e.need_dst_base && !e.active);
+    uint32_t pixel;
+    assert(rdv_memory_read(&mem, row + 2u * 511u, 2u, &pixel) == RDV_OK && pixel != 0u);
+    if (depth_test)
+        assert(rdv_memory_read(&mem, depth + y * dst_pitch + 2u * 511u, 2u, &pixel) == RDV_OK &&
+               pixel == 40u);
+    memcpy(image, vram, sizeof(vram));
+    memcpy(out->shadow, e.shadow, sizeof(e.shadow));
+    out->count = r.graphics_count;
+    out->pick = px.words[RDV_PIXEL_PICK];
+    out->completed_token = e.completed_token;
+    out->destination_valid = px.dst_color_valid;
+    out->clocks = rdv_software_rdraw_clocks(&e, pixels, 0u);
+}
+
+static void filtered_draw_no_destination_read_differential(void) {
+    static uint32_t seeds[RDV_SEED_ROM_WORDS];
+    static uint8_t before[sizeof(vram)], after[sizeof(vram)];
+    setup(4u);
+    assert(rdv_risc_bind_v2200_seed_rom(&r, seeds, RDV_SEED_ROM_WORDS) == RDV_OK);
+    struct rdv_pixel_worker *worker = NULL;
+#ifdef RDV2X_THREADED_PIXELS
+    worker = rdv_pixel_worker_create(seeds, RDV_SEED_ROM_WORDS);
+    assert(worker);
+#endif
+    for (unsigned mode = 0u; mode < 4u; ++mode) {
+        for (unsigned direction = 0u; direction < 2u; ++direction) {
+            for (unsigned alias = 0u; alias < 2u; ++alias) {
+                filtered_draw_result reference = {0}, candidate = {0};
+                filtered_draw_no_destination_read(seeds, mode, direction, alias, true, NULL,
+                                                  before, &reference);
+                filtered_draw_no_destination_read(seeds, mode, direction, alias, false, worker,
+                                                  after, &candidate);
+                assert(memcmp(before, after, sizeof(before)) == 0);
+                assert(memcmp(reference.shadow, candidate.shadow, sizeof(reference.shadow)) == 0);
+                assert(reference.count == candidate.count && reference.pick == candidate.pick);
+                assert(reference.completed_token == candidate.completed_token);
+                assert(reference.destination_valid == candidate.destination_valid);
+                assert(reference.clocks == candidate.clocks);
+            }
+        }
+    }
+#ifdef RDV2X_THREADED_PIXELS
+    rdv_pixel_worker_destroy(worker);
+#endif
+}
+
 #ifdef RDV2X_THREADED_PIXELS
 typedef struct threaded_triangle_result {
     uint64_t elapsed, writes, watch_writes;
@@ -3470,6 +3615,7 @@ int main(void) {
     scalar_keyed_point_copy();
     prepared_draw1_differential();
     prepared_rdraw1_differential();
+    filtered_draw_no_destination_read_differential();
     shared_vram_span_timing();
     parameterized();
     vertical_and_perspective_parameters();

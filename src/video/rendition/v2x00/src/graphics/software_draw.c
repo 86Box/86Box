@@ -12,6 +12,9 @@
 #include "rdv2x/seed_rom.h"
 #include "internal.h"
 #include "software_internal.h"
+#ifdef RDV2X_THREADED_PIXELS
+#include "software_pixel_batch.h"
+#endif
 #include <string.h>
 
 enum { PX_X, PX_Y, PX_Z, PX_Q, PX_R, PX_A, PX_G, PX_B, PX_F, PX_U, PX_V, PX_I, PX_NONE = 255 };
@@ -1128,7 +1131,11 @@ static bool try_rdraw1_copy565(rdv_software_graphics *e, unsigned max_pixels) {
     return true;
 }
 
-rdv_result rdv_software_draw_burst(rdv_software_graphics *e, unsigned max_pixels) {
+static rdv_result draw_burst(rdv_software_graphics *e, unsigned max_pixels,
+                             struct rdv_pixel_worker *worker) {
+#ifndef RDV2X_THREADED_PIXELS
+    (void)worker;
+#endif
     if (rdv_has_custom_pixel_timing(e)) {
         for (unsigned pixel = 0u; pixel < max_pixels && e->active; ++pixel) {
             const rdv_result rc = rdv_software_draw_tick(e);
@@ -1334,9 +1341,11 @@ rdv_result rdv_software_draw_burst(rdv_software_graphics *e, unsigned max_pixels
 
     /* Fast span path for non-parallel horizontal rdraw1..rdraw5 spans (Speedy3D/VQuake/RRedline)!
      * Also handles q_pipelined odd-pair1 perspective spans by ticking pixel 0 (shadow Q)
-     * first, then running the remaining linearly-stepped Q pixels through span_fast! */
+     * first, then running the remaining linearly-stepped Q pixels through span_fast.
+     * With a full plane mask, disabling destination reads only affects draws
+     * that use the destination for blending or a raster operation. */
     if (!e->parallel && e->draw_remaining > 1u && !e->all_scissored && !e->pat_en && !e->yuv_en &&
-        !e->spec_en && !e->dst_rd_disable && e->rop_mode == 12u &&
+        !e->spec_en && (!e->dst_rd_disable || !e->need_dst_base) && e->rop_mode == 12u &&
         e->pixel[7] == UINT32_MAX && e->local_pow2 && e->pixel_state &&
         e->pixel_state->permissive_hardware && e->zmode != 7u &&
         !e->risc->memory->write_watch &&
@@ -1429,9 +1438,15 @@ rdv_result rdv_software_draw_burst(rdv_software_graphics *e, unsigned max_pixels
                     sa.dcg = (int32_t)e->draw_delta[PX_G];
                     sa.dcb = (int32_t)e->draw_delta[PX_B];
                     sa.dcf = (int32_t)e->draw_delta[PX_F];
-                    rdv_result rc = rdv_software_pixel_span_fast(e, &sa);
-                    if (rc != RDV_OK)
-                        return rc;
+#ifdef RDV2X_THREADED_PIXELS
+                    if (!worker || sa.count < RDV_PIXEL_DRAW_MIN_PIXELS ||
+                        !rdv_pixel_batch_draw_span(e, &sa, worker))
+#endif
+                    {
+                        rdv_result rc = rdv_software_pixel_span_fast(e, &sa);
+                        if (rc != RDV_OK)
+                            return rc;
+                    }
                 }
             }
             /* Update final pixel color shadow if this chunk reaches the last pixel */
@@ -1467,6 +1482,10 @@ rdv_result rdv_software_draw_burst(rdv_software_graphics *e, unsigned max_pixels
             return rc;
     }
     return RDV_OK;
+}
+
+rdv_result rdv_software_draw_burst(rdv_software_graphics *e, unsigned max_pixels) {
+    return draw_burst(e, max_pixels, NULL);
 }
 
 rdv_result rdv_software_graphics_fast_step(rdv_software_graphics *e, uint8_t opcode, uint8_t s2,
@@ -1609,8 +1628,8 @@ static bool try_draw1_copy565(rdv_software_graphics *e, const rdv_graphics_packe
     return true;
 }
 
-rdv_result rdv_software_graphics_fast_draw(rdv_software_graphics *e, const rdv_graphics_packet *p,
-                                           unsigned *pixels_out) {
+static rdv_result fast_draw(rdv_software_graphics *e, const rdv_graphics_packet *p,
+                            unsigned *pixels_out, struct rdv_pixel_worker *worker) {
     uint64_t tok = 0u;
     if (pixels_out)
         *pixels_out = 0u;
@@ -1630,7 +1649,7 @@ rdv_result rdv_software_graphics_fast_draw(rdv_software_graphics *e, const rdv_g
     while (e->active) {
         rc = !e->parallel && e->packet.kind == RDV_IC_DRAW && e->draw_remaining <= 1u
                  ? rdv_software_draw_tick(e)
-                 : rdv_software_draw_burst(e, 65536u);
+                 : draw_burst(e, 65536u, worker);
         if (rc != RDV_OK) {
             e->active = false;
             return rc;
@@ -1640,6 +1659,18 @@ rdv_result rdv_software_graphics_fast_draw(rdv_software_graphics *e, const rdv_g
         *pixels_out = total;
     return RDV_OK;
 }
+rdv_result rdv_software_graphics_fast_draw(rdv_software_graphics *e, const rdv_graphics_packet *p,
+                                           unsigned *pixels) {
+    return fast_draw(e, p, pixels, NULL);
+}
+
+#ifdef RDV2X_THREADED_PIXELS
+rdv_result rdv_software_fast_draw_threaded(rdv_software_graphics *e, const rdv_graphics_packet *p,
+                                          unsigned *pixels, struct rdv_pixel_worker *worker) {
+    return fast_draw(e, p, pixels, worker);
+}
+#endif
+
 /* V2200 Rev B §10 Table 10 p56: StateData readback for Pixel/Draw shadow
  * registers (indices 112..125 and 131..133). */
 bool rdv_software_graphics_read_state(const rdv_software_graphics *e, uint8_t state_index,

@@ -989,7 +989,14 @@ static uint32_t bridge_gfx_exec(void *user, vrd_cpu *c, uint32_t pc, uint32_t ra
 
         const uint32_t old_count = r->graphics_count;
         unsigned pixels = 0u;
-        rdv_result rc = rdv_software_graphics_fast_draw(g, pkt, &pixels);
+        rdv_result rc;
+#ifdef RDV2X_THREADED_PIXELS
+        if (b->pixel_worker && b->device.mem.write_observer == board_jit_write_observer &&
+            b->device.mem.write_observer_user == b)
+            rc = rdv_software_fast_draw_threaded(g, pkt, &pixels, b->pixel_worker);
+        else
+#endif
+            rc = rdv_software_graphics_fast_draw(g, pkt, &pixels);
         if (rc != RDV_OK) {
             c->in_head = saved_in_head;
             c->in_size = saved_in_size;
