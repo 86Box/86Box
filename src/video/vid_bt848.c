@@ -42,11 +42,20 @@
  *          audio decoder. GPIO: the 24-bit port with its output enables;
  *          nothing is connected, inputs read 0.
  *
- *          The 878A's function 1 is its audio DMA: the A/D path packets
- *          (ALP_LEN bytes per line, AFP_LEN lines per field) arrive at the
- *          rate DA_SDR/DA_ES2 give and carry silence -- there is no audio
- *          input; the digital audio input has nothing connected and
- *          delivers nothing.
+ *          Audio: as on the boards, the source's audio leaves the card on
+ *          its audio out, cabled to the sound card's line in; with the
+ *          audio multiplexer not modelled (nothing on the GPIO port) it
+ *          always passes through.
+ *
+ *          The 878A's function 1 is its audio DMA. The A/D path digitizes
+ *          the source's audio (A_SEL 0, the board's TV audio; the other
+ *          inputs have nothing connected), mono, at 1792 kHz / DA_SDR
+ *          (halved by DA_ES2), as signed 16-bit little-endian samples or
+ *          signed 8-bit ones (DA_SBR), silent while A_PWRDN; the packets
+ *          (ALP_LEN bytes per line, AFP_LEN lines per field) go to the
+ *          audio RISC program. A_GAIN/A_G2X are not modelled (unity gain).
+ *          The digital audio input has nothing connected and delivers
+ *          nothing.
  *
  *          Not emulated: the digital video input (SPI, DVSIF, timing
  *          generator), the PLL (always locked), luma/chroma filters and
@@ -74,6 +83,7 @@
 #include <86box/mem.h>
 #include <86box/pci.h>
 #include <86box/plat_unused.h>
+#include <86box/sound.h>
 #include <86box/vid_video_input.h>
 #include <86box/vid_capture.h>
 
@@ -130,6 +140,12 @@
 #define DMA_FIFO_ENABLE (1u << 0)
 #define DMA_RISC_ENABLE (1u << 1)
 #define DMA_ACAP_EN     (1u << 4) /* 878A function 1 */
+#define DMA_DA_ES2      (1u << 13)
+#define DMA_DA_SBR      (1u << 14)
+#define DMA_A_SEL_SHIFT 24
+#define DMA_A_PWRDN     (1u << 26)
+
+#define BT_AUDIO_BUF 16384 /* A/D bytes waiting for a packet */
 
 #define BT_QUEUE      4096 /* tokens: a field of lines and its markers, with room */
 #define BT_RISC_STEPS 65536
@@ -204,10 +220,15 @@ typedef struct bt848_t {
     pc_timer_t audio_timer;
 
     /* 878A audio packetizer */
-    uint32_t audio_lens;  /* ALP_LEN, AFP_LEN */
-    double   audio_bytes; /* bytes due, fractional */
-    uint32_t audio_pkt;   /* lines of the current audio field sent */
+    uint32_t audio_lens;    /* ALP_LEN, AFP_LEN */
+    double   audio_samples; /* A/D samples due, fractional */
+    uint32_t audio_pkt;     /* lines of the current audio field sent */
     int      audio_running;
+    uint8_t  audio_buf[BT_AUDIO_BUF];
+    uint32_t audio_buf_len;
+
+    video_input_audio_reader_t adc_in;  /* the A/D's source audio */
+    video_input_audio_reader_t line_in; /* the audio out cable's */
 
     uint8_t bars[720 * 2];
     uint8_t black[720 * 2];
@@ -1168,6 +1189,7 @@ bt_i2c_read(bt848_t *dev)
 
 /* --- The 878A's audio packetizer (function 1) --------------------------- */
 
+/* A/D samples per second; 0 when the A/D path is not the one selected. */
 static double
 bt_audio_rate(const bt848_t *dev)
 {
@@ -1181,10 +1203,43 @@ bt_audio_rate(const bt848_t *dev)
     if (sdr < 4)
         sdr = 4;
     rate = 1792000.0 / sdr;
-    if (ctl & (1u << 13)) /* DA_ES2 */
+    if (ctl & DMA_DA_ES2)
         rate /= 2.0;
 
-    return rate * ((ctl & (1u << 14)) ? 1.0 : 2.0); /* DA_SBR: 8-bit */
+    return rate;
+}
+
+/* n samples of the A/D, appended to the packet buffer */
+static void
+bt_audio_digitize(bt848_t *dev, uint32_t n, double rate)
+{
+    const uint32_t ctl   = dev->audio.dma_ctl;
+    const int      bytes = (ctl & DMA_DA_SBR) ? 1 : 2;
+    const int      live  = !(ctl & DMA_A_PWRDN) && (((ctl >> DMA_A_SEL_SHIFT) & 0x03) == 0);
+    int16_t        in[256 * 2];
+
+    while (n) {
+        const uint32_t chunk = (n > 256) ? 256 : n;
+        uint8_t       *out;
+
+        if ((dev->audio_buf_len + chunk * bytes) > BT_AUDIO_BUF)
+            return; /* overflowed: the rest is lost */
+        out = &dev->audio_buf[dev->audio_buf_len];
+        if (!live || !video_input_audio_read(&dev->adc_in, in, chunk, (uint32_t) (rate + 0.5)))
+            memset(in, 0, chunk * 2 * sizeof(int16_t));
+        for (uint32_t i = 0; i < chunk; i++) {
+            const int16_t m = (int16_t) (((int32_t) in[i * 2] + in[i * 2 + 1]) / 2);
+
+            if (bytes == 1)
+                *out++ = (uint8_t) (m >> 8);
+            else {
+                *out++ = (uint8_t) (m & 0xff);
+                *out++ = (uint8_t) (m >> 8);
+            }
+        }
+        dev->audio_buf_len += chunk * bytes;
+        n -= chunk;
+    }
 }
 
 static void
@@ -1194,6 +1249,8 @@ bt_audio_timer(void *priv)
     bt_risc_t     *r   = &dev->audio;
     const uint32_t alp = dev->audio_lens & 0xfff;
     const uint32_t afp = (dev->audio_lens >> 16) & 0xff;
+    uint32_t       n;
+    uint32_t       used = 0;
     double         rate;
 
     timer_on_auto(&dev->audio_timer, 1000.0);
@@ -1204,21 +1261,55 @@ bt_audio_timer(void *priv)
     if (rate <= 0.0)
         return;
 
-    /* a field: FM1, AFP_LEN lines of ALP_LEN bytes, VRO; silence */
-    dev->audio_bytes += rate / 1000.0;
-    while ((dev->audio_bytes >= alp) && (r->qcount < (BT_QUEUE - 4))) {
+    dev->audio_samples += rate / 1000.0;
+    n = (uint32_t) dev->audio_samples;
+    dev->audio_samples -= n;
+    bt_audio_digitize(dev, n, rate);
+
+    /* a field: FM1, AFP_LEN lines of ALP_LEN bytes, VRO */
+    while (((dev->audio_buf_len - used) >= alp) && (r->qcount < (BT_QUEUE - 4))) {
+        uint8_t *buf;
+
         if (!dev->audio_pkt)
             bt_q_mark(r, ST_FM1);
-        bt_q_line(r, alp, 0, 0);
-        dev->audio_bytes -= alp;
+        buf = bt_q_line(r, alp, 0, 0);
+        if (buf)
+            memcpy(buf, &dev->audio_buf[used], alp);
+        used += alp;
         if (++dev->audio_pkt >= afp) {
             bt_q_mark(r, ST_VRO);
             dev->audio_pkt = 0;
         }
     }
-    if (dev->audio_bytes >= alp)
-        dev->audio_bytes = 0.0; /* the FIFO overflowed */
+    if ((dev->audio_buf_len - used) >= alp)
+        used = dev->audio_buf_len; /* the FIFO overflowed */
+    memmove(dev->audio_buf, &dev->audio_buf[used], dev->audio_buf_len - used);
+    dev->audio_buf_len -= used;
     bt_risc_feed(r);
+    bt_update_irq(dev);
+}
+
+/* The audio out, cabled to the sound cards' line in. */
+static void
+bt_line_out_mix(int16_t *buffer, int frames, int rate, void *priv)
+{
+    bt848_t *dev = (bt848_t *) priv;
+    int16_t  in[256 * 2];
+
+    if ((frames <= 0) || (rate <= 0))
+        return;
+    for (int done = 0; done < frames;) {
+        const int n = ((frames - done) > 256) ? 256 : (frames - done);
+
+        if (!video_input_audio_read(&dev->line_in, in, n, (uint32_t) rate))
+            return;
+        for (int i = 0; i < n * 2; i++) {
+            const int32_t m = buffer[done * 2 + i] + in[i];
+
+            buffer[done * 2 + i] = (int16_t) ((m > 32767) ? 32767 : ((m < -32768) ? -32768 : m));
+        }
+        done += n;
+    }
 }
 
 /* --- Registers ----------------------------------------------------------- */
@@ -1386,9 +1477,11 @@ bt_audio_write(bt848_t *dev, uint32_t addr, uint32_t val, uint32_t mask)
 
                 bt_risc_dma_ctl(&dev->audio, nv);
                 if (run && !dev->audio_running) {
-                    /* capture starts with a field */
-                    dev->audio_bytes = 0.0;
-                    dev->audio_pkt   = 0;
+                    /* capture starts with a field, from the source as it is now */
+                    dev->audio_samples = 0.0;
+                    dev->audio_pkt     = 0;
+                    dev->audio_buf_len = 0;
+                    video_input_audio_reader_reset(&dev->adc_in);
                 }
                 dev->audio_running = run;
             }
@@ -1638,7 +1731,8 @@ bt_reset(void *priv)
     dev->audio_lens    = 0;
     dev->audio_pkt     = 0;
     dev->audio_running = 0;
-    dev->audio_bytes   = 0.0;
+    dev->audio_samples = 0.0;
+    dev->audio_buf_len = 0;
 
     bt_pci_init(dev);
     mem_mapping_disable(&dev->mmio[0]);
@@ -1710,6 +1804,8 @@ bt_init(const device_t *info)
     if (bt_is878(dev))
         timer_on_auto(&dev->audio_timer, 1000.0);
 
+    sound_in_add_source(bt_line_out_mix, dev);
+
     return dev;
 }
 
@@ -1718,6 +1814,7 @@ bt_close(void *priv)
 {
     bt848_t *dev = (bt848_t *) priv;
 
+    sound_in_remove_source(bt_line_out_mix, dev);
     bt_q_flush(&dev->video);
     bt_q_flush(&dev->audio);
     i2c_eeprom_close(dev->eeprom);
