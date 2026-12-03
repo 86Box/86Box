@@ -2221,8 +2221,14 @@ msgstr "WinBox nie jest już wspierany"
 msgid "Development of the WinBox manager stopped in 2022 due to a lack of maintainers. As we direct our efforts towards making 86Box even better, we have made the decision to no longer support WinBox as a manager.\n\nNo further updates will be provided through WinBox, and you may encounter incorrect behavior should you continue using it with newer versions of 86Box. Any bug reports related to WinBox behavior will be closed as invalid.\n\nGo to 86box.net for a list of other managers you can use."
 msgstr "Menedżer WinBox przestał być rozwijany w 2022 roku z powodu braku opiekunów. Ponieważ kierujemy nasze wysiłki na uczynienie 86Box jeszcze lepszym, podjęliśmy decyzję o zaprzestaniu wspierania WinBox jako menedżera.\n\nŻadne dalsze aktualizacje nie będą dostarczane za pośrednictwem WinBoxa i możesz napotkać nieprawidłowe zachowanie, jeśli będziesz go nadal używać z nowszymi wersjami 86Box. Wszelkie zgłoszenia błędów związane z działaniem WinBox zostaną zamknięte jako nieważne.\n\nLista innych menedżerów, z których można korzystać, znajduje się na stronie 86box.net."
 
+msgid "About &Qt"
+msgstr "O &Qt"
+
 msgid "Generate"
 msgstr "Generuj"
+
+msgid "&Tablet tool"
+msgstr "Narzędzie do tabletów"
 
 msgid "Joystick configuration"
 msgstr "Konfiguracja joysticka"
@@ -2236,20 +2242,41 @@ msgstr "%1 (oś X)"
 msgid "%1 (Y axis)"
 msgstr "%1 (oś Y)"
 
+msgid "PCI devices"
+msgstr "Urządzenia PCI"
+
+msgid "&PCI devices…"
+msgstr "Urządzenia PCI…"
+
+msgid "No PCI devices."
+msgstr "Brak urządzeń PCI."
+
+msgid "List of PCI devices:"
+msgstr "Lista urządzeń PCI:"
+
 msgid "MCA devices"
 msgstr "Urządzenia MCA"
+
+msgid "&MCA devices…"
+msgstr "Urządzenia MCA…"
+
+msgid "No MCA devices."
+msgstr "Brak urządzeń MCA."
 
 msgid "List of MCA devices:"
 msgstr "Lista urządzeń MCA:"
 
-msgid "&Tablet tool"
-msgstr "Narzędzie do tabletów"
+msgid "EISA devices"
+msgstr "Urządzenia EISA"
 
-msgid "About &Qt"
-msgstr "O &Qt"
+msgid "&EISA devices…"
+msgstr "Urządzenia EISA…"
 
-msgid "&MCA devices…"
-msgstr "Urządzenia MCA…"
+msgid "No EISA devices."
+msgstr "Brak urządzeń EISA."
+
+msgid "List of EISA devices:"
+msgstr "Lista urządzeń EISA:"
 
 msgid "Show non-&primary monitors"
 msgstr "Pokaż monitory &inne niż podstawowe"
@@ -2352,9 +2379,6 @@ msgstr "Została skopiowana"
 
 msgid "86Box Monitor #%1"
 msgstr "86Box Monitor %1"
-
-msgid "No MCA devices."
-msgstr "Brak urządzeń MCA."
 
 msgid "MiB"
 msgstr "MiB"

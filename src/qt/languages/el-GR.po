@@ -2237,8 +2237,14 @@ msgstr ""
 "Μεταβείτε στο 86box.net για την λίστα με τους διαχειριστές μηχανών που "
 "μπορείτε να χρησιμοποιήσετε."
 
+msgid "About &Qt"
+msgstr "Σχετικά με το &Qt"
+
 msgid "Generate"
 msgstr "Δημιουργία"
+
+msgid "&Tablet tool"
+msgstr "Εργαλείο &Tablet"
 
 msgid "Joystick configuration"
 msgstr "Ρύθμιση Joystick"
@@ -2252,20 +2258,41 @@ msgstr "%1 (άξονας X)"
 msgid "%1 (Y axis)"
 msgstr "%1 (άξονας Y)"
 
+msgid "PCI devices"
+msgstr "Συσκευές PCI"
+
+msgid "&PCI devices…"
+msgstr "Συσκευές &PCI…"
+
+msgid "No PCI devices."
+msgstr "Καμία συσκευή PCI."
+
+msgid "List of PCI devices:"
+msgstr "Λίστα συσκευών PCI:"
+
 msgid "MCA devices"
 msgstr "Συσκευές MCA"
+
+msgid "&MCA devices…"
+msgstr "Συσκευές &MCA…"
+
+msgid "No MCA devices."
+msgstr "Καμία συσκευή MCA."
 
 msgid "List of MCA devices:"
 msgstr "Λίστα συσκευών MCA:"
 
-msgid "&Tablet tool"
-msgstr "Εργαλείο &Tablet"
+msgid "EISA devices"
+msgstr "Συσκευές EISA"
 
-msgid "About &Qt"
-msgstr "Σχετικά με το &Qt"
+msgid "&EISA devices…"
+msgstr "Συσκευές &EISA…"
 
-msgid "&MCA devices…"
-msgstr "Συσκευές &MCA…"
+msgid "No EISA devices."
+msgstr "Καμία συσκευή EISA."
+
+msgid "List of EISA devices:"
+msgstr "Λίστα συσκευών EISA:"
 
 msgid "Show non-&primary monitors"
 msgstr "Εμφάνιση μη-&κύριων οθονών"
@@ -2376,9 +2403,6 @@ msgstr "Αντιγράφηκε"
 
 msgid "86Box Monitor #%1"
 msgstr "Οθόνη 86Box #%1"
-
-msgid "No MCA devices."
-msgstr "Καμία συσκευή MCA."
 
 msgid "MiB"
 msgstr "MiB"
