@@ -279,8 +279,9 @@ typedef struct savage_t {
     uint32_t   shadow_last[2];
     /* A screen-sourced rectangle queued behind the triangles (see
        s3_savage_engine_run_deferred()). */
-    savage_engine_t def_eng;
-    int             def_have;
+#define SAVAGE_DEF_MAX 8
+    savage_engine_t def_eng[SAVAGE_DEF_MAX];
+    int             def_wr, def_rd; /* queued and run, monotonic */
     uint32_t tiled_surf[5];
     savage_aperture_t aper[5];
     uint32_t gx_regs[0x400];

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
- * RDV-EVID-086: host execution of otherwise independent triangle scanlines.
+ * RDV-EVID-086: host execution of independent triangle scanlines and draw spans.
  */
 #include "rdv2x/pixel_registers.h"
 #include "rdv2x/seed_rom.h"
@@ -33,6 +33,15 @@ static pixel_range target_range(uint32_t base, uint32_t stride, uint32_t x0, uin
                              (uint64_t)x1 * pixel_bytes};
 }
 
+static pixel_range texture_range(const rdv_software_graphics *e) {
+    const uint64_t texels = (uint64_t)e->uv_mask[0] + 1u;
+    const unsigned texel_bytes = rdv_software_format_bytes(e->src_fmt);
+    const bool indexed = e->src_fmt >= 8u && e->src_fmt <= 10u;
+    const uint64_t row_bytes = indexed ? (texels + 1u) / 2u : texels * texel_bytes;
+    return (pixel_range){e->pixel[0], e->pixel[0] + (uint64_t)e->uv_mask[1] * e->src_stride +
+                                    row_bytes};
+}
+
 bool rdv_pixel_batch_prepare(const rdv_software_graphics *e, rdv_pixel_batch *batch,
                              bool decreasing, unsigned max_pixels) {
     const rdv_memory *m = e->risc->memory;
@@ -45,14 +54,12 @@ bool rdv_pixel_batch_prepare(const rdv_software_graphics *e, rdv_pixel_batch *ba
     if (max_pixels < min_pixels || !dst_bytes || dst_bytes != e->bytes_per_pixel ||
         m->local_bytes > UINT32_MAX)
         return false;
-    uint64_t texture_row_bytes = 0u;
+    pixel_range texture = {0};
     if (textured) {
-        const uint64_t texels = (uint64_t)e->uv_mask[0] + 1u;
-        const unsigned texel_bytes = rdv_software_format_bytes(e->src_fmt);
         const bool indexed = e->src_fmt >= 8u && e->src_fmt <= 10u;
-        texture_row_bytes = indexed ? (texels + 1u) / 2u : texels * texel_bytes;
-        if (!texture_row_bytes || e->src_func > 3u)
+        if ((!indexed && !rdv_software_format_bytes(e->src_fmt)) || e->src_func > 3u)
             return false;
+        texture = texture_range(e);
         if (affine_point && !e->blend_en && !e->fog_en && !e->alpha_test_en && !e->dither_en &&
             !e->zmode && !e->zwrite)
             return false; /* cheap affine copies already have a serial fast path */
@@ -84,9 +91,6 @@ bool rdv_pixel_batch_prepare(const rdv_software_graphics *e, rdv_pixel_batch *ba
                                          (uint32_t)y0, (uint32_t)y1, dst_bytes);
     /* Include the adjacent bilinear taps. Coordinate wrapping/clamping is
      * harmless inside this extent, but address wrapping would break isolation. */
-    const pixel_range texture = {
-        e->pixel[0], (uint64_t)e->pixel[0] + (uint64_t)e->uv_mask[1] * e->src_stride +
-                         texture_row_bytes};
     if (width_pixels * dst_bytes > e->dst_stride || dst.end > m->local_bytes ||
         (textured && (texture.end > m->local_bytes || ranges_overlap(dst, texture))))
         return false;
@@ -169,11 +173,11 @@ static void render_rows(void *context, unsigned begin, unsigned end) {
     job->partition[partition].destination_read = !pixels.dst_color_valid;
 }
 
-static void finish_batch(rdv_software_graphics *e, rdv_pixel_batch *batch) {
-    rdv_pixel_batch_job *job = &batch->job;
+static void finish_job(rdv_software_graphics *e, rdv_pixel_batch_job *job,
+                       struct rdv_pixel_worker *worker) {
     if (!job->rows)
         return;
-    rdv_pixel_worker_wait(batch->worker, job->helpers);
+    rdv_pixel_worker_wait(worker, job->helpers);
     for (unsigned i = 0u; i <= job->helpers; ++i) {
         if (!e->pixel_state->pick_hit && job->partition[i].pick_hit)
             rdv_pixel_registers_set_pick_hit(e->pixel_state, true);
@@ -194,20 +198,9 @@ static void finish_batch(rdv_software_graphics *e, rdv_pixel_batch *batch) {
     job->rows = 0u;
 }
 
-static void dispatch_batch(rdv_software_graphics *e, rdv_pixel_batch *batch) {
-    finish_batch(e, batch);
-    const unsigned rows = batch->rows;
-    const unsigned pixels = batch->pixels;
-    rdv_span_args *spans = batch->spans[batch->staging];
-    batch->rows = batch->pixels = 0u;
-    if (rows < 2u || pixels < batch->min_pixels) {
-        for (unsigned i = 0u; i < rows; ++i)
-            render_prevalidated_span(e, &spans[i]);
-        return;
-    }
-
+static void init_job(rdv_pixel_batch_job *job, const rdv_software_graphics *e,
+                     const rdv_span_args *spans, unsigned rows, bool observe_writes) {
     const rdv_memory *m = e->risc->memory;
-    rdv_pixel_batch_job *job = &batch->job;
     job->renderer = *e;
     job->pixel_profile = e->risc->profile.pixel;
     job->renderer.risc = NULL;
@@ -221,7 +214,24 @@ static void dispatch_batch(rdv_software_graphics *e, rdv_pixel_batch *batch) {
     job->local = m->local;
     job->local_bytes = m->local_bytes;
     job->wrap = m->wrap_local;
-    job->observe_writes = m->write_observer != NULL && !batch->skip_observer;
+    job->observe_writes = observe_writes;
+}
+
+static void dispatch_batch(rdv_software_graphics *e, rdv_pixel_batch *batch) {
+    finish_job(e, &batch->job, batch->worker);
+    const unsigned rows = batch->rows;
+    const unsigned pixels = batch->pixels;
+    rdv_span_args *spans = batch->spans[batch->staging];
+    batch->rows = batch->pixels = 0u;
+    if (rows < 2u || pixels < batch->min_pixels) {
+        for (unsigned i = 0u; i < rows; ++i)
+            render_prevalidated_span(e, &spans[i]);
+        return;
+    }
+
+    const bool observe_writes = e->risc->memory->write_observer && !batch->skip_observer;
+    rdv_pixel_batch_job *job = &batch->job;
+    init_job(job, e, spans, rows, observe_writes);
     batch->staging ^= 1u;
 
     const bool wide = rows >= 3u && pixels >= WIDE_BATCH_PIXELS &&
@@ -249,13 +259,10 @@ static void dispatch_batch(rdv_software_graphics *e, rdv_pixel_batch *batch) {
 void rdv_pixel_batch_flush(rdv_software_graphics *e, rdv_pixel_batch *batch) {
     if (batch->rows)
         dispatch_batch(e, batch);
-    finish_batch(e, batch);
+    finish_job(e, &batch->job, batch->worker);
 }
 
-void rdv_pixel_batch_add(rdv_software_graphics *e, rdv_pixel_batch *batch, rdv_span_args *span) {
-    batch->spans[batch->staging][batch->rows++] = *span;
-    const unsigned count = span->count;
-    batch->pixels += count;
+static void advance_span(rdv_span_args *span, unsigned count) {
     /* The owner retains DDA and shadow state. Queued spans advance by the
      * same amount even when individual pixels fail their visibility tests. */
     span->x += span->x_step * (int32_t)count;
@@ -272,6 +279,59 @@ void rdv_pixel_batch_add(rdv_software_graphics *e, rdv_pixel_batch *batch, rdv_s
         span->ca += span->dca * (int64_t)count;
     if (span->iter_f)
         span->cf += span->dcf * (int64_t)count;
+}
+
+void rdv_pixel_batch_add(rdv_software_graphics *e, rdv_pixel_batch *batch, rdv_span_args *span) {
+    batch->spans[batch->staging][batch->rows++] = *span;
+    batch->pixels += span->count;
+    advance_span(span, span->count);
     if (batch->rows == batch->row_limit || batch->pixels >= batch->pixel_limit)
         dispatch_batch(e, batch);
+}
+
+bool rdv_pixel_batch_draw_span(rdv_software_graphics *e, const rdv_span_args *span,
+                               struct rdv_pixel_worker *worker) {
+    const rdv_memory *m = e->risc->memory;
+    const unsigned dst_bytes = rdv_software_format_bytes(e->dst_fmt);
+    if (span->count < RDV_PIXEL_DRAW_MIN_PIXELS || !e->src_filter || !e->src_func ||
+        e->src_func > 3u || !dst_bytes || dst_bytes != e->bytes_per_pixel || m->write_watch ||
+        m->local_bytes > UINT32_MAX || span->y < 0 ||
+        (e->persp_en && (e->active_seed_rom_count != RDV_SEED_ROM_WORDS ||
+                        !rdv_pixel_worker_seed_valid(worker, e->active_seed_rom))))
+        return false;
+
+    const int64_t last = span->x + (int64_t)(span->count - 1u) * span->x_step;
+    const int64_t lo = last < span->x ? last : span->x;
+    const int64_t hi = last > span->x ? last + 1 : (int64_t)span->x + 1;
+    if (lo < 0 || hi * dst_bytes > e->dst_stride)
+        return false;
+    const uint32_t y = (uint32_t)span->y;
+    const pixel_range dst = target_range(e->pixel[4], e->dst_stride, (uint32_t)lo,
+                                         (uint32_t)hi, y, y + 1u, dst_bytes);
+    const pixel_range texture = texture_range(e);
+    if (dst.end > m->local_bytes || texture.end > m->local_bytes || ranges_overlap(dst, texture))
+        return false;
+    if (e->zmode || e->zwrite) {
+        const pixel_range z = target_range(e->pixel[16], e->z_stride, (uint32_t)lo,
+                                           (uint32_t)hi, y, y + 1u, 2u);
+        if (hi * 2 > e->z_stride || z.end > m->local_bytes || ranges_overlap(z, dst) ||
+            (e->zwrite && ranges_overlap(z, texture)))
+            return false;
+    }
+
+    rdv_span_args spans[2] = {*span, *span};
+    spans[0].count = span->count / 2u;
+    advance_span(&spans[1], spans[0].count);
+    spans[1].count -= spans[0].count;
+
+    /* Each half writes distinct pixels and reads unchanged texture data.
+     * Join before the draw's timing and RISC writeback become visible. */
+    rdv_pixel_batch_job job;
+    init_job(&job, e, spans, 2u, m->write_observer != NULL);
+    job.helpers = 1u;
+    job.first_split = 1u;
+    rdv_pixel_worker_submit(worker, 0u, render_rows, &job, 1u, 2u);
+    render_rows(&job, 0u, 1u);
+    finish_job(e, &job, worker);
+    return true;
 }

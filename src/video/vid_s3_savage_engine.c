@@ -1334,20 +1334,22 @@ host_color_dword(savage_t *dev, uint32_t val)
    every frame): instead of waiting for the render threads, queue a marker
    behind the triangles and run the rectangle on this thread, from a copy
    of the engine state, once they reach it; later triangles wait for it.
-   One at a time: a second one waits for the first. */
+   Up to SAVAGE_DEF_MAX at a time, run in order: Quake III clears the Z
+   buffer of each 3D model in its status bar with one of these, three or
+   four per frame. */
 void
 s3_savage_engine_run_deferred(savage_t *dev)
 {
     savage_engine_t cur;
 
-    if (!dev->def_have || !s3_savage_3d_marker_ready(dev))
-        return;
-    dev->def_have = 0;
-    cur           = dev->eng;
-    dev->eng      = dev->def_eng;
-    rect_from_screen(dev);
-    dev->eng = cur;
-    s3_savage_3d_marker_done(dev);
+    while ((dev->def_wr != dev->def_rd) && s3_savage_3d_marker_ready(dev)) {
+        cur      = dev->eng;
+        dev->eng = dev->def_eng[dev->def_rd % SAVAGE_DEF_MAX];
+        dev->def_rd++;
+        rect_from_screen(dev);
+        dev->eng = cur;
+        s3_savage_3d_marker_done(dev);
+    }
 }
 
 /* Bytes of video memory a descriptor's rows 0 to rows - 1 span, from its
@@ -1391,9 +1393,9 @@ rect_from_screen_queued(savage_t *dev)
             hi[n] = e->pat.offset + bd_span(&e->pat, e->py + 9);
             n++;
         }
-        if (!dev->def_have && (ymax < 4096) && s3_savage_3d_queue_marker(dev, lo, hi, wr, n)) {
-            dev->def_eng  = dev->eng;
-            dev->def_have = 1;
+        if (((dev->def_wr - dev->def_rd) < SAVAGE_DEF_MAX) && (ymax < 4096) && s3_savage_3d_queue_marker(dev, lo, hi, wr, n)) {
+            dev->def_eng[dev->def_wr % SAVAGE_DEF_MAX] = dev->eng;
+            dev->def_wr++;
             return;
         }
         s3_savage_engine_sync(dev);

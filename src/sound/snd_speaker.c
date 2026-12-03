@@ -57,6 +57,9 @@ int speaker_enable = 0;
 /* The leak of the integrator, per sample at 48 kHz. */
 #define SINC_FADE_48K         0.999
 
+/* Below this, the integrator and the filter states count as zero. */
+#define SPEAKER_REST          1e-15
+
 /* 3rd-order high-pass and low-pass. The high-pass is Staging's; its
    4300 Hz low-pass took most of the edge off a square-wave beep, so the
    cutoff sits higher, kept below Nyquist at low output rates. */
@@ -92,7 +95,8 @@ typedef struct speaker_t {
 
     /* Impulses not yet integrated, indexed by absolute sample number. */
     float    ring[RING_SIZE];
-    uint64_t rd; /* Absolute number of sample 0 of the open block. */
+    uint64_t rd;       /* Absolute number of sample 0 of the open block. */
+    uint64_t ring_end; /* Absolute number of the sample after the last tap. */
     double   acc;
 
     /* High-pass (1st order + biquad), then low-pass (same). */
@@ -207,7 +211,8 @@ speaker_set_rate(speaker_t *dev, int rate)
     speaker_set_biquad(&dev->filt[3], 0, 0, lp_hz, (double) rate);
 
     memset(dev->ring, 0, sizeof(dev->ring));
-    dev->acc = 0.0;
+    dev->ring_end = dev->rd;
+    dev->acc      = 0.0;
 }
 
 /* Where the clock source is now, in samples since the open block started. */
@@ -249,6 +254,9 @@ speaker_add_impulse(speaker_t *dev, double t, const float sign)
     for (int k = k_start; k < dev->quality; k++)
         dev->ring[(dev->rd + (uint64_t) base + (uint64_t) k) & RING_MASK] +=
             sign * dev->lut[phase + (k * SINC_OVERSAMPLING)];
+
+    if ((dev->rd + (uint64_t) base + (uint64_t) dev->quality) > dev->ring_end)
+        dev->ring_end = dev->rd + (uint64_t) base + (uint64_t) dev->quality;
 }
 
 /* Emits a step to the given level at the given time, if it changes. */
@@ -367,12 +375,47 @@ speaker_set_pc98_state(const int enabled, const int output)
         speaker_emit(dev, dev->pc98_enabled && dev->pc98_output, speaker_now(dev));
 }
 
-/* Integrates the open block into the buffer and starts the next one. */
-static void
-speaker_render(speaker_t *dev, int32_t *buffer, const uint16_t len, const int mute)
+/* No impulse left to integrate, and the integrator and the filters hold
+   exactly zero: every sample of the open block is zero. */
+static int
+speaker_at_rest(const speaker_t *dev)
 {
-    const int rate = sound_source_get_rate(dev->clock_src);
+    if ((dev->ring_end > dev->rd) || (dev->acc != 0.0))
+        return 0;
 
+    for (int f = 0; f < 4; f++) {
+        if ((dev->filt[f].z1 != 0.0) || (dev->filt[f].z2 != 0.0))
+            return 0;
+    }
+
+    return 1;
+}
+
+/* Once the speaker has gone quiet, the leak of the integrator stops at the
+   smallest denormal instead of zero, and the filters follow it into the
+   denormals, where every operation is slow on x86. Values this small are
+   far below one output step: set them to zero, which puts the speaker at
+   rest. */
+static void
+speaker_settle(speaker_t *dev)
+{
+    if ((dev->ring_end > dev->rd) || (fabs(dev->acc) >= SPEAKER_REST))
+        return;
+
+    for (int f = 0; f < 4; f++) {
+        if ((fabs(dev->filt[f].z1) >= SPEAKER_REST) || (fabs(dev->filt[f].z2) >= SPEAKER_REST))
+            return;
+    }
+
+    dev->acc = 0.0;
+    for (int f = 0; f < 4; f++)
+        dev->filt[f].z1 = dev->filt[f].z2 = 0.0;
+}
+
+/* Integrates the open block into the buffer. */
+static void
+speaker_integrate(speaker_t *dev, int32_t *buffer, const uint16_t len, const int mute)
+{
     for (uint16_t c = 0; c < len; c++) {
         float  *w = &dev->ring[(dev->rd + c) & RING_MASK];
         double  v;
@@ -402,8 +445,23 @@ speaker_render(speaker_t *dev, int32_t *buffer, const uint16_t len, const int mu
         buffer[c << 1] += (int32_t) val_l;
         buffer[(c << 1) + 1] += (int32_t) val_r;
     }
+}
+
+/* Integrates the open block into the buffer and starts the next one. */
+static void
+speaker_render(speaker_t *dev, int32_t *buffer, const uint16_t len, const int mute)
+{
+    const int rate = sound_source_get_rate(dev->clock_src);
+
+    /* At rest, every sample of the block is zero and there is nothing to
+       do, unless a sound card mixer with a PC speaker input runs its own
+       filters on them. */
+    if (!speaker_at_rest(dev) || (!mute && (buffer != NULL) && (filter_pc_speaker != NULL)))
+        speaker_integrate(dev, buffer, len, mute);
 
     dev->rd += len;
+
+    speaker_settle(dev);
 
     /* The host rate changed: rebuild for the new one at a block boundary. */
     if (rate != dev->rate)

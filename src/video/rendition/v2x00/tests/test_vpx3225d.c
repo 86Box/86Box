@@ -68,13 +68,18 @@ static void test_row(void) {
     rdv_vpx3225d_row(&vpx, 0, src, 32, dst);
     assert(memcmp(dst, src + 60, sizeof(dst)) == 0);
 
-    write_fp(&vpx, 0x127u, 147u); // Offset +20.
+    write_fp(&vpx, 0x127u, 0x014u); // Signed offset +20.
     write_fp(&vpx, 0x128u, 0x130u); // Gain 1.5 around pedestal 16.
     rdv_vpx3225d_row(&vpx, 0, src, 32, dst);
     assert(memcmp(dst, src + 60, sizeof(dst)) == 0);
     start_frame(&vpx, 0x20u);
     rdv_vpx3225d_row(&vpx, 0, src, 32, dst);
     assert(memcmp(dst, (uint8_t[]){200, 102, 250, 132}, sizeof(dst)) == 0);
+
+    write_fp(&vpx, 0x127u, 0xffe4u); // Signed offset -28, as sent by the 3500 TV driver.
+    start_frame(&vpx, 0x20u);
+    rdv_vpx3225d_row(&vpx, 0, src, 32, dst);
+    assert(memcmp(dst, (uint8_t[]){200, 54, 250, 84}, sizeof(dst)) == 0);
 
     write_fp(&vpx, 0x126u, 0x100u);
     write_fp(&vpx, 0x128u, 0x700u); // Bypass both luma operations.
