@@ -51,6 +51,8 @@ extern void xtce_core_get_regs(xtce_regs_t *regs);
 extern void xtce_core_load_regs(const xtce_regs_t *regs);
 extern void xtce_core_set_nmi(int level);
 extern int  xtce_core_nmi_pending(void);
+extern uint64_t xtce_core_cycle_count(void);
+extern uint64_t xtce_core_instruction_count(void);
 extern int  xtce_core_in_vector_fetch(void);
 extern int  xtce_core_queue_peek(uint8_t *buf, int max);
 extern int  xtce_core_native_mode(void);

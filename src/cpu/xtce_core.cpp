@@ -252,6 +252,18 @@ xtce_core_set_nmi(int level)
         intel_cpu->setNmiLine(level != 0);
 }
 
+uint64_t
+xtce_core_cycle_count(void)
+{
+    return core_is_nec ? 0 : intel_cpu->cycleCount();
+}
+
+uint64_t
+xtce_core_instruction_count(void)
+{
+    return core_is_nec ? nec_cpu->instructionCount() : intel_cpu->instructionCount();
+}
+
 int
 xtce_core_nmi_pending(void)
 {
