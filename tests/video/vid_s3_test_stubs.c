@@ -32,6 +32,7 @@
 #include <86box/video.h>
 #include <86box/i2c.h>
 #include <86box/vid_ddc.h>
+#include <86box/vid_s3_scenic_mx2.h>
 #include <86box/vid_svga.h>
 
 uint8_t      edatlookup[4][4];
@@ -53,6 +54,44 @@ const device_t sc1502x_ramdac_device    = { 0 };
 const device_t sdac_ramdac_device       = { 0 };
 const device_t stg1700_ramdac_device    = { 0 };
 const device_t tvp3026_ramdac_device    = { 0 };
+
+// The display and acceleration fixtures do not install a Scenic/MX2.
+scenic_mx2_t *
+scenic_mx2_init(const scenic_mx2_host_t *host, int isa_irq)
+{
+    abort();
+}
+
+void
+scenic_mx2_close(scenic_mx2_t *dev)
+{
+    if (dev)
+        abort();
+}
+
+void
+scenic_mx2_reset(scenic_mx2_t *dev)
+{
+    abort();
+}
+
+uint32_t
+scenic_mx2_direct_read(scenic_mx2_t *dev, uint32_t addr)
+{
+    abort();
+}
+
+void
+scenic_mx2_direct_write(scenic_mx2_t *dev, uint32_t addr, uint32_t val)
+{
+    abort();
+}
+
+void
+scenic_mx2_burst_write(scenic_mx2_t *dev, uint32_t val)
+{
+    abort();
+}
 
 // clang-format off
 void *device_add(const device_t *dev) { abort(); }

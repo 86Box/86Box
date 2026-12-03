@@ -184,6 +184,14 @@ video_input_device_is_capable(const device_t *dev, int instance)
         return config_get_int(ctx.name, "vpx_capture", 0) != 0;
     }
 
+    /* a Scenic/MX2 board with its video digitizer */
+    if (dev == &s3_trio64vplus_pci_device || dev == &s3_trio64vplus_vlb_device) {
+        device_context_t ctx;
+        device_set_context(&ctx, dev, instance);
+        return config_get_int(ctx.name, "scenic_mx2", 0) != 0 &&
+               config_get_int(ctx.name, "scenic_mx2_vpx", 0) != 0;
+    }
+
     return (dev->flags & DEVICE_VIDEO_IN) != 0;
 }
 

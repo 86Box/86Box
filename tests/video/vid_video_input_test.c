@@ -36,6 +36,8 @@ int      thread_release_mutex(mutex_t *m) { assert(m == &stub_mutex); assert(stu
 
 static char        stub_cfg_bios[64]    = "4mb";
 static int         stub_cfg_vpx         = 0;
+static int         stub_cfg_mx2         = 0;
+static int         stub_cfg_mx2_vpx     = 0;
 static const device_t *stub_internal_dev = NULL;
 static const device_t *stub_card_devs[8] = { NULL };
 
@@ -112,6 +114,10 @@ int ini_section_get_int(ini_section_t section, const char *name, int def)
     if ((uintptr_t) section == 1u) {
         if (name && strcmp(name, "vpx_capture") == 0)
             return stub_cfg_vpx;
+        if (name && strcmp(name, "scenic_mx2") == 0)
+            return stub_cfg_mx2;
+        if (name && strcmp(name, "scenic_mx2_vpx") == 0)
+            return stub_cfg_mx2_vpx;
         return def;
     }
     char *sv = ini_section_get_string(section, name, NULL);
@@ -201,6 +207,8 @@ const device_t voodoo_3_3500_agp_device        = { .name = "V3 3500", .internal_
 const device_t gd5446_pci_device               = { .name = "GD5446", .internal_name = "gd5446" };
 const device_t gd5480_pci_device               = { .name = "GD5480", .internal_name = "gd5480" };
 const device_t dummy_plain_device              = { .name = "Plain", .internal_name = "plain" };
+const device_t s3_trio64vplus_pci_device       = { .name = "Trio64V+ PCI", .internal_name = "trio64vp_pci" };
+const device_t s3_trio64vplus_vlb_device       = { .name = "Trio64V+ VLB", .internal_name = "trio64vp_vlb" };
 
 /* ---- Deterministic mock host backend ---- */
 typedef struct mock_frame_t {
@@ -479,6 +487,19 @@ test_capability_resolver(void)
     assert(video_input_vm_is_capable(0, VID_INTERNAL, 0));
     stub_cfg_vpx = 0;
     assert(!video_input_vm_is_capable(0, VID_INTERNAL, 0));
+
+    /* Trio64V+: a Scenic/MX2 board with its digitizer */
+    stub_card_devs[2] = &s3_trio64vplus_pci_device;
+    stub_card_devs[3] = &s3_trio64vplus_vlb_device;
+    stub_cfg_mx2      = 1;
+    stub_cfg_mx2_vpx  = 0;
+    assert(!video_input_vm_is_capable(0, 2, 0));
+    stub_cfg_mx2_vpx = 1;
+    assert(video_input_vm_is_capable(0, 2, 0));
+    assert(video_input_vm_is_capable(0, 3, 0));
+    stub_cfg_mx2 = 0;
+    assert(!video_input_vm_is_capable(0, 2, 0));
+    stub_cfg_mx2_vpx = 0;
 }
 
 static void
