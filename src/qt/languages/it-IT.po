@@ -2270,8 +2270,14 @@ msgstr ""
 "\n"
 "Per un elenco di altri gestori utilizzabili, visitare 86box.net."
 
+msgid "About &Qt"
+msgstr "Informazioni su &Qt"
+
 msgid "Generate"
 msgstr "Genera"
+
+msgid "&Tablet tool"
+msgstr "Strumento tablet"
 
 msgid "Joystick configuration"
 msgstr "Configurazione del joystick"
@@ -2285,20 +2291,41 @@ msgstr "%1 (asse X)"
 msgid "%1 (Y axis)"
 msgstr "%1 (asse Y)"
 
+msgid "PCI devices"
+msgstr "Dispositivi PCI"
+
+msgid "&PCI devices…"
+msgstr "Dispositivi PCI…"
+
+msgid "No PCI devices."
+msgstr "Nessun dispositivo PCI."
+
+msgid "List of PCI devices:"
+msgstr "Elenco dei dispositivi PCI:"
+
 msgid "MCA devices"
 msgstr "Dispositivi MCA"
+
+msgid "&MCA devices…"
+msgstr "Dispositivi MCA…"
+
+msgid "No MCA devices."
+msgstr "Nessun dispositivo MCA."
 
 msgid "List of MCA devices:"
 msgstr "Elenco dei dispositivi MCA:"
 
-msgid "&Tablet tool"
-msgstr "Strumento tablet"
+msgid "EISA devices"
+msgstr "Dispositivi EISA"
 
-msgid "About &Qt"
-msgstr "Informazioni su &Qt"
+msgid "&EISA devices…"
+msgstr "Dispositivi EISA…"
 
-msgid "&MCA devices…"
-msgstr "Dispositivi MCA…"
+msgid "No EISA devices."
+msgstr "Nessun dispositivo EISA."
+
+msgid "List of EISA devices:"
+msgstr "Elenco dei dispositivi EISA:"
 
 msgid "Show non-&primary monitors"
 msgstr "Mostra i monitor non &primari"
@@ -2407,9 +2434,6 @@ msgstr "L'ho copiata"
 
 msgid "86Box Monitor #%1"
 msgstr "Monitor 86Box #%1"
-
-msgid "No MCA devices."
-msgstr "Nessun dispositivo MCA."
 
 msgid "MiB"
 msgstr "MiB"

@@ -492,16 +492,18 @@ video_input_load_ini(void *ini_ptr, int machine_id, const int *cards)
             const device_t *dev      = video_input_slot_device(machine_id, cards[slot], slot);
             const int       instance = (slot == 0 && cards[slot] == VID_INTERNAL) ? 0 : slot + 1;
             int             mode, standard;
-            char            file[1024], url[1024], ffmpeg[1024];
+            char            file[sizeof(video_input_file)];
+            char            url[sizeof(video_input_url)];
+            char            ffmpeg[sizeof(video_input_ffmpeg)];
 
             if (migrate_legacy_vin_section(ini, dev, instance, &mode, &standard,
                                            file, sizeof(file), url, sizeof(url), ffmpeg, sizeof(ffmpeg)) &&
                 (!video_input_configured || (video_input_mode == VIDEO_INPUT_OFF && mode != VIDEO_INPUT_OFF))) {
                 video_input_mode       = mode;
                 video_input_standard   = standard;
-                strcpy(video_input_file, file);
-                strcpy(video_input_url, url);
-                strcpy(video_input_ffmpeg, ffmpeg);
+                memcpy(video_input_file, file, sizeof(video_input_file));
+                memcpy(video_input_url, url, sizeof(video_input_url));
+                memcpy(video_input_ffmpeg, ffmpeg, sizeof(video_input_ffmpeg));
                 video_input_configured = 1;
             }
         }

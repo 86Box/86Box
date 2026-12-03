@@ -6,8 +6,9 @@ Both presets populate the same structures. The executing core does not
 inspect a preset name. Install the profile before releasing reset. Board
 adapters can supply their own memory and clock configuration.
 
-The standalone trace tool lists both presets and the evidence behind each
-setting. Select a preset first, then override any individual value.
+Configure the standalone core with `-DRDV2X_BUILD_TRACE_TOOL=ON` to build
+`rdv2x_trace`. It lists both presets and the evidence behind each setting.
+Select a preset first, then override any individual value.
 
 ```powershell
 out/rvux-core/rdv2x_trace.exe --list-profiles

@@ -79,6 +79,7 @@ typedef struct rdv_software_graphics {
     bool tri_span, parallel, resetting;
     bool all_scissored;
     bool scalar_modes_valid;
+    bool scalar_modes_multipass;
     uint64_t scalar_modes_generation;
     bool native_point_copy;
     bool q_pipelined;

@@ -2180,8 +2180,14 @@ msgstr "WinBoxはサポート終了"
 msgid "Development of the WinBox manager stopped in 2022 due to a lack of maintainers. As we direct our efforts towards making 86Box even better, we have made the decision to no longer support WinBox as a manager.\n\nNo further updates will be provided through WinBox, and you may encounter incorrect behavior should you continue using it with newer versions of 86Box. Any bug reports related to WinBox behavior will be closed as invalid.\n\nGo to 86box.net for a list of other managers you can use."
 msgstr "WinBoxマネージャーの開発は、メンテナ不足のため2022年に停止しました。86Boxをより良いものにするため、WinBoxをマネージャーとしてサポートしないことを決定しました。\n\nWinBoxを使ったアップデートは今後提供されませんし、86Boxの新しいバージョンでWinBoxを使い続けると、正しくない動作に遭遇するかもしれません。WinBoxの動作に関連するバグレポートは無効としてクローズされます。\n\n86box.netに他のマネージャのリストがあります。"
 
+msgid "About &Qt"
+msgstr "&Qtについて"
+
 msgid "Generate"
 msgstr "生成する"
+
+msgid "&Tablet tool"
+msgstr "タブレットツール(&T)"
 
 msgid "Joystick configuration"
 msgstr "ジョイスティックの構成"
@@ -2195,20 +2201,41 @@ msgstr "1（X軸）"
 msgid "%1 (Y axis)"
 msgstr "1（Y軸）"
 
+msgid "PCI devices"
+msgstr "PCIデバイス"
+
+msgid "&PCI devices…"
+msgstr "&PCIデバイス…"
+
+msgid "No PCI devices."
+msgstr "PCIデバイスはありません。"
+
+msgid "List of PCI devices:"
+msgstr "PCIデバイスのリスト："
+
 msgid "MCA devices"
 msgstr "MCAデバイス"
+
+msgid "&MCA devices…"
+msgstr "&MCAデバイス…"
+
+msgid "No MCA devices."
+msgstr "MCAデバイスはありません。"
 
 msgid "List of MCA devices:"
 msgstr "MCAデバイスのリスト："
 
-msgid "&Tablet tool"
-msgstr "タブレットツール(&T)"
+msgid "EISA devices"
+msgstr "EISAデバイス"
 
-msgid "About &Qt"
-msgstr "&Qtについて"
+msgid "&EISA devices…"
+msgstr "&EISAデバイス…"
 
-msgid "&MCA devices…"
-msgstr "&MCAデバイス…"
+msgid "No EISA devices."
+msgstr "EISAデバイスはありません。"
+
+msgid "List of EISA devices:"
+msgstr "EISAデバイスのリスト："
 
 msgid "Show non-&primary monitors"
 msgstr "プライマリーモニター以外のモニターを表示する(&P)"
@@ -2311,9 +2338,6 @@ msgstr "コピーした"
 
 msgid "86Box Monitor #%1"
 msgstr "86Box モニター%1"
-
-msgid "No MCA devices."
-msgstr "MCAデバイスはありません。"
 
 msgid "MiB"
 msgstr "MiB"
