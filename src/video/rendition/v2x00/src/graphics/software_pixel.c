@@ -13,6 +13,8 @@
 
 #if defined(__x86_64__) || defined(_M_X64)
 #include <emmintrin.h>
+#elif defined(__aarch64__) || defined(_M_ARM64)
+#include <arm_neon.h>
 #endif
 
 enum { PX_X, PX_Y, PX_Z, PX_Q, PX_R, PX_A, PX_G, PX_B, PX_F, PX_U, PX_V, PX_I, PX_NONE = 255 };
@@ -204,6 +206,8 @@ static inline uint32_t blend_pixel_fast(uint32_t color, uint32_t destination_col
                                         unsigned src_f, unsigned dst_f);
 #if defined(__x86_64__) || defined(_M_X64)
 static inline uint32_t blend_alpha_sse2(uint32_t src, uint32_t dst, unsigned alpha);
+#elif defined(__aarch64__) || defined(_M_ARM64)
+static inline uint32_t blend_alpha_neon(uint32_t src, uint32_t dst, unsigned alpha);
 #endif
 static inline uint32_t rop(unsigned mode, uint32_t s, uint32_t d) {
     if (mode == 12u)
@@ -329,6 +333,20 @@ static inline uint32_t span_bilinear_words(__m128i left, __m128i right,
             _mm_mullo_epi16(_mm_srli_si128(horizontal, 8), _mm_set1_epi16((short)fv)))), 8);
     return (uint32_t)_mm_cvtsi128_si32(_mm_packus_epi16(result, _mm_setzero_si128()));
 }
+#elif defined(__aarch64__) || defined(_M_ARM64)
+static inline uint32_t span_bilinear_words_neon(uint16x8_t left, uint16x8_t right,
+                                                unsigned fu, unsigned fv) {
+    const uint16x8_t hsum = vmlaq_u16(
+        vmlaq_u16(vdupq_n_u16(128u), left, vdupq_n_u16((uint16_t)(256u - fu))),
+        right, vdupq_n_u16((uint16_t)fu));
+    const uint16x8_t horizontal = vshrq_n_u16(hsum, 8);
+    const uint16x4_t vsum = vmla_u16(
+        vmla_u16(vdup_n_u16(128u), vget_low_u16(horizontal), vdup_n_u16((uint16_t)(256u - fv))),
+        vget_high_u16(horizontal), vdup_n_u16((uint16_t)fv));
+    const uint16x4_t result = vshr_n_u16(vsum, 8);
+    const uint8x8_t packed = vqmovn_u16(vcombine_u16(result, vdup_n_u16(0u)));
+    return vget_lane_u32(vreinterpret_u32_u8(packed), 0);
+}
 #endif
 
 static inline uint32_t span_bilinear(uint32_t c00, uint32_t c10, uint32_t c01,
@@ -340,6 +358,11 @@ static inline uint32_t span_bilinear(uint32_t c00, uint32_t c10, uint32_t c01,
     const __m128i right = _mm_unpacklo_epi8(
         _mm_unpacklo_epi32(_mm_cvtsi32_si128((int)c10), _mm_cvtsi32_si128((int)c11)), zero);
     return span_bilinear_words(left, right, fu, fv);
+#elif defined(__aarch64__) || defined(_M_ARM64)
+    const uint32x2_t l32 = vset_lane_u32(c01, vdup_n_u32(c00), 1);
+    const uint32x2_t r32 = vset_lane_u32(c11, vdup_n_u32(c10), 1);
+    return span_bilinear_words_neon(vmovl_u8(vreinterpret_u8_u32(l32)),
+                                    vmovl_u8(vreinterpret_u8_u32(r32)), fu, fv);
 #else
     return lerp_color(lerp_color(c00, c10, fu), lerp_color(c01, c11, fu), fv);
 #endif
@@ -773,6 +796,10 @@ static inline uint32_t add_specular(uint32_t color, uint32_t specular) {
 #if defined(__x86_64__) || defined(_M_X64)
     return (uint32_t)_mm_cvtsi128_si32(_mm_adds_epu8(_mm_cvtsi32_si128((int)color),
                                                    _mm_cvtsi32_si128((int)specular)));
+#elif defined(__aarch64__) || defined(_M_ARM64)
+    const uint8x8_t sum = vqadd_u8(vreinterpret_u8_u32(vdup_n_u32(color)),
+                                   vreinterpret_u8_u32(vdup_n_u32(specular)));
+    return vget_lane_u32(vreinterpret_u32_u8(sum), 0);
 #else
     for (unsigned shift = 0u; shift < 24u; shift += 8u) {
         const unsigned sum = ((color >> shift) & 255u) + ((specular >> shift) & 255u);
@@ -796,6 +823,8 @@ static inline uint32_t span_specular(const rdv_span_args *a, unsigned pixel) {
 static inline uint32_t apply_fog(uint32_t color, uint32_t fog, unsigned factor) {
 #if defined(__x86_64__) || defined(_M_X64)
     return (color & 0xff000000u) | (blend_alpha_sse2(color, fog, factor) & 0x00ffffffu);
+#elif defined(__aarch64__) || defined(_M_ARM64)
+    return (color & 0xff000000u) | (blend_alpha_neon(color, fog, factor) & 0x00ffffffu);
 #else
     const unsigned inv = 255u - factor;
     const unsigned r = normalized(((color >> 16u) & 255u) * factor + ((fog >> 16u) & 255u) * inv);
@@ -1107,6 +1136,20 @@ static inline __m128i unpack565_pair(uint32_t top, uint32_t bottom, bool nopad) 
     return _mm_srli_epi16(_mm_add_epi16(_mm_mullo_epi16(_mm_srli_epi16(rgb, 10), scale),
                                         bias), 7);
 }
+#elif defined(__aarch64__) || defined(_M_ARM64)
+static inline uint16x8_t unpack565_pair_neon(uint32_t top, uint32_t bottom, bool nopad) {
+    static const uint16_t shifts_arr[8] = {2048u, 32u, 1u, 0u, 2048u, 32u, 1u, 0u};
+    static const uint16_t mask_arr[8] = {0xf800u, 0xfc00u, 0xf800u, 0u,
+                                         0xf800u, 0xfc00u, 0xf800u, 0u};
+    const uint16x8_t texels = vcombine_u16(vdup_n_u16((uint16_t)top), vdup_n_u16((uint16_t)bottom));
+    const uint16x8_t rgb = vandq_u16(vmulq_u16(texels, vld1q_u16(shifts_arr)), vld1q_u16(mask_arr));
+    if (nopad)
+        return vshrq_n_u16(rgb, 8);
+    static const uint16_t scale_arr[8] = {527u, 518u, 527u, 0u, 527u, 518u, 527u, 0u};
+    static const uint16_t bias_arr[8] = {46u, 66u, 46u, 0u, 46u, 66u, 46u, 0u};
+    return vshrq_n_u16(vmlaq_u16(vld1q_u16(bias_arr), vshrq_n_u16(rgb, 10), vld1q_u16(scale_arr)),
+                       7);
+}
 #endif
 
 static inline __attribute__((always_inline)) uint32_t span_bilinear565(
@@ -1115,6 +1158,10 @@ static inline __attribute__((always_inline)) uint32_t span_bilinear565(
     const __m128i left = unpack565_pair(w00, w01, nopad);
     const __m128i right = unpack565_pair(w10, w11, nopad);
     return 0xff000000u | span_bilinear_words(left, right, fu, fv);
+#elif defined(__aarch64__) || defined(_M_ARM64)
+    const uint16x8_t left = unpack565_pair_neon(w00, w01, nopad);
+    const uint16x8_t right = unpack565_pair_neon(w10, w11, nopad);
+    return 0xff000000u | span_bilinear_words_neon(left, right, fu, fv);
 #else
     return span_bilinear(unpack565_texture(w00, nopad), unpack565_texture(w10, nopad),
                          unpack565_texture(w01, nopad), unpack565_texture(w11, nopad), fu, fv);
@@ -1209,6 +1256,17 @@ static inline uint32_t blend_alpha_sse2(uint32_t src, uint32_t dst, unsigned alp
     const __m128i result = _mm_srli_epi16(_mm_add_epi16(biased, _mm_srli_epi16(biased, 8)), 8);
     return (uint32_t)_mm_cvtsi128_si32(_mm_packus_epi16(result, zero));
 }
+#elif defined(__aarch64__) || defined(_M_ARM64)
+static inline uint32_t blend_alpha_neon(uint32_t src, uint32_t dst, unsigned alpha) {
+    const uint16x4_t s = vget_low_u16(vmovl_u8(vreinterpret_u8_u32(vdup_n_u32(src))));
+    const uint16x4_t d = vget_low_u16(vmovl_u8(vreinterpret_u8_u32(vdup_n_u32(dst))));
+    const uint16x4_t biased = vmla_u16(
+        vmla_u16(vdup_n_u16(128u), s, vdup_n_u16((uint16_t)alpha)),
+        d, vdup_n_u16((uint16_t)(255u - alpha)));
+    const uint16x4_t result = vshr_n_u16(vadd_u16(biased, vshr_n_u16(biased, 8)), 8);
+    const uint8x8_t packed = vqmovn_u16(vcombine_u16(result, vdup_n_u16(0u)));
+    return vget_lane_u32(vreinterpret_u32_u8(packed), 0);
+}
 #endif
 
 static inline uint32_t blend_pixel_fast(uint32_t color, uint32_t destination_color, unsigned src_f,
@@ -1219,6 +1277,8 @@ static inline uint32_t blend_pixel_fast(uint32_t color, uint32_t destination_col
         /* SrcAlpha / 1-SrcAlpha (most common translucency/particle/UI blend). */
 #if defined(__x86_64__) || defined(_M_X64)
         return blend_alpha_sse2(color, destination_color, color >> 24u);
+#elif defined(__aarch64__) || defined(_M_ARM64)
+        return blend_alpha_neon(color, destination_color, color >> 24u);
 #else
         const unsigned sa = color >> 24u, inv = 255u - sa;
         const unsigned r =
@@ -1235,6 +1295,10 @@ static inline uint32_t blend_pixel_fast(uint32_t color, uint32_t destination_col
 #if defined(__x86_64__) || defined(_M_X64)
         return (uint32_t)_mm_cvtsi128_si32(
             _mm_adds_epu8(_mm_cvtsi32_si128((int)color), _mm_cvtsi32_si128((int)destination_color)));
+#elif defined(__aarch64__) || defined(_M_ARM64)
+        const uint8x8_t sum = vqadd_u8(vreinterpret_u8_u32(vdup_n_u32(color)),
+                                       vreinterpret_u8_u32(vdup_n_u32(destination_color)));
+        return vget_lane_u32(vreinterpret_u32_u8(sum), 0);
 #else
         unsigned a = (color >> 24u) + (destination_color >> 24u);
         unsigned r = ((color >> 16u) & 255u) + ((destination_color >> 16u) & 255u);
@@ -1441,6 +1505,15 @@ static inline uint32_t modulate_argb_policy(uint32_t color, uint32_t texel, bool
                                ? _mm_srli_epi16(biased, 8)
                                : _mm_srli_epi16(_mm_add_epi16(biased, _mm_srli_epi16(biased, 8)), 8);
     return (uint32_t)_mm_cvtsi128_si32(_mm_packus_epi16(scaled, zero));
+#elif defined(__aarch64__) || defined(_M_ARM64)
+    const uint16x4_t c16 = vget_low_u16(vmovl_u8(vreinterpret_u8_u32(vdup_n_u32(color))));
+    const uint16x4_t t16 = vget_low_u16(vmovl_u8(vreinterpret_u8_u32(vdup_n_u32(texel))));
+    const uint16x4_t biased = vmla_u16(vdup_n_u16(128u), c16, t16);
+    const uint16x4_t scaled = rounded_q8
+                                  ? vshr_n_u16(biased, 8)
+                                  : vshr_n_u16(vadd_u16(biased, vshr_n_u16(biased, 8)), 8);
+    const uint8x8_t packed = vqmovn_u16(vcombine_u16(scaled, vdup_n_u16(0u)));
+    return vget_lane_u32(vreinterpret_u32_u8(packed), 0);
 #else
     const rvux_arithmetic policy = rounded_q8 ? RVUX_ROUNDED_Q8 : RVUX_NORMALIZED_255;
     uint32_t result = 0u;
@@ -1841,18 +1914,18 @@ rdv_result rdv_software_pixel_span_fast(rdv_software_graphics *e, rdv_span_args 
     /* Avoid native call overhead for short spans and raw RGB565 point copies. */
     const bool raw_point565_copy =
         dst_fmt == 4u && src_fmt == 4u && src_func == 1u && !e->src_filter && !chroma_en &&
-        !fog_en && !dither_en && !blend_en && !alpha_test_en && !e->src_bgr && !e->dst_bgr &&
-        !e->swap_uv && !z_scissor_en;
-    if (!spec_en && a->count >= 16u && !raw_point565_copy &&
-        (dst_fmt == 4u || (dst_fmt == 12u && !blend_en && !dither_en)) &&
+        !fog_en && !spec_en && !dither_en && !blend_en && !alpha_test_en && !e->src_bgr &&
+        !e->dst_bgr && !e->swap_uv && !z_scissor_en;
+    const unsigned min_jit_count = e->pjit_pinned ? 8u : 16u;
+    if (a->count >= min_jit_count && !raw_point565_copy &&
+        (dst_fmt == 4u || (dst_fmt == 12u && !dither_en)) &&
         (src_func == 0u || src_func == 1u || src_func == 3u) &&
-        rdv_pixel_jit_is_enabled()) {
+        (e->pjit_pinned || rdv_pixel_jit_is_enabled())) {
         const bool indexed4 = src_func != 0u && src_fmt >= 8u && src_fmt <= 10u;
         const bool src_fmt_ok =
             src_func == 0u || indexed4 || (src_fmt >= 4u && src_fmt <= 6u);
         const bool eff_chroma = src_func != 0u && !indexed4 && chroma_en;
-        const bool chroma_ok =
-            !eff_chroma || (src_fmt == 4u && !e->src_filter && !(s[1] & 0x4000u));
+        const bool chroma_ok = !eff_chroma || (src_fmt >= 4u && src_fmt <= 6u);
         unsigned jit_blend = RDV_PJIT_BLEND_NONE;
         bool blend_ok = true;
         if (blend_en) {
@@ -1868,6 +1941,8 @@ rdv_result rdv_software_pixel_span_fast(rdv_software_graphics *e, rdv_span_args 
                 jit_blend = RDV_PJIT_BLEND_MUL_DST;
             else if (blend_factors == 0x37u)
                 jit_blend = RDV_PJIT_BLEND_PREMUL;
+            else if (blend_factors == 0x66u)
+                jit_blend = RDV_PJIT_BLEND_MUL_2X;
             else
                 blend_ok = false;
         }
@@ -1878,17 +1953,30 @@ rdv_result rdv_software_pixel_span_fast(rdv_software_graphics *e, rdv_span_args 
         const uint32_t dst_lo = (dst_row_base + (uint32_t)x_lo * bpp) & local_mask;
         const bool dst_contig = (uint64_t)dst_lo + (uint64_t)a->count * bpp <= local_bytes;
         bool z_contig = true;
+        uint32_t z_lo_addr = 0u;
         if (use_z) {
-            const uint32_t z_lo = (z_row_base + (uint32_t)x_lo * 2u) & local_mask;
-            z_contig = (uint64_t)z_lo + (uint64_t)a->count * 2u <= local_bytes;
+            z_lo_addr = (z_row_base + (uint32_t)x_lo * 2u) & local_mask;
+            z_contig = (uint64_t)z_lo_addr + (uint64_t)a->count * 2u <= local_bytes;
         }
         bool tex_ok = true;
         if (src_func != 0u) {
             const uint64_t row_bytes =
                 indexed4 ? (((uint64_t)e->uv_mask[0] >> 1u) + 1u)
                          : (((uint64_t)e->uv_mask[0] + 1u) * 2u);
-            tex_ok = (uint64_t)s[0] + (uint64_t)e->uv_mask[1] * e->src_stride + row_bytes <=
-                     local_bytes;
+            const uint64_t tex_end =
+                (uint64_t)s[0] + (uint64_t)e->uv_mask[1] * e->src_stride + row_bytes;
+            tex_ok = tex_end <= local_bytes;
+            /* Ensure 2-pixel SIMD loop never violates intra-pair Z/dst-aliases-texture ordering */
+            if (tex_ok && use_z && zwrite) {
+                const uint64_t z_end = (uint64_t)z_lo_addr + (uint64_t)a->count * 2u;
+                if ((uint64_t)z_lo_addr < tex_end && (uint64_t)s[0] < z_end)
+                    tex_ok = false;
+            }
+            if (tex_ok) {
+                const uint64_t dst_end = (uint64_t)dst_lo + (uint64_t)a->count * bpp;
+                if ((uint64_t)dst_lo < tex_end && (uint64_t)s[0] < dst_end)
+                    tex_ok = false;
+            }
         }
         bool color_ok = true;
         const bool iter_color = iter_d || iter_a;
@@ -1909,6 +1997,18 @@ rdv_result rdv_software_pixel_span_fast(rdv_software_graphics *e, rdv_span_args 
             color_ok = (ca >= INT32_MIN && ca <= INT32_MAX && dca >= INT32_MIN &&
                         dca <= INT32_MAX && ca + dca * n1 >= INT32_MIN &&
                         ca + dca * n1 <= INT32_MAX);
+        }
+        const bool jit_iter_s = spec_en && iter_s;
+        if (color_ok && jit_iter_s) {
+            const int64_t n1 = (int64_t)(a->count - 1u);
+            for (unsigned si = 0u; si < 3u; ++si) {
+                const int64_t sv = a->specular[si], sd = a->specular_step[si];
+                if (sv < INT32_MIN || sv > INT32_MAX || sd < INT32_MIN || sd > INT32_MAX ||
+                    sv + sd * n1 < INT32_MIN || sv + sd * n1 > INT32_MAX) {
+                    color_ok = false;
+                    break;
+                }
+            }
         }
         if (src_fmt_ok && chroma_ok && blend_ok && persp_ok && dst_contig && z_contig && tex_ok &&
             color_ok) {
@@ -1957,107 +2057,125 @@ rdv_result rdv_software_pixel_span_fast(rdv_software_graphics *e, rdv_span_args 
             key.f.dither_en        = dither_en ? 1u : 0u;
             key.f.iter_color       = (iter_color && (src_func == 0u || src_func == 3u)) ? 1u : 0u;
             key.f.iter_f           = (fog_en && iter_f) ? 1u : 0u;
+            key.f.spec_en          = spec_en ? 1u : 0u;
+            key.f.iter_s           = jit_iter_s ? 1u : 0u;
+            key.f.chroma_magenta   = (eff_chroma && ((s[1] & 0x4000u) != 0u)) ? 1u : 0u;
             key.f.x_neg            = (x_step < 0) ? 1u : 0u;
 
-            rdv_pixel_span_jit_fn jit_fn;
-            if (key.raw == e->last_pjit_key && e->last_pjit_fn) {
-                jit_fn = (rdv_pixel_span_jit_fn)(uintptr_t)e->last_pjit_fn;
-            } else {
-                jit_fn = rdv_pixel_jit_get(key);
-                if (jit_fn) {
-                    e->last_pjit_key = key.raw;
-                    e->last_pjit_fn = (void *)(uintptr_t)jit_fn;
+            rdv_pixel_jit_ctx jctx;
+            jctx.dst_ptr = local + ((dst_row_base + (uint32_t)x_start * bpp) & local_mask);
+            jctx.count   = a->count;
+            if (use_z)
+                jctx.z_ptr = local + ((z_row_base + (uint32_t)x_start * 2u) & local_mask);
+            if (use_z || z_scissor_en) {
+                jctx.z  = z;
+                jctx.dz = dz;
+            }
+            if (src_func != 0u) {
+                jctx.tex_base   = local + s[0];
+                jctx.src_stride = e->src_stride;
+                jctx.umask      = e->uv_mask[0];
+                jctx.vmask      = e->uv_mask[1];
+                jctx.umask_f    = (e->uv_mask[0] << 8u) | 255u;
+                jctx.vmask_f    = (e->uv_mask[1] << 8u) | 255u;
+                jctx.u_edge     = e->uv_mask[0] << 8u;
+                jctx.v_edge     = e->uv_mask[1] << 8u;
+                jctx.u  = force_zero_uv ? 0u : u;
+                jctx.du = force_zero_uv ? 0u : du;
+                jctx.v  = force_zero_uv ? 0u : v;
+                jctx.dv = force_zero_uv ? 0u : dv;
+                if (jit_persp == RDV_PJIT_PERSP_CONST_Q) {
+                    jctx.const_recip = const_recip;
+                    jctx.const_shift = const_shift;
+                    jctx.const_bias  = const_shift ? ((UINT64_C(1) << const_shift) - 1u) : 0u;
+                } else if (jit_persp == RDV_PJIT_PERSP_VARY_Q) {
+                    jctx.seed_table = seed_table;
+                    jctx.q  = q;
+                    jctx.dq = dq;
+                }
+                if (eff_chroma) {
+                    jctx.chroma_val  = s[23];
+                    jctx.chroma_mask = s[26];
+                }
+                if (indexed4) {
+                    (void)span_palette(e);
+                    jctx.pal64 = e->span_palette64;
                 }
             }
-            if (jit_fn) {
-                rdv_pixel_jit_ctx jctx;
-                jctx.dst_ptr = local + ((dst_row_base + (uint32_t)x_start * bpp) & local_mask);
-                jctx.count   = a->count;
-                if (use_z)
-                    jctx.z_ptr = local + ((z_row_base + (uint32_t)x_start * 2u) & local_mask);
-                if (use_z || z_scissor_en) {
-                    jctx.z  = z;
-                    jctx.dz = dz;
+            if (alpha_test_en)
+                jctx.alpha_thres = alpha_thres;
+            if (fog_en) {
+                if (iter_f) {
+                    jctx.cf  = (uint32_t)cf;
+                    jctx.dcf = (uint32_t)dcf;
+                } else {
+                    jctx.const_fog = clamp_fixed_color((uint32_t)cf);
                 }
-                if (src_func != 0u) {
-                    jctx.tex_base   = local + s[0];
-                    jctx.src_stride = e->src_stride;
-                    jctx.umask      = e->uv_mask[0];
-                    jctx.vmask      = e->uv_mask[1];
-                    jctx.umask_f    = (e->uv_mask[0] << 8u) | 255u;
-                    jctx.vmask_f    = (e->uv_mask[1] << 8u) | 255u;
-                    jctx.u_edge     = e->uv_mask[0] << 8u;
-                    jctx.v_edge     = e->uv_mask[1] << 8u;
-                    jctx.u  = force_zero_uv ? 0u : u;
-                    jctx.du = force_zero_uv ? 0u : du;
-                    jctx.v  = force_zero_uv ? 0u : v;
-                    jctx.dv = force_zero_uv ? 0u : dv;
-                    if (jit_persp == RDV_PJIT_PERSP_CONST_Q) {
-                        jctx.const_recip = const_recip;
-                        jctx.const_shift = const_shift;
-                        jctx.const_bias  = const_shift ? ((UINT64_C(1) << const_shift) - 1u) : 0u;
-                    } else if (jit_persp == RDV_PJIT_PERSP_VARY_Q) {
-                        jctx.seed_table = seed_table;
-                        jctx.q  = q;
-                        jctx.dq = dq;
-                    }
-                    if (eff_chroma) {
-                        jctx.chroma_val  = s[23];
-                        jctx.chroma_mask = s[26];
-                    }
-                    if (indexed4) {
-                        (void)span_palette(e);
-                        jctx.pal64 = e->span_palette64;
-                    }
+                jctx.fog_color16[0] = (uint16_t)(fog_color & 255u);
+                jctx.fog_color16[1] = (uint16_t)((fog_color >> 8u) & 255u);
+                jctx.fog_color16[2] = (uint16_t)((fog_color >> 16u) & 255u);
+                jctx.fog_color16[3] = 0u;
+                jctx.fog_color16[4] = jctx.fog_color16[5] = jctx.fog_color16[6] = jctx.fog_color16[7] = 0u;
+            }
+            if (spec_en) {
+                if (jit_iter_s) {
+                    /* specular[0]=R, [1]=G, [2]=B -> XMM order [B, G, R, 0] */
+                    jctx.s_init[0] = (int32_t)a->specular[2];
+                    jctx.s_init[1] = (int32_t)a->specular[1];
+                    jctx.s_init[2] = (int32_t)a->specular[0];
+                    jctx.s_init[3] = 0;
+                    jctx.s_step[0] = (int32_t)a->specular_step[2];
+                    jctx.s_step[1] = (int32_t)a->specular_step[1];
+                    jctx.s_step[2] = (int32_t)a->specular_step[0];
+                    jctx.s_step[3] = 0;
+                } else {
+                    const uint32_t sc = s[30];
+                    jctx.spec_color16[0] = jctx.spec_color16[4] = (uint16_t)(sc & 255u);
+                    jctx.spec_color16[1] = jctx.spec_color16[5] = (uint16_t)((sc >> 8u) & 255u);
+                    jctx.spec_color16[2] = jctx.spec_color16[6] = (uint16_t)((sc >> 16u) & 255u);
+                    jctx.spec_color16[3] = jctx.spec_color16[7] = 0u;
                 }
-                if (alpha_test_en)
-                    jctx.alpha_thres = alpha_thres;
-                if (fog_en) {
-                    if (iter_f) {
-                        jctx.cf  = (uint32_t)cf;
-                        jctx.dcf = (uint32_t)dcf;
-                    } else {
-                        jctx.const_fog = clamp_fixed_color((uint32_t)cf);
-                    }
-                    jctx.fog_color16[0] = (uint16_t)(fog_color & 255u);
-                    jctx.fog_color16[1] = (uint16_t)((fog_color >> 8u) & 255u);
-                    jctx.fog_color16[2] = (uint16_t)((fog_color >> 16u) & 255u);
-                    jctx.fog_color16[3] = 0u;
-                    jctx.fog_color16[4] = jctx.fog_color16[5] = jctx.fog_color16[6] = jctx.fog_color16[7] = 0u;
+            }
+            if (key.f.iter_color) {
+                jctx.c_init[0] = iter_d ? (int32_t)cb : (int32_t)((base_color & 255u) << 16u);
+                jctx.c_init[1] = iter_d ? (int32_t)cg : (int32_t)(((base_color >> 8u) & 255u) << 16u);
+                jctx.c_init[2] = iter_d ? (int32_t)cr : (int32_t)(((base_color >> 16u) & 255u) << 16u);
+                jctx.c_init[3] = iter_a ? (int32_t)ca : (int32_t)((base_color >> 24u) << 16u);
+                jctx.c_step[0] = iter_d ? (int32_t)dcb : 0;
+                jctx.c_step[1] = iter_d ? (int32_t)dcg : 0;
+                jctx.c_step[2] = iter_d ? (int32_t)dcr : 0;
+                jctx.c_step[3] = iter_a ? (int32_t)dca : 0;
+            } else if (src_func == 0u || src_func == 3u) {
+                jctx.base_color16[0] = (uint16_t)(base_color & 255u);
+                jctx.base_color16[1] = (uint16_t)((base_color >> 8u) & 255u);
+                jctx.base_color16[2] = (uint16_t)((base_color >> 16u) & 255u);
+                jctx.base_color16[3] = (uint16_t)(base_color >> 24u);
+            }
+            if (blend_en && !jit_read_dst) {
+                const uint32_t cd = e->need_dst_base ? s[22] : 0u;
+                jctx.const_dst16[0] = (uint16_t)(cd & 255u);
+                jctx.const_dst16[1] = (uint16_t)((cd >> 8u) & 255u);
+                jctx.const_dst16[2] = (uint16_t)((cd >> 16u) & 255u);
+                jctx.const_dst16[3] = (uint16_t)(cd >> 24u);
+            }
+            if (dither_en) {
+                jctx.dith_init = ((unsigned)x_start + dither_xoff) & 3u;
+                for (unsigned di = 0u; di < 4u; ++di) {
+                    const uint64_t d5 = (uint64_t)(dither_row[di] >> 1u);
+                    const uint64_t d6 = (uint64_t)(dither_row[di] >> 2u);
+                    jctx.dither_vec[di] = d5 | (d6 << 16u) | (d5 << 32u);
                 }
-                if (key.f.iter_color) {
-                    jctx.c_init[0] = iter_d ? (int32_t)cb : (int32_t)((base_color & 255u) << 16u);
-                    jctx.c_init[1] = iter_d ? (int32_t)cg : (int32_t)(((base_color >> 8u) & 255u) << 16u);
-                    jctx.c_init[2] = iter_d ? (int32_t)cr : (int32_t)(((base_color >> 16u) & 255u) << 16u);
-                    jctx.c_init[3] = iter_a ? (int32_t)ca : (int32_t)((base_color >> 24u) << 16u);
-                    jctx.c_step[0] = iter_d ? (int32_t)dcb : 0;
-                    jctx.c_step[1] = iter_d ? (int32_t)dcg : 0;
-                    jctx.c_step[2] = iter_d ? (int32_t)dcr : 0;
-                    jctx.c_step[3] = iter_a ? (int32_t)dca : 0;
-                } else if (src_func == 0u || src_func == 3u) {
-                    jctx.base_color16[0] = (uint16_t)(base_color & 255u);
-                    jctx.base_color16[1] = (uint16_t)((base_color >> 8u) & 255u);
-                    jctx.base_color16[2] = (uint16_t)((base_color >> 16u) & 255u);
-                    jctx.base_color16[3] = (uint16_t)(base_color >> 24u);
-                }
-                if (blend_en && !jit_read_dst) {
-                    const uint32_t cd = e->need_dst_base ? s[22] : 0u;
-                    jctx.const_dst16[0] = (uint16_t)(cd & 255u);
-                    jctx.const_dst16[1] = (uint16_t)((cd >> 8u) & 255u);
-                    jctx.const_dst16[2] = (uint16_t)((cd >> 16u) & 255u);
-                    jctx.const_dst16[3] = (uint16_t)(cd >> 24u);
-                }
-                if (dither_en) {
-                    jctx.dith_init = ((unsigned)x_start + dither_xoff) & 3u;
-                    for (unsigned di = 0u; di < 4u; ++di) {
-                        const uint64_t d5 = (uint64_t)(dither_row[di] >> 1u);
-                        const uint64_t d6 = (uint64_t)(dither_row[di] >> 2u);
-                        jctx.dither_vec[di] = d5 | (d6 << 16u) | (d5 << 32u);
-                    }
-                }
+                jctx.dither_vec[4] = jctx.dither_vec[0];
+            }
 
-                jit_fn(&jctx);
-
+            const bool jit_ok =
+                e->pjit_pinned
+                    ? rdv_pixel_jit_exec_pinned(&e->pjit_pin_idx, e->pjit_pin_stripe,
+                                                &e->pjit_pin_gen, key, &jctx, &e->last_pjit_key,
+                                                &e->last_pjit_gen, &e->last_pjit_fn)
+                    : rdv_pixel_jit_exec(key, &jctx, &e->last_pjit_key, &e->last_pjit_gen,
+                                         &e->last_pjit_fn);
+            if (jit_ok) {
                 any_hit       = (jctx.dirty_flags & 1u) != 0u;
                 any_z_write   = (jctx.dirty_flags & 2u) != 0u;
                 any_dst_write = (jctx.dirty_flags & 4u) != 0u;

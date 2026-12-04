@@ -78,6 +78,7 @@ vrd_exit_reason vrd_jit_run(vrd_jit *jit, vrd_cpu *cpu, int32_t cycle_budget) {
     cpu->jit        = jit;
     cpu->smc_bitmap = jit->smc.page_count;
     cpu->ic_table   = jit->ic_table;
+    cpu->ic_key     = vrd_compute_ic_key(cpu->seg, cpu->drawctl);
     cpu->current_block_id = UINT32_MAX;
     cpu->cycles_left = cycle_budget;
     cpu->exit_reason = VRD_EXIT_NONE;
