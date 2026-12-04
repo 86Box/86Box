@@ -213,6 +213,32 @@ qt_mouse_capture(int on)
     return;
 }
 
+/* Set the application override cursor from the current input mode and pointer
+   position instead of pushing and popping it on events: the mode can change
+   (input device menu, a hard reset dropping the tablet) between an enter and
+   a leave, and an override left behind then applies to the whole window. */
+void
+qt_update_tablet_cursor()
+{
+    /* The capture owns the cursor while the mouse is captured. */
+    if (mouse_capture)
+        return;
+
+    while (QApplication::overrideCursor())
+        QApplication::restoreOverrideCursor();
+
+    if (!mousedata.mouse_tablet_in_proximity || !tablet_type)
+        return;
+
+    if (mouse_input_mode == 1) {
+        const auto *tablet      = tablet_get_device(tablet_type);
+        const bool  hide_cursor = tablet && tablet != &mouse_mtouch_device &&
+                                  tablet != &mouse_ibm7690_touch_device && tablet != &mouse_elo_device;
+        QApplication::setOverrideCursor(hide_cursor ? Qt::BlankCursor : Qt::ArrowCursor);
+    } else if (mouse_input_mode == 2)
+        QApplication::setOverrideCursor(Qt::CrossCursor);
+}
+
 int ignoreNextMouseEvent = 1;
 void
 RendererStack::mouseReleaseEvent(QMouseEvent *event)
@@ -390,13 +416,7 @@ RendererStack::enterEvent(QEvent *event)
 {
     mousedata.mouse_tablet_in_proximity = m_monitor_index + 1;
 
-    if (mouse_input_mode == 1) {
-        const auto *tablet = tablet_get_device(tablet_type);
-        const bool hide_cursor = tablet_type && tablet && tablet != &mouse_mtouch_device &&
-                                 tablet != &mouse_ibm7690_touch_device && tablet != &mouse_elo_device;
-        QApplication::setOverrideCursor(hide_cursor ? Qt::BlankCursor : Qt::ArrowCursor);
-    } else if (mouse_input_mode == 2)
-        QApplication::setOverrideCursor(Qt::CrossCursor);
+    qt_update_tablet_cursor();
 }
 
 void
@@ -404,10 +424,7 @@ RendererStack::leaveEvent(QEvent *event)
 {
     mousedata.mouse_tablet_in_proximity = 0;
 
-    if (mouse_input_mode >= 1 && QApplication::overrideCursor()) {
-        while (QApplication::overrideCursor())
-            QApplication::restoreOverrideCursor();
-    }
+    qt_update_tablet_cursor();
     if (QApplication::platformName().contains("wayland")) {
         event->accept();
         return;
