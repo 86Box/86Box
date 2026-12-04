@@ -2262,7 +2262,7 @@ msgid "PCI devices"
 msgstr "PCI 장치"
 
 msgid "&PCI devices…"
-msgstr "&PCI 장치…"
+msgstr "PCI 장치(&P)…"
 
 msgid "No PCI devices."
 msgstr "PCI 장치가 없습니다."
@@ -2274,7 +2274,7 @@ msgid "MCA devices"
 msgstr "MCA 장치"
 
 msgid "&MCA devices…"
-msgstr "&MCA 장치…"
+msgstr "MCA 장치(&M)…"
 
 msgid "No MCA devices."
 msgstr "MCA 장치가 없습니다."
@@ -2286,7 +2286,7 @@ msgid "EISA devices"
 msgstr "EISA 장치"
 
 msgid "&EISA devices…"
-msgstr "&EISA 장치…"
+msgstr "EISA 장치(&E)…"
 
 msgid "No EISA devices."
 msgstr "EISA 장치가 없습니다."
