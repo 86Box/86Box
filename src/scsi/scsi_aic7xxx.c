@@ -6957,7 +6957,7 @@ aic_core_setup(aic7xxx_t *dev, const device_t *info, uint8_t fn, uint8_t wide,
        One ROM socket on a dual-function card too, decoded by function 0's
        expansion BAR: it loads into the first core and the other
        function's ROM BAR stays off. */
-    if ((fn == 0) && (dev->board != BOARD_7880) && (dev->board != BOARD_7890) && !dev->eisa && device_get_config_int("bios")) {
+    if ((fn == 0) && (dev->board != BOARD_7880) && (dev->board != BOARD_7890) && (dev->board != BOARD_7896) && !dev->eisa && device_get_config_int("bios")) {
         const char *bios_rev  = device_get_config_bios("bios_rev");
         const char *bios_path = device_get_bios_file(info, bios_rev, 0);
         int         ok;
@@ -7192,7 +7192,7 @@ aic7896_init(const device_t *info)
         aic7896_close(card);
         return NULL;
     }
-    if (!aic_core_setup(&card->core[1], info, 1, board == BOARD_3950U2D, nvr)) {
+    if (!aic_core_setup(&card->core[1], info, 1, board != BOARD_3950U2B, nvr)) {
         aic7896_close(card);
         return NULL;
     }
