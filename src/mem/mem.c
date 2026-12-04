@@ -3274,6 +3274,12 @@ mem_phys_written(uint32_t addr, uint32_t len)
             page->byte_dirty_mask[c] |= bytes;
             if (((page->code_present_mask & mask) || (page->byte_code_present_mask[c] & bytes)) && !page_in_evict_list(page))
                 page_add_to_evict_list(page);
+        } else if (page->mem == page_ff) {
+            uint64_t mask = (uint64_t) 1 << ((addr >> PAGE_BYTE_MASK_SHIFT) & PAGE_BYTE_MASK_OFFSET_MASK);
+
+            page->dirty_mask |= mask;
+            if ((page->code_present_mask & mask) && !page_in_evict_list(page))
+                page_add_to_evict_list(page);
         }
     }
 }
@@ -3696,9 +3702,10 @@ mem_write_raml_page(uint32_t addr, uint32_t val, page_t *page)
 }
 
 /* A device or the emulator wrote len bytes of RAM at physical addr straight
-   to memory: mark them dirty as a processor write would, so that code
-   compiled from them is not run again. A real processor snoops every write
-   to memory, not only its own. */
+   to memory, or of device memory a mapping's exec lets code run from: mark
+   them dirty as a processor write would, so that code compiled from them is
+   not run again. A real processor snoops every write to memory, not only
+   its own. */
 static void
 mem_phys_written_range(uint32_t addr, uint32_t len)
 {
@@ -3728,6 +3735,14 @@ mem_phys_written_range(uint32_t addr, uint32_t len)
                         code = 1;
                 }
                 if (code && !page_in_evict_list(page))
+                    page_add_to_evict_list(page);
+            } else if (page->mem == page_ff) {
+                /* Device memory code runs from (its mapping's exec), which
+                   has no byte masks: its blocks go by the 64-byte chunk. */
+                uint64_t mask = (UINT64_MAX >> (63 - ((off + n - 1) >> PAGE_BYTE_MASK_SHIFT))) & (UINT64_MAX << (off >> PAGE_BYTE_MASK_SHIFT));
+
+                page->dirty_mask |= mask;
+                if ((page->code_present_mask & mask) && !page_in_evict_list(page))
                     page_add_to_evict_list(page);
             }
         }
