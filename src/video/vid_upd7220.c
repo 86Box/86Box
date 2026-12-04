@@ -313,10 +313,11 @@ read_vram_type(upd7220_t *g, unsigned type)
 }
 
 static uint16_t
-effective_pitch(const upd7220_t *g)
+effective_pitch(const upd7220_t *g, bool drawing)
 {
     bool mixed = ((g->mode & 0x22) == 0x00);
-    return mixed ? (uint16_t) (g->pitch >> (g->figs.gd ? 1 : 0)) : g->pitch;
+    bool graph = drawing && ((g->mode & 0x22) == 0x02);
+    return (mixed || graph) ? (uint16_t) (g->pitch >> g->figs.gd) : g->pitch;
 }
 
 static int32_t
@@ -333,7 +334,7 @@ next_word(upd7220_t *g, unsigned direction)
 {
     static const int8_t xdir[8] = { 0, 1, 1, 1, 0, -1, -1, -1 };
     static const int8_t ydir[8] = { 1, 1, 0, -1, -1, -1, 0, 1 };
-    int32_t             a       = (int32_t) g->ead + xdir[direction & 7] + ydir[direction & 7] * (int32_t) effective_pitch(g);
+    int32_t             a       = (int32_t) g->ead + xdir[direction & 7] + ydir[direction & 7] * (int32_t) effective_pitch(g, false);
     g->ead                      = (uint32_t) a & 0x3ffffu;
 }
 
@@ -350,7 +351,8 @@ pattern_at(const upd7220_t *g, unsigned cycle)
 static void
 next_pixel(upd7220_t *g, unsigned direction)
 {
-    uint16_t p = effective_pitch(g);
+    /* GD also selects the graphics drawing pitch in bitmap display mode. */
+    uint16_t p = effective_pitch(g, true);
     switch (direction & 7) {
         case 0:
             g->ead += p;
@@ -974,7 +976,7 @@ accept_param(upd7220_t *g, uint8_t data)
             g->figs.dc = (uint16_t) ((g->figs.dc & 0x3f00) | g->pr[1]);
         } else if (g->param_ptr == 3) {
             g->figs.dc = (uint16_t) (g->pr[1] | ((uint16_t) (g->pr[2] & 0x3f) << 8));
-            g->figs.gd = (uint8_t) (!!(g->pr[2] & 0x40) && ((g->mode & 0x22) == 0x00));
+            g->figs.gd = (uint8_t) !!(g->pr[2] & 0x40);
         } else if (g->param_ptr == 5) {
             g->figs.d = (uint16_t) (g->pr[3] | ((uint16_t) (g->pr[4] & 0x3f) << 8));
         } else if (g->param_ptr == 7) {
