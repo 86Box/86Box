@@ -61,6 +61,8 @@ typedef struct msp3405d_t {
     /* Input carrier state: a present video signal stands in for a
      * detected sound carrier. */
     bool     carrier, pal;
+    bool   (*input_enabled)(void *priv); /* Board input routing. */
+    void    *input_priv;
 
     /* Audio out to the sound cards' line in (vid_msp3405d_i2c.c). */
     bool     audio_attached;
@@ -90,7 +92,8 @@ void     msp3405d_render(const msp3405d_t *msp, int16_t *samples, unsigned frame
 
 /* 86Box I2C adapter (vid_msp3405d_i2c.c). The adapter refreshes the input
  * carrier from the VM-wide video input before each transfer. */
-void     msp3405d_i2c_attach(void *i2c_bus, uint8_t addr7, msp3405d_t *msp);
+void     msp3405d_i2c_attach(void *i2c_bus, uint8_t addr7, msp3405d_t *msp,
+                            bool (*input_enabled)(void *priv), void *input_priv);
 void     msp3405d_i2c_detach(void *i2c_bus, uint8_t addr7, msp3405d_t *msp);
 
 /* Cables the SCART1 output to the sound cards' line in, fed from the

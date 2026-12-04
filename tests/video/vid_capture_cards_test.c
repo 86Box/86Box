@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
  * Register-level capture tests for Voodoo3 3500 TV, Cirrus GD5446, and Cirrus GD5480:
  * - I2C probe of VPX3225D (JEDEC/part ID) and MSP 3405D (version/product code)
+ * - Philips RF tuner programming and capture for the NTSC and PAL 3500 TV
  * - Signal lock and field parity
  * - Deterministic UYVY pattern capture into VRAM (stride, clipping, decimation,
  *   byte order, buffer rotation, completion status/IRQ, overlay address update)
@@ -483,6 +484,27 @@ v3_i2c_set(void *ctx, bool scl, bool sda)
 static bool v3_i2c_get_scl(void *ctx) { return (banshee_ext_inl(Video_vidSerialParallelPort, ctx) & VIDSERIAL_I2C_SCK_R) != 0; }
 static bool v3_i2c_get_sda(void *ctx) { return (banshee_ext_inl(Video_vidSerialParallelPort, ctx) & VIDSERIAL_I2C_SDA_R) != 0; }
 
+static void
+sw_tuner_write(const i2c_pins_t *p, const uint8_t *data, size_t len)
+{
+    sw_i2c_start(p);
+    assert(sw_i2c_write_byte(p, 0xc0));
+    for (size_t i = 0; i < len; ++i)
+        assert(sw_i2c_write_byte(p, data[i]));
+    sw_i2c_stop(p);
+}
+
+static uint8_t
+sw_tuner_status(const i2c_pins_t *p)
+{
+    sw_i2c_start(p);
+    assert(sw_i2c_write_byte(p, 0xc1));
+    const uint8_t status = sw_i2c_read_byte(p, true);
+    assert(sw_i2c_read_byte(p, false) == status);
+    sw_i2c_stop(p);
+    return status;
+}
+
 static bool
 sw_msp_probe(const i2c_pins_t *p)
 {
@@ -757,6 +779,9 @@ test_voodoo3_3500(void)
     {
         i2c_pins_t cpins = { v3_i2c_set, v3_i2c_get_scl, v3_i2c_get_sda, compaq };
         assert(!sw_msp_probe(&cpins)); /* no MSP 3405D either */
+        sw_i2c_start(&cpins);
+        assert(!sw_i2c_write_byte(&cpins, 0xc1));
+        sw_i2c_stop(&cpins);
     }
     assert((v3_vmi_read(compaq, 1u) & 0xe0u) != 0x80u); /* and no VMI PLD */
     banshee_close(compaq);
@@ -767,11 +792,11 @@ test_voodoo3_3500(void)
     assert(b->vpx_present);
     video_input_sync_active();
 
-    test_voodoo3_msp(b);
-    test_voodoo3_pld(b);
-
     i2c_pins_t pins = { v3_i2c_set, v3_i2c_get_scl, v3_i2c_get_sda, b };
     program_vpx_640x240_ntsc(&pins);
+    sw_vpx_write_fp(&pins, 0x21, 0x225); /* Composite on VIN2. */
+    test_voodoo3_msp(b);
+    test_voodoo3_pld(b);
 
     /* Before capture: vidInStatusCurrentLine buffer bits [17:16] == 3 */
     assert(((banshee_ext_inl(Video_vidInStatusCurrentLine, b) >> 16) & 3u) == 3u);
@@ -833,6 +858,86 @@ test_voodoo3_3500(void)
     banshee_close(b);
     assert(g_line_in_sources == 0 && !g_line_in_mix); /* uncabled on close */
     printf("test_voodoo3_3500: PASSED\n");
+}
+
+static void
+test_voodoo3_tuner(bool pal)
+{
+    strcpy(g_cfg_bios, pal ? "voodoo3_3500_agp_pal" : "voodoo3_3500_agp_ntsc");
+    video_input_standard = pal ? VIDEO_INPUT_PAL : VIDEO_INPUT_NTSC;
+    video_input_set_emu_time_override(true, 1000);
+    banshee_t *b = v3_3500_agp_bios_init(&voodoo_3_3500_agp_device);
+    video_input_apply();
+
+    const i2c_pins_t pins = { v3_i2c_set, v3_i2c_get_scl, v3_i2c_get_sda, b };
+    const uint32_t buf = 0x100000;
+    assert(!i2c_start(i2c_gpio_get_bus(b->i2c_ddc), 0x60, 1));
+    program_vpx_640x240_ntsc(&pins);
+    if (pal) {
+        sw_vpx_write_fp(&pins, 0x20, 0);
+        sw_vpx_write_fp(&pins, 0x120, 23);
+    }
+    sw_vpx_write_fp(&pins, 0x21, 0x224); /* Tuner on VIN3. */
+    banshee_ext_outl(Video_vidSerialParallelPort, b->vidSerialParallelPort | (1u << 28), b);
+    banshee_ext_outl(Video_vidInAddr0, buf, b);
+    banshee_ext_outl(Video_vidInStride, VIDEO_INPUT_WIDTH * 2u, b);
+    banshee_ext_outl(Video_vidInFormat, (1u << 14) | (6u << 1), b);
+
+    assert(sw_tuner_status(&pins) == 0x80);
+    banshee_vmi_poll(b);
+    assert(!b->vpx.signal && b->vmi_last_buf == 3);
+    sw_msp_write(&pins, 0x10, 0x20, 1);
+    assert(sw_msp_read(&pins, 0x11, 0x7e) == 0);
+
+    if (pal) /* 48.25 MHz + 38.9 MHz IF. Control bytes first. */
+        sw_tuner_write(&pins, (const uint8_t[]) { 0x8e, 0xa0, 0x05, 0x72 }, 4);
+    else /* 61.25 MHz + 45.75 MHz IF. Divider bytes first. */
+        sw_tuner_write(&pins, (const uint8_t[]) { 0x06, 0xb0, 0x8e, 0xa0 }, 4);
+    video_input_set_emu_time_override(true, 2023);
+    assert(sw_tuner_status(&pins) == 0x00);
+    video_input_set_emu_time_override(true, 2024);
+    assert(sw_tuner_status(&pins) == 0x42);
+
+    const unsigned odd = b->vin_odd;
+    banshee_vmi_poll(b);
+    assert(b->vpx.signal && b->vpx.pal == pal && b->vmi_last_buf == 0);
+    assert(memcmp(b->svga.vram + buf, g_pattern_uyvy + odd * VIDEO_INPUT_WIDTH * 2u, VIDEO_INPUT_WIDTH * 2u) == 0);
+    sw_msp_write(&pins, 0x10, 0x20, 1);
+    assert(sw_msp_read(&pins, 0x11, 0x7e) == (pal ? 3 : 2));
+    sw_msp_write(&pins, 0x12, 0x0a, 0x0220);
+    sw_msp_write(&pins, 0x12, 0x0d, 0x1900);
+    sw_msp_write(&pins, 0x12, 0x07, 0x4000);
+    int16_t audio[16 * 2] = { 0 };
+    g_line_in_mix(audio, 16, 48000, g_line_in_priv);
+    assert(audio[30] == 4000 && audio[31] == -2000);
+
+    /* A partial divider leaves the current channel, including AFC, intact. */
+    sw_tuner_write(&pins, (const uint8_t[]) { 0x07 }, 1);
+    assert(sw_tuner_status(&pins) == 0x42);
+    sw_tuner_write(&pins, (const uint8_t[]) { 0x07, 0x10, 0x8e }, 3);
+    video_input_set_emu_time_override(true, 3200);
+    assert(sw_tuner_status(&pins) == 0x40);
+    memset(b->svga.vram + buf, 0, VIDEO_INPUT_WIDTH * 2u);
+    banshee_vmi_poll(b);
+    assert(!b->vpx.signal && b->svga.vram[buf] == 0);
+    memset(audio, 0, sizeof(audio));
+    g_line_in_mix(audio, 16, 48000, g_line_in_priv);
+    assert(audio[0] == 0 && audio[31] == 0);
+
+    sw_vpx_write_fp(&pins, 0x21, 0x225); /* Composite on VIN2. */
+    banshee_vmi_poll(b);
+    assert(b->vpx.signal && b->svga.vram[buf] == g_pattern_uyvy[0]);
+
+    /* A valid PLL stays locked after the VM's source is disconnected. */
+    sw_tuner_write(&pins, (const uint8_t[]) { 0x8c, 0xa0, pal ? 0x06 : 0x08, pal ? 0xcf : 0x5c }, 4);
+    video_input_set_emu_time_override(true, 4480);
+    assert(sw_tuner_status(&pins) == 0x42); /* 50 kHz reference step. */
+    video_input_shutdown();
+    assert(sw_tuner_status(&pins) == 0x40);
+
+    banshee_close(b);
+    video_input_set_emu_time_override(false, 0);
+    video_input_standard = VIDEO_INPUT_NTSC;
 }
 
 /* ---- Cirrus GD5446 / GD5480 I2C & CRTC helpers ---- */
@@ -1546,6 +1651,23 @@ test_saa7114_capture(void)
     assert(memcmp(b->svga.vram + buf, g_pattern_uyvy, VIDEO_INPUT_WIDTH * 2u) == 0);
     assert((banshee_ext_inl(Video_vidInStatusCurrentLine, b) >> 16 & 3u) == 0);
 
+    /* Select AI12, the tuner input on the alternate decoder. */
+    sw_i2c_start(&pins);
+    assert(sw_i2c_write_byte(&pins, SAA7114_I2C_ADDR << 1));
+    assert(sw_i2c_write_byte(&pins, 0x02));
+    assert(sw_i2c_write_byte(&pins, 0x01));
+    sw_i2c_stop(&pins);
+    memset(b->svga.vram + buf, 0, VIDEO_INPUT_WIDTH * 2u);
+    banshee_vmi_poll(b);
+    assert(b->svga.vram[buf] == 0);
+
+    video_input_set_emu_time_override(true, 1000);
+    sw_tuner_write(&pins, (const uint8_t[]) { 0x06, 0xb0, 0x8e, 0xa0 }, 4);
+    video_input_set_emu_time_override(true, 2024);
+    banshee_vmi_poll(b);
+    assert(memcmp(b->svga.vram + buf, g_pattern_uyvy, VIDEO_INPUT_WIDTH * 2u) == 0);
+    video_input_set_emu_time_override(false, 0);
+
     banshee_close(b);
     g_cfg_video_decoder = 0;
 }
@@ -1742,6 +1864,8 @@ main(void)
     test_saa7110_capture();
     test_diamond_saa7110_lpb();
     test_voodoo3_3500();
+    test_voodoo3_tuner(false);
+    test_voodoo3_tuner(true);
     test_saa7114_capture();
     test_cirrus_gd5446();
     test_cirrus_direct_accupak();

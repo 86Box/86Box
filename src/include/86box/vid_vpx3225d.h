@@ -64,6 +64,7 @@ bool     vpx3225d_write(vpx3225d_t *vpx, uint8_t byte);
 uint8_t  vpx3225d_read(vpx3225d_t *vpx);
 void     vpx3225d_stop(vpx3225d_t *vpx);
 void     vpx3225d_field(vpx3225d_t *vpx, bool signal, video_input_standard_t standard, bool odd);
+unsigned vpx3225d_luma_input(const vpx3225d_t *vpx);
 bool     vpx3225d_output(const vpx3225d_t *vpx);
 bool     vpx3225d_scanning(const vpx3225d_t *vpx);
 bool     vpx3225d_50hz(const vpx3225d_t *vpx);

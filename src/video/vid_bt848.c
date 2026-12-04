@@ -38,14 +38,14 @@
  *          The I2C master works in both its software (SCL/SDA) and
  *          hardware modes (the 878A's NOSTART/NOSTOP too); on the bus is
  *          a blank 256-byte 24C02 at A0h, as the boards' ID EEPROM, which
- *          the 878A reads its subsystem IDs from at reset. No tuner, no
- *          audio decoder. GPIO: the 24-bit port with its output enables;
- *          nothing is connected, inputs read 0.
+ *          the 878A reads its subsystem IDs from at reset, and a Philips
+ *          tuner wired to IFORM MUXSEL 2. The 24-bit GPIO port has output
+ *          enables and unconnected inputs that read zero.
  *
  *          Audio: as on the boards, the source's audio leaves the card on
  *          its audio out, cabled to the sound card's line in; with the
- *          audio multiplexer not modelled (nothing on the GPIO port) it
- *          always passes through.
+ *          audio multiplexer not modelled (nothing on the GPIO port), the
+ *          audio follows the selected video input.
  *
  *          The 878A's function 1 is its audio DMA. The A/D path digitizes
  *          the source's audio (A_SEL 0, the board's TV audio; the other
@@ -84,8 +84,9 @@
 #include <86box/pci.h>
 #include <86box/plat_unused.h>
 #include <86box/sound.h>
-#include <86box/vid_video_input.h>
 #include <86box/vid_capture.h>
+#include <86box/vid_philips_tuner.h>
+#include <86box/vid_video_input.h>
 
 #ifndef M_PI
 #    define M_PI 3.14159265358979323846
@@ -151,6 +152,8 @@
 #define BT_RISC_STEPS 65536
 
 #define BT_EEPROM_ADDR 0x50 /* A0h */
+#define BT_TUNER_ADDR  0x61 /* C2h/C3h, Philips AS pin floating */
+#define BT_TUNER_MUX   2
 
 typedef struct bt_tok_t {
     uint8_t  line; /* 1: a line of data; 0: a status marker */
@@ -203,9 +206,10 @@ typedef struct bt848_t {
     int      i2c_ack;
     int      i2c_busy;
 
-    void   *i2c_gpio;
-    void   *eeprom;
-    uint8_t eeprom_data[256];
+    void            *i2c_gpio;
+    void            *eeprom;
+    uint8_t          eeprom_data[256];
+    philips_tuner_t *tuner;
 
     bt_risc_t video;
     bt_risc_t audio;
@@ -645,6 +649,12 @@ bt_decoder_reset(bt848_t *dev)
     dev->dec_drop = 0;
 }
 
+static bool
+bt_video_input_enabled(const bt848_t *dev)
+{
+    return ((R8(0x004) >> 5) & 3) != BT_TUNER_MUX || philips_tuner_is_tuned(dev->tuner);
+}
+
 /* The standard the decoder runs: the source's, or as IFORM chooses. */
 static int
 bt_is_50hz(const bt848_t *dev)
@@ -1079,6 +1089,7 @@ bt_field_timer(void *priv)
         if (!(R8(0x068) & 0x08)) { /* CLK_SLEEP stops the decoder */
             dev->input.odd = odd;
             video_input_consumer_acquire_frame(dev->input.consumer, odd, &dev->input.frame);
+            dev->input.frame.has_signal &= bt_video_input_enabled(dev);
             bt_capture_field(dev, odd);
         }
         bt_update_irq(dev);
@@ -1215,7 +1226,8 @@ bt_audio_digitize(bt848_t *dev, uint32_t n, double rate)
 {
     const uint32_t ctl   = dev->audio.dma_ctl;
     const int      bytes = (ctl & DMA_DA_SBR) ? 1 : 2;
-    const int      live  = !(ctl & DMA_A_PWRDN) && (((ctl >> DMA_A_SEL_SHIFT) & 0x03) == 0);
+    const bool     adc   = !(ctl & DMA_A_PWRDN) && ((ctl >> DMA_A_SEL_SHIFT) & 0x03) == 0;
+    const bool     live  = bt_video_input_enabled(dev);
     int16_t        in[256 * 2];
 
     while (n) {
@@ -1225,7 +1237,8 @@ bt_audio_digitize(bt848_t *dev, uint32_t n, double rate)
         if ((dev->audio_buf_len + chunk * bytes) > BT_AUDIO_BUF)
             return; /* overflowed: the rest is lost */
         out = &dev->audio_buf[dev->audio_buf_len];
-        if (!live || !video_input_audio_read(&dev->adc_in, in, chunk, (uint32_t) (rate + 0.5)))
+        const size_t got = adc ? video_input_audio_read(&dev->adc_in, in, chunk, (uint32_t) (rate + 0.5)) : 0;
+        if (!got || !live)
             memset(in, 0, chunk * 2 * sizeof(int16_t));
         for (uint32_t i = 0; i < chunk; i++) {
             const int16_t m = (int16_t) (((int32_t) in[i * 2] + in[i * 2 + 1]) / 2);
@@ -1298,15 +1311,18 @@ bt_line_out_mix(int16_t *buffer, int frames, int rate, void *priv)
 
     if ((frames <= 0) || (rate <= 0))
         return;
+    const bool live = bt_video_input_enabled(dev);
     for (int done = 0; done < frames;) {
         const int n = ((frames - done) > 256) ? 256 : (frames - done);
 
         if (!video_input_audio_read(&dev->line_in, in, n, (uint32_t) rate))
             return;
-        for (int i = 0; i < n * 2; i++) {
-            const int32_t m = buffer[done * 2 + i] + in[i];
+        if (live) {
+            for (int i = 0; i < n * 2; i++) {
+                const int32_t m = buffer[done * 2 + i] + in[i];
 
-            buffer[done * 2 + i] = (int16_t) ((m > 32767) ? 32767 : ((m < -32768) ? -32768 : m));
+                buffer[done * 2 + i] = (int16_t) ((m > 32767) ? 32767 : ((m < -32768) ? -32768 : m));
+            }
         }
         done += n;
     }
@@ -1325,7 +1341,7 @@ bt_video_read(bt848_t *dev, uint32_t addr)
                 {
                     uint8_t ret = R8(0x000) & 0x03;
 
-                    if (video_input_consumer_has_signal(dev->input.consumer))
+                    if (bt_video_input_enabled(dev) && video_input_consumer_has_signal(dev->input.consumer))
                         ret |= 0xc0 | (video_input_is_50hz() ? 0x10 : 0x00);
                     if (dev->field)
                         ret |= 0x20;
@@ -1722,6 +1738,7 @@ bt_reset(void *priv)
     dev->audio.qhead = dev->audio.qcount = 0;
 
     bt_decoder_reset(dev);
+    philips_tuner_reset(dev->tuner);
     dev->gpio_out      = 0;
     dev->gpio_oe       = 0;
     dev->gpio_inp      = 0;
@@ -1783,9 +1800,10 @@ bt_init(const device_t *info)
 
     /* the board's ID EEPROM, blank */
     dev->i2c_gpio = i2c_gpio_init("bt848_i2c");
+    void *bus = i2c_gpio_get_bus(dev->i2c_gpio);
     memset(dev->eeprom_data, 0x00, sizeof(dev->eeprom_data));
-    dev->eeprom = i2c_eeprom_init(i2c_gpio_get_bus(dev->i2c_gpio), BT_EEPROM_ADDR, dev->eeprom_data,
-                                  sizeof(dev->eeprom_data), 1);
+    dev->eeprom = i2c_eeprom_init(bus, BT_EEPROM_ADDR, dev->eeprom_data, sizeof(dev->eeprom_data), 1);
+    dev->tuner  = philips_tuner_init(bus, BT_TUNER_ADDR, PHILIPS_TUNER_AUTO, dev->input.consumer);
 
     mem_mapping_add(&dev->mmio[0], 0, 0, bt_mmio0_readb, bt_mmio0_readw, bt_mmio0_readl,
                     bt_mmio0_writeb, bt_mmio0_writew, bt_mmio0_writel, NULL, MEM_MAPPING_EXTERNAL, dev);
@@ -1817,6 +1835,7 @@ bt_close(void *priv)
     sound_in_remove_source(bt_line_out_mix, dev);
     bt_q_flush(&dev->video);
     bt_q_flush(&dev->audio);
+    philips_tuner_close(dev->tuner);
     i2c_eeprom_close(dev->eeprom);
     i2c_gpio_close(dev->i2c_gpio);
     timer_disable(&dev->field_timer);

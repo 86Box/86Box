@@ -1,0 +1,26 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+#ifndef EMU_VID_PHILIPS_TUNER_H
+#define EMU_VID_PHILIPS_TUNER_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+struct video_input_consumer_t;
+
+typedef enum philips_tuner_model_t {
+    PHILIPS_TUNER_AUTO, /* Generic capture cards follow the VM's video standard. */
+    PHILIPS_TUNER_FI1216,
+    PHILIPS_TUNER_FM1236
+} philips_tuner_model_t;
+
+typedef struct philips_tuner_t philips_tuner_t;
+
+philips_tuner_t *philips_tuner_init(void *bus, uint8_t addr, philips_tuner_model_t model,
+                                   struct video_input_consumer_t *source);
+void philips_tuner_close(philips_tuner_t *tuner);
+void philips_tuner_reset(philips_tuner_t *tuner);
+
+/* Whether the PLL and RF input are set to receive the VM's virtual TV station. */
+bool philips_tuner_is_tuned(const philips_tuner_t *tuner);
+
+#endif /* EMU_VID_PHILIPS_TUNER_H */
