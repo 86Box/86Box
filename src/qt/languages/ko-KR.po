@@ -4171,6 +4171,15 @@ msgstr "오디오 출력 장치:"
 msgid "System Default"
 msgstr "시스템 기본값"
 
+msgid "Resampler:"
+msgstr ""
+
+msgid "fastest, lowest quality"
+msgstr ""
+
+msgid "slowest, best quality"
+msgstr ""
+
 msgid "Unable to open image or folder \"%s\"."
 msgstr "이미지 또는 폴더 “%s”를 열 수 없습니다."
 

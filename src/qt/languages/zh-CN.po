@@ -4153,6 +4153,15 @@ msgstr "音频输出设备:"
 msgid "System Default"
 msgstr "系统默认"
 
+msgid "Resampler:"
+msgstr ""
+
+msgid "fastest, lowest quality"
+msgstr ""
+
+msgid "slowest, best quality"
+msgstr ""
+
 msgid "Unable to open image or folder \"%s\"."
 msgstr "无法打开镜像或文件夹 \"%s\"。"
 

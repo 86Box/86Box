@@ -4119,6 +4119,15 @@ msgstr "Périphérique de sortie audio :"
 msgid "System Default"
 msgstr "Défaut du système"
 
+msgid "Resampler:"
+msgstr ""
+
+msgid "fastest, lowest quality"
+msgstr ""
+
+msgid "slowest, best quality"
+msgstr ""
+
 msgid "Unable to open image or folder \"%s\"."
 msgstr "Impossible d'ouvrir l'image / le dossier \"%s\"."
 

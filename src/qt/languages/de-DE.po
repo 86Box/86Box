@@ -4100,6 +4100,15 @@ msgstr "Audio-Ausgabegerät:"
 msgid "System Default"
 msgstr "Systemstandard"
 
+msgid "Resampler:"
+msgstr "Resampler:"
+
+msgid "fastest, lowest quality"
+msgstr "am schnellsten, niedrigste Qualität"
+
+msgid "slowest, best quality"
+msgstr "am langsamsten, beste Qualität"
+
 msgid "Unable to open image or folder \"%s\"."
 msgstr "Das Abbild oder der Ordner \"%s\" kann nicht geöffnet werden."
 

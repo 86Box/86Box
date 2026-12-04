@@ -4128,6 +4128,15 @@ msgstr "Устройство вывода звука:"
 msgid "System Default"
 msgstr "Системный"
 
+msgid "Resampler:"
+msgstr ""
+
+msgid "fastest, lowest quality"
+msgstr ""
+
+msgid "slowest, best quality"
+msgstr ""
+
 msgid "Unable to open image or folder \"%s\"."
 msgstr "Невозможно открыть образ или папку «%s»."
 
