@@ -57,11 +57,15 @@ msp3405d_reset(msp3405d_t *msp)
     const bool carrier  = msp->carrier;
     const bool pal      = msp->pal;
     const bool attached = msp->audio_attached;
+    bool     (*input_enabled)(void *) = msp->input_enabled;
+    void      *input_priv             = msp->input_priv;
 
     memset(msp, 0, sizeof(*msp));
     msp->carrier        = carrier;
     msp->pal            = pal;
     msp->audio_attached = attached;
+    msp->input_enabled  = input_enabled;
+    msp->input_priv     = input_priv;
     msp3405d_reset_regs(msp);
 }
 

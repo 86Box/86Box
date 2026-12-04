@@ -1,0 +1,200 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/* Philips FI1216 MK2 (1997-03-13) and FM1236 (1997-02-03) tuner modules.
+ * The guest programs the PLL over I2C. The VM video input supplies one virtual picture
+ * carrier: NTSC channel 3 (61.25 MHz) or PAL B/G channel E2 (48.25 MHz).
+ * FM band selection is accepted on the FM1236; there is no FM source. */
+#include <stdint.h>
+#include <stdlib.h>
+
+#include <86box/i2c.h>
+#include <86box/plat_unused.h>
+#include <86box/vid_philips_tuner.h>
+#include <86box/vid_video_input.h>
+
+enum {
+    TUNER_SELECT_BYTE,
+    TUNER_DIVIDER_LOW,
+    TUNER_PORTS
+};
+
+struct philips_tuner_t {
+    void                   *bus;
+    video_input_consumer_t *source;
+    philips_tuner_model_t    model;
+    uint64_t                retune_us;
+    uint16_t                divider;
+    uint8_t                 addr;
+    uint8_t                 divider_high;
+    uint8_t                 control;
+    uint8_t                 ports;
+    uint8_t                 next_byte;
+    bool                    power_on;
+};
+
+static bool
+philips_tuner_pal(const philips_tuner_t *tuner)
+{
+    return tuner->model == PHILIPS_TUNER_FI1216 ||
+           (tuner->model == PHILIPS_TUNER_AUTO && video_input_is_50hz());
+}
+
+/* The FI1216/FM1236 band outputs are P7, P5 and P4. */
+static unsigned
+philips_tuner_band(const philips_tuner_t *tuner)
+{
+    return tuner->ports & 0xb0;
+}
+
+static bool
+philips_tuner_radio(const philips_tuner_t *tuner)
+{
+    return tuner->model == PHILIPS_TUNER_FM1236 && (tuner->ports & 0x04);
+}
+
+static int
+philips_tuner_step(const philips_tuner_t *tuner)
+{
+    if (!(tuner->control & 0x02))
+        return 50000;
+    return (tuner->control & 0x04) ? 62500 : 31250;
+}
+
+static bool
+philips_tuner_locked(const philips_tuner_t *tuner)
+{
+    const unsigned band = philips_tuner_band(tuner);
+    if (!tuner->divider || (tuner->control & 1) ||
+        (band != 0xa0 && band != 0x90 && band != 0x30))
+        return false;
+
+    /* FL requires eight periods of the internal reference (PLL step / 8). */
+    const uint64_t now       = video_input_get_emu_time_us();
+    const unsigned step      = philips_tuner_step(tuner);
+    const unsigned settle_us = (64000000u + step - 1) / step;
+    return now < tuner->retune_us || now - tuner->retune_us >= settle_us;
+}
+
+static int
+philips_tuner_offset(const philips_tuner_t *tuner)
+{
+    const bool pal = philips_tuner_pal(tuner);
+    const int  picture_if = pal ? 38900000 : 45750000;
+    const int  station    = pal ? 48250000 : 61250000;
+
+    return tuner->divider * philips_tuner_step(tuner) - picture_if - station;
+}
+
+bool
+philips_tuner_is_tuned(const philips_tuner_t *tuner)
+{
+    if (!tuner || philips_tuner_pal(tuner) != video_input_is_50hz() ||
+        philips_tuner_band(tuner) != 0xa0 || philips_tuner_radio(tuner) ||
+        (tuner->model == PHILIPS_TUNER_FM1236 && (tuner->ports & 1)) ||
+        !philips_tuner_locked(tuner))
+        return false;
+
+    return abs(philips_tuner_offset(tuner)) <= 125000;
+}
+
+static uint8_t
+philips_tuner_start(UNUSED(void *bus), UNUSED(uint8_t addr), UNUSED(uint8_t read), void *priv)
+{
+    philips_tuner_t *tuner = priv;
+
+    tuner->next_byte = TUNER_SELECT_BYTE;
+    return 1;
+}
+
+static uint8_t
+philips_tuner_read(UNUSED(void *bus), UNUSED(uint8_t addr), void *priv)
+{
+    const philips_tuner_t *tuner  = priv;
+    uint8_t               status = (tuner->power_on ? 0x80 : 0) | ((tuner->ports & 7) << 3);
+
+    if (philips_tuner_locked(tuner))
+        status |= 0x40;
+    if (philips_tuner_is_tuned(tuner) && video_input_consumer_has_signal(tuner->source))
+        /* Five AFC steps, centered at code 2. */
+        status |= (philips_tuner_offset(tuner) + 156250) / 62500;
+    return status;
+}
+
+static uint8_t
+philips_tuner_write(UNUSED(void *bus), UNUSED(uint8_t addr), uint8_t data, void *priv)
+{
+    philips_tuner_t *tuner = priv;
+
+    switch (tuner->next_byte) {
+        case TUNER_DIVIDER_LOW: {
+            const uint16_t divider = (tuner->divider_high << 8) | data;
+            if (tuner->divider != divider)
+                tuner->retune_us = video_input_get_emu_time_us();
+            tuner->divider   = divider;
+            tuner->next_byte = TUNER_SELECT_BYTE;
+            break;
+        }
+        case TUNER_PORTS:
+            if ((tuner->ports ^ data) & 0xb4)
+                tuner->retune_us = video_input_get_emu_time_us();
+            tuner->ports     = data;
+            tuner->next_byte = TUNER_SELECT_BYTE;
+            break;
+        default:
+            /* Bit 7 distinguishes a control byte from the divider MSB.
+               Either pair can come first, and a pair can end the write. */
+            if (data & 0x80) {
+                if ((tuner->control ^ data) & 0x07)
+                    tuner->retune_us = video_input_get_emu_time_us();
+                tuner->control   = data;
+                tuner->next_byte = TUNER_PORTS;
+            } else {
+                tuner->divider_high = data;
+                tuner->next_byte    = TUNER_DIVIDER_LOW;
+            }
+            break;
+    }
+    return 1;
+}
+
+static void
+philips_tuner_stop(UNUSED(void *bus), UNUSED(uint8_t addr), void *priv)
+{
+    philips_tuner_t *tuner = priv;
+
+    tuner->next_byte = TUNER_SELECT_BYTE;
+    tuner->power_on  = false;
+}
+
+void
+philips_tuner_reset(philips_tuner_t *tuner)
+{
+    tuner->divider   = 0;
+    tuner->control   = 0x8e;
+    tuner->ports     = 0;
+    tuner->power_on  = true;
+    tuner->next_byte = TUNER_SELECT_BYTE;
+    tuner->retune_us = 0;
+}
+
+philips_tuner_t *
+philips_tuner_init(void *bus, uint8_t addr, philips_tuner_model_t model, video_input_consumer_t *source)
+{
+    philips_tuner_t *tuner = calloc(1, sizeof(*tuner));
+
+    tuner->bus    = bus;
+    tuner->addr   = addr;
+    tuner->model  = model;
+    tuner->source = source;
+    philips_tuner_reset(tuner);
+    i2c_sethandler(bus, addr, 1, philips_tuner_start, philips_tuner_read,
+                   philips_tuner_write, philips_tuner_stop, tuner);
+    return tuner;
+}
+
+void
+philips_tuner_close(philips_tuner_t *tuner)
+{
+    i2c_removehandler(tuner->bus, tuner->addr, 1, philips_tuner_start, philips_tuner_read,
+                      philips_tuner_write, philips_tuner_stop, tuner);
+    free(tuner);
+}

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
- * Audio tests for the Brooktree Bt848 family and the Fusion 878A:
+ * Tuner and audio tests for the Brooktree Bt848 family and the Fusion 878A:
  * - the shared source-audio tap (every reader gets the whole stream)
  * - the audio out cabled to the sound card's line in (all four chips)
  * - the 878A's A/D capture through the audio RISC program: 16-bit and 8-bit
@@ -165,12 +165,78 @@ bt_w(bt848_t *dev, int func, uint32_t addr, uint32_t val)
     bt_mmio_write_f(dev, func, addr, val, 0xffffffffu);
 }
 
+static uint8_t
+bt_tuner_status(bt848_t *dev)
+{
+    const uint32_t hw = bt_is878(dev) ? 0x80u : 0x10u;
+
+    bt_w(dev, 0, 0x110, 0xc3000000u | hw | 3u);
+    bt_i2c_done(dev);
+    assert(dev->i2c_ack);
+    return (uint8_t) (bt_video_read(dev, 0x110) >> 8);
+}
+
+static void
+bt_tuner_write(bt848_t *dev, uint8_t first, uint8_t second)
+{
+    const uint32_t hw = bt_is878(dev) ? 0x80u : 0x10u;
+
+    bt_w(dev, 0, 0x110, 0xc2000000u | ((uint32_t) first << 16) | ((uint32_t) second << 8) | hw | 7u);
+    bt_i2c_done(dev);
+    assert(dev->i2c_ack);
+}
+
+static void
+test_tuner(const device_t *info, bool pal)
+{
+    video_input_standard = pal ? VIDEO_INPUT_PAL : VIDEO_INPUT_NTSC;
+    video_input_apply();
+    video_input_set_emu_time_override(true, 1000);
+    bt848_t *dev = bt_init(info);
+    assert(bt_tuner_status(dev) == 0x80);
+    assert(bt_tuner_status(dev) == 0x00);
+
+    bt_w(dev, 0, 0x004, 2u << 5); /* RF. */
+    assert(!(bt_video_read(dev, 0x000) & 0xc0));
+
+    /* 62.5 kHz steps, VHF low. Channel 3 (NTSC) or E2 (PAL). */
+    const uint16_t divider = pal ? 1394 : 1712;
+    bt_tuner_write(dev, 0x8e, 0xa0);
+    bt_tuner_write(dev, divider >> 8, divider & 0xff);
+    assert(bt_tuner_status(dev) == 0x00);
+    video_input_set_emu_time_override(true, 2024);
+    assert(bt_tuner_status(dev) == 0x42);
+    assert((bt_video_read(dev, 0x000) & 0xd0) == (pal ? 0xd0 : 0xc0));
+
+    int16_t line_in[16 * 2] = { 0 };
+    g_line_in_mix(line_in, 16, 48000, g_line_in_priv);
+    assert(line_in[30] == 8000 && line_in[31] == -4000);
+
+    /* An adjacent channel still locks the PLL and loses the picture and sound. */
+    const uint16_t other = divider + 112;
+    bt_tuner_write(dev, other >> 8, other & 0xff);
+    video_input_set_emu_time_override(true, 3200);
+    assert(bt_tuner_status(dev) == 0x40);
+    assert(!(bt_video_read(dev, 0x000) & 0xc0));
+    memset(line_in, 0, sizeof(line_in));
+    g_line_in_mix(line_in, 16, 48000, g_line_in_priv);
+    assert(line_in[30] == 0 && line_in[31] == 0);
+
+    bt_w(dev, 0, 0x004, 3u << 5); /* Composite bypasses the tuner. */
+    assert(bt_video_read(dev, 0x000) & 0xc0);
+    bt_reset(dev);
+    assert(bt_tuner_status(dev) == 0x80);
+    bt_close(dev);
+    video_input_set_emu_time_override(false, 0);
+}
+
 static void
 test_line_out(const device_t *info)
 {
     bt848_t *dev = bt_init(info);
     int16_t  line_in[64 * 2];
 
+    bt_w(dev, 0, 0x004, 3u << 5); /* External composite. */
     assert(g_line_in_sources == 1 && g_line_in_mix == bt_line_out_mix && g_line_in_priv == dev);
     for (int pass = 0; pass < 2; ++pass) { /* the first primes the resampler */
         for (int i = 0; i < 64 * 2; ++i)
@@ -203,6 +269,11 @@ static void
 test_878a_capture(void)
 {
     bt848_t *dev = bt_init(&cx878a_device);
+    /* Tune the NTSC station before starting the TV audio DMA. */
+    video_input_set_emu_time_override(true, 1000);
+    bt_tuner_write(dev, 0x06, 0xb0);
+    bt_tuner_write(dev, 0x8e, 0xa0);
+    video_input_set_emu_time_override(true, 2024);
 
     /* SYNC FM1 (resync), WRITE SOL|EOL ALP bytes to DATA (RISCI), JUMP back */
     put32(PROG + 0x00, ((uint32_t) OP_SYNC << 28) | (1u << 15) | ST_FM1);
@@ -267,6 +338,7 @@ test_878a_capture(void)
     assert(!(dev->audio.int_stat & INT_RISCI));
 
     bt_close(dev);
+    video_input_set_emu_time_override(false, 0);
 }
 
 int
@@ -283,12 +355,16 @@ main(void)
         test_line_out(&bt848_device);
         test_line_out(&bt849a_device);
         test_line_out(&cx878a_device);
+        test_tuner(&bt848_device, false);
+        test_tuner(&bt848a_device, true);
+        test_tuner(&bt849a_device, true);
+        test_tuner(&cx878a_device, false);
         test_878a_capture();
         video_input_consumer_detach(c);
     }
 
     video_input_shutdown();
     video_input_set_host_ops(NULL);
-    printf("Bt848 audio tests passed\n");
+    printf("Bt848 tuner and audio tests passed\n");
     return 0;
 }

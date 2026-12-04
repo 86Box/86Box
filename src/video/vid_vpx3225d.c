@@ -402,7 +402,7 @@ vpx3225d_field(vpx3225d_t *vpx, bool signal, video_input_standard_t standard, bo
         }
         return;
     }
-    vpx->signal = signal && (vpx->fp[VPX_INPUT] & 3u) != 3u && !(vpx->direct[VPX_LLC] & 3u);
+    vpx->signal = signal && vpx3225d_luma_input(vpx) != 3u && !(vpx->direct[VPX_LLC] & 3u);
     if (!(vpx->fp[VPX_STANDARD] & VPX_READY)) {
         const unsigned selected = vpx->fp[VPX_STANDARD] & 7u;
         vpx->standard_50hz      = selected == 0u || selected == 2u || selected == 5u;
@@ -438,6 +438,12 @@ vpx3225d_field(vpx3225d_t *vpx, bool signal, video_input_standard_t standard, bo
         vpx->fp[VPX_INFO]     = vpx->fp[VPX_CONTROL] & 4u;
         vpx->fp[VPX_CONTROL] &= (uint16_t) ~VPX_FP_LATCH;
     }
+}
+
+unsigned
+vpx3225d_luma_input(const vpx3225d_t *vpx)
+{
+    return vpx->fp[VPX_INPUT] & 3u;
 }
 
 bool
