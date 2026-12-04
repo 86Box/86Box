@@ -764,8 +764,7 @@ extern void codegen_reset(void);
 extern void cpu_set_edx(void);
 extern int  divl(uint32_t val);
 extern void execx86(int32_t cycs);
-extern void execx86_new(int32_t cycs);
-extern void execvx0(int32_t cycs);
+extern void execxtce(int32_t cycs);
 extern void enter_smm(int in_hlt);
 extern void enter_smm_check(int in_hlt);
 extern void leave_smm(void);
@@ -805,7 +804,6 @@ extern int  idivl(int32_t val);
 extern void resetmcr(void);
 extern void resetx86(void);
 extern void refreshread(void);
-extern void refreshread_vx0(void);
 extern void resetreadlookup(void);
 extern void softresetx86(void);
 extern void softresetx86_from(int src);
@@ -970,7 +968,11 @@ extern int      fpu_8087_op_illegal(uint8_t op, uint8_t modrm);
 extern void     set_ip_808x(uint16_t new_ip);
 extern void interrupt_808x(uint16_t addr);
 
-extern void reset_vx0(int hard);
+extern void xtce_reset(int hard);
+
+/* Lowest address of the 8-bit ISA memory window on the XTCE cores' bus model;
+   0 for the default (the end of the base RAM, or A0000h). */
+extern int xtce_isa_base;
 extern int  vx0_i8080_state(uint16_t *pc, uint16_t *sp, uint8_t *r, uint8_t *flags);
 
 /*

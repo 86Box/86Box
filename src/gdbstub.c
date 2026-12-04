@@ -964,7 +964,7 @@ gdbstub_mem_leave(gdbstub_mem_state_t *state, uint32_t addr, uint8_t *buf, int w
     return ret;
 }
 
-/* The bus cycles of an 8086 or 80186 data access (808x.c, vx0_biu.c): a
+/* The bus cycles of an 8086 or 80186 data access (808x.c, xtce_86box.c): a
    word at an even address on the 16-bit bus, bytes otherwise. */
 static void
 gdbstub_mem_access_808x(uint32_t addr, uint8_t *buf, int width, int write)

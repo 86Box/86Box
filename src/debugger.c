@@ -31,7 +31,6 @@
 #include <86box/debugger.h>
 
 extern void cpu_386_flags_rebuild(void);
-extern const uint8_t opf_0f[256];
 
 /* Written by the viewer and read by the processor's thread, and the other
    way around: the ATOMIC_ accesses order them on hosts that need it. The
@@ -809,7 +808,8 @@ debugger_3dnow_kind(uint8_t suffix)
 int
 debugger_nec_0f_modrm(uint8_t op)
 {
-    return opf_0f[op] & 1; /* OP_MRM */
+    /* NEC V20/V30 0F: TEST1/CLR1/SET1/NOT1, ADD4S..., INS/EXT with modrm. */
+    return ((op >= 0x10) && (op <= 0x1f)) || (op == 0x28) || (op == 0x2a) || (op == 0x31) || (op == 0x33) || (op == 0x39) || (op == 0x3b);
 }
 
 int

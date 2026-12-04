@@ -22,9 +22,11 @@ add_library(cpu OBJECT
     fpu.c x86.c
     808x.c
     808x_common.c
-    808x_marty_86box.c
-    vx0.c
-    vx0_biu.c
+    xtce_86box.c
+    xtce_core.cpp
+    xtce/intel/microcode_tables.cpp
+    xtce/nec/microcode_tables.cpp
+    xtce/nec/GeneratedCpu.cpp
     386.c
     pc98_wait.c
     386_common.c
@@ -38,8 +40,11 @@ add_library(cpu OBJECT
     x87_ferr.c
     weitek3167.c
     x87_timings.c
-    i8080.c
 )
+
+# The XTCE-Blue cores (src/cpu/xtce) are C++20.
+target_compile_features(cpu PRIVATE cxx_std_20)
+target_include_directories(cpu PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/xtce)
 
 if(DYNAREC)
     target_sources(cpu PRIVATE 386_dynarec_ops.c)

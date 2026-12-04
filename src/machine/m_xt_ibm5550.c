@@ -194,7 +194,9 @@
    running); writing 0 from normal code (FE67:0191 DMA-test cleanup) disarms it.
    The ROM BAT checks five IRQ7 interrupts arrive while its handler is running. */
 #define EPOCH_SWTIMER_FIRST  10    /* first IRQ7 delay after arming */
-#define EPOCH_SWTIMER_PERIOD 20000 /* 20 ms free-running period */
+#define EPOCH_SWTIMER_PERIOD 20000 /* 20 ms free-running period (5535-M) */
+#define EPOCH_SWTIMER_PERIOD_5550 32000 /* 32 ms: the BAT delay loop (65536 LOOPs at
+                                          about 17 clocks) must see exactly 5 interrupts */
 
 enum epoch_nvr_ADDR {
     epoch_nvr_SECOND1,
@@ -1899,7 +1901,8 @@ epoch_swtimer_callback(void *priv)
     epoch_t *epoch = (epoch_t *) priv;
 
     picint(EPOCH_IRQ7_BIT);
-    timer_advance_u64(&epoch->swtimer_timer, EPOCH_SWTIMER_PERIOD * TIMER_USEC);
+    timer_advance_u64(&epoch->swtimer_timer,
+                      (epoch_is_5535 ? EPOCH_SWTIMER_PERIOD : EPOCH_SWTIMER_PERIOD_5550) * TIMER_USEC);
 }
 
 /* POST stage restart: a soft reset, so RAM (and the stage register the IPL
@@ -3484,6 +3487,10 @@ int
 machine_xt_ibm5550_init(const machine_t *model)
 {
     int ret;
+
+    /* The planar video RAM sits on the 16-bit local bus, not behind the ISA
+       byte conversion, and only takes word writes. */
+    xtce_isa_base = 0xf0000;
 
     ret = bios_load_linear("roms/machines/ibm5550/ipl5550.rom",
                            0x000fc000, 16384, 0);
