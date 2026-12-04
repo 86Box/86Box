@@ -49,7 +49,7 @@
 #include "xtce_core.h"
 #include "xtce_86box.h"
 
-#define ENABLE_XTCE_LOG 1
+/*#define ENABLE_XTCE_LOG 1*/
 #ifdef ENABLE_XTCE_LOG
 int xtce_do_log = ENABLE_XTCE_LOG;
 
@@ -108,7 +108,9 @@ extern void fpu_8087_exec(uint8_t op, uint8_t modrm, uint16_t ea, uint32_t seg_b
 static bool xtce_enabled = false;
 static bool xtce_is_nec  = false;
 static bool force_reload = true;
-static unsigned dbg_reloads, dbg_esc;
+#ifdef ENABLE_XTCE_LOG
+static unsigned dbg_reloads;
+#endif
 
 /* Architectural state as last exported to, or imported from, cpu_state. */
 static xtce_regs_t snapshot;
@@ -646,10 +648,6 @@ xtce_active(void)
 void
 xtce_glue_esc(uint8_t opcode, uint8_t modrm, uint16_t ea, uint32_t seg_base)
 {
-    dbg_esc++;
-    xtce_log("XTCE: ESC #%u %02X %02X ea=%04X at %04X:%04X AX=%04X swd=%04X cwd=%04X\n", dbg_esc, opcode,
-             modrm, ea, cpu_state.seg_cs.seg, cpu_state.pc, AX, (unsigned) cpu_state.npxs,
-             (unsigned) cpu_state.npxc);
     cpu_state.temp_CS = cpu_state.seg_cs.seg;
     cpu_state.temp_cs = cpu_state.seg_cs.base;
     cpu_state.temp_pc = cpu_state.pc;
@@ -721,7 +719,9 @@ import_state(void)
         return;
 
     force_reload = false;
+#ifdef ENABLE_XTCE_LOG
     dbg_reloads++;
+#endif
     r.flags      = (r.flags & flags_mask()) | 0x0002;
     xtce_core_load_regs(&r);
     snapshot       = r;
@@ -832,9 +832,9 @@ execxtce(int32_t cycs)
 
                 xtce_core_get_regs(&r);
                 xtce_log("XTCE: slice %u, last retired %04X:%04X, core IP=%04X CS=%04X halted=%d "
-                         "AX=%04X SP=%04X FL=%04X nmi=%d/%d/%d reloads=%u esc=%u ccyc=%llu cins=%llu acc=%d/%d/%d\n",
+                         "AX=%04X SP=%04X FL=%04X nmi=%d/%d/%d reloads=%u ccyc=%llu cins=%llu acc=%d/%d/%d\n",
                          slices, CS, cpu_state.pc, r.ip, r.seg[1], xtce_core_halted(), r.r[0], r.r[4],
-                         r.flags, nmi, nmi_enable, nmi_mask, dbg_reloads, dbg_esc,
+                         r.flags, nmi, nmi_enable, nmi_mask, dbg_reloads,
                          (unsigned long long) xtce_core_cycle_count(),
                          (unsigned long long) xtce_core_instruction_count(), acc_status, acc_cycle,
                          acc_wait);
