@@ -5,6 +5,7 @@
 #include "rdv2x/pixel_registers.h"
 #include "rdv2x/seed_rom.h"
 #include "rdv2x/software_graphics.h"
+#include "../src/graphics/software_pixel_jit.h"
 #include "../src/graphics/software_perspective.h"
 #include "../src/graphics/software_internal.h"
 #ifdef RDV2X_THREADED_PIXELS
@@ -3612,7 +3613,193 @@ static void fog_chroma_mode_cache_differential(void) {
     }
 }
 
+static void pixel_jit_differential(void) {
+    /* Exhaustive bit-exact differential test: Pixel Span Dynarec (ON) vs
+     * C reference (OFF) across RGB565/ARGB4444/ARGB1555/4-bit indexed,
+     * affine/constQ/varyQ, V1000 Q8 vs V2200 normalized, clamp/wrap, BGR,
+     * backwards spans (x_step=-1), all blend modes, chroma-key, alpha-test
+     * late-Z, Z-modes (including LEQUAL+1), fog, dither, and ARGB8888 dst. */
+    typedef struct pjit_case {
+        unsigned dst_fmt;
+        uint32_t src_mode;
+        uint32_t dst_mode;
+        uint32_t drawctl;
+        uint32_t dq_dx;
+        uint32_t tri_dx;
+        bool     v1000_q8;
+        bool     indexed4;
+    } pjit_case;
+    static const pjit_case cases[] = {
+        /* 0: Bilerp RGB565 Mod+Z+Fog+Dith varyQ (V2200) */
+        {4u, 0x000000b4u, 0x0031300cu, 0x09fbu, 0x0400u, 0u, false, false},
+        /* 1: Bilerp RGB565 Mod+Z+Fog+Dith varyQ (V1000 Q8 + saturate!) */
+        {4u, 0x000000b4u, 0x0031300cu, 0x09fbu, 0x0400u, 0u, true,  false},
+        /* 2: Bilerp RGB565 SwapUV + ClampU + ClampV + SrcNoPad + SrcBGR + DstBGR */
+        {4u, 0x0001a6b4u, 0x0111300cu, 0x01fbu, 0u,      0u, false, false},
+        /* 3: Backwards (x_step=-1) Bilerp RGB565 + Dither + Z */
+        {4u, 0x000000b4u, 0x0011300cu, 0x01fbu, 0u,      0x80000000u, false, false},
+        /* 4: ARGB4444 Bilerp + SrcAlpha/1-SrcAlpha Blend + Fog + AlphaTest */
+        {4u, 0x000000b5u, 0x0229332cu, 0x09fbu, 0u,      0u, false, false},
+        /* 5: ARGB1555 Bilerp + Premul Blend (One/1-SrcAlpha = 0x37) + Z */
+        {4u, 0x000000b6u, 0x0009337cu, 0x01fbu, 0x0300u, 0u, false, false},
+        /* 6: ARGB1555 Point + SrcNoPad + AlphaTest + Z> (zmode=4) */
+        {4u, 0x00000236u, 0x0201400cu, 0x01fbu, 0u,      0u, false, false},
+        /* 7: 4-bit Indexed (SrcFmt=10 ARGB1555 pal) Bilerp + AlphaTest + Fog + Z */
+        {4u, 0x000000bau, 0x0221300cu, 0x09fbu, 0x0300u, 0u, false, true},
+        /* 8: 4-bit Indexed Point + Additive Blend (One/One = 0x77) + Z */
+        {4u, 0x00000038u, 0x0008377cu, 0x01fbu, 0u,      0u, false, true},
+        /* 9: Lightmap Multiplicative Blend (DstColor/Zero = 0x60) + Z<= + varyQ */
+        {4u, 0x00000094u, 0x0008360cu, 0x00fbu, 0x0200u, 0u, false, false},
+        /* 10: Lightmap Alternate (Zero/SrcColor = 0x06) + Fog */
+        {4u, 0x00000094u, 0x0028306cu, 0x08fbu, 0u,      0u, false, false},
+        /* 11: Point Chroma-Key RGB565 + AlphaTest + Fog + Z */
+        {4u, 0x00000834u, 0x0221300cu, 0x09fbu, 0u,      0u, false, false},
+        /* 12: Point Chroma-Key RGB565 WITHOUT AlphaTest + Fog */
+        {4u, 0x00000814u, 0x0021300cu, 0x08fbu, 0u,      0u, false, false},
+        /* 13: Untextured Gouraud RGB565 + Fog + Dither + Z< (zmode=1) */
+        {4u, 0x00000004u, 0x0031100cu, 0x091bu, 0u,      0u, false, false},
+        /* 14: ARGB8888 Destination + Bilerp RGB565 + Fog + Z */
+        {12u, 0x000000b4u, 0x0021300cu, 0x09fbu, 0u,     0u, false, false},
+    };
+    uint32_t seed[RDV_SEED_ROM_WORDS];
+    uint8_t ref_fb[128u * 16u], jit_fb[128u * 16u];
+    uint8_t ref_zb[128u * 16u], jit_zb[128u * 16u];
+    const uint32_t fb_base = 4096u, zb_base = 8192u, tex_base = 16384u;
+
+    for (size_t ci = 0u; ci < sizeof(cases) / sizeof(cases[0]); ++ci) {
+        const pjit_case *c = &cases[ci];
+        for (unsigned use_jit = 0u; use_jit < 2u; ++use_jit) {
+            rdv_pixel_jit_set_enabled(use_jit != 0u);
+            setup(c->dst_fmt);
+            mem.wrap_local = true;
+            px.permissive_hardware = true;
+            if (c->v1000_q8) {
+                r.profile.pixel.modulate = RVUX_ROUNDED_Q8;
+                r.profile.pixel.fog = RVUX_ROUNDED_Q8;
+                r.profile.pixel.perspective_overflow = RVUX_PERSPECTIVE_SATURATE;
+            }
+            assert(rdv_risc_bind_seed_rom_candidate(&r, seed, RDV_SEED_ROM_WORDS, 15u) == RDV_OK);
+            assert(rdv_software_graphics_set_perspective_profile(
+                       &e, RDV_PERSPECTIVE_PATENT_CANDIDATE) == RDV_OK);
+            for (unsigned y = 0u; y < 16u; ++y) {
+                for (unsigned x = 0u; x < 16u; ++x) {
+                    const uint32_t idx = y * 16u + x;
+                    uint16_t w = ((x + y) % 3u == 0u)
+                                     ? 0xf81fu
+                                     : (uint16_t)(((x * 2u) << 11u) | ((y * 4u) << 5u) |
+                                                  ((x ^ y) * 2u));
+                    if ((c->src_mode & 15u) == 5u)
+                        w = (uint16_t)((((idx * 5u) & 15u) << 12u) | (x << 8u) | (y << 4u) |
+                                       ((x ^ y) & 15u));
+                    else if ((c->src_mode & 15u) == 6u)
+                        w = (uint16_t)((((idx % 3u) != 0u) ? 0x8000u : 0u) | ((x * 2u) << 10u) |
+                                       ((y * 2u) << 5u) | ((x + y) & 31u));
+                    assert(rdv_memory_write(&mem, tex_base + idx * 2u, 2u, w) == RDV_OK);
+                }
+            }
+            if (c->indexed4) {
+                for (unsigned y = 0u; y < 16u; ++y) {
+                    for (unsigned x = 0u; x < 8u; ++x) {
+                        const uint8_t b = (uint8_t)((((x * 2u + y) & 15u) << 4u) |
+                                                    ((x * 2u + 1u + y) & 15u));
+                        assert(rdv_memory_write(&mem, tex_base + y * 8u + x, 1u, b) == RDV_OK);
+                    }
+                }
+                for (unsigned p = 0u; p < 8u; ++p) {
+                    const uint16_t e0 = (p == 1u || p == 4u)
+                                            ? 0x03e0u
+                                            : (uint16_t)(0x8000u | ((p * 4u) << 10u) |
+                                                         ((p * 3u) << 5u) | (31u - p * 2u));
+                    const uint16_t e1 = (uint16_t)(0x8000u | (((p * 3u + 5u) & 31u) << 10u) |
+                                                   (((p * 5u + 2u) & 31u) << 5u) | (p * 2u));
+                    spr(32u + p, ((uint32_t)e0 << 16u) | e1);
+                }
+            }
+            for (unsigned y = 0u; y < 16u; ++y) {
+                for (unsigned x = 0u; x < 32u; ++x) {
+                    const uint32_t bpp = c->dst_fmt == 12u ? 4u : 2u;
+                    const uint32_t dst = bpp == 4u ? (0xff204060u + x * 0x020304u)
+                                                   : (uint32_t)(0x2104u + ((x * 7u + y * 13u) & 0x3efbu));
+                    const uint16_t zv = (uint16_t)(110u + (x & 7u) * 6u);
+                    assert(rdv_memory_write(&mem, fb_base + y * (32u * bpp) + x * bpp, bpp, dst) ==
+                           RDV_OK);
+                    assert(rdv_memory_write(&mem, zb_base + y * 64u + x * 2u, 2u, zv) == RDV_OK);
+                }
+            }
+            spr(0u, tex_base);
+            spr(1u, c->src_mode);
+            spr(2u, 0x000f000fu);
+            /* Dst stride = 128B (0x40) for 32bpp or 64B (0x30) for 16bpp */
+            const uint32_t src_st = c->indexed4 ? 0x10u : 0x20u;
+            const uint32_t dst_st = c->dst_fmt == 12u ? 0x4000u : 0x3000u;
+            spr(3u, 0x300000u | dst_st | src_st);
+            spr(4u, fb_base);
+            spr(5u, c->dst_mode);
+            spr(6u, c->dst_fmt);
+            spr(7u, UINT32_MAX);
+            spr(14u, 32u);
+            spr(15u, 16u);
+            spr(16u, zb_base);
+            spr(17u, 0x12u);
+            spr(19u, 0xe0d0a080u);
+            spr(21u, 0x00507090u);
+            spr(23u, 0xf81fu);
+            spr(26u, 0xffffu);
+            spr(29u, 0x40u);
+
+            rdv_graphics_packet p = tri();
+            p.drawctl = c->drawctl;
+            const bool rev = (c->tri_dx & 0x80000000u) != 0u;
+            p.triangle_registers[0]  = (rev ? 28u : 2u) << 16u;
+            p.triangle_registers[1]  = 2u << 16u;
+            p.triangle_registers[2]  = 130u << 11u;
+            p.triangle_registers[3]  = 1u << 24u;
+            p.triangle_registers[4]  = 220u << 16u;
+            p.triangle_registers[5]  = 210u << 16u;
+            p.triangle_registers[6]  = 180u << 16u;
+            p.triangle_registers[7]  = 160u << 16u;
+            p.triangle_registers[8]  = 200u << 16u;
+            p.triangle_registers[9]  = 1u << 16u;
+            p.triangle_registers[10] = 1u << 16u;
+            p.triangle_registers[14] = 0u;
+            p.triangle_registers[16] = (rev ? 4u : 26u) << 16u;
+            p.triangle_registers[17] = 14u << 16u;
+            p.triangle_registers[18] = (uint32_t)(-(int32_t)(2u << 11u));
+            p.triangle_registers[19] = c->dq_dx;
+            p.triangle_registers[20] = (uint32_t)(-(int32_t)(4u << 16u));
+            p.triangle_registers[22] = 3u << 16u;
+            p.triangle_registers[23] = 2u << 16u;
+            p.triangle_registers[24] = (uint32_t)(-(int32_t)(8u << 16u));
+            p.triangle_registers[25] = 0x0000c000u;
+            p.triangle_registers[26] = 0x00004000u;
+            p.triangle_registers[30] = rev ? (uint32_t)(-(int32_t)(3u << 16u)) : (3u << 16u);
+            p.triangle_registers[32] = c->tri_dx;
+            p.triangle_registers[33] = 14u << 16u;
+            p.triangle_registers[40] = 0x00008000u;
+            p.triangle_registers[41] = 0x00010000u;
+            p.triangle_registers[46] = 0u;
+
+            unsigned pixels = 0u;
+            assert(rdv_software_graphics_fast_triangle(&e, &p, &pixels) == RDV_OK);
+            assert(pixels > 0u);
+            const size_t fb_sz = c->dst_fmt == 12u ? (128u * 16u) : (64u * 16u);
+            memcpy(use_jit ? jit_fb : ref_fb, vram + fb_base, fb_sz);
+            memcpy(use_jit ? jit_zb : ref_zb, vram + zb_base, 64u * 16u);
+        }
+        const size_t fb_sz = c->dst_fmt == 12u ? (128u * 16u) : (64u * 16u);
+        assert(memcmp(ref_fb, jit_fb, fb_sz) == 0);
+        assert(memcmp(ref_zb, jit_zb, 64u * 16u) == 0);
+    }
+    rdv_pixel_jit_set_enabled(true);
+#if defined(__x86_64__) || defined(_M_X64)
+    rdv_pixel_jit_stats pstats;
+    rdv_pixel_jit_get_stats(&pstats);
+    assert(pstats.available && pstats.kernels_compiled >= 10u);
+#endif
+}
+
 int main(void) {
+    pixel_jit_differential();
     fog_chroma_mode_cache_differential();
 #ifdef RDV2X_THREADED_PIXELS
     threaded_triangle_differential();
