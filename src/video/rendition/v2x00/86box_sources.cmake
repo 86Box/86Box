@@ -2,14 +2,16 @@
 # RDV-EVID-000: include the V2200 core in the 86Box video library.
 set(_rdv2x_root "${CMAKE_CURRENT_LIST_DIR}")
 option(RDV2X_THREADED_PIXELS "Run eligible Vérité rendering on host workers" ON)
-if(RDV2X_THREADED_PIXELS)
+if(RDV2X_THREADED_PIXELS OR UNIX)
     find_package(Threads REQUIRED)
+    target_link_libraries(vid PRIVATE Threads::Threads)
+endif()
+if(RDV2X_THREADED_PIXELS)
     target_sources(vid PRIVATE
         "${_rdv2x_root}/src/graphics/software_pixel_batch.c"
         "${_rdv2x_root}/src/graphics/software_pixel_worker.cpp"
         "${_rdv2x_root}/src/display/native_scanout.c")
     target_compile_definitions(vid PRIVATE RDV2X_THREADED_PIXELS)
-    target_link_libraries(vid PRIVATE Threads::Threads)
 endif()
 if(APPLE)
     target_compile_definitions(vid PRIVATE RDV2X_86BOX_HOST)
@@ -63,6 +65,7 @@ target_sources(vid PRIVATE
     "${_rdv2x_root}/src/graphics/software_triangle.c"
     "${_rdv2x_root}/src/graphics/software_draw.c"
     "${_rdv2x_root}/src/graphics/software_pixel.c"
+    "${_rdv2x_root}/src/graphics/software_pixel_jit.c"
     "${_rdv2x_root}/src/graphics/software_perspective.c"
     "${_rdv2x_root}/src/memory_controller/memctl.c"
     "${_rdv2x_root}/src/memory_controller/fabric.c"

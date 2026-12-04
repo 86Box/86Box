@@ -50,6 +50,7 @@ set(RDV2X_SOURCES
     src/graphics/software_triangle.c
     src/graphics/software_draw.c
     src/graphics/software_pixel.c
+    src/graphics/software_pixel_jit.c
     src/graphics/software_perspective.c
     src/memory_controller/memctl.c
     src/memory_controller/fabric.c
@@ -60,14 +61,16 @@ set(RDV2X_SOURCES
 )
 add_library(rdv2x STATIC ${RDV2X_SOURCES})
 option(RDV2X_THREADED_PIXELS "Run eligible Vérité rendering on host workers" ON)
+if(RDV2X_THREADED_PIXELS OR UNIX)
+    find_package(Threads REQUIRED)
+    target_link_libraries(rdv2x PRIVATE Threads::Threads)
+endif()
 if(RDV2X_THREADED_PIXELS)
     enable_language(CXX)
-    find_package(Threads REQUIRED)
     target_sources(rdv2x PRIVATE src/graphics/software_pixel_batch.c src/graphics/software_pixel_worker.cpp
                                 src/display/native_scanout.c)
     target_compile_features(rdv2x PRIVATE cxx_std_11)
     target_compile_definitions(rdv2x PUBLIC RDV2X_THREADED_PIXELS)
-    target_link_libraries(rdv2x PRIVATE Threads::Threads)
 endif()
 target_include_directories(rdv2x PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include
