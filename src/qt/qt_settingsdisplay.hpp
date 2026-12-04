@@ -78,6 +78,8 @@ private:
     int  selectedCaptureCard() const;
     void updateVideoInputControls();
     void updateVideoInputStatus();
+    void updateVideoInputRfChannels(int channel);
+    int  selectedVideoInputRfChannel() const;
 
     void updateDisplay();
 
