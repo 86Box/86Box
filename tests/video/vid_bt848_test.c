@@ -1,0 +1,294 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * Audio tests for the Brooktree Bt848 family and the Fusion 878A:
+ * - the shared source-audio tap (every reader gets the whole stream)
+ * - the audio out cabled to the sound card's line in (all four chips)
+ * - the 878A's A/D capture through the audio RISC program: 16-bit and 8-bit
+ *   samples, A_PWRDN and the unconnected A_SEL inputs
+ */
+#undef NDEBUG
+#include <assert.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <86box/86box.h>
+#include <86box/ini.h>
+#include <86box/config.h>
+#include <86box/device.h>
+#include <86box/mem.h>
+#include <86box/pci.h>
+#include <86box/timer.h>
+#include <86box/thread.h>
+#include <86box/video.h>
+#include <86box/vid_video_input.h>
+
+/* ---- Stubs ---- */
+uint64_t TIMER_USEC = 1000;
+int      machine    = 0;
+
+void pclog(const char *fmt, ...) { (void) fmt; }
+void fatal(const char *fmt, ...) { (void) fmt; abort(); }
+
+const device_t *machine_get_vid_device(int id) { (void) id; return NULL; }
+const device_t *video_card_getdevice(int c) { (void) c; return NULL; }
+void            device_set_context(device_context_t *ctx, const device_t *d, int inst) { memset(ctx, 0, sizeof(*ctx)); (void) d; (void) inst; }
+ini_section_t   ini_find_section(ini_t i, const char *h) { (void) i; (void) h; return NULL; }
+ini_section_t   ini_find_or_create_section(ini_t i, const char *h) { (void) i; (void) h; return NULL; }
+char           *ini_section_get_string(ini_section_t s, const char *n, char *def) { (void) s; (void) n; return def; }
+int             ini_section_get_int(ini_section_t s, const char *n, int def) { (void) s; (void) n; return def; }
+void            ini_section_set_string(ini_section_t s, const char *n, const char *v) { (void) s; (void) n; (void) v; }
+void            ini_section_set_int(ini_section_t s, const char *n, int v) { (void) s; (void) n; (void) v; }
+void            ini_section_delete_var(ini_section_t s, const char *n) { (void) s; (void) n; }
+void            ini_delete_section_if_empty(ini_t i, ini_section_t s) { (void) i; (void) s; }
+mutex_t        *thread_create_mutex(void) { return NULL; }
+int             thread_wait_mutex(mutex_t *m) { (void) m; return 0; }
+int             thread_release_mutex(mutex_t *m) { (void) m; return 0; }
+
+const device_t verite_v2200_research_device      = { .name = "V2200", .internal_name = "v2200" };
+const device_t verite_hercules_thriller3d_device = { .name = "Thriller", .internal_name = "thriller" };
+const device_t s3_trio64vplus_pci_device         = { .name = "Trio64V+ PCI", .internal_name = "trio64vp_pci" };
+const device_t s3_trio64vplus_vlb_device         = { .name = "Trio64V+ VLB", .internal_name = "trio64vp_vlb" };
+const device_t gd5446_pci_device                 = { .name = "GD5446", .internal_name = "cl_gd5446_pci" };
+const device_t gd5480_pci_device                 = { .name = "GD5480", .internal_name = "cl_gd5480_pci" };
+const device_t voodoo_3_3500_agp_device          = { .name = "Voodoo3 3500", .internal_name = "voodoo3_3500_agp" };
+uint64_t       tsc = 0;
+FILE          *plat_fopen(const char *path, const char *mode) { return fopen(path, mode); }
+ini_t          config_get_ini(void) { return NULL; }
+int            device_available(const device_t *d) { return d != NULL; }
+
+void mem_mapping_add(mem_mapping_t *m, uint32_t b, uint32_t s, uint8_t (*rb)(uint32_t, void *), uint16_t (*rw)(uint32_t, void *), uint32_t (*rl)(uint32_t, void *), void (*wb)(uint32_t, uint8_t, void *), void (*ww)(uint32_t, uint16_t, void *), void (*wl)(uint32_t, uint32_t, void *), uint8_t *exec, uint32_t fl, void *priv)
+{ memset(m, 0, sizeof(*m)); (void) b; (void) s; (void) rb; (void) rw; (void) rl; (void) wb; (void) ww; (void) wl; (void) exec; (void) fl; (void) priv; }
+void mem_mapping_set_addr(mem_mapping_t *m, uint32_t b, uint32_t s) { (void) m; (void) b; (void) s; }
+void mem_mapping_disable(mem_mapping_t *m) { (void) m; }
+
+static int g_irq;
+void pci_add_card(uint8_t t, uint8_t (*r)(int, int, int, void *), void (*w)(int, int, int, uint8_t, void *), void *p, uint8_t *slot) { (void) t; (void) r; (void) w; (void) p; *slot = 1; }
+void pci_irq(uint8_t slot, uint8_t pci_int, int level, int set, uint8_t *irq_state) { (void) slot; (void) pci_int; (void) level; if (irq_state) *irq_state = (uint8_t) set; g_irq = set; }
+
+void timer_add(pc_timer_t *t, void (*cb)(void *), void *p, int start) { memset(t, 0, sizeof(*t)); t->callback = cb; t->priv = p; t->flags = start ? TIMER_ENABLED : 0; }
+void timer_on_auto(pc_timer_t *t, double us) { (void) us; if (t) t->flags |= TIMER_ENABLED; }
+void timer_disable(pc_timer_t *t) { if (t) t->flags &= ~TIMER_ENABLED; }
+
+/* Host memory for the RISC programs and their data. */
+static uint8_t g_ram[0x10000];
+uint32_t mem_readl_phys(uint32_t a) { uint32_t v; memcpy(&v, &g_ram[a & 0xfffc], 4); return v; }
+void     dma_bm_write(uint32_t pa, const uint8_t *src, uint32_t ts, int tsz) { (void) tsz; memcpy(&g_ram[pa & 0xffff], src, ts); }
+
+/* The sound card's line in: the stub records the cabled source. */
+static void (*g_line_in_mix)(int16_t *, int, int, void *) = NULL;
+static void *g_line_in_priv                               = NULL;
+static int   g_line_in_sources                            = 0;
+
+void
+sound_in_add_source(void (*mix)(int16_t *buffer, int frames, int rate, void *priv), void *priv)
+{
+    g_line_in_mix  = mix;
+    g_line_in_priv = priv;
+    g_line_in_sources++;
+}
+
+void
+sound_in_remove_source(void (*mix)(int16_t *buffer, int frames, int rate, void *priv), void *priv)
+{
+    if ((mix == g_line_in_mix) && (priv == g_line_in_priv)) {
+        g_line_in_mix  = NULL;
+        g_line_in_priv = NULL;
+        g_line_in_sources--;
+    }
+}
+
+#include "../../src/video/vid_bt848.c"
+
+/* ---- A host source whose audio is either constant or a ramp ---- */
+static int     g_ramp;
+static int16_t g_ramp_next;
+
+static void *src_open(const video_input_config_t *cfg, char *e, size_t sz) { (void) cfg; (void) e; (void) sz; return (void *) 0x1; }
+static void  src_close(void *c) { (void) c; }
+static bool  src_signal(void *c) { return c != NULL; }
+static bool  src_acquire(void *c, uint64_t t, video_input_frame_t *out, void **ref) { (void) c; (void) t; (void) out; (void) ref; return false; }
+static size_t
+src_audio(void *c, int16_t *buf, size_t frames)
+{
+    (void) c;
+    for (size_t i = 0; i < frames; ++i) {
+        if (g_ramp) {
+            buf[2u * i]      = g_ramp_next;
+            buf[2u * i + 1u] = (int16_t) -g_ramp_next;
+            g_ramp_next++;
+        } else {
+            buf[2u * i]      = 8000;
+            buf[2u * i + 1u] = -4000;
+        }
+    }
+    return frames;
+}
+
+static const video_input_host_ops_t src_ops = {
+    .open          = src_open,
+    .close         = src_close,
+    .has_signal    = src_signal,
+    .acquire_frame = src_acquire,
+    .read_audio    = src_audio,
+};
+
+/* Two readers each get the whole stream, not half of it. */
+static void
+test_shared_audio(void)
+{
+    video_input_audio_reader_t a = { 0 }, b = { 0 };
+    int16_t                    ba[16 * 2], bb[16 * 2];
+
+    g_ramp      = 1;
+    g_ramp_next = 1;
+    /* at the source's rate a reader gets the source a frame late */
+    assert(video_input_audio_read(&a, ba, 16, VIDEO_INPUT_AUDIO_RATE) == 16);
+    assert(video_input_audio_read(&b, bb, 16, VIDEO_INPUT_AUDIO_RATE) == 16);
+    assert(ba[0] == 0 && ba[2] == 1 && ba[30] == 15 && ba[31] == -15);
+    /* b joined where the stream was, after a's 16 frames */
+    assert(bb[2] == 17 && bb[30] == 31);
+    assert(video_input_audio_read(&a, ba, 16, VIDEO_INPUT_AUDIO_RATE) == 16);
+    assert(ba[0] == 16 && ba[2] == 17 && ba[30] == 31); /* kept for a */
+    assert(video_input_audio_read(&b, bb, 16, VIDEO_INPUT_AUDIO_RATE) == 16);
+    assert(bb[0] == 32 && bb[30] == 47);
+    /* half the rate: every other frame */
+    assert(video_input_audio_read(&a, ba, 4, VIDEO_INPUT_AUDIO_RATE / 2) == 4);
+    assert(ba[0] == 33 && ba[2] == 35 && ba[6] == 39);
+    g_ramp = 0;
+}
+
+static void
+bt_w(bt848_t *dev, int func, uint32_t addr, uint32_t val)
+{
+    bt_mmio_write_f(dev, func, addr, val, 0xffffffffu);
+}
+
+static void
+test_line_out(const device_t *info)
+{
+    bt848_t *dev = bt_init(info);
+    int16_t  line_in[64 * 2];
+
+    assert(g_line_in_sources == 1 && g_line_in_mix == bt_line_out_mix && g_line_in_priv == dev);
+    for (int pass = 0; pass < 2; ++pass) { /* the first primes the resampler */
+        for (int i = 0; i < 64 * 2; ++i)
+            line_in[i] = 100;
+        g_line_in_mix(line_in, 64, 44100, g_line_in_priv);
+    }
+    for (int i = 0; i < 64; ++i)
+        assert(line_in[2 * i] == 100 + 8000 && line_in[2 * i + 1] == 100 - 4000);
+    /* saturates */
+    for (int i = 0; i < 64 * 2; ++i)
+        line_in[i] = 30000;
+    g_line_in_mix(line_in, 64, 44100, g_line_in_priv);
+    assert(line_in[0] == 32767 && line_in[1] == 26000);
+
+    bt_close(dev);
+    assert(g_line_in_sources == 0);
+}
+
+#define PROG 0x1000u
+#define DATA 0x8000u
+#define ALP  64u
+
+static void
+put32(uint32_t a, uint32_t v)
+{
+    memcpy(&g_ram[a], &v, 4);
+}
+
+static void
+test_878a_capture(void)
+{
+    bt848_t *dev = bt_init(&cx878a_device);
+
+    /* SYNC FM1 (resync), WRITE SOL|EOL ALP bytes to DATA (RISCI), JUMP back */
+    put32(PROG + 0x00, ((uint32_t) OP_SYNC << 28) | (1u << 15) | ST_FM1);
+    put32(PROG + 0x04, 0);
+    put32(PROG + 0x08, (OP_WRITE << 28) | (1u << 27) | (1u << 26) | (1u << 24) | ALP);
+    put32(PROG + 0x0c, DATA);
+    put32(PROG + 0x10, (uint32_t) OP_JUMP << 28);
+    put32(PROG + 0x14, PROG);
+
+    dev->pci[1][0x04] = 0x06; /* memory, bus master */
+    bt_w(dev, 1, 0x110, ALP | (1u << 16)); /* one line a field */
+    bt_w(dev, 1, 0x114, PROG);
+    bt_w(dev, 1, 0x104, INT_RISCI);
+
+    /* 1792 kHz / 7 = 256 kHz, 16-bit: 512 bytes a millisecond */
+    memset(&g_ram[DATA], 0x55, ALP);
+    bt_w(dev, 1, 0x10c, DMA_FIFO_ENABLE | DMA_RISC_ENABLE | DMA_ACAP_EN | (7u << 8));
+    for (int i = 0; i < 3; ++i)
+        bt_audio_timer(dev);
+    assert(dev->audio.int_stat & INT_RISCI);
+    assert(g_irq);
+    for (uint32_t i = 0; i < ALP; i += 2) /* mono: (8000 - 4000) / 2 */
+        assert(g_ram[DATA + i] == (2000 & 0xff) && g_ram[DATA + i + 1] == (2000 >> 8));
+
+    /* 8-bit: the top byte, signed */
+    bt_w(dev, 1, 0x10c, DMA_FIFO_ENABLE | DMA_RISC_ENABLE | DMA_ACAP_EN | DMA_DA_SBR | (7u << 8));
+    for (int i = 0; i < 3; ++i)
+        bt_audio_timer(dev);
+    for (uint32_t i = 0; i < ALP; i++)
+        assert(g_ram[DATA + i] == (2000 >> 8));
+
+    /* the A/D powered down: silence */
+    bt_w(dev, 1, 0x10c, DMA_FIFO_ENABLE | DMA_RISC_ENABLE | DMA_ACAP_EN | DMA_A_PWRDN | (7u << 8));
+    for (int i = 0; i < 3; ++i)
+        bt_audio_timer(dev);
+    for (uint32_t i = 0; i < ALP; i++)
+        assert(g_ram[DATA + i] == 0);
+
+    /* back to the TV input, then an input with nothing connected */
+    bt_w(dev, 1, 0x10c, DMA_FIFO_ENABLE | DMA_RISC_ENABLE | DMA_ACAP_EN | (7u << 8));
+    for (int i = 0; i < 3; ++i)
+        bt_audio_timer(dev);
+    assert(g_ram[DATA + ALP - 2] == (2000 & 0xff));
+    bt_w(dev, 1, 0x10c, DMA_FIFO_ENABLE | DMA_RISC_ENABLE | DMA_ACAP_EN | (1u << DMA_A_SEL_SHIFT) | (7u << 8));
+    for (int i = 0; i < 3; ++i)
+        bt_audio_timer(dev);
+    assert(g_ram[DATA + ALP - 2] == 0 && g_ram[DATA + ALP - 1] == 0);
+
+    /* the line out still carries the source alongside the capture */
+    {
+        int16_t line_in[16 * 2] = { 0 };
+
+        g_line_in_mix(line_in, 16, 48000, g_line_in_priv);
+        g_line_in_mix(line_in, 16, 48000, g_line_in_priv);
+        assert(line_in[30] == 8000 * 2 && line_in[31] == -4000 * 2);
+    }
+
+    /* capture stopped: nothing more arrives */
+    bt_w(dev, 1, 0x10c, 0);
+    dev->audio.int_stat = 0;
+    bt_audio_timer(dev);
+    assert(!(dev->audio.int_stat & INT_RISCI));
+
+    bt_close(dev);
+}
+
+int
+main(void)
+{
+    video_input_set_host_ops(&src_ops);
+    video_input_mode = VIDEO_INPUT_STREAM;
+
+    {
+        /* the source opens for its first consumer */
+        video_input_consumer_t *c = video_input_consumer_attach(NULL, NULL);
+        video_input_apply();
+        test_shared_audio();
+        test_line_out(&bt848_device);
+        test_line_out(&bt849a_device);
+        test_line_out(&cx878a_device);
+        test_878a_capture();
+        video_input_consumer_detach(c);
+    }
+
+    video_input_shutdown();
+    video_input_set_host_ops(NULL);
+    printf("Bt848 audio tests passed\n");
+    return 0;
+}

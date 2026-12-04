@@ -33,12 +33,20 @@ typedef struct scenic_mx2_host_t {
     /* a field from the digitizer straight onto the LPB, for its Video 8 In
        and Video 16 modes: lines of line_bytes bytes, Y0-Cb-Y1-Cr */
     void (*video_in)(void *priv, int lines, int line_bytes, scenic_mx2_line_fn get_line, void *src);
+    /* Diamond's capture driver uses the accelerator's LPB serial port. */
+    int saa7110_on_lpb;
 } scenic_mx2_host_t;
 
-/* With digitizer set, an ITT VPX 3220A on the board digitizes the VM's
-   video input. */
+/* Persisted scenic_mx2_vpx values. With no MX2 digitizer, ViRGE defaults to
+   direct LPB input. Selecting Disabled also turns off that input. */
+enum {
+    SCENIC_MX2_DIGITIZER_NONE    = 0,
+    SCENIC_MX2_DIGITIZER_VPX     = 1,
+    SCENIC_MX2_DIGITIZER_SAA7110 = 2,
+    S3_VIDEO_INPUT_DISABLED     = 3
+};
+
 extern scenic_mx2_t *scenic_mx2_init(const scenic_mx2_host_t *host, int isa_irq, int digitizer);
-extern int           scenic_mx2_has_digitizer(const scenic_mx2_t *dev);
 extern void          scenic_mx2_close(scenic_mx2_t *dev);
 extern void          scenic_mx2_reset(scenic_mx2_t *dev);
 

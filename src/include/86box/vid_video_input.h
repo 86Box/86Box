@@ -171,6 +171,24 @@ const video_input_host_ops_t *video_input_native_ops(int mode);
  * Returns the number of stereo frames copied; 0 with no source or no audio. */
 size_t                  video_input_read_audio(int16_t *buf, size_t frames);
 
+/* A tap on the source audio. Every reader sees the whole stream: what one
+ * reader pulls from the source is kept for the others, so a card's line out
+ * and its own A/D can both listen. The audio is resampled to the reader's
+ * rate. Zero-initialize (or video_input_audio_reader_reset) before use. */
+typedef struct video_input_audio_reader_t {
+    uint64_t pos;   /* the next source frame */
+    uint64_t epoch; /* the source it is reading */
+    uint32_t frac;  /* 16.16 position between prev and the next frame */
+    int16_t  prev[2];
+    bool     joined;
+} video_input_audio_reader_t;
+
+void   video_input_audio_reader_reset(video_input_audio_reader_t *reader);
+/* Fills `frames` stereo frames at `rate` Hz; silence where the source has no
+ * audio. Returns frames, or 0 when there is no source audio at all. */
+size_t video_input_audio_read(video_input_audio_reader_t *reader, int16_t *buf,
+                              size_t frames, uint32_t rate);
+
 #ifdef __cplusplus
 }
 #endif

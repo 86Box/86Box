@@ -25,7 +25,9 @@
 #include <86box/mca.h>
 #include <86box/mem.h>
 #include <86box/pci.h>
+#include <86box/pic.h>
 #include <86box/rom.h>
+#include <86box/sound.h>
 #include <86box/timer.h>
 #include <86box/device.h>
 #include <86box/plat.h>
@@ -46,6 +48,7 @@
 #include <86box/vid_video_input.h>
 #include <86box/vid_vpx3225d.h>
 #include <86box/vid_msp3405d.h>
+#include <86box/vid_s3_scenic_mx2.h>
 
 /* ---- Global stubs ---- */
 int       dopause = 0;
@@ -136,7 +139,8 @@ void pci_add_card(uint8_t t, uint8_t (*r)(int, int, int, void *), void (*w)(int,
 void pci_irq(uint8_t slot, uint8_t pci_int, int level, int set, uint8_t *irq_state) { (void) slot; (void) pci_int; (void) level; if (irq_state) *irq_state = (uint8_t) set; g_pci_irq_state = set; }
 uint8_t mca_add(uint8_t (*r)(uint16_t, void *), void (*w)(uint16_t, uint8_t, void *), uint8_t (*fb)(void *), void (*rs)(void *), void *p) { (void) r; (void) w; (void) fb; (void) rs; (void) p; return 0; }
 
-void timer_add(pc_timer_t *t, void (*cb)(void *), void *p, int start) { memset(t, 0, sizeof(*t)); t->callback = cb; t->priv = p; t->flags = start ? TIMER_ENABLED : 0; }
+static pc_timer_t *last_added_timer;
+void timer_add(pc_timer_t *t, void (*cb)(void *), void *p, int start) { memset(t, 0, sizeof(*t)); t->callback = cb; t->priv = p; t->flags = start ? TIMER_ENABLED : 0; last_added_timer = t; }
 void timer_on_auto(pc_timer_t *t, double us) { (void) us; if (t) t->flags |= TIMER_ENABLED; }
 void timer_disable(pc_timer_t *t) { if (t) t->flags &= ~TIMER_ENABLED; }
 
@@ -238,6 +242,13 @@ const device_t s3_trio64vplus_vlb_device         = { .name = "Trio64V+ VLB", .in
 #undef OVERLAY_SAMPLE
 #include "../../src/video/vid_cl54xx.c"
 
+/* Scenic/MX2 capture does not use the MPEG audio output or ISA interrupts. */
+void picint_common(uint16_t num, int level, int set, uint8_t *irq_state) { abort(); }
+void *sound_source_add_stream(uint8_t stream, void (*get_buffer)(int32_t *, uint16_t, void *), void *priv) { return NULL; }
+int sound_source_get_rate(void *src) { abort(); }
+void sound_source_set_label(void *src, const char *label) { abort(); }
+void sound_source_remove(void *src) { abort(); }
+
 /* ---- Sound card line in: the stub records the cabled source ---- */
 static void (*g_line_in_mix)(int16_t *, int, int, void *) = NULL;
 static void *g_line_in_priv                               = NULL;
@@ -262,7 +273,7 @@ sound_in_remove_source(void (*mix)(int16_t *buffer, int frames, int rate, void *
 }
 
 /* ---- Deterministic UYVY test pattern host backend ---- */
-static uint8_t  g_pattern_uyvy[VIDEO_INPUT_WIDTH * VIDEO_INPUT_NTSC_HEIGHT * 2u];
+static uint8_t  g_pattern_uyvy[VIDEO_INPUT_WIDTH * VIDEO_INPUT_PAL_HEIGHT * 2u];
 static uint64_t g_pattern_seq = 1;
 
 static void *pat_open(const video_input_config_t *cfg, char *e, size_t err_sz) { (void) cfg; (void) e; (void) err_sz; return (void *) 0x1; }
@@ -274,9 +285,9 @@ static bool  pat_acquire(void *c, uint64_t t, video_input_frame_t *out, void **r
     (void) c; (void) t;
     out->data       = g_pattern_uyvy;
     out->width      = VIDEO_INPUT_WIDTH;
-    out->height     = VIDEO_INPUT_NTSC_HEIGHT;
+    out->height     = video_input_is_50hz() ? VIDEO_INPUT_PAL_HEIGHT : VIDEO_INPUT_NTSC_HEIGHT;
     out->stride     = VIDEO_INPUT_WIDTH * 2u;
-    out->standard   = VIDEO_INPUT_NTSC;
+    out->standard   = video_input_standard;
     out->has_signal = true;
     out->sequence   = g_pattern_seq++;
     *ref            = (void *) 0x2;
@@ -308,7 +319,7 @@ static const video_input_host_ops_t pat_ops = {
 static void
 fill_deterministic_pattern(void)
 {
-    for (unsigned y = 0; y < VIDEO_INPUT_NTSC_HEIGHT; ++y) {
+    for (unsigned y = 0; y < VIDEO_INPUT_PAL_HEIGHT; ++y) {
         uint8_t *row = g_pattern_uyvy + y * VIDEO_INPUT_WIDTH * 2u;
         for (unsigned x = 0; x < VIDEO_INPUT_WIDTH; x += 2u) {
             row[x * 2u + 0u] = (uint8_t) (0x20u + ((x >> 4) & 0x7fu)); /* U */
@@ -1559,6 +1570,167 @@ test_cirrus_direct_accupak(void)
     gd54xx_close(g);
 }
 
+/* Scenic/MX2 register access via the same Direct Read/Write interface as the LPB. */
+static void
+mx2_test_i2c_set(void *ctx, bool scl, bool sda)
+{
+    scenic_mx2_direct_write(ctx, 0x100060, 0x10 | scl | (sda << 1));
+}
+
+static bool
+mx2_test_i2c_sda(void *ctx)
+{
+    return (scenic_mx2_direct_read(ctx, 0x300060) & 8) != 0;
+}
+
+static uint8_t
+saa7110_test_read(const i2c_pins_t *pins, uint8_t address)
+{
+    sw_i2c_start(pins);
+    assert(sw_i2c_write_byte(pins, address | 1));
+    const uint8_t value = sw_i2c_read_byte(pins, false);
+    sw_i2c_stop(pins);
+    return value;
+}
+
+typedef struct mx2_capture_t {
+    int     width, height, fields;
+    uint8_t line[SCENIC_MX2_MAX_WIDTH * 2];
+} mx2_capture_t;
+
+static const uint8_t saa7110_setup[] = { 0x06, 0x18, 0x90, 0, 0x2c, 0x40, 0x46, 0, 0, 0, 0, 0, 0x8b };
+
+static void
+saa7110_test_setup(const i2c_pins_t *pins, uint8_t address)
+{
+    sw_i2c_start(pins);
+    assert(sw_i2c_write_byte(pins, address));
+    assert(sw_i2c_write_byte(pins, 0x0d));
+    for (unsigned i = 0; i < sizeof(saa7110_setup); i++)
+        assert(sw_i2c_write_byte(pins, saa7110_setup[i]));
+    sw_i2c_stop(pins);
+}
+
+static void
+mx2_test_frame(void *priv, int width, int height, scenic_mx2_line_fn get_line, void *src)
+{
+    mx2_capture_t *capture = priv;
+    capture->width        = width;
+    capture->height       = height;
+    capture->fields++;
+    get_line(src, 0, capture->line);
+}
+
+static void
+test_saa7110_capture(void)
+{
+    mx2_capture_t           capture = { 0 };
+    const scenic_mx2_host_t host    = { .priv = &capture, .frame = mx2_test_frame };
+    scenic_mx2_t           *mx2     = scenic_mx2_init(&host, 0, SCENIC_MX2_DIGITIZER_SAA7110);
+    const i2c_pins_t        pins    = { .set = mx2_test_i2c_set, .get_sda = mx2_test_i2c_sda, .ctx = mx2 };
+    pc_timer_t             *field   = last_added_timer;
+
+    assert(scenic_mx2_direct_read(mx2, 0x300500) == 0x40000);
+    assert(scenic_mx2_direct_read(mx2, 0x300060) == 0);
+    sw_i2c_start(&pins);
+    assert(!sw_i2c_write_byte(&pins, 0x9c)); /* SA is strapped high. */
+    sw_i2c_stop(&pins);
+    assert(saa7110_test_read(&pins, 0x9e) == 0x01);
+
+    video_input_sync_active();
+    scenic_mx2_direct_write(mx2, 0x100500, 1);
+    field->callback(field->priv);
+    assert(capture.fields == 0); /* Outputs are high impedance after reset. */
+
+    /* Write a block starting at MODE, with auto field detection and CCIR gains. */
+    saa7110_test_setup(&pins, 0x9e);
+    assert(saa7110_test_read(&pins, 0x9e) == 0x21);
+
+    field->callback(field->priv);
+    assert(capture.fields == 1 && capture.width == 640 && capture.height == 240);
+    assert(memcmp(capture.line, (const uint8_t[]) { 0x20, 0x31, 0x80, 0x32 }, 4) == 0);
+    assert(scenic_mx2_direct_read(mx2, 0x300500) == 0x40101);
+
+    scenic_mx2_direct_write(mx2, 0x100500, 0x21);
+    video_input_standard = VIDEO_INPUT_PAL;
+    video_input_apply();
+    field->callback(field->priv);
+    assert(saa7110_test_read(&pins, 0x9e) == 0x03);
+    assert(capture.fields == 2 && capture.width == 768 && capture.height == 288);
+    assert(memcmp(capture.line, (const uint8_t[]) { 0x30, 0x20, 0x30, 0x80 }, 4) == 0);
+
+    video_input_standard = VIDEO_INPUT_SECAM_B;
+    video_input_apply();
+    field->callback(field->priv);
+    assert(saa7110_test_read(&pins, 0x9e) == 0x03);
+    assert(capture.fields == 3 && capture.line[1] == 0x80);
+    sw_i2c_start(&pins);
+    assert(sw_i2c_write_byte(&pins, 0x9e));
+    assert(sw_i2c_write_byte(&pins, 0x0d));
+    assert(sw_i2c_write_byte(&pins, 0x07)); /* Select SECAM chroma. */
+    sw_i2c_stop(&pins);
+    field->callback(field->priv);
+    assert(capture.fields == 4 && capture.line[1] == 0x20);
+
+    video_input_shutdown();
+    assert(!(field->flags & TIMER_ENABLED));
+    assert(saa7110_test_read(&pins, 0x9e) == 0x40);
+    assert(scenic_mx2_direct_read(mx2, 0x300500) == 0x40021);
+    scenic_mx2_reset(mx2);
+    assert(saa7110_test_read(&pins, 0x9e) == 0x01);
+    scenic_mx2_close(mx2);
+    video_input_standard = VIDEO_INPUT_NTSC;
+}
+
+static void
+mx2_test_lpb_set(void *ctx, bool scl, bool sda)
+{
+    i2c_gpio_set(ctx, scl, sda);
+}
+
+static bool
+mx2_test_lpb_sda(void *ctx)
+{
+    return i2c_gpio_get_sda(ctx);
+}
+
+static void
+mx2_test_video_in(void *priv, int lines, int line_bytes, scenic_mx2_line_fn get_line, void *src)
+{
+    mx2_test_frame(priv, line_bytes / 2, lines, get_line, src);
+}
+
+static void
+test_diamond_saa7110_lpb(void)
+{
+    mx2_capture_t capture = { 0 };
+    void         *gpio    = i2c_gpio_init("Diamond LPB");
+    const scenic_mx2_host_t host = {
+        .priv           = &capture,
+        .i2c_bus        = i2c_gpio_get_bus(gpio),
+        .video_in       = mx2_test_video_in,
+        .saa7110_on_lpb = 1
+    };
+    const i2c_pins_t pins = { .set = mx2_test_lpb_set, .get_sda = mx2_test_lpb_sda, .ctx = gpio };
+    scenic_mx2_t    *mx2  = scenic_mx2_init(&host, 0, SCENIC_MX2_DIGITIZER_SAA7110);
+    pc_timer_t      *field = last_added_timer;
+
+    assert(saa7110_test_read(&pins, 0x9e) == 0x01);
+    saa7110_test_setup(&pins, 0x9e);
+    video_input_sync_active();
+    field->callback(field->priv);
+    assert(capture.fields == 1 && capture.width == 640 && capture.height == 240);
+    assert(memcmp(capture.line, (const uint8_t[]) { 0x30, 0x20, 0x31, 0x80 }, 4) == 0);
+    assert((scenic_mx2_direct_read(mx2, 0x300500) & 1) == 0);
+
+    scenic_mx2_close(mx2);
+    sw_i2c_start(&pins);
+    assert(!sw_i2c_write_byte(&pins, 0x9e));
+    sw_i2c_stop(&pins);
+    i2c_gpio_close(gpio);
+    video_input_shutdown();
+}
+
 int
 main(void)
 {
@@ -1567,6 +1739,8 @@ main(void)
     video_input_mode     = VIDEO_INPUT_IMAGE;
     video_input_standard = VIDEO_INPUT_NTSC;
 
+    test_saa7110_capture();
+    test_diamond_saa7110_lpb();
     test_voodoo3_3500();
     test_saa7114_capture();
     test_cirrus_gd5446();

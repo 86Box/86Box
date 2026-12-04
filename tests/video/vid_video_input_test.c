@@ -17,6 +17,7 @@
 #include <86box/machine.h>
 #include <86box/video.h>
 #include <86box/thread.h>
+#include <86box/vid_s3_scenic_mx2.h>
 #include <86box/vid_video_input.h>
 
 /* ---- Minimal stubs for standalone linking of vid_video_input.c ---- */
@@ -207,8 +208,12 @@ const device_t voodoo_3_3500_agp_device        = { .name = "V3 3500", .internal_
 const device_t gd5446_pci_device               = { .name = "GD5446", .internal_name = "gd5446" };
 const device_t gd5480_pci_device               = { .name = "GD5480", .internal_name = "gd5480" };
 const device_t dummy_plain_device              = { .name = "Plain", .internal_name = "plain" };
-const device_t s3_trio64vplus_pci_device       = { .name = "Trio64V+ PCI", .internal_name = "trio64vp_pci" };
-const device_t s3_trio64vplus_vlb_device       = { .name = "Trio64V+ VLB", .internal_name = "trio64vp_vlb" };
+static const device_config_t s3_digitizer_config[] = {
+    { .name = "scenic_mx2_vpx", .type = CONFIG_SELECTION, .default_int = SCENIC_MX2_DIGITIZER_NONE },
+    { .type = CONFIG_END }
+};
+const device_t s3_trio64vplus_pci_device       = { .name = "Trio64V+ PCI", .internal_name = "trio64vp_pci", .config = s3_digitizer_config };
+const device_t s3_trio64vplus_vlb_device       = { .name = "Trio64V+ VLB", .internal_name = "trio64vp_vlb", .config = s3_digitizer_config };
 
 /* ---- Deterministic mock host backend ---- */
 typedef struct mock_frame_t {
@@ -492,14 +497,29 @@ test_capability_resolver(void)
     stub_card_devs[2] = &s3_trio64vplus_pci_device;
     stub_card_devs[3] = &s3_trio64vplus_vlb_device;
     stub_cfg_mx2      = 1;
-    stub_cfg_mx2_vpx  = 0;
+    stub_cfg_mx2_vpx  = SCENIC_MX2_DIGITIZER_NONE;
     assert(!video_input_vm_is_capable(0, 2, 0));
-    stub_cfg_mx2_vpx = 1;
+    stub_cfg_mx2_vpx = SCENIC_MX2_DIGITIZER_VPX;
     assert(video_input_vm_is_capable(0, 2, 0));
     assert(video_input_vm_is_capable(0, 3, 0));
+    stub_cfg_mx2_vpx = SCENIC_MX2_DIGITIZER_SAA7110;
+    assert(video_input_vm_is_capable(0, 0, 2)); /* Secondary adapter */
     stub_cfg_mx2 = 0;
     assert(!video_input_vm_is_capable(0, 2, 0));
-    stub_cfg_mx2_vpx = 0;
+
+    /* ViRGE: the legacy zero setting uses the direct port. */
+    const device_t virge = { .flags = DEVICE_PCI | DEVICE_VIDEO_IN, .config = s3_digitizer_config };
+    stub_cfg_mx2_vpx = SCENIC_MX2_DIGITIZER_NONE;
+    assert(video_input_device_is_capable(&virge, 1));
+    stub_cfg_mx2_vpx = SCENIC_MX2_DIGITIZER_SAA7110;
+    assert(!video_input_device_is_capable(&virge, 1));
+    stub_cfg_mx2 = 1;
+    assert(video_input_device_is_capable(&virge, 1));
+    stub_cfg_mx2_vpx = S3_VIDEO_INPUT_DISABLED;
+    assert(!video_input_device_is_capable(&virge, 1));
+
+    stub_cfg_mx2 = 0;
+    stub_cfg_mx2_vpx = SCENIC_MX2_DIGITIZER_NONE;
 }
 
 static void

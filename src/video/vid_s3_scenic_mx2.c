@@ -74,20 +74,17 @@
  *          The interrupt goes to INTA (R0020 bit 11) or one of the ISA
  *          lines IRQA-E (R0020 15:13), which the board wires to an IRQ.
  *
- *          Video input: a board can carry a video digitizer, here an ITT
- *          VPX 3220A (the shared VPX model) at I2C address 86h on the S3
- *          chip's LPB serial port, digitizing the VM's video input. Its
- *          fields take one of two ways. With the Digitized Video Port
- *          enabled (R0500 bit 0; the MODE0 strap in bit 16 reads 0 when
- *          the digitizer is fitted), the MX2 passes each field over the
- *          Scenic Highway like a decoded frame, Cb-Y0-Cr-Y1 or, with bit
- *          5, Y0-Cb-Y1-Cr (S3's own drivers, BoardType S3_K2V_CP3_7110,
- *          program R0500-R0510 so); decoded pictures stop meanwhile, as the
- *          data book says. Otherwise the digitizer's 8-bit stream goes
- *          past the MX2 onto the LPB for the S3 chip's Video 8 In (or 16)
- *          mode (Diamond's STLTHK2V.DLL, BoardType S3_K2V_ITT3220, which
- *          sets the VPX up over MMFF20 and leaves the MX2 alone). Bit 8
- *          (line counter valid) sets again at the next field.
+ *          Video input: the VPX 3220A uses the S3 accelerator's LPB serial
+ *          port. The Philips SAA7110 normally uses the MX2's own I2C port
+ *          (R0060) and 16-bit Digitized Video Port (DB020 fig. 6-16).
+ *          Diamond's SAA7110 profile uses the accelerator's LPB serial
+ *          port (MMFF20) and Video 8 In capture mode. Either way the
+ *          SAA7110 answers at I2C address 9Eh/9Fh, the only one the
+ *          Diamond RFMK2V driver supports.
+ *          With the DVP enabled (R0500 bit 0), the MX2 passes each field
+ *          over the Scenic Highway, Cb-Y0-Cr-Y1 or, with bit 5 set,
+ *          Y0-Cb-Y1-Cr. Decoded MPEG pictures stop meanwhile. The VPX can
+ *          also feed the LPB directly in Video 8 In or Video 16 mode.
  */
 #include <stdarg.h>
 #include <stdint.h>
@@ -98,6 +95,7 @@
 #include <math.h>
 #define HAVE_STDARG_H
 #include <86box/86box.h>
+#include <86box/i2c.h>
 #include <86box/timer.h>
 #include <86box/pic.h>
 #include <86box/sound.h>
@@ -159,6 +157,28 @@ s3_mx2_log(const char *fmt, ...)
 #define DVP_NO_DIGITIZER 0x00050000 /* MODE0: no digitizer; MODE2: LCLK from MCLK */
 #define DVP_DIGITIZER    0x00040000 /* MODE0 low: DVP active, 16-bit data */
 #define VPX_I2C_ADDR  0x43        /* 86h/87h */
+#define MX2_I2C_PORT_MASK 0x13
+#define MX2_I2C_ENABLE    0x10
+
+/* Philips SAA7110/SAA7110A product specification, sections 15-16. */
+#define SAA7110_I2C_ADDR 0x4f /* SA strapped high: 9eh/9fh */
+#define SAA7110_HUE      0x07
+#define SAA7110_CHROMA   0x0c
+#define SAA7110_MODE     0x0d
+#define SAA7110_IO       0x0e
+#define SAA7110_FIELD    0x0f
+#define SAA7110_SAT      0x12
+#define SAA7110_CONTRAST 0x13
+#define SAA7110_BRIGHT   0x19
+
+#define SAA7110_SECS     0x01
+#define SAA7110_SSTB     0x02
+#define SAA7110_COLO     0x80
+#define SAA7110_OEYC     0x08
+#define SAA7110_OEHV     0x10
+#define SAA7110_HPLL     0x80
+#define SAA7110_FSEL     0x40
+#define SAA7110_AUFD     0x80
 
 #define R(dev, a)     ((dev)->regs[((a) >> 2) & 0x1ff])
 
@@ -249,6 +269,11 @@ struct scenic_mx2_t {
     /* the video digitizer */
     int                   digitizer;
     vpx3225d_t            vpx;
+    void                 *saa7110_i2c;
+    uint8_t               saa7110_regs[0x35];
+    unsigned              saa7110_subaddr;
+    bool                  saa7110_address_pending;
+    bool                  saa7110_signal;
     video_input_field_t   input;
     pc_timer_t            dvp_timer;
     uint8_t              *dvp_pixels;
@@ -705,6 +730,144 @@ mx2_out_timer(void *priv)
 
 /* --- the video digitizer --- */
 
+static void
+mx2_saa7110_reset(scenic_mx2_t *dev)
+{
+    memset(dev->saa7110_regs, 0, sizeof(dev->saa7110_regs));
+    dev->saa7110_regs[SAA7110_MODE] = 0x7d;
+    dev->saa7110_address_pending   = true;
+    dev->saa7110_signal            = false;
+}
+
+static uint8_t
+mx2_saa7110_start(UNUSED(void *bus), UNUSED(uint8_t addr), uint8_t read, void *priv)
+{
+    scenic_mx2_t *dev = priv;
+
+    dev->saa7110_address_pending = !read;
+    return 1;
+}
+
+static uint8_t
+mx2_saa7110_write(UNUSED(void *bus), UNUSED(uint8_t addr), uint8_t data, void *priv)
+{
+    scenic_mx2_t *dev = priv;
+
+    if (dev->saa7110_address_pending) {
+        dev->saa7110_subaddr          = data;
+        dev->saa7110_address_pending = false;
+    } else if (dev->saa7110_subaddr < sizeof(dev->saa7110_regs)) {
+        const unsigned reg = dev->saa7110_subaddr++;
+        if (reg < 0x1a || reg >= 0x20)
+            dev->saa7110_regs[reg] = data;
+    }
+    return 1;
+}
+
+static bool
+mx2_saa7110_locked(const scenic_mx2_t *dev)
+{
+    return dev->saa7110_signal && !(dev->saa7110_regs[SAA7110_IO] & SAA7110_HPLL);
+}
+
+static bool
+mx2_saa7110_is_ntsc(const scenic_mx2_t *dev)
+{
+    const video_input_standard_t standard = dev->input.frame.standard;
+    return standard == VIDEO_INPUT_NTSC_M || standard == VIDEO_INPUT_NTSC_M_JP ||
+           standard == VIDEO_INPUT_NTSC_KR;
+}
+
+static uint8_t
+mx2_saa7110_read(UNUSED(void *bus), UNUSED(uint8_t addr), void *priv)
+{
+    const scenic_mx2_t *dev = priv;
+    const uint8_t       mode = dev->saa7110_regs[SAA7110_MODE];
+
+    /* Reads return the byte selected by SSTB, irrespective of subaddress. */
+    if (!(mode & SAA7110_SSTB))
+        return 0x01; /* SAA7110A V1 */
+
+    uint8_t status = mode & 0x80; /* STTC: TV/VCR time constant */
+    if (!mx2_saa7110_locked(dev))
+        return status | 0x40; /* HLCK: unlocked */
+    if (!video_input_standard_is_50hz(dev->input.frame.standard))
+        status |= 0x20; /* FIDT: 60 Hz */
+    if (!mx2_saa7110_is_ntsc(dev))
+        status |= 0x02; /* ALTD: alternating chroma */
+    return status | 0x01; /* CODE: color detected */
+}
+
+static uint8_t
+mx2_saa7110_clip(int sample)
+{
+    return (sample < 0) ? 0 : (sample > 255) ? 255 : sample;
+}
+
+static void
+mx2_saa7110_line(void *src, int line, uint8_t *buf)
+{
+    const scenic_mx2_t *dev = src;
+    const unsigned      width = dev->dvp_bytes / 2;
+    const bool          yfirst = !(R(dev, 0x500) & DVP_ENABLE) || (R(dev, 0x500) & DVP_YFIRST);
+    const bool          secam = dev->input.frame.standard >= VIDEO_INPUT_SECAM_B;
+    const bool          secam_mode = !!(dev->saa7110_regs[SAA7110_MODE] & SAA7110_SECS);
+    const bool          color = secam == secam_mode || (dev->saa7110_regs[SAA7110_CHROMA] & SAA7110_COLO);
+    const int           contrast = (int8_t) dev->saa7110_regs[SAA7110_CONTRAST];
+    const int           brightness = dev->saa7110_regs[SAA7110_BRIGHT] - 0x8b;
+    const double        saturation = color ? (int8_t) dev->saa7110_regs[SAA7110_SAT] / 64.0 : 0.0;
+    const double        hue = mx2_saa7110_is_ntsc(dev)
+                                  ? (int8_t) dev->saa7110_regs[SAA7110_HUE] * (M_PI / 128.0)
+                                  : 0.0;
+    const double        chroma_cos = saturation * cos(hue);
+    const double        chroma_sin = saturation * sin(hue);
+    const bool          picture = video_input_field_yuyv_line(&dev->input, line, buf, width);
+
+    for (unsigned x = 0; x < width * 2; x += 4) {
+        uint8_t y0 = 16, y1 = 16, cb = 128, cr = 128;
+        if (picture) {
+            const int u = buf[x + 1] - 128;
+            const int v = buf[x + 3] - 128;
+            /* The host already supplies CCIR levels. Normalize to the
+               reference gain and offset in the Philips startup table. */
+            y0 = mx2_saa7110_clip((buf[x] - 16) * contrast / 0x46 + 16 + brightness);
+            y1 = mx2_saa7110_clip((buf[x + 2] - 16) * contrast / 0x46 + 16 + brightness);
+            cb = mx2_saa7110_clip((int) lround(u * chroma_cos - v * chroma_sin) + 128);
+            cr = mx2_saa7110_clip((int) lround(u * chroma_sin + v * chroma_cos) + 128);
+        }
+        buf[x + !yfirst]     = y0;
+        buf[x + yfirst]      = cb;
+        buf[x + 2 + !yfirst] = y1;
+        buf[x + 2 + yfirst]  = cr;
+    }
+}
+
+static void
+mx2_saa7110_field(scenic_mx2_t *dev, bool signal, bool is_50hz)
+{
+    const uint8_t field = dev->saa7110_regs[SAA7110_FIELD];
+    const uint8_t io    = dev->saa7110_regs[SAA7110_IO];
+    const bool    output_50hz = (field & SAA7110_AUFD) ? is_50hz : !(field & SAA7110_FSEL);
+    const bool    dvp_enabled = (R(dev, 0x500) & DVP_ENABLE) != 0;
+
+    dev->saa7110_signal = signal;
+    if (!mx2_saa7110_locked(dev) || !(io & SAA7110_OEHV) || is_50hz != output_50hz)
+        return;
+
+    if (dvp_enabled)
+        R(dev, 0x500) |= DVP_LC_VALID;
+    if (!(io & SAA7110_OEYC))
+        return;
+
+    const int width = is_50hz ? 768 : 640;
+    dev->dvp_bytes = width * 2;
+    if (dvp_enabled) {
+        if (dev->host.frame)
+            dev->host.frame(dev->host.priv, width, dev->input.frame.height / 2, mx2_saa7110_line, dev);
+    } else if (dev->host.saa7110_on_lpb && dev->host.video_in)
+        dev->host.video_in(dev->host.priv, dev->input.frame.height / 2, dev->dvp_bytes, mx2_saa7110_line, dev);
+}
+
 /* A line of the field, width * 2 bytes as the VPX sends it (Cb-Y0-Cr-Y1),
    black past its end and on lines without picture. */
 static const uint8_t *
@@ -759,6 +922,10 @@ mx2_dvp_timer(void *priv)
     timer_on_auto(&dev->dvp_timer, video_input_field_period(pal));
 
     const bool signal = video_input_field_next(&dev->input);
+    if (dev->digitizer == SCENIC_MX2_DIGITIZER_SAA7110) {
+        mx2_saa7110_field(dev, signal, pal);
+        return;
+    }
     vpx3225d_field(&dev->vpx, signal, video_input_standard, dev->input.odd);
     R(dev, 0x500) |= DVP_LC_VALID;
 
@@ -794,16 +961,13 @@ mx2_dvp_source_changed(void *priv, bool active, bool is_50hz)
 
     video_input_field_reset(&dev->input);
     dev->vpx.signal = false;
+    dev->saa7110_signal = false;
+    if (dev->digitizer == SCENIC_MX2_DIGITIZER_SAA7110)
+        R(dev, 0x500) &= ~DVP_LC_VALID;
     if (active)
         timer_on_auto(&dev->dvp_timer, video_input_field_period(is_50hz));
     else
         timer_disable(&dev->dvp_timer);
-}
-
-int
-scenic_mx2_has_digitizer(const scenic_mx2_t *dev)
-{
-    return dev && dev->digitizer;
 }
 
 /* --- audio decoder --- */
@@ -1163,8 +1327,14 @@ mx2_reg_read(scenic_mx2_t *dev, uint32_t reg)
             return 0x000000c3;
         case 0x034:
             return dev->out_on ? 0x100 : 0;
-        case 0x060: { /* I2C: nothing on the bus but the pull-ups */
-            const uint32_t v = R(dev, 0x60) & 0x13;
+        case 0x060: {
+            const uint32_t v = R(dev, reg) & MX2_I2C_PORT_MASK;
+            if (dev->saa7110_i2c) {
+                if (!(v & MX2_I2C_ENABLE))
+                    return v;
+                return v | (i2c_gpio_get_scl(dev->saa7110_i2c) << 2) |
+                           (i2c_gpio_get_sda(dev->saa7110_i2c) << 3);
+            }
             return v | ((v & 1) << 2) | ((v & 2) << 2);
         }
         case 0x148: /* the decoder is idle */
@@ -1230,6 +1400,14 @@ mx2_reg_write(scenic_mx2_t *dev, uint32_t reg, uint32_t val, uint32_t bmask)
         case 0x058:
             R(dev, reg) = val;
             dev->out_gen++;
+            return;
+        case 0x060:
+            R(dev, reg) = val & MX2_I2C_PORT_MASK;
+            if (dev->saa7110_i2c) {
+                if (!(val & MX2_I2C_ENABLE))
+                    val |= 3; /* disabling the port releases both lines */
+                i2c_gpio_set(dev->saa7110_i2c, val & 1, (val >> 1) & 1);
+            }
             return;
         case 0x15c: /* the quantizer matrices */
             dev->quant_raw[(val >> 8) & 0x7f] = val & 0xff;
@@ -1400,6 +1578,8 @@ static void
 mx2_soft_reset(scenic_mx2_t *dev)
 {
     memset(dev->regs, 0, sizeof(dev->regs));
+    if (dev->saa7110_i2c)
+        i2c_gpio_set(dev->saa7110_i2c, 1, 1);
     R(dev, 0x020) = 0x000107c8;
     R(dev, 0x230) = 0x00000055;
     R(dev, 0x238) = 0x00001200;
@@ -1430,8 +1610,10 @@ scenic_mx2_reset(scenic_mx2_t *dev)
     mx2_soft_reset(dev);
     mx2_vde_free(dev);
     memset(dev->mem, 0, MX2_MEM_SIZE);
-    if (dev->digitizer)
+    if (dev->digitizer == SCENIC_MX2_DIGITIZER_VPX)
         vpx3225d_reset_model(&dev->vpx, VPX_MODEL_3220A);
+    else if (dev->digitizer == SCENIC_MX2_DIGITIZER_SAA7110)
+        mx2_saa7110_reset(dev);
 }
 
 scenic_mx2_t *
@@ -1441,7 +1623,10 @@ scenic_mx2_init(const scenic_mx2_host_t *host, int isa_irq, int digitizer)
 
     dev->host      = *host;
     dev->isa_irq   = isa_irq;
-    dev->digitizer = digitizer && host->i2c_bus;
+    if (digitizer == SCENIC_MX2_DIGITIZER_SAA7110 && (!host->saa7110_on_lpb || host->i2c_bus))
+        dev->digitizer = SCENIC_MX2_DIGITIZER_SAA7110;
+    else if (digitizer == SCENIC_MX2_DIGITIZER_VPX && host->i2c_bus)
+        dev->digitizer = SCENIC_MX2_DIGITIZER_VPX;
     dev->mem     = calloc(1, MX2_MEM_SIZE);
 
     dev->ade              = plm_audio_create_with_buffer(plm_buffer_create_with_capacity(16), TRUE);
@@ -1456,10 +1641,22 @@ scenic_mx2_init(const scenic_mx2_host_t *host, int isa_irq, int digitizer)
 
     mx2_soft_reset(dev);
 
-    if (dev->digitizer) {
+    if (dev->digitizer == SCENIC_MX2_DIGITIZER_VPX) {
         vpx3225d_reset_model(&dev->vpx, VPX_MODEL_3220A);
         vpx3225d_i2c_attach(host->i2c_bus, VPX_I2C_ADDR, &dev->vpx);
         dev->dvp_pixels = malloc(VPX3225D_MAX_WIDTH * 2 * VPX3225D_MAX_FIELD_LINES);
+    } else if (dev->digitizer == SCENIC_MX2_DIGITIZER_SAA7110) {
+        mx2_saa7110_reset(dev);
+        void *bus = host->i2c_bus;
+        if (!host->saa7110_on_lpb) {
+            dev->saa7110_i2c = i2c_gpio_init("Scenic/MX2");
+            bus = i2c_gpio_get_bus(dev->saa7110_i2c);
+        }
+        i2c_sethandler(bus, SAA7110_I2C_ADDR, 1,
+                       mx2_saa7110_start, mx2_saa7110_read, mx2_saa7110_write, NULL, dev);
+    }
+
+    if (dev->digitizer) {
         timer_add(&dev->dvp_timer, mx2_dvp_timer, dev, 0);
         dev->input.consumer = video_input_consumer_attach(mx2_dvp_source_changed, dev);
     }
@@ -1484,9 +1681,16 @@ scenic_mx2_close(scenic_mx2_t *dev)
     if (dev->digitizer) {
         timer_disable(&dev->dvp_timer);
         video_input_consumer_detach(dev->input.consumer);
+    }
+    if (dev->digitizer == SCENIC_MX2_DIGITIZER_VPX) {
         vpx3225d_i2c_detach(dev->host.i2c_bus, VPX_I2C_ADDR, &dev->vpx);
         free(dev->dvp_pixels);
     }
+    if (dev->saa7110_i2c)
+        i2c_gpio_close(dev->saa7110_i2c);
+    else if (dev->digitizer == SCENIC_MX2_DIGITIZER_SAA7110)
+        i2c_removehandler(dev->host.i2c_bus, SAA7110_I2C_ADDR, 1,
+                          mx2_saa7110_start, mx2_saa7110_read, mx2_saa7110_write, NULL, dev);
     if (dev->isa_state)
         picintc(1 << dev->isa_irq);
 

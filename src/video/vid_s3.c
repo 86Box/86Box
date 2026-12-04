@@ -12101,11 +12101,12 @@ s3_init(const device_t *info)
 
         if (mx2_config > 0) {
             const scenic_mx2_host_t host = {
-                .priv        = s3,
-                .set_pci_irq = s3_mx2_set_irq,
-                .frame       = s3_mx2_frame,
-                .i2c_bus     = i2c_gpio_get_bus(s3->i2c),
-                .video_in    = s3_mx2_video_in
+                .priv           = s3,
+                .set_pci_irq    = s3_mx2_set_irq,
+                .frame          = s3_mx2_frame,
+                .i2c_bus        = i2c_gpio_get_bus(s3->i2c),
+                .video_in       = s3_mx2_video_in,
+                .saa7110_on_lpb = s3->card_type == S3_DIAMOND_TRIO64V
             };
             /* PCI shares INTA with the video card. VLB uses the selected ISA line. */
             s3->mx2 = scenic_mx2_init(&host, s3->pci ? 0 : mx2_config,
@@ -13548,9 +13549,15 @@ static const device_config_t s3_trio64vplus_vlb_config[] = {
     },
     {
         .name        = "scenic_mx2_vpx",
-        .description = "Scenic/MX2 video digitizer (ITT VPX 3220)",
-        .type        = CONFIG_BINARY,
-        .default_int = 0
+        .description = "Scenic/MX2 video digitizer",
+        .type        = CONFIG_SELECTION,
+        .default_int = 0,
+        .selection      = {
+            { .description = "None",            .value = SCENIC_MX2_DIGITIZER_NONE },
+            { .description = "ITT VPX 3220A",   .value = SCENIC_MX2_DIGITIZER_VPX },
+            { .description = "Philips SAA7110", .value = SCENIC_MX2_DIGITIZER_SAA7110 },
+            { .description = "" }
+        }
     },
     { .name = "", .description = "", .type = CONFIG_END }
 };
@@ -13673,9 +13680,15 @@ static const device_config_t s3_trio64vplus_pci_config[] = {
     },
     {
         .name        = "scenic_mx2_vpx",
-        .description = "Scenic/MX2 video digitizer (ITT VPX 3220)",
-        .type        = CONFIG_BINARY,
-        .default_int = 0
+        .description = "Scenic/MX2 video digitizer",
+        .type        = CONFIG_SELECTION,
+        .default_int = 0,
+        .selection      = {
+            { .description = "None",            .value = SCENIC_MX2_DIGITIZER_NONE },
+            { .description = "ITT VPX 3220A",   .value = SCENIC_MX2_DIGITIZER_VPX },
+            { .description = "Philips SAA7110", .value = SCENIC_MX2_DIGITIZER_SAA7110 },
+            { .description = "" }
+        }
     },
     { .name = "", .description = "", .type = CONFIG_END }
 };

@@ -15,6 +15,7 @@
 #include <86box/timer.h>
 #include <86box/thread.h>
 #include <86box/video.h>
+#include <86box/vid_s3_scenic_mx2.h>
 #include <86box/vid_video_input.h>
 
 #ifdef RDV2X_RESEARCH_CARD
@@ -95,10 +96,19 @@ notify_all_consumers(void)
     }
 }
 
+/* The source audio already pulled, kept for readers that lag the first. */
+#define AUDIO_HUB_FRAMES 16384u
+#define AUDIO_HUB_LAG    (AUDIO_HUB_FRAMES / 2u)
+static int16_t  audio_hub[AUDIO_HUB_FRAMES * 2u];
+static uint64_t audio_hub_wr;    /* frames pulled since the source opened */
+static uint64_t audio_hub_epoch; /* changes with the source */
+
 /* Callers hold host_lock. */
 static void
 close_host_source(void)
 {
+    audio_hub_epoch++;
+    audio_hub_wr = 0;
     release_all_consumer_frames();
     if (host_ctx) {
         if (active_ops->close)
@@ -153,6 +163,16 @@ video_input_is_50hz(void)
     return video_input_standard_is_50hz(video_input_standard);
 }
 
+static const device_config_t *
+video_input_find_s3_digitizer(const device_t *dev)
+{
+    for (const device_config_t *option = dev->config; option && option->type != CONFIG_END; option++) {
+        if (option->type == CONFIG_SELECTION && !strcmp(option->name, "scenic_mx2_vpx"))
+            return option;
+    }
+    return NULL;
+}
+
 bool
 video_input_device_is_capable(const device_t *dev, int instance)
 {
@@ -184,12 +204,15 @@ video_input_device_is_capable(const device_t *dev, int instance)
         return config_get_int(ctx.name, "vpx_capture", 0) != 0;
     }
 
-    /* a Scenic/MX2 board with its video digitizer */
-    if (dev == &s3_trio64vplus_pci_device || dev == &s3_trio64vplus_vlb_device) {
+    const device_config_t *digitizer = video_input_find_s3_digitizer(dev);
+    if (digitizer) {
         device_context_t ctx;
         device_set_context(&ctx, dev, instance);
-        return config_get_int(ctx.name, "scenic_mx2", 0) != 0 &&
-               config_get_int(ctx.name, "scenic_mx2_vpx", 0) != 0;
+        const int selection = config_get_int(ctx.name, digitizer->name, digitizer->default_int);
+        if (selection == SCENIC_MX2_DIGITIZER_NONE)
+            return (dev->flags & DEVICE_VIDEO_IN) != 0;
+        return (selection == SCENIC_MX2_DIGITIZER_VPX || selection == SCENIC_MX2_DIGITIZER_SAA7110) &&
+               config_get_int(ctx.name, "scenic_mx2", 0) != 0;
     }
 
     return (dev->flags & DEVICE_VIDEO_IN) != 0;
@@ -468,6 +491,51 @@ video_input_field_yuyv_line(const video_input_field_t *field, unsigned line, uin
     return true;
 }
 
+/* Callers hold host_lock and have checked the source has audio. Copies
+ * frames (at most AUDIO_HUB_LAG) of the source from the reader's position,
+ * pulling from the source what no reader has pulled yet; what the source
+ * cannot give yet is silence. Returns the frames of silence it had to add. */
+static size_t
+audio_hub_read(video_input_audio_reader_t *r, int16_t *buf, size_t frames)
+{
+    if (!r->joined || (r->epoch != audio_hub_epoch) || (audio_hub_wr - r->pos) > AUDIO_HUB_LAG) {
+        /* joins the stream (again) where it is now */
+        r->pos    = audio_hub_wr;
+        r->epoch  = audio_hub_epoch;
+        r->joined = true;
+    }
+
+    const uint64_t end    = r->pos + frames;
+    size_t         padded = 0;
+    while (audio_hub_wr < end) {
+        const size_t idx = (size_t) (audio_hub_wr % AUDIO_HUB_FRAMES);
+        size_t       n   = (size_t) (end - audio_hub_wr);
+        if (n > AUDIO_HUB_FRAMES - idx)
+            n = AUDIO_HUB_FRAMES - idx;
+        size_t got = active_ops->read_audio(host_ctx, &audio_hub[idx * 2u], n);
+        if (got > n)
+            got = n;
+        if (got < n)
+            memset(&audio_hub[(idx + got) * 2u], 0, (n - got) * 2u * sizeof(int16_t));
+        padded += n - got;
+        audio_hub_wr += n;
+    }
+
+    for (size_t done = 0; done < frames;) {
+        const size_t idx = (size_t) ((r->pos + done) % AUDIO_HUB_FRAMES);
+        size_t       n   = frames - done;
+        if (n > AUDIO_HUB_FRAMES - idx)
+            n = AUDIO_HUB_FRAMES - idx;
+        memcpy(&buf[done * 2u], &audio_hub[idx * 2u], n * 2u * sizeof(int16_t));
+        done += n;
+    }
+    r->pos = end;
+    return padded;
+}
+
+/* The reader of video_input_read_audio's callers. */
+static video_input_audio_reader_t audio_default_reader;
+
 size_t
 video_input_read_audio(int16_t *buf, size_t frames)
 {
@@ -475,10 +543,90 @@ video_input_read_audio(int16_t *buf, size_t frames)
     if (!buf || !frames)
         return 0;
     host_lock_acquire();
-    if (host_ctx && active_ops->read_audio)
-        got = active_ops->read_audio(host_ctx, buf, frames);
+    if (host_ctx && active_ops->read_audio) {
+        size_t padded = 0;
+        for (size_t done = 0; done < frames;) {
+            size_t n = frames - done;
+            if (n > AUDIO_HUB_LAG)
+                n = AUDIO_HUB_LAG;
+            padded += audio_hub_read(&audio_default_reader, &buf[done * 2u], n);
+            done += n;
+        }
+        /* fewer than asked: the source was short (the rest is silence) */
+        got = frames - padded;
+    } else
+        audio_default_reader.joined = false;
     host_lock_release();
     return got;
+}
+
+void
+video_input_audio_reader_reset(video_input_audio_reader_t *reader)
+{
+    if (reader)
+        memset(reader, 0, sizeof(*reader));
+}
+
+#define AUDIO_READ_MAX_IN 4096u
+
+size_t
+video_input_audio_read(video_input_audio_reader_t *r, int16_t *buf, size_t frames, uint32_t rate)
+{
+    int16_t in[(AUDIO_READ_MAX_IN + 1u) * 2u];
+
+    if (!r || !buf || !frames)
+        return 0;
+    if (!rate) {
+        memset(buf, 0, frames * 2u * sizeof(int16_t));
+        return 0;
+    }
+
+    host_lock_acquire();
+    if (!host_ctx || !active_ops->read_audio) {
+        host_lock_release();
+        video_input_audio_reader_reset(r);
+        memset(buf, 0, frames * 2u * sizeof(int16_t));
+        return 0;
+    }
+
+    /* Linear interpolation; in[0] is the last frame of the previous block. */
+    const uint32_t step  = (uint32_t) (((uint64_t) VIDEO_INPUT_AUDIO_RATE << 16) / rate);
+    size_t         chunk = (size_t) (((uint64_t) (AUDIO_READ_MAX_IN - 1u) << 16) / (step ? step : 1u));
+    if (chunk < 1)
+        chunk = 1;
+    if (!r->joined || (r->epoch != audio_hub_epoch)) {
+        r->frac    = 0;
+        r->prev[0] = r->prev[1] = 0;
+    }
+
+    for (size_t done = 0; done < frames;) {
+        const size_t n      = (frames - done < chunk) ? (frames - done) : chunk;
+        const size_t needed = (size_t) (((uint64_t) r->frac + (uint64_t) step * n) >> 16);
+
+        in[0] = r->prev[0];
+        in[1] = r->prev[1];
+        if (needed)
+            audio_hub_read(r, &in[2], needed);
+
+        uint32_t pos = r->frac;
+        for (size_t f = 0; f < n; ++f) {
+            pos += step;
+            size_t idx = pos >> 16;
+            if (idx > needed)
+                idx = needed;
+            const uint32_t frac = idx ? (pos & 0xffffu) : 0u;
+            const int16_t *a    = &in[(idx ? idx - 1u : 0u) * 2u];
+            const int16_t *b    = &in[idx * 2u];
+            for (int c = 0; c < 2; ++c)
+                buf[(done + f) * 2u + c] = (int16_t) (a[c] + (int32_t) (((int64_t) (b[c] - a[c]) * frac) >> 16));
+        }
+        r->frac    = pos - (uint32_t) (needed << 16);
+        r->prev[0] = in[needed * 2u];
+        r->prev[1] = in[needed * 2u + 1u];
+        done += n;
+    }
+    host_lock_release();
+    return frames;
 }
 
 static bool

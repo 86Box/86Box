@@ -232,6 +232,7 @@ if(BUILD_TESTING)
 
     add_executable(vid_capture_cards_tests
         vid_capture_cards_test.c
+        ../../src/video/vid_s3_scenic_mx2.c
         ../../src/video/vid_video_input.c
         ../../src/video/vid_video_input_native.c
         ../../src/video/vid_tv_i2c.c
@@ -262,6 +263,25 @@ if(BUILD_TESTING)
         target_link_libraries(vid_capture_cards_tests PRIVATE m)
     endif()
     add_test(NAME VideoInput.CaptureCards COMMAND vid_capture_cards_tests)
+
+    add_executable(vid_bt848_tests
+        vid_bt848_test.c
+        ../../src/video/vid_video_input.c
+        ../../src/video/vid_video_input_native.c
+        ../../src/device/i2c.c
+        ../../src/device/i2c_gpio.c
+        ../../src/mem/i2c_eeprom.c
+    )
+    set_target_properties(vid_bt848_tests PROPERTIES WIN32_EXECUTABLE OFF)
+    target_include_directories(vid_bt848_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_SOURCE_DIR}/src/cpu
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    if(NOT MSVC)
+        target_link_libraries(vid_bt848_tests PRIVATE m)
+    endif()
+    add_test(NAME VideoInput.Bt848Audio COMMAND vid_bt848_tests)
 
     add_executable(vid_msp3405d_tests
         vid_msp3405d_test.c
