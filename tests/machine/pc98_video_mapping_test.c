@@ -428,11 +428,57 @@ test_raster_page_switch(void)
     g->disp        = 1;
     pc98_render_lines(d, 2, 3);
     CHECK(b->line[2][0] == makecol(0xff, 0, 0) && b->line[3][0] == 0);
+
+    g->disp = 0;
+    g->lr   = 2;
+    pc98_video_out8(v, 0x68, 0x02);
+    pc98_video_out8(v, 0x68, 0x09);
+    pc98_render_lines(d, 0, 2);
+    CHECK(b->line[0][0] == makecol(0xff, 0, 0) && b->line[1][0] == 0);
+
+    g->lr = 1;
+    pc98_render_lines(d, 0, 2);
+    CHECK(b->line[1][0] == makecol(0xff, 0, 0));
+
+    g->lr = 2;
+    pc98_video_out8(v, 0x68, 0x02);
+    pc98_video_out8(v, 0x68, 0x08);
+    pc98_render_lines(d, 0, 2);
+    CHECK(b->line[1][0] == makecol(0xff, 0, 0));
+
     pc98_active = saved;
     free(b->dat);
     free(b);
     free(d);
     monitors[0].target_buffer = NULL;
+}
+
+static void
+test_pic_special_fully_nested_mode(void)
+{
+    pic_t slave = { .icw1 = 0x11, .icw3 = 7, .icw4 = 0x01,
+                    .isr = 1u << 4, .irr = (1u << 3) | (1u << 5) };
+    pic_t master = { .icw1 = 0x11, .icw3 = 1u << 7, .icw4 = 0x01, .is_master = 1,
+                     .isr = 1u << 7, .irr = 1u << 7, .slaves = { [7] = &slave } };
+
+    /* A floppy interrupt outranks the FM interrupt on the slave. */
+    CHECK(find_best_interrupt(&slave) == 3);
+    CHECK(find_best_interrupt(&master) == -1);
+    master.icw4 = 0x11;
+    CHECK(find_best_interrupt(&master) == 7);
+
+    slave.irr = 1u << 5;
+    CHECK(find_best_interrupt(&slave) == -1);
+    master.irr = 1u << 1;
+    CHECK(find_best_interrupt(&master) == 1);
+
+    master.irr |= 1u << 7;
+    master.isr |= 1u << 1;
+    CHECK(find_best_interrupt(&master) == -1);
+    master.isr = 1u << 7;
+    master.irr = 1u << 7;
+    master.imr = 1u << 7;
+    CHECK(find_best_interrupt(&master) == -1);
 }
 
 static void
@@ -725,6 +771,7 @@ main(void)
     continuous_vrtc_option = 0;
     test_text_partitions();
     test_raster_page_switch();
+    test_pic_special_fully_nested_mode();
     test_gdc_clock_domains();
     test_vram_stock_waits_and_upgrades();
     printf("PC-98 video mappings and rendering: %u checks, %u failures\n", checks, failures);
