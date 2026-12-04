@@ -90,11 +90,42 @@ pass(void)
     }
 }
 
+static void
+check_sync(const char *phase, int expected)
+{
+    if (!!(runctl_pause_reasons() & RUN_PAUSE_SYNC) != expected) {
+        fprintf(stderr, "%s: expected RUN_PAUSE_SYNC %s\n", phase, expected ? "set" : "clear");
+        failed = 1;
+    }
+}
+
+/* RUN_PAUSE_SYNC nests across holders; an extra resume is ignored. */
+static int
+sync_nesting(void)
+{
+    runctl_pause(RUN_PAUSE_SYNC);
+    runctl_pause(RUN_PAUSE_SYNC);
+    check_sync("two holders", 1);
+    runctl_resume(RUN_PAUSE_SYNC);
+    check_sync("one holder left", 1);
+    runctl_resume(RUN_PAUSE_SYNC);
+    check_sync("no holders", 0);
+    runctl_resume(RUN_PAUSE_SYNC);
+    check_sync("unbalanced resume", 0);
+    runctl_pause(RUN_PAUSE_SYNC);
+    check_sync("held after unbalanced resume", 1);
+    runctl_resume(RUN_PAUSE_SYNC);
+    check_sync("released after unbalanced resume", 0);
+    return failed;
+}
+
 int
 main(int argc, char **argv)
 {
     if (argc != 2)
         return 2;
+    if (!strcmp(argv[1], "sync"))
+        return sync_nesting();
     force_10ms = !strcmp(argv[1], "large");
     runctl_thread_starting();
     runctl_thread_run_loop(pass);

@@ -31,6 +31,7 @@ if(BUILD_TESTING)
     )
     add_test(NAME Runctl.SmallToLargeBlocks COMMAND runctl_pacing_tests small)
     add_test(NAME Runctl.LargeToSmallBlocks COMMAND runctl_pacing_tests large)
+    add_test(NAME Runctl.SyncNesting COMMAND runctl_pacing_tests sync)
 
     add_executable(random_tests
         random_test.cpp
