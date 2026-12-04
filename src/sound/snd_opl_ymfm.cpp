@@ -103,13 +103,12 @@ protected:
 template <typename ChipType>
 class YMFMChip : public YMFMChipBase, public ymfm::ymfm_interface {
 public:
-    YMFMChip(uint32_t clock, fm_type type, uint32_t samplerate, int m_48k, int cs)
-        : YMFMChipBase(clock, type, samplerate, m_48k, cs)
+    YMFMChip(uint32_t clock, fm_type type, uint32_t samplerate, int is_48k, int cs)
+        : YMFMChipBase(clock, type, samplerate, is_48k, cs)
         , m_chip(*this)
         , m_clock(clock)
         , m_samplerate(samplerate)
         , m_samplecnt(0)
-        , m_48k(0)
         , m_cs(0)
     {
         memset(m_samples, 0, sizeof(m_samples));
@@ -333,7 +332,6 @@ private:
     int32_t m_oldsamples[2];
     int32_t m_samples[2];
 
-    int                            m_48k;
     int                            m_cs;
 };
 
@@ -398,7 +396,7 @@ ymfm_drv_init(const device_t *info)
             break;
 
         case FM_YMF262: /* OPL3 */
-            fm = (YMFMChipBase *) new YMFMChip<ymfm::ymf262>(14318181, FM_YMF262, FREQ_49716, is_48k, is_cs);
+            fm = (YMFMChipBase *) new YMFMChip<ymfm::ymf262>(14318181, FM_YMF262, is_48k ? FREQ_48000 : FREQ_49716, is_48k, is_cs);
             break;
 
         case FM_YMF289B: /* OPL3-L */
