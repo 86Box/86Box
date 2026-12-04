@@ -2950,8 +2950,9 @@ pc98_mb_init(const device_t *info)
     d->model     = pc9801_video_get_model(d->video_dev);
     /* VX factory DIP defaults.  In particular SW2 bit 1 must be 1: a zero
      * selects Terminal Mode and the firmware intentionally avoids the normal
-     * local display path.  SW1 bit 0 selects the normal PC-98 24 kHz display. */
-    d->dsw1 = 0x01;
+     * local display path.  SW1 bit 0 selects the normal PC-98 24 kHz display.
+     * SW1-3 reads high for a CRT, rather than a plasma display. */
+    d->dsw1 = PC98_SW1_1 | PC98_SW1_3;
     d->dsw2 = 0xe3;
     if (d->model == PC98_MODEL_VX && machine_get_config_int("gdc_clock_fast"))
         d->dsw2 &= ~0x80u;
