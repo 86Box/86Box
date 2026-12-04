@@ -254,19 +254,17 @@ public:
         return m_buffer;
     }
 
+    // Every access first renders up to now, so that it applies at its own
+    // sample (the OPL4's LD flag also counts samples).
     virtual void write(uint16_t addr, uint8_t data) override
     {
-        // Render elapsed samples before a guest PCM data write changes the voice.
-        if (m_type == FM_YMF278B && (addr & 7) == 5)
-            update();
+        update();
         m_chip.write(addr, data);
     }
 
     virtual uint8_t read(uint16_t addr) override
     {
-        // Advance the wavetable header load before reporting the LD flag.
-        if (m_type == FM_YMF278B && (addr & 7) == 0)
-            update();
+        update();
         return m_chip.read(addr);
     }
 
@@ -279,15 +277,18 @@ public:
 #endif
     }
 
+    // An expiry in CSM mode keys channels on: render up to now first.
     static void timer1(void *priv)
     {
         YMFMChip<ChipType> *drv = (YMFMChip<ChipType> *) priv;
+        drv->update();
         drv->m_engine->engine_timer_expired(0);
     }
 
     static void timer2(void *priv)
     {
         YMFMChip<ChipType> *drv = (YMFMChip<ChipType> *) priv;
+        drv->update();
         drv->m_engine->engine_timer_expired(1);
     }
 
@@ -524,7 +525,6 @@ ymfm_drv_read(uint16_t port, void *priv)
         cycles -= ((int) (isa_timing * 8));
 
     uint8_t ret = drv->read(port);
-    drv->update();
 
     ymfm_log("YMFM read port %04x, status = %02x\n", port, ret);
     return ret;
@@ -539,7 +539,6 @@ ymfm_drv_write(uint16_t port, uint8_t val, void *priv)
     if ((port == 0x380) || (port == 0x381))
         port |= 4;
     drv->write(port, val);
-    drv->update();
 }
 
 static int32_t *
