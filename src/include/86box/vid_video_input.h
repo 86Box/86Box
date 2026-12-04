@@ -108,6 +108,9 @@ extern int  video_input_configured;
 extern char video_input_image[1024];
 extern char video_input_file[1024];
 extern char video_input_url[1024];
+/* RF channel of the virtual station TV tuners receive, in the channel plan
+   of the video standard (video_input_rf_*); 0 for the plan's default. */
+extern int  video_input_rf_channel;
 
 /* Application-wide FFmpeg executable override stored under [Emulator]. */
 extern char video_input_ffmpeg[1024];
@@ -147,6 +150,22 @@ video_input_standard_is_50hz(int standard)
 }
 
 bool video_input_is_50hz(void);
+
+/* The channels an RF modulator of the standard's region offers: US 3-4
+   (M/N), J1-J2, E2-E12 (B), R1-R12 (D), French 2-4 (L') and UHF 21-69 (the
+   other systems). The prefix names them: "" (plain number), "E", "J" or "R". */
+typedef struct video_input_rf_plan_t {
+    const char *prefix;
+    int         first;
+    int         last;
+    int         def;
+} video_input_rf_plan_t;
+
+const video_input_rf_plan_t *video_input_rf_plan(int standard);
+/* Picture carrier of a channel in the standard's plan; 0 when not in it. */
+uint32_t                     video_input_rf_channel_hz(int standard, int channel);
+/* The configured channel, or the plan's default when it is not in the plan. */
+int                          video_input_rf_channel_for(int standard, int channel);
 
 /* Emulated time helper (with optional deterministic override for unit tests). */
 uint64_t video_input_get_emu_time_us(void);

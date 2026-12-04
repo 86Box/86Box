@@ -646,6 +646,50 @@ test_standard_variants(void)
     video_input_set_emu_time_override(false, 0);
 }
 
+/* Channel plans, and the RF channel kept in [Video] unless it is the default. */
+static void
+test_rf_channels(void)
+{
+    mem_ini_t ini = { 0 };
+    char      legacy_ffmpeg[sizeof(video_input_ffmpeg)];
+
+    assert(video_input_rf_channel_hz(VIDEO_INPUT_NTSC_M, 3) == 61250000u);
+    assert(video_input_rf_channel_hz(VIDEO_INPUT_PAL_N, 4) == 67250000u);
+    assert(video_input_rf_channel_hz(VIDEO_INPUT_NTSC_M, 5) == 0);
+    assert(video_input_rf_channel_hz(VIDEO_INPUT_NTSC_M_JP, 2) == 97250000u);
+    assert(video_input_rf_channel_hz(VIDEO_INPUT_PAL_B, 2) == 48250000u);
+    assert(video_input_rf_channel_hz(VIDEO_INPUT_SECAM_B, 5) == 175250000u);
+    assert(video_input_rf_channel_hz(VIDEO_INPUT_PAL_B, 12) == 224250000u);
+    assert(video_input_rf_channel_hz(VIDEO_INPUT_PAL_D, 3) == 77250000u);
+    assert(video_input_rf_channel_hz(VIDEO_INPUT_SECAM_D, 6) == 175250000u);
+    assert(video_input_rf_channel_hz(VIDEO_INPUT_SECAM_LC, 3) == 60500000u);
+    assert(video_input_rf_channel_hz(VIDEO_INPUT_PAL_G, 21) == 471250000u);
+    assert(video_input_rf_channel_hz(VIDEO_INPUT_PAL_I, 36) == 591250000u);
+    assert(video_input_rf_channel_hz(VIDEO_INPUT_SECAM_K, 69) == 855250000u);
+    assert(video_input_rf_channel_hz(VIDEO_INPUT_PAL_60, 20) == 0);
+    assert(video_input_rf_plan(VIDEO_INPUT_SECAM_L)->def == 36);
+    assert(video_input_rf_channel_for(VIDEO_INPUT_PAL_G, 0) == 36);
+    assert(video_input_rf_channel_for(VIDEO_INPUT_PAL_G, 44) == 44);
+    assert(video_input_rf_channel_for(VIDEO_INPUT_NTSC_M, 44) == 3);
+
+    video_input_mode       = VIDEO_INPUT_PATTERN;
+    video_input_standard   = VIDEO_INPUT_PAL_G;
+    video_input_rf_channel = 44;
+    video_input_configured = 1;
+    video_input_save_ini(&ini);
+    video_input_rf_channel = 0;
+    video_input_load_ini(&ini, 0, 0, 0, NULL, legacy_ffmpeg, sizeof(legacy_ffmpeg));
+    assert(video_input_rf_channel == 44);
+
+    video_input_rf_channel = 36;
+    video_input_save_ini(&ini);
+    assert(ini_section_get_int(ini_find_section(&ini, "Video"), "video_input_rf_channel", -1) == -1);
+    video_input_load_ini(&ini, 0, 0, 0, NULL, legacy_ffmpeg, sizeof(legacy_ffmpeg));
+    assert(video_input_rf_channel == 0);
+    video_input_standard = VIDEO_INPUT_NTSC;
+    video_input_mode     = VIDEO_INPUT_OFF;
+}
+
 static void
 test_builtin_sources(void)
 {
@@ -687,6 +731,7 @@ main(void)
     test_capability_resolver();
     test_config_persistence_and_migration();
     test_standard_variants();
+    test_rf_channels();
     test_builtin_sources();
     printf("vid_video_input_test: ALL PASSED\n");
     return 0;

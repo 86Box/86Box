@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* Philips FI1216 MK2 (1997-03-13) and FM1236 (1997-02-03) tuner modules.
  * The guest programs the PLL over I2C. The VM video input is one virtual station,
- * broadcast in the RF system of the VM's video standard on the channel that VCR and
- * console modulators of that region use (philips_tuner_stations).
+ * broadcast in the RF system of the VM's video standard, on the RF channel set in
+ * the VM's video input settings (video_input_rf_channel).
  * The FI1216 receives B/G/H and the FM1236 M/N. The Bt8xx boards' generic tuner
  * (PHILIPS_TUNER_AUTO) stands for the region's model and receives every system.
  * FM band selection is accepted on the FM1236; there is no FM source. */
@@ -33,32 +33,8 @@ typedef enum philips_tuner_system_t {
 typedef struct philips_tuner_station_t {
     uint32_t picture_hz;
     uint8_t  system;
+    bool     japan; /* NTSC-J: the Japanese tuners' IF */
 } philips_tuner_station_t;
-
-/* The virtual station of each video standard: VHF-L channel 3 for the M/N
-   systems (J1 in Japan), E2 for B, UHF 36 for G/H/I/K/L and PAL-60 (a
-   European VCR's modulator), OIRT R1 for D and French band I channel 2 for L'. */
-static const philips_tuner_station_t philips_tuner_stations[VIDEO_INPUT_STANDARD_COUNT] = {
-    [VIDEO_INPUT_NTSC_M]    = { 61250000, TUNER_SYSTEM_MN },
-    [VIDEO_INPUT_PAL_B]     = { 48250000, TUNER_SYSTEM_BG },
-    [VIDEO_INPUT_NTSC_M_JP] = { 91250000, TUNER_SYSTEM_MN },
-    [VIDEO_INPUT_NTSC_KR]   = { 61250000, TUNER_SYSTEM_MN },
-    [VIDEO_INPUT_PAL_G]     = { 591250000, TUNER_SYSTEM_BG },
-    [VIDEO_INPUT_PAL_H]     = { 591250000, TUNER_SYSTEM_BG },
-    [VIDEO_INPUT_PAL_I]     = { 591250000, TUNER_SYSTEM_I },
-    [VIDEO_INPUT_PAL_D]     = { 49750000, TUNER_SYSTEM_DK },
-    [VIDEO_INPUT_PAL_M]     = { 61250000, TUNER_SYSTEM_MN },
-    [VIDEO_INPUT_PAL_N]     = { 61250000, TUNER_SYSTEM_MN },
-    [VIDEO_INPUT_PAL_NC]    = { 61250000, TUNER_SYSTEM_MN },
-    [VIDEO_INPUT_PAL_60]    = { 591250000, TUNER_SYSTEM_BG },
-    [VIDEO_INPUT_SECAM_B]   = { 48250000, TUNER_SYSTEM_BG },
-    [VIDEO_INPUT_SECAM_G]   = { 591250000, TUNER_SYSTEM_BG },
-    [VIDEO_INPUT_SECAM_H]   = { 591250000, TUNER_SYSTEM_BG },
-    [VIDEO_INPUT_SECAM_D]   = { 49750000, TUNER_SYSTEM_DK },
-    [VIDEO_INPUT_SECAM_K]   = { 591250000, TUNER_SYSTEM_DK },
-    [VIDEO_INPUT_SECAM_L]   = { 591250000, TUNER_SYSTEM_L },
-    [VIDEO_INPUT_SECAM_LC]  = { 55750000, TUNER_SYSTEM_LC }
-};
 
 struct philips_tuner_t {
     void                   *bus;
@@ -74,14 +50,47 @@ struct philips_tuner_t {
     bool                    power_on;
 };
 
-static const philips_tuner_station_t *
+static philips_tuner_station_t
 philips_tuner_station(void)
 {
-    const int standard = video_input_standard;
+    int standard = video_input_standard;
 
     if (standard < 0 || standard >= VIDEO_INPUT_STANDARD_COUNT)
-        return &philips_tuner_stations[VIDEO_INPUT_NTSC_M];
-    return &philips_tuner_stations[standard];
+        standard = VIDEO_INPUT_NTSC_M;
+
+    philips_tuner_station_t station = {
+        .picture_hz = video_input_rf_channel_hz(standard,
+                                                video_input_rf_channel_for(standard, video_input_rf_channel)),
+        .japan      = standard == VIDEO_INPUT_NTSC_M_JP
+    };
+    switch (standard) {
+        case VIDEO_INPUT_NTSC_M:
+        case VIDEO_INPUT_NTSC_M_JP:
+        case VIDEO_INPUT_NTSC_KR:
+        case VIDEO_INPUT_PAL_M:
+        case VIDEO_INPUT_PAL_N:
+        case VIDEO_INPUT_PAL_NC:
+            station.system = TUNER_SYSTEM_MN;
+            break;
+        case VIDEO_INPUT_PAL_I:
+            station.system = TUNER_SYSTEM_I;
+            break;
+        case VIDEO_INPUT_PAL_D:
+        case VIDEO_INPUT_SECAM_D:
+        case VIDEO_INPUT_SECAM_K:
+            station.system = TUNER_SYSTEM_DK;
+            break;
+        case VIDEO_INPUT_SECAM_L:
+            station.system = TUNER_SYSTEM_L;
+            break;
+        case VIDEO_INPUT_SECAM_LC:
+            station.system = TUNER_SYSTEM_LC;
+            break;
+        default: /* B/G/H, and PAL-60 from a European VCR's modulator */
+            station.system = TUNER_SYSTEM_BG;
+            break;
+    }
+    return station;
 }
 
 static bool
@@ -104,8 +113,7 @@ philips_tuner_picture_if(const philips_tuner_t *tuner, const philips_tuner_stati
 {
     switch (station->system) {
         case TUNER_SYSTEM_MN:
-            if (tuner->model == PHILIPS_TUNER_AUTO &&
-                station == &philips_tuner_stations[VIDEO_INPUT_NTSC_M_JP])
+            if (tuner->model == PHILIPS_TUNER_AUTO && station->japan)
                 return 58750000;
             return 45750000;
         case TUNER_SYSTEM_LC:
@@ -165,10 +173,10 @@ philips_tuner_locked(const philips_tuner_t *tuner)
 static int
 philips_tuner_offset(const philips_tuner_t *tuner)
 {
-    const philips_tuner_station_t *station = philips_tuner_station();
+    const philips_tuner_station_t station = philips_tuner_station();
 
     return (int) ((int64_t) tuner->divider * philips_tuner_step(tuner) -
-                  philips_tuner_picture_if(tuner, station) - (int64_t) station->picture_hz);
+                  philips_tuner_picture_if(tuner, &station) - (int64_t) station.picture_hz);
 }
 
 bool
@@ -177,9 +185,9 @@ philips_tuner_is_tuned(const philips_tuner_t *tuner)
     if (!tuner)
         return false;
 
-    const philips_tuner_station_t *station = philips_tuner_station();
-    if (!philips_tuner_receives(tuner, station) ||
-        philips_tuner_band(tuner) != philips_tuner_station_band(station) || philips_tuner_radio(tuner) ||
+    const philips_tuner_station_t station = philips_tuner_station();
+    if (!philips_tuner_receives(tuner, &station) ||
+        philips_tuner_band(tuner) != philips_tuner_station_band(&station) || philips_tuner_radio(tuner) ||
         (tuner->model == PHILIPS_TUNER_FM1236 && (tuner->ports & 1)) ||
         !philips_tuner_locked(tuner))
         return false;

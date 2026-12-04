@@ -158,6 +158,7 @@ SettingsDisplay::SettingsDisplay(QWidget *parent)
     }
     const int stdIdx = ui->comboBoxVideoInputStandard->findData(video_input_standard);
     ui->comboBoxVideoInputStandard->setCurrentIndex(stdIdx >= 0 ? stdIdx : 0);
+    updateVideoInputRfChannels(video_input_rf_channel);
 
     QStringList imageExts = qt_video_input_supported_image_extensions();
     if (imageExts.isEmpty())
@@ -173,6 +174,8 @@ SettingsDisplay::SettingsDisplay(QWidget *parent)
         updateVideoInputControls();
     });
     connect(ui->comboBoxVideoInputStandard, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) {
+        /* Keep the channel number when the new standard's plan has it. */
+        updateVideoInputRfChannels(ui->comboBoxVideoInputRfChannel->currentData().toInt());
         updateVideoInputStatus();
     });
     connect(ui->fileFieldVideoInputImage, &FileField::fileSelected, this, [this](const QString &) { updateVideoInputStatus(); });
@@ -236,6 +239,8 @@ SettingsDisplay::changed()
                                 (soft_changed ? SETTINGS_CHANGED : 0);
     if (ui->comboBoxVideoInputMode->currentData().toInt() != video_input_mode ||
         ui->comboBoxVideoInputStandard->currentData().toInt() != video_input_standard ||
+        ui->comboBoxVideoInputRfChannel->currentData().toInt() !=
+            video_input_rf_channel_for(video_input_standard, video_input_rf_channel) ||
         ui->fileFieldVideoInputImage->fileName() != QString::fromUtf8(video_input_image) ||
         ui->fileFieldVideoInputFile->fileName() != QString::fromUtf8(video_input_file) ||
         ui->lineEditVideoInputUrl->text() != QString::fromUtf8(video_input_url)) {
@@ -272,6 +277,8 @@ SettingsDisplay::save(int soft)
 
     video_input_mode       = newMode;
     video_input_standard   = newStandard;
+    /* The tuners read the channel as they go: no source restart. */
+    video_input_rf_channel = selectedVideoInputRfChannel();
     video_input_configured = 1;
     strncpy(video_input_image, newImage.constData(), sizeof(video_input_image) - 1);
     video_input_image[sizeof(video_input_image) - 1] = '\0';
@@ -408,6 +415,8 @@ SettingsDisplay::updateVideoInputControls()
 
     ui->labelVideoInputStandard->setVisible(!off);
     ui->comboBoxVideoInputStandard->setVisible(!off);
+    ui->labelVideoInputRfChannel->setVisible(!off);
+    ui->comboBoxVideoInputRfChannel->setVisible(!off);
     ui->labelVideoInputImage->setVisible(image);
     ui->fileFieldVideoInputImage->setVisible(image);
     ui->labelVideoInputFile->setVisible(file || raw);
@@ -420,6 +429,35 @@ SettingsDisplay::updateVideoInputControls()
     ui->lineEditVideoInputUrl->setVisible(stream);
 
     updateVideoInputStatus();
+}
+
+void
+SettingsDisplay::updateVideoInputRfChannels(int channel)
+{
+    const int                    standard = ui->comboBoxVideoInputStandard->currentData().toInt();
+    const video_input_rf_plan_t *plan     = video_input_rf_plan(standard);
+
+    channel = video_input_rf_channel_for(standard, channel);
+    ui->comboBoxVideoInputRfChannel->blockSignals(true);
+    ui->comboBoxVideoInputRfChannel->clear();
+    for (int ch = plan->first; ch <= plan->last; ch++) {
+        const double  mhz  = video_input_rf_channel_hz(standard, ch) / 1000000.0;
+        const QString name = plan->prefix[0] ? QString::fromLatin1(plan->prefix) + QString::number(ch) :
+                                               tr("Channel %1").arg(ch);
+        ui->comboBoxVideoInputRfChannel->addItem(tr("%1 (%L2 MHz)").arg(name).arg(mhz, 0, 'f', 2), ch);
+    }
+    ui->comboBoxVideoInputRfChannel->setCurrentIndex(ui->comboBoxVideoInputRfChannel->findData(channel));
+    ui->comboBoxVideoInputRfChannel->blockSignals(false);
+}
+
+/* The channel to save: 0 for the plan's default, so a standard change keeps the default. */
+int
+SettingsDisplay::selectedVideoInputRfChannel() const
+{
+    const int standard = ui->comboBoxVideoInputStandard->currentData().toInt();
+    const int channel  = ui->comboBoxVideoInputRfChannel->currentData().toInt();
+
+    return (channel == video_input_rf_plan(standard)->def) ? 0 : channel;
 }
 
 void

@@ -30,6 +30,7 @@ char video_input_image[1024];
 char video_input_file[1024];
 char video_input_url[1024];
 char video_input_ffmpeg[1024];
+int  video_input_rf_channel = 0;
 
 struct video_input_consumer_t {
     video_input_notify_cb_t        on_change;
@@ -161,6 +162,92 @@ bool
 video_input_is_50hz(void)
 {
     return video_input_standard_is_50hz(video_input_standard);
+}
+
+enum {
+    RF_PLAN_US,
+    RF_PLAN_JP,
+    RF_PLAN_CCIR_VHF,
+    RF_PLAN_OIRT_VHF,
+    RF_PLAN_FR_VHF,
+    RF_PLAN_UHF
+};
+
+static const video_input_rf_plan_t rf_plans[] = {
+    [RF_PLAN_US]       = { "", 3, 4, 3 },
+    [RF_PLAN_JP]       = { "J", 1, 2, 1 },
+    [RF_PLAN_CCIR_VHF] = { "E", 2, 12, 2 },
+    [RF_PLAN_OIRT_VHF] = { "R", 1, 12, 1 },
+    [RF_PLAN_FR_VHF]   = { "", 2, 4, 2 },
+    [RF_PLAN_UHF]      = { "E", 21, 69, 36 }
+};
+
+static int
+rf_plan_index(int standard)
+{
+    switch (standard) {
+        case VIDEO_INPUT_NTSC_M:
+        case VIDEO_INPUT_NTSC_KR:
+        case VIDEO_INPUT_PAL_M:
+        case VIDEO_INPUT_PAL_N:
+        case VIDEO_INPUT_PAL_NC:
+            return RF_PLAN_US;
+        case VIDEO_INPUT_NTSC_M_JP:
+            return RF_PLAN_JP;
+        case VIDEO_INPUT_PAL_B:
+        case VIDEO_INPUT_SECAM_B:
+            return RF_PLAN_CCIR_VHF;
+        case VIDEO_INPUT_PAL_D:
+        case VIDEO_INPUT_SECAM_D:
+            return RF_PLAN_OIRT_VHF;
+        case VIDEO_INPUT_SECAM_LC:
+            return RF_PLAN_FR_VHF;
+        default: /* G/H/I/K/L, and PAL-60 from a European VCR's modulator */
+            return RF_PLAN_UHF;
+    }
+}
+
+const video_input_rf_plan_t *
+video_input_rf_plan(int standard)
+{
+    return &rf_plans[rf_plan_index(standard)];
+}
+
+uint32_t
+video_input_rf_channel_hz(int standard, int channel)
+{
+    static const uint32_t oirt_band1_2[] = { 49750000, 59250000, 77250000, 85250000, 93250000 };
+    static const uint32_t fr_band1[]     = { 55750000, 60500000, 63750000 };
+    const int             plan           = rf_plan_index(standard);
+
+    if (channel < rf_plans[plan].first || channel > rf_plans[plan].last)
+        return 0;
+    switch (plan) {
+        case RF_PLAN_US:
+            return 61250000u + 6000000u * (channel - 3);
+        case RF_PLAN_JP:
+            return 91250000u + 6000000u * (channel - 1);
+        case RF_PLAN_CCIR_VHF:
+            if (channel <= 4)
+                return 48250000u + 7000000u * (channel - 2);
+            return 175250000u + 7000000u * (channel - 5);
+        case RF_PLAN_OIRT_VHF:
+            if (channel <= 5)
+                return oirt_band1_2[channel - 1];
+            return 175250000u + 8000000u * (channel - 6);
+        case RF_PLAN_FR_VHF:
+            return fr_band1[channel - 2];
+        default:
+            return 471250000u + 8000000u * (channel - 21);
+    }
+}
+
+int
+video_input_rf_channel_for(int standard, int channel)
+{
+    const video_input_rf_plan_t *plan = video_input_rf_plan(standard);
+
+    return (channel >= plan->first && channel <= plan->last) ? channel : plan->def;
 }
 
 static const device_config_t *
@@ -699,6 +786,7 @@ video_input_load_ini(void *ini_ptr, int machine_id, int primary_card, int second
 
     video_input_mode       = VIDEO_INPUT_OFF;
     video_input_standard   = VIDEO_INPUT_NTSC;
+    video_input_rf_channel = 0;
     video_input_configured = 0;
     video_input_image[0]   = '\0';
     video_input_file[0]    = '\0';
@@ -707,6 +795,7 @@ video_input_load_ini(void *ini_ptr, int machine_id, int primary_card, int second
     const int standard = ini_section_get_int(cat, "video_input_standard", VIDEO_INPUT_NTSC);
     if (standard >= 0 && standard < VIDEO_INPUT_STANDARD_COUNT)
         video_input_standard = standard;
+    video_input_rf_channel = ini_section_get_int(cat, "video_input_rf_channel", 0);
     strncpy(video_input_image, ini_section_get_string(cat, "video_input_image", (char *) ""), sizeof(video_input_image) - 1);
     strncpy(video_input_file, ini_section_get_string(cat, "video_input_file", (char *) ""), sizeof(video_input_file) - 1);
     strncpy(video_input_url, ini_section_get_string(cat, "video_input_url", (char *) ""), sizeof(video_input_url) - 1);
@@ -783,6 +872,12 @@ video_input_save_ini(void *ini_ptr)
         ini_section_set_int(cat, "video_input_standard", video_input_standard);
     else
         ini_section_delete_var(cat, "video_input_standard");
+
+    if (video_input_rf_channel &&
+        video_input_rf_channel != video_input_rf_plan(video_input_standard)->def)
+        ini_section_set_int(cat, "video_input_rf_channel", video_input_rf_channel);
+    else
+        ini_section_delete_var(cat, "video_input_rf_channel");
 
     if (video_input_image[0])
         ini_section_set_string(cat, "video_input_image", video_input_image);
