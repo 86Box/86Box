@@ -237,6 +237,10 @@ load_global_sound(void)
     p = ini_section_get_string(cat, "sound_output_device", "");
     strncpy(sound_output_device, p, sizeof(sound_output_device) - 1);
     sound_output_device[sizeof(sound_output_device) - 1] = '\0';
+
+    p = ini_section_get_string(cat, "sound_resampler", "");
+    strncpy(sound_resampler, p, sizeof(sound_resampler) - 1);
+    sound_resampler[sizeof(sound_resampler) - 1] = '\0';
 }
 
 static void
@@ -3627,6 +3631,11 @@ save_global_sound(void)
         ini_section_delete_var(cat, "sound_output_device");
     else
         ini_section_set_string(cat, "sound_output_device", sound_output_device);
+
+    if (sound_resampler[0] == '\0')
+        ini_section_delete_var(cat, "sound_resampler");
+    else
+        ini_section_set_string(cat, "sound_resampler", sound_resampler);
 }
 
 static void
