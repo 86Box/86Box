@@ -23,6 +23,7 @@
 
 extern const device_t aic7880_pci_device;
 extern const device_t aic7890_pci_device;
+extern const device_t aic7896_pci_device;
 extern const device_t aha274x_device;
 extern const device_t aha2940_pci_device;
 extern const device_t aha2940u_pci_device;

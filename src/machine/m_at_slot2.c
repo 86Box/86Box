@@ -140,23 +140,9 @@ const device_t s2dge_device = {
     .config        = s2dge_config
 };
 
-int
-machine_at_s2dge_init(const machine_t *model)
+static void
+machine_at_s2dg_common_init(const machine_t *model)
 {
-    int         ret;
-    const char *fn;
-
-    if (!device_available(model->device))
-        return 0;
-
-    device_context(model->device);
-    fn  = device_get_bios_file(machine_get_device(machine), device_get_config_bios("bios"), 0);
-    ret = bios_load_linear(fn, 0x000c0000, 262144, 0);
-    device_context_restore();
-
-    if (bios_only || !ret)
-        return ret;
-
     machine_at_common_init(model);
 
     pci_init(PCI_CONFIG_TYPE_1);
@@ -178,7 +164,7 @@ machine_at_s2dge_init(const machine_t *model)
         device_add(machine_get_scsi_device(machine));
     spd_register(SPD_TYPE_SDRAM, 0xF, 512);
     {
-        /* Keep S2DGE APIC wiring local: install IOAPIC, then bind board IRQ map. */
+        /* Keep S2DG APIC wiring local: install IOAPIC, then bind board IRQ map. */
         static const ioapic_legacy_irq_routing_t s2dge_irq_routing = {
             .irq_to_intin  = IOAPIC_LEGACY_IRQ_ROUTE_ISA,
             .pirq_to_intin = IOAPIC_PIRQ_ROUTE_82093AA
@@ -194,6 +180,42 @@ machine_at_s2dge_init(const machine_t *model)
     hwm_values.fans[1]         = 0; /* no CPU2 fan */
     hwm_values.temperatures[0] = 0; /* unused */
     hwm_values.temperatures[2] = 0; /* CPU2? */
+}
+
+int
+machine_at_s2dg2_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/s2dg2/s2dg2.rom",
+                           0x000c0000, 262144, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_s2dg_common_init(model);
+
+    return ret;
+}
+
+int
+machine_at_s2dge_init(const machine_t *model)
+{
+    int         ret;
+    const char *fn;
+
+    if (!device_available(model->device))
+        return 0;
+
+    device_context(model->device);
+    fn  = device_get_bios_file(machine_get_device(machine), device_get_config_bios("bios"), 0);
+    ret = bios_load_linear(fn, 0x000c0000, 262144, 0);
+    device_context_restore();
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_s2dg_common_init(model);
 
     return ret;
 }
