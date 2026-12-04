@@ -562,8 +562,7 @@ banshee_vin_input_enabled(void *priv)
     if (banshee->saa7114)
         return saa7114_input_enabled(banshee->saa7114);
     /* The 3500 TV's RF tuner feeds VIN3 (VPX FP 21h selector 0). */
-    return !banshee->tuner || vpx3225d_luma_input(&banshee->vpx) != 0 ||
-           philips_tuner_is_tuned(banshee->tuner);
+    return philips_tuner_select(banshee->tuner, vpx3225d_luma_input(&banshee->vpx) == 0);
 }
 
 static unsigned
@@ -4024,8 +4023,11 @@ banshee_init_common(const device_t *info, const char *fn, const int has_sgram,
         msp3405d_reset(&banshee->msp);
         msp3405d_i2c_attach(tv_bus, MSP3405D_DEFAULT_ADDRESS, &banshee->msp, banshee_vin_input_enabled, banshee);
         /* The tuner's FM IF goes to the MSP's sound IF input. */
-        if (banshee->tuner)
+        if (banshee->tuner) {
             msp3405d_set_radio_source(&banshee->msp, banshee_radio);
+            /* And its TV sound IF: the tuned station's sound. */
+            msp3405d_set_video_source(&banshee->msp, banshee->vin_consumer);
+        }
         /* The board's audio out (MSP SCART1) goes to the sound card's line in. */
         msp3405d_audio_attach(&banshee->msp);
     }

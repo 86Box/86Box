@@ -64,6 +64,7 @@ msp3405d_reset(msp3405d_t *msp)
     struct fm_radio_receiver_t *(*radio)(void *) = msp->radio;
     const bool radio_carrier = msp->radio_carrier;
     const bool radio_stereo  = msp->radio_stereo;
+    struct video_input_consumer_t *source = msp->source;
 
     memset(msp, 0, sizeof(*msp));
     msp->carrier        = carrier;
@@ -74,6 +75,7 @@ msp3405d_reset(msp3405d_t *msp)
     msp->radio          = radio;
     msp->radio_carrier  = radio_carrier;
     msp->radio_stereo   = radio_stereo;
+    msp->source         = source;
     msp3405d_reset_regs(msp);
 }
 

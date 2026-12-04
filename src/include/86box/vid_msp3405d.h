@@ -7,6 +7,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include <86box/vid_video_input.h>
+
 /* ADR_SEL low: write 80h / read 81h. */
 #define MSP3405D_DEFAULT_ADDRESS 0x40u
 
@@ -81,6 +83,11 @@ typedef struct msp3405d_t {
     bool     audio_attached;
     uint32_t audio_pos;     /* 16.16 position between audio_prev and the next frame */
     int16_t  audio_prev[2]; /* last source frame used */
+
+    /* The board's video input consumer, when the card routes its tuner's
+     * stations to it (NULL: the VM-wide video input). */
+    struct video_input_consumer_t *source;
+    video_input_audio_reader_t     source_reader;
 } msp3405d_t;
 
 /* The sound carrier of the input's TV system (table 3-1). */
@@ -121,6 +128,9 @@ void     msp3405d_i2c_attach(void *i2c_bus, uint8_t addr7, msp3405d_t *msp,
 void     msp3405d_set_radio_source(msp3405d_t *msp,
                                    struct fm_radio_receiver_t *(*radio)(void *priv));
 void     msp3405d_i2c_detach(void *i2c_bus, uint8_t addr7, msp3405d_t *msp);
+/* Takes the input carrier and audio from what the consumer receives (the
+ * tuned TV station) after input_enabled has routed it. */
+void     msp3405d_set_video_source(msp3405d_t *msp, struct video_input_consumer_t *source);
 
 /* Cables the SCART1 output to the sound cards' line in, fed from the
  * VM-wide video input's audio. */

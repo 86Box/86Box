@@ -184,7 +184,7 @@ saa7114_input_enabled(const void *priv)
     const saa7114_t *dev = priv;
 
     /* Use AI12 for the tuner's composite output with the alternate decoder. */
-    return !dev->tuner || (dev->regs[0x02] & 0x0f) != 1 || philips_tuner_is_tuned(dev->tuner);
+    return philips_tuner_select(dev->tuner, (dev->regs[0x02] & 0x0f) == 1);
 }
 
 /* The active task's register set: 90h (A) or C0h (B); 0 for none. */

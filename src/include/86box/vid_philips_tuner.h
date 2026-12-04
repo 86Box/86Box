@@ -21,8 +21,15 @@ philips_tuner_t *philips_tuner_init(void *bus, uint8_t addr, philips_tuner_model
 void philips_tuner_close(philips_tuner_t *tuner);
 void philips_tuner_reset(philips_tuner_t *tuner);
 
-/* Whether the PLL and RF input are set to receive the VM's virtual TV station. */
+/* Whether the PLL and RF input are set to receive one of the VM's virtual TV
+   stations (tv_station.h). */
 bool philips_tuner_is_tuned(const philips_tuner_t *tuner);
+
+/* The card's video input routing: with rf set (the decoder is on the
+   tuner's output) the tuner's consumer receives the tuned station, nothing
+   when it is not tuned; otherwise the VM's video input. Returns whether the
+   input has a station or the video input (true without a tuner). */
+bool philips_tuner_select(const philips_tuner_t *tuner, bool rf);
 
 /* The FM receiver, while the tuner is in FM mode (port P2); NULL otherwise
    and on tuners without FM. */

@@ -60,7 +60,9 @@ msp3405d_i2c_start(void *bus, uint8_t addr, uint8_t read, void *priv)
     fm_radio_receiver_t *rx = msp3405d_radio(msp);
     msp3405d_set_radio(msp, rx && fm_radio_receiver_signal(rx) >= 3, fm_radio_receiver_stereo(rx));
     /* A tuner in FM mode has no TV sound carrier to give. */
-    msp3405d_set_input(msp, !rx && video_input_mode != VIDEO_INPUT_OFF && msp3405d_input_enabled(msp),
+    const bool enabled = !rx && msp3405d_input_enabled(msp);
+    const bool on_air  = msp->source ? video_input_consumer_on_air(msp->source) : video_input_mode != VIDEO_INPUT_OFF;
+    msp3405d_set_input(msp, enabled && on_air,
                        msp3405d_sound_if(video_input_standard));
     msp3405d_start(msp, read != 0u);
     return 1;
@@ -111,6 +113,15 @@ msp3405d_set_radio_source(msp3405d_t *msp, fm_radio_receiver_t *(*radio)(void *p
 }
 
 void
+msp3405d_set_video_source(msp3405d_t *msp, struct video_input_consumer_t *source)
+{
+    if (msp) {
+        msp->source = source;
+        video_input_audio_reader_reset(&msp->source_reader);
+    }
+}
+
+void
 msp3405d_i2c_detach(void *i2c_bus, uint8_t addr7, msp3405d_t *msp)
 {
     if (!i2c_bus || !msp)
@@ -148,9 +159,16 @@ msp3405d_audio_mix(int16_t *buffer, int frames, int rate, void *priv)
         /* The tuner is in FM mode: the demodulator hears the radio station. */
         fm_radio_receiver_read(rx, &in[2], (size_t) needed, VIDEO_INPUT_AUDIO_RATE);
         got = (size_t) needed;
-    } else
-        got = video_input_read_audio(&in[2], (size_t) needed);
-    if (!rx && !msp3405d_input_enabled(msp)) {
+    }
+    const bool enabled = rx || msp3405d_input_enabled(msp);
+    if (!rx) {
+        if (msp->source)
+            got = video_input_consumer_audio_read(msp->source, &msp->source_reader, &in[2], (size_t) needed,
+                                                  VIDEO_INPUT_AUDIO_RATE) ? (size_t) needed : 0;
+        else
+            got = video_input_read_audio(&in[2], (size_t) needed);
+    }
+    if (!enabled) {
         in[0] = in[1] = 0;
         got = 0;
     }

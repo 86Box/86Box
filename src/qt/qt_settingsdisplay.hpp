@@ -3,6 +3,12 @@
 
 #include <QWidget>
 
+#include <vector>
+
+extern "C" {
+#include <86box/tv_station.h>
+}
+
 #define VIDEOCARD_MAX 2
 
 namespace Ui {
@@ -55,6 +61,8 @@ private slots:
 
     void on_pushButtonExportDefault_clicked();
 
+    void on_pushButtonTVStations_clicked();
+
 private:
     Ui::SettingsDisplay *ui;
 
@@ -82,6 +90,9 @@ private:
     int  selectedVideoInputRfChannel() const;
 
     void updateDisplay();
+
+    std::vector<tv_station_t> tvStations;
+    bool                      tvStationsChanged() const;
 
     int cga_hue, cga_saturation, cga_sharpness, cga_brightness, cga_contrast;
 
