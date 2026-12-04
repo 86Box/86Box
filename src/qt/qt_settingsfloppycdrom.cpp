@@ -156,18 +156,33 @@ CDROMName(int type)
     int dvd  = cdrom_get_dvd_speed(type);
     int hd   = cdrom_get_hd_speed(type);
     QStringList parts;
-    if (cd > 0 && cd != -1) parts << QString("%1x CD-ROM").arg(cd);
-    if (cdr) parts << QString("CD-R");
-    if (cdrw) parts << QString("CD-RW");
-    if (dvd > 0 && dvd != -1) parts << QString("%1x DVD-ROM").arg(dvd);
+    if (cd > 0 && cd != -1)
+        parts << QString((dvd != 0) ? "%1x CD" : "%1x").arg(cd);
+
+    if (cdrw)
+        parts << QString("CD-RW");
+    else if (cdr)
+        parts << QString("CD-R");
+
+    if (dvd > 0 && dvd != -1)
+        parts << QString("%1x DVD").arg(dvd);
+    else if (dvd == -1)
+        parts << QString("DVD");
+
     if (hd > 0 && hd != -1) {
         if (cdrom_drive_types[type].hd_type == 1)
-            parts << QString("%1x HD DVD-ROM").arg(hd);
+            parts << QString("%1x HD").arg(hd);
         else
-            parts << QString("%1x Blu-ray").arg(hd);
+            parts << QString("%1x BD").arg(hd);
+    } else if (hd == -1) {
+        if ((cdrom_drive_types[type].hd_type == 1) || (QString(cdrom_drive_types[type].internal_name) == "86ultra"))
+            parts << QString("HD");
+
+        if (cdrom_drive_types[type].hd_type == 0)
+            parts << QString("BD");
     }
     if (!parts.isEmpty())
-        name += " (" + parts.join(" / ") + ")";
+        name += " (" + parts.join("/") + ")";
     return name;
 }
 
