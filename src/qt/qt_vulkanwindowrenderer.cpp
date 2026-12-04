@@ -1239,13 +1239,16 @@ VulkanWindowRenderer::render()
             plat_tempfile(fn, NULL, (char *) ".png");
             strcat(path, fn);
 
-            unsigned char *rgb = (unsigned char *) calloc(1, (size_t) width * height * 4);
-            for (int i = 0; i < (width * height * 4); i += 4) {
-                uint32_t pixel = *reinterpret_cast<uint32_t *>(&(scrShotImageMapPtr[i]));
-                memcpy(&(rgb[(i / 4) * 3]), &pixel, 3);
+            /* The mapped image's row pitch can be larger than its width, so copy it row by row. */
+            unsigned char *rgb = (unsigned char *) calloc(1, (size_t) width * height * 3);
+            for (int y = 0; y < height; y++) {
+                const uint8_t *src = scrShotImageMapPtr + ((size_t) y * scrShotImagePitch);
+                unsigned char *dst = rgb + ((size_t) y * width * 3);
+                for (int x = 0; x < width; x++)
+                    memcpy(&dst[x * 3], &src[x * 4], 3);
             }
 
-            QImage image((uchar*)rgb, width, height, (scrShotImagePitch / 4) * 3, QImage::Format_RGB888);
+            QImage image((uchar*)rgb, width, height, width * 3, QImage::Format_RGB888);
             image.rgbSwapped().save(path, "png");
             free(rgb);
             monitors[r_monitor_index].mon_screenshots--;
@@ -1253,13 +1256,16 @@ VulkanWindowRenderer::render()
         if (monitors[r_monitor_index].mon_screenshots_clipboard) {
             int  width = curExtent.width, height = curExtent.height;
 
-            unsigned char *rgb = (unsigned char *) calloc(1, (size_t) width * height * 4);
-            for (int i = 0; i < (width * height * 4); i += 4) {
-                uint32_t pixel = *reinterpret_cast<uint32_t *>(&(scrShotImageMapPtr[i]));
-                memcpy(&(rgb[(i / 4) * 3]), &pixel, 3);
+            /* The mapped image's row pitch can be larger than its width, so copy it row by row. */
+            unsigned char *rgb = (unsigned char *) calloc(1, (size_t) width * height * 3);
+            for (int y = 0; y < height; y++) {
+                const uint8_t *src = scrShotImageMapPtr + ((size_t) y * scrShotImagePitch);
+                unsigned char *dst = rgb + ((size_t) y * width * 3);
+                for (int x = 0; x < width; x++)
+                    memcpy(&dst[x * 3], &src[x * 4], 3);
             }
 
-            QImage image((uchar*)rgb, width, height, (scrShotImagePitch / 4) * 3, QImage::Format_RGB888);
+            QImage image((uchar*)rgb, width, height, width * 3, QImage::Format_RGB888);
             util::copyImageToClipboard(image.rgbSwapped());
             free(rgb);
             monitors[r_monitor_index].mon_screenshots_clipboard--;
