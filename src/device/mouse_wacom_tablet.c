@@ -461,14 +461,41 @@ summa_push_str(mouse_wacom_t *wacom, const char *str)
     fifo8_push_all(&wacom->data, (const uint8_t *) str, (uint32_t) strlen(str));
 }
 
+/* Active area of the emulated tablet, in inches. Drivers for the emulated
+   tablet scale its full coordinate range to the screen (the AutoCAD and
+   SummaSketch MM drivers expect 12" x 12"), so the host pointer has to span
+   that range rather than the smaller SD-510C area. The MM 961 is 6" x 9"
+   (vertical) by default and 9" x 6" when set horizontal. */
+static void
+summa_get_area(const mouse_wacom_t *wacom, double *w, double *h)
+{
+    switch (wacom->summa.set) {
+        case SUMMA_BITPAD:
+            *w = 11.0;
+            *h = 11.0;
+            break;
+        case SUMMA_MM961:
+            *w = wacom->summa.horizontal ? 9.0 : 6.0;
+            *h = wacom->summa.horizontal ? 6.0 : 9.0;
+            break;
+        case SUMMA_MM1201:
+            *w = 12.0;
+            *h = 12.0;
+            break;
+        default:
+            *w = SD510_WIDTH_IN;
+            *h = SD510_HEIGHT_IN;
+            break;
+    }
+}
+
 /* Bit Pad Two and MM 1201 origin is the lower left corner. The MM 1201 can
-   move it to the upper left; the MM 961 is 6" x 9" (vertical) by default
-   and 9" x 6" when set horizontal, which scales the area accordingly. */
+   move it to the upper left. */
 static void
 summa_get_position(mouse_wacom_t *wacom, int *x, int *y)
 {
-    double w  = SD510_WIDTH_IN;
-    double h  = SD510_HEIGHT_IN;
+    double w;
+    double h;
     double fx;
     double fy;
 
@@ -478,10 +505,7 @@ summa_get_position(mouse_wacom_t *wacom, int *x, int *y)
     fx = (fx < 0.0) ? 0.0 : ((fx > 1.0) ? 1.0 : fx);
     fy = (fy < 0.0) ? 0.0 : ((fy > 1.0) ? 1.0 : fy);
 
-    if ((wacom->summa.set == SUMMA_MM961) && !wacom->summa.horizontal) {
-        w = SD510_HEIGHT_IN;
-        h = SD510_WIDTH_IN;
-    }
+    summa_get_area(wacom, &w, &h);
     if (!((wacom->summa.set == SUMMA_MM1201) && wacom->summa.origin_upper))
         fy = 1.0 - fy;
 
@@ -637,15 +661,12 @@ static void
 summa_send_config_mm(mouse_wacom_t *wacom)
 {
     uint8_t data[5];
-    double  w = SD510_WIDTH_IN;
-    double  h = SD510_HEIGHT_IN;
+    double  w;
+    double  h;
     int     mx;
     int     my;
 
-    if ((wacom->summa.set == SUMMA_MM961) && !wacom->summa.horizontal) {
-        w = SD510_HEIGHT_IN;
-        h = SD510_WIDTH_IN;
-    }
+    summa_get_area(wacom, &w, &h);
     mx = summa_clamp((int) (w * wacom->summa.res_x), 0, 16383);
     my = summa_clamp((int) (h * wacom->summa.res_y), 0, 16383);
 
