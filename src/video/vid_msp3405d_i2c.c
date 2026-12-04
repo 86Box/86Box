@@ -154,7 +154,7 @@ msp3405d_audio_mix(int16_t *buffer, int frames, int rate, void *priv)
     in[0] = msp->audio_prev[0];
     in[1] = msp->audio_prev[1];
     fm_radio_receiver_t *rx = msp3405d_radio(msp);
-    size_t got;
+    size_t got = 0;
     if (rx) {
         /* The tuner is in FM mode: the demodulator hears the radio station. */
         fm_radio_receiver_read(rx, &in[2], (size_t) needed, VIDEO_INPUT_AUDIO_RATE);
