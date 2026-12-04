@@ -20,9 +20,11 @@
 #include <wchar.h>
 #define HAVE_STDARG_H
 #include <86box/86box.h>
+#include <86box/automation.h>
 #include <86box/machine.h>
 #include "cpu.h"
 #include "x86.h"
+#include <86box/ui.h>
 #include <86box/io.h>
 #include <86box/pic.h>
 #include <86box/mem.h>
@@ -78,8 +80,11 @@ uint32_t    pci_size = 0x1000;
 
 static pci_card_t  pci_cards[PCI_CARDS_NUM];
 static pci_card_desc_t  pci_card_descs[PCI_CARDS_NUM];
+/* Cards dropped without an add-in slot during the last registration. */
+static const char *pci_dropped_cards[PCI_CARDS_NUM];
 /* Numbering of the add-in slots, in the order the machine registers them. */
 static uint8_t     last_slot_number;
+static uint8_t     pci_dropped_num;
 static uint8_t     pci_pmc = 0;
 static uint8_t     last_pci_card = 0;
 static uint8_t     last_normal_pci_card = 0;
@@ -1385,8 +1390,14 @@ pci_register_card(int pci_card)
 
                 ret = i;
             } else if ((dev->type & PCI_ADD_MASK) == PCI_CARD_NORMAL) {
-                /* A card the user selected has nowhere to go: say so instead of silently dropping it. */
-                pci_log("pci_register_card(): no free slot for a PCI card, dropping it\n");
+                /* A card the user selected has nowhere to go: keep its name for
+                   the single report shown after the whole registration pass. */
+                const char *name = device_get_name_from_priv(dev->priv);
+
+                pci_log("pci_register_card(): no free slot for %s, dropping it\n",
+                        name ? name : "a PCI card");
+                if (pci_dropped_num < PCI_CARDS_NUM)
+                    pci_dropped_cards[pci_dropped_num++] = name ? name : "a selected card";
             }
         }
 
@@ -1490,6 +1501,7 @@ pci_register_cards(void)
     uint8_t *slot;
 #endif
 
+    pci_dropped_num      = 0;
     next_normal_pci_card = 0;
 
     if (next_pci_card > 0) {
@@ -1514,6 +1526,27 @@ pci_register_cards(void)
             pci_log("pci_register_cards(): PCI card #%02i: type = %02X, pci device = %02X:%02X\n",
                     i, type, pci_cards[*slot].bus, pci_cards[*slot].id);
         }
+    }
+
+    if (pci_dropped_num > 0) {
+        char message[4096];
+        int  len = snprintf(message, sizeof(message),
+                            "The following PCI cards could not be placed in any add-in slot:");
+
+        for (int i = 0; (i < pci_dropped_num) && (len > 0) && (len < (int) sizeof(message)); i++)
+            len += snprintf(&message[len], sizeof(message) - (size_t) len, "\n\n%s",
+                            pci_dropped_cards[i]);
+
+        pci_log("%s\n", message);
+        /* With an automation client, nobody may be there to dismiss the dialog,
+           and while it's up the machine and the socket are stuck; the message
+           is in the log. */
+#ifdef USE_AUTOMATION
+        if (automation_path[0] == '\0')
+#endif
+            ui_msgbox(MBX_WARNING, message);
+
+        pci_dropped_num = 0;
     }
 
     next_pci_card = 0;
