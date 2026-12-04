@@ -940,6 +940,63 @@ test_voodoo3_tuner(bool pal)
     video_input_standard = VIDEO_INPUT_NTSC;
 }
 
+/* The board's tuner receives only its own RF systems: the FM1236 M and N,
+   the FI1216 B/G/H. The MSP's autodetect follows the station's sound carrier. */
+static void
+test_voodoo3_tuner_system(bool pal_board, int standard, uint32_t station_khz, uint32_t if_khz,
+                          bool receives, uint16_t msp_code)
+{
+    strcpy(g_cfg_bios, pal_board ? "voodoo3_3500_agp_pal" : "voodoo3_3500_agp_ntsc");
+    video_input_standard = standard;
+    video_input_set_emu_time_override(true, 1000);
+    banshee_t *b = v3_3500_agp_bios_init(&voodoo_3_3500_agp_device);
+    video_input_apply();
+
+    const i2c_pins_t pins = { v3_i2c_set, v3_i2c_get_scl, v3_i2c_get_sda, b };
+    program_vpx_640x240_ntsc(&pins);
+    if (video_input_standard_is_50hz(standard)) {
+        sw_vpx_write_fp(&pins, 0x20, 0);
+        sw_vpx_write_fp(&pins, 0x120, 23);
+    }
+    sw_vpx_write_fp(&pins, 0x21, 0x224); /* Tuner on VIN3. */
+    banshee_ext_outl(Video_vidSerialParallelPort, b->vidSerialParallelPort | (1u << 28), b);
+    banshee_ext_outl(Video_vidInAddr0, 0x100000, b);
+    banshee_ext_outl(Video_vidInStride, VIDEO_INPUT_WIDTH * 2u, b);
+    banshee_ext_outl(Video_vidInFormat, (1u << 14) | (6u << 1), b);
+    assert(sw_tuner_status(&pins) == 0x80);
+
+    const uint32_t lo_khz  = station_khz + if_khz;
+    const uint16_t divider = (uint16_t) ((lo_khz * 2u + 62u) / 125u);
+    const uint8_t  band    = (station_khz < 160000) ? 0xa0 : 0x30;
+    sw_tuner_write(&pins, (const uint8_t[]) { 0x8e, band, divider >> 8, divider & 0xff }, 4);
+    video_input_set_emu_time_override(true, 3000);
+    assert(sw_tuner_status(&pins) == (receives ? 0x42 : 0x40));
+
+    banshee_vmi_poll(b);
+    assert(b->vpx.signal == receives);
+    sw_msp_write(&pins, 0x10, 0x20, 1);
+    assert(sw_msp_read(&pins, 0x11, 0x7e) == (receives ? msp_code : 0));
+
+    banshee_close(b);
+    video_input_set_emu_time_override(false, 0);
+    video_input_standard = VIDEO_INPUT_NTSC;
+}
+
+static void
+test_voodoo3_tuner_systems(void)
+{
+    /* NTSC board: Argentina's PAL-N and Japan's J1 (at the US IF); not B. */
+    test_voodoo3_tuner_system(false, VIDEO_INPUT_PAL_N, 61250, 45750, true, 2);
+    test_voodoo3_tuner_system(false, VIDEO_INPUT_NTSC_M_JP, 91250, 45750, true, 2);
+    test_voodoo3_tuner_system(false, VIDEO_INPUT_PAL_B, 48250, 45750, false, 0);
+    /* PAL board: UHF 36 in G and SECAM G; not I, K or L. */
+    test_voodoo3_tuner_system(true, VIDEO_INPUT_PAL_G, 591250, 38900, true, 3);
+    test_voodoo3_tuner_system(true, VIDEO_INPUT_SECAM_G, 591250, 38900, true, 3);
+    test_voodoo3_tuner_system(true, VIDEO_INPUT_PAL_I, 591250, 38900, false, 0);
+    test_voodoo3_tuner_system(true, VIDEO_INPUT_SECAM_L, 591250, 38900, false, 0);
+    printf("test_voodoo3_tuner_systems: PASSED\n");
+}
+
 /* ---- Cirrus GD5446 / GD5480 I2C & CRTC helpers ---- */
 static void cl_wr_sr(gd54xx_t *g, uint8_t idx, uint8_t val) { gd54xx_out(0x3c4, idx, g); gd54xx_out(0x3c5, val, g); }
 static uint8_t cl_rd_sr(gd54xx_t *g, uint8_t idx) { gd54xx_out(0x3c4, idx, g); return gd54xx_in(0x3c5, g); }
@@ -1866,6 +1923,7 @@ main(void)
     test_voodoo3_3500();
     test_voodoo3_tuner(false);
     test_voodoo3_tuner(true);
+    test_voodoo3_tuner_systems();
     test_saa7114_capture();
     test_cirrus_gd5446();
     test_cirrus_direct_accupak();

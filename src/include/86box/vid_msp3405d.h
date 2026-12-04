@@ -59,8 +59,9 @@ typedef struct msp3405d_t {
     bool     reading;
 
     /* Input carrier state: a present video signal stands in for a
-     * detected sound carrier. */
-    bool     carrier, pal;
+     * detected sound carrier, at the frequency of its TV system. */
+    bool     carrier;
+    uint8_t  sound_if;
     bool   (*input_enabled)(void *priv); /* Board input routing. */
     void    *input_priv;
 
@@ -70,9 +71,17 @@ typedef struct msp3405d_t {
     int16_t  audio_prev[2]; /* last source frame used */
 } msp3405d_t;
 
+/* The sound carrier of the input's TV system (table 3-1). */
+typedef enum msp3405d_sound_if_t {
+    MSP3405D_SIF_4_5, /* M/N */
+    MSP3405D_SIF_5_5, /* B/G/H */
+    MSP3405D_SIF_6_0, /* I */
+    MSP3405D_SIF_6_5  /* D/K, L (6.5 MHz is taken as L's AM carrier) */
+} msp3405d_sound_if_t;
+
 /* Power-on reset or CONTROL bit 15. */
 void     msp3405d_reset(msp3405d_t *msp);
-void     msp3405d_set_input(msp3405d_t *msp, bool carrier, bool pal);
+void     msp3405d_set_input(msp3405d_t *msp, bool carrier, msp3405d_sound_if_t sound_if);
 
 /* Bus protocol: start (with direction), byte writes (return ACK), byte reads, stop. */
 void     msp3405d_start(msp3405d_t *msp, bool read);

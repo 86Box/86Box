@@ -1,7 +1,10 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* Philips FI1216 MK2 (1997-03-13) and FM1236 (1997-02-03) tuner modules.
- * The guest programs the PLL over I2C. The VM video input supplies one virtual picture
- * carrier: NTSC channel 3 (61.25 MHz) or PAL B/G channel E2 (48.25 MHz).
+ * The guest programs the PLL over I2C. The VM video input is one virtual station,
+ * broadcast in the RF system of the VM's video standard on the channel that VCR and
+ * console modulators of that region use (philips_tuner_stations).
+ * The FI1216 receives B/G/H and the FM1236 M/N. The Bt8xx boards' generic tuner
+ * (PHILIPS_TUNER_AUTO) stands for the region's model and receives every system.
  * FM band selection is accepted on the FM1236; there is no FM source. */
 #include <stdint.h>
 #include <stdlib.h>
@@ -15,6 +18,46 @@ enum {
     TUNER_SELECT_BYTE,
     TUNER_DIVIDER_LOW,
     TUNER_PORTS
+};
+
+/* RF systems, by channel width, sound carrier and modulation. */
+typedef enum philips_tuner_system_t {
+    TUNER_SYSTEM_MN, /* 6 MHz, sound 4.5 MHz FM */
+    TUNER_SYSTEM_BG, /* 7/8 MHz, sound 5.5 MHz FM (B, G and H) */
+    TUNER_SYSTEM_I,  /* 8 MHz, sound 6.0 MHz FM */
+    TUNER_SYSTEM_DK, /* 8 MHz, sound 6.5 MHz FM */
+    TUNER_SYSTEM_L,  /* 8 MHz, positive modulation, sound 6.5 MHz AM */
+    TUNER_SYSTEM_LC  /* L' in band I: L with the spectrum inverted */
+} philips_tuner_system_t;
+
+typedef struct philips_tuner_station_t {
+    uint32_t picture_hz;
+    uint8_t  system;
+} philips_tuner_station_t;
+
+/* The virtual station of each video standard: VHF-L channel 3 for the M/N
+   systems (J1 in Japan), E2 for B, UHF 36 for G/H/I/K/L and PAL-60 (a
+   European VCR's modulator), OIRT R1 for D and French band I channel 2 for L'. */
+static const philips_tuner_station_t philips_tuner_stations[VIDEO_INPUT_STANDARD_COUNT] = {
+    [VIDEO_INPUT_NTSC_M]    = { 61250000, TUNER_SYSTEM_MN },
+    [VIDEO_INPUT_PAL_B]     = { 48250000, TUNER_SYSTEM_BG },
+    [VIDEO_INPUT_NTSC_M_JP] = { 91250000, TUNER_SYSTEM_MN },
+    [VIDEO_INPUT_NTSC_KR]   = { 61250000, TUNER_SYSTEM_MN },
+    [VIDEO_INPUT_PAL_G]     = { 591250000, TUNER_SYSTEM_BG },
+    [VIDEO_INPUT_PAL_H]     = { 591250000, TUNER_SYSTEM_BG },
+    [VIDEO_INPUT_PAL_I]     = { 591250000, TUNER_SYSTEM_I },
+    [VIDEO_INPUT_PAL_D]     = { 49750000, TUNER_SYSTEM_DK },
+    [VIDEO_INPUT_PAL_M]     = { 61250000, TUNER_SYSTEM_MN },
+    [VIDEO_INPUT_PAL_N]     = { 61250000, TUNER_SYSTEM_MN },
+    [VIDEO_INPUT_PAL_NC]    = { 61250000, TUNER_SYSTEM_MN },
+    [VIDEO_INPUT_PAL_60]    = { 591250000, TUNER_SYSTEM_BG },
+    [VIDEO_INPUT_SECAM_B]   = { 48250000, TUNER_SYSTEM_BG },
+    [VIDEO_INPUT_SECAM_G]   = { 591250000, TUNER_SYSTEM_BG },
+    [VIDEO_INPUT_SECAM_H]   = { 591250000, TUNER_SYSTEM_BG },
+    [VIDEO_INPUT_SECAM_D]   = { 49750000, TUNER_SYSTEM_DK },
+    [VIDEO_INPUT_SECAM_K]   = { 591250000, TUNER_SYSTEM_DK },
+    [VIDEO_INPUT_SECAM_L]   = { 591250000, TUNER_SYSTEM_L },
+    [VIDEO_INPUT_SECAM_LC]  = { 55750000, TUNER_SYSTEM_LC }
 };
 
 struct philips_tuner_t {
@@ -31,11 +74,56 @@ struct philips_tuner_t {
     bool                    power_on;
 };
 
-static bool
-philips_tuner_pal(const philips_tuner_t *tuner)
+static const philips_tuner_station_t *
+philips_tuner_station(void)
 {
-    return tuner->model == PHILIPS_TUNER_FI1216 ||
-           (tuner->model == PHILIPS_TUNER_AUTO && video_input_is_50hz());
+    const int standard = video_input_standard;
+
+    if (standard < 0 || standard >= VIDEO_INPUT_STANDARD_COUNT)
+        return &philips_tuner_stations[VIDEO_INPUT_NTSC_M];
+    return &philips_tuner_stations[standard];
+}
+
+static bool
+philips_tuner_receives(const philips_tuner_t *tuner, const philips_tuner_station_t *station)
+{
+    switch (tuner->model) {
+        case PHILIPS_TUNER_FI1216:
+            return station->system == TUNER_SYSTEM_BG;
+        case PHILIPS_TUNER_FM1236:
+            return station->system == TUNER_SYSTEM_MN;
+        default:
+            return true;
+    }
+}
+
+/* Picture IF: 45.75 MHz for M/N (58.75 MHz on Japanese tuners), 38.9 MHz in
+   Europe, 33.95 MHz for L'. The FM1236 keeps its US IF in Japan. */
+static int
+philips_tuner_picture_if(const philips_tuner_t *tuner, const philips_tuner_station_t *station)
+{
+    switch (station->system) {
+        case TUNER_SYSTEM_MN:
+            if (tuner->model == PHILIPS_TUNER_AUTO &&
+                station == &philips_tuner_stations[VIDEO_INPUT_NTSC_M_JP])
+                return 58750000;
+            return 45750000;
+        case TUNER_SYSTEM_LC:
+            return 33950000;
+        default:
+            return 38900000;
+    }
+}
+
+/* The band of the station: the band splits are near 160 and 450 MHz. */
+static unsigned
+philips_tuner_station_band(const philips_tuner_station_t *station)
+{
+    if (station->picture_hz < 160000000u)
+        return 0xa0;
+    if (station->picture_hz < 450000000u)
+        return 0x90;
+    return 0x30;
 }
 
 /* The FI1216/FM1236 band outputs are P7, P5 and P4. */
@@ -77,18 +165,21 @@ philips_tuner_locked(const philips_tuner_t *tuner)
 static int
 philips_tuner_offset(const philips_tuner_t *tuner)
 {
-    const bool pal = philips_tuner_pal(tuner);
-    const int  picture_if = pal ? 38900000 : 45750000;
-    const int  station    = pal ? 48250000 : 61250000;
+    const philips_tuner_station_t *station = philips_tuner_station();
 
-    return tuner->divider * philips_tuner_step(tuner) - picture_if - station;
+    return (int) ((int64_t) tuner->divider * philips_tuner_step(tuner) -
+                  philips_tuner_picture_if(tuner, station) - (int64_t) station->picture_hz);
 }
 
 bool
 philips_tuner_is_tuned(const philips_tuner_t *tuner)
 {
-    if (!tuner || philips_tuner_pal(tuner) != video_input_is_50hz() ||
-        philips_tuner_band(tuner) != 0xa0 || philips_tuner_radio(tuner) ||
+    if (!tuner)
+        return false;
+
+    const philips_tuner_station_t *station = philips_tuner_station();
+    if (!philips_tuner_receives(tuner, station) ||
+        philips_tuner_band(tuner) != philips_tuner_station_band(station) || philips_tuner_radio(tuner) ||
         (tuner->model == PHILIPS_TUNER_FM1236 && (tuner->ports & 1)) ||
         !philips_tuner_locked(tuner))
         return false;
