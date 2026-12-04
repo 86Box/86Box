@@ -416,11 +416,19 @@ banshee_update_irqs(banshee_t *banshee)
 {
     const bool vblank = (banshee->vblank_irq > 0) && banshee_vga_vsync_enabled(banshee);
     const bool vmi    = (banshee->intrCtrl & (1u << 23)) && (banshee->intrCtrl & (1u << 21));
-    if (vblank || vmi) {
+    const bool vsync  = (banshee->intrCtrl & (1u << 8)) && (banshee->intrCtrl & (1u << 2));
+    if (vblank || vmi || vsync) {
         pci_set_irq(banshee->pci_slot, PCI_INTA, &banshee->irq_state);
     } else {
         pci_clear_irq(banshee->pci_slot, PCI_INTA, &banshee->irq_state);
     }
+}
+
+static uint32_t
+banshee_read_intr_ctrl(banshee_t *banshee)
+{
+    return (banshee->intrCtrl & 0x00f00fffu) |
+           (banshee->irq_state ? 0u : (1u << 31));
 }
 
 static void
@@ -1929,7 +1937,7 @@ banshee_reg_readl(uint32_t addr, void *priv)
                     break;
 
                 case SST_intrCtrl:
-                    ret = banshee->intrCtrl & 0x00f00fffu;
+                    ret = banshee_read_intr_ctrl(banshee);
                     break;
 
                 case 0x08:
@@ -1983,7 +1991,7 @@ banshee_reg_readl(uint32_t addr, void *priv)
                     break;
 
                 case SST_intrCtrl:
-                    ret = banshee->intrCtrl & 0x00f00fffu;
+                    ret = banshee_read_intr_ctrl(banshee);
                     break;
 
                 case SST_fbzColorPath:
@@ -3506,6 +3514,13 @@ banshee_vsync_callback(svga_t *svga)
 {
     banshee_t *banshee = (banshee_t *) svga->priv;
     voodoo_t  *voodoo  = banshee->voodoo;
+
+    /* The capture driver handles completed fields on the VMI interrupt
+       and flips the overlay on the display's vertical sync interrupt. */
+    if (banshee->intrCtrl & (1u << 2)) {
+        banshee->intrCtrl |= (1u << 8);
+        banshee_update_irqs(banshee);
+    }
 
     voodoo->retrace_count++;
     thread_wait_mutex(voodoo->swap_mutex);

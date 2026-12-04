@@ -854,6 +854,20 @@ test_voodoo3_3500(void)
     banshee_write_intr_ctrl(b, (1u << 31) | (1u << 21));
     assert(g_pci_irq_state == 0);
 
+    /* The VMI and display VSYNC sources share INTA and are acknowledged independently. */
+    const uint32_t vmi_enable = 1u << 21;
+    const uint32_t vsync_enable = 1u << 2;
+    const uint32_t vmi_pending = 1u << 23;
+    const uint32_t vsync_pending = 1u << 8;
+    const uint32_t irq_inactive = 1u << 31;
+
+    banshee_vsync_callback(&b->svga);
+    assert(g_pci_irq_state == 0 && !(banshee_read_intr_ctrl(b) & vsync_pending));
+    banshee_write_intr_ctrl(b, vmi_enable | vsync_enable);
+    banshee_vsync_callback(&b->svga);
+    assert(g_pci_irq_state == 1 && !(banshee_read_intr_ctrl(b) & irq_inactive));
+    assert(banshee_read_intr_ctrl(b) & vsync_pending);
+
     /* Field 1 (odd) -> captures into buf1, completes buf1, flips overlay to buf1 */
     banshee_vmi_poll(b);
     assert(((banshee_ext_inl(Video_vidInStatusCurrentLine, b) >> 16) & 3u) == 1u);
@@ -861,6 +875,11 @@ test_voodoo3_3500(void)
     assert(banshee_ext_inl(Video_vidCurrOverlayStartAddr, b) == buf1);
     assert(memcmp(b->svga.vram + buf1 + 10u * 1280u,
                   g_pattern_uyvy + (2u * 10u + 1u) * 1280u, 1280u) == 0);
+
+    banshee_write_intr_ctrl(b, irq_inactive | vmi_enable | vsync_enable | vmi_pending);
+    assert(g_pci_irq_state == 1 && !(banshee_read_intr_ctrl(b) & vsync_pending));
+    banshee_write_intr_ctrl(b, irq_inactive | vmi_enable);
+    assert(g_pci_irq_state == 0 && (banshee_read_intr_ctrl(b) & irq_inactive));
 
     /* Test YUYV byte-swap format (fmt = 5) */
     banshee_ext_outl(Video_vidInFormat, (1u << 14) | (5u << 1), b); /* Single-buf YUYV */
