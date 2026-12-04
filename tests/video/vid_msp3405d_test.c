@@ -160,21 +160,35 @@ test_demodulator(void)
     assert(tg_read(&msp, MSP3405D_SUB_RD_DEM, MSP3405D_DEM_AGC_GAIN) == 0x0014u);
 
     /* No carrier: autodetect finds nothing. */
-    msp3405d_set_input(&msp, false, false);
+    msp3405d_set_input(&msp, false, MSP3405D_SIF_4_5);
     tg_write(&msp, MSP3405D_SUB_WR_DEM, MSP3405D_DEM_STANDARD, 0x0001u);
     assert(tg_read(&msp, MSP3405D_SUB_RD_DEM, MSP3405D_DEM_AUTODET) == 0x0000u);
 
     /* NTSC input: M Dual-FM, identification mode M. */
-    msp3405d_set_input(&msp, true, false);
+    msp3405d_set_input(&msp, true, MSP3405D_SIF_4_5);
     tg_write(&msp, MSP3405D_SUB_WR_DEM, MSP3405D_DEM_STANDARD, 0x0001u);
     assert(tg_read(&msp, MSP3405D_SUB_RD_DEM, MSP3405D_DEM_AUTODET) == 0x0002u);
     assert(tg_read(&msp, MSP3405D_SUB_RD_DSP, MSP3405D_DSP_IDENT_MODE) == 0x0001u);
 
     /* PAL input: B/G Dual-FM, identification mode B/G. */
-    msp3405d_set_input(&msp, true, true);
+    msp3405d_set_input(&msp, true, MSP3405D_SIF_5_5);
     tg_write(&msp, MSP3405D_SUB_WR_DEM, MSP3405D_DEM_STANDARD, 0x0001u);
     assert(tg_read(&msp, MSP3405D_SUB_RD_DEM, MSP3405D_DEM_AUTODET) == 0x0003u);
     assert(tg_read(&msp, MSP3405D_SUB_RD_DSP, MSP3405D_DSP_IDENT_MODE) == 0x0000u);
+
+    /* System I: the 6.0 MHz carrier reads as I-NICAM-FM, NICAM or not. */
+    msp3405d_set_input(&msp, true, MSP3405D_SIF_6_0);
+    tg_write(&msp, MSP3405D_SUB_WR_DEM, MSP3405D_DEM_STANDARD, 0x0001u);
+    assert(tg_read(&msp, MSP3405D_SUB_RD_DEM, MSP3405D_DEM_AUTODET) == 0x000au);
+    assert(tg_read(&msp, MSP3405D_SUB_RD_DSP, MSP3405D_DSP_IDENT_MODE) == 0x0000u);
+
+    /* D/K and L: any 6.5 MHz carrier reads as L-AM. */
+    msp3405d_set_input(&msp, true, MSP3405D_SIF_6_5);
+    tg_write(&msp, MSP3405D_SUB_WR_DEM, MSP3405D_DEM_STANDARD, 0x0001u);
+    assert(tg_read(&msp, MSP3405D_SUB_RD_DEM, MSP3405D_DEM_AUTODET) == 0x0009u);
+
+    msp3405d_set_input(&msp, true, MSP3405D_SIF_5_5);
+    tg_write(&msp, MSP3405D_SUB_WR_DEM, MSP3405D_DEM_STANDARD, 0x0001u);
 
     /* Direct short programming sets the identification mode too and leaves
      * the last autodetect result alone. */

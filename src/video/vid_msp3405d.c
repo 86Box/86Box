@@ -32,6 +32,8 @@
 #define STD_AUTODETECT 0x0001u
 #define STD_M_DUAL_FM  0x0002u
 #define STD_BG_DUAL_FM 0x0003u
+#define STD_L_NICAM_AM 0x0009u
+#define STD_I_NICAM_FM 0x000au
 #define STD_LAST       0x000bu
 
 /* Identification mode (DSP 0015h low byte). */
@@ -55,14 +57,14 @@ void
 msp3405d_reset(msp3405d_t *msp)
 {
     const bool carrier  = msp->carrier;
-    const bool pal      = msp->pal;
+    const uint8_t sound_if = msp->sound_if;
     const bool attached = msp->audio_attached;
     bool     (*input_enabled)(void *) = msp->input_enabled;
     void      *input_priv             = msp->input_priv;
 
     memset(msp, 0, sizeof(*msp));
     msp->carrier        = carrier;
-    msp->pal            = pal;
+    msp->sound_if       = sound_if;
     msp->audio_attached = attached;
     msp->input_enabled  = input_enabled;
     msp->input_priv     = input_priv;
@@ -127,10 +129,10 @@ msp3405d_render(const msp3405d_t *msp, int16_t *samples, unsigned frames)
 }
 
 void
-msp3405d_set_input(msp3405d_t *msp, bool carrier, bool pal)
+msp3405d_set_input(msp3405d_t *msp, bool carrier, msp3405d_sound_if_t sound_if)
 {
-    msp->carrier = carrier;
-    msp->pal     = pal;
+    msp->carrier  = carrier;
+    msp->sound_if = (uint8_t) sound_if;
 }
 
 bool
@@ -145,11 +147,20 @@ msp3405d_short_program(msp3405d_t *msp, uint16_t code)
     if (code == STD_AUTODETECT) {
         /* Detection takes under 0.5 s on the chip; the result is ready at
          * once here. Only the FM mono carrier is found (no NICAM on 3405D,
-         * no stereo pilot from the host source). */
-        if (!msp->carrier)
+         * no stereo pilot from the host source). A 6.5 MHz carrier reads
+         * as L-AM (table 6-13); for D/K the driver decides by the video
+         * standard. On the MSP 3405D the NICAM standards are FM/AM mono. */
+        static const uint16_t detected[] = {
+            [MSP3405D_SIF_4_5] = STD_M_DUAL_FM,
+            [MSP3405D_SIF_5_5] = STD_BG_DUAL_FM,
+            [MSP3405D_SIF_6_0] = STD_I_NICAM_FM,
+            [MSP3405D_SIF_6_5] = STD_L_NICAM_AM
+        };
+
+        if (!msp->carrier || msp->sound_if > MSP3405D_SIF_6_5)
             code = 0x0000u;
         else
-            code = msp->pal ? STD_BG_DUAL_FM : STD_M_DUAL_FM;
+            code = detected[msp->sound_if];
         msp->autodetect = code;
     }
 

@@ -230,6 +230,66 @@ test_tuner(const device_t *info, bool pal)
     video_input_set_emu_time_override(false, 0);
 }
 
+/* Every video standard's station: its RF channel, at the IF of the region's
+   tuner. A wrong band locks the PLL and receives nothing. */
+static void
+test_tuner_standards(const device_t *info)
+{
+    static const struct {
+        int      standard;
+        uint32_t station_khz;
+        uint32_t if_khz;
+    } stations[] = {
+        { VIDEO_INPUT_NTSC_M, 61250, 45750 },    { VIDEO_INPUT_NTSC_M_JP, 91250, 58750 },
+        { VIDEO_INPUT_NTSC_KR, 61250, 45750 },   { VIDEO_INPUT_PAL_M, 61250, 45750 },
+        { VIDEO_INPUT_PAL_N, 61250, 45750 },     { VIDEO_INPUT_PAL_NC, 61250, 45750 },
+        { VIDEO_INPUT_PAL_B, 48250, 38900 },     { VIDEO_INPUT_PAL_G, 591250, 38900 },
+        { VIDEO_INPUT_PAL_H, 591250, 38900 },    { VIDEO_INPUT_PAL_I, 591250, 38900 },
+        { VIDEO_INPUT_PAL_D, 49750, 38900 },     { VIDEO_INPUT_PAL_60, 591250, 38900 },
+        { VIDEO_INPUT_SECAM_B, 48250, 38900 },   { VIDEO_INPUT_SECAM_G, 591250, 38900 },
+        { VIDEO_INPUT_SECAM_H, 591250, 38900 },  { VIDEO_INPUT_SECAM_D, 49750, 38900 },
+        { VIDEO_INPUT_SECAM_K, 591250, 38900 },  { VIDEO_INPUT_SECAM_L, 591250, 38900 },
+        { VIDEO_INPUT_SECAM_LC, 55750, 33950 }
+    };
+    uint64_t now = 1000;
+
+    assert(sizeof(stations) / sizeof(stations[0]) == VIDEO_INPUT_STANDARD_COUNT);
+    video_input_set_emu_time_override(true, now);
+    bt848_t *dev = bt_init(info);
+    assert(bt_tuner_status(dev) == 0x80);
+    bt_w(dev, 0, 0x004, 2u << 5); /* RF, IFORM auto. */
+
+    for (size_t i = 0; i < sizeof(stations) / sizeof(stations[0]); i++) {
+        video_input_standard = stations[i].standard;
+        video_input_apply();
+
+        /* 62.5 kHz steps, to the nearest. */
+        const uint32_t lo_khz  = stations[i].station_khz + stations[i].if_khz;
+        const uint16_t divider = (uint16_t) ((lo_khz * 2u + 62u) / 125u);
+        const uint8_t  band    = (stations[i].station_khz < 160000) ? 0xa0 : 0x30;
+
+        bt_tuner_write(dev, 0x8e, band ^ 0x90);
+        bt_tuner_write(dev, divider >> 8, divider & 0xff);
+        now += 2000;
+        video_input_set_emu_time_override(true, now);
+        assert(bt_tuner_status(dev) == 0x40);
+        assert(!(bt_video_read(dev, 0x000) & 0xc0));
+
+        bt_tuner_write(dev, 0x8e, band);
+        now += 2000;
+        video_input_set_emu_time_override(true, now);
+        assert(bt_tuner_status(dev) == 0x42);
+        const uint8_t dstatus = bt_video_read(dev, 0x000);
+        assert((dstatus & 0xc0) == 0xc0);
+        assert(!!(dstatus & 0x10) == video_input_standard_is_50hz(stations[i].standard));
+    }
+
+    bt_close(dev);
+    video_input_set_emu_time_override(false, 0);
+    video_input_standard = VIDEO_INPUT_NTSC;
+    video_input_apply();
+}
+
 static void
 test_line_out(const device_t *info)
 {
@@ -359,6 +419,8 @@ main(void)
         test_tuner(&bt848a_device, true);
         test_tuner(&bt849a_device, true);
         test_tuner(&cx878a_device, false);
+        test_tuner_standards(&bt848_device);
+        test_tuner_standards(&cx878a_device);
         test_878a_capture();
         video_input_consumer_detach(c);
     }

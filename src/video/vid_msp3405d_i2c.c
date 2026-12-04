@@ -18,6 +18,31 @@ msp3405d_input_enabled(const msp3405d_t *msp)
     return !msp->input_enabled || msp->input_enabled(msp->input_priv);
 }
 
+/* The sound carrier of the VM video standard's TV system. */
+static msp3405d_sound_if_t
+msp3405d_sound_if(int standard)
+{
+    switch (standard) {
+        case VIDEO_INPUT_NTSC_M:
+        case VIDEO_INPUT_NTSC_M_JP:
+        case VIDEO_INPUT_NTSC_KR:
+        case VIDEO_INPUT_PAL_M:
+        case VIDEO_INPUT_PAL_N:
+        case VIDEO_INPUT_PAL_NC:
+            return MSP3405D_SIF_4_5;
+        case VIDEO_INPUT_PAL_I:
+            return MSP3405D_SIF_6_0;
+        case VIDEO_INPUT_PAL_D:
+        case VIDEO_INPUT_SECAM_D:
+        case VIDEO_INPUT_SECAM_K:
+        case VIDEO_INPUT_SECAM_L:
+        case VIDEO_INPUT_SECAM_LC:
+            return MSP3405D_SIF_6_5;
+        default: /* B/G/H, and PAL-60 from a European VCR's modulator */
+            return MSP3405D_SIF_5_5;
+    }
+}
+
 static uint8_t
 msp3405d_i2c_start(void *bus, uint8_t addr, uint8_t read, void *priv)
 {
@@ -26,7 +51,7 @@ msp3405d_i2c_start(void *bus, uint8_t addr, uint8_t read, void *priv)
     (void) bus;
     (void) addr;
     msp3405d_set_input(msp, video_input_mode != VIDEO_INPUT_OFF && msp3405d_input_enabled(msp),
-                       video_input_is_50hz());
+                       msp3405d_sound_if(video_input_standard));
     msp3405d_start(msp, read != 0u);
     return 1;
 }
