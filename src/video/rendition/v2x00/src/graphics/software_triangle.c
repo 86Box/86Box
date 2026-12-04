@@ -8,6 +8,7 @@
 #include "rdv2x/memory_fabric.h"
 #include "rdv2x/seed_rom.h"
 #include "software_triangle.h"
+#include "software_pixel_jit.h"
 #ifdef RDV2X_THREADED_PIXELS
 #    include "software_pixel_batch.h"
 #endif
@@ -399,6 +400,11 @@ static rdv_result triangle_burst(rdv_software_graphics *e, const uint32_t *t, bo
     if (emitted_out)
         *emitted_out = 0u;
 
+    const bool pin_owner = use_span_fast && !flat_constant && !e->pjit_pinned;
+    if (pin_owner)
+        rdv_pixel_jit_pin_begin(&e->pjit_pinned, &e->pjit_pin_idx, &e->pjit_pin_stripe,
+                                &e->pjit_pin_gen);
+
     while (emitted < max_pixels && e->active) {
         if (!e->tri_span) {
             rc = triangle_setup_span(e, t, backwards, swap, decreasing, clip_scissor);
@@ -407,6 +413,8 @@ static rdv_result triangle_burst(rdv_software_graphics *e, const uint32_t *t, bo
                 if (batch_pixels)
                     rdv_pixel_batch_flush(e, batch);
 #endif
+                if (pin_owner)
+                    rdv_pixel_jit_pin_end(&e->pjit_pinned, e->pjit_pin_idx, e->pjit_pin_stripe);
                 if (emitted_out)
                     *emitted_out = emitted;
                 return rc;
@@ -496,8 +504,11 @@ static rdv_result triangle_burst(rdv_software_graphics *e, const uint32_t *t, bo
 #endif
             {
                 rc = rdv_software_pixel_span_fast(e, &sa);
-                if (rc != RDV_OK)
+                if (rc != RDV_OK) {
+                    if (pin_owner)
+                        rdv_pixel_jit_pin_end(&e->pjit_pinned, e->pjit_pin_idx, e->pjit_pin_stripe);
                     return rc;
+                }
             }
             e->tri_x = sa.x;
             e->tri_val[0] = sa.z;
@@ -656,6 +667,8 @@ static rdv_result triangle_burst(rdv_software_graphics *e, const uint32_t *t, bo
     if (batch_pixels)
         rdv_pixel_batch_flush(e, batch);
 #endif
+    if (pin_owner)
+        rdv_pixel_jit_pin_end(&e->pjit_pinned, e->pjit_pin_idx, e->pjit_pin_stripe);
     if (emitted_out)
         *emitted_out = emitted;
     return RDV_OK;

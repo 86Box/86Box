@@ -27,26 +27,67 @@ static bool is_pow2(uint32_t v, unsigned *shift_out) {
     return true;
 }
 
+static bool op_is_pure_alu(vrd_ir_op op) {
+    switch (op) {
+    case VRD_IR_MOV:   case VRD_IR_MOVI:
+    case VRD_IR_ADD:   case VRD_IR_ADDI:
+    case VRD_IR_SUB:   case VRD_IR_SUBI:
+    case VRD_IR_SUBF:  case VRD_IR_SUBFI:
+    case VRD_IR_AND:   case VRD_IR_ANDI:
+    case VRD_IR_ANDN:  case VRD_IR_ANDNI:
+    case VRD_IR_OR:    case VRD_IR_ORI:
+    case VRD_IR_NOR:   case VRD_IR_NORI:
+    case VRD_IR_XOR:   case VRD_IR_XORI:
+    case VRD_IR_SHL:   case VRD_IR_SHLI:
+    case VRD_IR_SHR:   case VRD_IR_SHRI:
+    case VRD_IR_SAR:   case VRD_IR_SARI:
+    case VRD_IR_ROR:   case VRD_IR_RORI:
+    case VRD_IR_SLT:   case VRD_IR_SLTI:
+    case VRD_IR_SLTU:  case VRD_IR_SLTUI:
+    case VRD_IR_SEQ:   case VRD_IR_SEQI:
+    case VRD_IR_MIN:   case VRD_IR_MINI:
+    case VRD_IR_MAX:   case VRD_IR_MAXI:
+    case VRD_IR_ABS:   case VRD_IR_BSWAP:
+    case VRD_IR_MUL:   case VRD_IR_MULI:
+    case VRD_IR_AT:
+        return true;
+    default:
+        return false;
+    }
+}
+
 static bool op_has_side_effect_barrier(vrd_ir_op op) {
     return op == VRD_IR_SORT || op == VRD_IR_WRITE_SPEC || op == VRD_IR_SPR ||
-           op == VRD_IR_GFX_CMD || op == VRD_IR_GRAPHICS_EXIT;
+           op == VRD_IR_GFX_CMD || op == VRD_IR_GRAPHICS_EXIT || op == VRD_IR_TRI_SHADOW;
 }
 
 static void fold_and_prune(vrd_ir_block *blk) {
     bool     known[VRD_IR_REG_LIMIT];
     uint32_t cval[VRD_IR_REG_LIMIT];
+    uint16_t copy_of[VRD_IR_REG_LIMIT];
     memset(known, 0, sizeof(known));
     memset(cval,  0, sizeof(cval));
+    for (unsigned r = 0u; r < VRD_IR_REG_LIMIT; ++r)
+        copy_of[r] = VRD_REG_NONE;
 
-    /* Pass 1: Constant propagation, folding, and strength reduction.
-     * Note: disable cross-iteration constant propagation on self-loops for
-     * registers modified inside the loop; local forward folding within a single
-     * iteration is always valid because self-loops jump to block entry where
-     * known[] starts empty! */
+    /* Pass 1: Copy propagation, constant propagation, folding, and strength reduction.
+     * Note: disable cross-iteration propagation on self-loops for modified registers;
+     * local forward folding within a single iteration is always valid because
+     * self-loops jump to block entry where known[]/copy_of[] start empty! */
     for (uint32_t i = 0u; i < blk->op_count; ++i) {
         vrd_ir_node *n = &blk->ops[i];
         if (n->dead)
             continue;
+
+        /* Substitute known copies (skip SORT which uses physical reg indices, and
+         * keep tail branch capture MOV intact for zero-flag reuse in x64_codegen). */
+        if (n->op != VRD_IR_SORT &&
+            !(n->op == VRD_IR_MOV && n->dst == blk->cond_reg)) {
+            if (n->src1 < VRD_IR_REG_LIMIT && copy_of[n->src1] != VRD_REG_NONE)
+                n->src1 = copy_of[n->src1];
+            if (n->src2 < VRD_IR_REG_LIMIT && copy_of[n->src2] != VRD_REG_NONE)
+                n->src2 = copy_of[n->src2];
+        }
 
         bool k1 = (n->src1 < VRD_IR_REG_LIMIT) && known[n->src1];
         bool k2 = (n->src2 < VRD_IR_REG_LIMIT) && known[n->src2];
@@ -168,14 +209,23 @@ static void fold_and_prune(vrd_ir_block *blk) {
             n->op = VRD_IR_MOVI; n->src1 = VRD_REG_NONE; n->src2 = VRD_REG_NONE; n->imm = 0u;
         } else if (n->op == VRD_IR_SUB && n->src1 == n->src2) {
             n->op = VRD_IR_MOVI; n->src1 = VRD_REG_NONE; n->src2 = VRD_REG_NONE; n->imm = 0u;
-        } else if (n->op == VRD_IR_MULI && n->imm == 0u) {
+        } else if (n->op == VRD_IR_MULI) {
             unsigned sh = 0u;
             if (n->imm2 == 0u) {
                 n->op = VRD_IR_MOVI; n->src1 = VRD_REG_NONE; n->imm = 0u;
-            } else if (n->imm2 == 1u) {
-                n->op = VRD_IR_MOV;
-            } else if (is_pow2(n->imm2, &sh)) {
-                n->op = VRD_IR_SHLI; n->imm = sh;
+            } else if (n->imm2 < 0x80000000u && is_pow2(n->imm2, &sh)) {
+                /* Signed 64-bit ((int64)(int32)x << sh) >> rshift for rshift in [0..32] */
+                const unsigned rshift = n->imm;
+                if (sh == rshift) {
+                    n->op = VRD_IR_MOV;
+                } else if (sh > rshift) {
+                    n->op = VRD_IR_SHLI;
+                    n->imm = sh - rshift;
+                } else {
+                    const unsigned diff = rshift - sh;
+                    n->op = VRD_IR_SARI;
+                    n->imm = diff > 31u ? 31u : diff;
+                }
             }
         }
 
@@ -184,23 +234,34 @@ static void fold_and_prune(vrd_ir_block *blk) {
             continue;
         }
 
-        /* Update constant knowledge */
+        /* Update constant & copy knowledge */
         if (op_has_side_effect_barrier(n->op)) {
             memset(known, 0, sizeof(known));
+            for (unsigned r = 0u; r < VRD_IR_REG_LIMIT; ++r)
+                copy_of[r] = VRD_REG_NONE;
         } else if (n->dst < VRD_IR_REG_LIMIT) {
+            for (unsigned r = 0u; r < VRD_IR_REG_LIMIT; ++r) {
+                if (copy_of[r] == n->dst)
+                    copy_of[r] = VRD_REG_NONE;
+            }
+            copy_of[n->dst] = VRD_REG_NONE;
             if (n->op == VRD_IR_MOVI) {
                 known[n->dst] = true;
                 cval[n->dst]  = n->imm;
             } else {
                 known[n->dst] = false;
+                if (n->op == VRD_IR_MOV && n->src1 >= 128u && n->src1 < VRD_IR_REG_LIMIT)
+                    copy_of[n->dst] = n->src1;
             }
         }
     }
 
-    /* Pass 2: Dead-temp elimination for folded constants (e.g. MOVI T2, 0 folded into ADDI) */
+    /* Pass 2: Backward dead-temp AND intra-block dead physical-GPR store elimination */
     {
         uint16_t temp_uses[VRD_MAX_TEMPS];
+        bool     live_gpr[256];
         memset(temp_uses, 0, sizeof(temp_uses));
+        memset(live_gpr, 1, sizeof(live_gpr));
         if (blk->cond_reg >= VRD_REG_TEMP_BASE && blk->cond_reg < VRD_REG_TEMP_BASE + VRD_MAX_TEMPS)
             temp_uses[blk->cond_reg - VRD_REG_TEMP_BASE]++;
         for (int32_t i = (int32_t)blk->op_count - 1; i >= 0; --i) {
@@ -215,6 +276,24 @@ static void fold_and_prune(vrd_ir_block *blk) {
                 n->dead = 1u;
                 continue;
             }
+            if (op_is_pure_alu(n->op)) {
+                if (n->dst >= 128u && n->dst < 256u) {
+                    if (!live_gpr[n->dst]) {
+                        n->dead = 1u;
+                        continue;
+                    }
+                    live_gpr[n->dst] = false;
+                }
+            } else if (n->op != VRD_IR_NOP && n->op != VRD_IR_CLIP && n->op != VRD_IR_CLIPI &&
+                       n->op != VRD_IR_F2I && n->op != VRD_IR_F2II &&
+                       n->op != VRD_IR_SEEDSR && n->op != VRD_IR_SEEDSRI) {
+                /* Any op that may early-exit, call a helper, or observe GPRs makes all GPRs live */
+                memset(live_gpr, 1, sizeof(live_gpr));
+            }
+            if (n->src1 >= 128u && n->src1 < 256u)
+                live_gpr[n->src1] = true;
+            if (n->src2 >= 128u && n->src2 < 256u)
+                live_gpr[n->src2] = true;
             if (n->src1 >= VRD_REG_TEMP_BASE && n->src1 < VRD_REG_TEMP_BASE + VRD_MAX_TEMPS)
                 temp_uses[n->src1 - VRD_REG_TEMP_BASE]++;
             if (n->src2 >= VRD_REG_TEMP_BASE && n->src2 < VRD_REG_TEMP_BASE + VRD_MAX_TEMPS)

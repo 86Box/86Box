@@ -94,9 +94,14 @@ typedef struct rdv_software_graphics {
     uint32_t span_palette[16];
     uint64_t span_palette64[16];
     bool span_palette_valid;
-    /* L1 cache for state-specialized pixel span JIT lookup (1-compare hit). */
+    /* L1 cache & triangle-scoped arena pin for state-specialized pixel span JIT. */
     uint64_t last_pjit_key;
+    uint64_t last_pjit_gen;
     void    *last_pjit_fn;
+    uint64_t pjit_pin_gen;
+    uint32_t pjit_pin_idx;
+    uint32_t pjit_pin_stripe;
+    bool     pjit_pinned;
 } rdv_software_graphics;
 
 void rdv_software_graphics_init(rdv_software_graphics *, rdv_risc *, bool sgram);

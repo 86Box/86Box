@@ -100,6 +100,7 @@ typedef struct vrd_cpu {
     uint32_t seed_index;
     uint32_t riscintr;
     uint32_t drawctl;
+    uint32_t ic_key; /* precomputed (seg & 0x7777u) | ((drawctl & 0x400fu) << 16u) */
     uint32_t timer_base;
     uint32_t vram_mask;
     uint32_t vram_bytes;
@@ -226,5 +227,9 @@ void     vrd_helper_spr(vrd_cpu *c, uint32_t index, uint32_t val);
 uint32_t vrd_helper_gfx_cmd(vrd_cpu *c, uint32_t pc, uint32_t raw_ir);
 uint32_t vrd_helper_gfx_link(vrd_cpu *c, uint32_t pc, uint32_t raw_ir, uint32_t link);
 uint32_t vrd_helper_timed_prefetch(vrd_cpu *c, uint32_t address, uint32_t pc, uint32_t phase);
+
+static inline uint32_t vrd_compute_ic_key(uint32_t seg, uint32_t drawctl) {
+    return (seg & 0x7777u) | ((drawctl & 0x400fu) << 16u);
+}
 
 #endif

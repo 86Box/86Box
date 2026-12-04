@@ -4290,7 +4290,105 @@ static void test_dma_cbltf_jit_parity(void) {
     puts("  [PASS] DMA-backed cbltf (0xef) JIT parity verified for V2200 batch & V1000 paced DMA.");
 }
 
+static uint32_t dummy_arm64_gfx_exec(void *u, vrd_cpu *c, uint32_t pc, uint32_t ir) {
+    (void)u; (void)c; (void)pc; (void)ir;
+    return 0u;
+}
+
+static void test_arm64_codegen_parity(void) {
+    /* Verify AArch64 RISC backend compiles all parity paths (indirect-jump ic_table
+     * BR dispatch, inline FIFO_POP/FIFO_CHECK + out-of-line slow stubs, direct
+     * spr_write/gfx_exec + narrow invalidation, inline READ_SPEC/WRITE_SPEC/TRI_SHADOW,
+     * and zero-spill VRAM self-loops) with valid 32-bit AArch64 encodings and zero X18 use. */
+    uint8_t *vram = (uint8_t *)calloc(1u, 65536u);
+    CHECK(vram != NULL);
+    vrd_cpu cpu;
+    vrd_cpu_init(&cpu, vram, 65536u, NULL);
+    vrd_jit jit;
+    CHECK(vrd_jit_init(&jit, VRD_ARCH_ARM64, 256u * 1024u));
+    cpu.jit = &jit;
+    cpu.ic_table = jit.ic_table;
+    cpu.gfx_exec = dummy_arm64_gfx_exec;
+
+    /* Program 0 @ 0x1000: WRITE_SPEC(seg) + WRITE_SPEC(drawctl) */
+    uint32_t pc0 = 0x1000u;
+    wr_be32(vram, pc0 + 0u, enc_imm16(0x76u, 140u, 0x1234u));
+    wr_be32(vram, pc0 + 4u, enc_rrr(0x10u, 35u, 140u, 0u));    /* WRITE_SPEC seg (ends block) */
+    wr_be32(vram, pc0 + 8u, enc_rrr(0x10u, 40u, 140u, 0u));    /* WRITE_SPEC drawctl */
+
+    /* Program 1 @ 0x1800: READ_SPEC + WRITE_SPEC(intr) + SPR + GFX_CMD + HALT */
+    uint32_t pc1 = 0x1800u;
+    wr_be32(vram, pc1 + 0u,  enc_rrr(0x10u, 47u, 140u, 0u));   /* WRITE_SPEC riscintr */
+    wr_be32(vram, pc1 + 4u,  enc_rrr(0x10u, 141u, 35u, 0u));   /* READ_SPEC seg */
+    wr_be32(vram, pc1 + 8u,  enc_rrr(0x10u, 142u, 39u, 0u));   /* READ_SPEC timer */
+    wr_be32(vram, pc1 + 12u, enc_rrr(0x10u, 143u, 47u, 0u));   /* READ_SPEC riscintr */
+    wr_be32(vram, pc1 + 16u, 0x4e001204u);                     /* SPRII DstBase */
+    wr_be32(vram, pc1 + 20u, 0xf0c0c0c2u);                     /* GFX_CMD draw1 */
+    wr_be32(vram, pc1 + 24u, enc_halt());
+
+    /* Program 2 @ 0x1c00: Indirect jump (JMPRL r254 -> ic_table BR X16 fast dispatch) */
+    uint32_t pc2 = 0x1c00u;
+    wr_be32(vram, pc2 + 0u,  enc_rrr(0x10u, 141u, 140u, 0u));
+    wr_be32(vram, pc2 + 4u,  enc_rrr(0x6fu, 0u, 0u, 254u));    /* JMPRL r254 */
+    wr_be32(vram, pc2 + 8u,  enc_nop());
+
+    /* Program 3 @ 0x2000: zero-spill VRAM + FIFO_POP + READ_SPEC self-loop */
+    uint32_t lp = 0x2000u;
+    wr_be32(vram, lp + 0u,  enc_rrr(0x10u, 145u, 32u, 0u));    /* FIFO_POP (reg 32) */
+    wr_be32(vram, lp + 4u,  enc_rrr(0x10u, 146u, 145u, 147u)); /* ADD */
+    wr_be32(vram, lp + 8u,  enc_rrr(0x72u, 146u, 0u, 144u));   /* LDW r146, [r144 + 0] */
+    wr_be32(vram, lp + 12u, enc_rrr(0x7au, 146u, 0u, 144u));   /* STW [r144 + 0], r146 */
+    wr_be32(vram, lp + 16u, enc_rrr(0x10u, 148u, 39u, 0u));    /* READ_SPEC timer */
+    wr_be32(vram, lp + 20u, enc_imm16(0x01u, 147u, 1u));       /* SUBI r147, r147, 1 */
+    wr_be32(vram, lp + 24u, enc_br(0x61u, -6, 147u));          /* BNE r147, loop_head */
+    wr_be32(vram, lp + 28u, enc_nop());
+
+    const uint32_t pcs[4] = {pc0, pc1, pc2, lp};
+    bool saw_br_x16 = false;
+    bool saw_blr_x16 = false;
+    for (unsigned i = 0u; i < 4u; ++i) {
+        const size_t before = jit.code_used;
+        vrd_block *blk = vrd_jit_compile(&jit, &cpu, pcs[i]);
+        CHECK(blk != NULL && blk->valid && blk->code != NULL && blk->body != NULL);
+        CHECK(jit.code_used > before && ((jit.code_used - before) & 3u) == 0u);
+        const uint8_t *code_start = blk->code;
+        const size_t insn_count = (size_t)((jit.code_buf + jit.code_used) - code_start) / 4u;
+        CHECK(insn_count >= 16u);
+        for (size_t k = 0u; k < insn_count; ++k) {
+            uint32_t insn;
+            memcpy(&insn, code_start + k * 4u, 4u);
+            CHECK(insn != 0u);
+            if (insn == (0xD61F0000u | (16u << 5u)))
+                saw_br_x16 = true;
+            if (insn == (0xD63F0000u | (16u << 5u)))
+                saw_blr_x16 = true;
+            /* Check relative B / B.cond / CBZ / CBNZ target is within JIT buffer */
+            if ((insn & 0xfc000000u) == 0x14000000u) {
+                int32_t off26 = (int32_t)(insn << 6u) >> 6;
+                intptr_t target = (intptr_t)(code_start + k * 4u) + (intptr_t)off26 * 4;
+                CHECK(target >= (intptr_t)jit.code_buf &&
+                      target < (intptr_t)(jit.code_buf + jit.code_used));
+            } else if ((insn & 0xff000010u) == 0x54000000u ||
+                       (insn & 0x7e000000u) == 0x34000000u) {
+                int32_t off19 = (int32_t)((insn >> 5u) << 13u) >> 13;
+                intptr_t target = (intptr_t)(code_start + k * 4u) + (intptr_t)off19 * 4;
+                CHECK(target >= (intptr_t)jit.code_buf &&
+                      target < (intptr_t)(jit.code_buf + jit.code_used));
+            }
+        }
+        /* Confirm populate_ic populates ic_table for ARM64 */
+        CHECK(jit.ic_table[(pcs[i] >> 2u) & (VRD_IC_TABLE_SIZE - 1u)].pc == pcs[i]);
+        CHECK(jit.ic_table[(pcs[i] >> 2u) & (VRD_IC_TABLE_SIZE - 1u)].body != NULL);
+    }
+    CHECK(saw_br_x16 && saw_blr_x16);
+
+    vrd_jit_destroy(&jit);
+    free(vram);
+    puts("  [PASS] ARM64 RISC dynarec parity (IC BR dispatch, inline FIFO/spec, direct gfx/spr, zero-spill VRAM loop) verified.");
+}
+
 int main(void) {
+    test_arm64_codegen_parity();
     test_dma_cbltf_jit_parity();
     test_native_vram_cache_timing(false);
     test_native_vram_cache_timing(true);

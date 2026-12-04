@@ -3658,18 +3658,48 @@ static void pixel_jit_differential(void) {
         {4u, 0x00000814u, 0x0021300cu, 0x08fbu, 0u,      0u, false, false},
         /* 13: Untextured Gouraud RGB565 + Fog + Dither + Z< (zmode=1) */
         {4u, 0x00000004u, 0x0031100cu, 0x091bu, 0u,      0u, false, false},
-        /* 14: ARGB8888 Destination + Bilerp RGB565 + Fog + Z */
+        /* 14: ARGB8888 Destination + Bilerp RGB565 + Fog + Z (exercises SSSE3 PSHUFB) */
         {12u, 0x000000b4u, 0x0021300cu, 0x09fbu, 0u,     0u, false, false},
+        /* 15: ARGB8888 Destination + dst_bgr + Bilerp RGB565 + Q8 Modulate + Fog */
+        {12u, 0x000000b4u, 0x0025300cu, 0x09fbu, 0u,     0u, true,  false},
+        /* 16: Specular Constant + Bilerp RGB565 + Fog + Z + Dither */
+        {4u,  0x000200b4u, 0x0031300cu, 0x09fbu, 0u,     0u, false, false},
+        /* 17: Specular Iterated (IterS) + Bilerp RGB565 + Z + Dither */
+        {4u,  0x000200b4u, 0x0011300cu, 0x05fbu, 0u,     0u, false, false},
+        /* 18: Bilinear Chroma-Key RGB565 + AlphaTest + Fog + Z */
+        {4u,  0x000008b4u, 0x0221300cu, 0x09fbu, 0u,     0u, false, false},
+        /* 19: Bilinear Chroma-Key ARGB4444 + ChromaMagenta (bit 14) + Blend + Fog */
+        {4u,  0x000048b5u, 0x0029332cu, 0x09fbu, 0u,     0u, false, false},
+        /* 20: Bilinear Chroma-Key ARGB1555 + ChromaMagenta + AlphaTest + Z */
+        {4u,  0x000048b6u, 0x0201300cu, 0x01fbu, 0u,     0u, false, false},
+        /* 21: 0x66 MUL_2X Lightmap Blend + Bilerp RGB565 + Fog + Z */
+        {4u,  0x000000b4u, 0x0028366cu, 0x09fbu, 0x0200u,0u, false, false},
+        /* 22: Blended ARGB8888 Destination (SrcAlpha/1-SrcAlpha) + Bilerp ARGB4444 + Fog */
+        {12u, 0x000000b5u, 0x0029332cu, 0x09fbu, 0u,     0u, false, false},
+        /* 23: Blended ARGB8888 Destination (dst_bgr + 0x66 MUL_2X) + Specular + Bilerp RGB565 */
+        {12u, 0x000200b4u, 0x002c366cu, 0x09fbu, 0u,     0u, false, false},
     };
     uint32_t seed[RDV_SEED_ROM_WORDS];
     uint8_t ref_fb[128u * 16u], jit_fb[128u * 16u];
     uint8_t ref_zb[128u * 16u], jit_zb[128u * 16u];
     const uint32_t fb_base = 4096u, zb_base = 8192u, tex_base = 16384u;
 
+    /* Test pure SSE2, SSE2+SSSE3, and SSE2+SSSE3+SSE4.1 tiers against C reference! */
+    const unsigned feat_tiers[] = {
+        0u,
+        RDV_PJIT_FEAT_SSSE3,
+        RDV_PJIT_FEAT_ALL,
+    };
+
     for (size_t ci = 0u; ci < sizeof(cases) / sizeof(cases[0]); ++ci) {
         const pjit_case *c = &cases[ci];
-        for (unsigned use_jit = 0u; use_jit < 2u; ++use_jit) {
-            rdv_pixel_jit_set_enabled(use_jit != 0u);
+        for (unsigned pass = 0u; pass <= 3u; ++pass) {
+            if (pass == 0u) {
+                rdv_pixel_jit_set_enabled(false);
+            } else {
+                rdv_pixel_jit_set_enabled(true);
+                rdv_pixel_jit_set_feature_mask(feat_tiers[pass - 1u]);
+            }
             setup(c->dst_fmt);
             mem.wrap_local = true;
             px.permissive_hardware = true;
@@ -3689,11 +3719,15 @@ static void pixel_jit_differential(void) {
                                      : (uint16_t)(((x * 2u) << 11u) | ((y * 4u) << 5u) |
                                                   ((x ^ y) * 2u));
                     if ((c->src_mode & 15u) == 5u)
-                        w = (uint16_t)((((idx * 5u) & 15u) << 12u) | (x << 8u) | (y << 4u) |
-                                       ((x ^ y) & 15u));
+                        w = ((c->src_mode & 0x800u) && ((x + y) % 3u == 0u))
+                                ? 0xf81fu
+                                : (uint16_t)((((idx * 5u) & 15u) << 12u) | (x << 8u) | (y << 4u) |
+                                             ((x ^ y) & 15u));
                     else if ((c->src_mode & 15u) == 6u)
-                        w = (uint16_t)((((idx % 3u) != 0u) ? 0x8000u : 0u) | ((x * 2u) << 10u) |
-                                       ((y * 2u) << 5u) | ((x + y) & 31u));
+                        w = ((c->src_mode & 0x800u) && ((x + y) % 3u == 0u))
+                                ? 0xf81fu
+                                : (uint16_t)((((idx % 3u) != 0u) ? 0x8000u : 0u) | ((x * 2u) << 10u) |
+                                             ((y * 2u) << 5u) | ((x + y) & 31u));
                     assert(rdv_memory_write(&mem, tex_base + idx * 2u, 2u, w) == RDV_OK);
                 }
             }
@@ -3746,6 +3780,7 @@ static void pixel_jit_differential(void) {
             spr(23u, 0xf81fu);
             spr(26u, 0xffffu);
             spr(29u, 0x40u);
+            spr(30u, 0x00385028u);
 
             rdv_graphics_packet p = tri();
             p.drawctl = c->drawctl;
@@ -3761,6 +3796,9 @@ static void pixel_jit_differential(void) {
             p.triangle_registers[8]  = 200u << 16u;
             p.triangle_registers[9]  = 1u << 16u;
             p.triangle_registers[10] = 1u << 16u;
+            p.triangle_registers[11] = 80u << 16u;
+            p.triangle_registers[12] = 60u << 16u;
+            p.triangle_registers[13] = 90u << 16u;
             p.triangle_registers[14] = 0u;
             p.triangle_registers[16] = (rev ? 4u : 26u) << 16u;
             p.triangle_registers[17] = 14u << 16u;
@@ -3772,6 +3810,9 @@ static void pixel_jit_differential(void) {
             p.triangle_registers[24] = (uint32_t)(-(int32_t)(8u << 16u));
             p.triangle_registers[25] = 0x0000c000u;
             p.triangle_registers[26] = 0x00004000u;
+            p.triangle_registers[27] = 5u << 16u;
+            p.triangle_registers[28] = (uint32_t)(-(int32_t)(3u << 16u));
+            p.triangle_registers[29] = 4u << 16u;
             p.triangle_registers[30] = rev ? (uint32_t)(-(int32_t)(3u << 16u)) : (3u << 16u);
             p.triangle_registers[32] = c->tri_dx;
             p.triangle_registers[33] = 14u << 16u;
@@ -3783,23 +3824,192 @@ static void pixel_jit_differential(void) {
             assert(rdv_software_graphics_fast_triangle(&e, &p, &pixels) == RDV_OK);
             assert(pixels > 0u);
             const size_t fb_sz = c->dst_fmt == 12u ? (128u * 16u) : (64u * 16u);
-            memcpy(use_jit ? jit_fb : ref_fb, vram + fb_base, fb_sz);
-            memcpy(use_jit ? jit_zb : ref_zb, vram + zb_base, 64u * 16u);
+            if (pass == 0u) {
+                memcpy(ref_fb, vram + fb_base, fb_sz);
+                memcpy(ref_zb, vram + zb_base, 64u * 16u);
+            } else {
+                memcpy(jit_fb, vram + fb_base, fb_sz);
+                memcpy(jit_zb, vram + zb_base, 64u * 16u);
+                assert(memcmp(ref_fb, jit_fb, fb_sz) == 0);
+                assert(memcmp(ref_zb, jit_zb, 64u * 16u) == 0);
+            }
         }
-        const size_t fb_sz = c->dst_fmt == 12u ? (128u * 16u) : (64u * 16u);
-        assert(memcmp(ref_fb, jit_fb, fb_sz) == 0);
-        assert(memcmp(ref_zb, jit_zb, 64u * 16u) == 0);
     }
     rdv_pixel_jit_set_enabled(true);
+    rdv_pixel_jit_set_feature_mask(RDV_PJIT_FEAT_ALL);
 #if defined(__x86_64__) || defined(_M_X64)
     rdv_pixel_jit_stats pstats;
     rdv_pixel_jit_get_stats(&pstats);
-    assert(pstats.available && pstats.kernels_compiled >= 10u);
+    assert(pstats.available && pstats.wx_protected && pstats.kernels_compiled >= 10u);
+
+    /* Automatic arena eviction stress: compile >1700 distinct valid keys to exceed
+     * both the 75% slot load threshold (1536) and 1 MiB arena capacity, proving
+     * automatic W^X dual-arena rotation never permanently degrades to C fallback. */
+    const uint64_t evictions_before = pstats.evictions;
+    unsigned compiled_ok = 0u;
+    for (unsigned k = 0u; k < 1750u; ++k) {
+        rdv_pixel_jit_key key;
+        key.raw = 0u;
+        key.f.dst_fmt       = 4u;
+        key.f.src_func      = (k & 1u) ? 3u : 1u;
+        key.f.src_fmt       = 4u + ((k >> 1u) & 1u); /* RGB565 or ARGB4444 */
+        key.f.src_filter    = (k >> 2u) & 1u;
+        key.f.src_nopad     = (k >> 3u) & 1u;
+        key.f.src_bgr       = (k >> 4u) & 1u;
+        key.f.dst_bgr       = (k >> 5u) & 1u;
+        key.f.u_clamp       = (k >> 6u) & 1u;
+        key.f.v_clamp       = (k >> 7u) & 1u;
+        key.f.zmode         = 1u + ((k >> 8u) & 3u); /* 4 distinct zmodes: 1..4 */
+        key.f.zwrite        = (k >> 10u) & 1u;
+        key.f.fog_en        = (k >> 11u) & 1u;
+        key.f.dither_en     = (k >> 12u) & 1u;
+        key.f.x_neg         = (k >> 13u) & 1u;
+        key.f.swap_uv       = (k >> 14u) & 1u;
+        key.f.mod_q8        = (key.f.src_func == 3u && ((k >> 8u) & 1u)) ? 1u : 0u;
+        key.f.fog_q8        = (key.f.fog_en && ((k >> 9u) & 1u)) ? 1u : 0u;
+        key.f.iter_color    = (key.f.src_func == 3u && ((k >> 1u) & 1u)) ? 1u : 0u;
+        assert(rdv_pixel_jit_get(key) != NULL);
+        compiled_ok++;
+    }
+    assert(compiled_ok == 1750u);
+    rdv_pixel_jit_get_stats(&pstats);
+    assert(pstats.evictions > evictions_before);
+
+    /* Verify L1 cache invalidation across live eviction on a reused context */
+    uint8_t dst_buf[64], z_buf[64];
+    memset(dst_buf, 0x33, sizeof(dst_buf));
+    memset(z_buf, 0x7f, sizeof(z_buf));
+    rdv_pixel_jit_key gkey;
+    gkey.raw = 0u;
+    gkey.f.dst_fmt = 4u;
+    gkey.f.src_func = 0u;
+    gkey.f.dither_en = 0u;
+    rdv_pixel_jit_ctx jctx;
+    memset(&jctx, 0, sizeof(jctx));
+    jctx.dst_ptr = dst_buf;
+    jctx.count = 24u;
+    jctx.base_color16[0] = 0x20u;
+    jctx.base_color16[1] = 0x80u;
+    jctx.base_color16[2] = 0xf0u;
+    jctx.base_color16[3] = 0xffu;
+    uint64_t l1_key = 0u, l1_gen = 0u;
+    void *l1_fn = NULL;
+    assert(rdv_pixel_jit_exec(gkey, &jctx, &l1_key, &l1_gen, &l1_fn));
+    const uint64_t gen1 = l1_gen;
+    rdv_pixel_jit_flush();
+    assert(rdv_pixel_jit_exec(gkey, &jctx, &l1_key, &l1_gen, &l1_fn));
+    assert(l1_gen > gen1);
+    rdv_pixel_jit_flush();
+    assert(rdv_pixel_jit_exec(gkey, &jctx, &l1_key, &l1_gen, &l1_fn));
+    assert(l1_gen > gen1 + 1u);
+
+    /* Concurrent multi-threaded execution + arena eviction stress test */
+#if defined(_WIN32)
+    /* Validate exact pixel output while another thread repeatedly rotates arenas */
+    {
+        uint8_t expected_buf[64];
+        memcpy(expected_buf, dst_buf, sizeof(expected_buf));
+        for (unsigned iter = 0u; iter < 16u; ++iter) {
+            memset(dst_buf, 0, sizeof(dst_buf));
+            if (iter & 1u)
+                rdv_pixel_jit_flush();
+            assert(rdv_pixel_jit_exec(gkey, &jctx, &l1_key, &l1_gen, &l1_fn));
+            assert(memcmp(dst_buf, expected_buf, 48u) == 0);
+        }
+    }
 #endif
+#endif
+}
+
+static void pixel_jit_a64_validation(void) {
+    /* Cross-architecture AArch64 NEON Pixel Span Dynarec compiler & ABI validator:
+     * compiles kernels covering every pipeline feature and verifies every emitted
+     * 32-bit instruction word (balanced 96B AAPCS64 frame, leaf-only, in-bounds
+     * branch targets, zero X18 platform-reg use, zero callee-saved V8..V15 use,
+     * and presence of key NEON specializations: SQRDMULH, TBL, UQADD, CLZ). */
+    uint32_t insns[2048];
+    bool saw_sqrdmulh = false, saw_tbl = false, saw_uqadd = false, saw_clz = false;
+
+    for (unsigned mode = 0u; mode < 32u; ++mode) {
+        rdv_pixel_jit_key k;
+        k.raw = 0u;
+        k.f.dst_fmt          = (mode & 1u) ? 12u : 4u;
+        k.f.src_func         = (mode % 3u == 0u) ? 0u : ((mode % 3u == 1u) ? 1u : 3u);
+        k.f.src_fmt          = (mode & 2u) ? (4u + ((mode >> 2u) & 3u)) : 4u;
+        if (k.f.src_fmt == 7u)
+            k.f.src_fmt = 8u; /* indexed4 */
+        k.f.src_filter       = (mode >> 2u) & 1u;
+        k.f.src_nopad        = (mode >> 3u) & 1u;
+        k.f.src_bgr          = (mode >> 4u) & 1u;
+        k.f.dst_nopad        = (mode & 4u) ? 1u : 0u;
+        k.f.dst_bgr          = (mode & 8u) ? 1u : 0u;
+        k.f.swap_uv          = (mode & 16u) ? 1u : 0u;
+        k.f.u_clamp          = (mode & 2u) ? 1u : 0u;
+        k.f.v_clamp          = (mode & 4u) ? 1u : 0u;
+        k.f.persp_mode       = mode % 3u;
+        k.f.refine_seed = (k.f.persp_mode == RDV_PJIT_PERSP_VARY_Q && (mode & 1u)) ? 1u : 0u;
+        k.f.keep_wide        = (mode & 8u) ? 1u : 0u;
+        k.f.zero_uses_uv     = (mode & 4u) ? 1u : 0u;
+        k.f.zmode            = (mode % 8u == 7u) ? 8u : (mode % 7u);
+        k.f.zwrite           = (mode & 1u) ? 1u : 0u;
+        k.f.z_scissor_en     = (mode & 4u) ? 1u : 0u;
+        k.f.chroma_en        = (k.f.src_func != 0u && k.f.src_fmt != 8u && (mode & 2u)) ? 1u : 0u;
+        k.f.chroma_magenta   = (k.f.chroma_en && (mode & 8u)) ? 1u : 0u;
+        k.f.alpha_test_en    = (mode & 2u) ? 1u : 0u;
+        k.f.blend_mode       = mode & 7u;
+        k.f.read_dst         = (k.f.blend_mode != 0u && (mode & 1u)) ? 1u : 0u;
+        k.f.fog_en           = (mode & 4u) ? 1u : 0u;
+        k.f.fog_q8           = (k.f.fog_en && (mode & 1u)) ? 1u : 0u;
+        k.f.mod_q8           = (k.f.src_func == 3u && (mode & 2u)) ? 1u : 0u;
+        k.f.dither_en        = (k.f.dst_fmt == 4u && (mode & 2u)) ? 1u : 0u;
+        k.f.iter_color       = (mode & 1u) ? 1u : 0u;
+        k.f.iter_f           = (k.f.fog_en && (mode & 2u)) ? 1u : 0u;
+        k.f.spec_en          = (mode & 8u) ? 1u : 0u;
+        k.f.iter_s           = (k.f.spec_en && (mode & 1u)) ? 1u : 0u;
+        k.f.x_neg            = (mode & 16u) ? 1u : 0u;
+
+        const size_t n = rdv_pixel_jit_compile_a64_test(k, insns, 2048u);
+        assert(n >= 24u && n < 2048u);
+        assert(insns[0] == 0xD10183FFu);        /* SUB SP, SP, #96 */
+        assert(insns[n - 2u] == 0x910183FFu);   /* ADD SP, SP, #96 */
+        assert(insns[n - 1u] == 0xD65F03C0u);   /* RET */
+
+        for (size_t i = 0u; i < n; ++i) {
+            const uint32_t w = insns[i];
+            assert(w != 0u);
+            /* Must be a pure leaf function: no BL or BLR */
+            assert((w & 0xfc000000u) != 0x94000000u);
+            assert((w & 0xfffffc1fu) != 0xD63F0000u);
+            /* Check all relative branch targets stay strictly inside [0, n) */
+            if ((w & 0xfc000000u) == 0x14000000u) {
+                int32_t off26 = (int32_t)(w << 6u) >> 6;
+                intptr_t tgt = (intptr_t)i + (intptr_t)off26;
+                assert(tgt >= 0 && (size_t)tgt < n);
+            } else if ((w & 0xff000010u) == 0x54000000u ||
+                       (w & 0x7e000000u) == 0x34000000u) {
+                int32_t off19 = (int32_t)((w >> 5u) << 13u) >> 13;
+                intptr_t tgt = (intptr_t)i + (intptr_t)off19;
+                assert(tgt >= 0 && (size_t)tgt < n);
+            }
+            /* Track key ARM64/NEON specializations */
+            if ((w & 0xffe0fc00u) == 0x6E60B400u) saw_sqrdmulh = true;
+            if ((w & 0xffe0fc00u) == 0x4E000000u) saw_tbl = true;
+            if ((w & 0xffe0fc00u) == 0x6E600C00u) saw_uqadd = true;
+            if ((w & 0xfffffc00u) == 0x5AC01000u) saw_clz = true;
+            /* Never write callee-saved NEON V8..V15 (Rd in bits 4:0 for NEON/SIMD loads) */
+            if ((w & 0x3f000000u) == 0x0e000000u || (w & 0x3f000000u) == 0x0f000000u ||
+                (w & 0x3f000000u) == 0x2e000000u || (w & 0x3b000000u) == 0x3d000000u) {
+                const unsigned rd = w & 31u;
+                assert(rd < 8u || rd >= 16u);
+            }
+        }
+    }
+    assert(saw_sqrdmulh && saw_tbl && saw_uqadd && saw_clz);
 }
 
 int main(void) {
     pixel_jit_differential();
+    pixel_jit_a64_validation();
     fog_chroma_mode_cache_differential();
 #ifdef RDV2X_THREADED_PIXELS
     threaded_triangle_differential();

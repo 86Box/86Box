@@ -11,7 +11,13 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #else
+#include <fcntl.h>
+#include <stdio.h>
 #include <sys/mman.h>
+#include <unistd.h>
+#if defined(__linux__)
+#include <sys/syscall.h>
+#endif
 #if defined(__APPLE__) && defined(__aarch64__)
 #include <pthread.h>
 #if defined(RDV2X_86BOX_HOST) && defined(USE_DYNAREC)
@@ -39,17 +45,18 @@ static inline uint32_t ic_index(uint32_t pc) {
 }
 
 static inline uint32_t cpu_ic_key(const vrd_cpu *cpu) {
-    return (cpu->seg & 0x7777u) | ((cpu->drawctl & 0x400fu) << 16u);
+    return vrd_compute_ic_key(cpu->seg, cpu->drawctl);
 }
 
 static inline void populate_ic(vrd_jit *jit, const vrd_cpu *cpu, const vrd_block *blk) {
-    if (!jit->enable_chaining || jit->arch != VRD_ARCH_X86_64 || !blk || !blk->valid ||
-        blk->smc_hot || !blk->body)
+    if (!jit->enable_chaining ||
+        (jit->arch != VRD_ARCH_X86_64 && jit->arch != VRD_ARCH_ARM64) ||
+        !blk || !blk->valid || blk->smc_hot || !blk->body)
         return;
     vrd_ic_entry *e = &jit->ic_table[ic_index(blk->start_pc)];
     e->pc   = blk->start_pc;
     e->key  = cpu_ic_key(cpu);
-    e->body = jit->code_rx + (blk->body - jit->code_buf);
+    e->body = jit->arm64_emu ? blk->body : (jit->code_rx + (blk->body - jit->code_buf));
 }
 
 static inline bool block_matches_cpu(const vrd_block *b, const vrd_cpu *cpu, uint32_t pc) {
@@ -151,17 +158,49 @@ bool vrd_jit_init(vrd_jit *jit, vrd_arch arch, size_t code_bytes) {
     jit->code_rx = (uint8_t *)MapViewOfFile(mapping, FILE_MAP_READ | FILE_MAP_EXECUTE,
                                            0, 0, jit->code_cap);
     CloseHandle(mapping);
-#else
-    int map_flags = MAP_PRIVATE | MAP_ANONYMOUS;
-#if defined(__APPLE__) && defined(MAP_JIT)
-    map_flags |= MAP_JIT;
-#endif
+#elif defined(__APPLE__) && defined(__aarch64__) && defined(MAP_JIT)
     jit->code_buf = (uint8_t *)mmap(NULL, jit->code_cap,
                                     PROT_READ | PROT_WRITE | PROT_EXEC,
-                                    map_flags, -1, 0);
+                                    MAP_PRIVATE | MAP_ANONYMOUS | MAP_JIT, -1, 0);
     if (jit->code_buf == MAP_FAILED)
         jit->code_buf = NULL;
     jit->code_rx = jit->code_buf;
+#else
+    /* Strict W^X via dual-mapped anonymous backing fd (memfd_create / shm_open). */
+    int fd = -1;
+#if defined(__linux__) && defined(SYS_memfd_create)
+    fd = (int)syscall(SYS_memfd_create, "vrd_jit", 1u /* MFD_CLOEXEC */);
+#endif
+    if (fd < 0) {
+        static volatile uint32_t shm_seq = 0u;
+        char name[64];
+        const uint32_t seq =
+#if defined(__GNUC__) || defined(__clang__)
+            __atomic_fetch_add(&shm_seq, 1u, __ATOMIC_RELAXED);
+#else
+            shm_seq++;
+#endif
+        snprintf(name, sizeof(name), "/vrd_jit_%ld_%u", (long)getpid(), seq);
+        fd = shm_open(name, O_RDWR | O_CREAT | O_EXCL, 0600);
+        if (fd >= 0)
+            (void)shm_unlink(name);
+    }
+    if (fd >= 0 && ftruncate(fd, (off_t)jit->code_cap) == 0) {
+        void *rw = mmap(NULL, jit->code_cap, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+        void *rx = mmap(NULL, jit->code_cap, PROT_READ | PROT_EXEC, MAP_SHARED, fd, 0);
+        close(fd);
+        if (rw != MAP_FAILED && rx != MAP_FAILED) {
+            jit->code_buf = (uint8_t *)rw;
+            jit->code_rx  = (uint8_t *)rx;
+        } else {
+            if (rw != MAP_FAILED)
+                munmap(rw, jit->code_cap);
+            if (rx != MAP_FAILED)
+                munmap(rx, jit->code_cap);
+        }
+    } else if (fd >= 0) {
+        close(fd);
+    }
 #endif
     if (!jit->code_buf || !jit->code_rx) {
         vrd_jit_destroy(jit);
@@ -212,6 +251,8 @@ void vrd_jit_destroy(vrd_jit *jit) {
 #ifdef _WIN32
         UnmapViewOfFile(jit->code_buf);
 #else
+        if (jit->code_rx && jit->code_rx != jit->code_buf)
+            munmap(jit->code_rx, jit->code_cap);
         munmap(jit->code_buf, jit->code_cap);
 #endif
         jit->code_buf = NULL;
