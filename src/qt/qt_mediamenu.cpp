@@ -1637,7 +1637,7 @@ MediaMenu::moReloadPrev(int i)
     } else {
         ui_sb_update_icon_state(SB_MO | i, 0);
     }
-    ui_sb_update_icon_state(SB_MO | i, mo_drives[i].read_only);
+    ui_sb_update_icon_wp(SB_MO | i, mo_drives[i].read_only);
 
     moUpdateMenu(i);
     ui_sb_update_tip(SB_MO | i);
@@ -1732,7 +1732,7 @@ MediaMenu::tapeMount(int i, const QString &filename, bool wp)
     mhm.addImageToHistory(i, ui::MediaType::Tape, tape_drives[i].prev_image_path, tape_drives[i].image_path);
 
     ui_sb_update_icon_state(SB_TAPE | i, tape_drives[i].fp == NULL);
-    ui_sb_update_icon_wp(SB_TAPE | i, wp);
+    ui_sb_update_icon_wp(SB_TAPE | i, tape_drives[i].read_only);
     tapeUpdateMenu(i);
     ui_sb_update_tip(SB_TAPE | i);
 

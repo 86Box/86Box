@@ -14,12 +14,14 @@
  *          Copyright 2026 David Hrdlička.
  */
 #include <assert.h>
+#include <stdarg.h>
 #include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <wchar.h>
+#define HAVE_STDARG_H
 #include <86box/86box.h>
 #include "cpu.h"
 #include <86box/automation.h>
@@ -34,6 +36,24 @@
 #include <86box/ui.h>
 #include <86box/runctl.h>
 
+#ifdef ENABLE_RUNCTL_LOG
+int runctl_do_log = ENABLE_RUNCTL_LOG;
+
+static void
+runctl_log(const char *fmt, ...)
+{
+    va_list ap;
+
+    if (runctl_do_log) {
+        va_start(ap, fmt);
+        pclog_ex(fmt, ap);
+        va_end(ap);
+    }
+}
+#else
+#    define runctl_log(fmt, ...)
+#endif
+
 /* Everything below is guarded by a spinlock; critical sections are a few
    stores. The counters are published with a seqlock so readers never block
    the CPU thread. */
@@ -41,6 +61,7 @@ static atomic_flag lock = ATOMIC_FLAG_INIT;
 
 static run_state_t state = RUN_STOPPED; /* lifecycle, without RUN_PAUSED */
 static uint32_t    reasons;              /* raw, including ignored ones */
+static uint32_t    sync_holds;           /* RUN_PAUSE_SYNC is set while this is non-zero */
 static uint32_t    claims;
 static int         user_mode = RUN_MODE_REALTIME; /* shared by the user and automation's ff */
 static int         step_fast;                     /* automation's step override */
@@ -224,6 +245,20 @@ change(change_t c)
         c.user_mode = (user_mode == RUN_MODE_FAST) ? RUN_MODE_REALTIME : RUN_MODE_FAST;
     }
 
+    /* RUN_PAUSE_SYNC nests: every holder sets it, and it clears when the
+       last one lets go. An unmatched release is ignored. */
+    int unbalanced = 0;
+    if (c.set & RUN_PAUSE_SYNC)
+        sync_holds++;
+    if (c.clear & RUN_PAUSE_SYNC) {
+        if (!sync_holds)
+            unbalanced = 1;
+        else
+            sync_holds--;
+        if (sync_holds)
+            c.clear &= ~RUN_PAUSE_SYNC;
+    }
+
     const uint32_t new_claims = (claims | c.claim_set) & ~c.claim_clear;
 
     /* Ending a claim clears what it owns. */
@@ -249,6 +284,8 @@ change(change_t c)
     if ((new_reasons == reasons) && (next_state == (int) state) && (new_claims == claims) &&
         (new_user_mode == user_mode) && (new_step_fast == step_fast)) {
         lock_release();
+        if (unbalanced)
+            runctl_log("runctl: RUN_PAUSE_SYNC released with no holder\n");
         return 0;
     }
 
@@ -280,6 +317,9 @@ change(change_t c)
     dopause = !will_run;
 
     lock_release();
+
+    if (unbalanced)
+        runctl_log("runctl: RUN_PAUSE_SYNC released with no holder\n");
 
     if (was_running != will_run)
         video_input_set_paused(!will_run);

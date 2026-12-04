@@ -43,7 +43,10 @@ typedef enum {
 /* Why the machine is paused. A bit mask; each owner sets and clears its own
    bit. The user's Pause/Resume control may also clear any user-clearable
    reason; every other reason blocks the control while it is set. A new
-   reason is blocking unless it is added to RUN_PAUSE_USER_CLEARABLE. */
+   reason is blocking unless it is added to RUN_PAUSE_USER_CLEARABLE.
+   RUN_PAUSE_SYNC is the exception: it has many owners, so it is counted.
+   Every pause of it must be balanced by exactly one resume, and the bit
+   stays set until the last holder resumes. */
 typedef enum {
     RUN_PAUSE_USER    = 1 << 0, /* menu, pause key, SDL monitor, VM manager */
     RUN_PAUSE_DIALOG  = 1 << 1, /* modal dialog or message box over the main window */
@@ -51,7 +54,7 @@ typedef enum {
     RUN_PAUSE_REMOTE  = 1 << 3, /* VNC renderer with no client connected */
     RUN_PAUSE_MESSAGE = 1 << 4, /* core warning() message box */
     RUN_PAUSE_FATAL   = 1 << 5, /* fatal() error; never cleared */
-    RUN_PAUSE_SYNC    = 1 << 6, /* quiesce the CPU around a device state change */
+    RUN_PAUSE_SYNC    = 1 << 6, /* quiesce the CPU around a device state change; nests */
     RUN_PAUSE_HOLD    = 1 << 7, /* automation hold; only under RUN_CLAIM_AUTOMATION */
     RUN_PAUSE_DEBUG   = 1 << 8, /* GDB stub stop (not wired up yet) */
     RUN_PAUSE_SLEEP   = 1 << 9, /* guest entered an ACPI sleeping state; resuming wakes it */
@@ -92,7 +95,9 @@ typedef struct {
    runctl_pause() returns at once. runctl_pause_wait() also waits until the
    CPU thread is parked at a safe point, so the caller can touch machine
    state; it doesn't wait on the CPU thread itself or when the CPU thread
-   isn't running. */
+   isn't running. RUN_PAUSE_SYNC pauses nest across threads: the CPU stays
+   parked until each of them has been resumed, and a resume with no
+   matching pause is ignored. */
 extern void runctl_pause(run_pause_t reason);
 extern void runctl_pause_wait(run_pause_t reason);
 extern void runctl_resume(run_pause_t reason);
