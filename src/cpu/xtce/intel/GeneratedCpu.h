@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// Copyright (C) 2026 Andrew Jenner
 // Copyright (C) 2026 Daniel Balsom
 #pragma once
 

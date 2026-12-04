@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: MIT
+// Copyright (C) 2026 Andrew Jenner
+// Copyright (C) 2026 Daniel Balsom
+
 // Generated from Intel microcode. Do not edit.
 switch (pending_) {
 // 000: 0100010??.00
