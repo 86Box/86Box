@@ -1,5 +1,6 @@
-#include "qt_pcidevicelist.hpp"
 #include "ui_qt_pcidevicelist.h"
+#include "qt_pcidevicelist.hpp"
+#include "qt_util.hpp"
 
 #include <QFrame>
 
@@ -151,6 +152,8 @@ PCIDeviceList::PCIDeviceList(QWidget *parent)
         ui->listWidget->addItem(QObject::tr("No PCI devices."));
         ui->listWidget->setDisabled(true);
     }
+
+    util::resizeDialogToList(this, ui->listWidget);
 
     endblit();
 }

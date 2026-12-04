@@ -7,6 +7,7 @@
 #include <initializer_list>
 
 class QFormLayout;
+class QListWidget;
 class QImage;
 class QStyle;
 class QScreen;
@@ -17,6 +18,9 @@ QString DlgFilter(std::initializer_list<QString> extensions, bool last = false);
 QString DlgFilter(QStringList extensions, bool last = false);
 /* Returns screen the widget is on */
 QScreen *screenOfWidget(QWidget *widget);
+/* Sizes a dialog around its list: as wide as the longest entry and as tall as
+   all of them, capped at three quarters of the screen, past which it scrolls */
+void     resizeDialogToList(QWidget *dialog, QListWidget *list);
 /* Returns the smallest size in device-independent pixels that covers at least the given
    number of device pixels: sizes are multiplied by the scale factor, so some device pixel
    sizes can't be asked for exactly */

@@ -1,5 +1,6 @@
-#include "qt_mcadevicelist.hpp"
 #include "ui_qt_mcadevicelist.h"
+#include "qt_mcadevicelist.hpp"
+#include "qt_util.hpp"
 
 extern "C" {
 #include <86box/86box.h>
@@ -27,6 +28,9 @@ MCADeviceList::MCADeviceList(QWidget *parent)
             }
         }
     }
+
+    util::resizeDialogToList(this, ui->listWidget);
+
     endblit();
 }
 
