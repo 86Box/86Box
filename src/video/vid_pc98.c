@@ -582,6 +582,7 @@ pc98_render_graphics(pc98_86box_t *d, unsigned first, unsigned last)
     const unsigned   display_mode = g->mode & 0x22u;
     const int        mixed_mode   = (display_mode == 0x00u);
     const int        bitmap_mode  = (display_mode == 0x02u);
+    const int        hide_odd     = v->video_ff[4] && lr > 1u;
     const unsigned   active_lines = g->al ? ((unsigned) g->al << interlace) : 400u;
     unsigned         back_y       = 0;
 
@@ -635,6 +636,10 @@ pc98_render_graphics(pc98_86box_t *d, unsigned first, unsigned last)
                  * VBP belongs to raster timing, not a row offset in this buffer. */
                 const unsigned dst_y = back_y + y * zoom + z;
                 if (dst_y < first || dst_y >= last || dst_y >= 400u || dst_y >= active_lines)
+                    continue;
+                /* The PC-98 200-line flip-flop blanks odd graphics rasters.
+                   The text layer is rendered independently. */
+                if (hide_odd && (dst_y & 1u))
                     continue;
 
                 for (unsigned w = 0; w < width_words; w++) {
