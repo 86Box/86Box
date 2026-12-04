@@ -23,6 +23,7 @@
 #include <86box/thread.h>
 #include <86box/video.h>
 #include <86box/vid_video_input.h>
+#include <86box/tv_station.h>
 
 /* ---- Stubs ---- */
 uint64_t TIMER_USEC = 1000;
@@ -105,16 +106,27 @@ sound_in_remove_source(void (*mix)(int16_t *buffer, int frames, int rate, void *
 static int     g_ramp;
 static int16_t g_ramp_next;
 
-static void *src_open(const video_input_config_t *cfg, char *e, size_t sz) { (void) cfg; (void) e; (void) sz; return (void *) 0x1; }
+/* TV station programmes "station-a" and "station-b" have their own sound. */
+static void *src_open(const video_input_config_t *cfg, char *e, size_t sz)
+{
+    (void) e; (void) sz;
+    if (cfg->file_path && !strcmp(cfg->file_path, "station-a"))
+        return (void *) 0x11;
+    if (cfg->file_path && !strcmp(cfg->file_path, "station-b"))
+        return (void *) 0x12;
+    return (void *) 0x1;
+}
 static void  src_close(void *c) { (void) c; }
 static bool  src_signal(void *c) { return c != NULL; }
 static bool  src_acquire(void *c, uint64_t t, video_input_frame_t *out, void **ref) { (void) c; (void) t; (void) out; (void) ref; return false; }
 static size_t
 src_audio(void *c, int16_t *buf, size_t frames)
 {
-    (void) c;
     for (size_t i = 0; i < frames; ++i) {
-        if (g_ramp) {
+        if (c != (void *) 0x1) {
+            buf[2u * i]      = (c == (void *) 0x11) ? 1000 : 3000;
+            buf[2u * i + 1u] = (c == (void *) 0x11) ? 2000 : -3000;
+        } else if (g_ramp) {
             buf[2u * i]      = g_ramp_next;
             buf[2u * i + 1u] = (int16_t) -g_ramp_next;
             g_ramp_next++;
@@ -371,6 +383,56 @@ test_line_out(const device_t *info)
     assert(g_line_in_sources == 0);
 }
 
+/* Two TV stations, US channels 3 and 4: each channel has its station's
+   sound at the line out and the A/D; between them there is nothing. */
+static void
+test_tv_stations(const device_t *info)
+{
+    static const struct {
+        uint16_t divider;
+        int      station;
+    } tunes[] = { { 1712, 0 }, { 1808, 1 }, { 1760, -1 }, { 1712, 0 } };
+    static const int16_t sound[2][2] = { { 1000, 2000 }, { 3000, -3000 } };
+
+    video_input_standard = VIDEO_INPUT_NTSC;
+    memset(tv_stations, 0, sizeof(tv_stations));
+    tv_stations[0] = (tv_station_t) { .channel = 3, .source = TV_STATION_SOURCE_FILE, .path = "station-a" };
+    tv_stations[1] = (tv_station_t) { .channel = 4, .source = TV_STATION_SOURCE_FILE, .path = "station-b" };
+    tv_station_count = 2;
+    tv_station_apply();
+
+    uint64_t now = 1000;
+    video_input_set_emu_time_override(true, now);
+    bt848_t *dev = bt_init(info);
+    bt_w(dev, 0, 0x004, 2u << 5); /* RF. */
+    bt_tuner_write(dev, 0x8e, 0xa0);
+    for (size_t t = 0; t < sizeof(tunes) / sizeof(tunes[0]); t++) {
+        bt_tuner_write(dev, tunes[t].divider >> 8, tunes[t].divider & 0xff);
+        now += 2000;
+        video_input_set_emu_time_override(true, now);
+        const int st = tunes[t].station;
+        assert(bt_tuner_status(dev) == (st >= 0 ? 0x42 : 0x40));
+        assert(!!(bt_video_read(dev, 0x000) & 0xc0) == (st >= 0));
+
+        int16_t line_in[64 * 2] = { 0 };
+        g_line_in_mix(line_in, 64, 48000, g_line_in_priv);
+        assert(line_in[126] == (st >= 0 ? sound[st][0] : 0));
+        assert(line_in[127] == (st >= 0 ? sound[st][1] : 0));
+    }
+
+    /* Composite: the VM's video input. */
+    bt_w(dev, 0, 0x004, 3u << 5);
+    int16_t line_in[64 * 2] = { 0 };
+    g_line_in_mix(line_in, 64, 48000, g_line_in_priv);
+    g_line_in_mix(line_in, 64, 48000, g_line_in_priv);
+    assert(line_in[126] >= 8000 && line_in[127] <= -4000);
+
+    bt_close(dev);
+    tv_station_count = 0;
+    tv_station_apply();
+    video_input_set_emu_time_override(false, 0);
+}
+
 #define PROG 0x1000u
 #define DATA 0x8000u
 #define ALP  64u
@@ -478,6 +540,8 @@ main(void)
         test_tuner_standards(&bt848_device);
         test_tuner_standards(&cx878a_device);
         test_tuner_channels(&bt848_device);
+        test_tv_stations(&bt848_device);
+        test_tv_stations(&cx878a_device);
         test_878a_capture();
         video_input_consumer_detach(c);
     }

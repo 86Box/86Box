@@ -19,6 +19,7 @@ add_library(snd OBJECT
     sound.c
     snd_backend.c
     snd_source.c
+    fm_radio.c
     snd_opl.c
     snd_opl2_nuked.c
     snd_opl3_nuked.c

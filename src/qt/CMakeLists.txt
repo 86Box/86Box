@@ -266,6 +266,12 @@ add_library(ui STATIC
     qt_soundgain.cpp
     qt_soundgain.ui
 
+    qt_fmradiodialog.hpp
+    qt_fmradiodialog.cpp
+
+    qt_tvstationsdialog.hpp
+    qt_tvstationsdialog.cpp
+
     qt_midilcd.hpp
     qt_midilcd.cpp
 

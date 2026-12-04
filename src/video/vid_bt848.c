@@ -652,7 +652,7 @@ bt_decoder_reset(bt848_t *dev)
 static bool
 bt_video_input_enabled(const bt848_t *dev)
 {
-    return ((R8(0x004) >> 5) & 3) != BT_TUNER_MUX || philips_tuner_is_tuned(dev->tuner);
+    return philips_tuner_select(dev->tuner, ((R8(0x004) >> 5) & 3) == BT_TUNER_MUX);
 }
 
 /* The standard the decoder runs: the source's, or as IFORM chooses. */
@@ -1237,7 +1237,8 @@ bt_audio_digitize(bt848_t *dev, uint32_t n, double rate)
         if ((dev->audio_buf_len + chunk * bytes) > BT_AUDIO_BUF)
             return; /* overflowed: the rest is lost */
         out = &dev->audio_buf[dev->audio_buf_len];
-        const size_t got = adc ? video_input_audio_read(&dev->adc_in, in, chunk, (uint32_t) (rate + 0.5)) : 0;
+        const size_t got = adc ? video_input_consumer_audio_read(dev->input.consumer, &dev->adc_in, in, chunk,
+                                                                 (uint32_t) (rate + 0.5)) : 0;
         if (!got || !live)
             memset(in, 0, chunk * 2 * sizeof(int16_t));
         for (uint32_t i = 0; i < chunk; i++) {
@@ -1315,7 +1316,7 @@ bt_line_out_mix(int16_t *buffer, int frames, int rate, void *priv)
     for (int done = 0; done < frames;) {
         const int n = ((frames - done) > 256) ? 256 : (frames - done);
 
-        if (!video_input_audio_read(&dev->line_in, in, n, (uint32_t) rate))
+        if (!video_input_consumer_audio_read(dev->input.consumer, &dev->line_in, in, n, (uint32_t) rate))
             return;
         if (live) {
             for (int i = 0; i < n * 2; i++) {

@@ -79,6 +79,8 @@
 #include <86box/serial.h>
 #include <86box/keyboard.h>
 #include <86box/vid_video_input.h>
+#include <86box/fm_radio.h>
+#include <86box/tv_station.h>
 #include <86box/vid_capture.h>
 #include <86box/mouse.h>
 #include <86box/gameport.h>
@@ -2218,6 +2220,8 @@ pc_close(UNUSED(thread_t *ptr))
 #endif
 
     video_input_shutdown();
+    tv_station_close();
+    fm_radio_close();
 
     video_close();
 

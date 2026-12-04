@@ -263,6 +263,11 @@ test_scart1_audio(void)
     buf[0] = 2000; buf[1] = 2000;
     msp3405d_render(&msp, buf, 1);
     assert(buf[0] >= 1990 && buf[0] <= 2000); /* +6 dB = x1.995 */
+    /* 3dfxV3TV.sys in FM radio mode: 7303h, logarithmic 0 dB. */
+    tg_write(&msp, MSP3405D_SUB_WR_DSP, 0x0007, 0x7303);
+    buf[0] = 2000; buf[1] = 2000;
+    msp3405d_render(&msp, buf, 1);
+    assert(buf[0] >= 999 && buf[0] <= 1001);
     tg_write(&msp, MSP3405D_SUB_WR_DSP, 0x0007, 0x0001);
     buf[0] = 2000; buf[1] = 2000;
     msp3405d_render(&msp, buf, 1);

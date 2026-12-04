@@ -49,6 +49,8 @@
 #include <86box/vid_video_input.h>
 #include <86box/vid_vpx3225d.h>
 #include <86box/vid_msp3405d.h>
+#include <86box/fm_radio.h>
+#include <86box/tv_station.h>
 #include <86box/vid_s3_scenic_mx2.h>
 
 /* ---- Global stubs ---- */
@@ -277,14 +279,37 @@ sound_in_remove_source(void (*mix)(int16_t *buffer, int frames, int rate, void *
 static uint8_t  g_pattern_uyvy[VIDEO_INPUT_WIDTH * VIDEO_INPUT_PAL_HEIGHT * 2u];
 static uint64_t g_pattern_seq = 1;
 
-static void *pat_open(const video_input_config_t *cfg, char *e, size_t err_sz) { (void) cfg; (void) e; (void) err_sz; return (void *) 0x1; }
+/* TV station programmes: "station-a" and "station-b" are plain fields with
+   their own sound; anything else is the VM's video input pattern. */
+static uint8_t g_station_uyvy[2][VIDEO_INPUT_WIDTH * VIDEO_INPUT_PAL_HEIGHT * 2u];
+static int     g_station_opens;
+
+static int
+pat_station(void *c)
+{
+    return (c == (void *) 0x11) ? 0 : (c == (void *) 0x12) ? 1 : -1;
+}
+
+static void *pat_open(const video_input_config_t *cfg, char *e, size_t err_sz)
+{
+    (void) e; (void) err_sz;
+    if (cfg->file_path && !strcmp(cfg->file_path, "station-a")) {
+        g_station_opens++;
+        return (void *) 0x11;
+    }
+    if (cfg->file_path && !strcmp(cfg->file_path, "station-b")) {
+        g_station_opens++;
+        return (void *) 0x12;
+    }
+    return (void *) 0x1;
+}
 static void  pat_close(void *c) { (void) c; }
 static void  pat_paused(void *c, bool p) { (void) c; (void) p; }
 static bool  pat_signal(void *c) { return c != NULL; }
 static bool  pat_acquire(void *c, uint64_t t, video_input_frame_t *out, void **ref)
 {
-    (void) c; (void) t;
-    out->data       = g_pattern_uyvy;
+    (void) t;
+    out->data       = pat_station(c) >= 0 ? g_station_uyvy[pat_station(c)] : g_pattern_uyvy;
     out->width      = VIDEO_INPUT_WIDTH;
     out->height     = video_input_is_50hz() ? VIDEO_INPUT_PAL_HEIGHT : VIDEO_INPUT_NTSC_HEIGHT;
     out->stride     = VIDEO_INPUT_WIDTH * 2u;
@@ -298,10 +323,11 @@ static void pat_release(void *c, void *r) { (void) c; (void) r; }
 /* Source audio: a constant left/right pair. */
 static size_t pat_audio(void *c, int16_t *buf, size_t frames)
 {
-    (void) c;
+    static const int16_t levels[3][2] = { { 8000, -4000 }, { 6000, -2000 }, { 2000, 4000 } };
+    const int16_t       *l = levels[pat_station(c) + 1];
     for (size_t i = 0; i < frames; ++i) {
-        buf[2u * i]      = 8000;
-        buf[2u * i + 1u] = -4000;
+        buf[2u * i]      = l[0];
+        buf[2u * i + 1u] = l[1];
     }
     return frames;
 }
@@ -938,6 +964,197 @@ test_voodoo3_tuner(bool pal)
     banshee_close(b);
     video_input_set_emu_time_override(false, 0);
     video_input_standard = VIDEO_INPUT_NTSC;
+}
+
+/* FM radio on the NTSC boards' FM1236, the way 3dfxV3TV.sys tunes it: FM
+   mode (P2) on the low band with a 62.5 kHz step and 10.7 MHz IF, the field
+   strength in the status ADC, then MSP autodetection and STATUS. */
+static void
+test_voodoo3_fm_radio(const char *bios)
+{
+    strcpy(g_cfg_bios, bios);
+    video_input_standard = VIDEO_INPUT_NTSC;
+    video_input_set_emu_time_override(true, 1000);
+
+    memset(fm_radio_stations, 0, sizeof(fm_radio_stations));
+    fm_radio_stations[0] = (fm_radio_station_t) { .freq_khz = 95500, .source = FM_RADIO_SOURCE_TONE, .stereo = false };
+    fm_radio_stations[1] = (fm_radio_station_t) { .freq_khz = 101100, .source = FM_RADIO_SOURCE_TONE, .stereo = true };
+    strcpy(fm_radio_stations[1].path, "1000");
+    fm_radio_station_count = 2;
+    fm_radio_apply();
+
+    banshee_t *b = v3_3500_agp_bios_init(&voodoo_3_3500_agp_device);
+    video_input_apply();
+    assert(b->tuner);
+
+    const i2c_pins_t pins = { v3_i2c_set, v3_i2c_get_scl, v3_i2c_get_sda, b };
+    assert(sw_tuner_status(&pins) == 0x80);
+
+    /* 87.5 MHz: (875 * 8 + 856) / 5 = 1571, 87.4875 MHz. No station. */
+    sw_tuner_write(&pins, (const uint8_t[]) { 0xce, 0xac, 0x06, 0x23 }, 4);
+    video_input_set_emu_time_override(true, 3000);
+    assert(sw_tuner_status(&pins) == 0x60);
+    sw_tuner_write(&pins, (const uint8_t[]) { 0x8e, 0xa5 }, 2);
+    sw_msp_write(&pins, 0x10, 0x20, 1);
+    assert(sw_msp_read(&pins, 0x11, 0x7e) == 0); /* no TV carrier in FM mode */
+    assert(sw_msp_read(&pins, 0x11, 0x200) == 0);
+
+    /* 101.1 MHz: divider 1788 (6FCh), 101.05 MHz, 50 kHz low: full strength. */
+    sw_tuner_write(&pins, (const uint8_t[]) { 0xce, 0xac, 0x06, 0xfc }, 4);
+    video_input_set_emu_time_override(true, 5000);
+    assert(sw_tuner_status(&pins) == 0x64);
+    /* P0 set: the ADC reads the AFC, one 62.5 kHz step low of centre. */
+    sw_tuner_write(&pins, (const uint8_t[]) { 0x8e, 0xa5 }, 2);
+    assert(sw_tuner_status(&pins) == 0x69);
+
+    /* Autodetection does not find FM radio; STATUS shows the pilot. */
+    sw_msp_write(&pins, 0x10, 0x20, 1);
+    assert(sw_msp_read(&pins, 0x11, 0x7e) == 0);
+    assert(sw_msp_read(&pins, 0x11, 0x200) == 0x0040);
+    sw_msp_write(&pins, 0x10, 0x20, MSP3405D_STD_FM_RADIO);
+    assert(b->msp.dem[MSP3405D_DEM_STANDARD] == MSP3405D_STD_FM_RADIO);
+    assert(sw_msp_read(&pins, 0x13, 0x18) == 0x7f00);
+
+    /* The tone reaches SCART1 at 0 dB (7303h, as the driver unmutes). */
+    sw_msp_write(&pins, 0x12, 0x0a, 0x0320);
+    sw_msp_write(&pins, 0x12, 0x07, 0x7303);
+    int16_t audio[480 * 2] = { 0 };
+    g_line_in_mix(audio, 480, 48000, g_line_in_priv);
+    int peak_l = 0;
+    int peak_r = 0;
+    for (int i = 0; i < 480; i++) {
+        peak_l = abs(audio[i * 2]) > peak_l ? abs(audio[i * 2]) : peak_l;
+        peak_r = abs(audio[i * 2 + 1]) > peak_r ? abs(audio[i * 2 + 1]) : peak_r;
+    }
+    assert(peak_l > 3500 && peak_l <= 4200);
+    assert(peak_r > 3500 && peak_r <= 4200);
+
+    /* 95.5 MHz is mono: no pilot. */
+    sw_tuner_write(&pins, (const uint8_t[]) { 0xce, 0xac, 0x06, 0xa3 }, 4);
+    video_input_set_emu_time_override(true, 7000);
+    assert(sw_tuner_status(&pins) == 0x64);
+    sw_tuner_write(&pins, (const uint8_t[]) { 0x8e, 0xa5 }, 2);
+    sw_msp_write(&pins, 0x10, 0x20, 1);
+    assert(sw_msp_read(&pins, 0x11, 0x200) == 0);
+
+    /* Back to TV: the radio is off the air. */
+    sw_tuner_write(&pins, (const uint8_t[]) { 0x06, 0xb0, 0x8e, 0xa0 }, 4);
+    memset(audio, 0, sizeof(audio));
+    g_line_in_mix(audio, 480, 48000, g_line_in_priv);
+    assert(audio[0] == 0 && audio[2] == 0);
+
+    banshee_close(b);
+    fm_radio_station_count = 0;
+    fm_radio_apply();
+    video_input_set_emu_time_override(false, 0);
+    printf("test_voodoo3_fm_radio(%s): PASSED\n", bios);
+}
+
+/* Two TV stations on the NTSC board: US channel 3 (61.25 MHz) has station A,
+   channel 4 (67.25 MHz) station B. Each channel gives its own station's
+   picture and sound; 64.25 MHz, between them, gives nothing. */
+static void
+v3_tune_and_check(banshee_t *b, const i2c_pins_t *pins, uint16_t divider, uint64_t *now, int station)
+{
+    const uint32_t buf = 0x100000;
+    const size_t   row = VIDEO_INPUT_WIDTH * 2u;
+
+    sw_tuner_write(pins, (const uint8_t[]) { divider >> 8, divider & 0xff, 0x8e, 0xa0 }, 4);
+    *now += 2000;
+    video_input_set_emu_time_override(true, *now);
+    assert(sw_tuner_status(pins) == (station >= 0 ? 0x42 : 0x40));
+
+    memset(b->svga.vram + buf, 0, row);
+    banshee_vmi_poll(b);
+    banshee_vmi_poll(b);
+    assert(b->vpx.signal == (station >= 0));
+    if (station >= 0)
+        assert(memcmp(b->svga.vram + buf, g_station_uyvy[station], row) == 0);
+    else
+        assert(b->svga.vram[buf] == 0);
+
+    sw_msp_write(pins, 0x10, 0x20, 1);
+    assert(sw_msp_read(pins, 0x11, 0x7e) == (station >= 0 ? 2 : 0));
+    int16_t audio[64 * 2] = { 0 };
+    g_line_in_mix(audio, 64, 48000, g_line_in_priv);
+    static const int16_t expect[2][2] = { { 3000, -1000 }, { 1000, 2000 } };
+    if (station >= 0)
+        assert(audio[126] == expect[station][0] && audio[127] == expect[station][1]);
+    else
+        assert(audio[126] == 0 && audio[127] == 0);
+}
+
+static void
+test_voodoo3_tv_stations(void)
+{
+    strcpy(g_cfg_bios, "voodoo3_3500_agp_ntsc");
+    video_input_standard = VIDEO_INPUT_NTSC;
+    uint64_t now         = 1000;
+    video_input_set_emu_time_override(true, now);
+    memset(g_station_uyvy[0], 0x40, sizeof(g_station_uyvy[0]));
+    memset(g_station_uyvy[1], 0xa0, sizeof(g_station_uyvy[1]));
+
+    memset(tv_stations, 0, sizeof(tv_stations));
+    tv_stations[0] = (tv_station_t) { .channel = 3, .source = TV_STATION_SOURCE_FILE };
+    strcpy(tv_stations[0].path, "station-a");
+    tv_stations[1] = (tv_station_t) { .channel = 4, .source = TV_STATION_SOURCE_FILE };
+    strcpy(tv_stations[1].path, "station-b");
+    tv_station_count = 2;
+    tv_station_apply();
+    g_station_opens = 0;
+
+    banshee_t *b = v3_3500_agp_bios_init(&voodoo_3_3500_agp_device);
+    video_input_apply();
+    const i2c_pins_t pins = { v3_i2c_set, v3_i2c_get_scl, v3_i2c_get_sda, b };
+    program_vpx_640x240_ntsc(&pins);
+    sw_vpx_write_fp(&pins, 0x21, 0x224); /* Tuner on VIN3. */
+    banshee_ext_outl(Video_vidSerialParallelPort, b->vidSerialParallelPort | (1u << 28), b);
+    banshee_ext_outl(Video_vidInAddr0, 0x100000, b);
+    banshee_ext_outl(Video_vidInStride, VIDEO_INPUT_WIDTH * 2u, b);
+    banshee_ext_outl(Video_vidInFormat, (1u << 14) | (6u << 1), b);
+    sw_msp_write(&pins, 0x12, 0x0a, 0x0220);
+    sw_msp_write(&pins, 0x12, 0x0d, 0x1900);
+    sw_msp_write(&pins, 0x12, 0x07, 0x4000);
+
+    /* Programmes open when they are first received. */
+    assert(g_station_opens == 0);
+    v3_tune_and_check(b, &pins, 0x06b0, &now, 0); /* 107 MHz: channel 3 */
+    assert(g_station_opens == 1);
+    v3_tune_and_check(b, &pins, 0x0710, &now, 1); /* 113 MHz: channel 4 */
+    v3_tune_and_check(b, &pins, 0x06e0, &now, -1); /* 110 MHz: between */
+    v3_tune_and_check(b, &pins, 0x06b0, &now, 0);
+    assert(g_station_opens == 2);
+
+    /* Composite still has the VM's video input. */
+    sw_vpx_write_fp(&pins, 0x21, 0x225);
+    banshee_vmi_poll(b);
+    banshee_vmi_poll(b);
+    assert(b->vpx.signal && b->svga.vram[0x100000] == g_pattern_uyvy[0]);
+    sw_vpx_write_fp(&pins, 0x21, 0x224);
+
+    /* A station can carry the video input; the others go off the air when
+       the list changes. The video input off, the station list keeps the
+       card's capture active. */
+    tv_stations[0].source = TV_STATION_SOURCE_VIDEO_INPUT;
+    tv_station_count      = 1;
+    tv_station_apply();
+    v3_tune_and_check(b, &pins, 0x0710, &now, -1);
+    sw_tuner_write(&pins, (const uint8_t[]) { 0x06, 0xb0, 0x8e, 0xa0 }, 4);
+    now += 2000;
+    video_input_set_emu_time_override(true, now);
+    assert(sw_tuner_status(&pins) == 0x42);
+    banshee_vmi_poll(b);
+    const unsigned odd = b->vin_odd;
+    memset(b->svga.vram + 0x100000, 0, VIDEO_INPUT_WIDTH * 2u);
+    banshee_vmi_poll(b);
+    assert(b->vpx.signal);
+    assert(memcmp(b->svga.vram + 0x100000, g_pattern_uyvy + odd * VIDEO_INPUT_WIDTH * 2u, VIDEO_INPUT_WIDTH * 2u) == 0);
+
+    banshee_close(b);
+    tv_station_count = 0;
+    tv_station_apply();
+    video_input_set_emu_time_override(false, 0);
+    printf("test_voodoo3_tv_stations: PASSED\n");
 }
 
 /* The board's tuner receives only its own RF systems: the FM1236 M and N,
@@ -1924,6 +2141,9 @@ main(void)
     test_voodoo3_tuner(false);
     test_voodoo3_tuner(true);
     test_voodoo3_tuner_systems();
+    test_voodoo3_tv_stations();
+    test_voodoo3_fm_radio("voodoo3_3500_agp_ntsc");
+    test_voodoo3_fm_radio("voodoo3_3500_se_agp");
     test_saa7114_capture();
     test_cirrus_gd5446();
     test_cirrus_direct_accupak();

@@ -35,6 +35,7 @@ extern "C" {
 #include <86box/vid_ddc.h>
 #include <86box/vid_capture.h>
 #include <86box/vid_video_input.h>
+#include <86box/tv_station.h>
 }
 
 #include "qt_deviceconfig.hpp"
@@ -47,6 +48,7 @@ extern "C" {
 #include "qt_defs.hpp"
 #include "qt_settingsinput.hpp"
 #include "qt_video_input.hpp"
+#include "qt_tvstationsdialog.hpp"
 
 SettingsDisplay::SettingsDisplay(QWidget *parent)
     : QWidget(parent)
@@ -184,6 +186,11 @@ SettingsDisplay::SettingsDisplay(QWidget *parent)
     connect(ui->fileFieldVideoInputFile, &FileField::fileTextEntered, this, [this](const QString &) { updateVideoInputStatus(); });
     connect(ui->lineEditVideoInputUrl, &QLineEdit::textChanged, this, [this](const QString &) { updateVideoInputStatus(); });
 
+    tvStations.assign(tv_stations, tv_stations + tv_station_count);
+    ui->pushButtonTVStations->setToolTip(
+        tr("Virtual TV stations received by emulated TV tuners,\n"
+           "such as the ones on the 3dfx Voodoo3 3500 TV and Bt848 cards."));
+
     updateVideoInputControls();
 
     onCurrentMachineChanged(machine);
@@ -243,7 +250,7 @@ SettingsDisplay::changed()
             video_input_rf_channel_for(video_input_standard, video_input_rf_channel) ||
         ui->fileFieldVideoInputImage->fileName() != QString::fromUtf8(video_input_image) ||
         ui->fileFieldVideoInputFile->fileName() != QString::fromUtf8(video_input_file) ||
-        ui->lineEditVideoInputUrl->text() != QString::fromUtf8(video_input_url)) {
+        ui->lineEditVideoInputUrl->text() != QString::fromUtf8(video_input_url) || tvStationsChanged()) {
         changed |= SETTINGS_VIDEO_INPUT_CHANGED;
     }
     return changed;
@@ -289,6 +296,13 @@ SettingsDisplay::save(int soft)
 
     if (soft && videoInputChanged)
         video_input_apply();
+
+    if (tvStationsChanged()) {
+        tv_station_count = 0;
+        for (const auto &station : tvStations)
+            tv_stations[tv_station_count++] = station;
+        tv_station_apply();
+    }
 
     if (soft)
         goto end;
@@ -413,10 +427,12 @@ SettingsDisplay::updateVideoInputControls()
     const bool raw    = (mode == VIDEO_INPUT_RAW);
     const bool stream = (mode == VIDEO_INPUT_STREAM);
 
-    ui->labelVideoInputStandard->setVisible(!off);
-    ui->comboBoxVideoInputStandard->setVisible(!off);
-    ui->labelVideoInputRfChannel->setVisible(!off);
-    ui->comboBoxVideoInputRfChannel->setVisible(!off);
+    /* The stations use the standard's channel plan; the video input's own
+       RF channel is only for when there are none. */
+    ui->labelVideoInputStandard->setVisible(!off || !tvStations.empty());
+    ui->comboBoxVideoInputStandard->setVisible(!off || !tvStations.empty());
+    ui->labelVideoInputRfChannel->setVisible(!off && tvStations.empty());
+    ui->comboBoxVideoInputRfChannel->setVisible(!off && tvStations.empty());
     ui->labelVideoInputImage->setVisible(image);
     ui->fileFieldVideoInputImage->setVisible(image);
     ui->labelVideoInputFile->setVisible(file || raw);
@@ -752,5 +768,29 @@ SettingsDisplay::on_pushButtonExportDefault_clicked()
             file.close();
             free(bytes);
         }
+    }
+}
+
+bool
+SettingsDisplay::tvStationsChanged() const
+{
+    if (tvStations.size() != static_cast<size_t>(tv_station_count))
+        return true;
+    for (size_t i = 0; i < tvStations.size(); ++i) {
+        const tv_station_t &a = tvStations[i];
+        const tv_station_t &b = tv_stations[i];
+        if (a.channel != b.channel || a.source != b.source || strcmp(a.name, b.name) || strcmp(a.path, b.path))
+            return true;
+    }
+    return false;
+}
+
+void
+SettingsDisplay::on_pushButtonTVStations_clicked()
+{
+    TVStationsDialog dialog(tvStations, ui->comboBoxVideoInputStandard->currentData().toInt(), this);
+    if (dialog.exec() == QDialog::Accepted) {
+        tvStations = dialog.stations();
+        updateVideoInputControls();
     }
 }

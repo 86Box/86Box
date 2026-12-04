@@ -93,6 +93,8 @@
 #include <86box/snd_mpu401.h>
 #include <86box/video.h>
 #include <86box/vid_video_input.h>
+#include <86box/fm_radio.h>
+#include <86box/tv_station.h>
 #include <86box/vid_capture.h>
 #include <86box/path.h>
 #include <86box/plat.h>
@@ -1196,6 +1198,8 @@ load_sound(void)
     sb_input_rate = ini_section_get_int(cat, "sound_input_rate", FREQ_44100);
     if (sb_input_rate != FREQ_44100 && sb_input_rate != FREQ_48000)
         sb_input_rate = FREQ_44100;
+
+    fm_radio_load_ini(config);
 }
 
 /* Load "Network" section. */
@@ -3433,6 +3437,7 @@ config_load(void)
             capture_device = capture_card_get_device(capture_card_type);
         video_input_load_ini(config, machine, gfxcard[0], gfxcard[1], capture_device,
                              legacy_ffmpeg, sizeof(legacy_ffmpeg));
+        tv_station_load_ini(config);
 #ifndef USE_SDL_UI
         load_gl3_shaders();             /* GL3 Shaders */
         load_vk_shaders();              /* VK Shaders */
@@ -4115,6 +4120,7 @@ save_video(void)
 
     ini_delete_section_if_empty(config, cat);
     video_input_save_ini(config);
+    tv_station_save_ini(config);
 }
 
 /* Save "Input Devices" section. */
@@ -4294,6 +4300,8 @@ save_sound(void)
         ini_section_set_int(cat, "sound_input_rate", sb_input_rate);
 
     ini_delete_section_if_empty(config, cat);
+
+    fm_radio_save_ini(config);
 }
 
 /* Save "Network" section. */

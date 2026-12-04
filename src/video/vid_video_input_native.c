@@ -4,6 +4,7 @@
  */
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include <86box/plat.h>
 #include <86box/vid_video_input.h>
@@ -27,6 +28,8 @@ typedef struct native_source_t {
     uint8_t         *raw;
     size_t           raw_frames;
     pattern_frame_t *pattern;
+    bool             plain; /* a plain field of one colour in place of the bars */
+    uint8_t          plain_yuv[3];
 } native_source_t;
 
 /* BT.601 studio range from R'G'B' 0-255. */
@@ -71,7 +74,9 @@ draw_bars(native_source_t *source, uint8_t *pixels, uint64_t sequence)
     for (int l = 0; l < source->height; l++) {
         uint8_t *line = pixels + l * stride;
 
-        if (l < bar_h) {
+        if (l < bar_h && source->plain)
+            fill_uyvy(line, 0, NATIVE_WIDTH, source->plain_yuv[0], source->plain_yuv[1], source->plain_yuv[2]);
+        else if (l < bar_h) {
             for (int b = 0; b < 7; b++) {
                 rgb_to_yuv(bars[b][0], bars[b][1], bars[b][2], &y, &u, &v);
                 fill_uyvy(line, (NATIVE_WIDTH * b) / 7, (NATIVE_WIDTH * (b + 1)) / 7, y, u, v);
@@ -140,6 +145,16 @@ native_open(const video_input_config_t *cfg, char *err, size_t err_size)
     source->standard = cfg->standard;
     source->is_50hz  = video_input_standard_is_50hz(cfg->standard);
     source->height   = source->is_50hz ? VIDEO_INPUT_PAL_HEIGHT : VIDEO_INPUT_NTSC_HEIGHT;
+
+    /* A TV station's test pattern can have its own colour: "#RRGGBB". */
+    unsigned rgb;
+    char     end;
+    if (cfg->mode == VIDEO_INPUT_PATTERN && cfg->image_path && cfg->image_path[0] == '#' &&
+        sscanf(cfg->image_path + 1, "%6x%c", &rgb, &end) == 1 && strlen(cfg->image_path) == 7) {
+        source->plain = true;
+        rgb_to_yuv((rgb >> 16) & 0xff, (rgb >> 8) & 0xff, rgb & 0xff,
+                   &source->plain_yuv[0], &source->plain_yuv[1], &source->plain_yuv[2]);
+    }
 
     if (cfg->mode == VIDEO_INPUT_RAW) {
         FILE *fp = open_raw(cfg, &source->raw_frames, err, err_size);

@@ -183,6 +183,24 @@ bool                    video_input_field_next(video_input_field_t *field);
 bool                    video_input_field_yuyv_line(const video_input_field_t *field, unsigned line,
                                                     uint8_t *out, unsigned width);
 
+/* Sources. A consumer receives the VM's video input unless its card tunes
+ * it to something else: a TV station's programme (vid_tv_station.c), or
+ * nothing (NULL). A station's programme is a picture source of the kind of
+ * the video input modes (path: its image, file or stream URL), in the VM's
+ * video standard, opened the first time it is received. */
+typedef struct video_input_source_t video_input_source_t;
+
+video_input_source_t   *video_input_main_source(void);
+video_input_source_t   *video_input_source_create(int mode, const char *path);
+void                    video_input_source_destroy(video_input_source_t *src);
+bool                    video_input_source_has_signal(video_input_source_t *src);
+/* There are TV stations: capture cards are active with the video input off. */
+void                    video_input_set_stations_present(bool present);
+void                    video_input_consumer_set_source(video_input_consumer_t *consumer,
+                                                        video_input_source_t *src);
+/* The consumer receives something: a station, or the video input when it is on. */
+bool                    video_input_consumer_on_air(video_input_consumer_t *consumer);
+
 /* Built-in sources work independently of the frontend backend. */
 const video_input_host_ops_t *video_input_native_ops(int mode);
 
@@ -207,6 +225,9 @@ void   video_input_audio_reader_reset(video_input_audio_reader_t *reader);
  * audio. Returns frames, or 0 when there is no source audio at all. */
 size_t video_input_audio_read(video_input_audio_reader_t *reader, int16_t *buf,
                               size_t frames, uint32_t rate);
+/* The same from what the consumer receives. */
+size_t video_input_consumer_audio_read(video_input_consumer_t *consumer, video_input_audio_reader_t *reader,
+                                       int16_t *buf, size_t frames, uint32_t rate);
 
 #ifdef __cplusplus
 }
