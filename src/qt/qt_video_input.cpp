@@ -961,10 +961,42 @@ qt_video_input_host_ops()
     return &kQtVideoInputOps;
 }
 
+/* FM radio programmes from files and network streams: the audio half of the
+ * FFmpeg backend. Decoding starts on the first read. */
+static void *
+qtFmRadioOpen(int source, const char *path)
+{
+    if (!path || !*path)
+        return nullptr;
+    const QString executable = resolveFfmpegExecutable(video_input_ffmpeg);
+    if (executable.isEmpty())
+        return nullptr;
+    return new FfmpegAudio(executable, QString::fromUtf8(path), source == FM_RADIO_SOURCE_STREAM);
+}
+
+static void
+qtFmRadioClose(void *ctx)
+{
+    delete static_cast<FfmpegAudio *>(ctx);
+}
+
+static size_t
+qtFmRadioRead(void *ctx, int16_t *buf, size_t frames)
+{
+    return static_cast<FfmpegAudio *>(ctx)->read(buf, frames);
+}
+
+static const fm_radio_host_ops_t kQtFmRadioOps = {
+    qtFmRadioOpen,
+    qtFmRadioClose,
+    qtFmRadioRead
+};
+
 void
 qt_video_input_init()
 {
     video_input_set_host_ops(&kQtVideoInputOps);
+    fm_radio_set_host_ops(&kQtFmRadioOps);
 }
 
 void
@@ -972,4 +1004,6 @@ qt_video_input_shutdown()
 {
     video_input_shutdown();
     video_input_set_host_ops(nullptr);
+    fm_radio_close();
+    fm_radio_set_host_ops(nullptr);
 }

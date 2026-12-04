@@ -49,6 +49,7 @@
 #include <86box/vid_video_input.h>
 #include <86box/vid_vpx3225d.h>
 #include <86box/vid_msp3405d.h>
+#include <86box/fm_radio.h>
 #include <86box/vid_s3_scenic_mx2.h>
 
 /* ---- Global stubs ---- */
@@ -938,6 +939,90 @@ test_voodoo3_tuner(bool pal)
     banshee_close(b);
     video_input_set_emu_time_override(false, 0);
     video_input_standard = VIDEO_INPUT_NTSC;
+}
+
+/* FM radio on the NTSC boards' FM1236, the way 3dfxV3TV.sys tunes it: FM
+   mode (P2) on the low band with a 62.5 kHz step and 10.7 MHz IF, the field
+   strength in the status ADC, then MSP autodetection and STATUS. */
+static void
+test_voodoo3_fm_radio(const char *bios)
+{
+    strcpy(g_cfg_bios, bios);
+    video_input_standard = VIDEO_INPUT_NTSC;
+    video_input_set_emu_time_override(true, 1000);
+
+    memset(fm_radio_stations, 0, sizeof(fm_radio_stations));
+    fm_radio_stations[0] = (fm_radio_station_t) { .freq_khz = 95500, .source = FM_RADIO_SOURCE_TONE, .stereo = false };
+    fm_radio_stations[1] = (fm_radio_station_t) { .freq_khz = 101100, .source = FM_RADIO_SOURCE_TONE, .stereo = true };
+    strcpy(fm_radio_stations[1].path, "1000");
+    fm_radio_station_count = 2;
+    fm_radio_apply();
+
+    banshee_t *b = v3_3500_agp_bios_init(&voodoo_3_3500_agp_device);
+    video_input_apply();
+    assert(b->tuner);
+
+    const i2c_pins_t pins = { v3_i2c_set, v3_i2c_get_scl, v3_i2c_get_sda, b };
+    assert(sw_tuner_status(&pins) == 0x80);
+
+    /* 87.5 MHz: (875 * 8 + 856) / 5 = 1571, 87.4875 MHz. No station. */
+    sw_tuner_write(&pins, (const uint8_t[]) { 0xce, 0xac, 0x06, 0x23 }, 4);
+    video_input_set_emu_time_override(true, 3000);
+    assert(sw_tuner_status(&pins) == 0x60);
+    sw_tuner_write(&pins, (const uint8_t[]) { 0x8e, 0xa5 }, 2);
+    sw_msp_write(&pins, 0x10, 0x20, 1);
+    assert(sw_msp_read(&pins, 0x11, 0x7e) == 0); /* no TV carrier in FM mode */
+    assert(sw_msp_read(&pins, 0x11, 0x200) == 0);
+
+    /* 101.1 MHz: divider 1788 (6FCh), 101.05 MHz, 50 kHz low: full strength. */
+    sw_tuner_write(&pins, (const uint8_t[]) { 0xce, 0xac, 0x06, 0xfc }, 4);
+    video_input_set_emu_time_override(true, 5000);
+    assert(sw_tuner_status(&pins) == 0x64);
+    /* P0 set: the ADC reads the AFC, one 62.5 kHz step low of centre. */
+    sw_tuner_write(&pins, (const uint8_t[]) { 0x8e, 0xa5 }, 2);
+    assert(sw_tuner_status(&pins) == 0x69);
+
+    /* Autodetection does not find FM radio; STATUS shows the pilot. */
+    sw_msp_write(&pins, 0x10, 0x20, 1);
+    assert(sw_msp_read(&pins, 0x11, 0x7e) == 0);
+    assert(sw_msp_read(&pins, 0x11, 0x200) == 0x0040);
+    sw_msp_write(&pins, 0x10, 0x20, MSP3405D_STD_FM_RADIO);
+    assert(b->msp.dem[MSP3405D_DEM_STANDARD] == MSP3405D_STD_FM_RADIO);
+    assert(sw_msp_read(&pins, 0x13, 0x18) == 0x7f00);
+
+    /* The tone reaches SCART1 at 0 dB (7303h, as the driver unmutes). */
+    sw_msp_write(&pins, 0x12, 0x0a, 0x0320);
+    sw_msp_write(&pins, 0x12, 0x07, 0x7303);
+    int16_t audio[480 * 2] = { 0 };
+    g_line_in_mix(audio, 480, 48000, g_line_in_priv);
+    int peak_l = 0;
+    int peak_r = 0;
+    for (int i = 0; i < 480; i++) {
+        peak_l = abs(audio[i * 2]) > peak_l ? abs(audio[i * 2]) : peak_l;
+        peak_r = abs(audio[i * 2 + 1]) > peak_r ? abs(audio[i * 2 + 1]) : peak_r;
+    }
+    assert(peak_l > 3500 && peak_l <= 4200);
+    assert(peak_r > 3500 && peak_r <= 4200);
+
+    /* 95.5 MHz is mono: no pilot. */
+    sw_tuner_write(&pins, (const uint8_t[]) { 0xce, 0xac, 0x06, 0xa3 }, 4);
+    video_input_set_emu_time_override(true, 7000);
+    assert(sw_tuner_status(&pins) == 0x64);
+    sw_tuner_write(&pins, (const uint8_t[]) { 0x8e, 0xa5 }, 2);
+    sw_msp_write(&pins, 0x10, 0x20, 1);
+    assert(sw_msp_read(&pins, 0x11, 0x200) == 0);
+
+    /* Back to TV: the radio is off the air. */
+    sw_tuner_write(&pins, (const uint8_t[]) { 0x06, 0xb0, 0x8e, 0xa0 }, 4);
+    memset(audio, 0, sizeof(audio));
+    g_line_in_mix(audio, 480, 48000, g_line_in_priv);
+    assert(audio[0] == 0 && audio[2] == 0);
+
+    banshee_close(b);
+    fm_radio_station_count = 0;
+    fm_radio_apply();
+    video_input_set_emu_time_override(false, 0);
+    printf("test_voodoo3_fm_radio(%s): PASSED\n", bios);
 }
 
 /* The board's tuner receives only its own RF systems: the FM1236 M and N,
@@ -1924,6 +2009,8 @@ main(void)
     test_voodoo3_tuner(false);
     test_voodoo3_tuner(true);
     test_voodoo3_tuner_systems();
+    test_voodoo3_fm_radio("voodoo3_3500_agp_ntsc");
+    test_voodoo3_fm_radio("voodoo3_3500_se_agp");
     test_saa7114_capture();
     test_cirrus_gd5446();
     test_cirrus_direct_accupak();

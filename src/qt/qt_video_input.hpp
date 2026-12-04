@@ -10,6 +10,7 @@
 
 extern "C" {
 #include <86box/vid_video_input.h>
+#include <86box/fm_radio.h>
 }
 
 void qt_video_input_init();

@@ -11,6 +11,7 @@
 #include <86box/sound.h>
 #include <86box/vid_video_input.h>
 #include <86box/vid_msp3405d.h>
+#include <86box/fm_radio.h>
 
 static bool
 msp3405d_input_enabled(const msp3405d_t *msp)
@@ -43,6 +44,12 @@ msp3405d_sound_if(int standard)
     }
 }
 
+static fm_radio_receiver_t *
+msp3405d_radio(const msp3405d_t *msp)
+{
+    return msp->radio ? msp->radio(msp->input_priv) : NULL;
+}
+
 static uint8_t
 msp3405d_i2c_start(void *bus, uint8_t addr, uint8_t read, void *priv)
 {
@@ -50,7 +57,10 @@ msp3405d_i2c_start(void *bus, uint8_t addr, uint8_t read, void *priv)
 
     (void) bus;
     (void) addr;
-    msp3405d_set_input(msp, video_input_mode != VIDEO_INPUT_OFF && msp3405d_input_enabled(msp),
+    fm_radio_receiver_t *rx = msp3405d_radio(msp);
+    msp3405d_set_radio(msp, rx && fm_radio_receiver_signal(rx) >= 3, fm_radio_receiver_stereo(rx));
+    /* A tuner in FM mode has no TV sound carrier to give. */
+    msp3405d_set_input(msp, !rx && video_input_mode != VIDEO_INPUT_OFF && msp3405d_input_enabled(msp),
                        msp3405d_sound_if(video_input_standard));
     msp3405d_start(msp, read != 0u);
     return 1;
@@ -94,6 +104,13 @@ msp3405d_i2c_attach(void *i2c_bus, uint8_t addr7, msp3405d_t *msp,
 }
 
 void
+msp3405d_set_radio_source(msp3405d_t *msp, fm_radio_receiver_t *(*radio)(void *priv))
+{
+    if (msp)
+        msp->radio = radio;
+}
+
+void
 msp3405d_i2c_detach(void *i2c_bus, uint8_t addr7, msp3405d_t *msp)
 {
     if (!i2c_bus || !msp)
@@ -125,8 +142,15 @@ msp3405d_audio_mix(int16_t *buffer, int frames, int rate, void *priv)
     /* in[0] is the last frame of the previous block. */
     in[0] = msp->audio_prev[0];
     in[1] = msp->audio_prev[1];
-    size_t got = video_input_read_audio(&in[2], (size_t) needed);
-    if (!msp3405d_input_enabled(msp)) {
+    fm_radio_receiver_t *rx = msp3405d_radio(msp);
+    size_t got;
+    if (rx) {
+        /* The tuner is in FM mode: the demodulator hears the radio station. */
+        fm_radio_receiver_read(rx, &in[2], (size_t) needed, VIDEO_INPUT_AUDIO_RATE);
+        got = (size_t) needed;
+    } else
+        got = video_input_read_audio(&in[2], (size_t) needed);
+    if (!rx && !msp3405d_input_enabled(msp)) {
         in[0] = in[1] = 0;
         got = 0;
     }

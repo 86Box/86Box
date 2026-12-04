@@ -5,11 +5,15 @@
  * the VM's video input settings (video_input_rf_channel).
  * The FI1216 receives B/G/H and the FM1236 M/N. The Bt8xx boards' generic tuner
  * (PHILIPS_TUNER_AUTO) stands for the region's model and receives every system.
- * FM band selection is accepted on the FM1236; there is no FM source. */
+ * The FM1236 also receives FM radio (port P2 set, low band, 10.7 MHz IF): the
+ * VM's virtual FM stations (fm_radio.h). In FM mode the ADC reads the field
+ * strength with port P0 clear and the AFC with P0 set, as 3dfx VPXTuner.dll
+ * expects (SetRadioFreq, GetRadioSignalStrength). */
 #include <stdint.h>
 #include <stdlib.h>
 
 #include <86box/i2c.h>
+#include <86box/fm_radio.h>
 #include <86box/plat_unused.h>
 #include <86box/vid_philips_tuner.h>
 #include <86box/vid_video_input.h>
@@ -39,6 +43,7 @@ typedef struct philips_tuner_station_t {
 struct philips_tuner_t {
     void                   *bus;
     video_input_consumer_t *source;
+    fm_radio_receiver_t    *radio_rx;
     philips_tuner_model_t    model;
     uint64_t                retune_us;
     uint16_t                divider;
@@ -147,6 +152,9 @@ philips_tuner_radio(const philips_tuner_t *tuner)
     return tuner->model == PHILIPS_TUNER_FM1236 && (tuner->ports & 0x04);
 }
 
+/* FM radio IF. */
+#define TUNER_FM_IF_HZ 10700000
+
 static int
 philips_tuner_step(const philips_tuner_t *tuner)
 {
@@ -168,6 +176,39 @@ philips_tuner_locked(const philips_tuner_t *tuner)
     const unsigned step      = philips_tuner_step(tuner);
     const unsigned settle_us = (64000000u + step - 1) / step;
     return now < tuner->retune_us || now - tuner->retune_us >= settle_us;
+}
+
+/* In FM mode, on the band and with the PLL locked: what the radio hears. */
+static bool
+philips_tuner_radio_receiving(const philips_tuner_t *tuner)
+{
+    return philips_tuner_radio(tuner) && philips_tuner_band(tuner) == 0xa0 && philips_tuner_locked(tuner);
+}
+
+/* Follows the PLL with the FM receiver after every programming change. */
+static void
+philips_tuner_update_radio(philips_tuner_t *tuner)
+{
+    if (!tuner->radio_rx)
+        return;
+
+    uint32_t freq = 0;
+    if (philips_tuner_radio(tuner) && philips_tuner_band(tuner) == 0xa0 && !(tuner->control & 1)) {
+        const int64_t lo = (int64_t) tuner->divider * philips_tuner_step(tuner);
+        if (lo > TUNER_FM_IF_HZ)
+            freq = (uint32_t) (lo - TUNER_FM_IF_HZ);
+    }
+    fm_radio_receiver_tune(tuner->radio_rx, freq);
+}
+
+/* The receiver follows the PLL as it is programmed; it hears nothing while
+   the frequency is off the band (tuned to 0). */
+fm_radio_receiver_t *
+philips_tuner_radio_receiver(const philips_tuner_t *tuner)
+{
+    if (!tuner || !tuner->radio_rx || !philips_tuner_radio(tuner))
+        return NULL;
+    return tuner->radio_rx;
 }
 
 static int
@@ -212,7 +253,19 @@ philips_tuner_read(UNUSED(void *bus), UNUSED(uint8_t addr), void *priv)
 
     if (philips_tuner_locked(tuner))
         status |= 0x40;
-    if (philips_tuner_is_tuned(tuner) && video_input_consumer_has_signal(tuner->source))
+    if (tuner->radio_rx && philips_tuner_radio(tuner)) {
+        if (philips_tuner_radio_receiving(tuner)) {
+            fm_radio_receiver_t *rx     = tuner->radio_rx;
+            const int            signal = fm_radio_receiver_signal(rx);
+            if (!(tuner->ports & 1))
+                status |= signal; /* field strength */
+            else if (signal) {
+                /* AFC: five steps of 62.5 kHz, centered at code 2. */
+                int afc = (fm_radio_receiver_offset(rx) + 156250) / 62500;
+                status |= afc < 0 ? 0 : afc > 4 ? 4 : afc;
+            }
+        }
+    } else if (philips_tuner_is_tuned(tuner) && video_input_consumer_has_signal(tuner->source))
         /* Five AFC steps, centered at code 2. */
         status |= (philips_tuner_offset(tuner) + 156250) / 62500;
     return status;
@@ -260,6 +313,7 @@ philips_tuner_stop(UNUSED(void *bus), UNUSED(uint8_t addr), void *priv)
 {
     philips_tuner_t *tuner = priv;
 
+    philips_tuner_update_radio(tuner);
     tuner->next_byte = TUNER_SELECT_BYTE;
     tuner->power_on  = false;
 }
@@ -273,6 +327,7 @@ philips_tuner_reset(philips_tuner_t *tuner)
     tuner->power_on  = true;
     tuner->next_byte = TUNER_SELECT_BYTE;
     tuner->retune_us = 0;
+    philips_tuner_update_radio(tuner);
 }
 
 philips_tuner_t *
@@ -284,6 +339,8 @@ philips_tuner_init(void *bus, uint8_t addr, philips_tuner_model_t model, video_i
     tuner->addr   = addr;
     tuner->model  = model;
     tuner->source = source;
+    if (model == PHILIPS_TUNER_FM1236)
+        tuner->radio_rx = fm_radio_receiver_create();
     philips_tuner_reset(tuner);
     i2c_sethandler(bus, addr, 1, philips_tuner_start, philips_tuner_read,
                    philips_tuner_write, philips_tuner_stop, tuner);
@@ -295,5 +352,6 @@ philips_tuner_close(philips_tuner_t *tuner)
 {
     i2c_removehandler(tuner->bus, tuner->addr, 1, philips_tuner_start, philips_tuner_read,
                       philips_tuner_write, philips_tuner_stop, tuner);
+    fm_radio_receiver_destroy(tuner->radio_rx);
     free(tuner);
 }

@@ -237,6 +237,7 @@ if(BUILD_TESTING)
         ../../src/video/vid_video_input_native.c
         ../../src/video/vid_tv_i2c.c
         ../../src/video/vid_philips_tuner.c
+        ../../src/sound/fm_radio.c
         ../../src/video/vid_vpx3225d.c
         ../../src/video/vid_vpx3225d_i2c.c
         ../../src/video/vid_msp3405d.c
@@ -268,6 +269,7 @@ if(BUILD_TESTING)
     add_executable(vid_bt848_tests
         vid_bt848_test.c
         ../../src/video/vid_philips_tuner.c
+        ../../src/sound/fm_radio.c
         ../../src/video/vid_video_input.c
         ../../src/video/vid_video_input_native.c
         ../../src/device/i2c.c

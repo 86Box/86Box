@@ -6,6 +6,7 @@
 #include <stdint.h>
 
 struct video_input_consumer_t;
+struct fm_radio_receiver_t;
 
 typedef enum philips_tuner_model_t {
     PHILIPS_TUNER_AUTO, /* Generic capture cards follow the VM's video standard. */
@@ -22,5 +23,9 @@ void philips_tuner_reset(philips_tuner_t *tuner);
 
 /* Whether the PLL and RF input are set to receive the VM's virtual TV station. */
 bool philips_tuner_is_tuned(const philips_tuner_t *tuner);
+
+/* The FM receiver, while the tuner is in FM mode (port P2); NULL otherwise
+   and on tuners without FM. */
+struct fm_radio_receiver_t *philips_tuner_radio_receiver(const philips_tuner_t *tuner);
 
 #endif /* EMU_VID_PHILIPS_TUNER_H */

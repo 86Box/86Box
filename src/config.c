@@ -93,6 +93,7 @@
 #include <86box/snd_mpu401.h>
 #include <86box/video.h>
 #include <86box/vid_video_input.h>
+#include <86box/fm_radio.h>
 #include <86box/vid_capture.h>
 #include <86box/path.h>
 #include <86box/plat.h>
@@ -1196,6 +1197,8 @@ load_sound(void)
     sb_input_rate = ini_section_get_int(cat, "sound_input_rate", FREQ_44100);
     if (sb_input_rate != FREQ_44100 && sb_input_rate != FREQ_48000)
         sb_input_rate = FREQ_44100;
+
+    fm_radio_load_ini(config);
 }
 
 /* Load "Network" section. */
@@ -4294,6 +4297,8 @@ save_sound(void)
         ini_section_set_int(cat, "sound_input_rate", sb_input_rate);
 
     ini_delete_section_if_empty(config, cat);
+
+    fm_radio_save_ini(config);
 }
 
 /* Save "Network" section. */
