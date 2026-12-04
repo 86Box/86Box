@@ -394,6 +394,9 @@ typedef struct emu8k_t {
     uint32_t smarw;
     uint16_t smld_buffer;
     uint16_t smrd_buffer;
+    /* Empty/full bits of the sample RAM ports, cleared when read. */
+    uint16_t dmareadbit;
+    uint16_t dmawritebit;
 
     uint16_t wc;
 

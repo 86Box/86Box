@@ -138,8 +138,6 @@ enum {
 };
 
 static int random_helper = 0;
-int        dmareadbit    = 0;
-int        dmawritebit   = 0;
 
 /* cubic and linear tables resolution. Note: higher than 10 does not improve the result. */
 #define CUBIC_RESOLUTION_LOG 10
@@ -1393,24 +1391,20 @@ emu8k_inw_untraced(uint16_t addr, void *priv)
 
                         /* Simulating empty/full bits by unsetting it once read. */
                         case 20:
-                            READ16(addr, emu8k->smalr | dmareadbit);
-                            /* xor with itself to set to zero faster. */
-                            dmareadbit ^= dmareadbit;
+                            READ16(addr, emu8k->smalr | emu8k->dmareadbit);
+                            emu8k->dmareadbit = 0;
                             return ret;
                         case 21:
-                            READ16(addr, emu8k->smarr | dmareadbit);
-                            /* xor with itself to set to zero faster.*/
-                            dmareadbit ^= dmareadbit;
+                            READ16(addr, emu8k->smarr | emu8k->dmareadbit);
+                            emu8k->dmareadbit = 0;
                             return ret;
                         case 22:
-                            READ16(addr, emu8k->smalw | dmawritebit);
-                            /*xor with itself to set to zero faster.*/
-                            dmawritebit ^= dmawritebit;
+                            READ16(addr, emu8k->smalw | emu8k->dmawritebit);
+                            emu8k->dmawritebit = 0;
                             return ret;
                         case 23:
-                            READ16(addr, emu8k->smarw | dmawritebit);
-                            /*xor with itself to set to zero faster.*/
-                            dmawritebit ^= dmawritebit;
+                            READ16(addr, emu8k->smarw | emu8k->dmawritebit);
+                            emu8k->dmawritebit = 0;
                             return ret;
 
                         case 26:
@@ -1900,11 +1894,11 @@ emu8k_outw(uint16_t addr, uint16_t val, void *priv)
 
                         case 20: /*Top 8 bits are for Empty (MT) bit or non-addressable.*/
                             WRITE16(addr, emu8k->smalr, val & 0xFF);
-                            dmareadbit = 0x8000;
+                            emu8k->dmareadbit = 0x8000;
                             return;
                         case 21: /*Top 8 bits are for Empty (MT) bit or non-addressable.*/
                             WRITE16(addr, emu8k->smarr, val & 0xFF);
-                            dmareadbit = 0x8000;
+                            emu8k->dmareadbit = 0x8000;
                             return;
                         case 22: /*Top 8 bits are for full bit or non-addressable.*/
                             WRITE16(addr, emu8k->smalw, val & 0xFF);
@@ -1914,7 +1908,7 @@ emu8k_outw(uint16_t addr, uint16_t val, void *priv)
                             return;
 
                         case 26:
-                            dmawritebit = 0x8000;
+                            emu8k->dmawritebit = 0x8000;
                             EMU8K_WRITE(emu8k, emu8k->smarw, val);
                             emu8k->smarw++;
                             return;
