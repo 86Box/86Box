@@ -6674,6 +6674,7 @@ sb_awe32_init(UNUSED(const device_t *info))
     sb_dsp_set_mpu(&sb->dsp, sb->mpu);
 
     emu8k_init(&sb->emu8k, emu_addr, onboard_ram);
+    emu8k_use_worker(&sb->emu8k);
 
     if (device_get_config_int("receive_input"))
         midi_in_handler(1, sb_dsp_input_msg, sb_dsp_input_sysex, sb_dsp_input_remain, &sb->dsp);
@@ -6693,6 +6694,7 @@ sb_goldfinch_init(const device_t *info)
     int          onboard_ram = device_get_config_int("onboard_ram");
 
     emu8k_init(&goldfinch->emu8k, 0, onboard_ram);
+    emu8k_use_worker(&goldfinch->emu8k);
 
     goldfinch->src_wt       = sound_source_add_stream(I_WT, sb_get_wavetable_buffer_goldfinch, goldfinch);
     goldfinch->emu8k.clock  = sound_source_get_pos_ptr(goldfinch->src_wt);
@@ -6769,6 +6771,7 @@ sb_awe32_pnp_init(const device_t *info)
     sb_dsp_set_mpu(&sb->dsp, sb->mpu);
 
     emu8k_init(&sb->emu8k, 0, onboard_ram);
+    emu8k_use_worker(&sb->emu8k);
 
     if (device_get_config_int("receive_input"))
         midi_in_handler(1, sb_dsp_input_msg, sb_dsp_input_sysex, sb_dsp_input_remain, &sb->dsp);
