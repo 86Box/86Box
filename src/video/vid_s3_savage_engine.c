@@ -397,13 +397,20 @@ static void
 s3_savage_shadow_timer(void *priv)
 {
     savage_t *dev = (savage_t *) priv;
+    int       pending;
 
     if (!(dev->shadow_status & 1))
         return;
+    /* Sample the queue before the tags: a render thread can publish the
+       last tag between reading the tags and seeing the queue empty, and
+       stopping then would leave the shadow one tag behind for good (the
+       Windows 9x D3D driver spins on it; Midtown Madness froze in a race).
+       The render threads store the tags before they advance the head. */
+    pending = s3_savage_3d_pending(dev);
     if (((s3_savage_engine_busy(dev) ? 0x00000001 : 0x5e000000) != dev->shadow_last[0]) ||
         (s3_savage_status_word1(dev) != dev->shadow_last[1]))
         s3_savage_update_shadow(dev);
-    if (s3_savage_3d_pending(dev))
+    if (pending)
         timer_on_auto(&dev->shadow_timer, 10.0);
 }
 
