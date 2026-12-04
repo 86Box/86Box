@@ -969,6 +969,10 @@ extern void     set_ip_808x(uint16_t new_ip);
 extern void interrupt_808x(uint16_t addr);
 
 extern void xtce_reset(int hard);
+
+/* Lowest address of the 8-bit ISA memory window on the XTCE cores' bus model;
+   0 for the default (the end of the base RAM, or A0000h). */
+extern int xtce_isa_base;
 extern int  vx0_i8080_state(uint16_t *pc, uint16_t *sp, uint8_t *r, uint8_t *flags);
 
 /*

@@ -111,6 +111,8 @@ machine_init_ex(int m)
 
         is_vpc = 0;
 
+        xtce_isa_base = 0;
+
         standalone_gameport_type = NULL;
         gameport_instance_id     = 0;
 

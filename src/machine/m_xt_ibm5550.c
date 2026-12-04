@@ -3488,6 +3488,10 @@ machine_xt_ibm5550_init(const machine_t *model)
 {
     int ret;
 
+    /* The planar video RAM sits on the 16-bit local bus, not behind the ISA
+       byte conversion, and only takes word writes. */
+    xtce_isa_base = 0xf0000;
+
     ret = bios_load_linear("roms/machines/ibm5550/ipl5550.rom",
                            0x000fc000, 16384, 0);
 

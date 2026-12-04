@@ -135,6 +135,7 @@ static uint16_t conv_rd;
    wait states to be captured, not time to be accounted for right away. */
 static bool in_callback;
 static int  dev_wait;
+int         xtce_isa_base = 0;
 static int  isa_base = 0xa0000;
 
 static int      dma_state;
@@ -788,7 +789,10 @@ execxtce(int32_t cycs)
         xtce_reset(1);
 
     cpu_state._cycles += cycs;
-    isa_base = (mem_size < 640) ? (int) (mem_size * 1024) : 0xa0000;
+    if (xtce_isa_base)
+        isa_base = xtce_isa_base;
+    else
+        isa_base = (mem_size < 640) ? (int) (mem_size * 1024) : 0xa0000;
     import_state();
 
     while (cpu_state._cycles > 0) {
