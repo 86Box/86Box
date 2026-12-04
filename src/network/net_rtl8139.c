@@ -1234,8 +1234,14 @@ rtl8139_ChipCmd_write(RTL8139State *s, uint32_t val)
     rtl8139_log("ChipCmd write val=0x%08x\n", val);
 
     if (val & CmdReset) {
+        /* A software reset resets the receive buffer pointers but leaves
+           RBSTART alone: the OS/2 RTSND driver programs RBSTART first and
+           only then resets the chip. */
+        uint32_t rxbuf = s->RxBuf;
+
         rtl8139_log("ChipCmd reset\n");
         rtl8139_reset(s);
+        s->RxBuf = rxbuf;
     }
     if (val & CmdRxEnb) {
         rtl8139_log("ChipCmd enable receiver\n");
@@ -2571,13 +2577,45 @@ rtl8139_MultiIntr_read(RTL8139State *s)
     return ret;
 }
 
+static void     rtl8139_io_writew(uint32_t addr, uint16_t val, void *priv);
+static uint16_t rtl8139_io_readw(uint32_t addr, void *priv);
+
 static void
 rtl8139_io_writeb(uint32_t addr, uint8_t val, void *priv)
 {
     RTL8139State *s = priv;
+    int           shift;
+    uint16_t      word;
 
     addr &= 0xFF;
     switch (addr) {
+        /* Byte writes to the 16-bit registers. The OS/2 RTSND driver
+           acknowledges TxOK with a byte OUT to ISR. */
+        case IntrStatus:
+        case IntrStatus + 1:
+            /* Write-1-to-clear: bits of the other byte are left alone. */
+            rtl8139_IntrStatus_write(s, (uint32_t) val << ((addr & 1) * 8));
+            break;
+        case IntrMask:
+        case IntrMask + 1:
+        case MultiIntr:
+        case MultiIntr + 1:
+        case BasicModeCtrl:
+        case BasicModeCtrl + 1:
+        case NWayAdvert:
+        case NWayAdvert + 1:
+        case NWayExpansion:
+        case NWayExpansion + 1:
+        case CpCmd:
+        case CpCmd + 1:
+        case IntrMitigate:
+        case IntrMitigate + 1:
+            shift = (addr & 1) * 8;
+            word  = rtl8139_io_readw(addr & ~1, priv);
+            word  = (word & ~(0xff << shift)) | (val << shift);
+            rtl8139_io_writew(addr & ~1, word, priv);
+            break;
+
         case MAC0 ... MAC0 + 4:
             s->phys[addr - MAC0] = val;
             break;
@@ -2855,6 +2893,14 @@ rtl8139_io_readb(uint32_t addr, void *priv)
             break;
         case CSCR + 1:
             ret = rtl8139_CSCR_read(s) >> 8;
+            break;
+
+        /* Byte reads of the 16-bit registers. */
+        case RxBufPtr ... IntrStatus + 1:
+        case MultiIntr ... MultiIntr + 1:
+        case TxSummary ... NWayExpansion + 1:
+        case CpCmd ... IntrMitigate + 1:
+            ret = rtl8139_io_readw(addr & ~1, priv) >> ((addr & 1) * 8);
             break;
 
         default:
