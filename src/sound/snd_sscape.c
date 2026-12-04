@@ -1922,8 +1922,6 @@ sscape_init(UNUSED(const device_t *info))
     es5506_init(&dev->otto, OTTO_CLOCK, 1);
 
     ad1848_init(&dev->ad1848, AD1848_TYPE_DEFAULT);
-    ad1848_setirq(&dev->ad1848, 7);
-    ad1848_setdma(&dev->ad1848, 1);
     ad1848_set_cd_audio_channel(&dev->ad1848, AD1848_AUX1);
     sound_set_cd_audio_filter(ad1848_filter_cd_audio, &dev->ad1848);
 

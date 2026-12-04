@@ -301,14 +301,12 @@ DeviceConfig::ProcessConfig(void *dc, const void *c, const bool is_dep)
 
         int  value    = 0;
         auto selected = blank;
-        const QVariant staged = stagedConfig ? stagedConfig->value(QLatin1String(config->name)) : QVariant();
 
         switch (config_major_type) {
             default:
                 break;
             case CONFIG_TYPE_INT:
-                value = staged.isValid() ? staged.toInt()
-                                         : config_get_int(device_context->name, config->name, config->default_int);
+                value = config_get_int(device_context->name, config->name, config->default_int);
                 break;
             case CONFIG_TYPE_HEX16:
                 value = config_get_hex16(device_context->name, const_cast<char *>(config->name),
@@ -319,9 +317,8 @@ DeviceConfig::ProcessConfig(void *dc, const void *c, const bool is_dep)
                                          config->default_int);
                 break;
             case CONFIG_TYPE_STRING:
-                selected = staged.isValid() ? staged.toString()
-                                            : QString::fromUtf8(config_get_string(device_context->name, config->name,
-                                                                                 const_cast<char *>(config->default_string)));
+                selected = QString::fromUtf8(config_get_string(device_context->name, config->name,
+                                                                 const_cast<char *>(config->default_string)));
                 break;
         }
 
@@ -648,7 +645,7 @@ DeviceConfig::ProcessConfig(void *dc, const void *c, const bool is_dep)
 }
 
 int
-DeviceConfig::ConfigureDevice(const _device_ *device, int instance, Settings *settings, QVariantMap *stagedConfig)
+DeviceConfig::ConfigureDevice(const _device_ *device, int instance, Settings *settings)
 {
     const QString blank          = "";
 
@@ -671,7 +668,6 @@ DeviceConfig::ConfigureDevice(const _device_ *device, int instance, Settings *se
     bios_rows     = 0;
 
     DeviceConfig dc(settings);
-    dc.stagedConfig = stagedConfig;
     dc.setWindowTitle(tr("%1 Device Configuration").arg(DeviceName(device, device->internal_name, -1)));
 
     device_context_t device_context;
@@ -739,23 +735,6 @@ DeviceConfig::ConfigureDevice(const _device_ *device, int instance, Settings *se
             if (config_type == CONFIG_GROUP || config_type == CONFIG_ADVANCED || config_type == CONFIG_DRIVER_COMPAT)
                 continue;
 
-            // These settings are committed by the parent dialog.
-            if (stagedConfig) {
-                auto option = stagedConfig->find(QLatin1String(config->name));
-                if (option != stagedConfig->end()) {
-                    switch (config->type) {
-                        case CONFIG_SELECTION:
-                            option.value() = dc.findChild<QComboBox *>(config->name)->currentData();
-                            continue;
-                        case CONFIG_FNAME:
-                            option.value() = dc.findChild<FileField *>(config->name)->fileName();
-                            continue;
-                        case CONFIG_STRING:
-                            option.value() = dc.findChild<QLineEdit *>(config->name)->text();
-                            continue;
-                    }
-                }
-            }
             const int config_major_type = (config_type >> CONFIG_SHIFT) << CONFIG_SHIFT;
 
             int  value    = 0;

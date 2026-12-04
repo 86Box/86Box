@@ -651,6 +651,8 @@ static inline uint32_t fast_fill_pop_word(uint32_t *fifo_data, uint32_t *fifo_he
                                           rdv_fast_fill_refill_fn refill, void *refill_user) {
     if (!*fifo_size && refill)
         refill(refill_user);
+    if (!*fifo_size)
+        return 0u;
     const uint32_t w = fifo_data[(*fifo_head) & fifo_mask];
     *fifo_head = (*fifo_head + 1u) & fifo_mask;
     (*fifo_size)--;

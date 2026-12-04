@@ -14,9 +14,16 @@
  */
 #include "qt_preferencesemulator.hpp"
 #include "ui_qt_preferencesemulator.h"
+#include "qt_util.hpp"
+
+#include <QFileInfo>
+#include <QStringBuilder>
+
+#include <cstdio>
 
 extern "C" {
 #include <86box/86box.h>
+#include <86box/vid_video_input.h>
 }
 
 PreferencesEmulator::PreferencesEmulator(QWidget *parent)
@@ -32,6 +39,13 @@ PreferencesEmulator::PreferencesEmulator(QWidget *parent)
     ui->checkBoxConfirmSave->setChecked(confirm_save);
     ui->checkBoxConfirmHardReset->setChecked(confirm_reset);
     ui->checkBoxCHDPrecache->setChecked(chd_precache_level > 0);
+#ifdef _WIN32
+    ui->fileFieldFfmpegExecutable->setFilter(tr("Executables") % util::DlgFilter({ QStringLiteral("exe") }) %
+                                             tr("All files") % util::DlgFilter({ QStringLiteral("*") }, true));
+#else
+    ui->fileFieldFfmpegExecutable->setFilter(tr("All files") % util::DlgFilter({ QStringLiteral("*") }, true));
+#endif
+    ui->fileFieldFfmpegExecutable->setFileName(QString::fromUtf8(video_input_ffmpeg));
 }
 
 PreferencesEmulator::~PreferencesEmulator()
@@ -49,4 +63,7 @@ PreferencesEmulator::save()
     confirm_save            = ui->checkBoxConfirmSave->isChecked() ? 1 : 0;
     confirm_reset           = ui->checkBoxConfirmHardReset->isChecked() ? 1 : 0;
     chd_precache_level      = ui->checkBoxCHDPrecache->isChecked() ? 1 : 0;
+    const QString path = ui->fileFieldFfmpegExecutable->fileName();
+    const QByteArray ffmpeg = path.isEmpty() ? QByteArray() : QFileInfo(path).absoluteFilePath().toUtf8();
+    std::snprintf(video_input_ffmpeg, sizeof(video_input_ffmpeg), "%s", ffmpeg.constData());
 }

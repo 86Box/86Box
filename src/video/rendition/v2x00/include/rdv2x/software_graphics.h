@@ -79,6 +79,7 @@ typedef struct rdv_software_graphics {
     bool tri_span, parallel, resetting;
     bool all_scissored;
     bool scalar_modes_valid;
+    bool scalar_modes_multipass;
     uint64_t scalar_modes_generation;
     bool native_point_copy;
     bool q_pipelined;
@@ -91,7 +92,11 @@ typedef struct rdv_software_graphics {
     rdv_seed_origin active_seed_origin;
     /* Expanded indexed texture palette for the active pixel snapshot. */
     uint32_t span_palette[16];
+    uint64_t span_palette64[16];
     bool span_palette_valid;
+    /* L1 cache for state-specialized pixel span JIT lookup (1-compare hit). */
+    uint64_t last_pjit_key;
+    void    *last_pjit_fn;
 } rdv_software_graphics;
 
 void rdv_software_graphics_init(rdv_software_graphics *, rdv_risc *, bool sgram);

@@ -2195,8 +2195,14 @@ msgstr "WinBox ni več podprt"
 msgid "Development of the WinBox manager stopped in 2022 due to a lack of maintainers. As we direct our efforts towards making 86Box even better, we have made the decision to no longer support WinBox as a manager.\n\nNo further updates will be provided through WinBox, and you may encounter incorrect behavior should you continue using it with newer versions of 86Box. Any bug reports related to WinBox behavior will be closed as invalid.\n\nGo to 86box.net for a list of other managers you can use."
 msgstr "Razvoj upravitelja WinBox se je leta 2022 ustavil zaradi pomanjkanja vzdrževalcev. Ker svoja prizadevanja usmerjamo v še boljše delovanje programa 86Box, smo se odločili, da programa WinBox kot upravitelja ne bomo več podpirali.\n\nWinBox ne bo več zagotavljal posodobitev, če ga boste še naprej uporabljali z novejšimi različicami programa 86Box, pa lahko naletite na nepravilno obnašanje. Vsa poročila o napakah, povezana z obnašanjem programa WinBox, bodo zaprta kot neveljavna.\n\nZa seznam drugih upraviteljev, ki jih lahko uporabite, obiščite spletno stran 86box.net."
 
+msgid "About &Qt"
+msgstr "O programu &Qt"
+
 msgid "Generate"
 msgstr "Ustvarjanje"
+
+msgid "&Tablet tool"
+msgstr "Orodje za tablico"
 
 msgid "Joystick configuration"
 msgstr "Konfiguracija igralne palice"
@@ -2210,20 +2216,41 @@ msgstr "%1 (os X)"
 msgid "%1 (Y axis)"
 msgstr "%1 (os Y)"
 
+msgid "PCI devices"
+msgstr "Naprave PCI"
+
+msgid "&PCI devices…"
+msgstr "Naprave PCI…"
+
+msgid "No PCI devices."
+msgstr "Ni naprav PCI."
+
+msgid "List of PCI devices:"
+msgstr "Seznam naprav PCI:"
+
 msgid "MCA devices"
 msgstr "Naprave MCA"
+
+msgid "&MCA devices…"
+msgstr "Naprave MCA…"
+
+msgid "No MCA devices."
+msgstr "Ni naprav MCA."
 
 msgid "List of MCA devices:"
 msgstr "Seznam naprav MCA:"
 
-msgid "&Tablet tool"
-msgstr "Orodje za tablico"
+msgid "EISA devices"
+msgstr "Naprave EISA"
 
-msgid "About &Qt"
-msgstr "O programu &Qt"
+msgid "&EISA devices…"
+msgstr "Naprave EISA…"
 
-msgid "&MCA devices…"
-msgstr "Naprave MCA…"
+msgid "No EISA devices."
+msgstr "Ni naprav EISA."
+
+msgid "List of EISA devices:"
+msgstr "Seznam naprav EISA:"
 
 msgid "Show non-&primary monitors"
 msgstr "Prikaži neprimarne monitorje"
@@ -2326,9 +2353,6 @@ msgstr "Kopiral sem jo"
 
 msgid "86Box Monitor #%1"
 msgstr "86Box Monitor %1"
-
-msgid "No MCA devices."
-msgstr "Ni naprav MCA."
 
 msgid "MiB"
 msgstr "MiB"

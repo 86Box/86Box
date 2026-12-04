@@ -695,7 +695,7 @@ kbd_has_ppi(int type)
         case KBD_TYPE_ZENITH:
         case KBD_TYPE_HYUNDAI:
         case KBD_TYPE_JUKOST:
-            return 1;
+            return (machines[machine].init == machine_xt_pb8810_init) ? 0 : 1;
 
         default:
             /* Tandy 1000, Toshiba T1x00, VTech, Olivetti M19 and FE2010

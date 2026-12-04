@@ -424,13 +424,15 @@ vrd_block *vrd_jit_compile(vrd_jit *jit, vrd_cpu *cpu, uint32_t pc) {
     if (ir.timed_loads) {
         memcpy(blk->load_at, ir.load_at, sizeof(blk->load_at));
         memcpy(blk->entry_reads, ir.entry_reads, sizeof(blk->entry_reads));
-        const unsigned line_bytes = 1u << ir.timed_i_line_shift;
-        if (!ir.has_timer && ir.start_pc < VRD_LOCAL_MAX && ir.line_stride &&
-            ir.guest_insns * 4u <= line_bytes - (ir.start_pc & (line_bytes - 1u))) {
-            const uint32_t off = cpu->wrap_local ? (ir.start_pc & cpu->vram_mask) : ir.start_pc;
-            const uint32_t tag = off >> ir.timed_i_line_shift;
-            ir.timed_i_line_tag = tag;
-            ir.timed_i_line_off = (tag & cpu->icache_set_mask) * ir.line_stride;
+        const unsigned bytes = ir.guest_insns * 4u;
+        if (!ir.has_timer && ir.line_stride && bytes && ir.start_pc <= VRD_LOCAL_MAX - bytes &&
+            (!cpu->wrap_local || (blk->source_start < cpu->vram_bytes &&
+                                  bytes <= cpu->vram_bytes - blk->source_start))) {
+            const uint32_t first = blk->source_start >> ir.timed_i_line_shift;
+            const uint32_t last = (blk->source_start + bytes - 1u) >> ir.timed_i_line_shift;
+            ir.timed_i_line_tag = first;
+            if (last - first < VRD_INLINE_ICACHE_LINES)
+                ir.timed_i_line_count = (uint8_t)(last - first + 1u);
         }
     }
     blk->smc_hot         = ir.smc_sensitive;

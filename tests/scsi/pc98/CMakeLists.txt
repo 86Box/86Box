@@ -8,6 +8,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
 endif()
 add_executable(pc98_scsi_tests ../pc98_55_test.c
     ../../../src/disk/hdd.c
+    ../../../src/disk/hdd_table.c
     ../../../src/scsi/scsi_wd33c93.c
     ../../../src/scsi/scsi_device.c)
 target_include_directories(pc98_scsi_tests PRIVATE

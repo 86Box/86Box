@@ -53,6 +53,11 @@ typedef struct {
     void *priv;
 } sound_in_handler_t;
 
+typedef struct {
+    void (*mix)(int16_t *buffer, int frames, int rate, void *priv);
+    void *priv;
+} sound_in_source_t;
+
 int  sound_card_current[SOUND_CARD_MAX] = { 0, 0, 0, 0 };
 /* No longer advanced: the sources of the cards carry their own clocks.
    Only kept as the fallback of components without one. */
@@ -85,6 +90,7 @@ unsigned long long src_freqs[I_MAX] = {
 #define NUM_YM2151_HANDLERS 16
 #define NUM_WAVETABLE_HANDLERS 16
 #define NUM_SOUND_IN_HANDLERS 16
+#define NUM_SOUND_IN_SOURCES  4
 #define SNDIN_OUTAGE_TICKS 5
 #define SNDIN_REOPEN_TICKS 10
 #define SNDIN_WEDGED_TICKS 500
@@ -92,6 +98,8 @@ unsigned long long src_freqs[I_MAX] = {
 #define SNDIN_MAX_WEDGE_ATTEMPTS 3
 
 static sound_in_handler_t sound_in_handlers[NUM_SOUND_IN_HANDLERS] = { 0 };
+static sound_in_source_t  sound_in_sources[NUM_SOUND_IN_SOURCES]   = { 0 };
+static uint8_t            sound_in_sources_num                     = 0;
 
 static double     cd_audio_volume_lut[256] = { 0.0 };
 
@@ -765,6 +773,33 @@ sound_in_remove_handler(void (*put_buffer)(int16_t *buffer, int len, void *priv)
 }
 
 void
+sound_in_add_source(void (*mix)(int16_t *buffer, int frames, int rate, void *priv), void *priv)
+{
+    if (!mix || (sound_in_sources_num >= NUM_SOUND_IN_SOURCES)) {
+        sound_log("sound_in_add_source: source table full, dropping registration\n");
+        return;
+    }
+
+    sound_in_sources[sound_in_sources_num].mix  = mix;
+    sound_in_sources[sound_in_sources_num].priv = priv;
+    sound_in_sources_num++;
+}
+
+void
+sound_in_remove_source(void (*mix)(int16_t *buffer, int frames, int rate, void *priv), void *priv)
+{
+    for (uint8_t c = 0; c < sound_in_sources_num; c++) {
+        if ((sound_in_sources[c].mix == mix) && (sound_in_sources[c].priv == priv)) {
+            for (uint8_t i = c; (i + 1) < sound_in_sources_num; i++)
+                sound_in_sources[i] = sound_in_sources[i + 1];
+            sound_in_sources_num--;
+            memset(&sound_in_sources[sound_in_sources_num], 0, sizeof(sound_in_sources[sound_in_sources_num]));
+            return;
+        }
+    }
+}
+
+void
 sound_in_start_input(void)
 {
     const uint8_t old = sound_in_started_input;
@@ -991,6 +1026,16 @@ sound_in_poll(UNUSED(void *priv))
                         sound_in_tone_phase -= 2.0 * M_PI;
                 }
                 in_len = want;
+            }
+
+            /* Devices cabled to the line in mix into the host's input. */
+            if (sound_in_sources_num > 0) {
+                if (in_len < want) {
+                    memset(&sound_input_buffer[in_len * 2], 0x00, (want - in_len) * 2 * sizeof(int16_t));
+                    in_len = want;
+                }
+                for (uint8_t c = 0; c < sound_in_sources_num; c++)
+                    sound_in_sources[c].mix(sound_input_buffer, (int) in_len, fill_rate, sound_in_sources[c].priv);
             }
 
             if (in_len > 0) {

@@ -80,6 +80,8 @@ rdv_result rdv_software_fast_triangle_timed(rdv_software_graphics *, const rdv_g
                                             unsigned *pixels, uint64_t start, uint64_t *elapsed);
 struct rdv_pixel_worker;
 #ifdef RDV2X_THREADED_PIXELS
+rdv_result rdv_software_fast_draw_threaded(rdv_software_graphics *, const rdv_graphics_packet *,
+                                         unsigned *pixels, struct rdv_pixel_worker *);
 rdv_result rdv_software_fast_triangle_timed_threaded(rdv_software_graphics *,
                                                      const rdv_graphics_packet *, unsigned *pixels,
                                                      uint64_t start, uint64_t *elapsed,

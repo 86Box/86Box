@@ -49,6 +49,7 @@
 #include <86box/video.h>
 #include <86box/vid_svga.h>
 #include <86box/vid_s3_savage.h>
+#include <86box/agpgart.h>
 
 #ifdef ENABLE_S3_SAVAGE_3D_LOG
 int s3_savage_3d_do_log = ENABLE_S3_SAVAGE_3D_LOG;
@@ -236,7 +237,6 @@ typedef struct raster_t {
     int         cull;
     int         nonnorm;
     uint32_t    blend_color;
-    int         w_buffer;
     int         z_float;    /* ZBufCtrl floatZEn: depth stored as float */
     int         z_exp_off;  /* ZBufCtrl zExpOffset */
     int         z_from_w;   /* the vertices carry no Z: depth is W */
@@ -266,19 +266,42 @@ typedef struct raster_t {
    new generation starts (see draw_triangle()). */
 #define DXT_CACHE 256
 #define ROW_CACHE 512
+#define SYS_PAGES 64
+
+/* The four taps of the last bilinear lookup of a stage in a mip level (by
+   the level's parity, for trilinear filtering): neighbouring pixels of a
+   magnified texture mostly read the same four texels. */
+typedef struct tex_taps_t {
+    uint32_t gen; /* 0: empty */
+    int      level, xa, ya, xb, yb;
+    uint32_t c[4];
+} tex_taps_t;
+
+/* The S3TC block of the last lookup of a stage in a mip level (by the
+   level's parity) and the cache entry it was found in. */
+typedef struct tex_blk_memo_t {
+    int      bx, by, level, e;
+    uint64_t key;
+    uint32_t tag;
+} tex_blk_memo_t;
 
 typedef struct tex_cache_t {
     const raster_t *r;
     uint32_t        gen;
-    /* Decoded S3TC blocks. */
-    uint32_t dxt_addr[DXT_CACHE];
+    tex_blk_memo_t  blk[2][2]; /* [stage][level & 1] */
+    /* Decoded S3TC blocks: key = generation << 32 | block address. */
+    uint64_t dxt_key[DXT_CACHE];
     uint32_t dxt_tag[DXT_CACHE];
-    uint32_t dxt_gen[DXT_CACHE];
     uint32_t dxt_texel[DXT_CACHE][16];
-    /* Decoded rows of 4 texels (one subtile row). */
-    uint32_t row_tag[ROW_CACHE];
-    uint32_t row_gen[ROW_CACHE];
+    /* Decoded rows of 4 texels (one subtile row): key = generation << 32 |
+       tag. */
+    uint64_t row_key[ROW_CACHE];
     uint32_t row_texel[ROW_CACHE][4];
+    tex_taps_t taps[2][2]; /* [stage][level & 1] */
+    /* System memory pages read this generation, see tex_bytes(). */
+    uint32_t       sys_page[SYS_PAGES];
+    uint32_t       sys_gen[SYS_PAGES];
+    const uint8_t *sys_ptr[SYS_PAGES];
 } tex_cache_t;
 
 /* x * 255 / 31 for 5-bit channels. */
@@ -313,43 +336,28 @@ clampi(int v, int lo, int hi)
     return (v < lo) ? lo : ((v > hi) ? hi : v);
 }
 
+/* (a * b + 127) / 255 for a, b in [0, 255], without a division (checked
+   for every pair). */
+static inline int
+mul255(int a, int b)
+{
+    uint32_t x = (uint32_t) (a * b) + 128;
+
+    return (int) ((x + (x >> 8)) >> 8);
+}
+
+/* x / 255 for x in [0, 65025] (checked for every value). */
+static inline int
+div255(uint32_t x)
+{
+    return (int) ((x + 1 + (x >> 8)) >> 8);
+}
+
 static inline float
 clampf(float v, float lo, float hi)
 {
     return (v < lo) ? lo : ((v > hi) ? hi : v);
 }
-
-/* ------------------------------------------------------------------ */
-/* Memory                                                              */
-/* ------------------------------------------------------------------ */
-
-static inline uint8_t
-tex_rb(savage_t *dev, const tex_state_t *t, uint32_t addr)
-{
-    if (t->in_sys)
-        return mem_readb_phys(addr);
-    return dev->svga.vram[addr & dev->vram_mask];
-}
-
-static inline uint32_t
-tex_rl(savage_t *dev, const tex_state_t *t, uint32_t addr)
-{
-    if (t->in_sys)
-        return mem_readl_phys(addr);
-    if (!(addr & 3))
-        return *(uint32_t *) &dev->svga.vram[addr & dev->vram_mask];
-    return dev->svga.vram[addr & dev->vram_mask] | (dev->svga.vram[(addr + 1) & dev->vram_mask] << 8) |
-           (dev->svga.vram[(addr + 2) & dev->vram_mask] << 16) | ((uint32_t) dev->svga.vram[(addr + 3) & dev->vram_mask] << 24);
-}
-
-static inline uint16_t
-tex_rw(savage_t *dev, const tex_state_t *t, uint32_t addr)
-{
-    if (!t->in_sys && !(addr & 1))
-        return *(uint16_t *) &dev->svga.vram[addr & dev->vram_mask];
-    return tex_rb(dev, t, addr) | (tex_rb(dev, t, addr + 1) << 8);
-}
-
 
 /* ------------------------------------------------------------------ */
 /* Textures                                                            */
@@ -643,18 +651,28 @@ apply_texture_fast(const raster_t *r, const tex_state_t *t, uint32_t texel, cons
         return;
     }
     if (t->fast_c == FAST_MODULATE) {
-        cur[0] = ((int) (texel & 0xff) * cur[0] + 127) / 255;
-        cur[1] = ((int) ((texel >> 8) & 0xff) * cur[1] + 127) / 255;
-        cur[2] = ((int) ((texel >> 16) & 0xff) * cur[2] + 127) / 255;
+        cur[0] = mul255((int) (texel & 0xff), cur[0]);
+        cur[1] = mul255((int) ((texel >> 8) & 0xff), cur[1]);
+        cur[2] = mul255((int) ((texel >> 16) & 0xff), cur[2]);
     } else if (t->fast_c == FAST_TEX) {
         cur[0] = texel & 0xff;
         cur[1] = (texel >> 8) & 0xff;
         cur[2] = (texel >> 16) & 0xff;
     }
     if (t->fast_a == FAST_MODULATE)
-        cur[3] = ((int) (texel >> 24) * cur[3] + 127) / 255;
+        cur[3] = mul255((int) (texel >> 24), cur[3]);
     else if (t->fast_a == FAST_TEX)
         cur[3] = texel >> 24;
+}
+
+/* One byte of the palette, read from texture 0's memory (video or
+   system memory). Runs on the CPU thread, without a texel cache. */
+static inline uint8_t
+pal_rb(savage_t *dev, const tex_state_t *t, uint32_t addr)
+{
+    if (t->in_sys)
+        return mem_readb_phys(addr);
+    return dev->svga.vram[addr & dev->vram_mask];
 }
 
 static void
@@ -668,8 +686,10 @@ pal_setup(raster_t *r)
     if (size > 256)
         size = 256;
     for (int i = 0; i < 256; i++) {
-        uint16_t c = (i < size) ? (dev->svga.vram[(addr + i * 2) & dev->vram_mask] |
-                                   (dev->svga.vram[(addr + i * 2 + 1) & dev->vram_mask] << 8)) : 0;
+        /* Assume the palette shares texture 0's space, as observed with
+           MeTaL's AGP texture and its adjacent palette. */
+        uint16_t c = (i < size) ? (pal_rb(dev, &r->tex[0], addr + i * 2) |
+                                   (pal_rb(dev, &r->tex[0], addr + i * 2 + 1) << 8)) : 0;
         uint32_t a;
         uint32_t rr;
         uint32_t g;
@@ -752,18 +772,62 @@ rgb565_to_argb(uint16_t c)
     return 0xff000000 | (((r << 3) | (r >> 2)) << 16) | (((g << 2) | (g >> 4)) << 8) | ((b << 3) | (b >> 2));
 }
 
+/* len (at most 16) bytes of texture memory at a, as the texel reads see
+   them. System memory is read in place through a page pointer looked up
+   once per page and cache generation (each triangle with such a texture
+   starts one), as the Mach64 rasteriser does: the AGP aperture's handlers
+   would otherwise translate every byte through the GART. */
+static void
+tex_bytes(tex_cache_t *tc, const tex_state_t *t, uint32_t a, uint8_t *buf, int len)
+{
+    savage_t *dev = tc->r->dev;
+
+    if (!t->in_sys) {
+        uint32_t m = dev->vram_mask;
+
+        if (((a & m) + (uint32_t) len) <= (m + 1))
+            memcpy(buf, &dev->svga.vram[a & m], len);
+        else {
+            for (int i = 0; i < len; i++)
+                buf[i] = dev->svga.vram[(a + i) & m];
+        }
+        return;
+    }
+    if (((a & 0xfff) + (uint32_t) len) <= 0x1000) {
+        uint32_t page = a & ~0xfffu;
+        int      e    = (page >> 12) & (SYS_PAGES - 1);
+
+        if ((tc->sys_page[e] != page) || (tc->sys_gen[e] != tc->gen)) {
+            tc->sys_page[e] = page;
+            tc->sys_gen[e]  = tc->gen;
+            tc->sys_ptr[e]  = agpgart_bus_ptr(page, 0x1000);
+        }
+        if (tc->sys_ptr[e]) {
+            memcpy(buf, tc->sys_ptr[e] + (a & 0xfff), len);
+            return;
+        }
+    }
+    for (int i = 0; i < len; i++)
+        buf[i] = mem_readb_phys(a + i);
+}
+
 /* Decode one 4x4 S3TC block into ARGB8888 texels. */
 static void
-dxt_decode(savage_t *dev, const tex_state_t *t, uint32_t blk, uint32_t *out)
+dxt_decode(tex_cache_t *tc, const tex_state_t *t, uint32_t blk, uint32_t *out)
 {
     int      dxt1 = (t->fmt == TFT_S3TC4Bit) || (t->fmt == TFT_S3TCL4);
-    uint32_t cb   = dxt1 ? blk : blk + 8;
-    uint16_t c0   = tex_rw(dev, t, cb);
-    uint16_t c1   = tex_rw(dev, t, cb + 2);
-    uint32_t bits = tex_rl(dev, t, cb + 4);
+    uint8_t  b[16];
+    uint8_t *cb = dxt1 ? b : (b + 8);
+    uint16_t c0;
+    uint16_t c1;
+    uint32_t bits;
     uint32_t pal[4];
     int      al[16];
 
+    tex_bytes(tc, t, blk, b, dxt1 ? 8 : 16);
+    c0   = cb[0] | (cb[1] << 8);
+    c1   = cb[2] | (cb[3] << 8);
+    bits = cb[4] | (cb[5] << 8) | (cb[6] << 16) | ((uint32_t) cb[7] << 24);
     pal[0] = rgb565_to_argb(c0);
     pal[1] = rgb565_to_argb(c1);
     pal[2] = pal[3] = 0;
@@ -786,19 +850,24 @@ dxt_decode(savage_t *dev, const tex_state_t *t, uint32_t blk, uint32_t *out)
         return;
     }
     if (t->fmt == TFT_S3TC4A4Bit) {
-        uint32_t lo = tex_rl(dev, t, blk);
-        uint32_t hi = tex_rl(dev, t, blk + 4);
+        uint32_t lo = b[0] | (b[1] << 8) | (b[2] << 16) | ((uint32_t) b[3] << 24);
+        uint32_t hi = b[4] | (b[5] << 8) | (b[6] << 16) | ((uint32_t) b[7] << 24);
 
         for (int i = 0; i < 16; i++)
             al[i] = (((i < 8) ? (lo >> (4 * i)) : (hi >> (4 * (i - 8)))) & 0xf) * 0x11;
     } else {
-        int      a0 = tex_rb(dev, t, blk);
-        int      a1 = tex_rb(dev, t, blk + 1);
-        uint64_t ab = 0;
+        uint64_t q;
+        int      a0;
+        int      a1;
+        uint64_t ab;
         int      apal[8];
 
-        for (int i = 0; i < 6; i++)
-            ab |= (uint64_t) tex_rb(dev, t, blk + 2 + i) << (8 * i);
+        q = 0;
+        for (int i = 0; i < 8; i++)
+            q |= (uint64_t) b[i] << (8 * i);
+        a0 = q & 0xff;
+        a1 = (q >> 8) & 0xff;
+        ab = q >> 16;
         /* The block's eight alpha values. */
         apal[0] = a0;
         apal[1] = a1;
@@ -819,7 +888,60 @@ dxt_decode(savage_t *dev, const tex_state_t *t, uint32_t blk, uint32_t *out)
         out[i] = (pal[(bits >> (2 * i)) & 3] & 0xffffff) | ((uint32_t) al[i] << 24);
 }
 
-S3D_INLINE uint32_t tex_convert(const raster_t *r, const tex_state_t *t, uint32_t a);
+/* Decode the four texels at ra (a row of a subtile) into out. */
+static void
+tex_row_decode(tex_cache_t *tc, const tex_state_t *t, uint32_t ra, uint32_t *out)
+{
+    const raster_t *r = tc->r;
+    uint8_t         b[16];
+
+    tex_bytes(tc, t, ra, b, 4 * t->bpp);
+    for (int i = 0; i < 4; i++) {
+        uint32_t v;
+
+        switch (t->fmt) {
+            case TFT_ARGB8888:
+                out[i] = b[4 * i] | (b[4 * i + 1] << 8) | (b[4 * i + 2] << 16) | ((uint32_t) b[4 * i + 3] << 24);
+                break;
+            case TFT_ARGB1555:
+                v      = b[2 * i] | (b[2 * i + 1] << 8);
+                out[i] = ((v & 0x8000) ? 0xff000000 : 0) | ((uint32_t) c5to8[(v >> 10) & 0x1f] << 16) |
+                         ((uint32_t) c5to8[(v >> 5) & 0x1f] << 8) | c5to8[v & 0x1f];
+                break;
+            case TFT_ARGB4444:
+                v      = b[2 * i] | (b[2 * i + 1] << 8);
+                out[i] = (((v >> 12) & 0xf) * 0x11 << 24) | (((v >> 8) & 0xf) * 0x11 << 16) |
+                         (((v >> 4) & 0xf) * 0x11 << 8) | ((v & 0xf) * 0x11);
+                break;
+            case TFT_RGB565:
+                out[i] = rgb565_to_argb(b[2 * i] | (b[2 * i + 1] << 8));
+                break;
+            case TFT_Pal8Bit565:
+            case TFT_Pal8Bit1555:
+            case TFT_Pal8Bit4444:
+                out[i] = r->pal[b[i]];
+                break;
+            case TFT_L8:
+                v      = b[i];
+                out[i] = 0xff000000 | (v << 16) | (v << 8) | v;
+                break;
+            case TFT_A4L4:
+                v      = b[i];
+                out[i] = (((v >> 4) * 0x11) << 24) | (((v & 0xf) * 0x11) * 0x010101);
+                break;
+            case TFT_I8:
+                v      = b[i];
+                out[i] = (v << 24) | (v << 16) | (v << 8) | v;
+                break;
+            case TFT_A8:
+                out[i] = ((uint32_t) b[i] << 24) | 0xffffff;
+                break;
+            default:
+                out[i] = 0xffffffff;
+                break;
+        }
+    }
+}
 
 /* Four horizontally adjacent texels (x & ~3 .. x | 3) are contiguous in
    every uncompressed layout (subtiles are 4 texels wide), so they are
@@ -827,19 +949,15 @@ S3D_INLINE uint32_t tex_convert(const raster_t *r, const tex_state_t *t, uint32_
 S3D_INLINE const uint32_t *
 tex_row(tex_cache_t *tc, const tex_state_t *t, int level, int x, int y)
 {
-    const raster_t *r     = tc->r;
-    uint32_t        stage = (uint32_t) t->stage;
-    uint32_t        tag   = 0x80000000u | (stage << 27) | ((uint32_t) level << 23) | ((uint32_t) (y & 0xfff) << 11) |
-                     ((uint32_t) (x >> 2) & 0x7ff);
-    int             e     = ((x >> 2) + (y << 3) + (level << 5) + (stage << 8)) & (ROW_CACHE - 1);
+    uint32_t stage = (uint32_t) t->stage;
+    uint32_t tag   = 0x80000000u | (stage << 27) | ((uint32_t) level << 23) | ((uint32_t) (y & 0xfff) << 11) |
+                   ((uint32_t) (x >> 2) & 0x7ff);
+    uint64_t key   = ((uint64_t) tc->gen << 32) | tag;
+    int      e     = ((x >> 2) + (y << 3) + (level << 5) + (stage << 8)) & (ROW_CACHE - 1);
 
-    if ((tc->row_tag[e] != tag) || (tc->row_gen[e] != tc->gen)) {
-        uint32_t ra = tex_addr(t, level, x & ~3, y);
-
-        for (int i = 0; i < 4; i++)
-            tc->row_texel[e][i] = tex_convert(r, t, ra + i * t->bpp);
-        tc->row_tag[e] = tag;
-        tc->row_gen[e] = tc->gen;
+    if (tc->row_key[e] != key) {
+        tex_row_decode(tc, t, tex_addr(t, level, x & ~3, y), tc->row_texel[e]);
+        tc->row_key[e] = key;
     }
     return tc->row_texel[e];
 }
@@ -848,16 +966,33 @@ tex_row(tex_cache_t *tc, const tex_state_t *t, int level, int x, int y)
 S3D_INLINE const uint32_t *
 tex_block(tex_cache_t *tc, const tex_state_t *t, int level, int bx, int by)
 {
-    uint32_t blk = tex_addr(t, level, bx, by);
-    uint32_t tag = 0x80000000 | (t->fmt << 1) | t->in_sys;
-    int      e   = ((blk >> 3) ^ (blk >> 11)) & (DXT_CACHE - 1);
+    tex_blk_memo_t *m = &tc->blk[t->stage][level & 1];
+    uint32_t        blk;
+    uint32_t        tag;
+    uint64_t        key;
+    int             e;
 
-    if ((tc->dxt_addr[e] != blk) || (tc->dxt_tag[e] != tag) || (tc->dxt_gen[e] != tc->gen)) {
-        dxt_decode(tc->r->dev, t, blk, tc->dxt_texel[e]);
-        tc->dxt_addr[e] = blk;
-        tc->dxt_tag[e]  = tag;
-        tc->dxt_gen[e]  = tc->gen;
+    /* Neighbouring pixels mostly stay in the block of the last lookup:
+       reuse its cache entry while it still holds that block. */
+    if ((m->bx == bx) && (m->by == by) && (m->level == level) && (tc->dxt_key[m->e] == m->key) &&
+        (tc->dxt_tag[m->e] == m->tag) && ((uint32_t) (m->key >> 32) == tc->gen))
+        return tc->dxt_texel[m->e];
+
+    blk = tex_addr(t, level, bx, by);
+    tag = 0x80000000 | (t->fmt << 1) | t->in_sys;
+    key = ((uint64_t) tc->gen << 32) | blk;
+    e   = ((blk >> 3) ^ (blk >> 11)) & (DXT_CACHE - 1);
+    if ((tc->dxt_key[e] != key) || (tc->dxt_tag[e] != tag)) {
+        dxt_decode(tc, t, blk, tc->dxt_texel[e]);
+        tc->dxt_key[e] = key;
+        tc->dxt_tag[e] = tag;
     }
+    m->bx    = bx;
+    m->by    = by;
+    m->level = level;
+    m->e     = e;
+    m->key   = key;
+    m->tag   = tag;
     return tc->dxt_texel[e];
 }
 
@@ -868,47 +1003,6 @@ tex_fetch(tex_cache_t *tc, const tex_state_t *t, int level, int x, int y)
     if (t->s3tc)
         return tex_block(tc, t, level, x >> 2, y >> 2)[((y & 3) << 2) | (x & 3)];
     return tex_row(tc, t, level, x, y)[x & 3];
-}
-
-/* One texel of an uncompressed format at addr, as ARGB8888. */
-S3D_INLINE uint32_t
-tex_convert(const raster_t *r, const tex_state_t *t, uint32_t a)
-{
-    savage_t *dev = r->dev;
-    uint32_t  v;
-
-    switch (t->fmt) {
-        case TFT_ARGB8888:
-            return tex_rl(dev, t, a);
-        case TFT_ARGB1555:
-            v = tex_rw(dev, t, a);
-            return ((v & 0x8000) ? 0xff000000 : 0) | ((uint32_t) c5to8[(v >> 10) & 0x1f] << 16) |
-                   ((uint32_t) c5to8[(v >> 5) & 0x1f] << 8) | c5to8[v & 0x1f];
-        case TFT_ARGB4444:
-            v = tex_rw(dev, t, a);
-            return (((v >> 12) & 0xf) * 0x11 << 24) | (((v >> 8) & 0xf) * 0x11 << 16) |
-                   (((v >> 4) & 0xf) * 0x11 << 8) | ((v & 0xf) * 0x11);
-        case TFT_RGB565:
-            return rgb565_to_argb(tex_rw(dev, t, a));
-        case TFT_Pal8Bit565:
-        case TFT_Pal8Bit1555:
-        case TFT_Pal8Bit4444:
-            return r->pal[tex_rb(dev, t, a)];
-        case TFT_L8:
-            v = tex_rb(dev, t, a);
-            return 0xff000000 | (v << 16) | (v << 8) | v;
-        case TFT_A4L4:
-            v = tex_rb(dev, t, a);
-            return (((v >> 4) * 0x11) << 24) | (((v & 0xf) * 0x11) * 0x010101);
-        case TFT_I8:
-            v = tex_rb(dev, t, a);
-            return (v << 24) | (v << 16) | (v << 8) | v;
-        case TFT_A8:
-            v = tex_rb(dev, t, a);
-            return (v << 24) | 0xffffff;
-        default:
-            return 0xffffffff;
-    }
 }
 
 static inline int
@@ -939,6 +1033,13 @@ lerp_argb(uint32_t a, uint32_t b, int f)
     uint32_t ag  = ((aag * (uint32_t) (256 - f) + bag * (uint32_t) f) >> 8) & 0x00ff00ff;
 
     return rb | (ag << 8);
+}
+
+/* The bilinear blend of taps c[0] c[1] (top row) and c[2] c[3]. */
+static inline uint32_t
+bilerp_argb(const uint32_t *c, int fx, int fy)
+{
+    return lerp_argb(lerp_argb(c[0], c[1], fx), lerp_argb(c[2], c[3], fx), fy);
 }
 
 S3D_INLINE uint32_t
@@ -972,11 +1073,18 @@ tex_sample_level(tex_cache_t *tc, const tex_state_t *t, int level, float u, floa
         int      y0 = ifloor(yf);
         int      fx = (int) ((xf - x0) * 256.0f);
         int      fy = (int) ((yf - y0) * 256.0f);
-        uint32_t c[4];
-        int      xa = tex_wrap(x0, w, t->umode);
-        int      xb = tex_wrap(x0 + 1, w, t->umode);
-        int      ya = tex_wrap(y0, h, t->vmode);
-        int      yb = tex_wrap(y0 + 1, h, t->vmode);
+        uint32_t    c[4];
+        int         xa = tex_wrap(x0, w, t->umode);
+        int         xb = tex_wrap(x0 + 1, w, t->umode);
+        int         ya = tex_wrap(y0, h, t->vmode);
+        int         yb = tex_wrap(y0 + 1, h, t->vmode);
+        tex_taps_t *tp = &tc->taps[t->stage][level & 1];
+
+        /* The taps of the last lookup, while no texture can change under
+           the decoded texels within a triangle. */
+        if (!r->tex_volatile && (tp->gen == tc->gen) && (tp->xa == xa) && (tp->ya == ya) && (tp->xb == xb) &&
+            (tp->yb == yb) && (tp->level == level))
+            return bilerp_argb(tp->c, fx, fy);
 
         if (!t->s3tc && (xb == xa + 1) && ((xa & 3) != 3)) {
             /* Both columns in one decoded row of 4. */
@@ -1001,7 +1109,16 @@ tex_sample_level(tex_cache_t *tc, const tex_state_t *t, int level, float u, floa
             c[2] = tex_fetch(tc, t, level, xa, yb);
             c[3] = tex_fetch(tc, t, level, xb, yb);
         }
-        out = lerp_argb(lerp_argb(c[0], c[1], fx), lerp_argb(c[2], c[3], fx), fy);
+        if (!r->tex_volatile) {
+            tp->gen   = tc->gen;
+            tp->level = level;
+            tp->xa    = xa;
+            tp->ya    = ya;
+            tp->xb    = xb;
+            tp->yb    = yb;
+            memcpy(tp->c, c, sizeof(c));
+        }
+        out = bilerp_argb(c, fx, fy);
     }
     return out;
 }
@@ -1115,14 +1232,23 @@ blend_factor(int mode, int src, const int *s, const int *d, int c)
    Field layout from Mesa's savage_3d_reg.h; argument and operand encodings
    follow from the TBC_* values its driver and S3's Windows driver use:
 
-     arg1 select    0 = texel, 1..3 = current colour (diffuse in stage 0)
+     arg1 select    0 = texel, 1 and 3 = current colour (diffuse in stage
+                    0), 2 = the other stage's texel (stage 1 only; Mesa
+                    loops the same texture back through stage 1, so the
+                    stage's own texel stands in for it)
      arg2 select    0 = current colour, 4 = texel
      mod1 select    0 = arg1, 1 = zero
      mod2 select    0 = arg2, 1 = blend alpha (TexCtrl blend alpha select),
                     2 = one, 3 = blend colour
-     add select     0 = zero, 1 = arg1, 2 = arg2, 3 = blend colour
-     doBlend        result = mod1 * (1 - mod2) + add * mod2
+     add select     0 = zero, 1 = arg2, 2 = arg1, 3 = blend colour
+     doBlend        result = mod1 * mod2 + add * (1 - mod2)
      otherwise      result = mod1 * mod2 + add (or minus add, 2's complement)
+     alpha add      bit 24 adds alpha argument 2
+
+   Mesa's TBC_* values pin down the add select and doBlend: TBC_Add
+   (18110C11h) is diffuse + texel, TBC_DecalAlpha (00852A04h) is
+   diffuse * (1 - At) + texel * At, and TBC_Blend1 / TBC_BlendInt1 (GL_BLEND
+   through the loopback stage) need arg1 select 2 to be the texel.
 
    followed by the optional -0.5 bias, the left shift (x1/x2/x4) and the
    stage clamp. MeTaL uses a zero blend control on texture unit 1 to
@@ -1148,7 +1274,7 @@ comb_finish(int prod, int add, int do_blend, int m2, int m1, int sub, int bias, 
     int v;
 
     if (do_blend)
-        v = (m1 * (255 - m2) + add * m2 + 127) / 255;
+        v = (m1 * m2 + add * (255 - m2) + 127) / 255;
     else
         v = sub ? (prod - add) : (prod + add);
     if (bias)
@@ -1170,13 +1296,15 @@ apply_texture(const raster_t *r, const tex_state_t *t, uint32_t texel, const int
     int      a2[4];
     int      out[4];
     int      shift = (tbc >> 30) & 3;
+    int      a1_cur  = ((tbc & 3) == 2) ? !t->stage : !!(tbc & 3);
+    int      aa1_cur = (((tbc >> 16) & 3) == 2) ? !t->stage : !!((tbc >> 16) & 3);
 
     if (shift == 3)
         shift = 2;
 
     /* Colour arguments. */
     for (int i = 0; i < 3; i++) {
-        a1[i] = (tbc & 3) ? cur[i] : tx[i];
+        a1[i] = a1_cur ? cur[i] : tx[i];
         switch ((tbc >> 2) & 7) {
             case 4:
                 a2[i] = tx[i];
@@ -1189,7 +1317,7 @@ apply_texture(const raster_t *r, const tex_state_t *t, uint32_t texel, const int
                 break;
         }
     }
-    a1[3] = (tbc & 3) ? cur[3] : tx[3];
+    a1[3] = a1_cur ? cur[3] : tx[3];
     switch ((tbc >> 2) & 7) {
         case 4:
             a2[3] = tx[3];
@@ -1239,10 +1367,10 @@ apply_texture(const raster_t *r, const tex_state_t *t, uint32_t texel, const int
                     add = 0;
                     break;
                 case 1:
-                    add = a1[i];
+                    add = a2[i];
                     break;
                 case 2:
-                    add = a2[i];
+                    add = a1[i];
                     break;
                 default:
                     add = bcc[i];
@@ -1255,7 +1383,7 @@ apply_texture(const raster_t *r, const tex_state_t *t, uint32_t texel, const int
 
     /* Alpha. */
     {
-        int aa1 = ((tbc >> 16) & 3) ? cur[3] : tx[3];
+        int aa1 = aa1_cur ? cur[3] : tx[3];
         int aa2;
         int m1;
         int m2;
@@ -1291,7 +1419,7 @@ apply_texture(const raster_t *r, const tex_state_t *t, uint32_t texel, const int
                 m2 = bcc[3];
                 break;
         }
-        add    = (tbc & (1 << 24)) ? aa1 : 0;
+        add    = (tbc & (1 << 24)) ? aa2 : 0;
         out[3] = comb_finish((m1 * m2 + 127) / 255, add, !!(tbc & (1 << 25)), m2, m1, !!(tbc & (1 << 26)), 0, 0,
                              !!(tbc & (1 << 28)));
     }
@@ -1314,7 +1442,7 @@ comb_decode(const raster_t *r, tex_state_t *t)
     int      a2   = (tbc >> 2) & 7;
     int      aa2  = (tbc >> 18) & 7;
 
-    t->cb.a1_cur   = !!(tbc & 3);
+    t->cb.a1_cur   = ((tbc & 3) == 2) ? !t->stage : !!(tbc & 3);
     t->cb.a2_sel   = (a2 == 4) ? 1 : ((a2 == 3) ? 2 : 0);
     t->cb.rep1     = !!(ctrl & (1 << 24));
     t->cb.rep2     = !!(ctrl & (1 << 25));
@@ -1328,7 +1456,7 @@ comb_decode(const raster_t *r, tex_state_t *t)
     t->cb.sub      = !!(tbc & (1 << 14));
     t->cb.bias     = !!(tbc & (1 << 15));
     t->cb.shift    = (sh == 3) ? 2 : sh;
-    t->cb.aa1_cur  = !!((tbc >> 16) & 3);
+    t->cb.aa1_cur  = (((tbc >> 16) & 3) == 2) ? !t->stage : !!((tbc >> 16) & 3);
     t->cb.aa2_sel  = (aa2 == 4) ? 1 : ((aa2 == 3) ? 2 : 0);
     t->cb.ainv1    = !!(ctrl & (1 << 30));
     t->cb.ainv2    = !!(ctrl & (1u << 31));
@@ -1413,10 +1541,10 @@ apply_texture_dec(const tex_state_t *t, uint32_t texel, const int *diff, int *cu
                 add = 0;
                 break;
             case 1:
-                add = a1[i];
+                add = a2[i];
                 break;
             case 2:
-                add = a2[i];
+                add = a1[i];
                 break;
             default:
                 add = bcc[i];
@@ -1463,7 +1591,7 @@ apply_texture_dec(const tex_state_t *t, uint32_t texel, const int *diff, int *cu
                 m2 = bcc[3];
                 break;
         }
-        out[3] = comb_finish((m1 * m2 + 127) / 255, t->cb.aadd ? aa1 : 0, t->cb.ablend, m2, m1, t->cb.asub, 0, 0, 0);
+        out[3] = comb_finish((m1 * m2 + 127) / 255, t->cb.aadd ? aa2 : 0, t->cb.ablend, m2, m1, t->cb.asub, 0, 0, 0);
     }
 
     for (int i = 0; i < 4; i++)
@@ -1643,7 +1771,7 @@ px_color(const raster_t *r, span_t *sp, int x, int y, int *c, const int *spec, i
     }
     if (r->fog_en) {
         for (int i = 0; i < 3; i++)
-            c[i] = (c[i] * fog + (int) ((r->fog_color >> (i * 8)) & 0xff) * (255 - fog)) / 255;
+            c[i] = div255(c[i] * fog + (int) ((r->fog_color >> (i * 8)) & 0xff) * (255 - fog));
     }
 
     da = (sp->drow + surf_col(r->dst_32 ? 4 : 2, x)) & dev->vram_mask;
@@ -1673,21 +1801,19 @@ px_color(const raster_t *r, span_t *sp, int x, int y, int *c, const int *spec, i
                 int a  = s[3];
                 int ia = 255 - a;
 
+                /* Channels are 0..255: the sums stay in div255()'s range. */
                 for (int i = 0; i < 4; i++)
-                    c[i] = clampi((s[i] * a + d[i] * ia) / 255, 0, 255);
+                    c[i] = div255(s[i] * a + d[i] * ia);
                 break;
             }
             case BL_ADD:
                 for (int i = 0; i < 4; i++)
-                    c[i] = clampi((s[i] * 255 + d[i] * 255) / 255, 0, 255);
+                    c[i] = (s[i] + d[i] > 255) ? 255 : (s[i] + d[i]);
                 break;
             case BL_MOD_DST:
-                for (int i = 0; i < 4; i++)
-                    c[i] = clampi((s[i] * d[i]) / 255, 0, 255);
-                break;
             case BL_MOD_SRC:
                 for (int i = 0; i < 4; i++)
-                    c[i] = clampi((d[i] * s[i]) / 255, 0, 255);
+                    c[i] = div255(s[i] * d[i]);
                 break;
             default:
                 for (int i = 0; i < 4; i++) {
@@ -1747,7 +1873,7 @@ comb_classify_cached(raster_t *r, tex_state_t *t, comb_cache_t *cc)
     uint32_t h = t->tbc ^ (t->ctrl * 0x9e3779b1u) ^ (r->blend_color * 0x85ebca6bu);
     int      e = (h ^ (h >> 16) ^ (h >> 8)) & (COMB_CACHE_SIZE - 1);
 
-    if (cc && cc->valid[e] && (cc->tbc[e] == t->tbc) && (cc->ctrl[e] == t->ctrl) && (cc->bc[e] == r->blend_color)) {
+    if (cc && (cc->valid[e] == 1 + t->stage) && (cc->tbc[e] == t->tbc) && (cc->ctrl[e] == t->ctrl) && (cc->bc[e] == r->blend_color)) {
         t->fast_c = cc->fast[e] & 0x0f;
         t->fast_a = cc->fast[e] >> 4;
         return;
@@ -1758,7 +1884,7 @@ comb_classify_cached(raster_t *r, tex_state_t *t, comb_cache_t *cc)
         cc->ctrl[e]  = t->ctrl;
         cc->bc[e]    = r->blend_color;
         cc->fast[e]  = (uint8_t) (t->fast_c | (t->fast_a << 4));
-        cc->valid[e] = 1;
+        cc->valid[e] = (uint8_t) (1 + t->stage); /* arg1 select 2 depends on the stage */
     }
 }
 
@@ -1819,9 +1945,13 @@ raster_setup(raster_t *r, savage_t *dev, comb_cache_t *cc)
     r->fog_vertex = !!(fogc & (1 << 29));
     r->fog_color  = fogc & 0xffffff;
     r->blend_color = dev->s3d.regs[R_TEXBLENDCOLOR];
-    r->w_buffer   = !!(zc & 0x80000000);
+    /* ZBufCtrl bit 31 (Rev. B) is the Z/W buffer select, 1 = Z: depth is
+       the vertex Z then. Mesa always sets it and sends Z, as does S3's
+       Windows 2000 Direct3D driver (80000023h). With the vertices' Z
+       skipped (Unreal Tournament's MeTaL renderer, bit 31 clear) the
+       depth is W, see z_from_w. */
     r->z_float    = !!(zc & 0x40000000);
-    r->z_exp_off  = (zc >> 7) & 0xff;
+    r->z_exp_off  = (int8_t) ((zc >> 7) & 0xff); /* two's complement */
     r->z_from_w   = !!(dev->s3d.prim_skip & 0x01);
     r->dither     = !!(c1 & (1 << 24));
     {
@@ -1909,8 +2039,10 @@ fast_log2(float v)
         uint32_t u;
     } c;
 
+    /* (exponent - 127) + mantissa / 2^23 is the bit pattern minus 127 << 23,
+       over 2^23: one integer conversion, rounded like the sum (positive v). */
     c.f = v;
-    return (float) ((int) ((c.u >> 23) & 0xff) - 127) + (float) (c.u & 0x7fffff) / 8388608.0f;
+    return (float) ((int32_t) c.u - (127 << 23)) * (1.0f / 8388608.0f);
 }
 
 /* Mip level from the larger screen-space footprint of a pixel. The texture
@@ -2014,8 +2146,9 @@ typedef struct render_ctx_t {
     int          pub_head[R_MAX_THREADS]; /* each render thread's head as last published */
     /* A 2D operation queued as a marker (slot -3): the render threads stop
        there until the CPU thread has run it. */
-    ATOMIC_INT   mk_pending;
-    int          mk_job;
+    ATOMIC_INT   mk_done;                /* markers run, monotonic */
+    int          mk_seq;                 /* markers queued */
+    int          mk_job[SAVAGE_DEF_MAX]; /* their jobs, by sequence number */
     /* Video memory the queued triangles may read (textures) or write
        (destination, Z), from the CPU thread's view: CPU accesses through
        the apertures only wait for the queue when they touch it. Reset
@@ -2073,7 +2206,8 @@ publish(render_ctx_t *c, render_worker_t *w, int h)
     if (c->n > 1)
         thread_release_mutex(c->mutex);
     if ((int) (m - old) > 0) {
-        if (c->waiting && (((int) (m - c->wait_target) >= 0) || (c->mk_pending && (m == c->mk_job))))
+        if (c->waiting && (((int) (m - c->wait_target) >= 0) ||
+                           ((c->mk_seq != c->mk_done) && (m == c->mk_job[c->mk_done % SAVAGE_DEF_MAX]))))
             thread_set_event(c->idle);
         if (c->n > 1) {
             for (int i = 0; i < c->n; i++) {
@@ -2123,7 +2257,7 @@ render_thread(void *priv)
                 if (h != c->pub_head[w->tid])
                     publish(c, w, h - 1);
                 w->blocked = 1;
-                while (c->mk_pending && (c->mk_job == h) && c->run) {
+                while (((int) (c->mk_done - (int) j->gen) < 0) && c->run) {
                     thread_wait_event(w->wake, 1);
                     thread_reset_event(w->wake);
                 }
@@ -2210,8 +2344,8 @@ s3_savage_3d_queue_tag(savage_t *dev, uint32_t tag, int is_2d)
 
 /* Queue a 2D operation the CPU thread runs once every triangle before it
    is drawn (s3_savage_3d_marker_ready()), with the triangles after it
-   waiting for it. Returns 0 when there is no render thread or one is
-   pending already. */
+   waiting for it. Returns 0 when there is no render thread or
+   SAVAGE_DEF_MAX are pending already. */
 int
 s3_savage_3d_queue_marker(savage_t *dev, const uint32_t *lo, const uint32_t *hi, const int *wr, int n)
 {
@@ -2219,7 +2353,7 @@ s3_savage_3d_queue_marker(savage_t *dev, const uint32_t *lo, const uint32_t *hi,
     tri_job_t    *j;
     int           t;
 
-    if (!c || !c->threaded || c->mk_pending)
+    if (!c || !c->threaded || ((c->mk_seq - c->mk_done) >= SAVAGE_DEF_MAX))
         return 0;
     if ((c->rq.tail - c->rq.head) >= RQ_SIZE)
         wait_job(c, c->rq.tail - RQ_SIZE + 64);
@@ -2228,8 +2362,8 @@ s3_savage_3d_queue_marker(savage_t *dev, const uint32_t *lo, const uint32_t *hi,
     j->slot    = -3;
     j->barrier = 0;
     j->serial  = 0;
-    j->gen     = 0;
-    c->mk_job  = t;
+    j->gen     = (uint32_t) (c->mk_seq + 1); /* runs once mk_done reaches it */
+    c->mk_job[c->mk_seq % SAVAGE_DEF_MAX] = t;
     /* The CPU must not touch what it reads or writes until it ran. */
     if (c->rq.head == c->rq.tail) {
         c->fp_all  = 0;
@@ -2240,8 +2374,8 @@ s3_savage_3d_queue_marker(savage_t *dev, const uint32_t *lo, const uint32_t *hi,
     for (int i = 0; i < n; i++)
         fp_add(c, wr[i], lo[i], hi[i]);
     c->slot_new   = 1; /* it may write textures: drop decoded texels */
-    c->mk_pending = 1;
-    c->rq.tail    = t + 1;
+    c->mk_seq++;
+    c->rq.tail = t + 1;
     wake_workers(c);
     return 1;
 }
@@ -2251,7 +2385,7 @@ s3_savage_3d_marker_ready(savage_t *dev)
 {
     render_ctx_t *c = (render_ctx_t *) dev->s3d.raster;
 
-    return c && c->mk_pending && (c->rq.head == c->mk_job);
+    return c && (c->mk_seq != c->mk_done) && (c->rq.head == c->mk_job[c->mk_done % SAVAGE_DEF_MAX]);
 }
 
 void
@@ -2259,7 +2393,7 @@ s3_savage_3d_marker_done(savage_t *dev)
 {
     render_ctx_t *c = (render_ctx_t *) dev->s3d.raster;
 
-    c->mk_pending = 0;
+    c->mk_done++;
     for (int i = 0; i < c->n; i++)
         thread_set_event(c->w[i].wake);
 }
@@ -2593,7 +2727,7 @@ draw_triangle(savage_t *dev, const float *v0, const float *v1, const float *v2)
     int           t;
     int           box[4];
 
-    if (c->mk_pending)
+    if (c->mk_seq != c->mk_done)
         s3_savage_engine_run_deferred(dev);
     sl = raster_get(dev);
 
@@ -2824,6 +2958,8 @@ draw_triangle_body(const raster_t *r, tex_cache_t *tc, int tid, int nthr, const 
 
     sp.dpage = 0;
     sp.zpage = 0;
+    for (int k = 0; k < V_N; k++)
+        at[k] = dt[k] = 0.0;
     for (int y = y0; y < y1; y++) {
         float py = (float) y;
         float lo = (float) x0;
@@ -2912,8 +3048,10 @@ draw_triangle_body(const raster_t *r, tex_cache_t *tc, int tid, int nthr, const 
             uint32_t znv     = 0;
 
             if (x != xs) {
-                for (int n = 0; n < nact; n++)
-                    at[act[n]] += dt[act[n]];
+                /* Every attribute, unused ones step zero by zero: a fixed
+                   count the compiler turns into vector adds. */
+                for (int k = 0; k < V_N; k++)
+                    at[k] += dt[k];
             }
 
 #define PL(k) ((float) at[k])
@@ -2923,8 +3061,6 @@ draw_triangle_body(const raster_t *r, tex_cache_t *tc, int tid, int nthr, const 
             z = need_z ? PL(V_Z) : 0.0f;
             if (r->z_from_w)
                 z = const_w ? inv_row : (1.0f / rhw);
-            else if (r->w_buffer)
-                z = 1.0f - rhw;
 
             if (early_z) {
                 uint32_t old;
@@ -3170,7 +3306,9 @@ s3_savage_3d_index(savage_t *dev, uint32_t idx)
     uint32_t      raw[10];
     float         v[V_N];
 
-    if (vb & 3) {
+    /* Bit 0: system memory (bit 1 then picks AGP over PCI); 2 alone is
+       video memory (Mesa VIDEO_MEM_ADR). */
+    if (vb & 1) {
         for (int i = 0; i < size; i++)
             raw[i] = mem_readl_phys(addr + i * 4);
     } else {

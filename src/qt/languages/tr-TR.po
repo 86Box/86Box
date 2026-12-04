@@ -2245,8 +2245,14 @@ msgstr ""
 "Kullanabileceğiniz diğer yöneticilerin bir listesi için 86box.net adresini "
 "ziyaret edin."
 
+msgid "About &Qt"
+msgstr "&Qt hakkında"
+
 msgid "Generate"
 msgstr "Oluştur"
+
+msgid "&Tablet tool"
+msgstr "Tablet aracı"
 
 msgid "Joystick configuration"
 msgstr "Oyun kolu seçenekleri"
@@ -2260,20 +2266,41 @@ msgstr "1 (X ekseni)"
 msgid "%1 (Y axis)"
 msgstr "1 (Y ekseni)"
 
+msgid "PCI devices"
+msgstr "PCI aygıtları"
+
+msgid "&PCI devices…"
+msgstr "&PCI aygıtları…"
+
+msgid "No PCI devices."
+msgstr "Herhangi bir PCI aygıtı yok."
+
+msgid "List of PCI devices:"
+msgstr "PCI aygıtlarının listesi:"
+
 msgid "MCA devices"
 msgstr "MCA aygıtları"
+
+msgid "&MCA devices…"
+msgstr "&MCA aygıtları…"
+
+msgid "No MCA devices."
+msgstr "Herhangi bir MCA aygıtı yok."
 
 msgid "List of MCA devices:"
 msgstr "MCA aygıtlarının listesi:"
 
-msgid "&Tablet tool"
-msgstr "Tablet aracı"
+msgid "EISA devices"
+msgstr "EISA aygıtları"
 
-msgid "About &Qt"
-msgstr "&Qt hakkında"
+msgid "&EISA devices…"
+msgstr "&EISA aygıtları…"
 
-msgid "&MCA devices…"
-msgstr "&MCA aygıtları…"
+msgid "No EISA devices."
+msgstr "Herhangi bir EISA aygıtı yok."
+
+msgid "List of EISA devices:"
+msgstr "EISA aygıtlarının listesi:"
 
 msgid "Show non-&primary monitors"
 msgstr "Birincil olmayan monitörleri göster"
@@ -2385,9 +2412,6 @@ msgstr "Kopyalandı"
 
 msgid "86Box Monitor #%1"
 msgstr "86Box Monitör #%1"
-
-msgid "No MCA devices."
-msgstr "Herhangi bir MCA aygıtı yok."
 
 msgid "MiB"
 msgstr "MiB"

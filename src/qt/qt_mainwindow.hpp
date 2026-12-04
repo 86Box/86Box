@@ -2,6 +2,7 @@
 #define QT_MAINWINDOW_HPP
 
 #include <QMainWindow>
+#include <QByteArray>
 #include <QLabel>
 #include <QEvent>
 #include <QFocusEvent>
@@ -148,7 +149,9 @@ private slots:
     void refreshMediaMenu();
     void showMessage_(int flags, const QString &header, const QString &message, bool richText, std::atomic_bool *done = nullptr);
 
+    void on_actionPCI_devices_triggered();
     void on_actionMCA_devices_triggered();
+    void on_actionEISA_devices_triggered();
     void on_actionMemory_viewer_triggered();
 
 protected:
@@ -189,6 +192,7 @@ private:
     Ui::MainWindow                *ui;
     std::unique_ptr<MachineStatus> status;
     std::shared_ptr<MediaMenu>     mm;
+    QByteArray                    appliedVideoInputFfmpegPath;
     QMenu                         *dynarecMenu  = nullptr;
     QActionGroup                  *midiOutGroup = nullptr;
     MidiLcdWindow                 *midiLcd      = nullptr;

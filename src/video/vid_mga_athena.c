@@ -312,6 +312,8 @@ typedef struct athena_t {
     uint8_t  cprs_buf[8]; /* 24-bit packed ILOAD bytes pending */
     int      cprs_n;
     uint32_t iload_src;
+    int      iload_bit0;  /* first bit of the next host dword (mono) */
+    int      iload_fskip; /* source pixels still to skip on this line */
     uint32_t idump_src;
     int      idump_x;
     int      idump_lines;
@@ -1672,6 +1674,8 @@ athena_iload_start(athena_t *athena)
     athena->iload_x     = dw->fxleft;
     athena->iload_lines = dw->len & 0xffff;
     athena->iload_src   = dw->ar[3];
+    athena->iload_bit0  = dw->ar[3] & 31;
+    athena->iload_fskip = (dw->shift >> 16) & 0x3f;
     athena->cprs_n      = 0;
     if (!athena->iload_lines)
         athena->busy = 0;
@@ -1702,6 +1706,13 @@ athena_iload_pixel(athena_t *athena, uint32_t val, int mono)
     } else
         athena->iload_src++;
 
+    /* Funnel shifter offset (SHIFT bits 21:16): the first source pixels
+       of each mono line are consumed but not drawn. */
+    if (mono && athena->iload_fskip && !src_eol) {
+        athena->iload_fskip--;
+        return 0;
+    }
+
     if ((x <= dw->fxright) && athena_clip(athena, x)) {
         uint32_t pix = dw->ydst_lin + x;
 
@@ -1717,7 +1728,8 @@ athena_iload_pixel(athena_t *athena, uint32_t val, int mono)
        bitmap in 20-pixel lines) and the surplus is dropped. A linear
        ILOAD is one continuous run, wrapped at FXRIGHT instead. */
     if ((dw->dwgctl & DWG_LINEAR) ? (x >= dw->fxright) : src_eol) {
-        athena->iload_x = dw->fxleft;
+        athena->iload_x     = dw->fxleft;
+        athena->iload_fskip = (dw->shift >> 16) & 0x3f;
         athena->iload_lines--;
         athena_next_line(athena, !(dw->sgn & 4));
         if (athena->iload_lines <= 0) {
@@ -1757,11 +1769,21 @@ athena_iload_data(athena_t *athena, uint32_t val)
     switch (bltmod) {
         case DWG_BMONO:
         case DWG_BPLAN:
-            for (int i = 0; i < 32; i++) {
+            /* A mono source line starts at bit AR3 & 31 of its first
+               dword. MGA24.DRV relies on this and on the funnel shifter
+               offset for masks 128 pixels wide or more: it moves AR3/AR0
+               on by 8/32, sets SHIFT to 180000h (skip 24) and sends a
+               dummy dword in front of each line, so every line takes one
+               dword more than its width alone needs. */
+            for (int i = athena->iload_bit0; i < 32; i++) {
                 int bit = (dw->dwgctl & DWG_HBGR) ? ((val >> (i ^ 7)) & 1) : ((val >> i) & 1);
 
-                if (athena_iload_pixel(athena, bit, 1))
+                athena->iload_bit0 = 0;
+                if (athena_iload_pixel(athena, bit, 1)) {
+                    if (!(dw->dwgctl & DWG_LINEAR))
+                        athena->iload_bit0 = dw->ar[3] & 31;
                     break;
+                }
             }
             break;
 

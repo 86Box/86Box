@@ -682,12 +682,13 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
     size_t jle_budget = x64_jcc_rel32(&b, X64_CC_LE, 0);
 
     size_t jz_timing_budget = 0u;
-    size_t slow_timed_jumps[8];
+    size_t slow_timed_jumps[4u + 3u * VRD_INLINE_ICACHE_LINES];
     unsigned slow_timed_jump_count = 0u;
     size_t after_timed_entry_pos = 0u;
     if (ir->timed_loads) {
-        if (ir->timed_i_line_off != UINT32_MAX) {
-            /* Fast inline I-cache hit path: zero C helper call on warm single-line blocks! */
+        if (ir->timed_i_line_count) {
+            /* Account for the block only after every fetch line is ready.
+             * A miss or pending fill leaves all reservations to the scheduler. */
             x64_test_mem32_imm(&b, X64_RBP, off_cpu(offsetof(vrd_cpu, flag)), 8u);
             slow_timed_jumps[slow_timed_jump_count++] = x64_jcc_rel32(&b, X64_CC_NE, 0);
             x64_cmp_mem32_imm(&b, X64_RBP, off_cpu(offsetof(vrd_cpu, prefetched_pc)), -1);
@@ -699,16 +700,19 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
             x64_load64(&b, X64_RAX, X64_RBP, off_cpu(offsetof(vrd_cpu, icache_lines)));
             x64_test_rr64(&b, X64_RAX, X64_RAX);
             slow_timed_jumps[slow_timed_jump_count++] = x64_jcc_rel32(&b, X64_CC_E, 0);
-            const int32_t loff = (int32_t)ir->timed_i_line_off;
-            x64_cmp_mem8_imm0(&b, X64_RAX, loff + (int32_t)ir->line_off_valid);
-            slow_timed_jumps[slow_timed_jump_count++] = x64_jcc_rel32(&b, X64_CC_E, 0);
-            x64_cmp_mem32_imm(&b, X64_RAX, loff + (int32_t)ir->line_off_tag,
-                              (int32_t)ir->timed_i_line_tag);
-            slow_timed_jumps[slow_timed_jump_count++] = x64_jcc_rel32(&b, X64_CC_NE, 0);
             x64_load64(&b, X64_RDX, X64_RBP, off_cpu(offsetof(vrd_cpu, cycles)));
-            x64_cmp_rm64(&b, X64_RDX, X64_RAX, loff + (int32_t)ir->line_off_ready);
-            slow_timed_jumps[slow_timed_jump_count++] = x64_jcc_rel32(&b, X64_CC_B, 0);
-            x64_add_mem64_imm(&b, X64_RBP, off_cpu(offsetof(vrd_cpu, extra_loop_fetch_hits)), 1);
+            for (unsigned line = 0u; line < ir->timed_i_line_count; ++line) {
+                const uint32_t tag = ir->timed_i_line_tag + line;
+                const int32_t slot = (int32_t)((tag & ir->icache_set_mask) * ir->line_stride);
+                x64_cmp_mem8_imm0(&b, X64_RAX, slot + (int32_t)ir->line_off_valid);
+                slow_timed_jumps[slow_timed_jump_count++] = x64_jcc_rel32(&b, X64_CC_E, 0);
+                x64_cmp_mem32_imm(&b, X64_RAX, slot + (int32_t)ir->line_off_tag, (int32_t)tag);
+                slow_timed_jumps[slow_timed_jump_count++] = x64_jcc_rel32(&b, X64_CC_NE, 0);
+                x64_cmp_rm64(&b, X64_RDX, X64_RAX, slot + (int32_t)ir->line_off_ready);
+                slow_timed_jumps[slow_timed_jump_count++] = x64_jcc_rel32(&b, X64_CC_B, 0);
+            }
+            x64_add_mem64_imm(&b, X64_RBP, off_cpu(offsetof(vrd_cpu, extra_loop_fetch_hits)),
+                              ir->timed_i_line_count);
             if (blk->timed_fetch_loop)
                 x64_store32_imm(&b, X64_RBP, off_cpu(offsetof(vrd_cpu, timed_loop_ready)), 1u);
             after_timed_entry_pos = b.pos;

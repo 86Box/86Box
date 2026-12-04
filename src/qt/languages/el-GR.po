@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-11-28 15:00+0000\n"
+"PO-Revision-Date: 2026-12-02 17:56+0000\n"
 "Last-Translator: DimMan88 <dimman88@hotmail.com>\n"
 "Language-Team: Greek <https://weblate.86box.net/projects/86box/86box/el/>\n"
 "Language: el-GR\n"
@@ -205,7 +205,7 @@ msgid "Change contrast for monochrome display"
 msgstr "Αλλαγή αντίθεσης για μονόχρωμη οθόνη"
 
 msgid "Disable pixel and line doubling"
-msgstr ""
+msgstr "Απενεργοποίηση διπλασιασμού pixel και γραμμών"
 
 msgid "&Media"
 msgstr "&Μέσα"
@@ -1503,49 +1503,49 @@ msgid "%1 Device Configuration"
 msgstr "%1 Προσαρμογή Συσκευής"
 
 msgid "Advanced"
-msgstr ""
+msgstr "Για προχωρημένους"
 
 msgid "Compatibility"
-msgstr ""
+msgstr "Συμβατότητα"
 
 msgid "Floppy port switching (SW3-1)"
-msgstr ""
+msgstr "Εναλλαγή θύρας μονάδας δισκέτας (SW3-1)"
 
 msgid "Automatic port exchange"
-msgstr ""
+msgstr "Αυτόματη εναλλαγή θυρών"
 
 msgid "Fixed port range"
-msgstr ""
+msgstr "Σταθερό εύρος θυρών"
 
 msgid "Floppy density preference (SW3-2)"
-msgstr ""
+msgstr "Προτίμηση πυκνότητας δισκέτας (SW3-2)"
 
 msgid "From configured drives"
-msgstr ""
+msgstr "Από τις διαμορφωμένες μονάδες δίσκου"
 
 msgid "1 MB (2HD)"
-msgstr ""
+msgstr "1 MB (2HD)"
 
 msgid "640 KB (2DD)"
-msgstr ""
+msgstr "640 KB (2DD)"
 
 msgid "Raise IRQ 2 on every vertical retrace"
-msgstr ""
+msgstr "Ενεργοποίηση IRQ 2 σε κάθε κατακόρυφη επαναφορά οθόνης"
 
 msgid "Skip BIOS timer checks (CPU upgrades)"
-msgstr ""
+msgstr "Παράλειψη ελέγχων χρονομέτρου BIOS (για αναβαθμίσεις επεξεργαστή)"
 
 msgid "Override CPU type in BDA (0480h)"
-msgstr ""
+msgstr "Παράκαμψη τύπου επεξεργαστή στην περιοχή δεδομένων BDA (0480h)"
 
 msgid "Graphics GDC clock (SW2-8)"
-msgstr ""
+msgstr "Συχνότητα ρολογιού ελεγκτή οθόνης γραφικών GDC (SW2-8)"
 
 msgid "2.5 MHz"
-msgstr ""
+msgstr "2.5 MHz"
 
 msgid "5 MHz"
-msgstr ""
+msgstr "5 MHz"
 
 msgid "Monitor in sleep mode"
 msgstr "Οθόνη σε λειτουργία αναμονής"
@@ -2237,8 +2237,14 @@ msgstr ""
 "Μεταβείτε στο 86box.net για την λίστα με τους διαχειριστές μηχανών που "
 "μπορείτε να χρησιμοποιήσετε."
 
+msgid "About &Qt"
+msgstr "Σχετικά με το &Qt"
+
 msgid "Generate"
 msgstr "Δημιουργία"
+
+msgid "&Tablet tool"
+msgstr "Εργαλείο &Tablet"
 
 msgid "Joystick configuration"
 msgstr "Ρύθμιση Joystick"
@@ -2252,20 +2258,41 @@ msgstr "%1 (άξονας X)"
 msgid "%1 (Y axis)"
 msgstr "%1 (άξονας Y)"
 
+msgid "PCI devices"
+msgstr "Συσκευές PCI"
+
+msgid "&PCI devices…"
+msgstr "Συσκευές &PCI…"
+
+msgid "No PCI devices."
+msgstr "Καμία συσκευή PCI."
+
+msgid "List of PCI devices:"
+msgstr "Λίστα συσκευών PCI:"
+
 msgid "MCA devices"
 msgstr "Συσκευές MCA"
+
+msgid "&MCA devices…"
+msgstr "Συσκευές &MCA…"
+
+msgid "No MCA devices."
+msgstr "Καμία συσκευή MCA."
 
 msgid "List of MCA devices:"
 msgstr "Λίστα συσκευών MCA:"
 
-msgid "&Tablet tool"
-msgstr "Εργαλείο &Tablet"
+msgid "EISA devices"
+msgstr "Συσκευές EISA"
 
-msgid "About &Qt"
-msgstr "Σχετικά με το &Qt"
+msgid "&EISA devices…"
+msgstr "Συσκευές &EISA…"
 
-msgid "&MCA devices…"
-msgstr "Συσκευές &MCA…"
+msgid "No EISA devices."
+msgstr "Καμία συσκευή EISA."
+
+msgid "List of EISA devices:"
+msgstr "Λίστα συσκευών EISA:"
 
 msgid "Show non-&primary monitors"
 msgstr "Εμφάνιση μη-&κύριων οθονών"
@@ -2376,9 +2403,6 @@ msgstr "Αντιγράφηκε"
 
 msgid "86Box Monitor #%1"
 msgstr "Οθόνη 86Box #%1"
-
-msgid "No MCA devices."
-msgstr "Καμία συσκευή MCA."
 
 msgid "MiB"
 msgstr "MiB"

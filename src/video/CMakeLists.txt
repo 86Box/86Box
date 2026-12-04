@@ -20,6 +20,15 @@ add_library(vid OBJECT
     agpgart.c
     video.c
     vid_table.c
+    vid_video_input.c
+    vid_video_input_native.c
+    vid_bt848.c
+    vid_capture.c
+    vid_tv_i2c.c
+    vid_vpx3225d.c
+    vid_vpx3225d_i2c.c
+    vid_msp3405d.c
+    vid_msp3405d_i2c.c
 
     # PowerVR PCX1/PCX2 add-on
     vid_powervr_pcx.c
@@ -191,6 +200,7 @@ add_library(vid OBJECT
     # S3 Graphics
     vid_s3.c 
     vid_s3_virge.c
+    vid_s3_scenic_mx2.c
     vid_s3_savage.c
     vid_s3_savage_engine.c
     vid_s3_savage_3d.c

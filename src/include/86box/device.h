@@ -120,6 +120,7 @@ enum {
     DEVICE_BIOS_ALIAS = 0x8000000,  /* use only BIOS names for aliases */
 
     DEVICE_AUDIO_IN   = 0x10000000,
+    DEVICE_VIDEO_IN   = 0x20000000, /* always supports video input */
     DEVICE_ONBOARD    = 0x40000000, /* is on-board */
     DEVICE_PIT        = 0x80000000, /* device is a PIT */
 
@@ -235,6 +236,7 @@ extern void *device_add_inst_params(const device_t *dev, int inst, void *params)
 extern void  device_add_inst_ex(const device_t *dev, void *priv, int inst);
 extern void  device_add_inst_ex_params(const device_t *dev, void *priv, int inst, void *params);
 extern void *device_get_common_priv(void);
+extern const char *device_get_name_from_priv(void *priv);
 extern void  device_close_inst_params(const device_t *device, int inst, void *params);
 extern void  device_close(const device_t *device);
 extern void  device_close_all(void);
