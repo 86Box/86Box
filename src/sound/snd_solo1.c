@@ -24,6 +24,7 @@
 #define HAVE_STDARG_H
 #include <86box/86box.h>
 #include <86box/device.h>
+#include <86box/dma.h>
 #include <86box/pci.h>
 #include <86box/io.h>
 #include <86box/mem.h>
@@ -291,28 +292,7 @@ solo1_a2_cache_fill(solo1_t *dev)
 
     dev->a2_dma_cache_addr = dev->a2_cur_addr;
 
-	/* Windows Solo-1 playback buffers go into normal RAM, so use existing backing */
-    if (mem_addr_is_ram(dev->a2_cur_addr) &&
-        mem_addr_is_ram(dev->a2_cur_addr + n - 1) &&
-        ((dev->a2_cur_addr & rammask) + n <= (uint64_t) rammask + 1)) {
-        memcpy(dev->a2_dma_cache, ram + (dev->a2_cur_addr & rammask), n);
-    } else {
-        uint32_t i = 0;
-
-        while ((i + 4) <= n) {
-            uint32_t v = mem_readl_phys(dev->a2_cur_addr + i);
-            dev->a2_dma_cache[i + 0] = (uint8_t) v;
-            dev->a2_dma_cache[i + 1] = (uint8_t) (v >> 8);
-            dev->a2_dma_cache[i + 2] = (uint8_t) (v >> 16);
-            dev->a2_dma_cache[i + 3] = (uint8_t) (v >> 24);
-            i += 4;
-        }
-
-        while (i < n) {
-            dev->a2_dma_cache[i] = mem_readb_phys(dev->a2_cur_addr + i);
-            i++;
-        }
-    }
+    dma_bm_read(dev->a2_cur_addr, dev->a2_dma_cache, n, 4);
 
     dev->a2_dma_cache_len = (uint16_t) n;
 }
