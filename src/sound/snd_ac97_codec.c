@@ -748,9 +748,12 @@ ac97_codec_getrate(void *priv, uint8_t reg)
     /* Get configured sample rate, which is always 48000 if VRA/VRM is not set. */
     uint32_t ret = dev->regs[reg >> 1];
 
-    /* Analog Devices: the DAC runs from generator 1 with DLSR (76 bit 10) set, else 0. */
+    /* Analog Devices: the DAC runs from generator 1 with DLSR (76 bit 10) set,
+       the ADC with ALSR (76 bit 8), else from generator 0. */
     if ((reg == 0x2c) && (ac97_codecs[dev->model].misc_flags & AC97_AD_SRG))
         ret = dev->regs[((dev->regs[0x76 >> 1] & 0x0400) ? 0x7a : 0x78) >> 1];
+    else if ((reg == 0x32) && (ac97_codecs[dev->model].misc_flags & AC97_AD_SRG))
+        ret = dev->regs[((dev->regs[0x76 >> 1] & 0x0100) ? 0x7a : 0x78) >> 1];
 
     /* If this is the PCM DAC, double sample rate if DRA is set. */
     if ((reg == 0x2c) && (dev->regs[0x2a >> 1] & AC97_DRA))
