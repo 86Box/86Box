@@ -820,29 +820,7 @@ MediaMenu::cdromMute(int i)
 void
 MediaMenu::cdromMount(int i, const QString &filename)
 {
-    QByteArray fn        = filename.toUtf8().data();
-    int        was_empty = cdrom_is_empty(i);
-
-    cdrom_exit(i);
-
-    memset(cdrom[i].image_path, 0, sizeof(cdrom[i].image_path));
-#ifdef Q_OS_WINDOWS
-    if ((fn.data() != nullptr) && (strlen(fn.data()) >= 1) && (fn.data()[strlen(fn.data()) - 1] == '/'))
-        fn.data()[strlen(fn.data()) - 1] = '\\';
-#else
-    if ((fn.data() != NULL) && (strlen(fn.data()) >= 1) && (fn.data()[strlen(fn.data()) - 1] == '\\'))
-        fn.data()[strlen(fn.data()) - 1] = '/';
-#endif
-    cdrom_load(&(cdrom[i]), fn.data(), 1);
-
-    /* Signal media change to the emulated machine. */
-    if (cdrom[i].insert) {
-        cdrom[i].insert(cdrom[i].priv);
-
-        /* The drive was previously empty, transition directly to UNIT ATTENTION. */
-        if (was_empty)
-            cdrom[i].insert(cdrom[i].priv);
-    }
+    cdrom_drive_mount(i, filename.toUtf8().constData(), 0, nullptr);
 
     if (strlen(cdrom[i].image_path) > 0)
         ui_sb_update_icon_state(SB_CDROM | i, 0);

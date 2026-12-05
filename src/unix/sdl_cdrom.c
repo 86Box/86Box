@@ -138,7 +138,7 @@ plat_cdrom_ui_update(uint8_t id, UNUSED(uint8_t reload))
 void
 cdrom_mount(uint8_t id, char *fn)
 {
-    cdrom_load(&(cdrom[id]), fn, 0);
+    cdrom_drive_mount(id, fn, 0, NULL);
 
     plat_cdrom_ui_update(id, 0);
 

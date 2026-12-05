@@ -4317,6 +4317,51 @@ cdrom_is_paused(const uint8_t id)
     return (dev->cd_status == CD_STATUS_PAUSED);
 }
 
+/* The mechanics of mounting an image or a host drive in a CD-ROM drive. */
+int
+cdrom_drive_mount(int id, const char *path, UNUSED(int wp), int *left_out)
+{
+    cdrom_t  *dev       = &cdrom[id];
+    const int was_empty = cdrom_is_empty(id);
+    char      fn[MAX_IMAGE_PATH_LEN] = { 0 };
+
+    if (left_out)
+        *left_out = 0;
+
+    /* Copy the path first: it may be the drive's own image_path. */
+    if (path != NULL)
+        snprintf(fn, sizeof(fn), "%s", path);
+
+    cdrom_exit(id);
+
+    if (fn[0] == 0x00)
+        return 0;
+
+    memcpy(dev->image_path, fn, sizeof(dev->image_path));
+
+    const size_t len = strlen(dev->image_path);
+#ifdef _WIN32
+    if (dev->image_path[len - 1] == '/')
+        dev->image_path[len - 1] = '\\';
+#else
+    if (dev->image_path[len - 1] == '\\')
+        dev->image_path[len - 1] = '/';
+#endif
+
+    cdrom_load(dev, dev->image_path, 1);
+
+    /* Signal media change to the emulated machine. */
+    if (dev->insert) {
+        dev->insert(dev->priv);
+
+        /* The drive was previously empty, transition directly to UNIT ATTENTION. */
+        if (was_empty)
+            dev->insert(dev->priv);
+    }
+
+    return 0;
+}
+
 /* The mechanics of ejecting a CD-ROM from a drive. */
 void
 cdrom_eject(const uint8_t id)

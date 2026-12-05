@@ -2652,16 +2652,7 @@ handle_request(char *line)
             cdrom_eject(id);
             respond_ok_time();
         } else if (!strcmp(argv[1], "load") && (argc >= 4)) {
-            int was_empty = cdrom_is_empty(id);
-            cdrom_exit(id);
-            memset(cdrom[id].image_path, 0, sizeof(cdrom[id].image_path));
-            cdrom_load(&cdrom[id], rest[3], 1);
-            /* Signal media change to the emulated machine. */
-            if (cdrom[id].insert) {
-                cdrom[id].insert(cdrom[id].priv);
-                if (was_empty)
-                    cdrom[id].insert(cdrom[id].priv);
-            }
+            cdrom_drive_mount(id, rest[3], 0, NULL);
             ui_sb_update_icon_state(SB_CDROM | id, cdrom[id].image_path[0] ? 0 : 1);
             if (cdrom[id].image_path[0])
                 respond_ok_time();
