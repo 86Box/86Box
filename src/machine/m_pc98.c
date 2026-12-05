@@ -374,8 +374,17 @@ typedef struct pc98_mb_t {
     size_t   kbd_count;
     size_t   kbd_capacity;
     uint8_t  host_down[512];
+    uint8_t  host_code[512];
     uint8_t  kbd_code_users[128];
+    uint8_t  host_keyboard_layout;
 } pc98_mb_t;
+
+/* Key mapping enum */
+enum {
+    PC98_HOST_KEYS_NATIVE,
+    PC98_HOST_KEYS_US,
+    PC98_HOST_KEYS_US_PLAMO
+};
 
 /* Translate the normalized 86Box host scan index (Set-1 position for
  * ordinary keys) to a PC-98 keyboard scan value. */
@@ -502,6 +511,49 @@ pc98_translate_scan(uint16_t scan)
     }
 }
 
+/* Optional host-side US ANSI symbol adaptation. The guest still receives
+ * PC-98 make/break codes, and must use its Japanese alphanumeric keymap.
+ * A nonnegative shift value overrides Shift for this make only. Plamo's
+ * built-in Linux keymap exchanges the standard PC-98 ` and ~ positions. */
+static uint8_t
+pc98_translate_us_scan(uint16_t scan, int shifted, int layout, int *shift)
+{
+    static const struct {
+        uint16_t scan;
+        uint8_t  code[2];
+        uint8_t  shift[2];
+    } symbols[] = {
+        { 0x03, { 0x02, 0x1a }, { 0, 0 } }, /* 2 @ */
+        { 0x07, { 0x06, 0x0c }, { 0, 0 } }, /* 6 ^ */
+        { 0x08, { 0x07, 0x06 }, { 0, 1 } }, /* 7 & */
+        { 0x09, { 0x08, 0x27 }, { 0, 1 } }, /* 8 * */
+        { 0x0a, { 0x09, 0x08 }, { 0, 1 } }, /* 9 ( */
+        { 0x0b, { 0x0a, 0x09 }, { 0, 1 } }, /* 0 ) */
+        { 0x0c, { 0x0b, 0x33 }, { 0, 1 } }, /* - _ */
+        { 0x0d, { 0x0b, 0x26 }, { 1, 1 } }, /* = + */
+        { 0x1a, { 0x1b, 0x1b }, { 0, 1 } }, /* [ { */
+        { 0x1b, { 0x28, 0x28 }, { 0, 1 } }, /* ] } */
+        { 0x27, { 0x26, 0x27 }, { 0, 0 } }, /* ; : */
+        { 0x28, { 0x07, 0x02 }, { 1, 1 } }, /* ' " */
+        { 0x2b, { 0x0d, 0x0d }, { 0, 1 } }, /* backslash | */
+        { 0x39, { 0x34, 0x34 }, { 0, 0 } }  /* space */
+    };
+
+    if (scan == 0x29) {
+        *shift = 1;
+        if (layout == PC98_HOST_KEYS_US_PLAMO)
+            return shifted ? 0x0c : 0x1a;
+        return shifted ? 0x1a : 0x0c;
+    }
+    for (size_t i = 0; i < sizeof(symbols) / sizeof(symbols[0]); i++) {
+        if (symbols[i].scan == scan) {
+            *shift = symbols[i].shift[shifted];
+            return symbols[i].code[shifted];
+        }
+    }
+    return pc98_translate_scan(scan);
+}
+
 /* Host keys arrive on the UI (or automation) thread, while the 8251 and IRQ1
  * belong to the emulation thread.  The FIFO is the only state the two share:
  * the host side only appends to it, under kbd_lock, and bytes move into the
@@ -539,6 +591,7 @@ pc98_kbd_clear(pc98_mb_t *d)
     thread_wait_mutex(d->kbd_lock);
     d->kbd_rp = d->kbd_count = 0;
     memset(d->host_down, 0, sizeof(d->host_down));
+    memset(d->host_code, 0xff, sizeof(d->host_code));
     memset(d->kbd_code_users, 0, sizeof(d->kbd_code_users));
     thread_release_mutex(d->kbd_lock);
 }
@@ -574,30 +627,60 @@ pc98_kbd_queue(pc98_mb_t *d, uint8_t value)
     d->kbd_count++;
 }
 
+/* Called with kbd_lock held. Always restore the physical host Shift state
+ * before the next event, including when another ordinary key is held. */
+static void
+pc98_kbd_make(pc98_mb_t *d, uint8_t code, int shift)
+{
+    int change_shift = shift >= 0 && shift != !!d->kbd_code_users[0x70];
+
+    if (change_shift)
+        pc98_kbd_queue(d, shift ? 0x70 : 0xf0);
+    pc98_kbd_queue(d, code);
+    if (change_shift)
+        pc98_kbd_queue(d, shift ? 0xf0 : 0x70);
+}
+
 static void
 pc98_keyboard_host(uint16_t scan, int down, void *priv)
 {
     pc98_mb_t *d = (pc98_mb_t *) priv;
     uint8_t    code;
+    int        shift = -1;
+    int        held;
 
     if (scan >= 512)
         return;
     down = !!down;
-    code = pc98_translate_scan(scan);
-
     thread_wait_mutex(d->kbd_lock);
-    if (d->host_down[scan] != down) {
-        d->host_down[scan] = (uint8_t) down;
-
-        /* Left/right modifiers share one physical PC-98 key. Keep that guest
-         * key held until both corresponding host keys have been released. */
-        if (code == 0xff)
-            ;
-        else if (down) {
-            if (d->kbd_code_users[code]++ == 0)
-                pc98_kbd_queue(d, code);
-        } else if (d->kbd_code_users[code] && --d->kbd_code_users[code] == 0) {
+    held = d->host_down[scan];
+    code = d->host_code[scan];
+    if (!down) {
+        if (held && code != 0xff && --d->kbd_code_users[code] == 0)
             pc98_kbd_queue(d, (uint8_t) (code | 0x80));
+        d->host_down[scan] = 0;
+        d->host_code[scan] = 0xff;
+    } else {
+        uint8_t next = pc98_translate_scan(scan);
+
+        if (d->host_keyboard_layout != PC98_HOST_KEYS_NATIVE)
+            next = pc98_translate_us_scan(scan, !!d->kbd_code_users[0x70],
+                                          d->host_keyboard_layout, &shift);
+        /* Shift may change the destination of a repeated symbol. Release
+         * the previous destination before latching the new one. */
+        if (held && code != next && code != 0xff && --d->kbd_code_users[code] == 0)
+            pc98_kbd_queue(d, (uint8_t) (code | 0x80));
+        d->host_down[scan] = 1;
+        d->host_code[scan] = next;
+        if (next != 0xff) {
+            int first = 0;
+
+            if (!held || code != next)
+                first = d->kbd_code_users[next]++ == 0;
+            /* Match the AT/XT path: forward host typematic makes without
+             * adding users. Modifier/lock aliases only make once. */
+            if (first || (next < 0x70 && (held || d->host_keyboard_layout != PC98_HOST_KEYS_NATIVE)))
+                pc98_kbd_make(d, next, shift);
         }
     }
     thread_release_mutex(d->kbd_lock);
@@ -2948,6 +3031,7 @@ pc98_mb_init(const device_t *info)
     d->video_dev = (void *) info->local;
     d->video     = pc9801_video_get_core(d->video_dev);
     d->model     = pc9801_video_get_model(d->video_dev);
+    d->host_keyboard_layout = machine_get_config_int("host_keyboard_layout");
     /* VX factory DIP defaults.  In particular SW2 bit 1 must be 1: a zero
      * selects Terminal Mode and the firmware intentionally avoids the normal
      * local display path.  SW1 bit 0 selects the normal PC-98 24 kHz display.
@@ -3005,6 +3089,15 @@ pc98_mb_init(const device_t *info)
 }
 
 static const device_config_t pc9801vx_config[] = {
+    { .name        = "host_keyboard_layout",
+      .description = "Host keyboard mapping",
+      .type        = CONFIG_SELECTION,
+      .default_int = PC98_HOST_KEYS_NATIVE,
+      .selection   = {
+          { .description = "PC-98 key positions", .value = PC98_HOST_KEYS_NATIVE },                 /* Preserve the original PC-98 key-position mapping. */
+          { .description = "US ANSI symbols (PC-98 keymap)", .value = PC98_HOST_KEYS_US },          /* Adapt US ANSI symbols for a PC-98 alphanumeric guest keymap. */
+          { .description = "US ANSI symbols (Plamo Linux)", .value = PC98_HOST_KEYS_US_PLAMO },     /* The tested Plamo installer exchanges the grave and tilde positions. */
+          { .description = "" } } },
     { .name        = "floppy_fixed_ports",
       .description = "Floppy port switching (SW3-1)",
       .type        = CONFIG_SELECTION,
@@ -3055,6 +3148,26 @@ const device_t pc9801vx_device = {
     .name          = "NEC PC-9801VX",
     .internal_name = "pc9801vx",
     .config        = pc9801vx_config
+};
+
+/* Same with PC-9801VX's mapping function. These also apply to other PC-98 machines. */
+static const device_config_t pc9801bx4_config[] = {
+    { .name        = "host_keyboard_layout",
+      .description = "Host keyboard mapping",
+      .type        = CONFIG_SELECTION,
+      .default_int = PC98_HOST_KEYS_NATIVE,
+      .selection   = {
+          { .description = "PC-98 key positions", .value = PC98_HOST_KEYS_NATIVE },
+          { .description = "US ANSI symbols (PC-98 keymap)", .value = PC98_HOST_KEYS_US },
+          { .description = "US ANSI symbols (Plamo Linux)", .value = PC98_HOST_KEYS_US_PLAMO },
+          { .description = "" } } },
+    { .name = "", .type = CONFIG_END }
+};
+
+const device_t pc9801bx4_device = {
+    .name          = "NEC PC-9801BX4",
+    .internal_name = "pc9801bx4",
+    .config        = pc9801bx4_config
 };
 
 static const device_t pc9801vx_motherboard_device = {
