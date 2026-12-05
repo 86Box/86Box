@@ -191,10 +191,10 @@ typedef struct cs5530_t {
     int        abm_pos;
     const int *abm_clock;
 
-    /* The codec's ADC: the shared host input (line in, and its mono sum
-       the microphone) waits in in_ring at in_rate until the capture bus
-       masters' timer takes it at the ADC rate. */
-    int16_t  in_ring[ABM_IN_RING * 2];
+    /* The codec's ADC: Line In (stereo) and the microphone (the host's
+       input, mixed to mono) wait in in_ring at in_rate until the capture
+       bus masters' timer takes them at the ADC rate. */
+    int16_t  in_ring[ABM_IN_RING * 3];
     uint32_t in_wr;
     uint32_t in_rd;
     double   in_frac;
@@ -764,10 +764,11 @@ cs5530_abm_record_input(cs5530_t *dev, int on)
     }
 }
 
-/* The host's input, as sound.c hands it over (interleaved stereo at the
-   capture rate). Kept within a quarter second of the ADC. */
+/* The inputs, as sound.c hands them over: the host's input (the
+   microphone) and the line in, each interleaved stereo at the capture
+   rate. Kept within a quarter second of the ADC. */
 static void
-cs5530_abm_put_buffer(int16_t *buffer, int len, void *priv)
+cs5530_abm_put_buffer(int16_t *host, int16_t *line, int len, void *priv)
 {
     cs5530_t *dev      = (cs5530_t *) priv;
     const int cap_rate = sound_backend_input_get_rate();
@@ -781,8 +782,9 @@ cs5530_abm_put_buffer(int16_t *buffer, int len, void *priv)
     for (int c = 0; c < len; c++) {
         const uint32_t i = dev->in_wr % ABM_IN_RING;
 
-        dev->in_ring[i * 2]     = buffer[c * 2];
-        dev->in_ring[i * 2 + 1] = buffer[c * 2 + 1];
+        dev->in_ring[i * 3]     = line[c * 2];
+        dev->in_ring[i * 3 + 1] = line[c * 2 + 1];
+        dev->in_ring[i * 3 + 2] = (int16_t) (((int32_t) host[c * 2] + host[c * 2 + 1]) / 2);
         dev->in_wr++;
     }
 
@@ -795,10 +797,10 @@ cs5530_abm_put_buffer(int16_t *buffer, int len, void *priv)
     }
 }
 
-/* One frame of the host's input at the ADC's rate (linear interpolation;
-   silence while none has come). */
+/* One frame of the inputs at the ADC's rate, Line In and the microphone
+   (linear interpolation; silence while none has come). */
 static void
-cs5530_abm_record_host_frame(cs5530_t *dev, double rate, int *l, int *r)
+cs5530_abm_record_host_frame(cs5530_t *dev, double rate, int *l, int *r, int *mic)
 {
     const uint32_t i0    = dev->in_rd % ABM_IN_RING;
     const uint32_t i1    = (dev->in_rd + 1) % ABM_IN_RING;
@@ -811,13 +813,14 @@ cs5530_abm_record_host_frame(cs5530_t *dev, double rate, int *l, int *r)
         dev->in_primed = 1;
     if (!dev->in_primed || (avail < 2)) {
         dev->in_primed = 0;
-        *l = *r = 0;
+        *l = *r = *mic = 0;
         return;
     }
 
     frac = dev->in_frac;
-    *l   = (int) (dev->in_ring[i0 * 2] + ((dev->in_ring[i1 * 2] - dev->in_ring[i0 * 2]) * frac));
-    *r   = (int) (dev->in_ring[i0 * 2 + 1] + ((dev->in_ring[i1 * 2 + 1] - dev->in_ring[i0 * 2 + 1]) * frac));
+    *l   = (int) (dev->in_ring[i0 * 3] + ((dev->in_ring[i1 * 3] - dev->in_ring[i0 * 3]) * frac));
+    *r   = (int) (dev->in_ring[i0 * 3 + 1] + ((dev->in_ring[i1 * 3 + 1] - dev->in_ring[i0 * 3 + 1]) * frac));
+    *mic = (int) (dev->in_ring[i0 * 3 + 2] + ((dev->in_ring[i1 * 3 + 2] - dev->in_ring[i0 * 3 + 2]) * frac));
 
     dev->in_frac += (double) dev->in_rate / rate;
     while ((dev->in_frac >= 1.0) && ((dev->in_wr - dev->in_rd) > 1)) {
@@ -828,16 +831,15 @@ cs5530_abm_record_host_frame(cs5530_t *dev, double rate, int *l, int *r)
         dev->in_frac = 0.0;
 }
 
-/* What the codec's record select (1Ah) puts on one ADC channel. The host's
-   input is both the microphone (mono, with the mic's 20 dB boost, 0Eh bit
-   6) and Line In; the stereo/mono mix is Line In and Mic at their volumes
-   and the PCM out. CD, video, aux and phone have nothing. */
+/* What the codec's record select (1Ah) puts on one ADC channel. The
+   microphone is the host's input, mixed to mono (20 dB boost in 0Eh bit 6);
+   Line In the devices cabled to it. The stereo/mono mix is Line In and Mic
+   at their volumes and the PCM out. CD, video, aux and phone have nothing. */
 static int
-cs5530_abm_record_source(cs5530_t *dev, int sel, int right, int host_l, int host_r)
+cs5530_abm_record_source(cs5530_t *dev, int sel, int right, int line_l, int line_r, int mic_in)
 {
-    const int mono = (host_l + host_r) / 2;
-    const int mic  = (dev->codec->regs[0x0e >> 1] & 0x0040) ? (mono * 10) : mono;
-    const int host = right ? host_r : host_l;
+    const int mic  = (dev->codec->regs[0x0e >> 1] & 0x0040) ? (mic_in * 10) : mic_in;
+    const int line = right ? line_r : line_l;
     double    val;
     int       vol_l;
     int       vol_r;
@@ -847,12 +849,12 @@ cs5530_abm_record_source(cs5530_t *dev, int sel, int right, int host_l, int host
             return mic;
 
         case 4: /* Line In */
-            return host;
+            return line;
 
         case 5: /* Stereo Mix */
         case 6: /* Mono Mix */
             ac97_codec_getattn(dev->codec, 0x10, &vol_l, &vol_r);
-            val = ((double) ((sel == 6) ? mono : host) * (right ? vol_r : vol_l)) / 32767.0;
+            val = ((double) ((sel == 6) ? ((line_l + line_r) / 2) : line) * (right ? vol_r : vol_l)) / 32767.0;
             ac97_codec_getattn(dev->codec, 0x0e, &vol_l, &vol_r);
             val += ((double) mic * vol_r) / 32767.0;
             ac97_codec_getattn(dev->codec, 0x18, &vol_l, &vol_r);
@@ -875,12 +877,13 @@ static void
 cs5530_abm_record_frame(cs5530_t *dev, double rate, int *l, int *r)
 {
     const ac97_codec_t *codec = dev->codec;
-    int                 host_l;
-    int                 host_r;
+    int                 line_l;
+    int                 line_r;
+    int                 mic;
     uint16_t            sel;
     uint16_t            gain;
 
-    cs5530_abm_record_host_frame(dev, rate, &host_l, &host_r);
+    cs5530_abm_record_host_frame(dev, rate, &line_l, &line_r, &mic);
 
     if (!codec || (codec->regs[0x26 >> 1] & 0x0100) || (codec->regs[0x1c >> 1] & 0x8000)) {
         *l = *r = 0;
@@ -890,8 +893,8 @@ cs5530_abm_record_frame(cs5530_t *dev, double rate, int *l, int *r)
     sel  = codec->regs[0x1a >> 1];
     gain = codec->regs[0x1c >> 1];
 
-    *l = cs5530_abm_record_source(dev, (sel >> 8) & 7, 0, host_l, host_r);
-    *r = cs5530_abm_record_source(dev, sel & 7, 1, host_l, host_r);
+    *l = cs5530_abm_record_source(dev, (sel >> 8) & 7, 0, line_l, line_r, mic);
+    *r = cs5530_abm_record_source(dev, sel & 7, 1, line_l, line_r, mic);
 
     *l = (int) (*l * pow(10.0, (((gain >> 8) & 0x0f) * 1.5) / 20.0));
     *r = (int) (*r * pow(10.0, ((gain & 0x0f) * 1.5) / 20.0));
@@ -2369,7 +2372,7 @@ cs5530_close(void *priv)
 
     sound_source_remove(dev->src_snd);
     cs5530_abm_record_input(dev, 0);
-    sound_in_remove_handler(cs5530_abm_put_buffer, dev);
+    sound_in_remove_split_handler(cs5530_abm_put_buffer, dev);
 
     for (int i = 0; i < PM_DEVICES; i++)
         for (int j = 0; j < 6; j++)
@@ -2440,7 +2443,7 @@ cs5530_init(UNUSED(const device_t *info))
     timer_add(&dev->acpi_timer, cs5530_acpi_timer, dev, 0);
     timer_add(&dev->abm_timer, cs5530_abm_timer, dev, 0);
     timer_add(&dev->abm_rec_timer, cs5530_abm_rec_timer, dev, 0);
-    sound_in_add_handler(cs5530_abm_put_buffer, dev);
+    sound_in_add_split_handler(cs5530_abm_put_buffer, dev);
     dev->src_snd   = sound_source_add_stream(I_NORMAL, cs5530_abm_get_buffer, dev);
     dev->abm_clock = sound_source_get_pos_ptr(dev->src_snd);
     midi_in_handler(1, cs5530_midi_input_msg, cs5530_midi_input_sysex, cs5530_midi_input_remain, dev);
