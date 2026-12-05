@@ -94,6 +94,7 @@ typedef struct ymf71x_t {
     uint8_t type;
 
     void *src_wss;
+    void *line_mon; /* the mixers playing the line in */
 
     uint16_t cur_sb_addr;
     uint16_t cur_wss_addr;
@@ -593,6 +594,18 @@ ymf71x_filter_cd_audio(int channel, double *buffer, void *priv)
     *buffer = c;
 }
 
+/* Line In into the output mix as CD audio goes: the codec's line input
+   (I18/I19), then the OPL3-SA master volume (07h/08h). */
+static void
+ymf71x_line_gain(void *priv, double *l, double *r)
+{
+    const ymf71x_t *ymf71x = (const ymf71x_t *) priv;
+
+    ad1848_line_gain((void *) &ymf71x->ad1848, l, r);
+    *l = (*l * ymf71x->master_l) / 3.0;
+    *r = (*r * ymf71x->master_r) / 3.0;
+}
+
 static void
 ymf71x_filter_opl(void *priv, double *out_l, double *out_r)
 {
@@ -954,6 +967,8 @@ ymf71x_init(const device_t *info)
     ad1848_set_cd_audio_channel(&ymf71x->ad1848, AD1848_AUX1);
     sound_set_cd_audio_filter(NULL, NULL); /* Seems to be necessary for the filter below to apply */
     sound_set_cd_audio_filter(ymf71x_filter_cd_audio, ymf71x);
+    ymf71x->ad1848.line_reg = AD1848_LINE_IN; /* CD audio is on AUX1, the FM on AUX2 */
+    ymf71x->line_mon        = sound_line_monitor_add(ymf71x_line_gain, ymf71x);
 
     ymf71x->mpu = (mpu_t *) calloc(1, sizeof(mpu_t));
     mpu401_init(ymf71x->mpu, ymf71x->cur_mpu401_addr, ymf71x->cur_mpu401_irq, M_UART, device_get_config_int("receive_input401"));
@@ -1028,6 +1043,7 @@ ymf71x_close(void *priv)
     }
 
     sound_source_remove(ymf71x->src_wss);
+    sound_line_monitor_remove(ymf71x->line_mon);
     sb_close(ymf71x->sb);
     free(ymf71x->mpu);
     free(priv);

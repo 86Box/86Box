@@ -202,6 +202,7 @@ typedef struct cs5530_t {
     int      in_started;
     int      in_primed;
     void      *src_snd;
+    void      *line_mon; /* the codec playing the line in */
     mem_mapping_t f3_mapping;
     void    *audio_trap[AT_TRAPS];
 
@@ -901,6 +902,30 @@ cs5530_abm_record_frame(cs5530_t *dev, double rate, int *l, int *r)
 
     *l = (*l < -32768) ? -32768 : ((*l > 32767) ? 32767 : *l);
     *r = (*r < -32768) ? -32768 : ((*r > 32767) ? 32767 : *r);
+}
+
+/* The line in reaches the AD1881's Line In input, mixed into its output
+   through Line In volume 10h (muted at reset) and the master, at the scale
+   the ABM's PCM plays at. */
+static void
+cs5530_line_gain(void *priv, double *l, double *r)
+{
+    const cs5530_t *dev = (const cs5530_t *) priv;
+    int             vol_l;
+    int             vol_r;
+    int             master_l;
+    int             master_r;
+
+    if (dev->codec == NULL) {
+        *l = *r = 0.0;
+        return;
+    }
+
+    ac97_codec_getattn(dev->codec, 0x10, &vol_l, &vol_r);
+    ac97_codec_getattn(dev->codec, 0x02, &master_l, &master_r);
+
+    *l = ((double) vol_l * master_l) / (32768.0 * 32768.0);
+    *r = ((double) vol_r * master_r) / (32768.0 * 32768.0);
 }
 
 static void
@@ -2371,6 +2396,7 @@ cs5530_close(void *priv)
     cs5530            = NULL;
 
     sound_source_remove(dev->src_snd);
+    sound_line_monitor_remove(dev->line_mon);
     cs5530_abm_record_input(dev, 0);
     sound_in_remove_split_handler(cs5530_abm_put_buffer, dev);
 
@@ -2446,6 +2472,7 @@ cs5530_init(UNUSED(const device_t *info))
     sound_in_add_split_handler(cs5530_abm_put_buffer, dev);
     dev->src_snd   = sound_source_add_stream(I_NORMAL, cs5530_abm_get_buffer, dev);
     dev->abm_clock = sound_source_get_pos_ptr(dev->src_snd);
+    dev->line_mon  = sound_line_monitor_add(cs5530_line_gain, dev);
     midi_in_handler(1, cs5530_midi_input_msg, cs5530_midi_input_sysex, cs5530_midi_input_remain, dev);
     timer_set_delay_u64(&dev->acpi_timer, (uint64_t) ((double) TIMER_USEC * 8388608.0 * 1000000.0 / ACPI_TIMER_FREQ));
 

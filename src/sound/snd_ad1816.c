@@ -112,6 +112,7 @@ typedef struct ad1816_t {
 
     const int *clock;
     void      *src_snd;
+    void      *line_mon; /* the mixers playing the line in */
     uint8_t playback_pos : 2;
     uint8_t rec_pos : 2;
     uint8_t enable;
@@ -185,6 +186,24 @@ ad1816_filter_cd_audio(int channel, double *buffer, void *priv)
     double       c      = ((*buffer  * cd_vol / 1.0) * master) / 65536.0;
 
     *buffer = c;
+}
+
+/* Line In into the output mix, following the mixer CD audio follows: with
+   the codec enabled its Line gain (18) and master (14), else the SB Pro
+   mixer's line volume (2Eh) and master. */
+static void
+ad1816_line_gain(void *priv, double *l, double *r)
+{
+    ad1816_t *ad1816 = (ad1816_t *) priv;
+
+    if (!ad1816->codec_enable) {
+        sb_line_gain_sbpro(ad1816->sb, l, r);
+        return;
+    }
+
+    ad1816_update_mastervol(ad1816);
+    *l = (ad1816->iregs[18] & 0x8000) ? 0.0 : ((ad1816_vols_5bits_aux_gain[(ad1816->iregs[18] >> 8) & 0x1f] / 65536.0) * ad1816->master_l);
+    *r = (ad1816->iregs[18] & 0x0080) ? 0.0 : ((ad1816_vols_5bits_aux_gain[ad1816->iregs[18] & 0x1f] / 65536.0) * ad1816->master_r);
 }
 
 static void
@@ -1313,6 +1332,7 @@ ad1816_init(UNUSED(const device_t *info))
 
     sound_set_cd_audio_filter(NULL, NULL); /* Seems to be necessary for the filter below to apply */
     sound_set_cd_audio_filter(sbpro_filter_cd_audio, ad1816->sb); /* Default SBPro mode CD audio filter */
+    ad1816->line_mon = sound_line_monitor_add(ad1816_line_gain, ad1816);
 
     ad1816->mpu = (mpu_t *) calloc(1, sizeof(mpu_t));
     mpu401_init(ad1816->mpu, ad1816->cur_mpu_addr, ad1816->cur_mpu_irq, M_UART, device_get_config_int("receive_input401"));
@@ -1428,6 +1448,7 @@ ad1816_close(void *priv)
     }
 
     sound_source_remove(ad1816->src_snd);
+    sound_line_monitor_remove(ad1816->line_mon);
     sb_close(ad1816->sb);
     free(ad1816->mpu);
     free(priv);

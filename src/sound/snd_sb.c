@@ -3072,6 +3072,12 @@ ess_solo1_mixer_recalc(sb_t *ess)
     mixer->cd_r = ess_solo1_4bit_gain(ess_solo1_aux_db,
                                        mixer->regs[0x38] & 0x0f);
 
+    /* Line volume 3Eh: AuxA's steps, 0 mutes (as it is at reset). */
+    mixer->line_l = ess_solo1_4bit_gain(ess_solo1_aux_db,
+                                         (mixer->regs[0x3e] >> 4) & 0x0f);
+    mixer->line_r = ess_solo1_4bit_gain(ess_solo1_aux_db,
+                                         mixer->regs[0x3e] & 0x0f);
+
     mixer->dac2_l = ess_solo1_4bit_gain(ess_solo1_audio2_db,
                                          (mixer->regs[0x7c] >> 4) & 0x0f);
     mixer->dac2_r = ess_solo1_4bit_gain(ess_solo1_audio2_db,
@@ -5269,7 +5275,7 @@ ess_calc_input_gains(void)
    that the DSP, the CMS, the FM chips and the wavetable follow. */
 /* Line In into the output mix, as CD audio goes: the line volume (which on
    the CT1745 includes its output switches), then the master volume. */
-static void
+void
 sb_line_gain_sbpro(void *priv, double *l, double *r)
 {
     const sb_t              *sb    = (const sb_t *) priv;

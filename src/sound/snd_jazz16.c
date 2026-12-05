@@ -183,6 +183,7 @@ jazz16_init(UNUSED(const device_t *info))
     if (sb->opl.set_clock != NULL)
         sb->opl.set_clock(sb->opl.priv, sound_source_get_pos_ptr(sb->src_music));
     sound_set_cd_audio_filter(sbpro_filter_cd_audio, sb);
+    sb->line_mon = sound_line_monitor_add(sb_line_gain_sbpro, sb); /* SB Pro mixer line 2Eh */
 
     if (device_get_config_int("mpu401")) {
         sb->mpu = calloc(1, sizeof(mpu_t));

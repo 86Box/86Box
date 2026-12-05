@@ -124,6 +124,7 @@ typedef struct mozart_t {
     int     chip;
     void   *src_snd;
     void   *src_music;
+    void   *line_mon; /* the codec playing the line in */
     uint8_t regs[10];
     uint8_t unlocked;
     uint8_t wss_config;
@@ -329,6 +330,20 @@ mozart_filter_cd_audio(int channel, double *buffer, void *priv)
         *buffer = 0.0;
     else
         ad1848_filter_cd_audio(channel, buffer, &dev->ad1848);
+}
+
+/* Line In into the output mix as CD audio goes: through the codec's line
+   input (I18/I19; the AD1848's line pins only reach its ADC, CD audio has
+   AUX1 and the FM AUX2), silent while the chip is powered down. */
+static void
+mozart_line_gain(void *priv, double *l, double *r)
+{
+    const mozart_t *dev = (const mozart_t *) priv;
+
+    if (dev->regs[MC1] & MC1_POWER_DOWN)
+        *l = *r = 0.0;
+    else
+        ad1848_line_gain((void *) &dev->ad1848, l, r);
 }
 
 static uint8_t
@@ -557,6 +572,8 @@ mozart_init(UNUSED(const device_t *info))
 
     sound_set_cd_audio_filter(NULL, NULL); /* A filter is only set if none is in place. */
     sound_set_cd_audio_filter(mozart_filter_cd_audio, dev);
+    dev->ad1848.line_reg = AD1848_LINE_IN;
+    dev->line_mon        = sound_line_monitor_add(mozart_line_gain, dev);
 
     if (device_get_config_int("receive_input"))
         midi_in_handler(1, sb_dsp_input_msg, sb_dsp_input_sysex, sb_dsp_input_remain, &sb->dsp);
@@ -579,6 +596,7 @@ mozart_close(void *priv)
 
     sound_source_remove(dev->src_snd);
     sound_source_remove(dev->src_music);
+    sound_line_monitor_remove(dev->line_mon);
     sb_close(dev->sb);
     free(dev->mpu);
     free(dev);
