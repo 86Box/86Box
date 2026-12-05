@@ -41,6 +41,7 @@
 #include <86box/fat_image.h>
 #include <86box/media_archive.h>
 #include <86box/version.h>
+#include <86box/media.h>
 
 #define IDE_ATAPI_IS_EARLY             id->sc->pad0
 
@@ -1566,6 +1567,23 @@ rdisk_log(void *priv, const char *fmt, ...)
 #else
 #    define rdisk_log(priv, fmt, ...)
 #endif
+
+/* The drive ejects on its own (a guest command, or an image it rejected): change the drive, then let
+   media.c do the rest. */
+static void
+rdisk_eject(int id)
+{
+    rdisk_drive_eject(id);
+    media_changed(MEDIA_RDISK, id);
+}
+
+/* The guest closed the tray: reload the previous image, then let media.c do the rest. */
+static void
+rdisk_reload(int id)
+{
+    rdisk_drive_reload(id);
+    media_changed(MEDIA_RDISK, id);
+}
 
 static int
 rdisk_load_abort(const rdisk_t *dev)

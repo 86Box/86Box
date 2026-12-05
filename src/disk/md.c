@@ -44,6 +44,7 @@
 #include <86box/ui.h>
 #include <86box/hdc_ide.h>
 #include <86box/md.h>
+#include <86box/media.h>
 
 md_drive_t md_drives[MD_NUM];
 
@@ -336,6 +337,23 @@ md_utoc_save(const md_t *dev)
 }
 
 /* Image handling */
+
+/* The drive ejects on its own (a guest command, or an image it rejected): change the drive, then let
+   media.c do the rest. */
+static void
+md_eject(int id)
+{
+    md_drive_eject(id);
+    media_changed(MEDIA_MD, id);
+}
+
+/* The guest closed the tray: reload the previous image, then let media.c do the rest. */
+static void
+md_reload(int id)
+{
+    md_drive_reload(id);
+    media_changed(MEDIA_MD, id);
+}
 
 static int
 md_load_abort(const md_t *dev)

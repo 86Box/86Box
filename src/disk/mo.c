@@ -41,6 +41,7 @@
 #include <86box/mo.h>
 #include <86box/version.h>
 #include <86box/fat_image.h>
+#include <86box/media.h>
 
 #ifdef _WIN32
 #    include <windows.h>
@@ -182,6 +183,23 @@ mo_log(void *priv, const char *fmt, ...)
 #else
 #    define mo_log(priv, fmt, ...)
 #endif
+
+/* The drive ejects on its own (a guest command, or an image it rejected): change the drive, then let
+   media.c do the rest. */
+static void
+mo_eject(int id)
+{
+    mo_drive_eject(id);
+    media_changed(MEDIA_MO, id);
+}
+
+/* The guest closed the tray: reload the previous image, then let media.c do the rest. */
+static void
+mo_reload(int id)
+{
+    mo_drive_reload(id);
+    media_changed(MEDIA_MO, id);
+}
 
 static int
 mo_load_abort(const mo_t *dev)

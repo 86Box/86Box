@@ -50,6 +50,7 @@
 #include <86box/fdd_tape.h>
 #include <86box/lpt_ditto.h>
 #include <86box/version.h>
+#include <86box/media.h>
 
 #ifdef _WIN32
 #    include <windows.h>
@@ -255,6 +256,23 @@ tape_log(void *priv, const char *fmt, ...)
 #else
 #    define tape_log(priv, fmt, ...)
 #endif
+
+/* The drive ejects on its own (a guest command, or an image it rejected): change the drive, then let
+   media.c do the rest. */
+static void
+tape_eject(int id)
+{
+    tape_drive_eject(id);
+    media_changed(MEDIA_TAPE, id);
+}
+
+/* The guest closed the tray: reload the previous image, then let media.c do the rest. */
+static void
+tape_reload(int id)
+{
+    tape_drive_reload(id);
+    media_changed(MEDIA_TAPE, id);
+}
 
 static int
 tape_load_abort(const tape_t *dev)
