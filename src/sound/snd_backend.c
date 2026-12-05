@@ -212,6 +212,21 @@ sound_backend_init_source(const int sample_rate, const int buffer_size)
     return new_src;
 }
 
+/* A source at another rate that takes over from old. A backend that can lets
+   old play what it still has queued first; otherwise that is dropped. */
+void *
+sound_backend_replace_source(void *old, const int sample_rate, const int buffer_size)
+{
+    if ((old != NULL) && (cur_backend != NULL) &&
+        (CUR_BACKEND) &&
+        (CUR_BACKEND->replace_source != NULL))
+        return CUR_BACKEND->replace_source(cur_backend, old, sample_rate, buffer_size);
+
+    sound_backend_close_source(old);
+
+    return sound_backend_init_source(sample_rate, buffer_size);
+}
+
 void
 sound_backend_close(void)
 {

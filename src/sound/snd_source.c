@@ -333,7 +333,6 @@ sound_source_apply_rate(sound_source_t *src)
 
     old = src->src;
     src->src = NULL;
-    sound_backend_close_source(old);
 
     sound_source_dealloc_buffers(src);
 
@@ -342,7 +341,10 @@ sound_source_apply_rate(sound_source_t *src)
     src->latch       = latch;
 
     sound_source_alloc_buffers(src);
-    sound_source_do_init(src);
+
+    /* The old stream still has its last blocks queued: the new one takes over
+       where they end instead of dropping them. */
+    src->src = sound_backend_replace_source(old, src->sample_rate, src->buffer_size * 2);
 }
 
 /* The gain of a source in dB, as a factor. */
