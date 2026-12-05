@@ -58,7 +58,7 @@ SettingsFloppyCDROM::setFloppyType(QAbstractItemModel *model, const QModelIndex 
     QIcon icon;
     if (type == 0)
         icon = floppy_disabled_icon;
-    else if (type >= 1 && type <= 6)
+    else if (fdd_type_is_525(type))
         icon = floppy_525_icon;
     else
         icon = floppy_35_icon;
