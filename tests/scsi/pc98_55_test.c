@@ -19,7 +19,7 @@ hdd_audio_seek(hard_disk_t *hd, uint32_t new_cylinder)
     (void) new_cylinder;
 }
 
-static unsigned checks, failures, irq_mask, target_commands, target_completions;
+static unsigned checks, failures, irq_mask, target_commands, target_completions, target_stops;
 static unsigned irq_assertions, dma_accept, dma_position, dma_drq;
 static unsigned dma_limit = 36, dma_verify_mode;
 static int      target_expected_len = 36;
@@ -273,6 +273,7 @@ static void
 target_command_stop(scsi_common_t *sc)
 {
     (void) sc;
+    target_stops++;
     target_completions++;
     scsi_devices[0][2].phase = SCSI_PHASE_STATUS;
 }
@@ -336,10 +337,13 @@ test_bank_and_reset(void *dev)
     CHECK(rom_mapping->exec[0] == 0xe9);
     CHECK(io_read(0xcc0, dev) == 0 && irq_mask == 0);
     write_reg(dev, 0x30, 0x04);
+    write_reg(dev, WD_SOURCE_ID, WD_SRC_ER | WD_SRC_ES | 2);
+    CHECK(read_reg(dev, WD_SOURCE_ID) == (WD_SRC_ER | WD_SRC_ES | 2));
     write_reg(dev, 0x18, 0x00);
     CHECK(io_read(0xcc0, dev) == 0x80);
     CHECK(irq_mask == (1u << 5));
     CHECK(read_reg(dev, 0x17) == 0);
+    CHECK(read_reg(dev, WD_SOURCE_ID) == 0);
     CHECK(io_read(0xcc0, dev) == 0 && irq_mask == 0);
     CHECK(read_reg(dev, 0x33) == 0x0f); /* IRQ5, host ID7 */
 
@@ -356,6 +360,8 @@ test_bank_and_reset(void *dev)
     CHECK(read_reg(dev, 0x17) == 0x8a);
     CHECK(irq_mask == 0);
     write_reg(dev, 0x18, 0x04); /* DISCONNECT */
+    CHECK(((pc98_55_t *) dev)->wd.scsibus.state == STATE_IDLE);
+    CHECK(((pc98_55_t *) dev)->wd.scsibus.bus_out == 0);
     scsi_devices[0][0].type = SCSI_NONE;
 }
 static void
@@ -494,6 +500,43 @@ test_level2_split_read_dma(void *dev)
     CHECK(read_reg(dev, 0x17) == 0x16); /* WD_CSR_SELECT_TRANSFER_SUCCESS */
     CHECK(read_reg(dev, 0x0f) == 0);
     CHECK(io_read(0xcc0, dev) == 0 && irq_mask == 0);
+    io_write(0xcc4, 0x02, dev);
+    dma_limit           = 36;
+    target_expected_len = 36;
+}
+
+static void
+test_disconnect_partial_write(void *dev)
+{
+    const uint8_t write10[] = { 0x2a, 0, 0, 0, 0, 2, 0, 0, 1, 0 };
+    const unsigned stops = target_stops;
+
+    memset(disk_write_buf, 0, sizeof(disk_write_buf));
+    memset(dma_source, 0x5a, 64);
+    target_expected_len = 100;
+    target_commands = target_completions = dma_position = 0;
+    dma_accept = 1;
+    dma_limit  = 64;
+    write_reg(dev, 0x30, 0x04);
+    write_reg(dev, 0x01, 0x88);
+    io_write(0xcc0, 0x03, dev);
+    for (unsigned n = 0; n < sizeof(write10); n++)
+        io_write(0xcc2, write10[n], dev);
+    write_reg(dev, 0x15, 2);
+    set_count(dev, 64);
+    io_write(0xcc4, 0x01, dev);
+    write_reg(dev, 0x18, 0x09);
+    CHECK(target_commands == 1);
+    CHECK(dma_position == 64);
+    CHECK(target_completions == 0);
+    CHECK(read_reg(dev, 0x17) == 0x48);
+
+    write_reg(dev, 0x18, WD_CMD_DISCONNECT);
+    CHECK(target_stops == stops + 1);
+    CHECK(target_completions == 1);
+    CHECK(disk_write_buf[64] == 0);
+    CHECK(((pc98_55_t *) dev)->wd.scsibus.state == STATE_IDLE);
+    CHECK(((pc98_55_t *) dev)->wd.scsibus.bus_out == 0);
     io_write(0xcc4, 0x02, dev);
     dma_limit           = 36;
     target_expected_len = 36;
@@ -814,6 +857,8 @@ main(void)
         test_level2_split_write_dma(dev, 1);
         scsi_pc9801_55_device.reset(dev);
         test_level2_split_write_dma(dev, 0);
+        scsi_pc9801_55_device.reset(dev);
+        test_disconnect_partial_write(dev);
         scsi_pc9801_55_device.reset(dev);
         test_short_target_write_and_fifo_clean(dev);
         scsi_pc9801_55_device.reset(dev);

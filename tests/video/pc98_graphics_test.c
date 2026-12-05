@@ -97,6 +97,23 @@ partial_figs(unsigned same_p1, unsigned fields)
 }
 
 static void
+reset_display_state(void)
+{
+    static const uint8_t reset_commands[] = { 0x00, 0x01, 0x09 };
+    const uint8_t cursor[] = { 0x23, 0x01, 0x40 };
+
+    for (unsigned i = 0; i < sizeof(reset_commands); i++) {
+        init_gdc();
+        cmd(&f.g, 0x49, cursor, sizeof(cursor));
+        cmd(&f.g, i == 2 ? 0x0c : 0x6b, NULL, 0);
+        CHECK(f.g.de == (i != 2));
+        cmd(&f.g, reset_commands[i], NULL, 0);
+        CHECK(f.g.ead == 0 && f.g.mask == 0);
+        CHECK(f.g.de == (i == 2));
+    }
+}
+
+static void
 egc_setup(void)
 {
     pc98_video_init(&v);
@@ -639,6 +656,7 @@ main(void)
     partial_figs(0, 1);
     partial_figs(1, 0);
     partial_figs(1, 1);
+    reset_display_state();
     egc_capture();
     egc_use_captured_pattern();
     egc_prewrite_rop();

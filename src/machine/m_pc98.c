@@ -282,8 +282,6 @@ typedef struct pc98_mb_t {
     uint8_t       sdip_bank;
     uint8_t       display_frequency;
 
-    uint8_t dma_autoinc[4];
-    uint8_t dma_autoinc_latch;
     uint8_t dma_access_ctrl;
     uint8_t fdc_ctrl_1mb;
     uint8_t fdc_ctrl_640;
@@ -1305,11 +1303,8 @@ dma_page_out(uint16_t port, uint8_t val, void *priv)
         unsigned       ch        = (off + 1) & 3;
         const uint32_t page_addr = pc98_dma_effective_page(d, val);
 
-        /* Keep page/page_l as the byte the guest actually wrote (firmware can
-         * read it back), but apply the board mask before loading the combined
-         * 8237/page-latch address.  Otherwise the first byte after each page
-         * programming operation can escape to xxBxxxxx before the generic DMA
-         * core applies dma_mask while advancing AC. */
+        /* Preserve the full latch for changes to 0439h. Apply the board mask
+         * before loading the combined address so it covers the first byte. */
 #if PC98_LOG_ENABLED
         if (pc98_dma_logged < 200u)
             pclog("[PC98] DMA page write: channel %u <- %02X (effective=%02X, %s)\n",
@@ -1321,25 +1316,8 @@ dma_page_out(uint16_t port, uint8_t val, void *priv)
         dma[ch].ac                    = (dma[ch].ac & 0x0000ffffu) | page_addr;
     } else if (off == 4) {
         pc98_log("[PC98] DMA port 29h write: %02X (ch %u mode %u)\n", val, val & 3u, (val >> 2) & 3u);
-        d->dma_autoinc_latch    = val & 0x0fu;
-        d->dma_autoinc[val & 3] = (val >> 2) & 3;
         dma_set_pc98_autoinc((uint8_t) (val & 3u), (uint8_t) ((val >> 2) & 3u));
     }
-}
-
-static uint8_t
-dma_page_in(uint16_t port, void *priv)
-{
-    pc98_mb_t     *d   = (pc98_mb_t *) priv;
-    const unsigned off = (port - 0x21u) >> 1;
-
-    if (off < 4u) {
-        const unsigned ch = (off + 1u) & 3u;
-        return dma[ch].page_l;
-    }
-    if (off == 4u)
-        return d->dma_autoinc_latch;
-    return 0xffu;
 }
 
 /* 286-class PC-98 DMA access control, port 439h.  Bit 2 selects the
@@ -2827,7 +2805,7 @@ pc98_install_io(pc98_mb_t *d)
 
     io_sethandler(0x20, 1, NULL, NULL, NULL, rtc_out, NULL, NULL, d);
     for (uint16_t p = 0x21; p <= 0x29; p += 2)
-        io_sethandler(p, 1, dma_page_in, NULL, NULL, dma_page_out, NULL, NULL, d);
+        io_sethandler(p, 1, NULL, NULL, NULL, dma_page_out, NULL, NULL, d);
     for (uint16_t p = 0x50; p <= 0x56; p += 2)
         io_sethandler(p, 1, NULL, NULL, NULL, nmi_ff_out, NULL, NULL, d);
     io_sethandler(0x5c, 4, pc98_artic_inb, pc98_artic_inw, NULL, NULL, NULL, NULL, d);
@@ -2911,8 +2889,6 @@ pc98_mb_reset(void *priv)
     pc98_rtc_reset(&d->rtc);
     d->rs_irq_mask = d->rs_irq_pending = 0;
     pc98_kbd_clear(d);
-    memset(d->dma_autoinc, 0, sizeof(d->dma_autoinc));
-    d->dma_autoinc_latch = 0;
     for (uint8_t ch = 0; ch < 4; ch++)
         dma_set_pc98_autoinc(ch, 0);
     /* NEC's normal DMA mode masks A23-A20 (0439h MSK=1).  Legacy disk

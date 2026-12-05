@@ -5,6 +5,30 @@
 char            usr_path[1024] = "C:/config-test/vm/";
 char            exe_path[2048] = "C:/config-test/bin/";
 int             hdc_current[HDC_MAX];
+int             machine;
+int             scsi_card_current[SCSI_CARD_MAX];
+int             fdc_current[FDC_MAX];
+int             cdrom_interface_current;
+int             ide_turbo;
+char            cassette_fname[MAX_IMAGE_PATH_LEN], cassette_mode[512];
+char           *cassette_image_history[CASSETTE_IMAGE_HISTORY];
+unsigned long   cassette_pos, cassette_srate;
+int             cassette_enable, cassette_append, cassette_pcm, cassette_ui_writeprot;
+char            cart_fns[CART_NUM][MAX_IMAGE_PATH_LEN];
+char           *cart_image_history[CART_NUM][CART_IMAGE_HISTORY];
+
+const machine_t machines[] = {
+    { .bus_flags = MACHINE_PC98 },
+    { .bus_flags = MACHINE_AT },
+};
+
+enum { TEST_HDC_IDE = HDC_INTERNAL + 1, TEST_HDC_SASI, TEST_HDC_TERTIARY };
+
+static const device_t test_hdcs[] = {
+    [TEST_HDC_IDE]      = { .internal_name = "ide_isa", .flags = DEVICE_ISA16 },
+    [TEST_HDC_SASI]     = { .internal_name = "pc9801_27", .flags = DEVICE_CBUS },
+    [TEST_HDC_TERTIARY] = { .internal_name = "ide_ter", .flags = DEVICE_ISA16 },
+};
 /* The test includes config.c, whose LPT migration table names these devices. */
 const device_t lpt_on26_device = { 0 };
 const device_t lpt_epat_device = { 0 };
@@ -22,6 +46,69 @@ static unsigned checks, failures;
             failures++;                                             \
         }                                                           \
     } while (0)
+
+int
+machine_has_flags(int m, uintptr_t flags)
+{
+    return !!(machines[m].flags & flags);
+}
+
+int
+machine_has_bus(int m, uintptr_t flags)
+{
+    return (machines[m].bus_flags & flags) == flags;
+}
+
+int
+device_is_valid(const device_t *dev, int m)
+{
+    return machine_has_bus(m, dev->flags & DEVICE_BUS);
+}
+
+const device_t *
+hdc_get_device(int hdc)
+{
+    return &test_hdcs[hdc];
+}
+
+int
+hdc_get_from_internal_name(const char *name)
+{
+    for (int i = TEST_HDC_IDE; i <= TEST_HDC_TERTIARY; i++) {
+        if (!strcmp(test_hdcs[i].internal_name, name))
+            return i;
+    }
+    return HDC_NONE;
+}
+
+const char *
+aic_config_migrate(const char *name, int slot)
+{
+    (void) name;
+    (void) slot;
+    return NULL;
+}
+
+int
+scsi_card_get_from_internal_name(char *name)
+{
+    (void) name;
+    return SCSI_CARD_NONE;
+}
+
+int
+fdc_card_get_from_internal_name(char *name)
+{
+    (void) name;
+    return FDC_INTERNAL;
+}
+
+int
+cdrom_interface_get_from_internal_name(const char *name)
+{
+    (void) name;
+    return 0;
+}
 
 void
 fatal(const char *fmt, ...)
@@ -178,6 +265,31 @@ legacy_and_cleanup(const char *filename)
     ini_close(config);
 }
 
+static void
+controller_config(int mach, int legacy, int expected_ide, int expected_tertiary)
+{
+    machine = mach;
+    config = ini_new();
+    ini_section_t cat = ini_find_or_create_section(config, "Storage controllers");
+    ini_section_set_string(cat, legacy ? "hdc" : "hdc_1", "ide_isa");
+    if (mach == 0)
+        ini_section_set_string(cat, "hdc_3", "pc9801_27");
+    if (legacy)
+        ini_section_set_int(cat, "ide_ter", 1);
+
+    load_storage_controllers();
+    CHECK(hdc_current[0] == expected_ide);
+    CHECK(hdc_current[1] == expected_tertiary);
+    CHECK(hdc_current[2] == (mach == 0 ? TEST_HDC_SASI : HDC_NONE));
+
+    for (int i = 0; i < MAX_PREV_IMAGES; i++) {
+        free(cassette_image_history[i]);
+        for (int c = 0; c < CART_NUM; c++)
+            free(cart_image_history[c][i]);
+    }
+    ini_close(config);
+}
+
 int
 main(int argc, char **argv)
 {
@@ -187,6 +299,10 @@ main(int argc, char **argv)
     round_trip(argv[1], 0, 1, 1);
     round_trip(argv[1], 2, 6, 1);
     legacy_and_cleanup(argv[1]);
+    controller_config(0, 0, HDC_NONE, HDC_NONE);
+    controller_config(0, 1, HDC_NONE, HDC_NONE);
+    controller_config(1, 0, TEST_HDC_IDE, HDC_NONE);
+    controller_config(1, 1, TEST_HDC_IDE, TEST_HDC_TERTIARY);
     remove(argv[1]);
     printf("SASI configuration persistence: %u checks, %u failures\n", checks, failures);
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;

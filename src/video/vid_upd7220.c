@@ -247,6 +247,7 @@ decode_timing(upd7220_t *g)
     g->hfp  = (uint16_t) (g->pr[3] >> 2) + 1;
     g->hbp  = (uint16_t) (g->pr[4] & 0x3f) + 1;
     g->vfp  = (uint16_t) (g->pr[5] & 0x3f);
+    g->vh   = (uint8_t) (g->pr[5] >> 7);
     g->al   = (uint16_t) (((g->pr[7] & 0x03) << 8) | g->pr[6]);
     g->al += (uint16_t) ((g->pr[5] >> 6) & 1);
     g->vbp   = (uint16_t) (g->pr[7] >> 2);
@@ -782,7 +783,8 @@ begin_command(upd7220_t *g, uint8_t cr)
         g->bitmap_mod = cr & 3;
 
     if (cr == CMD_RESET || cr == CMD_RESET2 || cr == CMD_RESET3) {
-        g->de  = 0;
+        /* RESET3 enables the display on the uPD7220A (manual appendix E). */
+        g->de  = (cr == CMD_RESET3);
         g->ead = 0;
         /* NEC RESET clears the execution mask; it does not clear PRAM. */
         g->mask = 0x0000;
@@ -1150,6 +1152,9 @@ upd7220_read(upd7220_t *g, unsigned offset)
 {
     if (!(offset & 1)) {
         fifo_status(g);
+        /* SYNC/RESET P6's VH bit selects the source of status bit 6. */
+        if (g->vh)
+            return (uint8_t) ((g->sr & ~UPD7220_SR_HBLANK) | (g->vblank ? UPD7220_SR_HBLANK : 0));
         return g->sr;
     }
     /* Reading before DRDY must not turn around and erase queued commands. */
@@ -1232,8 +1237,9 @@ upd7220_lpen(upd7220_t *g, int level, uint32_t current_word_addr)
 }
 
 void
-upd7220_set_retrace(upd7220_t *g, int hblank, int vsync)
+upd7220_set_retrace(upd7220_t *g, int hblank, int vsync, int vblank)
 {
+    g->vblank = !!vblank;
     if (hblank)
         g->sr |= UPD7220_SR_HBLANK;
     else

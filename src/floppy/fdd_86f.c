@@ -175,6 +175,7 @@ typedef struct d86f_t {
     uint8_t          format_state;
     uint8_t          error_condition;
     uint8_t          id_found;
+    uint8_t          id_crc_error[2];
     uint16_t         version;
     uint16_t         disk_flags;
     uint16_t         satisfying_bytes;
@@ -816,7 +817,8 @@ d86f_get_encoding(void *priv)
 static int
 d86f_use_turbo(fdd_drive_t *drv, const d86f_t *dev)
 {
-    if (!fdd_get_turbo(drv) || (dev->version != 0x0063) ||
+    /* A corrupt ID must be encountered in rotational order by the controller. */
+    if (!fdd_get_turbo(drv) || (dev->version != 0x0063) || dev->id_crc_error[fdd_get_head(drv)] ||
         (dev->state == STATE_SECTOR_NOT_FOUND))
         return 0;
 
@@ -1555,7 +1557,7 @@ d86f_read_sector_id(void *priv, const int side, const int match)
             if (dev->id_find.bytes_obtained == 6) {
                 /* We've got the ID. */
                 if ((dev->calc_crc.word != dev->track_crc.word) &&
-                    (dev->last_sector.dword == dev->req_sector.dword)) {
+                    ((dev->last_sector.dword == dev->req_sector.dword) || !match)) {
                     dev->id_find.sync_marks = dev->id_find.bits_obtained =
                     dev->id_find.bytes_obtained = 0;
                     d86f_log("86F: ID CRC error: %04X != %04X (%08X)\n",
@@ -1565,9 +1567,10 @@ d86f_read_sector_id(void *priv, const int side, const int match)
                         dev->error_condition = 0;
                         dev->state           = STATE_IDLE;
                         drv->ctrl->headercrcerror(drv->ctrl_priv);
-                    } else if (dev->state == STATE_0A_READ_ID)
+                    } else if (dev->state == STATE_0A_READ_ID) {
+                        dev->error_condition |= 1; /* Keep looking for a valid ID. */
                         dev->state--;
-                    else {
+                    } else {
                         dev->error_condition |= 1; /* Mark that there was an ID CRC error. */
                         dev->state++;
                     }
@@ -1642,7 +1645,7 @@ d86f_get_data(void *priv, const int base)
     int     data;
     int     byte_count;
 
-    if (fdd_get_turbo(drv) && (dev->version == 0x0063))
+    if (d86f_use_turbo(drv, dev))
         byte_count = dev->turbo_pos;
     else
         byte_count = dev->data_find.bytes_obtained;
@@ -2833,6 +2836,13 @@ d86f_poll(void *priv)
     if ((dev->index_count == 2) && (dev->state != STATE_IDLE)) {
         switch (dev->state) {
             case STATE_0A_FIND_ID:
+                dev->state = STATE_IDLE;
+                if (dev->error_condition & 1)
+                    drv->ctrl->headercrcerror(drv->ctrl_priv);
+                else
+                    drv->ctrl->noidam(drv->ctrl_priv);
+                break;
+
             case STATE_SECTOR_NOT_FOUND:
                 dev->state = STATE_IDLE;
                 drv->ctrl->noidam(drv->ctrl_priv);
@@ -2912,6 +2922,7 @@ d86f_prepare_pretrack(void *priv, const int side, const int iso)
         raw_size = (raw_size >> 4);
 
     dev->index_hole_pos[side] = 0;
+    dev->id_crc_error[side]   = 0;
 
     d86f_destroy_linked_lists(drv, side);
 
@@ -3006,6 +3017,10 @@ d86f_prepare_sector(void *priv, const int side, const int prev_pos, uint8_t *id_
             d86f_write_direct_common(drv, side, id_buf[i], 0, pos);
             pos = (pos + 1) % raw_size;
             d86f_calccrc(dev, id_buf[i]);
+        }
+        if (flags & SECTOR_ID_CRC_ERROR) {
+            dev->id_crc_error[side] = 1;
+            dev->calc_crc.word ^= 1;
         }
         for (i = 1; i >= 0; i--) {
             d86f_write_direct_common(drv, side, dev->calc_crc.bytes[i], 0, pos);
@@ -3252,6 +3267,7 @@ d86f_zero_track(void *priv)
     d86f_t *     dev   = (d86f_t *) drv->d86f_priv;
     const int    sides = d86f_get_sides(drv);
 
+    memset(dev->id_crc_error, 0, sizeof(dev->id_crc_error));
     for (int side = 0; side < sides; side++) {
         if (d86f_has_surface_desc(drv))
             memset(dev->track_surface_data[side], 0, 106096);

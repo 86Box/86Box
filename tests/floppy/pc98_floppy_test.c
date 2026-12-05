@@ -1152,7 +1152,7 @@ test_dma_address_gate(void)
             dma[ch].ab          = 0x1234;
             dma[ch].ac          = 0x5678;
             dma_page_out(port, page, &b);
-            CHECK(dma_page_in(port, &b) == page);
+            CHECK(dma[ch].page == page && dma[ch].page_l == page);
             CHECK(dma[ch].ab == (ch << 16 | 0x1234));
             CHECK(dma[ch].ac == (ch << 16 | 0x5678));
             dma_page_out(0x29, 0x0c | ch, &b);
