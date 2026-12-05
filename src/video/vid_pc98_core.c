@@ -733,11 +733,11 @@ pc98_cg_offset(const pc98_video_t *v, uint32_t line, uint32_t lr,
 
     off |= lr & 1u;
 
-    if ((v->font_addr & 0xff00u) == 0x5600u || (v->font_addr & 0xff00u) == 0x5700u) {
-        off |= (uint32_t) (!v->kac) << 12;
-        if (writable)
-            *writable = 1;
-    }
+    /* KAC (68h reg 5) only arbitrates the CG RAM between the display and the
+     * host; it does not move the host's view.  NEC's own INT 18h AH=14h reads
+     * gaiji back through this window in code-access mode. */
+    if (((v->font_addr & 0xff00u) == 0x5600u || (v->font_addr & 0xff00u) == 0x5700u) && writable)
+        *writable = 1;
 
     return off & (PC98_FONT_ADDRESS_SIZE - 1u);
 }
@@ -773,15 +773,17 @@ pc98_cg_window_offset(const pc98_video_t *v, uint32_t window_off,
 static uint8_t *
 pc98_cg_backup_byte(const pc98_video_t *v, uint32_t off)
 {
-    if (!v->backup_ram)
+    if (!v->backup_ram || !v->cg_backup_select)
         return NULL;
 
-    /* These are addresses on the CG bus. KAC selects the alternate 56xx
-     * and 57xx banks while the dot-access banks remain available to gaiji. */
-    if (off >= 0xad000u && off < 0xae000u)
+    /* These are addresses on the CG bus.  While the board selects the backup
+     * RAM (Ap2 SDIP 8E1Eh bit 2), the 56xx and 57xx cells reach it instead of
+     * the gaiji RAM.  The BIOS sets that bit around every access to its
+     * settings and clears it before it wipes the gaiji at POST. */
+    if (off >= 0xac000u && off < 0xad000u)
+        return &v->backup_ram[off - 0xac000u];
+    if (off >= 0xae000u && off < 0xaf000u)
         return &v->backup_ram[off - 0xad000u];
-    if (off >= 0xaf000u && off < 0xb0000u)
-        return &v->backup_ram[off - 0xae000u];
     return NULL;
 }
 

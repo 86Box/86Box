@@ -91,6 +91,7 @@ typedef struct pc98_video_t {
     size_t   font_dump_size;
     uint8_t *backup_ram; /* Optional battery-backed CG banks, owned by the board. */
     bool     backup_ram_dirty;
+    bool     cg_backup_select; /* Board line: 56xx/57xx host accesses reach backup_ram. */
     uint8_t  owns_ipl;
     uint8_t  owns_font;
     int      ems_selected;

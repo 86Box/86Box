@@ -2580,8 +2580,11 @@ pc98_sdip_translate(pc98_mb_t *d)
         pc98_fdc_apply_core_route(d);
         pc98_fdc_apply_dma_gate(d);
     }
-    if (d->video)
+    if (d->video) {
         d->video->graph_clock_fast = !(d->dsw2 & 0x80u);
+        /* Front-bank SDIP 8E1Eh bit 2 maps the CG backup RAM over 56xx/57xx. */
+        d->video->cg_backup_select = (d->sdip[10] & 0x04u) != 0;
+    }
 }
 
 static void

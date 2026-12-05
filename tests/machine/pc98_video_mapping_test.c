@@ -807,9 +807,23 @@ test_ap2_backup_ram(void)
     if (!d)
         return;
 
+    /* Gaiji RAM: the KAC mode arbitrates display/host but never moves the
+     * host's view.  DS Vol. 10 defines glyphs in dot access (0Bh) and then
+     * reads them back through INT 18h AH=14h, which runs in code access. */
+    pc98_outb(0xa1, 0x24, d);
+    pc98_outb(0xa3, 0x57, d);
+    pc98_outb(0xa5, 0x23, d);
+    pc98_outb(0x68, 0x0b, d);
+    mem_writeb_phys(0xa4007, 0x3c);
+    pc98_outb(0x68, 0x0a, d);
+    CHECK(mem_readb_phys(0xa4007) == 0x3c);
+    CHECK(pc98_inb(0xa9, d) == 0x3c);
+
+    /* SDIP 8E1Eh bit 2 maps the backup RAM over the same 56xx/57xx cells. */
+    d->core.cg_backup_select = true;
+    CHECK(mem_readb_phys(0xa4007) == 0xff);
     pc98_outb(0xa1, 0x20, d);
     pc98_outb(0xa3, 0x56, d);
-    pc98_outb(0xa5, 0x23, d);
     CHECK(pc98_inb(0xa9, d) == 0xff);
     pc98_outb(0xa9, 0x35, d);
     CHECK(mem_readb_phys(0xa4007) == 0x35);
@@ -824,14 +838,24 @@ test_ap2_backup_ram(void)
     pc98_outb(0xa9, 0x97, d);
     pc98_outb(0xa3, 0x56, d);
     CHECK(pc98_inb(0xa9, d) == 0x69);
+    pc98_outb(0x68, 0x0b, d); /* KAC does not leave the backup RAM. */
+    CHECK(pc98_inb(0xa9, d) == 0x69);
+    pc98_outb(0x68, 0x0a, d);
 
-    pc98_outb(0x68, 0x0b, d); /* Same CG latches, gaiji dot-access bank. */
+    /* Deselected: the gaiji cells are back, untouched by the backup writes. */
+    d->core.cg_backup_select = false;
     pc98_outb(0xa9, 0xa5, d);
     CHECK(mem_readb_phys(0xa4007) == 0xa5);
-    pc98_outb(0x68, 0x0a, d);
-    CHECK(mem_readb_phys(0xa4007) == 0x69);
+    pc98_outb(0xa1, 0x24, d);
+    pc98_outb(0xa3, 0x57, d);
+    CHECK(pc98_inb(0xa9, d) == 0x3c);
+    d->core.cg_backup_select = true;
+    pc98_outb(0xa1, 0x20, d);
+    pc98_outb(0xa3, 0x56, d);
+    CHECK(pc98_inb(0xa9, d) == 0x69);
 
     pc98_reset(d);
+    d->core.cg_backup_select = true;
     pc98_outb(0xa1, 0x20, d);
     pc98_outb(0xa3, 0x57, d);
     pc98_outb(0xa5, 0x23, d);
