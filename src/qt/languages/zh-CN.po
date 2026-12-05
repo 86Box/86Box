@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-02 11:20+0000\n"
+"PO-Revision-Date: 2026-12-05 09:41+0000\n"
 "Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
@@ -2778,19 +2778,19 @@ msgid "BIOS file (ROM #4)"
 msgstr "BIOS 文件 (ROM 4)"
 
 msgid "BIOS address"
-msgstr "BIOS 地址"
+msgstr "BIOS地址"
 
 msgid "BIOS address (ROM #1)"
-msgstr "BIOS 地址 (ROM 1)"
+msgstr "BIOS地址 (ROM 1)"
 
 msgid "BIOS address (ROM #2)"
-msgstr "BIOS 地址 (ROM 2)"
+msgstr "BIOS地址 (ROM 2)"
 
 msgid "BIOS address (ROM #3)"
-msgstr "BIOS 地址 (ROM 3)"
+msgstr "BIOS地址 (ROM 3)"
 
 msgid "BIOS address (ROM #4)"
-msgstr "BIOS 地址 (ROM 4)"
+msgstr "BIOS地址 (ROM 4)"
 
 msgid "Enable BIOS extension ROM Writes"
 msgstr "启用 BIOS 扩展 ROM 写入功能"
