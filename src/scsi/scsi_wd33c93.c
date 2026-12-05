@@ -932,6 +932,33 @@ wd33c93_transfer_info(wd33c93_t *wd)
 }
 
 static void
+wd33c93_release_bus(wd33c93_t *wd)
+{
+    scsi_bus_t *bus = &wd->scsibus;
+
+    if (bus->target_id < SCSI_ID_MAX) {
+        scsi_device_t *target = &scsi_devices[bus->bus_device][bus->target_id];
+
+        if (scsi_device_present(target)) {
+            /* An incomplete Data Out must discard its staging buffer. */
+            if (bus->command_issued && !bus->wait_complete &&
+                (bus->state == STATE_DATAIN || bus->state == STATE_DATAOUT))
+                scsi_device_command_stop(target);
+            scsi_device_identify(target, SCSI_LUN_USE_CDB);
+        }
+    } else
+        bus->target_id = 0;
+
+    /* BUS_ARB returns the shared bus engine to idle and cancels pending REQ. */
+    scsi_bus_update(bus, BUS_ARB);
+    bus->bus_in         = 0;
+    bus->bus_out        = 0;
+    bus->bus_phase      = BUS_IDLE;
+    bus->data_wait      = 0;
+    bus->command_issued = 0;
+}
+
+static void
 wd33c93_start_command(wd33c93_t *wd)
 {
     uint8_t cc = wd->regs[WD_COMMAND] & WD_CMD_MASK;
@@ -943,17 +970,19 @@ wd33c93_start_command(wd33c93_t *wd)
     switch (cc) {
         case WD_CMD_RESET:
             wd->regs[WD_OWN_ID] = wd->cdbsize;
-            memset(&wd->regs[WD_CONTROL], 0x00, WD_SOURCE_ID - WD_CONTROL);
+            memset(&wd->regs[WD_CONTROL], 0x00, WD_SOURCE_ID - WD_CONTROL + 1);
             wd->regs[WD_COMMAND]     = 0x00;
             wd->regs[WD_AUX_STATUS] &= ~WD_ASR_DBR;
             wd->own_id               = wd->regs[WD_OWN_ID] & WD_OWN_ID_MASK;
             wd->level2               = 0;
             wd->ack_held             = 0;
+            wd->xfer_count           = 0;
+            wd->xfer_phase           = 0;
+            wd->data_pos             = 0;
             wd33c93_set_tx(wd, WD_TX_PIO);
             wd33c93_fifo_reset(wd);
             wd33c93_csr_reset(wd);
-            scsi_bus_update(&wd->scsibus, BUS_ARB);
-            wd->scsibus.bus_out = 0;
+            wd33c93_release_bus(wd);
             wd33c93_update_irq(wd);
             wd->state = WD_STATE_FINISHED;
             wd33c93_csr_push(wd, (wd->regs[WD_OWN_ID] & WD_OWN_ID_EAF) ?
@@ -1019,10 +1048,11 @@ wd33c93_start_command(wd33c93_t *wd)
             /* Level I command: release the bus. It does not complete with
                an interrupt unless the host asked for one. */
             wd->regs[WD_AUX_STATUS] &= ~(WD_ASR_BSY | WD_ASR_CIP | WD_ASR_DBR);
-            scsi_bus_update(&wd->scsibus, 0);
-            (void) wd33c93_pump(wd, 8);
+            wd33c93_fifo_reset(wd);
+            wd33c93_release_bus(wd);
             wd->state    = WD_STATE_IDLE;
             wd->ack_held = 0;
+            wd->level2   = 0;
             break;
 
         default:

@@ -426,8 +426,9 @@ sasi_validate_range(pc98_sasi_t *s, uint32_t lba, uint32_t count)
         sasi_fail(s, PC98_SASI_SENSE_NOT_READY, lba, 1);
         return 0;
     }
-    if (count > cap || lba >= cap || lba > cap - count) {
-        sasi_fail(s, PC98_SASI_SENSE_BAD_LBA, lba, 1);
+    if (lba >= cap || count > cap - lba) {
+        /* REQUEST SENSE reports the first failing sector of a transfer. */
+        sasi_fail(s, PC98_SASI_SENSE_BAD_LBA, lba >= cap ? lba : cap, 1);
         return 0;
     }
     return 1;

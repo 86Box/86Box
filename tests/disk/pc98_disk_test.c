@@ -476,17 +476,23 @@ test_sasi_finish_status(pc98_sasi_t *s, uint8_t *msg_out)
     return st;
 }
 
-static uint8_t
-test_sasi_request_sense(pc98_sasi_t *s)
+static void
+test_sasi_read_sense(pc98_sasi_t *s, uint8_t sense[4])
 {
     const uint8_t cdb[6] = { 0x03u, 0u, 0u, 0u, 0u, 0u };
-    uint8_t       sense[4];
     test_sasi_select_and_cdb(s, cdb, PC98_SASI_CTL_B7 | PC98_SASI_CTL_STS);
     for (unsigned i = 0; i < 4u; i++) {
         CHECK((pc98_sasi_status_in(s) & 0xfcu) == 0xa4u);
         sense[i] = pc98_sasi_data_in(s);
     }
     CHECK(test_sasi_finish_status(s, NULL) == PC98_SASI_GOOD);
+}
+
+static uint8_t
+test_sasi_request_sense(pc98_sasi_t *s)
+{
+    uint8_t sense[4];
+    test_sasi_read_sense(s, sense);
     return sense[0] & 0x7fu;
 }
 
@@ -612,6 +618,24 @@ sasi_protocol_regressions(void)
     };
     pc98_sasi_t s;
     pc98_sasi_init(&s, &ops);
+
+    /* A multi-sector request crossing the end reports the first failing
+     * sector in the four-byte Xebec REQUEST SENSE response. */
+    const uint8_t transfer_ops[] = { 0x08, 0x09, 0x0a, 0xe5, 0xe6 };
+    for (unsigned n = 0; n < sizeof(transfer_ops); n++) {
+        for (unsigned delta = 0; delta < 3; delta += 2) {
+            const uint32_t first = ctx.blocks - 1 + delta;
+            const uint32_t failing = delta ? first : ctx.blocks;
+            const uint8_t cdb[6] = { transfer_ops[n], first >> 16, first >> 8, first, 2, 0 };
+            uint8_t sense[4];
+
+            test_sasi_select_and_cdb(&s, cdb, PC98_SASI_CTL_B7 | PC98_SASI_CTL_STS);
+            CHECK(test_sasi_finish_status(&s, NULL) == PC98_SASI_CHECK);
+            test_sasi_read_sense(&s, sense);
+            CHECK(sense[0] == (0x80 | PC98_SASI_SENSE_BAD_LBA));
+            CHECK((((uint32_t) (sense[1] & 0x1f) << 16) | ((uint32_t) sense[2] << 8) | sense[3]) == failing);
+        }
+    }
 
     /* Selection checks: reject 0x02/0x03, accept 0x81. */
     pc98_sasi_ctrl_out(&s, PC98_SASI_CTL_STS);

@@ -26,6 +26,7 @@
 #define SECTOR_DATA_SKIPPED 0x10
 #define SECTOR_NO_DATA      0x20
 #define SECTOR_NO_ID        0x40
+#define SECTOR_ID_CRC_ERROR 0x80
 
 #define length_gap0         80
 #define length_gap1         50

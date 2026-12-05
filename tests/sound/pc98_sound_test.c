@@ -422,17 +422,64 @@ test_26k(void)
         return;
     memset(joystick_state, 0, sizeof(joystick_state));
     reg(0x188, 0, 7, 0x80);
-    reg(0x188, 0, 15, 0);
+    reg(0x188, 0, 15, 0x80);
     CHECK(read_reg(0x188, 0, 14) == 0xff);
     joystick_state[0][0].plat_joystick_nr = 1;
     joystick_state[0][0].axis[0]          = 32767;
     joystick_state[0][0].button[1]        = 1;
+    joystick_state[0][1].plat_joystick_nr = 2;
+    joystick_state[0][1].axis[1]          = -32768;
+    joystick_state[0][1].button[0]        = 1;
     CHECK(read_reg(0x188, 0, 14) == 0xd7);
-    reg(0x188, 0, 15, 0x40);
+    reg(0x188, 0, 15, 0xc0);
+    CHECK(read_reg(0x188, 0, 14) == 0xee);
+    reg(0x188, 0, 15, 0x80);
+    CHECK(read_reg(0x188, 0, 14) == 0xd7);
+    reg(0x188, 0, 15, 0x00);
+    CHECK(read_reg(0x188, 0, 14) == 0xff);
+    reg(0x188, 0, 15, 0xc0);
+    joystick_state[0][1].plat_joystick_nr = 0;
     CHECK(read_reg(0x188, 0, 14) == 0xff);
     CHECK(!ports[0x18c].priv);
     pc98_26k_device.close(dev);
     CHECK(active_count == 0 && !ports[0x188].priv);
+}
+
+static void
+test_86_pcm_clock(void)
+{
+    config_base = 0;
+    config_irq  = 0;
+    void *dev   = pc98_86_device.init(&pc98_86_device);
+    CHECK(dev != NULL);
+    if (!dev)
+        return;
+
+    /* A 384-divider frame takes about 242 us. The second half of a frame
+     * reads high even with the FIFO stopped. */
+    outb(0xa468, 0x07);
+    CHECK(inb(0xa466) == 0x40);
+    advance(119);
+    CHECK(inb(0xa466) == 0x40);
+    advance(4);
+    CHECK(inb(0xa466) == 0x41);
+    advance(120);
+    CHECK(inb(0xa466) == 0x40);
+
+    /* Playback still takes one byte per full frame in 8-bit mono mode. */
+    outb(0xa46a, 0x60);
+    outb(0xa46c, 0x7f);
+    outb(0xa468, 0x87);
+    CHECK(inb(0xa466) == 0x00);
+    advance(121);
+    CHECK(inb(0xa466) == 0x01);
+    advance(117);
+    CHECK(inb(0xa466) == 0x01);
+    advance(5);
+    CHECK(inb(0xa466) == 0x40);
+
+    pc98_86_device.close(dev);
+    CHECK(active_count == 0);
 }
 
 static void
@@ -483,6 +530,7 @@ main(void)
             test_speak(base, irq);
     test_spark();
     test_26k();
+    test_86_pcm_clock();
     test_86_joystick(0, 0x188);
     test_86_joystick(1, 0x288);
     test_86_joystick(1, 0x188); /* Fixed joystick alias at the default base. */

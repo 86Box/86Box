@@ -117,7 +117,6 @@ typedef struct pc98_86_t {
     uint8_t    pcm_ctrl;
     uint8_t    pcm_mode;
     uint8_t    pcm_mute;
-    uint8_t    pcm_clk;
     uint32_t   irq_rate;
     int        dac_l;
     int        dac_r;
@@ -286,10 +285,6 @@ static void
 pc98_86_dac_tick(void *priv)
 {
     pc98_86_t *dev = (pc98_86_t *) priv;
-
-    /* The clock bit toggles whether or not a sample moves; software polls
-     * it at A466h bit 0 to time itself. */
-    dev->pcm_clk = !dev->pcm_clk;
 
     /* Advance from the scheduled tick, preserving the oscillator phase
      * even when the CPU services this callback slightly late. */
@@ -545,7 +540,10 @@ pc98_86_pcm_in(uint16_t port, void *priv)
                     v |= 0x80u; /* full  */
                 if (!dev->count)
                     v |= 0x40u; /* empty */
-                v |= (uint8_t) (dev->pcm_clk & 1u);
+                /* The DAC's left/right clock is high for the second half of each frame. */
+                const uint64_t half_period = (uint64_t) (dev->dac_period_us * TIMER_USEC / 2.0);
+                if (timer_get_remaining_u64(&dev->dac_timer) <= half_period)
+                    v |= 0x01u;
                 return v;
             }
 
@@ -705,7 +703,6 @@ pc98_86_reset(void *priv)
 
     dev->head = dev->tail = dev->count = 0u;
     dev->pcm_ctrl = dev->pcm_mode = 0u;
-    dev->pcm_clk                  = 0u;
     dev->pcm_mute                 = 0x00u;
     dev->irq_rate                 = 0u;
     dev->dac_l = dev->dac_r = 0;
