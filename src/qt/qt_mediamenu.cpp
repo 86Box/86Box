@@ -726,9 +726,9 @@ MediaMenu::floppyMount(int i, const QString &filename, bool wp)
     QByteArray source = path.toUtf8();
     int left_out = 0;
     if (!source.isEmpty() && fat_image_is_source(source.data())) {
-        runctl_pause_wait(RUN_PAUSE_SYNC);
+        runctl_sync_pause();
         const auto result = fdd_mount_folder(drv, source.constData(), wp || prefixed_wp, &left_out);
-        runctl_resume(RUN_PAUSE_SYNC);
+        runctl_sync_resume();
         if (result == FAT_IMAGE_FULL) {
             QMessageBox::critical(parentWidget, tr("Unable to mount folder or archive"),
                                   tr("The contents exceed the capacity of the configured floppy drive."));
@@ -740,7 +740,7 @@ MediaMenu::floppyMount(int i, const QString &filename, bool wp)
         mhm.addImageToHistory(i, ui::MediaType::Floppy, previous_image.filePath(), QString::fromUtf8(drv->image_path));
     } else {
         // The CPU thread can poll any disk image while it is mounted.
-        runctl_pause_wait(RUN_PAUSE_SYNC);
+        runctl_sync_pause();
         fdd_close(drv);
         drv->read_only = wp ? 1 : 0;
         QByteArray filenameBytes = filename.toUtf8();
@@ -752,7 +752,7 @@ MediaMenu::floppyMount(int i, const QString &filename, bool wp)
                 filenameBytes.prepend("wp://");
             fdd_load(drv, filenameBytes.data());
         }
-        runctl_resume(RUN_PAUSE_SYNC);
+        runctl_sync_resume();
         mhm.addImageToHistory(i, ui::MediaType::Floppy, previous_image.filePath(), QString(filenameBytes));
     }
     ui_sb_update_icon_state(SB_FLOPPY | i, drv->empty);
@@ -772,9 +772,9 @@ MediaMenu::floppyEject(int i)
     fdd_drive_t *drv = &drives[i];
 
     mhm.addImageToHistory(i, ui::MediaType::Floppy, drv->image_path, QString());
-    runctl_pause_wait(RUN_PAUSE_SYNC);
+    runctl_sync_pause();
     fdd_close(drv);
-    runctl_resume(RUN_PAUSE_SYNC);
+    runctl_sync_resume();
     ui_sb_update_icon_state(SB_FLOPPY | i, 1);
     floppyUpdateMenu(i);
     ui_sb_update_tip(SB_FLOPPY | i);
@@ -787,11 +787,11 @@ MediaMenu::floppyExportTo86f(int i)
     auto filename = QFileDialog::getSaveFileName(parentWidget, QString(), QString(), tr("Surface images") % util::DlgFilter({ "86f" }, true));
     if (!filename.isEmpty()) {
         QByteArray filenameBytes = filename.toUtf8();
-        runctl_pause_wait(RUN_PAUSE_SYNC);
+        runctl_sync_pause();
         if (d86f_export(&drives[i], filenameBytes.data()) == 0) {
             QMessageBox::critical(parentWidget, tr("Unable to write file"), tr("Make sure the file is being saved to a writable directory."));
         }
-        runctl_resume(RUN_PAUSE_SYNC);
+        runctl_sync_resume();
     }
 }
 
@@ -1363,7 +1363,7 @@ MediaMenu::rdiskMount(int i, const QString &filename, bool wp)
     /* Building or freeing a folder's image takes a while; keep the drive from being used meanwhile. */
     const bool pause = is_folder || rdisk_drives[i].folder_image;
     if (pause)
-        runctl_pause_wait(RUN_PAUSE_SYNC);
+        runctl_sync_pause();
     rdisk_disk_close(dev);
     rdisk_drives[i].read_only = wp;
     if (!filename.isEmpty()) {
@@ -1387,7 +1387,7 @@ MediaMenu::rdiskMount(int i, const QString &filename, bool wp)
             rdisk_insert(dev);
     }
     if (pause)
-        runctl_resume(RUN_PAUSE_SYNC);
+        runctl_sync_resume();
     mhm.addImageToHistory(i, ui::MediaType::RDisk, rdisk_drives[i].prev_image_path, rdisk_drives[i].image_path);
 
     ui_sb_update_icon_state(SB_RDISK | i, rdisk_drives[i].fp == nullptr);
@@ -1568,7 +1568,7 @@ MediaMenu::moMount(int i, const QString &filename, bool wp)
     /* Building or freeing a folder's image takes a while; keep the drive from being used meanwhile. */
     bool pause = is_folder || mo_drives[i].folder_image;
     if (pause)
-        runctl_pause_wait(RUN_PAUSE_SYNC);
+        runctl_sync_pause();
     mo_disk_close(dev);
     mo_drives[i].read_only = wp;
     if (!filename.isEmpty()) {
@@ -1592,7 +1592,7 @@ MediaMenu::moMount(int i, const QString &filename, bool wp)
             mo_insert(dev);
     }
     if (pause)
-        runctl_resume(RUN_PAUSE_SYNC);
+        runctl_sync_resume();
     mhm.addImageToHistory(i, ui::MediaType::Mo, mo_drives[i].prev_image_path, mo_drives[i].image_path);
 
     ui_sb_update_icon_state(SB_MO | i, mo_drives[i].fp == nullptr);

@@ -61,7 +61,6 @@ static atomic_flag lock = ATOMIC_FLAG_INIT;
 
 static run_state_t state = RUN_STOPPED; /* lifecycle, without RUN_PAUSED */
 static uint32_t    reasons;              /* raw, including ignored ones */
-static uint32_t    sync_holds;           /* RUN_PAUSE_SYNC is set while this is non-zero */
 static uint32_t    claims;
 static int         user_mode = RUN_MODE_REALTIME; /* shared by the user and automation's ff */
 static int         step_fast;                     /* automation's step override */
@@ -220,43 +219,34 @@ typedef struct {
     int      toggle_mode;  /* the user's fast forward, decided under the lock */
 } change_t;
 
-/* Apply a change, keep the compatibility globals in sync and announce it.
-   Returns the pause reasons that took effect. */
-static uint32_t
-change(change_t c)
+/* What a change applied under the lock leaves to announce after it. */
+typedef struct {
+    uint32_t took_effect;  /* pause reasons that took effect */
+    int      run_changed;  /* the CPU thread started or stopped running */
+    int      will_run;
+    int      visible;      /* the epoch moved */
+} change_result_t;
+
+/* Apply a change and keep the compatibility globals in sync. Called with the
+   lock held; the caller passes the result to announce() once it has
+   released the lock. */
+static change_result_t
+change_locked(change_t c)
 {
-    lock_acquire();
+    change_result_t r = { 0 };
 
     if (c.toggle_pause) {
-        if (!can_toggle_pause(reasons, claims)) {
-            lock_release();
-            return 0;
-        }
+        if (!can_toggle_pause(reasons, claims))
+            return r;
         if (effective(reasons, claims))
             c.clear |= RUN_PAUSE_USER_CLEARABLE;
         else
             c.set |= RUN_PAUSE_USER;
     }
     if (c.toggle_mode) {
-        if (!can_toggle_mode(claims)) {
-            lock_release();
-            return 0;
-        }
+        if (!can_toggle_mode(claims))
+            return r;
         c.user_mode = (user_mode == RUN_MODE_FAST) ? RUN_MODE_REALTIME : RUN_MODE_FAST;
-    }
-
-    /* RUN_PAUSE_SYNC nests: every holder sets it, and it clears when the
-       last one lets go. An unmatched release is ignored. */
-    int unbalanced = 0;
-    if (c.set & RUN_PAUSE_SYNC)
-        sync_holds++;
-    if (c.clear & RUN_PAUSE_SYNC) {
-        if (!sync_holds)
-            unbalanced = 1;
-        else
-            sync_holds--;
-        if (sync_holds)
-            c.clear &= ~RUN_PAUSE_SYNC;
     }
 
     const uint32_t new_claims = (claims | c.claim_set) & ~c.claim_clear;
@@ -282,12 +272,8 @@ change(change_t c)
     const int new_mode = new_step_fast ? RUN_MODE_FAST : new_user_mode;
 
     if ((new_reasons == reasons) && (next_state == (int) state) && (new_claims == claims) &&
-        (new_user_mode == user_mode) && (new_step_fast == step_fast)) {
-        lock_release();
-        if (unbalanced)
-            runctl_log("runctl: RUN_PAUSE_SYNC released with no holder\n");
-        return 0;
-    }
+        (new_user_mode == user_mode) && (new_step_fast == step_fast))
+        return r;
 
     /* Automation holds only while it has its claim. */
     assert(!(new_reasons & RUN_PAUSE_HOLD) || (new_claims & RUN_CLAIM_AUTOMATION));
@@ -316,23 +302,52 @@ change(change_t c)
         atomic_store(&acked, 0);
     dopause = !will_run;
 
+    r.took_effect = new_eff & ~old_eff;
+    r.run_changed = (was_running != will_run);
+    r.will_run    = will_run;
+    r.visible     = visible;
+    return r;
+}
+
+/* Announce a change applied by change_locked(); called without the lock. */
+static void
+announce(change_result_t r)
+{
+    if (r.run_changed)
+        video_input_set_paused(!r.will_run);
+
+    if (r.visible)
+        ui_notify(UI_NOTIFY_RUN_STATE);
+}
+
+/* Apply a change and announce it. Returns the pause reasons that took
+   effect. */
+static uint32_t
+change(change_t c)
+{
+    lock_acquire();
+    const change_result_t r = change_locked(c);
     lock_release();
 
-    if (unbalanced)
-        runctl_log("runctl: RUN_PAUSE_SYNC released with no holder\n");
+    announce(r);
+    return r.took_effect;
+}
 
-    if (was_running != will_run)
-        video_input_set_paused(!will_run);
+/* Wait for the CPU thread to finish its quantum and park. */
+static void
+wait_parked(void)
+{
+    if (is_cpu_thread)
+        return;
 
-    if (visible)
-        ui_notify(UI_NOTIFY_RUN_STATE);
-
-    return new_eff & ~old_eff;
+    while (!atomic_load(&acked) && (runctl_state() == RUN_PAUSED))
+        plat_delay_ms(1);
 }
 
 void
 runctl_pause(run_pause_t reason)
 {
+    assert(!(reason & RUN_PAUSE_SYNC));
     change((change_t) { .set = reason, .state = KEEP, .user_mode = KEEP, .step_fast = KEEP });
 }
 
@@ -340,19 +355,56 @@ void
 runctl_pause_wait(run_pause_t reason)
 {
     runctl_pause(reason);
-
-    if (is_cpu_thread)
-        return;
-
-    /* Wait for the CPU thread to finish its quantum and park. */
-    while (!atomic_load(&acked) && (runctl_state() == RUN_PAUSED))
-        plat_delay_ms(1);
+    wait_parked();
 }
 
 void
 runctl_resume(run_pause_t reason)
 {
+    assert(!(reason & RUN_PAUSE_SYNC));
     change((change_t) { .clear = reason, .state = KEEP, .user_mode = KEEP, .step_fast = KEEP });
+}
+
+/* RUN_PAUSE_SYNC holders; guarded by the lock, so the count and the bit
+   always change together. */
+static uint32_t sync_holds;
+
+void
+runctl_sync_pause(void)
+{
+    change_result_t r = { 0 };
+
+    if (is_cpu_thread)
+        return;
+
+    lock_acquire();
+    if (sync_holds++ == 0)
+        r = change_locked((change_t) { .set = RUN_PAUSE_SYNC, .state = KEEP, .user_mode = KEEP, .step_fast = KEEP });
+    lock_release();
+
+    announce(r);
+    wait_parked();
+}
+
+void
+runctl_sync_resume(void)
+{
+    change_result_t r          = { 0 };
+    int             unbalanced = 0;
+
+    if (is_cpu_thread)
+        return;
+
+    lock_acquire();
+    if (sync_holds == 0)
+        unbalanced = 1;
+    else if (--sync_holds == 0)
+        r = change_locked((change_t) { .clear = RUN_PAUSE_SYNC, .state = KEEP, .user_mode = KEEP, .step_fast = KEEP });
+    lock_release();
+
+    announce(r);
+    if (unbalanced)
+        runctl_log("runctl: RUN_PAUSE_SYNC released with no holder\n");
 }
 
 void

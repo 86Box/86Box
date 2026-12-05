@@ -100,11 +100,11 @@ floppy_mount(uint8_t id, char *fn, uint8_t wp)
 {
     fdd_drive_t *drv = &drives[id];
 
-    runctl_pause_wait(RUN_PAUSE_SYNC);
+    runctl_sync_pause();
     fdd_close(drv);
     drv->read_only = wp;
     fdd_load(drv, fn);
-    runctl_resume(RUN_PAUSE_SYNC);
+    runctl_sync_resume();
 
     ui_sb_update_icon_state(SB_FLOPPY | id, strlen(drv->image_path) ? 0 : 1);
 
@@ -118,9 +118,9 @@ floppy_eject(uint8_t id)
 {
     fdd_drive_t *drv = &drives[id];
 
-    runctl_pause_wait(RUN_PAUSE_SYNC);
+    runctl_sync_pause();
     fdd_close(drv);
-    runctl_resume(RUN_PAUSE_SYNC);
+    runctl_sync_resume();
 
     ui_sb_update_icon_state(SB_FLOPPY | id, 1);
 
