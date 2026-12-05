@@ -679,7 +679,7 @@ static const device_config_t pc98_sasi_config[] = {
         .name           = "freedos_compat",
         .description    = "FreeDOS(98) boot compatibility",
         .type           = CONFIG_BINARY,
-        .default_int    = 1,
+        .default_int    = 0,
     },
     {
         .name           = "unit0_profile",
