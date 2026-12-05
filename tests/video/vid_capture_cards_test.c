@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
  * Register-level capture tests for Voodoo3 3500 TV, Cirrus GD5446, and Cirrus GD5480:
  * - I2C probe of VPX3225D (JEDEC/part ID) and MSP 3405D (version/product code)
+ * - Philips RF tuner programming and capture for the NTSC and PAL 3500 TV
  * - Signal lock and field parity
  * - Deterministic UYVY pattern capture into VRAM (stride, clipping, decimation,
  *   byte order, buffer rotation, completion status/IRQ, overlay address update)
@@ -25,7 +26,9 @@
 #include <86box/mca.h>
 #include <86box/mem.h>
 #include <86box/pci.h>
+#include <86box/pic.h>
 #include <86box/rom.h>
+#include <86box/sound.h>
 #include <86box/timer.h>
 #include <86box/device.h>
 #include <86box/plat.h>
@@ -46,6 +49,9 @@
 #include <86box/vid_video_input.h>
 #include <86box/vid_vpx3225d.h>
 #include <86box/vid_msp3405d.h>
+#include <86box/fm_radio.h>
+#include <86box/tv_station.h>
+#include <86box/vid_s3_scenic_mx2.h>
 
 /* ---- Global stubs ---- */
 int       dopause = 0;
@@ -136,7 +142,8 @@ void pci_add_card(uint8_t t, uint8_t (*r)(int, int, int, void *), void (*w)(int,
 void pci_irq(uint8_t slot, uint8_t pci_int, int level, int set, uint8_t *irq_state) { (void) slot; (void) pci_int; (void) level; if (irq_state) *irq_state = (uint8_t) set; g_pci_irq_state = set; }
 uint8_t mca_add(uint8_t (*r)(uint16_t, void *), void (*w)(uint16_t, uint8_t, void *), uint8_t (*fb)(void *), void (*rs)(void *), void *p) { (void) r; (void) w; (void) fb; (void) rs; (void) p; return 0; }
 
-void timer_add(pc_timer_t *t, void (*cb)(void *), void *p, int start) { memset(t, 0, sizeof(*t)); t->callback = cb; t->priv = p; t->flags = start ? TIMER_ENABLED : 0; }
+static pc_timer_t *last_added_timer;
+void timer_add(pc_timer_t *t, void (*cb)(void *), void *p, int start) { memset(t, 0, sizeof(*t)); t->callback = cb; t->priv = p; t->flags = start ? TIMER_ENABLED : 0; last_added_timer = t; }
 void timer_on_auto(pc_timer_t *t, double us) { (void) us; if (t) t->flags |= TIMER_ENABLED; }
 void timer_disable(pc_timer_t *t) { if (t) t->flags &= ~TIMER_ENABLED; }
 
@@ -235,12 +242,21 @@ void thread_set_event(event_t *e) { (void) e; }
 /* Stubs for Rendition symbols referenced by vid_video_input.c (not used here) */
 const device_t verite_v2200_research_device      = { .name = "V2200", .internal_name = "v2200" };
 const device_t verite_hercules_thriller3d_device = { .name = "Thriller", .internal_name = "thriller" };
+const device_t s3_trio64vplus_pci_device         = { .name = "Trio64V+ PCI", .internal_name = "trio64vp_pci" };
+const device_t s3_trio64vplus_vlb_device         = { .name = "Trio64V+ VLB", .internal_name = "trio64vp_vlb" };
 
 /* Include real I2C + device implementations */
 #include "../../src/video/vid_voodoo_banshee.c"
 #undef DECODE_RGB565
 #undef OVERLAY_SAMPLE
 #include "../../src/video/vid_cl54xx.c"
+
+/* Scenic/MX2 capture does not use the MPEG audio output or ISA interrupts. */
+void picint_common(uint16_t num, int level, int set, uint8_t *irq_state) { abort(); }
+void *sound_source_add_stream(uint8_t stream, void (*get_buffer)(int32_t *, uint16_t, void *), void *priv) { return NULL; }
+int sound_source_get_rate(void *src) { abort(); }
+void sound_source_set_label(void *src, const char *label) { abort(); }
+void sound_source_remove(void *src) { abort(); }
 
 /* ---- Sound card line in: the stub records the cabled source ---- */
 static void (*g_line_in_mix)(int16_t *, int, int, void *) = NULL;
@@ -266,21 +282,44 @@ sound_in_remove_source(void (*mix)(int16_t *buffer, int frames, int rate, void *
 }
 
 /* ---- Deterministic UYVY test pattern host backend ---- */
-static uint8_t  g_pattern_uyvy[VIDEO_INPUT_WIDTH * VIDEO_INPUT_NTSC_HEIGHT * 2u];
+static uint8_t  g_pattern_uyvy[VIDEO_INPUT_WIDTH * VIDEO_INPUT_PAL_HEIGHT * 2u];
 static uint64_t g_pattern_seq = 1;
 
-static void *pat_open(const video_input_config_t *cfg, char *e, size_t err_sz) { (void) cfg; (void) e; (void) err_sz; return (void *) 0x1; }
+/* TV station programmes: "station-a" and "station-b" are plain fields with
+   their own sound; anything else is the VM's video input pattern. */
+static uint8_t g_station_uyvy[2][VIDEO_INPUT_WIDTH * VIDEO_INPUT_PAL_HEIGHT * 2u];
+static int     g_station_opens;
+
+static int
+pat_station(void *c)
+{
+    return (c == (void *) 0x11) ? 0 : (c == (void *) 0x12) ? 1 : -1;
+}
+
+static void *pat_open(const video_input_config_t *cfg, char *e, size_t err_sz)
+{
+    (void) e; (void) err_sz;
+    if (cfg->file_path && !strcmp(cfg->file_path, "station-a")) {
+        g_station_opens++;
+        return (void *) 0x11;
+    }
+    if (cfg->file_path && !strcmp(cfg->file_path, "station-b")) {
+        g_station_opens++;
+        return (void *) 0x12;
+    }
+    return (void *) 0x1;
+}
 static void  pat_close(void *c) { (void) c; }
 static void  pat_paused(void *c, bool p) { (void) c; (void) p; }
 static bool  pat_signal(void *c) { return c != NULL; }
 static bool  pat_acquire(void *c, uint64_t t, video_input_frame_t *out, void **ref)
 {
-    (void) c; (void) t;
-    out->data       = g_pattern_uyvy;
+    (void) t;
+    out->data       = pat_station(c) >= 0 ? g_station_uyvy[pat_station(c)] : g_pattern_uyvy;
     out->width      = VIDEO_INPUT_WIDTH;
-    out->height     = VIDEO_INPUT_NTSC_HEIGHT;
+    out->height     = video_input_is_50hz() ? VIDEO_INPUT_PAL_HEIGHT : VIDEO_INPUT_NTSC_HEIGHT;
     out->stride     = VIDEO_INPUT_WIDTH * 2u;
-    out->standard   = VIDEO_INPUT_NTSC;
+    out->standard   = video_input_standard;
     out->has_signal = true;
     out->sequence   = g_pattern_seq++;
     *ref            = (void *) 0x2;
@@ -290,10 +329,11 @@ static void pat_release(void *c, void *r) { (void) c; (void) r; }
 /* Source audio: a constant left/right pair. */
 static size_t pat_audio(void *c, int16_t *buf, size_t frames)
 {
-    (void) c;
+    static const int16_t levels[3][2] = { { 8000, -4000 }, { 6000, -2000 }, { 2000, 4000 } };
+    const int16_t       *l = levels[pat_station(c) + 1];
     for (size_t i = 0; i < frames; ++i) {
-        buf[2u * i]      = 8000;
-        buf[2u * i + 1u] = -4000;
+        buf[2u * i]      = l[0];
+        buf[2u * i + 1u] = l[1];
     }
     return frames;
 }
@@ -312,7 +352,7 @@ static const video_input_host_ops_t pat_ops = {
 static void
 fill_deterministic_pattern(void)
 {
-    for (unsigned y = 0; y < VIDEO_INPUT_NTSC_HEIGHT; ++y) {
+    for (unsigned y = 0; y < VIDEO_INPUT_PAL_HEIGHT; ++y) {
         uint8_t *row = g_pattern_uyvy + y * VIDEO_INPUT_WIDTH * 2u;
         for (unsigned x = 0; x < VIDEO_INPUT_WIDTH; x += 2u) {
             row[x * 2u + 0u] = (uint8_t) (0x20u + ((x >> 4) & 0x7fu)); /* U */
@@ -475,6 +515,27 @@ v3_i2c_set(void *ctx, bool scl, bool sda)
 }
 static bool v3_i2c_get_scl(void *ctx) { return (banshee_ext_inl(Video_vidSerialParallelPort, ctx) & VIDSERIAL_I2C_SCK_R) != 0; }
 static bool v3_i2c_get_sda(void *ctx) { return (banshee_ext_inl(Video_vidSerialParallelPort, ctx) & VIDSERIAL_I2C_SDA_R) != 0; }
+
+static void
+sw_tuner_write(const i2c_pins_t *p, const uint8_t *data, size_t len)
+{
+    sw_i2c_start(p);
+    assert(sw_i2c_write_byte(p, 0xc0));
+    for (size_t i = 0; i < len; ++i)
+        assert(sw_i2c_write_byte(p, data[i]));
+    sw_i2c_stop(p);
+}
+
+static uint8_t
+sw_tuner_status(const i2c_pins_t *p)
+{
+    sw_i2c_start(p);
+    assert(sw_i2c_write_byte(p, 0xc1));
+    const uint8_t status = sw_i2c_read_byte(p, true);
+    assert(sw_i2c_read_byte(p, false) == status);
+    sw_i2c_stop(p);
+    return status;
+}
 
 static bool
 sw_msp_probe(const i2c_pins_t *p)
@@ -750,6 +811,9 @@ test_voodoo3_3500(void)
     {
         i2c_pins_t cpins = { v3_i2c_set, v3_i2c_get_scl, v3_i2c_get_sda, compaq };
         assert(!sw_msp_probe(&cpins)); /* no MSP 3405D either */
+        sw_i2c_start(&cpins);
+        assert(!sw_i2c_write_byte(&cpins, 0xc1));
+        sw_i2c_stop(&cpins);
     }
     assert((v3_vmi_read(compaq, 1u) & 0xe0u) != 0x80u); /* and no VMI PLD */
     banshee_close(compaq);
@@ -760,11 +824,11 @@ test_voodoo3_3500(void)
     assert(b->vpx_present);
     video_input_sync_active();
 
-    test_voodoo3_msp(b);
-    test_voodoo3_pld(b);
-
     i2c_pins_t pins = { v3_i2c_set, v3_i2c_get_scl, v3_i2c_get_sda, b };
     program_vpx_640x240_ntsc(&pins);
+    sw_vpx_write_fp(&pins, 0x21, 0x225); /* Composite on VIN2. */
+    test_voodoo3_msp(b);
+    test_voodoo3_pld(b);
 
     /* Before capture: vidInStatusCurrentLine buffer bits [17:16] == 3 */
     assert(((banshee_ext_inl(Video_vidInStatusCurrentLine, b) >> 16) & 3u) == 3u);
@@ -796,6 +860,20 @@ test_voodoo3_3500(void)
     banshee_write_intr_ctrl(b, (1u << 31) | (1u << 21));
     assert(g_pci_irq_state == 0);
 
+    /* The VMI and display VSYNC sources share INTA and are acknowledged independently. */
+    const uint32_t vmi_enable = 1u << 21;
+    const uint32_t vsync_enable = 1u << 2;
+    const uint32_t vmi_pending = 1u << 23;
+    const uint32_t vsync_pending = 1u << 8;
+    const uint32_t irq_inactive = 1u << 31;
+
+    banshee_vsync_callback(&b->svga);
+    assert(g_pci_irq_state == 0 && !(banshee_read_intr_ctrl(b) & vsync_pending));
+    banshee_write_intr_ctrl(b, vmi_enable | vsync_enable);
+    banshee_vsync_callback(&b->svga);
+    assert(g_pci_irq_state == 1 && !(banshee_read_intr_ctrl(b) & irq_inactive));
+    assert(banshee_read_intr_ctrl(b) & vsync_pending);
+
     /* Field 1 (odd) -> captures into buf1, completes buf1, flips overlay to buf1 */
     banshee_vmi_poll(b);
     assert(((banshee_ext_inl(Video_vidInStatusCurrentLine, b) >> 16) & 3u) == 1u);
@@ -803,6 +881,11 @@ test_voodoo3_3500(void)
     assert(banshee_ext_inl(Video_vidCurrOverlayStartAddr, b) == buf1);
     assert(memcmp(b->svga.vram + buf1 + 10u * 1280u,
                   g_pattern_uyvy + (2u * 10u + 1u) * 1280u, 1280u) == 0);
+
+    banshee_write_intr_ctrl(b, irq_inactive | vmi_enable | vsync_enable | vmi_pending);
+    assert(g_pci_irq_state == 1 && !(banshee_read_intr_ctrl(b) & vsync_pending));
+    banshee_write_intr_ctrl(b, irq_inactive | vmi_enable);
+    assert(g_pci_irq_state == 0 && (banshee_read_intr_ctrl(b) & irq_inactive));
 
     /* Test YUYV byte-swap format (fmt = 5) */
     banshee_ext_outl(Video_vidInFormat, (1u << 14) | (5u << 1), b); /* Single-buf YUYV */
@@ -826,6 +909,334 @@ test_voodoo3_3500(void)
     banshee_close(b);
     assert(g_line_in_sources == 0 && !g_line_in_mix); /* uncabled on close */
     printf("test_voodoo3_3500: PASSED\n");
+}
+
+static void
+test_voodoo3_tuner(bool pal)
+{
+    strcpy(g_cfg_bios, pal ? "voodoo3_3500_agp_pal" : "voodoo3_3500_agp_ntsc");
+    video_input_standard = pal ? VIDEO_INPUT_PAL : VIDEO_INPUT_NTSC;
+    video_input_set_emu_time_override(true, 1000);
+    banshee_t *b = v3_3500_agp_bios_init(&voodoo_3_3500_agp_device);
+    video_input_apply();
+
+    const i2c_pins_t pins = { v3_i2c_set, v3_i2c_get_scl, v3_i2c_get_sda, b };
+    const uint32_t buf = 0x100000;
+    assert(!i2c_start(i2c_gpio_get_bus(b->i2c_ddc), 0x60, 1));
+    program_vpx_640x240_ntsc(&pins);
+    if (pal) {
+        sw_vpx_write_fp(&pins, 0x20, 0);
+        sw_vpx_write_fp(&pins, 0x120, 23);
+    }
+    sw_vpx_write_fp(&pins, 0x21, 0x224); /* Tuner on VIN3. */
+    banshee_ext_outl(Video_vidSerialParallelPort, b->vidSerialParallelPort | (1u << 28), b);
+    banshee_ext_outl(Video_vidInAddr0, buf, b);
+    banshee_ext_outl(Video_vidInStride, VIDEO_INPUT_WIDTH * 2u, b);
+    banshee_ext_outl(Video_vidInFormat, (1u << 14) | (6u << 1), b);
+
+    assert(sw_tuner_status(&pins) == 0x80);
+    banshee_vmi_poll(b);
+    assert(!b->vpx.signal && b->vmi_last_buf == 3);
+    sw_msp_write(&pins, 0x10, 0x20, 1);
+    assert(sw_msp_read(&pins, 0x11, 0x7e) == 0);
+
+    if (pal) /* 48.25 MHz + 38.9 MHz IF. Control bytes first. */
+        sw_tuner_write(&pins, (const uint8_t[]) { 0x8e, 0xa0, 0x05, 0x72 }, 4);
+    else /* 61.25 MHz + 45.75 MHz IF. Divider bytes first. */
+        sw_tuner_write(&pins, (const uint8_t[]) { 0x06, 0xb0, 0x8e, 0xa0 }, 4);
+    video_input_set_emu_time_override(true, 2023);
+    assert(sw_tuner_status(&pins) == 0x00);
+    video_input_set_emu_time_override(true, 2024);
+    assert(sw_tuner_status(&pins) == 0x42);
+
+    const unsigned odd = b->vin_odd;
+    banshee_vmi_poll(b);
+    assert(b->vpx.signal && b->vpx.pal == pal && b->vmi_last_buf == 0);
+    assert(memcmp(b->svga.vram + buf, g_pattern_uyvy + odd * VIDEO_INPUT_WIDTH * 2u, VIDEO_INPUT_WIDTH * 2u) == 0);
+    sw_msp_write(&pins, 0x10, 0x20, 1);
+    assert(sw_msp_read(&pins, 0x11, 0x7e) == (pal ? 3 : 2));
+    sw_msp_write(&pins, 0x12, 0x0a, 0x0220);
+    sw_msp_write(&pins, 0x12, 0x0d, 0x1900);
+    sw_msp_write(&pins, 0x12, 0x07, 0x4000);
+    int16_t audio[16 * 2] = { 0 };
+    g_line_in_mix(audio, 16, 48000, g_line_in_priv);
+    assert(audio[30] == 4000 && audio[31] == -2000);
+
+    /* A partial divider leaves the current channel, including AFC, intact. */
+    sw_tuner_write(&pins, (const uint8_t[]) { 0x07 }, 1);
+    assert(sw_tuner_status(&pins) == 0x42);
+    sw_tuner_write(&pins, (const uint8_t[]) { 0x07, 0x10, 0x8e }, 3);
+    video_input_set_emu_time_override(true, 3200);
+    assert(sw_tuner_status(&pins) == 0x40);
+    memset(b->svga.vram + buf, 0, VIDEO_INPUT_WIDTH * 2u);
+    banshee_vmi_poll(b);
+    assert(!b->vpx.signal && b->svga.vram[buf] == 0);
+    memset(audio, 0, sizeof(audio));
+    g_line_in_mix(audio, 16, 48000, g_line_in_priv);
+    assert(audio[0] == 0 && audio[31] == 0);
+
+    sw_vpx_write_fp(&pins, 0x21, 0x225); /* Composite on VIN2. */
+    banshee_vmi_poll(b);
+    assert(b->vpx.signal && b->svga.vram[buf] == g_pattern_uyvy[0]);
+
+    /* A valid PLL stays locked after the VM's source is disconnected. */
+    sw_tuner_write(&pins, (const uint8_t[]) { 0x8c, 0xa0, pal ? 0x06 : 0x08, pal ? 0xcf : 0x5c }, 4);
+    video_input_set_emu_time_override(true, 4480);
+    assert(sw_tuner_status(&pins) == 0x42); /* 50 kHz reference step. */
+    video_input_shutdown();
+    assert(sw_tuner_status(&pins) == 0x40);
+
+    banshee_close(b);
+    video_input_set_emu_time_override(false, 0);
+    video_input_standard = VIDEO_INPUT_NTSC;
+}
+
+/* FM radio on the NTSC boards' FM1236, the way 3dfxV3TV.sys tunes it: FM
+   mode (P2) on the low band with a 62.5 kHz step and 10.7 MHz IF, the field
+   strength in the status ADC, then MSP autodetection and STATUS. */
+static void
+test_voodoo3_fm_radio(const char *bios)
+{
+    strcpy(g_cfg_bios, bios);
+    video_input_standard = VIDEO_INPUT_NTSC;
+    video_input_set_emu_time_override(true, 1000);
+
+    memset(fm_radio_stations, 0, sizeof(fm_radio_stations));
+    fm_radio_stations[0] = (fm_radio_station_t) { .freq_khz = 95500, .source = FM_RADIO_SOURCE_TONE, .stereo = false };
+    fm_radio_stations[1] = (fm_radio_station_t) { .freq_khz = 101100, .source = FM_RADIO_SOURCE_TONE, .stereo = true };
+    strcpy(fm_radio_stations[1].path, "1000");
+    fm_radio_station_count = 2;
+    fm_radio_apply();
+
+    banshee_t *b = v3_3500_agp_bios_init(&voodoo_3_3500_agp_device);
+    video_input_apply();
+    assert(b->tuner);
+
+    const i2c_pins_t pins = { v3_i2c_set, v3_i2c_get_scl, v3_i2c_get_sda, b };
+    assert(sw_tuner_status(&pins) == 0x80);
+
+    /* 87.5 MHz: (875 * 8 + 856) / 5 = 1571, 87.4875 MHz. No station. */
+    sw_tuner_write(&pins, (const uint8_t[]) { 0xce, 0xac, 0x06, 0x23 }, 4);
+    video_input_set_emu_time_override(true, 3000);
+    assert(sw_tuner_status(&pins) == 0x60);
+    sw_tuner_write(&pins, (const uint8_t[]) { 0x8e, 0xa5 }, 2);
+    sw_msp_write(&pins, 0x10, 0x20, 1);
+    assert(sw_msp_read(&pins, 0x11, 0x7e) == 0); /* no TV carrier in FM mode */
+    assert(sw_msp_read(&pins, 0x11, 0x200) == 0);
+
+    /* 101.1 MHz: divider 1788 (6FCh), 101.05 MHz, 50 kHz low: full strength. */
+    sw_tuner_write(&pins, (const uint8_t[]) { 0xce, 0xac, 0x06, 0xfc }, 4);
+    video_input_set_emu_time_override(true, 5000);
+    assert(sw_tuner_status(&pins) == 0x64);
+    /* P0 set: the ADC reads the AFC, one 62.5 kHz step low of centre. */
+    sw_tuner_write(&pins, (const uint8_t[]) { 0x8e, 0xa5 }, 2);
+    assert(sw_tuner_status(&pins) == 0x69);
+
+    /* Autodetection does not find FM radio; STATUS shows the pilot. */
+    sw_msp_write(&pins, 0x10, 0x20, 1);
+    assert(sw_msp_read(&pins, 0x11, 0x7e) == 0);
+    assert(sw_msp_read(&pins, 0x11, 0x200) == 0x0040);
+    sw_msp_write(&pins, 0x10, 0x20, MSP3405D_STD_FM_RADIO);
+    assert(b->msp.dem[MSP3405D_DEM_STANDARD] == MSP3405D_STD_FM_RADIO);
+    assert(sw_msp_read(&pins, 0x13, 0x18) == 0x7f00);
+
+    /* The tone reaches SCART1 at 0 dB (7303h, as the driver unmutes). */
+    sw_msp_write(&pins, 0x12, 0x0a, 0x0320);
+    sw_msp_write(&pins, 0x12, 0x07, 0x7303);
+    int16_t audio[480 * 2] = { 0 };
+    g_line_in_mix(audio, 480, 48000, g_line_in_priv);
+    int peak_l = 0;
+    int peak_r = 0;
+    for (int i = 0; i < 480; i++) {
+        peak_l = abs(audio[i * 2]) > peak_l ? abs(audio[i * 2]) : peak_l;
+        peak_r = abs(audio[i * 2 + 1]) > peak_r ? abs(audio[i * 2 + 1]) : peak_r;
+    }
+    assert(peak_l > 3500 && peak_l <= 4200);
+    assert(peak_r > 3500 && peak_r <= 4200);
+
+    /* 95.5 MHz is mono: no pilot. */
+    sw_tuner_write(&pins, (const uint8_t[]) { 0xce, 0xac, 0x06, 0xa3 }, 4);
+    video_input_set_emu_time_override(true, 7000);
+    assert(sw_tuner_status(&pins) == 0x64);
+    sw_tuner_write(&pins, (const uint8_t[]) { 0x8e, 0xa5 }, 2);
+    sw_msp_write(&pins, 0x10, 0x20, 1);
+    assert(sw_msp_read(&pins, 0x11, 0x200) == 0);
+
+    /* Back to TV: the radio is off the air. */
+    sw_tuner_write(&pins, (const uint8_t[]) { 0x06, 0xb0, 0x8e, 0xa0 }, 4);
+    memset(audio, 0, sizeof(audio));
+    g_line_in_mix(audio, 480, 48000, g_line_in_priv);
+    assert(audio[0] == 0 && audio[2] == 0);
+
+    banshee_close(b);
+    fm_radio_station_count = 0;
+    fm_radio_apply();
+    video_input_set_emu_time_override(false, 0);
+    printf("test_voodoo3_fm_radio(%s): PASSED\n", bios);
+}
+
+/* Two TV stations on the NTSC board: US channel 3 (61.25 MHz) has station A,
+   channel 4 (67.25 MHz) station B. Each channel gives its own station's
+   picture and sound; 64.25 MHz, between them, gives nothing. */
+static void
+v3_tune_and_check(banshee_t *b, const i2c_pins_t *pins, uint16_t divider, uint64_t *now, int station)
+{
+    const uint32_t buf = 0x100000;
+    const size_t   row = VIDEO_INPUT_WIDTH * 2u;
+
+    sw_tuner_write(pins, (const uint8_t[]) { divider >> 8, divider & 0xff, 0x8e, 0xa0 }, 4);
+    *now += 2000;
+    video_input_set_emu_time_override(true, *now);
+    assert(sw_tuner_status(pins) == (station >= 0 ? 0x42 : 0x40));
+
+    memset(b->svga.vram + buf, 0, row);
+    banshee_vmi_poll(b);
+    banshee_vmi_poll(b);
+    assert(b->vpx.signal == (station >= 0));
+    if (station >= 0)
+        assert(memcmp(b->svga.vram + buf, g_station_uyvy[station], row) == 0);
+    else
+        assert(b->svga.vram[buf] == 0);
+
+    sw_msp_write(pins, 0x10, 0x20, 1);
+    assert(sw_msp_read(pins, 0x11, 0x7e) == (station >= 0 ? 2 : 0));
+    int16_t audio[64 * 2] = { 0 };
+    g_line_in_mix(audio, 64, 48000, g_line_in_priv);
+    static const int16_t expect[2][2] = { { 3000, -1000 }, { 1000, 2000 } };
+    if (station >= 0)
+        assert(audio[126] == expect[station][0] && audio[127] == expect[station][1]);
+    else
+        assert(audio[126] == 0 && audio[127] == 0);
+}
+
+static void
+test_voodoo3_tv_stations(void)
+{
+    strcpy(g_cfg_bios, "voodoo3_3500_agp_ntsc");
+    video_input_standard = VIDEO_INPUT_NTSC;
+    uint64_t now         = 1000;
+    video_input_set_emu_time_override(true, now);
+    memset(g_station_uyvy[0], 0x40, sizeof(g_station_uyvy[0]));
+    memset(g_station_uyvy[1], 0xa0, sizeof(g_station_uyvy[1]));
+
+    memset(tv_stations, 0, sizeof(tv_stations));
+    tv_stations[0] = (tv_station_t) { .channel = 3, .source = TV_STATION_SOURCE_FILE };
+    strcpy(tv_stations[0].path, "station-a");
+    tv_stations[1] = (tv_station_t) { .channel = 4, .source = TV_STATION_SOURCE_FILE };
+    strcpy(tv_stations[1].path, "station-b");
+    tv_station_count = 2;
+    tv_station_apply();
+    g_station_opens = 0;
+
+    banshee_t *b = v3_3500_agp_bios_init(&voodoo_3_3500_agp_device);
+    video_input_apply();
+    const i2c_pins_t pins = { v3_i2c_set, v3_i2c_get_scl, v3_i2c_get_sda, b };
+    program_vpx_640x240_ntsc(&pins);
+    sw_vpx_write_fp(&pins, 0x21, 0x224); /* Tuner on VIN3. */
+    banshee_ext_outl(Video_vidSerialParallelPort, b->vidSerialParallelPort | (1u << 28), b);
+    banshee_ext_outl(Video_vidInAddr0, 0x100000, b);
+    banshee_ext_outl(Video_vidInStride, VIDEO_INPUT_WIDTH * 2u, b);
+    banshee_ext_outl(Video_vidInFormat, (1u << 14) | (6u << 1), b);
+    sw_msp_write(&pins, 0x12, 0x0a, 0x0220);
+    sw_msp_write(&pins, 0x12, 0x0d, 0x1900);
+    sw_msp_write(&pins, 0x12, 0x07, 0x4000);
+
+    /* Programmes open when they are first received. */
+    assert(g_station_opens == 0);
+    v3_tune_and_check(b, &pins, 0x06b0, &now, 0); /* 107 MHz: channel 3 */
+    assert(g_station_opens == 1);
+    v3_tune_and_check(b, &pins, 0x0710, &now, 1); /* 113 MHz: channel 4 */
+    v3_tune_and_check(b, &pins, 0x06e0, &now, -1); /* 110 MHz: between */
+    v3_tune_and_check(b, &pins, 0x06b0, &now, 0);
+    assert(g_station_opens == 2);
+
+    /* Composite still has the VM's video input. */
+    sw_vpx_write_fp(&pins, 0x21, 0x225);
+    banshee_vmi_poll(b);
+    banshee_vmi_poll(b);
+    assert(b->vpx.signal && b->svga.vram[0x100000] == g_pattern_uyvy[0]);
+    sw_vpx_write_fp(&pins, 0x21, 0x224);
+
+    /* A station can carry the video input; the others go off the air when
+       the list changes. The video input off, the station list keeps the
+       card's capture active. */
+    tv_stations[0].source = TV_STATION_SOURCE_VIDEO_INPUT;
+    tv_station_count      = 1;
+    tv_station_apply();
+    v3_tune_and_check(b, &pins, 0x0710, &now, -1);
+    sw_tuner_write(&pins, (const uint8_t[]) { 0x06, 0xb0, 0x8e, 0xa0 }, 4);
+    now += 2000;
+    video_input_set_emu_time_override(true, now);
+    assert(sw_tuner_status(&pins) == 0x42);
+    banshee_vmi_poll(b);
+    const unsigned odd = b->vin_odd;
+    memset(b->svga.vram + 0x100000, 0, VIDEO_INPUT_WIDTH * 2u);
+    banshee_vmi_poll(b);
+    assert(b->vpx.signal);
+    assert(memcmp(b->svga.vram + 0x100000, g_pattern_uyvy + odd * VIDEO_INPUT_WIDTH * 2u, VIDEO_INPUT_WIDTH * 2u) == 0);
+
+    banshee_close(b);
+    tv_station_count = 0;
+    tv_station_apply();
+    video_input_set_emu_time_override(false, 0);
+    printf("test_voodoo3_tv_stations: PASSED\n");
+}
+
+/* The board's tuner receives only its own RF systems: the FM1236 M and N,
+   the FI1216 B/G/H. The MSP's autodetect follows the station's sound carrier. */
+static void
+test_voodoo3_tuner_system(bool pal_board, int standard, uint32_t station_khz, uint32_t if_khz,
+                          bool receives, uint16_t msp_code)
+{
+    strcpy(g_cfg_bios, pal_board ? "voodoo3_3500_agp_pal" : "voodoo3_3500_agp_ntsc");
+    video_input_standard = standard;
+    video_input_set_emu_time_override(true, 1000);
+    banshee_t *b = v3_3500_agp_bios_init(&voodoo_3_3500_agp_device);
+    video_input_apply();
+
+    const i2c_pins_t pins = { v3_i2c_set, v3_i2c_get_scl, v3_i2c_get_sda, b };
+    program_vpx_640x240_ntsc(&pins);
+    if (video_input_standard_is_50hz(standard)) {
+        sw_vpx_write_fp(&pins, 0x20, 0);
+        sw_vpx_write_fp(&pins, 0x120, 23);
+    }
+    sw_vpx_write_fp(&pins, 0x21, 0x224); /* Tuner on VIN3. */
+    banshee_ext_outl(Video_vidSerialParallelPort, b->vidSerialParallelPort | (1u << 28), b);
+    banshee_ext_outl(Video_vidInAddr0, 0x100000, b);
+    banshee_ext_outl(Video_vidInStride, VIDEO_INPUT_WIDTH * 2u, b);
+    banshee_ext_outl(Video_vidInFormat, (1u << 14) | (6u << 1), b);
+    assert(sw_tuner_status(&pins) == 0x80);
+
+    const uint32_t lo_khz  = station_khz + if_khz;
+    const uint16_t divider = (uint16_t) ((lo_khz * 2u + 62u) / 125u);
+    const uint8_t  band    = (station_khz < 160000) ? 0xa0 : 0x30;
+    sw_tuner_write(&pins, (const uint8_t[]) { 0x8e, band, divider >> 8, divider & 0xff }, 4);
+    video_input_set_emu_time_override(true, 3000);
+    assert(sw_tuner_status(&pins) == (receives ? 0x42 : 0x40));
+
+    banshee_vmi_poll(b);
+    assert(b->vpx.signal == receives);
+    sw_msp_write(&pins, 0x10, 0x20, 1);
+    assert(sw_msp_read(&pins, 0x11, 0x7e) == (receives ? msp_code : 0));
+
+    banshee_close(b);
+    video_input_set_emu_time_override(false, 0);
+    video_input_standard = VIDEO_INPUT_NTSC;
+}
+
+static void
+test_voodoo3_tuner_systems(void)
+{
+    /* NTSC board: Argentina's PAL-N and Japan's J1 (at the US IF); not B. */
+    test_voodoo3_tuner_system(false, VIDEO_INPUT_PAL_N, 61250, 45750, true, 2);
+    test_voodoo3_tuner_system(false, VIDEO_INPUT_NTSC_M_JP, 91250, 45750, true, 2);
+    test_voodoo3_tuner_system(false, VIDEO_INPUT_PAL_B, 48250, 45750, false, 0);
+    /* PAL board: UHF 36 in G and SECAM G; not I, K or L. */
+    test_voodoo3_tuner_system(true, VIDEO_INPUT_PAL_G, 591250, 38900, true, 3);
+    test_voodoo3_tuner_system(true, VIDEO_INPUT_SECAM_G, 591250, 38900, true, 3);
+    test_voodoo3_tuner_system(true, VIDEO_INPUT_PAL_I, 591250, 38900, false, 0);
+    test_voodoo3_tuner_system(true, VIDEO_INPUT_SECAM_L, 591250, 38900, false, 0);
+    printf("test_voodoo3_tuner_systems: PASSED\n");
 }
 
 /* ---- Cirrus GD5446 / GD5480 I2C & CRTC helpers ---- */
@@ -1192,6 +1603,14 @@ test_cirrus_gd5446_px4072(void)
     assert(sw_vpx_read_direct(&pins, 0x02u) == 0x80u);
     assert((sw_vpx_read_direct(&pins, 0x29u) & 4u) == 0u);
     assert(sw_px4072_read_fp(&pins, 0x50u) == 0x400u);
+    vpx3225d_field(&g->vpx, true, VIDEO_INPUT_SECAM_LC, false);
+    assert(sw_px4072_read_fp(&pins, 0xf3u) == 0x7c8u);
+    assert(sw_px4072_read_fp(&pins, 0xebu) == 312u);
+    vpx3225d_field(&g->vpx, true, VIDEO_INPUT_PAL_60, false);
+    assert(sw_px4072_read_fp(&pins, 0xf3u) == 0x3d8u);
+    assert(sw_px4072_read_fp(&pins, 0xebu) == 262u);
+    vpx3225d_field(&g->vpx, false, VIDEO_INPUT_NTSC_M, false);
+    assert(sw_px4072_read_fp(&pins, 0xf3u) == 0x020u);
 
     /* Program CL-PX4072 per PX4072.INI */
     sw_vpx_write_direct(&pins, 0x33u, 0x8eu);
@@ -1531,6 +1950,23 @@ test_saa7114_capture(void)
     assert(memcmp(b->svga.vram + buf, g_pattern_uyvy, VIDEO_INPUT_WIDTH * 2u) == 0);
     assert((banshee_ext_inl(Video_vidInStatusCurrentLine, b) >> 16 & 3u) == 0);
 
+    /* Select AI12, the tuner input on the alternate decoder. */
+    sw_i2c_start(&pins);
+    assert(sw_i2c_write_byte(&pins, SAA7114_I2C_ADDR << 1));
+    assert(sw_i2c_write_byte(&pins, 0x02));
+    assert(sw_i2c_write_byte(&pins, 0x01));
+    sw_i2c_stop(&pins);
+    memset(b->svga.vram + buf, 0, VIDEO_INPUT_WIDTH * 2u);
+    banshee_vmi_poll(b);
+    assert(b->svga.vram[buf] == 0);
+
+    video_input_set_emu_time_override(true, 1000);
+    sw_tuner_write(&pins, (const uint8_t[]) { 0x06, 0xb0, 0x8e, 0xa0 }, 4);
+    video_input_set_emu_time_override(true, 2024);
+    banshee_vmi_poll(b);
+    assert(memcmp(b->svga.vram + buf, g_pattern_uyvy, VIDEO_INPUT_WIDTH * 2u) == 0);
+    video_input_set_emu_time_override(false, 0);
+
     banshee_close(b);
     g_cfg_video_decoder = 0;
 }
@@ -1555,6 +1991,167 @@ test_cirrus_direct_accupak(void)
     gd54xx_close(g);
 }
 
+/* Scenic/MX2 register access via the same Direct Read/Write interface as the LPB. */
+static void
+mx2_test_i2c_set(void *ctx, bool scl, bool sda)
+{
+    scenic_mx2_direct_write(ctx, 0x100060, 0x10 | scl | (sda << 1));
+}
+
+static bool
+mx2_test_i2c_sda(void *ctx)
+{
+    return (scenic_mx2_direct_read(ctx, 0x300060) & 8) != 0;
+}
+
+static uint8_t
+saa7110_test_read(const i2c_pins_t *pins, uint8_t address)
+{
+    sw_i2c_start(pins);
+    assert(sw_i2c_write_byte(pins, address | 1));
+    const uint8_t value = sw_i2c_read_byte(pins, false);
+    sw_i2c_stop(pins);
+    return value;
+}
+
+typedef struct mx2_capture_t {
+    int     width, height, fields;
+    uint8_t line[SCENIC_MX2_MAX_WIDTH * 2];
+} mx2_capture_t;
+
+static const uint8_t saa7110_setup[] = { 0x06, 0x18, 0x90, 0, 0x2c, 0x40, 0x46, 0, 0, 0, 0, 0, 0x8b };
+
+static void
+saa7110_test_setup(const i2c_pins_t *pins, uint8_t address)
+{
+    sw_i2c_start(pins);
+    assert(sw_i2c_write_byte(pins, address));
+    assert(sw_i2c_write_byte(pins, 0x0d));
+    for (unsigned i = 0; i < sizeof(saa7110_setup); i++)
+        assert(sw_i2c_write_byte(pins, saa7110_setup[i]));
+    sw_i2c_stop(pins);
+}
+
+static void
+mx2_test_frame(void *priv, int width, int height, scenic_mx2_line_fn get_line, void *src)
+{
+    mx2_capture_t *capture = priv;
+    capture->width        = width;
+    capture->height       = height;
+    capture->fields++;
+    get_line(src, 0, capture->line);
+}
+
+static void
+test_saa7110_capture(void)
+{
+    mx2_capture_t           capture = { 0 };
+    const scenic_mx2_host_t host    = { .priv = &capture, .frame = mx2_test_frame };
+    scenic_mx2_t           *mx2     = scenic_mx2_init(&host, 0, SCENIC_MX2_DIGITIZER_SAA7110);
+    const i2c_pins_t        pins    = { .set = mx2_test_i2c_set, .get_sda = mx2_test_i2c_sda, .ctx = mx2 };
+    pc_timer_t             *field   = last_added_timer;
+
+    assert(scenic_mx2_direct_read(mx2, 0x300500) == 0x40000);
+    assert(scenic_mx2_direct_read(mx2, 0x300060) == 0);
+    sw_i2c_start(&pins);
+    assert(!sw_i2c_write_byte(&pins, 0x9c)); /* SA is strapped high. */
+    sw_i2c_stop(&pins);
+    assert(saa7110_test_read(&pins, 0x9e) == 0x01);
+
+    video_input_sync_active();
+    scenic_mx2_direct_write(mx2, 0x100500, 1);
+    field->callback(field->priv);
+    assert(capture.fields == 0); /* Outputs are high impedance after reset. */
+
+    /* Write a block starting at MODE, with auto field detection and CCIR gains. */
+    saa7110_test_setup(&pins, 0x9e);
+    assert(saa7110_test_read(&pins, 0x9e) == 0x21);
+
+    field->callback(field->priv);
+    assert(capture.fields == 1 && capture.width == 640 && capture.height == 240);
+    assert(memcmp(capture.line, (const uint8_t[]) { 0x20, 0x31, 0x80, 0x32 }, 4) == 0);
+    assert(scenic_mx2_direct_read(mx2, 0x300500) == 0x40101);
+
+    scenic_mx2_direct_write(mx2, 0x100500, 0x21);
+    video_input_standard = VIDEO_INPUT_PAL;
+    video_input_apply();
+    field->callback(field->priv);
+    assert(saa7110_test_read(&pins, 0x9e) == 0x03);
+    assert(capture.fields == 2 && capture.width == 768 && capture.height == 288);
+    assert(memcmp(capture.line, (const uint8_t[]) { 0x30, 0x20, 0x30, 0x80 }, 4) == 0);
+
+    video_input_standard = VIDEO_INPUT_SECAM_B;
+    video_input_apply();
+    field->callback(field->priv);
+    assert(saa7110_test_read(&pins, 0x9e) == 0x03);
+    assert(capture.fields == 3 && capture.line[1] == 0x80);
+    sw_i2c_start(&pins);
+    assert(sw_i2c_write_byte(&pins, 0x9e));
+    assert(sw_i2c_write_byte(&pins, 0x0d));
+    assert(sw_i2c_write_byte(&pins, 0x07)); /* Select SECAM chroma. */
+    sw_i2c_stop(&pins);
+    field->callback(field->priv);
+    assert(capture.fields == 4 && capture.line[1] == 0x20);
+
+    video_input_shutdown();
+    assert(!(field->flags & TIMER_ENABLED));
+    assert(saa7110_test_read(&pins, 0x9e) == 0x40);
+    assert(scenic_mx2_direct_read(mx2, 0x300500) == 0x40021);
+    scenic_mx2_reset(mx2);
+    assert(saa7110_test_read(&pins, 0x9e) == 0x01);
+    scenic_mx2_close(mx2);
+    video_input_standard = VIDEO_INPUT_NTSC;
+}
+
+static void
+mx2_test_lpb_set(void *ctx, bool scl, bool sda)
+{
+    i2c_gpio_set(ctx, scl, sda);
+}
+
+static bool
+mx2_test_lpb_sda(void *ctx)
+{
+    return i2c_gpio_get_sda(ctx);
+}
+
+static void
+mx2_test_video_in(void *priv, int lines, int line_bytes, scenic_mx2_line_fn get_line, void *src)
+{
+    mx2_test_frame(priv, line_bytes / 2, lines, get_line, src);
+}
+
+static void
+test_diamond_saa7110_lpb(void)
+{
+    mx2_capture_t capture = { 0 };
+    void         *gpio    = i2c_gpio_init("Diamond LPB");
+    const scenic_mx2_host_t host = {
+        .priv           = &capture,
+        .i2c_bus        = i2c_gpio_get_bus(gpio),
+        .video_in       = mx2_test_video_in,
+        .saa7110_on_lpb = 1
+    };
+    const i2c_pins_t pins = { .set = mx2_test_lpb_set, .get_sda = mx2_test_lpb_sda, .ctx = gpio };
+    scenic_mx2_t    *mx2  = scenic_mx2_init(&host, 0, SCENIC_MX2_DIGITIZER_SAA7110);
+    pc_timer_t      *field = last_added_timer;
+
+    assert(saa7110_test_read(&pins, 0x9e) == 0x01);
+    saa7110_test_setup(&pins, 0x9e);
+    video_input_sync_active();
+    field->callback(field->priv);
+    assert(capture.fields == 1 && capture.width == 640 && capture.height == 240);
+    assert(memcmp(capture.line, (const uint8_t[]) { 0x30, 0x20, 0x31, 0x80 }, 4) == 0);
+    assert((scenic_mx2_direct_read(mx2, 0x300500) & 1) == 0);
+
+    scenic_mx2_close(mx2);
+    sw_i2c_start(&pins);
+    assert(!sw_i2c_write_byte(&pins, 0x9e));
+    sw_i2c_stop(&pins);
+    i2c_gpio_close(gpio);
+    video_input_shutdown();
+}
+
 int
 main(void)
 {
@@ -1563,7 +2160,15 @@ main(void)
     video_input_mode     = VIDEO_INPUT_IMAGE;
     video_input_standard = VIDEO_INPUT_NTSC;
 
+    test_saa7110_capture();
+    test_diamond_saa7110_lpb();
     test_voodoo3_3500();
+    test_voodoo3_tuner(false);
+    test_voodoo3_tuner(true);
+    test_voodoo3_tuner_systems();
+    test_voodoo3_tv_stations();
+    test_voodoo3_fm_radio("voodoo3_3500_agp_ntsc");
+    test_voodoo3_fm_radio("voodoo3_3500_se_agp");
     test_saa7114_capture();
     test_cirrus_gd5446();
     test_cirrus_direct_accupak();

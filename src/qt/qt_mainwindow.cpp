@@ -28,8 +28,9 @@
 #include "qt_specifydimensions.h"
 #include "qt_soundgain.hpp"
 #include "qt_midilcd.hpp"
-#include "qt_models_common.hpp"
 #include "qt_preferences.hpp"
+#include "qt_models_common.hpp"
+#include "qt_pcidevicelist.hpp"
 #include "qt_mcadevicelist.hpp"
 #include "qt_eisadevicelist.hpp"
 #include "qt_memoryviewer.hpp"
@@ -195,7 +196,8 @@ static BMessageFilter *filter;
 #include <86box/cpu_events.h>
 
 extern void     qt_mouse_capture(int);
-extern "C" int startblit_timeout(int timeout_ms);
+extern "C" int  startblit_timeout(int timeout_ms);
+extern void     qt_update_tablet_cursor();
 extern "C" void qt_blit(int x, int y, int w, int h, monitor_t *monitor);
 
 extern MainWindow *main_window;
@@ -505,6 +507,7 @@ MainWindow::MainWindow(QWidget *parent)
 
     connect(this, &MainWindow::hardResetCompleted, this, [this]() {
         refreshDisplayRatioActions();
+        ui->actionPCI_devices->setVisible(machine_has_bus(machine, MACHINE_BUS_PCI));
         ui->actionMCA_devices->setVisible(machine_has_bus(machine, MACHINE_BUS_MCA));
         ui->actionEISA_devices->setVisible(machine_has_bus(machine, MACHINE_BUS_EISA));
         ui_update_force_interpreter();
@@ -534,9 +537,7 @@ MainWindow::MainWindow(QWidget *parent)
 
         ui->menuInput_device->menuAction()->setVisible(tablet_type);
 
-        if (mouse_input_mode >= 1 && QApplication::overrideCursor())
-            while (QApplication::overrideCursor())
-                QApplication::restoreOverrideCursor();
+        qt_update_tablet_cursor();
         ui->menuTablet_tool->menuAction()->setVisible(tablet_type && (strstr(tablet_get_internal_name(tablet_type), "wacom") != NULL));
 
         bool enable_comp_option = false;
@@ -966,14 +967,13 @@ MainWindow::MainWindow(QWidget *parent)
     actGroup->setExclusive(true);
 
     connect(actGroup, &QActionGroup::triggered, this, [this](QAction *action) {
-        while (QApplication::overrideCursor())
-            QApplication::restoreOverrideCursor();
         if (action == ui->actionMouse)
             mouse_input_mode = 0;
         if (action == ui->actionTablet)
             mouse_input_mode = 1;
         if (action == ui->actionTablet_Crosshair)
             mouse_input_mode = 2;
+        qt_update_tablet_cursor();
     });
 
     auto orig_mouse_input_mode_initial = mouse_input_mode_initial;
@@ -2215,6 +2215,7 @@ MainWindow::refreshMediaMenu()
     status->setDynarecMenu(dynarecMenu);
     status->setPcCardMenu(pcCardMenu);
     status->refresh(ui->statusbar);
+    ui->actionPCI_devices->setVisible(machine_has_bus(machine, MACHINE_BUS_PCI));
     ui->actionMCA_devices->setVisible(machine_has_bus(machine, MACHINE_BUS_MCA));
     ui->actionEISA_devices->setVisible(machine_has_bus(machine, MACHINE_BUS_EISA));
     updatePowerOffAction();
@@ -3282,6 +3283,13 @@ MainWindow::on_actionRenderer_options_triggered()
             }
         }
     }
+}
+
+void
+MainWindow::on_actionPCI_devices_triggered()
+{
+    if (const auto dlg = new PCIDeviceList(this))
+        dlg->exec();
 }
 
 void

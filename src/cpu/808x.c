@@ -43,7 +43,7 @@
 #include <86box/plat_unused.h>
 #include "x86_interrupt.h"
 #include "vx0_biu.h"
-#include "808x_marty_86box.h"
+#include "xtce_86box.h"
 
 /* Is the CPU 8088 or 8086. */
 int is8086 = 0;
@@ -271,8 +271,8 @@ i808x_wait(int c, int bus)
 void
 sub_cycles(int c)
 {
-    if (m808x_86box_active()) {
-        m808x_86box_external_sub_cycles(c);
+    if (xtce_active()) {
+        xtce_sub_cycles(c);
         return;
     }
 
@@ -728,11 +728,6 @@ reset_808x(int hard)
                               pfq_get_pos, pfq_get_ip, pfq_get_prefetching,
                               pfq_get_size, i808x_wait);
 
-    if (m808x_86box_should_use()) {
-        m808x_86box_reset(hard);
-        return;
-    }
-
     is_new_biu = 0;
     biu_cycles = 0;
     in_rep     = 0;
@@ -794,6 +789,9 @@ set_ip(uint16_t new_ip)
 uint16_t
 ip_808x(void)
 {
+    if (xtce_active())
+        return xtce_ip();
+
     return (cpu_state.pc - (is_new_biu && biu_queue_preload)) & 0xffff;
 }
 
@@ -803,6 +801,11 @@ ip_808x(void)
 void
 flush_prefetch_808x(void)
 {
+    if (xtce_active()) {
+        xtce_flush_prefetch();
+        return;
+    }
+
     if (is_new_biu) {
         cpu_state.pc = ip_808x();
         biu_suspend_fetch();
@@ -821,6 +824,9 @@ queue_peek_808x(uint8_t *buf, int max)
 {
     int n = 0;
 
+    if (xtce_active())
+        return xtce_queue_peek(buf, max);
+
     if (is_new_biu)
         return biu_pfq_peek(buf, max);
 
@@ -834,6 +840,11 @@ queue_peek_808x(uint8_t *buf, int max)
 void
 set_ip_808x(uint16_t new_ip)
 {
+    if (xtce_active()) {
+        xtce_set_ip(new_ip);
+        return;
+    }
+
     biu_queue_preload = 0;
     cpu_state.pc      = new_ip;
     flush_prefetch_808x();
@@ -843,8 +854,8 @@ set_ip_808x(uint16_t new_ip)
 void
 refreshread(void)
 {
-    if (m808x_86box_active()) {
-        m808x_86box_refresh();
+    if (xtce_active()) {
+        xtce_refresh();
         return;
     }
 
@@ -1051,8 +1062,8 @@ seteaq(uint64_t val)
 #undef FPU_8087
 
 /* For the debugger: whether the 8087 tables hold nothing for ESC op (D8-DF)
-   with ModR/M byte modrm. vx0.c and 808x_marty_86box.c dispatch through
-   their own copies of the same tables. */
+   with ModR/M byte modrm. vx0.c dispatches through
+   its own copy of the same tables. */
 int
 fpu_8087_op_illegal(uint8_t op, uint8_t modrm)
 {
@@ -1072,6 +1083,70 @@ fpu_8087_op_illegal(uint8_t op, uint8_t modrm)
     if ((op == 0xd8) || (op == 0xdc))
         return t[(modrm >> 3) & 0x1f] == FPU_ILLEGAL_a16;
     return t[modrm] == FPU_ILLEGAL_a16;
+}
+
+/* Runs an 8087 ESC instruction for the XTCE cores, which have done the bus cycles. seg_base is the segment base of the operand. */
+void
+fpu_8087_exec(uint8_t op, uint8_t modrm, uint16_t ea, uint32_t seg_base)
+{
+    const uint8_t  saved_opcode  = opcode;
+    const uint32_t saved_rmdat   = rmdat;
+    const uint32_t saved_easeg   = easeg;
+    const int32_t  saved_rm_data = cpu_state.rm_data.rm_mod_reg_data;
+    const uint16_t saved_pc      = cpu_state.pc;
+
+    opcode           = op;
+    rmdat            = modrm;
+    cpu_mod          = (modrm >> 6) & 3;
+    cpu_reg          = (modrm >> 3) & 7;
+    cpu_rm           = modrm & 7;
+    cpu_state.eaaddr = ea;
+    easeg            = seg_base;
+
+    x87_op = ((op & 0x07) << 8) | (modrm & 0xff);
+
+    if (!hasfpu) {
+        if (cpu_mod != 3)
+            (void) readmemw(easeg, ea);
+    } else if (fpu_softfloat) {
+        switch (op) {
+            case 0xd8: ops_sf_fpu_8087_d8[(modrm >> 3) & 0x1f](modrm); break;
+            case 0xd9: ops_sf_fpu_8087_d9[modrm](modrm); break;
+            case 0xda: ops_sf_fpu_8087_da[modrm](modrm); break;
+            case 0xdb: ops_sf_fpu_8087_db[modrm](modrm); break;
+            case 0xdc: ops_sf_fpu_8087_dc[(modrm >> 3) & 0x1f](modrm); break;
+            case 0xdd: ops_sf_fpu_8087_dd[modrm](modrm); break;
+            case 0xde: ops_sf_fpu_8087_de[modrm](modrm); break;
+            case 0xdf: ops_sf_fpu_8087_df[modrm](modrm); break;
+            default: break;
+        }
+    } else {
+        switch (op) {
+            case 0xd8: ops_fpu_8087_d8[(modrm >> 3) & 0x1f](modrm); break;
+            case 0xd9: ops_fpu_8087_d9[modrm](modrm); break;
+            case 0xda: ops_fpu_8087_da[modrm](modrm); break;
+            case 0xdb: ops_fpu_8087_db[modrm](modrm); break;
+            case 0xdc: ops_fpu_8087_dc[(modrm >> 3) & 0x1f](modrm); break;
+            case 0xdd: ops_fpu_8087_dd[modrm](modrm); break;
+            case 0xde: ops_fpu_8087_de[modrm](modrm); break;
+            case 0xdf: ops_fpu_8087_df[modrm](modrm); break;
+            default: break;
+        }
+    }
+
+    cpu_state.fpu_op = x87_op;
+    cpu_state.fpu_CS = cpu_state.temp_CS;
+    cpu_state.fpu_cs = cpu_state.temp_cs;
+    cpu_state.fpu_pc = cpu_state.temp_pc;
+    cpu_state.fpu_DS = saved_easeg >> 4;
+    cpu_state.fpu_ds = saved_easeg;
+    cpu_state.fpu_ea = cpu_state.eaaddr;
+
+    cpu_state.pc                      = saved_pc;
+    cpu_state.rm_data.rm_mod_reg_data = saved_rm_data;
+    easeg                             = saved_easeg;
+    rmdat                             = saved_rmdat;
+    opcode                            = saved_opcode;
 }
 
 /* Pushes a word to the stack. */
@@ -3508,11 +3583,6 @@ execx86_instruction(void)
 void
 execx86(int cycs)
 {
-    if (m808x_86box_should_use()) {
-        execx86_new(cycs);
-        return;
-    }
-
     cycles += cycs;
 
     while (cycles > 0) {

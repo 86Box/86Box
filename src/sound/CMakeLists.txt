@@ -19,6 +19,7 @@ add_library(snd OBJECT
     sound.c
     snd_backend.c
     snd_source.c
+    fm_radio.c
     snd_opl.c
     snd_opl2_nuked.c
     snd_opl3_nuked.c
@@ -86,6 +87,7 @@ add_library(snd OBJECT
     snd_ymz263b.c
     snd_optimc.c
     snd_opl_esfm.c
+    snd_fm_worker.c
     snd_pc98_opn.cpp
     snd_pc98_26k.c
     snd_pc98_86.c

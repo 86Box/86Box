@@ -96,6 +96,7 @@ typedef struct cga_t {
 
     uint64_t   dispontime;
     uint64_t   dispofftime;
+    uint8_t    slot_phase; /* Hdots of the free-running 16-hdot memory cycle at the start of the line. */
     pc_timer_t timer;
 
     int firstline;

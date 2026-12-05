@@ -558,12 +558,19 @@ tex_setup(raster_t *r, int n)
         t->max_level = (ctrl >> 12) & 0xf;
 
     /* texXprEn is a colour key, not an alpha test: a texel equal to
-       TexXprClr (26h) is dropped. S3's Windows 9x OpenGL ICD and D3D driver
-       set it on every stage with a key of 0, which only drops black texels
-       of zero alpha (they add nothing under the usual blends); dropping
-       every zero-alpha texel loses additive layers such as the Quake III
-       menu banner. The key is held in the texel's own format, so convert it
-       like a texel; for S3TC, the zero key matches transparent black. */
+       TexXprClr (26h) gets alpha 0, and the alpha test and alpha blending
+       decide what that does. The texel is not dropped on its own: S3's
+       Windows 9x OpenGL ICD and D3D driver set texXprEn on every stage
+       with a key of 0, and Mesa sets it on Savage4 without loading the key
+       ("needed to get alphatest and alpha blending working properly"), so
+       a discard would punch holes wherever an opaque texture is pure black
+       (the occupants in Midtown Madness' rear windows). Mesa's Savage3D
+       note that a zero key "makes all black texels transparent in some
+       texture environment modes" fits a forced alpha. Zero-alpha texels
+       themselves are kept: dropping them loses additive layers such as
+       the Quake III menu banner. The key is held in the texel's own
+       format, so convert it like a texel; for S3TC, the zero key matches
+       transparent black. */
     t->xpr_key = 0;
     if (t->xpr && !t->s3tc) {
         uint32_t key = dev->s3d.regs[R_TEXXPRCLR];
@@ -2869,9 +2876,9 @@ draw_triangle_body(const raster_t *r, tex_cache_t *tc, int tid, int nthr, const 
 
     /* Depth first, before any shading: without stencil, a pixel that fails
        it writes nothing. Its Z write waits for the tests that come after
-       shading in the pipeline (alpha test, texture colour key). */
+       shading in the pipeline (the alpha test). */
     early_z    = r->z_en && !r->st_en;
-    defer_z    = r->a_test || (need_t0 && r->tex[0].xpr);
+    defer_z    = r->a_test;
     skip_shade = early_z && !r->draw_en && !defer_z;
 
     /* The attributes to interpolate. */
@@ -3113,7 +3120,7 @@ draw_triangle_body(const raster_t *r, tex_cache_t *tc, int tid, int nthr, const 
                 uint32_t texel = tex_sample(tc, &r->tex[0], u, vv, lod);
 
                 if (r->tex[0].xpr && (texel == r->tex[0].xpr_key))
-                    continue;
+                    texel &= 0x00ffffff;
                 apply_texture_fast(r, &r->tex[0], texel, diff, c);
             }
             if (need_t1) {

@@ -15,6 +15,7 @@
 #include <86box/timer.h>
 #include <86box/thread.h>
 #include <86box/video.h>
+#include <86box/vid_s3_scenic_mx2.h>
 #include <86box/vid_video_input.h>
 
 #ifdef RDV2X_RESEARCH_CARD
@@ -29,24 +30,49 @@ char video_input_image[1024];
 char video_input_file[1024];
 char video_input_url[1024];
 char video_input_ffmpeg[1024];
+int  video_input_rf_channel = 0;
+
+/* The source audio already pulled, kept for readers that lag the first. */
+#define AUDIO_HUB_FRAMES 16384u
+#define AUDIO_HUB_LAG    (AUDIO_HUB_FRAMES / 2u)
+
+/* A picture and sound source: the VM's video input, or a TV station's
+ * programme (opened on first use). */
+struct video_input_source_t {
+    const video_input_host_ops_t *ops; /* while open */
+    void                         *ctx;
+    bool                          is_main;
+    bool                          tried; /* station programmes open once */
+    int                           mode;
+    char                          path[1024];
+    uint64_t                      epoch; /* changes with every open and close */
+    uint64_t                      hub_wr; /* frames pulled since it opened */
+    int16_t                       hub[AUDIO_HUB_FRAMES * 2u];
+    struct video_input_source_t  *next;
+};
 
 struct video_input_consumer_t {
     video_input_notify_cb_t        on_change;
     void                          *priv;
+    video_input_source_t          *src;      /* what it receives; NULL: nothing */
+    video_input_source_t          *held_src; /* where held_ref came from */
     void                          *held_ref;
     video_input_frame_t            held_frame;
     struct video_input_consumer_t *next;
 };
 
-/* host_ctx is opened and closed on the CPU thread (resets) or on the UI thread
- * while the CPU is parked (live Apply), but pause changes arrive from whichever
- * thread changes the run state. host_lock serializes every host_ctx access. */
+/* Sources are opened and closed on the CPU thread (resets) or on the UI
+ * thread while the CPU is parked (live Apply); station programmes also open
+ * on first use from the sound thread. Pause changes arrive from whichever
+ * thread changes the run state. host_lock serializes every source access. */
 static mutex_t                      *host_lock;
 static const video_input_host_ops_t *host_ops;
-static const video_input_host_ops_t *active_ops;
-static void                         *host_ctx;
+static video_input_source_t          main_source = { .is_main = true };
+static video_input_source_t         *station_sources;
+static uint64_t                      source_epochs;
 static video_input_consumer_t       *consumers;
 static bool                          current_paused;
+static bool                          stations_present;
 static bool                          emu_time_override_enabled;
 static uint64_t                      emu_time_override_us;
 
@@ -69,43 +95,57 @@ static void
 release_consumer_frame(video_input_consumer_t *c)
 {
     if (c && c->held_ref) {
-        if (active_ops->release_frame)
-            active_ops->release_frame(host_ctx, c->held_ref);
+        if (c->held_src && c->held_src->ops && c->held_src->ops->release_frame)
+            c->held_src->ops->release_frame(c->held_src->ctx, c->held_ref);
         c->held_ref = NULL;
     }
-    if (c)
+    if (c) {
+        c->held_src = NULL;
         memset(&c->held_frame, 0, sizeof(c->held_frame));
-}
-
-static void
-release_all_consumer_frames(void)
-{
-    for (video_input_consumer_t *c = consumers; c != NULL; c = c->next)
-        release_consumer_frame(c);
+    }
 }
 
 static void
 notify_all_consumers(void)
 {
-    const bool active = host_ctx != NULL;
-    const bool pal    = video_input_is_pal();
+    const bool active  = main_source.ctx != NULL || stations_present;
+    const bool is_50hz = video_input_is_50hz();
     for (video_input_consumer_t *c = consumers; c != NULL; c = c->next) {
         if (c->on_change)
-            c->on_change(c->priv, active, pal);
+            c->on_change(c->priv, active, is_50hz);
     }
 }
 
 /* Callers hold host_lock. */
 static void
+close_source(video_input_source_t *s)
+{
+    s->epoch  = ++source_epochs;
+    s->hub_wr = 0;
+    for (video_input_consumer_t *c = consumers; c != NULL; c = c->next) {
+        if (c->held_src == s)
+            release_consumer_frame(c);
+    }
+    if (s->ctx) {
+        if (s->ops && s->ops->close)
+            s->ops->close(s->ctx);
+        s->ctx = NULL;
+    }
+    s->ops   = NULL;
+    s->tried = false;
+}
+
+static void
 close_host_source(void)
 {
-    release_all_consumer_frames();
-    if (host_ctx) {
-        if (active_ops->close)
-            active_ops->close(host_ctx);
-        host_ctx = NULL;
-    }
-    active_ops = NULL;
+    close_source(&main_source);
+}
+
+static void
+close_station_sources(void)
+{
+    for (video_input_source_t *s = station_sources; s != NULL; s = s->next)
+        close_source(s);
 }
 
 static const video_input_host_ops_t *
@@ -128,6 +168,42 @@ current_config(void)
     return cfg;
 }
 
+/* Opens a station's programme the first time it is received. Callers hold
+ * host_lock. Returns whether the source is open. */
+static bool
+source_ready(video_input_source_t *s)
+{
+    if (!s)
+        return false;
+    if (!s->is_main && !s->tried) {
+        s->tried = true;
+        const video_input_host_ops_t *ops = source_ops(s->mode);
+        if (ops && ops->open) {
+            const video_input_config_t cfg = {
+                .mode        = s->mode,
+                .standard    = video_input_standard,
+                .image_path  = s->path,
+                .file_path   = s->path,
+                .stream_url  = s->path,
+                .ffmpeg_path = video_input_ffmpeg
+            };
+            char err[256];
+            err[0] = '\0';
+            s->ctx = ops->open(&cfg, err, sizeof(err));
+            if (!s->ctx && err[0] != '\0')
+                pclog("TV station: %s\n", err);
+            if (s->ctx) {
+                s->ops    = ops;
+                s->epoch  = ++source_epochs;
+                s->hub_wr = 0;
+                if (ops->set_paused)
+                    ops->set_paused(s->ctx, current_paused);
+            }
+        }
+    }
+    return s->ctx != NULL;
+}
+
 void
 video_input_set_host_ops(const video_input_host_ops_t *ops)
 {
@@ -135,8 +211,8 @@ video_input_set_host_ops(const video_input_host_ops_t *ops)
     if (!host_lock)
         host_lock = thread_create_mutex();
     host_lock_acquire();
-    if (host_ctx)
-        close_host_source();
+    close_host_source();
+    close_station_sources();
     host_ops = ops;
     host_lock_release();
 }
@@ -148,9 +224,105 @@ video_input_has_host_backend(void)
 }
 
 bool
-video_input_is_pal(void)
+video_input_is_50hz(void)
 {
-    return video_input_standard == VIDEO_INPUT_PAL;
+    return video_input_standard_is_50hz(video_input_standard);
+}
+
+enum {
+    RF_PLAN_US,
+    RF_PLAN_JP,
+    RF_PLAN_CCIR_VHF,
+    RF_PLAN_OIRT_VHF,
+    RF_PLAN_FR_VHF,
+    RF_PLAN_UHF
+};
+
+static const video_input_rf_plan_t rf_plans[] = {
+    [RF_PLAN_US]       = { "", 3, 4, 3 },
+    [RF_PLAN_JP]       = { "J", 1, 2, 1 },
+    [RF_PLAN_CCIR_VHF] = { "E", 2, 12, 2 },
+    [RF_PLAN_OIRT_VHF] = { "R", 1, 12, 1 },
+    [RF_PLAN_FR_VHF]   = { "", 2, 4, 2 },
+    [RF_PLAN_UHF]      = { "E", 21, 69, 36 }
+};
+
+static int
+rf_plan_index(int standard)
+{
+    switch (standard) {
+        case VIDEO_INPUT_NTSC_M:
+        case VIDEO_INPUT_NTSC_KR:
+        case VIDEO_INPUT_PAL_M:
+        case VIDEO_INPUT_PAL_N:
+        case VIDEO_INPUT_PAL_NC:
+            return RF_PLAN_US;
+        case VIDEO_INPUT_NTSC_M_JP:
+            return RF_PLAN_JP;
+        case VIDEO_INPUT_PAL_B:
+        case VIDEO_INPUT_SECAM_B:
+            return RF_PLAN_CCIR_VHF;
+        case VIDEO_INPUT_PAL_D:
+        case VIDEO_INPUT_SECAM_D:
+            return RF_PLAN_OIRT_VHF;
+        case VIDEO_INPUT_SECAM_LC:
+            return RF_PLAN_FR_VHF;
+        default: /* G/H/I/K/L, and PAL-60 from a European VCR's modulator */
+            return RF_PLAN_UHF;
+    }
+}
+
+const video_input_rf_plan_t *
+video_input_rf_plan(int standard)
+{
+    return &rf_plans[rf_plan_index(standard)];
+}
+
+uint32_t
+video_input_rf_channel_hz(int standard, int channel)
+{
+    static const uint32_t oirt_band1_2[] = { 49750000, 59250000, 77250000, 85250000, 93250000 };
+    static const uint32_t fr_band1[]     = { 55750000, 60500000, 63750000 };
+    const int             plan           = rf_plan_index(standard);
+
+    if (channel < rf_plans[plan].first || channel > rf_plans[plan].last)
+        return 0;
+    switch (plan) {
+        case RF_PLAN_US:
+            return 61250000u + 6000000u * (channel - 3);
+        case RF_PLAN_JP:
+            return 91250000u + 6000000u * (channel - 1);
+        case RF_PLAN_CCIR_VHF:
+            if (channel <= 4)
+                return 48250000u + 7000000u * (channel - 2);
+            return 175250000u + 7000000u * (channel - 5);
+        case RF_PLAN_OIRT_VHF:
+            if (channel <= 5)
+                return oirt_band1_2[channel - 1];
+            return 175250000u + 8000000u * (channel - 6);
+        case RF_PLAN_FR_VHF:
+            return fr_band1[channel - 2];
+        default:
+            return 471250000u + 8000000u * (channel - 21);
+    }
+}
+
+int
+video_input_rf_channel_for(int standard, int channel)
+{
+    const video_input_rf_plan_t *plan = video_input_rf_plan(standard);
+
+    return (channel >= plan->first && channel <= plan->last) ? channel : plan->def;
+}
+
+static const device_config_t *
+video_input_find_s3_digitizer(const device_t *dev)
+{
+    for (const device_config_t *option = dev->config; option && option->type != CONFIG_END; option++) {
+        if (option->type == CONFIG_SELECTION && !strcmp(option->name, "scenic_mx2_vpx"))
+            return option;
+    }
+    return NULL;
 }
 
 bool
@@ -184,6 +356,17 @@ video_input_device_is_capable(const device_t *dev, int instance)
         return config_get_int(ctx.name, "vpx_capture", 0) != 0;
     }
 
+    const device_config_t *digitizer = video_input_find_s3_digitizer(dev);
+    if (digitizer) {
+        device_context_t ctx;
+        device_set_context(&ctx, dev, instance);
+        const int selection = config_get_int(ctx.name, digitizer->name, digitizer->default_int);
+        if (selection == SCENIC_MX2_DIGITIZER_NONE)
+            return (dev->flags & DEVICE_VIDEO_IN) != 0;
+        return (selection == SCENIC_MX2_DIGITIZER_VPX || selection == SCENIC_MX2_DIGITIZER_SAA7110) &&
+               config_get_int(ctx.name, "scenic_mx2", 0) != 0;
+    }
+
     return (dev->flags & DEVICE_VIDEO_IN) != 0;
 }
 
@@ -213,19 +396,21 @@ video_input_apply(void)
 {
     host_lock_acquire();
     close_host_source();
+    /* The stations' programmes reopen in the (new) standard. */
+    close_station_sources();
 
     const video_input_host_ops_t *ops = source_ops(video_input_mode);
     if (consumers && ops && ops->open && video_input_mode != VIDEO_INPUT_OFF) {
         const video_input_config_t cfg = current_config();
         char                       err[256];
-        err[0]   = '\0';
-        host_ctx = ops->open(&cfg, err, sizeof(err));
-        if (!host_ctx && err[0] != '\0')
+        err[0]          = '\0';
+        main_source.ctx = ops->open(&cfg, err, sizeof(err));
+        if (!main_source.ctx && err[0] != '\0')
             pclog("Video input: %s\n", err);
-        if (host_ctx) {
-            active_ops = ops;
-            if (active_ops->set_paused)
-                active_ops->set_paused(host_ctx, current_paused);
+        if (main_source.ctx) {
+            main_source.ops = ops;
+            if (ops->set_paused)
+                ops->set_paused(main_source.ctx, current_paused);
         }
     }
     host_lock_release();
@@ -240,16 +425,16 @@ video_input_sync_active(void)
                              (video_input_mode != VIDEO_INPUT_OFF);
     if (!want_active) {
         host_lock_acquire();
-        const bool was_open = host_ctx != NULL;
+        const bool was_open = main_source.ctx != NULL;
         close_host_source();
         host_lock_release();
-        if (was_open)
+        if (was_open || stations_present)
             notify_all_consumers();
         return;
     }
 
     host_lock_acquire();
-    const bool is_open = host_ctx != NULL;
+    const bool is_open = main_source.ctx != NULL;
     host_lock_release();
     if (!is_open)
         video_input_apply();
@@ -262,6 +447,7 @@ video_input_shutdown(void)
 {
     host_lock_acquire();
     close_host_source();
+    close_station_sources();
     host_lock_release();
     notify_all_consumers();
 }
@@ -271,8 +457,12 @@ video_input_set_paused(bool paused)
 {
     host_lock_acquire();
     current_paused = paused;
-    if (host_ctx && active_ops->set_paused)
-        active_ops->set_paused(host_ctx, paused);
+    if (main_source.ctx && main_source.ops->set_paused)
+        main_source.ops->set_paused(main_source.ctx, paused);
+    for (video_input_source_t *s = station_sources; s != NULL; s = s->next) {
+        if (s->ctx && s->ops->set_paused)
+            s->ops->set_paused(s->ctx, paused);
+    }
     host_lock_release();
 }
 
@@ -309,6 +499,69 @@ video_input_set_emu_time_override(bool enabled, uint64_t time_us)
     emu_time_override_us      = time_us;
 }
 
+video_input_source_t *
+video_input_main_source(void)
+{
+    return &main_source;
+}
+
+video_input_source_t *
+video_input_source_create(int mode, const char *path)
+{
+    video_input_source_t *s = calloc(1, sizeof(*s));
+    if (!s)
+        return NULL;
+    s->mode = mode;
+    snprintf(s->path, sizeof(s->path), "%s", path ? path : "");
+    if (!host_lock)
+        host_lock = thread_create_mutex();
+    host_lock_acquire();
+    s->epoch        = ++source_epochs;
+    s->next         = station_sources;
+    station_sources = s;
+    host_lock_release();
+    return s;
+}
+
+void
+video_input_source_destroy(video_input_source_t *s)
+{
+    if (!s || s->is_main)
+        return;
+    host_lock_acquire();
+    close_source(s);
+    for (video_input_consumer_t *c = consumers; c != NULL; c = c->next) {
+        if (c->src == s)
+            c->src = NULL;
+    }
+    for (video_input_source_t **pp = &station_sources; *pp; pp = &(*pp)->next) {
+        if (*pp == s) {
+            *pp = s->next;
+            break;
+        }
+    }
+    host_lock_release();
+    free(s);
+}
+
+bool
+video_input_source_has_signal(video_input_source_t *s)
+{
+    host_lock_acquire();
+    const bool signal = source_ready(s) && (!s->ops->has_signal || s->ops->has_signal(s->ctx));
+    host_lock_release();
+    return signal;
+}
+
+void
+video_input_set_stations_present(bool present)
+{
+    if (stations_present == present)
+        return;
+    stations_present = present;
+    notify_all_consumers();
+}
+
 video_input_consumer_t *
 video_input_consumer_attach(video_input_notify_cb_t on_change, void *priv)
 {
@@ -317,14 +570,15 @@ video_input_consumer_attach(video_input_notify_cb_t on_change, void *priv)
         return NULL;
     c->on_change = on_change;
     c->priv      = priv;
+    c->src       = &main_source;
     c->next      = consumers;
     consumers    = c;
 
     host_lock_acquire();
-    const bool active = host_ctx != NULL;
+    const bool active = main_source.ctx != NULL || stations_present;
     host_lock_release();
     if (active && on_change)
-        on_change(priv, true, video_input_is_pal());
+        on_change(priv, true, video_input_is_50hz());
     return c;
 }
 
@@ -347,9 +601,36 @@ video_input_consumer_detach(video_input_consumer_t *consumer)
     }
     free(consumer);
 
-    if (consumers == NULL && host_ctx != NULL)
+    if (consumers == NULL) {
         close_host_source();
+        close_station_sources();
+    }
     host_lock_release();
+}
+
+void
+video_input_consumer_set_source(video_input_consumer_t *consumer, video_input_source_t *src)
+{
+    if (!consumer)
+        return;
+    host_lock_acquire();
+    if (consumer->src != src) {
+        release_consumer_frame(consumer);
+        consumer->src = src;
+    }
+    host_lock_release();
+}
+
+bool
+video_input_consumer_on_air(video_input_consumer_t *consumer)
+{
+    if (!consumer)
+        return false;
+    host_lock_acquire();
+    const video_input_source_t *s  = consumer->src;
+    const bool                  on = s && (!s->is_main || video_input_mode != VIDEO_INPUT_OFF);
+    host_lock_release();
+    return on;
 }
 
 bool
@@ -358,12 +639,13 @@ video_input_consumer_has_signal(video_input_consumer_t *consumer)
     if (!consumer)
         return false;
     host_lock_acquire();
-    bool signal = false;
-    if (host_ctx) {
-        if (consumer->held_frame.data != NULL && consumer->held_frame.has_signal)
+    bool                  signal = false;
+    video_input_source_t *s      = consumer->src;
+    if (source_ready(s)) {
+        if (consumer->held_src == s && consumer->held_frame.data != NULL && consumer->held_frame.has_signal)
             signal = true;
-        else if (active_ops->has_signal)
-            signal = active_ops->has_signal(host_ctx);
+        else if (s->ops->has_signal)
+            signal = s->ops->has_signal(s->ctx);
     }
     host_lock_release();
     return signal;
@@ -379,30 +661,32 @@ video_input_consumer_acquire_frame(video_input_consumer_t *consumer,
         return false;
 
     host_lock_acquire();
-    if (!host_ctx || !active_ops->acquire_frame) {
+    video_input_source_t *s = consumer->src;
+    if (!source_ready(s) || !s->ops->acquire_frame) {
         host_lock_release();
         return false;
     }
 
-    if (!odd || consumer->held_ref == NULL) {
+    if (!odd || consumer->held_ref == NULL || consumer->held_src != s) {
         release_consumer_frame(consumer);
         video_input_frame_t frame;
         void               *ref = NULL;
         memset(&frame, 0, sizeof(frame));
-        if (!active_ops->acquire_frame(host_ctx, video_input_get_emu_time_us(), &frame, &ref) ||
+        if (!s->ops->acquire_frame(s->ctx, video_input_get_emu_time_us(), &frame, &ref) ||
             frame.data == NULL) {
-            if (ref && active_ops->release_frame)
-                active_ops->release_frame(host_ctx, ref);
+            if (ref && s->ops->release_frame)
+                s->ops->release_frame(s->ctx, ref);
             host_lock_release();
             return false;
         }
         consumer->held_frame = frame;
         consumer->held_ref   = ref;
+        consumer->held_src   = s;
     }
 
     /* The held reference keeps the pixels alive after the lock is dropped;
-     * only this consumer's own acquire/detach or a source close (on this
-     * thread, or with the CPU parked) releases it. */
+     * only this consumer's own acquire/detach/source change or a source
+     * close (on this thread, or with the CPU parked) releases it. */
     if (out)
         *out = consumer->held_frame;
     const bool ok = consumer->held_frame.data != NULL;
@@ -411,9 +695,9 @@ video_input_consumer_acquire_frame(video_input_consumer_t *consumer,
 }
 
 double
-video_input_field_period(bool pal)
+video_input_field_period(bool is_50hz)
 {
-    return pal ? 20000.0 : 1001000.0 / 60.0;
+    return is_50hz ? 20000.0 : 1001000.0 / 60.0;
 }
 
 void
@@ -459,6 +743,51 @@ video_input_field_yuyv_line(const video_input_field_t *field, unsigned line, uin
     return true;
 }
 
+/* Callers hold host_lock and have checked the source has audio. Copies
+ * frames (at most AUDIO_HUB_LAG) of the source from the reader's position,
+ * pulling from the source what no reader has pulled yet; what the source
+ * cannot give yet is silence. Returns the frames of silence it had to add. */
+static size_t
+audio_hub_read(video_input_source_t *s, video_input_audio_reader_t *r, int16_t *buf, size_t frames)
+{
+    if (!r->joined || (r->epoch != s->epoch) || (s->hub_wr - r->pos) > AUDIO_HUB_LAG) {
+        /* joins the stream (again) where it is now */
+        r->pos    = s->hub_wr;
+        r->epoch  = s->epoch;
+        r->joined = true;
+    }
+
+    const uint64_t end    = r->pos + frames;
+    size_t         padded = 0;
+    while (s->hub_wr < end) {
+        const size_t idx = (size_t) (s->hub_wr % AUDIO_HUB_FRAMES);
+        size_t       n   = (size_t) (end - s->hub_wr);
+        if (n > AUDIO_HUB_FRAMES - idx)
+            n = AUDIO_HUB_FRAMES - idx;
+        size_t got = s->ops->read_audio(s->ctx, &s->hub[idx * 2u], n);
+        if (got > n)
+            got = n;
+        if (got < n)
+            memset(&s->hub[(idx + got) * 2u], 0, (n - got) * 2u * sizeof(int16_t));
+        padded += n - got;
+        s->hub_wr += n;
+    }
+
+    for (size_t done = 0; done < frames;) {
+        const size_t idx = (size_t) ((r->pos + done) % AUDIO_HUB_FRAMES);
+        size_t       n   = frames - done;
+        if (n > AUDIO_HUB_FRAMES - idx)
+            n = AUDIO_HUB_FRAMES - idx;
+        memcpy(&buf[done * 2u], &s->hub[idx * 2u], n * 2u * sizeof(int16_t));
+        done += n;
+    }
+    r->pos = end;
+    return padded;
+}
+
+/* The reader of video_input_read_audio's callers. */
+static video_input_audio_reader_t audio_default_reader;
+
 size_t
 video_input_read_audio(int16_t *buf, size_t frames)
 {
@@ -466,8 +795,111 @@ video_input_read_audio(int16_t *buf, size_t frames)
     if (!buf || !frames)
         return 0;
     host_lock_acquire();
-    if (host_ctx && active_ops->read_audio)
-        got = active_ops->read_audio(host_ctx, buf, frames);
+    if (main_source.ctx && main_source.ops->read_audio) {
+        size_t padded = 0;
+        for (size_t done = 0; done < frames;) {
+            size_t n = frames - done;
+            if (n > AUDIO_HUB_LAG)
+                n = AUDIO_HUB_LAG;
+            padded += audio_hub_read(&main_source, &audio_default_reader, &buf[done * 2u], n);
+            done += n;
+        }
+        /* fewer than asked: the source was short (the rest is silence) */
+        got = frames - padded;
+    } else
+        audio_default_reader.joined = false;
+    host_lock_release();
+    return got;
+}
+
+void
+video_input_audio_reader_reset(video_input_audio_reader_t *reader)
+{
+    if (reader)
+        memset(reader, 0, sizeof(*reader));
+}
+
+#define AUDIO_READ_MAX_IN 4096u
+
+/* Callers hold host_lock. */
+static size_t
+source_audio_read(video_input_source_t *s, video_input_audio_reader_t *r, int16_t *buf, size_t frames,
+                  uint32_t rate)
+{
+    int16_t in[(AUDIO_READ_MAX_IN + 1u) * 2u];
+
+    if (!source_ready(s) || !s->ops->read_audio) {
+        video_input_audio_reader_reset(r);
+        memset(buf, 0, frames * 2u * sizeof(int16_t));
+        return 0;
+    }
+
+    /* Linear interpolation; in[0] is the last frame of the previous block. */
+    const uint32_t step  = (uint32_t) (((uint64_t) VIDEO_INPUT_AUDIO_RATE << 16) / rate);
+    size_t         chunk = (size_t) (((uint64_t) (AUDIO_READ_MAX_IN - 1u) << 16) / (step ? step : 1u));
+    if (chunk < 1)
+        chunk = 1;
+    if (!r->joined || (r->epoch != s->epoch)) {
+        r->frac    = 0;
+        r->prev[0] = r->prev[1] = 0;
+    }
+
+    for (size_t done = 0; done < frames;) {
+        const size_t n      = (frames - done < chunk) ? (frames - done) : chunk;
+        const size_t needed = (size_t) (((uint64_t) r->frac + (uint64_t) step * n) >> 16);
+
+        in[0] = r->prev[0];
+        in[1] = r->prev[1];
+        if (needed)
+            audio_hub_read(s, r, &in[2], needed);
+
+        uint32_t pos = r->frac;
+        for (size_t f = 0; f < n; ++f) {
+            pos += step;
+            size_t idx = pos >> 16;
+            if (idx > needed)
+                idx = needed;
+            const uint32_t frac = idx ? (pos & 0xffffu) : 0u;
+            const int16_t *a    = &in[(idx ? idx - 1u : 0u) * 2u];
+            const int16_t *b    = &in[idx * 2u];
+            for (int c = 0; c < 2; ++c)
+                buf[(done + f) * 2u + c] = (int16_t) (a[c] + (int32_t) (((int64_t) (b[c] - a[c]) * frac) >> 16));
+        }
+        r->frac    = pos - (uint32_t) (needed << 16);
+        r->prev[0] = in[needed * 2u];
+        r->prev[1] = in[needed * 2u + 1u];
+        done += n;
+    }
+    return frames;
+}
+
+size_t
+video_input_audio_read(video_input_audio_reader_t *r, int16_t *buf, size_t frames, uint32_t rate)
+{
+    if (!r || !buf || !frames)
+        return 0;
+    if (!rate) {
+        memset(buf, 0, frames * 2u * sizeof(int16_t));
+        return 0;
+    }
+    host_lock_acquire();
+    const size_t got = source_audio_read(&main_source, r, buf, frames, rate);
+    host_lock_release();
+    return got;
+}
+
+size_t
+video_input_consumer_audio_read(video_input_consumer_t *consumer, video_input_audio_reader_t *r,
+                                int16_t *buf, size_t frames, uint32_t rate)
+{
+    if (!r || !buf || !frames)
+        return 0;
+    if (!rate || !consumer) {
+        memset(buf, 0, frames * 2u * sizeof(int16_t));
+        return 0;
+    }
+    host_lock_acquire();
+    const size_t got = source_audio_read(consumer->src, r, buf, frames, rate);
     host_lock_release();
     return got;
 }
@@ -542,12 +974,16 @@ video_input_load_ini(void *ini_ptr, int machine_id, const int *cards,
 
     video_input_mode       = VIDEO_INPUT_OFF;
     video_input_standard   = VIDEO_INPUT_NTSC;
+    video_input_rf_channel = 0;
     video_input_configured = 0;
     video_input_image[0]   = '\0';
     video_input_file[0]    = '\0';
     video_input_url[0]     = '\0';
 
-    video_input_standard = ini_section_get_int(cat, "video_input_standard", VIDEO_INPUT_NTSC) ? VIDEO_INPUT_PAL : VIDEO_INPUT_NTSC;
+    const int standard = ini_section_get_int(cat, "video_input_standard", VIDEO_INPUT_NTSC);
+    if (standard >= 0 && standard < VIDEO_INPUT_STANDARD_COUNT)
+        video_input_standard = standard;
+    video_input_rf_channel = ini_section_get_int(cat, "video_input_rf_channel", 0);
     strncpy(video_input_image, ini_section_get_string(cat, "video_input_image", (char *) ""), sizeof(video_input_image) - 1);
     strncpy(video_input_file, ini_section_get_string(cat, "video_input_file", (char *) ""), sizeof(video_input_file) - 1);
     strncpy(video_input_url, ini_section_get_string(cat, "video_input_url", (char *) ""), sizeof(video_input_url) - 1);
@@ -625,6 +1061,12 @@ video_input_save_ini(void *ini_ptr)
         ini_section_set_int(cat, "video_input_standard", video_input_standard);
     else
         ini_section_delete_var(cat, "video_input_standard");
+
+    if (video_input_rf_channel &&
+        video_input_rf_channel != video_input_rf_plan(video_input_standard)->def)
+        ini_section_set_int(cat, "video_input_rf_channel", video_input_rf_channel);
+    else
+        ini_section_delete_var(cat, "video_input_rf_channel");
 
     if (video_input_image[0])
         ini_section_set_string(cat, "video_input_image", video_input_image);

@@ -162,6 +162,9 @@
 #define IDE_TIME                       10.0
 #define IDE_TURBO_SPEED                10000.0
 #define IDE_TURBO_MIN_TIME             10.0
+/* Time an ATAPI device takes to execute a command with no data phase, from
+   the last word of the packet to its completion interrupt. */
+#define IDE_ATAPI_COMMAND_TIME         (50.0 * IDE_TIME)
 #define IDE_CF_MAX_MULTIPLE            16
 
 #define IDE_ATAPI_IS_EARLY             ide->sc->pad0
@@ -2071,8 +2074,17 @@ ide_atapi_callback(ide_t *ide)
             ide->tf->atastat = BUSY_STAT | (ide->tf->atastat & ERR_STAT);
             if (ide->packet_command) {
                 ide->packet_command(ide->sc, ide->sc->atapi_cdb);
-                if ((ide->sc->packet_status == PHASE_COMPLETE) && (ide->sc->callback == 0.0))
-                    ide_atapi_callback(ide);
+                /* A command with no data phase completes after the device has
+                   executed it, not in the middle of the host's write of the
+                   last packet word: raising the interrupt from inside that
+                   OUT reaches the host's handler before its own issuing code
+                   has finished. DaniS506 sharing a channel with IBMATAPI
+                   then reruns its state machine and takes the next disk
+                   command for done while it is still transferring. */
+                if ((ide->sc->packet_status == PHASE_COMPLETE) && (ide->sc->callback == 0.0)) {
+                    ide->sc->callback = IDE_ATAPI_COMMAND_TIME;
+                    ide_set_callback(ide, ide->sc->callback);
+                }
             }
             break;
         case PHASE_COMPLETE:

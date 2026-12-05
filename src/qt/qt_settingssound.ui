@@ -230,6 +230,20 @@
             </property>
            </widget>
           </item>
+          <item row="12" column="0">
+           <widget class="QLabel" name="labelFMRadio">
+            <property name="text">
+             <string>FM radio stations:</string>
+            </property>
+           </widget>
+          </item>
+          <item row="12" column="1" colspan="2">
+           <widget class="QPushButton" name="pushButtonFMRadio">
+            <property name="text">
+             <string>FM Radio...</string>
+            </property>
+           </widget>
+          </item>
 
          </layout>
         </widget>

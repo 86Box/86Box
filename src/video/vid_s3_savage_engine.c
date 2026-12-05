@@ -397,13 +397,20 @@ static void
 s3_savage_shadow_timer(void *priv)
 {
     savage_t *dev = (savage_t *) priv;
+    int       pending;
 
     if (!(dev->shadow_status & 1))
         return;
+    /* Sample the queue before the tags: a render thread can publish the
+       last tag between reading the tags and seeing the queue empty, and
+       stopping then would leave the shadow one tag behind for good (the
+       Windows 9x D3D driver spins on it; Midtown Madness froze in a race).
+       The render threads store the tags before they advance the head. */
+    pending = s3_savage_3d_pending(dev);
     if (((s3_savage_engine_busy(dev) ? 0x00000001 : 0x5e000000) != dev->shadow_last[0]) ||
         (s3_savage_status_word1(dev) != dev->shadow_last[1]))
         s3_savage_update_shadow(dev);
-    if (s3_savage_3d_pending(dev))
+    if (pending)
         timer_on_auto(&dev->shadow_timer, 10.0);
 }
 
@@ -1230,36 +1237,56 @@ rect_from_screen(savage_t *dev)
     }
 }
 
+/* Monochrome host data is packed like an image transfer across the plane:
+   each scanline starts on the next byte, not the next dword, and only the
+   whole image is padded to a dword. SciTech SNAP sends a 20x20 mono
+   rectangle as 15 dwords (20 rows of 3 bytes); Linux savagefb rounds the
+   width of its multi-line mono blits up to 32 pixels for the same reason.
+   A single scanline, as most drivers send, needs the same number of dwords
+   either way. */
+static int
+host_mono_dwords(const savage_engine_t *e)
+{
+    return ((e->h * ((e->w + 7) >> 3)) + 3) >> 2;
+}
+
 static void
 host_mono_dword(savage_t *dev, uint32_t val)
 {
-    savage_engine_t *e      = &dev->eng;
-    int              transp = !!(e->cmd & CMD_SRC_TRANSPARENT);
-    int              words  = (e->w + 31) >> 5;
-    int              y      = e->dy + step_y(e, e->cur_y);
-    int              yvis   = (y >= e->ct) && (y <= e->cb);
+    savage_engine_t *e        = &dev->eng;
+    int              transp   = !!(e->cmd & CMD_SRC_TRANSPARENT);
+    int              row_bits = (e->w + 7) & ~7;
+    int              y        = e->dy + step_y(e, e->cur_y);
+    int              yvis     = (y >= e->ct) && (y <= e->cb);
 
     for (int b = 0; b < 4; b++) {
         uint8_t byte = val >> (b * 8);
 
-        /* Nothing to draw: a clipped row, or transparent background bits. */
-        if (!yvis || (transp && !byte)) {
-            e->row_px += 8;
-            continue;
-        }
-        for (int bit = 7; bit >= 0; bit--) {
-            if (e->row_px < e->w) {
-                int set = (byte >> bit) & 1;
+        /* The padding at the end of the image. */
+        if (e->cur_y >= e->h)
+            break;
 
-                if (set || !transp)
-                    draw_px(dev, e->dx + step_x(e, e->row_px), y, set ? e->fg : e->bg);
+        /* Nothing to draw: a clipped row, or transparent background bits. */
+        if (!yvis || (transp && !byte))
+            e->row_px += 8;
+        else {
+            for (int bit = 7; bit >= 0; bit--) {
+                if (e->row_px < e->w) {
+                    int set = (byte >> bit) & 1;
+
+                    if (set || !transp)
+                        draw_px(dev, e->dx + step_x(e, e->row_px), y, set ? e->fg : e->bg);
+                }
+                e->row_px++;
             }
-            e->row_px++;
         }
-    }
-    if (e->row_px >= (words << 5)) {
-        e->row_px = 0;
-        e->cur_y++;
+
+        if (e->row_px >= row_bits) {
+            e->row_px = 0;
+            e->cur_y++;
+            y    = e->dy + step_y(e, e->cur_y);
+            yvis = (y >= e->ct) && (y <= e->cb);
+        }
     }
 }
 
@@ -1481,7 +1508,7 @@ rect_execute(savage_t *dev)
 
     if ((src == SRC_COLOR) || (src == SRC_MONO)) {
         if (src == SRC_MONO)
-            e->data_left = e->h * ((e->w + 31) >> 5);
+            e->data_left = host_mono_dwords(e);
         else
             e->data_left = e->h * (((e->w * bd_bytes(&e->dst)) + 3) >> 2);
         e->state = e->data_left ? BCI_HOSTDATA : BCI_IDLE;
@@ -1523,7 +1550,7 @@ postdata_word(savage_t *dev, uint32_t val)
 
     if ((src == SRC_COLOR) || (src == SRC_MONO)) {
         if (src == SRC_MONO)
-            e->data_left = e->h * ((e->w + 31) >> 5);
+            e->data_left = host_mono_dwords(e);
         else
             e->data_left = e->h * (((e->w * bd_bytes(&e->dst)) + 3) >> 2);
         e->state = e->data_left ? BCI_HOSTDATA : BCI_IDLE;
@@ -1729,6 +1756,14 @@ setreg_write(savage_t *dev, int idx, uint32_t val)
     old                = dev->s3d.regs[idx];
     dev->s3d.regs[idx] = val;
     switch (idx) {
+        /* Background and foreground colors, for commands that do not send
+           their own (SciTech SNAP sets them here before its fills). */
+        case 0xd5:
+            e->bg = val;
+            break;
+        case 0xd6:
+            e->fg = val;
+            break;
         case 0xd7:
             e->write_mask = val;
             break;

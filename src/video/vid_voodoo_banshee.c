@@ -50,6 +50,7 @@
 #include <86box/vid_voodoo_render.h>
 #include <86box/vid_voodoo_texture.h>
 #include <86box/vid_video_input.h>
+#include <86box/vid_philips_tuner.h>
 #include <86box/vid_tv_i2c.h>
 #include <86box/vid_vpx3225d.h>
 #include <86box/vid_msp3405d.h>
@@ -168,6 +169,7 @@ typedef struct banshee_t {
 
     vpx3225d_t              vpx;
     msp3405d_t              msp;
+    philips_tuner_t         *tuner;
     bool                    vpx_present;
     video_input_consumer_t *vin_consumer;
     video_input_field_t     saa_input;
@@ -414,11 +416,19 @@ banshee_update_irqs(banshee_t *banshee)
 {
     const bool vblank = (banshee->vblank_irq > 0) && banshee_vga_vsync_enabled(banshee);
     const bool vmi    = (banshee->intrCtrl & (1u << 23)) && (banshee->intrCtrl & (1u << 21));
-    if (vblank || vmi) {
+    const bool vsync  = (banshee->intrCtrl & (1u << 8)) && (banshee->intrCtrl & (1u << 2));
+    if (vblank || vmi || vsync) {
         pci_set_irq(banshee->pci_slot, PCI_INTA, &banshee->irq_state);
     } else {
         pci_clear_irq(banshee->pci_slot, PCI_INTA, &banshee->irq_state);
     }
+}
+
+static uint32_t
+banshee_read_intr_ctrl(banshee_t *banshee)
+{
+    return (banshee->intrCtrl & 0x00f00fffu) |
+           (banshee->irq_state ? 0u : (1u << 31));
 }
 
 static void
@@ -544,6 +554,25 @@ banshee_vmi_write_vram(banshee_t *banshee, uint32_t addr, uint8_t byte, uint32_t
         banshee->voodoo->dirty_line[y_line] = 1;
 }
 
+static struct fm_radio_receiver_t *
+banshee_radio(void *priv)
+{
+    const banshee_t *banshee = priv;
+
+    return philips_tuner_radio_receiver(banshee->tuner);
+}
+
+static bool
+banshee_vin_input_enabled(void *priv)
+{
+    const banshee_t *banshee = priv;
+
+    if (banshee->saa7114)
+        return saa7114_input_enabled(banshee->saa7114);
+    /* The 3500 TV's RF tuner feeds VIN3 (VPX FP 21h selector 0). */
+    return philips_tuner_select(banshee->tuner, vpx3225d_luma_input(&banshee->vpx) == 0);
+}
+
 static unsigned
 banshee_saa7114_field(banshee_t *banshee, const video_input_frame_t *frame, bool odd, vpx3225d_field_line_t *lines)
 {
@@ -580,15 +609,16 @@ banshee_vmi_poll(void *priv)
     const unsigned      fmt     = (banshee->vidInFormat >> 1) & 7u;
     const bool          capture = vmi_on && (saa ? (fmt == 5 || fmt == 6) :
                                              (vpx3225d_output(&banshee->vpx) && !vpx3225d_scanning(&banshee->vpx)));
+    const bool          source  = banshee->vin_active && banshee_vin_input_enabled(banshee);
     video_input_frame_t frame   = { 0 };
 
-    if (banshee->vin_consumer && banshee->vin_active && capture)
+    if (banshee->vin_consumer && source && capture)
         video_input_consumer_acquire_frame(banshee->vin_consumer, odd, &frame);
 
     if (banshee->vpx_present) {
-        const bool signal = banshee->vin_active &&
-                            (frame.data != NULL || video_input_consumer_has_signal(banshee->vin_consumer));
-        vpx3225d_field(&banshee->vpx, signal, banshee->vin_pal, odd);
+        const bool signal = source && (frame.data ? frame.has_signal :
+                                                     video_input_consumer_has_signal(banshee->vin_consumer));
+        vpx3225d_field(&banshee->vpx, signal, video_input_standard, odd);
     } else if (saa) {
         banshee->saa_input.odd = odd;
     }
@@ -1907,7 +1937,7 @@ banshee_reg_readl(uint32_t addr, void *priv)
                     break;
 
                 case SST_intrCtrl:
-                    ret = banshee->intrCtrl & 0x00f00fffu;
+                    ret = banshee_read_intr_ctrl(banshee);
                     break;
 
                 case 0x08:
@@ -1961,7 +1991,7 @@ banshee_reg_readl(uint32_t addr, void *priv)
                     break;
 
                 case SST_intrCtrl:
-                    ret = banshee->intrCtrl & 0x00f00fffu;
+                    ret = banshee_read_intr_ctrl(banshee);
                     break;
 
                 case SST_fbzColorPath:
@@ -3485,6 +3515,13 @@ banshee_vsync_callback(svga_t *svga)
     banshee_t *banshee = (banshee_t *) svga->priv;
     voodoo_t  *voodoo  = banshee->voodoo;
 
+    /* The capture driver handles completed fields on the VMI interrupt
+       and flips the overlay on the display's vertical sync interrupt. */
+    if (banshee->intrCtrl & (1u << 2)) {
+        banshee->intrCtrl |= (1u << 8);
+        banshee_update_irqs(banshee);
+    }
+
     voodoo->retrace_count++;
     thread_wait_mutex(voodoo->swap_mutex);
     if (voodoo->swap_pending && (voodoo->retrace_count > voodoo->swap_interval)) {
@@ -3967,31 +4004,50 @@ banshee_init_common(const device_t *info, const char *fn, const int has_sgram,
     banshee->ddc     = ddc_init(i2c_gpio_get_bus(banshee->i2c_ddc));
 
     banshee_vmi_reset_state(banshee);
-    const bool tv = type == TYPE_V3_3500 || type == TYPE_V3_3500_SI;
+    const bool tv      = type == TYPE_V3_3500 || type == TYPE_V3_3500_SI;
     const bool use_saa = tv && device_get_config_int("video_decoder") == 1;
+    void      *tv_bus  = i2c_gpio_get_bus(banshee->i2c);
     banshee->vpx_present = tv && !use_saa;
-    if (use_saa) {
-        banshee->saa7114 = saa7114_init(i2c_gpio_get_bus(banshee->i2c), SAA7114_I2C_ADDR);
-        banshee->bt869   = bt868_init(i2c_gpio_get_bus(banshee->i2c), BT868_I2C_ADDR, BT868_ID_BT869);
-        saa7114_set_source(banshee->saa7114, &banshee->saa_input);
-    }
-    if (banshee->vpx_present) {
+    if (banshee->vpx_present)
         vpx3225d_reset(&banshee->vpx);
-        vpx3225d_i2c_attach(i2c_gpio_get_bus(banshee->i2c), VPX3225D_DEFAULT_ADDRESS, &banshee->vpx);
-        banshee->vmi_pld_present = true;
-        banshee_vmi_pld_reset(banshee);
-        msp3405d_reset(&banshee->msp);
-        msp3405d_i2c_attach(i2c_gpio_get_bus(banshee->i2c), MSP3405D_DEFAULT_ADDRESS, &banshee->msp);
-        /* The board's audio out (MSP SCART1) goes to the sound card's line in. */
-        msp3405d_audio_attach(&banshee->msp);
-    }
     if (tv) {
         timer_add(&banshee->vmi_timer, banshee_vmi_poll, banshee, 0);
         banshee->vmi_timer_registered = true;
         banshee->vin_consumer = video_input_consumer_attach(banshee_vin_notify, banshee);
         banshee->saa_input.consumer = banshee->vin_consumer;
-        timer_on_auto(&banshee->vmi_timer, banshee_vmi_period(banshee));
     }
+    if (type == TYPE_V3_3500) {
+        const char *bios = device_get_config_bios("bios");
+        /* 3dfxV3TV.sys addresses the board's tuner at C0h/C1h. The NTSC
+           boards' FM1236 also has the FM radio; the Falcon Northwest 3500 SE
+           is an NTSC 3500 TV. */
+        if (bios && (!strcmp(bios, "voodoo3_3500_agp_ntsc") || !strcmp(bios, "voodoo3_3500_se_agp")))
+            banshee->tuner = philips_tuner_init(tv_bus, 0x60, PHILIPS_TUNER_FM1236, banshee->vin_consumer);
+        else if (bios && !strcmp(bios, "voodoo3_3500_agp_pal"))
+            banshee->tuner = philips_tuner_init(tv_bus, 0x60, PHILIPS_TUNER_FI1216, banshee->vin_consumer);
+    }
+    if (use_saa) {
+        banshee->saa7114 = saa7114_init(tv_bus, SAA7114_I2C_ADDR);
+        banshee->bt869   = bt868_init(tv_bus, BT868_I2C_ADDR, BT868_ID_BT869);
+        saa7114_set_source(banshee->saa7114, &banshee->saa_input, banshee->tuner);
+    }
+    if (banshee->vpx_present) {
+        vpx3225d_i2c_attach(tv_bus, VPX3225D_DEFAULT_ADDRESS, &banshee->vpx);
+        banshee->vmi_pld_present = true;
+        banshee_vmi_pld_reset(banshee);
+        msp3405d_reset(&banshee->msp);
+        msp3405d_i2c_attach(tv_bus, MSP3405D_DEFAULT_ADDRESS, &banshee->msp, banshee_vin_input_enabled, banshee);
+        /* The tuner's FM IF goes to the MSP's sound IF input. */
+        if (banshee->tuner) {
+            msp3405d_set_radio_source(&banshee->msp, banshee_radio);
+            /* And its TV sound IF: the tuned station's sound. */
+            msp3405d_set_video_source(&banshee->msp, banshee->vin_consumer);
+        }
+        /* The board's audio out (MSP SCART1) goes to the sound card's line in. */
+        msp3405d_audio_attach(&banshee->msp);
+    }
+    if (tv)
+        timer_on_auto(&banshee->vmi_timer, banshee_vmi_period(banshee));
 
     banshee->svga.conv_16to32 = banshee_conv_16to32;
 
@@ -4220,6 +4276,8 @@ banshee_close(void *priv)
         saa7114_close(banshee->saa7114);
     if (banshee->bt869)
         bt868_close(banshee->bt869);
+    if (banshee->tuner)
+        philips_tuner_close(banshee->tuner);
     free(banshee->vpx_field_pixels);
 
     voodoo_card_close(banshee->voodoo);

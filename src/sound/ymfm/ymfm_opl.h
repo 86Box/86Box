@@ -623,6 +623,9 @@ public:
 	// generate samples of sound
 	void generate(output_data *output, uint32_t numsamples = 1);
 
+	// 86Box: advance the status as generate() would, without generating
+	void advance_status(uint32_t numsamples) { m_fm.advance_status(numsamples); }
+
 protected:
 	// internal state
 	uint8_t m_address;               // address register
@@ -670,6 +673,9 @@ public:
 	// generate samples of sound
 	void generate(output_data *output, uint32_t numsamples = 1);
 
+	// 86Box: advance the status as generate() would, without generating
+	void advance_status(uint32_t numsamples) { m_fm.advance_status(numsamples); }
+
 protected:
 	// internal state
 	uint16_t m_address;              // address register
@@ -714,6 +720,9 @@ public:
 
 	// generate samples of sound
 	void generate(output_data *output, uint32_t numsamples = 1);
+
+	// 86Box: advance the status as generate() would, without generating
+	void advance_status(uint32_t numsamples) { m_fm.advance_status(numsamples); }
 
 protected:
 	// internal helpers
@@ -781,6 +790,9 @@ public:
 
 	// generate samples of sound
 	void generate(output_data *output, uint32_t numsamples = 1);
+
+	// 86Box: advance the status as generate() would, without generating
+	void advance_status(uint32_t numsamples);
 
 protected:
 	// internal state

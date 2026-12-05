@@ -131,6 +131,7 @@ uint32_t vrd_helper_write_special(vrd_cpu *c, uint32_t reg, uint32_t val) {
     switch (reg) {
     case 35u:
         c->seg = val & 0x7777u;
+        c->ic_key = vrd_compute_ic_key(c->seg, c->drawctl);
         return 0u;
     case 37u: {
         const uint32_t old_flag = c->flag;
@@ -147,6 +148,7 @@ uint32_t vrd_helper_write_special(vrd_cpu *c, uint32_t reg, uint32_t val) {
         return 0u;
     case 40u:
         c->drawctl = val;
+        c->ic_key = vrd_compute_ic_key(c->seg, c->drawctl);
         return 0u;
     case 47u:
         c->riscintr = (c->riscintr & ~0x003f0000u) | (val & 0x003f0000u);
@@ -321,6 +323,7 @@ void vrd_helper_sort(vrd_cpu *c, uint32_t packed_regs, uint32_t s1v, uint32_t s2
                     (((uint32_t)(v[1].idx >> 4u) & 7u) << 4u) |
                     (((uint32_t)(v[2].idx >> 4u) & 7u) << 8u);
     c->seg = (c->seg & 0x7000u) | (segv & 0x0777u);
+    c->ic_key = vrd_compute_ic_key(c->seg, c->drawctl);
     const bool short_span = c->profile && c->profile->risc.sort_comparison == RVUX_SORT_RAW_COORDINATES ?
                             (int64_t)v[2].val - 1 < v[0].val :
                             fixed_ceil_s32((uint32_t)v[2].val) - 1 < fixed_ceil_s32((uint32_t)v[0].val);

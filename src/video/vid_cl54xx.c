@@ -1204,7 +1204,7 @@ gd54xx_vport_capture_field(gd54xx_t *gd54xx)
     }
 
     if (!direct)
-        vpx3225d_field(&gd54xx->vpx, signal, gd54xx->vin_pal, odd);
+        vpx3225d_field(&gd54xx->vpx, signal, video_input_standard, odd);
     /* CL-PX4072 (VPX 3220A) drives FIELD low on odd fields; 5446VPM.DLL sets CR58[6] to invert it back. */
     const bool raw_field   = (gd54xx->capture_mode == CL_CAPTURE_PX4072) ? !odd : odd;
     gd54xx->vport_field_id = raw_field ^ ((svga->crtc[0x58] & 0x40u) != 0u);

@@ -36,6 +36,7 @@ extern "C" {
 #include <86box/vid_ddc.h>
 #include <86box/vid_capture.h>
 #include <86box/vid_video_input.h>
+#include <86box/tv_station.h>
 }
 
 #include "qt_deviceconfig.hpp"
@@ -48,6 +49,7 @@ extern "C" {
 #include "qt_defs.hpp"
 #include "qt_settingsinput.hpp"
 #include "qt_video_input.hpp"
+#include "qt_tvstationsdialog.hpp"
 
 SettingsDisplay::SettingsDisplay(QWidget *parent)
     : QWidget(parent)
@@ -135,10 +137,38 @@ SettingsDisplay::SettingsDisplay(QWidget *parent)
     const int modeIdx = ui->comboBoxVideoInputMode->findData(video_input_mode);
     ui->comboBoxVideoInputMode->setCurrentIndex(modeIdx >= 0 ? modeIdx : 0);
 
-    ui->comboBoxVideoInputStandard->addItem(tr("NTSC (59.94 fields/s)"), VIDEO_INPUT_NTSC);
-    ui->comboBoxVideoInputStandard->addItem(tr("PAL (50 fields/s)"), VIDEO_INPUT_PAL);
+    const struct {
+        QString name;
+        video_input_standard_t standard;
+    } standards[] = {
+        { tr("NTSC-M"), VIDEO_INPUT_NTSC_M },
+        { tr("NTSC-Japan (NTSC-M-JP)"), VIDEO_INPUT_NTSC_M_JP },
+        { tr("NTSC-KR"), VIDEO_INPUT_NTSC_KR },
+        { tr("PAL-B"), VIDEO_INPUT_PAL_B },
+        { tr("PAL-G"), VIDEO_INPUT_PAL_G },
+        { tr("PAL-H"), VIDEO_INPUT_PAL_H },
+        { tr("PAL-I"), VIDEO_INPUT_PAL_I },
+        { tr("PAL-D"), VIDEO_INPUT_PAL_D },
+        { tr("PAL-M"), VIDEO_INPUT_PAL_M },
+        { tr("PAL-N"), VIDEO_INPUT_PAL_N },
+        { tr("PAL-Nc"), VIDEO_INPUT_PAL_NC },
+        { tr("PAL-60"), VIDEO_INPUT_PAL_60 },
+        { tr("SECAM-B"), VIDEO_INPUT_SECAM_B },
+        { tr("SECAM-G"), VIDEO_INPUT_SECAM_G },
+        { tr("SECAM-H"), VIDEO_INPUT_SECAM_H },
+        { tr("SECAM-D"), VIDEO_INPUT_SECAM_D },
+        { tr("SECAM-K"), VIDEO_INPUT_SECAM_K },
+        { tr("SECAM-L"), VIDEO_INPUT_SECAM_L },
+        { tr("SECAM-Lc"), VIDEO_INPUT_SECAM_LC },
+    };
+    for (const auto &entry : standards) {
+        const double rate = video_input_standard_is_50hz(entry.standard) ? 50.0 : 59.94;
+        const QString label = tr("%1 (%L2 fields/s)").arg(entry.name).arg(rate);
+        ui->comboBoxVideoInputStandard->addItem(label, entry.standard);
+    }
     const int stdIdx = ui->comboBoxVideoInputStandard->findData(video_input_standard);
     ui->comboBoxVideoInputStandard->setCurrentIndex(stdIdx >= 0 ? stdIdx : 0);
+    updateVideoInputRfChannels(video_input_rf_channel);
 
     QStringList imageExts = qt_video_input_supported_image_extensions();
     if (imageExts.isEmpty())
@@ -154,6 +184,8 @@ SettingsDisplay::SettingsDisplay(QWidget *parent)
         updateVideoInputControls();
     });
     connect(ui->comboBoxVideoInputStandard, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) {
+        /* Keep the channel number when the new standard's plan has it. */
+        updateVideoInputRfChannels(ui->comboBoxVideoInputRfChannel->currentData().toInt());
         updateVideoInputStatus();
     });
     connect(ui->fileFieldVideoInputImage, &FileField::fileSelected, this, [this](const QString &) { updateVideoInputStatus(); });
@@ -161,6 +193,11 @@ SettingsDisplay::SettingsDisplay(QWidget *parent)
     connect(ui->fileFieldVideoInputFile, &FileField::fileSelected, this, [this](const QString &) { updateVideoInputStatus(); });
     connect(ui->fileFieldVideoInputFile, &FileField::fileTextEntered, this, [this](const QString &) { updateVideoInputStatus(); });
     connect(ui->lineEditVideoInputUrl, &QLineEdit::textChanged, this, [this](const QString &) { updateVideoInputStatus(); });
+
+    tvStations.assign(tv_stations, tv_stations + tv_station_count);
+    ui->pushButtonTVStations->setToolTip(
+        tr("Virtual TV stations received by emulated TV tuners,\n"
+           "such as the ones on the 3dfx Voodoo3 3500 TV and Bt848 cards."));
 
     updateVideoInputControls();
 
@@ -216,9 +253,11 @@ SettingsDisplay::changed()
                                 (soft_changed ? SETTINGS_CHANGED : 0);
     if (ui->comboBoxVideoInputMode->currentData().toInt() != video_input_mode ||
         ui->comboBoxVideoInputStandard->currentData().toInt() != video_input_standard ||
+        ui->comboBoxVideoInputRfChannel->currentData().toInt() !=
+            video_input_rf_channel_for(video_input_standard, video_input_rf_channel) ||
         ui->fileFieldVideoInputImage->fileName() != QString::fromUtf8(video_input_image) ||
         ui->fileFieldVideoInputFile->fileName() != QString::fromUtf8(video_input_file) ||
-        ui->lineEditVideoInputUrl->text() != QString::fromUtf8(video_input_url)) {
+        ui->lineEditVideoInputUrl->text() != QString::fromUtf8(video_input_url) || tvStationsChanged()) {
         changed |= SETTINGS_VIDEO_INPUT_CHANGED;
     }
     return changed;
@@ -252,6 +291,8 @@ SettingsDisplay::save(int soft)
 
     video_input_mode       = newMode;
     video_input_standard   = newStandard;
+    /* The tuners read the channel as they go: no source restart. */
+    video_input_rf_channel = selectedVideoInputRfChannel();
     video_input_configured = 1;
     strncpy(video_input_image, newImage.constData(), sizeof(video_input_image) - 1);
     video_input_image[sizeof(video_input_image) - 1] = '\0';
@@ -262,6 +303,13 @@ SettingsDisplay::save(int soft)
 
     if (soft && videoInputChanged)
         video_input_apply();
+
+    if (tvStationsChanged()) {
+        tv_station_count = 0;
+        for (const auto &station : tvStations)
+            tv_stations[tv_station_count++] = station;
+        tv_station_apply();
+    }
 
     if (soft)
         goto end;
@@ -388,8 +436,12 @@ SettingsDisplay::updateVideoInputControls()
     const bool raw    = (mode == VIDEO_INPUT_RAW);
     const bool stream = (mode == VIDEO_INPUT_STREAM);
 
-    ui->labelVideoInputStandard->setVisible(!off);
-    ui->comboBoxVideoInputStandard->setVisible(!off);
+    /* The stations use the standard's channel plan; the video input's own
+       RF channel is only for when there are none. */
+    ui->labelVideoInputStandard->setVisible(!off || !tvStations.empty());
+    ui->comboBoxVideoInputStandard->setVisible(!off || !tvStations.empty());
+    ui->labelVideoInputRfChannel->setVisible(!off && tvStations.empty());
+    ui->comboBoxVideoInputRfChannel->setVisible(!off && tvStations.empty());
     ui->labelVideoInputImage->setVisible(image);
     ui->fileFieldVideoInputImage->setVisible(image);
     ui->labelVideoInputFile->setVisible(file || raw);
@@ -402,6 +454,35 @@ SettingsDisplay::updateVideoInputControls()
     ui->lineEditVideoInputUrl->setVisible(stream);
 
     updateVideoInputStatus();
+}
+
+void
+SettingsDisplay::updateVideoInputRfChannels(int channel)
+{
+    const int                    standard = ui->comboBoxVideoInputStandard->currentData().toInt();
+    const video_input_rf_plan_t *plan     = video_input_rf_plan(standard);
+
+    channel = video_input_rf_channel_for(standard, channel);
+    ui->comboBoxVideoInputRfChannel->blockSignals(true);
+    ui->comboBoxVideoInputRfChannel->clear();
+    for (int ch = plan->first; ch <= plan->last; ch++) {
+        const double  mhz  = video_input_rf_channel_hz(standard, ch) / 1000000.0;
+        const QString name = plan->prefix[0] ? QString::fromLatin1(plan->prefix) + QString::number(ch) :
+                                               tr("Channel %1").arg(ch);
+        ui->comboBoxVideoInputRfChannel->addItem(tr("%1 (%L2 MHz)").arg(name).arg(mhz, 0, 'f', 2), ch);
+    }
+    ui->comboBoxVideoInputRfChannel->setCurrentIndex(ui->comboBoxVideoInputRfChannel->findData(channel));
+    ui->comboBoxVideoInputRfChannel->blockSignals(false);
+}
+
+/* The channel to save: 0 for the plan's default, so a standard change keeps the default. */
+int
+SettingsDisplay::selectedVideoInputRfChannel() const
+{
+    const int standard = ui->comboBoxVideoInputStandard->currentData().toInt();
+    const int channel  = ui->comboBoxVideoInputRfChannel->currentData().toInt();
+
+    return (channel == video_input_rf_plan(standard)->def) ? 0 : channel;
 }
 
 void
@@ -597,5 +678,29 @@ SettingsDisplay::on_pushButtonExportDefault_clicked()
             file.close();
             free(bytes);
         }
+    }
+}
+
+bool
+SettingsDisplay::tvStationsChanged() const
+{
+    if (tvStations.size() != static_cast<size_t>(tv_station_count))
+        return true;
+    for (size_t i = 0; i < tvStations.size(); ++i) {
+        const tv_station_t &a = tvStations[i];
+        const tv_station_t &b = tv_stations[i];
+        if (a.channel != b.channel || a.source != b.source || strcmp(a.name, b.name) || strcmp(a.path, b.path))
+            return true;
+    }
+    return false;
+}
+
+void
+SettingsDisplay::on_pushButtonTVStations_clicked()
+{
+    TVStationsDialog dialog(tvStations, ui->comboBoxVideoInputStandard->currentData().toInt(), this);
+    if (dialog.exec() == QDialog::Accepted) {
+        tvStations = dialog.stations();
+        updateVideoInputControls();
     }
 }

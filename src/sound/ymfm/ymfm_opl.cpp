@@ -1942,6 +1942,30 @@ void ymf278b::generate(output_data *output, uint32_t numsamples)
 }
 
 
+//-------------------------------------------------
+//  advance_status - 86Box: advance the FM clock
+//  count and the LD flag as generate() would,
+//  without generating
+//-------------------------------------------------
+
+void ymf278b::advance_status(uint32_t numsamples)
+{
+	for (uint32_t samp = 0; samp < numsamples; samp++)
+	{
+		m_fm_pos += FM_EXTRA_SAMPLE_STEP;
+		if (m_fm_pos >= FM_EXTRA_SAMPLE_THRESH)
+		{
+			m_fm.advance_status(1);
+			m_fm_pos -= FM_EXTRA_SAMPLE_THRESH;
+		}
+		m_fm.advance_status(1);
+	}
+
+	if (m_load_remaining > 0)
+		m_load_remaining -= std::min(m_load_remaining, numsamples);
+}
+
+
 
 //*********************************************************
 //  OPLL BASE

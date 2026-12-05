@@ -8,7 +8,8 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
 endif()
 add_executable(pc98_config_tests ../pc98_sasi_config_test.c
     ../../../src/utils/ini.c
-    ../../../src/disk/hdd.c)
+    ../../../src/disk/hdd.c
+    ../../../src/disk/hdd_table.c)
 target_include_directories(pc98_config_tests PRIVATE
     ../../../src/include ../../../src/cpu
     ${PROJECT_BINARY_DIR}/src/include ${CMAKE_CURRENT_BINARY_DIR}/include)

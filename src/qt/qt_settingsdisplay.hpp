@@ -3,8 +3,11 @@
 
 #include <QWidget>
 
+#include <vector>
+
 extern "C" {
 #include <86box/86box.h>
+#include <86box/tv_station.h>
 }
 
 class QComboBox;
@@ -54,6 +57,8 @@ private slots:
 
     void on_pushButtonExportDefault_clicked();
 
+    void on_pushButtonTVStations_clicked();
+
 private:
     Ui::SettingsDisplay *ui;
 
@@ -79,6 +84,11 @@ private:
     int  selectedCaptureCard() const;
     void updateVideoInputControls();
     void updateVideoInputStatus();
+    void updateVideoInputRfChannels(int channel);
+    int  selectedVideoInputRfChannel() const;
+
+    std::vector<tv_station_t> tvStations;
+    bool                      tvStationsChanged() const;
 
     int cga_hue, cga_saturation, cga_sharpness, cga_brightness, cga_contrast;
 };

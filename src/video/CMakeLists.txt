@@ -24,6 +24,8 @@ add_library(vid OBJECT
     vid_video_input_native.c
     vid_bt848.c
     vid_capture.c
+    vid_philips_tuner.c
+    vid_tv_station.c
     vid_tv_i2c.c
     vid_vpx3225d.c
     vid_vpx3225d_i2c.c
@@ -200,6 +202,7 @@ add_library(vid OBJECT
     # S3 Graphics
     vid_s3.c 
     vid_s3_virge.c
+    vid_s3_scenic_mx2.c
     vid_s3_savage.c
     vid_s3_savage_engine.c
     vid_s3_savage_3d.c

@@ -42,6 +42,7 @@
 #include <86box/86box.h>
 #include <86box/i2c.h>
 #include <86box/plat_unused.h>
+#include <86box/vid_philips_tuner.h>
 #include <86box/vid_video_input.h>
 #include <86box/vid_tv_i2c.h>
 
@@ -74,6 +75,7 @@ typedef struct saa7114_t {
     uint8_t id_index;
 
     const video_input_field_t *src;
+    const philips_tuner_t     *tuner;
 } saa7114_t;
 
 /* Register 00h's low nibble, indexed by the last value written to 00h:
@@ -90,10 +92,10 @@ saa7114_reg_read(saa7114_t *dev, uint8_t reg)
         case 0x00: /* chip version CV3-CV0 in 7:4 */
             return 0x10 | saa7114_id_nibbles[dev->id_index & 0x0f];
         case 0x1f: /* decoder status */
-            if (!dev->src || !video_input_consumer_has_signal(dev->src->consumer)) /* HLVLN (loops unlocked), not ready for capture */
+            if (!dev->src || !saa7114_input_enabled(dev) || !video_input_consumer_has_signal(dev->src->consumer))
                 return 0x40;
             /* INTL, loops locked (HLVLN/HLCK 0), FIDT 60 Hz, RDCAP/CODE */
-            return 0x81 | (video_input_is_pal() ? 0x00 : 0x20);
+            return 0x81 | (video_input_is_50hz() ? 0x00 : 0x20);
         case 0x8f: /* scaler status: PRDON copies DPROG (88h bit 4); FIDSCI/FIDSCO the field */
             return ((dev->regs[0x88] & 0x10) >> 1) |
                    ((dev->src && dev->src->odd) ? 0x03 : 0x00);
@@ -168,11 +170,21 @@ saa7114_init(void *i2c, uint8_t addr)
 }
 
 void
-saa7114_set_source(void *priv, const video_input_field_t *src)
+saa7114_set_source(void *priv, const video_input_field_t *src, const philips_tuner_t *tuner)
 {
     saa7114_t *dev = (saa7114_t *) priv;
 
-    dev->src = src;
+    dev->src   = src;
+    dev->tuner = tuner;
+}
+
+bool
+saa7114_input_enabled(const void *priv)
+{
+    const saa7114_t *dev = priv;
+
+    /* Use AI12 for the tuner's composite output with the alternate decoder. */
+    return philips_tuner_select(dev->tuner, (dev->regs[0x02] & 0x0f) == 1);
 }
 
 /* The active task's register set: 90h (A) or C0h (B); 0 for none. */

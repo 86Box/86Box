@@ -1,5 +1,6 @@
-#include "qt_eisadevicelist.hpp"
 #include "ui_qt_eisadevicelist.h"
+#include "qt_eisadevicelist.hpp"
+#include "qt_util.hpp"
 
 extern "C" {
 #include <86box/86box.h>
@@ -52,6 +53,8 @@ EISADeviceList::EISADeviceList(QWidget *parent)
             ui->listWidget->setDisabled(true);
         }
     }
+
+    util::resizeDialogToList(this, ui->listWidget);
 
     endblit();
 }

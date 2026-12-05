@@ -299,6 +299,10 @@ static inline void a64_ldr_w_uxtw(a64_buf *b, int rt, int rn, int rm) {
     a64_emit(b, 0xB8604800u | ((uint32_t)(rm & 31) << 16u) | ((uint32_t)(rn & 31) << 5u) | (uint32_t)(rt & 31));
 }
 
+static inline void a64_ldr_w_uxtw_lsl2(a64_buf *b, int rt, int rn, int rm) {
+    a64_emit(b, 0xB8605800u | ((uint32_t)(rm & 31) << 16u) | ((uint32_t)(rn & 31) << 5u) | (uint32_t)(rt & 31));
+}
+
 static inline void a64_ldrh_w_uxtw(a64_buf *b, int rt, int rn, int rm) {
     a64_emit(b, 0x78604800u | ((uint32_t)(rm & 31) << 16u) | ((uint32_t)(rn & 31) << 5u) | (uint32_t)(rt & 31));
 }
@@ -355,6 +359,22 @@ static inline size_t a64_cbnz_w(a64_buf *b, int rt, int32_t insn_off) {
     size_t site = b->pos;
     a64_emit(b, 0x35000000u | (((uint32_t)insn_off & 0x7ffffu) << 5u) | (uint32_t)(rt & 31));
     return site;
+}
+
+static inline size_t a64_cbz_x(a64_buf *b, int rt, int32_t insn_off) {
+    size_t site = b->pos;
+    a64_emit(b, 0xB4000000u | (((uint32_t)insn_off & 0x7ffffu) << 5u) | (uint32_t)(rt & 31));
+    return site;
+}
+
+static inline size_t a64_cbnz_x(a64_buf *b, int rt, int32_t insn_off) {
+    size_t site = b->pos;
+    a64_emit(b, 0xB5000000u | (((uint32_t)insn_off & 0x7ffffu) << 5u) | (uint32_t)(rt & 31));
+    return site;
+}
+
+static inline void a64_br(a64_buf *b, int rn) {
+    a64_emit(b, 0xD61F0000u | ((uint32_t)(rn & 31) << 5u));
 }
 
 static inline void a64_blr(a64_buf *b, int rn) {

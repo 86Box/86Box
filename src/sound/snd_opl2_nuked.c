@@ -43,6 +43,10 @@
 #include <86box/video.h>
 #include <86box/snd_opl.h>
 #include <86box/snd_opl2_nuked.h>
+#include <86box/snd_fm_worker.h>
+
+/* How often the emulation thread lets the worker render up to now. */
+#define OPL2_ADVANCE_US 1000.0
 
 #define RSM_FRAC    10
 
@@ -1384,46 +1388,59 @@ nuked_opl2_drv_set_do_cycles(void *priv, int8_t do_cycles)
         dev->flags &= ~FLAG_CYCLES;
 }
 
+static int
+nuked_opl2_drv_clock(const nuked_opl2_drv_t *dev)
+{
+    if (dev->clock != NULL)
+        return *dev->clock;
+
+    return dev->is_48k ? sound_pos_global : music_pos_global;
+}
+
+/* Renders samples [from, to) of the block. */
+static void
+nuked_opl2_drv_render(void *priv, const int from, const int to)
+{
+    nuked_opl2_drv_t *dev = (nuked_opl2_drv_t *) priv;
+
+    if (dev->is_48k)
+        OPL2_GenerateResampledStream(&dev->opl, &dev->buffer[from * 2], to - from);
+    else
+        OPL2_GenerateStream(&dev->opl, &dev->buffer[from * 2], to - from);
+
+    for (int c = from; c < to; c++) {
+        dev->buffer[c * 2] /= 2;
+        dev->buffer[(c * 2) + 1] /= 2;
+    }
+}
+
+/* A register write to the core, on the worker. */
+static void
+nuked_opl2_drv_apply(void *priv, const uint32_t addr, const uint8_t val)
+{
+    nuked_opl2_drv_t *dev = (nuked_opl2_drv_t *) priv;
+
+    OPL2_WriteRegBuffered(&dev->opl, (uint8_t) addr, val);
+}
+
 static int32_t *
 nuked_opl2_drv_update(void *priv)
 {
     nuked_opl2_drv_t *dev = (nuked_opl2_drv_t *) priv;
-    const int clk = (dev->clock != NULL) ? *dev->clock : music_pos_global;
 
-    if (dev->pos >= clk)
-        return dev->buffer;
-
-    OPL2_GenerateStream(&dev->opl,
-                        &dev->buffer[dev->pos * 2],
-                        clk - dev->pos);
-
-    for (; dev->pos < clk; dev->pos++) {
-        dev->buffer[dev->pos * 2] /= 2;
-        dev->buffer[(dev->pos * 2) + 1] /= 2;
-    }
+    fm_worker_sync(dev->worker, nuked_opl2_drv_clock(dev));
 
     return dev->buffer;
 }
 
-static int32_t *
-nuked_opl2_drv_update_48k(void *priv)
+/* Lets the worker render up to now while the guest doesn't touch the chip. */
+static void
+nuked_opl2_drv_advance(void *priv)
 {
     nuked_opl2_drv_t *dev = (nuked_opl2_drv_t *) priv;
-    const int clk = (dev->clock != NULL) ? *dev->clock : sound_pos_global;
 
-    if (dev->pos >= clk)
-        return dev->buffer;
-
-    OPL2_GenerateResampledStream(&dev->opl,
-                                 &dev->buffer[dev->pos * 2],
-                                 clk - dev->pos);
-
-    for (; dev->pos < clk; dev->pos++) {
-        dev->buffer[dev->pos * 2] /= 2;
-        dev->buffer[(dev->pos * 2) + 1] /= 2;
-    }
-
-    return dev->buffer;
+    fm_worker_advance(dev->worker, nuked_opl2_drv_clock(dev));
+    timer_on_auto(&dev->advance_timer, OPL2_ADVANCE_US);
 }
 
 static uint8_t
@@ -1434,8 +1451,6 @@ nuked_opl2_drv_read(uint16_t port, void *priv)
     if (dev->flags & FLAG_CYCLES)
         cycles -= ISA_CYCLES(8);
         // cycles -= ((int) (isa_timing * 8));
-
-    dev->update(dev);
 
     uint8_t ret = 0xff;
 
@@ -1455,10 +1470,8 @@ nuked_opl2_drv_write(uint16_t port, uint8_t val, void *priv)
 {
     nuked_opl2_drv_t *dev = (nuked_opl2_drv_t *) priv;
 
-    dev->update(dev);
-
     if ((port & 0x0001) == 0x0001) {
-        OPL2_WriteRegBuffered(&dev->opl, dev->port, val);
+        fm_worker_write(dev->worker, nuked_opl2_drv_clock(dev), (uint8_t) dev->port, val);
 
         switch (dev->port) {
             case 0x002: // Timer 1
@@ -1506,7 +1519,7 @@ nuked_opl2_drv_reset_buffer(void *priv)
 {
     nuked_opl2_drv_t *dev = (nuked_opl2_drv_t *) priv;
 
-    dev->pos = 0;
+    fm_worker_reset(dev->worker);
 }
 
 static void
@@ -1514,6 +1527,7 @@ nuked_opl2_drv_close(void *priv)
 {
     nuked_opl2_drv_t *dev = (nuked_opl2_drv_t *) priv;
 
+    fm_worker_close(dev->worker);
     free(dev);
 }
 
@@ -1529,16 +1543,17 @@ nuked_opl2_drv_init(const device_t *info)
     dev->is_cs       = !!(info->local & FM_CRYSTAL);
 
     // Initialize the NukedOPL2 object.
-    if (dev->is_48k) {
-        dev->update      = nuked_opl2_drv_update_48k;
+    if (dev->is_48k)
         OPL2_Reset(&dev->opl, FREQ_48000);
-    } else {
-        dev->update      = nuked_opl2_drv_update;
+    else
         OPL2_Reset(&dev->opl, FREQ_49716);
-    }
 
     timer_add(&dev->timers[0], nuked_opl2_timer_1, dev, 0);
     timer_add(&dev->timers[1], nuked_opl2_timer_2, dev, 0);
+
+    dev->worker = fm_worker_create(dev, nuked_opl2_drv_render, nuked_opl2_drv_apply);
+    timer_add(&dev->advance_timer, nuked_opl2_drv_advance, dev, 0);
+    timer_on_auto(&dev->advance_timer, OPL2_ADVANCE_US);
 
     return dev;
 }
@@ -1571,7 +1586,7 @@ const fm_drv_t nuked_opl2_drv = {
 const fm_drv_t nuked_opl2_drv_48k = {
     .read          = &nuked_opl2_drv_read,
     .write         = &nuked_opl2_drv_write,
-    .update        = &nuked_opl2_drv_update_48k,
+    .update        = &nuked_opl2_drv_update,
     .reset_buffer  = &nuked_opl2_drv_reset_buffer,
     .set_do_cycles = &nuked_opl2_drv_set_do_cycles,
     .set_clock     = &nuked_opl2_drv_set_clock,

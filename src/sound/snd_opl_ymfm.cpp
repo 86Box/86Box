@@ -17,6 +17,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
+#include <type_traits>
+#include <utility>
 #include "ymfm/ymfm_ssg.h"
 #include "ymfm/ymfm_misc.h"
 #include "ymfm/ymfm_opl.h"
@@ -35,6 +38,7 @@ extern "C" {
 #include <86box/device.h>
 #include <86box/sound.h>
 #include <86box/snd_opl.h>
+#include <86box/snd_fm_worker.h>
 #include <86box/mem.h>
 #include <86box/rom.h>
 #include <86box/plat_unused.h>
@@ -49,6 +53,22 @@ extern "C" {
 }
 
 #define RSM_FRAC 10
+
+/* How often the emulation thread lets the worker render up to now. */
+#define YMFM_ADVANCE_US 1000.0
+
+/* Worker accesses: a port write (the port), or with one of these bits a port
+   read (the port) or a timer expiry (the timer number). */
+#define YMFM_APPLY_READ  0x10000
+#define YMFM_APPLY_TIMER 0x20000
+
+/* Chips that can advance their status without rendering render on the FM
+   worker thread. */
+template <typename T, typename = void>
+struct ymfm_has_advance_status : std::false_type { };
+
+template <typename T>
+struct ymfm_has_advance_status<T, std::void_t<decltype(std::declval<T &>().advance_status(0))>> : std::true_type { };
 
 enum {
     FLAG_CYCLES = (1 << 0)
@@ -76,7 +96,6 @@ public:
     void     set_pos_clock(const int *clock) { if (clock != nullptr) m_buf_pos_global = clock; }
     void     set_do_cycles(int8_t do_cycles) { do_cycles ? m_flags |= FLAG_CYCLES : m_flags &= ~FLAG_CYCLES; }
     int32_t *buffer() const { return (int32_t *) m_buffer; }
-    void     reset_buffer() { m_buf_pos = 0; }
     int      is_48k() const { return m_48k; }
     int      is_cs() const { return m_cs; }
 
@@ -86,6 +105,7 @@ public:
     virtual void     generate(int32_t *data, uint32_t num_samples)           = 0;
     virtual void     generate_resampled(int32_t *data, uint32_t num_samples) = 0;
     virtual int32_t *update()                                                = 0;
+    virtual void     reset_buffer()                                          = 0;
     virtual uint8_t  read(uint16_t addr)                                     = 0;
     virtual void     set_clock(uint32_t clock)                               = 0;
 
@@ -100,16 +120,47 @@ protected:
     int      m_cs;
 };
 
+/* With a worker, m_chip renders on it and a copy of the chip that never
+   renders answers the guest and runs the timers on the emulation thread.
+   Both get every access at the same sample, and the copy advances its
+   status by the samples rendered. */
 template <typename ChipType>
 class YMFMChip : public YMFMChipBase, public ymfm::ymfm_interface {
+    /* The worker's chip reads the wavetable ROM, the copy runs its timers. */
+    class RenderInterface : public ymfm::ymfm_interface {
+    public:
+        explicit RenderInterface(YMFMChip &owner)
+            : m_owner(owner)
+        {
+        }
+
+        void timer_expired(uint32_t tnum) { m_engine->engine_timer_expired(tnum); }
+
+        virtual uint32_t get_special_flags(void) override { return m_owner.get_special_flags(); }
+
+        virtual uint8_t ymfm_external_read(ymfm::access_class type, uint32_t address) override
+        {
+            return m_owner.ymfm_external_read(type, address);
+        }
+
+    private:
+        YMFMChip &m_owner;
+    };
+
+    /* The 48 kHz OPL4 daughterboard clocks the chip through generate(). */
+    static bool use_worker(fm_type type, int is_48k)
+    {
+        return ymfm_has_advance_status<ChipType>::value && !((type == FM_YMF278B) && is_48k);
+    }
+
 public:
-    YMFMChip(uint32_t clock, fm_type type, uint32_t samplerate, int m_48k, int cs)
-        : YMFMChipBase(clock, type, samplerate, m_48k, cs)
-        , m_chip(*this)
+    YMFMChip(uint32_t clock, fm_type type, uint32_t samplerate, int is_48k, int cs)
+        : YMFMChipBase(clock, type, samplerate, is_48k, cs)
+        , m_render_intf(*this)
+        , m_chip(use_worker(type, is_48k) ? static_cast<ymfm::ymfm_interface &>(m_render_intf) : *this)
         , m_clock(clock)
         , m_samplerate(samplerate)
         , m_samplecnt(0)
-        , m_48k(0)
         , m_cs(0)
     {
         memset(m_samples, 0, sizeof(m_samples));
@@ -135,6 +186,18 @@ public:
 
         timer_add(&m_timers[0], YMFMChip::timer1, this, 0);
         timer_add(&m_timers[1], YMFMChip::timer2, this, 0);
+
+        if (use_worker(type, is_48k)) {
+            m_shadow = std::make_unique<ChipType>(*this);
+            m_worker = fm_worker_create(this, YMFMChip::worker_render, YMFMChip::worker_apply);
+            timer_add(&m_advance_timer, YMFMChip::advance, this, 0);
+            timer_on_auto(&m_advance_timer, YMFM_ADVANCE_US);
+        }
+    }
+
+    virtual ~YMFMChip()
+    {
+        fm_worker_close(m_worker);
     }
 
     virtual uint32_t sample_rate() const override
@@ -162,7 +225,7 @@ public:
             int subtract = m_cs;
 #endif
             if (subtract && (period < m_subtract[tnum]))
-                m_engine->engine_timer_expired(tnum);
+                timer_expired(tnum);
             else
                 timer_on_auto(timer, period);
         }
@@ -239,35 +302,57 @@ public:
     virtual int32_t *update() override
     {
         /* The 48 kHz OPL4 daughterboard clocks the chip through generate(). */
-        if ((m_type == FM_YMF278B && is_48k()) || m_buf_pos >= *m_buf_pos_global)
+        if (m_type == FM_YMF278B && is_48k())
             return m_buffer;
 
-        if (m_48k)
-            generate_resampled(&m_buffer[m_buf_pos * 2], *m_buf_pos_global - m_buf_pos);
-        else        
-            generate(&m_buffer[m_buf_pos * 2], *m_buf_pos_global - m_buf_pos);
-
-        for (; m_buf_pos < *m_buf_pos_global; m_buf_pos++) {
-            m_buffer[m_buf_pos * 2] /= 2;
-            m_buffer[(m_buf_pos * 2) + 1] /= 2;
+        if (m_worker != nullptr) {
+            /* The rest of the block counts for the copy too. */
+            shadow_advance();
+            fm_worker_sync(m_worker, *m_buf_pos_global);
+        } else if (m_buf_pos < *m_buf_pos_global) {
+            render(m_buf_pos, *m_buf_pos_global);
+            m_buf_pos = *m_buf_pos_global;
         }
 
         return m_buffer;
     }
 
+    virtual void reset_buffer() override
+    {
+        if (m_worker != nullptr) {
+            fm_worker_reset(m_worker);
+            m_shadow_pos = 0;
+        } else
+            m_buf_pos = 0;
+    }
+
+    // Every access first renders up to now, so that it applies at its own
+    // sample (the OPL4's LD flag also counts samples).
     virtual void write(uint16_t addr, uint8_t data) override
     {
-        // Render elapsed samples before a guest PCM data write changes the voice.
-        if (m_type == FM_YMF278B && (addr & 7) == 5)
-            update();
+        if (m_worker != nullptr) {
+            fm_worker_write(m_worker, *m_buf_pos_global, addr, data);
+            shadow_advance();
+            m_shadow->write(addr, data);
+            return;
+        }
+
+        update();
         m_chip.write(addr, data);
     }
 
     virtual uint8_t read(uint16_t addr) override
     {
-        // Advance the wavetable header load before reporting the LD flag.
-        if (m_type == FM_YMF278B && (addr & 7) == 0)
-            update();
+        if (m_worker != nullptr) {
+            /* OPL4 reads can change the chip: the first status read after
+               a reset or NEW2 returns the ID, memory reads move the address. */
+            if (m_type == FM_YMF278B)
+                fm_worker_write(m_worker, *m_buf_pos_global, YMFM_APPLY_READ | addr, 0);
+            shadow_advance();
+            return m_shadow->read(addr);
+        }
+
+        update();
         return m_chip.read(addr);
     }
 
@@ -280,16 +365,29 @@ public:
 #endif
     }
 
+    // An expiry in CSM mode keys channels on: render up to now first, and
+    // the worker's chip gets it too.
+    void timer_expired(uint32_t tnum)
+    {
+        if (m_worker != nullptr) {
+            fm_worker_write(m_worker, *m_buf_pos_global, YMFM_APPLY_TIMER | tnum, 0);
+            shadow_advance();
+        } else
+            update();
+
+        m_engine->engine_timer_expired(tnum);
+    }
+
     static void timer1(void *priv)
     {
         YMFMChip<ChipType> *drv = (YMFMChip<ChipType> *) priv;
-        drv->m_engine->engine_timer_expired(0);
+        drv->timer_expired(0);
     }
 
     static void timer2(void *priv)
     {
         YMFMChip<ChipType> *drv = (YMFMChip<ChipType> *) priv;
-        drv->m_engine->engine_timer_expired(1);
+        drv->timer_expired(1);
     }
 
     virtual uint8_t ymfm_external_read(ymfm::access_class type, uint32_t address) override
@@ -301,6 +399,78 @@ public:
     }
 
 private:
+    // Renders samples [from, to) of the block.
+    void render(int from, int to)
+    {
+        if (m_48k)
+            generate_resampled(&m_buffer[from * 2], to - from);
+        else
+            generate(&m_buffer[from * 2], to - from);
+
+        for (int c = from; c < to; c++) {
+            m_buffer[c * 2] /= 2;
+            m_buffer[(c * 2) + 1] /= 2;
+        }
+    }
+
+    // How many chip samples render() makes for num_samples of the block,
+    // counted on the copy's own resampling position.
+    uint32_t chip_samples(uint32_t num_samples)
+    {
+        if (!m_48k)
+            return num_samples;
+
+        uint32_t count = 0;
+        for (uint32_t i = 0; i < num_samples; i++) {
+            while (m_shadow_samplecnt >= m_rateratio) {
+                count++;
+                m_shadow_samplecnt -= m_rateratio;
+            }
+            m_shadow_samplecnt += m_sample_step;
+        }
+
+        return count;
+    }
+
+    // Advances the copy's status to now, as rendering up to now does.
+    void shadow_advance()
+    {
+        if constexpr (ymfm_has_advance_status<ChipType>::value) {
+            const int pos = *m_buf_pos_global;
+
+            if (pos > m_shadow_pos) {
+                m_shadow->advance_status(chip_samples(pos - m_shadow_pos));
+                m_shadow_pos = pos;
+            }
+        }
+    }
+
+    static void worker_render(void *priv, int from, int to)
+    {
+        static_cast<YMFMChip *>(priv)->render(from, to);
+    }
+
+    static void worker_apply(void *priv, uint32_t addr, uint8_t val)
+    {
+        YMFMChip *drv = static_cast<YMFMChip *>(priv);
+
+        if (addr & YMFM_APPLY_TIMER)
+            drv->m_render_intf.timer_expired(addr & 1);
+        else if (addr & YMFM_APPLY_READ)
+            (void) drv->m_chip.read(addr & 0xffff);
+        else
+            drv->m_chip.write(addr, val);
+    }
+
+    // Lets the worker render up to now while the guest doesn't touch the chip.
+    static void advance(void *priv)
+    {
+        YMFMChip *drv = static_cast<YMFMChip *>(priv);
+
+        fm_worker_advance(drv->m_worker, *drv->m_buf_pos_global);
+        timer_on_auto(&drv->m_advance_timer, YMFM_ADVANCE_US);
+    }
+
     void set_resample_rate()
     {
         const uint32_t native_rate = m_chip.sample_rate(m_clock);
@@ -314,7 +484,13 @@ private:
         }
     }
 
-    ChipType                       m_chip;
+    RenderInterface                m_render_intf;
+    ChipType                       m_chip;   // On the worker if there is one.
+    std::unique_ptr<ChipType>      m_shadow; // With a worker: the copy the guest sees.
+    fm_worker_t                   *m_worker = nullptr;
+    pc_timer_t                     m_advance_timer;
+    int                            m_shadow_pos       = 0; // Sample of the block the copy is at.
+    int32_t                        m_shadow_samplecnt = 0; // The copy's resampling position.
     uint32_t                       m_clock;
     double                         m_clock_us;
     double                         m_subtract[2];
@@ -333,7 +509,6 @@ private:
     int32_t m_oldsamples[2];
     int32_t m_samples[2];
 
-    int                            m_48k;
     int                            m_cs;
 };
 
@@ -398,7 +573,7 @@ ymfm_drv_init(const device_t *info)
             break;
 
         case FM_YMF262: /* OPL3 */
-            fm = (YMFMChipBase *) new YMFMChip<ymfm::ymf262>(14318181, FM_YMF262, FREQ_49716, is_48k, is_cs);
+            fm = (YMFMChipBase *) new YMFMChip<ymfm::ymf262>(14318181, FM_YMF262, is_48k ? FREQ_48000 : FREQ_49716, is_48k, is_cs);
             break;
 
         case FM_YMF289B: /* OPL3-L */
@@ -526,7 +701,6 @@ ymfm_drv_read(uint16_t port, void *priv)
         cycles -= ((int) (isa_timing * 8));
 
     uint8_t ret = drv->read(port);
-    drv->update();
 
     ymfm_log("YMFM read port %04x, status = %02x\n", port, ret);
     return ret;
@@ -541,7 +715,6 @@ ymfm_drv_write(uint16_t port, uint8_t val, void *priv)
     if ((port == 0x380) || (port == 0x381))
         port |= 4;
     drv->write(port, val);
-    drv->update();
 }
 
 static int32_t *

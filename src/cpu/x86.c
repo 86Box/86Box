@@ -685,8 +685,10 @@ reset_common(int hard, int src)
         device_reset_all(DEVICE_SOFTRESET);
 
     if (!is286) {
-        if (is_nec)
+        if (is_nec && cpu_legacy_808x)
             reset_vx0(hard);
+        else if ((!is186 || is_nec) && !cpu_legacy_808x)
+            xtce_reset(hard);
         else
             reset_808x(hard);
     }

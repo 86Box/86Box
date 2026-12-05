@@ -266,6 +266,12 @@ add_library(ui STATIC
     qt_soundgain.cpp
     qt_soundgain.ui
 
+    qt_fmradiodialog.hpp
+    qt_fmradiodialog.cpp
+
+    qt_tvstationsdialog.hpp
+    qt_tvstationsdialog.cpp
+
     qt_midilcd.hpp
     qt_midilcd.cpp
 
@@ -281,6 +287,10 @@ add_library(ui STATIC
 
     qt_vulkanwindowrenderer.hpp
     qt_vulkanwindowrenderer.cpp
+
+    qt_pcidevicelist.hpp
+    qt_pcidevicelist.cpp
+    qt_pcidevicelist.ui
 
     qt_mcadevicelist.hpp
     qt_mcadevicelist.cpp

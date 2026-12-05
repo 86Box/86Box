@@ -4,6 +4,7 @@
 #include "rdv2x/pixel_registers.h"
 #include "rdv2x/seed_rom.h"
 #include "software_pixel_batch.h"
+#include "software_pixel_jit.h"
 #include "software_pixel_worker.h"
 #include "software_triangle.h"
 #include <limits.h>
@@ -11,9 +12,9 @@
 
 enum {
     AFFINE_BATCH_ROWS = 32,
-    TEXTURED_MIN_PIXELS = 4096,
-    POINT_MIN_PIXELS = 8192,
-    BLENDED_MIN_PIXELS = 8192,
+    TEXTURED_MIN_PIXELS = 2048,
+    POINT_MIN_PIXELS = 4096,
+    BLENDED_MIN_PIXELS = 3072,
     BATCH_TARGET_PIXELS = 12288,
     WIDE_BATCH_PIXELS = 18432
 };
@@ -161,6 +162,9 @@ static void render_rows(void *context, unsigned begin, unsigned end) {
     rdv_software_graphics renderer = job->renderer;
     renderer.risc = &risc;
     renderer.pixel_state = &pixels;
+    renderer.pjit_pinned = false;
+    rdv_pixel_jit_pin_begin(&renderer.pjit_pinned, &renderer.pjit_pin_idx,
+                            &renderer.pjit_pin_stripe, &renderer.pjit_pin_gen);
     for (unsigned i = begin; i < end; ++i) {
         rdv_pixel_span_report *report = &job->reports[i];
         rdv_span_args span = job->spans[i];
@@ -168,6 +172,7 @@ static void render_rows(void *context, unsigned begin, unsigned end) {
         report->writes = 0u;
         render_prevalidated_span(&renderer, &span);
     }
+    rdv_pixel_jit_pin_end(&renderer.pjit_pinned, renderer.pjit_pin_idx, renderer.pjit_pin_stripe);
     const unsigned partition = begin == 0u ? 0u : begin == job->first_split ? 1u : 2u;
     job->partition[partition].pick_hit = pixels.pick_hit;
     job->partition[partition].destination_read = !pixels.dst_color_valid;
@@ -202,6 +207,7 @@ static void init_job(rdv_pixel_batch_job *job, const rdv_software_graphics *e,
                      const rdv_span_args *spans, unsigned rows, bool observe_writes) {
     const rdv_memory *m = e->risc->memory;
     job->renderer = *e;
+    job->renderer.pjit_pinned = false;
     job->pixel_profile = e->risc->profile.pixel;
     job->renderer.risc = NULL;
     job->renderer.pixel_state = NULL;

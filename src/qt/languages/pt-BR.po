@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-11-24 12:46+0000\n"
+"PO-Revision-Date: 2026-12-04 11:25+0000\n"
 "Last-Translator: Nelson Kerber Hennemann Filho <nelsonhf@outlook.com>\n"
 "Language-Team: Portuguese (Brazil) <https://weblate.86box.net/projects/86box/"
 "86box/pt_BR/>\n"
@@ -206,7 +206,7 @@ msgid "Change contrast for monochrome display"
 msgstr "Alterar contraste para exibição monocromática"
 
 msgid "Disable pixel and line doubling"
-msgstr ""
+msgstr "Desativar a duplicação de pixels e linhas"
 
 msgid "&Media"
 msgstr "&Mídia"
@@ -1445,8 +1445,8 @@ msgstr "Salvar"
 msgid "About %1"
 msgstr "Sobre o %1"
 
-msgid "An emulator of old computers\n\nAuthors: Miran Grča (OBattler), RichardG867, Jasmine Iwanek, TC1995, coldbrewed, Teemu Korhonen (Manaatti), Joakim L. Gilje, Adrien Moulin (elyosh), Daniel Balsom (gloriouscow), Cacodemon345, Fred N. van Kempen (waltje), Tiseno100, reenigne, and others.\n\nWith previous core contributions from Sarah Walker, leilei, JohnElliott, greatpsycho, and others.\n\nReleased under the GNU General Public License version 2 or later. See LICENSE for more information."
-msgstr "Um emulador de computadores antigos\n\nAutores: Miran Grča (OBattler), RichardG867, Jasmine Iwanek, TC1995, coldbrewed, Teemu Korhonen (Manaatti), Joakim L. Gilje, Adrien Moulin (elyosh), Daniel Balsom (gloriouscow), Cacodemon345, Fred N. van Kempen (waltje), Tiseno100, reenigne, e outros.\n\nCom contribuições anteriores de Sarah Walker, leilei, JohnElliott, greatpsycho, e outros.\n\nTraduzido por: Altieres Lima da Silva, Nelson K. Hennemann Filho\n\nLançado sob a Licença Pública Geral GNU, versão 2 ou posterior. Veja o arquivo LICENSE para mais informações."
+msgid "An emulator of old computers\n\nAuthors: Miran Grča (OBattler), RichardG867, Jasmine Iwanek, skiretic, TC1995, Dizzy, Clara, Hinoserm, win2kgamer, wnt50, lemondrops, Lili, coldbrewed, Teemu Korhonen (Manaatti), Joakim L. Gilje, Adrien Moulin (elyosh), Daniel Balsom (gloriouscow), Cacodemon345, Fred N. van Kempen (waltje), Tiseno100, reenigne, and others.\n\nUsing the 808x CPU core by Daniel Balsom (gloriouscow) and reenigne and the Vx0 CPU core by Daniel Balsom (gloriouscow).\n\nWith previous core contributions from Sarah Walker, leilei, JohnElliott, greatpsycho, and others.\n\nReleased under the GNU General Public License version 2 or later. See LICENSE for more information."
+msgstr "Um emulador de computadores antigos\n\nAutores: Miran Grča (OBattler), RichardG867, Jasmine Iwanek, skiretic, TC1995, Dizzy, Clara, Hinoserm, win2kgamer, wnt50, lemondrops, Lili, coldbrewed, Teemu Korhonen (Manaatti), Joakim L. Gilje, Adrien Moulin (elyosh), Daniel Balsom (gloriouscow), Cacodemon345, Fred N. van Kempen (waltje), Tiseno100, reenigne, e outros.\n\nUtilizando o núcleo de CPU 808x de Daniel Balsom (gloriouscow) e reenigne e o núcleo de CPU Vx0 de Daniel Balsom (gloriouscow).\n\nCom contribuições anteriores de Sarah Walker, leilei, JohnElliott, greatpsycho, e outros.\n\nTraduzido por: Altieres Lima da Silva, Nelson K. Hennemann Filho\n\nLançado sob a Licença Pública Geral GNU, versão 2 ou posterior. Veja o arquivo LICENSE para mais informações."
 
 msgid "Hardware not available"
 msgstr "Hardware não disponível"
@@ -1479,49 +1479,49 @@ msgid "%1 Device Configuration"
 msgstr "Configuração do dispositivo %1"
 
 msgid "Advanced"
-msgstr ""
+msgstr "Avançado"
 
 msgid "Compatibility"
-msgstr ""
+msgstr "Compatibilidade"
 
 msgid "Floppy port switching (SW3-1)"
-msgstr ""
+msgstr "Chaveamento de porta de disquete (SW3-1)"
 
 msgid "Automatic port exchange"
-msgstr ""
+msgstr "Negociação de porta automática"
 
 msgid "Fixed port range"
-msgstr ""
+msgstr "Intervalo de porta fixa"
 
 msgid "Floppy density preference (SW3-2)"
-msgstr ""
+msgstr "Preferência de densidade de disquete (SW3-2)"
 
 msgid "From configured drives"
-msgstr ""
+msgstr "Dos drives configurados"
 
 msgid "1 MB (2HD)"
-msgstr ""
+msgstr "1 MB (2HD)"
 
 msgid "640 KB (2DD)"
-msgstr ""
+msgstr "640 KB (2DD)"
 
 msgid "Raise IRQ 2 on every vertical retrace"
-msgstr ""
+msgstr "Acione a IRQ 2 a cada retraço vertical"
 
 msgid "Skip BIOS timer checks (CPU upgrades)"
-msgstr ""
+msgstr "Ignorar verificações de temporizador da BIOS (atualizações de CPU)"
 
 msgid "Override CPU type in BDA (0480h)"
-msgstr ""
+msgstr "Substituir tipo de CPU no BDA (0480h)"
 
 msgid "Graphics GDC clock (SW2-8)"
-msgstr ""
+msgstr "Clock de Gráficos GDC (SW2-8)"
 
 msgid "2.5 MHz"
-msgstr ""
+msgstr "2.5 MHz"
 
 msgid "5 MHz"
-msgstr ""
+msgstr "5 MHz"
 
 msgid "Monitor in sleep mode"
 msgstr "Monitor em modo de suspensão"
@@ -3356,9 +3356,8 @@ msgstr "E&jetar %1"
 msgid "&Unmute"
 msgstr "&Reativar som"
 
-#, fuzzy
 msgid "Exact 80-bit FPU arithmetic (SoftFloat)"
-msgstr "FPU Softfloat"
+msgstr "Aritmética exata de 80-bit da FPU (SoftFloat)"
 
 msgid "[Generic] RAM Disk (max. speed)"
 msgstr "[Genérico] Disco RAM (velocidade máx.)"
@@ -4786,31 +4785,31 @@ msgid "now in port %1"
 msgstr "agora na porta %1"
 
 msgid "Accurate"
-msgstr ""
+msgstr "Preciso"
 
 msgid "Accuracy"
-msgstr ""
+msgstr "Precisão"
 
 msgid "These settings are only needed by software that depends on very specific hardware behavior. They can greatly reduce performance."
-msgstr ""
+msgstr "Estas configurações são necessárias apenas por software que depende de comportamento de hardware muito específico. Elas podem reduzir drasticamente o desempenho."
 
 msgid "Track FPU instruction and data pointers"
-msgstr ""
+msgstr "Rastrear instruções e ponteiros de dados de FPU"
 
 msgid "How the emulated programmable interval timer (PIT) works.\nSome software reads its counters for precise timing.\n\nAuto: Chooses the recommended mode for the selected machine.\nAccurate: Advances the counters on every tick like the real chip, but is slower.\nFast: Only updates the counters on demand, which may break timing-sensitive software."
-msgstr ""
+msgstr "Como o temporizador de intervalo programado (PIT) funciona.\nAlguns programas leem seus contadores para temporização precisa.\n\nAutomático: Escolhe o modo recomendado para a máquina selecionada.\nPreciso: Avança os contadores a cada ciclo como o chip real, mas é mais lento.\nRápido: Atualiza os contadores apenas sob demanda, o que pode quebrar programas que sejam sensíveis a temporização."
 
 msgid "Translates guest code into host code in blocks instead of interpreting it one instruction at a time. Much faster, and required by the fastest processors."
-msgstr ""
+msgstr "Traduz código do convidado em código do hospedeiro em blocos ao invés de interpretar uma instrução por vez. Muito mais rápido, e requerido pelos processadores mais rápidos."
 
 msgid "Runs these processors on the faster interpreter used for the 486 instead of their own, more accurate one. Has no effect while the dynamic recompiler is on."
-msgstr ""
+msgstr "Executa estes processadores no interpretador mais rápido usado pelo 486 ao invés do seu próprio, mais preciso. Não tem efeito enquanto o recompilador dinâmico estiver ligado."
 
 msgid "Emulates the FPU's 80-bit arithmetic, rounding and exceptions exactly, instead of the faster but less precise 64-bit approximation."
-msgstr ""
+msgstr "Emula com exatidão a aritmética de 80-bit da FPU, arrendondamento e exceções, ao invés da aproximação de 64-bit mais rápida mas menos precisa."
 
 msgid "Keeps the FPU's last instruction and operand pointers, as saved by FNSTENV and FNSAVE, up to date in recompiled code. Some FPU exception handlers and diagnostics need them."
-msgstr ""
+msgstr "Mantém atualizados, no código recompilado, os ponteiros para a última instrução e para o último operando da FPU, conforme salvos pelas instruções FNSTENV e FNSAVE. Alguns manipuladores de exceção e ferramentas de diagnóstico da FPU necessitam dessas informações."
 
 msgid "Makes breakpoints set in the debug registers (DR0 to DR7) trigger on 486 and later processors. Only needed by debuggers and software that relies on them."
-msgstr ""
+msgstr "Faz com que os breakpoints definidos nos registradores de depuração (DR0 a DR7) sejam acionados em processadores 486 e posteriores. Necessário apenas para depuradores e softwares que dependem deles."

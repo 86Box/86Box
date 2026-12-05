@@ -274,11 +274,16 @@ find_best_interrupt(pic_t *dev)
     for (uint8_t i = 0; i < 8; i++) {
         j = (i + dev->priority) & 7;
         b = 1 << j;
+        const int pending = (dev->state == STATE_NONE) && ((dev->irr & ~dev->imr) & b);
 
         if ((dev->isr & b) &&
-            !((dev->flags & PIC_IBM5140) && dev->special_mask_mode && (dev->imr & b)))
-            break;
-        else if ((dev->state == 0) && ((dev->irr & ~dev->imr) & b)) {
+            !((dev->flags & PIC_IBM5140) && dev->special_mask_mode && (dev->imr & b))) {
+            /* In Special Fully Nested Mode, the slave resolves its own
+               priorities and may signal the master again on the same input. */
+            if (!pending || !(dev->icw4 & 0x10) || !dev->slaves[j] || !pic_slave_on(dev, j))
+                break;
+        }
+        if (pending) {
 #ifdef USE_VFIO
             /* Resample a level that was already delivered before raising it again. */
             const int irq = j + ((dev == &pic2) ? 8 : 0);

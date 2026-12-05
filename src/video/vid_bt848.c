@@ -38,15 +38,24 @@
  *          The I2C master works in both its software (SCL/SDA) and
  *          hardware modes (the 878A's NOSTART/NOSTOP too); on the bus is
  *          a blank 256-byte 24C02 at A0h, as the boards' ID EEPROM, which
- *          the 878A reads its subsystem IDs from at reset. No tuner, no
- *          audio decoder. GPIO: the 24-bit port with its output enables;
- *          nothing is connected, inputs read 0.
+ *          the 878A reads its subsystem IDs from at reset, and a Philips
+ *          tuner wired to IFORM MUXSEL 2. The 24-bit GPIO port has output
+ *          enables and unconnected inputs that read zero.
  *
- *          The 878A's function 1 is its audio DMA: the A/D path packets
- *          (ALP_LEN bytes per line, AFP_LEN lines per field) arrive at the
- *          rate DA_SDR/DA_ES2 give and carry silence -- there is no audio
- *          input; the digital audio input has nothing connected and
- *          delivers nothing.
+ *          Audio: as on the boards, the source's audio leaves the card on
+ *          its audio out, cabled to the sound card's line in; with the
+ *          audio multiplexer not modelled (nothing on the GPIO port), the
+ *          audio follows the selected video input.
+ *
+ *          The 878A's function 1 is its audio DMA. The A/D path digitizes
+ *          the source's audio (A_SEL 0, the board's TV audio; the other
+ *          inputs have nothing connected), mono, at 1792 kHz / DA_SDR
+ *          (halved by DA_ES2), as signed 16-bit little-endian samples or
+ *          signed 8-bit ones (DA_SBR), silent while A_PWRDN; the packets
+ *          (ALP_LEN bytes per line, AFP_LEN lines per field) go to the
+ *          audio RISC program. A_GAIN/A_G2X are not modelled (unity gain).
+ *          The digital audio input has nothing connected and delivers
+ *          nothing.
  *
  *          Not emulated: the digital video input (SPI, DVSIF, timing
  *          generator), the PLL (always locked), luma/chroma filters and
@@ -74,8 +83,10 @@
 #include <86box/mem.h>
 #include <86box/pci.h>
 #include <86box/plat_unused.h>
-#include <86box/vid_video_input.h>
+#include <86box/sound.h>
 #include <86box/vid_capture.h>
+#include <86box/vid_philips_tuner.h>
+#include <86box/vid_video_input.h>
 
 #ifndef M_PI
 #    define M_PI 3.14159265358979323846
@@ -130,11 +141,19 @@
 #define DMA_FIFO_ENABLE (1u << 0)
 #define DMA_RISC_ENABLE (1u << 1)
 #define DMA_ACAP_EN     (1u << 4) /* 878A function 1 */
+#define DMA_DA_ES2      (1u << 13)
+#define DMA_DA_SBR      (1u << 14)
+#define DMA_A_SEL_SHIFT 24
+#define DMA_A_PWRDN     (1u << 26)
+
+#define BT_AUDIO_BUF 16384 /* A/D bytes waiting for a packet */
 
 #define BT_QUEUE      4096 /* tokens: a field of lines and its markers, with room */
 #define BT_RISC_STEPS 65536
 
 #define BT_EEPROM_ADDR 0x50 /* A0h */
+#define BT_TUNER_ADDR  0x61 /* C2h/C3h, Philips AS pin floating */
+#define BT_TUNER_MUX   2
 
 typedef struct bt_tok_t {
     uint8_t  line; /* 1: a line of data; 0: a status marker */
@@ -187,9 +206,10 @@ typedef struct bt848_t {
     int      i2c_ack;
     int      i2c_busy;
 
-    void   *i2c_gpio;
-    void   *eeprom;
-    uint8_t eeprom_data[256];
+    void            *i2c_gpio;
+    void            *eeprom;
+    uint8_t          eeprom_data[256];
+    philips_tuner_t *tuner;
 
     bt_risc_t video;
     bt_risc_t audio;
@@ -204,10 +224,15 @@ typedef struct bt848_t {
     pc_timer_t audio_timer;
 
     /* 878A audio packetizer */
-    uint32_t audio_lens;  /* ALP_LEN, AFP_LEN */
-    double   audio_bytes; /* bytes due, fractional */
-    uint32_t audio_pkt;   /* lines of the current audio field sent */
+    uint32_t audio_lens;    /* ALP_LEN, AFP_LEN */
+    double   audio_samples; /* A/D samples due, fractional */
+    uint32_t audio_pkt;     /* lines of the current audio field sent */
     int      audio_running;
+    uint8_t  audio_buf[BT_AUDIO_BUF];
+    uint32_t audio_buf_len;
+
+    video_input_audio_reader_t adc_in;  /* the A/D's source audio */
+    video_input_audio_reader_t line_in; /* the audio out cable's */
 
     uint8_t bars[720 * 2];
     uint8_t black[720 * 2];
@@ -624,14 +649,20 @@ bt_decoder_reset(bt848_t *dev)
     dev->dec_drop = 0;
 }
 
+static bool
+bt_video_input_enabled(const bt848_t *dev)
+{
+    return philips_tuner_select(dev->tuner, ((R8(0x004) >> 5) & 3) == BT_TUNER_MUX);
+}
+
 /* The standard the decoder runs: the source's, or as IFORM chooses. */
 static int
-bt_is_pal(const bt848_t *dev)
+bt_is_50hz(const bt848_t *dev)
 {
     const int fmt = R8(0x004) & 0x07;
 
     if (fmt == 0)
-        return video_input_is_pal();
+        return video_input_is_50hz();
 
     return (fmt == 3) || (fmt == 5) || (fmt == 6) || (fmt == 7);
 }
@@ -639,7 +670,7 @@ bt_is_pal(const bt848_t *dev)
 static double
 bt_field_period(const bt848_t *dev)
 {
-    return video_input_field_period(bt_is_pal(dev));
+    return video_input_field_period(bt_is_50hz(dev));
 }
 
 typedef struct bt_geo_t {
@@ -904,7 +935,7 @@ bt_decimate(bt848_t *dev, int odd)
 {
     const uint8_t tdec = R8(0x008);
     const int     rat  = tdec & 0x3f;
-    const int     base = bt_is_pal(dev) ? 50 : 60;
+    const int     base = bt_is_50hz(dev) ? 50 : 60;
 
     if (!rat)
         return 0;
@@ -939,7 +970,7 @@ bt_capture_field(bt848_t *dev, int odd)
     const uint8_t  cap   = R8(0x0dc);
     const int      img   = cap & (odd ? 0x02 : 0x01);
     const int      vbi   = cap & (odd ? 0x08 : 0x04);
-    const int      pal   = bt_is_pal(dev);
+    const int      pal   = bt_is_50hz(dev);
     const uint8_t  cctl  = R8(0x0d8);
     const int      bswap = cctl & (odd ? 0x02 : 0x01);
     const int      wswap = cctl & (odd ? 0x08 : 0x04);
@@ -1039,7 +1070,7 @@ bt_capture_field(bt848_t *dev, int odd)
 static double
 bt_vblank_period(const bt848_t *dev)
 {
-    return bt_is_pal(dev) ? (25 * 64.0) : (21 * 63.556);
+    return bt_is_50hz(dev) ? (25 * 64.0) : (21 * 63.556);
 }
 
 /* Two phases a field: at the end of its active video the field goes into the
@@ -1058,6 +1089,7 @@ bt_field_timer(void *priv)
         if (!(R8(0x068) & 0x08)) { /* CLK_SLEEP stops the decoder */
             dev->input.odd = odd;
             video_input_consumer_acquire_frame(dev->input.consumer, odd, &dev->input.frame);
+            dev->input.frame.has_signal &= bt_video_input_enabled(dev);
             bt_capture_field(dev, odd);
         }
         bt_update_irq(dev);
@@ -1168,6 +1200,7 @@ bt_i2c_read(bt848_t *dev)
 
 /* --- The 878A's audio packetizer (function 1) --------------------------- */
 
+/* A/D samples per second; 0 when the A/D path is not the one selected. */
 static double
 bt_audio_rate(const bt848_t *dev)
 {
@@ -1181,10 +1214,46 @@ bt_audio_rate(const bt848_t *dev)
     if (sdr < 4)
         sdr = 4;
     rate = 1792000.0 / sdr;
-    if (ctl & (1u << 13)) /* DA_ES2 */
+    if (ctl & DMA_DA_ES2)
         rate /= 2.0;
 
-    return rate * ((ctl & (1u << 14)) ? 1.0 : 2.0); /* DA_SBR: 8-bit */
+    return rate;
+}
+
+/* n samples of the A/D, appended to the packet buffer */
+static void
+bt_audio_digitize(bt848_t *dev, uint32_t n, double rate)
+{
+    const uint32_t ctl   = dev->audio.dma_ctl;
+    const int      bytes = (ctl & DMA_DA_SBR) ? 1 : 2;
+    const bool     adc   = !(ctl & DMA_A_PWRDN) && ((ctl >> DMA_A_SEL_SHIFT) & 0x03) == 0;
+    const bool     live  = bt_video_input_enabled(dev);
+    int16_t        in[256 * 2];
+
+    while (n) {
+        const uint32_t chunk = (n > 256) ? 256 : n;
+        uint8_t       *out;
+
+        if ((dev->audio_buf_len + chunk * bytes) > BT_AUDIO_BUF)
+            return; /* overflowed: the rest is lost */
+        out = &dev->audio_buf[dev->audio_buf_len];
+        const size_t got = adc ? video_input_consumer_audio_read(dev->input.consumer, &dev->adc_in, in, chunk,
+                                                                 (uint32_t) (rate + 0.5)) : 0;
+        if (!got || !live)
+            memset(in, 0, chunk * 2 * sizeof(int16_t));
+        for (uint32_t i = 0; i < chunk; i++) {
+            const int16_t m = (int16_t) (((int32_t) in[i * 2] + in[i * 2 + 1]) / 2);
+
+            if (bytes == 1)
+                *out++ = (uint8_t) (m >> 8);
+            else {
+                *out++ = (uint8_t) (m & 0xff);
+                *out++ = (uint8_t) (m >> 8);
+            }
+        }
+        dev->audio_buf_len += chunk * bytes;
+        n -= chunk;
+    }
 }
 
 static void
@@ -1194,6 +1263,8 @@ bt_audio_timer(void *priv)
     bt_risc_t     *r   = &dev->audio;
     const uint32_t alp = dev->audio_lens & 0xfff;
     const uint32_t afp = (dev->audio_lens >> 16) & 0xff;
+    uint32_t       n;
+    uint32_t       used = 0;
     double         rate;
 
     timer_on_auto(&dev->audio_timer, 1000.0);
@@ -1204,21 +1275,58 @@ bt_audio_timer(void *priv)
     if (rate <= 0.0)
         return;
 
-    /* a field: FM1, AFP_LEN lines of ALP_LEN bytes, VRO; silence */
-    dev->audio_bytes += rate / 1000.0;
-    while ((dev->audio_bytes >= alp) && (r->qcount < (BT_QUEUE - 4))) {
+    dev->audio_samples += rate / 1000.0;
+    n = (uint32_t) dev->audio_samples;
+    dev->audio_samples -= n;
+    bt_audio_digitize(dev, n, rate);
+
+    /* a field: FM1, AFP_LEN lines of ALP_LEN bytes, VRO */
+    while (((dev->audio_buf_len - used) >= alp) && (r->qcount < (BT_QUEUE - 4))) {
+        uint8_t *buf;
+
         if (!dev->audio_pkt)
             bt_q_mark(r, ST_FM1);
-        bt_q_line(r, alp, 0, 0);
-        dev->audio_bytes -= alp;
+        buf = bt_q_line(r, alp, 0, 0);
+        if (buf)
+            memcpy(buf, &dev->audio_buf[used], alp);
+        used += alp;
         if (++dev->audio_pkt >= afp) {
             bt_q_mark(r, ST_VRO);
             dev->audio_pkt = 0;
         }
     }
-    if (dev->audio_bytes >= alp)
-        dev->audio_bytes = 0.0; /* the FIFO overflowed */
+    if ((dev->audio_buf_len - used) >= alp)
+        used = dev->audio_buf_len; /* the FIFO overflowed */
+    memmove(dev->audio_buf, &dev->audio_buf[used], dev->audio_buf_len - used);
+    dev->audio_buf_len -= used;
     bt_risc_feed(r);
+    bt_update_irq(dev);
+}
+
+/* The audio out, cabled to the sound cards' line in. */
+static void
+bt_line_out_mix(int16_t *buffer, int frames, int rate, void *priv)
+{
+    bt848_t *dev = (bt848_t *) priv;
+    int16_t  in[256 * 2];
+
+    if ((frames <= 0) || (rate <= 0))
+        return;
+    const bool live = bt_video_input_enabled(dev);
+    for (int done = 0; done < frames;) {
+        const int n = ((frames - done) > 256) ? 256 : (frames - done);
+
+        if (!video_input_consumer_audio_read(dev->input.consumer, &dev->line_in, in, n, (uint32_t) rate))
+            return;
+        if (live) {
+            for (int i = 0; i < n * 2; i++) {
+                const int32_t m = buffer[done * 2 + i] + in[i];
+
+                buffer[done * 2 + i] = (int16_t) ((m > 32767) ? 32767 : ((m < -32768) ? -32768 : m));
+            }
+        }
+        done += n;
+    }
 }
 
 /* --- Registers ----------------------------------------------------------- */
@@ -1234,8 +1342,8 @@ bt_video_read(bt848_t *dev, uint32_t addr)
                 {
                     uint8_t ret = R8(0x000) & 0x03;
 
-                    if (video_input_consumer_has_signal(dev->input.consumer))
-                        ret |= 0xc0 | (video_input_is_pal() ? 0x10 : 0x00);
+                    if (bt_video_input_enabled(dev) && video_input_consumer_has_signal(dev->input.consumer))
+                        ret |= 0xc0 | (video_input_is_50hz() ? 0x10 : 0x00);
                     if (dev->field)
                         ret |= 0x20;
                     if (((R8(0x004) >> 3) & 0x03) == 0x02)
@@ -1386,9 +1494,11 @@ bt_audio_write(bt848_t *dev, uint32_t addr, uint32_t val, uint32_t mask)
 
                 bt_risc_dma_ctl(&dev->audio, nv);
                 if (run && !dev->audio_running) {
-                    /* capture starts with a field */
-                    dev->audio_bytes = 0.0;
-                    dev->audio_pkt   = 0;
+                    /* capture starts with a field, from the source as it is now */
+                    dev->audio_samples = 0.0;
+                    dev->audio_pkt     = 0;
+                    dev->audio_buf_len = 0;
+                    video_input_audio_reader_reset(&dev->adc_in);
                 }
                 dev->audio_running = run;
             }
@@ -1629,6 +1739,7 @@ bt_reset(void *priv)
     dev->audio.qhead = dev->audio.qcount = 0;
 
     bt_decoder_reset(dev);
+    philips_tuner_reset(dev->tuner);
     dev->gpio_out      = 0;
     dev->gpio_oe       = 0;
     dev->gpio_inp      = 0;
@@ -1638,7 +1749,8 @@ bt_reset(void *priv)
     dev->audio_lens    = 0;
     dev->audio_pkt     = 0;
     dev->audio_running = 0;
-    dev->audio_bytes   = 0.0;
+    dev->audio_samples = 0.0;
+    dev->audio_buf_len = 0;
 
     bt_pci_init(dev);
     mem_mapping_disable(&dev->mmio[0]);
@@ -1689,9 +1801,10 @@ bt_init(const device_t *info)
 
     /* the board's ID EEPROM, blank */
     dev->i2c_gpio = i2c_gpio_init("bt848_i2c");
+    void *bus = i2c_gpio_get_bus(dev->i2c_gpio);
     memset(dev->eeprom_data, 0x00, sizeof(dev->eeprom_data));
-    dev->eeprom = i2c_eeprom_init(i2c_gpio_get_bus(dev->i2c_gpio), BT_EEPROM_ADDR, dev->eeprom_data,
-                                  sizeof(dev->eeprom_data), 1);
+    dev->eeprom = i2c_eeprom_init(bus, BT_EEPROM_ADDR, dev->eeprom_data, sizeof(dev->eeprom_data), 1);
+    dev->tuner  = philips_tuner_init(bus, BT_TUNER_ADDR, PHILIPS_TUNER_AUTO, dev->input.consumer);
 
     mem_mapping_add(&dev->mmio[0], 0, 0, bt_mmio0_readb, bt_mmio0_readw, bt_mmio0_readl,
                     bt_mmio0_writeb, bt_mmio0_writew, bt_mmio0_writel, NULL, MEM_MAPPING_EXTERNAL, dev);
@@ -1710,6 +1823,8 @@ bt_init(const device_t *info)
     if (bt_is878(dev))
         timer_on_auto(&dev->audio_timer, 1000.0);
 
+    sound_in_add_source(bt_line_out_mix, dev);
+
     return dev;
 }
 
@@ -1718,8 +1833,10 @@ bt_close(void *priv)
 {
     bt848_t *dev = (bt848_t *) priv;
 
+    sound_in_remove_source(bt_line_out_mix, dev);
     bt_q_flush(&dev->video);
     bt_q_flush(&dev->audio);
+    philips_tuner_close(dev->tuner);
     i2c_eeprom_close(dev->eeprom);
     i2c_gpio_close(dev->i2c_gpio);
     timer_disable(&dev->field_timer);

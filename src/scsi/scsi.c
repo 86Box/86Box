@@ -113,6 +113,7 @@ static SCSI_CARD scsi_cards[] = {
     { &aha2940u_pci_device,      },
     { &aha2944uw_pci_device,     },
     { &aha2940u2w_pci_device,    },
+    { &aha3950u2_pci_device,     },
     { &am53c974_pci_device,      },
     { &am53c974a_pci_device,     },
     { &buslogic_958d_pci_device, },

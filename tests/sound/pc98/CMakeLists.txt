@@ -7,6 +7,7 @@ add_executable(pc98_sound_tests
     ../pc98_sound_test.c
     ../../../src/sound/snd_pc98_spb.c
     ../../../src/sound/snd_pc98_26k.c
+    ../../../src/sound/snd_pc98_86.c
     ../../../src/sound/snd_pc98_opn.cpp
     ../../../src/sound/ymfm/ymfm_opn.cpp
     ../../../src/sound/ymfm/ymfm_ssg.cpp

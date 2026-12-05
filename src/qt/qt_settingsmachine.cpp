@@ -178,6 +178,7 @@ SettingsMachine::SettingsMachine(QWidget *parent)
     ui->comboBoxMachineType->setCurrentIndex(selectedMachineType);
 
     ui->checkBoxOverrideInterpreter->setChecked(cpu_override_interpreter ? true : false);
+    ui->checkBoxLegacy808x->setChecked(cpu_legacy_808x ? true : false);
     ui->checkBoxDebugRegs486->setChecked(cpu_debug_regs_486 ? true : false);
     ui->checkBoxWeitek->setChecked(weitek_fpu != 0);
 
@@ -208,6 +209,7 @@ SettingsMachine::changed()
     has_changed |= (cpu                        != ui->comboBoxSpeed->currentData().toInt());
     has_changed |= (fpu_type                   != ui->comboBoxFPU->currentData().toInt());
     has_changed |= (cpu_override_interpreter   != (ui->checkBoxOverrideInterpreter->isChecked() ? 1 : 0));
+    has_changed |= (cpu_legacy_808x            != (ui->checkBoxLegacy808x->isChecked() ? 1 : 0));
     has_changed |= (cpu_debug_regs_486         != (ui->checkBoxDebugRegs486->isChecked() ? 1 : 0));
     has_changed |= (weitek_fpu                 != ui->checkBoxWeitek->isChecked());
 #ifdef USE_DYNAREC
@@ -287,6 +289,7 @@ SettingsMachine::save(int soft)
     cpu                      = ui->comboBoxSpeed->currentData().toInt();
     fpu_type                 = ui->comboBoxFPU->currentData().toInt();
     cpu_override_interpreter = ui->checkBoxOverrideInterpreter->isChecked() ? 1 : 0;
+    cpu_legacy_808x          = ui->checkBoxLegacy808x->isChecked() ? 1 : 0;
     cpu_debug_regs_486       = ui->checkBoxDebugRegs486->isChecked() ? 1 : 0;
     weitek_fpu               = ui->checkBoxWeitek->isChecked();
 #ifdef USE_DYNAREC

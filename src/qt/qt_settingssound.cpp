@@ -39,6 +39,7 @@ extern "C" {
 
 #include "qt_settingssound.hpp"
 #include "ui_qt_settingssound.h"
+#include "qt_fmradiodialog.hpp"
 
 SettingsSound::SettingsSound(QWidget *parent)
     : QWidget(parent)
@@ -110,6 +111,11 @@ SettingsSound::SettingsSound(QWidget *parent)
            "44100 divides evenly by SB16/AWE32 rates of 44.1/22/11 kHz."));
 
     ui->checkBoxSoundInput->setChecked(sound_input_enabled > 0);
+
+    fmRadioStations.assign(fm_radio_stations, fm_radio_stations + fm_radio_station_count);
+    ui->pushButtonFMRadio->setToolTip(
+        tr("Virtual FM radio stations received by emulated FM tuners,\n"
+           "such as the one on the 3dfx Voodoo3 3500 TV (NTSC)."));
 
     onCurrentMachineChanged(machine);
 }
@@ -192,6 +198,8 @@ SettingsSound::changed()
     soft_changed |= (QString(sound_input_dev_name) != ui->comboBoxAudioInputDevice->currentData().toString());
     soft_changed |= (sb_input_rate != ui->comboBoxAudioInputRate->currentData().toInt());
 
+    soft_changed |= fmRadioStationsChanged();
+
     soft_changed |= (midi_output_device_current != ui->comboBoxMidiOut->currentData().toInt());
     soft_changed |= midi_output_device_cfg_changed;
     soft_changed |= (midi_input_device_current  != ui->comboBoxMidiIn->currentData().toInt());
@@ -235,6 +243,13 @@ SettingsSound::save(int soft)
     sb_input_rate = ui->comboBoxAudioInputRate->currentData().toInt();
     if (sb_input_rate != FREQ_44100 && sb_input_rate != FREQ_48000)
         sb_input_rate = FREQ_44100;
+
+    if (fmRadioStationsChanged()) {
+        fm_radio_station_count = 0;
+        for (const auto &station : fmRadioStations)
+            fm_radio_stations[fm_radio_station_count++] = station;
+        fm_radio_apply();
+    }
 
     if (soft) {
         if (inputMoved)
@@ -574,4 +589,27 @@ SettingsSound::on_pushButtonConfigureMPU401_clicked()
         mpu401_cfg_changed |= DeviceConfig::ConfigureDevice(&mpu401_mca_device);
     else
         mpu401_cfg_changed |= DeviceConfig::ConfigureDevice(&mpu401_device);
+}
+
+bool
+SettingsSound::fmRadioStationsChanged() const
+{
+    if (fmRadioStations.size() != static_cast<size_t>(fm_radio_station_count))
+        return true;
+    for (size_t i = 0; i < fmRadioStations.size(); ++i) {
+        const fm_radio_station_t &a = fmRadioStations[i];
+        const fm_radio_station_t &b = fm_radio_stations[i];
+        if (a.freq_khz != b.freq_khz || a.source != b.source || a.stereo != b.stereo ||
+            strcmp(a.name, b.name) || strcmp(a.path, b.path))
+            return true;
+    }
+    return false;
+}
+
+void
+SettingsSound::on_pushButtonFMRadio_clicked()
+{
+    FMRadioDialog dialog(fmRadioStations, this);
+    if (dialog.exec() == QDialog::Accepted)
+        fmRadioStations = dialog.stations();
 }

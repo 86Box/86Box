@@ -425,6 +425,13 @@ pc98_86_joystick_read(pc98_86_t *dev, uint8_t select)
     if (keyboard_recv(0x02du))
         value &= (uint8_t) ~0x20u; /* X: button 2 */
 
+    /* Keyboard rollover can assert both directions on an axis. A digital
+     * stick cannot do that, and games may interpret the pair as Pause. */
+    if (!(value & 0x03u))
+        value |= 0x03u;
+    if (!(value & 0x0cu))
+        value |= 0x0cu;
+
     return value;
 }
 
