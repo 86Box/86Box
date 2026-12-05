@@ -32,6 +32,7 @@
 #include "cpu.h"
 #include <86box/machine.h>
 #include <86box/plat.h>
+#include <86box/fat_image.h>
 #include <86box/ui.h>
 #include <86box/timer.h>
 #include <86box/pit.h>
@@ -227,6 +228,43 @@ pc_cas_set_fname(pc_cassette_t *cas, char *fname)
     ui_sb_update_icon_wp(SB_CASSETTE, cassette_ui_writeprot);
 
     return 0;
+}
+
+int
+cassette_drive_mount(UNUSED(int id), const char *path, int wp, int *left_out)
+{
+    char fn[MAX_IMAGE_PATH_LEN] = { 0 };
+
+    if (left_out)
+        *left_out = 0;
+
+    /* Build the new name first: path may be cassette_fname itself. */
+    if ((path != NULL) && (path[0] != 0x00)) {
+        if (strstr(path, "wp://") == path) {
+            path += 5;
+            wp = 1;
+        }
+
+        snprintf(fn, sizeof(fn), "%s%s", wp ? "wp://" : "", path);
+    }
+
+    pc_cas_set_fname(cassette, NULL);
+    memset(cassette_fname, 0, sizeof(cassette_fname));
+    cassette_ui_writeprot = !!wp;
+
+    if (fn[0] != 0x00) {
+        memcpy(cassette_fname, fn, sizeof(cassette_fname));
+        pc_cas_set_fname(cassette, cassette_fname);
+    }
+
+    return FAT_IMAGE_OK;
+}
+
+void
+cassette_drive_eject(UNUSED(int id))
+{
+    pc_cas_set_fname(cassette, NULL);
+    memset(cassette_fname, 0, sizeof(cassette_fname));
 }
 
 static void

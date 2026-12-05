@@ -539,21 +539,7 @@ void
 MediaMenu::cassetteMount(const QString &filename, bool wp)
 {
     auto previous_image = QFileInfo(cassette_fname);
-    pc_cas_set_fname(cassette, nullptr);
-    memset(cassette_fname, 0, sizeof(cassette_fname));
-    cassette_ui_writeprot = wp ? 1 : 0;
-
-    if (!filename.isEmpty()) {
-        QByteArray filenameBytes = filename.toUtf8();
-
-        if (filename.left(5) == "wp://")
-            cassette_ui_writeprot = 1;
-        else if (cassette_ui_writeprot)
-            filenameBytes = QString::asprintf(R"(wp://%s)", filename.toUtf8().data()).toUtf8();
-
-        strncpy(cassette_fname, filenameBytes.data(), sizeof(cassette_fname) - 1);
-        pc_cas_set_fname(cassette, cassette_fname);
-    }
+    cassette_drive_mount(0, filename.toUtf8().constData(), wp, nullptr);
 
     ui_sb_update_icon_state(SB_CASSETTE, cassette->fname == nullptr);
     ui_sb_update_icon_wp(SB_CASSETTE, cassette_ui_writeprot);
@@ -567,8 +553,7 @@ void
 MediaMenu::cassetteEject()
 {
     mhm.addImageToHistory(0, ui::MediaType::Cassette, cassette_fname, QString());
-    pc_cas_set_fname(cassette, nullptr);
-    memset(cassette_fname, 0, sizeof(cassette_fname));
+    cassette_drive_eject(0);
     ui_sb_update_icon_state(SB_CASSETTE, 1);
     cassetteUpdateMenu();
     ui_sb_update_tip(SB_CASSETTE);

@@ -42,13 +42,7 @@
 void
 cassette_mount(char *fn, uint8_t wp)
 {
-    pc_cas_set_fname(cassette, NULL);
-    memset(cassette_fname, 0, sizeof(cassette_fname));
-    cassette_ui_writeprot = wp;
-    pc_cas_set_fname(cassette, fn);
-
-    if (fn != NULL)
-        memcpy(cassette_fname, fn, MIN(511, strlen(fn)));
+    cassette_drive_mount(0, fn, wp, NULL);
 
     ui_sb_update_icon_state(SB_CASSETTE, (fn == NULL) ? 1 : 0);
 
@@ -60,8 +54,7 @@ cassette_mount(char *fn, uint8_t wp)
 void
 cassette_eject(void)
 {
-    pc_cas_set_fname(cassette, NULL);
-    memset(cassette_fname, 0x00, sizeof(cassette_fname));
+    cassette_drive_eject(0);
 
     ui_sb_update_icon_state(SB_CASSETTE, 1);
 
