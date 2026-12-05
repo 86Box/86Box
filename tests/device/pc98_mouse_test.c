@@ -53,6 +53,17 @@ timer_stop(pc_timer_t *timer)
 {
     timer_disable(timer);
 }
+
+void
+fdc_set_irq(UNUSED(fdc_t *fdc), UNUSED(int irq))
+{
+}
+
+void
+fdc_set_dma_ch(UNUSED(fdc_t *fdc), UNUSED(int dma_ch))
+{
+}
+
 int
 device_get_instance(void)
 {
@@ -225,6 +236,20 @@ main(void)
     pic2.icw1      = 0x11;
     pic2.imr       = 0xff;
     pic_set_irq_callback(irq_notification, NULL);
+
+    /* A timer callback can reprogram the PIT with OUT still high. */
+    pc98_pit_irq(1, 0, NULL);
+    CHECK(pic.irr & 1);
+    pic.interrupt = 0;
+    pic_acknowledge(&pic);
+    pic_action(&pic, 0, 1, 0);
+    pc98_pit_irq(1, 1, NULL);
+    CHECK(!(pic.irr & 1));
+    pc98_pit_irq(0, 1, NULL);
+    pc98_pit_irq(1, 0, NULL);
+    CHECK(pic.irr & 1);
+    pc98_pit_irq(0, 1, NULL);
+
     pc98_mb_t board;
     memset(&board, 0, sizeof(board));
     board.dsw3 = 0x7c; /* VX power-on DIP setting: internal RAM connected. */
