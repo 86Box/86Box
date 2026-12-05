@@ -61,6 +61,7 @@
 #include <86box/sound.h>
 #endif
 #include <86box/ui.h>
+#include <86box/media.h>
 
 #define RAW_SECTOR_SIZE                2352
 
@@ -3992,9 +3993,8 @@ cdrom_load(cdrom_t *dev, const char *fn, const int skip_insert)
         dev->image_path[0] = 0;
 
 #ifndef IS_TEST
-        plat_cdrom_ui_update(dev->id, 0);
-
-        config_save();
+        /* Let the frontend know the image was rejected. */
+        media_changed(MEDIA_CDROM, dev->id);
 #endif
 
         ret = 1;
@@ -4364,30 +4364,40 @@ cdrom_drive_mount(int id, const char *path, UNUSED(int wp), int *left_out)
 
 /* The mechanics of ejecting a CD-ROM from a drive. */
 void
+cdrom_drive_eject(int id)
+{
+    if (cdrom[id].image_path[0] != 0x00)
+        cdrom_exit(id);
+}
+
+/* Ejects on the guest's request and reports the change. */
+void
 cdrom_eject(const uint8_t id)
 {
-    const cdrom_t *dev = &cdrom[id];
-
-    if (strlen(dev->image_path) != 0) {
-        cdrom_exit(id);
+    if (cdrom[id].image_path[0] != 0x00) {
+        cdrom_drive_eject(id);
 
 #ifndef IS_TEST
-        plat_cdrom_ui_update(id, 0);
-
-        config_save();
+        media_changed(MEDIA_CDROM, id);
 #endif
     }
 }
 
+/* Only an empty drive with a different previous image reloads. */
+static int
+cdrom_can_reload(const cdrom_t *dev)
+{
+    return (strcmp(dev->image_path, dev->prev_image_path) != 0) &&
+           (dev->prev_image_path[0] != 0x00) && (dev->image_path[0] == 0x00);
+}
+
 /* The mechanics of re-loading a CD-ROM drive. */
 void
-cdrom_reload(const uint8_t id)
+cdrom_drive_reload(int id)
 {
     cdrom_t   *dev       = &cdrom[id];
 
-    if ((strcmp(dev->image_path, dev->prev_image_path) == 0) ||
-        (strlen(dev->prev_image_path) == 0) ||
-        (strlen(dev->image_path) > 0)) {
+    if (!cdrom_can_reload(dev)) {
         /* Switch from empty to empty. Do nothing. */
         return;
     }
@@ -4413,12 +4423,19 @@ cdrom_reload(const uint8_t id)
 
         cdrom_load(dev, dev->image_path, 0);
     }
+}
+
+/* Reloads on the guest's request (tray close) and reports the change. */
+void
+cdrom_reload(const uint8_t id)
+{
+    if (cdrom_can_reload(&cdrom[id])) {
+        cdrom_drive_reload(id);
 
 #ifndef IS_TEST
-    plat_cdrom_ui_update(id, 1);
-
-    config_save();
+        media_changed(MEDIA_CDROM, id);
 #endif
+    }
 }
 
 static void cdrom_update_written_media(cdrom_t *dev);

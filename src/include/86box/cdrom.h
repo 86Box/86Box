@@ -791,8 +791,8 @@ extern int             cdrom_is_playing(const uint8_t id);
 extern int             cdrom_is_paused(const uint8_t id);
 /**
  * @brief Mounts an image, a folder or an ioctl:// host drive in a CD-ROM drive
- *        and signals the media change. Use cdrom_eject() and cdrom_reload()
- *        to eject and reload.
+ *        and signals the media change. Use cdrom_drive_eject() and
+ *        cdrom_drive_reload() to eject and reload.
  *
  * @param id       Drive number.
  * @param path     Image path; NULL or an empty string ejects.
@@ -801,7 +801,29 @@ extern int             cdrom_is_paused(const uint8_t id);
  * @return 0. A failed load leaves the drive empty.
  */
 extern int             cdrom_drive_mount(int id, const char *path, int wp, int *left_out);
+/**
+ * @brief Ejects the disc from a CD-ROM drive. Does no UI work.
+ * @param id Drive number.
+ */
+extern void            cdrom_drive_eject(int id);
+/**
+ * @brief Reloads the previous image into an empty CD-ROM drive (tray close).
+ *
+ * Does no UI work, and nothing if the drive has a disc or no different
+ * previous image.
+ *
+ * @param id Drive number.
+ */
+extern void            cdrom_drive_reload(int id);
+/**
+ * @brief For the drive models: cdrom_drive_eject() on the guest's request,
+ *        then media_changed().
+ */
 extern void            cdrom_eject(const uint8_t id);
+/**
+ * @brief For the drive models: cdrom_drive_reload() on the guest's request,
+ *        then media_changed().
+ */
 extern void            cdrom_reload(const uint8_t id);
 extern int             cdrom_insert_blank(cdrom_t *dev, const char *fn, const int type);
 extern int             cdrom_blank(cdrom_t *dev, const int type, const uint32_t lba);
