@@ -3460,6 +3460,20 @@ s3_ma_ext(const s3_t *s3)
     return s3->ma_ext69 ? s3->ma_ext69 : s3->ma_ext;
 }
 
+/* SR15 bit 4 divides DCLK by 2 on the Trio32/64 and Trio64V+, which halves the
+   pixel rate. In the clock-doubled 8-bit mode (SR18 bit 7 set), DCLK / 2 is VCLK
+   and the undivided DCLK clocks the pixels out, so the pixel rate stays at DCLK. */
+static int
+s3_dclk_div2(const s3_t *s3)
+{
+    const svga_t *svga = &s3->svga;
+
+    if ((s3->chip != S3_TRIO32) && (s3->chip != S3_TRIO64) && (s3->chip != S3_TRIO64V))
+        return 0;
+
+    return (((svga->miscout >> 2) & 3) == 3) && (svga->seqregs[0x15] & 0x10) && !(svga->seqregs[0x18] & 0x80);
+}
+
 static void
 s3_out(uint16_t addr, uint8_t val, void *priv)
 {
@@ -3497,6 +3511,8 @@ s3_out(uint16_t addr, uint8_t val, void *priv)
                     switch (svga->seqaddr) {
                         case 0x12:
                         case 0x13:
+                        case 0x15:
+                        case 0x18:
                             svga_recalctimings(svga);
                             return;
 
@@ -4392,6 +4408,8 @@ s3_recalctimings(svga_t *svga)
     s3_log("MiscOut=%02x, cr42=%02x.\n", (svga->miscout >> 2) & 3, svga->crtc[0x42] & 0x0f);
 
     svga->clock = (cpuclock * (double) (1ULL << 32)) / svga->getclock(clk_sel, svga->clock_gen);
+    if (s3_dclk_div2(s3))
+        svga->clock *= 2.0;
 
     switch (s3->ramdac_type) {
         case BT48X:
@@ -5430,6 +5448,8 @@ s3_trio64v_recalctimings(svga_t *svga)
     svga->interlace = svga->crtc[0x42] & 0x20;
 
     svga->clock = (cpuclock * (double) (1ULL << 32)) / svga->getclock(clk_sel, svga->clock_gen);
+    if (s3_dclk_div2(s3))
+        svga->clock *= 2.0;
 
     switch (svga->crtc[0x50] & 0xc1) {
         case 0x00:
