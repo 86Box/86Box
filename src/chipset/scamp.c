@@ -1029,21 +1029,6 @@ scamp_read(uint16_t addr, void *priv)
 }
 
 static void
-scamp_reset(void *priv)
-{
-    scamp_t *dev = (scamp_t *) priv;
-
-    dev->cfg_regs[CFG_RAMMAP] &= ~RAMMAP_ROMMOV;
-    dev->cfg_regs[CFG_ABAXS]   = 0x00;
-    dev->cfg_regs[CFG_CAXS]    = 0x00;
-    dev->cfg_regs[CFG_DAXS]    = 0x00;
-    dev->cfg_regs[CFG_FEAXS]   = 0x00;
-
-    shadow_recalc(dev);
-    recalc_rommov(dev);
-}
-
-static void
 scamp_close(void *priv)
 {
     scamp_t *dev = (scamp_t *) priv;
@@ -1199,11 +1184,11 @@ scamp_init(UNUSED(const device_t *info))
 const device_t vlsi_scamp_device = {
     .name          = "VLSI SCAMP",
     .internal_name = "vlsi_scamp",
-    .flags         = DEVICE_SOFTRESET,
+    .flags         = 0,
     .local         = 0,
     .init          = scamp_init,
     .close         = scamp_close,
-    .reset         = scamp_reset,
+    .reset         = NULL,
     .available     = NULL,
     .speed_changed = NULL,
     .force_redraw  = NULL,
