@@ -667,7 +667,7 @@ cs423x_record_aa_step(ad1848_t *ad1848, int ch, double x)
 }
 
 static void
-cs423x_put_buffer(int16_t *buffer, int len, void *priv)
+cs423x_put_buffer(int16_t *host, int16_t *line, int len, void *priv)
 {
     cs423x_t *cs423x = (cs423x_t *) priv;
 
@@ -729,18 +729,18 @@ cs423x_put_buffer(int16_t *buffer, int len, void *priv)
         sel_r_liner = (((cs423x->ad1848.regs[3] & 0x40) == 0x40) ? 0 : 1);
     } else {
         sel_l_mic   = (((cs423x->ad1848.regs[0] & 0xc0) == 0x80) ? 1 : 0);
-        sel_l_linel = (((cs423x->ad1848.regs[0] & 0xc0) == 0x40) ? 1 : 0);
+        sel_l_linel = (((cs423x->ad1848.regs[0] & 0xc0) == 0x00) ? 1 : 0);
 
         sel_r_mic   = (((cs423x->ad1848.regs[1] & 0xc0) == 0x80) ? 1 : 0);
-        sel_r_liner = (((cs423x->ad1848.regs[1] & 0xc0) == 0x40) ? 1 : 0);
+        sel_r_liner = (((cs423x->ad1848.regs[1] & 0xc0) == 0x00) ? 1 : 0);
     }
 
     for (c = 0; c < len * 2; c += 2) {
-        const int32_t cap_l = (int32_t) buffer[c];
-        const int32_t cap_r = (int32_t) buffer[c + 1];
+        const int32_t cap_l = (int32_t) line[c];
+        const int32_t cap_r = (int32_t) line[c + 1];
 
-        /* mic is the mono sum of line-in. truncating division for dc symmetry */
-        const int32_t mic = (cap_l + cap_r) / 2;
+        /* mic is the host's input, mixed to mono. truncating division for dc symmetry */
+        const int32_t mic = ((int32_t) host[c] + (int32_t) host[c + 1]) / 2;
 
         int32_t mix_l = (mic * sel_l_mic) + (cap_l * sel_l_linel);
         int32_t mix_r = (mic * sel_r_mic) + (cap_r * sel_r_liner);
@@ -1254,7 +1254,7 @@ cs423x_init(const device_t *info)
     sound_source_set_label(dev->src_snd, "WSS");
     dev->ad1848.clock = sound_source_get_pos_ptr(dev->src_snd);
     dev->src_music    = sound_source_add_stream(I_MUSIC, cs423x_get_music_buffer, dev);
-    sound_in_add_handler(cs423x_put_buffer, dev);
+    sound_in_add_split_handler(cs423x_put_buffer, dev);
     sound_in_start_input();
 
     /* Add Control/RAM backdoor handlers for CS4235. */

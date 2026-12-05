@@ -279,7 +279,7 @@ optimc_record_aa_step(ad1848_t *ad1848, int ch, double x)
 }
 
 static void
-optimc_put_buffer(int16_t *buffer, int len, void *priv)
+optimc_put_buffer(int16_t *host, int16_t *line, int len, void *priv)
 {
     optimc_t *optimc = (optimc_t *) priv;
 
@@ -340,11 +340,11 @@ optimc_put_buffer(int16_t *buffer, int len, void *priv)
     sel_r_liner = (((optimc->ad1848.regs[1] & 0xc0) == 0x00) ? 1 : 0);
 
     for (c = 0; c < len * 2; c += 2) {
-        const int32_t cap_l = (int32_t) buffer[c];
-        const int32_t cap_r = (int32_t) buffer[c + 1];
+        const int32_t cap_l = (int32_t) line[c];
+        const int32_t cap_r = (int32_t) line[c + 1];
 
-        /* mic is the mono sum of line-in. truncating division for dc symmetry */
-        const int32_t mic = (cap_l + cap_r) / 2;
+        /* mic is the host's input, mixed to mono. truncating division for dc symmetry */
+        const int32_t mic = ((int32_t) host[c] + (int32_t) host[c + 1]) / 2;
 
         int32_t mix_l = (mic * sel_l_mic) + (cap_l * sel_l_linel);
         int32_t mix_r = (mic * sel_r_mic) + (cap_r * sel_r_liner);
@@ -1346,7 +1346,7 @@ optimc_init(const device_t *info)
     }
     optimc->ad1848.clock   = sound_source_get_pos_ptr(optimc->src_wss);
     optimc->sb->dsp.clock = sound_source_get_pos_ptr(optimc->sb->src_snd);
-    sound_in_add_handler(optimc_put_buffer, optimc);
+    sound_in_add_split_handler(optimc_put_buffer, optimc);
     sound_in_start_input();
 
     if (optimc->fm_type == FM_YMF278B) {

@@ -118,7 +118,7 @@ wss_record_aa_step(ad1848_t *ad1848, int ch, double x)
 }
 
 static void
-wss_put_buffer(int16_t *buffer, int len, void *priv)
+wss_put_buffer(int16_t *host, int16_t *line, int len, void *priv)
 {
     wss_t                *wss = (wss_t *) priv;
 
@@ -169,17 +169,17 @@ wss_put_buffer(int16_t *buffer, int len, void *priv)
     gain_r = wss->ad1848.regs[1] & 0x0f;
 
     sel_l_mic   = (((wss->ad1848.regs[0] & 0xc0) == 0x80) ? 1 : 0);
-    sel_l_linel = (((wss->ad1848.regs[0] & 0xc0) == 0x40) ? 1 : 0);
+    sel_l_linel = (((wss->ad1848.regs[0] & 0xc0) == 0x00) ? 1 : 0);
 
     sel_r_mic   = (((wss->ad1848.regs[1] & 0xc0) == 0x80) ? 1 : 0);
-    sel_r_liner = (((wss->ad1848.regs[1] & 0xc0) == 0x40) ? 1 : 0);
+    sel_r_liner = (((wss->ad1848.regs[1] & 0xc0) == 0x00) ? 1 : 0);
 
     for (c = 0; c < len * 2; c += 2) {
-        const int32_t cap_l = (int32_t) buffer[c];
-        const int32_t cap_r = (int32_t) buffer[c + 1];
+        const int32_t cap_l = (int32_t) line[c];
+        const int32_t cap_r = (int32_t) line[c + 1];
 
-        /* mic is the mono sum of line-in. truncating division for dc symmetry */
-        const int32_t mic = (cap_l + cap_r) / 2;
+        /* mic is the host's input, mixed to mono. truncating division for dc symmetry */
+        const int32_t mic = ((int32_t) host[c] + (int32_t) host[c + 1]) / 2;
 
         int32_t mix_l = (mic * sel_l_mic) + (cap_l * sel_l_linel);
         int32_t mix_r = (mic * sel_r_mic) + (cap_r * sel_r_liner);
@@ -299,7 +299,7 @@ wss_init(UNUSED(const device_t *info))
     wss->src_snd      = sound_source_add_stream(I_NORMAL, wss_get_buffer, wss);
     sound_source_set_label(wss->src_snd, "WSS");
     wss->ad1848.clock = sound_source_get_pos_ptr(wss->src_snd);
-    sound_in_add_handler(wss_put_buffer, wss);
+    sound_in_add_split_handler(wss_put_buffer, wss);
     sound_in_start_input();
 
     if (wss->opl_enabled) {
@@ -409,7 +409,7 @@ ncr_audio_init(UNUSED(const device_t *info))
     wss->src_snd      = sound_source_add_stream(I_NORMAL, wss_get_buffer, wss);
     sound_source_set_label(wss->src_snd, "WSS");
     wss->ad1848.clock = sound_source_get_pos_ptr(wss->src_snd);
-    sound_in_add_handler(wss_put_buffer, wss);
+    sound_in_add_split_handler(wss_put_buffer, wss);
     sound_in_start_input();
 
     if (wss->opl_enabled) {

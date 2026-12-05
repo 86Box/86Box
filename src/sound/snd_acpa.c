@@ -104,7 +104,7 @@ typedef struct acpa_t {
     int      out_wr;
 
     /* ADC input */
-    int16_t  in_ring[ACPA_IN_RING * 2];
+    int16_t  in_ring[ACPA_IN_RING * 4]; /* line L/R, then the microphone (the host's input, mono) */
     uint32_t in_wr;
     uint32_t in_rd;
     double   in_phase;
@@ -113,6 +113,7 @@ typedef struct acpa_t {
     int      in_primed;
     int16_t  in_l;
     int16_t  in_r;
+    int16_t  in_mic;
 
     void *source;
 } acpa_t;
@@ -143,7 +144,7 @@ acpa_adc_input(acpa_t *dev, int on)
         dev->in_wr = dev->in_rd = 0;
         dev->in_phase  = 0.0;
         dev->in_primed = 0;
-        dev->in_l = dev->in_r = 0;
+        dev->in_l = dev->in_r = dev->in_mic = 0;
         sound_in_start_input();
         dev->in_started = 1;
     } else if (!on && dev->in_started) {
@@ -153,7 +154,7 @@ acpa_adc_input(acpa_t *dev, int on)
 }
 
 static void
-acpa_put_buffer(int16_t *buffer, int len, void *priv)
+acpa_put_buffer(int16_t *host, int16_t *line, int len, void *priv)
 {
     acpa_t    *dev      = (acpa_t *) priv;
     const int  cap_rate = sound_backend_input_get_rate();
@@ -165,8 +166,9 @@ acpa_put_buffer(int16_t *buffer, int len, void *priv)
 
     for (int c = 0; c < len; c++) {
         const uint32_t i = dev->in_wr++ % ACPA_IN_RING;
-        dev->in_ring[i * 2]     = buffer[c * 2];
-        dev->in_ring[i * 2 + 1] = buffer[c * 2 + 1];
+        dev->in_ring[i * 4]     = line[c * 2];
+        dev->in_ring[i * 4 + 1] = line[c * 2 + 1];
+        dev->in_ring[i * 4 + 2] = (int16_t) (((int32_t) host[c * 2] + host[c * 2 + 1]) / 2);
     }
 
     uint32_t keep = (uint32_t) (dev->in_rate / 4);
@@ -182,7 +184,7 @@ acpa_adc_next(acpa_t *dev)
     const uint32_t avail = dev->in_wr - dev->in_rd;
 
     if (!dev->in_started || (dev->in_rate <= 0)) {
-        dev->in_l = dev->in_r = 0;
+        dev->in_l = dev->in_r = dev->in_mic = 0;
         return;
     }
 
@@ -193,11 +195,12 @@ acpa_adc_next(acpa_t *dev)
             dev->in_primed = 1;
         if (!dev->in_primed || ((dev->in_wr - dev->in_rd) < 1)) {
             dev->in_primed = 0;
-            dev->in_l = dev->in_r = 0;
+            dev->in_l = dev->in_r = dev->in_mic = 0;
         } else {
             const uint32_t i = dev->in_rd++ % ACPA_IN_RING;
-            dev->in_l = dev->in_ring[i * 2];
-            dev->in_r = dev->in_ring[i * 2 + 1];
+            dev->in_l   = dev->in_ring[i * 4];
+            dev->in_r   = dev->in_ring[i * 4 + 1];
+            dev->in_mic = dev->in_ring[i * 4 + 2];
         }
     }
 }
@@ -231,7 +234,7 @@ acpa_sample_tick(acpa_t *dev)
             } else if (dev->inp_sel) /* Line right */
                 v = dev->in_r;
             else /* Microphone */
-                v = (int16_t) (((int32_t) dev->in_l + dev->in_r) / 2);
+                v = dev->in_mic;
             dev->sample[SM_ADC + idx] = (uint16_t) v;
         }
 
@@ -584,7 +587,7 @@ acpa_init(UNUSED(const device_t *info))
     mca_add(acpa_mca_read, acpa_mca_write, acpa_mca_feedb, acpa_mca_reset, dev);
 
     dev->source = sound_source_add_stream(I_NORMAL, acpa_get_buffer, dev);
-    sound_in_add_handler(acpa_put_buffer, dev);
+    sound_in_add_split_handler(acpa_put_buffer, dev);
 
     return dev;
 }
