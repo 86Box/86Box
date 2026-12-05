@@ -43,7 +43,6 @@
 #include <86box/plat_unused.h>
 #include "x86_interrupt.h"
 #include "vx0_biu.h"
-#include "808x_marty_86box.h"
 #include "xtce_86box.h"
 
 /* Is the CPU 8088 or 8086. */
@@ -274,11 +273,6 @@ sub_cycles(int c)
 {
     if (xtce_active()) {
         xtce_sub_cycles(c);
-        return;
-    }
-
-    if (m808x_86box_active()) {
-        m808x_86box_external_sub_cycles(c);
         return;
     }
 
@@ -734,11 +728,6 @@ reset_808x(int hard)
                               pfq_get_pos, pfq_get_ip, pfq_get_prefetching,
                               pfq_get_size, i808x_wait);
 
-    if (m808x_86box_should_use()) {
-        m808x_86box_reset(hard);
-        return;
-    }
-
     is_new_biu = 0;
     biu_cycles = 0;
     in_rep     = 0;
@@ -867,11 +856,6 @@ refreshread(void)
 {
     if (xtce_active()) {
         xtce_refresh();
-        return;
-    }
-
-    if (m808x_86box_active()) {
-        m808x_86box_refresh();
         return;
     }
 
@@ -1078,8 +1062,8 @@ seteaq(uint64_t val)
 #undef FPU_8087
 
 /* For the debugger: whether the 8087 tables hold nothing for ESC op (D8-DF)
-   with ModR/M byte modrm. vx0.c and 808x_marty_86box.c dispatch through
-   their own copies of the same tables. */
+   with ModR/M byte modrm. vx0.c dispatches through
+   its own copy of the same tables. */
 int
 fpu_8087_op_illegal(uint8_t op, uint8_t modrm)
 {
@@ -3599,11 +3583,6 @@ execx86_instruction(void)
 void
 execx86(int cycs)
 {
-    if (m808x_86box_should_use()) {
-        execx86_new(cycs);
-        return;
-    }
-
     cycles += cycs;
 
     while (cycles > 0) {
