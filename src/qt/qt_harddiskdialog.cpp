@@ -384,7 +384,7 @@ HarddiskDialog::onExistingFileSelected(const QString &fileName, bool precheck)
         QMessageBox::StandardButton btn = QMessageBox::warning(this, tr("Parent and child disk timestamps do not match"), tr("Parent and child disk timestamps do not match. This could mean that the parent image was modified after the differencing image was created.\n\nIt can also happen if the image files were moved or copied, or by a bug in the program that created this disk.\n\nDo you want to fix the timestamps?"), QMessageBox::Yes | QMessageBox::No);
         if (btn == QMessageBox::Yes) {
             if (hdd_image_fix_vhd_timestamp(fileNameUtf8.constData()) != HDD_IMAGE_OK) {
-                QMessageBox::critical(this, tr("Error"), tr("Could not fix VHD timestamp"));
+                QMessageBox::critical(this, tr("Error"), tr("Could not fix VHD timestamp."));
                 return;
             }
             res = hdd_image_probe(fileNameUtf8.constData(), &info);
