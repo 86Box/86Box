@@ -825,6 +825,12 @@ static rdv_result retire_latch(rdv_risc *r, rdv_latch *s) {
             }
         }
     }
+    if (s->has_graphics && s->graphics.kind == RDV_IC_TRIANGLE) {
+        if (s->graphics.drawctl & 0x100u)
+            r->triangle_shadow_iter_color |= 0x0du;
+        if (s->graphics.drawctl & 0x200u)
+            r->triangle_shadow_iter_color |= 0x02u;
+    }
     if (s->writes_graphics_count)
         r->graphics_count = s->graphics_count_value;
     if (s->graphics_write_count) {

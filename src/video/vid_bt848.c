@@ -1230,15 +1230,18 @@ bt_audio_digitize(bt848_t *dev, uint32_t n, double rate)
     const bool     live  = bt_video_input_enabled(dev);
     int16_t        in[256 * 2];
 
+    /* The n samples are the last n sample periods' worth of input. */
+    const double   period_us = 1000000.0 / rate;
     while (n) {
         const uint32_t chunk = (n > 256) ? 256 : n;
+        const int64_t  lead  = -(int64_t) (n * period_us + 0.5);
         uint8_t       *out;
 
         if ((dev->audio_buf_len + chunk * bytes) > BT_AUDIO_BUF)
             return; /* overflowed: the rest is lost */
         out = &dev->audio_buf[dev->audio_buf_len];
         const size_t got = adc ? video_input_consumer_audio_read(dev->input.consumer, &dev->adc_in, in, chunk,
-                                                                 (uint32_t) (rate + 0.5)) : 0;
+                                                                 (uint32_t) (rate + 0.5), lead) : 0;
         if (!got || !live)
             memset(in, 0, chunk * 2 * sizeof(int16_t));
         for (uint32_t i = 0; i < chunk; i++) {
@@ -1316,7 +1319,10 @@ bt_line_out_mix(int16_t *buffer, int frames, int rate, void *priv)
     for (int done = 0; done < frames;) {
         const int n = ((frames - done) > 256) ? 256 : (frames - done);
 
-        if (!video_input_consumer_audio_read(dev->input.consumer, &dev->line_in, in, n, (uint32_t) rate))
+        /* heard when the sound core plays this part of its line-in block */
+        const int64_t lead = sound_in_line_lead_us() + ((int64_t) done * 1000000) / rate;
+
+        if (!video_input_consumer_audio_read(dev->input.consumer, &dev->line_in, in, n, (uint32_t) rate, lead))
             return;
         if (live) {
             for (int i = 0; i < n * 2; i++) {

@@ -138,6 +138,9 @@ bool rdv_software_graphics_read_state(const rdv_software_graphics *, uint8_t sta
  * RDV_STALL_INPUT / error cleanly if accurate 5-stage fallback is needed. */
 rdv_result rdv_software_graphics_fast_step(rdv_software_graphics *e, uint8_t opcode, uint8_t s2,
                                            uint32_t a, uint32_t b, uint32_t a_odd, uint32_t b_odd);
+/* Bitmask of triangle_shadow registers (a0..a15) superseded by a STEP opcode. */
+uint64_t rdv_software_step_triangle_clear_mask(const rdv_software_graphics *e, uint8_t opcode,
+                                               uint8_t s2);
 typedef void (*rdv_fast_fill_refill_fn)(void *user);
 rdv_result rdv_software_graphics_fast_fill(rdv_software_graphics *e, const rdv_graphics_packet *p,
                                            uint32_t *fifo_data, uint32_t *fifo_head,

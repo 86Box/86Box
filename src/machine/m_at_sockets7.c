@@ -872,7 +872,7 @@ static const device_config_t in530_config[] = {
 	*/
     {
         .name           = "boot_logo",
-        .description    = "Boot Logo",
+        .description    = "Boot logo",
         .type           = CONFIG_SELECTION,
         .default_string = NULL,
         .default_int    = 1,

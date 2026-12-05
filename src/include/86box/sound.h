@@ -179,16 +179,40 @@ extern void sound_in_remove_handler(void (*put_buffer)(int16_t *buffer,
                                                         int len, void *priv),
                                     void *priv);
 
+/* For cards that tell their inputs apart: host is the host's input (the
+   microphone), line the devices cabled to the line in (sound_in_add_source),
+   both interleaved stereo at the capture rate. Plain handlers get the two
+   mixed. */
+extern void sound_in_add_split_handler(void (*put_split)(int16_t *host, int16_t *line,
+                                                         int len, void *priv),
+                                       void *priv);
+extern void sound_in_remove_split_handler(void (*put_split)(int16_t *host, int16_t *line,
+                                                            int len, void *priv),
+                                          void *priv);
+
 struct pc_timer_t;
 extern uint64_t sound_poll_offset_delay(struct pc_timer_t *timer, uint64_t latch);
 
 /* A device cabled to the sound cards' line in (a TV card's audio out, say).
    mix() adds `frames` stereo frames at `rate` Hz into buffer, saturating;
-   it is called whenever a card is taking input. */
+   it is called whenever a card is taking input. Cards with an input
+   selector hear these on Line In only; see sound_in_add_split_handler. */
 extern void sound_in_add_source(void (*mix)(int16_t *buffer, int frames, int rate, void *priv),
                                 void *priv);
 extern void sound_in_remove_source(void (*mix)(int16_t *buffer, int frames, int rate, void *priv),
                                    void *priv);
+/* While a mix() runs: when its first frame is heard, in emulated microseconds
+   from now. The line in is taken in emulated time, one block of the poll
+   period at a time, and played by the monitors at the time it is meant for,
+   so this is only the place of the block within the poll. */
+extern int64_t sound_in_line_lead_us(void);
+
+/* A card's output mixer playing its line in (the devices above): an output
+   stream of the card's, labelled Line In. gain() gives the line's left and
+   right gains into the output (1.0 is full scale) once per block; mutes and
+   output switches make it 0. Record paths are separate and unaffected. */
+extern void *sound_line_monitor_add(void (*gain)(void *priv, double *l, double *r), void *priv);
+extern void  sound_line_monitor_remove(void *mon);
 
 extern void sound_in_start_input(void);
 extern void sound_in_stop_input(void);

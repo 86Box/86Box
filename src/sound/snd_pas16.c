@@ -285,6 +285,7 @@ typedef struct pas16_t {
     void       *src_snd;
     void       *src_sb;
     void       *src_music;
+    void       *line_mon; /* the mixer playing the line in */
     const int  *clock;
 
     mpu_t *  mpu;
@@ -3155,7 +3156,7 @@ pas16_record_aa_step(pas16_t *pas16, int ch, double x)
 }
 
 static void
-pas16_put_buffer(int16_t *buffer, int len, void *priv)
+pas16_put_buffer(int16_t *host, int16_t *line, int len, void *priv)
 {
     pas16_t                      *pas16 = (pas16_t *) priv;
     nsc_mixer_t     *nsc_mixer = &pas16->nsc_mixer;
@@ -3229,11 +3230,11 @@ pas16_put_buffer(int16_t *buffer, int len, void *priv)
     }
 
     for (c = 0; c < len * 2; c += 2) {
-        const int32_t cap_l = (int32_t) buffer[c];
-        const int32_t cap_r = (int32_t) buffer[c + 1];
+        const int32_t cap_l = (int32_t) line[c];
+        const int32_t cap_r = (int32_t) line[c + 1];
 
-        /* mic is the mono sum of line-in. truncating division for dc symmetry */
-        const int32_t mic = (cap_l + cap_r) / 2;
+        /* mic is the host's input, mixed to mono. truncating division for dc symmetry */
+        const int32_t mic = ((int32_t) host[c] + (int32_t) host[c + 1]) / 2;
 
         int32_t mix_l = (mic * sel_l_mic) + (cap_l * sel_l_linel);
         int32_t mix_r = (mic * sel_r_mic) + (cap_r * sel_r_liner);
@@ -3534,6 +3535,26 @@ pasplus_filter_cd_audio(int channel, double *buffer, void *priv)
     }
 
     *buffer = c;
+}
+
+/* Line In into the output mix as CD audio goes: the line volume of the
+   LMC835 (PAS, PAS Plus) or MV508 (PAS 16), then the master. */
+static void
+pas16_line_gain(void *priv, double *l, double *r)
+{
+    const pas16_t *pas16 = (const pas16_t *) priv;
+
+    if (pas16->type) {
+        const mv508_mixer_t *mixer = &pas16->mv508_mixer;
+
+        *l = (mixer->line_l / 3.0) * mixer->master_l;
+        *r = (mixer->line_r / 3.0) * mixer->master_r;
+    } else {
+        const nsc_mixer_t *mixer = &pas16->nsc_mixer;
+
+        *l = mixer->line_l * mixer->master_l;
+        *r = mixer->line_r * mixer->master_r;
+    }
 }
 
 void
@@ -3942,10 +3963,11 @@ pas_init(UNUSED(const device_t *info))
 
     pas16->src_snd = sound_source_add_stream(I_NORMAL, pas_get_buffer, pas16);
     pas16->clock   = sound_source_get_pos_ptr(pas16->src_snd);
-    sound_in_add_handler(pas16_put_buffer, pas16);
+    sound_in_add_split_handler(pas16_put_buffer, pas16);
     sound_in_start_input();
     pas16_add_music_source(pas16, pas_get_music_buffer);
     sound_set_cd_audio_filter(pasplus_filter_cd_audio, pas16);
+    pas16->line_mon = sound_line_monitor_add(pas16_line_gain, pas16);
     if (device_get_config_int("control_pc_speaker"))
         sound_set_pc_speaker_filter(pasplus_filter_pc_speaker, pas16);
 
@@ -4059,7 +4081,7 @@ pas16_init(const device_t *info)
         pas16->src_sb    = sound_source_add_stream(I_NORMAL, pas16_get_sb_buffer, pas16);
     sound_source_set_label(pas16->src_sb, "Sound Blaster");
         pas16->dsp.clock = sound_source_get_pos_ptr(pas16->src_sb);
-        sound_in_add_handler(pas16_put_buffer, pas16);
+        sound_in_add_split_handler(pas16_put_buffer, pas16);
         sound_in_start_input();
         pas16_add_music_source(pas16, pas16_get_music_buffer);
         sound_set_cd_audio_filter(pas16_filter_cd_audio, pas16);
@@ -4072,13 +4094,14 @@ pas16_init(const device_t *info)
         pas16->src_sb    = sound_source_add_stream(I_NORMAL, pasplus_get_sb_buffer, pas16);
     sound_source_set_label(pas16->src_sb, "Sound Blaster");
         pas16->dsp.clock = sound_source_get_pos_ptr(pas16->src_sb);
-        sound_in_add_handler(pas16_put_buffer, pas16);
+        sound_in_add_split_handler(pas16_put_buffer, pas16);
         sound_in_start_input();
         pas16_add_music_source(pas16, pasplus_get_music_buffer);
         sound_set_cd_audio_filter(pasplus_filter_cd_audio, pas16);
         if (device_get_config_int("control_pc_speaker"))
             sound_set_pc_speaker_filter(pasplus_filter_pc_speaker, pas16);
     }
+    pas16->line_mon = sound_line_monitor_add(pas16_line_gain, pas16);
 
     if (device_get_config_int("receive_input"))
         midi_in_handler(1, pas16_input_msg, pas16_input_sysex, pas16_input_remain, pas16);
@@ -4111,6 +4134,7 @@ pas16_close(void *priv)
     sound_source_remove(pas16->src_snd);
     sound_source_remove(pas16->src_sb);
     sound_source_remove(pas16->src_music);
+    sound_line_monitor_remove(pas16->line_mon);
 
     free(pas16);
 

@@ -189,6 +189,8 @@ static void bridge_spr_write(void *user, uint8_t index, uint32_t val) {
         vrd_cpu *c = &((vrd_board_jit *)b->dynarec)->cpu;
         const uint64_t rgb = (UINT64_C(1) << 4u) | (UINT64_C(1) << 6u) | (UINT64_C(1) << 7u);
         const uint64_t alpha = index == RDV_PIXEL_FG_COLOR ? (UINT64_C(1) << 5u) : 0u;
+        const uint32_t iter_clear = index == RDV_PIXEL_FG_COLOR ? 0x0fu : 0x0du;
+        c->triangle_shadow_iter_color &= ~iter_clear;
         if ((c->drawctl & 15u) == 11u) {
             c->triangle_shadow[4u] = ((val >> 16u) & 255u) << 16u;
             c->triangle_shadow[6u] = ((val >> 8u) & 255u) << 16u;
@@ -356,7 +358,8 @@ static void jit_write_reg(vrd_cpu *c, uint8_t reg, uint32_t val) {
     (void)vrd_helper_write_special(c, phys, val);
 }
 
-static void tri_apply_shadow_mono(uint32_t *tri_regs, uint64_t *valid_mask, uint32_t drawctl,
+static void tri_apply_shadow_mono(uint32_t *tri_regs, uint64_t *valid_mask,
+                                  uint8_t *iter_color, uint32_t drawctl,
                                   unsigned idx, uint32_t val) {
     static const unsigned groups[6][3] = {
         {4u, 6u, 7u}, {8u, 10u, 11u}, {20u, 22u, 23u},
@@ -365,6 +368,8 @@ static void tri_apply_shadow_mono(uint32_t *tri_regs, uint64_t *valid_mask, uint
     tri_regs[idx] = val;
     if (valid_mask)
         *valid_mask |= (UINT64_C(1) << idx);
+    if (iter_color && idx >= 4u && idx <= 7u)
+        *iter_color &= (uint8_t)~(1u << (idx - 4u));
     if (!(drawctl & 0x4000u))
         return;
     for (unsigned g = 0u; g < 6u; ++g) {
@@ -377,6 +382,8 @@ static void tri_apply_shadow_mono(uint32_t *tri_regs, uint64_t *valid_mask, uint
                                (UINT64_C(1) << groups[g][1]) |
                                (UINT64_C(1) << groups[g][2]);
             }
+            if (iter_color && g == 0u)
+                *iter_color &= (uint8_t)~0x0du;
             return;
         }
     }
@@ -701,6 +708,11 @@ static uint32_t bridge_gfx_exec(void *user, vrd_cpu *c, uint32_t pc, uint32_t ra
             c->in_head = saved_in_head;
             c->in_size = saved_in_size;
             return 1u;
+        }
+        {
+            const uint64_t clear_mask = rdv_software_step_triangle_clear_mask(g, op, s2);
+            c->triangle_shadow_valid &= ~clear_mask;
+            c->triangle_shadow_iter_color &= ~(uint32_t)((clear_mask >> 4u) & 0x0fu);
         }
         if (op == 0xd1u || op == 0xd9u) {
             c->seed       = sv;
@@ -1108,16 +1120,19 @@ static uint32_t bridge_gfx_exec(void *user, vrd_cpu *c, uint32_t pc, uint32_t ra
         pkt.operand_count   = 2u;
         pkt.triangle_shadow_tracked = 1u;
         pkt.triangle_shadow_valid   = c->triangle_shadow_valid;
+        pkt.triangle_shadow_iter_color = (uint8_t)(c->triangle_shadow_iter_color & 0x0fu);
         for (unsigned i = 0u; i < RDV_GRAPHICS_TRI_REGS; ++i)
             if (c->triangle_shadow_valid & (UINT64_C(1) << i))
                 pkt.triangle_registers[i] = c->triangle_shadow[i];
         /* Vector ADD precedes triangle launch and supplies final shadowed pair! */
         if (phys_d0 >= 128u && phys_d0 < 176u) {
             tri_apply_shadow_mono(pkt.triangle_registers, &pkt.triangle_shadow_valid,
+                                  &pkt.triangle_shadow_iter_color,
                                   c->drawctl, phys_d0 - 128u, res0);
         }
         if (phys_d1 >= 128u && phys_d1 < 176u) {
             tri_apply_shadow_mono(pkt.triangle_registers, &pkt.triangle_shadow_valid,
+                                  &pkt.triangle_shadow_iter_color,
                                   c->drawctl, phys_d1 - 128u, res1);
         }
 
@@ -1141,6 +1156,10 @@ static uint32_t bridge_gfx_exec(void *user, vrd_cpu *c, uint32_t pc, uint32_t ra
 
         jit_write_reg(c, d, res0);
         jit_write_reg(c, (uint8_t)(d + 1u), res1);
+        if (pkt.drawctl & 0x100u)
+            c->triangle_shadow_iter_color |= 0x0du;
+        if (pkt.drawctl & 0x200u)
+            c->triangle_shadow_iter_color |= 0x02u;
         r->graphics_submissions++;
         if (extra > 4u * 1024u * 1024u)
             extra = 4u * 1024u * 1024u;
@@ -1434,6 +1453,7 @@ static void sync_risc_to_cpu(const rdv_risc *r, vrd_cpu *c) {
         memcpy(c->triangle_shadow, r->triangle_shadow, sizeof(c->triangle_shadow));
         c->triangle_shadow_valid = r->triangle_shadow_valid;
     }
+    c->triangle_shadow_iter_color = r->triangle_shadow_iter_color;
 }
 
 static void sync_cpu_to_risc(const vrd_cpu *c, rdv_risc *r) {
@@ -1470,6 +1490,7 @@ static void sync_cpu_to_risc(const vrd_cpu *c, rdv_risc *r) {
         memcpy(r->triangle_shadow, c->triangle_shadow, sizeof(r->triangle_shadow));
         r->triangle_shadow_valid = c->triangle_shadow_valid;
     }
+    r->triangle_shadow_iter_color = c->triangle_shadow_iter_color;
 }
 
 void vrd_board_jit_bind_observers(rdv_board_bus *b) {

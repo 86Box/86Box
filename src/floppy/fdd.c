@@ -702,6 +702,15 @@ fdd_get_flags(void *priv)
 }
 
 int
+fdd_type_is_525(int type)
+{
+    if (type <= 0 || type >= ((int) (sizeof(drive_types) / sizeof(drive_types[0])) - 1))
+        return 0;
+
+    return !!(drive_types[type].flags & FLAG_525);
+}
+
+int
 fdd_is_525(void *priv)
 {
     fdd_drive_t *drv = (fdd_drive_t *) priv;

@@ -37,6 +37,10 @@ make_fixture(const char *name)
             image[pos + 2] = r;
             image[pos + 3] = 3;
             put16(image + pos + 4, 8);
+            if (track == 0 || (track == 2 && r == 1))
+                image[pos + 8] = 0xa0;
+            else if (track == 1 && r == 1)
+                image[pos + 8] = 0xb0;
             put16(image + pos + 14, 1024);
             memset(image + pos + 16, r, 1024);
         }
@@ -51,7 +55,7 @@ make_fixture(const char *name)
 }
 
 static void
-read_id(pc98_mb_t *b, unsigned c, unsigned h, int present)
+read_id(pc98_mb_t *b, unsigned c, unsigned h, int first_valid_sector)
 {
     const uint8_t seek[] = { 0x0f, 0, (uint8_t) c };
     const uint8_t sis[]  = { 0x08 };
@@ -65,10 +69,12 @@ read_id(pc98_mb_t *b, unsigned c, unsigned h, int present)
         if (!tick(b))
             break;
     CHECK(result(b, 1, res) == 7);
-    if (present) {
+    if (first_valid_sector > 0) {
         CHECK(!(res[0] & 0xc0) && !res[1] && !res[2]);
         CHECK(res[3] == c && res[4] == h);
-        CHECK(res[5] >= 1 && res[5] <= 8 && res[6] == 3);
+        CHECK(res[5] >= first_valid_sector && res[5] <= 8 && res[6] == 3);
+    } else if (first_valid_sector < 0) {
+        CHECK((res[0] & 0xc0) == 0x40 && res[1] == 0x24 && res[2] == 0);
     } else {
         CHECK((res[0] & 0xc0) == 0x40 && (res[1] & 1));
     }
@@ -78,7 +84,26 @@ read_id(pc98_mb_t *b, unsigned c, unsigned h, int present)
 }
 
 static void
-exercise(const char *filename, int turbo, unsigned last, int blank)
+read_crc_sector(pc98_mb_t *board, unsigned head, uint8_t expected_st2, unsigned expected_bytes)
+{
+    const uint8_t read[] = { 0x46, (uint8_t) (head << 2), 0, (uint8_t) head, 1, 3, 1, 0x1b, 0xff };
+    uint8_t       res[7] = { 0 };
+    dma_target          = 2;
+    dma_length          = 1024;
+    dma_count           = 0;
+    command(board, 1, read, sizeof(read));
+    for (unsigned i = 0; i < 200000 && (fdc_in(0x90, board) & 0xf0) != 0xd0; i++)
+        if (!tick(board))
+            break;
+    CHECK(result(board, 1, res) == 7);
+    CHECK((res[0] & 0xc0) == 0x40 && res[1] == 0x20 && res[2] == expected_st2);
+    CHECK(dma_count == expected_bytes);
+    printf("turbo%d READ DATA C0 H%u R1: %02x %02x %02x, %u bytes\n",
+           fdd_get_turbo(&drives[0]), head, res[0], res[1], res[2], (unsigned) dma_count);
+}
+
+static void
+exercise(const char *filename, int turbo, unsigned last, int generated)
 {
     pc98_mb_t b;
     fdc_t     f;
@@ -97,8 +122,13 @@ exercise(const char *filename, int turbo, unsigned last, int blank)
     CHECK(fdd_is_ready(&drives[0]));
     const uint8_t specify[] = { 0x03, 0xef, 0x02 };
     command(&b, 1, specify, sizeof(specify));
-    read_id(&b, 0, 0, 1); /* No sector read has initialized the saved ID. */
-    read_id(&b, 0, 1, 1);
+    read_id(&b, 0, 1, 1); /* No sector read has initialized the saved ID. */
+    read_id(&b, 0, 0, generated ? -1 : 1);
+    if (generated) {
+        read_crc_sector(&b, 0, 0x00, 0);
+        read_crc_sector(&b, 1, 0x20, 1024);
+        read_id(&b, 1, 0, 2);
+    }
     read_id(&b, last, 0, 1);
     /* Read R5 on side1, then READ ID on the other side. */
     const uint8_t read[] = { 0x46, 4, (uint8_t) last, 1, 5, 3, 5, 0x1b, 0xff };
@@ -114,7 +144,7 @@ exercise(const char *filename, int turbo, unsigned last, int blank)
     CHECK(dma_count == 1024);
     read_id(&b, last, 0, 1);
     read_id(&b, 0, 1, 1);
-    if (blank)
+    if (generated)
         read_id(&b, last + 1, 0, 0);
     fdd_set_motor_enable(&drives[0], 0);
     d88_close(&drives[0]);

@@ -86,6 +86,8 @@ typedef struct upd7220_t {
     uint8_t  mode;
     uint8_t  de;
     uint8_t  master;
+    uint8_t  vh;
+    uint8_t  vblank;
     uint16_t aw;
     uint16_t al;
     uint16_t hs;
@@ -165,7 +167,7 @@ void    upd7220_dack_write(upd7220_t *gdc, uint8_t data);
 uint8_t upd7220_dack_read(upd7220_t *gdc);
 
 void upd7220_lpen(upd7220_t *gdc, int level, uint32_t current_word_addr);
-void upd7220_set_retrace(upd7220_t *gdc, int hblank, int vsync);
+void upd7220_set_retrace(upd7220_t *gdc, int hblank, int vsync, int vblank);
 void upd7220_advance(upd7220_t *gdc, uint32_t two_x_wclk_periods);
 /* Zero when idle or waiting for the host to drain a full read FIFO;
  * an active DMA also schedules its next DREQ gating edge. */

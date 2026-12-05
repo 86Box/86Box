@@ -51,7 +51,7 @@ FMRadioDialog::FMRadioDialog(const std::vector<fm_radio_station_t> &stations, QW
     layout->addWidget(intro);
 
     table = new QTableWidget(0, COL_COUNT, this);
-    table->setHorizontalHeaderLabels({ tr("Frequency (MHz)"), tr("Name"), tr("Type"), tr("Programme"),
+    table->setHorizontalHeaderLabels({ tr("Frequency (MHz)"), tr("Name"), tr("Type"), tr("Program"),
                                        tr("Stereo") });
     table->horizontalHeader()->setSectionResizeMode(COL_PROGRAMME, QHeaderView::Stretch);
     table->horizontalHeader()->setSectionResizeMode(COL_FREQUENCY, QHeaderView::ResizeToContents);
@@ -158,7 +158,7 @@ FMRadioDialog::addRow(const fm_radio_station_t &station)
     auto *browseButton = new QToolButton(programmeCell);
     browseButton->setObjectName(QStringLiteral("browse"));
     browseButton->setText(QStringLiteral("..."));
-    browseButton->setToolTip(tr("Browse..."));
+    browseButton->setToolTip(tr("Browse…"));
     programmeLayout->addWidget(path);
     programmeLayout->addWidget(browseButton);
     table->setCellWidget(row, COL_PROGRAMME, programmeCell);

@@ -1,29 +1,12 @@
-/* Optional, version-checked PC-98 firmware compatibility patches.
+/* PC-98 firmware compatibility patches.
  * These change loaded buffers only. */
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
 #include <86box/pc98_bios_patch.h>
 
-#define VX_ITF_SIZE          0x8000u
-#define VX_ITF_ORIGINAL_HASH UINT64_C(0x40ec270e008f53e9)
-#define VX_ITF_PATCHED_HASH  UINT64_C(0xc9958255f5a6e707)
-
-#define SASI_ROM_SIZE        0x1000u
-#define SASI_ORIGINAL_HASH   UINT64_C(0xaf9e953913ce1c55)
-#define SASI_FLOPPY_HASH       UINT64_C(0x9ceed99a5d57fc83)
-#define SASI_FLOPPY_SENSE_HASH UINT64_C(0xa24ab4b11d583097)
-
-static uint64_t
-rom_fingerprint(const uint8_t *rom, size_t size)
-{
-    /* FNV-1a identifies the supported complete firmware revision. It is a
-     * version check, not an authentication or security mechanism. */
-    uint64_t hash = UINT64_C(0xcbf29ce484222325);
-    for (size_t i = 0; i < size; i++)
-        hash = (hash ^ rom[i]) * UINT64_C(0x100000001b3);
-    return hash;
-}
+#define VX_ITF_SIZE   0x8000u
+#define SASI_ROM_SIZE 0x1000u
 
 pc98_bios_patch_result_t
 pc98_bios_patch_vx_timer(uint8_t *itf, size_t size)
@@ -44,14 +27,13 @@ pc98_bios_patch_vx_timer(uint8_t *itf, size_t size)
     if (!itf || size != VX_ITF_SIZE)
         return PC98_BIOS_PATCH_UNSUPPORTED;
 
-    const uint64_t hash = rom_fingerprint(itf, size);
-    if (hash == VX_ITF_PATCHED_HASH)
+    int patched = !memcmp(itf + 0x09d4, timeout_replacement, sizeof(timeout_replacement));
+    for (size_t i = 0; i < sizeof(branches) / sizeof(branches[0]); i++)
+        patched &= itf[branches[i]] == 0xeb && itf[branches[i] + 1] == 0x0a;
+    if (patched)
         return PC98_BIOS_PATCH_ALREADY_APPLIED;
-    if (hash != VX_ITF_ORIGINAL_HASH)
-        return PC98_BIOS_PATCH_UNSUPPORTED;
 
-    /* Check every patch site before the first mutation. The full fingerprint
-     * also validates the zero-filled padding used for checksum compensation. */
+    /* Check every patch site before the first mutation. */
     for (size_t i = 0; i < sizeof(branches) / sizeof(branches[0]); i++) {
         if (itf[branches[i]] != original_branches[i] || itf[branches[i] + 1] != 0x0a)
             return PC98_BIOS_PATCH_UNSUPPORTED;
@@ -80,9 +62,10 @@ pc98_bios_patch_sasi(uint8_t *rom, size_t size, int extended_sense)
     enum { sense_shim_offset = 0x500, checksum_offset = 0x5fe, sense_entry = 0x75f };
     static const uint8_t sense_shim[] = {
         /* Call the original SENSE. Keep AH, errors, and non-extended calls.
-         * For extended SENSE, BP points to the original register frame. */
-        0xe8, 0xd3, 0x03, 0x80, 0xfc, 0x20, 0x73, 0x5b, 0x80, 0x7e,
-        0x01, 0x84, 0x75, 0x55, 0x83, 0x7e, 0x06, 0x00, 0x75, 0x4f,
+         * For extended SENSE, BP points to the original register frame.
+         * DX is an output; callers need not initialize it to zero. */
+        0xe8, 0xd3, 0x03, 0x80, 0xfc, 0x20, 0x73, 0x55, 0x80, 0x7e,
+        0x01, 0x84, 0x75, 0x4f,
         /* Check the requested unit against the firmware's attached-drive bitmap. */
         0x8a, 0x4e, 0x00, 0x80, 0xe1, 0x7f, 0x80, 0xf9, 0x01, 0x77,
         0x44, 0xb0, 0x01, 0xd2, 0xe0, 0x84, 0x06, 0x5d, 0x05, 0x74,
@@ -126,13 +109,18 @@ pc98_bios_patch_sasi(uint8_t *rom, size_t size, int extended_sense)
     if (!rom || size != SASI_ROM_SIZE)
         return PC98_BIOS_PATCH_UNSUPPORTED;
 
-    const uint64_t hash = rom_fingerprint(rom, size);
-    if (hash == (extended_sense ? SASI_FLOPPY_SENSE_HASH : SASI_FLOPPY_HASH))
+    const int floppy_patched = !memcmp(rom + 0x580, fdc_command, sizeof(fdc_command))
+                               && !memcmp(rom + 0x590, fdc_init, sizeof(fdc_init))
+                               && !memcmp(rom + 0x5a0, fdc_finish_init, sizeof(fdc_finish_init))
+                               && !memcmp(rom + 0x2d9, (const uint8_t[]) { 0xe9, 0xa4, 0x02 }, 3)
+                               && !memcmp(rom + 0x030, (const uint8_t[]) { 0xe9, 0x5d, 0x05 }, 3)
+                               && !memcmp(rom + 0x03d, (const uint8_t[]) { 0xe9, 0x60, 0x05 }, 3);
+    const int sense_patched = rom[sense_entry] == (sense_shim_offset & 0xff)
+                              && rom[sense_entry + 1] == (sense_shim_offset >> 8)
+                              && !memcmp(rom + sense_shim_offset, sense_shim, sizeof(sense_shim));
+    if (floppy_patched && (!extended_sense || sense_patched))
         return PC98_BIOS_PATCH_ALREADY_APPLIED;
-    if (hash != SASI_ORIGINAL_HASH)
-        return PC98_BIOS_PATCH_UNSUPPORTED;
 
-    /* The fingerprint verifies the dispatch table and zero-filled padding. */
     memcpy(rom + 0x580, fdc_command, sizeof(fdc_command));
     memcpy(rom + 0x590, fdc_init, sizeof(fdc_init));
     memcpy(rom + 0x5a0, fdc_finish_init, sizeof(fdc_finish_init));
@@ -145,6 +133,7 @@ pc98_bios_patch_sasi(uint8_t *rom, size_t size, int extended_sense)
         rom[sense_entry + 1] = sense_shim_offset >> 8;
     }
 
+    rom[checksum_offset] = rom[checksum_offset + 1] = 0;
     uint8_t lane_sum[2] = { 0, 0 };
     for (size_t i = 0; i < size; i++)
         lane_sum[i & 1u] += rom[i];

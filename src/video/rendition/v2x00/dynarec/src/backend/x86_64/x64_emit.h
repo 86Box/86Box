@@ -192,6 +192,13 @@ static inline void x64_or_mem32_imm(x64_buf *b, int base, int32_t disp, uint32_t
     x64_u32(b, imm);
 }
 
+static inline void x64_and_mem32_imm(x64_buf *b, int base, int32_t disp, uint32_t imm) {
+    x64_rex(b, false, 0, 0, base);
+    x64_b(b, 0x81u);
+    x64_modrm_disp(b, 4, base, disp);
+    x64_u32(b, imm);
+}
+
 static inline void x64_store8_imm(x64_buf *b, int base, int32_t disp, uint8_t imm) {
     x64_rex(b, false, 0, 0, base);
     x64_b(b, 0xC6u);

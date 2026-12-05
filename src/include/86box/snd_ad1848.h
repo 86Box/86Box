@@ -120,6 +120,11 @@ typedef struct ad1848_t {
 
     const int *clock; /* NULL: the shared stream clock */
 
+    /* The mixer input the board wires its Line In jack to (AD1848_AUX1,
+       AD1848_AUX2 or AD1848_LINE_IN; 0: none), for ad1848_line_gain. Not
+       touched by ad1848_init. */
+    uint8_t line_reg;
+
     void   *cram_priv;
     void   (*cram_write)(uint16_t addr, uint8_t val, void *priv);
     uint8_t (*cram_read)(uint16_t addr, void *priv);
@@ -139,6 +144,8 @@ extern void ad1848_set_cd_audio_channel(void *priv, int channel);
 extern void ad1848_filter_cd_audio(int channel, double *buffer, void *priv);
 extern void ad1848_filter_channel(void* priv, int channel, double* out_l, double* out_r);
 extern void ad1848_update_cd_vol(ad1848_t *ad1848);
+extern void ad1848_get_input_gain(const ad1848_t *ad1848, int channel, double *l, double *r);
+extern void ad1848_line_gain(void *priv, double *l, double *r);
 
 extern void ad1848_init(ad1848_t *ad1848, uint8_t type);
 

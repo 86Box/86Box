@@ -177,12 +177,13 @@ jazz16_init(UNUSED(const device_t *info))
     sb->src_snd   = sound_source_add_stream(I_NORMAL, sb_get_buffer_sbpro, sb);
     sb->dsp.clock = sound_source_get_pos_ptr(sb->src_snd);
     sb->dsp.sbleftrighti = 0;
-    sound_in_add_handler(sb_put_buffer_sbpro, sb);
+    sound_in_add_split_handler(sb_put_buffer_sbpro, sb);
     sound_in_start_input();
     sb->src_music = sound_source_add_stream(I_MUSIC, sb_get_music_buffer_sbpro, sb);
     if (sb->opl.set_clock != NULL)
         sb->opl.set_clock(sb->opl.priv, sound_source_get_pos_ptr(sb->src_music));
     sound_set_cd_audio_filter(sbpro_filter_cd_audio, sb);
+    sb->line_mon = sound_line_monitor_add(sb_line_gain_sbpro, sb); /* SB Pro mixer line 2Eh */
 
     if (device_get_config_int("mpu401")) {
         sb->mpu = calloc(1, sizeof(mpu_t));

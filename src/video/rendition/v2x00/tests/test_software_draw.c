@@ -14,6 +14,18 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+#if defined(_WIN32)
+#    ifndef WIN32_LEAN_AND_MEAN
+#        define WIN32_LEAN_AND_MEAN
+#    endif
+#    ifndef NOGDI
+#        define NOGDI
+#    endif
+#    include <windows.h>
+#else
+#    include <pthread.h>
+#    include <sched.h>
+#endif
 static uint8_t vram[65536];
 static rdv_memory mem;
 static rdv_risc r;
@@ -456,6 +468,85 @@ static void triangle_flat_shadow_color(void) {
                 run(&p);
             assert(at(1, 2) == 0x8000b556u);
         }
+    }
+}
+
+static void triangle_iter_shadow_and_chroma_blend(void) {
+    const uint32_t first_pixel = 4096u + 2u * 64u + 2u;
+    rdv_graphics_packet textured_tri = tri();
+    uint32_t pixel;
+
+    /* A 16-pixel span at y=2 is wide enough for the native pixel JIT. */
+    textured_tri.drawctl = 0x00cbu; /* IterU and IterV enabled, IterD and IterA clear. */
+    textured_tri.triangle_registers[16] = 33u << 16u;
+    textured_tri.triangle_registers[30] = 16u << 16u;
+    textured_tri.triangle_registers[46] = 0xfff00000u;
+
+    /* 1. Iterated alpha (triangle_shadow_iter_color bit 1) must not override
+     *    FGColor.A on a subsequent IterA=0 modulated chromakeyed triangle. */
+    for (unsigned fast = 0; fast <= 1; ++fast) {
+        setup(4u);
+        px.permissive_hardware = fast != 0;
+        spr(0u, 16384u);
+        spr(1u, 0x0834u); /* RGB565, MODULATE (3), ChromaEn=1 */
+        spr(2u, 0x00030003u);
+        spr(3u, 0x00003010u); /* SrcStride=16 (4x4), DstStride=64 */
+        spr(5u, 0x0200000cu); /* AlphaTestEn=1, ROP=Replace */
+        spr(14u, 32u);
+        spr(19u, 0xffffffffu); /* FGColor = white, A=0xff */
+        spr(23u, 0x001f001fu); /* ChromaKey = blue */
+        spr(26u, 0xffffffffu); /* ChromaMask */
+        spr(29u, 0x40u);       /* AlphaThres = 0x40 */
+        for (unsigned y = 0; y < 4u; ++y)
+            for (unsigned x = 0; x < 4u; ++x)
+                assert(rdv_memory_write(&mem, 16384u + y * 16u + x * 2u, 2u,
+                                        x < 2u ? 0x001fu : 0x07e0u) == RDV_OK);
+        rdv_graphics_packet p = textured_tri;
+        p.triangle_shadow_tracked = 1u;
+        p.triangle_shadow_valid = UINT64_C(1) << 5u;
+        p.triangle_shadow_iter_color = 0x02u; /* stale a5 from prior IterA=1 TRI */
+        p.triangle_registers[5] = 0x00200000u; /* A=0x20 <= 0x40 */
+        p.triangle_registers[12] = 3u << 16u;  /* U=3 (green 0x07e0) */
+        p.triangle_registers[13] = 1u << 16u;  /* V=1 */
+        if (fast)
+            assert(rdv_software_graphics_fast_triangle(&e, &p, NULL) == RDV_OK);
+        else
+            run(&p);
+        assert(rdv_memory_read(&mem, first_pixel, 2u, &pixel) == RDV_OK);
+        assert(pixel == 0x07e0u);
+    }
+
+    /* 2. BlendEn + RGB565 DECAL + ChromaEn (AlphaTestEn=0) must NOT treat
+     *    matched chromakey texels as opaque alpha=255 (opaque_blend bug). */
+    for (unsigned fast = 0; fast <= 1; ++fast) {
+        setup(4u);
+        px.permissive_hardware = fast != 0;
+        spr(0u, 16384u);
+        spr(1u, 0x0814u);     /* RGB565, DECAL (1), ChromaEn=1 */
+        spr(2u, 0x00030003u);
+        spr(3u, 0x00003010u); /* SrcStride=16, DstStride=64 */
+        spr(5u, 0x0008032cu); /* BlendEn=1, SrcAlpha(2)/InvSrcAlpha(3), AlphaTestEn=0, ROP=12 */
+        spr(14u, 32u);
+        spr(23u, 0x001f001fu);
+        spr(26u, 0xffffffffu);
+        for (unsigned y = 0; y < 4u; ++y)
+            for (unsigned x = 0; x < 4u; ++x)
+                assert(rdv_memory_write(&mem, 16384u + y * 16u + x * 2u, 2u,
+                                        x < 2u ? 0x001fu : 0x07e0u) == RDV_OK);
+        /* Pre-fill the first destination pixel in the span with red. */
+        assert(rdv_memory_write(&mem, first_pixel, 2u, 0xf800u) == RDV_OK);
+        rdv_graphics_packet p = textured_tri;
+        p.triangle_registers[12] = 0u;        /* U=0 (chromakey 0x001f -> alpha=0) */
+        p.triangle_registers[13] = 1u << 16u; /* V=1 */
+        p.triangle_registers[28] = 2u << 16u; /* Next pixel samples green at U=2. */
+        if (fast)
+            assert(rdv_software_graphics_fast_triangle(&e, &p, NULL) == RDV_OK);
+        else
+            run(&p);
+        assert(rdv_memory_read(&mem, first_pixel, 2u, &pixel) == RDV_OK);
+        assert(pixel == 0xf800u);
+        assert(rdv_memory_read(&mem, first_pixel + 2u, 2u, &pixel) == RDV_OK);
+        assert(pixel == 0x07e0u);
     }
 }
 
@@ -3903,23 +3994,289 @@ static void pixel_jit_differential(void) {
     assert(rdv_pixel_jit_exec(gkey, &jctx, &l1_key, &l1_gen, &l1_fn));
     assert(l1_gen > gen1 + 1u);
 
-    /* Concurrent multi-threaded execution + arena eviction stress test */
-#if defined(_WIN32)
-    /* Validate exact pixel output while another thread repeatedly rotates arenas */
-    {
-        uint8_t expected_buf[64];
-        memcpy(expected_buf, dst_buf, sizeof(expected_buf));
-        for (unsigned iter = 0u; iter < 16u; ++iter) {
-            memset(dst_buf, 0, sizeof(dst_buf));
-            if (iter & 1u)
-                rdv_pixel_jit_flush();
-            assert(rdv_pixel_jit_exec(gkey, &jctx, &l1_key, &l1_gen, &l1_fn));
-            assert(memcmp(dst_buf, expected_buf, 48u) == 0);
-        }
-    }
-#endif
 #endif
 }
+
+#if defined(__x86_64__) || defined(_M_X64) || defined(__aarch64__) || defined(_M_ARM64)
+static inline int pjit_test_load_int(const volatile int *p) {
+#if defined(__GNUC__) || defined(__clang__)
+    return __atomic_load_n(p, __ATOMIC_ACQUIRE);
+#elif defined(_MSC_VER)
+    return (int)InterlockedCompareExchange((volatile LONG *)p, 0, 0);
+#else
+    return *p;
+#endif
+}
+
+static inline void pjit_test_store_int(volatile int *p, int v) {
+#if defined(__GNUC__) || defined(__clang__)
+    __atomic_store_n(p, v, __ATOMIC_RELEASE);
+#elif defined(_MSC_VER)
+    InterlockedExchange((volatile LONG *)p, (LONG)v);
+#else
+    *p = v;
+#endif
+}
+
+static inline void pjit_test_yield(void) {
+#if defined(_WIN32)
+    SwitchToThread();
+#else
+    sched_yield();
+#endif
+}
+
+#if defined(_WIN32)
+typedef HANDLE pjit_test_thread;
+typedef DWORD (WINAPI *pjit_test_fn)(LPVOID);
+#define PJIT_TEST_THREAD_RET DWORD WINAPI
+#define PJIT_TEST_THREAD_ARG LPVOID
+#define PJIT_TEST_THREAD_OK  0u
+static pjit_test_thread pjit_test_spawn(pjit_test_fn fn, void *arg) {
+    HANDLE h = CreateThread(NULL, 0, fn, arg, 0, NULL);
+    assert(h != NULL);
+    return h;
+}
+static void pjit_test_join(pjit_test_thread t) {
+    assert(WaitForSingleObject(t, 10000u) == WAIT_OBJECT_0);
+    CloseHandle(t);
+}
+#else
+typedef pthread_t pjit_test_thread;
+typedef void *(*pjit_test_fn)(void *);
+#define PJIT_TEST_THREAD_RET void *
+#define PJIT_TEST_THREAD_ARG void *
+#define PJIT_TEST_THREAD_OK  NULL
+static pjit_test_thread pjit_test_spawn(pjit_test_fn fn, void *arg) {
+    pthread_t t;
+    assert(pthread_create(&t, NULL, fn, arg) == 0);
+    return t;
+}
+static void pjit_test_join(pjit_test_thread t) {
+    assert(pthread_join(t, NULL) == 0);
+}
+#endif
+
+typedef struct pjit_deadlock_ctx {
+    volatile int stage;
+    rdv_pixel_jit_key miss_key;
+    uint8_t expected[64];
+    int ok_a;
+    int ok_b;
+} pjit_deadlock_ctx;
+
+static PJIT_TEST_THREAD_RET pjit_deadlock_thread_a(PJIT_TEST_THREAD_ARG arg) {
+    pjit_deadlock_ctx *st = (pjit_deadlock_ctx *)arg;
+    bool pinned = false;
+    uint32_t pin_idx = 0u, pin_stripe = 0u;
+    uint64_t pin_gen = 0u;
+    rdv_pixel_jit_pin_begin(&pinned, &pin_idx, &pin_stripe, &pin_gen);
+    assert(pinned);
+    pjit_test_store_int(&st->stage, 1);
+
+    /* Wait until Thread B completed rotation 1 and entered rotation 2. */
+    while (pjit_test_load_int(&st->stage) < 3)
+        pjit_test_yield();
+
+    /* Request an uncached kernel while still holding the original arena pin. */
+    uint8_t dst_buf[64];
+    memset(dst_buf, 0, sizeof(dst_buf));
+    rdv_pixel_jit_ctx ctx;
+    memset(&ctx, 0, sizeof(ctx));
+    ctx.dst_ptr = dst_buf;
+    ctx.count = 24u;
+    ctx.base_color16[0] = 0x20u;
+    ctx.base_color16[1] = 0x80u;
+    ctx.base_color16[2] = 0xf0u;
+    ctx.base_color16[3] = 0xffu;
+    uint64_t l1_key = 0u, l1_gen = 0u;
+    void *l1_fn = NULL;
+    if (rdv_pixel_jit_exec_pinned(&pin_idx, pin_stripe, &pin_gen, st->miss_key,
+                                  &ctx, &l1_key, &l1_gen, &l1_fn)) {
+        assert(memcmp(dst_buf, st->expected, 48u) == 0);
+    }
+    rdv_pixel_jit_pin_end(&pinned, pin_idx, pin_stripe);
+    st->ok_a = 1;
+    pjit_test_store_int(&st->stage, 4);
+    return PJIT_TEST_THREAD_OK;
+}
+
+static PJIT_TEST_THREAD_RET pjit_deadlock_thread_b(PJIT_TEST_THREAD_ARG arg) {
+    pjit_deadlock_ctx *st = (pjit_deadlock_ctx *)arg;
+    while (pjit_test_load_int(&st->stage) < 1)
+        pjit_test_yield();
+
+    /* First rotation publishes the standby arena while Thread A holds arena A. */
+    rdv_pixel_jit_flush();
+    pjit_test_store_int(&st->stage, 2);
+
+    /* Second rotation attempts to recycle arena A while Thread A still pins it. */
+    pjit_test_store_int(&st->stage, 3);
+    while (pjit_test_load_int(&st->stage) < 4) {
+        rdv_pixel_jit_flush();
+        pjit_test_yield();
+    }
+    rdv_pixel_jit_flush();
+    st->ok_b = 1;
+    return PJIT_TEST_THREAD_OK;
+}
+
+typedef struct pjit_stress_shared {
+    volatile int stop_rotator;
+    rdv_pixel_jit_key keys[8];
+    uint8_t expected[8][64];
+    int exec_hits;
+    int pinned_hits;
+    int ok_exec;
+    int ok_pinned;
+    int ok_rotator;
+} pjit_stress_shared;
+
+static PJIT_TEST_THREAD_RET pjit_stress_exec_worker(PJIT_TEST_THREAD_ARG arg) {
+    pjit_stress_shared *st = (pjit_stress_shared *)arg;
+    uint8_t dst_buf[64];
+    rdv_pixel_jit_ctx ctx;
+    uint64_t l1_key = 0u, l1_gen = 0u;
+    void *l1_fn = NULL;
+    int hits = 0;
+    for (unsigned iter = 0u; iter < 400u; ++iter) {
+        const unsigned k = iter & 7u;
+        memset(dst_buf, 0, sizeof(dst_buf));
+        memset(&ctx, 0, sizeof(ctx));
+        ctx.dst_ptr = dst_buf;
+        ctx.count = 24u;
+        ctx.base_color16[0] = (uint16_t)(0x20u + k * 8u);
+        ctx.base_color16[1] = 0x80u;
+        ctx.base_color16[2] = 0xf0u;
+        ctx.base_color16[3] = 0xffu;
+        if (rdv_pixel_jit_exec(st->keys[k], &ctx, &l1_key, &l1_gen, &l1_fn)) {
+            assert(memcmp(dst_buf, st->expected[k], 48u) == 0);
+            hits++;
+        }
+    }
+    st->exec_hits = hits;
+    st->ok_exec = 1;
+    return PJIT_TEST_THREAD_OK;
+}
+
+static PJIT_TEST_THREAD_RET pjit_stress_pinned_worker(PJIT_TEST_THREAD_ARG arg) {
+    pjit_stress_shared *st = (pjit_stress_shared *)arg;
+    uint8_t dst_buf[64];
+    rdv_pixel_jit_ctx ctx;
+    uint64_t l1_key = 0u, l1_gen = 0u;
+    void *l1_fn = NULL;
+    int hits = 0;
+    for (unsigned outer = 0u; outer < 100u; ++outer) {
+        bool pinned = false;
+        uint32_t pin_idx = 0u, pin_stripe = 0u;
+        uint64_t pin_gen = 0u;
+        rdv_pixel_jit_pin_begin(&pinned, &pin_idx, &pin_stripe, &pin_gen);
+        assert(pinned);
+        for (unsigned inner = 0u; inner < 4u; ++inner) {
+            const unsigned k = (outer + inner) & 7u;
+            memset(dst_buf, 0, sizeof(dst_buf));
+            memset(&ctx, 0, sizeof(ctx));
+            ctx.dst_ptr = dst_buf;
+            ctx.count = 24u;
+            ctx.base_color16[0] = (uint16_t)(0x20u + k * 8u);
+            ctx.base_color16[1] = 0x80u;
+            ctx.base_color16[2] = 0xf0u;
+            ctx.base_color16[3] = 0xffu;
+            if (rdv_pixel_jit_exec_pinned(&pin_idx, pin_stripe, &pin_gen, st->keys[k],
+                                          &ctx, &l1_key, &l1_gen, &l1_fn)) {
+                assert(memcmp(dst_buf, st->expected[k], 48u) == 0);
+                hits++;
+            }
+        }
+        rdv_pixel_jit_pin_end(&pinned, pin_idx, pin_stripe);
+    }
+    st->pinned_hits = hits;
+    st->ok_pinned = 1;
+    return PJIT_TEST_THREAD_OK;
+}
+
+static PJIT_TEST_THREAD_RET pjit_stress_rotator_worker(PJIT_TEST_THREAD_ARG arg) {
+    pjit_stress_shared *st = (pjit_stress_shared *)arg;
+    while (!pjit_test_load_int(&st->stop_rotator)) {
+        rdv_pixel_jit_flush();
+        pjit_test_yield();
+    }
+    st->ok_rotator = 1;
+    return PJIT_TEST_THREAD_OK;
+}
+
+static void pixel_jit_concurrent_rotation_regression(void) {
+    /* 1. Exact 2-thread deadlock reproducer:
+     *    Thread A pins arena A -> Thread B rotates to arena B -> Thread B
+     *    attempts second rotation (recycling pinned arena A) -> Thread A
+     *    requests an uncached kernel while holding its pin on arena A.
+     *    Must never deadlock under any interleaving. */
+    for (unsigned round = 0u; round < 8u; ++round) {
+        pjit_deadlock_ctx st;
+        memset(&st, 0, sizeof(st));
+        st.miss_key.raw = 0u;
+        st.miss_key.f.dst_fmt   = 4u;
+        st.miss_key.f.src_func  = 0u;
+        st.miss_key.f.dither_en = round & 1u;
+        st.miss_key.f.dst_bgr   = (round >> 1u) & 1u;
+        st.miss_key.f.dst_nopad = (round >> 2u) & 1u;
+
+        /* Precompute reference output, then flush both arenas clean so miss_key
+         * is guaranteed uncached when Thread A requests it under pin. */
+        rdv_pixel_jit_ctx ref_ctx;
+        memset(&ref_ctx, 0, sizeof(ref_ctx));
+        ref_ctx.dst_ptr = st.expected;
+        ref_ctx.count = 24u;
+        ref_ctx.base_color16[0] = 0x20u;
+        ref_ctx.base_color16[1] = 0x80u;
+        ref_ctx.base_color16[2] = 0xf0u;
+        ref_ctx.base_color16[3] = 0xffu;
+        assert(rdv_pixel_jit_exec(st.miss_key, &ref_ctx, NULL, NULL, NULL));
+        rdv_pixel_jit_flush();
+        rdv_pixel_jit_flush();
+
+        pjit_test_thread ta = pjit_test_spawn(pjit_deadlock_thread_a, &st);
+        pjit_test_thread tb = pjit_test_spawn(pjit_deadlock_thread_b, &st);
+        pjit_test_join(ta);
+        pjit_test_join(tb);
+        assert(st.ok_a && st.ok_b);
+    }
+
+    /* 2. Concurrent multi-threaded execution (pinned + unpinned) while a
+     *    dedicated rotator thread continuously flushes arenas. */
+    pjit_stress_shared ss;
+    memset(&ss, 0, sizeof(ss));
+    for (unsigned k = 0u; k < 8u; ++k) {
+        ss.keys[k].raw = 0u;
+        ss.keys[k].f.dst_fmt   = 4u;
+        ss.keys[k].f.src_func  = 0u;
+        ss.keys[k].f.dither_en = k & 1u;
+        ss.keys[k].f.dst_bgr   = (k >> 1u) & 1u;
+        ss.keys[k].f.dst_nopad = (k >> 2u) & 1u;
+        rdv_pixel_jit_ctx ref_ctx;
+        memset(&ref_ctx, 0, sizeof(ref_ctx));
+        ref_ctx.dst_ptr = ss.expected[k];
+        ref_ctx.count = 24u;
+        ref_ctx.base_color16[0] = (uint16_t)(0x20u + k * 8u);
+        ref_ctx.base_color16[1] = 0x80u;
+        ref_ctx.base_color16[2] = 0xf0u;
+        ref_ctx.base_color16[3] = 0xffu;
+        assert(rdv_pixel_jit_exec(ss.keys[k], &ref_ctx, NULL, NULL, NULL));
+    }
+    rdv_pixel_jit_flush();
+    rdv_pixel_jit_flush();
+
+    pjit_test_thread trot  = pjit_test_spawn(pjit_stress_rotator_worker, &ss);
+    pjit_test_thread texec = pjit_test_spawn(pjit_stress_exec_worker, &ss);
+    pjit_test_thread tpin  = pjit_test_spawn(pjit_stress_pinned_worker, &ss);
+    pjit_test_join(texec);
+    pjit_test_join(tpin);
+    pjit_test_store_int(&ss.stop_rotator, 1);
+    pjit_test_join(trot);
+    assert(ss.ok_exec && ss.ok_pinned && ss.ok_rotator);
+    assert(ss.exec_hits > 0 && ss.pinned_hits > 0);
+}
+#endif
 
 static void pixel_jit_a64_validation(void) {
     /* Cross-architecture AArch64 NEON Pixel Span Dynarec compiler & ABI validator:
@@ -4009,6 +4366,9 @@ static void pixel_jit_a64_validation(void) {
 
 int main(void) {
     pixel_jit_differential();
+#if defined(__x86_64__) || defined(_M_X64) || defined(__aarch64__) || defined(_M_ARM64)
+    pixel_jit_concurrent_rotation_regression();
+#endif
     pixel_jit_a64_validation();
     fog_chroma_mode_cache_differential();
 #ifdef RDV2X_THREADED_PIXELS
@@ -4029,6 +4389,7 @@ int main(void) {
     bgr_destination_rops();
     triangles();
     triangle_flat_shadow_color();
+    triangle_iter_shadow_and_chroma_blend();
     triangle_specular_color();
     triangle_specular_fog_wrap();
     triangle_specular_partial_texel();

@@ -43,7 +43,6 @@
 #else
 #include <fcntl.h>
 #include <pthread.h>
-#include <sched.h>
 #include <stdio.h>
 #include <sys/mman.h>
 #include <unistd.h>
@@ -701,6 +700,16 @@ static inline uint32_t pjit_atomic_load_u32_acq(const volatile uint32_t *p) {
     uint32_t v = *p;
     _ReadBarrier();
     return v;
+#else
+    return *p;
+#endif
+}
+
+static inline uint32_t pjit_atomic_load_u32_seq(const volatile uint32_t *p) {
+#if defined(__GNUC__) || defined(__clang__)
+    return __atomic_load_n(p, __ATOMIC_SEQ_CST);
+#elif defined(_MSC_VER)
+    return (uint32_t)InterlockedCompareExchange((volatile LONG *)p, 0, 0);
 #else
     return *p;
 #endif
@@ -2609,34 +2618,28 @@ static inline rdv_pixel_span_jit_fn pjit_lookup_arena(const pjit_arena *arena, u
     return NULL;
 }
 
-/* Wait until zero worker threads hold an active execution pin on arena `idx`. */
-static void pjit_wait_arena_quiescent(uint32_t idx) {
-    for (;;) {
-        int32_t total = 0;
-        for (unsigned i = 0u; i < PJIT_NUM_STRIPES; ++i)
-            total += pjit_atomic_load_i32_seq(&g_stripes[i].refs[idx]);
-        if (total <= 0)
-            break;
-#if defined(_WIN32)
-        YieldProcessor();
-#elif defined(__x86_64__)
-        __asm__ volatile("pause" ::: "memory");
-#elif defined(__aarch64__)
-        __asm__ volatile("yield" ::: "memory");
-#else
-        sched_yield();
-#endif
+/* Return true iff zero worker threads hold an active execution pin on arena `idx`.
+ * Non-blocking: callers must never spin for pins while holding g_pjit.lock,
+ * because a pinned thread may need g_pjit.lock on a cache miss. */
+static bool pjit_arena_is_quiescent(uint32_t idx) {
+    for (unsigned i = 0u; i < PJIT_NUM_STRIPES; ++i) {
+        if (pjit_atomic_load_i32_seq(&g_stripes[i].refs[idx]) > 0)
+            return false;
     }
+    return true;
 }
 
-/* Must be called with g_pjit.lock held. Allocates/drains the standby W^X arena,
- * resets its hash table & bump cursor, and bumps its generation. Caller must
+/* Must be called with g_pjit.lock held. Non-blocking: if the standby arena
+ * still has active pins, returns false so the caller can fall back cleanly to
+ * the reference renderer instead of deadlocking under g_pjit.lock. Otherwise
+ * allocates/resets the standby W^X arena and bumps its generation. Caller must
  * publish active_idx = next_idx after any initial kernel compile. */
 static bool pjit_prepare_standby_locked(uint32_t next_idx) {
     pjit_arena *standby = &g_pjit.arenas[next_idx];
+    if (!pjit_arena_is_quiescent(next_idx))
+        return false;
     if (!pjit_alloc_arena(standby, PJIT_CODE_BYTES))
         return false;
-    pjit_wait_arena_quiescent(next_idx);
     memset(standby->slots, 0, sizeof(standby->slots));
     standby->code_pos = 0u;
     standby->used_slots = 0u;
@@ -2722,6 +2725,13 @@ static rdv_pixel_span_jit_fn pjit_compile_into_arena_locked(pjit_arena *arena,
 
 static rdv_pixel_span_jit_fn pjit_compile_slow(rdv_pixel_jit_key key, uint32_t *pinned_idx,
                                                uint64_t *out_gen, unsigned stripe) {
+    /* Drop any execution pin BEFORE acquiring g_pjit.lock so a thread waiting
+     * for compilation can never block an arena rotation (lock-order invariant:
+     * never hold an arena pin while acquiring g_pjit.lock). A fresh pin on the
+     * target arena is always re-acquired before unlocking g_pjit.lock. */
+    if (pinned_idx)
+        pjit_atomic_sub_i32_rel(&g_stripes[stripe].refs[*pinned_idx], 1);
+
 #ifdef _WIN32
     EnterCriticalSection(&g_pjit.lock);
 #else
@@ -2729,31 +2739,32 @@ static rdv_pixel_span_jit_fn pjit_compile_slow(rdv_pixel_jit_key key, uint32_t *
 #endif
 
     uint32_t cur = pjit_atomic_load_u32_acq(&g_pjit.active_idx);
-    if (pinned_idx && *pinned_idx != cur) {
-        /* Another thread rotated active_idx while we waited on the lock; transfer our pin. */
-        pjit_atomic_add_i32_seq(&g_stripes[stripe].refs[cur], 1);
-        pjit_atomic_sub_i32_rel(&g_stripes[stripe].refs[*pinned_idx], 1);
-        *pinned_idx = cur;
-    }
-
     pjit_arena *arena = &g_pjit.arenas[cur];
     bool need_evict = false;
     rdv_pixel_span_jit_fn result = pjit_compile_into_arena_locked(arena, key, &need_evict);
     if (!result && need_evict) {
-        /* Capacity, load factor, or probe chain exhausted: rotate to standby W^X arena. */
+        /* Capacity, load factor, or probe chain exhausted: try rotating to the
+         * standby W^X arena without blocking. If the standby is still pinned,
+         * return NULL so the caller falls back to the reference renderer. */
         const uint32_t next = cur ^ 1u;
         if (pjit_prepare_standby_locked(next)) {
             pjit_arena *standby = &g_pjit.arenas[next];
             result = pjit_compile_into_arena_locked(standby, key, NULL);
+            cur = next;
+            arena = standby;
             if (pinned_idx) {
-                pjit_atomic_add_i32_seq(&g_stripes[stripe].refs[next], 1);
-                pjit_atomic_sub_i32_rel(&g_stripes[stripe].refs[cur], 1);
-                *pinned_idx = next;
+                pjit_atomic_add_i32_seq(&g_stripes[stripe].refs[cur], 1);
+                *pinned_idx = cur;
             }
             pjit_atomic_store_u32_seq(&g_pjit.active_idx, next);
             g_pjit.evictions++;
-            arena = standby;
+        } else if (pinned_idx) {
+            pjit_atomic_add_i32_seq(&g_stripes[stripe].refs[cur], 1);
+            *pinned_idx = cur;
         }
+    } else if (pinned_idx) {
+        pjit_atomic_add_i32_seq(&g_stripes[stripe].refs[cur], 1);
+        *pinned_idx = cur;
     }
     if (out_gen)
         *out_gen = pjit_atomic_load_u64_acq(&arena->gen);
@@ -2788,7 +2799,7 @@ bool rdv_pixel_jit_exec(rdv_pixel_jit_key key, rdv_pixel_jit_ctx *ctx,
     for (;;) {
         idx = pjit_atomic_load_u32_acq(&g_pjit.active_idx);
         pjit_atomic_add_i32_seq(&g_stripes[stripe].refs[idx], 1);
-        if (pjit_atomic_load_u32_acq(&g_pjit.active_idx) == idx)
+        if (pjit_atomic_load_u32_seq(&g_pjit.active_idx) == idx)
             break;
         pjit_atomic_sub_i32_rel(&g_stripes[stripe].refs[idx], 1);
     }
@@ -2829,7 +2840,7 @@ void rdv_pixel_jit_pin_begin(bool *pinned, uint32_t *idx_out, uint32_t *stripe_o
     for (;;) {
         idx = pjit_atomic_load_u32_acq(&g_pjit.active_idx);
         pjit_atomic_add_i32_seq(&g_stripes[stripe].refs[idx], 1);
-        if (pjit_atomic_load_u32_acq(&g_pjit.active_idx) == idx)
+        if (pjit_atomic_load_u32_seq(&g_pjit.active_idx) == idx)
             break;
         pjit_atomic_sub_i32_rel(&g_stripes[stripe].refs[idx], 1);
     }

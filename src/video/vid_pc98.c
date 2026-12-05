@@ -65,6 +65,7 @@ struct pc98_86box_t {
     uint64_t         vram_page_deadline;
     uint8_t          vram_write_read;
     uint8_t          in_vsync;
+    uint8_t          in_vblank;
     uint8_t          vrtc_armed;
     uint8_t          continuous_vrtc;
     uint8_t          override_cpu_type;
@@ -1009,11 +1010,18 @@ pc98_speed_changed(void *priv)
 }
 
 static void
+pc98_set_retrace(pc98_86box_t *d, int hblank)
+{
+    upd7220_set_retrace(&d->core.text_gdc, hblank, d->in_vsync, d->in_vblank);
+    upd7220_set_retrace(&d->core.graph_gdc, hblank, d->in_vsync, d->in_vblank);
+}
+
+static void
 pc98_begin_vsync(pc98_86box_t *d)
 {
-    d->in_vsync = 1;
-    upd7220_set_retrace(&d->core.text_gdc, 0, 1);
-    upd7220_set_retrace(&d->core.graph_gdc, 0, 1);
+    d->in_vsync  = 1;
+    d->in_vblank = 1;
+    pc98_set_retrace(d, 0);
     /* In one-shot mode, CRTV fires once after power-on and once per reset write at 64h. */
     if (d->vrtc_armed || d->continuous_vrtc) {
         d->vrtc_armed = 0;
@@ -1092,6 +1100,7 @@ static void
 pc98_arm_raster(pc98_86box_t *d, unsigned first_vsync_us)
 {
     d->in_vsync    = 0;
+    d->in_vblank   = 1;
     d->raster_line = 0;
     memset(d->gdc_clock_remainder, 0, sizeof(d->gdc_clock_remainder));
     for (unsigned i = 0; i < 2; i++)
@@ -1105,8 +1114,7 @@ pc98_arm_raster(pc98_86box_t *d, unsigned first_vsync_us)
     upd7220_enable_bus_timing(&d->core.graph_gdc, 1);
     upd7220_set_bus_position(&d->core.text_gdc, 0, 0);
     upd7220_set_bus_position(&d->core.graph_gdc, 0, 0);
-    upd7220_set_retrace(&d->core.text_gdc, 0, 0);
-    upd7220_set_retrace(&d->core.graph_gdc, 0, 0);
+    pc98_set_retrace(d, 0);
     timer_set_delay_u64(&d->scan_timer, TIMER_USEC * (uint64_t) first_vsync_us);
 }
 
@@ -1138,11 +1146,9 @@ pc98_scan_tick(void *priv)
     }
 
     if (d->raster_phase == 1) {
-        /* HBLANK is status bit 6 on both GDCs. Games use this short pulse to
-         * pace raster effects and line-at-a-time animation. */
+        /* Games use HBLANK to pace raster effects and line-at-a-time animation. */
         d->raster_phase = 2;
-        upd7220_set_retrace(&d->core.text_gdc, 1, d->in_vsync);
-        upd7220_set_retrace(&d->core.graph_gdc, 1, d->in_vsync);
+        pc98_set_retrace(d, 1);
         timer_advance_u64(&d->scan_timer, pc98_raster_phase_delay(d, 2));
         return;
     }
@@ -1157,8 +1163,6 @@ pc98_scan_tick(void *priv)
     /* End HBLANK and advance one scanline. Command/memory execution has its
      * own clock and no longer advances in coarse raster-sized batches. */
     d->raster_phase = 1;
-    upd7220_set_retrace(&d->core.text_gdc, 0, d->in_vsync);
-    upd7220_set_retrace(&d->core.graph_gdc, 0, d->in_vsync);
 
     uint16_t total_lines;
     uint16_t active_start;
@@ -1166,17 +1170,17 @@ pc98_scan_tick(void *priv)
     uint16_t vsync_start;
     pc98_raster_limits(d, &total_lines, &active_start, &active_end, &vsync_start);
 
-    if (++d->raster_line >= total_lines) {
+    d->raster_line++;
+    if (d->raster_line >= total_lines) {
         d->raster_line = 0;
         d->in_vsync    = 0;
-        upd7220_set_retrace(&d->core.text_gdc, 0, 0);
-        upd7220_set_retrace(&d->core.graph_gdc, 0, 0);
-    } else {
-        if (d->raster_line == active_end)
-            pc98_present_frame(d);
-        if (d->raster_line == vsync_start)
-            pc98_begin_vsync(d);
     }
+    d->in_vblank = d->raster_line < active_start || d->raster_line >= active_end;
+    pc98_set_retrace(d, 0);
+    if (d->raster_line == active_end)
+        pc98_present_frame(d);
+    if (d->raster_line == vsync_start)
+        pc98_begin_vsync(d);
 
     /* Sample display memory as the beam enters each active line. Writes to
      * an already scanned row must not redraw that row at frame end. */

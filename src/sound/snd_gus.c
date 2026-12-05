@@ -144,6 +144,7 @@ typedef struct gus_t {
     int reset;
 
     void       *src_snd;
+    void       *line_mon; /* the mixer playing the line in */
     const int  *clock;
 
     int      global;
@@ -2838,7 +2839,7 @@ gus_record_aa_step(gus_t *gus, int ch, double x)
 }
 
 static void
-gus_put_buffer(int16_t *buffer, int len, void *priv)
+gus_put_buffer(int16_t *host, int16_t *line, int len, void *priv)
 {
     gus_t                *gus = (gus_t *) priv;
 
@@ -2895,11 +2896,11 @@ gus_put_buffer(int16_t *buffer, int len, void *priv)
     sel_l_linel = sel_r_liner = !(gus->latch_enable & 0x01) ? 1 : 0;
 
     for (c = 0; c < len * 2; c += 2) {
-        const int32_t cap_l = (int32_t) buffer[c];
-        const int32_t cap_r = (int32_t) buffer[c + 1];
+        const int32_t cap_l = (int32_t) line[c];
+        const int32_t cap_r = (int32_t) line[c + 1];
 
-        /* mic is the mono sum of line-in. truncating division for dc symmetry */
-        const int32_t mic = (cap_l + cap_r) / 2;
+        /* mic is the host's input, mixed to mono. truncating division for dc symmetry */
+        const int32_t mic = ((int32_t) host[c] + (int32_t) host[c + 1]) / 2;
 
         int32_t mix_l = (mic * sel_l_mic) + (cap_l * sel_l_linel);
         int32_t mix_r = (mic * sel_r_mic) + (cap_r * sel_r_liner);
@@ -2984,7 +2985,7 @@ iw_record_aa_step(ad1848_t *ad1848, int ch, double x)
 }
 
 static void
-iw_put_buffer(int16_t *buffer, int len, void *priv)
+iw_put_buffer(int16_t *host, int16_t *line, int len, void *priv)
 {
     gus_t                *gus = (gus_t *) priv;
 
@@ -3047,17 +3048,18 @@ iw_put_buffer(int16_t *buffer, int len, void *priv)
 
         sel_r_mic   = (((gus->ad1848.regs[1] & 0xc0) == 0x80) ? 1 : 0);
         sel_r_liner = (((gus->ad1848.regs[1] & 0xc0) == 0x00) ? 1 : 0);
-    } else { /* GUS MAX drivers only have recording gain control */
-        sel_l_linel = 1;
-        sel_r_liner = 1;
+    } else { /* GUS MAX drivers only have recording gain control; the
+                inputs are switched by the GF1 mix control, as on the GUS */
+        sel_l_mic   = sel_r_mic = (gus->latch_enable & 0x04) ? 1 : 0;
+        sel_l_linel = sel_r_liner = !(gus->latch_enable & 0x01) ? 1 : 0;
     }
 
     for (c = 0; c < len * 2; c += 2) {
-        const int32_t cap_l = (int32_t) buffer[c];
-        const int32_t cap_r = (int32_t) buffer[c + 1];
+        const int32_t cap_l = (int32_t) line[c];
+        const int32_t cap_r = (int32_t) line[c + 1];
 
-        /* mic is the mono sum of line-in. truncating division for dc symmetry */
-        const int32_t mic = (cap_l + cap_r) / 2;
+        /* mic is the host's input, mixed to mono. truncating division for dc symmetry */
+        const int32_t mic = ((int32_t) host[c] + (int32_t) host[c + 1]) / 2;
 
         int32_t mix_l = (mic * sel_l_mic) + (cap_l * sel_l_linel);
         int32_t mix_r = (mic * sel_r_mic) + (cap_r * sel_r_liner);
@@ -3237,6 +3239,58 @@ gus_pnp_filter_cd_audio(int channel, double *buffer, void *priv)
     double       c      = ((*buffer * cd_vol) * (master / 131072.0)) / 131072.0;
 
     *buffer = c;
+}
+
+/* Line In into the output mix, at CD audio's scale on each board. On the
+   GF1 boards the mix control register gates it (bit 0 disables the line
+   in, bit 1 the line out), with the 3.7's ICS2101 line and master
+   attenuators after it; the MAX (with the same gates) takes it through its
+   CS4231's line input
+   (I18/I19; the GF1 has AUX1, CD audio AUX2), the InterWave through its
+   codec's line input and master (I25/I27), the Extreme and ViperMAX
+   through the ES1688 mixer's line volume and master. */
+static void
+gus_line_gain(void *priv, double *l, double *r)
+{
+    const gus_t *gus = (const gus_t *) priv;
+
+    if (gus->ess != NULL) {
+        *l = (gus->ess->mixer_ess.line_l * gus->ess->mixer_ess.master_l) / 3.0;
+        *r = (gus->ess->mixer_ess.line_r * gus->ess->mixer_ess.master_r) / 3.0;
+        return;
+    }
+
+    switch (gus->type) {
+        case GUS_INTERWAVE:
+            ad1848_line_gain((void *) &gus->ad1848, l, r);
+            *l = (*l * iw_vols_5bits_master_gain[gus->ad1848.regs[25] & 0x1f]) / 262144.0;
+            *r = (*r * iw_vols_5bits_master_gain[gus->ad1848.regs[27] & 0x1f]) / 262144.0;
+            return;
+
+        case GUS_MAX:
+            /* Line out disable mutes the codec too, as for CD audio. */
+            if (gus->latch_enable & 0x03)
+                *l = *r = 0.0;
+            else
+                ad1848_line_gain((void *) &gus->ad1848, l, r);
+            return;
+
+        default:
+            break;
+    }
+
+    *l = *r = (gus->latch_enable & 0x03) ? 0.0 : 1.0;
+    if (gus->type == GUS_CLASSIC_37) {
+        for (int c = 0; c < 2; c++) {
+            const ics2101_chan_t *line   = &gus->ics2101.channels[GUS_ICS2101_LINE_IN];
+            const ics2101_chan_t *master = &gus->ics2101.channels[GUS_ICS2101_MASTER];
+
+            if (line->ctrl[c] && master->ctrl[c])
+                *(c ? r : l) *= line->level[c] * master->level[c];
+            else
+                *(c ? r : l) = 0.0;
+        }
+    }
 }
 
 static void
@@ -3776,6 +3830,7 @@ gus_init(UNUSED(const device_t *info))
     if (gus->type == GUS_MAX) {
         ad1848_init(&gus->ad1848, AD1848_TYPE_CS4231);
         ad1848_set_cd_audio_channel(&gus->ad1848, AD1848_AUX2);
+        gus->ad1848.line_reg = AD1848_LINE_IN;
         gus->cur_codec_addr = gus->base + 0x10C;
         io_sethandler(0x10C + gus->base, 4,
                       ad1848_read, NULL, NULL, ad1848_write, NULL, NULL, &gus->ad1848);
@@ -3804,15 +3859,16 @@ gus_init(UNUSED(const device_t *info))
     timer_add(&gus->sample_timer, gus_input_poll, gus, 0);
 
     gus->src_snd   = sound_source_add_stream(I_NORMAL, gus_get_buffer, gus);
+    gus->line_mon  = sound_line_monitor_add(gus_line_gain, gus);
     gus->clock     = sound_source_get_pos_ptr(gus->src_snd);
     gus->ad1848.clock = gus->clock;
     if (gus->type == GUS_MAX) {
-        sound_in_add_handler(iw_put_buffer, gus);
+        sound_in_add_split_handler(iw_put_buffer, gus);
         sound_in_start_input();
     } else if (gus->type <= GUS_CLASSIC_37) {
-        sound_in_add_handler(gus_put_buffer, gus);
+        sound_in_add_split_handler(gus_put_buffer, gus);
         if (gus->daughter)
-            sound_in_add_handler(iw_put_buffer, gus);
+            sound_in_add_split_handler(iw_put_buffer, gus);
         sound_in_start_input();
     }
 
@@ -3941,8 +3997,9 @@ gus_extreme_init(UNUSED(const device_t *info))
     ess_calc_input_gains();
 
     gus->src_snd = sound_source_add_stream(I_NORMAL, gus_extreme_get_buffer, gus);
+    gus->line_mon  = sound_line_monitor_add(gus_line_gain, gus);
     gus->clock   = sound_source_get_pos_ptr(gus->src_snd);
-    sound_in_add_handler(ess_put_buffer, gus->ess);
+    sound_in_add_split_handler(ess_put_buffer, gus->ess);
     sound_in_start_input();
 
     gus->gameport = gameport_add(&gameport_pnp_1io_device);
@@ -4104,6 +4161,7 @@ gus_pnp_init(const device_t *info)
 
     ad1848_init(&gus->ad1848, AD1848_TYPE_INTERWAVE);
     ad1848_set_cd_audio_channel(&gus->ad1848, AD1848_AUX2);
+    gus->ad1848.line_reg = AD1848_LINE_IN;
     sound_set_cd_audio_filter(NULL, NULL); /* Seems to be necessary for the filter below to apply */
     sound_set_cd_audio_filter(gus_pnp_filter_cd_audio, gus);
     ad1848_setirq(&gus->ad1848, 0);
@@ -4116,9 +4174,10 @@ gus_pnp_init(const device_t *info)
     timer_add(&gus->sample_timer, gus_input_poll, gus, 0);
 
     gus->src_snd   = sound_source_add_stream(I_NORMAL, gus_get_buffer, gus);
+    gus->line_mon  = sound_line_monitor_add(gus_line_gain, gus);
     gus->clock     = sound_source_get_pos_ptr(gus->src_snd);
     gus->ad1848.clock = gus->clock;
-    sound_in_add_handler(iw_put_buffer, gus);
+    sound_in_add_split_handler(iw_put_buffer, gus);
     sound_in_start_input();
 
     if (device_get_config_int("receive_input"))
@@ -4204,6 +4263,7 @@ gus_close(void *priv)
     gus_t *gus = (gus_t *) priv;
 
     sound_source_remove(gus->src_snd);
+    sound_line_monitor_remove(gus->line_mon);
     if (gus->ess != NULL) {
         sound_source_remove(gus->ess->src_snd);
         sound_source_remove(gus->ess->src_music);
@@ -4568,7 +4628,7 @@ static const device_config_t gus_vipermax_config[] = {
     },
     {
         .name           = "enable_ide",
-        .description    = "Enable IDE (Secondary Channel)",
+        .description    = "Enable IDE (secondary channel)",
         .type           = CONFIG_BINARY,
         .default_string = NULL,
         .default_int    = 0,
@@ -4605,7 +4665,7 @@ static const device_config_t gus_vipermax_config[] = {
 static const device_config_t gus_extreme_config[] = {
     {
         .name           = "enable_ide",
-        .description    = "Enable IDE (Secondary Channel)",
+        .description    = "Enable IDE (secondary channel)",
         .type           = CONFIG_BINARY,
         .default_string = NULL,
         .default_int    = 0,

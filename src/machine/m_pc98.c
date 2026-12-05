@@ -282,8 +282,6 @@ typedef struct pc98_mb_t {
     uint8_t       sdip_bank;
     uint8_t       display_frequency;
 
-    uint8_t dma_autoinc[4];
-    uint8_t dma_autoinc_latch;
     uint8_t dma_access_ctrl;
     uint8_t fdc_ctrl_1mb;
     uint8_t fdc_ctrl_640;
@@ -374,8 +372,18 @@ typedef struct pc98_mb_t {
     size_t   kbd_count;
     size_t   kbd_capacity;
     uint8_t  host_down[512];
+    uint8_t  host_code[512];
     uint8_t  kbd_code_users[128];
+    uint8_t  host_keyboard_layout;
+    double   artic_ratio; /* ARTIC counts per CPU clock */
 } pc98_mb_t;
+
+/* Key mapping enum */
+enum {
+    PC98_HOST_KEYS_NATIVE,
+    PC98_HOST_KEYS_US,
+    PC98_HOST_KEYS_US_PLAMO
+};
 
 /* Translate the normalized 86Box host scan index (Set-1 position for
  * ordinary keys) to a PC-98 keyboard scan value. */
@@ -502,6 +510,49 @@ pc98_translate_scan(uint16_t scan)
     }
 }
 
+/* Optional host-side US ANSI symbol adaptation. The guest still receives
+ * PC-98 make/break codes, and must use its Japanese alphanumeric keymap.
+ * A nonnegative shift value overrides Shift for this make only. Plamo's
+ * built-in Linux keymap exchanges the standard PC-98 ` and ~ positions. */
+static uint8_t
+pc98_translate_us_scan(uint16_t scan, int shifted, int layout, int *shift)
+{
+    static const struct {
+        uint16_t scan;
+        uint8_t  code[2];
+        uint8_t  shift[2];
+    } symbols[] = {
+        { 0x03, { 0x02, 0x1a }, { 0, 0 } }, /* 2 @ */
+        { 0x07, { 0x06, 0x0c }, { 0, 0 } }, /* 6 ^ */
+        { 0x08, { 0x07, 0x06 }, { 0, 1 } }, /* 7 & */
+        { 0x09, { 0x08, 0x27 }, { 0, 1 } }, /* 8 * */
+        { 0x0a, { 0x09, 0x08 }, { 0, 1 } }, /* 9 ( */
+        { 0x0b, { 0x0a, 0x09 }, { 0, 1 } }, /* 0 ) */
+        { 0x0c, { 0x0b, 0x33 }, { 0, 1 } }, /* - _ */
+        { 0x0d, { 0x0b, 0x26 }, { 1, 1 } }, /* = + */
+        { 0x1a, { 0x1b, 0x1b }, { 0, 1 } }, /* [ { */
+        { 0x1b, { 0x28, 0x28 }, { 0, 1 } }, /* ] } */
+        { 0x27, { 0x26, 0x27 }, { 0, 0 } }, /* ; : */
+        { 0x28, { 0x07, 0x02 }, { 1, 1 } }, /* ' " */
+        { 0x2b, { 0x0d, 0x0d }, { 0, 1 } }, /* backslash | */
+        { 0x39, { 0x34, 0x34 }, { 0, 0 } }  /* space */
+    };
+
+    if (scan == 0x29) {
+        *shift = 1;
+        if (layout == PC98_HOST_KEYS_US_PLAMO)
+            return shifted ? 0x0c : 0x1a;
+        return shifted ? 0x1a : 0x0c;
+    }
+    for (size_t i = 0; i < sizeof(symbols) / sizeof(symbols[0]); i++) {
+        if (symbols[i].scan == scan) {
+            *shift = symbols[i].shift[shifted];
+            return symbols[i].code[shifted];
+        }
+    }
+    return pc98_translate_scan(scan);
+}
+
 /* Host keys arrive on the UI (or automation) thread, while the 8251 and IRQ1
  * belong to the emulation thread.  The FIFO is the only state the two share:
  * the host side only appends to it, under kbd_lock, and bytes move into the
@@ -539,6 +590,7 @@ pc98_kbd_clear(pc98_mb_t *d)
     thread_wait_mutex(d->kbd_lock);
     d->kbd_rp = d->kbd_count = 0;
     memset(d->host_down, 0, sizeof(d->host_down));
+    memset(d->host_code, 0xff, sizeof(d->host_code));
     memset(d->kbd_code_users, 0, sizeof(d->kbd_code_users));
     thread_release_mutex(d->kbd_lock);
 }
@@ -574,30 +626,60 @@ pc98_kbd_queue(pc98_mb_t *d, uint8_t value)
     d->kbd_count++;
 }
 
+/* Called with kbd_lock held. Always restore the physical host Shift state
+ * before the next event, including when another ordinary key is held. */
+static void
+pc98_kbd_make(pc98_mb_t *d, uint8_t code, int shift)
+{
+    int change_shift = shift >= 0 && shift != !!d->kbd_code_users[0x70];
+
+    if (change_shift)
+        pc98_kbd_queue(d, shift ? 0x70 : 0xf0);
+    pc98_kbd_queue(d, code);
+    if (change_shift)
+        pc98_kbd_queue(d, shift ? 0xf0 : 0x70);
+}
+
 static void
 pc98_keyboard_host(uint16_t scan, int down, void *priv)
 {
     pc98_mb_t *d = (pc98_mb_t *) priv;
     uint8_t    code;
+    int        shift = -1;
+    int        held;
 
     if (scan >= 512)
         return;
     down = !!down;
-    code = pc98_translate_scan(scan);
-
     thread_wait_mutex(d->kbd_lock);
-    if (d->host_down[scan] != down) {
-        d->host_down[scan] = (uint8_t) down;
-
-        /* Left/right modifiers share one physical PC-98 key. Keep that guest
-         * key held until both corresponding host keys have been released. */
-        if (code == 0xff)
-            ;
-        else if (down) {
-            if (d->kbd_code_users[code]++ == 0)
-                pc98_kbd_queue(d, code);
-        } else if (d->kbd_code_users[code] && --d->kbd_code_users[code] == 0) {
+    held = d->host_down[scan];
+    code = d->host_code[scan];
+    if (!down) {
+        if (held && code != 0xff && --d->kbd_code_users[code] == 0)
             pc98_kbd_queue(d, (uint8_t) (code | 0x80));
+        d->host_down[scan] = 0;
+        d->host_code[scan] = 0xff;
+    } else {
+        uint8_t next = pc98_translate_scan(scan);
+
+        if (d->host_keyboard_layout != PC98_HOST_KEYS_NATIVE)
+            next = pc98_translate_us_scan(scan, !!d->kbd_code_users[0x70],
+                                          d->host_keyboard_layout, &shift);
+        /* Shift may change the destination of a repeated symbol. Release
+         * the previous destination before latching the new one. */
+        if (held && code != next && code != 0xff && --d->kbd_code_users[code] == 0)
+            pc98_kbd_queue(d, (uint8_t) (code | 0x80));
+        d->host_down[scan] = 1;
+        d->host_code[scan] = next;
+        if (next != 0xff) {
+            int first = 0;
+
+            if (!held || code != next)
+                first = d->kbd_code_users[next]++ == 0;
+            /* Match the AT/XT path: forward host typematic makes without
+             * adding users. Modifier/lock aliases only make once. */
+            if (first || (next < 0x70 && (held || d->host_keyboard_layout != PC98_HOST_KEYS_NATIVE)))
+                pc98_kbd_make(d, next, shift);
         }
     }
     thread_release_mutex(d->kbd_lock);
@@ -1222,11 +1304,8 @@ dma_page_out(uint16_t port, uint8_t val, void *priv)
         unsigned       ch        = (off + 1) & 3;
         const uint32_t page_addr = pc98_dma_effective_page(d, val);
 
-        /* Keep page/page_l as the byte the guest actually wrote (firmware can
-         * read it back), but apply the board mask before loading the combined
-         * 8237/page-latch address.  Otherwise the first byte after each page
-         * programming operation can escape to xxBxxxxx before the generic DMA
-         * core applies dma_mask while advancing AC. */
+        /* Preserve the full latch for changes to 0439h. Apply the board mask
+         * before loading the combined address so it covers the first byte. */
 #if PC98_LOG_ENABLED
         if (pc98_dma_logged < 200u)
             pclog("[PC98] DMA page write: channel %u <- %02X (effective=%02X, %s)\n",
@@ -1238,25 +1317,8 @@ dma_page_out(uint16_t port, uint8_t val, void *priv)
         dma[ch].ac                    = (dma[ch].ac & 0x0000ffffu) | page_addr;
     } else if (off == 4) {
         pc98_log("[PC98] DMA port 29h write: %02X (ch %u mode %u)\n", val, val & 3u, (val >> 2) & 3u);
-        d->dma_autoinc_latch    = val & 0x0fu;
-        d->dma_autoinc[val & 3] = (val >> 2) & 3;
         dma_set_pc98_autoinc((uint8_t) (val & 3u), (uint8_t) ((val >> 2) & 3u));
     }
-}
-
-static uint8_t
-dma_page_in(uint16_t port, void *priv)
-{
-    pc98_mb_t     *d   = (pc98_mb_t *) priv;
-    const unsigned off = (port - 0x21u) >> 1;
-
-    if (off < 4u) {
-        const unsigned ch = (off + 1u) & 3u;
-        return dma[ch].page_l;
-    }
-    if (off == 4u)
-        return d->dma_autoinc_latch;
-    return 0xffu;
 }
 
 /* 286-class PC-98 DMA access control, port 439h.  Bit 2 selects the
@@ -2415,23 +2477,35 @@ fdc_out(uint16_t port, uint8_t val, void *priv)
     }
 }
 
-/* ARTIC free-running timestamp device at 5Ch-5Fh.  The hardware exposes
- * overlapping 16-bit windows: offset 0 = cycle bits 15:0, offset 1 = 23:8.
- * Byte reads are supplied too because some diagnostics probe them directly. */
+/* ARTIC at 5Ch-5Fh: 24-bit counter at 307.2 kHz (PC-9800 Technical Data
+ * Book, Hardware 1993, p.89).  Word 5Ch = bits 15:0, 5Eh = bits 23:8;
+ * 5Fh reads bits 23:16 (UNDOCUMENTED 9801/9821, io_tstmp.txt). */
+#define PC98_ARTIC_HZ 307200.0
+
+static void
+pc98_artic_reclock(pc98_mb_t *d)
+{
+    d->artic_ratio = PC98_ARTIC_HZ / cpuclock;
+}
+
+static uint32_t
+pc98_artic_count(const pc98_mb_t *d)
+{
+    return (uint32_t) (tsc * d->artic_ratio) & 0x00ffffffu;
+}
+
 static uint8_t
 pc98_artic_inb(uint16_t port, void *priv)
 {
-    (void) priv;
-    const unsigned sh = (unsigned) (port - 0x5cu) * 8u;
-    return (uint8_t) (tsc >> sh);
+    static const uint8_t sh[4] = { 0u, 8u, 8u, 16u };
+    return (uint8_t) (pc98_artic_count((const pc98_mb_t *) priv) >> sh[(port - 0x5cu) & 3u]);
 }
 
 static uint16_t
 pc98_artic_inw(uint16_t port, void *priv)
 {
-    (void) priv;
     const unsigned off = (unsigned) ((port - 0x5cu) >> 1);
-    return (uint16_t) (tsc >> (off * 8u));
+    return (uint16_t) (pc98_artic_count((const pc98_mb_t *) priv) >> (off * 8u));
 }
 
 static void
@@ -2744,9 +2818,10 @@ pc98_install_io(pc98_mb_t *d)
 
     io_sethandler(0x20, 1, NULL, NULL, NULL, rtc_out, NULL, NULL, d);
     for (uint16_t p = 0x21; p <= 0x29; p += 2)
-        io_sethandler(p, 1, dma_page_in, NULL, NULL, dma_page_out, NULL, NULL, d);
+        io_sethandler(p, 1, NULL, NULL, NULL, dma_page_out, NULL, NULL, d);
     for (uint16_t p = 0x50; p <= 0x56; p += 2)
         io_sethandler(p, 1, NULL, NULL, NULL, nmi_ff_out, NULL, NULL, d);
+    pc98_artic_reclock(d);
     io_sethandler(0x5c, 4, pc98_artic_inb, pc98_artic_inw, NULL, NULL, NULL, NULL, d);
     io_sethandler(0x5f, 1, pc98_artic_inb, NULL, NULL, pc98_artic_wait, NULL, NULL, d);
     io_sethandler(0x64, 1, NULL, NULL, NULL, vrtc_clear_out, NULL, NULL, d);
@@ -2828,8 +2903,6 @@ pc98_mb_reset(void *priv)
     pc98_rtc_reset(&d->rtc);
     d->rs_irq_mask = d->rs_irq_pending = 0;
     pc98_kbd_clear(d);
-    memset(d->dma_autoinc, 0, sizeof(d->dma_autoinc));
-    d->dma_autoinc_latch = 0;
     for (uint8_t ch = 0; ch < 4; ch++)
         dma_set_pc98_autoinc(ch, 0);
     /* NEC's normal DMA mode masks A23-A20 (0439h MSK=1).  Legacy disk
@@ -2870,6 +2943,7 @@ pc98_mb_speed_changed(void *priv)
 {
     pc98_mb_t *d = (pc98_mb_t *) priv;
     pc98_pit_reclock(d);
+    pc98_artic_reclock(d);
 }
 
 static void
@@ -2948,6 +3022,7 @@ pc98_mb_init(const device_t *info)
     d->video_dev = (void *) info->local;
     d->video     = pc9801_video_get_core(d->video_dev);
     d->model     = pc9801_video_get_model(d->video_dev);
+    d->host_keyboard_layout = machine_get_config_int("host_keyboard_layout");
     /* VX factory DIP defaults.  In particular SW2 bit 1 must be 1: a zero
      * selects Terminal Mode and the firmware intentionally avoids the normal
      * local display path.  SW1 bit 0 selects the normal PC-98 24 kHz display.
@@ -3005,6 +3080,15 @@ pc98_mb_init(const device_t *info)
 }
 
 static const device_config_t pc9801vx_config[] = {
+    { .name        = "host_keyboard_layout",
+      .description = "Host keyboard mapping",
+      .type        = CONFIG_SELECTION,
+      .default_int = PC98_HOST_KEYS_NATIVE,
+      .selection   = {
+          { .description = "PC-98 key positions", .value = PC98_HOST_KEYS_NATIVE },                 /* Preserve the original PC-98 key-position mapping. */
+          { .description = "US ANSI symbols (PC-98 keymap)", .value = PC98_HOST_KEYS_US },          /* Adapt US ANSI symbols for a PC-98 alphanumeric guest keymap. */
+          { .description = "US ANSI symbols (Plamo Linux)", .value = PC98_HOST_KEYS_US_PLAMO },     /* The tested Plamo installer exchanges the grave and tilde positions. */
+          { .description = "" } } },
     { .name        = "floppy_fixed_ports",
       .description = "Floppy port switching (SW3-1)",
       .type        = CONFIG_SELECTION,
@@ -3055,6 +3139,26 @@ const device_t pc9801vx_device = {
     .name          = "NEC PC-9801VX",
     .internal_name = "pc9801vx",
     .config        = pc9801vx_config
+};
+
+/* Same with PC-9801VX's mapping function. These also apply to other PC-98 machines. */
+static const device_config_t pc9801bx4_config[] = {
+    { .name        = "host_keyboard_layout",
+      .description = "Host keyboard mapping",
+      .type        = CONFIG_SELECTION,
+      .default_int = PC98_HOST_KEYS_NATIVE,
+      .selection   = {
+          { .description = "PC-98 key positions", .value = PC98_HOST_KEYS_NATIVE },
+          { .description = "US ANSI symbols (PC-98 keymap)", .value = PC98_HOST_KEYS_US },
+          { .description = "US ANSI symbols (Plamo Linux)", .value = PC98_HOST_KEYS_US_PLAMO },
+          { .description = "" } } },
+    { .name = "", .type = CONFIG_END }
+};
+
+const device_t pc9801bx4_device = {
+    .name          = "NEC PC-9801BX4",
+    .internal_name = "pc9801bx4",
+    .config        = pc9801bx4_config
 };
 
 static const device_t pc9801vx_motherboard_device = {

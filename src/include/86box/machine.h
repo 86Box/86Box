@@ -527,6 +527,7 @@ extern int             machine_pc9801vx_init(const machine_t *);
 extern int             machine_pc9801bx4_init(const machine_t *);
 #ifdef EMU_DEVICE_H
 extern const device_t pc9801vx_device;
+extern const device_t pc9801bx4_device;
 #endif
 extern void            machine_common_init_ex(const machine_t *, uint32_t flags);
 extern int             machine_ibm5140_init(const machine_t *);
@@ -1673,6 +1674,14 @@ extern int             machine_at_p6bat_init(const machine_t *);
 
 /* m_at_slot2.c */
 /* i440GX */
+#ifdef EMU_DEVICE_H
+extern const device_t  acerm21a_device;
+#endif
+extern int             machine_at_acerm21a_init(const machine_t *);
+#ifdef EMU_DEVICE_H
+extern const device_t  gxbm_device;
+#endif
+extern int             machine_at_gxbm_init(const machine_t *);
 extern int             machine_at_6gxu_init(const machine_t *);
 extern int             machine_at_s2dg2_init(const machine_t *);
 #ifdef EMU_DEVICE_H
