@@ -41,6 +41,7 @@
 #include <86box/thread.h>
 #include <86box/timer.h>
 #include <86box/network.h>
+#include <86box/plat_unused.h>
 
 /* i440LX */
 int
@@ -78,6 +79,167 @@ machine_at_s370slm_init(const machine_t *model)
 }
 
 /* i440BX */
+static const device_config_t bp6_config[] = {
+    // clang-format off
+    {
+        .name           = "bios",
+        .description    = "BIOS Version",
+        .type           = CONFIG_BIOS,
+        .default_string = "bp6",
+        .default_int    = 0,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = {
+            {
+                .name          = "AwardBIOS v4.51PG - Revision LP",
+                .internal_name = "bp6_lp",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 262144,
+                .files         = { "roms/machines/bp6/BP6_LP.BIN", "" }
+            },
+            {
+                .name          = "AwardBIOS v4.51PG - Revision NJ",
+                .internal_name = "bp6_nj",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 262144,
+                .files         = { "roms/machines/bp6/BP6_NJ.BIN", "" }
+            },
+            {
+                .name          = "AwardBIOS v4.51PG - Revision QQ",
+                .internal_name = "bp6_qq",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 262144,
+                .files         = { "roms/machines/bp6/BP6_QQ.BIN", "" }
+            },
+            {
+                .name          = "AwardBIOS v4.51PG - Revision RU",
+                .internal_name = "bp6",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 262144,
+                .files         = { "roms/machines/bp6/BP6_RU.BIN", "" }
+            },
+            {
+                .name          = "AwardBIOS v4.51PG - Revision RU (Beta 00)",
+                .internal_name = "bp6_rub00",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 262144,
+                .files         = { "roms/machines/bp6/bp6-bios-125-bp6ru125.bin", "" }
+            },
+            { .files_no = 0 }
+        }
+    },
+    {
+        .name           = "disable_apic",
+        .description    = "Disable APIC",
+        .type           = CONFIG_BINARY,
+        .default_int    = 0,
+        .default_string = NULL,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = { { 0 } }
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+    // clang-format on
+};
+
+const device_t bp6_device = {
+    .name          = "ABIT AB-BP6",
+    .internal_name = "bp6",
+    .flags         = 0,
+    .local         = 0,
+    .init          = NULL,
+    .close         = NULL,
+    .reset         = NULL,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = bp6_config
+};
+
+static void
+bp6_reset_writeb(UNUSED(uint16_t port), UNUSED(uint8_t val), UNUSED(void *priv))
+{
+    pci_write(0xcf9, 0x06, NULL);
+}
+
+static void
+bp6_reset_writew(UNUSED(uint16_t port), UNUSED(uint16_t val), UNUSED(void *priv))
+{
+    pci_write(0xcf9, 0x06, NULL);
+}
+
+int
+machine_at_bp6_init(const machine_t *model)
+{
+    int         ret = 0;
+    const char *fn;
+
+    if (!device_available(model->device))
+        return ret;
+
+    device_context(model->device);
+    fn  = device_get_bios_file(machine_get_device(machine), device_get_config_bios("bios"), 0);
+    ret = bios_load_linear(fn, 0x000c0000, 262144, 0);
+    device_context_restore();
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
+    pci_register_slot(0x09, PCI_CARD_NORMAL,      4, 1, 2, 3);
+    pci_register_slot(0x0B, PCI_CARD_NORMAL,      3, 4, 1, 2);
+    pci_register_slot(0x0D, PCI_CARD_NORMAL,      2, 3, 4, 1);
+    pci_register_slot(0x0F, PCI_CARD_NORMAL,      1, 2, 3, 4);
+    pci_register_slot(0x11, PCI_CARD_NORMAL,      4, 1, 2, 3);
+    pci_register_slot(0x13, PCI_CARD_IDE,         3, 3, 1, 2);
+    pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 1, 2, 3, 4);
+    pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 2, 3, 4);
+
+    device_add(&i440bx_device);
+    device_add(&piix4e_device);
+    device_add_params(&w83977_device, (void *) (W83977EF | W83977_AMI | W83977_NO_NVR));
+    device_add(machine_get_ide_device(machine));
+    device_add(&winbond_flash_w29c020_device);
+    spd_register(SPD_TYPE_SDRAM, 0x7, 256);
+
+    /* The BIOS requests a hard/soft reset with a write to I/O port 0D90h,
+       hence why this handler is needed so the machine can reset properly. */
+    io_sethandler(0x0d90, 0x0d93, NULL, NULL, NULL,
+                  bp6_reset_writeb, bp6_reset_writew, NULL, NULL);
+
+    /* Keep the APIC wiring local: install IOAPIC, then bind board IRQ map. */
+    static const ioapic_legacy_irq_routing_t bp6_irq_routing = {
+        .irq_to_intin  = IOAPIC_LEGACY_IRQ_ROUTE_ISA,
+        .pirq_to_intin = IOAPIC_PIRQ_ROUTE_82093AA
+    };
+    void *ioapic = device_add_params(&ioapic_validated_up_device,
+                                     (void *) (IOAPIC_TOPOLOGY_UP_APIC_DEFAULT));
+
+    ioapic_set_legacy_irq_routing(ioapic, &bp6_irq_routing);
+
+    device_add(&w83782d_device); /* fans: CPU2, CPU1, unused; temperatures: CPU2, CPU1, system */
+    hwm_values.fans[0]         = 0;    /* disables CPU2 reading since there is no second CPU */
+    hwm_values.temperatures[0] = 0;    /* same as above */
+    hwm_values.voltages[1]     = 1500; /* VTT value, without any it defaults to 0V */
+
+    return ret;
+}
+
 int
 machine_at_awo671r_init(const machine_t *model)
 {
