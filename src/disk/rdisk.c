@@ -31,6 +31,7 @@
 #include <86box/nvr.h>
 #include <86box/path.h>
 #include <86box/plat.h>
+#include <86box/runctl.h>
 #include <86box/ui.h>
 #include <86box/hdc_ide.h>
 #include <86box/hdd.h>
@@ -1894,6 +1895,91 @@ rdisk_disk_close(const rdisk_t *dev)
 
         rdisk_insert((rdisk_t *) dev);
     }
+}
+
+int
+rdisk_drive_mount(int id, const char *path, int wp, int *left_out)
+{
+    rdisk_t *dev = (rdisk_t *) rdisk_drives[id].priv;
+    int ret = FAT_IMAGE_OK;
+
+    if (left_out)
+        *left_out = 0;
+
+    if (dev == NULL)
+        return FAT_IMAGE_OK;
+
+    if ((path == NULL) || (path[0] == 0x00)) {
+        rdisk_drive_eject(id);
+        return FAT_IMAGE_OK;
+    }
+
+    if (strstr(path, "wp://") == path) {
+        path += 5;
+        wp = 1;
+    }
+
+    const int is_folder = fat_image_is_source(path);
+    const int was_empty = rdisk_is_empty(id);
+    char      fn[MAX_IMAGE_PATH_LEN + 8];
+
+    snprintf(fn, sizeof(fn), "%s%s", wp ? "wp://" : "", path);
+
+    /* Building or freeing a folder's image takes a while; keep the drive from being used meanwhile. */
+    const int pause = is_folder || rdisk_drives[id].folder_image;
+    if (pause)
+        runctl_sync_pause();
+
+    rdisk_disk_close(dev);
+    rdisk_drives[id].read_only = !!wp;
+    if (is_folder)
+        ret = rdisk_mount_folder(dev, fn, 1, left_out);
+    else
+        rdisk_load(dev, fn, 1);
+
+    /* Signal media change to the emulated machine. */
+    rdisk_insert(dev);
+
+    /* The drive was previously empty, transition directly to UNIT ATTENTION. */
+    if (was_empty)
+        rdisk_insert(dev);
+
+    if (pause)
+        runctl_sync_resume();
+
+    return ret;
+}
+
+void
+rdisk_drive_eject(int id)
+{
+    rdisk_t *dev = (rdisk_t *) rdisk_drives[id].priv;
+
+    if (dev == NULL)
+        return;
+
+    const int pause = rdisk_drives[id].folder_image;
+    if (pause)
+        runctl_sync_pause();
+
+    rdisk_disk_close(dev);
+    rdisk_drives[id].image_path[0] = 0;
+    if (rdisk_drives[id].bus_type) {
+        /* Signal disk change to the emulated machine. */
+        rdisk_insert(dev);
+    }
+
+    if (pause)
+        runctl_sync_resume();
+}
+
+void
+rdisk_drive_reload(int id)
+{
+    const rdisk_t *dev = (const rdisk_t *) rdisk_drives[id].priv;
+
+    if (dev != NULL)
+        rdisk_disk_reload(dev);
 }
 
 static void

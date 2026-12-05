@@ -201,14 +201,7 @@ mo_reload(uint8_t id)
 void
 rdisk_eject(uint8_t id)
 {
-    rdisk_t *dev = (rdisk_t *) rdisk_drives[id].priv;
-    if (!dev) return;
-
-    rdisk_disk_close(dev);
-    if (rdisk_drives[id].bus_type) {
-        /* Signal disk change to the emulated machine. */
-        rdisk_insert(dev);
-    }
+    rdisk_drive_eject(id);
 
     ui_sb_update_icon_state(SB_RDISK | id, 1);
 
@@ -220,12 +213,7 @@ rdisk_eject(uint8_t id)
 void
 rdisk_mount(uint8_t id, char *fn, uint8_t wp)
 {
-    rdisk_t *dev = (rdisk_t *) rdisk_drives[id].priv;
-    if (!dev) return;
-
-    rdisk_disk_close(dev);
-    rdisk_drives[id].read_only = wp;
-    rdisk_load(dev, fn, 0);
+    (void) rdisk_drive_mount(id, fn, wp, NULL);
 
     ui_sb_update_icon_state(SB_RDISK | id, strlen(rdisk_drives[id].image_path) ? 0 : 1);
 
@@ -237,10 +225,7 @@ rdisk_mount(uint8_t id, char *fn, uint8_t wp)
 void
 rdisk_reload(uint8_t id)
 {
-    rdisk_t *dev = (rdisk_t *) rdisk_drives[id].priv;
-    if (!dev) return;
-
-    rdisk_disk_reload(dev);
+    rdisk_drive_reload(id);
     if (strlen(rdisk_drives[id].image_path) == 0) {
         ui_sb_update_icon_state(SB_RDISK | id, 1);
     } else {

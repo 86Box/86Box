@@ -2667,26 +2667,12 @@ handle_request(char *line)
         if (!dev) {
             respond_error("bad drive");
         } else if (!strcmp(argv[1], "eject")) {
-            rdisk_disk_close(dev);
-            rdisk_drives[id].image_path[0] = 0;
+            rdisk_drive_eject(id);
             ui_sb_update_icon_state(SB_RDISK | id, 1);
             respond_ok_time();
         } else if (!strcmp(argv[1], "load") && (argc >= 4)) {
-            char     *path      = rest[3];
-            int       wp        = !strncmp(path, "wp://", 5);
-            int       was_empty = rdisk_is_empty(id);
-            int       result    = FAT_IMAGE_OK;
-            int       left_out  = 0;
-            rdisk_disk_close(dev);
-            rdisk_drives[id].read_only = wp;
-            if (fat_image_is_source(path + wp * 5))
-                result = rdisk_mount_folder(dev, path, 1, &left_out);
-            else
-                rdisk_load(dev, path, 1);
-            /* Signal media change to the emulated machine. */
-            rdisk_insert(dev);
-            if (was_empty)
-                rdisk_insert(dev);
+            int left_out = 0;
+            int result   = rdisk_drive_mount(id, rest[3], 0, &left_out);
             ui_sb_update_icon_state(SB_RDISK | id, rdisk_drives[id].fp == NULL);
             if (result != FAT_IMAGE_OK)
                 respond_error("could not build a removable disk from the folder or archive");

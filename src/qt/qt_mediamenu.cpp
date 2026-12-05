@@ -1306,41 +1306,9 @@ MediaMenu::rdiskSelectImage(int i, bool wp)
 void
 MediaMenu::rdiskMount(int i, const QString &filename, bool wp)
 {
-    const auto       dev       = static_cast<rdisk_t *>(rdisk_drives[i].priv);
-    int              was_empty = rdisk_is_empty(i);
-    const QByteArray source    = ((filename.left(5) == "wp://") ? filename.mid(5) : filename).toUtf8();
-    const bool       is_folder = !source.isEmpty() && fat_image_is_source(source.constData());
-    int              result    = FAT_IMAGE_OK;
-    int              left_out  = 0;
+    int       left_out = 0;
+    const int result   = rdisk_drive_mount(i, filename.toUtf8().constData(), wp, &left_out);
 
-    /* Building or freeing a folder's image takes a while; keep the drive from being used meanwhile. */
-    const bool pause = is_folder || rdisk_drives[i].folder_image;
-    if (pause)
-        runctl_sync_pause();
-    rdisk_disk_close(dev);
-    rdisk_drives[i].read_only = wp;
-    if (!filename.isEmpty()) {
-        QByteArray filenameBytes = filename.toUtf8();
-
-        if (filename.left(5) == "wp://")
-            rdisk_drives[i].read_only = 1;
-        else if (rdisk_drives[i].read_only)
-            filenameBytes = QString::asprintf(R"(wp://%s)", filename.toUtf8().data()).toUtf8();
-
-        if (is_folder)
-            result = rdisk_mount_folder(dev, filenameBytes.data(), 1, &left_out);
-        else
-            rdisk_load(dev, filenameBytes.data(), 1);
-
-        /* Signal media change to the emulated machine. */
-        rdisk_insert(dev);
-
-        /* The drive was previously empty, transition directly to UNIT ATTENTION. */
-        if (was_empty)
-            rdisk_insert(dev);
-    }
-    if (pause)
-        runctl_sync_resume();
     mhm.addImageToHistory(i, ui::MediaType::RDisk, rdisk_drives[i].prev_image_path, rdisk_drives[i].image_path);
 
     ui_sb_update_icon_state(SB_RDISK | i, rdisk_drives[i].fp == nullptr);
@@ -1361,15 +1329,8 @@ MediaMenu::rdiskMount(int i, const QString &filename, bool wp)
 void
 MediaMenu::rdiskEject(int i)
 {
-    const auto dev = static_cast<rdisk_t *>(rdisk_drives[i].priv);
-
     mhm.addImageToHistory(i, ui::MediaType::RDisk, rdisk_drives[i].image_path, QString());
-    rdisk_disk_close(dev);
-    rdisk_drives[i].image_path[0] = 0;
-    if (rdisk_drives[i].bus_type) {
-        /* Signal disk change to the emulated machine. */
-        rdisk_insert(dev);
-    }
+    rdisk_drive_eject(i);
 
     ui_sb_update_icon_state(SB_RDISK | i, 1);
     rdiskUpdateMenu(i);
@@ -1380,9 +1341,7 @@ MediaMenu::rdiskEject(int i)
 void
 MediaMenu::rdiskReloadPrev(int i)
 {
-    const auto dev = static_cast<rdisk_t *>(rdisk_drives[i].priv);
-
-    rdisk_disk_reload(dev);
+    rdisk_drive_reload(i);
     if (strlen(rdisk_drives[i].image_path) == 0) {
         ui_sb_update_icon_state(SB_RDISK | i, 1);
     } else {
