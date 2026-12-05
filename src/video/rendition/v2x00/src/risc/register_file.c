@@ -125,6 +125,8 @@ void rdv_risc_triangle_shadow_write(rdv_risc *r, unsigned index, uint32_t value)
         return;
     r->triangle_shadow[index] = value;
     r->triangle_shadow_valid |= UINT64_C(1) << index;
+    if (index >= 4u && index <= 7u)
+        r->triangle_shadow_iter_color &= ~(1u << (index - 4u));
     if (!(r->drawctl & 0x4000u))
         return;
     for (group = 0u; group < 6u; group++) {
@@ -137,6 +139,8 @@ void rdv_risc_triangle_shadow_write(rdv_risc *r, unsigned index, uint32_t value)
                 unsigned replicated = groups[group][j];
                 r->triangle_shadow[replicated] = value;
                 r->triangle_shadow_valid |= UINT64_C(1) << replicated;
+                if (replicated >= 4u && replicated <= 7u)
+                    r->triangle_shadow_iter_color &= ~(1u << (replicated - 4u));
             }
             return;
         }

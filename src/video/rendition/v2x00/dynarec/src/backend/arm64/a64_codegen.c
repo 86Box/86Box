@@ -910,6 +910,14 @@ bool vrd_a64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
             a64_mov_wi(&b, A64_X17, mask << (index & 31u));
             a64_orr_rrr32(&b, A64_X16, A64_X16, A64_X17);
             a64_str_w(&b, A64_X16, A64_X19, valid_off);
+            if (index >= 4u && index <= 7u) {
+                const uint32_t iter_off = off_cpu(offsetof(vrd_cpu, triangle_shadow_iter_color));
+                const uint32_t clear_bits = (mask == 13u) ? 0x0du : (1u << (index - 4u));
+                a64_ldr_w(&b, A64_X16, A64_X19, iter_off);
+                a64_mov_wi(&b, A64_X17, clear_bits);
+                a64_bic_rrr32(&b, A64_X16, A64_X16, A64_X17);
+                a64_str_w(&b, A64_X16, A64_X19, iter_off);
+            }
             break;
         }
         case VRD_IR_FIFO_POP: {

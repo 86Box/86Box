@@ -25,6 +25,10 @@ typedef struct rdv_graphics_packet {
     uint8_t parameter_pairs;
     uint8_t repeated;
     uint8_t triangle_shadow_tracked;
+    /* Bitmask (bits 0..3 = a4/R, a5/A, a6/G, a7/B) of shadow color channels
+     * last consumed by an iterated TRI launch; cleared by any subsequent flat
+     * shadow write, FGColor/FGColorRGB write, or STEP. */
+    uint8_t triangle_shadow_iter_color;
     /* Architectural register values, captured in source/delta pairs.
      * Columns: D, S2, S1. Segmented operands are resolved at issue. */
     uint32_t operands[3][RDV_GRAPHICS_OPERANDS];

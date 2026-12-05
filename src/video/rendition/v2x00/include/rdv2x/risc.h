@@ -88,6 +88,7 @@ typedef struct rdv_risc {
      * architectural GPR array remains independent of DrawCtl mono copies. */
     uint32_t triangle_shadow[48];
     uint64_t triangle_shadow_valid;
+    uint32_t triangle_shadow_iter_color;
     uint32_t seg, flag, clip, scale, seed, seed_index, riscintr, drawctl;
     uint32_t fetch_pc;
     /* External silicon table, never guessed or synthesized. 8192 BE-equivalent

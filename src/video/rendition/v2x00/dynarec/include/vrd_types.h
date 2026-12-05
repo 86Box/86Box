@@ -152,6 +152,7 @@ typedef struct vrd_cpu {
     /* Triangle Engine private shadow of a0..a31, q0..q15 */
     uint32_t triangle_shadow[48];
     uint64_t triangle_shadow_valid;
+    uint32_t triangle_shadow_iter_color;
 
     /* External device callbacks */
     void               *mmio_user;

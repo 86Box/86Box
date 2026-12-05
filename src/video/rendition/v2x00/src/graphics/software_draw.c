@@ -114,6 +114,46 @@ static rdv_result validate_step(const rdv_software_graphics *e, const rdv_graphi
         return RDV_ERR_ALIGNMENT;
     return RDV_OK;
 }
+static uint64_t shadow_field_triangle_bit(unsigned field) {
+    switch (field) {
+    case PX_Z: return UINT64_C(1) << 2u;
+    case PX_Q: return UINT64_C(1) << 3u;
+    case PX_R: return UINT64_C(1) << 4u;
+    case PX_A: return UINT64_C(1) << 5u;
+    case PX_G: return UINT64_C(1) << 6u;
+    case PX_B: return UINT64_C(1) << 7u;
+    case PX_F: return UINT64_C(1) << 9u;
+    case PX_U: return UINT64_C(1) << 12u;
+    case PX_V: return UINT64_C(1) << 13u;
+    default: return 0u;
+    }
+}
+uint64_t rdv_software_step_triangle_clear_mask(const rdv_software_graphics *e, uint8_t opcode,
+                                               uint8_t s2) {
+    const bool permissive = e && e->pixel_state && e->pixel_state->permissive_hardware;
+    unsigned fields[2], n = 1u, i;
+    uint64_t clear_mask = 0u;
+    if (opcode < 0xd0u || opcode > 0xdfu)
+        return 0u;
+    if (opcode < 0xd8u) {
+        fields[0] = step_field(opcode, s2 & 1u, permissive);
+    } else {
+        static const uint8_t vector[8][2] = {{PX_X, PX_Y}, {PX_Q, PX_U},      {PX_R, PX_V},
+                                             {PX_R, PX_V}, {PX_Z, PX_V},      {PX_G, PX_B},
+                                             {PX_Z, PX_A}, {PX_NONE, PX_NONE}};
+        fields[0] = vector[opcode - 0xd8u][0];
+        fields[1] = vector[opcode - 0xd8u][1];
+        n = 2u;
+    }
+    for (i = 0u; i < n; ++i) {
+        unsigned f = e ? texture_shadow_field(e, fields[i]) : fields[i];
+        clear_mask |= shadow_field_triangle_bit(f);
+        if (i == 0u && ((opcode == 0xd3u && !(s2 & 1u)) || opcode == 0xdbu)) {
+            clear_mask |= shadow_field_triangle_bit(PX_G) | shadow_field_triangle_bit(PX_B);
+        }
+    }
+    return clear_mask;
+}
 static rdv_result apply_step(rdv_software_graphics *e, const rdv_graphics_packet *p) {
     const bool permissive = e->pixel_state && e->pixel_state->permissive_hardware;
     unsigned fields[2], n = 1u, i;
@@ -141,6 +181,12 @@ static rdv_result apply_step(rdv_software_graphics *e, const rdv_graphics_packet
                 set_shadow(e, PX_B, p->operands[1][i], 0u);
             }
         }
+    }
+    if (e->risc) {
+        const uint64_t clear_mask =
+            rdv_software_step_triangle_clear_mask(e, p->opcode, p->source2);
+        e->risc->triangle_shadow_valid &= ~clear_mask;
+        e->risc->triangle_shadow_iter_color &= ~(uint32_t)((clear_mask >> 4u) & 0x0fu);
     }
     return RDV_OK;
 }
@@ -771,7 +817,8 @@ static rdv_result submit_draw(rdv_software_graphics *dst, const rdv_graphics_pac
                 for (unsigned channel = 0; channel < 4u; ++channel) {
                     unsigned reg = 4u + channel;
                     unsigned shift = color_shifts[channel];
-                    if (p->triangle_shadow_valid & (UINT64_C(1) << reg))
+                    if ((p->triangle_shadow_valid & (UINT64_C(1) << reg)) &&
+                        !(p->triangle_shadow_iter_color & (1u << channel)))
                         dst->tri_base_color = (dst->tri_base_color & ~(255u << shift)) |
                                               (component(p->triangle_registers[reg]) << shift);
                 }

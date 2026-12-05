@@ -1376,6 +1376,12 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
             x64_or_mem32_imm(&b, X64_RBP,
                              off_cpu(offsetof(vrd_cpu, triangle_shadow_valid) + (index >> 5u) * 4u),
                              mask << (index & 31u));
+            if (index >= 4u && index <= 7u) {
+                const uint32_t clear_bits = (mask == 13u) ? 0x0du : (1u << (index - 4u));
+                x64_and_mem32_imm(&b, X64_RBP,
+                                  off_cpu(offsetof(vrd_cpu, triangle_shadow_iter_color)),
+                                  ~clear_bits);
+            }
             break;
         }
         case VRD_IR_FIFO_POP: {
