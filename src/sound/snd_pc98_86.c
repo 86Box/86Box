@@ -27,7 +27,6 @@
 #include <86box/device.h>
 #include <86box/gameport.h>
 #include <86box/io.h>
-#include <86box/keyboard.h>
 #include <86box/mem.h>
 #include <86box/pic.h>
 #include <86box/plat_unused.h>
@@ -37,6 +36,8 @@
 #include <86box/snd_pc98_opn.h>
 #include <86box/sound.h>
 #include <86box/timer.h>
+
+#include "snd_pc98_joystick.h"
 
 #define PC98_86_CLOCK    7987000u /* YM2608B, 7.987 MHz */
 
@@ -358,7 +359,7 @@ pc98_86_joystick_axis(int value, uint8_t old, uint8_t negative, uint8_t positive
 static uint8_t
 pc98_86_joystick_read(pc98_86_t *dev, uint8_t select)
 {
-    const joystick_state_t *js         = &joystick_state[0][0];
+    const joystick_state_t *js         = pc98_sound_joystick_state(0);
     uint8_t                 value      = 0x3fu;
     uint8_t                 axis_state = 0;
 
@@ -368,8 +369,9 @@ pc98_86_joystick_read(pc98_86_t *dev, uint8_t select)
         return value;
     }
 
-    if (JOYSTICK_PRESENT(0, 0)) {
-        axis_state = pc98_86_joystick_axis(js->axis[1],
+    if (js) {
+        const int y = joystick_get_axis_count(joystick_type[0]) > 1 ? js->axis[1] : 0;
+        axis_state = pc98_86_joystick_axis(y,
                                            dev->joy_axis_state & 0x03u,
                                            0x01u, 0x02u);
         axis_state |= pc98_86_joystick_axis(js->axis[0],
@@ -386,13 +388,13 @@ pc98_86_joystick_read(pc98_86_t *dev, uint8_t select)
             value &= (uint8_t) ~0x08u; /* right */
         if (js->button[0])
             value &= (uint8_t) ~0x10u; /* button 1 */
-        if (js->button[1])
+        if (joystick_get_button_count(joystick_type[0]) > 1 && js->button[1])
             value &= (uint8_t) ~0x20u; /* button 2 */
 
         /* POV hats often have no useful X/Y axes; use the first mapped hat
          * as another digital source, with the same octants as 86Box's other
          * joystick devices. */
-        if ((joystick_type[0] != JS_TYPE_NONE) && (joystick_get_pov_count(joystick_type[0]) > 0) && (js->pov[0] >= 0)) {
+        if ((joystick_get_pov_count(joystick_type[0]) > 0) && (js->pov[0] >= 0)) {
             const int pov = js->pov[0];
             if (pov > 315 || pov < 45)
                 value &= (uint8_t) ~0x01u;
@@ -406,22 +408,8 @@ pc98_86_joystick_read(pc98_86_t *dev, uint8_t select)
     }
     dev->joy_axis_state = axis_state;
 
-    /* A keyboard-only setup can still drive games that poll this port. */
-    if (keyboard_recv(0x148u) || keyboard_recv(0x048u))
-        value &= (uint8_t) ~0x01u; /* up */
-    if (keyboard_recv(0x150u) || keyboard_recv(0x050u))
-        value &= (uint8_t) ~0x02u; /* down */
-    if (keyboard_recv(0x14bu) || keyboard_recv(0x04bu))
-        value &= (uint8_t) ~0x04u; /* left */
-    if (keyboard_recv(0x14du) || keyboard_recv(0x04du))
-        value &= (uint8_t) ~0x08u; /* right */
-    if (keyboard_recv(0x02cu))
-        value &= (uint8_t) ~0x10u; /* Z: button 1 */
-    if (keyboard_recv(0x02du))
-        value &= (uint8_t) ~0x20u; /* X: button 2 */
-
-    /* Keyboard rollover can assert both directions on an axis. A digital
-     * stick cannot do that, and games may interpret the pair as Pause. */
+    /* A mapped axis and hat can disagree. A digital stick cannot assert
+     * opposite directions at once, and some games read that pair as Pause. */
     if (!(value & 0x03u))
         value |= 0x03u;
     if (!(value & 0x0cu))
