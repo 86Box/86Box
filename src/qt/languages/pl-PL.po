@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-05 23:03+0000\n"
+"PO-Revision-Date: 2026-12-05 23:14+0000\n"
 "Last-Translator: ciapciong <thepatryczek12@gmail.com>\n"
 "Language-Team: Polish <https://weblate.86box.net/projects/86box/86box/pl/>\n"
 "Language: pl-PL\n"
@@ -5221,13 +5221,13 @@ msgid "Makes breakpoints set in the debug registers (DR0 to DR7) trigger on 486 
 msgstr ""
 
 msgid "Invalid disk image header or unsupported sector size."
-msgstr ""
+msgstr "Błędny nagłówek obrazu dysku lub nieobsługiwany rozmiar sektora."
 
 msgid "&Use Host Floppy Drive"
-msgstr ""
+msgstr "&Użyj napędu dyskietek hosta"
 
 msgid "Drive not empty"
-msgstr ""
+msgstr "Napęd nie jest pusty"
 
 msgid "The drive must be empty to add a blank disc."
 msgstr ""
