@@ -2417,7 +2417,7 @@ d86f_turbo_write(void *priv, const int side)
     d86f_t *     dev = (d86f_t *) drv->d86f_priv;
     uint8_t      dat = 0;
 
-    dat = d86f_get_data(drv, 1);
+    dat = d86f_get_data(drv, 0);
     drv->d86f_handler.write_data(drv, side, dev->turbo_pos, dat);
 
     dev->turbo_pos++;
