@@ -23,10 +23,12 @@
 #include "cpu.h"
 #include <86box/timer.h>
 #include <86box/plat.h>
+#include <86box/fat_image.h>
 #include <86box/ui.h>
 #include <86box/mem.h>
 #include <86box/machine.h>
 #include <86box/cartridge.h>
+#include <86box/runctl.h>
 
 typedef struct cart_t {
     uint8_t *buf;
@@ -206,6 +208,35 @@ cart_close(int drive)
     cart_fns[drive][0] = 0;
     ui_sb_update_icon_state(SB_CARTRIDGE | drive, 1);
     resetx86();
+}
+
+int
+cartridge_drive_mount(int id, const char *path, UNUSED(int wp), int *left_out)
+{
+    char fn[MAX_IMAGE_PATH_LEN];
+
+    if (left_out)
+        *left_out = 0;
+
+    /* path may be cart_fns[id], which cart_close() clears. */
+    snprintf(fn, sizeof(fn), "%s", path ? path : "");
+
+    /* Changing a cartridge frees the ROM and resets the CPU. */
+    runctl_sync_pause();
+    cart_close(id);
+    if (fn[0])
+        cart_load(id, fn);
+    runctl_sync_resume();
+
+    return FAT_IMAGE_OK;
+}
+
+void
+cartridge_drive_eject(int id)
+{
+    runctl_sync_pause();
+    cart_close(id);
+    runctl_sync_resume();
 }
 
 void

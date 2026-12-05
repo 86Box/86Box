@@ -539,21 +539,7 @@ void
 MediaMenu::cassetteMount(const QString &filename, bool wp)
 {
     auto previous_image = QFileInfo(cassette_fname);
-    pc_cas_set_fname(cassette, nullptr);
-    memset(cassette_fname, 0, sizeof(cassette_fname));
-    cassette_ui_writeprot = wp ? 1 : 0;
-
-    if (!filename.isEmpty()) {
-        QByteArray filenameBytes = filename.toUtf8();
-
-        if (filename.left(5) == "wp://")
-            cassette_ui_writeprot = 1;
-        else if (cassette_ui_writeprot)
-            filenameBytes = QString::asprintf(R"(wp://%s)", filename.toUtf8().data()).toUtf8();
-
-        strncpy(cassette_fname, filenameBytes.data(), sizeof(cassette_fname) - 1);
-        pc_cas_set_fname(cassette, cassette_fname);
-    }
+    cassette_drive_mount(0, filename.toUtf8().constData(), wp, nullptr);
 
     ui_sb_update_icon_state(SB_CASSETTE, cassette->fname == nullptr);
     ui_sb_update_icon_wp(SB_CASSETTE, cassette_ui_writeprot);
@@ -567,8 +553,7 @@ void
 MediaMenu::cassetteEject()
 {
     mhm.addImageToHistory(0, ui::MediaType::Cassette, cassette_fname, QString());
-    pc_cas_set_fname(cassette, nullptr);
-    memset(cassette_fname, 0, sizeof(cassette_fname));
+    cassette_drive_eject(0);
     ui_sb_update_icon_state(SB_CASSETTE, 1);
     cassetteUpdateMenu();
     ui_sb_update_tip(SB_CASSETTE);
@@ -611,9 +596,7 @@ void
 MediaMenu::cartridgeMount(int i, const QString &filename)
 {
     auto previous_image = QFileInfo(cart_fns[i]);
-    cart_close(i);
-    QByteArray filenameBytes = filename.toUtf8();
-    cart_load(i, filenameBytes.data());
+    cartridge_drive_mount(i, filename.toUtf8().constData(), 0, nullptr);
 
     ui_sb_update_icon_state(SB_CARTRIDGE | i, cart_fns[i][0] == 0);
     mhm.addImageToHistory(i, ui::MediaType::Cartridge, previous_image.filePath(), filename);
@@ -650,7 +633,7 @@ void
 MediaMenu::cartridgeEject(int i)
 {
     mhm.addImageToHistory(i, ui::MediaType::Cartridge, cart_fns[i], QString());
-    cart_close(i);
+    cartridge_drive_eject(i);
     ui_sb_update_icon_state(SB_CARTRIDGE | i, 1);
     cartridgeUpdateMenu(i);
     ui_sb_update_tip(SB_CARTRIDGE | i);
@@ -720,41 +703,18 @@ MediaMenu::floppyMount(int i, const QString &filename, bool wp)
 {
     fdd_drive_t *drv = &drives[i];
 
-    auto previous_image = QFileInfo(drv->image_path);
-    const bool prefixed_wp = filename.startsWith("wp://");
-    const QString path = prefixed_wp ? filename.mid(5) : filename;
-    QByteArray source = path.toUtf8();
-    int left_out = 0;
-    if (!source.isEmpty() && fat_image_is_source(source.data())) {
-        runctl_pause_wait(RUN_PAUSE_SYNC);
-        const auto result = fdd_mount_folder(drv, source.constData(), wp || prefixed_wp, &left_out);
-        runctl_resume(RUN_PAUSE_SYNC);
-        if (result == FAT_IMAGE_FULL) {
-            QMessageBox::critical(parentWidget, tr("Unable to mount folder or archive"),
-                                  tr("The contents exceed the capacity of the configured floppy drive."));
-            return;
-        } else if (result != FAT_IMAGE_OK) {
-            QMessageBox::critical(parentWidget, tr("Unable to mount folder or archive"), folderMountError(result));
-            return;
-        }
-        mhm.addImageToHistory(i, ui::MediaType::Floppy, previous_image.filePath(), QString::fromUtf8(drv->image_path));
-    } else {
-        // The CPU thread can poll any disk image while it is mounted.
-        runctl_pause_wait(RUN_PAUSE_SYNC);
-        fdd_close(drv);
-        drv->read_only = wp ? 1 : 0;
-        QByteArray filenameBytes = filename.toUtf8();
-
-        if (!filename.isEmpty()) {
-            if (prefixed_wp)
-                drv->read_only = 1;
-            else if (drv->read_only)
-                filenameBytes.prepend("wp://");
-            fdd_load(drv, filenameBytes.data());
-        }
-        runctl_resume(RUN_PAUSE_SYNC);
-        mhm.addImageToHistory(i, ui::MediaType::Floppy, previous_image.filePath(), QString(filenameBytes));
+    auto       previous_image = QFileInfo(drv->image_path);
+    int        left_out       = 0;
+    const auto result         = fdd_drive_mount(i, filename.toUtf8().constData(), wp, &left_out);
+    if (result == FAT_IMAGE_FULL) {
+        QMessageBox::critical(parentWidget, tr("Unable to mount folder or archive"),
+                              tr("The contents exceed the capacity of the configured floppy drive."));
+        return;
+    } else if (result != FAT_IMAGE_OK) {
+        QMessageBox::critical(parentWidget, tr("Unable to mount folder or archive"), folderMountError(result));
+        return;
     }
+    mhm.addImageToHistory(i, ui::MediaType::Floppy, previous_image.filePath(), QString::fromUtf8(drv->image_path));
     ui_sb_update_icon_state(SB_FLOPPY | i, drv->empty);
     ui_sb_update_icon_wp(SB_FLOPPY | i, drv->writeprot);
     floppyUpdateMenu(i);
@@ -772,9 +732,7 @@ MediaMenu::floppyEject(int i)
     fdd_drive_t *drv = &drives[i];
 
     mhm.addImageToHistory(i, ui::MediaType::Floppy, drv->image_path, QString());
-    runctl_pause_wait(RUN_PAUSE_SYNC);
-    fdd_close(drv);
-    runctl_resume(RUN_PAUSE_SYNC);
+    fdd_drive_eject(i);
     ui_sb_update_icon_state(SB_FLOPPY | i, 1);
     floppyUpdateMenu(i);
     ui_sb_update_tip(SB_FLOPPY | i);
@@ -787,11 +745,11 @@ MediaMenu::floppyExportTo86f(int i)
     auto filename = QFileDialog::getSaveFileName(parentWidget, QString(), QString(), tr("Surface images") % util::DlgFilter({ "86f" }, true));
     if (!filename.isEmpty()) {
         QByteArray filenameBytes = filename.toUtf8();
-        runctl_pause_wait(RUN_PAUSE_SYNC);
+        runctl_sync_pause();
         if (d86f_export(&drives[i], filenameBytes.data()) == 0) {
             QMessageBox::critical(parentWidget, tr("Unable to write file"), tr("Make sure the file is being saved to a writable directory."));
         }
-        runctl_resume(RUN_PAUSE_SYNC);
+        runctl_sync_resume();
     }
 }
 
@@ -845,29 +803,7 @@ MediaMenu::cdromMute(int i)
 void
 MediaMenu::cdromMount(int i, const QString &filename)
 {
-    QByteArray fn        = filename.toUtf8().data();
-    int        was_empty = cdrom_is_empty(i);
-
-    cdrom_exit(i);
-
-    memset(cdrom[i].image_path, 0, sizeof(cdrom[i].image_path));
-#ifdef Q_OS_WINDOWS
-    if ((fn.data() != nullptr) && (strlen(fn.data()) >= 1) && (fn.data()[strlen(fn.data()) - 1] == '/'))
-        fn.data()[strlen(fn.data()) - 1] = '\\';
-#else
-    if ((fn.data() != NULL) && (strlen(fn.data()) >= 1) && (fn.data()[strlen(fn.data()) - 1] == '\\'))
-        fn.data()[strlen(fn.data()) - 1] = '/';
-#endif
-    cdrom_load(&(cdrom[i]), fn.data(), 1);
-
-    /* Signal media change to the emulated machine. */
-    if (cdrom[i].insert) {
-        cdrom[i].insert(cdrom[i].priv);
-
-        /* The drive was previously empty, transition directly to UNIT ATTENTION. */
-        if (was_empty)
-            cdrom[i].insert(cdrom[i].priv);
-    }
+    cdrom_drive_mount(i, filename.toUtf8().constData(), 0, nullptr);
 
     if (strlen(cdrom[i].image_path) > 0)
         ui_sb_update_icon_state(SB_CDROM | i, 0);
@@ -1353,41 +1289,9 @@ MediaMenu::rdiskSelectImage(int i, bool wp)
 void
 MediaMenu::rdiskMount(int i, const QString &filename, bool wp)
 {
-    const auto       dev       = static_cast<rdisk_t *>(rdisk_drives[i].priv);
-    int              was_empty = rdisk_is_empty(i);
-    const QByteArray source    = ((filename.left(5) == "wp://") ? filename.mid(5) : filename).toUtf8();
-    const bool       is_folder = !source.isEmpty() && fat_image_is_source(source.constData());
-    int              result    = FAT_IMAGE_OK;
-    int              left_out  = 0;
+    int       left_out = 0;
+    const int result   = rdisk_drive_mount(i, filename.toUtf8().constData(), wp, &left_out);
 
-    /* Building or freeing a folder's image takes a while; keep the drive from being used meanwhile. */
-    const bool pause = is_folder || rdisk_drives[i].folder_image;
-    if (pause)
-        runctl_pause_wait(RUN_PAUSE_SYNC);
-    rdisk_disk_close(dev);
-    rdisk_drives[i].read_only = wp;
-    if (!filename.isEmpty()) {
-        QByteArray filenameBytes = filename.toUtf8();
-
-        if (filename.left(5) == "wp://")
-            rdisk_drives[i].read_only = 1;
-        else if (rdisk_drives[i].read_only)
-            filenameBytes = QString::asprintf(R"(wp://%s)", filename.toUtf8().data()).toUtf8();
-
-        if (is_folder)
-            result = rdisk_mount_folder(dev, filenameBytes.data(), 1, &left_out);
-        else
-            rdisk_load(dev, filenameBytes.data(), 1);
-
-        /* Signal media change to the emulated machine. */
-        rdisk_insert(dev);
-
-        /* The drive was previously empty, transition directly to UNIT ATTENTION. */
-        if (was_empty)
-            rdisk_insert(dev);
-    }
-    if (pause)
-        runctl_resume(RUN_PAUSE_SYNC);
     mhm.addImageToHistory(i, ui::MediaType::RDisk, rdisk_drives[i].prev_image_path, rdisk_drives[i].image_path);
 
     ui_sb_update_icon_state(SB_RDISK | i, rdisk_drives[i].fp == nullptr);
@@ -1408,15 +1312,8 @@ MediaMenu::rdiskMount(int i, const QString &filename, bool wp)
 void
 MediaMenu::rdiskEject(int i)
 {
-    const auto dev = static_cast<rdisk_t *>(rdisk_drives[i].priv);
-
     mhm.addImageToHistory(i, ui::MediaType::RDisk, rdisk_drives[i].image_path, QString());
-    rdisk_disk_close(dev);
-    rdisk_drives[i].image_path[0] = 0;
-    if (rdisk_drives[i].bus_type) {
-        /* Signal disk change to the emulated machine. */
-        rdisk_insert(dev);
-    }
+    rdisk_drive_eject(i);
 
     ui_sb_update_icon_state(SB_RDISK | i, 1);
     rdiskUpdateMenu(i);
@@ -1427,9 +1324,7 @@ MediaMenu::rdiskEject(int i)
 void
 MediaMenu::rdiskReloadPrev(int i)
 {
-    const auto dev = static_cast<rdisk_t *>(rdisk_drives[i].priv);
-
-    rdisk_disk_reload(dev);
+    rdisk_drive_reload(i);
     if (strlen(rdisk_drives[i].image_path) == 0) {
         ui_sb_update_icon_state(SB_RDISK | i, 1);
     } else {
@@ -1558,41 +1453,9 @@ MediaMenu::moSelectImage(int i, bool wp)
 void
 MediaMenu::moMount(int i, const QString &filename, bool wp)
 {
-    const auto       dev       = static_cast<mo_t *>(mo_drives[i].priv);
-    int              was_empty = mo_is_empty(i);
-    const QByteArray source    = ((filename.left(5) == "wp://") ? filename.mid(5) : filename).toUtf8();
-    bool             is_folder = !source.isEmpty() && fat_image_is_source(source.constData());
-    int              result    = FAT_IMAGE_OK;
-    int              left_out  = 0;
+    int       left_out = 0;
+    const int result   = mo_drive_mount(i, filename.toUtf8().constData(), wp, &left_out);
 
-    /* Building or freeing a folder's image takes a while; keep the drive from being used meanwhile. */
-    bool pause = is_folder || mo_drives[i].folder_image;
-    if (pause)
-        runctl_pause_wait(RUN_PAUSE_SYNC);
-    mo_disk_close(dev);
-    mo_drives[i].read_only = wp;
-    if (!filename.isEmpty()) {
-        QByteArray filenameBytes = filename.toUtf8();
-
-        if (filename.left(5) == "wp://")
-            mo_drives[i].read_only = 1;
-        else if (mo_drives[i].read_only)
-            filenameBytes = QString::asprintf(R"(wp://%s)", filename.toUtf8().data()).toUtf8();
-
-        if (is_folder)
-            result = mo_mount_folder(dev, filenameBytes.data(), 1, &left_out);
-        else
-            mo_load(dev, filenameBytes.data(), 1);
-
-        /* Signal media change to the emulated machine. */
-        mo_insert(dev);
-
-        /* The drive was previously empty, transition directly to UNIT ATTENTION. */
-        if (was_empty)
-            mo_insert(dev);
-    }
-    if (pause)
-        runctl_resume(RUN_PAUSE_SYNC);
     mhm.addImageToHistory(i, ui::MediaType::Mo, mo_drives[i].prev_image_path, mo_drives[i].image_path);
 
     ui_sb_update_icon_state(SB_MO | i, mo_drives[i].fp == nullptr);
@@ -1610,15 +1473,8 @@ MediaMenu::moMount(int i, const QString &filename, bool wp)
 void
 MediaMenu::moEject(int i)
 {
-    const auto dev = static_cast<mo_t *>(mo_drives[i].priv);
-
     mhm.addImageToHistory(i, ui::MediaType::Mo, mo_drives[i].image_path, QString());
-    mo_disk_close(dev);
-    mo_drives[i].image_path[0] = 0;
-    if (mo_drives[i].bus_type) {
-        /* Signal disk change to the emulated machine. */
-        mo_insert(dev);
-    }
+    mo_drive_eject(i);
 
     ui_sb_update_icon_state(SB_MO | i, 1);
     moUpdateMenu(i);
@@ -1629,9 +1485,7 @@ MediaMenu::moEject(int i)
 void
 MediaMenu::moReloadPrev(int i)
 {
-    mo_t *dev = (mo_t *) mo_drives[i].priv;
-
-    mo_disk_reload(dev);
+    mo_drive_reload(i);
     if (strlen(mo_drives[i].image_path) == 0) {
         ui_sb_update_icon_state(SB_MO | i, 1);
     } else {
@@ -1685,53 +1539,15 @@ MediaMenu::tapeSelectImage(int i, bool wp)
 void
 MediaMenu::tapeMount(int i, const QString &filename, bool wp)
 {
-    const auto dev       = static_cast<tape_t *>(tape_drives[i].priv);
-    int        was_empty = (tape_drives[i].fp == NULL);
+    tape_drive_mount(i, filename.toUtf8().constData(), wp, nullptr);
 
-    if ((tape_drives[i].bus_type == TAPE_BUS_FDC) || (tape_drives[i].bus_type == TAPE_BUS_LPT)) {
-        /* The floppy-tape and Ditto cores take care of their own
-           image handling through the bus-agnostic dispatch. */
-        if (!filename.isEmpty()) {
-            QByteArray filenameBytes = filename.toUtf8();
-            if (wp && (filename.left(5) != "wp://"))
-                filenameBytes = QString::asprintf(R"(wp://%s)", filename.toUtf8().data()).toUtf8();
-            tape_drive_mount(i, filenameBytes.data(), wp);
-        } else
-            tape_drive_eject(i);
-
-        mhm.addImageToHistory(i, ui::MediaType::Tape, tape_drives[i].prev_image_path, tape_drives[i].image_path);
-
-        ui_sb_update_icon_state(SB_TAPE | i, strlen(tape_drives[i].image_path) == 0);
-        ui_sb_update_icon_wp(SB_TAPE | i, tape_drives[i].read_only);
-        tapeUpdateMenu(i);
-        ui_sb_update_tip(SB_TAPE | i);
-
-        config_save();
-        return;
-    }
-
-    tape_disk_close(dev);
-    tape_drives[i].read_only = wp;
-    if (!filename.isEmpty()) {
-        QByteArray filenameBytes = filename.toUtf8();
-
-        if (filename.left(5) == "wp://")
-            tape_drives[i].read_only = 1;
-        else if (tape_drives[i].read_only)
-            filenameBytes = QString::asprintf(R"(wp://%s)", filename.toUtf8().data()).toUtf8();
-
-        tape_load(dev, filenameBytes.data(), 1);
-
-        /* Signal media change to the emulated machine. */
-        tape_insert(dev);
-
-        /* The drive was previously empty, transition directly to UNIT ATTENTION. */
-        if (was_empty)
-            tape_insert(dev);
-    }
     mhm.addImageToHistory(i, ui::MediaType::Tape, tape_drives[i].prev_image_path, tape_drives[i].image_path);
 
-    ui_sb_update_icon_state(SB_TAPE | i, tape_drives[i].fp == NULL);
+    /* A failed SCSI/ATAPI load can leave a stale image_path behind; the open file is what counts. */
+    if ((tape_drives[i].bus_type == TAPE_BUS_FDC) || (tape_drives[i].bus_type == TAPE_BUS_LPT))
+        ui_sb_update_icon_state(SB_TAPE | i, strlen(tape_drives[i].image_path) == 0);
+    else
+        ui_sb_update_icon_state(SB_TAPE | i, tape_drives[i].fp == nullptr);
     ui_sb_update_icon_wp(SB_TAPE | i, tape_drives[i].read_only);
     tapeUpdateMenu(i);
     ui_sb_update_tip(SB_TAPE | i);
@@ -1742,29 +1558,11 @@ MediaMenu::tapeMount(int i, const QString &filename, bool wp)
 void
 MediaMenu::tapeEject(int i)
 {
-    const auto dev = static_cast<tape_t *>(tape_drives[i].priv);
-
-    if ((tape_drives[i].bus_type == TAPE_BUS_FDC) || (tape_drives[i].bus_type == TAPE_BUS_LPT)) {
-        mhm.addImageToHistory(i, ui::MediaType::Tape, tape_drives[i].image_path, QString());
-        tape_drive_eject(i);
-
-        ui_sb_update_icon_state(SB_TAPE | i, 1);
-        ui_sb_update_icon_wp(SB_TAPE | i, 0);
-        tapeUpdateMenu(i);
-        ui_sb_update_tip(SB_TAPE | i);
-        config_save();
-        return;
-    }
-
     mhm.addImageToHistory(i, ui::MediaType::Tape, tape_drives[i].image_path, QString());
-    tape_disk_close(dev);
-    tape_drives[i].image_path[0] = 0;
-    if (tape_drives[i].bus_type) {
-        /* Signal media change to the emulated machine. */
-        tape_insert(dev);
-    }
+    tape_drive_eject(i);
 
     ui_sb_update_icon_state(SB_TAPE | i, 1);
+    ui_sb_update_icon_wp(SB_TAPE | i, 0);
     tapeUpdateMenu(i);
     ui_sb_update_tip(SB_TAPE | i);
     config_save();
@@ -1773,37 +1571,9 @@ MediaMenu::tapeEject(int i)
 void
 MediaMenu::tapeReloadPrev(int i)
 {
-    const auto dev = static_cast<tape_t *>(tape_drives[i].priv);
+    tape_drive_reload(i);
 
-    if ((tape_drives[i].bus_type == TAPE_BUS_FDC) || (tape_drives[i].bus_type == TAPE_BUS_LPT)) {
-        /* Re-mount whatever is still configured on the drive. */
-        if (tape_drives[i].image_path[0] != 0x00) {
-            char fn[MAX_IMAGE_PATH_LEN + 8];
-
-            if (tape_drives[i].read_only)
-                snprintf(fn, sizeof(fn), "wp://%s", tape_drives[i].image_path);
-            else
-                snprintf(fn, sizeof(fn), "%s", tape_drives[i].image_path);
-            tape_drive_mount(i, fn, tape_drives[i].read_only);
-        } else
-            tape_drive_eject(i);
-
-        ui_sb_update_icon_state(SB_TAPE | i, strlen(tape_drives[i].image_path) == 0);
-        ui_sb_update_icon_wp(SB_TAPE | i, tape_drives[i].read_only);
-
-        tapeUpdateMenu(i);
-        ui_sb_update_tip(SB_TAPE | i);
-
-        config_save();
-        return;
-    }
-
-    tape_disk_reload(dev);
-    if (strlen(tape_drives[i].image_path) == 0) {
-        ui_sb_update_icon_state(SB_TAPE | i, 1);
-    } else {
-        ui_sb_update_icon_state(SB_TAPE | i, 0);
-    }
+    ui_sb_update_icon_state(SB_TAPE | i, strlen(tape_drives[i].image_path) == 0);
     ui_sb_update_icon_wp(SB_TAPE | i, tape_drives[i].read_only);
 
     tapeUpdateMenu(i);
@@ -1893,31 +1663,8 @@ MediaMenu::mdSelectImage(int i, bool wp)
 void
 MediaMenu::mdMount(int i, const QString &filename, bool wp)
 {
-    const auto dev       = static_cast<md_t *>(md_drives[i].priv);
-    int        was_empty = md_is_empty(i);
+    md_drive_mount(i, filename.toUtf8().constData(), wp, nullptr);
 
-    if (dev == nullptr)
-        return;
-
-    md_disk_close(dev);
-    md_drives[i].read_only = wp;
-    if (!filename.isEmpty()) {
-        QByteArray filenameBytes = filename.toUtf8();
-
-        if (filename.left(5) == "wp://")
-            md_drives[i].read_only = 1;
-        else if (md_drives[i].read_only)
-            filenameBytes = QString::asprintf(R"(wp://%s)", filename.toUtf8().data()).toUtf8();
-
-        md_load(dev, filenameBytes.data(), 1);
-
-        /* Signal media change to the emulated machine. */
-        md_insert(dev);
-
-        /* The drive was previously empty, transition directly to UNIT ATTENTION. */
-        if (was_empty)
-            md_insert(dev);
-    }
     mhm.addImageToHistory(i, ui::MediaType::Md, md_drives[i].prev_image_path, md_drives[i].image_path);
 
     ui_sb_update_icon_state(SB_MD | i, md_drives[i].fp == nullptr);
@@ -1930,18 +1677,13 @@ MediaMenu::mdMount(int i, const QString &filename, bool wp)
 void
 MediaMenu::mdEject(int i)
 {
-    const auto dev = static_cast<md_t *>(md_drives[i].priv);
-
-    if (dev == nullptr)
+    /* Without a device md_drive_eject() does nothing; don't add the configured image to the history
+       or show the drive as empty while it still has one. */
+    if (md_drives[i].priv == nullptr)
         return;
 
     mhm.addImageToHistory(i, ui::MediaType::Md, md_drives[i].image_path, QString());
-    md_disk_close(dev);
-    md_drives[i].image_path[0] = 0;
-    if (md_drives[i].bus_type) {
-        /* Signal disk change to the emulated machine. */
-        md_insert(dev);
-    }
+    md_drive_eject(i);
 
     ui_sb_update_icon_state(SB_MD | i, 1);
     mdUpdateMenu(i);
@@ -1952,12 +1694,7 @@ MediaMenu::mdEject(int i)
 void
 MediaMenu::mdReloadPrev(int i)
 {
-    const auto dev = static_cast<md_t *>(md_drives[i].priv);
-
-    if (dev == nullptr)
-        return;
-
-    md_disk_reload(dev);
+    md_drive_reload(i);
     ui_sb_update_icon_state(SB_MD | i, strlen(md_drives[i].image_path) == 0);
     ui_sb_update_icon_wp(SB_MD | i, md_drives[i].read_only);
 

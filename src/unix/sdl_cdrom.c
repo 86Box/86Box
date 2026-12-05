@@ -42,13 +42,7 @@
 void
 cassette_mount(char *fn, uint8_t wp)
 {
-    pc_cas_set_fname(cassette, NULL);
-    memset(cassette_fname, 0, sizeof(cassette_fname));
-    cassette_ui_writeprot = wp;
-    pc_cas_set_fname(cassette, fn);
-
-    if (fn != NULL)
-        memcpy(cassette_fname, fn, MIN(511, strlen(fn)));
+    cassette_drive_mount(0, fn, wp, NULL);
 
     ui_sb_update_icon_state(SB_CASSETTE, (fn == NULL) ? 1 : 0);
 
@@ -60,8 +54,7 @@ cassette_mount(char *fn, uint8_t wp)
 void
 cassette_eject(void)
 {
-    pc_cas_set_fname(cassette, NULL);
-    memset(cassette_fname, 0x00, sizeof(cassette_fname));
+    cassette_drive_eject(0);
 
     ui_sb_update_icon_state(SB_CASSETTE, 1);
 
@@ -71,10 +64,9 @@ cassette_eject(void)
 }
 
 void
-cartridge_mount(uint8_t id, char *fn, UNUSED(uint8_t wp))
+cartridge_mount(uint8_t id, char *fn, uint8_t wp)
 {
-    cart_close(id);
-    cart_load(id, fn);
+    cartridge_drive_mount(id, fn, wp, NULL);
 
     ui_sb_update_icon_state(SB_CARTRIDGE | id, strlen(cart_fns[id]) ? 0 : 1);
 
@@ -86,7 +78,7 @@ cartridge_mount(uint8_t id, char *fn, UNUSED(uint8_t wp))
 void
 cartridge_eject(uint8_t id)
 {
-    cart_close(id);
+    cartridge_drive_eject(id);
 
     ui_sb_update_icon_state(SB_CARTRIDGE | id, 1);
 
@@ -100,11 +92,7 @@ floppy_mount(uint8_t id, char *fn, uint8_t wp)
 {
     fdd_drive_t *drv = &drives[id];
 
-    runctl_pause_wait(RUN_PAUSE_SYNC);
-    fdd_close(drv);
-    drv->read_only = wp;
-    fdd_load(drv, fn);
-    runctl_resume(RUN_PAUSE_SYNC);
+    (void) fdd_drive_mount(id, fn, wp, NULL);
 
     ui_sb_update_icon_state(SB_FLOPPY | id, strlen(drv->image_path) ? 0 : 1);
 
@@ -116,11 +104,7 @@ floppy_mount(uint8_t id, char *fn, uint8_t wp)
 void
 floppy_eject(uint8_t id)
 {
-    fdd_drive_t *drv = &drives[id];
-
-    runctl_pause_wait(RUN_PAUSE_SYNC);
-    fdd_close(drv);
-    runctl_resume(RUN_PAUSE_SYNC);
+    fdd_drive_eject(id);
 
     ui_sb_update_icon_state(SB_FLOPPY | id, 1);
 
@@ -146,7 +130,7 @@ plat_cdrom_ui_update(uint8_t id, UNUSED(uint8_t reload))
 void
 cdrom_mount(uint8_t id, char *fn)
 {
-    cdrom_load(&(cdrom[id]), fn, 0);
+    cdrom_drive_mount(id, fn, 0, NULL);
 
     plat_cdrom_ui_update(id, 0);
 
@@ -156,14 +140,7 @@ cdrom_mount(uint8_t id, char *fn)
 void
 mo_eject(uint8_t id)
 {
-    mo_t *dev = (mo_t *) mo_drives[id].priv;
-    if (!dev) return;
-
-    mo_disk_close(dev);
-    if (mo_drives[id].bus_type) {
-        /* Signal disk change to the emulated machine. */
-        mo_insert(dev);
-    }
+    mo_drive_eject(id);
 
     ui_sb_update_icon_state(SB_MO | id, 1);
 
@@ -174,12 +151,7 @@ mo_eject(uint8_t id)
 void
 mo_mount(uint8_t id, char *fn, uint8_t wp)
 {
-    mo_t *dev = (mo_t *) mo_drives[id].priv;
-    if (!dev) return;
-
-    mo_disk_close(dev);
-    mo_drives[id].read_only = wp;
-    mo_load(dev, fn, 0);
+    (void) mo_drive_mount(id, fn, wp, NULL);
 
     ui_sb_update_icon_state(SB_MO | id, strlen(mo_drives[id].image_path) ? 0 : 1);
 
@@ -191,10 +163,7 @@ mo_mount(uint8_t id, char *fn, uint8_t wp)
 void
 mo_reload(uint8_t id)
 {
-    mo_t *dev = (mo_t *) mo_drives[id].priv;
-    if (!dev) return;
-
-    mo_disk_reload(dev);
+    mo_drive_reload(id);
     if (strlen(mo_drives[id].image_path) == 0) {
         ui_sb_update_icon_state(SB_MO | id, 1);
     } else {
@@ -209,14 +178,7 @@ mo_reload(uint8_t id)
 void
 rdisk_eject(uint8_t id)
 {
-    rdisk_t *dev = (rdisk_t *) rdisk_drives[id].priv;
-    if (!dev) return;
-
-    rdisk_disk_close(dev);
-    if (rdisk_drives[id].bus_type) {
-        /* Signal disk change to the emulated machine. */
-        rdisk_insert(dev);
-    }
+    rdisk_drive_eject(id);
 
     ui_sb_update_icon_state(SB_RDISK | id, 1);
 
@@ -228,12 +190,7 @@ rdisk_eject(uint8_t id)
 void
 rdisk_mount(uint8_t id, char *fn, uint8_t wp)
 {
-    rdisk_t *dev = (rdisk_t *) rdisk_drives[id].priv;
-    if (!dev) return;
-
-    rdisk_disk_close(dev);
-    rdisk_drives[id].read_only = wp;
-    rdisk_load(dev, fn, 0);
+    (void) rdisk_drive_mount(id, fn, wp, NULL);
 
     ui_sb_update_icon_state(SB_RDISK | id, strlen(rdisk_drives[id].image_path) ? 0 : 1);
 
@@ -245,10 +202,7 @@ rdisk_mount(uint8_t id, char *fn, uint8_t wp)
 void
 rdisk_reload(uint8_t id)
 {
-    rdisk_t *dev = (rdisk_t *) rdisk_drives[id].priv;
-    if (!dev) return;
-
-    rdisk_disk_reload(dev);
+    rdisk_drive_reload(id);
     if (strlen(rdisk_drives[id].image_path) == 0) {
         ui_sb_update_icon_state(SB_RDISK | id, 1);
     } else {
@@ -264,14 +218,7 @@ rdisk_reload(uint8_t id)
 void
 tape_eject(uint8_t id)
 {
-    tape_t *dev = (tape_t *) tape_drives[id].priv;
-    if (!dev) return;
-
-    tape_disk_close(dev);
-    if (tape_drives[id].bus_type) {
-        /* Signal disk change to the emulated machine. */
-        tape_insert(dev);
-    }
+    tape_drive_eject(id);
 
     ui_sb_update_icon_state(SB_TAPE | id, 1);
 
@@ -283,12 +230,7 @@ tape_eject(uint8_t id)
 void
 tape_mount(uint8_t id, char *fn, uint8_t wp)
 {
-    tape_t *dev = (tape_t *) tape_drives[id].priv;
-    if (!dev) return;
-
-    tape_disk_close(dev);
-    tape_drives[id].read_only = wp;
-    tape_load(dev, fn, 0);
+    (void) tape_drive_mount(id, fn, wp, NULL);
 
     ui_sb_update_icon_state(SB_TAPE | id, strlen(tape_drives[id].image_path) ? 0 : 1);
 
@@ -300,10 +242,7 @@ tape_mount(uint8_t id, char *fn, uint8_t wp)
 void
 tape_reload(uint8_t id)
 {
-    tape_t *dev = (tape_t *) tape_drives[id].priv;
-    if (!dev) return;
-
-    tape_disk_reload(dev);
+    tape_drive_reload(id);
     if (strlen(tape_drives[id].image_path) == 0) {
         ui_sb_update_icon_state(SB_TAPE | id, 1);
     } else {
@@ -318,14 +257,7 @@ tape_reload(uint8_t id)
 void
 md_eject(uint8_t id)
 {
-    md_t *dev = (md_t *) md_drives[id].priv;
-    if (!dev) return;
-
-    md_disk_close(dev);
-    if (md_drives[id].bus_type) {
-        /* Signal disk change to the emulated machine. */
-        md_insert(dev);
-    }
+    md_drive_eject(id);
 
     ui_sb_update_icon_state(SB_MD | id, 1);
 
@@ -337,12 +269,7 @@ md_eject(uint8_t id)
 void
 md_mount(uint8_t id, char *fn, uint8_t wp)
 {
-    md_t *dev = (md_t *) md_drives[id].priv;
-    if (!dev) return;
-
-    md_disk_close(dev);
-    md_drives[id].read_only = wp;
-    md_load(dev, fn, 0);
+    (void) md_drive_mount(id, fn, wp, NULL);
 
     ui_sb_update_icon_state(SB_MD | id, strlen(md_drives[id].image_path) ? 0 : 1);
 
@@ -354,10 +281,7 @@ md_mount(uint8_t id, char *fn, uint8_t wp)
 void
 md_reload(uint8_t id)
 {
-    md_t *dev = (md_t *) md_drives[id].priv;
-    if (!dev) return;
-
-    md_disk_reload(dev);
+    md_drive_reload(id);
     if (strlen(md_drives[id].image_path) == 0) {
         ui_sb_update_icon_state(SB_MD | id, 1);
     } else {

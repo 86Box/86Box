@@ -32,6 +32,7 @@
 #include <86box/machine.h>
 #include <86box/path.h>
 #include <86box/plat.h>
+#include <86box/runctl.h>
 #include <86box/ui.h>
 #include <86box/fdd.h>
 
@@ -1084,6 +1085,54 @@ fdd_close(void *priv)
     d86f_destroy(drv);
     ui_sb_update_icon_wp(SB_FLOPPY | drv->id, 0);
     ui_sb_update_icon_state(SB_FLOPPY | drv->id, 1);
+}
+
+int
+fdd_drive_mount(int id, const char *path, int wp, int *left_out)
+{
+    fdd_drive_t *drv = &drives[id];
+    int          ret = FAT_IMAGE_OK;
+    char         bare[MAX_IMAGE_PATH_LEN];
+    char         fn[MAX_IMAGE_PATH_LEN + 8];
+
+    if (left_out)
+        *left_out = 0;
+
+    if ((path == NULL) || (path[0] == 0x00)) {
+        fdd_drive_eject(id);
+        return FAT_IMAGE_OK;
+    }
+
+    if (strstr(path, "wp://") == path) {
+        path += 5;
+        wp = 1;
+    }
+
+    /* Copy the path first: it may be the drive's own image_path. */
+    snprintf(bare, sizeof(bare), "%s", path);
+    snprintf(fn, sizeof(fn), "%s%s", wp ? "wp://" : "", bare);
+
+    /* The CPU thread can poll any disk image while it is mounted. */
+    runctl_sync_pause();
+    if (fat_image_is_source(bare)) {
+        /* If the folder can't be built, the disk in the drive stays. */
+        ret = fdd_mount_folder(drv, bare, wp, left_out);
+    } else {
+        fdd_close(drv);
+        drv->read_only = !!wp;
+        fdd_load(drv, fn);
+    }
+    runctl_sync_resume();
+
+    return ret;
+}
+
+void
+fdd_drive_eject(int id)
+{
+    runctl_sync_pause();
+    fdd_close(&drives[id]);
+    runctl_sync_resume();
 }
 
 int
