@@ -1326,14 +1326,13 @@ exec386_dynarec_dyn(const int dbg)
            block), with no dirty code bytes and, with a static TOP,
            compiled for this one, passes every test below without a side
            effect, the SMC cooldown's included: it can only interpret a
-           block that fails one of these. A block on a poly trampoline has
-           no page_mask, and is tested for its trampoline's miss; a family
-           block for an opcode its start found out of the family, and one
-           that gave up its fixed slots for its time to try them again. */
+           block that fails one of these. A family block is tested for an
+           opcode its start found out of the family, and one that gave up
+           its fixed slots for its time to try them again. */
         if (valid_block && !put_back &&
             ((((block->flags & (CODEBLOCK_WAS_RECOMPILED | CODEBLOCK_IN_DIRTY_LIST | CODEBLOCK_HAS_PAGE2)) ^ CODEBLOCK_WAS_RECOMPILED) |
               ((block->TOP ^ cpu_state.TOP) & ((block->flags & CODEBLOCK_STATIC_TOP) ? 7 : 0))) |
-             (block->page_mask & *block->dirty_mask) | block->poly | block->family_miss |
+             (block->page_mask & *block->dirty_mask) | block->family_miss |
              (block->flags & CODEBLOCK_FAMILY_NOFIX))) {
             page_t *page = &pages[phys_addr >> 12];
 
@@ -1350,7 +1349,7 @@ exec386_dynarec_dyn(const int dbg)
                not, as the swap costs no compile. */
 #        define SWAP_OK(block)                                                                                                                                         \
             (((block)->flags & (CODEBLOCK_NO_IMMEDIATES | CODEBLOCK_WAS_RECOMPILED | CODEBLOCK_IN_DIRTY_LIST)) == (CODEBLOCK_NO_IMMEDIATES | CODEBLOCK_WAS_RECOMPILED) && \
-             !(block)->family_miss && !(block)->poly && !((block)->page_mask2 && !(block)->dirty_mask2) &&                                                                                \
+             !(block)->family_miss && !((block)->page_mask2 && !(block)->dirty_mask2) &&                                                                                \
              (((block)->page_mask & *(block)->dirty_mask) || ((block)->page_mask2 && ((block)->page_mask2 & *(block)->dirty_mask2))))
             if (valid_block && (block->smc_cooldown_until > tsc) &&
                 (((block->flags & (CODEBLOCK_WAS_RECOMPILED | CODEBLOCK_IN_DIRTY_LIST)) != CODEBLOCK_WAS_RECOMPILED) ||
@@ -1372,11 +1371,6 @@ exec386_dynarec_dyn(const int dbg)
             /* Its start found an opcode out of the family (CODEBLOCK_ALU_FAMILY) */
             if (valid_block && block->family_miss)
                 codegen_alu_family_miss(block);
-#        ifdef CODEGEN_BACKEND_HAS_POLY
-            /* None of its versions matched the chunk as its trampoline ran */
-            if (valid_block && block->poly && codegen_poly[block->poly - 1].miss)
-                codegen_poly_drop(block);
-#        endif
             if (valid_block && SWAP_OK(block) && codegen_block_swap_version(block, page, phys_addr)) {
                 /* Swapped in place for a kept version of the bytes now there */
             } else if (valid_block && (block->page_mask & *block->dirty_mask)) {

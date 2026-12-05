@@ -247,6 +247,7 @@ private:
     QTimer              *resize_timer     = nullptr;
     int                  resize_pending_w = 0;
     int                  resize_pending_h = 0;
+    bool                 resize_pending   = false;
     void                 applyResizeContents(int w, int h);
 
     /* Full screen ON and OFF signals */
