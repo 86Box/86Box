@@ -1375,7 +1375,7 @@ d86f_find_address_mark_fm(void *priv, const int side, find_t *find,
                 drv->ctrl->track_finishread(drv->ctrl_priv, dev->error_condition);
             else if (scan)
                 drv->ctrl->sector_finishcompare(drv->ctrl_priv, (dev->satisfying_bytes ==
-                                         ((128 << ((uint32_t) dev->last_sector.id.n)) - 1)) ? 1 : 0);
+                                         (128 << ((uint32_t) dev->last_sector.id.n))) ? 1 : 0);
             else
                 drv->ctrl->sector_finishread(drv->ctrl_priv);
         } else {
@@ -1478,7 +1478,7 @@ d86f_find_address_mark_mfm(void *priv, const int side, find_t *find,
                     drv->ctrl->track_finishread(drv->ctrl_priv, dev->error_condition);
                 else if (scan)
                     drv->ctrl->sector_finishcompare(drv->ctrl_priv, (dev->satisfying_bytes ==
-                                             ((128 << ((uint32_t) dev->last_sector.id.n)) - 1)) ? 1 : 0);
+                                             (128 << ((uint32_t) dev->last_sector.id.n))) ? 1 : 0);
                 else
                     drv->ctrl->sector_finishread(drv->ctrl_priv);
             } else {
@@ -1774,7 +1774,7 @@ d86f_read_sector_data(void *priv, const int side)
                         drv->ctrl->track_finishread(drv->ctrl_priv, dev->error_condition);
                     else if (scan)
                         drv->ctrl->sector_finishcompare(drv->ctrl_priv, (dev->satisfying_bytes ==
-                                                 ((128 << ((uint32_t) dev->last_sector.id.n)) - 1)) ? 1 : 0);
+                                                 (128 << ((uint32_t) dev->last_sector.id.n))) ? 1 : 0);
                     else
                         drv->ctrl->sector_finishread(drv->ctrl_priv);
                 }
@@ -2411,7 +2411,7 @@ d86f_turbo_read(void *priv, const int side)
             if (scan)
                 drv->ctrl->sector_finishcompare(drv->ctrl_priv,
                                          (dev->satisfying_bytes ==
-                                          ((128 << ((uint32_t) dev->last_sector.id.n)) - 1)) ? 1 : 0);
+                                          (128 << ((uint32_t) dev->last_sector.id.n))) ? 1 : 0);
             else
                 drv->ctrl->sector_finishread(drv->ctrl_priv);
         }
