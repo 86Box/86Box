@@ -375,6 +375,7 @@ typedef struct pc98_mb_t {
     uint8_t  host_code[512];
     uint8_t  kbd_code_users[128];
     uint8_t  host_keyboard_layout;
+    double   artic_ratio; /* ARTIC counts per CPU clock */
 } pc98_mb_t;
 
 /* Key mapping enum */
@@ -2476,23 +2477,35 @@ fdc_out(uint16_t port, uint8_t val, void *priv)
     }
 }
 
-/* ARTIC free-running timestamp device at 5Ch-5Fh.  The hardware exposes
- * overlapping 16-bit windows: offset 0 = cycle bits 15:0, offset 1 = 23:8.
- * Byte reads are supplied too because some diagnostics probe them directly. */
+/* ARTIC at 5Ch-5Fh: 24-bit counter at 307.2 kHz (PC-9800 Technical Data
+ * Book, Hardware 1993, p.89).  Word 5Ch = bits 15:0, 5Eh = bits 23:8;
+ * 5Fh reads bits 23:16 (UNDOCUMENTED 9801/9821, io_tstmp.txt). */
+#define PC98_ARTIC_HZ 307200.0
+
+static void
+pc98_artic_reclock(pc98_mb_t *d)
+{
+    d->artic_ratio = PC98_ARTIC_HZ / cpuclock;
+}
+
+static uint32_t
+pc98_artic_count(const pc98_mb_t *d)
+{
+    return (uint32_t) (tsc * d->artic_ratio) & 0x00ffffffu;
+}
+
 static uint8_t
 pc98_artic_inb(uint16_t port, void *priv)
 {
-    (void) priv;
-    const unsigned sh = (unsigned) (port - 0x5cu) * 8u;
-    return (uint8_t) (tsc >> sh);
+    static const uint8_t sh[4] = { 0u, 8u, 8u, 16u };
+    return (uint8_t) (pc98_artic_count((const pc98_mb_t *) priv) >> sh[(port - 0x5cu) & 3u]);
 }
 
 static uint16_t
 pc98_artic_inw(uint16_t port, void *priv)
 {
-    (void) priv;
     const unsigned off = (unsigned) ((port - 0x5cu) >> 1);
-    return (uint16_t) (tsc >> (off * 8u));
+    return (uint16_t) (pc98_artic_count((const pc98_mb_t *) priv) >> (off * 8u));
 }
 
 static void
@@ -2808,6 +2821,7 @@ pc98_install_io(pc98_mb_t *d)
         io_sethandler(p, 1, NULL, NULL, NULL, dma_page_out, NULL, NULL, d);
     for (uint16_t p = 0x50; p <= 0x56; p += 2)
         io_sethandler(p, 1, NULL, NULL, NULL, nmi_ff_out, NULL, NULL, d);
+    pc98_artic_reclock(d);
     io_sethandler(0x5c, 4, pc98_artic_inb, pc98_artic_inw, NULL, NULL, NULL, NULL, d);
     io_sethandler(0x5f, 1, pc98_artic_inb, NULL, NULL, pc98_artic_wait, NULL, NULL, d);
     io_sethandler(0x64, 1, NULL, NULL, NULL, vrtc_clear_out, NULL, NULL, d);
@@ -2929,6 +2943,7 @@ pc98_mb_speed_changed(void *priv)
 {
     pc98_mb_t *d = (pc98_mb_t *) priv;
     pc98_pit_reclock(d);
+    pc98_artic_reclock(d);
 }
 
 static void
