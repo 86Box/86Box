@@ -132,6 +132,11 @@ typedef struct ide_s {
 
     pc_timer_t timer;
 
+    /* A completion held back until the device has had time to finish. */
+    pc_timer_t irq_timer;
+    uint8_t    irq_status;
+    uint8_t    irq_pending;
+
     /* Task file. */
     ide_tf_t *     tf;
 

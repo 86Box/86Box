@@ -551,8 +551,9 @@ ide_wait_for_async_reads(void)
     }
 }
 
-static void ide_atapi_callback(ide_t *ide);
 static void ide_callback(void *priv);
+static void ide_irq_timer(void *priv);
+static void ide_atapi_callback(ide_t *ide);
 static void ide_board_callback(void *priv);
 static void ide_drive_setup(ide_t *dev);
 
@@ -767,8 +768,15 @@ ide_irq_update(ide_board_t *dev, UNUSED(int log))
         picint_common(1 << dev->irq, PIC_IRQ_EDGE, set, NULL);
 }
 
-void
-ide_irq(ide_t *ide, int set, int log)
+/* A command or data phase that the model finishes in no time at all should
+   still keep the device busy for a while: real hardware sets BSY, prepares
+   the block, and only then clears BSY, sets DRQ and asserts INTRQ (ATA-6
+   9.5, Figure 26). Without the window, the host's status poll clears the
+   request before the CPU can take it. */
+#define IDE_COMPLETION_DELAY_US 10
+
+static void
+ide_irq_do(ide_t *ide, int set, int log)
 {
     ide_board_t *board = ide_drive_board(ide);
 
@@ -786,6 +794,51 @@ ide_irq(ide_t *ide, int set, int log)
 
     if (ide->selected)
         ide_irq_update(board, log);
+}
+
+static void
+ide_irq_timer(void *priv)
+{
+    ide_t *ide = (ide_t *) priv;
+
+    if (!ide->irq_pending)
+        return;
+
+    /* The device has finished preparing the block: publish the status
+       that was held back (DRQ, error bits) and interrupt. */
+    ide->tf->atastat = ide->irq_status;
+    ide->irq_pending = 0;
+    ide_irq_do(ide, 1, 1);
+}
+
+void
+ide_irq(ide_t *ide, int set, int log)
+{
+    ide_board_t *board = ide_drive_board(ide);
+
+    if (board == NULL)
+        return;
+
+    if (set) {
+        if (!ide->irq_pending && !(ide->tf->atastat & BSY_STAT)) {
+            /* Hold the completion: busy, no data available yet, no interrupt. */
+            ide->irq_status  = ide->tf->atastat;
+            ide->irq_pending = 1;
+            ide->tf->atastat = (ide->irq_status & ~DRQ_STAT) | BSY_STAT;
+            timer_set_delay_u64(&ide->irq_timer, IDE_COMPLETION_DELAY_US * TIMER_USEC);
+            return;
+        }
+
+        ide_irq_do(ide, set, log);
+        return;
+    }
+
+    /* A Status read while this device is still busy must not cancel the
+       completion that has not been published yet. */
+    if (ide->irq_pending)
+        return;
+
+    ide_irq_do(ide, set, log);
 }
 
 /**
@@ -1947,6 +2000,7 @@ ide_zero(int d)
     dev->selected                      = !(d & 1);
     ide_boards[dev->board]->ide[d & 1] = dev;
     timer_add(&dev->timer, ide_callback, dev, 0);
+    timer_add(&dev->irq_timer, ide_irq_timer, dev, 0);
 }
 
 void
@@ -2689,6 +2743,11 @@ ide_reset_registers(ide_t *ide)
 {
     uint16_t ide_signatures[4] = { 0x7f7f, 0x0000, 0xeb14, 0x7f7f };
 
+    /* A reset drops a command that was still running. */
+    timer_stop(&ide->irq_timer);
+    ide->irq_pending = 0;
+    ide->irq_status  = 0;
+
     ide->tf->atastat  = DRDY_STAT | DSC_STAT;
     ide->tf->error    = 1;
     ide->tf->secount  = 1;
@@ -2974,6 +3033,9 @@ ide_writeb(uint16_t addr, uint8_t val, void *priv)
                 ide->tf->pos      = 0;
             }
 
+            /* A write while the device is busy is dropped: ATA-6 7.4.3 leaves
+               the result indeterminate, and dropping the command leaves the
+               completion that is still being deferred untouched. */
             if ((ide->tf->atastat & (BSY_STAT | DRQ_STAT)) &&
                 ((val != WIN_SRST) || (ide->type != IDE_ATAPI)) &&
                 ((val != WIN_VERIFY) || (prev != WIN_IDENTIFY)))
@@ -4655,6 +4717,7 @@ ide_cf_open(const char *fn, int wp, void (*irq)(int, void *), void *priv)
         ide->channel = i;
         ide->hdd_num = -1;
         timer_add(&ide->timer, ide_callback, ide, 0);
+        timer_add(&ide->irq_timer, ide_irq_timer, ide, 0);
     }
 
     ide_t *ide = &cf->drive[0];
