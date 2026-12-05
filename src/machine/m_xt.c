@@ -116,6 +116,15 @@ static const device_config_t ibmpc_config[] = {
 
             // The following are Diagnostic ROMs.
             {
+                .name          = "Ruud's Diagnostic ROM",
+                .internal_name = "diag_ruuds",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 40960,
+                .files         = { "roms/machines/diagnostic/ruuds_diagnostic_rom_v5.4_8kb.bin", "" }
+            },
+            {
                 .name          = "Supersoft Diagnostics",
                 .internal_name = "diag_supersoft",
                 .bios_type     = BIOS_NORMAL,
@@ -125,13 +134,13 @@ static const device_config_t ibmpc_config[] = {
                 .files         = { "roms/machines/diagnostic/Supersoft_PCXT_8KB.bin", "" }
             },
             {
-                .name          = "Ruud's Diagnostic Rom",
-                .internal_name = "diag_ruuds",
+                .name          = "WindsorPOST",
+                .internal_name = "diag_windsorpost",
                 .bios_type     = BIOS_NORMAL,
                 .files_no      = 1,
                 .local         = 0,
                 .size          = 40960,
-                .files         = { "roms/machines/diagnostic/ruuds_diagnostic_rom_v5.4_8kb.bin", "" }
+                .files         = { "roms/machines/diagnostic/windsorpost_8k.bin", "" }
             },
             {
                 .name          = "XT RAM Test",
@@ -142,15 +151,6 @@ static const device_config_t ibmpc_config[] = {
                 .size          = 40960,
                 .files         = { "roms/machines/diagnostic/xtramtest_8k.bin", "" }
             },
-            {
-                .name          = "WindsorPOST",
-                .internal_name = "diag_windsorpost",
-                .bios_type     = BIOS_NORMAL,
-                .files_no      = 1,
-                .local         = 0,
-                .size          = 40960,
-                .files         = { "roms/machines/diagnostic/windsorpost_8k.bin", "" }
-            },            
             { .files_no = 0 }
         }
     },
@@ -295,6 +295,15 @@ static const device_config_t ibmpc82_config[] = {
 
             // The following are Diagnostic ROMs.
             {
+                .name          = "Ruud's Diagnostic ROM",
+                .internal_name = "diag_ruuds",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 40960,
+                .files         = { "roms/machines/diagnostic/ruuds_diagnostic_rom_v5.4_8kb.bin", "" }
+            },
+            {
                 .name          = "Supersoft Diagnostics",
                 .internal_name = "diag_supersoft",
                 .bios_type = BIOS_NORMAL,
@@ -304,13 +313,13 @@ static const device_config_t ibmpc82_config[] = {
                 .files = { "roms/machines/diagnostic/Supersoft_PCXT_8KB.bin", "" }
             },
             {
-                .name          = "Ruud's Diagnostic Rom",
-                .internal_name = "diag_ruuds",
+                .name          = "WindsorPOST",
+                .internal_name = "diag_windsorpost",
                 .bios_type     = BIOS_NORMAL,
                 .files_no      = 1,
                 .local         = 0,
                 .size          = 40960,
-                .files         = { "roms/machines/diagnostic/ruuds_diagnostic_rom_v5.4_8kb.bin", "" }
+                .files         = { "roms/machines/diagnostic/windsorpost_8k.bin", "" }
             },
             {
                 .name          = "XT RAM Test",
@@ -320,15 +329,6 @@ static const device_config_t ibmpc82_config[] = {
                 .local         = 0,
                 .size          = 40960,
                 .files         = { "roms/machines/diagnostic/xtramtest_8k.bin", "" }
-            },
-            {
-                .name          = "WindsorPOST",
-                .internal_name = "diag_windsorpost",
-                .bios_type     = BIOS_NORMAL,
-                .files_no      = 1,
-                .local         = 0,
-                .size          = 40960,
-                .files         = { "roms/machines/diagnostic/windsorpost_8k.bin", "" }
             },
             { .files_no = 0 }
         }
