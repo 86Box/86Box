@@ -272,6 +272,9 @@ typedef struct sb_t {
     void   *src_wt;
     void   *src_dac2;
 
+    /* The mixer playing the line in (sound_line_monitor_add). */
+    void   *line_mon;
+
     /* The ES188x/ES186x secondary DAC's own source clock and period. */
     const int *dac2_clock;
     double     dac2_rate_latch;
