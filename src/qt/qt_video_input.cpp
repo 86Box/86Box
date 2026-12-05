@@ -6,6 +6,8 @@
 #include <QByteArray>
 #include <QCoreApplication>
 #include <QDebug>
+#include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QImage>
 #include <QImageReader>
@@ -16,10 +18,16 @@
 #include <QStringList>
 #include <QThread>
 #include <QUrl>
+#include <QUuid>
 #include <QWaitCondition>
 #ifdef Q_OS_WIN
-#    include <QUuid>
 #    include <qt_windows.h>
+#else
+#    include <cerrno>
+#    include <fcntl.h>
+#    include <poll.h>
+#    include <sys/stat.h>
+#    include <unistd.h>
 #endif
 
 #include <algorithm>
@@ -325,13 +333,77 @@ ffmpegInputArgs(const QString &input, bool network)
     return args;
 }
 
-/* One FFmpeg process writing raw data to its stdout, read on demand by the
- * thread that owns it. */
+#ifdef Q_OS_WIN
+/* One overlapped read from a pipe, given up when `thread` is asked to stop.
+ * Returns the number of bytes read, 0 at the end of the data or on a stop. */
+DWORD
+readOverlapped(HANDLE pipe, HANDLE event, const QThread *thread, char *buffer, DWORD length)
+{
+    OVERLAPPED operation{};
+    operation.hEvent = event;
+    DWORD count      = 0;
+    if (!ReadFile(pipe, buffer, length, nullptr, &operation)) {
+        if (GetLastError() != ERROR_IO_PENDING)
+            return 0;
+        DWORD result;
+        do {
+            result = WaitForSingleObject(event, 50);
+        } while (result == WAIT_TIMEOUT && !thread->isInterruptionRequested());
+        if (result != WAIT_OBJECT_0) {
+            // Keep the request and its buffer alive until cancellation completes.
+            CancelIoEx(pipe, &operation);
+            GetOverlappedResult(pipe, &operation, &count, TRUE);
+            return 0;
+        }
+    }
+    return GetOverlappedResult(pipe, &operation, &count, FALSE) ? count : 0;
+}
+#endif
+
+/* One FFmpeg process writing raw data to its stdout and, optionally, to a
+ * second output (a named pipe on Windows, a FIFO elsewhere). Each output is
+ * read on demand: stdout by the thread that starts the process, the second
+ * output by one other thread. */
 class FfmpegPipe {
 public:
     ~FfmpegPipe()
     {
         stop();
+    }
+
+    /* Creates the second output and returns the path to give FFmpeg as an
+     * output file, or an empty string. Call before start(). */
+    QString addOutput()
+    {
+#ifdef Q_OS_WIN
+        const QString name = QStringLiteral("\\\\.\\pipe\\86Box-audio-") + QUuid::createUuid().toString();
+        HANDLE        pipe = CreateNamedPipeW(reinterpret_cast<LPCWSTR>(name.utf16()),
+                                              PIPE_ACCESS_INBOUND | FILE_FLAG_OVERLAPPED | FILE_FLAG_FIRST_PIPE_INSTANCE,
+                                              PIPE_REJECT_REMOTE_CLIENTS, 1, 0, 64 * 1024, 0, nullptr);
+        if (pipe == INVALID_HANDLE_VALUE)
+            return {};
+        secondRead.reset(pipe);
+        secondEvent.reset(CreateEventW(nullptr, TRUE, FALSE, nullptr));
+        if (!secondEvent) {
+            secondRead.reset();
+            return {};
+        }
+        secondPath = name;
+#else
+        const QString name = QDir(QDir::tempPath()).filePath(QStringLiteral("86Box-audio-") +
+                                                              QUuid::createUuid().toString(QUuid::WithoutBraces));
+        const QByteArray native = QFile::encodeName(name);
+        if (mkfifo(native.constData(), 0600) != 0)
+            return {};
+        /* A reader that is already there lets FFmpeg open the FIFO at once. */
+        secondFd = ::open(native.constData(), O_RDONLY | O_NONBLOCK);
+        if (secondFd < 0) {
+            ::unlink(native.constData());
+            return {};
+        }
+        secondPath = name;
+#endif
+        return secondPath;
     }
 
     bool start(const QString &executable, const QStringList &args, const QThread *owner)
@@ -383,14 +455,14 @@ public:
         return true;
     }
 
-    /* Returns the number of bytes read; 0 once FFmpeg has finished or the
-     * owning thread is asked to stop. */
+    /* Reads stdout. Returns the number of bytes read; 0 once FFmpeg has
+     * finished or the owning thread is asked to stop. */
     qint64 read(char *buffer, qint64 length)
     {
         if (!process)
             return 0;
 #ifdef Q_OS_WIN
-        const DWORD count = readPipe(buffer, static_cast<DWORD>(length));
+        const DWORD count = readOverlapped(pipeRead.get(), readEvent.get(), thread, buffer, static_cast<DWORD>(length));
         if (!count)
             process->waitForFinished(0);
         return count;
@@ -407,54 +479,238 @@ public:
 #endif
     }
 
-    void stop()
+    /* Reads the second output, from the one thread `reader` that drains it.
+     * Returns 0 at its end or once `reader` is asked to stop. If FFmpeg never
+     * writes it, this waits for the stop. */
+    qint64 readSecond(char *buffer, qint64 length, const QThread *reader)
+    {
+#ifdef Q_OS_WIN
+        if (!secondRead)
+            return 0;
+        if (!secondConnected) {
+            OVERLAPPED operation{};
+            operation.hEvent = secondEvent.get();
+            if (!ConnectNamedPipe(secondRead.get(), &operation)) {
+                const DWORD error = GetLastError();
+                if (error == ERROR_IO_PENDING) {
+                    DWORD result;
+                    do {
+                        result = WaitForSingleObject(secondEvent.get(), 50);
+                    } while (result == WAIT_TIMEOUT && !reader->isInterruptionRequested());
+                    DWORD unused = 0;
+                    if (result != WAIT_OBJECT_0) {
+                        CancelIoEx(secondRead.get(), &operation);
+                        GetOverlappedResult(secondRead.get(), &operation, &unused, TRUE);
+                        return 0;
+                    }
+                    if (!GetOverlappedResult(secondRead.get(), &operation, &unused, FALSE))
+                        return 0;
+                } else if (error != ERROR_PIPE_CONNECTED) {
+                    return 0;
+                }
+            }
+            secondConnected = true;
+        }
+        return readOverlapped(secondRead.get(), secondEvent.get(), reader, buffer, static_cast<DWORD>(length));
+#else
+        if (secondFd < 0)
+            return 0;
+        while (!reader->isInterruptionRequested()) {
+            const ssize_t count = ::read(secondFd, buffer, static_cast<size_t>(length));
+            if (count > 0) {
+                secondConnected = true;
+                return count;
+            }
+            if (count < 0 && errno != EAGAIN && errno != EINTR)
+                return 0;
+            /* End of data, once a writer has been there; before that, an
+             * empty FIFO with no writer yet. */
+            if (count == 0 && secondConnected)
+                return 0;
+            pollfd fd{ secondFd, POLLIN, 0 };
+            if ((::poll(&fd, 1, 50) > 0) && !(fd.revents & POLLIN))
+                QThread::msleep(20); /* hung up with nothing to read */
+        }
+        return 0;
+#endif
+    }
+
+    /* Stops FFmpeg; the outputs stay open until stop(), so a thread still
+     * reading the second output sees its end instead of a closed handle. */
+    void kill()
     {
         if (process && process->state() != QProcess::NotRunning) {
             process->kill();
             process->waitForFinished();
         }
+    }
+
+    void stop()
+    {
+        kill();
         process.reset();
 #ifdef Q_OS_WIN
         pipeRead.reset();
         readEvent.reset();
+        secondRead.reset();
+        secondEvent.reset();
+#else
+        if (secondFd >= 0) {
+            ::close(secondFd);
+            secondFd = -1;
+        }
+        if (!secondPath.isEmpty())
+            ::unlink(QFile::encodeName(secondPath).constData());
 #endif
+        secondPath.clear();
+        secondConnected = false;
     }
 
 private:
 #ifdef Q_OS_WIN
-    DWORD readPipe(char *buffer, DWORD length)
-    {
-        OVERLAPPED operation{};
-        operation.hEvent = readEvent.get();
-        DWORD count      = 0;
-        if (!ReadFile(pipeRead.get(), buffer, length, nullptr, &operation)) {
-            if (GetLastError() != ERROR_IO_PENDING)
-                return 0;
-            DWORD result;
-            do {
-                result = WaitForSingleObject(readEvent.get(), 50);
-            } while (result == WAIT_TIMEOUT && !thread->isInterruptionRequested());
-            if (result != WAIT_OBJECT_0) {
-                // Keep the request and its buffer alive until cancellation completes.
-                CancelIoEx(pipeRead.get(), &operation);
-                GetOverlappedResult(pipeRead.get(), &operation, &count, TRUE);
-                return 0;
-            }
-        }
-        return GetOverlappedResult(pipeRead.get(), &operation, &count, FALSE) ? count : 0;
-    }
-
     PipeHandle pipeRead{ nullptr, CloseHandle };
     PipeHandle readEvent{ nullptr, CloseHandle };
+    PipeHandle secondRead{ nullptr, CloseHandle };
+    PipeHandle secondEvent{ nullptr, CloseHandle };
+#else
+    int secondFd = -1;
 #endif
+    QString                   secondPath;
+    bool                      secondConnected = false;
     std::unique_ptr<QProcess> process;
     const QThread            *thread = nullptr;
 };
 
-/* The source's first audio track as 48 kHz stereo 16-bit PCM, from a second
- * FFmpeg process. Started on the first read, so sources nobody listens to
- * cost nothing. A local file is held back by the buffer (it is consumed in
- * emulated time); a network stream drops its oldest audio instead. */
+/* Up to `seconds` of 48 kHz stereo 16-bit PCM. `position` counts the frames
+ * that have left the front (read, skipped or dropped), so the front frame's
+ * place in the programme is known even after drops. */
+class AudioRing {
+public:
+    explicit AudioRing(size_t seconds)
+        : capacity(VIDEO_INPUT_AUDIO_RATE * 2u * seconds)
+    {
+    }
+
+    /* Appends whole frames. When full, either drops the oldest frames or
+     * waits for room until `writer` is asked to stop. */
+    void push(const int16_t *samples, size_t count, bool dropOldest, const QThread *writer)
+    {
+        QMutexLocker lock(&mutex);
+        for (size_t i = 0; i < count; i += 2) {
+            if (ring.size() >= capacity) {
+                if (dropOldest) {
+                    ring.erase(ring.begin(), ring.begin() + 2);
+                    ++front;
+                } else {
+                    while (ring.size() >= capacity && !writer->isInterruptionRequested())
+                        space.wait(&mutex, 50);
+                    if (writer->isInterruptionRequested())
+                        return;
+                }
+            }
+            ring.push_back(samples[i]);
+            ring.push_back(samples[i + 1]);
+        }
+    }
+
+    size_t read(int16_t *out, size_t frames)
+    {
+        QMutexLocker lock(&mutex);
+        const size_t got = std::min(frames, ring.size() / 2u);
+        std::copy_n(ring.begin(), got * 2u, out);
+        ring.erase(ring.begin(), ring.begin() + static_cast<std::ptrdiff_t>(got * 2u));
+        front += got;
+        if (got)
+            space.wakeAll();
+        return got;
+    }
+
+    /* Drops up to `frames` buffered frames; returns how many. */
+    size_t skip(size_t frames)
+    {
+        QMutexLocker lock(&mutex);
+        const size_t n = std::min(frames, ring.size() / 2u);
+        ring.erase(ring.begin(), ring.begin() + static_cast<std::ptrdiff_t>(n * 2u));
+        front += n;
+        if (n)
+            space.wakeAll();
+        return n;
+    }
+
+    /* Frames decoded and not yet read. */
+    size_t buffered()
+    {
+        QMutexLocker lock(&mutex);
+        return ring.size() / 2u;
+    }
+
+    /* The programme frame at the front of the buffer. */
+    uint64_t position()
+    {
+        QMutexLocker lock(&mutex);
+        return front;
+    }
+
+    void clear()
+    {
+        QMutexLocker lock(&mutex);
+        ring.clear();
+        front = 0;
+        space.wakeAll();
+    }
+
+    void wakeAll()
+    {
+        QMutexLocker lock(&mutex);
+        space.wakeAll();
+    }
+
+private:
+    const size_t capacity; /* samples */
+
+    QMutex              mutex;
+    QWaitCondition      space;
+    std::deque<int16_t> ring;
+    uint64_t            front = 0;
+};
+
+/* Reads s16le stereo PCM from `readChunk` into `ring` until it returns 0.
+ * Returns whether any audio arrived. */
+template <typename ReadChunk>
+bool
+pumpAudio(AudioRing &ring, bool dropOldest, const QThread *thread, ReadChunk readChunk)
+{
+    char   chunk[4096];
+    qint64 held     = 0; /* bytes of a split frame kept from the last read */
+    bool   received = false;
+    while (!thread->isInterruptionRequested()) {
+        const qint64 count = readChunk(chunk + held, static_cast<qint64>(sizeof(chunk)) - held);
+        if (!count)
+            break;
+        received          = true;
+        const qint64 have = held + count;
+        const qint64 used = have & ~qint64(3);
+        int16_t      samples[sizeof(chunk) / 2];
+        memcpy(samples, chunk, static_cast<size_t>(used));
+        ring.push(samples, static_cast<size_t>(used / 2), dropOldest, thread);
+        held = have - used;
+        memmove(chunk, chunk + used, static_cast<size_t>(held));
+    }
+    return received;
+}
+
+QStringList
+ffmpegAudioOutputArgs(const QString &output)
+{
+    return { QStringLiteral("-ac"), QStringLiteral("2"), QStringLiteral("-ar"), QString::number(VIDEO_INPUT_AUDIO_RATE),
+             QStringLiteral("-f"), QStringLiteral("s16le"), output };
+}
+
+/* An audio-only programme (the FM radio): the source's first audio track as
+ * 48 kHz stereo 16-bit PCM. Started on the first read, so programmes nobody
+ * listens to cost nothing. A local file is held back by the buffer (it is
+ * consumed in emulated time); a network stream drops its oldest audio
+ * instead. */
 class FfmpegAudio final : public QThread {
 public:
     FfmpegAudio(QString executable, QString input, bool network)
@@ -465,10 +721,7 @@ public:
     ~FfmpegAudio() override
     {
         requestInterruption();
-        {
-            QMutexLocker lock(&mutex);
-            space.wakeAll();
-        }
+        ring.wakeAll();
         wait();
     }
 
@@ -476,33 +729,7 @@ public:
     {
         if (!isRunning() && !isFinished())
             start(QThread::LowPriority);
-        QMutexLocker lock(&mutex);
-        const size_t got = std::min(frames, ring.size() / 2u);
-        for (size_t i = 0; i < got * 2u; ++i) {
-            out[i] = ring.front();
-            ring.pop_front();
-        }
-        if (got)
-            space.wakeAll();
-        return got;
-    }
-
-    /* Frames decoded and not yet read. */
-    size_t buffered()
-    {
-        QMutexLocker lock(&mutex);
-        return ring.size() / 2u;
-    }
-
-    /* Drops up to `frames` buffered frames (to catch up with the video). */
-    size_t skip(size_t frames)
-    {
-        QMutexLocker lock(&mutex);
-        const size_t n = std::min(frames, ring.size() / 2u);
-        ring.erase(ring.begin(), ring.begin() + static_cast<std::ptrdiff_t>(n * 2u));
-        if (n)
-            space.wakeAll();
-        return n;
+        return ring.read(out, frames);
     }
 
 protected:
@@ -510,70 +737,39 @@ protected:
     {
         QStringList args = ffmpegInputArgs(input, network);
         args << QStringLiteral("-map") << QStringLiteral("0:a:0") << QStringLiteral("-vn") << QStringLiteral("-sn")
-             << QStringLiteral("-dn") << QStringLiteral("-ac") << QStringLiteral("2") << QStringLiteral("-ar")
-             << QString::number(VIDEO_INPUT_AUDIO_RATE) << QStringLiteral("-f") << QStringLiteral("s16le")
-             << QStringLiteral("pipe:1");
+             << QStringLiteral("-dn") << ffmpegAudioOutputArgs(QStringLiteral("pipe:1"));
 
         do {
             FfmpegPipe pipe;
             if (!pipe.start(executable, args, this))
                 return;
-            char   chunk[4096];
-            qint64 held     = 0; /* bytes of a split sample kept from the last read */
-            bool   received = false;
-            while (!isInterruptionRequested()) {
-                const qint64 count = pipe.read(chunk + held, static_cast<qint64>(sizeof(chunk)) - held);
-                if (!count)
-                    break;
-                received          = true;
-                const qint64 have = held + count;
-                const qint64 used = have & ~qint64(3);
-                QMutexLocker lock(&mutex);
-                for (qint64 i = 0; i < used; i += 2) {
-                    if (ring.size() >= kCapacity) {
-                        if (network) {
-                            ring.pop_front();
-                        } else {
-                            while (ring.size() >= kCapacity && !isInterruptionRequested())
-                                space.wait(&mutex, 50);
-                            if (isInterruptionRequested())
-                                break;
-                        }
-                    }
-                    int16_t sample;
-                    memcpy(&sample, chunk + i, sizeof(sample));
-                    ring.push_back(sample);
-                }
-                held = have - used;
-                memmove(chunk, chunk + used, static_cast<size_t>(held));
-            }
+            const bool received = pumpAudio(ring, network, this,
+                                            [&pipe](char *buf, qint64 len) { return pipe.read(buf, len); });
             pipe.stop();
             if (!received)
                 return; /* no audio track (or FFmpeg failed): stay silent */
-            if (network) {
-                QMutexLocker lock(&mutex);
-                if (!isInterruptionRequested())
-                    space.wait(&mutex, 1000);
-            }
+            for (int i = 0; network && (i < 20) && !isInterruptionRequested(); ++i)
+                QThread::msleep(50);
         } while (network && !isInterruptionRequested());
     }
 
 private:
-    /* One second of stereo samples. */
-    static constexpr size_t kCapacity = VIDEO_INPUT_AUDIO_RATE * 2u;
-
-    QString             executable, input;
-    bool                network;
-    QMutex              mutex;
-    QWaitCondition      space;
-    std::deque<int16_t> ring;
+    QString   executable, input;
+    bool      network;
+    AudioRing ring{ 1 };
 };
 
+/* A video file or stream. One FFmpeg process decodes both the first video
+ * and the first audio track, so they share one timeline: raw video on
+ * stdout, paced by the emulated clock, and 48 kHz audio on a second output
+ * that is drained all the time (FFmpeg would stall the video if it filled).
+ * Both outputs start at the programme's time 0, so frame n and audio frame s
+ * are (n - 1) frame periods and s / 48000 s into it, on every loop. */
 class FfmpegSource final : public QThread, public HostSource {
 public:
     FfmpegSource(QString executable, QString input, bool network, video_input_standard_t standard)
         : executable(executable), input(input), network(network), standard(standard),
-          is50Hz(video_input_standard_is_50hz(standard)), audio(executable, input, network)
+          is50Hz(video_input_standard_is_50hz(standard))
     {
     }
 
@@ -590,6 +786,7 @@ public:
             paused = false;
             wake.wakeAll();
         }
+        audio.wakeAll();
         wait();
     }
 
@@ -654,14 +851,13 @@ public:
             tick(video_input_get_emu_time_us());
             due = mediaUs * VIDEO_INPUT_AUDIO_RATE / 1000000u;
         }
-        if ((audioFrames + kAudioSlack) < due)
-            audioFrames += audio.skip(static_cast<size_t>(due - audioFrames));
+        uint64_t position = audio.position();
+        if ((position + kAudioSlack) < due)
+            position += audio.skip(static_cast<size_t>(due - position));
         const uint64_t limit = due + frames + kAudioSlack;
-        if (audioFrames >= limit)
+        if (position >= limit)
             return 0;
-        const size_t got = audio.read(buf, std::min<size_t>(frames, static_cast<size_t>(limit - audioFrames)));
-        audioFrames += got;
-        return got;
+        return audio.read(buf, std::min<size_t>(frames, static_cast<size_t>(limit - position)));
     }
 
 protected:
@@ -670,22 +866,54 @@ protected:
         const uint32_t height    = is50Hz ? VIDEO_INPUT_PAL_HEIGHT : VIDEO_INPUT_NTSC_HEIGHT;
         const int      frameSize = static_cast<int>(VIDEO_INPUT_WIDTH * height * 2u);
         const QString  filter    = QStringLiteral(
-            "fps=%1,scale=%2:%3:force_original_aspect_ratio=decrease:force_divisible_by=2"
+            "fps=%1:start_time=0,scale=%2:%3:force_original_aspect_ratio=decrease:force_divisible_by=2"
             ":out_color_matrix=bt601:out_range=tv,pad=%2:%3:(ow-iw)/2:(oh-ih)/2,setsar=1")
                                       .arg(is50Hz ? QStringLiteral("25") : QStringLiteral("30000/1001"))
                                       .arg(VIDEO_INPUT_WIDTH)
                                       .arg(height);
-        QStringList args = ffmpegInputArgs(input, network);
-        args << QStringLiteral("-map") << QStringLiteral("0:v:0")
-             << QStringLiteral("-an") << QStringLiteral("-sn") << QStringLiteral("-dn")
-             << QStringLiteral("-vf") << filter << QStringLiteral("-pix_fmt") << QStringLiteral("uyvy422")
-             << QStringLiteral("-threads:v") << QStringLiteral("1")
-             << QStringLiteral("-f") << QStringLiteral("rawvideo") << QStringLiteral("pipe:1");
+        /* FFmpeg refuses an output with no streams, so a source without
+         * audio is retried without the audio output. */
+        bool withAudio = true;
+        bool retry     = false;
 
         do {
-            FfmpegPipe pipe;
+            FfmpegPipe  pipe;
+            QStringList args = ffmpegInputArgs(input, network);
+            args << QStringLiteral("-map") << QStringLiteral("0:v:0")
+                 << QStringLiteral("-vf") << filter << QStringLiteral("-pix_fmt") << QStringLiteral("uyvy422")
+                 << QStringLiteral("-threads:v") << QStringLiteral("1")
+                 << QStringLiteral("-f") << QStringLiteral("rawvideo") << QStringLiteral("pipe:1");
+            const QString audioPath = withAudio ? pipe.addOutput() : QString();
+            if (!audioPath.isEmpty()) {
+                args << QStringLiteral("-y") << QStringLiteral("-map") << QStringLiteral("0:a:0?")
+                     << QStringLiteral("-af") << QStringLiteral("aresample=%1:async=1:first_pts=0").arg(VIDEO_INPUT_AUDIO_RATE)
+                     << ffmpegAudioOutputArgs(audioPath);
+            }
+
+            /* Each run starts both outputs at the programme's time 0. */
+            audio.clear();
+            {
+                QMutexLocker lock(&mutex);
+                pending.reset();
+                sequence    = 0;
+                mediaUs     = 0;
+                dueSequence = 1;
+                hasTimeBase = false;
+            }
             if (!pipe.start(executable, args, this))
                 return;
+
+            bool                     audioReceived = false;
+            std::unique_ptr<QThread> drain;
+            if (!audioPath.isEmpty()) {
+                drain.reset(QThread::create([this, &pipe, &audioReceived] {
+                    const QThread *self = QThread::currentThread();
+                    audioReceived       = pumpAudio(audio, true, self, [&pipe, self](char *buf, qint64 len) {
+                        return pipe.readSecond(buf, len, self);
+                    });
+                }));
+                drain->start(QThread::LowPriority);
+            }
 
             QByteArray buffer(frameSize, Qt::Uninitialized);
             int        filled   = 0;
@@ -729,15 +957,30 @@ protected:
                 buffer   = QByteArray(frameSize, Qt::Uninitialized);
                 filled   = 0;
             }
+            pipe.kill();
+            if (drain) {
+                drain->requestInterruption();
+                audio.wakeAll();
+                drain->wait();
+            }
             pipe.stop();
-            if (!received && !isInterruptionRequested())
+
+            retry = false;
+            if (!received && !isInterruptionRequested()) {
+                if (withAudio && !audioReceived) {
+                    withAudio = false;
+                    retry     = true;
+                    continue;
+                }
                 qWarning("Video input: FFmpeg returned no usable video frames");
+                withAudio = true;
+            }
             if (network) {
                 QMutexLocker lock(&mutex);
                 if (!isInterruptionRequested())
                     wake.wait(&mutex, 1000);
             }
-        } while (network && !isInterruptionRequested());
+        } while ((retry || network) && !isInterruptionRequested());
     }
 
 private:
@@ -786,12 +1029,13 @@ private:
     uint64_t                     lastEmuTimeUs = 0;
     uint64_t                     mediaUs       = 0; /* the file's clock: emulated time it has played */
     uint64_t                     dueSequence   = 1; /* the frame due on that clock */
-    uint64_t                     audioFrames   = 0; /* audio frames handed out or skipped */
     QMutex                       mutex;
     QWaitCondition               wake;
     std::shared_ptr<SharedFrame> pending, current;
     Clock::time_point            pendingAt{}, currentAt{};
-    FfmpegAudio                  audio;
+    /* FFmpeg's queues hold the video about 1.5 s behind the audio it has
+     * already written, so the buffer keeps more than that. */
+    AudioRing                    audio{ 4 };
 };
 
 bool
