@@ -28,7 +28,7 @@ monitor_t             monitors[MONITORS_NUM];
 int                   monitor_index_global, frames;
 static mem_mapping_t *maps[12];
 static unsigned       map_count;
-static int            vx_roms, bx4_roms, font_roms = 1;
+static int            vx_roms, bx4_roms, ap2_roms, font_roms = 1;
 static unsigned       vrtc_raises;
 static int            timer_patch_option;
 static int            continuous_vrtc_option;
@@ -58,9 +58,11 @@ rom_fopen(const char *path, char *mode)
     if (strstr(path, "pc9801/ipl.rom") && vx_roms) {
         size = 0x30000;
         seed = 3;
-    } else if (strstr(path, "pc9801bx4/pc98BANK") && bx4_roms) {
+    } else if (strstr(path, "pc9801bx4/PC98BANK") && bx4_roms) {
         size = 0x8000;
-        seed = 10 + (strstr(path, "pc98BANK")[8] - '0');
+        seed = 10 + (strstr(path, "PC98BANK")[8] - '0');
+    } else if (strstr(path, "pc9821ap2/phd0104.rom") && ap2_roms) {
+        size = 0x80000;
     } else if (font_roms && strstr(path, "/font.rom"))
         size = PC98_FONT_DUMP_SIZE;
     else if (font_roms && strstr(path, "24256c-x"))
@@ -74,6 +76,12 @@ rom_fopen(const char *path, char *mode)
         fputc((seed * 31 + (i >> 8) + i) & 255, f);
     rewind(f);
     return f;
+}
+FILE *
+nvr_fopen(char *name, char *mode)
+{
+    CHECK(!strcmp(name, "pc9821ap2.sram"));
+    return mode[0] == 'w' ? tmpfile() : NULL;
 }
 int
 rom_present(const char *p)
@@ -789,6 +797,48 @@ test_continuous_vrtc(void)
     pc9801_video_device.close(d);
 }
 
+static void
+test_ap2_backup_ram(void)
+{
+    map_count = 0;
+    ap2_roms = 1;
+    pc98_86box_t *d = pc9821ap2_video_device.init(&pc9821ap2_video_device);
+    CHECK(d != NULL);
+    if (!d)
+        return;
+
+    pc98_outb(0xa1, 0x20, d);
+    pc98_outb(0xa3, 0x56, d);
+    pc98_outb(0xa5, 0x23, d);
+    CHECK(pc98_inb(0xa9, d) == 0xff);
+    pc98_outb(0xa9, 0x35, d);
+    CHECK(mem_readb_phys(0xa4007) == 0x35);
+    mem_writeb_phys(0xa4027, 0x69);
+    CHECK(pc98_inb(0xa9, d) == 0x69);
+
+    pc98_outb(0xa5, 0x03, d);
+    CHECK(pc98_inb(0xa9, d) == 0xff); /* Other half of the same CG cell. */
+    pc98_outb(0xa5, 0x23, d);
+    pc98_outb(0xa3, 0x57, d);
+    CHECK(pc98_inb(0xa9, d) == 0xff);
+    pc98_outb(0xa9, 0x97, d);
+    pc98_outb(0xa3, 0x56, d);
+    CHECK(pc98_inb(0xa9, d) == 0x69);
+
+    pc98_outb(0x68, 0x0b, d); /* Same CG latches, gaiji dot-access bank. */
+    pc98_outb(0xa9, 0xa5, d);
+    CHECK(mem_readb_phys(0xa4007) == 0xa5);
+    pc98_outb(0x68, 0x0a, d);
+    CHECK(mem_readb_phys(0xa4007) == 0x69);
+
+    pc98_reset(d);
+    pc98_outb(0xa1, 0x20, d);
+    pc98_outb(0xa3, 0x57, d);
+    pc98_outb(0xa5, 0x23, d);
+    CHECK(pc98_inb(0xa9, d) == 0x97);
+    pc9821ap2_video_device.close(d);
+}
+
 int
 main(void)
 {
@@ -831,6 +881,7 @@ main(void)
     test_gdc_clock_domains();
     test_gdc_vertical_blank_status();
     test_vram_stock_waits_and_upgrades();
+    test_ap2_backup_ram();
     printf("PC-98 video mappings and rendering: %u checks, %u failures\n", checks, failures);
     return failures ? 1 : 0;
 }
