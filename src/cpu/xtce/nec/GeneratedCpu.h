@@ -328,6 +328,10 @@ public:
 
             k = (adjust_auxiliary_ ? 0x06 : 0) | (decimal && adjust_carry_ ? 0x60 : 0);
         }
+        else {
+            // Outside the mask and adjust operations, K is the all-ones constant.
+            k = 0xffff;
+        }
 
         return k;
     }
