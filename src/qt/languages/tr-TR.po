@@ -297,13 +297,7 @@ msgstr ""
 msgid "Select image"
 msgstr ""
 
-msgid "Images (%1);;All files (*)"
-msgstr ""
-
 msgid "Select video file"
-msgstr ""
-
-msgid "Video files (*.mp4 *.mkv *.avi *.mov *.webm *.mpg *.mpeg *.m4v *.wmv *.ts *.gif);;All files (*)"
 msgstr ""
 
 msgid "Two stations are on %1. Give each station its own channel."
@@ -795,9 +789,6 @@ msgid "Tone frequency in Hz (1000 if empty)"
 msgstr ""
 
 msgid "Select audio file"
-msgstr ""
-
-msgid "Audio and video files (*.mp3 *.ogg *.opus *.flac *.wav *.m4a *.aac *.wma *.mp4 *.mkv *.avi *.webm);;All files (*)"
 msgstr ""
 
 msgid "Two stations are on %1 MHz. Give each station its own frequency."
@@ -5141,16 +5132,10 @@ msgstr ""
 msgid "Makes breakpoints set in the debug registers (DR0 to DR7) trigger on 486 and later processors. Only needed by debuggers and software that relies on them."
 msgstr ""
 
-msgid "Could not fix VHD timestamp"
-msgstr ""
-
 msgid "Invalid disk image header or unsupported sector size."
 msgstr ""
 
 msgid "&Use Host Floppy Drive"
-msgstr ""
-
-msgid "Make sure the file is being saved to a writable directory"
 msgstr ""
 
 msgid "Drive not empty"
@@ -5256,18 +5241,6 @@ msgid "Video file was not found."
 msgstr ""
 
 msgid "Unsupported video input mode."
-msgstr ""
-
-msgid "Num Lock"
-msgstr ""
-
-msgid "Caps Lock"
-msgstr ""
-
-msgid "Scroll Lock"
-msgstr ""
-
-msgid "Kana Lock"
 msgstr ""
 
 msgid "Port Forwarding…"
