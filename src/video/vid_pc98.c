@@ -36,6 +36,7 @@
 #define PC98_KANJI_X03_PATH       "roms/machines/pc9801/24256c-x03.bin"
 #define PC98_KANJI_X04_PATH       "roms/machines/pc9801/24256c-x04.bin"
 #define PC9821AP2_BACKUP_RAM_FILE "pc9821ap2.sram"
+#define PC9821AP2_MEMSW_FILE      "pc9821ap2.memsw"
 
 #define PC98_DEFAULT_ACTIVE_START 25u
 #define PC98_DEFAULT_ACTIVE_END   425u
@@ -1301,6 +1302,35 @@ pc98_bx4_available(void)
     return pc9801_video_firmware_available_for_model(PC98_MODEL_BX4);
 }
 
+/* The Ap2 memory switches sit in battery-backed RAM behind the tail of text
+ * VRAM, so they keep their values across power cycles.  Whether POST then
+ * keeps them is the guest's choice: SETUP's memory-switch option (DIP SW2-5)
+ * makes the BIOS rewrite its defaults at every boot.  Without a saved image
+ * the NEC defaults from pc98_video_init() stay in place. */
+static void
+pc98_memsw_load(pc98_video_t *v)
+{
+    uint8_t memsw[sizeof(v->memsw)];
+    FILE   *f = nvr_fopen(PC9821AP2_MEMSW_FILE, "rb");
+
+    if (!f)
+        return;
+    if (fread(memsw, 1, sizeof(memsw), f) == sizeof(memsw))
+        memcpy(v->memsw, memsw, sizeof(memsw));
+    fclose(f);
+}
+
+static void
+pc98_memsw_save(const pc98_video_t *v)
+{
+    FILE *f = nvr_fopen(PC9821AP2_MEMSW_FILE, "wb");
+
+    if (f) {
+        (void) fwrite(v->memsw, 1, sizeof(v->memsw), f);
+        fclose(f);
+    }
+}
+
 static void *
 pc98_init(const device_t *info)
 {
@@ -1318,6 +1348,8 @@ pc98_init(const device_t *info)
 
     d->model = (pc98_model_t) info->local;
     d->core.has_pegc = d->model == PC98_MODEL_AP2;
+    if (d->model == PC98_MODEL_AP2)
+        pc98_memsw_load(&d->core);
     d->continuous_vrtc = (d->model == PC98_MODEL_VX) && machine_get_config_int("continuous_vrtc");
     d->override_cpu_type = (d->model == PC98_MODEL_VX) && machine_get_config_int("override_cpu_type");
     d->ipl   = pc98_ipl_load_for_model(d->model);
@@ -1475,6 +1507,9 @@ pc98_close(void *priv)
     timer_disable(&d->gdc_timer);
     if (pc98_active == d)
         pc98_active = NULL;
+
+    if (d->model == PC98_MODEL_AP2)
+        pc98_memsw_save(&d->core);
 
     if (d->core.backup_ram_dirty) {
         FILE *f = nvr_fopen(PC9821AP2_BACKUP_RAM_FILE, "wb");
