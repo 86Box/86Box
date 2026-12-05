@@ -634,20 +634,32 @@ MainWindow::MainWindow(QWidget *parent)
     connect(resize_timer, &QTimer::timeout, this, [this] {
         /* Full screen came in the meantime; leaving it resizes the window
            to the guest's size of then */
-        if (!video_fullscreen)
-            applyResizeContents(resize_pending_w, resize_pending_h);
+        if (resize_pending) {
+            resize_pending = false;
+            if (!video_fullscreen) {
+                applyResizeContents(resize_pending_w, resize_pending_h);
+                resize_timer->start();
+            }
+        }
     });
     connect(this, &MainWindow::resizeContentsGuest, this, [this](int w, int h) {
-        resize_pending_w = w;
-        resize_pending_h = h;
-        if (!resize_timer->isActive())
+        if (!resize_timer->isActive()) {
+            resize_pending = false;
+            if (!video_fullscreen)
+                applyResizeContents(w, h);
             resize_timer->start();
+        } else {
+            resize_pending_w = w;
+            resize_pending_h = h;
+            resize_pending   = true;
+        }
     });
     /* The UI's own resizes (status bar, tool bar, full screen, scaling) take
        effect at once, as their callers expect */
     connect(this, &MainWindow::resizeContents, this, [this](int w, int h) {
         /* made from the guest's current size, which a waiting guest resize
            would only set again later */
+        resize_pending = false;
         resize_timer->stop();
         applyResizeContents(w, h);
     });
@@ -1857,6 +1869,7 @@ MainWindow::on_actionFullscreen_triggered()
         if ((mouse_type != MOUSE_TYPE_NONE) || machine_has_mouse())
             emit setMouseCapture(true);
         video_fullscreen = 1;
+        resize_pending   = false;
         resize_timer->stop();
         pclog("Full screen: %ix%i\n", QWIDGETSIZE_MAX, QWIDGETSIZE_MAX);
         setFixedSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX);

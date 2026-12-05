@@ -128,11 +128,6 @@ typedef struct codeblock_t {
       for itself resets smc_strikes to 0. Kept per block, so code that is
       rewritten often does not keep other code on its page from compiling.*/
     uint8_t  smc_strikes;
-    /*Versions swapped in since the block was last compiled
-      (codegen_block_swap_version()), up to 255*/
-    uint8_t  smc_swaps;
-    /*1 + the codegen_poly[] entry the block runs through, 0 = none*/
-    uint16_t poly;
     /*Set by the block's start when a CODEBLOCK_ALU_FAMILY opcode is no
       longer one of the family: it left without running anything*/
     uint8_t  family_miss;
@@ -217,36 +212,6 @@ codegen_block_written(const codeblock_t *block, uint32_t addr, int len)
     }
     return 0;
 }
-
-/*Backends with CODEGEN_BACKEND_HAS_POLY: a one-chunk byte-mask block that keeps being rewritten between a few
-  versions of its code runs through a trampoline instead
-  (codegen_poly_tramp[]): a routine compares the chunk's bytes with each
-  version's and goes to the one that matches, or back to the C loop with
-  miss set. Its page_mask is 0 meanwhile, so writes to the chunk do not
-  invalidate it; the comparison is what makes it safe to run.*/
-#    define CODEGEN_POLY_NR       64
-#    define CODEGEN_POLY_VERSIONS 6
-typedef struct codegen_poly_version_t {
-    uint64_t m[16];    /*The version's code bytes in the chunk and the next one on
-                         its page, as a byte mask per word*/
-    uint64_t c[16];    /*Their values*/
-    uint8_t *entry;    /*Its link entry*/
-    uint64_t two;      /*Nonzero if it has code in the next chunk*/
-} codegen_poly_version_t;
-typedef struct codegen_poly_t {
-    uint8_t      **mem_exec;   /*&_mem_exec[] of the chunk's page*/
-    const uint8_t *exec;       /*What it held when the versions were compiled*/
-    const uint8_t *code;       /*The chunk, through exec*/
-    uint8_t      **mem_exec_2; /*The same for the next chunk, on this page or the next one*/
-    const uint8_t *exec_2;
-    const uint8_t *code_2;     /*64 bytes before that chunk, through exec_2*/
-    uint32_t       nr;       /*Versions, 0 = entry free*/
-    uint32_t       miss;     /*Set by the routine when none matched*/
-    codegen_poly_version_t v[CODEGEN_POLY_VERSIONS];
-} codegen_poly_t;
-extern codegen_poly_t codegen_poly[CODEGEN_POLY_NR];
-extern void          *codegen_poly_tramp[CODEGEN_POLY_NR];
-extern void           codegen_poly_drop(codeblock_t *block);
 
 /*The opcodes of a CODEBLOCK_ALU_FAMILY block's family instructions, through
   their host pointers, as the block being compiled has them so far*/

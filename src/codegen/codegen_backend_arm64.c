@@ -3259,100 +3259,6 @@ build_fst80_routine(codeblock_t *block)
     host_arm64_RET(block, REG_X30);
 }
 
-#    ifdef CODEGEN_BACKEND_HAS_POLY
-void *codegen_poly_tramp[CODEGEN_POLY_NR];
-
-/*The trampolines of codegen_poly[], and the routine they go to. A
-  trampoline is a block's start, entered as one is (codegen_enter_block()
-  or linked): X1 = its entry and on. The routine compares the chunk, and
-  the next one through its own mapping, with each version in turn, eight
-  words of bytes a chunk under the version's mask, and
-  goes to the link entry of the first that matches, which runs on as if
-  linked to; with none, or a chunk's mapping changed, it sets miss and
-  leaves to the C loop as at the block's start.*/
-static void
-build_poly_routines(codeblock_t *block)
-{
-    uint8_t  *rout;
-    uint8_t  *loop;
-    uint32_t *mapped;
-    uint32_t *mapped_2;
-    uint32_t *differ[16];
-    uint32_t *one_chunk = NULL;
-    uint32_t *more;
-    uint32_t *none;
-
-    _Static_assert(sizeof(codegen_poly_version_t) == 272, "versions are 272 bytes apart");
-
-    codegen_alloc(block, BLOCK_MAX - 4);
-    rout = &block_write_data[block_pos];
-    /*X2 = the chunk, W4 = versions left, X5 = the version*/
-    host_arm64_LDR_IMM_X(block, REG_X2, REG_X1, offsetof(codegen_poly_t, mem_exec));
-    host_arm64_LDR_IMM_X(block, REG_X2, REG_X2, 0);
-    host_arm64_LDR_IMM_X(block, REG_X3, REG_X1, offsetof(codegen_poly_t, exec));
-    host_arm64_CMPX_REG(block, REG_X2, REG_X3);
-    mapped = host_arm64_BNE_(block);
-    host_arm64_LDR_IMM_X(block, REG_X6, REG_X1, offsetof(codegen_poly_t, mem_exec_2));
-    host_arm64_LDR_IMM_X(block, REG_X6, REG_X6, 0);
-    host_arm64_LDR_IMM_X(block, REG_X3, REG_X1, offsetof(codegen_poly_t, exec_2));
-    host_arm64_CMPX_REG(block, REG_X6, REG_X3);
-    mapped_2 = host_arm64_BNE_(block);
-    /*X6 = 64 bytes before the next chunk*/
-    host_arm64_LDR_IMM_X(block, REG_X6, REG_X1, offsetof(codegen_poly_t, code_2));
-    host_arm64_LDR_IMM_X(block, REG_X2, REG_X1, offsetof(codegen_poly_t, code));
-    host_arm64_LDR_IMM_W(block, REG_W4, REG_X1, offsetof(codegen_poly_t, nr));
-    host_arm64_ADDX_IMM(block, REG_X5, REG_X1, offsetof(codegen_poly_t, v));
-    loop = &block_write_data[block_pos];
-    /*Word by word, a word with no code bytes passed over: most of a chunk
-      is not the version's code. The first that differs goes on to the next
-      version*/
-    for (int w = 0; w < 16; w++) {
-        uint32_t *skip;
-
-        /*The next chunk only for a version with code there*/
-        if (w == 8) {
-            host_arm64_LDR_IMM_X(block, REG_X9, REG_X5, offsetof(codegen_poly_version_t, two));
-            one_chunk = host_arm64_CBZ_SHORT_(block, REG_X9);
-        }
-
-        host_arm64_LDR_IMM_X(block, REG_X9, REG_X5, offsetof(codegen_poly_version_t, m) + w * 8);
-        skip = host_arm64_CBZ_SHORT_(block, REG_X9);
-        host_arm64_LDR_IMM_X(block, REG_X7, (w < 8) ? REG_X2 : REG_X6, w * 8);
-        host_arm64_LDR_IMM_X(block, REG_X8, REG_X5, offsetof(codegen_poly_version_t, c) + w * 8);
-        host_arm64_EORX_REG(block, REG_X7, REG_X7, REG_X8, 0);
-        host_arm64_TSTX_REG(block, REG_X7, REG_X9);
-        differ[w] = host_arm64_BNE_SHORT_(block);
-        host_arm64_short_branch_set_offset(skip, &block_write_data[block_pos]);
-    }
-    host_arm64_short_branch_set_offset(one_chunk, &block_write_data[block_pos]);
-    host_arm64_LDR_IMM_X(block, REG_X15, REG_X5, offsetof(codegen_poly_version_t, entry));
-    host_arm64_BR(block, REG_X15);
-    for (int w = 0; w < 16; w++)
-        host_arm64_short_branch_set_offset(differ[w], &block_write_data[block_pos]);
-    host_arm64_ADDX_IMM(block, REG_X5, REG_X5, sizeof(codegen_poly_version_t));
-    host_arm64_SUB_IMM(block, REG_W4, REG_W4, 1);
-    host_arm64_CMP_IMM(block, REG_W4, 0);
-    more = host_arm64_BNE_(block);
-    host_arm64_branch_set_offset(more, loop);
-    none = host_arm64_B_(block);
-    host_arm64_branch_set_offset(mapped, &block_write_data[block_pos]);
-    host_arm64_branch_set_offset(mapped_2, &block_write_data[block_pos]);
-    host_arm64_branch_set_offset(none, &block_write_data[block_pos]);
-    host_arm64_MOVZ_IMM(block, REG_W2, 1);
-    host_arm64_STR_IMM_W(block, REG_W2, REG_X1, offsetof(codegen_poly_t, miss));
-    host_arm64_B(block, codegen_exit_rout);
-
-    for (int c = 0; c < CODEGEN_POLY_NR; c++) {
-        codegen_alloc(block, 64);
-        codegen_poly_tramp[c] = &block_write_data[block_pos];
-        if ((uint8_t *) &block_write_data[block_pos] != ((uint8_t *) codegen_poly_tramp[c] + CODEGEN_LINK_ENTRY_OFFSET))
-            fatal("build_poly_routines - link entry not where a block's is\n");
-        host_arm64_MOVX_IMM(block, REG_X1, (uint64_t) (uintptr_t) &codegen_poly[c]);
-        host_arm64_B(block, rout);
-    }
-}
-#    endif
-
 static void
 build_exit_charged(codeblock_t *block, void **entries, int nr, void *route)
 {
@@ -3480,9 +3386,6 @@ codegen_backend_init(void)
 #    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
     build_link_routine(block);
     build_link_set_routine(block);
-#    endif
-#    ifdef CODEGEN_BACKEND_HAS_POLY
-    build_poly_routines(block);
 #    endif
     build_fld80_routine(block);
     build_fst80_routine(block);

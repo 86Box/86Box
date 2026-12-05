@@ -176,14 +176,6 @@ static smc_page_t smc_pages[SMC_PAGES];
   (codegen_block_swap_version())*/
 static codeblock_t *check_flush_keep;
 
-#ifdef CODEGEN_BACKEND_HAS_POLY
-codegen_poly_t  codegen_poly[CODEGEN_POLY_NR];
-/*The block each entry of codegen_poly[] is for*/
-static uint32_t poly_owner[CODEGEN_POLY_NR];
-/*The dirty bits of a poly block's next chunk on the next page: none, as
-  its routine compares that chunk*/
-static uint64_t poly_dirty_none;
-#endif
 static uint16_t        block_version_free_list;
 static uint16_t        block_version_hand = 1;
 /*Records in BLOCK_VERSION_KEPT: with none, a full pool has nothing to free*/
@@ -333,7 +325,6 @@ codegen_alu_family_miss(codeblock_t *block)
 {
     page_t *page = &pages[block->phys >> 12];
 
-    codegen_poly_drop(block);
     block->family_miss     = 0;
     block->family_miss_tsc = tsc;
     /*A slot that changed kind: the next compile takes all eight in every
@@ -374,7 +365,7 @@ codegen_alu_family_miss(codeblock_t *block)
     /*Its first byte left out of its code (codegen_block_end_recompile()): that
       is the opcode now out of the family, or code again, for the write to
       reach the block*/
-    if (!block->page_mask && !block->poly)
+    if (!block->page_mask)
         block->page_mask = (uint64_t) 1 << (block->pc & PAGE_MASK_MASK);
     if (block->dirty_mask) {
         *block->dirty_mask |= block->page_mask ? block->page_mask : 1;
@@ -382,52 +373,10 @@ codegen_alu_family_miss(codeblock_t *block)
     }
 }
 
-/*The block leaves its trampoline (codegen.h): it gets back the code of the
-  version it held as it went in and that version's bytes, marked dirty, so
-  that the next visit finds out which version the chunk holds now.*/
-void
-codegen_poly_drop(codeblock_t *block)
-{
-#ifdef CODEGEN_BACKEND_HAS_POLY
-    const uint32_t block_nr = get_block_nr(block);
-    const uint16_t cur      = block_version_cur[block_nr];
-    page_t        *page     = &pages[block->phys >> 12];
-
-    if (!block->poly)
-        return;
-    if (block->dirty_mask2 == &poly_dirty_none)
-        block->dirty_mask2 = &pages[block->phys_2 >> 12].byte_dirty_mask[(block->phys_2 >> PAGE_BYTE_MASK_SHIFT) & PAGE_BYTE_MASK_OFFSET_MASK];
-    codegen_poly[block->poly - 1].nr   = 0;
-    codegen_poly[block->poly - 1].miss = 0;
-    block->poly                        = 0;
-    if (block->head_mem_block)
-        block->data = codeblock_allocator_get_ptr(block->head_mem_block);
-    block->page_mask = cur ? block_versions[cur].page_mask : 0;
-    if (block->page_mask && block->dirty_mask) {
-        *block->dirty_mask |= block->page_mask;
-        page->dirty_mask |= (uint64_t) 1 << ((block->phys >> PAGE_MASK_SHIFT) & PAGE_MASK_MASK);
-    }
-    /*and its next chunk's, which poly_enter() cleared with it*/
-    block->page_mask2 = cur ? block_versions[cur].page_mask2 : 0;
-    if (block->page_mask2 && block->dirty_mask2) {
-        *block->dirty_mask2 |= block->page_mask2;
-        pages[block->phys_2 >> 12].dirty_mask |= (uint64_t) 1 << ((block->phys_2 >> PAGE_MASK_SHIFT) & PAGE_MASK_MASK);
-    }
-#    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
-    codegen_link_block_changed(block);
-#    endif
-#else
-    (void) block;
-#endif
-}
-
 static void
 block_version_free(uint16_t nr)
 {
     block_version_t *v = &block_versions[nr];
-
-    if (v->head_mem_block && (v->owner < BLOCK_SIZE) && codeblock[v->owner].poly)
-        codegen_poly_drop(&codeblock[v->owner]);
 
     if ((v->state == BLOCK_VERSION_KEPT) && v->head_mem_block)
         codegen_allocator_free_version(v->head_mem_block);
@@ -942,7 +891,6 @@ const int codegen_has_block_link = 0;
 static void
 block_free_list_add(codeblock_t *block)
 {
-    codegen_poly_drop(block);
 #ifndef RELEASE_BUILD
     if (block->flags & CODEBLOCK_IN_DIRTY_LIST)
         fatal("block_free_list_add: block=%p in dirty list\n", block);
@@ -1214,9 +1162,6 @@ codegen_reset(void)
     if (block_chunk_page)
         memset(block_chunk_page, 0, block_chunk_page_nr * sizeof(uint32_t));
     memset(smc_pages, 0, sizeof(smc_pages));
-#ifdef CODEGEN_BACKEND_HAS_POLY
-    memset(codegen_poly, 0, sizeof(codegen_poly));
-#endif
 
     for (c = 1; c < BLOCK_SIZE; c++) {
         codeblock_t *block = &codeblock[c];
@@ -1566,8 +1511,6 @@ invalidate_block(codeblock_t *block)
 {
     uint32_t old_pc = block->pc;
 
-    codegen_poly_drop(block);
-
 #ifndef RELEASE_BUILD
     if (block->flags & CODEBLOCK_IN_DIRTY_LIST)
         fatal("invalidate_block: already in dirty list\n");
@@ -1629,8 +1572,6 @@ static void
 delete_block(codeblock_t *block)
 {
     uint32_t old_pc = block->pc;
-
-    codegen_poly_drop(block);
 
     if (block == &codeblock[codeblock_hash[HASH(block->phys)]])
         codeblock_hash[HASH(block->phys)] = BLOCK_INVALID;
@@ -2094,12 +2035,10 @@ codegen_block_start_recompile(codeblock_t *block)
     /*Set as the block is recorded if its own stores change its code
       (codegen_can_unroll_full())*/
     cpu_state.code_written = 0;
-    codegen_poly_drop(block);
 #ifdef CODEGEN_BACKEND_HAS_FAR_PAGE2
     record_page_1     = block->pc >> 12;
     record_page_2_set = 0;
 #endif
-    block->smc_swaps    = 0;
     block->family_miss  = 0;
     block->flags &= ~CODEBLOCK_FAMILY_FIXED_CODE;
     if ((tsc - block->family_miss_tsc) > (1ull << 24))
@@ -2669,117 +2608,6 @@ codegen_block_restore_version(codeblock_t *block)
     return 0;
 }
 
-#ifdef CODEGEN_BACKEND_HAS_POLY
-/*A block that has swapped versions often since it was compiled goes over to
-  a trampoline with up to CODEGEN_POLY_VERSIONS of them: the current one and
-  the newest kept, all compiled for one chunk from the same mapping, with no
-  x87 state of their own and the same status and CS.*/
-static void
-poly_enter(codeblock_t *block)
-{
-    const uint32_t   block_nr = get_block_nr(block);
-    const uint16_t   cur      = block_version_cur[block_nr];
-    block_version_t *vc       = &block_versions[cur];
-    codegen_poly_t  *p        = NULL;
-    int              idx;
-    uint16_t         nr;
-    uint16_t         hints    = 0;
-
-    /*A block whose next chunk is on the next page keeps its page_mask2,
-      for the lookups to check that page's translation as they do the
-      block's own, with no dirty bits to see (poly_dirty_none)*/
-    const int        cross    = block->page_mask2 && (block->flags & CODEBLOCK_BYTE_MASK) && ((block->phys_2 ^ block->phys) & ~0xfff);
-
-    if ((block->flags & (CODEBLOCK_HAS_FPU | CODEBLOCK_STATIC_TOP)) || (vc->flags & (CODEBLOCK_HAS_FPU | CODEBLOCK_STATIC_TOP)) ||
-        !vc->exec || !block->dirty_mask || (cross && (!block->dirty_mask2 || !vc->exec_2 || (vc->phys_2 != block->phys_2))))
-        return;
-    for (idx = 0; idx < CODEGEN_POLY_NR; idx++) {
-        if (!codegen_poly[idx].nr) {
-            p = &codegen_poly[idx];
-            break;
-        }
-    }
-    if (!p) {
-        /*All taken: the next one round the pool goes back to its block's
-          own code, as blocks that went over long ago would otherwise keep
-          them all*/
-        static int hand = 0;
-
-        idx  = hand;
-        hand = (hand + 1) % CODEGEN_POLY_NR;
-        if (poly_owner[idx] == block_nr)
-            return;
-        codegen_poly_drop(&codeblock[poly_owner[idx]]);
-        p = &codegen_poly[idx];
-        if (p->nr)
-            return;
-    }
-
-    p->miss     = 0;
-    p->nr       = 0;
-    p->mem_exec = (uint8_t **) &_mem_exec[block->phys >> MEM_GRANULARITY_BITS];
-    p->exec     = vc->exec;
-    p->code     = &vc->exec[(block->phys & MEM_GRANULARITY_MASK) & ~0x3f];
-    /*The next chunk through its own mapping, on the next page for one
-      crossing into it, which every version then has code in*/
-    if (cross) {
-        p->mem_exec_2 = (uint8_t **) &_mem_exec[block->phys_2 >> MEM_GRANULARITY_BITS];
-        p->exec_2     = vc->exec_2;
-        p->code_2     = &vc->exec_2[(block->phys_2 & MEM_GRANULARITY_MASK) & ~0x3f] - 64;
-    } else {
-        p->mem_exec_2 = p->mem_exec;
-        p->exec_2     = p->exec;
-        p->code_2     = p->code;
-    }
-    for (nr = cur; nr && (p->nr < CODEGEN_POLY_VERSIONS); nr = (nr == cur) ? block_version_kept[block_nr] : block_versions[nr].next) {
-        const block_version_t  *v  = &block_versions[nr];
-        codegen_poly_version_t *pv = &p->v[p->nr];
-
-        /*A second chunk as the next 64 bytes, through the mapping the
-          routine reads it through*/
-        if ((cross ? (!v->page_mask2 || (v->phys_2 != block->phys_2) || (v->exec_2 != p->exec_2))
-                   : (v->page_mask2 && ((v->phys_2 != (block->phys + 0x40)) || ((v->phys_2 ^ block->phys) & ~0xfff) || (v->exec_2 != vc->exec)))) ||
-            (v->family_mask2 && !v->page_mask2) || (v->exec != vc->exec) || (v->cs_sel != vc->cs_sel) || (v->status != vc->status) ||
-            (v->flags & (CODEBLOCK_HAS_FPU | CODEBLOCK_STATIC_TOP)) || !v->head_mem_block || !v->page_mask ||
-            ((v->flags & CODEBLOCK_FAMILY_FIXED_CODE) && (codeblock[block_nr].flags & CODEBLOCK_FAMILY_NOFIX)))
-            continue;
-        for (int w = 0; w < 16; w++) {
-            const uint64_t mask = (w < 8) ? (v->page_mask | v->family_mask) : (v->page_mask2 | v->family_mask2);
-            uint64_t       m    = (mask >> ((w & 7) * 8)) & 0xff;
-            uint64_t       c;
-
-            m = (m | (m << 28)) & 0x0000000f0000000full;
-            m = (m | (m << 14)) & 0x0003000300030003ull;
-            m = ((m | (m << 7)) & 0x0101010101010101ull) * 0xff;
-            memcpy(&c, &v->code[w * 8], 8);
-            pv->m[w] = m;
-            pv->c[w] = c & m;
-        }
-        pv->two = !!(v->page_mask2 | v->family_mask2);
-        hints |= v->flags & (CODEBLOCK_CALLS_C | CODEBLOCK_LINK_STATE);
-        pv->entry = codeblock_allocator_get_ptr(v->head_mem_block) + BLOCK_START + CODEGEN_LINK_ENTRY_OFFSET;
-        p->nr++;
-    }
-    if (p->nr < 2) {
-        p->nr = 0;
-        return;
-    }
-    block->poly      = idx + 1;
-    /*Its exits are those of every version it may go to*/
-    block->flags     = (block->flags & ~(CODEBLOCK_CALLS_C | CODEBLOCK_LINK_STATE)) | hints;
-    poly_owner[idx]  = block_nr;
-    block->data       = (uint8_t *) codegen_poly_tramp[idx] - BLOCK_START;
-    block->page_mask  = 0;
-    if (cross)
-        block->dirty_mask2 = &poly_dirty_none;
-    else
-        block->page_mask2 = 0;
-#    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
-    codegen_link_block_changed(block);
-#    endif
-}
-#endif
-
 /*A block cooling down stays dirty and is offered here on each dispatch; if
   its code is rewritten to new bytes each time, no kept version matches and
   the searches only add to the cost of interpreting it. After SWAP_MISS_MAX
@@ -2887,12 +2715,6 @@ codegen_block_swap_version(codeblock_t *block, page_t *page, uint32_t phys_addr)
         if (two && (page_2 != page))
             codegen_check_flush(page_2, page_2->dirty_mask, phys_2);
         check_flush_keep = NULL;
-#ifdef CODEGEN_BACKEND_HAS_POLY
-        if (block->smc_swaps < 255)
-            block->smc_swaps++;
-        if ((block->smc_swaps >= 8) && !block->poly)
-            poly_enter(block);
-#endif
         return 1;
     }
     if (++block->swap_misses >= SWAP_MISS_MAX) {
