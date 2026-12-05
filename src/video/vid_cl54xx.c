@@ -6145,6 +6145,7 @@ gd54xx_reset(void *priv)
     memset(svga->gdcreg, 0x00, sizeof(svga->gdcreg));
     svga->crtc[0]     = 63;
     svga->crtc[6]     = 255;
+    svga->miscout     = 0x00;
 
     if (gd54xx->capture_mode != CL_CAPTURE_NONE) {
         if (gd54xx->vpx_present)
@@ -7457,7 +7458,7 @@ const device_t gd5420_isa_device = {
 const device_t gd5420_onboard_device = {
     .name          = "Cirrus Logic GD5420 (ISA) (On-Board)",
     .internal_name = "cl_gd5420_onboard",
-    .flags         = DEVICE_ISA16,
+    .flags         = DEVICE_ISA16 | DEVICE_SOFTRESET,
     .local         = CIRRUS_ID_CLGD5420 | 0x200,
     .init          = gd54xx_init,
     .close         = gd54xx_close,
