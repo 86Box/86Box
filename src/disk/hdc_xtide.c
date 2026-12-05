@@ -684,7 +684,7 @@ static const device_config_t jride_config[] = {
     },
     {
         .name           = "bios_addr",
-        .description    = "BIOS Address",
+        .description    = "BIOS address",
         .type           = CONFIG_HEX20,
         .default_int    = 0xc0000,
         .selection      = {

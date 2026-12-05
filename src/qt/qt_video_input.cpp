@@ -131,14 +131,14 @@ public:
         reader->setAutoTransform(true);
         if (!reader->canRead()) {
             writeErr(errBuf, errSize,
-                     QObject::tr("Unsupported or unreadable image: %1").arg(reader->errorString()));
+                     QStringLiteral("Unsupported or unreadable image: %1").arg(reader->errorString()));
             reader.reset();
             return false;
         }
         const QImage first = reader->read();
         if (first.isNull()) {
             writeErr(errBuf, errSize,
-                     QObject::tr("Failed to decode image: %1").arg(reader->errorString()));
+                     QStringLiteral("Failed to decode image: %1").arg(reader->errorString()));
             reader.reset();
             return false;
         }
@@ -821,13 +821,13 @@ openHostSource(const video_input_config_t *cfg, char *errBuf, size_t errSize)
                                        QStringLiteral("udp"), QStringLiteral("rtsp"), QStringLiteral("rtmp"),
                                        QStringLiteral("rtmps"), QStringLiteral("srt") };
             if (!url.isValid() || url.host().isEmpty() || !schemes.contains(url.scheme())) {
-                writeErr(errBuf, errSize, QObject::tr("Invalid network stream URL."));
+                writeErr(errBuf, errSize, QStringLiteral("Invalid network stream URL."));
                 return nullptr;
             }
         } else {
             const QFileInfo fi(QString::fromUtf8(cfg->file_path ? cfg->file_path : ""));
             if (!fi.isFile()) {
-                writeErr(errBuf, errSize, QObject::tr("Local video file was not found."));
+                writeErr(errBuf, errSize, QStringLiteral("Local video file was not found."));
                 return nullptr;
             }
             input = fi.absoluteFilePath();

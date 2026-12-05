@@ -265,7 +265,7 @@ VulkanShaderManagerDialog::on_buttonAdd_clicked()
                 ui->buttonAdd->setDisabled(ui->shaderListWidget->count() >= 20);
             }
         } else {
-            QMessageBox::critical(this, tr("Slang error"), tr("Could not load file %1").arg(res));
+            QMessageBox::critical(this, tr("Slang Error"), tr("Could not load file %1").arg(res));
         }
     }
 #endif

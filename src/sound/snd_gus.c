@@ -4569,7 +4569,7 @@ static const device_config_t gus_vipermax_config[] = {
     },
     {
         .name           = "enable_ide",
-        .description    = "Enable IDE (Secondary Channel)",
+        .description    = "Enable IDE (secondary channel)",
         .type           = CONFIG_BINARY,
         .default_string = NULL,
         .default_int    = 0,
@@ -4606,7 +4606,7 @@ static const device_config_t gus_vipermax_config[] = {
 static const device_config_t gus_extreme_config[] = {
     {
         .name           = "enable_ide",
-        .description    = "Enable IDE (Secondary Channel)",
+        .description    = "Enable IDE (secondary channel)",
         .type           = CONFIG_BINARY,
         .default_string = NULL,
         .default_int    = 0,
