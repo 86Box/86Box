@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-05 16:06+0000\n"
+"PO-Revision-Date: 2026-12-05 21:54+0000\n"
 "Last-Translator: ciapciong <thepatryczek12@gmail.com>\n"
 "Language-Team: Polish <https://weblate.86box.net/projects/86box/86box/pl/>\n"
 "Language: pl-PL\n"
@@ -1207,7 +1207,7 @@ msgid "%1 (not detected)"
 msgstr "%1 (nie wykryto)"
 
 msgid "%1 Hz (host will resample)"
-msgstr ""
+msgstr "%1 Hz (resampling przez hosta)"
 
 msgid "Network"
 msgstr "Sieć"
@@ -1527,13 +1527,13 @@ msgid "I know what I'm doing"
 msgstr "Wiem, co robię"
 
 msgid "Driver compatibility"
-msgstr ""
+msgstr "Zgodność sterowników"
 
 msgid "Advanced settings differ from their defaults."
-msgstr ""
+msgstr "Ustawienia zaawansowane różnią się od domyślnych."
 
 msgid "NEC PC-9872 mouse"
-msgstr ""
+msgstr "Mysz NEC PC-9872"
 
 msgid "External"
 msgstr "Zewnętrzny"
@@ -1711,7 +1711,7 @@ msgid "Advanced"
 msgstr "Zaawansowane"
 
 msgid "Compatibility"
-msgstr "Kompatybilność"
+msgstr "Zgodność"
 
 msgid "Floppy port switching (SW3-1)"
 msgstr "Przełączanie portu dyskietek (SW3-1)"
@@ -1735,52 +1735,52 @@ msgid "640 KB (2DD)"
 msgstr "640 KB (2DD)"
 
 msgid "Raise IRQ 2 on every vertical retrace"
-msgstr ""
+msgstr "Zgłaszaj IRQ 2 przy każdym odświeżaniu pionowym"
 
 msgid "Skip BIOS timer checks (CPU upgrades)"
 msgstr "Pomiń sprawdzanie timerów BIOS-u (wymiana CPU)"
 
 msgid "Override CPU type in BDA (0480h)"
-msgstr ""
+msgstr "Wymuś typ procesora w BDA (0480h)"
 
 msgid "NEC PC-9801-27 SASI interface"
-msgstr ""
+msgstr "Interfejs SASI NEC PC-9801-27"
 
 msgid "I/O base"
-msgstr ""
+msgstr "Baza I/O"
 
 msgid "FreeDOS(98) boot compatibility"
-msgstr ""
+msgstr "Zgodność uruchamiania FreeDOS(98)"
 
 msgid "Unit 0 drive type switches"
-msgstr ""
+msgstr "Przełączniki typu napędu jednostki 0"
 
 msgid "Automatic from image"
-msgstr ""
+msgstr "Automatycznie z obrazu"
 
 msgid "Disconnected"
-msgstr ""
+msgstr "Odłączono"
 
 msgid "Unit 1 drive type switches"
-msgstr ""
+msgstr "Przełączniki typu napędu jednostki 1"
 
 msgid "BIOS ROM address switches"
-msgstr ""
+msgstr "Przełączniki adresu ROM BIOS-u"
 
 msgid "Board ROM (8 KiB, two chips required)"
-msgstr ""
+msgstr "ROM płyty (8 KiB, wymagane dwa układy)"
 
 msgid "IRQ 13 (PC-98 mouse clock)"
-msgstr ""
+msgstr "IRQ 13 (zegar myszy PC-98)"
 
 msgid "Host SCSI ID"
-msgstr ""
+msgstr "ID SCSI hosta"
 
 msgid "DMA channel"
-msgstr ""
+msgstr "Kanał DMA"
 
 msgid "Channel 0"
-msgstr ""
+msgstr "Kanał 0"
 
 msgid "Channel 2"
 msgstr "Kanał 2"
@@ -1819,10 +1819,10 @@ msgid "Sound BIOS address"
 msgstr "Adres BIOS-u dźwięku"
 
 msgid "20 MB (8-head)"
-msgstr ""
+msgstr "20 MB (8-głowicowy)"
 
 msgid "20 MB (4-head)"
-msgstr ""
+msgstr "20 MB (4-głowicowy)"
 
 msgid "Graphics GDC clock (SW2-8)"
 msgstr "Zegar kontrolera grafiki GDC (SW2-8)"
@@ -1870,7 +1870,7 @@ msgid "Resume execution"
 msgstr "Wznów wykonywanie"
 
 msgid "Pause execution"
-msgstr "Zatrzymaj wykonywanie"
+msgstr "Wstrzymaj wykonywanie"
 
 msgid "Ctrl+Alt+Del"
 msgstr "Ctrl+Alt+Del"
@@ -3593,7 +3593,7 @@ msgid "Loopback Plug"
 msgstr "Wtyczka loopback"
 
 msgid "Serial Passthrough"
-msgstr "Przekierowanie portu szeregowego"
+msgstr "Przekazywanie portu szeregowego"
 
 msgid "Host serial device"
 msgstr "Urządzenie szeregowe hosta"
@@ -4385,21 +4385,31 @@ msgstr ""
 
 msgid "VFIO %s: IOMMU group %d also contains %s, which the host needs. The group will not be bound to vfio-pci."
 msgstr ""
+"VFIO %s: Grupa IOMMU %d zawiera także %s, której wymaga host. Grupa nie "
+"zostanie przypisana do vfio-pci."
 
 msgid "VFIO: Could not prepare the devices for passthrough:\n%s"
 msgstr ""
+"VFIO: Nie udało się przygotować urządzeń do bezpośredniego przekazywania:\n"
+"%s"
 
 msgid "VFIO: Administrator rights could not be requested. To prepare the devices for passthrough, run this command, then hard reset:\n\n%s"
 msgstr ""
+"VFIO: Nie udało się uzyskać uprawnień administratora. W celu bezpośredniego "
+"przekazania urządzeń uruchom to polecenie, a następnie zrób twardy reset:\n"
+"\n"
+"%s"
 
 msgid "Prepare PCI devices for VFIO passthrough"
-msgstr ""
+msgstr "Przygotuj urządzenia PCI do bezpośredniego przekazywania VFIO"
 
 msgid "Authentication is required to prepare PCI devices for passthrough to 86Box."
 msgstr ""
+"Aby przygotować urządzenia PCI do bezpośredniego przekazywania danych do "
+"86Box, konieczne jest uwierzytelnienie."
 
 msgid "Disabled"
-msgstr ""
+msgstr "Wyłączony"
 
 msgid "Unlimited capacity"
 msgstr "Nieograniczona pojemność"
@@ -4567,6 +4577,8 @@ msgstr "Wyszukiwanie pamięci"
 
 msgid "Ctrl+F focuses this box; Enter or F3 finds the next match, Shift+F3 the previous."
 msgstr ""
+"Ctrl+F zaznacza to pole; Enter lub F3 znajduje następne dopasowanie, a Shift+"
+"F3 - poprzednie."
 
 msgid "Find previous"
 msgstr "Znajdź poprzednie"
@@ -4667,7 +4679,7 @@ msgid "Debugger command"
 msgstr "Komenda debugowania"
 
 msgid "help — commands; Up/Down — history; . — selected address"
-msgstr ""
+msgstr "help — polecenia; Strzałka w górę/w dół — historia; . — wybrany adres"
 
 msgid "Commands share the memory viewer's address space and selection. Type help for commands."
 msgstr ""
@@ -4716,7 +4728,7 @@ msgid "Enter an address."
 msgstr "Wprowadź adres."
 
 msgid "The selector cannot be looked up."
-msgstr ""
+msgstr "Nie udało się odnaleźć selektora."
 
 msgid "Unknown segment \"%1\"."
 msgstr "Nieznany segment „%1”."
@@ -4735,30 +4747,70 @@ msgstr "Użycie: %1"
 
 msgid "The selection is physical; use a linear address or switch to linear space."
 msgstr ""
+"Zaznaczenie dotyczy pamięci fizycznej; użyj adresu liniowego lub przełącz na "
+"przestrzeń liniową."
 
 msgid "r name [hex-value]: read or edit a register supported by the current processor.\nEAX ECX EDX EBX ESP EBP ESI EDI; AX CX DX BX SP BP SI DI; AL CL DL BL AH CH DH BH\nIP EIP FLAGS EFLAGS; CS SS DS ES FS GS; MSW CR0 CR2 CR3 CR4; DR0..DR7\nGDTR.base GDTR.limit IDTR.base IDTR.limit LDTR TR\nCS/SS/DS/ES/FS/GS/LDTR/TR: .base .limit .access .flags (hidden descriptor cache)\nSelectors load descriptors without executing guest instructions; cache fields are literal edits.\nWrites require pause at a complete instruction boundary. NEC 8080-mode register edits are unavailable."
 msgstr ""
+"r nazwa [wartość-hex]: odczytuje lub modyfikuje rejestr obsługiwany przez "
+"bieżący procesor.\n"
+"EAX ECX EDX EBX ESP EBP ESI EDI; AX CX DX BX SP BP SI DI; AL CL DL BL AH CH "
+"DH BH\n"
+"IP EIP FLAGS EFLAGS; CS SS DS ES FS GS; MSW CR0 CR2 CR3 CR4; DR0..DR7\n"
+"GDTR.base GDTR.limit IDTR.base IDTR.limit LDTR TR\n"
+"CS/SS/DS/ES/FS/GS/LDTR/TR: .base .limit .access .flags (ukryta pamięć "
+"podręczna deskryptorów)\n"
+"Selektory ładują deskryptory bez wykonywania instrukcji gościa; pola pamięci "
+"podręcznej są edytowane dosłownie.\n"
+"Zapis wymaga wstrzymania na granicy pełnej instrukcji. Edycja rejestrów w "
+"trybie NEC 8080 jest niedostępna."
 
 msgid "Numbers are hexadecimal; step counts are decimal. Addresses accept registers and seg:off.\n. means the hex selection; omitted memory addresses use it.\nhelp | clear | refresh | regs\nrun | pause | step [count]\nspace physical|linear | goto address | db [address [length]] (max 1000 hex bytes)\nwrite address byte [byte ...] | dump (opens selection export)\ndbio [address [length]] | writeio address byte [byte ...] (device side effects; requires pause)\nu address (linear disassembly) | follow on|off\nbp address | bc address|all | bl (linear breakpoints)\nr [register [value]] (read/set; values are hex); help registers lists names\npeek port [b|w|d] | poke port value [b|w|d]\nRegister/memory writes and I/O require pause. I/O invokes device handlers, including read side effects."
 msgstr ""
+"Liczby są szesnastkowe; liczba kroków jest dziesiętna. Adresy akceptują "
+"rejestry oraz segment:przesunięcie.\n"
+". oznacza zaznaczenie hex; pominięte adresy pamięci korzystają z niego.\n"
+"help | clear | refresh | regs\n"
+"run | pause | step [liczba]\n"
+"space physical|linear | goto adres | db [adres [długość]] (maks. 1000 bajtów "
+"hex)\n"
+"write adres bajt [bajt ...] | dump (otwiera eksport zaznaczenia)\n"
+"dbio [adres [długość]] | writeio adres bajt [bajt ...] (skutki uboczne "
+"urządzeń; wymaga wstrzymania)\n"
+"u adres (dezasemblacja liniowa) | follow on|off\n"
+"bp adres | bc adres|all | bl (liniowe punkty przerwania)\n"
+"r [rejestr [wartość]] (odczyt/zapis; wartości w hex); help registers "
+"wyświetla listę nazw\n"
+"peek port [b|w|d] | poke port wartość [b|w|d]\n"
+"Zapis do rejestrów/pamięci oraz operacje wejścia/wyjścia wymagają "
+"wstrzymania. Wejście/wyjście wywołuje procedury obsługi urządzeń, w tym "
+"skutki uboczne odczytu."
 
 msgid "Register unavailable, value invalid, or processor not paused at a complete instruction boundary."
 msgstr ""
+"Rejestr jest niedostępny, wartość jest nieprawidłowa lub procesor nie został "
+"wstrzymany na granicy pełnej instrukcji."
 
 msgid "Pause the processor before side-effecting memory access."
-msgstr ""
+msgstr "Wstrzymaj procesor przed dostępem do pamięci ze skutkami ubocznymi."
 
+#, fuzzy
 msgid "Write exceeds 4096 bytes or wraps the address space."
-msgstr ""
+msgstr "Zapis przekracza 4096 bajtów lub wykracza poza przestrzeń adresową."
 
+#, fuzzy
 msgid "Pause the processor before writing memory."
-msgstr ""
+msgstr "Wstrzymaj procesor przed zapisem pamięci."
 
 msgid "Issued %1 of %2 byte writes; devices may ignore writes. Untranslated addresses are skipped."
 msgstr ""
+"Zlecono %1 z %2 zapisów bajtów; urządzenia mogą ignorować zapis. "
+"Niezmapowane adresy są pomijane."
 
 msgid "Wrote %1 of %2 bytes; read-only or inaccessible bytes are skipped."
 msgstr ""
+"Zapisano %1 z %2 bajtów; obszary tylko do odczytu lub niedostępne zostały "
+"pominięte."
 
 msgid "Disassembly is not available in this build."
 msgstr "Dezasemblacja jest niedostępna w tej kompilacji."
@@ -4779,7 +4831,7 @@ msgstr[1] "&n punkty przerwania, adresy liniowe:"
 msgstr[2] "&n punktów przerwania, adresy liniowe:"
 
 msgid "Pause the processor before accessing I/O ports."
-msgstr ""
+msgstr "Wstrzymaj procesor przed dostępem do portów wejścia/wyjścia."
 
 msgid "Unknown command or invalid arguments. Type help for syntax."
 msgstr ""
@@ -4789,17 +4841,18 @@ msgstr ""
 msgid "Dump memory"
 msgstr "Zrzuć pamięć"
 
+#, fuzzy
 msgid "Start (hex, register or seg:off):"
-msgstr ""
+msgstr "Start (hex, rejestr lub segment:przesunięcie):"
 
 msgid "Length (hex bytes):"
-msgstr ""
+msgstr "Długość (bajty hex):"
 
 msgid "Address space:"
-msgstr ""
+msgstr "Przestrzeń adresowa:"
 
 msgid "Fill byte for memory that cannot be read:"
-msgstr ""
+msgstr "Bajt wypełnienia dla niedostępnej pamięci:"
 
 msgid "File:"
 msgstr "Plik:"
