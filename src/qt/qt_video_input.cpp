@@ -7,6 +7,7 @@
 #include <QCoreApplication>
 #include <QDebug>
 #include <QDir>
+#include <QRegularExpression>
 #include <QFile>
 #include <QFileInfo>
 #include <QImage>
@@ -322,8 +323,11 @@ private:
     uint64_t                     accumulatedUs  = 0;
 };
 
+/* seekSeconds > 0 starts a local file there, without looping: FFmpeg would
+ * decode its way to that place again on every loop. inputOptions go before
+ * -i. */
 QStringList
-ffmpegInputArgs(const QString &input, bool network)
+ffmpegInputArgs(const QString &input, bool network, double seekSeconds = 0.0, const QStringList &inputOptions = {})
 {
     const QString protocols = network ? QStringLiteral("http,https,tcp,tls,udp,rtp,rtmp,rtmps,srt,crypto")
                                       : QStringLiteral("file,crypto,data");
@@ -332,9 +336,11 @@ ffmpegInputArgs(const QString &input, bool network)
                       QStringLiteral("-protocol_whitelist"), protocols };
     if (network)
         args << QStringLiteral("-rw_timeout") << QStringLiteral("3000000");
+    else if (seekSeconds > 0.0)
+        args << QStringLiteral("-ss") << QString::number(seekSeconds, 'f', 6);
     else
         args << QStringLiteral("-stream_loop") << QStringLiteral("-1");
-    args << QStringLiteral("-i") << input;
+    args << inputOptions << QStringLiteral("-i") << input;
     return args;
 }
 
@@ -666,13 +672,30 @@ public:
         space.wakeAll();
     }
 
+    /* Makes the next frame to come programme frame `base`, keeping what is
+     * buffered before it: pads with silence up to it, or drops the frames
+     * past it. */
+    void alignEnd(uint64_t base)
+    {
+        QMutexLocker   lock(&mutex);
+        const uint64_t tail = front + ring.size() / 2u;
+        if (base < front) {
+            ring.clear();
+            front = base;
+            ++runs;
+        } else if (base < tail)
+            ring.erase(ring.end() - static_cast<std::ptrdiff_t>((tail - base) * 2u), ring.end());
+        else
+            ring.insert(ring.end(), static_cast<size_t>((base - tail) * 2u), int16_t(0));
+        space.wakeAll();
+    }
+
     /* Changes with every clear(). */
     uint64_t run()
     {
         QMutexLocker lock(&mutex);
         return runs;
     }
-
 
     void wakeAll()
     {
@@ -779,7 +802,6 @@ private:
     int16_t              prev[2]{};
     std::vector<int16_t> in;
 };
-
 
 /* Reads s16le stereo PCM from `readChunk` into `ring` until it returns 0.
  * Returns whether any audio arrived. */
@@ -1000,31 +1022,103 @@ protected:
          * audio is retried without the audio output. */
         bool withAudio = true;
         bool retry     = false;
+        /* A file whose picture falls behind the clock (the decoder is slower
+         * than emulation) starts again further on: from frame seekFrame,
+         * headroomUs past the frame due, so it is ready when that is due. */
+        bool     seekRestart = false;
+        uint64_t seekFrame   = 0;
+        int64_t  durationUs  = -1; /* -1: not looked up yet, 0: unknown */
+        uint64_t headroomUs  = kHeadroomUs;
+        const uint64_t lagFrames = is50Hz ? 25u : 30u; /* kLagUs */
+        /* Split: while the decoder cannot keep up, the audio comes from a
+         * process of its own (one process would hold it back with the
+         * video), started at the same place; the video skips the frames
+         * nothing refers to. Back to one process once the video has kept
+         * up for kRejoinUs. */
+        bool                     split = false, leaveSplit = false, fromStart = false;
+        uint64_t                 keptUpFromUs = 0;
+        std::unique_ptr<QThread> splitAudio;
+        auto                     stopSplitAudio = [this, &splitAudio] {
+            if (splitAudio) {
+                splitAudio->requestInterruption();
+                audio.wakeAll();
+                splitAudio->wait();
+                splitAudio.reset();
+            }
+        };
 
         do {
-            FfmpegPipe  pipe;
-            QStringList args = ffmpegInputArgs(input, network);
+            FfmpegPipe     pipe;
+            const uint64_t base    = seekFrame ? (seekFrame - 1) : 0; /* the frame before the first */
+            const uint64_t startUs = frameStartUs(base + 1);
+            /* After a seeked run reached the end of the file, the next starts
+             * at the file's start, looping again. */
+            const double seekSeconds = (seekFrame && !fromStart) ? static_cast<double>(startUs % static_cast<uint64_t>(durationUs)) / 1e6
+                                                                 : 0.0;
+            const bool   loops       = !(seekSeconds > 0.0);
+            const bool leaving = leaveSplit;
+            if (leaving) {
+                stopSplitAudio();
+                split      = false;
+                leaveSplit = false;
+            }
+            const bool wasFromStart = fromStart;
+            const bool enterSplit   = seekFrame && !split && !network && !leaving && !fromStart;
+            fromStart               = false;
+            QStringList args = ffmpegInputArgs(input, network, seekSeconds,
+                                               (split || enterSplit) ? QStringList{ QStringLiteral("-skip_frame:v"), QStringLiteral("noref") }
+                                                                     : QStringList{});
             args << QStringLiteral("-map") << QStringLiteral("0:v:0")
                  << QStringLiteral("-vf") << filter << QStringLiteral("-pix_fmt") << QStringLiteral("uyvy422")
                  << QStringLiteral("-threads:v") << QStringLiteral("1")
                  << QStringLiteral("-f") << QStringLiteral("rawvideo") << QStringLiteral("pipe:1");
-            const QString audioPath = withAudio ? pipe.addOutput() : QString();
+            const QString audioPath = (withAudio && !split && !enterSplit) ? pipe.addOutput() : QString();
             if (!audioPath.isEmpty()) {
                 args << QStringLiteral("-y") << QStringLiteral("-map") << QStringLiteral("0:a:0?")
                      << QStringLiteral("-af") << QStringLiteral("aresample=%1:async=1:first_pts=0").arg(VIDEO_INPUT_AUDIO_RATE)
                      << ffmpegAudioOutputArgs(audioPath);
             }
 
-            /* Each run starts both outputs at the programme's time 0. */
-            audio.clear();
+            /* Each run starts both outputs at the programme's time 0, or, after
+             * a seek, at the start of frame seekFrame (the clock runs on). */
+            if (!split && (wasFromStart || leaving))
+                audio.alignEnd(startUs * VIDEO_INPUT_AUDIO_RATE / 1000000u); /* keep the audio already ahead */
+            else if (!split)
+                audio.clear(startUs * VIDEO_INPUT_AUDIO_RATE / 1000000u);
+            if (enterSplit) {
+                split = true;
+                QStringList audioArgs = ffmpegInputArgs(input, false, seekSeconds);
+                audioArgs << QStringLiteral("-map") << QStringLiteral("0:a:0") << QStringLiteral("-vn") << QStringLiteral("-sn")
+                          << QStringLiteral("-dn") << QStringLiteral("-af")
+                          << QStringLiteral("aresample=%1:async=1:first_pts=0").arg(VIDEO_INPUT_AUDIO_RATE)
+                          << ffmpegAudioOutputArgs(QStringLiteral("pipe:1"));
+                QStringList loopArgs = ffmpegInputArgs(input, false);
+                loopArgs << audioArgs.mid(ffmpegInputArgs(input, false, seekSeconds).size());
+                splitAudio.reset(QThread::create([this, audioArgs, loopArgs, loops] {
+                    /* from the seek to the end of the file, then looping from its start */
+                    const QThread *self = QThread::currentThread();
+                    for (bool first = true; !self->isInterruptionRequested(); first = false) {
+                        FfmpegPipe audioPipe;
+                        if (!audioPipe.start(executable, first ? audioArgs : loopArgs, self) ||
+                            !pumpAudio(audio, false, self, [&audioPipe](char *buf, qint64 len) { return audioPipe.read(buf, len); }) ||
+                            (first && loops) || !first)
+                            break;
+                    }
+                }));
+                splitAudio->start(QThread::LowPriority);
+            }
             {
                 QMutexLocker lock(&mutex);
                 pending.reset();
-                sequence    = 0;
-                mediaUs     = 0;
-                dueSequence = 1;
-                hasTimeBase = false;
+                sequence = base;
+                if (!seekFrame) {
+                    mediaUs     = 0;
+                    dueSequence = 1;
+                    hasTimeBase = false;
+                }
             }
+            seekRestart     = false;
+            bool firstFrame = true;
             if (!pipe.start(executable, args, this))
                 return;
 
@@ -1077,10 +1171,49 @@ protected:
                         break;
                     pending   = std::move(decoded);
                     pendingAt = Clock::now();
+
+                    if (!network) {
+                        const uint64_t lag = (dueSequence > sequence) ? (dueSequence - sequence) : 0;
+                        if (firstFrame && seekFrame && lag)
+                            headroomUs = std::min<uint64_t>(headroomUs * 2u, kMaxHeadroomUs); /* not ready in time */
+                        if (lag > lagFrames)
+                            seekFrame = dueSequence + (headroomUs * lagFrames / kLagUs);
+                        seekRestart = lag > lagFrames;
+                        if (lag > 1)
+                            keptUpFromUs = mediaUs;
+                        else {
+                            const uint64_t keptUpUs = mediaUs - keptUpFromUs;
+                            if (keptUpUs > kKeptUpUs)
+                                headroomUs = kHeadroomUs; /* the decoder keeps up again */
+                            if (split && (keptUpUs > kRejoinUs)) {
+                                /* kept up long enough: one process again, a little
+                                 * ahead (the audio already buffered covers the start) */
+                                seekFrame   = dueSequence + (headroomUs * lagFrames / kLagUs);
+                                seekRestart = true;
+                                leaveSplit  = true;
+                            }
+                        }
+                    }
+                    firstFrame = false;
+                }
+                if (seekRestart) {
+                    probeDuration(durationUs);
+                    if (durationUs > 0) {
+                        received = true;
+                        break;
+                    }
+                    seekRestart = false;
+                    seekFrame   = 0; /* cannot seek: keep up as well as it can */
                 }
                 received = true;
                 buffer   = QByteArray(frameSize, Qt::Uninitialized);
                 filled   = 0;
+            }
+            if (!network && !loops && received && !seekRestart && !isInterruptionRequested()) {
+                /* a seeked run reached the end of the file: carry on from its start */
+                seekFrame   = sequence + 1;
+                fromStart   = true;
+                seekRestart = true;
             }
             pipe.kill();
             if (drain) {
@@ -1105,7 +1238,48 @@ protected:
                 if (!isInterruptionRequested())
                     wake.wait(&mutex, 1000);
             }
-        } while ((retry || network) && !isInterruptionRequested());
+        } while ((retry || network || seekRestart) && !isInterruptionRequested());
+        stopSplitAudio();
+    }
+
+    /* Looks up the file's length once (FFmpeg prints it for an input with
+     * no output); 0 if it cannot be found. */
+    void probeDuration(int64_t &durationUs)
+    {
+        if (durationUs >= 0)
+            return;
+        durationUs = 0;
+        QProcess probe;
+        probe.setStandardInputFile(QProcess::nullDevice());
+        probe.setStandardOutputFile(QProcess::nullDevice());
+        probe.start(executable, { QStringLiteral("-nostdin"), QStringLiteral("-hide_banner"), QStringLiteral("-i"), input });
+        if (!probe.waitForFinished(10000)) {
+            probe.kill();
+            probe.waitForFinished();
+            return;
+        }
+        static const QRegularExpression re(QStringLiteral("Duration: (\\d+):(\\d+):(\\d+(?:\\.\\d+)?)"));
+        const QRegularExpressionMatch m = re.match(QString::fromLocal8Bit(probe.readAllStandardError()));
+        if (m.hasMatch())
+            durationUs = static_cast<int64_t>((m.captured(1).toDouble() * 3600.0 + m.captured(2).toDouble() * 60.0 +
+                                               m.captured(3).toDouble()) * 1e6);
+    }
+
+    /* Frame n (from 1) is due from (n - 1) frame periods on. */
+    uint64_t sequenceAt(uint64_t us) const
+    {
+        return (is50Hz ? (us * 25u / 1000000u) : (us * 30000u / 1001000000u)) + 1u;
+    }
+
+    uint64_t framePeriodUs() const
+    {
+        return is50Hz ? 40000u : 33367u;
+    }
+
+    /* When frame n (from 1) is first shown on the file's clock. */
+    uint64_t frameStartUs(uint64_t n) const
+    {
+        return is50Hz ? ((n - 1) * 40000u) : ((n - 1) * 1001000000u / 30000u);
     }
 
 private:
@@ -1120,6 +1294,13 @@ private:
     /* A stream's audio buffer is cut back to the target past the maximum. */
     static constexpr size_t kStreamAudioMax    = VIDEO_INPUT_AUDIO_RATE * 3u / 10u; /* 300 ms */
     static constexpr size_t kStreamAudioTarget = VIDEO_INPUT_AUDIO_RATE / 10u;      /* 100 ms */
+    /* The picture this far behind the clock is restarted further on, this
+     * far ahead at first (twice that each time it is not ready in time). */
+    static constexpr uint64_t kLagUs         = 1000000u;
+    static constexpr uint64_t kHeadroomUs    = 500000u;
+    static constexpr uint64_t kMaxHeadroomUs = 8000000u;
+    static constexpr uint64_t kKeptUpUs      = 5000000u;
+    static constexpr uint64_t kRejoinUs      = 30000000u;
     /* The most emulated time one step adds to the clock, so a rewritten TSC
      * cannot send the file hours ahead. */
     static constexpr uint64_t kMaxStepUs = 1000000u;
@@ -1142,17 +1323,6 @@ private:
             dueSequence = due;
             wake.wakeOne();
         }
-    }
-
-    /* Frame n (from 1) is due from (n - 1) frame periods on. */
-    uint64_t sequenceAt(uint64_t us) const
-    {
-        return (is50Hz ? (us * 25u / 1000000u) : (us * 30000u / 1001000000u)) + 1u;
-    }
-
-    uint64_t framePeriodUs() const
-    {
-        return is50Hz ? 40000u : 33367u;
     }
 
     QString                      executable, input;
