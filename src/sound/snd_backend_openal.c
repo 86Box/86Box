@@ -50,6 +50,9 @@ typedef struct _openal_source_ {
 typedef struct _openal_ {
     ALCcontext *Context;
     ALCdevice  *Device;
+#ifdef AL_DIRECT_CHANNELS_SOFT
+    ALint       direct_channels; /* AL_DIRECT_CHANNELS_SOFT value, 0 if unsupported. */
+#endif
 } openal_t;
 
 typedef struct _openal_input_ {
@@ -99,6 +102,9 @@ openal_give_buffer(void *priv, void *src, const void *buf, const int size, UNUSE
 static void *
 openal_init_source(void *priv, int sample_rate, int buffer_size)
 {
+#ifdef AL_DIRECT_CHANNELS_SOFT
+    const openal_t * dev    = (openal_t *) priv;
+#endif
     int16_t *        buf16  = { 0 };
 
     openal_source_t *source = (openal_source_t *) calloc(1, sizeof(openal_source_t));
@@ -115,6 +121,14 @@ openal_init_source(void *priv, int sample_rate, int buffer_size)
     alSource3f(source->source, AL_DIRECTION, 0.0f, 0.0f, 0.0f);
     alSourcef(source->source, AL_ROLLOFF_FACTOR, 0.0f);
     alSourcei(source->source, AL_SOURCE_RELATIVE, AL_TRUE);
+
+#ifdef AL_DIRECT_CHANNELS_SOFT
+    /* Feed the left and right channels straight to the matching output
+       channels, instead of playing them through two virtual speakers which
+       HRTF or surround output would then filter and spread. */
+    if ((dev != NULL) && (dev->direct_channels != 0))
+        alSourcei(source->source, AL_DIRECT_CHANNELS_SOFT, dev->direct_channels);
+#endif
 
     source->sample_rate = sample_rate;
 
@@ -203,6 +217,17 @@ openal_init(void)
         if (dev->Context != NULL) {
             /* Set active context */
             alcMakeContextCurrent(dev->Context);
+
+#ifdef AL_DIRECT_CHANNELS_SOFT
+#    ifdef AL_REMIX_UNMATCHED_SOFT
+            /* Remix a channel the output lacks instead of dropping it. */
+            if (alIsExtensionPresent("AL_SOFT_direct_channels_remix"))
+                dev->direct_channels = AL_REMIX_UNMATCHED_SOFT;
+            else
+#    endif
+            if (alIsExtensionPresent("AL_SOFT_direct_channels"))
+                dev->direct_channels = AL_TRUE;
+#endif
         }
     }
 
