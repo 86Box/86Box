@@ -661,6 +661,7 @@ extern int block_pos;
 
 /*Current physical page of block being recompiled. -1 if no recompilation taking place */
 extern uint32_t recomp_page;
+extern uint32_t recomp_page2;
 
 extern x86seg  *op_ea_seg;
 extern int      op_ssegs;

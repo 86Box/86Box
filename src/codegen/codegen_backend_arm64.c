@@ -3549,6 +3549,12 @@ codegen_backend_init(void)
   base, and where its op and its start's check are, from the record. The
   check is a SUB of the opcode it was compiled for, the op one of the
   shifted-register forms*/
+typedef struct family_fix_state_t {
+    uint32_t runs;
+    uint32_t quick;
+} family_fix_state_t;
+static family_fix_state_t family_fix_state[BLOCK_SIZE];
+
 typedef struct family_fix_entry_t {
     uint16_t op_off;
     uint16_t pad;
@@ -3557,10 +3563,6 @@ typedef struct family_fix_entry_t {
 } family_fix_entry_t;
 typedef struct family_fix_t {
     uint32_t           nr;
-    /*The block's runs since the last rewrite, and rewrites in a row that
-      came too soon after the one before to pay for themselves*/
-    uint32_t           runs;
-    uint32_t           quick;
     uint32_t           pad;
     const uint8_t     *base;
     family_fix_entry_t e[];
@@ -3591,19 +3593,21 @@ family_fix_write(uint32_t *insn, uint32_t value)
 int
 codegen_family_fix(family_fix_t *d, codeblock_t *block)
 {
+    family_fix_state_t *st = &family_fix_state[get_block_nr(block)];
+
     /*A rewrite costs about as much as five hundred slot runs saved:
       blocks rewritten sooner than that, again and again, read their opcodes
       as they run instead (compiled again, CODEBLOCK_FAMILY_NOFIX, and not
       retimed: codegen_alu_family_miss())*/
-    if ((d->runs * d->nr) < 512) {
-        if (++d->quick >= 3) {
+    if ((st->runs * d->nr) < 512) {
+        if (++st->quick >= 3) {
             block->flags |= CODEBLOCK_FAMILY_NOFIX;
             codegen_family_nofix_block = block;
             return 1;
         }
     } else
-        d->quick = 0;
-    d->runs = 0;
+        st->quick = 0;
+    st->runs = 0;
     for (uint32_t c = 0; c < d->nr; c++) {
         const family_fix_entry_t *e   = &d->e[c];
         uint32_t                 *sub = (uint32_t *) ((uint8_t *) d + e->sub);
@@ -3742,26 +3746,30 @@ codegen_backend_alu_family_check(codeblock_t *block)
     else
         block->flags &= ~CODEBLOCK_FAMILY_FIXED_CODE;
     if (nr_fixed) {
-        uint32_t     *miss_1;
-        uint32_t     *miss_2;
-        uint32_t     *fixed_ok;
-        uint32_t     *desc_ref;
-        family_fix_t *d;
+        uint32_t           *miss_1;
+        uint32_t           *miss_2;
+        uint32_t           *fixed_ok;
+        uint32_t           *desc_ref;
+        family_fix_t       *d;
+        family_fix_state_t *st = &family_fix_state[get_block_nr(block)];
 
-        /*The record's count of runs*/
-        codegen_alloc(block, 20);
-        desc_ref = (uint32_t *) &block_write_data[block_pos];
-        host_arm64_MOVX_IMM(block, REG_X14, 0);
-        host_arm64_MOVX_IMM(block, REG_X14, 0);
-        host_arm64_LDR_IMM_W(block, REG_W2, REG_X14, offsetof(family_fix_t, runs));
+        st->runs  = 0;
+        st->quick = 0;
+
+        /*The record's count of runs, in writable BSS outside MAP_JIT*/
+        host_arm64_MOVX_IMM(block, REG_X14, (uint64_t) (uintptr_t) st);
+        host_arm64_LDR_IMM_W(block, REG_W2, REG_X14, offsetof(family_fix_state_t, runs));
         host_arm64_ADD_IMM(block, REG_W2, REG_W2, 1);
-        host_arm64_STR_IMM_W(block, REG_W2, REG_X14, offsetof(family_fix_t, runs));
+        host_arm64_STR_IMM_W(block, REG_W2, REG_X14, offsetof(family_fix_state_t, runs));
         /*Both clear: on. A fixed slot's opcode changed: rewritten, if it can be*/
         host_arm64_ORR_REG(block, REG_W2, REG_W3, REG_W13, 0);
         host_arm64_CMP_IMM(block, REG_W2, 0);
         ok     = host_arm64_BEQ_(block);
         miss_1 = host_arm64_CBNZ_(block, REG_W3);
-        host_arm64_MOVX_REG(block, REG_X0, REG_X14, 0);
+        codegen_alloc(block, 20);
+        desc_ref = (uint32_t *) &block_write_data[block_pos];
+        host_arm64_MOVX_IMM(block, REG_X0, 0);
+        host_arm64_MOVX_IMM(block, REG_X0, 0);
         host_arm64_MOVX_IMM(block, REG_X1, (uint64_t) (uintptr_t) block);
         host_arm64_call(block, codegen_family_fix);
         miss_2   = host_arm64_CBNZ_(block, REG_W0);
@@ -3777,8 +3785,6 @@ codegen_backend_alu_family_check(codeblock_t *block)
         block_pos = (block_pos + 7) & ~7;
         d         = (family_fix_t *) &block_write_data[block_pos];
         d->nr     = nr_fixed;
-        d->runs   = 0;
-        d->quick  = 0;
         d->pad    = 0;
         d->base   = base;
         for (int c = 0; c < nr_fixed; c++) {
@@ -3790,13 +3796,13 @@ codegen_backend_alu_family_check(codeblock_t *block)
         block_pos += sizeof(family_fix_t) + nr_fixed * sizeof(family_fix_entry_t);
         family_fix_pending = d;
         {
-            /*X14 = the record, in the two moves reserved for it*/
+            /*X0 = the record, in the two moves reserved for it*/
             const int saved_pos = block_pos;
             uint8_t  *saved     = block_write_data;
 
             block_write_data = (uint8_t *) desc_ref;
             block_pos        = 0;
-            host_arm64_MOVX_IMM(block, REG_X14, (uint64_t) (uintptr_t) d);
+            host_arm64_MOVX_IMM(block, REG_X0, (uint64_t) (uintptr_t) d);
             if (block_pos > 8)
                 fatal("codegen_backend_alu_family_check - the record is out of ADRP reach\n");
             while (block_pos < 8)

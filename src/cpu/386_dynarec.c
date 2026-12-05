@@ -53,26 +53,32 @@
 #endif
 
 #define CPU_BLOCK_END() cpu_block_end = 1
+#ifdef USE_DYNAREC
 /* The recompiler may record on into a direct near jump's or call's target */
 extern int codegen_follow_near(void);
 extern int codegen_follow_jcc_taken(void);
 extern int codegen_follow_ret(void);
 extern int codegen_call_budget_out(void);
-#define CPU_BLOCK_END_RET()        \
-    do {                           \
-        if (!codegen_follow_ret()) \
-            cpu_block_end = 1;     \
-    } while (0)
-#define CPU_BLOCK_END_JCC()              \
-    do {                                 \
-        if (!codegen_follow_jcc_taken()) \
-            cpu_block_end = 1;           \
-    } while (0)
-#define CPU_BLOCK_END_NEAR()        \
-    do {                            \
-        if (!codegen_follow_near()) \
-            cpu_block_end = 1;      \
-    } while (0)
+#    define CPU_BLOCK_END_RET()        \
+        do {                           \
+            if (!codegen_follow_ret()) \
+                cpu_block_end = 1;     \
+        } while (0)
+#    define CPU_BLOCK_END_JCC()              \
+        do {                                 \
+            if (!codegen_follow_jcc_taken()) \
+                cpu_block_end = 1;           \
+        } while (0)
+#    define CPU_BLOCK_END_NEAR()        \
+        do {                            \
+            if (!codegen_follow_near()) \
+                cpu_block_end = 1;      \
+        } while (0)
+#else
+#    define CPU_BLOCK_END_RET()  CPU_BLOCK_END()
+#    define CPU_BLOCK_END_JCC()  CPU_BLOCK_END()
+#    define CPU_BLOCK_END_NEAR() CPU_BLOCK_END()
+#endif
 
 int inrecomp                = 0;
 int cpu_block_end           = 0;

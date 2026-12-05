@@ -424,8 +424,9 @@ codegen_reg_reset(void)
         while (touched) {
             c = (w << 6) + __builtin_ctzll(touched);
             touched &= touched - 1;
-            reg_last_version[c]        = 0;
-            reg_version[c][0].refcount = 0;
+            reg_last_version[c]         = 0;
+            reg_version[c][0].refcount  = 0;
+            reg_version[c][0].flags     = 0;
             reg_version[c][0].uncounted = 0;
         }
     }
