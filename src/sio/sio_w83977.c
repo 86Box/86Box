@@ -26,6 +26,7 @@
 #include <86box/keyboard.h>
 #include <86box/nvr.h>
 #include <86box/acpi.h>
+#include <86box/machine.h>
 #include <86box/plat_unused.h>
 #include <86box/sio.h>
 
@@ -545,15 +546,15 @@ w83977_gpio_handler(w83977_t *dev, const int gpio)
     dev->gpio[gpio].base = 0x0000;
 
     if (local_enable)
-        dev->gpio[gpio].base = make_port(dev, gpio_no) & 0xfff8;
+        dev->gpio[gpio].base = make_port(dev, gpio_no);
 
     if (dev->gpio[gpio].base != old_base) {
-        if ((old_base >= 0x0100) && (old_base <= 0x0ff8))
-            io_removehandler(old_base, 0x0002,
+        if ((old_base >= 0x0100) && (old_base <= 0x0fff))
+            io_removehandler(old_base, 0x0001,
                              w83977_gpio_read, NULL, NULL, w83977_gpio_write, NULL, NULL, &(dev->gpio[gpio]));
 
-        if ((dev->gpio[gpio].base >= 0x0100) && (dev->gpio[gpio].base <= 0x0ff8))
-            io_sethandler(dev->gpio[gpio].base, 0x0002,
+        if ((dev->gpio[gpio].base >= 0x0100) && (dev->gpio[gpio].base <= 0x0fff))
+            io_sethandler(dev->gpio[gpio].base, 0x0001,
                           w83977_gpio_read, NULL, NULL, w83977_gpio_write, NULL, NULL, &(dev->gpio[gpio]));
     }
 }
@@ -1428,6 +1429,16 @@ w83977_reset(void *priv)
 
         w83977_gpio_handler(dev, i);
     }
+
+    if (machines[machine].init == machine_at_acerm21a_init)
+        /*
+           Acer M21A / AOpen DX2G+ GPIO2 jumpers (0x0702):
+           - Bit 1 (GP21): JP1 Acer/OEM (1 = Acer [default], 0 = OEM);
+           - Bit 4 (GP24): JP4 Password Security (0 = Bypass password [default],
+                           1 = Check password, which halts with "Password Violated"
+                           on fresh CMOS).
+         */
+        dev->gpio[1].pulldn = 0xef;
 
     dev->locked = 0;
 }
