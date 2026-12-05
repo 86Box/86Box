@@ -88,6 +88,7 @@ typedef struct azt2320_t {
     sb_t *sb;
 
     void *src_wss;
+    void *line_mon; /* the mixers playing the line in */
 
     void                   *pnp_card;
     uint8_t                pnp_rom[378];
@@ -102,6 +103,20 @@ azt2320_filter_opl(void *priv, double *out_l, double *out_r)
     azt2320_t *azt2320 = (azt2320_t *) priv;
 
     ad1848_filter_channel((void *) &azt2320->ad1848, AD1848_AUX2, out_l, out_r);
+}
+
+/* Line In into the output mix, following the mixer CD audio follows: in WSS
+   mode the codec input the line jack is wired to (see line_reg), in SB mode
+   the SB Pro mixer's line volume (2Eh) and master. */
+static void
+azt2320_line_gain(void *priv, double *l, double *r)
+{
+    const azt2320_t *azt2320 = (const azt2320_t *) priv;
+
+    if (azt2320->cur_mode)
+        ad1848_line_gain((void *) &azt2320->ad1848, l, r);
+    else
+        sb_line_gain_sbpro(azt2320->sb, l, r);
 }
 
 void
@@ -439,6 +454,8 @@ azt2320_init(UNUSED(const device_t *info))
     /* Init WSS */
     ad1848_init(&azt2320->ad1848, AD1848_TYPE_CS4231);
     ad1848_set_cd_audio_channel(&azt2320->ad1848, AD1848_LINE_IN);
+    /* CD audio has the codec's line input and the FM AUX2: the line jack is on AUX1. */
+    azt2320->ad1848.line_reg = AD1848_AUX1;
     ad1848_setirq(&azt2320->ad1848, azt2320->cur_wss_irq);
     ad1848_setdma(&azt2320->ad1848, azt2320->cur_wss_dma);
     io_sethandler(azt2320->cur_wss_addr, 0x0004, ad1848_read, NULL, NULL, ad1848_write, NULL, NULL, &azt2320->ad1848);
@@ -474,6 +491,7 @@ azt2320_init(UNUSED(const device_t *info))
     azt2320->sb->dsp.clock  = sound_source_get_pos_ptr(azt2320->sb->src_snd);
     sound_in_add_split_handler(azt2320_put_buffer, azt2320);
     sound_in_start_input();
+    azt2320->line_mon = sound_line_monitor_add(azt2320_line_gain, azt2320);
 
     if (azt2320->sb->opl_enabled) {
         azt2320->sb->src_music = sound_source_add_stream(I_MUSIC, sb_get_music_buffer_sbpro, azt2320->sb);
@@ -549,6 +567,7 @@ azt2320_close(void *priv)
     azt2320_t *azt2320 = (azt2320_t *) priv;
 
     sound_source_remove(azt2320->src_wss);
+    sound_line_monitor_remove(azt2320->line_mon);
     sb_close(azt2320->sb);
 
     free(azt2320->mpu);

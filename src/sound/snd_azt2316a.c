@@ -238,6 +238,7 @@ typedef struct azt2316a_t {
     sb_t *sb;
 
     void *src_wss;
+    void *line_mon; /* the mixers playing the line in */
 
     void * log; /* New logging system */
 } azt2316a_t;
@@ -288,6 +289,20 @@ azt1605_filter_opl(void *priv, double *out_l, double *out_r)
     azt2316a_t *azt2316a = (azt2316a_t *) priv;
 
     ad1848_filter_channel((void *) &azt2316a->ad1848, AD1848_AUX2, out_l, out_r);
+}
+
+/* Line In into the output mix, following the mixer CD audio follows: in WSS
+   mode the codec input the line jack is wired to (see line_reg), in SB mode
+   the SB Pro mixer's line volume (2Eh) and master. */
+static void
+azt2316a_line_gain(void *priv, double *l, double *r)
+{
+    const azt2316a_t *azt2316a = (const azt2316a_t *) priv;
+
+    if (azt2316a->cur_mode)
+        ad1848_line_gain((void *) &azt2316a->ad1848, l, r);
+    else
+        sb_line_gain_sbpro(azt2316a->sb, l, r);
 }
 
 static uint8_t
@@ -2043,6 +2058,10 @@ azt_init(const device_t *info)
         ad1848_set_cd_audio_channel(&azt2316a->ad1848, AD1848_LINE_IN);
     else
         ad1848_set_cd_audio_channel(&azt2316a->ad1848, AD1848_AUX1);
+    /* The line jack takes the codec input CD audio and the FM (AUX2) leave:
+       AUX1 where CD has the CS4231's line input, else that line input (the
+       AD1848's and CS4248's line pins only reach the ADC). */
+    azt2316a->ad1848.line_reg = (azt2316a->ad1848.cd_vol_reg == AD1848_LINE_IN) ? AD1848_AUX1 : AD1848_LINE_IN;
 
     ad1848_setirq(&azt2316a->ad1848, azt2316a->cur_wss_irq);
     ad1848_setdma(&azt2316a->ad1848, azt2316a->cur_wss_dma);
@@ -2096,6 +2115,7 @@ azt_init(const device_t *info)
     azt2316a->sb->dsp.clock  = sound_source_get_pos_ptr(azt2316a->sb->src_snd);
     sound_in_add_split_handler(azt2316a_put_buffer, azt2316a);
     sound_in_start_input();
+    azt2316a->line_mon = sound_line_monitor_add(azt2316a_line_gain, azt2316a);
 
     if ((azt2316a->type == SB_SUBTYPE_CLONE_AZT2316A_0X11) || (azt2316a->type == SB_SUBTYPE_CLONE_AZT2316R_0X12)) {
         if (azt2316a->sb->opl_enabled)
@@ -2304,6 +2324,7 @@ azt_close(void *priv)
     }
 
     sound_source_remove(azt2316a->src_wss);
+    sound_line_monitor_remove(azt2316a->line_mon);
     sb_close(azt2316a->sb);
 
     free(azt2316a->mpu);

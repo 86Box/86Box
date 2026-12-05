@@ -148,12 +148,14 @@ extern const device_t validated_up_apic_board_device;
 extern const device_t integrated_cpu_lapic_device;
 
 #define IOAPIC_LEGACY_IRQ_COUNT 16
+#define IOAPIC_PIRQ_COUNT       8
 
 typedef struct ioapic_legacy_irq_routing_t {
     uint8_t irq_to_intin[IOAPIC_LEGACY_IRQ_COUNT];
-    /* The input PIRQ A-D are wired to, where the board wires them to the
-       I/O APIC; 0 where it does not (INTIN0 is the 8259's INTR). */
-    uint8_t pirq_to_intin[4];
+    /* The input PIRQ lines (A-D, plus E-H on dual-bus boards) are wired to,
+       where the board wires them to the I/O APIC; 0 where it does not
+       (INTIN0 is the 8259's INTR). */
+    uint8_t pirq_to_intin[IOAPIC_PIRQ_COUNT];
     /* Whether a steered PIRQ also reaches the input of the IRQ it is
        steered to, as on an I/O APIC inside the south bridge, where the ISA
        inputs are the IRQ lines past the steering. */
@@ -162,8 +164,10 @@ typedef struct ioapic_legacy_irq_routing_t {
 
 #define IOAPIC_TOPOLOGY_UP_APIC_DEFAULT   0x00000200
 /* The MP table hook fires on the firmware's last POST code before booting:
-   FFh on Award, 00h on AMI (checkpoint 00, "passing control to INT 19h"). */
+   FFh on Award, 00h on AMI (checkpoint 00, "passing control to INT 19h"),
+   B0h on Acer (checkpoint B0, final POST code before INT 19h). */
 #define IOAPIC_POST_TRIGGER_AMI           0x00000400
+#define IOAPIC_POST_TRIGGER_ACER          0x00008000
 /* The I/O APIC inside the 82374 ESC rather than an 82093AA: sixteen pins,
    version 11h with MRE 0Fh, no SMI# input, and a window the ESC moves with
    its APICBASE register (ioapic_set_mmio_base). The 82379AB SIO.A's is the

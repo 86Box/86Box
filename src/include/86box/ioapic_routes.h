@@ -31,6 +31,12 @@
 #define IOAPIC_PIRQ_ROUTE_82093AA \
     { 16, 17, 18, 19 }
 
+/* Dual-PCI-bus boards that wire primary PIRQ[0:3] to INTIN[16:19] and
+   secondary-bus PIRQ[4:7] directly to INTIN[20:23] on the 82093AA
+   (e.g. Acer M21A / AOpen DX2G Plus). */
+#define IOAPIC_PIRQ_ROUTE_82093AA_8 \
+    { 16, 17, 18, 19, 20, 21, 22, 23 }
+
 /* The 82374 ESC, per its data book's Figure 25: pin 0 is the 8259's own
    INTR (or SMI), pin 2 is counter 0 of the timer, pin 1 and 3-15 are the
    IRQ of the same number, and IRQ2, the cascade, has no pin. The 54TDP's

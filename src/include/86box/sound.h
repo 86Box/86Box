@@ -202,6 +202,13 @@ extern void sound_in_add_source(void (*mix)(int16_t *buffer, int frames, int rat
 extern void sound_in_remove_source(void (*mix)(int16_t *buffer, int frames, int rate, void *priv),
                                    void *priv);
 
+/* A card's output mixer playing its line in (the devices above): an output
+   stream of the card's, labelled Line In. gain() gives the line's left and
+   right gains into the output (1.0 is full scale) once per block; mutes and
+   output switches make it 0. Record paths are separate and unaffected. */
+extern void *sound_line_monitor_add(void (*gain)(void *priv, double *l, double *r), void *priv);
+extern void  sound_line_monitor_remove(void *mon);
+
 extern void sound_in_start_input(void);
 extern void sound_in_stop_input(void);
 extern void sound_in_set_test_tone(double hz, double dbfs); /* automation "audio tone" */

@@ -137,6 +137,7 @@ typedef struct vortex2_t {
 
     const int *clock;
     void      *src_snd;
+    void      *line_mon; /* the codec playing the line in */
 } vortex2_t;
 
 #ifdef ENABLE_VORTEX2_LOG
@@ -671,6 +672,24 @@ vortex2_filter_cd_audio(int channel, double *buffer, void *priv)
     ac97_codec_getattn(dev->codec, 0x12, &cl, &cr);
     ac97_codec_getattn(dev->codec, 0x02, &ml, &mr);
     *buffer *= channel ? ((double) cr * mr / (32768.0 * 32768.0)) : ((double) cl * ml / (32768.0 * 32768.0));
+}
+
+/* The line in reaches the codec's Line In input, mixed into its output as
+   CD audio is: through Line In volume 0x10 (muted at reset) and the master. */
+static void
+vortex2_line_gain(void *priv, double *l, double *r)
+{
+    const vortex2_t *dev = (const vortex2_t *) priv;
+    int              ll = 0, lr = 0, ml = 0, mr = 0;
+
+    if (!dev->codec) {
+        *l = *r = 0.0;
+        return;
+    }
+    ac97_codec_getattn(dev->codec, 0x10, &ll, &lr);
+    ac97_codec_getattn(dev->codec, 0x02, &ml, &mr);
+    *l = (double) ll * ml / (32768.0 * 32768.0);
+    *r = (double) lr * mr / (32768.0 * 32768.0);
 }
 
 /* The inputs, as sound.c hands them over: the host's input (the
@@ -1401,6 +1420,7 @@ vortex2_init(UNUSED(const device_t *info))
 
     dev->src_snd = sound_source_add_stream(I_NORMAL, vortex2_get_buffer, dev);
     dev->clock   = sound_source_get_pos_ptr(dev->src_snd);
+    dev->line_mon = sound_line_monitor_add(vortex2_line_gain, dev);
 
     /* Legacy MIDI and game port, mapped when the driver enables them. */
     dev->mpu = (mpu_t *) calloc(1, sizeof(mpu_t));
@@ -1431,6 +1451,7 @@ vortex2_close(void *priv)
     vortex2_t *dev = (vortex2_t *) priv;
 
     sound_source_remove(dev->src_snd);
+    sound_line_monitor_remove(dev->line_mon);
     sound_in_remove_split_handler(vortex2_in_put_buffer, dev);
     if (dev->in_started)
         sound_in_stop_input();

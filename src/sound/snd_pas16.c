@@ -285,6 +285,7 @@ typedef struct pas16_t {
     void       *src_snd;
     void       *src_sb;
     void       *src_music;
+    void       *line_mon; /* the mixer playing the line in */
     const int  *clock;
 
     mpu_t *  mpu;
@@ -3536,6 +3537,26 @@ pasplus_filter_cd_audio(int channel, double *buffer, void *priv)
     *buffer = c;
 }
 
+/* Line In into the output mix as CD audio goes: the line volume of the
+   LMC835 (PAS, PAS Plus) or MV508 (PAS 16), then the master. */
+static void
+pas16_line_gain(void *priv, double *l, double *r)
+{
+    const pas16_t *pas16 = (const pas16_t *) priv;
+
+    if (pas16->type) {
+        const mv508_mixer_t *mixer = &pas16->mv508_mixer;
+
+        *l = (mixer->line_l / 3.0) * mixer->master_l;
+        *r = (mixer->line_r / 3.0) * mixer->master_r;
+    } else {
+        const nsc_mixer_t *mixer = &pas16->nsc_mixer;
+
+        *l = mixer->line_l * mixer->master_l;
+        *r = mixer->line_r * mixer->master_r;
+    }
+}
+
 void
 pasplus_filter_pc_speaker(int channel, double *buffer, void *priv)
 {
@@ -3946,6 +3967,7 @@ pas_init(UNUSED(const device_t *info))
     sound_in_start_input();
     pas16_add_music_source(pas16, pas_get_music_buffer);
     sound_set_cd_audio_filter(pasplus_filter_cd_audio, pas16);
+    pas16->line_mon = sound_line_monitor_add(pas16_line_gain, pas16);
     if (device_get_config_int("control_pc_speaker"))
         sound_set_pc_speaker_filter(pasplus_filter_pc_speaker, pas16);
 
@@ -4079,6 +4101,7 @@ pas16_init(const device_t *info)
         if (device_get_config_int("control_pc_speaker"))
             sound_set_pc_speaker_filter(pasplus_filter_pc_speaker, pas16);
     }
+    pas16->line_mon = sound_line_monitor_add(pas16_line_gain, pas16);
 
     if (device_get_config_int("receive_input"))
         midi_in_handler(1, pas16_input_msg, pas16_input_sysex, pas16_input_remain, pas16);
@@ -4111,6 +4134,7 @@ pas16_close(void *priv)
     sound_source_remove(pas16->src_snd);
     sound_source_remove(pas16->src_sb);
     sound_source_remove(pas16->src_music);
+    sound_line_monitor_remove(pas16->line_mon);
 
     free(pas16);
 

@@ -122,6 +122,9 @@ typedef struct smwave_t {
     double  gain_pcm_r;
     double  gain_cd_l;
     double  gain_cd_r;
+    double  gain_line_l;
+    double  gain_line_r;
+    void   *line_mon; /* the SC18076 playing the line in */
     double  gain_master_l;
     double  gain_master_r;
 
@@ -164,6 +167,8 @@ smwave_mixer_recalc(smwave_t *smw)
     smw->gain_opl_r    = sc18076_chan_gain(smw->sc_regs[0x06], 0x40);
     smw->gain_cd_l     = sc18076_chan_gain(smw->sc_regs[0x07], 0x20);
     smw->gain_cd_r     = sc18076_chan_gain(smw->sc_regs[0x08], 0x40);
+    smw->gain_line_l   = sc18076_chan_gain(smw->sc_regs[0x03], 0x20);
+    smw->gain_line_r   = sc18076_chan_gain(smw->sc_regs[0x04], 0x40);
     smw->gain_pcm_l    = sc18076_chan_gain(smw->sc_regs[0x09], 0x20);
     smw->gain_pcm_r    = sc18076_chan_gain(smw->sc_regs[0x0a], 0x40);
     smw->gain_master_l = sc18076_master_gain(smw->sc_regs[0x0b]);
@@ -282,6 +287,17 @@ smwave_filter_cd_audio(int channel, double *buffer, void *priv)
     const double    master = channel ? smw->gain_master_r : smw->gain_master_l;
 
     *buffer = *buffer * cd * master;
+}
+
+/* Line In into the output mix as CD audio goes: the SC18076's line
+   attenuators (03h/04h), then its master. */
+static void
+smwave_line_gain(void *priv, double *l, double *r)
+{
+    const smwave_t *smw = (const smwave_t *) priv;
+
+    *l = smw->gain_line_l * smw->gain_master_l;
+    *r = smw->gain_line_r * smw->gain_master_r;
 }
 
 /* ------------------------------------------------------------------ */
@@ -733,6 +749,7 @@ smwave_init(UNUSED(const device_t *info))
         sb->opl.set_clock(sb->opl.priv, sound_source_get_pos_ptr(sb->src_wt));
 
     sound_set_cd_audio_filter(smwave_filter_cd_audio, smw);
+    smw->line_mon = sound_line_monitor_add(smwave_line_gain, smw);
 
     /* Intel 8031 MIDI microprocessor */
     const mcs51_callbacks_t mcu_cb = {
@@ -794,6 +811,7 @@ smwave_close(void *priv)
 
     sound_source_remove(sb->src_snd);
     sound_source_remove(sb->src_wt);
+    sound_line_monitor_remove(smw->line_mon);
     sb_dsp_close(&sb->dsp);
 
     free(sb->mpu);

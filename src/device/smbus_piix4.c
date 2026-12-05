@@ -152,8 +152,8 @@ smbus_piix4_write(uint16_t addr, uint8_t val, void *priv)
                     case 0x1:     /* byte R/W */
                         if (read) /* byte read */
                             dev->data0 = i2c_read(i2c_smbus, smbus_addr);
-                        else /* byte write */
-                            i2c_write(i2c_smbus, smbus_addr, dev->data0);
+                        else /* byte write (Send Byte transmits HST_CMD per PIIX4/VIA datasheet) */
+                            i2c_write(i2c_smbus, smbus_addr, dev->cmd);
                         timer_bytes++;
 
                         break;

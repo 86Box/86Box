@@ -146,6 +146,7 @@ typedef struct sensation_t {
     void       *src_mma;
     const int  *clock_mma;
     void       *src_visdac;
+    void       *line_mon; /* the mixer playing the line in */
     const int  *clock_visdac;
     int visdac_irq_status;
     uint8_t visdac_dma_nodata;
@@ -188,6 +189,18 @@ sensation_filter_cd_audio(int channel, double *buffer, void *priv)
     double       c      = ((*buffer  * cd_vol / 4.0)) / 65536.0;
 
     *buffer = c;
+}
+
+/* Line In into the output mix: the VIS mixer's mic/line/phone pair (set 1,
+   channels 2 and 3) at CD audio's scale, silent while muted. */
+static void
+sensation_line_gain(void *priv, double *l, double *r)
+{
+    const sensation_t *dev = (const sensation_t *) priv;
+    const uint8_t      m1  = dev->visdac_imute[1];
+
+    *l = (m1 & 0x04) ? 0.0 : (visdac_vols_6bits[dev->visdac_iregs1[6] & 0x3f] / 4.0) / 65536.0;
+    *r = (m1 & 0x08) ? 0.0 : (visdac_vols_6bits[dev->visdac_iregs1[7] & 0x3f] / 4.0) / 65536.0;
 }
 
 void
@@ -1506,6 +1519,7 @@ sensation_init(const device_t *info)
     /* Set up audio filters */
     sound_set_cd_audio_filter(NULL, NULL);
     sound_set_cd_audio_filter(sensation_filter_cd_audio, dev);
+    dev->line_mon = sound_line_monitor_add(sensation_line_gain, dev);
 
     mma_play_adpcm_reset(&dev->play_adpcm[0]);
     mma_play_adpcm_reset(&dev->play_adpcm[1]);
@@ -1531,6 +1545,7 @@ sensation_close(void *priv)
     sound_source_remove(dev->src_snd);
     sound_source_remove(dev->src_mma);
     sound_source_remove(dev->src_visdac);
+    sound_line_monitor_remove(dev->line_mon);
 
     if (dev->log != NULL) {
         log_close(dev->log);
