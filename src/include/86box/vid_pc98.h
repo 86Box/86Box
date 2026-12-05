@@ -22,6 +22,7 @@ extern "C" {
 #define PC98_FONT_DUMP_SIZE    0x46800u
 #define PC98_RAW_KANJI_SIZE    0x80000u
 #define PC98_FONT_ADDRESS_SIZE 0x100000u
+#define PC98_BACKUP_RAM_SIZE   0x2000u
 
 enum pc98_plane {
     PC98_PLANE_B = 0,
@@ -74,6 +75,10 @@ typedef struct pc98_video_t {
     uint8_t palette[4]; /* packed digital palette registers A8h through AEh */
     uint8_t palette_index;
     uint8_t analog_palette[16][3]; /* indexed RGB, 4 bits per component */
+    uint8_t pegc_palette_index;
+    uint8_t pegc_palette[256][3]; /* indexed RGB, 8 bits per component */
+    bool    has_pegc;
+    bool    pegc_palette_active;
     uint8_t txt_scroll[6];
     uint8_t memsw[16]; /* A3FE2-A3FFF memory-switch bytes */
     uint8_t video_ff[8];
@@ -84,6 +89,9 @@ typedef struct pc98_video_t {
     size_t   ipl_size;
     uint8_t *font_rom; /* allocated as 0x100000 Kanji/CG address space */
     size_t   font_dump_size;
+    uint8_t *backup_ram; /* Optional battery-backed CG banks, owned by the board. */
+    bool     backup_ram_dirty;
+    bool     cg_backup_select; /* Board line: 56xx/57xx host accesses reach backup_ram. */
     uint8_t  owns_ipl;
     uint8_t  owns_font;
     int      ems_selected;
@@ -137,14 +145,8 @@ void     pc98_gvram_write16_latched(pc98_video_t *v, unsigned plane, uint16_t of
                                     uint16_t data, uint16_t mem_mask,
                                     const uint16_t before[4]);
 uint32_t pc98_font_window_offset(const pc98_video_t *v);
-/* Decode an A4000h CG-window offset. Ordinary Kanji use the CPU byte
- * lane for L/R; 56xx/57xx programmable characters use the A5h LR latch. */
-uint32_t pc98_cg_window_offset(const pc98_video_t *v, uint32_t window_off,
-                               int *writable);
-/* Shared by the A4000h window and the A5h/A9h port pair; see vid_pc98_core.c.
- * `writable` reports whether the selection is the programmable area. */
-uint32_t pc98_cg_offset(const pc98_video_t *v, uint32_t line, uint32_t lr,
-                        int *writable);
+uint8_t  pc98_cg_window_read(const pc98_video_t *v, uint32_t window_off);
+void     pc98_cg_window_write(pc98_video_t *v, uint32_t window_off, uint8_t data);
 
 #ifdef EMU_DEVICE_H
 extern const device_t pc9801_video_device;

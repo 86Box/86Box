@@ -98,6 +98,7 @@ typedef struct adgold_t {
 
     const int *clock2;
     void      *src_mma;
+    void      *line_mon; /* the mixer playing the line in */
 
     int gameport_enabled;
 
@@ -1292,6 +1293,18 @@ adgold_filter_cd_audio(int channel, double *buffer, void *priv)
     *buffer = c;
 }
 
+/* Line In into the output mix: the line jack feeds the control chip's
+   stereo Aux input, as the CD connector does, so it goes through the Aux
+   volume (0Dh/0Eh) and the final output volume (04h/05h). */
+static void
+adgold_line_gain(void *priv, double *l, double *r)
+{
+    const adgold_t *adgold = (const adgold_t *) priv;
+
+    *l = (((double) adgold->aux_vol_l / 4096.0) * adgold->vol_l) / 4096.0;
+    *r = (((double) adgold->aux_vol_r / 4096.0) * adgold->vol_r) / 4096.0;
+}
+
 static void
 adgold_input_msg(void *priv, uint8_t *msg, uint32_t len)
 {
@@ -1464,6 +1477,7 @@ adgold_init(UNUSED(const device_t *info))
     sound_in_add_handler(mma_rec_put_buffer, &adgold->rec); /* */
 
     sound_set_cd_audio_filter(adgold_filter_cd_audio, adgold);
+    adgold->line_mon = sound_line_monitor_add(adgold_line_gain, adgold);
 
     if (device_get_config_int("receive_input"))
         midi_in_handler(1, adgold_input_msg, adgold_input_sysex, adgold_input_remain, adgold);
@@ -1483,6 +1497,7 @@ adgold_close(void *priv)
     mma_rec_input(&adgold->rec, 0); /* */
     sound_source_remove(adgold->src_snd);
     sound_source_remove(adgold->src_mma);
+    sound_line_monitor_remove(adgold->line_mon);
 
     fp = nvr_fopen("adgold.bin", "wb");
     if (fp) {

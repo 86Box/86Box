@@ -23,6 +23,7 @@
 #include <86box/pc98_rom.h>
 #include <86box/pc98_bios_patch.h>
 #include <86box/timer.h>
+#include <86box/nvr.h>
 #include <86box/vid_pc98.h>
 #include <86box/video.h>
 #include <86box/ui.h>
@@ -34,6 +35,7 @@
 #define PC98_KANJI_X02_PATH       "roms/machines/pc9801/24256c-x02.bin"
 #define PC98_KANJI_X03_PATH       "roms/machines/pc9801/24256c-x03.bin"
 #define PC98_KANJI_X04_PATH       "roms/machines/pc9801/24256c-x04.bin"
+#define PC9821AP2_BACKUP_RAM_FILE "pc9821ap2.sram"
 
 #define PC98_DEFAULT_ACTIVE_START 25u
 #define PC98_DEFAULT_ACTIVE_END   425u
@@ -82,6 +84,7 @@ struct pc98_86box_t {
     uint8_t          ipl_bank;
     uint8_t          flash_bank;
     uint8_t          ems[0x10000];
+    uint8_t          backup_ram[PC98_BACKUP_RAM_SIZE];
     mem_mapping_t    ipl_low_map;
     mem_mapping_t    tvram_map;
     mem_mapping_t    cg_map;
@@ -210,39 +213,11 @@ tvram_ww(uint32_t addr, uint16_t val, void *priv)
     pc98_vram_end(d, 0);
 }
 
-/*
- * A4000h character-generator window.  Scanline comes from address bits
- * 4:1.  Ordinary Kanji use address bit 0 as the left/right byte lane; the
- * 56xx/57xx programmable area instead uses the A5h L/R latch.  Keep this
- * distinction in the shared core decoder so the port and MMIO paths cannot
- * silently grow different address maps again.
- */
-static uint32_t
-cg_window_offset(const pc98_video_t *v, uint32_t mmio_off,
-                 int *writable)
-{
-    return pc98_cg_window_offset(v, mmio_off, writable);
-}
-
 static uint8_t
 cg_rb(uint32_t addr, void *priv)
 {
-    pc98_86box_t *d = (pc98_86box_t *) priv;
-    pc98_video_t *v = &d->core;
-    if (!v->font_rom)
-        return 0xff;
-
-    const uint32_t off = (addr - 0xa4000u) & 0xfffu;
-    const uint32_t idx = cg_window_offset(v, off, NULL);
-
-    if (idx >= PC98_FONT_ADDRESS_SIZE)
-        return 0xffu;
-    /* An ANK selection indexes the compact chargen banks, which are shorter
-     * than the address space. */
-    if (!(v->font_addr & 0x00ffu) && idx >= v->font_dump_size)
-        return 0xffu;
-
-    return v->font_rom[idx];
+    pc98_86box_t *d = priv;
+    return pc98_cg_window_read(&d->core, addr - 0xa4000u);
 }
 
 static uint16_t
@@ -254,18 +229,8 @@ cg_rw(uint32_t addr, void *priv)
 static void
 cg_wb(uint32_t addr, uint8_t val, void *priv)
 {
-    pc98_86box_t *d = (pc98_86box_t *) priv;
-    pc98_video_t *v = &d->core;
-    if (!v->font_rom)
-        return;
-
-    const uint32_t off      = (addr - 0xa4000u) & 0xfffu;
-    int            writable = 0;
-    const uint32_t idx      = cg_window_offset(v, off, &writable);
-
-    /* Only the 56xx/57xx programmable area is RAM. */
-    if (writable && idx < PC98_FONT_ADDRESS_SIZE)
-        v->font_rom[idx] = val;
+    pc98_86box_t *d = priv;
+    pc98_cg_window_write(&d->core, addr - 0xa4000u, val);
 }
 
 static void
@@ -1352,6 +1317,7 @@ pc98_init(const device_t *info)
     }
 
     d->model = (pc98_model_t) info->local;
+    d->core.has_pegc = d->model == PC98_MODEL_AP2;
     d->continuous_vrtc = (d->model == PC98_MODEL_VX) && machine_get_config_int("continuous_vrtc");
     d->override_cpu_type = (d->model == PC98_MODEL_VX) && machine_get_config_int("override_cpu_type");
     d->ipl   = pc98_ipl_load_for_model(d->model);
@@ -1390,6 +1356,15 @@ pc98_init(const device_t *info)
     d->core.ipl_rom  = d->ipl;
     d->core.ipl_size = PC98_IPL_REGION_SIZE;
     d->core.owns_ipl = 0;
+
+    if (d->model == PC98_MODEL_AP2) {
+        FILE *f = nvr_fopen(PC9821AP2_BACKUP_RAM_FILE, "rb");
+        if (!f || fread(d->backup_ram, 1, sizeof(d->backup_ram), f) != sizeof(d->backup_ram))
+            memset(d->backup_ram, 0xff, sizeof(d->backup_ram));
+        if (f)
+            fclose(f);
+        d->core.backup_ram = d->backup_ram;
+    }
 
     /* VX presents a 0x18000 banked IPL window at E8000-FFFFF and mirrors the
      * same window at FE8000-FFFFFF for the 80286 reset vector. */
@@ -1500,6 +1475,14 @@ pc98_close(void *priv)
     timer_disable(&d->gdc_timer);
     if (pc98_active == d)
         pc98_active = NULL;
+
+    if (d->core.backup_ram_dirty) {
+        FILE *f = nvr_fopen(PC9821AP2_BACKUP_RAM_FILE, "wb");
+        if (f) {
+            (void) fwrite(d->backup_ram, 1, sizeof(d->backup_ram), f);
+            fclose(f);
+        }
+    }
 
     free(d->ipl);
     free(d->firmware_banks);

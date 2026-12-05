@@ -94,14 +94,14 @@ static fixture_t files[] = {
     { "roms/machines/pc9801/nec_d27c256d-15_cpu_extboard_yll02.bin", 0x8000,  8,  0 },
     { "roms/machines/pc9801/nec_d27c256d-15_cpu_extboard_yll03.bin", 0x8000,  9,  0 },
     { "roms/machines/pc9801/nec_d27c256d-15_cpu_extboard_yll04.bin", 0x8000,  10, 0 },
-    { "roms/machines/pc9801bx4/pc98BANK0.BIN",                       0x8000,  11, 0 },
-    { "roms/machines/pc9801bx4/pc98BANK1.BIN",                       0x8000,  12, 0 },
-    { "roms/machines/pc9801bx4/pc98BANK2.BIN",                       0x8000,  13, 0 },
-    { "roms/machines/pc9801bx4/pc98BANK3.BIN",                       0x8000,  14, 0 },
-    { "roms/machines/pc9801bx4/pc98BANK4.BIN",                       0x8000,  15, 0 },
-    { "roms/machines/pc9801bx4/pc98BANK5.BIN",                       0x8000,  16, 0 },
-    { "roms/machines/pc9801bx4/pc98BANK6.BIN",                       0x8000,  17, 0 },
-    { "roms/machines/pc9801bx4/pc98BANK7.BIN",                       0x8000,  18, 0 }
+    { "roms/machines/pc9801bx4/PC98BANK0.BIN",                       0x8000,  11, 0 },
+    { "roms/machines/pc9801bx4/PC98BANK1.BIN",                       0x8000,  12, 0 },
+    { "roms/machines/pc9801bx4/PC98BANK2.BIN",                       0x8000,  13, 0 },
+    { "roms/machines/pc9801bx4/PC98BANK3.BIN",                       0x8000,  14, 0 },
+    { "roms/machines/pc9801bx4/PC98BANK4.BIN",                       0x8000,  15, 0 },
+    { "roms/machines/pc9801bx4/PC98BANK5.BIN",                       0x8000,  16, 0 },
+    { "roms/machines/pc9801bx4/PC98BANK6.BIN",                       0x8000,  17, 0 },
+    { "roms/machines/pc9801bx4/PC98BANK7.BIN",                       0x8000,  18, 0 }
 };
 static uint8_t
 pattern(unsigned seed, unsigned pos)

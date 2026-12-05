@@ -649,6 +649,42 @@ digital_palette_lookup(void)
     pc98_video_destroy(&v);
 }
 
+static void
+pegc_palette_isolation(void)
+{
+    pc98_video_init(&v);
+    v.has_pegc = true;
+    pc98_video_out8(&v, 0xae, 0x04);
+    pc98_video_out8(&v, 0x6a, 0x01);
+    pc98_video_out8(&v, 0xa8, 0x0f);
+    pc98_video_out8(&v, 0xae, 0x07);
+
+    pc98_video_out8(&v, 0x6a, 0x21);
+    pc98_video_out8(&v, 0xa8, 0xff);
+    pc98_video_out8(&v, 0xaa, 0x12);
+    pc98_video_out8(&v, 0xac, 0x34);
+    pc98_video_out8(&v, 0xae, 0x56);
+    CHECK(v.pegc_palette[0xff][0] == 0x34);
+    CHECK(v.pegc_palette[0xff][1] == 0x12);
+    CHECK(v.pegc_palette[0xff][2] == 0x56);
+
+    pc98_video_out8(&v, 0x6a, 0x20);
+    CHECK(pc98_video_in8(&v, 0xa8) == 0x0f);
+    CHECK(pc98_video_in8(&v, 0xae) == 0x07);
+    pc98_video_out8(&v, 0x6a, 0x00);
+    CHECK(pc98_video_in8(&v, 0xae) == 0x04);
+    CHECK(pc98_video_digital_color(&v, 0) == 0);
+
+    pc98_video_out8(&v, 0x6a, 0x21);
+    pc98_video_reset(&v);
+    CHECK(!v.pegc_palette_active);
+    CHECK(v.pegc_palette_index == 0);
+    CHECK(v.pegc_palette[0xff][2] == 0);
+    pc98_video_out8(&v, 0x6a, 0x21);
+    CHECK(v.pegc_palette_active);
+    pc98_video_destroy(&v);
+}
+
 int
 main(void)
 {
@@ -676,6 +712,7 @@ main(void)
     dma_blanking_windows();
     external_memory_ownership();
     digital_palette_lookup();
+    pegc_palette_isolation();
     printf("PC-98 graphics: %u checks, %u failures\n", checks, failures);
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }

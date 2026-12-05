@@ -95,6 +95,8 @@ typedef struct _ac97_via_ {
     int cd_vol_l;
     int cd_vol_r;
 
+    void *line_mon; /* the codec playing the line in */
+
     /* the audio record channel (SGD write channel, 10h-1Fh). The
        host's input frames (at in_rate) wait in in_ring until the codec's
        ADC, clocked at its own rate by sgd[1]'s poll timer, takes them. */
@@ -1181,6 +1183,26 @@ ac97_via_filter_cd_audio(int channel, double *buffer, void *priv)
     *buffer = c;
 }
 
+/* Line In into the output: the codec's Line In volume (10h, muted at reset),
+   then the master, at CD audio's scale when the master is at 0 dB. */
+static void
+ac97_via_line_gain(void *priv, double *l, double *r)
+{
+    const ac97_via_t *dev = (const ac97_via_t *) priv;
+    int               vol_l;
+    int               vol_r;
+
+    if (dev->audio_codec == NULL) {
+        *l = *r = 0.0;
+        return;
+    }
+
+    ac97_codec_getattn(dev->audio_codec, 0x10, &vol_l, &vol_r);
+
+    *l = (((double) vol_l / 65536.0) * dev->master_vol_l) / 32767.0;
+    *r = (((double) vol_r / 65536.0) * dev->master_vol_r) / 32767.0;
+}
+
 static void
 ac97_via_speed_changed(void *priv)
 {
@@ -1258,6 +1280,7 @@ ac97_via_init(UNUSED(const device_t *info))
     dev->src_snd = sound_source_add_stream(I_NORMAL, ac97_via_get_buffer, dev);
     ac97_via_speed_changed(dev);
     dev->clock   = sound_source_get_pos_ptr(dev->src_snd);
+    dev->line_mon = sound_line_monitor_add(ac97_via_line_gain, dev);
 
     /* and the record channel's input. */
     sound_in_add_split_handler(ac97_via_put_buffer, dev);
@@ -1274,6 +1297,7 @@ ac97_via_close(void *priv)
 
     ac97_via_record_input(dev, 0); /* */
     sound_source_remove(dev->src_snd);
+    sound_line_monitor_remove(dev->line_mon);
 
     free(dev);
 }

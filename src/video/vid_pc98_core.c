@@ -472,6 +472,9 @@ pc98_video_reset(pc98_video_t *v)
     memset(v->palette, 0, sizeof(v->palette));
     v->palette_index = 0;
     memset(v->analog_palette, 0, sizeof(v->analog_palette));
+    v->pegc_palette_index  = 0;
+    v->pegc_palette_active = false;
+    memset(v->pegc_palette, 0, sizeof(v->pegc_palette));
     memset(v->txt_scroll, 0, sizeof(v->txt_scroll));
     memset(v->video_ff, 0, sizeof(v->video_ff));
     memset(v->ex_video_ff, 0, sizeof(v->ex_video_ff));
@@ -706,7 +709,7 @@ pc98_video_load_font(pc98_video_t *v, const char *path)
  *   code 56xx / 57xx     the programmable character area.  RAM.
  *   anything else        ordinary kanji.  ROM.
  */
-uint32_t
+static uint32_t
 pc98_cg_offset(const pc98_video_t *v, uint32_t line, uint32_t lr,
                int *writable)
 {
@@ -730,11 +733,11 @@ pc98_cg_offset(const pc98_video_t *v, uint32_t line, uint32_t lr,
 
     off |= lr & 1u;
 
-    if ((v->font_addr & 0xff00u) == 0x5600u || (v->font_addr & 0xff00u) == 0x5700u) {
-        off |= (uint32_t) (!v->kac) << 12;
-        if (writable)
-            *writable = 1;
-    }
+    /* KAC (68h reg 5) only arbitrates the CG RAM between the display and the
+     * host; it does not move the host's view.  NEC's own INT 18h AH=14h reads
+     * gaiji back through this window in code-access mode. */
+    if (((v->font_addr & 0xff00u) == 0x5600u || (v->font_addr & 0xff00u) == 0x5700u) && writable)
+        *writable = 1;
 
     return off & (PC98_FONT_ADDRESS_SIZE - 1u);
 }
@@ -755,7 +758,7 @@ pc98_font_window_offset(const pc98_video_t *v)
  * ignore the LR argument in pc98_cg_offset(), so passing the bus lane there
  * is harmless and keeps all address decoding in one place.
  */
-uint32_t
+static uint32_t
 pc98_cg_window_offset(const pc98_video_t *v, uint32_t window_off,
                       int *writable)
 {
@@ -765,6 +768,63 @@ pc98_cg_window_offset(const pc98_video_t *v, uint32_t window_off,
         : (window_off & 1u);
 
     return pc98_cg_offset(v, window_off & 0x1eu, lr, writable);
+}
+
+static uint8_t *
+pc98_cg_backup_byte(const pc98_video_t *v, uint32_t off)
+{
+    if (!v->backup_ram || !v->cg_backup_select)
+        return NULL;
+
+    /* These are addresses on the CG bus.  While the board selects the backup
+     * RAM (Ap2 SDIP 8E1Eh bit 2), the 56xx and 57xx cells reach it instead of
+     * the gaiji RAM.  The BIOS sets that bit around every access to its
+     * settings and clears it before it wipes the gaiji at POST. */
+    if (off >= 0xac000u && off < 0xad000u)
+        return &v->backup_ram[off - 0xac000u];
+    if (off >= 0xae000u && off < 0xaf000u)
+        return &v->backup_ram[off - 0xad000u];
+    return NULL;
+}
+
+static uint8_t
+pc98_cg_read(const pc98_video_t *v, uint32_t off)
+{
+    const uint8_t *backup = pc98_cg_backup_byte(v, off);
+    if (backup)
+        return *backup;
+    return v->font_rom ? v->font_rom[off] : 0xff;
+}
+
+static void
+pc98_cg_write(pc98_video_t *v, uint32_t off, int writable, uint8_t data)
+{
+    uint8_t *backup = pc98_cg_backup_byte(v, off);
+    if (backup) {
+        if (*backup != data) {
+            *backup = data;
+            v->backup_ram_dirty = true;
+        }
+    } else if (writable && v->font_rom) {
+        v->font_rom[off] = data;
+    }
+}
+
+uint8_t
+pc98_cg_window_read(const pc98_video_t *v, uint32_t window_off)
+{
+    const uint32_t off = pc98_cg_window_offset(v, window_off, NULL);
+    if (!(v->font_addr & 0x00ffu) && off >= v->font_dump_size)
+        return 0xff;
+    return pc98_cg_read(v, off);
+}
+
+void
+pc98_cg_window_write(pc98_video_t *v, uint32_t window_off, uint8_t data)
+{
+    int writable;
+    const uint32_t off = pc98_cg_window_offset(v, window_off, &writable);
+    pc98_cg_write(v, off, writable, data);
 }
 
 uint16_t
@@ -921,6 +981,13 @@ video_ff_write(pc98_video_t *v, uint8_t data)
 static void
 ex_video_ff_write(pc98_video_t *v, uint8_t data)
 {
+    /* The Ap2 BIOS selects the PEGC before loading its 256-entry DAC.
+     * Its writes share A8h-AEh with the two legacy palettes. */
+    if (v->has_pegc && (data & 0xfeu) == 0x20u) {
+        v->pegc_palette_active = data & 1u;
+        return;
+    }
+
     if ((data & 0xf0) != 0)
         return;
     unsigned reg = (data & 0x0e) >> 1;
@@ -929,6 +996,20 @@ ex_video_ff_write(pc98_video_t *v, uint8_t data)
     if (reg < 4)
         v->ex_video_ff[reg] = data & 1;
     v->egc_enabled = v->ex_video_ff[2];
+}
+
+static uint8_t *
+pc98_palette_register(pc98_video_t *v, unsigned reg)
+{
+    static const unsigned component[] = { 1, 0, 2 }; /* G, R, B */
+
+    if (v->pegc_palette_active)
+        return reg ? &v->pegc_palette[v->pegc_palette_index][component[reg - 1]]
+                   : &v->pegc_palette_index;
+    if (v->ex_video_ff[0])
+        return reg ? &v->analog_palette[v->palette_index][component[reg - 1]]
+                   : &v->palette_index;
+    return &v->palette[reg];
 }
 
 uint8_t
@@ -960,17 +1041,12 @@ pc98_video_in8(pc98_video_t *v, uint16_t port)
         case 0x00a6:
             return v->cpu_page & 1;
         case 0x00a8:
-            return v->ex_video_ff[0] ? v->palette_index : v->palette[0];
         case 0x00aa:
-            return v->ex_video_ff[0] ? v->analog_palette[v->palette_index][1] : v->palette[1];
         case 0x00ac:
-            return v->ex_video_ff[0] ? v->analog_palette[v->palette_index][0] : v->palette[2];
         case 0x00ae:
-            return v->ex_video_ff[0] ? v->analog_palette[v->palette_index][2] : v->palette[3];
+            return *pc98_palette_register(v, (port - 0x00a8u) >> 1);
         case 0x00a9:
-            if (v->font_rom)
-                return v->font_rom[pc98_font_window_offset(v)];
-            return 0xff;
+            return pc98_cg_read(v, pc98_font_window_offset(v));
         default:
             /* VX EGC ports are write-only. Readback exists on later H98/GS
              * hardware, not on the machine this device emulates. */
@@ -1051,40 +1127,19 @@ pc98_video_out8(pc98_video_t *v, uint16_t port, uint8_t data)
             v->cpu_page = data & 1;
             return;
         case 0x00a8:
-            if (v->ex_video_ff[0])
-                v->palette_index = data & 0x0f;
-            else
-                v->palette[0] = data;
-            return;
         case 0x00aa:
-            if (v->ex_video_ff[0])
-                v->analog_palette[v->palette_index][1] = data & 0x0f;
-            else
-                v->palette[1] = data;
-            return;
         case 0x00ac:
-            if (v->ex_video_ff[0])
-                v->analog_palette[v->palette_index][0] = data & 0x0f;
-            else
-                v->palette[2] = data;
-            return;
         case 0x00ae:
-            if (v->ex_video_ff[0])
-                v->analog_palette[v->palette_index][2] = data & 0x0f;
-            else
-                v->palette[3] = data;
+            if (!v->pegc_palette_active && v->ex_video_ff[0])
+                data &= 0x0f;
+            *pc98_palette_register(v, (port - 0x00a8u) >> 1) = data;
             return;
-        case 0x00a9:
-            if (v->font_rom) {
-                int            writable = 0;
-                const uint32_t off      = pc98_cg_offset(v, v->font_line, v->font_lr,
-                                                         &writable);
-                /* Only the 56xx/57xx programmable area is RAM; everything else
-                 * the window can select is character ROM. */
-                if (writable)
-                    v->font_rom[off] = data;
-            }
+        case 0x00a9: {
+            int writable;
+            const uint32_t off = pc98_cg_offset(v, v->font_line, v->font_lr, &writable);
+            pc98_cg_write(v, off, writable, data);
             return;
+        }
         default:
             if (port >= 0x04a0 && port <= 0x04af) {
                 /* Tolerate byte programming for existing guests. Real VX EGC

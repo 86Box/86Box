@@ -3072,6 +3072,12 @@ ess_solo1_mixer_recalc(sb_t *ess)
     mixer->cd_r = ess_solo1_4bit_gain(ess_solo1_aux_db,
                                        mixer->regs[0x38] & 0x0f);
 
+    /* Line volume 3Eh: AuxA's steps, 0 mutes (as it is at reset). */
+    mixer->line_l = ess_solo1_4bit_gain(ess_solo1_aux_db,
+                                         (mixer->regs[0x3e] >> 4) & 0x0f);
+    mixer->line_r = ess_solo1_4bit_gain(ess_solo1_aux_db,
+                                         mixer->regs[0x3e] & 0x0f);
+
     mixer->dac2_l = ess_solo1_4bit_gain(ess_solo1_audio2_db,
                                          (mixer->regs[0x7c] >> 4) & 0x0f);
     mixer->dac2_r = ess_solo1_4bit_gain(ess_solo1_audio2_db,
@@ -5267,12 +5273,54 @@ ess_calc_input_gains(void)
 
 /* Each card owns its sources: one per stream class, each with its own clock
    that the DSP, the CMS, the FM chips and the wavetable follow. */
+/* Line In into the output mix, as CD audio goes: the line volume (which on
+   the CT1745 includes its output switches), then the master volume. */
+void
+sb_line_gain_sbpro(void *priv, double *l, double *r)
+{
+    const sb_t              *sb    = (const sb_t *) priv;
+    const sb_ct1345_mixer_t *mixer = &sb->mixer_sbpro;
+    const double             gain  = IS_MV1216(&sb->dsp) ? sb->mvd_1216_output_gain : 1.0;
+
+    *l = ((mixer->line_l * mixer->master_l) / 3.0) * gain;
+    *r = ((mixer->line_r * mixer->master_r) / 3.0) * gain;
+}
+
+static void
+sb_line_gain_sb16_awe32(void *priv, double *l, double *r)
+{
+    const sb_t              *sb    = (const sb_t *) priv;
+    const sb_ct1745_mixer_t *mixer = &sb->mixer_sb16;
+
+    *l = ((mixer->line_l * mixer->master_l) / 3.0) * mixer->output_gain_L;
+    *r = ((mixer->line_r * mixer->master_r) / 3.0) * mixer->output_gain_R;
+}
+
+static void
+sb_line_gain_ess(void *priv, double *l, double *r)
+{
+    const sb_t        *ess   = (const sb_t *) priv;
+    const ess_mixer_t *mixer = &ess->mixer_ess;
+
+    *l = (mixer->line_l * mixer->master_l) / 3.0;
+    *r = (mixer->line_r * mixer->master_r) / 3.0;
+}
+
 static void
 sb_add_snd_source(sb_t *sb, void (*get_buffer)(int32_t *buffer, uint16_t len, void *priv))
 {
     sb->src_snd   = sound_source_add_stream(I_NORMAL, get_buffer, sb);
     sound_source_set_label(sb->src_snd, "Sound Blaster");
     sb->dsp.clock = sound_source_get_pos_ptr(sb->src_snd);
+
+    /* The mixers with a Line In volume play it, on a stream of their own:
+       the DSP's runs at the DSP's rate. */
+    if (get_buffer == sb_get_buffer_sbpro)
+        sb->line_mon = sound_line_monitor_add(sb_line_gain_sbpro, sb);
+    else if (get_buffer == sb_get_buffer_sb16_awe32)
+        sb->line_mon = sound_line_monitor_add(sb_line_gain_sb16_awe32, sb);
+    else if ((get_buffer == sb_get_buffer_ess) && (sb->dsp.sb_subtype >= SB_SUBTYPE_ESS_ES688))
+        sb->line_mon = sound_line_monitor_add(sb_line_gain_ess, sb);
 }
 
 /* The secondary DAC runs on a source of its own, with its own clock, so it
@@ -7657,6 +7705,7 @@ sb_close(void *priv)
     sound_source_remove(sb->src_music);
     sound_source_remove(sb->src_wt);
     sound_source_remove(sb->src_dac2);
+    sound_line_monitor_remove(sb->line_mon);
 
     sb_dsp_close(&sb->dsp);
 
