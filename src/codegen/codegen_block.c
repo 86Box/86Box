@@ -2175,8 +2175,6 @@ codegen_block_start_recompile(codeblock_t *block)
     codegen_block_cycles = 0;
     codegen_followed_near = 0;
     codegen_follow_reset();
-    /*Before the retime wraps the timing model: it wraps the null one then*/
-    codegen_nocache_begin();
 #ifdef CODEGEN_BACKEND_HAS_ALU_FAMILY
     codegen_family_retime_begin(block);
 #endif
@@ -2533,7 +2531,6 @@ codegen_block_end_recompile(codeblock_t *block)
 #ifdef CODEGEN_BACKEND_HAS_ALU_FAMILY
     codegen_family_retime_end();
 #endif
-    codegen_nocache_end();
 #ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
     codegen_link_block_changed(block);
 #endif
