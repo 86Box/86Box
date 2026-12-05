@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-05 23:14+0000\n"
+"PO-Revision-Date: 2026-12-06 00:24+0000\n"
 "Last-Translator: ciapciong <thepatryczek12@gmail.com>\n"
 "Language-Team: Polish <https://weblate.86box.net/projects/86box/86box/pl/>\n"
 "Language: pl-PL\n"
@@ -5230,52 +5230,52 @@ msgid "Drive not empty"
 msgstr "Napęd nie jest pusty"
 
 msgid "The drive must be empty to add a blank disc."
-msgstr ""
+msgstr "Napęd musi być pusty, aby włożyć czystą płytę."
 
 msgid "Length (hex bytes, up to 4 GiB):"
-msgstr ""
+msgstr "Długość (bajty hex, do 4 GiB):"
 
 msgid "The length must be a hex number from 1 to 100000000."
-msgstr ""
+msgstr "Długość musi być liczbą hex z przedziału od 1 do 100000000."
 
 msgid "Tape type:"
-msgstr ""
+msgstr "Typ taśmy:"
 
 msgid "FFmpeg executable:"
-msgstr ""
+msgstr "Plik wykonywalny FFmpeg:"
 
 msgid "Leave blank to find FFmpeg on the system PATH."
 msgstr ""
 
 msgid "Executables"
-msgstr ""
+msgstr "Pliki wykonywalne"
 
 msgid "Audio backend:"
-msgstr ""
+msgstr "Silnik dźwięku:"
 
 msgid "Host bridge"
-msgstr ""
+msgstr "Mostek hosta"
 
 msgid "Second host bridge"
-msgstr ""
+msgstr "Drugi mostek hosta"
 
 msgid "AGP bridge"
-msgstr ""
+msgstr "Mostek AGP"
 
 msgid "ISA/LPC bridge"
-msgstr ""
+msgstr "Mostek ISA/LPC"
 
 msgid "Power management"
-msgstr ""
+msgstr "Zarządzanie zasilaniem"
 
 msgid "USB controller"
-msgstr ""
+msgstr "Kontroler USB"
 
 msgid "AGP card"
-msgstr ""
+msgstr "Karta AGP"
 
 msgid "Add-in card"
-msgstr ""
+msgstr "Karta dodatkowa"
 
 msgid "Video card"
 msgstr ""
@@ -5284,19 +5284,19 @@ msgid "Hangul card"
 msgstr ""
 
 msgid "IDE card"
-msgstr ""
+msgstr "Karta IDE"
 
 msgid "SCSI card"
-msgstr ""
+msgstr "Karta SCSI"
 
 msgid "Sound card"
-msgstr ""
+msgstr "Karta dźwiękowa"
 
 msgid "Modem"
-msgstr ""
+msgstr "Modem"
 
 msgid "Network card"
-msgstr ""
+msgstr "Karta sieciowa"
 
 msgid "Serial card"
 msgstr ""
