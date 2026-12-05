@@ -27,6 +27,7 @@
 #include <86box/device.h>
 #include "cpu.h"
 #include "x86.h"
+#include "i8080.h"
 #include <86box/i8018x.h>
 #include <86box/machine.h>
 #include <86box/io.h>
@@ -41,6 +42,7 @@
 #include <86box/plat_fallthrough.h>
 #include <86box/plat_unused.h>
 #include "x86_interrupt.h"
+#include "vx0_biu.h"
 #include "xtce_86box.h"
 
 /* Is the CPU 8088 or 8086. */
@@ -72,6 +74,7 @@ int        rep_c_flag = 0;
 int        noint      = 0;
 int        tempc_fpu  = 0;
 int        clear_lock = 0;
+int        is_new_biu = 0;
 
 uint32_t   cpu_src    = 0;
 uint32_t   cpu_dest   = 0;
@@ -94,6 +97,7 @@ uint16_t        last_addr = 0x0000;
 static int       prefetching = 1;
 static int       refresh = 0, cycdiff;
 
+static i8080 emulated_processor;
 static bool cpu_md_write_disable = 1;
 
 /* Various things needed for 8087. */
@@ -311,55 +315,63 @@ cpu_io(int bits, int out, uint16_t port)
              (strcmp(machine_get_internal_name(), "ibmps2_m30") == 0))
         cycs = 8;
 
-    int old_cycles = cycles;
+    if (is_new_biu)
+        cpu_io_vx0(bits, out, port);
+    else {
+        int old_cycles = cycles;
 
-    if (out) {
-        wait_cycs(cycs, 1);
-        if (bits == 16) {
-            if (is8086 && !(port & 1)) {
-                old_cycles = cycles;
-                outw(port, AX);
+        if (out) {
+            wait_cycs(cycs, 1);
+            if (bits == 16) {
+                if (is8086 && !(port & 1)) {
+                    old_cycles = cycles;
+                    outw(port, AX);
+                } else {
+                    wait_cycs(cycs, 1);
+                    old_cycles = cycles;
+                    outb(port++, AL);
+                    outb(port, AH);
+                }
             } else {
-                wait_cycs(cycs, 1);
                 old_cycles = cycles;
-                outb(port++, AL);
-                outb(port, AH);
+                outb(port, AL);
             }
         } else {
-            old_cycles = cycles;
-            outb(port, AL);
-        }
-    } else {
-        wait_cycs(cycs, 1);
-        if (bits == 16) {
-            if (is8086 && !(port & 1)) {
-                old_cycles = cycles;
-                AX         = inw(port);
+            wait_cycs(cycs, 1);
+            if (bits == 16) {
+                if (is8086 && !(port & 1)) {
+                    old_cycles = cycles;
+                    AX         = inw(port);
+                } else {
+                    wait_cycs(cycs, 1);
+                    old_cycles = cycles;
+                    AL         = inb(port++);
+                    AH         = inb(port);
+                }
             } else {
-                wait_cycs(cycs, 1);
                 old_cycles = cycles;
-                AL         = inb(port++);
-                AH         = inb(port);
+                AL         = inb(port);
             }
-        } else {
-            old_cycles = cycles;
-            AL         = inb(port);
         }
+
+        resub_cycles(old_cycles);
     }
-
-    resub_cycles(old_cycles);
 }
 
 /* Reads a byte from the memory and advances the BIU. */
 static uint8_t
 readmemb(uint32_t s, uint32_t a)
 {
-    uint8_t ret;
+    if (is_new_biu)
+        return readmemb_vx0(s, a);
+    else {
+        uint8_t ret;
 
-    wait_cycs(4, 1);
-    ret = read_mem_b(s + a);
+        wait_cycs(4, 1);
+        ret = read_mem_b(s + a);
 
-    return ret;
+        return ret;
+    }
 }
 
 /* Reads a byte from the memory but does not advance the BIU. */
@@ -378,18 +390,22 @@ readmembf(uint32_t a)
 static uint16_t
 readmemw(uint32_t s, uint16_t a)
 {
-    uint16_t ret;
-
-    wait_cycs(4, 1);
-    if (is8086 && !(a & 1))
-        ret = read_mem_w(s + a);
+    if (is_new_biu)
+        return readmemw_vx0(s, a);
     else {
-        wait_cycs(4, 1);
-        ret = read_mem_b(s + a);
-        ret |= read_mem_b(s + ((is186 && !is_nec) ? (a + 1) : (a + 1) & 0xffff)) << 8;
-    }
+        uint16_t ret;
 
-    return ret;
+        wait_cycs(4, 1);
+        if (is8086 && !(a & 1))
+            ret = read_mem_w(s + a);
+        else {
+            wait_cycs(4, 1);
+            ret = read_mem_b(s + a);
+            ret |= read_mem_b(s + ((is186 && !is_nec) ? (a + 1) : (a + 1) & 0xffff)) << 8;
+        }
+
+        return ret;
+    }
 }
 
 static uint16_t
@@ -405,88 +421,120 @@ readmemwf(uint16_t a)
 static uint16_t
 readmem(uint32_t s)
 {
-    if (opcode & 1)
-        return readmemw(s, cpu_state.eaaddr);
-    else
-        return (uint16_t) readmemb(s, cpu_state.eaaddr);
+    if (is_new_biu)
+        return readmem_vx0(s);
+    else {
+        if (opcode & 1)
+            return readmemw(s, cpu_state.eaaddr);
+        else
+            return (uint16_t) readmemb(s, cpu_state.eaaddr);
+    }
 }
 
 static uint32_t
 readmeml(uint32_t s, uint16_t a)
 {
-    uint32_t temp;
+    if (is_new_biu)
+        return readmeml_vx0(s, a);
+    else {
+        uint32_t temp;
 
-    temp = (uint32_t) (readmemw(s, a + 2)) << 16;
-    temp |= readmemw(s, a);
+        temp = (uint32_t) (readmemw(s, a + 2)) << 16;
+        temp |= readmemw(s, a);
 
-    return temp;
+        return temp;
+    }
 }
 
 static uint64_t
 readmemq(uint32_t s, uint16_t a)
 {
-    uint64_t temp;
+    if (is_new_biu)
+        return readmemq_vx0(s, a);
+    else {
+        uint64_t temp;
 
-    temp = (uint64_t) (readmeml(s, a + 4)) << 32;
-    temp |= readmeml(s, a);
+        temp = (uint64_t) (readmeml(s, a + 4)) << 32;
+        temp |= readmeml(s, a);
 
-    return temp;
+        return temp;
+    }
 }
 
 /* Writes a byte to the memory and advances the BIU. */
 static void
 writememb(uint32_t s, uint32_t a, uint8_t v)
 {
-    uint32_t addr = s + a;
+    if (is_new_biu)
+        writememb_vx0(s, a, v);
+    else {
+        uint32_t addr = s + a;
 
-    wait_cycs(4, 1);
-    write_mem_b(addr, v);
+        wait_cycs(4, 1);
+        write_mem_b(addr, v);
 
-    if ((addr >= 0xf0000) && (addr <= 0xfffff))
-        last_addr = addr & 0xffff;
+        if ((addr >= 0xf0000) && (addr <= 0xfffff))
+            last_addr = addr & 0xffff;
+    }
 }
 
 /* Writes a word to the memory and advances the BIU. */
 static void
 writememw(uint32_t s, uint32_t a, uint16_t v)
 {
-    uint32_t addr = s + a;
-
-    wait_cycs(4, 1);
-    if (is8086 && !(a & 1))
-        write_mem_w(addr, v);
+    if (is_new_biu)
+        writememw_vx0(s, a, v);
     else {
-        write_mem_b(addr, v & 0xff);
-        wait_cycs(4, 1);
-        addr = s + ((is186 && !is_nec) ? (a + 1) : ((a + 1) & 0xffff));
-        write_mem_b(addr, v >> 8);
-    }
+        uint32_t addr = s + a;
 
-    if ((addr >= 0xf0000) && (addr <= 0xfffff))
-        last_addr = addr & 0xffff;
+        wait_cycs(4, 1);
+        if (is8086 && !(a & 1))
+            write_mem_w(addr, v);
+        else {
+            write_mem_b(addr, v & 0xff);
+            wait_cycs(4, 1);
+            addr = s + ((is186 && !is_nec) ? (a + 1) : ((a + 1) & 0xffff));
+            write_mem_b(addr, v >> 8);
+        }
+
+        if ((addr >= 0xf0000) && (addr <= 0xfffff))
+            last_addr = addr & 0xffff;
+    }
 }
 
 static void
 writemem(uint32_t s, uint16_t v)
 {
-    if (opcode & 1)
-        writememw(s, cpu_state.eaaddr, v);
-    else
-        writememb(s, cpu_state.eaaddr, (uint8_t) (v & 0xff));
+    if (is_new_biu)
+        writemem_vx0(s, v);
+    else {
+        if (opcode & 1)
+            writememw(s, cpu_state.eaaddr, v);
+        else
+            writememb(s, cpu_state.eaaddr, (uint8_t) (v & 0xff));
+    }
 }
 
 static void
 writememl(uint32_t s, uint32_t a, uint32_t v)
 {
-    writememw(s, a, v & 0xffff);
-    writememw(s, a + 2, v >> 16);
+    if (is_new_biu)
+        writememl_vx0(s, a, v);
+    else {
+        writememw(s, a, v & 0xffff);
+        writememw(s, a + 2, v >> 16);
+    }
 }
 
 static void
 writememq(uint32_t s, uint32_t a, uint64_t v)
 {
-    writememl(s, a, v & 0xffffffff);
-    writememl(s, a + 4, v >> 32);
+    if (is_new_biu)
+        writememl_vx0(s, a, v);
+    else {
+        writememl(s, a, v & 0xffffffff);
+        writememl(s, a + 4, v >> 32);
+    }
 }
 
 static void
@@ -513,13 +561,17 @@ pfq_write(void)
 static uint8_t
 pfq_read(void)
 {
-    uint8_t temp = pfq[0];
+    if (is_new_biu)
+        return biu_pfq_read();
+    else {
+        uint8_t temp = pfq[0];
 
-    for (int i = 0; i < (pfq_size - 1); i++)
-        pfq[i] = pfq[i + 1];
-    pfq_pos--;
-    cpu_state.pc = (cpu_state.pc + 1) & 0xffff;
-    return temp;
+        for (int i = 0; i < (pfq_size - 1); i++)
+            pfq[i] = pfq[i + 1];
+        pfq_pos--;
+        cpu_state.pc = (cpu_state.pc + 1) & 0xffff;
+        return temp;
+    }
 }
 
 /* Fetches a byte from the prefetch queue, or from memory if the queue has
@@ -527,28 +579,36 @@ pfq_read(void)
 static uint8_t
 pfq_fetchb_common(void)
 {
-    uint8_t temp;
+    if (is_new_biu)
+        return biu_pfq_fetchb_common();
+    else {
+        uint8_t temp;
 
-    if (pfq_pos == 0) {
-        /* Reset prefetch queue internal position. */
-        pfq_ip = cpu_state.pc;
-        /* Fill the queue. */
-        wait_cycs(4 - (biu_cycles & 3), 0);
+        if (pfq_pos == 0) {
+            /* Reset prefetch queue internal position. */
+            pfq_ip = cpu_state.pc;
+            /* Fill the queue. */
+            wait_cycs(4 - (biu_cycles & 3), 0);
+        }
+
+        /* Fetch. */
+        temp = pfq_read();
+        return temp;
     }
-
-    /* Fetch. */
-    temp = pfq_read();
-    return temp;
 }
 
 static uint8_t
 pfq_fetchb(void)
 {
-    uint8_t ret;
+    if (is_new_biu)
+        return biu_pfq_fetchb();
+    else {
+        uint8_t ret;
 
-    ret = pfq_fetchb_common();
-    wait_cycs(1, 0);
-    return ret;
+        ret = pfq_fetchb_common();
+        wait_cycs(1, 0);
+        return ret;
+    }
 }
 
 /* Fetches a word from the prefetch queue, or from memory if the queue has
@@ -556,22 +616,30 @@ pfq_fetchb(void)
 static uint16_t
 pfq_fetchw(void)
 {
-    uint16_t temp;
+    if (is_new_biu)
+        return biu_pfq_fetchw();
+    else {
+        uint16_t temp;
 
-    temp = pfq_fetchb_common();
-    wait_cycs(1, 0);
-    temp |= (pfq_fetchb_common() << 8);
+        temp = pfq_fetchb_common();
+        wait_cycs(1, 0);
+        temp |= (pfq_fetchb_common() << 8);
 
-    return temp;
+        return temp;
+    }
 }
 
 static uint16_t
 pfq_fetch(void)
 {
-    if (opcode & 1)
-        return pfq_fetchw();
-    else
-        return (uint16_t) pfq_fetchb();
+    if (is_new_biu)
+        return biu_pfq_fetch();
+    else {
+        if (opcode & 1)
+            return pfq_fetchw();
+        else
+            return (uint16_t) pfq_fetchb();
+    }
 }
 
 /* Adds bytes to the prefetch queue based on the instruction's cycle count. */
@@ -593,15 +661,23 @@ pfq_add(int c, int add)
 static void
 pfq_clear_pos(void)
 {
-    pfq_pos = 0;
+    if (is_new_biu)
+        biu_queue_flush();
+    else
+        pfq_pos = 0;
 }
 
 /* Clear the prefetch queue - called on reset and on anything that affects either CS or IP. */
 static void
 pfq_clear(void)
 {
-    pfq_pos     = 0;
-    prefetching = 0;
+    if (is_new_biu) {
+        biu_suspend_fetch();
+        biu_queue_flush();
+    } else {
+        pfq_pos     = 0;
+        prefetching = 0;
+    }
 }
 
 static void
@@ -618,6 +694,33 @@ load_seg(uint16_t seg, x86seg *s)
     s->seg  = seg & 0xffff;
 }
 
+uint8_t fetch_i8080_opcode(UNUSED(void* priv), uint16_t addr)
+{
+    return readmemb(cs, addr);
+}
+
+uint8_t fetch_i8080_data(UNUSED(void* priv), uint16_t addr)
+{
+    return readmemb(ds, addr);
+}
+
+void put_i8080_data(UNUSED(void* priv), uint16_t addr, uint8_t val)
+{
+    writememb(ds, addr, val);
+}
+
+static uint8_t i8080_port_in(UNUSED(void* priv), uint8_t port)
+{
+    cpu_io(8, 0, port);
+    return AL;
+}
+
+static void i8080_port_out(UNUSED(void* priv), uint8_t port, uint8_t val)
+{
+    AL = val;
+    cpu_io(8, 1, port);
+}
+
 void
 reset_808x(int hard)
 {
@@ -625,6 +728,7 @@ reset_808x(int hard)
                               pfq_get_pos, pfq_get_ip, pfq_get_prefetching,
                               pfq_get_size, i808x_wait);
 
+    is_new_biu = 0;
     biu_cycles = 0;
     in_rep     = 0;
     completed  = 1;
@@ -661,23 +765,34 @@ reset_808x(int hard)
     custom_nmi_vector     = 0x00000000;
 
     cpu_md_write_disable = 1;
+    i8080_init(&emulated_processor);
+    emulated_processor.write_byte    = put_i8080_data;
+    emulated_processor.read_byte     = fetch_i8080_data;
+    emulated_processor.read_byte_seg = fetch_i8080_opcode;
+    emulated_processor.port_in       = i8080_port_in;
+    emulated_processor.port_out      = i8080_port_out;
 }
 
 static void
 set_ip(uint16_t new_ip)
 {
-    pfq_ip = cpu_state.pc = new_ip;
-    prefetching           = 1;
+    if (is_new_biu)
+        cpu_state.pc          = new_ip;
+    else {
+        pfq_ip = cpu_state.pc = new_ip;
+        prefetching           = 1;
+    }
 }
 
-/* The IP of the next instruction. */
+/* The IP of the next instruction. Between instructions the new BIU already
+   holds that instruction's opcode (finalize()), and IP has moved past it. */
 uint16_t
 ip_808x(void)
 {
     if (xtce_active())
         return xtce_ip();
 
-    return cpu_state.pc & 0xffff;
+    return (cpu_state.pc - (is_new_biu && biu_queue_preload)) & 0xffff;
 }
 
 /* Refill the prefetch queue from CS:IP, as a jump does, after something
@@ -691,8 +806,14 @@ flush_prefetch_808x(void)
         return;
     }
 
-    pfq_clear();
-    set_ip(cpu_state.pc);
+    if (is_new_biu) {
+        cpu_state.pc = ip_808x();
+        biu_suspend_fetch();
+        biu_queue_flush();
+    } else {
+        pfq_clear();
+        set_ip(cpu_state.pc);
+    }
 }
 
 /* The bytes the prefetch queue holds for the next instruction, oldest
@@ -705,6 +826,9 @@ queue_peek_808x(uint8_t *buf, int max)
 
     if (xtce_active())
         return xtce_queue_peek(buf, max);
+
+    if (is_new_biu)
+        return biu_pfq_peek(buf, max);
 
     for (int i = 0; (i < pfq_pos) && (n < max); i++)
         buf[n++] = pfq[i];
@@ -721,7 +845,8 @@ set_ip_808x(uint16_t new_ip)
         return;
     }
 
-    cpu_state.pc = new_ip;
+    biu_queue_preload = 0;
+    cpu_state.pc      = new_ip;
     flush_prefetch_808x();
 }
 
@@ -937,7 +1062,8 @@ seteaq(uint64_t val)
 #undef FPU_8087
 
 /* For the debugger: whether the 8087 tables hold nothing for ESC op (D8-DF)
-   with ModR/M byte modrm. */
+   with ModR/M byte modrm. vx0.c dispatches through
+   its own copy of the same tables. */
 int
 fpu_8087_op_illegal(uint8_t op, uint8_t modrm)
 {
@@ -1115,7 +1241,10 @@ cpu_808x_access(int num, UNUSED(int bits))
             break;
         case 36:
             wait_cycs(1, 0);
-            pfq_clear();
+            if (is_new_biu)
+                biu_suspend_fetch();
+            else
+                pfq_clear();
             wait_cycs(1, 0);
             if (cpu_mod != 3)
                 wait_cycs(1, 0);
@@ -1123,7 +1252,10 @@ cpu_808x_access(int num, UNUSED(int bits))
             break;
         case 43:
             wait_cycs(2, 0);
-            pfq_clear();
+            if (is_new_biu)
+                biu_suspend_fetch();
+            else
+                pfq_clear();
             wait_cycs(1, 0);
             break;
         case 57:
@@ -1138,14 +1270,20 @@ cpu_808x_access(int num, UNUSED(int bits))
             break;
         case 59:
             wait_cycs(2, 0);
-            pfq_clear();
+            if (is_new_biu)
+                biu_suspend_fetch();
+            else
+                pfq_clear();
             if (cpu_mod != 3)
                 wait_cycs(1, 0);
             wait_cycs(3, 0);
             break;
         case 65:
             wait_cycs(1, 0);
-            pfq_clear();
+            if (is_new_biu)
+                biu_suspend_fetch();
+            else
+                pfq_clear();
             wait_cycs(2, 0);
             if (cpu_mod != 3)
                 wait_cycs(1, 0);
@@ -1170,22 +1308,39 @@ interrupt(uint16_t addr)
     cpu_state.eaaddr = (cpu_state.eaaddr + 2) & 0xffff;
     cpu_808x_access(6, 16);
     new_cs      = readmemw(0, cpu_state.eaaddr);
-    prefetching = 0;
-    pfq_clear();
+    if (is_new_biu)
+        biu_suspend_fetch();
+    else {
+        prefetching = 0;
+        pfq_clear();
+    }
     ovr_seg = NULL;
-    cpu_808x_access(39, 16);
+    if (is_new_biu)
+        wait_cycs(2, 0);
+    else
+        cpu_808x_access(39, 16);
     tempf = cpu_state.flags & (is_nec ? 0x8fd7 : 0x0fd7);
     push(&tempf);
     cpu_state.flags &= ~(I_FLAG | T_FLAG);
     if (is_nec)
         cpu_state.flags |= MD_FLAG;
-    cpu_808x_access(40, 16);
+    if (is_new_biu)
+        wait_cycs(4, 0);
+    else
+        cpu_808x_access(40, 16);
     push(&old_cs);
     old_ip = cpu_state.pc;
     load_cs(new_cs);
-    cpu_808x_access(68, 16);
+    if (is_new_biu)
+        wait_cycs(3, 0);
+    else
+        cpu_808x_access(68, 16);
     set_ip(new_ip);
-    cpu_808x_access(41, 16);
+    if (is_new_biu) {
+        biu_queue_flush();
+        wait_cycs(4, 0);
+    } else
+        cpu_808x_access(41, 16);
     push(&old_ip);
 }
 
@@ -1336,7 +1491,9 @@ jump(uint16_t delta)
 {
     uint16_t old_ip;
     cpu_808x_access(67, 8);
-    if (is80c88) {
+    if (is_new_biu)
+        biu_suspend_fetch();
+    else if (is80c88) {
         /* Retain Convertible branch timing only on its model, not as a proven
          * CMOS-only difference: finish SUSP's outstanding fetch before CORR. */
         if (prefetching && (pfq_pos < pfq_size))
@@ -1351,7 +1508,9 @@ jump(uint16_t delta)
     wait_cycs(5, 0);
     old_ip = cpu_state.pc;
     set_ip((cpu_state.pc + delta) & 0xffff);
-    if (is80c88)
+    if (is_new_biu)
+        biu_queue_flush();
+    else if (is80c88)
         biu_cycles = 0; /* The target starts a new T1, not an old fetch phase. */
     return old_ip;
 }
@@ -2598,13 +2757,22 @@ execx86_instruction(void)
                 new_ip = pfq_fetchw();
                 wait_cycs(1, 0);
                 new_cs = pfq_fetchw();
-                pfq_clear();
-                cpu_808x_access(31, 16);
+                if (is_new_biu)
+                    biu_suspend_fetch();
+                else {
+                    pfq_clear();
+                    cpu_808x_access(31, 16);
+                }
                 push(&(CS));
-                cpu_808x_access(60, 16);
+                if (!is_new_biu)
+                    cpu_808x_access(60, 16);
                 cpu_state.oldpc = cpu_state.pc;
                 load_cs(new_cs);
                 set_ip(new_ip);
+                if (is_new_biu) {
+                    wait_cycs(3, 0);
+                    biu_queue_flush();
+                }
                 cpu_808x_access(32, 16);
                 push((uint16_t *) &(cpu_state.oldpc));
                 break;
@@ -2619,7 +2787,8 @@ execx86_instruction(void)
                 } else {
                     repeating = 1;
                     completed = 0;
-                    clock_end();
+                    if (!is_new_biu)
+                        clock_end();
                 }
 #else
                 wait_cycs(7, 0);
@@ -2706,7 +2875,8 @@ execx86_instruction(void)
                     break;
                 }
                 repeating = 1;
-                clock_end();
+                if (!is_new_biu)
+                    clock_end();
                 break;
 
             case 0xa6 ... 0xa7:    /* CMPS */
@@ -2745,7 +2915,8 @@ execx86_instruction(void)
                     break;
                 }
                 repeating = 1;
-                clock_end();
+                if (!is_new_biu)
+                    clock_end();
                 break;
 
             case 0xa8 ... 0xa9:    /* TEST A, imm */
@@ -2775,7 +2946,8 @@ execx86_instruction(void)
                     break;
                 }
                 repeating = 1;
-                clock_end();
+                if (!is_new_biu)
+                    clock_end();
                 break;
 
             case 0xb0 ... 0xb7:    /* MOV cpu_reg,#8 */
@@ -2804,7 +2976,10 @@ execx86_instruction(void)
                 }
                 if ((opcode & 9) == 9)
                     wait_cycs(1, 0);
-                pfq_clear();
+                if (is_new_biu)
+                    biu_suspend_fetch();
+                else
+                    pfq_clear();
                 cpu_808x_access(26, bits);
                 new_ip = pop();
                 wait_cycs(2, 0);
@@ -2823,6 +2998,8 @@ execx86_instruction(void)
                 load_cs(new_cs);
                 cpu_808x_access(72, bits);
                 set_ip(new_ip);
+                if (is_new_biu)
+                    biu_queue_flush();
                 break;
 
             case 0xc4 ... 0xc5:    /* LsS rw, rmd */
@@ -2881,6 +3058,8 @@ execx86_instruction(void)
                 load_cs(new_cs);
                 cpu_808x_access(62, 8);
                 set_ip(new_ip);
+                if (is_new_biu)
+                    biu_queue_flush();
                 cpu_808x_access(45, 8);
                 if (is_nec && cpu_md_write_disable)
                     cpu_state.flags = pop() | 0x8002;
@@ -3172,8 +3351,13 @@ execx86_instruction(void)
                 tempw = pfq_fetchw();
                 load_cs(tempw);
                 cpu_808x_access(70, 8);
-                pfq_clear();
+                if (is_new_biu)
+                    biu_suspend_fetch();
+                else
+                    pfq_clear();
                 set_ip(addr);
+                if (is_new_biu)
+                    biu_queue_flush();
                 break;
             case 0xeb:             /* JMP rel */
                 wait_cycs(1, 0);
@@ -3319,13 +3503,18 @@ execx86_instruction(void)
                         cpu_data_opff_rm();
                         cpu_808x_access(63, bits);
                         wait_cycs(1, 0);
-                        pfq_clear();
+                        if (is_new_biu)
+                            biu_suspend_fetch();
+                        else
+                            pfq_clear();
                         wait_cycs(4, 0);
                         if (cpu_mod != 3)
                             wait_cycs(1, 0);
                         wait_cycs(1, 0); /* Wait. */
                         cpu_state.oldpc = cpu_state.pc;
                         set_ip(cpu_data);
+                        if (is_new_biu)
+                            biu_queue_flush();
                         wait_cycs(2, 0);
                         cpu_808x_access(35, bits);
                         push((uint16_t *) &(cpu_state.oldpc));
@@ -3340,10 +3529,15 @@ execx86_instruction(void)
                         cpu_808x_access(36, bits);
                         push(&(CS));
                         cpu_808x_access(64, bits);
-                        wait_cycs(4, 0);
+                        if (!is_new_biu)
+                            wait_cycs(4, 0);
                         cpu_state.oldpc = cpu_state.pc;
                         load_cs(new_cs);
                         set_ip(new_ip);
+                        if (is_new_biu) {
+                            wait_cycs(3, 0);
+                            biu_queue_flush();
+                        }
                         cpu_808x_access(37, bits);
                         push((uint16_t *) &(cpu_state.oldpc));
                         break;
@@ -3351,6 +3545,8 @@ execx86_instruction(void)
                         cpu_data_opff_rm();
                         cpu_808x_access(65, bits);
                         set_ip(cpu_data);
+                        if (is_new_biu)
+                            biu_queue_flush();
                         break;
                     case 0x28:               /* JMP rmd */
                         new_ip = cpu_data;
@@ -3362,6 +3558,8 @@ execx86_instruction(void)
                         load_cs(new_cs);
                         cpu_808x_access(66, bits);
                         set_ip(new_ip);
+                        if (is_new_biu)
+                            biu_queue_flush();
                         break;
                     case 0x30: case 0x38:    /* PUSH rm */
                         if (cpu_mod != 3)

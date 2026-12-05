@@ -185,6 +185,7 @@ extern int                fpu_get_type_from_index(const cpu_family_t *cpu_family
                                                   int cpu, int c);
 
 extern int                cpu_override_interpreter;
+extern int                cpu_legacy_808x;
 
 extern int                cpu_dyn_accurate_fpu_env;
 extern int                cpu_dyn_block_link;

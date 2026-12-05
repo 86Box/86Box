@@ -238,7 +238,7 @@ dma_xt8237_can_service(int channel)
 
     /*
      * Channel 0 refresh is the only request whose arbitration and DACK phase
-     * are driven by the clocked XTCE CPU cores. Existing 86Box devices
+     * are driven by the clocked Marty 8088 adapter. Existing 86Box devices
      * still use a synchronous peripheral-pull API: by the time a floppy,
      * sound, or storage device calls dma_channel_read/write(), that call
      * already represents its effective DACK/data phase and cannot be rejected
@@ -297,10 +297,10 @@ dma_xt8237_charge_bus(int channel)
         return; /* No IBM channel-zero refresh or XT four/five-clock charge. */
     }
     if (channel == 0) {
-        /* The XTCE bus model owns HOLD/HLDA and the DMA wait states. Calling
+        /* The XTCE bus model owns HOLD/HLDA and DMAWAIT. Calling
          * refreshread() here would add a second fixed four-clock charge. */
         if (!xtce_active())
-            refreshread();
+            is_nec ? refreshread_vx0() : refreshread();
     } else {
         /* Peripheral APIs remain synchronous. Preserve their established
          * occupancy until their data phases can be deferred to DACK. */
@@ -3316,7 +3316,7 @@ dma_channel_read_only_legacy(int channel)
     dma_sg_load(dma_c);
 
     if (!dma_at && !channel)
-        refreshread();
+        (is_nec && !xtce_active()) ? refreshread_vx0() : refreshread();
 
     old_ac = dma_c->ac;
     if (dma_eisa) {
@@ -3419,7 +3419,7 @@ dma_channel_read_legacy(int channel)
     dma_sg_load(dma_c);
 
     if (!dma_at && !channel)
-        refreshread();
+        (is_nec && !xtce_active()) ? refreshread_vx0() : refreshread();
 
     old_ac = dma_c->ac;
     if (dma_eisa) {

@@ -604,6 +604,17 @@ Fast: Only updates the counters on demand, which may break timing-sensitive soft
        </item>
 
        <item>
+        <widget class="QCheckBox" name="checkBoxLegacy808x">
+         <property name="toolTip">
+          <string>Runs the 8088, 8086, V20 and V30 on the older 86Box cores instead of the cycle-exact XTCE ones. Faster and less accurate.</string>
+         </property>
+         <property name="text">
+          <string>Use the legacy 8088/8086/V20/V30 cores</string>
+         </property>
+        </widget>
+       </item>
+
+       <item>
         <widget class="QGroupBox" name="groupBoxAccuracy">
          <property name="title">
           <string>Accuracy</string>
@@ -708,6 +719,7 @@ Fast: Only updates the counters on demand, which may break timing-sensitive soft
   <tabstop>radioButtonPitModeFast</tabstop>
   <tabstop>checkBoxDynamicRecompiler</tabstop>
   <tabstop>checkBoxOverrideInterpreter</tabstop>
+  <tabstop>checkBoxLegacy808x</tabstop>
   <tabstop>checkBoxFPUSoftfloat</tabstop>
   <tabstop>checkBoxAccurateFPUEnvironment</tabstop>
   <tabstop>checkBoxDebugRegs486</tabstop>
