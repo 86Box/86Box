@@ -1363,15 +1363,17 @@ d86f_find_address_mark_fm(void *priv, const int side, find_t *find,
         find->sync_marks = find->bits_obtained = find->bytes_obtained = 0;
         find->sync_pos                                                = 0xffffffff;
         if (ignore_other_am & 1) {
+            const int scan       = (dev->state == STATE_11_FIND_DATA);
+            const int read_track = (dev->state == STATE_02_FIND_DATA);
             /* Skip mode, let's go back to finding ID. */
             drv->ctrl->set_wrong_am(drv->ctrl_priv);
             dev->data_find.sync_marks = dev->data_find.bits_obtained  =
                                         dev->data_find.bytes_obtained = 0;
             dev->error_condition                                      = 0;
             dev->state                                                = STATE_IDLE;
-            if (dev->state == STATE_02_READ_DATA)
+            if (read_track)
                 drv->ctrl->track_finishread(drv->ctrl_priv, dev->error_condition);
-            else if (dev->state == STATE_11_SCAN_DATA)
+            else if (scan)
                 drv->ctrl->sector_finishcompare(drv->ctrl_priv, (dev->satisfying_bytes ==
                                          ((128 << ((uint32_t) dev->last_sector.id.n)) - 1)) ? 1 : 0);
             else
@@ -1464,15 +1466,17 @@ d86f_find_address_mark_mfm(void *priv, const int side, find_t *find,
             find->sync_marks = find->bits_obtained = find->bytes_obtained = 0;
             find->sync_pos                                                = 0xffffffff;
             if (ignore_other_am & 1) {
+                const int scan       = (dev->state == STATE_11_FIND_DATA);
+                const int read_track = (dev->state == STATE_02_FIND_DATA);
                 /* Skip mode, let's go back to finding ID. */
                 drv->ctrl->set_wrong_am(drv->ctrl_priv);
                 dev->data_find.sync_marks = dev->data_find.bits_obtained  =
                                             dev->data_find.bytes_obtained = 0;
-                dev->error_condition                                                                     = 0;
-                dev->state                                                                               = STATE_IDLE;
-                if (dev->state == STATE_02_READ_DATA)
+                dev->error_condition                                      = 0;
+                dev->state                                                = STATE_IDLE;
+                if (read_track)
                     drv->ctrl->track_finishread(drv->ctrl_priv, dev->error_condition);
-                else if (dev->state == STATE_11_SCAN_DATA)
+                else if (scan)
                     drv->ctrl->sector_finishcompare(drv->ctrl_priv, (dev->satisfying_bytes ==
                                              ((128 << ((uint32_t) dev->last_sector.id.n)) - 1)) ? 1 : 0);
                 else
