@@ -19,8 +19,8 @@
 #include <86box/vid_svga.h>
 #include <86box/vid_vga.h>
 
-monitor_t monitors[MONITORS_NUM];
-int monitor_index_global;
+static monitor_t test_monitor;
+monitor_t *video_monitor_pending = &test_monitor;
 int ibm8514_active;
 int xga_active;
 static unsigned generic_outs, timing_recalculations;
@@ -50,7 +50,7 @@ int svga_init(const device_t *info, svga_t *svga, void *priv, int memsize, void 
               uint8_t (*read_port)(uint16_t, void *), void (*write_port)(uint16_t, uint8_t, void *),
               void (*cursor)(svga_t *, int), void (*overlay)(svga_t *, int)) {
     (void)info;
-    (void)svga;
+    svga->monitor = video_monitor_pending;
     (void)priv;
     (void)memsize;
     (void)recalc;
@@ -80,10 +80,10 @@ int rom_present(const char *name) {
 const char *machine_get_internal_name(void) {
     return "test";
 }
-void video_inform_monitor(int type, const video_timings_t *tm, int index) {
+void video_inform_monitor(int type, const video_timings_t *tm, monitor_t *monitor) {
     (void)type;
     (void)tm;
-    (void)index;
+    (void)monitor;
 }
 void mem_mapping_disable(mem_mapping_t *m) {
     (void)m;
@@ -125,7 +125,8 @@ int main(void) {
     unsigned before;
     memset(&card, 0, sizeof(card));
     card.svga.miscout = 0x01u;
-    monitors[0].mon_changeframecount = 3u;
+    card.svga.monitor = &test_monitor;
+    test_monitor.mon_changeframecount = 3u;
 
     /* 3D4 selects a CRTC register, 3D5 writes it. The previous adapter
      * called svga_out directly, which implements neither operation. */

@@ -230,7 +230,7 @@ s3_savage_update_dpms(savage_t *dev)
     if (dpms == svga->dpms)
         return 0;
     svga->dpms       = dpms;
-    svga->fullchange = changeframecount;
+    svga->fullchange = svga->monitor->mon_changeframecount;
     svga_recalctimings(svga);
     return 1;
 }
@@ -256,8 +256,8 @@ s3_savage_cursor_changed(savage_t *dev)
         uint32_t row = base + (((uint32_t) ty * tiles) << 11);
 
         for (uint32_t o = 0; o < (tiles << 11); o += 0x1000)
-            svga->changedvram[((row + o) & dev->vram_mask) >> 12] = changeframecount;
-        svga->changedvram[((row + (tiles << 11) - 1) & dev->vram_mask) >> 12] = changeframecount;
+            svga->changedvram[((row + o) & dev->vram_mask) >> 12] = svga->monitor->mon_changeframecount;
+        svga->changedvram[((row + (tiles << 11) - 1) & dev->vram_mask) >> 12] = svga->monitor->mon_changeframecount;
     }
 }
 
@@ -500,7 +500,7 @@ s3_savage_out(uint16_t addr, uint8_t val, void *priv)
                                               ((svga->crtc[8] & 0x60) >> 5);
                         svga->memaddr_latch |= ((svga->crtc[0x69] & 0x7f) << 16);
                     } else {
-                        svga->fullchange = changeframecount;
+                        svga->fullchange = svga->monitor->mon_changeframecount;
                         svga_recalctimings(svga);
                     }
                 }
@@ -821,7 +821,7 @@ s3_savage_update_display_start(savage_t *dev)
 
     base                = (dev->streams.buffer_ctrl & 1) ? dev->streams.pri_fb1 : dev->streams.pri_fb0;
     svga->memaddr_latch = (base & dev->vram_mask) >> 2;
-    svga->fullchange    = changeframecount;
+    svga->fullchange    = svga->monitor->mon_changeframecount;
     s3_savage_display_tiling(dev);
     if ((dev->disp_tile_bpb != bpb) || (dev->disp_tile_width != tw))
         svga_recalctimings(svga);
@@ -951,7 +951,7 @@ s3_savage_recalctimings(svga_t *svga)
         dev->last_dispend = svga->dispend;
         dev->last_ovx     = svga->monitor->mon_overscan_x;
         dev->last_ovy     = svga->monitor->mon_overscan_y;
-        video_force_resize_set_monitor(1, svga->monitor_index);
+        video_force_resize_set_monitor(1, svga->monitor);
     }
 
     /* Display start address: CR0C/0D + CR69[6:0]. */
@@ -1153,7 +1153,7 @@ s3_savage_updatemapping(savage_t *dev)
         uint32_t a = name##_addr(dev, addr);                                                                 \
                                                                                                              \
         dev->svga.vram[a]              = val;                                                                \
-        dev->svga.changedvram[a >> 12] = changeframecount;                                                   \
+        dev->svga.changedvram[a >> 12] = dev->svga.monitor->mon_changeframecount;                           \
     }                                                                                                        \
                                                                                                              \
     static void                                                                                              \
@@ -1179,7 +1179,7 @@ s3_savage_updatemapping(savage_t *dev)
         }                                                                                                    \
         a                                = name##_addr(dev, addr);                                           \
         *(uint16_t *) &dev->svga.vram[a] = val;                                                              \
-        dev->svga.changedvram[a >> 12]   = changeframecount;                                                 \
+        dev->svga.changedvram[a >> 12]   = dev->svga.monitor->mon_changeframecount;                         \
     }                                                                                                        \
                                                                                                              \
     static void                                                                                              \
@@ -1196,7 +1196,7 @@ s3_savage_updatemapping(savage_t *dev)
         }                                                                                                    \
         a                                = name##_addr(dev, addr);                                           \
         *(uint32_t *) &dev->svga.vram[a] = val;                                                              \
-        dev->svga.changedvram[a >> 12]   = changeframecount;                                                 \
+        dev->svga.changedvram[a >> 12]   = dev->svga.monitor->mon_changeframecount;                         \
     }
 
 /* An unaligned access at the end of the linear 32 MB runs into the tiled
@@ -1405,7 +1405,7 @@ s3_savage_mmio_writel_reg(savage_t *dev, uint32_t addr, uint32_t val)
                    of its layout needs new timings and a full redraw. */
                 s3_savage_display_tiling(dev);
                 if ((dev->disp_tile_bpb != bpb) || (dev->disp_tile_width != tw)) {
-                    dev->svga.fullchange = changeframecount;
+                    dev->svga.fullchange = dev->svga.monitor->mon_changeframecount;
                     svga_recalctimings(&dev->svga);
                 }
             }
@@ -1973,7 +1973,7 @@ s3_savage_init(const device_t *info)
     dev->ddc = ddc_init(i2c_gpio_get_bus(dev->i2c));
     dev->i2c_fp = i2c_gpio_init("i2c_s3_savage_fp");
 
-    video_inform(VIDEO_FLAG_TYPE_SPECIAL, dev->is_agp ? &timing_savage4_agp : &timing_savage4_pci);
+    video_inform_monitor(VIDEO_FLAG_TYPE_SPECIAL, dev->is_agp ? &timing_savage4_agp : &timing_savage4_pci, video_monitor_pending);
 
     return dev;
 }
@@ -2020,7 +2020,7 @@ s3_savage_force_redraw(void *priv)
 {
     savage_t *dev = (savage_t *) priv;
 
-    dev->svga.fullchange = changeframecount;
+    dev->svga.fullchange = dev->svga.monitor->mon_changeframecount;
 }
 
 static const device_config_t s3_savage4_config[] = {
