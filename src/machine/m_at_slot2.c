@@ -41,6 +41,125 @@
 #include <86box/machine.h>
 
 /* i440GX */
+static const device_config_t gxbm_config[] = {
+    // clang-format off
+    {
+        .name           = "bios",
+        .description    = "BIOS Version",
+        .type           = CONFIG_BIOS,
+        .default_string = "gxbm",
+        .default_int    = 0,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = {
+            {
+                .name          = "AwardBIOS v4.51PG - Revision 9520",
+                .internal_name = "gxbm_9520",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 262144,
+                .files         = { "roms/machines/gxbm/GXB09520.BIN", "" }
+            },
+            {
+                .name          = "AwardBIOS v4.51PG - Revision 05/20/1999 (NMC)",
+                .internal_name = "gxbm_nmc0520",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 262144,
+                .files         = { "roms/machines/gxbm/2gaxd2005.bin", "" }
+            },
+            {
+                .name          = "AwardBIOS v6.00PG - Revision 0A16",
+                .internal_name = "gxbm",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 262144,
+                .files         = { "roms/machines/gxbm/gxb60a16.bin", "" }
+            },
+            {
+                .name          = "AwardBIOS v6.00PG - Revision 12/14/2000 (NMC)",
+                .internal_name = "gxbm_nmc1214",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 262144,
+                .files         = { "roms/machines/gxbm/gx1412.bin", "" }
+            },
+            { .files_no = 0 }
+        }
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+    // clang-format on
+};
+
+const device_t gxbm_device = {
+    .name          = "EPoX EP-GXB-M",
+    .internal_name = "gxbm",
+    .flags         = 0,
+    .local         = 0,
+    .init          = NULL,
+    .close         = NULL,
+    .reset         = NULL,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = gxbm_config
+};
+
+int
+machine_at_gxbm_init(const machine_t *model)
+{
+    int         ret = 0;
+    const char *fn;
+
+    /* No ROMs available */
+    if (!device_available(model->device))
+        return ret;
+
+    device_context(model->device);
+    fn  = device_get_bios_file(machine_get_device(machine), device_get_config_bios("bios"), 0);
+    ret = bios_load_linear(fn, 0x000c0000, 262144, 0);
+    device_context_restore();
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 1, 2, 3, 4);
+    pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 1, 2, 3, 4);
+    pci_register_slot(0x08, PCI_CARD_NORMAL,      1, 2, 3, 4);
+    pci_register_slot(0x09, PCI_CARD_NORMAL,      2, 3, 4, 1);
+    pci_register_slot(0x0A, PCI_CARD_NORMAL,      3, 4, 1, 2);
+    pci_register_slot(0x0B, PCI_CARD_NORMAL,      4, 1, 2, 3);
+    pci_register_slot(0x0C, PCI_CARD_NORMAL,      3, 4, 1, 2);
+    pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 2, 3, 4);
+
+    device_add(&i440gx_device);
+    device_add(&piix4e_device);
+    device_add_params(&w83977_device, (void *) (W83977TF | W83977_AMI | W83977_NO_NVR)); /* TF variant assumed by BIOS string */
+    device_add(&winbond_flash_w29c020_device);
+    spd_register(SPD_TYPE_SDRAM, 0xF, 512);
+
+    /* Keep the APIC wiring local: install IOAPIC, then bind board IRQ map. */
+    static const ioapic_legacy_irq_routing_t gxbm_irq_routing = {
+        .irq_to_intin  = IOAPIC_LEGACY_IRQ_ROUTE_ISA,
+        .pirq_to_intin = IOAPIC_PIRQ_ROUTE_82093AA
+    };
+    void *ioapic = device_add_params(&ioapic_validated_up_device,
+                                     (void *) (IOAPIC_TOPOLOGY_UP_APIC_DEFAULT));
+
+    ioapic_set_legacy_irq_routing(ioapic, &gxbm_irq_routing);
+
+    device_add(&lm78_device); /* fans: CPU2, CPU1, chassis; voltages: Vcore, VTT, I/O;
+                                 temperature values have no effect for whatever reason */
+    hwm_values.voltages[1] = 1500; /* needed for correct VTT display on AwardBIOS v4.51PG */
+
+    return ret;
+}
+
 int
 machine_at_6gxu_init(const machine_t *model)
 {
