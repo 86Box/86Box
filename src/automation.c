@@ -2630,24 +2630,16 @@ handle_request(char *line)
         if ((id < 0) || (id >= FDD_NUM)) {
             respond_error("bad drive");
         } else if (!strcmp(argv[1], "eject")) {
-            fdd_close(&drives[id]);
+            fdd_drive_eject(id);
             ui_sb_update_icon_state(SB_FLOPPY | id, 1);
             respond_ok_time();
         } else if (!strcmp(argv[1], "load") && (argc >= 4)) {
-            char *path = rest[3];
-            const int wp = !strncmp(path, "wp://", 5);
-            if (fat_image_is_source(path + wp * 5)) {
-                int left_out = 0;
-                if (fdd_mount_folder(&drives[id], path + wp * 5, wp, &left_out) == FAT_IMAGE_OK)
-                    respond_ok_left_out(left_out);
-                else
-                    respond_error("could not build a floppy from the folder or archive");
-            } else {
-                fdd_close(&drives[id]);
-                drives[id].read_only = 0;
-                fdd_load(&drives[id], path);
+            int left_out = 0;
+            if (fdd_drive_mount(id, rest[3], 0, &left_out) != FAT_IMAGE_OK)
+                respond_error("could not build a floppy from the folder or archive");
+            else {
                 ui_sb_update_icon_state(SB_FLOPPY | id, drives[id].image_path[0] ? 0 : 1);
-                respond_ok_time();
+                respond_ok_left_out(left_out);
             }
         } else
             respond_error("usage: fdd load <drive> <path> | fdd eject <drive>");

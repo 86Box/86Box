@@ -720,41 +720,18 @@ MediaMenu::floppyMount(int i, const QString &filename, bool wp)
 {
     fdd_drive_t *drv = &drives[i];
 
-    auto previous_image = QFileInfo(drv->image_path);
-    const bool prefixed_wp = filename.startsWith("wp://");
-    const QString path = prefixed_wp ? filename.mid(5) : filename;
-    QByteArray source = path.toUtf8();
-    int left_out = 0;
-    if (!source.isEmpty() && fat_image_is_source(source.data())) {
-        runctl_sync_pause();
-        const auto result = fdd_mount_folder(drv, source.constData(), wp || prefixed_wp, &left_out);
-        runctl_sync_resume();
-        if (result == FAT_IMAGE_FULL) {
-            QMessageBox::critical(parentWidget, tr("Unable to mount folder or archive"),
-                                  tr("The contents exceed the capacity of the configured floppy drive."));
-            return;
-        } else if (result != FAT_IMAGE_OK) {
-            QMessageBox::critical(parentWidget, tr("Unable to mount folder or archive"), folderMountError(result));
-            return;
-        }
-        mhm.addImageToHistory(i, ui::MediaType::Floppy, previous_image.filePath(), QString::fromUtf8(drv->image_path));
-    } else {
-        // The CPU thread can poll any disk image while it is mounted.
-        runctl_sync_pause();
-        fdd_close(drv);
-        drv->read_only = wp ? 1 : 0;
-        QByteArray filenameBytes = filename.toUtf8();
-
-        if (!filename.isEmpty()) {
-            if (prefixed_wp)
-                drv->read_only = 1;
-            else if (drv->read_only)
-                filenameBytes.prepend("wp://");
-            fdd_load(drv, filenameBytes.data());
-        }
-        runctl_sync_resume();
-        mhm.addImageToHistory(i, ui::MediaType::Floppy, previous_image.filePath(), QString(filenameBytes));
+    auto       previous_image = QFileInfo(drv->image_path);
+    int        left_out       = 0;
+    const auto result         = fdd_drive_mount(i, filename.toUtf8().constData(), wp, &left_out);
+    if (result == FAT_IMAGE_FULL) {
+        QMessageBox::critical(parentWidget, tr("Unable to mount folder or archive"),
+                              tr("The contents exceed the capacity of the configured floppy drive."));
+        return;
+    } else if (result != FAT_IMAGE_OK) {
+        QMessageBox::critical(parentWidget, tr("Unable to mount folder or archive"), folderMountError(result));
+        return;
     }
+    mhm.addImageToHistory(i, ui::MediaType::Floppy, previous_image.filePath(), QString::fromUtf8(drv->image_path));
     ui_sb_update_icon_state(SB_FLOPPY | i, drv->empty);
     ui_sb_update_icon_wp(SB_FLOPPY | i, drv->writeprot);
     floppyUpdateMenu(i);
@@ -772,9 +749,7 @@ MediaMenu::floppyEject(int i)
     fdd_drive_t *drv = &drives[i];
 
     mhm.addImageToHistory(i, ui::MediaType::Floppy, drv->image_path, QString());
-    runctl_sync_pause();
-    fdd_close(drv);
-    runctl_sync_resume();
+    fdd_drive_eject(i);
     ui_sb_update_icon_state(SB_FLOPPY | i, 1);
     floppyUpdateMenu(i);
     ui_sb_update_tip(SB_FLOPPY | i);

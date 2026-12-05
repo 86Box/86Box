@@ -359,6 +359,31 @@ extern int  fdd_mount_folder(void *priv, const char *path, int read_only, int *l
 extern void fdd_load(void *priv, char *fn);
 extern void fdd_new(void *priv, char *fn);
 extern void fdd_close(void *priv);
+
+/**
+ * @brief Mounts an image, a folder or an archive in a floppy drive.
+ *
+ * Does the emulation side of the change with the CPU paused; does no UI work
+ * (status bar, image history or configuration).
+ *
+ * @param id       Drive number.
+ * @param path     Image path, optionally prefixed with "wp://"; NULL or an
+ *                 empty string ejects.
+ * @param wp       Non-zero to mount write-protected; a "wp://" prefix has the
+ *                 same effect.
+ * @param left_out If not NULL, receives the FAT_IMAGE_LEFT_OUT_* flags of the
+ *                 files that did not fit into a folder image.
+ * @return FAT_IMAGE_OK, or the fat_image_result_t of a folder or archive that
+ *         could not be built. A failed folder mount keeps the previous disk
+ *         in the drive. A plain image that fails to load leaves the drive
+ *         empty and still returns FAT_IMAGE_OK.
+ */
+extern int  fdd_drive_mount(int id, const char *path, int wp, int *left_out);
+/**
+ * @brief Ejects the disk from a floppy drive, with the CPU paused.
+ * @param id Drive number.
+ */
+extern void fdd_drive_eject(int id);
 extern void fdd_init(void);
 extern void fdd_reset(void);
 extern void fdd_readsector(void *priv, int sector, int track,
