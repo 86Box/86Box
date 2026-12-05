@@ -3147,8 +3147,9 @@ d86f_construct_encoded_buffer(void *priv, const int side)
                                                       but data bit clear). */
         } else {
             /* No surface data, the handling is much simpler - a simple OR. */
-            dst[i]   = src1[i] | src2[i];
-            dst_s[i] = 0;
+            dst[i] = src1[i] | src2[i];
+            if (dst_s != NULL)
+                dst_s[i] = 0;
         }
     }
 }
@@ -3820,11 +3821,19 @@ d86f_export(void *priv, char *fn)
 
     fclose(fp);
 
-    fdd_do_seek(drv, fdd_current_track(drv));
+    /* Seeking during the export freed the sector lists the snapshot still
+       points to, so drop the live ones, restore, and rebuild them by seeking. */
+    d86f_destroy_linked_lists(drv, 0);
+    d86f_destroy_linked_lists(drv, 1);
 
     /* Restore the drive from temp. */
     memcpy(dev, temp86, sizeof(d86f_t));
     free(temp86);
+
+    dev->last_side_sector[0] = NULL;
+    dev->last_side_sector[1] = NULL;
+
+    fdd_do_seek(drv, fdd_current_track(drv));
 
     return 1;
 }
