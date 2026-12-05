@@ -706,7 +706,7 @@ static const device_config_t acerm21a_config[] = {
                 .files         = { "roms/machines/m21a/B901c8.bin", "" }
             },
             {
-                .name          = "AOpen BIOS V3.1 - Revision R1.07 (DX2G Plus)",
+                .name          = "Acer BIOS V3.1 - Revision R1.07 (AOpen DX2G Plus)",
                 .internal_name = "dx2gp_r107",
                 .bios_type     = BIOS_NORMAL,
                 .files_no      = 1,

@@ -27070,7 +27070,7 @@ const machine_t machines[] = {
         .snd_device               = NULL,
         .net_device               = &i82558b_onboard_device,
         .scsi_device              = &aic7896_pci_device,
-        .aliases                  = { "AOpen DX2G Plus", "AOpen DX2G+", "" }
+        .aliases                  = { "AOpen DX2G Plus", "AOpen DX2G+", "Acer Altos 12000", "Acer ProStation 7000", "Hitachi FLORA 450", "" }
     },
     /* Has a Winbond W83977 Series Super I/O chip (likely W83977TF) with on-chip KBC
        with AMIKey-2 KBC firmware. */
