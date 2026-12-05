@@ -129,6 +129,7 @@ typedef struct cs423x_t {
     ad1848_t ad1848;
     sb_t    *sb;
     void    *src_snd;
+    void    *line_mon; /* the mixers playing the line in */
     void    *src_music;
     void    *gameport;
     void    *i2c;
@@ -819,6 +820,21 @@ cs423x_get_buffer(int32_t *buffer, uint16_t len, void *priv)
     dev->ad1848.pos = 0;
 }
 
+/* Line In into the output mix, following the mixer CD audio follows: the
+   codec's line input (I18/I19; CD audio has AUX2, the synth AUX1) in the
+   WSS context, the SB Pro mixer's line volume (2Eh) and master in the SB
+   context. */
+static void
+cs423x_line_gain(void *priv, double *l, double *r)
+{
+    const cs423x_t *dev = (const cs423x_t *) priv;
+
+    if (dev->regs[7] & 0x80)
+        ad1848_line_gain((void *) &dev->ad1848, l, r);
+    else
+        sb_line_gain_sbpro(dev->sb, l, r);
+}
+
 static void
 cs423x_get_music_buffer(int32_t *buffer, uint16_t len, void *priv)
 {
@@ -1257,6 +1273,12 @@ cs423x_init(const device_t *info)
     sound_in_add_split_handler(cs423x_put_buffer, dev);
     sound_in_start_input();
 
+    /* One monitor for both contexts, in place of the SB Pro's own. */
+    dev->ad1848.line_reg = AD1848_LINE_IN;
+    sound_line_monitor_remove(dev->sb->line_mon);
+    dev->sb->line_mon = NULL;
+    dev->line_mon     = sound_line_monitor_add(cs423x_line_gain, dev);
+
     /* Add Control/RAM backdoor handlers for CS4235. */
     dev->ad1848.cram_priv  = dev;
     dev->ad1848.cram_read  = cs423x_read;
@@ -1303,6 +1325,7 @@ cs423x_close(void *priv)
 
     sound_source_remove(dev->src_snd);
     sound_source_remove(dev->src_music);
+    sound_line_monitor_remove(dev->line_mon);
 
     free(dev);
 }

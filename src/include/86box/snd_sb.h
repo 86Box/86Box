@@ -305,6 +305,7 @@ extern void sb_put_buffer_sbpro(int16_t *host, int16_t *line, int len, void *pri
 extern void sb_get_music_buffer_sbpro(int32_t *buffer, uint16_t len, void *priv);
 extern void sbpro_filter_cd_audio(int channel, double *buffer, void *priv);
 extern void sb16_awe32_filter_cd_audio(int channel, double *buffer, void *priv);
+extern void sb_line_gain_sbpro(void *priv, double *l, double *r);
 extern void sb_close(void *priv);
 extern void sb_speed_changed(void *priv);
 
