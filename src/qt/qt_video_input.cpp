@@ -32,6 +32,7 @@
 #endif
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <deque>
 #include <cstring>
@@ -932,6 +933,7 @@ public:
         QMutexLocker lock(&mutex);
         const auto   now = Clock::now();
         return (pending && (!network || fresh(pendingAt, now))) ||
+               (!queue.empty() && fresh(queue.back().second, now)) ||
                (current && (!network || fresh(currentAt, now)));
     }
 
@@ -939,13 +941,25 @@ public:
     {
         QMutexLocker lock(&mutex);
         if (network) {
-            /* A live stream shows what has arrived last. */
-            if (pending) {
-                current   = std::move(pending);
-                currentAt = pendingAt;
-                wake.wakeOne();
+            /* A live stream's pictures follow its sound: the frames due at
+             * the place the audio is being played from (one FFmpeg process
+             * gives both from the stream's time 0). Without audio coming in,
+             * what has arrived last. */
+            const auto now = Clock::now();
+            if ((now - Clock::time_point(Clock::duration(streamAudioAt.load()))) < std::chrono::milliseconds(1500)) {
+                const uint64_t playUs = static_cast<uint64_t>(std::max<int64_t>(0, streamPlayFrame.load())) * 1000000u / VIDEO_INPUT_AUDIO_RATE;
+                const uint64_t due    = sequenceAt(playUs + framePeriodUs() / 2u);
+                while (!queue.empty() && (queue.front().first->sequence <= due)) {
+                    current   = std::move(queue.front().first);
+                    currentAt = queue.front().second;
+                    queue.pop_front();
+                }
+            } else if (!queue.empty()) {
+                current   = std::move(queue.back().first);
+                currentAt = queue.back().second;
+                queue.clear();
             }
-            if (current && !fresh(currentAt, Clock::now()))
+            if (current && !fresh(currentAt, now))
                 current.reset();
         } else {
             /* A file plays on the emulated clock: show the newest decoded
@@ -974,14 +988,35 @@ public:
         if (!frames)
             return 0;
         if (network) {
-            /* A live stream's audio comes in real time. Keep a little of it
-             * against network jitter, not the whole second the buffer holds. */
+            /* A live stream's audio comes in real time, in bursts (a stream
+             * muxer groups its audio). Keep the lowest the buffer gets
+             * between bursts near the target: nudge the rate, a little
+             * slower when it ran dry, a little faster when it never got
+             * near; cut back only when it held over a second throughout. */
             const size_t have = audio.buffered();
-            if (have > kStreamAudioMax) {
-                audio.skip(have - kStreamAudioTarget);
-                reader.restart(audio);
+            if (have)
+                streamAudioAt = Clock::now().time_since_epoch().count();
+            streamLowest = std::min(streamLowest, have);
+            streamWindow += frames;
+            if (streamWindow >= kStreamWindow) {
+                streamLow    = streamLowest;
+                streamLowest = SIZE_MAX;
+                streamWindow = 0;
+                if (streamLow > kStreamAudioMax) {
+                    audio.skip(streamLow - kStreamAudioTarget);
+                    reader.restart(audio);
+                    streamLow = kStreamAudioTarget;
+                }
             }
-            return reader.read(audio, buf, frames, 0);
+            int64_t fix = 0;
+            if (streamLow != SIZE_MAX) {
+                if (streamLow > kStreamAudioTarget + kStreamAudioBand)
+                    fix = static_cast<int64_t>(frames) << 16;
+                else if (!streamLow)
+                    fix = -(static_cast<int64_t>(frames) << 16);
+            }
+            streamPlayFrame = reader.place(audio) >> 16; /* heard from now on */
+            return reader.read(audio, buf, frames, fix);
         }
 
         /* A file's audio plays on the same clock as its pictures: programme
@@ -1067,7 +1102,8 @@ protected:
             fromStart               = false;
             QStringList args = ffmpegInputArgs(input, network, seekSeconds,
                                                (split || enterSplit) ? QStringList{ QStringLiteral("-skip_frame:v"), QStringLiteral("noref") }
-                                                                     : QStringList{});
+                                               : network ? QStringList{ QStringLiteral("-thread_type:v"), QStringLiteral("slice") }
+                                                         : QStringList{});
             args << QStringLiteral("-map") << QStringLiteral("0:v:0")
                  << QStringLiteral("-vf") << filter << QStringLiteral("-pix_fmt") << QStringLiteral("uyvy422")
                  << QStringLiteral("-threads:v") << QStringLiteral("1")
@@ -1110,6 +1146,7 @@ protected:
             {
                 QMutexLocker lock(&mutex);
                 pending.reset();
+                queue.clear();
                 sequence = base;
                 if (!seekFrame) {
                     mediaUs     = 0;
@@ -1169,8 +1206,14 @@ protected:
                         wake.wait(&mutex, 50);
                     if (isInterruptionRequested())
                         break;
-                    pending   = std::move(decoded);
-                    pendingAt = Clock::now();
+                    if (network) {
+                        queue.emplace_back(std::move(decoded), Clock::now());
+                        if (queue.size() > kStreamQueue)
+                            queue.pop_front();
+                    } else {
+                        pending   = std::move(decoded);
+                        pendingAt = Clock::now();
+                    }
 
                     if (!network) {
                         const uint64_t lag = (dueSequence > sequence) ? (dueSequence - sequence) : 0;
@@ -1291,9 +1334,15 @@ private:
     /* Audio this far off the clock is put right at once; closer, it is
      * nudged (0.5 % of the rate). */
     static constexpr uint64_t kAudioSlack = VIDEO_INPUT_AUDIO_RATE / 50u; /* 20 ms */
-    /* A stream's audio buffer is cut back to the target past the maximum. */
-    static constexpr size_t kStreamAudioMax    = VIDEO_INPUT_AUDIO_RATE * 3u / 10u; /* 300 ms */
-    static constexpr size_t kStreamAudioTarget = VIDEO_INPUT_AUDIO_RATE / 10u;      /* 100 ms */
+    /* The lowest a stream's audio buffer gets in each window is kept
+     * between dry and the target plus the band, and cut back to the target
+     * past the maximum. */
+    static constexpr size_t kStreamAudioMax    = VIDEO_INPUT_AUDIO_RATE;            /* 1 s */
+    static constexpr size_t kStreamAudioTarget = VIDEO_INPUT_AUDIO_RATE * 6u / 100u; /* 60 ms */
+    static constexpr size_t kStreamAudioBand   = VIDEO_INPUT_AUDIO_RATE / 25u;       /* 40 ms */
+    static constexpr size_t kStreamWindow      = VIDEO_INPUT_AUDIO_RATE * 2u;        /* 2 s */
+    /* A stream's frames waiting for their sound. */
+    static constexpr size_t kStreamQueue = 60;
     /* The picture this far behind the clock is restarted further on, this
      * far ahead at first (twice that each time it is not ready in time). */
     static constexpr uint64_t kLagUs         = 1000000u;
@@ -1343,6 +1392,12 @@ private:
      * already written, so the buffer keeps more than that. */
     AudioRing                    audio{ 4 };
     NudgedReader                 reader; /* readAudio's only */
+    /* A stream: readAudio's buffer watch, and the place it plays from and
+     * when audio last came in, for the pictures. */
+    size_t                       streamLowest = SIZE_MAX, streamLow = SIZE_MAX, streamWindow = 0;
+    std::atomic<int64_t>         streamPlayFrame{ 0 };
+    std::atomic<Clock::rep>      streamAudioAt{ 0 };
+    std::deque<std::pair<std::shared_ptr<SharedFrame>, Clock::time_point>> queue; /* guarded by mutex */
 };
 
 bool
