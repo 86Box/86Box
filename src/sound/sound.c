@@ -92,7 +92,6 @@ unsigned long long src_freqs[I_MAX] = {
 #define NUM_WAVETABLE_HANDLERS 16
 #define NUM_SOUND_IN_HANDLERS 16
 #define NUM_SOUND_IN_SOURCES  4
-#define SNDIN_OUTAGE_TICKS 5
 #define SNDIN_REOPEN_TICKS 10
 #define SNDIN_WEDGED_TICKS 500
 #define SNDIN_HEALTHY_TICKS 250
@@ -127,6 +126,12 @@ static int sound_in_had_data = 0;
 static int sound_in_recover_attempts = 0;
 static int sound_in_good_ticks = 0;
 static int sound_in_wedge_attempts = 0;
+/* The host's input as it comes in, taken from here in emulated time. */
+#define SOUND_IN_FIFO_FRAMES (SOUNDBUFLEN * 4)
+static int16_t      sound_in_fifo[SOUND_IN_FIFO_FRAMES * 2];
+static size_t       sound_in_fifo_len = 0;
+static uint32_t     sound_in_want_rem = 0; /* rate % 50 carried between polls */
+static int64_t      sound_in_lead_us  = 0; /* see sound_in_line_lead_us() */
 static int16_t      sound_input_buffer[SOUNDBUFLEN * 2];      /* the host's input */
 static int16_t      sound_input_line_buffer[SOUNDBUFLEN * 2]; /* the cabled devices */
 static int16_t      sound_input_mix_buffer[SOUNDBUFLEN * 2];  /* both, for one-input cards */
@@ -140,6 +145,10 @@ static uint64_t     sound_line_wr           = 0; /* frames written */
 static int          sound_line_rate         = 0; /* the rate of those frames */
 static uint32_t     sound_line_epoch        = 0; /* bumped when the rate changes */
 static int          sound_line_monitors_num = 0;
+/* Ring frame anchor_wr is meant to be heard at emulated time anchor_ts (32.32
+   timer units); the frames after it follow at sound_line_rate. */
+static uint64_t     sound_line_anchor_wr = 0;
+static uint128_t    sound_line_anchor_ts = 0;
 
 typedef struct sound_line_monitor_t {
     void *src;
@@ -854,13 +863,16 @@ sound_in_remove_source(void (*mix)(int16_t *buffer, int frames, int rate, void *
     }
 }
 
+/* frames of the line in at rate, meant to be heard from emulated time ts on */
 static void
-sound_line_push(const int16_t *buf, const size_t frames, const int rate)
+sound_line_push(const int16_t *buf, const size_t frames, const int rate, const uint128_t ts)
 {
     if (rate != sound_line_rate) {
         sound_line_rate = rate;
         sound_line_epoch++;
     }
+    sound_line_anchor_wr = sound_line_wr;
+    sound_line_anchor_ts = ts;
 
     for (size_t f = 0; f < frames; f++) {
         const size_t i = (size_t) (sound_line_wr % LINE_RING_FRAMES);
@@ -872,9 +884,10 @@ sound_line_push(const int16_t *buf, const size_t frames, const int rate)
 }
 
 /* A monitor's block: the line in at the source's rate, through the card's
-   line volume. The monitor stays a tick or two behind what has come in; it
-   joins again when the input runs ahead or dry (the input is pulled in
-   blocks, at the rate the host's input comes in when there is one). */
+   line volume. The block is the output of the last block period, so it plays
+   the ring frames meant for that period: the line in is heard when it is
+   meant to be, with no delay of its own. Small errors are taken out by
+   reading up to 0.5 % more or fewer frames; large ones by joining again. */
 static void
 sound_line_monitor_get_buffer(int32_t *buffer, const uint16_t len, void *priv)
 {
@@ -883,27 +896,61 @@ sound_line_monitor_get_buffer(int32_t *buffer, const uint16_t len, void *priv)
     double                gl   = 0.0;
     double                gr   = 0.0;
 
-    if (!sound_in_sources_num || (sound_line_rate <= 0) || (rate <= 0) || !len) {
+    if (!sound_in_sources_num || (sound_line_rate <= 0) || (rate <= 0) || !len || !TIMER_USEC) {
         mon->joined = 0;
         return;
     }
 
-    const uint64_t tick   = (uint64_t) (sound_line_rate / 50);
-    const uint32_t step   = (uint32_t) (((uint64_t) sound_line_rate << 16) / (uint64_t) rate);
-    uint64_t       needed = ((uint64_t) mon->frac + ((uint64_t) step * len)) >> 16;
+    const uint32_t step = (uint32_t) (((uint64_t) sound_line_rate << 16) / (uint64_t) rate);
 
-    if (!mon->joined || (mon->epoch != sound_line_epoch) || (sound_line_wr < (mon->pos + needed)) ||
-        ((sound_line_wr - mon->pos) > (needed + (tick * 3)))) {
-        mon->frac    = 0;
-        mon->prev[0] = mon->prev[1] = 0;
-        needed       = ((uint64_t) step * len) >> 16;
-        if (sound_line_wr < (needed + tick)) {
+    /* The ring frame meant for the start of this block (16.16): the block
+       ends now. */
+    const double  since_us = (double) (int128_t) (timer_get_now_u64() - sound_line_anchor_ts) / (double) TIMER_USEC -
+                             ((double) len * 1000000.0 / (double) rate);
+    const int64_t target   = (int64_t) sound_line_anchor_wr * 65536 +
+                           (int64_t) (since_us * (double) sound_line_rate * 65536.0 / 1000000.0);
+    /* where the monitor is: frame pos - 1 (prev) plus frac */
+    int64_t       err      = (((int64_t) mon->pos - 1) * 65536 + mon->frac) - target;
+    const int64_t hard     = (int64_t) (sound_line_rate / 100) * 65536; /* 10 ms */
+
+    if (!mon->joined || (mon->epoch != sound_line_epoch) || (err > hard) || (err < -hard)) {
+        if (target < 65536) {
             mon->joined = 0;
             return;
         }
-        mon->pos    = sound_line_wr - needed - tick;
-        mon->epoch  = sound_line_epoch;
-        mon->joined = 1;
+        mon->pos     = (uint64_t) (target >> 16) + 1;
+        mon->frac    = (uint32_t) (target & 0xffff);
+        const int16_t *p = &sound_line_ring[((mon->pos - 1) % LINE_RING_FRAMES) * 2];
+        mon->prev[0] = p[0];
+        mon->prev[1] = p[1];
+        mon->epoch   = sound_line_epoch;
+        mon->joined  = 1;
+        err          = 0;
+    }
+
+    /* the nudge: at most 0.5 % of the block, nothing within a frame */
+    int64_t       fix   = -err;
+    const int64_t limit = ((int64_t) step * len) / 200;
+    if ((err < 65536) && (err > -65536))
+        fix = 0;
+    else if (fix > limit)
+        fix = limit;
+    else if (fix < -limit)
+        fix = -limit;
+    const uint32_t nstep  = (uint32_t) ((int64_t) step + fix / len);
+    uint64_t       needed = ((uint64_t) mon->frac + ((uint64_t) nstep * len)) >> 16;
+
+    if ((mon->pos + needed) > sound_line_wr) {
+        /* not there yet (it should be): play what is, a little late */
+        if (sound_line_wr < (mon->pos + 1)) {
+            mon->joined = 0;
+            return;
+        }
+        needed = sound_line_wr - mon->pos;
+    }
+    if ((sound_line_wr - mon->pos) >= LINE_RING_FRAMES) {
+        mon->joined = 0;
+        return;
     }
 
     mon->gain(mon->priv, &gl, &gr);
@@ -911,7 +958,7 @@ sound_line_monitor_get_buffer(int32_t *buffer, const uint16_t len, void *priv)
     /* Linear interpolation; frame 0 is the last one of the previous block. */
     uint32_t pos = mon->frac;
     for (uint16_t f = 0; f < len; f++) {
-        pos += step;
+        pos += nstep;
 
         uint64_t idx = pos >> 16;
         if (idx > needed)
@@ -933,7 +980,12 @@ sound_line_monitor_get_buffer(int32_t *buffer, const uint16_t len, void *priv)
         mon->prev[0] = last[0];
         mon->prev[1] = last[1];
     }
-    mon->frac = pos - (uint32_t) (needed << 16);
+    if (pos < (uint32_t) (needed << 16))
+        mon->frac = 0;
+    else if ((pos - (uint32_t) (needed << 16)) > 0xffff)
+        mon->frac = 0xffff;
+    else
+        mon->frac = pos - (uint32_t) (needed << 16);
     mon->pos += needed;
 }
 
@@ -1157,23 +1209,20 @@ sound_in_poll(UNUSED(void *priv))
             }
 
             /* use SOUND_FREQ when device not open */
-            const int cap_rate = sound_backend_input_get_rate();
+            const int cap_rate  = sound_backend_input_get_rate();
             const int fill_rate = (cap_rate > 0) ? cap_rate : SOUND_FREQ;
-            size_t    want      = (size_t) fill_rate / 50;
 
-            if (want > (size_t) SOUNDBUFLEN)
-                want = (size_t) SOUNDBUFLEN;
+            /* The input is taken in emulated time: one poll period's worth at
+               the capture rate, however much the host's device has given. */
+            sound_in_want_rem += (uint32_t) fill_rate;
+            const size_t want = sound_in_want_rem / 50;
+            sound_in_want_rem %= 50;
 
             sound_backend_input_get_data(sound_input_buffer, &in_len);
 
             if (in_len == 0) {
                 sound_in_empty_reads++;
                 sound_in_good_ticks = 0;
-                if (sound_in_empty_reads >= SNDIN_OUTAGE_TICKS) {
-                    memset(sound_input_buffer, 0x00,
-                           want * 2 * sizeof(int16_t));
-                    in_len = want;
-                }
             } else {
                 sound_in_empty_reads = 0;
                 sound_in_had_data    = 1;
@@ -1186,65 +1235,96 @@ sound_in_poll(UNUSED(void *priv))
                 }
             }
 
-            /* a test tone in place of the host's input (automation's
-               "audio tone"), at the rate the cards take the input at. */
-            if (sound_in_tone_hz > 0.0) {
-                const double step = (2.0 * M_PI) * (fmod(sound_in_tone_hz, fill_rate) / fill_rate);
+            /* What the host gave goes through a small FIFO: short of it is
+               silence, more than a few polls of it is dropped, oldest first. */
+            if (in_len > SOUND_IN_FIFO_FRAMES)
+                in_len = SOUND_IN_FIFO_FRAMES;
+            if ((sound_in_fifo_len + in_len) > SOUND_IN_FIFO_FRAMES) {
+                const size_t drop = sound_in_fifo_len + in_len - SOUND_IN_FIFO_FRAMES;
 
-                for (size_t f = 0; f < want; f++) {
-                    const int16_t v = (int16_t) (sound_in_tone_amp * sin(sound_in_tone_phase));
-
-                    sound_input_buffer[f * 2]     = v;
-                    sound_input_buffer[f * 2 + 1] = v;
-                    sound_in_tone_phase += step;
-                    if (sound_in_tone_phase >= (2.0 * M_PI))
-                        sound_in_tone_phase -= 2.0 * M_PI;
-                }
-                in_len = want;
+                memmove(sound_in_fifo, &sound_in_fifo[drop * 2], (sound_in_fifo_len - drop) * 2 * sizeof(int16_t));
+                sound_in_fifo_len -= drop;
             }
+            memcpy(&sound_in_fifo[sound_in_fifo_len * 2], sound_input_buffer, in_len * 2 * sizeof(int16_t));
+            sound_in_fifo_len += in_len;
 
-            /* Devices cabled to the line in mix on a bus of their own. Cards
-               that tell their inputs apart take the host's input (the
-               microphone) and that line in separately; the others have one
-               input and take both mixed into it. */
-            if (sound_in_sources_num > 0) {
-                if (in_len < want) {
-                    memset(&sound_input_buffer[in_len * 2], 0x00, (want - in_len) * 2 * sizeof(int16_t));
-                    in_len = want;
+            const uint128_t now = timer_get_now_u64();
+
+            /* In blocks the cards can take (more than one when the capture
+               rate is above SOUND_FREQ). */
+            for (size_t done = 0; done < want;) {
+                const size_t n    = ((want - done) > (size_t) SOUNDBUFLEN) ? (size_t) SOUNDBUFLEN : (want - done);
+                const size_t have = (sound_in_fifo_len < n) ? sound_in_fifo_len : n;
+
+                memcpy(sound_input_buffer, sound_in_fifo, have * 2 * sizeof(int16_t));
+                memset(&sound_input_buffer[have * 2], 0x00, (n - have) * 2 * sizeof(int16_t));
+                sound_in_fifo_len -= have;
+                memmove(sound_in_fifo, &sound_in_fifo[have * 2], sound_in_fifo_len * 2 * sizeof(int16_t));
+
+                /* a test tone in place of the host's input (automation's
+                   "audio tone"), at the rate the cards take the input at. */
+                if (sound_in_tone_hz > 0.0) {
+                    const double step = (2.0 * M_PI) * (fmod(sound_in_tone_hz, fill_rate) / fill_rate);
+
+                    for (size_t f = 0; f < n; f++) {
+                        const int16_t v = (int16_t) (sound_in_tone_amp * sin(sound_in_tone_phase));
+
+                        sound_input_buffer[f * 2]     = v;
+                        sound_input_buffer[f * 2 + 1] = v;
+                        sound_in_tone_phase += step;
+                        if (sound_in_tone_phase >= (2.0 * M_PI))
+                            sound_in_tone_phase -= 2.0 * M_PI;
+                    }
                 }
-                memset(sound_input_line_buffer, 0x00, in_len * 2 * sizeof(int16_t));
-                for (uint8_t c = 0; c < sound_in_sources_num; c++)
-                    sound_in_sources[c].mix(sound_input_line_buffer, (int) in_len, fill_rate, sound_in_sources[c].priv);
-                if (sound_line_monitors_num > 0)
-                    sound_line_push(sound_input_line_buffer, in_len, fill_rate);
-                for (size_t c = 0; c < (in_len * 2); c++) {
+
+                /* Devices cabled to the line in mix on a bus of their own.
+                   Cards that tell their inputs apart take the host's input
+                   (the microphone) and that line in separately; the others
+                   have one input and take both mixed into it. */
+                const int64_t   lead = (int64_t) (((uint64_t) done * 1000000) / (uint64_t) fill_rate);
+                const uint128_t at   = now + (((uint128_t) done * 1000000 * TIMER_USEC) / (uint64_t) fill_rate);
+
+                memset(sound_input_line_buffer, 0x00, n * 2 * sizeof(int16_t));
+                if (sound_in_sources_num > 0) {
+                    sound_in_lead_us = lead;
+                    for (uint8_t c = 0; c < sound_in_sources_num; c++)
+                        sound_in_sources[c].mix(sound_input_line_buffer, (int) n, fill_rate, sound_in_sources[c].priv);
+                    sound_in_lead_us = 0;
+                    if (sound_line_monitors_num > 0)
+                        sound_line_push(sound_input_line_buffer, n, fill_rate, at);
+                }
+                for (size_t c = 0; c < (n * 2); c++) {
                     const int v = sound_input_buffer[c] + sound_input_line_buffer[c];
 
                     sound_input_mix_buffer[c] = (int16_t) ((v < -32768) ? -32768 : ((v > 32767) ? 32767 : v));
                 }
-            } else if (in_len > 0) {
-                memset(sound_input_line_buffer, 0x00, in_len * 2 * sizeof(int16_t));
-                memcpy(sound_input_mix_buffer, sound_input_buffer, in_len * 2 * sizeof(int16_t));
-            }
 
-            if (in_len > 0) {
                 for (uint8_t c = 0; c < sound_in_handlers_num; c++) {
                     if (sound_in_handlers[c].put_split != NULL)
-                        sound_in_handlers[c].put_split(sound_input_buffer, sound_input_line_buffer, (int) in_len, sound_in_handlers[c].priv);
+                        sound_in_handlers[c].put_split(sound_input_buffer, sound_input_line_buffer, (int) n, sound_in_handlers[c].priv);
                     else if (sound_in_handlers[c].put_buffer != NULL)
-                        sound_in_handlers[c].put_buffer(sound_input_mix_buffer, (int) in_len, sound_in_handlers[c].priv);
+                        sound_in_handlers[c].put_buffer(sound_input_mix_buffer, (int) n, sound_in_handlers[c].priv);
                 }
+                done += n;
             }
         } else if ((sound_in_sources_num > 0) && (sound_line_monitors_num > 0)) {
             /* Nothing is taking input, but a mixer plays the line in. */
             const size_t want = (size_t) SOUNDBUFLEN;
 
+            sound_in_fifo_len = 0;
             memset(sound_input_line_buffer, 0x00, want * 2 * sizeof(int16_t));
             for (uint8_t c = 0; c < sound_in_sources_num; c++)
                 sound_in_sources[c].mix(sound_input_line_buffer, (int) want, SOUND_FREQ, sound_in_sources[c].priv);
-            sound_line_push(sound_input_line_buffer, want, SOUND_FREQ);
-        }
+            sound_line_push(sound_input_line_buffer, want, SOUND_FREQ, timer_get_now_u64());
+        } else
+            sound_in_fifo_len = 0;
     }
+}
+
+int64_t
+sound_in_line_lead_us(void)
+{
+    return sound_in_lead_us;
 }
 
 void
