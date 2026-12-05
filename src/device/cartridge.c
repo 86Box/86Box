@@ -23,6 +23,7 @@
 #include "cpu.h"
 #include <86box/timer.h>
 #include <86box/plat.h>
+#include <86box/fat_image.h>
 #include <86box/ui.h>
 #include <86box/mem.h>
 #include <86box/machine.h>
@@ -206,6 +207,25 @@ cart_close(int drive)
     cart_fns[drive][0] = 0;
     ui_sb_update_icon_state(SB_CARTRIDGE | drive, 1);
     resetx86();
+}
+
+int
+cartridge_drive_mount(int id, const char *path, UNUSED(int wp), int *left_out)
+{
+    if (left_out)
+        *left_out = 0;
+
+    cart_close(id);
+    if (path != NULL)
+        cart_load(id, (char *) path);
+
+    return FAT_IMAGE_OK;
+}
+
+void
+cartridge_drive_eject(int id)
+{
+    cart_close(id);
 }
 
 void

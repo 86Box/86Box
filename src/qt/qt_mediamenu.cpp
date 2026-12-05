@@ -596,9 +596,7 @@ void
 MediaMenu::cartridgeMount(int i, const QString &filename)
 {
     auto previous_image = QFileInfo(cart_fns[i]);
-    cart_close(i);
-    QByteArray filenameBytes = filename.toUtf8();
-    cart_load(i, filenameBytes.data());
+    cartridge_drive_mount(i, filename.toUtf8().constData(), 0, nullptr);
 
     ui_sb_update_icon_state(SB_CARTRIDGE | i, cart_fns[i][0] == 0);
     mhm.addImageToHistory(i, ui::MediaType::Cartridge, previous_image.filePath(), filename);
@@ -635,7 +633,7 @@ void
 MediaMenu::cartridgeEject(int i)
 {
     mhm.addImageToHistory(i, ui::MediaType::Cartridge, cart_fns[i], QString());
-    cart_close(i);
+    cartridge_drive_eject(i);
     ui_sb_update_icon_state(SB_CARTRIDGE | i, 1);
     cartridgeUpdateMenu(i);
     ui_sb_update_tip(SB_CARTRIDGE | i);

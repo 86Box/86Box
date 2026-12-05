@@ -64,10 +64,9 @@ cassette_eject(void)
 }
 
 void
-cartridge_mount(uint8_t id, char *fn, UNUSED(uint8_t wp))
+cartridge_mount(uint8_t id, char *fn, uint8_t wp)
 {
-    cart_close(id);
-    cart_load(id, fn);
+    cartridge_drive_mount(id, fn, wp, NULL);
 
     ui_sb_update_icon_state(SB_CARTRIDGE | id, strlen(cart_fns[id]) ? 0 : 1);
 
@@ -79,7 +78,7 @@ cartridge_mount(uint8_t id, char *fn, UNUSED(uint8_t wp))
 void
 cartridge_eject(uint8_t id)
 {
-    cart_close(id);
+    cartridge_drive_eject(id);
 
     ui_sb_update_icon_state(SB_CARTRIDGE | id, 1);
 
