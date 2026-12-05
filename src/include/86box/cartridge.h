@@ -31,6 +31,9 @@ extern void cart_close(int drive);
 /**
  * @brief Inserts a cartridge image and resets the machine.
  *
+ * Pauses the emulation thread while the slot changes (see runctl_sync_pause()),
+ * so it can be called from any thread.
+ *
  * @param id       Cartridge slot.
  * @param path     Image path; NULL or an empty string ejects.
  * @param wp       Unused.
@@ -40,6 +43,9 @@ extern void cart_close(int drive);
 extern int  cartridge_drive_mount(int id, const char *path, int wp, int *left_out);
 /**
  * @brief Removes the cartridge from a slot and resets the machine.
+ *
+ * Pauses the emulation thread like cartridge_drive_mount().
+ *
  * @param id Cartridge slot.
  */
 extern void cartridge_drive_eject(int id);
