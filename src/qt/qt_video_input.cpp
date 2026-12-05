@@ -36,6 +36,7 @@
 #include <cstring>
 #include <memory>
 #include <utility>
+#include <vector>
 
 namespace {
 
@@ -63,7 +64,11 @@ struct HostSource {
     virtual void setPaused(bool paused) = 0;
     virtual bool hasSignal() = 0;
     virtual bool acquireFrame(uint64_t emuTimeUs, video_input_frame_t *out, void **refOut) = 0;
-    virtual size_t readAudio(int16_t * /*buf*/, size_t /*frames*/)
+    virtual size_t readAudio(int16_t * /*buf*/, size_t /*frames*/, uint64_t /*first*/)
+    {
+        return 0;
+    }
+    virtual uint64_t audioClock(uint64_t /*emuTimeUs*/)
     {
         return 0;
     }
@@ -651,13 +656,23 @@ public:
         return front;
     }
 
-    void clear()
+    /* Empties the buffer; the next frame to come is programme frame `base`. */
+    void clear(uint64_t base = 0)
     {
         QMutexLocker lock(&mutex);
         ring.clear();
-        front = 0;
+        front = base;
+        ++runs;
         space.wakeAll();
     }
+
+    /* Changes with every clear(). */
+    uint64_t run()
+    {
+        QMutexLocker lock(&mutex);
+        return runs;
+    }
+
 
     void wakeAll()
     {
@@ -672,7 +687,99 @@ private:
     QWaitCondition      space;
     std::deque<int16_t> ring;
     uint64_t            front = 0;
+    uint64_t            runs  = 0;
 };
+
+/* Reads an AudioRing at its rate give or take a nudge of at most 0.5 %, by
+ * linear interpolation. The next frame it gives is programme frame
+ * ring.position() - 1 + frac / 65536 (prev is the frame before the front). */
+class NudgedReader {
+public:
+    /* Where the next frame comes from, in 16.16 programme frames. */
+    int64_t place(AudioRing &ring)
+    {
+        sync(ring);
+        return ((static_cast<int64_t>(ring.position()) - 1) << 16) + frac;
+    }
+
+    /* Starts again from the ring's front (prev is silence). */
+    void restart(AudioRing &ring)
+    {
+        run     = ring.run();
+        frac    = 0;
+        prev[0] = prev[1] = 0;
+    }
+
+    /* Drops frames until programme frame `first` is the next one given.
+     * Returns whether the ring had it. */
+    bool seek(AudioRing &ring, uint64_t first)
+    {
+        sync(ring);
+        const uint64_t front = ring.position();
+        if (first > front)
+            ring.skip(static_cast<size_t>(first - front));
+        frac = 0;
+        int16_t frame[2];
+        if ((ring.position() != first) || (ring.read(frame, 1) != 1))
+            return false;
+        prev[0] = frame[0];
+        prev[1] = frame[1];
+        return true;
+    }
+
+    /* Fills `frames` frames, taking `fix` (16.16) source frames more than
+     * that (fewer when negative; at most 0.5 %). Returns frames, or 0 if the
+     * ring had none of the audio. */
+    size_t read(AudioRing &ring, int16_t *out, size_t frames, int64_t fix)
+    {
+        sync(ring);
+        const int64_t limit = (static_cast<int64_t>(frames) << 16) / 200;
+        fix                 = std::clamp(fix, -limit, limit);
+        const uint32_t step = static_cast<uint32_t>(65536 + fix / static_cast<int64_t>(frames));
+        const size_t   need = static_cast<size_t>((static_cast<uint64_t>(frac) + static_cast<uint64_t>(step) * frames) >> 16);
+
+        in.resize((need + 1) * 2);
+        in[0]            = prev[0];
+        in[1]            = prev[1];
+        const size_t got = need ? ring.read(&in[2], need) : 0;
+        std::fill(in.begin() + static_cast<std::ptrdiff_t>((got + 1) * 2), in.end(), int16_t(0));
+
+        uint32_t pos = frac;
+        for (size_t f = 0; f < frames; ++f) {
+            pos += step;
+            const size_t   idx = std::min<size_t>(pos >> 16, need);
+            const uint32_t fr  = idx ? (pos & 0xffffu) : 0u;
+            const int16_t *a   = &in[(idx ? idx - 1 : 0) * 2];
+            const int16_t *b   = &in[idx * 2];
+            for (int c = 0; c < 2; ++c)
+                out[f * 2 + c] = static_cast<int16_t>(a[c] + ((static_cast<int64_t>(b[c] - a[c]) * fr) >> 16));
+        }
+        if (got < need) {
+            /* ran dry: what is missing stays owed (the place falls behind) */
+            frac    = 0;
+            prev[0] = got ? in[got * 2] : 0;
+            prev[1] = got ? in[got * 2 + 1] : 0;
+        } else {
+            frac    = pos - static_cast<uint32_t>(need << 16);
+            prev[0] = in[need * 2];
+            prev[1] = in[need * 2 + 1];
+        }
+        return got ? frames : 0;
+    }
+
+private:
+    void sync(AudioRing &ring)
+    {
+        if (ring.run() != run)
+            restart(ring);
+    }
+
+    uint64_t             run  = ~uint64_t(0);
+    uint32_t             frac = 0;
+    int16_t              prev[2]{};
+    std::vector<int16_t> in;
+};
+
 
 /* Reads s16le stereo PCM from `readChunk` into `ring` until it returns 0.
  * Returns whether any audio arrived. */
@@ -820,9 +927,11 @@ public:
                 current.reset();
         } else {
             /* A file plays on the emulated clock: show the newest decoded
-             * frame that is due. One that is not due yet waits. */
+             * frame that is due by the middle of the frame period starting
+             * now (a card fetches a new frame once a frame period, so this
+             * is the fetch nearest the frame's time). Later ones wait. */
             tick(emuTimeUs);
-            if (pending && (pending->sequence <= dueSequence)) {
+            if (pending && (pending->sequence <= sequenceAt(mediaUs + framePeriodUs() / 2u))) {
                 current   = std::move(pending);
                 currentAt = pendingAt;
                 wake.wakeOne();
@@ -831,33 +940,49 @@ public:
         return fillFrameOut(current, out, refOut);
     }
 
-    size_t readAudio(int16_t *buf, size_t frames) override
+    uint64_t audioClock(uint64_t emuTimeUs) override
     {
+        QMutexLocker lock(&mutex);
+        tick(emuTimeUs);
+        return mediaUs * VIDEO_INPUT_AUDIO_RATE / 1000000u;
+    }
+
+    size_t readAudio(int16_t *buf, size_t frames, uint64_t first) override
+    {
+        if (!frames)
+            return 0;
         if (network) {
             /* A live stream's audio comes in real time. Keep a little of it
              * against network jitter, not the whole second the buffer holds. */
             const size_t have = audio.buffered();
-            if (have > kStreamAudioMax)
+            if (have > kStreamAudioMax) {
                 audio.skip(have - kStreamAudioTarget);
-            return audio.read(buf, frames);
+                reader.restart(audio);
+            }
+            return reader.read(audio, buf, frames, 0);
         }
 
-        /* A file's audio plays on the same emulated clock as its pictures,
-         * whoever reads it and however much at a time: drop what is late, and
-         * hold back (the readers get silence) what would run ahead. */
-        uint64_t due;
-        {
-            QMutexLocker lock(&mutex);
-            tick(video_input_get_emu_time_us());
-            due = mediaUs * VIDEO_INPUT_AUDIO_RATE / 1000000u;
+        /* A file's audio plays on the same clock as its pictures: programme
+         * frame `first` is what is asked for. Small errors are nudged out;
+         * audio that is late is dropped, audio that is early waits behind
+         * silence. */
+        int64_t err = reader.place(audio) - (static_cast<int64_t>(first) << 16); /* > 0: early */
+        if (err < -(static_cast<int64_t>(kAudioSlack) << 16)) {
+            if (!reader.seek(audio, first)) {
+                std::fill_n(buf, frames * 2, int16_t(0));
+                return 0;
+            }
+            err = 0;
         }
-        uint64_t position = audio.position();
-        if ((position + kAudioSlack) < due)
-            position += audio.skip(static_cast<size_t>(due - position));
-        const uint64_t limit = due + frames + kAudioSlack;
-        if (position >= limit)
-            return 0;
-        return audio.read(buf, std::min<size_t>(frames, static_cast<size_t>(limit - position)));
+        size_t silent = 0;
+        if (err > (static_cast<int64_t>(kAudioSlack) << 16)) {
+            silent = std::min<size_t>(frames, static_cast<size_t>(err >> 16));
+            std::fill_n(buf, silent * 2, int16_t(0));
+            if (silent == frames)
+                return 0;
+            err = 0;
+        }
+        return reader.read(audio, buf + silent * 2, frames - silent, -err) ? frames : 0;
     }
 
 protected:
@@ -989,8 +1114,9 @@ private:
         return now - frameAt <= std::chrono::milliseconds(1500);
     }
 
-    /* Audio may be this far off the clock before it is corrected. */
-    static constexpr uint64_t kAudioSlack = VIDEO_INPUT_AUDIO_RATE / 25u; /* 40 ms */
+    /* Audio this far off the clock is put right at once; closer, it is
+     * nudged (0.5 % of the rate). */
+    static constexpr uint64_t kAudioSlack = VIDEO_INPUT_AUDIO_RATE / 50u; /* 20 ms */
     /* A stream's audio buffer is cut back to the target past the maximum. */
     static constexpr size_t kStreamAudioMax    = VIDEO_INPUT_AUDIO_RATE * 3u / 10u; /* 300 ms */
     static constexpr size_t kStreamAudioTarget = VIDEO_INPUT_AUDIO_RATE / 10u;      /* 100 ms */
@@ -1011,12 +1137,22 @@ private:
         mediaUs += std::min(emuTimeUs - lastEmuTimeUs, kMaxStepUs);
         lastEmuTimeUs = emuTimeUs;
 
-        /* Frame n (from 1) is shown from (n - 1) frame periods on. */
-        const uint64_t due = (is50Hz ? (mediaUs * 25u / 1000000u) : (mediaUs * 30000u / 1001000000u)) + 1u;
+        const uint64_t due = sequenceAt(mediaUs);
         if (due != dueSequence) {
             dueSequence = due;
             wake.wakeOne();
         }
+    }
+
+    /* Frame n (from 1) is due from (n - 1) frame periods on. */
+    uint64_t sequenceAt(uint64_t us) const
+    {
+        return (is50Hz ? (us * 25u / 1000000u) : (us * 30000u / 1001000000u)) + 1u;
+    }
+
+    uint64_t framePeriodUs() const
+    {
+        return is50Hz ? 40000u : 33367u;
     }
 
     QString                      executable, input;
@@ -1036,6 +1172,7 @@ private:
     /* FFmpeg's queues hold the video about 1.5 s behind the audio it has
      * already written, so the buffer keeps more than that. */
     AudioRing                    audio{ 4 };
+    NudgedReader                 reader; /* readAudio's only */
 };
 
 bool
@@ -1184,9 +1321,15 @@ hostSourceReleaseFrame(void * /*ctx*/, void *ref)
 }
 
 size_t
-hostSourceReadAudio(void *ctx, int16_t *buf, size_t frames)
+hostSourceReadAudio(void *ctx, int16_t *buf, size_t frames, uint64_t first)
 {
-    return ctx ? static_cast<HostSource *>(ctx)->readAudio(buf, frames) : 0;
+    return ctx ? static_cast<HostSource *>(ctx)->readAudio(buf, frames, first) : 0;
+}
+
+uint64_t
+hostSourceAudioClock(void *ctx, uint64_t emuTimeUs)
+{
+    return ctx ? static_cast<HostSource *>(ctx)->audioClock(emuTimeUs) : 0;
 }
 
 const video_input_host_ops_t kQtVideoInputOps = {
@@ -1198,6 +1341,7 @@ const video_input_host_ops_t kQtVideoInputOps = {
     hostSourceReleaseFrame,
     validateHostConfig,
     hostSourceReadAudio,
+    hostSourceAudioClock,
 };
 
 } // namespace
