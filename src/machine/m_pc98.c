@@ -1221,11 +1221,12 @@ pit_out(uint16_t port, uint8_t val, void *priv)
 static void
 pc98_pit_irq(int new_out, int old_out, void *priv)
 {
-    (void) old_out;
     (void) priv;
-    if (new_out)
+    /* Reprogramming the PIT can report OUT high while it is already high.
+     * Only a rising edge should request another IRQ0. */
+    if (new_out && !old_out)
         picint(1u << 0);
-    else
+    else if (!new_out)
         picintc(1u << 0);
 }
 
