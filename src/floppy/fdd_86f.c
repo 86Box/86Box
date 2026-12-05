@@ -1757,16 +1757,18 @@ d86f_read_sector_data(void *priv, const int side)
                     drv->ctrl->track_finishread(drv->ctrl_priv, dev->error_condition);
                 } else {
                     /* CRC is valid. */
+                    const int scan       = (dev->state == STATE_11_SCAN_DATA);
+                    const int read_track = (dev->state == STATE_02_READ_DATA);
                     d86f_log("86F: Data CRC OK: %04X == %04X (%08X)\n",
                              dev->track_crc.word, dev->calc_crc.word,
                              dev->last_sector.dword);
                     dev->data_find.sync_marks = dev->data_find.bits_obtained  =
                                                 dev->data_find.bytes_obtained = 0;
-                    dev->error_condition                                                                     = 0;
-                    dev->state                                                                               = STATE_IDLE;
-                    if (dev->state == STATE_02_READ_DATA)
+                    dev->error_condition                                      = 0;
+                    dev->state                                                = STATE_IDLE;
+                    if (read_track)
                         drv->ctrl->track_finishread(drv->ctrl_priv, dev->error_condition);
-                    else if (dev->state == STATE_11_SCAN_DATA)
+                    else if (scan)
                         drv->ctrl->sector_finishcompare(drv->ctrl_priv, (dev->satisfying_bytes ==
                                                  ((128 << ((uint32_t) dev->last_sector.id.n)) - 1)) ? 1 : 0);
                     else
@@ -2398,9 +2400,11 @@ d86f_turbo_read(void *priv, const int side)
 #ifdef ENABLE_D86F_LOG
             d86f_log("86F: Data CRC OK in turbo mode\n");
 #endif
+            const int scan = (dev->state == STATE_11_SCAN_DATA);
+
             dev->error_condition = 0;
             dev->state           = STATE_IDLE;
-            if (dev->state == STATE_11_SCAN_DATA)
+            if (scan)
                 drv->ctrl->sector_finishcompare(drv->ctrl_priv,
                                          (dev->satisfying_bytes ==
                                           ((128 << ((uint32_t) dev->last_sector.id.n)) - 1)) ? 1 : 0);
