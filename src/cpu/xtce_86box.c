@@ -643,7 +643,7 @@ xtce_refresh(void)
 bool
 xtce_active(void)
 {
-    return xtce_enabled;
+    return xtce_enabled && !cpu_legacy_808x;
 }
 
 void
@@ -904,9 +904,9 @@ xtce_set_ip(uint16_t new_ip)
 
 /* For the debugger: the 8080 state while the V20/V30 runs in 8080 mode. */
 int
-vx0_i8080_state(uint16_t *pc, uint16_t *sp, uint8_t *r, uint8_t *flags)
+xtce_i8080_state(uint16_t *pc, uint16_t *sp, uint8_t *r, uint8_t *flags)
 {
-    if (!xtce_enabled || !is_nec || (cpu_state.flags & MD_FLAG))
+    if (!xtce_active() || !is_nec || (cpu_state.flags & MD_FLAG))
         return 0;
 
     if (pc)

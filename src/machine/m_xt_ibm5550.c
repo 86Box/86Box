@@ -1902,7 +1902,7 @@ epoch_swtimer_callback(void *priv)
 
     picint(EPOCH_IRQ7_BIT);
     timer_advance_u64(&epoch->swtimer_timer,
-                      (epoch_is_5535 ? EPOCH_SWTIMER_PERIOD : EPOCH_SWTIMER_PERIOD_5550) * TIMER_USEC);
+                      ((epoch_is_5535 || cpu_legacy_808x) ? EPOCH_SWTIMER_PERIOD : EPOCH_SWTIMER_PERIOD_5550) * TIMER_USEC);
 }
 
 /* POST stage restart: a soft reset, so RAM (and the stage register the IPL

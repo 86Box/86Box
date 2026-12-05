@@ -33,8 +33,16 @@
 #include <86box/pic.h>
 #include <86box/dma.h>
 #include <86box/m_ibm5140.h>
+#include "808x_marty_86box.h"
 #include "xtce_86box.h"
 #include <86box/plat_unused.h>
+
+/* Whether a clocked CPU bus model (XTCE or Marty) owns refresh and DMA arbitration. */
+static bool
+dma_cpu_bus_model_active(void)
+{
+    return xtce_active() || m808x_86box_active();
+}
 
 dma_t   dma[8];
 uint8_t dma_e;
@@ -238,7 +246,7 @@ dma_xt8237_can_service(int channel)
 
     /*
      * Channel 0 refresh is the only request whose arbitration and DACK phase
-     * are driven by the clocked XTCE CPU cores. Existing 86Box devices
+     * are driven by the clocked Marty 8088 adapter. Existing 86Box devices
      * still use a synchronous peripheral-pull API: by the time a floppy,
      * sound, or storage device calls dma_channel_read/write(), that call
      * already represents its effective DACK/data phase and cannot be rejected
@@ -297,10 +305,10 @@ dma_xt8237_charge_bus(int channel)
         return; /* No IBM channel-zero refresh or XT four/five-clock charge. */
     }
     if (channel == 0) {
-        /* The XTCE bus model owns HOLD/HLDA and the DMA wait states. Calling
+        /* The exact Marty adapter owns HOLD/HLDA and DMAWAIT. Calling
          * refreshread() here would add a second fixed four-clock charge. */
-        if (!xtce_active())
-            refreshread();
+        if (!dma_cpu_bus_model_active())
+            (is_nec && !xtce_active()) ? refreshread_vx0() : refreshread();
     } else {
         /* Peripheral APIs remain synchronous. Preserve their established
          * occupancy until their data phases can be deferred to DACK. */
@@ -2920,12 +2928,12 @@ dma_xt_refresh_dack(void *opaque)
 {
     (void)opaque;
 
-    if (!xtce_active()) {
+    if (!dma_cpu_bus_model_active()) {
         /* Legacy CPU paths receive their established refresh charge through
          * dma_channel_read(0). */
         (void)dma_channel_read(0);
     } else {
-        /* PC/XT DRAM refresh is RAS/address-only. The XTCE bus model already owns
+        /* PC/XT DRAM refresh is RAS/address-only. The Marty CPU already owns
          * HOLD/HLDA/DMAWAIT; do not perform a fake host memory read or charge
          * a second synthetic bus delay. */
         if (dma_stat_adv_pend & 0x01)
@@ -2953,8 +2961,9 @@ dma_xt_refresh_try_schedule(void)
     if (!dma_xt8237_active() || !dma_xt8237_can_service(0))
         return;
 
-    if (xtce_active()) {
-        if (xtce_dma_try_request_ex(6u, dma_xt_refresh_dack, NULL))
+    if (dma_cpu_bus_model_active()) {
+        if (xtce_active() ? xtce_dma_try_request_ex(6u, dma_xt_refresh_dack, NULL) :
+                            m808x_86box_dma_try_request_ex(6u, dma_xt_refresh_dack, NULL))
             dma_xt_refresh_scheduled = true;
     } else {
         dma_xt_refresh_scheduled = true;
@@ -2970,8 +2979,9 @@ dma_xt_refresh_reconcile(void)
                              dma_xt8237_can_service(0);
 
     if (dma_xt_refresh_scheduled && !serviceable &&
-        xtce_active()) {
-        if (xtce_dma_cancel_request_ex(dma_xt_refresh_dack, NULL))
+        dma_cpu_bus_model_active()) {
+        if (xtce_active() ? xtce_dma_cancel_request_ex(dma_xt_refresh_dack, NULL) :
+                            m808x_86box_dma_cancel_request_ex(dma_xt_refresh_dack, NULL))
             dma_xt_refresh_scheduled = false;
     }
 
@@ -3316,7 +3326,7 @@ dma_channel_read_only_legacy(int channel)
     dma_sg_load(dma_c);
 
     if (!dma_at && !channel)
-        refreshread();
+        (is_nec && !xtce_active()) ? refreshread_vx0() : refreshread();
 
     old_ac = dma_c->ac;
     if (dma_eisa) {
@@ -3419,7 +3429,7 @@ dma_channel_read_legacy(int channel)
     dma_sg_load(dma_c);
 
     if (!dma_at && !channel)
-        refreshread();
+        (is_nec && !xtce_active()) ? refreshread_vx0() : refreshread();
 
     old_ac = dma_c->ac;
     if (dma_eisa) {

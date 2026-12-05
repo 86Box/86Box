@@ -37,6 +37,7 @@
 #include <86box/vid_nga.h>
 #include <86box/vid_cga_comp.h>
 #include <86box/plat_unused.h>
+#include "xtce_86box.h"
 
 #define CGA_RGB       0
 #define CGA_COMPOSITE 1
@@ -92,7 +93,10 @@ nga_waitstates(UNUSED(void *priv))
 
     ws = ws_array[cycles & 0xf];
 
-    sub_cycles(ws);
+    if (is_nec && !xtce_active())
+        sub_cycles_vx0(ws);
+    else
+        sub_cycles(ws);
 }
 
 void

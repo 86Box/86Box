@@ -35,6 +35,7 @@
 #include <86box/vid_cga.h>
 #include <86box/vid_cga_comp.h>
 #include <86box/plat_unused.h>
+#include "xtce_86box.h"
 
 static video_timings_t timing_compaq_plasma = { .type = VIDEO_ISA, .write_b = 8, .write_w = 16, .write_l = 32, .read_b = 8, .read_w = 16, .read_l = 32 };
 
@@ -107,7 +108,10 @@ compaq_plasma_waitstates(UNUSED(void *priv))
 
     ws = ws_array[cycles & 0xf];
 
-    sub_cycles(ws);
+    if (is_nec && !xtce_active())
+        sub_cycles_vx0(ws);
+    else
+        sub_cycles(ws);
 }
 
 static void

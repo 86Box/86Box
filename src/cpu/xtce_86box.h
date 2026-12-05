@@ -36,5 +36,6 @@ extern uint16_t xtce_ip(void);
 extern void     xtce_flush_prefetch(void);
 extern int      xtce_queue_peek(uint8_t *buf, int max);
 extern void     xtce_set_ip(uint16_t new_ip);
+extern int      xtce_i8080_state(uint16_t *pc, uint16_t *sp, uint8_t *r, uint8_t *flags);
 
 #endif /* EMU_XTCE_86BOX_H */

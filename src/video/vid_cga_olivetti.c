@@ -39,6 +39,7 @@ extern const device_config_t cga_config[]; /* defined in vid_cga.c */
 #include <86box/vid_ogc.h>
 #include <86box/vid_cga_comp.h>
 #include <86box/plat_unused.h>
+#include "xtce_86box.h"
 
 /*
  * Current bugs:
@@ -200,7 +201,10 @@ ogc_waitstates(UNUSED(void *priv))
 
     ws = ws_array[cycles & 0xf];
 
-    sub_cycles(ws);
+    if (is_nec && !xtce_active())
+        sub_cycles_vx0(ws);
+    else
+        sub_cycles(ws);
 }
 
 void

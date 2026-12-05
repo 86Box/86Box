@@ -29,6 +29,7 @@
 #include <math.h>
 #include <86box/86box.h>
 #include "cpu.h"
+#include "808x_marty_86box.h"
 #include <86box/io.h>
 #include <86box/timer.h>
 #include <86box/pit.h>
@@ -240,6 +241,8 @@ cga_waitstates(void *priv)
 
     if (xtce_active())
         cycles -= cga_slot_waitstates((cga_t *) priv);
+    else if (m808x_86box_active())
+        return;
     else
         cycles -= legacy_waits[cycles & 0x0f];
 }
