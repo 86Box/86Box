@@ -1470,41 +1470,9 @@ MediaMenu::moSelectImage(int i, bool wp)
 void
 MediaMenu::moMount(int i, const QString &filename, bool wp)
 {
-    const auto       dev       = static_cast<mo_t *>(mo_drives[i].priv);
-    int              was_empty = mo_is_empty(i);
-    const QByteArray source    = ((filename.left(5) == "wp://") ? filename.mid(5) : filename).toUtf8();
-    bool             is_folder = !source.isEmpty() && fat_image_is_source(source.constData());
-    int              result    = FAT_IMAGE_OK;
-    int              left_out  = 0;
+    int       left_out = 0;
+    const int result   = mo_drive_mount(i, filename.toUtf8().constData(), wp, &left_out);
 
-    /* Building or freeing a folder's image takes a while; keep the drive from being used meanwhile. */
-    bool pause = is_folder || mo_drives[i].folder_image;
-    if (pause)
-        runctl_sync_pause();
-    mo_disk_close(dev);
-    mo_drives[i].read_only = wp;
-    if (!filename.isEmpty()) {
-        QByteArray filenameBytes = filename.toUtf8();
-
-        if (filename.left(5) == "wp://")
-            mo_drives[i].read_only = 1;
-        else if (mo_drives[i].read_only)
-            filenameBytes = QString::asprintf(R"(wp://%s)", filename.toUtf8().data()).toUtf8();
-
-        if (is_folder)
-            result = mo_mount_folder(dev, filenameBytes.data(), 1, &left_out);
-        else
-            mo_load(dev, filenameBytes.data(), 1);
-
-        /* Signal media change to the emulated machine. */
-        mo_insert(dev);
-
-        /* The drive was previously empty, transition directly to UNIT ATTENTION. */
-        if (was_empty)
-            mo_insert(dev);
-    }
-    if (pause)
-        runctl_sync_resume();
     mhm.addImageToHistory(i, ui::MediaType::Mo, mo_drives[i].prev_image_path, mo_drives[i].image_path);
 
     ui_sb_update_icon_state(SB_MO | i, mo_drives[i].fp == nullptr);
@@ -1522,15 +1490,8 @@ MediaMenu::moMount(int i, const QString &filename, bool wp)
 void
 MediaMenu::moEject(int i)
 {
-    const auto dev = static_cast<mo_t *>(mo_drives[i].priv);
-
     mhm.addImageToHistory(i, ui::MediaType::Mo, mo_drives[i].image_path, QString());
-    mo_disk_close(dev);
-    mo_drives[i].image_path[0] = 0;
-    if (mo_drives[i].bus_type) {
-        /* Signal disk change to the emulated machine. */
-        mo_insert(dev);
-    }
+    mo_drive_eject(i);
 
     ui_sb_update_icon_state(SB_MO | i, 1);
     moUpdateMenu(i);
@@ -1541,9 +1502,7 @@ MediaMenu::moEject(int i)
 void
 MediaMenu::moReloadPrev(int i)
 {
-    mo_t *dev = (mo_t *) mo_drives[i].priv;
-
-    mo_disk_reload(dev);
+    mo_drive_reload(i);
     if (strlen(mo_drives[i].image_path) == 0) {
         ui_sb_update_icon_state(SB_MO | i, 1);
     } else {

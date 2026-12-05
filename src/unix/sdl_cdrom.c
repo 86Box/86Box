@@ -148,14 +148,7 @@ cdrom_mount(uint8_t id, char *fn)
 void
 mo_eject(uint8_t id)
 {
-    mo_t *dev = (mo_t *) mo_drives[id].priv;
-    if (!dev) return;
-
-    mo_disk_close(dev);
-    if (mo_drives[id].bus_type) {
-        /* Signal disk change to the emulated machine. */
-        mo_insert(dev);
-    }
+    mo_drive_eject(id);
 
     ui_sb_update_icon_state(SB_MO | id, 1);
 
@@ -166,12 +159,7 @@ mo_eject(uint8_t id)
 void
 mo_mount(uint8_t id, char *fn, uint8_t wp)
 {
-    mo_t *dev = (mo_t *) mo_drives[id].priv;
-    if (!dev) return;
-
-    mo_disk_close(dev);
-    mo_drives[id].read_only = wp;
-    mo_load(dev, fn, 0);
+    (void) mo_drive_mount(id, fn, wp, NULL);
 
     ui_sb_update_icon_state(SB_MO | id, strlen(mo_drives[id].image_path) ? 0 : 1);
 
@@ -183,10 +171,7 @@ mo_mount(uint8_t id, char *fn, uint8_t wp)
 void
 mo_reload(uint8_t id)
 {
-    mo_t *dev = (mo_t *) mo_drives[id].priv;
-    if (!dev) return;
-
-    mo_disk_reload(dev);
+    mo_drive_reload(id);
     if (strlen(mo_drives[id].image_path) == 0) {
         ui_sb_update_icon_state(SB_MO | id, 1);
     } else {
