@@ -92,7 +92,7 @@ typedef struct ioapic_t {
     uint8_t       ioapic_arb_id;
     uint8_t       legacy_irq_default_to_pin[IOAPIC_LEGACY_IRQ_COUNT];
     uint8_t       legacy_irq_to_pin[IOAPIC_LEGACY_IRQ_COUNT];
-    uint8_t       pirq_to_intin[4]; /* the board's PIRQ wiring, 0xff for none */
+    uint8_t       pirq_to_intin[IOAPIC_PIRQ_COUNT]; /* the board's PIRQ wiring, 0xff for none */
     uint8_t       pirq_steered_isa; /* steered PIRQs also reach the inputs of their IRQs */
     uint8_t       ioapic_masked_irq_log_count[24];
     uint8_t       ioapic_irq_log_count[24];
@@ -905,14 +905,14 @@ ioapic_pic_intr(int active)
     ioapic_wire_intr_update(dev);
 }
 
-/* The input PIRQ pirq (0-3, A-D) is wired to on this board, with the APIC
+/* The input PIRQ pirq (0-7, A-H) is wired to on this board, with the APIC
    path on; 0xff where it is not wired here, or the path is off. */
 uint8_t
 ioapic_pirq_intin(uint8_t pirq)
 {
     const ioapic_t *dev = ioapic_global;
 
-    if ((dev == NULL) || !dev->uniprocessor_apic || (pirq >= 4))
+    if ((dev == NULL) || !dev->uniprocessor_apic || (pirq >= IOAPIC_PIRQ_COUNT))
         return IOAPIC_LEGACY_IRQ_NC;
 
     return dev->pirq_to_intin[pirq];
@@ -1497,7 +1497,7 @@ ioapic_set_legacy_irq_routing(void *ioapic, const ioapic_legacy_irq_routing_t *r
             dev->legacy_irq_to_pin[irq]         = pin;
         }
     }
-    for (uint8_t pirq = 0; pirq < 4; pirq++) {
+    for (uint8_t pirq = 0; pirq < IOAPIC_PIRQ_COUNT; pirq++) {
         uint8_t pin = routing->pirq_to_intin[pirq];
 
         dev->pirq_to_intin[pirq] = ((pin != 0) && (pin < dev->pins)) ? pin : IOAPIC_LEGACY_IRQ_NC;
@@ -1643,7 +1643,12 @@ ioapic_init(UNUSED(const device_t *info))
          !device_get_config_int("disable_apic") &&
          !machine_get_config_int("disable_apic") &&
          cpu_apic_model_capable());
-    dev->post_trigger = (local & IOAPIC_POST_TRIGGER_AMI) ? 0x00 : 0xff;
+    if (local & IOAPIC_POST_TRIGGER_AMI)
+        dev->post_trigger = 0x00;
+    else if (local & IOAPIC_POST_TRIGGER_ACER)
+        dev->post_trigger = 0xb0;
+    else
+        dev->post_trigger = 0xff;
     dev->is_esc       = !!(local & IOAPIC_VARIANT_ESC);
     dev->lapic_only   = !!(local & IOAPIC_VARIANT_NONE);
     dev->is_via       = !!(local & IOAPIC_VARIANT_VIA);
