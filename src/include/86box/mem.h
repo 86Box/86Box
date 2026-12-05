@@ -316,16 +316,16 @@ extern page_t  *pages;
 extern page_t *page_lookup[1048576];
 extern uintptr_t page_lookup_mem[1048576];
 extern uintptr_t readlookup2[2097152];
-/* An idle loop's watch (386_dynarec.c): while mem_idle_track is set the write
-   lookups stay empty, so every write reaches the handlers, and anything a
-   pass round the loop changes sets mem_idle_dirty: any access to memory that
-   is not RAM or ROM, any port access or an interrupt taken. A write that
-   changes RAM is noted in mem_idle_log instead, with what the RAM held
-   before (mem_idle_note()): a pass that puts back everything it changed, as
-   a stack slot two calls push different return addresses to, changes
-   nothing. One the log has no room for or overlaps differently, and one
-   made by the timers the watch runs itself (mem_idle_timers), sets
-   mem_idle_dirty. */
+/* An idle loop's watch (386_dynarec.c): while mem_idle_track is set, write
+   lookups route RAM pages through page_lookup rather than direct pointers,
+   so every write reaches the handlers, and anything a pass round the loop
+   changes sets mem_idle_dirty: any access to memory that is not RAM or ROM,
+   any port access or an interrupt taken. A write that changes RAM is noted
+   in mem_idle_log instead, with what the RAM held before (mem_idle_note()):
+   a pass that puts back everything it changed, as a stack slot two calls
+   push different return addresses to, changes nothing. One the log has no
+   room for or overlaps differently, and one made by the timers the watch
+   runs itself (mem_idle_timers), sets mem_idle_dirty. */
 #define MEM_IDLE_LOG_MAX 16
 typedef struct mem_idle_log_t {
     uint8_t *p;   /* the RAM written */
@@ -338,6 +338,7 @@ extern int            mem_idle_irq; /* an interrupt was taken: the watch ends, b
 extern mem_idle_log_t mem_idle_log[MEM_IDLE_LOG_MAX];
 extern int            mem_idle_log_nr;
 extern int            mem_idle_timers;
+extern void           mem_idle_track_set(int on);
 extern uintptr_t writelookup2[1048576];
 
 /* The entries the string instructions' translate steps found (386_common.h)

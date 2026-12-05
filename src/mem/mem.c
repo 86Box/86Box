@@ -815,6 +815,80 @@ mem_idle_note(uint8_t *p, int len)
 #define IDLE_WRITE_MAP(m) do { if (mem_idle_track && (!(m) || ((m)->write_b != mem_write_ram))) mem_idle_dirty = 1; } while (0)
 #define IDLE_READ_MAP(m)  do { if (mem_idle_track && (!(m) || (((m)->read_b != mem_read_ram) && ((m)->read_b != rom_read)))) mem_idle_dirty = 1; } while (0)
 
+void
+mem_idle_track_set(int on)
+{
+    if (on) {
+        mem_idle_track = 1;
+        if (is_cpu_thread)
+            mmut_hit_w = (uintptr_t) LOOKUP_INV;
+        mem_held_lock_take();
+        for (int c = 0; c < writel_used; c++) {
+            if (writelookup[c] == (int) 0xffffffff)
+                continue;
+            const uint32_t v           = (uint32_t) writelookup[c];
+            const uint32_t p           = writelookup_phys[c];
+            const int      is_ram_page = (pages[p].write_b == mem_write_ramb_page) &&
+                                         (pages[p].write_w == mem_write_ramw_page) &&
+                                         (pages[p].write_l == mem_write_raml_page) &&
+                                         (pages[p].mem == (uint8_t *) writelookup_base[c]);
+
+            page_lookup_mem[v] = 0;
+            if (writelookup2[v] != (uintptr_t) LOOKUP_INV) {
+                if (is_ram_page) {
+                    page_lookup[v]  = &pages[p];
+                    writelookup2[v] = (uintptr_t) LOOKUP_INV;
+                } else
+                    mem_idle_dirty = 1;
+            }
+            if (mem_held_num && writelookup_held_slot[c] && !writelookup_held_page[c] &&
+                (writelookup_held_ptr[c] != (uintptr_t) LOOKUP_INV)) {
+                if (is_ram_page) {
+                    writelookup_held_page[c] = &pages[p];
+                    writelookup_held_ptr[c]  = (uintptr_t) LOOKUP_INV;
+                } else
+                    mem_idle_dirty = 1;
+            }
+        }
+        mem_held_lock_drop();
+        return;
+    }
+
+    mem_idle_track = 0;
+    mem_held_lock_take();
+    for (int c = 0; c < writel_used; c++) {
+        if (writelookup[c] == (int) 0xffffffff)
+            continue;
+        const uint32_t v  = (uint32_t) writelookup[c];
+        const uint32_t p  = writelookup_phys[c];
+        page_t        *pl = &pages[p];
+#ifdef USE_DYNAREC
+        const int code_page = pl->block || pl->block_2 || (((p << 12) == recomp_page) || ((p << 12) == recomp_page2));
+#else
+        const int code_page = pl->block || pl->block_2;
+#endif
+
+        if (page_lookup[v] != NULL) {
+            if (!code_page && writelookup_base[c]) {
+                writelookup2[v]    = writelookup_base[c] - ((uintptr_t) v << 12);
+                page_lookup[v]     = NULL;
+                page_lookup_mem[v] = 0;
+                pl->write_direct   = 1;
+            } else {
+                page_lookup_mem[v] = ((pl->write_b == mem_write_ramb_page) && (pl->write_w == mem_write_ramw_page) &&
+                                      (pl->write_l == mem_write_raml_page) && pl->mem && (pl->mem != page_ff)) ?
+                                      (uintptr_t) pl->mem : 0;
+            }
+        }
+        if (mem_held_num && writelookup_held_slot[c] && writelookup_held_page[c] && !code_page && writelookup_base[c]) {
+            writelookup_held_ptr[c]  = writelookup_base[c] - ((uintptr_t) v << 12);
+            writelookup_held_page[c] = NULL;
+            pl->write_direct         = 1;
+        }
+    }
+    mem_held_lock_drop();
+}
+
 static void
 flush_write_lookup(void)
 {
@@ -1621,9 +1695,8 @@ addwritelookup_remapped(uint32_t virt, uint32_t phys, uint32_t ram_addr)
        physical write has no linear address, mem_logical_addr then holds the
        CPU thread's current one, and the table is the CPU thread's alone.
        The RAM write handlers mark code pages dirty themselves, so
-       page_lookup is not needed for that meanwhile. Not while an idle loop
-       is watched either: its writes must reach them */
-    if (!is_cpu_thread || (virt == 0xffffffff) || cpu_dr_armed || mem_idle_track)
+       page_lookup is not needed for that meanwhile. */
+    if (!is_cpu_thread || (virt == 0xffffffff) || cpu_dr_armed)
         return;
 
     if (GDBSTUB_WATCHED(virt))
@@ -1673,13 +1746,24 @@ addwritelookup_remapped(uint32_t virt, uint32_t phys, uint32_t ram_addr)
        such a page must take the tracked page_lookup path, or self-modifying
        code in the second page never invalidates the spanning block. */
 #ifdef USE_DYNAREC
-    if (pages[phys >> 12].block || pages[phys >> 12].block_2 || ((phys & ~0xfff) == recomp_page) || ((phys & ~0xfff) == recomp_page2)) {
+    const int code_page = pages[phys >> 12].block || pages[phys >> 12].block_2 ||
+                          (((phys & ~0xfff) == recomp_page) || ((phys & ~0xfff) == recomp_page2));
 #else
-    if (pages[phys >> 12].block || pages[phys >> 12].block_2) {
+    const int code_page = pages[phys >> 12].block || pages[phys >> 12].block_2;
 #endif
+    if (code_page) {
         pl = &pages[phys >> 12];
         writelookup_base[writelnext] = 0;
+    } else if (mem_idle_track &&
+               (pages[phys >> 12].write_b == mem_write_ramb_page) &&
+               (pages[phys >> 12].write_w == mem_write_ramw_page) &&
+               (pages[phys >> 12].write_l == mem_write_raml_page) &&
+               (pages[phys >> 12].mem == &ram[ram_addr & ~0xFFF])) {
+        pl = &pages[phys >> 12];
+        writelookup_base[writelnext] = (uintptr_t) &ram[(uintptr_t) (ram_addr & ~0xFFF)];
     } else {
+        if (mem_idle_track)
+            mem_idle_dirty = 1;
         ptr = (uintptr_t) &ram[(uintptr_t) (ram_addr & ~0xFFF) - (uintptr_t) (virt & ~0xfff)];
         writelookup_base[writelnext] = (uintptr_t) &ram[(uintptr_t) (ram_addr & ~0xFFF)];
         pages[phys >> 12].write_direct = 1;
@@ -1701,9 +1785,12 @@ addwritelookup_remapped(uint32_t virt, uint32_t phys, uint32_t ram_addr)
     } else {
         if (pl) {
             page_lookup[virt >> 12]     = pl;
-            page_lookup_mem[virt >> 12] = ((pl->write_b == mem_write_ramb_page) && (pl->write_w == mem_write_ramw_page) &&
-                                           (pl->write_l == mem_write_raml_page) && pl->mem && (pl->mem != page_ff)) ? (uintptr_t) pl->mem : 0;
-            if (carry != (uintptr_t) LOOKUP_INV)
+            page_lookup_mem[virt >> 12] = (!mem_idle_track &&
+                                           (pl->write_b == mem_write_ramb_page) &&
+                                           (pl->write_w == mem_write_ramw_page) &&
+                                           (pl->write_l == mem_write_raml_page) &&
+                                           pl->mem && (pl->mem != page_ff)) ? (uintptr_t) pl->mem : 0;
+            if (!mem_idle_track && (carry != (uintptr_t) LOOKUP_INV))
                 writelookup2[virt >> 12] = carry;
         } else
             writelookup2[virt >> 12] = ptr;
@@ -3927,9 +4014,6 @@ mem_write_ramb_page(uint32_t addr, uint8_t val, page_t *page)
         /* Not only rewritten as it is recorded: changed */
         const int changed    = (page->mem == NULL) || (page->mem == page_ff) || (val != page->mem[addr & 0xfff]);
 
-        /*Code the store is the first to change since it was compiled*/
-        const int first      = changed && !(page->byte_dirty_mask[byte_offset] & byte_mask);
-
         page->mem[addr & 0xfff] = val;
         page->dirty_mask |= mask;
         if ((page->code_present_mask & mask) && !page_in_evict_list(page))
@@ -3942,8 +4026,6 @@ mem_write_ramb_page(uint32_t addr, uint8_t val, page_t *page)
 #    endif
             if (!page_in_evict_list(page))
                 page_add_to_evict_list(page);
-            if (first)
-                cycles -= cpu_smc_penalty;
         }
     }
 }
@@ -3966,7 +4048,6 @@ mem_write_ramw_page(uint32_t addr, uint16_t val, page_t *page)
         uint64_t mask        = (uint64_t) 1 << ((addr >> PAGE_MASK_SHIFT) & PAGE_MASK_MASK);
         int      byte_offset = (addr >> PAGE_BYTE_MASK_SHIFT) & PAGE_BYTE_MASK_OFFSET_MASK;
         uint64_t byte_mask   = (uint64_t) 1 << (addr & PAGE_BYTE_MASK_MASK);
-        int      smc         = 0;
 
         /* Not only rewritten as it is recorded: changed */
         const int changed    = (page->mem == NULL) || (page->mem == page_ff) || (val != *(uint16_t *) &page->mem[addr & 0xfff]);
@@ -3978,8 +4059,6 @@ mem_write_ramw_page(uint32_t addr, uint16_t val, page_t *page)
         if ((page->code_present_mask & mask) && !page_in_evict_list(page))
             page_add_to_evict_list(page);
         if ((addr & PAGE_BYTE_MASK_MASK) == PAGE_BYTE_MASK_MASK) {
-            if (page->byte_code_present_mask[byte_offset + 1] & ~page->byte_dirty_mask[byte_offset + 1] & 1)
-                smc = changed;
             page->byte_dirty_mask[byte_offset + 1] |= 1;
             if (page->byte_code_present_mask[byte_offset + 1] & 1) {
 #    ifdef USE_DYNAREC
@@ -3992,8 +4071,6 @@ mem_write_ramw_page(uint32_t addr, uint16_t val, page_t *page)
         } else
             byte_mask |= (byte_mask << 1);
 
-        if (page->byte_code_present_mask[byte_offset] & ~page->byte_dirty_mask[byte_offset] & byte_mask)
-            smc = changed;
         page->byte_dirty_mask[byte_offset] |= byte_mask;
 
         if (page->byte_code_present_mask[byte_offset] & byte_mask) {
@@ -4004,10 +4081,6 @@ mem_write_ramw_page(uint32_t addr, uint16_t val, page_t *page)
             if (!page_in_evict_list(page))
                 page_add_to_evict_list(page);
         }
-        /*Once for the store, whichever chunks it is the first to change
-          code in since it was compiled*/
-        if (smc)
-            cycles -= cpu_smc_penalty;
     }
 }
 
@@ -4029,7 +4102,6 @@ mem_write_raml_page(uint32_t addr, uint32_t val, page_t *page)
         uint64_t mask        = (uint64_t) 1 << ((addr >> PAGE_MASK_SHIFT) & PAGE_MASK_MASK);
         int      byte_offset = (addr >> PAGE_BYTE_MASK_SHIFT) & PAGE_BYTE_MASK_OFFSET_MASK;
         uint64_t byte_mask   = (uint64_t) 0xf << (addr & PAGE_BYTE_MASK_MASK);
-        int      smc         = 0;
 
         /* Not only rewritten as it is recorded: changed */
         const int changed    = (page->mem == NULL) || (page->mem == page_ff) || (val != *(uint32_t *) &page->mem[addr & 0xfff]);
@@ -4038,8 +4110,6 @@ mem_write_raml_page(uint32_t addr, uint32_t val, page_t *page)
             mask |= (mask << 1);
         *(uint32_t *) &page->mem[addr & 0xfff] = val;
         page->dirty_mask |= mask;
-        if (changed && (page->byte_code_present_mask[byte_offset] & ~page->byte_dirty_mask[byte_offset] & byte_mask))
-            smc = 1;
         page->byte_dirty_mask[byte_offset] |= byte_mask;
         if (changed && (page->byte_code_present_mask[byte_offset] & byte_mask)) {
 #    ifdef USE_DYNAREC
@@ -4051,8 +4121,6 @@ mem_write_raml_page(uint32_t addr, uint32_t val, page_t *page)
         if ((addr & PAGE_BYTE_MASK_MASK) > (PAGE_BYTE_MASK_MASK - 3)) {
             uint32_t byte_mask_2 = 0xf >> (4 - (addr & 3));
 
-            if (page->byte_code_present_mask[byte_offset + 1] & ~page->byte_dirty_mask[byte_offset + 1] & byte_mask_2)
-                smc |= changed;
             page->byte_dirty_mask[byte_offset + 1] |= byte_mask_2;
             if (page->byte_code_present_mask[byte_offset + 1] & byte_mask_2) {
 #    ifdef USE_DYNAREC
@@ -4063,10 +4131,6 @@ mem_write_raml_page(uint32_t addr, uint32_t val, page_t *page)
                     page_add_to_evict_list(page);
             }
         }
-        /*Once for the store, whichever chunks it is the first to change
-          code in since it was compiled*/
-        if (smc)
-            cycles -= cpu_smc_penalty;
     }
 }
 

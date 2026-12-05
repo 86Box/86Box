@@ -218,20 +218,10 @@ fetch_ea_16_long(uint32_t rmdat)
 
 #include "x86_flags.h"
 
-/* The cycles the instructions charge themselves, their memory and prefetch
-   time with the caches off included, as against what the C they call
-   charges (a far transfer's, a port's or a device's), which compiled code
-   calling the same C charges too: a block compiled with the caches off
-   charges each instruction this much (codegen_nocache_ins_cycles()) */
-int cpu_op_cycles;
-
 #define PREFETCH_RUN(instr_cycles, bytes, modrm, reads, reads_l, writes, writes_l, ea32)      \
     do {                                                                                      \
-        if (cpu_prefetch_cycles) {                                                            \
-            const int prefetch_before = cycles;                                               \
+        if (cpu_prefetch_cycles)                                                              \
             prefetch_run(instr_cycles, bytes, modrm, reads, reads_l, writes, writes_l, ea32); \
-            cpu_op_cycles += prefetch_before - cycles;                                        \
-        }                                                                                     \
     } while (0)
 
 #define PREFETCH_PREFIX()        \
@@ -257,15 +247,11 @@ int cpu_op_cycles;
 #    define CLOCK_CYCLES_FPU(c)   cycles -= (c)
 #    define CONCURRENCY_CYCLES(c) fpu_cycles = (c)
 #else
-#    define CLOCK_CYCLES(c)     \
-        do {                    \
-            cycles -= (c);      \
-            cpu_op_cycles += (c); \
-        } while (0)
-#    define CLOCK_CYCLES_FPU(c) CLOCK_CYCLES(c)
+#    define CLOCK_CYCLES(c)     cycles -= (c)
+#    define CLOCK_CYCLES_FPU(c) cycles -= (c)
 #    define CONCURRENCY_CYCLES(c)
 #endif
-#define CLOCK_CYCLES_ALWAYS(c) CLOCK_CYCLES(c)
+#define CLOCK_CYCLES_ALWAYS(c) cycles -= (c)
 
 #include "386_ops.h"
 
@@ -376,9 +362,7 @@ dr_blocks_cache(void)
 
 /* dbg is a constant in the dispatch loop (exec386_dynarec_common()), so that
    with the option off the per-block test is not compiled in. */
-/* The caches off (CR0.CD) are compiled too, timed as the interpreter times
-   them (CPU_STATUS_NOCACHE) */
-#define CACHE_ON_DBG(dbg) (!(cpu_state.flags & T_FLAG) && !((dbg) && cpu_dr_armed && dr_blocks_cache()))
+#define CACHE_ON_DBG(dbg) (!(cr0 & (1 << 30)) && !(cpu_state.flags & T_FLAG) && !((dbg) && cpu_dr_armed && dr_blocks_cache()))
 #define CACHE_ON()        CACHE_ON_DBG(cpu_debug_regs_486)
 
 int32_t         cycles_main = 0;
@@ -1029,7 +1013,7 @@ idle_disarm(int back_off)
             idle_wait_next <<= 1;
     }
     idle_anchor    = NULL;
-    mem_idle_track = 0;
+    mem_idle_track_set(0);
 }
 
 /*Every byte of RAM the pass wrote holds what it did when the pass began
@@ -1079,8 +1063,7 @@ dynarec_idle_loop(codeblock_t *block)
             return 0;
         mem_idle_irq   = 0;
         idle_anchor    = block;
-        mem_idle_track = 1;
-        flushmmucache_write();
+        mem_idle_track_set(1);
         codegen_link_block_changed(block);
         idle_state_take(&idle_snap);
         idle_snap_tsc    = tsc;
@@ -1114,7 +1097,7 @@ dynarec_idle_loop(codeblock_t *block)
         }
         idle_resnap_next = 1;
         idle_snap_tsc    = tsc;
-        mem_idle_track   = 0;
+        mem_idle_track_set(0);
         return 0;
     }
     if (block != idle_anchor) {
@@ -1125,8 +1108,7 @@ dynarec_idle_loop(codeblock_t *block)
     }
     if (idle_resnap_next) {
         idle_resnap_next = 0;
-        mem_idle_track   = 1;
-        flushmmucache_write();
+        mem_idle_track_set(1);
         idle_state_take(&idle_snap);
         idle_snap_tsc   = tsc;
         idle_arrivals   = 0;
@@ -1273,10 +1255,9 @@ exec386_dynarec_dyn(const int dbg)
        still takes its key from cpu_cur_status. Stored only when the bits
        differ from npxc's PC and RC fields. ES flatness needs no refresh:
        every write to the ES base or limits sets NOTFLATES as it loads. */
-    uint16_t fpu_status = ((cpu_state.npxc & 0x300) ? 0 : CPU_STATUS_FPU_PC24) | ((cpu_state.npxc & 0xc00) ? CPU_STATUS_FPU_RC_NZ : 0) |
-                          ((cr0 & (1 << 30)) ? CPU_STATUS_NOCACHE : 0);
-    if ((cpu_cur_status & (CPU_STATUS_FPU_PC24 | CPU_STATUS_FPU_RC_NZ | CPU_STATUS_NOCACHE)) != fpu_status)
-        cpu_cur_status = (cpu_cur_status & ~(CPU_STATUS_FPU_PC24 | CPU_STATUS_FPU_RC_NZ | CPU_STATUS_NOCACHE)) | fpu_status;
+    uint16_t fpu_status = ((cpu_state.npxc & 0x300) ? 0 : CPU_STATUS_FPU_PC24) | ((cpu_state.npxc & 0xc00) ? CPU_STATUS_FPU_RC_NZ : 0);
+    if ((cpu_cur_status & (CPU_STATUS_FPU_PC24 | CPU_STATUS_FPU_RC_NZ)) != fpu_status)
+        cpu_cur_status = (cpu_cur_status & ~(CPU_STATUS_FPU_PC24 | CPU_STATUS_FPU_RC_NZ)) | fpu_status;
 
     if (!cpu_state.abrt)
     {
@@ -1638,12 +1619,7 @@ exec386_dynarec_dyn(const int dbg)
 
                 if (dbg)
                     cpu_state.eflags &= ~(RF_FLAG);
-                {
-                    const int op_cycles_before = cpu_op_cycles;
-
-                    x86_opcodes[(opcode | cpu_state.op32) & 0x3ff](fetchdat);
-                    codegen_nocache_ins_cycles(cpu_op_cycles - op_cycles_before);
-                }
+                x86_opcodes[(opcode | cpu_state.op32) & 0x3ff](fetchdat);
 
                 if (x86_was_reset)
                     break;

@@ -364,10 +364,6 @@ typedef struct {
    bails to the interpreter for it (other FPU arith always rounds to
    nearest); such blocks must not be reused once RC changes. */
 #define CPU_STATUS_FPU_RC_NZ (1 << 6)
-/* The caches disabled (CR0.CD): such blocks charge the cycles the
-   interpreter's cache-off timing gave each instruction as it was recorded,
-   not the timing model's (codegen_block_start_recompile()). */
-#define CPU_STATUS_NOCACHE (1 << 7)
 #define CPU_STATUS_FLAGS 0xff
 
 /*If the cpu_state.flags below are set in cpu_cur_status, they must be set in block->status.
@@ -693,8 +689,6 @@ extern int cpu_cycles_read_l;
 extern int cpu_cycles_write;
 extern int cpu_cycles_write_l;
 extern int cpu_prefetch_cycles;
-/* Cycles a store that changes code costs, by CPU (cpu_set()) */
-extern int cpu_smc_penalty;
 extern int cpu_prefetch_width;
 extern int cpu_mem_prefetch_cycles;
 extern int cpu_rom_prefetch_cycles;

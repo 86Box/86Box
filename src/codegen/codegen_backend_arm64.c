@@ -524,8 +524,6 @@ build_store_tracked(codeblock_t *block, int size, uint32_t **to_c)
     host_arm64_LDR_IMM_X(block, REG_X12, REG_X11, 0);
     host_arm64_ORRX_REG(block, REG_X8, REG_X12, REG_X10, 0);
     host_arm64_STR_IMM_Q(block, REG_X8, REG_X11, 0);
-    /*X11 = the bytes not dirty before*/
-    host_arm64_EORX_REG(block, REG_X11, REG_X8, REG_X12, 0);
 
     /*A store over a byte of code (byte_code_present) changed code: a
       byte-mask block leaves after it (cpu_state.code_written)*/
@@ -535,19 +533,6 @@ build_store_tracked(codeblock_t *block, int size, uint32_t **to_c)
     no_code = host_arm64_BEQ_SHORT_(block);
     host_arm64_MOVZ_IMM(block, REG_W12, 1);
     host_arm64_STRB_IMM(block, REG_W12, REG_CPUSTATE, (uintptr_t) &cpu_state.code_written - (uintptr_t) &cpu_state);
-    /*and, when it is the first to change those bytes since they were
-      compiled, the cycles of a store that changes code (cpu_smc_penalty), as
-      mem_write_ram*_page() charges them*/
-    {
-        uint32_t *not_first;
-
-        host_arm64_TSTX_REG(block, REG_X12, REG_X11);
-        not_first = host_arm64_BEQ_SHORT_(block);
-        host_arm64_MOVX_IMM(block, REG_X12, (uint64_t) (uintptr_t) &cpu_smc_penalty);
-        host_arm64_LDR_IMM_W(block, REG_W12, REG_X12, 0);
-        host_arm64_SUB_REG(block, REG_CYCLES, REG_CYCLES, REG_W12, 0);
-        host_arm64_short_branch_set_offset(not_first, &block_write_data[block_pos]);
-    }
     host_arm64_short_branch_set_offset(no_code, &block_write_data[block_pos]);
 
     /*The chunk's dirty bit is set now: one with no code of either kind, of a

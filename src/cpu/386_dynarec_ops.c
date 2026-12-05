@@ -352,7 +352,6 @@ dynarec_mov_cr0(uint32_t rm)
     cr0 = val;
     if (cpu_16bitbus)
         cr0 |= 0x10;
-    cpu_cur_status = (cpu_cur_status & ~CPU_STATUS_NOCACHE) | ((cr0 & (1 << 30)) ? CPU_STATUS_NOCACHE : 0);
     if (hascache && !(cr0 & (1 << 30)))
         cpu_cache_int_enabled = 1;
     else

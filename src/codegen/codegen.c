@@ -137,72 +137,6 @@ codegen_timing_set(codegen_timing_t *timing)
 
 int codegen_in_recompile;
 
-/*A block compiled with the caches off (CR0.CD, CPU_STATUS_NOCACHE): the
-  timing model charges nothing, and each instruction charges the cycles the
-  interpreter's cache-off timing gave it as the block was recorded
-  (codegen_nocache_ins_cycles()), memory wait states and prefetch included,
-  as interpreting it would*/
-int                      codegen_nocache;
-static codegen_timing_t *nocache_saved_timing;
-
-static void
-nocache_none(void)
-{
-}
-static void
-nocache_prefix(UNUSED(uint8_t prefix), UNUSED(uint32_t fetchdat))
-{
-}
-static void
-nocache_opcode(UNUSED(uint8_t opcode), UNUSED(uint32_t fetchdat), UNUSED(int op_32), UNUSED(uint32_t op_pc))
-{
-}
-static codegen_timing_t codegen_timing_nocache = {
-    .start       = nocache_none,
-    .prefix      = nocache_prefix,
-    .opcode      = nocache_opcode,
-    .block_start = nocache_none,
-    .block_end   = nocache_none,
-    .jump_cycles = NULL,
-    .save        = NULL,
-    .load        = NULL
-};
-
-void
-codegen_nocache_end(void)
-{
-    if (!codegen_nocache)
-        return;
-    codegen_timing_set(nocache_saved_timing);
-    codegen_nocache = 0;
-}
-
-void
-codegen_nocache_begin(void)
-{
-    codegen_nocache_end();
-    if (!(cr0 & (1 << 30)))
-        return;
-    nocache_saved_timing = codegen_timing_current;
-    codegen_timing_set(&codegen_timing_nocache);
-    codegen_nocache = 1;
-}
-
-/*The cycles charge placed before a branch's exits, or -1*/
-static int nocache_branch_uop = -1;
-
-void
-codegen_nocache_ins_cycles(int cycles_used)
-{
-    if (codegen_nocache && codegen_in_recompile && (cycles_used > 0)) {
-        if (nocache_branch_uop >= 0)
-            codegen_get_ir_data()->uops[nocache_branch_uop].imm_data = (uint32_t) (codegen_get_ir_data()->uops[nocache_branch_uop].imm_data - cycles_used);
-        else
-            codegen_accumulate(codegen_get_ir_data(), ACCREG_cycles, -cycles_used);
-    }
-    nocache_branch_uop = -1;
-}
-
 /*Set when the recording went on into a direct near jump's or call's target
   (codegen_follow_near()): the next instruction starts as a new block would,
   for the timing*/
@@ -2201,15 +2135,7 @@ generate_call:
 
     codegen_accumulate_timing(ir);
 
-    nocache_branch_uop = -1;
-    if (codegen_nocache && ((op_table == x86_dynarec_opcodes && ((opcode & 0xf0) == 0x70 || (opcode & 0xfc) == 0xe0 || opcode == 0xc2 || (opcode & 0xfe) == 0xca || (opcode & 0xfc) == 0xcc || (opcode & 0xfc) == 0xe8 || (opcode == 0xff && ((fetchdat & 0x38) >= 0x10 && (fetchdat & 0x38) < 0x30)))) || (op_table == x86_dynarec_opcodes_0f && ((opcode & 0xf0) == 0x80)))) {
-        /*Its exits are not stamped: what the block owes so far is charged
-          before it, and the branch's own cycles, known once it has run,
-          with it (codegen_nocache_ins_cycles())*/
-        codegen_accumulate_flush(ir);
-        nocache_branch_uop = ir->wr_pos;
-        uop_ADD_IMM(ir, IREG_cycles, IREG_cycles, 0);
-    } else if (!codegen_nocache && ((op_table == x86_dynarec_opcodes && ((opcode & 0xf0) == 0x70 || (opcode & 0xfc) == 0xe0 || opcode == 0xc2 || (opcode & 0xfe) == 0xca || (opcode & 0xfc) == 0xcc || (opcode & 0xfc) == 0xe8 || (opcode == 0xff && ((fetchdat & 0x38) >= 0x10 && (fetchdat & 0x38) < 0x30)))) || (op_table == x86_dynarec_opcodes_0f && ((opcode & 0xf0) == 0x80)))) {
+    if ((op_table == x86_dynarec_opcodes && ((opcode & 0xf0) == 0x70 || (opcode & 0xfc) == 0xe0 || opcode == 0xc2 || (opcode & 0xfe) == 0xca || (opcode & 0xfc) == 0xcc || (opcode & 0xfc) == 0xe8 || (opcode == 0xff && ((fetchdat & 0x38) >= 0x10 && (fetchdat & 0x38) < 0x30)))) || (op_table == x86_dynarec_opcodes_0f && ((opcode & 0xf0) == 0x80))) {
         /*On some CPUs (eg K6), a jump/branch instruction may be able to pair with
           subsequent instructions, so no cycles may have been deducted for it yet.
           To prevent having zero cycle blocks (eg with a jump instruction pointing

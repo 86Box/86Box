@@ -646,12 +646,6 @@ extern codegen_timing_t codegen_timing_p6;
 
 
 void codegen_timing_set(codegen_timing_t *timing);
-/*Blocks compiled with the caches off (codegen.c)*/
-extern int  codegen_nocache;
-extern void codegen_nocache_begin(void);
-extern void codegen_nocache_end(void);
-/*The cycles an instruction just recorded took (386_dynarec.c)*/
-extern void codegen_nocache_ins_cycles(int cycles_used);
 extern codegen_timing_t *codegen_timing_current;
 
 extern int block_current;
