@@ -1,4 +1,4 @@
-/* Exercise production Speak/Spark board ports and the real ymfm cores.
+/* Exercise production PC-98 sound board ports and the real ymfm cores.
  * Host adapters capture only I/O, interrupts, mixing and timer scheduling.
  * No sound BIOS or copyrighted rhythm samples are required. */
 #include <stdarg.h>
@@ -12,6 +12,7 @@
 #include <86box/device.h>
 #include <86box/gameport.h>
 #include <86box/io.h>
+#include <86box/keyboard.h>
 #include <86box/mem.h>
 #include <86box/rom.h>
 #include <86box/sound.h>
@@ -30,6 +31,8 @@ int                sound_pos_global;
 int                sound_sample_rate = SOUND_FREQ;
 uint64_t           tsc, TIMER_USEC = 1ull << 32;
 joystick_state_t   joystick_state[GAMEPORT_MAX][MAX_JOYSTICKS];
+int                joystick_type[GAMEPORT_MAX];
+static uint8_t     keys_down[512];
 static int         config_base = 1, config_irq = 3;
 static uint16_t    irq_lines;
 static pc_timer_t *active_timers[16];
@@ -51,6 +54,8 @@ device_get_config_int(const char *name)
         return config_base;
     if (!strcmp(name, "irq"))
         return config_irq;
+    if (!strcmp(name, "adpcm_ram") || !strcmp(name, "rom"))
+        return 0;
     return 4; /* Sound BIOS disabled. */
 }
 void
@@ -63,12 +68,20 @@ picint_common(uint16_t num, int level, int set, uint8_t *state)
     else
         irq_lines &= ~num;
 }
-void
-sound_add_handler(void (*fn)(int32_t *, uint16_t, void *), void *priv)
+void *
+sound_source_add_stream(uint8_t stream, void (*fn)(int32_t *, uint16_t, void *), void *priv)
 {
+    (void) stream;
     mix      = fn;
     mix_priv = priv;
+    return priv;
 }
+const int *sound_source_get_pos_ptr(void *src) { return src ? &sound_pos_global : NULL; }
+void       sound_source_remove(void *src) { (void) src; }
+void       sound_source_set_rate(void *src, double rate) { (void) src; (void) rate; }
+void       sound_source_set_label(void *src, const char *label) { (void) src; (void) label; }
+int        joystick_get_pov_count(int type) { return type == JS_TYPE_THRUSTMASTER_FCS; }
+int        keyboard_recv(uint16_t key) { return keys_down[key]; }
 int
 pc98_rom_find_quiet(const char *const *paths, char *out, size_t len)
 {
@@ -245,6 +258,36 @@ read_reg(uint16_t base, unsigned bank, uint8_t addr)
 }
 
 static void
+test_adpcm_end(uint16_t base)
+{
+    /* Metal Force probes the last 32 bytes of 256 KiB of sample RAM. */
+    reg(base, 1, 0x10, 0); /* Unmask the end-of-sample status bit. */
+    reg(base, 1, 1, 0x02);
+    reg(base, 1, 2, 0xff);
+    reg(base, 1, 3, 0x1f);
+    reg(base, 1, 4, 0xff);
+    reg(base, 1, 5, 0x1f);
+    reg(base, 1, 0x0c, 0xff);
+    reg(base, 1, 0x0d, 0x1f);
+    reg(base, 1, 0, 0x60);
+    for (unsigned n = 0; n < 32; n++) {
+        reg(base, 1, 8, 0x30 + n);
+        CHECK(!!(inb(base + 4) & 0x04) == (n == 31));
+    }
+    reg(base, 1, 8, 0xee); /* A write after EOS must not overwrite data. */
+    reg(base, 1, 0, 0x20);
+    (void) read_reg(base, 1, 8);
+    (void) read_reg(base, 1, 8);
+    for (unsigned n = 0; n < 32; n++) {
+        CHECK(read_reg(base, 1, 8) == 0x30 + n);
+        CHECK(!!(inb(base + 4) & 0x04) == (n == 31));
+    }
+    CHECK(read_reg(base, 1, 8) == 0x31); /* Next read wraps to address 0. */
+    reg(base, 1, 0, 0x01);
+    reg(base, 1, 0x10, 0x1c);
+}
+
+static void
 test_speak(unsigned base_setting, unsigned irq_setting)
 {
     config_base         = base_setting;
@@ -296,6 +339,7 @@ test_speak(unsigned base_setting, unsigned irq_setting)
         for (unsigned n = 0; n < 32; n++)
             CHECK(read_reg(base, 1, 8) == 0x31 + bank * 32 + n);
     }
+    test_adpcm_end(base);
     /* Channel 4 belongs to the second FM register bank. It must be audible
      * without any PC-9801-86 A460h enable sequence. */
     for (unsigned op = 0; op < 4; op++) {
@@ -390,6 +434,47 @@ test_26k(void)
     pc98_26k_device.close(dev);
     CHECK(active_count == 0 && !ports[0x188].priv);
 }
+
+static void
+test_86_joystick(unsigned base_setting, uint16_t port)
+{
+    config_base = base_setting;
+    config_irq  = 0;
+    void *dev   = pc98_86_device.init(&pc98_86_device);
+    CHECK(dev != NULL);
+    if (!dev)
+        return;
+    memset(joystick_state, 0, sizeof(joystick_state));
+    memset(keys_down, 0, sizeof(keys_down));
+    reg(port, 0, 7, 0x80);
+    reg(port, 0, 15, 0x80);
+    CHECK(read_reg(port, 0, 14) == 0xff);
+    keys_down[0x2c]  = 1; /* Fire and turn left. */
+    keys_down[0x14b] = 1;
+    CHECK(read_reg(port, 0, 14) == 0xeb);
+    keys_down[0x14d] = 1; /* Right is pressed before left is released. */
+    CHECK(read_reg(port, 0, 14) == 0xef);
+    keys_down[0x14b] = 0;
+    CHECK(read_reg(port, 0, 14) == 0xe7);
+    keys_down[0x148] = 1;
+    CHECK(read_reg(port, 0, 14) == 0xe6); /* Diagonal still works. */
+    keys_down[0x050] = 1;              /* Keypad down opposes cursor up. */
+    CHECK(read_reg(port, 0, 14) == 0xe7);
+    keys_down[0x2d]  = 1;
+    CHECK(read_reg(port, 0, 14) == 0xc7); /* Both buttons still work. */
+    memset(keys_down, 0, sizeof(keys_down));
+    joystick_state[0][0].plat_joystick_nr = 1;
+    joystick_state[0][0].axis[0] = -32768;
+    joystick_state[0][0].button[1] = 1;
+    CHECK(read_reg(port, 0, 14) == 0xdb);
+    keys_down[0x14d] = 1;
+    CHECK(read_reg(port, 0, 14) == 0xdf); /* Joystick and keyboard disagree. */
+    reg(port, 0, 15, 0xc0);
+    CHECK(read_reg(port, 0, 14) == 0xff); /* Connector deselected. */
+    pc98_86_device.close(dev);
+    CHECK(active_count == 0 && !ports[port].priv);
+}
+
 int
 main(void)
 {
@@ -398,6 +483,9 @@ main(void)
             test_speak(base, irq);
     test_spark();
     test_26k();
+    test_86_joystick(0, 0x188);
+    test_86_joystick(1, 0x288);
+    test_86_joystick(1, 0x188); /* Fixed joystick alias at the default base. */
     printf("PC-98 sound: %u checks, %u failures\n", checks, failures);
     return failures ? 1 : 0;
 }
