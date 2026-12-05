@@ -335,9 +335,10 @@ ffmpegInputArgs(const QString &input, bool network, double seekSeconds = 0.0, co
     QStringList   args{ QStringLiteral("-nostdin"), QStringLiteral("-hide_banner"),
                       QStringLiteral("-loglevel"), QStringLiteral("error"),
                       QStringLiteral("-protocol_whitelist"), protocols };
-    if (network)
-        args << QStringLiteral("-rw_timeout") << QStringLiteral("3000000");
-    else if (seekSeconds > 0.0)
+    if (network) {
+        // Buffered network sources can deliver media faster than its playback rate.
+        args << QStringLiteral("-re") << QStringLiteral("-rw_timeout") << QStringLiteral("3000000");
+    } else if (seekSeconds > 0.0)
         args << QStringLiteral("-ss") << QString::number(seekSeconds, 'f', 6);
     else
         args << QStringLiteral("-stream_loop") << QStringLiteral("-1");
