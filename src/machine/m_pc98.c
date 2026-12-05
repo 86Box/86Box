@@ -1,5 +1,5 @@
 /*
- * 86Box experimental NEC PC-9801VX motherboard.
+ * 86Box experimental NEC PC-9801 motherboard.
  *
  * This is deliberately a PC-98 motherboard, not an AT with ports moved around.
  * The low I/O decoder follows the PC-9801 split-byte bus: 8259 and 8237 share
@@ -16,6 +16,7 @@
 #include <86box/86box.h>
 #include "cpu.h"
 #include <86box/device.h>
+#include <86box/chipset.h>
 #include <86box/timer.h>
 #include <86box/thread.h>
 #include <86box/dma.h>
@@ -33,6 +34,7 @@
 #include <86box/nvr.h>
 #include <86box/pic.h>
 #include <86box/pit.h>
+#include <86box/pit_fast.h>
 #include <86box/postcard.h>
 #include <86box/rom.h>
 #include <86box/serial.h>
@@ -47,6 +49,7 @@
 #include <86box/plat_unused.h>
 
 #define PC98_PIT_CLOCK 1996800u
+#define PC9821_PIT_CLOCK 2457600u
 #define PC98_FDC_IRQ   11 /* slave 8259 IR3 */
 #define PC98_FDC_DMA   2
 
@@ -273,7 +276,8 @@ typedef struct pc98_mb_t {
     pc98_i8251_t   usart_kbd;
     pc98_i8251_t   usart_rs;
 
-    pit_t        *pit;
+    void         *pit;
+    int           pit_fast;
     fdc_t        *fdc;
     void         *video_dev;
     pc98_video_t *video;
@@ -650,6 +654,7 @@ pc98_keyboard_host(uint16_t scan, int down, void *priv)
     if (scan >= 512)
         return;
     down = !!down;
+
     thread_wait_mutex(d->kbd_lock);
     held = d->host_down[scan];
     code = d->host_code[scan];
@@ -1237,35 +1242,49 @@ pc98_pit_speaker(int new_out, int old_out, void *priv)
     speaker_set_pc98_state(!(d->sys_port_c & PC98_SYS_C_BUZ), new_out);
 }
 
+static void
+pc98_pitf_speaker(int new_out, int old_out, void *priv)
+{
+    pitf_t    *pit = (pitf_t *) priv;
+    pc98_mb_t *d   = (pc98_mb_t *) pit->dev_priv;
+    (void) old_out;
+    speaker_set_pc98_state(!(d->sys_port_c & PC98_SYS_C_BUZ), new_out);
+}
+
 /* PC-9801VX drives all three 8253 CLK inputs from X1 = 31.9488 MHz / 16
  * = 1.9968 MHz, with the GATE inputs tied active.  86Box's pit_set_clock()
  * changes the *global machine/CPU timing basis* and must not be used here.
  * Instead give this PIT instance the CPU-cycles-per-PIT-half-clock constant. */
 static void
-pc98_pit_reclock(pc98_mb_t *d)
+pc98_pit_reclock(pc98_mb_t *d, uint64_t pit_clock)
 {
     if (!d || !d->pit)
         return;
 
-    const uint64_t pit_const = (uint64_t) ((cpuclock / (double) PC98_PIT_CLOCK) * (double) (1ULL << 32));
+    const uint64_t pit_const = (uint64_t) ((cpuclock / (double) pit_clock) * (double) (1ULL << 32));
     pit_set_pit_const(d->pit, pit_const);
-    timer_set_delay_u64(&d->pit->callback_timer, pit_const >> 1);
+    if (!d->pit_fast)
+        timer_set_delay_u64(&((pit_t *) d->pit)->callback_timer, pit_const >> 1);
 }
 
 static void
-pc98_pit_reset(pc98_mb_t *d)
+pc98_pit_reset(pc98_mb_t *d, uint64_t pit_clock)
 {
     if (!d || !d->pit)
         return;
 
-    pit_device_reset(d->pit);
+    if (d->pit_fast)
+        pitf_device_reset((pitf_t *) d->pit);
+    else
+        pit_device_reset((pit_t *) d->pit);
+
     for (int i = 0; i < 3; i++) {
         pit_devs[0].set_using_timer(d->pit, i, 1);
         pit_devs[0].set_gate(d->pit, i, 1);
     }
     pit_devs[0].set_out_func(d->pit, 0, pc98_pit_irq);
-    pit_devs[0].set_out_func(d->pit, 1, pc98_pit_speaker);
-    pc98_pit_reclock(d);
+    pit_devs[0].set_out_func(d->pit, 1, d->pit_fast ? pc98_pitf_speaker : pc98_pit_speaker);
+    pc98_pit_reclock(d, pit_clock);
     pc98_speaker_update(d);
 }
 
@@ -1432,6 +1451,7 @@ pc98_fdc_selected_bank(const pc98_mb_t *d)
 
     if (dip & PC98_FDC_MODE_SW31)
         return !!(dip & PC98_FDC_MODE_SW32);
+
     return !!(d->fdc_mode & PC98_FDC_MODE_PE);
 }
 
@@ -2555,7 +2575,7 @@ pc98_sdip_translate(pc98_mb_t *d)
 
     d->dsw1 = d->sdip[0] | 1u;
     d->dsw2 = (d->sdip[1] & 0xefu) | ((d->sdip[3] & 0x20u) >> 1);
-    d->dsw3 = ((d->sdip[2] & 3u) ^ 2u) | (d->sdip[2] & 0x7cu);
+    d->dsw3 = ((d->sdip[2] & 3u) ^ 1u) | (d->sdip[2] & 0x7cu);
     if (pc98_fdc_selected_bank(d) != old_bank) {
         pc98_fdc_apply_core_route(d);
         pc98_fdc_apply_dma_gate(d);
@@ -2569,7 +2589,7 @@ pc98_sdip_load(pc98_mb_t *d)
 {
     uint8_t image[sizeof(d->sdip)];
     memset(d->sdip, 0xff, sizeof(d->sdip));
-    FILE *f = nvr_fopen("pc9801bx4.sdip", "rb");
+    FILE *f = nvr_fopen("pc9801.sdip", "rb");
     if (f) {
         if (fread(image, 1, sizeof(image), f) == sizeof(image) && fgetc(f) == EOF)
             memcpy(d->sdip, image, sizeof(image));
@@ -2581,7 +2601,7 @@ pc98_sdip_load(pc98_mb_t *d)
 static void
 pc98_sdip_save(const pc98_mb_t *d)
 {
-    FILE *f = nvr_fopen("pc9801bx4.sdip", "wb");
+    FILE *f = nvr_fopen("pc9801.sdip", "wb");
     if (f) {
         (void) fwrite(d->sdip, 1, sizeof(d->sdip), f);
         fclose(f);
@@ -2641,7 +2661,7 @@ a20_in(uint16_t port, void *priv)
      * expose the NMI FF in F6h bit 1. VX leaves F6h undecoded. */
     if (port == 0xf2)
         return (uint8_t) (0xfeu | masked);
-    if (port == 0xf6 && d->model == PC98_MODEL_BX4)
+    if ((port == 0xf6) && (d->model >= PC98_MODEL_AP2))
         return masked | (d->nmi_ff << 1);
     return 0xff;
 }
@@ -2651,16 +2671,25 @@ a20_out(uint16_t port, uint8_t val, void *priv)
 {
     pc98_mb_t *d = priv;
 
-    /* F2h opens A20 on both models. The BX4's later F6h gate additionally
+    /* F2h opens A20 on both models. The AP2/BX4's later F6h gate additionally
      * accepts 02h (open) / 03h (mask); other values have no effect. */
     if (port == 0xf2) {
         mem_a20_alt = 2;
         mem_a20_recalc();
-    } else if (port == 0xf6 && d->model == PC98_MODEL_BX4 && (val == 2u || val == 3u)) {
+    } else if ((port == 0xf6) && (d->model >= PC98_MODEL_AP2) && ((val == 2u) || (val == 3u))) {
         mem_a20_key = mem_a20_chipset = 0;
         mem_a20_alt                   = val == 2u ? 2 : 0;
         mem_a20_recalc();
     }
+}
+
+static uint8_t
+pc98_i486_cpu_mode_in(uint16_t port, void *priv)
+{
+    (void) priv;
+    (void) port;
+
+    return 0x00;
 }
 
 /* PC-98 CPU reset port F0h.
@@ -2786,6 +2815,15 @@ pc98_cpu_reset_out(uint16_t port, uint8_t val, void *priv)
     flushmmucache();
 }
 
+static uint8_t
+pc98_cpu_itf_in(uint16_t port, void *priv)
+{
+    (void) priv;
+    (void) port;
+
+    return 0x40;
+}
+
 static void
 pc98_install_io(pc98_mb_t *d)
 {
@@ -2827,13 +2865,19 @@ pc98_install_io(pc98_mb_t *d)
     io_sethandler(0xcc, 1, fdc_in, NULL, NULL, fdc_out, NULL, NULL, d);
     io_sethandler(0x04be, 1, fdc_in, NULL, NULL, fdc_out, NULL, NULL, d);
 
-    io_sethandler(0xf0, 1, NULL, NULL, NULL, pc98_cpu_reset_out, NULL, NULL, d);
+    if (d->model >= PC98_MODEL_AP2)
+        io_sethandler(0xf0, 1, pc98_cpu_itf_in, NULL, NULL, pc98_cpu_reset_out, NULL, NULL, d);
+    else
+        io_sethandler(0xf0, 1, NULL, NULL, NULL, pc98_cpu_reset_out, NULL, NULL, d);
+
     io_sethandler(0xf2, 1, a20_in, NULL, NULL, a20_out, NULL, NULL, d);
-    if (d->model == PC98_MODEL_BX4)
+    if (d->model >= PC98_MODEL_AP2) {
         io_sethandler(0xf6, 1, a20_in, NULL, NULL, a20_out, NULL, NULL, d);
-    if (d->model == PC98_MODEL_BX4) {
+
+        io_sethandler(0x0534, 1, pc98_i486_cpu_mode_in, NULL, NULL, NULL, NULL, NULL, d);
         for (uint16_t p = 0x841e; p <= 0x8f1e; p += 0x100)
             io_sethandler(p, 1, pc98_sdip_in, NULL, NULL, pc98_sdip_out, NULL, NULL, d);
+
         io_sethandler(0x8f1f, 1, NULL, NULL, NULL, pc98_sdip_out, NULL, NULL, d);
         io_sethandler(0x09a8, 1, pc98_display_frequency_in, NULL, NULL,
                       pc98_display_frequency_out, NULL, NULL, d);
@@ -2843,6 +2887,7 @@ pc98_install_io(pc98_mb_t *d)
 
     for (uint16_t p = 0x7fd9; p <= 0x7fdf; p += 2)
         io_sethandler(p, 1, ppi_mouse_in, NULL, NULL, ppi_mouse_out, NULL, NULL, d);
+
     io_sethandler(0xbfdb, 1, NULL, NULL, NULL, pc98_mouse_rate_out, NULL, NULL, d);
 }
 
@@ -2897,7 +2942,11 @@ pc98_mb_reset(void *priv)
      * Software can clear MSK explicitly when it needs DMA above 1 MiB. */
     d->dma_access_ctrl = 0x04;
     dma_set_mask(0x000fffffu);
-    pc98_pit_reset(d);
+    if (d->model == PC98_MODEL_VX)
+        pc98_pit_reset(d, PC98_PIT_CLOCK);
+    else
+        pc98_pit_reset(d, PC9821_PIT_CLOCK);
+
     if (d->fdc) {
         /* PC-98 has no IBM DOR at 3F2h: the DOR exists only as the core's
          * internal view of /RESET, the DMA/interrupt gate and the motors, all
@@ -2928,7 +2977,10 @@ static void
 pc98_mb_speed_changed(void *priv)
 {
     pc98_mb_t *d = (pc98_mb_t *) priv;
-    pc98_pit_reclock(d);
+    if (d->model == PC98_MODEL_VX)
+        pc98_pit_reclock(d, PC98_PIT_CLOCK);
+    else
+        pc98_pit_reclock(d, PC9821_PIT_CLOCK);
 }
 
 static void
@@ -2937,7 +2989,7 @@ pc98_mb_close(void *priv)
     pc98_mb_t *d = (pc98_mb_t *) priv;
     speaker_set_pc98_state(0, 0);
     pc98_rtc_save(&d->rtc);
-    if (d->model == PC98_MODEL_BX4)
+    if (d->model >= PC98_MODEL_AP2)
         pc98_sdip_save(d);
     pc98_log("[PC98-SHUTDOWN-CPU] CS:IP=%04X:%04X AX=%04X BX=%04X CX=%04X DX=%04X SP=%04X BP=%04X SI=%04X DI=%04X DS=%04X ES=%04X SS=%04X\n",
           CS, (uint16_t) cpu_state.pc, AX, BX, CX, DX, SP, BP, SI, DI, DS, ES, SS);
@@ -3014,7 +3066,7 @@ pc98_mb_init(const device_t *info)
      * SW1-3 reads high for a CRT, rather than a plasma display. */
     d->dsw1 = PC98_SW1_1 | PC98_SW1_3;
     d->dsw2 = 0xe3;
-    if (d->model == PC98_MODEL_VX && machine_get_config_int("gdc_clock_fast"))
+    if ((d->model == PC98_MODEL_VX) && machine_get_config_int("gdc_clock_fast"))
         d->dsw2 &= ~0x80u;
     if (d->video)
         d->video->graph_clock_fast = !(d->dsw2 & 0x80u);
@@ -3025,7 +3077,7 @@ pc98_mb_init(const device_t *info)
         if (machine_get_config_int("floppy_fixed_ports"))
             d->dsw3 |= 1u;
         d->floppy_startup_density = machine_get_config_int("floppy_startup_density");
-    } else if (d->model == PC98_MODEL_BX4) {
+    } else if (d->model >= PC98_MODEL_AP2) {
         pc98_sdip_load(d);
     }
 
@@ -3047,9 +3099,17 @@ pc98_mb_init(const device_t *info)
     pic_init_pc98();
     dma_init_pc98();
 
-    d->pit           = (pit_t *) device_add(&i8253_ext_io_device);
-    d->pit->dev_priv = d;
-    pit_devs[0]      = pit_classic_intf;
+    const uint8_t cpu_requires_fast_pit = (is486 || (!is286 && is8086 && cpu_s && (cpu_s->rspeed >= 8000000))) && !cpu_16bitbus;
+    d->pit_fast                         = ((pit_mode == -1) && cpu_requires_fast_pit) || (pit_mode == 1);
+    if (d->pit_fast) {
+        d->pit                        = device_add(&i8253_ext_io_fast_device);
+        ((pitf_t *) d->pit)->dev_priv = d;
+        pit_devs[0]                   = pit_fast_intf;
+    } else {
+        d->pit                       = device_add(&i8253_ext_io_device);
+        ((pit_t *) d->pit)->dev_priv = d;
+        pit_devs[0]                  = pit_classic_intf;
+    }
     pit_devs[0].data = d->pit;
 
     d->fdc = (fdc_t *) device_add(&fdc_pc98_device);
@@ -3160,6 +3220,20 @@ static const device_t pc9801vx_motherboard_device = {
     .config        = NULL
 };
 
+static const device_t pc9821ap2_motherboard_device = {
+    .name          = "NEC PC-9821AP2 motherboard",
+    .internal_name = "pc9821ap2_motherboard",
+    .flags         = DEVICE_ONBOARD | DEVICE_CBUS,
+    .local         = 0,
+    .init          = pc98_mb_init,
+    .close         = pc98_mb_close,
+    .reset         = pc98_mb_reset,
+    .available     = NULL,
+    .speed_changed = pc98_mb_speed_changed,
+    .force_redraw  = NULL,
+    .config        = NULL
+};
+
 static const device_t pc9801bx4_motherboard_device = {
     .name          = "NEC PC-9801BX4 legacy motherboard (experimental)",
     .internal_name = "pc9801bx4_motherboard",
@@ -3182,8 +3256,21 @@ pc98_machine_init(const machine_t *model, pc98_model_t firmware_model)
     void *video = device_add(model->vid_device);
     if (!video)
         return 0;
-    device_add_params(firmware_model == PC98_MODEL_BX4 ? &pc9801bx4_motherboard_device : &pc9801vx_motherboard_device, video);
-
+    switch (firmware_model) {
+        case PC98_MODEL_VX:
+            device_add_params(&pc9801vx_motherboard_device, video);
+            break;
+        case PC98_MODEL_AP2:
+            device_add_params(&pc9821ap2_motherboard_device, video);
+            device_add(&pc9821_cache_device);
+            break;
+        case PC98_MODEL_BX4:
+            device_add_params(&pc9801bx4_motherboard_device, video);
+            device_add(&pc9821_cache_device);
+            break;
+    }
+    if (model->ide_device)
+        device_add(model->ide_device);
     return 1;
 }
 
@@ -3191,6 +3278,12 @@ int
 machine_pc9801vx_init(const machine_t *model)
 {
     return pc98_machine_init(model, PC98_MODEL_VX);
+}
+
+int
+machine_pc9821ap2_init(const machine_t *model)
+{
+    return pc98_machine_init(model, PC98_MODEL_AP2);
 }
 
 int

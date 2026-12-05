@@ -77,15 +77,18 @@ struct pc98_86box_t {
 #endif
     uint8_t         *ipl;
     uint8_t         *firmware_banks;
+    const uint8_t   *ide_bios;
     pc98_model_t     model;
     uint8_t          ipl_bank;
     uint8_t          flash_bank;
+    uint8_t          ems[0x10000];
     mem_mapping_t    ipl_low_map;
     mem_mapping_t    tvram_map;
     mem_mapping_t    cg_map;
     mem_mapping_t    gvram_map[4];
     mem_mapping_t    ipl_high_map;
     mem_mapping_t    ipl_reset_map;
+    mem_mapping_t    ide_bios_map;
     pc98_plane_map_t plane_map[4];
 };
 
@@ -280,6 +283,9 @@ static uint8_t
 gvram_rb(uint32_t addr, void *priv)
 {
     pc98_plane_map_t *m = (pc98_plane_map_t *) priv;
+    if (m->dev->core.ems_selected && (addr >= 0xb0000) && (addr <= 0xbffff))
+        return m->dev->ems[addr & 0xffff];
+
     pc98_vram_begin(m->dev, 1, 0);
     uint16_t off   = (uint16_t) (addr & 0x7fffu);
     uint8_t  value = pc98_gvram_read8(&m->dev->core, m->plane, off);
@@ -291,6 +297,9 @@ static uint16_t
 gvram_rw(uint32_t addr, void *priv)
 {
     pc98_plane_map_t *m = (pc98_plane_map_t *) priv;
+    if (m->dev->core.ems_selected && (addr >= 0xb0000) && (addr <= 0xbfffe))
+        return *(uint16_t *)&m->dev->ems[addr & 0xfffe];
+
     if (addr & 1) {
         /* The VX has a 16-bit bus: an unaligned word is two byte cycles.
          * Dispatch the second cycle through its actual aperture, including
@@ -310,6 +319,11 @@ static void
 gvram_wb(uint32_t addr, uint8_t val, void *priv)
 {
     pc98_plane_map_t *m = (pc98_plane_map_t *) priv;
+    if (m->dev->core.ems_selected && (addr >= 0xb0000) && (addr <= 0xbffff)) {
+        m->dev->ems[addr & 0xffff] = val;
+        return;
+    }
+
     pc98_vram_begin(m->dev, 1, 1);
     uint16_t off = (uint16_t) (addr & 0x7fffu);
     pc98_graph_write(m, off >> 1, (off & 1) ? (uint16_t) val << 8 : val,
@@ -321,6 +335,10 @@ static void
 gvram_ww(uint32_t addr, uint16_t val, void *priv)
 {
     pc98_plane_map_t *m = (pc98_plane_map_t *) priv;
+    if (m->dev->core.ems_selected && (addr >= 0xb0000) && (addr <= 0xbfffe)) {
+        *(uint16_t *)&m->dev->ems[addr & 0xfffe] = val;
+        return;
+    }
     if (addr & 1) {
         gvram_wb(addr, (uint8_t) val, priv);
         mem_writeb_phys(addr + 1u, (uint8_t) (val >> 8));
@@ -411,6 +429,53 @@ ipl_rl(uint32_t addr, void *priv)
     return (uint32_t) ipl_rw(addr, priv) | ((uint32_t) ipl_rw(addr + 2u, priv) << 16);
 }
 
+/* The onboard IDE interface's BIOS (hdc_ide_pc9801.c maps none of its own):
+ * 8 KiB of the machine's flash at D8000h. On the Ap2 it is the first 8 KiB of
+ * logical bank 3, an expansion-ROM image with 55h AAh at offset 9 that sums to
+ * 00h; its own code puts it at segment D800h in normal mode (bank 3 offset
+ * 0C79h). Not modelled: the hi-res placement at E6000h/E8000h (port 063Dh
+ * bit 1). Other models map nothing until their copy has been located. */
+#define PC98_IDE_BIOS_BASE 0x000d8000u
+#define PC98_IDE_BIOS_SIZE 0x2000u
+
+static const uint8_t *
+pc98_ide_bios_find(const pc98_86box_t *d)
+{
+    const uint8_t *bios;
+    uint8_t        sum = 0;
+
+    if (!d->firmware_banks || (d->model != PC98_MODEL_AP2))
+        return NULL;
+
+    bios = d->firmware_banks + 3u * PC98_BX4_BANK_SIZE;
+    for (uint32_t i = 0; i < PC98_IDE_BIOS_SIZE; i++)
+        sum += bios[i];
+    if ((bios[9] != 0x55u) || (bios[10] != 0xaau) || (sum != 0u))
+        return NULL;
+
+    return bios;
+}
+
+static uint8_t
+ide_bios_rb(uint32_t addr, void *priv)
+{
+    const pc98_86box_t *d = (const pc98_86box_t *) priv;
+    return d->ide_bios[addr & (PC98_IDE_BIOS_SIZE - 1u)];
+}
+
+static uint16_t
+ide_bios_rw(uint32_t addr, void *priv)
+{
+    return (uint16_t) (ide_bios_rb(addr, priv) | ((uint16_t) ide_bios_rb(addr + 1u, priv) << 8));
+}
+
+static uint32_t
+ide_bios_rl(uint32_t addr, void *priv)
+{
+    return (uint32_t) ide_bios_rw(addr, priv) | ((uint32_t) ide_bios_rw(addr + 2u, priv) << 16);
+}
+
+
 static void
 ipl_bank_out(uint16_t port, uint8_t val, void *priv)
 {
@@ -441,6 +506,10 @@ pc98_flash_bank_out(uint16_t port, uint8_t val, void *priv)
     /* getitf98's documented E0,E2,...EE logical bank selection at F8000h. */
     if ((val & 0xf1u) == 0xe0u)
         d->flash_bank = (val >> 1) & 7u;
+    else if (d->model >= PC98_MODEL_AP2) {
+        if ((val & 0xf0) == 0x20)
+            d->core.ems_selected = !!(val & 0x02);
+    }
 }
 
 static int
@@ -1256,6 +1325,12 @@ pc98_available(void)
 }
 
 static int
+pc9821ap2_available(void)
+{
+    return pc9801_video_firmware_available_for_model(PC98_MODEL_AP2);
+}
+
+static int
 pc98_bx4_available(void)
 {
     return pc9801_video_firmware_available_for_model(PC98_MODEL_BX4);
@@ -1286,6 +1361,9 @@ pc98_init(const device_t *info)
             free(d->ipl);
             d->ipl = NULL;
         }
+    } else if (d->ipl && d->model == PC98_MODEL_AP2) {
+        /* NULL with a separate itf.rom + bios.rom: 043Fh then selects nothing. */
+        d->firmware_banks = pc9821ap2_banks_load();
     }
     if (!d->ipl) {
         pc98_video_destroy(&d->core);
@@ -1322,9 +1400,15 @@ pc98_init(const device_t *info)
                     ipl_rb, ipl_rw, ipl_rl, NULL, NULL, NULL,
                     NULL, MEM_MAPPING_EXTERNAL | MEM_MAPPING_ROM, d);
     /* 32-bit upgrades fetch the reset vector at FFFFFFF0h. */
-    if (d->model == PC98_MODEL_BX4 || (is386 && !cpu_16bitbus))
+    if (d->model >= PC98_MODEL_AP2 || (is386 && !cpu_16bitbus))
         mem_mapping_add(&d->ipl_reset_map, 0xfffe8000u, PC98_IPL_WINDOW_SIZE,
                         ipl_rb, ipl_rw, ipl_rl, NULL, NULL, NULL,
+                        NULL, MEM_MAPPING_EXTERNAL | MEM_MAPPING_ROM, d);
+
+    d->ide_bios = pc98_ide_bios_find(d);
+    if (d->ide_bios)
+        mem_mapping_add(&d->ide_bios_map, PC98_IDE_BIOS_BASE, PC98_IDE_BIOS_SIZE,
+                        ide_bios_rb, ide_bios_rw, ide_bios_rl, NULL, NULL, NULL,
                         NULL, MEM_MAPPING_EXTERNAL | MEM_MAPPING_ROM, d);
 
     mem_mapping_add(&d->tvram_map, 0x000a0000, 0x4000,
@@ -1353,10 +1437,13 @@ pc98_init(const device_t *info)
         };
         for (unsigned i = 0; i < sizeof(vp) / sizeof(vp[0]); i++)
             io_sethandler(vp[i], 1, pc98_inb, NULL, NULL, pc98_outb, NULL, NULL, d);
+
         io_sethandler(0x04a0, 0x10, pc98_inb, pc98_inw, NULL, pc98_outb, pc98_outw, NULL, d);
+
         io_sethandler(0x043d, 1, NULL, NULL, NULL, ipl_bank_out, NULL, NULL, d);
-        if (d->model == PC98_MODEL_BX4)
+        if (d->model >= PC98_MODEL_AP2) {
             io_sethandler(0x043f, 1, NULL, NULL, NULL, pc98_flash_bank_out, NULL, NULL, d);
+        }
     }
 
     video_inform(VIDEO_FLAG_TYPE_SPECIAL, &pc98_timings);
@@ -1438,11 +1525,25 @@ const device_t pc9801_video_device = {
     .name          = "NEC PC-9801 dual GDC + GRCG/EGC",
     .internal_name = "pc9801_video",
     .flags         = DEVICE_ONBOARD,
-    .local         = 0,
+    .local         = PC98_MODEL_VX,
     .init          = pc98_init,
     .close         = pc98_close,
     .reset         = pc98_reset,
     .available     = pc98_available,
+    .speed_changed = pc98_speed_changed,
+    .force_redraw  = pc98_force_redraw,
+    .config        = NULL
+};
+
+const device_t pc9821ap2_video_device = {
+    .name          = "NEC PC-9821 dual GDC + GRCG/EGC",
+    .internal_name = "pc9821ap2_video",
+    .flags         = DEVICE_ONBOARD,
+    .local         = PC98_MODEL_AP2,
+    .init          = pc98_init,
+    .close         = pc98_close,
+    .reset         = pc98_reset,
+    .available     = pc9821ap2_available,
     .speed_changed = pc98_speed_changed,
     .force_redraw  = pc98_force_redraw,
     .config        = NULL

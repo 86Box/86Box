@@ -525,6 +525,7 @@ enum {
 extern void            machine_common_init(const machine_t *);
 extern int             machine_pc9801vx_init(const machine_t *);
 extern int             machine_pc9801bx4_init(const machine_t *);
+extern int             machine_pc9821ap2_init(const machine_t *);
 #ifdef EMU_DEVICE_H
 extern const device_t pc9801vx_device;
 extern const device_t pc9801bx4_device;

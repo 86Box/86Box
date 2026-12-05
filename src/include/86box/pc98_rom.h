@@ -35,7 +35,8 @@ extern "C" {
 
 typedef enum pc98_model_t {
     PC98_MODEL_VX  = 0,
-    PC98_MODEL_BX4 = 1
+    PC98_MODEL_AP2 = 1,
+    PC98_MODEL_BX4
 } pc98_model_t;
 
 #define PC98_BX4_BANK_SIZE  0x8000u
@@ -52,6 +53,9 @@ int      pc98_rom_has_size(const char *path, size_t bytes);
 int      pc98_ipl_available(void);
 uint8_t *pc98_ipl_load(void);
 uint32_t pc98_ipl_window_offset(uint32_t addr);
+uint8_t *pc9821ap2_ipl_load(void);
+/* Logical banks 0-7 of the Ap2's 512 KiB phd0104.rom, as for the BX4. */
+uint8_t *pc9821ap2_banks_load(void);
 
 /*
  * candidates is a NULL-terminated list of relative paths, most preferred

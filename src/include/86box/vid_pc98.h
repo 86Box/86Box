@@ -86,6 +86,7 @@ typedef struct pc98_video_t {
     size_t   font_dump_size;
     uint8_t  owns_ipl;
     uint8_t  owns_font;
+    int      ems_selected;
 } pc98_video_t;
 
 void pc98_video_init(pc98_video_t *v);
@@ -147,6 +148,7 @@ uint32_t pc98_cg_offset(const pc98_video_t *v, uint32_t line, uint32_t lr,
 
 #ifdef EMU_DEVICE_H
 extern const device_t pc9801_video_device;
+extern const device_t pc9821ap2_video_device;
 extern const device_t pc9801bx4_video_device;
 extern int            pc9801_video_firmware_available(void);
 extern int            pc9801_video_firmware_available_for_model(pc98_model_t model);
