@@ -6506,6 +6506,27 @@ aic_mem_update(aic7xxx_t *dev)
         mem_mapping_set_addr(&dev->mmio, want, 0x1000);
 }
 
+/* The on-board part has an Expansion ROM BAR but no ROM wired behind it.
+   That is exactly how the boards behave: the board's firmware sizes the
+   bar, puts the option ROM it wants run in RAM at the address it
+   programs, and lets the PCI scan read it back from there. So the bar
+   keeps its address and the size probe answer -- bits 15 to 1 read as
+   zero, bit 0 is the decode enable -- and nothing decodes the address. */
+static void
+aic_rom_bar_write(aic7xxx_t *dev, int addr, uint8_t val)
+{
+    uint32_t bar = dev->pci_regs[0x30] | (dev->pci_regs[0x31] << 8) |
+                   ((uint32_t) dev->pci_regs[0x32] << 16) |
+                   ((uint32_t) dev->pci_regs[0x33] << 24);
+
+    bar = (bar & ~(0xffu << ((addr - 0x30) << 3))) | ((uint32_t) val << ((addr - 0x30) << 3));
+    bar = (bar & 0xffff0000) | (bar & 0x01);
+    dev->pci_regs[0x30] = (uint8_t) bar;
+    dev->pci_regs[0x31] = (uint8_t) (bar >> 8);
+    dev->pci_regs[0x32] = (uint8_t) (bar >> 16);
+    dev->pci_regs[0x33] = (uint8_t) (bar >> 24);
+}
+
 static void
 aic_bios_update(aic7xxx_t *dev)
 {
@@ -6626,16 +6647,20 @@ aic_pci_write(int func, int addr, UNUSED(int len), uint8_t val, void *priv)
             if (dev->has_bios) {
                 dev->pci_regs[0x30] = val & 0x01;
                 aic_bios_update(dev);
-            }
+            } else if (dev->board == BOARD_7890)
+                aic_rom_bar_write(dev, addr, val);
             break;
         case 0x31:
+            if (!dev->has_bios && dev->board == BOARD_7890)
+                aic_rom_bar_write(dev, addr, val);
             break;
         case 0x32:
         case 0x33:
             if (dev->has_bios) {
                 dev->pci_regs[addr] = val;
                 aic_bios_update(dev);
-            }
+            } else if (dev->board == BOARD_7890)
+                aic_rom_bar_write(dev, addr, val);
             break;
 
         case DEVCONFIG: /* 0x40 */
