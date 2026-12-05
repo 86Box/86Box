@@ -40,6 +40,7 @@
 #include <86box/nvr.h>
 #include <86box/path.h>
 #include <86box/plat.h>
+#include <86box/fat_image.h>
 #include <86box/ui.h>
 #include <86box/hdc_ide.h>
 #include <86box/md.h>
@@ -470,6 +471,71 @@ md_disk_close(const md_t *dev)
 
         md_insert((md_t *) dev);
     }
+}
+
+int
+md_drive_mount(int id, const char *path, int wp, int *left_out)
+{
+    md_t *dev = (md_t *) md_drives[id].priv;
+    char  fn[MAX_IMAGE_PATH_LEN + 8];
+
+    if (left_out)
+        *left_out = 0;
+
+    if (dev == NULL)
+        return FAT_IMAGE_OK;
+
+    if ((path == NULL) || (path[0] == 0x00)) {
+        md_drive_eject(id);
+        return FAT_IMAGE_OK;
+    }
+
+    if (strstr(path, "wp://") == path) {
+        path += 5;
+        wp = 1;
+    }
+
+    const int was_empty = md_is_empty(id);
+
+    snprintf(fn, sizeof(fn), "%s%s", wp ? "wp://" : "", path);
+
+    md_disk_close(dev);
+    md_drives[id].read_only = !!wp;
+    md_load(dev, fn, 1);
+
+    /* Signal media change to the emulated machine. */
+    md_insert(dev);
+
+    /* The drive was previously empty, transition directly to UNIT ATTENTION. */
+    if (was_empty)
+        md_insert(dev);
+
+    return FAT_IMAGE_OK;
+}
+
+void
+md_drive_eject(int id)
+{
+    md_t *dev = (md_t *) md_drives[id].priv;
+
+    if (dev == NULL)
+        return;
+
+    md_disk_close(dev);
+    md_drives[id].image_path[0] = 0;
+    if (md_drives[id].bus_type) {
+        /* Signal disk change to the emulated machine. */
+        md_insert(dev);
+    }
+}
+
+void
+md_drive_reload(int id)
+{
+    const md_t *dev = (const md_t *) md_drives[id].priv;
+
+    if (dev != NULL)
+        md_disk_reload(dev);
 }
 
 void

@@ -1680,31 +1680,8 @@ MediaMenu::mdSelectImage(int i, bool wp)
 void
 MediaMenu::mdMount(int i, const QString &filename, bool wp)
 {
-    const auto dev       = static_cast<md_t *>(md_drives[i].priv);
-    int        was_empty = md_is_empty(i);
+    md_drive_mount(i, filename.toUtf8().constData(), wp, nullptr);
 
-    if (dev == nullptr)
-        return;
-
-    md_disk_close(dev);
-    md_drives[i].read_only = wp;
-    if (!filename.isEmpty()) {
-        QByteArray filenameBytes = filename.toUtf8();
-
-        if (filename.left(5) == "wp://")
-            md_drives[i].read_only = 1;
-        else if (md_drives[i].read_only)
-            filenameBytes = QString::asprintf(R"(wp://%s)", filename.toUtf8().data()).toUtf8();
-
-        md_load(dev, filenameBytes.data(), 1);
-
-        /* Signal media change to the emulated machine. */
-        md_insert(dev);
-
-        /* The drive was previously empty, transition directly to UNIT ATTENTION. */
-        if (was_empty)
-            md_insert(dev);
-    }
     mhm.addImageToHistory(i, ui::MediaType::Md, md_drives[i].prev_image_path, md_drives[i].image_path);
 
     ui_sb_update_icon_state(SB_MD | i, md_drives[i].fp == nullptr);
@@ -1717,18 +1694,13 @@ MediaMenu::mdMount(int i, const QString &filename, bool wp)
 void
 MediaMenu::mdEject(int i)
 {
-    const auto dev = static_cast<md_t *>(md_drives[i].priv);
-
-    if (dev == nullptr)
+    /* Without a device md_drive_eject() does nothing; don't add the configured image to the history
+       or show the drive as empty while it still has one. */
+    if (md_drives[i].priv == nullptr)
         return;
 
     mhm.addImageToHistory(i, ui::MediaType::Md, md_drives[i].image_path, QString());
-    md_disk_close(dev);
-    md_drives[i].image_path[0] = 0;
-    if (md_drives[i].bus_type) {
-        /* Signal disk change to the emulated machine. */
-        md_insert(dev);
-    }
+    md_drive_eject(i);
 
     ui_sb_update_icon_state(SB_MD | i, 1);
     mdUpdateMenu(i);
@@ -1739,12 +1711,7 @@ MediaMenu::mdEject(int i)
 void
 MediaMenu::mdReloadPrev(int i)
 {
-    const auto dev = static_cast<md_t *>(md_drives[i].priv);
-
-    if (dev == nullptr)
-        return;
-
-    md_disk_reload(dev);
+    md_drive_reload(i);
     ui_sb_update_icon_state(SB_MD | i, strlen(md_drives[i].image_path) == 0);
     ui_sb_update_icon_wp(SB_MD | i, md_drives[i].read_only);
 
