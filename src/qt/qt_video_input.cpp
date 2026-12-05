@@ -487,6 +487,13 @@ public:
         return got;
     }
 
+    /* Frames decoded and not yet read. */
+    size_t buffered()
+    {
+        QMutexLocker lock(&mutex);
+        return ring.size() / 2u;
+    }
+
     /* Drops up to `frames` buffered frames (to catch up with the video). */
     size_t skip(size_t frames)
     {
@@ -602,35 +609,57 @@ public:
                (current && (!network || fresh(currentAt, now)));
     }
 
-    bool acquireFrame(uint64_t /*emuTimeUs*/, video_input_frame_t *out, void **refOut) override
+    bool acquireFrame(uint64_t emuTimeUs, video_input_frame_t *out, void **refOut) override
     {
         QMutexLocker lock(&mutex);
-        if (pending) {
-            current   = std::move(pending);
-            currentAt = pendingAt;
-            ++framesShown;
-            wake.wakeOne();
+        if (network) {
+            /* A live stream shows what has arrived last. */
+            if (pending) {
+                current   = std::move(pending);
+                currentAt = pendingAt;
+                wake.wakeOne();
+            }
+            if (current && !fresh(currentAt, Clock::now()))
+                current.reset();
+        } else {
+            /* A file plays on the emulated clock: show the newest decoded
+             * frame that is due. One that is not due yet waits. */
+            tick(emuTimeUs);
+            if (pending && (pending->sequence <= dueSequence)) {
+                current   = std::move(pending);
+                currentAt = pendingAt;
+                wake.wakeOne();
+            }
         }
-        if (network && current && !fresh(currentAt, Clock::now()))
-            current.reset();
         return fillFrameOut(current, out, refOut);
     }
 
     size_t readAudio(int16_t *buf, size_t frames) override
     {
-        /* Both FFmpeg processes start at the beginning of the file and are
-         * consumed in emulated time, but a guest may start reading audio
-         * later than video (or not at all for a while). Drop audio that is
-         * more than a fifth of a second behind the frames already shown. */
-        uint64_t shown;
+        if (network) {
+            /* A live stream's audio comes in real time. Keep a little of it
+             * against network jitter, not the whole second the buffer holds. */
+            const size_t have = audio.buffered();
+            if (have > kStreamAudioMax)
+                audio.skip(have - kStreamAudioTarget);
+            return audio.read(buf, frames);
+        }
+
+        /* A file's audio plays on the same emulated clock as its pictures,
+         * whoever reads it and however much at a time: drop what is late, and
+         * hold back (the readers get silence) what would run ahead. */
+        uint64_t due;
         {
             QMutexLocker lock(&mutex);
-            shown = framesShown;
+            tick(video_input_get_emu_time_us());
+            due = mediaUs * VIDEO_INPUT_AUDIO_RATE / 1000000u;
         }
-        const uint64_t videoFrames = shown * VIDEO_INPUT_AUDIO_RATE * (is50Hz ? 1u : 1001u) / (is50Hz ? 25u : 30000u);
-        if (videoFrames > audioFrames + VIDEO_INPUT_AUDIO_RATE / 5u)
-            audioFrames += audio.skip(static_cast<size_t>(videoFrames - audioFrames));
-        const size_t got = audio.read(buf, frames);
+        if ((audioFrames + kAudioSlack) < due)
+            audioFrames += audio.skip(static_cast<size_t>(due - audioFrames));
+        const uint64_t limit = due + frames + kAudioSlack;
+        if (audioFrames >= limit)
+            return 0;
+        const size_t got = audio.read(buf, std::min<size_t>(frames, static_cast<size_t>(limit - audioFrames)));
         audioFrames += got;
         return got;
     }
@@ -686,7 +715,10 @@ protected:
 
                 {
                     QMutexLocker lock(&mutex);
-                    while (!network && (pending || paused) && !isInterruptionRequested())
+                    /* A pending frame that is already overdue is replaced at
+                     * once, so the decoder catches up with the clock. */
+                    while (!network && ((pending && (pending->sequence >= dueSequence)) || paused) &&
+                           !isInterruptionRequested())
                         wake.wait(&mutex, 50);
                     if (isInterruptionRequested())
                         break;
@@ -714,14 +746,47 @@ private:
         return now - frameAt <= std::chrono::milliseconds(1500);
     }
 
+    /* Audio may be this far off the clock before it is corrected. */
+    static constexpr uint64_t kAudioSlack = VIDEO_INPUT_AUDIO_RATE / 25u; /* 40 ms */
+    /* A stream's audio buffer is cut back to the target past the maximum. */
+    static constexpr size_t kStreamAudioMax    = VIDEO_INPUT_AUDIO_RATE * 3u / 10u; /* 300 ms */
+    static constexpr size_t kStreamAudioTarget = VIDEO_INPUT_AUDIO_RATE / 10u;      /* 100 ms */
+    /* The most emulated time one step adds to the clock, so a rewritten TSC
+     * cannot send the file hours ahead. */
+    static constexpr uint64_t kMaxStepUs = 1000000u;
+
+    /* Advances the file's clock (mediaUs) to emuTimeUs and wakes the decoder
+     * when a later frame falls due. Called with the mutex held. */
+    void tick(uint64_t emuTimeUs)
+    {
+        if (!hasTimeBase || (emuTimeUs < lastEmuTimeUs)) {
+            /* First call, or the guest rewrote the TSC: keep the clock where it is. */
+            hasTimeBase   = true;
+            lastEmuTimeUs = emuTimeUs;
+            return;
+        }
+        mediaUs += std::min(emuTimeUs - lastEmuTimeUs, kMaxStepUs);
+        lastEmuTimeUs = emuTimeUs;
+
+        /* Frame n (from 1) is shown from (n - 1) frame periods on. */
+        const uint64_t due = (is50Hz ? (mediaUs * 25u / 1000000u) : (mediaUs * 30000u / 1001000000u)) + 1u;
+        if (due != dueSequence) {
+            dueSequence = due;
+            wake.wakeOne();
+        }
+    }
+
     QString                      executable, input;
     bool                         network;
     const video_input_standard_t standard;
     const bool                   is50Hz;
     bool                         paused = false;
     uint64_t                     sequence = 0;
-    uint64_t                     framesShown = 0;
-    uint64_t                     audioFrames = 0; /* audio frames handed out or skipped */
+    bool                         hasTimeBase   = false;
+    uint64_t                     lastEmuTimeUs = 0;
+    uint64_t                     mediaUs       = 0; /* the file's clock: emulated time it has played */
+    uint64_t                     dueSequence   = 1; /* the frame due on that clock */
+    uint64_t                     audioFrames   = 0; /* audio frames handed out or skipped */
     QMutex                       mutex;
     QWaitCondition               wake;
     std::shared_ptr<SharedFrame> pending, current;
