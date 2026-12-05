@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-11-16 18:42+0000\n"
-"Last-Translator: Alexander Babikov <lemondrops358@gmail.com>\n"
+"PO-Revision-Date: 2026-12-05 16:06+0000\n"
+"Last-Translator: Mika Zhang <3404433734@qq.com>\n"
 "Language-Team: German <https://weblate.86box.net/projects/86box/86box/de/>\n"
 "Language: de-DE\n"
 "MIME-Version: 1.0\n"
@@ -1809,13 +1809,13 @@ msgid "Cassette images"
 msgstr "Kassettenabbilder"
 
 msgid "Cartridge %1: %2"
-msgstr "Cartridge %1: %2"
+msgstr "Steckmodul %1: %2"
 
 msgid "Car&tridge %1: %2"
-msgstr "Car&tridge %1: %2"
+msgstr "Ste&ckmodul %1: %2"
 
 msgid "Cartridge images"
-msgstr "Cartridgeabbilder"
+msgstr "Steckmodulabbilder"
 
 msgid "Resume execution"
 msgstr "Fortsetzen"
@@ -2668,7 +2668,7 @@ msgid "PS/55 Keyboard"
 msgstr "PS/55-Tastatur"
 
 msgid "USB Keyboard"
-msgstr ""
+msgstr "USB-Tastatur"
 
 msgid "Keys"
 msgstr "Tasten"
@@ -2701,13 +2701,13 @@ msgid "PS/2 QuickPort Mouse"
 msgstr "PS/2-QuickPort-Maus"
 
 msgid "USB Mouse"
-msgstr ""
+msgstr "USB-Maus"
 
 msgid "3M MicroTouch (Serial)"
 msgstr "3M MicroTouch (Seriell)"
 
 msgid "USB Tablet"
-msgstr ""
+msgstr "USB-Tablet"
 
 msgid "Default Baud rate"
 msgstr "Standard-Baudrate"
@@ -2734,7 +2734,7 @@ msgid "System MIDI"
 msgstr "System MIDI"
 
 msgid "USB Speaker"
-msgstr ""
+msgstr "USB-Systemlautsprecher"
 
 msgid "MIDI Input Device"
 msgstr "MIDI-Eingabegerät"
@@ -3610,7 +3610,7 @@ msgid "Run custom command in terminal"
 msgstr "Benutzerdefinierten Befehl im Terminal ausführen"
 
 msgid "Virtual Console"
-msgstr "Virtual Console"
+msgstr "Virtuelle Konsole"
 
 msgid "E&ject %1"
 msgstr "%1 a&uswerfen"
@@ -3618,9 +3618,8 @@ msgstr "%1 a&uswerfen"
 msgid "&Unmute"
 msgstr "&Ton einschalten"
 
-#, fuzzy
 msgid "Exact 80-bit FPU arithmetic (SoftFloat)"
-msgstr "Softfloat-FPU"
+msgstr "Exakte 80-Bit-FPU-Arithmetik (SoftFloat)"
 
 msgid "[Generic] RAM Disk (max. speed)"
 msgstr "[Generisch] RAM-Disk (maximale Geschwindigkeit)"
@@ -4133,7 +4132,7 @@ msgid "Allow Flash BIOS Updates"
 msgstr "Flash-BIOS-Updates zulassen"
 
 msgid "Slot #"
-msgstr "Platz Nr."
+msgstr "Steckplatz #"
 
 msgid "Parallel Port"
 msgstr "Parallelanschluss"

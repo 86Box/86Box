@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-01 14:09+0000\n"
-"Last-Translator: ciapa <thepatryczek12@gmail.com>\n"
+"PO-Revision-Date: 2026-12-05 16:06+0000\n"
+"Last-Translator: ciapciong <thepatryczek12@gmail.com>\n"
 "Language-Team: Polish <https://weblate.86box.net/projects/86box/86box/pl/>\n"
 "Language: pl-PL\n"
 "MIME-Version: 1.0\n"
@@ -209,109 +209,122 @@ msgid "Disable pixel and line doubling"
 msgstr "Wyłącz podwajanie pikseli i linii"
 
 msgid "Video capture card"
-msgstr ""
+msgstr "Karta przechwytywania obrazu"
 
 msgid "Video input"
-msgstr ""
+msgstr "Wejście wideo"
 
 msgid "Source:"
-msgstr ""
+msgstr "Źródło:"
 
 msgid "Field standard:"
-msgstr ""
+msgstr "Kolejność półobrazów:"
 
 msgid "RF channel:"
-msgstr ""
+msgstr "Kanał RF:"
 
 msgid "The channel TV tuners receive the video input on, as an RF modulator of the standard's region would output it, when no TV stations are set up."
 msgstr ""
+"Kanał, na którym tunery TV odbierają sygnał wideo w takiej postaci, w jakiej "
+"wysyłałby go modulator RF zgodny z regionalnym standardem, gdy nie są "
+"ustawione żadne stacje telewizyjne."
 
 msgid "Image file:"
-msgstr ""
+msgstr "Plik obrazu:"
 
 msgid "Video file:"
-msgstr ""
+msgstr "Plik wideo:"
 
 msgid "Stream URL:"
-msgstr ""
+msgstr "Strumień URL:"
 
 msgid "TV stations:"
-msgstr ""
+msgstr "Stacje TV:"
 
 msgid "TV Stations…"
-msgstr ""
+msgstr "Stacje TV…"
 
 msgid "Test pattern"
-msgstr ""
+msgstr "Plansza testowa"
 
 msgid "Image"
-msgstr ""
+msgstr "Obraz"
 
 msgid "Local video"
-msgstr ""
+msgstr "Lokalny plik wideo"
 
 msgid "Raw YUYV file"
-msgstr ""
+msgstr "Surowy plik YUYV"
 
 msgid "NTSC-Japan (NTSC-M-JP)"
-msgstr ""
+msgstr "NTSC-Japan (NTSC-M-JP)"
 
 msgid "%1 (%L2 fields/s)"
-msgstr ""
+msgstr "%1 (%L2 pól/s)"
 
 msgid "Images"
-msgstr ""
+msgstr "Obrazy"
 
 msgid "Virtual TV stations received by emulated TV tuners,\nsuch as the ones on the 3dfx Voodoo3 3500 TV and Bt848 cards."
 msgstr ""
+"Wirtualne stacje telewizyjne odbierane przez emulowane tunery TV,\n"
+"takie jak na kartach 3dfx Voodoo3 3500 TV i Bt848."
 
 msgid "Raw YUYV video"
-msgstr ""
+msgstr "Surowe wideo YUYV"
 
 msgid "Video files"
-msgstr ""
+msgstr "Pliki wideo"
 
 msgid "Channel %1"
-msgstr ""
+msgstr "Kanał %1"
 
 msgid "TV Stations"
-msgstr ""
+msgstr "Stacje TV"
 
 msgid "Stations broadcast to the emulated TV tuners of this machine, on the channels of the video standard set in the video input settings. Video files and network streams are decoded with FFmpeg. With no stations, the video input is broadcast on its RF channel."
 msgstr ""
+"Stacje nadają sygnał do emulowanych tunerów TV tej maszyny na kanałach "
+"standardu wybranego w ustawieniach wejścia wideo. Pliki wideo i strumienie "
+"sieciowe są dekodowane za pomocą FFmpeg. W przypadku braku stacji sygnał "
+"wejściowy wideo jest nadawany na swoim kanale RF."
 
 msgid "%1 (not in this standard)"
-msgstr ""
+msgstr "%1 (nie w tym standardzie)"
 
 msgid "Video file"
-msgstr ""
+msgstr "Plik wideo"
 
 msgid "Image file"
-msgstr ""
+msgstr "Plik obrazu"
 
 msgid "Color bars, or #RRGGBB for a plain color"
-msgstr ""
+msgstr "Kolorowe pasy lub #RRGGBB dla jednolitego koloru"
 
 msgid "The video input set in the display settings"
-msgstr ""
+msgstr "Wejście wideo ustawione w ustawieniach ekranu"
 
 msgid "Select image"
-msgstr ""
+msgstr "Wybierz obraz"
 
 msgid "Select video file"
-msgstr ""
+msgstr "Wybierz plik wideo"
 
 msgid "Two stations are on %1. Give each station its own channel."
-msgstr ""
+msgstr "Dwie stacje znajdują się na %1. Przypisz każdej stacji osobny kanał."
 
 msgid "The station on %1 has nothing to broadcast. Choose its file, stream or image."
 msgstr ""
+"Stacja na %1 nie ma nic do nadania. Wybierz dla niej plik, strumień lub "
+"obraz."
 
 msgid "The test pattern on %1 takes a color as #RRGGBB, or nothing for color bars."
 msgstr ""
+"Plansza testowa na %1 przyjmuje kolor w formacie #RRGGBB lub pustą wartość "
+"dla kolorowych pasów."
 
 msgid "The station on %1: %2"
-msgstr ""
+msgstr "Stacja na %1: %2"
 
 msgid "&Media"
 msgstr "N&ośnik"
@@ -748,64 +761,72 @@ msgid "YMFM (faster)"
 msgstr "YMFM (szybszy)"
 
 msgid "FM Radio Stations"
-msgstr ""
+msgstr "Stacje radiowe FM"
 
 msgid "Stations broadcast to the emulated FM tuners of this machine. Audio files and network streams are decoded with FFmpeg (set in the video input settings)."
 msgstr ""
+"Stacje nadawane do emulowanych tunerów FM tej maszyny. Pliki audio i "
+"strumienie sieciowe są dekodowane przez FFmpeg (wybrane w ustawieniach "
+"wejścia wideo)."
 
 msgid "Frequency (MHz)"
-msgstr ""
+msgstr "Częstotliwość (MHz)"
 
 msgid "Program"
-msgstr ""
+msgstr "Program"
 
 msgid "Stereo"
-msgstr ""
+msgstr "Stereo"
 
 msgid "&Add"
-msgstr ""
+msgstr "&Dodaj"
 
 msgid "Audio file"
-msgstr ""
+msgstr "Plik audio"
 
 msgid "Network stream"
-msgstr ""
+msgstr "Strumień sieciowy"
 
 msgid "Video input audio"
-msgstr ""
+msgstr "Dźwięk z wejścia wideo"
 
 msgid "Test tone"
-msgstr ""
+msgstr "Sygnał testowy"
 
 msgid "Audio or video file"
-msgstr ""
+msgstr "Plik audio lub wideo"
 
 msgid "Stream URL (http://, https://, rtp://...)"
-msgstr ""
+msgstr "Strumień sieciowy (http://, https://, rtp://...)"
 
 msgid "Audio of the video input set in the display settings"
-msgstr ""
+msgstr "Dźwięk z wejścia wideo ustawione w ustawieniach ekranu"
 
 msgid "Tone frequency in Hz (1000 if empty)"
-msgstr ""
+msgstr "Częstotliwość tonu w Hz (1000, jeśli puste)"
 
 msgid "Select audio file"
-msgstr ""
+msgstr "Wybierz plik audio"
 
 msgid "Two stations are on %1 MHz. Give each station its own frequency."
 msgstr ""
+"Dwie stacje znajdują się na częstotliwości %1 MHz. Przypisz każdej stacji "
+"osobną częstotliwość."
 
 msgid "The station on %1 MHz has no file or stream to play."
 msgstr ""
+"Stacja na częstotliwości %1 MHz nie ma pliku ani strumienia do odtwarzania."
 
 msgid "FM radio stations:"
-msgstr ""
+msgstr "Stacje radiowe FM:"
 
 msgid "FM Radio…"
-msgstr ""
+msgstr "Radio FM…"
 
 msgid "Virtual FM radio stations received by emulated FM tuners,\nsuch as the one on the 3dfx Voodoo3 3500 TV (NTSC)."
 msgstr ""
+"Wirtualne stacje radiowe FM odbierane przez emulowane tunery FM,\n"
+"takie jak na karcie 3dfx Voodoo3 3500 TV (NTSC)."
 
 msgid "Internal LPT ECP DMA:"
 msgstr "Wewnętrzne DMA LPT ECP:"
@@ -1497,13 +1518,13 @@ msgid "Internal device"
 msgstr "Urządzenie wewnętrzne"
 
 msgid "Do not touch unless you know what you're doing."
-msgstr ""
+msgstr "Nie modyfikuj, chyba że wiesz, co robisz."
 
 msgid "Clear a switch to use the corresponding datasheet behavior."
-msgstr ""
+msgstr "Odznacz przełącznik, aby zastosować zachowanie zgodne z dokumentacją."
 
 msgid "I know what I'm doing"
-msgstr ""
+msgstr "Wiem, co robię"
 
 msgid "Driver compatibility"
 msgstr ""
@@ -1762,40 +1783,40 @@ msgid "Channel 0"
 msgstr ""
 
 msgid "Channel 2"
-msgstr ""
+msgstr "Kanał 2"
 
 msgid "Channel 3"
-msgstr ""
+msgstr "Kanał 3"
 
 msgid "Port base (JP6A4)"
-msgstr ""
+msgstr "Port bazowy (JP6A4)"
 
 msgid "Interrupt level (JP6A1/JP6A3)"
-msgstr ""
+msgstr "Poziom przerwania (JP6A1/JP6A3)"
 
 msgid "Sound BIOS address (JP6A2)"
-msgstr ""
+msgstr "Adres BIOS-u dźwięku (JP6A2)"
 
 msgid "Port base (SW1)"
-msgstr ""
+msgstr "Port bazowy (SW1)"
 
 msgid "Interrupt level (SW3/SW4)"
-msgstr ""
+msgstr "Poziom przerwania (SW3/SW4)"
 
 msgid "Chibi-oto ADPCM memory (256 KiB)"
-msgstr ""
+msgstr "Pamięć ADPCM Chibi-oto (256 KiB)"
 
 msgid "Sound BIOS at CC000H (SW2)"
-msgstr ""
+msgstr "BIOS dźwięku na CC000H (SW2)"
 
 msgid "Port base"
-msgstr ""
+msgstr "Port bazowy"
 
 msgid "Interrupt level"
-msgstr ""
+msgstr "Poziom przerwania"
 
 msgid "Sound BIOS address"
-msgstr ""
+msgstr "Adres BIOS-u dźwięku"
 
 msgid "20 MB (8-head)"
 msgstr ""

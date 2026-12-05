@@ -85,10 +85,15 @@ typedef struct video_input_host_ops_t {
                           video_input_frame_t *frame_out, void **ref_out);
     void (*release_frame)(void *ctx, void *ref);
     bool (*validate)(const video_input_config_t *cfg, char *err_buf, size_t err_size);
-    /* Optional. Copies up to `frames` stereo frames of the source's audio at
-     * VIDEO_INPUT_AUDIO_RATE into buf and returns how many it copied; fewer
-     * than asked means the audio is not there yet (or the source has none). */
-    size_t (*read_audio)(void *ctx, int16_t *buf, size_t frames);
+    /* Optional. Fills `frames` stereo frames at VIDEO_INPUT_AUDIO_RATE with
+     * the source's audio from programme frame `first` on (see audio_clock),
+     * silence where it has none. Returns frames, or 0 when it had no audio
+     * for them at all. */
+    size_t (*read_audio)(void *ctx, int16_t *buf, size_t frames, uint64_t first);
+    /* Optional, with read_audio. Advances the source's clock to emulated time
+     * emu_time_us and returns the programme frame (VIDEO_INPUT_AUDIO_RATE)
+     * due now; the source's pictures follow the same clock. */
+    uint64_t (*audio_clock)(void *ctx, uint64_t emu_time_us);
 } video_input_host_ops_t;
 
 typedef struct video_input_consumer_t video_input_consumer_t;
@@ -210,11 +215,14 @@ size_t                  video_input_read_audio(int16_t *buf, size_t frames);
 
 /* A tap on the source audio. Every reader sees the whole stream: what one
  * reader pulls from the source is kept for the others, so a card's line out
- * and its own A/D can both listen. The audio is resampled to the reader's
- * rate. Zero-initialize (or video_input_audio_reader_reset) before use. */
+ * and its own A/D can both listen. Each reader is held to the source's clock
+ * (the frames due when they are heard, see lead_us), with small rate nudges
+ * for small errors, and the audio is resampled to the reader's rate.
+ * Zero-initialize (or video_input_audio_reader_reset) before use. */
 typedef struct video_input_audio_reader_t {
     uint64_t pos;   /* the next source frame */
     uint64_t epoch; /* the source it is reading */
+    uint64_t gen;   /* the source's clock run it is reading */
     uint32_t frac;  /* 16.16 position between prev and the next frame */
     int16_t  prev[2];
     bool     joined;
@@ -222,12 +230,14 @@ typedef struct video_input_audio_reader_t {
 
 void   video_input_audio_reader_reset(video_input_audio_reader_t *reader);
 /* Fills `frames` stereo frames at `rate` Hz; silence where the source has no
- * audio. Returns frames, or 0 when there is no source audio at all. */
+ * audio. lead_us is when the first frame is heard (or digitized), relative to
+ * the current emulated time: positive for later, negative for the past.
+ * Returns frames, or 0 when there is no source audio at all. */
 size_t video_input_audio_read(video_input_audio_reader_t *reader, int16_t *buf,
-                              size_t frames, uint32_t rate);
+                              size_t frames, uint32_t rate, int64_t lead_us);
 /* The same from what the consumer receives. */
 size_t video_input_consumer_audio_read(video_input_consumer_t *consumer, video_input_audio_reader_t *reader,
-                                       int16_t *buf, size_t frames, uint32_t rate);
+                                       int16_t *buf, size_t frames, uint32_t rate, int64_t lead_us);
 
 #ifdef __cplusplus
 }

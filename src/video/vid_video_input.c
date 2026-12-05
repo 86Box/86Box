@@ -32,9 +32,8 @@ char video_input_url[1024];
 char video_input_ffmpeg[1024];
 int  video_input_rf_channel = 0;
 
-/* The source audio already pulled, kept for readers that lag the first. */
+/* The source audio already pulled, kept for the readers behind the first. */
 #define AUDIO_HUB_FRAMES 16384u
-#define AUDIO_HUB_LAG    (AUDIO_HUB_FRAMES / 2u)
 
 /* A picture and sound source: the VM's video input, or a TV station's
  * programme (opened on first use). */
@@ -46,7 +45,15 @@ struct video_input_source_t {
     int                           mode;
     char                          path[1024];
     uint64_t                      epoch; /* changes with every open and close */
-    uint64_t                      hub_wr; /* frames pulled since it opened */
+    /* The hub holds programme frames [hub_wr - hub_fill, hub_wr). */
+    uint64_t                      hub_wr;
+    uint64_t                      hub_fill;
+    uint64_t                      hub_gen; /* changes when the programme clock restarts */
+    bool                          hub_valid;
+    uint64_t                      clock_last; /* the programme frame due at the last read */
+    /* For a source without its own clock: emulated time since it opened. */
+    bool                          clock_based;
+    uint64_t                      clock_emu_us, clock_us;
     int16_t                       hub[AUDIO_HUB_FRAMES * 2u];
     struct video_input_source_t  *next;
 };
@@ -116,12 +123,25 @@ notify_all_consumers(void)
     }
 }
 
+/* Callers hold host_lock. Forgets the pulled audio and the clock. */
+static void
+audio_hub_reset(video_input_source_t *s)
+{
+    s->hub_wr      = 0;
+    s->hub_fill    = 0;
+    s->hub_valid   = false;
+    s->hub_gen++;
+    s->clock_last  = 0;
+    s->clock_based = false;
+    s->clock_us    = 0;
+}
+
 /* Callers hold host_lock. */
 static void
 close_source(video_input_source_t *s)
 {
-    s->epoch  = ++source_epochs;
-    s->hub_wr = 0;
+    s->epoch = ++source_epochs;
+    audio_hub_reset(s);
     for (video_input_consumer_t *c = consumers; c != NULL; c = c->next) {
         if (c->held_src == s)
             release_consumer_frame(c);
@@ -194,8 +214,8 @@ source_ready(video_input_source_t *s)
                 pclog("TV station: %s\n", err);
             if (s->ctx) {
                 s->ops    = ops;
-                s->epoch  = ++source_epochs;
-                s->hub_wr = 0;
+                s->epoch = ++source_epochs;
+                audio_hub_reset(s);
                 if (ops->set_paused)
                     ops->set_paused(s->ctx, current_paused);
             }
@@ -744,71 +764,101 @@ video_input_field_yuyv_line(const video_input_field_t *field, unsigned line, uin
     return true;
 }
 
-/* Callers hold host_lock and have checked the source has audio. Copies
- * frames (at most AUDIO_HUB_LAG) of the source from the reader's position,
- * pulling from the source what no reader has pulled yet; what the source
- * cannot give yet is silence. Returns the frames of silence it had to add. */
-static size_t
-audio_hub_read(video_input_source_t *s, video_input_audio_reader_t *r, int16_t *buf, size_t frames)
-{
-    if (!r->joined || (r->epoch != s->epoch) || (s->hub_wr - r->pos) > AUDIO_HUB_LAG) {
-        /* joins the stream (again) where it is now */
-        r->pos    = s->hub_wr;
-        r->epoch  = s->epoch;
-        r->joined = true;
-    }
+/* A reader this far off its place on the source's clock joins again at its
+ * place; closer than that, it is pulled in by nudging its rate. */
+#define AUDIO_HARD_FRAMES  (VIDEO_INPUT_AUDIO_RATE / 50u) /* 20 ms */
+/* The largest nudge: 0.5 % of the frames read. */
+#define AUDIO_NUDGE_DIV    200u
+/* A clock that steps back more than this has restarted its programme. */
+#define AUDIO_RESTART_FRAMES (VIDEO_INPUT_AUDIO_RATE / 10u)
 
-    const uint64_t end    = r->pos + frames;
-    size_t         padded = 0;
+/* Callers hold host_lock and have checked the source has audio. Advances the
+ * source's clock to now and returns the programme frame due now. */
+static uint64_t
+audio_clock(video_input_source_t *s)
+{
+    const uint64_t now = video_input_get_emu_time_us();
+    uint64_t       clock;
+
+    if (s->ops->audio_clock)
+        clock = s->ops->audio_clock(s->ctx, now);
+    else {
+        /* Emulated time since the source opened, at most 1 s per step (the
+         * guest can rewrite the TSC). */
+        if (s->clock_based && (now >= s->clock_emu_us))
+            s->clock_us += ((now - s->clock_emu_us) > 1000000u) ? 1000000u : (now - s->clock_emu_us);
+        s->clock_based  = true;
+        s->clock_emu_us = now;
+        clock           = s->clock_us * VIDEO_INPUT_AUDIO_RATE / 1000000u;
+    }
+    if (s->hub_valid && ((clock + AUDIO_RESTART_FRAMES) < s->clock_last)) {
+        /* The programme started again: what the hub holds is another run. */
+        s->hub_valid = false;
+        s->hub_fill  = 0;
+        s->hub_gen++;
+    }
+    s->clock_last = clock;
+    return clock;
+}
+
+/* Callers hold host_lock and have checked the source has audio. Copies
+ * programme frames [first, first + frames) into buf, pulling from the source
+ * what the hub does not have yet; what is gone is silence. */
+static void
+audio_hub_get(video_input_source_t *s, uint64_t first, int16_t *buf, size_t frames)
+{
+    const uint64_t end = first + frames;
+
+    if (!s->hub_valid || (first > (s->hub_wr + AUDIO_HUB_FRAMES)) || (end + AUDIO_HUB_FRAMES < s->hub_wr)) {
+        /* nothing useful pulled yet: start where this reader is */
+        s->hub_wr    = first;
+        s->hub_fill  = 0;
+        s->hub_valid = true;
+    }
     while (s->hub_wr < end) {
         const size_t idx = (size_t) (s->hub_wr % AUDIO_HUB_FRAMES);
         size_t       n   = (size_t) (end - s->hub_wr);
         if (n > AUDIO_HUB_FRAMES - idx)
             n = AUDIO_HUB_FRAMES - idx;
-        size_t got = s->ops->read_audio(s->ctx, &s->hub[idx * 2u], n);
-        if (got > n)
-            got = n;
-        if (got < n)
-            memset(&s->hub[(idx + got) * 2u], 0, (n - got) * 2u * sizeof(int16_t));
-        padded += n - got;
+        if (!s->ops->read_audio(s->ctx, &s->hub[idx * 2u], n, s->hub_wr))
+            memset(&s->hub[idx * 2u], 0, n * 2u * sizeof(int16_t));
         s->hub_wr += n;
+        s->hub_fill += n;
+        if (s->hub_fill > AUDIO_HUB_FRAMES)
+            s->hub_fill = AUDIO_HUB_FRAMES;
     }
 
+    const uint64_t oldest = s->hub_wr - s->hub_fill;
     for (size_t done = 0; done < frames;) {
-        const size_t idx = (size_t) ((r->pos + done) % AUDIO_HUB_FRAMES);
-        size_t       n   = frames - done;
+        const uint64_t at  = first + done;
+        const size_t   idx = (size_t) (at % AUDIO_HUB_FRAMES);
+        size_t         n   = frames - done;
         if (n > AUDIO_HUB_FRAMES - idx)
             n = AUDIO_HUB_FRAMES - idx;
-        memcpy(&buf[done * 2u], &s->hub[idx * 2u], n * 2u * sizeof(int16_t));
+        if (at < oldest) {
+            if (n > (oldest - at))
+                n = (size_t) (oldest - at);
+            memset(&buf[done * 2u], 0, n * 2u * sizeof(int16_t));
+        } else
+            memcpy(&buf[done * 2u], &s->hub[idx * 2u], n * 2u * sizeof(int16_t));
         done += n;
     }
-    r->pos = end;
-    return padded;
 }
 
 /* The reader of video_input_read_audio's callers. */
 static video_input_audio_reader_t audio_default_reader;
 
+static size_t source_audio_read(video_input_source_t *s, video_input_audio_reader_t *r, int16_t *buf, size_t frames,
+                                uint32_t rate, int64_t lead_us);
+
 size_t
 video_input_read_audio(int16_t *buf, size_t frames)
 {
-    size_t got = 0;
     if (!buf || !frames)
         return 0;
     host_lock_acquire();
-    if (main_source.ctx && main_source.ops->read_audio) {
-        size_t padded = 0;
-        for (size_t done = 0; done < frames;) {
-            size_t n = frames - done;
-            if (n > AUDIO_HUB_LAG)
-                n = AUDIO_HUB_LAG;
-            padded += audio_hub_read(&main_source, &audio_default_reader, &buf[done * 2u], n);
-            done += n;
-        }
-        /* fewer than asked: the source was short (the rest is silence) */
-        got = frames - padded;
-    } else
-        audio_default_reader.joined = false;
+    const size_t got = source_audio_read(&main_source, &audio_default_reader, buf, frames,
+                                         VIDEO_INPUT_AUDIO_RATE, 0);
     host_lock_release();
     return got;
 }
@@ -825,7 +875,7 @@ video_input_audio_reader_reset(video_input_audio_reader_t *reader)
 /* Callers hold host_lock. */
 static size_t
 source_audio_read(video_input_source_t *s, video_input_audio_reader_t *r, int16_t *buf, size_t frames,
-                  uint32_t rate)
+                  uint32_t rate, int64_t lead_us)
 {
     int16_t in[(AUDIO_READ_MAX_IN + 1u) * 2u];
 
@@ -835,28 +885,58 @@ source_audio_read(video_input_source_t *s, video_input_audio_reader_t *r, int16_
         return 0;
     }
 
-    /* Linear interpolation; in[0] is the last frame of the previous block. */
-    const uint32_t step  = (uint32_t) (((uint64_t) VIDEO_INPUT_AUDIO_RATE << 16) / rate);
-    size_t         chunk = (size_t) (((uint64_t) (AUDIO_READ_MAX_IN - 1u) << 16) / (step ? step : 1u));
-    if (chunk < 1)
-        chunk = 1;
-    if (!r->joined || (r->epoch != s->epoch)) {
-        r->frac    = 0;
-        r->prev[0] = r->prev[1] = 0;
+    /* Where the first frame belongs: the programme frame due when it is heard. */
+    const int64_t clock  = (int64_t) audio_clock(s);
+    int64_t       target = clock + (lead_us * (int64_t) VIDEO_INPUT_AUDIO_RATE) / 1000000;
+    if (target < 0)
+        target = 0;
+
+    /* Linear interpolation; in[0] (prev) is frame pos - 1, so the reader is
+     * at pos - 1 + frac. */
+    const uint32_t step = (uint32_t) (((uint64_t) VIDEO_INPUT_AUDIO_RATE << 16) / rate);
+    const int64_t  at65 = (((int64_t) r->pos - 1) << 16) + r->frac;
+    int64_t        err  = at65 - (target << 16); /* 16.16 frames; > 0: the reader is ahead */
+    if (!r->joined || (r->epoch != s->epoch) || (r->gen != s->hub_gen) ||
+        (err > ((int64_t) AUDIO_HARD_FRAMES << 16)) || (err < -((int64_t) AUDIO_HARD_FRAMES << 16))) {
+        /* (re)join at its place */
+        r->pos    = (uint64_t) target + 1u;
+        r->frac   = 0;
+        r->epoch  = s->epoch;
+        r->gen    = s->hub_gen;
+        r->joined = true;
+        audio_hub_get(s, (uint64_t) target, r->prev, 1);
+        err = 0;
     }
 
+    size_t chunk = (size_t) (((uint64_t) (AUDIO_READ_MAX_IN - 2u) << 16) / ((uint64_t) step + (step / AUDIO_NUDGE_DIV) + 1u));
+    if (chunk < 1)
+        chunk = 1;
+
     for (size_t done = 0; done < frames;) {
-        const size_t n      = (frames - done < chunk) ? (frames - done) : chunk;
-        const size_t needed = (size_t) (((uint64_t) r->frac + (uint64_t) step * n) >> 16);
+        const size_t n = (frames - done < chunk) ? (frames - done) : chunk;
+
+        /* Nudge: read up to 0.5 % more or fewer source frames than the rate
+         * asks, to take out the error within this block if it is small. */
+        int64_t       fix   = -err; /* 16.16 source frames to add */
+        const int64_t limit = ((int64_t) step * (int64_t) n) / AUDIO_NUDGE_DIV;
+        if (fix > limit)
+            fix = limit;
+        else if (fix < -limit)
+            fix = -limit;
+        if ((err < 65536) && (err > -65536))
+            fix = 0; /* within a frame */
+        uint32_t nstep = (uint32_t) ((int64_t) step + fix / (int64_t) n);
+
+        const size_t needed = (size_t) (((uint64_t) r->frac + (uint64_t) nstep * n) >> 16);
 
         in[0] = r->prev[0];
         in[1] = r->prev[1];
         if (needed)
-            audio_hub_read(s, r, &in[2], needed);
+            audio_hub_get(s, r->pos, &in[2], needed);
 
         uint32_t pos = r->frac;
         for (size_t f = 0; f < n; ++f) {
-            pos += step;
+            pos += nstep;
             size_t idx = pos >> 16;
             if (idx > needed)
                 idx = needed;
@@ -867,15 +947,17 @@ source_audio_read(video_input_source_t *s, video_input_audio_reader_t *r, int16_
                 buf[(done + f) * 2u + c] = (int16_t) (a[c] + (int32_t) (((int64_t) (b[c] - a[c]) * frac) >> 16));
         }
         r->frac    = pos - (uint32_t) (needed << 16);
+        r->pos += needed;
         r->prev[0] = in[needed * 2u];
         r->prev[1] = in[needed * 2u + 1u];
+        err += ((int64_t) nstep - (int64_t) step) * (int64_t) n;
         done += n;
     }
     return frames;
 }
 
 size_t
-video_input_audio_read(video_input_audio_reader_t *r, int16_t *buf, size_t frames, uint32_t rate)
+video_input_audio_read(video_input_audio_reader_t *r, int16_t *buf, size_t frames, uint32_t rate, int64_t lead_us)
 {
     if (!r || !buf || !frames)
         return 0;
@@ -884,14 +966,14 @@ video_input_audio_read(video_input_audio_reader_t *r, int16_t *buf, size_t frame
         return 0;
     }
     host_lock_acquire();
-    const size_t got = source_audio_read(&main_source, r, buf, frames, rate);
+    const size_t got = source_audio_read(&main_source, r, buf, frames, rate, lead_us);
     host_lock_release();
     return got;
 }
 
 size_t
 video_input_consumer_audio_read(video_input_consumer_t *consumer, video_input_audio_reader_t *r,
-                                int16_t *buf, size_t frames, uint32_t rate)
+                                int16_t *buf, size_t frames, uint32_t rate, int64_t lead_us)
 {
     if (!r || !buf || !frames)
         return 0;
@@ -900,7 +982,7 @@ video_input_consumer_audio_read(video_input_consumer_t *consumer, video_input_au
         return 0;
     }
     host_lock_acquire();
-    const size_t got = source_audio_read(consumer->src, r, buf, frames, rate);
+    const size_t got = source_audio_read(consumer->src, r, buf, frames, rate, lead_us);
     host_lock_release();
     return got;
 }

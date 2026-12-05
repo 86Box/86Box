@@ -19,6 +19,7 @@
 #include <86box/86box.h>
 #include <86box/ini.h>
 #include <86box/thread.h>
+#include <86box/sound.h>
 #include <86box/vid_video_input.h>
 #include <86box/fm_radio.h>
 
@@ -405,7 +406,7 @@ fm_radio_receiver_read(fm_radio_receiver_t *rx, int16_t *buf, size_t frames, uin
                 fm_radio_read_host(rx, station, buf, frames, rate);
                 break;
             case FM_RADIO_SOURCE_VIDEO_INPUT:
-                video_input_audio_read(&rx->vin, buf, frames, rate);
+                video_input_audio_read(&rx->vin, buf, frames, rate, sound_in_line_lead_us());
                 break;
             case FM_RADIO_SOURCE_TONE:
                 fm_radio_read_tone(rx, station, buf, frames, rate);
