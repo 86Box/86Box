@@ -45,6 +45,8 @@ rdv_result rdv_memory_instruction(rdv_risc *r, rdv_latch *s) {
         if (s->pixel_index == 19u || s->pixel_index == 27u) {
             const uint64_t rgb = (UINT64_C(1) << 4u) | (UINT64_C(1) << 6u) | (UINT64_C(1) << 7u);
             const uint64_t alpha = s->pixel_index == 19u ? (UINT64_C(1) << 5u) : 0u;
+            const uint32_t iter_clear = s->pixel_index == 19u ? 0x0fu : 0x0du;
+            r->triangle_shadow_iter_color &= ~iter_clear;
             if ((r->drawctl & 15u) == 11u) {
                 const uint32_t v = s->pixel_value;
                 r->triangle_shadow[4u] = ((v >> 16u) & 255u) << 16u;

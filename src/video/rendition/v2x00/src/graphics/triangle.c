@@ -15,6 +15,9 @@ static void shadow_write(rdv_risc *r, rdv_latch *l, unsigned index, uint32_t val
     unsigned i;
 
     l->graphics.triangle_registers[index] = value;
+    l->graphics.triangle_shadow_valid |= UINT64_C(1) << index;
+    if (index >= 4u && index <= 7u)
+        l->graphics.triangle_shadow_iter_color &= (uint8_t)~(1u << (index - 4u));
     if (!(r->drawctl & 0x4000u))
         return;
 
@@ -25,6 +28,9 @@ static void shadow_write(rdv_risc *r, rdv_latch *l, unsigned index, uint32_t val
             l->graphics.triangle_registers[diffuse[0]] = value;
             l->graphics.triangle_registers[diffuse[1]] = value;
             l->graphics.triangle_registers[diffuse[2]] = value;
+            l->graphics.triangle_shadow_valid |=
+                (UINT64_C(1) << diffuse[0]) | (UINT64_C(1) << diffuse[1]) | (UINT64_C(1) << diffuse[2]);
+            l->graphics.triangle_shadow_iter_color &= (uint8_t)~0x0du;
             return;
         }
         if (index == specular[i]) {

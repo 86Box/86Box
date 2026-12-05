@@ -1907,7 +1907,7 @@ rdv_result rdv_software_pixel_span_fast(rdv_software_graphics *e, rdv_span_args 
      * destination, SrcAlpha and either 1-SrcAlpha or DstAlpha reduce to
      * replacement or saturated addition. Retain destination read side effects
      * and the existing packed-value comparison before committing any write. */
-    const bool opaque_blend = blend_en && src_fmt == 4u && src_func == 1u;
+    const bool opaque_blend = blend_en && src_fmt == 4u && src_func == 1u && !chroma_en;
     const bool replace_blend = opaque_blend && blend_factors == 0x32u;
     const bool add_blend = opaque_blend && blend_factors == 0x42u && e->read_dst_base;
 

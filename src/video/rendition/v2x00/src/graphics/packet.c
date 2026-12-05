@@ -143,8 +143,13 @@ static void apply_pending_mono_group(rdv_risc *r, rdv_graphics_packet *p,
          * same issue slot. Rev B does not define the collision; use the last
          * register in the RGB group as the stable inferred tie-breaker. */
         uint32_t value = forwarded[group[winner]];
-        for (lane = 0u; lane < 3u; ++lane)
-            p->triangle_registers[group[lane]] = value;
+        for (lane = 0u; lane < 3u; ++lane) {
+            unsigned reg = group[lane];
+            p->triangle_registers[reg] = value;
+            p->triangle_shadow_valid |= UINT64_C(1) << reg;
+            if (reg >= 4u && reg <= 7u)
+                p->triangle_shadow_iter_color &= (uint8_t)~(1u << (reg - 4u));
+        }
     }
 }
 
@@ -245,6 +250,7 @@ rdv_result rdv_graphics_prepare(rdv_risc *r, rdv_latch *l) {
                                               {24u, 26u, 27u}, {36u, 38u, 39u}, {40u, 42u, 43u}};
         p->triangle_shadow_tracked = 1u;
         p->triangle_shadow_valid = r->triangle_shadow_valid;
+        p->triangle_shadow_iter_color = (uint8_t)(r->triangle_shadow_iter_color & 0x0fu);
         for (i = 0u; i < RDV_GRAPHICS_TRI_REGS; ++i) {
             if (pending_shadow_write(r, 128u + i, NULL, NULL)) {
                 result = rdv_risc_read_forwarded(r, (uint8_t)(128u + i), &forwarded[i]);
@@ -252,6 +258,8 @@ rdv_result rdv_graphics_prepare(rdv_risc *r, rdv_latch *l) {
                     return result;
                 p->triangle_registers[i] = forwarded[i];
                 p->triangle_shadow_valid |= UINT64_C(1) << i;
+                if (i >= 4u && i <= 7u)
+                    p->triangle_shadow_iter_color &= (uint8_t)~(1u << (i - 4u));
             } else {
                 /* Rev B §2.10 and RUN0017: enabling shadowing does not
                  * copy earlier writes from the RISC register file. */
