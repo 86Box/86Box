@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-05 21:54+0000\n"
+"PO-Revision-Date: 2026-12-05 23:03+0000\n"
 "Last-Translator: ciapciong <thepatryczek12@gmail.com>\n"
 "Language-Team: Polish <https://weblate.86box.net/projects/86box/86box/pl/>\n"
 "Language: pl-PL\n"
@@ -4859,27 +4859,34 @@ msgstr "Plik:"
 
 msgid "Only RAM and other directly mapped memory is read. Unmapped and inaccessible bytes are not read; the fill byte is written in their place."
 msgstr ""
+"Odczytywana jest wyłącznie pamięć RAM i inne obszary pamięci mapowane "
+"bezpośrednio. Niezmapowane i niedostępne bajty są pomijane; w ich miejsce "
+"wpisywany jest bajt wypełnienia."
 
 msgid "Binary files"
 msgstr "Pliki binarne"
 
 msgid "The length must be a hex number above 0."
-msgstr ""
+msgstr "Długość musi być liczbą hex większą od 0."
 
 msgid "The fill byte must be a hex number from 00 to FF."
-msgstr ""
+msgstr "Bajt wypełnienia musi być liczbą hex od 00 do FF."
 
 msgid "Could not open %1 for writing."
-msgstr ""
+msgstr "Nie można otworzyć pliku %1 do zapisu."
 
 msgid "Dumping memory…"
 msgstr "Trwa zrzut pamięci…"
 
+#, fuzzy
 msgid "Could not write to %1."
-msgstr ""
+msgstr "Nie można zapisać do pliku %1."
 
+#, fuzzy
 msgid "Dumped %1 bytes from %2 to %3 (%4 bytes could not be read and were filled)."
 msgstr ""
+"Zrzucono %1 bajtów z adresu %2 do pliku %3 (%4 bajtów nie udało się odczytać "
+"i zostały wypełnione)."
 
 msgid "Enter hex bytes in pairs, e.g. \"8B 44 24 08\"."
 msgstr ""
