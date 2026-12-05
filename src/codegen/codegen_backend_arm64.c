@@ -370,6 +370,13 @@ build_store_tracked(codeblock_t *block, int size, uint32_t **to_c)
         write_offset = offsetof(page_t, write_l);
     }
 
+    /*Check page_lookup[W2] first: MMIO misses go straight to C without
+      touching high_page, page_lookup_mem, or idle/dr checks. W2 already
+      holds W0 >> 12 on both entries.*/
+    host_arm64_MOVX_IMM(block, REG_X3, (uint64_t) page_lookup);
+    host_arm64_LDRX_REG_LSL3(block, REG_X4, REG_X3, REG_X2);
+    to_c[nr_to_c++] = host_arm64_CBZ_SHORT_(block, REG_X4);
+
     /*The branches to C are short: the routine is in one allocator block.
       readmem*l() and writemem*l() clear high_page on every call, and some of
       its readers do not set it first*/
@@ -381,9 +388,8 @@ build_store_tracked(codeblock_t *block, int size, uint32_t **to_c)
       mem_write_ram*_page() does nothing more for it (and marks no idle loop
       written). The page's mem from page_lookup_mem[], without the page; 0
       for a page not written through those handlers, and for every page
-      while a debug breakpoint is armed (the lookups are flushed as one is,
-      and none are filled meanwhile: cpu_dr7_update())*/
-    host_arm64_MOV_REG_LSR(block, REG_W2, REG_W0, 12);
+      while a debug breakpoint or idle tracking is active (addwritelookup /
+      mem_idle_track_set clear page_lookup_mem[]).*/
     host_arm64_MOVX_IMM(block, REG_X3, (uint64_t) page_lookup_mem);
     host_arm64_LDRX_REG_LSL3(block, REG_X5, REG_X3, REG_X2);
     not_known = host_arm64_CBZ_SHORT_(block, REG_X5);
@@ -400,15 +406,6 @@ build_store_tracked(codeblock_t *block, int size, uint32_t **to_c)
     }
     host_arm64_CMP_REG(block, REG_W7, REG_W8);
     done[3] = host_arm64_BEQ_SHORT_(block);
-    /*Changed: the page is one the RAM handlers write (page_lookup_mem[] is
-      filled only for such), with the page in X4, unless an idle loop is
-      watched*/
-    host_arm64_MOVX_IMM(block, REG_X3, (uint64_t) &mem_idle_track);
-    host_arm64_LDR_IMM_W(block, REG_W3, REG_X3, 0);
-    to_c[nr_to_c++] = host_arm64_CBNZ_SHORT_(block, REG_W3);
-    host_arm64_MOVX_IMM(block, REG_X3, (uint64_t) page_lookup);
-    host_arm64_LDRX_REG_LSL3(block, REG_X4, REG_X3, REG_X2);
-    to_c[nr_to_c++] = host_arm64_CBZ_SHORT_(block, REG_X4);
     host_arm64_MOV_REG(block, REG_W1, REG_W8, 0);
     known_page = host_arm64_B_(block);
     host_arm64_short_branch_set_offset(not_known, &block_write_data[block_pos]);
@@ -422,11 +419,6 @@ build_store_tracked(codeblock_t *block, int size, uint32_t **to_c)
     host_arm64_MOVX_IMM(block, REG_X3, (uint64_t) &mem_idle_track);
     host_arm64_LDR_IMM_W(block, REG_W3, REG_X3, 0);
     to_c[nr_to_c++] = host_arm64_CBNZ_SHORT_(block, REG_W3);
-
-    /*X4 = page*/
-    host_arm64_MOVX_IMM(block, REG_X3, (uint64_t) page_lookup);
-    host_arm64_LDRX_REG_LSL3(block, REG_X4, REG_X3, REG_X2);
-    to_c[nr_to_c++] = host_arm64_CBZ_SHORT_(block, REG_X4);
     host_arm64_branch_set_offset(known_page, &block_write_data[block_pos]);
 
     /*A chunk in store_full_mask holds no code and all its bytes are dirty, so
@@ -751,6 +743,7 @@ build_store_routine(codeblock_t *block, int size, int is_float)
             host_arm64_TST_IMM(block, REG_W0, size - 1);
             host_arm64_branch_set_offset(host_arm64_BNE_(block), c_at);
         }
+        host_arm64_MOV_REG_LSR(block, REG_W2, REG_W0, 12);
         host_arm64_B(block, tracked_at);
     }
     if ((block_write_data != start_data) || ((block_pos - start_pos) > STORE_ROUTINE_MAX))
@@ -850,7 +843,7 @@ build_fp_round_routine(codeblock_t *block, int is_quad)
 #    define REP_RL      REG_X3
 #    define REP_WL      REG_X4
 
-#    define REP_MAX_PATCH 32
+#    define REP_MAX_PATCH 40
 
 static int
 rep_state_offset(void *p)
@@ -1093,6 +1086,74 @@ rep_stos_tracked_fill(page_t *page, uint32_t lin, uint32_t count, int32_t step, 
         mem_phys_written(((uint32_t) (page - pages) << 12) | (lo + first), last - first + 1);
 }
 
+/*A run of REP MOVS into a page whose writes are tracked (it holds code):
+  count elements of |step| bytes from src to dst inside page, going down if
+  step is negative. Only changed bytes are marked dirty via mem_phys_written().*/
+static void
+rep_movs_tracked_copy(page_t *page, uint8_t *dst, const uint8_t *src, uint32_t count, int32_t step)
+{
+    const uint32_t size   = (step < 0) ? (uint32_t) -step : (uint32_t) step;
+    const uint32_t bytes  = count * size;
+    uint8_t       *dst_lo = (step < 0) ? (dst - (count - 1) * size) : dst;
+    const uint8_t *src_lo = (step < 0) ? (src - (count - 1) * size) : src;
+    const uint32_t lo     = (uint32_t) (dst_lo - page->mem);
+    int            first  = -1;
+    int            last   = -1;
+
+    if (((step > 0) && (dst_lo > src_lo) && (dst_lo < (src_lo + bytes))) ||
+        ((step < 0) && (src_lo > dst_lo) && (src_lo < (dst_lo + bytes)))) {
+        for (uint32_t e = 0; e < count; e++) {
+            const ptrdiff_t off = (ptrdiff_t) e * step;
+
+            for (uint32_t b = 0; b < size; b++) {
+                const uint8_t v = src[off + (ptrdiff_t) b];
+                uint8_t      *d = &dst[off + (ptrdiff_t) b];
+
+                if (*d != v) {
+                    const int pos = (int) (d - dst_lo);
+
+                    if ((first < 0) || (pos < first))
+                        first = pos;
+                    if (pos > last)
+                        last = pos;
+                    *d = v;
+                }
+            }
+        }
+    } else {
+        uint32_t c = 0;
+
+        while ((c + 8) <= bytes) {
+            uint64_t sv;
+            uint64_t dv;
+
+            memcpy(&sv, src_lo + c, 8);
+            memcpy(&dv, dst_lo + c, 8);
+            if (sv != dv) {
+                for (uint32_t b = 0; b < 8; b++) {
+                    if (dst_lo[c + b] != src_lo[c + b]) {
+                        if (first < 0)
+                            first = (int) (c + b);
+                        last           = (int) (c + b);
+                        dst_lo[c + b]  = src_lo[c + b];
+                    }
+                }
+            }
+            c += 8;
+        }
+        for (; c < bytes; c++) {
+            if (dst_lo[c] != src_lo[c]) {
+                if (first < 0)
+                    first = (int) c;
+                last      = (int) c;
+                dst_lo[c] = src_lo[c];
+            }
+        }
+    }
+    if (first >= 0)
+        mem_phys_written(((uint32_t) (page - pages) << 12) | (lo + (uint32_t) first), (uint32_t) (last - first + 1));
+}
+
 static void
 build_rep_routine(codeblock_t *block, int is_stos, int shift, int a32, int (*run_func)(x86seg *seg, int32_t cycles_end))
 {
@@ -1217,23 +1278,34 @@ build_rep_routine(codeblock_t *block, int is_stos, int shift, int a32, int (*run
     }
     host_arm64_MOV_REG_LSR(block, REG_W6, REG_W7, 12);
     host_arm64_LDRX_REG_LSL3(block, REG_X6, REP_WL, REG_X6);
-    if (is_stos) {
-        /*A page whose writes are tracked (it holds code) is filled through
-          its RAM all the same, X5 = its page_t, and the run is marked
-          dirty after it as a whole (rep_stos_tracked_mark()); X5 = 0 for a
-          direct one. X3 = the run's first linear address.*/
-        uint32_t *direct;
+    {
+        /*A page whose writes are tracked (it holds code) is filled or copied
+          through its RAM handlers' backing buffer all the same, dst_page_reg =
+          page_t *, and the changed bytes are marked dirty via
+          mem_phys_written(); dst_page_reg = 0 for a direct lookup.*/
+        const int   dst_page_reg = is_stos ? REG_X5 : REG_X16;
+        const int   write_offset = (size == 1) ? offsetof(page_t, write_b) : (size == 2) ? offsetof(page_t, write_w) : offsetof(page_t, write_l);
+        void *const write_fn     = (size == 1) ? (void *) mem_write_ramb_page : (size == 2) ? (void *) mem_write_ramw_page : (void *) mem_write_raml_page;
+        uint32_t   *direct;
 
-        host_arm64_MOVX_REG(block, REG_X5, REG_XZR, 0);
-        host_arm64_MOV_REG(block, REG_W3, REG_W7, 0);
+        host_arm64_MOVX_REG(block, dst_page_reg, REG_XZR, 0);
+        if (is_stos)
+            host_arm64_MOV_REG(block, REG_W3, REG_W7, 0);
         host_arm64_CMPX_IMM(block, REG_X6, -1);
         direct = host_arm64_BNE_(block);
+        host_arm64_MOVX_IMM(block, REG_X2, (uint64_t) &mem_idle_track);
+        host_arm64_LDR_IMM_W(block, REG_W2, REG_X2, 0);
+        slow[nr_slow++] = host_arm64_CBNZ_(block, REG_W2);
         host_arm64_MOVX_IMM(block, REG_X2, (uint64_t) page_lookup);
         host_arm64_MOV_REG_LSR(block, REG_W6, REG_W7, 12);
-        host_arm64_LDRX_REG_LSL3(block, REG_X5, REG_X2, REG_X6);
-        host_arm64_CMPX_IMM(block, REG_X5, 0);
+        host_arm64_LDRX_REG_LSL3(block, dst_page_reg, REG_X2, REG_X6);
+        host_arm64_CMPX_IMM(block, dst_page_reg, 0);
         slow[nr_slow++] = host_arm64_BEQ_(block);
-        host_arm64_LDR_IMM_X(block, REG_X6, REG_X5, offsetof(page_t, mem));
+        host_arm64_LDR_IMM_X(block, REG_X6, dst_page_reg, write_offset);
+        host_arm64_MOVX_IMM(block, REG_X2, (uint64_t) write_fn);
+        host_arm64_CMPX_REG(block, REG_X6, REG_X2);
+        slow[nr_slow++] = host_arm64_BNE_(block);
+        host_arm64_LDR_IMM_X(block, REG_X6, dst_page_reg, offsetof(page_t, mem));
         host_arm64_CMPX_IMM(block, REG_X6, 0);
         slow[nr_slow++] = host_arm64_BEQ_(block);
         host_arm64_MOVX_IMM(block, REG_X2, (uint64_t) page_ff);
@@ -1242,9 +1314,6 @@ build_rep_routine(codeblock_t *block, int is_stos, int shift, int a32, int (*run
         host_arm64_AND_IMM(block, REG_W2, REG_W7, 0xfffff000);
         host_arm64_SUBX_REG(block, REG_X6, REG_X6, REG_X2);
         host_arm64_branch_set_offset(direct, &block_write_data[block_pos]);
-    } else {
-        host_arm64_CMPX_IMM(block, REG_X6, -1);
-        slow[nr_slow++] = host_arm64_BEQ_(block);
     }
     host_arm64_ADDX_REG_UXTW(block, REG_X6, REG_X6, REG_W7);
 
@@ -1289,11 +1358,10 @@ build_rep_routine(codeblock_t *block, int is_stos, int shift, int a32, int (*run
     host_arm64_MUL_W(block, REG_W2, REP_ELEMCYC, REG_W0);
     host_arm64_SUB_REG(block, REP_CYCLES, REP_CYCLES, REG_W2, 0);
 
-    if (is_stos) {
-        /*A tracked page is filled by rep_stos_tracked_fill()*/
-        host_arm64_CMPX_IMM(block, REG_X5, 0);
-        tracked = host_arm64_BNE_(block);
-    }
+    /*A tracked page is filled or copied via rep_stos_tracked_fill() /
+      rep_movs_tracked_copy()*/
+    host_arm64_CMPX_IMM(block, is_stos ? REG_X5 : REG_X16, 0);
+    tracked = host_arm64_BNE_(block);
 
     /*Copy. Forward runs move 16 bytes at a time unless the destination
       starts less than 16 bytes after the source, where a later element
@@ -1384,32 +1452,39 @@ build_rep_routine(codeblock_t *block, int is_stos, int shift, int a32, int (*run
     to_break[0] = host_arm64_BLT_(block);
     host_arm64_B(block, loop);
 
+    host_arm64_branch_set_offset(tracked, &block_write_data[block_pos]);
+    host_arm64_STP_PREIDX_X(block, REG_X29, REG_X30, REG_XSP, -16);
+    host_arm64_STP_PREIDX_X(block, REG_X3, REG_X4, REG_XSP, -16);
+    host_arm64_STP_PREIDX_X(block, REG_X8, REG_X9, REG_XSP, -16);
+    host_arm64_STP_PREIDX_X(block, REG_X10, REG_X11, REG_XSP, -16);
+    host_arm64_STP_PREIDX_X(block, REG_X12, REG_X13, REG_XSP, -16);
+    host_arm64_STP_PREIDX_X(block, REG_X14, REG_X15, REG_XSP, -16);
+    host_arm64_STP_PREIDX_X(block, REG_X17, REG_X1, REG_XSP, -16);
     if (is_stos) {
-        host_arm64_branch_set_offset(tracked, &block_write_data[block_pos]);
-        host_arm64_STP_PREIDX_X(block, REG_X29, REG_X30, REG_XSP, -16);
-        host_arm64_STP_PREIDX_X(block, REG_X3, REG_X4, REG_XSP, -16);
-        host_arm64_STP_PREIDX_X(block, REG_X8, REG_X9, REG_XSP, -16);
-        host_arm64_STP_PREIDX_X(block, REG_X10, REG_X11, REG_XSP, -16);
-        host_arm64_STP_PREIDX_X(block, REG_X12, REG_X13, REG_XSP, -16);
-        host_arm64_STP_PREIDX_X(block, REG_X14, REG_X15, REG_XSP, -16);
-        host_arm64_STP_PREIDX_X(block, REG_X17, REG_X1, REG_XSP, -16);
         host_arm64_MOV_REG(block, REG_W2, REG_W0, 0);
         host_arm64_MOVX_REG(block, REG_X0, REG_X5, 0);
         host_arm64_MOV_REG(block, REG_W1, REG_W3, 0);
         host_arm64_MOV_REG(block, REG_W3, REP_STEP, 0);
         host_arm64_MOV_REG(block, REG_W4, REP_VAL, 0);
         host_arm64_call(block, (void *) rep_stos_tracked_fill);
-        host_arm64_LDP_POSTIDX_X(block, REG_X17, REG_X1, REG_XSP, 16);
-        host_arm64_LDP_POSTIDX_X(block, REG_X14, REG_X15, REG_XSP, 16);
-        host_arm64_LDP_POSTIDX_X(block, REG_X12, REG_X13, REG_XSP, 16);
-        host_arm64_LDP_POSTIDX_X(block, REG_X10, REG_X11, REG_XSP, 16);
-        host_arm64_LDP_POSTIDX_X(block, REG_X8, REG_X9, REG_XSP, 16);
-        host_arm64_LDP_POSTIDX_X(block, REG_X3, REG_X4, REG_XSP, 16);
-        host_arm64_LDP_POSTIDX_X(block, REG_X29, REG_X30, REG_XSP, 16);
-        host_arm64_CMP_REG(block, REP_CYCLES, REP_END);
-        to_break[2] = host_arm64_BLT_(block);
-        host_arm64_B(block, loop);
+    } else {
+        host_arm64_MOV_REG(block, REG_W3, REG_W0, 0);
+        host_arm64_MOVX_REG(block, REG_X0, REG_X16, 0);
+        host_arm64_MOVX_REG(block, REG_X1, REG_X6, 0);
+        host_arm64_MOVX_REG(block, REG_X2, REG_X5, 0);
+        host_arm64_MOV_REG(block, REG_W4, REP_STEP, 0);
+        host_arm64_call(block, (void *) rep_movs_tracked_copy);
     }
+    host_arm64_LDP_POSTIDX_X(block, REG_X17, REG_X1, REG_XSP, 16);
+    host_arm64_LDP_POSTIDX_X(block, REG_X14, REG_X15, REG_XSP, 16);
+    host_arm64_LDP_POSTIDX_X(block, REG_X12, REG_X13, REG_XSP, 16);
+    host_arm64_LDP_POSTIDX_X(block, REG_X10, REG_X11, REG_XSP, 16);
+    host_arm64_LDP_POSTIDX_X(block, REG_X8, REG_X9, REG_XSP, 16);
+    host_arm64_LDP_POSTIDX_X(block, REG_X3, REG_X4, REG_XSP, 16);
+    host_arm64_LDP_POSTIDX_X(block, REG_X29, REG_X30, REG_XSP, 16);
+    host_arm64_CMP_REG(block, REP_CYCLES, REP_END);
+    to_break[2] = host_arm64_BLT_(block);
+    host_arm64_B(block, loop);
 
     /*Elements through the interpreter's loop*/
     rep_patch_list(slow, nr_slow, &block_write_data[block_pos]);
@@ -1454,7 +1529,7 @@ build_rep_routine(codeblock_t *block, int is_stos, int shift, int a32, int (*run
 
     /*Out of cycles: carry on if the count ran out on the same element,
       otherwise leave the block to restart the instruction*/
-    rep_patch_list(to_break, is_stos ? 3 : 2, &block_write_data[block_pos]);
+    rep_patch_list(to_break, 3, &block_write_data[block_pos]);
     rep_writeback(block, is_stos, a32);
     host_arm64_CMP_IMM(block, REP_CNT, 0);
     branch = host_arm64_BEQ_(block);

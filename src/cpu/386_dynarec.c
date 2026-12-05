@@ -1226,11 +1226,6 @@ exec386_dynarec_dyn(const int dbg)
     int      hash      = HASH(phys_addr);
     codeblock_t *block = &codeblock[codeblock_hash[hash]];
     int valid_block = 0;
-#if defined(__GNUC__) || defined(__clang__)
-    /* A block not compiled yet runs from its list (codeblock_dec[]), in
-       another cache line than the lookup's fields: both are fetched at once */
-    __builtin_prefetch(&CODEBLOCK_DEC(block)[0]);
-#endif
 #    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
     /* Only a path that ends in compiled code sets it again. */
     codegen_link_slot_t *from = link_from;
@@ -1330,10 +1325,9 @@ exec386_dynarec_dyn(const int dbg)
            opcode its start found out of the family, and one that gave up
            its fixed slots for its time to try them again. */
         if (valid_block && !put_back &&
-            ((((block->flags & (CODEBLOCK_WAS_RECOMPILED | CODEBLOCK_IN_DIRTY_LIST | CODEBLOCK_HAS_PAGE2)) ^ CODEBLOCK_WAS_RECOMPILED) |
+            ((((block->flags & (CODEBLOCK_WAS_RECOMPILED | CODEBLOCK_IN_DIRTY_LIST | CODEBLOCK_HAS_PAGE2 | CODEBLOCK_FAMILY_NOFIX)) ^ CODEBLOCK_WAS_RECOMPILED) |
               ((block->TOP ^ cpu_state.TOP) & ((block->flags & CODEBLOCK_STATIC_TOP) ? 7 : 0))) |
-             (block->page_mask & *block->dirty_mask) | block->family_miss |
-             (block->flags & CODEBLOCK_FAMILY_NOFIX))) {
+             (block->page_mask & *block->dirty_mask) | block->family_miss)) {
             page_t *page = &pages[phys_addr >> 12];
 
             /* This block keeps getting its freshly-compiled code rewritten
@@ -1464,25 +1458,31 @@ exec386_dynarec_dyn(const int dbg)
            changed in that time is still being rewritten: it waits another
            while (codeblock_t::smc_sum). A checked block keeps its entry
            check instead. */
-        if (valid_block && ((block->flags & (CODEBLOCK_BYTE_MASK | CODEBLOCK_WAS_RECOMPILED | CODEBLOCK_IN_DIRTY_LIST | CODEBLOCK_CHECKED)) == (CODEBLOCK_BYTE_MASK | CODEBLOCK_WAS_RECOMPILED)) &&
-            ((tsc - block->compiled_tsc) > SMC_BYTE_MASK_DECAY)) {
+        if (UNLIKELY(valid_block &&
+                     ((block->flags & (CODEBLOCK_BYTE_MASK | CODEBLOCK_WAS_RECOMPILED | CODEBLOCK_IN_DIRTY_LIST | CODEBLOCK_CHECKED)) == (CODEBLOCK_BYTE_MASK | CODEBLOCK_WAS_RECOMPILED)) &&
+                     ((tsc - block->compiled_tsc) > SMC_BYTE_MASK_DECAY))) {
+            page_t        *page        = &pages[phys_addr >> 12];
+            const uint64_t chunk_mask  = (uint64_t) 1 << ((phys_addr >> 6) & 63);
+            int            page_active = !!(page->dirty_mask & chunk_mask) || codegen_page_flushed_since(phys_addr, block->compiled_tsc);
+
+            if (!page_active && block->page_mask2 && (block->phys_2 != -1)) {
+                const uint64_t chunk_mask2 = (uint64_t) 1 << ((block->phys_2 >> 6) & 63);
+
+                page_active = !!(pages[block->phys_2 >> 12].dirty_mask & chunk_mask2) || codegen_page_flushed_since(block->phys_2, block->compiled_tsc);
+            }
             const uint32_t sum = codegen_block_chunk_sum(block);
 
-            if (sum != block->smc_sum) {
+            if (page_active || (sum != block->smc_sum)) {
                 block->smc_sum      = sum;
                 block->compiled_tsc = tsc;
-            }
-        }
-        if (valid_block && ((block->flags & (CODEBLOCK_BYTE_MASK | CODEBLOCK_WAS_RECOMPILED | CODEBLOCK_IN_DIRTY_LIST | CODEBLOCK_CHECKED)) == (CODEBLOCK_BYTE_MASK | CODEBLOCK_WAS_RECOMPILED)) &&
-            ((tsc - block->compiled_tsc) > SMC_BYTE_MASK_DECAY)) {
-            page_t *page = &pages[phys_addr >> 12];
-
-            block->flags &= ~(CODEBLOCK_WAS_RECOMPILED | CODEBLOCK_BYTE_MASK | CODEBLOCK_NO_IMMEDIATES | CODEBLOCK_ALU_FAMILY | CODEBLOCK_ALU_FAMILY_C | CODEBLOCK_FAMILY_RETIME | CODEBLOCK_FAMILY_NOFIX);
-            block->dirty_mask  = &page->dirty_mask;
-            block->dirty_mask2 = NULL;
+            } else {
+                block->flags &= ~(CODEBLOCK_WAS_RECOMPILED | CODEBLOCK_BYTE_MASK | CODEBLOCK_NO_IMMEDIATES | CODEBLOCK_ALU_FAMILY | CODEBLOCK_ALU_FAMILY_C | CODEBLOCK_FAMILY_RETIME | CODEBLOCK_FAMILY_NOFIX);
+                block->dirty_mask  = &page->dirty_mask;
+                block->dirty_mask2 = NULL;
 #        ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
-            codegen_link_block_changed(block);
+                codegen_link_block_changed(block);
 #        endif
+            }
         }
     }
 
@@ -1496,7 +1496,7 @@ exec386_dynarec_dyn(const int dbg)
         const int link = codegen_block_link;
 
 #        if defined(__aarch64__) || defined(_M_ARM64)
-        if (link) {
+        if (UNLIKELY(idle_anchor || idle_slice_start) && link) {
             /* A reset the slice's timer run raised before the lookup is done
                with: the block found is the one at the reset vector */
             x86_was_reset = 0;

@@ -2486,7 +2486,7 @@ writememwl(uint32_t addr, uint16_t val)
             return;
         }
 
-        a          = mmutranslate_write(addr);
+        a          = mmutranslate_write_cached(addr);
         addr64a[0] = (uint32_t) a;
 
         if (a > 0xffffffffULL)
@@ -2823,7 +2823,7 @@ writememll(uint32_t addr, uint32_t val)
             return;
         }
 
-        a          = mmutranslate_write(addr);
+        a          = mmutranslate_write_cached(addr);
         addr64a[0] = (uint32_t) a;
 
         if (a > 0xffffffffULL)
@@ -3192,7 +3192,7 @@ writememql(uint32_t addr, uint64_t val)
             return;
         }
 
-        a = mmutranslate_write(addr);
+        a = mmutranslate_write_cached(addr);
         if (a > 0xffffffffULL)
             return;
         addr64a[0] = (uint32_t) a;

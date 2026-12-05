@@ -194,6 +194,7 @@ extern uint16_t (*codeblock_dec)[CODEBLOCK_DEC_NR];
   loop's head (codegen_follow_jcc())*/
 #define CODEGEN_JCC_BACK 512
 extern uint32_t codegen_block_chunk_sum(const codeblock_t *block);
+extern int      codegen_page_flushed_since(uint32_t phys_addr, uint64_t since_tsc);
 extern void     codegen_block_note_written(codeblock_t *block);
 extern int      codegen_family_beyond_ok(const codeblock_t *block, uint32_t addr);
 /*1 if a byte from addr on (in the block's first two chunks, the second one

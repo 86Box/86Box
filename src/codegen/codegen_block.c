@@ -171,6 +171,12 @@ typedef struct smc_page_t {
 } smc_page_t;
 static smc_page_t smc_pages[SMC_PAGES];
 
+typedef struct page_flush_rec_t {
+    uint32_t page;
+    uint64_t tsc;
+} page_flush_rec_t;
+static page_flush_rec_t page_flushes[SMC_PAGES];
+
 /*The block codegen_check_flush() leaves alone: one that has just swapped
   its code for a kept version matching the bytes now there
   (codegen_block_swap_version())*/
@@ -381,6 +387,10 @@ block_version_free(uint16_t nr)
     if ((v->state == BLOCK_VERSION_KEPT) && v->head_mem_block)
         codegen_allocator_free_version(v->head_mem_block);
     v->head_mem_block       = NULL;
+    v->family_mask          = 0;
+    v->family_mask2         = 0;
+    v->flags                = 0;
+    v->checked              = 0;
     block_version_set_state(v, BLOCK_VERSION_FREE);
     v->next                 = block_version_free_list;
     block_version_free_list = nr;
@@ -497,6 +507,41 @@ block_version_chunk_matches(uint32_t phys, const uint8_t *exec, uint64_t mask, c
             return 0;
     }
 #endif
+    return 1;
+}
+
+static inline int
+alu_family_same_kind(uint8_t was, uint8_t now)
+{
+    if (now == was)
+        return 1;
+    const int was5 = (was == 0x05) || (was == 0x0d) || (was == 0x25) || (was == 0x2d) || (was == 0x35);
+    const int now5 = (now == 0x05) || (now == 0x0d) || (now == 0x25) || (now == 0x2d) || (now == 0x35);
+    if (was5 && now5)
+        return 1;
+    if (((was == 0x15) || (was == 0x1d)) && ((now == 0x15) || (now == 0x1d)))
+        return 1;
+    return 0;
+}
+
+static int
+block_version_chunk_matches_family(uint32_t phys, const uint8_t *exec, uint64_t page_mask, uint64_t family_mask, const uint8_t *code, int retime)
+{
+    if (!block_version_chunk_matches(phys, exec, page_mask, code))
+        return 0;
+    if (!family_mask)
+        return 1;
+    const uint8_t *fetch = _mem_exec[phys >> MEM_GRANULARITY_BITS];
+    if (!fetch || (fetch != exec))
+        return 0;
+    fetch = &fetch[(phys & MEM_GRANULARITY_MASK) & ~0x3f];
+    uint64_t fm = family_mask;
+    while (fm) {
+        const int c = __builtin_ctzll(fm);
+        fm &= fm - 1;
+        if (retime ? codegen_alu_family_bad_c[fetch[c]] : !alu_family_same_kind(code[c], fetch[c]))
+            return 0;
+    }
     return 1;
 }
 
@@ -1162,6 +1207,7 @@ codegen_reset(void)
     if (block_chunk_page)
         memset(block_chunk_page, 0, block_chunk_page_nr * sizeof(uint32_t));
     memset(smc_pages, 0, sizeof(smc_pages));
+    memset(page_flushes, 0, sizeof(page_flushes));
 
     for (c = 1; c < BLOCK_SIZE; c++) {
         codeblock_t *block = &codeblock[c];
@@ -1689,6 +1735,48 @@ codegen_delete_random_block(int required_mem_block)
     }
 }
 
+#ifdef CODEGEN_BACKEND_HAS_ENTRY_CHECK
+/*Returns 1 if a checked untracked block's current version still matches
+  guest memory (including family opcodes and NOFIX state).*/
+static int
+block_checked_cur_matches(codeblock_t *block)
+{
+    const uint16_t cur  = block_version_cur[get_block_nr(block)];
+    const uint8_t *exec = _mem_exec[block->phys >> MEM_GRANULARITY_BITS];
+
+    if (!cur || !exec || (exec != block_versions[cur].exec))
+        return 0;
+
+    const block_version_t *v    = &block_versions[cur];
+    const uint8_t         *code = &exec[(block->phys & MEM_GRANULARITY_MASK) & ~0x3f];
+
+    if ((v->flags & CODEBLOCK_FAMILY_FIXED_CODE) && (block->flags & CODEBLOCK_FAMILY_NOFIX))
+        return 0;
+    for (int c = 0; c < v->chk_nr; c++) {
+        uint64_t word;
+
+        memcpy(&word, &code[v->chk_word[c] * 8], sizeof(word));
+        if ((word ^ v->chk[c * 2]) & v->chk[c * 2 + 1])
+            return 0;
+    }
+    if (v->family_mask) {
+        uint64_t fm = v->family_mask;
+
+        while (fm) {
+            const int bit = __builtin_ctzll(fm);
+            fm &= fm - 1;
+            if (codegen_alu_family_bad_c[code[bit]])
+                return 0;
+        }
+    }
+    if (v->family_mask2 &&
+        ((v->phys_2 != block_version_phys_2(block)) ||
+         !block_version_chunk_matches_family(v->phys_2, v->exec_2, 0, v->family_mask2, &v->code[64], 1)))
+        return 0;
+    return 1;
+}
+#endif
+
 /*A block on the page's first list, as the flush tests and invalidates it*/
 static void
 check_flush_block(codeblock_t *block)
@@ -1704,8 +1792,10 @@ check_flush_block(codeblock_t *block)
             invalidate_block(block);
     }
 #ifdef CODEGEN_BACKEND_HAS_ENTRY_CHECK
-    else if ((block->dirty_mask == &block_untracked_mask) && block->head_mem_block && block_checked_written(block))
-        block_checked_invalidate(block);
+    else if ((block->dirty_mask == &block_untracked_mask) && block->head_mem_block && block_checked_written(block)) {
+        if (!block_checked_cur_matches(block))
+            block_checked_invalidate(block);
+    }
 #endif
 }
 
@@ -1777,6 +1867,13 @@ codegen_check_flush(page_t *page, UNUSED(uint64_t mask), UNUSED(uint32_t phys_ad
     uint64_t       chunks                 = 0;
     int            remove_from_evict_list = 0;
     int            whole                  = !lists_nr || (page->mem == page_ff) || (page->byte_dirty_mask != block_chunk_lists[lists_nr].mask_base);
+
+    {
+        page_flush_rec_t *pf = &page_flushes[page_nr & (SMC_PAGES - 1)];
+
+        pf->page = page_nr;
+        pf->tsc  = tsc;
+    }
 
     /*The chunks with dirty bytes*/
     for (int c = 0; !whole && (c < 64); c++) {
@@ -1900,6 +1997,15 @@ codegen_block_chunk_sum(const codeblock_t *block)
         sum = (sum ^ q) * 0x9e3779b97f4a7c15ull;
     }
     return (uint32_t) (sum >> 32);
+}
+
+int
+codegen_page_flushed_since(uint32_t phys_addr, uint64_t since_tsc)
+{
+    const uint32_t          page_nr = phys_addr >> 12;
+    const page_flush_rec_t *pf      = &page_flushes[page_nr & (SMC_PAGES - 1)];
+
+    return (pf->page == page_nr) && (pf->tsc > since_tsc);
 }
 
 void
@@ -2358,13 +2464,29 @@ block_version_checked_start(codeblock_t *block, uint64_t page_mask2_compiled)
     const uint64_t *dirty = &pages[block->phys >> 12].byte_dirty_mask[(block->phys >> PAGE_BYTE_MASK_SHIFT) & PAGE_BYTE_MASK_OFFSET_MASK];
     block_version_t *v;
     uint16_t         nr;
+    uint64_t         fm  = 0;
+    uint64_t         fm2 = 0;
+
+    for (int c = 0; c < codegen_alu_family_nr; c++) {
+        const uint32_t a = codegen_alu_family_addr[c];
+
+        if ((a - (block->phys & ~0x3f)) >= 128)
+            continue;
+        if (!((a ^ block->phys) & ~0x3f))
+            fm |= (uint64_t) 1 << (a & 0x3f);
+        else
+            fm2 |= (uint64_t) 1 << (a & 0x3f);
+    }
+
+    const int retime = !!(block->flags & CODEBLOCK_FAMILY_RETIME);
 
     if (!block_version_start_ok || (block->page_mask2 != page_mask2_compiled) ||
+        (fm2 && !block->page_mask2) ||
         (dirty[0] & block->page_mask) || (block->page_mask2 && (dirty[1] & block->page_mask2)) ||
-        !block_version_chunk_matches(block->phys, block_version_start_exec, block->page_mask, block_version_start_code) ||
+        !block_version_chunk_matches_family(block->phys, block_version_start_exec, block->page_mask, fm, block_version_start_code, retime) ||
         (block->page_mask2 &&
          ((block->phys_2 != block_version_start_phys_2) ||
-          !block_version_chunk_matches(block->phys_2, block_version_start_exec_2, block->page_mask2, &block_version_start_code[64]))))
+          !block_version_chunk_matches_family(block->phys_2, block_version_start_exec_2, block->page_mask2, fm2, &block_version_start_code[64], retime))))
         return;
     nr = block_version_alloc();
     if (!nr)
@@ -2377,6 +2499,8 @@ block_version_checked_start(codeblock_t *block, uint64_t page_mask2_compiled)
     v->head_mem_block = block->head_mem_block;
     v->page_mask      = block->page_mask;
     v->page_mask2     = block->page_mask2;
+    v->family_mask    = fm;
+    v->family_mask2   = fm2;
     v->phys_2         = block->phys_2;
     v->owner          = get_block_nr(block);
     v->status         = block->status;
@@ -2479,8 +2603,8 @@ codegen_block_end_recompile(codeblock_t *block)
         block_version_t *v = &block_versions[block_version_checked_nr];
 
         codegen_entry_check.nr                  = 0;
-        v->flags                                = block->flags & (CODEBLOCK_HAS_FPU | CODEBLOCK_STATIC_TOP);
-        v->state                                = BLOCK_VERSION_CURRENT;
+        v->flags                                = block->flags & (CODEBLOCK_HAS_FPU | CODEBLOCK_STATIC_TOP | CODEBLOCK_FAMILY_FIXED_CODE | CODEBLOCK_CALLS_C | CODEBLOCK_LINK_STATE | CODEBLOCK_FAMILY_RETIME);
+        block_version_set_state(v, BLOCK_VERSION_CURRENT);
         block_version_cur[get_block_nr(block)] = block_version_checked_nr;
         return;
     }
@@ -2532,7 +2656,7 @@ codegen_block_end_recompile(codeblock_t *block)
                 v->status                             = block->status;
                 /*With whether its code calls C or changes IF and TF, which
                   the link routine's slot hints follow*/
-                v->flags                              = block->flags & (CODEBLOCK_HAS_FPU | CODEBLOCK_STATIC_TOP | CODEBLOCK_FAMILY_FIXED_CODE | CODEBLOCK_CALLS_C | CODEBLOCK_LINK_STATE);
+                v->flags                              = block->flags & (CODEBLOCK_HAS_FPU | CODEBLOCK_STATIC_TOP | CODEBLOCK_FAMILY_FIXED_CODE | CODEBLOCK_CALLS_C | CODEBLOCK_LINK_STATE | CODEBLOCK_FAMILY_RETIME);
                 v->TOP                                = block->TOP;
                 v->checked = 0;
                 block_version_set_state(v, BLOCK_VERSION_CURRENT);
@@ -2560,12 +2684,12 @@ codegen_block_restore_version(codeblock_t *block)
             ((v->status & cpu_cur_status & CPU_STATUS_MASK) != (cpu_cur_status & CPU_STATUS_MASK)) ||
             ((v->flags & CODEBLOCK_STATIC_TOP) && (v->TOP != (cpu_state.TOP & 7))) ||
             ((v->flags & CODEBLOCK_FAMILY_FIXED_CODE) && (block->flags & CODEBLOCK_FAMILY_NOFIX)) ||
-            !block_version_chunk_matches(block->phys, v->exec, v->page_mask | v->family_mask, v->code)) {
+            !block_version_chunk_matches_family(block->phys, v->exec, v->page_mask, v->family_mask, v->code, !!(v->flags & CODEBLOCK_FAMILY_RETIME))) {
             link = &v->next;
             continue;
         }
         if ((v->page_mask2 || v->family_mask2) && ((v->phys_2 != block_version_phys_2(block)) ||
-                              !block_version_chunk_matches(v->phys_2, v->exec_2, v->page_mask2 | v->family_mask2, &v->code[64]))) {
+                              !block_version_chunk_matches_family(v->phys_2, v->exec_2, v->page_mask2, v->family_mask2, &v->code[64], !!(v->flags & CODEBLOCK_FAMILY_RETIME)))) {
             link = &v->next;
             continue;
         }
@@ -2592,7 +2716,7 @@ codegen_block_restore_version(codeblock_t *block)
         block->dirty_mask     = &page->byte_dirty_mask[(block->phys >> PAGE_BYTE_MASK_SHIFT) & PAGE_BYTE_MASK_OFFSET_MASK];
         block_chk_dirty_sync(block);
         block->dirty_mask2    = NULL;
-        block->flags          = (block->flags & ~(CODEBLOCK_HAS_FPU | CODEBLOCK_STATIC_TOP | CODEBLOCK_FAMILY_FIXED_CODE | CODEBLOCK_CALLS_C | CODEBLOCK_LINK_STATE)) | v->flags | CODEBLOCK_WAS_RECOMPILED;
+        block->flags          = (block->flags & ~(CODEBLOCK_HAS_FPU | CODEBLOCK_STATIC_TOP | CODEBLOCK_FAMILY_FIXED_CODE | CODEBLOCK_CALLS_C | CODEBLOCK_LINK_STATE)) | (v->flags & ~CODEBLOCK_FAMILY_RETIME) | CODEBLOCK_WAS_RECOMPILED;
         /* Restoring a kept version is cheap (a few memcmp calls), unlike a
            real recompile: do not let it count as an SMC-thrash strike if
            it gets invalidated again before being run often from block->data. */
@@ -2648,8 +2772,8 @@ codegen_block_swap_version(codeblock_t *block, page_t *page, uint32_t phys_addr)
 
     /*Bytes written back as they were (a dword store over the opcode that
       changes only the immediate after it): the block's code still stands*/
-    if (block_version_chunk_matches(block->phys, block_versions[cur].exec, block->page_mask | block_versions[cur].family_mask, block_versions[cur].code) &&
-        (!two || block_version_chunk_matches(phys_2, block_versions[cur].exec_2, block_versions[cur].page_mask2 | block_versions[cur].family_mask2, &block_versions[cur].code[64]))) {
+    if (block_version_chunk_matches_family(block->phys, block_versions[cur].exec, block->page_mask, block_versions[cur].family_mask, block_versions[cur].code, !!(block_versions[cur].flags & CODEBLOCK_FAMILY_RETIME)) &&
+        (!two || block_version_chunk_matches_family(phys_2, block_versions[cur].exec_2, block_versions[cur].page_mask2, block_versions[cur].family_mask2, &block_versions[cur].code[64], !!(block_versions[cur].flags & CODEBLOCK_FAMILY_RETIME)))) {
         /*Counted as the version being put back would be*/
         block->swap_misses = 0;
         block_smc_account(block);
@@ -2675,8 +2799,8 @@ codegen_block_swap_version(codeblock_t *block, page_t *page, uint32_t phys_addr)
             ((v->status & cpu_cur_status & CPU_STATUS_MASK) != (cpu_cur_status & CPU_STATUS_MASK)) ||
             ((v->flags & CODEBLOCK_STATIC_TOP) && (v->TOP != (cpu_state.TOP & 7))) ||
             ((v->flags & CODEBLOCK_FAMILY_FIXED_CODE) && (block->flags & CODEBLOCK_FAMILY_NOFIX)) ||
-            !block_version_chunk_matches(block->phys, v->exec, v->page_mask | v->family_mask, v->code) ||
-            (two && !block_version_chunk_matches(phys_2, v->exec_2, v->page_mask2 | v->family_mask2, &v->code[64]))) {
+            !block_version_chunk_matches_family(block->phys, v->exec, v->page_mask, v->family_mask, v->code, !!(v->flags & CODEBLOCK_FAMILY_RETIME)) ||
+            (two && !block_version_chunk_matches_family(phys_2, v->exec_2, v->page_mask2, v->family_mask2, &v->code[64], !!(v->flags & CODEBLOCK_FAMILY_RETIME)))) {
             link = &v->next;
             continue;
         }
@@ -2702,7 +2826,7 @@ codegen_block_swap_version(codeblock_t *block, page_t *page, uint32_t phys_addr)
         block->page_mask2     = v->page_mask2;
         block->status         = v->status;
         block->TOP            = v->TOP;
-        block->flags          = (block->flags & ~(CODEBLOCK_HAS_FPU | CODEBLOCK_STATIC_TOP | CODEBLOCK_FAMILY_FIXED_CODE | CODEBLOCK_CALLS_C | CODEBLOCK_LINK_STATE)) | v->flags | CODEBLOCK_WAS_RECOMPILED;
+        block->flags          = (block->flags & ~(CODEBLOCK_HAS_FPU | CODEBLOCK_STATIC_TOP | CODEBLOCK_FAMILY_FIXED_CODE | CODEBLOCK_CALLS_C | CODEBLOCK_LINK_STATE)) | (v->flags & ~CODEBLOCK_FAMILY_RETIME) | CODEBLOCK_WAS_RECOMPILED;
         block->runs_left      = 0;
         page->byte_code_present_mask[(block->phys >> PAGE_BYTE_MASK_SHIFT) & PAGE_BYTE_MASK_OFFSET_MASK] |= block->page_mask;
         if (two)
@@ -2775,12 +2899,12 @@ block_version_put_back(codeblock_t *block)
             ((v->status & cpu_cur_status & CPU_STATUS_MASK) != (cpu_cur_status & CPU_STATUS_MASK)) ||
             ((v->flags & CODEBLOCK_STATIC_TOP) && (v->TOP != (cpu_state.TOP & 7))) ||
             ((v->flags & CODEBLOCK_FAMILY_FIXED_CODE) && (block->flags & CODEBLOCK_FAMILY_NOFIX)) ||
-            !block_version_chunk_matches(block->phys, v->exec, v->page_mask | v->family_mask, v->code)) {
+            !block_version_chunk_matches_family(block->phys, v->exec, v->page_mask, v->family_mask, v->code, !!(v->flags & CODEBLOCK_FAMILY_RETIME))) {
             link = &v->next;
             continue;
         }
         if ((v->page_mask2 || v->family_mask2) && ((v->phys_2 != block_version_phys_2(block)) ||
-                              !block_version_chunk_matches(v->phys_2, v->exec_2, v->page_mask2 | v->family_mask2, &v->code[64]))) {
+                              !block_version_chunk_matches_family(v->phys_2, v->exec_2, v->page_mask2, v->family_mask2, &v->code[64], !!(v->flags & CODEBLOCK_FAMILY_RETIME)))) {
             link = &v->next;
             continue;
         }
@@ -2804,7 +2928,7 @@ block_version_put_back(codeblock_t *block)
         block->status         = v->status;
         block->TOP            = v->TOP;
         block->dirty_mask2    = NULL;
-        block->flags          = (block->flags & ~(CODEBLOCK_HAS_FPU | CODEBLOCK_STATIC_TOP | CODEBLOCK_FAMILY_FIXED_CODE | CODEBLOCK_CALLS_C | CODEBLOCK_LINK_STATE)) | v->flags | CODEBLOCK_WAS_RECOMPILED;
+        block->flags          = (block->flags & ~(CODEBLOCK_HAS_FPU | CODEBLOCK_STATIC_TOP | CODEBLOCK_FAMILY_FIXED_CODE | CODEBLOCK_CALLS_C | CODEBLOCK_LINK_STATE)) | (v->flags & ~CODEBLOCK_FAMILY_RETIME) | CODEBLOCK_WAS_RECOMPILED;
         block->runs_left      = 0;
         /*A miss the code it held set is not this version's*/
         block->family_miss    = 0;
@@ -2818,6 +2942,11 @@ block_version_put_back(codeblock_t *block)
 #    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
         codegen_link_block_changed(block);
 #    endif
+        if (v->checked && block_checked_written(block)) {
+            check_flush_keep = block;
+            codegen_check_flush(page, page->dirty_mask, block->phys);
+            check_flush_keep = NULL;
+        }
         return 1;
     }
     return 0;
@@ -2849,6 +2978,7 @@ block_checked_invalidate(codeblock_t *block)
         block_checked_cooldown       = cooldown;
     } else
         block->smc_cooldown_until = cooldown;
+    codegen_block_note_written(block);
     block_checked_drop_code(block);
 }
 
@@ -2887,6 +3017,105 @@ codegen_block_put_back(codeblock_t *block)
     return block_version_put_back(block);
 }
 
+/*Swap a kept checked version into block in-place while it remains on its page
+  lists, avoiding remove_from_block_list / add_to_block_list / end-mask rebuild.
+  Returns 1 if a matching kept version was swapped in.*/
+static int
+block_checked_swap_in_place(codeblock_t *block, int written)
+{
+    const uint32_t block_nr = get_block_nr(block);
+    const uint16_t cur      = block_version_cur[block_nr];
+    uint16_t      *link     = &block_version_kept[block_nr];
+    page_t        *page     = &pages[block->phys >> 12];
+    const int      has_p2   = !!(block->flags & CODEBLOCK_HAS_PAGE2);
+
+    if (!cur || !*link || !(block->flags & CODEBLOCK_IN_PAGE_LIST) ||
+        (block->dirty_mask != &block_untracked_mask) || !block->head_mem_block)
+        return 0;
+
+    while (*link) {
+        uint16_t         nr = *link;
+        block_version_t *v  = &block_versions[nr];
+
+        if (!v->checked || (!!v->page_mask2 != has_p2) ||
+            (v->page_mask2 && (v->phys_2 != block->phys_2)) ||
+            (v->cs_sel != CS) || ((v->status ^ cpu_cur_status) & CPU_STATUS_FLAGS) ||
+            ((v->status & cpu_cur_status & CPU_STATUS_MASK) != (cpu_cur_status & CPU_STATUS_MASK)) ||
+            ((v->flags & CODEBLOCK_STATIC_TOP) && (v->TOP != (cpu_state.TOP & 7))) ||
+            ((v->flags & CODEBLOCK_FAMILY_FIXED_CODE) && (block->flags & CODEBLOCK_FAMILY_NOFIX)) ||
+            !block_version_chunk_matches_family(block->phys, v->exec, v->page_mask, v->family_mask, v->code, !!(v->flags & CODEBLOCK_FAMILY_RETIME)) ||
+            ((v->page_mask2 || v->family_mask2) && ((v->phys_2 != block_version_phys_2(block)) ||
+             !block_version_chunk_matches_family(v->phys_2, v->exec_2, v->page_mask2, v->family_mask2, &v->code[64], !!(v->flags & CODEBLOCK_FAMILY_RETIME))))) {
+            link = &v->next;
+            continue;
+        }
+
+        block_smc_account(block);
+        if (written)
+            codegen_block_note_written(block);
+
+        *link                       = v->next;
+        v->next                     = 0;
+        block_version_set_state(v, BLOCK_VERSION_CURRENT);
+        block_version_cur[block_nr] = nr;
+
+        block_version_set_state(&block_versions[cur], BLOCK_VERSION_KEPT);
+        block_versions[cur].next     = block_version_kept[block_nr];
+        block_version_kept[block_nr] = cur;
+        {
+            uint16_t k;
+            int      c = 1;
+
+            for (k = cur; block_versions[k].next; k = block_versions[k].next) {
+                if (++c > BLOCK_VERSION_PER_BLOCK) {
+                    uint16_t oldest          = block_versions[k].next;
+                    block_versions[k].next   = 0;
+                    block_versions[oldest].next = 0;
+                    block_version_free(oldest);
+                    break;
+                }
+            }
+        }
+
+        block->head_mem_block = v->head_mem_block;
+        block->data           = codeblock_allocator_get_ptr(v->head_mem_block);
+        block->page_mask      = v->page_mask;
+        block->page_mask2     = v->page_mask2;
+        block->status         = v->status;
+        block->TOP            = v->TOP;
+        block->flags          = (block->flags & ~(CODEBLOCK_HAS_FPU | CODEBLOCK_STATIC_TOP | CODEBLOCK_FAMILY_FIXED_CODE | CODEBLOCK_CALLS_C | CODEBLOCK_LINK_STATE)) | (v->flags & ~CODEBLOCK_FAMILY_RETIME) | CODEBLOCK_WAS_RECOMPILED;
+        block->runs_left      = 0;
+        block->family_miss    = 0;
+
+        {
+            const int offset = (block->phys >> PAGE_BYTE_MASK_SHIFT) & PAGE_BYTE_MASK_OFFSET_MASK;
+
+            page_store_fast_clear(page);
+            page->byte_code_present_mask[offset] |= block->page_mask ? block->page_mask : ((uint64_t) 1 << (block->phys & PAGE_BYTE_MASK_MASK));
+        }
+        if (block->page_mask2 && (block->phys_2 != -1)) {
+            page_t   *page_2  = &pages[block->phys_2 >> 12];
+            const int offset2 = (block->phys_2 >> PAGE_BYTE_MASK_SHIFT) & PAGE_BYTE_MASK_OFFSET_MASK;
+
+            page_store_fast_clear(page_2);
+            page_2->byte_code_present_mask[offset2] |= block->page_mask2;
+        }
+
+        block_chk_dirty_sync(block);
+        block_version_owner_sync(block_nr);
+#    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
+        codegen_link_block_changed(block);
+#    endif
+        if (written || block_checked_written(block)) {
+            check_flush_keep = block;
+            codegen_check_flush(page, page->dirty_mask, block->phys);
+            check_flush_keep = NULL;
+        }
+        return 1;
+    }
+    return 0;
+}
+
 /*A checked block about to run. Unless its current code is marked by writes,
   the bytes its current version was compiled from are compared with guest
   memory, through the mapping they were compiled under, as its code does on a
@@ -2901,33 +3130,32 @@ codegen_block_put_back(codeblock_t *block)
 int
 codegen_block_check(codeblock_t *block)
 {
-    const uint16_t cur     = block_version_cur[get_block_nr(block)];
-    const uint8_t *exec    = _mem_exec[block->phys >> MEM_GRANULARITY_BITS];
-    const int      written = block_checked_written(block);
-    int            same    = 0;
+    const int written = block_checked_written(block);
+    int       same    = 0;
 
     /*Current code marked by writes (a version compiled before the block was
       checked): only its dirty bits tell, as for any block marked by writes*/
     if (block->dirty_mask != &block_untracked_mask)
         same = 1;
-    else if (cur && (exec == block_versions[cur].exec)) {
-        const block_version_t *v    = &block_versions[cur];
-        const uint8_t         *code = &exec[(block->phys & MEM_GRANULARITY_MASK) & ~0x3f];
-        int                    c;
-
-        for (c = 0; c < v->chk_nr; c++) {
-            uint64_t word;
-
-            memcpy(&word, &code[v->chk_word[c] * 8], sizeof(word));
-            if ((word ^ v->chk[c * 2]) & v->chk[c * 2 + 1])
-                break;
-        }
-        same = (c == v->chk_nr);
-    }
+    else
+        same = block_checked_cur_matches(block);
     if (same && !written)
         return 0;
+    if (same && (block->dirty_mask == &block_untracked_mask) && block->head_mem_block && !(block->flags & CODEBLOCK_IN_DIRTY_LIST)) {
+        block_smc_account(block);
+        block->runs_left = 0;
+        if (written) {
+            codegen_block_note_written(block);
+            check_flush_keep = block;
+            codegen_check_flush(&pages[block->phys >> 12], pages[block->phys >> 12].dirty_mask, block->phys);
+            check_flush_keep = NULL;
+        }
+        return 1;
+    }
     if (block->smc_cooldown_until > tsc)
         return -1;
+    if (block_checked_swap_in_place(block, written))
+        return 1;
 
     block_checked_entering = block;
     if (written)
