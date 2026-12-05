@@ -168,3 +168,30 @@ msgstr[1] "%n breakpoints, linear addresses:"
 
 msgid "Caller ID sent when dialing (number,name)"
 msgstr "Caller ID sent when dialling (number,name)"
+
+msgid "Clear a switch to use the corresponding datasheet behavior."
+msgstr "Clear a switch to use the corresponding datasheet behaviour."
+
+msgid "Optimize intermediate code"
+msgstr "Optimise intermediate code"
+
+msgid "Millimeters"
+msgstr "Millimetres"
+
+msgid "Initialize EISA configuration store"
+msgstr "Initialise EISA configuration store"
+
+msgid "IBM 5145 color CRT"
+msgstr "IBM 5145 colour CRT"
+
+msgid "Color Graphics Option"
+msgstr "Colour Graphics Option"
+
+msgid "Program"
+msgstr "Programme"
+
+msgid "Color bars, or #RRGGBB for a plain color"
+msgstr "Colour bars, or #RRGGBB for a plain colour"
+
+msgid "The test pattern on %1 takes a color as #RRGGBB, or nothing for color bars."
+msgstr "The test pattern on %1 takes a colour as #RRGGBB, or nothing for colour bars."

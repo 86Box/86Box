@@ -57,7 +57,7 @@ TVStationsDialog::TVStationsDialog(const std::vector<tv_station_t> &stations, in
     layout->addWidget(intro);
 
     table = new QTableWidget(0, COL_COUNT, this);
-    table->setHorizontalHeaderLabels({ tr("Channel"), tr("Name"), tr("Type"), tr("Programme") });
+    table->setHorizontalHeaderLabels({ tr("Channel"), tr("Name"), tr("Type"), tr("Program") });
     table->horizontalHeader()->setSectionResizeMode(COL_PROGRAMME, QHeaderView::Stretch);
     table->setColumnWidth(COL_CHANNEL, 170);
     table->setColumnWidth(COL_NAME, 140);
@@ -183,7 +183,7 @@ TVStationsDialog::addRow(const tv_station_t &station)
     auto *browseButton = new QToolButton(programmeCell);
     browseButton->setObjectName(QStringLiteral("browse"));
     browseButton->setText(QStringLiteral("..."));
-    browseButton->setToolTip(tr("Browse..."));
+    browseButton->setToolTip(tr("Browse…"));
     programmeLayout->addWidget(path);
     programmeLayout->addWidget(browseButton);
     table->setCellWidget(row, COL_PROGRAMME, programmeCell);
@@ -232,7 +232,7 @@ TVStationsDialog::updateRow(int row)
             break;
         case TV_STATION_SOURCE_PATTERN:
             path->setEnabled(true);
-            path->setPlaceholderText(tr("Colour bars, or #RRGGBB for a plain colour"));
+            path->setPlaceholderText(tr("Color bars, or #RRGGBB for a plain color"));
             browse->setEnabled(false);
             break;
         case TV_STATION_SOURCE_VIDEO_INPUT:
@@ -323,7 +323,7 @@ TVStationsDialog::accept()
         if (list[i].source == TV_STATION_SOURCE_PATTERN && list[i].path[0] &&
             !QRegularExpression(QStringLiteral("^#[0-9A-Fa-f]{6}$")).match(QString::fromUtf8(list[i].path)).hasMatch()) {
             QMessageBox::warning(this, tr("TV Stations"),
-                                 tr("The test pattern on %1 takes a colour as #RRGGBB, or nothing for colour "
+                                 tr("The test pattern on %1 takes a color as #RRGGBB, or nothing for color "
                                     "bars.")
                                      .arg(channel));
             return;
