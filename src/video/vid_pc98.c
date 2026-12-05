@@ -1317,6 +1317,7 @@ pc98_init(const device_t *info)
     }
 
     d->model = (pc98_model_t) info->local;
+    d->core.has_pegc = d->model == PC98_MODEL_AP2;
     d->continuous_vrtc = (d->model == PC98_MODEL_VX) && machine_get_config_int("continuous_vrtc");
     d->override_cpu_type = (d->model == PC98_MODEL_VX) && machine_get_config_int("override_cpu_type");
     d->ipl   = pc98_ipl_load_for_model(d->model);

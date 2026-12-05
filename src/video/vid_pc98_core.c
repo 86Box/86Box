@@ -472,6 +472,9 @@ pc98_video_reset(pc98_video_t *v)
     memset(v->palette, 0, sizeof(v->palette));
     v->palette_index = 0;
     memset(v->analog_palette, 0, sizeof(v->analog_palette));
+    v->pegc_palette_index  = 0;
+    v->pegc_palette_active = false;
+    memset(v->pegc_palette, 0, sizeof(v->pegc_palette));
     memset(v->txt_scroll, 0, sizeof(v->txt_scroll));
     memset(v->video_ff, 0, sizeof(v->video_ff));
     memset(v->ex_video_ff, 0, sizeof(v->ex_video_ff));
@@ -976,6 +979,13 @@ video_ff_write(pc98_video_t *v, uint8_t data)
 static void
 ex_video_ff_write(pc98_video_t *v, uint8_t data)
 {
+    /* The Ap2 BIOS selects the PEGC before loading its 256-entry DAC.
+     * Its writes share A8h-AEh with the two legacy palettes. */
+    if (v->has_pegc && (data & 0xfeu) == 0x20u) {
+        v->pegc_palette_active = data & 1u;
+        return;
+    }
+
     if ((data & 0xf0) != 0)
         return;
     unsigned reg = (data & 0x0e) >> 1;
@@ -984,6 +994,20 @@ ex_video_ff_write(pc98_video_t *v, uint8_t data)
     if (reg < 4)
         v->ex_video_ff[reg] = data & 1;
     v->egc_enabled = v->ex_video_ff[2];
+}
+
+static uint8_t *
+pc98_palette_register(pc98_video_t *v, unsigned reg)
+{
+    static const unsigned component[] = { 1, 0, 2 }; /* G, R, B */
+
+    if (v->pegc_palette_active)
+        return reg ? &v->pegc_palette[v->pegc_palette_index][component[reg - 1]]
+                   : &v->pegc_palette_index;
+    if (v->ex_video_ff[0])
+        return reg ? &v->analog_palette[v->palette_index][component[reg - 1]]
+                   : &v->palette_index;
+    return &v->palette[reg];
 }
 
 uint8_t
@@ -1015,13 +1039,10 @@ pc98_video_in8(pc98_video_t *v, uint16_t port)
         case 0x00a6:
             return v->cpu_page & 1;
         case 0x00a8:
-            return v->ex_video_ff[0] ? v->palette_index : v->palette[0];
         case 0x00aa:
-            return v->ex_video_ff[0] ? v->analog_palette[v->palette_index][1] : v->palette[1];
         case 0x00ac:
-            return v->ex_video_ff[0] ? v->analog_palette[v->palette_index][0] : v->palette[2];
         case 0x00ae:
-            return v->ex_video_ff[0] ? v->analog_palette[v->palette_index][2] : v->palette[3];
+            return *pc98_palette_register(v, (port - 0x00a8u) >> 1);
         case 0x00a9:
             return pc98_cg_read(v, pc98_font_window_offset(v));
         default:
@@ -1104,28 +1125,12 @@ pc98_video_out8(pc98_video_t *v, uint16_t port, uint8_t data)
             v->cpu_page = data & 1;
             return;
         case 0x00a8:
-            if (v->ex_video_ff[0])
-                v->palette_index = data & 0x0f;
-            else
-                v->palette[0] = data;
-            return;
         case 0x00aa:
-            if (v->ex_video_ff[0])
-                v->analog_palette[v->palette_index][1] = data & 0x0f;
-            else
-                v->palette[1] = data;
-            return;
         case 0x00ac:
-            if (v->ex_video_ff[0])
-                v->analog_palette[v->palette_index][0] = data & 0x0f;
-            else
-                v->palette[2] = data;
-            return;
         case 0x00ae:
-            if (v->ex_video_ff[0])
-                v->analog_palette[v->palette_index][2] = data & 0x0f;
-            else
-                v->palette[3] = data;
+            if (!v->pegc_palette_active && v->ex_video_ff[0])
+                data &= 0x0f;
+            *pc98_palette_register(v, (port - 0x00a8u) >> 1) = data;
             return;
         case 0x00a9: {
             int writable;
