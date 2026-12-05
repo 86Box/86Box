@@ -117,7 +117,7 @@ typedef struct vortex2_t {
        thread, read by the emulation thread. Opened only while a record
        channel runs with the record select on Mic or Line In. */
 #define IN_RING 32768
-    int16_t           in_ring[IN_RING * 2];
+    int16_t           in_ring[IN_RING * 3]; /* line L/R, then the microphone (the host's input, mono) */
     volatile uint32_t in_wr, in_rd;
     double            in_frac;
     int               in_rate, in_primed, in_started, in_idle;
@@ -673,10 +673,10 @@ vortex2_filter_cd_audio(int channel, double *buffer, void *priv)
     *buffer *= channel ? ((double) cr * mr / (32768.0 * 32768.0)) : ((double) cl * ml / (32768.0 * 32768.0));
 }
 
-/* The host's input, as sound.c hands it over. Kept within a quarter
-   second of the ADC. */
+/* The inputs, as sound.c hands them over: the host's input (the
+   microphone) and the line in. Kept within a quarter second of the ADC. */
 static void
-vortex2_in_put_buffer(int16_t *buffer, int len, void *priv)
+vortex2_in_put_buffer(int16_t *host, int16_t *line, int len, void *priv)
 {
     vortex2_t *dev      = (vortex2_t *) priv;
     const int  cap_rate = sound_backend_input_get_rate();
@@ -688,8 +688,9 @@ vortex2_in_put_buffer(int16_t *buffer, int len, void *priv)
     for (int c = 0; c < len; c++) {
         const uint32_t i = dev->in_wr % IN_RING;
 
-        dev->in_ring[i * 2]     = buffer[c * 2];
-        dev->in_ring[i * 2 + 1] = buffer[c * 2 + 1];
+        dev->in_ring[i * 3]     = line[c * 2];
+        dev->in_ring[i * 3 + 1] = line[c * 2 + 1];
+        dev->in_ring[i * 3 + 2] = (int16_t) (((int32_t) host[c * 2] + host[c * 2 + 1]) / 2);
         dev->in_wr++;
     }
 
@@ -702,30 +703,32 @@ vortex2_in_put_buffer(int16_t *buffer, int len, void *priv)
     }
 }
 
-/* One frame of the host's input at 48 kHz (linear interpolation; silence
-   until 40 ms is in hand, as the host's input arrives in 20 ms blocks). */
+/* One frame of the inputs at 48 kHz, Line In and the microphone (linear
+   interpolation; silence until 40 ms is in hand, as the input arrives in
+   20 ms blocks). */
 static void
-vortex2_in_frame(vortex2_t *dev, float *l, float *r)
+vortex2_in_frame(vortex2_t *dev, float *l, float *r, float *mic)
 {
     const uint32_t avail = dev->in_wr - dev->in_rd;
 
     if (!dev->in_started) {
-        *l = *r = 0.0f;
+        *l = *r = *mic = 0.0f;
         return;
     }
     if (!dev->in_primed && dev->in_rate && avail >= (uint32_t) (dev->in_rate / 25))
         dev->in_primed = 1;
     if (!dev->in_primed || avail < 2) {
         dev->in_primed = 0;
-        *l = *r = 0.0f;
+        *l = *r = *mic = 0.0f;
         return;
     }
 
     const uint32_t i0 = dev->in_rd % IN_RING, i1 = (dev->in_rd + 1) % IN_RING;
     const float    f  = (float) dev->in_frac;
 
-    *l = (dev->in_ring[i0 * 2] + (dev->in_ring[i1 * 2] - dev->in_ring[i0 * 2]) * f) / 32768.0f;
-    *r = (dev->in_ring[i0 * 2 + 1] + (dev->in_ring[i1 * 2 + 1] - dev->in_ring[i0 * 2 + 1]) * f) / 32768.0f;
+    *l   = (dev->in_ring[i0 * 3] + (dev->in_ring[i1 * 3] - dev->in_ring[i0 * 3]) * f) / 32768.0f;
+    *r   = (dev->in_ring[i0 * 3 + 1] + (dev->in_ring[i1 * 3 + 1] - dev->in_ring[i0 * 3 + 1]) * f) / 32768.0f;
+    *mic = (dev->in_ring[i0 * 3 + 2] + (dev->in_ring[i1 * 3 + 2] - dev->in_ring[i0 * 3 + 2]) * f) / 32768.0f;
 
     dev->in_frac += (double) dev->in_rate / 48000.0;
     while (dev->in_frac >= 1.0 && dev->in_wr - dev->in_rd > 1) {
@@ -850,9 +853,9 @@ host_codec_adc(void *priv, float *l, float *r, int n)
         l[i] = (dev->cd_prev[0] + (dev->cd_cur[0] - dev->cd_prev[0]) * f) * gl;
         r[i] = (dev->cd_prev[1] + (dev->cd_cur[1] - dev->cd_prev[1]) * f) * gr;
         if (host_in) {
-            float hl, hr;
-            vortex2_in_frame(dev, &hl, &hr);
-            float mic = (hl + hr) * 0.5f * mb;
+            float hl, hr, mic;
+            vortex2_in_frame(dev, &hl, &hr, &mic);
+            mic *= mb;
             if (sl == 0)
                 l[i] += mic * rgl;
             else if (sl == 4)
@@ -1375,7 +1378,7 @@ vortex2_init(UNUSED(const device_t *info))
 #endif
     host.codec_adc   = host_codec_adc;
 
-    sound_in_add_handler(vortex2_in_put_buffer, dev);
+    sound_in_add_split_handler(vortex2_in_put_buffer, dev);
 
     timer_add(&dev->irq_timer, vortex2_irq_timer, dev, 0);
 
@@ -1428,7 +1431,7 @@ vortex2_close(void *priv)
     vortex2_t *dev = (vortex2_t *) priv;
 
     sound_source_remove(dev->src_snd);
-    sound_in_remove_handler(vortex2_in_put_buffer, dev);
+    sound_in_remove_split_handler(vortex2_in_put_buffer, dev);
     if (dev->in_started)
         sound_in_stop_input();
     v2_destroy(dev->chip);

@@ -229,7 +229,7 @@ typedef struct sscape_t {
     int      capture_rate;
     int      capture_freq;
     int      capture_phase;
-    int16_t  capture_prev[2];
+    int16_t  capture_prev[4]; /* host (mic) L/R, line L/R */
 } sscape_t;
 
 static sscape_t *sscape_cur = NULL;
@@ -1761,7 +1761,7 @@ sscape_tick(void *priv)
 /* ------------------------------------------------------------------ */
 
 static void
-sscape_capture(int16_t *buffer, int len, void *priv)
+sscape_capture(int16_t *host, int16_t *line, int len, void *priv)
 {
     sscape_t *dev       = (sscape_t *) priv;
     ad1848_t *codec     = &dev->ad1848;
@@ -1784,20 +1784,23 @@ sscape_capture(int16_t *buffer, int len, void *priv)
         dev->capture_rate = rate;
         dev->capture_freq = freq;
         dev->capture_phase = 0;
-        memcpy(dev->capture_prev, buffer, sizeof(dev->capture_prev));
+        if (len > 0) {
+            memcpy(&dev->capture_prev[0], host, 2 * sizeof(int16_t));
+            memcpy(&dev->capture_prev[2], line, 2 * sizeof(int16_t));
+        }
     }
 
     for (int i = 0; i < len; i++) {
-        const int16_t *sample = &buffer[2 * i];
+        const int16_t sample[4] = { host[2 * i], host[2 * i + 1], line[2 * i], line[2 * i + 1] };
 
         dev->capture_phase += freq;
         while (dev->capture_phase >= rate) {
             dev->capture_phase -= rate;
             const double fraction = 1.0 - (double) dev->capture_phase / freq;
             const int pos = codec->record_pos_write_mic;
-            double input[2];
+            double input[4]; /* mic L/R (the host's input), line L/R */
 
-            for (int ch = 0; ch < 2; ch++)
+            for (int ch = 0; ch < 4; ch++)
                 input[ch] = dev->capture_prev[ch] + (sample[ch] - dev->capture_prev[ch]) * fraction;
 
             for (int ch = 0; ch < 2; ch++) {
@@ -1805,7 +1808,7 @@ sscape_capture(int16_t *buffer, int len, void *priv)
 
                 switch (codec->regs[ch] >> 6) {
                     case 0: /* Line in */
-                        value = input[ch];
+                        value = input[2 + ch];
                         break;
                     case 2: /* Microphone */
                         value = (input[0] + input[1]) / 2.0;
@@ -1942,7 +1945,7 @@ sscape_init(UNUSED(const device_t *info))
     dev->src_otto = sound_source_add_stream(I_NORMAL, sscape_get_buffer_otto, dev);
     sound_source_set_label(dev->src_otto, "Wavetable");
     sound_source_set_rate(dev->src_otto, (double) dev->otto_rate);
-    sound_in_add_handler(sscape_capture, dev);
+    sound_in_add_split_handler(sscape_capture, dev);
 
     if (dev->midi_in)
         midi_in_handler(1, sscape_input_msg, sscape_input_sysex, sscape_input_remain, dev);
@@ -1960,7 +1963,7 @@ sscape_close(void *priv)
 
     sound_source_remove(dev->src_snd);
     sound_source_remove(dev->src_otto);
-    sound_in_remove_handler(sscape_capture, dev);
+    sound_in_remove_split_handler(sscape_capture, dev);
     if (dev->ad1848.rec_enable)
         sound_in_stop_input();
     free(dev->dram);

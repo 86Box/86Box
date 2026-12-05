@@ -2838,7 +2838,7 @@ gus_record_aa_step(gus_t *gus, int ch, double x)
 }
 
 static void
-gus_put_buffer(int16_t *buffer, int len, void *priv)
+gus_put_buffer(int16_t *host, int16_t *line, int len, void *priv)
 {
     gus_t                *gus = (gus_t *) priv;
 
@@ -2895,11 +2895,11 @@ gus_put_buffer(int16_t *buffer, int len, void *priv)
     sel_l_linel = sel_r_liner = !(gus->latch_enable & 0x01) ? 1 : 0;
 
     for (c = 0; c < len * 2; c += 2) {
-        const int32_t cap_l = (int32_t) buffer[c];
-        const int32_t cap_r = (int32_t) buffer[c + 1];
+        const int32_t cap_l = (int32_t) line[c];
+        const int32_t cap_r = (int32_t) line[c + 1];
 
-        /* mic is the mono sum of line-in. truncating division for dc symmetry */
-        const int32_t mic = (cap_l + cap_r) / 2;
+        /* mic is the host's input, mixed to mono. truncating division for dc symmetry */
+        const int32_t mic = ((int32_t) host[c] + (int32_t) host[c + 1]) / 2;
 
         int32_t mix_l = (mic * sel_l_mic) + (cap_l * sel_l_linel);
         int32_t mix_r = (mic * sel_r_mic) + (cap_r * sel_r_liner);
@@ -2984,7 +2984,7 @@ iw_record_aa_step(ad1848_t *ad1848, int ch, double x)
 }
 
 static void
-iw_put_buffer(int16_t *buffer, int len, void *priv)
+iw_put_buffer(int16_t *host, int16_t *line, int len, void *priv)
 {
     gus_t                *gus = (gus_t *) priv;
 
@@ -3047,17 +3047,18 @@ iw_put_buffer(int16_t *buffer, int len, void *priv)
 
         sel_r_mic   = (((gus->ad1848.regs[1] & 0xc0) == 0x80) ? 1 : 0);
         sel_r_liner = (((gus->ad1848.regs[1] & 0xc0) == 0x00) ? 1 : 0);
-    } else { /* GUS MAX drivers only have recording gain control */
-        sel_l_linel = 1;
-        sel_r_liner = 1;
+    } else { /* GUS MAX drivers only have recording gain control; the
+                inputs are switched by the GF1 mix control, as on the GUS */
+        sel_l_mic   = sel_r_mic = (gus->latch_enable & 0x04) ? 1 : 0;
+        sel_l_linel = sel_r_liner = !(gus->latch_enable & 0x01) ? 1 : 0;
     }
 
     for (c = 0; c < len * 2; c += 2) {
-        const int32_t cap_l = (int32_t) buffer[c];
-        const int32_t cap_r = (int32_t) buffer[c + 1];
+        const int32_t cap_l = (int32_t) line[c];
+        const int32_t cap_r = (int32_t) line[c + 1];
 
-        /* mic is the mono sum of line-in. truncating division for dc symmetry */
-        const int32_t mic = (cap_l + cap_r) / 2;
+        /* mic is the host's input, mixed to mono. truncating division for dc symmetry */
+        const int32_t mic = ((int32_t) host[c] + (int32_t) host[c + 1]) / 2;
 
         int32_t mix_l = (mic * sel_l_mic) + (cap_l * sel_l_linel);
         int32_t mix_r = (mic * sel_r_mic) + (cap_r * sel_r_liner);
@@ -3807,12 +3808,12 @@ gus_init(UNUSED(const device_t *info))
     gus->clock     = sound_source_get_pos_ptr(gus->src_snd);
     gus->ad1848.clock = gus->clock;
     if (gus->type == GUS_MAX) {
-        sound_in_add_handler(iw_put_buffer, gus);
+        sound_in_add_split_handler(iw_put_buffer, gus);
         sound_in_start_input();
     } else if (gus->type <= GUS_CLASSIC_37) {
-        sound_in_add_handler(gus_put_buffer, gus);
+        sound_in_add_split_handler(gus_put_buffer, gus);
         if (gus->daughter)
-            sound_in_add_handler(iw_put_buffer, gus);
+            sound_in_add_split_handler(iw_put_buffer, gus);
         sound_in_start_input();
     }
 
@@ -3942,7 +3943,7 @@ gus_extreme_init(UNUSED(const device_t *info))
 
     gus->src_snd = sound_source_add_stream(I_NORMAL, gus_extreme_get_buffer, gus);
     gus->clock   = sound_source_get_pos_ptr(gus->src_snd);
-    sound_in_add_handler(ess_put_buffer, gus->ess);
+    sound_in_add_split_handler(ess_put_buffer, gus->ess);
     sound_in_start_input();
 
     gus->gameport = gameport_add(&gameport_pnp_1io_device);
@@ -4118,7 +4119,7 @@ gus_pnp_init(const device_t *info)
     gus->src_snd   = sound_source_add_stream(I_NORMAL, gus_get_buffer, gus);
     gus->clock     = sound_source_get_pos_ptr(gus->src_snd);
     gus->ad1848.clock = gus->clock;
-    sound_in_add_handler(iw_put_buffer, gus);
+    sound_in_add_split_handler(iw_put_buffer, gus);
     sound_in_start_input();
 
     if (device_get_config_int("receive_input"))

@@ -200,7 +200,7 @@ ymf701_record_aa_step(ad1848_t *ad1848, int ch, double x)
 }
 
 static void
-ymf701_put_buffer(int16_t *buffer, int len, void *priv)
+ymf701_put_buffer(int16_t *host, int16_t *line, int len, void *priv)
 {
     ymf701_t *ymf701 = (ymf701_t *) priv;
 
@@ -261,11 +261,11 @@ ymf701_put_buffer(int16_t *buffer, int len, void *priv)
     sel_r_liner = (((ymf701->ad1848.regs[1] & 0xc0) == 0x00) ? 1 : 0);
 
     for (c = 0; c < len * 2; c += 2) {
-        const int32_t cap_l = (int32_t) buffer[c];
-        const int32_t cap_r = (int32_t) buffer[c + 1];
+        const int32_t cap_l = (int32_t) line[c];
+        const int32_t cap_r = (int32_t) line[c + 1];
 
-        /* mic is the mono sum of line-in. truncating division for dc symmetry */
-        const int32_t mic = (cap_l + cap_r) / 2;
+        /* mic is the host's input, mixed to mono. truncating division for dc symmetry */
+        const int32_t mic = ((int32_t) host[c] + (int32_t) host[c + 1]) / 2;
 
         int32_t mix_l = (mic * sel_l_mic) + (cap_l * sel_l_linel);
         int32_t mix_r = (mic * sel_r_mic) + (cap_r * sel_r_liner);
@@ -628,7 +628,7 @@ ymf701_init(const device_t *info)
     ymf701->sb->src_snd   = sound_source_add_stream(I_NORMAL, ymf701_get_sbpro_buffer, ymf701);
     sound_source_set_label(ymf701->sb->src_snd, "Sound Blaster");
     ymf701->sb->dsp.clock = sound_source_get_pos_ptr(ymf701->sb->src_snd);
-    sound_in_add_handler(ymf701_put_buffer, ymf701);
+    sound_in_add_split_handler(ymf701_put_buffer, ymf701);
     sound_in_start_input();
 
     ymf701->sb->src_music = sound_source_add_stream(I_MUSIC, sb_get_music_buffer_sbpro, ymf701->sb);

@@ -757,7 +757,7 @@ ess_put_buffer_esx488(int16_t *buffer, int len, void *priv)
 }
 
 void
-ess_put_buffer(int16_t *buffer, int len, void *priv)
+ess_put_buffer(int16_t *host, int16_t *line, int len, void *priv)
 {
     sb_t                    *ess   = (sb_t *) priv;
     const ess_mixer_t       *mixer = &ess->mixer_ess;
@@ -811,11 +811,11 @@ ess_put_buffer(int16_t *buffer, int len, void *priv)
     sel_line    = ((mixer->input_selector & INPUT_LINE_L) != 0) || ((mixer->input_selector & INPUT_MIXER_L) != 0);
 
     for (c = 0; c < len * 2; c += 2) {
-        const int32_t cap_l = (int32_t) buffer[c];
-        const int32_t cap_r = (int32_t) buffer[c + 1];
+        const int32_t cap_l = (int32_t) line[c];
+        const int32_t cap_r = (int32_t) line[c + 1];
 
-        /* mic is the mono sum of line-in. truncating division for dc symmetry */
-        const int32_t mic = (cap_l + cap_r) / 2;
+        /* mic is the host's input, mixed to mono. truncating division for dc symmetry */
+        const int32_t mic = ((int32_t) host[c] + (int32_t) host[c + 1]) / 2;
 
         int32_t mix_l = (mic * sel_mic) + (cap_l * sel_line);
         int32_t mix_r = (mic * sel_mic) + (cap_r * sel_line);
@@ -974,7 +974,7 @@ sb_put_buffer_sb(int16_t *buffer, int len, void *priv)
 }
 
 void
-sb_put_buffer_sbpro(int16_t *buffer, int len, void *priv)
+sb_put_buffer_sbpro(int16_t *host, int16_t *line, int len, void *priv)
 {
     sb_t                    *sb    = (sb_t *) priv;
     const sb_ct1345_mixer_t *mixer = &sb->mixer_sbpro;
@@ -1023,11 +1023,11 @@ sb_put_buffer_sbpro(int16_t *buffer, int len, void *priv)
     sel_line  = (mixer->input_selector & INPUT_LINE_L) != 0;
 
     for (c = 0; c < len * 2; c += 2) {
-        const int32_t cap_l = (int32_t) buffer[c];
-        const int32_t cap_r = (int32_t) buffer[c + 1];
+        const int32_t cap_l = (int32_t) line[c];
+        const int32_t cap_r = (int32_t) line[c + 1];
 
-        /* mic is the mono sum of line-in. truncating division for dc symmetry */
-        const int32_t mic = (cap_l + cap_r) / 2;
+        /* mic is the host's input, mixed to mono. truncating division for dc symmetry */
+        const int32_t mic = ((int32_t) host[c] + (int32_t) host[c + 1]) / 2;
 
         int32_t mix_l = (mic * sel_mic) + (cap_l * sel_line);
         int32_t mix_r = (mic * sel_mic) + (cap_r * sel_line);
@@ -1095,7 +1095,7 @@ sb_put_buffer_sbpro(int16_t *buffer, int len, void *priv)
 }
 
 static void
-sb_put_buffer_sb16_awe32(int16_t *buffer, int len, void *priv)
+sb_put_buffer_sb16_awe32(int16_t *host, int16_t *line, int len, void *priv)
 {
     sb_t                    *sb    = (sb_t *) priv;
     const sb_ct1745_mixer_t *mixer = &sb->mixer_sb16;
@@ -1155,11 +1155,11 @@ sb_put_buffer_sb16_awe32(int16_t *buffer, int len, void *priv)
     sel_r_liner = (mixer->input_selector_right & INPUT_LINE_R) != 0;
 
     for (c = 0; c < len * 2; c += 2) {
-        const int32_t cap_l = (int32_t) buffer[c];
-        const int32_t cap_r = (int32_t) buffer[c + 1];
+        const int32_t cap_l = (int32_t) line[c];
+        const int32_t cap_r = (int32_t) line[c + 1];
 
-        /* mic is the mono sum of line-in. truncating division for dc symmetry */
-        const int32_t mic = (cap_l + cap_r) / 2;
+        /* mic is the host's input, mixed to mono. truncating division for dc symmetry */
+        const int32_t mic = ((int32_t) host[c] + (int32_t) host[c + 1]) / 2;
 
         int32_t mix_l = (mic * sel_l_mic) + (cap_l * sel_l_linel) + (cap_r * sel_l_liner);
         int32_t mix_r = (mic * sel_r_mic) + (cap_l * sel_r_linel) + (cap_r * sel_r_liner);
@@ -5598,7 +5598,7 @@ sb_pro_v1_init(UNUSED(const device_t *info))
                   sb_ct1345_mixer_write, NULL, NULL,
                   sb);
     sb_add_snd_source(sb, sb_get_buffer_sbpro);
-    sound_in_add_handler(sb_put_buffer_sbpro, sb);
+    sound_in_add_split_handler(sb_put_buffer_sbpro, sb);
     sound_in_start_input();
     if (sb->opl_enabled)
         sb_add_music_source(sb, sb_get_music_buffer_sbpro);
@@ -5660,7 +5660,7 @@ sb_pro_v2_init(UNUSED(const device_t *info))
                   sb_ct1345_mixer_write, NULL, NULL,
                   sb);
     sb_add_snd_source(sb, sb_get_buffer_sbpro);
-    sound_in_add_handler(sb_put_buffer_sbpro, sb);
+    sound_in_add_split_handler(sb_put_buffer_sbpro, sb);
     sound_in_start_input();
     if (sb->opl_enabled)
         sb_add_music_source(sb, sb_get_music_buffer_sbpro);
@@ -5696,7 +5696,7 @@ sb_pro_mcv_init(UNUSED(const device_t *info))
 
     sb->mixer_enabled = 1;
     sb_add_snd_source(sb, sb_get_buffer_sbpro);
-    sound_in_add_handler(sb_put_buffer_sbpro, sb);
+    sound_in_add_split_handler(sb_put_buffer_sbpro, sb);
     sound_in_start_input();
     sb_add_music_source(sb, sb_get_music_buffer_sbpro);
     sound_set_cd_audio_filter(sbpro_filter_cd_audio, sb);
@@ -5735,7 +5735,7 @@ sb_pro_compat_init(UNUSED(const device_t *info))
     sb->mixer_enabled = 1;
     sb_add_snd_source(sb, sb_get_buffer_sbpro);
     /* the DSP records the host's input, as on the SB Pro cards. */
-    sound_in_add_handler(sb_put_buffer_sbpro, sb);
+    sound_in_add_split_handler(sb_put_buffer_sbpro, sb);
     sound_in_start_input();
     if (sb->opl_enabled)
         sb_add_music_source(sb, sb_get_music_buffer_sbpro);
@@ -5789,7 +5789,7 @@ sb_16_init(UNUSED(const device_t *info))
     io_sethandler(addr + 4, 0x0002, sb_ct1745_mixer_read, NULL, NULL,
                   sb_ct1745_mixer_write, NULL, NULL, sb);
     sb_add_snd_source(sb, sb_get_buffer_sb16_awe32);
-    sound_in_add_handler(sb_put_buffer_sb16_awe32, sb);
+    sound_in_add_split_handler(sb_put_buffer_sb16_awe32, sb);
     sound_in_start_input();
     if (sb->opl_enabled)
         sb_add_music_source(sb, sb_get_music_buffer_sb16_awe32);
@@ -5841,7 +5841,7 @@ sb_16_reply_mca_init(UNUSED(const device_t *info))
     sb->mixer_enabled            = 1;
     sb->mixer_sb16.output_filter = 1;
     sb_add_snd_source(sb, sb_get_buffer_sb16_awe32);
-    sound_in_add_handler(sb_put_buffer_sb16_awe32, sb);
+    sound_in_add_split_handler(sb_put_buffer_sb16_awe32, sb);
     sound_in_start_input();
     sb_add_music_source(sb, sb_get_music_buffer_sb16_awe32);
     sound_set_cd_audio_filter(sb16_awe32_filter_cd_audio, sb);
@@ -5901,7 +5901,7 @@ sb_16_pnp_init(UNUSED(const device_t *info))
     sb->mixer_enabled            = 1;
     sb->mixer_sb16.output_filter = 1;
     sb_add_snd_source(sb, sb_get_buffer_sb16_awe32);
-    sound_in_add_handler(sb_put_buffer_sb16_awe32, sb);
+    sound_in_add_split_handler(sb_put_buffer_sb16_awe32, sb);
     sound_in_start_input();
     sb_add_music_source(sb, sb_get_music_buffer_sb16_awe32);
     sound_set_cd_audio_filter(sb16_awe32_filter_cd_audio, sb);
@@ -6009,7 +6009,7 @@ sb_vibra16_pnp_init(UNUSED(const device_t *info))
     sb->mixer_enabled            = 1;
     sb->mixer_sb16.output_filter = 1;
     sb_add_snd_source(sb, sb_get_buffer_sb16_awe32);
-    sound_in_add_handler(sb_put_buffer_sb16_awe32, sb);
+    sound_in_add_split_handler(sb_put_buffer_sb16_awe32, sb);
     sound_in_start_input();
     sb_add_music_source(sb, sb_get_music_buffer_sb16_awe32);
     sound_set_cd_audio_filter(sb16_awe32_filter_cd_audio, sb);
@@ -6109,7 +6109,7 @@ sb_16_compat_init(const device_t *info)
     sb->opl_enabled   = 1;
     sb->mixer_enabled = 1;
     sb_add_snd_source(sb, sb_get_buffer_sb16_awe32);
-    sound_in_add_handler(sb_put_buffer_sb16_awe32, sb);
+    sound_in_add_split_handler(sb_put_buffer_sb16_awe32, sb);
     sound_in_start_input();
     sb_add_music_source(sb, sb_get_music_buffer_sb16_awe32);
 
@@ -6222,7 +6222,7 @@ sb_awe32_init(UNUSED(const device_t *info))
     io_sethandler(addr + 4, 0x0002, sb_ct1745_mixer_read, NULL, NULL,
                   sb_ct1745_mixer_write, NULL, NULL, sb);
     sb_add_snd_source(sb, sb_get_buffer_sb16_awe32);
-    sound_in_add_handler(sb_put_buffer_sb16_awe32, sb);
+    sound_in_add_split_handler(sb_put_buffer_sb16_awe32, sb);
     sound_in_start_input();
     if (sb->opl_enabled)
         sb_add_music_source(sb, sb_get_music_buffer_sb16_awe32);
@@ -6322,7 +6322,7 @@ sb_awe32_pnp_init(const device_t *info)
     sb->mixer_enabled            = 1;
     sb->mixer_sb16.output_filter = 1;
     sb_add_snd_source(sb, sb_get_buffer_sb16_awe32);
-    sound_in_add_handler(sb_put_buffer_sb16_awe32, sb);
+    sound_in_add_split_handler(sb_put_buffer_sb16_awe32, sb);
     sound_in_start_input();
     sb_add_music_source(sb, sb_get_music_buffer_sb16_awe32);
     sb_add_wt_source(sb, sb_get_wavetable_buffer_sb16_awe32);
@@ -6619,7 +6619,7 @@ ess_x688_init(UNUSED(const device_t *info))
                   ess);
     sb_add_snd_source(ess, sb_get_buffer_ess);
     sb_add_music_source(ess, sb_get_music_buffer_ess);
-    sound_in_add_handler(ess_put_buffer, ess);
+    sound_in_add_split_handler(ess_put_buffer, ess);
     sound_in_start_input();
     sound_set_cd_audio_filter(ess_filter_cd_audio, ess);
     if (info->local && device_get_config_int("control_pc_speaker"))
@@ -6716,7 +6716,7 @@ ess_x688_pnp_init(UNUSED(const device_t *info))
     ess->mixer_enabled = 1;
     sb_add_snd_source(ess, sb_get_buffer_ess);
     sb_add_music_source(ess, sb_get_music_buffer_ess);
-    sound_in_add_handler(ess_put_buffer, ess);
+    sound_in_add_split_handler(ess_put_buffer, ess);
     sound_in_start_input();
     sound_set_cd_audio_filter(ess_filter_cd_audio, ess);
     if ((info->local & 1) && device_get_config_int("control_pc_speaker"))
@@ -6829,7 +6829,7 @@ ess_x688_mca_init(UNUSED(const device_t *info))
     ess->mixer_enabled = 1;
     sb_add_snd_source(ess, sb_get_buffer_ess);
     sb_add_music_source(ess, sb_get_music_buffer_ess);
-    sound_in_add_handler(ess_put_buffer, ess);
+    sound_in_add_split_handler(ess_put_buffer, ess);
     sound_in_start_input();
     sound_set_cd_audio_filter(ess_filter_cd_audio, ess);
     if (info->local && device_get_config_int("control_pc_speaker"))
@@ -6934,7 +6934,7 @@ ess_1x88_onboard_init(const device_t *info)
     ess->mixer_ess.regs[0x40] = 0x02;
     sb_add_snd_source(ess, sb_get_buffer_ess);
     sb_add_music_source(ess, sb_get_music_buffer_ess);
-    sound_in_add_handler(ess_put_buffer, ess);
+    sound_in_add_split_handler(ess_put_buffer, ess);
     sound_in_start_input();
     sound_set_cd_audio_filter(ess_filter_cd_audio, ess);
     if (device_get_config_int("control_pc_speaker"))
@@ -7067,7 +7067,7 @@ ess_186x_init(const device_t *info)
     ess->mixer_enabled = 1;
     sb_add_snd_source(ess, sb_get_buffer_ess);
     sb_add_music_source(ess, sb_get_music_buffer_ess);
-    sound_in_add_handler(ess_put_buffer, ess);
+    sound_in_add_split_handler(ess_put_buffer, ess);
     sound_in_start_input();
     sound_set_cd_audio_filter(ess_filter_cd_audio, ess);
     if (device_get_config_int("control_pc_speaker"))
@@ -10544,7 +10544,7 @@ sb_emu8008_legacy_init(UNUSED(const device_t *info))
     sb->mixer_enabled            = 1;
     sb->mixer_sb16.output_filter = 1;
     sb_add_snd_source(sb, sb_get_buffer_sb16_awe32);
-    sound_in_add_handler(sb_put_buffer_sb16_awe32, sb);
+    sound_in_add_split_handler(sb_put_buffer_sb16_awe32, sb);
     sound_in_start_input();
     sb_add_music_source(sb, sb_get_music_buffer_sb16_awe32);
     sound_set_cd_audio_filter(sb16_awe32_filter_cd_audio, sb);
