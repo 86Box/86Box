@@ -25,6 +25,7 @@
 #include <86box/path.h>
 #include <86box/plat.h>
 #include <86box/runctl.h>
+#include <86box/media.h>
 #include <86box/ui.h>
 #include <86box/version.h>
 #include "cpu.h"
@@ -494,6 +495,12 @@ ui_notify(int what)
 
     if (what == UI_NOTIFY_SPEED) {
         ui_emu_status(runctl_speed());
+        return;
+    }
+    if (what == UI_NOTIFY_MEDIA) {
+        /* No menus or status bar to refresh: media.c has done the rest. */
+        for (int k = 0; k < MEDIA_KIND_MAX; k++)
+            (void) media_take_changed((media_kind_t) k);
         return;
     }
     if (what != UI_NOTIFY_RUN_STATE)
