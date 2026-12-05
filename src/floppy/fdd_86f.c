@@ -1363,17 +1363,19 @@ d86f_find_address_mark_fm(void *priv, const int side, find_t *find,
         find->sync_marks = find->bits_obtained = find->bytes_obtained = 0;
         find->sync_pos                                                = 0xffffffff;
         if (ignore_other_am & 1) {
+            const int scan       = (dev->state == STATE_11_FIND_DATA);
+            const int read_track = (dev->state == STATE_02_FIND_DATA);
             /* Skip mode, let's go back to finding ID. */
             drv->ctrl->set_wrong_am(drv->ctrl_priv);
             dev->data_find.sync_marks = dev->data_find.bits_obtained  =
                                         dev->data_find.bytes_obtained = 0;
             dev->error_condition                                      = 0;
             dev->state                                                = STATE_IDLE;
-            if (dev->state == STATE_02_READ_DATA)
+            if (read_track)
                 drv->ctrl->track_finishread(drv->ctrl_priv, dev->error_condition);
-            else if (dev->state == STATE_11_SCAN_DATA)
+            else if (scan)
                 drv->ctrl->sector_finishcompare(drv->ctrl_priv, (dev->satisfying_bytes ==
-                                         ((128 << ((uint32_t) dev->last_sector.id.n)) - 1)) ? 1 : 0);
+                                         (128 << ((uint32_t) dev->last_sector.id.n))) ? 1 : 0);
             else
                 drv->ctrl->sector_finishread(drv->ctrl_priv);
         } else {
@@ -1464,17 +1466,19 @@ d86f_find_address_mark_mfm(void *priv, const int side, find_t *find,
             find->sync_marks = find->bits_obtained = find->bytes_obtained = 0;
             find->sync_pos                                                = 0xffffffff;
             if (ignore_other_am & 1) {
+                const int scan       = (dev->state == STATE_11_FIND_DATA);
+                const int read_track = (dev->state == STATE_02_FIND_DATA);
                 /* Skip mode, let's go back to finding ID. */
                 drv->ctrl->set_wrong_am(drv->ctrl_priv);
                 dev->data_find.sync_marks = dev->data_find.bits_obtained  =
                                             dev->data_find.bytes_obtained = 0;
-                dev->error_condition                                                                     = 0;
-                dev->state                                                                               = STATE_IDLE;
-                if (dev->state == STATE_02_READ_DATA)
+                dev->error_condition                                      = 0;
+                dev->state                                                = STATE_IDLE;
+                if (read_track)
                     drv->ctrl->track_finishread(drv->ctrl_priv, dev->error_condition);
-                else if (dev->state == STATE_11_SCAN_DATA)
+                else if (scan)
                     drv->ctrl->sector_finishcompare(drv->ctrl_priv, (dev->satisfying_bytes ==
-                                             ((128 << ((uint32_t) dev->last_sector.id.n)) - 1)) ? 1 : 0);
+                                             (128 << ((uint32_t) dev->last_sector.id.n))) ? 1 : 0);
                 else
                     drv->ctrl->sector_finishread(drv->ctrl_priv);
             } else {
@@ -1757,18 +1761,20 @@ d86f_read_sector_data(void *priv, const int side)
                     drv->ctrl->track_finishread(drv->ctrl_priv, dev->error_condition);
                 } else {
                     /* CRC is valid. */
+                    const int scan       = (dev->state == STATE_11_SCAN_DATA);
+                    const int read_track = (dev->state == STATE_02_READ_DATA);
                     d86f_log("86F: Data CRC OK: %04X == %04X (%08X)\n",
                              dev->track_crc.word, dev->calc_crc.word,
                              dev->last_sector.dword);
                     dev->data_find.sync_marks = dev->data_find.bits_obtained  =
                                                 dev->data_find.bytes_obtained = 0;
-                    dev->error_condition                                                                     = 0;
-                    dev->state                                                                               = STATE_IDLE;
-                    if (dev->state == STATE_02_READ_DATA)
+                    dev->error_condition                                      = 0;
+                    dev->state                                                = STATE_IDLE;
+                    if (read_track)
                         drv->ctrl->track_finishread(drv->ctrl_priv, dev->error_condition);
-                    else if (dev->state == STATE_11_SCAN_DATA)
+                    else if (scan)
                         drv->ctrl->sector_finishcompare(drv->ctrl_priv, (dev->satisfying_bytes ==
-                                                 ((128 << ((uint32_t) dev->last_sector.id.n)) - 1)) ? 1 : 0);
+                                                 (128 << ((uint32_t) dev->last_sector.id.n))) ? 1 : 0);
                     else
                         drv->ctrl->sector_finishread(drv->ctrl_priv);
                 }
@@ -2398,12 +2404,14 @@ d86f_turbo_read(void *priv, const int side)
 #ifdef ENABLE_D86F_LOG
             d86f_log("86F: Data CRC OK in turbo mode\n");
 #endif
+            const int scan = (dev->state == STATE_11_SCAN_DATA);
+
             dev->error_condition = 0;
             dev->state           = STATE_IDLE;
-            if (dev->state == STATE_11_SCAN_DATA)
+            if (scan)
                 drv->ctrl->sector_finishcompare(drv->ctrl_priv,
                                          (dev->satisfying_bytes ==
-                                          ((128 << ((uint32_t) dev->last_sector.id.n)) - 1)) ? 1 : 0);
+                                          (128 << ((uint32_t) dev->last_sector.id.n))) ? 1 : 0);
             else
                 drv->ctrl->sector_finishread(drv->ctrl_priv);
         }
@@ -2417,7 +2425,7 @@ d86f_turbo_write(void *priv, const int side)
     d86f_t *     dev = (d86f_t *) drv->d86f_priv;
     uint8_t      dat = 0;
 
-    dat = d86f_get_data(drv, 1);
+    dat = d86f_get_data(drv, 0);
     drv->d86f_handler.write_data(drv, side, dev->turbo_pos, dat);
 
     dev->turbo_pos++;

@@ -1919,6 +1919,17 @@ fdc_write(uint16_t addr, uint8_t val, void *priv)
         }
 }
 
+static int
+fdc_data_pending(const fdc_t *fdc)
+{
+    if (fdc->flags & (FDC_FLAG_PCJR | FDC_FLAG_PCJX))
+        return fdc->data_ready ? 1 : 0;
+    else if (!fdc->dma)
+        return !fifo_get_empty(fdc->fifo_p);
+
+    return 0;
+}
+
 uint8_t
 fdc_read(uint16_t addr, void *priv)
 {
@@ -2113,10 +2124,12 @@ fdc_read(uint16_t addr, void *priv)
                     if (fdc->flags & (FDC_FLAG_PCJR | FDC_FLAG_PCJX)) {
                         ret             = fdc->dat;
                         fdc->data_ready = 0;
+                        if (fdc->paramstogo)
+                            fdc->stat = 0xd0;
                     } else if (!fdc->dma) {
                         ret = fifo_read(fdc->fifo_p);
                         if (fifo_get_empty(fdc->fifo_p)) {
-                            fdc->stat       = 0x70;
+                            fdc->stat       = fdc->paramstogo ? 0xd0 : 0x70;
                             fdc->data_ready = 0;
                         }
                     } else if (!fdc->fifo) {
@@ -2124,8 +2137,6 @@ fdc_read(uint16_t addr, void *priv)
                         ret             = fdc->dat;
                     } else
                         ret = fifo_read(fdc->fifo_p);
-                    if ((fdc->flags & FDC_FLAG_PCJX) && fdc->paramstogo)
-                        fdc->stat = 0xd0;
                     break;
                 }
                 if (fdc->paramstogo) {
@@ -2289,10 +2300,11 @@ fdc_poll_common_finish(fdc_t *fdc, int compare, int st5)
     fdc_log("Read/write finish (%02X %02X %02X %02X %02X %02X %02X)\n", fdc->res[4], fdc->res[5], fdc->res[6], fdc->res[7], fdc->res[8], fdc->res[9], fdc->res[10]);
     ui_sb_update_icon(SB_FLOPPY | (fdc->bus + real_drive(fdc, fdc->drive)), 0);
     ui_sb_update_icon_write(SB_FLOPPY | (fdc->bus + real_drive(fdc, fdc->drive)), 0);
-    fdc->paramstogo = 7;
-    /* Turbo can finish before the CPU acknowledges the final PIO data byte. */
-    if ((fdc->flags & FDC_FLAG_PCJX) && fdc->data_ready)
+    /* Turbo can finish before the CPU acknowledges the final PIO data byte. Hold the
+       data phase until the host drains it; the read port then starts the result phase. */
+    if (fdd_get_turbo(fdc->fdd[real_drive(fdc, fdc->drive)]) && !fdc->tc && fdc_data_pending(fdc))
         fdc->stat = 0xf0;
+    fdc->paramstogo = 7;
     fdc_log("FDC command %02X: Lower DRQ on finish\n", fdc->processed_cmd);
     if (!(fdc->flags & FDC_FLAG_PCJX))
         fdc_dma_drq(fdc, 0);
@@ -2377,9 +2389,13 @@ fdc_callback(void *priv)
                 fdd_readsector(fdc->fdd[real_drive(fdc, fdc->drive)], SECTOR_NEXT,
                                fdc->rw_track, fdc->head,
                                fdc->rate, fdc->params[4]);
-                if ((fdc->flags & (FDC_FLAG_PCJR | FDC_FLAG_PCJX)) || !fdc->dma)
-                    fdc->stat = 0x70;
-                else {
+                if ((fdc->flags & (FDC_FLAG_PCJR | FDC_FLAG_PCJX)) || !fdc->dma) {
+                    if (fdd_get_turbo(fdc->fdd[real_drive(fdc, fdc->drive)]) &&
+                        !fdc->tc && fdc_data_pending(fdc))
+                        fdc->stat = 0xf0;
+                    else
+                        fdc->stat = 0x70;
+                } else {
                     fdc_log("FDC command %02X: Raise DRQ on callback\n", fdc->processed_cmd);
                     fdc_dma_drq(fdc, 1);
                     fdc->stat = 0x50;
@@ -2541,9 +2557,13 @@ fdc_callback(void *priv)
                     fdd_readsector(fdc->fdd[real_drive(fdc, fdc->drive)], fdc->sector,
                                    fdc->rw_track, fdc->head,
                                    fdc->rate, fdc->params[4]);
-                    if ((fdc->flags & (FDC_FLAG_PCJR | FDC_FLAG_PCJX)) || !fdc->dma)
-                        fdc->stat = 0x70;
-                    else {
+                    if ((fdc->flags & (FDC_FLAG_PCJR | FDC_FLAG_PCJX)) || !fdc->dma) {
+                        if (fdd_get_turbo(fdc->fdd[real_drive(fdc, fdc->drive)]) &&
+                            !fdc->tc && fdc_data_pending(fdc))
+                            fdc->stat = 0xf0;
+                        else
+                            fdc->stat = 0x70;
+                    } else {
                         if (fifo_get_empty(fdc->fifo_p)) {
                             fdc_log("FDC command %02X: Raise DRQ on callback\n", fdc->processed_cmd);
                             fdc_dma_drq(fdc, 1);
@@ -2735,7 +2755,9 @@ fdc_error(fdc_t *fdc, int st5, int st6)
     ui_sb_update_icon(SB_FLOPPY | (fdc->bus + real_drive(fdc, fdc->drive)), 0);
     ui_sb_update_icon_write(SB_FLOPPY | (fdc->bus + real_drive(fdc, fdc->drive)), 0);
     fdc->paramstogo = 7;
-    if ((fdc->flags & FDC_FLAG_PCJX) && fdc->data_ready)
+    /* The error result must not displace an unread final data byte either. */
+    if (fdd_get_turbo(fdc->fdd[real_drive(fdc, fdc->drive)]) && !fdc->tc &&
+        fdc_data_pending(fdc))
         fdc->stat = 0xf0;
 }
 
