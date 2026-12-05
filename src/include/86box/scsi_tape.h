@@ -248,9 +248,31 @@ extern void tape_insert(tape_t *dev);
 extern void tape_global_init(void);
 extern void tape_hard_reset(void);
 
-/* Bus-agnostic runtime mount/eject, valid for every tape bus. */
-extern int  tape_drive_mount(int i, const char *path, int read_only);
-extern void tape_drive_eject(int i);
+/**
+ * @brief Mounts an image in a tape drive on any bus (SCSI, ATAPI, FDC or LPT)
+ *        and signals the media change.
+ *
+ * @param id       Drive number.
+ * @param path     Image path, optionally prefixed with "wp://"; NULL or an
+ *                 empty string ejects.
+ * @param wp       Non-zero to mount write-protected; a "wp://" prefix has the
+ *                 same effect.
+ * @param left_out If not NULL, receives the FAT_IMAGE_LEFT_OUT_* flags of the
+ *                 files that did not fit into a folder image.
+ * @return FAT_IMAGE_OK. A failed load leaves the drive empty.
+ */
+extern int  tape_drive_mount(int id, const char *path, int wp, int *left_out);
+/**
+ * @brief Ejects the tape from a tape drive on any bus.
+ * @param id Drive number.
+ */
+extern void tape_drive_eject(int id);
+/**
+ * @brief Re-mounts a tape: the previously ejected image on a SCSI or ATAPI
+ *        drive, the configured image on an FDC or LPT drive.
+ * @param id Drive number.
+ */
+extern void tape_drive_reload(int id);
 
 extern void tape_reset(scsi_common_t *sc);
 extern int  tape_is_empty(const uint8_t id);

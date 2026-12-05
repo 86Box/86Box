@@ -226,14 +226,7 @@ rdisk_reload(uint8_t id)
 void
 tape_eject(uint8_t id)
 {
-    tape_t *dev = (tape_t *) tape_drives[id].priv;
-    if (!dev) return;
-
-    tape_disk_close(dev);
-    if (tape_drives[id].bus_type) {
-        /* Signal disk change to the emulated machine. */
-        tape_insert(dev);
-    }
+    tape_drive_eject(id);
 
     ui_sb_update_icon_state(SB_TAPE | id, 1);
 
@@ -245,12 +238,7 @@ tape_eject(uint8_t id)
 void
 tape_mount(uint8_t id, char *fn, uint8_t wp)
 {
-    tape_t *dev = (tape_t *) tape_drives[id].priv;
-    if (!dev) return;
-
-    tape_disk_close(dev);
-    tape_drives[id].read_only = wp;
-    tape_load(dev, fn, 0);
+    (void) tape_drive_mount(id, fn, wp, NULL);
 
     ui_sb_update_icon_state(SB_TAPE | id, strlen(tape_drives[id].image_path) ? 0 : 1);
 
@@ -262,10 +250,7 @@ tape_mount(uint8_t id, char *fn, uint8_t wp)
 void
 tape_reload(uint8_t id)
 {
-    tape_t *dev = (tape_t *) tape_drives[id].priv;
-    if (!dev) return;
-
-    tape_disk_reload(dev);
+    tape_drive_reload(id);
     if (strlen(tape_drives[id].image_path) == 0) {
         ui_sb_update_icon_state(SB_TAPE | id, 1);
     } else {
