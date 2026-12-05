@@ -196,6 +196,8 @@ ropFLDe(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t fetc
     uop_CALL_FUNC_RESULT(ir, IREG_temp0, x87_dyn_ld80);
 #endif
     uop_CMP_IMM_JZ(ir, IREG_temp0, 1, codegen_exit_rout);
+    codegen_fpu_tag_empty &= ~(1 << ((cpu_state.TOP - 1) & 7));
+    codegen_fpu_tag_valid &= ~(1 << ((cpu_state.TOP - 1) & 7));
     fpu_PUSH(block, ir);
 
     return op_pc + 1;

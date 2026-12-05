@@ -51,6 +51,7 @@ int      op_ssegs;
 uint32_t op_old_pc;
 
 uint32_t recomp_page = -1;
+uint32_t recomp_page2 = -1;
 /*1 + the offset in the second chunk of the last byte of an immediate read
   there at run time (immediate_off_first_page()), 0 if none*/
 int codegen_imm_page2;
@@ -1079,7 +1080,7 @@ codegen_purge_stale_page(void)
     codegen_check_flush(page, page->dirty_mask, nr << 12);
     if (page_in_evict_list(page))
         page_remove_from_evict_list(page);
-    if (!page->block && !page->block_2 && ((nr << 12) != recomp_page))
+    if (!page->block && !page->block_2 && ((nr << 12) != recomp_page) && ((nr << 12) != recomp_page2))
         mem_unflush_write_page(nr << 12);
 }
 
@@ -1695,18 +1696,16 @@ codegen_invalidate_page_masks(page_t *page)
         }
     }
 
-    /*The tree also has blocks off the page lists that still own versions.*/
-    while (page->head) {
-        uint32_t block_nr = page->head;
+    /*The chained hash is keyed by (phys, pc), not by page, and holds blocks
+      off the page lists that still own kept versions.*/
+    for (uint32_t block_nr = 1; block_nr < BLOCK_SIZE; block_nr++) {
+        codeblock_t *block = &codeblock[block_nr];
 
-        if (block_nr == recording) {
-            codeblock_t *block = &codeblock[block_nr];
-
-            block_nr = block->left ? block->left : block->right;
-            if (!block_nr)
-                break;
-        }
-        delete_block(&codeblock[block_nr]);
+        if (!block->valid || (block_nr == recording))
+            continue;
+        if (((block->phys >> 12) == page_nr) ||
+            ((block->flags & CODEBLOCK_HAS_PAGE2) && ((block->phys_2 >> 12) == page_nr)))
+            delete_block(block);
     }
     while (page->block_2)
         delete_block(&codeblock[page->block_2]);
@@ -2016,7 +2015,8 @@ codegen_block_init(uint32_t phys_addr)
     codegen_link_block_changed(block);
 #endif
 
-    recomp_page = block->phys & ~0xfff;
+    recomp_page  = block->phys & ~0xfff;
+    recomp_page2 = -1;
     codeblock_tree_add(block);
 }
 
@@ -2056,8 +2056,15 @@ codegen_record_page_ok(uint32_t addr, int set)
     if (((page != record_page_1) && (page != other)) || ((last != record_page_1) && (last != other)))
         return 0;
     if (set && (other != record_page_1)) {
+        const uint32_t phys2 = get_phys_noabrt(other << 12);
+
         record_page_2     = other;
         record_page_2_set = 1;
+        if (phys2 != (uint32_t) -1) {
+            recomp_page2 = phys2 & ~0xfff;
+            if (!pages[phys2 >> 12].block && !pages[phys2 >> 12].block_2)
+                mem_flush_write_page(phys2, other << 12);
+        }
     }
     return 1;
 }
@@ -2175,7 +2182,8 @@ codegen_block_start_recompile(codeblock_t *block)
 #endif
     codegen_timing_block_start();
 
-    recomp_page = block->phys & ~0xfff;
+    recomp_page  = block->phys & ~0xfff;
+    recomp_page2 = -1;
 
     codegen_flags_changed = 0;
     codegen_flags_known_reset();
@@ -2225,7 +2233,8 @@ codegen_block_remove(void)
 
     delete_block(block);
 
-    recomp_page = -1;
+    recomp_page  = -1;
+    recomp_page2 = -1;
 }
 
 void
@@ -2308,7 +2317,8 @@ codegen_block_generate_end_mask_recompile(void)
         }
     }
 
-    recomp_page = -1;
+    recomp_page  = -1;
+    recomp_page2 = -1;
 }
 
 void
@@ -2384,7 +2394,8 @@ codegen_block_generate_end_mask_mark(void)
         }
     }
 
-    recomp_page = -1;
+    recomp_page  = -1;
+    recomp_page2 = -1;
 }
 
 void

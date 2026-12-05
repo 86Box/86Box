@@ -1673,7 +1673,7 @@ addwritelookup_remapped(uint32_t virt, uint32_t phys, uint32_t ram_addr)
        such a page must take the tracked page_lookup path, or self-modifying
        code in the second page never invalidates the spanning block. */
 #ifdef USE_DYNAREC
-    if (pages[phys >> 12].block || pages[phys >> 12].block_2 || (phys & ~0xfff) == recomp_page) {
+    if (pages[phys >> 12].block || pages[phys >> 12].block_2 || ((phys & ~0xfff) == recomp_page) || ((phys & ~0xfff) == recomp_page2)) {
 #else
     if (pages[phys >> 12].block || pages[phys >> 12].block_2) {
 #endif

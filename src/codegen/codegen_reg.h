@@ -424,7 +424,6 @@ codegen_reg_read(int reg)
     ireg.reg       = reg;
     ireg.version   = reg_last_version[IREG_GET_REG(reg)];
     version        = &reg_version[IREG_GET_REG(ireg.reg)][ireg.version];
-    version->flags = 0;
     version->refcount++;
 #ifndef RELEASE_BUILD
     if (!version->refcount)
