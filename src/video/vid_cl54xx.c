@@ -209,6 +209,7 @@ typedef struct gd54xx_t {
 
     svga_t svga;
 
+    int   onboard_disabled;
     int   has_bios;
     int   rev;
     int   bit32;
@@ -6145,6 +6146,7 @@ gd54xx_reset(void *priv)
     memset(svga->gdcreg, 0x00, sizeof(svga->gdcreg));
     svga->crtc[0]     = 63;
     svga->crtc[6]     = 255;
+    gd54xx->onboard_disabled = 0;
 
     if (gd54xx->capture_mode != CL_CAPTURE_NONE) {
         if (gd54xx->vpx_present)
@@ -6224,6 +6226,34 @@ gd54xx_reset(void *priv)
         gd54xx->unlocked = 1;
     else
         gd54xx->unlocked = 0;
+}
+
+/* Dell System 333s/L: bit 2 of port E0h disables the onboard video. */
+static void
+gd54xx_dell_e0_write(UNUSED(uint16_t addr), uint8_t val, void *priv)
+{
+    gd54xx_t *gd54xx   = (gd54xx_t *) priv;
+    svga_t   *svga     = &gd54xx->svga;
+    int       disabled = !!(val & 0x04);
+
+    if (disabled == gd54xx->onboard_disabled)
+        return;
+
+    gd54xx->onboard_disabled = disabled;
+
+    if (disabled) {
+        io_removehandler(0x03a0, 0x0040, gd54xx_in, NULL, NULL, gd54xx_out, NULL, NULL, gd54xx);
+        mem_mapping_disable(&svga->mapping);
+    } else {
+        io_sethandler(0x03a0, 0x0040, gd54xx_in, NULL, NULL, gd54xx_out, NULL, NULL, gd54xx);
+        gd543x_recalc_mapping(gd54xx);
+    }
+}
+
+static uint8_t
+gd54xx_dell_e0_read(UNUSED(uint16_t addr), UNUSED(void *priv))
+{
+    return 0xff;
 }
 
 static void *
@@ -6525,6 +6555,9 @@ gd54xx_init(const device_t *info)
                         NULL, MEM_MAPPING_EXTERNAL, gd54xx);
     }
     io_sethandler(0x03a0, 0x0040, gd54xx_in, NULL, NULL, gd54xx_out, NULL, NULL, gd54xx);
+
+    if ((id == CIRRUS_ID_CLGD5420) && (local & 0x200) && (machines[machine].init == machine_at_dells333sl_init))
+        io_sethandler(0x00e0, 0x0001, gd54xx_dell_e0_read, NULL, NULL, gd54xx_dell_e0_write, NULL, NULL, gd54xx);
 
     if (gd54xx->pci && (id >= CIRRUS_ID_CLGD5430)) {
         if (local & 0x200)
