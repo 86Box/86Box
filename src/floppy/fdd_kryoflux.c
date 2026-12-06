@@ -225,9 +225,12 @@ kf_fetch(void *priv, int cyl, int head, pfi_raw_trk_t *trk)
     /* Pass 1: index positions and the sample clock. */
     for (uint32_t pos = 0; pos < len;) {
         const uint32_t n = kf_code_len(buf, len, pos);
-        if (n == 0)
+        /* kf_code_len() already checks this; spelled out for the analyzers. */
+        if ((n == 0) || (n > (len - pos)))
             break;
         if (buf[pos] == KF_OOB) {
+            if ((pos + 4u) > len)
+                break;
             const uint8_t  type = buf[pos + 1];
             const uint8_t *data = buf + pos + 4;
             if (type == KF_OOB_EOF)
@@ -265,12 +268,12 @@ kf_fetch(void *priv, int cyl, int head, pfi_raw_trk_t *trk)
 
     for (uint32_t pos = 0; pos < len;) {
         const uint32_t n = kf_code_len(buf, len, pos);
-        if (n == 0)
+        if ((n == 0) || (n > (len - pos)))
             break;
 
         const uint8_t op = buf[pos];
         if (op == KF_OOB) {
-            if (buf[pos + 1] == KF_OOB_EOF)
+            if (((pos + 1u) < len) && (buf[pos + 1] == KF_OOB_EOF))
                 break;
             pos += n;
             continue;
@@ -287,9 +290,13 @@ kf_fetch(void *priv, int cyl, int head, pfi_raw_trk_t *trk)
         uint32_t flux = 0;
         int      have = 0;
         if (op <= KF_FLUX2_MAX) {
+            if ((pos + 1u) >= len)
+                break;
             flux = ((uint32_t) op << 8) | buf[pos + 1];
             have = 1;
         } else if (op == KF_FLUX3) {
+            if ((pos + 2u) >= len)
+                break;
             flux = ((uint32_t) buf[pos + 1] << 8) | buf[pos + 2];
             have = 1;
         } else if (op == KF_OVL16)
