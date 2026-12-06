@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-06 09:33+0000\n"
-"Last-Translator: Mika Zhang <3404433734@qq.com>\n"
+"PO-Revision-Date: 2026-12-06 19:57+0000\n"
+"Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
 "Language: zh-CN\n"
@@ -1326,13 +1326,13 @@ msgid "Click to capture mouse"
 msgstr "单击窗口捕获鼠标"
 
 msgid "Click to capture input"
-msgstr ""
+msgstr "单击窗口捕获输入"
 
 msgid "Press %1 to release mouse"
 msgstr "按下 %1 释放鼠标"
 
 msgid "Press %1 to release input"
-msgstr ""
+msgstr "按下 %1 释放输入"
 
 msgid "Press %1 or middle button to release mouse"
 msgstr "按下 %1 或鼠标中键释放鼠标"
@@ -4695,37 +4695,60 @@ msgid "Usage: %1"
 msgstr "用法：%1"
 
 msgid "The selection is physical; use a linear address or switch to linear space."
-msgstr ""
+msgstr "当前选择位于物理地址空间，请使用线性地址或切换到线性空间。"
 
 msgid "r name [hex-value]: read or edit a register supported by the current processor.\nEAX ECX EDX EBX ESP EBP ESI EDI; AX CX DX BX SP BP SI DI; AL CL DL BL AH CH DH BH\nIP EIP FLAGS EFLAGS; CS SS DS ES FS GS; MSW CR0 CR2 CR3 CR4; DR0..DR7\nGDTR.base GDTR.limit IDTR.base IDTR.limit LDTR TR\nCS/SS/DS/ES/FS/GS/LDTR/TR: .base .limit .access .flags (hidden descriptor cache)\nSelectors load descriptors without executing guest instructions; cache fields are literal edits.\nWrites require pause at a complete instruction boundary. NEC 8080-mode register edits are unavailable."
 msgstr ""
+"r 名称 [十六进制值] (读取或编辑当前处理器支持的寄存器)\n"
+"EAX ECX EDX EBX ESP EBP ESI EDI; AX CX DX BX SP BP SI DI; AL CL DL BL AH CH "
+"DH BH\n"
+"IP EIP FLAGS EFLAGS; CS SS DS ES FS GS; MSW CR0 CR2 CR3 CR4; DR0..DR7\n"
+"GDTR.base GDTR.limit IDTR.base IDTR.limit LDTR TR\n"
+"CS/SS/DS/ES/FS/GS/LDTR/TR: .base .limit .access .flags (隐藏描述符缓存)\n"
+"选择子加载描述符时不会执行客户机指令；缓存字段直接按字面值修改。\n"
+"写入需要在完整指令边界暂停处理器。NEC 8080 模式的寄存器编辑不可用。"
 
 msgid "Numbers are hexadecimal; step counts are decimal. Addresses accept registers and seg:off.\n. means the hex selection; omitted memory addresses use it.\nhelp | clear | refresh | regs\nrun | pause | step [count]\nspace physical|linear | goto address | db [address [length]] (max 1000 hex bytes)\nwrite address byte [byte ...] | dump (opens selection export)\ndbio [address [length]] | writeio address byte [byte ...] (device side effects; requires pause)\nu address (linear disassembly) | follow on|off\nbp address | bc address|all | bl (linear breakpoints)\nr [register [value]] (read/set; values are hex); help registers lists names\npeek port [b|w|d] | poke port value [b|w|d]\nRegister/memory writes and I/O require pause. I/O invokes device handlers, including read side effects."
 msgstr ""
+"数值均为十六进制，单步次数为十进制。地址可接受寄存器名和 [段:偏移] 形式。\n"
+". 表示当前十六进制选择区，省略内存地址时使用该选择。\n"
+"help (帮助) | clear (清屏) | refresh (刷新) | regs (寄存器)\n"
+"run (运行) | pause (暂停) | step [次数] (单步)\n"
+"space physical|linear (切换物理/线性地址空间) | goto 地址 (跳转) | db "
+"[地址 [长度]] (显示十六进制字节，最多 1000 字节)\n"
+"write 地址 字节 [字节 ...] (写入) | dump (打开当前选择区导出)\n"
+"dbio [地址 [长度]] (显示 I/O 字节) | writeio 地址 字节 [字节 ...] (写 I/"
+"O；有设备副作用；需先暂停)\n"
+"u 地址 (线性反汇编) | follow on|off (开启/关闭跟随)\n"
+"bp 地址 (设置断点) | bc 地址|all (清除断点) | bl (列出线性断点)\n"
+"r [寄存器 [值]] (读/写；值为十六进制); help registers 列出寄存器名\n"
+"peek 端口 [b|w|d] (读 I/O 端口) | poke 端口 值 [b|w|d] (写 I/O 端口)\n"
+"寄存器/内存写入和 I/O 操作都需要先暂停。I/O "
+"会调用设备处理程序，包括读操作的副作用。"
 
 msgid "Register unavailable, value invalid, or processor not paused at a complete instruction boundary."
-msgstr ""
+msgstr "寄存器不可用、值无效，或处理器未在完整指令边界暂停。"
 
 msgid "Pause the processor before side-effecting memory access."
-msgstr "在存在副作用的内存访问前暂停处理器。"
+msgstr "进行有副作用的内存访问前，请先暂停处理器。"
 
 msgid "Write exceeds 4096 bytes or wraps the address space."
-msgstr "写入超过4096字节或地址空间回卷。"
+msgstr "写入超过 4096 字节，或使地址空间回绕。"
 
 msgid "Pause the processor before writing memory."
-msgstr "在写入内存前暂停处理器。"
+msgstr "写入内存前，请先暂停处理器。"
 
 msgid "Issued %1 of %2 byte writes; devices may ignore writes. Untranslated addresses are skipped."
-msgstr ""
+msgstr "已发起 %1/%2 次字节写入，设备可能忽略写入。无法转换的地址会被跳过。"
 
 msgid "Wrote %1 of %2 bytes; read-only or inaccessible bytes are skipped."
-msgstr ""
+msgstr "已写入 %1/%2 字节，只读或不可访问的字节会被跳过。"
 
 msgid "Disassembly is not available in this build."
 msgstr "反汇编在此版本中不可用。"
 
 msgid "Breakpoint %1 at %2."
-msgstr "断点%1位于%2。"
+msgstr "断点 %1 位于 %2 。"
 
 msgid "set"
 msgstr "设置"
@@ -4735,25 +4758,25 @@ msgstr "清除"
 
 msgid "%n breakpoint(s), linear addresses:"
 msgid_plural "%n breakpoints, linear addresses:"
-msgstr[0] "%n断点，线性地址："
+msgstr[0] "%n 断点，线性地址："
 
 msgid "Pause the processor before accessing I/O ports."
-msgstr "在访问I/O端口前暂停处理器。"
+msgstr "访问 I/O 端口前，请先暂停处理器。"
 
 msgid "Unknown command or invalid arguments. Type help for syntax."
-msgstr "命令未知或参数无效。输入help以显示语法帮助。"
+msgstr "命令未知或参数无效。输入 \"help\" 以显示语法帮助。"
 
 msgid "Dump memory"
 msgstr "转储内存"
 
 msgid "Start (hex, register or seg:off):"
-msgstr ""
+msgstr "起始位置 (十六进制值、寄存器或 [段:偏移] 地址):"
 
 msgid "Length (hex bytes):"
-msgstr "长度（十六进制字节）："
+msgstr "长度 (十六进制字节):"
 
 msgid "Address space:"
-msgstr "地址空间："
+msgstr "地址空间:"
 
 msgid "Fill byte for memory that cannot be read:"
 msgstr ""
@@ -4807,43 +4830,43 @@ msgid "Serial Plug and Play"
 msgstr "串行即插即用"
 
 msgid "Standard 9600 bps modem (PNPC100)"
-msgstr ""
+msgstr "标准 9600 bps 调制解调器 (PNPC100)"
 
 msgid "Standard 14400 bps modem (PNPC101)"
-msgstr ""
+msgstr "标准 14.4 kbps 调制解调器 (PNPC101)"
 
 msgid "Standard 28800 bps modem (PNPC102)"
-msgstr ""
+msgstr "标准 28.8 kbps 调制解调器 (PNPC102)"
 
 msgid "Standard modem (PNPC103)"
-msgstr ""
+msgstr "标准调制解调器 (PNPC103)"
 
 msgid "Enhanced 9600 bps modem (PNPC104)"
-msgstr ""
+msgstr "增强 9600 bps 调制解调器 (PNPC104)"
 
 msgid "Enhanced 14400 bps modem (PNPC105)"
-msgstr ""
+msgstr "增强 14.4 kbps 调制解调器 (PNPC105)"
 
 msgid "Enhanced 28800 bps modem (PNPC106)"
-msgstr ""
+msgstr "增强 28.8 kbps 调制解调器 (PNPC106)"
 
 msgid "Enhanced modem (PNPC107)"
-msgstr ""
+msgstr "增强调制解调器 (PNPC107)"
 
 msgid "Telephone Tone Region"
 msgstr "电话提示音区域"
 
 msgid "North America"
-msgstr ""
+msgstr "北美"
 
 msgid "United Kingdom"
-msgstr ""
+msgstr "英国"
 
 msgid "Continental Europe"
-msgstr ""
+msgstr "欧洲"
 
 msgid "Japan"
-msgstr ""
+msgstr "日本"
 
 msgid "Handshake Modem Standard"
 msgstr ""
@@ -4936,37 +4959,37 @@ msgid "2 s of line time"
 msgstr ""
 
 msgid "TCP send timeout"
-msgstr "TCP发送超时"
+msgstr "TCP 发送超时"
 
 msgid "Card:"
-msgstr "扩展卡："
+msgstr "扩展卡:"
 
 msgid "Hub:"
-msgstr "集线器："
+msgstr "集线器:"
 
 msgid "Mass storage:"
-msgstr "大容量存储设备："
+msgstr "大容量存储设备:"
 
 msgid "Its drives are hard disks, CD-ROM drives and other removable devices set up on their own pages, on bus SCSI, in the channels named \"USB Mass Storage\". Each drive is one logical unit, in channel order."
 msgstr ""
-"驱动器包含硬盘、CD-"
-"ROM驱动器以及其他可移动设备；上述设备应在其各自配置页面中配置在SCSI总线上名为"
-"“USB大容量存储设备”的通道内。每个驱动器为一个逻辑单元，按通道顺序排列。"
+"驱动器包含硬盘、 CD-ROM 驱动器以及其他可移动设备，"
+"上述设备应在其各自配置页面中配置在 SCSI 总线上名为 \"USB 大容量存储设备\" "
+"的通道内。每个驱动器为一个逻辑单元，按通道顺序排列。"
 
 msgid "Hard disks…"
 msgstr "硬盘…"
 
 msgid "CD-ROM drives…"
-msgstr "CD-ROM驱动器…"
+msgstr "CD-ROM 驱动器…"
 
 msgid "Other removable devices…"
 msgstr "其它可移动设备…"
 
 msgid "4-port USB 1.1 hub"
-msgstr "四口USB 1.1集线器"
+msgstr "四口 USB 1.1 集线器"
 
 msgid "USB Mass Storage"
-msgstr "USB大容量存储设备"
+msgstr "USB 大容量存储设备"
 
 msgid "Mount folder as a temporary floppy"
 msgstr "将文件夹挂载为临时软盘"
@@ -4984,7 +5007,7 @@ msgid "Unable to mount folder or archive"
 msgstr "无法挂载文件夹或存档"
 
 msgid "The contents don't fit on any medium the drive takes, or a file is 4 GB or larger."
-msgstr "内容超出该驱动器可使用的任一介质容量，或者存在大小达到4GB及以上的文件。"
+msgstr "内容超出该驱动器可使用的任一介质容量，或者存在大小达到 4GB 及以上的文件。"
 
 msgid "There are too many files in the top folder for the root directory of the medium."
 msgstr "根目录下的顶层文件夹内文件数量过多，超出了该介质根目录可容纳的上限。"
@@ -5002,34 +5025,34 @@ msgid "Archives"
 msgstr "存档"
 
 msgid "New USB flash drive"
-msgstr "新建USB闪存盘"
+msgstr "新建 USB 闪存盘"
 
 msgid "&New USB flash drive…"
-msgstr "新建USB闪存盘(&N)…"
+msgstr "新建 USB 闪存盘 (&N)…"
 
 msgid "unplugged"
 msgstr "已弹出"
 
 msgid "&Unplug"
-msgstr "弹出(&U)"
+msgstr "弹出 (&U)"
 
 msgid "&Unplug %1"
-msgstr "弹出%1(&U)"
+msgstr "弹出 %1 (&U)"
 
 msgid "Plug in %1 (%2)"
-msgstr "插入%1（%2）"
+msgstr "插入 %1 (%2)"
 
 msgid "&Move %1 to"
-msgstr "将%1移动至(&M)"
+msgstr "将 %1 移动至 (&M)"
 
 msgid "Size:"
-msgstr "容量："
+msgstr "容量:"
 
 msgid "Custom size:"
-msgstr "自定义容量："
+msgstr "自定义容量:"
 
 msgid "None (blank)"
-msgstr "无（空白）"
+msgstr "无 (空白)"
 
 msgid "FAT16"
 msgstr "FAT16"
@@ -5038,34 +5061,34 @@ msgid "FAT32"
 msgstr "FAT32"
 
 msgid "Format:"
-msgstr "格式："
+msgstr "格式:"
 
 msgid "Could not create %1."
-msgstr "无法创建%1。"
+msgstr "无法创建 %1 。"
 
 msgid "%1 already exists. Replace it?"
-msgstr "%1已存在，要替换吗？"
+msgstr "%1 已存在，要替换吗?"
 
 msgid "USB port %1 (%2)"
-msgstr "USB端口%1（%2）"
+msgstr "USB 端口 %1 (%2)"
 
 msgid "USB port"
-msgstr "USB端口"
+msgstr "USB 端口"
 
 msgid "%1 (write-protected)"
 msgstr "%1 (写保护)"
 
 msgid "USB flash drive"
-msgstr "USB闪存盘"
+msgstr "USB 闪存盘"
 
 msgid "%1 is not a disk image."
-msgstr "%1不是一个磁盘镜像。"
+msgstr "%1 不是一个磁盘镜像。"
 
 msgid "Flash drive images"
 msgstr "闪存盘镜像"
 
 msgid "PCI card"
-msgstr "PCI扩展卡"
+msgstr "PCI 扩展卡"
 
 msgid "hub"
 msgstr "集线器"
@@ -5074,7 +5097,7 @@ msgid "board"
 msgstr "板卡"
 
 msgid "now in port %1"
-msgstr "现在位于端口%1"
+msgstr "现在位于端口 %1"
 
 msgid "Accurate"
 msgstr "精确"
@@ -5086,45 +5109,48 @@ msgid "These settings are only needed by software that depends on very specific 
 msgstr "设置仅供依赖非常特定硬件行为的软件使用，可能会大幅降低性能。"
 
 msgid "Track FPU instruction and data pointers"
-msgstr "追踪FPU指令及数据指针"
+msgstr "追踪 FPU 指令及数据指针"
 
 msgid "Runs the 8088, 8086, V20 and V30 on the older 86Box cores instead of the cycle-exact XTCE ones. Faster and less accurate."
-msgstr ""
+msgstr "在旧版 86Box 核心上运行 8088、8086、V20 和 V30，而不是使用周期精确的 XTCE "
+"核心。速度更快，但精度较低。"
 
 msgid "Use the legacy 8088/8086/V20/V30 cores"
-msgstr ""
+msgstr "使用旧版 8088/8086/V20/V30 核心"
 
 msgid "How the emulated programmable interval timer (PIT) works.\nSome software reads its counters for precise timing.\n\nAuto: Chooses the recommended mode for the selected machine.\nAccurate: Advances the counters on every tick like the real chip, but is slower.\nFast: Only updates the counters on demand, which may break timing-sensitive software."
 msgstr ""
-"模拟的可编程间隔定时器（PIT）的工作方式。\n"
+"模拟的可编程间隔定时器 (PIT) 的工作方式。\n"
 "某些软件会读取其计数器，以实现精确定时。\n"
 "\n"
-"自动：为所选机型选择推荐的模式。\n"
-"精确：像真实芯片一样，在每个时钟节拍更新计数器，但速度较慢。\n"
-"快速：仅按需更新计数器，可能导致对时序敏感的软件运行异常。"
+"自动: 为所选机型选择推荐的模式。\n"
+"精确: 像真实芯片一样，在每个时钟节拍更新计数器，但速度较慢。\n"
+"快速: 仅按需更新计数器，可能导致对时序敏感的软件运行异常。"
 
 msgid "Translates guest code into host code in blocks instead of interpreting it one instruction at a time. Much faster, and required by the fastest processors."
 msgstr "将客户机代码按块翻译为主机代码，而非逐指令解释执行。速度较快，仿真高性能处理"
 "器需要该功能。"
 
 msgid "Runs these processors on the faster interpreter used for the 486 instead of their own, more accurate one. Has no effect while the dynamic recompiler is on."
-msgstr "对此类处理器应用面向486的高速解释器运行，而不使用它们自身更准确的解释器。动态"
-"重编译器开启时此项无效。"
+msgstr "对此类处理器应用面向 486 "
+"的高速解释器运行，而不使用它们自身更准确的解释器。动态重编译器开启时此项无效"
+"。"
 
 msgid "Emulates the FPU's 80-bit arithmetic, rounding and exceptions exactly, instead of the faster but less precise 64-bit approximation."
-msgstr "精确模拟FPU的80位运算、舍入及异常，而不是速度更快、精度更低的64位近似方案。"
+msgstr "精确模拟 FPU 的 80 位运算、舍入及异常，而不是速度更快、精度更低的 64 "
+"位近似方案。"
 
 msgid "Keeps the FPU's last instruction and operand pointers, as saved by FNSTENV and FNSAVE, up to date in recompiled code. Some FPU exception handlers and diagnostics need them."
 msgstr ""
-"在重编译代码中保持FPU的最后指令指针和操作数指针为最新值。这些指针由FNSTENV和F"
-"NSAVE指令保存，某些FPU异常处理程序和诊断工具需要。"
+"在重编译代码中保持 FPU 的最后指令指针和操作数指针为最新值。这些指针由 "
+"FNSTENV 和 FNSAVE 指令保存，某些 FPU 异常处理程序和诊断工具需要。"
 
 msgid "Makes breakpoints set in the debug registers (DR0 to DR7) trigger on 486 and later processors. Only needed by debuggers and software that relies on them."
-msgstr "令在调试寄存器（DR0至DR7）上设置的断点在486及更新处理器上生效。仅调试器以及依"
-"赖该机制的软件需要此项。"
+msgstr "使在调试寄存器 (DR0 至 DR7) 上设置的断点在 486 "
+"及更新处理器上生效。仅调试器以及依赖该机制的软件需要此项。"
 
 msgid "Invalid disk image header or unsupported sector size."
-msgstr ""
+msgstr "无效的镜像或此扇区大小不被支持。"
 
 msgid "&Use Host Floppy Drive"
 msgstr ""
@@ -5805,34 +5831,34 @@ msgid "Duplex (EEPROM)"
 msgstr ""
 
 msgid "Half duplex"
-msgstr ""
+msgstr "半双工"
 
 msgid "Full duplex (10BASE-T)"
-msgstr ""
+msgstr "全双工 (10BASE-T)"
 
 msgid "Full duplex (10BASE-T and AUI)"
-msgstr ""
+msgstr "全双工 (10BASE-T 及 AUI)"
 
 msgid "Enable SCSI BIOS"
-msgstr ""
+msgstr "启用 SCSI BIOS"
 
 msgid "Daughter card address"
-msgstr ""
+msgstr "子卡地址"
 
 msgid "Daughter card IRQ"
-msgstr ""
+msgstr "子卡 IRQ"
 
 msgid "Daughter card DMA"
-msgstr ""
+msgstr "子卡 DMA"
 
 msgid "Enable IDE (secondary channel)"
-msgstr ""
+msgstr "启用第二通道 IDE"
 
 msgid "Enable MPU-401"
-msgstr ""
+msgstr "启用 MPU-401"
 
 msgid "Chip revision"
-msgstr ""
+msgstr "芯片修订版本"
 
 msgid "Pass MIDI to external output"
 msgstr ""
