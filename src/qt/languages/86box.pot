@@ -1296,7 +1296,13 @@ msgstr ""
 msgid "Click to capture mouse"
 msgstr ""
 
+msgid "Click to capture input"
+msgstr ""
+
 msgid "Press %1 to release mouse"
+msgstr ""
+
+msgid "Press %1 to release input"
 msgstr ""
 
 msgid "Press %1 or middle button to release mouse"

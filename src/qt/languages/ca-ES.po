@@ -1305,8 +1305,14 @@ msgstr "Altres dispositius"
 msgid "Click to capture mouse"
 msgstr "Feu clic per capturar el ratolí"
 
+msgid "Click to capture input"
+msgstr ""
+
 msgid "Press %1 to release mouse"
 msgstr "Premeu %1 per alliberar el ratolí"
+
+msgid "Press %1 to release input"
+msgstr ""
 
 msgid "Press %1 or middle button to release mouse"
 msgstr "Premeu %1 o bé el botó central per alliberar el ratolí"

@@ -1325,6 +1325,8 @@ MainWindow::updateMouseStrings()
         mouseStringCaptured = tr("Press %1 to release mouse").arg(seq);
 
     mouseStringUncaptured = tr("Click to capture mouse");
+    inputStringCaptured   = tr("Press %1 to release input").arg(seq);
+    inputStringUncaptured = tr("Click to capture input");
 }
 
 void

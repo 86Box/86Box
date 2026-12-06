@@ -1312,8 +1312,14 @@ msgstr "기타 저장장치"
 msgid "Click to capture mouse"
 msgstr "마우스를 캡처하려면 클릭"
 
+msgid "Click to capture input"
+msgstr ""
+
 msgid "Press %1 to release mouse"
 msgstr "마우스를 해제하려면 %1을 누르세요"
+
+msgid "Press %1 to release input"
+msgstr ""
 
 msgid "Press %1 or middle button to release mouse"
 msgstr "마우스를 해제하려면 %1 또는 가운데 버튼을 누르세요"

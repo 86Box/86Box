@@ -1340,8 +1340,14 @@ msgstr "Inne urządzenia"
 msgid "Click to capture mouse"
 msgstr "Kliknij, by przechwycić mysz"
 
+msgid "Click to capture input"
+msgstr ""
+
 msgid "Press %1 to release mouse"
 msgstr "Naciśnij %1, by wypuścić mysz"
+
+msgid "Press %1 to release input"
+msgstr ""
 
 msgid "Press %1 or middle button to release mouse"
 msgstr "Naciśnij %1 lub środkowy przycisk, by wypuścić mysz"

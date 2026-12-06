@@ -1309,8 +1309,14 @@ msgstr "Autres dispositifs"
 msgid "Click to capture mouse"
 msgstr "Cliquer pour capturer la souris"
 
+msgid "Click to capture input"
+msgstr ""
+
 msgid "Press %1 to release mouse"
 msgstr "Appuyer sur %1 pour libérer la souris"
+
+msgid "Press %1 to release input"
+msgstr ""
 
 msgid "Press %1 or middle button to release mouse"
 msgstr "Appuyer sur %1 ou le bouton central pour libérer la souris"

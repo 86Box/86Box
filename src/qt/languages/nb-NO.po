@@ -1306,8 +1306,14 @@ msgstr "Andre enheter"
 msgid "Click to capture mouse"
 msgstr "Klikk for å fange mus"
 
+msgid "Click to capture input"
+msgstr ""
+
 msgid "Press %1 to release mouse"
 msgstr "Trykk %1 for å slippe mus"
+
+msgid "Press %1 to release input"
+msgstr ""
 
 msgid "Press %1 or middle button to release mouse"
 msgstr "Trykk %1 eller midtknappen for å slippe mus"
