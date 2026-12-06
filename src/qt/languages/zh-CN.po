@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
 "PO-Revision-Date: 2026-12-06 09:10+0000\n"
-"Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
+"Last-Translator: Mika Zhang <3404433734@qq.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
 "Language: zh-CN\n"
@@ -1725,22 +1725,22 @@ msgid "NEC PC-9801-27 SASI interface"
 msgstr "NEC PC-9801-27 SASI 卡"
 
 msgid "I/O base"
-msgstr ""
+msgstr "I/O 基址"
 
 msgid "FreeDOS(98) boot compatibility"
-msgstr ""
+msgstr "FreeDOS(98) 启动兼容性"
 
 msgid "Unit 0 drive type switches"
-msgstr ""
+msgstr "0 号驱动器类型开关"
 
 msgid "Automatic from image"
-msgstr ""
+msgstr "根据镜像自动识别"
 
 msgid "Disconnected"
-msgstr ""
+msgstr "未连接"
 
 msgid "Unit 1 drive type switches"
-msgstr ""
+msgstr "1 号驱动器类型开关"
 
 msgid "BIOS ROM address switches"
 msgstr ""
