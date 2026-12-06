@@ -282,6 +282,7 @@ static const SOUND_CARD sound_cards[] = {
     { &ymf718_device                },
     { &ymf719_device                },
     /* C-BUS */
+    { &sb_16_ct2720_device           },
     { &pc98_26k_device              },
     { &pc98_86_device               },
     { &pc98_speakboard_device       },
