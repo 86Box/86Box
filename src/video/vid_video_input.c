@@ -333,8 +333,9 @@ static const rf_run_t fr_band3_uhf[] = {
     { 5, 10, 176000000, 8000000 },
     { 21, 69, 471250000, 8000000 }
 };
+/* E70 (863.25 MHz) lies past the band's end at 862 MHz, kept for completeness. */
 static const rf_run_t eu_uhf[] = {
-    { 21, 69, 471250000, 8000000 }
+    { 21, 70, 471250000, 8000000 }
 };
 
 enum {

@@ -159,7 +159,7 @@ bool video_input_is_50hz(void);
 /* The RF channels of the standard's region: broadcast, and its cable plan
    where it has one: US 2-69 and cable 1-125 (M/N), J1-J62 and cable
    C13-C63, E2-E12 and cable S1-S41 (B), R1-R12 (D), French 2-4 (L'),
-   French 5-10 and 21-69 (L), and UHF E21-E69 (the other systems). Cable
+   French 5-10 and 21-69 (L), and UHF E21-E70 (the other systems). Cable
    channels are numbered from VIDEO_INPUT_RF_CABLE. */
 #define VIDEO_INPUT_RF_CABLE 1000
 
