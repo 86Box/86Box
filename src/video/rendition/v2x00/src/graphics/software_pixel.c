@@ -633,12 +633,6 @@ static rdv_result parallel_texture(rdv_software_graphics *e, uint32_t *color, bo
     }
     return RDV_OK;
 }
-/* Return the 11.8 texel position used by the sampler. A clamped coordinate
- * loses its fraction at both edges. A wrapped one retains it. */
-static inline uint32_t texture_axis(uint32_t fixed, uint32_t mask, bool clamp) {
-    return texture_axis_wide((int32_t)fixed, mask, clamp);
-}
-
 static inline uint32_t texture_neighbor(uint32_t integer, uint32_t mask, bool clamp) {
     return clamp ? (integer == mask ? integer : integer + 1u) : (integer + 1u) & mask;
 }
@@ -1290,6 +1284,34 @@ static inline uint32_t blend_pixel_fast(uint32_t color, uint32_t destination_col
         return (a << 24u) | (r << 16u) | (g << 8u) | b;
 #endif
     }
+    if (src_f == 2u && dst_f == 7u) {
+        /* Divide only the source term. The destination contributes an
+         * integer, so adding it after rounding preserves the exact result. */
+        const unsigned alpha = color >> 24u;
+#if defined(__x86_64__) || defined(_M_X64)
+        const __m128i s = _mm_unpacklo_epi8(_mm_cvtsi32_si128((int)color), _mm_setzero_si128());
+        const __m128i biased = _mm_add_epi16(_mm_mullo_epi16(s, _mm_set1_epi16((short)alpha)),
+                                            _mm_set1_epi16(128));
+        const __m128i scaled = _mm_srli_epi16(_mm_add_epi16(biased, _mm_srli_epi16(biased, 8)), 8);
+        return (uint32_t)_mm_cvtsi128_si32(_mm_adds_epu8(_mm_packus_epi16(scaled, scaled),
+                                                        _mm_cvtsi32_si128((int)destination_color)));
+#elif defined(__aarch64__) || defined(_M_ARM64)
+        const uint8x8_t s = vreinterpret_u8_u32(vdup_n_u32(color));
+        const uint16x8_t biased = vmlaq_u16(vdupq_n_u16(128u), vmovl_u8(s),
+                                            vdupq_n_u16((uint16_t)alpha));
+        const uint16x8_t sum = vaddq_u16(biased, vshrq_n_u16(biased, 8));
+        const uint8x8_t d = vreinterpret_u8_u32(vdup_n_u32(destination_color));
+        return vget_lane_u32(vreinterpret_u32_u8(vqadd_u8(vshrn_n_u16(sum, 8), d)), 0);
+#else
+        uint32_t result = 0u;
+        for (unsigned shift = 0u; shift < 32u; shift += 8u) {
+            const unsigned scaled = normalized(((color >> shift) & 255u) * alpha);
+            const unsigned blended = scaled + ((destination_color >> shift) & 255u);
+            result |= (blended > 255u ? 255u : blended) << shift;
+        }
+        return result;
+#endif
+    }
     if (src_f == 7u && dst_f == 7u) {
         /* Additive 1 / 1 (explosions/glows/lightmaps). */
 #if defined(__x86_64__) || defined(_M_X64)
@@ -1725,7 +1747,9 @@ rdv_result rdv_software_pixel_span_fast(rdv_software_graphics *e, rdv_span_args 
     const unsigned zmode = e->zmode;
     const bool zwrite = e->zwrite;
     const bool z_scissor_en = e->draw_writes_z && e->z_scissor_en;
-    const bool dither_en = e->dither_en;
+    /* ARGB8888 stores the color without quantization. Leave the guest's
+     * DitherEnable intact for the timing model, but omit it from the span. */
+    const bool dither_en = e->dither_en && e->dst_fmt != 12u;
     const bool persp_en = e->persp_en;
     const bool fog_en = e->fog_en;
     const bool chroma_en = e->chroma_en;
@@ -1896,7 +1920,7 @@ rdv_result rdv_software_pixel_span_fast(rdv_software_graphics *e, rdv_span_args 
     }
 
     /* Hoist constant-Q perspective reciprocal ONCE for the entire horizontal span! */
-    const bool const_q = persp_en && dq == 0u && seed_table != NULL;
+    const bool const_q = src_func != 0u && persp_en && dq == 0u && seed_table != NULL;
     uint32_t const_recip = 0u;
     unsigned const_shift = 0u;
     if (const_q)
@@ -1918,7 +1942,7 @@ rdv_result rdv_software_pixel_span_fast(rdv_software_graphics *e, rdv_span_args 
         !e->dst_bgr && !e->swap_uv && !z_scissor_en;
     const unsigned min_jit_count = e->pjit_pinned ? 8u : 16u;
     if (a->count >= min_jit_count && !raw_point565_copy &&
-        (dst_fmt == 4u || (dst_fmt == 12u && !dither_en)) &&
+        (dst_fmt == 4u || dst_fmt == 12u) &&
         (src_func == 0u || src_func == 1u || src_func == 3u) &&
         (e->pjit_pinned || rdv_pixel_jit_is_enabled())) {
         const bool indexed4 = src_func != 0u && src_fmt >= 8u && src_fmt <= 10u;
@@ -1943,6 +1967,8 @@ rdv_result rdv_software_pixel_span_fast(rdv_software_graphics *e, rdv_span_args 
                 jit_blend = RDV_PJIT_BLEND_PREMUL;
             else if (blend_factors == 0x66u)
                 jit_blend = RDV_PJIT_BLEND_MUL_2X;
+            else if (blend_factors == 0x72u)
+                jit_blend = RDV_PJIT_BLEND_ALPHA_ADD;
             else
                 blend_ok = false;
         }
@@ -1952,11 +1978,16 @@ rdv_result rdv_software_pixel_span_fast(rdv_software_graphics *e, rdv_span_args 
         const bool use_z = zmode != 0u || zwrite;
         const uint32_t dst_lo = (dst_row_base + (uint32_t)x_lo * bpp) & local_mask;
         const bool dst_contig = (uint64_t)dst_lo + (uint64_t)a->count * bpp <= local_bytes;
-        bool z_contig = true;
+        bool z_contig = true, z_dst_disjoint = true;
         uint32_t z_lo_addr = 0u;
         if (use_z) {
             z_lo_addr = (z_row_base + (uint32_t)x_lo * 2u) & local_mask;
-            z_contig = (uint64_t)z_lo_addr + (uint64_t)a->count * 2u <= local_bytes;
+            const uint64_t z_end = (uint64_t)z_lo_addr + (uint64_t)a->count * 2u;
+            const uint64_t dst_end = (uint64_t)dst_lo + (uint64_t)a->count * bpp;
+            z_contig = z_end <= local_bytes;
+            /* A native pair may read its second depth before writing the
+             * first color, or write its second depth before reading dst. */
+            z_dst_disjoint = z_end <= dst_lo || dst_end <= z_lo_addr;
         }
         bool tex_ok = true;
         if (src_func != 0u) {
@@ -2010,8 +2041,8 @@ rdv_result rdv_software_pixel_span_fast(rdv_software_graphics *e, rdv_span_args 
                 }
             }
         }
-        if (src_fmt_ok && chroma_ok && blend_ok && persp_ok && dst_contig && z_contig && tex_ok &&
-            color_ok) {
+        if (src_fmt_ok && chroma_ok && blend_ok && persp_ok && dst_contig && z_contig &&
+            z_dst_disjoint && tex_ok && color_ok) {
             const bool jit_read_dst = blend_en && e->read_dst_base;
             unsigned jit_persp = RDV_PJIT_PERSP_AFFINE;
             bool force_zero_uv = false;

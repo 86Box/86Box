@@ -4,6 +4,7 @@
 #include "software_pixel_worker.h"
 #include "rdv2x/seed_rom.h"
 
+#include <atomic>
 #include <condition_variable>
 #include <memory>
 #include <mutex>
@@ -13,7 +14,7 @@ struct rdv_pixel_lane {
     std::mutex lock;
     std::condition_variable ready;
     std::condition_variable complete;
-    rdv_pixel_work work = nullptr;
+    std::atomic<rdv_pixel_work> work{nullptr};
     void *context = nullptr;
     unsigned begin = 0, end = 0;
     bool stopping = false;
@@ -33,41 +34,51 @@ struct rdv_pixel_lane {
     void submit(rdv_pixel_work fn, void *arg, unsigned first, unsigned last) {
         {
             std::lock_guard<std::mutex> guard(lock);
-            work = fn;
             context = arg;
             begin = first;
             end = last;
+            work.store(fn, std::memory_order_relaxed);
         }
         ready.notify_one();
     }
 
+    bool idle() const {
+        return !work.load(std::memory_order_acquire);
+    }
+
     void wait() {
+        if (idle())
+            return;
         std::unique_lock<std::mutex> guard(lock);
-        complete.wait(guard, [this] { return !work; });
+        complete.wait(guard, [this] { return !work.load(std::memory_order_relaxed); });
     }
 
     void loop() {
         std::unique_lock<std::mutex> guard(lock);
         for (;;) {
-            ready.wait(guard, [this] { return work || stopping; });
+            ready.wait(guard, [this] { return work.load(std::memory_order_relaxed) || stopping; });
             if (stopping)
                 return;
+            const auto render = work.load(std::memory_order_relaxed);
             guard.unlock();
-            work(context, begin, end);
+            render(context, begin, end);
             guard.lock();
-            work = nullptr;
+            work.store(nullptr, std::memory_order_release);
             complete.notify_one();
         }
     }
 };
 
 struct rdv_pixel_worker {
+    std::unique_ptr<rdv_pixel_render_scratch, decltype(&rdv_pixel_render_scratch_destroy)> scratch;
     rdv_pixel_lane primary;
     std::unique_ptr<rdv_pixel_lane> secondary;
     const uint32_t *const seed_table;
     uint64_t batches = 0; /* emulation thread only */
 
-    rdv_pixel_worker(const uint32_t *seeds, bool allow_secondary) : seed_table(seeds) {
+    rdv_pixel_worker(const uint32_t *seeds, bool allow_secondary) :
+        scratch(allow_secondary ? rdv_pixel_render_scratch_create() : nullptr,
+                rdv_pixel_render_scratch_destroy), seed_table(seeds) {
         if (allow_secondary && std::thread::hardware_concurrency() >= 4u) {
             try {
                 secondary.reset(new rdv_pixel_lane);
@@ -93,7 +104,8 @@ rdv_pixel_worker *rdv_pixel_worker_create(const uint32_t *seeds, size_t count) {
         }
     }
     try {
-        return new rdv_pixel_worker(seeds, true);
+        std::unique_ptr<rdv_pixel_worker> worker(new rdv_pixel_worker(seeds, true));
+        return worker->scratch ? worker.release() : nullptr;
     } catch (...) {
         return nullptr;
     }
@@ -108,12 +120,15 @@ rdv_pixel_worker *rdv_pixel_worker_create_single(void) {
 }
 
 bool rdv_pixel_worker_single_idle(rdv_pixel_worker *worker) {
-    std::lock_guard<std::mutex> guard(worker->primary.lock);
-    return !worker->primary.work;
+    return worker->primary.idle();
 }
 
 bool rdv_pixel_worker_seed_valid(const rdv_pixel_worker *worker, const uint32_t *seeds) {
     return seeds && worker->seed_table == seeds;
+}
+
+rdv_pixel_render_scratch *rdv_pixel_worker_render_scratch(rdv_pixel_worker *worker) {
+    return worker->scratch.get();
 }
 
 void rdv_pixel_worker_destroy(rdv_pixel_worker *worker) {

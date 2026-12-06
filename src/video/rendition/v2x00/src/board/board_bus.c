@@ -225,6 +225,7 @@ static inline void board_update_fifo_low(rdv_board_bus *b) {
         b->interrupt_status |= 2u;
     b->fifo_low_above = above;
 }
+
 /* V2200 Rev B §3.6 Table 3.6 p27, §5.5 p42, §8 Table 8a p53:
  * Memory write interrupt watchpoints trigger on local memory writes matching
  * the double-word address[23:3] in WriteIntr0Adr (0xd8) or WriteIntr1Adr (0xdc). */
@@ -444,6 +445,14 @@ static bool width_ok(unsigned off, unsigned width) {
 }
 static uint32_t fifo_swap(uint32_t x, unsigned lane) {
     return rdv_dma_swap_word(x, lane);
+}
+static inline rdv_result board_fifo_insert(rdv_board_bus *b, unsigned lane, uint32_t value) {
+    if (!rdv_fifo_push(&b->device.risc.input, fifo_swap(value, lane))) {
+        b->interrupt_status |= 0x10u;
+        return RDV_STALL_INPUT;
+    }
+    board_update_fifo_low(b);
+    return RDV_OK;
 }
 /* RDV-EVID-057, RDV-EVID-076, RDV-EVID-077:
  * V2200 BankSelect is a 32-bit register mapped at 0x74. The actual V2200
@@ -783,12 +792,7 @@ rdv_result rdv_board_native_write(rdv_board_bus *b, unsigned off, unsigned width
         /* Discard host FIFO writes while SoftReset (0x48 bit 0) is held. */
         if ((b->native[0x48] & 1u) && b->pixel_state.permissive_hardware)
             return RDV_OK;
-        if (!rdv_fifo_push(&b->device.risc.input, fifo_swap(value, off >> 2))) {
-            b->interrupt_status |= 0x10u;
-            return RDV_STALL_INPUT;
-        }
-        board_update_fifo_low(b);
-        return RDV_OK;
+        return board_fifo_insert(b, off >> 2, value);
     }
     switch (off) {
     case 0x40u:
@@ -1034,6 +1038,13 @@ rdv_result rdv_board_host_fifo_write(rdv_board_bus *b, unsigned off, unsigned wi
     /* Discard host FIFO writes while SoftReset (0x48 bit 0) is asserted. */
     if (b->native[0x48] & 1u)
         return RDV_OK;
+    if (!b->host_fifo_count && b->device.risc.input.size < b->device.risc.input.limit) {
+        /* Preserve an unobserved rising edge before filling the slot again.
+         * When already above the watermark, the push can only reduce free space. */
+        if (!b->fifo_low_above)
+            board_update_fifo_low(b);
+        return board_fifo_insert(b, off >> 2, value);
+    }
     /* Deliver any older staged words before the newly issued transaction. */
     rc = board_host_fifo_pump(b);
     if (rc != RDV_OK)

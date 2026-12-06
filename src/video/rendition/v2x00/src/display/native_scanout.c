@@ -28,8 +28,10 @@ typedef struct rdv_scanout_batch {
     uint32_t palette[256];
     unsigned count;
     uint8_t dac_mask;
-    bool double_x;
+    bool double_x, have_palette;
     rdv_scanout_row rows[SCANOUT_BATCH_ROWS];
+    rdv_native_dac_ramp ramp;
+    uint64_t palette_generation;
 } rdv_scanout_batch;
 
 struct rdv_native_scanout {
@@ -41,13 +43,12 @@ struct rdv_native_scanout {
 
 static void convert_rows(void *context, unsigned begin, unsigned end) {
     rdv_scanout_batch *batch = context;
-    rdv_native_dac_ramp ramp = {0};
     const unsigned width = batch->crtc.width;
     const unsigned output_width = batch->double_x ? width * 2u : width;
     for (unsigned i = begin; i < end; ++i) {
         const rdv_scanout_row *row = &batch->rows[i];
         uint32_t *destination = row->destination;
-        if (!rdv_native_crtc_render_row(&batch->crtc, &ramp, batch->palette, batch->dac_mask,
+        if (!rdv_native_crtc_render_row(&batch->crtc, &batch->ramp, batch->palette, batch->dac_mask,
                                          row->pixels, destination))
             memset(destination, 0, output_width * sizeof(*destination));
         else if (batch->double_x)
@@ -101,7 +102,8 @@ static void dispatch(rdv_native_scanout *scanout) {
 
 bool rdv_native_scanout_queue(rdv_native_scanout *scanout, const rdv_native_crtc *c,
                                rdv_native_dac_ramp *ramp, const uint8_t *vram, size_t vram_bytes,
-                               const uint32_t *palette, uint8_t dac_mask, uint32_t output_y,
+                               const uint32_t *palette, uint64_t palette_generation,
+                               uint8_t dac_mask, uint32_t output_y,
                                bool double_x, uint32_t *destination) {
     if (!scanout || !ramp || !palette || !destination || c->width < SCANOUT_MIN_WIDTH ||
         c->width > SCANOUT_MAX_WIDTH ||
@@ -130,7 +132,7 @@ bool rdv_native_scanout_queue(rdv_native_scanout *scanout, const rdv_native_crtc
                          batch->crtc.cursor.command1 != c->cursor.command1 ||
                          batch->crtc.cursor.command2 != c->cursor.command2 ||
                          batch->dac_mask != dac_mask || batch->double_x != double_x ||
-                         memcmp(batch->palette, palette, sizeof(batch->palette)))) {
+                         batch->palette_generation != palette_generation)) {
         dispatch(scanout);
         batch = &scanout->batches[scanout->staging];
     }
@@ -139,7 +141,12 @@ bool rdv_native_scanout_queue(rdv_native_scanout *scanout, const rdv_native_crtc
         batch->crtc.ctl = mode;
         batch->dac_mask = dac_mask;
         batch->double_x = double_x;
-        memcpy(batch->palette, palette, sizeof(batch->palette));
+        if (!batch->have_palette || batch->palette_generation != palette_generation) {
+            memcpy(batch->palette, palette, sizeof(batch->palette));
+            batch->palette_generation = palette_generation;
+            batch->have_palette = true;
+            batch->ramp.valid = false;
+        }
     }
 
     rdv_scanout_row *row = &batch->rows[batch->count++];
