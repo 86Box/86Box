@@ -249,22 +249,112 @@ video_input_is_50hz(void)
     return video_input_standard_is_50hz(video_input_standard);
 }
 
+/* The channel plans: runs of channels a fixed step apart. A plan's cable
+   channels are numbered from VIDEO_INPUT_RF_CABLE. */
+typedef struct rf_run_t {
+    int      first;
+    int      last;
+    uint32_t base_hz; /* picture carrier of the first */
+    uint32_t step_hz;
+} rf_run_t;
+
+typedef struct rf_band_t {
+    const char     *prefix; /* "" for plain numbers */
+    bool            cable;
+    const rf_run_t *runs;   /* in channel order */
+    int             count;
+} rf_band_t;
+
+typedef struct rf_plan_t {
+    int             def;
+    const rf_band_t bands[2];
+} rf_plan_t;
+
+#define RF_RUNS(r) r, (int) (sizeof(r) / sizeof(r[0]))
+
+/* US broadcast (FCC, after 1983) and EIA-542 standard cable. */
+static const rf_run_t us_air[] = {
+    { 2, 4, 55250000, 6000000 },
+    { 5, 6, 77250000, 6000000 },
+    { 7, 13, 175250000, 6000000 },
+    { 14, 69, 471250000, 6000000 }
+};
+static const rf_run_t us_cable[] = {
+    { 1, 1, 73250000, 6000000 },
+    { 2, 4, 55250000, 6000000 },
+    { 5, 6, 77250000, 6000000 },
+    { 7, 13, 175250000, 6000000 },
+    { 14, 22, 121250000, 6000000 },  /* A-I, midband */
+    { 23, 36, 217250000, 6000000 },  /* J-W, superband */
+    { 37, 94, 301250000, 6000000 },  /* hyperband */
+    { 95, 99, 91250000, 6000000 },   /* A-5 to A-1, in FM's band */
+    { 100, 125, 649250000, 6000000 }
+};
+/* Japan: broadcast, and cable C13-C63. */
+static const rf_run_t jp_air[] = {
+    { 1, 3, 91250000, 6000000 },
+    { 4, 7, 171250000, 6000000 },
+    { 8, 12, 193250000, 6000000 },
+    { 13, 62, 471250000, 6000000 }
+};
+static const rf_run_t jp_cable[] = {
+    { 13, 21, 109250000, 6000000 },
+    { 22, 22, 165250000, 6000000 },
+    { 23, 23, 223250000, 6000000 },
+    { 24, 27, 231250000, 6000000 },
+    { 28, 63, 253250000, 6000000 }
+};
+/* CCIR (B) VHF, and the European cable special channels S1-S41. */
+static const rf_run_t ccir_vhf[] = {
+    { 2, 4, 48250000, 7000000 },
+    { 5, 12, 175250000, 7000000 }
+};
+static const rf_run_t eu_cable[] = {
+    { 1, 10, 105250000, 7000000 },
+    { 11, 20, 231250000, 7000000 },
+    { 21, 41, 303250000, 8000000 } /* hyperband */
+};
+/* OIRT (D) VHF. */
+static const rf_run_t oirt_vhf[] = {
+    { 1, 1, 49750000, 0 },
+    { 2, 2, 59250000, 0 },
+    { 3, 3, 77250000, 0 },
+    { 4, 4, 85250000, 0 },
+    { 5, 5, 93250000, 0 },
+    { 6, 12, 175250000, 8000000 }
+};
+/* France: L' in band I, L in band III, and the UHF. */
+static const rf_run_t fr_band1[] = {
+    { 2, 2, 55750000, 0 },
+    { 3, 3, 60500000, 0 },
+    { 4, 4, 63750000, 0 }
+};
+static const rf_run_t fr_band3_uhf[] = {
+    { 5, 10, 176000000, 8000000 },
+    { 21, 69, 471250000, 8000000 }
+};
+static const rf_run_t eu_uhf[] = {
+    { 21, 69, 471250000, 8000000 }
+};
+
 enum {
     RF_PLAN_US,
     RF_PLAN_JP,
     RF_PLAN_CCIR_VHF,
     RF_PLAN_OIRT_VHF,
     RF_PLAN_FR_VHF,
+    RF_PLAN_FR_L,
     RF_PLAN_UHF
 };
 
-static const video_input_rf_plan_t rf_plans[] = {
-    [RF_PLAN_US]       = { "", 3, 4, 3 },
-    [RF_PLAN_JP]       = { "J", 1, 2, 1 },
-    [RF_PLAN_CCIR_VHF] = { "E", 2, 12, 2 },
-    [RF_PLAN_OIRT_VHF] = { "R", 1, 12, 1 },
-    [RF_PLAN_FR_VHF]   = { "", 2, 4, 2 },
-    [RF_PLAN_UHF]      = { "E", 21, 69, 36 }
+static const rf_plan_t rf_plans[] = {
+    [RF_PLAN_US]       = { 3, { { "", false, RF_RUNS(us_air) }, { "", true, RF_RUNS(us_cable) } } },
+    [RF_PLAN_JP]       = { 1, { { "J", false, RF_RUNS(jp_air) }, { "C", true, RF_RUNS(jp_cable) } } },
+    [RF_PLAN_CCIR_VHF] = { 2, { { "E", false, RF_RUNS(ccir_vhf) }, { "S", true, RF_RUNS(eu_cable) } } },
+    [RF_PLAN_OIRT_VHF] = { 1, { { "R", false, RF_RUNS(oirt_vhf) } } },
+    [RF_PLAN_FR_VHF]   = { 2, { { "", false, RF_RUNS(fr_band1) } } },
+    [RF_PLAN_FR_L]     = { 36, { { "", false, RF_RUNS(fr_band3_uhf) } } },
+    [RF_PLAN_UHF]      = { 36, { { "E", false, RF_RUNS(eu_uhf) } } }
 };
 
 static int
@@ -287,52 +377,113 @@ rf_plan_index(int standard)
             return RF_PLAN_OIRT_VHF;
         case VIDEO_INPUT_SECAM_LC:
             return RF_PLAN_FR_VHF;
-        default: /* G/H/I/K/L, and PAL-60 from a European VCR's modulator */
+        case VIDEO_INPUT_SECAM_L:
+            return RF_PLAN_FR_L;
+        default: /* G/H/I/K, and PAL-60 from a European VCR's modulator */
             return RF_PLAN_UHF;
     }
 }
 
-const video_input_rf_plan_t *
-video_input_rf_plan(int standard)
+static const rf_plan_t *
+rf_plan(int standard)
 {
     return &rf_plans[rf_plan_index(standard)];
+}
+
+/* The band of a channel number and its run; NULL when not in the plan. */
+static const rf_band_t *
+rf_find(const rf_plan_t *plan, int channel, const rf_run_t **run, int *number)
+{
+    const bool cable = channel >= VIDEO_INPUT_RF_CABLE;
+    const int  n     = cable ? (channel - VIDEO_INPUT_RF_CABLE) : channel;
+
+    for (int b = 0; b < 2; b++) {
+        const rf_band_t *band = &plan->bands[b];
+        if (!band->runs || band->cable != cable)
+            continue;
+        for (int r = 0; r < band->count; r++) {
+            if (n >= band->runs[r].first && n <= band->runs[r].last) {
+                *run    = &band->runs[r];
+                *number = n;
+                return band;
+            }
+        }
+    }
+    return NULL;
+}
+
+int
+video_input_rf_channel_count(int standard)
+{
+    const rf_plan_t *plan  = rf_plan(standard);
+    int              count = 0;
+
+    for (int b = 0; b < 2; b++) {
+        for (int r = 0; r < plan->bands[b].count; r++)
+            count += plan->bands[b].runs[r].last - plan->bands[b].runs[r].first + 1;
+    }
+    return count;
+}
+
+int
+video_input_rf_channel_at(int standard, int index)
+{
+    const rf_plan_t *plan = rf_plan(standard);
+
+    for (int b = 0; b < 2; b++) {
+        const rf_band_t *band = &plan->bands[b];
+        for (int r = 0; r < band->count; r++) {
+            const int n = band->runs[r].last - band->runs[r].first + 1;
+            if (index < n)
+                return (band->cable ? VIDEO_INPUT_RF_CABLE : 0) + band->runs[r].first + index;
+            index -= n;
+        }
+    }
+    return 0;
+}
+
+int
+video_input_rf_default_channel(int standard)
+{
+    return rf_plan(standard)->def;
+}
+
+int
+video_input_rf_channel_name(int standard, int channel, char *buf, size_t size)
+{
+    const rf_run_t  *run;
+    int              n;
+    const rf_band_t *band = rf_find(rf_plan(standard), channel, &run, &n);
+
+    if (!band) {
+        if (channel >= VIDEO_INPUT_RF_CABLE) {
+            snprintf(buf, size, "%i", channel - VIDEO_INPUT_RF_CABLE);
+            return VIDEO_INPUT_RF_NAME_CABLE;
+        }
+        snprintf(buf, size, "%i", channel);
+        return VIDEO_INPUT_RF_NAME_NONE;
+    }
+    snprintf(buf, size, "%s%i", band->prefix, n);
+    if (band->prefix[0])
+        return VIDEO_INPUT_RF_NAME_PREFIXED;
+    return band->cable ? VIDEO_INPUT_RF_NAME_CABLE : VIDEO_INPUT_RF_NAME_PLAIN;
 }
 
 uint32_t
 video_input_rf_channel_hz(int standard, int channel)
 {
-    static const uint32_t oirt_band1_2[] = { 49750000, 59250000, 77250000, 85250000, 93250000 };
-    static const uint32_t fr_band1[]     = { 55750000, 60500000, 63750000 };
-    const int             plan           = rf_plan_index(standard);
+    const rf_run_t *run;
+    int             n;
 
-    if (channel < rf_plans[plan].first || channel > rf_plans[plan].last)
+    if (!rf_find(rf_plan(standard), channel, &run, &n))
         return 0;
-    switch (plan) {
-        case RF_PLAN_US:
-            return 61250000u + 6000000u * (channel - 3);
-        case RF_PLAN_JP:
-            return 91250000u + 6000000u * (channel - 1);
-        case RF_PLAN_CCIR_VHF:
-            if (channel <= 4)
-                return 48250000u + 7000000u * (channel - 2);
-            return 175250000u + 7000000u * (channel - 5);
-        case RF_PLAN_OIRT_VHF:
-            if (channel <= 5)
-                return oirt_band1_2[channel - 1];
-            return 175250000u + 8000000u * (channel - 6);
-        case RF_PLAN_FR_VHF:
-            return fr_band1[channel - 2];
-        default:
-            return 471250000u + 8000000u * (channel - 21);
-    }
+    return run->base_hz + run->step_hz * (uint32_t) (n - run->first);
 }
 
 int
 video_input_rf_channel_for(int standard, int channel)
 {
-    const video_input_rf_plan_t *plan = video_input_rf_plan(standard);
-
-    return (channel >= plan->first && channel <= plan->last) ? channel : plan->def;
+    return video_input_rf_channel_hz(standard, channel) ? channel : rf_plan(standard)->def;
 }
 
 static const device_config_t *
@@ -1146,7 +1297,7 @@ video_input_save_ini(void *ini_ptr)
         ini_section_delete_var(cat, "video_input_standard");
 
     if (video_input_rf_channel &&
-        video_input_rf_channel != video_input_rf_plan(video_input_standard)->def)
+        video_input_rf_channel != video_input_rf_default_channel(video_input_standard))
         ini_section_set_int(cat, "video_input_rf_channel", video_input_rf_channel);
     else
         ini_section_delete_var(cat, "video_input_rf_channel");

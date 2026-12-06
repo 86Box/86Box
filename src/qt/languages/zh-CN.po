@@ -277,6 +277,9 @@ msgstr "视频文件"
 msgid "Channel %1"
 msgstr "频道 %1"
 
+msgid "Cable %1"
+msgstr ""
+
 msgid "TV Stations"
 msgstr "虚拟电视台"
 
@@ -309,6 +312,9 @@ msgstr "选择视频文件"
 
 msgid "Two stations are on %1. Give each station its own channel."
 msgstr "%1 上已有电视台，请将其分配至其他未占用的频道。"
+
+msgid "%1 and %2 are on the same frequency. Give each station its own frequency."
+msgstr ""
 
 msgid "The station on %1 has nothing to broadcast. Choose its file, stream or image."
 msgstr "虚拟电视台 %1 没有可广播的节目，请选择要广播的文件、网络推流或图片。"

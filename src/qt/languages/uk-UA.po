@@ -280,6 +280,9 @@ msgstr "Відеофайли"
 msgid "Channel %1"
 msgstr "Канал %1"
 
+msgid "Cable %1"
+msgstr ""
+
 msgid "TV Stations"
 msgstr "ТВ-станції"
 
@@ -312,6 +315,9 @@ msgid "Select video file"
 msgstr "Вибрати відеофайл"
 
 msgid "Two stations are on %1. Give each station its own channel."
+msgstr ""
+
+msgid "%1 and %2 are on the same frequency. Give each station its own frequency."
 msgstr ""
 "На каналі %1 розташовано дві станції. Призначте кожній станції власний канал."
 

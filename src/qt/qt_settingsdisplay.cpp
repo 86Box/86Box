@@ -450,16 +450,28 @@ SettingsDisplay::updateVideoInputControls()
 void
 SettingsDisplay::updateVideoInputRfChannels(int channel)
 {
-    const int                    standard = ui->comboBoxVideoInputStandard->currentData().toInt();
-    const video_input_rf_plan_t *plan     = video_input_rf_plan(standard);
+    const int standard = ui->comboBoxVideoInputStandard->currentData().toInt();
+    const int count    = video_input_rf_channel_count(standard);
 
     channel = video_input_rf_channel_for(standard, channel);
     ui->comboBoxVideoInputRfChannel->blockSignals(true);
     ui->comboBoxVideoInputRfChannel->clear();
-    for (int ch = plan->first; ch <= plan->last; ch++) {
-        const double  mhz  = video_input_rf_channel_hz(standard, ch) / 1000000.0;
-        const QString name = plan->prefix[0] ? QString::fromLatin1(plan->prefix) + QString::number(ch) :
-                                               tr("Channel %1").arg(ch);
+    for (int i = 0; i < count; i++) {
+        const int    ch  = video_input_rf_channel_at(standard, i);
+        const double mhz = video_input_rf_channel_hz(standard, ch) / 1000000.0;
+        char         buf[16];
+        QString      name;
+        switch (video_input_rf_channel_name(standard, ch, buf, sizeof(buf))) {
+            case VIDEO_INPUT_RF_NAME_PLAIN:
+                name = tr("Channel %1").arg(QString::fromLatin1(buf));
+                break;
+            case VIDEO_INPUT_RF_NAME_CABLE:
+                name = tr("Cable %1").arg(QString::fromLatin1(buf));
+                break;
+            default:
+                name = QString::fromLatin1(buf);
+                break;
+        }
         ui->comboBoxVideoInputRfChannel->addItem(tr("%1 (%L2 MHz)").arg(name).arg(mhz, 0, 'f', 2), ch);
     }
     ui->comboBoxVideoInputRfChannel->setCurrentIndex(ui->comboBoxVideoInputRfChannel->findData(channel));
@@ -473,7 +485,7 @@ SettingsDisplay::selectedVideoInputRfChannel() const
     const int standard = ui->comboBoxVideoInputStandard->currentData().toInt();
     const int channel  = ui->comboBoxVideoInputRfChannel->currentData().toInt();
 
-    return (channel == video_input_rf_plan(standard)->def) ? 0 : channel;
+    return (channel == video_input_rf_default_channel(standard)) ? 0 : channel;
 }
 
 void

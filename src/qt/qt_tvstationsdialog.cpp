@@ -3,7 +3,7 @@
  *
  * Edits a copy of the VM's TV stations; the Display settings page puts
  * them in place when the settings are saved. Channels are named as in the
- * channel plan of the selected video standard (E2, R1, J1, 3...).
+ * channel plan of the selected video standard (E2, R1, J1, 3, S21, C13...).
  */
 #include "qt_tvstationsdialog.hpp"
 
@@ -82,15 +82,19 @@ TVStationsDialog::TVStationsDialog(const std::vector<tv_station_t> &stations, in
     connect(buttons, &QDialogButtonBox::rejected, this, &TVStationsDialog::reject);
 
     connect(addButton, &QPushButton::clicked, this, [this] {
-        tv_station_t                 station = {};
-        const video_input_rf_plan_t *plan    = video_input_rf_plan(this->standard);
-        const auto                   current = this->stations();
-        /* The first free channel of the plan. */
-        int channel = plan->first;
-        while (channel < plan->last &&
-               std::any_of(current.begin(), current.end(),
-                           [channel](const tv_station_t &s) { return s.channel == channel; }))
-            channel++;
+        tv_station_t station = {};
+        const auto   current = this->stations();
+        const int    count   = video_input_rf_channel_count(this->standard);
+        /* The first free channel of the plan (the last one if all are taken). */
+        int channel = video_input_rf_default_channel(this->standard);
+        for (int i = 0; i < count; i++) {
+            channel = video_input_rf_channel_at(this->standard, i);
+            const uint32_t hz = video_input_rf_channel_hz(this->standard, channel);
+            if (std::none_of(current.begin(), current.end(), [this, hz](const tv_station_t &s) {
+                    return video_input_rf_channel_hz(this->standard, s.channel) == hz;
+                }))
+                break;
+        }
         station.channel = channel;
         station.source  = TV_STATION_SOURCE_FILE;
         addRow(station);
@@ -113,10 +117,16 @@ TVStationsDialog::TVStationsDialog(const std::vector<tv_station_t> &stations, in
 QString
 TVStationsDialog::channelName(int channel) const
 {
-    const video_input_rf_plan_t *plan = video_input_rf_plan(standard);
+    char buf[16];
 
-    return plan->prefix[0] ? QString::fromLatin1(plan->prefix) + QString::number(channel) :
-                             tr("Channel %1").arg(channel);
+    switch (video_input_rf_channel_name(standard, channel, buf, sizeof(buf))) {
+        case VIDEO_INPUT_RF_NAME_PLAIN:
+            return tr("Channel %1").arg(QString::fromLatin1(buf));
+        case VIDEO_INPUT_RF_NAME_CABLE:
+            return tr("Cable %1").arg(QString::fromLatin1(buf));
+        default:
+            return QString::fromLatin1(buf);
+    }
 }
 
 /* The plan's channels, with the station's own kept when it is not in the
@@ -124,14 +134,15 @@ TVStationsDialog::channelName(int channel) const
 void
 TVStationsDialog::fillChannels(QComboBox *box, int channel) const
 {
-    const video_input_rf_plan_t *plan = video_input_rf_plan(standard);
+    const int count = video_input_rf_channel_count(standard);
 
-    for (int ch = plan->first; ch <= plan->last; ch++) {
+    for (int i = 0; i < count; i++) {
+        const int    ch  = video_input_rf_channel_at(standard, i);
         const double mhz = video_input_rf_channel_hz(standard, ch) / 1000000.0;
         box->addItem(tr("%1 (%L2 MHz)").arg(channelName(ch)).arg(mhz, 0, 'f', 2), ch);
     }
     if (box->findData(channel) < 0)
-        box->addItem(tr("%1 (not in this standard)").arg(channel), channel);
+        box->addItem(tr("%1 (not in this standard)").arg(channelName(channel)), channel);
     box->setCurrentIndex(box->findData(channel));
 }
 
@@ -310,6 +321,16 @@ TVStationsDialog::accept()
             QMessageBox::warning(this, tr("TV Stations"),
                                  tr("Two stations are on %1. Give each station its own channel.").arg(channel));
             return;
+        }
+        /* Cable channels can share a broadcast channel's frequency (US 2-13). */
+        const uint32_t hz = video_input_rf_channel_hz(standard, list[i].channel);
+        for (size_t j = i + 1; hz && j < list.size(); ++j) {
+            if (video_input_rf_channel_hz(standard, list[j].channel) == hz) {
+                QMessageBox::warning(this, tr("TV Stations"),
+                                     tr("%1 and %2 are on the same frequency. Give each station its own frequency.")
+                                         .arg(channel, channelName(list[j].channel)));
+                return;
+            }
         }
         if ((list[i].source == TV_STATION_SOURCE_FILE || list[i].source == TV_STATION_SOURCE_STREAM ||
              list[i].source == TV_STATION_SOURCE_IMAGE) &&
