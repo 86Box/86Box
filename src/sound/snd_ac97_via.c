@@ -56,6 +56,8 @@ typedef struct ac97_via_sgd_t {
     int      vol_r;
     int      pos;
     int32_t  buffer[SOUNDBUFLEN * 2];
+    void      *src;   /* PCM, FM and modem out each have a source at their rate */
+    const int *clock; /* its position */
     uint64_t timer_latch;
 
     pc_timer_t dma_timer;
@@ -88,7 +90,6 @@ typedef struct _ac97_via_ {
     ac97_codec_t  *modem_codec;
     ac97_via_sgd_t sgd[6];
     void          *src_snd;
-    const int     *clock;
 
     int master_vol_l;
     int master_vol_r;
@@ -655,7 +656,7 @@ ac97_via_update_stereo(ac97_via_t *dev, ac97_via_sgd_t *sgd)
     else if (r > 32767)
         r = 32767;
 
-    const int clk = SOUND_CLOCK(dev->clock, sound_pos_global);
+    const int clk = SOUND_CLOCK(sgd->clock, sound_pos_global);
 
     for (; sgd->pos < clk; sgd->pos++) {
         sgd->buffer[sgd->pos * 2]     = l;
@@ -1157,19 +1158,14 @@ ac97_via_put_buffer(int16_t *host, int16_t *line, int len, void *priv)
 static void
 ac97_via_get_buffer(int32_t *buffer, uint16_t len, void *priv)
 {
-    ac97_via_t *dev = (ac97_via_t *) priv;
+    ac97_via_sgd_t *sgd = (ac97_via_sgd_t *) priv;
 
-    ac97_via_update_stereo(dev, &dev->sgd[0]);
-    ac97_via_update_stereo(dev, &dev->sgd[2]);
-    ac97_via_update_stereo(dev, &dev->sgd[4]);
+    ac97_via_update_stereo(sgd->dev, sgd);
 
-    for (uint16_t c = 0; c < len * 2; c++) {
-        buffer[c] += dev->sgd[0].buffer[c] / 2;
-        buffer[c] += dev->sgd[2].buffer[c] / 2;
-        buffer[c] += dev->sgd[4].buffer[c] / 2;
-    }
+    for (int c = 0; c < len * 2; c++)
+        buffer[c] += sgd->buffer[c] / 2;
 
-    dev->sgd[0].pos = dev->sgd[2].pos = dev->sgd[4].pos = 0;
+    sgd->pos = 0;
 }
 
 static void
@@ -1216,9 +1212,9 @@ ac97_via_speed_changed(void *priv)
         freq = (double) SOUND_FREQ;
 
     dev->sgd[0].timer_latch = (uint64_t) ((double) TIMER_USEC * (1000000.0 / freq));
-    if (dev->src_snd != NULL)
-        sound_source_set_rate(dev->src_snd, freq);
+    sound_source_set_rate(dev->sgd[0].src, freq);
     dev->sgd[2].timer_latch = (uint64_t) ((double) TIMER_USEC * (1000000.0 / 24000.0)); /* FM operates at a fixed 24 KHz */
+    sound_source_set_rate(dev->sgd[2].src, 24000.0);
 
     /* the record channel runs at the codec's PCM L/R ADC rate, which
        is variable only with the codec's VRA (2Ah bit 0) on as well. */
@@ -1236,6 +1232,7 @@ ac97_via_speed_changed(void *priv)
         freq = (double) SOUND_FREQ;
 
     dev->sgd[4].timer_latch = dev->sgd[5].timer_latch = (uint64_t) ((double) TIMER_USEC * (1000000.0 / freq));
+    sound_source_set_rate(dev->sgd[4].src, freq);
 }
 
 static void *
@@ -1277,10 +1274,19 @@ ac97_via_init(UNUSED(const device_t *info))
     timer_set_delay_u64(&dev->sgd[2].poll_timer, dev->sgd[2].timer_latch / 2);
 
     /* Set up playback handler. */
-    dev->src_snd = sound_source_add_stream(I_NORMAL, ac97_via_get_buffer, dev);
+    dev->src_snd = sound_source_add_stream(I_NORMAL, ac97_via_get_buffer, &dev->sgd[0]);
+    sound_source_set_label(dev->src_snd, "PCM");
+    dev->sgd[0].src   = dev->src_snd;
+    dev->sgd[0].clock = sound_source_get_pos_ptr(dev->src_snd);
+    dev->line_mon     = sound_line_monitor_add(ac97_via_line_gain, dev);
+    /* After the other sources, so that their saved gains keep their meaning. */
+    dev->sgd[2].src = sound_source_add_stream(I_NORMAL, ac97_via_get_buffer, &dev->sgd[2]);
+    sound_source_set_label(dev->sgd[2].src, "FM");
+    dev->sgd[2].clock = sound_source_get_pos_ptr(dev->sgd[2].src);
+    dev->sgd[4].src   = sound_source_add_stream(I_NORMAL, ac97_via_get_buffer, &dev->sgd[4]);
+    sound_source_set_label(dev->sgd[4].src, "Modem");
+    dev->sgd[4].clock = sound_source_get_pos_ptr(dev->sgd[4].src);
     ac97_via_speed_changed(dev);
-    dev->clock   = sound_source_get_pos_ptr(dev->src_snd);
-    dev->line_mon = sound_line_monitor_add(ac97_via_line_gain, dev);
 
     /* and the record channel's input. */
     sound_in_add_split_handler(ac97_via_put_buffer, dev);
@@ -1297,6 +1303,8 @@ ac97_via_close(void *priv)
 
     ac97_via_record_input(dev, 0); /* */
     sound_source_remove(dev->src_snd);
+    sound_source_remove(dev->sgd[2].src);
+    sound_source_remove(dev->sgd[4].src);
     sound_line_monitor_remove(dev->line_mon);
 
     free(dev);

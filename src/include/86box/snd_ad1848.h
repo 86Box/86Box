@@ -120,6 +120,11 @@ typedef struct ad1848_t {
 
     const int *clock; /* NULL: the shared stream clock */
 
+    /* The sound source only this codec plays into (NULL: none, or one shared
+       with other parts of the board). Its rate follows the codec's playback
+       rate. Set with ad1848_set_source; not touched by ad1848_init. */
+    void *src;
+
     /* The mixer input the board wires its Line In jack to (AD1848_AUX1,
        AD1848_AUX2 or AD1848_LINE_IN; 0: none), for ad1848_line_gain. Not
        touched by ad1848_init. */
@@ -146,6 +151,7 @@ extern void ad1848_filter_channel(void* priv, int channel, double* out_l, double
 extern void ad1848_update_cd_vol(ad1848_t *ad1848);
 extern void ad1848_get_input_gain(const ad1848_t *ad1848, int channel, double *l, double *r);
 extern void ad1848_line_gain(void *priv, double *l, double *r);
+extern void ad1848_set_source(ad1848_t *ad1848, void *src);
 
 extern void ad1848_init(ad1848_t *ad1848, uint8_t type);
 

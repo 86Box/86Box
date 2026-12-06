@@ -49,6 +49,7 @@ struct philips_tuner_t {
     fm_radio_receiver_t    *radio_rx;
     philips_tuner_model_t    model;
     uint64_t                retune_us;
+    uint32_t                tune_gen;
     uint16_t                divider;
     uint8_t                 addr;
     uint8_t                 divider_high;
@@ -333,15 +334,19 @@ philips_tuner_write(UNUSED(void *bus), UNUSED(uint8_t addr), uint8_t data, void 
     switch (tuner->next_byte) {
         case TUNER_DIVIDER_LOW: {
             const uint16_t divider = (tuner->divider_high << 8) | data;
-            if (tuner->divider != divider)
+            if (tuner->divider != divider) {
                 tuner->retune_us = video_input_get_emu_time_us();
+                tuner->tune_gen++;
+            }
             tuner->divider   = divider;
             tuner->next_byte = TUNER_SELECT_BYTE;
             break;
         }
         case TUNER_PORTS:
-            if ((tuner->ports ^ data) & 0xb4)
+            if ((tuner->ports ^ data) & 0xb4) {
                 tuner->retune_us = video_input_get_emu_time_us();
+                tuner->tune_gen++;
+            }
             tuner->ports     = data;
             tuner->next_byte = TUNER_SELECT_BYTE;
             break;
@@ -349,8 +354,10 @@ philips_tuner_write(UNUSED(void *bus), UNUSED(uint8_t addr), uint8_t data, void 
             /* Bit 7 distinguishes a control byte from the divider MSB.
                Either pair can come first, and a pair can end the write. */
             if (data & 0x80) {
-                if ((tuner->control ^ data) & 0x07)
+                if ((tuner->control ^ data) & 0x07) {
                     tuner->retune_us = video_input_get_emu_time_us();
+                    tuner->tune_gen++;
+                }
                 tuner->control   = data;
                 tuner->next_byte = TUNER_PORTS;
             } else {
@@ -381,7 +388,14 @@ philips_tuner_reset(philips_tuner_t *tuner)
     tuner->power_on  = true;
     tuner->next_byte = TUNER_SELECT_BYTE;
     tuner->retune_us = 0;
+    tuner->tune_gen  = 0;
     philips_tuner_update_radio(tuner);
+}
+
+uint32_t
+philips_tuner_tune_generation(const philips_tuner_t *tuner)
+{
+    return tuner ? tuner->tune_gen : 0u;
 }
 
 philips_tuner_t *

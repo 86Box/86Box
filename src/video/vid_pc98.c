@@ -17,6 +17,7 @@
 #include <86box/device.h>
 #include <86box/io.h>
 #include <86box/mem.h>
+#include <86box/nvr.h>
 #include <86box/pic.h>
 #include <86box/rom.h>
 #include <86box/pc98_log.h>
@@ -1261,6 +1262,32 @@ pc98_bx4_available(void)
     return pc9801_video_firmware_available_for_model(PC98_MODEL_BX4);
 }
 
+#define PC98_MEMSW_FILE "pc98_memsw.nvr"
+
+static void
+pc98_memsw_load(pc98_86box_t *d)
+{
+    FILE   *fp = nvr_fopen(PC98_MEMSW_FILE, "rb");
+    uint8_t buf[sizeof(d->core.memsw)];
+
+    if (!fp)
+        return;
+    if (fread(buf, 1, sizeof(buf), fp) == sizeof(buf))
+        memcpy(d->core.memsw, buf, sizeof(buf));
+    fclose(fp);
+}
+
+static void
+pc98_memsw_save(pc98_86box_t *d)
+{
+    FILE *fp = nvr_fopen(PC98_MEMSW_FILE, "wb");
+
+    if (!fp)
+        return;
+    fwrite(d->core.memsw, 1, sizeof(d->core.memsw), fp);
+    fclose(fp);
+}
+
 static void *
 pc98_init(const device_t *info)
 {
@@ -1269,6 +1296,7 @@ pc98_init(const device_t *info)
         return NULL;
 
     pc98_video_init(&d->core);
+    pc98_memsw_load(d);
 
     if (!load_font_from_rom_path(&d->core)) {
         pc98_video_destroy(&d->core);
@@ -1409,6 +1437,7 @@ pc98_close(void *priv)
 
     /* The frame timer lives inside this allocation and is linked into 86Box's
      * timer list, so it has to be taken out before the memory goes away. */
+    pc98_memsw_save(d);
     timer_disable(&d->scan_timer);
     timer_disable(&d->gdc_timer);
     if (pc98_active == d)

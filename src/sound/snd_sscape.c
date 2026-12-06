@@ -1834,8 +1834,6 @@ sscape_get_buffer(int32_t *buffer, uint16_t len, void *priv)
 {
     sscape_t *dev = (sscape_t *) priv;
 
-    sound_source_set_rate(dev->src_snd, (dev->ad1848.enable && dev->ad1848.freq > 0) ? (double) dev->ad1848.freq : 0.0);
-
     ad1848_update(&dev->ad1848);
     for (int c = 0; c < len * 2; c += 2) {
         buffer[c] += (int32_t) (low_fir_ad1848(0, (double) dev->ad1848.buffer[c]));
@@ -1941,6 +1939,7 @@ sscape_init(UNUSED(const device_t *info))
 
     dev->src_snd      = sound_source_add_stream(I_NORMAL, sscape_get_buffer, dev);
     dev->ad1848.clock = sound_source_get_pos_ptr(dev->src_snd);
+    ad1848_set_source(&dev->ad1848, dev->src_snd);
     sound_source_set_label(dev->src_snd, "Codec");
     dev->src_otto = sound_source_add_stream(I_NORMAL, sscape_get_buffer_otto, dev);
     sound_source_set_label(dev->src_otto, "Wavetable");

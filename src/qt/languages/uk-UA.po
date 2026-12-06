@@ -316,10 +316,10 @@ msgstr "Вибрати відеофайл"
 
 msgid "Two stations are on %1. Give each station its own channel."
 msgstr ""
+"На каналі %1 розташовано дві станції. Призначте кожній станції власний канал."
 
 msgid "%1 and %2 are on the same frequency. Give each station its own frequency."
 msgstr ""
-"На каналі %1 розташовано дві станції. Призначте кожній станції власний канал."
 
 msgid "The station on %1 has nothing to broadcast. Choose its file, stream or image."
 msgstr ""

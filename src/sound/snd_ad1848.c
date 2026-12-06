@@ -309,6 +309,17 @@ ad1848_updatefreq(ad1848_t *ad1848)
         ad1848->rec_freq        = (int) trunc(rec_freq);
         ad1848->rec_timer_latch = (uint64_t) ((double) TIMER_USEC * (1000000.0 / (double) ad1848->rec_freq));
     }
+
+    /* Drivers set the rate before they start playback, so that the source
+       runs at it from the first sample on. */
+    sound_source_set_rate(ad1848->src, (double) ad1848->freq);
+}
+
+void
+ad1848_set_source(ad1848_t *ad1848, void *src)
+{
+    ad1848->src = src;
+    sound_source_set_rate(ad1848->src, (double) ad1848->freq);
 }
 
 uint8_t
