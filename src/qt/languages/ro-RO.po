@@ -1323,8 +1323,14 @@ msgstr "Alte dispozitive"
 msgid "Click to capture mouse"
 msgstr "Clic pentru a captura maus-ul"
 
+msgid "Click to capture input"
+msgstr ""
+
 msgid "Press %1 to release mouse"
 msgstr "Apasă pe %1 pentru a elibera maus-ul"
+
+msgid "Press %1 to release input"
+msgstr ""
 
 msgid "Press %1 or middle button to release mouse"
 msgstr "Apasă pe %1 sau butonul din mijloc pentru a elibera maus-ul"

@@ -1320,8 +1320,14 @@ msgstr "其他裝置"
 msgid "Click to capture mouse"
 msgstr "點擊視窗擄取滑鼠"
 
+msgid "Click to capture input"
+msgstr ""
+
 msgid "Press %1 to release mouse"
 msgstr "按下 %1 釋放滑鼠"
+
+msgid "Press %1 to release input"
+msgstr ""
 
 msgid "Press %1 or middle button to release mouse"
 msgstr "按下 %1 或滑鼠中鍵釋放滑鼠"

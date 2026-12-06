@@ -1321,8 +1321,14 @@ msgstr "Andra enheter"
 msgid "Click to capture mouse"
 msgstr "Klicka för att fånga upp musen"
 
+msgid "Click to capture input"
+msgstr ""
+
 msgid "Press %1 to release mouse"
 msgstr "Tryck på %1 för att släppa musen"
+
+msgid "Press %1 to release input"
+msgstr ""
 
 msgid "Press %1 or middle button to release mouse"
 msgstr "Tryck på %1 eller mellersta musknappen för att släppa musen"

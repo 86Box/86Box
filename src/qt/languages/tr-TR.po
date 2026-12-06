@@ -1340,8 +1340,14 @@ msgstr "Diğer aygıtlar"
 msgid "Click to capture mouse"
 msgstr "Farenin yakalanması için tıklayın"
 
+msgid "Click to capture input"
+msgstr ""
+
 msgid "Press %1 to release mouse"
 msgstr "Farenin serbest bırakılması için %1 tuşuna basın"
+
+msgid "Press %1 to release input"
+msgstr ""
 
 msgid "Press %1 or middle button to release mouse"
 msgstr "Farenin bırakılması için %1 ya da tekerlek tuşuna basın"

@@ -1313,8 +1313,14 @@ msgstr "Druge naprave"
 msgid "Click to capture mouse"
 msgstr "Kliknite za zajem miške"
 
+msgid "Click to capture input"
+msgstr ""
+
 msgid "Press %1 to release mouse"
 msgstr "Pritisnite %1 za izpust miške"
+
+msgid "Press %1 to release input"
+msgstr ""
 
 msgid "Press %1 or middle button to release mouse"
 msgstr "Pritisnite %1 ali srednji gumb za izpust miške"

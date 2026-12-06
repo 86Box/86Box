@@ -46,6 +46,8 @@ public:
 
     QString mouseStringUncaptured;
     QString mouseStringCaptured;
+    QString inputStringUncaptured;
+    QString inputStringCaptured;
     void    updateMouseStrings();
 
     std::array<std::unique_ptr<RendererStack>, 8> renderers;

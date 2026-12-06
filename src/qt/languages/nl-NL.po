@@ -1327,8 +1327,14 @@ msgstr "Andere apparaten"
 msgid "Click to capture mouse"
 msgstr "Klik om muis vast te leggen"
 
+msgid "Click to capture input"
+msgstr ""
+
 msgid "Press %1 to release mouse"
 msgstr "Druk op %1 om de muis vrij te geven"
+
+msgid "Press %1 to release input"
+msgstr ""
 
 msgid "Press %1 or middle button to release mouse"
 msgstr "Druk op %1 of middelste knop om de muis los te laten"

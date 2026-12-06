@@ -1314,8 +1314,14 @@ msgstr "Другие устройства"
 msgid "Click to capture mouse"
 msgstr "Щёлкните мышью для захвата курсора"
 
+msgid "Click to capture input"
+msgstr ""
+
 msgid "Press %1 to release mouse"
 msgstr "Нажмите %1, чтобы освободить курсор"
+
+msgid "Press %1 to release input"
+msgstr ""
 
 msgid "Press %1 or middle button to release mouse"
 msgstr "Нажмите %1 или среднюю кнопку мыши, чтобы освободить курсор"
