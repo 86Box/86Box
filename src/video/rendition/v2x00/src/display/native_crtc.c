@@ -339,7 +339,7 @@ uint8_t rdv_native_crtc_vga_status(const rdv_native_crtc *c) {
     bool blank, vsync;
     if (!c || !c->timing_valid)
         return 0u;
-    front_end = c->height + (((c->vert >> 20) & 63u) + 1u);
+    front_end = rdv_native_crtc_vsync_start(c);
     sync_end = front_end + (((c->vert >> 17) & 7u) + 1u);
     blank = c->line >= c->height || c->hphase != 0u;
     vsync = c->line >= front_end && c->line < sync_end;
@@ -530,20 +530,26 @@ static bool render_ramp(rdv_native_dac_ramp *ramp, const uint32_t *palette, unsi
     case 6u: {
         if ((command1 & 0x70u) != 0x20u)
             return false;
-        const unsigned green_shift = fmt == 5u ? 4u : 5u;
-        const unsigned green_mask = fmt == 4u ? 63u : fmt == 5u ? 15u : 31u;
-        const unsigned high_shift = green_shift + (fmt == 4u ? 6u : green_shift);
-        const unsigned color_mask = (1u << green_shift) - 1u;
         prepare_ramp(ramp, palette, fmt, bgr, (command2 & 4u) != 0u, mask);
-        uint32_t first = 0u;
+        if (fmt == 4u) {
+            uint32_t first = 0u;
 #if defined(__x86_64__) || defined(_M_X64)
-        if (ramp->linear565)
-            first = render565_sse2(row, rgb, width, bgr, false);
+            if (ramp->linear565)
+                first = render565_sse2(row, rgb, width, bgr, false);
 #endif
-        for (uint32_t x = first; x < width; ++x) {
+            for (uint32_t x = first; x < width; ++x) {
+                const unsigned pixel = ((unsigned)row[2u * x] << 8u) | row[2u * x + 1u];
+                rgb[x] = ramp->high[pixel >> 11u] |
+                         ramp->green[(pixel >> 5u) & 63u] | ramp->low[pixel & 31u];
+            }
+            return true;
+        }
+        const unsigned green_shift = fmt == 5u ? 4u : 5u;
+        const unsigned color_mask = (1u << green_shift) - 1u;
+        for (uint32_t x = 0u; x < width; ++x) {
             const unsigned pixel = ((unsigned)row[2u * x] << 8u) | row[2u * x + 1u];
-            rgb[x] = ramp->high[(pixel >> high_shift) & color_mask] |
-                     ramp->green[(pixel >> green_shift) & green_mask] |
+            rgb[x] = ramp->high[(pixel >> (2u * green_shift)) & color_mask] |
+                     ramp->green[(pixel >> green_shift) & color_mask] |
                      ramp->low[pixel & color_mask];
         }
         return true;
@@ -698,7 +704,18 @@ bool rdv_native_crtc_render_row(const rdv_native_crtc *c, rdv_native_dac_ramp *r
 }
 
 void rdv_native_double_pixels(uint32_t *rgb, uint32_t width) {
-    for (uint32_t x = width; x-- > 0u;) {
+    uint32_t x = width;
+#if defined(__x86_64__) || defined(_M_X64)
+    /* Load each group before expanding it in place from right to left. */
+    for (; x >= 4u;) {
+        x -= 4u;
+        const __m128i pixels = _mm_loadu_si128((const __m128i *)(rgb + x));
+        _mm_storeu_si128((__m128i *)(rgb + 2u * x), _mm_unpacklo_epi32(pixels, pixels));
+        _mm_storeu_si128((__m128i *)(rgb + 2u * x + 4u), _mm_unpackhi_epi32(pixels, pixels));
+    }
+#endif
+    while (x != 0u) {
+        --x;
         const uint32_t pixel = rgb[x];
         rgb[2u * x] = pixel;
         rgb[2u * x + 1u] = pixel;

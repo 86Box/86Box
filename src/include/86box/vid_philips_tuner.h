@@ -35,4 +35,8 @@ bool philips_tuner_select(const philips_tuner_t *tuner, bool rf);
    and on tuners without FM. */
 struct fm_radio_receiver_t *philips_tuner_radio_receiver(const philips_tuner_t *tuner);
 
+/* Monotonically incremented whenever the tuner's divider, band/port, or
+   charge-pump control changes. */
+uint32_t philips_tuner_tune_generation(const philips_tuner_t *tuner);
+
 #endif /* EMU_VID_PHILIPS_TUNER_H */

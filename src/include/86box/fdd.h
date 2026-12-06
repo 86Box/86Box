@@ -90,6 +90,13 @@ typedef uint8_t d86f_format_id_t[4];
    sector images (img, imd, fdi, mfm, pcjs, td0) implement it by encoding their
    sectors on the fly. Everything below the bitstream engine speaks this
    interface, so adding a medium format does not touch the controller. */
+/* A bit clock change on a variable bit rate track: from bit cell pos on,
+   the clock is (val / 65536) times the base rate; val 0 restores the base. */
+typedef struct d86f_clock_evt_t {
+    uint32_t pos;
+    uint32_t val;
+} d86f_clock_evt_t;
+
 typedef struct d86f_handler_t {
     /* Medium attributes: what this surface is, and its nominal timing. */
     uint16_t (*disk_flags)(void *priv);
@@ -109,9 +116,16 @@ typedef struct d86f_handler_t {
     /* Revolution geometry, in bit cells. */
     int32_t (*extra_bit_cells)(void *priv, int side);
     uint16_t *(*encoded_data)(void *priv, int side);
+    uint16_t *(*surface_data)(void *priv, int side);
     void (*read_revolution)(void *priv);
     uint32_t (*index_hole_pos)(void *priv, int side);
     uint32_t (*get_raw_size)(void *priv, int side);
+
+    int (*export_86f)(void *priv, const char *fn);
+    /* Variable bit rate: the base bit cell rate in Hz and the clock change
+       events of the given side's current track. Returns the event count. */
+    uint32_t (*clock_events)(void *priv, int side, uint32_t *base_hz,
+                             const d86f_clock_evt_t **evts);
 
     uint8_t check_crc;
 } d86f_handler_t;

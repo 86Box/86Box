@@ -6,6 +6,10 @@
 
 #include "rdv2x/native_crtc.h"
 
+static inline uint32_t rdv_native_crtc_vsync_start(const rdv_native_crtc *c) {
+    return c->height + ((c->vert >> 20u) & 63u) + 1u;
+}
+
 const uint8_t *rdv_native_crtc_source_row(const rdv_native_crtc *, const uint8_t *vram,
                                           size_t vram_bytes, uint32_t y);
 bool rdv_native_crtc_render_row(const rdv_native_crtc *, rdv_native_dac_ramp *,

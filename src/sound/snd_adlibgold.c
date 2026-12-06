@@ -118,6 +118,8 @@ typedef struct adgold_t {
     int       rec_above[2];  /* the FIFO was above its level at the last check */
 } adgold_t;
 
+static void adgold_mma_follow_rate(adgold_t *adgold);
+
 static int attenuation[0x40];
 static int bass_attenuation[0x10] = {
     (int) (1.995 * 16384), /*12 dB - filter output is at +6 dB so we use 6 dB here*/
@@ -712,6 +714,7 @@ adgold_write(uint16_t addr, uint8_t val, void *priv)
             adgold->adgold_mma_regs[0][adgold->adgold_mma_addr] = val;
             if ((adgold->adgold_mma_addr == 0x9) || (adgold->adgold_mma_addr == 0xc))
                 adgold_mma_rec_update(adgold);
+            adgold_mma_follow_rate(adgold);
             break;
         case 7:
             if (adgold->adgold_mma_addr >= 0xe)
@@ -771,6 +774,7 @@ adgold_write(uint16_t addr, uint8_t val, void *priv)
             adgold->adgold_mma_regs[1][adgold->adgold_mma_addr] = val;
             if ((adgold->adgold_mma_addr == 0x9) || (adgold->adgold_mma_addr == 0xc))
                 adgold_mma_rec_update(adgold);
+            adgold_mma_follow_rate(adgold);
             break;
 
         default:
@@ -1176,7 +1180,6 @@ adgold_get_mma_buffer(int32_t *buffer, uint16_t len, void *priv)
         fatal("mma_buffer = NULL");
 
     adgold_update(adgold);
-    adgold_mma_follow_rate(adgold);
 
     for (int c = 0; c < len * 2; c += 2) {
         mma_buffer[c] = ((adgold->mma_buffer[0][c >> 1] * adgold->samp_vol_l) >> 7) / 4;

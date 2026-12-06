@@ -168,6 +168,11 @@ test_demodulator(void)
     msp3405d_set_input(&msp, true, MSP3405D_SIF_4_5);
     tg_write(&msp, MSP3405D_SUB_WR_DEM, MSP3405D_DEM_STANDARD, 0x0001u);
     assert(tg_read(&msp, MSP3405D_SUB_RD_DEM, MSP3405D_DEM_AUTODET) == 0x0002u);
+
+    /* Direct standard selection (e.g. FM radio 0x0040 / 0x0240) also updates
+     * DEM_AUTODET so drivers polling 0x007E after setting STANDARD see it. */
+    tg_write(&msp, MSP3405D_SUB_WR_DEM, MSP3405D_DEM_STANDARD, 0x0240u);
+    assert(tg_read(&msp, MSP3405D_SUB_RD_DEM, MSP3405D_DEM_AUTODET) == 0x0240u);
     assert(tg_read(&msp, MSP3405D_SUB_RD_DSP, MSP3405D_DSP_IDENT_MODE) == 0x0001u);
 
     /* PAL input: B/G Dual-FM, identification mode B/G. */
