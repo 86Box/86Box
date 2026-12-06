@@ -172,6 +172,8 @@ extern const device_t cassette_device;
 /**
  * @brief Mounts an image in the cassette deck.
  *
+ * Reports the change through media_changed().
+ *
  * @param id       Unused; there is a single deck.
  * @param path     Image path, optionally prefixed with "wp://"; NULL or an
  *                 empty string ejects.
@@ -180,11 +182,14 @@ extern const device_t cassette_device;
  * @param left_out If not NULL, set to 0.
  * @return FAT_IMAGE_OK.
  */
-extern int  cassette_drive_mount(int id, const char *path, int wp, int *left_out);
+extern int  cassette_mount(const uint8_t id, const char *path, int wp, int *left_out);
 /**
  * @brief Ejects the cassette.
+ *
+ * Reports the change through media_changed().
+ *
  * @param id Unused; there is a single deck.
  */
-extern void cassette_drive_eject(int id);
+extern void cassette_eject(const uint8_t id);
 
 #endif /*PCE_IBMPC_CASSETTE_H*/

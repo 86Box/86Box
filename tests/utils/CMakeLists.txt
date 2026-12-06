@@ -33,6 +33,17 @@ if(BUILD_TESTING)
     add_test(NAME Runctl.LargeToSmallBlocks COMMAND runctl_pacing_tests large)
     add_test(NAME Runctl.SyncNesting COMMAND runctl_pacing_tests sync)
 
+    add_executable(media_tests
+        media_test.c
+        ../../src/media.c
+    )
+    target_include_directories(media_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_SOURCE_DIR}/src/cpu
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    add_test(NAME Media.Dispatch COMMAND media_tests)
+
     add_executable(random_tests
         random_test.cpp
         ../../src/utils/random.c

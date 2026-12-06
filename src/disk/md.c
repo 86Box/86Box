@@ -44,6 +44,7 @@
 #include <86box/ui.h>
 #include <86box/hdc_ide.h>
 #include <86box/md.h>
+#include <86box/media.h>
 
 md_drive_t md_drives[MD_NUM];
 
@@ -474,7 +475,7 @@ md_disk_close(const md_t *dev)
 }
 
 int
-md_drive_mount(int id, const char *path, int wp, int *left_out)
+md_mount(const uint8_t id, const char *path, int wp, int *left_out)
 {
     md_t *dev = (md_t *) md_drives[id].priv;
     char  fn[MAX_IMAGE_PATH_LEN + 8];
@@ -486,7 +487,7 @@ md_drive_mount(int id, const char *path, int wp, int *left_out)
         return FAT_IMAGE_OK;
 
     if ((path == NULL) || (path[0] == 0x00)) {
-        md_drive_eject(id);
+        md_eject(id);
         return FAT_IMAGE_OK;
     }
 
@@ -510,11 +511,13 @@ md_drive_mount(int id, const char *path, int wp, int *left_out)
     if (was_empty)
         md_insert(dev);
 
+    media_changed(MEDIA_MD, id);
+
     return FAT_IMAGE_OK;
 }
 
 void
-md_drive_eject(int id)
+md_eject(const uint8_t id)
 {
     md_t *dev = (md_t *) md_drives[id].priv;
 
@@ -527,16 +530,56 @@ md_drive_eject(int id)
         /* Signal disk change to the emulated machine. */
         md_insert(dev);
     }
+
+    media_changed(MEDIA_MD, id);
 }
 
 void
-md_drive_reload(int id)
+md_reload(const uint8_t id)
 {
     const md_t *dev = (const md_t *) md_drives[id].priv;
 
-    if (dev != NULL)
-        md_disk_reload(dev);
+    if (dev == NULL)
+        return;
+
+    md_disk_reload(dev);
+    media_changed(MEDIA_MD, id);
 }
+
+static int
+md_media_is_present(const uint8_t id)
+{
+    return md_drives[id].priv != NULL;
+}
+
+static int
+md_media_is_empty(const uint8_t id)
+{
+    return md_drives[id].fp == NULL;
+}
+
+static int
+md_media_is_write_protected(const uint8_t id)
+{
+    return md_drives[id].read_only;
+}
+
+static const char *
+md_media_get_path(const uint8_t id)
+{
+    return md_drives[id].image_path;
+}
+
+const media_ops_t md_media_ops = {
+    .count              = MD_NUM,
+    .is_present         = md_media_is_present,
+    .is_empty           = md_media_is_empty,
+    .is_write_protected = md_media_is_write_protected,
+    .get_path           = md_media_get_path,
+    .mount              = md_mount,
+    .eject              = md_eject,
+    .reload             = md_reload,
+};
 
 void
 md_insert(md_t *dev)

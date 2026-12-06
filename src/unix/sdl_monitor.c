@@ -11,6 +11,7 @@
 #include <86box/runctl.h>
 #include <86box/plat_dynld.h>
 #include <86box/cdrom.h>
+#include <86box/media.h>
 #include <86box/version.h>
 #include <86box/video.h>
 
@@ -57,6 +58,31 @@ monitor_close(void)
     if (f_rl_callback_handler_remove)
         f_rl_callback_handler_remove();
 #endif
+}
+
+/* Says why a media command did nothing. */
+static void
+monitor_media_result(media_result_t ret)
+{
+    switch (ret) {
+        case MEDIA_OK:
+            break;
+        case MEDIA_ERR_INVALID:
+            printf("No such drive.\n");
+            break;
+        case MEDIA_ERR_NO_DEVICE:
+            printf("The drive is not attached.\n");
+            break;
+        case MEDIA_ERR_FOLDER:
+            printf("Could not build an image from the folder or archive.\n");
+            break;
+        case MEDIA_ERR_LOAD:
+            printf("Could not load the image.\n");
+            break;
+        default:
+            printf("The operation failed.\n");
+            break;
+    }
 }
 
 static bool
@@ -240,20 +266,20 @@ monitor_execute_line(char *line)
                     || fn[strlen(fn) - 1] == '"')
                     fn[strlen(fn) - 1] = '\0';
                 printf("Inserting disc into CD-ROM drive %hhu: %s\n", id, fn);
-                cdrom_mount(id, fn);
+                monitor_media_result(media_mount(MEDIA_CDROM, id, fn, 0, NULL));
             }
         } else if (strncasecmp(xargv[0], "fddeject", 8) == 0 && cmdargc >= 2) {
-            floppy_eject(atoi(xargv[1]));
+            monitor_media_result(media_eject(MEDIA_FLOPPY, atoi(xargv[1])));
         } else if (strncasecmp(xargv[0], "cdeject", 7) == 0 && cmdargc >= 2) {
-            cdrom_eject(atoi(xargv[1]));
+            monitor_media_result(media_eject(MEDIA_CDROM, atoi(xargv[1])));
         } else if (strncasecmp(xargv[0], "moeject", 7) == 0 && cmdargc >= 2) {
-            mo_eject(atoi(xargv[1]));
+            monitor_media_result(media_eject(MEDIA_MO, atoi(xargv[1])));
         } else if (strncasecmp(xargv[0], "carteject", 9) == 0 && cmdargc >= 2) {
-            cartridge_eject(atoi(xargv[1]));
+            monitor_media_result(media_eject(MEDIA_CARTRIDGE, atoi(xargv[1])));
         } else if (strncasecmp(xargv[0], "rdiskeject", 10) == 0 && cmdargc >= 2) {
-            rdisk_eject(atoi(xargv[1]));
+            monitor_media_result(media_eject(MEDIA_RDISK, atoi(xargv[1])));
         } else if (strncasecmp(xargv[0], "tapeeject", 9) == 0 && cmdargc >= 2) {
-            tape_eject(atoi(xargv[1]));
+            monitor_media_result(media_eject(MEDIA_TAPE, atoi(xargv[1])));
         } else if (strncasecmp(xargv[0], "fddload", 7) == 0 && cmdargc >= 4) {
             uint8_t id;
             uint8_t wp;
@@ -272,7 +298,7 @@ monitor_execute_line(char *line)
                     || fn[strlen(fn) - 1] == '"')
                     fn[strlen(fn) - 1] = '\0';
                 printf("Inserting disk into floppy drive %c: %s\n", id + 'A', fn);
-                floppy_mount(id, fn, wp);
+                monitor_media_result(media_mount(MEDIA_FLOPPY, id, fn, wp, NULL));
             }
         } else if (strncasecmp(xargv[0], "moload", 6) == 0 && cmdargc >= 4) {
             uint8_t id;
@@ -292,7 +318,7 @@ monitor_execute_line(char *line)
                     || fn[strlen(fn) - 1] == '"')
                     fn[strlen(fn) - 1] = '\0';
                 printf("Inserting into mo drive %hhu: %s\n", id, fn);
-                mo_mount(id, fn, wp);
+                monitor_media_result(media_mount(MEDIA_MO, id, fn, wp, NULL));
             }
         } else if (strncasecmp(xargv[0], "cartload", 8) == 0 && cmdargc >= 4) {
             uint8_t id;
@@ -312,7 +338,7 @@ monitor_execute_line(char *line)
                     || fn[strlen(fn) - 1] == '"')
                     fn[strlen(fn) - 1] = '\0';
                 printf("Inserting tape into cartridge holder %hhu: %s\n", id, fn);
-                cartridge_mount(id, fn, wp);
+                monitor_media_result(media_mount(MEDIA_CARTRIDGE, id, fn, wp, NULL));
             }
         } else if (strncasecmp(xargv[0], "rdiskload", 9) == 0 && cmdargc >= 4) {
             uint8_t id;
@@ -332,7 +358,7 @@ monitor_execute_line(char *line)
                     || fn[strlen(fn) - 1] == '"')
                     fn[strlen(fn) - 1] = '\0';
                 printf("Inserting disk into removable disk drive %c: %s\n", id + 'A', fn);
-                rdisk_mount(id, fn, wp);
+                monitor_media_result(media_mount(MEDIA_RDISK, id, fn, wp, NULL));
             }
         } else if (strncasecmp(xargv[0], "tapeload", 8) == 0 && cmdargc >= 4) {
             uint8_t id;
@@ -352,7 +378,7 @@ monitor_execute_line(char *line)
                     || fn[strlen(fn) - 1] == '"')
                     fn[strlen(fn) - 1] = '\0';
                 printf("Inserting disk into tape drive %c: %s\n", id + 'A', fn);
-                tape_mount(id, fn, wp);
+                monitor_media_result(media_mount(MEDIA_TAPE, id, fn, wp, NULL));
             }
         }
         free(linecpy);

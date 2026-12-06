@@ -45,6 +45,7 @@ extern "C"
 #include <86box/plat.h>
 #include <86box/ui.h>
 #include <86box/runctl.h>
+#include <86box/media.h>
 
 #include "osd_core.hpp"
 #include "osd_explorer.hpp"
@@ -352,20 +353,20 @@ static void mount_path(const char *path)
     pclog_toggle_suppr();
     switch (current_view) {
         case VIEW_FILE_FLOPPY:
-            floppy_mount(0, (char *) path, 0);
+            media_mount(MEDIA_FLOPPY, 0, path, 0, nullptr);
             break;
         case VIEW_FILE_CD:
         case VIEW_CD_FOLDER:
-            cdrom_mount(0, (char *) path);
+            media_mount(MEDIA_CDROM, 0, path, 0, nullptr);
             break;
         case VIEW_FILE_RDISK:
-            rdisk_mount(0, (char *) path, 0);
+            media_mount(MEDIA_RDISK, 0, path, 0, nullptr);
             break;
         case VIEW_FILE_CART:
-            cartridge_mount(0, (char *) path, 0);
+            media_mount(MEDIA_CARTRIDGE, 0, path, 0, nullptr);
             break;
         case VIEW_FILE_MO:
-            mo_mount(0, (char *) path, 0);
+            media_mount(MEDIA_MO, 0, path, 0, nullptr);
             break;
         default:
             pclog_toggle_suppr();
@@ -591,11 +592,11 @@ static void activate_menu_item(int idx, bool *close_osd)
     const MenuItem &mi = menu_items[idx];
 
     switch (mi.action) {
-        case ACT_EJECT_FLOPPY: floppy_eject(0);    return;
-        case ACT_EJECT_CD:     cdrom_eject(0);     return;
-        case ACT_EJECT_RDISK:  rdisk_eject(0);     return;
-        case ACT_EJECT_CART:   cartridge_eject(0); return;
-        case ACT_EJECT_MO:     mo_eject(0);        return;
+        case ACT_EJECT_FLOPPY: media_eject(MEDIA_FLOPPY, 0);    return;
+        case ACT_EJECT_CD:     media_eject(MEDIA_CDROM, 0);     return;
+        case ACT_EJECT_RDISK:  media_eject(MEDIA_RDISK, 0);     return;
+        case ACT_EJECT_CART:   media_eject(MEDIA_CARTRIDGE, 0); return;
+        case ACT_EJECT_MO:     media_eject(MEDIA_MO, 0);        return;
         case ACT_HARDRESET:    pc_reset_hard();    *close_osd = true; return;
         case ACT_FULLSCREEN:
             if (osd_host.toggle_fullscreen)

@@ -64,6 +64,7 @@ add_executable(86Box
     nvr_at.c
     nvr_ps2.c
     indicator.c
+    media.c
 )
 
 if(CMAKE_SYSTEM_NAME MATCHES "Linux")

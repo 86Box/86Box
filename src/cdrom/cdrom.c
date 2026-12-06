@@ -61,6 +61,7 @@
 #include <86box/sound.h>
 #endif
 #include <86box/ui.h>
+#include <86box/media.h>
 
 #define RAW_SECTOR_SIZE                2352
 
@@ -3892,6 +3893,17 @@ cdrom_is_blank(const cdrom_t *dev)
     return (wi.state == CD_WSTATE_BLANK);
 }
 
+/* Reports a change of the disc to media.c. */
+static void
+cdrom_media_changed(const uint8_t id)
+{
+#ifndef IS_TEST
+    media_changed(MEDIA_CDROM, id);
+#else
+    (void) id;
+#endif
+}
+
 int
 cdrom_insert_blank(cdrom_t *dev, const char *fn, const int type)
 {
@@ -3930,6 +3942,8 @@ cdrom_insert_blank(cdrom_t *dev, const char *fn, const int type)
         if (was_empty)
             cdrom_insert(dev->id);
     }
+
+    cdrom_media_changed(dev->id);
 
     return ret;
 }
@@ -3991,11 +4005,8 @@ cdrom_load(cdrom_t *dev, const char *fn, const int skip_insert)
         dev->ops           = NULL;
         dev->image_path[0] = 0;
 
-#ifndef IS_TEST
-        plat_cdrom_ui_update(dev->id, 0);
-
-        config_save();
-#endif
+        /* Let the frontend know the image was rejected. */
+        cdrom_media_changed(dev->id);
 
         ret = 1;
     } else {
@@ -4317,9 +4328,8 @@ cdrom_is_paused(const uint8_t id)
     return (dev->cd_status == CD_STATUS_PAUSED);
 }
 
-/* The mechanics of mounting an image or a host drive in a CD-ROM drive. */
 int
-cdrom_drive_mount(int id, const char *path, UNUSED(int wp), int *left_out)
+cdrom_mount(const uint8_t id, const char *path, UNUSED(int wp), int *left_out)
 {
     cdrom_t  *dev       = &cdrom[id];
     const int was_empty = cdrom_is_empty(id);
@@ -4328,14 +4338,15 @@ cdrom_drive_mount(int id, const char *path, UNUSED(int wp), int *left_out)
     if (left_out)
         *left_out = 0;
 
+    if ((path == NULL) || (path[0] == 0x00)) {
+        cdrom_eject(id);
+        return 0;
+    }
+
     /* Copy the path first: it may be the drive's own image_path. */
-    if (path != NULL)
-        snprintf(fn, sizeof(fn), "%s", path);
+    snprintf(fn, sizeof(fn), "%s", path);
 
     cdrom_exit(id);
-
-    if (fn[0] == 0x00)
-        return 0;
 
     memcpy(dev->image_path, fn, sizeof(dev->image_path));
 
@@ -4359,35 +4370,28 @@ cdrom_drive_mount(int id, const char *path, UNUSED(int wp), int *left_out)
             dev->insert(dev->priv);
     }
 
+    cdrom_media_changed(id);
+
     return 0;
 }
 
-/* The mechanics of ejecting a CD-ROM from a drive. */
 void
 cdrom_eject(const uint8_t id)
 {
-    const cdrom_t *dev = &cdrom[id];
+    if (cdrom[id].image_path[0] == 0x00)
+        return;
 
-    if (strlen(dev->image_path) != 0) {
-        cdrom_exit(id);
-
-#ifndef IS_TEST
-        plat_cdrom_ui_update(id, 0);
-
-        config_save();
-#endif
-    }
+    cdrom_exit(id);
+    cdrom_media_changed(id);
 }
 
-/* The mechanics of re-loading a CD-ROM drive. */
 void
 cdrom_reload(const uint8_t id)
 {
-    cdrom_t   *dev       = &cdrom[id];
+    cdrom_t *dev = &cdrom[id];
 
-    if ((strcmp(dev->image_path, dev->prev_image_path) == 0) ||
-        (strlen(dev->prev_image_path) == 0) ||
-        (strlen(dev->image_path) > 0)) {
+    if ((dev->image_path[0] != 0x00) || (dev->prev_image_path[0] == 0x00) ||
+        (strcmp(dev->image_path, dev->prev_image_path) == 0)) {
         /* Switch from empty to empty. Do nothing. */
         return;
     }
@@ -4397,29 +4401,50 @@ cdrom_reload(const uint8_t id)
     dev->ops = NULL;
     memset(dev->image_path, 0, sizeof(dev->image_path));
 
-    if (strlen(dev->prev_image_path) > 0) {
-        /* Reload a previous image. */
-        strcpy(dev->image_path, dev->prev_image_path);
+    /* Reload the previous image. */
+    strcpy(dev->image_path, dev->prev_image_path);
 
+    const size_t len = strlen(dev->image_path);
 #ifdef _WIN32
-        if ((strlen(dev->prev_image_path) > 0) && (strlen(dev->image_path) >= 1) &&
-            (dev->image_path[strlen(dev->image_path) - 1] == '/'))
-            dev->image_path[strlen(dev->image_path) - 1] = '\\';
+    if (dev->image_path[len - 1] == '/')
+        dev->image_path[len - 1] = '\\';
 #else
-        if ((strlen(dev->prev_image_path) > 0) && (strlen(dev->image_path) >= 1) &&
-            (dev->image_path[strlen(dev->image_path) - 1] == '\\'))
-            dev->image_path[strlen(dev->image_path) - 1] = '/';
+    if (dev->image_path[len - 1] == '\\')
+        dev->image_path[len - 1] = '/';
 #endif
 
-        cdrom_load(dev, dev->image_path, 0);
-    }
-
-#ifndef IS_TEST
-    plat_cdrom_ui_update(id, 1);
-
-    config_save();
-#endif
+    cdrom_load(dev, dev->image_path, 0);
+    cdrom_media_changed(id);
 }
+
+static int
+cdrom_media_is_present(const uint8_t id)
+{
+    return cdrom[id].bus_type != CDROM_BUS_DISABLED;
+}
+
+static int
+cdrom_media_is_empty(const uint8_t id)
+{
+    return cdrom[id].image_path[0] == 0x00;
+}
+
+static const char *
+cdrom_media_get_path(const uint8_t id)
+{
+    return cdrom[id].image_path;
+}
+
+const media_ops_t cdrom_media_ops = {
+    .count              = CDROM_NUM,
+    .is_present         = cdrom_media_is_present,
+    .is_empty           = cdrom_media_is_empty,
+    .is_write_protected = NULL,
+    .get_path           = cdrom_media_get_path,
+    .mount              = cdrom_mount,
+    .eject              = cdrom_eject,
+    .reload             = cdrom_reload,
+};
 
 static void cdrom_update_written_media(cdrom_t *dev);
 

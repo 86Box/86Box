@@ -50,6 +50,7 @@
 #include <86box/fdd_tape.h>
 #include <86box/lpt_ditto.h>
 #include <86box/version.h>
+#include <86box/media.h>
 
 #ifdef _WIN32
 #    include <windows.h>
@@ -3177,9 +3178,9 @@ tape_close(void)
 /* Bus-agnostic runtime mount, eject and reload, valid for every tape bus. */
 
 void
-tape_drive_eject(int id)
+tape_eject(const uint8_t id)
 {
-    if ((id < 0) || (id >= TAPE_NUM))
+    if (id >= TAPE_NUM)
         return;
 
     switch (tape_drives[id].bus_type) {
@@ -3208,10 +3209,12 @@ tape_drive_eject(int id)
         default:
             break;
     }
+
+    media_changed(MEDIA_TAPE, id);
 }
 
 int
-tape_drive_mount(int id, const char *path, int wp, int *left_out)
+tape_mount(const uint8_t id, const char *path, int wp, int *left_out)
 {
     char fn[MAX_IMAGE_PATH_LEN + 8];
     int  was_empty;
@@ -3219,11 +3222,11 @@ tape_drive_mount(int id, const char *path, int wp, int *left_out)
     if (left_out)
         *left_out = 0;
 
-    if ((id < 0) || (id >= TAPE_NUM))
+    if (id >= TAPE_NUM)
         return FAT_IMAGE_OK;
 
     if ((path == NULL) || (path[0] == 0x00)) {
-        tape_drive_eject(id);
+        tape_eject(id);
         return FAT_IMAGE_OK;
     }
 
@@ -3272,13 +3275,15 @@ tape_drive_mount(int id, const char *path, int wp, int *left_out)
             break;
     }
 
+    media_changed(MEDIA_TAPE, id);
+
     return FAT_IMAGE_OK;
 }
 
 void
-tape_drive_reload(int id)
+tape_reload(const uint8_t id)
 {
-    if ((id < 0) || (id >= TAPE_NUM))
+    if (id >= TAPE_NUM)
         return;
 
     switch (tape_drives[id].bus_type) {
@@ -3286,21 +3291,68 @@ tape_drive_reload(int id)
         case TAPE_BUS_ATAPI: {
             const tape_t *dev = (const tape_t *) tape_drives[id].priv;
 
-            if (dev != NULL)
-                tape_disk_reload(dev);
+            if (dev == NULL)
+                return;
+
+            tape_disk_reload(dev);
             break;
         }
 
         case TAPE_BUS_FDC:
         case TAPE_BUS_LPT:
-            /* Re-mount whatever is still configured on the drive. */
+            /* Re-mount whatever is still configured on the drive; both report the change. */
             if (tape_drives[id].image_path[0] != 0x00)
-                (void) tape_drive_mount(id, tape_drives[id].image_path, tape_drives[id].read_only, NULL);
+                (void) tape_mount(id, tape_drives[id].image_path, tape_drives[id].read_only, NULL);
             else
-                tape_drive_eject(id);
-            break;
+                tape_eject(id);
+            return;
 
         default:
-            break;
+            return;
     }
+
+    media_changed(MEDIA_TAPE, id);
 }
+
+/* The FDC and LPT tapes keep their file elsewhere. */
+static int
+tape_media_is_bridged(const uint8_t id)
+{
+    return (tape_drives[id].bus_type == TAPE_BUS_FDC) || (tape_drives[id].bus_type == TAPE_BUS_LPT);
+}
+
+static int
+tape_media_is_present(const uint8_t id)
+{
+    return tape_media_is_bridged(id) || (tape_drives[id].priv != NULL);
+}
+
+/* A failed SCSI/ATAPI load can leave a stale image_path behind; the open file is what counts. */
+static int
+tape_media_is_empty(const uint8_t id)
+{
+    return tape_media_is_bridged(id) ? (tape_drives[id].image_path[0] == 0x00) : (tape_drives[id].fp == NULL);
+}
+
+static int
+tape_media_is_write_protected(const uint8_t id)
+{
+    return tape_drives[id].read_only;
+}
+
+static const char *
+tape_media_get_path(const uint8_t id)
+{
+    return tape_drives[id].image_path;
+}
+
+const media_ops_t tape_media_ops = {
+    .count              = TAPE_NUM,
+    .is_present         = tape_media_is_present,
+    .is_empty           = tape_media_is_empty,
+    .is_write_protected = tape_media_is_write_protected,
+    .get_path           = tape_media_get_path,
+    .mount              = tape_mount,
+    .eject              = tape_eject,
+    .reload             = tape_reload,
+};
