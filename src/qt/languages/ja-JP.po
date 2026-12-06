@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-11-20 01:53+0000\n"
+"PO-Revision-Date: 2026-12-06 19:57+0000\n"
 "Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
 "Language-Team: Japanese <https://weblate.86box.net/projects/86box/86box/ja/>"
 "\n"
@@ -50,7 +50,7 @@ msgid "&Hide status bar"
 msgstr "ステータス バーを隠す(&H)"
 
 msgid "Show US&B activity"
-msgstr ""
+msgstr "USBアクティビティを表示(&B)"
 
 msgid "Hide &toolbar"
 msgstr "ツール バーを隠す(&T)"
@@ -86,7 +86,7 @@ msgid "Force &4:3 display ratio"
 msgstr "4:3の縦横比を強制表示(&4)"
 
 msgid "Force &machine display ratio"
-msgstr ""
+msgstr "マシンの縦横比を強制表示(&M)"
 
 msgid "Force &%1:%2 display ratio"
 msgstr "%1:%2の縦横比を強制表示(&%1)"
@@ -158,13 +158,13 @@ msgid "4:&3 Integer scale"
 msgstr "4:3 整数倍(&3)"
 
 msgid "&Center"
-msgstr ""
+msgstr "中央(&C)"
 
 msgid "4:3 Cen&ter"
-msgstr ""
+msgstr "4:3 中央(&T)"
 
 msgid "4:3 Integer scale (&vertical)"
-msgstr ""
+msgstr "4:3 整数倍 (縦方向)(&V)"
 
 msgid "Inverted VGA monitor"
 msgstr "色反転"
@@ -206,13 +206,13 @@ msgid "Change contrast for monochrome display"
 msgstr "単色モニター用コントラストを変更"
 
 msgid "Disable pixel and line doubling"
-msgstr ""
+msgstr "ピクセルおよびラインの2倍化を無効にする"
 
 msgid "Video capture card"
-msgstr ""
+msgstr "ビデオキャプチャカード"
 
 msgid "Video input"
-msgstr ""
+msgstr "ビデオ入力"
 
 msgid "Source:"
 msgstr ""
@@ -254,7 +254,7 @@ msgid "Raw YUYV file"
 msgstr ""
 
 msgid "NTSC-Japan (NTSC-M-JP)"
-msgstr ""
+msgstr "NTSC-日本 (NTSC-M-JP)"
 
 msgid "%1 (%L2 fields/s)"
 msgstr ""
@@ -392,10 +392,10 @@ msgid "All &notes off"
 msgstr ""
 
 msgid "Show MIDI &LCD"
-msgstr ""
+msgstr "MIDI LCDを表示(&L)"
 
 msgid "MIDI LCD"
-msgstr ""
+msgstr "MIDI LCD"
 
 msgid "Always on &top"
 msgstr ""
@@ -584,31 +584,31 @@ msgid "MB"
 msgstr "MB"
 
 msgid "GB"
-msgstr ""
+msgstr "GB"
 
 msgid "%1 MB"
-msgstr ""
+msgstr "%1 MB"
 
 msgid "%1 GB"
-msgstr ""
+msgstr "%1 GB"
 
 msgid "Memory:"
 msgstr "メモリ:"
 
 msgid "Synchronize with host clock"
-msgstr ""
+msgstr "ホストの時計と同期する"
 
 msgid "Time zone:"
-msgstr ""
+msgstr "タイムゾーン："
 
 msgid "Local"
 msgstr ""
 
 msgid "UTC"
-msgstr ""
+msgstr "UTC"
 
 msgid "Date:"
-msgstr ""
+msgstr "日付："
 
 msgid "Match the host"
 msgstr ""
@@ -623,7 +623,7 @@ msgid "Always use the year:"
 msgstr ""
 
 msgid "Do not synchronize the date"
-msgstr ""
+msgstr "日付を同期しない"
 
 msgid "Use the 486 interpreter for 286 and 386 processors"
 msgstr "286および386プロセッサには486インタプリタを使用する"
@@ -662,7 +662,7 @@ msgid "IBM PS/55 Display Adapter Graphics"
 msgstr "IBM PS/55ディスプレイアダプターグラフィックス"
 
 msgid "PowerVR PCX1/PCX2 Graphics"
-msgstr ""
+msgstr "PowerVR PCX1/PCX2グラフィック"
 
 msgid "SCSI:"
 msgstr "SCSI:"
@@ -1767,7 +1767,7 @@ msgid "Interrupt level (SW3/SW4)"
 msgstr ""
 
 msgid "Chibi-oto ADPCM memory (256 KiB)"
-msgstr ""
+msgstr "ちびおと ADPCMメモリ（256 KiB）"
 
 msgid "Sound BIOS at CC000H (SW2)"
 msgstr ""
@@ -3623,9 +3623,8 @@ msgstr "%1を取り出す(&J)"
 msgid "&Unmute"
 msgstr "ミュート解除(&U)"
 
-#, fuzzy
 msgid "Exact 80-bit FPU arithmetic (SoftFloat)"
-msgstr "Softfloat FPU"
+msgstr "厳密な80ビットFPU演算 (SoftFloat)"
 
 msgid "[Generic] RAM Disk (max. speed)"
 msgstr "[汎用] RAMディスク（最高速度）"
@@ -5691,40 +5690,40 @@ msgid "Clock option"
 msgstr ""
 
 msgid "Japanese (Font 16)"
-msgstr ""
+msgstr "日本語（フォント16）"
 
 msgid "Japanese (Font 24)"
-msgstr ""
+msgstr "日本語（フォント24）"
 
 msgid "Japanese (5250 Emulation)"
-msgstr ""
+msgstr "日本語（5250エミュレーション）"
 
 msgid "Simplified Chinese (Font 24)"
-msgstr ""
+msgstr "簡体字中国語（フォント24）"
 
 msgid "A (Font 16)"
-msgstr ""
+msgstr "A（フォント16）"
 
 msgid "B (Font 24)"
-msgstr ""
+msgstr "B（フォント24）"
 
 msgid "EISA slot"
-msgstr ""
+msgstr "EISAスロット"
 
 msgid "Slot 1"
-msgstr ""
+msgstr "スロット1"
 
 msgid "Slot 2"
-msgstr ""
+msgstr "スロット2"
 
 msgid "Slot 3"
-msgstr ""
+msgstr "スロット3"
 
 msgid "Slot 4"
-msgstr ""
+msgstr "スロット4"
 
 msgid "Boot ROM"
-msgstr ""
+msgstr "ブートROM"
 
 msgid "Duplex (EEPROM)"
 msgstr ""
@@ -5739,7 +5738,7 @@ msgid "Full duplex (10BASE-T and AUI)"
 msgstr ""
 
 msgid "Enable SCSI BIOS"
-msgstr ""
+msgstr "SCSI BIOSを有効にする"
 
 msgid "Daughter card address"
 msgstr ""
@@ -5793,7 +5792,7 @@ msgid "Monochrome display type"
 msgstr ""
 
 msgid "White"
-msgstr ""
+msgstr "白"
 
 msgid "All Points Addressable board"
 msgstr ""
