@@ -787,13 +787,13 @@ msgid "Network stream"
 msgstr "Ağ yayını"
 
 msgid "Video input audio"
-msgstr ""
+msgstr "Video giriş sesi"
 
 msgid "Test tone"
-msgstr ""
+msgstr "Test tonu"
 
 msgid "Audio or video file"
-msgstr ""
+msgstr "Ses veya video dosyası"
 
 msgid "Stream URL (http://, https://, rtp://...)"
 msgstr ""
