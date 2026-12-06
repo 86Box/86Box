@@ -275,6 +275,9 @@ msgstr ""
 msgid "Channel %1"
 msgstr ""
 
+msgid "Cable %1"
+msgstr ""
+
 msgid "TV Stations"
 msgstr ""
 
@@ -303,6 +306,9 @@ msgid "Select video file"
 msgstr ""
 
 msgid "Two stations are on %1. Give each station its own channel."
+msgstr ""
+
+msgid "%1 and %2 are on the same frequency. Give each station its own frequency."
 msgstr ""
 
 msgid "The station on %1 has nothing to broadcast. Choose its file, stream or image."
@@ -1307,8 +1313,14 @@ msgstr "Ostali uređaji"
 msgid "Click to capture mouse"
 msgstr "Kliknite da uhvatite miš"
 
+msgid "Click to capture input"
+msgstr ""
+
 msgid "Press %1 to release mouse"
 msgstr "Pritisnite %1 za otpustanje miša"
+
+msgid "Press %1 to release input"
+msgstr ""
 
 msgid "Press %1 or middle button to release mouse"
 msgstr "Pritisnite %1 ili srednji gumb miša za otpuštanje miša"

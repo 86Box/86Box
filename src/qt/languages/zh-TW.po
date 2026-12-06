@@ -274,6 +274,9 @@ msgstr ""
 msgid "Channel %1"
 msgstr ""
 
+msgid "Cable %1"
+msgstr ""
+
 msgid "TV Stations"
 msgstr ""
 
@@ -302,6 +305,9 @@ msgid "Select video file"
 msgstr ""
 
 msgid "Two stations are on %1. Give each station its own channel."
+msgstr ""
+
+msgid "%1 and %2 are on the same frequency. Give each station its own frequency."
 msgstr ""
 
 msgid "The station on %1 has nothing to broadcast. Choose its file, stream or image."
@@ -1314,8 +1320,14 @@ msgstr "其他裝置"
 msgid "Click to capture mouse"
 msgstr "點擊視窗擄取滑鼠"
 
+msgid "Click to capture input"
+msgstr ""
+
 msgid "Press %1 to release mouse"
 msgstr "按下 %1 釋放滑鼠"
+
+msgid "Press %1 to release input"
+msgstr ""
 
 msgid "Press %1 or middle button to release mouse"
 msgstr "按下 %1 或滑鼠中鍵釋放滑鼠"

@@ -932,6 +932,11 @@ public:
     bool hasSignal() override
     {
         QMutexLocker lock(&mutex);
+        /* A local file is on the air from the start, while FFmpeg is still
+         * getting to its first frame (a tuner checks for a station right
+         * after tuning to it); it is off only if FFmpeg gave up on it. */
+        if (!network && !decoderDone)
+            return true;
         const auto   now = Clock::now();
         return (pending && (!network || fresh(pendingAt, now))) ||
                (!queue.empty() && fresh(queue.back().second, now)) ||
@@ -1045,6 +1050,14 @@ public:
 
 protected:
     void run() override
+    {
+        decode();
+        QMutexLocker lock(&mutex);
+        decoderDone = true;
+    }
+
+private:
+    void decode()
     {
         const uint32_t height    = is50Hz ? VIDEO_INPUT_PAL_HEIGHT : VIDEO_INPUT_NTSC_HEIGHT;
         const int      frameSize = static_cast<int>(VIDEO_INPUT_WIDTH * height * 2u);
@@ -1380,6 +1393,7 @@ private:
     const video_input_standard_t standard;
     const bool                   is50Hz;
     bool                         paused = false;
+    bool                         decoderDone = false; /* run() has returned */
     uint64_t                     sequence = 0;
     bool                         hasTimeBase   = false;
     uint64_t                     lastEmuTimeUs = 0;

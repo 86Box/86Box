@@ -280,6 +280,9 @@ msgstr "Відеофайли"
 msgid "Channel %1"
 msgstr "Канал %1"
 
+msgid "Cable %1"
+msgstr ""
+
 msgid "TV Stations"
 msgstr "ТВ-станції"
 
@@ -312,6 +315,9 @@ msgid "Select video file"
 msgstr "Вибрати відеофайл"
 
 msgid "Two stations are on %1. Give each station its own channel."
+msgstr ""
+
+msgid "%1 and %2 are on the same frequency. Give each station its own frequency."
 msgstr ""
 "На каналі %1 розташовано дві станції. Призначте кожній станції власний канал."
 
@@ -1349,8 +1355,14 @@ msgstr "Інші пристрої"
 msgid "Click to capture mouse"
 msgstr "Клацніть мишею для захвату курсора"
 
+msgid "Click to capture input"
+msgstr ""
+
 msgid "Press %1 to release mouse"
 msgstr "Натисніть %1, щоб звільнити курсор"
+
+msgid "Press %1 to release input"
+msgstr ""
 
 msgid "Press %1 or middle button to release mouse"
 msgstr "Натисніть %1 або середню кнопку миші, щоб звільнити курсор"

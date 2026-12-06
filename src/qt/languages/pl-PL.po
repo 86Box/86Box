@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-06 09:07+0000\n"
+"PO-Revision-Date: 2026-12-06 11:41+0000\n"
 "Last-Translator: ciapciong <thepatryczek12@gmail.com>\n"
 "Language-Team: Polish <https://weblate.86box.net/projects/86box/86box/pl/>\n"
 "Language: pl-PL\n"
@@ -279,6 +279,9 @@ msgstr "Pliki wideo"
 msgid "Channel %1"
 msgstr "Kanał %1"
 
+msgid "Cable %1"
+msgstr ""
+
 msgid "TV Stations"
 msgstr "Stacje TV"
 
@@ -312,6 +315,9 @@ msgstr "Wybierz plik wideo"
 
 msgid "Two stations are on %1. Give each station its own channel."
 msgstr "Dwie stacje znajdują się na %1. Przypisz każdej stacji osobny kanał."
+
+msgid "%1 and %2 are on the same frequency. Give each station its own frequency."
+msgstr ""
 
 msgid "The station on %1 has nothing to broadcast. Choose its file, stream or image."
 msgstr ""
@@ -1340,8 +1346,14 @@ msgstr "Inne urządzenia"
 msgid "Click to capture mouse"
 msgstr "Kliknij, by przechwycić mysz"
 
+msgid "Click to capture input"
+msgstr ""
+
 msgid "Press %1 to release mouse"
 msgstr "Naciśnij %1, by wypuścić mysz"
+
+msgid "Press %1 to release input"
+msgstr ""
 
 msgid "Press %1 or middle button to release mouse"
 msgstr "Naciśnij %1 lub środkowy przycisk, by wypuścić mysz"
@@ -4907,13 +4919,13 @@ msgstr ""
 "i zostały wypełnione)."
 
 msgid "Enter hex bytes in pairs, e.g. \"8B 44 24 08\"."
-msgstr ""
+msgstr "Wprowadź bajty hex parami, np. „8B 44 24 08”."
 
 msgid "\"%1\" is not made of hex bytes."
-msgstr ""
+msgstr "Ciąg „%1” nie składa się z bajtów hex."
 
 msgid "Enter a hex value from 0 to %1."
-msgstr ""
+msgstr "Wprowadź wartość hex z zakresu od 0 do %1."
 
 msgid "The value is too large for %1 bytes."
 msgstr ""

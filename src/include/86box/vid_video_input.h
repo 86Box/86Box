@@ -156,21 +156,30 @@ video_input_standard_is_50hz(int standard)
 
 bool video_input_is_50hz(void);
 
-/* The channels an RF modulator of the standard's region offers: US 3-4
-   (M/N), J1-J2, E2-E12 (B), R1-R12 (D), French 2-4 (L') and UHF 21-69 (the
-   other systems). The prefix names them: "" (plain number), "E", "J" or "R". */
-typedef struct video_input_rf_plan_t {
-    const char *prefix;
-    int         first;
-    int         last;
-    int         def;
-} video_input_rf_plan_t;
+/* The RF channels of the standard's region: broadcast, and its cable plan
+   where it has one: US 2-69 and cable 1-125 (M/N), J1-J62 and cable
+   C13-C63, E2-E12 and cable S1-S41 (B), R1-R12 (D), French 2-4 (L'),
+   French 5-10 and 21-69 (L), and UHF E21-E70 (the other systems). Cable
+   channels are numbered from VIDEO_INPUT_RF_CABLE. */
+#define VIDEO_INPUT_RF_CABLE 1000
 
-const video_input_rf_plan_t *video_input_rf_plan(int standard);
+enum {
+    VIDEO_INPUT_RF_NAME_NONE,     /* not in the plan: the bare number */
+    VIDEO_INPUT_RF_NAME_PLAIN,    /* a plain broadcast number ("Channel 5") */
+    VIDEO_INPUT_RF_NAME_CABLE,    /* a plain cable number ("Cable 5") */
+    VIDEO_INPUT_RF_NAME_PREFIXED  /* a name of its own ("E5", "S21", "C13") */
+};
+
+/* The plan's channels in order: count, and the channel at an index. */
+int      video_input_rf_channel_count(int standard);
+int      video_input_rf_channel_at(int standard, int index);
+int      video_input_rf_default_channel(int standard);
+/* The channel's number or name, and which kind it is (VIDEO_INPUT_RF_NAME_*). */
+int      video_input_rf_channel_name(int standard, int channel, char *buf, size_t size);
 /* Picture carrier of a channel in the standard's plan; 0 when not in it. */
-uint32_t                     video_input_rf_channel_hz(int standard, int channel);
+uint32_t video_input_rf_channel_hz(int standard, int channel);
 /* The configured channel, or the plan's default when it is not in the plan. */
-int                          video_input_rf_channel_for(int standard, int channel);
+int      video_input_rf_channel_for(int standard, int channel);
 
 /* Emulated time helper (with optional deterministic override for unit tests). */
 uint64_t video_input_get_emu_time_us(void);

@@ -274,6 +274,9 @@ msgstr "Arquivos de vídeo"
 msgid "Channel %1"
 msgstr "Canal %1"
 
+msgid "Cable %1"
+msgstr ""
+
 msgid "TV Stations"
 msgstr "Estações de TV"
 
@@ -303,6 +306,9 @@ msgstr "Selecione arquivo de vídeo"
 
 msgid "Two stations are on %1. Give each station its own channel."
 msgstr "Duas estações estão em %1. Dê a cada estação seu próprio canal."
+
+msgid "%1 and %2 are on the same frequency. Give each station its own frequency."
+msgstr ""
 
 msgid "The station on %1 has nothing to broadcast. Choose its file, stream or image."
 msgstr "A estação em %1 não tem nada para transmitir. Escolha seu arquivo, stream ou imagem."
@@ -1308,8 +1314,14 @@ msgstr "Outros dispositivos"
 msgid "Click to capture mouse"
 msgstr "Clique para capturar o mouse"
 
+msgid "Click to capture input"
+msgstr ""
+
 msgid "Press %1 to release mouse"
 msgstr "Aperte %1 para liberar o mouse"
+
+msgid "Press %1 to release input"
+msgstr ""
 
 msgid "Press %1 or middle button to release mouse"
 msgstr "Aperte %1 ou botão do meio para liberar o mouse"
