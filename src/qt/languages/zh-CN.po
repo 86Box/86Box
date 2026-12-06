@@ -3875,7 +3875,7 @@ msgid "Toggle on-screen display"
 msgstr "切换屏幕显示 (OSD)"
 
 msgid "Toggle &on-screen display"
-msgstr "切换屏显菜单 (OSD)(&O)"
+msgstr "显示/隐藏屏显菜单 (OSD)(&O)"
 
 msgid "Text files"
 msgstr "文本文件"
