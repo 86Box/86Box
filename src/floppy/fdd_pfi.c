@@ -254,6 +254,10 @@ pfi_add_comment(pfi_img_t *img, const uint8_t *buf, uint32_t size)
     if (n == 0)
         return 0;
 
+    /* Keep the comment bounded; drop text that doesn't fit. */
+    if ((n >= PCE_MAX_TEXT_SIZE) || (img->comment_size >= (PCE_MAX_TEXT_SIZE - n)))
+        return 0;
+
     const size_t extra = (img->comment_size > 0) ? 1u : 0u;
     uint8_t     *tmp   = (uint8_t *) realloc(img->comment, img->comment_size + extra + n);
     if (tmp == NULL)
@@ -293,7 +297,7 @@ pfi_parse_stream(FILE *fp, pfi_img_t *img)
                 goto done;
 
             case PCE_CHUNK_TEXT:
-                if (ciff.cksize > 0) {
+                if ((ciff.cksize > 0) && (ciff.cksize <= PCE_MAX_TEXT_SIZE)) {
                     uint8_t *buf = (uint8_t *) malloc(ciff.cksize);
                     if (buf == NULL)
                         return 0;
@@ -345,6 +349,8 @@ pfi_parse_stream(FILE *fp, pfi_img_t *img)
                 if (cur_trk == NULL)
                     return 0;
                 const uint32_t size = ciff.cksize;
+                if (size > PCE_MAX_PFI_DATA)
+                    return 0;
                 uint8_t       *buf  = (uint8_t *) malloc(size ? size : 1u);
                 if (buf == NULL)
                     return 0;
@@ -361,27 +367,31 @@ pfi_parse_stream(FILE *fp, pfi_img_t *img)
                 while (pos < size) {
                     const uint8_t cnt = buf[pos++];
                     uint32_t      val = 0;
+                    int           ok  = 1;
+
                     if (cnt == 0) {
-                        free(buf);
-                        return 0;
+                        /* 00: invalid. */
+                        ok = 0;
                     } else if (cnt < 4u) {
-                        if (pos + cnt + 1u > size) {
-                            free(buf);
-                            return 0;
+                        /* 01-03: a pulse length in the next cnt + 1 bytes, big endian. */
+                        for (uint32_t k = 0; ok && (k <= cnt); k++) {
+                            if (pos < size)
+                                val = (val << 8) | buf[pos++];
+                            else
+                                ok = 0;
                         }
-                        val = buf[pos++];
-                        for (uint8_t k = 0; k < cnt; k++)
-                            val = (val << 8) | buf[pos++];
                     } else if (cnt < 8u) {
-                        if (pos + 1u > size) {
-                            free(buf);
-                            return 0;
-                        }
-                        val = (((uint32_t) cnt << 8) | buf[pos++]) & 0x03ffu;
+                        /* 04-07: (cnt - 4) is the high byte, the next byte the low byte. */
+                        if (pos < size)
+                            val = ((uint32_t) (cnt - 4u) << 8) | buf[pos++];
+                        else
+                            ok = 0;
                     } else {
+                        /* 08-FF: the pulse length itself. */
                         val = cnt;
                     }
-                    if (pfi_raw_add_pulse(cur_trk, val)) {
+
+                    if (!ok || pfi_raw_add_pulse(cur_trk, val)) {
                         free(buf);
                         return 0;
                     }

@@ -136,6 +136,10 @@ pri_add_comment(pri_t *dev, const uint8_t *buf, uint32_t size)
     if (n == 0)
         return 0;
 
+    /* Keep the comment bounded; drop text that doesn't fit. */
+    if ((n >= PCE_MAX_TEXT_SIZE) || (dev->comment_size >= (PCE_MAX_TEXT_SIZE - n)))
+        return 0;
+
     const size_t extra = (dev->comment_size > 0) ? 1u : 0u;
     uint8_t     *tmp   = (uint8_t *) realloc(dev->comment, dev->comment_size + extra + n);
     if (tmp == NULL)
@@ -191,6 +195,9 @@ pri_load_bclk_chunk(pce_ciff_t *ciff, pri_trk_t *trk, uint32_t size)
         return 1;
 
     const uint32_t cnt = size / 8u;
+    /* More clock events than a track can carry: skip the chunk. */
+    if ((cnt > D86F_MAX_CLOCK_EVENTS) || (trk->bclk_cnt > (D86F_MAX_CLOCK_EVENTS - cnt)))
+        return pce_ciff_read_crc(ciff);
     if (cnt > 0) {
         pce_bclk_evt_t *tmp = (pce_bclk_evt_t *) realloc(trk->bclk, (trk->bclk_cnt + cnt) * sizeof(pce_bclk_evt_t));
         if (tmp == NULL)
@@ -237,7 +244,7 @@ pri_parse_file(pri_t *dev)
                 goto done;
 
             case PCE_CHUNK_TEXT:
-                if (ciff.cksize > 0) {
+                if ((ciff.cksize > 0) && (ciff.cksize <= PCE_MAX_TEXT_SIZE)) {
                     uint8_t *buf = (uint8_t *) malloc(ciff.cksize);
                     if (buf == NULL)
                         return 0;

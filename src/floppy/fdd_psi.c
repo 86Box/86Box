@@ -210,8 +210,11 @@ psi_derive_mfm_size(const psi_sct_t *sct)
 }
 
 static psi_sct_t *
-psi_sct_new(uint16_t c, uint8_t h, uint8_t s, uint16_t size)
+psi_sct_new(uint16_t c, uint8_t h, uint8_t s, uint32_t size)
 {
+    if (size > PCE_MAX_SECTOR_SIZE)
+        return NULL;
+
     psi_sct_t *sct = (psi_sct_t *) calloc(1, sizeof(psi_sct_t));
     if (sct == NULL)
         return NULL;
@@ -219,7 +222,7 @@ psi_sct_new(uint16_t c, uint8_t h, uint8_t s, uint16_t size)
     sct->c        = c;
     sct->h        = h;
     sct->s        = s;
-    sct->size     = size;
+    sct->size     = (uint16_t) size;
     sct->position = 0xffffffffu;
     if (size > 0) {
         sct->data = (uint8_t *) calloc(1, size);
@@ -358,6 +361,10 @@ psi_add_comment(psi_t *dev, const uint8_t *buf, uint32_t size)
     if (n == 0)
         return 0;
 
+    /* Keep the comment bounded; drop text that doesn't fit. */
+    if ((n >= PCE_MAX_TEXT_SIZE) || (dev->comment_size >= (PCE_MAX_TEXT_SIZE - n)))
+        return 0;
+
     const size_t extra = (dev->comment_size > 0) ? 1u : 0u;
     uint8_t     *tmp   = (uint8_t *) realloc(dev->comment, dev->comment_size + extra + n);
     if (tmp == NULL)
@@ -398,7 +405,7 @@ psi_parse_file(psi_t *dev)
                 goto done;
 
             case PCE_CHUNK_TEXT:
-                if (ciff.cksize > 0) {
+                if ((ciff.cksize > 0) && (ciff.cksize <= PCE_MAX_TEXT_SIZE)) {
                     uint8_t *tbuf = (uint8_t *) malloc(ciff.cksize);
                     if (tbuf == NULL)
                         return 0;
@@ -479,8 +486,11 @@ psi_parse_file(psi_t *dev)
                 if (ciff.cksize > last_sct->size && psi_sct_resize(last_sct, (uint16_t) ciff.cksize))
                     return 0;
                 if (ciff.cksize > 0) {
+                    const uint32_t weak_size = last_sct->size;
+                    if (weak_size > PCE_MAX_SECTOR_SIZE)
+                        return 0;
                     if (last_sct->weak == NULL) {
-                        last_sct->weak = (uint8_t *) calloc(1, last_sct->size);
+                        last_sct->weak = (uint8_t *) calloc(1, weak_size);
                         if (last_sct->weak == NULL)
                             return 0;
                     }

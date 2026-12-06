@@ -24,6 +24,11 @@
 
 #define PCE_CRC32_POLY      0x1edc6f41u
 
+/* Upper bounds for sizes read from image files. */
+#define PCE_MAX_TEXT_SIZE   0x100000u  /* One TEXT chunk, and the whole comment */
+#define PCE_MAX_SECTOR_SIZE 0xffffu    /* One PSI sector's data or weak mask */
+#define PCE_MAX_PFI_DATA    0x1000000u /* One PFI DATA chunk (pulse stream) */
+
 #define PCE_CHUNK_TEXT      0x54455854u /* "TEXT" */
 #define PCE_CHUNK_TRAK      0x5452414bu /* "TRAK" */
 #define PCE_CHUNK_DATA      0x44415441u /* "DATA" */

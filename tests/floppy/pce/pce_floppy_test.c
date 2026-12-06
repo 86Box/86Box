@@ -530,6 +530,60 @@ test_malformed_inputs(void)
     d86f_destroy(&drives[0]);
     fifo_close(f.fifo_p);
     remove(bad_pfi);
+
+    /* PFI pulse code cut off at the end of its DATA chunk */
+    uint8_t trk[16];
+    fp = fopen(bad_pfi, "wb");
+    write_ciff_chunk(fp, 0x50464920u, hdr, 4);
+    pce_set_u32_be(trk, 0, 0);
+    pce_set_u32_be(trk, 4, 0);
+    pce_set_u32_be(trk, 8, 24000000u);
+    write_ciff_chunk(fp, PCE_CHUNK_TRAK, trk, 12);
+    const uint8_t cut[] = { 0x60, 0x60, 0x02, 0x01 };
+    write_ciff_chunk(fp, PCE_CHUNK_DATA, cut, sizeof(cut));
+    write_ciff_chunk(fp, PCE_CHUNK_END, NULL, 0);
+    fclose(fp);
+
+    setup(&b, &f);
+    d86f_setup(&drives[0]);
+    strcpy(drives[0].image_path, bad_pfi);
+    pfi_load(&drives[0], (char *) bad_pfi);
+    CHECK(drives[0].local == NULL && drives[0].empty == 1);
+    d86f_destroy(&drives[0]);
+    fifo_close(f.fifo_p);
+    remove(bad_pfi);
+
+    /* A TEXT chunk over the size limit is skipped, CRC checked, and the
+       image still loads */
+    const uint32_t big_len = PCE_MAX_TEXT_SIZE + 1u;
+    uint8_t       *big     = (uint8_t *) malloc(big_len);
+    uint8_t       *data    = (uint8_t *) calloc(1, 12500);
+    CHECK(big != NULL && data != NULL);
+    memset(big, 'A', big_len);
+    fp = fopen(bad_pri, "wb");
+    write_ciff_chunk(fp, 0x50524920u, hdr, 4);
+    write_ciff_chunk(fp, PCE_CHUNK_TEXT, big, big_len);
+    pce_set_u32_be(trk, 0, 0);
+    pce_set_u32_be(trk, 4, 0);
+    pce_set_u32_be(trk, 8, 100000u);
+    pce_set_u32_be(trk, 12, 500000u);
+    write_ciff_chunk(fp, PCE_CHUNK_TRAK, trk, 16);
+    write_ciff_chunk(fp, PCE_CHUNK_DATA, data, 12500);
+    write_ciff_chunk(fp, PCE_CHUNK_END, NULL, 0);
+    fclose(fp);
+    free(big);
+    free(data);
+
+    setup(&b, &f);
+    d86f_setup(&drives[0]);
+    strcpy(drives[0].image_path, bad_pri);
+    drives[0].read_only = 1;
+    pri_load(&drives[0], (char *) bad_pri);
+    CHECK(drives[0].local != NULL);
+    pri_close(&drives[0]);
+    d86f_destroy(&drives[0]);
+    fifo_close(f.fifo_p);
+    remove(bad_pri);
 }
 
 /* ---- 2. Synthetic PSI Tests (MFM DD/HD, FM, Weak, Alt, OFFS, TIME, Write, Format, 86F Export) ---- */
