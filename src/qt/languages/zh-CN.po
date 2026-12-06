@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-05 16:06+0000\n"
+"PO-Revision-Date: 2026-12-06 09:00+0000\n"
 "Last-Translator: Mika Zhang <3404433734@qq.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
@@ -755,61 +755,64 @@ msgid "FM Radio Stations"
 msgstr "FM 广播电台"
 
 msgid "Stations broadcast to the emulated FM tuners of this machine. Audio files and network streams are decoded with FFmpeg (set in the video input settings)."
-msgstr ""
+msgstr "广播电台的信号会送入本机模拟的 FM 调谐器。音频文件和网络推流由 FFmpeg "
+"解码(在视频输入设置中配置)。"
 
 msgid "Frequency (MHz)"
-msgstr ""
+msgstr "频率 (单位 MHz)"
 
 msgid "Program"
-msgstr ""
+msgstr "节目"
 
 msgid "Stereo"
-msgstr ""
+msgstr "立体声"
 
 msgid "&Add"
-msgstr ""
+msgstr "添加 (&A)"
 
 msgid "Audio file"
-msgstr ""
+msgstr "音频文件"
 
 msgid "Network stream"
-msgstr ""
+msgstr "网络推流"
 
 msgid "Video input audio"
-msgstr ""
+msgstr "视频输入的音频"
 
 msgid "Test tone"
-msgstr ""
+msgstr "测试音"
 
 msgid "Audio or video file"
-msgstr ""
+msgstr "音频或视频文件"
 
 msgid "Stream URL (http://, https://, rtp://...)"
-msgstr ""
+msgstr "推流 URL (http://、https://、rtp:// 等)"
 
 msgid "Audio of the video input set in the display settings"
-msgstr ""
+msgstr "显示设置中所选视频输入的音频"
 
 msgid "Tone frequency in Hz (1000 if empty)"
-msgstr ""
+msgstr "测试音频率（单位 Hz，留空则为 1000Hz）"
 
 msgid "Select audio file"
-msgstr ""
+msgstr "选择音频文件"
 
 msgid "Two stations are on %1 MHz. Give each station its own frequency."
-msgstr ""
+msgstr "%1 上已有虚拟电台。请分配至其他频率。"
 
 msgid "The station on %1 MHz has no file or stream to play."
-msgstr ""
+msgstr "%1 MHz 上的虚拟电台没有可播放的文件或网络推流。"
 
 msgid "FM radio stations:"
-msgstr ""
+msgstr "FM 广播电台:"
 
 msgid "FM Radio…"
-msgstr ""
+msgstr "FM 收音机…"
 
 msgid "Virtual FM radio stations received by emulated FM tuners,\nsuch as the one on the 3dfx Voodoo3 3500 TV (NTSC)."
 msgstr ""
+"模拟 FM 调谐器接收的虚拟 FM 广播电台，\n"
+"例如 3dfx Voodoo 3 3500 TV (NTSC) 显卡上的调谐器。"
 
 msgid "Internal LPT ECP DMA:"
 msgstr "内部 LPT 的 ECP DMA:"
@@ -1447,7 +1450,7 @@ msgid "Floppy %1 (%2): %3"
 msgstr "软盘 %1 (%2): %3"
 
 msgid "&Floppy %1 (%2): %3"
-msgstr "软盘(&F) %1 (%2): %3"
+msgstr "软盘 (&F) %1 (%2): %3"
 
 msgid "Advanced sector images"
 msgstr "高级扇区镜像"
@@ -1471,10 +1474,10 @@ msgid "MO %1 (%2): %3"
 msgstr "磁光盘 %1 (%2): %3"
 
 msgid "&MO %1 (%2): %3"
-msgstr "磁光盘(&M) %1 (%2): %3"
+msgstr "磁光盘 (&M) %1 (%2): %3"
 
 msgid "MO images"
-msgstr "磁光盘（MO）镜像"
+msgstr "MO 盘 (磁光盘) 镜像"
 
 msgid "MD DATA images"
 msgstr "MD DATA镜像"
@@ -1492,31 +1495,31 @@ msgid "Internal device"
 msgstr "内部设备"
 
 msgid "Do not touch unless you know what you're doing."
-msgstr ""
+msgstr "除非你清楚自己在做什么，否则请勿改动此项。"
 
 msgid "Clear a switch to use the corresponding datasheet behavior."
-msgstr ""
+msgstr "取消勾选某个开关，即采用数据手册中所对应的行为。"
 
 msgid "I know what I'm doing"
-msgstr ""
+msgstr "我了解风险，仍要继续"
 
 msgid "Driver compatibility"
-msgstr ""
+msgstr "驱动程序兼容性"
 
 msgid "Advanced settings differ from their defaults."
-msgstr ""
+msgstr "高级设置与默认值不同。"
 
 msgid "NEC PC-9872 mouse"
-msgstr ""
+msgstr "NEC PC-9872 鼠标"
 
 msgid "External"
 msgstr "外置"
 
 msgid "&File"
-msgstr "文件(&F)"
+msgstr "文件 (&F)"
 
 msgid "&New machine…"
-msgstr "新建虚拟机(&N)…"
+msgstr "新建虚拟机 (&N)…"
 
 msgid "New machine…"
 msgstr "新建虚拟机…"
@@ -1525,7 +1528,7 @@ msgid "New machine"
 msgstr "新建虚拟机"
 
 msgid "&Check for updates…"
-msgstr "检查更新(&C)…"
+msgstr "检查更新 (&C)…"
 
 msgid "Exit"
 msgstr "退出"
@@ -1540,7 +1543,7 @@ msgid "Hardware in this machine profile is not supported by this current build o
 msgstr "设备配置文件中的部分硬件不受当前版本86Box支持。"
 
 msgid "(and %i others)"
-msgstr ""
+msgstr "(还有 %i 项)"
 
 msgid "Loading the configuration anyway will replace the machine and overwrite the existing configuration."
 msgstr "继续加载这一配置会替换虚拟机机型并覆写现有配置。"
@@ -1555,76 +1558,76 @@ msgid "Do you want to continue?"
 msgstr "确定要继续吗？"
 
 msgid "Machine type \"%s\""
-msgstr ""
+msgstr "机型 \"%s\""
 
 msgid "Video card \"%s\""
-msgstr "显卡“%s”"
+msgstr "显卡 \"%s\""
 
 msgid "Keyboard \"%s\""
-msgstr "键盘“%s”"
+msgstr "键盘 \"%s\""
 
 msgid "Mouse \"%s\""
-msgstr "鼠标“%s”"
+msgstr "鼠标 \"%s\""
 
 msgid "Tablet \"%s\""
-msgstr "数位板“%s”"
+msgstr "绘图板 \"%s\""
 
 msgid "Joystick \"%s\""
-msgstr ""
+msgstr "游戏控制器 \"%s\""
 
 msgid "Sound card \"%s\""
-msgstr "声卡“%s”"
+msgstr "声卡 \"%s\""
 
 msgid "MIDI output device \"%s\""
-msgstr "MIDI输出设备“%s”"
+msgstr "MIDI 输出设备 \"%s\""
 
 msgid "MIDI input device \"%s\""
-msgstr "MIDI输入设备“%s”"
+msgstr "MIDI 输入设备 \"%s\""
 
 msgid "Network card \"%s\""
-msgstr "网卡“%s”"
+msgstr "网卡 \"%s\""
 
 msgid "Serial port device \"%s\""
-msgstr "串口设备“%s”"
+msgstr "串口设备 \"%s\""
 
 msgid "Parallel port device \"%s\""
-msgstr "并口设备“%s”"
+msgstr "并口设备 \"%s\""
 
 msgid "Game port \"%s\""
-msgstr ""
+msgstr "游戏端口 \"%s\""
 
 msgid "SCSI card \"%s\""
-msgstr "SCSI卡“%s”"
+msgstr "SCSI 卡 \"%s\""
 
 msgid "Floppy controller \"%s\""
-msgstr "软盘控制器“%s”"
+msgstr "软盘控制器 \"%s\""
 
 msgid "Disk controller \"%s\""
-msgstr "磁盘控制器“%s”"
+msgstr "磁盘控制器 \"%s\""
 
 msgid "CD-ROM interface \"%s\""
-msgstr ""
+msgstr "CD-ROM 接口 \"%s\""
 
 msgid "Memory expansion card \"%s\""
-msgstr "内存扩展卡“%s”"
+msgstr "内存扩展卡 \"%s\""
 
 msgid "ROM expansion card \"%s\""
-msgstr ""
+msgstr "ROM 扩展卡 \"%s\""
 
 msgid "RTC card \"%s\""
-msgstr ""
+msgstr "RTC 卡 \"%s\""
 
 msgid "The image \"%s\" exceeds the maximum capacity of this drive and will be ignored."
-msgstr "镜像“%s”超出了驱动器支持的最大容量，将被忽略。"
+msgstr "镜像 \"%s\" 超出了驱动器支持的最大容量，将被忽略。"
 
 msgid "%s was not connected: every USB port of this machine is in use."
-msgstr "%s未连接：设备的所有USB口均已被占用。"
+msgstr "%s 未连接: 设备的所有 USB 口均已被占用。"
 
 msgid "%s was not connected: this machine has no USB controller that can take devices."
-msgstr "%s未连接：当前机型没有可供设备连接的USB控制器。"
+msgstr "%s 未连接: 当前机型没有可供设备连接的 USB 控制器。"
 
 msgid "Do you want to save the settings?"
-msgstr "要保存设置吗？"
+msgstr "要保存设置吗?"
 
 msgid "This will hard reset the emulated machine."
 msgstr "此操作将硬重置虚拟机。"
