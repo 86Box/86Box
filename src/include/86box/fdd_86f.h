@@ -19,6 +19,13 @@
 
 #define D86FVER 0x020C
 
+/* Track flags bits 2-0 = 111b: variable bit rate track. A table follows the
+   track's surface data (or its encoded data, without a surface description):
+   uint32 base bit cell rate in Hz, uint32 event count n, then n pairs of
+   uint32 bit cell position and uint32 16.16 clock multiplier (0 = base). */
+#define D86F_RATE_VARIABLE    7
+#define D86F_MAX_CLOCK_EVENTS 4096
+
 /* Thesere were borrowed from TeleDisk. */
 #define SECTOR_DUPLICATED   0x01
 #define SECTOR_CRC_ERROR    0x02
@@ -65,6 +72,7 @@ extern void     d86f_comparesector(void *priv, int sector, int track, int side, 
                                    int sector_size);
 extern void     d86f_readaddress(void *priv, int side, int density);
 extern void     d86f_format(void *priv, int side, int density, uint8_t fill);
+extern void     d86f_proxy_format(void *priv, int side, int rate, uint8_t fill);
 
 extern void     d86f_prepare_track_layout(void *priv, int side);
 extern void     d86f_set_version(void *priv, uint16_t version);
@@ -87,18 +95,29 @@ extern void     d86f_reset_index_hole_pos(void *priv, int side);
 extern uint16_t d86f_prepare_pretrack(void *priv, int side, int iso);
 extern void     d86f_set_track_pos(void *priv, uint32_t track_pos);
 extern uint32_t d86f_get_track_pos(void *priv);
+extern uint8_t  d86f_decode_current_byte(void *priv, int side);
+extern uint32_t d86f_rate_code_hz(uint16_t track_flags);
+extern uint16_t d86f_nearest_rate_code(uint32_t base_hz, int mfm);
+extern uint64_t d86f_clock_scale_period(uint64_t base_period, const d86f_clock_evt_t *evts,
+                                        uint32_t evt_cnt, uint32_t track_pos);
 extern int      d86f_index(void *priv);
 extern uint32_t d86f_get_raw_size(void *priv, int side);
 extern void     d86f_set_cur_track(void *priv, int track);
 extern void     d86f_zero_track(void *priv);
 
 extern uint16_t *common_encoded_data(void *priv, int side);
+extern uint16_t *common_surface_data(void *priv, int side);
 extern void      common_read_revolution(void *priv);
 extern uint32_t  common_get_raw_size(void *priv, int side);
+
+extern int      d86f_valid_bit_rate(void *priv);
 
 extern void     null_writeback(void *priv);
 extern void     null_write_data(void *priv, int side, uint16_t pos, uint8_t data);
 extern int      null_format_conditions(void *priv);
+extern int      null_format_track(void *priv, int side,
+                                  const d86f_format_id_t *ids, uint16_t count,
+                                  uint8_t fill);
 extern int32_t  null_extra_bit_cells(void *priv, int side);
 extern uint32_t null_index_hole_pos(void *priv, int side);
 extern void     null_set_sector(void *priv, int side,
