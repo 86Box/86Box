@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-06 09:00+0000\n"
+"PO-Revision-Date: 2026-12-06 09:07+0000\n"
 "Last-Translator: Hisuzu <185547947+sentogahara@users.noreply.github.com>\n"
 "Language-Team: Turkish <https://weblate.86box.net/projects/86box/86box/tr/>\n"
 "Language: tr-TR\n"
@@ -211,16 +211,16 @@ msgid "Video capture card"
 msgstr "Video yakalama kartı"
 
 msgid "Video input"
-msgstr ""
+msgstr "Video girişi"
 
 msgid "Source:"
-msgstr ""
+msgstr "Kaynak:"
 
 msgid "Field standard:"
-msgstr ""
+msgstr "Alan standardı:"
 
 msgid "RF channel:"
-msgstr ""
+msgstr "RF kanalı:"
 
 msgid "The channel TV tuners receive the video input on, as an RF modulator of the standard's region would output it, when no TV stations are set up."
 msgstr ""
