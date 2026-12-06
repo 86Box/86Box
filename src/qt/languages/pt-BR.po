@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-06 16:54+0000\n"
+"PO-Revision-Date: 2026-12-06 20:21+0000\n"
 "Last-Translator: Nelson Kerber Hennemann Filho <nelsonhf@outlook.com>\n"
 "Language-Team: Portuguese (Brazil) <https://weblate.86box.net/projects/86box/"
 "86box/pt_BR/>\n"
@@ -1719,7 +1719,7 @@ msgid "FreeDOS(98) boot compatibility"
 msgstr "Compatibilidade de inicialização FreeDOS(98)"
 
 msgid "Unit 0 drive type switches"
-msgstr ""
+msgstr "Chaves de tipo de drive da unidade 0"
 
 msgid "Automatic from image"
 msgstr "Automático da imagem"
@@ -1728,10 +1728,10 @@ msgid "Disconnected"
 msgstr "Desconectado"
 
 msgid "Unit 1 drive type switches"
-msgstr ""
+msgstr "Chaves de tipo de drive da unidade 1"
 
 msgid "BIOS ROM address switches"
-msgstr ""
+msgstr "Chaves de endereço da ROM BIOS"
 
 msgid "Board ROM (8 KiB, two chips required)"
 msgstr "Placa de ROM (8 KiB, dois chips requeridos)"
@@ -1755,7 +1755,7 @@ msgid "Channel 3"
 msgstr "Canal 3"
 
 msgid "Port base (JP6A4)"
-msgstr ""
+msgstr "Base da porta (JP6A4)"
 
 msgid "Interrupt level (JP6A1/JP6A3)"
 msgstr "Nível de interrupção (JP6A1/JP6A3)"
@@ -1764,7 +1764,7 @@ msgid "Sound BIOS address (JP6A2)"
 msgstr "Endereço do BIOS de som (JP6A2)"
 
 msgid "Port base (SW1)"
-msgstr ""
+msgstr "Base da porta (SW1)"
 
 msgid "Interrupt level (SW3/SW4)"
 msgstr "Nível de interrupção (SW3/SW4)"
@@ -1776,7 +1776,7 @@ msgid "Sound BIOS at CC000H (SW2)"
 msgstr "BIOS de som em CC000H (SW2)"
 
 msgid "Port base"
-msgstr ""
+msgstr "Base da porta"
 
 msgid "Interrupt level"
 msgstr "Nível de interrupção"
@@ -5151,13 +5151,13 @@ msgid "AGP card"
 msgstr "Placa AGP"
 
 msgid "Add-in card"
-msgstr ""
+msgstr "Placa de expansão"
 
 msgid "Video card"
 msgstr "Placa de vídeo"
 
 msgid "Hangul card"
-msgstr ""
+msgstr "Placa Hangul"
 
 msgid "IDE card"
 msgstr "Placa IDE"
@@ -5229,10 +5229,10 @@ msgid "&Continue"
 msgstr "&Continuar"
 
 msgid "Slang shaders"
-msgstr ""
+msgstr "Shaders slang"
 
 msgid "Slang Error"
-msgstr ""
+msgstr "Erro slang"
 
 msgid "Vérité Debug"
 msgstr "Depuração Vérité"
@@ -5247,10 +5247,10 @@ msgid "Force interpreter"
 msgstr "Forçar interpretador"
 
 msgid "Direct block chaining"
-msgstr ""
+msgstr "Encadeamento direto de blocos"
 
 msgid "Compile self-loops"
-msgstr ""
+msgstr "Compilar self-loops"
 
 msgid "Optimize intermediate code"
 msgstr "Otimizar código intermediário"
@@ -5262,13 +5262,13 @@ msgid "Allow one depth step in multipass blending"
 msgstr ""
 
 msgid "Clock Overrides…"
-msgstr ""
+msgstr "Substituições de Clock…"
 
 msgid "Vérité Clock Overrides"
-msgstr ""
+msgstr "Substituições de Clock Vérité"
 
 msgid "Guest PLL"
-msgstr ""
+msgstr "PLL do convidado"
 
 msgid "RISC clock (SClk)"
 msgstr "Clock RISC (SClk)"
@@ -5277,10 +5277,10 @@ msgid "Memory clock (MClk)"
 msgstr "Clock de memória (MClk)"
 
 msgid "Native pixel clock (PClk)"
-msgstr ""
+msgstr "Clock de pixel nativo (PClk)"
 
 msgid "Log Dynarec Statistics"
-msgstr ""
+msgstr "Registrar estatísticas do Dynarec"
 
 msgid "Disable APIC"
 msgstr "Desabilita APIC"
@@ -5289,13 +5289,13 @@ msgid "Base memory"
 msgstr "Memória base"
 
 msgid "Clock 1"
-msgstr ""
+msgstr "Clock 1"
 
 msgid "Clock 2"
-msgstr ""
+msgstr "Clock 2"
 
 msgid "Chain address"
-msgstr ""
+msgstr "Encadear endereço"
 
 msgid "Unit 0"
 msgstr "Unidade 0"
@@ -5310,7 +5310,7 @@ msgid "Unit 3"
 msgstr "Unidade 3"
 
 msgid "Power-off delay (ms)"
-msgstr ""
+msgstr "Atraso de desligamento (ms)"
 
 msgid "Raise system suspend NMI when enabled"
 msgstr ""
@@ -5319,7 +5319,7 @@ msgid "Plug and Play"
 msgstr "Plug and Play"
 
 msgid "Chipset register address (JP3)"
-msgstr ""
+msgstr "Endereço de registrador do chipset (JP3)"
 
 msgid "IDE channel (JP4)"
 msgstr "Canal IDE (JP4)"
@@ -5346,43 +5346,43 @@ msgid "Floppy controller enabled (jumper)"
 msgstr "Controlador de disquete habilitado (jumper)"
 
 msgid "Zero wait state"
-msgstr ""
+msgstr "Estado de espera zero"
 
 msgid "Write to the file immediately"
-msgstr ""
+msgstr "Escrever imediatamente para o arquivo"
 
 msgid "Connection handshake sounds"
-msgstr ""
+msgstr "Sons de handshake da conexão"
 
 msgid "Simple"
-msgstr ""
+msgstr "Simples"
 
 msgid "Full (answer tone, negotiation and training)"
-msgstr ""
+msgstr "Completo (tom de resposta, negociação e treinamento)"
 
 msgid "Fax and voice AT class support"
 msgstr ""
 
 msgid "Class 0"
-msgstr ""
+msgstr "Classe 0"
 
 msgid "Class 1"
-msgstr ""
+msgstr "Classe 1"
 
 msgid "Class 0 + Class 1"
-msgstr ""
+msgstr "Classe 0 + Classe 1"
 
 msgid "Class 8 (voice)"
-msgstr ""
+msgstr "Classe 8 (voz)"
 
 msgid "Class 0 + Class 8"
-msgstr ""
+msgstr "Classe 0 + Classe 8"
 
 msgid "Class 0 + Class 1 + Class 8"
-msgstr ""
+msgstr "Classe 0 + Classe 1 + Classe 8"
 
 msgid "PPP authentication"
-msgstr ""
+msgstr "Autenticação PPP"
 
 msgid "MPPE key strength policy"
 msgstr ""
@@ -5691,7 +5691,7 @@ msgid "JP5: User jumper"
 msgstr ""
 
 msgid "Initialize EISA configuration store"
-msgstr ""
+msgstr "Inicializar armazenamento de configuração EISA"
 
 msgid "External cache"
 msgstr "Cache externo"
@@ -5736,25 +5736,25 @@ msgid "Serial/parallel adapter"
 msgstr "Adaptador serial/paralelo"
 
 msgid "Clock option"
-msgstr ""
+msgstr "Opção de clock"
 
 msgid "Japanese (Font 16)"
-msgstr ""
+msgstr "Japonês (Fonte 16)"
 
 msgid "Japanese (Font 24)"
-msgstr ""
+msgstr "Japonês (Fonte 24)"
 
 msgid "Japanese (5250 Emulation)"
-msgstr ""
+msgstr "Japonês (Emulação 5250)"
 
 msgid "Simplified Chinese (Font 24)"
-msgstr ""
+msgstr "Chinês simplificado (Fonte 24)"
 
 msgid "A (Font 16)"
-msgstr ""
+msgstr "A (Fonte 16)"
 
 msgid "B (Font 24)"
-msgstr ""
+msgstr "B (Fonte 24)"
 
 msgid "EISA slot"
 msgstr "Slot EISA"
@@ -5775,7 +5775,7 @@ msgid "Boot ROM"
 msgstr "ROM de boot"
 
 msgid "Duplex (EEPROM)"
-msgstr ""
+msgstr "Duplex (EEPROM)"
 
 msgid "Half duplex"
 msgstr "Half duplex"
