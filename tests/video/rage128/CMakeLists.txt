@@ -49,7 +49,7 @@ set(R128_DEVICE_SOURCES
     ${R128_SRC}/device/i2c_gpio.c
     ${R128_SRC}/mem/i2c_eeprom.c
     ${R128_SRC}/video/vid_ddc.c
-    ${R128_SRC}/unix/unix_thread.c
+    ${R128_SRC}/plat/thread_posix.c
 )
 
 # Settings the register and replay harnesses share: host stubs in place of

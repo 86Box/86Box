@@ -39,7 +39,7 @@
 #include <86box/snd_speaker.h>
 #include <86box/video.h>
 #include <86box/vid_pc98.h>
-#include <86box/pc98_ppi8255.h>
+#include <86box/ppi.h>
 #include <86box/pc98_log.h>
 #include <86box/pc98_mouse.h>
 #include <86box/plat.h>
@@ -268,9 +268,10 @@ pc98_configure_ram_map(void)
 }
 
 typedef struct pc98_mb_t {
-    pc98_ppi8255_t ppi_sys;
-    pc98_ppi8255_t ppi_prn;
-    pc98_ppi8255_t ppi_mouse;
+    i8255_t        ppi_sys;
+    i8255_t        ppi_prn;
+    i8255_t        ppi_mouse;
+    uint8_t        ppi_quiet; /* suppress pin callbacks during reset */
     pc98_mouse_t   mouse;
     pc_timer_t     mouse_timer;
     lpt_t         *printer;
@@ -1065,9 +1066,21 @@ pc98_printer_control(pc98_mb_t *d)
         return;
     /* PC7 is the raw active-low PSTB pin; system PC6 forces it inactive.
      * The common host backend uses IBM's inverted STROBE control bit. */
-    int     inhibited = d->ppi_prn.dir_c_upper || (d->sys_port_c & PC98_SYS_C_PSTM);
-    uint8_t control   = (inhibited || (d->ppi_prn.latch[2] & 0x80u)) ? 0x0c : 0x0d;
+    int     inhibited = (d->ppi_prn.control & 0x08u) || (d->sys_port_c & PC98_SYS_C_PSTM);
+    uint8_t control   = (inhibited || (d->ppi_prn.output[2] & 0x80u)) ? 0x0c : 0x0d;
     lpt_write(2, control, d->printer);
+}
+
+static uint64_t
+pc98_mouse_period(const pc98_mb_t *d)
+{
+    return (uint64_t) ((1000000.0 / (120u >> d->mouse.divider)) * TIMER_USEC);
+}
+
+static void
+pc98_mouse_set_control(pc98_mb_t *d, uint8_t control)
+{
+    pc98_mouse_control(&d->mouse, control);
 }
 
 static void
@@ -1075,27 +1088,22 @@ pc98_ppi_write_cb(void *opaque, unsigned port, uint8_t value)
 {
     pc98_ppi_ctx_t *c = (pc98_ppi_ctx_t *) opaque;
     pc98_mb_t      *d = c->mb;
-    (void) port;
+    if (d->ppi_quiet)
+        return;
     if (c->which == 1) {
-        if (port == 0 && !d->ppi_prn.dir_a && d->printer)
+        if (port == 0 && !(d->ppi_prn.control & 0x10u) && d->printer)
             lpt_write(0, value, d->printer);
         if (port == 2)
             pc98_printer_control(d);
     }
     if (c->which == 2 && port == 2) {
-        /* Ignore the latch while its pins are configured as inputs. The
-         * board's inhibit input remains pulled high after an 8255 reset. */
-        if (d->ppi_mouse.dir_c_upper)
-            d->mouse.control = 0x10;
-        else
-            pc98_mouse_control(&d->mouse, value);
-        /* Inhibiting the source stops future clock pulses. The edge-triggered
-         * 8259 retains a latched request until acknowledgement; withdrawing
-         * IRQ13 here would also erase a pending C-BUS card interrupt. */
+        /* An input nibble floats high, so INT# is inhibited after a reset. */
+        pc98_mouse_set_control(d, value);
     }
     if (c->which == 0 && port == 2) {
         /* Low three bits are the RS-232 interrupt mask on the common PC-98
          * system-PPI wiring. */
+        value          = d->ppi_sys.output[2];
         d->rs_irq_mask = value & 7;
         pc98_rs_recalc_irq(d);
 
@@ -1107,12 +1115,42 @@ pc98_ppi_write_cb(void *opaque, unsigned port, uint8_t value)
     }
 }
 
+static uint8_t ppi_in_a(void *p) { return pc98_ppi_read_cb(p, 0); }
+static uint8_t ppi_in_b(void *p) { return pc98_ppi_read_cb(p, 1); }
+static uint8_t ppi_in_c(void *p) { return pc98_ppi_read_cb(p, 2); }
+static void    ppi_out_a(uint8_t v, void *p) { pc98_ppi_write_cb(p, 0, v); }
+static void    ppi_out_b(uint8_t v, void *p) { pc98_ppi_write_cb(p, 1, v); }
+static void    ppi_out_c(uint8_t v, void *p) { pc98_ppi_write_cb(p, 2, v); }
+
 static void
-pc98_ppi_intr_notify(void *opaque, unsigned group, int level)
+pc98_ppi_setup(i8255_t *ppi, pc98_ppi_ctx_t *ctx, uint8_t flags)
 {
-    (void) opaque;
-    (void) group;
-    (void) level;
+    i8255_set_priv(ppi, ctx);
+    i8255_set_flags(ppi, flags);
+    i8255_set_in(ppi, I8255_PORT_A, ppi_in_a);
+    i8255_set_in(ppi, I8255_PORT_B, ppi_in_b);
+    i8255_set_in(ppi, I8255_PORT_C, ppi_in_c);
+    i8255_set_out(ppi, I8255_PORT_A, ppi_out_a);
+    i8255_set_out(ppi, I8255_PORT_B, ppi_out_b);
+    i8255_set_out(ppi, I8255_PORT_C, ppi_out_c);
+}
+
+/* Apply an 8255 bit set/reset command to a board-level latch that is wired to
+ * port C pins but lives outside the chip (SHUT0/SHUT1 on PC-9801 286 machines).
+ * `mask` selects the pins latched externally. */
+static uint8_t
+pc98_bsr_latch(uint8_t latch, uint8_t bsr, uint8_t mask)
+{
+    uint8_t bit;
+
+    if (bsr & 0x80u) /* mode-set command, not a BSR command */
+        return latch;
+
+    bit = (uint8_t) (1u << ((bsr >> 1) & 7u));
+    if (!(bit & mask))
+        return latch;
+
+    return (uint8_t) ((bsr & 1u) ? (latch | bit) : (latch & (uint8_t) ~bit));
 }
 
 static uint8_t
@@ -1133,7 +1171,7 @@ ppi_sys_in(uint16_t port, void *priv)
      * into the routine that asked for the reset.  Forcing these bits high
      * makes that path unreachable and turns every return-from-protected-mode
      * into a cold reboot.  pc98_ppi_read_cb() supplies the real pin state. */
-    return pc98_ppi8255_read(&d->ppi_sys, reg);
+    return i8255_read(&d->ppi_sys, reg);
 }
 static void
 pc98_speaker_update(pc98_mb_t *d)
@@ -1154,23 +1192,23 @@ ppi_sys_out(uint16_t port, uint8_t val, void *priv)
      * how the real wiring behaves.  The VX firmware never sends port C a
      * mode word at all - every write to 37h in the IPL is a BSR write. */
     if (reg == 3u)
-        d->sys_port_c = pc98_ppi8255_bsr_latch(d->sys_port_c, val, 0xffu);
+        d->sys_port_c = pc98_bsr_latch(d->sys_port_c, val, 0xffu);
     else if (reg == 2u)
         d->sys_port_c = (d->sys_port_c & ~PC98_SYS_C_BUZ) | (val & PC98_SYS_C_BUZ);
 
-    pc98_ppi8255_write(&d->ppi_sys, reg, val);
+    i8255_write(&d->ppi_sys, reg, val);
     pc98_printer_control(d);
     pc98_speaker_update(d);
 }
 static uint8_t
 ppi_prn_in(uint16_t port, void *priv)
 {
-    return pc98_ppi8255_read(&((pc98_mb_t *) priv)->ppi_prn, (port - 0x40u) >> 1);
+    return i8255_read(&((pc98_mb_t *) priv)->ppi_prn, (port - 0x40u) >> 1);
 }
 static void
 ppi_prn_out(uint16_t port, uint8_t val, void *priv)
 {
-    pc98_ppi8255_write(&((pc98_mb_t *) priv)->ppi_prn, (port - 0x40u) >> 1, val);
+    i8255_write(&((pc98_mb_t *) priv)->ppi_prn, (port - 0x40u) >> 1, val);
 }
 static int pc98_mouse_poll(void *priv);
 
@@ -1178,15 +1216,18 @@ static uint8_t
 ppi_mouse_in(uint16_t port, void *priv)
 {
     pc98_mouse_poll(priv);
-    return pc98_ppi8255_read(&((pc98_mb_t *) priv)->ppi_mouse, (port - 0x7fd9u) >> 1);
+    return i8255_read(&((pc98_mb_t *) priv)->ppi_mouse, (port - 0x7fd9u) >> 1);
 }
 static void
 ppi_mouse_out(uint16_t port, uint8_t val, void *priv)
 {
     /* Account for host motion up to the latch edge, including when a driver
      * polls without mouse interrupts or selects a slower interrupt divisor. */
+    pc98_mb_t *d   = (pc98_mb_t *) priv;
+    unsigned   reg = (port - 0x7fd9u) >> 1;
+
     pc98_mouse_poll(priv);
-    pc98_ppi8255_write(&((pc98_mb_t *) priv)->ppi_mouse, (port - 0x7fd9u) >> 1, val);
+    i8255_write(&d->ppi_mouse, reg, val);
 }
 
 static int
@@ -1207,14 +1248,12 @@ static void
 pc98_mouse_tick(void *priv)
 {
     pc98_mb_t *d = (pc98_mb_t *) priv;
-    timer_advance_u64(&d->mouse_timer,
-                      (uint64_t) ((1000000.0 / (120u >> d->mouse.divider)) * TIMER_USEC));
     pc98_mouse_poll(d);
     /* INT6 belongs to slave IR5. It is a periodic hardware clock, including
      * when no motion occurs: some games also use it for animation timing. */
-    if (!(d->mouse.control & 0x10)) {
+    timer_advance_u64(&d->mouse_timer, pc98_mouse_period(d));
+    if (!(d->mouse.control & 0x10))
         picint(1u << 13);
-    }
 }
 
 static void
@@ -1223,8 +1262,7 @@ pc98_mouse_rate_out(uint16_t port, uint8_t value, void *priv)
     pc98_mb_t *d = (pc98_mb_t *) priv;
     (void) port;
     d->mouse.divider = value & 3u;
-    timer_set_delay_u64(&d->mouse_timer,
-                        (uint64_t) ((1000000.0 / (120u >> d->mouse.divider)) * TIMER_USEC));
+    timer_set_delay_u64(&d->mouse_timer, pc98_mouse_period(d));
 }
 
 static uint8_t
@@ -2979,13 +3017,17 @@ pc98_mb_reset(void *priv)
         pc98_fdc_density(d, 0);
         fdc_write(2, 0x0cu, d->fdc);
     }
-    pc98_ppi8255_reset(&d->ppi_sys);
-    pc98_ppi8255_reset(&d->ppi_prn);
+    d->ppi_quiet = 1;
+    i8255_reset(&d->ppi_sys);
+    i8255_reset(&d->ppi_prn);
+    i8255_reset(&d->ppi_mouse);
+    d->ppi_quiet = 0;
     pc98_printer_control(d);
-    pc98_ppi8255_reset(&d->ppi_mouse);
+    d->ppi_mouse.output[0] = d->ppi_mouse.output[1] = 0;
+    d->ppi_mouse.output[2] = 0x10; /* INT# inhibited until the driver clears it */
     pc98_mouse_reset(&d->mouse);
     picintc(1u << 13);
-    timer_set_delay_u64(&d->mouse_timer, (uint64_t) ((1000000.0 / 120.0) * TIMER_USEC));
+    timer_set_delay_u64(&d->mouse_timer, pc98_mouse_period(d));
     /* Both USARTs are device_t instances and reset through the framework,
      * coming up with CTS asserted. */
 }
@@ -3103,9 +3145,16 @@ pc98_mb_init(const device_t *info)
     ppi_ctx_prn.which   = 1;
     ppi_ctx_mouse.mb    = d;
     ppi_ctx_mouse.which = 2;
-    pc98_ppi8255_init(&d->ppi_sys, &ppi_ctx_sys, pc98_ppi_read_cb, pc98_ppi_write_cb, pc98_ppi_intr_notify);
-    pc98_ppi8255_init(&d->ppi_prn, &ppi_ctx_prn, pc98_ppi_read_cb, pc98_ppi_write_cb, pc98_ppi_intr_notify);
-    pc98_ppi8255_init(&d->ppi_mouse, &ppi_ctx_mouse, pc98_ppi_read_cb, pc98_ppi_write_cb, pc98_ppi_intr_notify);
+    pc98_ppi_setup(&d->ppi_sys, &ppi_ctx_sys, 0);
+    pc98_ppi_setup(&d->ppi_prn, &ppi_ctx_prn, 0);
+    /* The mouse glue keeps INT# and the counter selects across a mode-set. */
+    pc98_ppi_setup(&d->ppi_mouse, &ppi_ctx_mouse, I8255_DONT_CLEAR_OUTPUT_LATCHES);
+    d->ppi_quiet = 1;
+    i8255_reset(&d->ppi_sys);
+    i8255_reset(&d->ppi_prn);
+    i8255_reset(&d->ppi_mouse);
+    d->ppi_quiet = 0;
+    d->ppi_mouse.output[2] = 0x10;
 
     /* The keyboard 8251 is board-owned (no COM port); the keyboard device on
      * its endpoint digests the guest's commands. */

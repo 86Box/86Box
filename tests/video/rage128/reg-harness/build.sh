@@ -19,7 +19,7 @@
 # Compiles the in-tree device sources directly (single source of truth, no
 # vendored copies) plus host_stubs.c, which supplies only the 86Box host
 # services the device calls (mem/io/pci/timer/rom/video plumbing). Real
-# pthread-backed 86Box thread primitives come from src/unix/unix_thread.c.
+# pthread-backed 86Box thread primitives come from src/plat/thread_posix.c.
 #
 # -ffp-contract=off matches the production build flags for these files.
 #
@@ -80,6 +80,6 @@ done
     "$SRC/device/i2c_gpio.c" \
     "$SRC/mem/i2c_eeprom.c" \
     "$SRC/video/vid_ddc.c" \
-    "$SRC/unix/unix_thread.c" \
+    "$SRC/plat/thread_posix.c" \
     -lpthread -lm
 echo "built $(pwd)/reg_harness"
