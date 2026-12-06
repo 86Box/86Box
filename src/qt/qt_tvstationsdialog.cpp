@@ -17,6 +17,7 @@
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QStringBuilder>
 #include <QRegularExpression>
 #include <QTableWidget>
 #include <QToolButton>
@@ -26,6 +27,7 @@
 #include <cstdio>
 
 #include "qt_video_input.hpp"
+#include "qt_util.hpp"
 
 extern "C" {
 #include <86box/vid_video_input.h>
@@ -268,11 +270,11 @@ TVStationsDialog::browse(int row)
         for (const auto &ext : qt_video_input_supported_image_extensions())
             patterns << QStringLiteral("*.") + ext;
         file = QFileDialog::getOpenFileName(this, tr("Select image"), path->text(),
-                                            tr("Images (%1);;All files (*)").arg(patterns.join(QLatin1Char(' '))));
+                                            tr("Images") % util::DlgFilter(patterns) % tr("All files") % util::DlgFilter({"*"}, true));
     } else
         file = QFileDialog::getOpenFileName(this, tr("Select video file"), path->text(),
-                                            tr("Video files (*.mp4 *.mkv *.avi *.mov *.webm *.mpg *.mpeg *.m4v "
-                                               "*.wmv *.ts *.gif);;All files (*)"));
+                                            tr("Video files") % util::DlgFilter({"mp4", "mkv", "avi", "mov", "webm", "mpg", "mpeg", "m4v",
+                                               "wmv", "ts", "gif"}) % tr("All files") % util::DlgFilter({"*"}, true));
     if (!file.isEmpty())
         path->setText(QDir::toNativeSeparators(file));
 }
