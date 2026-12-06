@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-06 09:19+0000\n"
+"PO-Revision-Date: 2026-12-06 09:20+0000\n"
 "Last-Translator: Broifonn_9 <molodchina812@gmail.com>\n"
 "Language-Team: Ukrainian <https://weblate.86box.net/projects/86box/86box/uk/>"
 "\n"
@@ -5892,28 +5892,28 @@ msgid "Half duplex"
 msgstr "Напівдуплекс"
 
 msgid "Full duplex (10BASE-T)"
-msgstr ""
+msgstr "Повний дуплекс (10BASE-T)"
 
 msgid "Full duplex (10BASE-T and AUI)"
-msgstr ""
+msgstr "Повний дуплекс (10BASE-T й AUI)"
 
 msgid "Enable SCSI BIOS"
-msgstr ""
+msgstr "Увімкнути BIOS SCSI"
 
 msgid "Daughter card address"
-msgstr ""
+msgstr "Адреса дочірньої плати"
 
 msgid "Daughter card IRQ"
-msgstr ""
+msgstr "IRQ дочірньої плати"
 
 msgid "Daughter card DMA"
-msgstr ""
+msgstr "DMA дочірньої плати"
 
 msgid "Enable IDE (secondary channel)"
-msgstr ""
+msgstr "Увімкнути IDE (вторинний канал)"
 
 msgid "Enable MPU-401"
-msgstr ""
+msgstr "Увімкнути MPU-401"
 
 msgid "Chip revision"
 msgstr ""
