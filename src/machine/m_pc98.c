@@ -277,7 +277,6 @@ typedef struct pc98_mb_t {
     uint8_t        ppi_quiet; /* suppress pin callbacks during reset */
     pc98_mouse_t   mouse;
     pc_timer_t     mouse_timer;
-    uint8_t        mouse_irq_raised;
     lpt_t         *printer;
     void          *usart_kbd; /* keyboard 8251, a device_t instance of the shared core */
     void          *usart_rs; /* RS-232C 8251, a device_t instance of the shared core */
@@ -1082,23 +1081,10 @@ pc98_mouse_period(const pc98_mb_t *d)
     return (uint64_t) ((1000000.0 / (120u >> d->mouse.divider)) * TIMER_USEC);
 }
 
-/* The interrupt clock only runs while INT# (PC4) is low. */
 static void
 pc98_mouse_set_control(pc98_mb_t *d, uint8_t control)
 {
-    int was_enabled = !(d->mouse.control & 0x10);
-
     pc98_mouse_control(&d->mouse, control);
-    if (was_enabled == !(d->mouse.control & 0x10))
-        return;
-    if (was_enabled) {
-        timer_disable(&d->mouse_timer);
-        if (d->mouse_irq_raised) {
-            picintc(1u << 13);
-            d->mouse_irq_raised = 0;
-        }
-    } else
-        timer_set_delay_u64(&d->mouse_timer, pc98_mouse_period(d));
 }
 
 static void
@@ -1269,13 +1255,9 @@ pc98_mouse_tick(void *priv)
     pc98_mouse_poll(d);
     /* INT6 belongs to slave IR5. It is a periodic hardware clock, including
      * when no motion occurs: some games also use it for animation timing. */
-    if (d->mouse.control & 0x10) {
-        timer_disable(&d->mouse_timer);
-        return;
-    }
     timer_advance_u64(&d->mouse_timer, pc98_mouse_period(d));
-    d->mouse_irq_raised = 1;
-    picint(1u << 13);
+    if (!(d->mouse.control & 0x10))
+        picint(1u << 13);
 }
 
 static void
@@ -1284,8 +1266,7 @@ pc98_mouse_rate_out(uint16_t port, uint8_t value, void *priv)
     pc98_mb_t *d = (pc98_mb_t *) priv;
     (void) port;
     d->mouse.divider = value & 3u;
-    if (!(d->mouse.control & 0x10))
-        timer_set_delay_u64(&d->mouse_timer, pc98_mouse_period(d));
+    timer_set_delay_u64(&d->mouse_timer, pc98_mouse_period(d));
 }
 
 static uint8_t
@@ -3099,8 +3080,7 @@ pc98_mb_reset(void *priv)
     d->ppi_mouse.output[2] = 0x10; /* INT# inhibited until the driver clears it */
     pc98_mouse_reset(&d->mouse);
     picintc(1u << 13);
-    d->mouse_irq_raised = 0;
-    timer_disable(&d->mouse_timer);
+    timer_set_delay_u64(&d->mouse_timer, pc98_mouse_period(d));
     /* Both USARTs are device_t instances and reset through the framework,
      * coming up with CTS asserted. */
 }
