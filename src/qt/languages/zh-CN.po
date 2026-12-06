@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
 "PO-Revision-Date: 2026-12-06 09:08+0000\n"
-"Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
+"Last-Translator: Mika Zhang <3404433734@qq.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
 "Language: zh-CN\n"
@@ -1722,7 +1722,7 @@ msgid "Override CPU type in BDA (0480h)"
 msgstr "覆写 BDA (0480h) 中的 CPU 类型信息"
 
 msgid "NEC PC-9801-27 SASI interface"
-msgstr ""
+msgstr "NEC PC-9801-27 SASI 卡"
 
 msgid "I/O base"
 msgstr ""
