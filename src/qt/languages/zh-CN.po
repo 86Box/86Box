@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-05 16:06+0000\n"
+"PO-Revision-Date: 2026-12-06 09:33+0000\n"
 "Last-Translator: Mika Zhang <3404433734@qq.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
@@ -755,61 +755,64 @@ msgid "FM Radio Stations"
 msgstr "FM 广播电台"
 
 msgid "Stations broadcast to the emulated FM tuners of this machine. Audio files and network streams are decoded with FFmpeg (set in the video input settings)."
-msgstr ""
+msgstr "广播电台的信号会送入本机模拟的 FM 调谐器。音频文件和网络推流由 FFmpeg "
+"解码(在视频输入设置中配置)。"
 
 msgid "Frequency (MHz)"
-msgstr ""
+msgstr "频率 (单位 MHz)"
 
 msgid "Program"
-msgstr ""
+msgstr "节目"
 
 msgid "Stereo"
-msgstr ""
+msgstr "立体声"
 
 msgid "&Add"
-msgstr ""
+msgstr "添加(&A)"
 
 msgid "Audio file"
-msgstr ""
+msgstr "音频文件"
 
 msgid "Network stream"
-msgstr ""
+msgstr "网络推流"
 
 msgid "Video input audio"
-msgstr ""
+msgstr "视频输入的音频"
 
 msgid "Test tone"
-msgstr ""
+msgstr "测试音"
 
 msgid "Audio or video file"
-msgstr ""
+msgstr "音频或视频文件"
 
 msgid "Stream URL (http://, https://, rtp://...)"
-msgstr ""
+msgstr "推流 URL (http://、https://、rtp:// 等)"
 
 msgid "Audio of the video input set in the display settings"
-msgstr ""
+msgstr "显示设置中所选视频输入的音频"
 
 msgid "Tone frequency in Hz (1000 if empty)"
-msgstr ""
+msgstr "测试音频率（单位 Hz，留空则为 1000Hz）"
 
 msgid "Select audio file"
-msgstr ""
+msgstr "选择音频文件"
 
 msgid "Two stations are on %1 MHz. Give each station its own frequency."
-msgstr ""
+msgstr "%1 上已有虚拟电台。请分配至其他频率。"
 
 msgid "The station on %1 MHz has no file or stream to play."
-msgstr ""
+msgstr "%1 MHz 上的虚拟电台没有可播放的文件或网络推流。"
 
 msgid "FM radio stations:"
-msgstr ""
+msgstr "FM 广播电台:"
 
 msgid "FM Radio…"
-msgstr ""
+msgstr "FM 收音机…"
 
 msgid "Virtual FM radio stations received by emulated FM tuners,\nsuch as the one on the 3dfx Voodoo3 3500 TV (NTSC)."
 msgstr ""
+"模拟 FM 调谐器接收的虚拟 FM 广播电台，\n"
+"例如 3dfx Voodoo 3 3500 TV (NTSC) 显卡上的调谐器。"
 
 msgid "Internal LPT ECP DMA:"
 msgstr "内部 LPT 的 ECP DMA:"
@@ -1447,7 +1450,7 @@ msgid "Floppy %1 (%2): %3"
 msgstr "软盘 %1 (%2): %3"
 
 msgid "&Floppy %1 (%2): %3"
-msgstr "软盘(&F) %1 (%2): %3"
+msgstr "软盘 (&F) %1 (%2): %3"
 
 msgid "Advanced sector images"
 msgstr "高级扇区镜像"
@@ -1471,10 +1474,10 @@ msgid "MO %1 (%2): %3"
 msgstr "磁光盘 %1 (%2): %3"
 
 msgid "&MO %1 (%2): %3"
-msgstr "磁光盘(&M) %1 (%2): %3"
+msgstr "磁光盘 (&M) %1 (%2): %3"
 
 msgid "MO images"
-msgstr "磁光盘（MO）镜像"
+msgstr "MO 盘 (磁光盘) 镜像"
 
 msgid "MD DATA images"
 msgstr "MD DATA镜像"
@@ -1492,31 +1495,31 @@ msgid "Internal device"
 msgstr "内部设备"
 
 msgid "Do not touch unless you know what you're doing."
-msgstr ""
+msgstr "除非你清楚自己在做什么，否则请勿改动此项。"
 
 msgid "Clear a switch to use the corresponding datasheet behavior."
-msgstr ""
+msgstr "取消勾选某个开关，即采用数据手册中所对应的行为。"
 
 msgid "I know what I'm doing"
-msgstr ""
+msgstr "我了解风险，仍要继续"
 
 msgid "Driver compatibility"
-msgstr ""
+msgstr "驱动程序兼容性"
 
 msgid "Advanced settings differ from their defaults."
-msgstr ""
+msgstr "高级设置与默认值不同。"
 
 msgid "NEC PC-9872 mouse"
-msgstr ""
+msgstr "NEC PC-9872 鼠标"
 
 msgid "External"
 msgstr "外置"
 
 msgid "&File"
-msgstr "文件(&F)"
+msgstr "文件 (&F)"
 
 msgid "&New machine…"
-msgstr "新建虚拟机(&N)…"
+msgstr "新建虚拟机 (&N)…"
 
 msgid "New machine…"
 msgstr "新建虚拟机…"
@@ -1525,7 +1528,7 @@ msgid "New machine"
 msgstr "新建虚拟机"
 
 msgid "&Check for updates…"
-msgstr "检查更新(&C)…"
+msgstr "检查更新 (&C)…"
 
 msgid "Exit"
 msgstr "退出"
@@ -1540,7 +1543,7 @@ msgid "Hardware in this machine profile is not supported by this current build o
 msgstr "设备配置文件中的部分硬件不受当前版本86Box支持。"
 
 msgid "(and %i others)"
-msgstr ""
+msgstr "(还有 %i 项)"
 
 msgid "Loading the configuration anyway will replace the machine and overwrite the existing configuration."
 msgstr "继续加载这一配置会替换虚拟机机型并覆写现有配置。"
@@ -1555,76 +1558,76 @@ msgid "Do you want to continue?"
 msgstr "确定要继续吗？"
 
 msgid "Machine type \"%s\""
-msgstr ""
+msgstr "机型 \"%s\""
 
 msgid "Video card \"%s\""
-msgstr "显卡“%s”"
+msgstr "显卡 \"%s\""
 
 msgid "Keyboard \"%s\""
-msgstr "键盘“%s”"
+msgstr "键盘 \"%s\""
 
 msgid "Mouse \"%s\""
-msgstr "鼠标“%s”"
+msgstr "鼠标 \"%s\""
 
 msgid "Tablet \"%s\""
-msgstr "数位板“%s”"
+msgstr "绘图板 \"%s\""
 
 msgid "Joystick \"%s\""
-msgstr ""
+msgstr "游戏控制器 \"%s\""
 
 msgid "Sound card \"%s\""
-msgstr "声卡“%s”"
+msgstr "声卡 \"%s\""
 
 msgid "MIDI output device \"%s\""
-msgstr "MIDI输出设备“%s”"
+msgstr "MIDI 输出设备 \"%s\""
 
 msgid "MIDI input device \"%s\""
-msgstr "MIDI输入设备“%s”"
+msgstr "MIDI 输入设备 \"%s\""
 
 msgid "Network card \"%s\""
-msgstr "网卡“%s”"
+msgstr "网卡 \"%s\""
 
 msgid "Serial port device \"%s\""
-msgstr "串口设备“%s”"
+msgstr "串口设备 \"%s\""
 
 msgid "Parallel port device \"%s\""
-msgstr "并口设备“%s”"
+msgstr "并口设备 \"%s\""
 
 msgid "Game port \"%s\""
-msgstr ""
+msgstr "游戏端口 \"%s\""
 
 msgid "SCSI card \"%s\""
-msgstr "SCSI卡“%s”"
+msgstr "SCSI 卡 \"%s\""
 
 msgid "Floppy controller \"%s\""
-msgstr "软盘控制器“%s”"
+msgstr "软盘控制器 \"%s\""
 
 msgid "Disk controller \"%s\""
-msgstr "磁盘控制器“%s”"
+msgstr "磁盘控制器 \"%s\""
 
 msgid "CD-ROM interface \"%s\""
-msgstr ""
+msgstr "CD-ROM 接口 \"%s\""
 
 msgid "Memory expansion card \"%s\""
-msgstr "内存扩展卡“%s”"
+msgstr "内存扩展卡 \"%s\""
 
 msgid "ROM expansion card \"%s\""
-msgstr ""
+msgstr "ROM 扩展卡 \"%s\""
 
 msgid "RTC card \"%s\""
-msgstr ""
+msgstr "RTC 卡 \"%s\""
 
 msgid "The image \"%s\" exceeds the maximum capacity of this drive and will be ignored."
-msgstr "镜像“%s”超出了驱动器支持的最大容量，将被忽略。"
+msgstr "镜像 \"%s\" 的体积超出了驱动器支持的最高容量，将被忽略。"
 
 msgid "%s was not connected: every USB port of this machine is in use."
-msgstr "%s未连接：设备的所有USB口均已被占用。"
+msgstr "%s 未连接: 设备的所有 USB 口均已被占用。"
 
 msgid "%s was not connected: this machine has no USB controller that can take devices."
-msgstr "%s未连接：当前机型没有可供设备连接的USB控制器。"
+msgstr "%s 未连接: 当前机型没有可供设备连接的 USB 控制器。"
 
 msgid "Do you want to save the settings?"
-msgstr "要保存设置吗？"
+msgstr "要保存设置吗?"
 
 msgid "This will hard reset the emulated machine."
 msgstr "此操作将硬重置虚拟机。"
@@ -1636,7 +1639,21 @@ msgid "About %1"
 msgstr "关于 %1"
 
 msgid "An emulator of old computers\n\nAuthors: Miran Grča (OBattler), RichardG867, Jasmine Iwanek, skiretic, TC1995, Dizzy, Clara, Hinoserm, win2kgamer, wnt50, lemondrops, Lili, coldbrewed, Teemu Korhonen (Manaatti), Joakim L. Gilje, Adrien Moulin (elyosh), Daniel Balsom (gloriouscow), Cacodemon345, Fred N. van Kempen (waltje), Tiseno100, reenigne, and others.\n\nUsing the 808x CPU core by Daniel Balsom (gloriouscow) and reenigne and the Vx0 CPU core by Daniel Balsom (gloriouscow).\n\nWith previous core contributions from Sarah Walker, leilei, JohnElliott, greatpsycho, and others.\n\nReleased under the GNU General Public License version 2 or later. See LICENSE for more information."
-msgstr "一个旧式计算机模拟器\n\n作者: Miran Grča (OBattler)、RichardG867、Jasmine Iwanek、skiretic、TC1995、Dizzy、Clara、Hinoserm、win2kgamer、wnt50、lemondrops、Lili、coldbrewed、Teemu Korhonen (Manaatti)、Joakim L. Gilje、Adrien Moulin (elyosh)、Daniel Balsom (gloriouscow)、Cacodemon345、Fred N. van Kempen (waltje)、Tiseno100、reenigne 等人。\n\n使用了由 Daniel Balsom (gloriouscow) 和 reenigne 开发的 808x CPU 内核，以及由 Daniel Balsom (gloriouscow) 开发的 Vx0 CPU 内核。\n\n感谢 Sarah Walker、leilei、JohnElliott、greatpsycho 和其他人的核心贡献。\n\n本软件依据 GNU 通用公共许可证第二版或更新版本发布。详情见 LICENSE 文件。"
+msgstr ""
+"一款老式计算机模拟器\n"
+"\n"
+"作者: Miran Grča (OBattler)、RichardG867、Jasmine "
+"Iwanek、skiretic、TC1995、Dizzy、Clara、Hinoserm、win2kgamer、wnt50、lemondro"
+"ps、Lili、coldbrewed、Teemu Korhonen (Manaatti)、Joakim L. Gilje、Adrien "
+"Moulin (elyosh)、Daniel Balsom (gloriouscow)、Cacodemon345、Fred N. van "
+"Kempen (waltje)、Tiseno100、reenigne 等人。\n"
+"\n"
+"808x CPU 内核由 Daniel Balson (gloriouscow) 与 reengine 开发；Vx0 CPU 内核由 "
+"Daniel Balson (gloriouscow) 开发。\n"
+"\n"
+"感谢 Sarah Walker、leilei、JohnElliott、greatpsycho 和其他人的核心贡献。\n"
+"\n"
+"本软件按 GNU 通用公共许可证第 2 版或更高版本发布。详情见 LICENSE 文件。"
 
 msgid "Hardware not available"
 msgstr "硬件不可用"
@@ -1648,19 +1665,19 @@ msgid "CD-ROM images"
 msgstr "光盘镜像"
 
 msgid "&New CD-R image…"
-msgstr "新建CD-R镜像(&N)…"
+msgstr "新建 CD-R 镜像 (&N)…"
 
 msgid "New CD-R&W image…"
-msgstr "新建CD-RW镜像(&W)…"
+msgstr "新建 CD-RW 镜像 (&W)…"
 
 msgid "CD-RW image"
-msgstr "CD-RW镜像"
+msgstr "CD-RW 镜像"
 
 msgid "CD-R image"
-msgstr "CD-R镜像"
+msgstr "CD-R 镜像"
 
 msgid "Aaru images"
-msgstr "Aaru镜像"
+msgstr "Aaru 镜像"
 
 msgid "Unable to create image"
 msgstr "无法创建镜像"
@@ -1675,7 +1692,7 @@ msgid "Compatibility"
 msgstr "兼容性"
 
 msgid "Floppy port switching (SW3-1)"
-msgstr "软驱端口切换（SW3-1）"
+msgstr "软驱端口切换 (SW3-1)"
 
 msgid "Automatic port exchange"
 msgstr "自动端口交换"
@@ -1684,7 +1701,7 @@ msgid "Fixed port range"
 msgstr "固定端口范围"
 
 msgid "Floppy density preference (SW3-2)"
-msgstr "软盘密度偏好（SW3-2）"
+msgstr "软盘密度偏好 (SW3-2)"
 
 msgid "From configured drives"
 msgstr "遵从驱动器设置"
@@ -1696,97 +1713,97 @@ msgid "640 KB (2DD)"
 msgstr "640 KB (2DD)"
 
 msgid "Raise IRQ 2 on every vertical retrace"
-msgstr "每次垂直回扫时触发IRQ 2"
+msgstr "每次垂直回扫时触发 IRQ 2"
 
 msgid "Skip BIOS timer checks (CPU upgrades)"
-msgstr "跳过BIOS计时器检查（升级CPU）"
+msgstr "为升级过的 CPU 跳过 BIOS 计时器检查"
 
 msgid "Override CPU type in BDA (0480h)"
-msgstr "覆写BDA（0480h）中的CPU类型信息"
+msgstr "覆写 BDA (0480h) 中的 CPU 类型信息"
 
 msgid "NEC PC-9801-27 SASI interface"
-msgstr ""
+msgstr "NEC PC-9801-27 SASI 卡"
 
 msgid "I/O base"
-msgstr ""
+msgstr "I/O 基址"
 
 msgid "FreeDOS(98) boot compatibility"
-msgstr ""
+msgstr "FreeDOS(98) 启动兼容性"
 
 msgid "Unit 0 drive type switches"
-msgstr ""
+msgstr "0 号驱动器类型开关"
 
 msgid "Automatic from image"
-msgstr ""
+msgstr "根据镜像自动识别"
 
 msgid "Disconnected"
-msgstr ""
+msgstr "未连接"
 
 msgid "Unit 1 drive type switches"
-msgstr ""
+msgstr "1 号驱动器类型开关"
 
 msgid "BIOS ROM address switches"
-msgstr ""
+msgstr "BIOS ROM 地址开关"
 
 msgid "Board ROM (8 KiB, two chips required)"
-msgstr ""
+msgstr "板卡 ROM (8 KiB，需两片芯片)"
 
 msgid "IRQ 13 (PC-98 mouse clock)"
-msgstr ""
+msgstr "IRQ 13 (PC-98 鼠标时钟)"
 
 msgid "Host SCSI ID"
-msgstr ""
+msgstr "主机 SCSI ID"
 
 msgid "DMA channel"
-msgstr ""
+msgstr "DMA 通道"
 
 msgid "Channel 0"
-msgstr ""
+msgstr "通道 0"
 
 msgid "Channel 2"
-msgstr ""
+msgstr "通道 2"
 
 msgid "Channel 3"
-msgstr ""
+msgstr "通道 3"
 
 msgid "Port base (JP6A4)"
-msgstr ""
+msgstr "端口基址 (JP6A4)"
 
 msgid "Interrupt level (JP6A1/JP6A3)"
-msgstr ""
+msgstr "中断级别 (JP6A1/JP6A3)"
 
 msgid "Sound BIOS address (JP6A2)"
-msgstr ""
+msgstr "音频 BIOS 地址 (JP6A2)"
 
 msgid "Port base (SW1)"
-msgstr ""
+msgstr "端口基址 (SW1)"
 
 msgid "Interrupt level (SW3/SW4)"
-msgstr ""
+msgstr "中断级别 (SW3/SW4)"
 
 msgid "Chibi-oto ADPCM memory (256 KiB)"
-msgstr ""
+msgstr "升级为 Chibi-oto ADPCM 采样内存 (256 KiB)"
 
 msgid "Sound BIOS at CC000H (SW2)"
-msgstr ""
+msgstr "CC000H 处的音频 BIOS (SW2)"
 
 msgid "Port base"
-msgstr ""
+msgstr "端口基址"
 
 msgid "Interrupt level"
-msgstr ""
+msgstr "中断级别"
 
 msgid "Sound BIOS address"
-msgstr ""
+msgstr "音频 BIOS 地址"
 
 msgid "20 MB (8-head)"
-msgstr ""
+msgstr "20 MB (8 磁头)"
 
 msgid "20 MB (4-head)"
-msgstr ""
+msgstr "20 MB (4 磁头)"
 
 msgid "Graphics GDC clock (SW2-8)"
-msgstr "图形GDC时钟（SW2-8）"
+msgstr "图形GDC时钟 (SW2-8)"
 
 msgid "2.5 MHz"
 msgstr "2.5 MHz"
@@ -3633,16 +3650,16 @@ msgid "Virtual Console"
 msgstr "虚拟控制台"
 
 msgid "E&ject %1"
-msgstr "弹出 %1(&J)"
+msgstr "弹出 %1 (&J)"
 
 msgid "&Unmute"
-msgstr "解除静音(&U)"
+msgstr "解除静音 (&U)"
 
 msgid "Exact 80-bit FPU arithmetic (SoftFloat)"
-msgstr "精确80位浮点运算（SoftFloat）"
+msgstr "精确的 80 位浮点运算 (SoftFloat)"
 
 msgid "[Generic] RAM Disk (max. speed)"
-msgstr "[通用] 内存盘 (最大速度)"
+msgstr "[通用] 内存盘 (最高速度)"
 
 msgid "[Generic] 1983 MFM (3600 RPM)"
 msgstr "[通用] 1983 MFM (3600转)"
@@ -3855,10 +3872,10 @@ msgid "Toggle mute"
 msgstr "切换静音"
 
 msgid "Toggle on-screen display"
-msgstr "切换屏幕显示 (OSD)"
+msgstr "显示/隐藏屏显菜单 (OSD)"
 
 msgid "Toggle &on-screen display"
-msgstr "切换屏显菜单 (OSD)(&O)"
+msgstr "显示/隐藏屏显菜单 (OSD)(&O)"
 
 msgid "Text files"
 msgstr "文本文件"
@@ -4354,25 +4371,25 @@ msgid "Unlimited capacity"
 msgstr "不限制容量"
 
 msgid "CD speed:"
-msgstr "CD速度："
+msgstr "CD 速度："
 
 msgid "DVD speed:"
-msgstr "DVD速度："
+msgstr "DVD 速度："
 
 msgid "HD/BD speed:"
-msgstr "HD/BD速度："
+msgstr "HD/BD 速度："
 
 msgid "Software-initiated poweroff device (IBM 5140)"
-msgstr "软控制关机设备（IBM 5140）"
+msgstr "软件触发关机设备 (IBM 5140)"
 
 msgid "Memory &viewer"
-msgstr "内存查看器(&V)"
+msgstr "内存查看器 (&V)"
 
 msgid "The emulator is busy; the memory view was not updated."
-msgstr "模拟器正忙；内存视图未被更新。"
+msgstr "模拟器正忙，内存视图未被更新。"
 
 msgid "The match is not on mapped memory; the selection and the view did not move."
-msgstr "匹配点不位于映射内存内；当前视图及选块未移动。"
+msgstr "匹配点不位于映射内存内，当前视图及选块未移动。"
 
 msgid "Only RAM and video memory can be written."
 msgstr "只有内存和显存区域可被写入。"

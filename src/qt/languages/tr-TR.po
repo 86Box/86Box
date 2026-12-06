@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-11-26 19:44+0000\n"
+"PO-Revision-Date: 2026-12-06 09:33+0000\n"
 "Last-Translator: Hisuzu <185547947+sentogahara@users.noreply.github.com>\n"
 "Language-Team: Turkish <https://weblate.86box.net/projects/86box/86box/tr/>\n"
 "Language: tr-TR\n"
@@ -205,112 +205,125 @@ msgid "Change contrast for monochrome display"
 msgstr "Gri tonlu görüntü için kontrastı değiştir"
 
 msgid "Disable pixel and line doubling"
-msgstr ""
+msgstr "Piksel ve satır katlamasını devre dışı bırak"
 
 msgid "Video capture card"
-msgstr ""
+msgstr "Video yakalama kartı"
 
 msgid "Video input"
-msgstr ""
+msgstr "Video girişi"
 
 msgid "Source:"
-msgstr ""
+msgstr "Kaynak:"
 
 msgid "Field standard:"
-msgstr ""
+msgstr "Alan standardı:"
 
 msgid "RF channel:"
-msgstr ""
+msgstr "RF kanalı:"
 
 msgid "The channel TV tuners receive the video input on, as an RF modulator of the standard's region would output it, when no TV stations are set up."
 msgstr ""
+"TV kartının, tıpkı standart bölgesine ait bir RF modülatörünün çıkış "
+"vereceği gibi, herhangi bir TV kanalı kurulmadığında video girişini aldığı "
+"kanal."
 
 msgid "Image file:"
-msgstr ""
+msgstr "Görüntü dosyası:"
 
 msgid "Video file:"
-msgstr ""
+msgstr "Video dosyası:"
 
 msgid "Stream URL:"
-msgstr ""
+msgstr "Yayın URL'si:"
 
 msgid "TV stations:"
-msgstr ""
+msgstr "TV istasyonları:"
 
 msgid "TV Stations…"
-msgstr ""
+msgstr "TV İstasyonları…"
 
 msgid "Test pattern"
-msgstr ""
+msgstr "Test deseni"
 
 msgid "Image"
-msgstr ""
+msgstr "Görüntü"
 
 msgid "Local video"
-msgstr ""
+msgstr "Yerel video"
 
 msgid "Raw YUYV file"
-msgstr ""
+msgstr "Ham YUYV dosyası"
 
 msgid "NTSC-Japan (NTSC-M-JP)"
-msgstr ""
+msgstr "NTSC-Japonya (NTSC-M-JP)"
 
 msgid "%1 (%L2 fields/s)"
-msgstr ""
+msgstr "%1 (saniye başına %L2 alanı)"
 
 msgid "Images"
-msgstr ""
+msgstr "Görüntüler"
 
 msgid "Virtual TV stations received by emulated TV tuners,\nsuch as the ones on the 3dfx Voodoo3 3500 TV and Bt848 cards."
 msgstr ""
+"Emüle edilen TV kartı tarafından alınan sanal TV kanalları,\n"
+"mesela 3dfx Voodoo3 3500 TV ve Bt848 kartlarında bulunanlar gibi."
 
 msgid "Raw YUYV video"
-msgstr ""
+msgstr "Ham YUYV videosu"
 
 msgid "Video files"
-msgstr ""
+msgstr "Video dosyaları"
 
 msgid "Channel %1"
-msgstr ""
+msgstr "Kanal %1"
 
 msgid "TV Stations"
-msgstr ""
+msgstr "TV İstasyonları"
 
 msgid "Stations broadcast to the emulated TV tuners of this machine, on the channels of the video standard set in the video input settings. Video files and network streams are decoded with FFmpeg. With no stations, the video input is broadcast on its RF channel."
 msgstr ""
+"İstasyonlar bu makinede emüle edilen TV alıcılarına, video giriş ayarlarında "
+"belirlenen video standardına uygun kanallar üzerinden yayın yapar. Video "
+"dosyaları ve ağ akışları FFmpeg kullanılarak çözülür. Herhangi bir istasyon "
+"bulunmadığı durumlarda video girişi kendi RF kanalı üzerinden yayınlanır."
 
 msgid "%1 (not in this standard)"
-msgstr ""
+msgstr "%1 (bu standardda değil)"
 
 msgid "Video file"
-msgstr ""
+msgstr "Video dosyası"
 
 msgid "Image file"
-msgstr ""
+msgstr "Görüntü dosyası"
 
 msgid "Color bars, or #RRGGBB for a plain color"
-msgstr ""
+msgstr "Renk barları, veya düz bir renk için #RRGGBB"
 
 msgid "The video input set in the display settings"
-msgstr ""
+msgstr "Görüntü ayarlarında belirlenmiş video girişi"
 
 msgid "Select image"
-msgstr ""
+msgstr "Görüntü seç"
 
 msgid "Select video file"
-msgstr ""
+msgstr "Video dosyası seç"
 
 msgid "Two stations are on %1. Give each station its own channel."
-msgstr ""
+msgstr "%1 kanalında iki istasyon var. Her istasyona kendi kanalını verin."
 
 msgid "The station on %1 has nothing to broadcast. Choose its file, stream or image."
 msgstr ""
+"%1 kanalındaki istasyonun yayınlayacak hiçbir şeyi yok. Bir dosya, akış veya "
+"görsel seçin."
 
 msgid "The test pattern on %1 takes a color as #RRGGBB, or nothing for color bars."
 msgstr ""
+"%1 kanalındaki test deseni, #RRGGBB biçiminde bir renk değerini kabul eder; "
+"herhangi bir değer girilmediğinde renk çubukları görüntülenir."
 
 msgid "The station on %1: %2"
-msgstr ""
+msgstr "%1 kanalında bulunan istasyon: %2"
 
 msgid "&Media"
 msgstr "&Medya"
@@ -373,22 +386,22 @@ msgid "&GM System On"
 msgstr "&GM Sistemi Açık"
 
 msgid "G&S Reset"
-msgstr ""
+msgstr "G&S'yi Yeniden Başlat"
 
 msgid "&XG System On"
-msgstr ""
+msgstr "&XG Sistemi Açık"
 
 msgid "&MT-32 Reset"
-msgstr ""
+msgstr "&MT-32'yi Yeniden Başlat"
 
 msgid "All &notes off"
-msgstr ""
+msgstr "Tüm &notaları devre dışı bırak"
 
 msgid "Show MIDI &LCD"
-msgstr ""
+msgstr "MIDI &LCD'sini Göster"
 
 msgid "MIDI LCD"
-msgstr ""
+msgstr "MIDI LCD"
 
 msgid "Always on &top"
 msgstr "Her zaman &üstte"
@@ -579,7 +592,7 @@ msgid "MB"
 msgstr "MB"
 
 msgid "GB"
-msgstr ""
+msgstr "GB"
 
 msgid "%1 MB"
 msgstr "%1 MB"
@@ -747,37 +760,40 @@ msgid "YMFM (faster)"
 msgstr "YMFM (daha hızlı)"
 
 msgid "FM Radio Stations"
-msgstr ""
+msgstr "FM Radyo İstasyonları"
 
 msgid "Stations broadcast to the emulated FM tuners of this machine. Audio files and network streams are decoded with FFmpeg (set in the video input settings)."
 msgstr ""
+"İstasyonlar bu makinede emüle edilen FM alıcılarına yayın yapar. Ses "
+"dosyaları ve ağ yayınları (video giriş ayarlarında belirlenmiş olan) FFmpeg "
+"kullanılarak çözülür."
 
 msgid "Frequency (MHz)"
-msgstr ""
+msgstr "Frekans (MHz)"
 
 msgid "Program"
-msgstr ""
+msgstr "Program"
 
 msgid "Stereo"
-msgstr ""
+msgstr "Stereo"
 
 msgid "&Add"
-msgstr ""
+msgstr "&Ekle"
 
 msgid "Audio file"
-msgstr ""
+msgstr "Ses dosyası"
 
 msgid "Network stream"
-msgstr ""
+msgstr "Ağ yayını"
 
 msgid "Video input audio"
-msgstr ""
+msgstr "Video giriş sesi"
 
 msgid "Test tone"
-msgstr ""
+msgstr "Test tonu"
 
 msgid "Audio or video file"
-msgstr ""
+msgstr "Ses veya video dosyası"
 
 msgid "Stream URL (http://, https://, rtp://...)"
 msgstr ""
