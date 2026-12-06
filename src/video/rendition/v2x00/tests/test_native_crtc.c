@@ -249,6 +249,85 @@ static void test_rgb565_scanline_conversion(void) {
 #endif
 }
 
+static void test_argb_scanline_conversion(void) {
+    enum { WIDTH = 257, ROWS = 256 };
+    static uint8_t vram[1u + WIDTH * ROWS * 4u];
+    uint32_t rgb[WIDTH + 1u], palette[256];
+    static const unsigned formats[] = {5u, 6u, 12u};
+
+    for (unsigned i = 0; i < 256u; ++i)
+        palette[i] = i * 0x010101u;
+    for (unsigned f = 0; f < sizeof(formats) / sizeof(formats[0]); ++f) {
+        const unsigned fmt = formats[f];
+        const unsigned bpp = fmt == 12u ? 4u : 2u;
+        rdv_native_crtc c = {
+            .timing_valid = true, .framebuffer_valid = true, .bytes_per_pixel = bpp,
+            .width = WIDTH, .height = ROWS, .pitch = WIDTH * bpp, .scanout_base_a = 1u,
+        };
+        for (unsigned i = 0; i < WIDTH * ROWS; ++i) {
+            uint8_t *pixel = vram + 1u + i * bpp;
+            pixel[0] = (uint8_t)(i >> 8u);
+            pixel[1] = (uint8_t)i;
+            if (bpp == 4u) {
+                pixel[2] = (uint8_t)(i * 11u + 17u);
+                pixel[3] = (uint8_t)(i * 47u + 9u);
+            }
+        }
+        for (unsigned bgr = 0; bgr < 2u; ++bgr) {
+            c.ctl = fmt | (bgr << 15u);
+            rdv_native_dac_ramp ramp = {0};
+            for (unsigned y = 0; y < ROWS; ++y) {
+                rgb[WIDTH] = UINT32_MAX;
+                assert(rdv_native_crtc_render(&c, vram, sizeof(vram), NULL, 255u, y, rgb, WIDTH));
+                assert(rgb[WIDTH] == UINT32_MAX);
+                for (unsigned x = 0; x < WIDTH; ++x) {
+                    const unsigned i = y * WIDTH + x;
+                    unsigned r, g, b;
+                    if (fmt == 12u) {
+                        r = (uint8_t)i;
+                        g = (uint8_t)(i * 11u + 17u);
+                        b = (uint8_t)(i * 47u + 9u);
+                    } else if (fmt == 5u) {
+                        r = ((i >> 8u) & 15u) * 17u;
+                        g = ((i >> 4u) & 15u) * 17u;
+                        b = (i & 15u) * 17u;
+                    } else {
+                        const unsigned r5 = (i >> 10u) & 31u, g5 = (i >> 5u) & 31u, b5 = i & 31u;
+                        r = r5 * 8u + r5 / 4u;
+                        g = g5 * 8u + g5 / 4u;
+                        b = b5 * 8u + b5 / 4u;
+                    }
+                    assert(rgb[x] == ((bgr ? b : r) << 16u | g << 8u | (bgr ? r : b)));
+                }
+                if (bpp == 4u) {
+                    uint32_t direct[WIDTH];
+                    memcpy(direct, rgb, sizeof(direct));
+                    assert(rdv_native_crtc_render_dac(&c, &ramp, vram, sizeof(vram),
+                                                      palette, 255u, y, rgb, WIDTH));
+                    assert(memcmp(direct, rgb, sizeof(direct)) == 0);
+                }
+            }
+        }
+    }
+
+    /* A shifted destination changes a later pixel's source. Preserve the
+     * scalar read/write order even on a row long enough to vectorize. */
+    uint32_t aliased[17], expected[17];
+    memset(aliased, 0x52, sizeof(aliased));
+    ((uint8_t *)aliased)[1] = 0x10u;
+    ((uint8_t *)aliased)[2] = 0x20u;
+    memcpy(expected, aliased, sizeof(expected));
+    uint8_t *bytes = (uint8_t *)expected;
+    for (unsigned i = 0; i < 16u; ++i)
+        expected[i + 1u] = (uint32_t)bytes[4u * i + 1u] << 16u |
+                          (uint32_t)bytes[4u * i + 2u] << 8u | bytes[4u * i + 3u];
+    rdv_native_crtc c = {.ctl = 12u, .timing_valid = true, .framebuffer_valid = true,
+                         .width = 16u, .height = 1u, .pitch = 64u, .bytes_per_pixel = 4u};
+    assert(rdv_native_crtc_render(&c, (const uint8_t *)aliased, sizeof(aliased), NULL, 255u,
+                                  0u, aliased + 1u, 16u));
+    assert(memcmp(expected, aliased, sizeof(expected)) == 0);
+}
+
 #ifdef RDV2X_THREADED_PIXELS
 static void test_threaded_scanout_snapshots(void) {
     enum { WIDTH = 817, ROWS = 96, LINE_BYTES = WIDTH * 4, CURSOR_BASE = LINE_BYTES * ROWS };
@@ -256,6 +335,7 @@ static void test_threaded_scanout_snapshots(void) {
     static uint32_t expected[ROWS * 2][WIDTH * 2], threaded[ROWS * 2][WIDTH * 2];
     static const unsigned formats[] = {2u, 12u, 4u, 5u, 6u, 1u};
     rdv_native_scanout *scanout = rdv_native_scanout_create();
+    uint64_t palette_generation = 0u;
     assert(scanout);
     for (unsigned f = 0; f < sizeof(formats) / sizeof(formats[0]); ++f) {
         const bool double_x = f == 4u;
@@ -267,13 +347,15 @@ static void test_threaded_scanout_snapshots(void) {
             .width = WIDTH, .height = ROWS, .pitch = LINE_BYTES, .even_frame = true,
         };
         c.cursor = (rdv_native_cursor){.base = CURSOR_BASE, .command0 = 2u,
-                    .command1 = 0x20u, .command2 = 1u, .active_x = 59u, .active_y = 73u,
+                    .command1 = formats[f] == 12u ? 0u : 0x20u,
+                    .command2 = 1u, .active_x = 59u, .active_y = 73u,
                     .color = {{0u, 0u, 0u}, {0x30u, 0x40u, 0x80u}, {0x60u, 0x80u, 0x20u},
                               {0x80u, 0x60u, 0xffu}}};
         rdv_native_dac_ramp serial_ramp = {0}, queue_ramp = {0};
         uint32_t palette[256];
         for (unsigned i = 0; i < 256u; ++i)
             palette[i] = (i * 0x0054a137u) & 0x00ffffffu;
+        ++palette_generation;
 
         for (unsigned i = 0; i <= ROWS; ++i) {
             /* Revisiting a row with different color data must fence older writes. */
@@ -282,9 +364,11 @@ static void test_threaded_scanout_snapshots(void) {
             c.cursor.active_x = 30u + i;
             c.cursor.active_y = y + 12u;
             c.cursor.color[2][0] = (uint8_t)i;
-            if (i == 29u) {
+            if (i == 29u)
                 c.ctl ^= 1u << 15u;
-                palette[27] ^= 0x00ff00u;
+            if (i == 10u || i == 54u || i == 82u) {
+                palette[16] ^= 0x00ffffffu;
+                ++palette_generation;
                 serial_ramp.valid = queue_ramp.valid = false;
             }
             if (i == 61u)
@@ -300,7 +384,8 @@ static void test_threaded_scanout_snapshots(void) {
                 rdv_native_double_pixels(expected[y], WIDTH);
             assert(rdv_native_cursor_compose(&c.cursor, vram, sizeof(vram), y, expected[y], width));
             assert(rdv_native_scanout_queue(scanout, &c, &queue_ramp, vram, sizeof(vram),
-                                           palette, mask, y, double_x, threaded[y]));
+                                           palette, palette_generation, mask, y, double_x,
+                                           threaded[y]));
             /* Subsequent guest writes cannot change captured pixels or cursor planes. */
             memset(line, 0xff, LINE_BYTES);
             memset(vram + CURSOR_BASE, 0x11, 1024u);
@@ -322,6 +407,7 @@ int main(void) {
     test_register_latches();
     test_vram_palette_and_bounds();
     test_rgb565_scanline_conversion();
+    test_argb_scanline_conversion();
     test_retrace_and_framebits();
     test_invalid_layout_and_pll();
     test_retrace_before_stride();

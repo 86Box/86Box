@@ -23,12 +23,14 @@ bool rdv_native_crtc_scanout_costly(const rdv_native_crtc *, rdv_native_dac_ramp
                                     const uint32_t *palette, uint8_t dac_mask);
 
 /* Called only by the display owner. Accepted lines contain no borrowed guest
- * data. The destination rows must remain owned until rdv_native_scanout_flush. */
+ * data. The display owner must advance the palette generation when the DAC
+ * lookup table changes. Destination rows remain owned until the next flush. */
 rdv_native_scanout *rdv_native_scanout_create(void);
 void rdv_native_scanout_destroy(rdv_native_scanout *);
 bool rdv_native_scanout_queue(rdv_native_scanout *, const rdv_native_crtc *,
                                rdv_native_dac_ramp *, const uint8_t *vram, size_t vram_bytes,
-                               const uint32_t *palette, uint8_t dac_mask, uint32_t output_y,
+                               const uint32_t *palette, uint64_t palette_generation,
+                               uint8_t dac_mask, uint32_t output_y,
                                bool double_x, uint32_t *destination);
 void rdv_native_scanout_flush(rdv_native_scanout *);
 #endif

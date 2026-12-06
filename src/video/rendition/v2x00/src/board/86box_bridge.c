@@ -154,6 +154,7 @@ typedef struct rdv86 {
     bool legacy_display;
     bool vga_fallback_active;
     rdv_native_dac_ramp dac_ramp;
+    uint64_t dac_palette_generation;
     video_input_consumer_t *video_input_consumer;
     uint8_t *vpx_field_pixels;
     pc_timer_t video_input_timer;
@@ -929,6 +930,7 @@ static void rdv86_native_draw_scanline(rdv86 *d) {
 #ifdef RDV2X_THREADED_PIXELS
         if (rdv_native_scanout_queue(d->scanout, c, &d->dac_ramp, d->board.device.mem.local,
                                      d->board.device.mem.local_bytes, d->vga.svga.pallook,
+                                     d->dac_palette_generation,
                                      d->vga.svga.dac_mask, output_y, double_x, dst))
             return;
         rdv86_native_drain_scanout(d);
@@ -1015,6 +1017,11 @@ static uint8_t rdv86_vga_in(uint16_t port, void *opaque) {
     return vga_in(port, &d->vga);
 }
 
+static inline void rdv86_palette_changed(rdv86 *d) {
+    d->dac_ramp.valid = false;
+    ++d->dac_palette_generation;
+}
+
 static void rdv86_vga_out(uint16_t port, uint8_t value, void *opaque) {
     rdv86 *d = (rdv86 *)opaque;
 #ifdef RDV86_TRACE_LEGACY_VGA
@@ -1028,7 +1035,7 @@ static void rdv86_vga_out(uint16_t port, uint8_t value, void *opaque) {
         return;
     vga_out(port, value, &d->vga);
     if (port == 0x3c9u && d->vga.svga.dac_pos == 0)
-        d->dac_ramp.valid = false;
+        rdv86_palette_changed(d);
 #ifdef RDV86_TRACE_LEGACY_VGA
     /* Hardware investigation only: avoid logging every palette byte unless
      * explicitly enabled in a diagnostic build. */
@@ -1147,7 +1154,19 @@ static void rdv86_set_native_dac_type(rdv86 *d, bool native) {
                                         video_6to8[svga->vgapal[i].b & 63u]);
         }
     }
-    d->dac_ramp.valid = false;
+    rdv86_palette_changed(d);
+}
+
+static inline void native_finish_write(rdv86 *d) {
+    if (d->engine_timer_registered && d->engine_timer_us == RDV86_IDLE_QUANTUM_US &&
+        rdv_board_work_pending(&d->board)) {
+        /* Wake on newly accepted work, preserving an already earlier active
+         * deadline when the host sends several consecutive register writes. */
+        rdv86_schedule_engine(d, true);
+    }
+    /* W1C/IntrEn writes take effect at this host transaction, including when
+     * no RISC work is scheduled for the next idle callback. */
+    rdv86_update_irq(d);
 }
 
 /* Apply one committed native register write from either the PCI host or
@@ -1189,7 +1208,7 @@ static void native_apply(rdv86 *d, unsigned offset, unsigned width, uint32_t val
     }
     if (width == 4u && offset == 0xb1u) {
         /* §7 p52: 32-bit Palette Data word writes Red[23:16], Green[15:8], Blue[7:0]. */
-        d->dac_ramp.valid = false;
+        rdv86_palette_changed(d);
         vga_out(0x3c9u, (uint8_t)(value >> 16u), &d->vga);
         vga_out(0x3c9u, (uint8_t)(value >> 8u), &d->vga);
         vga_out(0x3c9u, (uint8_t)value, &d->vga);
@@ -1203,7 +1222,7 @@ static void native_apply(rdv86 *d, unsigned offset, unsigned width, uint32_t val
             if (reg >= 0xb0u && reg <= 0xb3u) {
                 vga_out(ports[reg - 0xb0u], byte_val, &d->vga);
                 if (reg == 0xb1u && d->vga.svga.dac_pos == 0)
-                    d->dac_ramp.valid = false;
+                    rdv86_palette_changed(d);
             }
             if (reg == 0xb6u)
                 rdv86_set_native_dac_type(d, true);
@@ -1217,15 +1236,7 @@ static void native_apply(rdv86 *d, unsigned offset, unsigned width, uint32_t val
     if (touches_mode || non_ddc_ctl_change || other_crtc_reg) {
         rdv86_update_legacy(d);
     }
-    if (d->engine_timer_registered && d->engine_timer_us == RDV86_IDLE_QUANTUM_US &&
-        rdv_board_work_pending(&d->board)) {
-        /* Wake on newly accepted work, preserving an already earlier active
-         * deadline when the host sends several consecutive register writes. */
-        rdv86_schedule_engine(d, true);
-    }
-    /* W1C/IntrEn writes take effect at this host transaction, including when
-     * no RISC work is scheduled for the next idle callback. */
-    rdv86_update_irq(d);
+    native_finish_write(d);
 }
 static void risc_native_changed(void *opaque, unsigned offset, unsigned width, uint32_t value) {
     native_apply((rdv86 *)opaque, offset, width, value);
@@ -1238,6 +1249,7 @@ static void native_write(rdv86 *d, unsigned offset, unsigned width, uint32_t val
     sub_cycles(width == 4u   ? monitor->mon_video_timing_write_l
                : width == 2u ? monitor->mon_video_timing_write_w
                              : monitor->mon_video_timing_write_b);
+    const bool fifo_dword = offset <= 0x0cu && width == 4u;
     if ((offset <= 0x42u && offset + width > 0x42u) ||
         (offset <= 0x48u && offset + width > 0x48u))
         rdv86_sync_engine_control(d);
@@ -1260,7 +1272,7 @@ static void native_write(rdv86 *d, unsigned offset, unsigned width, uint32_t val
         const bool can_drain = !d->board.strict_native_io_alignment || !(offset & (width - 1u));
         if (offset == 0x64u || (can_drain && offset <= 0x48u && offset + width > 0x48u))
             rdv86_drain_hold_or_step(d);
-        const rdv_result result = offset <= 0x0cu && width == 4u
+        const rdv_result result = fifo_dword
                                       ? rdv_board_host_fifo_write(&d->board, offset, width, value)
                                       : rdv_board_native_write(&d->board, offset, width, value);
         if (result != RDV_OK && offset <= 0x0cu)
@@ -1316,13 +1328,17 @@ static void native_write(rdv86 *d, unsigned offset, unsigned width, uint32_t val
               offset, width, value, d->board.bank_select, d->board.native[0x43],
               d->board.native[0x48]);
     }
-    if (offset <= 0x0cu && width == 4u) {
+    if (fifo_dword) {
         ++d->trace_native_fifo_words;
         if (d->trace_fifo_logged++ < 16384u)
             pclog("RDV2X FIFO WRITE offset=%02x word=%08x\n", offset, value);
     }
 #endif
-    native_apply(d, offset, width, value);
+    /* FIFO writes cannot affect the native mode, CRTC, DAC or DDC registers. */
+    if (fifo_dword)
+        native_finish_write(d);
+    else
+        native_apply(d, offset, width, value);
 #ifdef RDV86_TRACE_LEGACY_VGA
     if ((offset == 0x48u || offset == 0x64u) && d->trace_control_logged < 4096u) {
         ++d->trace_control_logged;
@@ -2115,7 +2131,7 @@ static void rdv86_reset(void *opaque) {
     if (d->vpx_present)
         vpx3225d_reset(&d->vpx);
     rdv86_update_ddc_lines(d);
-    d->dac_ramp.valid = false;
+    rdv86_palette_changed(d);
     d->board_fault_reported = false;
     d->engine_sclk_debt = 0u;
     d->native_display_active = false;
