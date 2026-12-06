@@ -271,7 +271,7 @@ vram_wr(savage_t *dev, uint32_t a, int acc, uint32_t val)
         for (int i = 0; i < acc; i++)
             vram[(a + i) & dev->vram_mask] = val >> (i * 8);
     }
-    dev->svga.changedvram[a >> 12] = changeframecount;
+    dev->svga.changedvram[a >> 12] = dev->svga.monitor->mon_changeframecount;
 }
 
 static inline uint32_t
@@ -285,7 +285,7 @@ static inline void
 mark_changed(savage_t *dev, uint32_t lo, uint32_t len)
 {
     for (uint32_t pg = lo >> 12; pg <= ((lo + len - 1) >> 12); pg++)
-        dev->svga.changedvram[pg] = changeframecount;
+        dev->svga.changedvram[pg] = dev->svga.monitor->mon_changeframecount;
 }
 
 static inline uint32_t
@@ -2542,7 +2542,7 @@ s3_savage_streams_write(savage_t *dev, uint32_t addr, uint32_t val)
         case 0x81cc:
             /* Primary stream: display start, pitch, tiling and the
                double-buffer select (which also picks the overlay buffer). */
-            svga->fullchange = changeframecount;
+            svga->fullchange = svga->monitor->mon_changeframecount;
             svga_recalctimings(svga);
             break;
         case 0x8190:
@@ -2556,7 +2556,7 @@ s3_savage_streams_write(savage_t *dev, uint32_t addr, uint32_t val)
                lines the overlay leaves need redrawing; the ones it covers
                are redrawn every frame. */
             s3_savage_overlay_recalc(dev);
-            svga->fullchange = changeframecount;
+            svga->fullchange = svga->monitor->mon_changeframecount;
             break;
         default:
             /* Colour key, scaling, colour adjustment and the registers the

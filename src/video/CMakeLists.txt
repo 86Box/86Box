@@ -345,10 +345,8 @@ endif()
 
 # ---------------------------------------------------------------
 # Shared Vérité core and experimental PCI cards.
-option(RDV2X_FOUNDATION "Compile the shared Rendition Vérité research core" ON)
 if(RDV2X_FOUNDATION)
     include(rendition/v2x00/86box_sources.cmake)
-    option(RDV2X_REGISTER_RESEARCH_CARDS "Register Rendition Vérité PCI cards" ON)
     if(RDV2X_REGISTER_RESEARCH_CARDS)
         target_compile_definitions(vid PRIVATE RDV2X_RESEARCH_CARD)
         if(QT AND RDV2X_DEBUG_MENU)

@@ -892,18 +892,18 @@ static void rdv86_native_draw_scanline(rdv86 *d) {
     const bool first_field = !interlace || c->even_frame;
     if (c->line == 0u && first_field) {
         if (monitor->mon_xsize != (int)output_width || monitor->mon_ysize != (int)output_height ||
-            video_force_resize_get_monitor(d->vga.svga.monitor_index)) {
+            video_force_resize_get_monitor(d->vga.svga.monitor)) {
             monitor->mon_xsize = (int)output_width;
             monitor->mon_ysize = (int)output_height;
             set_screen_size_monitor((int)output_width, (int)output_height,
-                                    d->vga.svga.monitor_index);
-            video_force_resize_set_monitor(0, d->vga.svga.monitor_index);
+                                    d->vga.svga.monitor);
+            video_force_resize_set_monitor(0, d->vga.svga.monitor);
         }
         monitor->mon_res_x = (double)output_width;
         monitor->mon_res_y = (double)output_height;
         monitor->mon_bpp = c->bytes_per_pixel == 1u ? 8 : (int)(c->bytes_per_pixel * 8u);
         rdv86_native_drain_scanout(d);
-        video_wait_for_buffer_monitor(d->vga.svga.monitor_index);
+        video_wait_for_buffer_monitor(d->vga.svga.monitor);
         d->native_buffer_owned = true;
     }
     /* Interlaced fields weave into one host frame. Present only after
@@ -913,7 +913,7 @@ static void rdv86_native_draw_scanline(rdv86 *d) {
         rdv86_native_drain_scanout(d);
     if (c->line == c->height && (!interlace || !c->even_frame)) {
         video_blit_memtoscreen_monitor(0, 0, (int)output_width, (int)output_height,
-                                       d->vga.svga.monitor_index);
+                                       d->vga.svga.monitor);
         d->native_buffer_owned = false;
         monitor->mon_changeframecount = 2;
     }
@@ -923,7 +923,7 @@ static void rdv86_native_draw_scanline(rdv86 *d) {
         if (monitor->target_buffer->h <= (int)output_y)
             return;
         if (!d->native_buffer_owned) {
-            video_wait_for_buffer_monitor(d->vga.svga.monitor_index);
+            video_wait_for_buffer_monitor(d->vga.svga.monitor);
             d->native_buffer_owned = true;
         }
         uint32_t *dst = monitor->target_buffer->line[output_y];
@@ -1573,7 +1573,7 @@ static void rdv86_update_legacy(rdv86 *d) {
                 timer_on_auto(&d->native_timer, d->native_crtc.line_us);
             } else {
                 timer_disable(&d->native_timer);
-                video_force_resize_set_monitor(1, d->vga.svga.monitor_index);
+                video_force_resize_set_monitor(1, d->vga.svga.monitor);
             }
         }
     }
@@ -1628,7 +1628,7 @@ static void rdv86_update_legacy(rdv86 *d) {
          * monitor target buffer. Its register state remains intact. */
         svga_set_override(&d->vga.svga, !show_vga);
         if (show_vga)
-            video_force_resize_set_monitor(1, d->vga.svga.monitor_index);
+            video_force_resize_set_monitor(1, d->vga.svga.monitor);
         svga_recalctimings(&d->vga.svga);
         d->vga.svga.fullchange = d->vga.svga.monitor->mon_changeframecount;
     }
@@ -1862,7 +1862,7 @@ static void *rdv86_init(const device_t *info) {
     (void)rdv_clock_decode(0u, &d->guest_engine_clock);
     d->engine_clock = d->guest_engine_clock;
     d->engine_active_us = rdv86_engine_slice_us(&d->engine_clock);
-    video_inform(VIDEO_FLAG_TYPE_SPECIAL, &rdv86_timings);
+    video_inform_monitor(VIDEO_FLAG_TYPE_SPECIAL, &rdv86_timings, video_monitor_pending);
     if (svga_init(info, &d->vga.svga, d, memory_mb << 20, NULL, rdv86_vga_in, rdv86_vga_out, NULL,
                   NULL) < 0) {
         free(d);
@@ -2036,7 +2036,7 @@ static void *rdv86_init(const device_t *info) {
     d->board.pixel_worker = rdv_pixel_worker_create(d->seed_rom, RDV_SEED_ROM_WORDS);
     d->scanout = rdv_native_scanout_create();
     if (d->scanout)
-        video_set_target_release_monitor(d->vga.svga.monitor_index, rdv86_release_native_target, d);
+        video_set_target_release_monitor(d->vga.svga.monitor, rdv86_release_native_target, d);
 #endif
     rdv86_schedule_engine(d, false);
     return d;
@@ -2080,7 +2080,7 @@ static void rdv86_close(void *opaque) {
         i2c_gpio_close(d->i2c);
 #ifdef RDV2X_THREADED_PIXELS
     if (d->scanout)
-        video_set_target_release_monitor(d->vga.svga.monitor_index, NULL, NULL);
+        video_set_target_release_monitor(d->vga.svga.monitor, NULL, NULL);
     rdv_native_scanout_destroy(d->scanout);
     rdv_pixel_worker_destroy(d->board.pixel_worker);
 #endif

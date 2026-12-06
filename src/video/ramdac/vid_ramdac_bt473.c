@@ -136,7 +136,7 @@ bt473_ramdac_out(uint16_t addr, int rs2, uint8_t val, void *priv, svga_t *svga)
             bt473_log("Bt473: command = %02X\n", val);
             /* CR4 selects 8-bit (1) or 6-bit (0) MPU color data; the
                colors already loaded keep their 8 bits. */
-            svga->fullchange = changeframecount;
+            svga->fullchange = svga->monitor->mon_changeframecount;
             break;
 
         default:

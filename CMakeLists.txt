@@ -175,6 +175,8 @@ option(LIBASAN      "Enable compilation with the addresss sanitizer"            
 option(QT           "Use the Qt-based user interface"                            ON)
 option(SDL2         "Use SDL2 instead of SDL3"                                   OFF)
 option(TIMING_TESTS "Build the headless CPU timing instruments and run them with ctest" OFF)
+option(RDV2X_FOUNDATION "Compile the shared Rendition Vérité research core" ON)
+option(RDV2X_REGISTER_RESEARCH_CARDS "Register Rendition Vérité PCI cards" ON)
 option(BUILD_TESTING "Build the unit test suite"                                  OFF)
 option(BUILD_BENCHMARKS "Build performance benchmarks"                            OFF)
 

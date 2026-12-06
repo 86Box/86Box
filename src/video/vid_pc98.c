@@ -53,6 +53,7 @@ typedef struct pc98_plane_map_t {
 
 struct pc98_86box_t {
     pc98_video_t     core;
+    monitor_t       *monitor;
     pc_timer_t       scan_timer;
     uint32_t         frame_no;
     uint16_t         raster_line;
@@ -656,7 +657,7 @@ pc98_render_graphics(pc98_86box_t *d, unsigned first, unsigned last)
                         unsigned pen = ((pb >> bit) & 1u) | (((pr >> bit) & 1u) << 1) | (((pg >> bit) & 1u) << 2);
                         if (v->ex_video_ff[0])
                             pen |= ((pi >> bit) & 1u) << 3;
-                        buffer32->line[dst_y][x] = pc98_graphics_rgb(v, pen);
+                        d->monitor->target_buffer->line[dst_y][x] = pc98_graphics_rgb(v, pen);
                     }
                 }
             }
@@ -765,9 +766,9 @@ pc98_render_text_scanline(pc98_86box_t *d, const upd7220_t *g,
                 const unsigned x = ((col + half) * 8u + sx) * widthmul;
                 if (x >= 640u)
                     continue;
-                buffer32->line[y][x] = pc98_digital_rgb(color);
+                d->monitor->target_buffer->line[y][x] = pc98_digital_rgb(color);
                 if (widthmul == 2u && x + 1u < 640u)
-                    buffer32->line[y][x + 1u] = pc98_digital_rgb(color);
+                    d->monitor->target_buffer->line[y][x + 1u] = pc98_digital_rgb(color);
             }
             last_underline = underline;
         }
@@ -832,12 +833,12 @@ pc98_render_text(pc98_86box_t *d, const upd7220_t *g,
 static void
 pc98_render_lines(pc98_86box_t *d, unsigned first, unsigned last)
 {
-    if (!buffer32 || first >= 400u)
+    if (!d->monitor->target_buffer || first >= 400u)
         return;
     if (last > 400u)
         last = 400u;
     for (unsigned y = first; y < last; y++)
-        memset(buffer32->line[y], 0, 640u * sizeof(uint32_t));
+        memset(d->monitor->target_buffer->line[y], 0, 640u * sizeof(uint32_t));
 
     if (d->core.video_ff[7]) {
         pc98_render_graphics(d, first, last);
@@ -1184,14 +1185,14 @@ pc98_scan_tick(void *priv)
 
     /* Sample display memory as the beam enters each active line. Writes to
      * an already scanned row must not redraw that row at frame end. */
-    if (d->raster_line >= active_start && d->raster_line < active_end && buffer32) {
+    if (d->raster_line >= active_start && d->raster_line < active_end && d->monitor->target_buffer) {
         unsigned interlace = !!(d->core.graph_gdc.mode & 0x08u);
         unsigned y         = (d->raster_line - active_start) << interlace;
         if (!y) {
-            video_wait_for_buffer();
+            video_wait_for_buffer_monitor(d->monitor);
             unsigned height = (active_end - active_start) << interlace;
             for (unsigned row = height; row < 400u; row++)
-                memset(buffer32->line[row], 0, 640u * sizeof(uint32_t));
+                memset(d->monitor->target_buffer->line[row], 0, 640u * sizeof(uint32_t));
         }
         pc98_render_lines(d, y, y + (1u << interlace));
     }
@@ -1203,7 +1204,9 @@ pc98_scan_tick(void *priv)
 static int
 pc98_present_frame(pc98_86box_t *d)
 {
-    if (!buffer32)
+    monitor_t *monitor = d->monitor;
+
+    if (!monitor->target_buffer)
         return 0;
 
 #if PC98_LOG_ENABLED
@@ -1216,22 +1219,20 @@ pc98_present_frame(pc98_86box_t *d)
     }
 #endif
 
-    /* The geometry must be re-established after every init and reset: xsize
-     * and ysize are globals that survive a machine re-init, so testing them
-     * alone can decide there is nothing to do while the renderer still has no
-     * size for this device. */
-    if (d->need_resize || xsize != 640 || ysize != 400 || video_force_resize_get()) {
-        xsize = 640;
-        ysize = 400;
-        set_screen_size(xsize, ysize);
-        video_force_resize_set(0);
+    /* Reapply the geometry after init and reset, when the renderer may
+     * need sizing even if the monitor's dimensions match. */
+    if (d->need_resize || monitor->mon_xsize != 640 || monitor->mon_ysize != 400 || video_force_resize_get_monitor(monitor)) {
+        monitor->mon_xsize = 640;
+        monitor->mon_ysize = 400;
+        set_screen_size_monitor(640, 400, monitor);
+        video_force_resize_set_monitor(0, monitor);
         d->need_resize = 0;
     }
-    video_blit_memtoscreen(0, 0, 640, 400);
+    video_blit_memtoscreen_monitor(0, 0, 640, 400, monitor);
     frames++;
-    video_res_x = 640;
-    video_res_y = 400;
-    video_bpp   = 4;
+    monitor->mon_res_x = 640;
+    monitor->mon_res_y = 400;
+    monitor->mon_bpp   = 4;
     d->frame_no++;
     return 1;
 }
@@ -1359,7 +1360,8 @@ pc98_init(const device_t *info)
             io_sethandler(0x043f, 1, NULL, NULL, NULL, pc98_flash_bank_out, NULL, NULL, d);
     }
 
-    video_inform(VIDEO_FLAG_TYPE_SPECIAL, &pc98_timings);
+    d->monitor = video_monitor_pending;
+    video_inform_monitor(VIDEO_FLAG_TYPE_SPECIAL, &pc98_timings, d->monitor);
     d->need_resize = 1;
     pc98_active    = d; /* this device now owns the display; see pc98_scan_tick */
     d->vrtc_armed  = 1; /* The hardware produces one initial CRTV request. */
@@ -1392,7 +1394,7 @@ pc98_reset(void *priv)
     d->vram_write_read    = 0;
     pc9801_video_vrtc_reset(d);
     pc98_arm_raster(d, 1000u);
-    video_force_resize_set(1);
+    video_force_resize_set_monitor(1, d->monitor);
 }
 
 static void
