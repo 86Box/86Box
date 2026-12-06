@@ -804,8 +804,6 @@ cs423x_get_buffer(int32_t *buffer, uint16_t len, void *priv)
 {
     cs423x_t       *dev = (cs423x_t *) priv;
 
-    sound_source_set_rate(dev->src_snd, (dev->ad1848.enable && dev->ad1848.freq > 0) ? (double) dev->ad1848.freq : 0.0);
-
     /* Output audio from the WSS codec. */
     ad1848_update(&dev->ad1848);
 
@@ -1269,6 +1267,7 @@ cs423x_init(const device_t *info)
     dev->src_snd      = sound_source_add_stream(I_NORMAL, cs423x_get_buffer, dev);
     sound_source_set_label(dev->src_snd, "WSS");
     dev->ad1848.clock = sound_source_get_pos_ptr(dev->src_snd);
+    ad1848_set_source(&dev->ad1848, dev->src_snd);
     dev->src_music    = sound_source_add_stream(I_MUSIC, cs423x_get_music_buffer, dev);
     sound_in_add_split_handler(cs423x_put_buffer, dev);
     sound_in_start_input();

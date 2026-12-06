@@ -1632,8 +1632,6 @@ azt2316a_get_buffer(int32_t *buffer, uint16_t len, void *priv)
 {
     azt2316a_t *azt2316a = (azt2316a_t *) priv;
 
-    sound_source_set_rate(azt2316a->src_wss, (azt2316a->ad1848.enable && azt2316a->ad1848.freq > 0) ? (double) azt2316a->ad1848.freq : 0.0);
-
     /* wss part */
     ad1848_update(&azt2316a->ad1848);
     for (int c = 0; c < len * 2; c += 2) {
@@ -2110,6 +2108,7 @@ azt_init(const device_t *info)
     azt2316a->src_wss        = sound_source_add_stream(I_NORMAL, azt2316a_get_buffer, azt2316a);
     sound_source_set_label(azt2316a->src_wss, "WSS");
     azt2316a->ad1848.clock   = sound_source_get_pos_ptr(azt2316a->src_wss);
+    ad1848_set_source(&azt2316a->ad1848, azt2316a->src_wss);
     azt2316a->sb->src_snd    = sound_source_add_stream(I_NORMAL, azt2316a_get_sbpro_buffer, azt2316a);
     sound_source_set_label(azt2316a->sb->src_snd, "Sound Blaster");
     azt2316a->sb->dsp.clock  = sound_source_get_pos_ptr(azt2316a->sb->src_snd);
