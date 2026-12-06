@@ -383,7 +383,8 @@ video_input_device_is_capable(const device_t *dev, int instance)
         const int selection = config_get_int(ctx.name, digitizer->name, digitizer->default_int);
         if (selection == SCENIC_MX2_DIGITIZER_NONE)
             return (dev->flags & DEVICE_VIDEO_IN) != 0;
-        return (selection == SCENIC_MX2_DIGITIZER_VPX || selection == SCENIC_MX2_DIGITIZER_SAA7110) &&
+        return (selection == SCENIC_MX2_DIGITIZER_VPX || selection == SCENIC_MX2_DIGITIZER_VPX_TUNER ||
+                selection == SCENIC_MX2_DIGITIZER_SAA7110) &&
                config_get_int(ctx.name, "scenic_mx2", 0) != 0;
     }
 

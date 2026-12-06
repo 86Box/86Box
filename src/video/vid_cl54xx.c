@@ -43,6 +43,7 @@
 #include <86box/plat_fallthrough.h>
 #include <86box/plat_unused.h>
 #include <86box/bswap.h>
+#include <86box/vid_philips_tuner.h>
 #include <86box/vid_video_input.h>
 #include <86box/vid_vpx3225d.h>
 
@@ -200,6 +201,8 @@ cl54xx_log(const char *fmt, ...)
 #define GD5480_UV_CR63 5
 
 #define CL_PX0002_I2C_ADDR  0x47u
+/* The TV tuner at C2h/C3h, the first address the TVTap PXTUNER.DLL probes. */
+#define CL_TUNER_I2C_ADDR   0x61u
 
 typedef struct gd54xx_t {
     mem_mapping_t mmio_mapping;
@@ -379,6 +382,7 @@ typedef struct gd54xx_t {
     uint8_t                 px0002_byte_index;
     bool                    px0002_addressed;
     video_input_consumer_t *vin_consumer;
+    philips_tuner_t        *tuner;
     bool                    vin_active;
     bool                    vin_odd;
     bool                    vin_pal;
@@ -1198,7 +1202,15 @@ gd54xx_vport_capture_field(gd54xx_t *gd54xx)
     video_input_frame_t frame   = { 0 };
     bool                signal  = false;
 
-    if (gd54xx->vin_consumer && gd54xx->vin_active) {
+    /* The tuner feeds VIN2 on the TVTap (TVTAPI's TV source, PX4072.DRV
+       input 1, sets AFEND bits 1:0 to 01) and VIN3 on the PixelView, as on
+       the VPX reference design. */
+    const unsigned rf_input = (gd54xx->capture_mode == CL_CAPTURE_PX4072) ? 1u : 0u;
+    const bool     source   = gd54xx->vin_active &&
+                              (direct || philips_tuner_select(gd54xx->tuner,
+                                                              vpx3225d_luma_input(&gd54xx->vpx) == rf_input));
+
+    if (gd54xx->vin_consumer && source) {
         if (cap_en && vpx_out)
             (void) video_input_consumer_acquire_frame(gd54xx->vin_consumer, odd, &frame);
         signal = frame.data != NULL || video_input_consumer_has_signal(gd54xx->vin_consumer);
@@ -6154,6 +6166,8 @@ gd54xx_reset(void *priv)
                              (gd54xx->capture_mode == CL_CAPTURE_PX4072) ? VPX_MODEL_3220A : VPX_MODEL_3225D);
         if (gd54xx->capture_mode == CL_CAPTURE_PX4072)
             cl_px0002_reset(gd54xx);
+        if (gd54xx->tuner)
+            philips_tuner_reset(gd54xx->tuner);
         gd54xx->vport_vref        = false;
         gd54xx->vport_field_id    = false;
         gd54xx->vport_irq_status  = false;
@@ -6651,6 +6665,11 @@ gd54xx_init(const device_t *info)
         timer_add(&gd54xx->vport_timer, gd54xx_vport_poll, gd54xx, 0);
         gd54xx->vport_timer_registered = true;
         gd54xx->vin_consumer = video_input_consumer_attach(gd54xx_vin_notify, gd54xx);
+        /* The PixelView ComboTV and the TVTap have a Philips-type TV tuner on
+           the same bus; the TVTap software receives every TV system. */
+        if (gd54xx->vpx_present)
+            gd54xx->tuner = philips_tuner_init(i2c_gpio_get_bus(gd54xx->i2c), CL_TUNER_I2C_ADDR,
+                                               PHILIPS_TUNER_AUTO, gd54xx->vin_consumer);
         timer_on_auto(&gd54xx->vport_timer, gd54xx_vport_half_period(gd54xx));
     }
 
@@ -6771,6 +6790,10 @@ gd54xx_close(void *priv)
 
     if (gd54xx->vport_timer_registered)
         timer_disable(&gd54xx->vport_timer);
+    if (gd54xx->tuner) {
+        philips_tuner_close(gd54xx->tuner);
+        gd54xx->tuner = NULL;
+    }
     if (gd54xx->vin_consumer) {
         video_input_consumer_detach(gd54xx->vin_consumer);
         gd54xx->vin_consumer = NULL;

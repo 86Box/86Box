@@ -13575,6 +13575,7 @@ static const device_config_t s3_trio64vplus_vlb_config[] = {
         .selection      = {
             { .description = "None",            .value = SCENIC_MX2_DIGITIZER_NONE },
             { .description = "ITT VPX 3220A",   .value = SCENIC_MX2_DIGITIZER_VPX },
+            { .description = "ITT VPX 3220A + TV tuner (Diamond TV)", .value = SCENIC_MX2_DIGITIZER_VPX_TUNER },
             { .description = "Philips SAA7110", .value = SCENIC_MX2_DIGITIZER_SAA7110 },
             { .description = "" }
         }
@@ -13706,6 +13707,7 @@ static const device_config_t s3_trio64vplus_pci_config[] = {
         .selection      = {
             { .description = "None",            .value = SCENIC_MX2_DIGITIZER_NONE },
             { .description = "ITT VPX 3220A",   .value = SCENIC_MX2_DIGITIZER_VPX },
+            { .description = "ITT VPX 3220A + TV tuner (Diamond TV)", .value = SCENIC_MX2_DIGITIZER_VPX_TUNER },
             { .description = "Philips SAA7110", .value = SCENIC_MX2_DIGITIZER_SAA7110 },
             { .description = "" }
         }
