@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-06 09:20+0000\n"
+"PO-Revision-Date: 2026-12-06 09:33+0000\n"
 "Last-Translator: Mika Zhang <3404433734@qq.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
@@ -4380,16 +4380,16 @@ msgid "HD/BD speed:"
 msgstr "HD/BD 速度："
 
 msgid "Software-initiated poweroff device (IBM 5140)"
-msgstr "软控制关机设备（IBM 5140）"
+msgstr "软件触发关机设备 (IBM 5140)"
 
 msgid "Memory &viewer"
-msgstr "内存查看器(&V)"
+msgstr "内存查看器 (&V)"
 
 msgid "The emulator is busy; the memory view was not updated."
-msgstr "模拟器正忙；内存视图未被更新。"
+msgstr "模拟器正忙，内存视图未被更新。"
 
 msgid "The match is not on mapped memory; the selection and the view did not move."
-msgstr "匹配点不位于映射内存内；当前视图及选块未移动。"
+msgstr "匹配点不位于映射内存内，当前视图及选块未移动。"
 
 msgid "Only RAM and video memory can be written."
 msgstr "只有内存和显存区域可被写入。"
