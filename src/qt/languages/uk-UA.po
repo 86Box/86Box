@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-06 09:08+0000\n"
+"PO-Revision-Date: 2026-12-06 09:10+0000\n"
 "Last-Translator: Broifonn_9 <molodchina812@gmail.com>\n"
 "Language-Team: Ukrainian <https://weblate.86box.net/projects/86box/86box/uk/>"
 "\n"
@@ -5856,34 +5856,34 @@ msgid "Clock option"
 msgstr "Опції тактової частоти"
 
 msgid "Japanese (Font 16)"
-msgstr ""
+msgstr "Японський (шрифт 16)"
 
 msgid "Japanese (Font 24)"
-msgstr ""
+msgstr "Японський (шрифт 24)"
 
 msgid "Japanese (5250 Emulation)"
-msgstr ""
+msgstr "Японський (емуляція 5250)"
 
 msgid "Simplified Chinese (Font 24)"
-msgstr ""
+msgstr "Китайський (шрифт 24)"
 
 msgid "A (Font 16)"
-msgstr ""
+msgstr "A (шрифт 16)"
 
 msgid "B (Font 24)"
-msgstr ""
+msgstr "B (шрифт 24)"
 
 msgid "EISA slot"
-msgstr ""
+msgstr "Слот EISA"
 
 msgid "Slot 1"
-msgstr ""
+msgstr "Слот 1"
 
 msgid "Slot 2"
-msgstr ""
+msgstr "Слот 2"
 
 msgid "Slot 3"
-msgstr ""
+msgstr "Слот 3"
 
 msgid "Slot 4"
 msgstr ""
