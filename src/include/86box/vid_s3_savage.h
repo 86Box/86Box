@@ -111,6 +111,9 @@ typedef struct savage_s3d_t {
     float    strip[3][16];
     void    *raster;       /* render context: decoded 3D state slots, triangle queue, thread */
     int      raster_valid;
+    uint16_t pal_raw[256]; /* on-chip 256-entry texture palette SRAM */
+    int      pal_loaded;
+    int      pal_dirty;
 } savage_s3d_t;
 
 typedef struct savage_engine_t {

@@ -672,31 +672,52 @@ apply_texture_fast(const raster_t *r, const tex_state_t *t, uint32_t texel, cons
         cur[3] = texel >> 24;
 }
 
-/* One byte of the palette, read from texture 0's memory (video or
-   system memory). Runs on the CPU thread, without a texel cache. */
+/* One byte of the palette, read from video or system memory. Runs on the
+   CPU thread, without a texel cache. */
 static inline uint8_t
-pal_rb(savage_t *dev, const tex_state_t *t, uint32_t addr)
+pal_rb(savage_t *dev, int in_sys, uint32_t addr)
 {
-    if (t->in_sys)
+    if (in_sys)
         return mem_readb_phys(addr);
     return dev->svga.vram[addr & dev->vram_mask];
 }
 
-static void
-pal_setup(raster_t *r)
+static inline int
+fmt_is_pal(int fmt)
 {
-    savage_t *dev  = r->dev;
-    uint32_t  addr = dev->s3d.regs[R_TEXPALADDR] & ~7;
-    int       size = 64 * (((dev->s3d.regs[R_TEXDESCR] >> 29) & 3) + 1); /* 64, 128, 192, 256 */
-    int       fmt  = (dev->s3d.regs[R_TEXDESCR] >> 8) & 0xf;
+    return (fmt == TFT_Pal8Bit565) || (fmt == TFT_Pal8Bit1555) || (fmt == TFT_Pal8Bit4444);
+}
 
-    if (size > 256)
-        size = 256;
+static void
+pal_setup(raster_t *r, const tex_state_t *t)
+{
+    savage_t *dev     = r->dev;
+    uint32_t  desc    = dev->s3d.regs[R_TEXDESCR];
+    int       new_pal = !!(desc & 0x80000000u);
+    int       fmt     = t->fmt;
+
+    /* Savage4 keeps an on-chip 256-entry palette SRAM that is reloaded from
+       TexPalAddr only when TexDescr.newPal (bit 31) is set; when newPal is
+       clear, subsequent draws (even with textures in another memory space)
+       reuse the latched palette. */
+    if ((new_pal && dev->s3d.pal_dirty) || !dev->s3d.pal_loaded) {
+        uint32_t addr   = dev->s3d.regs[R_TEXPALADDR] & ~7;
+        int      size   = 64 * (((desc >> 29) & 3) + 1); /* 64, 128, 192, 256 */
+        int      in_sys = t->in_sys || (addr > dev->vram_mask);
+
+        if (size > 256)
+            size = 256;
+        for (int i = 0; i < 256; i++) {
+            dev->s3d.pal_raw[i] = (i < size) ? (pal_rb(dev, in_sys, addr + i * 2) |
+                                                (pal_rb(dev, in_sys, addr + i * 2 + 1) << 8))
+                                             : 0;
+        }
+        dev->s3d.pal_loaded = 1;
+        dev->s3d.pal_dirty  = 0;
+    }
+
     for (int i = 0; i < 256; i++) {
-        /* Assume the palette shares texture 0's space, as observed with
-           MeTaL's AGP texture and its adjacent palette. */
-        uint16_t c = (i < size) ? (pal_rb(dev, &r->tex[0], addr + i * 2) |
-                                   (pal_rb(dev, &r->tex[0], addr + i * 2 + 1) << 8)) : 0;
+        uint16_t c = dev->s3d.pal_raw[i];
         uint32_t a;
         uint32_t rr;
         uint32_t g;
@@ -1992,9 +2013,10 @@ raster_setup(raster_t *r, savage_t *dev, comb_cache_t *cc)
             comb_decode(r, &r->tex[n]);
         }
     }
-    if (r->tex[0].enabled && ((r->tex[0].fmt == TFT_Pal8Bit565) || (r->tex[0].fmt == TFT_Pal8Bit1555) ||
-                              (r->tex[0].fmt == TFT_Pal8Bit4444)))
-        pal_setup(r);
+    if (r->tex[0].enabled && fmt_is_pal(r->tex[0].fmt))
+        pal_setup(r, &r->tex[0]);
+    else if (r->tex[1].enabled && fmt_is_pal(r->tex[1].fmt))
+        pal_setup(r, &r->tex[1]);
 
     r->fp_n = 0;
     {
@@ -3259,7 +3281,20 @@ s3_savage_3d_reg_write(savage_t *dev, int idx, uint32_t old, uint32_t val)
     if (!(((idx >= R_DRAWLOCALCTRL) && (idx <= R_TEXDESCR)) || ((idx >= R_FOGCTRL) && (idx <= R_DRAWCTRL1)) ||
           (idx == R_TEXBLENDCOLOR)))
         return;
-    if ((old != val) || (idx == R_TEXPALADDR))
+    if (idx == R_TEXDESCR) {
+        if (val & 0x80000000u) {
+            dev->s3d.pal_dirty    = 1;
+            dev->s3d.raster_valid = 0;
+        } else {
+            dev->s3d.pal_dirty = 0;
+        }
+    } else if (idx == R_TEXPALADDR) {
+        if (dev->s3d.regs[R_TEXDESCR] & 0x80000000u) {
+            dev->s3d.pal_dirty    = 1;
+            dev->s3d.raster_valid = 0;
+        }
+    }
+    if (old != val)
         dev->s3d.raster_valid = 0;
 }
 
