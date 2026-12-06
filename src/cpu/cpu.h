@@ -1186,6 +1186,8 @@ extern int fpu_ferr;
 extern void (*fpu_int_line)(int level);
 extern void fpu_int_set(int level);
 
+extern int fpu_irq;
+
 extern int in_lock;
 
 extern int is_lock_legal(uint32_t fetchdat);

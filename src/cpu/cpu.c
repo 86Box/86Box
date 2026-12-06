@@ -281,6 +281,8 @@ int is_gxm;
 gxm_t gxm;
 int hasfpu;
 
+int fpu_irq = 13;
+
 int timing_rr;
 int timing_mr;
 int timing_mrl;
@@ -734,6 +736,8 @@ cpu_set(void)
 {
     if (cpu_f == NULL)
         return;
+
+    fpu_irq = machine_has_bus(machine, MACHINE_BUS_CBUS) ? 8 : 13;
 
     cpu_inited = 1;
     cpu_lapic_reset_all();
@@ -5464,7 +5468,7 @@ cpu_write(uint16_t addr, uint8_t val, UNUSED(void *priv))
     if (addr == 0xf0) {
         /* Writes to F0 clear FPU error and deassert the interrupt. */
         if (is286) {
-            picintc(1 << 13);
+            picintc(1 << fpu_irq);
             /* The board's IGNNE# latch: set only while FERR# is up, which
                clears it as it goes down (x87_ferr_clear) */
             if (fpu_ferr)
