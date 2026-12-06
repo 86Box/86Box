@@ -275,7 +275,7 @@ typedef struct pc98_mb_t {
     pc98_mouse_t   mouse;
     pc_timer_t     mouse_timer;
     lpt_t         *printer;
-    pc98_i8251_t   usart_kbd;
+    void          *usart_kbd; /* keyboard 8251, a device_t instance of the shared core */
     void          *usart_rs; /* RS-232C 8251, a device_t instance of the shared core */
 
     pit_t        *pit;
@@ -656,14 +656,15 @@ pc98_kbd_repeat(pc98_mb_t *d)
 static void
 pc98_kbd_tick(void *priv)
 {
-    pc98_mb_t *d = (pc98_mb_t *) priv;
-    int        can_receive;
+    int                can_receive;
+    pc98_mb_t         *d  = (pc98_mb_t *) priv;
+    serial_endpoint_t *ep = i8251_endpoint(d->usart_kbd);
 
     /* Only the emulation thread advances the USART and raises IRQ1. The
      * host side only changes key state and queues transitions under the lock. */
     timer_advance_u64(&d->kbd_timer, (uint64_t) (PC98_KBD_BYTE_US * TIMER_USEC));
     thread_wait_mutex(d->kbd_lock);
-    can_receive = (d->usart_kbd.command & 0x04) && !(d->usart_kbd.status & PC98_I8251_ST_RXRDY);
+    can_receive = serial_endpoint_can_receive(ep);
     if (d->kbd_repeat_ticks && --d->kbd_repeat_ticks == 0) {
         d->kbd_repeat_ticks = PC98_KBD_REPEAT;
         /* Physical transitions take precedence if the guest falls behind. */
@@ -671,7 +672,7 @@ pc98_kbd_tick(void *priv)
             pc98_kbd_repeat(d);
     }
     if (can_receive && d->kbd_count) {
-        pc98_i8251_receive(&d->usart_kbd, d->kbd_fifo[d->kbd_rp], 0, 0);
+        serial_endpoint_receive(ep, d->kbd_fifo[d->kbd_rp]);
         d->kbd_rp = (d->kbd_rp + 1) % d->kbd_capacity;
         if (--d->kbd_count == 0)
             d->kbd_rp = 0;
@@ -719,12 +720,23 @@ pc98_keyboard_host(uint16_t scan, int down, void *priv)
 }
 
 static void
-pc98_kbd_tx(void *opaque, uint8_t value)
+pc98_kbd_dev_write(struct serial_s *serial, void *priv, uint8_t data)
 {
-    pc98_mb_t *d = (pc98_mb_t *) opaque;
+    (void) serial;
+    pc98_mb_t *d = (pc98_mb_t *) priv;
     /* The standard pre-119 keyboard meaningfully requires reset only; later
      * 9xh command families are keyboard-model specific. */
-    if (value == 0xff)
+    if (data == 0xff)
+        pc98_kbd_clear(d);
+}
+
+/* A UART BREAK from the guest resets the keyboard. */
+static void
+pc98_kbd_control(void *priv, uint32_t flags)
+{
+    pc98_mb_t *d = (pc98_mb_t *) priv;
+
+    if (flags & CHAR_COM_BREAK)
         pc98_kbd_clear(d);
 }
 
@@ -1233,13 +1245,13 @@ static uint8_t
 usart_kbd_in(uint16_t port, void *priv)
 {
     pc98_mb_t *d = (pc98_mb_t *) priv;
-    return pc98_i8251_read(&d->usart_kbd, (port >> 1) & 1);
+    return i8251_read_ctl(d->usart_kbd, (port >> 1) & 1);
 }
 static void
 usart_kbd_out(uint16_t port, uint8_t val, void *priv)
 {
     pc98_mb_t *d = (pc98_mb_t *) priv;
-    pc98_i8251_write(&d->usart_kbd, (port >> 1) & 1, val);
+    i8251_write_ctl(d->usart_kbd, (port >> 1) & 1, val);
 }
 
 static unsigned
@@ -2975,11 +2987,8 @@ pc98_mb_reset(void *priv)
     pc98_mouse_reset(&d->mouse);
     picintc(1u << 13);
     timer_set_delay_u64(&d->mouse_timer, (uint64_t) ((1000000.0 / 120.0) * TIMER_USEC));
-    /* The keyboard USART keeps the lightweight core (the RS one resets through
-     * the device_t framework and comes up with CTS asserted). */
-    pc98_i8251_reset(&d->usart_kbd);
-    pc98_i8251_set_cts(&d->usart_kbd, 1);
-    pc98_i8251_set_dsr(&d->usart_kbd, 1);
+    /* Both USARTs are device_t instances and reset through the framework,
+     * coming up with CTS asserted. */
 }
 
 static void
@@ -3099,7 +3108,17 @@ pc98_mb_init(const device_t *info)
     pc98_ppi8255_init(&d->ppi_prn, &ppi_ctx_prn, pc98_ppi_read_cb, pc98_ppi_write_cb, pc98_ppi_intr_notify);
     pc98_ppi8255_init(&d->ppi_mouse, &ppi_ctx_mouse, pc98_ppi_read_cb, pc98_ppi_write_cb, pc98_ppi_intr_notify);
 
-    pc98_i8251_init(&d->usart_kbd, d, pc98_kbd_tx, pc98_kbd_rxrdy, NULL, NULL);
+    /* The keyboard 8251 is board-owned (no COM port); the keyboard device on
+     * its endpoint digests the guest's commands. */
+    d->usart_kbd = device_add_params(&i8251_device, (void *) 0xff);
+    i8251_set_status_callbacks(d->usart_kbd, d, pc98_kbd_rxrdy, NULL, NULL);
+
+    const serial_device_t kbd_sd = {
+        .control_callback = pc98_kbd_control,
+        .dev_write        = pc98_kbd_dev_write,
+        .priv             = d
+    };
+    serial_endpoint_attach_device(i8251_endpoint(d->usart_kbd), &kbd_sd);
     /* RS-232C runs the shared 8251 core on the COM1 slot: the port table hands
      * the endpoint its chardev and PIT channel 2 sets the baud clock. */
     d->usart_rs = device_add_params(&i8251_device, (void *) 0);

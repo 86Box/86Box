@@ -241,7 +241,11 @@ i8251_chip_receive(void *priv, uint8_t byte)
 static int
 i8251_chip_can_receive(void *priv)
 {
-    return !((i8251_t *) priv)->rx_ready;
+    i8251_t *dev = (i8251_t *) priv;
+
+    /* A device pushing through the endpoint must not consume its byte when
+       the receiver is disabled: i8251_receive() would drop it. */
+    return !dev->rx_ready && (dev->command & 0x04);
 }
 
 static void
