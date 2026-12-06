@@ -1292,7 +1292,7 @@ pc98_pit_reclock(pc98_mb_t *d, uint64_t pit_clock)
         return;
 
     const uint64_t pit_const = (uint64_t) ((cpuclock / (double) pit_clock) * (double) (1ULL << 32));
-    pit_set_pit_const(d->pit, pit_const);
+    pit_devs[0].set_pit_const(d->pit, pit_const);
     if (!d->pit_fast)
         timer_set_delay_u64(&((pit_t *) d->pit)->callback_timer, pit_const >> 1);
 }
