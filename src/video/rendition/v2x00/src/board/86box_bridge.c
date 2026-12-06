@@ -735,13 +735,13 @@ static void rdv86_debug_poll(rdv86 *d) {
 }
 #endif
 
-static void rdv86_run_engine(rdv86 *d, unsigned budget) {
+static void rdv86_run_engine(rdv86 *d, unsigned budget, bool work_confirmed) {
     if (d->engine_sclk_debt) {
         const uint64_t pay = d->engine_sclk_debt < budget ? d->engine_sclk_debt : budget;
         d->engine_sclk_debt -= pay;
         budget -= (unsigned)pay;
     }
-    if (!budget || !rdv_board_work_pending(&d->board))
+    if (!budget || (!work_confirmed && !rdv_board_work_pending(&d->board)))
         return;
     const uint64_t clock_before = d->board.clock;
     d->engine_running = true;
@@ -782,7 +782,7 @@ static void rdv86_sync_engine_control(rdv86 *d) {
     if (clocks > d->engine_slice_accounted) {
         const unsigned budget = clocks - d->engine_slice_accounted;
         d->engine_slice_accounted = clocks;
-        rdv86_run_engine(d, budget);
+        rdv86_run_engine(d, budget, false);
         rdv86_update_irq(d);
     }
 }
@@ -792,7 +792,11 @@ static void rdv86_tick(void *opaque) {
 #ifdef RDV2X_DEBUG_MENU
     rdv86_debug_poll(d);
 #endif
-    const bool have_work = d->engine_sclk_debt > 0u || rdv_board_work_pending(&d->board);
+    const bool have_debt = d->engine_sclk_debt > 0u;
+    /* Clock budgeting only advances the fractional clock phase. Reuse a
+     * confirmed work check within this callback. Debt alone proves no work. */
+    const bool work_confirmed = !have_debt && rdv_board_work_pending(&d->board);
+    const bool have_work = have_debt || work_confirmed;
     if (have_work || d->engine_slice_accounted) {
         /* Work discovered on the idle tick receives a single active slice. */
         const unsigned elapsed = d->engine_timer_us == RDV86_IDLE_QUANTUM_US
@@ -801,7 +805,7 @@ static void rdv86_tick(void *opaque) {
         if (rdv_clock_budget(&d->engine_clock, elapsed, &d->engine_clock_phase, &budget) != RDV_OK)
             rdv86_report_board_fault(d, RDV_ERR_CONFIG);
         else if (budget > d->engine_slice_accounted)
-            rdv86_run_engine(d, budget - d->engine_slice_accounted);
+            rdv86_run_engine(d, budget - d->engine_slice_accounted, work_confirmed);
     }
     rdv86_update_irq(d);
 #ifdef RDV86_TRACE_LEGACY_VGA
@@ -963,7 +967,7 @@ static void rdv86_native_poll(void *opaque) {
     }
     /* RDV-EVID-131: vertical retrace latches VertIntr independently of its
      * enable bit. The PCI line follows the current interrupt-enable mask. */
-    const bool old_retrace = (rdv_native_crtc_vga_status(c) & 8u) != 0u;
+    const uint32_t previous_line = c->line;
     if (c->pll_settle_us > 0.0) {
         c->pll_settle_us -= c->line_us;
         if (c->pll_settle_us < 0.0)
@@ -975,12 +979,13 @@ static void rdv86_native_poll(void *opaque) {
         rdv_fabric_set_blank(&d->board.fabric, c->line >= c->height);
         rdv86_update_scanout_timing(d);
     }
-    if (!old_retrace && (rdv_native_crtc_vga_status(c) & 8u)) {
+    if (c->line != previous_line && c->line == rdv_native_crtc_vsync_start(c)) {
         d->board.interrupt_status |= 1u;
         d->board.device.risc.riscintr |= 1u;
         rdv86_update_irq(d);
     }
-    rdv86_native_draw_scanline(d);
+    if (c->line <= c->height)
+        rdv86_native_draw_scanline(d);
     timer_on_auto(&d->native_timer, c->line_us);
 }
 
