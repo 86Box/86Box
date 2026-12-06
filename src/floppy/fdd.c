@@ -43,6 +43,9 @@
 #include <86box/fdd_imd.h>
 #include <86box/fdd_img.h>
 #include <86box/fdd_pcjs.h>
+#include <86box/fdd_pfi.h>
+#include <86box/fdd_pri.h>
+#include <86box/fdd_psi.h>
 #include <86box/fdd_mfm.h>
 #include <86box/fdd_td0.h>
 #include <86box/fdd_tape.h>
@@ -163,6 +166,9 @@ static const struct
     { "IMG",  img_load,  img_close,  -1 },
     { "JSON", pcjs_load, pcjs_close, -1 },
     { "MFM",  mfm_load,  mfm_close,  -1 },
+    { "PFI",  pfi_load,  pfi_close,  -1 },
+    { "PRI",  pri_load,  pri_close,  -1 },
+    { "PSI",  psi_load,  psi_close,  -1 },
     { "TD0",  td0_load,  td0_close,  -1 },
     { "VFD",  img_load,  img_close,  -1 },
     { "XDF",  img_load,  img_close,  -1 },
