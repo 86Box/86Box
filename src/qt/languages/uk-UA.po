@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-06 09:12+0000\n"
+"PO-Revision-Date: 2026-12-06 09:17+0000\n"
 "Last-Translator: Broifonn_9 <molodchina812@gmail.com>\n"
 "Language-Team: Ukrainian <https://weblate.86box.net/projects/86box/86box/uk/>"
 "\n"
@@ -384,19 +384,15 @@ msgstr "Перезавантажити пр&истрій"
 msgid "Send MIDI &command"
 msgstr "Відправити &команду MIDI"
 
-#, fuzzy
 msgid "&GM System On"
 msgstr "Вмикнути систему &GM"
 
-#, fuzzy
 msgid "G&S Reset"
 msgstr "Перезавантажити G&S"
 
-#, fuzzy
 msgid "&XG System On"
 msgstr "Вмикнути систему &XG"
 
-#, fuzzy
 msgid "&MT-32 Reset"
 msgstr "Перезавантажити &MT-32"
 
@@ -1341,11 +1337,9 @@ msgstr ""
 msgid "Network:"
 msgstr "Мережа:"
 
-#, fuzzy
 msgid "Socket %1"
 msgstr "Слот %1"
 
-#, fuzzy
 msgid "Socket %1: %2"
 msgstr "Слот %1: %2"
 
@@ -3705,9 +3699,8 @@ msgstr "&Вилучити %1"
 msgid "&Unmute"
 msgstr "&Увімкнути звук"
 
-#, fuzzy
 msgid "Exact 80-bit FPU arithmetic (SoftFloat)"
-msgstr "FPU Softfloat"
+msgstr "Точна 80-бітна арифметика FPU (Softfloat)"
 
 msgid "[Generic] RAM Disk (max. speed)"
 msgstr "[Стандартний] ОЗП-диск (макс. швидкість)"
@@ -5724,52 +5717,52 @@ msgid "Relative"
 msgstr ""
 
 msgid "Unit of measure (DS1-7)"
-msgstr ""
+msgstr "Одиниця виміру (DS1-7)"
 
 msgid "Inches"
-msgstr ""
+msgstr "Дюйми"
 
 msgid "Millimeters"
-msgstr ""
+msgstr "Міліметри"
 
 msgid "Always transmit (DS1-8)"
-msgstr ""
+msgstr "Завжди передавати (DS1-8)"
 
 msgid "Baud rate (DS2-1..3)"
-msgstr ""
+msgstr "Швидкість передачі даних (DS2-1..3)"
 
 msgid "Parity (DS2-4,5)"
-msgstr ""
+msgstr "Парність (DS2-4,5)"
 
 msgid "Odd"
-msgstr ""
+msgstr "Непарна"
 
 msgid "Even"
-msgstr ""
+msgstr "Парна"
 
 msgid "Stop bits (DS2-6)"
-msgstr ""
+msgstr "Зупинні біти (DS2-6)"
 
 msgid "DSR monitor (DS2-7)"
-msgstr ""
+msgstr "Монітор DSR (DS2-7)"
 
 msgid "Data length (DS2-8)"
-msgstr ""
+msgstr "Довжина даних (DS2-8)"
 
 msgid "7 bits"
-msgstr ""
+msgstr "7 бітів"
 
 msgid "8 bits"
-msgstr ""
+msgstr "8 бітів"
 
 msgid "Transfer rate (DS3-1..3)"
-msgstr ""
+msgstr "Швидкість передачі (DS3-1..3)"
 
 msgid "Maximum"
-msgstr ""
+msgstr "Максимальна"
 
 msgid "Origin location (DS3-4)"
-msgstr ""
+msgstr "Місце походження (DS3-4)"
 
 msgid "Upper left"
 msgstr ""
@@ -6114,13 +6107,13 @@ msgid "Video input digitizer"
 msgstr ""
 
 msgid "Graphics Card"
-msgstr ""
+msgstr "Графічна карта"
 
 msgid "Graphics Adapter"
-msgstr ""
+msgstr "Графічний адаптер"
 
 msgid "Color Graphics Option"
-msgstr ""
+msgstr "Опція кольорової графіки"
 
 msgid "Video input decoder"
 msgstr ""
@@ -6141,13 +6134,14 @@ msgid "Allow packed RGB palette reads"
 msgstr ""
 
 msgid "Enable VPX 3225D video pixel decoder"
-msgstr ""
+msgstr "Увімкнути відеопіксельний декодер VPX 3225D"
 
 msgid "16-bit (bottom pins closed - AT-class 16-bit slots only)"
 msgstr ""
 
 msgid "A00 (Japanese)"
-msgstr ""
+msgstr "A00 (японське)"
 
+#, fuzzy
 msgid "A02 (European)"
-msgstr ""
+msgstr "A02 (європейське)"
