@@ -649,6 +649,13 @@ s3_savage_render_tiled(svga_t *svga)
     uint32_t        rowb;
     int             lut   = svga->lut_map;
 
+    /* The frame a page flip brought up starts to show: the triangles
+       queued before the flip must be drawn by now (normally they are). */
+    if (dev->flip_sync_pending) {
+        dev->flip_sync_pending = 0;
+        s3_savage_3d_wait_job(dev, dev->flip_sync_job);
+    }
+
     if (((svga->displine + svga->y_add) < 0) || (svga->monitor->target_buffer == NULL) ||
         (svga->monitor->target_buffer->line[svga->displine + svga->y_add] == NULL))
         return;
@@ -682,57 +689,112 @@ s3_savage_render_tiled(svga_t *svga)
     rowb = base + (((uint32_t) (y >> 4) * tiles) << 11) + (((uint32_t) (y & 15) >> 3) << 10) +
            ((uint32_t) (y & 7) << (2 + sh));
 
-    if (bpb == 4) {
-        for (int x = 0, g = 0; x < hdisp; x += 4, g++) {
-            uint32_t a = (rowb + (((uint32_t) g >> gsh) << 11) + (((uint32_t) g & gmsk) << 7)) & mask;
-            int      n = ((hdisp - x) < 4) ? (hdisp - x) : 4;
+    {
+        int      h4      = hdisp & ~3;
+        uint32_t g_last  = (hdisp > 0) ? (uint32_t) ((hdisp - 1) >> 2) : 0;
+        uint32_t max_off = ((g_last >> gsh) << 11) + ((g_last & gmsk) << (2 + sh));
+        int      no_wrap = (hdisp > 0) && (rowb <= lim) && (max_off <= (lim - rowb));
 
-            if (a <= lim) {
-                const uint32_t *s = (const uint32_t *) &vram[a];
+        if (bpb == 4) {
+            if (no_wrap && !lut) {
+                for (int x = 0, g = 0; x < h4; x += 4, g++) {
+                    uint32_t        a = rowb + (((uint32_t) g >> gsh) << 11) + (((uint32_t) g & gmsk) << 7);
+                    const uint32_t *s = (const uint32_t *) &vram[a];
 
-                if (lut) {
-                    for (int i = 0; i < n; i++)
-                        p[x + i] = s3_savage_lut(svga, s[i] & 0xffffff);
-                } else if (n == 4) {
                     p[x]     = s[0] & 0xffffff;
                     p[x + 1] = s[1] & 0xffffff;
                     p[x + 2] = s[2] & 0xffffff;
                     p[x + 3] = s[3] & 0xffffff;
-                } else {
-                    for (int i = 0; i < n; i++)
-                        p[x + i] = s[i] & 0xffffff;
+                }
+                if (h4 < hdisp) {
+                    uint32_t        a = rowb + (((uint32_t) (h4 >> 2) >> gsh) << 11) + (((uint32_t) (h4 >> 2) & gmsk) << 7);
+                    const uint32_t *s = (const uint32_t *) &vram[a];
+
+                    for (int i = 0; i < (hdisp - h4); i++)
+                        p[h4 + i] = s[i] & 0xffffff;
+                }
+            } else if (lut) {
+                for (int x = 0, g = 0; x < hdisp; x += 4, g++) {
+                    uint32_t a = (rowb + (((uint32_t) g >> gsh) << 11) + (((uint32_t) g & gmsk) << 7)) & mask;
+                    int      n = ((hdisp - x) < 4) ? (hdisp - x) : 4;
+
+                    if (a <= lim) {
+                        const uint32_t *s = (const uint32_t *) &vram[a];
+
+                        for (int i = 0; i < n; i++)
+                            p[x + i] = s3_savage_lut(svga, s[i] & 0xffffff);
+                    } else {
+                        for (int i = 0; i < n; i++)
+                            p[x + i] = svga_lookup_lut_ram(svga, *(const uint32_t *) &vram[(a + (i << 2)) & mask] & 0xffffff);
+                    }
                 }
             } else {
-                for (int i = 0; i < n; i++)
-                    p[x + i] = svga_lookup_lut_ram(svga, *(const uint32_t *) &vram[(a + (i << 2)) & mask] & 0xffffff);
+                for (int x = 0, g = 0; x < hdisp; x += 4, g++) {
+                    uint32_t a = (rowb + (((uint32_t) g >> gsh) << 11) + (((uint32_t) g & gmsk) << 7)) & mask;
+                    int      n = ((hdisp - x) < 4) ? (hdisp - x) : 4;
+
+                    if (a <= lim) {
+                        const uint32_t *s = (const uint32_t *) &vram[a];
+
+                        for (int i = 0; i < n; i++)
+                            p[x + i] = s[i] & 0xffffff;
+                    } else {
+                        for (int i = 0; i < n; i++)
+                            p[x + i] = *(const uint32_t *) &vram[(a + (i << 2)) & mask] & 0xffffff;
+                    }
+                }
             }
-        }
-    } else {
-        const uint32_t *conv = (svga->bpp == 15) ? video_15to32 : video_16to32;
-        uint32_t        cm   = (svga->bpp == 15) ? 0x7fff : 0xffff;
+        } else {
+            const uint32_t *conv = (svga->bpp == 15) ? video_15to32 : video_16to32;
+            uint32_t        cm   = (svga->bpp == 15) ? 0x7fff : 0xffff;
 
-        for (int x = 0, g = 0; x < hdisp; x += 4, g++) {
-            uint32_t a = (rowb + (((uint32_t) g >> gsh) << 11) + (((uint32_t) g & gmsk) << 6)) & mask & ~1;
-            int      n = ((hdisp - x) < 4) ? (hdisp - x) : 4;
+            if (no_wrap && !lut) {
+                for (int x = 0, g = 0; x < h4; x += 4, g++) {
+                    uint32_t        a = (rowb + (((uint32_t) g >> gsh) << 11) + (((uint32_t) g & gmsk) << 6)) & ~1u;
+                    const uint16_t *s = (const uint16_t *) &vram[a];
 
-            if (a <= lim) {
-                const uint16_t *s = (const uint16_t *) &vram[a];
-
-                if (lut) {
-                    for (int i = 0; i < n; i++)
-                        p[x + i] = s3_savage_lut(svga, conv[s[i] & cm]);
-                } else if (n == 4) {
                     p[x]     = conv[s[0] & cm];
                     p[x + 1] = conv[s[1] & cm];
                     p[x + 2] = conv[s[2] & cm];
                     p[x + 3] = conv[s[3] & cm];
-                } else {
-                    for (int i = 0; i < n; i++)
-                        p[x + i] = conv[s[i] & cm];
+                }
+                if (h4 < hdisp) {
+                    uint32_t        a = (rowb + (((uint32_t) (h4 >> 2) >> gsh) << 11) + (((uint32_t) (h4 >> 2) & gmsk) << 6)) & ~1u;
+                    const uint16_t *s = (const uint16_t *) &vram[a];
+
+                    for (int i = 0; i < (hdisp - h4); i++)
+                        p[h4 + i] = conv[s[i] & cm];
+                }
+            } else if (lut) {
+                for (int x = 0, g = 0; x < hdisp; x += 4, g++) {
+                    uint32_t a = (rowb + (((uint32_t) g >> gsh) << 11) + (((uint32_t) g & gmsk) << 6)) & mask & ~1;
+                    int      n = ((hdisp - x) < 4) ? (hdisp - x) : 4;
+
+                    if (a <= lim) {
+                        const uint16_t *s = (const uint16_t *) &vram[a];
+
+                        for (int i = 0; i < n; i++)
+                            p[x + i] = s3_savage_lut(svga, conv[s[i] & cm]);
+                    } else {
+                        for (int i = 0; i < n; i++)
+                            p[x + i] = svga_lookup_lut_ram(svga, conv[*(const uint16_t *) &vram[(a + (i << 1)) & mask] & cm]);
+                    }
                 }
             } else {
-                for (int i = 0; i < n; i++)
-                    p[x + i] = svga_lookup_lut_ram(svga, conv[*(const uint16_t *) &vram[(a + (i << 1)) & mask] & cm]);
+                for (int x = 0, g = 0; x < hdisp; x += 4, g++) {
+                    uint32_t a = (rowb + (((uint32_t) g >> gsh) << 11) + (((uint32_t) g & gmsk) << 6)) & mask & ~1;
+                    int      n = ((hdisp - x) < 4) ? (hdisp - x) : 4;
+
+                    if (a <= lim) {
+                        const uint16_t *s = (const uint16_t *) &vram[a];
+
+                        for (int i = 0; i < n; i++)
+                            p[x + i] = conv[s[i] & cm];
+                    } else {
+                        for (int i = 0; i < n; i++)
+                            p[x + i] = conv[*(const uint16_t *) &vram[(a + (i << 1)) & mask] & cm];
+                    }
+                }
             }
         }
     }
@@ -1114,9 +1176,10 @@ s3_savage_updatemapping(savage_t *dev)
     name##_readb(uint32_t addr, void *priv)                                                                  \
     {                                                                                                        \
         savage_t *dev = (savage_t *) priv;                                                                   \
+        uint32_t  a   = name##_addr(dev, addr);                                                              \
                                                                                                              \
-        s3_savage_engine_sync_vram(dev, name##_addr(dev, addr & ~3), 8, 0);                                  \
-        return dev->svga.vram[name##_addr(dev, addr)];                                                       \
+        s3_savage_engine_sync_vram(dev, a, 1, 0);                                                            \
+        return dev->svga.vram[a];                                                                            \
     }                                                                                                        \
                                                                                                              \
     static uint16_t                                                                                          \
@@ -1124,11 +1187,15 @@ s3_savage_updatemapping(savage_t *dev)
     {                                                                                                        \
         savage_t *dev  = (savage_t *) priv;                                                                  \
         uint8_t  *vram = dev->svga.vram;                                                                     \
+        uint32_t  a;                                                                                         \
                                                                                                              \
-        s3_savage_engine_sync_vram(dev, name##_addr(dev, addr & ~3), 8, 0);                                  \
-        if (addr & 1)                                                                                        \
+        if (addr & 1) {                                                                                      \
+            s3_savage_engine_sync_vram(dev, name##_addr(dev, addr & ~3), 8, 0);                              \
             return vram[name##_addr(dev, addr)] | (vram[name##_addr(dev, addr + 1)] << 8);                   \
-        return *(uint16_t *) &vram[name##_addr(dev, addr)];                                                  \
+        }                                                                                                    \
+        a = name##_addr(dev, addr);                                                                          \
+        s3_savage_engine_sync_vram(dev, a, 2, 0);                                                            \
+        return *(uint16_t *) &vram[a];                                                                       \
     }                                                                                                        \
                                                                                                              \
     static uint32_t                                                                                          \
@@ -1137,14 +1204,17 @@ s3_savage_updatemapping(savage_t *dev)
         savage_t *dev  = (savage_t *) priv;                                                                  \
         uint8_t  *vram = dev->svga.vram;                                                                     \
         uint32_t  ret  = 0;                                                                                  \
+        uint32_t  a;                                                                                         \
                                                                                                              \
-        s3_savage_engine_sync_vram(dev, name##_addr(dev, addr & ~3), 8, 0);                                  \
         if (addr & 3) {                                                                                      \
+            s3_savage_engine_sync_vram(dev, name##_addr(dev, addr & ~3), 8, 0);                              \
             for (int i = 0; i < 4; i++)                                                                      \
                 ret |= (uint32_t) vram[name##_addr(dev, addr + i)] << (i << 3);                              \
             return ret;                                                                                      \
         }                                                                                                    \
-        return *(uint32_t *) &vram[name##_addr(dev, addr)];                                                  \
+        a = name##_addr(dev, addr);                                                                          \
+        s3_savage_engine_sync_vram(dev, a, 4, 0);                                                            \
+        return *(uint32_t *) &vram[a];                                                                       \
     }                                                                                                        \
                                                                                                              \
     static inline void                                                                                       \
@@ -1160,9 +1230,11 @@ s3_savage_updatemapping(savage_t *dev)
     name##_writeb(uint32_t addr, uint8_t val, void *priv)                                                    \
     {                                                                                                        \
         savage_t *dev = (savage_t *) priv;                                                                   \
+        uint32_t  a   = name##_addr(dev, addr);                                                              \
                                                                                                              \
-        s3_savage_engine_sync_vram(dev, name##_addr(dev, addr & ~3), 8, 1);                                  \
-        name##_putb(dev, addr, val);                                                                         \
+        s3_savage_engine_sync_vram(dev, a, 1, 1);                                                            \
+        dev->svga.vram[a]              = val;                                                                \
+        dev->svga.changedvram[a >> 12] = changeframecount;                                                   \
     }                                                                                                        \
                                                                                                              \
     static void                                                                                              \
@@ -1171,13 +1243,14 @@ s3_savage_updatemapping(savage_t *dev)
         savage_t *dev = (savage_t *) priv;                                                                   \
         uint32_t  a;                                                                                         \
                                                                                                              \
-        s3_savage_engine_sync_vram(dev, name##_addr(dev, addr & ~3), 8, 1);                                  \
         if (addr & 1) {                                                                                      \
+            s3_savage_engine_sync_vram(dev, name##_addr(dev, addr & ~3), 8, 1);                              \
             name##_putb(dev, addr, val & 0xff);                                                              \
             name##_putb(dev, addr + 1, val >> 8);                                                            \
             return;                                                                                          \
         }                                                                                                    \
-        a                                = name##_addr(dev, addr);                                           \
+        a = name##_addr(dev, addr);                                                                          \
+        s3_savage_engine_sync_vram(dev, a, 2, 1);                                                            \
         *(uint16_t *) &dev->svga.vram[a] = val;                                                              \
         dev->svga.changedvram[a >> 12]   = changeframecount;                                                 \
     }                                                                                                        \
@@ -1188,13 +1261,14 @@ s3_savage_updatemapping(savage_t *dev)
         savage_t *dev = (savage_t *) priv;                                                                   \
         uint32_t  a;                                                                                         \
                                                                                                              \
-        s3_savage_engine_sync_vram(dev, name##_addr(dev, addr & ~3), 8, 1);                                  \
         if (addr & 3) {                                                                                      \
+            s3_savage_engine_sync_vram(dev, name##_addr(dev, addr & ~3), 8, 1);                              \
             for (int i = 0; i < 4; i++)                                                                      \
                 name##_putb(dev, addr + i, val >> (i << 3));                                                 \
             return;                                                                                          \
         }                                                                                                    \
-        a                                = name##_addr(dev, addr);                                           \
+        a = name##_addr(dev, addr);                                                                          \
+        s3_savage_engine_sync_vram(dev, a, 4, 1);                                                            \
         *(uint32_t *) &dev->svga.vram[a] = val;                                                              \
         dev->svga.changedvram[a >> 12]   = changeframecount;                                                 \
     }
