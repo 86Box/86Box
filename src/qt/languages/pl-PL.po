@@ -796,8 +796,8 @@ msgstr "Sygnał testowy"
 msgid "Audio or video file"
 msgstr "Plik audio lub wideo"
 
-msgid "Stream URL (http://, https://, rtp://...)"
-msgstr "Strumień sieciowy (http://, https://, rtp://...)"
+msgid "Stream URL (http://, https://, rtp://…)"
+msgstr "Strumień sieciowy (http://, https://, rtp://…)"
 
 msgid "Audio of the video input set in the display settings"
 msgstr "Dźwięk z wejścia wideo ustawione w ustawieniach ekranu"

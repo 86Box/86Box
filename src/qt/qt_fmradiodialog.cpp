@@ -207,7 +207,7 @@ FMRadioDialog::updateRow(int row)
             break;
         case FM_RADIO_SOURCE_STREAM:
             path->setEnabled(true);
-            path->setPlaceholderText(tr("Stream URL (http://, https://, rtp://...)"));
+            path->setPlaceholderText(tr("Stream URL (http://, https://, rtp://…)"));
             browse->setEnabled(false);
             break;
         case FM_RADIO_SOURCE_VIDEO_INPUT:

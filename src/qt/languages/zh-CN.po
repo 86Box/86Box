@@ -785,7 +785,7 @@ msgstr "测试音"
 msgid "Audio or video file"
 msgstr "音频或视频文件"
 
-msgid "Stream URL (http://, https://, rtp://...)"
+msgid "Stream URL (http://, https://, rtp://…)"
 msgstr "推流 URL (http://、https://、rtp:// 等)"
 
 msgid "Audio of the video input set in the display settings"

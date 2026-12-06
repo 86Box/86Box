@@ -795,7 +795,7 @@ msgstr "Test tonu"
 msgid "Audio or video file"
 msgstr "Ses veya video dosyası"
 
-msgid "Stream URL (http://, https://, rtp://...)"
+msgid "Stream URL (http://, https://, rtp://…)"
 msgstr ""
 
 msgid "Audio of the video input set in the display settings"

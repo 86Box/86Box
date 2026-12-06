@@ -222,7 +222,7 @@ TVStationsDialog::updateRow(int row)
             break;
         case TV_STATION_SOURCE_STREAM:
             path->setEnabled(true);
-            path->setPlaceholderText(tr("Stream URL (http://, https://, rtp://...)"));
+            path->setPlaceholderText(tr("Stream URL (http://, https://, rtp://…)"));
             browse->setEnabled(false);
             break;
         case TV_STATION_SOURCE_IMAGE:

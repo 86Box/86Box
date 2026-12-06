@@ -797,8 +797,8 @@ msgstr "Тестовий тон"
 msgid "Audio or video file"
 msgstr "Аудіо- або відеофайл"
 
-msgid "Stream URL (http://, https://, rtp://...)"
-msgstr "URL-адреса потоку (http://, https://, rtp://...)"
+msgid "Stream URL (http://, https://, rtp://…)"
+msgstr "URL-адреса потоку (http://, https://, rtp://…)"
 
 msgid "Audio of the video input set in the display settings"
 msgstr "Аудіо відеовходу, заданого в налаштуванні дисплея"
