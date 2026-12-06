@@ -40,7 +40,6 @@
 #include <86box/video.h>
 #include <86box/vid_pc98.h>
 #include <86box/pc98_ppi8255.h>
-#include <86box/pc98_i8251.h>
 #include <86box/pc98_log.h>
 #include <86box/pc98_mouse.h>
 #include <86box/plat.h>
@@ -755,11 +754,11 @@ pc98_rs_recalc_irq(pc98_mb_t *d)
 {
     uint8_t pending = 0;
     uint8_t status  = i8251_get_status(d->usart_rs);
-    if ((d->rs_irq_mask & 1) && (status & PC98_I8251_ST_RXRDY))
+    if ((d->rs_irq_mask & 1) && (status & I8251_ST_RXRDY))
         pending = 1;
-    if ((d->rs_irq_mask & 2) && (status & PC98_I8251_ST_TXRDY))
+    if ((d->rs_irq_mask & 2) && (status & I8251_ST_TXRDY))
         pending = 1;
-    if ((d->rs_irq_mask & 4) && (status & PC98_I8251_ST_TXE))
+    if ((d->rs_irq_mask & 4) && (status & I8251_ST_TXEMPTY))
         pending = 1;
     d->rs_irq_pending = pending;
     if (pending)

@@ -344,6 +344,16 @@ extern void      serial_set_lsr_callback(serial_t *dev, void (*callback)(serial_
 extern serial_endpoint_t *i8251_endpoint(void *priv);
 typedef void (*i8251_line_cb)(void *opaque, int level);
 
+/* Status byte layout of i8251_get_status()/the control-port read. */
+#define I8251_ST_TXRDY   0x01
+#define I8251_ST_RXRDY   0x02
+#define I8251_ST_TXEMPTY 0x04
+#define I8251_ST_PE      0x08
+#define I8251_ST_OE      0x10
+#define I8251_ST_FE      0x20
+#define I8251_ST_SYNDET  0x40
+#define I8251_ST_DSR     0x80
+
 /* Board-owned use: create the chip with device_add_params() and local's low
    byte at 0xff (no COM port), wire the ports through the _ctl accessors and
    pick the chip's seam up with i8251_endpoint(). */
