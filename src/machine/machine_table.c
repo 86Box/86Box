@@ -24935,7 +24935,7 @@ const machine_t machines[] = {
     },
     /* Has a National Semiconductor PC87309 Super I/O with an internal AMI KBC. */
     {
-        .name              = "[i440LX] QDI LEGEND-V",
+        .name              = "[i440LX] QDI Legend V",
         .internal_name     = "qdilegendv",
         .type              = MACHINE_TYPE_SLOT1,
         .chipset           = MACHINE_CHIPSET_INTEL_440LX,
@@ -24948,11 +24948,11 @@ const machine_t machines[] = {
             .package     = CPU_PKG_SLOT1,
             .block       = CPU_BLOCK_NONE,
             .min_bus     = 66666667,
-            .max_bus     = 66666667,
+            .max_bus     = 83333333,
             .min_voltage = 1800,
             .max_voltage = 3500,
-            .min_multi   = 2.0,
-            .max_multi   = 5.5
+            .min_multi   = 1.5,
+            .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
         .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB,
@@ -24979,7 +24979,7 @@ const machine_t machines[] = {
         .vid_device               = NULL,
         .snd_device               = NULL,
         .net_device               = NULL,
-        .aliases                  = { "QDI P6I440LX Legend V", "QDI Legend V", "" }
+        .aliases                  = { "OKI Legend V", "QDI LegenX V", "QDI P6I440LX", "" }
     },
 
     /* 440EX */
