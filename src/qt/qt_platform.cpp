@@ -73,7 +73,7 @@
 #    include <sys/ioctl.h>
 #    ifdef Q_OS_LINUX
 #        include <linux/fs.h>
-#        include "../plat/gamemode/gamemode_client.h"
+#        include <gamemode_client.h>
 #    endif
 #    ifdef Q_OS_MACOS
 #        include <sys/disk.h>
