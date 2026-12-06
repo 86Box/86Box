@@ -2,9 +2,7 @@
  * RDV-EVID-065, RDV-EVID-066, RDV-EVID-067: Stage 2D native CRTC test.
  */
 #include "rdv2x/native_crtc.h"
-#ifdef RDV2X_THREADED_PIXELS
 #include "../src/display/native_scanout.h"
-#endif
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
@@ -186,6 +184,33 @@ static void test_horizontal_phase_and_status(void) {
     assert((rdv_native_crtc_vga_status(&c) & 1u) == 0u);
 }
 
+static void test_vsync_edges(void) {
+    static const uint32_t modes[] = {0u, 1u << 13u, 1u << 17u, 1u << 19u};
+    static const unsigned front_porches[] = {0u, 9u, 63u};
+    for (unsigned mode = 0u; mode < sizeof(modes) / sizeof(modes[0]); ++mode) {
+        for (unsigned i = 0u; i < sizeof(front_porches) / sizeof(front_porches[0]); ++i) {
+            rdv_native_crtc c;
+            rdv_native_crtc_init(&c);
+            assert(rdv_native_crtc_write(&c, 0x88, 4, test_horz()));
+            assert(rdv_native_crtc_write(&c, 0x8c, 4, 479u | (32u << 11u) |
+                                         ((i ? 7u : 0u) << 17u) | (front_porches[i] << 20u)));
+            assert(rdv_native_crtc_write(&c, 0x84, 4, 0x1c02u | modes[mode]));
+            assert(c.timing_valid && c.total_lines != 0u);
+            assert(rdv_native_crtc_vsync_start(&c) == 481u + front_porches[i]);
+            unsigned edges = 0u;
+            while (c.completed_frames < 2u) {
+                const bool before = (rdv_native_crtc_vga_status(&c) & 8u) != 0u;
+                const uint32_t previous_line = c.line;
+                rdv_native_crtc_advance_line(&c);
+                const bool rising = c.line != previous_line && c.line == rdv_native_crtc_vsync_start(&c);
+                assert(rising == (!before && (rdv_native_crtc_vga_status(&c) & 8u) != 0u));
+                edges += rising;
+            }
+            assert(edges == 2u);
+        }
+    }
+}
+
 static void test_user_observed_mode_sequence(void) {
     static const uint8_t modes[] = {2u, 1u, 2u, 0u, 1u};
     rdv_native_crtc c;
@@ -231,6 +256,36 @@ static void test_rgb565_scanline_conversion(void) {
                 const uint32_t expected =
                     ((bgr ? blue : red) << 16u) | (green << 8u) | (bgr ? red : blue);
                 assert(rgb[x] == expected);
+            }
+        }
+    }
+
+    uint32_t palette[256];
+    for (unsigned i = 0; i < 256u; ++i)
+        palette[i] = (i * 0x0054a137u) & 0x00ffffffu;
+    c.cursor.command1 = 0x20u;
+    for (unsigned bgr = 0u; bgr < 2u; ++bgr) {
+        c.ctl = 4u | (bgr << 15u);
+        for (unsigned contiguous = 0u; contiguous < 2u; ++contiguous) {
+            const uint8_t mask = contiguous ? 0xbdu : 0xffu;
+            const unsigned rb_shift = contiguous ? 0u : 3u;
+            const unsigned green_shift = contiguous ? 0u : 2u;
+            const uint32_t high_mask = bgr ? 0x0000ffu : 0xff0000u;
+            const uint32_t low_mask = bgr ? 0xff0000u : 0x0000ffu;
+            c.cursor.command2 = (uint8_t)(contiguous << 2u);
+            rdv_native_dac_ramp ramp = {0};
+            for (unsigned y = 0u; y < ROWS; ++y) {
+                rgb[WIDTH] = UINT32_MAX;
+                assert(rdv_native_crtc_render_dac(&c, &ramp, vram, sizeof(vram),
+                                                  palette, mask, y, rgb, WIDTH));
+                assert(rgb[WIDTH] == UINT32_MAX);
+                for (unsigned x = 0u; x < WIDTH; ++x) {
+                    const uint16_t pixel = (uint16_t)(y * WIDTH + x);
+                    const uint32_t high = palette[((pixel >> 11u) << rb_shift) & mask] & high_mask;
+                    const uint32_t green = palette[(((pixel >> 5u) & 63u) << green_shift) & mask] & 0xff00u;
+                    const uint32_t low = palette[((pixel & 31u) << rb_shift) & mask] & low_mask;
+                    assert(rgb[x] == (high | green | low));
+                }
             }
         }
     }
@@ -328,6 +383,23 @@ static void test_argb_scanline_conversion(void) {
     assert(memcmp(expected, aliased, sizeof(expected)) == 0);
 }
 
+static void test_double_pixels(void) {
+    uint32_t storage[4096u + 8u];
+    for (unsigned offset = 0u; offset < 4u; ++offset) {
+        uint32_t *rgb = storage + offset + 1u;
+        for (unsigned width = 0u; width <= 2048u; ++width) {
+            rgb[-1] = UINT32_MAX;
+            for (unsigned x = 0u; x < width; ++x)
+                rgb[x] = x * UINT32_C(0x9e3779b9);
+            rgb[2u * width] = UINT32_MAX;
+            rdv_native_double_pixels(rgb, width);
+            assert(rgb[-1] == UINT32_MAX && rgb[2u * width] == UINT32_MAX);
+            for (unsigned x = 0u; x < 2u * width; ++x)
+                assert(rgb[x] == (x / 2u) * UINT32_C(0x9e3779b9));
+        }
+    }
+}
+
 #ifdef RDV2X_THREADED_PIXELS
 static void test_threaded_scanout_snapshots(void) {
     enum { WIDTH = 817, ROWS = 96, LINE_BYTES = WIDTH * 4, CURSOR_BASE = LINE_BYTES * ROWS };
@@ -408,10 +480,12 @@ int main(void) {
     test_vram_palette_and_bounds();
     test_rgb565_scanline_conversion();
     test_argb_scanline_conversion();
+    test_double_pixels();
     test_retrace_and_framebits();
     test_invalid_layout_and_pll();
     test_retrace_before_stride();
     test_horizontal_phase_and_status();
+    test_vsync_edges();
     test_user_observed_mode_sequence();
     puts("Stage 2D native CRTC tests passed");
     return 0;
