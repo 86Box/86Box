@@ -35,7 +35,7 @@ This works almost the same for on a Raspberry Pi
 2) apt update if necessary
 
 3) install git and almost all required packages
-	apt install git build-essential cmake extra-cmake-modules pkg-config ninja-build libfreetype-dev libsdl2-dev libpng-dev libopenal-dev librtmidi-dev libfluidsynth-dev libsndfile1-dev libserialport-dev libevdev-dev libxkbcommon-dev libxkbcommon-x11-dev libslirp-dev
+	apt install git build-essential cmake extra-cmake-modules pkg-config ninja-build libfreetype-dev libsdl3-dev libpng-dev libopenal-dev librtmidi-dev libfluidsynth-dev libsndfile1-dev libserialport-dev libevdev-dev libxkbcommon-dev libxkbcommon-x11-dev libslirp-dev
 	
 4) setup git and clone
 	git@github.com:86Box/86Box.git
