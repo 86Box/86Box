@@ -755,6 +755,7 @@ cpu_set(void)
 
     CPUID       = cpu_s->cpuid_model;
     is80c88     = (cpu_s->cpu_type == CPU_80C88);
+
     is8086      = (cpu_s->cpu_type > CPU_8088) && !is80c88 && (cpu_s->cpu_type != CPU_V20) && (cpu_s->cpu_type != CPU_188);
     is_mazovia  = (cpu_s->cpu_type == CPU_8086_MAZOVIA);
     is_nec      = (cpu_s->cpu_type == CPU_V20) || (cpu_s->cpu_type == CPU_V30);
