@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-06 09:17+0000\n"
+"PO-Revision-Date: 2026-12-06 09:18+0000\n"
 "Last-Translator: Hisuzu <185547947+sentogahara@users.noreply.github.com>\n"
 "Language-Team: Turkish <https://weblate.86box.net/projects/86box/86box/tr/>\n"
 "Language: tr-TR\n"
@@ -266,18 +266,20 @@ msgstr "Görüntüler"
 
 msgid "Virtual TV stations received by emulated TV tuners,\nsuch as the ones on the 3dfx Voodoo3 3500 TV and Bt848 cards."
 msgstr ""
+"Emüle edilen TV kartı tarafından alınan sanal TV kanalları,\n"
+"mesela 3dfx Voodoo3 3500 TV ve Bt848 kartlarında bulunanlar gibi."
 
 msgid "Raw YUYV video"
-msgstr ""
+msgstr "Ham YUYV videosu"
 
 msgid "Video files"
-msgstr ""
+msgstr "Video dosyaları"
 
 msgid "Channel %1"
-msgstr ""
+msgstr "Kanal %1"
 
 msgid "TV Stations"
-msgstr ""
+msgstr "TV İstasyonları"
 
 msgid "Stations broadcast to the emulated TV tuners of this machine, on the channels of the video standard set in the video input settings. Video files and network streams are decoded with FFmpeg. With no stations, the video input is broadcast on its RF channel."
 msgstr ""
