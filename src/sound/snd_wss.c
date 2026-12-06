@@ -239,7 +239,6 @@ wss_get_buffer(int32_t *buffer, uint16_t len, void *priv)
 {
     wss_t *wss = (wss_t *) priv;
 
-    sound_source_set_rate(wss->src_snd, (wss->ad1848.enable && wss->ad1848.freq > 0) ? (double) wss->ad1848.freq : 0.0);
     ad1848_update(&wss->ad1848);
     for (int c = 0; c < len * 2; c += 2) {
         buffer[c] += (int32_t) (low_fir_ad1848(0, (double) wss->ad1848.buffer[c]));
@@ -299,6 +298,7 @@ wss_init(UNUSED(const device_t *info))
     wss->src_snd      = sound_source_add_stream(I_NORMAL, wss_get_buffer, wss);
     sound_source_set_label(wss->src_snd, "WSS");
     wss->ad1848.clock = sound_source_get_pos_ptr(wss->src_snd);
+    ad1848_set_source(&wss->ad1848, wss->src_snd);
     sound_in_add_split_handler(wss_put_buffer, wss);
     sound_in_start_input();
 
@@ -409,6 +409,7 @@ ncr_audio_init(UNUSED(const device_t *info))
     wss->src_snd      = sound_source_add_stream(I_NORMAL, wss_get_buffer, wss);
     sound_source_set_label(wss->src_snd, "WSS");
     wss->ad1848.clock = sound_source_get_pos_ptr(wss->src_snd);
+    ad1848_set_source(&wss->ad1848, wss->src_snd);
     sound_in_add_split_handler(wss_put_buffer, wss);
     sound_in_start_input();
 

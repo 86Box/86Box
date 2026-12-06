@@ -813,8 +813,6 @@ ymf71x_get_buffer(int32_t *buffer, uint16_t len, void *priv)
         filters_set_rate(c, (double) sound_source_get_rate(((ymf71x_t *) priv)->src_wss));
     ymf71x_t *ymf71x = (ymf71x_t *) priv;
 
-    sound_source_set_rate(ymf71x->src_wss, (ymf71x->ad1848.enable && ymf71x->ad1848.freq > 0) ? (double) ymf71x->ad1848.freq : 0.0);
-
     /* wss part */
 
     /* Don't play audio if the WSS Playback analog or digital sections are powered down */
@@ -956,6 +954,7 @@ ymf71x_init(const device_t *info)
     ymf71x->src_wss      = sound_source_add_stream(I_NORMAL, ymf71x_get_buffer, ymf71x);
     sound_source_set_label(ymf71x->src_wss, "WSS");
     ymf71x->ad1848.clock = sound_source_get_pos_ptr(ymf71x->src_wss);
+    ad1848_set_source(&ymf71x->ad1848, ymf71x->src_wss);
     ymf71x->sb->src_snd   = sound_source_add_stream(I_NORMAL, ymf71x_get_sbpro_buffer, ymf71x);
     sound_source_set_label(ymf71x->sb->src_snd, "Sound Blaster");
     ymf71x->sb->dsp.clock = sound_source_get_pos_ptr(ymf71x->sb->src_snd);

@@ -82,6 +82,8 @@ typedef struct cmi8x38_dma_t {
     int      vol_r;
     int      pos;
     int32_t  buffer[SOUNDBUFLEN * 2];
+    void      *src;   /* each channel has a source at its own rate */
+    const int *clock; /* its position */
     uint64_t timer_latch;
     double   dma_latch;
 
@@ -112,7 +114,6 @@ typedef struct _cmi8x38_ {
 
     sb_t *sb;
     void *src_snd;
-    const int *clock;
     void *gameport;
     void *io_traps[TRAP_MAX];
 
@@ -1143,7 +1144,7 @@ cmi8x38_update(cmi8x38_t *dev, cmi8x38_dma_t *dma)
     int32_t            l     = (dma->out_fl * mixer->voice_l) * mixer->master_l;
     int32_t            r     = (dma->out_fr * mixer->voice_r) * mixer->master_r;
 
-    const int          clk   = SOUND_CLOCK(dev->clock, sound_pos_global);
+    const int clk = SOUND_CLOCK(dma->clock, sound_pos_global);
 
     for (; dma->pos < clk; dma->pos++) {
         dma->buffer[dma->pos * 2]     = l;
@@ -1596,22 +1597,20 @@ n4spk3d:
 static void
 cmi8x38_get_buffer(int32_t *buffer, uint16_t len, void *priv)
 {
-    cmi8x38_t *dev = (cmi8x38_t *) priv;
+    cmi8x38_dma_t *dma = (cmi8x38_dma_t *) priv;
+    cmi8x38_t     *dev = dma->dev;
 
-    /* Update wave playback channels. */
-    cmi8x38_update(dev, &dev->dma[0]);
-    cmi8x38_update(dev, &dev->dma[1]);
+    /* Update wave playback channel. */
+    cmi8x38_update(dev, dma);
 
     /* Apply wave mute. */
     if (!(dev->io_regs[0x24] & 0x40)) {
         /* Fill buffer. */
-        for (uint16_t c = 0; c < len * 2; c++) {
-            buffer[c] += dev->dma[0].buffer[c];
-            buffer[c] += dev->dma[1].buffer[c];
-        }
+        for (int c = 0; c < len * 2; c++)
+            buffer[c] += dma->buffer[c];
     }
 
-    dev->dma[0].pos = dev->dma[1].pos = 0;
+    dma->pos = 0;
 }
 
 static void
@@ -1657,6 +1656,8 @@ cmi8x38_speed_changed(void *priv)
         dev->dma[i].rate        = freq; /* for the recording resampler */
         freq                    = 1000000.0 / freq;
         dev->dma[i].timer_latch = (uint64_t) ((double) TIMER_USEC * freq);
+        /* The channel's source runs at its rate, set when the guest writes it. */
+        sound_source_set_rate(dev->dma[i].src, dev->dma[i].rate);
 
         /* Calculate channel count and set DMA timer period. */
         if ((dev->type == CMEDIA_CMI8338) || (i == 0)) { /* multi-channel requires channel 1 */
@@ -1786,8 +1787,15 @@ cmi8x38_init(const device_t *info)
 
     /* Initialize playback handler and CD audio filter. */
     sound_in_add_split_handler(cmi8x38_put_buffer, dev); /* recording */
-    dev->src_snd = sound_source_add_stream(I_NORMAL, cmi8x38_get_buffer, dev);
-    dev->clock   = sound_source_get_pos_ptr(dev->src_snd);
+    dev->src_snd = sound_source_add_stream(I_NORMAL, cmi8x38_get_buffer, &dev->dma[0]);
+    sound_source_set_label(dev->src_snd, "Channel 0");
+    dev->dma[0].src   = dev->src_snd;
+    dev->dma[0].clock = sound_source_get_pos_ptr(dev->src_snd);
+    /* After the other sources, so that their saved gains keep their meaning. */
+    dev->dma[1].src = sound_source_add_stream(I_NORMAL, cmi8x38_get_buffer, &dev->dma[1]);
+    sound_source_set_label(dev->dma[1].src, "Channel 1");
+    dev->dma[1].clock = sound_source_get_pos_ptr(dev->dma[1].src);
+    cmi8x38_speed_changed(dev);
     sound_set_cd_audio_filter(sb16_awe32_filter_cd_audio, dev->sb);
 
     /* Initialize game port. */
@@ -1825,6 +1833,7 @@ cmi8x38_close(void *priv)
     cmi8x38_adc_input(dev);
 
     sound_source_remove(dev->src_snd);
+    sound_source_remove(dev->dma[1].src);
     free(dev);
 }
 

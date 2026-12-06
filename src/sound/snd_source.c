@@ -172,7 +172,15 @@ sound_source_class_pending(const uint8_t stream)
 uint64_t
 sound_source_offset_delay(pc_timer_t *timer, uint64_t latch)
 {
-    const sound_source_t *ref = sound_source_class_first(I_NORMAL + 1);
+    return sound_source_phase_delay(sound_source_class_first(I_NORMAL + 1), timer, latch);
+}
+
+/* The same against one source, for a card timer running at that source's
+   rate: halfway between two of its samples. */
+uint64_t
+sound_source_phase_delay(void *priv, pc_timer_t *timer, uint64_t latch)
+{
+    const sound_source_t *ref = (sound_source_t *) priv;
     int64_t               period;
     int64_t               diff;
 
