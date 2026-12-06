@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-06 09:19+0000\n"
+"PO-Revision-Date: 2026-12-06 09:20+0000\n"
 "Last-Translator: Mika Zhang <3404433734@qq.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
@@ -4377,7 +4377,7 @@ msgid "DVD speed:"
 msgstr "DVD 速度："
 
 msgid "HD/BD speed:"
-msgstr "HD/BD速度："
+msgstr "HD/BD 速度："
 
 msgid "Software-initiated poweroff device (IBM 5140)"
 msgstr "软控制关机设备（IBM 5140）"
