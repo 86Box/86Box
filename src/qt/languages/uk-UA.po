@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-06 09:20+0000\n"
+"PO-Revision-Date: 2026-12-06 09:33+0000\n"
 "Last-Translator: Broifonn_9 <molodchina812@gmail.com>\n"
 "Language-Team: Ukrainian <https://weblate.86box.net/projects/86box/86box/uk/>"
 "\n"
@@ -5513,16 +5513,17 @@ msgid "40+56+128-Bit (require 40-Bit)"
 msgstr "40+56+128-бітна (вимагати 40-біт)"
 
 msgid "PPP payload compression"
-msgstr ""
+msgstr "Стиснення корисного навантаження PPP"
 
 msgid "Prefer Stac LZS Extended to MPPC"
-msgstr ""
+msgstr "Надати перевагу Stac LZS Extended перед MPPC"
 
 msgid "Prefer MPPC to Stac LZS Extended"
-msgstr ""
+msgstr "Надати перевагу MPPC перед Stac LZS Extended"
 
+#, fuzzy
 msgid "Prefer Predictor Type 1 to Stac LZS Extended / MPPC"
-msgstr ""
+msgstr "Надати перевагу Predictor Type 1 перед Stac LZS Extended / MPPC"
 
 msgid "CCP negotiation mode"
 msgstr ""
@@ -5916,52 +5917,53 @@ msgid "Enable MPU-401"
 msgstr "Увімкнути MPU-401"
 
 msgid "Chip revision"
-msgstr ""
+msgstr "Ревізія мікросхеми"
 
 msgid "Pass MIDI to external output"
-msgstr ""
+msgstr "Передавати MIDI на зовнішній вихід"
 
 msgid "Enable SCSI"
-msgstr ""
+msgstr "Увімкнути SCSI"
 
+#, fuzzy
 msgid "Wave port"
-msgstr ""
+msgstr "Wave-порт"
 
 msgid "Mix rear channels into the stereo output"
-msgstr ""
+msgstr "Змішати тилові канали у стереовихід"
 
 msgid "Game port"
-msgstr ""
+msgstr "Ігровий порт"
 
 msgid "Write diagnostic log"
-msgstr ""
+msgstr "Записати журнал діагностики"
 
 msgid "Write register trace (Warning: Very large!)"
-msgstr ""
+msgstr "Записати трасування регістру (увага: дуже велике!)"
 
 msgid "16-bit recording daughter card"
-msgstr ""
+msgstr "Дочірня плата для 16-бітного запису"
 
 msgid "IBM 5272 colour"
-msgstr ""
+msgstr "IBM 5272 (кольоровий)"
 
 msgid "IBM 5151 monochrome"
-msgstr ""
+msgstr "IBM 5151 (монохромний)"
 
 msgid "Monochrome display type"
-msgstr ""
+msgstr "Тип монохромного дисплея"
 
 msgid "White"
-msgstr ""
+msgstr "Білий"
 
 msgid "All Points Addressable board"
 msgstr ""
 
 msgid "Bus width"
-msgstr ""
+msgstr "Ширина шини"
 
 msgid "Assigned by the BIOS"
-msgstr ""
+msgstr "Визначена BIOS"
 
 msgid "Coprocessor bus I/O width (JU1)"
 msgstr ""
@@ -5970,25 +5972,25 @@ msgid "8-bit (top pins closed - required for XT-class 8-bit slots)"
 msgstr ""
 
 msgid "GPU raster backend (uses 1 render thread)"
-msgstr ""
+msgstr "Растровий бекенд відеокарти (використовує 1 потік рендерингу)"
 
 msgid "Off (CPU renderer)"
-msgstr ""
+msgstr "Вимкнено (ЦП-рендерер)"
 
 msgid "Video capture"
-msgstr ""
+msgstr "Відеозахоплення"
 
 msgid "Direct V-Port input"
-msgstr ""
+msgstr "Прямий вхід V-Port"
 
 msgid "Memory option"
-msgstr ""
+msgstr "Опція пам'яті"
 
 msgid "None (GB1024)"
-msgstr ""
+msgstr "Без (GB1024)"
 
 msgid "Onboard LCD bus"
-msgstr ""
+msgstr "Вбудована LCD-шина"
 
 msgid "Wiring"
 msgstr ""
@@ -6012,16 +6014,16 @@ msgid "Panel"
 msgstr ""
 
 msgid "Dark background, bright text"
-msgstr ""
+msgstr "Темний фон, світлий текст"
 
 msgid "Bright background, dark text"
-msgstr ""
+msgstr "Світлий фон, темний текст"
 
 msgid "Power Graphic window"
 msgstr ""
 
 msgid "PCB revision"
-msgstr ""
+msgstr "Ревізія плати"
 
 msgid "Product ID low bits strap"
 msgstr ""
@@ -6039,13 +6041,13 @@ msgid "Everything (slow)"
 msgstr ""
 
 msgid "Video BIOS"
-msgstr ""
+msgstr "Відео-BIOS"
 
 msgid "Board"
-msgstr ""
+msgstr "Плата"
 
 msgid "Chip"
-msgstr ""
+msgstr "Мікросхема"
 
 msgid "PCX2 REVISION register"
 msgstr ""
