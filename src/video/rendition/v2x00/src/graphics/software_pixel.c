@@ -633,12 +633,6 @@ static rdv_result parallel_texture(rdv_software_graphics *e, uint32_t *color, bo
     }
     return RDV_OK;
 }
-/* Return the 11.8 texel position used by the sampler. A clamped coordinate
- * loses its fraction at both edges. A wrapped one retains it. */
-static inline uint32_t texture_axis(uint32_t fixed, uint32_t mask, bool clamp) {
-    return texture_axis_wide((int32_t)fixed, mask, clamp);
-}
-
 static inline uint32_t texture_neighbor(uint32_t integer, uint32_t mask, bool clamp) {
     return clamp ? (integer == mask ? integer : integer + 1u) : (integer + 1u) & mask;
 }
