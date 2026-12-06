@@ -184,23 +184,6 @@ mo_log(void *priv, const char *fmt, ...)
 #    define mo_log(priv, fmt, ...)
 #endif
 
-/* The drive ejects on its own (a guest command, or an image it rejected): change the drive, then let
-   media.c do the rest. */
-static void
-mo_eject(int id)
-{
-    mo_drive_eject(id);
-    media_changed(MEDIA_MO, id);
-}
-
-/* The guest closed the tray: reload the previous image, then let media.c do the rest. */
-static void
-mo_reload(int id)
-{
-    mo_drive_reload(id);
-    media_changed(MEDIA_MO, id);
-}
-
 static int
 mo_load_abort(const mo_t *dev)
 {
@@ -446,7 +429,7 @@ mo_disk_close(const mo_t *dev)
 }
 
 int
-mo_drive_mount(int id, const char *path, int wp, int *left_out)
+mo_mount(const uint8_t id, const char *path, int wp, int *left_out)
 {
     mo_t *dev = (mo_t *) mo_drives[id].priv;
     int ret = FAT_IMAGE_OK;
@@ -458,7 +441,7 @@ mo_drive_mount(int id, const char *path, int wp, int *left_out)
         return FAT_IMAGE_OK;
 
     if ((path == NULL) || (path[0] == 0x00)) {
-        mo_drive_eject(id);
+        mo_eject(id);
         return FAT_IMAGE_OK;
     }
 
@@ -495,11 +478,13 @@ mo_drive_mount(int id, const char *path, int wp, int *left_out)
     if (pause)
         runctl_sync_resume();
 
+    media_changed(MEDIA_MO, id);
+
     return ret;
 }
 
 void
-mo_drive_eject(int id)
+mo_eject(const uint8_t id)
 {
     mo_t *dev = (mo_t *) mo_drives[id].priv;
 
@@ -519,16 +504,56 @@ mo_drive_eject(int id)
 
     if (pause)
         runctl_sync_resume();
+
+    media_changed(MEDIA_MO, id);
 }
 
 void
-mo_drive_reload(int id)
+mo_reload(const uint8_t id)
 {
     const mo_t *dev = (const mo_t *) mo_drives[id].priv;
 
-    if (dev != NULL)
-        mo_disk_reload(dev);
+    if (dev == NULL)
+        return;
+
+    mo_disk_reload(dev);
+    media_changed(MEDIA_MO, id);
 }
+
+static int
+mo_media_is_present(const uint8_t id)
+{
+    return mo_drives[id].priv != NULL;
+}
+
+static int
+mo_media_is_empty(const uint8_t id)
+{
+    return mo_drives[id].fp == NULL;
+}
+
+static int
+mo_media_is_write_protected(const uint8_t id)
+{
+    return mo_drives[id].read_only;
+}
+
+static const char *
+mo_media_get_path(const uint8_t id)
+{
+    return mo_drives[id].image_path;
+}
+
+const media_ops_t mo_media_ops = {
+    .count              = MO_NUM,
+    .is_present         = mo_media_is_present,
+    .is_empty           = mo_media_is_empty,
+    .is_write_protected = mo_media_is_write_protected,
+    .get_path           = mo_media_get_path,
+    .mount              = mo_mount,
+    .eject              = mo_eject,
+    .reload             = mo_reload,
+};
 
 static void
 mo_set_callback(const mo_t *dev)

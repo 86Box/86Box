@@ -31,6 +31,8 @@ extern void cart_close(int drive);
 /**
  * @brief Inserts a cartridge image and resets the machine.
  *
+ * Reports the change through media_changed().
+ *
  * Pauses the emulation thread while the slot changes (see runctl_sync_pause()),
  * so it can be called from any thread.
  *
@@ -40,15 +42,17 @@ extern void cart_close(int drive);
  * @param left_out If not NULL, set to 0.
  * @return FAT_IMAGE_OK. A failed load leaves the slot empty.
  */
-extern int  cartridge_drive_mount(int id, const char *path, int wp, int *left_out);
+extern int  cartridge_mount(const uint8_t id, const char *path, int wp, int *left_out);
 /**
  * @brief Removes the cartridge from a slot and resets the machine.
  *
- * Pauses the emulation thread like cartridge_drive_mount().
+ * Reports the change through media_changed().
+ *
+ * Pauses the emulation thread like cartridge_mount().
  *
  * @param id Cartridge slot.
  */
-extern void cartridge_drive_eject(int id);
+extern void cartridge_eject(const uint8_t id);
 
 extern void cart_reset(void);
 /* Return presence separately from the byte, including populated FF bytes. */

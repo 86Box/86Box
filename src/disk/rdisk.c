@@ -1568,23 +1568,6 @@ rdisk_log(void *priv, const char *fmt, ...)
 #    define rdisk_log(priv, fmt, ...)
 #endif
 
-/* The drive ejects on its own (a guest command, or an image it rejected): change the drive, then let
-   media.c do the rest. */
-static void
-rdisk_eject(int id)
-{
-    rdisk_drive_eject(id);
-    media_changed(MEDIA_RDISK, id);
-}
-
-/* The guest closed the tray: reload the previous image, then let media.c do the rest. */
-static void
-rdisk_reload(int id)
-{
-    rdisk_drive_reload(id);
-    media_changed(MEDIA_RDISK, id);
-}
-
 static int
 rdisk_load_abort(const rdisk_t *dev)
 {
@@ -1916,7 +1899,7 @@ rdisk_disk_close(const rdisk_t *dev)
 }
 
 int
-rdisk_drive_mount(int id, const char *path, int wp, int *left_out)
+rdisk_mount(const uint8_t id, const char *path, int wp, int *left_out)
 {
     rdisk_t *dev = (rdisk_t *) rdisk_drives[id].priv;
     int ret = FAT_IMAGE_OK;
@@ -1928,7 +1911,7 @@ rdisk_drive_mount(int id, const char *path, int wp, int *left_out)
         return FAT_IMAGE_OK;
 
     if ((path == NULL) || (path[0] == 0x00)) {
-        rdisk_drive_eject(id);
+        rdisk_eject(id);
         return FAT_IMAGE_OK;
     }
 
@@ -1965,11 +1948,13 @@ rdisk_drive_mount(int id, const char *path, int wp, int *left_out)
     if (pause)
         runctl_sync_resume();
 
+    media_changed(MEDIA_RDISK, id);
+
     return ret;
 }
 
 void
-rdisk_drive_eject(int id)
+rdisk_eject(const uint8_t id)
 {
     rdisk_t *dev = (rdisk_t *) rdisk_drives[id].priv;
 
@@ -1989,16 +1974,57 @@ rdisk_drive_eject(int id)
 
     if (pause)
         runctl_sync_resume();
+
+    media_changed(MEDIA_RDISK, id);
 }
 
 void
-rdisk_drive_reload(int id)
+rdisk_reload(const uint8_t id)
 {
     const rdisk_t *dev = (const rdisk_t *) rdisk_drives[id].priv;
 
-    if (dev != NULL)
-        rdisk_disk_reload(dev);
+    if (dev == NULL)
+        return;
+
+    rdisk_disk_reload(dev);
+    media_changed(MEDIA_RDISK, id);
 }
+
+static int
+rdisk_media_is_present(const uint8_t id)
+{
+    return rdisk_drives[id].priv != NULL;
+}
+
+static int
+rdisk_media_is_empty(const uint8_t id)
+{
+    return rdisk_drives[id].fp == NULL;
+}
+
+/* The driver may make an image read-only on its own (e.g. a ZIP 100 disk in a ZIP 750). */
+static int
+rdisk_media_is_write_protected(const uint8_t id)
+{
+    return rdisk_drives[id].read_only;
+}
+
+static const char *
+rdisk_media_get_path(const uint8_t id)
+{
+    return rdisk_drives[id].image_path;
+}
+
+const media_ops_t rdisk_media_ops = {
+    .count              = RDISK_NUM,
+    .is_present         = rdisk_media_is_present,
+    .is_empty           = rdisk_media_is_empty,
+    .is_write_protected = rdisk_media_is_write_protected,
+    .get_path           = rdisk_media_get_path,
+    .mount              = rdisk_mount,
+    .eject              = rdisk_eject,
+    .reload             = rdisk_reload,
+};
 
 static void
 rdisk_set_callback(const rdisk_t *dev)

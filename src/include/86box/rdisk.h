@@ -785,7 +785,9 @@ extern void rdisk_close(void);
 
 /**
  * @brief Mounts an image, a folder or an archive in a removable disk drive
- *        and signals the media change. The CPU is paused around folder work.
+ *        and signals it to the machine. The CPU is paused around folder work.
+ *
+ * Reports the change through media_changed().
  *
  * @param id       Drive number.
  * @param path     Image path, optionally prefixed with "wp://"; NULL or an
@@ -798,17 +800,23 @@ extern void rdisk_close(void);
  *         could not be built. A failed mount of either kind leaves the drive
  *         empty. Does nothing if the drive has no device.
  */
-extern int  rdisk_drive_mount(int id, const char *path, int wp, int *left_out);
+extern int  rdisk_mount(const uint8_t id, const char *path, int wp, int *left_out);
 /**
- * @brief Ejects the medium from a removable disk drive and signals the change.
+ * @brief Ejects the medium from a removable disk drive and signals it to the machine.
+ *
+ * Reports the change through media_changed().
+ *
  * @param id Drive number.
  */
-extern void rdisk_drive_eject(int id);
+extern void rdisk_eject(const uint8_t id);
 /**
  * @brief Re-mounts the previously ejected image in a removable disk drive.
+ *
+ * Reports the change through media_changed().
+ *
  * @param id Drive number.
  */
-extern void rdisk_drive_reload(int id);
+extern void rdisk_reload(const uint8_t id);
 #ifdef SCSI_DEVICE_H
 extern scsi_device_t *rdisk_get_lpt_device(const uint8_t port);
 #endif

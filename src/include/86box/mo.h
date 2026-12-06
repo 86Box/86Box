@@ -233,7 +233,9 @@ extern void mo_close(void);
 
 /**
  * @brief Mounts an image, a folder or an archive in a magneto-optical drive
- *        and signals the media change. The CPU is paused around folder work.
+ *        and signals it to the machine. The CPU is paused around folder work.
+ *
+ * Reports the change through media_changed().
  *
  * @param id       Drive number.
  * @param path     Image path, optionally prefixed with "wp://"; NULL or an
@@ -246,17 +248,23 @@ extern void mo_close(void);
  *         could not be built. A failed mount of either kind leaves the drive
  *         empty. Does nothing if the drive has no device.
  */
-extern int  mo_drive_mount(int id, const char *path, int wp, int *left_out);
+extern int  mo_mount(const uint8_t id, const char *path, int wp, int *left_out);
 /**
- * @brief Ejects the medium from a magneto-optical drive and signals the change.
+ * @brief Ejects the medium from a magneto-optical drive and signals it to the machine.
+ *
+ * Reports the change through media_changed().
+ *
  * @param id Drive number.
  */
-extern void mo_drive_eject(int id);
+extern void mo_eject(const uint8_t id);
 /**
  * @brief Re-mounts the previously ejected image in a magneto-optical drive.
+ *
+ * Reports the change through media_changed().
+ *
  * @param id Drive number.
  */
-extern void mo_drive_reload(int id);
+extern void mo_reload(const uint8_t id);
 
 #ifdef __cplusplus
 }

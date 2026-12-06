@@ -847,8 +847,12 @@ MediaMenu::floppyExportTo86f(int i)
 {
     auto filename = QFileDialog::getSaveFileName(parentWidget, QString(), QString(), tr("Surface images") % util::DlgFilter({ "86f" }, true));
     if (!filename.isEmpty()) {
-        if (media_floppy_export_86f(i, filename.toUtf8().constData()) == MEDIA_ERR_WRITE)
+        QByteArray filenameBytes = filename.toUtf8();
+        runctl_sync_pause();
+        if (d86f_export(&drives[i], filenameBytes.data()) == 0) {
             QMessageBox::critical(parentWidget, tr("Unable to write file"), tr("Make sure the file is being saved to a writable directory."));
+        }
+        runctl_sync_resume();
     }
 }
 
@@ -954,9 +958,8 @@ MediaMenu::cdromInsertBlank(int i, int type)
     if (!fileName.endsWith(".aaruf", Qt::CaseInsensitive))
         fileName += ".aaruf";
 
-    // Add a blank disc
-    if (media_cdrom_insert_blank(i, fileName.toUtf8().constData(), type) == MEDIA_ERR_NOT_EMPTY)
-        QMessageBox::information(parentWidget, tr("Drive not empty"), tr("The drive must be empty to add a blank disc."));
+    // Add a blank disc; the drive reports the change
+    cdrom_insert_blank(&cdrom[i], fileName.toUtf8().constData(), type);
 }
 
 void

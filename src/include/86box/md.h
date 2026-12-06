@@ -139,7 +139,9 @@ extern void md_load(md_t *dev, const char *fn, const int skip_insert);
 extern void md_close(void);
 
 /**
- * @brief Mounts an image in an MD DATA drive and signals the media change.
+ * @brief Mounts an image in an MD DATA drive and signals it to the machine.
+ *
+ * Reports the change through media_changed().
  *
  * @param id       Drive number.
  * @param path     Image path, optionally prefixed with "wp://"; NULL or an
@@ -151,17 +153,23 @@ extern void md_close(void);
  * @return FAT_IMAGE_OK. A failed load leaves the drive empty. Does nothing if
  *         the drive has no device.
  */
-extern int  md_drive_mount(int id, const char *path, int wp, int *left_out);
+extern int  md_mount(const uint8_t id, const char *path, int wp, int *left_out);
 /**
- * @brief Ejects the medium from an MD DATA drive and signals the change.
+ * @brief Ejects the medium from an MD DATA drive and signals it to the machine.
+ *
+ * Reports the change through media_changed().
+ *
  * @param id Drive number.
  */
-extern void md_drive_eject(int id);
+extern void md_eject(const uint8_t id);
 /**
  * @brief Re-mounts the previously ejected image in an MD DATA drive.
+ *
+ * Reports the change through media_changed().
+ *
  * @param id Drive number.
  */
-extern void md_drive_reload(int id);
+extern void md_reload(const uint8_t id);
 
 /* Creates a blank, unformatted MD DATA image. Returns 0 on success. */
 extern int  md_create_image(const char *fn);
