@@ -195,3 +195,6 @@ msgstr "Colour bars, or #RRGGBB for a plain colour"
 
 msgid "The test pattern on %1 takes a color as #RRGGBB, or nothing for color bars."
 msgstr "The test pattern on %1 takes a colour as #RRGGBB, or nothing for colour bars."
+
+msgid "IBM 5272 color"
+msgstr "IBM 5272 colour"

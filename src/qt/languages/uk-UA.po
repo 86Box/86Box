@@ -5944,7 +5944,7 @@ msgstr "Записати трасування регістру (увага: ду
 msgid "16-bit recording daughter card"
 msgstr "Дочірня плата для 16-бітного запису"
 
-msgid "IBM 5272 colour"
+msgid "IBM 5272 color"
 msgstr "IBM 5272 (кольоровий)"
 
 msgid "IBM 5151 monochrome"
