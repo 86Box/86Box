@@ -137,7 +137,12 @@ extern void softresetx86(void);
 /* Start with a small keyboard FIFO and grow it if the guest stops draining
  * the USART. Dropping a queued break byte would leave that guest key held. */
 #define PC98_KBD_FIFO_INITIAL 64u
-#define PC98_KBD_BYTE_US      (11.0 * 1000000.0 / 19200.0) /* start + 8 data + parity + stop */
+#define PC98_KBD_BAUD         19200u
+#define PC98_KBD_FRAME_BITS   11u /* start + 8 data + parity + stop */
+#define PC98_KBD_BYTE_US      (PC98_KBD_FRAME_BITS * 1000000.0 / PC98_KBD_BAUD)
+#define PC98_KBD_TICKS(ms)    (((ms) * PC98_KBD_BAUD + PC98_KBD_FRAME_BITS * 1000u - 1) / (PC98_KBD_FRAME_BITS * 1000u))
+#define PC98_KBD_FIRST_REPEAT PC98_KBD_TICKS(500u)
+#define PC98_KBD_REPEAT       PC98_KBD_TICKS(60u)
 
 /* NEC uPD4990A-compatible serial RTC as wired in PC-9801VM/VX-class
  * systems.  Port 20h supplies C0/C1/C2, STB, CLK and DATA IN; DATA OUT
@@ -378,6 +383,8 @@ typedef struct pc98_mb_t {
     uint8_t  host_down[512];
     uint8_t  host_code[512];
     uint8_t  kbd_code_users[128];
+    uint16_t kbd_repeat_scan;
+    uint16_t kbd_repeat_ticks;
     uint8_t  host_keyboard_layout;
     double   artic_ratio; /* ARTIC counts per CPU clock */
 } pc98_mb_t;
@@ -557,42 +564,12 @@ pc98_translate_us_scan(uint16_t scan, int shifted, int layout, int *shift)
     return pc98_translate_scan(scan);
 }
 
-/* Host keys arrive on the UI (or automation) thread, while the 8251 and IRQ1
- * belong to the emulation thread.  The FIFO is the only state the two share:
- * the host side only appends to it, under kbd_lock, and bytes move into the
- * 8251 only from the emulation thread (the port handlers and kbd_timer).
- * Pumping from both threads let two deliveries race for the last queued
- * byte, wrapping kbd_count and replaying stale codes until the BIOS key
- * buffer overflowed into continuous beeping with the keyboard locked out. */
-static void
-pc98_kbd_pump(pc98_mb_t *d)
-{
-    thread_wait_mutex(d->kbd_lock);
-    if (d->kbd_count && (d->usart_kbd.command & 0x04) && !(d->usart_kbd.status & PC98_I8251_ST_RXRDY)) {
-        pc98_i8251_receive(&d->usart_kbd, d->kbd_fifo[d->kbd_rp], 0, 0);
-        d->kbd_rp = (d->kbd_rp + 1) % d->kbd_capacity;
-        d->kbd_count--;
-        if (!d->kbd_count)
-            d->kbd_rp = 0;
-    }
-    thread_release_mutex(d->kbd_lock);
-}
-
-static void
-pc98_kbd_tick(void *priv)
-{
-    pc98_mb_t *d = (pc98_mb_t *) priv;
-
-    /* One 8251 character time at the keyboard's 19200 bps. */
-    timer_advance_u64(&d->kbd_timer, (uint64_t) (PC98_KBD_BYTE_US * TIMER_USEC));
-    pc98_kbd_pump(d);
-}
-
 static void
 pc98_kbd_clear(pc98_mb_t *d)
 {
     thread_wait_mutex(d->kbd_lock);
     d->kbd_rp = d->kbd_count = 0;
+    d->kbd_repeat_ticks = 0;
     memset(d->host_down, 0, sizeof(d->host_down));
     memset(d->host_code, 0xff, sizeof(d->host_code));
     memset(d->kbd_code_users, 0, sizeof(d->kbd_code_users));
@@ -644,47 +621,102 @@ pc98_kbd_make(pc98_mb_t *d, uint8_t code, int shift)
         pc98_kbd_queue(d, shift ? 0xf0 : 0x70);
 }
 
+static int
+pc98_kbd_can_repeat(uint8_t code)
+{
+    return code < 0x70 && code != 0x60 && code != 0x61; /* STOP and COPY are actions. */
+}
+
+/* A host symbol may change its translated key when Shift changes. Retire the
+ * old mapping before making the new one, respecting aliases still held. */
+static void
+pc98_kbd_repeat(pc98_mb_t *d)
+{
+    uint16_t scan = d->kbd_repeat_scan;
+    uint8_t  code = d->host_code[scan];
+    uint8_t  next = code;
+    int      shift = -1;
+
+    if (d->host_keyboard_layout != PC98_HOST_KEYS_NATIVE)
+        next = pc98_translate_us_scan(scan, !!d->kbd_code_users[0x70],
+                                      d->host_keyboard_layout, &shift);
+    if (next != code) {
+        if (--d->kbd_code_users[code] == 0)
+            pc98_kbd_queue(d, (uint8_t) (code | 0x80));
+        d->host_code[scan] = next;
+        if (next != 0xff && d->kbd_code_users[next]++ == 0)
+            pc98_kbd_make(d, next, shift);
+        if (!pc98_kbd_can_repeat(next))
+            d->kbd_repeat_ticks = 0;
+        return;
+    }
+
+    /* NEC's keyboard sends a break and a make for each repeat. The VX BIOS
+     * toggles its held-key bit for every byte, so another make alone clears it. */
+    pc98_kbd_queue(d, (uint8_t) (code | 0x80));
+    pc98_kbd_make(d, code, shift);
+}
+
+static void
+pc98_kbd_tick(void *priv)
+{
+    pc98_mb_t *d = (pc98_mb_t *) priv;
+    int        can_receive;
+
+    /* Only the emulation thread advances the USART and raises IRQ1. The
+     * host side only changes key state and queues transitions under the lock. */
+    timer_advance_u64(&d->kbd_timer, (uint64_t) (PC98_KBD_BYTE_US * TIMER_USEC));
+    thread_wait_mutex(d->kbd_lock);
+    can_receive = (d->usart_kbd.command & 0x04) && !(d->usart_kbd.status & PC98_I8251_ST_RXRDY);
+    if (d->kbd_repeat_ticks && --d->kbd_repeat_ticks == 0) {
+        d->kbd_repeat_ticks = PC98_KBD_REPEAT;
+        /* Physical transitions take precedence if the guest falls behind. */
+        if (can_receive && !d->kbd_count)
+            pc98_kbd_repeat(d);
+    }
+    if (can_receive && d->kbd_count) {
+        pc98_i8251_receive(&d->usart_kbd, d->kbd_fifo[d->kbd_rp], 0, 0);
+        d->kbd_rp = (d->kbd_rp + 1) % d->kbd_capacity;
+        if (--d->kbd_count == 0)
+            d->kbd_rp = 0;
+    }
+    thread_release_mutex(d->kbd_lock);
+}
+
 static void
 pc98_keyboard_host(uint16_t scan, int down, void *priv)
 {
     pc98_mb_t *d = (pc98_mb_t *) priv;
     uint8_t    code;
     int        shift = -1;
-    int        held;
 
     if (scan >= 512)
         return;
     down = !!down;
-
     thread_wait_mutex(d->kbd_lock);
-    held = d->host_down[scan];
+    /* Host auto-repeat is independent of the emulated keyboard clock. */
+    if (down == d->host_down[scan]) {
+        thread_release_mutex(d->kbd_lock);
+        return;
+    }
+    d->host_down[scan] = down;
     code = d->host_code[scan];
     if (!down) {
-        if (held && code != 0xff && --d->kbd_code_users[code] == 0)
+        if (code != 0xff && --d->kbd_code_users[code] == 0)
             pc98_kbd_queue(d, (uint8_t) (code | 0x80));
-        d->host_down[scan] = 0;
         d->host_code[scan] = 0xff;
+        if (d->kbd_repeat_scan == scan)
+            d->kbd_repeat_ticks = 0;
     } else {
-        uint8_t next = pc98_translate_scan(scan);
-
-        if (d->host_keyboard_layout != PC98_HOST_KEYS_NATIVE)
-            next = pc98_translate_us_scan(scan, !!d->kbd_code_users[0x70],
-                                          d->host_keyboard_layout, &shift);
-        /* Shift may change the destination of a repeated symbol. Release
-         * the previous destination before latching the new one. */
-        if (held && code != next && code != 0xff && --d->kbd_code_users[code] == 0)
-            pc98_kbd_queue(d, (uint8_t) (code | 0x80));
-        d->host_down[scan] = 1;
-        d->host_code[scan] = next;
-        if (next != 0xff) {
-            int first = 0;
-
-            if (!held || code != next)
-                first = d->kbd_code_users[next]++ == 0;
-            /* Match the AT/XT path: forward host typematic makes without
-             * adding users. Modifier/lock aliases only make once. */
-            if (first || (next < 0x70 && (held || d->host_keyboard_layout != PC98_HOST_KEYS_NATIVE)))
-                pc98_kbd_make(d, next, shift);
+        code = d->host_keyboard_layout == PC98_HOST_KEYS_NATIVE ? pc98_translate_scan(scan) :
+               pc98_translate_us_scan(scan, !!d->kbd_code_users[0x70], d->host_keyboard_layout, &shift);
+        d->host_code[scan] = code;
+        if (code != 0xff && d->kbd_code_users[code]++ == 0) {
+            pc98_kbd_make(d, code, shift);
+            if (pc98_kbd_can_repeat(code)) {
+                d->kbd_repeat_scan  = scan;
+                d->kbd_repeat_ticks = PC98_KBD_FIRST_REPEAT;
+            }
         }
     }
     thread_release_mutex(d->kbd_lock);
@@ -1189,19 +1221,14 @@ usart_rs_out(uint16_t port, uint8_t val, void *priv)
 static uint8_t
 usart_kbd_in(uint16_t port, void *priv)
 {
-    pc98_mb_t *d   = (pc98_mb_t *) priv;
-    uint8_t    ret = pc98_i8251_read(&d->usart_kbd, (port >> 1) & 1);
-    if (!(port & 2))
-        pc98_kbd_pump(d);
-    return ret;
+    pc98_mb_t *d = (pc98_mb_t *) priv;
+    return pc98_i8251_read(&d->usart_kbd, (port >> 1) & 1);
 }
 static void
 usart_kbd_out(uint16_t port, uint8_t val, void *priv)
 {
     pc98_mb_t *d = (pc98_mb_t *) priv;
     pc98_i8251_write(&d->usart_kbd, (port >> 1) & 1, val);
-    if (port & 2)
-        pc98_kbd_pump(d);
 }
 
 static unsigned
@@ -1209,6 +1236,7 @@ pc98_pit_reg(uint16_t port)
 {
     if (port >= 0x3fd9u && port <= 0x3fdfu)
         return (port - 0x3fd9u) >> 1;
+
     return (port - 0x71u) >> 1;
 }
 static uint8_t
@@ -1226,11 +1254,12 @@ pit_out(uint16_t port, uint8_t val, void *priv)
 static void
 pc98_pit_irq(int new_out, int old_out, void *priv)
 {
-    (void) old_out;
     (void) priv;
-    if (new_out)
+    /* Reprogramming the PIT can report OUT high while it is already high.
+     * Only a rising edge should request another IRQ0. */
+    if (new_out && !old_out)
         picint(1u << 0);
-    else
+    else if (!new_out)
         picintc(1u << 0);
 }
 
@@ -2862,6 +2891,7 @@ pc98_install_io(pc98_mb_t *d)
         io_sethandler(p, 1, NULL, NULL, NULL, dma_page_out, NULL, NULL, d);
     for (uint16_t p = 0x50; p <= 0x56; p += 2)
         io_sethandler(p, 1, NULL, NULL, NULL, nmi_ff_out, NULL, NULL, d);
+
     pc98_artic_reclock(d);
     io_sethandler(0x5c, 4, pc98_artic_inb, pc98_artic_inw, NULL, NULL, NULL, NULL, d);
     io_sethandler(0x5f, 1, pc98_artic_inb, NULL, NULL, pc98_artic_wait, NULL, NULL, d);
@@ -2998,6 +3028,7 @@ pc98_mb_speed_changed(void *priv)
         pc98_pit_reclock(d, PC98_PIT_CLOCK);
     else
         pc98_pit_reclock(d, PC9821_PIT_CLOCK);
+
     pc98_artic_reclock(d);
 }
 

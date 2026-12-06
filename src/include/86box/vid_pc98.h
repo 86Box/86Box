@@ -58,10 +58,12 @@ typedef struct pc98_video_t {
 
     uint16_t gvram[PC98_GVRAM_PAGES][PC98_GVRAM_PLANES][PC98_GVRAM_WORDS];
     uint16_t tvram[0x2000];
+    uint16_t ext_gvram[0x80000];
 
     pc98_grcg_t grcg;
     pc98_egc_t  egc;
     uint8_t     egc_enabled;
+    uint8_t     pegc_256_mode;
 
     uint8_t cpu_page;
     uint8_t display_page;
@@ -79,10 +81,16 @@ typedef struct pc98_video_t {
     uint8_t pegc_palette[256][3]; /* indexed RGB, 8 bits per component */
     bool    has_pegc;
     bool    pegc_palette_active;
+    bool    pegc_packed_mode;
+    bool    pegc_vram_write;
+    bool    pegc_vram_read;
+    bool    pegc_a8000_write;
+    bool    pegc_a8000_read;
+    uint16_t pegc_bank[2];
     uint8_t txt_scroll[6];
     uint8_t memsw[16]; /* A3FE2-A3FFF memory-switch bytes */
     uint8_t video_ff[8];
-    uint8_t ex_video_ff[4];
+    uint8_t ex_video_ff[0x80];
     uint8_t gfx_ff;
 
     uint8_t *ipl_rom; /* optional, owned by caller unless load helper used */
@@ -95,6 +103,8 @@ typedef struct pc98_video_t {
     uint8_t  owns_ipl;
     uint8_t  owns_font;
     int      ems_selected;
+
+    pc98_model_t model;
 } pc98_video_t;
 
 void pc98_video_init(pc98_video_t *v);

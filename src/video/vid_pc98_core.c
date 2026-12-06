@@ -5,11 +5,25 @@
  * On the VX the EGC sits between both bus masters (CPU and graphics GDC)
  * and planar VRAM. Its compatibility mode supplies the GRCG functions.
  */
-#include <86box/vid_pc98.h>
 
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#include <86box/86box.h>
+#include <86box/device.h>
+#include <86box/io.h>
+#include <86box/mem.h>
+#include <86box/pic.h>
+#include <86box/rom.h>
+#include <86box/pc98_log.h>
+#include <86box/pc98_rom.h>
+#include <86box/pc98_bios_patch.h>
+#include <86box/timer.h>
+#include <86box/vid_pc98.h>
+#include <86box/video.h>
+#include <86box/ui.h>
 
 static uint16_t
 tvram_gdc_read(void *opaque, uint32_t addr)
@@ -475,6 +489,7 @@ pc98_video_reset(pc98_video_t *v)
     v->pegc_palette_index  = 0;
     v->pegc_palette_active = false;
     memset(v->pegc_palette, 0, sizeof(v->pegc_palette));
+    memset(v->pegc_bank, 0, sizeof(v->pegc_bank));
     memset(v->txt_scroll, 0, sizeof(v->txt_scroll));
     memset(v->video_ff, 0, sizeof(v->video_ff));
     memset(v->ex_video_ff, 0, sizeof(v->ex_video_ff));
@@ -784,6 +799,8 @@ pc98_cg_backup_byte(const pc98_video_t *v, uint32_t off)
         return &v->backup_ram[off - 0xac000u];
     if (off >= 0xae000u && off < 0xaf000u)
         return &v->backup_ram[off - 0xad000u];
+
+
     return NULL;
 }
 
@@ -833,7 +850,15 @@ pc98_gvram_read16(pc98_video_t *v, unsigned plane, uint16_t off, uint16_t mem_ma
     uint16_t native_mask = egc_bus_mask(mem_mask);
     uint16_t native;
 
-    if (!(v->grcg.mode & 0x80))
+    if (v->pegc_a8000_read) {
+        int bank_idx = off >> 14;
+        if (bank_idx > 1)
+            return 0xffff;
+
+        native = (v->ext_gvram[(v->pegc_bank[bank_idx] * 0x4000) + (off & 0x3fff)]);
+    } else if (v->pegc_vram_read) {
+        native = (v->ext_gvram[off & 0x7ffff]);
+    } else if (!(v->grcg.mode & 0x80))
         native = (uint16_t) (direct_word(v, v->cpu_page, plane, off) & native_mask);
     else if (v->egc_enabled)
         native = egc_read_vram(v, v->cpu_page, off, native_mask);
@@ -885,6 +910,20 @@ charger_write(pc98_video_t *v, unsigned page, unsigned plane,
 {
     if (!gdc)
         v->egc.cpu_data = (uint16_t) (data & mem_mask);
+
+    if (v->pegc_a8000_write) {
+        int bank_idx = off >> 14;
+        if (bank_idx > 1)
+            return;
+
+        v->ext_gvram[(v->pegc_bank[bank_idx] * 0x4000) + (off & 0x3fff)] = data;
+        return;
+    }
+
+    if (v->pegc_vram_write) {
+        v->ext_gvram[off & 0x7ffff] = data;
+        return;
+    }
 
     if (!(v->grcg.mode & 0x80)) {
         direct_word_write(v, page, plane, off, data, mem_mask);
@@ -983,19 +1022,36 @@ ex_video_ff_write(pc98_video_t *v, uint8_t data)
 {
     /* The Ap2 BIOS selects the PEGC before loading its 256-entry DAC.
      * Its writes share A8h-AEh with the two legacy palettes. */
-    if (v->has_pegc && (data & 0xfeu) == 0x20u) {
-        v->pegc_palette_active = data & 1u;
-        return;
-    }
+    unsigned reg = 0x00;
 
-    if ((data & 0xf0) != 0)
-        return;
-    unsigned reg = (data & 0x0e) >> 1;
-    if (reg == 2 && !v->ex_video_ff[3])
-        return;
-    if (reg < 4)
-        v->ex_video_ff[reg] = data & 1;
-    v->egc_enabled = v->ex_video_ff[2];
+    if (v->has_pegc) {
+        if ((data & 0xfeu) == 0x20u) {
+            v->pegc_palette_active = data & 1u;
+            pclog("PEGC active=%x.\n", v->pegc_palette_active);
+            return;
+        }
+        if ((data & 0xf0) != 0)
+            return;
+
+        reg = (data & 0xfe) >> 1;
+        if ((reg == 2) && !v->ex_video_ff[3])
+            return;
+        if (reg < 0x40)
+            v->ex_video_ff[reg] = data & 1;
+
+        v->egc_enabled = v->ex_video_ff[2];
+    } else {
+        if ((data & 0xf0) != 0)
+            return;
+
+        reg = (data & 0x0e) >> 1;
+        if ((reg == 2) && !v->ex_video_ff[3])
+            return;
+        if (reg < 4)
+            v->ex_video_ff[reg] = data & 1;
+
+        v->egc_enabled = v->ex_video_ff[2];
+    }
 }
 
 static uint8_t *
@@ -1011,6 +1067,7 @@ pc98_palette_register(pc98_video_t *v, unsigned reg)
                    : &v->palette_index;
     return &v->palette[reg];
 }
+
 
 uint8_t
 pc98_video_in8(pc98_video_t *v, uint16_t port)
