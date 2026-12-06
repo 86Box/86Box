@@ -40,7 +40,8 @@
  *          a blank 256-byte 24C02 at A0h, as the boards' ID EEPROM, which
  *          the 878A reads its subsystem IDs from at reset, and a Philips
  *          tuner wired to IFORM MUXSEL 2. The 24-bit GPIO port has output
- *          enables and unconnected inputs that read zero.
+ *          enables; its inputs carry the Pinnacle boards' tuner ID strap
+ *          (GPIO[15:10]) and otherwise read zero.
  *
  *          Audio: as on the boards, the source's audio leaves the card on
  *          its audio out, cabled to the sound card's line in; with the
@@ -1230,15 +1231,18 @@ bt_audio_digitize(bt848_t *dev, uint32_t n, double rate)
     const bool     live  = bt_video_input_enabled(dev);
     int16_t        in[256 * 2];
 
+    /* The n samples are the last n sample periods' worth of input. */
+    const double   period_us = 1000000.0 / rate;
     while (n) {
         const uint32_t chunk = (n > 256) ? 256 : n;
+        const int64_t  lead  = -(int64_t) (n * period_us + 0.5);
         uint8_t       *out;
 
         if ((dev->audio_buf_len + chunk * bytes) > BT_AUDIO_BUF)
             return; /* overflowed: the rest is lost */
         out = &dev->audio_buf[dev->audio_buf_len];
         const size_t got = adc ? video_input_consumer_audio_read(dev->input.consumer, &dev->adc_in, in, chunk,
-                                                                 (uint32_t) (rate + 0.5)) : 0;
+                                                                 (uint32_t) (rate + 0.5), lead) : 0;
         if (!got || !live)
             memset(in, 0, chunk * 2 * sizeof(int16_t));
         for (uint32_t i = 0; i < chunk; i++) {
@@ -1316,7 +1320,10 @@ bt_line_out_mix(int16_t *buffer, int frames, int rate, void *priv)
     for (int done = 0; done < frames;) {
         const int n = ((frames - done) > 256) ? 256 : (frames - done);
 
-        if (!video_input_consumer_audio_read(dev->input.consumer, &dev->line_in, in, n, (uint32_t) rate))
+        /* heard when the sound core plays this part of its line-in block */
+        const int64_t lead = sound_in_line_lead_us() + ((int64_t) done * 1000000) / rate;
+
+        if (!video_input_consumer_audio_read(dev->input.consumer, &dev->line_in, in, n, (uint32_t) rate, lead))
             return;
         if (live) {
             for (int i = 0; i < n * 2; i++) {
@@ -1330,6 +1337,29 @@ bt_line_out_mix(int16_t *buffer, int frames, int rate, void *priv)
 }
 
 /* --- Registers ----------------------------------------------------------- */
+
+/* The GPIO inputs: GPIO[15:10] strapped with the tuner ID of the Pinnacle
+   and miro boards, which their drivers read with the pins as inputs (the
+   Pinnacle Studio PCTV drivers; bttv's miro_pinnacle_gpio). The ID picks
+   the tuner's I2C address, band switching and IF, and among the FM tuners
+   at C2h with Philips band switching are 17, for a 38.9 MHz IF, and 19, an
+   FM1236 at 45.75 MHz: the board's tuner for the VM's video standard.
+   GPIO 5 low marks a Pinnacle board. The other inputs read zero. */
+static uint32_t
+bt_gpio_strap(void)
+{
+    switch (video_input_standard) {
+        case VIDEO_INPUT_NTSC_M:
+        case VIDEO_INPUT_NTSC_M_JP:
+        case VIDEO_INPUT_NTSC_KR:
+        case VIDEO_INPUT_PAL_M:
+        case VIDEO_INPUT_PAL_N:
+        case VIDEO_INPUT_PAL_NC:
+            return 19 << 10;
+        default:
+            return 17 << 10;
+    }
+}
 
 static uint32_t
 bt_video_read(bt848_t *dev, uint32_t addr)
@@ -1388,7 +1418,7 @@ bt_video_read(bt848_t *dev, uint32_t addr)
             break;
     }
     if ((addr >= 0x200) && (addr < 0x300))
-        return dev->gpio_out & dev->gpio_oe & 0x00ffffff;
+        return ((dev->gpio_out & dev->gpio_oe) | (bt_gpio_strap() & ~dev->gpio_oe)) & 0x00ffffff;
 
     return 0;
 }

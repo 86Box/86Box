@@ -131,15 +131,24 @@ philips_tuner_picture_if(const philips_tuner_t *tuner, const philips_tuner_stati
     }
 }
 
-/* The band of the station: the band splits are near 160 and 450 MHz. */
-static unsigned
-philips_tuner_station_band(const philips_tuner_station_t *station)
+/* Whether the band selected receives the station. The bands overlap at
+   their ends, and drivers split them differently: near 160 MHz (US cable
+   20-22) and between 450 and 470 MHz (US cable 62-64, S41, C61-C63). */
+static bool
+philips_tuner_band_receives(unsigned band, const philips_tuner_station_t *station)
 {
-    if (station->picture_hz < 160000000u)
-        return 0xa0;
-    if (station->picture_hz < 450000000u)
-        return 0x90;
-    return 0x30;
+    const uint32_t hz = station->picture_hz;
+
+    switch (band) {
+        case 0xa0:
+            return hz < 170000000u;
+        case 0x90:
+            return hz >= 150000000u && hz < 470000000u;
+        case 0x30:
+            return hz >= 440000000u;
+        default:
+            return false;
+    }
 }
 
 /* The FI1216/FM1236 band outputs are P7, P5 and P4. */
@@ -233,7 +242,7 @@ philips_tuner_find(const philips_tuner_t *tuner, int *offset)
     int64_t       best_d   = 0;
     for (int i = 0; i < stations; i++) {
         const philips_tuner_station_t station = philips_tuner_station(tv_station_picture_hz(i));
-        if (!station.picture_hz || philips_tuner_band(tuner) != philips_tuner_station_band(&station))
+        if (!station.picture_hz || !philips_tuner_band_receives(philips_tuner_band(tuner), &station))
             continue;
         const int64_t d = received - (int64_t) station.picture_hz;
         if (d < -125000 || d > 125000)

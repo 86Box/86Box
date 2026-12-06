@@ -16,6 +16,7 @@
  *          Copyright 2016-2019 Miran Grca.
  *          Copyright 2018-2019 Fred N. van Kempen.
  */
+#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -208,6 +209,11 @@ typedef struct d86f_t {
     crc_t            track_crc;
     sector_t *       last_side_sector[2];
     uint16_t         crc_table[256];
+    /* Variable bit rate table of the current track (track flags bits 2-0 =
+       111b). Kept inline so that d86f_export()'s struct snapshot stays valid. */
+    uint32_t         clock_base[2];
+    uint32_t         clock_cnt[2];
+    d86f_clock_evt_t clock_evts[2][D86F_MAX_CLOCK_EVENTS];
 } d86f_t;
 
 static const uint8_t encoded_fm[64] = {
@@ -413,6 +419,15 @@ common_encoded_data(void *priv, int side)
     return dev->track_encoded_data[side];
 }
 
+uint16_t *
+common_surface_data(void *priv, int side)
+{
+    fdd_drive_t *drv = (fdd_drive_t *) priv;
+    d86f_t *     dev = (d86f_t *) drv->d86f_priv;
+
+    return dev->track_surface_data[side];
+}
+
 void
 common_read_revolution(UNUSED(void *priv))
 {
@@ -429,12 +444,159 @@ d86f_side_flags(void *priv)
     return dev->side_flags[side];
 }
 
+/* Bit cell rate in Hz of a standard track flags rate code. */
+uint32_t
+d86f_rate_code_hz(const uint16_t track_flags)
+{
+    uint32_t hz;
+
+    switch (track_flags & 7) {
+        case 0:
+            hz = 1000000;
+            break;
+        case 1:
+            hz = 600000;
+            break;
+        default:
+        case 2:
+            hz = 500000;
+            break;
+        case 3:
+            hz = 2000000;
+            break;
+        case 5:
+            hz = 4000000;
+            break;
+    }
+
+    if ((track_flags & 0x18) != 0x08)
+        hz >>= 1;
+
+    return hz;
+}
+
+/* The standard rate code closest to a bit cell rate, for the controller's
+   rate match checks and everything else that needs a nominal rate. */
+uint16_t
+d86f_nearest_rate_code(const uint32_t base_hz, const int mfm)
+{
+    static const uint16_t codes[] = { 0, 1, 2, 3, 5 };
+    uint16_t              best      = 2;
+    double                best_dist = 1e30;
+
+    if (base_hz == 0)
+        return 2;
+
+    for (size_t i = 0; i < (sizeof(codes) / sizeof(codes[0])); i++) {
+        const double hz   = (double) d86f_rate_code_hz(codes[i] | (mfm ? 0x08 : 0x00));
+        const double dist = fabs(log((double) base_hz / hz));
+        if (dist < best_dist) {
+            best_dist = dist;
+            best      = codes[i];
+        }
+    }
+
+    return best;
+}
+
+/* Scale a bit cell period by the clock event in effect at track_pos. A clock
+   in effect at the end of the track carries over the index. */
+uint64_t
+d86f_clock_scale_period(const uint64_t base_period, const d86f_clock_evt_t *evts,
+                        const uint32_t evt_cnt, const uint32_t track_pos)
+{
+    if ((evts == NULL) || (evt_cnt == 0) || (base_period == 0))
+        return base_period;
+
+    uint32_t active_val = evts[evt_cnt - 1].val;
+
+    for (uint32_t i = 0; i < evt_cnt; i++) {
+        if (evts[i].pos > track_pos)
+            break;
+        active_val = evts[i].val;
+    }
+
+    if (active_val == 0)
+        return base_period;
+
+    double       scaled = ((double) base_period * 65536.0) / (double) active_val;
+    const double min_p  = (double) base_period / 4.0;
+    const double max_p  = (double) base_period * 4.0;
+
+    if (scaled < min_p)
+        scaled = min_p;
+    if (scaled > max_p)
+        scaled = max_p;
+
+    const uint64_t ret = (uint64_t) scaled;
+    return (ret > 0) ? ret : 1ULL;
+}
+
+static uint32_t
+d86f_clock_events(void *priv, const int side, uint32_t *base_hz, const d86f_clock_evt_t **evts)
+{
+    fdd_drive_t *drv = (fdd_drive_t *) priv;
+
+    *base_hz = 0;
+    *evts    = NULL;
+
+    if (drv->d86f_handler.clock_events == NULL)
+        return 0;
+
+    return drv->d86f_handler.clock_events(drv, side & 1, base_hz, evts);
+}
+
+static uint32_t
+d86f_native_clock_events(void *priv, const int side, uint32_t *base_hz,
+                         const d86f_clock_evt_t **evts)
+{
+    fdd_drive_t * drv = (fdd_drive_t *) priv;
+    const d86f_t *dev = (d86f_t *) drv->d86f_priv;
+
+    if ((dev == NULL) || ((dev->side_flags[side] & 7) != D86F_RATE_VARIABLE)) {
+        *base_hz = 0;
+        *evts    = NULL;
+        return 0;
+    }
+
+    *base_hz = dev->clock_base[side];
+    *evts    = dev->clock_evts[side];
+    return dev->clock_cnt[side];
+}
+
 uint16_t
 d86f_track_flags(void *priv)
 {
     fdd_drive_t *drv = (fdd_drive_t *) priv;
 
     uint16_t       tf = drv->d86f_handler.side_flags(drv);
+
+    if ((tf & 7) == D86F_RATE_VARIABLE) {
+        /* Variable bit rate: everything that switches on the rate code sees
+           the standard rate nearest the track's base rate. */
+        const d86f_clock_evt_t *evts;
+        uint32_t                base_hz = 0;
+        uint16_t                code;
+
+        (void) d86f_clock_events(drv, fdd_get_head(drv), &base_hz, &evts);
+        if (base_hz != 0)
+            code = d86f_nearest_rate_code(base_hz, (tf & 0x18) == 0x08);
+        else switch ((drv->d86f_handler.disk_flags(drv) >> 1) & 3) {
+            default:
+            case 0:
+                code = 2;
+                break;
+            case 1:
+                code = 0;
+                break;
+            case 2:
+            case 3:
+                code = 3;
+                break;
+        }
+        tf = (tf & ~7) | code;
+    }
+
     const uint16_t rr = tf & 0x67;
     const uint16_t dr = fdd_get_flags(drv) & 7;
     tf &= ~0x67;
@@ -568,12 +730,17 @@ d86f_unregister(void *priv)
     drv->d86f_handler.format_conditions = null_format_conditions;
     drv->d86f_handler.extra_bit_cells   = null_extra_bit_cells;
     drv->d86f_handler.encoded_data      = common_encoded_data;
+    drv->d86f_handler.surface_data      = common_surface_data;
     drv->d86f_handler.read_revolution   = common_read_revolution;
     drv->d86f_handler.index_hole_pos    = null_index_hole_pos;
     drv->d86f_handler.get_raw_size      = common_get_raw_size;
+    drv->d86f_handler.export_86f        = NULL;
+    drv->d86f_handler.clock_events      = NULL;
     drv->d86f_handler.check_crc         = 0;
 
     dev->version = 0x0063; /* Proxied formats report as version 0.99. */
+    dev->clock_base[0] = dev->clock_base[1] = 0;
+    dev->clock_cnt[0]  = dev->clock_cnt[1]  = 0;
 }
 
 void
@@ -590,9 +757,12 @@ d86f_register_86f(void *priv)
     drv->d86f_handler.format_conditions = d86f_format_conditions;
     drv->d86f_handler.extra_bit_cells   = d86f_extra_bit_cells;
     drv->d86f_handler.encoded_data      = common_encoded_data;
+    drv->d86f_handler.surface_data      = common_surface_data;
     drv->d86f_handler.read_revolution   = common_read_revolution;
     drv->d86f_handler.index_hole_pos    = d86f_index_hole_pos;
     drv->d86f_handler.get_raw_size      = common_get_raw_size;
+    drv->d86f_handler.export_86f        = NULL;
+    drv->d86f_handler.clock_events      = d86f_native_clock_events;
     drv->d86f_handler.check_crc         = 1;
 }
 
@@ -840,6 +1010,19 @@ d86f_byteperiod(void *priv)
     if (!d86f_use_turbo(drv, dev)) {
         const double dusec = (double) TIMER_USEC;
         double       p     = 2.0;
+
+        if ((drv->d86f_handler.side_flags(drv) & 7) == D86F_RATE_VARIABLE) {
+            const d86f_clock_evt_t *evts;
+            uint32_t                base_hz = 0;
+            const uint32_t          cnt     = d86f_clock_events(drv, fdd_get_head(drv), &base_hz, &evts);
+
+            if (base_hz != 0) {
+                /* The bit cell period of the exact base rate, then the clock
+                   event in effect at the current position. */
+                ret = (uint64_t) ((1000000.0 / (double) base_hz) * dusec);
+                return d86f_clock_scale_period(ret, evts, cnt, d86f_get_track_pos(drv));
+            }
+        }
 
         switch (d86f_track_flags(drv) & 0x0f) {
             case 0x02: /* 125 kbps, FM */
@@ -1165,23 +1348,25 @@ d86f_get_bit(void *priv, const int side)
         encoded_data |= (drv->d86f_handler.encoded_data(drv, side)[track_word] >> 8);
     }
 
+    const uint16_t *sd           = drv->d86f_handler.surface_data ? drv->d86f_handler.surface_data(drv, side) : NULL;
+
     /*
        In some cases, misindentification occurs so we need to make sure the surface data
        array is not NULL.
      */
-    if (d86f_has_surface_desc(drv) && dev->track_surface_data[side]) {
+    if (d86f_has_surface_desc(drv) && sd) {
         if (d86f_reverse_bytes(drv))
-            surface_data = dev->track_surface_data[side][track_word] & 0xff;
+            surface_data = sd[track_word];
         else {
-            surface_data = (dev->track_surface_data[side][track_word] & 0xff) << 8;
-            surface_data |= (dev->track_surface_data[side][track_word] >> 8);
+            surface_data = (sd[track_word] & 0xff) << 8;
+            surface_data |= (sd[track_word] >> 8);
         }
     }
 
     const uint16_t current_bit = (encoded_data >> track_bit) & 1;
     dev->last_word[side] <<= 1;
 
-    if (d86f_has_surface_desc(drv) && dev->track_surface_data[side]) {
+    if (d86f_has_surface_desc(drv) && sd) {
         const uint16_t surface_bit = (surface_data >> track_bit) & 1;
         if (!surface_bit)
             dev->last_word[side] |= current_bit;
@@ -1218,19 +1403,21 @@ d86f_put_bit(void *priv, const int side, const int bit)
         encoded_data |= (drv->d86f_handler.encoded_data(drv, side)[track_word] >> 8);
     }
 
-    if (d86f_has_surface_desc(drv)) {
+    uint16_t *sd = drv->d86f_handler.surface_data ? drv->d86f_handler.surface_data(drv, side) : NULL;
+
+    if (d86f_has_surface_desc(drv) && sd) {
         if (d86f_reverse_bytes(drv))
-            surface_data = dev->track_surface_data[side][track_word] & 0xff;
+            surface_data = sd[track_word];
         else {
-            surface_data = (dev->track_surface_data[side][track_word] & 0xff) << 8;
-            surface_data |= (dev->track_surface_data[side][track_word] >> 8);
+            surface_data = (sd[track_word] & 0xff) << 8;
+            surface_data |= (sd[track_word] >> 8);
         }
     }
 
     uint16_t current_bit = (encoded_data >> track_bit) & 1;
     dev->last_word[side] <<= 1;
 
-    if (d86f_has_surface_desc(drv)) {
+    if (d86f_has_surface_desc(drv) && sd) {
         uint16_t surface_bit = (surface_data >> track_bit) & 1;
         if (!surface_bit) {
             dev->last_word[side] |= bit;
@@ -1247,10 +1434,10 @@ d86f_put_bit(void *priv, const int side, const int bit)
         surface_data &= ~(1 << track_bit);
         surface_data |= (surface_bit << track_bit);
         if (d86f_reverse_bytes(drv))
-            dev->track_surface_data[side][track_word] = surface_data;
+            sd[track_word] = surface_data;
         else {
-            dev->track_surface_data[side][track_word] = (surface_data & 0xFF) << 8;
-            dev->track_surface_data[side][track_word] |= (surface_data >> 8);
+            sd[track_word] = (surface_data & 0xFF) << 8;
+            sd[track_word] |= (surface_data >> 8);
         }
     } else {
         dev->last_word[side] |= bit;
@@ -1295,6 +1482,20 @@ decodefm(UNUSED(void *priv), const uint16_t dat)
         temp |= 128;
 
     return temp;
+}
+
+/* The data byte the bitstream engine has just assembled under the head, for
+   read_data handlers that have no stored byte for this position. */
+uint8_t
+d86f_decode_current_byte(void *priv, const int side)
+{
+    fdd_drive_t * drv = (fdd_drive_t *) priv;
+    const d86f_t *dev = (d86f_t *) drv->d86f_priv;
+
+    if (dev == NULL)
+        return 0x00;
+
+    return decodefm(drv, dev->last_word[side & 1]);
 }
 
 static void
@@ -1572,6 +1773,17 @@ d86f_read_sector_id(void *priv, const int side, const int match)
                         dev->state--;
                     } else {
                         dev->error_condition |= 1; /* Mark that there was an ID CRC error. */
+                        drv->d86f_handler.set_sector(drv, side,
+                                                     dev->last_sector.id.c,
+                                                     dev->last_sector.id.h,
+                                                     dev->last_sector.id.r,
+                                                     dev->last_sector.id.n);
+                        if ((dev->last_sector.id.c != drv->ctrl->get_read_track_sector(drv->ctrl_priv).id.c) ||
+                            (dev->last_sector.id.h != drv->ctrl->get_read_track_sector(drv->ctrl_priv).id.h) ||
+                            (dev->last_sector.id.n != drv->ctrl->get_read_track_sector(drv->ctrl_priv).id.n)) {
+                            dev->error_condition |= 4;
+                            dev->last_sector.id.n = drv->ctrl->get_read_track_sector(drv->ctrl_priv).id.n;
+                        }
                         dev->state++;
                     }
                 } else if ((dev->calc_crc.word == dev->track_crc.word) &&
@@ -1757,15 +1969,17 @@ d86f_read_sector_data(void *priv, const int side)
                     drv->ctrl->datacrcerror(drv->ctrl_priv);
                 } else if ((dev->calc_crc.word != dev->track_crc.word) &&
                            (dev->state == STATE_02_READ_DATA)) {
+                    const uint8_t err             = dev->error_condition | 2;
                     dev->data_find.sync_marks = dev->data_find.bits_obtained  =
                                                 dev->data_find.bytes_obtained = 0;
-                    dev->error_condition |= 2; /* Mark that there was a data error. */
-                    dev->state = STATE_IDLE;
-                    drv->ctrl->track_finishread(drv->ctrl_priv, dev->error_condition);
+                    dev->error_condition          = 0;
+                    dev->state                    = STATE_IDLE;
+                    drv->ctrl->track_finishread(drv->ctrl_priv, err);
                 } else {
                     /* CRC is valid. */
                     const int scan       = (dev->state == STATE_11_SCAN_DATA);
                     const int read_track = (dev->state == STATE_02_READ_DATA);
+                    const uint8_t err    = dev->error_condition;
                     d86f_log("86F: Data CRC OK: %04X == %04X (%08X)\n",
                              dev->track_crc.word, dev->calc_crc.word,
                              dev->last_sector.dword);
@@ -1774,7 +1988,7 @@ d86f_read_sector_data(void *priv, const int side)
                     dev->error_condition                                      = 0;
                     dev->state                                                = STATE_IDLE;
                     if (read_track)
-                        drv->ctrl->track_finishread(drv->ctrl_priv, dev->error_condition);
+                        drv->ctrl->track_finishread(drv->ctrl_priv, err);
                     else if (scan)
                         drv->ctrl->sector_finishcompare(drv->ctrl_priv, (dev->satisfying_bytes ==
                                                  (128 << ((uint32_t) dev->last_sector.id.n))) ? 1 : 0);
@@ -1986,23 +2200,26 @@ d86f_write_direct_common(void *priv, const int side, const uint16_t byte, const 
         }
     }
 
-    if (d86f_has_surface_desc(drv)) {
+    uint16_t *ed = drv->d86f_handler.encoded_data(drv, side);
+    uint16_t *sd = drv->d86f_handler.surface_data ? drv->d86f_handler.surface_data(drv, side) : NULL;
+
+    if (d86f_has_surface_desc(drv) && sd) {
         /* Inverted track data, clear bits are now set. */
-        mask_data                          = ~dev->track_encoded_data[side][pos];
+        mask_data                   = ~ed[pos];
         /* Surface data. */
-        const uint16_t mask_surface        = dev->track_surface_data[side][pos];
+        const uint16_t mask_surface = sd[pos];
 
         /* Hole = surface & ~data, so holes are one. */
-        const uint16_t mask_hole           = mask_surface & mask_data;
+        const uint16_t mask_hole    = mask_surface & mask_data;
         /* Hole bits are ones again, set the surface data to that. */
-        dev->track_surface_data[side][pos] = mask_hole;
+        sd[pos] = mask_hole;
 
         /* Force the data of any hole to zero. */
         encoded_byte &= ~mask_hole;
     }
 
-    dev->track_encoded_data[side][pos] = encoded_byte;
-    dev->last_word[side]               = encoded_byte;
+    ed[pos]              = encoded_byte;
+    dev->last_word[side] = encoded_byte;
 }
 
 void
@@ -3147,8 +3364,9 @@ d86f_construct_encoded_buffer(void *priv, const int side)
                                                       but data bit clear). */
         } else {
             /* No surface data, the handling is much simpler - a simple OR. */
-            dst[i]   = src1[i] | src2[i];
-            dst_s[i] = 0;
+            dst[i] = src1[i] | src2[i];
+            if (dst_s != NULL)
+                dst_s[i] = 0;
         }
     }
 }
@@ -3161,14 +3379,14 @@ d86f_decompose_encoded_buffer(void *priv, const int side)
     d86f_t *        dev    = (d86f_t *) drv->d86f_priv;
     const uint32_t  len    = d86f_get_array_size(drv, side, 1);
     const uint16_t *dst    = drv->d86f_handler.encoded_data(drv, side);
-    const uint16_t *dst_s  = dev->track_surface_data[side];
+    const uint16_t *dst_s  = drv->d86f_handler.surface_data ? drv->d86f_handler.surface_data(drv, side) : NULL;
     uint16_t       *src1   = dev->thin_track_encoded_data[0][side];
     uint16_t       *src1_s = dev->thin_track_surface_data[0][side];
     uint16_t       *src2   = dev->thin_track_encoded_data[1][side];
     uint16_t       *src2_s = dev->thin_track_surface_data[1][side];
 
     for (uint32_t i = 0; i < len; i++) {
-        if (d86f_has_surface_desc(drv)) {
+        if (d86f_has_surface_desc(drv) && dst_s && src1_s && src2_s) {
             /* Source image has surface description data, so we have some more handling to do.
                We need hole masks for both buffers. Holes have data bit clear and surface bit set. */
             src1_s[i] = src2_s[i] = dst_s[i]; /* Write the new holes and weak bits. */
@@ -3193,6 +3411,51 @@ d86f_track_header_size(void *priv)
         temp += 4;
 
     return temp;
+}
+
+static int
+d86f_cmp_clock_evt(const void *a, const void *b)
+{
+    const d86f_clock_evt_t *ea = (const d86f_clock_evt_t *) a;
+    const d86f_clock_evt_t *eb = (const d86f_clock_evt_t *) b;
+
+    return (ea->pos > eb->pos) - (ea->pos < eb->pos);
+}
+
+/* Read the variable bit rate table that follows a 111b track's data, from the
+   current file position. Anything else clears the table. */
+static void
+d86f_read_clock_table(void *priv, const int side)
+{
+    fdd_drive_t *drv = (fdd_drive_t *) priv;
+    d86f_t *     dev = (d86f_t *) drv->d86f_priv;
+    uint32_t     hdr[2];
+
+    dev->clock_base[side] = 0;
+    dev->clock_cnt[side]  = 0;
+
+    if ((dev->side_flags[side] & 7) != D86F_RATE_VARIABLE)
+        return;
+
+    if (fread(hdr, 4, 2, dev->fp) != 2) {
+        d86f_log("86F: Variable bit rate track without a clock table\n");
+        return;
+    }
+
+    uint32_t cnt = hdr[1];
+    if (cnt > D86F_MAX_CLOCK_EVENTS) {
+        d86f_log("86F: Clock table has %u events, keeping the first %u\n",
+                 cnt, D86F_MAX_CLOCK_EVENTS);
+        cnt = D86F_MAX_CLOCK_EVENTS;
+    }
+
+    const size_t got = fread(dev->clock_evts[side], sizeof(d86f_clock_evt_t), cnt, dev->fp);
+
+    dev->clock_base[side] = hdr[0];
+    dev->clock_cnt[side]  = (uint32_t) got;
+
+    if (got > 1)
+        qsort(dev->clock_evts[side], got, sizeof(d86f_clock_evt_t), d86f_cmp_clock_evt);
 }
 
 void
@@ -3238,8 +3501,12 @@ d86f_read_track(void *priv, const int track, const int thin_track, const int sid
         (void) !fread(da, 1, array_size, dev->fp);
         if (d86f_has_surface_desc(drv))
             (void) !fread(sa, 1, array_size, dev->fp);
+        if (!thin_track)
+            d86f_read_clock_table(drv, side);
     } else {
         if (!thin_track) {
+            dev->clock_base[side] = 0;
+            dev->clock_cnt[side]  = 0;
             switch ((dev->disk_flags >> 1) & 3) {
                 default:
                 case 0:
@@ -3269,7 +3536,7 @@ d86f_zero_track(void *priv)
 
     memset(dev->id_crc_error, 0, sizeof(dev->id_crc_error));
     for (int side = 0; side < sides; side++) {
-        if (d86f_has_surface_desc(drv))
+        if (d86f_has_surface_desc(drv) && dev->track_surface_data[side])
             memset(dev->track_surface_data[side], 0, 106096);
         memset(dev->track_encoded_data[side], 0, 106096);
     }
@@ -3324,9 +3591,26 @@ d86f_write_track(void *priv, FILE **fp, const int side, uint16_t *da0, uint16_t 
 {
     fdd_drive_t *  drv             = (fdd_drive_t *) priv;
     const uint32_t array_size      = d86f_get_array_size(drv, side, 0);
-    const uint16_t side_flags      = drv->d86f_handler.side_flags(drv);
+    uint16_t       side_flags      = drv->d86f_handler.side_flags(drv);
     const uint32_t extra_bit_cells = drv->d86f_handler.extra_bit_cells(drv, side);
     const uint32_t index_hole_pos  = drv->d86f_handler.index_hole_pos(drv, side);
+
+    /* A track with clock events, or a base rate that isn't a standard one,
+       is written as a variable bit rate track with its table after the data. */
+    const d86f_clock_evt_t *evts    = NULL;
+    uint32_t                base_hz = 0;
+    uint32_t                evt_cnt = d86f_clock_events(drv, side, &base_hz, &evts);
+    int                     vbr     = ((side_flags & 7) == D86F_RATE_VARIABLE);
+
+    if (evt_cnt > D86F_MAX_CLOCK_EVENTS)
+        evt_cnt = D86F_MAX_CLOCK_EVENTS;
+    if (!vbr && ((evt_cnt > 0) || ((base_hz != 0) && (base_hz != d86f_rate_code_hz(side_flags)))))
+        vbr = 1;
+    if (vbr) {
+        if (base_hz == 0)
+            base_hz = d86f_rate_code_hz(d86f_track_flags(drv));
+        side_flags = (side_flags & ~7) | D86F_RATE_VARIABLE;
+    }
 
     fwrite(&side_flags, 1, 2, *fp);
 
@@ -3337,8 +3621,34 @@ d86f_write_track(void *priv, FILE **fp, const int side, uint16_t *da0, uint16_t 
 
     fwrite(da0, 1, array_size, *fp);
 
-    if (d86f_has_surface_desc(drv))
-        fwrite(sa0, 1, array_size, *fp);
+    if (d86f_has_surface_desc(drv)) {
+        if (sa0 != NULL)
+            fwrite(sa0, 1, array_size, *fp);
+        else {
+            uint8_t *zero_buf = (uint8_t *) calloc(1, array_size);
+            if (zero_buf != NULL) {
+                fwrite(zero_buf, 1, array_size, *fp);
+                free(zero_buf);
+            }
+        }
+    }
+
+    if (vbr) {
+        const uint32_t    hdr[2] = { base_hz, evt_cnt };
+        d86f_clock_evt_t *sorted = NULL;
+
+        fwrite(hdr, 4, 2, *fp);
+        if (evt_cnt > 0) {
+            sorted = (d86f_clock_evt_t *) malloc(evt_cnt * sizeof(d86f_clock_evt_t));
+            if (sorted != NULL) {
+                memcpy(sorted, evts, evt_cnt * sizeof(d86f_clock_evt_t));
+                qsort(sorted, evt_cnt, sizeof(d86f_clock_evt_t), d86f_cmp_clock_evt);
+                fwrite(sorted, sizeof(d86f_clock_evt_t), evt_cnt, *fp);
+                free(sorted);
+            } else
+                fwrite(evts, sizeof(d86f_clock_evt_t), evt_cnt, *fp);
+        }
+    }
 }
 
 int
@@ -3377,9 +3687,12 @@ d86f_write_tracks(void *priv, FILE **fp, uint32_t *track_table)
         tbl = track_table;
 
     if (!fdd_doublestep_40(drv)) {
-        d86f_decompose_encoded_buffer(drv, 0);
-        if (sides == 2)
-            d86f_decompose_encoded_buffer(drv, 1);
+        const int proxy_export = (track_table != NULL) && (dev->fp == NULL);
+        if (!proxy_export) {
+            d86f_decompose_encoded_buffer(drv, 0);
+            if (sides == 2)
+                d86f_decompose_encoded_buffer(drv, 1);
+        }
 
         for (uint8_t thin_track = 0; thin_track < 2; thin_track++) {
             for (side = 0; side < sides; side++) {
@@ -3397,9 +3710,16 @@ d86f_write_tracks(void *priv, FILE **fp, uint32_t *track_table)
 
                 if (tbl[logical_track]) {
                     fseek(*fp, (off_t) tbl[logical_track], SEEK_SET);
-                    d86f_write_track(drv, fp,
-                                     side, dev->thin_track_encoded_data[thin_track][side],
-                                     dev->thin_track_surface_data[thin_track][side]);
+                    if (proxy_export) {
+                        uint16_t *sd = drv->d86f_handler.surface_data ? drv->d86f_handler.surface_data(drv, side) : NULL;
+                        d86f_write_track(drv, fp,
+                                         side, drv->d86f_handler.encoded_data(drv, side),
+                                         sd);
+                    } else {
+                        d86f_write_track(drv, fp,
+                                         side, dev->thin_track_encoded_data[thin_track][side],
+                                         dev->thin_track_surface_data[thin_track][side]);
+                    }
                 }
             }
         }
@@ -3419,9 +3739,10 @@ d86f_write_tracks(void *priv, FILE **fp, uint32_t *track_table)
             if (tbl[logical_track]) {
                 if (fseek(*fp, (off_t) tbl[logical_track], SEEK_SET) == -1)
                     fatal("d86f_write_tracks(): Error seeking to offset tbl[logical_track]\n");
+                uint16_t *sd = drv->d86f_handler.surface_data ? drv->d86f_handler.surface_data(drv, side) : NULL;
                 d86f_write_track(drv, fp,
                                  side, drv->d86f_handler.encoded_data(drv, side),
-                                 dev->track_surface_data[side]);
+                                 sd);
             }
         }
     }
@@ -3684,7 +4005,7 @@ d86f_common_format(void *priv, const int side, UNUSED(int rate), const uint8_t f
 
             const uint32_t array_size = d86f_get_array_size(drv, side, 0);
 
-            if (d86f_has_surface_desc(drv)) {
+            if (d86f_has_surface_desc(drv) && dev->track_surface_data[side]) {
                 /* Preserve the physical holes but get rid of the fuzzy bytes. */
                 for (uint32_t i = 0; i < array_size; i++) {
                     uint16_t       temp  = dev->track_encoded_data[side][i] ^ 0xffff;
@@ -3710,6 +4031,10 @@ d86f_common_format(void *priv, const int side, UNUSED(int rate), const uint8_t f
         dev->side_flags[side] |= (fdd_getrpm(&(drives[drv->ctrl->real_drive(drv->ctrl_priv, drv->id)])) == 360) ? 0x20 : 0;
         dev->side_flags[side] |= drv->ctrl->get_bit_rate(drv->ctrl_priv);
         dev->side_flags[side] |= drv->ctrl->is_mfm(drv->ctrl_priv) ? 8 : 0;
+
+        /* A formatted track is a normal track at the controller's rate. */
+        dev->clock_base[side] = 0;
+        dev->clock_cnt[side]  = 0;
 
         dev->index_hole_pos[side] = 0;
     }
@@ -3772,6 +4097,9 @@ d86f_export(void *priv, char *fn)
     if (drv->folder_image)
         return 0;
 
+    if (drv->d86f_handler.export_86f != NULL)
+        return drv->d86f_handler.export_86f(drv, fn);
+
     d86f_t *       dev        = (d86f_t *) drv->d86f_priv;
     const int      tracks     = 86;
     const uint32_t magic      = 0x46423638;
@@ -3820,11 +4148,19 @@ d86f_export(void *priv, char *fn)
 
     fclose(fp);
 
-    fdd_do_seek(drv, fdd_current_track(drv));
+    /* Seeking during the export freed the sector lists the snapshot still
+       points to, so drop the live ones, restore, and rebuild them by seeking. */
+    d86f_destroy_linked_lists(drv, 0);
+    d86f_destroy_linked_lists(drv, 1);
 
     /* Restore the drive from temp. */
     memcpy(dev, temp86, sizeof(d86f_t));
     free(temp86);
+
+    dev->last_side_sector[0] = NULL;
+    dev->last_side_sector[1] = NULL;
+
+    fdd_do_seek(drv, fdd_current_track(drv));
 
     return 1;
 }

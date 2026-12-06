@@ -17,6 +17,7 @@
 #include <86box/device.h>
 #include <86box/io.h>
 #include <86box/mem.h>
+#include <86box/nvr.h>
 #include <86box/pic.h>
 #include <86box/rom.h>
 #include <86box/pc98_log.h>
@@ -35,8 +36,9 @@
 #define PC98_KANJI_X02_PATH       "roms/machines/pc9801/24256c-x02.bin"
 #define PC98_KANJI_X03_PATH       "roms/machines/pc9801/24256c-x03.bin"
 #define PC98_KANJI_X04_PATH       "roms/machines/pc9801/24256c-x04.bin"
-#define PC9821AP2_BACKUP_RAM_FILE "pc9821ap2.sram"
-#define PC9821AP2_MEMSW_FILE      "pc9821ap2.memsw"
+#define PC9821AP2_BACKUP_RAM_FILE "pc9821ap2_sram.nvr"
+#define PC9821AP2_MEMSW_FILE      "pc9821ap2_memsw.nvr"
+#define PC98_MEMSW_FILE           "pc98_memsw.nvr"
 
 #define PC98_DEFAULT_ACTIVE_START 25u
 #define PC98_DEFAULT_ACTIVE_END   425u
@@ -1470,29 +1472,48 @@ pc98_bx4_available(void)
  * makes the BIOS rewrite its defaults at every boot.  Without a saved image
  * the NEC defaults from pc98_video_init() stay in place. */
 static void
-pc98_memsw_load(pc98_video_t *v)
+pc98_memsw_load(pc98_86box_t *d)
 {
-    uint8_t memsw[sizeof(v->memsw)];
-    FILE   *f = nvr_fopen(PC9821AP2_MEMSW_FILE, "rb");
+    if (d->core.model == PC98_MODEL_AP2) {
+        uint8_t memsw[sizeof(d->core.memsw)];
+        FILE   *f = nvr_fopen(PC9821AP2_MEMSW_FILE, "rb");
 
-    if (!f)
-        return;
-    if (fread(memsw, 1, sizeof(memsw), f) == sizeof(memsw))
-        memcpy(v->memsw, memsw, sizeof(memsw));
-    fclose(f);
-}
-
-static void
-pc98_memsw_save(const pc98_video_t *v)
-{
-    FILE *f = nvr_fopen(PC9821AP2_MEMSW_FILE, "wb");
-
-    if (f) {
-        (void) fwrite(v->memsw, 1, sizeof(v->memsw), f);
+        if (!f)
+            return;
+        if (fread(memsw, 1, sizeof(memsw), f) == sizeof(memsw))
+            memcpy(d->core.memsw, memsw, sizeof(memsw));
         fclose(f);
+    } else {
+        FILE   *fp = nvr_fopen(PC98_MEMSW_FILE, "rb");
+        uint8_t buf[sizeof(d->core.memsw)];
+
+        if (!fp)
+            return;
+        if (fread(buf, 1, sizeof(buf), fp) == sizeof(buf))
+            memcpy(d->core.memsw, buf, sizeof(buf));
+        fclose(fp);
     }
 }
 
+static void
+pc98_memsw_save(pc98_86box_t *d)
+{
+    if (d->core.model == PC98_MODEL_AP2) {
+        FILE *f = nvr_fopen(PC9821AP2_MEMSW_FILE, "wb");
+
+        if (f) {
+            (void) fwrite(d->core.memsw, 1, sizeof(d->core.memsw), f);
+            fclose(f);
+        }
+    } else {
+        FILE *fp = nvr_fopen(PC98_MEMSW_FILE, "wb");
+
+        if (!fp)
+            return;
+        fwrite(d->core.memsw, 1, sizeof(d->core.memsw), fp);
+        fclose(fp);
+    }
+}
 
 static void *
 pc98_init(const device_t *info)
@@ -1502,6 +1523,8 @@ pc98_init(const device_t *info)
         return NULL;
 
     pc98_video_init(&d->core);
+    if (d->core.model != PC98_MODEL_AP2)
+        pc98_memsw_load(d);
 
     if (!load_font_from_rom_path(&d->core)) {
         pc98_video_destroy(&d->core);
@@ -1512,7 +1535,7 @@ pc98_init(const device_t *info)
     d->core.model = (pc98_model_t) info->local;
     d->core.has_pegc = d->core.model == PC98_MODEL_AP2;
     if (d->core.model == PC98_MODEL_AP2)
-        pc98_memsw_load(&d->core);
+        pc98_memsw_load(d);
 
     d->continuous_vrtc = (d->core.model == PC98_MODEL_VX) && machine_get_config_int("continuous_vrtc");
     d->override_cpu_type = (d->core.model == PC98_MODEL_VX) && machine_get_config_int("override_cpu_type");
@@ -1674,13 +1697,15 @@ pc98_close(void *priv)
 
     /* The frame timer lives inside this allocation and is linked into 86Box's
      * timer list, so it has to be taken out before the memory goes away. */
+    if (d->core.model != PC98_MODEL_AP2)
+        pc98_memsw_save(d);
     timer_disable(&d->scan_timer);
     timer_disable(&d->gdc_timer);
     if (pc98_active == d)
         pc98_active = NULL;
 
     if (d->core.model == PC98_MODEL_AP2)
-        pc98_memsw_save(&d->core);
+        pc98_memsw_save(d);
 
     if (d->core.backup_ram_dirty) {
         FILE *f = nvr_fopen(PC9821AP2_BACKUP_RAM_FILE, "wb");

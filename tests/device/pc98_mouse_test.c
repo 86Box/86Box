@@ -1,4 +1,4 @@
-/* Exercise production PC-98 mouse/PPI/PIC and printer with host services mocked. */
+/* Exercise production PC-98 keyboard, mouse, PIC and printer with host services mocked. */
 #include "../../src/machine/m_pc98.c"
 #include "../../src/pic.c"
 #include "../pc98_pic_stubs.h"
@@ -31,6 +31,19 @@ fatal(const char *fmt, ...)
     abort();
 }
 
+/* This fixture drives host events and device ticks on the same thread. */
+int
+thread_wait_mutex(UNUSED(mutex_t *mutex))
+{
+    return 0;
+}
+
+int
+thread_release_mutex(UNUSED(mutex_t *mutex))
+{
+    return 0;
+}
+
 void
 timer_enable(pc_timer_t *timer)
 {
@@ -53,6 +66,17 @@ timer_stop(pc_timer_t *timer)
 {
     timer_disable(timer);
 }
+
+void
+fdc_set_irq(UNUSED(fdc_t *fdc), UNUSED(int irq))
+{
+}
+
+void
+fdc_set_dma_ch(UNUSED(fdc_t *fdc), UNUSED(int dma_ch))
+{
+}
+
 int
 device_get_instance(void)
 {
@@ -215,6 +239,109 @@ read_nibble(pc98_mb_t *d, uint8_t select)
     return ppi_mouse_in(0x7fd9, d);
 }
 
+static void
+check_keyboard_byte(pc98_mb_t *board, uint8_t expected)
+{
+    CHECK(usart_kbd_in(0x43, board) & PC98_I8251_ST_RXRDY);
+    CHECK(usart_kbd_in(0x41, board) == expected);
+    CHECK(!(usart_kbd_in(0x43, board) & PC98_I8251_ST_RXRDY));
+}
+
+static void
+advance_keyboard(pc98_mb_t *board, unsigned ticks)
+{
+    for (unsigned i = 0; i < ticks; i++)
+        pc98_kbd_tick(board);
+}
+
+static void
+test_keyboard(void)
+{
+    pc98_mb_t board = { 0 };
+
+    pc98_i8251_init(&board.usart_kbd, &board, pc98_kbd_tx, pc98_kbd_rxrdy, NULL, NULL);
+    pc98_kbd_clear(&board);
+    usart_kbd_out(0x43, 0x5e, &board);
+    usart_kbd_out(0x43, 0x16, &board);
+
+    pc98_keyboard_host(0x14b, 1, &board);
+    pc98_keyboard_host(0x14b, 1, &board); /* Host repeat must not toggle the VX BIOS bitmap. */
+    advance_keyboard(&board, 1);
+    CHECK(pic.irr & 2);
+    check_keyboard_byte(&board, 0x3b);
+    CHECK(!(pic.irr & 2));
+    advance_keyboard(&board, PC98_KBD_FIRST_REPEAT - 2);
+    CHECK(!(usart_kbd_in(0x43, &board) & PC98_I8251_ST_RXRDY));
+    advance_keyboard(&board, 1);
+    check_keyboard_byte(&board, 0xbb);
+    advance_keyboard(&board, 1);
+    check_keyboard_byte(&board, 0x3b);
+    advance_keyboard(&board, PC98_KBD_REPEAT - 1);
+    check_keyboard_byte(&board, 0xbb);
+    pc98_keyboard_host(0x14b, 0, &board); /* Release during a queued repeat. */
+    advance_keyboard(&board, 1);
+    check_keyboard_byte(&board, 0x3b);
+    advance_keyboard(&board, 1);
+    check_keyboard_byte(&board, 0xbb);
+    advance_keyboard(&board, PC98_KBD_FIRST_REPEAT);
+    CHECK(!(usart_kbd_in(0x43, &board) & PC98_I8251_ST_RXRDY));
+
+    pc98_keyboard_host(0x14b, 1, &board);
+    pc98_keyboard_host(0x14d, 1, &board);
+    advance_keyboard(&board, 1);
+    check_keyboard_byte(&board, 0x3b);
+    advance_keyboard(&board, 1);
+    check_keyboard_byte(&board, 0x3c);
+    pc98_keyboard_host(0x14d, 0, &board);
+    advance_keyboard(&board, PC98_KBD_FIRST_REPEAT);
+    check_keyboard_byte(&board, 0xbc); /* The preceding Left key never resumes repeating. */
+    advance_keyboard(&board, PC98_KBD_REPEAT);
+    CHECK(!(usart_kbd_in(0x43, &board) & PC98_I8251_ST_RXRDY));
+    pc98_keyboard_host(0x14b, 0, &board);
+    advance_keyboard(&board, 1);
+    check_keyboard_byte(&board, 0xbb);
+
+    board.host_keyboard_layout = PC98_HOST_KEYS_US;
+    usart_kbd_out(0x43, 0x12, &board); /* Receiver disabled. */
+    pc98_keyboard_host(0x1c, 1, &board);
+    pc98_keyboard_host(0x11c, 1, &board); /* Keypad and main Enter share one code. */
+    pc98_keyboard_host(0x11c, 0, &board);
+    advance_keyboard(&board, PC98_KBD_FIRST_REPEAT * 2);
+    CHECK(board.kbd_count == 1); /* Pausing RX does not accumulate repeats. */
+    usart_kbd_out(0x43, 0x16, &board);
+    CHECK(!(usart_kbd_in(0x43, &board) & PC98_I8251_ST_RXRDY));
+    advance_keyboard(&board, 1);
+    check_keyboard_byte(&board, 0x1c);
+    pc98_keyboard_host(0x1c, 0, &board);
+    advance_keyboard(&board, 1);
+    check_keyboard_byte(&board, 0x9c);
+
+    /* A US-layout symbol can move to another guest scan code when the
+     * physical Shift key changes while the symbol is held. */
+    pc98_keyboard_host(0x03, 1, &board); /* 2 */
+    advance_keyboard(&board, 1);
+    check_keyboard_byte(&board, 0x02);
+    pc98_keyboard_host(0x2a, 1, &board);
+    advance_keyboard(&board, 1);
+    check_keyboard_byte(&board, 0x70);
+    advance_keyboard(&board, PC98_KBD_FIRST_REPEAT - 2);
+    check_keyboard_byte(&board, 0x82);
+    advance_keyboard(&board, 1);
+    check_keyboard_byte(&board, 0xf0);
+    advance_keyboard(&board, 1);
+    check_keyboard_byte(&board, 0x1a); /* @ */
+    advance_keyboard(&board, 1);
+    check_keyboard_byte(&board, 0x70);
+    pc98_keyboard_host(0x03, 0, &board);
+    pc98_keyboard_host(0x2a, 0, &board);
+    advance_keyboard(&board, 1);
+    check_keyboard_byte(&board, 0x9a);
+    advance_keyboard(&board, 1);
+    check_keyboard_byte(&board, 0xf0);
+
+    free(board.kbd_fifo);
+}
+
 int
 main(void)
 {
@@ -225,6 +352,22 @@ main(void)
     pic2.icw1      = 0x11;
     pic2.imr       = 0xff;
     pic_set_irq_callback(irq_notification, NULL);
+
+    /* A timer callback can reprogram the PIT with OUT still high. */
+    pc98_pit_irq(1, 0, NULL);
+    CHECK(pic.irr & 1);
+    pic.interrupt = 0;
+    pic_acknowledge(&pic);
+    pic_action(&pic, 0, 1, 0);
+    pc98_pit_irq(1, 1, NULL);
+    CHECK(!(pic.irr & 1));
+    pc98_pit_irq(0, 1, NULL);
+    pc98_pit_irq(1, 0, NULL);
+    CHECK(pic.irr & 1);
+    pc98_pit_irq(0, 1, NULL);
+
+    test_keyboard();
+
     pc98_mb_t board;
     memset(&board, 0, sizeof(board));
     board.dsw3 = 0x7c; /* VX power-on DIP setting: internal RAM connected. */
@@ -411,7 +554,7 @@ main(void)
     printer_busy = 1;
     CHECK(ppi_prn_in(0x42, &board) == (identity & ~4u));
     lpt_port_native_device.close(board.printer);
-    printf("PC98 mouse/printer: %u checks, %u failures\n", checks, failures);
+    printf("PC98 keyboard/mouse/printer: %u checks, %u failures\n", checks, failures);
     return failures ? 1 : 0;
 }
 

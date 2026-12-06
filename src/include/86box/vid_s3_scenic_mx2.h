@@ -38,12 +38,14 @@ typedef struct scenic_mx2_host_t {
 } scenic_mx2_host_t;
 
 /* Persisted scenic_mx2_vpx values. With no MX2 digitizer, ViRGE defaults to
-   direct LPB input. Selecting Disabled also turns off that input. */
+   direct LPB input. Selecting Disabled also turns off that input. VPX_TUNER
+   is the VPX with the Diamond TV kit's tuner on VIN3 (Composite 2). */
 enum {
-    SCENIC_MX2_DIGITIZER_NONE    = 0,
-    SCENIC_MX2_DIGITIZER_VPX     = 1,
-    SCENIC_MX2_DIGITIZER_SAA7110 = 2,
-    S3_VIDEO_INPUT_DISABLED     = 3
+    SCENIC_MX2_DIGITIZER_NONE      = 0,
+    SCENIC_MX2_DIGITIZER_VPX       = 1,
+    SCENIC_MX2_DIGITIZER_SAA7110   = 2,
+    S3_VIDEO_INPUT_DISABLED        = 3,
+    SCENIC_MX2_DIGITIZER_VPX_TUNER = 4
 };
 
 extern scenic_mx2_t *scenic_mx2_init(const scenic_mx2_host_t *host, int isa_irq, int digitizer);

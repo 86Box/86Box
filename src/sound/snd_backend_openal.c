@@ -45,11 +45,21 @@ typedef struct _openal_source_ {
     ALuint      buffers[OPENAL_BUFFERS];
     ALuint      free_buffers[OPENAL_BUFFERS]; /* Not queued at the moment. */
     int         free_count;
+    long        queued_frames; /* In the queue, played or not: AL_SAMPLE_OFFSET counts from its start. */
 } openal_source_t;
+
+/* Replaced sources (their card changed its rate) playing out their last blocks. */
+#define OPENAL_DRAINING 8
 
 typedef struct _openal_ {
     ALCcontext *Context;
     ALCdevice  *Device;
+#ifdef AL_DIRECT_CHANNELS_SOFT
+    ALint       direct_channels; /* AL_DIRECT_CHANNELS_SOFT value, 0 if unsupported. */
+#endif
+
+    openal_source_t *draining[OPENAL_DRAINING];
+    int              draining_count;
 } openal_t;
 
 typedef struct _openal_input_ {
@@ -58,10 +68,12 @@ typedef struct _openal_input_ {
     int         rate;
 } openal_input_t;
 
+static void openal_close_drained(openal_t *dev, int all);
+
 static void
 openal_give_buffer(void *priv, void *src, const void *buf, const int size, UNUSED(int gain))
 {
-    const openal_t *       dev    = (openal_t *) priv;
+    openal_t *             dev    = (openal_t *) priv;
     openal_source_t *      source = (openal_source_t *) src;
 
     if ((runctl_mode() != RUN_MODE_FAST) && (dev != NULL) && (source != NULL)) {
@@ -82,7 +94,11 @@ openal_give_buffer(void *priv, void *src, const void *buf, const int size, UNUSE
         alGetSourcei(source->source, AL_BUFFERS_PROCESSED, &processed);
 
         while ((processed-- > 0) && (source->free_count < OPENAL_BUFFERS)) {
+            ALint bytes = 0;
+
             alSourceUnqueueBuffers(source->source, 1, &buffer);
+            alGetBufferi(buffer, AL_SIZE, &bytes);
+            source->queued_frames -= bytes / (2 * (int) sizeof(int16_t));
             source->free_buffers[source->free_count++] = buffer;
         }
 
@@ -92,18 +108,19 @@ openal_give_buffer(void *priv, void *src, const void *buf, const int size, UNUSE
             alBufferData(buffer, AL_FORMAT_STEREO16, buf, size * (int) sizeof(int16_t), source->sample_rate);
 
             alSourceQueueBuffers(source->source, 1, &buffer);
+            source->queued_frames += size / 2;
         }
+
+        if (dev->draining_count > 0)
+            openal_close_drained(dev, 0);
     }
 }
 
-static void *
-openal_init_source(void *priv, int sample_rate, int buffer_size)
+/* A source with its buffers, nothing queued yet. */
+static openal_source_t *
+openal_new_source(UNUSED(const openal_t *dev), int sample_rate)
 {
-    int16_t *        buf16  = { 0 };
-
     openal_source_t *source = (openal_source_t *) calloc(1, sizeof(openal_source_t));
-
-    buf16 = (int16_t *) calloc(buffer_size, sizeof(int16_t));
 
     alGenBuffers(OPENAL_BUFFERS, source->buffers);
 
@@ -116,7 +133,27 @@ openal_init_source(void *priv, int sample_rate, int buffer_size)
     alSourcef(source->source, AL_ROLLOFF_FACTOR, 0.0f);
     alSourcei(source->source, AL_SOURCE_RELATIVE, AL_TRUE);
 
+#ifdef AL_DIRECT_CHANNELS_SOFT
+    /* Feed the left and right channels straight to the matching output
+       channels, instead of playing them through two virtual speakers which
+       HRTF or surround output would then filter and spread. */
+    if ((dev != NULL) && (dev->direct_channels != 0))
+        alSourcei(source->source, AL_DIRECT_CHANNELS_SOFT, dev->direct_channels);
+#endif
+
     source->sample_rate = sample_rate;
+
+    return source;
+}
+
+static void *
+openal_init_source(void *priv, int sample_rate, int buffer_size)
+{
+    int16_t *        buf16  = { 0 };
+
+    openal_source_t *source = openal_new_source((openal_t *) priv, sample_rate);
+
+    buf16 = (int16_t *) calloc(buffer_size, sizeof(int16_t));
 
     memset(buf16, 0x00, buffer_size * sizeof(int16_t));
 
@@ -127,6 +164,7 @@ openal_init_source(void *priv, int sample_rate, int buffer_size)
     }
 
     alSourceQueueBuffers(source->source, 4, source->buffers);
+    source->queued_frames = 4 * (buffer_size / 2);
 
     for (int c = 4; c < OPENAL_BUFFERS; c++)
         source->free_buffers[source->free_count++] = source->buffers[c];
@@ -151,6 +189,73 @@ openal_close_source(UNUSED(void *priv), void *src)
     free(source);
 }
 
+/* Deletes the replaced sources that have played out, or all of them. */
+static void
+openal_close_drained(openal_t *dev, const int all)
+{
+    int kept = 0;
+
+    for (int i = 0; i < dev->draining_count; i++) {
+        ALint state = AL_STOPPED;
+
+        alGetSourcei(dev->draining[i]->source, AL_SOURCE_STATE, &state);
+        if (all || (state != AL_PLAYING))
+            openal_close_source(dev, dev->draining[i]);
+        else
+            dev->draining[kept++] = dev->draining[i];
+    }
+
+    dev->draining_count = kept;
+}
+
+/* A card changed its rate. The old source is no longer fed, but plays what it
+   still has queued; the new one starts with as much silence, so that the
+   card's sound goes on where the old one ends, without a gap or an overlap. */
+static void *
+openal_replace_source(void *priv, void *src, int sample_rate, int buffer_size)
+{
+    openal_t        *dev = (openal_t *) priv;
+    openal_source_t *old = (openal_source_t *) src;
+    openal_source_t *source;
+    int16_t         *silence;
+    ALint            state  = AL_STOPPED;
+    ALint            offset = 0;
+    long             left   = 0;
+    int              frames;
+
+    alGetSourcei(old->source, AL_SOURCE_STATE, &state);
+    if (state == AL_PLAYING) {
+        alGetSourcei(old->source, AL_SAMPLE_OFFSET, &offset);
+        left = old->queued_frames - offset;
+    }
+
+    if ((left <= 0) || (dev->draining_count == OPENAL_DRAINING)) {
+        openal_close_source(priv, old);
+        return openal_init_source(priv, sample_rate, buffer_size);
+    }
+
+    dev->draining[dev->draining_count++] = old;
+
+    source = openal_new_source(dev, sample_rate);
+    frames = (int) (((double) left * sample_rate / old->sample_rate) + 0.5);
+    /* At least the silence a new source starts with, so that one that had run
+       nearly dry gets its margin back instead of starving. */
+    if (frames < (4 * (buffer_size / 2)))
+        frames = 4 * (buffer_size / 2);
+    silence = (int16_t *) calloc(2 * frames, sizeof(int16_t));
+
+    alBufferData(source->buffers[0], AL_FORMAT_STEREO16, silence, frames * 2 * (int) sizeof(int16_t), sample_rate);
+    alSourceQueueBuffers(source->source, 1, &source->buffers[0]);
+    source->queued_frames = frames;
+    free(silence);
+
+    for (int c = 1; c < OPENAL_BUFFERS; c++)
+        source->free_buffers[source->free_count++] = source->buffers[c];
+    alSourcePlay(source->source);
+
+    return source;
+}
+
 static const char *
 openal_get_output_devices(void)
 {
@@ -170,6 +275,8 @@ openal_close(void *priv)
     openal_t *dev = (openal_t *) priv;
 
     if (dev != NULL) {
+        openal_close_drained(dev, 1);
+
         if (dev->Context != NULL) {
             /* Disable context */
             alcMakeContextCurrent(NULL);
@@ -203,6 +310,17 @@ openal_init(void)
         if (dev->Context != NULL) {
             /* Set active context */
             alcMakeContextCurrent(dev->Context);
+
+#ifdef AL_DIRECT_CHANNELS_SOFT
+#    ifdef AL_REMIX_UNMATCHED_SOFT
+            /* Remix a channel the output lacks instead of dropping it. */
+            if (alIsExtensionPresent("AL_SOFT_direct_channels_remix"))
+                dev->direct_channels = AL_REMIX_UNMATCHED_SOFT;
+            else
+#    endif
+            if (alIsExtensionPresent("AL_SOFT_direct_channels"))
+                dev->direct_channels = AL_TRUE;
+#endif
         }
     }
 
@@ -373,6 +491,7 @@ const sound_backend_t sound_backend_openal = {
     .give_buffer        = openal_give_buffer,
     .init_source        = openal_init_source,
     .close_source       = openal_close_source,
+    .replace_source     = openal_replace_source,
     .get_output_devices = openal_get_output_devices,
     .init               = openal_init,
     .close              = openal_close,

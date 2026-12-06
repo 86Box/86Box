@@ -31,6 +31,9 @@ typedef struct _sound_backend_ {
     void        (*give_buffer)(void *priv, void *src, const void *buf, int size, int gain);
     void *      (*init_source)(void *priv, int sample_rate, int buffer_size);
     void        (*close_source)(void *priv, void *src);
+    /* Optional: a source at another rate that continues where old ends; old is
+       no longer fed, plays what it has queued and is then closed. */
+    void *      (*replace_source)(void *priv, void *old, int sample_rate, int buffer_size);
     const char *(*get_output_devices)(void);
     void       *(*init)(void);
     void        (*close)(void *priv);
@@ -69,6 +72,7 @@ extern void                  sound_backend_give_buffer(void *src, const void *bu
                                                        int size, int gain);
 extern void                  sound_backend_close_source(void *src);
 extern void *                sound_backend_init_source(int sample_rate, int buffer_size);
+extern void *                sound_backend_replace_source(void *old, int sample_rate, int buffer_size);
 extern void                  sound_backend_close(void);
 extern void                  sound_backend_init(void);
 
@@ -201,6 +205,11 @@ extern void sound_in_add_source(void (*mix)(int16_t *buffer, int frames, int rat
                                 void *priv);
 extern void sound_in_remove_source(void (*mix)(int16_t *buffer, int frames, int rate, void *priv),
                                    void *priv);
+/* While a mix() runs: when its first frame is heard, in emulated microseconds
+   from now. The line in is taken in emulated time, one block of the poll
+   period at a time, and played by the monitors at the time it is meant for,
+   so this is only the place of the block within the poll. */
+extern int64_t sound_in_line_lead_us(void);
 
 /* A card's output mixer playing its line in (the devices above): an output
    stream of the card's, labelled Line In. gain() gives the line's left and
@@ -458,6 +467,7 @@ extern const device_t speaker_device;
 extern const device_t speaker_pc98_device;
 
 /* PC-98 C-BUS sound boards. */
+extern const device_t sb_16_ct2720_device;
 extern const device_t pc98_26k_device;
 extern const device_t pc98_86_device;
 extern const device_t pc98_speakboard_device;

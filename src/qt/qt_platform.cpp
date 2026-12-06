@@ -57,6 +57,7 @@
 
 #include "qt_rendererstack.hpp"
 #include "qt_mainwindow.hpp"
+#include "qt_mediamenu.hpp"
 #include "qt_preferences.hpp"
 #include "qt_util.hpp"
 
@@ -827,6 +828,9 @@ static std::atomic_flag run_state_queued = ATOMIC_FLAG_INIT;
 /* The same for indicator changes (indicator.h). */
 static std::atomic_flag indicators_queued = ATOMIC_FLAG_INIT;
 
+/* The same for media changes (media.h). */
+static std::atomic_flag media_queued = ATOMIC_FLAG_INIT;
+
 /* Host-side reactions to a run state change (runctl.h), on the GUI thread. */
 static void
 run_state_changed(void)
@@ -896,6 +900,18 @@ ui_notify(int what)
                     /* Clear first: a change after this point queues another refresh. */
                     indicators_queued.clear();
                     main_window->updateStatusEmptyIcons();
+                },
+                Qt::QueuedConnection);
+            break;
+        case UI_NOTIFY_MEDIA:
+            if (media_queued.test_and_set())
+                break;
+            QMetaObject::invokeMethod(
+                main_window, [] {
+                    /* Clear first: a change after this point queues another refresh. */
+                    media_queued.clear();
+                    if (MediaMenu::ptr)
+                        MediaMenu::ptr->mediaChanged();
                 },
                 Qt::QueuedConnection);
             break;

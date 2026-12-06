@@ -789,8 +789,48 @@ extern void            cdrom_exit(const uint8_t id);
 extern int             cdrom_is_empty(const uint8_t id);
 extern int             cdrom_is_playing(const uint8_t id);
 extern int             cdrom_is_paused(const uint8_t id);
+/**
+ * @brief Mounts an image, a folder or an ioctl:// host drive in a CD-ROM drive.
+ *
+ * Signals the change to the emulated machine and reports it
+ * (media_changed()).
+ *
+ * @param id       Drive number.
+ * @param path     Image path; NULL or an empty string ejects.
+ * @param wp       Unused.
+ * @param left_out If not NULL, set to 0.
+ * @return 0. A failed load leaves the drive empty.
+ */
+extern int             cdrom_mount(const uint8_t id, const char *path, int wp, int *left_out);
+/**
+ * @brief Ejects the disc from a CD-ROM drive and reports the change.
+ *
+ * Does nothing if the drive is empty.
+ *
+ * @param id Drive number.
+ */
 extern void            cdrom_eject(const uint8_t id);
+/**
+ * @brief Reloads the previous image into an empty CD-ROM drive (tray close)
+ *        and reports the change.
+ *
+ * Does nothing if the drive has a disc or no different previous image.
+ *
+ * @param id Drive number.
+ */
 extern void            cdrom_reload(const uint8_t id);
+/**
+ * @brief Inserts a blank recordable disc (CD_BLANK_CDR or CD_BLANK_CDRW) and
+ *        reports the change.
+ *
+ * The guest burns the disc to fn when it closes a session.
+ *
+ * @param dev  The drive; it must be empty.
+ * @param fn   The image the disc is written to.
+ * @param type CD_BLANK_CDR or CD_BLANK_CDRW.
+ * @return 0, or non-zero if the disc could not be created (the drive is left
+ *         empty).
+ */
 extern int             cdrom_insert_blank(cdrom_t *dev, const char *fn, const int type);
 extern int             cdrom_blank(cdrom_t *dev, const int type, const uint32_t lba);
 extern int             cdrom_format(cdrom_t *dev, const uint32_t blocks, const uint32_t packet_size,

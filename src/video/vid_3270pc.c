@@ -1325,7 +1325,7 @@ static const device_config_t pc3270_config[] = {
         .file_filter    = NULL,
         .spinner        = { 0 },
         .selection      = {
-            { .description = "IBM 5272 colour",     .value = 1 },
+            { .description = "IBM 5272 color",      .value = 1 },
             { .description = "IBM 5151 monochrome", .value = 0 },
             { .description = ""                                }
         },

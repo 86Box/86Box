@@ -90,6 +90,7 @@ typedef int sock_t;
 #include <86box/serial.h>
 #include <86box/automation.h>
 #include <86box/runctl.h>
+#include <86box/media.h>
 #include <zstd.h>
 #ifdef USE_GDBSTUB
 #    include <86box/gdbstub.h>
@@ -2630,25 +2631,21 @@ handle_request(char *line)
         if ((id < 0) || (id >= FDD_NUM)) {
             respond_error("bad drive");
         } else if (!strcmp(argv[1], "eject")) {
-            fdd_close(&drives[id]);
-            ui_sb_update_icon_state(SB_FLOPPY | id, 1);
-            respond_ok_time();
-        } else if (!strcmp(argv[1], "load") && (argc >= 4)) {
-            char *path = rest[3];
-            const int wp = !strncmp(path, "wp://", 5);
-            if (fat_image_is_source(path + wp * 5)) {
-                int left_out = 0;
-                if (fdd_mount_folder(&drives[id], path + wp * 5, wp, &left_out) == FAT_IMAGE_OK)
-                    respond_ok_left_out(left_out);
-                else
-                    respond_error("could not build a floppy from the folder or archive");
-            } else {
-                fdd_close(&drives[id]);
-                drives[id].read_only = 0;
-                fdd_load(&drives[id], path);
-                ui_sb_update_icon_state(SB_FLOPPY | id, drives[id].image_path[0] ? 0 : 1);
+            if (media_eject(MEDIA_FLOPPY, id) != MEDIA_OK)
+                respond_error("no drive");
+            else
                 respond_ok_time();
-            }
+        } else if (!strcmp(argv[1], "load") && (argc >= 4)) {
+            media_status_t       st;
+            const media_result_t ret = media_mount(MEDIA_FLOPPY, id, rest[3], 0, &st);
+            if (ret == MEDIA_ERR_FOLDER)
+                respond_error("could not build a floppy from the folder or archive");
+            else if (ret == MEDIA_ERR_LOAD)
+                respond_error("cannot load the image; the log says why");
+            else if (ret != MEDIA_OK)
+                respond_error("no drive");
+            else
+                respond_ok_left_out(st.left_out);
         } else
             respond_error("usage: fdd load <drive> <path> | fdd eject <drive>");
     } else if (!strcmp(argv[0], "cd") && (argc >= 3)) {
@@ -2657,24 +2654,18 @@ handle_request(char *line)
         if ((id < 0) || (id >= CDROM_NUM)) {
             respond_error("bad drive");
         } else if (!strcmp(argv[1], "eject")) {
-            cdrom_eject(id);
-            respond_ok_time();
-        } else if (!strcmp(argv[1], "load") && (argc >= 4)) {
-            int was_empty = cdrom_is_empty(id);
-            cdrom_exit(id);
-            memset(cdrom[id].image_path, 0, sizeof(cdrom[id].image_path));
-            cdrom_load(&cdrom[id], rest[3], 1);
-            /* Signal media change to the emulated machine. */
-            if (cdrom[id].insert) {
-                cdrom[id].insert(cdrom[id].priv);
-                if (was_empty)
-                    cdrom[id].insert(cdrom[id].priv);
-            }
-            ui_sb_update_icon_state(SB_CDROM | id, cdrom[id].image_path[0] ? 0 : 1);
-            if (cdrom[id].image_path[0])
-                respond_ok_time();
+            if (media_eject(MEDIA_CDROM, id) != MEDIA_OK)
+                respond_error("no drive");
             else
+                respond_ok_time();
+        } else if (!strcmp(argv[1], "load") && (argc >= 4)) {
+            const media_result_t ret = media_mount(MEDIA_CDROM, id, rest[3], 0, NULL);
+            if (ret == MEDIA_OK)
+                respond_ok_time();
+            else if (ret == MEDIA_ERR_LOAD)
                 respond_error("cannot load the image; the log says why");
+            else
+                respond_error("no drive");
         } else
             respond_error("usage: cd load <drive> <path> | cd eject <drive>");
     } else if (!strcmp(argv[0], "rdisk") && (argc >= 3)) {
@@ -2684,31 +2675,15 @@ handle_request(char *line)
         if (!dev) {
             respond_error("bad drive");
         } else if (!strcmp(argv[1], "eject")) {
-            rdisk_disk_close(dev);
-            rdisk_drives[id].image_path[0] = 0;
-            ui_sb_update_icon_state(SB_RDISK | id, 1);
+            media_eject(MEDIA_RDISK, id);
             respond_ok_time();
         } else if (!strcmp(argv[1], "load") && (argc >= 4)) {
-            char     *path      = rest[3];
-            int       wp        = !strncmp(path, "wp://", 5);
-            int       was_empty = rdisk_is_empty(id);
-            int       result    = FAT_IMAGE_OK;
-            int       left_out  = 0;
-            rdisk_disk_close(dev);
-            rdisk_drives[id].read_only = wp;
-            if (fat_image_is_source(path + wp * 5))
-                result = rdisk_mount_folder(dev, path, 1, &left_out);
-            else
-                rdisk_load(dev, path, 1);
-            /* Signal media change to the emulated machine. */
-            rdisk_insert(dev);
-            if (was_empty)
-                rdisk_insert(dev);
-            ui_sb_update_icon_state(SB_RDISK | id, rdisk_drives[id].fp == NULL);
-            if (result != FAT_IMAGE_OK)
+            media_status_t       st;
+            const media_result_t ret = media_mount(MEDIA_RDISK, id, rest[3], 0, &st);
+            if (ret == MEDIA_ERR_FOLDER)
                 respond_error("could not build a removable disk from the folder or archive");
-            else if (rdisk_drives[id].fp)
-                respond_ok_left_out(left_out);
+            else if (ret == MEDIA_OK)
+                respond_ok_left_out(st.left_out);
             else
                 respond_error("cannot load the image; the log says why");
         } else
@@ -2720,31 +2695,15 @@ handle_request(char *line)
         if (!dev) {
             respond_error("bad drive");
         } else if (!strcmp(argv[1], "eject")) {
-            mo_disk_close(dev);
-            mo_drives[id].image_path[0] = 0;
-            ui_sb_update_icon_state(SB_MO | id, 1);
+            media_eject(MEDIA_MO, id);
             respond_ok_time();
         } else if (!strcmp(argv[1], "load") && (argc >= 4)) {
-            char *path      = rest[3];
-            int   wp        = !strncmp(path, "wp://", 5);
-            int   was_empty = mo_is_empty(id);
-            int   result    = FAT_IMAGE_OK;
-            int   left_out  = 0;
-            mo_disk_close(dev);
-            mo_drives[id].read_only = wp;
-            if (fat_image_is_source(path + wp * 5))
-                result = mo_mount_folder(dev, path, 1, &left_out);
-            else
-                mo_load(dev, path, 1);
-            /* Signal media change to the emulated machine. */
-            mo_insert(dev);
-            if (was_empty)
-                mo_insert(dev);
-            ui_sb_update_icon_state(SB_MO | id, mo_drives[id].fp == NULL);
-            if (result != FAT_IMAGE_OK)
+            media_status_t       st;
+            const media_result_t ret = media_mount(MEDIA_MO, id, rest[3], 0, &st);
+            if (ret == MEDIA_ERR_FOLDER)
                 respond_error("could not build an M.O. disk from the folder or archive");
-            else if (mo_drives[id].fp)
-                respond_ok_left_out(left_out);
+            else if (ret == MEDIA_OK)
+                respond_ok_left_out(st.left_out);
             else
                 respond_error("cannot load the image; the log says why");
         } else

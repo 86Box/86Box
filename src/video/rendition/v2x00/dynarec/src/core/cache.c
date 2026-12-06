@@ -414,7 +414,9 @@ static bool watch_code_range(vrd_jit *jit, vrd_block *block, uint32_t start, uin
             ref->next->prev = &ref->next;
         jit->code_pages[page] = ref;
         const uint32_t page_start = page << VRD_SMC_PAGE_SHIFT;
-        vrd_smc_register_block(&jit->smc, page_start, page_start + 1u);
+        /* The observer uses this bounding range for byte writes anywhere in
+         * the watched page, including native fills and mirrored addresses. */
+        vrd_smc_register_block(&jit->smc, page_start, page_start + (1u << VRD_SMC_PAGE_SHIFT));
     }
     return true;
 }

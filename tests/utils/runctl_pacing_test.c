@@ -12,6 +12,7 @@
 #include <86box/runctl.h>
 #include <86box/thread.h>
 #include <86box/ui.h>
+#include <86box/vid_video_input.h>
 
 volatile int cpu_thread_run = 1;
 volatile int is_quit;
@@ -58,6 +59,7 @@ void thread_destroy_event(event_t *event) { (void) event; }
 void thread_set_event(event_t *event) { (void) event; }
 int thread_wait_event(event_t *event, int timeout) { (void) event; (void) timeout; return 0; }
 void ui_notify(int what) { (void) what; }
+void video_input_set_paused(bool paused) { (void) paused; }
 
 static void
 check_time(const char *phase, uint32_t expected_ms)
@@ -75,11 +77,11 @@ pass(void)
        paid the debt through host_ms - 1 when we sample here. */
     if (host_ms == 1001) {
         check_time("before block-size change", 1000);
-        runctl_pause(RUN_PAUSE_SYNC);
+        runctl_pause(RUN_PAUSE_DIALOG);
     } else if ((host_ms == 1002) && runctl_paused()) {
         check_time("while paused", 1000);
         force_10ms = !force_10ms;
-        runctl_resume(RUN_PAUSE_SYNC);
+        runctl_resume(RUN_PAUSE_DIALOG);
     } else if (host_ms == 2001) {
         check_time("after block-size change", 2000);
         if (nvr_saved_ms != 2000) {
@@ -99,23 +101,36 @@ check_sync(const char *phase, int expected)
     }
 }
 
-/* RUN_PAUSE_SYNC nests across holders; an extra resume is ignored. */
+/* RUN_PAUSE_SYNC holds nest across holders, an extra release is ignored, and
+   the CPU thread's own holds do nothing. */
 static int
 sync_nesting(void)
 {
-    runctl_pause(RUN_PAUSE_SYNC);
-    runctl_pause(RUN_PAUSE_SYNC);
+    runctl_sync_pause();
+    runctl_sync_pause();
     check_sync("two holders", 1);
-    runctl_resume(RUN_PAUSE_SYNC);
+    runctl_sync_resume();
     check_sync("one holder left", 1);
-    runctl_resume(RUN_PAUSE_SYNC);
+    runctl_sync_resume();
     check_sync("no holders", 0);
-    runctl_resume(RUN_PAUSE_SYNC);
+    runctl_sync_resume();
     check_sync("unbalanced resume", 0);
-    runctl_pause(RUN_PAUSE_SYNC);
+    runctl_sync_pause();
     check_sync("held after unbalanced resume", 1);
-    runctl_resume(RUN_PAUSE_SYNC);
+    runctl_sync_resume();
     check_sync("released after unbalanced resume", 0);
+
+    is_cpu_thread = 1;
+    runctl_sync_pause();
+    check_sync("pause on the CPU thread", 0);
+    is_cpu_thread = 0;
+    runctl_sync_pause();
+    is_cpu_thread = 1;
+    runctl_sync_resume();
+    check_sync("resume on the CPU thread", 1);
+    is_cpu_thread = 0;
+    runctl_sync_resume();
+    check_sync("released off the CPU thread", 0);
     return failed;
 }
 

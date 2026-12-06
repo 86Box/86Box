@@ -114,6 +114,9 @@ extern int dma_channel_read_only(int channel);
 extern int dma_channel_advance(int channel);
 extern int dma_channel_read(int channel);
 extern int dma_channel_write(int channel, uint16_t val);
+/* CT2720 high-DMA mode: PC-98 byte channels with word addresses/counts. */
+extern int dma_channel_read_pc98_word(int channel);
+extern int dma_channel_write_pc98_word(int channel, uint16_t val);
 /* A 32-bit DMA slave on an EISA channel programmed for 32-bit I/O (extended
    mode 10): the data through val, the answer as dma_channel_read's. */
 extern int dma_channel_read32(int channel, uint32_t *val);

@@ -3769,11 +3769,22 @@ static void pixel_jit_differential(void) {
         {12u, 0x000000b5u, 0x0029332cu, 0x09fbu, 0u,     0u, false, false},
         /* 23: Blended ARGB8888 Destination (dst_bgr + 0x66 MUL_2X) + Specular + Bilerp RGB565 */
         {12u, 0x000200b4u, 0x002c366cu, 0x09fbu, 0u,     0u, false, false},
+        /* 24: ARGB8888 with DitherEnable, BGR and SrcAlpha/One. */
+        {12u, 0x000000b5u, 0x0139372cu, 0x09fbu, 0u,     0u, false, false},
+        /* 25: RGB565 SrcAlpha/One with V1000 rounding and a scalar alpha test. */
+        {4u,  0x000000b5u, 0x0239372cu, 0x09fbu, 0u,     0u, true, false},
+        /* 26: RGB565 SrcAlpha/One with constant Q and a two-pixel loop. */
+        {4u,  0x000000b5u, 0x0019372cu, 0x09fbu, 0u,     0u, false, false},
     };
     uint32_t seed[RDV_SEED_ROM_WORDS];
     uint8_t ref_fb[128u * 16u], jit_fb[128u * 16u];
     uint8_t ref_zb[128u * 16u], jit_zb[128u * 16u];
     const uint32_t fb_base = 4096u, zb_base = 8192u, tex_base = 16384u;
+    const rdv_fabric_profile fabric_profile = {
+        .line_bytes = 16u, .i_sets = 8u, .d_sets = 8u, .banks = 4u, .bank_bit = 4u, .row_bit = 12u,
+        .mclk_numerator = 1u, .mclk_denominator = 1u, .row_hit_mclks = 2u, .row_miss_mclks = 4u,
+        .precharge_mclks = 2u, .burst_mclks = 2u, .pixel_burst_bytes = 64u,
+    };
 
     /* Test pure SSE2, SSE2+SSSE3, and SSE2+SSSE3+SSE4.1 tiers against C reference! */
     const unsigned feat_tiers[] = {
@@ -3784,6 +3795,9 @@ static void pixel_jit_differential(void) {
 
     for (size_t ci = 0u; ci < sizeof(cases) / sizeof(cases[0]); ++ci) {
         const pjit_case *c = &cases[ci];
+        uint64_t reference_clocks = 0u;
+        unsigned reference_pixels = 0u;
+        rdv_fabric_stats reference_traffic = {0};
         for (unsigned pass = 0u; pass <= 3u; ++pass) {
             if (pass == 0u) {
                 rdv_pixel_jit_set_enabled(false);
@@ -3911,18 +3925,36 @@ static void pixel_jit_differential(void) {
             p.triangle_registers[41] = 0x00010000u;
             p.triangle_registers[46] = 0u;
 
+            rdv_fabric fabric;
+            assert(rdv_fabric_init(&fabric, &fabric_profile) == RDV_OK);
+            assert(rdv_fabric_attach(&fabric, &mem) == RDV_OK);
+            e.fabric = &fabric;
             unsigned pixels = 0u;
-            assert(rdv_software_graphics_fast_triangle(&e, &p, &pixels) == RDV_OK);
-            assert(pixels > 0u);
+            uint64_t clocks = 0u;
+            assert(rdv_software_fast_triangle_timed(&e, &p, &pixels, 127u, &clocks) == RDV_OK);
+            assert(pixels > 0u && clocks > pixels && fabric.stats.pixel_bursts > 0u);
+            rdv_fabric_detach(&fabric);
+#if defined(__x86_64__) || defined(_M_X64) || defined(__aarch64__) || defined(_M_ARM64)
+            if (pass != 0u && ((c->dst_mode >> 4u) & 255u) == 0x72u) {
+                if (!e.last_pjit_fn)
+                    fprintf(stderr, "Pixel JIT did not run for case %zu on pass %u\n", ci, pass);
+                assert(e.last_pjit_fn != NULL);
+            }
+#endif
             const size_t fb_sz = c->dst_fmt == 12u ? (128u * 16u) : (64u * 16u);
             if (pass == 0u) {
                 memcpy(ref_fb, vram + fb_base, fb_sz);
                 memcpy(ref_zb, vram + zb_base, 64u * 16u);
+                reference_clocks = clocks;
+                reference_pixels = pixels;
+                reference_traffic = fabric.stats;
             } else {
                 memcpy(jit_fb, vram + fb_base, fb_sz);
                 memcpy(jit_zb, vram + zb_base, 64u * 16u);
                 assert(memcmp(ref_fb, jit_fb, fb_sz) == 0);
                 assert(memcmp(ref_zb, jit_zb, 64u * 16u) == 0);
+                assert(pixels == reference_pixels && clocks == reference_clocks);
+                assert(memcmp(&fabric.stats, &reference_traffic, sizeof(reference_traffic)) == 0);
             }
         }
     }
@@ -4313,7 +4345,7 @@ static void pixel_jit_a64_validation(void) {
         k.f.chroma_en        = (k.f.src_func != 0u && k.f.src_fmt != 8u && (mode & 2u)) ? 1u : 0u;
         k.f.chroma_magenta   = (k.f.chroma_en && (mode & 8u)) ? 1u : 0u;
         k.f.alpha_test_en    = (mode & 2u) ? 1u : 0u;
-        k.f.blend_mode       = mode & 7u;
+        k.f.blend_mode       = mode % (RDV_PJIT_BLEND_ALPHA_ADD + 1u);
         k.f.read_dst         = (k.f.blend_mode != 0u && (mode & 1u)) ? 1u : 0u;
         k.f.fog_en           = (mode & 4u) ? 1u : 0u;
         k.f.fog_q8           = (k.f.fog_en && (mode & 1u)) ? 1u : 0u;

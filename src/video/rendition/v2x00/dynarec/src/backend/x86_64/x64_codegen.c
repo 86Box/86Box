@@ -815,10 +815,15 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
             int h1 = x64_ra_read(&ra, &b, n->src1, n->src2);
             int h2 = x64_ra_read(&ra, &b, n->src2, n->src1);
             int hd = x64_ra_write(&ra, &b, n->dst, n->src1, n->src2);
-            x64_mov_rr32(&b, X64_RAX, h2);
-            x64_not32(&b, X64_RAX);
-            x64_and_rr32(&b, X64_RAX, h1);
-            x64_mov_rr32(&b, hd, X64_RAX);
+            if (hd == h1) {
+                x64_mov_rr32(&b, X64_RAX, h2);
+                x64_not32(&b, X64_RAX);
+                x64_and_rr32(&b, hd, X64_RAX);
+            } else {
+                x64_mov_rr32(&b, hd, h2);
+                x64_not32(&b, hd);
+                x64_and_rr32(&b, hd, h1);
+            }
             break;
         }
         case VRD_IR_NOR: {
@@ -840,9 +845,14 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
             int h1 = x64_ra_read(&ra, &b, n->src1, n->dst);
             int hd = x64_ra_write(&ra, &b, n->dst, n->src1, VRD_REG_NONE);
             if (n->op == VRD_IR_SUBFI) {
-                x64_mov_ri32(&b, X64_RAX, n->imm);
-                x64_sub_rr32(&b, X64_RAX, h1);
-                x64_mov_rr32(&b, hd, X64_RAX);
+                if (hd == h1) {
+                    x64_neg32(&b, hd);
+                    if (n->imm)
+                        x64_add_ri32(&b, hd, n->imm);
+                } else {
+                    x64_mov_ri32(&b, hd, n->imm);
+                    x64_sub_rr32(&b, hd, h1);
+                }
             } else if (hd != h1 && (n->op == VRD_IR_ADDI || n->op == VRD_IR_SUBI)) {
                 const uint32_t disp = n->op == VRD_IR_ADDI ? n->imm : 0u - n->imm;
                 x64_lea_disp32(&b, hd, h1, (int32_t)disp);
@@ -936,41 +946,45 @@ bool vrd_x64_compile_block(vrd_jit *jit, const vrd_ir_block *ir, vrd_block *blk)
             int h1 = x64_ra_read(&ra, &b, n->src1, n->src2);
             int h2 = x64_ra_read(&ra, &b, n->src2, n->src1);
             int hd = x64_ra_write(&ra, &b, n->dst, n->src1, n->src2);
-            x64_mov_rr32(&b, X64_RAX, h1);
             x64_cmp_rr32(&b, h1, h2);
-            x64_cmovcc32(&b, (n->op == VRD_IR_MIN) ? X64_CC_G : X64_CC_L, X64_RAX, h2);
-            x64_mov_rr32(&b, hd, X64_RAX);
+            if (hd == h2) {
+                x64_cmovcc32(&b, (n->op == VRD_IR_MIN) ? X64_CC_L : X64_CC_G, hd, h1);
+            } else {
+                x64_mov_rr32(&b, hd, h1);
+                x64_cmovcc32(&b, (n->op == VRD_IR_MIN) ? X64_CC_G : X64_CC_L, hd, h2);
+            }
             break;
         }
         case VRD_IR_MINI: case VRD_IR_MAXI: {
             int h1 = x64_ra_read(&ra, &b, n->src1, n->dst);
             int hd = x64_ra_write(&ra, &b, n->dst, n->src1, VRD_REG_NONE);
             x64_mov_ri32(&b, X64_RDX, n->imm);
-            x64_mov_rr32(&b, X64_RAX, h1);
-            x64_cmp_rr32(&b, h1, X64_RDX);
-            x64_cmovcc32(&b, (n->op == VRD_IR_MINI) ? X64_CC_G : X64_CC_L, X64_RAX, X64_RDX);
-            x64_mov_rr32(&b, hd, X64_RAX);
+            x64_mov_rr32(&b, hd, h1);
+            x64_cmp_rr32(&b, hd, X64_RDX);
+            x64_cmovcc32(&b, (n->op == VRD_IR_MINI) ? X64_CC_G : X64_CC_L, hd, X64_RDX);
             break;
         }
         case VRD_IR_AT: {
             int h1 = x64_ra_read(&ra, &b, n->src1, n->src2);
             int h2 = x64_ra_read(&ra, &b, n->src2, n->src1);
             int hd = x64_ra_write(&ra, &b, n->dst, n->src1, n->src2);
-            x64_mov_rr32(&b, X64_RAX, h1);
-            x64_add_rr32(&b, X64_RAX, h2);
-            x64_and_ri32(&b, X64_RAX, 0xffff0000u);
-            x64_mov_rr32(&b, hd, X64_RAX);
+            if (hd == h2) {
+                x64_add_rr32(&b, hd, h1);
+            } else {
+                x64_mov_rr32(&b, hd, h1);
+                x64_add_rr32(&b, hd, h2);
+            }
+            x64_and_ri32(&b, hd, 0xffff0000u);
             break;
         }
         case VRD_IR_ABS: {
             int h1 = x64_ra_read(&ra, &b, n->src1, n->dst);
             int hd = x64_ra_write(&ra, &b, n->dst, n->src1, VRD_REG_NONE);
-            x64_mov_rr32(&b, X64_RAX, h1);
             x64_mov_rr32(&b, X64_RDX, h1);
             x64_neg32(&b, X64_RDX);
-            x64_test_rr32(&b, X64_RAX, X64_RAX);
-            x64_cmovcc32(&b, X64_CC_S, X64_RAX, X64_RDX);
-            x64_mov_rr32(&b, hd, X64_RAX);
+            x64_mov_rr32(&b, hd, h1);
+            x64_test_rr32(&b, hd, hd);
+            x64_cmovcc32(&b, X64_CC_S, hd, X64_RDX);
             break;
         }
         case VRD_IR_CLIP:

@@ -44,9 +44,8 @@ typedef enum {
    bit. The user's Pause/Resume control may also clear any user-clearable
    reason; every other reason blocks the control while it is set. A new
    reason is blocking unless it is added to RUN_PAUSE_USER_CLEARABLE.
-   RUN_PAUSE_SYNC is the exception: it has many owners, so it is counted.
-   Every pause of it must be balanced by exactly one resume, and the bit
-   stays set until the last holder resumes. */
+   RUN_PAUSE_SYNC is the exception: it has many owners, so it is counted,
+   and it is only taken through runctl_sync_pause() and runctl_sync_resume(). */
 typedef enum {
     RUN_PAUSE_USER    = 1 << 0, /* menu, pause key, SDL monitor, VM manager */
     RUN_PAUSE_DIALOG  = 1 << 1, /* modal dialog or message box over the main window */
@@ -95,12 +94,29 @@ typedef struct {
    runctl_pause() returns at once. runctl_pause_wait() also waits until the
    CPU thread is parked at a safe point, so the caller can touch machine
    state; it doesn't wait on the CPU thread itself or when the CPU thread
-   isn't running. RUN_PAUSE_SYNC pauses nest across threads: the CPU stays
-   parked until each of them has been resumed, and a resume with no
-   matching pause is ignored. */
+   isn't running. They don't take RUN_PAUSE_SYNC. */
 extern void runctl_pause(run_pause_t reason);
 extern void runctl_pause_wait(run_pause_t reason);
 extern void runctl_resume(run_pause_t reason);
+
+/**
+ * @brief Parks the CPU thread around a device state change.
+ *
+ * Takes a RUN_PAUSE_SYNC hold and waits like runctl_pause_wait(). Holds nest
+ * across threads: the CPU stays parked until each one is released with
+ * runctl_sync_resume(). On the CPU thread, which is already at a safe point,
+ * it does nothing, so code that may run on either thread can call it
+ * unconditionally.
+ */
+extern void runctl_sync_pause(void);
+
+/**
+ * @brief Releases a hold taken with runctl_sync_pause().
+ *
+ * The CPU resumes when the last hold is released. A release with no hold is
+ * ignored. Does nothing on the CPU thread.
+ */
+extern void runctl_sync_resume(void);
 
 /* The pacing mode shared by the user and automation's ff command. A change
    of the effective mode bumps the epoch and posts ui_notify(UI_NOTIFY_RUN_STATE). */

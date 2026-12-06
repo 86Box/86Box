@@ -36,6 +36,10 @@ add_library(fdd OBJECT
     fdd_d88.c
     fdd_img.c
     fdd_pcjs.c
+    fdd_pce_common.c
+    fdd_pfi.c
+    fdd_pri.c
+    fdd_psi.c
     fdd_mfm.c
     fdd_td0.c
     fdd_tape.c

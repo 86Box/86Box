@@ -102,6 +102,7 @@
 #include <86box/video.h>
 #include <86box/plat_unused.h>
 #include <86box/vid_video_input.h>
+#include <86box/vid_philips_tuner.h>
 #include <86box/vid_vpx3225d.h>
 #include <86box/vid_s3_scenic_mx2.h>
 
@@ -157,6 +158,7 @@ s3_mx2_log(const char *fmt, ...)
 #define DVP_NO_DIGITIZER 0x00050000 /* MODE0: no digitizer; MODE2: LCLK from MCLK */
 #define DVP_DIGITIZER    0x00040000 /* MODE0 low: DVP active, 16-bit data */
 #define VPX_I2C_ADDR  0x43        /* 86h/87h */
+#define TUNER_I2C_ADDR 0x61       /* C2h/C3h, as Diamond DMMTV.DLL addresses it */
 #define MX2_I2C_PORT_MASK 0x13
 #define MX2_I2C_ENABLE    0x10
 
@@ -269,6 +271,7 @@ struct scenic_mx2_t {
     /* the video digitizer */
     int                   digitizer;
     vpx3225d_t            vpx;
+    philips_tuner_t      *tuner;
     void                 *saa7110_i2c;
     uint8_t               saa7110_regs[0x35];
     unsigned              saa7110_subaddr;
@@ -921,7 +924,10 @@ mx2_dvp_timer(void *priv)
 
     timer_on_auto(&dev->dvp_timer, video_input_field_period(pal));
 
-    const bool signal = video_input_field_next(&dev->input);
+    /* The Diamond TV kit's tuner feeds VIN3: its RFMK2V.INI selects
+       Composite 2, which STLTHK2V.DLL sets up with AFEND bits 1:0 = 00. */
+    const bool source = philips_tuner_select(dev->tuner, vpx3225d_luma_input(&dev->vpx) == 0);
+    const bool signal = video_input_field_next(&dev->input) && source;
     if (dev->digitizer == SCENIC_MX2_DIGITIZER_SAA7110) {
         mx2_saa7110_field(dev, signal, pal);
         return;
@@ -1614,6 +1620,8 @@ scenic_mx2_reset(scenic_mx2_t *dev)
         vpx3225d_reset_model(&dev->vpx, VPX_MODEL_3220A);
     else if (dev->digitizer == SCENIC_MX2_DIGITIZER_SAA7110)
         mx2_saa7110_reset(dev);
+    if (dev->tuner)
+        philips_tuner_reset(dev->tuner);
 }
 
 scenic_mx2_t *
@@ -1625,7 +1633,8 @@ scenic_mx2_init(const scenic_mx2_host_t *host, int isa_irq, int digitizer)
     dev->isa_irq   = isa_irq;
     if (digitizer == SCENIC_MX2_DIGITIZER_SAA7110 && (!host->saa7110_on_lpb || host->i2c_bus))
         dev->digitizer = SCENIC_MX2_DIGITIZER_SAA7110;
-    else if (digitizer == SCENIC_MX2_DIGITIZER_VPX && host->i2c_bus)
+    else if ((digitizer == SCENIC_MX2_DIGITIZER_VPX || digitizer == SCENIC_MX2_DIGITIZER_VPX_TUNER) &&
+             host->i2c_bus)
         dev->digitizer = SCENIC_MX2_DIGITIZER_VPX;
     dev->mem     = calloc(1, MX2_MEM_SIZE);
 
@@ -1660,6 +1669,9 @@ scenic_mx2_init(const scenic_mx2_host_t *host, int isa_irq, int digitizer)
         timer_add(&dev->dvp_timer, mx2_dvp_timer, dev, 0);
         dev->input.consumer = video_input_consumer_attach(mx2_dvp_source_changed, dev);
     }
+    /* The Diamond TV kit's Philips-type tuner shares the VPX's bus. */
+    if (dev->digitizer == SCENIC_MX2_DIGITIZER_VPX && digitizer == SCENIC_MX2_DIGITIZER_VPX_TUNER)
+        dev->tuner = philips_tuner_init(host->i2c_bus, TUNER_I2C_ADDR, PHILIPS_TUNER_AUTO, dev->input.consumer);
 
     dev->snd_src = sound_source_add_stream(I_NORMAL, mx2_get_buffer, dev);
     if (dev->snd_src)
@@ -1678,6 +1690,8 @@ scenic_mx2_close(scenic_mx2_t *dev)
         sound_source_remove(dev->snd_src);
     timer_disable(&dev->tmr_timer);
     timer_disable(&dev->out_timer);
+    if (dev->tuner)
+        philips_tuner_close(dev->tuner);
     if (dev->digitizer) {
         timer_disable(&dev->dvp_timer);
         video_input_consumer_detach(dev->input.consumer);

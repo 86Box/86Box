@@ -339,7 +339,7 @@ uint8_t rdv_native_crtc_vga_status(const rdv_native_crtc *c) {
     bool blank, vsync;
     if (!c || !c->timing_valid)
         return 0u;
-    front_end = c->height + (((c->vert >> 20) & 63u) + 1u);
+    front_end = rdv_native_crtc_vsync_start(c);
     sync_end = front_end + (((c->vert >> 17) & 7u) + 1u);
     blank = c->line >= c->height || c->hphase != 0u;
     vsync = c->line >= front_end && c->line < sync_end;
@@ -386,11 +386,17 @@ static uint8_t expand2(unsigned x) {
 }
 
 #if defined(__x86_64__) || defined(_M_X64)
+static bool row_overlaps_output(const uint8_t *row, const uint32_t *rgb, uint32_t width,
+                                unsigned source_bytes) {
+    const uintptr_t src = (uintptr_t)row, dst = (uintptr_t)rgb;
+    return dst >= src ? dst - src < (size_t)width * source_bytes
+                      : src - dst < (size_t)width * sizeof(*rgb);
+}
+
 static uint32_t render565_sse2(const uint8_t *row, uint32_t *rgb, uint32_t width, bool bgr,
                                bool replicate) {
-    const uintptr_t src = (uintptr_t)row, dst = (uintptr_t)rgb;
     /* Keep the scalar read/write order when the caller aliases scanout with VRAM. */
-    if (dst >= src ? dst - src < (size_t)width * 2u : src - dst < (size_t)width * 4u)
+    if (row_overlaps_output(row, rgb, width, 2u))
         return 0u;
 
     const __m128i mask5 = _mm_set1_epi16(31);
@@ -413,6 +419,56 @@ static uint32_t render565_sse2(const uint8_t *row, uint32_t *rgb, uint32_t width
         }
         _mm_storeu_si128((__m128i *)(rgb + x), _mm_unpacklo_epi16(gb, r));
         _mm_storeu_si128((__m128i *)(rgb + x + 4u), _mm_unpackhi_epi16(gb, r));
+    }
+    return x;
+}
+
+static inline uint32_t render_444_555_sse2(const uint8_t *row, uint32_t *rgb, uint32_t width, bool bgr,
+                                           bool argb4444) {
+    if (row_overlaps_output(row, rgb, width, 2u))
+        return 0u;
+    const __m128i mask = _mm_set1_epi16(argb4444 ? 15 : 31);
+    uint32_t x = 0u;
+    for (; width - x >= 8u; x += 8u) {
+        const __m128i bytes = _mm_loadu_si128((const __m128i *)(row + 2u * x));
+        const __m128i pixels = _mm_or_si128(_mm_srli_epi16(bytes, 8), _mm_slli_epi16(bytes, 8));
+        const __m128i hi = _mm_and_si128(argb4444 ? _mm_srli_epi16(pixels, 8)
+                                                  : _mm_srli_epi16(pixels, 10), mask);
+        const __m128i lo = _mm_and_si128(pixels, mask);
+        const __m128i red = bgr ? lo : hi;
+        const __m128i blue = bgr ? hi : lo;
+        const __m128i green = _mm_and_si128(argb4444 ? _mm_srli_epi16(pixels, 4)
+                                                     : _mm_srli_epi16(pixels, 5), mask);
+        const __m128i r = argb4444 ? _mm_or_si128(_mm_slli_epi16(red, 4), red)
+                                    : _mm_or_si128(_mm_slli_epi16(red, 3), _mm_srli_epi16(red, 2));
+        const __m128i g = argb4444 ? _mm_or_si128(_mm_slli_epi16(green, 4), green)
+                                    : _mm_or_si128(_mm_slli_epi16(green, 3), _mm_srli_epi16(green, 2));
+        const __m128i b = argb4444 ? _mm_or_si128(_mm_slli_epi16(blue, 4), blue)
+                                    : _mm_or_si128(_mm_slli_epi16(blue, 3), _mm_srli_epi16(blue, 2));
+        const __m128i gb = _mm_or_si128(_mm_slli_epi16(g, 8), b);
+        _mm_storeu_si128((__m128i *)(rgb + x), _mm_unpacklo_epi16(gb, r));
+        _mm_storeu_si128((__m128i *)(rgb + x + 4u), _mm_unpackhi_epi16(gb, r));
+    }
+    return x;
+}
+
+static uint32_t render8888_sse2(const uint8_t *row, uint32_t *rgb, uint32_t width, bool bgr) {
+    if (row_overlaps_output(row, rgb, width, 4u))
+        return 0u;
+    const __m128i mask_red = _mm_set1_epi32(0x00ff0000);
+    const __m128i mask_green = _mm_set1_epi32(0x0000ff00);
+    uint32_t x = 0u;
+    for (; width - x >= 4u; x += 4u) {
+        /* Each input dword in VRAM is A, R, G, B in address order. */
+        const __m128i pixels = _mm_loadu_si128((const __m128i *)(row + 4u * x));
+        __m128i out = _mm_srli_epi32(pixels, 8);
+        if (!bgr) {
+            const __m128i red = _mm_and_si128(_mm_slli_epi32(pixels, 8), mask_red);
+            const __m128i green = _mm_and_si128(out, mask_green);
+            const __m128i blue = _mm_srli_epi32(pixels, 24);
+            out = _mm_or_si128(_mm_or_si128(red, green), blue);
+        }
+        _mm_storeu_si128((__m128i *)(rgb + x), out);
     }
     return x;
 }
@@ -454,6 +510,13 @@ static void prepare_ramp(rdv_native_dac_ramp *ramp, const uint32_t *palette, uns
         for (unsigned i = 0; ramp->linear565 && i < 64u; ++i)
             ramp->linear565 = ramp->green[i] == i << 10u;
     }
+#if defined(__x86_64__) || defined(_M_X64)
+    ramp->linear8888 = fmt == 12u;
+    for (unsigned i = 0; ramp->linear8888 && i < 256u; ++i)
+        ramp->linear8888 = ramp->high[i] == (bgr ? i : i << 16u) &&
+                          ramp->green[i] == i << 8u &&
+                          ramp->low[i] == (bgr ? i << 16u : i);
+#endif
     ramp->key = key;
     ramp->valid = true;
 }
@@ -467,33 +530,45 @@ static bool render_ramp(rdv_native_dac_ramp *ramp, const uint32_t *palette, unsi
     case 6u: {
         if ((command1 & 0x70u) != 0x20u)
             return false;
-        const unsigned green_shift = fmt == 5u ? 4u : 5u;
-        const unsigned green_mask = fmt == 4u ? 63u : fmt == 5u ? 15u : 31u;
-        const unsigned high_shift = green_shift + (fmt == 4u ? 6u : green_shift);
-        const unsigned color_mask = (1u << green_shift) - 1u;
         prepare_ramp(ramp, palette, fmt, bgr, (command2 & 4u) != 0u, mask);
-        uint32_t first = 0u;
+        if (fmt == 4u) {
+            uint32_t first = 0u;
 #if defined(__x86_64__) || defined(_M_X64)
-        if (ramp->linear565)
-            first = render565_sse2(row, rgb, width, bgr, false);
+            if (ramp->linear565)
+                first = render565_sse2(row, rgb, width, bgr, false);
 #endif
-        for (uint32_t x = first; x < width; ++x) {
+            for (uint32_t x = first; x < width; ++x) {
+                const unsigned pixel = ((unsigned)row[2u * x] << 8u) | row[2u * x + 1u];
+                rgb[x] = ramp->high[pixel >> 11u] |
+                         ramp->green[(pixel >> 5u) & 63u] | ramp->low[pixel & 31u];
+            }
+            return true;
+        }
+        const unsigned green_shift = fmt == 5u ? 4u : 5u;
+        const unsigned color_mask = (1u << green_shift) - 1u;
+        for (uint32_t x = 0u; x < width; ++x) {
             const unsigned pixel = ((unsigned)row[2u * x] << 8u) | row[2u * x + 1u];
-            rgb[x] = ramp->high[(pixel >> high_shift) & color_mask] |
-                     ramp->green[(pixel >> green_shift) & green_mask] |
+            rgb[x] = ramp->high[(pixel >> (2u * green_shift)) & color_mask] |
+                     ramp->green[(pixel >> green_shift) & color_mask] |
                      ramp->low[pixel & color_mask];
         }
         return true;
     }
-    case 12u:
+    case 12u: {
         if ((command1 & 0x70u) != 0u)
             return false;
         prepare_ramp(ramp, palette, fmt, bgr, true, mask);
-        for (uint32_t x = 0; x < width; ++x) {
+        uint32_t first = 0u;
+#if defined(__x86_64__) || defined(_M_X64)
+        if (ramp->linear8888)
+            first = render8888_sse2(row, rgb, width, bgr);
+#endif
+        for (uint32_t x = first; x < width; ++x) {
             const uint8_t *p = row + 4u * x;
             rgb[x] = ramp->high[p[1]] | ramp->green[p[2]] | ramp->low[p[3]];
         }
         return true;
+    }
     default:
         return false;
     }
@@ -542,8 +617,13 @@ bool rdv_native_crtc_render_row(const rdv_native_crtc *c, rdv_native_dac_ramp *r
         }
         return true;
     case 2u: /* 8-bit intensity/indexed mode via shared DAC */
-        for (uint32_t x = 0; x < width; ++x)
-            rgb[x] = palette[row[x] & dac_mask] & 0x00ffffffu;
+        if (dac_mask == UINT8_MAX) {
+            for (uint32_t x = 0; x < width; ++x)
+                rgb[x] = palette[row[x]] & 0x00ffffffu;
+        } else {
+            for (uint32_t x = 0; x < width; ++x)
+                rgb[x] = palette[row[x] & dac_mask] & 0x00ffffffu;
+        }
         return true;
     case 4u: { /* 565 */
         uint32_t first = 0u;
@@ -570,8 +650,12 @@ bool rdv_native_crtc_render_row(const rdv_native_crtc *c, rdv_native_dac_ramp *r
         }
         return true;
     }
-    case 5u: /* 4444 ARGB, discard alpha for scanout */
-        for (uint32_t x = 0; x < width; ++x) {
+    case 5u: { /* 4444 ARGB, discard alpha for scanout */
+        uint32_t first = 0u;
+#if defined(__x86_64__) || defined(_M_X64)
+        first = render_444_555_sse2(row, rgb, width, bgr, true);
+#endif
+        for (uint32_t x = first; x < width; ++x) {
             const unsigned pixel = ((unsigned)row[2u * x] << 8u) | row[2u * x + 1u];
             r = expand4((pixel >> 8) & 15u);
             g = expand4((pixel >> 4) & 15u);
@@ -580,8 +664,13 @@ bool rdv_native_crtc_render_row(const rdv_native_crtc *c, rdv_native_dac_ramp *r
                          : (((uint32_t)r << 16) | ((uint32_t)g << 8) | b);
         }
         return true;
-    case 6u: /* 1555 ARGB */
-        for (uint32_t x = 0; x < width; ++x) {
+    }
+    case 6u: { /* 1555 ARGB */
+        uint32_t first = 0u;
+#if defined(__x86_64__) || defined(_M_X64)
+        first = render_444_555_sse2(row, rgb, width, bgr, false);
+#endif
+        for (uint32_t x = first; x < width; ++x) {
             const unsigned pixel = ((unsigned)row[2u * x] << 8u) | row[2u * x + 1u];
             r = expand5((pixel >> 10) & 31u);
             g = expand5((pixel >> 5) & 31u);
@@ -590,26 +679,43 @@ bool rdv_native_crtc_render_row(const rdv_native_crtc *c, rdv_native_dac_ramp *r
                          : (((uint32_t)r << 16) | ((uint32_t)g << 8) | b);
         }
         return true;
-    case 12u: /* 8888 ARGB */
+    }
+    case 12u: { /* 8888 ARGB */
+        uint32_t first = 0u;
+#if defined(__x86_64__) || defined(_M_X64)
+        first = render8888_sse2(row, rgb, width, bgr);
+#endif
         if (!bgr) {
-            for (uint32_t x = 0; x < width; ++x) {
+            for (uint32_t x = first; x < width; ++x) {
                 const uint8_t *p = row + 4u * x;
                 rgb[x] = ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
             }
         } else {
-            for (uint32_t x = 0; x < width; ++x) {
+            for (uint32_t x = first; x < width; ++x) {
                 const uint8_t *p = row + 4u * x;
                 rgb[x] = ((uint32_t)p[3] << 16) | ((uint32_t)p[2] << 8) | p[1];
             }
         }
         return true;
+    }
     default:
         return false;
     }
 }
 
 void rdv_native_double_pixels(uint32_t *rgb, uint32_t width) {
-    for (uint32_t x = width; x-- > 0u;) {
+    uint32_t x = width;
+#if defined(__x86_64__) || defined(_M_X64)
+    /* Load each group before expanding it in place from right to left. */
+    for (; x >= 4u;) {
+        x -= 4u;
+        const __m128i pixels = _mm_loadu_si128((const __m128i *)(rgb + x));
+        _mm_storeu_si128((__m128i *)(rgb + 2u * x), _mm_unpacklo_epi32(pixels, pixels));
+        _mm_storeu_si128((__m128i *)(rgb + 2u * x + 4u), _mm_unpackhi_epi32(pixels, pixels));
+    }
+#endif
+    while (x != 0u) {
+        --x;
         const uint32_t pixel = rgb[x];
         rgb[2u * x] = pixel;
         rgb[2u * x + 1u] = pixel;
@@ -629,7 +735,18 @@ bool rdv_native_crtc_scanout_costly(const rdv_native_crtc *c, rdv_native_dac_ram
                                     const uint32_t *palette, uint8_t dac_mask) {
     if (c->cursor.command0 & 1u)
         return false;
-    if ((c->ctl & 15u) != 4u)
+    const unsigned fmt = c->ctl & 15u;
+#if defined(__x86_64__) || defined(_M_X64)
+    if (fmt == 12u) {
+        if (c->cursor.command1 & 0x70u)
+            return false;
+        prepare_ramp(ramp, palette, 12u, (c->ctl & (1u << 15u)) != 0u, true, dac_mask);
+        return !ramp->linear8888;
+    }
+    if (fmt == 5u || fmt == 6u)
+        return (c->cursor.command1 & 0x70u) == 0x20u;
+#endif
+    if (fmt != 4u)
         return true;
     /* Leave the already vectorized identity RGB565 conversion on the owner.
      * A programmed non-linear ramp needs three table lookups per pixel. */

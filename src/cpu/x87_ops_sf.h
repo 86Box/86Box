@@ -513,7 +513,7 @@ sf_FNINIT(UNUSED(uint32_t fetchdat))
     cpu_state.ismmx = 0;
     new_ne          = 0;
     if (is286)
-        picintc(1 << 13);
+        picintc(1 << fpu_irq);
     else
         fpu_int_set(0);
     CLOCK_CYCLES_FPU((fpu_type >= FPU_487SX) ? (x87_timings.finit) : (x87_timings.finit * cpu_multi));

@@ -801,7 +801,12 @@ static uint32_t bridge_gfx_exec(void *user, vrd_cpu *c, uint32_t pc, uint32_t ra
             return 1u;
 
         jit_write_reg(c, d, pkt.base_address + pkt.operands[2][0]);
-        if (pixels && g->bytes_per_pixel)
+        /* Our observer already invalidated this range, or proved there was no
+         * translated code to invalidate. Keep the explicit notification for
+         * alternate memory bindings and callbacks that can change that state. */
+        if (pixels && g->bytes_per_pixel &&
+            (!vrd_board_jit_observes_writes(b) || g->risc->memory != &b->device.mem ||
+             b->device.mem.write_watch))
             vrd_board_jit_invalidate(b, pkt.base_address, pixels * g->bytes_per_pixel);
         r->graphics_submissions++;
         /* RDV-EVID-135: either book shared DRAM bursts or use ideal interface
@@ -1262,10 +1267,14 @@ void vrd_board_jit_invalidate(rdv_board_bus *b, uint32_t addr, uint32_t size) {
         j->cpu.prefetched_pc = UINT32_MAX;
         rdv_fabric_local_written(&b->fabric, addr, size);
     }
-    uint32_t p0 = addr >> VRD_SMC_PAGE_SHIFT;
     const uint32_t end = size > VRD_LOCAL_MAX - addr ? VRD_LOCAL_MAX : addr + size;
-    uint32_t p1 = (end - 1u) >> VRD_SMC_PAGE_SHIFT;
-    for (uint32_t p = p0; p <= p1 && p < VRD_SMC_NUM_PAGES; ++p) {
+    const uint32_t first = addr > j->jit.smc.min_addr ? addr : j->jit.smc.min_addr;
+    const uint32_t limit = end < j->jit.smc.max_addr ? end : j->jit.smc.max_addr;
+    if (first >= limit)
+        return;
+    const uint32_t p0 = first >> VRD_SMC_PAGE_SHIFT;
+    const uint32_t p1 = (limit - 1u) >> VRD_SMC_PAGE_SHIFT;
+    for (uint32_t p = p0; p <= p1; ++p) {
         if (j->jit.smc.page_count[p]) {
             vrd_jit_invalidate_range(&j->jit, &j->cpu, addr, size);
             return;

@@ -12,6 +12,7 @@ extern "C" {
 #endif
 
 struct rdv_pixel_worker;
+struct rdv_pixel_render_scratch;
 typedef void (*rdv_pixel_work)(void *, unsigned begin, unsigned end);
 
 /* The emulation thread owns submissions and waits for all submitted
@@ -22,6 +23,9 @@ struct rdv_pixel_worker *rdv_pixel_worker_create(const uint32_t *seed_table, siz
 struct rdv_pixel_worker *rdv_pixel_worker_create_single(void);
 bool rdv_pixel_worker_single_idle(struct rdv_pixel_worker *);
 bool rdv_pixel_worker_seed_valid(const struct rdv_pixel_worker *, const uint32_t *seed_table);
+struct rdv_pixel_render_scratch *rdv_pixel_render_scratch_create(void);
+void rdv_pixel_render_scratch_destroy(struct rdv_pixel_render_scratch *);
+struct rdv_pixel_render_scratch *rdv_pixel_worker_render_scratch(struct rdv_pixel_worker *);
 void rdv_pixel_worker_destroy(struct rdv_pixel_worker *);
 unsigned rdv_pixel_worker_helpers(const struct rdv_pixel_worker *);
 void rdv_pixel_worker_submit(struct rdv_pixel_worker *, unsigned lane, rdv_pixel_work, void *,

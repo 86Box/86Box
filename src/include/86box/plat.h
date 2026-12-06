@@ -237,27 +237,6 @@ extern void do_stop(void);
 /* Power off. */
 extern void plat_power_off(void);
 
-/* Platform-specific device support. */
-extern void cassette_mount(char *fn, uint8_t wp);
-extern void cassette_eject(void);
-extern void cartridge_mount(uint8_t id, char *fn, uint8_t wp);
-extern void cartridge_eject(uint8_t id);
-extern void floppy_mount(uint8_t id, char *fn, uint8_t wp);
-extern void floppy_eject(uint8_t id);
-extern void cdrom_mount(uint8_t id, char *fn);
-extern void plat_cdrom_ui_update(uint8_t id, uint8_t reload);
-extern void rdisk_eject(uint8_t id);
-extern void rdisk_mount(uint8_t id, char *fn, uint8_t wp);
-extern void rdisk_reload(uint8_t id);
-extern void mo_eject(uint8_t id);
-extern void mo_mount(uint8_t id, char *fn, uint8_t wp);
-extern void mo_reload(uint8_t id);
-extern void tape_eject(uint8_t id);
-extern void tape_mount(uint8_t id, char *fn, uint8_t wp);
-extern void tape_reload(uint8_t id);
-extern void md_eject(uint8_t id);
-extern void md_mount(uint8_t id, char *fn, uint8_t wp);
-extern void md_reload(uint8_t id);
 extern int     plat_is_block_device(const char *path);
 extern int64_t plat_get_block_device_size(const char *path);
 

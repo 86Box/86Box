@@ -47,7 +47,7 @@ typedef struct sound_source_t {
     int                    buffer_size;
 
     double                 req_rate;   /* Rate the card asked for, 0 for none. */
-    int                    req_seen;   /* Rate seen at the previous block. */
+    int                    in_block;   /* get_buffer is running: a new rate waits for the block's end. */
 
     pc_timer_t             timer;
     uint64_t               latch;
@@ -200,13 +200,11 @@ sound_source_get_pos(void *priv)
     return src->pos;
 }
 
-void
-sound_source_give_buffer(void *priv, const void *buf)
+static void
+sound_source_give_buffer(const sound_source_t *src, const void *buf, const int frames)
 {
-    const sound_source_t *src = (sound_source_t *) priv;
-
     if ((src->src != NULL) && (runctl_mode() != RUN_MODE_FAST))
-        sound_backend_give_buffer(src->src, buf, src->buffer_size * 2, src->gain);
+        sound_backend_give_buffer(src->src, buf, frames * 2, src->gain);
 }
 
 static void
@@ -265,10 +263,15 @@ sound_source_set_sample_rate(void *priv)
     timer_set_delay_u64(&src->timer, src->latch);
 }
 
-/* A card tells which rate its output is generated at. The change is applied at
-   a block boundary, when it has been asked for twice in a row, so that the
-   clock the card reads stays consistent and a guest that reprograms its rate
-   back and forth does not make the backend reopen its stream every time. */
+static void sound_source_switch_rate(sound_source_t *src);
+
+/* A card tells which rate its output is generated at. A new rate is taken at
+   once, so that none of the sound at that rate goes into a block at the old
+   one, which could only carry it crudely (each sample held or dropped, without
+   filtering): what the running block has so far is handed out as a shorter
+   block first. A card that asks from its get_buffer gets the new rate from the
+   next block on. The exact period of the same rate is followed at the next
+   block. */
 void
 sound_source_set_rate(void *priv, const double rate)
 {
@@ -284,6 +287,9 @@ sound_source_set_rate(void *priv, const double rate)
         r = (double) SOUND_MIN_RATE;
 
     src->req_rate = r;
+
+    if (!src->in_block && ((int) (r + 0.5) != src->sample_rate))
+        sound_source_switch_rate(src);
 }
 
 /* For cards that only know their clock. */
@@ -309,40 +315,22 @@ sound_source_get_rate(void *priv)
     return (src != NULL) ? src->sample_rate : sound_sample_rate;
 }
 
+/* At a block boundary. */
 static void
 sound_source_apply_rate(sound_source_t *src)
 {
-    const int      rate  = (int) (src->req_rate + 0.5);
-    const uint64_t latch = (uint64_t) ((double) TIMER_USEC * (1000000.0 / src->req_rate));
-    void *         old;
+    const int rate = (int) (src->req_rate + 0.5);
 
     if (rate <= 0)
         return;
 
     if (rate == src->sample_rate) {
         /* Same host rate: only follow the exact period, to stay in step with the card. */
-        src->latch    = latch;
-        src->req_seen = rate;
+        src->latch = (uint64_t) ((double) TIMER_USEC * (1000000.0 / src->req_rate));
         return;
     }
 
-    if (src->req_seen != rate) {
-        src->req_seen = rate;
-        return;
-    }
-
-    old = src->src;
-    src->src = NULL;
-    sound_backend_close_source(old);
-
-    sound_source_dealloc_buffers(src);
-
-    src->sample_rate = rate;
-    src->buffer_size = rate / 50;
-    src->latch       = latch;
-
-    sound_source_alloc_buffers(src);
-    sound_source_do_init(src);
+    sound_source_switch_rate(src);
 }
 
 /* The gain of a source in dB, as a factor. */
@@ -353,20 +341,25 @@ sound_source_gain_factor(const int gain)
 }
 
 static void
-sound_source_block(sound_source_t *src)
+sound_source_block(sound_source_t *src, const int frames)
 {
-    memset(src->buf, 0x00, src->buffer_size * 2 * sizeof(int32_t));
+    memset(src->buf, 0x00, frames * 2 * sizeof(int32_t));
 
-    if (src->get_buffer != NULL)
-        src->get_buffer(src->buf, src->buffer_size, src->priv);
+    if (src->get_buffer != NULL) {
+        src->in_block = 1;
+        src->get_buffer(src->buf, frames, src->priv);
+        src->in_block = 0;
+    }
 
-    if (src->cls != 0)
+    /* A block cut short by a rate change stays out of the automation tap,
+       which mixes the sources of a class whole block by whole block. */
+    if ((src->cls != 0) && (frames == src->buffer_size))
         sound_source_class_tap(src);
 
     const int    gained = (src->gain != 0);
     const double factor = gained ? sound_source_gain_factor(src->gain) : 1.0;
 
-    for (uint32_t c = 0; c < (uint32_t) (src->buffer_size * 2); c++) {
+    for (uint32_t c = 0; c < (uint32_t) (frames * 2); c++) {
         double v = (double) src->buf[c];
 
         if (gained)
@@ -379,7 +372,37 @@ sound_source_block(sound_source_t *src)
         src->buf16[c] = (int16_t) v;
     }
 
-    sound_source_give_buffer(src, src->buf16);
+    sound_source_give_buffer(src, src->buf16, frames);
+}
+
+/* Takes the requested rate now. What the running block holds so far, all at
+   the old rate, is handed out first, as a shorter block. */
+static void
+sound_source_switch_rate(sound_source_t *src)
+{
+    void *old;
+
+    if (src->pos > 0)
+        sound_source_block(src, src->pos);
+
+    old      = src->src;
+    src->src = NULL;
+
+    sound_source_dealloc_buffers(src);
+
+    src->sample_rate = (int) (src->req_rate + 0.5);
+    src->buffer_size = src->sample_rate / 50;
+    src->latch       = (uint64_t) ((double) TIMER_USEC * (1000000.0 / src->req_rate));
+
+    sound_source_alloc_buffers(src);
+
+    /* The old stream still has its last blocks queued: the new one takes over
+       where they end instead of dropping them. */
+    src->src = sound_backend_replace_source(old, src->sample_rate, src->buffer_size * 2);
+
+    /* The next sample at the new rate is one new period away. */
+    if (timer_is_enabled(&src->timer))
+        timer_set_delay_u64(&src->timer, src->latch);
 }
 
 void
@@ -392,7 +415,7 @@ sound_source_poll(void *priv)
     src->pos++;
 
     if (src->pos == src->buffer_size) {
-        sound_source_block(src);
+        sound_source_block(src, src->buffer_size);
 
         src->pos = 0;
 
