@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-06 09:10+0000\n"
+"PO-Revision-Date: 2026-12-06 09:12+0000\n"
 "Last-Translator: Hisuzu <185547947+sentogahara@users.noreply.github.com>\n"
 "Language-Team: Turkish <https://weblate.86box.net/projects/86box/86box/tr/>\n"
 "Language: tr-TR\n"
@@ -228,19 +228,19 @@ msgstr ""
 "vereceği gibi, herhangi bir kanal kurulmadığında video girişini aldığı kanal."
 
 msgid "Image file:"
-msgstr ""
+msgstr "Görüntü dosyası:"
 
 msgid "Video file:"
-msgstr ""
+msgstr "Video dosyası:"
 
 msgid "Stream URL:"
-msgstr ""
+msgstr "Yayın URL'si:"
 
 msgid "TV stations:"
-msgstr ""
+msgstr "TV istasyonları:"
 
 msgid "TV Stations…"
-msgstr ""
+msgstr "TV İstasyonları…"
 
 msgid "Test pattern"
 msgstr ""
