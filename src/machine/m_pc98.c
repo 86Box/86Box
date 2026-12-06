@@ -276,7 +276,7 @@ typedef struct pc98_mb_t {
     pc_timer_t     mouse_timer;
     lpt_t         *printer;
     pc98_i8251_t   usart_kbd;
-    pc98_i8251_t   usart_rs;
+    void          *usart_rs; /* RS-232C 8251, a device_t instance of the shared core */
 
     pit_t        *pit;
     fdc_t        *fdc;
@@ -742,11 +742,12 @@ static void
 pc98_rs_recalc_irq(pc98_mb_t *d)
 {
     uint8_t pending = 0;
-    if ((d->rs_irq_mask & 1) && (d->usart_rs.status & PC98_I8251_ST_RXRDY))
+    uint8_t status  = i8251_get_status(d->usart_rs);
+    if ((d->rs_irq_mask & 1) && (status & PC98_I8251_ST_RXRDY))
         pending = 1;
-    if ((d->rs_irq_mask & 2) && (d->usart_rs.status & PC98_I8251_ST_TXRDY))
+    if ((d->rs_irq_mask & 2) && (status & PC98_I8251_ST_TXRDY))
         pending = 1;
-    if ((d->rs_irq_mask & 4) && (d->usart_rs.status & PC98_I8251_ST_TXE))
+    if ((d->rs_irq_mask & 4) && (status & PC98_I8251_ST_TXE))
         pending = 1;
     d->rs_irq_pending = pending;
     if (pending)
@@ -760,6 +761,20 @@ pc98_rs_line(void *opaque, int level)
 {
     (void) level;
     pc98_rs_recalc_irq((pc98_mb_t *) opaque);
+}
+
+/* The RS-232C baud generator is PIT channel 2: its load count sets the
+ * TxC/RxC rate, which the 8251 divides further by its mode-word factor.
+ * The PIT load hook carries no priv, so the machine instance is parked here
+ * (cleared on close) - the same file-local context pattern as ppi_ctx_*. */
+static pc98_mb_t *pc98_baud_mb;
+
+static void
+pc98_rs_baud_load(uint8_t new_m, int new_count)
+{
+    (void) new_m;
+    if (pc98_baud_mb != NULL)
+        i8251_set_clock(pc98_baud_mb->usart_rs, (double) PC98_PIT_CLOCK / (double) new_count);
 }
 
 static uint8_t
@@ -1205,13 +1220,13 @@ static uint8_t
 usart_rs_in(uint16_t port, void *priv)
 {
     pc98_mb_t *d = (pc98_mb_t *) priv;
-    return pc98_i8251_read(&d->usart_rs, (port >> 1) & 1);
+    return i8251_read_ctl(d->usart_rs, (port >> 1) & 1);
 }
 static void
 usart_rs_out(uint16_t port, uint8_t val, void *priv)
 {
     pc98_mb_t *d = (pc98_mb_t *) priv;
-    pc98_i8251_write(&d->usart_rs, (port >> 1) & 1, val);
+    i8251_write_ctl(d->usart_rs, (port >> 1) & 1, val);
     pc98_rs_recalc_irq(d);
 }
 static uint8_t
@@ -1295,6 +1310,7 @@ pc98_pit_reset(pc98_mb_t *d)
     }
     pit_devs[0].set_out_func(d->pit, 0, pc98_pit_irq);
     pit_devs[0].set_out_func(d->pit, 1, pc98_pit_speaker);
+    pit_devs[0].set_load_func(d->pit, 2, pc98_rs_baud_load);
     pc98_pit_reclock(d);
     pc98_speaker_update(d);
 }
@@ -2959,12 +2975,11 @@ pc98_mb_reset(void *priv)
     pc98_mouse_reset(&d->mouse);
     picintc(1u << 13);
     timer_set_delay_u64(&d->mouse_timer, (uint64_t) ((1000000.0 / 120.0) * TIMER_USEC));
+    /* The keyboard USART keeps the lightweight core (the RS one resets through
+     * the device_t framework and comes up with CTS asserted). */
     pc98_i8251_reset(&d->usart_kbd);
-    pc98_i8251_reset(&d->usart_rs);
     pc98_i8251_set_cts(&d->usart_kbd, 1);
     pc98_i8251_set_dsr(&d->usart_kbd, 1);
-    pc98_i8251_set_cts(&d->usart_rs, 1);
-    pc98_i8251_set_dsr(&d->usart_rs, 1);
 }
 
 static void
@@ -3000,6 +3015,7 @@ pc98_mb_close(void *priv)
         mouse_set_poll(NULL, NULL);
     free(d->kbd_fifo);
     thread_close_mutex(d->kbd_lock);
+    pc98_baud_mb = NULL;
     free(d);
 }
 
@@ -3084,7 +3100,10 @@ pc98_mb_init(const device_t *info)
     pc98_ppi8255_init(&d->ppi_mouse, &ppi_ctx_mouse, pc98_ppi_read_cb, pc98_ppi_write_cb, pc98_ppi_intr_notify);
 
     pc98_i8251_init(&d->usart_kbd, d, pc98_kbd_tx, pc98_kbd_rxrdy, NULL, NULL);
-    pc98_i8251_init(&d->usart_rs, d, NULL, pc98_rs_line, pc98_rs_line, pc98_rs_line);
+    /* RS-232C runs the shared 8251 core on the COM1 slot: the port table hands
+     * the endpoint its chardev and PIT channel 2 sets the baud clock. */
+    d->usart_rs = device_add_params(&i8251_device, (void *) 0);
+    i8251_set_status_callbacks(d->usart_rs, d, pc98_rs_line, pc98_rs_line, pc98_rs_line);
 
     /* Genuine PC-98 interrupt/DMA decoders.  These functions are supplied by
      * the small core patches installed by apply_to_upd7220_code.py. */
@@ -3093,6 +3112,7 @@ pc98_mb_init(const device_t *info)
 
     d->pit           = (pit_t *) device_add(&i8253_ext_io_device);
     d->pit->dev_priv = d;
+    pc98_baud_mb     = d;
     pit_devs[0]      = pit_classic_intf;
     pit_devs[0].data = d->pit;
 
