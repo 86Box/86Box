@@ -8,7 +8,8 @@
  * The FI1216 receives B/G/H and the FM1236 M/N. The Bt8xx boards' generic tuner
  * (PHILIPS_TUNER_AUTO) stands for the region's model and receives every system.
  * The FM1236 also receives FM radio (port P2 set, low band, 10.7 MHz IF): the
- * VM's virtual FM stations (fm_radio.h). In FM mode the ADC reads the field
+ * VM's virtual FM stations (fm_radio.h). So does the generic tuner when its card
+ * fits an FM model (the Bt8xx boards: their tuner ID strap names one). In FM mode the ADC reads the field
  * strength with port P0 clear and the AFC with P0 set, as 3dfx VPXTuner.dll
  * expects (SetRadioFreq, GetRadioSignalStrength). */
 #include <stdint.h>
@@ -162,7 +163,7 @@ philips_tuner_band(const philips_tuner_t *tuner)
 static bool
 philips_tuner_radio(const philips_tuner_t *tuner)
 {
-    return tuner->model == PHILIPS_TUNER_FM1236 && (tuner->ports & 0x04);
+    return tuner->radio_rx && (tuner->ports & 0x04);
 }
 
 /* FM radio IF. */
@@ -399,7 +400,8 @@ philips_tuner_tune_generation(const philips_tuner_t *tuner)
 }
 
 philips_tuner_t *
-philips_tuner_init(void *bus, uint8_t addr, philips_tuner_model_t model, video_input_consumer_t *source)
+philips_tuner_init(void *bus, uint8_t addr, philips_tuner_model_t model, video_input_consumer_t *source,
+                   bool fm_radio)
 {
     philips_tuner_t *tuner = calloc(1, sizeof(*tuner));
 
@@ -407,7 +409,7 @@ philips_tuner_init(void *bus, uint8_t addr, philips_tuner_model_t model, video_i
     tuner->addr   = addr;
     tuner->model  = model;
     tuner->source = source;
-    if (model == PHILIPS_TUNER_FM1236)
+    if (model == PHILIPS_TUNER_FM1236 || fm_radio)
         tuner->radio_rx = fm_radio_receiver_create();
     philips_tuner_reset(tuner);
     i2c_sethandler(bus, addr, 1, philips_tuner_start, philips_tuner_read,

@@ -48,6 +48,16 @@
  *          audio multiplexer not modelled (nothing on the GPIO port), the
  *          audio follows the selected video input.
  *
+ *          FM radio: the tuner is an FM model, as its ID strap says (an
+ *          FM1236 or a 38.9 MHz IF FM tuner), and receives the VM's
+ *          virtual FM stations (fm_radio.h) in FM mode (port P2 set, low
+ *          band, 10.7 MHz IF); its status byte reports the field strength
+ *          (P0 clear) or the AFC (P0 set). While the tuner is in FM mode
+ *          the audio out carries the station instead of the video input's
+ *          audio, as the boards' audio multiplexer does when a radio
+ *          application selects the radio. The 878A's audio A/D does not
+ *          hear the radio.
+ *
  *          The 878A's function 1 is its audio DMA. The A/D path digitizes
  *          the source's audio (A_SEL 0, the board's TV audio; the other
  *          inputs have nothing connected), mono, at 1792 kHz / DA_SDR
@@ -85,6 +95,7 @@
 #include <86box/pci.h>
 #include <86box/plat_unused.h>
 #include <86box/sound.h>
+#include <86box/fm_radio.h>
 #include <86box/vid_capture.h>
 #include <86box/vid_philips_tuner.h>
 #include <86box/vid_video_input.h>
@@ -1228,7 +1239,8 @@ bt_audio_digitize(bt848_t *dev, uint32_t n, double rate)
     const uint32_t ctl   = dev->audio.dma_ctl;
     const int      bytes = (ctl & DMA_DA_SBR) ? 1 : 2;
     const bool     adc   = !(ctl & DMA_A_PWRDN) && ((ctl >> DMA_A_SEL_SHIFT) & 0x03) == 0;
-    const bool     live  = bt_video_input_enabled(dev);
+    /* The audio multiplexer gives the radio to the audio out, not the A/D. */
+    const bool     live  = !philips_tuner_radio_receiver(dev->tuner) && bt_video_input_enabled(dev);
     int16_t        in[256 * 2];
 
     /* The n samples are the last n sample periods' worth of input. */
@@ -1307,7 +1319,8 @@ bt_audio_timer(void *priv)
     bt_update_irq(dev);
 }
 
-/* The audio out, cabled to the sound cards' line in. */
+/* The audio out, cabled to the sound cards' line in. While the tuner is in
+   FM mode it carries the radio station the tuner receives. */
 static void
 bt_line_out_mix(int16_t *buffer, int frames, int rate, void *priv)
 {
@@ -1316,15 +1329,20 @@ bt_line_out_mix(int16_t *buffer, int frames, int rate, void *priv)
 
     if ((frames <= 0) || (rate <= 0))
         return;
-    const bool live = bt_video_input_enabled(dev);
+    fm_radio_receiver_t *rx   = philips_tuner_radio_receiver(dev->tuner);
+    const bool           live = rx || bt_video_input_enabled(dev);
     for (int done = 0; done < frames;) {
         const int n = ((frames - done) > 256) ? 256 : (frames - done);
 
-        /* heard when the sound core plays this part of its line-in block */
-        const int64_t lead = sound_in_line_lead_us() + ((int64_t) done * 1000000) / rate;
+        if (rx)
+            fm_radio_receiver_read(rx, in, (size_t) n, (uint32_t) rate);
+        else {
+            /* heard when the sound core plays this part of its line-in block */
+            const int64_t lead = sound_in_line_lead_us() + ((int64_t) done * 1000000) / rate;
 
-        if (!video_input_consumer_audio_read(dev->input.consumer, &dev->line_in, in, n, (uint32_t) rate, lead))
-            return;
+            if (!video_input_consumer_audio_read(dev->input.consumer, &dev->line_in, in, n, (uint32_t) rate, lead))
+                return;
+        }
         if (live) {
             for (int i = 0; i < n * 2; i++) {
                 const int32_t m = buffer[done * 2 + i] + in[i];
@@ -1834,7 +1852,7 @@ bt_init(const device_t *info)
     void *bus = i2c_gpio_get_bus(dev->i2c_gpio);
     memset(dev->eeprom_data, 0x00, sizeof(dev->eeprom_data));
     dev->eeprom = i2c_eeprom_init(bus, BT_EEPROM_ADDR, dev->eeprom_data, sizeof(dev->eeprom_data), 1);
-    dev->tuner  = philips_tuner_init(bus, BT_TUNER_ADDR, PHILIPS_TUNER_AUTO, dev->input.consumer);
+    dev->tuner  = philips_tuner_init(bus, BT_TUNER_ADDR, PHILIPS_TUNER_AUTO, dev->input.consumer, true);
 
     mem_mapping_add(&dev->mmio[0], 0, 0, bt_mmio0_readb, bt_mmio0_readw, bt_mmio0_readl,
                     bt_mmio0_writeb, bt_mmio0_writew, bt_mmio0_writel, NULL, MEM_MAPPING_EXTERNAL, dev);
