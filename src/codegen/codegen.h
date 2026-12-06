@@ -46,8 +46,8 @@
   hundred interpreted runs of the same block. A long block gets fewer, as
   many as CODEGEN_WARM_INSNS instructions take: each of its runs costs that
   much more interpreted, so code that does run on pays less for waiting*/
-#define CODEGEN_WARM_RUNS  63
-#define CODEGEN_WARM_INSNS 1024
+#define CODEGEN_WARM_RUNS  24
+#define CODEGEN_WARM_INSNS 512
 
 typedef struct codeblock_t {
     /*What a linked entry reads and writes of the block it goes to, in the
@@ -452,6 +452,8 @@ codegen_mark_code_present(codeblock_t *block, uint32_t start_pc, int len)
     codegen_fetch_walk_mark(block, start_pc, len);
     if (len == 1) {
         if (block->flags & CODEBLOCK_BYTE_MASK) {
+            if ((start_pc - (block->pc & ~0x3f)) >= 128)
+                return;
             if (!((start_pc ^ block->pc) & ~0x3f)) /*Starts in second page*/
                 block->page_mask |= ((uint64_t) 1 << (start_pc & PAGE_MASK_MASK));
             else

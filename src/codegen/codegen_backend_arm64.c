@@ -1333,7 +1333,14 @@ build_rep_routine(codeblock_t *block, int is_stos, int shift, int a32, int (*run
       below the end is the last one*/
     host_arm64_SUB_REG(block, REG_W1, REP_CYCLES, REP_END, 0);
     branch = host_arm64_TBNZ(block, REG_W1, 31);
-    host_arm64_UDIV(block, REG_W1, REG_W1, REP_ELEMCYC);
+    {
+        uint32_t *skip_div;
+
+        host_arm64_CMP_IMM(block, REP_ELEMCYC, 1);
+        skip_div = host_arm64_BEQ_(block);
+        host_arm64_UDIV(block, REG_W1, REG_W1, REP_ELEMCYC);
+        host_arm64_branch_set_offset(skip_div, &block_write_data[block_pos]);
+    }
     host_arm64_ADD_IMM(block, REG_W1, REG_W1, 1);
     branch2 = host_arm64_B_(block);
     host_arm64_branch_set_offset(branch, &block_write_data[block_pos]);
@@ -1363,21 +1370,57 @@ build_rep_routine(codeblock_t *block, int is_stos, int shift, int a32, int (*run
     host_arm64_CMPX_IMM(block, is_stos ? REG_X5 : REG_X16, 0);
     tracked = host_arm64_BNE_(block);
 
-    /*Copy. Forward runs move 16 bytes at a time unless the destination
-      starts less than 16 bytes after the source, where a later element
-      reads what an earlier one wrote*/
+    /*Copy. Forward runs move 64 bytes at a time via Q0..Q3, then 16 bytes at
+      a time, unless the destination starts too close after the source, where
+      a later element reads what an earlier one wrote*/
     branch = host_arm64_TBNZ(block, REP_STEP, 31);
     if (!is_stos) {
-        uint32_t *wide;
+        uint32_t *wide16;
 
         host_arm64_SUBX_REG(block, REG_X2, REG_X6, REG_X5);
         host_arm64_CMPX_IMM(block, REG_X2, 16);
-        wide = host_arm64_BCS_(block);
+        wide16 = host_arm64_BCS_(block);
         host_arm64_CMPX_IMM(block, REG_X2, 0);
         branch2 = host_arm64_BNE_(block);
-        host_arm64_branch_set_offset(wide, &block_write_data[block_pos]);
+        host_arm64_branch_set_offset(wide16, &block_write_data[block_pos]);
     } else
         branch2 = NULL;
+    host_arm64_CMP_IMM(block, REG_W1, 64);
+    {
+        uint32_t *skip64_len = host_arm64_BCC_(block);
+        uint32_t *skip64_ovl = NULL;
+        uint32_t *back64;
+
+        if (!is_stos) {
+            uint32_t *wide64;
+
+            host_arm64_CMPX_IMM(block, REG_X2, 64);
+            wide64 = host_arm64_BCS_(block);
+            host_arm64_CMPX_IMM(block, REG_X2, 0);
+            skip64_ovl = host_arm64_BNE_(block);
+            host_arm64_branch_set_offset(wide64, &block_write_data[block_pos]);
+        } else {
+            host_arm64_DUP_V2D_X(block, REG_V0, REP_VAL);
+        }
+        target = &block_write_data[block_pos];
+        if (!is_stos) {
+            host_arm64_LDP_POSTIDX_Q(block, REG_V0, REG_V1, REG_X5, 32);
+            host_arm64_LDP_POSTIDX_Q(block, REG_V2, REG_V3, REG_X5, 32);
+            host_arm64_STP_POSTIDX_Q(block, REG_V0, REG_V1, REG_X6, 32);
+            host_arm64_STP_POSTIDX_Q(block, REG_V2, REG_V3, REG_X6, 32);
+        } else {
+            host_arm64_STP_POSTIDX_Q(block, REG_V0, REG_V0, REG_X6, 32);
+            host_arm64_STP_POSTIDX_Q(block, REG_V0, REG_V0, REG_X6, 32);
+        }
+        host_arm64_SUB_IMM(block, REG_W1, REG_W1, 64);
+        host_arm64_CMP_IMM(block, REG_W1, 64);
+        back64 = host_arm64_BCS_(block);
+        host_arm64_branch_set_offset(back64, target);
+
+        host_arm64_branch_set_offset(skip64_len, &block_write_data[block_pos]);
+        if (skip64_ovl)
+            host_arm64_branch_set_offset(skip64_ovl, &block_write_data[block_pos]);
+    }
     host_arm64_CMP_IMM(block, REG_W1, 16);
     {
         uint32_t *narrow = host_arm64_BCC_(block);
@@ -2717,8 +2760,24 @@ build_link_routine(codeblock_t *block)
     host_arm64_LDR_IMM_X(block, REG_X10, REG_X9, offsetof(codeblock_t, page_mask2));
     one_page = host_arm64_CBZ_SHORT_(block, REG_X10);
     host_arm64_short_branch_set_offset(one_page, two_page_done);
+#ifdef CODEGEN_BACKEND_HAS_ENTRY_CHECK
+    {
+        uint32_t *chk2;
+        uint32_t *got_d2;
+
+        host_arm64_LDR_IMM_X(block, REG_X13, REG_X9, offsetof(codeblock_t, chk_dirty));
+        chk2 = host_arm64_CBZ_SHORT_(block, REG_X13);
+        host_arm64_LDR_IMM_X(block, REG_X13, REG_X13, 8);
+        got_d2 = host_arm64_B_(block);
+        host_arm64_short_branch_set_offset(chk2, &block_write_data[block_pos]);
+        host_arm64_LDR_IMM_X(block, REG_X13, REG_X9, offsetof(codeblock_t, dirty_mask2));
+        host_arm64_LDR_IMM_X(block, REG_X13, REG_X13, 0);
+        host_arm64_branch_set_offset(got_d2, &block_write_data[block_pos]);
+    }
+#else
     host_arm64_LDR_IMM_X(block, REG_X13, REG_X9, offsetof(codeblock_t, dirty_mask2));
     host_arm64_LDR_IMM_X(block, REG_X13, REG_X13, 0);
+#endif
     host_arm64_TSTX_REG(block, REG_X13, REG_X10);
     miss[nr_miss++] = host_arm64_BNE_SHORT_(block);
     /*The second page's translation is as at the record's epoch (W16 = 0)*/
@@ -3043,8 +3102,24 @@ build_link_set_routine(codeblock_t *block)
 
             host_arm64_LDR_IMM_X(block, REG_X10, REG_X17, offsetof(codeblock_t, page_mask2));
             one_page = host_arm64_CBZ_SHORT_(block, REG_X10);
+#ifdef CODEGEN_BACKEND_HAS_ENTRY_CHECK
+            {
+                uint32_t *chk2;
+                uint32_t *got_d2;
+
+                host_arm64_LDR_IMM_X(block, REG_X13, REG_X17, offsetof(codeblock_t, chk_dirty));
+                chk2 = host_arm64_CBZ_SHORT_(block, REG_X13);
+                host_arm64_LDR_IMM_X(block, REG_X13, REG_X13, 8);
+                got_d2 = host_arm64_B_(block);
+                host_arm64_short_branch_set_offset(chk2, &block_write_data[block_pos]);
+                host_arm64_LDR_IMM_X(block, REG_X13, REG_X17, offsetof(codeblock_t, dirty_mask2));
+                host_arm64_LDR_IMM_X(block, REG_X13, REG_X13, 0);
+                host_arm64_branch_set_offset(got_d2, &block_write_data[block_pos]);
+            }
+#else
             host_arm64_LDR_IMM_X(block, REG_X13, REG_X17, offsetof(codeblock_t, dirty_mask2));
             host_arm64_LDR_IMM_X(block, REG_X13, REG_X13, 0);
+#endif
             host_arm64_TSTX_REG(block, REG_X13, REG_X10);
             fmiss[nf++] = host_arm64_BNE_SHORT_(block);
             host_arm64_short_branch_set_offset(one_page, &block_write_data[block_pos]);

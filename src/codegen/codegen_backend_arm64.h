@@ -102,6 +102,7 @@ void codegen_lazy_stubs_emit(codeblock_t *block);
 /* UOP_ALU_FAMILY and the check at a CODEBLOCK_ALU_FAMILY block's start
    (codegen_backend_alu_family_check()). */
 #define CODEGEN_BACKEND_HAS_ALU_FAMILY
+#define CODEGEN_BACKEND_HAS_MMX_SHIFT_REG
 void codegen_backend_alu_family_check(codeblock_t *block);
 #if !defined(USE_GDBSTUB)
 void codegen_link_exit(codeblock_t *block);

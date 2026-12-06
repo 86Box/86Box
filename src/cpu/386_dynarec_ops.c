@@ -105,6 +105,18 @@ dynarec_handover_walk(int a16)
             return 1;                 \
         fetch_ea_32_long(rmdat);      \
     }
+#define fetch_ea_16_addr(rmdat)       \
+    cpu_state.pc++;                   \
+    if (cpu_mod != 3) {               \
+        if (dynarec_handover_walk(1)) \
+            return 1;                 \
+    }
+#define fetch_ea_32_addr(rmdat)       \
+    cpu_state.pc++;                   \
+    if (cpu_mod != 3) {               \
+        if (dynarec_handover_walk(0)) \
+            return 1;                 \
+    }
 
 #define PREFETCH_RUN(instr_cycles, bytes, modrm, reads, read_ls, writes, write_ls, ea32)
 #define PREFETCH_PREFIX()

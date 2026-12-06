@@ -92,6 +92,7 @@ static int      dirty_list_size = 0;
 #define CHUNK_LIST_OTHER 64
 typedef struct block_chunk_lists_t {
     uint32_t head[2][CHUNK_LIST_OTHER + 1];
+    uint64_t other_mask[2];
     union {
         const uint64_t *mask_base;
         uint32_t        next_free;
@@ -782,7 +783,11 @@ link_record_fill(codegen_link_slot_t *r, codeblock_t *block, uint32_t phys, uint
         r->two_page |= 8;
 #    endif
     r->page_mask  = block->page_mask;
+#    if (defined(__aarch64__) || defined(_M_ARM64)) && defined(CODEGEN_BACKEND_HAS_ENTRY_CHECK)
+    r->dirty_mask = block->chk_dirty ? block->chk_dirty : block->dirty_mask;
+#    else
     r->dirty_mask = block->dirty_mask;
+#    endif
     r->entry      = &block->data[BLOCK_START + CODEGEN_LINK_ENTRY_OFFSET];
 }
 
@@ -823,9 +828,9 @@ codegen_link_patch(codegen_link_slot_t *from, codeblock_t *block, uint32_t phys)
     if (codeblock_hash[HASH(phys)] != get_block_nr(block))
         return;
 #    if (defined(__aarch64__) || defined(_M_ARM64)) && defined(CODEGEN_BACKEND_HAS_ENTRY_CHECK)
-    /*A slot tests the dirty words its block's pointers name, which writes
-      never set for one compared on entry instead (codegen_block_check())*/
-    if ((block->dirty_mask == &block_untracked_mask) || (block->dirty_mask2 == &block_untracked_mask))
+    /*A checked block links using chk_dirty[0..1] for its two chunks' dirty words;
+      bail only if chk_dirty is missing.*/
+    if (!block->chk_dirty && ((block->dirty_mask == &block_untracked_mask) || (block->dirty_mask2 == &block_untracked_mask)))
         return;
 #    endif
     if (cr0 >> 31) {
@@ -1292,6 +1297,8 @@ block_chunk_lists_get(uint32_t page_nr)
             memset(&block_chunk_lists[entry], 0, sizeof(block_chunk_lists_t));
         }
         block_chunk_lists[entry].mask_base = pages[page_nr].byte_dirty_mask;
+        block_chunk_lists[entry].other_mask[0] = 0;
+        block_chunk_lists[entry].other_mask[1] = 0;
         block_chunk_page[page_nr]          = entry;
     }
     return block_chunk_page[page_nr];
@@ -1372,6 +1379,12 @@ add_to_chunk_lists(codeblock_t *block)
     if (block->chunk_next)
         codeblock[block->chunk_next].chunk_prev = block_nr;
     lists->head[0][block->chunk_key] = block_nr;
+    if (block->chunk_key == CHUNK_LIST_OTHER) {
+        if (!(block->flags & CODEBLOCK_BYTE_MASK) && (block->dirty_mask == &pages[block->phys >> 12].dirty_mask))
+            lists->other_mask[0] |= block->page_mask;
+        else
+            lists->other_mask[0] = ~0ULL;
+    }
 
     if (block->page_mask2) {
         block->chunk_lists_2 = block_chunk_lists_get(block->phys_2 >> 12);
@@ -1382,6 +1395,12 @@ add_to_chunk_lists(codeblock_t *block)
         if (block->chunk_next_2)
             codeblock[block->chunk_next_2].chunk_prev_2 = block_nr;
         lists->head[1][block->chunk_key_2] = block_nr;
+        if (block->chunk_key_2 == CHUNK_LIST_OTHER) {
+            if (!(block->flags & CODEBLOCK_BYTE_MASK) && (block->dirty_mask2 == &pages[block->phys_2 >> 12].dirty_mask))
+                lists->other_mask[1] |= block->page_mask2;
+            else
+                lists->other_mask[1] = ~0ULL;
+        }
     }
 }
 
@@ -1394,6 +1413,8 @@ remove_from_chunk_list(codeblock_t *block)
         block_chunk_lists[block->chunk_lists].head[0][block->chunk_key] = block->chunk_next;
     if (block->chunk_next)
         codeblock[block->chunk_next].chunk_prev = block->chunk_prev;
+    if ((block->chunk_key == CHUNK_LIST_OTHER) && !block_chunk_lists[block->chunk_lists].head[0][CHUNK_LIST_OTHER])
+        block_chunk_lists[block->chunk_lists].other_mask[0] = 0;
 }
 
 static void
@@ -1405,6 +1426,8 @@ remove_from_chunk_list_2(codeblock_t *block)
         block_chunk_lists[block->chunk_lists_2].head[1][block->chunk_key_2] = block->chunk_next_2;
     if (block->chunk_next_2)
         codeblock[block->chunk_next_2].chunk_prev_2 = block->chunk_prev_2;
+    if ((block->chunk_key_2 == CHUNK_LIST_OTHER) && !block_chunk_lists[block->chunk_lists_2].head[1][CHUNK_LIST_OTHER])
+        block_chunk_lists[block->chunk_lists_2].other_mask[1] = 0;
 }
 
 /*The chunks of a listed block's page (second: of its second page) whose
@@ -1823,12 +1846,16 @@ check_flush_block_2(codeblock_t *block)
   tests them. A block on any other chunk list reads only dirty bits that are
   clear, so that walk would pass it over.*/
 static void
-check_flush_chunk_lists(const uint32_t *heads, uint64_t chunks, int second)
+check_flush_chunk_lists(uint32_t lists_nr, const page_t *page, uint64_t chunks, int second)
 {
-    uint32_t cur[CHECK_FLUSH_MAX_LISTS + 1];
-    int      nr = 0;
+    const uint32_t *heads      = block_chunk_lists[lists_nr].head[second];
+    const uint64_t  om         = block_chunk_lists[lists_nr].other_mask[second];
+    const int       walk_other = heads[CHUNK_LIST_OTHER] && ((om == ~0ULL) || (om & page->dirty_mask));
+    uint64_t        new_other  = 0;
+    uint32_t        cur[CHECK_FLUSH_MAX_LISTS + 1];
+    int             nr = 0;
 
-    if (heads[CHUNK_LIST_OTHER])
+    if (walk_other)
         cur[nr++] = heads[CHUNK_LIST_OTHER];
     for (; chunks; chunks &= chunks - 1) {
         const uint32_t head = heads[__builtin_ctzll(chunks)];
@@ -1851,11 +1878,24 @@ check_flush_chunk_lists(const uint32_t *heads, uint64_t chunks, int second)
             cur[newest] = next;
         else
             cur[newest] = cur[--nr];
-        if (second)
-            check_flush_block_2(block);
-        else
-            check_flush_block(block);
+        {
+            const int from_other = walk_other && ((second ? block->chunk_key_2 : block->chunk_key) == CHUNK_LIST_OTHER);
+
+            if (second) {
+                check_flush_block_2(block);
+                if (from_other && block->valid && (block->flags & CODEBLOCK_HAS_PAGE2) &&
+                    (block->chunk_lists_2 == lists_nr) && (block->chunk_key_2 == CHUNK_LIST_OTHER))
+                    new_other |= (!(block->flags & CODEBLOCK_BYTE_MASK) && (block->dirty_mask2 == &page->dirty_mask)) ? block->page_mask2 : ~0ULL;
+            } else {
+                check_flush_block(block);
+                if (from_other && block->valid && (block->flags & CODEBLOCK_IN_PAGE_LIST) &&
+                    (block->chunk_lists == lists_nr) && (block->chunk_key == CHUNK_LIST_OTHER))
+                    new_other |= (!(block->flags & CODEBLOCK_BYTE_MASK) && (block->dirty_mask == &page->dirty_mask)) ? block->page_mask : ~0ULL;
+            }
+        }
     }
+    if (walk_other && (block_chunk_page[page - pages] == lists_nr))
+        block_chunk_lists[lists_nr].other_mask[second] = new_other;
 }
 
 void
@@ -1882,7 +1922,7 @@ codegen_check_flush(page_t *page, UNUSED(uint64_t mask), UNUSED(uint32_t phys_ad
     }
     /*A checked block's first-list test reads its second chunk's bits too*/
     if (!whole && (__builtin_popcountll(chunks | (chunks >> 1)) < CHECK_FLUSH_MAX_LISTS))
-        check_flush_chunk_lists(block_chunk_lists[lists_nr].head[0], chunks | (chunks >> 1), 0);
+        check_flush_chunk_lists(lists_nr, page, chunks | (chunks >> 1), 0);
     else {
         while (block_nr) {
             codeblock_t *block      = &codeblock[block_nr];
@@ -1899,7 +1939,7 @@ codegen_check_flush(page_t *page, UNUSED(uint64_t mask), UNUSED(uint32_t phys_ad
 
     /*The first walk can release the entry if the second list is empty.*/
     if (page->block_2 && !whole && (__builtin_popcountll(chunks) < CHECK_FLUSH_MAX_LISTS))
-        check_flush_chunk_lists(block_chunk_lists[lists_nr].head[1], chunks, 1);
+        check_flush_chunk_lists(lists_nr, page, chunks, 1);
     else {
         block_nr = page->block_2;
 

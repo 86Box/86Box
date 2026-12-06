@@ -5,7 +5,7 @@ uint32_t    mem_size;
 cpu_state_t cpu_state;
 int         cpu_16bitbus, is286 = 1, is6117, cpu_use_exec;
 int         is_pcjr, is_cxsmm;
-int         cpu_dr_armed;
+cpu_events_t cpu_events;
 void
 cpu_car_reset(void)
 {

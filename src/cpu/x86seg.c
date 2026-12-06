@@ -3529,9 +3529,15 @@ task_checks_386(const task_image_t *t, int cpl, int ext)
         /* DS, ES, FS and GS: valid, readable, present, DPL >= CPL and RPL
            unless conforming */
         for (int i = 0; i < 4; i++) {
-            r = task_desc(sel[i], dsd[i], &d_addr[i]);
-            if (cpu_state.abrt)
-                return 0;
+            if (sel[i] == t->sel_ss) {
+                memcpy(dsd[i], ssd, sizeof(ssd));
+                d_addr[i] = ss_addr;
+                r         = 1;
+            } else {
+                r = task_desc(sel[i], dsd[i], &d_addr[i]);
+                if (cpu_state.abrt)
+                    return 0;
+            }
             if (r == 0)
                 continue;
             if ((r < 0) || !(dsd[i][2] & 0x1000)) {
@@ -3646,6 +3652,10 @@ taskswitch286(uint16_t seg, uint16_t *segdat, int is32)
     }
 
     /* Commit: from here a fault is taken in the new task */
+    const uint16_t old_tr_seg    = tr.seg;
+    const uint32_t old_tr_base   = tr.base;
+    const uint8_t  old_tr_access = tr.access;
+
     tr.seg     = seg;
     tr.base    = base;
     tr.limit   = limit;
@@ -3659,9 +3669,47 @@ taskswitch286(uint16_t seg, uint16_t *segdat, int is32)
     }
     /* The new state, read after the save: the two TSSs can overlap (an IRET
        to the task the link names may be to the current one) */
-    task_read_image(base, is32, &img);
-    if (cpu_state.abrt)
-        return;
+    {
+        int need_reread = 1;
+#ifndef OPS_286_386
+        if (is386) {
+            const uint32_t new_lo_off = is32 ? 0x1c : 0x0e;
+            const uint32_t new_hi_off = is32 ? 0x64 : 0x2b;
+            const uint32_t old_lo_off = (old_tr_access & 8) ? 0x20 : 0x0e;
+            const uint32_t old_hi_off = (old_tr_access & 8) ? 0x5f : 0x29;
+
+            if (!((base ^ (base + new_hi_off)) & ~0xfff) &&
+                !((old_tr_base ^ (old_tr_base + old_hi_off)) & ~0xfff)) {
+                const uint32_t new_p  = get_phys_noabrt(base);
+                const uint32_t old_p  = get_phys_noabrt(old_tr_base);
+                const uint32_t gdt1_p = get_phys_noabrt(gdt.base + (seg & 0xfff8) + 5);
+                const uint32_t gdt2_p = get_phys_noabrt(gdt.base + (old_tr_seg & 0xfff8) + 5);
+
+                if ((new_p != 0xffffffff) && (old_p != 0xffffffff) &&
+                    (gdt1_p != 0xffffffff) && (gdt2_p != 0xffffffff)) {
+                    const uint32_t n_lo = new_p + new_lo_off;
+                    const uint32_t n_hi = new_p + new_hi_off;
+                    const uint32_t o_lo = old_p + old_lo_off;
+                    const uint32_t o_hi = old_p + old_hi_off;
+
+                    if (((n_hi < o_lo) || (o_hi < n_lo)) &&
+                        ((gdt1_p < n_lo) || (gdt1_p > n_hi)) &&
+                        ((gdt2_p < n_lo) || (gdt2_p > n_hi)))
+                        need_reread = 0;
+                }
+            }
+        }
+#else
+        (void) old_tr_seg;
+        (void) old_tr_base;
+        (void) old_tr_access;
+#endif
+        if (need_reread) {
+            task_read_image(base, is32, &img);
+            if (cpu_state.abrt)
+                return;
+        }
+    }
     if ((optype == OPTYPE_INT) || (optype == CALL))
         img.flags |= NT_FLAG;
 

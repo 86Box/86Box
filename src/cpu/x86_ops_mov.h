@@ -475,7 +475,7 @@ opMOV_a32_EAX(UNUSED(uint32_t fetchdat))
 static int
 opLEA_w_a16(uint32_t fetchdat)
 {
-    fetch_ea_16(fetchdat);
+    fetch_ea_16_addr(fetchdat);
     ILLEGAL_ON(cpu_mod == 3);
     cpu_state.regs[cpu_reg].w = cpu_state.eaaddr;
     CLOCK_CYCLES(timing_rr);
@@ -485,7 +485,7 @@ opLEA_w_a16(uint32_t fetchdat)
 static int
 opLEA_w_a32(uint32_t fetchdat)
 {
-    fetch_ea_32(fetchdat);
+    fetch_ea_32_addr(fetchdat);
     ILLEGAL_ON(cpu_mod == 3);
     cpu_state.regs[cpu_reg].w = cpu_state.eaaddr;
     CLOCK_CYCLES(timing_rr);
@@ -496,7 +496,7 @@ opLEA_w_a32(uint32_t fetchdat)
 static int
 opLEA_l_a16(uint32_t fetchdat)
 {
-    fetch_ea_16(fetchdat);
+    fetch_ea_16_addr(fetchdat);
     ILLEGAL_ON(cpu_mod == 3);
     cpu_state.regs[cpu_reg].l = cpu_state.eaaddr & 0xffff;
     CLOCK_CYCLES(timing_rr);
@@ -506,7 +506,7 @@ opLEA_l_a16(uint32_t fetchdat)
 static int
 opLEA_l_a32(uint32_t fetchdat)
 {
-    fetch_ea_32(fetchdat);
+    fetch_ea_32_addr(fetchdat);
     ILLEGAL_ON(cpu_mod == 3);
     cpu_state.regs[cpu_reg].l = cpu_state.eaaddr;
     CLOCK_CYCLES(timing_rr);

@@ -398,13 +398,18 @@ codegen_load_stubs_emit(codeblock_t *block)
             host_arm64_call(block, codegen_mem_load_byte);
         else if (REG_IS_W(stub->dest_size))
             host_arm64_call(block, codegen_mem_load_word);
+        else if (REG_IS_Q(stub->dest_size))
+            host_arm64_call(block, codegen_mem_load_quad);
         else
             host_arm64_call(block, codegen_mem_load_long);
         fault.imm_data2   = stub->add;
         codegen_lazy_site = (codegen_lazy_list_t *) stub->list;
         codegen_exit_CBNZ(block, &fault, REG_X1, codegen_exit_rout);
         codegen_lazy_site = (codegen_lazy_list_t *) saved;
-        codegen_load_result(block, stub->dest_reg, stub->dest_size, REG_W0);
+        if (REG_IS_Q(stub->dest_size))
+            host_arm64_FMOV_D_D(block, stub->dest_reg, REG_V_TEMP);
+        else
+            codegen_load_result(block, stub->dest_reg, stub->dest_size, REG_W0);
         host_arm64_B(block, stub->ret);
     }
     nr_load_stubs = 0;
@@ -1835,20 +1840,22 @@ codegen_MEM_LOAD_REG(codeblock_t *block, uop_t *uop)
         if (uop->is_a16)
             host_arm64_AND_IMM(block, REG_X0, REG_X0, 0xffff);
     }
-    if ((REG_IS_L(dest_size) || REG_IS_W(dest_size) || REG_IS_B(dest_size) || REG_IS_BH(dest_size)) && (nr_load_stubs < LOAD_STUBS_MAX)) {
+    if ((REG_IS_Q(dest_size) || REG_IS_L(dest_size) || REG_IS_W(dest_size) || REG_IS_B(dest_size) || REG_IS_BH(dest_size)) && (nr_load_stubs < LOAD_STUBS_MAX)) {
         load_stub_t *stub = &load_stubs[nr_load_stubs++];
 
         /*X16 = readlookup2[addr >> 12]; misaligned or unmapped (-1) is Z*/
         host_arm64_MOV_REG_LSR(block, REG_W16, addr, 12);
         host_arm64_LDRX_REG_LSL3(block, REG_X16, REG_LOOKUP, REG_X16);
-        if (REG_IS_L(dest_size) || REG_IS_W(dest_size)) {
-            host_arm64_TST_IMM(block, addr, REG_IS_L(dest_size) ? 3 : 1);
+        if (REG_IS_Q(dest_size) || REG_IS_L(dest_size) || REG_IS_W(dest_size)) {
+            host_arm64_TST_IMM(block, addr, REG_IS_Q(dest_size) ? 7 : (REG_IS_L(dest_size) ? 3 : 1));
             host_arm64_CCMNX_IMM_EQ(block, REG_X16, 1, 4 /*Z*/);
         } else
             host_arm64_CMNX_IMM(block, REG_X16, 1);
         stub->patch    = host_arm64_BEQ_(block);
         stub->addr_reg = direct ? addr_reg : -1;
-        if (REG_IS_L(dest_size))
+        if (REG_IS_Q(dest_size))
+            host_arm64_LDR_REG_F64_UXTW(block, dest_reg, REG_X16, addr);
+        else if (REG_IS_L(dest_size))
             host_arm64_LDR_REG_UXTW(block, dest_reg, REG_X16, addr);
         else {
             if (REG_IS_W(dest_size))
@@ -3177,6 +3184,7 @@ codegen_PMADDWD(codeblock_t *block, uop_t *uop)
     if (REG_IS_Q(dest_size) && REG_IS_Q(src_size_a) && REG_IS_Q(src_size_b)) {
         host_arm64_SMULL_V4S_4H(block, REG_V_TEMP, src_reg_a, src_reg_b);
         host_arm64_ADDP_V4S(block, dest_reg, REG_V_TEMP, REG_V_TEMP);
+        host_arm64_FMOV_D_D(block, dest_reg, dest_reg);
     } else
         fatal("PMULHW %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real);
 
@@ -3414,6 +3422,52 @@ codegen_PSRLQ_IMM(codeblock_t *block, uop_t *uop)
 
     return 0;
 }
+static int
+codegen_mmx_shift_reg(codeblock_t *block, uop_t *uop, int size_bits, int is_right, int is_arith)
+{
+    int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
+    int src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
+    int src_reg_b  = HOST_REG_GET(uop->src_reg_b_real);
+    int dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
+    int src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);
+
+    if (!REG_IS_Q(dest_size) || !REG_IS_Q(src_size_a) || !REG_IS_Q(src_size_b))
+        fatal("mmx_shift_reg %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real);
+
+    host_arm64_FMOV_X_D(block, REG_X0, src_reg_b);
+    host_arm64_CMPX_IMM(block, REG_X0, 64);
+    host_arm64_MOVZ_IMM(block, REG_W1, 64);
+    host_arm64_CSELX_HI(block, REG_X0, REG_X1, REG_X0);
+    if (is_right)
+        host_arm64_SUBX_REG(block, REG_X0, REG_XZR, REG_X0);
+    if (size_bits == 16) {
+        host_arm64_DUP_V4H_W(block, REG_V_TEMP, REG_W0);
+        if (is_arith)
+            host_arm64_SSHL_V4H(block, dest_reg, src_reg_a, REG_V_TEMP);
+        else
+            host_arm64_USHL_V4H(block, dest_reg, src_reg_a, REG_V_TEMP);
+    } else if (size_bits == 32) {
+        host_arm64_DUP_V2S_W(block, REG_V_TEMP, REG_W0);
+        if (is_arith)
+            host_arm64_SSHL_V2S(block, dest_reg, src_reg_a, REG_V_TEMP);
+        else
+            host_arm64_USHL_V2S(block, dest_reg, src_reg_a, REG_V_TEMP);
+    } else {
+        host_arm64_FMOV_D_X(block, REG_V_TEMP, REG_X0);
+        host_arm64_USHL_D(block, dest_reg, src_reg_a, REG_V_TEMP);
+    }
+
+    return 0;
+}
+static int codegen_PSLLW(codeblock_t *block, uop_t *uop) { return codegen_mmx_shift_reg(block, uop, 16, 0, 0); }
+static int codegen_PSLLD(codeblock_t *block, uop_t *uop) { return codegen_mmx_shift_reg(block, uop, 32, 0, 0); }
+static int codegen_PSLLQ(codeblock_t *block, uop_t *uop) { return codegen_mmx_shift_reg(block, uop, 64, 0, 0); }
+static int codegen_PSRAW(codeblock_t *block, uop_t *uop) { return codegen_mmx_shift_reg(block, uop, 16, 1, 1); }
+static int codegen_PSRAD(codeblock_t *block, uop_t *uop) { return codegen_mmx_shift_reg(block, uop, 32, 1, 1); }
+static int codegen_PSRLW(codeblock_t *block, uop_t *uop) { return codegen_mmx_shift_reg(block, uop, 16, 1, 0); }
+static int codegen_PSRLD(codeblock_t *block, uop_t *uop) { return codegen_mmx_shift_reg(block, uop, 32, 1, 0); }
+static int codegen_PSRLQ(codeblock_t *block, uop_t *uop) { return codegen_mmx_shift_reg(block, uop, 64, 1, 0); }
 
 static int
 codegen_PSUBB(codeblock_t *block, uop_t *uop)
@@ -5139,6 +5193,14 @@ const uOpFn uop_handlers[UOP_MAX] = {
     [UOP_PSRLQ_IMM &
         UOP_MASK]
     = codegen_PSRLQ_IMM,
+    [UOP_PSLLW & UOP_MASK] = codegen_PSLLW,
+    [UOP_PSLLD & UOP_MASK] = codegen_PSLLD,
+    [UOP_PSLLQ & UOP_MASK] = codegen_PSLLQ,
+    [UOP_PSRAW & UOP_MASK] = codegen_PSRAW,
+    [UOP_PSRAD & UOP_MASK] = codegen_PSRAD,
+    [UOP_PSRLW & UOP_MASK] = codegen_PSRLW,
+    [UOP_PSRLD & UOP_MASK] = codegen_PSRLD,
+    [UOP_PSRLQ & UOP_MASK] = codegen_PSRLQ,
 
     [UOP_PSUBB &
         UOP_MASK]

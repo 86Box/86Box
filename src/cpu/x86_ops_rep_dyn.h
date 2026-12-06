@@ -572,10 +572,14 @@ k5_rep_cmps_cost(void)
     static int opREP_CMPSB_##size(UNUSED(uint32_t fetchdat))                                                      \
     {                                                                                                             \
         int tempz;                                                                                                \
+        int cycles_end = cycles - 1000;                                                                           \
+        int first_iter = 1;                                                                                       \
+        if (trap)                                                                                                 \
+            cycles_end = cycles + 1;                                                                              \
         addr64 = addr64_2 = 0x00000000;                                                                           \
                                                                                                                   \
         tempz = FV;                                                                                               \
-        if ((CNT_REG > 0) && (FV == tempz)) {                                                                     \
+        while ((CNT_REG > 0) && (FV == tempz)) {                                                                  \
             uint8_t temp, temp2;                                                                                  \
                                                                                                                   \
             SEG_CHECK_READ(&cpu_state.seg_es);                                                                    \
@@ -607,9 +611,14 @@ k5_rep_cmps_cost(void)
                 SRC_REG++;                                                                                        \
             }                                                                                                     \
             CNT_REG--;                                                                                            \
+            if (is_k5 && !first_iter)                                                                             \
+                k5_rep_cmps_credit = RCMP_K5_ENTRY;                                                               \
+            first_iter = 0;                                                                                       \
             cycles -= RCMP(CNT_REG);                                                                              \
             setsub8(temp2, temp);                                                                                 \
             tempz = (ZF_SET()) ? 1 : 0;                                                                           \
+            if ((cycles < cycles_end) || smi_line || trap)                                                        \
+                break;                                                                                            \
         }                                                                                                         \
         if ((CNT_REG > 0) && (FV == tempz)) {                                                                     \
             CPU_BLOCK_END();                                                                                      \
@@ -623,11 +632,15 @@ k5_rep_cmps_cost(void)
     static int opREP_CMPSW_##size(UNUSED(uint32_t fetchdat))                                                      \
     {                                                                                                             \
         int tempz;                                                                                                \
+        int cycles_end = cycles - 1000;                                                                           \
+        int first_iter = 1;                                                                                       \
+        if (trap)                                                                                                 \
+            cycles_end = cycles + 1;                                                                              \
         addr64a[0] = addr64a[1] = 0x00000000;                                                                     \
         addr64a_2[0] = addr64a_2[1] = 0x00000000;                                                                 \
                                                                                                                   \
         tempz = FV;                                                                                               \
-        if ((CNT_REG > 0) && (FV == tempz)) {                                                                     \
+        while ((CNT_REG > 0) && (FV == tempz)) {                                                                  \
             uint16_t temp, temp2;                                                                                 \
                                                                                                                   \
             SEG_CHECK_READ(&cpu_state.seg_es);                                                                    \
@@ -659,9 +672,14 @@ k5_rep_cmps_cost(void)
                 SRC_REG += 2;                                                                                     \
             }                                                                                                     \
             CNT_REG--;                                                                                            \
+            if (is_k5 && !first_iter)                                                                             \
+                k5_rep_cmps_credit = RCMP_K5_ENTRY;                                                               \
+            first_iter = 0;                                                                                       \
             cycles -= RCMP(CNT_REG);                                                                              \
             setsub16(temp2, temp);                                                                                \
             tempz = (ZF_SET()) ? 1 : 0;                                                                           \
+            if ((cycles < cycles_end) || smi_line || trap)                                                        \
+                break;                                                                                            \
         }                                                                                                         \
         if ((CNT_REG > 0) && (FV == tempz)) {                                                                     \
             CPU_BLOCK_END();                                                                                      \
@@ -675,11 +693,15 @@ k5_rep_cmps_cost(void)
     static int opREP_CMPSL_##size(UNUSED(uint32_t fetchdat))                                                      \
     {                                                                                                             \
         int tempz;                                                                                                \
+        int cycles_end = cycles - 1000;                                                                           \
+        int first_iter = 1;                                                                                       \
+        if (trap)                                                                                                 \
+            cycles_end = cycles + 1;                                                                              \
         addr64a[0] = addr64a[1] = addr64a[2] = addr64a[3] = 0x00000000;                                           \
         addr64a_2[0] = addr64a_2[1] = addr64a_2[2] = addr64a_2[3] = 0x00000000;                                   \
                                                                                                                   \
         tempz = FV;                                                                                               \
-        if ((CNT_REG > 0) && (FV == tempz)) {                                                                     \
+        while ((CNT_REG > 0) && (FV == tempz)) {                                                                  \
             uint32_t temp, temp2;                                                                                 \
                                                                                                                   \
             SEG_CHECK_READ(&cpu_state.seg_es);                                                                    \
@@ -711,9 +733,14 @@ k5_rep_cmps_cost(void)
                 SRC_REG += 4;                                                                                     \
             }                                                                                                     \
             CNT_REG--;                                                                                            \
+            if (is_k5 && !first_iter)                                                                             \
+                k5_rep_cmps_credit = RCMP_K5_ENTRY;                                                               \
+            first_iter = 0;                                                                                       \
             cycles -= RCMP(CNT_REG);                                                                              \
             setsub32(temp2, temp);                                                                                \
             tempz = (ZF_SET()) ? 1 : 0;                                                                           \
+            if ((cycles < cycles_end) || smi_line || trap)                                                        \
+                break;                                                                                            \
         }                                                                                                         \
         if ((CNT_REG > 0) && (FV == tempz)) {                                                                     \
             CPU_BLOCK_END();                                                                                      \

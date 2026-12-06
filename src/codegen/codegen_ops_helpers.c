@@ -783,10 +783,12 @@ codegen_rebuild_c_call(ir_data_t *ir)
     /*flags_rebuild_c() writes only flags, so the cached registers are
       written back but left loaded. The wrapper is the one for the op this
       pass runs after*/
+    const int jump_unk = uop_CMP_IMM_JZ_DEST(ir, IREG_flags_op, FLAGS_UNKNOWN);
     const int jump_inc = uop_CMP_IMM_JZ_DEST(ir, IREG_flags_op, FLAGS_INC32);
     const int jump_dec = uop_CMP_IMM_JZ_DEST(ir, IREG_flags_op, FLAGS_DEC32);
 
     uop_CALL_FUNC_ORDERED(ir, jit_flags_rebuild_c_op[cpu_state.flags_op]);
+    uop_set_jump_dest(ir, jump_unk);
     uop_set_jump_dest(ir, jump_inc);
     uop_set_jump_dest(ir, jump_dec);
     uop_MOVZX_REG_PTR_16(ir, IREG_flags, &cpu_state.flags);
@@ -1304,6 +1306,47 @@ codegen_flags_rebuild(ir_data_t *ir)
     }
 #endif
     uop_CALL_FUNC(ir, jit_flags_rebuild);
+}
+
+/*OF into flags (jit_flags_rebuild_v()), for SAHF, which then overwrites
+  bits 0-7 of flags and leaves flags_op = FLAGS_UNKNOWN. Skips the C call
+  when flags_op is already FLAGS_UNKNOWN, and inlines OF for a speculated
+  FLAGS_INC32/FLAGS_DEC32 (e.g. FCOMP; FNSTSW AX; SAHF; Jcc; INC loops).*/
+void
+codegen_flags_rebuild_v(ir_data_t *ir)
+{
+    if (codegen_flags_rebuild_known(ir, 0))
+        return;
+#if defined __aarch64__ || defined _M_ARM64 || defined __amd64__ || defined _M_X64
+    if ((reg_last_version[IREG_GET_REG(IREG_flags)] + 6 <= REG_VERSION_MAX) &&
+        (reg_last_version[IREG_GET_REG(IREG_flags_op)] + 2 <= REG_VERSION_MAX)) {
+        const int op         = cpu_state.flags_op;
+        const int jump_unk   = uop_CMP_IMM_JZ_DEST(ir, IREG_flags_op, FLAGS_UNKNOWN);
+        int       jump_no_of = -1;
+        int       jump_done  = -1;
+
+        if (!codegen_flags_changed && ((op == FLAGS_INC32) || (op == FLAGS_DEC32))) {
+            const uint32_t of_val     = (op == FLAGS_INC32) ? 0x80000000u : 0x7fffffffu;
+            const int      jump_other = uop_CMP_IMM_JNZ_DEST(ir, IREG_flags_op, op);
+
+            uop_AND_IMM(ir, IREG_flags, IREG_flags, (uint16_t) ~V_FLAG);
+            jump_no_of = uop_CMP_IMM_JNZ_DEST(ir, IREG_flags_res, of_val);
+            uop_OR_IMM(ir, IREG_flags, IREG_flags, V_FLAG);
+            jump_done = uop_JMP_DEST(ir);
+            uop_set_jump_dest(ir, jump_other);
+        }
+        uop_CALL_FUNC_ORDERED(ir, jit_flags_rebuild_v);
+        uop_MOVZX_REG_PTR_16(ir, IREG_flags, &cpu_state.flags);
+        if (jump_no_of >= 0) {
+            uop_set_jump_dest(ir, jump_no_of);
+            uop_set_jump_dest(ir, jump_done);
+        }
+        uop_set_jump_dest(ir, jump_unk);
+        uop_MOV_IMM(ir, IREG_flags_op, FLAGS_UNKNOWN);
+        return;
+    }
+#endif
+    uop_CALL_FUNC(ir, jit_flags_rebuild_v);
 }
 
 #define UNROLL_MAX_REG_REFERENCES 200

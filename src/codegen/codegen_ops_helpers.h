@@ -238,6 +238,7 @@ LOAD_IMMEDIATE_FROM_RAM_32(codeblock_t *block, ir_data_t *ir, int dest_reg, uint
 
 int codegen_flags_rebuild_known(ir_data_t *ir, int carry_only);
 void codegen_flags_rebuild(ir_data_t *ir);
+void codegen_flags_rebuild_v(ir_data_t *ir);
 int codegen_cf_known(ir_data_t *ir, int dest_reg);
 int codegen_call_is_flags_helper(const void *p);
 void codegen_flags_known_use(ir_data_t *ir, int cf_kept);

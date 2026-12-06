@@ -103,9 +103,8 @@ x386_dynarec_log(const char *fmt, ...)
 #endif
 
 static __inline void
-fetch_ea_32_long(uint32_t rmdat)
+fetch_ea_32_long_addr(uint32_t rmdat)
 {
-    eal_r = eal_w = NULL;
     easeg         = cpu_state.ea_seg->base;
     if (cpu_rm == 4) {
         uint8_t sib = rmdat >> 8;
@@ -150,6 +149,13 @@ fetch_ea_32_long(uint32_t rmdat)
             cpu_state.eaaddr = getlong();
         }
     }
+}
+
+static __inline void
+fetch_ea_32_long(uint32_t rmdat)
+{
+    eal_r = eal_w = NULL;
+    fetch_ea_32_long_addr(rmdat);
     if (easeg != 0xFFFFFFFF && ((easeg + cpu_state.eaaddr) & 0xFFF) <= 0xFFC) {
         uint32_t addr = easeg + cpu_state.eaaddr;
         if (readlookup2[addr >> 12] != (uintptr_t) -1)
@@ -160,9 +166,8 @@ fetch_ea_32_long(uint32_t rmdat)
 }
 
 static __inline void
-fetch_ea_16_long(uint32_t rmdat)
+fetch_ea_16_long_addr(uint32_t rmdat)
 {
-    eal_r = eal_w = NULL;
     easeg         = cpu_state.ea_seg->base;
     if (!cpu_mod && cpu_rm == 6) {
         cpu_state.eaaddr = getword();
@@ -186,6 +191,13 @@ fetch_ea_16_long(uint32_t rmdat)
         }
         cpu_state.eaaddr &= 0xFFFF;
     }
+}
+
+static __inline void
+fetch_ea_16_long(uint32_t rmdat)
+{
+    eal_r = eal_w = NULL;
+    fetch_ea_16_long_addr(rmdat);
     if (easeg != 0xFFFFFFFF && ((easeg + cpu_state.eaaddr) & 0xFFF) <= 0xFFC) {
         uint32_t addr = easeg + cpu_state.eaaddr;
         if (readlookup2[addr >> 12] != (uintptr_t) -1)
@@ -214,6 +226,26 @@ fetch_ea_16_long(uint32_t rmdat)
         fetch_ea_32_long(rmdat); \
     }                            \
     if (cpu_state.abrt)          \
+    return 1
+#define fetch_ea_16_addr(rmdat)       \
+    cpu_state.pc++;                   \
+    cpu_mod = (rmdat >> 6) & 3;       \
+    cpu_reg = (rmdat >> 3) & 7;       \
+    cpu_rm  = rmdat & 7;              \
+    if (cpu_mod != 3) {               \
+        fetch_ea_16_long_addr(rmdat); \
+        if (cpu_state.abrt)           \
+            return 1;                 \
+    }
+#define fetch_ea_32_addr(rmdat)       \
+    cpu_state.pc++;                   \
+    cpu_mod = (rmdat >> 6) & 3;       \
+    cpu_reg = (rmdat >> 3) & 7;       \
+    cpu_rm  = rmdat & 7;              \
+    if (cpu_mod != 3) {               \
+        fetch_ea_32_long_addr(rmdat); \
+    }                                 \
+    if (cpu_state.abrt)               \
     return 1
 
 #include "x86_flags.h"
@@ -1001,7 +1033,13 @@ idle_state_take(idle_state_t *st)
 static void
 idle_disarm(int back_off)
 {
-    if (back_off == 1)
+    if ((back_off == 1) && idle_anchor) {
+        const int h = (idle_anchor->pc ^ (idle_anchor->pc >> 6)) & 63;
+
+        idle_backoff_pc[h]    = idle_anchor->pc;
+        idle_backoff_until[h] = tsc + IDLE_BACK_OFF;
+        idle_slices_wait      = 32;
+    } else if (back_off == 1)
         idle_slices_wait = 32;
     if ((back_off == 2) && idle_anchor) {
         const int h = (idle_anchor->pc ^ (idle_anchor->pc >> 6)) & 63;

@@ -719,6 +719,30 @@ write_walk_flush(void)
     memset(write_walk_key, 0, sizeof(write_walk_key));
 }
 
+/* Generation-tagged direct-mapped cache for single-page data read walks:
+   a TLB caches the translation (and A-bit walk) once per page/ring until
+   a flush or INVLPG, avoiding repeated 2-level PDE/PTE walks when the
+   working set exceeds readlookup[]'s 256-entry fast table. */
+#define READ_WALK_ENTRIES 4096
+typedef struct {
+    uint32_t key;
+    uint32_t gen;
+    uint32_t phys;
+    uint32_t flags;
+} read_walk_entry_t;
+
+static read_walk_entry_t read_walk[READ_WALK_ENTRIES];
+static uint32_t          read_walk_gen = 1;
+
+static void
+read_walk_flush(void)
+{
+    if (++read_walk_gen == 0) {
+        memset(read_walk, 0, sizeof(read_walk));
+        read_walk_gen = 1;
+    }
+}
+
 /* The 4 MB regions a walk has found a large page in (4 MB, or 2 MB with
    PAE) since the last flush: an INVLPG there drops every entry of the
    region, as the entries of a large page are kept for each 4 KB touched.
@@ -747,6 +771,7 @@ flush_read_lookup(void)
     mmu_walk_prev_page   = 0xffffffff;
     fetch_walk_flush();
     write_walk_flush();
+    read_walk_flush();
     readlookup_ring0_num = 0;
     if (is_cpu_thread) {
         mmut_hit_r  = (uintptr_t) LOOKUP_INV;
@@ -785,6 +810,8 @@ int            mem_idle_timers;
 static __attribute__((noinline)) void
 mem_idle_note(uint8_t *p, int len)
 {
+    if (mem_idle_dirty)
+        return;
     if (mem_idle_timers) {
         mem_idle_dirty = 1;
         return;
@@ -978,6 +1005,8 @@ flushmmucache_invlpg(uint32_t addr)
     if (large_region[addr >> 22]) {
         const uint32_t first = page & ~0x3ffu;
 
+        read_walk_flush();
+
         for (int set = 0; set < 2; set++) {
             for (int c = set << 8; c < ((set << 8) + readl_used[set]); c++) {
                 if ((readlookup[c] != (int) 0xffffffff) && ((((uint32_t) readlookup[c]) & ~0x3ffu) == first)) {
@@ -1022,6 +1051,7 @@ flushmmucache_invlpg(uint32_t addr)
         page_lookup[page]           = NULL;
         page_lookup_mem[page]       = 0;
         writelookup2[page]          = LOOKUP_INV;
+        read_walk[page & (READ_WALK_ENTRIES - 1)].gen = 0;
     }
 }
 
@@ -1449,6 +1479,35 @@ mmutranslate_write_cached(uint32_t addr)
     if (a <= 0xffffffffULL) {
         write_walk_key[c]  = key;
         write_walk_phys[c] = (uint32_t) a & ~0xfff;
+    }
+    return a;
+}
+
+static __inline uint64_t
+mmutranslate_read_cached(uint32_t addr)
+{
+    const uint32_t     page = addr >> 12;
+    const uint32_t     key  = (page << 1 | (CPL == 3)) + 1;
+    read_walk_entry_t *e    = &read_walk[page & (READ_WALK_ENTRIES - 1)];
+    uint64_t           a;
+
+    if (UNLIKELY(cpl_override || cpu_state.abrt))
+        return mmutranslate_read(addr);
+    if ((e->key == key) && (e->gen == read_walk_gen)) {
+        mmu_walk_prev_page  = mmu_walk_page;
+        mmu_walk_prev_flags = mmu_walk_flags;
+        mmu_walk_prev_frame = mmu_walk_frame;
+        mmu_walk_page       = page;
+        mmu_walk_flags      = e->flags;
+        mmu_walk_frame      = e->phys;
+        return (uint64_t) (e->phys | (addr & 0xfff));
+    }
+    a = mmutranslate_read(addr);
+    if (a <= 0xffffffffULL) {
+        e->key   = key;
+        e->gen   = read_walk_gen;
+        e->phys  = (uint32_t) a & ~0xfff;
+        e->flags = mmu_walk_flags;
     }
     return a;
 }
@@ -2100,7 +2159,7 @@ readmembl(uint32_t addr)
     high_page = 0;
 
     if (cr0 >> 31) {
-        a      = mmutranslate_read(addr);
+        a      = mmutranslate_read_cached(addr);
         addr64 = (uint32_t) a;
 
         if (a > 0xffffffffULL)
@@ -2381,7 +2440,7 @@ readmemwl(uint32_t addr)
             mmu_walk_forget();
             return *(const uint16_t *) (ap->host + addr);
         }
-        a          = mmutranslate_read(addr);
+        a          = mmutranslate_read_cached(addr);
         addr64a[0] = (uint32_t) a;
 
         if (a > 0xffffffffULL)
@@ -2661,8 +2720,12 @@ readmemll(uint32_t addr)
     if (UNLIKELY(mem_held_num) && mem_held_before_call(addr, 3) && ((mem_held_hit = mem_held_r(addr)) != (uintptr_t) LOOKUP_INV))
         return *(uint32_t *) (mem_held_hit + addr);
 
+#ifdef USE_GDBSTUB
     for (i = 0; i < 4; i++)
         addr64a[i] = (uint64_t) (addr + i);
+#else
+    addr64a[0] = (uint64_t) addr;
+#endif
     if (cpu_dr_armed)
         for (i = 0; i < 4; i++)
             mem_debug_check_addr(addr + i, read_type);
@@ -2700,6 +2763,12 @@ readmemll(uint32_t addr)
                         return 0xffff;
                 }
             }
+#ifndef USE_GDBSTUB
+            else {
+                for (i = 1; i < 4; i++)
+                    addr64a[i] = (uint64_t) (addr + i);
+            }
+#endif
 
             /* No need to waste precious CPU host cycles on mmutranslate's that were already done, just pass
                their result as a parameter to be used if needed. */
@@ -2711,7 +2780,7 @@ readmemll(uint32_t addr)
     }
 
     if (cr0 >> 31) {
-        a          = mmutranslate_read(addr);
+        a          = mmutranslate_read_cached(addr);
         addr64a[0] = (uint32_t) a;
 
         if (a > 0xffffffffULL)
@@ -3061,7 +3130,7 @@ readmemql(uint32_t addr)
     }
 
     if (cr0 >> 31) {
-        a          = mmutranslate_read(addr);
+        a          = mmutranslate_read_cached(addr);
         addr64a[0] = (uint32_t) a;
 
         if (a > 0xffffffffULL)
