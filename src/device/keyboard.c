@@ -319,7 +319,7 @@ key_process(uint16_t scan, int down)
     }
 
     /* Enter the 5576-001 emulation mode. */
-    if (keyboard_mode == 0x8a && down && ((keyboard_get_shift() & 0x43) == 0x43))
+    if (keyboard_mode == 0x8a && !key5576mode && down && ((keyboard_get_shift() & 0x43) == 0x43))
     {
         key5576mode = 1;
         timer_set_delay_u64(&kbd_ledblink_timer, 500000ULL * TIMER_USEC);
