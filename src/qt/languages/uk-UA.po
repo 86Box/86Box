@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-06 09:18+0000\n"
+"PO-Revision-Date: 2026-12-06 09:19+0000\n"
 "Last-Translator: Broifonn_9 <molodchina812@gmail.com>\n"
 "Language-Team: Ukrainian <https://weblate.86box.net/projects/86box/86box/uk/>"
 "\n"
@@ -5886,10 +5886,10 @@ msgid "Boot ROM"
 msgstr "ПЗП завантаження"
 
 msgid "Duplex (EEPROM)"
-msgstr ""
+msgstr "Дуплекс (EEPROM)"
 
 msgid "Half duplex"
-msgstr ""
+msgstr "Напівдуплекс"
 
 msgid "Full duplex (10BASE-T)"
 msgstr ""
