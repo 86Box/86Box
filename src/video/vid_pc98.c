@@ -557,7 +557,7 @@ ipl_rl(uint32_t addr, void *priv)
     return (uint32_t) ipl_rw(addr, priv) | ((uint32_t) ipl_rw(addr + 2u, priv) << 16);
 }
 
-/* The onboard IDE interface's BIOS (hdc_ide_pc9801.c maps none of its own):
+/* The onboard IDE interface's BIOS (hdc_ide_pc9821ap.c maps none of its own):
  * 8 KiB of the machine's flash at D8000h. On the Ap2 it is the first 8 KiB of
  * logical bank 3, an expansion-ROM image with 55h AAh at offset 9 that sums to
  * 00h; its own code puts it at segment D800h in normal mode (bank 3 offset

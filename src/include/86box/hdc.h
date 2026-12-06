@@ -114,7 +114,7 @@ extern const device_t ide_qua_pnp_device;
 
 extern const device_t mcide_device;
 
-extern const device_t ide_pc9801_device; /* NEC PC-9801/9821 onboard IDE */
+extern const device_t ide_pc9821ap_device; /* NEC PC-9821Ap/Ap2 onboard IDE */
 
 extern const device_t xta_wdxt150_device;         /* xta_wdxt150 */
 extern const device_t xta_wdxt150_pc3086_device;  /* xta_wdxt150 (PC3086) */
