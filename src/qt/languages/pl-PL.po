@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-05 23:14+0000\n"
+"PO-Revision-Date: 2026-12-06 01:10+0000\n"
 "Last-Translator: ciapciong <thepatryczek12@gmail.com>\n"
 "Language-Team: Polish <https://weblate.86box.net/projects/86box/86box/pl/>\n"
 "Language: pl-PL\n"
@@ -1675,7 +1675,25 @@ msgid "About %1"
 msgstr "O %1"
 
 msgid "An emulator of old computers\n\nAuthors: Miran Grča (OBattler), RichardG867, Jasmine Iwanek, skiretic, TC1995, Dizzy, Clara, Hinoserm, win2kgamer, wnt50, lemondrops, Lili, coldbrewed, Teemu Korhonen (Manaatti), Joakim L. Gilje, Adrien Moulin (elyosh), Daniel Balsom (gloriouscow), Cacodemon345, Fred N. van Kempen (waltje), Tiseno100, reenigne, and others.\n\nUsing the 808x CPU core by Daniel Balsom (gloriouscow) and reenigne and the Vx0 CPU core by Daniel Balsom (gloriouscow).\n\nWith previous core contributions from Sarah Walker, leilei, JohnElliott, greatpsycho, and others.\n\nReleased under the GNU General Public License version 2 or later. See LICENSE for more information."
-msgstr "Emulator starych komputerów\n\nAutorzy: Miran Grča (OBattler), RichardG867, Jasmine Iwanek, skiretic, TC1995, Dizzy, Clara, Hinoserm, win2kgamer, wnt50, lemondrops, Lili, coldbrewed, Teemu Korhonen (Manaatti), Joakim L. Gilje, Adrien Moulin (elyosh), Daniel Balsom (gloriouscow), Cacodemon345, Fred N. van Kempen (waltje), Tiseno100, reenigne, i inni.\n\nWykorzystano rdzeń procesora 808x autorstwa Daniela Balsoma (gloriouscow) i reenigne oraz rdzeń procesora Vx0 autorstwa Daniela Balsoma (gloriouscow).\n\nZ wcześniejszym wkładem od Sarah Walker, leilei, JohnElliott, greatpsycho i innych.\n\nPrzetłumaczony przez: Lili1228\n\nWydany na licencji GNU General Public License w wersji 2 lub nowszej. Zobacz LICENSE aby uzyskać więcej informacji."
+msgstr ""
+"Emulator starych komputerów\n"
+"\n"
+"Autorzy: Miran Grča (OBattler), RichardG867, Jasmine Iwanek, skiretic, "
+"TC1995, Dizzy, Clara, Hinoserm, win2kgamer, wnt50, lemondrops, Lili, "
+"coldbrewed, Teemu Korhonen (Manaatti), Joakim L. Gilje, Adrien Moulin "
+"(elyosh), Daniel Balsom (gloriouscow), Cacodemon345, Fred N. van Kempen "
+"(waltje), Tiseno100, reenigne, i inni.\n"
+"\n"
+"Wykorzystano rdzeń procesora 808x autorstwa Daniela Balsoma (gloriouscow) i "
+"reenigne oraz rdzeń procesora Vx0 autorstwa Daniela Balsoma (gloriouscow).\n"
+"\n"
+"Z wcześniejszym wkładem od Sarah Walker, leilei, JohnElliott, greatpsycho i "
+"innych.\n"
+"\n"
+"Przetłumaczony przez: Lili1228, ciapciong\n"
+"\n"
+"Wydany na licencji GNU General Public License w wersji 2 lub nowszej. Zobacz "
+"LICENSE aby uzyskać więcej informacji."
 
 msgid "Hardware not available"
 msgstr "Sprzęt niedostępny"
@@ -5198,9 +5216,11 @@ msgstr "Śledzenie wskaźników instrukcji i danych FPU"
 
 msgid "Runs the 8088, 8086, V20 and V30 on the older 86Box cores instead of the cycle-exact XTCE ones. Faster and less accurate."
 msgstr ""
+"Emuluje 8088, 8086, V20 i V30 na starszych rdzeniach 86Box zamiast "
+"dokładnych cykl po cyklu rdzeni XTCE. Szybsze, ale mniej precyzyjne."
 
 msgid "Use the legacy 8088/8086/V20/V30 cores"
-msgstr ""
+msgstr "Użyj starszych rdzeni 8088/8086/V20/V30"
 
 msgid "How the emulated programmable interval timer (PIT) works.\nSome software reads its counters for precise timing.\n\nAuto: Chooses the recommended mode for the selected machine.\nAccurate: Advances the counters on every tick like the real chip, but is slower.\nFast: Only updates the counters on demand, which may break timing-sensitive software."
 msgstr ""
@@ -5230,52 +5250,52 @@ msgid "Drive not empty"
 msgstr "Napęd nie jest pusty"
 
 msgid "The drive must be empty to add a blank disc."
-msgstr ""
+msgstr "Napęd musi być pusty, aby włożyć czystą płytę."
 
 msgid "Length (hex bytes, up to 4 GiB):"
-msgstr ""
+msgstr "Długość (bajty hex, do 4 GiB):"
 
 msgid "The length must be a hex number from 1 to 100000000."
-msgstr ""
+msgstr "Długość musi być liczbą hex z przedziału od 1 do 100000000."
 
 msgid "Tape type:"
-msgstr ""
+msgstr "Typ taśmy:"
 
 msgid "FFmpeg executable:"
-msgstr ""
+msgstr "Plik wykonywalny FFmpeg:"
 
 msgid "Leave blank to find FFmpeg on the system PATH."
 msgstr ""
 
 msgid "Executables"
-msgstr ""
+msgstr "Pliki wykonywalne"
 
 msgid "Audio backend:"
-msgstr ""
+msgstr "Silnik dźwięku:"
 
 msgid "Host bridge"
-msgstr ""
+msgstr "Mostek hosta"
 
 msgid "Second host bridge"
-msgstr ""
+msgstr "Drugi mostek hosta"
 
 msgid "AGP bridge"
-msgstr ""
+msgstr "Mostek AGP"
 
 msgid "ISA/LPC bridge"
-msgstr ""
+msgstr "Mostek ISA/LPC"
 
 msgid "Power management"
-msgstr ""
+msgstr "Zarządzanie zasilaniem"
 
 msgid "USB controller"
-msgstr ""
+msgstr "Kontroler USB"
 
 msgid "AGP card"
-msgstr ""
+msgstr "Karta AGP"
 
 msgid "Add-in card"
-msgstr ""
+msgstr "Karta dodatkowa"
 
 msgid "Video card"
 msgstr ""
@@ -5284,106 +5304,108 @@ msgid "Hangul card"
 msgstr ""
 
 msgid "IDE card"
-msgstr ""
+msgstr "Karta IDE"
 
 msgid "SCSI card"
-msgstr ""
+msgstr "Karta SCSI"
 
 msgid "Sound card"
-msgstr ""
+msgstr "Karta dźwiękowa"
 
 msgid "Modem"
-msgstr ""
+msgstr "Modem"
 
 msgid "Network card"
-msgstr ""
+msgstr "Karta sieciowa"
 
 msgid "Serial card"
-msgstr ""
+msgstr "Karta portów szeregowych"
 
 msgid "USB card"
-msgstr ""
+msgstr "Karta USB"
 
 msgid "PCI bridge"
-msgstr ""
+msgstr "Mostek PCI"
 
 msgid "Unknown"
-msgstr ""
+msgstr "Nieznany"
 
 msgid "Select an image file."
-msgstr ""
+msgstr "Wybierz plik obrazu."
 
 msgid "Image file was not found."
-msgstr ""
+msgstr "Nie znaleziono pliku obrazu."
 
 msgid "Cannot decode image: %1"
-msgstr ""
+msgstr "Nie można zdekodować obrazu: %1"
 
 msgid "FFmpeg executable was not found. Set its path in Preferences under Emulator."
 msgstr ""
+"Nie znaleziono pliku wykonywalnego FFmpeg. Ustaw jego ścieżkę w "
+"Preferencjach, w sekcji Emulator."
 
 msgid "Enter a valid stream URL."
-msgstr ""
+msgstr "Podaj prawidłowy adres URL strumienia."
 
 msgid "Video file was not found."
-msgstr ""
+msgstr "Nie znaleziono pliku wideo."
 
 msgid "Unsupported video input mode."
-msgstr ""
+msgstr "Nieobsługiwany tryb wejścia wideo."
 
 msgid "Port Forwarding…"
-msgstr ""
+msgstr "Przekierowanie portów…"
 
 msgid "SLiRP Port Forwarding (Adapter %1)"
-msgstr ""
+msgstr "Przekierowanie portów SLiRP (Adapter %1)"
 
 msgid "Protocol"
-msgstr ""
+msgstr "Protokół"
 
 msgid "External port"
-msgstr ""
+msgstr "Port zewnętrzny"
 
 msgid "Internal port"
-msgstr ""
+msgstr "Port wewnętrzny"
 
 msgid "Master"
 msgstr ""
 
 msgid "&Continue"
-msgstr ""
+msgstr "&Kontynuuj"
 
 msgid "Slang shaders"
-msgstr ""
+msgstr "Shadery Slang"
 
 msgid "Slang Error"
-msgstr ""
+msgstr "Błąd Slang"
 
 msgid "Vérité Debug"
-msgstr ""
+msgstr "Debugowanie Vérité"
 
 msgid "Dynarec Settings…"
-msgstr ""
+msgstr "Ustawienia rekompilatora…"
 
 msgid "Vérité Dynarec Settings"
-msgstr ""
+msgstr "Ustawienia rekompilatora Vérité"
 
 msgid "Force interpreter"
-msgstr ""
+msgstr "Wymuś interpreter"
 
 msgid "Direct block chaining"
 msgstr ""
 
 msgid "Compile self-loops"
-msgstr ""
+msgstr "Kompiluj pętle własne"
 
 msgid "Optimize intermediate code"
-msgstr ""
+msgstr "Optymalizuj kod pośredni"
 
 msgid "Maximum instructions per block"
-msgstr ""
+msgstr "Maksymalna liczba instrukcji na blok"
 
 msgid "Allow one depth step in multipass blending"
-msgstr ""
+msgstr "Zezwól na jeden krok głębokości przy mieszaniu wieloprzebiegowym"
 
 msgid "Clock Overrides…"
 msgstr ""
@@ -5656,10 +5678,10 @@ msgid "PPP Callback delay"
 msgstr ""
 
 msgid "2 seconds"
-msgstr ""
+msgstr "2 sekundy"
 
 msgid "5 seconds"
-msgstr ""
+msgstr "5 sekund"
 
 msgid "PPP Link Quality Monitoring (RFC 1989)"
 msgstr ""
@@ -5851,10 +5873,10 @@ msgid "Composite model"
 msgstr ""
 
 msgid "Old CGA"
-msgstr ""
+msgstr "Stare CGA"
 
 msgid "New CGA"
-msgstr ""
+msgstr "Nowe CGA"
 
 msgid "Serial/parallel adapter"
 msgstr ""
@@ -5911,31 +5933,31 @@ msgid "Full duplex (10BASE-T and AUI)"
 msgstr ""
 
 msgid "Enable SCSI BIOS"
-msgstr ""
+msgstr "Włącz BIOS SCSI"
 
 msgid "Daughter card address"
-msgstr ""
+msgstr "Adres modułu rozszerzeń"
 
 msgid "Daughter card IRQ"
-msgstr ""
+msgstr "Przerwania modułu rozszerzeń"
 
 msgid "Daughter card DMA"
-msgstr ""
+msgstr "DMA modułu rozszerzeń"
 
 msgid "Enable IDE (secondary channel)"
-msgstr ""
+msgstr "Włącz IDE (kanał pomocniczy)"
 
 msgid "Enable MPU-401"
-msgstr ""
+msgstr "Włącz MPU-401"
 
 msgid "Chip revision"
-msgstr ""
+msgstr "Rewizja układu"
 
 msgid "Pass MIDI to external output"
-msgstr ""
+msgstr "Przekieruj MIDI na wyjście zewnętrzne"
 
 msgid "Enable SCSI"
-msgstr ""
+msgstr "Włącz SCSI"
 
 msgid "Wave port"
 msgstr ""
@@ -5944,7 +5966,7 @@ msgid "Mix rear channels into the stereo output"
 msgstr ""
 
 msgid "Game port"
-msgstr ""
+msgstr "Port gier"
 
 msgid "Write diagnostic log"
 msgstr ""
@@ -5956,10 +5978,10 @@ msgid "16-bit recording daughter card"
 msgstr ""
 
 msgid "IBM 5272 colour"
-msgstr ""
+msgstr "Kolorowy IBM 5272"
 
 msgid "IBM 5151 monochrome"
-msgstr ""
+msgstr "Monochromatyczny IBM 5151"
 
 msgid "Monochrome display type"
 msgstr ""
@@ -5989,7 +6011,7 @@ msgid "Off (CPU renderer)"
 msgstr ""
 
 msgid "Video capture"
-msgstr ""
+msgstr "Przechwytywanie wideo"
 
 msgid "Direct V-Port input"
 msgstr ""
