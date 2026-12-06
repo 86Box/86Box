@@ -28,11 +28,6 @@ endif()
 
 target_sources(plat_common PRIVATE netsocket_${PLAT}.c)
 
-# The Qt frontend loads libraries through QLibrary on POSIX hosts.
-if(WIN32 OR NOT QT)
-    target_sources(plat_common PRIVATE dynld_${PLAT}.c)
-endif()
-
 if(NOT CPPTHREADS)
     target_sources(plat_common PRIVATE thread_${PLAT}.c)
 endif()
@@ -45,8 +40,6 @@ if(WIN32)
     endif()
     target_link_libraries(86Box ws2_32)
 else()
-    target_link_libraries(plat_common PRIVATE ${CMAKE_DL_LIBS})
-
     if(NOT CPPTHREADS)
         set(THREADS_PREFER_PTHREAD_FLAG TRUE)
         find_package(Threads REQUIRED)

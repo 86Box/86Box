@@ -23,10 +23,11 @@ add_library(plat OBJECT
     sdl_plat.c
 )
 
+# Native dynamic loading; the Qt frontend uses QLibrary instead.
 if(WIN32)
-    target_sources(plat PRIVATE sdl_plat_win.c)
+    target_sources(plat PRIVATE sdl_plat_win.c dynld_win.c)
 else()
-    target_sources(plat PRIVATE sdl_plat_unix.c)
+    target_sources(plat PRIVATE sdl_plat_unix.c dynld_posix.c)
 endif()
 
 if(NOT CPPTHREADS AND WIN32)
