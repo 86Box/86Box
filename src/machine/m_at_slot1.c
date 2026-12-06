@@ -525,7 +525,7 @@ static const device_config_t qdilegendv_config[] = {
 };
 
 const device_t qdilegendv_device = {
-    .name          = "QDI Legend V BIOS",
+    .name          = "QDI Legend V",
     .internal_name = "qdilegendv",
     .flags         = 0,
     .local         = 0,
