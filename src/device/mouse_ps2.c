@@ -319,6 +319,8 @@ ps2_write(void *priv)
         }
     }
 
+    mouse_clear_coords();
+
     if (dev->flags & FLAG_INTELLI) {
         for (temp = 0; temp < 5; temp++)
             last_data[temp] = last_data[temp + 1];
