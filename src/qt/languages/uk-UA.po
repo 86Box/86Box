@@ -5526,7 +5526,7 @@ msgid "Prefer Predictor Type 1 to Stac LZS Extended / MPPC"
 msgstr "Надати перевагу Predictor Type 1 перед Stac LZS Extended / MPPC"
 
 msgid "CCP negotiation mode"
-msgstr ""
+msgstr "Режим узгодження CCP"
 
 msgid "Disabled (skip CCP phase entirely)"
 msgstr ""
