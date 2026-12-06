@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-06 09:12+0000\n"
-"Last-Translator: Mika Zhang <3404433734@qq.com>\n"
+"PO-Revision-Date: 2026-12-06 09:17+0000\n"
+"Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
 "Language: zh-CN\n"
@@ -1618,7 +1618,7 @@ msgid "RTC card \"%s\""
 msgstr "RTC 卡 \"%s\""
 
 msgid "The image \"%s\" exceeds the maximum capacity of this drive and will be ignored."
-msgstr "镜像 \"%s\" 超出了驱动器支持的最大容量，将被忽略。"
+msgstr "镜像 \"%s\" 的体积超出了驱动器支持的最高容量，将被忽略。"
 
 msgid "%s was not connected: every USB port of this machine is in use."
 msgstr "%s 未连接: 设备的所有 USB 口均已被占用。"
@@ -3659,7 +3659,7 @@ msgid "Exact 80-bit FPU arithmetic (SoftFloat)"
 msgstr "精确80位浮点运算（SoftFloat）"
 
 msgid "[Generic] RAM Disk (max. speed)"
-msgstr "[通用] 内存盘 (最大速度)"
+msgstr "[通用] 内存盘 (最高速度)"
 
 msgid "[Generic] 1983 MFM (3600 RPM)"
 msgstr "[通用] 1983 MFM (3600转)"
