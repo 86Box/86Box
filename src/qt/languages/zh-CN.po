@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-06 09:17+0000\n"
+"PO-Revision-Date: 2026-12-06 09:18+0000\n"
 "Last-Translator: Mika Zhang <3404433734@qq.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
@@ -3650,10 +3650,10 @@ msgid "Virtual Console"
 msgstr "虚拟控制台"
 
 msgid "E&ject %1"
-msgstr "弹出 %1(&J)"
+msgstr "弹出 %1 (&J)"
 
 msgid "&Unmute"
-msgstr "解除静音(&U)"
+msgstr "解除静音 (&U)"
 
 msgid "Exact 80-bit FPU arithmetic (SoftFloat)"
 msgstr "精确80位浮点运算（SoftFloat）"
