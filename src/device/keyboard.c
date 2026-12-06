@@ -408,15 +408,15 @@ keyboard_input(int down, uint16_t scan)
                     shift &= ~0x80;
                     break;
                 case 0x03a: /* Caps Lock */
-                    if (!(machine_has_bus(machine, MACHINE_AT) > 0))
+                    if (!(machine_has_bus(machine, MACHINE_AT) > 0) && keyboard_mode != 0x8a)
                         caps_lock ^= 1;
                     break;
                 case 0x045:
-                    if (!(machine_has_bus(machine, MACHINE_AT) > 0))
+                    if (!(machine_has_bus(machine, MACHINE_AT) > 0) && keyboard_mode != 0x8a)
                         num_lock ^= 1;
                     break;
                 case 0x046:
-                    if (!(machine_has_bus(machine, MACHINE_AT) > 0))
+                    if (!(machine_has_bus(machine, MACHINE_AT) > 0) && keyboard_mode != 0x8a)
                         scroll_lock ^= 1;
                     break;
 
