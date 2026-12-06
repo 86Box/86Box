@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-06 12:13+0000\n"
+"PO-Revision-Date: 2026-12-06 16:54+0000\n"
 "Last-Translator: Nelson Kerber Hennemann Filho <nelsonhf@outlook.com>\n"
 "Language-Team: Portuguese (Brazil) <https://weblate.86box.net/projects/86box/"
 "86box/pt_BR/>\n"
@@ -275,7 +275,7 @@ msgid "Channel %1"
 msgstr "Canal %1"
 
 msgid "Cable %1"
-msgstr ""
+msgstr "Cabo %1"
 
 msgid "TV Stations"
 msgstr "Estações de TV"
@@ -308,7 +308,7 @@ msgid "Two stations are on %1. Give each station its own channel."
 msgstr "Duas estações estão em %1. Dê a cada estação seu próprio canal."
 
 msgid "%1 and %2 are on the same frequency. Give each station its own frequency."
-msgstr ""
+msgstr "%1 e %2 estão na mesma frequência. Dê a cada estação sua própria frequência."
 
 msgid "The station on %1 has nothing to broadcast. Choose its file, stream or image."
 msgstr "A estação em %1 não tem nada para transmitir. Escolha seu arquivo, stream ou imagem."
@@ -1315,13 +1315,13 @@ msgid "Click to capture mouse"
 msgstr "Clique para capturar o mouse"
 
 msgid "Click to capture input"
-msgstr ""
+msgstr "Clique para capturar a entrada"
 
 msgid "Press %1 to release mouse"
 msgstr "Aperte %1 para liberar o mouse"
 
 msgid "Press %1 to release input"
-msgstr ""
+msgstr "Aperte %1 para liberar a entrada"
 
 msgid "Press %1 or middle button to release mouse"
 msgstr "Aperte %1 ou botão do meio para liberar o mouse"
@@ -1734,13 +1734,13 @@ msgid "BIOS ROM address switches"
 msgstr ""
 
 msgid "Board ROM (8 KiB, two chips required)"
-msgstr ""
+msgstr "Placa de ROM (8 KiB, dois chips requeridos)"
 
 msgid "IRQ 13 (PC-98 mouse clock)"
-msgstr ""
+msgstr "IRQ 13 (clock do mouse PC-98)"
 
 msgid "Host SCSI ID"
-msgstr ""
+msgstr "ID Host SCSI"
 
 msgid "DMA channel"
 msgstr "Canal DMA"
@@ -1758,37 +1758,37 @@ msgid "Port base (JP6A4)"
 msgstr ""
 
 msgid "Interrupt level (JP6A1/JP6A3)"
-msgstr ""
+msgstr "Nível de interrupção (JP6A1/JP6A3)"
 
 msgid "Sound BIOS address (JP6A2)"
-msgstr ""
+msgstr "Endereço do BIOS de som (JP6A2)"
 
 msgid "Port base (SW1)"
 msgstr ""
 
 msgid "Interrupt level (SW3/SW4)"
-msgstr ""
+msgstr "Nível de interrupção (SW3/SW4)"
 
 msgid "Chibi-oto ADPCM memory (256 KiB)"
-msgstr ""
+msgstr "Memória ADPCM Chibi-oto (256 KiB)"
 
 msgid "Sound BIOS at CC000H (SW2)"
-msgstr ""
+msgstr "BIOS de som em CC000H (SW2)"
 
 msgid "Port base"
 msgstr ""
 
 msgid "Interrupt level"
-msgstr ""
+msgstr "Nível de interrupção"
 
 msgid "Sound BIOS address"
-msgstr ""
+msgstr "Endereço do BIOS de som"
 
 msgid "20 MB (8-head)"
-msgstr ""
+msgstr "20 MB (8-cabeças)"
 
 msgid "20 MB (4-head)"
-msgstr ""
+msgstr "20 MB (4-cabeças)"
 
 msgid "Graphics GDC clock (SW2-8)"
 msgstr "Clock de Gráficos GDC (SW2-8)"
@@ -5196,7 +5196,7 @@ msgid "Cannot decode image: %1"
 msgstr "Não foi possível decodificar a imagem: %1"
 
 msgid "FFmpeg executable was not found. Set its path in Preferences under Emulator."
-msgstr ""
+msgstr "Executável FFmpeg não encontrado. Defina o caminho dele em Preferências, na seção Emulador."
 
 msgid "Enter a valid stream URL."
 msgstr "Insira um URL de stream válido."
@@ -5211,7 +5211,7 @@ msgid "Port Forwarding…"
 msgstr "Encaminhamento de Porta…"
 
 msgid "SLiRP Port Forwarding (Adapter %1)"
-msgstr ""
+msgstr "Encaminhamento de Porta SLiRP (Adaptador %1)"
 
 msgid "Protocol"
 msgstr "Protocolo"
@@ -5235,16 +5235,16 @@ msgid "Slang Error"
 msgstr ""
 
 msgid "Vérité Debug"
-msgstr ""
+msgstr "Depuração Vérité"
 
 msgid "Dynarec Settings…"
-msgstr ""
+msgstr "Configurações Dynarec…"
 
 msgid "Vérité Dynarec Settings"
-msgstr ""
+msgstr "Configurações Vérité Dynarec"
 
 msgid "Force interpreter"
-msgstr ""
+msgstr "Forçar interpretador"
 
 msgid "Direct block chaining"
 msgstr ""
@@ -5253,10 +5253,10 @@ msgid "Compile self-loops"
 msgstr ""
 
 msgid "Optimize intermediate code"
-msgstr ""
+msgstr "Otimizar código intermediário"
 
 msgid "Maximum instructions per block"
-msgstr ""
+msgstr "Máximo de instruções por bloco"
 
 msgid "Allow one depth step in multipass blending"
 msgstr ""
@@ -5271,10 +5271,10 @@ msgid "Guest PLL"
 msgstr ""
 
 msgid "RISC clock (SClk)"
-msgstr ""
+msgstr "Clock RISC (SClk)"
 
 msgid "Memory clock (MClk)"
-msgstr ""
+msgstr "Clock de memória (MClk)"
 
 msgid "Native pixel clock (PClk)"
 msgstr ""
@@ -5283,10 +5283,10 @@ msgid "Log Dynarec Statistics"
 msgstr ""
 
 msgid "Disable APIC"
-msgstr ""
+msgstr "Desabilita APIC"
 
 msgid "Base memory"
-msgstr ""
+msgstr "Memória base"
 
 msgid "Clock 1"
 msgstr ""
@@ -5298,16 +5298,16 @@ msgid "Chain address"
 msgstr ""
 
 msgid "Unit 0"
-msgstr ""
+msgstr "Unidade 0"
 
 msgid "Unit 1"
-msgstr ""
+msgstr "Unidade 1"
 
 msgid "Unit 2"
-msgstr ""
+msgstr "Unidade 2"
 
 msgid "Unit 3"
-msgstr ""
+msgstr "Unidade 3"
 
 msgid "Power-off delay (ms)"
 msgstr ""
@@ -5322,7 +5322,7 @@ msgid "Chipset register address (JP3)"
 msgstr ""
 
 msgid "IDE channel (JP4)"
-msgstr ""
+msgstr "Canal IDE (JP4)"
 
 msgid "Primary"
 msgstr "Primário"
@@ -5331,7 +5331,7 @@ msgid "Secondary"
 msgstr "Secundário"
 
 msgid "Channel IRQ (JP15)"
-msgstr ""
+msgstr "Canal IRQ (JP15)"
 
 msgid "Enable secondary controller"
 msgstr "Habilita controlador secundário"
@@ -5343,7 +5343,7 @@ msgid "Secondary controller DMA"
 msgstr "DMA do controlador secundário"
 
 msgid "Floppy controller enabled (jumper)"
-msgstr ""
+msgstr "Controlador de disquete habilitado (jumper)"
 
 msgid "Zero wait state"
 msgstr ""
