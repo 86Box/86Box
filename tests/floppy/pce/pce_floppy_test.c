@@ -2261,6 +2261,85 @@ test_flux_formats(void)
         free(both.pulse);
     }
 
+    /* A spot with no magnetic surface (laser hole) inside sector 2's data:
+       no flux there, stray pulses that differ between revolutions. It must
+       become an 86F hole, so the sector still has a CRC error after the
+       controller writes it, as on the real disk (Framework 1.0's check). */
+    {
+        static uint8_t hr1[25000], hr2[25000];
+        const uint32_t n   = build_mfm_track(hr1, 100000u, 100000u, 0, 0, 9, 2, 0x30, 0);
+        uint32_t       dam = 0;
+        uint64_t       sh  = 0;
+        int            nth = 0;
+
+        for (uint32_t i = 0; i < n; i++) {
+            sh = (sh << 1) | (uint64_t) pce_bit_get(hr1, i);
+            if ((sh == 0x4489448944895545ULL) && (++nth == 2)) {
+                dam = i;
+                break;
+            }
+        }
+        CHECK(dam != 0);
+        memcpy(hr2, hr1, sizeof(hr2));
+
+        const uint32_t from = dam + 16u * 100u, to = from + 300u;
+        for (uint32_t i = from; i < to; i++) {
+            pce_bit_set(hr1, i, ((i - from) % 23u) == 11u);
+            pce_bit_set(hr2, i, ((i - from) % 19u) == 5u);
+        }
+
+        flux_trk_t r1, r2, both;
+        flux_make_track(&r1, hr1, n, 500000u, 40000000u, 1u, 0);
+        flux_make_track(&r2, hr2, n, 500000u, 40000000u, 1u, 0);
+        memset(&both, 0, sizeof(both));
+        both.pulse = (uint32_t *) malloc(sizeof(uint32_t) * (r1.pulse_cnt + r2.pulse_cnt));
+        CHECK(both.pulse != NULL);
+        memcpy(both.pulse, r1.pulse, r1.pulse_cnt * sizeof(uint32_t));
+        memcpy(both.pulse + r1.pulse_cnt, r2.pulse, r2.pulse_cnt * sizeof(uint32_t));
+        both.pulse_cnt  = r1.pulse_cnt + r2.pulse_cnt;
+        both.index[0]   = 0;
+        both.index[1]   = r1.index[1];
+        both.index[2]   = r1.index[1] + r2.index[1];
+        both.index_cnt  = 3;
+        both.rev_end[1] = r1.pulse_cnt;
+        both.rev_end[2] = both.pulse_cnt;
+
+        flux_trk_t *h_trk[1] = { &both };
+        make_scp(scp_path, h_trk, 1, 2, 1);
+        CHECK(scp_convert_to_86f(scp_path, conv_path) == 1);
+
+        setup(&b, &f);
+        d86f_setup(&drives[0]);
+        strcpy(drives[0].image_path, conv_path);
+        d86f_load(&drives[0], (char *) conv_path);
+        CHECK(drives[0].d86f_priv != NULL);
+        fdc_prep_drive(&b, &f, 0, "525_2dd", 0, 0);
+        fdd_do_seek(&drives[0], 0);
+        {
+            uint8_t st[3], buf[512], wr[512];
+            memset(wr, 0xaa, sizeof(wr));
+            fdc_seek_cyl(&b, 0, 0);
+            CHECK(fdc_read_sector(&b, 0, 1, 0, 0, 0, 2, 2, st, buf, 512));
+            CHECK((st[0] & 0xc0) == 0x40 && (st[2] & 0x20));
+            /* Writing sector 2 doesn't fix it ... */
+            CHECK(fdc_write_sector(&b, 0, 1, 0, 0, 2, 2, st, wr, 512));
+            CHECK(!(st[0] & 0xc0));
+            CHECK(fdc_read_sector(&b, 0, 1, 0, 0, 0, 2, 2, st, buf, 512));
+            CHECK((st[0] & 0xc0) == 0x40 && (st[2] & 0x20));
+            /* ... while a good sector takes a write as usual. */
+            CHECK(fdc_write_sector(&b, 0, 1, 0, 0, 1, 2, st, wr, 512));
+            CHECK(fdc_read_sector(&b, 0, 1, 0, 0, 0, 1, 2, st, buf, 512));
+            CHECK(!(st[0] & 0xc0) && buf[0] == 0xaa && buf[511] == 0xaa);
+        }
+        fdd_set_motor_enable(&drives[0], 0);
+        d86f_close(&drives[0]);
+        d86f_destroy(&drives[0]);
+        fifo_close(f.fifo_p);
+        free(r1.pulse);
+        free(r2.pulse);
+        free(both.pulse);
+    }
+
     /* Bad SCP headers are refused. */
     {
         FILE   *fp      = fopen(scp_path, "wb");

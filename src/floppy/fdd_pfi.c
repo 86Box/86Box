@@ -897,6 +897,39 @@ pfi_detect_track_rate(const pfi_raw_trk_t *trk, pfi_dec_buf_t *out_rev0, int *ha
     return best_rate;
 }
 
+/* cnt (1-32) bits from bit position pos, first bit in the most significant
+   place. Reads only the bytes those bits are in. */
+static uint32_t
+pfi_bits_get(const uint8_t *buf, uint32_t pos, uint32_t cnt)
+{
+    const uint32_t first = pos >> 3;
+    const uint32_t last  = (pos + cnt - 1u) >> 3;
+    uint64_t       v     = 0;
+
+    for (uint32_t i = first; i <= last; i++)
+        v = (v << 8) | buf[i];
+
+    v >>= (7u - ((pos + cnt - 1u) & 7u));
+    return (uint32_t) (v & ((cnt < 32u) ? ((1ULL << cnt) - 1u) : 0xffffffffULL));
+}
+
+#define PFI_MERGE_SKIP  256u
+#define PFI_MERGE_DELTA 8
+
+/* Do the two revolutions agree for lock_w bits from i0 + skip + delta (rev0)
+   and i1 + skip - delta (rev1), delta split between them as needed? */
+static int
+pfi_merge_locks(const pfi_dec_rev_t *rev0, uint32_t i0, const pfi_dec_rev_t *rev1, uint32_t i1,
+                uint32_t skip, int d, uint32_t lock_w)
+{
+    const uint32_t a0 = i0 + skip + ((d > 0) ? (uint32_t) d : 0u);
+    const uint32_t a1 = i1 + skip + ((d < 0) ? (uint32_t) -d : 0u);
+
+    if (((a0 + lock_w) > rev0->size_bits) || ((a1 + lock_w) > rev1->size_bits))
+        return 0;
+    return pfi_bits_get(rev0->data, a0, lock_w) == pfi_bits_get(rev1->data, a1, lock_w);
+}
+
 static void
 pfi_merge_multi_rev_weak(pfi_dec_rev_t *rev0, const pfi_dec_rev_t *rev1)
 {
@@ -908,7 +941,11 @@ pfi_merge_multi_rev_weak(pfi_dec_rev_t *rev0, const pfi_dec_rev_t *rev1)
     if (n0 < 64u || n1 < 64u)
         return;
 
-    uint32_t i1 = 0;
+    uint32_t i1       = 0;
+    int      failed   = 0; /* A search found nothing up to rev0 bit fail_end */
+    uint32_t fail_end = 0;
+    int64_t  fail_off = 0; /* i1 - i0 at that search */
+
     for (uint32_t i0 = 0; i0 < n0 && i1 < n1;) {
         if (pce_bit_get(rev0->data, i0) == pce_bit_get(rev1->data, i1)) {
             i0++;
@@ -920,22 +957,23 @@ pfi_merge_multi_rev_weak(pfi_dec_rev_t *rev0, const pfi_dec_rev_t *rev1)
            (weak bits: the two re-lock in step once past them), or one
            revolution decoded a bit more or less (a slip, common at write
            splices: they re-lock right away, a few bits apart). Take the
-           earliest re-lock; the delta 0 case first at each distance. */
+           earliest re-lock; the delta 0 case first at each distance. A failed
+           search at the same offset already ruled out distances up to its
+           end, so only those past it are new (noise would otherwise cost a
+           full search every other bit). */
         const uint32_t rem0   = n0 - i0;
         const uint32_t rem1   = n1 - i1;
         const uint32_t lock_w = (rem0 < 32u || rem1 < 32u) ? 8u : 32u;
         int            found  = 0;
-        uint32_t       skip   = 0;
+        uint32_t       skip   = 1u;
+        if (failed && (((int64_t) i1 - (int64_t) i0) == fail_off) && (i0 < fail_end))
+            skip = fail_end - i0 + 1u;
         int            delta  = 0;
 
-        for (skip = 1u; (skip <= 256u) && !found; skip++) {
-            for (int k = 0; (k <= 16) && !found; k++) {
-                const int      d  = (k & 1) ? ((k + 1) / 2) : -(k / 2);
-                const uint32_t a0 = i0 + skip + ((d > 0) ? (uint32_t) d : 0u);
-                const uint32_t a1 = i1 + skip + ((d < 0) ? (uint32_t) -d : 0u);
-                if (((a0 + lock_w) > n0) || ((a1 + lock_w) > n1))
-                    continue;
-                if (pfi_bit_diff(rev0->data, a0, rev1->data, a1, lock_w) == 0) {
+        for (; (skip <= PFI_MERGE_SKIP) && !found; skip++) {
+            for (int k = 0; (k <= 2 * PFI_MERGE_DELTA) && !found; k++) {
+                const int d = (k & 1) ? ((k + 1) / 2) : -(k / 2);
+                if (pfi_merge_locks(rev0, i0, rev1, i1, skip, d, lock_w)) {
                     found = 1;
                     delta = d;
                 }
@@ -945,10 +983,14 @@ pfi_merge_multi_rev_weak(pfi_dec_rev_t *rev0, const pfi_dec_rev_t *rev1)
         }
 
         if (!found) {
+            failed   = 1;
+            fail_end = i0 + PFI_MERGE_SKIP;
+            fail_off = (int64_t) i1 - (int64_t) i0;
             i0++;
             i1++;
             continue;
         }
+        failed = 0;
 
         if (delta == 0) {
             for (uint32_t k = 0; k < skip; k++) {
@@ -963,6 +1005,100 @@ pfi_merge_multi_rev_weak(pfi_dec_rev_t *rev0, const pfi_dec_rev_t *rev1)
         i0 += skip + ((delta > 0) ? (uint32_t) delta : 0u) + lock_w;
         i1 += skip + ((delta < 0) ? (uint32_t) -delta : 0u) + lock_w;
     }
+}
+
+#define PFI_HOLE_RUN    8u  /* Cells without flux that no MFM or FM data has */
+#define PFI_HOLE_MERGE  64u /* Long runs this close together are one area */
+#define PFI_HOLE_MIN    32u /* Shortest damaged area */
+#define PFI_HOLE_MAX    8192u
+
+/* Where the formatted part of a track lies: from its first ID field to the
+   end of the data field after its last one. 0 if it has no ID field. */
+static int
+pfi_formatted_span(const uint8_t *buf, uint32_t size_bits, uint32_t *first, uint32_t *last)
+{
+    uint64_t sh    = 0;
+    int      found = 0;
+
+    for (uint32_t i = 0; i < size_bits; i++) {
+        sh = (sh << 1) | (uint64_t) pce_bit_get(buf, i);
+        const int mfm = (sh == 0x4489448944895554ULL);
+        const int fm  = (i >= 31u) && ((sh & 0xffffffffULL) == 0xaaaaf57eULL);
+        if (!mfm && !fm)
+            continue;
+
+        uint8_t n = 0;
+        if (pfi_cells_byte(buf, size_bits, i + 48u, &n))
+            continue;
+        if (!found)
+            *first = (i > 64u) ? (i - 64u) : 0u;
+        /* ID, gap, sync and mark, then the data and its CRC. */
+        const uint32_t end = i + 16u * (6u + 22u + 16u + (128u << (n & 7u)) + 2u);
+        *last              = (end < size_bits) ? end : size_bits;
+        found              = 1;
+    }
+
+    return found;
+}
+
+/* A spot with no magnetic surface (a laser hole, a scratch) gives no flux:
+   long runs of cells with no transition, with stray pulses between them.
+   Store it as 86F holes (surface bit set, data bit clear): they read as
+   noise and, unlike weak bits, a write doesn't take there, as on the real
+   disk. Only inside the formatted part of a track, so erased or
+   unformatted media stays writable. raw is the revolution as decoded,
+   before weak bits were merged into it. */
+static int
+pfi_mark_holes(pfi_dec_rev_t *rev, const uint8_t *raw)
+{
+    uint32_t first, last;
+    int      marked = 0;
+
+    if ((rev->data == NULL) || (rev->weak == NULL) || (raw == NULL) ||
+        !pfi_formatted_span(raw, rev->size_bits, &first, &last))
+        return 0;
+
+    uint32_t area_start = 0, area_end = 0, runs = 0;
+    uint32_t zeros = 0;
+
+    for (uint32_t i = first; i <= last; i++) {
+        const int bit = (i < last) ? pce_bit_get(raw, i) : 1;
+        if (!bit) {
+            zeros++;
+            continue;
+        }
+
+        if (zeros >= PFI_HOLE_RUN) {
+            const uint32_t run_start = i - zeros;
+            if (runs && ((run_start - area_end) <= PFI_HOLE_MERGE)) {
+                area_end = i;
+                runs++;
+            } else {
+                if ((runs >= 2u) && ((area_end - area_start) >= PFI_HOLE_MIN) &&
+                    ((area_end - area_start) <= PFI_HOLE_MAX)) {
+                    for (uint32_t k = area_start; k < area_end; k++) {
+                        pce_bit_set(rev->weak, k, 1);
+                        pce_bit_set(rev->data, k, 0);
+                    }
+                    marked = 1;
+                }
+                area_start = run_start;
+                area_end   = i;
+                runs       = 1;
+            }
+        }
+        zeros = 0;
+    }
+
+    if ((runs >= 2u) && ((area_end - area_start) >= PFI_HOLE_MIN) && ((area_end - area_start) <= PFI_HOLE_MAX)) {
+        for (uint32_t k = area_start; k < area_end; k++) {
+            pce_bit_set(rev->weak, k, 1);
+            pce_bit_set(rev->data, k, 0);
+        }
+        marked = 1;
+    }
+
+    return marked;
 }
 
 static int
@@ -1041,16 +1177,24 @@ pfi_decode_track(pfi_img_t *img, int c, int h)
         return 0;
     }
 
-    if (dec->rev_cnt >= 2u) {
-        for (uint32_t r = 1u; r < dec->rev_cnt; r++)
-            pfi_merge_multi_rev_weak(&dec->revs[0], &dec->revs[r]);
-        const size_t byte_len = (dec->revs[0].size_bits + 7u) >> 3;
-        for (size_t i = 0; i < byte_len; i++) {
-            if (dec->revs[0].weak[i] != 0) {
-                dec->has_weak = 1;
-                img->has_weak = 1;
-                break;
-            }
+    /* The first revolution as decoded, for finding holes once weak bits
+       have been merged into it. */
+    const size_t rev0_len = (dec->revs[0].size_bits + 7u) >> 3;
+    uint8_t     *rev0_raw = (uint8_t *) malloc(rev0_len ? rev0_len : 1u);
+    if (rev0_raw != NULL)
+        memcpy(rev0_raw, dec->revs[0].data, rev0_len);
+
+    for (uint32_t r = 1u; r < dec->rev_cnt; r++)
+        pfi_merge_multi_rev_weak(&dec->revs[0], &dec->revs[r]);
+
+    pfi_mark_holes(&dec->revs[0], rev0_raw);
+    free(rev0_raw);
+
+    for (size_t i = 0; i < rev0_len; i++) {
+        if (dec->revs[0].weak[i] != 0) {
+            dec->has_weak = 1;
+            img->has_weak = 1;
+            break;
         }
     }
 
