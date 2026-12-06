@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-06 09:07+0000\n"
-"Last-Translator: Mika Zhang <3404433734@qq.com>\n"
+"PO-Revision-Date: 2026-12-06 09:08+0000\n"
+"Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
 "Language: zh-CN\n"
@@ -768,7 +768,7 @@ msgid "Stereo"
 msgstr "立体声"
 
 msgid "&Add"
-msgstr "添加 (&A)"
+msgstr "添加(&A)"
 
 msgid "Audio file"
 msgstr "音频文件"
