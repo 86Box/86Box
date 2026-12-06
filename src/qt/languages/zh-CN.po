@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
 "PO-Revision-Date: 2026-12-06 09:17+0000\n"
-"Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
+"Last-Translator: Mika Zhang <3404433734@qq.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
 "Language: zh-CN\n"
@@ -1770,40 +1770,40 @@ msgid "Port base (JP6A4)"
 msgstr "端口基址 (JP6A4)"
 
 msgid "Interrupt level (JP6A1/JP6A3)"
-msgstr ""
+msgstr "中断级别 (JP6A1/JP6A3)"
 
 msgid "Sound BIOS address (JP6A2)"
-msgstr ""
+msgstr "音频 BIOS 地址 (JP6A2)"
 
 msgid "Port base (SW1)"
-msgstr ""
+msgstr "端口基址 (SW1)"
 
 msgid "Interrupt level (SW3/SW4)"
-msgstr ""
+msgstr "中断级别 (SW3/SW4)"
 
 msgid "Chibi-oto ADPCM memory (256 KiB)"
-msgstr ""
+msgstr "升级为 Chibi-oto ADPCM 采样内存 (256 KiB)"
 
 msgid "Sound BIOS at CC000H (SW2)"
-msgstr ""
+msgstr "CC000H 处的音频 BIOS (SW2)"
 
 msgid "Port base"
-msgstr ""
+msgstr "端口基址"
 
 msgid "Interrupt level"
-msgstr ""
+msgstr "中断级别"
 
 msgid "Sound BIOS address"
-msgstr ""
+msgstr "音频 BIOS 地址"
 
 msgid "20 MB (8-head)"
-msgstr ""
+msgstr "20 MB (8 磁头)"
 
 msgid "20 MB (4-head)"
-msgstr ""
+msgstr "20 MB (4 磁头)"
 
 msgid "Graphics GDC clock (SW2-8)"
-msgstr "图形GDC时钟（SW2-8）"
+msgstr "图形GDC时钟 (SW2-8)"
 
 msgid "2.5 MHz"
 msgstr "2.5 MHz"
