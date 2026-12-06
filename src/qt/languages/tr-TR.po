@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-06 09:12+0000\n"
+"PO-Revision-Date: 2026-12-06 09:17+0000\n"
 "Last-Translator: Hisuzu <185547947+sentogahara@users.noreply.github.com>\n"
 "Language-Team: Turkish <https://weblate.86box.net/projects/86box/86box/tr/>\n"
 "Language: tr-TR\n"
@@ -224,8 +224,9 @@ msgstr "RF kanalı:"
 
 msgid "The channel TV tuners receive the video input on, as an RF modulator of the standard's region would output it, when no TV stations are set up."
 msgstr ""
-"Televizyon kartının, tıpkı standart bölgesine ait bir RF modülatörünün çıkış "
-"vereceği gibi, herhangi bir kanal kurulmadığında video girişini aldığı kanal."
+"TV kartının, tıpkı standart bölgesine ait bir RF modülatörünün çıkış "
+"vereceği gibi, herhangi bir TV kanalı kurulmadığında video girişini aldığı "
+"kanal."
 
 msgid "Image file:"
 msgstr "Görüntü dosyası:"
@@ -243,25 +244,25 @@ msgid "TV Stations…"
 msgstr "TV İstasyonları…"
 
 msgid "Test pattern"
-msgstr ""
+msgstr "Test deseni"
 
 msgid "Image"
-msgstr ""
+msgstr "Görüntü"
 
 msgid "Local video"
-msgstr ""
+msgstr "Yerel video"
 
 msgid "Raw YUYV file"
-msgstr ""
+msgstr "Ham YUYV dosyası"
 
 msgid "NTSC-Japan (NTSC-M-JP)"
-msgstr ""
+msgstr "NTSC-Japonya (NTSC-M-JP)"
 
 msgid "%1 (%L2 fields/s)"
-msgstr ""
+msgstr "%1 (saniye başına %L2 alanı)"
 
 msgid "Images"
-msgstr ""
+msgstr "Görüntüler"
 
 msgid "Virtual TV stations received by emulated TV tuners,\nsuch as the ones on the 3dfx Voodoo3 3500 TV and Bt848 cards."
 msgstr ""
