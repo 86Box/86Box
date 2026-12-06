@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-06 09:07+0000\n"
+"PO-Revision-Date: 2026-12-06 09:08+0000\n"
 "Last-Translator: Broifonn_9 <molodchina812@gmail.com>\n"
 "Language-Team: Ukrainian <https://weblate.86box.net/projects/86box/86box/uk/>"
 "\n"
@@ -5853,7 +5853,7 @@ msgid "Serial/parallel adapter"
 msgstr "Послідовно-паралельний адаптер"
 
 msgid "Clock option"
-msgstr ""
+msgstr "Опції тактової частоти"
 
 msgid "Japanese (Font 16)"
 msgstr ""
