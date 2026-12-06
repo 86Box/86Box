@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-06 09:10+0000\n"
+"PO-Revision-Date: 2026-12-06 09:12+0000\n"
 "Last-Translator: Mika Zhang <3404433734@qq.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
@@ -1743,31 +1743,31 @@ msgid "Unit 1 drive type switches"
 msgstr "1 号驱动器类型开关"
 
 msgid "BIOS ROM address switches"
-msgstr ""
+msgstr "BIOS ROM 地址开关"
 
 msgid "Board ROM (8 KiB, two chips required)"
-msgstr ""
+msgstr "板卡 ROM (8 KiB，需两片芯片)"
 
 msgid "IRQ 13 (PC-98 mouse clock)"
-msgstr ""
+msgstr "IRQ 13 (PC-98 鼠标时钟)"
 
 msgid "Host SCSI ID"
-msgstr ""
+msgstr "主机 SCSI ID"
 
 msgid "DMA channel"
-msgstr ""
+msgstr "DMA 通道"
 
 msgid "Channel 0"
-msgstr ""
+msgstr "通道 0"
 
 msgid "Channel 2"
-msgstr ""
+msgstr "通道 2"
 
 msgid "Channel 3"
-msgstr ""
+msgstr "通道 3"
 
 msgid "Port base (JP6A4)"
-msgstr ""
+msgstr "端口基址 (JP6A4)"
 
 msgid "Interrupt level (JP6A1/JP6A3)"
 msgstr ""
