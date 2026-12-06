@@ -9760,7 +9760,7 @@ const machine_t machines[] = {
             .max_multi = 3
         },
         .bus_flags = MACHINE_PC98,
-        .flags     = MACHINE_VIDEO_FIXED | MACHINE_KEYBOARD | MACHINE_FDC | MACHINE_MOUSE | MACHINE_LPT_PRI | MACHINE_IDE_DUAL,
+        .flags     = MACHINE_VIDEO_FIXED | MACHINE_KEYBOARD | MACHINE_FDC | MACHINE_MOUSE | MACHINE_LPT_PRI | MACHINE_IDE,
         .ram       = {
             .min  = 1024,
             .max  = 65536,
@@ -9784,7 +9784,7 @@ const machine_t machines[] = {
         .vid_device               = &pc9821ap2_video_device,
         .snd_device               = NULL,
         .net_device               = NULL,
-        .ide_device               = &ide_pc9801_device,
+        .ide_device               = &ide_pc9821ap_device,
         .aliases                  = { "PC-9821AP2", "PC98AP2", "" }
     },
     /* Has JetKey V5 KBC Firmware - we now have a photo of the board and its POST
