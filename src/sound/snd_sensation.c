@@ -177,6 +177,8 @@ typedef struct sensation_t {
     int       rec_above[2];  /* the FIFO was above its level at the last check */
 } sensation_t;
 
+static void sensation_mma_follow_rate(sensation_t *dev);
+
 void sensation_mma_timer_poll(void *priv);
 void sensation_mma_update(sensation_t *dev);
 
@@ -960,6 +962,7 @@ sensation_mma_write(uint16_t addr, uint8_t val, void *priv)
             dev->sensation_mma_regs[0][dev->sensation_mma_addr] = val;
             if ((dev->sensation_mma_addr == 0x9) || (dev->sensation_mma_addr == 0xc))
                 sensation_mma_rec_update(dev);
+            sensation_mma_follow_rate(dev);
             break;
         case 7:
             if (dev->sensation_mma_addr >= 0xe)
@@ -1019,6 +1022,7 @@ sensation_mma_write(uint16_t addr, uint8_t val, void *priv)
             dev->sensation_mma_regs[1][dev->sensation_mma_addr] = val;
             if ((dev->sensation_mma_addr == 0x9) || (dev->sensation_mma_addr == 0xc))
                 sensation_mma_rec_update(dev);
+            sensation_mma_follow_rate(dev);
             break;
 
         default:
@@ -1344,20 +1348,24 @@ sensation_get_buffer(int32_t *buffer, uint16_t len, void *priv)
     dev->opl.reset_buffer(dev->opl.priv);
 }
 
+/* The MMA source runs at the rate of the channel that plays, set when the
+   guest writes the channel's registers, before it starts playback. */
+static void
+sensation_mma_follow_rate(sensation_t *dev)
+{
+    const int ch     = (!dev->sensation_mma_enable[0] && dev->sensation_mma_enable[1]) ? 1 : 0;
+    const int period = mma_sample_period(dev->sensation_mma_regs[ch][9]);
+
+    if (period > 0)
+        sound_source_set_rate(dev->src_mma, 1000000.0 / (period * 1.88964));
+}
+
 static void
 sensation_get_mma_buffer(int32_t *buffer, uint16_t len, void *priv)
 {
     sensation_t *dev = (sensation_t *) priv;
 
     sensation_mma_update(dev);
-
-    {
-        const int ch     = (!dev->sensation_mma_enable[0] && dev->sensation_mma_enable[1]) ? 1 : 0;
-        const int period = mma_sample_period(dev->sensation_mma_regs[ch][9]);
-
-        if (period > 0)
-            sound_source_set_rate(dev->src_mma, 1000000.0 / (period * 1.88964));
-    }
 
     for (uint16_t c = 0; c < len * 2; c += 2) {
         int16_t l = (dev->mma_buffer[0][c >> 1] * dev->wave_vol_l) / 32768.0;
