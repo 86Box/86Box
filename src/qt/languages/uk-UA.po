@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-06 09:00+0000\n"
+"PO-Revision-Date: 2026-12-06 09:07+0000\n"
 "Last-Translator: Broifonn_9 <molodchina812@gmail.com>\n"
 "Language-Team: Ukrainian <https://weblate.86box.net/projects/86box/86box/uk/>"
 "\n"
@@ -5473,50 +5473,51 @@ msgstr "Звуки встановлення з’єднання"
 msgid "Simple"
 msgstr "Прості"
 
+#, fuzzy
 msgid "Full (answer tone, negotiation and training)"
-msgstr ""
+msgstr "Повні (тон відповіді, узгодження та навчання)"
 
 msgid "Fax and voice AT class support"
-msgstr ""
+msgstr "Підтримка класу AT-команд для факсу та голосу"
 
 msgid "Class 0"
-msgstr ""
+msgstr "Клас 0"
 
 msgid "Class 1"
-msgstr ""
+msgstr "Клас 1"
 
 msgid "Class 0 + Class 1"
-msgstr ""
+msgstr "Клас 0 + клас 1"
 
 msgid "Class 8 (voice)"
-msgstr ""
+msgstr "Клас 8 (голос)"
 
 msgid "Class 0 + Class 8"
-msgstr ""
+msgstr "Клас 0 + клас 8"
 
 msgid "Class 0 + Class 1 + Class 8"
-msgstr ""
+msgstr "Клас 0 + клас 1 + клас 8"
 
 msgid "PPP authentication"
-msgstr ""
+msgstr "PPP-автенфікація"
 
 msgid "MPPE key strength policy"
-msgstr ""
+msgstr "Політика щодо надійності ключів MPPE"
 
 msgid "Required (strongest offered)"
-msgstr ""
+msgstr "Обов’язково (найсуворіший із запропонованих варіантів)"
 
 msgid "40+56-Bit (require 40-Bit)"
-msgstr ""
+msgstr "40+56-бітна (вимагати 40-біт)"
 
 msgid "40+128-Bit (require 40-Bit)"
-msgstr ""
+msgstr "40+128-бітна (вимагати 40-біт)"
 
 msgid "56+128-Bit (require 56-Bit)"
-msgstr ""
+msgstr "56+128-бітна (вимагати 56-біт)"
 
 msgid "40+56+128-Bit (require 40-Bit)"
-msgstr ""
+msgstr "40+56+128-бітна (вимагати 40-біт)"
 
 msgid "PPP payload compression"
 msgstr ""
@@ -5792,64 +5793,64 @@ msgid "Output B"
 msgstr ""
 
 msgid "JP1: Manufacturing mode"
-msgstr ""
+msgstr "JP1: Виробничий режим"
 
 msgid "JP2: Redirect console to COM2"
-msgstr ""
+msgstr "JP2: Перенаправляти консоль на COM2"
 
 msgid "JP3: Enable flash write"
-msgstr ""
+msgstr "JP3: Дозволити запис у флеш-пам'ять"
 
 msgid "JP4: Reduced clock rate"
-msgstr ""
+msgstr "JP4: Знижена тактова частота"
 
 msgid "JP5: User jumper"
-msgstr ""
+msgstr "JP5: Перемичка користувача"
 
 msgid "Initialize EISA configuration store"
-msgstr ""
+msgstr "Ініціалізувати сховище конфігурації EISA"
 
 msgid "External cache"
-msgstr ""
+msgstr "Зовнішній кеш"
 
 msgid "Boot logo"
-msgstr ""
+msgstr "Логотип завантаження"
 
 msgid "Logo 2"
-msgstr ""
+msgstr "Логотип 2"
 
 msgid "Logo 3"
-msgstr ""
+msgstr "Логотип 3"
 
 msgid "Memory card inserted"
-msgstr ""
+msgstr "Вставити карти пам'яті"
 
 msgid "Backlit LCD"
-msgstr ""
+msgstr "Підсвічений LCD"
 
 msgid "Improved-contrast LCD"
-msgstr ""
+msgstr "LCD (покращений контраст)"
 
 msgid "IBM 5144 monochrome CRT"
-msgstr ""
+msgstr "Монохромний ЕПТ IBM 5144"
 
 msgid "IBM 5145 color CRT"
-msgstr ""
+msgstr "Кольоровий ЕПТ IBM 5145"
 
 msgid "TV connector 8285989 (composite)"
-msgstr ""
+msgstr "ТВ-роз'єм 8285989 (композитний)"
 
 msgid "Composite model"
-msgstr ""
+msgstr "Композитна модель"
 
 msgid "Old CGA"
-msgstr ""
+msgstr "Старий CGA"
 
 msgid "New CGA"
-msgstr ""
+msgstr "Новий CGA"
 
 msgid "Serial/parallel adapter"
-msgstr ""
+msgstr "Послідовно-паралельний адаптер"
 
 msgid "Clock option"
 msgstr ""
