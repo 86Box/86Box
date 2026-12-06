@@ -37,6 +37,26 @@ const machine_t machines[] = {
 static unsigned checks, failures;
 static unsigned bus_cycles;
 static uint8_t  host_ram[0x100000];
+bool
+xtce_active(void)
+{
+    return false;
+}
+bool
+xtce_dma_try_request_ex(unsigned n, void (*cb)(void *), void *p)
+{
+    (void) n;
+    (void) cb;
+    (void) p;
+    abort();
+}
+bool
+xtce_dma_cancel_request_ex(void (*cb)(void *), void *p)
+{
+    (void) cb;
+    (void) p;
+    abort();
+}
 void
 sub_cycles(int n)
 {
@@ -464,6 +484,66 @@ sasi_channel_zero(void)
     dma_init_pc98();
 }
 
+static void
+ct2720_word_dma(void)
+{
+    for (int channel = 0; channel <= 3; channel += 3) {
+        for (int autoinit = 0; autoinit < 2; autoinit++) {
+            for (int decrement = 0; decrement < 2; decrement++) {
+                machine = 0;
+                dma_init_pc98();
+                dma_t *d = &dma[channel];
+                d->mode = 0x48 | (autoinit ? 0x10 : 0) | (decrement ? 0x20 : 0);
+                d->ab = d->ac = 0x39234;
+                d->cb = d->cc = 1;
+                dma_m &= ~(1 << channel);
+                dma_set_drq(channel, 1);
+                const uint32_t second = decrement ? 0x32466 : 0x3246a;
+                host_ram[0x32468] = 0x34;
+                host_ram[0x32469] = 0x12;
+                host_ram[second] = 0x78;
+                host_ram[second + 1] = 0x56;
+                CHECK(dma_channel_read_pc98_word(channel) == 0x1234);
+                CHECK(d->ac == (decrement ? 0x39233u : 0x39235u));
+                CHECK(d->cc == 0);
+                CHECK(dma_channel_read_pc98_word(channel) == (0x5678 | DMA_OVER));
+                CHECK(d->ac == (autoinit ? 0x39234u : (decrement ? 0x39232u : 0x39236u)));
+                CHECK(d->cc == (autoinit ? 1 : -1));
+                CHECK(!!(dma_m & (1 << channel)) == !autoinit);
+                CHECK((dma_pc98_read(0x11, NULL) & (1 << channel)) != 0);
+                if (!autoinit)
+                    CHECK(dma_channel_read_pc98_word(channel) == DMA_NODATA);
+                dma_set_drq(channel, 0);
+            }
+        }
+
+        machine = 0;
+        dma_init_pc98();
+        dma_t *d = &dma[channel];
+        d->mode = 0x44;
+        d->page = d->page_l = 3;
+        d->ab = d->ac = 0x3ffff;
+        d->cb = d->cc = 1;
+        dma_set_pc98_autoinc(channel, 1);
+        dma_m &= ~(1 << channel);
+        dma_set_drq(channel, 1);
+        CHECK(dma_channel_write_pc98_word(channel, 0x89ab) == 0);
+        CHECK(host_ram[0x3fffe] == 0xab && host_ram[0x3ffff] == 0x89);
+        CHECK(d->ac == 0x40000 && d->page_l == 4);
+        CHECK(dma_channel_write_pc98_word(channel, 0xcdef) == DMA_OVER);
+        CHECK(host_ram[0x40000] == 0xef && host_ram[0x40001] == 0xcd);
+        CHECK(d->ac == 0x40001 && d->cc == -1);
+        CHECK(dma_channel_write_pc98_word(channel, 0) == DMA_NODATA);
+        dma_set_drq(channel, 0);
+    }
+    CHECK(dma_channel_read_pc98_word(1) == DMA_NODATA);
+    CHECK(dma_channel_write_pc98_word(2, 0) == DMA_NODATA);
+    machine = 1;
+    CHECK(dma_channel_read_pc98_word(0) == DMA_NODATA);
+    machine = 0;
+    dma_init_pc98();
+}
+
 int
 main(void)
 {
@@ -473,6 +553,7 @@ main(void)
     address_latch_timing();
     precise_controller();
     sasi_channel_zero();
+    ct2720_word_dma();
     printf("%u checks, %u failures\n", checks, failures);
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }

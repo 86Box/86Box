@@ -133,6 +133,7 @@ typedef struct sb_dsp_t {
 
     uint8_t sb_has_real_opl;
 
+    uint8_t asp_disabled; /* Optional socket unpopulated; old devices default to present. */
     uint8_t sb_asp_regs[256];
     uint8_t sb_asp_mode;
 
@@ -288,6 +289,8 @@ extern void sb_dsp_setdma16_enabled(sb_dsp_t *dsp, int enabled);
 extern void sb_dsp_setdma16_supported(sb_dsp_t *dsp, int supported);
 extern void sb_dsp_setdma16_translate(sb_dsp_t *dsp, int translate);
 extern void sb_dsp_setaddr(sb_dsp_t *dsp, uint16_t addr);
+extern uint8_t sb_read(uint16_t addr, void *priv);
+extern void    sb_write(uint16_t addr, uint8_t val, void *priv);
 
 extern void sb_dsp_speed_changed(sb_dsp_t *dsp);
 

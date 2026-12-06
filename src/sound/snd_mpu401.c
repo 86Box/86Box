@@ -1724,14 +1724,15 @@ mpu401_init(mpu_t *mpu, uint16_t addr, int irq, int mode, int receive_input)
     MPU-401 starting in intelligent mode = Full MPU-401 intelligent mode capability;
     MPU-401 starting in UART mode = Reduced MPU-401 intelligent mode capability seen on the Sound Blaster 16/AWE32,
                     only supporting commands 3F (set UART mode) and FF (reset). */
-    mpu->intelligent = (mode == M_INTELLIGENT) ? 1 : 0;
+    mpu->intelligent = ((mode & ~M_PC98) == M_INTELLIGENT) ? 1 : 0;
     mpu401_log("Starting as %s (mode is %s)\n", mpu->intelligent ? "INTELLIGENT" : "UART", (mode == M_INTELLIGENT) ? "INTELLIGENT" : "UART");
 
     if (mpu->addr)
         io_sethandler(mpu->addr, 2,
                       mpu401_read, NULL, NULL, mpu401_write, NULL, NULL, mpu);
-    io_sethandler(0x2A20, 16,
-                  NULL, NULL, NULL, imf_write, NULL, NULL, mpu);
+    if (!(mode & M_PC98))
+        io_sethandler(0x2A20, 16,
+                      NULL, NULL, NULL, imf_write, NULL, NULL, mpu);
     timer_add(&mpu->mpu401_event_callback, MPU401_Event, mpu, 0);
     timer_add(&mpu->mpu401_eoi_callback, MPU401_EOIHandler, mpu, 0);
 
@@ -1856,13 +1857,18 @@ mpu401_pc98_write(uint16_t port, uint8_t value, void *priv)
     mpu401_write((port >> 1) & 1, value, priv);
 }
 
-static void
-mpu401_pc98_reset(void *priv)
+void
+mpu401_reset(mpu_t *mpu)
 {
-    mpu_t *mpu = priv;
     timer_disable(&mpu->mpu401_eoi_callback);
     MPU401_ClrQueue(mpu);
     MPU401_Reset(mpu);
+}
+
+static void
+mpu401_pc98_reset(void *priv)
+{
+    mpu401_reset((mpu_t *) priv);
 }
 
 static void *

@@ -38,6 +38,7 @@ typedef enum MpuMode {
 } MpuMode;
 
 #define M_MCA 0x10
+#define M_PC98 0x20 /* Do not install the ISA IMF player alias. */
 
 typedef enum MpuDataType {
     T_OVERFLOW,
@@ -193,6 +194,7 @@ extern uint8_t mpu401_read(uint16_t addr, void *priv);
 extern void    mpu401_setirq(mpu_t *mpu, int irq);
 extern void    mpu401_change_addr(mpu_t *mpu, uint16_t addr);
 extern void    mpu401_init(mpu_t *mpu, uint16_t addr, int irq, int mode, int receive_input);
+extern void    mpu401_reset(mpu_t *mpu);
 extern void    mpu401_device_add(void);
 extern void    mpu401_irq_attach(mpu_t *mpu, void (*ext_irq_update)(void *priv, int set), int (*ext_irq_pending)(void *priv), void *priv);
 extern void    mpu401_set_tx_cb(mpu_t *mpu, void (*tx_cb)(void *priv, uint8_t val), int (*tx_ready_cb)(void *priv), void *priv);
