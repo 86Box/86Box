@@ -10,7 +10,7 @@
  *
  *          Only 86Box core plumbing lives here, no device behavior. The
  *          device sources are the production files; everything they call
- *          outward lands here, or in src/unix/unix_thread.c for the
+ *          outward lands here, or in src/plat/thread_posix.c for the
  *          thread primitives. The replay harness builds this file too.
  *
  *          The vectors rely on two deliberate stub behaviors:

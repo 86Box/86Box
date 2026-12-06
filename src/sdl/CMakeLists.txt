@@ -21,36 +21,17 @@
 add_library(plat OBJECT
     sdl_main.c
     sdl_plat.c
-    ../qt/sdl_joystick.c
 )
 
 if(WIN32)
-    target_sources(plat PRIVATE
-        ../qt/win_netsocket.c
-        ../qt/win_dynld.c
-        sdl_plat_win.c
-    )
-    target_link_libraries(86Box ws2_32)
+    target_sources(plat PRIVATE sdl_plat_win.c)
 else()
-    target_sources(plat PRIVATE
-        sdl_plat_unix.c
-        unix_netsocket.c
-        unix_dynld.c
-    )
+    target_sources(plat PRIVATE sdl_plat_unix.c)
 endif()
 
-if (NOT CPPTHREADS)
-    if (NOT WIN32)
-        set(THREADS_PREFER_PTHREAD_FLAG TRUE)
-    endif()
+if(NOT CPPTHREADS AND WIN32)
     find_package(Threads REQUIRED)
     target_link_libraries(86Box Threads::Threads)
-
-    if (WIN32)
-        target_sources(plat PRIVATE ../qt/win_thread.c)
-    else()
-        target_sources(plat PRIVATE unix_thread.c)
-    endif()
 endif()
 
 if(SDL2)
@@ -130,20 +111,6 @@ target_include_directories(osd_backend PRIVATE ${OSD_DIR}/imgui)
 target_link_libraries(86Box osd_backend)
 
 target_include_directories(ui PRIVATE ${OSD_DIR} ${OSD_DIR}/imgui)
-
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    target_sources(plat PRIVATE linux_cdrom_ioctl.c)
-    target_sources(plat PRIVATE dummy_floppy_ioctl.c)
-elseif(CMAKE_SYSTEM_NAME STREQUAL "FreeBSD" OR CMAKE_SYSTEM_NAME STREQUAL "Darwin")
-    target_sources(plat PRIVATE dummy_cdrom_ioctl.c)
-    target_sources(plat PRIVATE unix_floppy_ioctl.c)
-elseif(WIN32)
-    target_sources(plat PRIVATE ../qt/win_cdrom_ioctl.c)
-    target_sources(plat PRIVATE dummy_floppy_ioctl.c)
-else()
-    target_sources(plat PRIVATE dummy_cdrom_ioctl.c)
-    target_sources(plat PRIVATE dummy_floppy_ioctl.c)
-endif()
 
 target_compile_definitions(plat PUBLIC _FILE_OFFSET_BITS=64)
 target_link_libraries(plat ${CMAKE_DL_LIBS})

@@ -159,6 +159,7 @@ target_link_libraries(86Box
     vid
     voodoo
     plat
+    plat_common
     ui
 )
 
@@ -376,12 +377,13 @@ if (APPLE)
 endif()
 
 add_subdirectory(osd)
+add_subdirectory(plat)
 
 if (QT)
     add_subdirectory(qt)
 else()
     add_compile_definitions(USE_SDL_UI)
-    add_subdirectory(unix)
+    add_subdirectory(sdl)
 endif()
 
 if(CMAKE_SYSTEM_NAME MATCHES "NetBSD")
