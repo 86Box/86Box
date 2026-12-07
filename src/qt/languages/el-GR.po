@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-02 17:56+0000\n"
+"PO-Revision-Date: 2026-12-07 15:03+0000\n"
 "Last-Translator: DimMan88 <dimman88@hotmail.com>\n"
 "Language-Team: Greek <https://weblate.86box.net/projects/86box/86box/el/>\n"
 "Language: el-GR\n"
@@ -208,25 +208,25 @@ msgid "Disable pixel and line doubling"
 msgstr "Απενεργοποίηση διπλασιασμού pixel και γραμμών"
 
 msgid "Video capture card"
-msgstr ""
+msgstr "Κάρτα καταγραφής βίντεο"
 
 msgid "Video input"
-msgstr ""
+msgstr "Είσοδος βίντεο"
 
 msgid "Source:"
-msgstr ""
+msgstr "Πηγή:"
 
 msgid "Field standard:"
 msgstr ""
 
 msgid "RF channel:"
-msgstr ""
+msgstr "Κανάλι RF:"
 
 msgid "The channel TV tuners receive the video input on, as an RF modulator of the standard's region would output it, when no TV stations are set up."
 msgstr ""
 
 msgid "Aspect ratio:"
-msgstr ""
+msgstr "Αναλογία εικόνας:"
 
 msgid "How pictures from images, video files and streams are fitted into the 4:3 video frame."
 msgstr ""
@@ -235,46 +235,46 @@ msgid "Letterbox"
 msgstr ""
 
 msgid "Stretch to 4:3"
-msgstr ""
+msgstr "Τέντωμα σε 4:3"
 
 msgid "Stretch to 16:9 with letterbox"
 msgstr ""
 
 msgid "Image file:"
-msgstr ""
+msgstr "Αρχείο εικόνας:"
 
 msgid "Video file:"
-msgstr ""
+msgstr "Αρχείο βίντεο:"
 
 msgid "Stream URL:"
 msgstr ""
 
 msgid "TV stations:"
-msgstr ""
+msgstr "Σταθμοί TV:"
 
 msgid "TV Stations…"
-msgstr ""
+msgstr "Σταθμοί TV…"
 
 msgid "Test pattern"
 msgstr ""
 
 msgid "Image"
-msgstr ""
+msgstr "Εικόνα"
 
 msgid "Local video"
-msgstr ""
+msgstr "Τοπικό βίντεο"
 
 msgid "Raw YUYV file"
 msgstr ""
 
 msgid "NTSC-Japan (NTSC-M-JP)"
-msgstr ""
+msgstr "NTSC-Japan (NTSC-M-JP)"
 
 msgid "%1 (%L2 fields/s)"
 msgstr ""
 
 msgid "Images"
-msgstr ""
+msgstr "Εικόνες"
 
 msgid "Virtual TV stations received by emulated TV tuners,\nsuch as the ones on the 3dfx Voodoo3 3500 TV and Bt848 cards."
 msgstr ""
@@ -5331,7 +5331,7 @@ msgid "&Use Host Floppy Drive"
 msgstr ""
 
 msgid "Drive not empty"
-msgstr ""
+msgstr "Ο οδηγός δεν είναι κενός"
 
 msgid "The drive must be empty to add a blank disc."
 msgstr ""
@@ -5364,19 +5364,19 @@ msgid "Second host bridge"
 msgstr ""
 
 msgid "AGP bridge"
-msgstr ""
+msgstr "Γέφυρα AGP"
 
 msgid "ISA/LPC bridge"
-msgstr ""
+msgstr "Γέφυρα ISA/LPC"
 
 msgid "Power management"
-msgstr ""
+msgstr "Διαχείριση ενέργειας"
 
 msgid "USB controller"
-msgstr ""
+msgstr "Ελεγκτής USB"
 
 msgid "AGP card"
-msgstr ""
+msgstr "Κάρτα AGP"
 
 msgid "Add-in card"
 msgstr ""
