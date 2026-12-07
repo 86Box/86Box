@@ -6669,7 +6669,7 @@ gd54xx_init(const device_t *info)
            the same bus; the TVTap software receives every TV system. */
         if (gd54xx->vpx_present)
             gd54xx->tuner = philips_tuner_init(i2c_gpio_get_bus(gd54xx->i2c), CL_TUNER_I2C_ADDR,
-                                               PHILIPS_TUNER_AUTO, gd54xx->vin_consumer);
+                                               PHILIPS_TUNER_AUTO, gd54xx->vin_consumer, false);
         timer_on_auto(&gd54xx->vport_timer, gd54xx_vport_half_period(gd54xx));
     }
 

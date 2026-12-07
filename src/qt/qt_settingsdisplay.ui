@@ -224,9 +224,16 @@
          <property name="title">
           <string>Video capture card</string>
          </property>
-         <layout class="QVBoxLayout" name="verticalLayoutCaptureCard">
+         <layout class="QHBoxLayout" name="horizontalLayoutCaptureCard" stretch="1,0">
           <item>
            <widget class="QComboBox" name="comboBoxCaptureCard"/>
+          </item>
+          <item>
+           <widget class="QPushButton" name="pushButtonConfigureCaptureCard">
+            <property name="text">
+             <string>Configure</string>
+            </property>
+           </widget>
           </item>
          </layout>
         </widget>

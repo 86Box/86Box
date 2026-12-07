@@ -4218,9 +4218,9 @@ banshee_init_common(const device_t *info, const char *fn, const int has_sgram,
            boards' FM1236 also has the FM radio; the Falcon Northwest 3500 SE
            is an NTSC 3500 TV. */
         if (bios && (!strcmp(bios, "voodoo3_3500_agp_ntsc") || !strcmp(bios, "voodoo3_3500_se_agp")))
-            banshee->tuner = philips_tuner_init(tv_bus, 0x60, PHILIPS_TUNER_FM1236, banshee->vin_consumer);
+            banshee->tuner = philips_tuner_init(tv_bus, 0x60, PHILIPS_TUNER_FM1236, banshee->vin_consumer, false);
         else if (bios && !strcmp(bios, "voodoo3_3500_agp_pal"))
-            banshee->tuner = philips_tuner_init(tv_bus, 0x60, PHILIPS_TUNER_FI1216, banshee->vin_consumer);
+            banshee->tuner = philips_tuner_init(tv_bus, 0x60, PHILIPS_TUNER_FI1216, banshee->vin_consumer, false);
     }
     if (use_saa) {
         banshee->saa7114 = saa7114_init(tv_bus, SAA7114_I2C_ADDR);

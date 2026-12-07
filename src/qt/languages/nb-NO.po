@@ -5993,3 +5993,6 @@ msgstr ""
 
 msgid "A02 (European)"
 msgstr ""
+
+msgid "FM radio"
+msgstr ""

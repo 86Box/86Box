@@ -6117,3 +6117,6 @@ msgstr "A00 (Japonca)"
 
 msgid "A02 (European)"
 msgstr ""
+
+msgid "FM radio"
+msgstr ""

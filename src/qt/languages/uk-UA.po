@@ -6160,3 +6160,6 @@ msgstr "A00 (японське)"
 #, fuzzy
 msgid "A02 (European)"
 msgstr "A02 (європейське)"
+
+msgid "FM radio"
+msgstr ""
