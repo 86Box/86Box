@@ -62,6 +62,7 @@ SettingsDisplay::SettingsDisplay(QWidget *parent)
     for (uint8_t i = 0; i < GFXCARD_MAX; i++)
         gfxcard_cfg_changed[i]         = 0;
     voodoo_cfg_changed             = 0;
+    capture_card_cfg_changed       = 0;
     powervr_cfg_changed            = 0;
     ibm8514_cfg_changed            = 0;
     xga_cfg_changed                = 0;
@@ -119,6 +120,8 @@ SettingsDisplay::SettingsDisplay(QWidget *parent)
     ui->comboBoxCaptureCard->setCurrentIndex(ui->comboBoxCaptureCard->findData(capture_card_type));
     connect(ui->comboBoxCaptureCard, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, &SettingsDisplay::updateVideoInputVisibility);
+    connect(ui->comboBoxCaptureCard, QOverload<int>::of(&QComboBox::currentIndexChanged),
+            this, &SettingsDisplay::updateCaptureCardConfigure);
 
     ui->comboBoxVideoInputMode->addItem(tr("Off"), VIDEO_INPUT_OFF);
     ui->comboBoxVideoInputMode->addItem(tr("Test pattern"), VIDEO_INPUT_PATTERN);
@@ -228,6 +231,7 @@ SettingsDisplay::changed()
     for (uint8_t i = 0; i < GFXCARD_MAX; i++)
         has_changed  |= gfxcard_cfg_changed[i];
     has_changed  |= voodoo_cfg_changed;
+    has_changed  |= capture_card_cfg_changed;
     has_changed  |= powervr_cfg_changed;
     has_changed  |= ibm8514_cfg_changed;
     has_changed  |= xga_cfg_changed;
@@ -341,6 +345,7 @@ SettingsDisplay::onCurrentMachineChanged(int machineId)
     // win_settings_video_proc, WM_INITDIALOG
     this->machineId   = machineId;
     ui->groupBoxCaptureCard->setVisible(machine_has_bus(machineId, MACHINE_BUS_PCI) > 0);
+    updateCaptureCardConfigure();
     auto curVideoCard = videoCard[0];
 
     fillingVideo = true;
@@ -408,6 +413,24 @@ SettingsDisplay::updateVideoInputVisibility()
     const bool capable = selectedCaptureCard() != CAPTURE_CARD_NONE ||
                          video_input_vm_is_capable(machineId, videoCard[0], videoCard[1]);
     ui->groupBoxVideoInput->setVisible(capable);
+}
+
+void
+SettingsDisplay::updateCaptureCardConfigure()
+{
+    const int card = selectedCaptureCard();
+
+    ui->pushButtonConfigureCaptureCard->setEnabled((card != CAPTURE_CARD_NONE) &&
+                                                   device_has_config(capture_card_get_device(card)));
+}
+
+void
+SettingsDisplay::on_pushButtonConfigureCaptureCard_clicked()
+{
+    const int card = selectedCaptureCard();
+
+    if (card != CAPTURE_CARD_NONE)
+        capture_card_cfg_changed |= DeviceConfig::ConfigureDevice(capture_card_get_device(card));
 }
 
 int

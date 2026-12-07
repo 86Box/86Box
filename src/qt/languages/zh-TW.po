@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-07 05:40+0000\n"
+"PO-Revision-Date: 2026-12-07 07:20+0000\n"
 "Last-Translator: bozoscum <bozoscum@users.noreply.weblate.86box.net>\n"
 "Language-Team: Chinese (Traditional Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hant/>\n"
@@ -284,42 +284,45 @@ msgstr "電視台"
 
 msgid "Stations broadcast to the emulated TV tuners of this machine, on the channels of the video standard set in the video input settings. Video files and network streams are decoded with FFmpeg. With no stations, the video input is broadcast on its RF channel."
 msgstr ""
+"廣播至機器的模擬電視選台器之電視台，於輸入設定設置的視訊標準之頻道。"
+"視訊檔案及網路串流使用 FFmpeg 解碼。未設置電視台，則視訊輸入直接在其RF "
+"頻道廣播。"
 
 msgid "%1 (not in this standard)"
-msgstr ""
+msgstr "%1 (不屬此標準)"
 
 msgid "Video file"
-msgstr ""
+msgstr "視訊檔案"
 
 msgid "Image file"
-msgstr ""
+msgstr "圖像檔案"
 
 msgid "Color bars, or #RRGGBB for a plain color"
-msgstr ""
+msgstr "檢驗圖色彩條，或以 #RRGGBB 表示之色碼值"
 
 msgid "The video input set in the display settings"
-msgstr ""
+msgstr "於顯示設定中設置的視訊輸入"
 
 msgid "Select image"
-msgstr ""
+msgstr "選取圖像"
 
 msgid "Select video file"
-msgstr ""
+msgstr "選取視訊檔案"
 
 msgid "Two stations are on %1. Give each station its own channel."
-msgstr ""
+msgstr "兩個電視台同時於 %1。請將之各別分配於不同頻道。"
 
 msgid "%1 and %2 are on the same frequency. Give each station its own frequency."
-msgstr ""
+msgstr "%1 及 %2 位於同一頻率。請分別設定各電視台於各自的頻率。"
 
 msgid "The station on %1 has nothing to broadcast. Choose its file, stream or image."
-msgstr ""
+msgstr "位於 %1 的電視台沒有可廣播的內容。請選取檔案、串流或圖像。"
 
 msgid "The test pattern on %1 takes a color as #RRGGBB, or nothing for color bars."
-msgstr ""
+msgstr "為位於 %1 的檢驗圖選用 ＃RRGGBB 之色碼，或留空以使用檢驗色彩條。"
 
 msgid "The station on %1: %2"
-msgstr ""
+msgstr "於 %1 的電視台: %2"
 
 msgid "&Media"
 msgstr "媒體(&M)"
@@ -754,64 +757,67 @@ msgid "YMFM (faster)"
 msgstr "YMFM (更快)"
 
 msgid "FM Radio Stations"
-msgstr ""
+msgstr "FM 廣播電台"
 
 msgid "Stations broadcast to the emulated FM tuners of this machine. Audio files and network streams are decoded with FFmpeg (set in the video input settings)."
-msgstr ""
+msgstr "廣播至此機器之模擬 FM 選台器之電台。音訊檔案及網路串流使用 FFmpeg 解碼 "
+"(在顯示設定中設置)。"
 
 msgid "Frequency (MHz)"
-msgstr ""
+msgstr "頻率 (MHz)"
 
 msgid "Program"
-msgstr ""
+msgstr "節目"
 
 msgid "Stereo"
-msgstr ""
+msgstr "立體聲"
 
 msgid "&Add"
-msgstr ""
+msgstr "加入(&A)"
 
 msgid "Audio file"
-msgstr ""
+msgstr "音訊檔案"
 
 msgid "Network stream"
-msgstr ""
+msgstr "網路串流"
 
 msgid "Video input audio"
-msgstr ""
+msgstr "視訊輸入的音訊"
 
 msgid "Test tone"
-msgstr ""
+msgstr "測試音"
 
 msgid "Audio or video file"
-msgstr ""
+msgstr "音訊或視訊檔案"
 
 msgid "Stream URL (http://, https://, rtp://…)"
-msgstr ""
+msgstr "串流 URL (http://、https://、rtp:// 等)"
 
 msgid "Audio of the video input set in the display settings"
-msgstr ""
+msgstr "顯示設定中設置的視訊輸入之音訊"
 
 msgid "Tone frequency in Hz (1000 if empty)"
-msgstr ""
+msgstr "測試音頻率 (Hz，留空等同 1000)"
 
 msgid "Select audio file"
-msgstr ""
+msgstr "選取音訊檔案"
 
 msgid "Two stations are on %1 MHz. Give each station its own frequency."
-msgstr ""
+msgstr "%1 MHz 頻率上有兩個電台。請為各電台各自分配不同頻率。"
 
 msgid "The station on %1 MHz has no file or stream to play."
-msgstr ""
+msgstr "%1 MHz 之電台無可供播放之檔案或串流。"
 
 msgid "FM radio stations:"
-msgstr ""
+msgstr "FM 廣播電台:"
 
 msgid "FM Radio…"
-msgstr ""
+msgstr "FM 收音機…"
 
 msgid "Virtual FM radio stations received by emulated FM tuners,\nsuch as the one on the 3dfx Voodoo3 3500 TV (NTSC)."
 msgstr ""
+"由模擬 FM 收音機選台器接收之虛擬 FM 廣播電台，\n"
+"如同 3dfx Voodoo3 3500 TV (NTSC) 顯示卡。"
 
 msgid "Internal LPT ECP DMA:"
 msgstr "內建 LPT 埠 ECP 模式的 DMA:"
@@ -1323,13 +1329,13 @@ msgid "Click to capture mouse"
 msgstr "點擊視窗擄取滑鼠"
 
 msgid "Click to capture input"
-msgstr ""
+msgstr "點擊以擷取輸入"
 
 msgid "Press %1 to release mouse"
 msgstr "按下 %1 釋放滑鼠"
 
 msgid "Press %1 to release input"
-msgstr ""
+msgstr "按 %1 以釋放輸入"
 
 msgid "Press %1 or middle button to release mouse"
 msgstr "按下 %1 或滑鼠中鍵釋放滑鼠"
@@ -1504,22 +1510,22 @@ msgid "Internal device"
 msgstr "內建裝置"
 
 msgid "Do not touch unless you know what you're doing."
-msgstr ""
+msgstr "請勿更動，除非你明瞭自己在做什麼。"
 
 msgid "Clear a switch to use the corresponding datasheet behavior."
-msgstr ""
+msgstr "清除選項以使用規格書對應的行為。"
 
 msgid "I know what I'm doing"
-msgstr ""
+msgstr "我明瞭我正在做什麼"
 
 msgid "Driver compatibility"
-msgstr ""
+msgstr "驅動程式相容性"
 
 msgid "Advanced settings differ from their defaults."
-msgstr ""
+msgstr "進階設定與預設值不同。"
 
 msgid "NEC PC-9872 mouse"
-msgstr ""
+msgstr "NEC PC-9872 滑鼠"
 
 msgid "External"
 msgstr "外接"
@@ -1731,85 +1737,85 @@ msgid "Override CPU type in BDA (0480h)"
 msgstr "取代於 BDA (0480h) 記載的 CPU 類型資訊"
 
 msgid "NEC PC-9801-27 SASI interface"
-msgstr ""
+msgstr "NEC PC-9801-27 SASI 介面"
 
 msgid "I/O base"
-msgstr ""
+msgstr "I/O 基底位址"
 
 msgid "FreeDOS(98) boot compatibility"
-msgstr ""
+msgstr "FreeDOS(98) 開機相容性"
 
 msgid "Unit 0 drive type switches"
-msgstr ""
+msgstr "驅動器單元 0 類型開闗"
 
 msgid "Automatic from image"
-msgstr ""
+msgstr "依映像自動設置"
 
 msgid "Disconnected"
-msgstr ""
+msgstr "未連接"
 
 msgid "Unit 1 drive type switches"
-msgstr ""
+msgstr "驅動器單元 1 類型開關"
 
 msgid "BIOS ROM address switches"
-msgstr ""
+msgstr "BIOS ROM 位址開關"
 
 msgid "Board ROM (8 KiB, two chips required)"
-msgstr ""
+msgstr "板載 ROM (8 KiB，需兩顆晶片)"
 
 msgid "IRQ 13 (PC-98 mouse clock)"
-msgstr ""
+msgstr "IRQ 13 (PC-98 滑鼠時脈)"
 
 msgid "Host SCSI ID"
-msgstr ""
+msgstr "主機 SCSI ID"
 
 msgid "DMA channel"
-msgstr ""
+msgstr "DMA 通道"
 
 msgid "Channel 0"
-msgstr ""
+msgstr "通道 0"
 
 msgid "Channel 2"
-msgstr ""
+msgstr "通道 2"
 
 msgid "Channel 3"
-msgstr ""
+msgstr "通道 3"
 
 msgid "Port base (JP6A4)"
-msgstr ""
+msgstr "埠基底位址 (JP6A4)"
 
 msgid "Interrupt level (JP6A1/JP6A3)"
-msgstr ""
+msgstr "中斷層級 (JP6A1/JP6A3)"
 
 msgid "Sound BIOS address (JP6A2)"
-msgstr ""
+msgstr "音訊 BIOS 位址 (JP6A2)"
 
 msgid "Port base (SW1)"
-msgstr ""
+msgstr "埠基底位址 (SW1)"
 
 msgid "Interrupt level (SW3/SW4)"
-msgstr ""
+msgstr "中斷層級 (SW3/SW4)"
 
 msgid "Chibi-oto ADPCM memory (256 KiB)"
-msgstr ""
+msgstr "Chibi-oto ADPCM 記憶體 (256 KiB)"
 
 msgid "Sound BIOS at CC000H (SW2)"
-msgstr ""
+msgstr "音訊 BIOS 位於 CC000H (SW2)"
 
 msgid "Port base"
-msgstr ""
+msgstr "埠基底位址"
 
 msgid "Interrupt level"
-msgstr ""
+msgstr "中斷層級"
 
 msgid "Sound BIOS address"
-msgstr ""
+msgstr "音訊 BIOS 位址"
 
 msgid "20 MB (8-head)"
-msgstr ""
+msgstr "20 MB (8 磁頭)"
 
 msgid "20 MB (4-head)"
-msgstr ""
+msgstr "20 MB (4 磁頭)"
 
 msgid "Graphics GDC clock (SW2-8)"
 msgstr "圖形 GDC 時脈 (SW2-8)"
@@ -6078,4 +6084,7 @@ msgid "A00 (Japanese)"
 msgstr ""
 
 msgid "A02 (European)"
+msgstr ""
+
+msgid "FM radio"
 msgstr ""

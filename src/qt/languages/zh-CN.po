@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-07 05:40+0000\n"
-"Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
+"PO-Revision-Date: 2026-12-07 07:20+0000\n"
+"Last-Translator: Mika Zhang <3404433734@qq.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
 "Language: zh-CN\n"
@@ -278,7 +278,7 @@ msgid "Channel %1"
 msgstr "频道 %1"
 
 msgid "Cable %1"
-msgstr ""
+msgstr "有线频道 %1"
 
 msgid "TV Stations"
 msgstr "虚拟电视台"
@@ -314,7 +314,7 @@ msgid "Two stations are on %1. Give each station its own channel."
 msgstr "%1 上已有电视台，请将其分配至其他未占用的频道。"
 
 msgid "%1 and %2 are on the same frequency. Give each station its own frequency."
-msgstr ""
+msgstr "%1 和 %2 使用了相同的频率，请为各虚拟电视台分配不同的频率。"
 
 msgid "The station on %1 has nothing to broadcast. Choose its file, stream or image."
 msgstr "虚拟电视台 %1 没有可广播的节目，请选择要广播的文件、网络推流或图片。"
@@ -4416,10 +4416,10 @@ msgid "Copied %1 bytes from %2 to the clipboard"
 msgstr "从%2复制%1个字节至剪贴板"
 
 msgid " (%1 could not be read)"
-msgstr " （无法读取%1）"
+msgstr " (无法读取 %1 )"
 
 msgid " of a %1 byte selection"
-msgstr ""
+msgstr " (选块共 %1 字节)"
 
 msgid "There is no mapped memory to search."
 msgstr "当前没有可搜索的已映射内存。"
@@ -4428,7 +4428,7 @@ msgid "There is no mapped memory in the requested range."
 msgstr "在请求范围内没有已映射的内存。"
 
 msgid "The search is limited to %1 bytes."
-msgstr "搜索被限制为%1字节。"
+msgstr "搜索被限制为 %1 字节。"
 
 msgid "Searching memory…"
 msgstr "正在搜索内存…"
@@ -4437,7 +4437,7 @@ msgid "The search was cancelled. The selection did not move."
 msgstr "搜索已被取消。选块未被移动。"
 
 msgid "Found at %1."
-msgstr "在%1位置找到。"
+msgstr "在 %1 位置找到。"
 
 msgid "Not found. The selection did not move."
 msgstr "未找到。选块未移动。"
@@ -4446,16 +4446,16 @@ msgid "Fill selection"
 msgstr "填充选块"
 
 msgid "Fill %1 bytes from %2 with (hex):"
-msgstr ""
+msgstr "用十六进制值填充从 %2 开始的 %1 个字节:"
 
 msgid "Enter a hex byte from 00 to FF."
 msgstr "输入一个从00到FF范围内的十六进制字节。"
 
 msgid "Filled %1 of %2 bytes with %3 (%4 were not writable RAM or video memory)."
-msgstr ""
+msgstr "已用 %3 填充了 %2 字节中的 %1 字节 (%4 字节不是可写的 RAM 或显存)。"
 
 msgid " Selected: %1 bytes (%2 were skipped)."
-msgstr ""
+msgstr " 已选中: %1 字节 (跳过 %2 字节)。"
 
 msgid "Edit byte"
 msgstr "编辑字节"
@@ -4530,13 +4530,14 @@ msgid "Value, dword"
 msgstr "值（双字）"
 
 msgid "What to look for: raw hex bytes, text, or a hex value stored little-endian, as in the hex view."
-msgstr ""
+msgstr "查找内容: 原始十六进制字节、文本，或按小端序存放的十六进制值 "
+"(与十六进制视图中的一致)。"
 
 msgid "Memory search"
 msgstr "内存搜索"
 
 msgid "Ctrl+F focuses this box; Enter or F3 finds the next match, Shift+F3 the previous."
-msgstr ""
+msgstr "Ctrl+F 聚焦此框， Enter 或 F3 查找下一个匹配，Shift+F3 查找上一个。"
 
 msgid "Find previous"
 msgstr "查找上一个"
@@ -6086,4 +6087,7 @@ msgid "A00 (Japanese)"
 msgstr ""
 
 msgid "A02 (European)"
+msgstr ""
+
+msgid "FM radio"
 msgstr ""
