@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-07 07:02+0000\n"
+"PO-Revision-Date: 2026-12-07 07:07+0000\n"
 "Last-Translator: bozoscum <bozoscum@users.noreply.weblate.86box.net>\n"
 "Language-Team: Chinese (Traditional Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hant/>\n"
@@ -1749,19 +1749,19 @@ msgid "Unit 0 drive type switches"
 msgstr "驅動器單元 0 類型開闗"
 
 msgid "Automatic from image"
-msgstr ""
+msgstr "依映像自動設置"
 
 msgid "Disconnected"
-msgstr ""
+msgstr "未連接"
 
 msgid "Unit 1 drive type switches"
-msgstr ""
+msgstr "驅動器單元 1 類型開關"
 
 msgid "BIOS ROM address switches"
-msgstr ""
+msgstr "BIOS ROM 位址開關"
 
 msgid "Board ROM (8 KiB, two chips required)"
-msgstr ""
+msgstr "板載 ROM (8 KiB，需兩顆晶片)"
 
 msgid "IRQ 13 (PC-98 mouse clock)"
 msgstr ""
