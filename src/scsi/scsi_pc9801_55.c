@@ -206,6 +206,8 @@ pc98_55_reset(void *priv)
 
     timer_stop(&dev->timer);
     dma_set_drq(dev->dma_channel, 0);
+    /* Power-on/reset readback of the inverted vendor-check latch. */
+    dev->reg32            = 0x02;
     dev->memory_bank      = 0;
     dev->board_dma_status = 0;
     pc98_55_reset_wd_idle(dev, 1);
@@ -279,10 +281,10 @@ pc98_55_out(uint16_t port, uint8_t value, void *priv)
                 return;
             }
             if (dev->board_addr == 0x32) {
-                if (value == 0x55)
-                    value = ~value;
-
-                dev->reg32 = value;
+                /* NEC vendor-check scratch register: read back the one's
+                   complement of the written byte (BIOS 0x55 -> 0xAA,
+                   NetWare PC98SCSI driver 0xA5 -> 0x5A). */
+                dev->reg32 = (uint8_t) ~value;
                 return;
             }
             if (dev->board_addr < WD_REG_COUNT) {
