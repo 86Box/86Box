@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-06 19:57+0000\n"
+"PO-Revision-Date: 2026-12-07 05:23+0000\n"
 "Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
@@ -95,34 +95,34 @@ msgid "&Window scale factor"
 msgstr "窗口缩放系数(&W)"
 
 msgid "&0.5x"
-msgstr "0.5x(&0)"
+msgstr "&0.5x"
 
 msgid "&1x"
-msgstr "1x(&1)"
+msgstr "&1x"
 
 msgid "1.&5x"
-msgstr "1.5x(&5)"
+msgstr "1.&5x"
 
 msgid "&2x"
-msgstr "2x(&2)"
+msgstr "&2x"
 
 msgid "&3x"
-msgstr "3x(&3)"
+msgstr "&3x"
 
 msgid "&4x"
-msgstr "4x(&4)"
+msgstr "&4x"
 
 msgid "&5x"
-msgstr "5x(&5)"
+msgstr "&5x"
 
 msgid "&6x"
-msgstr "6x(&6)"
+msgstr "&6x"
 
 msgid "&7x"
-msgstr "7x(&7)"
+msgstr "&7x"
 
 msgid "&8x"
-msgstr "8x(&8)"
+msgstr "&8x"
 
 msgid "Fi&lter method"
 msgstr "过滤方式(&L)"
@@ -146,7 +146,7 @@ msgid "&Full screen stretch"
 msgstr "全屏拉伸(&F)"
 
 msgid "&4:3"
-msgstr "4:3(&4)"
+msgstr "&4:3"
 
 msgid "&Square pixels (Keep ratio)"
 msgstr "保持比例(&S)"
@@ -3662,7 +3662,7 @@ msgid "Virtual Console"
 msgstr "虚拟控制台"
 
 msgid "E&ject %1"
-msgstr "弹出 %1 (&J)"
+msgstr "弹出 %1(&J)"
 
 msgid "&Unmute"
 msgstr "解除静音 (&U)"
@@ -5028,22 +5028,22 @@ msgid "New USB flash drive"
 msgstr "新建 USB 闪存盘"
 
 msgid "&New USB flash drive…"
-msgstr "新建 USB 闪存盘 (&N)…"
+msgstr "新建 USB 闪存盘(&N)…"
 
 msgid "unplugged"
 msgstr "已弹出"
 
 msgid "&Unplug"
-msgstr "弹出 (&U)"
+msgstr "弹出(&U)"
 
 msgid "&Unplug %1"
-msgstr "弹出 %1 (&U)"
+msgstr "弹出 %1(&U)"
 
 msgid "Plug in %1 (%2)"
 msgstr "插入 %1 (%2)"
 
 msgid "&Move %1 to"
-msgstr "将 %1 移动至 (&M)"
+msgstr "将 %1 移动至(&M)"
 
 msgid "Size:"
 msgstr "容量:"
