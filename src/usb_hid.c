@@ -212,6 +212,16 @@ hid_mouse_control(usb_dev_t *usb, const uint8_t *setup, uint8_t *data)
     uint16_t     wvalue = setup[2] | (setup[3] << 8);
     uint16_t     windex = setup[4] | (setup[5] << 8);
 
+    /* The AN430TX BIOS sends SET_PROTOCOL as a class request to endpoint 1
+       (bmRequestType 0x22, wIndex 1) instead of to the interface. In HID 1.0
+       mode it is taken as SET_PROTOCOL, as a real keyboard of that era did. */
+    if ((setup[0] == 0x22) && (setup[1] == HID_SET_PROTOCOL) && (dev->cfg[21] == 0x01) && (dev->cfg[20] == 0x00)) {
+        if (wvalue > 1)
+            return USB_DATA_STALL;
+        dev->protocol = wvalue;
+        return 0;
+    }
+
     /* Every request here is addressed to interface 0, the only one. */
     if (windex != 0)
         return USB_DATA_STALL;
@@ -741,6 +751,16 @@ hid_kbd_control_locked(hid_kbd_t *dev, const uint8_t *setup, uint8_t *data)
     uint16_t   wvalue  = setup[2] | (setup[3] << 8);
     uint16_t   windex  = setup[4] | (setup[5] << 8);
     uint16_t   wlength = setup[6] | (setup[7] << 8);
+
+    /* The AN430TX BIOS sends SET_PROTOCOL as a class request to endpoint 1
+       (bmRequestType 0x22, wIndex 1) instead of to the interface. In HID 1.0
+       mode it is taken as SET_PROTOCOL, as a real keyboard of that era did. */
+    if ((setup[0] == 0x22) && (setup[1] == HID_SET_PROTOCOL) && (dev->cfg[21] == 0x01) && (dev->cfg[20] == 0x00)) {
+        if (wvalue > 1)
+            return USB_DATA_STALL;
+        dev->protocol = wvalue;
+        return 0;
+    }
 
     /* Every request here is addressed to interface 0, the only one. */
     if (windex != 0)
