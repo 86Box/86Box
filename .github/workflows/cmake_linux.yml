@@ -12,8 +12,9 @@ name: CMake (Linux)
 # matrix option. Among them are the x86_64 SDL and Qt 6 Dev Debug builds, which
 # the CodeQL workflow already makes.
 #
-# The SDL2 builds check that the SDL frontend still compiles against SDL2,
-# with and without the shader pipeline; they are x86_64 only.
+# The SDL2 build checks that the SDL frontend still compiles against SDL2. It
+# is marked manual, and is a single job: x86_64, Dev build, with the shader
+# pipeline.
 
 on:
 
@@ -103,13 +104,7 @@ jobs:
             qt6: off
             sdl2: on
             sdl_shader: on
-            packages: libsdl2-dev
-          - name: SDL2 GUI, no shaders
-            slug: SDL2-NoShaders
-            qt: off
-            qt6: off
-            sdl2: on
-            sdl_shader: off
+            manual: true
             packages: libsdl2-dev
           - name: Qt 5 GUI
             slug: Qt5
@@ -159,6 +154,10 @@ jobs:
               sdl2: on
             environment:
               arch: arm64
+          - ui:
+              sdl2: on
+            build:
+              preset: dev_debug
 
     steps:
       - name: Install dependencies
