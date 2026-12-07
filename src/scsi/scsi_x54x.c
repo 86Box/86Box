@@ -775,7 +775,7 @@ x54x_buf_dma_transfer(x54x_t *dev, Req_t *req, int Is24bit, int TransferLength, 
     int32_t  BufLen         = scsi_devices[dev->bus][req->TargetID].buffer_length;
     uint8_t  read_from_host = (dir && ((req->CmdBlock.common.ControlByte == CCB_DATA_XFER_OUT) || (req->CmdBlock.common.ControlByte == 0x00)));
     uint8_t  write_to_host  = (!dir && ((req->CmdBlock.common.ControlByte == CCB_DATA_XFER_IN) || (req->CmdBlock.common.ControlByte == 0x00)));
-    int      sg_pos         = 0;
+    uint32_t sg_pos         = 0;
     SGE32    SGBuffer;
     uint32_t DataToTransfer = 0;
 
@@ -789,44 +789,46 @@ x54x_buf_dma_transfer(x54x_t *dev, Req_t *req, int Is24bit, int TransferLength, 
     x54x_log("Data Buffer %s: length %d (%u), pointer 0x%04X\n",
              dir ? "write" : "read", BufLen, DataLength, DataPointer);
 
-    if ((req->CmdBlock.common.ControlByte != 0x03) && TransferLength && BufLen) {
+    if ((req->CmdBlock.common.ControlByte != 0x03) && TransferLength && (BufLen > 0)) {
         if ((req->CmdBlock.common.Opcode == SCATTER_GATHER_COMMAND) || (req->CmdBlock.common.Opcode == SCATTER_GATHER_COMMAND_RES)) {
 
             /* If the control byte is 0x00, it means that the transfer direction is set up by the SCSI command without
                checking its length, so do this procedure for both no read/write commands. */
             if ((DataLength > 0) && (req->CmdBlock.common.ControlByte < 0x03)) {
-                for (uint32_t i = 0; i < DataLength; i += SGEntryLength) {
+                for (uint32_t i = 0; (i < DataLength) && (BufLen > 0); i += SGEntryLength) {
                     x54x_rd_sge(dev, Is24bit, DataPointer + i, &SGBuffer);
 
                     Address        = SGBuffer.SegmentPointer;
-                    DataToTransfer = MIN((int) SGBuffer.Segment, BufLen);
+                    uint32_t left  = (uint32_t) BufLen;
+                    DataToTransfer = MIN(SGBuffer.Segment, left);
 
                     if (read_from_host && DataToTransfer) {
-                        x54x_log("Reading S/G segment %i: length %i, pointer %08X\n", i, DataToTransfer, Address);
+                        x54x_log("Reading S/G segment %u: length %u, pointer %08X\n", i, DataToTransfer, Address);
                         dma_bm_read(Address, &(scsi_devices[dev->bus][req->TargetID].sc->temp_buffer[sg_pos]), DataToTransfer, dev->transfer_size);
                     } else if (write_to_host && DataToTransfer) {
-                        x54x_log("Writing S/G segment %i: length %i, pointer %08X\n", i, DataToTransfer, Address);
+                        x54x_log("Writing S/G segment %u: length %u, pointer %08X\n", i, DataToTransfer, Address);
                         dma_bm_write(Address, &(scsi_devices[dev->bus][req->TargetID].sc->temp_buffer[sg_pos]), DataToTransfer, dev->transfer_size);
                     } else
-                        x54x_log("No action on S/G segment %i: length %i, pointer %08X\n", i, DataToTransfer, Address);
+                        x54x_log("No action on S/G segment %u: length %u, pointer %08X\n", i, DataToTransfer, Address);
 
-                    sg_pos += SGBuffer.Segment;
+                    sg_pos += DataToTransfer;
 
-                    BufLen -= SGBuffer.Segment;
+                    BufLen -= (int32_t) DataToTransfer;
                     if (BufLen < 0)
                         BufLen = 0;
 
-                    x54x_log("After S/G segment done: %i, %i\n", sg_pos, BufLen);
+                    x54x_log("After S/G segment done: %u, %i\n", sg_pos, BufLen);
                 }
             }
         } else if ((req->CmdBlock.common.Opcode == SCSI_INITIATOR_COMMAND) || (req->CmdBlock.common.Opcode == SCSI_INITIATOR_COMMAND_RES)) {
             Address = DataPointer;
 
             if ((DataLength > 0) && (BufLen > 0) && (req->CmdBlock.common.ControlByte < 0x03)) {
+                uint32_t len = MIN((uint32_t) BufLen, DataLength);
                 if (read_from_host)
-                    dma_bm_read(Address, scsi_devices[dev->bus][req->TargetID].sc->temp_buffer, MIN(BufLen, (int) DataLength), dev->transfer_size);
+                    dma_bm_read(Address, scsi_devices[dev->bus][req->TargetID].sc->temp_buffer, len, dev->transfer_size);
                 else if (write_to_host)
-                    dma_bm_write(Address, scsi_devices[dev->bus][req->TargetID].sc->temp_buffer, MIN(BufLen, (int) DataLength), dev->transfer_size);
+                    dma_bm_write(Address, scsi_devices[dev->bus][req->TargetID].sc->temp_buffer, len, dev->transfer_size);
             }
         }
     }

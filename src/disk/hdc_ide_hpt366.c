@@ -262,6 +262,7 @@ hpt366_pci_write(int func, int addr, UNUSED(int len), uint8_t val, void *priv)
                 dev->regs[0][addr] = val & 0x01;
                 hpt366_bios_handler(dev);
             }
+            break;
         case 0x32:
             if (!func) {
                 dev->regs[0][addr] = val & 0xfe;

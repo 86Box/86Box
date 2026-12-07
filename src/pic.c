@@ -624,10 +624,9 @@ pic_non_specific_find(pic_t *dev)
 static void
 pic_action(pic_t *dev, uint8_t irq, uint8_t eoi, uint8_t rotate)
 {
-    uint8_t b = (1 << irq);
-
     if (irq != 0xff) {
         if (eoi) {
+            const uint8_t b = (1 << irq);
             dev->isr &= ~b;
 #ifdef USE_VFIO
             /* Nothing samples an edge-triggered input's level, so let VFIO
