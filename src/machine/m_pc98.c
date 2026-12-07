@@ -41,7 +41,7 @@
 #include <86box/vid_pc98.h>
 #include <86box/ppi.h>
 #include <86box/pc98_log.h>
-#include <86box/pc98_mouse.h>
+#include <86box/mouse_logibus.h>
 #include <86box/plat.h>
 #include <86box/plat_unused.h>
 
@@ -272,7 +272,8 @@ typedef struct pc98_mb_t {
     i8255_t        ppi_prn;
     i8255_t        ppi_mouse;
     uint8_t        ppi_quiet; /* suppress pin callbacks during reset */
-    pc98_mouse_t   mouse;
+    logibus_counter_t mouse;
+    uint8_t        mouse_divider; /* BFDBh: INT6 rate 120 Hz >> divider */
     pc_timer_t     mouse_timer;
     lpt_t         *printer;
     void          *usart_kbd; /* keyboard 8251, a device_t instance of the shared core */
@@ -1060,7 +1061,7 @@ pc98_ppi_read_cb(void *opaque, unsigned port)
             return 0xff;
         case 2: /* mouse PPI (7FD9h-7FDFh) */
             if (port == 0)
-                return pc98_mouse_data(&d->mouse);
+                return logibus_counter_data(&d->mouse);
             if (port == 1) {
                 /* Port B (7FDBh):
                  * Bit 1: Clock switch (0: HIGH, 1: LOW) -> 0 = HIGH
@@ -1107,13 +1108,13 @@ pc98_printer_control(pc98_mb_t *d)
 static uint64_t
 pc98_mouse_period(const pc98_mb_t *d)
 {
-    return (uint64_t) ((1000000.0 / (120u >> d->mouse.divider)) * TIMER_USEC);
+    return (uint64_t) ((1000000.0 / (120u >> d->mouse_divider)) * TIMER_USEC);
 }
 
 static void
 pc98_mouse_set_control(pc98_mb_t *d, uint8_t control)
 {
-    pc98_mouse_control(&d->mouse, control);
+    (void) logibus_counter_control(&d->mouse, control);
 }
 
 static void
@@ -1269,11 +1270,13 @@ pc98_mouse_poll(void *priv)
     pc98_mb_t *d = (pc98_mb_t *) priv;
     int        dx, dy;
 
-    if (mouse_type != MOUSE_TYPE_INTERNAL || mouse_input_mode != 0 || (!mouse_capture && !(video_fullscreen && !fullscreen_ui_visible)))
+    if (mouse_type != MOUSE_TYPE_INTERNAL || mouse_input_mode != 0 || (!mouse_capture && !mouse_automation && !(video_fullscreen && !fullscreen_ui_visible)))
         return 1;
 
+    /* The physical quadrature counters are eight bits and wrap at 256. */
     mouse_subtract_coords(&dx, &dy, NULL, NULL, -32768, 32767, 0, 0);
-    pc98_mouse_motion(&d->mouse, dx, dy, mouse_get_buttons_ex());
+    logibus_counter_motion(&d->mouse, dx, dy);
+    logibus_counter_set_buttons(&d->mouse, mouse_get_buttons_ex() & 3); /* two buttons */
     return 0;
 }
 
@@ -1294,7 +1297,7 @@ pc98_mouse_rate_out(uint16_t port, uint8_t value, void *priv)
 {
     pc98_mb_t *d = (pc98_mb_t *) priv;
     (void) port;
-    d->mouse.divider = value & 3u;
+    d->mouse_divider = value & 3u;
     timer_set_delay_u64(&d->mouse_timer, pc98_mouse_period(d));
 }
 
@@ -3058,7 +3061,8 @@ pc98_mb_reset(void *priv)
     pc98_printer_control(d);
     d->ppi_mouse.output[0] = d->ppi_mouse.output[1] = 0;
     d->ppi_mouse.output[2] = 0x10; /* INT# inhibited until the driver clears it */
-    pc98_mouse_reset(&d->mouse);
+    logibus_counter_reset(&d->mouse, LOGIBUS_IRQ_OFF); /* INT# inhibited until firmware configures the PPI */
+    d->mouse_divider = 0;
     picintc(1u << 13);
     timer_set_delay_u64(&d->mouse_timer, pc98_mouse_period(d));
     /* Both USARTs are device_t instances and reset through the framework,
