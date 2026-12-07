@@ -18,6 +18,8 @@
 #include <86box/vid_s3_scenic_mx2.h>
 #include <86box/vid_video_input.h>
 
+#define MAX_BANDS_PER_PLAN 3
+
 #ifdef RDV2X_RESEARCH_CARD
 extern const device_t verite_v2200_research_device;
 extern const device_t verite_hercules_thriller3d_device;
@@ -267,7 +269,7 @@ typedef struct rf_band_t {
 
 typedef struct rf_plan_t {
     int             def;
-    const rf_band_t bands[2];
+    const rf_band_t bands[3];
 } rf_plan_t;
 
 #define RF_RUNS(r) r, (int) (sizeof(r) / sizeof(r[0]))
@@ -306,8 +308,32 @@ static const rf_run_t jp_cable[] = {
 };
 /* CCIR (B) VHF, and the European cable special channels S1-S41. */
 static const rf_run_t ccir_vhf[] = {
-    { 2, 4, 48250000, 7000000 },
-    { 5, 12, 175250000, 7000000 }
+    { 1, 4, 41250000, 7000000 },
+    { 5, 12, 175250000, 7000000 },
+    /* 1A */
+    { 13, 13, 42250000, 7000000 },
+    /* 2A */
+    { 14, 14, 49750000, 7000000 },
+    /* 4A */
+    { 15, 15, 82250000, 7000000 }
+};
+static const rf_run_t italy_vhf[] = {
+    /* A */
+    { 2, 2, 53750000, 7000000 },
+    /* B */
+    { 3, 3, 62250000, 7000000 },
+    /* C */
+    { 4, 4, 82250000, 7000000 },
+    /* D */
+    { 5, 5, 175250000, 7000000 },
+    /* E */
+    { 6, 6, 183750000, 7000000 },
+    /* F */
+    { 7, 7, 192250000, 7000000 },
+    /* G */
+    { 9, 9, 201250000, 7000000 },
+    /* H-H2 */
+    { 10, 12, 210250000, 7000000 },
 };
 static const rf_run_t eu_cable[] = {
     { 1, 10, 105250000, 7000000 },
@@ -333,9 +359,12 @@ static const rf_run_t fr_band3_uhf[] = {
     { 5, 10, 176000000, 8000000 },
     { 21, 69, 471250000, 8000000 }
 };
-/* E70 (863.25 MHz) lies past the band's end at 862 MHz, kept for completeness. */
+/* E70 (863.25 MHz) lies past the band's end at 862 MHz, kept for completeness.
+ * E71 added becaue it has also been historically used (OTG TV 2006, the list
+ * for Naples, Italy, shows TV Luna on E71.
+ */
 static const rf_run_t eu_uhf[] = {
-    { 21, 70, 471250000, 8000000 }
+    { 21, 71, 471250000, 8000000 }
 };
 
 enum {
@@ -349,13 +378,17 @@ enum {
 };
 
 static const rf_plan_t rf_plans[] = {
-    [RF_PLAN_US]       = { 3, { { "", false, RF_RUNS(us_air) }, { "", true, RF_RUNS(us_cable) } } },
-    [RF_PLAN_JP]       = { 1, { { "J", false, RF_RUNS(jp_air) }, { "C", true, RF_RUNS(jp_cable) } } },
-    [RF_PLAN_CCIR_VHF] = { 2, { { "E", false, RF_RUNS(ccir_vhf) }, { "S", true, RF_RUNS(eu_cable) } } },
-    [RF_PLAN_OIRT_VHF] = { 1, { { "R", false, RF_RUNS(oirt_vhf) } } },
-    [RF_PLAN_FR_VHF]   = { 2, { { "", false, RF_RUNS(fr_band1) } } },
-    [RF_PLAN_FR_L]     = { 36, { { "", false, RF_RUNS(fr_band3_uhf) } } },
-    [RF_PLAN_UHF]      = { 36, { { "E", false, RF_RUNS(eu_uhf) } } }
+    [RF_PLAN_US]        = { 3, { { "", false, RF_RUNS(us_air) }, { "", true, RF_RUNS(us_cable) } } },
+    [RF_PLAN_JP]        = { 1, { { "J", false, RF_RUNS(jp_air) }, { "C", true, RF_RUNS(jp_cable) } } },
+    [RF_PLAN_CCIR_VHF]  = { 3, { { "E", false, RF_RUNS(ccir_vhf) },
+                                                 { "I", false, RF_RUNS(italy_vhf) },
+                                                 { "S", true, RF_RUNS(eu_cable) } } },
+    /* East Germany used the E channels from 1960 onwards. */
+    [RF_PLAN_OIRT_VHF]  = { 1, { { "R", false, RF_RUNS(oirt_vhf) },
+                                                 { "E", false, RF_RUNS(ccir_vhf) } } },
+    [RF_PLAN_FR_VHF]    = { 2, { { "", false, RF_RUNS(fr_band1) } } },
+    [RF_PLAN_FR_L]      = { 36, { { "", false, RF_RUNS(fr_band3_uhf) } } },
+    [RF_PLAN_UHF]       = { 36, { { "E", false, RF_RUNS(eu_uhf) } } }
 };
 
 static int
@@ -398,7 +431,7 @@ rf_find(const rf_plan_t *plan, int channel, const rf_run_t **run, int *number)
     const bool cable = channel >= VIDEO_INPUT_RF_CABLE;
     const int  n     = cable ? (channel - VIDEO_INPUT_RF_CABLE) : channel;
 
-    for (int b = 0; b < 2; b++) {
+    for (int b = 0; b < MAX_BANDS_PER_PLAN; b++) {
         const rf_band_t *band = &plan->bands[b];
         if (!band->runs || band->cable != cable)
             continue;
@@ -419,7 +452,7 @@ video_input_rf_channel_count(int standard)
     const rf_plan_t *plan  = rf_plan(standard);
     int              count = 0;
 
-    for (int b = 0; b < 2; b++) {
+    for (int b = 0; b < MAX_BANDS_PER_PLAN; b++) {
         for (int r = 0; r < plan->bands[b].count; r++)
             count += plan->bands[b].runs[r].last - plan->bands[b].runs[r].first + 1;
     }
@@ -431,7 +464,7 @@ video_input_rf_channel_at(int standard, int index)
 {
     const rf_plan_t *plan = rf_plan(standard);
 
-    for (int b = 0; b < 2; b++) {
+    for (int b = 0; b < MAX_BANDS_PER_PLAN; b++) {
         const rf_band_t *band = &plan->bands[b];
         for (int r = 0; r < band->count; r++) {
             const int n = band->runs[r].last - band->runs[r].first + 1;
