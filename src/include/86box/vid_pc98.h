@@ -158,6 +158,11 @@ uint32_t pc98_font_window_offset(const pc98_video_t *v);
 uint8_t  pc98_cg_window_read(const pc98_video_t *v, uint32_t window_off);
 void     pc98_cg_window_write(pc98_video_t *v, uint32_t window_off, uint8_t data);
 
+/* The active display's text screen, for the automation socket: see vid_pc98.c.
+   chars and attrs are max_rows rows of max_cols bytes. */
+int pc98_video_text_screen(uint8_t *chars, uint8_t *attrs, int max_cols, int max_rows,
+                           int *cols, int *rows, int *cur_row, int *cur_col);
+
 #ifdef EMU_DEVICE_H
 extern const device_t pc9801_video_device;
 extern const device_t pc9821ap2_video_device;

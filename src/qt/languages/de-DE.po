@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-05 16:06+0000\n"
+"PO-Revision-Date: 2026-12-07 11:17+0000\n"
 "Last-Translator: Mika Zhang <3404433734@qq.com>\n"
 "Language-Team: German <https://weblate.86box.net/projects/86box/86box/de/>\n"
 "Language: de-DE\n"
@@ -268,7 +268,7 @@ msgid "Raw YUYV file"
 msgstr ""
 
 msgid "NTSC-Japan (NTSC-M-JP)"
-msgstr ""
+msgstr "NTSC-Japan (NTSC-M-JP)"
 
 msgid "%1 (%L2 fields/s)"
 msgstr ""
@@ -686,6 +686,15 @@ msgstr "Voodoo:"
 
 msgid "Keyboard:"
 msgstr "Tastatur:"
+
+msgid "Key repeat:"
+msgstr ""
+
+msgid "Whether held keys repeat as the emulated keyboard repeats them, on emulated time, or as the host's key repeat sends them."
+msgstr ""
+
+msgid "Emulated keyboard"
+msgstr ""
 
 msgid "Keyboard"
 msgstr "Tastatur"

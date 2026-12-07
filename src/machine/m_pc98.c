@@ -383,8 +383,10 @@ typedef struct pc98_mb_t {
     uint8_t  host_down[512];
     uint8_t  host_code[512];
     uint8_t  kbd_code_users[128];
-    uint16_t kbd_repeat_scan;
+    uint16_t kbd_repeat_scan; /* 0xffff: no key repeats */
     uint16_t kbd_repeat_ticks;
+    uint32_t kbd_repeat_wait_us; /* host-time wait while fast forwarding */
+    uint32_t kbd_repeat_host_ms;
     uint8_t  host_keyboard_layout;
     double   artic_ratio; /* ARTIC counts per CPU clock */
 } pc98_mb_t;
@@ -482,6 +484,20 @@ pc98_translate_scan(uint16_t scan)
             return 0x50; /* keypad . */
         case 0x56:
             return 0x33; /* PC-98 RO key position */
+        case 0x59:
+            return 0x4d; /* keypad = */
+        case 0x70:
+            return 0x72; /* JIS Katakana/Hiragana / PC-98 KANA */
+        case 0x73:
+            return 0x33; /* JIS Ro ("\ _") / PC-98 RO */
+        case 0x79:
+            return 0x35; /* JIS Henkan / PC-98 XFER */
+        case 0x7b:
+            return 0x51; /* JIS Muhenkan / PC-98 NFER */
+        case 0x7d:
+            return 0x0d; /* JIS Yen / PC-98 yen */
+        case 0x7e:
+            return 0x4f; /* keypad , */
         case 0x57:
             return 0x52; /* F11 / VF1 */
         case 0x58:
@@ -569,6 +585,7 @@ pc98_kbd_clear(pc98_mb_t *d)
 {
     thread_wait_mutex(d->kbd_lock);
     d->kbd_rp = d->kbd_count = 0;
+    d->kbd_repeat_scan  = 0xffff;
     d->kbd_repeat_ticks = 0;
     memset(d->host_down, 0, sizeof(d->host_down));
     memset(d->host_code, 0xff, sizeof(d->host_code));
@@ -670,10 +687,18 @@ pc98_kbd_tick(void *priv)
     thread_wait_mutex(d->kbd_lock);
     can_receive = serial_endpoint_can_receive(ep);
     if (d->kbd_repeat_ticks && --d->kbd_repeat_ticks == 0) {
-        d->kbd_repeat_ticks = PC98_KBD_REPEAT;
-        /* Physical transitions take precedence if the guest falls behind. */
-        if (can_receive && !d->kbd_count)
-            pc98_kbd_repeat(d);
+        if (keyboard_repeat_mode != KEYBOARD_REPEAT_EMULATED) {
+            /* The user switched to the host's repeat while a key was held. */
+        } else if (!keyboard_repeat_host_due(&d->kbd_repeat_host_ms, d->kbd_repeat_wait_us)) {
+            /* Fast forward: wait for host time too, a byte time at a time. */
+            d->kbd_repeat_ticks = 1;
+        } else {
+            d->kbd_repeat_ticks   = PC98_KBD_REPEAT;
+            d->kbd_repeat_wait_us = 60000;
+            /* Physical transitions take precedence if the guest falls behind. */
+            if (can_receive && !d->kbd_count)
+                pc98_kbd_repeat(d);
+        }
     }
     if (can_receive && d->kbd_count) {
         serial_endpoint_receive(ep, d->kbd_fifo[d->kbd_rp]);
@@ -695,8 +720,12 @@ pc98_keyboard_host(uint16_t scan, int down, void *priv)
         return;
     down = !!down;
     thread_wait_mutex(d->kbd_lock);
-    /* Host auto-repeat is independent of the emulated keyboard clock. */
+    /* Host auto-repeat is independent of the emulated keyboard clock: it is
+       ignored, unless the user chose the host's key repeat. */
     if (down == d->host_down[scan]) {
+        if (down && (keyboard_repeat_mode == KEYBOARD_REPEAT_HOST) && (d->kbd_repeat_scan == scan) &&
+            (d->host_code[scan] != 0xff) && pc98_kbd_can_repeat(d->host_code[scan]) && !d->kbd_count)
+            pc98_kbd_repeat(d);
         thread_release_mutex(d->kbd_lock);
         return;
     }
@@ -706,8 +735,10 @@ pc98_keyboard_host(uint16_t scan, int down, void *priv)
         if (code != 0xff && --d->kbd_code_users[code] == 0)
             pc98_kbd_queue(d, (uint8_t) (code | 0x80));
         d->host_code[scan] = 0xff;
-        if (d->kbd_repeat_scan == scan)
+        if (d->kbd_repeat_scan == scan) {
+            d->kbd_repeat_scan  = 0xffff;
             d->kbd_repeat_ticks = 0;
+        }
     } else {
         code = d->host_keyboard_layout == PC98_HOST_KEYS_NATIVE ? pc98_translate_scan(scan) :
                pc98_translate_us_scan(scan, !!d->kbd_code_users[0x70], d->host_keyboard_layout, &shift);
@@ -715,8 +746,10 @@ pc98_keyboard_host(uint16_t scan, int down, void *priv)
         if (code != 0xff && d->kbd_code_users[code]++ == 0) {
             pc98_kbd_make(d, code, shift);
             if (pc98_kbd_can_repeat(code)) {
-                d->kbd_repeat_scan  = scan;
-                d->kbd_repeat_ticks = PC98_KBD_FIRST_REPEAT;
+                d->kbd_repeat_scan    = scan;
+                d->kbd_repeat_ticks   = (keyboard_repeat_mode == KEYBOARD_REPEAT_EMULATED) ? PC98_KBD_FIRST_REPEAT : 0;
+                d->kbd_repeat_wait_us = 500000;
+                keyboard_repeat_host_start(&d->kbd_repeat_host_ms);
             }
         }
     }
