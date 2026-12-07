@@ -6185,3 +6185,21 @@ msgstr "A02 (європейське)"
 
 msgid "FM radio"
 msgstr "FM-радіо"
+
+msgid "Odd raster brightness (200-line mode)"
+msgstr ""
+
+msgid "0% (black)"
+msgstr ""
+
+msgid "25%"
+msgstr ""
+
+msgid "50%"
+msgstr ""
+
+msgid "75%"
+msgstr ""
+
+msgid "100%"
+msgstr ""
