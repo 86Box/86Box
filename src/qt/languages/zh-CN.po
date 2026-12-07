@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-07 11:17+0000\n"
+"PO-Revision-Date: 2026-12-07 13:07+0000\n"
 "Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
@@ -695,13 +695,14 @@ msgid "Keyboard:"
 msgstr "键盘:"
 
 msgid "Key repeat:"
-msgstr ""
+msgstr "按键重复:"
 
 msgid "Whether held keys repeat as the emulated keyboard repeats them, on emulated time, or as the host's key repeat sends them."
-msgstr ""
+msgstr "决定按住的按键是跟随模拟键盘、按模拟时间重复，还是由主机的按键重复机制发送重"
+"复信号。"
 
 msgid "Emulated keyboard"
-msgstr ""
+msgstr "模拟键盘"
 
 msgid "Keyboard"
 msgstr "键盘"
@@ -5350,7 +5351,7 @@ msgid "Maximum instructions per block"
 msgstr "每块最大指令数"
 
 msgid "Allow one depth step in multipass blending"
-msgstr ""
+msgstr "允许多次混合中执行一次深度步进"
 
 msgid "Clock Overrides…"
 msgstr "时钟频率覆盖…"
