@@ -880,7 +880,7 @@ vfio_quirk_nvidiabar5(vfio_device_t *dev)
 {
     /* Remap config window based on BAR enable status and the master/enable registers. */
     vfio_quirk_configwindow(dev, &dev->bars[5], 0x08, 4, 0x0c, 4, 0x1800, 0x88000,
-                            dev->quirks.nvidiabar5.bar_enable && ((dev->quirks.nvidiabar5.master_enable & 0x0000000100000001) == 0x0000000100000001));
+                            dev->quirks.nvidiabar5.bar_enable && ((dev->quirks.nvidiabar5.master_enable & 0x0000000100000001ULL) == 0x0000000100000001ULL));
 }
 
 static void
@@ -892,8 +892,8 @@ vfio_quirk_nvidiabar5_writeb(uint16_t addr, uint8_t val, void *priv)
     vfio_log_op("VFIO %s: NVIDIA BAR 5: Write [%d] %02X\n",
                 dev->name, addr & 7, val);
     uint8_t offset = (addr & 7) << 3;
-    dev->quirks.nvidiabar5.master_enable &= ~(0x00000000000000ff << offset);
-    dev->quirks.nvidiabar5.master_enable |= val << offset;
+    dev->quirks.nvidiabar5.master_enable &= ~(0x00000000000000ffULL << offset);
+    dev->quirks.nvidiabar5.master_enable |= ((uint64_t) val) << offset;
 
     /* Update window to account for changes in master/enable registers. */
     vfio_quirk_nvidiabar5(dev);
@@ -911,8 +911,8 @@ vfio_quirk_nvidiabar5_writew(uint16_t addr, uint16_t val, void *priv)
     vfio_log_op("VFIO %s: NVIDIA BAR 5: Write [%d] %04X\n",
                 dev->name, addr & 7, val);
     uint8_t offset = (addr & 6) << 3;
-    dev->quirks.nvidiabar5.master_enable &= ~(0x000000000000ffff << offset);
-    dev->quirks.nvidiabar5.master_enable |= val << offset;
+    dev->quirks.nvidiabar5.master_enable &= ~(0x000000000000ffffULL << offset);
+    dev->quirks.nvidiabar5.master_enable |= ((uint64_t) val) << offset;
 
     /* Update window to account for changes in master/enable registers. */
     vfio_quirk_nvidiabar5(dev);
@@ -930,8 +930,8 @@ vfio_quirk_nvidiabar5_writel(uint16_t addr, uint32_t val, void *priv)
     vfio_log_op("VFIO %s: NVIDIA BAR 5: Write [%d] %08X\n",
                 dev->name, addr & 7, val);
     uint8_t offset = (addr & 4) << 3;
-    dev->quirks.nvidiabar5.master_enable &= ~(0x00000000ffffffff << offset);
-    dev->quirks.nvidiabar5.master_enable |= val << offset;
+    dev->quirks.nvidiabar5.master_enable &= ~(0x00000000ffffffffULL << offset);
+    dev->quirks.nvidiabar5.master_enable |= ((uint64_t) val) << offset;
 
     /* Update window to account for changes in master/enable registers. */
     vfio_quirk_nvidiabar5(dev);

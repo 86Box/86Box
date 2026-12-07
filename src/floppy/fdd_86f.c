@@ -845,25 +845,32 @@ d86f_get_array_size(void *priv, const int side, const int words)
                 break;
         }
 
-    array_size <<= 4;
-    array_size += drv->d86f_handler.extra_bit_cells(drv, side);
+    int64_t      len        = (int64_t) array_size << 4;
+    const int64_t max_size  = words ? 53048 : (53048 * 2);
+
+    len += drv->d86f_handler.extra_bit_cells(drv, side);
+    if (len < 0)
+        len = 0;
 
     if (mpc && !words) {
-        if (array_size & 7)
-            array_size = (array_size >> 3) + 1;
+        if (len & 7)
+            len = (len >> 3) + 1;
         else
-            array_size = (array_size >> 3);
+            len = (len >> 3);
     } else {
-        if (array_size & 15)
-            array_size = (array_size >> 4) + 1;
+        if (len & 15)
+            len = (len >> 4) + 1;
         else
-            array_size = (array_size >> 4);
+            len = (len >> 4);
 
         if (!words)
-            array_size <<= 1;
+            len <<= 1;
     }
 
-    return array_size;
+    if (len > max_size)
+        len = max_size;
+
+    return (int) len;
 }
 
 int

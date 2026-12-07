@@ -574,6 +574,7 @@ it86x1f_pnp_write_vendor_reg(uint8_t ld, uint8_t reg, uint8_t val, void *priv)
                 case 0x767:
                 case 0x770:
                     dev->gpio_regs[reg & 0x1f] = val;
+                    break;
 
                 case 0x771:
                     if (CHIP_ID == ITE_IT8671F)
