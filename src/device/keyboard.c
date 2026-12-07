@@ -327,9 +327,8 @@ key_process(uint16_t scan, int down)
     }
 }
 
-/* Handle a keystroke event from the UI layer. */
-void
-keyboard_input(int down, uint16_t scan)
+static void
+keyboard_input_common(int down, uint16_t scan, int force)
 {
     if (kbd_in_reset)
         return;
@@ -429,10 +428,26 @@ keyboard_input(int down, uint16_t scan)
     /* kbc_at_log("Received scan code: %03X (%s)\n", scan & 0x1ff, down ? "down" : "up"); */
     recv_key_ui[scan & 0x1ff] = down;
 
-    if (override_capture || mouse_capture || !kbd_req_capture || (video_fullscreen && !fullscreen_ui_visible)) {
+    if (force || override_capture || mouse_capture || !kbd_req_capture || (video_fullscreen && !fullscreen_ui_visible)) {
         recv_key[scan & 0x1ff] = down;
         key_process(scan & 0x1ff, down);
     }
+}
+
+/* Handle a keystroke event from the UI layer. */
+void
+keyboard_input(int down, uint16_t scan)
+{
+    keyboard_input_common(down, scan, 0);
+}
+
+/* Handle a keystroke injected by the automation socket: like keyboard_input(),
+   but delivered whether or not the UI has captured the keyboard, as the mouse
+   does with mouse_automation. */
+void
+keyboard_input_automation(int down, uint16_t scan)
+{
+    keyboard_input_common(down, scan, 1);
 }
 
 void

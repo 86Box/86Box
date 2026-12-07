@@ -201,3 +201,6 @@ msgstr "The test pattern on %1 takes a colour as #RRGGBB, or nothing for colour 
 
 msgid "IBM 5272 color"
 msgstr "IBM 5272 colour"
+
+msgid "FM radio"
+msgstr "FM radio"
