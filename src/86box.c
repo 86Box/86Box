@@ -2286,6 +2286,9 @@ pc_run(void)
     else
         debugger_cpu_exec(pc_block_cycles(&pc_block, cpu_s->rspeed, force_10ms ? 100 : 1000));
     runctl_thread_quantum_done(force_10ms ? 10000 : 1000);
+    /* Start or stop the emulated keyboard's repeat for keys the UI thread
+       pressed or released during the block. */
+    keyboard_repeat_poll();
 #ifdef USE_GDBSTUB /* avoid a KBC FIFO overflow when CPU emulation is stalled */
     if (gdbstub_step == GDBSTUB_EXEC) {
 #endif

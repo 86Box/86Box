@@ -147,6 +147,10 @@ extern int  runctl_can_toggle_fast_forward(const run_status_t *st);
    runctl_pause_reasons() is raw; runctl_paused() says whether any reason is
    in effect. */
 extern run_mode_t  runctl_mode(void);
+/* Nonzero while fast forward is on (the user's, or automation's ff command),
+   not counting automation's unpaced steps from held. Things paced for a
+   person at the host, such as key repeat, follow host time while it is set. */
+extern int         runctl_fast_forwarding(void);
 extern uint32_t    runctl_pause_reasons(void);
 extern int         runctl_paused(void);
 extern run_state_t runctl_state(void);

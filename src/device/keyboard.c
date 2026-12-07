@@ -17,6 +17,7 @@
  *          Copyright 2017-2019 Fred N. van Kempen.
  */
 #include <stdarg.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdint.h>
 #include <string.h>
@@ -28,6 +29,7 @@
 #include <86box/machine.h>
 #include <86box/keyboard.h>
 #include <86box/plat.h>
+#include <86box/runctl.h>
 #include <86box/thread.h>
 #include <86box/timer.h>
 
@@ -119,6 +121,24 @@ static int key5576mode = 0;
 static int lockledblinked = 0;
 static pc_timer_t kbd_ledblink_timer;
 
+int keyboard_repeat_mode = KEYBOARD_REPEAT_EMULATED;
+
+/* Typematic for keyboards fed through keyboard_send. The thread that
+   presses keys (UI, automation) only publishes the key to repeat, under
+   keyboard_input_lock; the CPU thread starts and stops the timer in
+   keyboard_repeat_poll(), so the repeat runs on emulated time. A request is
+   RPT_VALID | generation << 16 | scan, or 0 for none. */
+#define RPT_VALID 0x8000u
+static atomic_uint rpt_req;
+static uint32_t    rpt_gen;
+static uint32_t    rpt_seen;
+static uint16_t    rpt_scan;
+static uint32_t    rpt_delay_us;
+static uint32_t    rpt_period_us;
+static uint32_t    rpt_wait_us;
+static uint32_t    rpt_host_ms;
+static pc_timer_t  rpt_timer;
+
 typedef struct {
     const uint16_t sc;
     const uint8_t mk[4];
@@ -149,6 +169,99 @@ static scconvtbl scconv55_8a[18 + 1] =
       {.sc = 0 , .mk = { 0 }, .brk = { 0 } } /* end */
     // clang-format on
 };
+
+static void
+kbd_repeat_tick(UNUSED(void *priv))
+{
+    const scancode *codes = scan_table;
+    uint32_t        req   = atomic_load_explicit(&rpt_req, memory_order_acquire);
+
+    if (req != rpt_seen) {
+        keyboard_repeat_poll();
+        return;
+    }
+    if (!(req & RPT_VALID) || (keyboard_repeat_mode != KEYBOARD_REPEAT_EMULATED) || !rpt_period_us)
+        return;
+
+    /* Keys are pressed and released under the lock, so a release can't slip
+       in between the check below and the repeat. The UI thread only waits
+       for the CPU thread with the lock held in a keyboard input handler, and
+       with a handler installed no key is published to repeat. */
+    thread_wait_mutex(keyboard_input_lock);
+    if (atomic_load_explicit(&rpt_req, memory_order_relaxed) != rpt_seen) {
+        thread_release_mutex(keyboard_input_lock);
+        keyboard_repeat_poll();
+        return;
+    }
+    /* While fast forward is on, also wait for host time, so a held key
+       doesn't repeat many times faster than the person at the host expects. */
+    if (!keyboard_repeat_host_due(&rpt_host_ms, rpt_wait_us)) {
+        thread_release_mutex(keyboard_input_lock);
+        timer_advance_u64(&rpt_timer, 1000ULL * TIMER_USEC);
+        return;
+    }
+    /* A repeat is the make codes alone, without the fake shifts. */
+    if (keyboard_scan && codes && keyboard_send && !keyboard_input_handler) {
+        for (int c = 0; codes[rpt_scan].mk[c] != 0; c++)
+            keyboard_send(codes[rpt_scan].mk[c]);
+    }
+    thread_release_mutex(keyboard_input_lock);
+
+    rpt_wait_us = rpt_period_us;
+    timer_advance_u64(&rpt_timer, (uint64_t) rpt_period_us * TIMER_USEC);
+}
+
+void
+keyboard_repeat_poll(void)
+{
+    uint32_t req = atomic_load_explicit(&rpt_req, memory_order_acquire);
+
+    if (req == rpt_seen)
+        return;
+    rpt_seen = req;
+    timer_disable(&rpt_timer);
+    if (!(req & RPT_VALID) || !rpt_delay_us)
+        return;
+
+    rpt_scan    = req & 0x1ff;
+    rpt_wait_us = rpt_delay_us;
+    keyboard_repeat_host_start(&rpt_host_ms);
+    timer_set_delay_u64(&rpt_timer, (uint64_t) rpt_delay_us * TIMER_USEC);
+}
+
+void
+keyboard_set_repeat(uint32_t delay_us, uint32_t period_us)
+{
+    rpt_delay_us  = delay_us;
+    rpt_period_us = period_us;
+}
+
+void
+keyboard_set_typematic(uint8_t rate)
+{
+    /* Delay: 250 ms times 1 + bits 5-6. Period: (8 + bits 0-2) times
+       2 ^ bits 3-4 times 1/240 s, from 30 to 2 characters per second. */
+    keyboard_set_repeat((((rate >> 5) & 3) + 1) * 250000,
+                        (uint32_t) ((((uint64_t) (8 + (rate & 7))) << ((rate >> 3) & 3)) * 1000000ULL / 240));
+}
+
+void
+keyboard_repeat_host_start(uint32_t *last_ms)
+{
+    *last_ms = plat_get_ticks();
+}
+
+int
+keyboard_repeat_host_due(uint32_t *last_ms, uint32_t interval_us)
+{
+    uint32_t now = plat_get_ticks();
+
+    if (runctl_fast_forwarding() && (((uint64_t) (uint32_t) (now - *last_ms) * 1000ULL) < interval_us))
+        return 0;
+
+    *last_ms = now;
+    return 1;
+}
 
 void
 keyboard_toggle_override(void)
@@ -183,6 +296,13 @@ keyboard_init(void)
     keyboard_set_input_handler(NULL, NULL);
 
     timer_add(&kbd_ledblink_timer, kbd_ledblink_timer_tick, NULL, 0);
+
+    /* Keyboards without a typematic setting of their own: half a second,
+       then ten a second, as the IBM PC and XT keyboards. */
+    keyboard_set_repeat(500000, 100000);
+    atomic_store_explicit(&rpt_req, 0, memory_order_relaxed);
+    rpt_seen = 0;
+    timer_add(&rpt_timer, kbd_repeat_tick, NULL, 0);
 
     memset(keyboard_set3_flags, 0x00, sizeof(keyboard_set3_flags));
     keyboard_set3_all_repeat = 0;
@@ -228,34 +348,76 @@ fake_shift_needed(uint16_t scan)
     }
 }
 
-void
-key_process(uint16_t scan, int down)
+/* Whether a key repeats while held: every key that has a break code (the
+   Pause key is make only), and in scan code set 3 those the guest set to
+   typematic. */
+static int
+key_repeats(const scancode *codes, uint16_t scan)
+{
+    if ((codes[scan].mk[0] == 0) || (codes[scan].brk[0] == 0))
+        return 0;
+
+    /* TODO: The keyboard controller needs to report the AT flag to us here. */
+    if (is286 && ((keyboard_mode & 3) == 3))
+        return keyboard_set3_all_repeat || (keyboard_set3_flags[codes[scan].mk[0]] & 1);
+
+    return 1;
+}
+
+/* Under keyboard_input_lock. A key pressed stops the repeat of the previous
+   one, as on a real keyboard, whether or not it repeats itself. */
+static void
+repeat_press(uint16_t scan, int repeats)
+{
+    uint32_t req = 0;
+
+    if (repeats) {
+        rpt_gen = (rpt_gen + 1) & 0x7fff;
+        req     = RPT_VALID | (rpt_gen << 16) | scan;
+    }
+    atomic_store_explicit(&rpt_req, req, memory_order_release);
+}
+
+/* Under keyboard_input_lock. */
+static void
+repeat_release(uint16_t scan)
+{
+    uint32_t req = atomic_load_explicit(&rpt_req, memory_order_relaxed);
+
+    if ((req & RPT_VALID) && ((req & 0x1ff) == scan))
+        atomic_store_explicit(&rpt_req, 0, memory_order_release);
+}
+
+static void
+key_process_locked(uint16_t scan, int down)
 {
     const scancode *codes = scan_table;
     int             c;
-    int             handled;
+    int             was_down;
 
-    if (!keyboard_scan)
-        return;
-
-    scan = scancode_config_map[scan];
-
-    if (keyboard_input_lock != NULL)
-        thread_wait_mutex(keyboard_input_lock);
-    handled = (keyboard_input_handler != NULL);
-    if (handled) {
+    if (keyboard_input_handler != NULL) {
         oldkey[scan] = down;
         keyboard_input_handler(scan, down, keyboard_input_priv);
-    }
-    if (keyboard_input_lock != NULL)
-        thread_release_mutex(keyboard_input_lock);
-    if (handled)
         return;
+    }
 
     if (!codes || !keyboard_send)
         return;
 
+    was_down     = oldkey[scan];
     oldkey[scan] = down;
+
+    /* A press of a key that is already down is the host's key repeat. The
+       emulated keyboard repeats keys itself unless the user chose the host's,
+       and a keyboard set to have no typematic never repeats. */
+    if (down && was_down && ((keyboard_repeat_mode != KEYBOARD_REPEAT_HOST) || !rpt_delay_us))
+        return;
+
+    if (!down)
+        repeat_release(scan);
+    else if (!was_down)
+        repeat_press(scan, (keyboard_repeat_mode == KEYBOARD_REPEAT_EMULATED) && rpt_delay_us &&
+                           !key5576mode && key_repeats(codes, scan));
 
     kbc_at_log("Key %04X,%d in process\n", scan, down);
 
@@ -325,6 +487,21 @@ key_process(uint16_t scan, int down)
         timer_set_delay_u64(&kbd_ledblink_timer, 500000ULL * TIMER_USEC);
         kbc_at_log("5576-001 key emulation enabled.\n");
     }
+}
+
+void
+key_process(uint16_t scan, int down)
+{
+    if (!keyboard_scan)
+        return;
+
+    scan = scancode_config_map[scan];
+
+    if (keyboard_input_lock != NULL)
+        thread_wait_mutex(keyboard_input_lock);
+    key_process_locked(scan, down);
+    if (keyboard_input_lock != NULL)
+        thread_release_mutex(keyboard_input_lock);
 }
 
 static void
