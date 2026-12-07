@@ -167,6 +167,7 @@ static const char *const hid_mouse_strings[] = {
 
 typedef struct hid_mouse_t {
     usb_dev_t  usb;
+    uint8_t    cfg[HID_MOUSE_CFG_LEN]; /* the configuration descriptor, with the chosen bcdHID */
     uint8_t    protocol; /* 0 boot, 1 report */
     hid_idle_t idle;
     uint8_t    buttons;  /* the buttons in the last report */
@@ -224,7 +225,7 @@ hid_mouse_control(usb_dev_t *usb, const uint8_t *setup, uint8_t *data)
             return USB_DATA_STALL;
         switch (wvalue >> 8) {
             case 0x21:
-                memcpy(data, &hid_mouse_cfg_desc[18], 9);
+                memcpy(data, &dev->cfg[18], 9);
                 return 9;
             case 0x22:
                 memcpy(data, hid_mouse_report_desc, sizeof(hid_mouse_report_desc));
@@ -323,6 +324,25 @@ static const usb_dev_ops_t hid_mouse_ops = {
     .configured = NULL
 };
 
+static const device_config_t hid_version_config[] = {
+    {
+        .name           = "hid_version",
+        .description    = "HID version",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = 0x0111,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description = "1.11", .value = 0x0111 },
+            { .description = "1.0",  .value = 0x0100 },
+            { .description = ""                      }
+        },
+        .bios           = { { 0 } }
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+};
+
 static void *
 hid_mouse_init(const device_t *info)
 {
@@ -331,7 +351,15 @@ hid_mouse_init(const device_t *info)
     dev->usb.name      = "USB Mouse";
     dev->usb.low_speed = 1;
     dev->usb.dev_desc  = hid_mouse_dev_desc;
-    dev->usb.cfg_desc  = hid_mouse_cfg_desc;
+    memcpy(dev->cfg, hid_mouse_cfg_desc, sizeof(dev->cfg));
+    {
+        /* bcdHID of the HID descriptor, which starts at offset 18 */
+        const int bcd = device_get_config_int("hid_version");
+
+        dev->cfg[20] = bcd & 0xff;
+        dev->cfg[21] = bcd >> 8;
+    }
+    dev->usb.cfg_desc  = dev->cfg;
     dev->usb.cfg_len   = HID_MOUSE_CFG_LEN;
     dev->usb.strings   = hid_mouse_strings;
     dev->usb.n_strings = 2;
@@ -369,7 +397,7 @@ const device_t mouse_usb_device = {
     .available     = NULL,
     .speed_changed = NULL,
     .force_redraw  = NULL,
-    .config        = NULL
+    .config        = hid_version_config
 };
 
 /* The boot keyboard report descriptor (HID 1.11 Appendix B.1, p. 59-60 /
@@ -589,6 +617,7 @@ static const uint8_t hid_kbd_usage[0x200] = {
 
 typedef struct hid_kbd_t {
     usb_dev_t  usb;
+    uint8_t    cfg[HID_KBD_CFG_LEN]; /* the configuration descriptor, with the chosen bcdHID */
     uint8_t    protocol; /* 0 boot, 1 report; both send the Appendix B.1 report */
     hid_idle_t idle;
     uint8_t    leds;       /* the last LED Output report */
@@ -724,7 +753,7 @@ hid_kbd_control_locked(hid_kbd_t *dev, const uint8_t *setup, uint8_t *data)
             return USB_DATA_STALL;
         switch (wvalue >> 8) {
             case 0x21:
-                memcpy(data, &hid_kbd_cfg_desc[18], 9);
+                memcpy(data, &dev->cfg[18], 9);
                 return 9;
             case 0x22:
                 memcpy(data, hid_kbd_report_desc, sizeof(hid_kbd_report_desc));
@@ -900,7 +929,15 @@ hid_kbd_init(const device_t *info)
     dev->usb.name      = "USB Keyboard";
     dev->usb.low_speed = 1;
     dev->usb.dev_desc  = hid_kbd_dev_desc;
-    dev->usb.cfg_desc  = hid_kbd_cfg_desc;
+    memcpy(dev->cfg, hid_kbd_cfg_desc, sizeof(dev->cfg));
+    {
+        /* bcdHID of the HID descriptor, which starts at offset 18 */
+        const int bcd = device_get_config_int("hid_version");
+
+        dev->cfg[20] = bcd & 0xff;
+        dev->cfg[21] = bcd >> 8;
+    }
+    dev->usb.cfg_desc  = dev->cfg;
     dev->usb.cfg_len   = HID_KBD_CFG_LEN;
     dev->usb.strings   = hid_kbd_strings;
     dev->usb.n_strings = 2;
@@ -943,7 +980,7 @@ const device_t keyboard_usb_device = {
     .available     = NULL,
     .speed_changed = NULL,
     .force_redraw  = NULL,
-    .config        = NULL
+    .config        = hid_version_config
 };
 
 /* Absolute pointer: a Generic Desktop Mouse collection with absolute X and Y
