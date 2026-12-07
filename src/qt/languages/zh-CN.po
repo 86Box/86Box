@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-07 07:07+0000\n"
+"PO-Revision-Date: 2026-12-07 07:20+0000\n"
 "Last-Translator: Mika Zhang <3404433734@qq.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
@@ -4446,16 +4446,16 @@ msgid "Fill selection"
 msgstr "填充选块"
 
 msgid "Fill %1 bytes from %2 with (hex):"
-msgstr ""
+msgstr "用十六进制值填充从 %2 开始的 %1 个字节:"
 
 msgid "Enter a hex byte from 00 to FF."
 msgstr "输入一个从00到FF范围内的十六进制字节。"
 
 msgid "Filled %1 of %2 bytes with %3 (%4 were not writable RAM or video memory)."
-msgstr ""
+msgstr "已用 %3 填充了 %2 字节中的 %1 字节 (%4 字节不是可写的 RAM 或显存)。"
 
 msgid " Selected: %1 bytes (%2 were skipped)."
-msgstr ""
+msgstr " 已选中: %1 字节 (跳过 %2 字节)。"
 
 msgid "Edit byte"
 msgstr "编辑字节"
@@ -4530,13 +4530,14 @@ msgid "Value, dword"
 msgstr "值（双字）"
 
 msgid "What to look for: raw hex bytes, text, or a hex value stored little-endian, as in the hex view."
-msgstr ""
+msgstr "查找内容: 原始十六进制字节、文本，或按小端序存放的十六进制值 "
+"(与十六进制视图中的一致)。"
 
 msgid "Memory search"
 msgstr "内存搜索"
 
 msgid "Ctrl+F focuses this box; Enter or F3 finds the next match, Shift+F3 the previous."
-msgstr ""
+msgstr "Ctrl+F 聚焦此框， Enter 或 F3 查找下一个匹配，Shift+F3 查找上一个。"
 
 msgid "Find previous"
 msgstr "查找上一个"
