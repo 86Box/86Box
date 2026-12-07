@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-07 06:47+0000\n"
+"PO-Revision-Date: 2026-12-07 07:02+0000\n"
 "Last-Translator: bozoscum <bozoscum@users.noreply.weblate.86box.net>\n"
 "Language-Team: Chinese (Traditional Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hant/>\n"
@@ -1746,7 +1746,7 @@ msgid "FreeDOS(98) boot compatibility"
 msgstr "FreeDOS(98) 開機相容性"
 
 msgid "Unit 0 drive type switches"
-msgstr ""
+msgstr "驅動器單元 0 類型開闗"
 
 msgid "Automatic from image"
 msgstr ""
