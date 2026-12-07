@@ -1,16 +1,17 @@
 /*
- * ImGui SDL backend selection for the SDL frontend's OSD glue.
+ * 86Box    A hypervisor and IBM PC system emulator that specializes in
+ *          running old operating systems and software designed for IBM
+ *          PC systems and compatibles from 1981 through fairly recent
+ *          system designs based on the PCI bus.
  *
- * Includes the SDL2 or SDL3 variant of the ImGui platform backend (and,
- * without the GLES2 shader pipeline, of the SDL_Renderer backend), and maps
- * version-neutral names onto it:
+ *          This file is part of the 86Box distribution.
  *
- *   ImGui_ImplSDLx_*         -> ImGui_ImplSDL2_* / ImGui_ImplSDL3_*
- *   ImGui_ImplSDLRendererX_* -> ImGui_ImplSDLRenderer2_* / ImGui_ImplSDLRenderer3_*
+ *          ImGui SDL2/SDL3 backend name mapping for the SDL frontend's
+ *          OSD glue (C++ only).
  *
- * C++ only. Only our glue (sdl_osd.cpp) includes this; the backend sources
- * themselves are built in the osd_backend target and never see it, nor
- * sdl_compat.h.
+ * Authors: David Hrdlička, <hrdlickadavid@outlook.com>
+ *
+ *          Copyright 2026 David Hrdlička.
  */
 #ifndef SDL_IMGUI_COMPAT_H
 #define SDL_IMGUI_COMPAT_H

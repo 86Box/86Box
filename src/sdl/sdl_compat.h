@@ -1,24 +1,19 @@
 /*
- * SDL2/SDL3 compatibility layer for the SDL frontend.
+ * 86Box    A hypervisor and IBM PC system emulator that specializes in
+ *          running old operating systems and software designed for IBM
+ *          PC systems and compatibles from 1981 through fairly recent
+ *          system designs based on the PCI bus.
  *
- * Code in src/sdl is written against the SDL3 API and includes this header
- * instead of <SDL3/SDL.h>. Every difference between the two versions lives
- * here, so the frontend itself has no USE_SDL2_LIB checks:
+ *          This file is part of the 86Box distribution.
  *
- *  - Names SDL2 lacks get an SDL3-named alias or inline (SDL_EVENT_*,
- *    SDL_Mutex, SDL_GetCurrentThreadID, ...).
- *  - Calls that exist in both versions under the same name but with a
- *    different return convention (SDL2: int, 0 on success; SDL3: bool) go
- *    through an SDLCompat_* wrapper that returns SDL3-style bool.
- *  - Structural differences (event layout, fullscreen, window placement,
- *    renderer creation, ...) get SDLCompat_* helpers.
+ *          SDL2/SDL3 compatibility layer for the SDL frontend. Code in
+ *          src/sdl is written against the SDL3 API and includes this
+ *          header instead of <SDL3/SDL.h>; the ImGui backend sources
+ *          must never include it.
  *
- * Only the frontend's own sources include this; the ImGui backend sources
- * (src/osd/imgui/imgui_impl_*.cpp) must never see it, as the aliases would
- * clash with their own SDL2/SDL3 code. ImGui backend names are mapped
- * separately in sdl_imgui_compat.h.
+ * Authors: David Hrdlička, <hrdlickadavid@outlook.com>
  *
- * Usable from C and C++.
+ *          Copyright 2026 David Hrdlička.
  */
 #ifndef SDL_COMPAT_H
 #define SDL_COMPAT_H
