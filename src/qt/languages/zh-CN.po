@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-07 07:20+0000\n"
+"PO-Revision-Date: 2026-12-07 07:28+0000\n"
 "Last-Translator: Mika Zhang <3404433734@qq.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
@@ -4558,13 +4558,13 @@ msgid "Find previous"
 msgstr "查找上一个"
 
 msgid "Search upwards from the selection (Shift+F3)"
-msgstr ""
+msgstr "从选块向上搜索 (Shift+F3)"
 
 msgid "Find next"
 msgstr "查找下一个"
 
 msgid "Search downwards from the selection (F3)"
-msgstr ""
+msgstr "从选块向下搜索 (F3)"
 
 msgid "Range…"
 msgstr "范围…"
@@ -4648,16 +4648,16 @@ msgid "Debugger command"
 msgstr "调试器命令"
 
 msgid "help — commands; Up/Down — history; . — selected address"
-msgstr ""
+msgstr "help — 命令， Up/Down — 历史， . — 选中地址"
 
 msgid "Commands share the memory viewer's address space and selection. Type help for commands."
 msgstr "调试器命令与内存查看器共享地址空间及选块。输入help以显示命令帮助。"
 
 msgid "Let the processor run (F5)"
-msgstr ""
+msgstr "让处理器运行 (F5)"
 
 msgid "Stop the processor at the next instruction (F5)"
-msgstr ""
+msgstr "在下一条指令处暂停处理器 (F5)"
 
 msgid "Too many breakpoints."
 msgstr "断点过多。"
@@ -4672,19 +4672,19 @@ msgid "Stopped at a breakpoint."
 msgstr "已在断点处停止。"
 
 msgid "Stopped after stepping."
-msgstr ""
+msgstr "单步执行后已停止。"
 
 msgid "Stopped."
 msgstr "已停止。"
 
 msgid "Stepping…"
-msgstr ""
+msgstr "正在单步执行…"
 
 msgid "Running."
 msgstr "正在运行。"
 
 msgid "The emulator is paused; resume it to run or step."
-msgstr ""
+msgstr "模拟器已暂停，恢复后才能运行或单步执行。"
 
 msgid "The dynamic recompiler is off while this window is open."
 msgstr "当此窗口打开时动态重编译已被禁用。"
@@ -4693,7 +4693,7 @@ msgid "Enter an address."
 msgstr "请输入一个地址。"
 
 msgid "The selector cannot be looked up."
-msgstr ""
+msgstr "无法查询该选择子。"
 
 msgid "Unknown segment \"%1\"."
 msgstr "未知段“%1”。"
