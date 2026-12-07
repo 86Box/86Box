@@ -43,6 +43,8 @@ private slots:
 
     void on_checkBoxVoodoo_stateChanged(int state);
     void on_pushButtonConfigureVoodoo_clicked();
+
+    void on_pushButtonConfigureCaptureCard_clicked();
     void on_checkBoxPowerVR_stateChanged(int state);
     void on_pushButtonConfigurePowerVR_clicked();
 
@@ -68,6 +70,7 @@ private:
 
     int                  gfxcard_cfg_changed[VIDEOCARD_MAX] = { 0, 0 };
     int                  voodoo_cfg_changed                 = 0;
+    int                  capture_card_cfg_changed           = 0;
     int                  powervr_cfg_changed                = 0;
     int                  ibm8514_cfg_changed                = 0;
     int                  xga_cfg_changed                    = 0;
@@ -83,6 +86,7 @@ private:
 
     void configureVideoDevice(const _device_ *device, int slot, int instance);
     void updateVideoInputVisibility();
+    void updateCaptureCardConfigure();
     int  selectedCaptureCard() const;
     void updateVideoInputControls();
     void updateVideoInputStatus();

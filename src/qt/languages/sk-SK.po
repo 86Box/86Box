@@ -225,6 +225,21 @@ msgstr ""
 msgid "The channel TV tuners receive the video input on, as an RF modulator of the standard's region would output it, when no TV stations are set up."
 msgstr ""
 
+msgid "Aspect ratio:"
+msgstr ""
+
+msgid "How pictures from images, video files and streams are fitted into the 4:3 video frame."
+msgstr ""
+
+msgid "Letterbox"
+msgstr ""
+
+msgid "Stretch to 4:3"
+msgstr ""
+
+msgid "Stretch to 16:9 with letterbox"
+msgstr ""
+
 msgid "Image file:"
 msgstr ""
 
@@ -5999,4 +6014,7 @@ msgid "A00 (Japanese)"
 msgstr ""
 
 msgid "A02 (European)"
+msgstr ""
+
+msgid "FM radio"
 msgstr ""

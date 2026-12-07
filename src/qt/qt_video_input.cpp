@@ -125,8 +125,8 @@ fillFrameOut(const std::shared_ptr<SharedFrame> &frame, video_input_frame_t *out
  * on a worker thread, so the emulation thread only swaps pointers. */
 class ImageSource final : public QThread, public HostSource {
 public:
-    ImageSource(QString path, video_input_standard_t standard)
-        : path(std::move(path)), standard(standard), is50Hz(video_input_standard_is_50hz(standard))
+    ImageSource(QString path, video_input_standard_t standard, int aspect)
+        : path(std::move(path)), standard(standard), is50Hz(video_input_standard_is_50hz(standard)), aspect(aspect)
     {
     }
 
@@ -270,7 +270,7 @@ private:
         f->stride   = VIDEO_INPUT_WIDTH * 2u;
         f->standard = standard;
         f->sequence = seq;
-        f->uyvy     = qt_video_input_image_to_uyvy(img, is50Hz);
+        f->uyvy     = qt_video_input_image_to_uyvy(img, is50Hz, aspect);
         return f;
     }
 
@@ -303,6 +303,7 @@ private:
     const QString                path;
     const video_input_standard_t standard;
     const bool                   is50Hz;
+    const int                    aspect;
     bool                         animated = false;
 
     /* Worker-owned after open(). */
@@ -898,9 +899,9 @@ private:
  * are (n - 1) frame periods and s / 48000 s into it, on every loop. */
 class FfmpegSource final : public QThread, public HostSource {
 public:
-    FfmpegSource(QString executable, QString input, bool network, video_input_standard_t standard)
+    FfmpegSource(QString executable, QString input, bool network, video_input_standard_t standard, int aspect)
         : executable(executable), input(input), network(network), standard(standard),
-          is50Hz(video_input_standard_is_50hz(standard))
+          is50Hz(video_input_standard_is_50hz(standard)), aspect(aspect)
     {
     }
 
@@ -1061,12 +1062,21 @@ private:
     {
         const uint32_t height    = is50Hz ? VIDEO_INPUT_PAL_HEIGHT : VIDEO_INPUT_NTSC_HEIGHT;
         const int      frameSize = static_cast<int>(VIDEO_INPUT_WIDTH * height * 2u);
+        /* The picture's area in the frame: all of it, or a 16:9 band
+         * (3/4 of the 4:3 frame's height). Letterbox fits the source into
+         * it keeping its aspect ratio; the stretch modes fill it. */
+        const uint32_t picHeight = (aspect == VIDEO_INPUT_ASPECT_STRETCH_169) ? (height * 3u / 4u) & ~1u : height;
+        const QString  fit       = (aspect == VIDEO_INPUT_ASPECT_LETTERBOX)
+                                       ? QStringLiteral(":force_original_aspect_ratio=decrease:force_divisible_by=2")
+                                       : QString();
         const QString  filter    = QStringLiteral(
-            "fps=%1:start_time=0,scale=%2:%3:force_original_aspect_ratio=decrease:force_divisible_by=2"
+            "fps=%1:start_time=0,scale=%2:%4%5"
             ":out_color_matrix=bt601:out_range=tv,pad=%2:%3:(ow-iw)/2:(oh-ih)/2,setsar=1")
                                       .arg(is50Hz ? QStringLiteral("25") : QStringLiteral("30000/1001"))
                                       .arg(VIDEO_INPUT_WIDTH)
-                                      .arg(height);
+                                      .arg(height)
+                                      .arg(picHeight)
+                                      .arg(fit);
         /* FFmpeg refuses an output with no streams, so a source without
          * audio is retried without the audio output. */
         bool withAudio = true;
@@ -1392,6 +1402,7 @@ private:
     bool                         network;
     const video_input_standard_t standard;
     const bool                   is50Hz;
+    const int                    aspect;
     bool                         paused = false;
     bool                         decoderDone = false; /* run() has returned */
     uint64_t                     sequence = 0;
@@ -1486,7 +1497,7 @@ openHostSource(const video_input_config_t *cfg, char *errBuf, size_t errSize)
             writeErr(errBuf, errSize, QObject::tr("Image file was not found."));
             return nullptr;
         }
-        auto src = std::make_unique<ImageSource>(fi.absoluteFilePath(), standard);
+        auto src = std::make_unique<ImageSource>(fi.absoluteFilePath(), standard, cfg->aspect);
         if (!src->open(errBuf, errSize))
             return nullptr;
         return static_cast<HostSource *>(src.release());
@@ -1518,7 +1529,7 @@ openHostSource(const video_input_config_t *cfg, char *errBuf, size_t errSize)
             }
             input = fi.absoluteFilePath();
         }
-        auto *src = new FfmpegSource(exe, input, network, standard);
+        auto *src = new FfmpegSource(exe, input, network, standard, cfg->aspect);
         src->start();
         return static_cast<HostSource *>(src);
     }
@@ -1598,18 +1609,22 @@ qt_video_input_supported_image_extensions()
 }
 
 QByteArray
-qt_video_input_image_to_uyvy(const QImage &image, bool pal)
+qt_video_input_image_to_uyvy(const QImage &image, bool pal, int aspect)
 {
     const int dstW = static_cast<int>(VIDEO_INPUT_WIDTH);
     const int dstH = static_cast<int>(pal ? VIDEO_INPUT_PAL_HEIGHT : VIDEO_INPUT_NTSC_HEIGHT);
+    /* The picture's area: the whole frame, or a 16:9 band of it. */
+    const int picH = (aspect == VIDEO_INPUT_ASPECT_STRETCH_169) ? ((dstH * 3 / 4) & ~1) : dstH;
 
     QImage canvas(dstW, dstH, QImage::Format_RGB888);
     canvas.fill(Qt::black);
 
     if (!image.isNull()) {
-        QImage scaled = (image.width() == dstW && image.height() == dstH)
+        const Qt::AspectRatioMode mode = (aspect == VIDEO_INPUT_ASPECT_LETTERBOX) ? Qt::KeepAspectRatio
+                                                                                  : Qt::IgnoreAspectRatio;
+        QImage scaled = (image.width() == dstW && image.height() == picH)
                             ? image
-                            : image.scaled(dstW, dstH, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+                            : image.scaled(dstW, picH, mode, Qt::SmoothTransformation);
         const int ox = (dstW - scaled.width()) / 2;
         const int oy = (dstH - scaled.height()) / 2;
         QPainter  painter(&canvas);

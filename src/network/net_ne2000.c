@@ -9,6 +9,7 @@
  *          Implementation of the following network controllers:
  *              - Novell NE1000 (ISA 8-bit);
  *              - Novell NE2000 (ISA 16-bit);
+ *              - Melco LGY-98 (C-bus 16-bit);
  *              - Novell NE/2 compatible (NetWorth Inc. Ethernext/MC) (MCA 16-bit);
  *              - Realtek RTL8019AS (ISA 16-bit, PnP);
  *              - Realtek RTL8029AS (PCI).
@@ -66,6 +67,9 @@
 #include <86box/net_dp8390.h>
 #include <86box/net_ne2000.h>
 #include <86box/nmc93cxx.h>
+#include <86box/nvr.h>
+#include <86box/ini.h>
+#include <86box/config.h>
 #include <86box/isapnp.h>
 #include <86box/plat_fallthrough.h>
 #include <86box/plat_unused.h>
@@ -102,6 +106,8 @@ typedef struct nic_t {
     uint8_t     pci_regs[PCI_REGSIZE];
 
     uint8_t     maclocal[6]; /* configured MAC (local) address */
+    uint8_t     lgy98_eeprom_ctrl;
+    uint8_t     lgy98_io_active;
 
     /* POS registers, MCA boards only */
     uint8_t     pos_regs[8];
@@ -131,6 +137,17 @@ typedef struct nic_t {
     nmc93cxx_eeprom_t *eeprom;
 } nic_t;
 
+static void nic_ioset(nic_t *dev, uint16_t addr);
+static void nic_ioremove(nic_t *dev, uint16_t addr);
+
+/* Board IDs also include C-bus devices; do not infer RTL features from order. */
+static int
+nic_is_rtl80x9(const nic_t *dev)
+{
+    return (dev->board == NE2K_RTL8019AS_PNP) ||
+           (dev->board == NE2K_DE220P) || (dev->board == NE2K_RTL8029AS);
+}
+
 #ifdef ENABLE_NE2K_LOG
 int ne2k_do_log = ENABLE_NE2K_LOG;
 
@@ -158,6 +175,9 @@ nic_interrupt(void *priv, int set)
     if (!dev->irq_level)
         set    ^= 1;
 
+    if (dev->board == NE2K_LGY98)
+        dev->irq_state = !!set;
+
     if (dev->board == NE2K_RTL8019AS_PNP)
         enabled = dev->config1 & 0x80;
 
@@ -174,6 +194,227 @@ nic_interrupt(void *priv, int set)
                 picintc(1 << dev->base_irq);
         } else if (dev->base_irq != 0x02)
             picintc(1 << dev->base_irq);
+    }
+}
+
+/* The configuration utility stores a polynomial remainder in word 63.
+   Input words are little-endian in the image, shifted most significant bit
+   first. The incoming bit enters bit 0 before the old top bit is reduced. */
+static uint16_t
+lgy98_eeprom_checksum(const uint8_t *data)
+{
+    uint16_t sum = 0;
+
+    for (int word = 0; word < 63; word++) {
+        uint16_t value = data[word * 2] | (data[word * 2 + 1] << 8);
+
+        for (int bit = 15; bit >= 0; bit--) {
+            int top = sum & 0x8000;
+
+            sum = (sum << 1) | ((value >> bit) & 1);
+            if (top)
+                sum ^= 0x1021;
+        }
+    }
+
+    return sum;
+}
+
+static uint8_t
+lgy98_irq_mask(int irq)
+{
+    switch (irq) {
+        case 3:
+            return 0x01;
+        case 5:
+            return 0x02;
+        case 6:
+            return 0x04;
+        case 12:
+            return 0x20;
+        default:
+            return 0;
+    }
+}
+
+/* Factory contents reconstructed from the 128-byte dump of the original
+   card (ORIG.EEP). The dump is a 64-word, little-endian 93C46 image; words
+   51 and 52-55 are preserved byte-for-byte because their semantics are not
+   established. The MAC is replaced from dev->maclocal so a configured MAC
+   stays coherent with the PROM and both EEPROM copies. */
+static const uint8_t lgy98_factory_eeprom[128] = {
+    0x40, 0x00, 0x38, 0x26, 0xec, 0xa6, 0xd0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x01, 0x00, 0x68, 0xde, 0x92, 0x37, 0x68, 0xde, 0x92, 0x37,
+    0x4c, 0x47, 0x59, 0x39, 0x38, 0x2d, 0x44, 0x54, 0x40, 0x00, 0x38, 0x26, 0xec, 0xa6, 0xe2, 0x65,
+};
+
+/* The LGY-98 address PROM is a separate 32-byte device from the 93C46.
+   The MAC appears twice at even offsets; odd offsets carry board marker
+   bytes (0x66 at 1/17, 0x62 elsewhere). Those markers are preserved
+   verbatim and only the two MAC copies are rebuilt from maclocal. */
+static const uint8_t lgy98_factory_prom[32] = {
+    0x00, 0x66, 0x40, 0x62, 0x26, 0x62, 0x38, 0x62,
+    0xa6, 0x62, 0xec, 0x62, 0x57, 0x62, 0x57, 0x62,
+    0x00, 0x66, 0x40, 0x62, 0x26, 0x62, 0x38, 0x62,
+    0xa6, 0x62, 0xec, 0x62, 0x57, 0x62, 0x57, 0x62
+};
+
+static void
+lgy98_prom_defaults(nic_t *dev)
+{
+    uint8_t prom[32];
+
+    memcpy(prom, lgy98_factory_prom, sizeof(prom));
+    for (int i = 0; i < 6; i++) {
+        prom[i * 2]        = dev->maclocal[i];
+        prom[16 + (i * 2)] = dev->maclocal[i];
+    }
+    dp8390_set_prom(dev->dp8390, prom, sizeof(prom));
+}
+
+static void
+lgy98_eeprom_defaults(nic_t *dev)
+{
+    uint8_t *data = dev->eeprom_data;
+
+    memcpy(data, lgy98_factory_eeprom, sizeof(lgy98_factory_eeprom));
+
+    /* Each MAC octet pair is stored high byte first in a little-endian
+       16-bit word: 00:40:26:38:A6:EC becomes 40 00 38 26 EC A6. */
+    data[0x00] = data[0x78] = dev->maclocal[1];
+    data[0x01] = data[0x79] = dev->maclocal[0];
+    data[0x02] = data[0x7a] = dev->maclocal[3];
+    data[0x03] = data[0x7b] = dev->maclocal[2];
+    data[0x04] = data[0x7c] = dev->maclocal[5];
+    data[0x05] = data[0x7d] = dev->maclocal[4];
+
+    data[0x06] = dev->base_address & 0xff;
+    data[0x07] = dev->base_address >> 8;
+    data[0x0c] = lgy98_irq_mask(dev->base_irq);
+
+    uint16_t sum = lgy98_eeprom_checksum(data);
+    data[0x7e] = sum & 0xff;
+    data[0x7f] = sum >> 8;
+}
+
+/* Read the former menu values only to locate an old per-resource image.
+   They no longer configure the card. A per-card image always takes precedence.
+   Never alter guest-written data or repair its checksum; only the exact old
+   synthetic image is upgraded. */
+static void
+lgy98_eeprom_migrate(nic_t *dev, char *filename, const device_t *info, int inst)
+{
+    FILE            *fp = nvr_fopen(filename, "rb");
+    device_context_t context;
+    char             legacy_filename[1024];
+    uint8_t          data[128];
+    uint8_t          old_default[128] = { 0 };
+
+    if (fp != NULL) {
+        fclose(fp);
+        return;
+    }
+
+    device_set_context(&context, info, inst);
+    int base = config_get_hex16(context.name, "base", dev->base_address);
+    int irq  = config_get_int(context.name, "irq", dev->base_irq);
+
+    if ((base < 0) || (base > 0x70d0) || ((base & 0x0fff) != 0x00d0) || !lgy98_irq_mask(irq))
+        return;
+
+    snprintf(legacy_filename, sizeof(legacy_filename),
+             "nmc93cxx_eeprom_lgy98_%d_%04x_%d.nvr",
+             inst, base, irq);
+    fp = nvr_fopen(legacy_filename, "rb");
+    if (fp == NULL)
+        return;
+
+    size_t count = fread(data, 1, sizeof(data), fp);
+    fclose(fp);
+    if (count != sizeof(data))
+        return;
+
+    /* Reconstruct the complete image written by the earlier model. It used
+       only the OUI in both copies, the configured base/IRQ and the board
+       name "DM", with the old zero/FF fill. The checksum was then stored in
+       the last word, so reproduce that too before comparing. */
+    memset(old_default, 0, sizeof(old_default));
+    memset(old_default + 18, 0xff, 94);
+    old_default[0x00] = old_default[0x78] = 0x40;
+    old_default[0x03] = old_default[0x7b] = 0x26;
+    old_default[0x06] = base & 0xff;
+    old_default[0x07] = base >> 8;
+    old_default[0x0c] = lgy98_irq_mask(irq);
+    old_default[0x76] = 0x44;
+    old_default[0x77] = 0x4d;
+    uint16_t old_sum = lgy98_eeprom_checksum(old_default);
+    old_default[0x7e] = old_sum & 0xff;
+    old_default[0x7f] = old_sum >> 8;
+
+    if (memcmp(data, old_default, sizeof(data)) != 0) {
+        dev->base_address = base;
+        dev->base_irq     = irq;
+        memcpy(dev->eeprom_data, data, sizeof(data));
+    } else {
+        /* A legacy synthetic image recorded 10D0; the real ORIG.EEP says 00D0. */
+        lgy98_eeprom_defaults(dev);
+    }
+}
+
+/* LGYSETUP and the Windows configuration DLL issue 62h to BASE+30Dh
+   after programming the EEPROM. Reload only the established I/O and IRQ
+   fields. Software follows 62h with 0Ah at the same port; the exact
+   hardware switching edge and delay have not been established. */
+static void
+lgy98_config_load(nic_t *dev)
+{
+    const uint16_t *data = nmc93cxx_eeprom_data(dev->eeprom);
+    uint16_t        base = data[3];
+    int             irq  = dev->base_irq;
+
+    if ((base & 0x8fff) == 0x00d0) {
+        if (dev->lgy98_io_active && (base != dev->base_address))
+            nic_ioremove(dev, dev->base_address);
+        dev->base_address = base;
+    } else {
+        nelog(1, "%s: unsupported EEPROM I/O base %04X\n", dev->name, base);
+    }
+
+    if (!dev->lgy98_io_active)
+        nic_ioset(dev, dev->base_address);
+
+    switch (data[6] & 0x27) {
+        case 0x00: /* No interrupt selected. */
+            irq = 2;
+            break;
+        case 0x01:
+            irq = 3;
+            break;
+        case 0x02:
+            irq = 5;
+            break;
+        case 0x04:
+            irq = 6;
+            break;
+        case 0x20:
+            irq = 12;
+            break;
+        default:
+            nelog(1, "%s: unsupported EEPROM IRQ mask %04X\n", dev->name, data[6]);
+            break;
+    }
+
+    if (irq != dev->base_irq) {
+        int pending = dev->irq_state;
+
+        nic_interrupt(dev, 0);
+        dev->base_irq = irq;
+        nic_interrupt(dev, pending);
     }
 }
 
@@ -201,12 +442,23 @@ nic_reset(void *priv)
 
     nelog(1, "%s: reset\n", dev->name);
 
+    if (dev->board == NE2K_LGY98)
+        dev->irq_level = 0x02;
+
     dp8390_reset(dev->dp8390);
 
-    if (dev->board >= NE2K_RTL8019AS_PNP)
+    if (nic_is_rtl80x9(dev))
         nic_config_reset(priv);
     else
         dev->irq_level         = 0x02;
+
+    if (dev->board == NE2K_LGY98) {
+        dev->lgy98_eeprom_ctrl = 0x0a;
+        if (dev->eeprom != NULL) {
+            nmc93cxx_eeprom_write(dev->eeprom, false, true, true);
+            lgy98_config_load(dev);
+        }
+    }
 }
 
 static void
@@ -216,7 +468,7 @@ nic_soft_reset(void *priv)
 
     dp8390_soft_reset(dev->dp8390);
 
-    if (dev->board >= NE2K_RTL8019AS_PNP)
+    if (nic_is_rtl80x9(dev))
         nic_config_reset(priv);
     else
         dev->irq_level         = 0x02;
@@ -280,6 +532,10 @@ asic_read(nic_t *dev, uint32_t off, unsigned int len)
 
             /* If all bytes have been written, signal remote-DMA complete */
             if (dev->dp8390->remote_bytes == 0) {
+                /* Return remote DMA to idle for LGY-98 compatibility.
+                   The board-specific completion behavior needs real-card verification. */
+                if (dev->board == NE2K_LGY98)
+                    dev->dp8390->CR.rdma_cmd = 4;
                 nelog(3, "%s: DMA read: done (%i)\n", dev->name, dev->dp8390->IMR.rdma_inte);
                 dev->dp8390->ISR.rdma_done = 1;
                 if (dev->dp8390->IMR.rdma_inte)
@@ -340,6 +596,8 @@ asic_write(nic_t *dev, uint32_t off, uint32_t val, unsigned len)
 
             /* If all bytes have been written, signal remote-DMA complete */
             if (dev->dp8390->remote_bytes == 0) {
+                if (dev->board == NE2K_LGY98)
+                    dev->dp8390->CR.rdma_cmd = 4;
                 dev->dp8390->ISR.rdma_done = 1;
                 if (dev->dp8390->IMR.rdma_inte)
                     nic_interrupt(dev, 1);
@@ -358,7 +616,7 @@ page3_read(nic_t *dev, uint32_t off, UNUSED(unsigned int len))
 {
     uint8_t ret = 0x00;
 
-    if (dev->board >= NE2K_RTL8019AS_PNP)
+    if (nic_is_rtl80x9(dev))
         switch (off) {
             default:
                 break;
@@ -454,7 +712,7 @@ page3_write(nic_t *dev, uint32_t off, uint32_t val, UNUSED(unsigned len))
 {
     int cfg_write_enable = ((dev->_9346cr & 0xc0) == 0xc0);
 
-    if (dev->board >= NE2K_RTL8019AS_PNP) {
+    if (nic_is_rtl80x9(dev)) {
         nelog(3, "%s: Page3 write to register 0x%02x, len=%u, value=0x%04x\n",
               dev->name, off, len, val);
 
@@ -531,6 +789,35 @@ nic_read(nic_t *dev, uint32_t addr, unsigned len)
 
     nelog(3, "%s: read addr %x, len %d\n", dev->name, addr, len);
 
+    /* LGY-98: contiguous 8390 registers, data at +200h, reset at +300h,
+       identification and serial EEPROM at +30Ah..+30Dh. The reset port
+       is read and then written by the vendor drivers. Its return value
+       is unverified; retain FFh as for other undecoded control ports. */
+    if (dev->board == NE2K_LGY98) {
+        switch (off) {
+            case 0x200:
+                return asic_read(dev, 0, len);
+            case 0x300:
+                nic_soft_reset(dev);
+                nic_interrupt(dev, 0);
+                return 0xff;
+            case 0x30a:
+                return 0x00;
+            case 0x30b:
+                return 0x40;
+            case 0x30c:
+                return 0x26;
+            case 0x30d:
+                /* Active serial reads return 06h/07h, idle reads 0Bh. */
+                return ((dev->lgy98_eeprom_ctrl & 0x04) ? 0x06 : 0x0a) |
+                       nmc93cxx_eeprom_read(dev->eeprom);
+            default:
+                if (off >= 0x10)
+                    return 0xff;
+                break;
+        }
+    }
+
     if (off >= 0x10)
         retval = asic_read(dev, off - 0x10, len);
     else if (off == 0x00)
@@ -583,6 +870,30 @@ nic_write(nic_t *dev, uint32_t addr, uint32_t val, unsigned len)
 
     nelog(3, "%s: write addr %x, value %x len %d\n", dev->name, addr, val, len);
 
+    if (dev->board == NE2K_LGY98) {
+        switch (off) {
+            case 0x200:
+                asic_write(dev, 0, val, len);
+                return;
+            case 0x300:
+                /* Drivers write the reset-port value back. Its additional
+                   write-side effects have not been established. */
+                return;
+            case 0x30d:
+                /* 93C46: bit 2 = CS, bit 3 = SK, bit 1 = DI. */
+                dev->lgy98_eeprom_ctrl = val;
+                nmc93cxx_eeprom_write(dev->eeprom, !!(val & 0x04),
+                                     !!(val & 0x08), !!(val & 0x02));
+                if ((val & 0xff) == 0x62)
+                    lgy98_config_load(dev);
+                return;
+            default:
+                if (off >= 0x10)
+                    return;
+                break;
+        }
+    }
+
     /* The high 16 bytes of i/o space are for the ne2000 asic -
        the low 16 bytes are for the DS8390, with the current
        page being selected by the PS0,PS1 registers in the
@@ -629,9 +940,6 @@ nic_writel(uint16_t addr, uint32_t val, void *priv)
 {
     nic_write((nic_t *) priv, addr, val, 4);
 }
-
-static void nic_ioset(nic_t *dev, uint16_t addr);
-static void nic_ioremove(nic_t *dev, uint16_t addr);
 
 static void
 nic_pnp_config_changed(uint8_t ld, isapnp_device_config_t *config, void *priv)
@@ -731,7 +1039,15 @@ nic_pnp_write_vendor_reg(uint8_t ld, uint8_t reg, uint8_t val, void *priv)
 static void
 nic_ioset(nic_t *dev, uint16_t addr)
 {
-    if (dev->is_pci) {
+    if (dev->board == NE2K_LGY98) {
+        io_sethandler(addr, 16, nic_readb, NULL, NULL,
+                      nic_writeb, NULL, NULL, dev);
+        io_sethandler(addr + 0x200, 1, nic_readb, nic_readw, NULL,
+                      nic_writeb, nic_writew, NULL, dev);
+        io_sethandler(addr + 0x300, 16, nic_readb, NULL, NULL,
+                      nic_writeb, NULL, NULL, dev);
+        dev->lgy98_io_active = 1;
+    } else if (dev->is_pci) {
         io_sethandler(addr, 32,
                       nic_readb, nic_readw, nic_readl,
                       nic_writeb, nic_writew, nic_writel, dev);
@@ -754,7 +1070,15 @@ nic_ioset(nic_t *dev, uint16_t addr)
 static void
 nic_ioremove(nic_t *dev, uint16_t addr)
 {
-    if (dev->is_pci) {
+    if (dev->board == NE2K_LGY98) {
+        io_removehandler(addr, 16, nic_readb, NULL, NULL,
+                         nic_writeb, NULL, NULL, dev);
+        io_removehandler(addr + 0x200, 1, nic_readb, nic_readw, NULL,
+                         nic_writeb, nic_writew, NULL, dev);
+        io_removehandler(addr + 0x300, 16, nic_readb, NULL, NULL,
+                         nic_writeb, NULL, NULL, dev);
+        dev->lgy98_io_active = 0;
+    } else if (dev->is_pci) {
         io_removehandler(addr, 32,
                          nic_readb, nic_readw, nic_readl,
                          nic_writeb, nic_writew, nic_writel, dev);
@@ -1091,7 +1415,13 @@ nic_init(const device_t *info)
     dev->name  = info->name;
     dev->board = info->local;
 
-    if (dev->board >= NE2K_RTL8019AS_PNP) {
+    if (dev->board == NE2K_LGY98) {
+        /* Match the original card in the reference machine: I/O base 00D0,
+           IRQ 3. The EEPROM below can still reload a different supported
+           base/IRQ after 62h/0Ah, as on the real card. */
+        dev->base_address = 0x00d0;
+        dev->base_irq     = 3;
+    } else if (nic_is_rtl80x9(dev)) {
         dev->base_address = 0x340;
         dev->base_irq     = 12;
         if (dev->board == NE2K_RTL8029AS) {
@@ -1118,7 +1448,10 @@ nic_init(const device_t *info)
         }
     }
 
-    /* See if we have a local MAC address configured. */
+    /* See if we have a local MAC address configured.  The LGY-98 follows
+       the NE2000 convention: mac = -1 means generate a random station address
+       and write it back to the configuration.  Pin mac explicitly to
+       38:a6:ec when reproducing ORIG.EEP and ORIG.PRO. */
     mac = device_get_config_mac("mac", -1);
 
     /* Set up our BIA. */
@@ -1193,6 +1526,16 @@ nic_init(const device_t *info)
             dp8390_mem_alloc(dev->dp8390, 0x4000, 0x4000);
             break;
 
+        case NE2K_LGY98:
+            dev->maclocal[0] = 0x00; /* 00:40:26 (Melco OUI) */
+            dev->maclocal[1] = 0x40;
+            dev->maclocal[2] = 0x26;
+            dp8390_set_defaults(dev->dp8390, DP8390_FLAG_EVEN_MAC |
+                                DP8390_FLAG_CHECK_CR | DP8390_FLAG_CLEAR_IRQ);
+            dp8390_mem_alloc(dev->dp8390, 0x4000,
+                             device_get_config_int("ram_size"));
+            break;
+
         case NE2K_ETHERNEXT_MC:
             dev->maclocal[0] = 0x00; /* 00:00:D8 (Networth Inc. OID) */
             dev->maclocal[1] = 0x00;
@@ -1261,6 +1604,8 @@ nic_init(const device_t *info)
     }
 
     memcpy(dev->dp8390->physaddr, dev->maclocal, sizeof(dev->maclocal));
+    if (dev->board == NE2K_LGY98)
+        lgy98_prom_defaults(dev);
 
     nelog(2, "%s: I/O=%04x, IRQ=%d, MAC=%02x:%02x:%02x:%02x:%02x:%02x\n",
           dev->name, dev->base_address, dev->base_irq,
@@ -1271,13 +1616,14 @@ nic_init(const device_t *info)
      * Make this device known to the I/O system.
      * PnP and PCI devices start with address spaces inactive.
      */
-    if ((dev->board < NE2K_RTL8019AS_PNP) && (dev->board != NE2K_ETHERNEXT_MC))
+    if (!nic_is_rtl80x9(dev) && (dev->board != NE2K_ETHERNEXT_MC) &&
+        (dev->board != NE2K_LGY98))
         nic_ioset(dev, dev->base_address);
 
     /* Set up our BIOS ROM space, if any. */
     nic_rom_init(dev, rom);
 
-    if (dev->board >= NE2K_RTL8019AS_PNP) {
+    if (nic_is_rtl80x9(dev)) {
         if (dev->is_pci) {
             /*
              * Configure the PCI space registers.
@@ -1396,6 +1742,11 @@ nic_init(const device_t *info)
         }
     }
 
+    if (dev->board == NE2K_LGY98) {
+        lgy98_eeprom_defaults(dev);
+        use_nvr = 1;
+    }
+
     if (use_nvr) {
         nmc93cxx_eeprom_params_t params;
         char                     filename[1024] = { 0 };
@@ -1405,6 +1756,8 @@ nic_init(const device_t *info)
         params.filename        = filename;
         int inst               = device_get_instance();
         snprintf(filename, sizeof(filename), "nmc93cxx_eeprom_%s_%d.nvr", info->internal_name, inst);
+        if (dev->board == NE2K_LGY98)
+            lgy98_eeprom_migrate(dev, filename, info, inst);
         dev->eeprom            = device_add_inst_params(&nmc93cxx_device, inst, &params);
 
         if (info->local == NE2K_RTL8019AS_PNP) {
@@ -1445,7 +1798,8 @@ nic_init(const device_t *info)
     dev->dp8390->card = network_attach(dev->dp8390, dev->dp8390->physaddr, dp8390_rx, NULL);
 
     nelog(1, "%s: %s attached IO=0x%X IRQ=%d\n", dev->name,
-          dev->is_pci ? "PCI" : "ISA", dev->base_address, dev->base_irq);
+          dev->is_pci ? "PCI" : ((dev->board == NE2K_LGY98) ? "C-BUS" : "ISA"),
+          dev->base_address, dev->base_irq);
 
     return dev;
 }
@@ -1456,6 +1810,11 @@ nic_close(void *priv)
     nic_t *dev = (nic_t *) priv;
 
     nelog(1, "%s: closed\n", dev->name);
+
+    if (dev->board == NE2K_LGY98) {
+        nic_ioremove(dev, dev->base_address);
+        nic_interrupt(dev, 0);
+    }
 
     free(dev);
 }
@@ -1666,6 +2025,30 @@ static const device_config_t ne2000_config[] = {
             { .description = ""                           }
         },
         .bios           = { { 0 } }
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+};
+
+static const device_config_t lgy98_config[] = {
+    {
+        .name        = "ram_size",
+        .description = "Packet RAM",
+        .type        = CONFIG_SELECTION,
+        .default_int = 0x4000,
+        .selection   = {
+            { .description = "16 KB", .value = 0x4000 },
+            { .description = "32 KB", .value = 0x8000 },
+            { .description = "" }
+        }
+    },
+    {
+        .name        = "mac",
+        .description = "MAC Address",
+        .type        = CONFIG_MAC,
+        /* Follow the NE2000 convention: a random station address by default.
+           Set mac = 38:a6:ec explicitly to reproduce the reference card's
+           ORIG.EEP and ORIG.PRO byte-for-byte. */
+        .default_int = -1
     },
     { .name = "", .description = "", .type = CONFIG_END }
 };
@@ -1978,6 +2361,20 @@ const device_t ne2000_compat_device = {
     .speed_changed = NULL,
     .force_redraw  = NULL,
     .config        = ne2000_compat_config
+};
+
+const device_t lgy98_device = {
+    .name          = "Melco LGY-98",
+    .internal_name = "lgy98",
+    .flags         = DEVICE_CBUS,
+    .local         = NE2K_LGY98,
+    .init          = nic_init,
+    .close         = nic_close,
+    .reset         = nic_reset,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = lgy98_config
 };
 
 const device_t ne2000_compat_8bit_device = {

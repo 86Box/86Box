@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-06 19:57+0000\n"
-"Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
+"PO-Revision-Date: 2026-12-07 07:48+0000\n"
+"Last-Translator: Mika Zhang <3404433734@qq.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
 "Language: zh-CN\n"
@@ -26,10 +26,10 @@ msgid "&Hard reset"
 msgstr "硬重置(&H)"
 
 msgid "&Ctrl+Alt+Del"
-msgstr "Ctrl+Alt+Del(&C)"
+msgstr "发送Ctrl+Alt+Del(&C)"
 
 msgid "Ctrl+Alt+&Esc"
-msgstr "Ctrl+Alt+Esc(&E)"
+msgstr "发送Ctrl+Alt+Esc(&E)"
 
 msgid "&Pause"
 msgstr "暂停(&P)"
@@ -89,40 +89,40 @@ msgid "Force &machine display ratio"
 msgstr "强制设备显示比例(&M)"
 
 msgid "Force &%1:%2 display ratio"
-msgstr "强制 %1:%2 显示比例(&%1)"
+msgstr "强制 &%1:%2 显示比例"
 
 msgid "&Window scale factor"
 msgstr "窗口缩放系数(&W)"
 
 msgid "&0.5x"
-msgstr "0.5x(&0)"
+msgstr "&0.5x"
 
 msgid "&1x"
-msgstr "1x(&1)"
+msgstr "&1x"
 
 msgid "1.&5x"
-msgstr "1.5x(&5)"
+msgstr "1.&5x"
 
 msgid "&2x"
-msgstr "2x(&2)"
+msgstr "&2x"
 
 msgid "&3x"
-msgstr "3x(&3)"
+msgstr "&3x"
 
 msgid "&4x"
-msgstr "4x(&4)"
+msgstr "&4x"
 
 msgid "&5x"
-msgstr "5x(&5)"
+msgstr "&5x"
 
 msgid "&6x"
-msgstr "6x(&6)"
+msgstr "&6x"
 
 msgid "&7x"
-msgstr "7x(&7)"
+msgstr "&7x"
 
 msgid "&8x"
-msgstr "8x(&8)"
+msgstr "&8x"
 
 msgid "Fi&lter method"
 msgstr "过滤方式(&L)"
@@ -146,7 +146,7 @@ msgid "&Full screen stretch"
 msgstr "全屏拉伸(&F)"
 
 msgid "&4:3"
-msgstr "4:3(&4)"
+msgstr "&4:3"
 
 msgid "&Square pixels (Keep ratio)"
 msgstr "保持比例(&S)"
@@ -227,6 +227,21 @@ msgid "The channel TV tuners receive the video input on, as an RF modulator of t
 msgstr "未设置任何电视台时，电视调谐器通过此频道接收视频输入——也就是该制式所在地区的 "
 "RF 调制器会输出该视频的频道。"
 
+msgid "Aspect ratio:"
+msgstr ""
+
+msgid "How pictures from images, video files and streams are fitted into the 4:3 video frame."
+msgstr ""
+
+msgid "Letterbox"
+msgstr ""
+
+msgid "Stretch to 4:3"
+msgstr ""
+
+msgid "Stretch to 16:9 with letterbox"
+msgstr ""
+
 msgid "Image file:"
 msgstr "图片文件:"
 
@@ -278,7 +293,7 @@ msgid "Channel %1"
 msgstr "频道 %1"
 
 msgid "Cable %1"
-msgstr ""
+msgstr "有线频道 %1"
 
 msgid "TV Stations"
 msgstr "虚拟电视台"
@@ -314,7 +329,7 @@ msgid "Two stations are on %1. Give each station its own channel."
 msgstr "%1 上已有电视台，请将其分配至其他未占用的频道。"
 
 msgid "%1 and %2 are on the same frequency. Give each station its own frequency."
-msgstr ""
+msgstr "%1 和 %2 使用了相同的频率，请为各虚拟电视台分配不同的频率。"
 
 msgid "The station on %1 has nothing to broadcast. Choose its file, stream or image."
 msgstr "虚拟电视台 %1 没有可广播的节目，请选择要广播的文件、网络推流或图片。"
@@ -395,10 +410,10 @@ msgid "&MT-32 Reset"
 msgstr "重置MT-32(&M)"
 
 msgid "All &notes off"
-msgstr "关闭所有备注(&N)"
+msgstr "关闭所有音符(&N)"
 
 msgid "Show MIDI &LCD"
-msgstr "显示MIDI &LCD"
+msgstr "显示 MIDI LCD(&L)"
 
 msgid "MIDI LCD"
 msgstr "MIDI LCD"
@@ -1124,10 +1139,10 @@ msgid "Removable disk images"
 msgstr "可移动磁盘镜像"
 
 msgid "Tape %1 (%2): %3"
-msgstr "磁带%1 (%2)：%3"
+msgstr "磁带 %1 (%2): %3"
 
 msgid "&Tape %1 (%2): %3"
-msgstr "磁带(&T) %1 (%2)：%3"
+msgstr "磁带(&T) %1 (%2): %3"
 
 msgid "Tape images"
 msgstr "磁带镜像"
@@ -1462,7 +1477,7 @@ msgid "Floppy %1 (%2): %3"
 msgstr "软盘 %1 (%2): %3"
 
 msgid "&Floppy %1 (%2): %3"
-msgstr "软盘 (&F) %1 (%2): %3"
+msgstr "软盘(&F) %1 (%2): %3"
 
 msgid "Advanced sector images"
 msgstr "高级扇区镜像"
@@ -1486,7 +1501,7 @@ msgid "MO %1 (%2): %3"
 msgstr "磁光盘 %1 (%2): %3"
 
 msgid "&MO %1 (%2): %3"
-msgstr "磁光盘 (&M) %1 (%2): %3"
+msgstr "磁光盘(&M) %1 (%2): %3"
 
 msgid "MO images"
 msgstr "MO 盘 (磁光盘) 镜像"
@@ -1495,7 +1510,7 @@ msgid "MD DATA images"
 msgstr "MD DATA镜像"
 
 msgid "&MD DATA %1 (%2): %3"
-msgstr "MD DATA %1 (%2): %3 (&M)"
+msgstr "MD DATA(&M) %1 (%2): %3"
 
 msgid "MD DATA %1 (%2): %3"
 msgstr "MD DATA %1 (%2): %3"
@@ -1528,10 +1543,10 @@ msgid "External"
 msgstr "外置"
 
 msgid "&File"
-msgstr "文件 (&F)"
+msgstr "文件(&F)"
 
 msgid "&New machine…"
-msgstr "新建虚拟机 (&N)…"
+msgstr "新建虚拟机(&N)…"
 
 msgid "New machine…"
 msgstr "新建虚拟机…"
@@ -1540,7 +1555,7 @@ msgid "New machine"
 msgstr "新建虚拟机"
 
 msgid "&Check for updates…"
-msgstr "检查更新 (&C)…"
+msgstr "检查更新(&C)…"
 
 msgid "Exit"
 msgstr "退出"
@@ -1677,10 +1692,10 @@ msgid "CD-ROM images"
 msgstr "光盘镜像"
 
 msgid "&New CD-R image…"
-msgstr "新建 CD-R 镜像 (&N)…"
+msgstr "新建 CD-R 镜像(&N)…"
 
 msgid "New CD-R&W image…"
-msgstr "新建 CD-RW 镜像 (&W)…"
+msgstr "新建 CD-RW 镜像(&W)…"
 
 msgid "CD-RW image"
 msgstr "CD-RW 镜像"
@@ -1842,7 +1857,7 @@ msgid "Cassette: %1"
 msgstr "盒式磁带: %1"
 
 msgid "C&assette: %1"
-msgstr "盒式磁带: %1(&A)"
+msgstr "盒式磁带(&A): %1"
 
 msgid "Cassette images"
 msgstr "盒式磁带镜像"
@@ -1851,7 +1866,7 @@ msgid "Cartridge %1: %2"
 msgstr "卡式磁带 %1: %2"
 
 msgid "Car&tridge %1: %2"
-msgstr "卡式磁带 %1: %2(&A)"
+msgstr "卡式磁带(&T) %1: %2"
 
 msgid "Cartridge images"
 msgstr "卡式磁带镜像"
@@ -2373,7 +2388,7 @@ msgid "CD-ROM %1 (%2): %3"
 msgstr "光盘 %1 (%2): %3"
 
 msgid "&CD-ROM %1 (%2): %3"
-msgstr "光盘%1（%2）(&C)：%3"
+msgstr "光盘(&C) %1 (%2): %3"
 
 msgid "160 KB"
 msgstr "160 KB"
@@ -2498,7 +2513,7 @@ msgstr ""
 "请访问 86box.net，查看你可以使用的其他管理器列表。"
 
 msgid "About &Qt"
-msgstr "关于 &Qt"
+msgstr "关于 Qt(&Q)"
 
 msgid "Generate"
 msgstr "生成"
@@ -2564,7 +2579,7 @@ msgid "Appl&y fullscreen stretch mode when maximized"
 msgstr "最大化时应用全屏拉伸模式(&Y)"
 
 msgid "&Cursor/Puck"
-msgstr "光标/冰球(&C)"
+msgstr "光标/标定器(&C)"
 
 msgid "&Pen"
 msgstr "笔(&P)"
@@ -2597,7 +2612,7 @@ msgid "NIC %1 (%2) %3"
 msgstr "网卡 %1 (%2) %3"
 
 msgid "&NIC %1 (%2) %3"
-msgstr "网卡 %1 (%2) %3(&N)"
+msgstr "网卡(&N) %1 (%2) %3"
 
 msgid "Render behavior"
 msgstr "渲染行为"
@@ -3662,10 +3677,10 @@ msgid "Virtual Console"
 msgstr "虚拟控制台"
 
 msgid "E&ject %1"
-msgstr "弹出 %1 (&J)"
+msgstr "弹出 %1(&J)"
 
 msgid "&Unmute"
-msgstr "解除静音 (&U)"
+msgstr "解除静音(&U)"
 
 msgid "Exact 80-bit FPU arithmetic (SoftFloat)"
 msgstr "精确的 80 位浮点运算 (SoftFloat)"
@@ -4395,7 +4410,7 @@ msgid "Software-initiated poweroff device (IBM 5140)"
 msgstr "软件触发关机设备 (IBM 5140)"
 
 msgid "Memory &viewer"
-msgstr "内存查看器 (&V)"
+msgstr "内存查看器(&V)"
 
 msgid "The emulator is busy; the memory view was not updated."
 msgstr "模拟器正忙，内存视图未被更新。"
@@ -4416,10 +4431,10 @@ msgid "Copied %1 bytes from %2 to the clipboard"
 msgstr "从%2复制%1个字节至剪贴板"
 
 msgid " (%1 could not be read)"
-msgstr " （无法读取%1）"
+msgstr " (无法读取 %1 )"
 
 msgid " of a %1 byte selection"
-msgstr ""
+msgstr " (选块共 %1 字节)"
 
 msgid "There is no mapped memory to search."
 msgstr "当前没有可搜索的已映射内存。"
@@ -4428,7 +4443,7 @@ msgid "There is no mapped memory in the requested range."
 msgstr "在请求范围内没有已映射的内存。"
 
 msgid "The search is limited to %1 bytes."
-msgstr "搜索被限制为%1字节。"
+msgstr "搜索被限制为 %1 字节。"
 
 msgid "Searching memory…"
 msgstr "正在搜索内存…"
@@ -4437,7 +4452,7 @@ msgid "The search was cancelled. The selection did not move."
 msgstr "搜索已被取消。选块未被移动。"
 
 msgid "Found at %1."
-msgstr "在%1位置找到。"
+msgstr "在 %1 位置找到。"
 
 msgid "Not found. The selection did not move."
 msgstr "未找到。选块未移动。"
@@ -4446,16 +4461,16 @@ msgid "Fill selection"
 msgstr "填充选块"
 
 msgid "Fill %1 bytes from %2 with (hex):"
-msgstr ""
+msgstr "用十六进制值填充从 %2 开始的 %1 个字节:"
 
 msgid "Enter a hex byte from 00 to FF."
 msgstr "输入一个从00到FF范围内的十六进制字节。"
 
 msgid "Filled %1 of %2 bytes with %3 (%4 were not writable RAM or video memory)."
-msgstr ""
+msgstr "已用 %3 填充了 %2 字节中的 %1 字节 (%4 字节不是可写的 RAM 或显存)。"
 
 msgid " Selected: %1 bytes (%2 were skipped)."
-msgstr ""
+msgstr " 已选中: %1 字节 (跳过 %2 字节)。"
 
 msgid "Edit byte"
 msgstr "编辑字节"
@@ -4530,25 +4545,26 @@ msgid "Value, dword"
 msgstr "值（双字）"
 
 msgid "What to look for: raw hex bytes, text, or a hex value stored little-endian, as in the hex view."
-msgstr ""
+msgstr "查找内容: 原始十六进制字节、文本，或按小端序存放的十六进制值 "
+"(与十六进制视图中的一致)。"
 
 msgid "Memory search"
 msgstr "内存搜索"
 
 msgid "Ctrl+F focuses this box; Enter or F3 finds the next match, Shift+F3 the previous."
-msgstr ""
+msgstr "Ctrl+F 聚焦此框， Enter 或 F3 查找下一个匹配，Shift+F3 查找上一个。"
 
 msgid "Find previous"
 msgstr "查找上一个"
 
 msgid "Search upwards from the selection (Shift+F3)"
-msgstr ""
+msgstr "从选块向上搜索 (Shift+F3)"
 
 msgid "Find next"
 msgstr "查找下一个"
 
 msgid "Search downwards from the selection (F3)"
-msgstr ""
+msgstr "从选块向下搜索 (F3)"
 
 msgid "Range…"
 msgstr "范围…"
@@ -4632,16 +4648,16 @@ msgid "Debugger command"
 msgstr "调试器命令"
 
 msgid "help — commands; Up/Down — history; . — selected address"
-msgstr ""
+msgstr "help — 命令， Up/Down — 历史， . — 选中地址"
 
 msgid "Commands share the memory viewer's address space and selection. Type help for commands."
 msgstr "调试器命令与内存查看器共享地址空间及选块。输入help以显示命令帮助。"
 
 msgid "Let the processor run (F5)"
-msgstr ""
+msgstr "让处理器运行 (F5)"
 
 msgid "Stop the processor at the next instruction (F5)"
-msgstr ""
+msgstr "在下一条指令处暂停处理器 (F5)"
 
 msgid "Too many breakpoints."
 msgstr "断点过多。"
@@ -4656,19 +4672,19 @@ msgid "Stopped at a breakpoint."
 msgstr "已在断点处停止。"
 
 msgid "Stopped after stepping."
-msgstr ""
+msgstr "单步执行后已停止。"
 
 msgid "Stopped."
 msgstr "已停止。"
 
 msgid "Stepping…"
-msgstr ""
+msgstr "正在单步执行…"
 
 msgid "Running."
 msgstr "正在运行。"
 
 msgid "The emulator is paused; resume it to run or step."
-msgstr ""
+msgstr "模拟器已暂停，恢复后才能运行或单步执行。"
 
 msgid "The dynamic recompiler is off while this window is open."
 msgstr "当此窗口打开时动态重编译已被禁用。"
@@ -4677,7 +4693,7 @@ msgid "Enter an address."
 msgstr "请输入一个地址。"
 
 msgid "The selector cannot be looked up."
-msgstr ""
+msgstr "无法查询该选择子。"
 
 msgid "Unknown segment \"%1\"."
 msgstr "未知段“%1”。"
@@ -4779,25 +4795,26 @@ msgid "Address space:"
 msgstr "地址空间:"
 
 msgid "Fill byte for memory that cannot be read:"
-msgstr ""
+msgstr "无法读取的内存所用的填充字节:"
 
 msgid "File:"
 msgstr "文件："
 
 msgid "Only RAM and other directly mapped memory is read. Unmapped and inaccessible bytes are not read; the fill byte is written in their place."
-msgstr ""
+msgstr "只读取 RAM 和其他直接映射的内存。未映射和不可访问的字节不会被读取; "
+"这些位置将写入填充字节。"
 
 msgid "Binary files"
 msgstr "二进制文件"
 
 msgid "The length must be a hex number above 0."
-msgstr ""
+msgstr "长度必须是大于 0 的十六进制数。"
 
 msgid "The fill byte must be a hex number from 00 to FF."
-msgstr ""
+msgstr "填充字节必须是 00 到 FF 之间的十六进制数。"
 
 msgid "Could not open %1 for writing."
-msgstr ""
+msgstr "无法打开 %1 进行写入。"
 
 msgid "Dumping memory…"
 msgstr "正在转储内存…"
@@ -4806,19 +4823,19 @@ msgid "Could not write to %1."
 msgstr "无法写入%1。"
 
 msgid "Dumped %1 bytes from %2 to %3 (%4 bytes could not be read and were filled)."
-msgstr ""
+msgstr "已将 %1 字节从 %2 转储到 %3 (%4 字节无法读取，已填入填充字节)。"
 
 msgid "Enter hex bytes in pairs, e.g. \"8B 44 24 08\"."
-msgstr ""
+msgstr "请成对输入十六进制字节，例如 \"8B 44 24 08\"。"
 
 msgid "\"%1\" is not made of hex bytes."
-msgstr ""
+msgstr "\"%1\" 不是由十六进制字节组成的。"
 
 msgid "Enter a hex value from 0 to %1."
-msgstr ""
+msgstr "请输入 0 到 %1 之间的十六进制值。"
 
 msgid "The value is too large for %1 bytes."
-msgstr ""
+msgstr "该值过大，无法用 %1 字节表示。"
 
 msgid "Enter something to search for."
 msgstr "输入待搜索内容。"
@@ -4869,10 +4886,10 @@ msgid "Japan"
 msgstr "日本"
 
 msgid "Handshake Modem Standard"
-msgstr ""
+msgstr "调制解调器握手标准"
 
 msgid "Automatic (from DTE speed)"
-msgstr ""
+msgstr "自动 (根据 DTE 速度)"
 
 msgid "Connection Type"
 msgstr "连接类型"
@@ -4884,7 +4901,7 @@ msgid "Password"
 msgstr "密码"
 
 msgid "PPP Compression and Encryption"
-msgstr ""
+msgstr "PPP 压缩与加密"
 
 msgid "Automatic"
 msgstr "自动"
@@ -5028,22 +5045,22 @@ msgid "New USB flash drive"
 msgstr "新建 USB 闪存盘"
 
 msgid "&New USB flash drive…"
-msgstr "新建 USB 闪存盘 (&N)…"
+msgstr "新建 USB 闪存盘(&N)…"
 
 msgid "unplugged"
 msgstr "已弹出"
 
 msgid "&Unplug"
-msgstr "弹出 (&U)"
+msgstr "弹出(&U)"
 
 msgid "&Unplug %1"
-msgstr "弹出 %1 (&U)"
+msgstr "弹出 %1(&U)"
 
 msgid "Plug in %1 (%2)"
 msgstr "插入 %1 (%2)"
 
 msgid "&Move %1 to"
-msgstr "将 %1 移动至 (&M)"
+msgstr "将 %1 移动至(&M)"
 
 msgid "Size:"
 msgstr "容量:"
@@ -6086,4 +6103,7 @@ msgid "A00 (Japanese)"
 msgstr ""
 
 msgid "A02 (European)"
+msgstr ""
+
+msgid "FM radio"
 msgstr ""

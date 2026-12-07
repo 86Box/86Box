@@ -230,6 +230,21 @@ msgstr ""
 "радіочастотний (РЧ) модулятор, що відповідає стандарту регіону, за умови, що "
 "ТВ-станцій не налаштовано."
 
+msgid "Aspect ratio:"
+msgstr ""
+
+msgid "How pictures from images, video files and streams are fitted into the 4:3 video frame."
+msgstr ""
+
+msgid "Letterbox"
+msgstr ""
+
+msgid "Stretch to 4:3"
+msgstr ""
+
+msgid "Stretch to 16:9 with letterbox"
+msgstr ""
+
 msgid "Image file:"
 msgstr "Файл образу:"
 
@@ -6160,3 +6175,6 @@ msgstr "A00 (японське)"
 #, fuzzy
 msgid "A02 (European)"
 msgstr "A02 (європейське)"
+
+msgid "FM radio"
+msgstr ""
