@@ -17,7 +17,6 @@
  *
  *          Copyright 2026 David Hrdlička.
  */
-#include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include "sdl_compat.h"
@@ -43,7 +42,6 @@ extern int         mouse_capture;
    font. */
 #define SDL_UI_STATUS_BAR_H   24
 #define SDL_UI_STATUS_PAD_X   8.0f
-#define SDL_UI_STATUS_GAP     24.0f
 
 /* At most one extra present per this many milliseconds. */
 #define SDL_UI_REDRAW_INTERVAL 16
@@ -173,30 +171,19 @@ sdl_ui_draw_status_bar(void)
                  | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoBringToFrontOnFocus
                  | ImGuiWindowFlags_NoInputs);
 
-    sdl_status_t st;
-    sdl_status_get(&st);
+    /* The same line the window title shows without the UI, as is. */
+    char line[512];
+    sdl_status_format(line, sizeof(line));
 
-    char left[sizeof(st.machine) + sizeof(st.cpu) + 8];
-    char right[sizeof(st.hint) + 32];
-    std::snprintf(left, sizeof(left), "%s - %s", st.machine, st.cpu);
-    std::snprintf(right, sizeof(right), "%i%%%s%s%s", st.speed,
-                  st.hint[0] ? " - " : "", st.hint,
-                  st.paused ? " - PAUSED" : "");
-
-    ImDrawList  *draw    = ImGui::GetWindowDrawList();
-    const ImU32  text    = ImGui::GetColorU32(ImGuiCol_Text);
-    const ImU32  border  = ImGui::GetColorU32(ImGuiCol_Border);
-    const float  text_y  = pos.y + (bar_h - ImGui::GetFontSize()) * 0.5f;
-    const float  right_w = ImGui::CalcTextSize(right).x;
-    const float  right_x = std::max(SDL_UI_STATUS_PAD_X, display.x - SDL_UI_STATUS_PAD_X - right_w);
+    ImDrawList  *draw   = ImGui::GetWindowDrawList();
+    const ImU32  text   = ImGui::GetColorU32(ImGuiCol_Text);
+    const ImU32  border = ImGui::GetColorU32(ImGuiCol_Border);
+    const float  text_y = pos.y + (bar_h - ImGui::GetFontSize()) * 0.5f;
 
     draw->AddLine(pos, ImVec2(display.x, pos.y), border);
-
-    /* The right side wins when the window is too narrow for both. */
-    draw->PushClipRect(pos, ImVec2(right_x - SDL_UI_STATUS_GAP, display.y), true);
-    draw->AddText(ImVec2(SDL_UI_STATUS_PAD_X, text_y), text, left);
+    draw->PushClipRect(pos, ImVec2(display.x - SDL_UI_STATUS_PAD_X, display.y), true);
+    draw->AddText(ImVec2(SDL_UI_STATUS_PAD_X, text_y), text, line);
     draw->PopClipRect();
-    draw->AddText(ImVec2(right_x, text_y), text, right);
 
     ImGui::End();
 }

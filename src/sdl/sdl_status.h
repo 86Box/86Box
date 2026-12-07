@@ -17,6 +17,8 @@
 #ifndef SDL_STATUS_H
 #define SDL_STATUS_H
 
+#include <stddef.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -45,8 +47,13 @@ extern void sdl_status_set_paused(int paused);
 /* Copy the current status. Any thread. */
 extern void sdl_status_get(sdl_status_t *out);
 
+/* The status as one line, the way the window title has always shown it:
+ * "86Box vX - speed% - machine - cpu[ - mouse hint][ - PAUSED]". Any thread. */
+extern void sdl_status_format(char *buf, size_t size);
+
 /* Set the window title: the Qt-style "VM - 86Box version" with the ImGui
- * UI, otherwise the full status as before. */
+ * UI, which shows the status line in its status bar instead; otherwise the
+ * status line. */
 extern void sdl_status_update_title(void);
 
 #ifdef __cplusplus

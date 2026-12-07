@@ -156,6 +156,18 @@ sdl_status_get(sdl_status_t *out)
 }
 
 void
+sdl_status_format(char *buf, size_t size)
+{
+    sdl_status_t st;
+
+    sdl_status_get(&st);
+    snprintf(buf, size, "%s v%s - %i%% - %s - %s%s%s%s",
+             EMU_NAME, EMU_VERSION_FULL, st.speed, st.machine, st.cpu,
+             st.hint[0] ? " - " : "", st.hint,
+             st.paused ? " - PAUSED" : "");
+}
+
+void
 sdl_status_update_title(void)
 {
     char title[512];
@@ -172,13 +184,7 @@ sdl_status_update_title(void)
 
     snprintf(title, sizeof(title), "%s - %s %s", name, EMU_NAME, EMU_VERSION_FULL);
 #else
-    sdl_status_t st;
-
-    sdl_status_get(&st);
-    snprintf(title, sizeof(title), "%s v%s - %i%% - %s - %s%s%s%s",
-             EMU_NAME, EMU_VERSION_FULL, st.speed, st.machine, st.cpu,
-             st.hint[0] ? " - " : "", st.hint,
-             st.paused ? " - PAUSED" : "");
+    sdl_status_format(title, sizeof(title));
 #endif
 
     ui_window_title(title);
