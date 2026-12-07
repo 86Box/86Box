@@ -100,8 +100,7 @@ typedef int sock_t;
 #define AUTOMATION_PROTOCOL 1
 #define REQ_MAX             4096
 #define MEM_MAX             65536
-#define KEY_QUEUE_MAX       64                 /* keys in one key request */
-#define KEY_QUEUE_SIZE      ((REQ_MAX * 3) + 1) /* events for one type request */
+#define KEY_QUEUE_MAX       64
 #define LOG_RING            65536              /* the log's last bytes, for log */
 #define MEDIA_DIR           "automation-media" /* in the VM directory, for media put */
 #define MEDIA_NAME_MAX      (REQ_MAX - 1) /* any name the request line can hold */
@@ -192,7 +191,7 @@ static char     timed_extra[256]; /* more fields for the reply that ends a timed
 static struct {
     uint16_t scan;
     uint8_t  down;
-} key_queue[KEY_QUEUE_SIZE];
+} key_queue[KEY_QUEUE_MAX];
 static int      key_head;
 static int      key_count;
 static uint64_t key_next_ms; /* emulated ms at which the next key event is due */
@@ -2163,150 +2162,6 @@ keys_begin(void)
     key_next_ms = emu_ms + KEY_GAP_MS;
 }
 
-/* Where a character is on the guest's keyboard, as an 86Box scan code (set-1
-   position) and whether it needs Shift. PC and AT machines get the US layout
-   that their BIOS and DOS assume by default. PC-98 machines get the PC-98
-   layout, which is the JIS arrangement: the positions are those of a Japanese
-   106-key keyboard, which m_pc98.c translates key for key (so ':' is the key
-   right of ';', '@' the one right of 'P', and Shift+2 gives '"'). */
-static int
-type_key(uint8_t ch, uint16_t *scan, int *shift)
-{
-    static const char     rows[]      = "qwertyuiopasdfghjklzxcvbnm";
-    static const uint8_t  row_scan[]  = { 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19,
-                                          0x1e, 0x1f, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26,
-                                          0x2c, 0x2d, 0x2e, 0x2f, 0x30, 0x31, 0x32 };
-    static const struct {
-        char     ch;
-        uint16_t scan;
-        uint8_t  shift;
-    } us[] = {
-        { ' ', 0x39, 0 },  { '-', 0x0c, 0 }, { '=', 0x0d, 0 }, { '[', 0x1a, 0 }, { ']', 0x1b, 0 },
-        { ';', 0x27, 0 },  { '\'', 0x28, 0 }, { '`', 0x29, 0 }, { '\\', 0x2b, 0 }, { ',', 0x33, 0 },
-        { '.', 0x34, 0 },  { '/', 0x35, 0 }, { '!', 0x02, 1 }, { '@', 0x03, 1 }, { '#', 0x04, 1 },
-        { '$', 0x05, 1 },  { '%', 0x06, 1 }, { '^', 0x07, 1 }, { '&', 0x08, 1 }, { '*', 0x09, 1 },
-        { '(', 0x0a, 1 },  { ')', 0x0b, 1 }, { '_', 0x0c, 1 }, { '+', 0x0d, 1 }, { '{', 0x1a, 1 },
-        { '}', 0x1b, 1 },  { ':', 0x27, 1 }, { '"', 0x28, 1 }, { '~', 0x29, 1 }, { '|', 0x2b, 1 },
-        { '<', 0x33, 1 },  { '>', 0x34, 1 }, { '?', 0x35, 1 }, { 0, 0, 0 }
-    }, pc98[] = {
-        { ' ', 0x39, 0 },  { '-', 0x0c, 0 }, { '^', 0x0d, 0 }, { '\\', 0x7d, 0 }, { '@', 0x1a, 0 },
-        { '[', 0x1b, 0 },  { ';', 0x27, 0 }, { ':', 0x28, 0 }, { ']', 0x2b, 0 }, { ',', 0x33, 0 },
-        { '.', 0x34, 0 },  { '/', 0x35, 0 }, { '!', 0x02, 1 }, { '"', 0x03, 1 }, { '#', 0x04, 1 },
-        { '$', 0x05, 1 },  { '%', 0x06, 1 }, { '&', 0x07, 1 }, { '\'', 0x08, 1 }, { '(', 0x09, 1 },
-        { ')', 0x0a, 1 },  { '=', 0x0c, 1 }, { '`', 0x0d, 1 }, { '|', 0x7d, 1 }, { '~', 0x1a, 1 },
-        { '{', 0x1b, 1 },  { '+', 0x27, 1 }, { '*', 0x28, 1 }, { '}', 0x2b, 1 }, { '<', 0x33, 1 },
-        { '>', 0x34, 1 },  { '?', 0x35, 1 }, { '_', 0x73, 1 }, { 0, 0, 0 }
-    };
-    const char *p;
-
-    if ((ch >= 'a') && (ch <= 'z')) {
-        p      = strchr(rows, ch);
-        *scan  = row_scan[p - rows];
-        *shift = 0;
-        return 1;
-    }
-    if ((ch >= 'A') && (ch <= 'Z')) {
-        p      = strchr(rows, ch - 'A' + 'a');
-        *scan  = row_scan[p - rows];
-        *shift = 1;
-        return 1;
-    }
-    if ((ch >= '1') && (ch <= '9')) {
-        *scan  = 0x02 + (ch - '1');
-        *shift = 0;
-        return 1;
-    }
-    if (ch == '0') {
-        *scan  = 0x0b;
-        *shift = 0;
-        return 1;
-    }
-    for (int i = 0; (is_pc98() ? pc98 : us)[i].ch; i++) {
-        if ((is_pc98() ? pc98 : us)[i].ch == (char) ch) {
-            *scan  = (is_pc98() ? pc98 : us)[i].scan;
-            *shift = (is_pc98() ? pc98 : us)[i].shift;
-            return 1;
-        }
-    }
-    return 0;
-}
-
-static void
-key_push(uint16_t scan, int down)
-{
-    key_queue[key_count].scan   = scan;
-    key_queue[key_count++].down = down;
-}
-
-/* Fill key_queue with the presses that type text: printable ASCII, and the
-   escapes \n (Enter), \t (Tab), \b (Backspace), \e (Esc), \s (a space, for
-   one the request line would lose) and \\ (a backslash). Shift is held across
-   a run of shifted characters. Returns an error message, or NULL. */
-static const char *
-type_queue(const char *text)
-{
-    static char err[64];
-    int         shift_held = 0;
-    uint8_t     caps       = 0;
-
-    if (!is_pc98())
-        keyboard_get_states(&caps, NULL, NULL, NULL);
-
-    key_head  = 0;
-    key_count = 0;
-    for (const char *p = text; *p; p++) {
-        uint8_t  ch    = (uint8_t) *p;
-        uint16_t scan  = 0;
-        int      shift = 0;
-
-        if (ch == '\\') {
-            switch (*++p) {
-                case 'n':
-                case 'r':
-                    scan = 0x1c;
-                    break;
-                case 't':
-                    scan = 0x0f;
-                    break;
-                case 'b':
-                    scan = 0x0e;
-                    break;
-                case 'e':
-                    scan = 0x01;
-                    break;
-                case 's':
-                    scan = 0x39;
-                    break;
-                case '\\':
-                    if (!type_key('\\', &scan, &shift))
-                        return "no key for '\\'";
-                    break;
-                default:
-                    snprintf(err, sizeof(err), "unknown escape at offset %d", (int) (p - text - 1));
-                    return err;
-            }
-        } else if ((ch == '\r') || (ch == '\n'))
-            continue; /* the line's own end */
-        else if (!type_key(ch, &scan, &shift)) {
-            snprintf(err, sizeof(err), "no key for character 0x%02x at offset %d", ch, (int) (p - text));
-            return err;
-        }
-        /* With Caps Lock on, the AT BIOS swaps the case of letters. */
-        if (caps && (((ch >= 'a') && (ch <= 'z')) || ((ch >= 'A') && (ch <= 'Z'))))
-            shift = !shift;
-
-        if (shift != shift_held) {
-            key_push(0x2a, shift); /* left Shift */
-            shift_held = shift;
-        }
-        key_push(scan, 1);
-        key_push(scan, 0);
-    }
-    if (shift_held)
-        key_push(0x2a, 0);
-    return NULL;
-}
-
 static void
 handle_request(char *line)
 {
@@ -2340,7 +2195,7 @@ handle_request(char *line)
     }
 
     /* Commands that consume emulated time can't run while the guest sleeps. */
-    if ((!strcmp(argv[0], "step") || !strcmp(argv[0], "wait") || !strcmp(argv[0], "key") || !strcmp(argv[0], "type")) &&
+    if ((!strcmp(argv[0], "step") || !strcmp(argv[0], "wait") || !strcmp(argv[0], "key")) &&
         (runctl_pause_reasons() & RUN_PAUSE_SLEEP)) {
         respond_error("the guest is asleep; send wake first");
         complete();
@@ -2460,18 +2315,6 @@ handle_request(char *line)
                 key_queue[key_count].scan   = (uint16_t) strtoul(argv[i], NULL, 0);
                 key_queue[key_count++].down = down;
             }
-            keys_begin();
-            return; /* completed by automation_quantum() */
-        }
-    } else if (!strcmp(argv[0], "type") && (argc >= 2)) {
-        /* type <text>: press the keys that type <text> on the guest's
-           keyboard layout (see type_queue()). Paced and completed as key. */
-        const char *err = type_queue(rest[1]);
-        if (err)
-            respond_error(err);
-        else if (!key_count)
-            respond_ok_time();
-        else {
             keys_begin();
             return; /* completed by automation_quantum() */
         }
