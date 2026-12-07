@@ -31,6 +31,7 @@
 #include <86box/sound.h>
 #include <86box/plat_unused.h>
 #include <86box/runctl.h>
+#include <86box/thread.h>
 
 /* Four are queued at the start; the rest absorb a guest running slightly
    ahead of the host, so that a block is not dropped (which would pop). */
@@ -58,6 +59,10 @@ typedef struct _openal_ {
     ALint       direct_channels; /* AL_DIRECT_CHANNELS_SOFT value, 0 if unsupported. */
 #endif
 
+    /* Sources are fed from several threads (the emulation thread, the disk
+       sound threads, the MIDI synths), and each of them takes the played-out
+       sources off this list, so the list has a lock. */
+    mutex_t         *draining_mutex;
     openal_source_t *draining[OPENAL_DRAINING];
     int              draining_count;
 } openal_t;
@@ -111,8 +116,7 @@ openal_give_buffer(void *priv, void *src, const void *buf, const int size, UNUSE
             source->queued_frames += size / 2;
         }
 
-        if (dev->draining_count > 0)
-            openal_close_drained(dev, 0);
+        openal_close_drained(dev, 0);
     }
 }
 
@@ -193,19 +197,30 @@ openal_close_source(UNUSED(void *priv), void *src)
 static void
 openal_close_drained(openal_t *dev, const int all)
 {
-    int kept = 0;
+    openal_source_t *done[OPENAL_DRAINING];
+    int              done_count = 0;
+    int              kept       = 0;
+
+    thread_wait_mutex(dev->draining_mutex);
 
     for (int i = 0; i < dev->draining_count; i++) {
         ALint state = AL_STOPPED;
 
         alGetSourcei(dev->draining[i]->source, AL_SOURCE_STATE, &state);
         if (all || (state != AL_PLAYING))
-            openal_close_source(dev, dev->draining[i]);
+            done[done_count++] = dev->draining[i];
         else
             dev->draining[kept++] = dev->draining[i];
     }
 
     dev->draining_count = kept;
+
+    thread_release_mutex(dev->draining_mutex);
+
+    /* Off the list, these belong to this thread alone: close them without
+       holding up the other threads. */
+    for (int i = 0; i < done_count; i++)
+        openal_close_source(dev, done[i]);
 }
 
 /* A card changed its rate. The old source is no longer fed, but plays what it
@@ -222,6 +237,7 @@ openal_replace_source(void *priv, void *src, int sample_rate, int buffer_size)
     ALint            offset = 0;
     long             left   = 0;
     int              frames;
+    int              queued = 0;
 
     alGetSourcei(old->source, AL_SOURCE_STATE, &state);
     if (state == AL_PLAYING) {
@@ -229,12 +245,18 @@ openal_replace_source(void *priv, void *src, int sample_rate, int buffer_size)
         left = old->queued_frames - offset;
     }
 
-    if ((left <= 0) || (dev->draining_count == OPENAL_DRAINING)) {
+    if (left > 0) {
+        thread_wait_mutex(dev->draining_mutex);
+        queued = (dev->draining_count < OPENAL_DRAINING);
+        if (queued)
+            dev->draining[dev->draining_count++] = old;
+        thread_release_mutex(dev->draining_mutex);
+    }
+
+    if (!queued) {
         openal_close_source(priv, old);
         return openal_init_source(priv, sample_rate, buffer_size);
     }
-
-    dev->draining[dev->draining_count++] = old;
 
     source = openal_new_source(dev, sample_rate);
     frames = (int) (((double) left * sample_rate / old->sample_rate) + 0.5);
@@ -290,6 +312,7 @@ openal_close(void *priv)
             }
         }
 
+        thread_close_mutex(dev->draining_mutex);
         free(dev);
     }
 }
@@ -298,6 +321,8 @@ static void *
 openal_init(void)
 {
     openal_t *dev = (openal_t *) calloc(1, sizeof(openal_t));
+
+    dev->draining_mutex = thread_create_mutex();
 
     /* Open device: use the user-selected device, or NULL for system default */
     const ALCchar *dev_name = (sound_output_device[0] != '\0') ? sound_output_device : NULL;
