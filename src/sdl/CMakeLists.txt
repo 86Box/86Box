@@ -37,11 +37,10 @@ endif()
 
 if(SDL2)
     find_package(SDL2 REQUIRED)
-    add_compile_definitions(USE_SDL2_LIB)
     include_directories(${SDL2_INCLUDE_DIRS})
     if(STATIC_BUILD AND TARGET SDL2::SDL2-static)
         target_link_libraries(86Box SDL2::SDL2-static)
-    elseif(TARGET SDL3::SDL3)
+    elseif(TARGET SDL2::SDL2)
         target_link_libraries(86Box SDL2::SDL2)
     else()
         target_link_libraries(86Box ${SDL2_LIBRARIES})
@@ -112,6 +111,15 @@ target_include_directories(osd_backend PRIVATE ${OSD_DIR}/imgui)
 target_link_libraries(86Box osd_backend)
 
 target_include_directories(ui PRIVATE ${OSD_DIR} ${OSD_DIR}/imgui)
+
+# sdl_compat.h and sdl_imgui_compat.h pick SDL2 or SDL3 by USE_SDL2_LIB. Set it
+# on the frontend's own targets only, like src/plat does for plat_common, so
+# it doesn't leak into the rest of the emulator.
+if(SDL2)
+    foreach(target plat ui osd_backend)
+        target_compile_definitions(${target} PRIVATE USE_SDL2_LIB)
+    endforeach()
+endif()
 
 target_compile_definitions(plat PUBLIC _FILE_OFFSET_BITS=64)
 target_link_libraries(plat ${CMAKE_DL_LIBS})

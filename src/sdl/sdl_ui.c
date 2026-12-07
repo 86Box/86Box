@@ -1,8 +1,4 @@
-#ifdef USE_SDL2_LIB
-#include <SDL.h>
-#else
-#include <SDL3/SDL.h>
-#endif
+#include "sdl_compat.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -42,11 +38,7 @@ ui_msgbox_header(int flags, char *header, char *message)
             header = EMU_NAME;
     }
 
-#ifdef USE_SDL2_LIB
-    msgbtn.buttonid = 1;
-#else
-    msgbtn.buttonID = 1;
-#endif
+    sdl_compat_msgbox_button_set_id(&msgbtn, 1);
     msgbtn.text     = "OK";
     msgbtn.flags    = 0;
     memset(&msgdata, 0, sizeof(SDL_MessageBoxData));
@@ -57,13 +49,8 @@ ui_msgbox_header(int flags, char *header, char *message)
     SDL_MessageBoxButtonData yesno[2];
     if (flags & MBX_QUESTION_YN) {
         memset(yesno, 0, sizeof(yesno));
-#ifdef USE_SDL2_LIB
-        yesno[0].buttonid = 0;
-        yesno[1].buttonid = 1;
-#else
-        yesno[0].buttonID = 0;
-        yesno[1].buttonID = 1;
-#endif
+        sdl_compat_msgbox_button_set_id(&yesno[0], 0);
+        sdl_compat_msgbox_button_set_id(&yesno[1], 1);
         yesno[0].text      = "No";
         yesno[0].flags     = SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT | SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT;
         yesno[1].text      = "Yes";
@@ -81,7 +68,7 @@ ui_msgbox_header(int flags, char *header, char *message)
     int button      = 0;
     msgdata.title   = header;
     msgdata.message = message;
-    SDL_ShowMessageBox(&msgdata, &button);
+    sdl_compat_show_message_box(&msgdata, &button);
     return button;
 }
 
