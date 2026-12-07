@@ -349,12 +349,15 @@ imd_seek(void *priv, int track)
             h_map = dev->buffer + dev->tracks[track][side].h_map_offs;
 
         const int n          = dev->tracks[track][side].params[4];
-         int      track_gap3;
+        const int spt        = dev->tracks[track][side].params[3];
+        int       gap3_n     = n;
+        int       track_gap3 = 0;
         if (n == 0xFF) {
-            n_map      = dev->buffer + dev->tracks[track][side].n_map_offs;
-            track_gap3 = gap3_sizes[track_rate][(int) n_map[0]][dev->tracks[track][side].params[3]];
-        } else
-            track_gap3 = gap3_sizes[track_rate][n][dev->tracks[track][side].params[3]];
+            n_map  = dev->buffer + dev->tracks[track][side].n_map_offs;
+            gap3_n = (uint8_t) n_map[0];
+        }
+        if ((track_rate < 5) && (gap3_n < 8) && (spt < 48))
+            track_gap3 = gap3_sizes[track_rate][gap3_n][spt];
 
         if (!track_gap3)
             track_gap3 = (int) dev->tracks[track][side].gap3_len;

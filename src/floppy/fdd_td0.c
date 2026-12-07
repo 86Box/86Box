@@ -660,8 +660,8 @@ td0_initialize(void *priv)
                 fatal("td0_initialize(): Error seeking to offet 12\n");
             if (fread(dev->lzw_buf, 1, file_size - 12, dev->fp) != (file_size - 12))
                 fatal("td0_initialize(): Error reading LZW-encoded buffer\n");
-            if ((LZWDecodeFile((char *) dev->imagebuf, (char *) dev->lzw_buf, &lzw_dst_len, file_size - 12) < 0) ||
-                (lzw_dst_len > TD0_MAX_BUFSZ)) {
+            if (LZWDecodeFile((char *) dev->imagebuf, (char *) dev->lzw_buf, &lzw_dst_len, file_size - 12,
+                              TD0_MAX_BUFSZ) < 0) {
                 td0_log("TD0: LZW decompression failed\n");
                 return 0;
             }
@@ -792,11 +792,17 @@ td0_initialize(void *priv)
             dev->sects[track][head][i].fm     = !!fm;
             dev->sects[track][head][i].data   = dbuf;
 
+            /* Copy-protected disks use oversized ID size codes. Such a sector
+               is only written as a 3-byte stub (see td0_seek()), so cap its
+               buffered size; a sector with an actual data block must be valid. */
             if (hs[3] > 7) {
-                td0_log("TD0: Invalid sector size %u\n", hs[3]);
-                return 0;
-            }
-            size = 128 << hs[3];
+                if (!(hs[4] & 0x30)) {
+                    td0_log("TD0: Invalid sector size %u with data\n", hs[3]);
+                    return 0;
+                }
+                size = 128 << 7;
+            } else
+                size = 128 << hs[3];
             if ((total_size + size) >= TD0_MAX_BUFSZ) {
                 td0_log("TD0: Processed buffer overflow\n");
                 return 0;
@@ -1230,7 +1236,9 @@ td0_seek(void *priv, int track)
                 id[3] = dev->sects[track][side][actual_sector].size;
                 td0_log("track %i, side %i, %i,%i,%i,%i %i\n", track, side, id[0], id[1], id[2], id[3], dev->sects[track][side][actual_sector].flags);
                 fm = dev->sects[track][side][actual_sector].fm;
-                if (((dev->sects[track][side][actual_sector].flags & 0x42) || (id[3] > (dev->max_sector_size - fm))) && !fdd_get_turbo(drv))
+                /* Size codes above 7 have no full data buffer, even in turbo mode. */
+                if ((((dev->sects[track][side][actual_sector].flags & 0x42) || (id[3] > (dev->max_sector_size - fm))) && !fdd_get_turbo(drv)) ||
+                    (id[3] > 7))
                     ssize = 3;
                 else
                     ssize = 128 << ((uint32_t) id[3]);
