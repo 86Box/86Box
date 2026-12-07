@@ -17,13 +17,13 @@
 #include <86box/device.h>
 #include <86box/io.h>
 #include <86box/mem.h>
-#include <86box/nvr.h>
 #include <86box/pic.h>
 #include <86box/rom.h>
 #include <86box/pc98_log.h>
 #include <86box/pc98_rom.h>
 #include <86box/pc98_bios_patch.h>
 #include <86box/timer.h>
+#include <86box/nvr.h>
 #include <86box/vid_cga.h>
 #include <86box/vid_pc98.h>
 #include <86box/video.h>
