@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-07 07:28+0000\n"
+"PO-Revision-Date: 2026-12-07 07:48+0000\n"
 "Last-Translator: bozoscum <bozoscum@users.noreply.weblate.86box.net>\n"
 "Language-Team: Chinese (Traditional Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hant/>\n"
@@ -5170,58 +5170,58 @@ msgid "&Use Host Floppy Drive"
 msgstr "使用主機的軟碟機(&U)"
 
 msgid "Drive not empty"
-msgstr "磁碟機不為空"
+msgstr "光碟機不為空"
 
 msgid "The drive must be empty to add a blank disc."
-msgstr ""
+msgstr "光碟機必須為空才能置入空白碟片。"
 
 msgid "Length (hex bytes, up to 4 GiB):"
-msgstr ""
+msgstr "長度 (16 進制位元組，最大 4GiB):"
 
 msgid "The length must be a hex number from 1 to 100000000."
-msgstr ""
+msgstr "長度必須為從 1 到 100000000 的 16 進制數值。"
 
 msgid "Tape type:"
-msgstr ""
+msgstr "磁帶類型:"
 
 msgid "FFmpeg executable:"
-msgstr ""
+msgstr "FFmpeg 可執行檔:"
 
 msgid "Leave blank to find FFmpeg on the system PATH."
-msgstr ""
+msgstr "留空將由系統環境變數 PATH 指定路徑中找尋 FFmpeg。"
 
 msgid "Executables"
-msgstr ""
+msgstr "可執行檔"
 
 msgid "Audio backend:"
-msgstr ""
+msgstr "音訊後端:"
 
 msgid "Host bridge"
-msgstr ""
+msgstr "主機橋接"
 
 msgid "Second host bridge"
-msgstr ""
+msgstr "第二主機橋接"
 
 msgid "AGP bridge"
-msgstr ""
+msgstr "AGP 橋接"
 
 msgid "ISA/LPC bridge"
-msgstr ""
+msgstr "ISA/LPC 橋接"
 
 msgid "Power management"
-msgstr ""
+msgstr "電源管理"
 
 msgid "USB controller"
-msgstr ""
+msgstr "USB 控制器"
 
 msgid "AGP card"
-msgstr ""
+msgstr "AGP 卡"
 
 msgid "Add-in card"
-msgstr ""
+msgstr "擴充卡"
 
 msgid "Video card"
-msgstr ""
+msgstr "顯示卡"
 
 msgid "Hangul card"
 msgstr ""
