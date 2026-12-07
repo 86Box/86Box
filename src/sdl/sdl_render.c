@@ -1,13 +1,4 @@
-#ifdef USE_SDL2_LIB
-#include <SDL.h>
-#include <SDL_messagebox.h>
-#define SDL_Mutex SDL_mutex
-#define SDL_GetWindowSizeInPixels SDL_GL_GetDrawableSize
-#define SDL_GetCurrentThreadID SDL_ThreadID
-#else
-#include <SDL3/SDL.h>
-#include <SDL3/SDL_messagebox.h>
-#endif
+#include "sdl_compat.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -95,11 +86,7 @@ sdl_get_output_size(int *w, int *h)
 #ifdef USE_SDL_SHADER_PIPELINE
     SDL_GetWindowSizeInPixels(sdl_win, w, h);
 #else
-#ifdef USE_SDL2_LIB
-    if (sdl_render && SDL_GetRendererOutputSize(sdl_render, w, h) == 0)
-#else
     if (sdl_render && SDL_GetCurrentRenderOutputSize(sdl_render, w, h))
-#endif
         return;
     SDL_GetWindowSize(sdl_win, w, h);
 #endif
@@ -219,17 +206,9 @@ sdl_blit_shim(int x, int y, int w, int h, int monitor_index)
 void ui_window_title_real(void);
 
 void
-#ifdef USE_SDL2_LIB
-sdl_real_blit(SDL_Rect *r_src)
-#else
-sdl_real_blit(SDL_FRect *r_src)
-#endif
+sdl_real_blit(SDLCompat_RenderRect *r_src)
 {
-#ifdef USE_SDL2_LIB
-    SDL_Rect  r_dst;
-#else
-    SDL_FRect r_dst;
-#endif
+    SDLCompat_RenderRect r_dst;
     int      winx;
     int      winy;
 
@@ -239,9 +218,6 @@ sdl_real_blit(SDL_FRect *r_src)
     r_dst.x = r_dst.y = 0;
 
     if (sdl_fs) {
-#ifdef USE_SDL2_LIB
-        sdl_stretch(&r_dst.w, &r_dst.h, &r_dst.x, &r_dst.y);
-#else
         SDL_Rect r_dsti;
         r_dsti.x = r_dst.x;
         r_dsti.y = r_dst.y;
@@ -252,7 +228,6 @@ sdl_real_blit(SDL_FRect *r_src)
         r_dst.y = r_dsti.y;
         r_dst.w = r_dsti.w;
         r_dst.h = r_dsti.h;
-#endif
     } else {
         r_dst.w *= ((float) winx / (float) r_dst.w);
         r_dst.h *= ((float) winy / (float) r_dst.h);
@@ -262,29 +237,17 @@ sdl_real_blit(SDL_FRect *r_src)
     sdl_shader_blit(sdl_win, pixeldata, r_src->w, r_src->h,
                     r_dst.x, r_dst.y, r_dst.w, r_dst.h);
 #else
-#ifdef USE_SDL2_LIB
-    SDL_Rect src_rect = { 0, 0, r_src->w, r_src->h };
-#else
-    SDL_FRect src_rect = { 0, 0, r_src->w, r_src->h };
-    SDL_Rect src_recti = { 0, 0, r_src->w, r_src->h };
-#endif
+    SDLCompat_RenderRect src_rect  = { 0, 0, r_src->w, r_src->h };
+    SDL_Rect             src_recti = { 0, 0, r_src->w, r_src->h };
 
     if (sdl_render == NULL || sdl_tex == NULL)
         return;
-#ifdef USE_SDL2_LIB
-    if (SDL_UpdateTexture(sdl_tex, &src_rect, pixeldata, 2048 * (int) sizeof(uint32_t)) < 0)
-#else
-    if (!SDL_UpdateTexture(sdl_tex, &src_recti, pixeldata, 2048 * (int) sizeof(uint32_t)))
-#endif
+    if (!SDLCompat_UpdateTexture(sdl_tex, &src_recti, pixeldata, 2048 * (int) sizeof(uint32_t)))
         return;
 
     SDL_SetRenderDrawColor(sdl_render, 0, 0, 0, 255);
     SDL_RenderClear(sdl_render);
-#ifdef USE_SDL2_LIB
-    SDL_RenderCopy(sdl_render, sdl_tex, &src_rect, &r_dst);
-#else
-    SDL_RenderTexture(sdl_render, sdl_tex, &src_rect, &r_dst);
-#endif
+    SDLCompat_RenderTexture(sdl_render, sdl_tex, &src_rect, &r_dst);
 
     osd_present(r_dst.w, r_dst.h);
 
@@ -295,11 +258,7 @@ sdl_real_blit(SDL_FRect *r_src)
 void
 sdl_blit(int x, int y, int w, int h)
 {
-#ifdef USE_SDL2_LIB
-    SDL_Rect r_src;
-#else
-    SDL_FRect r_src;
-#endif
+    SDLCompat_RenderRect r_src;
 
     if (sdl_blit_invalid(x, y, w, h)) {
         r_src.x = x;
@@ -410,22 +369,6 @@ sdl_enable(int enable)
     SDL_UnlockMutex(sdl_mutex);
 }
 
-static void
-sdl_select_best_hw_driver(void)
-{
-#ifdef USE_SDL2_LIB
-    SDL_RendererInfo renderInfo;
-
-    for (int i = 0; i < SDL_GetNumRenderDrivers(); ++i) {
-        SDL_GetRenderDriverInfo(i, &renderInfo);
-        if (renderInfo.flags & SDL_RENDERER_ACCELERATED) {
-            SDL_SetHint(SDL_HINT_RENDER_DRIVER, renderInfo.name);
-            return;
-        }
-    }
-#endif
-}
-
 void
 sdl_reinit_texture(void)
 {
@@ -437,15 +380,7 @@ sdl_reinit_texture(void)
 
     sdl_destroy_texture();
 
-#ifdef USE_SDL2_LIB
-    sdl_render = SDL_CreateRenderer(sdl_win, -1, SDL_RENDERER_ACCELERATED);
-    if (sdl_render == NULL) {
-        SDL_SetHint(SDL_HINT_RENDER_DRIVER, "");
-        sdl_render = SDL_CreateRenderer(sdl_win, -1, SDL_RENDERER_SOFTWARE);
-    }
-#else
-    sdl_render = SDL_CreateRenderer(sdl_win, NULL);
-#endif
+    sdl_render = SDLCompat_CreateRenderer(sdl_win);
 
     if (sdl_render == NULL)
         return;
@@ -457,11 +392,7 @@ sdl_reinit_texture(void)
         return;
     }
 
-#ifdef USE_SDL2_LIB
-#else
-    SDL_SetTextureBlendMode(sdl_tex, SDL_BLENDMODE_NONE);
-    SDL_SetTextureScaleMode(sdl_tex, video_filter_method ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST);
-#endif
+    SDLCompat_SetupTexture(sdl_tex, video_filter_method);
 
     osd_init();
 #endif
@@ -471,22 +402,14 @@ void
 sdl_set_fs(int fs)
 {
     SDL_LockMutex(sdl_mutex);
-#ifdef USE_SDL2_LIB
-#   ifdef USE_SDL_SHADER_PIPELINE
-    SDL_SetWindowFullscreen(sdl_win, fs ? SDL_WINDOW_FULLSCREEN : 0);
-#   else
-    SDL_SetWindowFullscreen(sdl_win, fs ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
-#   endif
+#ifdef USE_SDL_SHADER_PIPELINE
+    SDLCompat_SetWindowFullscreen(sdl_win, fs, true);
 #else
-    SDL_SetWindowFullscreen(sdl_win, fs);
+    SDLCompat_SetWindowFullscreen(sdl_win, fs, false);
 #endif
 
     if (fs) {
-#ifdef USE_SDL2_LIB
-        SDL_SetRelativeMouseMode(SDL_TRUE);
-#else
         SDL_SetWindowRelativeMouseMode(sdl_win, true);
-#endif
         mouse_capture = 1;
     }
 
@@ -541,9 +464,7 @@ sdl_reload(void)
     if (sdl_flags & RENDERER_HARDWARE) {
         SDL_LockMutex(sdl_mutex);
 
-#ifdef USE_SDL2_LIB
-        SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, video_filter_method ? "1" : "0");
-#endif
+        SDLCompat_SetRenderScaleHint(video_filter_method);
         sdl_reinit_texture();
 
         SDL_UnlockMutex(sdl_mutex);
@@ -559,11 +480,10 @@ plat_vidapi(UNUSED(const char *api))
 static int
 sdl_init_common(int flags)
 {
-#ifdef USE_SDL2_LIB
-    SDL_version ver;
-#else
-    int ver;
-#endif
+    int         ver_major;
+    int         ver_minor;
+    int         ver_patch;
+    int         use_window_pos;
     Uint32      window_flags = (vid_resize & 1 ? SDL_WINDOW_RESIZABLE : 0);
 
 #ifdef USE_SDL_SHADER_PIPELINE
@@ -571,20 +491,11 @@ sdl_init_common(int flags)
 #endif
 
     /* Get and log the version of the DLL we are using. */
-#ifdef USE_SDL2_LIB
-    SDL_GetVersion(&ver);
-    fprintf(stderr, "SDL: version %d.%d.%d\n", ver.major, ver.minor, ver.patch);
-#else
-    ver = SDL_GetVersion();
-    fprintf(stderr, "SDL: version %d.%d.%d\n", SDL_VERSIONNUM_MAJOR(ver), SDL_VERSIONNUM_MINOR(ver), SDL_VERSIONNUM_MICRO(ver));
-#endif
+    SDLCompat_GetVersion(&ver_major, &ver_minor, &ver_patch);
+    fprintf(stderr, "SDL: version %d.%d.%d\n", ver_major, ver_minor, ver_patch);
 
     /* Initialize the SDL system. */
-#ifdef USE_SDL2_LIB
-    if (SDL_Init(SDL_INIT_VIDEO) < 0) {
-#else
-    if (!SDL_Init(SDL_INIT_VIDEO)) {
-#endif
+    if (!SDLCompat_Init(SDL_INIT_VIDEO)) {
         fprintf(stderr, "SDL: initialization failed (%s)\n", SDL_GetError());
         return (0);
     }
@@ -596,22 +507,20 @@ sdl_init_common(int flags)
     if (flags & RENDERER_HARDWARE) {
 #ifdef USE_SDL_SHADER_PIPELINE
         if (flags & RENDERER_OPENGL) {
-#ifdef USE_SDL2_LIB
-            SDL_SetHint(SDL_HINT_RENDER_DRIVER, "OpenGL");
-#else
-            SDL_SetHint(SDL_HINT_RENDER_DRIVER, "opengl");
-#endif
+            SDL_SetHint(SDL_HINT_RENDER_DRIVER, SDL_COMPAT_RENDER_DRIVER_OPENGL);
         } else
 #endif
-            sdl_select_best_hw_driver();
+            SDLCompat_SelectBestHWDriver();
     }
 
+    /* Wayland doesn't let clients place their windows. */
+    use_window_pos = (strncasecmp(SDL_GetCurrentVideoDriver(), "wayland", 7) != 0) && window_remember;
+
     sdl_mutex = SDL_CreateMutex();
-#ifdef USE_SDL2_LIB
-    sdl_win   = SDL_CreateWindow("86Box", strncasecmp(SDL_GetCurrentVideoDriver(), "wayland", 7) != 0 && window_remember ? window_x : SDL_WINDOWPOS_CENTERED, strncasecmp(SDL_GetCurrentVideoDriver(), "wayland", 7) != 0 && window_remember ? window_y : SDL_WINDOWPOS_CENTERED, scrnsz_x, scrnsz_y, window_flags);
-#else
-    sdl_win   = SDL_CreateWindow("86Box", scrnsz_x, scrnsz_y, window_flags);
-#endif
+    sdl_win   = SDLCompat_CreateWindow("86Box",
+                                         use_window_pos ? window_x : SDL_WINDOWPOS_CENTERED,
+                                         use_window_pos ? window_y : SDL_WINDOWPOS_CENTERED,
+                                         scrnsz_x, scrnsz_y, window_flags);
     sdl_set_fs(video_fullscreen);
     if (!(video_fullscreen & 1)) {
         if (vid_resize & 2)
@@ -623,9 +532,10 @@ sdl_init_common(int flags)
         SDL_SetWindowSize(sdl_win, window_w, window_h);
     }
 
-#ifndef USE_SDL2_LIB
-    SDL_SetWindowPosition(sdl_win, strncasecmp(SDL_GetCurrentVideoDriver(), "wayland", 7) != 0 && window_remember ? window_x : SDL_WINDOWPOS_CENTERED, strncasecmp(SDL_GetCurrentVideoDriver(), "wayland", 7) != 0 && window_remember ? window_y : SDL_WINDOWPOS_CENTERED);
-#endif
+    /* No-op on SDL2, which placed the window when creating it. */
+    SDLCompat_PlaceWindow(sdl_win,
+                            use_window_pos ? window_x : SDL_WINDOWPOS_CENTERED,
+                            use_window_pos ? window_y : SDL_WINDOWPOS_CENTERED);
 
 #ifdef USE_SDL_SHADER_PIPELINE
     {
@@ -682,11 +592,7 @@ void
 plat_mouse_capture(int on)
 {
     SDL_LockMutex(sdl_mutex);
-#ifdef USE_SDL2_LIB
-    SDL_SetRelativeMouseMode((SDL_bool) on);
-#else
     SDL_SetWindowRelativeMouseMode(sdl_win, on);
-#endif
 
     mouse_capture = on;
     SDL_UnlockMutex(sdl_mutex);
@@ -744,11 +650,7 @@ ui_window_title_real(void)
     SDL_SetWindowTitle(sdl_win, sdl_win_title);
     title_set = 0;
 }
-#ifdef USE_SDL2_LIB
-extern SDL_threadID eventthread;
-#else
 extern SDL_ThreadID eventthread;
-#endif
 
 /* Only activate threading path on macOS, otherwise it will softlock Xorg.
    Wayland doesn't seem to have this issue. */

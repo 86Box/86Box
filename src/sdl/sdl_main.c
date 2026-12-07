@@ -2,28 +2,7 @@
 #include <stdint.h>
 #include <wchar.h>
 
-#ifdef USE_SDL2_LIB
-#include <SDL.h>
-#else
-#include <SDL3/SDL.h>
-#endif
-
-#ifdef USE_SDL2_LIB
-#define SDL_EVENT_KEY_UP SDL_KEYUP
-#define SDL_EVENT_KEY_DOWN SDL_KEYDOWN
-#define SDL_GetCurrentThreadID SDL_ThreadID
-#define SDL_EVENT_QUIT SDL_QUIT
-#define SDL_EVENT_RENDER_DEVICE_RESET SDL_RENDER_DEVICE_RESET
-#define SDL_EVENT_RENDER_TARGETS_RESET SDL_RENDER_TARGETS_RESET
-#define SDL_EVENT_MOUSE_WHEEL SDL_MOUSEWHEEL
-#define SDL_EVENT_MOUSE_MOTION SDL_MOUSEMOTION
-#define SDL_EVENT_FINGER_DOWN SDL_FINGERDOWN
-#define SDL_EVENT_FINGER_UP SDL_FINGERUP
-#define SDL_EVENT_FINGER_MOTION SDL_FINGERMOTION
-#define SDL_EVENT_MOUSE_BUTTON_DOWN SDL_MOUSEBUTTONDOWN
-#define SDL_EVENT_MOUSE_BUTTON_UP SDL_MOUSEBUTTONUP
-#define SDL_Mutex SDL_mutex
-#endif
+#include "sdl_compat.h"
 
 #ifdef _WIN32
 #    include <windows.h>
@@ -59,11 +38,7 @@ int             fixed_size_y = 480;
 extern int      title_set;
 extern char     sdl_win_title[512];
 SDL_Mutex      *blitmtx;
-#ifdef USE_SDL2_LIB
-SDL_threadID    eventthread;
-#else
 SDL_ThreadID    eventthread;
-#endif
 int      exit_event         = 0;
 int      fullscreen_pending = 0;
 
@@ -210,11 +185,7 @@ main_thread_pass(void)
 void
 main_thread(UNUSED(void *param))
 {
-#ifdef USE_SDL2_LIB
-    SDL_SetThreadPriority(SDL_THREAD_PRIORITY_HIGH);
-#else
     SDL_SetCurrentThreadPriority(SDL_THREAD_PRIORITY_HIGH);
-#endif
     runctl_thread_run_loop(main_thread_pass);
 }
 
@@ -246,11 +217,7 @@ do_stop(void)
         video_blit_complete();
     }
 
-#ifdef USE_SDL2_LIB
-    while (SDL_TryLockMutex(blitmtx) == SDL_MUTEX_TIMEDOUT) {
-#else
-    while (!SDL_TryLockMutex(blitmtx)) {
-#endif
+    while (!SDLCompat_TryLockMutex(blitmtx)) {
         if (blitreq) {
             blitreq = 0;
             video_blit_complete();
@@ -281,11 +248,7 @@ int        real_sdl_w;
 int        real_sdl_h;
 
 uint32_t
-#ifdef USE_SDL2_LIB
-timer_onesec(uint32_t interval, UNUSED(void *param))
-#else
 timer_onesec(UNUSED(void *param), UNUSED(SDL_TimerID timerID), uint32_t interval)
-#endif
 {
     pc_onesec();
     return interval;
@@ -368,7 +331,7 @@ main(int argc, char **argv)
     thread_create(monitor_thread, NULL);
 #endif
 
-    SDL_AddTimer(1000, timer_onesec, NULL);
+    SDLCompat_AddTimer(1000, timer_onesec, NULL);
     while (!is_quit)
     {
         static int mouse_inside = 0;
@@ -381,7 +344,7 @@ main(int argc, char **argv)
             if (flag_osd_open == 1)
             {
                 // route almost everything to the OSD
-                switch (event.type)
+                switch (SDLCompat_GetEventType(&event))
                 {
                     case SDL_EVENT_QUIT:
                     {
@@ -397,27 +360,12 @@ main(int argc, char **argv)
                         sdl_reinit_texture();
                         break;
                     }
-#ifdef USE_SDL2_LIB
-                    case SDL_WINDOWEVENT:
-                        {
-                            switch (event.window.event) {
-                                case SDL_WINDOWEVENT_ENTER:
-                                    mouse_inside = 1;
-                                    break;
-                                case SDL_WINDOWEVENT_LEAVE:
-                                    mouse_inside = 0;
-                                    break;
-                            }
-                            break;
-                        }
-#else
                     case SDL_EVENT_WINDOW_MOUSE_ENTER:
                         mouse_inside = 1;
                         break;
                     case SDL_EVENT_WINDOW_MOUSE_LEAVE:
                         mouse_inside = 0;
                         break;
-#endif
                     
                     default:
                     {
@@ -436,7 +384,7 @@ main(int argc, char **argv)
             }
             else
             {
-                switch (event.type)
+                switch (SDLCompat_GetEventType(&event))
                 {
                     case SDL_EVENT_QUIT:
                         exit_event = 1;
@@ -495,11 +443,7 @@ main(int argc, char **argv)
                         {
                             if ((event.button.button == SDL_BUTTON_LEFT)
                                 && !(mouse_capture || video_fullscreen)
-#ifdef USE_SDL2_LIB
-                                && event.button.state == SDL_RELEASED
-#else
-                                && !event.button.down
-#endif
+                                && !SDLCompat_IsButtonDown(&event)
                                 && mouse_inside) {
                                 plat_mouse_capture(1);
                                 break;
@@ -514,11 +458,7 @@ main(int argc, char **argv)
                                 if (buttonmask == 0)
                                     printf("Unknown mouse button %d\n", event.button.button);
                                 SDL_LockMutex(mousemutex);
-#ifdef USE_SDL2_LIB
-                                if (event.button.state == SDL_PRESSED)
-#else
-                                if (event.button.down)
-#endif
+                                if (SDLCompat_IsButtonDown(&event))
                                     mouse_set_buttons_ex(mouse_get_buttons_ex() | buttonmask);
                                 else
                                     mouse_set_buttons_ex(mouse_get_buttons_ex() & ~buttonmask);
@@ -537,24 +477,17 @@ main(int argc, char **argv)
                     case SDL_EVENT_KEY_DOWN:
                     case SDL_EVENT_KEY_UP:
                         {
-                            uint16_t xtkey = 0;
+                            uint16_t           xtkey    = 0;
+                            const SDL_Scancode scancode = SDLCompat_GetKeyScancode(&event);
 
-#ifdef USE_SDL2_LIB
-                            if (event.key.keysym.scancode == osd_open_first_key)
-#else
-                            if (event.key.scancode == osd_open_first_key)
-#endif
+                            if (scancode == osd_open_first_key)
                             {
                                 if (event.type == SDL_EVENT_KEY_DOWN)
                                     osd_first_key_pressed = 1;
                                 else
                                     osd_first_key_pressed = 0;
                             }
-#ifdef USE_SDL2_LIB
-                            else if (osd_first_key_pressed && event.type == SDL_EVENT_KEY_DOWN && event.key.keysym.scancode == osd_open_second_key)
-#else
-                            else if (osd_first_key_pressed && event.type == SDL_EVENT_KEY_DOWN && event.key.scancode == osd_open_second_key)
-#endif
+                            else if (osd_first_key_pressed && event.type == SDL_EVENT_KEY_DOWN && scancode == osd_open_second_key)
                             {
                                 // open OSD!
                                 flag_osd_open = osd_open(event);
@@ -569,24 +502,12 @@ main(int argc, char **argv)
                                 // invalidate osd_first_key_pressed is something happens between its keydown and keydown for G
                                 osd_first_key_pressed = 0;
                             }
-#ifdef USE_SDL2_LIB
-                            switch (event.key.keysym.scancode) {
+                            switch (scancode) {
                                 default:
-                                    xtkey = sdl_to_xt[event.key.keysym.scancode];
+                                    xtkey = sdl_to_xt[scancode];
                                     break;
                             }
-#else
-                            switch (event.key.scancode) {
-                                default:
-                                    xtkey = sdl_to_xt[event.key.scancode];
-                                    break;
-                            }
-#endif
-#ifdef USE_SDL2_LIB
-                            const int key_down = event.key.state == SDL_PRESSED;
-#else
-                            const int key_down = event.key.down;
-#endif
+                            const int key_down = SDLCompat_IsKeyDown(&event);
                             if (key_down && (keyboard_get_shift() & 0x11) && (keyboard_get_shift() & 0x22) && (xtkey == 0x22) && mouse_capture) {
                                 /* Prevent an Alt-based shortcut from looking like a standalone
                                  * Alt press to the guest when the held modifiers are released. */
@@ -598,27 +519,12 @@ main(int argc, char **argv)
                             keyboard_input(key_down, xtkey);
                             break;
                         }
-#ifdef USE_SDL2_LIB
-                    case SDL_WINDOWEVENT:
-                        {
-                            switch (event.window.event) {
-                                case SDL_WINDOWEVENT_ENTER:
-                                    mouse_inside = 1;
-                                    break;
-                                case SDL_WINDOWEVENT_LEAVE:
-                                    mouse_inside = 0;
-                                    break;
-                            }
-                            break;
-                        }
-#else
                     case SDL_EVENT_WINDOW_MOUSE_ENTER:
                         mouse_inside = 1;
                         break;
                     case SDL_EVENT_WINDOW_MOUSE_LEAVE:
                         mouse_inside = 0;
                         break;
-#endif
                     default:
                     {
                         // printf("Unhandled SDL event: %d\n", event.type);
