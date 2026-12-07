@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-07 05:23+0000\n"
+"PO-Revision-Date: 2026-12-07 05:40+0000\n"
 "Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
@@ -26,10 +26,10 @@ msgid "&Hard reset"
 msgstr "硬重置(&H)"
 
 msgid "&Ctrl+Alt+Del"
-msgstr "Ctrl+Alt+Del(&C)"
+msgstr "发送Ctrl+Alt+Del(&C)"
 
 msgid "Ctrl+Alt+&Esc"
-msgstr "Ctrl+Alt+Esc(&E)"
+msgstr "发送Ctrl+Alt+Esc(&E)"
 
 msgid "&Pause"
 msgstr "暂停(&P)"
