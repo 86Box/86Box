@@ -23,6 +23,10 @@
 #include "sdl_render.h"
 #include "sdl_osd.h"
 #include "sdl_shader.h"
+#include "sdl_status.h"
+#ifdef USE_SDL_IMGUI_UI
+#    include "sdl_ui.h"
+#endif
 #include "cpu.h"
 
 #define RENDERER_FULL_SCREEN 1
@@ -61,7 +65,6 @@ int                 resize_pending    = 0;
 int                 resize_w          = 0;
 int                 resize_h          = 0;
 static void        *pixeldata         = NULL;
-static char         mouse_msg[3][300];
 
 
 void sdl_reinit_texture(void);
@@ -205,14 +208,51 @@ sdl_blit_shim(int x, int y, int w, int h, int monitor_index)
 
 void ui_window_title_real(void);
 
+/* Height in output pixels of the bars below the emulator image. */
+static int
+sdl_ui_reserved_height(int output_h)
+{
+#ifdef USE_SDL_IMGUI_UI
+    const int bar_h = sdl_fs ? 0 : sdl_ui_status_bar_height();
+    int       win_w = 0;
+    int       win_h = 0;
+    int       bar_px;
+
+    if (bar_h == 0)
+        return 0;
+
+    /* The bar is sized in window coordinates; the output may be denser. */
+    SDL_GetWindowSize(sdl_win, &win_w, &win_h);
+    bar_px = (win_h > 0) ? (int) lround((double) bar_h * output_h / win_h) : bar_h;
+
+    return (bar_px < output_h) ? bar_px : 0;
+#else
+    (void) output_h;
+    return 0;
+#endif
+}
+
+/* Draw the UI and the OSD over the emulator image. The OSD gets the whole
+   output, bars included. */
+static void
+sdl_present_overlays(int image_w, int image_h, int bar_px)
+{
+#ifdef USE_SDL_IMGUI_UI
+    sdl_ui_present();
+#endif
+    osd_present(image_w, image_h + bar_px);
+}
+
 void
 sdl_real_blit(SDLCompat_RenderRect *r_src)
 {
     SDLCompat_RenderRect r_dst;
     int      winx;
     int      winy;
+    int      bar_px;
 
     sdl_get_output_size(&winx, &winy);
+    bar_px = sdl_ui_reserved_height(winy);
 
     r_dst   = *r_src;
     r_dst.x = r_dst.y = 0;
@@ -230,12 +270,20 @@ sdl_real_blit(SDLCompat_RenderRect *r_src)
         r_dst.h = r_dsti.h;
     } else {
         r_dst.w *= ((float) winx / (float) r_dst.w);
-        r_dst.h *= ((float) winy / (float) r_dst.h);
+        r_dst.h *= ((float) (winy - bar_px) / (float) r_dst.h);
     }
 
 #ifdef USE_SDL_SHADER_PIPELINE
+    if (!sdl_shader_active())
+        return;
     sdl_shader_blit(sdl_win, pixeldata, r_src->w, r_src->h,
                     r_dst.x, r_dst.y, r_dst.w, r_dst.h);
+
+    /* Overlays are drawn crisp on top of the shaded image, in the default
+       framebuffer at full window resolution. */
+    sdl_present_overlays(r_dst.w, r_dst.h, bar_px);
+
+    sdl_shader_swap(sdl_win);
 #else
     SDLCompat_RenderRect src_rect  = { 0, 0, r_src->w, r_src->h };
     SDL_Rect             src_recti = { 0, 0, r_src->w, r_src->h };
@@ -249,7 +297,7 @@ sdl_real_blit(SDLCompat_RenderRect *r_src)
     SDL_RenderClear(sdl_render);
     SDLCompat_RenderTexture(sdl_render, sdl_tex, &src_rect, &r_dst);
 
-    osd_present(r_dst.w, r_dst.h);
+    sdl_present_overlays(r_dst.w, r_dst.h, bar_px);
 
     SDL_RenderPresent(sdl_render);
 #endif
@@ -329,6 +377,9 @@ sdl_close(void)
     /* Unregister our renderer! */
     video_setblit(NULL);
 
+#ifdef USE_SDL_IMGUI_UI
+    sdl_ui_deinit();
+#endif
     osd_deinit();
 
     if (sdl_enabled)
@@ -376,6 +427,9 @@ sdl_reinit_texture(void)
     if (pixeldata == NULL)
         return;
 
+#ifdef USE_SDL_IMGUI_UI
+    sdl_ui_deinit();
+#endif
     osd_deinit();
 
     sdl_destroy_texture();
@@ -395,6 +449,9 @@ sdl_reinit_texture(void)
     SDLCompat_SetupTexture(sdl_tex, video_filter_method);
 
     osd_init();
+#    ifdef USE_SDL_IMGUI_UI
+    sdl_ui_init();
+#    endif
 #endif
 }
 
@@ -414,6 +471,9 @@ sdl_set_fs(int fs)
     }
 
     sdl_fs = fs;
+#ifdef USE_SDL_IMGUI_UI
+    sdl_ui_set_fullscreen(fs);
+#endif
 
     if (fs)
         sdl_flags |= RENDERER_FULL_SCREEN;
@@ -442,6 +502,10 @@ sdl_resize(int x, int y)
 
     ww = x;
     wh = y;
+#ifdef USE_SDL_IMGUI_UI
+    /* Room for the status bar below the emulator image. */
+    wh += sdl_ui_status_bar_height();
+#endif
 
     cur_w = x;
     cur_h = y;
@@ -517,6 +581,7 @@ sdl_init_common(int flags)
     use_window_pos = (strncasecmp(SDL_GetCurrentVideoDriver(), "wayland", 7) != 0) && window_remember;
 
     sdl_mutex = SDL_CreateMutex();
+    sdl_status_init();
     sdl_win   = SDLCompat_CreateWindow("86Box",
                                          use_window_pos ? window_x : SDL_WINDOWPOS_CENTERED,
                                          use_window_pos ? window_y : SDL_WINDOWPOS_CENTERED,
@@ -549,6 +614,9 @@ sdl_init_common(int flags)
 #endif
 
     osd_init();
+#ifdef USE_SDL_IMGUI_UI
+    sdl_ui_init();
+#endif
 
     /* Make sure we get a clean exit. */
     atexit(sdl_close);
@@ -608,39 +676,6 @@ plat_resize(int w, int h, UNUSED(int monitor_index))
     SDL_UnlockMutex(sdl_mutex);
 }
 
-void
-update_mouse_msg(void)
-{
-    char        cpufamily[128];
-    char       *cp;
-    const int   release_buttons = mouse_get_release_buttons();
-    const char *release_msg;
-
-    if (release_buttons & MOUSE_RELEASE_MIDDLE)
-        release_msg = "Press CTRL-SHIFT-G or middle button to release mouse";
-    else if (release_buttons & MOUSE_RELEASE_THUMB)
-        release_msg = "Press CTRL-SHIFT-G or side button to release mouse";
-    else
-        release_msg = "Press CTRL-SHIFT-G to release mouse";
-
-    if (!cpu_override)
-        strncpy(cpufamily, cpu_f->name, sizeof(cpufamily) - 1);
-    else
-        snprintf(cpufamily, sizeof(cpufamily), "[U] %s", cpu_f->name);
-
-    cp = strchr(cpufamily, '(');
-    if (cp) /* remove parentheses */
-        *(cp - 1) = '\0';
-    snprintf(mouse_msg[0], sizeof(mouse_msg[0]), "%s v%s - %%i%%%% - %s - %s/%s - %s",
-             EMU_NAME, EMU_VERSION_FULL, machine_getname(machine), cpufamily, cpu_s->name,
-             "Click to capture mouse");
-    snprintf(mouse_msg[1], sizeof(mouse_msg[1]), "%s v%s - %%i%%%% - %s - %s/%s - %s",
-             EMU_NAME, EMU_VERSION_FULL, machine_getname(machine), cpufamily, cpu_s->name,
-             release_msg);
-    snprintf(mouse_msg[2], sizeof(mouse_msg[2]), "%s v%s - %%i%%%% - %s - %s/%s",
-             EMU_NAME, EMU_VERSION_FULL, machine_getname(machine), cpufamily, cpu_s->name);
-}
-
 char    sdl_win_title[512] = EMU_NAME;
 SDL_Mutex *titlemtx           = NULL;
 
@@ -679,10 +714,7 @@ ui_window_title(char *str)
 void
 ui_emu_status(int speed_percent)
 {
-    int mouse_msg_idx = ((mouse_type == MOUSE_TYPE_NONE) || (mouse_input_mode >= 1)) ? 2 : !!mouse_capture;
-    char temp[200];
-    snprintf(temp, sizeof(temp), mouse_msg[mouse_msg_idx], speed_percent);
-    ui_window_title(temp);
+    sdl_status_set_speed(speed_percent);
 }
 
 void
