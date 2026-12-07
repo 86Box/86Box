@@ -283,11 +283,13 @@ scsi_disk_mode_sense_read(const scsi_disk_t *dev, const uint8_t pgctl,
                     case 0:
                     case 1:
                         return scsi_disk_mode_sense_pages_default.pages[page][pos];
-                    /* Actual sectors + the 1 "alternate sector" we report. */
+                    /* Actual sectors + the 1 "alternate sector" we report.
+                       PC-98 partitions are cylinder-aligned to the real
+                       geometry, so report it unmodified there. */
                     case 10:
-                        return ((dev->drv->spt + 1) >> 8) & 0xff;
+                        return ((dev->drv->spt + !IS_ARCH(machine, MACHINE_PC98)) >> 8) & 0xff;
                     case 11:
-                        return (dev->drv->spt + 1) & 0xff;
+                        return (dev->drv->spt + !IS_ARCH(machine, MACHINE_PC98)) & 0xff;
                 }
 
             default:
