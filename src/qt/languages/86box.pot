@@ -6000,6 +6000,9 @@ msgstr ""
 msgid "Odd raster brightness (200-line mode)"
 msgstr ""
 
+msgid "Linear interpolation (200-line graphics)"
+msgstr ""
+
 msgid "0% (black)"
 msgstr ""
 
