@@ -34,6 +34,13 @@ static int            timer_patch_option;
 static int            continuous_vrtc_option;
 static unsigned       timer_patch_errors;
 int
+device_get_config_int(const char *name)
+{
+    CHECK(!strcmp(name, "linear_line_doubling"));
+    return 0;
+}
+
+int
 machine_get_config_int(char *name)
 {
     if (!strcmp(name, "continuous_vrtc"))
@@ -83,6 +90,15 @@ rom_present(const char *p)
         fclose(f);
     return f != NULL;
 }
+
+FILE *
+nvr_fopen(char *path, char *mode)
+{
+    (void) path;
+    (void) mode;
+    return NULL;
+}
+
 void(pclog)(const char *fmt, ...) { (void) fmt; }
 void
 timer_enable(pc_timer_t *t)

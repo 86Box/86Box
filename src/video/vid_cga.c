@@ -593,6 +593,22 @@ cga_interpolate_lookup(color_t color1, color_t color2, int double_type)
     return ret;
 }
 
+static inline uint32_t
+cga_interpolate_pixel(uint32_t above, uint32_t below, int double_type)
+{
+    const color_t black = { .color = 0 };
+    color_t first = cga_interpolate_lookup((color_t) { .color = above }, black, double_type);
+    color_t second = cga_interpolate_lookup(black, (color_t) { .color = below }, double_type);
+
+    return cga_interpolate_lookup(first, second, double_type).color;
+}
+
+uint32_t
+cga_interpolate_linear_pixel(uint32_t above, uint32_t below)
+{
+    return cga_interpolate_pixel(above, below, DOUBLE_INTERPOLATE_LINEAR);
+}
+
 static void
 cga_interpolate(int x, int y, int w, int h, int double_type)
 {
@@ -600,31 +616,22 @@ cga_interpolate(int x, int y, int w, int h, int double_type)
         if (i & 1)  for (int j = x; j < (x + w); j++) {
             int prev = i - 1;
             int next = i + 1;
-            color_t prev_color, next_color;
-            color_t black;
-            color_t interim_1, interim_2;
-            color_t final;
+            uint32_t prev_color, next_color;
 
             if (i < 0)
                 continue;
 
-            black.color = 0x00000000;
-
             if ((prev >= 0) && (prev < (y + h)))
-                prev_color.color = buffer32->line[prev][j];
+                prev_color = buffer32->line[prev][j];
             else
-                prev_color.color = 0x00000000;
+                prev_color = 0;
 
             if ((next >= 0) && (next < (y + h)))
-                next_color.color = buffer32->line[next][j];
+                next_color = buffer32->line[next][j];
             else
-                next_color.color = 0x00000000;
+                next_color = 0;
 
-            interim_1 = cga_interpolate_lookup(prev_color, black, double_type);
-            interim_2 = cga_interpolate_lookup(black, next_color, double_type);
-            final     = cga_interpolate_lookup(interim_1, interim_2, double_type);
-
-            buffer32->line[i][j] = final.color;
+            buffer32->line[i][j] = cga_interpolate_pixel(prev_color, next_color, double_type);
         }
     }
 }

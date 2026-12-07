@@ -380,6 +380,11 @@ egc_write_vram(pc98_video_t *v, unsigned page, uint16_t off,
     if (output_mode == 3)
         return; /* reserved */
 
+    /* With PLOAD_R and pattern selected, the ROP uses the shifted source
+     * as its pattern input. The unshifted latch is retained for later writes. */
+    const bool use_source_pattern = output_mode == 1 && !(e->regs[1] & 0x6000) &&
+                                    (e->regs[2] & 0x0300) == 0x0100;
+
     /* Clock all four shifters, including inhibited write planes. The access
      * mask controls the final stores, not the state of the source stream. */
     if (!gdc && (e->regs[2] & 0x0400)) {
@@ -404,7 +409,7 @@ egc_write_vram(pc98_video_t *v, unsigned page, uint16_t off,
                 out = data;
                 break;
             case 1:
-                out = pc98_egc_rop((uint8_t) e->regs[2], src, pat, dst);
+                out = pc98_egc_rop((uint8_t) e->regs[2], src, use_source_pattern ? src : pat, dst);
                 break;
             case 2:
                 out = pat;
@@ -475,7 +480,6 @@ pc98_video_reset(pc98_video_t *v)
     memset(v->txt_scroll, 0, sizeof(v->txt_scroll));
     memset(v->video_ff, 0, sizeof(v->video_ff));
     memset(v->ex_video_ff, 0, sizeof(v->ex_video_ff));
-    v->gfx_ff = 0;
     upd7220_reset(&v->text_gdc);
     upd7220_reset(&v->graph_gdc);
 }
@@ -901,20 +905,8 @@ static void
 video_ff_write(pc98_video_t *v, uint8_t data)
 {
     unsigned reg = (data & 0x0e) >> 1;
-    switch (reg) {
-        case 1:
-            v->gfx_ff = 1;
-            break;
-        case 4:
-            if (v->gfx_ff) {
-                v->video_ff[reg] = data & 1;
-                v->gfx_ff        = 0;
-            }
-            break;
-        default:
-            v->video_ff[reg] = data & 1;
-            break;
-    }
+    /* A direct write to the 200-line flip-flop can override the BIOS mode. */
+    v->video_ff[reg] = data & 1;
     v->kac = v->video_ff[5];
 }
 
