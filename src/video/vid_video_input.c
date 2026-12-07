@@ -33,6 +33,7 @@ char video_input_file[1024];
 char video_input_url[1024];
 char video_input_ffmpeg[1024];
 int  video_input_rf_channel = 0;
+int  video_input_aspect     = VIDEO_INPUT_ASPECT_LETTERBOX;
 
 /* The source audio already pulled, kept for the readers behind the first. */
 #define AUDIO_HUB_FRAMES 16384u
@@ -187,6 +188,7 @@ current_config(void)
     cfg.file_path   = video_input_file;
     cfg.stream_url  = video_input_url;
     cfg.ffmpeg_path = video_input_ffmpeg;
+    cfg.aspect      = video_input_aspect;
     return cfg;
 }
 
@@ -207,7 +209,8 @@ source_ready(video_input_source_t *s)
                 .image_path  = s->path,
                 .file_path   = s->path,
                 .stream_url  = s->path,
-                .ffmpeg_path = video_input_ffmpeg
+                .ffmpeg_path = video_input_ffmpeg,
+                .aspect      = video_input_aspect
             };
             char err[256];
             err[0] = '\0';
@@ -1244,6 +1247,7 @@ video_input_load_ini(void *ini_ptr, int machine_id, int primary_card, int second
     video_input_mode       = VIDEO_INPUT_OFF;
     video_input_standard   = VIDEO_INPUT_NTSC;
     video_input_rf_channel = 0;
+    video_input_aspect     = VIDEO_INPUT_ASPECT_LETTERBOX;
     video_input_configured = 0;
     video_input_image[0]   = '\0';
     video_input_file[0]    = '\0';
@@ -1253,6 +1257,9 @@ video_input_load_ini(void *ini_ptr, int machine_id, int primary_card, int second
     if (standard >= 0 && standard < VIDEO_INPUT_STANDARD_COUNT)
         video_input_standard = standard;
     video_input_rf_channel = ini_section_get_int(cat, "video_input_rf_channel", 0);
+    const int aspect = ini_section_get_int(cat, "video_input_aspect", VIDEO_INPUT_ASPECT_LETTERBOX);
+    if (aspect >= 0 && aspect < VIDEO_INPUT_ASPECT_COUNT)
+        video_input_aspect = aspect;
     strncpy(video_input_image, ini_section_get_string(cat, "video_input_image", (char *) ""), sizeof(video_input_image) - 1);
     strncpy(video_input_file, ini_section_get_string(cat, "video_input_file", (char *) ""), sizeof(video_input_file) - 1);
     strncpy(video_input_url, ini_section_get_string(cat, "video_input_url", (char *) ""), sizeof(video_input_url) - 1);
@@ -1335,6 +1342,11 @@ video_input_save_ini(void *ini_ptr)
         ini_section_set_int(cat, "video_input_rf_channel", video_input_rf_channel);
     else
         ini_section_delete_var(cat, "video_input_rf_channel");
+
+    if (video_input_aspect != VIDEO_INPUT_ASPECT_LETTERBOX)
+        ini_section_set_int(cat, "video_input_aspect", video_input_aspect);
+    else
+        ini_section_delete_var(cat, "video_input_aspect");
 
     if (video_input_image[0])
         ini_section_set_string(cat, "video_input_image", video_input_image);
