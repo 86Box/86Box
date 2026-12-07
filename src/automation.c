@@ -84,6 +84,7 @@ typedef int sock_t;
 #include <86box/thread.h>
 #include <86box/ui.h>
 #include <86box/video.h>
+#include <86box/vid_pc98.h>
 #include <86box/version.h>
 #include <86box/nvr.h>
 #include <86box/char.h>
@@ -99,7 +100,8 @@ typedef int sock_t;
 #define AUTOMATION_PROTOCOL 1
 #define REQ_MAX             4096
 #define MEM_MAX             65536
-#define KEY_QUEUE_MAX       64
+#define KEY_QUEUE_MAX       64                 /* keys in one key request */
+#define KEY_QUEUE_SIZE      ((REQ_MAX * 3) + 1) /* events for one type request */
 #define LOG_RING            65536              /* the log's last bytes, for log */
 #define MEDIA_DIR           "automation-media" /* in the VM directory, for media put */
 #define MEDIA_NAME_MAX      (REQ_MAX - 1) /* any name the request line can hold */
@@ -190,7 +192,7 @@ static char     timed_extra[256]; /* more fields for the reply that ends a timed
 static struct {
     uint16_t scan;
     uint8_t  down;
-} key_queue[KEY_QUEUE_MAX];
+} key_queue[KEY_QUEUE_SIZE];
 static int      key_head;
 static int      key_count;
 static uint64_t key_next_ms; /* emulated ms at which the next key event is due */
@@ -469,24 +471,53 @@ mem_access(int view, uint32_t addr, int width, int write, uint32_t *val)
     return 1;
 }
 
+#define SCREEN_COLS 132
+#define SCREEN_ROWS 60
+
+/* The text screen, read by text_screen(). On PC-98 machines mode is -1, and
+   the characters are Shift JIS (see pc98_video_text_screen()). */
+static uint8_t screen_chars[SCREEN_ROWS][SCREEN_COLS];
+static uint8_t screen_attrs[SCREEN_ROWS][SCREEN_COLS];
+
 static int
-text_info(text_info_t *ti)
+is_pc98(void)
+{
+    return IS_ARCH(machine, MACHINE_PC98);
+}
+
+/* Read the text screen into screen_chars and screen_attrs. Returns 0 if
+   the display is not in a text mode. */
+static int
+text_screen(text_info_t *ti)
 {
     int page;
+
+    if (is_pc98()) {
+        ti->mode = -1;
+        ti->base = 0xa0000;
+        return pc98_video_text_screen(&screen_chars[0][0], &screen_attrs[0][0], SCREEN_COLS, SCREEN_ROWS,
+                                      &ti->cols, &ti->rows, &ti->cur_row, &ti->cur_col);
+    }
 
     ti->mode = peek_phys(0x449) & 0x7f;
     if ((ti->mode > 3) && (ti->mode != 7))
         return 0;
     ti->cols = peek_phys(0x44a) | (peek_phys(0x44b) << 8);
     ti->rows = peek_phys(0x484) + 1;
-    if ((ti->cols < 40) || (ti->cols > 132))
+    if ((ti->cols < 40) || (ti->cols > SCREEN_COLS))
         ti->cols = 80;
-    if ((ti->rows < 25) || (ti->rows > 60))
+    if ((ti->rows < 25) || (ti->rows > SCREEN_ROWS))
         ti->rows = 25;
     page        = peek_phys(0x462) & 7;
     ti->cur_col = peek_phys(0x450 + (page * 2));
     ti->cur_row = peek_phys(0x451 + (page * 2));
     ti->base    = ((ti->mode == 7) ? 0xb0000 : 0xb8000) + (peek_phys(0x44e) | (peek_phys(0x44f) << 8));
+    for (int r = 0; r < ti->rows; r++) {
+        for (int c = 0; c < ti->cols; c++) {
+            screen_chars[r][c] = peek_phys(ti->base + (((r * ti->cols) + c) * 2));
+            screen_attrs[r][c] = peek_phys(ti->base + (((r * ti->cols) + c) * 2) + 1);
+        }
+    }
     return 1;
 }
 
@@ -494,18 +525,14 @@ static int
 text_contains(const char *needle)
 {
     text_info_t ti;
-    char        line[133];
     size_t      nlen = strlen(needle);
 
-    if (!text_info(&ti))
+    if (!text_screen(&ti))
         return 0;
     /* Matches within a single row only. */
     for (int r = 0; r < ti.rows; r++) {
-        for (int c = 0; c < ti.cols; c++)
-            line[c] = peek_phys(ti.base + (((r * ti.cols) + c) * 2));
-        line[ti.cols] = '\0';
         for (size_t c = 0; (c + nlen) <= (size_t) ti.cols; c++) {
-            if (!memcmp(line + c, needle, nlen))
+            if (!memcmp(&screen_chars[r][c], needle, nlen))
                 return 1;
         }
     }
@@ -516,30 +543,27 @@ static void
 cmd_text(void)
 {
     text_info_t ti;
-    uint8_t     chars[132] = { 0 };
-    uint8_t     attrs[132] = { 0 };
 
-    if (!text_info(&ti)) {
+    if (!text_screen(&ti)) {
         resp.len = 0;
         sb_printf(&resp, "{\"ok\":false,\"error\":\"not a text mode\",\"mode\":%d}", ti.mode);
         return;
     }
     resp.len = 0;
-    sb_printf(&resp, "{\"ok\":true,\"mode\":%d,\"cols\":%d,\"rows\":%d,\"cursor\":[%d,%d],\"chars\":[",
+    sb_printf(&resp, "{\"ok\":true,\"mode\":%d,\"cols\":%d,\"rows\":%d,\"cursor\":[%d,%d],",
               ti.mode, ti.cols, ti.rows, ti.cur_row, ti.cur_col);
+    if (is_pc98())
+        sb_printf(&resp, "\"charset\":\"shift_jis\",");
+    sb_printf(&resp, "\"chars\":[");
     for (int r = 0; r < ti.rows; r++) {
-        for (int c = 0; c < ti.cols; c++)
-            chars[c] = peek_phys(ti.base + (((r * ti.cols) + c) * 2));
         sb_printf(&resp, r ? ",\"" : "\"");
-        sb_hex(&resp, chars, ti.cols);
+        sb_hex(&resp, screen_chars[r], ti.cols);
         sb_printf(&resp, "\"");
     }
     sb_printf(&resp, "],\"attrs\":[");
     for (int r = 0; r < ti.rows; r++) {
-        for (int c = 0; c < ti.cols; c++)
-            attrs[c] = peek_phys(ti.base + (((r * ti.cols) + c) * 2) + 1);
         sb_printf(&resp, r ? ",\"" : "\"");
-        sb_hex(&resp, attrs, ti.cols);
+        sb_hex(&resp, screen_attrs[r], ti.cols);
         sb_printf(&resp, "\"");
     }
     sb_printf(&resp, "]}");
@@ -2126,6 +2150,163 @@ media_put(const char *args, const char *buf, size_t have, size_t *used)
     return ret;
 }
 
+/* ---- Key injection ---- */
+
+/* Start delivering key_queue[0 .. key_count - 1], KEY_GAP_MS apart; the
+   reply comes from automation_quantum() once the last one has had its gap. */
+static void
+keys_begin(void)
+{
+    begin_timed(CMD_KEYS, UINT64_MAX - emu_ms);
+    keyboard_input_automation(key_queue[0].down, key_queue[0].scan);
+    key_head    = 1;
+    key_next_ms = emu_ms + KEY_GAP_MS;
+}
+
+/* Where a character is on the guest's keyboard, as an 86Box scan code (set-1
+   position) and whether it needs Shift. PC and AT machines get the US layout
+   that their BIOS and DOS assume by default. PC-98 machines get the PC-98
+   layout, which is the JIS arrangement: the positions are those of a Japanese
+   106-key keyboard, which m_pc98.c translates key for key (so ':' is the key
+   right of ';', '@' the one right of 'P', and Shift+2 gives '"'). */
+static int
+type_key(uint8_t ch, uint16_t *scan, int *shift)
+{
+    static const char     rows[]      = "qwertyuiopasdfghjklzxcvbnm";
+    static const uint8_t  row_scan[]  = { 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19,
+                                          0x1e, 0x1f, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26,
+                                          0x2c, 0x2d, 0x2e, 0x2f, 0x30, 0x31, 0x32 };
+    static const struct {
+        char     ch;
+        uint16_t scan;
+        uint8_t  shift;
+    } us[] = {
+        { ' ', 0x39, 0 },  { '-', 0x0c, 0 }, { '=', 0x0d, 0 }, { '[', 0x1a, 0 }, { ']', 0x1b, 0 },
+        { ';', 0x27, 0 },  { '\'', 0x28, 0 }, { '`', 0x29, 0 }, { '\\', 0x2b, 0 }, { ',', 0x33, 0 },
+        { '.', 0x34, 0 },  { '/', 0x35, 0 }, { '!', 0x02, 1 }, { '@', 0x03, 1 }, { '#', 0x04, 1 },
+        { '$', 0x05, 1 },  { '%', 0x06, 1 }, { '^', 0x07, 1 }, { '&', 0x08, 1 }, { '*', 0x09, 1 },
+        { '(', 0x0a, 1 },  { ')', 0x0b, 1 }, { '_', 0x0c, 1 }, { '+', 0x0d, 1 }, { '{', 0x1a, 1 },
+        { '}', 0x1b, 1 },  { ':', 0x27, 1 }, { '"', 0x28, 1 }, { '~', 0x29, 1 }, { '|', 0x2b, 1 },
+        { '<', 0x33, 1 },  { '>', 0x34, 1 }, { '?', 0x35, 1 }, { 0, 0, 0 }
+    }, pc98[] = {
+        { ' ', 0x39, 0 },  { '-', 0x0c, 0 }, { '^', 0x0d, 0 }, { '\\', 0x7d, 0 }, { '@', 0x1a, 0 },
+        { '[', 0x1b, 0 },  { ';', 0x27, 0 }, { ':', 0x28, 0 }, { ']', 0x2b, 0 }, { ',', 0x33, 0 },
+        { '.', 0x34, 0 },  { '/', 0x35, 0 }, { '!', 0x02, 1 }, { '"', 0x03, 1 }, { '#', 0x04, 1 },
+        { '$', 0x05, 1 },  { '%', 0x06, 1 }, { '&', 0x07, 1 }, { '\'', 0x08, 1 }, { '(', 0x09, 1 },
+        { ')', 0x0a, 1 },  { '=', 0x0c, 1 }, { '`', 0x0d, 1 }, { '|', 0x7d, 1 }, { '~', 0x1a, 1 },
+        { '{', 0x1b, 1 },  { '+', 0x27, 1 }, { '*', 0x28, 1 }, { '}', 0x2b, 1 }, { '<', 0x33, 1 },
+        { '>', 0x34, 1 },  { '?', 0x35, 1 }, { '_', 0x73, 1 }, { 0, 0, 0 }
+    };
+    const char *p;
+
+    if ((ch >= 'a') && (ch <= 'z')) {
+        p      = strchr(rows, ch);
+        *scan  = row_scan[p - rows];
+        *shift = 0;
+        return 1;
+    }
+    if ((ch >= 'A') && (ch <= 'Z')) {
+        p      = strchr(rows, ch - 'A' + 'a');
+        *scan  = row_scan[p - rows];
+        *shift = 1;
+        return 1;
+    }
+    if ((ch >= '1') && (ch <= '9')) {
+        *scan  = 0x02 + (ch - '1');
+        *shift = 0;
+        return 1;
+    }
+    if (ch == '0') {
+        *scan  = 0x0b;
+        *shift = 0;
+        return 1;
+    }
+    for (int i = 0; (is_pc98() ? pc98 : us)[i].ch; i++) {
+        if ((is_pc98() ? pc98 : us)[i].ch == (char) ch) {
+            *scan  = (is_pc98() ? pc98 : us)[i].scan;
+            *shift = (is_pc98() ? pc98 : us)[i].shift;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void
+key_push(uint16_t scan, int down)
+{
+    key_queue[key_count].scan   = scan;
+    key_queue[key_count++].down = down;
+}
+
+/* Fill key_queue with the presses that type text: printable ASCII, and the
+   escapes \n (Enter), \t (Tab), \b (Backspace), \e (Esc), \s (a space, for
+   one the request line would lose) and \\ (a backslash). Shift is held across
+   a run of shifted characters. Returns an error message, or NULL. */
+static const char *
+type_queue(const char *text)
+{
+    static char err[64];
+    int         shift_held = 0;
+    uint8_t     caps       = 0;
+
+    if (!is_pc98())
+        keyboard_get_states(&caps, NULL, NULL, NULL);
+
+    key_head  = 0;
+    key_count = 0;
+    for (const char *p = text; *p; p++) {
+        uint8_t  ch    = (uint8_t) *p;
+        uint16_t scan  = 0;
+        int      shift = 0;
+
+        if (ch == '\\') {
+            switch (*++p) {
+                case 'n':
+                case 'r':
+                    scan = 0x1c;
+                    break;
+                case 't':
+                    scan = 0x0f;
+                    break;
+                case 'b':
+                    scan = 0x0e;
+                    break;
+                case 'e':
+                    scan = 0x01;
+                    break;
+                case 's':
+                    scan = 0x39;
+                    break;
+                case '\\':
+                    if (!type_key('\\', &scan, &shift))
+                        return "no key for '\\'";
+                    break;
+                default:
+                    snprintf(err, sizeof(err), "unknown escape at offset %d", (int) (p - text - 1));
+                    return err;
+            }
+        } else if ((ch == '\r') || (ch == '\n'))
+            continue; /* the line's own end */
+        else if (!type_key(ch, &scan, &shift)) {
+            snprintf(err, sizeof(err), "no key for character 0x%02x at offset %d", ch, (int) (p - text));
+            return err;
+        }
+        /* With Caps Lock on, the AT BIOS swaps the case of letters. */
+        if (caps && (((ch >= 'a') && (ch <= 'z')) || ((ch >= 'A') && (ch <= 'Z'))))
+            shift = !shift;
+
+        if (shift != shift_held) {
+            key_push(0x2a, shift); /* left Shift */
+            shift_held = shift;
+        }
+        key_push(scan, 1);
+        key_push(scan, 0);
+    }
+    if (shift_held)
+        key_push(0x2a, 0);
+    return NULL;
+}
+
 static void
 handle_request(char *line)
 {
@@ -2159,7 +2340,7 @@ handle_request(char *line)
     }
 
     /* Commands that consume emulated time can't run while the guest sleeps. */
-    if ((!strcmp(argv[0], "step") || !strcmp(argv[0], "wait") || !strcmp(argv[0], "key")) &&
+    if ((!strcmp(argv[0], "step") || !strcmp(argv[0], "wait") || !strcmp(argv[0], "key") || !strcmp(argv[0], "type")) &&
         (runctl_pause_reasons() & RUN_PAUSE_SLEEP)) {
         respond_error("the guest is asleep; send wake first");
         complete();
@@ -2167,7 +2348,7 @@ handle_request(char *line)
     }
 
     if (!strcmp(argv[0], "status")) {
-        int mode = peek_phys(0x449);
+        int mode = is_pc98() ? -1 : peek_phys(0x449);
         resp.len = 0;
         sb_printf(&resp, "{\"ok\":true,\"protocol\":%d,\"version\":", AUTOMATION_PROTOCOL);
         sb_json_string(&resp, EMU_VERSION_FULL);
@@ -2279,10 +2460,19 @@ handle_request(char *line)
                 key_queue[key_count].scan   = (uint16_t) strtoul(argv[i], NULL, 0);
                 key_queue[key_count++].down = down;
             }
-            begin_timed(CMD_KEYS, UINT64_MAX - emu_ms);
-            keyboard_input(key_queue[0].down, key_queue[0].scan);
-            key_head    = 1;
-            key_next_ms = emu_ms + KEY_GAP_MS;
+            keys_begin();
+            return; /* completed by automation_quantum() */
+        }
+    } else if (!strcmp(argv[0], "type") && (argc >= 2)) {
+        /* type <text>: press the keys that type <text> on the guest's
+           keyboard layout (see type_queue()). Paced and completed as key. */
+        const char *err = type_queue(rest[1]);
+        if (err)
+            respond_error(err);
+        else if (!key_count)
+            respond_ok_time();
+        else {
+            keys_begin();
             return; /* completed by automation_quantum() */
         }
     } else if (!strcmp(argv[0], "mouse") && (argc == 4)) {
@@ -2830,7 +3020,7 @@ automation_quantum(void)
             end_timed(-1);
             return;
         }
-        keyboard_input(key_queue[key_head].down, key_queue[key_head].scan);
+        keyboard_input_automation(key_queue[key_head].down, key_queue[key_head].scan);
         key_head++;
         key_next_ms = emu_ms + KEY_GAP_MS;
     } else if ((cmd == CMD_WAIT_TEXT) || (cmd == CMD_WAIT_MEM) || (cmd == CMD_WAIT_SERIAL)) {
