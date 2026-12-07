@@ -279,10 +279,10 @@ pc98_55_out(uint16_t port, uint8_t value, void *priv)
                 return;
             }
             if (dev->board_addr == 0x32) {
-                if (value == 0x55)
-                    value = ~value;
-
-                dev->reg32 = value;
+                /* NEC vendor-check scratch register: read back the one's
+                   complement of the written byte (BIOS 0x55 -> 0xAA,
+                   NetWare PC98SCSI driver 0xA5 -> 0x5A). */
+                dev->reg32 = (uint8_t) ~value;
                 return;
             }
             if (dev->board_addr < WD_REG_COUNT) {
