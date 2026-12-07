@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-07 07:48+0000\n"
+"PO-Revision-Date: 2026-12-07 11:17+0000\n"
 "Last-Translator: Mika Zhang <3404433734@qq.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
@@ -3092,7 +3092,7 @@ msgid "SB Address"
 msgstr "Sound Blaster 地址"
 
 msgid "Adlib Address"
-msgstr "Adlib 地址"
+msgstr "AdLib 地址"
 
 msgid "Use EEPROM setting"
 msgstr "使用 EEPROM 设置"
@@ -3104,7 +3104,7 @@ msgid "WSS DMA"
 msgstr "WSS DMA"
 
 msgid "RTC IRQ"
-msgstr "实时时钟的IRQ"
+msgstr "实时时钟的 IRQ"
 
 msgid "RTC Port Address"
 msgstr "实时时钟的端口地址"
@@ -3119,13 +3119,13 @@ msgid "Enable OPL"
 msgstr "启用 OPL"
 
 msgid "Receive MIDI input (MPU-401)"
-msgstr "接收 MIDI 输入（MPU-401）"
+msgstr "接收 MIDI 输入 (MPU-401)"
 
 msgid "SB low DMA"
 msgstr "Sound Blaster 低 DMA"
 
 msgid "6CH variant (6-channel)"
-msgstr "6CH六声道型号"
+msgstr "6CH 六声道型号"
 
 msgid "Enable CMS"
 msgstr "启用 CMS"
@@ -3140,7 +3140,7 @@ msgid "Control PC speaker"
 msgstr "控制电脑扬声器"
 
 msgid "Control MIDI volume"
-msgstr "控制MIDI音量"
+msgstr "控制 MIDI 音量"
 
 msgid "Memory size"
 msgstr "内存大小"
@@ -3173,7 +3173,7 @@ msgid "Snow emulation"
 msgstr "雪花模拟"
 
 msgid "Display Enhancement Board (GO329)"
-msgstr "显示增强板（GO329）"
+msgstr "显示增强板 (GO329)"
 
 msgid "Monitor type"
 msgstr "显示器类型"
@@ -3248,7 +3248,7 @@ msgid "Transfer Speed"
 msgstr "传输速度"
 
 msgid "EMS mode"
-msgstr "EMS（扩展内存）模式"
+msgstr "EMS (扩展内存) 模式"
 
 msgid "EMS Address"
 msgstr "EMS 地址"
@@ -3365,10 +3365,10 @@ msgid "Five + 2 Wheels"
 msgstr "五键 + 双滚轮"
 
 msgid "A3 - SMT2 Serial / SMT3(R)V"
-msgstr "A3 - SMT2 串行 / SMT3（R）V"
+msgstr "A3 - SMT2 串行 / SMT3(R)V"
 
 msgid "Q1 - SMT3(R) Serial"
-msgstr "Q1 - SMT3（R）串行"
+msgstr "Q1 - SMT3(R)串行"
 
 msgid "8 KB"
 msgstr "8 KB"
@@ -3416,7 +3416,7 @@ msgid "24 MB"
 msgstr "24 MB"
 
 msgid "SigmaTel STAC9721T (stereo)"
-msgstr "SigmaTel STAC9721T（立体声）"
+msgstr "SigmaTel STAC9721T (立体声)"
 
 msgid "256 KB"
 msgstr "256 KB"
@@ -3434,7 +3434,7 @@ msgid "New"
 msgstr "新"
 
 msgid "Color (generic)"
-msgstr "彩色（通用）"
+msgstr "彩色 (通用)"
 
 msgid "Green Monochrome"
 msgstr "绿色单色"
@@ -3446,10 +3446,10 @@ msgid "Gray Monochrome"
 msgstr "灰色单色"
 
 msgid "Color (no brown)"
-msgstr "彩色（无棕色）"
+msgstr "彩色 (无棕色)"
 
 msgid "Color (IBM 5153)"
-msgstr "彩色（IBM 5153）"
+msgstr "彩色 (IBM 5153)"
 
 msgid "Simple doubling"
 msgstr "简单加倍"
@@ -3473,19 +3473,19 @@ msgid "128 KB"
 msgstr "128 KB"
 
 msgid "Monochrome (5151/MDA) (white)"
-msgstr "单色（5151/MDA）（白色）"
+msgstr "单色 (5151/MDA) (白色)"
 
 msgid "Monochrome (5151/MDA) (green)"
-msgstr "单色（5151/MDA）（绿色）"
+msgstr "单色 (5151/MDA) (绿色)"
 
 msgid "Monochrome (5151/MDA) (amber)"
-msgstr "单色 (5151/MDA)（琥珀色）"
+msgstr "单色 (5151/MDA) (琥珀色)"
 
 msgid "Color 40x25 (5153/CGA)"
-msgstr "彩色 40x25（5153/CGA）"
+msgstr "彩色 40x25 (5153/CGA)"
 
 msgid "Color 80x25 (5153/CGA)"
-msgstr "彩色 80x25（5153/CGA）"
+msgstr "彩色 80x25 (5153/CGA)"
 
 msgid "Enhanced Color - Normal Mode (5154/ECD)"
 msgstr "增强色 - 正常模式 (5154/ECD)"
@@ -3494,16 +3494,16 @@ msgid "Enhanced Color - Enhanced Mode (5154/ECD)"
 msgstr "增强色 - 增强模式 (5154/ECD)"
 
 msgid "IBM 8507 (1024x768, Monochrome)"
-msgstr "IBM 8507（1024x768，单色）"
+msgstr "IBM 8507 (1024x768，单色)"
 
 msgid "IBM 8514 (1024x768, Color)"
-msgstr "IBM 8514（1024x768，彩色）"
+msgstr "IBM 8514 (1024x768，彩色)"
 
 msgid "IBM 8503 (640x480, Monochrome)"
-msgstr "IBM 8503（640x480，单色）"
+msgstr "IBM 8503 (640x480，单色)"
 
 msgid "IBM 8512/13 (640x480, Color)"
-msgstr "IBM 8512/13（640x480，彩色）"
+msgstr "IBM 8512/13 (640x480，彩色)"
 
 msgid "Green"
 msgstr "绿色"
@@ -3551,7 +3551,7 @@ msgid "3Dfx Voodoo 2"
 msgstr "3Dfx Voodoo 2"
 
 msgid "Obsidian SB50 + Amethyst (2 TMUs)"
-msgstr "Obsidian SB50 + Amethyst（双TMU）"
+msgstr "Obsidian SB50 + Amethyst (双 TMU)"
 
 msgid "8-bit"
 msgstr "8 位"
@@ -3593,7 +3593,7 @@ msgid "Generic PCL Printer"
 msgstr "通用 PCL 打印机"
 
 msgid "Parallel Line Internet Protocol"
-msgstr "并行线路Internet协议"
+msgstr "并行线路 Internet 协议"
 
 msgid "Protection Dongle for Savage Quest"
 msgstr "Savage Quest 保护加密狗"
@@ -3764,7 +3764,7 @@ msgid "Ask for confirmation before quitting"
 msgstr "退出前要求用户确认"
 
 msgid "Precache CHD files into memory"
-msgstr "将CHD文件预取到内存"
+msgstr "将 CHD 文件预取到内存"
 
 msgid "Options"
 msgstr "选项"
@@ -3797,10 +3797,10 @@ msgid "No Vulkan-capable physical devices found."
 msgstr "未找到支持 Vulkan 的物理设备。"
 
 msgid "librashader not found. Shaders will not be available."
-msgstr "未找到librashader。着色器将不可用。"
+msgstr "未找到 librashader。着色器将不可用。"
 
 msgid "Vulkan device lost."
-msgstr "Vulkan设备丢失。"
+msgstr "Vulkan 设备丢失。"
 
 msgid "Vulkan surface lost."
 msgstr "Vulkan 表面丢失。"
@@ -3809,16 +3809,22 @@ msgid "GLSL Error"
 msgstr "GLSL 错误"
 
 msgid "Could not load shader: %1"
-msgstr "无法加载着色器：%1"
+msgstr "无法加载着色器: %1"
 
 msgid "Could not load texture: %1"
-msgstr "无法加载材质：%1"
+msgstr "无法加载材质: %1"
 
 msgid "Could not compile shader:\n\n%1"
-msgstr "无法编译着色器：\n\n%1"
+msgstr ""
+"无法编译着色器:\n"
+"\n"
+"%1"
 
 msgid "Program not linked:\n\n%1"
-msgstr "程序未链接：\n\n%1"
+msgstr ""
+"程序未链接:\n"
+"\n"
+"%1"
 
 msgid "Shader Manager"
 msgstr "着色器管理器"
@@ -3827,7 +3833,7 @@ msgid "Shader Configuration"
 msgstr "着色器配置"
 
 msgid "GPU:"
-msgstr "GPU："
+msgstr "GPU:"
 
 msgid "Add"
 msgstr "添加"
@@ -3920,29 +3926,29 @@ msgid "Remote Switch"
 msgstr "远程交换机"
 
 msgid "Shared secret:"
-msgstr "共享密钥："
+msgstr "共享密钥:"
 
 msgid "Hub Mode"
 msgstr "集线器模式"
 
 msgid "Hostname:"
-msgstr "主机名："
+msgstr "主机名:"
 
 msgid "ISA RAM:"
-msgstr "ISA 内存："
+msgstr "ISA 内存:"
 
 msgid "ISA ROM:"
-msgstr "ISA ROM："
+msgstr "ISA ROM:"
 
 msgid "&Wipe NVRAM"
 msgstr "清除 NVRAM(&W)"
 
 msgid "This will delete all NVRAM (and related) files of the virtual machine located in the \"nvr\" subdirectory. You'll have to reconfigure the BIOS (and possibly other devices inside the VM) settings again if applicable.\n\nAre you sure you want to wipe all NVRAM contents of the virtual machine \"%1\"?"
 msgstr ""
-"这将删除虚拟机位于“nvr”子目录中的所有NVRAM文件（及相关文件），可能需要重新配"
-"置BIOS（以及虚拟机内可能的其他设备）设置。\n"
+"这将删除虚拟机位于 “nvr” 子目录中的所有 NVRAM 文件 (及相关文件)，"
+"可能需要重新配置 BIOS (以及虚拟机内可能的其他设备)设置。\n"
 "\n"
-"确定要擦除虚拟机“%1”的所有NVRAM内容吗？"
+"确定要擦除虚拟机 “%1” 的所有 NVRAM 内容吗?"
 
 msgid "Success"
 msgstr "成功"
@@ -3964,7 +3970,7 @@ msgid "Unknown Status"
 msgstr "未知状态"
 
 msgid "No Machines Found!"
-msgstr "未找到任何虚拟机！"
+msgstr "未找到任何虚拟机!"
 
 msgid "Check for updates on startup"
 msgstr "启动时检查更新"
@@ -3973,7 +3979,12 @@ msgid "Unable to determine release information"
 msgstr "无法确定发行版信息"
 
 msgid "There was an error checking for updates:\n\n%1\n\nPlease try again later."
-msgstr "检查更新：\n\n%1 时出错。\n\n请稍后再试。"
+msgstr ""
+"检查更新:\n"
+"\n"
+"%1 时出错。\n"
+"\n"
+"请稍后再试。"
 
 msgid "Update check complete"
 msgstr "检查更新已完成"
@@ -3985,7 +3996,7 @@ msgid "beta"
 msgstr "测试版"
 
 msgid "You are running the latest %1 version of 86Box: %2"
-msgstr "正在运行86Box的最新%1版本：%2"
+msgstr "正在运行 86Box 的最新 %1 版本: %2"
 
 msgid "version"
 msgstr "版本"
@@ -4006,7 +4017,7 @@ msgid "<b>Build %1</b> is now available."
 msgstr "<b>构建 %1</b>现已可用。"
 
 msgid "Would you like to visit the download page?"
-msgstr "访问下载页面？"
+msgstr "访问下载页面?"
 
 msgid "Visit download page"
 msgstr "访问下载页面"
@@ -4021,7 +4032,7 @@ msgid "86Box Update"
 msgstr "86Box 更新"
 
 msgid "Release notes:"
-msgstr "发行说明："
+msgstr "发行说明:"
 
 msgid "%1 Hz"
 msgstr "%1 Hz"
@@ -4054,31 +4065,31 @@ msgid "Sharpness"
 msgstr "锐度"
 
 msgid "&CGA composite settings…"
-msgstr "CGA 复合模式设置(&C)…"
+msgstr "CGA 复合模式设置(&C) …"
 
 msgid "CGA composite settings"
 msgstr "CGA 复合模式设置"
 
 msgid "Monitor EDID"
-msgstr "显示器的EDID"
+msgstr "显示器的 EDID"
 
 msgid "Export…"
 msgstr "导出…"
 
 msgid "Export EDID"
-msgstr "导出EDID"
+msgstr "导出 EDID"
 
 msgid "EDID file \"%s\" is invalid."
-msgstr "EDID 文件“%s”无效。"
+msgstr "EDID 文件 \"%s\" 无效。"
 
 msgid "EDID file \"%s\" is too large."
-msgstr "EDID文件 \"%s\" 过大。"
+msgstr "EDID 文件 \"%s\" 过大。"
 
 msgid "OpenGL input scale"
-msgstr "OpenGL的输入比例"
+msgstr "OpenGL 的输入比例"
 
 msgid "OpenGL input stretch mode"
-msgstr "OpenGL的输入拉伸模式"
+msgstr "OpenGL 的输入拉伸模式"
 
 msgid "Color scheme"
 msgstr "配色方案"
@@ -4090,13 +4101,13 @@ msgid "Dark"
 msgstr "暗色"
 
 msgid "Style:"
-msgstr "样式："
+msgstr "样式:"
 
 msgid "Windows Native"
-msgstr "Windows原生"
+msgstr "Windows 原生"
 
 msgid "Windows Classic"
-msgstr "Windows经典"
+msgstr "Windows 经典"
 
 msgid "Force interpretation"
 msgstr "强制解释执行"
@@ -4132,13 +4143,13 @@ msgid "Use EDC/ECC emulation"
 msgstr "使用EDC/ECC模拟"
 
 msgid "Audio output device:"
-msgstr "音频输出设备："
+msgstr "音频输出设备:"
 
 msgid "System Default"
 msgstr "系统默认"
 
 msgid "Unable to open image or folder \"%s\"."
-msgstr "无法打开镜像或文件夹“%s”。"
+msgstr "无法打开镜像或文件夹 \"%s\"。"
 
 msgid "Unable to open cue sheet \"%s\"."
 msgstr "无法打开 cue 表 \"%s\"。"
@@ -4147,16 +4158,17 @@ msgid "Unable to open MDS file \"%s\"."
 msgstr "无法打开 MDS 文件 \"%s\"。"
 
 msgid "Unable to load CD-ROM image \"%s\"."
-msgstr "无法加载光盘镜像“%s”。"
+msgstr "无法加载光盘镜像 \"%s\"。"
 
 msgid "Unable to load image \"%s\": %1 is missing, which is required for Daemon Tools MDS v2 and MDX image support."
-msgstr "无法加载镜像“%s”：缺少%1，这是Daemon Tools MDS v2和MDX镜像支持所必需的。"
+msgstr "无法加载镜像 \"%s\": 缺少 %1，这是 Daemon Tools MDS v2 和 MDX "
+"镜像支持所必需的。"
 
 msgid "Unable to load image \"%s\": %1 is missing, which is required for Aaru format image support."
-msgstr "无法加载镜像“%s”：缺少%1，这是Aaru格式镜像支持所必需的。"
+msgstr "无法加载镜像 \"%s\": 缺少 %1，这是 Aaru 格式镜像支持所必需的。"
 
 msgid "The DVD image \"%s\" has been inserted into a drive that does not support DVD media and will be ignored."
-msgstr "DVD镜像“%s”已插入不支持DVD介质的驱动器，将被忽略。"
+msgstr "DVD 镜像 \"%s\" 已插入不支持 DVD 介质的驱动器，将被忽略。"
 
 msgid "%s: Could not connect to %s: %s"
 msgstr "%s: 无法连接至 %s: %s"
@@ -4189,7 +4201,7 @@ msgid "Right Channel"
 msgstr "右声道"
 
 msgid "Allow Flash BIOS Updates"
-msgstr "允许刷写BIOS更新"
+msgstr "允许刷写 BIOS 更新"
 
 msgid "Slot #"
 msgstr "插槽 #"
@@ -4216,7 +4228,7 @@ msgid "Draft"
 msgstr "草稿"
 
 msgid "(Near) Letter"
-msgstr "（近似）信函体质量（NLQ）"
+msgstr "(近似) 信函体质量 (NLQ)"
 
 msgid "Auto LF"
 msgstr "自动换行"
@@ -4240,10 +4252,10 @@ msgid "Diagnostic mode"
 msgstr "诊断模式"
 
 msgid "CGA monitor"
-msgstr "CGA监视器"
+msgstr "CGA 监视器"
 
 msgid "MDA monitor"
-msgstr "MDA监视器"
+msgstr "MDA 监视器"
 
 msgid "Television"
 msgstr "电视"
@@ -4297,16 +4309,16 @@ msgid "938 (Traditional Chinese)"
 msgstr "938 (繁体中文)"
 
 msgid "Sample rate:"
-msgstr "采样率："
+msgstr "采样率:"
 
 msgid "Enable audio input (mic/line-in)"
-msgstr "启用音频输入（麦克风/线路输入）"
+msgstr "启用音频输入 (麦克风/线路输入)"
 
 msgid "Audio input device:"
-msgstr "音频输入设备："
+msgstr "音频输入设备:"
 
 msgid "Audio input sample rate:"
-msgstr "音频输入采样率："
+msgstr "音频输入采样率:"
 
 msgid "Rate the emulator mixes to the host output device."
 msgstr "模拟器混音至主机输出设备的采样率。"
@@ -4315,73 +4327,73 @@ msgid "Rate the host input capture device is opened at.\n\n44100 divides evenly 
 msgstr ""
 "主机输入采集设备使用的采样率。\n"
 "\n"
-"44100能被SB16/AWE32的44.1/22/11kHz采样率整除。"
+"44100 能被 SB16/AWE32 的 44.1/22/11kHz 采样率整除。"
 
 msgid "CGA lightpen"
-msgstr "CGA光笔"
+msgstr "CGA 光笔"
 
 msgid "Luminance threshold (%)"
-msgstr "亮度阈值（%）"
+msgstr "亮度阈值 (%)"
 
 msgid "VFIO: Could not open /dev/vfio/vfio: %s. Make sure the vfio-pci module is loaded."
-msgstr "VFIO：无法打开/dev/vfio/vfio：%s。请确保已加载vfio-pci模块。"
+msgstr "VFIO: 无法打开 /dev/vfio/vfio: %s。请确保已加载 vfio-pci 模块。"
 
 msgid "VFIO %s: Invalid device location."
-msgstr "VFIO %s：设备位置无效。"
+msgstr "VFIO %s: 设备位置无效。"
 
 msgid "VFIO %s: Device not found."
-msgstr "VFIO %s：未找到设备。"
+msgstr "VFIO %s: 未找到设备。"
 
 msgid "VFIO %s: Device has no IOMMU group. Make sure VT-d or IOMMU is enabled on your system."
-msgstr "VFIO %s：设备没有IOMMU组。请确保系统已启用VT-d或IOMMU功能。"
+msgstr "VFIO %s: 设备没有 IOMMU 组。请确保系统已启用 VT-d 或 IOMMU 功能。"
 
 msgid "VFIO %s: Device is not bound to vfio-pci."
-msgstr "VFIO %s：设备未绑定到vfio-pci。"
+msgstr "VFIO %s: 设备未绑定到 vfio-pci。"
 
 msgid "VFIO %s: Could not open IOMMU group %d: %s"
-msgstr "VFIO %s：无法打开 IOMMU 组%d：%s"
+msgstr "VFIO %s: 无法打开 IOMMU 组 %d: %s"
 
 msgid "VFIO %s: IOMMU group %d is not viable. All devices in the group must be bound to vfio-pci."
-msgstr "VFIO %s：IOMMU 组 %d 不可行。组中的所有设备都必须绑定到 vfio-pci。"
+msgstr "VFIO %s: IOMMU 组 %d 不可行。组中的所有设备都必须绑定到 vfio-pci。"
 
 msgid "VFIO: Could not map guest memory for DMA: %s. The locked memory limit (ulimit -l) may be too low."
-msgstr "VFIO：无法为DMA映射客户机内存：%s。锁定的内存限制（ulimit -l）可能太低。"
+msgstr "VFIO: 无法为 DMA 映射客户机内存: %s。锁定的内存限制 (ulimit -l) 可能太低。"
 
 msgid "VFIO %s: Could not read ROM file \"%s\"; using the device's own ROM."
-msgstr "VFIO %s：无法读取 ROM 文件 “%s”；使用设备自己的ROM。"
+msgstr "VFIO %s: 无法读取 ROM 文件 \"%s\"，请使用设备自己的 ROM。"
 
 msgid "VFIO %s: Could not read ROM file \"%s\"; the ROM is disabled."
-msgstr "VFIO %s：无法读取 ROM 文件“%s”；该 ROM 已被禁用。"
+msgstr "VFIO %s: 无法读取 ROM 文件 \"%s\"，因为该 ROM 已被禁用。"
 
 msgid "VFIO %s: The ROM looks invalid. A custom ROM can be loaded through the VFIO settings."
-msgstr "VFIO %s：ROM 看起来无效。可以通过 VFIO 设置加载自定义 ROM。"
+msgstr "VFIO %s: 这个 ROM 似乎无效。你可以通过 VFIO 设置加载自定义其 ROM。"
 
 msgid "VFIO: These devices must be bound to vfio-pci, which requires administrator rights:\n\n%s\nBind them now?"
 msgstr ""
-"VFIO：这些设备必须绑定至 vfio-pci，此操作需要管理员权限：\n"
+"VFIO: 这些设备必须绑定至 vfio-pci，此操作需要管理员权限:\n"
 "\n"
 "%s\n"
-"现在进行绑定吗？"
+"现在要绑定它吗?"
 
 msgid "VFIO: Administrator rights are required to give 86Box access to the passed-through devices. Continue?"
-msgstr "VFIO：需要管理员权限，以便让 86Box 能够访问直通设备。是否继续？"
+msgstr "VFIO: 为让 86Box 能够访问直通设备，此步骤需要管理员权限。是否要继续?"
 
 msgid "These devices were not selected, but share an IOMMU group with a selected device, so they will be bound as well:"
 msgstr "这些设备虽未被选中，但由于它们与某个已选设备共用同一个 IOMMU "
-"组，因此也将被一并绑定："
+"组，因此也将被一并绑定:"
 
 msgid "VFIO %s: IOMMU group %d also contains %s, which the host needs. The group will not be bound to vfio-pci."
-msgstr "VFIO %s：IOMMU 组 %d 中还包含宿主机所需的 %s。该组将不会被绑定至 vfio-pci。"
+msgstr "VFIO %s: IOMMU 组 %d 中还包含宿主机所需的 %s。该组将不会被绑定至 vfio-pci。"
 
 msgid "VFIO: Could not prepare the devices for passthrough:\n%s"
 msgstr ""
-"VFIO：无法为直通模式准备设备：\n"
+"VFIO: 无法为直通模式准备设备:\n"
 "%s"
 
 msgid "VFIO: Administrator rights could not be requested. To prepare the devices for passthrough, run this command, then hard reset:\n\n%s"
 msgstr ""
-"VFIO：无法请求管理员权限。要使设备能够直通，请运行以下命令，然后进行硬重置："
-"\n"
+"VFIO: "
+"无法请求管理员权限。要使设备能够直通，请运行以下命令，然后硬重置本虚拟机:\n"
 "\n"
 "%s"
 
@@ -4398,13 +4410,13 @@ msgid "Unlimited capacity"
 msgstr "不限制容量"
 
 msgid "CD speed:"
-msgstr "CD 速度："
+msgstr "CD 速度:"
 
 msgid "DVD speed:"
-msgstr "DVD 速度："
+msgstr "DVD 速度:"
 
 msgid "HD/BD speed:"
-msgstr "HD/BD 速度："
+msgstr "HD/BD 速度:"
 
 msgid "Software-initiated poweroff device (IBM 5140)"
 msgstr "软件触发关机设备 (IBM 5140)"
@@ -4425,10 +4437,10 @@ msgid "not written (not writable RAM or video memory, or the emulator is busy)."
 msgstr "未写入（目标为不可写RAM或VRAM，或模拟器正忙）。"
 
 msgid "The emulator is busy; try again."
-msgstr "模拟器正忙；请重试。"
+msgstr "模拟器正忙，请重试。"
 
 msgid "Copied %1 bytes from %2 to the clipboard"
-msgstr "从%2复制%1个字节至剪贴板"
+msgstr "从 %2 复制 %1 个字节至剪贴板"
 
 msgid " (%1 could not be read)"
 msgstr " (无法读取 %1 )"
@@ -4464,7 +4476,7 @@ msgid "Fill %1 bytes from %2 with (hex):"
 msgstr "用十六进制值填充从 %2 开始的 %1 个字节:"
 
 msgid "Enter a hex byte from 00 to FF."
-msgstr "输入一个从00到FF范围内的十六进制字节。"
+msgstr "输入一个从 00 到 FF 范围内的十六进制字节。"
 
 msgid "Filled %1 of %2 bytes with %3 (%4 were not writable RAM or video memory)."
 msgstr "已用 %3 填充了 %2 字节中的 %1 字节 (%4 字节不是可写的 RAM 或显存)。"
@@ -4476,10 +4488,10 @@ msgid "Edit byte"
 msgstr "编辑字节"
 
 msgid "Copy selection (hex)"
-msgstr "复制选块（十六进制）"
+msgstr "复制选块 (十六进制)"
 
 msgid "Copy selection (ASCII)"
-msgstr "复制选块（ASCII）"
+msgstr "复制选块 (ASCII 码)"
 
 msgid "Fill selection…"
 msgstr "填充选块…"
@@ -4503,7 +4515,7 @@ msgid "Step"
 msgstr "单步"
 
 msgid "Run the given number of instructions (F11)"
-msgstr "运行指定数量的指令（F11）"
+msgstr "运行指定数量的指令(F11)"
 
 msgid "Instructions per step"
 msgstr "每步指令数"
@@ -4512,7 +4524,7 @@ msgid "Physical"
 msgstr "实际"
 
 msgid "Address, register or seg:off"
-msgstr "地址、寄存器或seg:off"
+msgstr "常规地址、寄存器或 [段:偏移] 地址"
 
 msgid "Go"
 msgstr "前往"
@@ -4527,7 +4539,7 @@ msgid "Commands"
 msgstr "命令"
 
 msgid "Show or hide debugger commands (Ctrl+D)"
-msgstr "显示或隐藏调试器命令（Ctrl+D）"
+msgstr "显示或隐藏调试器命令(Ctrl+D)"
 
 msgid "Hex bytes"
 msgstr "十六进制"
@@ -4536,13 +4548,13 @@ msgid "ASCII text"
 msgstr "ASCII文本"
 
 msgid "Value, byte"
-msgstr "值（字节）"
+msgstr "值 (字节)"
 
 msgid "Value, word"
-msgstr "值（字）"
+msgstr "值 (字)"
 
 msgid "Value, dword"
-msgstr "值（双字）"
+msgstr "值 (双字)"
 
 msgid "What to look for: raw hex bytes, text, or a hex value stored little-endian, as in the hex view."
 msgstr "查找内容: 原始十六进制字节、文本，或按小端序存放的十六进制值 "
@@ -4558,13 +4570,13 @@ msgid "Find previous"
 msgstr "查找上一个"
 
 msgid "Search upwards from the selection (Shift+F3)"
-msgstr "从选块向上搜索 (Shift+F3)"
+msgstr "从选块向上搜索(Shift+F3)"
 
 msgid "Find next"
 msgstr "查找下一个"
 
 msgid "Search downwards from the selection (F3)"
-msgstr "从选块向下搜索 (F3)"
+msgstr "从选块向下搜索(F3)"
 
 msgid "Range…"
 msgstr "范围…"
@@ -4576,15 +4588,15 @@ msgid "From"
 msgstr "自"
 
 msgid "Where the search starts (hex, register or seg:off; empty means the first mapped byte; . means the selection start)."
-msgstr "搜索起始地址（十六进制、寄存器或seg:off；留空表示第一个已映射字节；.表示选区"
-"起始地址）。"
+msgstr "搜索起始地址 (十六进制地址、寄存器或 [段:偏移] "
+"地址，留空表示第一个已映射字节，\".\" 表示选区起始地址)。"
 
 msgid "To (inclusive)"
-msgstr "至（含）"
+msgstr "至 (包含此项)"
 
 msgid "Where the search ends, that address included (hex, register or seg:off; empty means the last mapped byte; . means the selection end)."
-msgstr "搜索结束地址（十六进制、寄存器或seg:off；留空表示最后一个已映射字节；.表示选"
-"区结束地址）。"
+msgstr "搜索结束地址 (十六进制地址、寄存器或 [段:偏移] "
+"地址，留空表示最后一个已映射字节，\".\" 表示选区结束地址)。"
 
 msgid "Range from"
 msgstr "范围起始"
@@ -4596,7 +4608,7 @@ msgid "RAM"
 msgstr "RAM"
 
 msgid "Mapped, not RAM"
-msgstr "已映射，非RAM"
+msgstr "已映射，非 RAM"
 
 msgid "Unmapped"
 msgstr "未映射"
@@ -4605,14 +4617,14 @@ msgid "Inaccessible"
 msgstr "不可访问"
 
 msgid "Inaccessible: only device handlers answer there (reading would have side effects), or the linear page is not present."
-msgstr "不可访问：该地址仅由设备处理函数响应（读取会产生副作用），或对应的线性页不存"
-"在。"
+msgstr "不可访问: 该地址仅由设备处理函数响应 "
+"(读取会产生副作用)，或对应的线性页不存在。"
 
 msgid "Linear address, register or seg:off"
-msgstr "线性地址、寄存器或seg:off"
+msgstr "线性十六进制地址、寄存器或 [段:偏移] 地址"
 
 msgid "Follow CS:IP"
-msgstr "跟随CS:IP"
+msgstr "跟随 [CS:IP]"
 
 msgid "Bytes"
 msgstr "字节"
@@ -4630,7 +4642,7 @@ msgid "Disassembly"
 msgstr "反汇编"
 
 msgid "Disassembly (not available in this build)"
-msgstr "反汇编（此版本中不可用）"
+msgstr "反汇编 (此版本中不可用)"
 
 msgid "Viewer message"
 msgstr "查看器消息"
@@ -4648,22 +4660,22 @@ msgid "Debugger command"
 msgstr "调试器命令"
 
 msgid "help — commands; Up/Down — history; . — selected address"
-msgstr "help — 命令， Up/Down — 历史， . — 选中地址"
+msgstr "help — 命令， Up/Down — 历史， \".\" — 选中地址"
 
 msgid "Commands share the memory viewer's address space and selection. Type help for commands."
-msgstr "调试器命令与内存查看器共享地址空间及选块。输入help以显示命令帮助。"
+msgstr "调试器命令与内存查看器共享地址空间及选块。输入 help 以显示命令帮助。"
 
 msgid "Let the processor run (F5)"
-msgstr "让处理器运行 (F5)"
+msgstr "让处理器运行(F5)"
 
 msgid "Stop the processor at the next instruction (F5)"
-msgstr "在下一条指令处暂停处理器 (F5)"
+msgstr "在下一条指令处暂停处理器(F5)"
 
 msgid "Too many breakpoints."
 msgstr "断点过多。"
 
 msgid "Stopped: %1"
-msgstr "已停止：%1"
+msgstr "已停止: %1"
 
 msgid "The emulator is busy; the view was not updated."
 msgstr "模拟器正忙，视图未更新。"
@@ -4696,19 +4708,19 @@ msgid "The selector cannot be looked up."
 msgstr "无法查询该选择子。"
 
 msgid "Unknown segment \"%1\"."
-msgstr "未知段“%1”。"
+msgstr "未知段 \"%1\"。"
 
 msgid "Unknown offset \"%1\"."
-msgstr "未知偏移量“%1”。"
+msgstr "未知偏移量 \"%1\"。"
 
 msgid "The linear address is not mapped to physical memory."
 msgstr "线性地址未被映射到物理内存。"
 
 msgid "\"%1\" is not an address or a register."
-msgstr "“%1”不是一个地址或寄存器。"
+msgstr "\"%1\" 不是一个地址或寄存器。"
 
 msgid "Usage: %1"
-msgstr "用法：%1"
+msgstr "用法: %1"
 
 msgid "The selection is physical; use a linear address or switch to linear space."
 msgstr "当前选择位于物理地址空间，请使用线性地址或切换到线性空间。"
@@ -4774,7 +4786,7 @@ msgstr "清除"
 
 msgid "%n breakpoint(s), linear addresses:"
 msgid_plural "%n breakpoints, linear addresses:"
-msgstr[0] "%n 断点，线性地址："
+msgstr[0] "%n 断点，线性地址:"
 
 msgid "Pause the processor before accessing I/O ports."
 msgstr "访问 I/O 端口前，请先暂停处理器。"
@@ -4907,16 +4919,16 @@ msgid "Automatic"
 msgstr "自动"
 
 msgid "Require MPPE"
-msgstr "需要MPPE"
+msgstr "需要 MPPE"
 
 msgid "PPP Multilink Group (same on each link)"
 msgstr ""
 
 msgid "PPP Primary DNS Server"
-msgstr "PPP主DNS服务器"
+msgstr "PPP 主 DNS 服务器"
 
 msgid "PPP Secondary DNS Server"
-msgstr "PPP次DNS服务器"
+msgstr "PPP 次 DNS 服务器"
 
 msgid "CCP Directional Negotiation"
 msgstr ""
@@ -4961,7 +4973,7 @@ msgid "Network to guest queue limit (back-pressure)"
 msgstr ""
 
 msgid "Unlimited (legacy)"
-msgstr "无限制（老式）"
+msgstr "无限制 (老式)"
 
 msgid "250 ms of line time"
 msgstr ""
