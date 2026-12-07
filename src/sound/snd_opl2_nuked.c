@@ -43,7 +43,7 @@
 #include <86box/video.h>
 #include <86box/snd_opl.h>
 #include <86box/snd_opl2_nuked.h>
-#include <86box/snd_fm_worker.h>
+#include <86box/snd_worker.h>
 
 /* How often the emulation thread lets the worker render up to now. */
 #define OPL2_ADVANCE_US 1000.0
@@ -1428,7 +1428,7 @@ nuked_opl2_drv_update(void *priv)
 {
     nuked_opl2_drv_t *dev = (nuked_opl2_drv_t *) priv;
 
-    fm_worker_sync(dev->worker, nuked_opl2_drv_clock(dev));
+    snd_worker_sync(dev->worker, nuked_opl2_drv_clock(dev));
 
     return dev->buffer;
 }
@@ -1439,7 +1439,7 @@ nuked_opl2_drv_advance(void *priv)
 {
     nuked_opl2_drv_t *dev = (nuked_opl2_drv_t *) priv;
 
-    fm_worker_advance(dev->worker, nuked_opl2_drv_clock(dev));
+    snd_worker_advance(dev->worker, nuked_opl2_drv_clock(dev));
     timer_on_auto(&dev->advance_timer, OPL2_ADVANCE_US);
 }
 
@@ -1471,7 +1471,7 @@ nuked_opl2_drv_write(uint16_t port, uint8_t val, void *priv)
     nuked_opl2_drv_t *dev = (nuked_opl2_drv_t *) priv;
 
     if ((port & 0x0001) == 0x0001) {
-        fm_worker_write(dev->worker, nuked_opl2_drv_clock(dev), (uint8_t) dev->port, val);
+        snd_worker_write(dev->worker, nuked_opl2_drv_clock(dev), (uint8_t) dev->port, val);
 
         switch (dev->port) {
             case 0x002: // Timer 1
@@ -1519,7 +1519,7 @@ nuked_opl2_drv_reset_buffer(void *priv)
 {
     nuked_opl2_drv_t *dev = (nuked_opl2_drv_t *) priv;
 
-    fm_worker_reset(dev->worker);
+    snd_worker_reset(dev->worker);
 }
 
 static void
@@ -1527,7 +1527,7 @@ nuked_opl2_drv_close(void *priv)
 {
     nuked_opl2_drv_t *dev = (nuked_opl2_drv_t *) priv;
 
-    fm_worker_close(dev->worker);
+    snd_worker_close(dev->worker);
     free(dev);
 }
 
@@ -1551,7 +1551,7 @@ nuked_opl2_drv_init(const device_t *info)
     timer_add(&dev->timers[0], nuked_opl2_timer_1, dev, 0);
     timer_add(&dev->timers[1], nuked_opl2_timer_2, dev, 0);
 
-    dev->worker = fm_worker_create(dev, nuked_opl2_drv_render, nuked_opl2_drv_apply);
+    dev->worker = snd_worker_create(dev, nuked_opl2_drv_render, nuked_opl2_drv_apply);
     timer_add(&dev->advance_timer, nuked_opl2_drv_advance, dev, 0);
     timer_on_auto(&dev->advance_timer, OPL2_ADVANCE_US);
 

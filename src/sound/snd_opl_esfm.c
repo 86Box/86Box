@@ -34,7 +34,7 @@
 #include <86box/timer.h>
 #include <86box/video.h>
 #include <86box/snd_opl.h>
-#include <86box/snd_fm_worker.h>
+#include <86box/snd_worker.h>
 #include <86box/plat_unused.h>
 
 #define RSM_FRAC 10
@@ -67,7 +67,7 @@ typedef struct {
 
     /* The core belongs to the worker. The emulation thread keeps its own
        copy of the address latch and the mode to decode the accesses. */
-    fm_worker_t *worker;
+    snd_worker_t *worker;
     pc_timer_t   advance_timer;
     uint16_t     addr_latch;
     uint8_t      native_mode;
@@ -255,7 +255,7 @@ esfm_drv_init(UNUSED(const device_t *info))
     timer_add(&dev->timers[0], esfm_timer_1, dev, 0);
     timer_add(&dev->timers[1], esfm_timer_2, dev, 0);
 
-    dev->worker = fm_worker_create(dev, esfm_drv_render, esfm_drv_apply);
+    dev->worker = snd_worker_create(dev, esfm_drv_render, esfm_drv_apply);
     timer_add(&dev->advance_timer, esfm_drv_advance, dev, 0);
     timer_on_auto(&dev->advance_timer, ESFM_ADVANCE_US);
 
@@ -267,7 +267,7 @@ esfm_drv_close(void *priv)
 {
     esfm_drv_t *dev = (esfm_drv_t *) priv;
 
-    fm_worker_close(dev->worker);
+    snd_worker_close(dev->worker);
     free(dev);
 }
 
@@ -308,7 +308,7 @@ esfm_drv_update(void *priv)
 {
     esfm_drv_t *dev = (esfm_drv_t *) priv;
 
-    fm_worker_sync(dev->worker, esfm_drv_clock(dev));
+    snd_worker_sync(dev->worker, esfm_drv_clock(dev));
 
     return dev->buffer;
 }
@@ -318,7 +318,7 @@ esfm_drv_reset_buffer(void *priv)
 {
     esfm_drv_t *dev = (esfm_drv_t *) priv;
 
-    fm_worker_reset(dev->worker);
+    snd_worker_reset(dev->worker);
 }
 
 /* Lets the worker render up to now while the guest doesn't touch the chip. */
@@ -327,7 +327,7 @@ esfm_drv_advance(void *priv)
 {
     esfm_drv_t *dev = (esfm_drv_t *) priv;
 
-    fm_worker_advance(dev->worker, esfm_drv_clock(dev));
+    snd_worker_advance(dev->worker, esfm_drv_clock(dev));
     timer_on_auto(&dev->advance_timer, ESFM_ADVANCE_US);
 }
 
@@ -338,7 +338,7 @@ static int
 esfm_drv_native(esfm_drv_t *dev)
 {
     if (dev->native_pending) {
-        fm_worker_sync(dev->worker, esfm_drv_clock(dev));
+        snd_worker_sync(dev->worker, esfm_drv_clock(dev));
         if (dev->opl.native_mode) {
             dev->native_mode    = 1;
             dev->native_pending = 0;
@@ -382,7 +382,7 @@ esfm_drv_write_port(esfm_drv_t *dev, const uint8_t port, const uint8_t val)
         }
     }
 
-    fm_worker_write(dev->worker, esfm_drv_clock(dev), port, val);
+    snd_worker_write(dev->worker, esfm_drv_clock(dev), port, val);
 }
 
 static uint8_t
@@ -405,7 +405,7 @@ esfm_drv_read(uint16_t port, void *priv)
         case 0x0001:
             if (esfm_drv_native(dev)) {
                 /* Native mode reads the registers back from the core. */
-                fm_worker_sync(dev->worker, esfm_drv_clock(dev));
+                snd_worker_sync(dev->worker, esfm_drv_clock(dev));
                 ret = ESFM_read_port(&dev->opl, port & 3);
             } else
                 ret = 0; /* What ESFM_read_port() gives in emulation mode. */
@@ -474,7 +474,7 @@ esfm_drv_write_buffered(esfm_drv_t *dev, uint8_t val)
     if (!native && ((addr & 0x1ff) == 0x105) && (val & 0x80))
         dev->native_pending = 1;
 
-    fm_worker_write(dev->worker, esfm_drv_clock(dev), ESFM_APPLY_REG | addr, val);
+    snd_worker_write(dev->worker, esfm_drv_clock(dev), ESFM_APPLY_REG | addr, val);
 }
 
 static void

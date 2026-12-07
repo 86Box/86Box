@@ -6,7 +6,7 @@
  *
  *          This file is part of the 86Box distribution.
  *
- *          Sample generation of an FM synth on a thread of its own.
+ *          A sound device's sample generation on a thread of its own.
  *
  *          A single-producer ring of commands: the emulation thread queues
  *          them, the worker runs them in order. Waiting uses the reset,
@@ -20,27 +20,27 @@
 #include <string.h>
 #include <86box/86box.h>
 #include <86box/thread.h>
-#include <86box/snd_fm_worker.h>
+#include <86box/snd_worker.h>
 
-#define FM_WORKER_RING 4096 /* Commands, a power of two. */
-#define FM_WORKER_MASK (FM_WORKER_RING - 1)
+#define SND_WORKER_RING 4096 /* Commands, a power of two. */
+#define SND_WORKER_MASK (SND_WORKER_RING - 1)
 
 enum {
-    FM_CMD_RENDER = 0,
-    FM_CMD_WRITE,
-    FM_CMD_RESET,
-    FM_CMD_QUIT
+    SND_CMD_RENDER = 0,
+    SND_CMD_WRITE,
+    SND_CMD_RESET,
+    SND_CMD_QUIT
 };
 
-typedef struct fm_cmd_t {
+typedef struct snd_cmd_t {
     uint8_t  type;
     uint8_t  val;
     int32_t  pos;
     uint32_t addr;
-} fm_cmd_t;
+} snd_cmd_t;
 
-struct fm_worker_t {
-    fm_cmd_t ring[FM_WORKER_RING];
+struct snd_worker_t {
+    snd_cmd_t ring[SND_WORKER_RING];
 
     atomic_uint head;     /* Commands queued, written by the emulation thread. */
     atomic_uint tail;     /* Commands done, written by the worker. */
@@ -48,10 +48,10 @@ struct fm_worker_t {
     atomic_int  waiting;  /* The emulation thread waits for the worker. */
     uint32_t    queued;   /* The emulation thread's copy of head. */
 
-    void              *priv;
-    fm_worker_render_t render;
-    fm_worker_apply_t  apply;
-    int                wpos; /* Rendered position in the block, worker only. */
+    void               *priv;
+    snd_worker_render_t render;
+    snd_worker_apply_t  apply;
+    int                 wpos; /* Rendered position in the block, worker only. */
 
     event_t  *work_ev;
     event_t  *done_ev;
@@ -59,10 +59,10 @@ struct fm_worker_t {
 };
 
 static void
-fm_worker_thread(void *param)
+snd_worker_thread(void *param)
 {
-    fm_worker_t *w    = (fm_worker_t *) param;
-    uint32_t     tail = atomic_load_explicit(&w->tail, memory_order_relaxed);
+    snd_worker_t *w    = (snd_worker_t *) param;
+    uint32_t      tail = atomic_load_explicit(&w->tail, memory_order_relaxed);
 
     for (;;) {
         uint32_t head = atomic_load_explicit(&w->head, memory_order_acquire);
@@ -77,24 +77,24 @@ fm_worker_thread(void *param)
         }
 
         while (tail != head) {
-            const fm_cmd_t *cmd = &w->ring[tail & FM_WORKER_MASK];
+            const snd_cmd_t *cmd = &w->ring[tail & SND_WORKER_MASK];
 
             switch (cmd->type) {
-                case FM_CMD_RENDER:
-                case FM_CMD_WRITE:
+                case SND_CMD_RENDER:
+                case SND_CMD_WRITE:
                     if (cmd->pos > w->wpos) {
                         w->render(w->priv, w->wpos, cmd->pos);
                         w->wpos = cmd->pos;
                     }
-                    if (cmd->type == FM_CMD_WRITE)
+                    if (cmd->type == SND_CMD_WRITE)
                         w->apply(w->priv, cmd->addr, cmd->val);
                     break;
 
-                case FM_CMD_RESET:
+                case SND_CMD_RESET:
                     w->wpos = 0;
                     break;
 
-                case FM_CMD_QUIT:
+                case SND_CMD_QUIT:
                     atomic_store(&w->tail, tail + 1);
                     thread_set_event(w->done_ev);
                     return;
@@ -113,7 +113,7 @@ fm_worker_thread(void *param)
 
 /* Waits until the worker has done the first target commands. */
 static void
-fm_worker_wait(fm_worker_t *w, const uint32_t target)
+snd_worker_wait(snd_worker_t *w, const uint32_t target)
 {
     if ((int32_t) (atomic_load_explicit(&w->tail, memory_order_acquire) - target) >= 0)
         return;
@@ -134,17 +134,17 @@ fm_worker_wait(fm_worker_t *w, const uint32_t target)
 }
 
 static void
-fm_worker_push(fm_worker_t *w, const uint8_t type, const int pos, const uint32_t addr, const uint8_t val,
-               const int wake)
+snd_worker_push(snd_worker_t *w, const uint8_t type, const int pos, const uint32_t addr, const uint8_t val,
+                const int wake)
 {
     const uint32_t head = w->queued;
-    fm_cmd_t      *cmd;
+    snd_cmd_t     *cmd;
 
     /* Full: wait for the worker to free a slot. */
-    if ((head - atomic_load_explicit(&w->tail, memory_order_acquire)) >= FM_WORKER_RING)
-        fm_worker_wait(w, head - FM_WORKER_RING + 1);
+    if ((head - atomic_load_explicit(&w->tail, memory_order_acquire)) >= SND_WORKER_RING)
+        snd_worker_wait(w, head - SND_WORKER_RING + 1);
 
-    cmd       = &w->ring[head & FM_WORKER_MASK];
+    cmd       = &w->ring[head & SND_WORKER_MASK];
     cmd->type = type;
     cmd->val  = val;
     cmd->addr = addr;
@@ -158,52 +158,52 @@ fm_worker_push(fm_worker_t *w, const uint8_t type, const int pos, const uint32_t
 
 /* Writes only queue: the next advance, sync or wait wakes the worker. */
 void
-fm_worker_write(fm_worker_t *w, const int pos, const uint32_t addr, const uint8_t val)
+snd_worker_write(snd_worker_t *w, const int pos, const uint32_t addr, const uint8_t val)
 {
-    fm_worker_push(w, FM_CMD_WRITE, pos, addr, val, 0);
+    snd_worker_push(w, SND_CMD_WRITE, pos, addr, val, 0);
 }
 
 void
-fm_worker_advance(fm_worker_t *w, const int pos)
+snd_worker_advance(snd_worker_t *w, const int pos)
 {
-    fm_worker_push(w, FM_CMD_RENDER, pos, 0, 0, 1);
+    snd_worker_push(w, SND_CMD_RENDER, pos, 0, 0, 1);
 }
 
 void
-fm_worker_sync(fm_worker_t *w, const int pos)
+snd_worker_sync(snd_worker_t *w, const int pos)
 {
-    fm_worker_push(w, FM_CMD_RENDER, pos, 0, 0, 1);
-    fm_worker_wait(w, w->queued);
+    snd_worker_push(w, SND_CMD_RENDER, pos, 0, 0, 1);
+    snd_worker_wait(w, w->queued);
 }
 
 void
-fm_worker_reset(fm_worker_t *w)
+snd_worker_reset(snd_worker_t *w)
 {
-    fm_worker_push(w, FM_CMD_RESET, 0, 0, 0, 1);
+    snd_worker_push(w, SND_CMD_RESET, 0, 0, 0, 1);
 }
 
-fm_worker_t *
-fm_worker_create(void *priv, fm_worker_render_t render, fm_worker_apply_t apply)
+snd_worker_t *
+snd_worker_create(void *priv, snd_worker_render_t render, snd_worker_apply_t apply)
 {
-    fm_worker_t *w = (fm_worker_t *) calloc(1, sizeof(fm_worker_t));
+    snd_worker_t *w = (snd_worker_t *) calloc(1, sizeof(snd_worker_t));
 
     w->priv    = priv;
     w->render  = render;
     w->apply   = apply;
     w->work_ev = thread_create_event();
     w->done_ev = thread_create_event();
-    w->thread  = thread_create_named(fm_worker_thread, w, "fm_worker");
+    w->thread  = thread_create_named(snd_worker_thread, w, "snd_worker");
 
     return w;
 }
 
 void
-fm_worker_close(fm_worker_t *w)
+snd_worker_close(snd_worker_t *w)
 {
     if (w == NULL)
         return;
 
-    fm_worker_push(w, FM_CMD_QUIT, 0, 0, 0, 1);
+    snd_worker_push(w, SND_CMD_QUIT, 0, 0, 0, 1);
     thread_wait(w->thread);
     thread_destroy_event(w->work_ev);
     thread_destroy_event(w->done_ev);

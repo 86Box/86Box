@@ -51,7 +51,7 @@
 #include <86box/video.h>
 #include <86box/snd_opl.h>
 #include <86box/snd_cqm_nuked.h>
-#include <86box/snd_fm_worker.h>
+#include <86box/snd_worker.h>
 
 /* How often the emulation thread lets the worker render up to now. */
 #define CQM_ADVANCE_US 1000.0
@@ -1402,7 +1402,7 @@ nuked_cqm_drv_update(void *priv)
 {
     nuked_cqm_drv_t *dev = (nuked_cqm_drv_t *) priv;
 
-    fm_worker_sync(dev->worker, nuked_cqm_drv_clock(dev));
+    snd_worker_sync(dev->worker, nuked_cqm_drv_clock(dev));
 
     return dev->buffer;
 }
@@ -1413,7 +1413,7 @@ nuked_cqm_drv_advance(void *priv)
 {
     nuked_cqm_drv_t *dev = (nuked_cqm_drv_t *) priv;
 
-    fm_worker_advance(dev->worker, nuked_cqm_drv_clock(dev));
+    snd_worker_advance(dev->worker, nuked_cqm_drv_clock(dev));
     timer_on_auto(&dev->advance_timer, CQM_ADVANCE_US);
 }
 
@@ -1444,7 +1444,7 @@ nuked_cqm_drv_write(uint16_t port, uint8_t val, void *priv)
     nuked_cqm_drv_t *dev = (nuked_cqm_drv_t *) priv;
 
     if ((port & 0x0001) == 0x0001) {
-        fm_worker_write(dev->worker, nuked_cqm_drv_clock(dev), CQM_APPLY_DATA, val);
+        snd_worker_write(dev->worker, nuked_cqm_drv_clock(dev), CQM_APPLY_DATA, val);
         if (dev->port == 0x105)
             dev->newm = val & 0x01;
 
@@ -1478,7 +1478,7 @@ nuked_cqm_drv_write(uint16_t port, uint8_t val, void *priv)
         /* The emulation thread's decoding is for the timers; the worker
            decodes for the core, with the core's NEW bit at that sample. */
         dev->port = nuked_cqm_drv_decode(port, val, dev->newm);
-        fm_worker_write(dev->worker, nuked_cqm_drv_clock(dev), port, val);
+        snd_worker_write(dev->worker, nuked_cqm_drv_clock(dev), port, val);
     }
 }
 
@@ -1487,7 +1487,7 @@ nuked_cqm_drv_reset_buffer(void *priv)
 {
     nuked_cqm_drv_t *dev = (nuked_cqm_drv_t *) priv;
 
-    fm_worker_reset(dev->worker);
+    snd_worker_reset(dev->worker);
 }
 
 static void
@@ -1495,7 +1495,7 @@ nuked_cqm_drv_close(void *priv)
 {
     nuked_cqm_drv_t *dev = (nuked_cqm_drv_t *) priv;
 
-    fm_worker_close(dev->worker);
+    snd_worker_close(dev->worker);
     free(dev);
 }
 
@@ -1517,7 +1517,7 @@ nuked_cqm_drv_init(const device_t *info)
     timer_add(&dev->timers[0], nuked_cqm_timer_1, dev, 0);
     timer_add(&dev->timers[1], nuked_cqm_timer_2, dev, 0);
 
-    dev->worker = fm_worker_create(dev, nuked_cqm_drv_render, nuked_cqm_drv_apply);
+    dev->worker = snd_worker_create(dev, nuked_cqm_drv_render, nuked_cqm_drv_apply);
     timer_add(&dev->advance_timer, nuked_cqm_drv_advance, dev, 0);
     timer_on_auto(&dev->advance_timer, CQM_ADVANCE_US);
 
