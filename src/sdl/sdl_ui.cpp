@@ -39,8 +39,8 @@ extern SDL_Window *sdl_win;
 extern int         mouse_capture;
 }
 
-/* Font size and bar height, in window coordinates. */
-#define SDL_UI_FONT_SIZE      15.0f
+/* Bar height, in window coordinates. The UI uses ImGui's default style and
+   font. */
 #define SDL_UI_STATUS_BAR_H   24
 #define SDL_UI_STATUS_PAD_X   8.0f
 #define SDL_UI_STATUS_GAP     24.0f
@@ -54,21 +54,6 @@ static bool              sdl_ui_bar_pressed    = false;
 static std::atomic<bool> sdl_ui_redraw_pending { false };
 static Uint32            sdl_ui_last_present   = 0;
 
-static void
-sdl_ui_setup_style(void)
-{
-    ImGuiStyle &style = ImGui::GetStyle();
-
-    ImGui::StyleColorsDark(&style);
-    style.FontSizeBase     = SDL_UI_FONT_SIZE;
-    style.WindowRounding   = 0.0f;
-    style.WindowBorderSize = 0.0f;
-    style.WindowPadding    = ImVec2(0.0f, 0.0f);
-    style.Colors[ImGuiCol_WindowBg] = ImVec4(0.94f, 0.94f, 0.94f, 1.0f);
-    style.Colors[ImGuiCol_Text]     = ImVec4(0.0f, 0.0f, 0.0f, 1.0f);
-    style.Colors[ImGuiCol_Border]   = ImVec4(0.75f, 0.75f, 0.75f, 1.0f);
-}
-
 void
 sdl_ui_init(void)
 {
@@ -78,9 +63,6 @@ sdl_ui_init(void)
     sdl_ui_ctx = sdl_imgui_create();
     if (sdl_ui_ctx == nullptr)
         return;
-
-    ImGui::GetIO().Fonts->AddFontDefaultVector();
-    sdl_ui_setup_style();
 
     sdl_ui_request_redraw();
 }
