@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-07 05:23+0000\n"
+"PO-Revision-Date: 2026-12-07 05:40+0000\n"
 "Last-Translator: bozoscum <bozoscum@users.noreply.weblate.86box.net>\n"
 "Language-Team: Chinese (Traditional Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hant/>\n"
@@ -277,10 +277,10 @@ msgid "Channel %1"
 msgstr "頻道 %1"
 
 msgid "Cable %1"
-msgstr ""
+msgstr "有線頻道 %1"
 
 msgid "TV Stations"
-msgstr ""
+msgstr "電視台"
 
 msgid "Stations broadcast to the emulated TV tuners of this machine, on the channels of the video standard set in the video input settings. Video files and network streams are decoded with FFmpeg. With no stations, the video input is broadcast on its RF channel."
 msgstr ""
