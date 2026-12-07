@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-07 07:48+0000\n"
+"PO-Revision-Date: 2026-12-07 11:17+0000\n"
 "Last-Translator: bozoscum <bozoscum@users.noreply.weblate.86box.net>\n"
 "Language-Team: Chinese (Traditional Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hant/>\n"
@@ -1102,7 +1102,7 @@ msgid "ROM images"
 msgstr "ROM 映像"
 
 msgid "Unknown device"
-msgstr "未知裝置"
+msgstr "不明裝置"
 
 msgid "Generic Dual ISA ROM Board"
 msgstr "通用 ISA 雙 ROM 板"
@@ -1344,16 +1344,16 @@ msgid "Click to capture mouse"
 msgstr "點擊視窗擄取滑鼠"
 
 msgid "Click to capture input"
-msgstr "點擊以擷取輸入"
+msgstr "點擊視窗擄取輸入"
 
 msgid "Press %1 to release mouse"
-msgstr "按下 %1 釋放滑鼠"
+msgstr "按壓 %1 釋放滑鼠"
 
 msgid "Press %1 to release input"
-msgstr "按 %1 以釋放輸入"
+msgstr "按壓 %1 釋放輸入"
 
 msgid "Press %1 or middle button to release mouse"
-msgstr "按下 %1 或滑鼠中鍵釋放滑鼠"
+msgstr "按壓 %1 或滑鼠中鍵釋放滑鼠"
 
 msgid "Press %1 or side button to release mouse"
 msgstr "按壓 %1 或側按鍵以釋放滑鼠"
@@ -1749,7 +1749,7 @@ msgid "Skip BIOS timer checks (CPU upgrades)"
 msgstr "略過 BIOS 計時器檢查 (CPU 昇級)"
 
 msgid "Override CPU type in BDA (0480h)"
-msgstr "取代於 BDA (0480h) 記載的 CPU 類型資訊"
+msgstr "覆寫 BDA (0480h) 記載的 CPU 類型資訊"
 
 msgid "NEC PC-9801-27 SASI interface"
 msgstr "NEC PC-9801-27 SASI 介面"
@@ -1884,10 +1884,10 @@ msgid "Ctrl+Alt+Del"
 msgstr "Ctrl+Alt+Del"
 
 msgid "Press Ctrl+Alt+Del"
-msgstr "按下 Ctrl+Alt+Del"
+msgstr "按壓 Ctrl+Alt+Del"
 
 msgid "Press Ctrl+Alt+Esc"
-msgstr "按下 Ctrl+Alt+Esc"
+msgstr "按壓 Ctrl+Alt+Esc"
 
 msgid "Hard reset"
 msgstr "硬重設"
@@ -2594,7 +2594,7 @@ msgid "Host CD/DVD Drive (%1)"
 msgstr "主機 CD/DVD 光碟機 (%1)"
 
 msgid "Unknown Bus"
-msgstr "未知匯流排"
+msgstr "不明匯流排"
 
 msgid "Null Driver"
 msgstr "空驅動器"
@@ -3796,7 +3796,7 @@ msgid "No Vulkan-capable physical devices found."
 msgstr "未發現支援 Vulkan 的實體裝置。"
 
 msgid "librashader not found. Shaders will not be available."
-msgstr "未發現 librashader。著色器將無法使用。"
+msgstr "找不到 librashader。著色器將無法使用。"
 
 msgid "Vulkan device lost."
 msgstr "失去 Vulkan 裝置。"
@@ -3960,7 +3960,7 @@ msgid_plural "%n disks"
 msgstr[0] "%n 磁碟"
 
 msgid "Unknown Status"
-msgstr "狀態不明"
+msgstr "不明狀態"
 
 msgid "No Machines Found!"
 msgstr "找不到機器!"
@@ -4330,7 +4330,7 @@ msgid "VFIO %s: Invalid device location."
 msgstr "VFIO %s: 無效的裝置位置。"
 
 msgid "VFIO %s: Device not found."
-msgstr "VFIO %s: 未發現裝置。"
+msgstr "VFIO %s: 找不到裝置。"
 
 msgid "VFIO %s: Device has no IOMMU group. Make sure VT-d or IOMMU is enabled on your system."
 msgstr "VFIO %s: 裝置無 IOMMU 群組。請確認系統 VT-d 或 IOMMU 已啟用。"
@@ -4454,7 +4454,7 @@ msgid "Found at %1."
 msgstr "在 %1 找到。"
 
 msgid "Not found. The selection did not move."
-msgstr "未找到。不移動選取。"
+msgstr "找不到。不移動選取。"
 
 msgid "Fill selection"
 msgstr "填入選取"
@@ -4693,10 +4693,10 @@ msgid "The selector cannot be looked up."
 msgstr "選擇器無法被查找。"
 
 msgid "Unknown segment \"%1\"."
-msgstr "未知區段 \"%1\"。"
+msgstr "不明區段 \"%1\"。"
 
 msgid "Unknown offset \"%1\"."
-msgstr "未知位移 \"%1\"。"
+msgstr "不明位移 \"%1\"。"
 
 msgid "The linear address is not mapped to physical memory."
 msgstr "線性位址未被映射到實體記憶體。"
@@ -4778,7 +4778,7 @@ msgid "Pause the processor before accessing I/O ports."
 msgstr "存取 I/O 埠前暫停處理器。"
 
 msgid "Unknown command or invalid arguments. Type help for syntax."
-msgstr "未知的命令或不可用的參數。輸入 help 以取得語法。"
+msgstr "不明的命令或不可用的參數。輸入 help 以取得語法。"
 
 msgid "Dump memory"
 msgstr "傾印記憶體"
@@ -4884,7 +4884,7 @@ msgid "Japan"
 msgstr "日本"
 
 msgid "Handshake Modem Standard"
-msgstr "數據機握手標準"
+msgstr "數據機交握標準"
 
 msgid "Automatic (from DTE speed)"
 msgstr "自動 (由 DTE 速率)"
@@ -4938,7 +4938,7 @@ msgid "Offered (caller may decline)"
 msgstr "已提供 (呼叫端可拒絕)"
 
 msgid "Required (caller must accept)"
-msgstr "強制要求 (呼叫端必需接受)"
+msgstr "強制要求 (呼叫端必須接受)"
 
 msgid "PPP Keepalive Interval (seconds, 0 = off)"
 msgstr "PPP 存活檢測間隔 (秒，0 = 關閉)"
@@ -5224,334 +5224,334 @@ msgid "Video card"
 msgstr "顯示卡"
 
 msgid "Hangul card"
-msgstr ""
+msgstr "韓文卡"
 
 msgid "IDE card"
-msgstr ""
+msgstr "IDE 卡"
 
 msgid "SCSI card"
-msgstr ""
+msgstr "SCSI 卡"
 
 msgid "Sound card"
-msgstr ""
+msgstr "音效卡"
 
 msgid "Modem"
-msgstr ""
+msgstr "數據機"
 
 msgid "Network card"
-msgstr ""
+msgstr "網路卡"
 
 msgid "Serial card"
-msgstr ""
+msgstr "序列埠擴充卡"
 
 msgid "USB card"
-msgstr ""
+msgstr "USB 卡"
 
 msgid "PCI bridge"
-msgstr ""
+msgstr "PCI 橋接器"
 
 msgid "Unknown"
-msgstr ""
+msgstr "不明"
 
 msgid "Select an image file."
-msgstr ""
+msgstr "選取一個圖像檔案。"
 
 msgid "Image file was not found."
-msgstr ""
+msgstr "找不到圖像檔案。"
 
 msgid "Cannot decode image: %1"
-msgstr ""
+msgstr "無法解碼圖像: %1"
 
 msgid "FFmpeg executable was not found. Set its path in Preferences under Emulator."
-msgstr ""
+msgstr "找不到 FFmpeg 可執行檔。可設置其路徑於模擬器的偏好設定中。"
 
 msgid "Enter a valid stream URL."
-msgstr ""
+msgstr "輸入有效的串流 URL。"
 
 msgid "Video file was not found."
-msgstr ""
+msgstr "找不到視訊檔案。"
 
 msgid "Unsupported video input mode."
-msgstr ""
+msgstr "視訊輸入模式不受支援。"
 
 msgid "Port Forwarding…"
-msgstr ""
+msgstr "埠轉發…"
 
 msgid "SLiRP Port Forwarding (Adapter %1)"
-msgstr ""
+msgstr "SLiRP 埠轉發 (轉接器 %1)"
 
 msgid "Protocol"
-msgstr ""
+msgstr "協定"
 
 msgid "External port"
-msgstr ""
+msgstr "外部通訊埠"
 
 msgid "Internal port"
-msgstr ""
+msgstr "內部通訊埠"
 
 msgid "Master"
-msgstr ""
+msgstr "主音量"
 
 msgid "&Continue"
-msgstr ""
+msgstr "繼續(&C)"
 
 msgid "Slang shaders"
-msgstr ""
+msgstr "Slang 著色器"
 
 msgid "Slang Error"
-msgstr ""
+msgstr "Slang 錯誤"
 
 msgid "Vérité Debug"
-msgstr ""
+msgstr "Vérité 除錯"
 
 msgid "Dynarec Settings…"
-msgstr ""
+msgstr "動態重編譯設定…"
 
 msgid "Vérité Dynarec Settings"
-msgstr ""
+msgstr "Vérité 動態重編譯設定"
 
 msgid "Force interpreter"
-msgstr ""
+msgstr "強制直譯器"
 
 msgid "Direct block chaining"
-msgstr ""
+msgstr "直接區塊鏈結"
 
 msgid "Compile self-loops"
-msgstr ""
+msgstr "編譯自循環"
 
 msgid "Optimize intermediate code"
-msgstr ""
+msgstr "最佳化中介碼"
 
 msgid "Maximum instructions per block"
-msgstr ""
+msgstr "區塊最大指令數"
 
 msgid "Allow one depth step in multipass blending"
-msgstr ""
+msgstr "多通道混色渲染時允許單深度步進"
 
 msgid "Clock Overrides…"
-msgstr ""
+msgstr "時脈覆寫…"
 
 msgid "Vérité Clock Overrides"
-msgstr ""
+msgstr "Vérité 時脈覆寫"
 
 msgid "Guest PLL"
-msgstr ""
+msgstr "客體 PLL"
 
 msgid "RISC clock (SClk)"
-msgstr ""
+msgstr "RISC 時脈 (SClk)"
 
 msgid "Memory clock (MClk)"
-msgstr ""
+msgstr "記憶體時脈 (MClk)"
 
 msgid "Native pixel clock (PClk)"
-msgstr ""
+msgstr "原生像素時脈 (PClk)"
 
 msgid "Log Dynarec Statistics"
-msgstr ""
+msgstr "記錄動態編譯統計資料"
 
 msgid "Disable APIC"
-msgstr ""
+msgstr "關閉 APIC"
 
 msgid "Base memory"
-msgstr ""
+msgstr "基本記憶體"
 
 msgid "Clock 1"
-msgstr ""
+msgstr "時鐘 1"
 
 msgid "Clock 2"
-msgstr ""
+msgstr "時鐘 2"
 
 msgid "Chain address"
-msgstr ""
+msgstr "裝置單元鏈位址"
 
 msgid "Unit 0"
-msgstr ""
+msgstr "單元 0"
 
 msgid "Unit 1"
-msgstr ""
+msgstr "單元 1"
 
 msgid "Unit 2"
-msgstr ""
+msgstr "單元 2"
 
 msgid "Unit 3"
-msgstr ""
+msgstr "單元 3"
 
 msgid "Power-off delay (ms)"
-msgstr ""
+msgstr "關閉電源延遲 (毫秒)"
 
 msgid "Raise system suspend NMI when enabled"
-msgstr ""
+msgstr "啟用時觸發系統待機 NMI"
 
 msgid "Plug and Play"
-msgstr ""
+msgstr "隨插即用"
 
 msgid "Chipset register address (JP3)"
-msgstr ""
+msgstr "晶片組暫存器位址 (JP3)"
 
 msgid "IDE channel (JP4)"
-msgstr ""
+msgstr "IDE 通道 (JP4)"
 
 msgid "Primary"
-msgstr ""
+msgstr "主通道"
 
 msgid "Secondary"
-msgstr ""
+msgstr "次通道"
 
 msgid "Channel IRQ (JP15)"
-msgstr ""
+msgstr "通道 IRQ (JP15)"
 
 msgid "Enable secondary controller"
-msgstr ""
+msgstr "啟用第二控制器"
 
 msgid "Secondary controller IRQ"
-msgstr ""
+msgstr "第二控制器 IRQ"
 
 msgid "Secondary controller DMA"
-msgstr ""
+msgstr "第二控制器 DMA"
 
 msgid "Floppy controller enabled (jumper)"
-msgstr ""
+msgstr "啟用軟碟控制器 (跳線帽)"
 
 msgid "Zero wait state"
-msgstr ""
+msgstr "零等待狀態"
 
 msgid "Write to the file immediately"
-msgstr ""
+msgstr "立即寫入檔案"
 
 msgid "Connection handshake sounds"
-msgstr ""
+msgstr "連線交握訊號音"
 
 msgid "Simple"
-msgstr ""
+msgstr "精簡"
 
 msgid "Full (answer tone, negotiation and training)"
-msgstr ""
+msgstr "完整 (應答音，交握協商及調變)"
 
 msgid "Fax and voice AT class support"
-msgstr ""
+msgstr "傳真及語音 AT 類別支援"
 
 msgid "Class 0"
-msgstr ""
+msgstr "類別 0"
 
 msgid "Class 1"
-msgstr ""
+msgstr "類別 1"
 
 msgid "Class 0 + Class 1"
-msgstr ""
+msgstr "類別 0 + 類別 1"
 
 msgid "Class 8 (voice)"
-msgstr ""
+msgstr "類別 8 (語音)"
 
 msgid "Class 0 + Class 8"
-msgstr ""
+msgstr "類別 0 + 類別 8"
 
 msgid "Class 0 + Class 1 + Class 8"
-msgstr ""
+msgstr "類別 0 + 類別 1 + 類別 8"
 
 msgid "PPP authentication"
-msgstr ""
+msgstr "PPP 身分驗證"
 
 msgid "MPPE key strength policy"
-msgstr ""
+msgstr "MPPE 金鑰強度原則"
 
 msgid "Required (strongest offered)"
-msgstr ""
+msgstr "強制要求 (最高等級)"
 
 msgid "40+56-Bit (require 40-Bit)"
-msgstr ""
+msgstr "40+56 位元 (至少 40 位元)"
 
 msgid "40+128-Bit (require 40-Bit)"
-msgstr ""
+msgstr "40+128 位元 (至少 40 位元)"
 
 msgid "56+128-Bit (require 56-Bit)"
-msgstr ""
+msgstr "56+128 位元 (至少 56 位元)"
 
 msgid "40+56+128-Bit (require 40-Bit)"
-msgstr ""
+msgstr "40+56+128 位元 (至少 40 位元)"
 
 msgid "PPP payload compression"
-msgstr ""
+msgstr "PPP 負載壓縮"
 
 msgid "Prefer Stac LZS Extended to MPPC"
-msgstr ""
+msgstr "Stac LZS 擴展優先於 MPPC"
 
 msgid "Prefer MPPC to Stac LZS Extended"
-msgstr ""
+msgstr "MPPC 優先於 Stac LZS 擴展"
 
 msgid "Prefer Predictor Type 1 to Stac LZS Extended / MPPC"
-msgstr ""
+msgstr "Predictor Type 1 優先於 Stac LZS 擴展 / MPPC"
 
 msgid "CCP negotiation mode"
-msgstr ""
+msgstr "CCP 協商模式"
 
 msgid "Disabled (skip CCP phase entirely)"
-msgstr ""
+msgstr "關閉 (完全跳過 CCP 階段)"
 
 msgid "Passive (respond to peer requests only)"
-msgstr ""
+msgstr "被動 (只在對等端要求時回應)"
 
 msgid "IPCP header compression"
-msgstr ""
+msgstr "IPCP 標頭壓縮"
 
 msgid "Allow VJ TCP/IP header compression (slot IDs compression allowed)"
-msgstr ""
+msgstr "允許 VJ TCP/IP 標頭壓縮 (允許 slot ID 壓縮)"
 
 msgid "Require VJ TCP/IP header compression (compress slot IDs disabled)"
-msgstr ""
+msgstr "強制 VJ TCP/IP 標頭壓縮 (不允許 slot ID 壓縮)"
 
 msgid "MPPE key state mode"
-msgstr ""
+msgstr "MPPE 金鑰狀態模式"
 
 msgid "Offer stateless"
-msgstr ""
+msgstr "提供無狀態模式"
 
 msgid "Offer stateful"
-msgstr ""
+msgstr "提供有狀態模式"
 
 msgid "Require stateless"
-msgstr ""
+msgstr "強制無狀態模式"
 
 msgid "Require stateful"
-msgstr ""
+msgstr "強制有狀態模式"
 
 msgid "Auto-negotiate (stateless preferred, stateful fallback)"
-msgstr ""
+msgstr "自動協商 (無狀態優先，有狀態備援)"
 
 msgid "Auto-negotiate (stateful preferred, stateless fallback)"
-msgstr ""
+msgstr "自動協商 (有狀態優先，無狀態備援)"
 
 msgid "MPPE specification format"
-msgstr ""
+msgstr "MPPE 規格格式"
 
 msgid "Standard MS-MPPE (RFC 3078 / Type 18)"
-msgstr ""
+msgstr "標準 MS-MPPE (RFC 3078 / Type 18)"
 
 msgid "Legacy draft MPPE (40/128-bit only, tolerate obsolete D bit)"
-msgstr ""
+msgstr "舊版草稿 MPPE (僅 40/128 位元，容忍已廢棄的 D 位元)"
 
 msgid "LCP address/control field compression (ACFC)"
-msgstr ""
+msgstr "LCP 位址與控制欄壓縮 (ACFC)"
 
 msgid "Disabled (always send 2-byte header 0xFF03)"
-msgstr ""
+msgstr "停用 (一律傳送 2 位元組標頭 0xFF03)"
 
 msgid "Offer ACFC"
-msgstr ""
+msgstr "提供 ACFC"
 
 msgid "Require ACFC"
-msgstr ""
+msgstr "強制 ACFC"
 
 msgid "LCP protocol field compression (PFC)"
-msgstr ""
+msgstr "LCP 協定欄位壓縮 (PFC)"
 
 msgid "Disabled (always send 2-byte protocol ID)"
-msgstr ""
+msgstr "停用 (一律傳送 2 位元組協定 ID)"
 
 msgid "Offer PFC (compress 0x0021 to 0x21)"
-msgstr ""
+msgstr "提供 PFC (壓縮 0x0021 成 0x21)"
 
 msgid "Require PFC"
-msgstr ""
+msgstr "強制 PFC"
 
 msgid "IPCP DNS/WINS information delivery"
 msgstr ""
