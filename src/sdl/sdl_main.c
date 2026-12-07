@@ -217,7 +217,7 @@ do_stop(void)
         video_blit_complete();
     }
 
-    while (!sdl_compat_try_lock_mutex(blitmtx)) {
+    while (!SDLCompat_TryLockMutex(blitmtx)) {
         if (blitreq) {
             blitreq = 0;
             video_blit_complete();
@@ -331,7 +331,7 @@ main(int argc, char **argv)
     thread_create(monitor_thread, NULL);
 #endif
 
-    sdl_compat_add_timer(1000, timer_onesec, NULL);
+    SDLCompat_AddTimer(1000, timer_onesec, NULL);
     while (!is_quit)
     {
         static int mouse_inside = 0;
@@ -344,7 +344,7 @@ main(int argc, char **argv)
             if (flag_osd_open == 1)
             {
                 // route almost everything to the OSD
-                switch (sdl_compat_event_type(&event))
+                switch (SDLCompat_GetEventType(&event))
                 {
                     case SDL_EVENT_QUIT:
                     {
@@ -384,7 +384,7 @@ main(int argc, char **argv)
             }
             else
             {
-                switch (sdl_compat_event_type(&event))
+                switch (SDLCompat_GetEventType(&event))
                 {
                     case SDL_EVENT_QUIT:
                         exit_event = 1;
@@ -443,7 +443,7 @@ main(int argc, char **argv)
                         {
                             if ((event.button.button == SDL_BUTTON_LEFT)
                                 && !(mouse_capture || video_fullscreen)
-                                && !sdl_compat_button_down(&event)
+                                && !SDLCompat_IsButtonDown(&event)
                                 && mouse_inside) {
                                 plat_mouse_capture(1);
                                 break;
@@ -458,7 +458,7 @@ main(int argc, char **argv)
                                 if (buttonmask == 0)
                                     printf("Unknown mouse button %d\n", event.button.button);
                                 SDL_LockMutex(mousemutex);
-                                if (sdl_compat_button_down(&event))
+                                if (SDLCompat_IsButtonDown(&event))
                                     mouse_set_buttons_ex(mouse_get_buttons_ex() | buttonmask);
                                 else
                                     mouse_set_buttons_ex(mouse_get_buttons_ex() & ~buttonmask);
@@ -478,7 +478,7 @@ main(int argc, char **argv)
                     case SDL_EVENT_KEY_UP:
                         {
                             uint16_t           xtkey    = 0;
-                            const SDL_Scancode scancode = sdl_compat_key_scancode(&event);
+                            const SDL_Scancode scancode = SDLCompat_GetKeyScancode(&event);
 
                             if (scancode == osd_open_first_key)
                             {
@@ -507,7 +507,7 @@ main(int argc, char **argv)
                                     xtkey = sdl_to_xt[scancode];
                                     break;
                             }
-                            const int key_down = sdl_compat_key_down(&event);
+                            const int key_down = SDLCompat_IsKeyDown(&event);
                             if (key_down && (keyboard_get_shift() & 0x11) && (keyboard_get_shift() & 0x22) && (xtkey == 0x22) && mouse_capture) {
                                 /* Prevent an Alt-based shortcut from looking like a standalone
                                  * Alt press to the guest when the held modifiers are released. */

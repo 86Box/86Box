@@ -38,7 +38,7 @@ ui_msgbox_header(int flags, char *header, char *message)
             header = EMU_NAME;
     }
 
-    sdl_compat_msgbox_button_set_id(&msgbtn, 1);
+    SDLCompat_SetMessageBoxButtonID(&msgbtn, 1);
     msgbtn.text     = "OK";
     msgbtn.flags    = 0;
     memset(&msgdata, 0, sizeof(SDL_MessageBoxData));
@@ -49,8 +49,8 @@ ui_msgbox_header(int flags, char *header, char *message)
     SDL_MessageBoxButtonData yesno[2];
     if (flags & MBX_QUESTION_YN) {
         memset(yesno, 0, sizeof(yesno));
-        sdl_compat_msgbox_button_set_id(&yesno[0], 0);
-        sdl_compat_msgbox_button_set_id(&yesno[1], 1);
+        SDLCompat_SetMessageBoxButtonID(&yesno[0], 0);
+        SDLCompat_SetMessageBoxButtonID(&yesno[1], 1);
         yesno[0].text      = "No";
         yesno[0].flags     = SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT | SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT;
         yesno[1].text      = "Yes";
@@ -68,7 +68,7 @@ ui_msgbox_header(int flags, char *header, char *message)
     int button      = 0;
     msgdata.title   = header;
     msgdata.message = message;
-    sdl_compat_show_message_box(&msgdata, &button);
+    SDLCompat_ShowMessageBox(&msgdata, &button);
     return button;
 }
 

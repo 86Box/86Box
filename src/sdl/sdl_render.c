@@ -206,9 +206,9 @@ sdl_blit_shim(int x, int y, int w, int h, int monitor_index)
 void ui_window_title_real(void);
 
 void
-sdl_real_blit(sdl_compat_render_rect_t *r_src)
+sdl_real_blit(SDLCompat_RenderRect *r_src)
 {
-    sdl_compat_render_rect_t r_dst;
+    SDLCompat_RenderRect r_dst;
     int      winx;
     int      winy;
 
@@ -237,17 +237,17 @@ sdl_real_blit(sdl_compat_render_rect_t *r_src)
     sdl_shader_blit(sdl_win, pixeldata, r_src->w, r_src->h,
                     r_dst.x, r_dst.y, r_dst.w, r_dst.h);
 #else
-    sdl_compat_render_rect_t src_rect  = { 0, 0, r_src->w, r_src->h };
-    SDL_Rect                 src_recti = { 0, 0, r_src->w, r_src->h };
+    SDLCompat_RenderRect src_rect  = { 0, 0, r_src->w, r_src->h };
+    SDL_Rect             src_recti = { 0, 0, r_src->w, r_src->h };
 
     if (sdl_render == NULL || sdl_tex == NULL)
         return;
-    if (!sdl_compat_update_texture(sdl_tex, &src_recti, pixeldata, 2048 * (int) sizeof(uint32_t)))
+    if (!SDLCompat_UpdateTexture(sdl_tex, &src_recti, pixeldata, 2048 * (int) sizeof(uint32_t)))
         return;
 
     SDL_SetRenderDrawColor(sdl_render, 0, 0, 0, 255);
     SDL_RenderClear(sdl_render);
-    sdl_compat_render_texture(sdl_render, sdl_tex, &src_rect, &r_dst);
+    SDLCompat_RenderTexture(sdl_render, sdl_tex, &src_rect, &r_dst);
 
     osd_present(r_dst.w, r_dst.h);
 
@@ -258,7 +258,7 @@ sdl_real_blit(sdl_compat_render_rect_t *r_src)
 void
 sdl_blit(int x, int y, int w, int h)
 {
-    sdl_compat_render_rect_t r_src;
+    SDLCompat_RenderRect r_src;
 
     if (sdl_blit_invalid(x, y, w, h)) {
         r_src.x = x;
@@ -380,7 +380,7 @@ sdl_reinit_texture(void)
 
     sdl_destroy_texture();
 
-    sdl_render = sdl_compat_create_renderer(sdl_win);
+    sdl_render = SDLCompat_CreateRenderer(sdl_win);
 
     if (sdl_render == NULL)
         return;
@@ -392,7 +392,7 @@ sdl_reinit_texture(void)
         return;
     }
 
-    sdl_compat_setup_texture(sdl_tex, video_filter_method);
+    SDLCompat_SetupTexture(sdl_tex, video_filter_method);
 
     osd_init();
 #endif
@@ -403,9 +403,9 @@ sdl_set_fs(int fs)
 {
     SDL_LockMutex(sdl_mutex);
 #ifdef USE_SDL_SHADER_PIPELINE
-    sdl_compat_set_window_fullscreen(sdl_win, fs, true);
+    SDLCompat_SetWindowFullscreen(sdl_win, fs, true);
 #else
-    sdl_compat_set_window_fullscreen(sdl_win, fs, false);
+    SDLCompat_SetWindowFullscreen(sdl_win, fs, false);
 #endif
 
     if (fs) {
@@ -464,7 +464,7 @@ sdl_reload(void)
     if (sdl_flags & RENDERER_HARDWARE) {
         SDL_LockMutex(sdl_mutex);
 
-        sdl_compat_set_render_scale_hint(video_filter_method);
+        SDLCompat_SetRenderScaleHint(video_filter_method);
         sdl_reinit_texture();
 
         SDL_UnlockMutex(sdl_mutex);
@@ -491,11 +491,11 @@ sdl_init_common(int flags)
 #endif
 
     /* Get and log the version of the DLL we are using. */
-    sdl_compat_get_version(&ver_major, &ver_minor, &ver_patch);
+    SDLCompat_GetVersion(&ver_major, &ver_minor, &ver_patch);
     fprintf(stderr, "SDL: version %d.%d.%d\n", ver_major, ver_minor, ver_patch);
 
     /* Initialize the SDL system. */
-    if (!sdl_compat_init(SDL_INIT_VIDEO)) {
+    if (!SDLCompat_Init(SDL_INIT_VIDEO)) {
         fprintf(stderr, "SDL: initialization failed (%s)\n", SDL_GetError());
         return (0);
     }
@@ -510,14 +510,14 @@ sdl_init_common(int flags)
             SDL_SetHint(SDL_HINT_RENDER_DRIVER, SDL_COMPAT_RENDER_DRIVER_OPENGL);
         } else
 #endif
-            sdl_compat_select_best_hw_driver();
+            SDLCompat_SelectBestHWDriver();
     }
 
     /* Wayland doesn't let clients place their windows. */
     use_window_pos = (strncasecmp(SDL_GetCurrentVideoDriver(), "wayland", 7) != 0) && window_remember;
 
     sdl_mutex = SDL_CreateMutex();
-    sdl_win   = sdl_compat_create_window("86Box",
+    sdl_win   = SDLCompat_CreateWindow("86Box",
                                          use_window_pos ? window_x : SDL_WINDOWPOS_CENTERED,
                                          use_window_pos ? window_y : SDL_WINDOWPOS_CENTERED,
                                          scrnsz_x, scrnsz_y, window_flags);
@@ -533,7 +533,7 @@ sdl_init_common(int flags)
     }
 
     /* No-op on SDL2, which placed the window when creating it. */
-    sdl_compat_place_window(sdl_win,
+    SDLCompat_PlaceWindow(sdl_win,
                             use_window_pos ? window_x : SDL_WINDOWPOS_CENTERED,
                             use_window_pos ? window_y : SDL_WINDOWPOS_CENTERED);
 

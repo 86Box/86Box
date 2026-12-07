@@ -9,9 +9,9 @@
  *    SDL_Mutex, SDL_GetCurrentThreadID, ...).
  *  - Calls that exist in both versions under the same name but with a
  *    different return convention (SDL2: int, 0 on success; SDL3: bool) go
- *    through an sdl_compat_* wrapper that returns SDL3-style bool.
+ *    through an SDLCompat_* wrapper that returns SDL3-style bool.
  *  - Structural differences (event layout, fullscreen, window placement,
- *    renderer creation, ...) get sdl_compat_* helpers.
+ *    renderer creation, ...) get SDLCompat_* helpers.
  *
  * Only the frontend's own sources include this; the ImGui backend sources
  * (src/osd/imgui/imgui_impl_*.cpp) must never see it, as the aliases would
@@ -114,7 +114,7 @@ SDL_GetWindowSizeInPixels(SDL_Window *window, int *w, int *h)
 
 /*
  * SDL2 reports window events as one SDL_WINDOWEVENT type with a sub-event;
- * SDL3 gives each its own type. sdl_compat_event_type() translates them to
+ * SDL3 gives each its own type. SDLCompat_GetEventType() translates them to
  * the values below, which lie above SDL2's 16-bit event type range so they
  * cannot clash with a real one. They only ever appear in what that function
  * returns, never in an SDL_Event, so the event itself can be handed on
@@ -146,13 +146,13 @@ SDL_GetWindowSizeInPixels(SDL_Window *window, int *w, int *h)
 #    define SDL_COMPAT_RENDER_DRIVER_OPENGL "OpenGL"
 
 /* The render rectangle type SDL_RenderTexture/SDL_RenderCopy take. */
-typedef SDL_Rect sdl_compat_render_rect_t;
+typedef SDL_Rect SDLCompat_RenderRect;
 
 #else /* SDL3 */
 
 #    define SDL_COMPAT_RENDER_DRIVER_OPENGL "opengl"
 
-typedef SDL_FRect sdl_compat_render_rect_t;
+typedef SDL_FRect SDLCompat_RenderRect;
 
 #endif
 
@@ -161,7 +161,7 @@ typedef SDL_FRect sdl_compat_render_rect_t;
 /* ------------------------------------------------------------------ */
 
 static inline bool
-sdl_compat_init(Uint32 flags)
+SDLCompat_Init(Uint32 flags)
 {
 #ifdef USE_SDL2_LIB
     return SDL_Init(flags) == 0;
@@ -172,7 +172,7 @@ sdl_compat_init(Uint32 flags)
 
 /* True if the mutex was locked, false if it was busy (or on error). */
 static inline bool
-sdl_compat_try_lock_mutex(SDL_Mutex *mutex)
+SDLCompat_TryLockMutex(SDL_Mutex *mutex)
 {
 #ifdef USE_SDL2_LIB
     return SDL_TryLockMutex(mutex) == 0;
@@ -182,7 +182,7 @@ sdl_compat_try_lock_mutex(SDL_Mutex *mutex)
 }
 
 static inline bool
-sdl_compat_update_texture(SDL_Texture *texture, const SDL_Rect *rect, const void *pixels, int pitch)
+SDLCompat_UpdateTexture(SDL_Texture *texture, const SDL_Rect *rect, const void *pixels, int pitch)
 {
 #ifdef USE_SDL2_LIB
     return SDL_UpdateTexture(texture, rect, pixels, pitch) == 0;
@@ -192,7 +192,7 @@ sdl_compat_update_texture(SDL_Texture *texture, const SDL_Rect *rect, const void
 }
 
 static inline bool
-sdl_compat_show_message_box(const SDL_MessageBoxData *data, int *button)
+SDLCompat_ShowMessageBox(const SDL_MessageBoxData *data, int *button)
 {
 #ifdef USE_SDL2_LIB
     return SDL_ShowMessageBox(data, button) == 0;
@@ -208,7 +208,7 @@ sdl_compat_show_message_box(const SDL_MessageBoxData *data, int *button)
 /* The event's type, with SDL2 window events translated to the SDL3-style
  * SDL_EVENT_WINDOW_* values. The event itself is left untouched. */
 static inline Uint32
-sdl_compat_event_type(const SDL_Event *event)
+SDLCompat_GetEventType(const SDL_Event *event)
 {
 #ifdef USE_SDL2_LIB
     if (event->type == SDL_WINDOWEVENT)
@@ -218,7 +218,7 @@ sdl_compat_event_type(const SDL_Event *event)
 }
 
 static inline SDL_Scancode
-sdl_compat_key_scancode(const SDL_Event *event)
+SDLCompat_GetKeyScancode(const SDL_Event *event)
 {
 #ifdef USE_SDL2_LIB
     return event->key.keysym.scancode;
@@ -228,7 +228,7 @@ sdl_compat_key_scancode(const SDL_Event *event)
 }
 
 static inline bool
-sdl_compat_key_down(const SDL_Event *event)
+SDLCompat_IsKeyDown(const SDL_Event *event)
 {
 #ifdef USE_SDL2_LIB
     return event->key.state == SDL_PRESSED;
@@ -238,7 +238,7 @@ sdl_compat_key_down(const SDL_Event *event)
 }
 
 static inline bool
-sdl_compat_button_down(const SDL_Event *event)
+SDLCompat_IsButtonDown(const SDL_Event *event)
 {
 #ifdef USE_SDL2_LIB
     return event->button.state == SDL_PRESSED;
@@ -252,20 +252,20 @@ sdl_compat_button_down(const SDL_Event *event)
 /* ------------------------------------------------------------------ */
 
 /* SDL3's timer callback signature; SDL2 gets a trampoline. */
-typedef Uint32 (*sdl_compat_timer_callback_t)(void *userdata, SDL_TimerID timer_id, Uint32 interval);
+typedef Uint32 (*SDLCompat_TimerCallback)(void *userdata, SDL_TimerID timer_id, Uint32 interval);
 
 #ifdef USE_SDL2_LIB
-typedef struct sdl_compat_timer_t {
-    sdl_compat_timer_callback_t callback;
-    void                       *userdata;
-    SDL_TimerID                 id;
-} sdl_compat_timer_t;
+typedef struct SDLCompat_Timer {
+    SDLCompat_TimerCallback callback;
+    void                   *userdata;
+    SDL_TimerID             id;
+} SDLCompat_Timer;
 
 static inline Uint32 SDLCALL
-sdl_compat_timer_trampoline(Uint32 interval, void *param)
+SDLCompat_TimerTrampoline(Uint32 interval, void *param)
 {
-    sdl_compat_timer_t *timer = (sdl_compat_timer_t *) param;
-    Uint32              next  = timer->callback(timer->userdata, timer->id, interval);
+    SDLCompat_Timer *timer = (SDLCompat_Timer *) param;
+    Uint32           next  = timer->callback(timer->userdata, timer->id, interval);
 
     /* Returning 0 cancels the timer, so its state is no longer needed. */
     if (next == 0)
@@ -276,17 +276,17 @@ sdl_compat_timer_trampoline(Uint32 interval, void *param)
 
 /* Timers removed with SDL_RemoveTimer() leak a few bytes on SDL2. */
 static inline SDL_TimerID
-sdl_compat_add_timer(Uint32 interval, sdl_compat_timer_callback_t callback, void *userdata)
+SDLCompat_AddTimer(Uint32 interval, SDLCompat_TimerCallback callback, void *userdata)
 {
 #ifdef USE_SDL2_LIB
-    sdl_compat_timer_t *timer = (sdl_compat_timer_t *) SDL_malloc(sizeof(sdl_compat_timer_t));
+    SDLCompat_Timer *timer = (SDLCompat_Timer *) SDL_malloc(sizeof(SDLCompat_Timer));
 
     if (timer == NULL)
         return 0;
     timer->callback = callback;
     timer->userdata = userdata;
     timer->id       = 0;
-    timer->id       = SDL_AddTimer(interval, sdl_compat_timer_trampoline, timer);
+    timer->id       = SDL_AddTimer(interval, SDLCompat_TimerTrampoline, timer);
     if (timer->id == 0)
         SDL_free(timer);
     return timer->id;
@@ -300,7 +300,7 @@ sdl_compat_add_timer(Uint32 interval, sdl_compat_timer_callback_t callback, void
 /* ------------------------------------------------------------------ */
 
 static inline void
-sdl_compat_get_version(int *major, int *minor, int *patch)
+SDLCompat_GetVersion(int *major, int *minor, int *patch)
 {
 #ifdef USE_SDL2_LIB
     SDL_version ver;
@@ -320,11 +320,11 @@ sdl_compat_get_version(int *major, int *minor, int *patch)
 
 /*
  * SDL2 places a window when creating it; SDL3 creates it unplaced, and
- * sdl_compat_place_window() moves it once it has its final size. Call both:
+ * SDLCompat_PlaceWindow() moves it once it has its final size. Call both:
  * each is a no-op on the version that does the work in the other.
  */
 static inline SDL_Window *
-sdl_compat_create_window(const char *title, int x, int y, int w, int h, Uint64 flags)
+SDLCompat_CreateWindow(const char *title, int x, int y, int w, int h, Uint64 flags)
 {
 #ifdef USE_SDL2_LIB
     return SDL_CreateWindow(title, x, y, w, h, (Uint32) flags);
@@ -336,7 +336,7 @@ sdl_compat_create_window(const char *title, int x, int y, int w, int h, Uint64 f
 }
 
 static inline void
-sdl_compat_place_window(SDL_Window *window, int x, int y)
+SDLCompat_PlaceWindow(SDL_Window *window, int x, int y)
 {
 #ifdef USE_SDL2_LIB
     (void) window;
@@ -351,10 +351,10 @@ sdl_compat_place_window(SDL_Window *window, int x, int y)
  * Enter or leave fullscreen. SDL2 picks the kind here: exclusive uses the
  * window's display mode, otherwise it is borderless at the desktop mode
  * (FULLSCREEN_DESKTOP). SDL3 takes that from the window's fullscreen mode
- * instead (sdl_compat_set_window_fullscreen_mode()), so ignores exclusive.
+ * instead (SDLCompat_SetWindowFullscreenMode()), so ignores exclusive.
  */
 static inline bool
-sdl_compat_set_window_fullscreen(SDL_Window *window, bool fullscreen, bool exclusive)
+SDLCompat_SetWindowFullscreen(SDL_Window *window, bool fullscreen, bool exclusive)
 {
 #ifdef USE_SDL2_LIB
     Uint32 flags = 0;
@@ -371,7 +371,7 @@ sdl_compat_set_window_fullscreen(SDL_Window *window, bool fullscreen, bool exclu
 /* The desktop mode of the display the window is on (SDL2: falls back to
  * the first display if that can't be told). */
 static inline bool
-sdl_compat_get_window_desktop_mode(SDL_Window *window, SDL_DisplayMode *mode)
+SDLCompat_GetWindowDesktopMode(SDL_Window *window, SDL_DisplayMode *mode)
 {
 #ifdef USE_SDL2_LIB
     int display = SDL_GetWindowDisplayIndex(window);
@@ -392,7 +392,7 @@ sdl_compat_get_window_desktop_mode(SDL_Window *window, SDL_DisplayMode *mode)
 /* The mode the window uses when exclusive fullscreen. Fails on SDL3 when it
  * has none, i.e. its fullscreen is borderless at the desktop mode. */
 static inline bool
-sdl_compat_get_window_fullscreen_mode(SDL_Window *window, SDL_DisplayMode *mode)
+SDLCompat_GetWindowFullscreenMode(SDL_Window *window, SDL_DisplayMode *mode)
 {
 #ifdef USE_SDL2_LIB
     return SDL_GetWindowDisplayMode(window, mode) == 0;
@@ -407,7 +407,7 @@ sdl_compat_get_window_fullscreen_mode(SDL_Window *window, SDL_DisplayMode *mode)
 }
 
 static inline bool
-sdl_compat_set_window_fullscreen_mode(SDL_Window *window, const SDL_DisplayMode *mode)
+SDLCompat_SetWindowFullscreenMode(SDL_Window *window, const SDL_DisplayMode *mode)
 {
 #ifdef USE_SDL2_LIB
     return SDL_SetWindowDisplayMode(window, mode) == 0;
@@ -419,7 +419,7 @@ sdl_compat_set_window_fullscreen_mode(SDL_Window *window, const SDL_DisplayMode 
 /* Whether the window's fullscreen is (or would be) borderless at the desktop
  * mode. SDL2 checks the window's current state, SDL3 its fullscreen mode. */
 static inline bool
-sdl_compat_window_is_fullscreen_desktop(SDL_Window *window)
+SDLCompat_IsWindowFullscreenDesktop(SDL_Window *window)
 {
 #ifdef USE_SDL2_LIB
     return (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN_DESKTOP) == SDL_WINDOW_FULLSCREEN_DESKTOP;
@@ -434,7 +434,7 @@ sdl_compat_window_is_fullscreen_desktop(SDL_Window *window)
 
 /* SDL2: prefer the first accelerated render driver. SDL3 already does. */
 static inline void
-sdl_compat_select_best_hw_driver(void)
+SDLCompat_SelectBestHWDriver(void)
 {
 #ifdef USE_SDL2_LIB
     SDL_RendererInfo info;
@@ -451,7 +451,7 @@ sdl_compat_select_best_hw_driver(void)
 
 /* SDL2: an accelerated renderer, falling back to the software one. */
 static inline SDL_Renderer *
-sdl_compat_create_renderer(SDL_Window *window)
+SDLCompat_CreateRenderer(SDL_Window *window)
 {
 #ifdef USE_SDL2_LIB
     SDL_Renderer *renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED);
@@ -467,9 +467,9 @@ sdl_compat_create_renderer(SDL_Window *window)
 }
 
 /* SDL3: no blending, and the scale filter. SDL2 leaves the texture as
- * created and takes the filter from sdl_compat_set_render_scale_hint(). */
+ * created and takes the filter from SDLCompat_SetRenderScaleHint(). */
 static inline void
-sdl_compat_setup_texture(SDL_Texture *texture, bool linear)
+SDLCompat_SetupTexture(SDL_Texture *texture, bool linear)
 {
 #ifdef USE_SDL2_LIB
     (void) texture;
@@ -481,9 +481,9 @@ sdl_compat_setup_texture(SDL_Texture *texture, bool linear)
 }
 
 /* SDL2: the scale filter for textures created from now on. SDL3 has no such
- * hint and sets it per texture in sdl_compat_setup_texture(). */
+ * hint and sets it per texture in SDLCompat_SetupTexture(). */
 static inline void
-sdl_compat_set_render_scale_hint(bool linear)
+SDLCompat_SetRenderScaleHint(bool linear)
 {
 #ifdef USE_SDL2_LIB
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, linear ? "1" : "0");
@@ -493,8 +493,8 @@ sdl_compat_set_render_scale_hint(bool linear)
 }
 
 static inline bool
-sdl_compat_render_texture(SDL_Renderer *renderer, SDL_Texture *texture,
-                          const sdl_compat_render_rect_t *src, const sdl_compat_render_rect_t *dst)
+SDLCompat_RenderTexture(SDL_Renderer *renderer, SDL_Texture *texture,
+                        const SDLCompat_RenderRect *src, const SDLCompat_RenderRect *dst)
 {
 #ifdef USE_SDL2_LIB
     return SDL_RenderCopy(renderer, texture, src, dst) == 0;
@@ -508,7 +508,7 @@ sdl_compat_render_texture(SDL_Renderer *renderer, SDL_Texture *texture,
 /* ------------------------------------------------------------------ */
 
 static inline void
-sdl_compat_msgbox_button_set_id(SDL_MessageBoxButtonData *button, int id)
+SDLCompat_SetMessageBoxButtonID(SDL_MessageBoxButtonData *button, int id)
 {
 #ifdef USE_SDL2_LIB
     button->buttonid = id;

@@ -220,7 +220,7 @@ int osd_handle(SDL_Event event)
 
     /* Handle ESC manually so keyboard navigation stays predictable. */
     if ((event.type == SDL_EVENT_KEY_DOWN || event.type == SDL_EVENT_KEY_UP)
-        && sdl_compat_key_scancode(&event) == SDL_SCANCODE_ESCAPE) {
+        && SDLCompat_GetKeyScancode(&event) == SDL_SCANCODE_ESCAPE) {
         if (event.type == SDL_EVENT_KEY_UP) {
             if (osd_core_escape())
                 return 0; /* close OSD entirely */

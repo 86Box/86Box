@@ -349,20 +349,20 @@ sdl_shader_init(SDL_Window *win, const char *shader_path)
     free(glsl_path);
     SDL_DisplayMode dm;
 
-    if (sdl_compat_get_window_desktop_mode(win, &dm) && dm.w > 0 && dm.h > 0) {
+    if (SDLCompat_GetWindowDesktopMode(win, &dm) && dm.w > 0 && dm.h > 0) {
         SDL_DisplayMode cur_dm;
         Uint32 flags = SDL_GetWindowFlags(win);
-        int is_fullscreen_desktop = sdl_compat_window_is_fullscreen_desktop(win);
+        int is_fullscreen_desktop = SDLCompat_IsWindowFullscreenDesktop(win);
         int need_set_mode = 1;
         int need_set_fs = ((flags & SDL_WINDOW_FULLSCREEN) == 0) || is_fullscreen_desktop;
 
-        if (sdl_compat_get_window_fullscreen_mode(win, &cur_dm) && cur_dm.w == dm.w && cur_dm.h == dm.h)
+        if (SDLCompat_GetWindowFullscreenMode(win, &cur_dm) && cur_dm.w == dm.w && cur_dm.h == dm.h)
             need_set_mode = 0;
 
         if (need_set_mode)
-            sdl_compat_set_window_fullscreen_mode(win, &dm);
+            SDLCompat_SetWindowFullscreenMode(win, &dm);
         if (need_set_fs)
-            sdl_compat_set_window_fullscreen(win, true, true);
+            SDLCompat_SetWindowFullscreen(win, true, true);
     }
 
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
