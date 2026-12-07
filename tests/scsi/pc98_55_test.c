@@ -364,6 +364,22 @@ test_bank_and_reset(void *dev)
     CHECK(((pc98_55_t *) dev)->wd.scsibus.bus_out == 0);
     scsi_devices[0][0].type = SCSI_NONE;
 }
+
+static void
+test_vendor_check_register(void *dev)
+{
+    /* Both the board BIOS (0x55 -> 0xAA) and the NetWare 3.11J PC98SCSI
+       driver (0xA5 -> 0x5A) use indirect register 0x32 as a one's
+       complement vendor-check scratch byte. */
+    CHECK(read_reg(dev, 0x32) == 0x02);
+    write_reg(dev, 0x32, 0x55);
+    CHECK(read_reg(dev, 0x32) == 0xaa);
+    write_reg(dev, 0x32, 0xa5);
+    CHECK(read_reg(dev, 0x32) == 0x5a);
+    write_reg(dev, 0x32, 0x00);
+    CHECK(read_reg(dev, 0x32) == 0xff);
+}
+
 static void
 test_bios_transfer(void *dev, int use_dma, int control_before_select)
 {
@@ -844,6 +860,7 @@ main(void)
     CHECK(dev != NULL);
     if (dev) {
         test_bank_and_reset(dev);
+        test_vendor_check_register(dev);
         test_bios_transfer(dev, 0, 0);
         scsi_pc9801_55_device.reset(dev);
         test_bios_transfer(dev, 1, 0);

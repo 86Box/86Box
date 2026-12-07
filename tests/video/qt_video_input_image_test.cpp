@@ -140,6 +140,26 @@ test_bt601_and_compositing(void)
     assert(lp[0] == 128 && lp[1] == 16 && lp[2] == 128 && lp[3] == 16);
     const size_t midOff = (240u * VIDEO_INPUT_WIDTH + 320u) * 2u;
     assert(lp[midOff + 0] == 128 && lp[midOff + 1] == 235 && lp[midOff + 2] == 128 && lp[midOff + 3] == 235);
+
+    /* Stretch to 4:3: the same bar fills the whole frame. */
+    const QByteArray st = qt_video_input_image_to_uyvy(wide, false, VIDEO_INPUT_ASPECT_STRETCH_43);
+    const auto      *sp = reinterpret_cast<const uint8_t *>(st.constData());
+    assert(sp[1] == 235 && sp[3] == 235);
+    const size_t lastOff = ((VIDEO_INPUT_NTSC_HEIGHT - 1u) * VIDEO_INPUT_WIDTH + VIDEO_INPUT_WIDTH - 2u) * 2u;
+    assert(sp[lastOff + 1] == 235 && sp[lastOff + 3] == 235);
+
+    /* Stretch to 16:9: a 4:3 picture fills a 640x360 band, rows 60-419 (PAL: 432 rows, 72-503). */
+    QImage square(640, 480, QImage::Format_RGB888);
+    square.fill(Qt::white);
+    const struct { bool pal; unsigned h, top; } bands[] = { { false, 480u, 60u }, { true, 576u, 72u } };
+    for (const auto &band : bands) {
+        const QByteArray wb = qt_video_input_image_to_uyvy(square, band.pal, VIDEO_INPUT_ASPECT_STRETCH_169);
+        const auto      *wp = reinterpret_cast<const uint8_t *>(wb.constData());
+        auto             y  = [&](unsigned row) { return wp[(row * VIDEO_INPUT_WIDTH + 320u) * 2u + 1u]; };
+        assert(y(band.top - 1u) == 16 && y(band.top) == 235);
+        assert(y(band.h - band.top - 1u) == 235 && y(band.h - band.top) == 16);
+        assert(wp[(band.h / 2u * VIDEO_INPUT_WIDTH) * 2u + 1u] == 235); /* full width */
+    }
 }
 
 static void

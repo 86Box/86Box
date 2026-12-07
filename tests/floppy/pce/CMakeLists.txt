@@ -8,6 +8,8 @@ add_executable(pce_floppy_tests pce_floppy_test.c
     ../../../src/floppy/fdd_psi.c
     ../../../src/floppy/fdd_pri.c
     ../../../src/floppy/fdd_pfi.c
+    ../../../src/floppy/fdd_scp.c
+    ../../../src/floppy/fdd_kryoflux.c
     ../../../src/floppy/fdd_img.c
     ../../../src/floppy/fdd_86f.c
     ../../../src/utils/fifo.c

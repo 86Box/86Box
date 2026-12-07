@@ -194,6 +194,8 @@ typedef struct banshee_t {
     uint8_t                 vmi_last_buf;
     uint8_t                 vmi_weave_phase;
     bool                    vmi_last_even;
+    bool                    vmi_buf_even[3]; /* parity of the field each buffer holds */
+    bool                    ov_bob_pending;  /* bob offset still to apply this frame */
     uint32_t                vmi_noise_rng;
     uint32_t                vmi_last_tune_gen;
     uint8_t                 vmi_last_luma_input;
@@ -545,6 +547,7 @@ banshee_vmi_reset_state(banshee_t *banshee)
     banshee->vmi_last_buf        = 3;
     banshee->vmi_weave_phase     = 0;
     banshee->vmi_last_even       = false;
+    memset(banshee->vmi_buf_even, 0, sizeof(banshee->vmi_buf_even));
     banshee->vmi_noise_rng       = 0x13579bdfu;
     banshee->vmi_last_tune_gen   = 0;
     banshee->vmi_last_luma_input  = 0;
@@ -931,6 +934,7 @@ banshee_vmi_poll(void *priv)
         if (complete) {
             banshee->vmi_last_buf  = banshee->vmi_write_buf;
             banshee->vmi_last_even = !odd;
+            banshee->vmi_buf_even[banshee->vmi_write_buf] = !odd;
 
             const uint32_t buf_sel   = (banshee->vidInFormat >> 9) & 3u;
             const uint8_t  buf_count = (buf_sel == 2u) ? 3u : ((buf_sel == 1u) ? 2u : 1u);
@@ -3416,8 +3420,52 @@ banshee_chroma_key(banshee_t* banshee, uint32_t x, uint32_t y)
     return res;
 }
 
+/* With bit 31 of vidProcCfg set, an overlay showing a video-in buffer is bob
+   deinterlaced: a field that came from the even (upper) lines is read half a
+   source line further down, so the two fields of a frame land half a line
+   apart instead of on the same display lines. The 3dfx driver sets bit 31,
+   with an initial offset of a quarter line that centres the two fields, when
+   it shows the VMI buffers on the overlay. The buffer is the one latched for
+   this frame, which the driver flips on the vertical sync interrupt. */
+static void
+banshee_overlay_bob(banshee_t *banshee)
+{
+    const svga_t *svga = &banshee->svga;
+
+    banshee->ov_bob_pending = false;
+    if (!(banshee->vidProcCfg & (1u << 31)) || !banshee->vmi_had_capture || (banshee->vidInFormat & (1u << 4)))
+        return;
+    /* The overlay starts inside a buffer, past its VBI lines: take the
+       closest buffer start at or below the overlay address. */
+    const uint32_t addr  = svga->overlay_latch.addr & 0xffffffu;
+    const uint32_t limit = (banshee->vidInStride & 0x7fffu) * VPX3225D_MAX_FIELD_LINES;
+    int            buf   = -1;
+    uint32_t       best  = 0;
+    for (int i = 0; i < 3; i++) {
+        const uint32_t base = banshee->vidInAddr[i] & 0xffffffu;
+        if (base <= addr && (addr - base) < limit && (buf < 0 || base > best)) {
+            buf  = i;
+            best = base;
+        }
+    }
+    if (buf >= 0 && banshee->vmi_buf_even[buf])
+        banshee->voodoo->overlay.src_y += 1u << 19;
+}
+
+static void banshee_overlay_draw_line(svga_t *svga, int displine);
+
 static void
 banshee_overlay_draw(svga_t *svga, int displine)
+{
+    banshee_t *banshee = (banshee_t *) svga->priv;
+
+    if (banshee->ov_bob_pending)
+        banshee_overlay_bob(banshee);
+    banshee_overlay_draw_line(svga, displine);
+}
+
+static void
+banshee_overlay_draw_line(svga_t *svga, int displine)
 {
     banshee_t      *banshee = (banshee_t *) svga->priv;
     voodoo_t       *voodoo  = banshee->voodoo;
@@ -3734,7 +3782,11 @@ banshee_vsync_callback(svga_t *svga)
     } else
         thread_release_mutex(voodoo->swap_mutex);
 
-    voodoo->overlay.src_y = 0;
+    /* The overlay starts at the initial vertical source offset, a 0.19
+       fraction of a line (XFree86 tdfx writes the source top's fraction
+       there); banshee_overlay_bob() adds the bob offset at the first line. */
+    voodoo->overlay.src_y   = (voodoo->overlay.vidOverlayDvdyOffset & 0x7ffffu) << 1;
+    banshee->ov_bob_pending = true;
     banshee->desktop_addr = banshee->vidDesktopStartAddr;
     banshee->desktop_y    = 0;
 }
@@ -4218,9 +4270,9 @@ banshee_init_common(const device_t *info, const char *fn, const int has_sgram,
            boards' FM1236 also has the FM radio; the Falcon Northwest 3500 SE
            is an NTSC 3500 TV. */
         if (bios && (!strcmp(bios, "voodoo3_3500_agp_ntsc") || !strcmp(bios, "voodoo3_3500_se_agp")))
-            banshee->tuner = philips_tuner_init(tv_bus, 0x60, PHILIPS_TUNER_FM1236, banshee->vin_consumer);
+            banshee->tuner = philips_tuner_init(tv_bus, 0x60, PHILIPS_TUNER_FM1236, banshee->vin_consumer, false);
         else if (bios && !strcmp(bios, "voodoo3_3500_agp_pal"))
-            banshee->tuner = philips_tuner_init(tv_bus, 0x60, PHILIPS_TUNER_FI1216, banshee->vin_consumer);
+            banshee->tuner = philips_tuner_init(tv_bus, 0x60, PHILIPS_TUNER_FI1216, banshee->vin_consumer, false);
     }
     if (use_saa) {
         banshee->saa7114 = saa7114_init(tv_bus, SAA7114_I2C_ADDR);

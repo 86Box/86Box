@@ -229,6 +229,21 @@ msgstr ""
 "wysyłałby go modulator RF zgodny z regionalnym standardem, gdy nie są "
 "ustawione żadne stacje telewizyjne."
 
+msgid "Aspect ratio:"
+msgstr ""
+
+msgid "How pictures from images, video files and streams are fitted into the 4:3 video frame."
+msgstr ""
+
+msgid "Letterbox"
+msgstr ""
+
+msgid "Stretch to 4:3"
+msgstr ""
+
+msgid "Stretch to 16:9 with letterbox"
+msgstr ""
+
 msgid "Image file:"
 msgstr "Plik obrazu:"
 
@@ -6191,4 +6206,7 @@ msgid "A00 (Japanese)"
 msgstr ""
 
 msgid "A02 (European)"
+msgstr ""
+
+msgid "FM radio"
 msgstr ""

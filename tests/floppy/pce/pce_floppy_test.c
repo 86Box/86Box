@@ -39,6 +39,8 @@ int thread_release_mutex(mutex_t *m) { (void) m; return 0; }
 const char *machine_getname(int m) { (void) m; return "AT"; }
 int machine_is_pcjx(int m) { (void) m; return 0; }
 int machine_ps2_8086_init(const machine_t *m) { (void) m; return 0; }
+int machine_ps1_m2121_init(const machine_t *m) { (void) m; return 0; }
+int machine_at_if386sx_init(const machine_t *m) { (void) m; return 0; }
 double fdd_audio_get_seek_time(void *p, int t, int d) { (void) p; (void) t; (void) d; return 1000.0; }
 void fdd_audio_play_multi_track_seek(void *p, int f, int t) { (void) p; (void) f; (void) t; }
 void fdd_audio_set_motor_enable(void *p, int e) { (void) p; (void) e; }
@@ -117,6 +119,9 @@ int floppy_ioctl_write_sector(void *p, int t, int h, int s, const uint8_t *b) { 
 #include <86box/fdd_psi.h>
 #include <86box/fdd_pri.h>
 #include <86box/fdd_pfi.h>
+#include <86box/fdd_scp.h>
+#include <86box/fdd_kryoflux.h>
+#include <86box/fdd_img.h>
 
 typedef struct test_hw_t {
     fdc_t *fdc;
@@ -1709,6 +1714,654 @@ exercise_real_image(const char *path, int kind, const char *ref_psi_path)
     printf("Real image OK: %s\n", path);
 }
 
+/* ---- KryoFlux stream and SuperCard Pro images ---- */
+
+typedef struct flux_trk_t {
+    uint32_t *pulse;
+    uint32_t  pulse_cnt;
+    uint32_t  index[16];
+    uint32_t  index_cnt;
+    uint32_t  rev_end[16]; /* Pulse count at the end of each revolution */
+} flux_trk_t;
+
+/* Flux for revs revolutions of a bitstream, starting slack cells before
+   the index. index[] has the index times, the first one included. */
+static void
+flux_make_track(flux_trk_t *t, const uint8_t *bits, uint32_t size_bits, uint32_t bit_clock,
+                uint32_t clock, unsigned revs, uint32_t slack)
+{
+    uint32_t sval  = 0;
+    uint32_t dval  = 0;
+    uint32_t total = 0;
+    uint32_t j     = (size_bits - (slack % size_bits)) % size_bits;
+
+    memset(t, 0, sizeof(*t));
+    t->pulse = (uint32_t *) malloc(sizeof(uint32_t) * (revs + 1u) * size_bits);
+    CHECK(t->pulse != NULL);
+
+    if (slack == 0)
+        t->index[t->index_cnt++] = 0;
+
+    for (uint32_t i = 0; i < (revs * size_bits + slack); i++) {
+        sval += clock;
+        dval += sval / bit_clock;
+        sval %= bit_clock;
+
+        if (pce_bit_get(bits, j)) {
+            t->pulse[t->pulse_cnt++] = dval;
+            total += dval;
+            dval = 0;
+        }
+
+        if (++j >= size_bits) {
+            j = 0;
+            if (t->index_cnt < 16u) {
+                t->rev_end[t->index_cnt]   = t->pulse_cnt;
+                t->index[t->index_cnt++] = total + dval;
+            }
+        }
+    }
+}
+
+static void
+put_u32_le(uint8_t *buf, uint32_t val)
+{
+    buf[0] = (uint8_t) val;
+    buf[1] = (uint8_t) (val >> 8);
+    buf[2] = (uint8_t) (val >> 16);
+    buf[3] = (uint8_t) (val >> 24);
+}
+
+/* SCP image from index-cued tracks; trk[c * 2 + h], NULL = absent. */
+static void
+make_scp(const char *path, flux_trk_t **trk, unsigned tracks, unsigned revs, uint8_t heads)
+{
+    uint8_t hdr[0x2b0] = { 0 };
+    FILE   *fp         = fopen(path, "wb");
+    CHECK(fp != NULL);
+
+    memcpy(hdr, "SCP", 3);
+    hdr[3]  = 0x19;
+    hdr[4]  = 0x80;
+    hdr[5]  = (uint8_t) revs;
+    hdr[7]  = (uint8_t) (tracks - 1u);
+    hdr[8]  = 0x01; /* Index cued */
+    hdr[10] = heads;
+    fwrite(hdr, 1, sizeof(hdr), fp);
+
+    for (unsigned n = 0; n < tracks; n++) {
+        const flux_trk_t *t = trk[n];
+        if (t == NULL)
+            continue;
+        const uint32_t tdh = (uint32_t) ftell(fp);
+        put_u32_le(hdr + 0x10 + n * 4u, tdh);
+
+        uint8_t th[4 + 12 * 16] = { 'T', 'R', 'K', (uint8_t) n };
+        uint32_t ofs            = 4u + 12u * revs;
+        for (unsigned r = 0; r < revs; r++) {
+            const uint32_t first = r ? t->rev_end[r] : 0;
+            uint32_t       words = 0;
+            for (uint32_t p = first; p < t->rev_end[r + 1]; p++)
+                words += 1u + (t->pulse[p] >> 16);
+            put_u32_le(th + 4 + r * 12, t->index[r + 1] - t->index[r]);
+            put_u32_le(th + 8 + r * 12, words);
+            put_u32_le(th + 12 + r * 12, ofs);
+            ofs += words * 2u;
+        }
+        fwrite(th, 1, 4u + 12u * revs, fp);
+
+        for (uint32_t p = 0; p < t->rev_end[revs]; p++) {
+            uint32_t v = t->pulse[p];
+            while (v > 0xffffu) {
+                fputc(0, fp);
+                fputc(0, fp);
+                v -= 0x10000u;
+            }
+            fputc((int) (v >> 8), fp);
+            fputc((int) (v & 0xffu), fp);
+        }
+    }
+
+    fseek(fp, 0, SEEK_SET);
+    fwrite(hdr, 1, sizeof(hdr), fp);
+    fclose(fp);
+}
+
+static void
+kf_put_oob(FILE *fp, uint8_t type, const uint8_t *data, uint16_t size)
+{
+    fputc(0x0d, fp);
+    fputc(type, fp);
+    fputc(size & 0xff, fp);
+    fputc(size >> 8, fp);
+    if (size > 0)
+        fwrite(data, 1, size, fp);
+}
+
+/* KryoFlux stream. dtc != 0 places indexes as DTC and PCE do (at the
+   flux that holds them, plus the sample counter), otherwise as
+   Greaseweazle does (after that flux, no counter). mix != 0 uses every
+   flux and filler code. */
+static void
+make_kf_stream(const char *path, const flux_trk_t *t, const char *info, int mix, int dtc)
+{
+    FILE    *fp     = fopen(path, "wb");
+    uint32_t stream = 0;
+    uint64_t total  = 0;
+    uint32_t next   = 0;
+    uint8_t  b[12];
+
+    CHECK(fp != NULL);
+    kf_put_oob(fp, 0x04, (const uint8_t *) info, (uint16_t) (strlen(info) + 1));
+
+    for (uint32_t p = 0; p <= t->pulse_cnt; p++) {
+        const uint64_t end = total + ((p < t->pulse_cnt) ? t->pulse[p] : 0u);
+        while ((next < t->index_cnt) && (dtc ? ((end > t->index[next]) || (p == t->pulse_cnt))
+                                              : (total >= t->index[next]))) {
+            put_u32_le(b, stream);
+            put_u32_le(b + 4, dtc ? (uint32_t) (t->index[next] - total) : 0u);
+            put_u32_le(b + 8, 0);
+            kf_put_oob(fp, 0x02, b, 12);
+            next++;
+        }
+        if (p == t->pulse_cnt)
+            break;
+
+        uint32_t v = t->pulse[p];
+        if (mix && ((p % 97u) == 5u)) {
+            fputc(0x08, fp); /* Nop1 */
+            stream += 1;
+        } else if (mix && ((p % 97u) == 6u)) {
+            fputc(0x09, fp); /* Nop2 */
+            fputc(0x00, fp);
+            stream += 2;
+        } else if (mix && ((p % 97u) == 7u)) {
+            fputc(0x0a, fp); /* Nop3 */
+            fputc(0x00, fp);
+            fputc(0x00, fp);
+            stream += 3;
+        } else if (mix && ((p % 101u) == 3u)) {
+            put_u32_le(b, stream);
+            put_u32_le(b + 4, 0);
+            kf_put_oob(fp, 0x01, b, 8); /* StreamInfo */
+        }
+        while (v > 0xffffu) {
+            fputc(0x0b, fp); /* Ovl16 */
+            stream++;
+            v -= 0x10000u;
+        }
+        if ((v >= 0x800u) || (mix && ((p % 89u) == 11u))) {
+            fputc(0x0c, fp); /* Flux3 */
+            fputc((int) (v >> 8), fp);
+            fputc((int) (v & 0xffu), fp);
+            stream += 3;
+        } else if ((v > 0x0du) && (v < 0x100u)) {
+            fputc((int) v, fp); /* Flux1 */
+            stream += 1;
+        } else {
+            fputc((int) (v >> 8), fp); /* Flux2 */
+            fputc((int) (v & 0xffu), fp);
+            stream += 2;
+        }
+        total += t->pulse[p];
+    }
+
+    put_u32_le(b, stream);
+    put_u32_le(b + 4, 0);
+    kf_put_oob(fp, 0x03, b, 8);
+    fputc(0x0d, fp);
+    fputc(0x0d, fp);
+    fputc(0x0d, fp);
+    fputc(0x0d, fp);
+    fclose(fp);
+}
+
+/* Read the synthetic disk's sectors through the FDC. */
+static void
+flux_check_disk(test_hw_t *b, int fm_side)
+{
+    uint8_t st[3], buf[512], id[4];
+
+    fdc_seek_cyl(b, 0, 0);
+    CHECK(fdc_read_sector(b, 0, 1, 0, 0, 0, 1, 2, st, buf, 512));
+    CHECK(!(st[0] & 0xc0) && buf[0] == 0x31 && buf[100] == (uint8_t) (0x31 + 100));
+    CHECK(fdc_read_sector(b, 0, 1, 0, 0, 0, 9, 2, st, buf, 512));
+    CHECK(!(st[0] & 0xc0) && buf[0] == 0x39);
+    if (fm_side) {
+        CHECK(fdc_read_id(b, 0, 1, 0, id, st));
+        CHECK(!(st[0] & 0xc0) && id[0] == 0 && id[1] == 1 && id[3] == 0);
+        CHECK(fdc_read_sector(b, 0, 0, 0, 0, 1, 1, 0, st, buf, 128));
+        CHECK(!(st[0] & 0xc0) && buf[0] == 0x51);
+    }
+}
+
+static void
+test_flux_formats(void)
+{
+    const char *scp_path  = "pce-synth.scp";
+    const char *kf0_path  = "pce-synth-kf00.0.raw";
+    const char *kf1_path  = "pce-synth-kf00.1.raw";
+    const char *conv_path = "pce-conv-flux.86f";
+    uint8_t    *tbuf      = (uint8_t *) calloc(1, 25000);
+    flux_trk_t  mfm, fm;
+    test_hw_t   b;
+    fdc_t       f;
+
+    CHECK(tbuf != NULL);
+
+    /* 1. SCP: MFM side 0 and FM side 1, 3 revolutions at 40 MHz. */
+    const uint32_t bits0 = build_mfm_track(tbuf, 100000u, 100000u, 0, 0, 9, 2, 0x30, 0);
+    flux_make_track(&mfm, tbuf, bits0, 500000u, 40000000u, 3u, 0);
+    const uint32_t bits1 = build_fm_track(tbuf, 50000u, 50000u, 0, 1, 2, 0, 0x50);
+    flux_make_track(&fm, tbuf, bits1, 250000u, 40000000u, 3u, 0);
+
+    flux_trk_t *scp_trk[2] = { &mfm, &fm };
+    make_scp(scp_path, scp_trk, 2, 3, 0);
+
+    setup(&b, &f);
+    d86f_setup(&drives[0]);
+    strcpy(drives[0].image_path, scp_path);
+    scp_load(&drives[0], (char *) scp_path);
+    CHECK(drives[0].local != NULL && drives[0].writeprot);
+    fdc_prep_drive(&b, &f, 0, "525_2dd", 1, 0);
+    flux_check_disk(&b, 1);
+    fdd_set_motor_enable(&drives[0], 0);
+    scp_close(&drives[0]);
+    d86f_destroy(&drives[0]);
+    fifo_close(f.fifo_p);
+
+    CHECK(scp_convert_to_86f(scp_path, conv_path) == 1);
+    setup(&b, &f);
+    d86f_setup(&drives[0]);
+    strcpy(drives[0].image_path, conv_path);
+    d86f_load(&drives[0], (char *) conv_path);
+    CHECK(drives[0].d86f_priv != NULL);
+    fdc_prep_drive(&b, &f, 0, "525_2dd", 1, 0);
+    fdd_do_seek(&drives[0], 0);
+    flux_check_disk(&b, 1);
+    fdd_set_motor_enable(&drives[0], 0);
+    d86f_close(&drives[0]);
+    d86f_destroy(&drives[0]);
+    fifo_close(f.fifo_p);
+    free(mfm.pulse);
+    free(fm.pulse);
+
+    /* Legacy single-sided SCP (consecutive table entries for side 0). */
+    flux_make_track(&mfm, tbuf, build_mfm_track(tbuf, 100000u, 100000u, 0, 0, 9, 2, 0x30, 0),
+                    500000u, 40000000u, 1u, 0);
+    flux_trk_t mfm1;
+    flux_make_track(&mfm1, tbuf, build_mfm_track(tbuf, 100000u, 100000u, 1, 0, 9, 2, 0x40, 0),
+                    500000u, 40000000u, 1u, 0);
+    flux_trk_t *ss_trk[2] = { &mfm, &mfm1 };
+    make_scp(scp_path, ss_trk, 2, 1, 1);
+    setup(&b, &f);
+    d86f_setup(&drives[0]);
+    strcpy(drives[0].image_path, scp_path);
+    scp_load(&drives[0], (char *) scp_path);
+    CHECK(drives[0].local != NULL);
+    fdc_prep_drive(&b, &f, 0, "525_2dd", 1, 0);
+    {
+        uint8_t st[3], buf[512];
+        fdc_seek_cyl(&b, 0, 1);
+        CHECK(fdc_read_sector(&b, 0, 1, 0, 1, 0, 1, 2, st, buf, 512));
+        CHECK(!(st[0] & 0xc0) && buf[0] == 0x41);
+    }
+    fdd_set_motor_enable(&drives[0], 0);
+    scp_close(&drives[0]);
+    d86f_destroy(&drives[0]);
+    fifo_close(f.fifo_p);
+    free(mfm.pulse);
+    free(mfm1.pulse);
+
+    /* 2. KryoFlux: side 0 at the stock 24 MHz clock, lead-in before the
+       first index and every stream code; side 1 at 72 MHz (Flux2). */
+    flux_make_track(&mfm, tbuf, build_mfm_track(tbuf, 100000u, 100000u, 0, 0, 9, 2, 0x30, 0),
+                    500000u, 24027428u, 3u, 3000u);
+    /* An overflowed pulse in the lead-in. */
+    mfm.pulse[0] += 0x20000u;
+    for (unsigned i = 0; i < mfm.index_cnt; i++)
+        mfm.index[i] += 0x20000u;
+    make_kf_stream(kf0_path, &mfm, "name=test, sck=24027428.5714285, ick=3003428.5714285625", 1, 1);
+    flux_make_track(&fm, tbuf, build_fm_track(tbuf, 50000u, 50000u, 0, 1, 2, 0, 0x50),
+                    250000u, 72000000u, 2u, 0);
+    make_kf_stream(kf1_path, &fm, "host_date=2026.12.07, sck=72000000.0000000, ick=9000000.0", 0, 0);
+
+    setup(&b, &f);
+    d86f_setup(&drives[0]);
+    strcpy(drives[0].image_path, kf1_path);
+    drives[0].image_close = NULL;
+    kryoflux_load(&drives[0], (char *) kf1_path); /* Any file of the set */
+    CHECK(drives[0].local != NULL && drives[0].writeprot && (drives[0].image_close == NULL));
+    fdc_prep_drive(&b, &f, 0, "525_2dd", 1, 0);
+    flux_check_disk(&b, 1);
+    fdd_set_motor_enable(&drives[0], 0);
+    kryoflux_close(&drives[0]);
+    d86f_destroy(&drives[0]);
+    fifo_close(f.fifo_p);
+
+    CHECK(kryoflux_convert_to_86f(kf0_path, conv_path) == 1);
+    setup(&b, &f);
+    d86f_setup(&drives[0]);
+    strcpy(drives[0].image_path, conv_path);
+    d86f_load(&drives[0], (char *) conv_path);
+    CHECK(drives[0].d86f_priv != NULL);
+    fdc_prep_drive(&b, &f, 0, "525_2dd", 1, 0);
+    fdd_do_seek(&drives[0], 0);
+    flux_check_disk(&b, 1);
+    fdd_set_motor_enable(&drives[0], 0);
+    d86f_close(&drives[0]);
+    d86f_destroy(&drives[0]);
+    fifo_close(f.fifo_p);
+    free(mfm.pulse);
+    free(fm.pulse);
+    remove(kf0_path);
+    remove(kf1_path);
+
+    /* A .raw that isn't a stream is a plain sector image. */
+    {
+        const char *raw_path = "pce-sector.raw";
+        FILE       *fp       = fopen(raw_path, "wb");
+        uint8_t     sec[512] = { 0xeb, 0x3c, 0x90 };
+        CHECK(fp != NULL);
+        for (int i = 0; i < 720; i++)
+            fwrite(sec, 1, sizeof(sec), fp);
+        fclose(fp);
+        CHECK(kryoflux_convert_to_86f(raw_path, conv_path) == 0);
+        setup(&b, &f);
+        d86f_setup(&drives[0]);
+        strcpy(drives[0].image_path, raw_path);
+        drives[0].image_close = kryoflux_close;
+        kryoflux_load(&drives[0], (char *) raw_path);
+        CHECK(drives[0].image_close == img_close && drives[0].image_path[0] != '\0');
+        img_close(&drives[0]);
+        d86f_destroy(&drives[0]);
+        fifo_close(f.fifo_p);
+        remove(raw_path);
+    }
+
+    /* 3. A 40-track disk captured in an 80-track drive: cylinder c at head
+       position 2c, the odd positions read the neighbouring track. */
+    {
+        flux_trk_t *dtrk[96] = { NULL };
+        for (unsigned pc = 0; pc < 48; pc++) {
+            const unsigned c = pc / 2;
+            dtrk[pc * 2]     = (flux_trk_t *) calloc(1, sizeof(flux_trk_t));
+            CHECK(dtrk[pc * 2] != NULL);
+            flux_make_track(dtrk[pc * 2], tbuf,
+                            build_mfm_track(tbuf, 100000u, 100000u, (int) c, 0, 9, 2, (uint8_t) (0x10 + c), 0),
+                            500000u, 40000000u, 1u, 0);
+        }
+        make_scp(scp_path, dtrk, 96, 1, 1);
+        for (unsigned n = 0; n < 96; n++) {
+            if (dtrk[n] != NULL) {
+                free(dtrk[n]->pulse);
+                free(dtrk[n]);
+            }
+        }
+
+        setup(&b, &f);
+        d86f_setup(&drives[0]);
+        strcpy(drives[0].image_path, scp_path);
+        scp_load(&drives[0], (char *) scp_path);
+        CHECK(drives[0].local != NULL);
+        fdc_prep_drive(&b, &f, 0, "525_2dd", 1, 0);
+        uint8_t st[3], buf[512];
+        fdc_seek_cyl(&b, 0, 5);
+        CHECK(fdc_read_sector(&b, 0, 1, 0, 5, 0, 1, 2, st, buf, 512));
+        CHECK(!(st[0] & 0xc0) && buf[0] == 0x16);
+        fdc_seek_cyl(&b, 0, 23);
+        CHECK(fdc_read_sector(&b, 0, 1, 0, 23, 0, 3, 2, st, buf, 512));
+        CHECK(!(st[0] & 0xc0) && buf[0] == (uint8_t) (0x10 + 23 + 3));
+        fdd_set_motor_enable(&drives[0], 0);
+        scp_close(&drives[0]);
+        d86f_destroy(&drives[0]);
+        fifo_close(f.fifo_p);
+    }
+
+    /* Noise past the last track (no ID fields, decodes best at another
+       rate) must not make a DD disk HD, and is read at the disk's rate. */
+    {
+        flux_trk_t noise;
+        uint32_t   seed = 12345u;
+
+        flux_make_track(&mfm, tbuf, build_mfm_track(tbuf, 100000u, 100000u, 0, 0, 9, 2, 0x30, 0),
+                        500000u, 40000000u, 1u, 0);
+        memset(&noise, 0, sizeof(noise));
+        noise.pulse = (uint32_t *) malloc(sizeof(uint32_t) * 200000u);
+        CHECK(noise.pulse != NULL);
+        noise.index[noise.index_cnt++] = 0;
+        uint32_t total = 0;
+        while (total < 8000000u) {
+            seed = seed * 1103515245u + 12345u;
+            const uint32_t v = 40u + ((seed >> 16) % 50u); /* 1.0-2.25 us */
+            noise.pulse[noise.pulse_cnt++] = v;
+            total += v;
+        }
+        noise.rev_end[1]               = noise.pulse_cnt;
+        noise.index[noise.index_cnt++] = total;
+
+        flux_trk_t *n_trk[4] = { &mfm, NULL, &noise, NULL };
+        make_scp(scp_path, n_trk, 4, 1, 1);
+        CHECK(scp_convert_to_86f(scp_path, conv_path) == 1);
+        FILE   *fp = fopen(conv_path, "rb");
+        uint8_t hdr[8];
+        CHECK((fp != NULL) && (fread(hdr, 1, 8, fp) == 8));
+        if (fp != NULL)
+            fclose(fp);
+        CHECK(((hdr[6] >> 1) & 3) == 0); /* Hole: DD */
+
+        setup(&b, &f);
+        d86f_setup(&drives[0]);
+        strcpy(drives[0].image_path, conv_path);
+        d86f_load(&drives[0], (char *) conv_path);
+        CHECK(drives[0].d86f_priv != NULL);
+        fdc_prep_drive(&b, &f, 0, "525_2dd", 1, 0);
+        fdd_do_seek(&drives[0], 0);
+        {
+            uint8_t st[3], buf[512];
+            fdc_seek_cyl(&b, 0, 0);
+            CHECK(fdc_read_sector(&b, 0, 1, 0, 0, 0, 1, 2, st, buf, 512));
+            CHECK(!(st[0] & 0xc0) && buf[0] == 0x31);
+        }
+        fdd_set_motor_enable(&drives[0], 0);
+        d86f_close(&drives[0]);
+        d86f_destroy(&drives[0]);
+        fifo_close(f.fifo_p);
+        free(mfm.pulse);
+        free(noise.pulse);
+    }
+
+    /* A one-cell slip between revolutions (as at a write splice) is not a
+       weak area: the second revolution decodes an extra cell just before
+       sector 1's data mark and drops one again inside the data field, as
+       seen on a real KryoFlux capture. Only the first revolution's data is
+       kept, but the bits in between must not be marked weak. */
+    {
+        static uint8_t rev1[25000], rev2[25000];
+        const uint32_t n = build_mfm_track(rev1, 100000u, 100000u, 0, 0, 9, 2, 0x30, 0);
+        uint32_t       dam = 0;
+        uint64_t       sh  = 0;
+
+        for (uint32_t i = 0; i < n; i++) {
+            sh = (sh << 1) | (uint64_t) pce_bit_get(rev1, i);
+            if (sh == 0x4489448944895545ULL) { /* A1 A1 A1 FB */
+                dam = i - 63u;
+                break;
+            }
+        }
+        CHECK(dam > 200u);
+
+        const uint32_t ins = dam - 40u;  /* In the 00 gap */
+        uint32_t       del = ins + 200u; /* In sector 1's data */
+        while (pce_bit_get(rev1, del) || pce_bit_get(rev1, del - 1u))
+            del++;
+
+        uint32_t o = 0;
+        for (uint32_t i = 0; i < n; i++) {
+            if (i == ins)
+                pce_bit_set(rev2, o++, 0);
+            if (i != del)
+                pce_bit_set(rev2, o++, pce_bit_get(rev1, i));
+        }
+        CHECK(o == n);
+
+        flux_trk_t r1, r2, both;
+        flux_make_track(&r1, rev1, n, 500000u, 40000000u, 1u, 0);
+        flux_make_track(&r2, rev2, n, 500000u, 40000000u, 1u, 0);
+        memset(&both, 0, sizeof(both));
+        both.pulse = (uint32_t *) malloc(sizeof(uint32_t) * (r1.pulse_cnt + r2.pulse_cnt));
+        CHECK(both.pulse != NULL);
+        memcpy(both.pulse, r1.pulse, r1.pulse_cnt * sizeof(uint32_t));
+        memcpy(both.pulse + r1.pulse_cnt, r2.pulse, r2.pulse_cnt * sizeof(uint32_t));
+        both.pulse_cnt  = r1.pulse_cnt + r2.pulse_cnt;
+        both.index[0]   = 0;
+        both.index[1]   = r1.index[1];
+        both.index[2]   = r1.index[1] + r2.index[1];
+        both.index_cnt  = 3;
+        both.rev_end[1] = r1.pulse_cnt;
+        both.rev_end[2] = both.pulse_cnt;
+
+        flux_trk_t *s_trk[1] = { &both };
+        make_scp(scp_path, s_trk, 1, 2, 1);
+
+        /* The 86F keeps the first revolution and the merged weak bits; the
+           second revolution's own data is deliberately bad, so it isn't
+           mounted live. */
+        CHECK(scp_convert_to_86f(scp_path, conv_path) == 1);
+        {
+            /* No weak bits at all (86F disk flags bit 0). */
+            FILE   *fp = fopen(conv_path, "rb");
+            uint8_t hdr[8] = { 0 };
+            CHECK((fp != NULL) && (fread(hdr, 1, 8, fp) == 8));
+            if (fp != NULL)
+                fclose(fp);
+            CHECK(!(hdr[6] & 1));
+        }
+        setup(&b, &f);
+        d86f_setup(&drives[0]);
+        strcpy(drives[0].image_path, conv_path);
+        d86f_load(&drives[0], (char *) conv_path);
+        CHECK(drives[0].d86f_priv != NULL);
+        fdc_prep_drive(&b, &f, 0, "525_2dd", 1, 0);
+        fdd_do_seek(&drives[0], 0);
+        {
+            uint8_t st[3], buf[512];
+            fdc_seek_cyl(&b, 0, 0);
+            for (int pass = 0; pass < 4; pass++) {
+                CHECK(fdc_read_sector(&b, 0, 1, 0, 0, 0, 1, 2, st, buf, 512));
+                CHECK(!(st[0] & 0xc0) && buf[0] == 0x31 && buf[511] == (uint8_t) (0x31 + 511));
+            }
+        }
+        fdd_set_motor_enable(&drives[0], 0);
+        d86f_close(&drives[0]);
+        d86f_destroy(&drives[0]);
+        fifo_close(f.fifo_p);
+        free(r1.pulse);
+        free(r2.pulse);
+        free(both.pulse);
+    }
+
+    /* A spot with no magnetic surface (laser hole) inside sector 2's data:
+       no flux there, stray pulses that differ between revolutions. It must
+       become an 86F hole, so the sector still has a CRC error after the
+       controller writes it, as on the real disk (Framework 1.0's check). */
+    {
+        static uint8_t hr1[25000], hr2[25000];
+        const uint32_t n   = build_mfm_track(hr1, 100000u, 100000u, 0, 0, 9, 2, 0x30, 0);
+        uint32_t       dam = 0;
+        uint64_t       sh  = 0;
+        int            nth = 0;
+
+        for (uint32_t i = 0; i < n; i++) {
+            sh = (sh << 1) | (uint64_t) pce_bit_get(hr1, i);
+            if ((sh == 0x4489448944895545ULL) && (++nth == 2)) {
+                dam = i;
+                break;
+            }
+        }
+        CHECK(dam != 0);
+        memcpy(hr2, hr1, sizeof(hr2));
+
+        const uint32_t from = dam + 16u * 100u, to = from + 300u;
+        for (uint32_t i = from; i < to; i++) {
+            pce_bit_set(hr1, i, ((i - from) % 23u) == 11u);
+            pce_bit_set(hr2, i, ((i - from) % 19u) == 5u);
+        }
+
+        flux_trk_t r1, r2, both;
+        flux_make_track(&r1, hr1, n, 500000u, 40000000u, 1u, 0);
+        flux_make_track(&r2, hr2, n, 500000u, 40000000u, 1u, 0);
+        memset(&both, 0, sizeof(both));
+        both.pulse = (uint32_t *) malloc(sizeof(uint32_t) * (r1.pulse_cnt + r2.pulse_cnt));
+        CHECK(both.pulse != NULL);
+        memcpy(both.pulse, r1.pulse, r1.pulse_cnt * sizeof(uint32_t));
+        memcpy(both.pulse + r1.pulse_cnt, r2.pulse, r2.pulse_cnt * sizeof(uint32_t));
+        both.pulse_cnt  = r1.pulse_cnt + r2.pulse_cnt;
+        both.index[0]   = 0;
+        both.index[1]   = r1.index[1];
+        both.index[2]   = r1.index[1] + r2.index[1];
+        both.index_cnt  = 3;
+        both.rev_end[1] = r1.pulse_cnt;
+        both.rev_end[2] = both.pulse_cnt;
+
+        flux_trk_t *h_trk[1] = { &both };
+        make_scp(scp_path, h_trk, 1, 2, 1);
+        CHECK(scp_convert_to_86f(scp_path, conv_path) == 1);
+
+        setup(&b, &f);
+        d86f_setup(&drives[0]);
+        strcpy(drives[0].image_path, conv_path);
+        d86f_load(&drives[0], (char *) conv_path);
+        CHECK(drives[0].d86f_priv != NULL);
+        fdc_prep_drive(&b, &f, 0, "525_2dd", 0, 0);
+        fdd_do_seek(&drives[0], 0);
+        {
+            uint8_t st[3], buf[512], wr[512];
+            memset(wr, 0xaa, sizeof(wr));
+            fdc_seek_cyl(&b, 0, 0);
+            CHECK(fdc_read_sector(&b, 0, 1, 0, 0, 0, 2, 2, st, buf, 512));
+            CHECK((st[0] & 0xc0) == 0x40 && (st[2] & 0x20));
+            /* Writing sector 2 doesn't fix it ... */
+            CHECK(fdc_write_sector(&b, 0, 1, 0, 0, 2, 2, st, wr, 512));
+            CHECK(!(st[0] & 0xc0));
+            CHECK(fdc_read_sector(&b, 0, 1, 0, 0, 0, 2, 2, st, buf, 512));
+            CHECK((st[0] & 0xc0) == 0x40 && (st[2] & 0x20));
+            /* ... while a good sector takes a write as usual. */
+            CHECK(fdc_write_sector(&b, 0, 1, 0, 0, 1, 2, st, wr, 512));
+            CHECK(fdc_read_sector(&b, 0, 1, 0, 0, 0, 1, 2, st, buf, 512));
+            CHECK(!(st[0] & 0xc0) && buf[0] == 0xaa && buf[511] == 0xaa);
+        }
+        fdd_set_motor_enable(&drives[0], 0);
+        d86f_close(&drives[0]);
+        d86f_destroy(&drives[0]);
+        fifo_close(f.fifo_p);
+        free(r1.pulse);
+        free(r2.pulse);
+        free(both.pulse);
+    }
+
+    /* Bad SCP headers are refused. */
+    {
+        FILE   *fp      = fopen(scp_path, "wb");
+        uint8_t hdr[16] = { 'S', 'C', 'P', 0x19, 0x80, 0 /* no revs */ };
+        CHECK(fp != NULL);
+        fwrite(hdr, 1, sizeof(hdr), fp);
+        fclose(fp);
+        CHECK(scp_convert_to_86f(scp_path, conv_path) == 0);
+        setup(&b, &f);
+        d86f_setup(&drives[0]);
+        strcpy(drives[0].image_path, scp_path);
+        scp_load(&drives[0], (char *) scp_path);
+        CHECK(drives[0].local == NULL && drives[0].image_path[0] == '\0');
+        d86f_destroy(&drives[0]);
+        fifo_close(f.fifo_p);
+    }
+
+    remove(scp_path);
+    remove(conv_path);
+    free(tbuf);
+}
+
 int
 main(int argc, char **argv)
 {
@@ -1716,6 +2369,7 @@ main(int argc, char **argv)
     test_psi_synthetic();
     test_pri_synthetic();
     test_pfi_and_converter();
+    test_flux_formats();
     test_review_regressions();
     test_vbr_helpers();
 
@@ -1745,6 +2399,6 @@ main(int argc, char **argv)
             exercise_real_image(p, 2, NULL);
     }
 
-    printf("PCE Floppy (PSI/PRI/PFI): %u checks, %u failures\n", checks, failures);
+    printf("PCE Floppy (PSI/PRI/PFI/SCP/KryoFlux): %u checks, %u failures\n", checks, failures);
     return failures != 0;
 }

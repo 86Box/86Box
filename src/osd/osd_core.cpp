@@ -246,7 +246,8 @@ extern "C" void osd_core_log_push_c(const char *line)
 static const char *const floppy_exts[] = {
     ".0??", ".1??", ".??0",
     ".86f", ".cq?", ".ddi", ".dsk",
-    ".fdf", ".fdi", ".flp", ".hdm", ".im?", ".json", ".mfm", ".td0", ".vfd", ".xdf",
+    ".fdf", ".fdi", ".flp", ".hdm", ".im?", ".json", ".mfm", ".pfi", ".pri", ".psi", ".raw", ".scp",
+    ".td0", ".vfd", ".xdf",
     nullptr
 };
 

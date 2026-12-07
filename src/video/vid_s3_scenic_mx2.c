@@ -1671,7 +1671,7 @@ scenic_mx2_init(const scenic_mx2_host_t *host, int isa_irq, int digitizer)
     }
     /* The Diamond TV kit's Philips-type tuner shares the VPX's bus. */
     if (dev->digitizer == SCENIC_MX2_DIGITIZER_VPX && digitizer == SCENIC_MX2_DIGITIZER_VPX_TUNER)
-        dev->tuner = philips_tuner_init(host->i2c_bus, TUNER_I2C_ADDR, PHILIPS_TUNER_AUTO, dev->input.consumer);
+        dev->tuner = philips_tuner_init(host->i2c_bus, TUNER_I2C_ADDR, PHILIPS_TUNER_AUTO, dev->input.consumer, false);
 
     dev->snd_src = sound_source_add_stream(I_NORMAL, mx2_get_buffer, dev);
     if (dev->snd_src)
