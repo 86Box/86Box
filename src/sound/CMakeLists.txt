@@ -87,7 +87,7 @@ add_library(snd OBJECT
     snd_ymz263b.c
     snd_optimc.c
     snd_opl_esfm.c
-    snd_fm_worker.c
+    snd_worker.c
     snd_pc98_opn.cpp
     snd_pc98_26k.c
     snd_pc98_86.c

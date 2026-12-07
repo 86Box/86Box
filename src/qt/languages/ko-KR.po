@@ -687,6 +687,15 @@ msgstr "부두:"
 msgid "Keyboard:"
 msgstr "키보드:"
 
+msgid "Key repeat:"
+msgstr ""
+
+msgid "Whether held keys repeat as the emulated keyboard repeats them, on emulated time, or as the host's key repeat sends them."
+msgstr ""
+
+msgid "Emulated keyboard"
+msgstr ""
+
 msgid "Keyboard"
 msgstr "키보드"
 

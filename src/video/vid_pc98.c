@@ -1040,6 +1040,107 @@ pc9801_video_vrtc_reset(void *priv)
     d->vrtc_armed = 1;
 }
 
+/* JIS X 0208 row/cell to Shift JIS. */
+static void
+pc98_jis_to_sjis(uint8_t j1, uint8_t j2, uint8_t *s1, uint8_t *s2)
+{
+    *s1 = (uint8_t) (((j1 + 1u) >> 1) + ((j1 <= 0x5eu) ? 0x70u : 0xb0u));
+    if (j1 & 1u)
+        *s2 = (uint8_t) (j2 + ((j2 >= 0x60u) ? 0x20u : 0x1fu));
+    else
+        *s2 = (uint8_t) (j2 + 0x7eu);
+}
+
+/* The text screen as the CPU wrote it, for the automation socket: one byte
+ * per cell, row by row, as Shift JIS (a full-width character gives its lead
+ * byte in its left cell and its trail byte in the right one), and each cell's
+ * attribute. Cells that have no Shift JIS form (half-width kanji rows, gaiji)
+ * read as '?'. Reads the text RAM directly, so it has none of the side
+ * effects of a CPU access (GDC bus arbitration). Returns 0 if no PC-98
+ * display is active. */
+int
+pc98_video_text_screen(uint8_t *chars, uint8_t *attrs, int max_cols, int max_rows,
+                       int *cols, int *rows, int *cur_row, int *cur_col)
+{
+    const pc98_86box_t *d = pc98_active;
+    const pc98_video_t *v;
+    const upd7220_t    *g;
+    unsigned            pitch, lr, widthmul, nrows, back_y = 0, part = 0;
+    upd7220_partition_t area;
+
+    if (!d)
+        return 0;
+    v = &d->core;
+    g = &v->text_gdc;
+
+    pitch = g->pitch ? g->pitch : 80u;
+    if (pitch > 80u)
+        pitch = 80u;
+    lr = g->lr ? g->lr : 16u;
+    if (lr > 32u)
+        lr = 32u;
+    widthmul = v->video_ff[2] ? 2u : 1u;
+    nrows    = 400u / lr;
+    if (pitch > (unsigned) max_cols)
+        pitch = (unsigned) max_cols;
+    if (nrows > (unsigned) max_rows)
+        nrows = (unsigned) max_rows;
+
+    *cols    = (int) pitch;
+    *rows    = (int) nrows;
+    *cur_row = -1;
+    *cur_col = -1;
+
+    upd7220_get_text_partition(g, 0, &area);
+    for (unsigned r = 0; r < nrows; r++) {
+        const unsigned y = r * lr;
+        uint32_t       base;
+        uint8_t       *c = chars + (r * max_cols);
+        uint8_t       *a = attrs + (r * max_cols);
+
+        /* The display area (scroll partition) this row starts in. */
+        while ((y >= back_y + area.len) && (part < 3u)) {
+            back_y += area.len;
+            upd7220_get_text_partition(g, ++part, &area);
+        }
+        base = (area.sad + (((back_y % lr) + (y - back_y)) / lr) * pitch) & 0x0fffu;
+
+        for (unsigned col = 0; col < pitch;) {
+            const uint32_t ta = (base + col * widthmul) & 0x0fffu;
+            const uint16_t tw = v->tvram[ta];
+            const uint8_t  lo = (uint8_t) tw;
+            const uint8_t  hi = (uint8_t) (tw >> 8);
+
+            if (((g->ead & 0x0fffu) == ta) && (*cur_row < 0)) {
+                *cur_row = (int) r;
+                *cur_col = (int) col;
+            }
+            a[col] = (uint8_t) v->tvram[ta | 0x1000u];
+            if (!hi) {
+                c[col++] = lo;
+                continue;
+            }
+
+            {
+                const uint8_t  j1   = (uint8_t) ((lo & 0x7fu) + 0x20u);
+                const uint8_t  j2   = hi & 0x7fu;
+                const uint16_t code = (uint16_t) (((uint16_t) (lo & 0x7fu) << 8) | j2);
+
+                if (((code & 0x7c00u) == 0x0800u) || ((code & 0x7e00u) == 0x5600u) ||
+                    (j1 < 0x21u) || (j1 > 0x7eu) || (j2 < 0x21u) || (j2 > 0x7eu) || ((col + 1u) >= pitch)) {
+                    /* Half-width rows, gaiji, or not a valid code. */
+                    c[col++] = '?';
+                    continue;
+                }
+                pc98_jis_to_sjis(j1, j2, &c[col], &c[col + 1u]);
+                a[col + 1u] = (uint8_t) v->tvram[((ta + 1u) & 0x0fffu) | 0x1000u];
+                col += 2u;
+            }
+        }
+    }
+    return 1;
+}
+
 static void
 pc98_raster_limits(const pc98_86box_t *d, uint16_t *total_lines,
                    uint16_t *active_start, uint16_t *active_end,

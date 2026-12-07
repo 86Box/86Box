@@ -394,6 +394,9 @@ typedef struct emu8k_t {
     uint32_t smarw;
     uint16_t smld_buffer;
     uint16_t smrd_buffer;
+    /* Empty/full bits of the sample RAM ports, cleared when read. */
+    uint16_t dmareadbit;
+    uint16_t dmawritebit;
 
     uint16_t wc;
 
@@ -471,10 +474,13 @@ typedef struct emu8k_t {
     const int *clock; /* NULL: the shared wavetable clock */
 
     uint16_t addr;
+
+    void *wk; /* The copy that renders on the sound worker, see emu8k_use_worker(). */
 } emu8k_t;
 
 void emu8k_change_addr(emu8k_t *emu8k, uint16_t emu_addr);
 void emu8k_init(emu8k_t *emu8k, uint16_t emu_addr, int onboard_ram);
+void emu8k_use_worker(emu8k_t *emu8k);
 void emu8k_close(emu8k_t *emu8k);
 void emu8k_reset_buffer(emu8k_t *emu8k);
 

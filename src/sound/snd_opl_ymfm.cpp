@@ -38,7 +38,7 @@ extern "C" {
 #include <86box/device.h>
 #include <86box/sound.h>
 #include <86box/snd_opl.h>
-#include <86box/snd_fm_worker.h>
+#include <86box/snd_worker.h>
 #include <86box/mem.h>
 #include <86box/rom.h>
 #include <86box/plat_unused.h>
@@ -189,7 +189,7 @@ public:
 
         if (use_worker(type, is_48k)) {
             m_shadow = std::make_unique<ChipType>(*this);
-            m_worker = fm_worker_create(this, YMFMChip::worker_render, YMFMChip::worker_apply);
+            m_worker = snd_worker_create(this, YMFMChip::worker_render, YMFMChip::worker_apply);
             timer_add(&m_advance_timer, YMFMChip::advance, this, 0);
             timer_on_auto(&m_advance_timer, YMFM_ADVANCE_US);
         }
@@ -197,7 +197,7 @@ public:
 
     virtual ~YMFMChip()
     {
-        fm_worker_close(m_worker);
+        snd_worker_close(m_worker);
     }
 
     virtual uint32_t sample_rate() const override
@@ -308,7 +308,7 @@ public:
         if (m_worker != nullptr) {
             /* The rest of the block counts for the copy too. */
             shadow_advance();
-            fm_worker_sync(m_worker, *m_buf_pos_global);
+            snd_worker_sync(m_worker, *m_buf_pos_global);
         } else if (m_buf_pos < *m_buf_pos_global) {
             render(m_buf_pos, *m_buf_pos_global);
             m_buf_pos = *m_buf_pos_global;
@@ -320,7 +320,7 @@ public:
     virtual void reset_buffer() override
     {
         if (m_worker != nullptr) {
-            fm_worker_reset(m_worker);
+            snd_worker_reset(m_worker);
             m_shadow_pos = 0;
         } else
             m_buf_pos = 0;
@@ -331,7 +331,7 @@ public:
     virtual void write(uint16_t addr, uint8_t data) override
     {
         if (m_worker != nullptr) {
-            fm_worker_write(m_worker, *m_buf_pos_global, addr, data);
+            snd_worker_write(m_worker, *m_buf_pos_global, addr, data);
             shadow_advance();
             m_shadow->write(addr, data);
             return;
@@ -347,7 +347,7 @@ public:
             /* OPL4 reads can change the chip: the first status read after
                a reset or NEW2 returns the ID, memory reads move the address. */
             if (m_type == FM_YMF278B)
-                fm_worker_write(m_worker, *m_buf_pos_global, YMFM_APPLY_READ | addr, 0);
+                snd_worker_write(m_worker, *m_buf_pos_global, YMFM_APPLY_READ | addr, 0);
             shadow_advance();
             return m_shadow->read(addr);
         }
@@ -370,7 +370,7 @@ public:
     void timer_expired(uint32_t tnum)
     {
         if (m_worker != nullptr) {
-            fm_worker_write(m_worker, *m_buf_pos_global, YMFM_APPLY_TIMER | tnum, 0);
+            snd_worker_write(m_worker, *m_buf_pos_global, YMFM_APPLY_TIMER | tnum, 0);
             shadow_advance();
         } else
             update();
@@ -467,7 +467,7 @@ private:
     {
         YMFMChip *drv = static_cast<YMFMChip *>(priv);
 
-        fm_worker_advance(drv->m_worker, *drv->m_buf_pos_global);
+        snd_worker_advance(drv->m_worker, *drv->m_buf_pos_global);
         timer_on_auto(&drv->m_advance_timer, YMFM_ADVANCE_US);
     }
 
@@ -487,7 +487,7 @@ private:
     RenderInterface                m_render_intf;
     ChipType                       m_chip;   // On the worker if there is one.
     std::unique_ptr<ChipType>      m_shadow; // With a worker: the copy the guest sees.
-    fm_worker_t                   *m_worker = nullptr;
+    snd_worker_t                  *m_worker = nullptr;
     pc_timer_t                     m_advance_timer;
     int                            m_shadow_pos       = 0; // Sample of the block the copy is at.
     int32_t                        m_shadow_samplecnt = 0; // The copy's resampling position.
