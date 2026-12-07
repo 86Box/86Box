@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-06 20:21+0000\n"
+"PO-Revision-Date: 2026-12-07 13:04+0000\n"
 "Last-Translator: Nelson Kerber Hennemann Filho <nelsonhf@outlook.com>\n"
 "Language-Team: Portuguese (Brazil) <https://weblate.86box.net/projects/86box/"
 "86box/pt_BR/>\n"
@@ -227,19 +227,19 @@ msgid "The channel TV tuners receive the video input on, as an RF modulator of t
 msgstr "Os sintonizadores de canal de TV recebem a entrada de vídeo como seria transmitido por um modulador de RF compatível com o padrão da região quando não há estações de TV configuradas."
 
 msgid "Aspect ratio:"
-msgstr ""
+msgstr "Proporção:"
 
 msgid "How pictures from images, video files and streams are fitted into the 4:3 video frame."
-msgstr ""
+msgstr "Como quadros de imagens, arquivos de vídeo e streams são ajustados no quadro de vídeo 4:3."
 
 msgid "Letterbox"
-msgstr ""
+msgstr "Letterbox"
 
 msgid "Stretch to 4:3"
-msgstr ""
+msgstr "Redimensionar para 4:3"
 
 msgid "Stretch to 16:9 with letterbox"
-msgstr ""
+msgstr "Redimensionar para 16:9 com letterbox"
 
 msgid "Image file:"
 msgstr "Arquivo de imagem:"
@@ -2544,7 +2544,7 @@ msgid "Open screenshots &folder…"
 msgstr "Ab&rir pasta de capturas de tela…"
 
 msgid "Appl&y fullscreen stretch mode when maximized"
-msgstr "Apl&icar modo de ampliação em tela cheia quando maximizado"
+msgstr "Apl&icar modo de redimensionamento em tela cheia quando maximizado"
 
 msgid "&Cursor/Puck"
 msgstr "&Cursor/Puck"
@@ -4040,7 +4040,7 @@ msgid "OpenGL input scale"
 msgstr "Escala de entrada do OpenGL"
 
 msgid "OpenGL input stretch mode"
-msgstr "Modo de expansão de entrada do OpenGL"
+msgstr "Modo de redimensionamento de entrada do OpenGL"
 
 msgid "Color scheme"
 msgstr "Esquema de cores"
@@ -5274,7 +5274,7 @@ msgid "Maximum instructions per block"
 msgstr "Máximo de instruções por bloco"
 
 msgid "Allow one depth step in multipass blending"
-msgstr ""
+msgstr "Permitir um nível de profundidade na mesclagem de múltiplas passadas"
 
 msgid "Clock Overrides…"
 msgstr "Substituições de Clock…"
@@ -5328,7 +5328,7 @@ msgid "Power-off delay (ms)"
 msgstr "Atraso de desligamento (ms)"
 
 msgid "Raise system suspend NMI when enabled"
-msgstr ""
+msgstr "Elevar NMI de suspensão do sistema quando ativado"
 
 msgid "Plug and Play"
 msgstr "Plug and Play"
@@ -5376,7 +5376,7 @@ msgid "Full (answer tone, negotiation and training)"
 msgstr "Completo (tom de resposta, negociação e treinamento)"
 
 msgid "Fax and voice AT class support"
-msgstr ""
+msgstr "Suporte a classe de Fax e voz AT"
 
 msgid "Class 0"
 msgstr "Classe 0"
@@ -5400,25 +5400,25 @@ msgid "PPP authentication"
 msgstr "Autenticação PPP"
 
 msgid "MPPE key strength policy"
-msgstr ""
+msgstr "Política de força da chave MPPE"
 
 msgid "Required (strongest offered)"
-msgstr ""
+msgstr "Requerido (o mais forte oferecido)"
 
 msgid "40+56-Bit (require 40-Bit)"
-msgstr ""
+msgstr "40+56-Bit (requer 40-Bit)"
 
 msgid "40+128-Bit (require 40-Bit)"
-msgstr ""
+msgstr "40+128-Bit (requer 40-Bit)"
 
 msgid "56+128-Bit (require 56-Bit)"
-msgstr ""
+msgstr "56+128-Bit (requer 56-Bit)"
 
 msgid "40+56+128-Bit (require 40-Bit)"
-msgstr ""
+msgstr "40+56+128-Bit (requer 40-Bit)"
 
 msgid "PPP payload compression"
-msgstr ""
+msgstr "Compressão do payload PPP"
 
 msgid "Prefer Stac LZS Extended to MPPC"
 msgstr ""
@@ -5430,16 +5430,16 @@ msgid "Prefer Predictor Type 1 to Stac LZS Extended / MPPC"
 msgstr ""
 
 msgid "CCP negotiation mode"
-msgstr ""
+msgstr "Modo de negociação CCP"
 
 msgid "Disabled (skip CCP phase entirely)"
-msgstr ""
+msgstr "Desabilitado (ignora totalmente a fase CCP)"
 
 msgid "Passive (respond to peer requests only)"
-msgstr ""
+msgstr "Passivo (responde a requisições do par apenas)"
 
 msgid "IPCP header compression"
-msgstr ""
+msgstr "Compressão de cabeçalho IPCP"
 
 msgid "Allow VJ TCP/IP header compression (slot IDs compression allowed)"
 msgstr ""
@@ -5469,10 +5469,10 @@ msgid "Auto-negotiate (stateful preferred, stateless fallback)"
 msgstr ""
 
 msgid "MPPE specification format"
-msgstr ""
+msgstr "Formato da especificação MPPE"
 
 msgid "Standard MS-MPPE (RFC 3078 / Type 18)"
-msgstr ""
+msgstr "MS-MPPE padrão (RFC 3078 / Tipo 18)"
 
 msgid "Legacy draft MPPE (40/128-bit only, tolerate obsolete D bit)"
 msgstr ""
@@ -5547,10 +5547,10 @@ msgid "PPP Callback delay"
 msgstr ""
 
 msgid "2 seconds"
-msgstr ""
+msgstr "2 segundos"
 
 msgid "5 seconds"
-msgstr ""
+msgstr "5 segundos"
 
 msgid "PPP Link Quality Monitoring (RFC 1989)"
 msgstr ""
@@ -5592,7 +5592,7 @@ msgid "Command set default"
 msgstr ""
 
 msgid "Binary"
-msgstr ""
+msgstr "Binário"
 
 msgid "Operation mode (DS1-4,5)"
 msgstr ""
@@ -5616,19 +5616,19 @@ msgid "Origin type (DS1-6)"
 msgstr ""
 
 msgid "Absolute"
-msgstr ""
+msgstr "Absoluto"
 
 msgid "Relative"
-msgstr ""
+msgstr "Relativo"
 
 msgid "Unit of measure (DS1-7)"
 msgstr ""
 
 msgid "Inches"
-msgstr ""
+msgstr "Polegadas"
 
 msgid "Millimeters"
-msgstr ""
+msgstr "Milímetros"
 
 msgid "Always transmit (DS1-8)"
 msgstr ""
@@ -5640,10 +5640,10 @@ msgid "Parity (DS2-4,5)"
 msgstr ""
 
 msgid "Odd"
-msgstr ""
+msgstr "Ímpar"
 
 msgid "Even"
-msgstr ""
+msgstr "Par"
 
 msgid "Stop bits (DS2-6)"
 msgstr ""
@@ -5655,25 +5655,25 @@ msgid "Data length (DS2-8)"
 msgstr ""
 
 msgid "7 bits"
-msgstr ""
+msgstr "7 bits"
 
 msgid "8 bits"
-msgstr ""
+msgstr "8 bits"
 
 msgid "Transfer rate (DS3-1..3)"
 msgstr ""
 
 msgid "Maximum"
-msgstr ""
+msgstr "Máximo"
 
 msgid "Origin location (DS3-4)"
 msgstr ""
 
 msgid "Upper left"
-msgstr ""
+msgstr "Superior esquerdo"
 
 msgid "Lower left"
-msgstr ""
+msgstr "Inferior esquerdo"
 
 msgid "Data terminator (DS3-6,7)"
 msgstr ""
@@ -5685,25 +5685,25 @@ msgid "Cursor output code (Bit Pad Two)"
 msgstr ""
 
 msgid "Output A"
-msgstr ""
+msgstr "Saída A"
 
 msgid "Output B"
-msgstr ""
+msgstr "Saída B"
 
 msgid "JP1: Manufacturing mode"
-msgstr ""
+msgstr "JP1: Modo do fabricante"
 
 msgid "JP2: Redirect console to COM2"
-msgstr ""
+msgstr "JP2: Redirecionar console para a COM2"
 
 msgid "JP3: Enable flash write"
-msgstr ""
+msgstr "JP3: Habilitar escrita flash"
 
 msgid "JP4: Reduced clock rate"
-msgstr ""
+msgstr "JP4: Taxa de clock reduzida"
 
 msgid "JP5: User jumper"
-msgstr ""
+msgstr "JP5: Jumper do usuário"
 
 msgid "Initialize EISA configuration store"
 msgstr "Inicializar armazenamento de configuração EISA"
@@ -5775,16 +5775,16 @@ msgid "EISA slot"
 msgstr "Slot EISA"
 
 msgid "Slot 1"
-msgstr ""
+msgstr "Slot 1"
 
 msgid "Slot 2"
-msgstr ""
+msgstr "Slot 2"
 
 msgid "Slot 3"
-msgstr ""
+msgstr "Slot 3"
 
 msgid "Slot 4"
-msgstr ""
+msgstr "Slot 4"
 
 msgid "Boot ROM"
 msgstr "ROM de boot"
@@ -5820,7 +5820,7 @@ msgid "Enable MPU-401"
 msgstr "Habilita MPU-401"
 
 msgid "Chip revision"
-msgstr ""
+msgstr "Revisão de chip"
 
 msgid "Pass MIDI to external output"
 msgstr ""
@@ -5829,13 +5829,13 @@ msgid "Enable SCSI"
 msgstr "Habilita SCSI"
 
 msgid "Wave port"
-msgstr ""
+msgstr "Porta wave"
 
 msgid "Mix rear channels into the stereo output"
-msgstr ""
+msgstr "Mixar canais traseiros na saída estéreo"
 
 msgid "Game port"
-msgstr ""
+msgstr "Porta de jogo"
 
 msgid "Write diagnostic log"
 msgstr ""
@@ -5862,7 +5862,7 @@ msgid "All Points Addressable board"
 msgstr ""
 
 msgid "Bus width"
-msgstr ""
+msgstr "Tamanho do bus"
 
 msgid "Assigned by the BIOS"
 msgstr ""
@@ -5901,10 +5901,10 @@ msgid "4-bit"
 msgstr ""
 
 msgid "Columns"
-msgstr ""
+msgstr "Colunas"
 
 msgid "Rows"
-msgstr ""
+msgstr "Linhas"
 
 msgid "Blue"
 msgstr "Azul"
@@ -5913,19 +5913,19 @@ msgid "Dot spacing"
 msgstr ""
 
 msgid "Panel"
-msgstr ""
+msgstr "Painel"
 
 msgid "Dark background, bright text"
-msgstr ""
+msgstr "Fundo escuro, texto claro"
 
 msgid "Bright background, dark text"
-msgstr ""
+msgstr "Fundo claro, texto escuro"
 
 msgid "Power Graphic window"
 msgstr ""
 
 msgid "PCB revision"
-msgstr ""
+msgstr "Revisão de PCB"
 
 msgid "Product ID low bits strap"
 msgstr ""
@@ -5934,22 +5934,22 @@ msgid "Diagnostic log"
 msgstr ""
 
 msgid "Summary"
-msgstr ""
+msgstr "Sumário"
 
 msgid "Registers"
-msgstr ""
+msgstr "Registradores"
 
 msgid "Everything (slow)"
 msgstr ""
 
 msgid "Video BIOS"
-msgstr ""
+msgstr "BIOS de vídeo"
 
 msgid "Board"
-msgstr ""
+msgstr "Placa"
 
 msgid "Chip"
-msgstr ""
+msgstr "Chip"
 
 msgid "PCX2 REVISION register"
 msgstr ""
@@ -6045,10 +6045,10 @@ msgid "16-bit (bottom pins closed - AT-class 16-bit slots only)"
 msgstr ""
 
 msgid "A00 (Japanese)"
-msgstr ""
+msgstr "A00 (Japonês)"
 
 msgid "A02 (European)"
-msgstr ""
+msgstr "A02 (Europeu)"
 
 msgid "FM radio"
-msgstr ""
+msgstr "Rádio FM"
