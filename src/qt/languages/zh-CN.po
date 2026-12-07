@@ -227,6 +227,21 @@ msgid "The channel TV tuners receive the video input on, as an RF modulator of t
 msgstr "未设置任何电视台时，电视调谐器通过此频道接收视频输入——也就是该制式所在地区的 "
 "RF 调制器会输出该视频的频道。"
 
+msgid "Aspect ratio:"
+msgstr ""
+
+msgid "How pictures from images, video files and streams are fitted into the 4:3 video frame."
+msgstr ""
+
+msgid "Letterbox"
+msgstr ""
+
+msgid "Stretch to 4:3"
+msgstr ""
+
+msgid "Stretch to 16:9 with letterbox"
+msgstr ""
+
 msgid "Image file:"
 msgstr "图片文件:"
 

@@ -57,6 +57,14 @@ typedef enum video_input_standard_t {
     VIDEO_INPUT_PAL  = VIDEO_INPUT_PAL_B
 } video_input_standard_t;
 
+/* How a picture source's frames are fitted into the 4:3 frame. */
+typedef enum video_input_aspect_t {
+    VIDEO_INPUT_ASPECT_LETTERBOX  = 0, /* Keep the source's aspect ratio, pad with black. */
+    VIDEO_INPUT_ASPECT_STRETCH_43 = 1, /* Stretch to fill the whole 4:3 frame. */
+    VIDEO_INPUT_ASPECT_STRETCH_169 = 2, /* Stretch to a 16:9 band, letterboxed in the frame. */
+    VIDEO_INPUT_ASPECT_COUNT
+} video_input_aspect_t;
+
 typedef struct video_input_frame_t {
     const uint8_t         *data;
     uint32_t               width;
@@ -74,6 +82,7 @@ typedef struct video_input_config_t {
     const char *file_path;
     const char *stream_url;
     const char *ffmpeg_path;
+    int         aspect; /* video_input_aspect_t; image, file and stream sources */
 } video_input_config_t;
 
 typedef struct video_input_host_ops_t {
@@ -116,6 +125,8 @@ extern char video_input_url[1024];
 /* RF channel of the virtual station TV tuners receive, in the channel plan
    of the video standard (video_input_rf_*); 0 for the plan's default. */
 extern int  video_input_rf_channel;
+/* How image, file and stream sources fit the frame (video_input_aspect_t). */
+extern int  video_input_aspect;
 
 /* Application-wide FFmpeg executable override stored under [Emulator]. */
 extern char video_input_ffmpeg[1024];

@@ -165,6 +165,12 @@ SettingsDisplay::SettingsDisplay(QWidget *parent)
     ui->comboBoxVideoInputStandard->setCurrentIndex(stdIdx >= 0 ? stdIdx : 0);
     updateVideoInputRfChannels(video_input_rf_channel);
 
+    ui->comboBoxVideoInputAspect->addItem(tr("Letterbox"), VIDEO_INPUT_ASPECT_LETTERBOX);
+    ui->comboBoxVideoInputAspect->addItem(tr("Stretch to 4:3"), VIDEO_INPUT_ASPECT_STRETCH_43);
+    ui->comboBoxVideoInputAspect->addItem(tr("Stretch to 16:9 with letterbox"), VIDEO_INPUT_ASPECT_STRETCH_169);
+    const int aspectIdx = ui->comboBoxVideoInputAspect->findData(video_input_aspect);
+    ui->comboBoxVideoInputAspect->setCurrentIndex(aspectIdx >= 0 ? aspectIdx : 0);
+
     QStringList imageExts = qt_video_input_supported_image_extensions();
     if (imageExts.isEmpty())
         imageExts = QStringList{ QStringLiteral("png"), QStringLiteral("jpg"), QStringLiteral("jpeg"), QStringLiteral("bmp"), QStringLiteral("gif") };
@@ -250,6 +256,7 @@ SettingsDisplay::changed()
                                 (soft_changed ? SETTINGS_CHANGED : 0);
     if (ui->comboBoxVideoInputMode->currentData().toInt() != video_input_mode ||
         ui->comboBoxVideoInputStandard->currentData().toInt() != video_input_standard ||
+        ui->comboBoxVideoInputAspect->currentData().toInt() != video_input_aspect ||
         ui->comboBoxVideoInputRfChannel->currentData().toInt() !=
             video_input_rf_channel_for(video_input_standard, video_input_rf_channel) ||
         ui->fileFieldVideoInputImage->fileName() != QString::fromUtf8(video_input_image) ||
@@ -276,18 +283,21 @@ SettingsDisplay::save(int soft)
 
     const int        newMode     = ui->comboBoxVideoInputMode->currentData().toInt();
     const int        newStandard = ui->comboBoxVideoInputStandard->currentData().toInt();
+    const int        newAspect   = ui->comboBoxVideoInputAspect->currentData().toInt();
     const QByteArray newImage    = ui->fileFieldVideoInputImage->fileName().toUtf8();
     const QByteArray newFile     = ui->fileFieldVideoInputFile->fileName().toUtf8();
     const QByteArray newUrl      = ui->lineEditVideoInputUrl->text().toUtf8();
 
     const bool videoInputChanged = (newMode != video_input_mode) ||
                                    (newStandard != video_input_standard) ||
+                                   (newAspect != video_input_aspect) ||
                                    (newImage != video_input_image) ||
                                    (newFile != video_input_file) ||
                                    (newUrl != video_input_url);
 
     video_input_mode       = newMode;
     video_input_standard   = newStandard;
+    video_input_aspect     = newAspect;
     /* The tuners read the channel as they go: no source restart. */
     video_input_rf_channel = selectedVideoInputRfChannel();
     video_input_configured = 1;
@@ -456,6 +466,11 @@ SettingsDisplay::updateVideoInputControls()
     ui->comboBoxVideoInputStandard->setVisible(!off || !tvStations.empty());
     ui->labelVideoInputRfChannel->setVisible(!off && tvStations.empty());
     ui->comboBoxVideoInputRfChannel->setVisible(!off && tvStations.empty());
+    /* Image, file and stream sources are fitted to the frame; so are the
+       stations' programmes. */
+    const bool fitted = image || file || stream || !tvStations.empty();
+    ui->labelVideoInputAspect->setVisible(fitted);
+    ui->comboBoxVideoInputAspect->setVisible(fitted);
     ui->labelVideoInputImage->setVisible(image);
     ui->fileFieldVideoInputImage->setVisible(image);
     ui->labelVideoInputFile->setVisible(file || raw);
