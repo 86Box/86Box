@@ -28,6 +28,10 @@ extern "C" {
 #include "qt_models_common.hpp"
 
 #include <vector>
+#include <QGridLayout>
+#include <QHBoxLayout>
+#include <QIcon>
+#include <QLabel>
 #include <QSignalBlocker>
 #include "qt_deviceconfig.hpp"
 #include "qt_slirpforwardingdialog.hpp"
@@ -46,8 +50,9 @@ SettingsNetwork::enableElements(Ui::SettingsNetwork *ui)
         auto *nic_cbox      = findChild<QComboBox *>(QString("comboBoxNIC%1").arg(i + 1));
         auto *net_type_cbox = findChild<QComboBox *>(QString("comboBoxNet%1").arg(i + 1));
 
-        auto *intf_label = findChild<QLabel *>(QString("labelIntf%1").arg(i + 1));
-        auto *intf_cbox  = findChild<QComboBox *>(QString("comboBoxIntf%1").arg(i + 1));
+        auto *intf_label   = findChild<QLabel *>(QString("labelIntf%1").arg(i + 1));
+        auto *intf_cbox    = findChild<QComboBox *>(QString("comboBoxIntf%1").arg(i + 1));
+        auto *intf_warning = findChild<QWidget *>(QString("intfWarning%1").arg(i + 1));
 
         auto *conf_btn = findChild<QPushButton *>(QString("pushButtonConf%1").arg(i + 1));
         // auto *net_type_conf_btn      = findChild<QPushButton *>(QString("pushButtonNetTypeConf%1").arg(i + 1));
@@ -115,6 +120,7 @@ SettingsNetwork::enableElements(Ui::SettingsNetwork *ui)
         // PCAP
         intf_cbox->setVisible(false);
         intf_label->setVisible(false);
+        intf_warning->setVisible(false);
 
         // Don't enable anything unless there's a nic selected
         if (nic_cbox->currentData().toInt() != 0) {
@@ -138,6 +144,7 @@ SettingsNetwork::enableElements(Ui::SettingsNetwork *ui)
 
                     intf_cbox->setVisible(true);
                     intf_label->setVisible(true);
+                    intf_warning->setVisible(intf_cbox->currentData().toInt() <= 0);
                     break;
 
 #if defined(__unix__) || defined(__APPLE__)
@@ -200,6 +207,29 @@ SettingsNetwork::SettingsNetwork(QWidget *parent)
     , ui(new Ui::SettingsNetwork)
 {
     ui->setupUi(this);
+
+    const QIcon warning_icon(QStringLiteral(":/misc/qt/icons/warning.ico"));
+
+    for (int i = 0; i < NET_CARD_MAX; i++) {
+        auto *layout = findChild<QGridLayout *>(QString("gridLayoutOptions%1").arg(i + 1));
+        if (layout == nullptr)
+            continue;
+
+        auto *warning = new QWidget(this);
+        warning->setObjectName(QString("intfWarning%1").arg(i + 1));
+        auto *warning_layout = new QHBoxLayout(warning);
+        warning_layout->setContentsMargins(0, 0, 0, 0);
+
+        auto *icon = new QLabel(warning);
+        icon->setPixmap(warning_icon.pixmap(warning_icon.actualSize(QSize(16, 16))));
+        auto *text = new QLabel(tr("When \"None\" is selected, the network card will not be used."), warning);
+        text->setWordWrap(true);
+
+        warning_layout->addWidget(icon, 0, Qt::AlignTop);
+        warning_layout->addWidget(text, 1);
+        layout->addWidget(warning, 1, 0, 1, 2);
+        warning->setVisible(false);
+    }
 
     for (int i = 0; i < NET_CARD_MAX; i++) {
         sc[i]                           = new SettingsCompleter(findChild<QComboBox *>(QString("comboBoxNIC%1").arg(i + 1)), nullptr);
