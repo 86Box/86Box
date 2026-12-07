@@ -793,9 +793,8 @@ hid_kbd_press(hid_kbd_t *dev, uint8_t usage, int down)
     hid_kbd_changed(dev);
 }
 
-/* The usage of a host key on the chosen keyboard type, 0 for a key that
-   type does not have. The PS/2 keyboard gives such keys their own scan
-   codes per type (keyboard_at.c); here they get their own usages. */
+/* The usage of a host key on the chosen keyboard type, mapped as the PS/2
+   keyboard maps its scan codes per type (keyboard_at.c). */
 static uint8_t
 hid_kbd_map(int type, uint16_t scan)
 {
@@ -807,30 +806,33 @@ hid_kbd_map(int type, uint16_t scan)
             if ((type == KBD_102_KEY) || (type == KBD_JIS) || (type == KBD_ABNT2))
                 usage = 0x32;
             break;
+        /* Keys the type lacks act as the key the PS/2 keyboard remaps them
+           to in keyboard_at.c. */
         case 0x056:
-            if ((type != KBD_102_KEY) && (type != KBD_ABNT2))
-                usage = 0;
+            usage = ((type == KBD_102_KEY) || (type == KBD_ABNT2)) ? 0x64 : 0xe1;
             break;
-        case 0x070: case 0x079: case 0x07b: case 0x07d:
-            if (type != KBD_JIS)
-                usage = 0;
+        case 0x070:
+            usage = (type == KBD_JIS) ? 0x88 : 0x2c;
             break;
         case 0x073:
-            if ((type != KBD_JIS) && (type != KBD_ABNT2))
-                usage = 0;
+            usage = ((type == KBD_JIS) || (type == KBD_ABNT2)) ? 0x87 : 0xe5;
+            break;
+        case 0x079:
+            usage = (type == KBD_JIS) ? 0x8a : 0x2c;
+            break;
+        case 0x07b:
+            usage = (type == KBD_JIS) ? 0x8b : 0x2c;
+            break;
+        case 0x07d:
+            usage = (type == KBD_JIS) ? 0x89 : 0x2a;
             break;
         case 0x07e:
-            if (type != KBD_ABNT2)
-                usage = 0;
-            break;
-        case 0x0f1: case 0x0f2:
-            if (type != KBD_KSC)
-                usage = 0;
+            usage = (type == KBD_ABNT2) ? 0x85 : 0x37;
             break;
         default:
             /* The 84-key keyboard stops at SysRq: no F11, F12 or dedicated
                navigation, Windows or right-hand modifier keys. */
-            if ((type == KBD_84_KEY) && (scan >= 0x056))
+            if ((type == KBD_84_KEY) && (scan >= 0x057))
                 usage = 0;
             break;
     }
