@@ -6027,10 +6027,10 @@ msgid "Columns"
 msgstr "Стовпці"
 
 msgid "Rows"
-msgstr ""
+msgstr "Рядки"
 
 msgid "Blue"
-msgstr ""
+msgstr "Синій"
 
 msgid "Dot spacing"
 msgstr ""
@@ -6063,7 +6063,7 @@ msgid "Registers"
 msgstr ""
 
 msgid "Everything (slow)"
-msgstr ""
+msgstr "Все (повільніше)"
 
 msgid "Video BIOS"
 msgstr "Відео-BIOS"
