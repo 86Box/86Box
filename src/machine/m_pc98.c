@@ -41,7 +41,7 @@
 #include <86box/vid_pc98.h>
 #include <86box/ppi.h>
 #include <86box/pc98_log.h>
-#include <86box/pc98_mouse.h>
+#include <86box/mouse_logibus.h>
 #include <86box/plat.h>
 #include <86box/plat_unused.h>
 
@@ -151,11 +151,13 @@ typedef struct pc98_rtc_t {
     uint8_t data_in;
     uint8_t data_out;
     uint8_t shift[7];
-    int64_t time_offset;
 } pc98_rtc_t;
 
-#define PC98_RTC_NVR_FILE "pc9801vx.rtc"
-#define PC98_RTC_NVR_SIZE 16u
+/* Battery-backed clock in the machine's NVR file: the chip's six time bytes,
+ * then a signature. The running time lives in the core's internal clock
+ * (nvr_time_get()/nvr_time_set()), which follows the time sync setting. */
+#define PC98_RTC_NVR_SIZE  16u
+#define PC98_RTC_NVR_MAGIC 8u /* offset of the "4990" signature */
 
 enum {
     PC98_RTC_HOLD      = 0,
@@ -272,7 +274,8 @@ typedef struct pc98_mb_t {
     i8255_t        ppi_prn;
     i8255_t        ppi_mouse;
     uint8_t        ppi_quiet; /* suppress pin callbacks during reset */
-    pc98_mouse_t   mouse;
+    logibus_counter_t mouse;
+    uint8_t        mouse_divider; /* BFDBh: INT6 rate 120 Hz >> divider */
     pc_timer_t     mouse_timer;
     lpt_t         *printer;
     void          *usart_kbd; /* keyboard 8251, a device_t instance of the shared core */
@@ -360,6 +363,7 @@ typedef struct pc98_mb_t {
     uint8_t    nmi_ff;
     uint8_t    rtc_ctrl;
     pc98_rtc_t rtc;
+    nvr_t      nvr;
     uint8_t    rs_irq_mask;
     uint8_t    rs_irq_pending;
     uint8_t    dsw1;
@@ -822,116 +826,122 @@ pc98_rs_baud_load(uint8_t new_m, int new_count)
         i8251_set_clock(pc98_baud_mb->usart_rs, (double) PC98_PIT_CLOCK / (double) new_count);
 }
 
-static uint8_t
-pc98_bcd(unsigned v)
+/* The uPD4990A counts the day of the week on its own; derive it from the
+ * date, as the guest would have set it. */
+static int
+pc98_rtc_weekday(int year, int mon, int mday)
 {
-    return (uint8_t) (((v / 10u) << 4) | (v % 10u));
+    static const int t[12] = { 0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4 };
+
+    if (mon < 3)
+        year--;
+    return (year + year / 4 - year / 100 + year / 400 + t[mon - 1] + mday) % 7;
 }
 
-static unsigned
-pc98_from_bcd(uint8_t v)
+/* uPD4990A time bytes: seconds, minutes, hours, day (BCD), month in the high
+ * nibble with the day of the week (0-6) in the low one, two-digit year. */
+static void
+pc98_rtc_encode(uint8_t *bytes, const struct tm *tm)
 {
-    return ((unsigned) (v >> 4) * 10u) + (unsigned) (v & 0x0fu);
+    const int year = tm->tm_year + 1900;
+
+    bytes[0] = RTC_BCD(tm->tm_sec);
+    bytes[1] = RTC_BCD(tm->tm_min);
+    bytes[2] = RTC_BCD(tm->tm_hour);
+    bytes[3] = RTC_BCD(tm->tm_mday);
+    bytes[4] = (uint8_t) (((tm->tm_mon + 1) << 4) | pc98_rtc_weekday(year, tm->tm_mon + 1, tm->tm_mday));
+    bytes[5] = RTC_BCD(year % 100);
+}
+
+static int
+pc98_rtc_decode(const uint8_t *bytes, struct tm *tm)
+{
+    const int yy   = RTC_DCB(bytes[5]);
+    const int mon  = (bytes[4] >> 4) & 0x0f;
+    const int mday = RTC_DCB(bytes[3]);
+    const int hour = RTC_DCB(bytes[2]);
+    const int min  = RTC_DCB(bytes[1]);
+    const int sec  = RTC_DCB(bytes[0]);
+
+    if ((mon < 1) || (mon > 12) || (mday < 1) || (mday > 31) || (hour > 23) || (min > 59) || (sec > 59))
+        return 0;
+
+    memset(tm, 0, sizeof(*tm));
+    tm->tm_year = ((yy < 70) ? 2000 : 1900) + yy - 1900;
+    tm->tm_mon  = mon - 1;
+    tm->tm_mday = mday;
+    tm->tm_hour = hour;
+    tm->tm_min  = min;
+    tm->tm_sec  = sec;
+    tm->tm_wday = pc98_rtc_weekday(tm->tm_year + 1900, mon, mday);
+    return 1;
+}
+
+static int
+pc98_rtc_nvr_valid(const nvr_t *nvr)
+{
+    return !memcmp(&nvr->regs[PC98_RTC_NVR_MAGIC], "4990", 4);
+}
+
+/* Keep the saved copy current, so the file holds the time at exit. */
+static void
+pc98_rtc_nvr_store(nvr_t *nvr)
+{
+    struct tm tm;
+
+    nvr_time_get(&tm);
+    pc98_rtc_encode(nvr->regs, &tm);
+    memcpy(&nvr->regs[PC98_RTC_NVR_MAGIC], "4990", 4);
 }
 
 static void
-pc98_rtc_save(const pc98_rtc_t *r)
+pc98_rtc_nvr_reset(nvr_t *nvr)
 {
-    uint8_t image[PC98_RTC_NVR_SIZE] = {
-        'P', '9', '8', 'R', 'T', 'C', 1u, 0u
-    };
-    const uint64_t offset = (uint64_t) r->time_offset;
-
-    for (unsigned i = 0; i < 8u; i++)
-        image[8u + i] = (uint8_t) (offset >> (i * 8u));
-
-    FILE *f = nvr_fopen(PC98_RTC_NVR_FILE, "wb");
-    if (f) {
-        (void) fwrite(image, 1, sizeof(image), f);
-        fclose(f);
-    }
+    memset(nvr->regs, 0x00, nvr->size);
 }
 
 static void
-pc98_rtc_load(pc98_rtc_t *r)
+pc98_rtc_nvr_start(nvr_t *nvr)
 {
-    uint8_t              image[PC98_RTC_NVR_SIZE];
-    static const uint8_t signature[8] = {
-        'P', '9', '8', 'R', 'T', 'C', 1u, 0u
-    };
-    FILE *f = nvr_fopen(PC98_RTC_NVR_FILE, "rb");
+    struct tm tm;
+    const int valid = pc98_rtc_nvr_valid(nvr) && pc98_rtc_decode(nvr->regs, &tm);
 
-    if (!f)
-        return;
-    const size_t got = fread(image, 1, sizeof(image), f);
-    fclose(f);
-    if (got != sizeof(image) || memcmp(image, signature, sizeof(signature)))
-        return;
-
-    uint64_t offset = 0u;
-    for (unsigned i = 0; i < 8u; i++)
-        offset |= (uint64_t) image[8u + i] << (i * 8u);
-    r->time_offset = (int64_t) offset;
+    if (time_sync & TIME_SYNC_ENABLED) {
+        /* The core has already set its clock from the host. */
+        if (time_keep_date && valid)
+            nvr_time_set_date(&tm);
+    } else if (valid)
+        nvr_time_set(&tm);
+    pc98_rtc_nvr_store(nvr);
 }
 
 static void
 pc98_rtc_capture_time(pc98_rtc_t *r)
 {
-    time_t now     = time(NULL);
-    now            = (time_t) ((int64_t) now + r->time_offset);
-    struct tm *tmv = localtime(&now);
-    if (!tmv) {
-        memset(r->shift, 0, 6);
-        return;
-    }
+    struct tm tm;
 
-    r->shift[0] = pc98_bcd((unsigned) tmv->tm_sec);
-    r->shift[1] = pc98_bcd((unsigned) tmv->tm_min);
-    r->shift[2] = pc98_bcd((unsigned) tmv->tm_hour);
-    r->shift[3] = pc98_bcd((unsigned) tmv->tm_mday);
-    /* uPD4990A byte 4: high nibble month, low nibble day-of-week (0-6). */
-    r->shift[4] = (uint8_t) (((tmv->tm_mon + 1) << 4) | (tmv->tm_wday & 7));
-    r->shift[5] = pc98_bcd((unsigned) ((tmv->tm_year + 1900) % 100));
+    nvr_time_get(&tm);
+    pc98_rtc_encode(r->shift, &tm);
 }
 
 static void
-pc98_rtc_commit_time(pc98_rtc_t *r)
+pc98_rtc_commit_time(pc98_rtc_t *r, nvr_t *nvr)
 {
-    struct tm tmv;
-    memset(&tmv, 0, sizeof(tmv));
+    struct tm tm;
 
-    unsigned yy   = pc98_from_bcd(r->shift[5]);
-    unsigned mon  = (r->shift[4] >> 4) & 0x0f;
-    unsigned mday = pc98_from_bcd(r->shift[3]);
-    unsigned hour = pc98_from_bcd(r->shift[2]);
-    unsigned min  = pc98_from_bcd(r->shift[1]);
-    unsigned sec  = pc98_from_bcd(r->shift[0]);
-
-    if (mon < 1 || mon > 12 || mday < 1 || mday > 31 || hour > 23 || min > 59 || sec > 59)
+    if (!pc98_rtc_decode(r->shift, &tm))
         return;
 
-    tmv.tm_year  = (int) ((yy < 70 ? 2000 : 1900) + yy - 1900);
-    tmv.tm_mon   = (int) mon - 1;
-    tmv.tm_mday  = (int) mday;
-    tmv.tm_hour  = (int) hour;
-    tmv.tm_min   = (int) min;
-    tmv.tm_sec   = (int) sec;
-    tmv.tm_isdst = -1;
-
-    time_t requested = mktime(&tmv);
-    time_t now       = time(NULL);
-    if (requested != (time_t) -1 && now != (time_t) -1)
-        r->time_offset = (int64_t) requested - (int64_t) now;
-    pc98_rtc_save(r);
+    nvr_time_set(&tm);
+    pc98_rtc_nvr_store(nvr);
+    nvr_dosave = 1;
 }
 
 static void
 pc98_rtc_reset(pc98_rtc_t *r)
 {
     /* Reset the serial interface, not the battery-backed clock. */
-    const int64_t time_offset = r->time_offset;
     memset(r, 0, sizeof(*r));
-    r->time_offset = time_offset;
 }
 
 static int
@@ -942,7 +952,7 @@ pc98_rtc_serial_mode(const pc98_rtc_t *r)
 }
 
 static void
-pc98_rtc_strobe(pc98_rtc_t *r)
+pc98_rtc_strobe(pc98_rtc_t *r, nvr_t *nvr)
 {
     r->command = pc98_rtc_serial_mode(r) ? (r->shift[6] & 0x0f) : r->c_unlatched;
 
@@ -951,7 +961,7 @@ pc98_rtc_strobe(pc98_rtc_t *r)
             r->data_out = r->shift[0] & 1;
             break;
         case PC98_RTC_TIME_SET:
-            pc98_rtc_commit_time(r);
+            pc98_rtc_commit_time(r, nvr);
             r->data_out = r->shift[0] & 1;
             break;
         case PC98_RTC_TIME_READ:
@@ -987,7 +997,7 @@ pc98_rtc_clock(pc98_rtc_t *r)
 }
 
 static void
-pc98_rtc_write(pc98_rtc_t *r, uint8_t v)
+pc98_rtc_write(pc98_rtc_t *r, nvr_t *nvr, uint8_t v)
 {
     uint8_t new_stb = (v >> 3) & 1;
     uint8_t new_clk = (v >> 4) & 1;
@@ -998,7 +1008,7 @@ pc98_rtc_write(pc98_rtc_t *r, uint8_t v)
      * STB, CLK, then DATA IN.  Software normally establishes DATA IN before
      * raising CLK, so this preserves the hardware edge semantics. */
     if (!r->stb && new_stb)
-        pc98_rtc_strobe(r);
+        pc98_rtc_strobe(r, nvr);
     r->stb = new_stb;
 
     if (!r->clk && new_clk)
@@ -1060,7 +1070,7 @@ pc98_ppi_read_cb(void *opaque, unsigned port)
             return 0xff;
         case 2: /* mouse PPI (7FD9h-7FDFh) */
             if (port == 0)
-                return pc98_mouse_data(&d->mouse);
+                return logibus_counter_data(&d->mouse);
             if (port == 1) {
                 /* Port B (7FDBh):
                  * Bit 1: Clock switch (0: HIGH, 1: LOW) -> 0 = HIGH
@@ -1107,13 +1117,13 @@ pc98_printer_control(pc98_mb_t *d)
 static uint64_t
 pc98_mouse_period(const pc98_mb_t *d)
 {
-    return (uint64_t) ((1000000.0 / (120u >> d->mouse.divider)) * TIMER_USEC);
+    return (uint64_t) ((1000000.0 / (120u >> d->mouse_divider)) * TIMER_USEC);
 }
 
 static void
 pc98_mouse_set_control(pc98_mb_t *d, uint8_t control)
 {
-    pc98_mouse_control(&d->mouse, control);
+    (void) logibus_counter_control(&d->mouse, control);
 }
 
 static void
@@ -1269,11 +1279,13 @@ pc98_mouse_poll(void *priv)
     pc98_mb_t *d = (pc98_mb_t *) priv;
     int        dx, dy;
 
-    if (mouse_type != MOUSE_TYPE_INTERNAL || mouse_input_mode != 0 || (!mouse_capture && !(video_fullscreen && !fullscreen_ui_visible)))
+    if (mouse_type != MOUSE_TYPE_INTERNAL || mouse_input_mode != 0 || (!mouse_capture && !mouse_automation && !(video_fullscreen && !fullscreen_ui_visible)))
         return 1;
 
+    /* The physical quadrature counters are eight bits and wrap at 256. */
     mouse_subtract_coords(&dx, &dy, NULL, NULL, -32768, 32767, 0, 0);
-    pc98_mouse_motion(&d->mouse, dx, dy, mouse_get_buttons_ex());
+    logibus_counter_motion(&d->mouse, dx, dy);
+    logibus_counter_set_buttons(&d->mouse, mouse_get_buttons_ex() & 3); /* two buttons */
     return 0;
 }
 
@@ -1294,7 +1306,7 @@ pc98_mouse_rate_out(uint16_t port, uint8_t value, void *priv)
 {
     pc98_mb_t *d = (pc98_mb_t *) priv;
     (void) port;
-    d->mouse.divider = value & 3u;
+    d->mouse_divider = value & 3u;
     timer_set_delay_u64(&d->mouse_timer, pc98_mouse_period(d));
 }
 
@@ -2651,7 +2663,7 @@ rtc_out(uint16_t port, uint8_t val, void *priv)
     pc98_mb_t *d = (pc98_mb_t *) priv;
     (void) port;
     d->rtc_ctrl = val;
-    pc98_rtc_write(&d->rtc, val);
+    pc98_rtc_write(&d->rtc, &d->nvr, val);
 }
 
 static void
@@ -3058,7 +3070,8 @@ pc98_mb_reset(void *priv)
     pc98_printer_control(d);
     d->ppi_mouse.output[0] = d->ppi_mouse.output[1] = 0;
     d->ppi_mouse.output[2] = 0x10; /* INT# inhibited until the driver clears it */
-    pc98_mouse_reset(&d->mouse);
+    logibus_counter_reset(&d->mouse, LOGIBUS_IRQ_OFF); /* INT# inhibited until firmware configures the PPI */
+    d->mouse_divider = 0;
     picintc(1u << 13);
     timer_set_delay_u64(&d->mouse_timer, pc98_mouse_period(d));
     /* Both USARTs are device_t instances and reset through the framework,
@@ -3078,7 +3091,6 @@ pc98_mb_close(void *priv)
 {
     pc98_mb_t *d = (pc98_mb_t *) priv;
     speaker_set_pc98_state(0, 0);
-    pc98_rtc_save(&d->rtc);
     if (d->model == PC98_MODEL_BX4)
         pc98_sdip_save(d);
     pc98_log("[PC98-SHUTDOWN-CPU] CS:IP=%04X:%04X AX=%04X BX=%04X CX=%04X DX=%04X SP=%04X BP=%04X SI=%04X DI=%04X DS=%04X ES=%04X SS=%04X\n",
@@ -3110,7 +3122,15 @@ pc98_mb_init(const device_t *info)
         return NULL;
     d->kbd_lock = thread_create_mutex();
 
-    pc98_rtc_load(&d->rtc);
+    /* The clock's battery-backed time goes in the machine's NVR file; the
+     * core's one-second timer runs the internal clock it reads. */
+    d->nvr.size  = PC98_RTC_NVR_SIZE;
+    d->nvr.irq   = -1;
+    d->nvr.data  = d;
+    d->nvr.reset = pc98_rtc_nvr_reset;
+    d->nvr.start = pc98_rtc_nvr_start;
+    d->nvr.tick  = pc98_rtc_nvr_store;
+    nvr_init(&d->nvr);
 
     /* Claim the host LPT slots without installing IBM 378h/278h/3BCh ports.
      * LPT1 is the native printer; further backends have no guest decoder. */

@@ -74,7 +74,7 @@ add_library(dev OBJECT
     mouse_upc.c
     nec_mate_unk.c
     # Generic Intel 8255 core used by PC-98
-    pc98_mouse.c
+    mouse_logibus.c
     mouse_serial.c
     mouse_vaxmate.c
     novell_cardkey.c
