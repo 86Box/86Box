@@ -1035,12 +1035,28 @@ scsi_disk_command(scsi_common_t *sc, const uint8_t *cdb)
         case GPCMD_SCSI_RESERVE:
         case GPCMD_SCSI_RELEASE:
         case GPCMD_TEST_UNIT_READY:
-        case GPCMD_FORMAT_UNIT:
         /* A hard disk here is spinning from the moment it exists, so
            START STOP UNIT has nothing to do but succeed. Firmware that
            sends it -- the Adaptec 1.x BIOSes do, before the boot -- and
            was told ILLEGAL REQUEST gave up on the drive. */
         case GPCMD_START_STOP_UNIT:
+            scsi_disk_set_phase(dev, SCSI_PHASE_STATUS);
+            scsi_disk_command_complete(dev);
+            break;
+
+        case GPCMD_FORMAT_UNIT:
+            if ((dev->drv->bus_type == HDD_BUS_SCSI) && (cdb[1] & 0x10)) {
+                /* FmtData=1: receive the 4-byte defect list header (and optional defect list). */
+                len = (*BufLen > 4) ? *BufLen : 4;
+                scsi_disk_buf_alloc(dev, len);
+                scsi_disk_set_buf_len(dev, BufLen, &len);
+                if (len > 0) {
+                    scsi_disk_set_phase(dev, SCSI_PHASE_DATA_OUT);
+                    dev->total_length = len;
+                    scsi_disk_data_command_finish(dev, len, len, len, 1);
+                    break;
+                }
+            }
             scsi_disk_set_phase(dev, SCSI_PHASE_STATUS);
             scsi_disk_command_complete(dev);
             break;
@@ -1603,6 +1619,11 @@ scsi_disk_phase_data_out(scsi_common_t *sc)
             ret = 0;
         break;
 
+        case GPCMD_FORMAT_UNIT:
+            scsi_disk_log(dev->log, "FORMAT UNIT: defect list header %02X %02X %02X %02X\n",
+                          dev->temp_buffer[0], dev->temp_buffer[1],
+                          dev->temp_buffer[2], dev->temp_buffer[3]);
+            break;
         case GPCMD_VERIFY_6:
         case GPCMD_VERIFY_10:
         case GPCMD_VERIFY_12:
