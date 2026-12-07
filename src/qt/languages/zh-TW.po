@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-07 07:24+0000\n"
+"PO-Revision-Date: 2026-12-07 07:28+0000\n"
 "Last-Translator: bozoscum <bozoscum@users.noreply.weblate.86box.net>\n"
 "Language-Team: Chinese (Traditional Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hant/>\n"
@@ -5164,13 +5164,13 @@ msgstr "設置執行中斷點於 486 及其之後處理器的除錯暫存器 (DR
 "中。僅除錯器或依賴除錯暫存器之軟體所需要。"
 
 msgid "Invalid disk image header or unsupported sector size."
-msgstr ""
+msgstr "無效的磁碟映像或不支援的磁區大小。"
 
 msgid "&Use Host Floppy Drive"
-msgstr ""
+msgstr "使用主機的軟碟機(&U)"
 
 msgid "Drive not empty"
-msgstr ""
+msgstr "磁碟機不為空"
 
 msgid "The drive must be empty to add a blank disc."
 msgstr ""
