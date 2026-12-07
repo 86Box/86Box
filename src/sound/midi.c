@@ -392,10 +392,11 @@ midi_raw_out_byte(uint8_t val)
     if (midi_out->m_out_device->write && midi_out->m_out_device->write(val))
         return;
 
-    if (midi_out->midi_sysex_start) {
-        passed_ticks = plat_get_ticks() - midi_out->midi_sysex_start;
-        if (passed_ticks < midi_out->midi_sysex_delay)
-            plat_delay_ms(midi_out->midi_sysex_delay - passed_ticks);
+    if (midi_out->midi_sysex_pacing) {
+        passed_ticks = plat_get_ticks() - midi_out->midi_sysex_pace_start;
+        if (passed_ticks < midi_out->midi_sysex_pace_delay)
+            plat_delay_ms(midi_out->midi_sysex_pace_delay - passed_ticks);
+        midi_out->midi_sysex_pacing = 0;
     }
 
     /* Test for a realtime MIDI message */
@@ -430,6 +431,16 @@ midi_raw_out_byte(uint8_t val)
 
                     midi_out->midi_sysex_start = plat_get_ticks();
                 }
+
+                /* Pace SysEx to the 31.25 kbaud MIDI rate (10 bits per byte),
+                   with a 40 ms minimum gap between Roland DT1 messages. */
+                midi_out->midi_sysex_pace_delay = (unsigned int) (((double) midi_out->midi_pos * 10.0) / 31.25) + 1;
+                if ((midi_out->midi_pos > 4) && (midi_out->midi_sysex_data[1] == 0x41) && (midi_out->midi_sysex_data[4] == 0x12) && (midi_out->midi_sysex_pace_delay < 40))
+                    midi_out->midi_sysex_pace_delay = 40;
+                if (midi_out->midi_sysex_start && (midi_out->midi_sysex_delay > midi_out->midi_sysex_pace_delay))
+                    midi_out->midi_sysex_pace_delay = midi_out->midi_sysex_delay;
+                midi_out->midi_sysex_pace_start = plat_get_ticks();
+                midi_out->midi_sysex_pacing     = 1;
             }
         }
     }
