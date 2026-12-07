@@ -548,12 +548,10 @@ check_flags:
             sdl_blit(params.x, params.y, params.w, params.h);
         }
 #ifdef USE_SDL_IMGUI_UI
-        /* No guest frame is coming while paused: present the last one again
-           so the UI stays current. */
-        else if (sdl_ui_redraw_due() && (params.w > 0) && (params.h > 0)) {
-            extern void sdl_blit(int x, int y, int w, int h);
-            sdl_blit(params.x, params.y, params.w, params.h);
-        }
+        /* No guest frame is coming while paused, maybe not even a first
+           one: present again so the UI stays current. */
+        else if (sdl_ui_redraw_due())
+            sdl_redraw(params.x, params.y, params.w, params.h);
 #endif
         /* Drawing the OSD can ask it to close -- posting a message does -- so
          * finish that here instead of waiting for the next input event. */

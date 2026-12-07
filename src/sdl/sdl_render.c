@@ -336,6 +336,70 @@ sdl_blit(int x, int y, int w, int h)
     SDL_UnlockMutex(sdl_mutex);
 }
 
+#ifdef USE_SDL_IMGUI_UI
+/* Present the UI with no guest frame to draw under it, as before the first
+   one arrives: an empty background. */
+static void
+sdl_present_empty(void)
+{
+    int winx;
+    int winy;
+    int bar_px;
+
+    sdl_get_output_size(&winx, &winy);
+    bar_px = sdl_ui_reserved_height(winy);
+
+#    ifdef USE_SDL_SHADER_PIPELINE
+    if (!sdl_shader_active())
+        return;
+    sdl_shader_clear(sdl_win);
+    sdl_present_overlays(winx, winy - bar_px, bar_px);
+    sdl_shader_swap(sdl_win);
+#    else
+    if (sdl_render == NULL)
+        return;
+
+    SDL_SetRenderDrawColor(sdl_render, 0, 0, 0, 255);
+    SDL_RenderClear(sdl_render);
+    sdl_present_overlays(winx, winy - bar_px, bar_px);
+    SDL_RenderPresent(sdl_render);
+#    endif
+}
+
+/* Present again without a new guest frame, so the UI stays current while the
+   machine is paused, including before its first frame: the last frame if
+   there is one, otherwise an empty background. Event thread only. */
+void
+sdl_redraw(int x, int y, int w, int h)
+{
+    SDLCompat_RenderRect r_src;
+
+    if (!sdl_enabled)
+        return;
+
+    SDL_LockMutex(sdl_mutex);
+
+    /* The window gets its size, bars included, from the first resize. */
+    if (resize_pending) {
+        if (!video_fullscreen)
+            sdl_resize(resize_w, resize_h);
+        resize_pending = 0;
+    }
+
+    if (sdl_blit_invalid(x, y, w, h)) {
+        sdl_present_empty();
+    } else {
+        r_src.x = x;
+        r_src.y = y;
+        r_src.w = w;
+        r_src.h = h;
+        sdl_real_blit(&r_src);
+    }
+
+    SDL_UnlockMutex(sdl_mutex);
+}
+#endif
+
 static void
 sdl_destroy_window(void)
 {

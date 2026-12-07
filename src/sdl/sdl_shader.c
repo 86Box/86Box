@@ -532,6 +532,22 @@ sdl_shader_blit(SDL_Window *win, const void *pixels,
 }
 
 void
+sdl_shader_clear(SDL_Window *win)
+{
+    int win_w;
+    int win_h;
+
+    if (!is_active)
+        return;
+
+    SDL_GL_MakeCurrent(win, gl_ctx);
+    SDL_GetWindowSizeInPixels(win, &win_w, &win_h);
+    glViewport(0, 0, win_w, win_h);
+    glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+}
+
+void
 sdl_shader_swap(SDL_Window *win)
 {
     if (!is_active)

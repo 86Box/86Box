@@ -114,6 +114,8 @@ sdl_status_update_machine(void)
     sdl_status_lock();
     snprintf(sdl_status.machine, sizeof(sdl_status.machine), "%s", machine_getname(machine));
     snprintf(sdl_status.cpu, sizeof(sdl_status.cpu), "%s/%s", family, cpu_s->name);
+    /* So the hint shows before the first speed sample, as while paused. */
+    snprintf(sdl_status.hint, sizeof(sdl_status.hint), "%s", sdl_status_mouse_hint());
     sdl_status_unlock();
 
 #ifdef USE_SDL_IMGUI_UI
