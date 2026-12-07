@@ -69,6 +69,7 @@ struct pc98_86box_t {
     uint8_t          in_vblank;
     uint8_t          vrtc_armed;
     uint8_t          continuous_vrtc;
+    uint16_t         odd_line_level; /* 0..256 scale for hidden 200-line rasters */
     uint8_t          override_cpu_type;
     uint8_t          raster_phase;
     uint8_t          need_resize;
@@ -573,6 +574,17 @@ pc98_attribute_blink_off(const pc98_86box_t *d, const upd7220_t *g)
     return phase >= 6u * br;
 }
 
+/* Cosmetic option, like NP2's skipline revision: draw the rasters hidden by
+ * the 200-line flip-flop at reduced brightness instead of leaving them black. */
+static inline uint32_t
+pc98_scale_rgb(uint32_t rgb, unsigned level)
+{
+    const uint32_t rb = (((rgb & 0x00ff00ffu) * level) >> 8) & 0x00ff00ffu;
+    const uint32_t g  = (((rgb & 0x0000ff00u) * level) >> 8) & 0x0000ff00u;
+
+    return (rgb & 0xff000000u) | rb | g;
+}
+
 static void
 pc98_render_graphics(pc98_86box_t *d, unsigned first, unsigned last)
 {
@@ -639,9 +651,11 @@ pc98_render_graphics(pc98_86box_t *d, unsigned first, unsigned last)
                 const unsigned dst_y = back_y + y * zoom + z;
                 if (dst_y < first || dst_y >= last || dst_y >= 400u || dst_y >= active_lines)
                     continue;
-                /* The PC-98 200-line flip-flop blanks odd graphics rasters.
+                /* The PC-98 200-line flip-flop blanks odd graphics rasters;
+                   the odd-raster brightness option dims them instead.
                    The text layer is rendered independently. */
-                if (hide_odd && (dst_y & 1u))
+                const int dim = hide_odd && (dst_y & 1u);
+                if (dim && !d->odd_line_level)
                     continue;
 
                 for (unsigned w = 0; w < width_words; w++) {
@@ -657,7 +671,10 @@ pc98_render_graphics(pc98_86box_t *d, unsigned first, unsigned last)
                         unsigned pen = ((pb >> bit) & 1u) | (((pr >> bit) & 1u) << 1) | (((pg >> bit) & 1u) << 2);
                         if (v->ex_video_ff[0])
                             pen |= ((pi >> bit) & 1u) << 3;
-                        buffer32->line[dst_y][x] = pc98_graphics_rgb(v, pen);
+                        uint32_t rgb = pc98_graphics_rgb(v, pen);
+                        if (dim)
+                            rgb = pc98_scale_rgb(rgb, d->odd_line_level);
+                        buffer32->line[dst_y][x] = rgb;
                     }
                 }
             }
@@ -1408,6 +1425,7 @@ pc98_init(const device_t *info)
     d->model = (pc98_model_t) info->local;
     d->continuous_vrtc = (d->model == PC98_MODEL_VX) && machine_get_config_int("continuous_vrtc");
     d->override_cpu_type = (d->model == PC98_MODEL_VX) && machine_get_config_int("override_cpu_type");
+    d->odd_line_level    = (uint16_t) ((machine_get_config_int("odd_line_brightness") * 256) / 100);
     d->ipl   = pc98_ipl_load_for_model(d->model);
     if (d->ipl && d->model == PC98_MODEL_BX4) {
         d->firmware_banks = pc98_bx4_banks_load();
