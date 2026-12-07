@@ -865,6 +865,8 @@ static bool pjit_alloc_arena(pjit_arena *a, size_t cap) {
 #if defined(__linux__) && defined(SYS_memfd_create)
     fd = (int)syscall(SYS_memfd_create, "rdv_pjit", 1u /* MFD_CLOEXEC */);
 #endif
+#ifndef __ANDROID__
+    /* Android's libc does not provide POSIX shared memory. */
     if (fd < 0) {
         static volatile uint32_t shm_seq = 0u;
         char name[64];
@@ -879,6 +881,7 @@ static bool pjit_alloc_arena(pjit_arena *a, size_t cap) {
         if (fd >= 0)
             (void)shm_unlink(name);
     }
+#endif
     if (fd < 0)
         return false;
     if (ftruncate(fd, (off_t)cap) != 0) {

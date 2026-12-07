@@ -809,13 +809,13 @@ MediaMenu::floppySelectImage(int i, bool wp)
         QString(),
         getMediaOpenDirectory(),
         tr("All images") %
-        util::DlgFilter(QStringList({ "0??","1??","??0","86f","bin","cq?","d??","flp","hdm","im?","json","pfi","pri","psi","td0","*fd?","mfm","xdf" }) + archive_extensions) %
+        util::DlgFilter(QStringList({ "0??","1??","??0","86f","bin","cq?","d??","flp","hdm","im?","json","pfi","pri","psi","raw","scp","td0","*fd?","mfm","xdf" }) + archive_extensions) %
         tr("Advanced sector images") %
         util::DlgFilter({ "imd","json","psi","td0" }) %
         tr("Basic sector images") %
         util::DlgFilter({ "0??","1??","??0","bin","cq?","d??","flp","hdm","im?","xdf","*fd?" }) %
         tr("Flux images") %
-        util::DlgFilter({ "fdi","pfi" }) %
+        util::DlgFilter({ "fdi","pfi","raw","scp" }) %
         tr("Surface images") %
         util::DlgFilter({ "86f","mfm","pri" }) %
         tr("Archives") %

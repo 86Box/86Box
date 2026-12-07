@@ -31,11 +31,9 @@
 #define PFI_CHUNK_PFI  0x50464920u /* "PFI " */
 #define PFI_CHUNK_INDX 0x494e4458u /* "INDX" */
 
-#define PFI_MAX_CYL    256
-#define PFI_MAX_HEAD   2
 #define PFI_MAX_REVS   5
 
-typedef struct pfi_raw_trk_t {
+struct pfi_raw_trk_t {
     uint32_t  clock;
     uint32_t *pulse;
     uint32_t  pulse_cnt;
@@ -44,7 +42,8 @@ typedef struct pfi_raw_trk_t {
     uint32_t  index_cnt;
     uint32_t  index_cap;
     uint8_t   present;
-} pfi_raw_trk_t;
+    uint8_t   failed; /* A lazy source couldn't supply or decode it */
+};
 
 typedef struct pfi_dec_rev_t {
     uint8_t        *data;
@@ -82,8 +81,13 @@ typedef struct pfi_img_t {
     int           max_cyl;
     int           track_width;
     uint8_t       has_weak;
-    uint32_t      max_clock;
+    uint32_t      max_clock; /* Highest rate of a track with good ID fields */
+    uint32_t      any_clock; /* Highest rate of any track */
     uint16_t      disk_flags;
+    /* Lazy flux source (KryoFlux, SCP): pulses are fetched per track on
+       first use and dropped once the track is decoded. */
+    pfi_flux_src_t src;
+    int            src_step; /* Source cylinder = cylinder * src_step */
 } pfi_img_t;
 
 typedef struct pfi_t {
@@ -183,6 +187,18 @@ pfi_raw_trk_free(pfi_raw_trk_t *trk)
     memset(trk, 0, sizeof(*trk));
 }
 
+/* Drop the pulses but keep the track's presence. */
+static void
+pfi_raw_drop(pfi_raw_trk_t *trk)
+{
+    free(trk->pulse);
+    free(trk->index);
+    trk->pulse     = NULL;
+    trk->index     = NULL;
+    trk->pulse_cnt = trk->pulse_cap = 0;
+    trk->index_cnt = trk->index_cap = 0;
+}
+
 static void
 pfi_dec_trk_free(pfi_dec_trk_t *trk)
 {
@@ -204,10 +220,18 @@ pfi_img_free(pfi_img_t *img)
         }
     }
     free(img->comment);
+    if (img->src.close != NULL)
+        img->src.close(img->src.priv);
     memset(img, 0, sizeof(*img));
 }
 
-static int
+void
+pfi_raw_set_clock(pfi_raw_trk_t *trk, uint32_t clock)
+{
+    trk->clock = clock;
+}
+
+int
 pfi_raw_add_pulse(pfi_raw_trk_t *trk, uint32_t val)
 {
     if (trk->pulse_cnt >= trk->pulse_cap) {
@@ -222,7 +246,7 @@ pfi_raw_add_pulse(pfi_raw_trk_t *trk, uint32_t val)
     return 0;
 }
 
-static int
+int
 pfi_raw_add_index(pfi_raw_trk_t *trk, uint32_t clk)
 {
     if (trk->index_cnt >= trk->index_cap) {
@@ -270,6 +294,8 @@ pfi_add_comment(pfi_img_t *img, const uint8_t *buf, uint32_t size)
     img->comment = tmp;
     return 0;
 }
+
+static int pfi_img_finish(pfi_img_t *img);
 
 static int
 pfi_parse_stream(FILE *fp, pfi_img_t *img)
@@ -411,29 +437,7 @@ done:
     if (!saw_end)
         return 0;
 
-    int any_track = 0;
-    int saw_head1 = 0;
-    int max_cyl   = 0;
-
-    for (int c = 0; c < PFI_MAX_CYL; c++) {
-        for (int h = 0; h < PFI_MAX_HEAD; h++) {
-            if (!img->raw[c][h].present)
-                continue;
-            any_track = 1;
-            if (h == 1)
-                saw_head1 = 1;
-            if (c > max_cyl)
-                max_cyl = c;
-        }
-    }
-
-    if (!any_track)
-        return 0;
-
-    img->sides       = saw_head1 ? 2 : 1;
-    img->max_cyl     = max_cyl;
-    img->track_width = (max_cyl > 43) ? 1 : 0;
-    return 1;
+    return pfi_img_finish(img);
 }
 
 static void
@@ -719,13 +723,92 @@ pfi_count_marks(const uint8_t *buf, uint32_t size_bits)
     return marks;
 }
 
-static uint32_t
-pfi_detect_track_rate(const pfi_raw_trk_t *trk, pfi_dec_buf_t *out_rev0, int *have_rev0)
+/* Read a byte from the data cells that follow cell pos (clock cell first). */
+static int
+pfi_cells_byte(const uint8_t *buf, uint32_t size_bits, uint32_t pos, uint8_t *val)
 {
+    uint8_t v = 0;
+
+    if ((pos + 16u) >= size_bits)
+        return 1;
+    for (uint32_t i = 0; i < 8u; i++)
+        v = (uint8_t) ((v << 1) | pce_bit_get(buf, pos + 2u + 2u * i));
+    *val = v;
+    return 0;
+}
+
+/* Count the MFM and FM ID fields with a good CRC; first_cyl (if not NULL)
+   gets the cylinder of the first one, or -1. */
+static uint32_t
+pfi_scan_ids(const uint8_t *buf, uint32_t size_bits, int *first_cyl)
+{
+    uint64_t sh  = 0;
+    uint32_t cnt = 0;
+
+    if (first_cyl != NULL)
+        *first_cyl = -1;
+    if (buf == NULL)
+        return 0;
+
+    for (uint32_t i = 0; i < size_bits; i++) {
+        sh = (sh << 1) | (uint64_t) pce_bit_get(buf, i);
+
+        uint8_t  hdr[8];
+        uint32_t n;
+        if (sh == 0x4489448944895554ULL) {
+            /* MFM: A1 A1 A1 (missing clock) FE */
+            hdr[0] = hdr[1] = hdr[2] = 0xa1;
+            hdr[3] = 0xfe;
+            n      = 4;
+        } else if ((i >= 31u) && ((sh & 0xffffffffULL) == 0xaaaaf57eULL)) {
+            /* FM: 00 then FE with clock C7 */
+            hdr[0] = 0xfe;
+            n      = 1;
+        } else
+            continue;
+
+        uint8_t  id[6];
+        uint32_t pos = i;
+        int      bad = 0;
+        for (int k = 0; (k < 6) && !bad; k++, pos += 16u)
+            bad = pfi_cells_byte(buf, size_bits, pos, &id[k]);
+        if (bad)
+            continue;
+
+        memcpy(hdr + n, id, 4);
+        const uint16_t crc = pce_crc16_ccitt(0xffffu, hdr, n + 4u);
+        if (crc == (uint16_t) ((id[4] << 8) | id[5])) {
+            if ((cnt == 0) && (first_cyl != NULL))
+                *first_cyl = id[0];
+            cnt++;
+        }
+    }
+
+    return cnt;
+}
+
+/* How well the first revolution decodes at rate: good ID fields first,
+   address marks to break ties. 0 if it doesn't decode. */
+static uint64_t
+pfi_rate_score(const pfi_raw_trk_t *trk, uint32_t rate, pfi_dec_buf_t *buf)
+{
+    if (pfi_trk_decode_bits(trk, buf, rate, 1u) != 0)
+        return 0;
+
+    return ((uint64_t) pfi_scan_ids(buf->buf, buf->index, NULL) << 32) |
+           pfi_count_marks(buf->buf, buf->index);
+}
+
+static uint32_t
+pfi_detect_track_rate(const pfi_raw_trk_t *trk, pfi_dec_buf_t *out_rev0, int *have_rev0, uint32_t disk_rate)
+{
+    static const uint32_t candidates[] = { 500000u, 250000u, 1000000u, 300000u, 600000u, 2000000u, 4000000u };
+
     *have_rev0 = 0;
     if (trk->pulse_cnt < 64u)
         return 500000u;
 
+    /* First guess from the shortest common pulse (2 cells in MFM). */
     uint32_t hist[80] = { 0 };
     for (uint32_t i = 0; i < trk->pulse_cnt; i++) {
         const double us = (1000000.0 * (double) trk->pulse[i]) / (double) trk->clock;
@@ -768,87 +851,83 @@ pfi_detect_track_rate(const pfi_raw_trk_t *trk, pfi_dec_buf_t *out_rev0, int *ha
         guess = 1000000u;
     else if (peak_us < 3.65)
         guess = 600000u;
-    else
-        guess = 500000u;
 
-    /* Verify if FM 125 kbps (250 kHz) vs MFM 250 kbps (500 kHz) by checking 6 us (3T) peak */
-    if (guess == 500000u) {
-        uint32_t p3t = hist[22] + hist[23] + hist[24] + hist[25];
-        if (p3t < total / 40u) {
-            /* No 3T peak; could be FM 125 kbps (250 kHz) */
-            pfi_dec_buf_t b1, b2;
-            pfi_dec_buf_init(&b1);
-            pfi_dec_buf_init(&b2);
-            const uint32_t m500 = (pfi_trk_decode_bits(trk, &b1, 500000u, 1u) == 0) ? pfi_count_marks(b1.buf, b1.index) : 0;
-            const uint32_t m250 = (pfi_trk_decode_bits(trk, &b2, 250000u, 1u) == 0) ? pfi_count_marks(b2.buf, b2.index) : 0;
-            pfi_dec_buf_free(&b1);
-            pfi_dec_buf_free(&b2);
-            if (m250 > m500) {
-                if (m250 > 0) {
-                    *out_rev0  = b2;
-                    *have_rev0 = 1;
-                    pfi_dec_buf_free(&b1);
-                    return 250000u;
-                }
-                pfi_dec_buf_free(&b1);
-                pfi_dec_buf_free(&b2);
-                return 250000u;
-            }
-            if (m500 > 0) {
-                *out_rev0  = b1;
-                *have_rev0 = 1;
-                pfi_dec_buf_free(&b2);
-                return 500000u;
-            }
-            pfi_dec_buf_free(&b1);
-            pfi_dec_buf_free(&b2);
-            return 500000u;
-        }
-    }
-
-    pfi_dec_buf_t test;
-    pfi_dec_buf_init(&test);
+    pfi_dec_buf_t best_buf;
+    pfi_dec_buf_init(&best_buf);
     uint32_t best_rate  = guess;
-    uint32_t best_marks = 0;
+    uint64_t best_score = pfi_rate_score(trk, guess, &best_buf);
 
-    if (pfi_trk_decode_bits(trk, &test, guess, 1u) == 0) {
-        best_marks = pfi_count_marks(test.buf, test.index);
-        if (best_marks > 0) {
-            *out_rev0  = test;
-            *have_rev0 = 1;
-            return best_rate;
-        }
-    }
-
-    if (best_marks == 0) {
-        static const uint32_t candidates[] = { 500000u, 1000000u, 600000u, 2000000u, 250000u, 300000u, 4000000u };
-        pfi_dec_buf_t best_buf;
-        pfi_dec_buf_init(&best_buf);
-        for (size_t i = 0; i < sizeof(candidates) / sizeof(candidates[0]); i++) {
+    /* Good ID fields at the guessed rate settle it. Otherwise (jitter or
+       write precompensation can smear the histogram, and FM at 250 kbps
+       looks like MFM at 500 kbps) try the others. */
+    if ((best_score >> 32) == 0) {
+        pfi_dec_buf_t test;
+        pfi_dec_buf_init(&test);
+        for (size_t i = 0; i < (sizeof(candidates) / sizeof(candidates[0])); i++) {
             if (candidates[i] == guess)
                 continue;
-            if (pfi_trk_decode_bits(trk, &test, candidates[i], 1u) == 0) {
-                const uint32_t m = pfi_count_marks(test.buf, test.index);
-                if (m > best_marks) {
-                    best_marks = m;
-                    best_rate  = candidates[i];
-                    pfi_dec_buf_free(&best_buf);
-                    best_buf = test;
-                    pfi_dec_buf_init(&test);
-                }
+            const uint64_t score = pfi_rate_score(trk, candidates[i], &test);
+            if (score > best_score) {
+                const pfi_dec_buf_t tmp = best_buf;
+
+                best_score = score;
+                best_rate  = candidates[i];
+                best_buf   = test;
+                test       = tmp;
             }
         }
-        if (best_marks > 0) {
-            pfi_dec_buf_free(&test);
-            *out_rev0  = best_buf;
-            *have_rev0 = 1;
-            return best_rate;
-        }
-        pfi_dec_buf_free(&best_buf);
+        pfi_dec_buf_free(&test);
     }
 
-    pfi_dec_buf_free(&test);
+    /* No good ID field at any rate (unformatted, or noise past the last
+       track): read it at the rate the disk's real tracks use, as a
+       controller would. */
+    if ((disk_rate != 0) && ((best_score >> 32) == 0) && (best_rate != disk_rate)) {
+        pfi_dec_buf_free(&best_buf);
+        return disk_rate;
+    }
+
+    if (best_score == 0) {
+        pfi_dec_buf_free(&best_buf);
+        return guess;
+    }
+
+    *out_rev0  = best_buf;
+    *have_rev0 = 1;
     return best_rate;
+}
+
+/* cnt (1-32) bits from bit position pos, first bit in the most significant
+   place. Reads only the bytes those bits are in. */
+static uint32_t
+pfi_bits_get(const uint8_t *buf, uint32_t pos, uint32_t cnt)
+{
+    const uint32_t first = pos >> 3;
+    const uint32_t last  = (pos + cnt - 1u) >> 3;
+    uint64_t       v     = 0;
+
+    for (uint32_t i = first; i <= last; i++)
+        v = (v << 8) | buf[i];
+
+    v >>= (7u - ((pos + cnt - 1u) & 7u));
+    return (uint32_t) (v & ((cnt < 32u) ? ((1ULL << cnt) - 1u) : 0xffffffffULL));
+}
+
+#define PFI_MERGE_SKIP  256u
+#define PFI_MERGE_DELTA 8
+
+/* Do the two revolutions agree for lock_w bits from i0 + skip + delta (rev0)
+   and i1 + skip - delta (rev1), delta split between them as needed? */
+static int
+pfi_merge_locks(const pfi_dec_rev_t *rev0, uint32_t i0, const pfi_dec_rev_t *rev1, uint32_t i1,
+                uint32_t skip, int d, uint32_t lock_w)
+{
+    const uint32_t a0 = i0 + skip + ((d > 0) ? (uint32_t) d : 0u);
+    const uint32_t a1 = i1 + skip + ((d < 0) ? (uint32_t) -d : 0u);
+
+    if (((a0 + lock_w) > rev0->size_bits) || ((a1 + lock_w) > rev1->size_bits))
+        return 0;
+    return pfi_bits_get(rev0->data, a0, lock_w) == pfi_bits_get(rev1->data, a1, lock_w);
 }
 
 static void
@@ -862,7 +941,11 @@ pfi_merge_multi_rev_weak(pfi_dec_rev_t *rev0, const pfi_dec_rev_t *rev1)
     if (n0 < 64u || n1 < 64u)
         return;
 
-    uint32_t i1 = 0;
+    uint32_t i1       = 0;
+    int      failed   = 0; /* A search found nothing up to rev0 bit fail_end */
+    uint32_t fail_end = 0;
+    int64_t  fail_off = 0; /* i1 - i0 at that search */
+
     for (uint32_t i0 = 0; i0 < n0 && i1 < n1;) {
         if (pce_bit_get(rev0->data, i0) == pce_bit_get(rev1->data, i1)) {
             i0++;
@@ -870,54 +953,152 @@ pfi_merge_multi_rev_weak(pfi_dec_rev_t *rev0, const pfi_dec_rev_t *rev1)
             continue;
         }
 
-        /* Mismatch: check if we re-lock at delta 0 (true weak bit) or small slip (speed drift). */
-        int      matched_delta = 0;
-        int      found_lock    = 0;
-        const uint32_t rem0    = n0 - i0;
-        const uint32_t rem1    = n1 - i1;
-        const uint32_t lock_w  = (rem0 < 32u || rem1 < 32u) ? 8u : 32u;
+        /* Mismatch: either the bits here really differ between revolutions
+           (weak bits: the two re-lock in step once past them), or one
+           revolution decoded a bit more or less (a slip, common at write
+           splices: they re-lock right away, a few bits apart). Take the
+           earliest re-lock; the delta 0 case first at each distance. A failed
+           search at the same offset already ruled out distances up to its
+           end, so only those past it are new (noise would otherwise cost a
+           full search every other bit). */
+        const uint32_t rem0   = n0 - i0;
+        const uint32_t rem1   = n1 - i1;
+        const uint32_t lock_w = (rem0 < 32u || rem1 < 32u) ? 8u : 32u;
+        int            found  = 0;
+        uint32_t       skip   = 1u;
+        if (failed && (((int64_t) i1 - (int64_t) i0) == fail_off) && (i0 < fail_end))
+            skip = fail_end - i0 + 1u;
+        int            delta  = 0;
 
-        /* First check delta 0 a few bits ahead (true localized weak bits). */
-        for (uint32_t skip = 1u; skip <= 256u && (i0 + skip + lock_w) <= n0 && (i1 + skip + lock_w) <= n1; skip++) {
-            if (pfi_bit_diff(rev0->data, i0 + skip, rev1->data, i1 + skip, lock_w) == 0) {
-                for (uint32_t k = 0; k < skip; k++) {
-                    if (pce_bit_get(rev0->data, i0 + k) != pce_bit_get(rev1->data, i1 + k)) {
-                        pce_bit_set(rev0->weak, i0 + k, 1);
-                        pce_bit_set(rev0->data, i0 + k, 1);
-                    }
+        for (; (skip <= PFI_MERGE_SKIP) && !found; skip++) {
+            for (int k = 0; (k <= 2 * PFI_MERGE_DELTA) && !found; k++) {
+                const int d = (k & 1) ? ((k + 1) / 2) : -(k / 2);
+                if (pfi_merge_locks(rev0, i0, rev1, i1, skip, d, lock_w)) {
+                    found = 1;
+                    delta = d;
                 }
-                i0 += skip + lock_w;
-                i1 += skip + lock_w;
-                found_lock = 1;
+            }
+            if (found)
                 break;
-            }
-        }
-        if (found_lock)
-            continue;
-
-        /* Otherwise check small phase slip +/- 8 bits (motor speed drift). */
-        for (int delta = 1; delta <= 8 && !found_lock; delta++) {
-            if (i0 + (uint32_t) delta + lock_w <= n0 && i1 + lock_w <= n1 &&
-                pfi_bit_diff(rev0->data, i0 + (uint32_t) delta, rev1->data, i1, lock_w) == 0) {
-                matched_delta = delta;
-                found_lock    = 1;
-            } else if (i1 + (uint32_t) delta + lock_w <= n1 && i0 + lock_w <= n0 &&
-                       pfi_bit_diff(rev0->data, i0, rev1->data, i1 + (uint32_t) delta, lock_w) == 0) {
-                matched_delta = -delta;
-                found_lock    = 1;
-            }
         }
 
-        if (found_lock) {
-            if (matched_delta > 0)
-                i0 += (uint32_t) matched_delta;
-            else
-                i1 += (uint32_t) (-matched_delta);
-        } else {
+        if (!found) {
+            failed   = 1;
+            fail_end = i0 + PFI_MERGE_SKIP;
+            fail_off = (int64_t) i1 - (int64_t) i0;
             i0++;
             i1++;
+            continue;
         }
+        failed = 0;
+
+        if (delta == 0) {
+            for (uint32_t k = 0; k < skip; k++) {
+                if (pce_bit_get(rev0->data, i0 + k) != pce_bit_get(rev1->data, i1 + k)) {
+                    pce_bit_set(rev0->weak, i0 + k, 1);
+                    pce_bit_set(rev0->data, i0 + k, 1);
+                }
+            }
+        }
+
+        /* After a slip, keep this revolution's bits as decoded. */
+        i0 += skip + ((delta > 0) ? (uint32_t) delta : 0u) + lock_w;
+        i1 += skip + ((delta < 0) ? (uint32_t) -delta : 0u) + lock_w;
     }
+}
+
+#define PFI_HOLE_RUN    8u  /* Cells without flux that no MFM or FM data has */
+#define PFI_HOLE_MERGE  64u /* Long runs this close together are one area */
+#define PFI_HOLE_MIN    32u /* Shortest damaged area */
+#define PFI_HOLE_MAX    8192u
+
+/* Where the formatted part of a track lies: from its first ID field to the
+   end of the data field after its last one. 0 if it has no ID field. */
+static int
+pfi_formatted_span(const uint8_t *buf, uint32_t size_bits, uint32_t *first, uint32_t *last)
+{
+    uint64_t sh    = 0;
+    int      found = 0;
+
+    for (uint32_t i = 0; i < size_bits; i++) {
+        sh = (sh << 1) | (uint64_t) pce_bit_get(buf, i);
+        const int mfm = (sh == 0x4489448944895554ULL);
+        const int fm  = (i >= 31u) && ((sh & 0xffffffffULL) == 0xaaaaf57eULL);
+        if (!mfm && !fm)
+            continue;
+
+        uint8_t n = 0;
+        if (pfi_cells_byte(buf, size_bits, i + 48u, &n))
+            continue;
+        if (!found)
+            *first = (i > 64u) ? (i - 64u) : 0u;
+        /* ID, gap, sync and mark, then the data and its CRC. */
+        const uint32_t end = i + 16u * (6u + 22u + 16u + (128u << (n & 7u)) + 2u);
+        *last              = (end < size_bits) ? end : size_bits;
+        found              = 1;
+    }
+
+    return found;
+}
+
+/* A spot with no magnetic surface (a laser hole, a scratch) gives no flux:
+   long runs of cells with no transition, with stray pulses between them.
+   Store it as 86F holes (surface bit set, data bit clear): they read as
+   noise and, unlike weak bits, a write doesn't take there, as on the real
+   disk. Only inside the formatted part of a track, so erased or
+   unformatted media stays writable. raw is the revolution as decoded,
+   before weak bits were merged into it. */
+static int
+pfi_mark_holes(pfi_dec_rev_t *rev, const uint8_t *raw)
+{
+    uint32_t first, last;
+    int      marked = 0;
+
+    if ((rev->data == NULL) || (rev->weak == NULL) || (raw == NULL) ||
+        !pfi_formatted_span(raw, rev->size_bits, &first, &last))
+        return 0;
+
+    uint32_t area_start = 0, area_end = 0, runs = 0;
+    uint32_t zeros = 0;
+
+    for (uint32_t i = first; i <= last; i++) {
+        const int bit = (i < last) ? pce_bit_get(raw, i) : 1;
+        if (!bit) {
+            zeros++;
+            continue;
+        }
+
+        if (zeros >= PFI_HOLE_RUN) {
+            const uint32_t run_start = i - zeros;
+            if (runs && ((run_start - area_end) <= PFI_HOLE_MERGE)) {
+                area_end = i;
+                runs++;
+            } else {
+                if ((runs >= 2u) && ((area_end - area_start) >= PFI_HOLE_MIN) &&
+                    ((area_end - area_start) <= PFI_HOLE_MAX)) {
+                    for (uint32_t k = area_start; k < area_end; k++) {
+                        pce_bit_set(rev->weak, k, 1);
+                        pce_bit_set(rev->data, k, 0);
+                    }
+                    marked = 1;
+                }
+                area_start = run_start;
+                area_end   = i;
+                runs       = 1;
+            }
+        }
+        zeros = 0;
+    }
+
+    if ((runs >= 2u) && ((area_end - area_start) >= PFI_HOLE_MIN) && ((area_end - area_start) <= PFI_HOLE_MAX)) {
+        for (uint32_t k = area_start; k < area_end; k++) {
+            pce_bit_set(rev->weak, k, 1);
+            pce_bit_set(rev->data, k, 0);
+        }
+        marked = 1;
+    }
+
+    return marked;
 }
 
 static int
@@ -928,13 +1109,24 @@ pfi_decode_track(pfi_img_t *img, int c, int h)
 
     if (dec->decoded)
         return 1;
-    if (!raw->present)
+    if (!raw->present || raw->failed)
         return 0;
+
+    const int lazy = (img->src.fetch != NULL);
+    if (lazy && (raw->pulse_cnt == 0)) {
+        const int step = (img->src_step > 0) ? img->src_step : 1;
+        if (img->src.fetch(img->src.priv, c * step, h, raw) || (raw->clock == 0) || (raw->pulse_cnt == 0)) {
+            pfi_raw_drop(raw);
+            raw->failed = 1;
+            pfi_log("PFI: No flux for track %d.%d\n", c, h);
+            return 0;
+        }
+    }
 
     pfi_dec_buf_t bit;
     pfi_dec_buf_init(&bit);
     int            have_rev0 = 0;
-    const uint32_t rate      = pfi_detect_track_rate(raw, &bit, &have_rev0);
+    const uint32_t rate      = pfi_detect_track_rate(raw, &bit, &have_rev0, img->max_clock);
     dec->bit_rate            = rate;
 
     const uint32_t available_revs = (raw->index_cnt >= 2u) ? (raw->index_cnt - 1u) : 1u;
@@ -964,16 +1156,11 @@ pfi_decode_track(pfi_img_t *img, int c, int h)
             continue;
         }
 
+        /* Weak bits come from revolutions that disagree (merged below).
+           A single pulse halfway between cells is ordinary jitter on a
+           real capture; PCE only flags those on request too. */
         memcpy(rev->data, bit.buf, byte_len);
-        memcpy(rev->weak, bit.weak, byte_len);
         rev->size_bits = size_bits;
-
-        for (uint32_t i = 0; i < size_bits; i++) {
-            if (pce_bit_get(rev->weak, i)) {
-                pce_bit_set(rev->data, i, 1);
-                dec->has_weak = 1;
-            }
-        }
 
         pfi_decode_clock_events(&bit, rate, &rev->bclk, &rev->bclk_cnt);
         dec->rev_cnt++;
@@ -981,19 +1168,33 @@ pfi_decode_track(pfi_img_t *img, int c, int h)
 
     pfi_dec_buf_free(&bit);
 
-    if (dec->rev_cnt == 0)
-        return 0;
+    /* A lazy source can supply the pulses again; don't keep them around. */
+    if (lazy)
+        pfi_raw_drop(raw);
 
-    if (dec->rev_cnt >= 2u) {
-        for (uint32_t r = 1u; r < dec->rev_cnt; r++)
-            pfi_merge_multi_rev_weak(&dec->revs[0], &dec->revs[r]);
-        const size_t byte_len = (dec->revs[0].size_bits + 7u) >> 3;
-        for (size_t i = 0; i < byte_len; i++) {
-            if (dec->revs[0].weak[i] != 0) {
-                dec->has_weak = 1;
-                img->has_weak = 1;
-                break;
-            }
+    if (dec->rev_cnt == 0) {
+        raw->failed = 1;
+        return 0;
+    }
+
+    /* The first revolution as decoded, for finding holes once weak bits
+       have been merged into it. */
+    const size_t rev0_len = (dec->revs[0].size_bits + 7u) >> 3;
+    uint8_t     *rev0_raw = (uint8_t *) malloc(rev0_len ? rev0_len : 1u);
+    if (rev0_raw != NULL)
+        memcpy(rev0_raw, dec->revs[0].data, rev0_len);
+
+    for (uint32_t r = 1u; r < dec->rev_cnt; r++)
+        pfi_merge_multi_rev_weak(&dec->revs[0], &dec->revs[r]);
+
+    pfi_mark_holes(&dec->revs[0], rev0_raw);
+    free(rev0_raw);
+
+    for (size_t i = 0; i < rev0_len; i++) {
+        if (dec->revs[0].weak[i] != 0) {
+            dec->has_weak = 1;
+            img->has_weak = 1;
+            break;
         }
     }
 
@@ -1001,9 +1202,120 @@ pfi_decode_track(pfi_img_t *img, int c, int h)
     dec->side_flags  = pce_side_flags_from_clock(rate, dec->revs[0].size_bits, is_mfm);
     dec->decoded     = 1;
 
-    if (rate > img->max_clock)
+    /* Only tracks with real sectors decide the disk's density. */
+    if ((pfi_scan_ids(dec->revs[0].data, dec->revs[0].size_bits, NULL) > 0) && (rate > img->max_clock))
         img->max_clock = rate;
+    if (rate > img->any_clock)
+        img->any_clock = rate;
 
+    return 1;
+}
+
+/* Cylinder number in the first ID field with a good CRC, or -1. */
+static int
+pfi_rev_first_id_cyl(const pfi_dec_rev_t *rev)
+{
+    int cyl;
+
+    pfi_scan_ids(rev->data, rev->size_bits, &cyl);
+    return cyl;
+}
+
+/* A 40-track disk captured in an 80-track drive has its tracks at the even
+   head positions, with the odd ones between tracks. */
+static int
+pfi_img_is_double_stepped(pfi_img_t *img, int only_even)
+{
+    static const int probe[] = { 2, 4, 6, 8, 10, 16, 20, 30 };
+    int              votes   = 0;
+
+    if (only_even)
+        return 1;
+
+    for (size_t i = 0; i < (sizeof(probe) / sizeof(probe[0])); i++) {
+        const int pc = probe[i];
+        if (pc > img->max_cyl)
+            break;
+        for (int h = 0; h < img->sides; h++) {
+            if (!img->raw[pc][h].present || !pfi_decode_track(img, pc, h))
+                continue;
+            const pfi_dec_trk_t *dec = &img->dec[pc][h];
+            const int            id  = pfi_rev_first_id_cyl(&dec->revs[0]);
+            if (id < 0)
+                continue;
+            if (id != (pc / 2))
+                return 0;
+            votes++;
+            break;
+        }
+    }
+
+    return (votes >= 2);
+}
+
+static void
+pfi_img_scan(pfi_img_t *img, int *any, int *head1, int *max_cyl, int *only_even)
+{
+    *any       = 0;
+    *head1     = 0;
+    *max_cyl   = 0;
+    *only_even = 1;
+
+    for (int c = 0; c < PFI_MAX_CYL; c++) {
+        for (int h = 0; h < PFI_MAX_HEAD; h++) {
+            if (!img->raw[c][h].present)
+                continue;
+            *any = 1;
+            if (h == 1)
+                *head1 = 1;
+            if (c > *max_cyl)
+                *max_cyl = c;
+            if (c & 1)
+                *only_even = 0;
+        }
+    }
+}
+
+/* Work out the geometry once all the tracks are known. */
+static int
+pfi_img_finish(pfi_img_t *img)
+{
+    int any, head1, max_cyl, only_even;
+
+    if (img->src_step < 1)
+        img->src_step = 1;
+
+    pfi_img_scan(img, &any, &head1, &max_cyl, &only_even);
+    if (!any)
+        return 0;
+
+    img->sides   = head1 ? 2 : 1;
+    img->max_cyl = max_cyl;
+
+    if ((max_cyl > 43) && pfi_img_is_double_stepped(img, only_even)) {
+        /* Keep the even head positions only. Even sources have already
+           moved down by the time their slot is reused, odd ones go. */
+        for (int c = 1; c < PFI_MAX_CYL; c++) {
+            for (int h = 0; h < PFI_MAX_HEAD; h++) {
+                pfi_raw_trk_free(&img->raw[c][h]);
+                pfi_dec_trk_free(&img->dec[c][h]);
+                if ((c * 2) < PFI_MAX_CYL) {
+                    img->raw[c][h] = img->raw[c * 2][h];
+                    img->dec[c][h] = img->dec[c * 2][h];
+                    memset(&img->raw[c * 2][h], 0, sizeof(pfi_raw_trk_t));
+                    memset(&img->dec[c * 2][h], 0, sizeof(pfi_dec_trk_t));
+                }
+            }
+        }
+        img->src_step *= 2;
+
+        pfi_img_scan(img, &any, &head1, &max_cyl, &only_even);
+        img->sides   = head1 ? 2 : 1;
+        img->max_cyl = max_cyl;
+        pfi_log("PFI: Double-stepped capture, using %d cylinders\n", max_cyl + 1);
+    }
+
+    img->track_width = (img->max_cyl > 43) ? 1 : 0;
     return 1;
 }
 
@@ -1029,7 +1341,8 @@ pfi_img_export_86f(pfi_img_t *img, FILE *d86f_fp)
         }
     }
 
-    const uint8_t  hole       = pce_disk_hole_from_clock(img->max_clock ? img->max_clock : 500000u);
+    const uint32_t disk_clock = img->max_clock ? img->max_clock : (img->any_clock ? img->any_clock : 500000u);
+    const uint8_t  hole       = pce_disk_hole_from_clock(disk_clock);
     const uint16_t disk_flags = (uint16_t) (0x1080u | (has_weak ? 1u : 0u) | ((uint16_t) hole << 1) |
                                             ((img->sides == 2) ? 8u : 0u));
     const uint32_t magic      = 0x46423638u;
@@ -1353,33 +1666,18 @@ pfi_export_86f_hook(void *priv, const char *fn)
     return ret;
 }
 
-void
-pfi_load(void *priv, char *fn)
+/* Hand a parsed image to the drive. */
+static void
+pfi_attach(fdd_drive_t *drv, pfi_t *dev, const char *fn)
 {
-    fdd_drive_t *drv = (fdd_drive_t *) priv;
-    pfi_t       *dev;
-
-    d86f_unregister(drv);
-    drv->writeprot = 1;
-
-    dev = (pfi_t *) calloc(1, sizeof(pfi_t));
-    if (dev == NULL)
-        goto fail;
-
-    dev->fp = plat_fopen(fn, "rb");
-    if (dev->fp == NULL)
-        goto fail_dev;
-
-    if (!pfi_parse_stream(dev->fp, &dev->img))
-        goto fail_dev;
-
     /* Decode track 0 to establish nominal hole/density and weak flag. */
     for (int h = 0; h < dev->img.sides; h++) {
         if (dev->img.raw[0][h].present)
             pfi_decode_track(&dev->img, 0, h);
     }
 
-    const uint8_t hole   = pce_disk_hole_from_clock(dev->img.max_clock ? dev->img.max_clock : 500000u);
+    const uint8_t hole   = pce_disk_hole_from_clock(dev->img.max_clock ? dev->img.max_clock :
+                                                    (dev->img.any_clock ? dev->img.any_clock : 500000u));
     dev->img.disk_flags  = (uint16_t) (0x1080u | (dev->img.has_weak ? 1u : 0u) | ((uint16_t) hole << 1) |
                                        ((dev->img.sides == 2) ? 8u : 0u) | 0x10u);
 
@@ -1413,17 +1711,111 @@ pfi_load(void *priv, char *fn)
 
     pfi_seek(drv, 0);
     pfi_log("PFI: Loaded %s (%d cyls, %d sides)\n", fn, dev->img.max_cyl + 1, dev->img.sides);
-    return;
+    (void) fn;
+}
 
-fail_dev:
-    pfi_img_free(&dev->img);
-    if (dev->fp != NULL)
-        fclose(dev->fp);
-    free(dev);
-fail:
+static void
+pfi_load_fail(fdd_drive_t *drv, pfi_t *dev)
+{
+    if (dev != NULL) {
+        pfi_img_free(&dev->img);
+        if (dev->fp != NULL)
+            fclose(dev->fp);
+        free(dev);
+    }
     drv->local = NULL;
     drv->empty = 1;
     memset(drv->image_path, 0, sizeof(drv->image_path));
+}
+
+void
+pfi_load(void *priv, char *fn)
+{
+    fdd_drive_t *drv = (fdd_drive_t *) priv;
+    pfi_t       *dev;
+
+    d86f_unregister(drv);
+    drv->writeprot = 1;
+
+    dev = (pfi_t *) calloc(1, sizeof(pfi_t));
+    if (dev == NULL) {
+        pfi_load_fail(drv, NULL);
+        return;
+    }
+
+    dev->fp = plat_fopen(fn, "rb");
+    if ((dev->fp == NULL) || !pfi_parse_stream(dev->fp, &dev->img)) {
+        pfi_load_fail(drv, dev);
+        return;
+    }
+
+    pfi_attach(drv, dev, fn);
+}
+
+/* Set up an image from a lazy flux source; the source is closed on failure. */
+static int
+pfi_flux_img_init(pfi_img_t *img, const pfi_flux_src_t *src)
+{
+    img->src      = *src;
+    img->src_step = 1;
+
+    for (int c = 0; c < PFI_MAX_CYL; c++) {
+        for (int h = 0; h < PFI_MAX_HEAD; h++)
+            img->raw[c][h].present = src->present[c][h];
+    }
+
+    if (!pfi_img_finish(img)) {
+        pfi_img_free(img);
+        return 0;
+    }
+    return 1;
+}
+
+void
+pfi_flux_load(void *priv, char *fn, const pfi_flux_src_t *src)
+{
+    fdd_drive_t *drv = (fdd_drive_t *) priv;
+    pfi_t       *dev;
+
+    d86f_unregister(drv);
+    drv->writeprot = 1;
+
+    dev = (pfi_t *) calloc(1, sizeof(pfi_t));
+    if (dev == NULL) {
+        if (src->close != NULL)
+            src->close(src->priv);
+        pfi_load_fail(drv, NULL);
+        return;
+    }
+
+    if (!pfi_flux_img_init(&dev->img, src)) {
+        pfi_load_fail(drv, dev);
+        return;
+    }
+
+    pfi_attach(drv, dev, fn);
+}
+
+int
+pfi_flux_convert_fp_to_86f(const pfi_flux_src_t *src, FILE *d86f_fp)
+{
+    pfi_img_t *img = (pfi_img_t *) calloc(1, sizeof(pfi_img_t));
+
+    if (img == NULL) {
+        if (src->close != NULL)
+            src->close(src->priv);
+        return 0;
+    }
+
+    if (!pfi_flux_img_init(img, src)) {
+        free(img);
+        return 0;
+    }
+
+    const int ret = (d86f_fp != NULL) ? pfi_img_export_86f(img, d86f_fp) : 0;
+    pfi_img_free(img);
+    free(img);
+    return ret;
 }
 
 void
