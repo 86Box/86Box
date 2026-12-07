@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-07 07:07+0000\n"
+"PO-Revision-Date: 2026-12-07 07:20+0000\n"
 "Last-Translator: bozoscum <bozoscum@users.noreply.weblate.86box.net>\n"
 "Language-Team: Chinese (Traditional Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hant/>\n"
@@ -1764,58 +1764,58 @@ msgid "Board ROM (8 KiB, two chips required)"
 msgstr "板載 ROM (8 KiB，需兩顆晶片)"
 
 msgid "IRQ 13 (PC-98 mouse clock)"
-msgstr ""
+msgstr "IRQ 13 (PC-98 滑鼠時脈)"
 
 msgid "Host SCSI ID"
-msgstr ""
+msgstr "主機 SCSI ID"
 
 msgid "DMA channel"
-msgstr ""
+msgstr "DMA 通道"
 
 msgid "Channel 0"
-msgstr ""
+msgstr "通道 0"
 
 msgid "Channel 2"
-msgstr ""
+msgstr "通道 2"
 
 msgid "Channel 3"
-msgstr ""
+msgstr "通道 3"
 
 msgid "Port base (JP6A4)"
-msgstr ""
+msgstr "埠基底位址 (JP6A4)"
 
 msgid "Interrupt level (JP6A1/JP6A3)"
-msgstr ""
+msgstr "中斷層級 (JP6A1/JP6A3)"
 
 msgid "Sound BIOS address (JP6A2)"
-msgstr ""
+msgstr "音訊 BIOS 位址 (JP6A2)"
 
 msgid "Port base (SW1)"
-msgstr ""
+msgstr "埠基底位址 (SW1)"
 
 msgid "Interrupt level (SW3/SW4)"
-msgstr ""
+msgstr "中斷層級 (SW3/SW4)"
 
 msgid "Chibi-oto ADPCM memory (256 KiB)"
-msgstr ""
+msgstr "Chibi-oto ADPCM 記憶體 (256 KiB)"
 
 msgid "Sound BIOS at CC000H (SW2)"
-msgstr ""
+msgstr "音訊 BIOS 位於 CC000H (SW2)"
 
 msgid "Port base"
-msgstr ""
+msgstr "埠基底位址"
 
 msgid "Interrupt level"
-msgstr ""
+msgstr "中斷層級"
 
 msgid "Sound BIOS address"
-msgstr ""
+msgstr "音訊 BIOS 位址"
 
 msgid "20 MB (8-head)"
-msgstr ""
+msgstr "20 MB (8 磁頭)"
 
 msgid "20 MB (4-head)"
-msgstr ""
+msgstr "20 MB (4 磁頭)"
 
 msgid "Graphics GDC clock (SW2-8)"
 msgstr "圖形 GDC 時脈 (SW2-8)"
