@@ -3246,7 +3246,6 @@ pc98_mb_init(const device_t *info)
         pit_devs[0]                  = pit_classic_intf;
     }
     pc98_baud_mb     = d;
-    d->pit->dev_priv = d;
     pit_devs[0].data = d->pit;
 
     d->fdc = (fdc_t *) device_add(&fdc_pc98_device);
