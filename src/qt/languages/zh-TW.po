@@ -693,6 +693,15 @@ msgstr "Voodoo:"
 msgid "Keyboard:"
 msgstr "鍵盤:"
 
+msgid "Key repeat:"
+msgstr ""
+
+msgid "Whether held keys repeat as the emulated keyboard repeats them, on emulated time, or as the host's key repeat sends them."
+msgstr ""
+
+msgid "Emulated keyboard"
+msgstr ""
+
 msgid "Keyboard"
 msgstr "鍵盤"
 

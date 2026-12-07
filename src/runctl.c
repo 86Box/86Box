@@ -69,6 +69,7 @@ static uint64_t    emu_us;
 static uint64_t    host_us;
 
 static atomic_int mode = RUN_MODE_REALTIME; /* effective; written under the lock */
+static atomic_int fast_forwarding;          /* user_mode is fast and no step override; under the lock */
 
 /* What each claim ignores and owns (see runctl.h). */
 #define AUTOMATION_IGNORES (RUN_PAUSE_USER | RUN_PAUSE_FOCUS | RUN_PAUSE_REMOTE | RUN_PAUSE_DIALOG | RUN_PAUSE_MESSAGE)
@@ -294,6 +295,7 @@ change_locked(change_t c)
     user_mode = new_user_mode;
     step_fast = new_step_fast;
     atomic_store_explicit(&mode, new_mode, memory_order_relaxed);
+    atomic_store_explicit(&fast_forwarding, (new_user_mode == RUN_MODE_FAST) && !new_step_fast, memory_order_relaxed);
     if (visible)
         epoch++;
     write_end();
@@ -458,6 +460,12 @@ int
 runctl_can_toggle_fast_forward(const run_status_t *st)
 {
     return can_toggle_mode(st->claims);
+}
+
+int
+runctl_fast_forwarding(void)
+{
+    return atomic_load_explicit(&fast_forwarding, memory_order_relaxed);
 }
 
 run_mode_t

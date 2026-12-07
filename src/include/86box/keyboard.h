@@ -183,6 +183,12 @@ extern "C" {
 
 extern int     keyboard_type;
 
+/* Where held keys repeat from: the emulated keyboard's own typematic, on
+   emulated time (the default), or the host's key repeat, as it arrives. */
+#define KEYBOARD_REPEAT_EMULATED 0
+#define KEYBOARD_REPEAT_HOST     1
+extern int     keyboard_repeat_mode;
+
 extern uint8_t keyboard_mode;
 extern int     keyboard_scan;
 
@@ -190,6 +196,24 @@ extern uint16_t scancode_map[768];
 extern uint16_t scancode_config_map[768];
 
 extern void (*keyboard_send)(uint16_t val);
+
+/* Typematic of keyboards fed through keyboard_send: the last key pressed
+   repeats its make codes after delay_us, then every period_us, on emulated
+   time. keyboard_init() sets 500 ms / 100 ms; a delay of 0 means the
+   keyboard doesn't repeat. */
+extern void     keyboard_set_repeat(uint32_t delay_us, uint32_t period_us);
+/* The AT/PS/2 Set Typematic Rate/Delay (F3h) parameter byte. */
+extern void     keyboard_set_typematic(uint8_t rate);
+/* Called by the CPU thread after each block: starts or stops the repeat for
+   keys the UI thread pressed or released. */
+extern void     keyboard_repeat_poll(void);
+/* Host-time pacing for repeat, for keyboards with timers of their own. While
+   fast forward is on, a repeat is due only once interval_us of host time has
+   also passed since *last_ms (plat_get_ticks()); keyboard_repeat_host_start()
+   marks the start of the wait. Due updates *last_ms. */
+extern void     keyboard_repeat_host_start(uint32_t *last_ms);
+extern int      keyboard_repeat_host_due(uint32_t *last_ms, uint32_t interval_us);
+
 extern void kbd_adddata_xt_common(uint16_t val);
 extern void kbd_adddata_process(uint16_t val, void (*adddata)(uint16_t val));
 extern void kbd_adddata_process_10x(uint16_t val, void (*adddata)(uint16_t val));
