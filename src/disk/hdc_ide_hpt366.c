@@ -491,6 +491,7 @@ hpt370_pci_write(int func, int addr, UNUSED(int len), uint8_t val, void *priv)
             hpt370_ide_handler(dev, 0);
             hpt370_ide_handler(dev, 1);
             hpt370_bm_handler(dev);
+            hpt366_bios_handler(dev);
             break;
         case 0x05:
             regs[addr] = val & 0x01;
@@ -533,6 +534,18 @@ hpt370_pci_write(int func, int addr, UNUSED(int len), uint8_t val, void *priv)
             regs[addr] = val;
             hpt370_bm_handler(dev);
             break;
+        case 0x30:
+            regs[addr] = val & 0x01;
+            hpt366_bios_handler(dev);
+            break;
+        case 0x32:
+            regs[addr] = val & 0xfe;
+            hpt366_bios_handler(dev);
+            break;
+        case 0x33:
+            regs[addr] = val;
+            hpt366_bios_handler(dev);
+            break;
         case 0x40 ... 0x4f:
             regs[addr] = val;
             break;
@@ -574,6 +587,8 @@ hpt370_pci_read(int func, int addr, UNUSED(int len), void *priv)
 
     if (func > 0)
         return 0xff;
+
+    hpt366_log("HPT370 PCI read  %02X = %02X\n", addr, dev->regs[0][addr & 0xff]);
 
     return dev->regs[0][addr & 0xff];
 }
