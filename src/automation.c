@@ -84,6 +84,7 @@ typedef int sock_t;
 #include <86box/thread.h>
 #include <86box/ui.h>
 #include <86box/video.h>
+#include <86box/vid_svga.h>
 #include <86box/vid_pc98.h>
 #include <86box/version.h>
 #include <86box/nvr.h>
@@ -489,7 +490,8 @@ is_pc98(void)
 static int
 text_screen(text_info_t *ti)
 {
-    int page;
+    uint32_t base;
+    int      page;
 
     if (is_pc98()) {
         ti->mode = -1;
@@ -498,9 +500,26 @@ text_screen(text_info_t *ti)
                                       &ti->cols, &ti->rows, &ti->cur_row, &ti->cur_col);
     }
 
+    /* The BIOS's mode number says text only for modes 0-3 and 7: a VESA
+       text mode (132x25, 80x60, ...) has a number of the video BIOS's own.
+       An SVGA tells from its registers instead. Mode 7 stays at B0000h,
+       as it may be an MDA next to the SVGA. */
     ti->mode = peek_phys(0x449) & 0x7f;
-    if ((ti->mode > 3) && (ti->mode != 7))
-        return 0;
+    if (ti->mode == 7)
+        base = 0xb0000;
+    else {
+        switch (svga_text_mode(&base)) {
+            case 0:
+                return 0;
+            case 1:
+                break;
+            default:
+                if (ti->mode > 3)
+                    return 0;
+                base = 0xb8000;
+                break;
+        }
+    }
     ti->cols = peek_phys(0x44a) | (peek_phys(0x44b) << 8);
     ti->rows = peek_phys(0x484) + 1;
     if ((ti->cols < 40) || (ti->cols > SCREEN_COLS))
@@ -510,7 +529,7 @@ text_screen(text_info_t *ti)
     page        = peek_phys(0x462) & 7;
     ti->cur_col = peek_phys(0x450 + (page * 2));
     ti->cur_row = peek_phys(0x451 + (page * 2));
-    ti->base    = ((ti->mode == 7) ? 0xb0000 : 0xb8000) + (peek_phys(0x44e) | (peek_phys(0x44f) << 8));
+    ti->base    = base + (peek_phys(0x44e) | (peek_phys(0x44f) << 8));
     for (int r = 0; r < ti->rows; r++) {
         for (int c = 0; c < ti->cols; c++) {
             screen_chars[r][c] = peek_phys(ti->base + (((r * ti->cols) + c) * 2));
