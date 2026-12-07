@@ -371,6 +371,7 @@ test_vendor_check_register(void *dev)
     /* Both the board BIOS (0x55 -> 0xAA) and the NetWare 3.11J PC98SCSI
        driver (0xA5 -> 0x5A) use indirect register 0x32 as a one's
        complement vendor-check scratch byte. */
+    CHECK(read_reg(dev, 0x32) == 0x02);
     write_reg(dev, 0x32, 0x55);
     CHECK(read_reg(dev, 0x32) == 0xaa);
     write_reg(dev, 0x32, 0xa5);

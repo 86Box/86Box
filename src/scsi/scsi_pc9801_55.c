@@ -206,6 +206,8 @@ pc98_55_reset(void *priv)
 
     timer_stop(&dev->timer);
     dma_set_drq(dev->dma_channel, 0);
+    /* Power-on/reset readback of the inverted vendor-check latch. */
+    dev->reg32            = 0x02;
     dev->memory_bank      = 0;
     dev->board_dma_status = 0;
     pc98_55_reset_wd_idle(dev, 1);
