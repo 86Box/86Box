@@ -170,7 +170,7 @@ typedef struct {
     int32_t buffer[MUSICBUFLEN * 2];
 
     /* The core belongs to the worker. */
-    struct fm_worker_t *worker;
+    struct snd_worker_t *worker;
     pc_timer_t          advance_timer;
 } nuked_opl2_drv_t;
 
