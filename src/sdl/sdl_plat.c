@@ -27,7 +27,6 @@
 #include "cpu.h"
 
 #include "sdl_render.h"
-#include "sdl_status.h"
 
 /*
  * File system manipulation
@@ -482,10 +481,14 @@ plat_power_off(void)
     runctl_request_stop();
 }
 
-/* Run state changes (runctl.h): mark the status while paused. */
+/* Run state changes (runctl.h): mark the title while paused. */
 void
 ui_notify(int what)
 {
+    static char oldtitle[512];
+    static int  was_paused = 0;
+    char        title[512];
+
     if (what == UI_NOTIFY_SPEED) {
         ui_emu_status(runctl_speed());
         return;
@@ -499,7 +502,19 @@ ui_notify(int what)
     if (what != UI_NOTIFY_RUN_STATE)
         return;
 
-    sdl_status_set_paused(runctl_state() == RUN_PAUSED);
+    const int paused = (runctl_state() == RUN_PAUSED);
+    if (paused == was_paused)
+        return;
+    was_paused = paused;
+
+    if (paused) {
+        strncpy(oldtitle, ui_window_title(NULL), sizeof(oldtitle) - 1);
+        strcpy(title, oldtitle);
+        strcat(title, " - PAUSED");
+        ui_window_title(title);
+    } else {
+        ui_window_title(oldtitle);
+    }
 }
 
 char *

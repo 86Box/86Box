@@ -19,6 +19,8 @@
  */
 #include <atomic>
 #include <cstdio>
+#include <cstring>
+#include <mutex>
 #include "sdl_compat.h"
 
 #include "imgui.h"
@@ -30,7 +32,6 @@
 #include <86box/plat.h>
 
 #include "sdl_imgui.h"
-#include "sdl_status.h"
 #include "sdl_ui.h"
 
 extern "C" {
@@ -51,6 +52,10 @@ static bool              sdl_ui_fullscreen     = false;
 static bool              sdl_ui_bar_pressed    = false;
 static std::atomic<bool> sdl_ui_redraw_pending { false };
 static Uint32            sdl_ui_last_present   = 0;
+
+/* Set from the speed timer and the pausing thread, drawn on the event thread. */
+static std::mutex        sdl_ui_status_mutex;
+static char              sdl_ui_status_text[512] = { 0 };
 
 void
 sdl_ui_init(void)
@@ -172,8 +177,11 @@ sdl_ui_draw_status_bar(void)
                  | ImGuiWindowFlags_NoInputs);
 
     /* The same line the window title shows without the UI, as is. */
-    char line[512];
-    sdl_status_format(line, sizeof(line));
+    char line[sizeof(sdl_ui_status_text)];
+    {
+        std::lock_guard<std::mutex> lock(sdl_ui_status_mutex);
+        std::memcpy(line, sdl_ui_status_text, sizeof(line));
+    }
 
     ImDrawList  *draw   = ImGui::GetWindowDrawList();
     const ImU32  text   = ImGui::GetColorU32(ImGuiCol_Text);
@@ -205,6 +213,16 @@ sdl_ui_present(void)
         return;
     sdl_ui_draw_status_bar();
     sdl_imgui_end_frame(sdl_ui_ctx);
+}
+
+void
+sdl_ui_set_status_text(const char *text)
+{
+    {
+        std::lock_guard<std::mutex> lock(sdl_ui_status_mutex);
+        std::snprintf(sdl_ui_status_text, sizeof(sdl_ui_status_text), "%s", text);
+    }
+    sdl_ui_request_redraw();
 }
 
 void

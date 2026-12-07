@@ -9,7 +9,6 @@
 #include <86box/version.h>
 
 #include "sdl_osd.h"
-#include "sdl_status.h"
 
 int
 ui_msgbox(int flags, char *message)
@@ -163,10 +162,11 @@ ui_sb_mt32lcd(UNUSED(char *str))
     /* No-op. */
 }
 
+extern void update_mouse_msg(void);
 void
 ui_hard_reset_completed(void)
 {
-    sdl_status_update_machine();
+    update_mouse_msg();
 }
 
 void

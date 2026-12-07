@@ -43,6 +43,10 @@ extern int sdl_ui_handle_event(const SDL_Event *event, int osd_open);
  * the OSD. Event thread only. */
 extern void sdl_ui_present(void);
 
+/* Provisional: the text the window title used to carry, shown verbatim in
+ * the status bar. Any thread. */
+extern void sdl_ui_set_status_text(const char *text);
+
 /* Ask for the UI to be drawn again even if no guest frame comes. Any thread. */
 extern void sdl_ui_request_redraw(void);
 

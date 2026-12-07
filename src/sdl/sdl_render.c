@@ -23,7 +23,6 @@
 #include "sdl_render.h"
 #include "sdl_osd.h"
 #include "sdl_shader.h"
-#include "sdl_status.h"
 #ifdef USE_SDL_IMGUI_UI
 #    include "sdl_ui.h"
 #endif
@@ -65,6 +64,7 @@ int                 resize_pending    = 0;
 int                 resize_w          = 0;
 int                 resize_h          = 0;
 static void        *pixeldata         = NULL;
+static char         mouse_msg[3][300];
 
 
 void sdl_reinit_texture(void);
@@ -605,6 +605,25 @@ plat_vidapi(UNUSED(const char *api))
     return 0;
 }
 
+#ifdef USE_SDL_IMGUI_UI
+/* As the Qt frontend: the VM's name, without a stray closing quote. */
+static void
+sdl_set_qt_title(void)
+{
+    char   name[sizeof(vm_name)];
+    char   title[sizeof(vm_name) + 64];
+    size_t len;
+
+    snprintf(name, sizeof(name), "%s", vm_name);
+    len = strlen(name);
+    if ((len > 0) && ((name[len - 1] == '"') || (name[len - 1] == '\'')))
+        name[len - 1] = '\0';
+
+    snprintf(title, sizeof(title), "%s - %s %s", name, EMU_NAME, EMU_VERSION_FULL);
+    SDL_SetWindowTitle(sdl_win, title);
+}
+#endif
+
 static int
 sdl_init_common(int flags)
 {
@@ -645,11 +664,13 @@ sdl_init_common(int flags)
     use_window_pos = (strncasecmp(SDL_GetCurrentVideoDriver(), "wayland", 7) != 0) && window_remember;
 
     sdl_mutex = SDL_CreateMutex();
-    sdl_status_init();
     sdl_win   = SDLCompat_CreateWindow("86Box",
                                          use_window_pos ? window_x : SDL_WINDOWPOS_CENTERED,
                                          use_window_pos ? window_y : SDL_WINDOWPOS_CENTERED,
                                          scrnsz_x, scrnsz_y, window_flags);
+#ifdef USE_SDL_IMGUI_UI
+    sdl_set_qt_title();
+#endif
     sdl_set_fs(video_fullscreen);
     if (!(video_fullscreen & 1)) {
         if (vid_resize & 2)
@@ -740,6 +761,39 @@ plat_resize(int w, int h, UNUSED(int monitor_index))
     SDL_UnlockMutex(sdl_mutex);
 }
 
+void
+update_mouse_msg(void)
+{
+    char        cpufamily[128];
+    char       *cp;
+    const int   release_buttons = mouse_get_release_buttons();
+    const char *release_msg;
+
+    if (release_buttons & MOUSE_RELEASE_MIDDLE)
+        release_msg = "Press CTRL-SHIFT-G or middle button to release mouse";
+    else if (release_buttons & MOUSE_RELEASE_THUMB)
+        release_msg = "Press CTRL-SHIFT-G or side button to release mouse";
+    else
+        release_msg = "Press CTRL-SHIFT-G to release mouse";
+
+    if (!cpu_override)
+        strncpy(cpufamily, cpu_f->name, sizeof(cpufamily) - 1);
+    else
+        snprintf(cpufamily, sizeof(cpufamily), "[U] %s", cpu_f->name);
+
+    cp = strchr(cpufamily, '(');
+    if (cp) /* remove parentheses */
+        *(cp - 1) = '\0';
+    snprintf(mouse_msg[0], sizeof(mouse_msg[0]), "%s v%s - %%i%%%% - %s - %s/%s - %s",
+             EMU_NAME, EMU_VERSION_FULL, machine_getname(machine), cpufamily, cpu_s->name,
+             "Click to capture mouse");
+    snprintf(mouse_msg[1], sizeof(mouse_msg[1]), "%s v%s - %%i%%%% - %s - %s/%s - %s",
+             EMU_NAME, EMU_VERSION_FULL, machine_getname(machine), cpufamily, cpu_s->name,
+             release_msg);
+    snprintf(mouse_msg[2], sizeof(mouse_msg[2]), "%s v%s - %%i%%%% - %s - %s/%s",
+             EMU_NAME, EMU_VERSION_FULL, machine_getname(machine), cpufamily, cpu_s->name);
+}
+
 char    sdl_win_title[512] = EMU_NAME;
 SDL_Mutex *titlemtx           = NULL;
 
@@ -758,19 +812,27 @@ ui_window_title(char *str)
 {
     if (!str)
         return sdl_win_title;
-#ifdef __APPLE__
+#ifdef USE_SDL_IMGUI_UI
+    /* Provisional: the UI shows what the title used to in its status bar,
+       and the title stays as set by sdl_set_qt_title(). */
+    memset(sdl_win_title, 0, sizeof(sdl_win_title));
+    strncpy(sdl_win_title, str, sizeof(sdl_win_title) - 1);
+    sdl_ui_set_status_text(sdl_win_title);
+#else
+#    ifdef __APPLE__
     if (eventthread == SDL_GetCurrentThreadID())
-#endif
+#    endif
     {
         memset(sdl_win_title, 0, sizeof(sdl_win_title));
         strncpy(sdl_win_title, str, sizeof(sdl_win_title) - 1);
         ui_window_title_real();
         return str;
     }
-#ifdef __APPLE__
+#    ifdef __APPLE__
     memset(sdl_win_title, 0, sizeof(sdl_win_title));
     strncpy(sdl_win_title, str, sizeof(sdl_win_title) - 1);
     title_set = 1;
+#    endif
 #endif
     return str;
 }
@@ -778,7 +840,10 @@ ui_window_title(char *str)
 void
 ui_emu_status(int speed_percent)
 {
-    sdl_status_set_speed(speed_percent);
+    int mouse_msg_idx = ((mouse_type == MOUSE_TYPE_NONE) || (mouse_input_mode >= 1)) ? 2 : !!mouse_capture;
+    char temp[200];
+    snprintf(temp, sizeof(temp), mouse_msg[mouse_msg_idx], speed_percent);
+    ui_window_title(temp);
 }
 
 void
