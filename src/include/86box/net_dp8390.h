@@ -171,7 +171,9 @@ typedef struct dp8390_t {
     uint8_t sink_buffer[4096];
 
     uint8_t macaddr[32];  /* ASIC ROM'd MAC address, even bytes */
-    uint8_t macaddr_size, /* Defaults to 16 but can be 32 */
+    uint8_t prom[32];     /* Optional exact PROM image; 0 = synthesize */
+    uint8_t prom_size,    /* 0 = no exact PROM image */
+        macaddr_size,     /* Defaults to 16 but can be 32 */
         flags,            /* Flags affecting some behaviors. */
         id0,              /* 0x50 for the Realtek NIC's, otherwise
                              0xFF. */
@@ -210,6 +212,7 @@ extern uint32_t dp8390_page2_read(dp8390_t *dev, uint32_t off, unsigned int len)
 extern void     dp8390_page2_write(dp8390_t *dev, uint32_t off, uint32_t val, unsigned len);
 
 extern void dp8390_set_defaults(dp8390_t *dev, uint8_t flags);
+extern void dp8390_set_prom(dp8390_t *dev, const uint8_t *prom, uint8_t size);
 extern void dp8390_mem_alloc(dp8390_t *dev, uint32_t start, uint32_t size);
 extern void dp8390_set_id(dp8390_t *dev, uint8_t id0, uint8_t id1);
 extern void dp8390_reset(dp8390_t *dev);
