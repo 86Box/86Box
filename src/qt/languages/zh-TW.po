@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-07 04:53+0000\n"
+"PO-Revision-Date: 2026-12-07 05:23+0000\n"
 "Last-Translator: bozoscum <bozoscum@users.noreply.weblate.86box.net>\n"
 "Language-Team: Chinese (Traditional Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hant/>\n"
@@ -264,15 +264,17 @@ msgstr "圖像"
 
 msgid "Virtual TV stations received by emulated TV tuners,\nsuch as the ones on the 3dfx Voodoo3 3500 TV and Bt848 cards."
 msgstr ""
+"虛擬電視台由被模擬的電視選台器接收，\n"
+"如同 3dfx Voodoo3 3500 TV 及採用 Bt848 的視訊擷取卡。"
 
 msgid "Raw YUYV video"
-msgstr ""
+msgstr "原始 YUYV 視訊"
 
 msgid "Video files"
-msgstr ""
+msgstr "視訊檔案"
 
 msgid "Channel %1"
-msgstr ""
+msgstr "頻道 %1"
 
 msgid "Cable %1"
 msgstr ""
