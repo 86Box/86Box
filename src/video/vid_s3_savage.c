@@ -138,6 +138,8 @@ s3_savage_vblank_start(svga_t *svga)
 {
     savage_t *dev = (savage_t *) svga->priv;
 
+    dev->vblank_count++;
+    s3_savage_streams_vblank(dev);
     s3_savage_engine_vblank(dev);
     dev->subsys_stat |= INT_VSY;
     s3_savage_update_irqs(dev);
@@ -381,6 +383,12 @@ s3_savage_out(uint16_t addr, uint8_t val, void *priv)
                     s3_savage_updatemapping(dev);
                     break;
                 case 0x51:
+                    if (val & 0x80) {
+                        dev->streams.erl_pri_pending = 1;
+                        dev->streams.erl_sec_pending = 1;
+                        svga->crtc[0x51] &= ~0x80;
+                        val &= ~0x80; /* do not trigger svga_recalctimings solely for ERL strobe */
+                    }
                     s3_savage_update_bank(dev);
                     break;
 
@@ -881,7 +889,7 @@ s3_savage_update_display_start(savage_t *dev)
           (((svga->crtc[0x67] & 0x0c) == 0x0c) && (dev->streams.pri_stride & 0x1fff))))
         return; /* the CRTC start address drives the display */
 
-    base                = (dev->streams.buffer_ctrl & 1) ? dev->streams.pri_fb1 : dev->streams.pri_fb0;
+    base                = s3_savage_primary_addr(dev);
     svga->memaddr_latch = (base & dev->vram_mask) >> 2;
     svga->fullchange    = changeframecount;
     s3_savage_display_tiling(dev);
@@ -889,10 +897,94 @@ s3_savage_update_display_start(savage_t *dev)
         svga_recalctimings(svga);
 }
 
+static inline uint32_t
+s3_savage_read_pri_px(const savage_t *dev, const svga_t *svga, int x, int y, uint32_t base, uint32_t pitch)
+{
+    uint32_t mask = dev->vram_mask;
+    const uint8_t *vram = svga->vram;
+    uint32_t a;
+    uint32_t col;
+
+    if (dev->disp_tile_bpb)
+        a = (base + savage_tile_offset(x, y, dev->disp_tile_bpb, dev->disp_tile_width ? dev->disp_tile_width : 1)) & mask;
+    else {
+        int bpb = (svga->bpp == 15) ? 2 : (svga->bpp >> 3);
+
+        a = (base + (uint32_t) y * pitch + (uint32_t) x * (uint32_t) bpb) & mask;
+    }
+
+    switch (svga->bpp) {
+        case 8:
+            col = svga->pallook[vram[a]];
+            break;
+        case 15:
+            col = video_15to32[*(const uint16_t *) &vram[a & ~1u] & 0x7fff];
+            break;
+        case 16:
+            col = video_16to32[*(const uint16_t *) &vram[a & ~1u]];
+            break;
+        case 24:
+            col = vram[a] | (vram[(a + 1) & mask] << 8) | (vram[(a + 2) & mask] << 16);
+            break;
+        default:
+            col = *(const uint32_t *) &vram[a & ~3u] & 0xffffff;
+            break;
+    }
+    if (svga->lut_map && (svga->bpp > 8))
+        col = s3_savage_lut(svga, col);
+    return col & 0xffffff;
+}
+
+static void
+s3_savage_render_pri_2x(svga_t *svga)
+{
+    savage_t *dev   = (savage_t *) svga->priv;
+    int       psfc  = (dev->streams.pri_ctrl >> 28) & 7;
+    uint32_t  base  = (svga->memaddr_latch << 2) & dev->vram_mask;
+    uint32_t  pitch = svga->rowoffset << 3;
+    int       src_y = svga->displine >> 1;
+    int       src_w = svga->hdisp >> 1;
+    uint32_t *p;
+
+    if (dev->flip_sync_pending) {
+        dev->flip_sync_pending = 0;
+        s3_savage_3d_wait_job(dev, dev->flip_sync_job);
+    }
+
+    if (((svga->displine + svga->y_add) < 0) || (svga->monitor->target_buffer == NULL) ||
+        (svga->monitor->target_buffer->line[svga->displine + svga->y_add] == NULL))
+        return;
+
+    p = &svga->monitor->target_buffer->line[svga->displine + svga->y_add][svga->x_add];
+    if (svga->firstline_draw == 2000)
+        svga->firstline_draw = svga->displine;
+    svga->lastline_draw = svga->displine;
+
+    for (int x = 0; x < src_w; x++) {
+        uint32_t c0 = s3_savage_read_pri_px(dev, svga, x, src_y, base, pitch);
+
+        p[x << 1] = c0;
+        if ((psfc == 2) && ((x + 1) < src_w)) {
+            uint32_t c1 = s3_savage_read_pri_px(dev, svga, x + 1, src_y, base, pitch);
+            uint32_t r  = (((c0 >> 16) & 0xff) + ((c1 >> 16) & 0xff)) >> 1;
+            uint32_t g  = (((c0 >> 8) & 0xff) + ((c1 >> 8) & 0xff)) >> 1;
+            uint32_t b  = ((c0 & 0xff) + (c1 & 0xff)) >> 1;
+
+            p[(x << 1) + 1] = (r << 16) | (g << 8) | b;
+        } else {
+            p[(x << 1) + 1] = c0;
+        }
+    }
+    if (svga->hdisp & 1)
+        p[svga->hdisp - 1] = s3_savage_read_pri_px(dev, svga, src_w, src_y, base, pitch);
+}
+
 static void
 s3_savage_recalctimings(svga_t *svga)
 {
     savage_t *dev = (savage_t *) svga->priv;
+    int       streams_mode = (svga->crtc[0x67] >> 2) & 3;
+    int       psfc         = (dev->streams.pri_ctrl >> 28) & 7;
     double    freq;
     int       m;
     int       n;
@@ -924,7 +1016,7 @@ s3_savage_recalctimings(svga_t *svga)
     }
     if (svga->crtc[0x43] & 0x80)
         svga->dots_per_clock = ((svga->seqregs[1] & 1) ? 16 : 18);
-    if ((svga->crtc[0x33] & 0x20) || ((svga->crtc[0x67] & 0x0c) == 0x0c))
+    if ((svga->crtc[0x33] & 0x20) || (streams_mode == 3))
         svga->dots_per_clock = (svga->seqregs[1] & 8) ? 16 : 8;
 
     svga->htotal = svga->crtc[0] + ((svga->crtc[0x5d] & 0x01) ? 0x100 : 0);
@@ -993,7 +1085,7 @@ s3_savage_recalctimings(svga_t *svga)
         svga->clock = (cpuclock * (float) (1ULL << 32)) / freq;
     }
 
-    if ((svga->crtc[0x33] & 0x20) || ((svga->crtc[0x67] & 0x0c) == 0x0c)) {
+    if ((svga->crtc[0x33] & 0x20) || (streams_mode == 3)) {
         svga->hblankstart              = (((svga->crtc[0x5d] & 0x02) >> 1) << 8) + svga->crtc[1];
         svga->hblank_end_val           = svga->htotal - 1;
         svga->monitor->mon_overscan_y = 0;
@@ -1005,16 +1097,6 @@ s3_savage_recalctimings(svga_t *svga)
     }
     svga->hblank_ext = (svga->crtc[0x5d] & 0x08) ? 64 : 0;
     svga->hsync_ext  = (svga->crtc[0x5d] & 0x20) ? 32 : 0;
-    /* Only a new display size or overscan needs the monitor resized; mode
-       sets, flips and DPMS changes recalculate the timings far more often. */
-    if ((svga->hdisp != dev->last_hdisp) || (svga->dispend != dev->last_dispend) ||
-        (svga->monitor->mon_overscan_x != dev->last_ovx) || (svga->monitor->mon_overscan_y != dev->last_ovy)) {
-        dev->last_hdisp   = svga->hdisp;
-        dev->last_dispend = svga->dispend;
-        dev->last_ovx     = svga->monitor->mon_overscan_x;
-        dev->last_ovy     = svga->monitor->mon_overscan_y;
-        video_force_resize_set_monitor(1, svga->monitor_index);
-    }
 
     /* Display start address: CR0C/0D + CR69[6:0]. */
     svga->memaddr_latch |= ((svga->crtc[0x69] & 0x7f) << 16);
@@ -1029,10 +1111,68 @@ s3_savage_recalctimings(svga_t *svga)
 
     svga->lowres = !((svga->gdcreg[5] & 0x40) && (svga->crtc[0x3a] & 0x10));
 
+    /* With Streams Processor enabled, primary stream format comes from MM8180[26:24]
+       rather than CR67[7:4]. */
+    if ((streams_mode == 3) || ((streams_mode == 1) && !svga->lowres)) {
+        switch ((dev->streams.pri_ctrl >> 24) & 7) {
+            case 0:
+                svga->bpp = 8;
+                break;
+            case 1:
+                svga->bpp = 32; /* 4-bit Alpha RGB (AAAAxxxx.8.8.8) */
+                break;
+            case 3:
+                svga->bpp = 15;
+                break;
+            case 5:
+                svga->bpp = 16;
+                break;
+            case 6:
+                svga->bpp = 24;
+                break;
+            case 7:
+                svga->bpp = 32;
+                break;
+            default:
+                svga->bpp = 8;
+                break;
+        }
+    } else {
+        switch (svga->crtc[0x67] >> 4) {
+            case 0x02:
+            case 0x03:
+                svga->bpp = 15;
+                break;
+            case 0x04:
+            case 0x05:
+                svga->bpp = 16;
+                break;
+            case 0x07:
+                svga->bpp = 24;
+                break;
+            case 0x0d:
+                svga->bpp = 32;
+                break;
+            default:
+                svga->bpp = 8;
+                break;
+        }
+    }
+
+    if ((streams_mode == 3) && !svga->lowres && dev->streams.pri_size) {
+        uint32_t pri_w = ((dev->streams.pri_size >> 16) & 0x7ff) + 1;
+        uint32_t pri_h = dev->streams.pri_size & 0x7ff;
+
+        if (pri_w > 1)
+            svga->hdisp = (int) pri_w;
+        if (pri_h && ((int) pri_h < svga->dispend))
+            svga->dispend = (int) pri_h;
+    }
+
     if ((svga->crtc[0x69] & 0x80) ||
-        (((svga->crtc[0x67] & 0x0c) == 0x0c) && (dev->streams.pri_stride & 0x1fff))) {
-        /* The primary stream registers (MM81C0/MM81C8) drive the display. */
-        uint32_t base = (dev->streams.buffer_ctrl & 1) ? dev->streams.pri_fb1 : dev->streams.pri_fb0;
+        ((streams_mode == 3) && (dev->streams.pri_stride & 0x1fff))) {
+        /* The primary stream registers (MM81C0/MM81C4/MM81C8) drive the display. */
+        uint32_t base   = s3_savage_primary_addr(dev);
         uint32_t stride = dev->streams.pri_stride & 0x1fff;
 
         svga->memaddr_latch = (base & dev->vram_mask) >> 2;
@@ -1077,6 +1217,20 @@ s3_savage_recalctimings(svga_t *svga)
             dev->disp_tile_dblx = 1;
             svga->hdisp <<= 1;
         }
+    }
+
+    if ((streams_mode == 3) && !svga->lowres && ((psfc == 1) || (psfc == 2)))
+        svga->render = s3_savage_render_pri_2x;
+
+    /* Only a new display size or overscan needs the monitor resized; mode
+       sets, flips and DPMS changes recalculate the timings far more often. */
+    if ((svga->hdisp != dev->last_hdisp) || (svga->dispend != dev->last_dispend) ||
+        (svga->monitor->mon_overscan_x != dev->last_ovx) || (svga->monitor->mon_overscan_y != dev->last_ovy)) {
+        dev->last_hdisp   = svga->hdisp;
+        dev->last_dispend = svga->dispend;
+        dev->last_ovx     = svga->monitor->mon_overscan_x;
+        dev->last_ovy     = svga->monitor->mon_overscan_y;
+        video_force_resize_set_monitor(1, svga->monitor_index);
     }
 
     if (svga->bpp > 8 && !svga->lowres)
@@ -1319,18 +1473,9 @@ s3_savage_mmio_readl_reg(savage_t *dev, uint32_t addr)
         case 0x817c:
             return dev->eng.sbd_hi;
 
-        case 0x8180 ... 0x81ff:
+        case 0x8180 ... 0x8218:
         case 0x8300 ... 0x830f:
             return s3_savage_streams_read(dev, addr);
-
-        case 0x8200:
-            return dev->fifo_control;
-        case 0x8204:
-            return dev->miu_control;
-        case 0x8208:
-            return dev->streams_timeout;
-        case 0x820c:
-            return dev->misc_timeout;
 
         case 0x8504:
             /* Low byte: interrupt status; bit 13: engine idle.
@@ -1353,6 +1498,8 @@ s3_savage_mmio_readl_reg(savage_t *dev, uint32_t addr)
             return (dev->leg.busy || s3_savage_engine_busy(dev)) ? 0x00000001 : SAVAGE_IDLE_STATUS;
         case 0x48c04: /* STATUS_WORD1: event tags (set in command order) */
             return s3_savage_status_word1(dev);
+        case 0x48c08: /* STATUS_WORD2: vertical retrace count [18:11] | scan line [10:0] */
+            return ((uint32_t) dev->vblank_count << 11) | ((uint32_t) svga->vc & 0x7ffu);
         case 0x48c0c:
             return dev->shadow_status;
         case 0x48c10:
@@ -1415,22 +1562,9 @@ s3_savage_mmio_writel_reg(savage_t *dev, uint32_t addr, uint32_t val)
             dev->eng.sbd_hi = val;
             break;
 
-        case 0x8180 ... 0x81ff:
+        case 0x8180 ... 0x8218:
         case 0x8300 ... 0x830f:
             s3_savage_streams_write(dev, addr, val);
-            break;
-
-        case 0x8200:
-            dev->fifo_control = val;
-            break;
-        case 0x8204:
-            dev->miu_control = val;
-            break;
-        case 0x8208:
-            dev->streams_timeout = val;
-            break;
-        case 0x820c:
-            dev->misc_timeout = val;
             break;
 
         case 0x8504:
@@ -2059,8 +2193,10 @@ s3_savage_reset(void *priv)
 
     s3_savage_engine_sync(dev);
     s3_savage_engine_reset(dev);
+    s3_savage_streams_reset(dev);
     s3_savage_legacy_reset(dev);
     s3_savage_legacy_io_set(dev, 0);
+    dev->vblank_count   = 0;
     dev->pci_regs[0x04] = 0x07;
     s3_savage_reset_regs(dev);
     s3_savage_io_set(dev);
