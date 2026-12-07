@@ -48,8 +48,10 @@
  *          audio multiplexer not modelled (nothing on the GPIO port), the
  *          audio follows the selected video input.
  *
- *          FM radio: the tuner is an FM model, as its ID strap says (an
- *          FM1236 or a 38.9 MHz IF FM tuner), and receives the VM's
+ *          FM radio (the "FM radio" option, a board such as the Pinnacle
+ *          PCTV Pro): GPIO 5 is tied low, which the drivers read as the
+ *          radio being fitted, and the tuner, an FM model as its ID strap
+ *          says (an FM1236 or a 38.9 MHz IF FM tuner), receives the VM's
  *          virtual FM stations (fm_radio.h) in FM mode (port P2 set, low
  *          band, 10.7 MHz IF); its status byte reports the field strength
  *          (P0 clear) or the AFC (P0 set). While the tuner is in FM mode
@@ -222,6 +224,7 @@ typedef struct bt848_t {
     void            *eeprom;
     uint8_t          eeprom_data[256];
     philips_tuner_t *tuner;
+    bool             fm_radio; /* the board has the FM radio (PCTV Pro) */
 
     bt_risc_t video;
     bt_risc_t audio;
@@ -1362,10 +1365,15 @@ bt_line_out_mix(int16_t *buffer, int frames, int rate, void *priv)
    the tuner's I2C address, band switching and IF, and among the FM tuners
    at C2h with Philips band switching are 17, for a 38.9 MHz IF, and 19, an
    FM1236 at 45.75 MHz: the board's tuner for the VM's video standard.
-   GPIO 5 low marks a Pinnacle board. The other inputs read zero. */
+   GPIO 5 is the radio strap: tied to ground on a board with the FM radio,
+   so that it reads low even when driven high (Pinnacle PCTVHW.DLL
+   pctvReadRadioCode drives it high and reads it back; bttv reads it as an
+   input), and pulled up otherwise. The other inputs read zero. */
 static uint32_t
-bt_gpio_strap(void)
+bt_gpio_strap(const bt848_t *dev)
 {
+    const uint32_t radio = dev->fm_radio ? 0x00 : 0x20;
+
     switch (video_input_standard) {
         case VIDEO_INPUT_NTSC_M:
         case VIDEO_INPUT_NTSC_M_JP:
@@ -1373,10 +1381,21 @@ bt_gpio_strap(void)
         case VIDEO_INPUT_PAL_M:
         case VIDEO_INPUT_PAL_N:
         case VIDEO_INPUT_PAL_NC:
-            return 19 << 10;
+            return (19 << 10) | radio;
         default:
-            return 17 << 10;
+            return (17 << 10) | radio;
     }
+}
+
+static uint32_t
+bt_gpio_read(const bt848_t *dev)
+{
+    uint32_t ret = (dev->gpio_out & dev->gpio_oe) | (bt_gpio_strap(dev) & ~dev->gpio_oe);
+
+    /* the grounded radio strap wins over the pin's output */
+    if (dev->fm_radio)
+        ret &= ~0x20;
+    return ret & 0x00ffffff;
 }
 
 static uint32_t
@@ -1436,7 +1455,7 @@ bt_video_read(bt848_t *dev, uint32_t addr)
             break;
     }
     if ((addr >= 0x200) && (addr < 0x300))
-        return ((dev->gpio_out & dev->gpio_oe) | (bt_gpio_strap() & ~dev->gpio_oe)) & 0x00ffffff;
+        return bt_gpio_read(dev);
 
     return 0;
 }
@@ -1852,7 +1871,8 @@ bt_init(const device_t *info)
     void *bus = i2c_gpio_get_bus(dev->i2c_gpio);
     memset(dev->eeprom_data, 0x00, sizeof(dev->eeprom_data));
     dev->eeprom = i2c_eeprom_init(bus, BT_EEPROM_ADDR, dev->eeprom_data, sizeof(dev->eeprom_data), 1);
-    dev->tuner  = philips_tuner_init(bus, BT_TUNER_ADDR, PHILIPS_TUNER_AUTO, dev->input.consumer, true);
+    dev->fm_radio = !!device_get_config_int("fm_radio");
+    dev->tuner    = philips_tuner_init(bus, BT_TUNER_ADDR, PHILIPS_TUNER_AUTO, dev->input.consumer, dev->fm_radio);
 
     mem_mapping_add(&dev->mmio[0], 0, 0, bt_mmio0_readb, bt_mmio0_readw, bt_mmio0_readl,
                     bt_mmio0_writeb, bt_mmio0_writew, bt_mmio0_writel, NULL, MEM_MAPPING_EXTERNAL, dev);
@@ -1894,6 +1914,23 @@ bt_close(void *priv)
     free(dev);
 }
 
+static const device_config_t bt_config[] = {
+    // clang-format off
+    {
+        .name           = "fm_radio",
+        .description    = "FM radio",
+        .type           = CONFIG_BINARY,
+        .default_string = NULL,
+        .default_int    = 1,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = { { 0 } }
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+    // clang-format on
+};
+
 #define BT_DEVICE(dev_name, full_name, int_name, loc)     \
     const device_t dev_name = {                          \
         .name          = full_name,                      \
@@ -1906,7 +1943,7 @@ bt_close(void *priv)
         .available     = NULL,                           \
         .speed_changed = NULL,                           \
         .force_redraw  = NULL,                           \
-        .config        = NULL                    \
+        .config        = bt_config                       \
     }
 
 BT_DEVICE(bt848_device, "Brooktree Bt848", "bt848", BT_BT848);
