@@ -306,7 +306,9 @@ hid_mouse_reset(usb_dev_t *usb)
     /* Devices start in report protocol (HID 1.11 s7.2.6, p. 54 / PDF 64).
        The recommended default idle rate for mice is infinite, rate 0
        (s7.2.4, p. 53 / PDF 63). */
-    dev->protocol     = 1;
+    /* HID 1.0 hosts such as the AN430TX BIOS never send SET_PROTOCOL and
+       expect the boot protocol. */
+    dev->protocol     = (dev->cfg[21] == 0x01 && dev->cfg[20] == 0x00) ? 0 : 1;
     dev->idle.rate    = 0;
     dev->idle.pending = 0;
 
@@ -900,7 +902,9 @@ hid_kbd_reset(usb_dev_t *usb)
     /* Devices start in report protocol (HID 1.11 s7.2.6, p. 54 / PDF 64).
        The recommended default idle rate for keyboards is 500 ms, 125 in
        4 ms units (s7.2.4, p. 53 / PDF 63). */
-    dev->protocol     = 1;
+    /* HID 1.0 hosts such as the AN430TX BIOS never send SET_PROTOCOL and
+       expect the boot protocol. */
+    dev->protocol     = (dev->cfg[21] == 0x01 && dev->cfg[20] == 0x00) ? 0 : 1;
     dev->idle.rate    = 125;
     dev->idle.pending = 0;
     dev->idle.last_us = hid_now_us();
