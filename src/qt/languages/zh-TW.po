@@ -89,40 +89,40 @@ msgid "Force &machine display ratio"
 msgstr "強制機器顯示比例(&M)"
 
 msgid "Force &%1:%2 display ratio"
-msgstr "強制 %1:%2 顯示比例(&%1)"
+msgstr "強制 &%1:%2 顯示比例"
 
 msgid "&Window scale factor"
 msgstr "視窗縮放係數(&W)"
 
 msgid "&0.5x"
-msgstr "0.5x(&0)"
+msgstr "&0.5x"
 
 msgid "&1x"
-msgstr "1x(&1)"
+msgstr "&1x"
 
 msgid "1.&5x"
-msgstr "1.5x(&5)"
+msgstr "1.&5x"
 
 msgid "&2x"
-msgstr "2x(&2)"
+msgstr "&2x"
 
 msgid "&3x"
-msgstr "3x(&3)"
+msgstr "&3x"
 
 msgid "&4x"
-msgstr "4x(&4)"
+msgstr "&4x"
 
 msgid "&5x"
-msgstr "5x(&5)"
+msgstr "&5x"
 
 msgid "&6x"
-msgstr "6x(&6)"
+msgstr "&6x"
 
 msgid "&7x"
-msgstr "7x(&7)"
+msgstr "&7x"
 
 msgid "&8x"
-msgstr "8x(&8)"
+msgstr "&8x"
 
 msgid "Fi&lter method"
 msgstr "過濾方式(&L)"
@@ -146,7 +146,7 @@ msgid "&Full screen stretch"
 msgstr "全螢幕延展(&F)"
 
 msgid "&4:3"
-msgstr "4:3(&4)"
+msgstr "&4:3"
 
 msgid "&Square pixels (Keep ratio)"
 msgstr "保持比例(&S)"
@@ -355,10 +355,10 @@ msgid "Copy screenshot"
 msgstr "擷取螢幕畫面至剪貼簿"
 
 msgid "Copy r&aw screenshot"
-msgstr "擷取原始螢幕畫面至剪貼薄(&A)"
+msgstr "擷取原始螢幕畫面至剪貼簿(&A)"
 
 msgid "Copy raw screenshot"
-msgstr "擷取原始螢幕畫面至剪貼薄"
+msgstr "擷取原始螢幕畫面至剪貼簿"
 
 msgid "S&ound"
 msgstr "聲音(&O)"
@@ -382,28 +382,28 @@ msgid "&GM System On"
 msgstr "開啟 GM 系統(&G)"
 
 msgid "G&S Reset"
-msgstr "重設 GS (&S)"
+msgstr "重設 GS(&S)"
 
 msgid "&XG System On"
 msgstr "開啟 XG 系統(&X)"
 
 msgid "&MT-32 Reset"
-msgstr "重設 MT-32 (&M)"
+msgstr "重設 MT-32(&M)"
 
 msgid "All &notes off"
 msgstr "關閉所有音符(&N)"
 
 msgid "Show MIDI &LCD"
-msgstr "顯示 MIDI LCD (&L)"
+msgstr "顯示 MIDI LCD(&L)"
 
 msgid "MIDI LCD"
 msgstr "MIDI LCD"
 
 msgid "Always on &top"
-msgstr "固定最上層顯示 (&T)"
+msgstr "固定最上層顯示(&T)"
 
 msgid "&Close"
-msgstr "闗閉 (&C)"
+msgstr "關閉(&C)"
 
 msgid "Begin trace"
 msgstr "開始追踪"
@@ -1111,7 +1111,7 @@ msgid "Removable disk %1 (%2): %3"
 msgstr "抽取式磁碟 %1 (%2): %3"
 
 msgid "&Removable disk %1 (%2): %3"
-msgstr "抽取式磁碟 %1 (%2): %3(&R)"
+msgstr "抽取式磁碟(&R) %1 (%2): %3"
 
 msgid "Removable disk images"
 msgstr "抽取式磁碟映像"
@@ -1120,7 +1120,7 @@ msgid "Tape %1 (%2): %3"
 msgstr "磁帶機 %1 (%2): %3"
 
 msgid "&Tape %1 (%2): %3"
-msgstr "磁帶機 %1 (%2): %3(&T)"
+msgstr "磁帶機(&T) %1 (%2): %3"
 
 msgid "Tape images"
 msgstr "磁帶映像"
@@ -1459,7 +1459,7 @@ msgid "Floppy %1 (%2): %3"
 msgstr "軟碟 %1 (%2): %3"
 
 msgid "&Floppy %1 (%2): %3"
-msgstr "軟碟 %1 (%2): %3(&F)"
+msgstr "軟碟(&F) %1 (%2): %3"
 
 msgid "Advanced sector images"
 msgstr "進階磁區映像"
@@ -1483,7 +1483,7 @@ msgid "MO %1 (%2): %3"
 msgstr "磁光碟 %1 (%2): %3"
 
 msgid "&MO %1 (%2): %3"
-msgstr "磁光碟 %1 (%2): %3(&M)"
+msgstr "磁光碟(&M) %1 (%2): %3"
 
 msgid "MO images"
 msgstr "磁光碟映像"
@@ -1492,7 +1492,7 @@ msgid "MD DATA images"
 msgstr "MD DATA 映像"
 
 msgid "&MD DATA %1 (%2): %3"
-msgstr "MD DATA %1 (%2): %3 (&M)"
+msgstr "MD DATA(&M) %1 (%2): %3"
 
 msgid "MD DATA %1 (%2): %3"
 msgstr "MD DATA %1 (%2): %3"
@@ -1839,7 +1839,7 @@ msgid "Cassette: %1"
 msgstr "卡帶: %1"
 
 msgid "C&assette: %1"
-msgstr "卡帶: %1(&A)"
+msgstr "卡帶(&A): %1"
 
 msgid "Cassette images"
 msgstr "卡帶映像"
@@ -1848,7 +1848,7 @@ msgid "Cartridge %1: %2"
 msgstr "卡匣 %1: %2"
 
 msgid "Car&tridge %1: %2"
-msgstr "卡匣 %1: %2(&T)"
+msgstr "卡匣(&T) %1: %2"
 
 msgid "Cartridge images"
 msgstr "卡匣映像"
@@ -2364,7 +2364,7 @@ msgid "CD-ROM %1 (%2): %3"
 msgstr "光碟 %1 (%2): %3"
 
 msgid "&CD-ROM %1 (%2): %3"
-msgstr "光碟 %1 (%2): %3(&C)"
+msgstr "光碟(&C) %1 (%2): %3"
 
 msgid "160 KB"
 msgstr "160 KB"
@@ -2585,7 +2585,7 @@ msgid "NIC %1 (%2) %3"
 msgstr "網路介面控制器 %1 (%2) %3"
 
 msgid "&NIC %1 (%2) %3"
-msgstr "網路介面控制器 %1 (%2) %3(&N)"
+msgstr "網路介面控制器(&N) %1 (%2) %3"
 
 msgid "Render behavior"
 msgstr "渲染行為"
@@ -5031,13 +5031,13 @@ msgid "&Unplug"
 msgstr "拔除(&U)"
 
 msgid "&Unplug %1"
-msgstr "拔除 %1 (&U)"
+msgstr "拔除 %1(&U)"
 
 msgid "Plug in %1 (%2)"
 msgstr "插接 %1 (%2)"
 
 msgid "&Move %1 to"
-msgstr "移動 %1 至"
+msgstr "移動 %1 至(&M)"
 
 msgid "Size:"
 msgstr "大小:"

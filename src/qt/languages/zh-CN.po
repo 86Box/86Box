@@ -89,7 +89,7 @@ msgid "Force &machine display ratio"
 msgstr "强制设备显示比例(&M)"
 
 msgid "Force &%1:%2 display ratio"
-msgstr "强制 %1:%2 显示比例(&%1)"
+msgstr "强制 &%1:%2 显示比例"
 
 msgid "&Window scale factor"
 msgstr "窗口缩放系数(&W)"
@@ -395,10 +395,10 @@ msgid "&MT-32 Reset"
 msgstr "重置MT-32(&M)"
 
 msgid "All &notes off"
-msgstr "关闭所有备注(&N)"
+msgstr "关闭所有音符(&N)"
 
 msgid "Show MIDI &LCD"
-msgstr "显示MIDI &LCD"
+msgstr "显示 MIDI LCD(&L)"
 
 msgid "MIDI LCD"
 msgstr "MIDI LCD"
@@ -1124,10 +1124,10 @@ msgid "Removable disk images"
 msgstr "可移动磁盘镜像"
 
 msgid "Tape %1 (%2): %3"
-msgstr "磁带%1 (%2)：%3"
+msgstr "磁带 %1 (%2): %3"
 
 msgid "&Tape %1 (%2): %3"
-msgstr "磁带(&T) %1 (%2)：%3"
+msgstr "磁带(&T) %1 (%2): %3"
 
 msgid "Tape images"
 msgstr "磁带镜像"
@@ -1462,7 +1462,7 @@ msgid "Floppy %1 (%2): %3"
 msgstr "软盘 %1 (%2): %3"
 
 msgid "&Floppy %1 (%2): %3"
-msgstr "软盘 (&F) %1 (%2): %3"
+msgstr "软盘(&F) %1 (%2): %3"
 
 msgid "Advanced sector images"
 msgstr "高级扇区镜像"
@@ -1486,7 +1486,7 @@ msgid "MO %1 (%2): %3"
 msgstr "磁光盘 %1 (%2): %3"
 
 msgid "&MO %1 (%2): %3"
-msgstr "磁光盘 (&M) %1 (%2): %3"
+msgstr "磁光盘(&M) %1 (%2): %3"
 
 msgid "MO images"
 msgstr "MO 盘 (磁光盘) 镜像"
@@ -1495,7 +1495,7 @@ msgid "MD DATA images"
 msgstr "MD DATA镜像"
 
 msgid "&MD DATA %1 (%2): %3"
-msgstr "MD DATA %1 (%2): %3 (&M)"
+msgstr "MD DATA(&M) %1 (%2): %3"
 
 msgid "MD DATA %1 (%2): %3"
 msgstr "MD DATA %1 (%2): %3"
@@ -1528,10 +1528,10 @@ msgid "External"
 msgstr "外置"
 
 msgid "&File"
-msgstr "文件 (&F)"
+msgstr "文件(&F)"
 
 msgid "&New machine…"
-msgstr "新建虚拟机 (&N)…"
+msgstr "新建虚拟机(&N)…"
 
 msgid "New machine…"
 msgstr "新建虚拟机…"
@@ -1540,7 +1540,7 @@ msgid "New machine"
 msgstr "新建虚拟机"
 
 msgid "&Check for updates…"
-msgstr "检查更新 (&C)…"
+msgstr "检查更新(&C)…"
 
 msgid "Exit"
 msgstr "退出"
@@ -1677,10 +1677,10 @@ msgid "CD-ROM images"
 msgstr "光盘镜像"
 
 msgid "&New CD-R image…"
-msgstr "新建 CD-R 镜像 (&N)…"
+msgstr "新建 CD-R 镜像(&N)…"
 
 msgid "New CD-R&W image…"
-msgstr "新建 CD-RW 镜像 (&W)…"
+msgstr "新建 CD-RW 镜像(&W)…"
 
 msgid "CD-RW image"
 msgstr "CD-RW 镜像"
@@ -1842,7 +1842,7 @@ msgid "Cassette: %1"
 msgstr "盒式磁带: %1"
 
 msgid "C&assette: %1"
-msgstr "盒式磁带: %1(&A)"
+msgstr "盒式磁带(&A): %1"
 
 msgid "Cassette images"
 msgstr "盒式磁带镜像"
@@ -1851,7 +1851,7 @@ msgid "Cartridge %1: %2"
 msgstr "卡式磁带 %1: %2"
 
 msgid "Car&tridge %1: %2"
-msgstr "卡式磁带 %1: %2(&A)"
+msgstr "卡式磁带(&T) %1: %2"
 
 msgid "Cartridge images"
 msgstr "卡式磁带镜像"
@@ -2373,7 +2373,7 @@ msgid "CD-ROM %1 (%2): %3"
 msgstr "光盘 %1 (%2): %3"
 
 msgid "&CD-ROM %1 (%2): %3"
-msgstr "光盘%1（%2）(&C)：%3"
+msgstr "光盘(&C) %1 (%2): %3"
 
 msgid "160 KB"
 msgstr "160 KB"
@@ -2498,7 +2498,7 @@ msgstr ""
 "请访问 86box.net，查看你可以使用的其他管理器列表。"
 
 msgid "About &Qt"
-msgstr "关于 &Qt"
+msgstr "关于 Qt(&Q)"
 
 msgid "Generate"
 msgstr "生成"
@@ -2564,7 +2564,7 @@ msgid "Appl&y fullscreen stretch mode when maximized"
 msgstr "最大化时应用全屏拉伸模式(&Y)"
 
 msgid "&Cursor/Puck"
-msgstr "光标/冰球(&C)"
+msgstr "光标/标定器(&C)"
 
 msgid "&Pen"
 msgstr "笔(&P)"
@@ -2597,7 +2597,7 @@ msgid "NIC %1 (%2) %3"
 msgstr "网卡 %1 (%2) %3"
 
 msgid "&NIC %1 (%2) %3"
-msgstr "网卡 %1 (%2) %3(&N)"
+msgstr "网卡(&N) %1 (%2) %3"
 
 msgid "Render behavior"
 msgstr "渲染行为"
@@ -3665,7 +3665,7 @@ msgid "E&ject %1"
 msgstr "弹出 %1(&J)"
 
 msgid "&Unmute"
-msgstr "解除静音 (&U)"
+msgstr "解除静音(&U)"
 
 msgid "Exact 80-bit FPU arithmetic (SoftFloat)"
 msgstr "精确的 80 位浮点运算 (SoftFloat)"
@@ -4395,7 +4395,7 @@ msgid "Software-initiated poweroff device (IBM 5140)"
 msgstr "软件触发关机设备 (IBM 5140)"
 
 msgid "Memory &viewer"
-msgstr "内存查看器 (&V)"
+msgstr "内存查看器(&V)"
 
 msgid "The emulator is busy; the memory view was not updated."
 msgstr "模拟器正忙，内存视图未被更新。"
