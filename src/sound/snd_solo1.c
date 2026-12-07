@@ -218,6 +218,10 @@ solo1_a2_sample_rate(const solo1_t *dev)
     return clock / (double) (128 - (r & 0x7f));
 }
 
+/* The Audio 2 transfer counter (74h/76h) counts words, in every format: the
+   Linux driver writes half the period's bytes to it (sound/pci/es1938.c,
+   snd_es1938_playback1_prepare()), and ESS' Windows driver programs one half
+   of its ring that way. */
 static uint32_t
 solo1_a2_transfer_reload_bytes(const solo1_t *dev)
 {
@@ -228,7 +232,7 @@ solo1_a2_transfer_reload_bytes(const solo1_t *dev)
     if (!n)
         n = 0x10000U;
 
-    return n;
+    return 2 * n;
 }
 
 /* INTA carries every source the IRQ mask (IOBase+7) lets through: Audio 2,
