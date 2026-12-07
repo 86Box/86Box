@@ -403,6 +403,9 @@ midi_raw_out_byte(uint8_t val)
     if (val >= 0xf8) {
         midi_out->midi_rt_buf[0] = val;
         play_msg(midi_out->midi_rt_buf);
+        midi_out->midi_sysex_pace_delay = 1;
+        midi_out->midi_sysex_pace_start = plat_get_ticks();
+        midi_out->midi_sysex_pacing     = 1;
         return;
     }
 
@@ -460,6 +463,11 @@ midi_raw_out_byte(uint8_t val)
         if (midi_out->midi_cmd_pos >= midi_out->midi_cmd_len) {
             play_msg(midi_out->midi_cmd_buf);
             midi_out->midi_cmd_pos = 1;
+
+            /* Pace short messages to the 31.25 kbaud MIDI rate as well. */
+            midi_out->midi_sysex_pace_delay = (unsigned int) (((double) midi_out->midi_cmd_len * 10.0) / 31.25) + 1;
+            midi_out->midi_sysex_pace_start = plat_get_ticks();
+            midi_out->midi_sysex_pacing     = 1;
         }
     }
 }
