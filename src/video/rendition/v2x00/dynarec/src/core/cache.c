@@ -171,6 +171,8 @@ bool vrd_jit_init(vrd_jit *jit, vrd_arch arch, size_t code_bytes) {
 #if defined(__linux__) && defined(SYS_memfd_create)
     fd = (int)syscall(SYS_memfd_create, "vrd_jit", 1u /* MFD_CLOEXEC */);
 #endif
+#ifndef __ANDROID__
+    /* Android's libc does not provide POSIX shared memory. */
     if (fd < 0) {
         static volatile uint32_t shm_seq = 0u;
         char name[64];
@@ -185,6 +187,7 @@ bool vrd_jit_init(vrd_jit *jit, vrd_arch arch, size_t code_bytes) {
         if (fd >= 0)
             (void)shm_unlink(name);
     }
+#endif
     if (fd >= 0 && ftruncate(fd, (off_t)jit->code_cap) == 0) {
         void *rw = mmap(NULL, jit->code_cap, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
         void *rx = mmap(NULL, jit->code_cap, PROT_READ | PROT_EXEC, MAP_SHARED, fd, 0);
