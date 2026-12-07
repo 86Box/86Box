@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-07 07:28+0000\n"
+"PO-Revision-Date: 2026-12-07 07:48+0000\n"
 "Last-Translator: Mika Zhang <3404433734@qq.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
@@ -4795,25 +4795,26 @@ msgid "Address space:"
 msgstr "地址空间:"
 
 msgid "Fill byte for memory that cannot be read:"
-msgstr ""
+msgstr "无法读取的内存所用的填充字节:"
 
 msgid "File:"
 msgstr "文件："
 
 msgid "Only RAM and other directly mapped memory is read. Unmapped and inaccessible bytes are not read; the fill byte is written in their place."
-msgstr ""
+msgstr "只读取 RAM 和其他直接映射的内存。未映射和不可访问的字节不会被读取; "
+"这些位置将写入填充字节。"
 
 msgid "Binary files"
 msgstr "二进制文件"
 
 msgid "The length must be a hex number above 0."
-msgstr ""
+msgstr "长度必须是大于 0 的十六进制数。"
 
 msgid "The fill byte must be a hex number from 00 to FF."
-msgstr ""
+msgstr "填充字节必须是 00 到 FF 之间的十六进制数。"
 
 msgid "Could not open %1 for writing."
-msgstr ""
+msgstr "无法打开 %1 进行写入。"
 
 msgid "Dumping memory…"
 msgstr "正在转储内存…"
@@ -4822,19 +4823,19 @@ msgid "Could not write to %1."
 msgstr "无法写入%1。"
 
 msgid "Dumped %1 bytes from %2 to %3 (%4 bytes could not be read and were filled)."
-msgstr ""
+msgstr "已将 %1 字节从 %2 转储到 %3 (%4 字节无法读取，已填入填充字节)。"
 
 msgid "Enter hex bytes in pairs, e.g. \"8B 44 24 08\"."
-msgstr ""
+msgstr "请成对输入十六进制字节，例如 \"8B 44 24 08\"。"
 
 msgid "\"%1\" is not made of hex bytes."
-msgstr ""
+msgstr "\"%1\" 不是由十六进制字节组成的。"
 
 msgid "Enter a hex value from 0 to %1."
-msgstr ""
+msgstr "请输入 0 到 %1 之间的十六进制值。"
 
 msgid "The value is too large for %1 bytes."
-msgstr ""
+msgstr "该值过大，无法用 %1 字节表示。"
 
 msgid "Enter something to search for."
 msgstr "输入待搜索内容。"
@@ -4885,10 +4886,10 @@ msgid "Japan"
 msgstr "日本"
 
 msgid "Handshake Modem Standard"
-msgstr ""
+msgstr "调制解调器握手标准"
 
 msgid "Automatic (from DTE speed)"
-msgstr ""
+msgstr "自动 (根据 DTE 速度)"
 
 msgid "Connection Type"
 msgstr "连接类型"
@@ -4900,7 +4901,7 @@ msgid "Password"
 msgstr "密码"
 
 msgid "PPP Compression and Encryption"
-msgstr ""
+msgstr "PPP 压缩与加密"
 
 msgid "Automatic"
 msgstr "自动"
