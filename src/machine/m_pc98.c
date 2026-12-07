@@ -478,6 +478,20 @@ pc98_translate_scan(uint16_t scan)
             return 0x50; /* keypad . */
         case 0x56:
             return 0x33; /* PC-98 RO key position */
+        case 0x59:
+            return 0x4d; /* keypad = */
+        case 0x70:
+            return 0x72; /* JIS Katakana/Hiragana / PC-98 KANA */
+        case 0x73:
+            return 0x33; /* JIS Ro ("\ _") / PC-98 RO */
+        case 0x79:
+            return 0x35; /* JIS Henkan / PC-98 XFER */
+        case 0x7b:
+            return 0x51; /* JIS Muhenkan / PC-98 NFER */
+        case 0x7d:
+            return 0x0d; /* JIS Yen / PC-98 yen */
+        case 0x7e:
+            return 0x4f; /* keypad , */
         case 0x57:
             return 0x52; /* F11 / VF1 */
         case 0x58:
