@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-07 07:20+0000\n"
+"PO-Revision-Date: 2026-12-07 07:24+0000\n"
 "Last-Translator: bozoscum <bozoscum@users.noreply.weblate.86box.net>\n"
 "Language-Team: Chinese (Traditional Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hant/>\n"
@@ -5127,7 +5127,8 @@ msgid "Track FPU instruction and data pointers"
 msgstr "追踪浮點運算單元指令及資料指標"
 
 msgid "Runs the 8088, 8086, V20 and V30 on the older 86Box cores instead of the cycle-exact XTCE ones. Faster and less accurate."
-msgstr ""
+msgstr "運行舊版 8088、8086、V20 及 V30 的 86Box 模擬核心而非週期精確的 XTCE "
+"核心。快速但精確度較低。"
 
 msgid "Use the legacy 8088/8086/V20/V30 cores"
 msgstr ""
