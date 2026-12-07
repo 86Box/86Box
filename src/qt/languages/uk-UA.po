@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-06 09:33+0000\n"
+"PO-Revision-Date: 2026-12-07 12:41+0000\n"
 "Last-Translator: Broifonn_9 <molodchina812@gmail.com>\n"
 "Language-Team: Ukrainian <https://weblate.86box.net/projects/86box/86box/uk/>"
 "\n"
@@ -5807,7 +5807,6 @@ msgstr "Роздільна здатність (Bit Pad Two / MM)"
 msgid "Cursor output code (Bit Pad Two)"
 msgstr "Код виводу курсора (Bit Pad Two)"
 
-#, fuzzy
 msgid "Output A"
 msgstr "Вихід A"
 
@@ -5952,7 +5951,6 @@ msgstr "Передавати MIDI на зовнішній вихід"
 msgid "Enable SCSI"
 msgstr "Увімкнути SCSI"
 
-#, fuzzy
 msgid "Wave port"
 msgstr "Wave-порт"
 
@@ -6023,16 +6021,16 @@ msgid "Wiring"
 msgstr ""
 
 msgid "4-bit"
-msgstr ""
+msgstr "4 біта"
 
 msgid "Columns"
-msgstr ""
+msgstr "Стовпці"
 
 msgid "Rows"
-msgstr ""
+msgstr "Рядки"
 
 msgid "Blue"
-msgstr ""
+msgstr "Синій"
 
 msgid "Dot spacing"
 msgstr ""
@@ -6065,7 +6063,7 @@ msgid "Registers"
 msgstr ""
 
 msgid "Everything (slow)"
-msgstr ""
+msgstr "Все (повільніше)"
 
 msgid "Video BIOS"
 msgstr "Відео-BIOS"
