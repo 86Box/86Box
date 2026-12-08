@@ -2925,7 +2925,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PC | MACHINE_BUS_PS2,
-        .flags     = MACHINE_XTA,
+        .flags     = MACHINE_XTA, /* Machine has internal video: C&T 82C451 (onboard variant not yet emulated) */
         .ram       = {
             .min  = 512,
             .max  = 640,
@@ -25382,8 +25382,8 @@ const machine_t machines[] = {
         .ide_device               = &ide_hpt366_ter_qua_onboard_device,
         .aliases                  = { "" }
     },
-    /* Has a Winbond W83977EF Super I/O chip with on-chip KBC with AMIKey-2 KBC
-       firmware and an on-board HighPoint HPT370 IDE controller. */
+    /* The second revision of the ABit AB-BE6-II machine has an
+       HighPoint HPT370 onboard instead. */
     {
         .name              = "[i440BX] ABIT AB-BE6-II (Rev. 1.2/2.0)",
         .internal_name     = "be6ii_12_20",
@@ -25430,7 +25430,7 @@ const machine_t machines[] = {
         .snd_device               = NULL,
         .net_device               = NULL,
         .ide_device               = &ide_hpt370_ter_qua_onboard_device,
-        .aliases                  = { "" }
+        .aliases                  = { "ABIT AB-BE6-II (RAID)", "" }
     },
     /* Has a Winbond W83977EF Super I/O chip with on-chip KBC with AMIKey-2 KBC
        firmware. */
