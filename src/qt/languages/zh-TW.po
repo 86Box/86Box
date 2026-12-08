@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-08 02:55+0000\n"
+"PO-Revision-Date: 2026-12-08 03:59+0000\n"
 "Last-Translator: bozoscum <bozoscum@users.noreply.weblate.86box.net>\n"
 "Language-Team: Chinese (Traditional Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hant/>\n"
@@ -206,7 +206,7 @@ msgid "Change contrast for monochrome display"
 msgstr "變更單色顯示對比度"
 
 msgid "Disable pixel and line doubling"
-msgstr "關閉像素及掃描線倍增"
+msgstr "停用像素及掃描線倍增"
 
 msgid "Video capture card"
 msgstr "視訊擷取卡"
@@ -230,7 +230,7 @@ msgid "Aspect ratio:"
 msgstr "長寛比:"
 
 msgid "How pictures from images, video files and streams are fitted into the 4:3 video frame."
-msgstr "圖像、視訊檔案及串流之影格投放至 4:3 畫幀的方式。"
+msgstr "圖像、視訊檔案及串流之畫面投放至 4:3 影格的方式。"
 
 msgid "Letterbox"
 msgstr "信箱模式"
@@ -3162,7 +3162,7 @@ msgid "GUS type"
 msgstr "GUS 類型"
 
 msgid "Enable 0x04 \"Exit 86Box\" command"
-msgstr "啟用 0x04 \"結束 86Box\" 指令"
+msgstr "啟用 0x04 \"結束 86Box\" 命令"
 
 msgid "Display type"
 msgstr "顯示類型"
@@ -3324,7 +3324,7 @@ msgid "Danish"
 msgstr "丹麥語"
 
 msgid "Always at selected speed"
-msgstr "永遠以所選速度運作"
+msgstr "固定以所選速度運作"
 
 msgid "BIOS setting + Hotkeys (off during POST)"
 msgstr "BIOS 設定 + 熱鍵 (POST 期間關閉)"
@@ -4390,7 +4390,7 @@ msgstr ""
 
 msgid "VFIO: Administrator rights could not be requested. To prepare the devices for passthrough, run this command, then hard reset:\n\n%s"
 msgstr ""
-"VFIO: 無法取得管理員權限。為裝置設置透通，請執行下列指令，並重新啟動主機:\n"
+"VFIO: 無法取得管理員權限。為裝置設置透通，請執行下列命令，並重新啟動主機:\n"
 "\n"
 "%s"
 
@@ -4918,7 +4918,7 @@ msgid "Require MPPE"
 msgstr "要求 MPPE"
 
 msgid "PPP Multilink Group (same on each link)"
-msgstr "PPP 多重連接群組 (各別連接均相同)"
+msgstr "PPP 多重鏈結群組 (各別鏈結均相同)"
 
 msgid "PPP Primary DNS Server"
 msgstr "PPP 主要 DNS 伺服器"
@@ -5360,7 +5360,7 @@ msgid "Log Dynarec Statistics"
 msgstr "記錄動態編譯統計資料"
 
 msgid "Disable APIC"
-msgstr "關閉 APIC"
+msgstr "停用 APIC"
 
 msgid "Base memory"
 msgstr "基本記憶體"
@@ -5495,7 +5495,7 @@ msgid "CCP negotiation mode"
 msgstr "CCP 協商模式"
 
 msgid "Disabled (skip CCP phase entirely)"
-msgstr "關閉 (完全跳過 CCP 階段)"
+msgstr "停用 (完全跳過 CCP 階段)"
 
 msgid "Passive (respond to peer requests only)"
 msgstr "被動 (只在對等端要求時回應)"
@@ -5507,7 +5507,7 @@ msgid "Allow VJ TCP/IP header compression (slot IDs compression allowed)"
 msgstr "允許 VJ TCP/IP 標頭壓縮 (允許 slot ID 壓縮)"
 
 msgid "Require VJ TCP/IP header compression (compress slot IDs disabled)"
-msgstr "強制 VJ TCP/IP 標頭壓縮 (不允許 slot ID 壓縮)"
+msgstr "強制 VJ TCP/IP 標頭壓縮 (停用 slot ID 壓縮)"
 
 msgid "MPPE key state mode"
 msgstr "MPPE 金鑰狀態模式"
@@ -5576,130 +5576,130 @@ msgid "Require client to accept primary/secondary DNS & WINS"
 msgstr "要求客戶端接受主要/次要 DNS 及 WINS"
 
 msgid "PPP Numbered-Mode (RFC 1663 reliable link)"
-msgstr "PPP 編號模式 (RFC 1663 可靠鏈路)"
+msgstr "PPP 編號模式 (RFC 1663 可靠鏈結)"
 
 msgid "Automatic (when the peer asks)"
 msgstr "自動 (當對等端請求時)"
 
 msgid "Enabled (request and accept)"
-msgstr ""
+msgstr "啟用 (要求及接受)"
 
 msgid "PPP Numbered-Mode window"
-msgstr ""
+msgstr "PPP 編號模式窗口"
 
 msgid "1 frame (modulo 8)"
-msgstr ""
+msgstr "1 影格 (模數8)"
 
 msgid "3 frames (modulo 8)"
-msgstr ""
+msgstr "3 影格 (模數 8)"
 
 msgid "7 frames (modulo 8)"
-msgstr ""
+msgstr "7 影格 (模數 8)"
 
 msgid "PPP Self-Describing-Pad (RFC 1570)"
-msgstr ""
+msgstr "PPP 自我描述填充 (RFC 1570)"
 
 msgid "Pad when the peer asks"
-msgstr ""
+msgstr "當對等端請求時填充"
 
 msgid "Request and pad when asked"
-msgstr ""
+msgstr "要求及於被請求時填充"
 
 msgid "PPP Callback delay"
-msgstr ""
+msgstr "PPP 回撥延遲"
 
 msgid "2 seconds"
-msgstr ""
+msgstr "2 秒"
 
 msgid "5 seconds"
-msgstr ""
+msgstr "5 秒"
 
 msgid "PPP Link Quality Monitoring (RFC 1989)"
-msgstr ""
+msgstr "PPP 鏈結品質監看 (RFC 1989)"
 
 msgid "Report when the peer asks"
-msgstr ""
+msgstr "當對等端請求時報告"
 
 msgid "Request and report"
-msgstr ""
+msgstr "要求並報告"
 
 msgid "PPP FCS-Alternatives (32-bit FCS)"
-msgstr ""
+msgstr "PPP FCS 替代 (32 位元 FCS)"
 
 msgid "Disabled (16-bit FCS)"
-msgstr ""
+msgstr "停用 (16 位元 FCS)"
 
 msgid "Accept when the peer asks"
-msgstr ""
+msgstr "當對等端請求時接受"
 
 msgid "Offer 32-bit FCS"
-msgstr ""
+msgstr "提供 32 位元 FCS"
 
 msgid "PPP Compound-Frames (RFC 1570, receive)"
-msgstr ""
+msgstr "PPP 複合訊框 (RFC 1570，接收)"
 
 msgid "Accept (also enables Self-Describing-Pad)"
-msgstr ""
+msgstr "接受 (並且啟用自我描述填充)"
 
 msgid "Raw SPP with handshaking"
-msgstr ""
+msgstr "原生 SPP 帶交握"
 
 msgid "Command set (DS1-1,2)"
-msgstr ""
+msgstr "命令集 (DS-1,2)"
 
 msgid "Data format (DS1-3)"
-msgstr ""
+msgstr "資料格式 (DS1-3)"
 
 msgid "Command set default"
-msgstr ""
+msgstr "命令集預設"
 
 msgid "Binary"
-msgstr ""
+msgstr "二進制"
 
 msgid "Operation mode (DS1-4,5)"
-msgstr ""
+msgstr "操作模式 (DS1-4,5)"
 
 msgid "Point"
-msgstr ""
+msgstr "單點模式"
 
 msgid "Suppressed"
-msgstr ""
+msgstr "抑制模式"
 
 msgid "Switch stream"
-msgstr ""
+msgstr "切換串流模式"
 
 msgid "Stream"
-msgstr ""
+msgstr "串流模式"
 
 msgid "Remote request"
-msgstr ""
+msgstr "遠端要求"
 
 msgid "Origin type (DS1-6)"
-msgstr ""
+msgstr "連線發起類型 (DS1-6)"
 
 msgid "Absolute"
-msgstr ""
+msgstr "絕對"
 
 msgid "Relative"
-msgstr ""
+msgstr "相對"
 
 msgid "Unit of measure (DS1-7)"
-msgstr ""
+msgstr "計量單位 (DS1-7)"
 
 msgid "Inches"
-msgstr ""
+msgstr "英吋"
 
 msgid "Millimeters"
-msgstr ""
+msgstr "毫米"
 
 msgid "Always transmit (DS1-8)"
-msgstr ""
+msgstr "一律傳輸 (DS1-8)"
 
 msgid "Baud rate (DS2-1..3)"
-msgstr ""
+msgstr "鮑率 (DS2-1..3)"
 
 msgid "Parity (DS2-4,5)"
-msgstr ""
+msgstr "奇偶校驗 (DS2-4,5)"
 
 msgid "Odd"
 msgstr ""
