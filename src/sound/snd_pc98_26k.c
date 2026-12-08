@@ -124,6 +124,7 @@ typedef struct pc98_26k_t {
     uint8_t     opn_addr;
     int         irq_state;
     uint8_t     int_level;
+    uint8_t joy_axis_state[2];
 } pc98_26k_t;
 
 static void
@@ -154,7 +155,7 @@ pc98_26k_in(uint16_t port, void *priv)
     if ((index == 1) && (dev->opn_addr == 0x0e)) {
         const uint8_t port_b = pc98_opn_get_port_b(dev->opn);
         /* OUTE (D7) releases the joystick lines. LNSL (D6) selects the connector. */
-        const uint8_t joystick = dev->has_joystick && (port_b & 0x80u) ? pc98_sound_joystick((port_b >> 6) & 1u) : 0x3fu;
+        const uint8_t joystick = dev->has_joystick && (port_b & 0x80u) ? pc98_sound_joystick((port_b >> 6) & 1u, &dev->joy_axis_state[(port_b >> 6) & 1u]) : 0x3fu;
         pc98_opn_set_port_a(dev->opn, joystick | pc98_26k_irq_pa_bits[dev->int_level]);
     }
     val = pc98_opn_read(dev->opn, index);

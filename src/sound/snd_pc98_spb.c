@@ -57,6 +57,7 @@ typedef struct pc98_spb_t {
     uint8_t     address;
     uint8_t     irq_select;
     int         irq_state;
+    uint8_t     joy_axis_state;
 } pc98_spb_t;
 
 static void
@@ -91,7 +92,7 @@ pc98_spb_in(uint16_t port, void *priv)
         return pc98_opn_read(dev->opna, 2u);
     if ((index == 1u) && (dev->address == 0x0eu)) {
         const uint8_t port_b = pc98_opn_get_port_b(dev->opna);
-        const uint8_t joystick = (port_b & 0x40u) ? 0x3fu : pc98_sound_joystick(0);
+        const uint8_t joystick = (port_b & 0x40u) ? 0x3fu : pc98_sound_joystick(0, &dev->joy_axis_state);
         pc98_opn_set_port_a(dev->opna, joystick | (dev->irq_select << 6));
     }
     return pc98_opn_read(dev->opna, index);
