@@ -6048,3 +6048,6 @@ msgstr "0% (preto)"
 
 msgid "OpenAL Soft on %1"
 msgstr "Soft OpenAL em %1"
+
+msgid "Hardware Monitor"
+msgstr ""
