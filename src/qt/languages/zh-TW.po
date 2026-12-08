@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-08 06:48+0000\n"
+"PO-Revision-Date: 2026-12-08 06:55+0000\n"
 "Last-Translator: bozoscum <bozoscum@users.noreply.weblate.86box.net>\n"
 "Language-Team: Chinese (Traditional Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hant/>\n"
@@ -5975,37 +5975,37 @@ msgid "Everything (slow)"
 msgstr "全部 (慢)"
 
 msgid "Video BIOS"
-msgstr ""
+msgstr "顯示卡 BIOS"
 
 msgid "Board"
-msgstr ""
+msgstr "板卡型號"
 
 msgid "Chip"
-msgstr ""
+msgstr "晶片"
 
 msgid "PCX2 REVISION register"
-msgstr ""
+msgstr "PCX2 REVISION 暫存器"
 
 msgid "PCI revision ID"
-msgstr ""
+msgstr "PCI 修訂版本 ID"
 
 msgid "Subsystem vendor ID"
-msgstr ""
+msgstr "子系統廠商 ID"
 
 msgid "Subsystem ID"
-msgstr ""
+msgstr "子系統 ID"
 
 msgid "Interrupt acknowledge"
-msgstr ""
+msgstr "中斷應答"
 
 msgid "Reading INTSTATUS clears it (measured)"
-msgstr ""
+msgstr "讀取 INTSTATUS 時清除 (實測)"
 
 msgid "Writing 1 to INTSTATUS"
-msgstr ""
+msgstr "寫入 1 至 INTSTATUS"
 
 msgid "SOFTRESET clears it"
-msgstr ""
+msgstr "SOFTRESET 時清除"
 
 msgid "Render time (microseconds)"
 msgstr ""
