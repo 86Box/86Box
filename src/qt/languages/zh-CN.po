@@ -6112,3 +6112,6 @@ msgstr "0% (黑)"
 
 msgid "OpenAL Soft on %1"
 msgstr "%1 上的 OpenAL Soft"
+
+msgid "Hardware Monitor"
+msgstr ""
