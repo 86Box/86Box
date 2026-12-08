@@ -96,32 +96,8 @@ msgstr "Pencere &boyut ölçeği"
 msgid "&0.5x"
 msgstr "&0.5x"
 
-msgid "&1x"
-msgstr "&1x"
-
 msgid "1.&5x"
 msgstr "1.&5x"
-
-msgid "&2x"
-msgstr "&2x"
-
-msgid "&3x"
-msgstr "&3x"
-
-msgid "&4x"
-msgstr "&4x"
-
-msgid "&5x"
-msgstr "&5x"
-
-msgid "&6x"
-msgstr "&6x"
-
-msgid "&7x"
-msgstr "&7x"
-
-msgid "&8x"
-msgstr "&8x"
 
 msgid "Fi&lter method"
 msgstr "&Filtreleme yöntemi"
@@ -5122,12 +5098,6 @@ msgstr "Özel boyut:"
 msgid "None (blank)"
 msgstr "Yok (boş)"
 
-msgid "FAT16"
-msgstr "FAT16"
-
-msgid "FAT32"
-msgstr "FAT32"
-
 msgid "Format:"
 msgstr "Biçim:"
 
@@ -6148,17 +6118,8 @@ msgstr ""
 msgid "Odd raster brightness (200-line mode)"
 msgstr ""
 
+msgid "Linear interpolation (200-line graphics)"
+msgstr ""
+
 msgid "0% (black)"
-msgstr ""
-
-msgid "25%"
-msgstr ""
-
-msgid "50%"
-msgstr ""
-
-msgid "75%"
-msgstr ""
-
-msgid "100%"
 msgstr ""

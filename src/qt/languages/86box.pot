@@ -90,31 +90,7 @@ msgstr ""
 msgid "&0.5x"
 msgstr ""
 
-msgid "&1x"
-msgstr ""
-
 msgid "1.&5x"
-msgstr ""
-
-msgid "&2x"
-msgstr ""
-
-msgid "&3x"
-msgstr ""
-
-msgid "&4x"
-msgstr ""
-
-msgid "&5x"
-msgstr ""
-
-msgid "&6x"
-msgstr ""
-
-msgid "&7x"
-msgstr ""
-
-msgid "&8x"
 msgstr ""
 
 msgid "Fi&lter method"
@@ -844,6 +820,9 @@ msgid "MKE/Panasonic interface"
 msgstr ""
 
 msgid "MKE/Panasonic interface (Creative)"
+msgstr ""
+
+msgid "IDE controller"
 msgstr ""
 
 msgid "IDE Controller (Dual-Channel)"
@@ -4971,12 +4950,6 @@ msgstr ""
 msgid "None (blank)"
 msgstr ""
 
-msgid "FAT16"
-msgstr ""
-
-msgid "FAT32"
-msgstr ""
-
 msgid "Format:"
 msgstr ""
 
@@ -5095,9 +5068,6 @@ msgid "AGP bridge"
 msgstr ""
 
 msgid "ISA/LPC bridge"
-msgstr ""
-
-msgid "IDE controller"
 msgstr ""
 
 msgid "Power management"
@@ -6004,16 +5974,4 @@ msgid "Linear interpolation (200-line graphics)"
 msgstr ""
 
 msgid "0% (black)"
-msgstr ""
-
-msgid "25%"
-msgstr ""
-
-msgid "50%"
-msgstr ""
-
-msgid "75%"
-msgstr ""
-
-msgid "100%"
 msgstr ""
