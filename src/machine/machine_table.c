@@ -6192,8 +6192,9 @@ const machine_t machines[] = {
         .available_flag    = MACHINE_AVAILABLE,
         .gpio_acpi_handler = NULL,
         .cpu               = {
-            .package     = CPU_PKG_286 | CPU_PKG_386SX | CPU_PKG_386DX, /* TODO: to make a specific machine type for 286/386 combo motherboards. */
-            .block       = CPU_BLOCK_NONE,
+            /* TODO: to make a specific machine type for 286/386 combo motherboards. */
+            .package     = CPU_PKG_8086 | CPU_PKG_286 | CPU_PKG_386SX | CPU_PKG_386DX,
+            .block       = CPU_BLOCK(CPU_8086),
             .min_bus     = 8000000,
             .max_bus     = 33333333,
             .min_voltage = 0,

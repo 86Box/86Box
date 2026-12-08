@@ -425,9 +425,10 @@ ipl_bank_out(uint16_t port, uint8_t val, void *priv)
     if (((val & 0xf0u) == 0x00u || (val & 0xf0u) == 0x10u) && ((val & 0xedu) == 0x00u)) {
         uint8_t bank = (val >> 1) & 1u;
         /* The VX ITF reports a 286 even with a CPU upgrade. Update only the
-         * BDA CPU bits after ITF initialization, before the main BIOS boots. */
+         * BDA CPU bits after ITF initialization, before the main BIOS boots.
+         * An 8086-class CPU keeps the value the ITF itself leaves. */
         if (d->override_cpu_type && bank && !d->ipl_bank) {
-            uint8_t cpu_type = is386 ? 0x03u : 0x01u;
+            uint8_t cpu_type = is386 ? 0x03u : ((cpu_s && (cpu_s->cpu_type < CPU_286)) ? 0x00u : 0x01u);
             mem_writeb_phys(0x480u, (mem_readb_phys(0x480u) & ~0x03u) | cpu_type);
         }
 #if PC98_LOG_ENABLED
