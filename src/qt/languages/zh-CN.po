@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-08 05:38+0000\n"
+"PO-Revision-Date: 2026-12-08 06:24+0000\n"
 "Last-Translator: Mika Zhang <3404433734@qq.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
@@ -1987,15 +1987,15 @@ msgid "No details"
 msgstr "无详细信息"
 
 msgid "Using %1"
-msgstr "正在使用%1"
+msgstr "正在使用 %1"
 
 msgid "%n machine(s) active"
 msgid_plural "%n machines active"
-msgstr[0] "%n台虚拟机正在运行"
+msgstr[0] "%n 台虚拟机正在运行"
 
 msgid " (+%n more)"
 msgid_plural " (+%n more)"
-msgstr[0] " （还有%n台）"
+msgstr[0] " (还有 %n 台)"
 
 msgid "%n machine(s) are currently active. Are you sure you want to exit the VM manager anyway?"
 msgid_plural "%n machines are currently active. Are you sure you want to exit the VM manager anyway?"
@@ -2008,7 +2008,7 @@ msgid "Introduction"
 msgstr "概述"
 
 msgid "This will help you add a new system to 86Box."
-msgstr "此向导将协助在86Box中添加一个新系统。"
+msgstr "此向导将协助在 86Box 中添加一个新虚拟机。"
 
 msgid "New configuration"
 msgstr "新配置"
@@ -2149,13 +2149,13 @@ msgid "Version"
 msgstr "版本"
 
 msgid "An update to 86Box is available: %1 %2"
-msgstr "86Box 有可用更新：%1 %2"
+msgstr "86Box 现有可用更新: %1 %2"
 
 msgid "An error has occurred while checking for updates: %1"
-msgstr "检查更新时发生错误：%1"
+msgstr "检查更新时发生错误: %1"
 
 msgid "<b>An update to 86Box is available!</b>"
-msgstr "<b>86Box有更新可用！</b>"
+msgstr "<b>86Box有更新可用!</b>"
 
 msgid "Warning"
 msgstr "警告"
@@ -2165,18 +2165,19 @@ msgstr "强制终止(&K)"
 
 msgid "Killing a virtual machine can cause data loss. Only do this if the 86Box process gets stuck.\n\nDo you really wish to kill the virtual machine \"%1\"?"
 msgstr ""
-"强制终止虚拟机可能导致数据丢失。仅在86Box进程卡住时才执行此操作。\n"
+"此时强制终止虚拟机可能导致未保存的数据丢失。建议只在 86Box "
+"虚拟机进程卡住时执行此操作。\n"
 "\n"
-"确定要强制终止虚拟机 \"%1\" 吗？"
+"你确定要强制终止虚拟机 \"%1\" 吗?"
 
 msgid "&Delete"
 msgstr "删除(&D)"
 
 msgid "Do you really want to delete the virtual machine \"%1\" and all its files?"
-msgstr "确定要删除虚拟机“%1”及其所有文件吗？"
+msgstr "确定要删除虚拟机 \"%1\"及其所有文件吗?"
 
 msgid "This action cannot be undone!"
-msgstr "此操作无法撤销！"
+msgstr "此操作无法撤销!"
 
 msgid "Show &config file"
 msgstr "显示配置文件(&C)"
@@ -2236,10 +2237,10 @@ msgid "Hard disk (%1)"
 msgstr "硬盘 (%1)"
 
 msgid "Board LED"
-msgstr "板载LED"
+msgstr "板载 LED"
 
 msgid "Board LED %1"
-msgstr "板载LED %1"
+msgstr "板载 LED %1"
 
 msgid "Custom…"
 msgstr "自定义…"
@@ -2254,10 +2255,10 @@ msgid "Add Existing Hard Disk"
 msgstr "添加已存在的硬盘"
 
 msgid "HDI disk images cannot be larger than 4 GB."
-msgstr "HDI磁盘镜像不能超过4GB。"
+msgstr "HDI 磁盘镜像不能超过 4GB。"
 
 msgid "Disk images cannot be larger than 127 GB."
-msgstr "磁盘镜像不能超过127GB。"
+msgstr "磁盘镜像不能超过 127GB。"
 
 msgid "Hard disk images"
 msgstr "硬盘镜像"
@@ -2293,7 +2294,7 @@ msgid "Remember to partition and format the newly-created drive."
 msgstr "请记得分区并格式化新创建的驱动器。"
 
 msgid "The selected file will be overwritten. Are you sure you want to use it?"
-msgstr "选定的文件将被覆盖。确定继续使用此文件吗？"
+msgstr "选定的文件将被覆盖。确定继续使用此文件吗?"
 
 msgid "Unsupported disk image"
 msgstr "不支持的磁盘镜像"
@@ -2332,10 +2333,10 @@ msgid "Raw image"
 msgstr "原始镜像"
 
 msgid "HDI image"
-msgstr "HDI镜像"
+msgstr "HDI 镜像"
 
 msgid "HDX image"
-msgstr "HDX镜像"
+msgstr "HDX 镜像"
 
 msgid "Fixed-size VHD"
 msgstr "固定大小 VHD"
@@ -2353,10 +2354,10 @@ msgid "Raw image (.img)"
 msgstr "原始镜像 (.img)"
 
 msgid "HDI image (.hdi)"
-msgstr "HDI镜像 (.hdi)"
+msgstr "HDI 镜像 (.hdi)"
 
 msgid "HDX image (.hdx)"
-msgstr "HDX镜像 (.hdx)"
+msgstr "HDX 镜像 (.hdx)"
 
 msgid "Fixed-size VHD (.vhd)"
 msgstr "固定大小 VHD (.vhd)"
@@ -2509,7 +2510,7 @@ msgid "Auto-pause on dialog boxes"
 msgstr "在弹窗时自动暂停"
 
 msgid "WinBox is no longer supported"
-msgstr "WinBox已不再受支持"
+msgstr "WinBox 已不再受支持"
 
 msgid "Development of the WinBox manager stopped in 2022 due to a lack of maintainers. As we direct our efforts towards making 86Box even better, we have made the decision to no longer support WinBox as a manager.\n\nNo further updates will be provided through WinBox, and you may encounter incorrect behavior should you continue using it with newer versions of 86Box. Any bug reports related to WinBox behavior will be closed as invalid.\n\nGo to 86box.net for a list of other managers you can use."
 msgstr ""
@@ -2538,10 +2539,10 @@ msgid "Device"
 msgstr "设备"
 
 msgid "%1 (X axis)"
-msgstr "%1（X 轴）"
+msgstr "%1 (X 轴)"
 
 msgid "%1 (Y axis)"
-msgstr "%1（Y 轴）"
+msgstr "%1 (Y 轴)"
 
 msgid "PCI devices"
 msgstr "PCI 设备"
@@ -2553,7 +2554,7 @@ msgid "No PCI devices."
 msgstr "无 PCI 设备。"
 
 msgid "List of PCI devices:"
-msgstr "PCI 设备清单："
+msgstr "PCI 设备清单:"
 
 msgid "MCA devices"
 msgstr "MCA 设备"
@@ -2565,7 +2566,7 @@ msgid "No MCA devices."
 msgstr "无 MCA 设备。"
 
 msgid "List of MCA devices:"
-msgstr "MCA 设备清单："
+msgstr "MCA 设备清单:"
 
 msgid "EISA devices"
 msgstr "EISA 设备"
@@ -2595,7 +2596,7 @@ msgid "&Pen"
 msgstr "笔(&P)"
 
 msgid "&Host CD/DVD Drive (%1)"
-msgstr "主机CD/DVD驱动器（%1）(&H)"
+msgstr "主机CD/DVD驱动器 (%1)(&H)"
 
 msgid "&Connected"
 msgstr "已连接(&C)"
