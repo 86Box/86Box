@@ -9788,10 +9788,10 @@ const machine_t machines[] = {
     },
 
     /* Socket 168/1 machines */
-    /* NEC PC-9821AP2: i486dx2, C-BUS, fixed dual-uPD7220 video.
+    /* NEC PC-9821Ap2: i486dx2, C-BUS, fixed dual-uPD7220 video.
        CPU upgrade choices and their opt-in firmware patch are filtered in cpu.c. */
     {
-        .name              = "[C-BUS] NEC PC-9821AP2",
+        .name              = "[C-BUS] NEC PC-9821Ap2",
         .internal_name     = "pc9821ap2",
         .type              = MACHINE_TYPE_SOCKET1,
         .chipset           = MACHINE_CHIPSET_PROPRIETARY,

@@ -3825,7 +3825,7 @@ static const device_t pc9801vx_motherboard_device = {
 };
 
 static const device_t pc9821ap2_motherboard_device = {
-    .name          = "NEC PC-9821AP2 motherboard",
+    .name          = "NEC PC-9821Ap2 motherboard",
     .internal_name = "pc9821ap2_motherboard",
     .flags         = DEVICE_ONBOARD | DEVICE_CBUS,
     .local         = 0,
