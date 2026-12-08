@@ -27,6 +27,7 @@
 #include <86box/fdd_86f.h>
 #include <86box/fdd_pce_common.h>
 #include <86box/fdd_psi.h>
+#include <86box/disksizes.h>
 
 #define PSI_CHUNK_PSI  0x50534920u /* "PSI " */
 #define PSI_CHUNK_SECT 0x53454354u /* "SECT" */
@@ -1656,4 +1657,80 @@ psi_close(void *priv)
 
     psi_free_dev(dev);
     drv->local = NULL;
+}
+
+/* Create a new PSI image holding the sectors of a plain IBM-style disk.
+   data holds the sectors in IMG order (cylinder, then head, then sector
+   number from 1).  Returns 1 on success. */
+int
+psi_create(const char *fn, const uint8_t *data, const struct disk_size_t *ds)
+{
+    if ((ds == NULL) || (data == NULL) || (ds->tracks <= 0) || (ds->tracks > PSI_MAX_CYL) ||
+        (ds->sides <= 0) || (ds->sides > PSI_MAX_HEAD) || (ds->sectors <= 0) || (ds->sectors > 255) ||
+        (ds->sector_len < 0) || (ds->sector_len > 7))
+        return 0;
+
+    uint16_t fmt;
+    if (ds->encoding) {
+        switch (ds->data_rate) {
+            case 0:
+                fmt = PSI_FORMAT_IBMM_HD;
+                break;
+            case 3:
+                fmt = PSI_FORMAT_IBMM_ED;
+                break;
+            default:
+                fmt = PSI_FORMAT_IBMM_DD;
+                break;
+        }
+    } else
+        fmt = (ds->data_rate == 0) ? PSI_FORMAT_IBMF_HD : PSI_FORMAT_IBMF_DD;
+
+    FILE *fp = plat_fopen(fn, "wb");
+    if (fp == NULL)
+        return 0;
+
+    pce_ciff_t ciff;
+    pce_ciff_init(&ciff, fp);
+
+    const uint32_t sct_size = 128u << ds->sector_len;
+    uint8_t        hdr[8];
+    int            err = 0;
+
+    pce_set_u16_be(hdr, 0, 0);
+    pce_set_u16_be(hdr, 2, fmt);
+    err = pce_ciff_write_chunk(&ciff, PSI_CHUNK_PSI, hdr, 4);
+
+    const uint8_t *p = data;
+    for (int c = 0; !err && (c < ds->tracks); c++) {
+        for (int h = 0; !err && (h < ds->sides); h++) {
+            for (int s = 1; !err && (s <= ds->sectors); s++, p += sct_size) {
+                int uniform = 1;
+                for (uint32_t i = 1; i < sct_size; i++) {
+                    if (p[i] != p[0]) {
+                        uniform = 0;
+                        break;
+                    }
+                }
+
+                pce_set_u16_be(hdr, 0, (uint16_t) c);
+                hdr[2] = (uint8_t) h;
+                hdr[3] = (uint8_t) s;
+                pce_set_u16_be(hdr, 4, (uint16_t) sct_size);
+                hdr[6] = uniform ? PSI_SECT_FLAG_COMP : 0;
+                hdr[7] = uniform ? p[0] : 0;
+                err    = pce_ciff_write_chunk(&ciff, PSI_CHUNK_SECT, hdr, 8);
+                if (!err && !uniform)
+                    err = pce_ciff_write_chunk(&ciff, PCE_CHUNK_DATA, p, sct_size);
+            }
+        }
+    }
+
+    if (!err)
+        err = pce_ciff_write_chunk(&ciff, PCE_CHUNK_END, NULL, 0);
+
+    if (fclose(fp) != 0)
+        err = 1;
+
+    return !err;
 }
