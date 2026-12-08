@@ -1063,10 +1063,15 @@ pc98_ppi_read_cb(void *opaque, unsigned port)
              * clocks its 8253 from 1.9968 MHz, which is the 8 MHz family, so MOD
              * has to say 8 MHz or the firmware's timing constants disagree with
              * the PIT it is actually counting.  BSY is the printer BUSY input and
-             * is active low, so no printer reads as not busy.  ACPU is set only
-             * on V30 machines. */
+             * is active low, so no printer reads as not busy. ACPU reflects
+             * the CPU the board is switched to, so an 8086-class selection
+             * reports itself as such. */
             if (port == 1)
-                return (uint8_t) (0x80u | PC98_PRN_B_MOD | (d->printer ? ((lpt_read_status(d->printer) & 0x80u) >> 5) : 0x04u) | ((d->dsw1 & PC98_SW1_3) ? PC98_PRN_B_SW13 : 0u) | ((d->dsw1 & PC98_SW1_8) ? PC98_PRN_B_SW18 : 0u));
+                return (uint8_t) (0x80u | PC98_PRN_B_MOD |
+                                  ((cpu_s && (cpu_s->cpu_type < CPU_286)) ? PC98_PRN_B_ACPU : 0u) |
+                                  (d->printer ? ((lpt_read_status(d->printer) & 0x80u) >> 5) : 0x04u) |
+                                  ((d->dsw1 & PC98_SW1_3) ? PC98_PRN_B_SW13 : 0u) |
+                                  ((d->dsw1 & PC98_SW1_8) ? PC98_PRN_B_SW18 : 0u));
             return 0xff;
         case 2: /* mouse PPI (7FD9h-7FDFh) */
             if (port == 0)
@@ -1084,7 +1089,10 @@ pc98_ppi_read_cb(void *opaque, unsigned port)
                  * Bit 0: DIP SW1-5 (RS-232C)
                  * Bit 1: DIP SW1-6 (RS-232C)
                  * Bit 2: DIP SW3-8 (CPU mode: 0 = 80x86, 1 = 70116/V30).
-                 *        Must be 0 for 80286 (PC-9801VX) so firmware runs protected-mode RAM sizing!
+                 *        Follows the selected CPU so the firmware's CPU-specific
+                 *        initialization matches the core that is running. Must
+                 *        be 0 for 80286 (PC-9801VX) so firmware runs
+                 *        protected-mode RAM sizing!
                  * Bit 3: Machine mode (1 = normal mode)
                  * Bits 4..7: 0
                  */
@@ -1093,7 +1101,7 @@ pc98_ppi_read_cb(void *opaque, unsigned port)
                     val |= 0x01u;
                 if (d->dsw1 & PC98_SW1_6)
                     val |= 0x02u;
-                if (d->dsw3 & 0x80u)
+                if ((d->dsw3 & 0x80u) || (cpu_s && (cpu_s->cpu_type < CPU_286)))
                     val |= 0x04u; /* SW3-8: 0 for 80286 */
                 return val;
             }
