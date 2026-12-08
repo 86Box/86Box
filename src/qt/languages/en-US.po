@@ -57,3 +57,6 @@ msgstr[1] "%n breakpoints, linear addresses:"
 
 msgid "FM radio"
 msgstr ""
+
+msgid "Generic"
+msgstr ""
