@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-08 02:55+0000\n"
-"Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
+"PO-Revision-Date: 2026-12-08 05:19+0000\n"
+"Last-Translator: Mika Zhang <3404433734@qq.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
 "Language: zh-CN\n"
@@ -26,10 +26,10 @@ msgid "&Hard reset"
 msgstr "硬重置(&H)"
 
 msgid "&Ctrl+Alt+Del"
-msgstr "发送Ctrl+Alt+Del(&C)"
+msgstr "发送 Ctrl+Alt+Del(&C)"
 
 msgid "Ctrl+Alt+&Esc"
-msgstr "发送Ctrl+Alt+Esc(&E)"
+msgstr "发送 Ctrl+Alt+Esc(&E)"
 
 msgid "&Pause"
 msgstr "暂停(&P)"
@@ -50,7 +50,7 @@ msgid "&Hide status bar"
 msgstr "隐藏状态栏(&H)"
 
 msgid "Show US&B activity"
-msgstr "显示USB活动(&B)"
+msgstr "显示 USB 活动(&B)"
 
 msgid "Hide &toolbar"
 msgstr "隐藏工具栏(&T)"
@@ -68,7 +68,7 @@ msgid "Re&nderer"
 msgstr "渲染器(&N)"
 
 msgid "&Qt (Software)"
-msgstr "Qt (软渲)(&Q)"
+msgstr "Qt (软件渲染)(&Q)"
 
 msgid "Open&GL"
 msgstr "OpenGL(&G)"
@@ -5288,7 +5288,7 @@ msgid "Cannot decode image: %1"
 msgstr "无法解码图片: %1"
 
 msgid "FFmpeg executable was not found. Set its path in Preferences under Emulator."
-msgstr "未找到 FFmpeg 可执行文件。请在“首选项”的“模拟器”页面中设置其路径。"
+msgstr "未找到 FFmpeg 可执行文件。请在 \"首选项\" 的 \"模拟器\" 页面中设置其路径。"
 
 msgid "Enter a valid stream URL."
 msgstr "请输入有效的流媒体 URL。"
@@ -6053,7 +6053,7 @@ msgid "SOFTRESET clears it"
 msgstr "SOFTRESET 时清除"
 
 msgid "Render time (microseconds)"
-msgstr "渲染时间 (微秒)"
+msgstr "渲染时间 (单位: ms)"
 
 msgid "Debug: draw a marker tile at the frame origin"
 msgstr "调试: 在帧原点绘制标记图块"
@@ -6119,7 +6119,7 @@ msgid "Enable VPX 3225D video pixel decoder"
 msgstr "启用 VPX 3225D 视频像素解码器"
 
 msgid "16-bit (bottom pins closed - AT-class 16-bit slots only)"
-msgstr "16 位 (短接下方针脚 - 仅限 AT 级 16 位插槽)"
+msgstr "16 位 (短接下方针脚，仅限 AT 级 16 位 ISA 插槽)"
 
 msgid "A00 (Japanese)"
 msgstr "A00 (日文)"
@@ -6131,19 +6131,19 @@ msgid "FM radio"
 msgstr "FM 收音机"
 
 msgid "Odd raster brightness (200-line mode)"
-msgstr "奇数扫描行亮度（200 行模式）"
+msgstr "奇数扫描行亮度 (200 行模式)"
 
 msgid "0% (black)"
 msgstr "0% (黑)"
 
 msgid "25%"
-msgstr ""
+msgstr "25%"
 
 msgid "50%"
-msgstr ""
+msgstr "50%"
 
 msgid "75%"
-msgstr ""
+msgstr "75%"
 
 msgid "100%"
-msgstr ""
+msgstr "100%"
