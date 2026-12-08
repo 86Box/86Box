@@ -123,6 +123,7 @@ static SCSI_CARD scsi_cards[] = {
     { &ncr53c825a_pci_device,    },
     { &ncr53c860_pci_device,     },
     { &ncr53c875_pci_device,     },
+    { &ncr53c895_pci_device,     },
     { &isp1020a_device,          },
     { &qla1040b_device,          },
     { &qla1080_device,           },
