@@ -2202,7 +2202,7 @@ const device_t pc9801_video_device = {
 };
 
 static const device_config_t pc9821ap2_video_config[] = {
-    { .name = "onboard_s3", .description = "Onboard S3 86C928 (1 MB)",
+    { .name = "onboard_s3", .description = "G8PHH S3 daughterboard (86C928, 1 MB, Ap2/U8W and Ap2/C9W)",
       .type = CONFIG_BINARY, .default_int = 0 },
     { .name = "", .type = CONFIG_END }
 };

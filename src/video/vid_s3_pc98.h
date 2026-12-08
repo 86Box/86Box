@@ -1,4 +1,4 @@
-/* NEC PC-9821Ap2 onboard S3, shared between the display relay and GPU. */
+/* NEC PC-9821Ap2 G8PHH S3 daughterboard, shared between the display relay and GPU. */
 #ifndef VIDEO_S3_PC98_H
 #define VIDEO_S3_PC98_H
 

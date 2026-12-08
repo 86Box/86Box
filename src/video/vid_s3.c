@@ -11872,7 +11872,7 @@ s3_init(const device_t *info)
         case S3_PC9821AP2:
             /* XFree86 Cards98 identifies the Ap2's Sierra SC15025 and the
              * fixed AV9194-compatible clock table. NEC's ACCMXX driver
-             * assumes eight-bit palette components on the onboard 928. */
+             * assumes eight-bit palette components on the G8PHH daughterboard. */
             svga->decode_mask = vram_size - 1;
             s3->id = s3->id_ext = 0x91;
             svga->ramdac = device_add(&sc1502x_ramdac_device);
@@ -13982,7 +13982,7 @@ const device_t s3_86c928_isa_device = {
 };
 
 const device_t s3_pc9821ap2_device = {
-    .name          = "NEC PC-9821Ap2 onboard S3 86C928",
+    .name          = "NEC PC-9821Ap2 G8PHH S3 daughterboard (86C928)",
     .internal_name = "s3_pc9821ap2",
     .flags         = DEVICE_ONBOARD,
     .local         = S3_PC9821AP2,
