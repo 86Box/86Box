@@ -135,6 +135,7 @@ extern uint8_t cga_read(uint32_t addr, void *priv);
 extern void    cga_recalctimings(cga_t *cga);
 extern void    cga_interpolate_init(void);
 extern void    cga_blit_memtoscreen(int x, int y, int w, int h, int double_type);
+extern uint32_t cga_interpolate_linear_pixel(uint32_t above, uint32_t below);
 extern void    cga_do_blit(int vid_xsize, int firstline, int lastline, int double_type);
 extern void    cga_poll(void *priv);
 extern bool    cga_is_in_lightpen(cga_t *cga, int x, int y);

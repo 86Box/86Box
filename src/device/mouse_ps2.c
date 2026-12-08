@@ -169,6 +169,7 @@ ps2_write(void *priv)
 
     val = dev->port->dat;
 
+    dev->port->out_new = -1;
     kbc_at_dev_queue_reset(dev, 1);
 
     if (dev->mode & MODE_ECHO)
@@ -398,6 +399,7 @@ mouse_ps2_init(const device_t *info)
     dev->execute_bat = ps2_bat;
 
     dev->scan        = &mouse_scan;
+    dev->stream_while_waiting = 1;
 
     dev->fifo_mask   = FIFO_SIZE - 1;
 

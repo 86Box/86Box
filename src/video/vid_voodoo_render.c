@@ -1539,6 +1539,9 @@ voodoo_half_triangle(voodoo_t *voodoo, voodoo_params_t *params, voodoo_state_t *
 
                         // TODO: Implement proper alpha blending support here for alpha values.
                         src_a = (((dest_aafunc == 4) ? dest_a * 256 : 0) + ((src_aafunc == 4) ? src_a * 256 : 0)) >> 8;
+                        /*AONE + AONE can pass 255; the alpha plane saturates*/
+                        if (src_a > 0xff)
+                            src_a = 0xff;
                     }
 
                     if (update) {

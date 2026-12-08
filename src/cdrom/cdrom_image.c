@@ -753,13 +753,18 @@ image_can_read_pvd(track_file_t *file, const uint64_t start,
 }
 
 static int
-image_cue_get_buffer(char *str, char **line, const int up)
+image_cue_get_buffer(char *str, size_t str_size, char **line, const int up)
 {
     char *s     = *line;
     char *p     = str;
+    char *end;
     int   quote = 0;
     int   done  = 0;
     int   space = 1;
+
+    if (str_size == 0)
+        return 0;
+    end = str + str_size - 1;
 
     /* Copy to local buffer until we have end of string or whitespace. */
     while (!done) {
@@ -788,6 +793,8 @@ image_cue_get_buffer(char *str, char **line, const int up)
                 fallthrough;
 
             default:
+                if (p >= end)
+                    return 0;
                 if (up && islower((int) *s))
                     *p++ = toupper((int) *s);
                 else
@@ -809,7 +816,7 @@ image_cue_get_buffer(char *str, char **line, const int up)
 static int
 image_cue_get_keyword(char **dest, char **line)
 {
-    const int success = image_cue_get_buffer(temp_keyword, line, 1);
+    const int success = image_cue_get_buffer(temp_keyword, sizeof(temp_keyword), line, 1);
 
     if (success)
         *dest = temp_keyword;
@@ -824,7 +831,7 @@ image_cue_get_number(char **line)
     char     temp[128];
     uint64_t num;
 
-    if (!image_cue_get_buffer(temp, line, 0))
+    if (!image_cue_get_buffer(temp, sizeof(temp), line, 0))
         return 0;
 
     if (sscanf(temp, "%" PRIu64, &num) != 1)
@@ -841,7 +848,7 @@ image_cue_get_frame(uint64_t *frames, char **line)
     int  sec = 0;
     int  fr  = 0;
 
-    int  success = image_cue_get_buffer(temp, line, 0);
+    int  success = image_cue_get_buffer(temp, sizeof(temp), line, 0);
     if (!success)
         return 0;
 
@@ -860,7 +867,7 @@ image_cue_get_flags(track_t *cur, char **line)
     char temp[128];
     char temp2[128];
 
-    int success = image_cue_get_buffer(temp, line, 0);
+    int success = image_cue_get_buffer(temp, sizeof(temp), line, 0);
     if (!success)
         return 0;
 
@@ -2251,7 +2258,7 @@ image_toc_get_frame(char **line, const uint32_t unit_size, const uint32_t sector
     unsigned int m, s, f;
     uint64_t count;
 
-    if (!image_cue_get_buffer(value, line, 0))
+    if (!image_cue_get_buffer(value, sizeof(value), line, 0))
         return 0;
     if (sscanf(value, "%u:%u:%u", &m, &s, &f) == 3)
         return ((uint64_t) m * 60 + s) * 75 + f;
@@ -2277,7 +2284,7 @@ image_toc_get_file_start(char **line, const int is_data, const uint32_t sector_s
     char     extra;
 
     *start = 0;
-    if (image_cue_get_buffer(value, &next, 0) && (value[0] == '#')) {
+    if (image_cue_get_buffer(value, sizeof(value), &next, 0) && (value[0] == '#')) {
         /* The CUE model addresses files in whole sectors, a byte offset
            that splits a sector cannot be represented. */
         if ((sscanf(value + 1, "%" SCNu64 "%c", &bytes, &extra) != 1) ||
@@ -2350,7 +2357,7 @@ image_load_toc(cd_image_t *img, const char *tocfile)
                 success = 0;
         } else if (!strcmp(command, "FILE") || !strcmp(command, "DATAFILE") ||
                    !strcmp(command, "AUDIOFILE")) {
-            if (track == NULL || !image_cue_get_buffer(track->filename, &line, 0)) {
+            if (track == NULL || !image_cue_get_buffer(track->filename, sizeof(track->filename), &line, 0)) {
                 success = 0;
                 break;
             }
@@ -2504,7 +2511,7 @@ image_load_cue_fp(cd_image_t *img, const char *cuefile, FILE *fp)
             memset(ansi, 0, MAX_FILENAME_LENGTH * sizeof(char));
             memset(filename, 0, MAX_FILENAME_LENGTH * sizeof(char));
 
-            success = image_cue_get_buffer(ansi, &line, 0);
+            success = image_cue_get_buffer(ansi, sizeof(ansi), &line, 0);
             if (!success)
                 break;
             success = image_cue_get_keyword(&type, &line);
@@ -2776,7 +2783,7 @@ image_load_cue_fp(cd_image_t *img, const char *cuefile, FILE *fp)
         } else if (!strcmp(command, "CATALOG")) {
             char catalog[MAX_LINE_LENGTH];
 
-            success = image_cue_get_buffer(catalog, &line, 0);
+            success = image_cue_get_buffer(catalog, sizeof(catalog), &line, 0);
             if (!success || (strlen(catalog) != 13) ||
                 (strspn(catalog, "0123456789") != 13)) {
                 success = 0;

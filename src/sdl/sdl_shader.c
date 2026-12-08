@@ -33,8 +33,6 @@ static GLint u_out_size, u_tex_size, u_in_size, u_sampler;
 /* Attribute locations */
 static GLint a_vtx, a_tc;
 
-extern void osd_present(int output_w, int output_h);
-
 static char *
 read_text_file(const char *path)
 {
@@ -531,9 +529,29 @@ sdl_shader_blit(SDL_Window *win, const void *pixels,
     if (a_vtx >= 0) glDisableVertexAttribArray(a_vtx);
     if (a_tc >= 0) glDisableVertexAttribArray(a_tc);
 
-    /* Draw the OSD crisp on top of the shaded image, in the default
-       framebuffer at full window resolution. */
-    osd_present(dst_w, dst_h);
+}
+
+void
+sdl_shader_clear(SDL_Window *win)
+{
+    int win_w;
+    int win_h;
+
+    if (!is_active)
+        return;
+
+    SDL_GL_MakeCurrent(win, gl_ctx);
+    SDL_GetWindowSizeInPixels(win, &win_w, &win_h);
+    glViewport(0, 0, win_w, win_h);
+    glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+}
+
+void
+sdl_shader_swap(SDL_Window *win)
+{
+    if (!is_active)
+        return;
 
     SDL_GL_SwapWindow(win);
 }

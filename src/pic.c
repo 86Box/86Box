@@ -624,10 +624,9 @@ pic_non_specific_find(pic_t *dev)
 static void
 pic_action(pic_t *dev, uint8_t irq, uint8_t eoi, uint8_t rotate)
 {
-    uint8_t b = (1 << irq);
-
     if (irq != 0xff) {
         if (eoi) {
+            const uint8_t b = (1 << irq);
             dev->isr &= ~b;
 #ifdef USE_VFIO
             /* Nothing samples an edge-triggered input's level, so let VFIO
@@ -827,7 +826,14 @@ pic_write(uint16_t addr, uint8_t val, void *priv)
                 break;
             case STATE_NONE:
                 dev->imr = (uint8_t) (val | (uint8_t) ((dev == &pic2) ? (pic_pinned_irqs >> 8) : pic_pinned_irqs));
-                if ((dev->flags & PIC_IBM5140) || (is286 && !force_xt_imr_timing) || dev->zenith)
+                /* PC-98 boards pair the two 8259s on the motherboard and have
+                 * none of the XT's slow INTR propagation, so their IMR takes
+                 * effect immediately even with an 8086-class CPU installed.
+                 * Deferring it leaves int_pending stale and delivers an IRQ
+                 * that the mask already covers (seen with a V30 in a PC-9801VX,
+                 * where the ITF unmasks, re-masks, and then takes a CRTV IRQ). */
+                if ((dev->flags & PIC_IBM5140) || (is286 && !force_xt_imr_timing) || dev->zenith ||
+                    machine_has_bus(machine, MACHINE_BUS_CBUS))
                     pic_notify();
                 else if (force_xt_imr_timing)
                     /* Deliberately small but non-zero, unlike the stock formula below (which

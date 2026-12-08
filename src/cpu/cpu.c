@@ -545,10 +545,11 @@ cpu_is_eligible(const cpu_family_t *cpu_family, int cpu, int machine)
        firmware patch explicitly enables selected CPU upgrades. Read the
        prospective machine's section: Settings may not have saved it yet. */
     const int allow_override = !(machine_s->bus_flags & MACHINE_PC98);
-    if (machine_s->init == machine_pc9801vx_init) {
+    if ((machine_s->init == machine_pc9801vx_init) || (machine_s->init == machine_pc9801da_init)) {
         const device_t *cfg_device = machine_get_device(machine);
         const int       upgraded   = cfg_device && config_get_int(cfg_device->name, "skip_timer_checks", 0);
-        if (cpu_s->cpu_type == CPU_286) {
+        if (cpu_s->cpu_type <= CPU_286) {
+            /* The V30 in the 8086-class socket and the 80286 both run at 8 or 10 MHz on this board. */
             if ((cpu_s->rspeed != 8000000 && cpu_s->rspeed != 10000000) || cpu_s->multi != 1.0)
                 return 0;
         } else {

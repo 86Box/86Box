@@ -588,7 +588,8 @@ tape_update_request_length(tape_t *dev, int len, const int block_len)
         case 0xa8:
         case 0xaa:
             /* Round it to the nearest 2048 bytes. */
-            dev->max_transfer_len = (dev->max_transfer_len / dev->block_size) * dev->block_size;
+            if (dev->block_size > 0)
+                dev->max_transfer_len = (dev->max_transfer_len / dev->block_size) * dev->block_size;
 
             /* Make sure total length is not bigger than sum of the lengths of
                all the requested blocks. */

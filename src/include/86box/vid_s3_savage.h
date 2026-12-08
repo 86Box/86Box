@@ -206,31 +206,58 @@ typedef struct savage_legacy_t {
 } savage_legacy_t;
 
 typedef struct savage_streams_t {
-    uint32_t pri_ctrl;
-    uint32_t chroma_ctrl;
-    uint32_t sec_ctrl;
-    uint32_t chroma_upper;
-    uint32_t sec_stretch;
-    uint32_t color_adjust;
-    uint32_t blend_ctrl;
-    uint32_t pri_fb0, pri_fb1, pri_stride;
-    uint32_t buffer_ctrl;
-    uint32_t sec_fb0, sec_fb1, sec_stride;
-    uint32_t sec_fb2;
-    uint32_t opaque_ctrl;
-    uint32_t k1_vert_scale, k2_vert_scale, dda_vert_accum;
-    uint32_t fifo_ctrl;
-    uint32_t pri_start, pri_size;
-    uint32_t sec_start, sec_size;
-    uint32_t pri_fbsize, sec_fbsize;
-    uint32_t regs[0x60]; /* raw 0x8180-0x81ff, 0x8300-0x830f */
+    /* Working registers (active on the current scanout). */
+    uint32_t pri_ctrl;       /* MM8180 */
+    uint32_t chroma_ctrl;    /* MM8184 */
+    uint32_t genlock_ctrl;   /* MM8188 */
+    uint32_t sec_ctrl;       /* MM8190 */
+    uint32_t chroma_upper;   /* MM8194 */
+    uint32_t sec_hscale;     /* MM8198 */
+    uint32_t color_adjust;   /* MM819C */
+    uint32_t blend_ctrl;     /* MM81A0 */
+    uint32_t pri_fb0;        /* MM81C0 */
+    uint32_t pri_fb1;        /* MM81C4 */
+    uint32_t pri_stride;     /* MM81C8 */
+    uint32_t buffer_ctrl;    /* MM81CC */
+    uint32_t sec_fb0;        /* MM81D0 */
+    uint32_t sec_fb1;        /* MM81D4 */
+    uint32_t sec_stride;     /* MM81D8 */
+    uint32_t sec_vscale;     /* MM81E0 */
+    uint32_t sec_vinit;      /* MM81E4 */
+    uint32_t sec_src_lines;  /* MM81E8 */
+    uint32_t fifo_ctrl;      /* MM81EC */
+    uint32_t pri_start;      /* MM81F0 */
+    uint32_t pri_size;       /* MM81F4 */
+    uint32_t sec_start;      /* MM81F8 */
+    uint32_t sec_size;       /* MM81FC */
+    uint32_t pri_fifo_mon0;  /* MM8200 */
+    uint32_t sec_fifo_mon0;  /* MM8204 */
+    uint32_t sec_cb_addr;    /* MM8208 */
+    uint32_t sec_cr_addr;    /* MM820C */
+    uint32_t pri_fifo_mon1;  /* MM8210 */
+    uint32_t sec_fifo_mon1;  /* MM8214 */
+    uint32_t sec_cbcr_stride;/* MM8218 */
+    uint32_t pri_fbsize;     /* MM8300 */
+    uint32_t sec_fbsize;     /* MM8304 */
+    uint32_t sec_fb2;        /* MM8308 */
+
+    /* Shadow registers latched at VSYNC (gated by CR66 bits 4/5 and CR51 bit 7). */
+    uint32_t sh_pri_fb0, sh_pri_fb1;
+    uint32_t sh_sec_ctrl, sh_sec_hscale, sh_blend_ctrl;
+    uint32_t sh_sec_fb0, sh_sec_fb1, sh_sec_fb2, sh_sec_stride;
+    uint32_t sh_sec_vscale, sh_sec_vinit, sh_sec_src_lines;
+    uint32_t sh_sec_cb_addr, sh_sec_cr_addr, sh_sec_cbcr_stride, sh_sec_fbsize;
+    int      pri_dirty, sec_dirty, blend_mode_dirty;
+    int      erl_pri_pending, erl_sec_pending;
+
+    uint32_t regs[0x30]; /* raw 0x8180-0x8218 (0x00..0x26), 0x8300-0x830c (0x28..0x2b) */
 
     int sec_x, sec_y, sec_w, sec_h;
     int sec_src_w;
     int sdif;
 
     int      flip_pending;
-    uint32_t flip_addr;
+    uint32_t flip_pri_fb0, flip_pri_fb1;
 } savage_streams_t;
 
 /* Progress of the 3D render thread: triangles queued (tail) and drawn
@@ -276,8 +303,8 @@ typedef struct savage_t {
 
     uint32_t subsys_stat, subsys_cntl;
     uint32_t advfunc_cntl;
-    uint32_t fifo_control, miu_control, streams_timeout, misc_timeout;
     uint32_t reg_8134;
+    uint8_t  vblank_count;
     uint32_t old2d[16];
     uint32_t shadow_status, bci_threshold, cob_ctrl, bci_ctrl;
     /* Refreshes the shadow status while queued 3D work retires event tags. */
@@ -362,6 +389,10 @@ extern void s3_savage_3d_index(savage_t *dev, uint32_t idx);
 /* Streams processor. */
 extern uint32_t s3_savage_streams_read(savage_t *dev, uint32_t addr);
 extern void     s3_savage_streams_write(savage_t *dev, uint32_t addr, uint32_t val);
+extern void     s3_savage_streams_write_ex(savage_t *dev, uint32_t addr, uint32_t val, int from_bci);
+extern void     s3_savage_streams_vblank(savage_t *dev);
+extern void     s3_savage_streams_reset(savage_t *dev);
+extern uint32_t s3_savage_primary_addr(const savage_t *dev);
 extern void     s3_savage_overlay_recalc(savage_t *dev);
 extern void     s3_savage_overlay_draw(svga_t *svga, int displine);
 

@@ -1,16 +1,9 @@
 /* SDL glue for the shared OSD core. */
-#ifdef USE_SDL_SHADER_PIPELINE
-#include <GLES2/gl2.h>
-#endif
 #include <algorithm>
 #include <cmath>
 #include "sdl_compat.h"
 
 #include "imgui.h"
-#include "sdl_imgui_compat.h"
-#ifdef USE_SDL_SHADER_PIPELINE
-#include "imgui_impl_opengl3.h"
-#endif
 
 /* SDL header redefines HAVE_STDARG_H. */
 #undef HAVE_STDARG_H
@@ -20,11 +13,8 @@
 #include <86box/video.h>
 
 #include "sdl_osd.h"
+#include "sdl_imgui.h"
 #include "osd_core.hpp"
-
-#ifdef USE_SDL_SHADER_PIPELINE
-#include "sdl_shader.h"
-#endif
 
 /* ------------------------------------------------------------------ */
 /*  Extern interface to SDL environment                                */
@@ -40,6 +30,7 @@ extern int           fullscreen_pending;
 /* ------------------------------------------------------------------ */
 /*  Glue state                                                         */
 /* ------------------------------------------------------------------ */
+static ImGuiContext *osd_ctx   = nullptr;
 static bool osd_inited         = false;
 static bool osd_visible        = false;
 static bool pending_close      = false;
@@ -58,49 +49,6 @@ static void osd_set_scale(float scale)
 
     osd_core_rebuild_default_font(pixel_size);
     osd_font_pixel_size = pixel_size;
-}
-
-/* ------------------------------------------------------------------ */
-/*  ImGui platform/renderer backend                                    */
-/* ------------------------------------------------------------------ */
-static bool osd_backend_init(void)
-{
-#ifdef USE_SDL_SHADER_PIPELINE
-    SDL_GLContext ctx = sdl_shader_get_context();
-    if (!ctx)
-        return false;
-
-    SDL_GL_MakeCurrent(sdl_win, ctx);
-
-    if (!ImGui_ImplSDLx_InitForOpenGL(sdl_win, ctx))
-        return false;
-
-    if (!ImGui_ImplOpenGL3_Init("#version 100")) {
-        ImGui_ImplSDLx_Shutdown();
-        return false;
-    }
-#else
-    if (sdl_render == nullptr)
-        return false;
-    if (!ImGui_ImplSDLx_InitForSDLRenderer(sdl_win, sdl_render))
-        return false;
-    if (!ImGui_ImplSDLRendererX_Init(sdl_render)) {
-        ImGui_ImplSDLx_Shutdown();
-        return false;
-    }
-#endif
-
-    return true;
-}
-
-static void osd_backend_shutdown(void)
-{
-#ifdef USE_SDL_SHADER_PIPELINE
-    ImGui_ImplOpenGL3_Shutdown();
-#else
-    ImGui_ImplSDLRendererX_Shutdown();
-#endif
-    ImGui_ImplSDLx_Shutdown();
 }
 
 /* ------------------------------------------------------------------ */
@@ -130,23 +78,16 @@ void osd_init(void)
     if (osd_inited)
         return;
 
-    IMGUI_CHECKVERSION();
-    ImGui::CreateContext();
+    osd_ctx = sdl_imgui_create();
+    if (osd_ctx == nullptr)
+        return;
 
     ImGuiIO &io = ImGui::GetIO();
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
-    /* Leave the host cursor to the emulator; the OSD never sets it. */
-    io.ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
-    io.IniFilename = nullptr; /* don't save layout */
 
     osd_set_scale(1.0f);
     osd_core_setup_style();
     osd_core_set_host(&sdl_osd_host);
-
-    if (!osd_backend_init()) {
-        ImGui::DestroyContext();
-        return;
-    }
 
     osd_core_install_log_hook();
     osd_inited = true;
@@ -158,8 +99,8 @@ void osd_deinit(void)
         return;
 
     osd_core_remove_log_hook();
-    osd_backend_shutdown();
-    ImGui::DestroyContext();
+    sdl_imgui_destroy(osd_ctx);
+    osd_ctx    = nullptr;
     osd_inited = false;
     osd_font_pixel_size = 0;
 }
@@ -178,8 +119,10 @@ int osd_open(SDL_Event event)
     plat_mouse_capture(0);
 
     /* Prevent stale ESC from firing on re-open. */
-    if (osd_inited)
+    if (osd_inited) {
+        sdl_imgui_select(osd_ctx);
         ImGui::GetIO().ClearInputKeys();
+    }
 
     return 1;
 }
@@ -228,7 +171,7 @@ int osd_handle(SDL_Event event)
         return 1; /* consume */
     }
 
-    ImGui_ImplSDLx_ProcessEvent(&event);
+    sdl_imgui_process_event(osd_ctx, &event);
     return 1; /* keep open */
 }
 
@@ -245,44 +188,22 @@ void osd_present(int output_w, int output_h)
         return;
 
 #ifdef USE_SDL_SHADER_PIPELINE
-    (void) output_w;
-    (void) output_h;
-
-    SDL_GLContext ctx = sdl_shader_get_context();
-    if (!ctx)
-        return;
-
-    SDL_GL_MakeCurrent(sdl_win, ctx);
-
     /* The OSD is drawn crisp at the window's full resolution, on top of the
      * already shaded emulator image. */
     int win_w = 0, win_h = 0;
     SDL_GetWindowSize(sdl_win, &win_w, &win_h);
-    osd_set_scale(osd_core_layout_scale_for_output(win_w, win_h));
+    output_w = win_w;
+    output_h = win_h;
+#endif
 
-    ImGui_ImplOpenGL3_NewFrame();
-    ImGui_ImplSDLx_NewFrame();
-    ImGui::NewFrame();
-    if (osd_visible && !osd_core_build_ui())
-        pending_close = true;
-    osd_core_draw_indicators();
-    osd_core_draw_message();
-    ImGui::Render();
-    ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
-#else
-    if (sdl_render == nullptr)
-        return;
-
+    sdl_imgui_select(osd_ctx);
     osd_set_scale(osd_core_layout_scale_for_output(output_w, output_h));
 
-    ImGui_ImplSDLRendererX_NewFrame();
-    ImGui_ImplSDLx_NewFrame();
-    ImGui::NewFrame();
+    if (!sdl_imgui_begin_frame(osd_ctx))
+        return;
     if (osd_visible && !osd_core_build_ui())
         pending_close = true;
     osd_core_draw_indicators();
     osd_core_draw_message();
-    ImGui::Render();
-    ImGui_ImplSDLRendererX_RenderDrawData(ImGui::GetDrawData(), sdl_render);
-#endif
+    sdl_imgui_end_frame(osd_ctx);
 }

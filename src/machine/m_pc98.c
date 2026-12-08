@@ -1,6 +1,7 @@
 /*
- * 86Box experimental NEC PC-9801 motherboard.
+ * 86Box experimental NEC PC-9801 series main framework.
  *
+ * VERY IMPORTANT FOR CONTRIBUTERS:
  * This is deliberately a PC-98 motherboard, not an AT with ports moved around.
  * The low I/O decoder follows the PC-9801 split-byte bus: 8259 and 8237 share
  * 00h-1fh on opposite byte lanes, the two 8255s and two 8251s are interleaved,
@@ -39,16 +40,17 @@
 #include <86box/rom.h>
 #include <86box/serial.h>
 #include <86box/snd_speaker.h>
+#include <86box/sound.h>
 #include <86box/video.h>
 #include <86box/vid_pc98.h>
 #include <86box/ppi.h>
 #include <86box/pc98_log.h>
-#include <86box/pc98_mouse.h>
+#include <86box/mouse_logibus.h>
 #include <86box/plat.h>
 #include <86box/plat_unused.h>
 
-#define PC98_PIT_CLOCK 1996800u
-#define PC9821_PIT_CLOCK 2457600u
+#define PC98_PIT_CLOCK_8M  1996800u /* X1 / 16, 8 MHz position */
+#define PC98_PIT_CLOCK_10M 2457600u /* X1 / 13, 10 MHz position */
 #define PC98_FDC_IRQ   11 /* slave 8259 IR3 */
 #define PC98_FDC_DMA   2
 
@@ -124,6 +126,9 @@
 
 #define PC98_VX_DSW3_DEFAULT 0x7eu
 
+/* DA software-DIP NVR image: five decoded bytes. */
+#define PC98_DA_SDIP_SIZE 5u
+
 enum {
     PC98_FLOPPY_DENSITY_AUTO = 0,
     PC98_FLOPPY_DENSITY_HD,
@@ -155,10 +160,14 @@ typedef struct pc98_rtc_t {
     uint8_t data_out;
     uint8_t shift[7];
     int64_t time_offset;
+    char    nvr_file[32];
 } pc98_rtc_t;
 
-#define PC98_RTC_NVR_FILE "pc9801vx.rtc"
-#define PC98_RTC_NVR_SIZE 16u
+/* Battery-backed clock in the machine's NVR file: the chip's six time bytes,
+ * then a signature. The running time lives in the core's internal clock
+ * (nvr_time_get()/nvr_time_set()), which follows the time sync setting. */
+#define PC98_RTC_NVR_SIZE  16u
+#define PC98_RTC_NVR_MAGIC 8u /* offset of the "4990" signature */
 
 enum {
     PC98_RTC_HOLD      = 0,
@@ -275,7 +284,8 @@ typedef struct pc98_mb_t {
     i8255_t        ppi_prn;
     i8255_t        ppi_mouse;
     uint8_t        ppi_quiet; /* suppress pin callbacks during reset */
-    pc98_mouse_t   mouse;
+    logibus_counter_t mouse;
+    uint8_t        mouse_divider; /* BFDBh: INT6 rate 120 Hz >> divider */
     pc_timer_t     mouse_timer;
     lpt_t         *printer;
     void          *usart_kbd; /* keyboard 8251, a device_t instance of the shared core */
@@ -364,6 +374,7 @@ typedef struct pc98_mb_t {
     uint8_t    nmi_ff;
     uint8_t    rtc_ctrl;
     pc98_rtc_t rtc;
+    nvr_t      nvr;
     uint8_t    rs_irq_mask;
     uint8_t    rs_irq_pending;
     uint8_t    dsw1;
@@ -818,124 +829,148 @@ pc98_rs_line(void *opaque, int level)
  * (cleared on close) - the same file-local context pattern as ppi_ctx_*. */
 static pc98_mb_t *pc98_baud_mb;
 
+/* MOD (port 42h bit 5) and BDA 0501h bit 7 select the system clock family.
+ * The 8 MHz position clocks the 8253 at X1/16 = 1.9968 MHz and the 10 MHz
+ * position at X1/13 = 2.4576 MHz.  Only the 286/V30 stock speeds select
+ * a family; anything else keeps the 8 MHz default. */
+static uint32_t
+pc98_pit_clock(void)
+{
+    uint32_t rspeed = (cpu_s && (cpu_s->cpu_type <= CPU_286)) ? cpu_s->rspeed : 0u;
+
+    switch (rspeed) {
+        case 10000000:
+            return PC98_PIT_CLOCK_10M;
+        case 8000000:
+        default:
+            return PC98_PIT_CLOCK_8M;
+    }
+}
+
 static void
 pc98_rs_baud_load(uint8_t new_m, int new_count)
 {
     (void) new_m;
     if (pc98_baud_mb != NULL)
-        i8251_set_clock(pc98_baud_mb->usart_rs, (double) PC98_PIT_CLOCK / (double) new_count);
+        i8251_set_clock(pc98_baud_mb->usart_rs, (double) pc98_pit_clock() / (double) new_count);
 }
 
-static uint8_t
-pc98_bcd(unsigned v)
+/* The uPD4990A counts the day of the week on its own; derive it from the
+ * date, as the guest would have set it. */
+static int
+pc98_rtc_weekday(int year, int mon, int mday)
 {
-    return (uint8_t) (((v / 10u) << 4) | (v % 10u));
+    static const int t[12] = { 0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4 };
+
+    if (mon < 3)
+        year--;
+    return (year + year / 4 - year / 100 + year / 400 + t[mon - 1] + mday) % 7;
 }
 
-static unsigned
-pc98_from_bcd(uint8_t v)
+/* uPD4990A time bytes: seconds, minutes, hours, day (BCD), month in the high
+ * nibble with the day of the week (0-6) in the low one, two-digit year. */
+static void
+pc98_rtc_encode(uint8_t *bytes, const struct tm *tm)
 {
-    return ((unsigned) (v >> 4) * 10u) + (unsigned) (v & 0x0fu);
+    const int year = tm->tm_year + 1900;
+
+    bytes[0] = RTC_BCD(tm->tm_sec);
+    bytes[1] = RTC_BCD(tm->tm_min);
+    bytes[2] = RTC_BCD(tm->tm_hour);
+    bytes[3] = RTC_BCD(tm->tm_mday);
+    bytes[4] = (uint8_t) (((tm->tm_mon + 1) << 4) | pc98_rtc_weekday(year, tm->tm_mon + 1, tm->tm_mday));
+    bytes[5] = RTC_BCD(year % 100);
+}
+
+static int
+pc98_rtc_decode(const uint8_t *bytes, struct tm *tm)
+{
+    const int yy   = RTC_DCB(bytes[5]);
+    const int mon  = (bytes[4] >> 4) & 0x0f;
+    const int mday = RTC_DCB(bytes[3]);
+    const int hour = RTC_DCB(bytes[2]);
+    const int min  = RTC_DCB(bytes[1]);
+    const int sec  = RTC_DCB(bytes[0]);
+
+    if ((mon < 1) || (mon > 12) || (mday < 1) || (mday > 31) || (hour > 23) || (min > 59) || (sec > 59))
+        return 0;
+
+    memset(tm, 0, sizeof(*tm));
+    tm->tm_year = ((yy < 70) ? 2000 : 1900) + yy - 1900;
+    tm->tm_mon  = mon - 1;
+    tm->tm_mday = mday;
+    tm->tm_hour = hour;
+    tm->tm_min  = min;
+    tm->tm_sec  = sec;
+    tm->tm_wday = pc98_rtc_weekday(tm->tm_year + 1900, mon, mday);
+    return 1;
+}
+
+static int
+pc98_rtc_nvr_valid(const nvr_t *nvr)
+{
+    return !memcmp(&nvr->regs[PC98_RTC_NVR_MAGIC], "4990", 4);
+}
+
+/* Keep the saved copy current, so the file holds the time at exit. */
+static void
+pc98_rtc_nvr_store(nvr_t *nvr)
+{
+    struct tm tm;
+
+    nvr_time_get(&tm);
+    pc98_rtc_encode(nvr->regs, &tm);
+    memcpy(&nvr->regs[PC98_RTC_NVR_MAGIC], "4990", 4);
 }
 
 static void
-pc98_rtc_save(const pc98_rtc_t *r)
+pc98_rtc_nvr_reset(nvr_t *nvr)
 {
-    uint8_t image[PC98_RTC_NVR_SIZE] = {
-        'P', '9', '8', 'R', 'T', 'C', 1u, 0u
-    };
-    const uint64_t offset = (uint64_t) r->time_offset;
-
-    for (unsigned i = 0; i < 8u; i++)
-        image[8u + i] = (uint8_t) (offset >> (i * 8u));
-
-    FILE *f = nvr_fopen(PC98_RTC_NVR_FILE, "wb");
-    if (f) {
-        (void) fwrite(image, 1, sizeof(image), f);
-        fclose(f);
-    }
+    memset(nvr->regs, 0x00, nvr->size);
 }
 
 static void
-pc98_rtc_load(pc98_rtc_t *r)
+pc98_rtc_nvr_start(nvr_t *nvr)
 {
-    uint8_t              image[PC98_RTC_NVR_SIZE];
-    static const uint8_t signature[8] = {
-        'P', '9', '8', 'R', 'T', 'C', 1u, 0u
-    };
-    FILE *f = nvr_fopen(PC98_RTC_NVR_FILE, "rb");
+    struct tm tm;
+    const int valid = pc98_rtc_nvr_valid(nvr) && pc98_rtc_decode(nvr->regs, &tm);
 
-    if (!f)
-        return;
-    const size_t got = fread(image, 1, sizeof(image), f);
-    fclose(f);
-    if (got != sizeof(image) || memcmp(image, signature, sizeof(signature)))
-        return;
-
-    uint64_t offset = 0u;
-    for (unsigned i = 0; i < 8u; i++)
-        offset |= (uint64_t) image[8u + i] << (i * 8u);
-    r->time_offset = (int64_t) offset;
+    if (time_sync & TIME_SYNC_ENABLED) {
+        /* The core has already set its clock from the host. */
+        if (time_keep_date && valid)
+            nvr_time_set_date(&tm);
+    } else if (valid)
+        nvr_time_set(&tm);
+    pc98_rtc_nvr_store(nvr);
 }
 
 static void
 pc98_rtc_capture_time(pc98_rtc_t *r)
 {
-    time_t now     = time(NULL);
-    now            = (time_t) ((int64_t) now + r->time_offset);
-    struct tm *tmv = localtime(&now);
-    if (!tmv) {
-        memset(r->shift, 0, 6);
-        return;
-    }
+    struct tm tm;
 
-    r->shift[0] = pc98_bcd((unsigned) tmv->tm_sec);
-    r->shift[1] = pc98_bcd((unsigned) tmv->tm_min);
-    r->shift[2] = pc98_bcd((unsigned) tmv->tm_hour);
-    r->shift[3] = pc98_bcd((unsigned) tmv->tm_mday);
-    /* uPD4990A byte 4: high nibble month, low nibble day-of-week (0-6). */
-    r->shift[4] = (uint8_t) (((tmv->tm_mon + 1) << 4) | (tmv->tm_wday & 7));
-    r->shift[5] = pc98_bcd((unsigned) ((tmv->tm_year + 1900) % 100));
+    nvr_time_get(&tm);
+    pc98_rtc_encode(r->shift, &tm);
 }
 
 static void
-pc98_rtc_commit_time(pc98_rtc_t *r)
+pc98_rtc_commit_time(pc98_rtc_t *r, nvr_t *nvr)
 {
-    struct tm tmv;
-    memset(&tmv, 0, sizeof(tmv));
+    struct tm tm;
 
-    unsigned yy   = pc98_from_bcd(r->shift[5]);
-    unsigned mon  = (r->shift[4] >> 4) & 0x0f;
-    unsigned mday = pc98_from_bcd(r->shift[3]);
-    unsigned hour = pc98_from_bcd(r->shift[2]);
-    unsigned min  = pc98_from_bcd(r->shift[1]);
-    unsigned sec  = pc98_from_bcd(r->shift[0]);
-
-    if (mon < 1 || mon > 12 || mday < 1 || mday > 31 || hour > 23 || min > 59 || sec > 59)
+    if (!pc98_rtc_decode(r->shift, &tm))
         return;
 
-    tmv.tm_year  = (int) ((yy < 70 ? 2000 : 1900) + yy - 1900);
-    tmv.tm_mon   = (int) mon - 1;
-    tmv.tm_mday  = (int) mday;
-    tmv.tm_hour  = (int) hour;
-    tmv.tm_min   = (int) min;
-    tmv.tm_sec   = (int) sec;
-    tmv.tm_isdst = -1;
-
-    time_t requested = mktime(&tmv);
-    time_t now       = time(NULL);
-    if (requested != (time_t) -1 && now != (time_t) -1)
-        r->time_offset = (int64_t) requested - (int64_t) now;
-    pc98_rtc_save(r);
+    nvr_time_set(&tm);
+    pc98_rtc_nvr_store(nvr);
+    nvr_dosave = 1;
 }
 
 static void
 pc98_rtc_reset(pc98_rtc_t *r)
 {
     /* Reset the serial interface, not the battery-backed clock. */
-    const int64_t time_offset = r->time_offset;
     memset(r, 0, sizeof(*r));
-    r->time_offset = time_offset;
 }
 
 static int
@@ -946,7 +981,7 @@ pc98_rtc_serial_mode(const pc98_rtc_t *r)
 }
 
 static void
-pc98_rtc_strobe(pc98_rtc_t *r)
+pc98_rtc_strobe(pc98_rtc_t *r, nvr_t *nvr)
 {
     r->command = pc98_rtc_serial_mode(r) ? (r->shift[6] & 0x0f) : r->c_unlatched;
 
@@ -955,7 +990,7 @@ pc98_rtc_strobe(pc98_rtc_t *r)
             r->data_out = r->shift[0] & 1;
             break;
         case PC98_RTC_TIME_SET:
-            pc98_rtc_commit_time(r);
+            pc98_rtc_commit_time(r, nvr);
             r->data_out = r->shift[0] & 1;
             break;
         case PC98_RTC_TIME_READ:
@@ -991,7 +1026,7 @@ pc98_rtc_clock(pc98_rtc_t *r)
 }
 
 static void
-pc98_rtc_write(pc98_rtc_t *r, uint8_t v)
+pc98_rtc_write(pc98_rtc_t *r, nvr_t *nvr, uint8_t v)
 {
     uint8_t new_stb = (v >> 3) & 1;
     uint8_t new_clk = (v >> 4) & 1;
@@ -1002,7 +1037,7 @@ pc98_rtc_write(pc98_rtc_t *r, uint8_t v)
      * STB, CLK, then DATA IN.  Software normally establishes DATA IN before
      * raising CLK, so this preserves the hardware edge semantics. */
     if (!r->stb && new_stb)
-        pc98_rtc_strobe(r);
+        pc98_rtc_strobe(r, nvr);
     r->stb = new_stb;
 
     if (!r->clk && new_clk)
@@ -1053,21 +1088,29 @@ pc98_ppi_read_cb(void *opaque, unsigned port)
             /* Port B (42h) is the system-type register:
              *   D7 = 1, D6 = 0, D5 = MOD, D4 = SW13, D3 = SW18,
              *   D2 = BSY, D1 = ACPU, D0 = 0
-             * MOD is the system clock family (0: 10 MHz, 1: 8 MHz).  The board
-             * clocks its 8253 from 1.9968 MHz, which is the 8 MHz family, so MOD
-             * has to say 8 MHz or the firmware's timing constants disagree with
-             * the PIT it is actually counting.  BSY is the printer BUSY input and
-             * is active low, so no printer reads as not busy.  ACPU is set only
-             * on V30 machines. */
+             * MOD is the system clock family (0: 10 MHz, 1: 8 MHz) and
+             * selects the PIT input clock: the 8 MHz position clocks it at
+             * X1/16 (1.9968 MHz), the 10 MHz position at X1/13 (2.4576 MHz).
+             * Both follow the selected CPU clock, so the firmware's timing
+             * constants match the PIT it is actually counting.  BSY is the
+             * printer BUSY input and is active low, so no printer reads as
+             * not busy.  ACPU reflects the CPU the board is switched to,
+             * so an 8086-class selection reports itself as such. */
             if (port == 1)
-                return (uint8_t) (0x80u | PC98_PRN_B_MOD | (d->printer ? ((lpt_read_status(d->printer) & 0x80u) >> 5) : 0x04u) | ((d->dsw1 & PC98_SW1_3) ? PC98_PRN_B_SW13 : 0u) | ((d->dsw1 & PC98_SW1_8) ? PC98_PRN_B_SW18 : 0u));
+                return (uint8_t) (0x80u |
+                                  ((pc98_pit_clock() == PC98_PIT_CLOCK_8M) ? PC98_PRN_B_MOD : 0u) |
+                                  ((cpu_s && (cpu_s->cpu_type < CPU_286)) ? PC98_PRN_B_ACPU : 0u) |
+                                  (d->printer ? ((lpt_read_status(d->printer) & 0x80u) >> 5) : 0x04u) |
+                                  ((d->dsw1 & PC98_SW1_3) ? PC98_PRN_B_SW13 : 0u) |
+                                  ((d->dsw1 & PC98_SW1_8) ? PC98_PRN_B_SW18 : 0u));
             return 0xff;
         case 2: /* mouse PPI (7FD9h-7FDFh) */
             if (port == 0)
-                return pc98_mouse_data(&d->mouse);
+                return logibus_counter_data(&d->mouse);
             if (port == 1) {
                 /* Port B (7FDBh):
-                 * Bit 1: Clock switch (0: HIGH, 1: LOW) -> 0 = HIGH
+                 * Bit 1: SPDSW (80286 clock switch) is only driven on the
+                 *        RX2/RX21/EX/LX/DX; unused on this model.
                  * Bit 6: DIP SW3-6 (internal RAM: 1 = connected).
                  * The DIP byte stores SW3-6 in bit 5, relocated to PB6.
                  */
@@ -1078,7 +1121,10 @@ pc98_ppi_read_cb(void *opaque, unsigned port)
                  * Bit 0: DIP SW1-5 (RS-232C)
                  * Bit 1: DIP SW1-6 (RS-232C)
                  * Bit 2: DIP SW3-8 (CPU mode: 0 = 80x86, 1 = 70116/V30).
-                 *        Must be 0 for 80286 (PC-9801VX) so firmware runs protected-mode RAM sizing!
+                 *        Follows the selected CPU so the firmware's CPU-specific
+                 *        initialization matches the core that is running. Must
+                 *        be 0 for 80286 (PC-9801VX) so firmware runs
+                 *        protected-mode RAM sizing!
                  * Bit 3: Machine mode (1 = normal mode)
                  * Bits 4..7: 0
                  */
@@ -1087,7 +1133,7 @@ pc98_ppi_read_cb(void *opaque, unsigned port)
                     val |= 0x01u;
                 if (d->dsw1 & PC98_SW1_6)
                     val |= 0x02u;
-                if (d->dsw3 & 0x80u)
+                if ((d->dsw3 & 0x80u) || (cpu_s && (cpu_s->cpu_type < CPU_286)))
                     val |= 0x04u; /* SW3-8: 0 for 80286 */
                 return val;
             }
@@ -1111,13 +1157,13 @@ pc98_printer_control(pc98_mb_t *d)
 static uint64_t
 pc98_mouse_period(const pc98_mb_t *d)
 {
-    return (uint64_t) ((1000000.0 / (120u >> d->mouse.divider)) * TIMER_USEC);
+    return (uint64_t) ((1000000.0 / (120u >> d->mouse_divider)) * TIMER_USEC);
 }
 
 static void
 pc98_mouse_set_control(pc98_mb_t *d, uint8_t control)
 {
-    pc98_mouse_control(&d->mouse, control);
+    (void) logibus_counter_control(&d->mouse, control);
 }
 
 static void
@@ -1273,11 +1319,13 @@ pc98_mouse_poll(void *priv)
     pc98_mb_t *d = (pc98_mb_t *) priv;
     int        dx, dy;
 
-    if (mouse_type != MOUSE_TYPE_INTERNAL || mouse_input_mode != 0 || (!mouse_capture && !(video_fullscreen && !fullscreen_ui_visible)))
+    if (mouse_type != MOUSE_TYPE_INTERNAL || mouse_input_mode != 0 || (!mouse_capture && !mouse_automation && !(video_fullscreen && !fullscreen_ui_visible)))
         return 1;
 
+    /* The physical quadrature counters are eight bits and wrap at 256. */
     mouse_subtract_coords(&dx, &dy, NULL, NULL, -32768, 32767, 0, 0);
-    pc98_mouse_motion(&d->mouse, dx, dy, mouse_get_buttons_ex());
+    logibus_counter_motion(&d->mouse, dx, dy);
+    logibus_counter_set_buttons(&d->mouse, mouse_get_buttons_ex() & 3); /* two buttons */
     return 0;
 }
 
@@ -1298,7 +1346,7 @@ pc98_mouse_rate_out(uint16_t port, uint8_t value, void *priv)
 {
     pc98_mb_t *d = (pc98_mb_t *) priv;
     (void) port;
-    d->mouse.divider = value & 3u;
+    d->mouse_divider = value & 3u;
     timer_set_delay_u64(&d->mouse_timer, pc98_mouse_period(d));
 }
 
@@ -1378,24 +1426,38 @@ pc98_pitf_speaker(int new_out, int old_out, void *priv)
     speaker_set_pc98_state(!(d->sys_port_c & PC98_SYS_C_BUZ), new_out);
 }
 
-/* PC-9801VX drives all three 8253 CLK inputs from X1 = 31.9488 MHz / 16
- * = 1.9968 MHz, with the GATE inputs tied active.  86Box's pit_set_clock()
- * changes the *global machine/CPU timing basis* and must not be used here.
- * Instead give this PIT instance the CPU-cycles-per-PIT-half-clock constant. */
+/* The PC-9821Ap2 and PC-9801BX4 clock the 8253 at 2.4576 MHz; the older
+ * boards follow the 8/10 MHz system clock position. */
+static uint32_t
+pc98_pit_timer_clock(const pc98_mb_t *d)
+{
+    if ((d->model == PC98_MODEL_AP2) || (d->model == PC98_MODEL_BX4))
+        return PC98_PIT_CLOCK_10M;
+
+    return pc98_pit_clock();
+}
+
+/* PC-9801VX drives all three 8253 CLK inputs from the same source, with
+ * the GATE inputs tied active: X1/16 = 1.9968 MHz in the 8 MHz position and
+ * X1/13 = 2.4576 MHz in the 10 MHz one.  86Box's pit_set_clock() changes the
+ * *global machine/CPU timing basis* and must not be used here.  Instead give
+ * this PIT instance the CPU-cycles-per-PIT-half-clock constant. */
 static void
-pc98_pit_reclock(pc98_mb_t *d, uint64_t pit_clock)
+pc98_pit_reclock(pc98_mb_t *d)
 {
     if (!d || !d->pit)
         return;
 
+    const uint32_t pit_clock = pc98_pit_timer_clock(d);
     const uint64_t pit_const = (uint64_t) ((cpuclock / (double) pit_clock) * (double) (1ULL << 32));
+
     pit_devs[0].set_pit_const(d->pit, pit_const);
     if (!d->pit_fast)
         timer_set_delay_u64(&((pit_t *) d->pit)->callback_timer, pit_const >> 1);
 }
 
 static void
-pc98_pit_reset(pc98_mb_t *d, uint64_t pit_clock)
+pc98_pit_reset(pc98_mb_t *d)
 {
     if (!d || !d->pit)
         return;
@@ -1412,7 +1474,7 @@ pc98_pit_reset(pc98_mb_t *d, uint64_t pit_clock)
     pit_devs[0].set_out_func(d->pit, 0, pc98_pit_irq);
     pit_devs[0].set_out_func(d->pit, 1, d->pit_fast ? pc98_pitf_speaker : pc98_pit_speaker);
     pit_devs[0].set_load_func(d->pit, 2, pc98_rs_baud_load);
-    pc98_pit_reclock(d, pit_clock);
+    pc98_pit_reclock(d);
     pc98_speaker_update(d);
 }
 
@@ -2671,7 +2733,7 @@ rtc_out(uint16_t port, uint8_t val, void *priv)
     pc98_mb_t *d = (pc98_mb_t *) priv;
     (void) port;
     d->rtc_ctrl = val;
-    pc98_rtc_write(&d->rtc, val);
+    pc98_rtc_write(&d->rtc, &d->nvr, val);
 }
 
 static void
@@ -2708,46 +2770,117 @@ pc98_a20_enabled(void)
     return (rammask & 0x00100000u) != 0;
 }
 
+static char *
+pc98_sdip_filename(pc98_model_t model)
+{
+    return (model == PC98_MODEL_DA) ? "pc9801da.sdip" : "pc9801.sdip";
+}
+
+/* The DA software-DIP bytes carry an odd-parity bit at 841Eh bit 0,
+ * 851Eh bit 4 and 861Eh bit 7.  The firmware reads the generated bit;
+ * storing it would make a saved image disagree with its own data bits. */
+static uint8_t
+pc98_da_odd_parity(uint8_t value, unsigned parity_bit)
+{
+    const uint8_t mask = (uint8_t) ~(1u << parity_bit);
+    uint8_t       bits = value & mask;
+    unsigned      ones = 0;
+
+    for (unsigned i = 0; i < 8; i++)
+        ones += (bits >> i) & 1u;
+    return (uint8_t) ((ones & 1u) ? 0u : (1u << parity_bit));
+}
+
 static void
 pc98_sdip_translate(pc98_mb_t *d)
 {
     const unsigned old_bank = pc98_fdc_selected_bank(d);
 
-    d->dsw1 = d->sdip[0] | 1u;
-    d->dsw2 = (d->sdip[1] & 0xefu) | ((d->sdip[3] & 0x20u) >> 1);
-    d->dsw3 = ((d->sdip[2] & 3u) ^ 1u) | (d->sdip[2] & 0x7cu);
+    if (d->model == PC98_MODEL_DA) {
+        /* The DA decodes 841Eh/851Eh/861Eh as its three software-DIP
+         * bytes and stores 881Eh/8B1Eh as two more.  It has no bank latch.
+         * dsw1 bit 0 is the physical display-type switch and reads as the
+         * DA high-resolution default; 841Eh bit 0 is parity, not SW1-1.
+         * 861Eh bit 0/1 have the opposite polarity to 86Box's dsw3 FDD
+         * mode bits, and 861Eh bit 7 is parity rather than SW3-8. */
+        d->dsw1 = (uint8_t) ((d->sdip[0] & 0xfeu) | 1u);
+        d->dsw2 = (uint8_t) (d->sdip[1] & 0xefu);
+        d->dsw3 = (uint8_t) (((~d->sdip[2]) & 0x03u) | (d->sdip[2] & 0x1cu));
+    } else {
+        d->dsw1 = d->sdip[0] | 1u;
+        d->dsw2 = (d->sdip[1] & 0xefu) | ((d->sdip[3] & 0x20u) >> 1);
+        d->dsw3 = ((d->sdip[2] & 3u) ^ 1u) | (d->sdip[2] & 0x7cu);
+    }
     if (pc98_fdc_selected_bank(d) != old_bank) {
         pc98_fdc_apply_core_route(d);
         pc98_fdc_apply_dma_gate(d);
     }
     if (d->video) {
-        d->video->graph_clock_fast = !(d->dsw2 & 0x80u);
+        /* The DA setup table is explicit: SW2-8 ON = GDC 5 MHz, and the
+         * factory byte 851Eh=8Ah has bit 7 set while the setup screen shows
+         * 5 MHz.  BX4 keeps the inverted convention of its own image. */
+        if (d->model == PC98_MODEL_DA)
+            d->video->graph_clock_fast = (d->dsw2 & 0x80u) != 0;
+        else
+            d->video->graph_clock_fast = !(d->dsw2 & 0x80u);
         /* Front-bank SDIP 8E1Eh bit 2 maps the CG backup RAM over 56xx/57xx. */
-        d->video->cg_backup_select = (d->sdip[10] & 0x04u) != 0;
+        if (d->model == PC98_MODEL_AP2)
+            d->video->cg_backup_select = (d->sdip[10] & 0x04u) != 0;
     }
 }
 
 static void
+pc98_sdip_save(const pc98_mb_t *d);
+
+static int
 pc98_sdip_load(pc98_mb_t *d)
 {
     uint8_t image[sizeof(d->sdip)];
+    const size_t size = (d->model == PC98_MODEL_DA) ? PC98_DA_SDIP_SIZE
+                                                    : sizeof(d->sdip);
+    char *path = pc98_sdip_filename(d->model);
+
     memset(d->sdip, 0xff, sizeof(d->sdip));
-    FILE *f = nvr_fopen("pc9801.sdip", "rb");
-    if (f) {
-        if (fread(image, 1, sizeof(image), f) == sizeof(image) && fgetc(f) == EOF)
-            memcpy(d->sdip, image, sizeof(image));
-        fclose(f);
+    FILE *f = nvr_fopen(path, "rb");
+    if (!f)
+        return 0;
+
+    const size_t got = fread(image, 1, size, f);
+    const int valid = (got == size) && (fgetc(f) == EOF);
+    fclose(f);
+    if (!valid) {
+        pclog("[PC98] %s: invalid software-DIP image, using defaults\n", path);
+        (void) remove(nvr_path(path));
+        return 0;
     }
+    memcpy(d->sdip, image, size);
     pc98_sdip_translate(d);
+    return 1;
 }
 
 static void
 pc98_sdip_save(const pc98_mb_t *d)
 {
-    FILE *f = nvr_fopen("pc9801.sdip", "wb");
-    if (f) {
-        (void) fwrite(d->sdip, 1, sizeof(d->sdip), f);
-        fclose(f);
+    FILE *f = nvr_fopen(pc98_sdip_filename(d->model), "wb");
+    if (!f)
+        return;
+    /* A DA image is the five decoded bytes, not the BX4 24-byte bank image. */
+    const size_t size = (d->model == PC98_MODEL_DA) ? PC98_DA_SDIP_SIZE
+                                                   : sizeof(d->sdip);
+    (void) fwrite(d->sdip, 1, size, f);
+    fclose(f);
+}
+
+static int
+pc98_sdip_da_offset(uint16_t port)
+{
+    switch (port) {
+        case 0x841e: return 0; /* software DIP 1 */
+        case 0x851e: return 1; /* software DIP 2 */
+        case 0x861e: return 2; /* software DIP 3 */
+        case 0x881e: return 3; /* stored, no parity bit */
+        case 0x8b1e: return 4; /* stored, no parity bit */
+        default:     return -1;
     }
 }
 
@@ -2755,6 +2888,22 @@ static uint8_t
 pc98_sdip_in(uint16_t port, void *priv)
 {
     pc98_mb_t *d = priv;
+    if (d->model == PC98_MODEL_DA) {
+        const int offset = pc98_sdip_da_offset(port);
+
+        if (offset < 0)
+            return 0xffu;
+        switch (offset) {
+            case 0:
+                return (uint8_t) ((d->sdip[offset] & 0xfeu) | pc98_da_odd_parity(d->sdip[offset], 0));
+            case 1:
+                return (uint8_t) ((d->sdip[offset] & 0xefu) | pc98_da_odd_parity(d->sdip[offset], 4));
+            case 2:
+                return (uint8_t) ((d->sdip[offset] & 0x7fu) | pc98_da_odd_parity(d->sdip[offset], 7));
+            default:
+                return d->sdip[offset];
+        }
+    }
     return d->sdip[d->sdip_bank * 12u + ((port >> 8) - 0x84u)];
 }
 
@@ -2762,6 +2911,34 @@ static void
 pc98_sdip_out(uint16_t port, uint8_t val, void *priv)
 {
     pc98_mb_t *d = priv;
+    if (d->model == PC98_MODEL_DA) {
+        const int offset = pc98_sdip_da_offset(port);
+        if (offset < 0)
+            return;
+        /* The parity bit is generated on read; ignore whatever the guest
+         * writes there so the saved image stays canonical. */
+        switch (offset) {
+            case 0:
+                val &= 0xfeu;
+                break;
+            case 1:
+                val &= 0xefu;
+                break;
+            case 2:
+                val &= 0x7fu;
+                break;
+            default:
+                break;
+        }
+        if (d->sdip[offset] == val)
+            return;
+        d->sdip[offset] = val;
+        if (offset == 0)
+            pc98_26k_set_internal_bios(!(val & 0x02u));
+        pc98_sdip_translate(d);
+        pc98_sdip_save(d);
+        return;
+    }
     if (port == 0x8f1f) {
         if (val == 0x80u || val == 0xc0u)
             d->sdip_bank = (val >> 6) & 1u;
@@ -2804,7 +2981,7 @@ a20_in(uint16_t port, void *priv)
      * expose the NMI FF in F6h bit 1. VX leaves F6h undecoded. */
     if (port == 0xf2)
         return (uint8_t) (0xfeu | masked);
-    if ((port == 0xf6) && (d->model >= PC98_MODEL_AP2))
+    if ((port == 0xf6) && PC98_MODEL_IS_486(d->model))
         return masked | (d->nmi_ff << 1);
     return 0xff;
 }
@@ -2819,7 +2996,7 @@ a20_out(uint16_t port, uint8_t val, void *priv)
     if (port == 0xf2) {
         mem_a20_alt = 2;
         mem_a20_recalc();
-    } else if ((port == 0xf6) && (d->model >= PC98_MODEL_AP2) && ((val == 2u) || (val == 3u))) {
+    } else if ((port == 0xf6) && PC98_MODEL_IS_486(d->model) && ((val == 2u) || (val == 3u))) {
         mem_a20_key = mem_a20_chipset = 0;
         mem_a20_alt                   = val == 2u ? 2 : 0;
         mem_a20_recalc();
@@ -3010,16 +3187,26 @@ pc98_install_io(pc98_mb_t *d)
     io_sethandler(0xcc, 1, fdc_in, NULL, NULL, fdc_out, NULL, NULL, d);
     io_sethandler(0x04be, 1, fdc_in, NULL, NULL, fdc_out, NULL, NULL, d);
 
-    if (d->model >= PC98_MODEL_AP2)
+    if (PC98_MODEL_IS_486(d->model))
         io_sethandler(0xf0, 1, pc98_cpu_itf_in, NULL, NULL, pc98_cpu_reset_out, NULL, NULL, d);
     else
         io_sethandler(0xf0, 1, NULL, NULL, NULL, pc98_cpu_reset_out, NULL, NULL, d);
 
     io_sethandler(0xf2, 1, a20_in, NULL, NULL, a20_out, NULL, NULL, d);
-    if (d->model >= PC98_MODEL_AP2) {
+    if (PC98_MODEL_IS_486(d->model)) {
         io_sethandler(0xf6, 1, a20_in, NULL, NULL, a20_out, NULL, NULL, d);
 
         io_sethandler(0x0534, 1, pc98_i486_cpu_mode_in, NULL, NULL, NULL, NULL, NULL, d);
+    }
+    if (d->model == PC98_MODEL_DA) {
+        /* Three software-DIP bytes plus the stored 881Eh/8B1Eh; the DA
+         * has no bank latch (bauxite wiki, Undoc2 io_sdip.txt). */
+        io_sethandler(0x841e, 1, pc98_sdip_in, NULL, NULL, pc98_sdip_out, NULL, NULL, d);
+        io_sethandler(0x851e, 1, pc98_sdip_in, NULL, NULL, pc98_sdip_out, NULL, NULL, d);
+        io_sethandler(0x861e, 1, pc98_sdip_in, NULL, NULL, pc98_sdip_out, NULL, NULL, d);
+        io_sethandler(0x881e, 1, pc98_sdip_in, NULL, NULL, pc98_sdip_out, NULL, NULL, d);
+        io_sethandler(0x8b1e, 1, pc98_sdip_in, NULL, NULL, pc98_sdip_out, NULL, NULL, d);
+    } else if (PC98_MODEL_IS_486(d->model)) {
         for (uint16_t p = 0x841e; p <= 0x8f1e; p += 0x100)
             io_sethandler(p, 1, pc98_sdip_in, NULL, NULL, pc98_sdip_out, NULL, NULL, d);
 
@@ -3087,10 +3274,7 @@ pc98_mb_reset(void *priv)
      * Software can clear MSK explicitly when it needs DMA above 1 MiB. */
     d->dma_access_ctrl = 0x04;
     dma_set_mask(0x000fffffu);
-    if (d->model == PC98_MODEL_VX)
-        pc98_pit_reset(d, PC98_PIT_CLOCK);
-    else
-        pc98_pit_reset(d, PC9821_PIT_CLOCK);
+    pc98_pit_reset(d);
 
     if (d->fdc) {
         /* PC-98 has no IBM DOR at 3F2h: the DOR exists only as the core's
@@ -3111,7 +3295,8 @@ pc98_mb_reset(void *priv)
     pc98_printer_control(d);
     d->ppi_mouse.output[0] = d->ppi_mouse.output[1] = 0;
     d->ppi_mouse.output[2] = 0x10; /* INT# inhibited until the driver clears it */
-    pc98_mouse_reset(&d->mouse);
+    logibus_counter_reset(&d->mouse, LOGIBUS_IRQ_OFF); /* INT# inhibited until firmware configures the PPI */
+    d->mouse_divider = 0;
     picintc(1u << 13);
     timer_set_delay_u64(&d->mouse_timer, pc98_mouse_period(d));
     /* Both USARTs are device_t instances and reset through the framework,
@@ -3122,10 +3307,7 @@ static void
 pc98_mb_speed_changed(void *priv)
 {
     pc98_mb_t *d = (pc98_mb_t *) priv;
-    if (d->model == PC98_MODEL_VX)
-        pc98_pit_reclock(d, PC98_PIT_CLOCK);
-    else
-        pc98_pit_reclock(d, PC9821_PIT_CLOCK);
+    pc98_pit_reclock(d);
 
     pc98_artic_reclock(d);
 }
@@ -3135,8 +3317,7 @@ pc98_mb_close(void *priv)
 {
     pc98_mb_t *d = (pc98_mb_t *) priv;
     speaker_set_pc98_state(0, 0);
-    pc98_rtc_save(&d->rtc);
-    if (d->model >= PC98_MODEL_AP2)
+    if (PC98_MODEL_IS_486(d->model) || (d->model == PC98_MODEL_DA))
         pc98_sdip_save(d);
     pc98_log("[PC98-SHUTDOWN-CPU] CS:IP=%04X:%04X AX=%04X BX=%04X CX=%04X DX=%04X SP=%04X BP=%04X SI=%04X DI=%04X DS=%04X ES=%04X SS=%04X\n",
           CS, (uint16_t) cpu_state.pc, AX, BX, CX, DX, SP, BP, SI, DI, DS, ES, SS);
@@ -3167,7 +3348,15 @@ pc98_mb_init(const device_t *info)
         return NULL;
     d->kbd_lock = thread_create_mutex();
 
-    pc98_rtc_load(&d->rtc);
+    /* The clock's battery-backed time goes in the machine's NVR file; the
+     * core's one-second timer runs the internal clock it reads. */
+    d->nvr.size  = PC98_RTC_NVR_SIZE;
+    d->nvr.irq   = -1;
+    d->nvr.data  = d;
+    d->nvr.reset = pc98_rtc_nvr_reset;
+    d->nvr.start = pc98_rtc_nvr_start;
+    d->nvr.tick  = pc98_rtc_nvr_store;
+    nvr_init(&d->nvr);
 
     /* Claim the host LPT slots without installing IBM 378h/278h/3BCh ports.
      * LPT1 is the native printer; further backends have no guest decoder. */
@@ -3225,8 +3414,29 @@ pc98_mb_init(const device_t *info)
         if (machine_get_config_int("floppy_fixed_ports"))
             d->dsw3 |= 1u;
         d->floppy_startup_density = machine_get_config_int("floppy_startup_density");
-    } else if (d->model >= PC98_MODEL_AP2) {
-        pc98_sdip_load(d);
+    } else if (PC98_MODEL_IS_486(d->model)) {
+        if (!pc98_sdip_load(d))
+            pc98_sdip_translate(d);
+    } else if (d->model == PC98_MODEL_DA) {
+        /* The DA setup menu stores five software-DIP bytes (841Eh/851Eh/861Eh
+         * plus the extended 881Eh/8B1Eh storage) in battery-backed memory.
+         * With no saved image, use the factory-menu values from the DA
+         * guidebook screenshots: 841Eh=34h, 851Eh=8Ah, 861Eh=A1h (parity bits
+         * are generated on read).  This keeps the ports and the normalized dsw
+         * bytes consistent instead of exposing all-ones. */
+        if (machine_get_config_int("initialize_memory_switch")) {
+            (void) remove(nvr_path("pc9801da.sdip"));
+            pclog("[PC98] DA: memory switch initialized (front DIP SW3)\n");
+        }
+        if (!pc98_sdip_load(d)) {
+            memset(d->sdip, 0xff, sizeof(d->sdip));
+            d->sdip[0] = 0x34u;
+            d->sdip[1] = 0x8au;
+            d->sdip[2] = 0xa1u;
+            d->sdip[3] = 0xffu;
+            d->sdip[4] = 0xffu;
+            pc98_sdip_translate(d);
+        }
     }
 
     ppi_ctx_sys.mb      = d;
@@ -3320,6 +3530,17 @@ static const device_config_t pc9801vx_config[] = {
           { .description = "1 MB (2HD)", .value = PC98_FLOPPY_DENSITY_HD },
           { .description = "640 KB (2DD)", .value = PC98_FLOPPY_DENSITY_DD },
           { .description = "" } } },
+    { .name        = "odd_line_brightness",
+      .description = "Odd raster brightness (200-line mode)",
+      .type        = CONFIG_SELECTION,
+      .default_int = 0,
+      .selection   = {
+          { .description = "0% (black)", .value = 0 },
+          { .description = "25%", .value = 25 },
+          { .description = "50%", .value = 50 },
+          { .description = "75%", .value = 75 },
+          { .description = "100%", .value = 100 },
+          { .description = "" } } },
     { .name        = "",
       .description = "Compatibility",
       .type        = CONFIG_ADVANCED },
@@ -3366,6 +3587,17 @@ static const device_config_t pc9801bx4_config[] = {
           { .description = "US ANSI symbols (PC-98 keymap)", .value = PC98_HOST_KEYS_US },
           { .description = "US ANSI symbols (Plamo Linux)", .value = PC98_HOST_KEYS_US_PLAMO },
           { .description = "" } } },
+    { .name        = "odd_line_brightness",
+      .description = "Odd raster brightness (200-line mode)",
+      .type        = CONFIG_SELECTION,
+      .default_int = 0,
+      .selection   = {
+          { .description = "0% (black)", .value = 0 },
+          { .description = "25%", .value = 25 },
+          { .description = "50%", .value = 50 },
+          { .description = "75%", .value = 75 },
+          { .description = "100%", .value = 100 },
+          { .description = "" } } },
     { .name = "", .type = CONFIG_END }
 };
 
@@ -3373,6 +3605,55 @@ const device_t pc9801bx4_device = {
     .name          = "NEC PC-9801BX4",
     .internal_name = "pc9801bx4",
     .config        = pc9801bx4_config
+};
+
+static const device_config_t pc9801da_config[] = {
+    { .name        = "host_keyboard_layout",
+      .description = "Host keyboard mapping",
+      .type        = CONFIG_SELECTION,
+      .default_int = PC98_HOST_KEYS_NATIVE,
+      .selection   = {
+          { .description = "PC-98 key positions", .value = PC98_HOST_KEYS_NATIVE },
+          { .description = "US ANSI symbols (PC-98 keymap)", .value = PC98_HOST_KEYS_US },
+          { .description = "US ANSI symbols (Plamo Linux)", .value = PC98_HOST_KEYS_US_PLAMO },
+          { .description = "" } } },
+    { .name        = "initialize_memory_switch",
+      .description = "Initialize memory switch on boot (SW3)",
+      .type        = CONFIG_BINARY,
+      .default_int = 0 },
+    { .name        = "onboard_sound",
+      .description = "Onboard 26K sound (SW7)",
+      .type        = CONFIG_BINARY,
+      .default_int = 1 },
+    { .name = "", .description = "Compatibility", .type = CONFIG_ADVANCED },
+    { .name        = "continuous_vrtc",
+      .description = "Raise IRQ 2 on every vertical retrace",
+      .type        = CONFIG_BINARY,
+      .default_int = 1 },
+    { .name        = "skip_timer_checks",
+      .description = "Skip BIOS timer checks (CPU upgrades)",
+      .type        = CONFIG_BINARY,
+      .default_int = 0 },
+    { .name = "", .type = CONFIG_END }
+};
+
+const device_t pc9801da_device = {
+    .name          = "NEC PC-9801DA",
+    .internal_name = "pc9801da",
+    .config        = pc9801da_config
+};
+
+static const device_t pc9801da_motherboard_device = {
+    .name          = "NEC PC-9801DA motherboard (experimental)",
+    .internal_name = "pc9801da_motherboard",
+    .flags         = DEVICE_ONBOARD | DEVICE_CBUS,
+    .init          = pc98_mb_init,
+    .close         = pc98_mb_close,
+    .reset         = pc98_mb_reset,
+    .available     = NULL,
+    .speed_changed = pc98_mb_speed_changed,
+    .force_redraw  = NULL,
+    .config        = NULL
 };
 
 static const device_t pc9801vx_motherboard_device = {
@@ -3425,21 +3706,39 @@ pc98_machine_init(const machine_t *model, pc98_model_t firmware_model)
     void *video = device_add(model->vid_device);
     if (!video)
         return 0;
-    switch (firmware_model) {
-        case PC98_MODEL_VX:
-            device_add_params(&pc9801vx_motherboard_device, video);
-            break;
-        case PC98_MODEL_AP2:
-            device_add_params(&pc9821ap2_motherboard_device, video);
-            device_add(&pc9821_cache_device);
-            break;
-        case PC98_MODEL_BX4:
-            device_add_params(&pc9801bx4_motherboard_device, video);
-            device_add(&pc9821_cache_device);
-            break;
-    }
+    const device_t *motherboard = &pc9801vx_motherboard_device;
+    if (firmware_model == PC98_MODEL_AP2)
+        motherboard = &pc9821ap2_motherboard_device;
+    else if (firmware_model == PC98_MODEL_BX4)
+        motherboard = &pc9801bx4_motherboard_device;
+    else if (firmware_model == PC98_MODEL_DA)
+        motherboard = &pc9801da_motherboard_device;
+    void *motherboard_priv = device_add_params(motherboard, video);
+    if (PC98_MODEL_IS_486(firmware_model))
+        device_add(&pc9821_cache_device);
     if (model->ide_device)
         device_add(model->ide_device);
+
+    if (firmware_model == PC98_MODEL_DA) {
+        /* Slot 1 is fixed onboard hardware. The front DIP SW7 is the
+         * physical onboard-sound disconnect; System Setup only owns the
+         * software sound BIOS/interrupt options. */
+        if (sound_card_current[0] > SOUND_INTERNAL)
+            pclog("[PC98] DA: slot 1 is onboard-only, ignoring configured card\n");
+        sound_card_current[0] = SOUND_INTERNAL;
+
+        if (machine_get_config_int("onboard_sound")) {
+            pc98_26k_set_internal_irq(3);
+            machine_snd = device_add(&pc98_26k_internal_device);
+            if (motherboard_priv)
+                pc98_26k_set_internal_bios(!(((pc98_mb_t *) motherboard_priv)->sdip[0] & 0x02u));
+        } else {
+            pclog("[PC98] DA: onboard sound disconnected by front DIP SW7\n");
+        }
+    } else if ((sound_card_current[0] == SOUND_INTERNAL) && (machine_get_snd_device(machine) != NULL)) {
+        machine_snd = device_add(machine_get_snd_device(machine));
+    }
+
     return 1;
 }
 
@@ -3453,6 +3752,12 @@ int
 machine_pc9821ap2_init(const machine_t *model)
 {
     return pc98_machine_init(model, PC98_MODEL_AP2);
+}
+
+int
+machine_pc9801da_init(const machine_t *model)
+{
+    return pc98_machine_init(model, PC98_MODEL_DA);
 }
 
 int

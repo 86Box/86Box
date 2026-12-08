@@ -24,6 +24,9 @@
 #include "sdl_monitor.h"
 #include "sdl_render.h"
 #include "sdl_osd.h"
+#ifdef USE_SDL_IMGUI_UI
+#    include "sdl_ui.h"
+#endif
 
 extern SDL_Window         *sdl_win;
 
@@ -341,6 +344,11 @@ main(int argc, char **argv)
         if (!SDL_WaitEventTimeout(&event, 1))
             goto check_flags;
         do {
+#ifdef USE_SDL_IMGUI_UI
+            /* Window events reach the UI too; clicks on its bars stop here. */
+            if (sdl_ui_handle_event(&event, flag_osd_open))
+                continue;
+#endif
             if (flag_osd_open == 1)
             {
                 // route almost everything to the OSD
@@ -539,6 +547,12 @@ check_flags:
             extern void sdl_blit(int x, int y, int w, int h);
             sdl_blit(params.x, params.y, params.w, params.h);
         }
+#ifdef USE_SDL_IMGUI_UI
+        /* No guest frame is coming while paused, maybe not even a first
+           one: present again so the UI stays current. */
+        else if (sdl_ui_redraw_due())
+            sdl_redraw(params.x, params.y, params.w, params.h);
+#endif
         /* Drawing the OSD can ask it to close -- posting a message does -- so
          * finish that here instead of waiting for the next input event. */
         if (flag_osd_open && osd_take_pending_close())

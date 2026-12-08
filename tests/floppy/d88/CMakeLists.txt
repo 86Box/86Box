@@ -8,7 +8,7 @@ add_executable(pc98_d88_tests ../pc98_d88_test.c
     ../../../src/floppy/fdd_img.c ../../../src/floppy/fdd_86f.c
     ../../../src/utils/fifo.c ../../../src/utils/crc.c
     ../../../src/device/pc98_ppi8255.c ../../../src/device/pc98_i8251.c
-    ../../../src/device/pc98_mouse.c)
+    ../../../src/device/mouse_logibus.c)
 target_include_directories(pc98_d88_tests PRIVATE ../../../src/include ../../../src/cpu)
 target_compile_features(pc98_d88_tests PRIVATE c_std_11)
 set_property(TARGET pc98_d88_tests PROPERTY INTERPROCEDURAL_OPTIMIZATION TRUE)

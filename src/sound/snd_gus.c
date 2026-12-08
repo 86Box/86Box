@@ -757,6 +757,7 @@ gus_write(uint16_t addr, uint8_t val, void *priv)
                         gus->r_offset[gus->voice] = val | (gus->r_offset[gus->voice] & 0xFF00);
                         gus->pan_r[gus->voice] = 0xFFF - (gus->r_offset[gus->voice] >> 4);
                     }
+                    break;
 
                 case 0x11: /* Synthesizer Effects Address High */
                     if (gus->type == GUS_INTERWAVE)

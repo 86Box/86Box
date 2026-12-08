@@ -72,6 +72,7 @@ add_executable(pc98_video_mapping_tests ../pc98_video_mapping_test.c
     ../../../src/cpu/pc98_wait.c
     ../../../src/mem/pc98_rom.c
     ../../../src/mem/pc98_bios_patch.c
+    ../../../src/video/vid_cga.c
     ../../../src/video/vid_pc98_core.c ../../../src/video/vid_upd7220.c)
 target_include_directories(pc98_video_mapping_tests PRIVATE ../../../src/include)
 target_include_directories(pc98_video_mapping_tests PRIVATE ../../../src/cpu)

@@ -676,6 +676,23 @@ es137x_read_frame_reg(es137x_t *dev, int frame, int page)
     return ret;
 }
 
+/* The current count is the number of longwords transferred from the buffer
+   (Frame Register 2), so a DAC fetches from its frame address plus the count.
+   A driver that writes the frame registers while the channel runs moves the
+   playback with them: Microsoft's Windows Me driver pauses DAC2 between
+   sounds and starts the next one by setting the count back to 0. What was
+   fetched from the old place is dropped. */
+static void
+es137x_dac_follow_frame(es137x_t *dev, int dac_nr)
+{
+    const uint32_t addr = dev->dac[dac_nr].addr_latch + ((uint32_t) dev->dac[dac_nr].count << 2);
+
+    if (addr != dev->dac[dac_nr].addr) {
+        dev->dac[dac_nr].addr           = addr;
+        dev->dac[dac_nr].buffer_pos_end = dev->dac[dac_nr].buffer_pos;
+    }
+}
+
 static void
 es137x_write_frame_reg(es137x_t *dev, int frame, int page, uint32_t val)
 {
@@ -686,6 +703,7 @@ es137x_write_frame_reg(es137x_t *dev, int frame, int page, uint32_t val)
                    Addressable as longword only */
                 case 0xc:
                     dev->dac[0].addr_latch = val;
+                    es137x_dac_follow_frame(dev, 0);
                     break;
                 /* ADC Frame Register 1, Address 30H, Memory Page 1101b
                    Addressable as longword only */
@@ -712,6 +730,7 @@ es137x_write_frame_reg(es137x_t *dev, int frame, int page, uint32_t val)
                 case 0xc:
                     dev->dac[0].size  = val & 0xffff;
                     dev->dac[0].count = val >> 16;
+                    es137x_dac_follow_frame(dev, 0);
                     break;
                 /* ADC Frame Register 2, Address 34H, Memory Page 1101b
                    Addressable as longword only */
@@ -738,6 +757,7 @@ es137x_write_frame_reg(es137x_t *dev, int frame, int page, uint32_t val)
                    Addressable as longword only */
                 case 0xc:
                     dev->dac[1].addr_latch = val;
+                    es137x_dac_follow_frame(dev, 1);
                     break;
                 /* UART FIFO Register, Address 30H, 34H, 38H, 3CH, Memory Page 1110b, 1111b
                    Addressable as longword only */
@@ -759,6 +779,7 @@ es137x_write_frame_reg(es137x_t *dev, int frame, int page, uint32_t val)
                 case 0xc:
                     dev->dac[1].size  = val & 0xffff;
                     dev->dac[1].count = val >> 16;
+                    es137x_dac_follow_frame(dev, 1);
                     break;
                 /* UART FIFO Register, Address 30H, 34H, 38H, 3CH, Memory Page 1110b, 1111b
                    Addressable as longword only */

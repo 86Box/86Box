@@ -11,7 +11,7 @@ add_executable(pc98_floppy_lifecycle_tests
     ../../../src/utils/crc.c
     ../../../src/device/pc98_ppi8255.c
     ../../../src/device/pc98_i8251.c
-    ../../../src/device/pc98_mouse.c)
+    ../../../src/device/mouse_logibus.c)
 target_include_directories(pc98_floppy_lifecycle_tests PRIVATE ../../../src/include ../../../src/cpu)
 target_compile_features(pc98_floppy_lifecycle_tests PRIVATE c_std_11)
 set_property(TARGET pc98_floppy_lifecycle_tests PROPERTY INTERPROCEDURAL_OPTIMIZATION TRUE)

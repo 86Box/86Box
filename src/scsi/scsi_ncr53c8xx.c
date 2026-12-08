@@ -6,7 +6,7 @@
  *
  *          This file is part of the 86Box distribution.
  *
- *          Implementation of the NCR 53C810 and 53C875 SCSI Host
+ *          Implementation of the NCR 53C810, 53C875 and 53C895 SCSI Host
  *          Adapters made by NCR and later Symbios and LSI. These
  *          controllers were designed for the PCI bus.
  *
@@ -2631,6 +2631,14 @@ ncr53c8xx_init(const device_t *info)
             dev->wide      = 1;
             dev->chip_type = 0x07;
             break;
+        case CHIP_895:
+            /* Ultra2 LVD: 80 MB/s on a 16-bit bus. */
+            scsi_bus_set_speed(dev->bus, 80000000.0);
+            dev->chip_rev = 0x01;
+            sprintf(dev->nvr_path, "ncr53c895_%i.nvr", device_get_instance());
+            dev->wide      = 1;
+            dev->chip_type = 0x0d;
+            break;
     }
 
     ncr53c8xx_pci_bar[0].addr_regs[0] = 1;
@@ -2834,6 +2842,27 @@ const device_t ncr53c860_pci_device = {
     .short_name    = "NCR 53c860"
 };
 
+static const device_config_t ncr53c895_pci_config[] = {
+  // clang-format off
+    {
+        .name           = "bios",
+        .description    = "BIOS Revision",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = 2,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description = "SDMS 4.x BIOS", .value = 2 },
+            { .description = "Disable BIOS",  .value = 0 },
+            { .description = ""                          }
+        },
+        .bios           = { { 0 } }
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+  // clang-format on
+};
+
 const device_t ncr53c875_pci_device = {
     .name          = "NCR 53c875",
     .internal_name = "ncr53c875",
@@ -2862,4 +2891,19 @@ const device_t ncr53c875_onboard_pci_device = {
     .force_redraw  = NULL,
     .config        = NULL,
     .short_name    = "NCR 53c875"
+};
+
+const device_t ncr53c895_pci_device = {
+    .name          = "NCR 53c895",
+    .internal_name = "ncr53c895",
+    .flags         = DEVICE_PCI,
+    .local         = CHIP_895,
+    .init          = ncr53c8xx_init,
+    .close         = ncr53c8xx_close,
+    .reset         = NULL,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = ncr53c895_pci_config,
+    .short_name    = "NCR 53c895"
 };

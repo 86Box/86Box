@@ -117,7 +117,7 @@ ast_readout_write(uint16_t port, uint8_t val, void *priv)
                 if (gfxcard[0] != 0x01)
                     dev->jumper[dev->index] |= 0x08;
             }
-            else
+            else if (dev->index < 4)
                 dev->jumper[dev->index] = val;
             break;
         default:
@@ -137,8 +137,11 @@ ast_readout_read(uint16_t port, void *priv)
             ret = dev->index;
             break;
         case 0xE1:
-            ast_readout_log(dev->log, "[%04X:%08X] AST Bravo Readout: Read %02X:%02X\n", CS, cpu_state.pc, dev->index, dev->jumper[dev->index]);
-            ret = dev->jumper[dev->index];
+            if (dev->index < 4) {
+                ast_readout_log(dev->log, "[%04X:%08X] AST Bravo Readout: Read %02X:%02X\n", CS, cpu_state.pc, dev->index, dev->jumper[dev->index]);
+                ret = dev->jumper[dev->index];
+            } else
+                ast_readout_log(dev->log, "[%04X:%08X] AST Bravo Readout: Read %02X:FF\n", CS, cpu_state.pc, dev->index);
             break;
         default:
             break;
