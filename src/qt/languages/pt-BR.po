@@ -6038,7 +6038,7 @@ msgid "FM radio"
 msgstr "Rádio FM"
 
 msgid "Odd raster brightness (200-line mode)"
-msgstr "Brilho da varredura ímpar (mode de 200 linhas)"
+msgstr "Brilho da varredura ímpar (modo de 200 linhas)"
 
 msgid "Linear interpolation (200-line graphics)"
 msgstr "Interpolação linear (gráficos de 200 linhas)"
