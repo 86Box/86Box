@@ -589,13 +589,18 @@ private:
                 }
 
             case AluOp::DAS: // DAS
-                carry_ = carry_ || a > (auxiliary_ ? 0x9fU : 0x99U);
-                auxiliary_ = auxiliary_ || (a & 0x0f) > 9;
+                {
+                    // The 8086 operand carries AH in the upper lane; only AL takes part.
+                    const uint32_t al = a & 0xff;
 
-                v = a - (auxiliary_ ? 0x06 : 0) - (carry_ ? 0x60 : 0);
-                overflow_ = (a & ~v & 0x80) != 0;
-                doPZS(v);
-                break;
+                    carry_ = carry_ || al > (auxiliary_ ? 0x9fU : 0x99U);
+                    auxiliary_ = auxiliary_ || (al & 0x0f) > 9;
+
+                    v = (al - (auxiliary_ ? 0x06 : 0) - (carry_ ? 0x60 : 0)) & 0xff;
+                    overflow_ = (al & ~v & 0x80) != 0;
+                    doPZS(v);
+                    break;
+                }
 
             case AluOp::AAA: // AAA
                 carry_ = (auxiliary_ || (a & 0xf) > 9);
