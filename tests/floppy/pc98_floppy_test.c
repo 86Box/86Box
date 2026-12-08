@@ -1388,7 +1388,7 @@ static void
 test_model_a20_ports(void)
 {
     pc98_mb_t b = { 0 };
-    for (unsigned model = PC98_MODEL_VX; model <= PC98_MODEL_BX4; model++) {
+    for (unsigned model = PC98_MODEL_VX; model <= PC98_MODEL_DA; model++) {
         b.model = model;
         for (unsigned enabled = 0; enabled < 2; enabled++) {
             rammask = enabled ? 0xffffffffu : 0x000fffffu;
@@ -1403,7 +1403,7 @@ test_model_a20_ports(void)
             mem_a20_key = mem_a20_chipset = 1;
             mem_a20_alt                   = 7;
             a20_out(0xf6, value, &b);
-            if (model == PC98_MODEL_BX4 && (value == 2 || value == 3)) {
+            if ((model == PC98_MODEL_BX4 || model == PC98_MODEL_DA) && (value == 2 || value == 3)) {
                 CHECK(a20_recalculations == before + 1);
                 CHECK(mem_a20_key == 0 && mem_a20_chipset == 0);
                 CHECK(mem_a20_alt == (value == 2 ? 2 : 0));

@@ -6129,3 +6129,6 @@ msgstr ""
 
 msgid "Hardware Monitor"
 msgstr "Donanım İzleyici"
+
+msgid "Generic"
+msgstr ""

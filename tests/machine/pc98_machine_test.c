@@ -32,6 +32,12 @@ machine_pc9801bx4_init(const machine_t *m)
     return 0;
 }
 int
+machine_pc9801da_init(const machine_t *m)
+{
+    (void) m;
+    return 0;
+}
+int
 machine_at_nupro592_init(const machine_t *m)
 {
     (void) m;
@@ -87,21 +93,21 @@ typedef struct fixture_t {
     int         present;
 } fixture_t;
 static fixture_t files[] = {
-    { "roms/machines/pc9801/ipl.rom",                                0x30000, 1,  0 },
-    { "roms/machines/pc9801/itf.rom",                                0x8000,  2,  0 },
-    { "roms/machines/pc9801/bios.rom",                               0x18000, 3,  0 },
-    { "roms/machines/pc9801/nec_d27c256d-15_cpu_extboard_yll01.bin", 0x8000,  7,  0 },
-    { "roms/machines/pc9801/nec_d27c256d-15_cpu_extboard_yll02.bin", 0x8000,  8,  0 },
-    { "roms/machines/pc9801/nec_d27c256d-15_cpu_extboard_yll03.bin", 0x8000,  9,  0 },
-    { "roms/machines/pc9801/nec_d27c256d-15_cpu_extboard_yll04.bin", 0x8000,  10, 0 },
-    { "roms/machines/pc9801bx4/PC98BANK0.BIN",                       0x8000,  11, 0 },
-    { "roms/machines/pc9801bx4/PC98BANK1.BIN",                       0x8000,  12, 0 },
-    { "roms/machines/pc9801bx4/PC98BANK2.BIN",                       0x8000,  13, 0 },
-    { "roms/machines/pc9801bx4/PC98BANK3.BIN",                       0x8000,  14, 0 },
-    { "roms/machines/pc9801bx4/PC98BANK4.BIN",                       0x8000,  15, 0 },
-    { "roms/machines/pc9801bx4/PC98BANK5.BIN",                       0x8000,  16, 0 },
-    { "roms/machines/pc9801bx4/PC98BANK6.BIN",                       0x8000,  17, 0 },
-    { "roms/machines/pc9801bx4/PC98BANK7.BIN",                       0x8000,  18, 0 }
+    { "roms/machines/pc9801vx/ipl.rom",                                0x30000, 1,  0 },
+    { "roms/machines/pc9801vx/itf.rom",                                0x8000,  2,  0 },
+    { "roms/machines/pc9801vx/bios.rom",                               0x18000, 3,  0 },
+    { "roms/machines/pc9801vx/nec_d27c256d-15_cpu_extboard_yll01.bin", 0x8000,  7,  0 },
+    { "roms/machines/pc9801vx/nec_d27c256d-15_cpu_extboard_yll02.bin", 0x8000,  8,  0 },
+    { "roms/machines/pc9801vx/nec_d27c256d-15_cpu_extboard_yll03.bin", 0x8000,  9,  0 },
+    { "roms/machines/pc9801vx/nec_d27c256d-15_cpu_extboard_yll04.bin", 0x8000,  10, 0 },
+    { "roms/machines/pc9801bx4/pc98BANK0.BIN",                       0x8000,  11, 0 },
+    { "roms/machines/pc9801bx4/pc98BANK1.BIN",                       0x8000,  12, 0 },
+    { "roms/machines/pc9801bx4/pc98BANK2.BIN",                       0x8000,  13, 0 },
+    { "roms/machines/pc9801bx4/pc98BANK3.BIN",                       0x8000,  14, 0 },
+    { "roms/machines/pc9801bx4/pc98BANK4.BIN",                       0x8000,  15, 0 },
+    { "roms/machines/pc9801bx4/pc98BANK5.BIN",                       0x8000,  16, 0 },
+    { "roms/machines/pc9801bx4/pc98BANK6.BIN",                       0x8000,  17, 0 },
+    { "roms/machines/pc9801bx4/pc98BANK7.BIN",                       0x8000,  18, 0 }
 };
 static uint8_t
 pattern(unsigned seed, unsigned pos)
@@ -159,7 +165,9 @@ test_cpus(void)
             int family_allowed = 0;
             for (int c = 0; f->cpus[c].cpu_type; c++) {
                 const CPU *p                = &f->cpus[c];
-                int        standard         = f->package == CPU_PKG_286 && p->cpu_type == CPU_286 && (p->rspeed == 8000000 || p->rspeed == 10000000);
+                int        standard         = ((f->package == CPU_PKG_286 && p->cpu_type == CPU_286) ||
+                                               (f->package == CPU_PKG_8086 && p->cpu_type == CPU_V30)) &&
+                                              (p->rspeed == 8000000 || p->rspeed == 10000000);
                 int        supported_family = f == sx || f == dx || f == am_sx || f == am_dx;
                 int        supported_speed  = p->rspeed == 16000000 || p->rspeed == 20000000 || p->rspeed == 25000000 || p->rspeed == 33333333;
                 int        allowed          = standard || (supported_family && supported_speed);
@@ -258,7 +266,9 @@ test_cpu_upgrades(void)
                 int family_allowed = 0;
                 for (int c = 0; f->cpus[c].cpu_type; c++) {
                     const CPU *p        = &f->cpus[c];
-                    const int  standard = p->cpu_type == CPU_286 && (p->rspeed == 8000000 || p->rspeed == 10000000);
+                    const int  standard = ((f->package == CPU_PKG_286 && p->cpu_type == CPU_286) ||
+                                           (f->package == CPU_PKG_8086 && p->cpu_type == CPU_V30)) &&
+                                          (p->rspeed == 8000000 || p->rspeed == 10000000);
                     const int  plain386 = !strcmp(f->internal_name, "i386sx") || !strcmp(f->internal_name, "i386dx") || !strcmp(f->internal_name, "am386sx") || !strcmp(f->internal_name, "am386dx");
                     int        plain486 = 0;
                     for (unsigned n = 0; n < sizeof(families) / sizeof(families[0]); n++)

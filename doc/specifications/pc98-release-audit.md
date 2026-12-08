@@ -44,7 +44,7 @@ therefore deferred rather than identifying the VX compatibility CPUs as an RS.
 
 The `roms/`, `converted/` and `tmp/` directories contain local firmware, disk
 images and investigation outputs and are excluded from Git. Install VX firmware
-under `machines/pc9801/` in a configured ROM root. The accepted layouts are:
+under `machines/pc9801vx/` in a configured ROM root. The accepted layouts are:
 
 | Layout | Required files |
 | --- | --- |
@@ -53,8 +53,8 @@ under `machines/pc9801/` in a configured ROM root. The accepted layouts are:
 | Physical CPU-board dumps | `nec_d27c256d-15_cpu_extboard_yll01.bin` through `yll04.bin`, each `0x8000` bytes |
 
 Every layout also requires `font.rom` (`0x46800`) and `24256c-x01.bin` through
-`24256c-x04.bin` (each `0x8000`) in that directory. The normalized IPL contains
-erased bytes at `00000–0FFFF`, ITF at `10000–17FFF`, and BIOS at `18000–2FFFF`.
+`24256c-x04.bin` (each `0x8000`) in the shared `machines/pc9801/` directory.
+The normalized IPL contains erased bytes at `00000–0FFFF`, ITF at `10000–17FFF`, and BIOS at `18000–2FFFF`.
 
 ## Release logging
 

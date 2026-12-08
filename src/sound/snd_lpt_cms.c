@@ -151,6 +151,7 @@ cmslpt_init(UNUSED(const device_t *info))
     cmslpt_log(cmslpt->log, "Init\n");
 
     cmslpt->cms = calloc(1, sizeof(cms_t));
+    cms_chips_init(cmslpt->cms);
     
     cmslpt->source    = sound_source_add_stream(I_NORMAL, cms_get_buffer, cmslpt->cms);
     cmslpt->cms->clock = sound_source_get_pos_ptr(cmslpt->source);
@@ -173,8 +174,10 @@ cmslpt_close(void *priv)
 
     sound_source_remove(cms_lpt->source);
 
-    if (cms_lpt->cms)
+    if (cms_lpt->cms) {
+        cms_chips_close(cms_lpt->cms);
         free(cms_lpt->cms);
+    }
 
     timer_disable(&cms_lpt->ready_timer);
     free(cms_lpt);

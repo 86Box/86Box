@@ -62,7 +62,7 @@ rom_fopen(const char *path, char *mode)
     (void) mode;
     size_t   size = 0;
     unsigned seed = 0;
-    if (strstr(path, "pc9801/ipl.rom") && vx_roms) {
+    if (strstr(path, "pc9801vx/ipl.rom") && vx_roms) {
         size = 0x30000;
         seed = 3;
     } else if (strstr(path, "pc9801bx4/PC98BANK") && bx4_roms) {
@@ -984,6 +984,12 @@ const machine_t machines[] = {
     { .internal_name = "pc9801bx4", .bus_flags = MACHINE_PC98 },
     { .internal_name = "ibmat",     .bus_flags = MACHINE_AT   }
 };
+
+int
+machine_has_bus(int m, uintptr_t bus_flags)
+{
+    return machines[m].bus_flags & bus_flags;
+}
 
 int
 machine_at_tandy_vis_init(const machine_t *model)
