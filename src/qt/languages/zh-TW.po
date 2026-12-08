@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-08 04:30+0000\n"
+"PO-Revision-Date: 2026-12-08 05:19+0000\n"
 "Last-Translator: bozoscum <bozoscum@users.noreply.weblate.86box.net>\n"
 "Language-Team: Chinese (Traditional Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hant/>\n"
@@ -5747,73 +5747,73 @@ msgid "Cursor output code (Bit Pad Two)"
 msgstr "游標輸出碼 (Bit Pad Two)"
 
 msgid "Output A"
-msgstr ""
+msgstr "輸出 A"
 
 msgid "Output B"
-msgstr ""
+msgstr "輸出 B"
 
 msgid "JP1: Manufacturing mode"
-msgstr ""
+msgstr "JP1: 生產模式"
 
 msgid "JP2: Redirect console to COM2"
-msgstr ""
+msgstr "JP2: 重導向控制台至 COM2"
 
 msgid "JP3: Enable flash write"
-msgstr ""
+msgstr "JP3: 啟用快閃憶體寫入"
 
 msgid "JP4: Reduced clock rate"
-msgstr ""
+msgstr "JP4: 降低時脈頻率"
 
 msgid "JP5: User jumper"
-msgstr ""
+msgstr "JP5: 用戶跳線"
 
 msgid "Initialize EISA configuration store"
-msgstr ""
+msgstr "初始化 EISA 組態儲存"
 
 msgid "External cache"
-msgstr ""
+msgstr "外部快取"
 
 msgid "Boot logo"
-msgstr ""
+msgstr "開機標誌"
 
 msgid "Logo 2"
-msgstr ""
+msgstr "標誌 2"
 
 msgid "Logo 3"
-msgstr ""
+msgstr "標誌 3"
 
 msgid "Memory card inserted"
-msgstr ""
+msgstr "記憶卡已插入"
 
 msgid "Backlit LCD"
-msgstr ""
+msgstr "背光 LCD"
 
 msgid "Improved-contrast LCD"
-msgstr ""
+msgstr "高對比 LCD"
 
 msgid "IBM 5144 monochrome CRT"
-msgstr ""
+msgstr "IBM 5144 單色 CRT"
 
 msgid "IBM 5145 color CRT"
-msgstr ""
+msgstr "IBM 5144 彩色 CRT"
 
 msgid "TV connector 8285989 (composite)"
-msgstr ""
+msgstr "8285989 電視連接器 (複合視訊)"
 
 msgid "Composite model"
-msgstr ""
+msgstr "複合視訊型號"
 
 msgid "Old CGA"
-msgstr ""
+msgstr "舊版 CGA"
 
 msgid "New CGA"
-msgstr ""
+msgstr "新版 CGA"
 
 msgid "Serial/parallel adapter"
-msgstr ""
+msgstr "序列/並列轉接器"
 
 msgid "Clock option"
-msgstr ""
+msgstr "時鐘選配"
 
 msgid "Japanese (Font 16)"
 msgstr ""
