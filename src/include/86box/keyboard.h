@@ -101,6 +101,7 @@ typedef struct atkbc_dev_t {
     uint8_t     cmd_queue_end;
     uint8_t     queue_start;
     uint8_t     queue_end;
+    uint8_t     stream_while_waiting;
 
     uint16_t flags;
 
