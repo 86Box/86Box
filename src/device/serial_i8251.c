@@ -17,7 +17,7 @@
  *          timing comes from the TxC/RxC rate supplied by the machine, which
  *          on the Tandy 2000 is an 8253 channel.
  *
- * Authors: WNT50
+ * Authors: WNT50, <wnt2195@gmail.com>
  *
  *          Copyright 2026 WNT50.
  */
@@ -54,6 +54,10 @@ i8251_log(const char *fmt, ...)
 #    define i8251_log(fmt, ...)
 #endif
 
+/* `device_t.local` carries the COM port index in the low byte (0xff = the
+   board owns the chip, no COM port), the same convention the SCN2661 uses. */
+#define I8251_PORT_NONE 0xff
+
 typedef struct i8251_t {
     uint8_t mode;
     uint8_t command;
@@ -65,11 +69,24 @@ typedef struct i8251_t {
     int txrdy;
     int txe;
 
+    int pe; /* error flags, cleared by the ER command bit */
+    int oe;
+    int fe;
+
+    int cts; /* CTS input, idle asserted (the pin is active low) */
+
     int port; /* COM port this chip is wired to */
 
     double clock; /* TxC/RxC in Hz, 0 = not programmed */
 
     int irq_mask; /* IRQ line as a PIC bit mask, 0 = not connected */
+
+    /* Status-change callbacks for a board that gates the interrupt itself
+       (the PC-98 enables sit in the system PPI, not in the command word). */
+    void         *cb_opaque;
+    i8251_line_cb rxrdy_cb;
+    i8251_line_cb txrdy_cb;
+    i8251_line_cb txempty_cb;
 
     /* The chip's end of the seam; it owns the backend storage. */
     serial_endpoint_t       ep;
@@ -82,14 +99,33 @@ typedef struct i8251_t {
     pc_timer_t tx_done_timer;
 } i8251_t;
 
+/* Fire the board's status callbacks on any RXRDY/TXRDY/TXEMPTY transition. */
+static void
+i8251_publish(i8251_t *dev, int old_rx_ready, int old_txrdy, int old_txe)
+{
+    if (old_rx_ready != dev->rx_ready) {
+        if (dev->rxrdy_cb != NULL)
+            dev->rxrdy_cb(dev->cb_opaque, dev->rx_ready);
+    }
+    if (old_txrdy != dev->txrdy) {
+        if (dev->txrdy_cb != NULL)
+            dev->txrdy_cb(dev->cb_opaque, dev->txrdy);
+    }
+    if (old_txe != dev->txe) {
+        if (dev->txempty_cb != NULL)
+            dev->txempty_cb(dev->cb_opaque, dev->txe);
+    }
+}
+
 static void
 i8251_update_irq(i8251_t *dev)
 {
     /* The ready flags stay visible in the status register regardless of the
-       enables; only the interrupt output is gated by them, so that an idle
-       transmitter cannot hold the line into the 8259 forever. */
+       enables; only the interrupt output is gated by them (and by CTS on the
+       transmit side, the pin semantics), so that an idle transmitter cannot
+       hold the line into the 8259 forever. */
     int active = (dev->rx_ready && (dev->command & 0x04)) ||
-                 (dev->txrdy && (dev->command & 0x01));
+                 (dev->txrdy && (dev->command & 0x01) && dev->cts);
 
     if (dev->irq_mask == 0)
         return;
@@ -190,19 +226,26 @@ static void
 i8251_chip_receive(void *priv, uint8_t byte)
 {
     i8251_t *dev = (i8251_t *) priv;
+    int      old_rx_ready = dev->rx_ready;
 
+    /* Overrun: the new character replaces the lost one and the flag is set. */
     if (dev->rx_ready)
-        return;
+        dev->oe = 1;
 
-    dev->rx_data  = byte;
     dev->rx_ready = 1;
+    dev->rx_data  = byte;
     i8251_update_irq(dev);
+    i8251_publish(dev, old_rx_ready, dev->txrdy, dev->txe);
 }
 
 static int
 i8251_chip_can_receive(void *priv)
 {
-    return !((i8251_t *) priv)->rx_ready;
+    i8251_t *dev = (i8251_t *) priv;
+
+    /* A device pushing through the endpoint must not consume its byte when
+       the receiver is disabled: i8251_receive() would drop it. */
+    return !dev->rx_ready && (dev->command & 0x04);
 }
 
 static void
@@ -259,37 +302,50 @@ i8251_update_lines(i8251_t *dev)
 static void
 i8251_reset_state(i8251_t *dev)
 {
+    int old_rx_ready = dev->rx_ready;
+    int old_txrdy    = dev->txrdy;
+    int old_txe      = dev->txe;
+
     dev->mode        = 0x00;
     dev->command     = 0x00;
     dev->expect_mode = 1;
     dev->rx_ready    = 0;
     dev->txrdy       = 1;
     dev->txe         = 1;
+    dev->cts         = 1;
+    dev->pe          = 0;
+    dev->oe          = 0;
+    dev->fe          = 0;
 
     timer_disable(&dev->tx_timer);
     timer_disable(&dev->tx_done_timer);
 
     i8251_update_irq(dev);
+    i8251_publish(dev, old_rx_ready, old_txrdy, old_txe);
 }
 
 static void
 i8251_tx_done(void *priv)
 {
     i8251_t *dev = (i8251_t *) priv;
+    int      old_txe = dev->txe;
 
     dev->txe = 1;
     i8251_update_irq(dev);
+    i8251_publish(dev, dev->rx_ready, dev->txrdy, old_txe);
 }
 
 static void
 i8251_tx_start(void *priv)
 {
     i8251_t *dev = (i8251_t *) priv;
+    int      old_txrdy = dev->txrdy;
     int      bits = i8251_char_bits(dev) - 1;
 
     /* The byte has moved to the shift register, so the buffer is free again. */
     dev->txrdy = 1;
     i8251_update_irq(dev);
+    i8251_publish(dev, dev->rx_ready, old_txrdy, dev->txe);
 
     if ((dev->ep.be != NULL) && (dev->ep.be->write_byte != NULL))
         dev->ep.be->write_byte(dev->ep.be->priv, dev->tx_data);
@@ -309,66 +365,100 @@ i8251_rx_poll(void *priv)
         int byte = dev->ep.be->read_byte(dev->ep.be->priv);
 
         if (byte >= 0) {
+            int old_rx_ready = dev->rx_ready;
+
             dev->rx_data  = (uint8_t) byte;
             dev->rx_ready = 1;
             i8251_update_irq(dev);
+            i8251_publish(dev, old_rx_ready, dev->txrdy, dev->txe);
         }
     }
 
     timer_advance_u64(&dev->rx_timer, 1000 * TIMER_USEC);
 }
 
+/* Compose the status byte; no side effects, also used by i8251_get_status(). */
+static uint8_t
+i8251_compose_status(i8251_t *dev)
+{
+    uint8_t ret = (dev->rx_ready ? 0x02 : 0x00) |
+                  (dev->txrdy ? 0x01 : 0x00) |
+                  (dev->txe ? 0x04 : 0x00) |
+                  (dev->pe ? 0x08 : 0x00) |
+                  (dev->oe ? 0x10 : 0x00) |
+                  (dev->fe ? 0x20 : 0x00);
+
+    /* A device driving the modem lines wins over the host backend; with
+       nothing attached the inputs float high. */
+    if (dev->modem_set) {
+        if (dev->modem & CHAR_COM_DSR)
+            ret |= 0x80;
+    } else if ((dev->ep.be == NULL) || (dev->ep.be->status == NULL) ||
+               (dev->ep.be->status(dev->ep.be->priv) & CHAR_COM_DSR))
+        ret |= 0x80;
+
+    return ret;
+}
+
 uint8_t
 i8251_read(uint16_t addr, void *priv)
+{
+    if (addr & 0x0001)
+        return 0xff;
+
+    return i8251_read_ctl(priv, (addr & 0x0002) ? 1 : 0);
+}
+
+uint8_t
+i8251_read_ctl(void *priv, int control)
 {
     i8251_t *dev = (i8251_t *) priv;
     uint8_t  ret;
 
-    if (addr & 0x0001)
-        return 0xff;
-
-    if (addr & 0x0002) {
-        ret = (dev->rx_ready ? 0x02 : 0x00) |
-              (dev->txrdy ? 0x01 : 0x00) |
-              (dev->txe ? 0x04 : 0x00);
-
-        /* A device driving the modem lines wins over the host backend; with
-           nothing attached the inputs float high. */
-        if (dev->modem_set) {
-            if (dev->modem & CHAR_COM_DSR)
-                ret |= 0x80;
-        } else if ((dev->ep.be == NULL) || (dev->ep.be->status == NULL) ||
-                   (dev->ep.be->status(dev->ep.be->priv) & CHAR_COM_DSR))
-            ret |= 0x80;
+    if (control) {
+        ret = i8251_compose_status(dev);
     } else {
+        int old_rx_ready = dev->rx_ready;
+
         ret           = dev->rx_data;
         dev->rx_ready = 0;
         i8251_update_irq(dev);
+        i8251_publish(dev, old_rx_ready, dev->txrdy, dev->txe);
     }
 
-    i8251_log("i8251_read(%04X) = %02X\n", addr, ret);
+    i8251_log("i8251_read_ctl(%d) = %02X\n", control, ret);
     return ret;
 }
 
 void
 i8251_write(uint16_t addr, uint8_t val, void *priv)
 {
-    i8251_t *dev = (i8251_t *) priv;
-
     if (addr & 0x0001)
         return;
 
-    i8251_log("i8251_write(%04X, %02X)\n", addr, val);
+    i8251_write_ctl(priv, (addr & 0x0002) ? 1 : 0, val);
+}
 
-    if (!(addr & 0x0002)) {
+void
+i8251_write_ctl(void *priv, int control, uint8_t val)
+{
+    i8251_t *dev = (i8251_t *) priv;
+
+    i8251_log("i8251_write_ctl(%d, %02X)\n", control, val);
+
+    if (!control) {
+        int old_txrdy = dev->txrdy;
+        int old_txe   = dev->txe;
+
         if (!dev->txrdy)
             return;
-        dev->tx_data = val;
-        dev->txrdy   = 0;
+
         dev->txe     = 0;
+        dev->txrdy   = 0;
+        dev->tx_data = val;
         i8251_update_irq(dev);
-        timer_set_delay_u64(&dev->tx_timer,
-                            (uint64_t) (i8251_bit_period(dev) * TIMER_USEC));
+        i8251_publish(dev, dev->rx_ready, old_txrdy, old_txe);
+        timer_set_delay_u64(&dev->tx_timer, (uint64_t) (i8251_bit_period(dev) * TIMER_USEC));
         return;
     }
 
@@ -387,8 +477,75 @@ i8251_write(uint16_t addr, uint8_t val, void *priv)
     }
 
     dev->command = val;
+
+    if (val & 0x10) {
+        /* Error Reset (ER): clears PE/OE/FE, nothing else. */
+        dev->pe = 0;
+        dev->oe = 0;
+        dev->fe = 0;
+    }
+
     i8251_update_lines(dev);
     i8251_update_irq(dev);
+}
+
+/* Board-driven receive: the machine hands the chip an assembled character
+   with its error flags, exactly what the modem side would have delivered. */
+void
+i8251_receive(void *priv, uint8_t val, int parity_error, int framing_error)
+{
+    i8251_t *dev = (i8251_t *) priv;
+    int      old_rx_ready;
+
+    if (!(dev->command & 0x04))
+        return; /* RxE */
+
+    old_rx_ready = dev->rx_ready;
+
+    if (dev->rx_ready)
+        dev->oe = 1;
+
+    dev->rx_data = val;
+    if (parity_error)
+        dev->pe = 1;
+    if (framing_error)
+        dev->fe = 1;
+    dev->rx_ready = 1;
+    i8251_update_irq(dev);
+    i8251_publish(dev, old_rx_ready, dev->txrdy, dev->txe);
+}
+
+void
+i8251_set_cts(void *priv, int asserted)
+{
+    i8251_t *dev = (i8251_t *) priv;
+
+    if (dev == NULL)
+        return;
+
+    dev->cts = !!asserted;
+    i8251_update_irq(dev);
+}
+
+void
+i8251_set_dsr(void *priv, int asserted)
+{
+    i8251_t *dev = (i8251_t *) priv;
+
+    if (dev == NULL)
+        return;
+
+    if (asserted)
+        dev->modem |= CHAR_COM_DSR;
+    else
+        dev->modem &= ~((uint32_t) CHAR_COM_DSR);
+    dev->modem_set = 1;
+}
+
+uint8_t
+i8251_get_status(void *priv)
+{
+    return i8251_compose_status((i8251_t *) priv);
 }
 
 void
@@ -417,6 +574,28 @@ i8251_set_clock(void *priv, double hz)
     i8251_update_backend(dev);
 }
 
+void
+i8251_set_status_callbacks(void *priv, void *opaque, i8251_line_cb rxrdy_cb,
+                           i8251_line_cb txrdy_cb, i8251_line_cb txempty_cb)
+{
+    i8251_t *dev = (i8251_t *) priv;
+
+    if (dev == NULL)
+        return;
+
+    dev->cb_opaque  = opaque;
+    dev->rxrdy_cb   = rxrdy_cb;
+    dev->txrdy_cb   = txrdy_cb;
+    dev->txempty_cb = txempty_cb;
+}
+
+/* The board's handle on the chip's end of the seam. */
+serial_endpoint_t *
+i8251_endpoint(void *priv)
+{
+    return (priv != NULL) ? &((i8251_t *) priv)->ep : NULL;
+}
+
 static void *
 i8251_init(const device_t *info)
 {
@@ -427,6 +606,7 @@ i8251_init(const device_t *info)
     dev->irq_mask    = 0;
     dev->txrdy       = 1;
     dev->txe         = 1;
+    dev->cts         = 1;
 
     timer_add(&dev->rx_timer, i8251_rx_poll, dev, 0);
     timer_add(&dev->tx_timer, i8251_tx_start, dev, 0);
@@ -440,7 +620,7 @@ i8251_init(const device_t *info)
     serial_endpoint_init(&dev->ep, dev, &i8251_chip_ops);
     dev->ep.on_attach = i8251_backend_changed;
 
-    if ((port < SERIAL_MAX) && com_ports[port].enabled)
+    if ((port != I8251_PORT_NONE) && (port < SERIAL_MAX) && com_ports[port].enabled)
         com_ports[port].ep = &dev->ep;
 
     return dev;
@@ -460,7 +640,7 @@ i8251_close(void *priv)
 
     dev->ep.be = NULL;
 
-    if ((dev->port < SERIAL_MAX) && (com_ports[dev->port].ep == &dev->ep))
+    if ((dev->port != I8251_PORT_NONE) && (dev->port < SERIAL_MAX) && (com_ports[dev->port].ep == &dev->ep))
         com_ports[dev->port].ep = NULL;
 
     free(dev);

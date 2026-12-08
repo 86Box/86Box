@@ -3,7 +3,7 @@
  *
  * The stations are VM-wide (Display settings, [TV Stations] in the VM
  * config). Each one broadcasts on a channel of the channel plan of the VM's
- * video standard (video_input_rf_plan) and takes its picture and sound from
+ * video standard (video_input_rf_channel_*) and takes its picture and sound from
  * a video file, a network stream, a still image, the built-in test pattern
  * or the VM's video input. With no stations set up, the video input is the
  * one station, on its RF channel (video_input_rf_channel).

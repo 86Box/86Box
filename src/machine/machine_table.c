@@ -9760,7 +9760,7 @@ const machine_t machines[] = {
             .max_multi = 3
         },
         .bus_flags = MACHINE_PC98,
-        .flags     = MACHINE_VIDEO_FIXED | MACHINE_KEYBOARD | MACHINE_FDC | MACHINE_MOUSE | MACHINE_LPT_PRI | MACHINE_IDE_DUAL,
+        .flags     = MACHINE_VIDEO_FIXED | MACHINE_KEYBOARD | MACHINE_FDC | MACHINE_MOUSE | MACHINE_LPT_PRI | MACHINE_IDE,
         .ram       = {
             .min  = 1024,
             .max  = 65536,
@@ -9784,7 +9784,7 @@ const machine_t machines[] = {
         .vid_device               = &pc9821ap2_video_device,
         .snd_device               = NULL,
         .net_device               = NULL,
-        .ide_device               = &ide_pc9801_device,
+        .ide_device               = &ide_pc9821ap_device,
         .aliases                  = { "PC-9821AP2", "PC98AP2", "" }
     },
     /* Has JetKey V5 KBC Firmware - we now have a photo of the board and its POST
@@ -24985,7 +24985,7 @@ const machine_t machines[] = {
     },
     /* Has a National Semiconductor PC87309 Super I/O with an internal AMI KBC. */
     {
-        .name              = "[i440LX] QDI LEGEND-V",
+        .name              = "[i440LX] QDI Legend V",
         .internal_name     = "qdilegendv",
         .type              = MACHINE_TYPE_SLOT1,
         .chipset           = MACHINE_CHIPSET_INTEL_440LX,
@@ -24998,11 +24998,11 @@ const machine_t machines[] = {
             .package     = CPU_PKG_SLOT1,
             .block       = CPU_BLOCK_NONE,
             .min_bus     = 66666667,
-            .max_bus     = 66666667,
+            .max_bus     = 83333333,
             .min_voltage = 1800,
             .max_voltage = 3500,
-            .min_multi   = 2.0,
-            .max_multi   = 5.5
+            .min_multi   = 1.5,
+            .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
         .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB,
@@ -25029,7 +25029,7 @@ const machine_t machines[] = {
         .vid_device               = NULL,
         .snd_device               = NULL,
         .net_device               = NULL,
-        .aliases                  = { "QDI P6I440LX Legend V", "QDI Legend V", "" }
+        .aliases                  = { "OKI Legend V", "QDI LegenX V", "QDI P6I440LX", "" }
     },
 
     /* 440EX */
@@ -27377,6 +27377,56 @@ const machine_t machines[] = {
     },
 
     /* 440BX */
+    /* Has a Winbond W83977EF Super I/O chip with on-chip KBC with AMIKey-2 KBC
+       firmware. */
+    {
+        .name              = "[i440BX] ABIT AB-BP6",
+        .internal_name     = "bp6",
+        .type              = MACHINE_TYPE_SOCKET370,
+        .chipset           = MACHINE_CHIPSET_INTEL_440BX,
+        .init              = machine_at_bp6_init,
+        .p1_handler        = machine_generic_p1_handler,
+        .gpio_handler      = NULL,
+        .available_flag    = MACHINE_AVAILABLE,
+        .gpio_acpi_handler = NULL,
+        .cpu               = {
+            .package     = CPU_PKG_SOCKET370,
+            .block       = CPU_BLOCK_NONE,
+            .min_bus     = 66666667,
+            .max_bus     = 133333333,
+            .min_voltage = 1300,
+            .max_voltage = 3500,
+            .min_multi   = 1.5,
+            .max_multi   = 8.0
+        },
+        .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
+        .flags     = MACHINE_IDE_QUAD | MACHINE_APM | MACHINE_ACPI | MACHINE_USB,
+        .ram       = {
+            .min  = 8192,
+            .max  = 786432,
+            .step = 8192
+        },
+        .nvrmask                  = 255,
+        .jumpered_ecp_dma         = 0,
+        .default_jumpered_ecp_dma = -1,
+        .kbc_device               = NULL,
+        .kbc_params               = 0x00000000,
+        .nvr_device               = NULL,
+        .nvr_params               = 0x00000000,
+        .sio_device               = NULL,
+        .sio_params               = 0x00000000,
+        .kbc_p1                   = 0x00000cf0,
+        .gpio                     = 0xffffffff,
+        .gpio_acpi                = 0xffffffff,
+        .device                   = &bp6_device,
+        .kbd_device               = NULL,
+        .fdc_device               = NULL,
+        .vid_device               = NULL,
+        .snd_device               = NULL,
+        .net_device               = NULL,
+        .ide_device               = &ide_hpt366_ter_qua_onboard_device,
+        .aliases                  = { "" }
+    },
     /* Has a Winbond W83977EF Super I/O chip with on-chip KBC with AMIKey-2 KBC
        firmware. */
     {

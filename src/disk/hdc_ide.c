@@ -4891,7 +4891,7 @@ ide_xtide_close(void)
     ide_board_close(0);
 }
 
-/* A board of the NEC PC-98 onboard IDE interface (hdc_ide_pc9801.c): no I/O
+/* A board of the NEC PC-98 onboard IDE interface (hdc_ide_pc9821ap.c): no I/O
    ports of its own (the interface decodes its banked task file and calls
    ide_readb() and the others) and no IRQ of its own (both banks share one
    line, which the interface drives from ide_board_set_intrq_callback()). The

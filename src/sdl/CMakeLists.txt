@@ -21,52 +21,34 @@
 add_library(plat OBJECT
     sdl_main.c
     sdl_plat.c
-    ../qt/sdl_joystick.c
 )
 
+# Native dynamic loading; the Qt frontend uses QLibrary instead.
 if(WIN32)
-    target_sources(plat PRIVATE
-        ../qt/win_netsocket.c
-        ../qt/win_dynld.c
-        sdl_plat_win.c
-    )
-    target_link_libraries(86Box ws2_32)
+    target_sources(plat PRIVATE sdl_plat_win.c dynld_win.c)
 else()
-    target_sources(plat PRIVATE
-        sdl_plat_unix.c
-        unix_netsocket.c
-        unix_dynld.c
-    )
+    target_sources(plat PRIVATE sdl_plat_unix.c dynld_posix.c)
 endif()
 
-if (NOT CPPTHREADS)
-    if (NOT WIN32)
-        set(THREADS_PREFER_PTHREAD_FLAG TRUE)
-    endif()
+if(NOT CPPTHREADS AND WIN32)
     find_package(Threads REQUIRED)
     target_link_libraries(86Box Threads::Threads)
-
-    if (WIN32)
-        target_sources(plat PRIVATE ../qt/win_thread.c)
-    else()
-        target_sources(plat PRIVATE unix_thread.c)
-    endif()
 endif()
 
 if(SDL2)
     find_package(SDL2 REQUIRED)
+    # Selects SDL2 in sdl_compat.h; directory-scoped, so only this frontend's targets get it
     add_compile_definitions(USE_SDL2_LIB)
     include_directories(${SDL2_INCLUDE_DIRS})
     if(STATIC_BUILD AND TARGET SDL2::SDL2-static)
         target_link_libraries(86Box SDL2::SDL2-static)
-    elseif(TARGET SDL3::SDL3)
+    elseif(TARGET SDL2::SDL2)
         target_link_libraries(86Box SDL2::SDL2)
     else()
         target_link_libraries(86Box ${SDL2_LIBRARIES})
     endif()
 else()
     find_package(SDL3 REQUIRED)
-    include_directories(${SDL3_INCLUDE_DIRS})
     target_link_libraries(86Box SDL3::Headers)
     if(STATIC_BUILD AND TARGET SDL3::SDL3-static)
         target_link_libraries(86Box SDL3::SDL3-static)
@@ -81,7 +63,6 @@ option(USE_SDL_SHADER "Build SDL GLES2 shader pipeline" OFF)
 
 add_library(ui OBJECT
     sdl_render.c
-    sdl_cdrom.c
     sdl_monitor.c
     sdl_ui.c
 )
@@ -128,23 +109,17 @@ else()
 endif()
 
 target_include_directories(osd_backend PRIVATE ${OSD_DIR}/imgui)
+if(USE_SDL_SHADER)
+    target_include_directories(osd_backend PRIVATE ${GLESV2_INCLUDE_DIR})
+endif()
+if(NOT SDL2)
+    target_link_libraries(plat SDL3::Headers)
+    target_link_libraries(ui SDL3::Headers)
+    target_link_libraries(osd_backend SDL3::Headers)
+endif()
 target_link_libraries(86Box osd_backend)
 
 target_include_directories(ui PRIVATE ${OSD_DIR} ${OSD_DIR}/imgui)
-
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    target_sources(plat PRIVATE linux_cdrom_ioctl.c)
-    target_sources(plat PRIVATE dummy_floppy_ioctl.c)
-elseif(CMAKE_SYSTEM_NAME STREQUAL "FreeBSD" OR CMAKE_SYSTEM_NAME STREQUAL "Darwin")
-    target_sources(plat PRIVATE dummy_cdrom_ioctl.c)
-    target_sources(plat PRIVATE unix_floppy_ioctl.c)
-elseif(WIN32)
-    target_sources(plat PRIVATE ../qt/win_cdrom_ioctl.c)
-    target_sources(plat PRIVATE dummy_floppy_ioctl.c)
-else()
-    target_sources(plat PRIVATE dummy_cdrom_ioctl.c)
-    target_sources(plat PRIVATE dummy_floppy_ioctl.c)
-endif()
 
 target_compile_definitions(plat PUBLIC _FILE_OFFSET_BITS=64)
 target_link_libraries(plat ${CMAKE_DL_LIBS})

@@ -62,6 +62,12 @@ enum {
     VPX3220_ACCREF     = 0xa0,
     VPX3220_LINES      = 0xeb,
     VPX3220_ASR        = 0xed,
+    /* Not in the data sheet: PX4072.DRV's video-present test (the TVTap
+       autoscan) writes 1F0h to FP E0h and 3Eh, then wants FP 3Bh and EDh
+       to read 1 ten times each, and FP EBh to hold the line count. */
+    VPX3220_SYNC_FLAG  = 0x3b,
+    VPX3220_SYNC_SEL_1 = 0x3e,
+    VPX3220_SYNC_SEL_2 = 0xe0,
     VPX3220_CMDWD      = 0xf0,
     VPX3220_SDT        = 0xf2,
     VPX3220_SDT_READ   = 0xf3
@@ -317,7 +323,11 @@ vpx_fp_read(const vpx3225d_t *vpx, unsigned address)
             case VPX3220_LINES:
                 return vpx->signal ? (vpx->pal ? 312u : 262u) : 0u;
             case VPX3220_ASR:
+                if (vpx->fp[VPX3220_SYNC_SEL_1] == 0x1f0u && vpx->fp[VPX3220_SYNC_SEL_2] == 0x1f0u)
+                    return vpx->signal ? 1u : 0u;
                 return vpx->signal ? 0x083u : 0x104u;
+            case VPX3220_SYNC_FLAG:
+                return vpx->signal ? 1u : 0u;
             case VPX3220_SDT_READ:
                 if (!vpx->signal)
                     return 0x020u;
@@ -443,6 +453,10 @@ vpx3225d_field(vpx3225d_t *vpx, bool signal, video_input_standard_t standard, bo
 unsigned
 vpx3225d_luma_input(const vpx3225d_t *vpx)
 {
+    /* The VPX 3220A selects its luma input in AFEND (I2C 33h) bits 1:0,
+       with the 3225D's FP 21h coding: 0 = VIN3, 1 = VIN2, 2 = VIN1. */
+    if (vpx->model == VPX_MODEL_3220A)
+        return vpx->direct[VPX3220_AFEND] & 3u;
     return vpx->fp[VPX_INPUT] & 3u;
 }
 

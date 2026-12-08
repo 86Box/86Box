@@ -803,8 +803,6 @@ ad1816_get_buffer(int32_t *buffer, uint16_t len, void *priv)
 {
     ad1816_t *ad1816 = (ad1816_t *) priv;
 
-    sound_source_set_rate(ad1816->src_snd, (ad1816->enable && ad1816->freq > 0) ? (double) ad1816->freq : 0.0);
-
     /* Don't play audio if the DAC mute or chip powerdown bits are set */
     if ((ad1816->iregs[44] & 0x8000) || (ad1816->iregs[44] & 0x0008))
         return;
@@ -860,6 +858,10 @@ ad1816_updatefreq(ad1816_t *ad1816)
 
     ad1816->freq        = (int) trunc(freq);
     ad1816->timer_latch = (uint64_t) ((double) TIMER_USEC * (1000000.0 / (double) ad1816->freq));
+
+    /* Drivers set the rate before they start playback, so that the source
+       runs at it from the first sample on. */
+    sound_source_set_rate(ad1816->src_snd, (double) ad1816->freq);
 
     ad1816_log(ad1816->log, "AD1816: Frequency set to %f\n", freq);
 }
@@ -1321,6 +1323,7 @@ ad1816_init(UNUSED(const device_t *info))
     ad1816->src_snd         = sound_source_add_stream(I_NORMAL, ad1816_get_buffer, ad1816);
     sound_source_set_label(ad1816->src_snd, "WSS");
     ad1816->clock           = sound_source_get_pos_ptr(ad1816->src_snd);
+    sound_source_set_rate(ad1816->src_snd, (double) ad1816->freq);
     ad1816->sb->src_snd     = sound_source_add_stream(I_NORMAL, ad1816_get_sbpro_buffer, ad1816);
     sound_source_set_label(ad1816->sb->src_snd, "Sound Blaster");
     ad1816->sb->dsp.clock   = sound_source_get_pos_ptr(ad1816->sb->src_snd);

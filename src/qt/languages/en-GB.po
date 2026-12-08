@@ -1,12 +1,15 @@
 msgid ""
 msgstr ""
+"PO-Revision-Date: 2026-12-07 11:17+0000\n"
+"Last-Translator: Mika Zhang <3404433734@qq.com>\n"
 "Language-Team: English (United Kingdom) <https://weblate.86box.net/projects/"
 "86box/86box/en_GB/>\n"
 "Language: en-GB\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+"Plural-Forms: nplurals=2; plural=n != 1;\n"
+"X-Generator: Weblate 5.12.2\n"
 "X-Language: en_GB\n"
 "X-Source-Language: en_US\n"
 
@@ -195,3 +198,6 @@ msgstr "Colour bars, or #RRGGBB for a plain colour"
 
 msgid "The test pattern on %1 takes a color as #RRGGBB, or nothing for color bars."
 msgstr "The test pattern on %1 takes a colour as #RRGGBB, or nothing for colour bars."
+
+msgid "IBM 5272 color"
+msgstr "IBM 5272 colour"

@@ -766,6 +766,7 @@ static bool compile_pixel_kernel_a64(a64_buf *b, rdv_pixel_jit_key key) {
     const bool     need_alpha    = alpha_test_en ||
                                    blend_mode == RDV_PJIT_BLEND_SRC_ALPHA ||
                                    blend_mode == RDV_PJIT_BLEND_PREMUL ||
+                                   blend_mode == RDV_PJIT_BLEND_ALPHA_ADD ||
                                    dst_fmt == 12u;
     const uint32_t bpp           = (dst_fmt == 12u) ? 4u : 2u;
 
@@ -1043,6 +1044,11 @@ static bool compile_pixel_kernel_a64(a64_buf *b, rdv_pixel_jit_key key) {
             a64n_ushr_8h(b, 6, 0, 8u);
             a64n_add_8h(b, 0, 0, 6);
             a64n_ushr_8h(b, 0, 0, 8u);
+        } else if (blend_mode == RDV_PJIT_BLEND_ALPHA_ADD) {
+            a64n_dup_8h_lane(b, 2, 0, 3u);
+            a64_emit_norm_mul_8h(b, 0, 0, 2);
+            a64n_add_8h(b, 0, 0, 1);
+            a64n_umin_8h(b, 0, 0, 17);
         } else if (blend_mode == RDV_PJIT_BLEND_PREMUL) {
             a64n_dup_8h_lane(b, 2, 0, 3u);
             a64n_sub_8h(b, 3, 17, 2);

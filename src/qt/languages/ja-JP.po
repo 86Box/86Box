@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-11-20 01:53+0000\n"
+"PO-Revision-Date: 2026-12-06 19:57+0000\n"
 "Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
 "Language-Team: Japanese <https://weblate.86box.net/projects/86box/86box/ja/>"
 "\n"
@@ -50,7 +50,7 @@ msgid "&Hide status bar"
 msgstr "ステータス バーを隠す(&H)"
 
 msgid "Show US&B activity"
-msgstr ""
+msgstr "USBアクティビティを表示(&B)"
 
 msgid "Hide &toolbar"
 msgstr "ツール バーを隠す(&T)"
@@ -86,43 +86,43 @@ msgid "Force &4:3 display ratio"
 msgstr "4:3の縦横比を強制表示(&4)"
 
 msgid "Force &machine display ratio"
-msgstr ""
+msgstr "マシンの縦横比を強制表示(&M)"
 
 msgid "Force &%1:%2 display ratio"
-msgstr "%1:%2の縦横比を強制表示(&%1)"
+msgstr "&%1:%2の縦横比を強制表示"
 
 msgid "&Window scale factor"
 msgstr "ウィンドウの表示倍率(&W)"
 
 msgid "&0.5x"
-msgstr "0.5x(&0)"
+msgstr "&0.5x"
 
 msgid "&1x"
-msgstr "1x(&1)"
+msgstr "&1x"
 
 msgid "1.&5x"
-msgstr "1.5x(&5)"
+msgstr "1.&5x"
 
 msgid "&2x"
-msgstr "2x(&2)"
+msgstr "&2x"
 
 msgid "&3x"
-msgstr "3x(&3)"
+msgstr "&3x"
 
 msgid "&4x"
-msgstr "4x(&4)"
+msgstr "&4x"
 
 msgid "&5x"
-msgstr "5x(&5)"
+msgstr "&5x"
 
 msgid "&6x"
-msgstr "6x(&6)"
+msgstr "&6x"
 
 msgid "&7x"
-msgstr "7x(&7)"
+msgstr "&7x"
 
 msgid "&8x"
-msgstr "8x(&8)"
+msgstr "&8x"
 
 msgid "Fi&lter method"
 msgstr "フィルター方式(&L)"
@@ -146,7 +146,7 @@ msgid "&Full screen stretch"
 msgstr "全画面の拡大表示(&F)"
 
 msgid "&4:3"
-msgstr "4:3(&4)"
+msgstr "&4:3"
 
 msgid "&Square pixels (Keep ratio)"
 msgstr "正方形ピクセル(アスペクト比を維持)(&S)"
@@ -158,13 +158,13 @@ msgid "4:&3 Integer scale"
 msgstr "4:3 整数倍(&3)"
 
 msgid "&Center"
-msgstr ""
+msgstr "中央(&C)"
 
 msgid "4:3 Cen&ter"
-msgstr ""
+msgstr "4:3 中央(&T)"
 
 msgid "4:3 Integer scale (&vertical)"
-msgstr ""
+msgstr "4:3 整数倍 (縦方向)(&V)"
 
 msgid "Inverted VGA monitor"
 msgstr "色反転"
@@ -206,13 +206,13 @@ msgid "Change contrast for monochrome display"
 msgstr "単色モニター用コントラストを変更"
 
 msgid "Disable pixel and line doubling"
-msgstr ""
+msgstr "ピクセルおよびラインの2倍化を無効にする"
 
 msgid "Video capture card"
-msgstr ""
+msgstr "ビデオキャプチャカード"
 
 msgid "Video input"
-msgstr ""
+msgstr "ビデオ入力"
 
 msgid "Source:"
 msgstr ""
@@ -224,6 +224,21 @@ msgid "RF channel:"
 msgstr ""
 
 msgid "The channel TV tuners receive the video input on, as an RF modulator of the standard's region would output it, when no TV stations are set up."
+msgstr ""
+
+msgid "Aspect ratio:"
+msgstr ""
+
+msgid "How pictures from images, video files and streams are fitted into the 4:3 video frame."
+msgstr ""
+
+msgid "Letterbox"
+msgstr ""
+
+msgid "Stretch to 4:3"
+msgstr ""
+
+msgid "Stretch to 16:9 with letterbox"
 msgstr ""
 
 msgid "Image file:"
@@ -254,7 +269,7 @@ msgid "Raw YUYV file"
 msgstr ""
 
 msgid "NTSC-Japan (NTSC-M-JP)"
-msgstr ""
+msgstr "NTSC-日本 (NTSC-M-JP)"
 
 msgid "%1 (%L2 fields/s)"
 msgstr ""
@@ -272,6 +287,9 @@ msgid "Video files"
 msgstr ""
 
 msgid "Channel %1"
+msgstr ""
+
+msgid "Cable %1"
 msgstr ""
 
 msgid "TV Stations"
@@ -302,6 +320,9 @@ msgid "Select video file"
 msgstr ""
 
 msgid "Two stations are on %1. Give each station its own channel."
+msgstr ""
+
+msgid "%1 and %2 are on the same frequency. Give each station its own frequency."
 msgstr ""
 
 msgid "The station on %1 has nothing to broadcast. Choose its file, stream or image."
@@ -386,10 +407,10 @@ msgid "All &notes off"
 msgstr ""
 
 msgid "Show MIDI &LCD"
-msgstr ""
+msgstr "MIDI LCDを表示(&L)"
 
 msgid "MIDI LCD"
-msgstr ""
+msgstr "MIDI LCD"
 
 msgid "Always on &top"
 msgstr ""
@@ -578,31 +599,31 @@ msgid "MB"
 msgstr "MB"
 
 msgid "GB"
-msgstr ""
+msgstr "GB"
 
 msgid "%1 MB"
-msgstr ""
+msgstr "%1 MB"
 
 msgid "%1 GB"
-msgstr ""
+msgstr "%1 GB"
 
 msgid "Memory:"
 msgstr "メモリ:"
 
 msgid "Synchronize with host clock"
-msgstr ""
+msgstr "ホストの時計と同期する"
 
 msgid "Time zone:"
-msgstr ""
+msgstr "タイムゾーン："
 
 msgid "Local"
 msgstr ""
 
 msgid "UTC"
-msgstr ""
+msgstr "UTC"
 
 msgid "Date:"
-msgstr ""
+msgstr "日付："
 
 msgid "Match the host"
 msgstr ""
@@ -617,7 +638,7 @@ msgid "Always use the year:"
 msgstr ""
 
 msgid "Do not synchronize the date"
-msgstr ""
+msgstr "日付を同期しない"
 
 msgid "Use the 486 interpreter for 286 and 386 processors"
 msgstr "286および386プロセッサには486インタプリタを使用する"
@@ -656,7 +677,7 @@ msgid "IBM PS/55 Display Adapter Graphics"
 msgstr "IBM PS/55ディスプレイアダプターグラフィックス"
 
 msgid "PowerVR PCX1/PCX2 Graphics"
-msgstr ""
+msgstr "PowerVR PCX1/PCX2グラフィック"
 
 msgid "SCSI:"
 msgstr "SCSI:"
@@ -666,6 +687,15 @@ msgstr "Voodoo:"
 
 msgid "Keyboard:"
 msgstr "キーボード:"
+
+msgid "Key repeat:"
+msgstr ""
+
+msgid "Whether held keys repeat as the emulated keyboard repeats them, on emulated time, or as the host's key repeat sends them."
+msgstr ""
+
+msgid "Emulated keyboard"
+msgstr ""
 
 msgid "Keyboard"
 msgstr "キーボード"
@@ -778,7 +808,7 @@ msgstr ""
 msgid "Audio or video file"
 msgstr ""
 
-msgid "Stream URL (http://, https://, rtp://...)"
+msgid "Stream URL (http://, https://, rtp://…)"
 msgstr ""
 
 msgid "Audio of the video input set in the display settings"
@@ -1306,8 +1336,14 @@ msgstr "他のデバイス"
 msgid "Click to capture mouse"
 msgstr "左クリックでマウスをキャプチャします"
 
+msgid "Click to capture input"
+msgstr ""
+
 msgid "Press %1 to release mouse"
 msgstr "%1キーでマウスを解放します"
+
+msgid "Press %1 to release input"
+msgstr ""
 
 msgid "Press %1 or middle button to release mouse"
 msgstr "%1キーまたは中クリックでマウスを解放します"
@@ -1437,7 +1473,7 @@ msgid "Floppy %1 (%2): %3"
 msgstr "フロッピー %1 (%2): %3"
 
 msgid "&Floppy %1 (%2): %3"
-msgstr "フロッピー %1 (%2): %3(&F)"
+msgstr "フロッピー(&F) %1 (%2): %3"
 
 msgid "Advanced sector images"
 msgstr "アドバンスドセクターイメージ"
@@ -1461,7 +1497,7 @@ msgid "MO %1 (%2): %3"
 msgstr "光磁気 %1 (%2): %3"
 
 msgid "&MO %1 (%2): %3"
-msgstr "光磁気 %1 (%2): %3(&M)"
+msgstr "光磁気(&M) %1 (%2): %3"
 
 msgid "MO images"
 msgstr "光磁気イメージ"
@@ -1755,7 +1791,7 @@ msgid "Interrupt level (SW3/SW4)"
 msgstr ""
 
 msgid "Chibi-oto ADPCM memory (256 KiB)"
-msgstr ""
+msgstr "ちびおと ADPCMメモリ（256 KiB）"
 
 msgid "Sound BIOS at CC000H (SW2)"
 msgstr ""
@@ -1803,7 +1839,7 @@ msgid "Cassette: %1"
 msgstr "カセット: %1"
 
 msgid "C&assette: %1"
-msgstr "カセット: %1(&A)"
+msgstr "カセット(&A): %1"
 
 msgid "Cassette images"
 msgstr "カセットイメージ"
@@ -1812,7 +1848,7 @@ msgid "Cartridge %1: %2"
 msgstr "カートリッジ %1: %2"
 
 msgid "Car&tridge %1: %2"
-msgstr "カートリッジ %1: %2(&T)"
+msgstr "カートリッジ(&T) %1: %2"
 
 msgid "Cartridge images"
 msgstr "カートリッジイメージ"
@@ -2328,7 +2364,7 @@ msgid "CD-ROM %1 (%2): %3"
 msgstr "CD-ROM %1 (%2): %3"
 
 msgid "&CD-ROM %1 (%2): %3"
-msgstr "&CD-ROM %1 (%2): %3"
+msgstr "CD-ROM(&C) %1 (%2): %3"
 
 msgid "160 KB"
 msgstr "160 KB"
@@ -2445,7 +2481,7 @@ msgid "Development of the WinBox manager stopped in 2022 due to a lack of mainta
 msgstr "WinBoxマネージャーの開発は、メンテナ不足のため2022年に停止しました。86Boxをより良いものにするため、WinBoxをマネージャーとしてサポートしないことを決定しました。\n\nWinBoxを使ったアップデートは今後提供されませんし、86Boxの新しいバージョンでWinBoxを使い続けると、正しくない動作に遭遇するかもしれません。WinBoxの動作に関連するバグレポートは無効としてクローズされます。\n\n86box.netに他のマネージャのリストがあります。"
 
 msgid "About &Qt"
-msgstr "&Qtについて"
+msgstr "Qtについて(&Q)"
 
 msgid "Generate"
 msgstr "生成する"
@@ -2517,13 +2553,13 @@ msgid "&Pen"
 msgstr "ペン(&P)"
 
 msgid "&Host CD/DVD Drive (%1)"
-msgstr "ホスト CD/DVD ドライブ (%1) (&H)"
+msgstr "ホスト CD/DVD ドライブ (%1)(&H)"
 
 msgid "&Connected"
-msgstr "コネクテッド"
+msgstr "接続済み(&C)"
 
 msgid "Clear image &history"
-msgstr "クリア画像履歴(&H)"
+msgstr "イメージ履歴をクリア(&H)"
 
 msgid "Create…"
 msgstr "作成…"
@@ -2544,7 +2580,7 @@ msgid "NIC %1 (%2) %3"
 msgstr "NIC %1 (%2) %3"
 
 msgid "&NIC %1 (%2) %3"
-msgstr "&NIC %1 (%2) %3"
+msgstr "NIC(&N) %1 (%2) %3"
 
 msgid "Render behavior"
 msgstr "レンダリング動作"
@@ -3611,9 +3647,8 @@ msgstr "%1を取り出す(&J)"
 msgid "&Unmute"
 msgstr "ミュート解除(&U)"
 
-#, fuzzy
 msgid "Exact 80-bit FPU arithmetic (SoftFloat)"
-msgstr "Softfloat FPU"
+msgstr "厳密な80ビットFPU演算 (SoftFloat)"
 
 msgid "[Generic] RAM Disk (max. speed)"
 msgstr "[汎用] RAMディスク（最高速度）"
@@ -5679,40 +5714,40 @@ msgid "Clock option"
 msgstr ""
 
 msgid "Japanese (Font 16)"
-msgstr ""
+msgstr "日本語（フォント16）"
 
 msgid "Japanese (Font 24)"
-msgstr ""
+msgstr "日本語（フォント24）"
 
 msgid "Japanese (5250 Emulation)"
-msgstr ""
+msgstr "日本語（5250エミュレーション）"
 
 msgid "Simplified Chinese (Font 24)"
-msgstr ""
+msgstr "簡体字中国語（フォント24）"
 
 msgid "A (Font 16)"
-msgstr ""
+msgstr "A（フォント16）"
 
 msgid "B (Font 24)"
-msgstr ""
+msgstr "B（フォント24）"
 
 msgid "EISA slot"
-msgstr ""
+msgstr "EISAスロット"
 
 msgid "Slot 1"
-msgstr ""
+msgstr "スロット1"
 
 msgid "Slot 2"
-msgstr ""
+msgstr "スロット2"
 
 msgid "Slot 3"
-msgstr ""
+msgstr "スロット3"
 
 msgid "Slot 4"
-msgstr ""
+msgstr "スロット4"
 
 msgid "Boot ROM"
-msgstr ""
+msgstr "ブートROM"
 
 msgid "Duplex (EEPROM)"
 msgstr ""
@@ -5727,7 +5762,7 @@ msgid "Full duplex (10BASE-T and AUI)"
 msgstr ""
 
 msgid "Enable SCSI BIOS"
-msgstr ""
+msgstr "SCSI BIOSを有効にする"
 
 msgid "Daughter card address"
 msgstr ""
@@ -5771,7 +5806,7 @@ msgstr ""
 msgid "16-bit recording daughter card"
 msgstr ""
 
-msgid "IBM 5272 colour"
+msgid "IBM 5272 color"
 msgstr ""
 
 msgid "IBM 5151 monochrome"
@@ -5781,7 +5816,7 @@ msgid "Monochrome display type"
 msgstr ""
 
 msgid "White"
-msgstr ""
+msgstr "白"
 
 msgid "All Points Addressable board"
 msgstr ""
@@ -5973,4 +6008,7 @@ msgid "A00 (Japanese)"
 msgstr ""
 
 msgid "A02 (European)"
+msgstr ""
+
+msgid "FM radio"
 msgstr ""

@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-05 16:06+0000\n"
+"PO-Revision-Date: 2026-12-07 11:17+0000\n"
 "Last-Translator: Mika Zhang <3404433734@qq.com>\n"
 "Language-Team: German <https://weblate.86box.net/projects/86box/86box/de/>\n"
 "Language: de-DE\n"
@@ -225,6 +225,21 @@ msgstr ""
 msgid "The channel TV tuners receive the video input on, as an RF modulator of the standard's region would output it, when no TV stations are set up."
 msgstr ""
 
+msgid "Aspect ratio:"
+msgstr ""
+
+msgid "How pictures from images, video files and streams are fitted into the 4:3 video frame."
+msgstr ""
+
+msgid "Letterbox"
+msgstr ""
+
+msgid "Stretch to 4:3"
+msgstr ""
+
+msgid "Stretch to 16:9 with letterbox"
+msgstr ""
+
 msgid "Image file:"
 msgstr ""
 
@@ -253,7 +268,7 @@ msgid "Raw YUYV file"
 msgstr ""
 
 msgid "NTSC-Japan (NTSC-M-JP)"
-msgstr ""
+msgstr "NTSC-Japan (NTSC-M-JP)"
 
 msgid "%1 (%L2 fields/s)"
 msgstr ""
@@ -271,6 +286,9 @@ msgid "Video files"
 msgstr ""
 
 msgid "Channel %1"
+msgstr ""
+
+msgid "Cable %1"
 msgstr ""
 
 msgid "TV Stations"
@@ -301,6 +319,9 @@ msgid "Select video file"
 msgstr ""
 
 msgid "Two stations are on %1. Give each station its own channel."
+msgstr ""
+
+msgid "%1 and %2 are on the same frequency. Give each station its own frequency."
 msgstr ""
 
 msgid "The station on %1 has nothing to broadcast. Choose its file, stream or image."
@@ -666,6 +687,15 @@ msgstr "Voodoo:"
 msgid "Keyboard:"
 msgstr "Tastatur:"
 
+msgid "Key repeat:"
+msgstr ""
+
+msgid "Whether held keys repeat as the emulated keyboard repeats them, on emulated time, or as the host's key repeat sends them."
+msgstr ""
+
+msgid "Emulated keyboard"
+msgstr ""
+
 msgid "Keyboard"
 msgstr "Tastatur"
 
@@ -777,7 +807,7 @@ msgstr ""
 msgid "Audio or video file"
 msgstr ""
 
-msgid "Stream URL (http://, https://, rtp://...)"
+msgid "Stream URL (http://, https://, rtp://…)"
 msgstr ""
 
 msgid "Audio of the video input set in the display settings"
@@ -1305,8 +1335,14 @@ msgstr "Andere Geräte"
 msgid "Click to capture mouse"
 msgstr "Klicken zum Einfangen des Mauszeigers"
 
+msgid "Click to capture input"
+msgstr ""
+
 msgid "Press %1 to release mouse"
 msgstr "Drücke %1 zur Mausfreigabe"
+
+msgid "Press %1 to release input"
+msgstr ""
 
 msgid "Press %1 or middle button to release mouse"
 msgstr "Drücke %1 oder die mittlere Maustaste zur Mausfreigabe"
@@ -5824,7 +5860,7 @@ msgstr ""
 msgid "16-bit recording daughter card"
 msgstr ""
 
-msgid "IBM 5272 colour"
+msgid "IBM 5272 color"
 msgstr ""
 
 msgid "IBM 5151 monochrome"
@@ -6026,4 +6062,7 @@ msgid "A00 (Japanese)"
 msgstr ""
 
 msgid "A02 (European)"
+msgstr ""
+
+msgid "FM radio"
 msgstr ""

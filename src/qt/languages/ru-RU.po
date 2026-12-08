@@ -226,6 +226,21 @@ msgstr ""
 msgid "The channel TV tuners receive the video input on, as an RF modulator of the standard's region would output it, when no TV stations are set up."
 msgstr ""
 
+msgid "Aspect ratio:"
+msgstr ""
+
+msgid "How pictures from images, video files and streams are fitted into the 4:3 video frame."
+msgstr ""
+
+msgid "Letterbox"
+msgstr ""
+
+msgid "Stretch to 4:3"
+msgstr ""
+
+msgid "Stretch to 16:9 with letterbox"
+msgstr ""
+
 msgid "Image file:"
 msgstr ""
 
@@ -274,6 +289,9 @@ msgstr ""
 msgid "Channel %1"
 msgstr ""
 
+msgid "Cable %1"
+msgstr ""
+
 msgid "TV Stations"
 msgstr ""
 
@@ -302,6 +320,9 @@ msgid "Select video file"
 msgstr ""
 
 msgid "Two stations are on %1. Give each station its own channel."
+msgstr ""
+
+msgid "%1 and %2 are on the same frequency. Give each station its own frequency."
 msgstr ""
 
 msgid "The station on %1 has nothing to broadcast. Choose its file, stream or image."
@@ -667,6 +688,15 @@ msgstr "Voodoo:"
 msgid "Keyboard:"
 msgstr "Клавиатура:"
 
+msgid "Key repeat:"
+msgstr ""
+
+msgid "Whether held keys repeat as the emulated keyboard repeats them, on emulated time, or as the host's key repeat sends them."
+msgstr ""
+
+msgid "Emulated keyboard"
+msgstr ""
+
 msgid "Keyboard"
 msgstr "Клавиатура"
 
@@ -778,7 +808,7 @@ msgstr ""
 msgid "Audio or video file"
 msgstr ""
 
-msgid "Stream URL (http://, https://, rtp://...)"
+msgid "Stream URL (http://, https://, rtp://…)"
 msgstr ""
 
 msgid "Audio of the video input set in the display settings"
@@ -1308,8 +1338,14 @@ msgstr "Другие устройства"
 msgid "Click to capture mouse"
 msgstr "Щёлкните мышью для захвата курсора"
 
+msgid "Click to capture input"
+msgstr ""
+
 msgid "Press %1 to release mouse"
 msgstr "Нажмите %1, чтобы освободить курсор"
+
+msgid "Press %1 to release input"
+msgstr ""
 
 msgid "Press %1 or middle button to release mouse"
 msgstr "Нажмите %1 или среднюю кнопку мыши, чтобы освободить курсор"
@@ -5839,7 +5875,7 @@ msgstr ""
 msgid "16-bit recording daughter card"
 msgstr ""
 
-msgid "IBM 5272 colour"
+msgid "IBM 5272 color"
 msgstr ""
 
 msgid "IBM 5151 monochrome"
@@ -6041,4 +6077,7 @@ msgid "A00 (Japanese)"
 msgstr ""
 
 msgid "A02 (European)"
+msgstr ""
+
+msgid "FM radio"
 msgstr ""

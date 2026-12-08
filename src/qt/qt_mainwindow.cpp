@@ -359,9 +359,9 @@ MainWindow::MainWindow(QWidget *parent)
     };
     for (const auto &[action, cmd] : midiCommands) {
         connect(action, &QAction::triggered, this, [cmd = cmd] {
-            runctl_pause_wait(RUN_PAUSE_SYNC);
+            runctl_sync_pause();
             midi_out_send_command(cmd);
-            runctl_resume(RUN_PAUSE_SYNC);
+            runctl_sync_resume();
         });
     }
     connect(ui->actionMIDI_restart_device, &QAction::triggered, this, [this] {
@@ -1325,6 +1325,8 @@ MainWindow::updateMouseStrings()
         mouseStringCaptured = tr("Press %1 to release mouse").arg(seq);
 
     mouseStringUncaptured = tr("Click to capture mouse");
+    inputStringCaptured   = tr("Press %1 to release input").arg(seq);
+    inputStringUncaptured = tr("Click to capture input");
 }
 
 void
@@ -1563,7 +1565,7 @@ MainWindow::setVmmSupervised(bool supervised)
 void
 MainWindow::on_actionSettings_triggered()
 {
-    runctl_pause_wait(RUN_PAUSE_SYNC);
+    runctl_sync_pause();
     Settings settings(this);
     settings.setModal(true);
     settings.setWindowModality(Qt::WindowModal);
@@ -1592,7 +1594,7 @@ MainWindow::on_actionSettings_triggered()
         case QDialog::Rejected:
             break;
     }
-    runctl_resume(RUN_PAUSE_SYNC);
+    runctl_sync_resume();
 }
 
 void
@@ -2827,7 +2829,7 @@ MainWindow::refreshMidiOutMenu()
     /* The emulation sends to an open System MIDI port from its own thread,
        through the RtMidi object that also lists the host's ports. */
     if (systemMidi)
-        runctl_pause_wait(RUN_PAUSE_SYNC);
+        runctl_sync_pause();
 
     for (const auto &midi : Models::Devices(midi_out_device_getdevice, midi_out_device_get_internal_name,
                                             midi_out_device_available, 0)) {
@@ -2861,7 +2863,7 @@ MainWindow::refreshMidiOutMenu()
     }
 
     if (systemMidi)
-        runctl_resume(RUN_PAUSE_SYNC);
+        runctl_sync_resume();
 
     /* As in the settings, a configured device that can't be used, for
        example with its plugin missing, shows as None. */
@@ -2885,14 +2887,14 @@ MainWindow::switchMidiOut(int device, int port)
     if (port >= 0)
         changed |= (port != config_get_int(SYSTEM_MIDI_NAME, "midi", 0));
 
-    runctl_pause_wait(RUN_PAUSE_SYNC);
+    runctl_sync_pause();
     midi_output_device_current = device;
     if (port >= 0)
         config_set_int(SYSTEM_MIDI_NAME, "midi", port);
     midi_config_changed();
     if (changed)
         config_save();
-    runctl_resume(RUN_PAUSE_SYNC);
+    runctl_sync_resume();
 
     if (changed)
         emitVmmSignal();

@@ -109,8 +109,14 @@ typedef struct savage_s3d_t {
     uint32_t vtx_raw[16];
     int      indexed;
     float    strip[3][16];
+    int      strip_i[3];
+    uint32_t vb_page;
+    const uint8_t *vb_ptr;
     void    *raster;       /* render context: decoded 3D state slots, triangle queue, thread */
     int      raster_valid;
+    uint16_t pal_raw[256]; /* on-chip 256-entry texture palette SRAM */
+    int      pal_loaded;
+    int      pal_dirty;
 } savage_s3d_t;
 
 typedef struct savage_engine_t {
@@ -277,11 +283,18 @@ typedef struct savage_t {
     /* Refreshes the shadow status while queued 3D work retires event tags. */
     pc_timer_t shadow_timer;
     uint32_t   shadow_last[2];
-    /* A screen-sourced rectangle queued behind the triangles (see
-       s3_savage_engine_run_deferred()). */
-#define SAVAGE_DEF_MAX 8
+    /* Screen-sourced rectangles queued behind the triangles, run by the
+       first render thread (see s3_savage_engine_exec_deferred()): a ring
+       of engine state snapshots, each in use until its job is done. */
+#define SAVAGE_DEF_MAX 64
     savage_engine_t def_eng[SAVAGE_DEF_MAX];
-    int             def_wr, def_rd; /* queued and run, monotonic */
+    int             def_job[SAVAGE_DEF_MAX];
+    uint8_t         def_used[SAVAGE_DEF_MAX];
+    int             def_wr; /* queued, monotonic */
+    /* A page flip to a tiled surface: the triangles queued before it are
+       waited for when its scanout starts, not at vertical blank. */
+    int             flip_sync_pending;
+    int             flip_sync_job;
     uint32_t tiled_surf[5];
     savage_aperture_t aper[5];
     uint32_t gx_regs[0x400];
@@ -337,10 +350,11 @@ extern void s3_savage_3d_reg_write(savage_t *dev, int idx, uint32_t old, uint32_
 extern void s3_savage_3d_wait_idle(savage_t *dev);
 extern int  s3_savage_3d_busy(savage_t *dev);
 extern int  s3_savage_3d_queue_tag(savage_t *dev, uint32_t tag, int is_2d);
-extern int  s3_savage_3d_queue_marker(savage_t *dev, const uint32_t *lo, const uint32_t *hi, const int *wr, int n);
-extern int  s3_savage_3d_marker_ready(savage_t *dev);
-extern void s3_savage_3d_marker_done(savage_t *dev);
-extern void s3_savage_engine_run_deferred(savage_t *dev);
+extern int  s3_savage_3d_queue_marker(savage_t *dev, int idx, const uint32_t *lo, const uint32_t *hi, const int *wr, int n);
+extern void s3_savage_engine_exec_deferred(savage_t *dev, int idx);
+extern int  s3_savage_3d_tail(savage_t *dev);
+extern void s3_savage_3d_wait_job(savage_t *dev, int job);
+extern void s3_savage_3d_invalidate_tex(savage_t *dev);
 extern void s3_savage_3d_prim_begin(savage_t *dev, uint32_t cmd);
 extern int  s3_savage_3d_vertex_dword(savage_t *dev, uint32_t val);
 extern void s3_savage_3d_index(savage_t *dev, uint32_t idx);
@@ -370,15 +384,20 @@ s3_savage_engine_sync(savage_t *dev)
         s3_savage_3d_wait_idle(dev);
 }
 
+/* The latest queued job, not yet done, that may write video memory
+   [a, a + len) or, for a write, also read it: returns 0 if there is none. */
+extern int  s3_savage_3d_range_job(savage_t *dev, uint32_t a, uint32_t len, int write, int *job);
+/* Wait for the queued jobs that touch [a, a + len) as above (only up to the
+   latest of them, not the whole queue). */
+extern void s3_savage_3d_sync_range(savage_t *dev, uint32_t a, uint32_t len, int write);
+
 /* CPU access to video memory [a, a + len): finish queued 3D work first
    when it may read or write that memory. */
-extern int s3_savage_3d_touches(savage_t *dev, uint32_t a, uint32_t len, int write);
-
 static inline void
 s3_savage_engine_sync_vram(savage_t *dev, uint32_t a, uint32_t len, int write)
 {
-    if (s3_savage_3d_pending(dev) && s3_savage_3d_touches(dev, a, len, write))
-        s3_savage_3d_wait_idle(dev);
+    if (s3_savage_3d_pending(dev))
+        s3_savage_3d_sync_range(dev, a, len, write);
 }
 
 /* Video memory address of offset off (from the start of the 32 MB at the
@@ -401,7 +420,16 @@ s3_savage_tiled_addr(const savage_t *dev, uint32_t off)
     sh = (a->bpb == 4) ? 2 : 1;
     y  = off >> a->pitch_shift;
     x  = (off & ((1u << a->pitch_shift) - 1)) >> sh;
-    return (a->base + savage_tile_offset((int) x, (int) y, a->bpb, a->tpr) + (off & (a->bpb - 1))) & dev->vram_mask;
+    {
+        int      tws  = 7 - sh;
+        uint32_t xx   = x & ((1u << tws) - 1);
+        uint32_t yy   = y & 15;
+        uint32_t tile = ((y >> 4) * a->tpr) + (x >> tws);
+        uint32_t sub  = ((yy >> 3) << (tws - 2)) + (xx >> 2);
+        uint32_t toff = (tile << 11) + (sub << (5 + sh)) + ((yy & 7) << (2 + sh)) + ((xx & 3) << sh);
+
+        return (a->base + toff + (off & (a->bpb - 1))) & dev->vram_mask;
+    }
 }
 
 #endif /* VIDEO_S3_SAVAGE_H */

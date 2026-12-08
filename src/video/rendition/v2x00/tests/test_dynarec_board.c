@@ -1313,9 +1313,85 @@ static void test_physical_code_alias_smc(void) {
     CHECK(rdv_board_run_clocks(&b, 1000u) == RDV_OK);
     CHECK(b.device.risc.halted && b.device.risc.gpr[201] == 0x4444u);
 
+    /* The final watched page must cover more than its first byte. */
+    CHECK(rdv_memory_write(&b.device.mem, alias_pc, 4u,
+                           enc_imm16(0x76u, 200u, 0x5555u)) == RDV_OK);
+    b.risc_tick_status = RDV_OK;
+    rdv_risc_host_start(&b.device.risc, alias_pc);
+    CHECK(rdv_board_run_clocks(&b, 1000u) == RDV_OK);
+    CHECK(b.device.risc.halted && b.device.risc.gpr[200] == 0x5555u);
+
     rdv_board_bus_destroy(&b);
     free(vram);
     printf("  [PASS] Physical code alias wraps at VRAM end and host writes invalidate aliased JIT blocks!\n");
+}
+
+static void count_solid_fill_write(void *user, uint32_t address, unsigned bytes) {
+    unsigned *count = user;
+    CHECK(address >= 0x800u && address + bytes <= 0x1000u);
+    ++*count;
+}
+
+static void test_timed_solid_fill_bursts(void) {
+    rdv_fabric_profile profile = native_timing_profile;
+    rdv_fabric *fabric = calloc(2u, sizeof(*fabric));
+    rdv_risc *risc = calloc(2u, sizeof(*risc));
+    uint8_t vram[2][4096];
+    CHECK(fabric && risc);
+    for (unsigned sgram = 0u; sgram <= 1u; ++sgram) {
+        profile.sgram_block_fill = sgram != 0u;
+        for (unsigned bpp = 1u; bpp <= 4u; bpp *= 2u) {
+            rdv_memory memory[2] = {0};
+            rdv_software_graphics graphics[2];
+            rdv_graphics_interface api[2];
+            uint64_t tokens[2];
+            unsigned write_count = 0u;
+            const rdv_graphics_packet packet = {
+                .kind = RDV_IC_FILL, .opcode = 0xe8u, .base_address = 0x800u + bpp,
+                .length = 137u, .fill_registers = {bpp, UINT32_MAX, 0x1234abcdu},
+            };
+            memset(vram, 0xf0, sizeof(vram));
+            for (unsigned i = 0u; i < 2u; ++i) {
+                CHECK(rdv_fabric_init(&fabric[i], &profile) == RDV_OK);
+                memory[i].local = vram[i];
+                memory[i].local_bytes = sizeof(vram[i]);
+                if (!i) {
+                    memory[i].write_observer = count_solid_fill_write;
+                    memory[i].write_observer_user = &write_count;
+                }
+                risc[i].memory = &memory[i];
+                rdv_software_graphics_init(&graphics[i], &risc[i], sgram != 0u);
+                graphics[i].fabric = &fabric[i];
+                api[i] = rdv_software_graphics_interface(&graphics[i]);
+                CHECK(api[i].submit(api[i].user, &packet, &tokens[i]) == RDV_OK);
+            }
+            bool done[2] = {false, false};
+            for (uint64_t cycle = 1u; cycle < 256u && !done[0]; ++cycle) {
+                if (cycle == 1u || cycle == 11u || cycle == 23u) {
+                    uint64_t ready[2];
+                    for (unsigned i = 0u; i < 2u; ++i)
+                        CHECK(rdv_fabric_request(&fabric[i], RDV_MASTER_PCI, RDV_ACCESS_READ,
+                                                  0x840u, 32u, cycle, &ready[i]) == RDV_OK);
+                    CHECK(ready[0] == ready[1]);
+                }
+                for (unsigned i = 0u; i < 2u; ++i) {
+                    CHECK(api[i].tick(api[i].user, cycle) == RDV_OK);
+                    CHECK(api[i].poll(api[i].user, tokens[i], &done[i]) == RDV_OK);
+                }
+                CHECK(done[0] == done[1]);
+                CHECK(graphics[0].position == graphics[1].position);
+                CHECK(graphics[0].fill_ready_cycle == graphics[1].fill_ready_cycle);
+                CHECK(graphics[0].fill_batch_pixels == graphics[1].fill_batch_pixels);
+                CHECK(memcmp(vram[0], vram[1], sizeof(vram[0])) == 0);
+                CHECK(memcmp(&fabric[0].stats, &fabric[1].stats, sizeof(fabric[0].stats)) == 0);
+            }
+            CHECK(done[0] && done[1] && write_count > 1u);
+            CHECK(vram[1][packet.base_address - 1u] == 0xf0u);
+            CHECK(vram[1][packet.base_address + packet.length * bpp] == 0xf0u);
+        }
+    }
+    free(risc);
+    free(fabric);
 }
 
 /* ---- TEST 8: Real V2200.BIN EPROM + Real V20002D.UC + Real SPD3D-vQuake-exact.UC Differential ---- */
@@ -4563,6 +4639,7 @@ int main(void) {
     test_native_timed_prefetch_retry();
     test_drawctl_and_sort_chaining();
     test_fast_fill_all_opcodes();
+    test_timed_solid_fill_bursts();
     test_native_parallel_span_clocks();
     test_blended_rdraw_clocks();
     test_fast_draw_and_triangles();

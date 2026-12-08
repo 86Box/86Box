@@ -47,6 +47,8 @@ struct fm_radio_receiver_t {
     int16_t  prev[2];
 
     double                     tone_phase[2];
+    uint32_t                   noise_rng;
+    int32_t                    noise_lpf[2];
     video_input_audio_reader_t vin;
 };
 
@@ -267,7 +269,8 @@ fm_radio_receiver_create(void)
 {
     fm_radio_receiver_t *rx = calloc(1, sizeof(*rx));
 
-    rx->station = -1;
+    rx->station   = -1;
+    rx->noise_rng = 0x2468ace1u;
     fm_radio_lock();
     for (int i = 0; i < FM_RADIO_MAX_RX; i++) {
         if (!receivers[i]) {
@@ -388,6 +391,23 @@ fm_radio_read_tone(fm_radio_receiver_t *rx, int station, int16_t *buf, size_t fr
     }
 }
 
+static int32_t
+fm_radio_next_noise(fm_radio_receiver_t *rx, int ch)
+{
+    uint32_t x = rx->noise_rng;
+    if (!x)
+        x = 0x2468ace1u;
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    rx->noise_rng = x;
+
+    /* 1-pole low-pass over signed 16-bit white noise for analog FM hiss. */
+    const int32_t white = (int16_t) (x >> 16);
+    rx->noise_lpf[ch]   = (rx->noise_lpf[ch] * 3 + white) >> 2;
+    return rx->noise_lpf[ch];
+}
+
 void
 fm_radio_receiver_read(fm_radio_receiver_t *rx, int16_t *buf, size_t frames, uint32_t rate)
 {
@@ -398,8 +418,11 @@ fm_radio_receiver_read(fm_radio_receiver_t *rx, int16_t *buf, size_t frames, uin
         return;
 
     fm_radio_lock();
-    const int station = rx->station;
-    if (station >= 0 && station < fm_radio_station_count) {
+    const bool tuned_band = rx->freq_hz != 0u;
+    const int  station    = rx->station;
+    int        noise_amp  = tuned_band ? 4200 : 0;
+
+    if (tuned_band && station >= 0 && station < fm_radio_station_count) {
         switch (fm_radio_stations[station].source) {
             case FM_RADIO_SOURCE_FILE:
             case FM_RADIO_SOURCE_STREAM:
@@ -415,11 +438,36 @@ fm_radio_receiver_read(fm_radio_receiver_t *rx, int16_t *buf, size_t frames, uin
                 break;
         }
 
-        if (rx->signal < FM_RADIO_AUDIBLE)
+        if (rx->signal < FM_RADIO_AUDIBLE) {
             memset(buf, 0, frames * 2u * sizeof(int16_t));
-        else if (!fm_radio_stations[station].stereo) {
-            for (size_t f = 0; f < frames; f++)
-                buf[f * 2] = buf[f * 2 + 1] = (int16_t) ((buf[f * 2] + buf[f * 2 + 1]) / 2);
+            noise_amp = 4200;
+        } else {
+            if (!fm_radio_stations[station].stereo || rx->signal <= 2) {
+                for (size_t f = 0; f < frames; f++)
+                    buf[f * 2] = buf[f * 2 + 1] = (int16_t) ((buf[f * 2] + buf[f * 2 + 1]) / 2);
+            }
+            if (rx->signal >= 4)
+                noise_amp = 0;
+            else if (rx->signal == 3)
+                noise_amp = 450;
+            else if (rx->signal == 2)
+                noise_amp = 1800;
+            else
+                noise_amp = 3200;
+        }
+    }
+
+    if (noise_amp > 0) {
+        for (size_t f = 0; f < frames; f++) {
+            for (int ch = 0; ch < 2; ch++) {
+                const int32_t n = (fm_radio_next_noise(rx, ch) * noise_amp) >> 15;
+                int32_t       s = buf[f * 2 + ch] + n;
+                if (s > 32767)
+                    s = 32767;
+                else if (s < -32768)
+                    s = -32768;
+                buf[f * 2 + ch] = (int16_t) s;
+            }
         }
     }
     fm_radio_unlock();

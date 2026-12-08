@@ -473,6 +473,42 @@ static const device_config_t qdilegendv_config[] = {
         .selection      = { { 0 } },
         .bios           = {
             {
+                .name          = "AwardBIOS v4.51PG - Revision 1.1SL",
+                .internal_name = "qdilegendv_11sl",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 262144,
+                .files         = { "roms/machines/qdilegendv/L5_v11sl.bin", "" }
+            },
+            {
+                .name          = "AwardBIOS v4.51PG - Revision 1.3SL",
+                .internal_name = "qdilegendv_13sl",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 262144,
+                .files         = { "roms/machines/qdilegendv/L5_v13sl.bin", "" }
+            },
+            {
+                .name          = "AwardBIOS v4.51PG - Revision 1.8SL",
+                .internal_name = "qdilegendv_18sl",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 262144,
+                .files         = { "roms/machines/qdilegendv/L5_V18SL.BIN", "" }
+            },
+            {
+                .name          = "AwardBIOS v4.51PG - Revision 1.8SL (OKI)",
+                .internal_name = "qdilegendv_18sl_oki",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 262144,
+                .files         = { "roms/machines/qdilegendv/legend-v-oki.bin", "" }
+            },
+            {
                 .name          = "AwardBIOS v4.51PG - Revision 2.0SL",
                 .internal_name = "qdilegendv",
                 .bios_type     = BIOS_NORMAL,
@@ -489,7 +525,7 @@ static const device_config_t qdilegendv_config[] = {
 };
 
 const device_t qdilegendv_device = {
-    .name          = "QDI LEGEND-V BIOS",
+    .name          = "QDI Legend V",
     .internal_name = "qdilegendv",
     .flags         = 0,
     .local         = 0,
@@ -535,6 +571,10 @@ machine_at_qdilegendv_init(const machine_t *model)
     device_add_params(&pc87309_device, (void *) (PCX730X_AMI | PC87309_PC87309));
     device_add(&sst_flash_29ee020_device);
     spd_register(SPD_TYPE_SDRAM, 0x7, 256);
+    device_add(&lm78_device); /* fans: BAK, CHS, CPU; temperatures: MB/System, unused, unused */
+    /* BIOS reports any value below 2657 RPM as 0 RPM */
+    hwm_values.fans[2]     += 3000; /* CPU fan; has a weird offset, this reports as 3000 RPM */
+    hwm_values.voltages[1]  = 1500; /* VTT */
 
     return ret;
 }

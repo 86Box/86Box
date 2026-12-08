@@ -8,7 +8,8 @@
  * The FI1216 receives B/G/H and the FM1236 M/N. The Bt8xx boards' generic tuner
  * (PHILIPS_TUNER_AUTO) stands for the region's model and receives every system.
  * The FM1236 also receives FM radio (port P2 set, low band, 10.7 MHz IF): the
- * VM's virtual FM stations (fm_radio.h). In FM mode the ADC reads the field
+ * VM's virtual FM stations (fm_radio.h). So does the generic tuner when its card
+ * fits an FM model (the Bt8xx boards: their tuner ID strap names one). In FM mode the ADC reads the field
  * strength with port P0 clear and the AFC with P0 set, as 3dfx VPXTuner.dll
  * expects (SetRadioFreq, GetRadioSignalStrength). */
 #include <stdint.h>
@@ -49,6 +50,7 @@ struct philips_tuner_t {
     fm_radio_receiver_t    *radio_rx;
     philips_tuner_model_t    model;
     uint64_t                retune_us;
+    uint32_t                tune_gen;
     uint16_t                divider;
     uint8_t                 addr;
     uint8_t                 divider_high;
@@ -131,15 +133,24 @@ philips_tuner_picture_if(const philips_tuner_t *tuner, const philips_tuner_stati
     }
 }
 
-/* The band of the station: the band splits are near 160 and 450 MHz. */
-static unsigned
-philips_tuner_station_band(const philips_tuner_station_t *station)
+/* Whether the band selected receives the station. The bands overlap at
+   their ends, and drivers split them differently: near 160 MHz (US cable
+   20-22) and between 450 and 470 MHz (US cable 62-64, S41, C61-C63). */
+static bool
+philips_tuner_band_receives(unsigned band, const philips_tuner_station_t *station)
 {
-    if (station->picture_hz < 160000000u)
-        return 0xa0;
-    if (station->picture_hz < 450000000u)
-        return 0x90;
-    return 0x30;
+    const uint32_t hz = station->picture_hz;
+
+    switch (band) {
+        case 0xa0:
+            return hz < 170000000u;
+        case 0x90:
+            return hz >= 150000000u && hz < 470000000u;
+        case 0x30:
+            return hz >= 440000000u;
+        default:
+            return false;
+    }
 }
 
 /* The FI1216/FM1236 band outputs are P7, P5 and P4. */
@@ -152,7 +163,7 @@ philips_tuner_band(const philips_tuner_t *tuner)
 static bool
 philips_tuner_radio(const philips_tuner_t *tuner)
 {
-    return tuner->model == PHILIPS_TUNER_FM1236 && (tuner->ports & 0x04);
+    return tuner->radio_rx && (tuner->ports & 0x04);
 }
 
 /* FM radio IF. */
@@ -233,7 +244,7 @@ philips_tuner_find(const philips_tuner_t *tuner, int *offset)
     int64_t       best_d   = 0;
     for (int i = 0; i < stations; i++) {
         const philips_tuner_station_t station = philips_tuner_station(tv_station_picture_hz(i));
-        if (!station.picture_hz || philips_tuner_band(tuner) != philips_tuner_station_band(&station))
+        if (!station.picture_hz || !philips_tuner_band_receives(philips_tuner_band(tuner), &station))
             continue;
         const int64_t d = received - (int64_t) station.picture_hz;
         if (d < -125000 || d > 125000)
@@ -324,15 +335,19 @@ philips_tuner_write(UNUSED(void *bus), UNUSED(uint8_t addr), uint8_t data, void 
     switch (tuner->next_byte) {
         case TUNER_DIVIDER_LOW: {
             const uint16_t divider = (tuner->divider_high << 8) | data;
-            if (tuner->divider != divider)
+            if (tuner->divider != divider) {
                 tuner->retune_us = video_input_get_emu_time_us();
+                tuner->tune_gen++;
+            }
             tuner->divider   = divider;
             tuner->next_byte = TUNER_SELECT_BYTE;
             break;
         }
         case TUNER_PORTS:
-            if ((tuner->ports ^ data) & 0xb4)
+            if ((tuner->ports ^ data) & 0xb4) {
                 tuner->retune_us = video_input_get_emu_time_us();
+                tuner->tune_gen++;
+            }
             tuner->ports     = data;
             tuner->next_byte = TUNER_SELECT_BYTE;
             break;
@@ -340,8 +355,10 @@ philips_tuner_write(UNUSED(void *bus), UNUSED(uint8_t addr), uint8_t data, void 
             /* Bit 7 distinguishes a control byte from the divider MSB.
                Either pair can come first, and a pair can end the write. */
             if (data & 0x80) {
-                if ((tuner->control ^ data) & 0x07)
+                if ((tuner->control ^ data) & 0x07) {
                     tuner->retune_us = video_input_get_emu_time_us();
+                    tuner->tune_gen++;
+                }
                 tuner->control   = data;
                 tuner->next_byte = TUNER_PORTS;
             } else {
@@ -372,11 +389,19 @@ philips_tuner_reset(philips_tuner_t *tuner)
     tuner->power_on  = true;
     tuner->next_byte = TUNER_SELECT_BYTE;
     tuner->retune_us = 0;
+    tuner->tune_gen  = 0;
     philips_tuner_update_radio(tuner);
 }
 
+uint32_t
+philips_tuner_tune_generation(const philips_tuner_t *tuner)
+{
+    return tuner ? tuner->tune_gen : 0u;
+}
+
 philips_tuner_t *
-philips_tuner_init(void *bus, uint8_t addr, philips_tuner_model_t model, video_input_consumer_t *source)
+philips_tuner_init(void *bus, uint8_t addr, philips_tuner_model_t model, video_input_consumer_t *source,
+                   bool fm_radio)
 {
     philips_tuner_t *tuner = calloc(1, sizeof(*tuner));
 
@@ -384,7 +409,7 @@ philips_tuner_init(void *bus, uint8_t addr, philips_tuner_model_t model, video_i
     tuner->addr   = addr;
     tuner->model  = model;
     tuner->source = source;
-    if (model == PHILIPS_TUNER_FM1236)
+    if (model == PHILIPS_TUNER_FM1236 || fm_radio)
         tuner->radio_rx = fm_radio_receiver_create();
     philips_tuner_reset(tuner);
     i2c_sethandler(bus, addr, 1, philips_tuner_start, philips_tuner_read,

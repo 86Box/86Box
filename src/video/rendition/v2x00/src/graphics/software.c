@@ -290,6 +290,26 @@ static inline uint32_t solid_fill_lane(uint32_t color, uint32_t address, unsigne
     return color >> ((4u - bpp - (address & 3u)) * 8u);
 }
 
+static inline bool solid_fill_full_mask(const rdv_software_graphics *e, uint32_t mask) {
+    return e->sgram ? mask == UINT32_MAX : (mask & 0x01010101u) == 0x01010101u;
+}
+
+static void store_solid_fill(uint8_t *dst, uint32_t address, unsigned bytes, uint32_t color) {
+    const uint8_t lanes[] = {
+        (uint8_t)(color >> 24u), (uint8_t)(color >> 16u), (uint8_t)(color >> 8u), (uint8_t)color
+    };
+    const unsigned lane = address & 3u;
+    if (lane) {
+        const unsigned head = bytes < 4u - lane ? bytes : 4u - lane;
+        memcpy(dst, lanes + lane, head);
+        dst += head;
+        bytes -= head;
+    }
+    rdv_software_solid_span(dst, 4u, bytes / 4u, color);
+    if (bytes & 3u)
+        memcpy(dst + (bytes & ~3u), lanes, bytes & 3u);
+}
+
 static bool sgram_solid_block_fill(const rdv_software_graphics *e, const rdv_graphics_packet *p) {
     return e->sgram && p->kind == RDV_IC_FILL && p->opcode == 0xe8u &&
            p->fill_registers[1] == UINT32_MAX && e->fabric && e->fabric->cfg.sgram_block_fill;
@@ -382,26 +402,15 @@ static rdv_result tick_one(void *user, uint64_t cycle, unsigned fill_pixel_budge
         return RDV_OK;
     }
     address = p->base_address + e->position * e->bytes_per_pixel;
-    /* A solid fill can combine the pixels covering one aligned local-memory
-     * word into a single observer-visible write. Keep the same pixel budget:
-     * the caller only permits grouping when all lanes fit in this clock. */
+    /* A solid fill can write one fully enabled local-memory word without
+     * decoding individual pixel masks. The caller only permits grouping
+     * when all lanes fit in this clock. */
     /* RDV-EVID-210: coalesce stores without enlarging this clock's budget. */
-    if (p->opcode == 0xe8u && e->bytes_per_pixel < 4u) {
+    if (p->opcode == 0xe8u) {
         const unsigned lanes = 4u / e->bytes_per_pixel;
         const unsigned remaining = p->length - e->position;
-        bool full_word_mask =
-            (address & 3u) == 0u && remaining >= lanes && fill_pixel_budget >= lanes;
-        if (full_word_mask) {
-            for (i = 0u; i < 4u; ++i) {
-                const unsigned byte_shift = (3u - ((address + i) & 3u)) * 8u;
-                const unsigned byte_mask = (p->fill_registers[1] >> byte_shift) & 255u;
-                if (e->sgram ? byte_mask != 255u : !(byte_mask & 1u)) {
-                    full_word_mask = false;
-                    break;
-                }
-            }
-        }
-        if (full_word_mask) {
+        if ((address & 3u) == 0u && remaining >= lanes && fill_pixel_budget >= lanes &&
+            solid_fill_full_mask(e, p->fill_registers[1])) {
             rc = rdv_memory_write(e->risc->memory, address, 4u, p->fill_registers[2]);
             if (rc != RDV_OK)
                 return rc;
@@ -500,9 +509,32 @@ static void reserve_fill_batch(rdv_software_graphics *e, uint32_t address, unsig
     e->fill_ready_cycle = rdv_software_fill_memory_ready(e, &e->packet, address, pixels, cycle);
 }
 
+/* A DRAM burst becomes visible on its completion clock. Only its stores may
+ * be combined, and only when nothing observes individual local writes. */
+static bool store_ready_solid_fill(rdv_software_graphics *e, unsigned budget) {
+    const rdv_graphics_packet *p = &e->packet;
+    const rdv_memory *m = e->risc->memory;
+    const unsigned pixels_left = p->length - e->position;
+    const unsigned pixels = budget < pixels_left ? budget : pixels_left;
+    const unsigned bytes = pixels * e->bytes_per_pixel;
+    const uint32_t address = p->base_address + e->position * e->bytes_per_pixel;
+    const uint64_t end = (uint64_t)address + bytes;
+    if (bytes < 8u || !m || !m->local || end > m->local_bytes || end > RDV_LOCAL_MAX ||
+        (m->mmio_alias_base && address < (uint64_t)m->mmio_alias_base + 0xffdu &&
+         end > m->mmio_alias_base) || m->write_watch || rdv_memory_write_observed(m, address, bytes))
+        return false;
+    store_solid_fill(m->local + address, address, bytes, p->fill_registers[2]);
+    e->position += pixels;
+    if (e->position == p->length) {
+        e->active = false;
+        e->completed_token = e->active_token;
+    }
+    return true;
+}
+
 static rdv_result tick(void *user, uint64_t cycle) {
     rdv_software_graphics *e = user;
-    unsigned budget = 1u;
+    unsigned budget = 1u, consumed = 0u;
     bool chain_block_write = false;
     if (!e || !e->risc)
         return RDV_ERR_CONFIG;
@@ -548,8 +580,11 @@ static rdv_result tick(void *user, uint64_t cycle) {
             e->fill_clock_phase = credit % pixel_cost;
             budget = pixels < p->length ? (unsigned)pixels : p->length;
         }
+        if (p->opcode == 0xe8u && solid_fill_full_mask(e, p->fill_registers[1]) &&
+            store_ready_solid_fill(e, budget))
+            consumed = budget;
     }
-    for (unsigned consumed = 0u; consumed < budget;) {
+    while (consumed < budget) {
         uint32_t position = e->position;
         rdv_result rc = tick_one(e, cycle, budget - consumed);
         if (rc != RDV_OK)
@@ -755,19 +790,11 @@ rdv_result rdv_software_graphics_fast_fill(rdv_software_graphics *e, const rdv_g
 
     switch (p->opcode) {
     case 0xe8u: { /* solid fill */
-        uint32_t pos = 0u;
         if (all_full) {
-            while (pos < len && ((p->base_address + pos * bpp) & 3u)) {
-                const uint32_t address = p->base_address + pos * bpp;
-                fill_write_pixel_be(dst + pos * bpp, bpp, solid_fill_lane(fg, address, bpp),
-                                    full_mask, full_mask);
-                ++pos;
-            }
-            const uint32_t words = (len - pos) / (4u / bpp);
-            rdv_software_solid_span(dst + pos * bpp, 4u, words, fg);
-            pos += words * (4u / bpp);
+            store_solid_fill(dst, p->base_address, len * bpp, fg);
+            break;
         }
-        for (; pos < len; ++pos) {
+        for (uint32_t pos = 0u; pos < len; ++pos) {
             const uint32_t address = p->base_address + pos * bpp;
             fill_write_pixel_be(dst + pos * bpp, bpp, solid_fill_lane(fg, address, bpp),
                                 lane_mask[address & 3u], full_mask);

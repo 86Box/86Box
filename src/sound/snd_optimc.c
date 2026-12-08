@@ -430,8 +430,6 @@ opti930_get_buffer(int32_t *buffer, uint16_t len, void *priv)
 {
     optimc_t *optimc = (optimc_t *) priv;
 
-    sound_source_set_rate(optimc->src_wss, (optimc->ad1848.enable && optimc->ad1848.freq > 0) ? (double) optimc->ad1848.freq : 0.0);
-
     if (((optimc->max_reg == 11) && (optimc->regs[3] & 0x4)) || ((optimc->max_reg == 25) && !(optimc->regs[3] & 0x4)))
         return;
 
@@ -468,8 +466,6 @@ static void
 optimc_get_buffer(int32_t *buffer, uint16_t len, void *priv)
 {
     optimc_t *optimc = (optimc_t *) priv;
-
-    sound_source_set_rate(optimc->src_wss, (optimc->ad1848.enable && optimc->ad1848.freq > 0) ? (double) optimc->ad1848.freq : 0.0);
 
     if (optimc->regs[3] & 0x4)
         return;
@@ -1368,6 +1364,7 @@ optimc_init(const device_t *info)
     sound_source_set_label(optimc->sb->src_snd, "Sound Blaster");
     }
     optimc->ad1848.clock   = sound_source_get_pos_ptr(optimc->src_wss);
+    ad1848_set_source(&optimc->ad1848, optimc->src_wss);
     optimc->sb->dsp.clock = sound_source_get_pos_ptr(optimc->sb->src_snd);
     sound_in_add_split_handler(optimc_put_buffer, optimc);
     sound_in_start_input();

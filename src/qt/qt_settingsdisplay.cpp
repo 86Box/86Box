@@ -62,6 +62,7 @@ SettingsDisplay::SettingsDisplay(QWidget *parent)
     for (uint8_t i = 0; i < GFXCARD_MAX; i++)
         gfxcard_cfg_changed[i]         = 0;
     voodoo_cfg_changed             = 0;
+    capture_card_cfg_changed       = 0;
     powervr_cfg_changed            = 0;
     ibm8514_cfg_changed            = 0;
     xga_cfg_changed                = 0;
@@ -119,6 +120,8 @@ SettingsDisplay::SettingsDisplay(QWidget *parent)
     ui->comboBoxCaptureCard->setCurrentIndex(ui->comboBoxCaptureCard->findData(capture_card_type));
     connect(ui->comboBoxCaptureCard, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, &SettingsDisplay::updateVideoInputVisibility);
+    connect(ui->comboBoxCaptureCard, QOverload<int>::of(&QComboBox::currentIndexChanged),
+            this, &SettingsDisplay::updateCaptureCardConfigure);
 
     ui->comboBoxVideoInputMode->addItem(tr("Off"), VIDEO_INPUT_OFF);
     ui->comboBoxVideoInputMode->addItem(tr("Test pattern"), VIDEO_INPUT_PATTERN);
@@ -161,6 +164,12 @@ SettingsDisplay::SettingsDisplay(QWidget *parent)
     const int stdIdx = ui->comboBoxVideoInputStandard->findData(video_input_standard);
     ui->comboBoxVideoInputStandard->setCurrentIndex(stdIdx >= 0 ? stdIdx : 0);
     updateVideoInputRfChannels(video_input_rf_channel);
+
+    ui->comboBoxVideoInputAspect->addItem(tr("Letterbox"), VIDEO_INPUT_ASPECT_LETTERBOX);
+    ui->comboBoxVideoInputAspect->addItem(tr("Stretch to 4:3"), VIDEO_INPUT_ASPECT_STRETCH_43);
+    ui->comboBoxVideoInputAspect->addItem(tr("Stretch to 16:9 with letterbox"), VIDEO_INPUT_ASPECT_STRETCH_169);
+    const int aspectIdx = ui->comboBoxVideoInputAspect->findData(video_input_aspect);
+    ui->comboBoxVideoInputAspect->setCurrentIndex(aspectIdx >= 0 ? aspectIdx : 0);
 
     QStringList imageExts = qt_video_input_supported_image_extensions();
     if (imageExts.isEmpty())
@@ -228,6 +237,7 @@ SettingsDisplay::changed()
     for (uint8_t i = 0; i < GFXCARD_MAX; i++)
         has_changed  |= gfxcard_cfg_changed[i];
     has_changed  |= voodoo_cfg_changed;
+    has_changed  |= capture_card_cfg_changed;
     has_changed  |= powervr_cfg_changed;
     has_changed  |= ibm8514_cfg_changed;
     has_changed  |= xga_cfg_changed;
@@ -246,6 +256,7 @@ SettingsDisplay::changed()
                                 (soft_changed ? SETTINGS_CHANGED : 0);
     if (ui->comboBoxVideoInputMode->currentData().toInt() != video_input_mode ||
         ui->comboBoxVideoInputStandard->currentData().toInt() != video_input_standard ||
+        ui->comboBoxVideoInputAspect->currentData().toInt() != video_input_aspect ||
         ui->comboBoxVideoInputRfChannel->currentData().toInt() !=
             video_input_rf_channel_for(video_input_standard, video_input_rf_channel) ||
         ui->fileFieldVideoInputImage->fileName() != QString::fromUtf8(video_input_image) ||
@@ -272,18 +283,21 @@ SettingsDisplay::save(int soft)
 
     const int        newMode     = ui->comboBoxVideoInputMode->currentData().toInt();
     const int        newStandard = ui->comboBoxVideoInputStandard->currentData().toInt();
+    const int        newAspect   = ui->comboBoxVideoInputAspect->currentData().toInt();
     const QByteArray newImage    = ui->fileFieldVideoInputImage->fileName().toUtf8();
     const QByteArray newFile     = ui->fileFieldVideoInputFile->fileName().toUtf8();
     const QByteArray newUrl      = ui->lineEditVideoInputUrl->text().toUtf8();
 
     const bool videoInputChanged = (newMode != video_input_mode) ||
                                    (newStandard != video_input_standard) ||
+                                   (newAspect != video_input_aspect) ||
                                    (newImage != video_input_image) ||
                                    (newFile != video_input_file) ||
                                    (newUrl != video_input_url);
 
     video_input_mode       = newMode;
     video_input_standard   = newStandard;
+    video_input_aspect     = newAspect;
     /* The tuners read the channel as they go: no source restart. */
     video_input_rf_channel = selectedVideoInputRfChannel();
     video_input_configured = 1;
@@ -341,6 +355,7 @@ SettingsDisplay::onCurrentMachineChanged(int machineId)
     // win_settings_video_proc, WM_INITDIALOG
     this->machineId   = machineId;
     ui->groupBoxCaptureCard->setVisible(machine_has_bus(machineId, MACHINE_BUS_PCI) > 0);
+    updateCaptureCardConfigure();
     auto curVideoCard = videoCard[0];
 
     fillingVideo = true;
@@ -410,6 +425,24 @@ SettingsDisplay::updateVideoInputVisibility()
     ui->groupBoxVideoInput->setVisible(capable);
 }
 
+void
+SettingsDisplay::updateCaptureCardConfigure()
+{
+    const int card = selectedCaptureCard();
+
+    ui->pushButtonConfigureCaptureCard->setEnabled((card != CAPTURE_CARD_NONE) &&
+                                                   device_has_config(capture_card_get_device(card)));
+}
+
+void
+SettingsDisplay::on_pushButtonConfigureCaptureCard_clicked()
+{
+    const int card = selectedCaptureCard();
+
+    if (card != CAPTURE_CARD_NONE)
+        capture_card_cfg_changed |= DeviceConfig::ConfigureDevice(capture_card_get_device(card));
+}
+
 int
 SettingsDisplay::selectedCaptureCard() const
 {
@@ -433,6 +466,11 @@ SettingsDisplay::updateVideoInputControls()
     ui->comboBoxVideoInputStandard->setVisible(!off || !tvStations.empty());
     ui->labelVideoInputRfChannel->setVisible(!off && tvStations.empty());
     ui->comboBoxVideoInputRfChannel->setVisible(!off && tvStations.empty());
+    /* Image, file and stream sources are fitted to the frame; so are the
+       stations' programmes. */
+    const bool fitted = image || file || stream || !tvStations.empty();
+    ui->labelVideoInputAspect->setVisible(fitted);
+    ui->comboBoxVideoInputAspect->setVisible(fitted);
     ui->labelVideoInputImage->setVisible(image);
     ui->fileFieldVideoInputImage->setVisible(image);
     ui->labelVideoInputFile->setVisible(file || raw);
@@ -450,16 +488,28 @@ SettingsDisplay::updateVideoInputControls()
 void
 SettingsDisplay::updateVideoInputRfChannels(int channel)
 {
-    const int                    standard = ui->comboBoxVideoInputStandard->currentData().toInt();
-    const video_input_rf_plan_t *plan     = video_input_rf_plan(standard);
+    const int standard = ui->comboBoxVideoInputStandard->currentData().toInt();
+    const int count    = video_input_rf_channel_count(standard);
 
     channel = video_input_rf_channel_for(standard, channel);
     ui->comboBoxVideoInputRfChannel->blockSignals(true);
     ui->comboBoxVideoInputRfChannel->clear();
-    for (int ch = plan->first; ch <= plan->last; ch++) {
-        const double  mhz  = video_input_rf_channel_hz(standard, ch) / 1000000.0;
-        const QString name = plan->prefix[0] ? QString::fromLatin1(plan->prefix) + QString::number(ch) :
-                                               tr("Channel %1").arg(ch);
+    for (int i = 0; i < count; i++) {
+        const int    ch  = video_input_rf_channel_at(standard, i);
+        const double mhz = video_input_rf_channel_hz(standard, ch) / 1000000.0;
+        char         buf[16];
+        QString      name;
+        switch (video_input_rf_channel_name(standard, ch, buf, sizeof(buf))) {
+            case VIDEO_INPUT_RF_NAME_PLAIN:
+                name = tr("Channel %1").arg(QString::fromLatin1(buf));
+                break;
+            case VIDEO_INPUT_RF_NAME_CABLE:
+                name = tr("Cable %1").arg(QString::fromLatin1(buf));
+                break;
+            default:
+                name = QString::fromLatin1(buf);
+                break;
+        }
         ui->comboBoxVideoInputRfChannel->addItem(tr("%1 (%L2 MHz)").arg(name).arg(mhz, 0, 'f', 2), ch);
     }
     ui->comboBoxVideoInputRfChannel->setCurrentIndex(ui->comboBoxVideoInputRfChannel->findData(channel));
@@ -473,7 +523,7 @@ SettingsDisplay::selectedVideoInputRfChannel() const
     const int standard = ui->comboBoxVideoInputStandard->currentData().toInt();
     const int channel  = ui->comboBoxVideoInputRfChannel->currentData().toInt();
 
-    return (channel == video_input_rf_plan(standard)->def) ? 0 : channel;
+    return (channel == video_input_rf_default_channel(standard)) ? 0 : channel;
 }
 
 void

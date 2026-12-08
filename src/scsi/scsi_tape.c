@@ -42,6 +42,7 @@
 #include <86box/hdc_ide.h>
 #include <86box/path.h>
 #include <86box/plat.h>
+#include <86box/fat_image.h>
 #include <86box/ui.h>
 #include <86box/hdc_ide.h>
 #include <86box/scsi_tape.h>
@@ -49,6 +50,7 @@
 #include <86box/fdd_tape.h>
 #include <86box/lpt_ditto.h>
 #include <86box/version.h>
+#include <86box/media.h>
 
 #ifdef _WIN32
 #    include <windows.h>
@@ -3173,25 +3175,24 @@ tape_close(void)
     }
 }
 
-/* Bus-agnostic runtime mount/eject, callable from the UI for any tape
-   drive. The mount accepts a "wp://" prefix as well as the flag. */
+/* Bus-agnostic runtime mount, eject and reload, valid for every tape bus. */
 
 void
-tape_drive_eject(int i)
+tape_eject(const uint8_t id)
 {
-    if ((i < 0) || (i >= TAPE_NUM))
+    if (id >= TAPE_NUM)
         return;
 
-    switch (tape_drives[i].bus_type) {
+    switch (tape_drives[id].bus_type) {
         case TAPE_BUS_SCSI:
         case TAPE_BUS_ATAPI: {
-            tape_t *dev = (tape_t *) tape_drives[i].priv;
+            tape_t *dev = (tape_t *) tape_drives[id].priv;
 
             if (dev == NULL)
                 return;
 
             tape_disk_close(dev);
-            tape_drives[i].image_path[0] = 0x00;
+            tape_drives[id].image_path[0] = 0x00;
             /* Signal media change to the emulated machine. */
             tape_insert(dev);
             break;
@@ -3208,40 +3209,47 @@ tape_drive_eject(int i)
         default:
             break;
     }
+
+    media_changed(MEDIA_TAPE, id);
 }
 
 int
-tape_drive_mount(int i, const char *path, int read_only)
+tape_mount(const uint8_t id, const char *path, int wp, int *left_out)
 {
     char fn[MAX_IMAGE_PATH_LEN + 8];
     int  was_empty;
 
-    if ((i < 0) || (i >= TAPE_NUM) || (path == NULL) || (path[0] == 0x00))
-        return 0;
+    if (left_out)
+        *left_out = 0;
+
+    if (id >= TAPE_NUM)
+        return FAT_IMAGE_OK;
+
+    if ((path == NULL) || (path[0] == 0x00)) {
+        tape_eject(id);
+        return FAT_IMAGE_OK;
+    }
 
     /* A "wp://" prefix on the path means the same as the flag. */
     if (strstr(path, "wp://") == path) {
         path += 5;
-        read_only = 1;
+        wp = 1;
     }
 
-    if (read_only)
-        snprintf(fn, sizeof(fn), "wp://%s", path);
-    else
-        snprintf(fn, sizeof(fn), "%s", path);
+    snprintf(fn, sizeof(fn), "%s%s", wp ? "wp://" : "", path);
 
-    switch (tape_drives[i].bus_type) {
+    switch (tape_drives[id].bus_type) {
         case TAPE_BUS_SCSI:
         case TAPE_BUS_ATAPI: {
-            tape_t *dev = (tape_t *) tape_drives[i].priv;
+            tape_t *dev = (tape_t *) tape_drives[id].priv;
 
             if (dev == NULL)
-                return 0;
+                break;
 
-            was_empty = (tape_drives[i].fp == NULL);
+            was_empty = (tape_drives[id].fp == NULL);
 
             tape_disk_close(dev);
-            tape_drives[i].read_only = read_only;
+            tape_drives[id].read_only = !!wp;
             tape_load(dev, fn, 1);
 
             /* Signal media change to the emulated machine. */
@@ -3250,20 +3258,101 @@ tape_drive_mount(int i, const char *path, int read_only)
                 tape_insert(dev);
 
             /* tape_load() keeps image_path up to date. */
-            return 1;
+            break;
         }
 
         case TAPE_BUS_FDC:
             /* fdd_tape_load() writes the image and read-only flag back
                into the owning tape_drives[] entry. */
             fdd_tape_load(fn);
-            return 1;
+            break;
 
         case TAPE_BUS_LPT:
-            lpt_ditto_load(fn, read_only);
-            return 1;
+            lpt_ditto_load(fn, wp);
+            break;
 
         default:
-            return 0;
+            break;
     }
+
+    media_changed(MEDIA_TAPE, id);
+
+    return FAT_IMAGE_OK;
 }
+
+void
+tape_reload(const uint8_t id)
+{
+    if (id >= TAPE_NUM)
+        return;
+
+    switch (tape_drives[id].bus_type) {
+        case TAPE_BUS_SCSI:
+        case TAPE_BUS_ATAPI: {
+            const tape_t *dev = (const tape_t *) tape_drives[id].priv;
+
+            if (dev == NULL)
+                return;
+
+            tape_disk_reload(dev);
+            break;
+        }
+
+        case TAPE_BUS_FDC:
+        case TAPE_BUS_LPT:
+            /* Re-mount whatever is still configured on the drive; both report the change. */
+            if (tape_drives[id].image_path[0] != 0x00)
+                (void) tape_mount(id, tape_drives[id].image_path, tape_drives[id].read_only, NULL);
+            else
+                tape_eject(id);
+            return;
+
+        default:
+            return;
+    }
+
+    media_changed(MEDIA_TAPE, id);
+}
+
+/* The FDC and LPT tapes keep their file elsewhere. */
+static int
+tape_media_is_bridged(const uint8_t id)
+{
+    return (tape_drives[id].bus_type == TAPE_BUS_FDC) || (tape_drives[id].bus_type == TAPE_BUS_LPT);
+}
+
+static int
+tape_media_is_present(const uint8_t id)
+{
+    return tape_media_is_bridged(id) || (tape_drives[id].priv != NULL);
+}
+
+/* A failed SCSI/ATAPI load can leave a stale image_path behind; the open file is what counts. */
+static int
+tape_media_is_empty(const uint8_t id)
+{
+    return tape_media_is_bridged(id) ? (tape_drives[id].image_path[0] == 0x00) : (tape_drives[id].fp == NULL);
+}
+
+static int
+tape_media_is_write_protected(const uint8_t id)
+{
+    return tape_drives[id].read_only;
+}
+
+static const char *
+tape_media_get_path(const uint8_t id)
+{
+    return tape_drives[id].image_path;
+}
+
+const media_ops_t tape_media_ops = {
+    .count              = TAPE_NUM,
+    .is_present         = tape_media_is_present,
+    .is_empty           = tape_media_is_empty,
+    .is_write_protected = tape_media_is_write_protected,
+    .get_path           = tape_media_get_path,
+    .mount              = tape_mount,
+    .eject              = tape_eject,
+    .reload             = tape_reload,
+};

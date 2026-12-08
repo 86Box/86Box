@@ -155,6 +155,8 @@ static const NETWORK_CARD net_cards[] = {
     { &via_vt6102_device          },
     { &via_vt6105_device          },
     { &via_vt6105m_device         },
+    /* C-BUS */
+    { &lgy98_device               },
     { NULL                        }
     // clang-format on
 };

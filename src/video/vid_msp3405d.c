@@ -180,6 +180,8 @@ msp3405d_short_program(msp3405d_t *msp, uint16_t code)
         else
             code = detected[msp->sound_if];
         msp->autodetect = code;
+    } else if ((code & 0x00ffu) == MSP3405D_STD_FM_RADIO) {
+        msp->autodetect = code;
     }
 
     msp->dem[MSP3405D_DEM_STANDARD] = code;

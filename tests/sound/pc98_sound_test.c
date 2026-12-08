@@ -32,7 +32,7 @@ int                sound_sample_rate = SOUND_FREQ;
 uint64_t           tsc, TIMER_USEC = 1ull << 32;
 joystick_state_t   joystick_state[GAMEPORT_MAX][MAX_JOYSTICKS];
 int                joystick_type[GAMEPORT_MAX];
-static uint8_t     keys_down[512];
+enum { TEST_DUAL_JOYSTICK = 100, TEST_PADDLE };
 static int         config_base = 1, config_irq = 3;
 static uint16_t    irq_lines;
 static pc_timer_t *active_timers[16];
@@ -81,7 +81,9 @@ void       sound_source_remove(void *src) { (void) src; }
 void       sound_source_set_rate(void *src, double rate) { (void) src; (void) rate; }
 void       sound_source_set_label(void *src, const char *label) { (void) src; (void) label; }
 int        joystick_get_pov_count(int type) { return type == JS_TYPE_THRUSTMASTER_FCS; }
-int        keyboard_recv(uint16_t key) { return keys_down[key]; }
+int        joystick_get_max_joysticks(int type) { return type == TEST_DUAL_JOYSTICK ? 2 : type != JS_TYPE_NONE; }
+int        joystick_get_axis_count(int type) { return type == TEST_PADDLE ? 1 : 2; }
+int        joystick_get_button_count(int type) { return type == TEST_PADDLE ? 1 : 2; }
 int
 pc98_rom_find_quiet(const char *const *paths, char *out, size_t len)
 {
@@ -306,6 +308,7 @@ test_speak(unsigned base_setting, unsigned irq_setting)
     reg(base, 0, 7, 0x80);               /* Port A input, Port B output. */
     reg(base, 0, 15, 0);
     memset(joystick_state, 0, sizeof(joystick_state));
+    joystick_type[0] = TEST_DUAL_JOYSTICK;
     CHECK(read_reg(base, 0, 14) == (0x3f | (irq_setting << 6)));
     joystick_state[0][0].plat_joystick_nr = 1;
     joystick_state[0][0].axis[1]          = -32768;
@@ -421,6 +424,7 @@ test_26k(void)
     if (!dev)
         return;
     memset(joystick_state, 0, sizeof(joystick_state));
+    joystick_type[0] = TEST_DUAL_JOYSTICK;
     reg(0x188, 0, 7, 0x80);
     reg(0x188, 0, 15, 0x80);
     CHECK(read_reg(0x188, 0, 14) == 0xff);
@@ -433,6 +437,9 @@ test_26k(void)
     CHECK(read_reg(0x188, 0, 14) == 0xd7);
     reg(0x188, 0, 15, 0xc0);
     CHECK(read_reg(0x188, 0, 14) == 0xee);
+    joystick_type[0] = JS_TYPE_THRUSTMASTER_FCS;
+    CHECK(read_reg(0x188, 0, 14) == 0xff); /* This type has no second slot. */
+    joystick_type[0] = TEST_DUAL_JOYSTICK;
     reg(0x188, 0, 15, 0x80);
     CHECK(read_reg(0x188, 0, 14) == 0xd7);
     reg(0x188, 0, 15, 0x00);
@@ -492,30 +499,26 @@ test_86_joystick(unsigned base_setting, uint16_t port)
     if (!dev)
         return;
     memset(joystick_state, 0, sizeof(joystick_state));
-    memset(keys_down, 0, sizeof(keys_down));
+    joystick_type[0] = JS_TYPE_NONE;
     reg(port, 0, 7, 0x80);
     reg(port, 0, 15, 0x80);
     CHECK(read_reg(port, 0, 14) == 0xff);
-    keys_down[0x2c]  = 1; /* Fire and turn left. */
-    keys_down[0x14b] = 1;
-    CHECK(read_reg(port, 0, 14) == 0xeb);
-    keys_down[0x14d] = 1; /* Right is pressed before left is released. */
-    CHECK(read_reg(port, 0, 14) == 0xef);
-    keys_down[0x14b] = 0;
-    CHECK(read_reg(port, 0, 14) == 0xe7);
-    keys_down[0x148] = 1;
-    CHECK(read_reg(port, 0, 14) == 0xe6); /* Diagonal still works. */
-    keys_down[0x050] = 1;              /* Keypad down opposes cursor up. */
-    CHECK(read_reg(port, 0, 14) == 0xe7);
-    keys_down[0x2d]  = 1;
-    CHECK(read_reg(port, 0, 14) == 0xc7); /* Both buttons still work. */
-    memset(keys_down, 0, sizeof(keys_down));
     joystick_state[0][0].plat_joystick_nr = 1;
-    joystick_state[0][0].axis[0] = -32768;
-    joystick_state[0][0].button[1] = 1;
+    joystick_state[0][0].axis[0]          = -32768;
+    joystick_state[0][0].button[1]        = 1;
+    joystick_state[0][0].pov[0]           = -1;
+    CHECK(read_reg(port, 0, 14) == 0xff); /* A cached mapping cannot drive a disabled port. */
+    joystick_type[0] = TEST_PADDLE;
+    joystick_state[0][0].axis[1] = -32768;
+    CHECK(read_reg(port, 0, 14) == 0xfb); /* The paddle has no Y axis or second button. */
+    joystick_state[0][0].axis[1] = 0;
+    joystick_type[0] = JS_TYPE_THRUSTMASTER_FCS;
     CHECK(read_reg(port, 0, 14) == 0xdb);
-    keys_down[0x14d] = 1;
-    CHECK(read_reg(port, 0, 14) == 0xdf); /* Joystick and keyboard disagree. */
+    joystick_state[0][0].pov[0] = 90;
+    CHECK(read_reg(port, 0, 14) == 0xdf); /* Hat and analog stick oppose each other. */
+    joystick_state[0][0].pov[0] = 0;
+    joystick_state[0][0].button[0] = 1;
+    CHECK(read_reg(port, 0, 14) == 0xca); /* Up-left with both buttons. */
     reg(port, 0, 15, 0xc0);
     CHECK(read_reg(port, 0, 14) == 0xff); /* Connector deselected. */
     pc98_86_device.close(dev);

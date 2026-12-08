@@ -22,7 +22,8 @@ enum {
     RDV_PJIT_BLEND_PREMUL     = 4u, /* One / 1-SrcAlpha (0x37) */
     RDV_PJIT_BLEND_REPLACE_RD = 5u, /* opaque RGB565 with DstRead side effect (0x32, src_fmt=4, replace) */
     RDV_PJIT_BLEND_ADD_OPAQUE = 6u, /* opaque RGB565 + Dst (0x42, src_fmt=4, replace) */
-    RDV_PJIT_BLEND_MUL_2X     = 7u  /* DstColor / SrcColor (0x66): min(255, 2*src*dst/255) */
+    RDV_PJIT_BLEND_MUL_2X     = 7u, /* DstColor / SrcColor (0x66): min(255, 2*src*dst/255) */
+    RDV_PJIT_BLEND_ALPHA_ADD  = 8u  /* SrcAlpha / One (0x72) */
 };
 
 /* Perspective projection modes compiled into native kernels. */
@@ -56,7 +57,7 @@ typedef union rdv_pixel_jit_key {
         uint64_t z_scissor_en     : 1;
         uint64_t chroma_en        : 1;
         uint64_t alpha_test_en    : 1;
-        uint64_t blend_mode       : 3; /* RDV_PJIT_BLEND_* */
+        uint64_t blend_mode       : 4; /* RDV_PJIT_BLEND_* */
         uint64_t read_dst         : 1;
         uint64_t fog_en           : 1;
         uint64_t fog_q8           : 1;
@@ -68,7 +69,7 @@ typedef union rdv_pixel_jit_key {
         uint64_t iter_s           : 1;
         uint64_t chroma_magenta   : 1; /* SrcMode bit 14: matched chroma -> 0x00801080 instead of 0 */
         uint64_t x_neg            : 1;
-        uint64_t reserved         : 19;
+        uint64_t reserved         : 18;
     } f;
 } rdv_pixel_jit_key;
 

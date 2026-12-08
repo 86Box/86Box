@@ -23,10 +23,13 @@
 #include "cpu.h"
 #include <86box/timer.h>
 #include <86box/plat.h>
+#include <86box/fat_image.h>
 #include <86box/ui.h>
 #include <86box/mem.h>
 #include <86box/machine.h>
 #include <86box/cartridge.h>
+#include <86box/media.h>
+#include <86box/runctl.h>
 
 typedef struct cart_t {
     uint8_t *buf;
@@ -207,6 +210,72 @@ cart_close(int drive)
     ui_sb_update_icon_state(SB_CARTRIDGE | drive, 1);
     resetx86();
 }
+
+int
+cartridge_mount(const uint8_t id, const char *path, UNUSED(int wp), int *left_out)
+{
+    char fn[MAX_IMAGE_PATH_LEN];
+
+    if (left_out)
+        *left_out = 0;
+
+    if ((path == NULL) || (path[0] == 0x00)) {
+        cartridge_eject(id);
+        return FAT_IMAGE_OK;
+    }
+
+    /* path may be cart_fns[id], which cart_close() clears. */
+    snprintf(fn, sizeof(fn), "%s", path);
+
+    /* Changing a cartridge frees the ROM and resets the CPU. */
+    runctl_sync_pause();
+    cart_close(id);
+    cart_load(id, fn);
+    runctl_sync_resume();
+
+    media_changed(MEDIA_CARTRIDGE, id);
+
+    return FAT_IMAGE_OK;
+}
+
+void
+cartridge_eject(const uint8_t id)
+{
+    runctl_sync_pause();
+    cart_close(id);
+    runctl_sync_resume();
+
+    media_changed(MEDIA_CARTRIDGE, id);
+}
+
+static int
+cartridge_media_is_present(UNUSED(const uint8_t id))
+{
+    return machine_has_cartridge(machine) != 0;
+}
+
+static int
+cartridge_media_is_empty(const uint8_t id)
+{
+    return cart_fns[id][0] == 0x00;
+}
+
+static const char *
+cartridge_media_get_path(const uint8_t id)
+{
+    return cart_fns[id];
+}
+
+const media_ops_t cartridge_media_ops = {
+    .count              = CART_NUM,
+    .is_present         = cartridge_media_is_present,
+    .is_empty           = cartridge_media_is_empty,
+    .is_write_protected = NULL,
+    .get_path           = cartridge_media_get_path,
+    .mount              = cartridge_mount,
+    .eject              = cartridge_eject,
+    .reload             = NULL,
+};
 
 void
 cart_reset(void)
