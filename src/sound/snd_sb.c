@@ -5391,6 +5391,7 @@ sb_init(UNUSED(const device_t *info))
 
     if (sb->cms_enabled) {
         memset(&sb->cms, 0, sizeof(cms_t));
+        cms_chips_init(&sb->cms);
         io_sethandler(addr, 0x0004,
                       cms_read, NULL, NULL,
                       cms_write, NULL, NULL,
@@ -8026,6 +8027,7 @@ sb_close(void *priv)
 
     sound_source_remove(sb->src_snd);
     sound_source_remove(sb->src_cms);
+    cms_chips_close(&sb->cms);
     sound_source_remove(sb->src_music);
     sound_source_remove(sb->src_wt);
     sound_source_remove(sb->src_dac2);
