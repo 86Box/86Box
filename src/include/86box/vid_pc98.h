@@ -152,6 +152,7 @@ int pc98_video_text_screen(uint8_t *chars, uint8_t *attrs, int max_cols, int max
 #ifdef EMU_DEVICE_H
 extern const device_t pc9801_video_device;
 extern const device_t pc9801bx4_video_device;
+extern const device_t pc9801da_video_device;
 extern int            pc9801_video_firmware_available(void);
 extern int            pc9801_video_firmware_available_for_model(pc98_model_t model);
 pc98_video_t         *pc9801_video_get_core(void *priv);

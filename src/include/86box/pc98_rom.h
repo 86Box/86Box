@@ -35,13 +35,16 @@ extern "C" {
 
 typedef enum pc98_model_t {
     PC98_MODEL_VX  = 0,
-    PC98_MODEL_BX4 = 1
+    PC98_MODEL_BX4 = 1,
+    PC98_MODEL_DA  = 2
 } pc98_model_t;
 
 #define PC98_BX4_BANK_SIZE  0x8000u
 #define PC98_BX4_BANKS_SIZE (8u * PC98_BX4_BANK_SIZE)
 int      pc98_ipl_available_for_model(pc98_model_t model);
 uint8_t *pc98_ipl_load_for_model(pc98_model_t model);
+/* The DA merged dump's C-Bus view (00000-0FFFF); NULL for split/HRC sets. */
+const uint8_t *pc98_da_cbus_rom(void);
 /* Exact, complete getitf98 dump; never falls back to VX firmware. */
 uint8_t *pc98_bx4_banks_load(void);
 

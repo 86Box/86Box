@@ -77,6 +77,8 @@ struct pc98_86box_t {
     uint8_t          override_cpu_type;
     uint8_t          raster_phase;
     uint8_t          need_resize;
+    uint8_t          ems_selected;
+    uint8_t          ems[0x10000];
 #if PC98_LOG_ENABLED
     uint8_t          display_on; /* last presented state of video FF 7 */
     uint8_t          logged_state;
@@ -282,10 +284,28 @@ cg_ww(uint32_t addr, uint16_t val, void *priv)
     cg_wb(addr + 1u, (uint8_t) (val >> 8), priv);
 }
 
+static int
+gvram_ems_plane(const pc98_plane_map_t *m)
+{
+    return (m->plane == PC98_PLANE_R) || (m->plane == PC98_PLANE_G);
+}
+
+static uint32_t
+gvram_ems_offset(const pc98_plane_map_t *m, uint32_t addr)
+{
+    /* 0x43F=0x22 selects a 64 KiB EMS window at B0000-BFFFF.  The R
+     * plane occupies the first half and the G plane the second half. */
+    return ((m->plane == PC98_PLANE_G) ? 0x8000u : 0u) + (addr & 0x7fffu);
+}
+
 static uint8_t
 gvram_rb(uint32_t addr, void *priv)
 {
     pc98_plane_map_t *m = (pc98_plane_map_t *) priv;
+
+    if (m->dev->ems_selected && gvram_ems_plane(m))
+        return m->dev->ems[gvram_ems_offset(m, addr)];
+
     pc98_vram_begin(m->dev, 1, 0);
     uint16_t off   = (uint16_t) (addr & 0x7fffu);
     uint8_t  value = pc98_gvram_read8(&m->dev->core, m->plane, off);
@@ -297,6 +317,14 @@ static uint16_t
 gvram_rw(uint32_t addr, void *priv)
 {
     pc98_plane_map_t *m = (pc98_plane_map_t *) priv;
+
+    if (m->dev->ems_selected && gvram_ems_plane(m)) {
+        uint32_t off = gvram_ems_offset(m, addr);
+        uint8_t  lo  = m->dev->ems[off];
+        uint8_t  hi  = (off < 0xffffu) ? m->dev->ems[off + 1u] : 0u;
+        return (uint16_t) (lo | ((uint16_t) hi << 8));
+    }
+
     if (addr & 1) {
         /* The VX has a 16-bit bus: an unaligned word is two byte cycles.
          * Dispatch the second cycle through its actual aperture, including
@@ -316,6 +344,12 @@ static void
 gvram_wb(uint32_t addr, uint8_t val, void *priv)
 {
     pc98_plane_map_t *m = (pc98_plane_map_t *) priv;
+
+    if (m->dev->ems_selected && gvram_ems_plane(m)) {
+        m->dev->ems[gvram_ems_offset(m, addr)] = val;
+        return;
+    }
+
     pc98_vram_begin(m->dev, 1, 1);
     uint16_t off = (uint16_t) (addr & 0x7fffu);
     pc98_graph_write(m, off >> 1, (off & 1) ? (uint16_t) val << 8 : val,
@@ -327,6 +361,15 @@ static void
 gvram_ww(uint32_t addr, uint16_t val, void *priv)
 {
     pc98_plane_map_t *m = (pc98_plane_map_t *) priv;
+
+    if (m->dev->ems_selected && gvram_ems_plane(m)) {
+        uint32_t off = gvram_ems_offset(m, addr);
+        m->dev->ems[off] = (uint8_t) val;
+        if (off < 0xffffu)
+            m->dev->ems[off + 1u] = (uint8_t) (val >> 8);
+        return;
+    }
+
     if (addr & 1) {
         gvram_wb(addr, (uint8_t) val, priv);
         mem_writeb_phys(addr + 1u, (uint8_t) (val >> 8));
@@ -448,6 +491,20 @@ pc98_flash_bank_out(uint16_t port, uint8_t val, void *priv)
     /* getitf98's documented E0,E2,...EE logical bank selection at F8000h. */
     if ((val & 0xf1u) == 0xe0u)
         d->flash_bank = (val >> 1) & 7u;
+}
+
+static void
+pc98_ems_bank_out(uint16_t port, uint8_t val, void *priv)
+{
+    pc98_86box_t *d = (pc98_86box_t *) priv;
+    (void) port;
+
+    /* PC-98 B0000-BFFFF bank latch.  0x22 selects the 64 KiB EMS window;
+     * 0x20 restores the normal graphics planes. */
+    if (val == 0x20u)
+        d->ems_selected = 0;
+    else if (val == 0x22u)
+        d->ems_selected = 1;
 }
 
 static int
@@ -1446,6 +1503,12 @@ pc98_memsw_save(pc98_86box_t *d)
     fclose(fp);
 }
 
+static int
+pc98_da_available(void)
+{
+    return pc9801_video_firmware_available_for_model(PC98_MODEL_DA);
+}
+
 static void *
 pc98_init(const device_t *info)
 {
@@ -1463,7 +1526,7 @@ pc98_init(const device_t *info)
     }
 
     d->model = (pc98_model_t) info->local;
-    d->continuous_vrtc = (d->model == PC98_MODEL_VX) && machine_get_config_int("continuous_vrtc");
+    d->continuous_vrtc = ((d->model == PC98_MODEL_VX) || (d->model == PC98_MODEL_DA)) && machine_get_config_int("continuous_vrtc");
     d->override_cpu_type = (d->model == PC98_MODEL_VX) && machine_get_config_int("override_cpu_type");
     d->odd_line_level    = (uint16_t) ((machine_get_config_int("odd_line_brightness") * 256) / 100);
     d->ipl   = pc98_ipl_load_for_model(d->model);
@@ -1482,6 +1545,15 @@ pc98_init(const device_t *info)
     if (d->model == PC98_MODEL_VX && machine_get_config_int("skip_timer_checks") && pc98_bios_patch_vx_timer(d->ipl + 0x10000u, 0x8000u) == PC98_BIOS_PATCH_UNSUPPORTED) {
         ui_msgbox_header(MBX_ERROR, "PC-9801VX BIOS timer patch",
                          "The loaded VX BIOS revision is not supported by the timer patch. "
+                         "Disable Skip BIOS timer checks to start with the original firmware.");
+        free(d->ipl);
+        pc98_video_destroy(&d->core);
+        free(d);
+        return NULL;
+    }
+    if (d->model == PC98_MODEL_DA && machine_get_config_int("skip_timer_checks") && pc98_bios_patch_da_timer(d->ipl + 0x10000u, 0x8000u) == PC98_BIOS_PATCH_UNSUPPORTED) {
+        ui_msgbox_header(MBX_ERROR, "PC-9801DA BIOS timer patch",
+                         "The loaded DA BIOS revision is not supported by the timer patch. "
                          "Disable Skip BIOS timer checks to start with the original firmware.");
         free(d->ipl);
         pc98_video_destroy(&d->core);
@@ -1553,7 +1625,9 @@ pc98_init(const device_t *info)
             io_sethandler(vp[i], 1, pc98_inb, NULL, NULL, pc98_outb, NULL, NULL, d);
         io_sethandler(0x04a0, 0x10, pc98_inb, pc98_inw, NULL, pc98_outb, pc98_outw, NULL, d);
         io_sethandler(0x043d, 1, NULL, NULL, NULL, ipl_bank_out, NULL, NULL, d);
-        if (d->model == PC98_MODEL_BX4)
+        if (d->model == PC98_MODEL_DA)
+            io_sethandler(0x043f, 1, NULL, NULL, NULL, pc98_ems_bank_out, NULL, NULL, d);
+        else if (d->model == PC98_MODEL_BX4)
             io_sethandler(0x043f, 1, NULL, NULL, NULL, pc98_flash_bank_out, NULL, NULL, d);
     }
 
@@ -1582,6 +1656,8 @@ pc98_reset(void *priv)
     d->ipl_bank     = 0;
     d->flash_bank   = 0xffu;
     d->need_resize  = 1;
+    d->ems_selected = 0;
+    memset(d->ems, 0, sizeof(d->ems));
 #if PC98_LOG_ENABLED
     d->logged_state = 0;
 #endif
@@ -1668,4 +1744,19 @@ const device_t pc9801bx4_video_device = {
     .speed_changed = pc98_speed_changed,
     .force_redraw  = pc98_force_redraw,
     .config        = pc98_video_config
+};
+
+/* The DA is VX-class video: dual GDC, GRCG and EGC, 640x400.  What differs
+ * is the firmware: 256 KiB in two EPROMs and a software-DIP setup menu. */
+const device_t pc9801da_video_device = {
+    .name          = "NEC PC-9801DA dual GDC + GRCG/EGC (experimental)",
+    .internal_name = "pc9801da_video",
+    .flags         = DEVICE_ONBOARD,
+    .local         = PC98_MODEL_DA,
+    .init          = pc98_init,
+    .close         = pc98_close,
+    .reset         = pc98_reset,
+    .available     = pc98_da_available,
+    .speed_changed = pc98_speed_changed,
+    .force_redraw  = pc98_force_redraw
 };

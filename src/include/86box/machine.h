@@ -100,6 +100,7 @@
 #define MACHINE_UART_QUA          0x0000000000008000ULL /* sys has int qua UART */
 #define MACHINE_GAMEPORT          0x0000000000010000ULL /* sys has int game port */
 #define MACHINE_SOUND             0x0000000000020000ULL /* sys has int sound */
+#define MACHINE_SOUND_FIXED       0x0000002000000000ULL /* sound slot 1 is fixed onboard */
 #define MACHINE_NIC_PRI           0x0000000000040000ULL /* sys has int pri NIC */
 #define MACHINE_NIC_SEC           0x0000000400000000ULL /* sys has int sec NIC */
 /* Feature flags for advanced devices. */
@@ -525,9 +526,11 @@ enum {
 extern void            machine_common_init(const machine_t *);
 extern int             machine_pc9801vx_init(const machine_t *);
 extern int             machine_pc9801bx4_init(const machine_t *);
+extern int             machine_pc9801da_init(const machine_t *);
 #ifdef EMU_DEVICE_H
 extern const device_t pc9801vx_device;
 extern const device_t pc9801bx4_device;
+extern const device_t pc9801da_device;
 #endif
 extern void            machine_common_init_ex(const machine_t *, uint32_t flags);
 extern int             machine_ibm5140_init(const machine_t *);

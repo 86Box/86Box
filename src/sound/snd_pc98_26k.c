@@ -117,6 +117,8 @@ typedef struct pc98_26k_t {
     void       *src;
     rom_t      *bios;
     int         has_rom;
+    int         bios_enabled;
+    int         has_joystick;
     uint16_t    base;
     int         irq;
     uint8_t     opn_addr;
@@ -152,7 +154,7 @@ pc98_26k_in(uint16_t port, void *priv)
     if ((index == 1) && (dev->opn_addr == 0x0e)) {
         const uint8_t port_b = pc98_opn_get_port_b(dev->opn);
         /* OUTE (D7) releases the joystick lines. LNSL (D6) selects the connector. */
-        const uint8_t joystick = (port_b & 0x80u) ? pc98_sound_joystick((port_b >> 6) & 1u) : 0x3fu;
+        const uint8_t joystick = dev->has_joystick && (port_b & 0x80u) ? pc98_sound_joystick((port_b >> 6) & 1u) : 0x3fu;
         pc98_opn_set_port_a(dev->opn, joystick | pc98_26k_irq_pa_bits[dev->int_level]);
     }
     val = pc98_opn_read(dev->opn, index);
@@ -185,7 +187,7 @@ pc98_26k_get_buffer(int32_t *buffer, uint16_t len, void *priv)
 }
 
 static int
-pc98_26k_load_rom(pc98_26k_t *dev, uint32_t addr)
+pc98_26k_load_rom(pc98_26k_t *dev, uint32_t addr, const uint8_t *bios_data)
 {
     if (!addr) {
         pc98_log("[PC98] 26K: sound ROM disabled by jumper\n");
@@ -198,6 +200,15 @@ pc98_26k_load_rom(pc98_26k_t *dev, uint32_t addr)
     dev->bios = (rom_t *) calloc(1, sizeof(rom_t));
     if (!dev->bios)
         return 0;
+
+    /* A DA merged dump carries the onboard sound BIOS in its C-Bus view. */
+    if (bios_data) {
+        if (!rom_init_data(dev->bios, bios_data, addr, PC98_26K_ROM_SIZE,
+                           PC98_26K_ROM_SIZE - 1, MEM_MAPPING_EXTERNAL)) {
+            pc98_log("[PC98] 26K: DA C-Bus sound BIOS mapped at %05X\n", (unsigned) addr);
+            return 1;
+        }
+    }
 
     if (pc98_rom_find_quiet(pc98_26k_rom_linear, p1, sizeof(p1))) {
         if (!rom_init(dev->bios, p1, addr, PC98_26K_ROM_SIZE,
@@ -252,19 +263,47 @@ pc98_26k_reset(void *priv)
     pc98_26k_irq(dev, 0);
 }
 
-static void *
-pc98_26k_init(UNUSED(const device_t *info))
-{
-    (void) info; /* the stand-ins in tests/stub define UNUSED() as a no-op */
+static int pc98_26k_internal_irq = 3;
+static pc98_26k_t *pc98_26k_internal = NULL;
 
+static void
+pc98_26k_set_bios_mapping(pc98_26k_t *dev, int enable)
+{
+    if (!dev || !dev->has_rom)
+        return;
+    dev->bios_enabled = enable ? 1 : 0;
+    if (dev->bios_enabled)
+        mem_mapping_enable(&dev->bios->mapping);
+    else
+        mem_mapping_disable(&dev->bios->mapping);
+}
+
+void
+pc98_26k_set_internal_irq(int level)
+{
+    pc98_26k_internal_irq = level & 3;
+}
+
+void
+pc98_26k_set_internal_bios(int enable)
+{
+    if (pc98_26k_internal)
+        pc98_26k_set_bios_mapping(pc98_26k_internal, enable);
+}
+
+static void *
+pc98_26k_init_common(uint16_t base, uint8_t int_level, uint32_t rom_addr, int has_joystick,
+                      const uint8_t *bios_data)
+{
     pc98_26k_t *dev = (pc98_26k_t *) calloc(1, sizeof(pc98_26k_t));
 
     if (!dev)
         return NULL;
 
-    dev->base      = device_get_config_int("base") ? 0x0188u : 0x0088u;
-    dev->int_level = (uint8_t) (device_get_config_int("irq") & 3);
-    dev->irq       = pc98_26k_int_irq[dev->int_level];
+    dev->base         = base;
+    dev->int_level    = int_level & 3;
+    dev->irq          = pc98_26k_int_irq[dev->int_level];
+    dev->has_joystick = has_joystick;
 
     dev->opn = pc98_opn_create(PC98_OPN_YM2203, PC98_26K_CLOCK, pc98_26k_irq,
                                dev);
@@ -276,17 +315,44 @@ pc98_26k_init(UNUSED(const device_t *info))
     dev->src = sound_source_add_stream(I_NORMAL, pc98_26k_get_buffer, dev);
     pc98_opn_set_clock(dev->opn, sound_source_get_pos_ptr(dev->src));
 
-    dev->has_rom = pc98_26k_load_rom(
-        dev, pc98_26k_rom_addr[device_get_config_int("rom_addr") & 7]);
+    dev->has_rom = pc98_26k_load_rom(dev, rom_addr, bios_data);
+    dev->bios_enabled = dev->has_rom ? 1 : 0;
 
     /* 188h and 18Ah; the odd addresses in between are not decoded. */
     io_sethandler(dev->base, 4, pc98_26k_in, NULL, NULL, pc98_26k_out, NULL,
                   NULL, dev);
 
-    pc98_log("[PC98] 26K: YM2203 at %03Xh, INT%d (IRQ %d)%s\n", dev->base,
+    pclog("[PC98] 26K: YM2203 at %03Xh, INT%d (IRQ %d)%s\n", dev->base,
           dev->int_level, dev->irq, dev->has_rom ? ", sound BIOS mapped" : "");
 
     pc98_26k_reset(dev);
+    return dev;
+}
+
+static void *
+pc98_26k_init(UNUSED(const device_t *info))
+{
+    (void) info; /* the stand-ins in tests/stub define UNUSED() as a no-op */
+
+    return pc98_26k_init_common(
+        device_get_config_int("base") ? 0x0188u : 0x0088u,
+        (uint8_t) (device_get_config_int("irq") & 3),
+        pc98_26k_rom_addr[device_get_config_int("rom_addr") & 7], 1, NULL);
+}
+
+static void *
+pc98_26k_internal_init(UNUSED(const device_t *info))
+{
+    (void) info;
+
+    pclog("[PC98] DA onboard 26K: fixed 188h, INT%d, CC000h\n",
+          pc98_26k_internal_irq & 3);
+    const uint8_t *cbus = pc98_da_cbus_rom();
+    pc98_26k_t *dev = pc98_26k_init_common(0x0188u, (uint8_t) (pc98_26k_internal_irq & 3),
+                                           0x000cc000u, 0,
+                                           cbus ? cbus + 0x0c000u : NULL);
+    if (dev)
+        pc98_26k_internal = dev;
     return dev;
 }
 
@@ -298,6 +364,8 @@ pc98_26k_close(void *priv)
     if (!dev)
         return;
 
+    if (pc98_26k_internal == dev)
+        pc98_26k_internal = NULL;
     io_removehandler(dev->base, 4, pc98_26k_in, NULL, NULL, pc98_26k_out, NULL,
                      NULL, dev);
     sound_source_remove(dev->src);
@@ -389,4 +457,22 @@ const device_t pc98_26k_device = {
     .speed_changed = NULL,
     .force_redraw  = NULL,
     .config        = pc98_26k_config
+};
+
+/* The DA has the same YM2203 and sound BIOS as the 26K card, but the
+ * hardware is on the motherboard: no C-Bus slot, no JP6A jumpers, no
+ * joystick port, and the sound BIOS lives in the system ROM.  Keep it out
+ * of sound_cards[] so it can only be instantiated by its machine. */
+const device_t pc98_26k_internal_device = {
+    .name          = "NEC PC-9801-26K",
+    .internal_name = "pc9801da_26k",
+    .flags         = DEVICE_ONBOARD,
+    .local         = 0,
+    .init          = pc98_26k_internal_init,
+    .close         = pc98_26k_close,
+    .reset         = pc98_26k_reset,
+    .available     = pc98_26k_available,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = NULL
 };

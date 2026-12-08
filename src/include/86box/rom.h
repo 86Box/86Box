@@ -87,6 +87,8 @@ extern int bios_load_intel(const char *fn1, const char *fn2, int sz, int invert)
 
 extern int rom_init(rom_t *rom, const char *fn, uint32_t address, int size,
                     int mask, int file_offset, uint32_t flags);
+extern int rom_init_data(rom_t *rom, const uint8_t *data, uint32_t address,
+                         int size, int mask, uint32_t flags);
 extern int rom_init_oddeven(rom_t *rom, const char *fn, uint32_t address, int size,
                             int mask, int file_offset, uint32_t flags);
 extern int rom_init_interleaved(rom_t *rom, const char *fn_low,

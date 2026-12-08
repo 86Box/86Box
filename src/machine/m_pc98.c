@@ -1,6 +1,7 @@
 /*
- * 86Box experimental NEC PC-9801VX motherboard.
+ * 86Box experimental NEC PC-9801 series main framework.
  *
+ * VERY IMPORTANT FOR CONTRIBUTERS:
  * This is deliberately a PC-98 motherboard, not an AT with ports moved around.
  * The low I/O decoder follows the PC-9801 split-byte bus: 8259 and 8237 share
  * 00h-1fh on opposite byte lanes, the two 8255s and two 8251s are interleaved,
@@ -37,6 +38,7 @@
 #include <86box/rom.h>
 #include <86box/serial.h>
 #include <86box/snd_speaker.h>
+#include <86box/sound.h>
 #include <86box/video.h>
 #include <86box/vid_pc98.h>
 #include <86box/ppi.h>
@@ -122,6 +124,9 @@
 
 #define PC98_VX_DSW3_DEFAULT 0x7eu
 
+/* DA software-DIP NVR image: five decoded bytes. */
+#define PC98_DA_SDIP_SIZE 5u
+
 enum {
     PC98_FLOPPY_DENSITY_AUTO = 0,
     PC98_FLOPPY_DENSITY_HD,
@@ -152,6 +157,8 @@ typedef struct pc98_rtc_t {
     uint8_t data_in;
     uint8_t data_out;
     uint8_t shift[7];
+    int64_t time_offset;
+    char    nvr_file[32];
 } pc98_rtc_t;
 
 /* Battery-backed clock in the machine's NVR file: the chip's six time bytes,
@@ -2733,43 +2740,114 @@ pc98_a20_enabled(void)
     return (rammask & 0x00100000u) != 0;
 }
 
+static char *
+pc98_sdip_filename(pc98_model_t model)
+{
+    return (model == PC98_MODEL_DA) ? "pc9801da.sdip" : "pc9801bx4.sdip";
+}
+
+/* The DA software-DIP bytes carry an odd-parity bit at 841Eh bit 0,
+ * 851Eh bit 4 and 861Eh bit 7.  The firmware reads the generated bit;
+ * storing it would make a saved image disagree with its own data bits. */
+static uint8_t
+pc98_da_odd_parity(uint8_t value, unsigned parity_bit)
+{
+    const uint8_t mask = (uint8_t) ~(1u << parity_bit);
+    uint8_t       bits = value & mask;
+    unsigned      ones = 0;
+
+    for (unsigned i = 0; i < 8; i++)
+        ones += (bits >> i) & 1u;
+    return (uint8_t) ((ones & 1u) ? 0u : (1u << parity_bit));
+}
+
 static void
 pc98_sdip_translate(pc98_mb_t *d)
 {
     const unsigned old_bank = pc98_fdc_selected_bank(d);
 
-    d->dsw1 = d->sdip[0] | 1u;
-    d->dsw2 = (d->sdip[1] & 0xefu) | ((d->sdip[3] & 0x20u) >> 1);
-    d->dsw3 = ((d->sdip[2] & 3u) ^ 2u) | (d->sdip[2] & 0x7cu);
+    if (d->model == PC98_MODEL_DA) {
+        /* The DA decodes 841Eh/851Eh/861Eh as its three software-DIP
+         * bytes and stores 881Eh/8B1Eh as two more.  It has no bank latch.
+         * dsw1 bit 0 is the physical display-type switch and reads as the
+         * DA high-resolution default; 841Eh bit 0 is parity, not SW1-1.
+         * 861Eh bit 0/1 have the opposite polarity to 86Box's dsw3 FDD
+         * mode bits, and 861Eh bit 7 is parity rather than SW3-8. */
+        d->dsw1 = (uint8_t) ((d->sdip[0] & 0xfeu) | 1u);
+        d->dsw2 = (uint8_t) (d->sdip[1] & 0xefu);
+        d->dsw3 = (uint8_t) (((~d->sdip[2]) & 0x03u) | (d->sdip[2] & 0x1cu));
+    } else {
+        d->dsw1 = d->sdip[0] | 1u;
+        d->dsw2 = (d->sdip[1] & 0xefu) | ((d->sdip[3] & 0x20u) >> 1);
+        d->dsw3 = ((d->sdip[2] & 3u) ^ 2u) | (d->sdip[2] & 0x7cu);
+    }
     if (pc98_fdc_selected_bank(d) != old_bank) {
         pc98_fdc_apply_core_route(d);
         pc98_fdc_apply_dma_gate(d);
     }
-    if (d->video)
-        d->video->graph_clock_fast = !(d->dsw2 & 0x80u);
+    if (d->video) {
+        /* The DA setup table is explicit: SW2-8 ON = GDC 5 MHz, and the
+         * factory byte 851Eh=8Ah has bit 7 set while the setup screen shows
+         * 5 MHz.  BX4 keeps the inverted convention of its own image. */
+        if (d->model == PC98_MODEL_DA)
+            d->video->graph_clock_fast = (d->dsw2 & 0x80u) != 0;
+        else
+            d->video->graph_clock_fast = !(d->dsw2 & 0x80u);
+    }
 }
 
 static void
+pc98_sdip_save(const pc98_mb_t *d);
+
+static int
 pc98_sdip_load(pc98_mb_t *d)
 {
     uint8_t image[sizeof(d->sdip)];
+    const size_t size = (d->model == PC98_MODEL_DA) ? PC98_DA_SDIP_SIZE
+                                                    : sizeof(d->sdip);
+    char *path = pc98_sdip_filename(d->model);
+
     memset(d->sdip, 0xff, sizeof(d->sdip));
-    FILE *f = nvr_fopen("pc9801bx4.sdip", "rb");
-    if (f) {
-        if (fread(image, 1, sizeof(image), f) == sizeof(image) && fgetc(f) == EOF)
-            memcpy(d->sdip, image, sizeof(image));
-        fclose(f);
+    FILE *f = nvr_fopen(path, "rb");
+    if (!f)
+        return 0;
+
+    const size_t got = fread(image, 1, size, f);
+    const int valid = (got == size) && (fgetc(f) == EOF);
+    fclose(f);
+    if (!valid) {
+        pclog("[PC98] %s: invalid software-DIP image, using defaults\n", path);
+        (void) remove(nvr_path(path));
+        return 0;
     }
+    memcpy(d->sdip, image, size);
     pc98_sdip_translate(d);
+    return 1;
 }
 
 static void
 pc98_sdip_save(const pc98_mb_t *d)
 {
-    FILE *f = nvr_fopen("pc9801bx4.sdip", "wb");
-    if (f) {
-        (void) fwrite(d->sdip, 1, sizeof(d->sdip), f);
-        fclose(f);
+    FILE *f = nvr_fopen(pc98_sdip_filename(d->model), "wb");
+    if (!f)
+        return;
+    /* A DA image is the five decoded bytes, not the BX4 24-byte bank image. */
+    const size_t size = (d->model == PC98_MODEL_DA) ? PC98_DA_SDIP_SIZE
+                                                   : sizeof(d->sdip);
+    (void) fwrite(d->sdip, 1, size, f);
+    fclose(f);
+}
+
+static int
+pc98_sdip_da_offset(uint16_t port)
+{
+    switch (port) {
+        case 0x841e: return 0; /* software DIP 1 */
+        case 0x851e: return 1; /* software DIP 2 */
+        case 0x861e: return 2; /* software DIP 3 */
+        case 0x881e: return 3; /* stored, no parity bit */
+        case 0x8b1e: return 4; /* stored, no parity bit */
+        default:     return -1;
     }
 }
 
@@ -2777,6 +2855,22 @@ static uint8_t
 pc98_sdip_in(uint16_t port, void *priv)
 {
     pc98_mb_t *d = priv;
+    if (d->model == PC98_MODEL_DA) {
+        const int offset = pc98_sdip_da_offset(port);
+
+        if (offset < 0)
+            return 0xffu;
+        switch (offset) {
+            case 0:
+                return (uint8_t) ((d->sdip[offset] & 0xfeu) | pc98_da_odd_parity(d->sdip[offset], 0));
+            case 1:
+                return (uint8_t) ((d->sdip[offset] & 0xefu) | pc98_da_odd_parity(d->sdip[offset], 4));
+            case 2:
+                return (uint8_t) ((d->sdip[offset] & 0x7fu) | pc98_da_odd_parity(d->sdip[offset], 7));
+            default:
+                return d->sdip[offset];
+        }
+    }
     return d->sdip[d->sdip_bank * 12u + ((port >> 8) - 0x84u)];
 }
 
@@ -2784,6 +2878,34 @@ static void
 pc98_sdip_out(uint16_t port, uint8_t val, void *priv)
 {
     pc98_mb_t *d = priv;
+    if (d->model == PC98_MODEL_DA) {
+        const int offset = pc98_sdip_da_offset(port);
+        if (offset < 0)
+            return;
+        /* The parity bit is generated on read; ignore whatever the guest
+         * writes there so the saved image stays canonical. */
+        switch (offset) {
+            case 0:
+                val &= 0xfeu;
+                break;
+            case 1:
+                val &= 0xefu;
+                break;
+            case 2:
+                val &= 0x7fu;
+                break;
+            default:
+                break;
+        }
+        if (d->sdip[offset] == val)
+            return;
+        d->sdip[offset] = val;
+        if (offset == 0)
+            pc98_26k_set_internal_bios(!(val & 0x02u));
+        pc98_sdip_translate(d);
+        pc98_sdip_save(d);
+        return;
+    }
     if (port == 0x8f1f) {
         if (val == 0x80u || val == 0xc0u)
             d->sdip_bank = (val >> 6) & 1u;
@@ -3017,7 +3139,15 @@ pc98_install_io(pc98_mb_t *d)
     io_sethandler(0xf2, 1, a20_in, NULL, NULL, a20_out, NULL, NULL, d);
     if (d->model == PC98_MODEL_BX4)
         io_sethandler(0xf6, 1, a20_in, NULL, NULL, a20_out, NULL, NULL, d);
-    if (d->model == PC98_MODEL_BX4) {
+    if (d->model == PC98_MODEL_DA) {
+        /* Three software-DIP bytes plus the stored 881Eh/8B1Eh; the DA
+         * has no bank latch (bauxite wiki, Undoc2 io_sdip.txt). */
+        io_sethandler(0x841e, 1, pc98_sdip_in, NULL, NULL, pc98_sdip_out, NULL, NULL, d);
+        io_sethandler(0x851e, 1, pc98_sdip_in, NULL, NULL, pc98_sdip_out, NULL, NULL, d);
+        io_sethandler(0x861e, 1, pc98_sdip_in, NULL, NULL, pc98_sdip_out, NULL, NULL, d);
+        io_sethandler(0x881e, 1, pc98_sdip_in, NULL, NULL, pc98_sdip_out, NULL, NULL, d);
+        io_sethandler(0x8b1e, 1, pc98_sdip_in, NULL, NULL, pc98_sdip_out, NULL, NULL, d);
+    } else if (d->model == PC98_MODEL_BX4) {
         for (uint16_t p = 0x841e; p <= 0x8f1e; p += 0x100)
             io_sethandler(p, 1, pc98_sdip_in, NULL, NULL, pc98_sdip_out, NULL, NULL, d);
         io_sethandler(0x8f1f, 1, NULL, NULL, NULL, pc98_sdip_out, NULL, NULL, d);
@@ -3124,7 +3254,8 @@ pc98_mb_close(void *priv)
 {
     pc98_mb_t *d = (pc98_mb_t *) priv;
     speaker_set_pc98_state(0, 0);
-    if (d->model == PC98_MODEL_BX4)
+    pc98_rtc_save(&d->rtc);
+    if ((d->model == PC98_MODEL_BX4) || (d->model == PC98_MODEL_DA))
         pc98_sdip_save(d);
     pc98_log("[PC98-SHUTDOWN-CPU] CS:IP=%04X:%04X AX=%04X BX=%04X CX=%04X DX=%04X SP=%04X BP=%04X SI=%04X DI=%04X DS=%04X ES=%04X SS=%04X\n",
           CS, (uint16_t) cpu_state.pc, AX, BX, CX, DX, SP, BP, SI, DI, DS, ES, SS);
@@ -3223,6 +3354,26 @@ pc98_mb_init(const device_t *info)
         d->floppy_startup_density = machine_get_config_int("floppy_startup_density");
     } else if (d->model == PC98_MODEL_BX4) {
         pc98_sdip_load(d);
+    } else if (d->model == PC98_MODEL_DA) {
+        /* The DA setup menu stores five software-DIP bytes (841Eh/851Eh/861Eh
+         * plus the extended 881Eh/8B1Eh storage) in battery-backed memory.
+         * With no saved image, use the factory-menu values from the DA
+         * guidebook screenshots: 841Eh=34h, 851Eh=8Ah, 861Eh=A1h (parity bits
+         * are generated on read).  This keeps the ports and the normalized dsw
+         * bytes consistent instead of exposing all-ones. */
+        if (machine_get_config_int("initialize_memory_switch")) {
+            (void) remove(nvr_path("pc9801da.sdip"));
+            pclog("[PC98] DA: memory switch initialized (front DIP SW3)\n");
+        }
+        if (!pc98_sdip_load(d)) {
+            memset(d->sdip, 0xff, sizeof(d->sdip));
+            d->sdip[0] = 0x34u;
+            d->sdip[1] = 0x8au;
+            d->sdip[2] = 0xa1u;
+            d->sdip[3] = 0xffu;
+            d->sdip[4] = 0xffu;
+            pc98_sdip_translate(d);
+        }
     }
 
     ppi_ctx_sys.mb      = d;
@@ -3385,6 +3536,55 @@ const device_t pc9801bx4_device = {
     .config        = pc9801bx4_config
 };
 
+static const device_config_t pc9801da_config[] = {
+    { .name        = "host_keyboard_layout",
+      .description = "Host keyboard mapping",
+      .type        = CONFIG_SELECTION,
+      .default_int = PC98_HOST_KEYS_NATIVE,
+      .selection   = {
+          { .description = "PC-98 key positions", .value = PC98_HOST_KEYS_NATIVE },
+          { .description = "US ANSI symbols (PC-98 keymap)", .value = PC98_HOST_KEYS_US },
+          { .description = "US ANSI symbols (Plamo Linux)", .value = PC98_HOST_KEYS_US_PLAMO },
+          { .description = "" } } },
+    { .name        = "initialize_memory_switch",
+      .description = "Initialize memory switch on boot (SW3)",
+      .type        = CONFIG_BINARY,
+      .default_int = 0 },
+    { .name        = "onboard_sound",
+      .description = "Onboard 26K sound (SW7)",
+      .type        = CONFIG_BINARY,
+      .default_int = 1 },
+    { .name = "", .description = "Compatibility", .type = CONFIG_ADVANCED },
+    { .name        = "continuous_vrtc",
+      .description = "Raise IRQ 2 on every vertical retrace",
+      .type        = CONFIG_BINARY,
+      .default_int = 1 },
+    { .name        = "skip_timer_checks",
+      .description = "Skip BIOS timer checks (CPU upgrades)",
+      .type        = CONFIG_BINARY,
+      .default_int = 0 },
+    { .name = "", .type = CONFIG_END }
+};
+
+const device_t pc9801da_device = {
+    .name          = "NEC PC-9801DA",
+    .internal_name = "pc9801da",
+    .config        = pc9801da_config
+};
+
+static const device_t pc9801da_motherboard_device = {
+    .name          = "NEC PC-9801DA motherboard (experimental)",
+    .internal_name = "pc9801da_motherboard",
+    .flags         = DEVICE_ONBOARD | DEVICE_CBUS,
+    .init          = pc98_mb_init,
+    .close         = pc98_mb_close,
+    .reset         = pc98_mb_reset,
+    .available     = NULL,
+    .speed_changed = pc98_mb_speed_changed,
+    .force_redraw  = NULL,
+    .config        = NULL
+};
+
 static const device_t pc9801vx_motherboard_device = {
     .name          = "NEC PC-9801VX motherboard",
     .internal_name = "pc9801vx_motherboard",
@@ -3421,7 +3621,32 @@ pc98_machine_init(const machine_t *model, pc98_model_t firmware_model)
     void *video = device_add(model->vid_device);
     if (!video)
         return 0;
-    device_add_params(firmware_model == PC98_MODEL_BX4 ? &pc9801bx4_motherboard_device : &pc9801vx_motherboard_device, video);
+    const device_t *motherboard = &pc9801vx_motherboard_device;
+    if (firmware_model == PC98_MODEL_BX4)
+        motherboard = &pc9801bx4_motherboard_device;
+    else if (firmware_model == PC98_MODEL_DA)
+        motherboard = &pc9801da_motherboard_device;
+    void *motherboard_priv = device_add_params(motherboard, video);
+
+    if (firmware_model == PC98_MODEL_DA) {
+        /* Slot 1 is fixed onboard hardware. The front DIP SW7 is the
+         * physical onboard-sound disconnect; System Setup only owns the
+         * software sound BIOS/interrupt options. */
+        if (sound_card_current[0] > SOUND_INTERNAL)
+            pclog("[PC98] DA: slot 1 is onboard-only, ignoring configured card\n");
+        sound_card_current[0] = SOUND_INTERNAL;
+
+        if (machine_get_config_int("onboard_sound")) {
+            pc98_26k_set_internal_irq(3);
+            machine_snd = device_add(&pc98_26k_internal_device);
+            if (motherboard_priv)
+                pc98_26k_set_internal_bios(!(((pc98_mb_t *) motherboard_priv)->sdip[0] & 0x02u));
+        } else {
+            pclog("[PC98] DA: onboard sound disconnected by front DIP SW7\n");
+        }
+    } else if ((sound_card_current[0] == SOUND_INTERNAL) && (machine_get_snd_device(machine) != NULL)) {
+        machine_snd = device_add(machine_get_snd_device(machine));
+    }
 
     return 1;
 }
@@ -3430,6 +3655,12 @@ int
 machine_pc9801vx_init(const machine_t *model)
 {
     return pc98_machine_init(model, PC98_MODEL_VX);
+}
+
+int
+machine_pc9801da_init(const machine_t *model)
+{
+    return pc98_machine_init(model, PC98_MODEL_DA);
 }
 
 int
