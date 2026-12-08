@@ -102,14 +102,14 @@ typedef struct speaker_t {
     /* High-pass (1st order + biquad), then low-pass (same). */
     biquad_t filt[4];
 
-    int level; /* Level last emitted. */
+    int level; /* Level last emitted, in half steps (0 low, 1 mid, 2 high). */
     int out;   /* Counter output. */
     int pc98_enabled;
     int pc98_output;
 
     /* Undersampled mode 2/3 handling. */
     int    min_count;
-    int    undersampled;
+    int    undersampled; /* Undersampled count, 0 when none. */
     int    have_reload;
     double reload_time; /* Absolute samples. */
 } speaker_t;
@@ -223,7 +223,7 @@ speaker_now(const speaker_t *dev)
 }
 
 static void
-speaker_add_impulse(speaker_t *dev, double t, const float sign)
+speaker_add_impulse(speaker_t *dev, double t, const float step)
 {
     int64_t base;
     int     phase_raw;
@@ -253,7 +253,7 @@ speaker_add_impulse(speaker_t *dev, double t, const float sign)
 
     for (int k = k_start; k < dev->quality; k++)
         dev->ring[(dev->rd + (uint64_t) base + (uint64_t) k) & RING_MASK] +=
-            sign * dev->lut[phase + (k * SINC_OVERSAMPLING)];
+            step * dev->lut[phase + (k * SINC_OVERSAMPLING)];
 
     if ((dev->rd + (uint64_t) base + (uint64_t) dev->quality) > dev->ring_end)
         dev->ring_end = dev->rd + (uint64_t) base + (uint64_t) dev->quality;
@@ -266,16 +266,27 @@ speaker_emit(speaker_t *dev, const int level, const double t)
     if (level == dev->level)
         return;
 
+    /* A full low-to-high transition keeps the original impulse gain. */
+    speaker_add_impulse(dev, t, (float) (level - dev->level) * 0.5f);
     dev->level = level;
-    speaker_add_impulse(dev, t, level ? 1.0f : -1.0f);
 }
 
 /* The level the speaker sees: data bit AND counter output. */
 static int
 speaker_ibm_level(const speaker_t *dev)
 {
-    /* An undersampled count is ultrasonic; its output reads as held high. */
-    return speaker_enable && (dev->undersampled || dev->out);
+    if (!speaker_enable)
+        return 0;
+
+    /* An undersampled count is ultrasonic and is heard as its average.
+       Divisor 2 has equal high and low times, so it averages to the
+       midpoint; divisor 1 has no low half-cycle and stays high, as do
+       the other ultrasonic divisors. Paratrooper switches between 1 and
+       2 for its helicopter rotor sound. */
+    if (dev->undersampled)
+        return (speaker_gated && (dev->undersampled == 2)) ? 1 : 2;
+
+    return dev->out ? 2 : 0;
 }
 
 static int
@@ -301,21 +312,32 @@ speaker_set_count(const uint8_t new_m, const int new_count)
     now = (double) dev->rd + t;
 
     if (periodic && (new_count > 0) && (new_count < dev->min_count)) {
-        /* Too fast to represent: the counter edges would only alias.
-           Rapid reloads of such counts are used as a noise source, so
-           toggle the level for each one, as Staging does. */
-        if (dev->have_reload && speaker_gated && speaker_enable &&
-            ((now - dev->reload_time) <= (UNDERSAMPLED_GAP_MS * dev->rate / 1000.0))) {
-            dev->level ^= 1;
-            speaker_add_impulse(dev, t, dev->level ? 1.0f : -1.0f);
-        } else if (!dev->undersampled) {
-            dev->undersampled = 1;
+        /* Too fast to represent: the counter edges would only alias. */
+        const int prev = dev->undersampled;
+        int       rapid;
+
+        dev->undersampled = new_count;
+
+        /* Divisors 1 and 2 have distinct average levels. */
+        if (new_count <= 2) {
+            dev->have_reload = 0;
             speaker_emit(dev, speaker_ibm_level(dev), t);
+            return;
         }
 
-        dev->undersampled = 1;
-        dev->have_reload  = 1;
-        dev->reload_time  = now;
+        /* Rapid reloads of the other undersampled counts are used as a
+           noise source, so toggle the level for each one, as Staging
+           does. */
+        rapid = dev->have_reload &&
+                ((now - dev->reload_time) <= (UNDERSAMPLED_GAP_MS * dev->rate / 1000.0));
+
+        dev->have_reload = 1;
+        dev->reload_time = now;
+
+        if (rapid && speaker_gated && speaker_enable)
+            speaker_emit(dev, (dev->level == 2) ? 0 : 2, t);
+        else if (prev <= 2)
+            speaker_emit(dev, speaker_ibm_level(dev), t);
         return;
     }
 
@@ -372,7 +394,7 @@ speaker_set_pc98_state(const int enabled, const int output)
     dev->pc98_output  = !!output;
 
     if (speaker_ready(dev))
-        speaker_emit(dev, dev->pc98_enabled && dev->pc98_output, speaker_now(dev));
+        speaker_emit(dev, (dev->pc98_enabled && dev->pc98_output) ? 2 : 0, speaker_now(dev));
 }
 
 /* No impulse left to integrate, and the integrator and the filters hold
