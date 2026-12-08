@@ -458,6 +458,8 @@ load_general(void)
 
     sound_gain = ini_section_get_int(cat, "sound_gain", 0);
 
+    cms_legacy = !!ini_section_get_int(cat, "cms_legacy", 0);
+
     kbd_req_capture = ini_section_get_int(cat, "kbd_req_capture", 0);
     hide_status_bar = ini_section_get_int(cat, "hide_status_bar", 0);
     hide_tool_bar   = ini_section_get_int(cat, "hide_tool_bar", 0);
@@ -3830,6 +3832,11 @@ save_general(void)
         ini_section_set_int(cat, "sound_gain", sound_gain);
     else
         ini_section_delete_var(cat, "sound_gain");
+
+    if (cms_legacy != 0)
+        ini_section_set_int(cat, "cms_legacy", cms_legacy);
+    else
+        ini_section_delete_var(cat, "cms_legacy");
 
     if (kbd_req_capture != 0)
         ini_section_set_int(cat, "kbd_req_capture", kbd_req_capture);

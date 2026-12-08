@@ -122,6 +122,7 @@ extern void            sound_source_close_all(void);
 extern void            sound_source_reopen_all(void);
 
 extern int  sound_gain;
+extern int  cms_legacy; /* use the legacy C/MS (SAA1099) core instead of SAASound */
 extern char sound_output_device[512]; /* selected audio output device name, empty = system default */
 
 enum {

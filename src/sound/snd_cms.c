@@ -51,9 +51,76 @@ cms_log(const char *fmt, ...)
 #    define cms_log(fmt, ...)
 #endif
 
+static void
+cms_update_legacy(cms_t *cms)
+{
+    const int clk = (cms->clock != NULL) ? *cms->clock : sound_pos_global;
+
+    for (; cms->pos < clk; cms->pos++) {
+        int16_t out_l = 0;
+        int16_t out_r = 0;
+
+        for (uint8_t c = 0; c < 4; c++) {
+            switch (cms->noisetype[c >> 1][c & 1]) {
+                case 0:
+                    cms->noisefreq[c >> 1][c & 1] = CMS_MASTER_CLOCK / 256;
+                    break;
+                case 1:
+                    cms->noisefreq[c >> 1][c & 1] = CMS_MASTER_CLOCK / 512;
+                    break;
+                case 2:
+                    cms->noisefreq[c >> 1][c & 1] = CMS_MASTER_CLOCK / 1024;
+                    break;
+                case 3:
+                    cms->noisefreq[c >> 1][c & 1] = cms->freq[c >> 1][(c & 1) * 3];
+                    break;
+
+                default:
+                    break;
+            }
+        }
+        for (uint8_t c = 0; c < 2; c++) {
+            if (cms->regs[c][0x1C] & 1) {
+                for (uint8_t d = 0; d < 6; d++) {
+                    if (cms->regs[c][0x14] & (1 << d)) {
+                        if (cms->stat[c][d])
+                            out_l += (cms->vol[c][d][0] * 90);
+                        if (cms->stat[c][d])
+                            out_r += (cms->vol[c][d][1] * 90);
+                        cms->count[c][d] += cms->freq[c][d];
+                        if (cms->count[c][d] >= 24000) {
+                            cms->count[c][d] -= 24000;
+                            cms->stat[c][d] ^= 1;
+                        }
+                    } else if (cms->regs[c][0x15] & (1 << d)) {
+                        if (cms->noise[c][d / 3] & 1)
+                            out_l += (cms->vol[c][d][0] * 90);
+                        if (cms->noise[c][d / 3] & 1)
+                            out_r += (cms->vol[c][d][1] * 90);
+                    }
+                }
+                for (uint8_t d = 0; d < 2; d++) {
+                    cms->noisecount[c][d] += cms->noisefreq[c][d];
+                    while (cms->noisecount[c][d] >= 24000) {
+                        cms->noisecount[c][d] -= 24000;
+                        const uint32_t noise    = cms->noise[c][d];
+                        const uint32_t feedback = !(((noise >> 17) ^ (noise >> 10)) & 1);
+                        cms->noise[c][d]        = (noise << 1) | feedback;
+                    }
+                }
+            }
+        }
+        cms->buffer[cms->pos << 1]       = out_l;
+        cms->buffer[(cms->pos << 1) + 1] = out_r;
+    }
+}
+
 void
 cms_chips_init(cms_t *cms)
 {
+    if (cms_legacy)
+        return;
+
     for (uint8_t c = 0; c < 2; c++) {
         cms->saa[c] = newSAASND();
         SAASNDSetClockRate(cms->saa[c], CMS_MASTER_CLOCK);
@@ -79,7 +146,12 @@ cms_update(cms_t *cms)
     const int clk = (cms->clock != NULL) ? *cms->clock : sound_pos_global;
     int       len = clk - cms->pos;
 
-    if ((cms->saa[0] == NULL) || (len <= 0))
+    if (cms->saa[0] == NULL) {
+        cms_update_legacy(cms);
+        return;
+    }
+
+    if (len <= 0)
         return;
 
     if ((cms->pos + len) > SOUNDBUFLEN)
@@ -110,6 +182,41 @@ cms_get_buffer(int32_t *buffer, const uint16_t len, void *priv)
     cms->pos = 0;
 }
 
+static void
+cms_write_legacy(cms_t *cms, const uint8_t chip, const uint8_t val)
+{
+    uint8_t       voice;
+    const uint8_t reg = cms->ports[chip] & 31;
+
+    cms->regs[chip][reg] = val;
+    switch (reg) {
+        case 0x00 ... 0x05: /*Volume*/
+            voice                    = reg & 7;
+            cms->vol[chip][voice][0] = val & 0x0f;
+            cms->vol[chip][voice][1] = val >> 4;
+            break;
+        case 0x08 ... 0x0D: /*Frequency*/
+            voice                   = reg & 7;
+            cms->latch[chip][voice] = (cms->latch[chip][voice] & 0x700) | val;
+            cms->freq[chip][voice]  = (CMS_MASTER_CLOCK / 512 << (cms->latch[chip][voice] >> 8)) / (511 - (cms->latch[chip][voice] & 255));
+            break;
+        case 0x10 ... 0x12: /*Octave*/
+            voice                       = (reg & 3) << 1;
+            cms->latch[chip][voice]     = (cms->latch[chip][voice] & 0xFF) | ((val & 7) << 8);
+            cms->latch[chip][voice + 1] = (cms->latch[chip][voice + 1] & 0xFF) | ((val & 0x70) << 4);
+            cms->freq[chip][voice]      = (CMS_MASTER_CLOCK / 512 << (cms->latch[chip][voice] >> 8)) / (511 - (cms->latch[chip][voice] & 255));
+            cms->freq[chip][voice + 1]  = (CMS_MASTER_CLOCK / 512 << (cms->latch[chip][voice + 1] >> 8)) / (511 - (cms->latch[chip][voice + 1] & 255));
+            break;
+        case 0x16: /*Noise*/
+            cms->noisetype[chip][0] = val & 3;
+            cms->noisetype[chip][1] = (val >> 4) & 3;
+            break;
+
+        default:
+            break;
+    }
+}
+
 void
 cms_write(uint16_t port, uint8_t val, void *priv)
 {
@@ -129,6 +236,8 @@ cms_write(uint16_t port, uint8_t val, void *priv)
             cms_update(cms);
             if (cms->saa[chip] != NULL)
                 SAASNDWriteAddressData(cms->saa[chip], cms->ports[chip], val);
+            else
+                cms_write_legacy(cms, chip, val);
             break;
 
         case 0x06: /* GameBlaster Write Port */

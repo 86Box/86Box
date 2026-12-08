@@ -25,7 +25,19 @@ typedef struct cms_s {
     uint8_t ports[2];
     uint8_t latched_data;
 
-    void *saa[2]; /* SAASound instances, one per SAA1099 */
+    void *saa[2]; /* SAASound instances, one per SAA1099 (NULL with the legacy core) */
+
+    /* State of the legacy SAA1099 core. */
+    uint8_t  regs[2][32];
+    uint16_t latch[2][6];
+    uint32_t freq[2][6];
+    float    count[2][6];
+    uint8_t  vol[2][6][2];
+    uint8_t  stat[2][6];
+    uint32_t noise[2][2];
+    uint16_t noisefreq[2][2];
+    uint16_t noisecount[2][2];
+    uint8_t  noisetype[2][2];
 
     int16_t buffer[SOUNDBUFLEN * 2];
 
