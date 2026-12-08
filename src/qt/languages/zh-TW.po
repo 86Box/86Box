@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-08 06:40+0000\n"
+"PO-Revision-Date: 2026-12-08 06:43+0000\n"
 "Last-Translator: bozoscum <bozoscum@users.noreply.weblate.86box.net>\n"
 "Language-Team: Chinese (Traditional Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hant/>\n"
@@ -5948,10 +5948,10 @@ msgid "Panel"
 msgstr "面板"
 
 msgid "Dark background, bright text"
-msgstr ""
+msgstr "暗色背景，亮色文字"
 
 msgid "Bright background, dark text"
-msgstr ""
+msgstr "亮色背景，暗色文字"
 
 msgid "Power Graphic window"
 msgstr ""
