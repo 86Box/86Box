@@ -3098,6 +3098,12 @@ pc98_display_frequency_out(uint16_t port, uint8_t val, void *priv)
     pc9801_video_set_display_freq(d->video_dev, d->display_frequency);
 }
 
+static int
+a20_has_f6(const pc98_model_t model)
+{
+    return PC98_MODEL_IS_486(model) || (model == PC98_MODEL_DA);
+}
+
 static uint8_t
 a20_in(uint16_t port, void *priv)
 {
@@ -3109,7 +3115,7 @@ a20_in(uint16_t port, void *priv)
      * expose the NMI FF in F6h bit 1. VX leaves F6h undecoded. */
     if (port == 0xf2)
         return (uint8_t) (0xfeu | masked);
-    if ((port == 0xf6) && PC98_MODEL_IS_486(d->model))
+    if ((port == 0xf6) && a20_has_f6(d->model))
         return masked | (d->nmi_ff << 1);
     return 0xff;
 }
@@ -3119,12 +3125,12 @@ a20_out(uint16_t port, uint8_t val, void *priv)
 {
     pc98_mb_t *d = priv;
 
-    /* F2h opens A20 on both models. The AP2/BX4's later F6h gate additionally
+    /* F2h opens A20 on all models. On the DA and 486 boards, F6h additionally
      * accepts 02h (open) / 03h (mask); other values have no effect. */
     if (port == 0xf2) {
         mem_a20_alt = 2;
         mem_a20_recalc();
-    } else if ((port == 0xf6) && PC98_MODEL_IS_486(d->model) && ((val == 2u) || (val == 3u))) {
+    } else if ((port == 0xf6) && a20_has_f6(d->model) && ((val == 2u) || (val == 3u))) {
         mem_a20_key = mem_a20_chipset = 0;
         mem_a20_alt                   = val == 2u ? 2 : 0;
         mem_a20_recalc();
@@ -3321,9 +3327,9 @@ pc98_install_io(pc98_mb_t *d)
         io_sethandler(0xf0, 1, NULL, NULL, NULL, pc98_cpu_reset_out, NULL, NULL, d);
 
     io_sethandler(0xf2, 1, a20_in, NULL, NULL, a20_out, NULL, NULL, d);
-    if (PC98_MODEL_IS_486(d->model)) {
+    if (a20_has_f6(d->model))
         io_sethandler(0xf6, 1, a20_in, NULL, NULL, a20_out, NULL, NULL, d);
-
+    if (PC98_MODEL_IS_486(d->model)) {
         io_sethandler(0x0534, 1, pc98_i486_cpu_mode_in, NULL, NULL, NULL, NULL, NULL, d);
     }
     if (d->model == PC98_MODEL_DA) {
