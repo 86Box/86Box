@@ -6109,3 +6109,6 @@ msgstr ""
 
 msgid "0% (black)"
 msgstr "0% (黑)"
+
+msgid "OpenAL Soft on %1"
+msgstr ""
