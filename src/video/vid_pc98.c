@@ -2208,7 +2208,7 @@ static const device_config_t pc9821ap2_video_config[] = {
 };
 
 const device_t pc9821ap2_video_device = {
-    .name          = "NEC PC-9821 dual GDC + GRCG/EGC",
+    .name          = "NEC PC-9821 dual GDC + GRCG/EGC/PEGC",
     .internal_name = "pc9821ap2_video",
     .flags         = DEVICE_ONBOARD,
     .local         = PC98_MODEL_AP2,
