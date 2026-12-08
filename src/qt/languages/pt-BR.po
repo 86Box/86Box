@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-08 07:25+0000\n"
-"Last-Translator: Alexander Babikov <lemondrops358@gmail.com>\n"
+"PO-Revision-Date: 2026-12-08 13:28+0000\n"
+"Last-Translator: Nelson Kerber Hennemann Filho <nelsonhf@outlook.com>\n"
 "Language-Team: Portuguese (Brazil) <https://weblate.86box.net/projects/86box/"
 "86box/pt_BR/>\n"
 "Language: pt-BR\n"
@@ -3449,16 +3449,16 @@ msgid "Enhanced Color - Enhanced Mode (5154/ECD)"
 msgstr "Colorido aprimorado - Modo aprimorado (5154/ECD)"
 
 msgid "IBM 8507 (1024x768, Monochrome)"
-msgstr "IBM 8507 (1024x768, monocromático)"
+msgstr "IBM 8507 (1024x768, Monocromático)"
 
 msgid "IBM 8514 (1024x768, Color)"
-msgstr "IBM 8514 (1024x768, colorido)"
+msgstr "IBM 8514 (1024x768, Colorido)"
 
 msgid "IBM 8503 (640x480, Monochrome)"
-msgstr "IBM 8503 (640x480, monocromático)"
+msgstr "IBM 8503 (640x480, Monocromático)"
 
 msgid "IBM 8512/13 (640x480, Color)"
-msgstr "IBM 8512/13 (640x480, colorido)"
+msgstr "IBM 8512/13 (640x480, Colorido)"
 
 msgid "Green"
 msgstr "Verde"
@@ -3638,7 +3638,7 @@ msgid "&Unmute"
 msgstr "&Reativar som"
 
 msgid "Exact 80-bit FPU arithmetic (SoftFloat)"
-msgstr "Aritmética exata de 80-bit da FPU (SoftFloat)"
+msgstr "Aritmética exata de 80 bits da FPU (SoftFloat)"
 
 msgid "[Generic] RAM Disk (max. speed)"
 msgstr "[Genérico] Disco RAM (velocidade máx.)"
@@ -5087,7 +5087,7 @@ msgid "Runs these processors on the faster interpreter used for the 486 instead 
 msgstr "Executa estes processadores no interpretador mais rápido usado pelo 486 ao invés do seu próprio, mais preciso. Não tem efeito enquanto o recompilador dinâmico estiver ligado."
 
 msgid "Emulates the FPU's 80-bit arithmetic, rounding and exceptions exactly, instead of the faster but less precise 64-bit approximation."
-msgstr "Emula com exatidão a aritmética de 80-bit da FPU, arrendondamento e exceções, ao invés da aproximação de 64-bit mais rápida mas menos precisa."
+msgstr "Emula com exatidão a aritmética de 80 bits da FPU, arrendondamento e exceções, ao invés da aproximação de 64 bits mais rápida mas menos precisa."
 
 msgid "Keeps the FPU's last instruction and operand pointers, as saved by FNSTENV and FNSAVE, up to date in recompiled code. Some FPU exception handlers and diagnostics need them."
 msgstr "Mantém atualizados, no código recompilado, os ponteiros para a última instrução e para o último operando da FPU, conforme salvos pelas instruções FNSTENV e FNSAVE. Alguns manipuladores de exceção e ferramentas de diagnóstico da FPU necessitam dessas informações."
@@ -5390,16 +5390,16 @@ msgid "Required (strongest offered)"
 msgstr "Requerido (o mais forte oferecido)"
 
 msgid "40+56-Bit (require 40-Bit)"
-msgstr "40+56-Bit (requer 40-Bit)"
+msgstr "40+56 Bits (requer 40 Bits)"
 
 msgid "40+128-Bit (require 40-Bit)"
-msgstr "40+128-Bit (requer 40-Bit)"
+msgstr "40+128 Bits (requer 40 Bits)"
 
 msgid "56+128-Bit (require 56-Bit)"
-msgstr "56+128-Bit (requer 56-Bit)"
+msgstr "56+128 Bits (requer 56 Bits)"
 
 msgid "40+56+128-Bit (require 40-Bit)"
-msgstr "40+56+128-Bit (requer 40-Bit)"
+msgstr "40+56+128 Bits (requer 40 Bits)"
 
 msgid "PPP payload compression"
 msgstr "Compressão do payload PPP"
@@ -5579,7 +5579,7 @@ msgid "Binary"
 msgstr "Binário"
 
 msgid "Operation mode (DS1-4,5)"
-msgstr ""
+msgstr "Modo de operação (DS1-4,5)"
 
 msgid "Point"
 msgstr ""
@@ -5597,7 +5597,7 @@ msgid "Remote request"
 msgstr ""
 
 msgid "Origin type (DS1-6)"
-msgstr ""
+msgstr "Tipo de origem (DS1-6)"
 
 msgid "Absolute"
 msgstr "Absoluto"
@@ -5606,7 +5606,7 @@ msgid "Relative"
 msgstr "Relativo"
 
 msgid "Unit of measure (DS1-7)"
-msgstr ""
+msgstr "Unidade de medida (DS1-7)"
 
 msgid "Inches"
 msgstr "Polegadas"
@@ -5621,7 +5621,7 @@ msgid "Baud rate (DS2-1..3)"
 msgstr ""
 
 msgid "Parity (DS2-4,5)"
-msgstr ""
+msgstr "Paridade (DS2-4,5)"
 
 msgid "Odd"
 msgstr "Ímpar"
@@ -5630,13 +5630,13 @@ msgid "Even"
 msgstr "Par"
 
 msgid "Stop bits (DS2-6)"
-msgstr ""
+msgstr "Bits de parada (DS2-6)"
 
 msgid "DSR monitor (DS2-7)"
 msgstr ""
 
 msgid "Data length (DS2-8)"
-msgstr ""
+msgstr "Largura de dados (DS2-8)"
 
 msgid "7 bits"
 msgstr "7 bits"
@@ -5645,13 +5645,13 @@ msgid "8 bits"
 msgstr "8 bits"
 
 msgid "Transfer rate (DS3-1..3)"
-msgstr ""
+msgstr "Taxa de transferência (DS3-1..3)"
 
 msgid "Maximum"
 msgstr "Máximo"
 
 msgid "Origin location (DS3-4)"
-msgstr ""
+msgstr "Local de origem (DS3-4)"
 
 msgid "Upper left"
 msgstr "Superior esquerdo"
@@ -5789,13 +5789,13 @@ msgid "Enable SCSI BIOS"
 msgstr "Habilita BIOS SCSI"
 
 msgid "Daughter card address"
-msgstr ""
+msgstr "Endereço da placa filha"
 
 msgid "Daughter card IRQ"
-msgstr ""
+msgstr "IRQ da placa filha"
 
 msgid "Daughter card DMA"
-msgstr ""
+msgstr "DMA da placa filha"
 
 msgid "Enable IDE (secondary channel)"
 msgstr "Habilita IDE (canal secundário)"
@@ -5807,7 +5807,7 @@ msgid "Chip revision"
 msgstr "Revisão de chip"
 
 msgid "Pass MIDI to external output"
-msgstr ""
+msgstr "Envia MIDI para porta externa"
 
 msgid "Enable SCSI"
 msgstr "Habilita SCSI"
@@ -5822,13 +5822,13 @@ msgid "Game port"
 msgstr "Porta de jogo"
 
 msgid "Write diagnostic log"
-msgstr ""
+msgstr "Escrever log de diagnóstico"
 
 msgid "Write register trace (Warning: Very large!)"
-msgstr ""
+msgstr "Escrever rastreamento de registradores (Aviso: muito grande!)"
 
 msgid "16-bit recording daughter card"
-msgstr ""
+msgstr "Placa filha de gravação de 16 bits"
 
 msgid "IBM 5272 color"
 msgstr "IBM 5272 colorido"
@@ -5849,13 +5849,13 @@ msgid "Bus width"
 msgstr "Tamanho do bus"
 
 msgid "Assigned by the BIOS"
-msgstr ""
+msgstr "Definido pelo BIOS"
 
 msgid "Coprocessor bus I/O width (JU1)"
-msgstr ""
+msgstr "Largura do barramento de I/O do co-processador (JU1)"
 
 msgid "8-bit (top pins closed - required for XT-class 8-bit slots)"
-msgstr ""
+msgstr "8 bits (pinos superiores fechados - necessário para slots de 8 bits da classe XT)"
 
 msgid "GPU raster backend (uses 1 render thread)"
 msgstr "Backend de rasterização por GPU (usa 1 thread de renderização)"
@@ -5870,19 +5870,19 @@ msgid "Direct V-Port input"
 msgstr ""
 
 msgid "Memory option"
-msgstr ""
+msgstr "Opção de memória"
 
 msgid "None (GB1024)"
-msgstr ""
+msgstr "Nenhum (GB1024)"
 
 msgid "Onboard LCD bus"
-msgstr ""
+msgstr "Barramento LCD integrado"
 
 msgid "Wiring"
-msgstr ""
+msgstr "Fiação"
 
 msgid "4-bit"
-msgstr ""
+msgstr "4 bits"
 
 msgid "Columns"
 msgstr "Colunas"
@@ -5894,7 +5894,7 @@ msgid "Blue"
 msgstr "Azul"
 
 msgid "Dot spacing"
-msgstr ""
+msgstr "Espaçamento de pontos"
 
 msgid "Panel"
 msgstr "Painel"
@@ -5915,7 +5915,7 @@ msgid "Product ID low bits strap"
 msgstr ""
 
 msgid "Diagnostic log"
-msgstr ""
+msgstr "Log de diagnóstico"
 
 msgid "Summary"
 msgstr "Sumário"
@@ -5924,7 +5924,7 @@ msgid "Registers"
 msgstr "Registradores"
 
 msgid "Everything (slow)"
-msgstr ""
+msgstr "Tudo (lento)"
 
 msgid "Video BIOS"
 msgstr "BIOS de vídeo"
@@ -5936,10 +5936,10 @@ msgid "Chip"
 msgstr "Chip"
 
 msgid "PCX2 REVISION register"
-msgstr ""
+msgstr "Registrador PCX2 REVISION"
 
 msgid "PCI revision ID"
-msgstr ""
+msgstr "ID de revisão PCI"
 
 msgid "Subsystem vendor ID"
 msgstr ""
@@ -5948,34 +5948,34 @@ msgid "Subsystem ID"
 msgstr ""
 
 msgid "Interrupt acknowledge"
-msgstr ""
+msgstr "Confirmação de interrupção"
 
 msgid "Reading INTSTATUS clears it (measured)"
-msgstr ""
+msgstr "Lendo INTSTATUS a limpa (medida)"
 
 msgid "Writing 1 to INTSTATUS"
-msgstr ""
+msgstr "Escrevendo 1 para INTSTATUS"
 
 msgid "SOFTRESET clears it"
-msgstr ""
+msgstr "SOFTRESET a limpa"
 
 msgid "Render time (microseconds)"
-msgstr ""
+msgstr "Tempo de renderização (microsegundos)"
 
 msgid "Debug: draw a marker tile at the frame origin"
 msgstr ""
 
 msgid "Logging"
-msgstr ""
+msgstr "Registrando"
 
 msgid "Summary and speed every 100 frames"
-msgstr ""
+msgstr "Sumário e velocidade a cada 100 quadros"
 
 msgid "Every render and interrupt"
-msgstr ""
+msgstr "A cada renderização e interrupção"
 
 msgid "Every register access"
-msgstr ""
+msgstr "A cada acesso à registrador"
 
 msgid "Dump N frames to powervr_dumps"
 msgstr ""
@@ -5984,28 +5984,28 @@ msgid "Start dumping at frame"
 msgstr ""
 
 msgid "S3 Scenic/MX2 MPEG decoder"
-msgstr ""
+msgstr "Decodificador MPEG S3 Scenic/MX2"
 
 msgid "Scenic/MX2 video digitizer"
-msgstr ""
+msgstr "Digitalizador de vídeo Scenic/MX2"
 
 msgid "Direct LPB input"
 msgstr ""
 
 msgid "Video input digitizer"
-msgstr ""
+msgstr "Digitalizador de entrada de vídeo"
 
 msgid "Graphics Card"
-msgstr ""
+msgstr "Placa de Vídeo"
 
 msgid "Graphics Adapter"
-msgstr ""
+msgstr "Adaptador Gráfico"
 
 msgid "Color Graphics Option"
-msgstr ""
+msgstr "Opção de Gráficos Coloridos"
 
 msgid "Video input decoder"
-msgstr ""
+msgstr "Decodificador de entrada de vídeo"
 
 msgid "Model experimental RISC cache timing"
 msgstr ""
@@ -6026,7 +6026,7 @@ msgid "Enable VPX 3225D video pixel decoder"
 msgstr ""
 
 msgid "16-bit (bottom pins closed - AT-class 16-bit slots only)"
-msgstr ""
+msgstr "16 bits (pinos inferiores fechados - apenas slots 16 bits da classe AT)"
 
 msgid "A00 (Japanese)"
 msgstr "A00 (Japonês)"
@@ -6038,13 +6038,13 @@ msgid "FM radio"
 msgstr "Rádio FM"
 
 msgid "Odd raster brightness (200-line mode)"
-msgstr ""
+msgstr "Brilho da varredura ímpar (modo de 200 linhas)"
 
 msgid "Linear interpolation (200-line graphics)"
-msgstr ""
+msgstr "Interpolação linear (gráficos de 200 linhas)"
 
 msgid "0% (black)"
-msgstr ""
+msgstr "0% (preto)"
 
 msgid "OpenAL Soft on %1"
-msgstr ""
+msgstr "Soft OpenAL em %1"
