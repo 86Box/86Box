@@ -17,4 +17,7 @@
 extern void pri_load(void *priv, char *fn);
 extern void pri_close(void *priv);
 
+struct disk_size_t;
+extern int pri_create(const char *fn, const uint8_t *data, const struct disk_size_t *ds);
+
 #endif /* EMU_FLOPPY_PRI_H */
