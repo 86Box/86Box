@@ -1948,16 +1948,52 @@ machine_at_tx97xv_init(const machine_t *model)
     return ret;
 }
 
+static const device_config_t thunderbolt_config[] = {
+    // clang-format off
+    {
+        .name           = "enable_hwm",
+        .description    = "Hardware Monitor",
+        .type           = CONFIG_BINARY,
+        .default_string = NULL,
+        .default_int    = 1,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = { { 0 } }
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+    // clang-format on
+};
+
+const device_t thunderbolt_device = {
+    .name          = "Micronics Thunderbolt",
+    .internal_name = "thunderbolt",
+    .flags         = 0,
+    .local         = 0,
+    .init          = NULL,
+    .close         = NULL,
+    .reset         = NULL,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = thunderbolt_config
+};
+
 int
 machine_at_thunderbolt_init(const machine_t *model)
 {
-    int ret;
+    int     ret;
+    uint8_t enable_hwm;
 
     ret = bios_load_linear("roms/machines/thunderbolt/tbolt-01.rom",
                            0x000c0000, 262144, 0);
 
     if (bios_only || !ret)
         return ret;
+
+    device_context(model->device);
+    enable_hwm = machine_get_config_int("enable_hwm");
+    device_context_restore();
 
     machine_at_common_init(model);
 
@@ -1972,9 +2008,12 @@ machine_at_thunderbolt_init(const machine_t *model)
     device_add(&i430tx_device);
     device_add(&piix4_device);
     device_add_params(&fdc37c93x_device, (void *) (FDC37XXX5 | FDC37C93X_NORMAL | FDC37C93X_NO_NVR));
-    device_add(&intel_flash_bxt_device);
-    device_add(&lm78_device); /* no reporting in BIOS */    
+    device_add(&intel_flash_bxt_device);  
     spd_register(SPD_TYPE_SDRAM, 0x3, 128);
+
+    /* The LM78 Hardware Monitor on this board is optional. */
+    if (enable_hwm)
+        device_add(&lm78_device); /* no reporting in BIOS */ 
 
     if (sound_card_current[0] == SOUND_INTERNAL)
         machine_snd = device_add(machine_get_snd_device(machine));
@@ -2387,8 +2426,6 @@ machine_at_richmond_init(const machine_t *model)
     device_add(&it8671f_device);
     device_add(&intel_flash_bxt_device);
     spd_register(SPD_TYPE_SDRAM, 0x3, 128);
-    device_add(&lm78_device);      /* fans: Thermal, CPU, Chassis; temperature: unused */
-    device_add(&lm75_1_4a_device); /* temperature: CPU */
 
     return ret;
 }

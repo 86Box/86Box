@@ -520,6 +520,17 @@ static const device_config_t qdilegendv_config[] = {
             { .files_no = 0 }
         },
     },
+    {
+        .name           = "enable_hwm",
+        .description    = "Hardware Monitor",
+        .type           = CONFIG_BINARY,
+        .default_string = NULL,
+        .default_int    = 1,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = { { 0 } }
+    },
     { .name = "", .description = "", .type = CONFIG_END }
     // clang-format on
 };
@@ -542,6 +553,7 @@ int
 machine_at_qdilegendv_init(const machine_t *model)
 {
     int         ret = 0;
+    uint8_t     enable_hwm;
     const char *fn;
 
     if (!device_available(model->device))
@@ -550,6 +562,7 @@ machine_at_qdilegendv_init(const machine_t *model)
     device_context(model->device);
     fn  = device_get_bios_file(machine_get_device(machine), device_get_config_bios("bios"), 0);
     ret = bios_load_linear(fn, 0x000c0000, 262144, 0);
+    enable_hwm = machine_get_config_int("enable_hwm");
     device_context_restore();
 
     if (bios_only || !ret)
@@ -571,10 +584,14 @@ machine_at_qdilegendv_init(const machine_t *model)
     device_add_params(&pc87309_device, (void *) (PCX730X_AMI | PC87309_PC87309));
     device_add(&sst_flash_29ee020_device);
     spd_register(SPD_TYPE_SDRAM, 0x7, 256);
-    device_add(&lm78_device); /* fans: BAK, CHS, CPU; temperatures: MB/System, unused, unused */
-    /* BIOS reports any value below 2657 RPM as 0 RPM */
-    hwm_values.fans[2]     += 3000; /* CPU fan; has a weird offset, this reports as 3000 RPM */
-    hwm_values.voltages[1]  = 1500; /* VTT */
+
+    /* The LM78 Hardware Monitor on this board is optional. */
+    if (enable_hwm) {
+        device_add(&lm78_device); /* fans: BAK, CHS, CPU; temperatures: MB/System, unused, unused */
+        /* BIOS reports any value below 2657 RPM as 0 RPM */
+        hwm_values.fans[2]     += 3000; /* CPU fan; has a weird offset, this reports as 3000 RPM */
+        hwm_values.voltages[1]  = 1500; /* VTT */
+    }
 
     return ret;
 }
@@ -846,7 +863,7 @@ const device_t al440lx_device = {
 int
 machine_at_al440lx_init(const machine_t *model)
 {
-    int ret = 0;
+    int         ret = 0;
     const char* fn[2];
 
     /* No ROMs available */
@@ -1011,6 +1028,17 @@ static const device_config_t ms6117_config[] = {
             { .files_no = 0 }
         }
     },
+    {
+        .name           = "enable_hwm",
+        .description    = "Hardware Monitor",
+        .type           = CONFIG_BINARY,
+        .default_string = NULL,
+        .default_int    = 1,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = { { 0 } }
+    },
     { .name = "", .description = "", .type = CONFIG_END }
     // clang-format on
 };
@@ -1033,6 +1061,7 @@ int
 machine_at_ms6117_init(const machine_t *model)
 {
     int         ret = 0;
+    uint8_t     enable_hwm;
     const char *fn;
 
     /* No ROMs available */
@@ -1040,9 +1069,10 @@ machine_at_ms6117_init(const machine_t *model)
         return ret;
 
     device_context(model->device);
-    fn  = device_get_bios_file(machine_get_device(machine), device_get_config_bios("bios"), 0);
+    fn = device_get_bios_file(machine_get_device(machine), device_get_config_bios("bios"), 0);
     int size = device_get_bios_file_size(machine_get_device(machine), device_get_config_bios("bios"));
     ret = bios_load_linear(fn, 0x00100000 - size, size, 0);
+    enable_hwm = machine_get_config_int("enable_hwm");
     device_context_restore();
 
     if (bios_only || !ret)
@@ -1064,8 +1094,20 @@ machine_at_ms6117_init(const machine_t *model)
     device_add(&piix4e_device);
     device_add_params(&w83977_device, (void *) (W83977TF | W83977_AMI | W83977_NO_NVR));
     device_add((size > 131072) ? &winbond_flash_w29c020_device /* assumed */ : &winbond_flash_w29c011a_device);
-
     spd_register(SPD_TYPE_SDRAM, 0xF, 256);
+
+    /* User manual mentions an optional LM78 hardware monitor. Although, with lm78_device, no CPU temperature
+       gets shown; regardless of which values are given to the temperature sensors. Unfortunately, I am unable
+       to find any pics of this board that has the hardware monitor populated, so it's probably the best to
+       assume they meant LM78-compatible and give it a W83781D, as that shows all sensors properly.
+       
+       That being said, even with the W83781D, the hardware monitor is only shown in the AMIBIOS versions.
+       It is not shown in any of the setup menus in AwardBIOS, possibly indicating MSI only included this
+       feature on so few boards that they didn't bother supporting it on all BIOS versions. */
+    if (enable_hwm) {
+        device_add(&w83781d_device); /* fans: Chassis, Power, CPU; temperatures: System, CPU, unused */
+        hwm_values.voltages[1] = 1500; /* VTT */
+    }
 
     return ret;
 }
@@ -1589,6 +1631,17 @@ static const device_config_t como_config[] = {
             { .files_no = 0 }
         }
     },
+    {
+        .name           = "enable_hwm",
+        .description    = "Hardware Monitor",
+        .type           = CONFIG_BINARY,
+        .default_string = NULL,
+        .default_int    = 1,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = { { 0 } }
+    },
     { .name = "", .description = "", .type = CONFIG_END }
     // clang-format on
 };
@@ -1611,6 +1664,7 @@ int
 machine_at_como_init(const machine_t *model)
 {
     int         ret = 0;
+    uint8_t     enable_hwm;
     const char *fn;
 
     /* No ROMs available */
@@ -1620,6 +1674,7 @@ machine_at_como_init(const machine_t *model)
     device_context(model->device);
     fn  = device_get_bios_file(machine_get_device(machine), device_get_config_bios("bios"), 0);
     ret = bios_load_linear(fn, 0x000c0000, 262144, 0);
+    enable_hwm = machine_get_config_int("enable_hwm");
     device_context_restore();
 
     machine_at_common_init(model);
@@ -1636,7 +1691,10 @@ machine_at_como_init(const machine_t *model)
     device_add(&piix4e_device);
     device_add_params(&fdc37mx0x_device, (void *) (FDC37M60X | FDC37XXX2 | FDC37C93X_NO_NVR | FDC37XXXX_370));
     device_add(&intel_flash_bxt_device);
-    device_add(&lm78_device);
+
+    /* The LM78 Hardware Monitor on this board is optional. */
+    if (enable_hwm)
+        device_add(&lm78_device);
 
     if (sound_card_current[0] == SOUND_INTERNAL)
         device_add(machine_get_snd_device(machine));
@@ -1644,16 +1702,52 @@ machine_at_como_init(const machine_t *model)
     return ret;
 }
 
+static const device_config_t p6i440e2_config[] = {
+    // clang-format off
+    {
+        .name           = "enable_hwm",
+        .description    = "Hardware Monitor",
+        .type           = CONFIG_BINARY,
+        .default_string = NULL,
+        .default_int    = 1,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = { { 0 } }
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+    // clang-format on
+};
+
+const device_t p6i440e2_device = {
+    .name          = "QDI EXCELLENT II",
+    .internal_name = "p6i440e2",
+    .flags         = 0,
+    .local         = 0,
+    .init          = NULL,
+    .close         = NULL,
+    .reset         = NULL,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = p6i440e2_config
+};
+
 int
 machine_at_p6i440e2_init(const machine_t *model)
 {
-    int ret;
+    int     ret;
+    uint8_t enable_hwm;
 
     ret = bios_load_linear("roms/machines/p6i440e2/E2_v14sl.bin",
                            0x000e0000, 131072, 0);
 
     if (bios_only || !ret)
         return ret;
+
+    device_context(model->device);
+    enable_hwm = machine_get_config_int("enable_hwm");
+    device_context_restore();
 
     machine_at_common_init(model);
 
@@ -1669,9 +1763,13 @@ machine_at_p6i440e2_init(const machine_t *model)
     device_add_params(&w83977_device, (void *) (W83977TF | W83977_AMI | W83977_NO_NVR));
     device_add(&sst_flash_29ee010_device);
     spd_register(SPD_TYPE_SDRAM, 0x03, 256);
-    device_add(&w83781d_device);       /* fans: CPU, CHS, PS; temperatures: unused, CPU, System */
-    hwm_values.temperatures[0] = 0;    /* unused */
-    hwm_values.voltages[1]     = 1500; /* CPUVTT */
+
+    /* The W83781D Hardware Monitor on this board is optional. */
+    if (enable_hwm) {
+        device_add(&w83781d_device);       /* fans: CPU, CHS, PS; temperatures: unused, CPU, System */
+        hwm_values.temperatures[0] = 0;    /* unused */
+        hwm_values.voltages[1]     = 1500; /* CPUVTT */
+    }
 
     return ret;
 }
@@ -2597,6 +2695,17 @@ static const device_config_t ga686_config[] = {
             { .files_no = 0 }
         }
     },
+    {
+        .name           = "enable_hwm",
+        .description    = "Hardware Monitor",
+        .type           = CONFIG_BINARY,
+        .default_string = NULL,
+        .default_int    = 1,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = { { 0 } }
+    },
     { .name = "", .description = "", .type = CONFIG_END }
     // clang-format on
 };
@@ -2619,6 +2728,7 @@ int
 machine_at_ga686_init(const machine_t *model)
 {
     int         ret = 0;
+    uint8_t     enable_hwm;
     const char *fn;
 
     /* No ROMs available */
@@ -2628,6 +2738,7 @@ machine_at_ga686_init(const machine_t *model)
     device_context(model->device);
     fn  = device_get_bios_file(machine_get_device(machine), device_get_config_bios("bios"), 0);
     ret = bios_load_linear(fn, 0x000c0000, 262144, 0);
+    enable_hwm = machine_get_config_int("enable_hwm");
     device_context_restore();
 
     machine_at_common_init(model);
@@ -2646,12 +2757,16 @@ machine_at_ga686_init(const machine_t *model)
     device_add_params(&w83977_device, (void *) (W83977TF | W83977_AMI | W83977_NO_NVR));
     device_add(&intel_flash_bxt_device);
     spd_register(SPD_TYPE_SDRAM, 0xF, 256);
-    device_add(&w83781d_device);     /* fans: CPU, unused, unused; temperatures: unused, CPU, unused */
-    hwm_values.temperatures[0] = 0;  /* unused */
-    hwm_values.temperatures[1] += 4; /* CPU offset */
-    hwm_values.temperatures[2] = 0;  /* unused */
-    hwm_values.fans[1]         = 0;  /* unused */
-    hwm_values.fans[2]         = 0;  /* unused */
+
+    /* The W83781D Hardware Monitor on this board is optional. */
+    if (enable_hwm) {
+        device_add(&w83781d_device);     /* fans: CPU, unused, unused; temperatures: unused, CPU, unused */
+        hwm_values.temperatures[0] = 0;  /* unused */
+        hwm_values.temperatures[1] += 4; /* CPU offset */
+        hwm_values.temperatures[2] = 0;  /* unused */
+        hwm_values.fans[1]         = 0;  /* unused */
+        hwm_values.fans[2]         = 0;  /* unused */
+    }
 
     return ret;
 }
@@ -3499,10 +3614,8 @@ machine_at_vei8_init(const machine_t *model)
     device_add(&i440zx_device);
     device_add(&piix4e_device);
     device_add_params(&fdc37mx0x_device, (void *) (FDC37M60X | FDC37XXX2 | FDC37XXXX_370));
-    device_add(ics9xxx_get(ICS9250_08));
-    device_add(&sst_flash_39sf020_device);
-    spd_register(SPD_TYPE_SDRAM, 0x3, 512);
-    device_add(&as99127f_device); /* fans: Chassis, CPU, Power; temperatures: MB, JTPWR, CPU */
+    device_add(&sst_flash_29ee020_device); /* assumed */
+    spd_register(SPD_TYPE_SDRAM, 0x3, 256);
 
     return ret;
 }
@@ -3770,7 +3883,7 @@ static const device_config_t ms6199va_config[] = {
                 .files         = { "roms/machines/ms6199va/w6199vms.350", "" }
             },
             {
-                .name          = "AwardBIOS v4.51PG - Revision 2.0 (Compaq ProSignia/Deskpro 693A)",
+                .name          = "AwardBIOS v4.51PG - Revision 2.0 (Compaq)",
                 .internal_name = "ms6199va_200",
                 .bios_type     = BIOS_NORMAL,
                 .files_no      = 1,
@@ -3779,7 +3892,7 @@ static const device_config_t ms6199va_config[] = {
                 .files         = { "roms/machines/ms6199va/W6199VC8.BIN", "" }
             },
             {
-                .name          = "AwardBIOS v4.51PG - Revision 2.0 (Compaq ProSignia/Deskpro 693A) [Patched for larger drives]",
+                .name          = "AwardBIOS v4.51PG - Revision 2.0 (Compaq, patched for large drives)",
                 .internal_name = "ms6199va_200p",
                 .bios_type     = BIOS_NORMAL,
                 .files_no      = 1,
@@ -3788,7 +3901,7 @@ static const device_config_t ms6199va_config[] = {
                 .files         = { "roms/machines/ms6199va/W6199VC8.PCD", "" }
             },
             {
-                .name          = "AwardBIOS v4.51PG - Revision 3.7 (Packard Bell Phoenix)",
+                .name          = "AwardBIOS v4.51PG - Revision 3.7 (Packard Bell)",
                 .internal_name = "ms6199va_370",
                 .bios_type     = BIOS_NORMAL,
                 .files_no      = 1,
@@ -3798,6 +3911,17 @@ static const device_config_t ms6199va_config[] = {
             },
             { .files_no = 0 }
         }
+    },
+    {
+        .name           = "enable_hwm",
+        .description    = "Hardware Monitor",
+        .type           = CONFIG_BINARY,
+        .default_string = NULL,
+        .default_int    = 1,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = { { 0 } }
     },
     { .name = "", .description = "", .type = CONFIG_END }
     // clang-format on
@@ -3821,6 +3945,7 @@ int
 machine_at_ms6199va_init(const machine_t *model)
 {
     int         ret = 0;
+    uint8_t     enable_hwm;
     const char *fn;
 
     /* No ROMs available */
@@ -3830,6 +3955,7 @@ machine_at_ms6199va_init(const machine_t *model)
     device_context(model->device);
     fn  = device_get_bios_file(machine_get_device(machine), device_get_config_bios("bios"), 0);
     ret = bios_load_linear(fn, 0x000c0000, 262144, 0);
+    enable_hwm = machine_get_config_int("enable_hwm");
     device_context_restore();
 
     machine_at_common_init(model);
@@ -3850,8 +3976,12 @@ machine_at_ms6199va_init(const machine_t *model)
     device_add_params(&w83977_device, (void *) (W83977EF | W83977_AMI | W83977_NO_NVR));
     device_add(&winbond_flash_w29c020_device);
     spd_register(SPD_TYPE_SDRAM, 0x7, 512);
-    device_add(&w83782d_device); /* fans: Chassis, Power, CPU; temperatures: System, CPU, unused */
-    hwm_values.temperatures[2] = 0; /* unused */
+
+    /* The W83782D Hardware Monitor on this board is optional. */
+    if (enable_hwm) {
+        device_add(&w83782d_device); /* fans: Chassis, Power, CPU; temperatures: System, CPU, unused */
+        hwm_values.temperatures[2] = 0; /* unused */
+    }
 
     if (sound_card_current[0] == SOUND_INTERNAL) {
         device_add(machine_get_snd_device(machine));
