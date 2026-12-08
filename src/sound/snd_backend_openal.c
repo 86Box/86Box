@@ -88,11 +88,6 @@ openal_give_buffer(void *priv, void *src, const void *buf, const int size, UNUSE
 
         alGetSourcei(source->source, AL_SOURCE_STATE, &state);
 
-        /* Restart a source that ran dry or was left idle, e.g. because the
-           emulation thread was held up while an input device was swapped. */
-        if (state != AL_PLAYING)
-            alSourcePlay(source->source);
-
         const double master_gain = (sound_muted) ? 0.0 : pow(10.0, (double) sound_gain / 20.0);
         alListenerf(AL_GAIN, (float) master_gain);
 
@@ -107,6 +102,23 @@ openal_give_buffer(void *priv, void *src, const void *buf, const int size, UNUSE
             source->free_buffers[source->free_count++] = buffer;
         }
 
+        /* A source that ran dry or was left idle, e.g. because the emulation
+           thread was held up, has stopped. Playing it again starts over at
+           the head of its queue, so it is restarted only once the played
+           buffers are off the queue, and with the silence a new source starts
+           with, so that the next block coming a little late doesn't stop it
+           again. */
+        if ((state != AL_PLAYING) && (source->free_count > 1)) {
+            const int frames  = 3 * (size / 2);
+            int16_t  *silence = (int16_t *) calloc(2 * frames, sizeof(int16_t));
+
+            buffer = source->free_buffers[--source->free_count];
+            alBufferData(buffer, AL_FORMAT_STEREO16, silence, frames * 2 * (int) sizeof(int16_t), source->sample_rate);
+            alSourceQueueBuffers(source->source, 1, &buffer);
+            source->queued_frames += frames;
+            free(silence);
+        }
+
         if (source->free_count > 0) {
             buffer = source->free_buffers[--source->free_count];
 
@@ -115,6 +127,9 @@ openal_give_buffer(void *priv, void *src, const void *buf, const int size, UNUSE
             alSourceQueueBuffers(source->source, 1, &buffer);
             source->queued_frames += size / 2;
         }
+
+        if (state != AL_PLAYING)
+            alSourcePlay(source->source);
 
         openal_close_drained(dev, 0);
     }
