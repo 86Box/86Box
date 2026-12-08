@@ -302,6 +302,10 @@ typedef struct pc98_mb_t {
     uint8_t       display_frequency;
 
     uint8_t dma_access_ctrl;
+    uint8_t dma_ext_ctrl;
+    uint16_t dma_ext_0e00;
+    uint16_t dma_ext_0e02;
+    uint8_t hole_15m_ctrl;
     uint8_t fdc_ctrl_1mb;
     uint8_t fdc_ctrl_640;
     uint8_t fry_640; /* 640KB interface FRY latch */
@@ -1479,26 +1483,28 @@ pc98_pit_reset(pc98_mb_t *d)
 }
 
 static uint32_t
-pc98_dma_effective_page(const pc98_mb_t *d, uint8_t page)
+pc98_dma_effective_page(const pc98_mb_t *d, unsigned ch)
 {
-    uint32_t page_addr = (uint32_t) page << 16;
+    uint32_t page_addr = (uint32_t) dma[ch].page_l << 16;
 
-    /* 0439h bit 2 gates DMA A23-A20 externally.  The page latch itself keeps
-     * the complete byte; only the address presented to memory is restricted. */
+    /* 0439h bit 2 gates DMA A23-A20 (and A31-A24) to 20-bit compatibility mode. */
     if (d->dma_access_ctrl & 0x04u)
-        page_addr &= 0x000f0000u;
+        return page_addr & 0x000f0000u;
+
+    if (PC98_MODEL_IS_486(d->model) && (d->dma_ext_ctrl & (4u << ch)))
+        page_addr |= (uint32_t) dma[ch].page_h << 24;
+
     return page_addr;
 }
 
 static void
 pc98_dma_reapply_page(pc98_mb_t *d, unsigned ch)
 {
-    const uint32_t page_addr = pc98_dma_effective_page(d, dma[ch].page_l);
+    const uint32_t page_addr = pc98_dma_effective_page(d, ch);
 
     /* 86Box folds the external page latch into AB/AC.  Rebuild both combined
-     * addresses whenever 0439h changes so enabling the upper address lines can
-     * restore bits that dma_set_mask() necessarily discarded while the 20-bit
-     * compatibility mask was active. */
+     * addresses whenever 0439h, 0E05h-0E0Bh, or 0E0Fh changes so enabling the
+     * upper address lines can restore bits that compatibility masks discarded. */
     dma[ch].ab = (dma[ch].ab & 0x0000ffffu) | page_addr;
     dma[ch].ac = (dma[ch].ac & 0x0000ffffu) | page_addr;
 }
@@ -1509,8 +1515,10 @@ dma_page_out(uint16_t port, uint8_t val, void *priv)
     pc98_mb_t *d   = (pc98_mb_t *) priv;
     unsigned   off = (port - 0x21u) >> 1;
     if (off < 4) {
-        unsigned       ch        = (off + 1) & 3;
-        const uint32_t page_addr = pc98_dma_effective_page(d, val);
+        unsigned ch    = (off + 1) & 3;
+        dma[ch].page_h = 0;
+        dma[ch].page = dma[ch].page_l = val;
+        const uint32_t page_addr      = pc98_dma_effective_page(d, ch);
 
         /* Preserve the full latch for changes to 0439h. Apply the board mask
          * before loading the combined address so it covers the first byte. */
@@ -1518,15 +1526,58 @@ dma_page_out(uint16_t port, uint8_t val, void *priv)
         if (pc98_dma_logged < 200u)
             pclog("[PC98] DMA page write: channel %u <- %02X (effective=%02X, %s)\n",
                   ch, val, (unsigned) ((page_addr >> 16) & 0xffu),
-                  (d->dma_access_ctrl & 0x04u) ? "20-bit" : "24-bit");
+                  (d->dma_access_ctrl & 0x04u) ? "20-bit" : "24/32-bit");
 #endif
-        dma[ch].page = dma[ch].page_l = val;
-        dma[ch].ab                    = (dma[ch].ab & 0x0000ffffu) | page_addr;
-        dma[ch].ac                    = (dma[ch].ac & 0x0000ffffu) | page_addr;
+        dma[ch].ab = (dma[ch].ab & 0x0000ffffu) | page_addr;
+        dma[ch].ac = (dma[ch].ac & 0x0000ffffu) | page_addr;
     } else if (off == 4) {
         pc98_log("[PC98] DMA port 29h write: %02X (ch %u mode %u)\n", val, val & 3u, (val >> 2) & 3u);
         dma_set_pc98_autoinc((uint8_t) (val & 3u), (uint8_t) ((val >> 2) & 3u));
     }
+}
+
+/* PC-9821 15-16 MB memory hole control, port 043Bh.
+ * Bit 2 (0x04) = 1 maps RAM at 00F00000h-00FFFFFFh; 0 opens the hole to
+ * external devices (PEGC linear VRAM and high IPL). */
+static void
+pc98_apply_15m_hole(const pc98_mb_t *d)
+{
+    const uint32_t ram_top = ((uint32_t) mem_size << 10) +
+                             (ram_remapped_mapping.enable ? ram_remapped_mapping.size : 0u);
+
+    if (d->hole_15m_ctrl & 0x04u) {
+        if (ram_top > 0x00f00000u) {
+            const uint32_t ram_end = (ram_top < 0x01000000u) ? ram_top : 0x01000000u;
+            mem_set_mem_state(0x00f00000u, ram_end - 0x00f00000u,
+                              MEM_READ_INTERNAL | MEM_WRITE_INTERNAL);
+            if (ram_end < 0x01000000u)
+                mem_set_mem_state(ram_end, 0x01000000u - ram_end,
+                                  MEM_READ_EXTERNAL | MEM_WRITE_EXTERNAL);
+        } else {
+            mem_set_mem_state(0x00f00000u, 0x00100000u,
+                              MEM_READ_EXTERNAL | MEM_WRITE_EXTERNAL);
+        }
+    } else {
+        mem_set_mem_state(0x00f00000u, 0x00100000u,
+                          MEM_READ_EXTERNAL | MEM_WRITE_EXTERNAL);
+    }
+    flushmmucache();
+}
+
+static uint8_t
+pc98_hole_15m_in(uint16_t port, void *priv)
+{
+    (void) port;
+    return ((const pc98_mb_t *) priv)->hole_15m_ctrl & 0x04u;
+}
+
+static void
+pc98_hole_15m_out(uint16_t port, uint8_t val, void *priv)
+{
+    pc98_mb_t *d = (pc98_mb_t *) priv;
+    (void) port;
+    d->hole_15m_ctrl = val & 0x04u;
+    pc98_apply_15m_hole(d);
 }
 
 /* 286-class PC-98 DMA access control, port 439h.  Bit 2 selects the
@@ -1544,13 +1595,12 @@ dma_access_ctrl_out(uint16_t port, uint8_t val, void *priv)
     pc98_mb_t *d = (pc98_mb_t *) priv;
     (void) port;
     d->dma_access_ctrl = val;
-    dma_set_mask((val & 0x04u) ? 0x000fffffu : 0x00ffffffu);
+    dma_set_mask((val & 0x04u) ? 0x000fffffu
+                               : (PC98_MODEL_IS_486(d->model) ? 0xffffffffu : 0x00ffffffu));
 
-    /* dma_set_mask() can only AND the combined addresses, so a 20->24-bit
-     * transition cannot recover the high nibble by itself.  The real board's
-     * page latch never lost it.  Reconstitute AB/AC from page_l for every DMA
-     * channel, making 0439h a reversible address-line gate rather than a
-     * destructive register write. */
+    /* dma_set_mask() can only AND the combined addresses, so a 20->24/32-bit
+     * transition cannot recover the high bits by itself.  The real board's
+     * page latch never lost them.  Reconstitute AB/AC from page_l/page_h. */
     for (unsigned ch = 0; ch < 4; ch++)
         pc98_dma_reapply_page(d, ch);
 
@@ -1559,6 +1609,82 @@ dma_access_ctrl_out(uint16_t port, uint8_t val, void *priv)
         pclog("[PC98] DMA access 439h <- %02X (A23-A20 %s)\n", val,
               (val & 0x04u) ? "masked" : "enabled");
 #endif
+}
+
+/* PC-9821 >= 16 MB extended DMA high bank registers (0E05h/0E07h/0E09h/0E0Bh,
+ * channels 0..3) and extended DMA channel enable (0E0Fh, bits 2..5 = 4<<ch). */
+static uint8_t
+dma_page_high_in(uint16_t port, void *priv)
+{
+    (void) priv;
+    const unsigned ch = (unsigned) ((port - 0x0e05u) >> 1);
+    return (ch < 4u) ? dma[ch].page_h : 0xffu;
+}
+
+static void
+dma_page_high_out(uint16_t port, uint8_t val, void *priv)
+{
+    pc98_mb_t     *d  = (pc98_mb_t *) priv;
+    const unsigned ch = (unsigned) ((port - 0x0e05u) >> 1);
+    if (ch < 4u) {
+        dma[ch].page_h = val;
+        pc98_dma_reapply_page(d, ch);
+    }
+}
+
+static uint8_t
+dma_ext_ctrl_in(uint16_t port, void *priv)
+{
+    (void) port;
+    return ((const pc98_mb_t *) priv)->dma_ext_ctrl;
+}
+
+static void
+dma_ext_ctrl_out(uint16_t port, uint8_t val, void *priv)
+{
+    pc98_mb_t *d = (pc98_mb_t *) priv;
+    (void) port;
+    d->dma_ext_ctrl = val;
+    for (uint8_t ch = 0; ch < 4u; ch++) {
+        dma_set_pc98_ext_ctrl(ch, !!(val & (4u << ch)));
+        pc98_dma_reapply_page(d, ch);
+    }
+}
+
+static uint8_t
+dma_ext_misc_inb(uint16_t port, void *priv)
+{
+    const pc98_mb_t *d   = (const pc98_mb_t *) priv;
+    const uint16_t   reg = (port & 0x02u) ? d->dma_ext_0e02 : d->dma_ext_0e00;
+    return (uint8_t) ((port & 1u) ? (reg >> 8) : (reg & 0xffu));
+}
+
+static uint16_t
+dma_ext_misc_inw(uint16_t port, void *priv)
+{
+    const pc98_mb_t *d = (const pc98_mb_t *) priv;
+    return (port & 0x02u) ? d->dma_ext_0e02 : d->dma_ext_0e00;
+}
+
+static void
+dma_ext_misc_outb(uint16_t port, uint8_t val, void *priv)
+{
+    pc98_mb_t *d   = (pc98_mb_t *) priv;
+    uint16_t  *reg = (port & 0x02u) ? &d->dma_ext_0e02 : &d->dma_ext_0e00;
+    if (port & 1u)
+        *reg = (uint16_t) ((*reg & 0x00ffu) | ((uint16_t) val << 8));
+    else
+        *reg = (uint16_t) ((*reg & 0xff00u) | val);
+}
+
+static void
+dma_ext_misc_outw(uint16_t port, uint16_t val, void *priv)
+{
+    pc98_mb_t *d = (pc98_mb_t *) priv;
+    if (port & 0x02u)
+        d->dma_ext_0e02 = val;
+    else
+        d->dma_ext_0e00 = val;
 }
 
 extern void fdc_update_rates(fdc_t *fdc);
@@ -2964,10 +3090,13 @@ pc98_display_frequency_in(uint16_t port, void *priv)
 static void
 pc98_display_frequency_out(uint16_t port, uint8_t val, void *priv)
 {
+    pc98_mb_t *d = (pc98_mb_t *) priv;
     (void) port;
     /* Later PC-98 monitor-frequency selector. Bits 0..1 are writable;
-     * bit 7 stays low. The legacy renderer still uses its 24 kHz timing. */
-    ((pc98_mb_t *) priv)->display_frequency = val & 3u;
+     * bit 7 stays low. */
+    d->display_frequency = val & 3u;
+    if (d->video)
+        d->video->display_freq = d->display_frequency;
 }
 
 static uint8_t
@@ -3216,6 +3345,19 @@ pc98_install_io(pc98_mb_t *d)
     }
     io_sethandler(0x0439, 1, dma_access_ctrl_in, NULL, NULL,
                   dma_access_ctrl_out, NULL, NULL, d);
+    if (PC98_MODEL_IS_486(d->model)) {
+        io_sethandler(0x043b, 1, pc98_hole_15m_in, NULL, NULL,
+                      pc98_hole_15m_out, NULL, NULL, d);
+        io_sethandler(0x0e00, 2, dma_ext_misc_inb, dma_ext_misc_inw, NULL,
+                      dma_ext_misc_outb, dma_ext_misc_outw, NULL, d);
+        io_sethandler(0x0e02, 2, dma_ext_misc_inb, dma_ext_misc_inw, NULL,
+                      dma_ext_misc_outb, dma_ext_misc_outw, NULL, d);
+        for (uint16_t p = 0x0e05; p <= 0x0e0b; p += 2)
+            io_sethandler(p, 1, dma_page_high_in, NULL, NULL,
+                          dma_page_high_out, NULL, NULL, d);
+        io_sethandler(0x0e0f, 1, dma_ext_ctrl_in, NULL, NULL,
+                      dma_ext_ctrl_out, NULL, NULL, d);
+    }
 
     for (uint16_t p = 0x7fd9; p <= 0x7fdf; p += 2)
         io_sethandler(p, 1, ppi_mouse_in, NULL, NULL, ppi_mouse_out, NULL, NULL, d);
@@ -3228,6 +3370,8 @@ pc98_mb_reset(void *priv)
 {
     pc98_mb_t *d = (pc98_mb_t *) priv;
     d->sdip_bank = d->display_frequency = 0;
+    if (d->video)
+        d->video->display_freq = 0;
 
     /* Abort on the old physical route before the wrapper loses its route pin.
      * Motors remain off until firmware starts them after fdd_reset(). */
@@ -3266,14 +3410,24 @@ pc98_mb_reset(void *priv)
     pc98_rtc_reset(&d->rtc);
     d->rs_irq_mask = d->rs_irq_pending = 0;
     pc98_kbd_clear(d);
-    for (uint8_t ch = 0; ch < 4; ch++)
+    for (uint8_t ch = 0; ch < 4; ch++) {
+        dma[ch].page_h = 0;
         dma_set_pc98_autoinc(ch, 0);
+        dma_set_pc98_ext_ctrl(ch, 0);
+    }
+    d->dma_ext_ctrl = 0;
+    d->dma_ext_0e00 = 0;
+    d->dma_ext_0e02 = 0;
     /* NEC's normal DMA mode masks A23-A20 (0439h MSK=1).  Legacy disk
      * ROMs form the page byte with ROL segment,4 and can leave unrelated
      * segment bits in its upper nibble; those bits must not reach memory.
      * Software can clear MSK explicitly when it needs DMA above 1 MiB. */
     d->dma_access_ctrl = 0x04;
     dma_set_mask(0x000fffffu);
+    if (PC98_MODEL_IS_486(d->model)) {
+        d->hole_15m_ctrl = 0x00;
+        pc98_apply_15m_hole(d);
+    }
     pc98_pit_reset(d);
 
     if (d->fdc) {
