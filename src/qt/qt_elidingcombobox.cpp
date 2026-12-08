@@ -11,9 +11,58 @@
 #include "qt_elidingcombobox.hpp"
 
 #include <QAbstractItemView>
+#include <QLineEdit>
 #include <QScrollBar>
 #include <QStyleOptionComboBox>
+#include <QStyleOptionFrame>
 #include <QStylePainter>
+
+namespace {
+class ElidingLineEdit : public QLineEdit {
+public:
+    using QLineEdit::QLineEdit;
+
+protected:
+    void paintEvent(QPaintEvent *event) override
+    {
+        if (hasFocus() || text().isEmpty() || echoMode() != QLineEdit::Normal) {
+            QLineEdit::paintEvent(event);
+            return;
+        }
+
+        QStylePainter     painter(this);
+        QStyleOptionFrame option;
+        initStyleOption(&option);
+        painter.drawPrimitive(QStyle::PE_PanelLineEdit, option);
+
+        QRect rect = style()->subElementRect(QStyle::SE_LineEditContents, &option, this);
+        const QMargins margins = textMargins();
+        rect.adjust(margins.left() + 2, margins.top(), -margins.right() - 2, -margins.bottom());
+        if (isClearButtonEnabled()) {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0)
+            const int width = style()->pixelMetric(QStyle::PM_LineEditIconSize, nullptr, this) +
+                              style()->pixelMetric(QStyle::PM_LineEditIconMargin, nullptr, this) + 6;
+#else
+            const int iconSize = style()->pixelMetric(QStyle::PM_SmallIconSize, nullptr, this);
+            const int width = iconSize + (iconSize / 4) + 6;
+#endif
+            if (isLeftToRight())
+                rect.adjust(0, 0, -width, 0);
+            else
+                rect.adjust(width, 0, 0, 0);
+        }
+        const QString label = fontMetrics().elidedText(text(), Qt::ElideRight, qMax(0, rect.width()));
+        painter.drawItemText(rect, QStyle::visualAlignment(layoutDirection(), alignment()) | Qt::TextSingleLine,
+                             palette(), isEnabled(), label, QPalette::Text);
+    }
+};
+}
+
+EditableElidingComboBox::EditableElidingComboBox(QWidget *parent)
+    : ElidingComboBox(parent)
+{
+    setLineEdit(new ElidingLineEdit(this));
+}
 
 void
 ElidingComboBox::showPopup()

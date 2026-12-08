@@ -12,4 +12,9 @@ protected:
     void paintEvent(QPaintEvent *event) override;
 };
 
+class EditableElidingComboBox : public ElidingComboBox {
+public:
+    explicit EditableElidingComboBox(QWidget *parent = nullptr);
+};
+
 #endif // QT_ELIDINGCOMBOBOX_HPP
