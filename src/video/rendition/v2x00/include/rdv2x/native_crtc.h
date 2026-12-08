@@ -52,7 +52,7 @@ uint32_t rdv_native_crtc_active_frame_base(const rdv_native_crtc *c);
 typedef struct rdv_native_dac_ramp {
     uint32_t high[256], green[256], low[256];
     uint32_t key;
-    bool valid, linear565;
+    bool valid, linear565, linear8888;
 } rdv_native_dac_ramp;
 
 bool rdv_native_crtc_render_dac(const rdv_native_crtc *c, rdv_native_dac_ramp *ramp,

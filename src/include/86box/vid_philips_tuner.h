@@ -16,8 +16,10 @@ typedef enum philips_tuner_model_t {
 
 typedef struct philips_tuner_t philips_tuner_t;
 
+/* fm_radio fits the FM receiver to a tuner of a model that has none of its
+   own (the FM1236 always has it). */
 philips_tuner_t *philips_tuner_init(void *bus, uint8_t addr, philips_tuner_model_t model,
-                                   struct video_input_consumer_t *source);
+                                   struct video_input_consumer_t *source, bool fm_radio);
 void philips_tuner_close(philips_tuner_t *tuner);
 void philips_tuner_reset(philips_tuner_t *tuner);
 
@@ -34,5 +36,9 @@ bool philips_tuner_select(const philips_tuner_t *tuner, bool rf);
 /* The FM receiver, while the tuner is in FM mode (port P2); NULL otherwise
    and on tuners without FM. */
 struct fm_radio_receiver_t *philips_tuner_radio_receiver(const philips_tuner_t *tuner);
+
+/* Monotonically incremented whenever the tuner's divider, band/port, or
+   charge-pump control changes. */
+uint32_t philips_tuner_tune_generation(const philips_tuner_t *tuner);
 
 #endif /* EMU_VID_PHILIPS_TUNER_H */

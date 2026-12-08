@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-04 11:25+0000\n"
-"Last-Translator: Nelson Kerber Hennemann Filho <nelsonhf@outlook.com>\n"
+"PO-Revision-Date: 2026-12-08 07:25+0000\n"
+"Last-Translator: Alexander Babikov <lemondrops358@gmail.com>\n"
 "Language-Team: Portuguese (Brazil) <https://weblate.86box.net/projects/86box/"
 "86box/pt_BR/>\n"
 "Language: pt-BR\n"
@@ -97,32 +97,8 @@ msgstr "F&ator de redimensionamento da janela"
 msgid "&0.5x"
 msgstr "&0,5x"
 
-msgid "&1x"
-msgstr "&1x"
-
 msgid "1.&5x"
 msgstr "1,&5x"
-
-msgid "&2x"
-msgstr "&2x"
-
-msgid "&3x"
-msgstr "&3x"
-
-msgid "&4x"
-msgstr "&4x"
-
-msgid "&5x"
-msgstr "&5x"
-
-msgid "&6x"
-msgstr "&6x"
-
-msgid "&7x"
-msgstr "&7x"
-
-msgid "&8x"
-msgstr "&8x"
 
 msgid "Fi&lter method"
 msgstr "Método d&e filtragem"
@@ -207,6 +183,134 @@ msgstr "Alterar contraste para exibição monocromática"
 
 msgid "Disable pixel and line doubling"
 msgstr "Desativar a duplicação de pixels e linhas"
+
+msgid "Video capture card"
+msgstr "Placa de captura de vídeo"
+
+msgid "Video input"
+msgstr "Entrada de vídeo"
+
+msgid "Source:"
+msgstr "Fonte:"
+
+msgid "Field standard:"
+msgstr "Padrão de campo:"
+
+msgid "RF channel:"
+msgstr "Canal RF:"
+
+msgid "The channel TV tuners receive the video input on, as an RF modulator of the standard's region would output it, when no TV stations are set up."
+msgstr "Os sintonizadores de canal de TV recebem a entrada de vídeo como seria transmitido por um modulador de RF compatível com o padrão da região quando não há estações de TV configuradas."
+
+msgid "Aspect ratio:"
+msgstr "Proporção:"
+
+msgid "How pictures from images, video files and streams are fitted into the 4:3 video frame."
+msgstr "Como quadros de imagens, arquivos de vídeo e streams são ajustados no quadro de vídeo 4:3."
+
+msgid "Letterbox"
+msgstr "Letterbox"
+
+msgid "Stretch to 4:3"
+msgstr "Redimensionar para 4:3"
+
+msgid "Stretch to 16:9 with letterbox"
+msgstr "Redimensionar para 16:9 com letterbox"
+
+msgid "Image file:"
+msgstr "Arquivo de imagem:"
+
+msgid "Video file:"
+msgstr "Arquivo de vídeo:"
+
+msgid "Stream URL:"
+msgstr "URL do stream:"
+
+msgid "TV stations:"
+msgstr "Estações de TV:"
+
+msgid "TV Stations…"
+msgstr "Estações de TV…"
+
+msgid "Test pattern"
+msgstr "Padrão de teste"
+
+msgid "Image"
+msgstr "Imagem"
+
+msgid "Local video"
+msgstr "Vídeo local"
+
+msgid "Raw YUYV file"
+msgstr "Arquivo bruto YUYV"
+
+msgid "NTSC-Japan (NTSC-M-JP)"
+msgstr "NTSC-Japão (NTSC-M-JP)"
+
+msgid "%1 (%L2 fields/s)"
+msgstr "%1 (%L2 campos/s)"
+
+msgid "Images"
+msgstr "Imagens"
+
+msgid "Virtual TV stations received by emulated TV tuners,\nsuch as the ones on the 3dfx Voodoo3 3500 TV and Bt848 cards."
+msgstr ""
+"Estações de TV virtuais recebidas por sintonizadores de TV emulados,\n"
+"como os encontrados em placas 3dfx Voodoo3 3500 TV e Bt848."
+
+msgid "Raw YUYV video"
+msgstr "Vídeo bruto YUYV"
+
+msgid "Video files"
+msgstr "Arquivos de vídeo"
+
+msgid "Channel %1"
+msgstr "Canal %1"
+
+msgid "Cable %1"
+msgstr "Cabo %1"
+
+msgid "TV Stations"
+msgstr "Estações de TV"
+
+msgid "Stations broadcast to the emulated TV tuners of this machine, on the channels of the video standard set in the video input settings. Video files and network streams are decoded with FFmpeg. With no stations, the video input is broadcast on its RF channel."
+msgstr "Estações transmitem para os sintonizadores de TV emulados desta máquina, nos canais do padrão de vídeo escolhido nas configurações de entrada de vídeo. Arquivos de vídeo e streams de rede são decodificados com o FFmpeg. Sem estações, a entrada de vídeo é transmitida no seu canal RF."
+
+msgid "%1 (not in this standard)"
+msgstr "%1 (não neste padrão)"
+
+msgid "Video file"
+msgstr "Arquivo de vídeo"
+
+msgid "Image file"
+msgstr "Arquivo de imagem"
+
+msgid "Color bars, or #RRGGBB for a plain color"
+msgstr "Barras coloridas, ou #RRGGBB para uma cor única"
+
+msgid "The video input set in the display settings"
+msgstr "A entrada de vídeo escolhida nas configurações de tela"
+
+msgid "Select image"
+msgstr "Selecione imagem"
+
+msgid "Select video file"
+msgstr "Selecione arquivo de vídeo"
+
+msgid "Two stations are on %1. Give each station its own channel."
+msgstr "Duas estações estão em %1. Dê a cada estação seu próprio canal."
+
+msgid "%1 and %2 are on the same frequency. Give each station its own frequency."
+msgstr "%1 e %2 estão na mesma frequência. Dê a cada estação sua própria frequência."
+
+msgid "The station on %1 has nothing to broadcast. Choose its file, stream or image."
+msgstr "A estação em %1 não tem nada para transmitir. Escolha seu arquivo, stream ou imagem."
+
+msgid "The test pattern on %1 takes a color as #RRGGBB, or nothing for color bars."
+msgstr "O padrão de teste em %1 usa uma cor como #RRGGBB, ou nada para barras coloridas."
+
+msgid "The station on %1: %2"
+msgstr "A estação em %1: %2"
 
 msgid "&Media"
 msgstr "&Mídia"
@@ -562,6 +666,15 @@ msgstr "Voodoo:"
 msgid "Keyboard:"
 msgstr "Teclado:"
 
+msgid "Key repeat:"
+msgstr "Repetição de tecla:"
+
+msgid "Whether held keys repeat as the emulated keyboard repeats them, on emulated time, or as the host's key repeat sends them."
+msgstr "Define se teclas mantidas pressionadas se repetem conforme o teclado emulado as repete, no tempo emulado, ou se de acordo com a repetição enviada pelo hospedeiro."
+
+msgid "Emulated keyboard"
+msgstr "Teclado emulado"
+
 msgid "Keyboard"
 msgstr "Teclado"
 
@@ -640,6 +753,69 @@ msgstr "Nuked (mais preciso)"
 msgid "YMFM (faster)"
 msgstr "YMFM (mais rápido)"
 
+msgid "FM Radio Stations"
+msgstr "Estações de Rádio FM"
+
+msgid "Stations broadcast to the emulated FM tuners of this machine. Audio files and network streams are decoded with FFmpeg (set in the video input settings)."
+msgstr "Estações transmitem para os sintonizadores de FM emulados nesta máquina. Arquivos de vídeo e streams de rede são decodificados com o FFmpeg (escolhido nas configurações de entrada de vídeo)."
+
+msgid "Frequency (MHz)"
+msgstr "Frequência (MHz)"
+
+msgid "Program"
+msgstr "Programa"
+
+msgid "Stereo"
+msgstr "Estéreo"
+
+msgid "&Add"
+msgstr "&Adicionar"
+
+msgid "Audio file"
+msgstr "Arquivo de áudio"
+
+msgid "Network stream"
+msgstr "Stream de rede"
+
+msgid "Video input audio"
+msgstr "Áudio da entrada de vídeo"
+
+msgid "Test tone"
+msgstr "Tom de teste"
+
+msgid "Audio or video file"
+msgstr "Arquivo de áudio ou vídeo"
+
+msgid "Stream URL (http://, https://, rtp://…)"
+msgstr "URL do stream (http://, https://, rtp://…)"
+
+msgid "Audio of the video input set in the display settings"
+msgstr "Áudio da entrada de vídeo configurada nas configurações de tela"
+
+msgid "Tone frequency in Hz (1000 if empty)"
+msgstr "Frequência de tom em Hz (1000 se vazio)"
+
+msgid "Select audio file"
+msgstr "Selecione arquivo de áudio"
+
+msgid "Two stations are on %1 MHz. Give each station its own frequency."
+msgstr "Duas estações estão em %1 MHz. Dê a cada estação sua própria frequência."
+
+msgid "The station on %1 MHz has no file or stream to play."
+msgstr "A estação em %1 MHz não tem arquivo ou stream para tocar."
+
+msgid "FM radio stations:"
+msgstr "Estações de rádio FM:"
+
+msgid "FM Radio…"
+msgstr "Radio FM…"
+
+msgid "Virtual FM radio stations received by emulated FM tuners,\nsuch as the one on the 3dfx Voodoo3 3500 TV (NTSC)."
+msgstr ""
+"Estações de rádio FM virtuais recebidas pelos sintonizadores de FM emulados,"
+"\n"
+"como o encontrado na 3dfx Voodoo3 3500 TV (NTSC)."
+
 msgid "Internal LPT ECP DMA:"
 msgstr "DMA ECP LPT Interna:"
 
@@ -658,7 +834,7 @@ msgstr "Interface MKE/Panasonic"
 msgid "MKE/Panasonic interface (Creative)"
 msgstr "Interface MKE/Panasonic (Creative)"
 
-msgid "IDE Controller"
+msgid "IDE controller"
 msgstr "Controlador IDE"
 
 msgid "IDE Controller (Dual-Channel)"
@@ -1143,8 +1319,14 @@ msgstr "Outros dispositivos"
 msgid "Click to capture mouse"
 msgstr "Clique para capturar o mouse"
 
+msgid "Click to capture input"
+msgstr "Clique para capturar a entrada"
+
 msgid "Press %1 to release mouse"
 msgstr "Aperte %1 para liberar o mouse"
+
+msgid "Press %1 to release input"
+msgstr "Aperte %1 para liberar a entrada"
 
 msgid "Press %1 or middle button to release mouse"
 msgstr "Aperte %1 ou botão do meio para liberar o mouse"
@@ -1318,6 +1500,24 @@ msgstr "Bem-vindo ao 86Box!"
 
 msgid "Internal device"
 msgstr "Dispositivo interno"
+
+msgid "Do not touch unless you know what you're doing."
+msgstr "Não toque a não ser que saiba o que está fazendo."
+
+msgid "Clear a switch to use the corresponding datasheet behavior."
+msgstr "Desmarque uma opção para utilizar o comportamento correspondente definido no datasheet."
+
+msgid "I know what I'm doing"
+msgstr "Eu sei o que estou fazendo"
+
+msgid "Driver compatibility"
+msgstr "Compatibilidade de driver"
+
+msgid "Advanced settings differ from their defaults."
+msgstr "As configurações avançadas são diferentes dos seus padrões."
+
+msgid "NEC PC-9872 mouse"
+msgstr "Mouse NEC PC-9872"
 
 msgid "External"
 msgstr "Externo"
@@ -1513,6 +1713,87 @@ msgstr "Ignorar verificações de temporizador da BIOS (atualizações de CPU)"
 
 msgid "Override CPU type in BDA (0480h)"
 msgstr "Substituir tipo de CPU no BDA (0480h)"
+
+msgid "NEC PC-9801-27 SASI interface"
+msgstr "Interface SASI NEC PC-9801-27"
+
+msgid "I/O base"
+msgstr "Base I/O"
+
+msgid "FreeDOS(98) boot compatibility"
+msgstr "Compatibilidade de inicialização FreeDOS(98)"
+
+msgid "Unit 0 drive type switches"
+msgstr "Chaves de tipo de drive da unidade 0"
+
+msgid "Automatic from image"
+msgstr "Automático da imagem"
+
+msgid "Disconnected"
+msgstr "Desconectado"
+
+msgid "Unit 1 drive type switches"
+msgstr "Chaves de tipo de drive da unidade 1"
+
+msgid "BIOS ROM address switches"
+msgstr "Chaves de endereço da ROM BIOS"
+
+msgid "Board ROM (8 KiB, two chips required)"
+msgstr "Placa de ROM (8 KiB, dois chips requeridos)"
+
+msgid "IRQ 13 (PC-98 mouse clock)"
+msgstr "IRQ 13 (clock do mouse PC-98)"
+
+msgid "Host SCSI ID"
+msgstr "ID Host SCSI"
+
+msgid "DMA channel"
+msgstr "Canal DMA"
+
+msgid "Channel 0"
+msgstr "Canal 0"
+
+msgid "Channel 2"
+msgstr "Canal 2"
+
+msgid "Channel 3"
+msgstr "Canal 3"
+
+msgid "Port base (JP6A4)"
+msgstr "Base da porta (JP6A4)"
+
+msgid "Interrupt level (JP6A1/JP6A3)"
+msgstr "Nível de interrupção (JP6A1/JP6A3)"
+
+msgid "Sound BIOS address (JP6A2)"
+msgstr "Endereço do BIOS de som (JP6A2)"
+
+msgid "Port base (SW1)"
+msgstr "Base da porta (SW1)"
+
+msgid "Interrupt level (SW3/SW4)"
+msgstr "Nível de interrupção (SW3/SW4)"
+
+msgid "Chibi-oto ADPCM memory (256 KiB)"
+msgstr "Memória ADPCM Chibi-oto (256 KiB)"
+
+msgid "Sound BIOS at CC000H (SW2)"
+msgstr "BIOS de som em CC000H (SW2)"
+
+msgid "Port base"
+msgstr "Base da porta"
+
+msgid "Interrupt level"
+msgstr "Nível de interrupção"
+
+msgid "Sound BIOS address"
+msgstr "Endereço do BIOS de som"
+
+msgid "20 MB (8-head)"
+msgstr "20 MB (8-cabeças)"
+
+msgid "20 MB (4-head)"
+msgstr "20 MB (4-cabeças)"
 
 msgid "Graphics GDC clock (SW2-8)"
 msgstr "Clock de Gráficos GDC (SW2-8)"
@@ -2253,7 +2534,7 @@ msgid "Open screenshots &folder…"
 msgstr "Ab&rir pasta de capturas de tela…"
 
 msgid "Appl&y fullscreen stretch mode when maximized"
-msgstr "Apl&icar modo de ampliação em tela cheia quando maximizado"
+msgstr "Apl&icar modo de redimensionamento em tela cheia quando maximizado"
 
 msgid "&Cursor/Puck"
 msgstr "&Cursor/Puck"
@@ -3749,7 +4030,7 @@ msgid "OpenGL input scale"
 msgstr "Escala de entrada do OpenGL"
 
 msgid "OpenGL input stretch mode"
-msgstr "Modo de expansão de entrada do OpenGL"
+msgstr "Modo de redimensionamento de entrada do OpenGL"
 
 msgid "Color scheme"
 msgstr "Esquema de cores"
@@ -4739,12 +5020,6 @@ msgstr "Tamanho personalizado:"
 msgid "None (blank)"
 msgstr "Nenhum (em branco)"
 
-msgid "FAT16"
-msgstr "FAT16"
-
-msgid "FAT32"
-msgstr "FAT32"
-
 msgid "Format:"
 msgstr "Formato:"
 
@@ -4796,6 +5071,12 @@ msgstr "Estas configurações são necessárias apenas por software que depende 
 msgid "Track FPU instruction and data pointers"
 msgstr "Rastrear instruções e ponteiros de dados de FPU"
 
+msgid "Runs the 8088, 8086, V20 and V30 on the older 86Box cores instead of the cycle-exact XTCE ones. Faster and less accurate."
+msgstr "Executa o 8088, 8086, V20 e V30 nos núcleos antigos do 86Box ao invés dos núcleos XTCE de ciclo exato. Mais rápidos e menos precisos."
+
+msgid "Use the legacy 8088/8086/V20/V30 cores"
+msgstr "Usar os núcleos 8088/8086/V20/V30 legados"
+
 msgid "How the emulated programmable interval timer (PIT) works.\nSome software reads its counters for precise timing.\n\nAuto: Chooses the recommended mode for the selected machine.\nAccurate: Advances the counters on every tick like the real chip, but is slower.\nFast: Only updates the counters on demand, which may break timing-sensitive software."
 msgstr "Como o temporizador de intervalo programado (PIT) funciona.\nAlguns programas leem seus contadores para temporização precisa.\n\nAutomático: Escolhe o modo recomendado para a máquina selecionada.\nPreciso: Avança os contadores a cada ciclo como o chip real, mas é mais lento.\nRápido: Atualiza os contadores apenas sob demanda, o que pode quebrar programas que sejam sensíveis a temporização."
 
@@ -4813,3 +5094,957 @@ msgstr "Mantém atualizados, no código recompilado, os ponteiros para a última
 
 msgid "Makes breakpoints set in the debug registers (DR0 to DR7) trigger on 486 and later processors. Only needed by debuggers and software that relies on them."
 msgstr "Faz com que os breakpoints definidos nos registradores de depuração (DR0 a DR7) sejam acionados em processadores 486 e posteriores. Necessário apenas para depuradores e softwares que dependem deles."
+
+msgid "Invalid disk image header or unsupported sector size."
+msgstr "Cabeçalho de imagem de disco inválida ou tamanho de setor não suportado."
+
+msgid "&Use Host Floppy Drive"
+msgstr "&Usar Drive de Disquete do Hospedeiro"
+
+msgid "Drive not empty"
+msgstr "Drive não vazio"
+
+msgid "The drive must be empty to add a blank disc."
+msgstr "O drive precisa estar vazio para adicionar um disco em branco."
+
+msgid "Length (hex bytes, up to 4 GiB):"
+msgstr "Comprimento (bytes hex, até 4 GiB):"
+
+msgid "The length must be a hex number from 1 to 100000000."
+msgstr "O comprimento precisa ser um número hex de 1 até 100000000."
+
+msgid "Tape type:"
+msgstr "Tipo de fita:"
+
+msgid "FFmpeg executable:"
+msgstr "Executável FFmpeg:"
+
+msgid "Leave blank to find FFmpeg on the system PATH."
+msgstr "Deixe em branco para encontrar o FFmpeg no PATH do sistema."
+
+msgid "Executables"
+msgstr "Executáveis"
+
+msgid "Audio backend:"
+msgstr "Backend de áudio:"
+
+msgid "Host bridge"
+msgstr "Ponte de host"
+
+msgid "Second host bridge"
+msgstr "Segunda ponte de host"
+
+msgid "AGP bridge"
+msgstr "Ponte AGP"
+
+msgid "ISA/LPC bridge"
+msgstr "Ponte ISA/LPC"
+
+msgid "Power management"
+msgstr "Gerenciamento de energia"
+
+msgid "USB controller"
+msgstr "Controlador USB"
+
+msgid "AGP card"
+msgstr "Placa AGP"
+
+msgid "Add-in card"
+msgstr "Placa de expansão"
+
+msgid "Video card"
+msgstr "Placa de vídeo"
+
+msgid "Hangul card"
+msgstr "Placa Hangul"
+
+msgid "IDE card"
+msgstr "Placa IDE"
+
+msgid "SCSI card"
+msgstr "Placa SCSI"
+
+msgid "Sound card"
+msgstr "Placa de som"
+
+msgid "Modem"
+msgstr "Modem"
+
+msgid "Network card"
+msgstr "Placa de rede"
+
+msgid "Serial card"
+msgstr "Placa serial"
+
+msgid "USB card"
+msgstr "Placa USB"
+
+msgid "PCI bridge"
+msgstr "Ponte PCI"
+
+msgid "Unknown"
+msgstr "Desconhecido"
+
+msgid "Select an image file."
+msgstr "Selecione um arquivo de imagem."
+
+msgid "Image file was not found."
+msgstr "Arquivo de imagem não encontrado."
+
+msgid "Cannot decode image: %1"
+msgstr "Não foi possível decodificar a imagem: %1"
+
+msgid "FFmpeg executable was not found. Set its path in Preferences under Emulator."
+msgstr "Executável FFmpeg não encontrado. Defina o caminho dele em Preferências, na seção Emulador."
+
+msgid "Enter a valid stream URL."
+msgstr "Insira um URL de stream válido."
+
+msgid "Video file was not found."
+msgstr "O arquivo de vídeo não foi encontrado."
+
+msgid "Unsupported video input mode."
+msgstr "Modo de entrada de vídeo não suportado."
+
+msgid "Port Forwarding…"
+msgstr "Encaminhamento de Porta…"
+
+msgid "SLiRP Port Forwarding (Adapter %1)"
+msgstr "Encaminhamento de Porta SLiRP (Adaptador %1)"
+
+msgid "Protocol"
+msgstr "Protocolo"
+
+msgid "External port"
+msgstr "Porta externa"
+
+msgid "Internal port"
+msgstr "Porta interna"
+
+msgid "Master"
+msgstr "Mestre"
+
+msgid "&Continue"
+msgstr "&Continuar"
+
+msgid "Slang shaders"
+msgstr "Shaders slang"
+
+msgid "Slang Error"
+msgstr "Erro slang"
+
+msgid "Vérité Debug"
+msgstr "Depuração Vérité"
+
+msgid "Dynarec Settings…"
+msgstr "Configurações Dynarec…"
+
+msgid "Vérité Dynarec Settings"
+msgstr "Configurações Vérité Dynarec"
+
+msgid "Force interpreter"
+msgstr "Forçar interpretador"
+
+msgid "Direct block chaining"
+msgstr "Encadeamento direto de blocos"
+
+msgid "Compile self-loops"
+msgstr "Compilar self-loops"
+
+msgid "Optimize intermediate code"
+msgstr "Otimizar código intermediário"
+
+msgid "Maximum instructions per block"
+msgstr "Máximo de instruções por bloco"
+
+msgid "Allow one depth step in multipass blending"
+msgstr "Permitir um nível de profundidade na mesclagem de múltiplas passadas"
+
+msgid "Clock Overrides…"
+msgstr "Substituições de Clock…"
+
+msgid "Vérité Clock Overrides"
+msgstr "Substituições de Clock Vérité"
+
+msgid "Guest PLL"
+msgstr "PLL do convidado"
+
+msgid "RISC clock (SClk)"
+msgstr "Clock RISC (SClk)"
+
+msgid "Memory clock (MClk)"
+msgstr "Clock de memória (MClk)"
+
+msgid "Native pixel clock (PClk)"
+msgstr "Clock de pixel nativo (PClk)"
+
+msgid "Log Dynarec Statistics"
+msgstr "Registrar estatísticas do Dynarec"
+
+msgid "Disable APIC"
+msgstr "Desabilita APIC"
+
+msgid "Base memory"
+msgstr "Memória base"
+
+msgid "Clock 1"
+msgstr "Clock 1"
+
+msgid "Clock 2"
+msgstr "Clock 2"
+
+msgid "Chain address"
+msgstr "Encadear endereço"
+
+msgid "Unit 0"
+msgstr "Unidade 0"
+
+msgid "Unit 1"
+msgstr "Unidade 1"
+
+msgid "Unit 2"
+msgstr "Unidade 2"
+
+msgid "Unit 3"
+msgstr "Unidade 3"
+
+msgid "Power-off delay (ms)"
+msgstr "Atraso de desligamento (ms)"
+
+msgid "Raise system suspend NMI when enabled"
+msgstr "Elevar NMI de suspensão do sistema quando ativado"
+
+msgid "Plug and Play"
+msgstr "Plug and Play"
+
+msgid "Chipset register address (JP3)"
+msgstr "Endereço de registrador do chipset (JP3)"
+
+msgid "IDE channel (JP4)"
+msgstr "Canal IDE (JP4)"
+
+msgid "Primary"
+msgstr "Primário"
+
+msgid "Secondary"
+msgstr "Secundário"
+
+msgid "Channel IRQ (JP15)"
+msgstr "Canal IRQ (JP15)"
+
+msgid "Enable secondary controller"
+msgstr "Habilita controlador secundário"
+
+msgid "Secondary controller IRQ"
+msgstr "IRQ do controlador secundário"
+
+msgid "Secondary controller DMA"
+msgstr "DMA do controlador secundário"
+
+msgid "Floppy controller enabled (jumper)"
+msgstr "Controlador de disquete habilitado (jumper)"
+
+msgid "Zero wait state"
+msgstr "Estado de espera zero"
+
+msgid "Write to the file immediately"
+msgstr "Escrever imediatamente para o arquivo"
+
+msgid "Connection handshake sounds"
+msgstr "Sons de handshake da conexão"
+
+msgid "Simple"
+msgstr "Simples"
+
+msgid "Full (answer tone, negotiation and training)"
+msgstr "Completo (tom de resposta, negociação e treinamento)"
+
+msgid "Fax and voice AT class support"
+msgstr "Suporte a classe de Fax e voz AT"
+
+msgid "Class 0"
+msgstr "Classe 0"
+
+msgid "Class 1"
+msgstr "Classe 1"
+
+msgid "Class 0 + Class 1"
+msgstr "Classe 0 + Classe 1"
+
+msgid "Class 8 (voice)"
+msgstr "Classe 8 (voz)"
+
+msgid "Class 0 + Class 8"
+msgstr "Classe 0 + Classe 8"
+
+msgid "Class 0 + Class 1 + Class 8"
+msgstr "Classe 0 + Classe 1 + Classe 8"
+
+msgid "PPP authentication"
+msgstr "Autenticação PPP"
+
+msgid "MPPE key strength policy"
+msgstr "Política de força da chave MPPE"
+
+msgid "Required (strongest offered)"
+msgstr "Requerido (o mais forte oferecido)"
+
+msgid "40+56-Bit (require 40-Bit)"
+msgstr "40+56-Bit (requer 40-Bit)"
+
+msgid "40+128-Bit (require 40-Bit)"
+msgstr "40+128-Bit (requer 40-Bit)"
+
+msgid "56+128-Bit (require 56-Bit)"
+msgstr "56+128-Bit (requer 56-Bit)"
+
+msgid "40+56+128-Bit (require 40-Bit)"
+msgstr "40+56+128-Bit (requer 40-Bit)"
+
+msgid "PPP payload compression"
+msgstr "Compressão do payload PPP"
+
+msgid "Prefer Stac LZS Extended to MPPC"
+msgstr ""
+
+msgid "Prefer MPPC to Stac LZS Extended"
+msgstr ""
+
+msgid "Prefer Predictor Type 1 to Stac LZS Extended / MPPC"
+msgstr ""
+
+msgid "CCP negotiation mode"
+msgstr "Modo de negociação CCP"
+
+msgid "Disabled (skip CCP phase entirely)"
+msgstr "Desabilitado (ignora totalmente a fase CCP)"
+
+msgid "Passive (respond to peer requests only)"
+msgstr "Passivo (responde a requisições do par apenas)"
+
+msgid "IPCP header compression"
+msgstr "Compressão de cabeçalho IPCP"
+
+msgid "Allow VJ TCP/IP header compression (slot IDs compression allowed)"
+msgstr ""
+
+msgid "Require VJ TCP/IP header compression (compress slot IDs disabled)"
+msgstr ""
+
+msgid "MPPE key state mode"
+msgstr ""
+
+msgid "Offer stateless"
+msgstr ""
+
+msgid "Offer stateful"
+msgstr ""
+
+msgid "Require stateless"
+msgstr ""
+
+msgid "Require stateful"
+msgstr ""
+
+msgid "Auto-negotiate (stateless preferred, stateful fallback)"
+msgstr ""
+
+msgid "Auto-negotiate (stateful preferred, stateless fallback)"
+msgstr ""
+
+msgid "MPPE specification format"
+msgstr "Formato da especificação MPPE"
+
+msgid "Standard MS-MPPE (RFC 3078 / Type 18)"
+msgstr "MS-MPPE padrão (RFC 3078 / Tipo 18)"
+
+msgid "Legacy draft MPPE (40/128-bit only, tolerate obsolete D bit)"
+msgstr ""
+
+msgid "LCP address/control field compression (ACFC)"
+msgstr ""
+
+msgid "Disabled (always send 2-byte header 0xFF03)"
+msgstr ""
+
+msgid "Offer ACFC"
+msgstr ""
+
+msgid "Require ACFC"
+msgstr ""
+
+msgid "LCP protocol field compression (PFC)"
+msgstr ""
+
+msgid "Disabled (always send 2-byte protocol ID)"
+msgstr ""
+
+msgid "Offer PFC (compress 0x0021 to 0x21)"
+msgstr ""
+
+msgid "Require PFC"
+msgstr ""
+
+msgid "IPCP DNS/WINS information delivery"
+msgstr ""
+
+msgid "Don't supply name servers"
+msgstr ""
+
+msgid "Offer primary/secondary DNS & WINS"
+msgstr ""
+
+msgid "Require client to accept primary/secondary DNS & WINS"
+msgstr ""
+
+msgid "PPP Numbered-Mode (RFC 1663 reliable link)"
+msgstr ""
+
+msgid "Automatic (when the peer asks)"
+msgstr ""
+
+msgid "Enabled (request and accept)"
+msgstr ""
+
+msgid "PPP Numbered-Mode window"
+msgstr ""
+
+msgid "1 frame (modulo 8)"
+msgstr ""
+
+msgid "3 frames (modulo 8)"
+msgstr ""
+
+msgid "7 frames (modulo 8)"
+msgstr ""
+
+msgid "PPP Self-Describing-Pad (RFC 1570)"
+msgstr ""
+
+msgid "Pad when the peer asks"
+msgstr ""
+
+msgid "Request and pad when asked"
+msgstr ""
+
+msgid "PPP Callback delay"
+msgstr ""
+
+msgid "2 seconds"
+msgstr "2 segundos"
+
+msgid "5 seconds"
+msgstr "5 segundos"
+
+msgid "PPP Link Quality Monitoring (RFC 1989)"
+msgstr ""
+
+msgid "Report when the peer asks"
+msgstr ""
+
+msgid "Request and report"
+msgstr ""
+
+msgid "PPP FCS-Alternatives (32-bit FCS)"
+msgstr ""
+
+msgid "Disabled (16-bit FCS)"
+msgstr ""
+
+msgid "Accept when the peer asks"
+msgstr ""
+
+msgid "Offer 32-bit FCS"
+msgstr ""
+
+msgid "PPP Compound-Frames (RFC 1570, receive)"
+msgstr ""
+
+msgid "Accept (also enables Self-Describing-Pad)"
+msgstr ""
+
+msgid "Raw SPP with handshaking"
+msgstr ""
+
+msgid "Command set (DS1-1,2)"
+msgstr ""
+
+msgid "Data format (DS1-3)"
+msgstr ""
+
+msgid "Command set default"
+msgstr ""
+
+msgid "Binary"
+msgstr "Binário"
+
+msgid "Operation mode (DS1-4,5)"
+msgstr ""
+
+msgid "Point"
+msgstr ""
+
+msgid "Suppressed"
+msgstr ""
+
+msgid "Switch stream"
+msgstr ""
+
+msgid "Stream"
+msgstr ""
+
+msgid "Remote request"
+msgstr ""
+
+msgid "Origin type (DS1-6)"
+msgstr ""
+
+msgid "Absolute"
+msgstr "Absoluto"
+
+msgid "Relative"
+msgstr "Relativo"
+
+msgid "Unit of measure (DS1-7)"
+msgstr ""
+
+msgid "Inches"
+msgstr "Polegadas"
+
+msgid "Millimeters"
+msgstr "Milímetros"
+
+msgid "Always transmit (DS1-8)"
+msgstr ""
+
+msgid "Baud rate (DS2-1..3)"
+msgstr ""
+
+msgid "Parity (DS2-4,5)"
+msgstr ""
+
+msgid "Odd"
+msgstr "Ímpar"
+
+msgid "Even"
+msgstr "Par"
+
+msgid "Stop bits (DS2-6)"
+msgstr ""
+
+msgid "DSR monitor (DS2-7)"
+msgstr ""
+
+msgid "Data length (DS2-8)"
+msgstr ""
+
+msgid "7 bits"
+msgstr "7 bits"
+
+msgid "8 bits"
+msgstr "8 bits"
+
+msgid "Transfer rate (DS3-1..3)"
+msgstr ""
+
+msgid "Maximum"
+msgstr "Máximo"
+
+msgid "Origin location (DS3-4)"
+msgstr ""
+
+msgid "Upper left"
+msgstr "Superior esquerdo"
+
+msgid "Lower left"
+msgstr "Inferior esquerdo"
+
+msgid "Data terminator (DS3-6,7)"
+msgstr ""
+
+msgid "Resolution (Bit Pad Two / MM)"
+msgstr ""
+
+msgid "Cursor output code (Bit Pad Two)"
+msgstr ""
+
+msgid "Output A"
+msgstr "Saída A"
+
+msgid "Output B"
+msgstr "Saída B"
+
+msgid "JP1: Manufacturing mode"
+msgstr "JP1: Modo do fabricante"
+
+msgid "JP2: Redirect console to COM2"
+msgstr "JP2: Redirecionar console para a COM2"
+
+msgid "JP3: Enable flash write"
+msgstr "JP3: Habilitar escrita flash"
+
+msgid "JP4: Reduced clock rate"
+msgstr "JP4: Taxa de clock reduzida"
+
+msgid "JP5: User jumper"
+msgstr "JP5: Jumper do usuário"
+
+msgid "Initialize EISA configuration store"
+msgstr "Inicializar armazenamento de configuração EISA"
+
+msgid "External cache"
+msgstr "Cache externo"
+
+msgid "Boot logo"
+msgstr "Logo de boot"
+
+msgid "Logo 2"
+msgstr "Logo 2"
+
+msgid "Logo 3"
+msgstr "Logo 3"
+
+msgid "Memory card inserted"
+msgstr "Cartão de memória inserido"
+
+msgid "Backlit LCD"
+msgstr "LCD retroiluminado"
+
+msgid "Improved-contrast LCD"
+msgstr "LCD de contraste aprimorado"
+
+msgid "IBM 5144 monochrome CRT"
+msgstr "CRT IBM 5144 monocromático"
+
+msgid "IBM 5145 color CRT"
+msgstr "CRT IBM 5145 colorido"
+
+msgid "TV connector 8285989 (composite)"
+msgstr "Conector de TV 8285989 (composto)"
+
+msgid "Composite model"
+msgstr "Modelo de composto"
+
+msgid "Old CGA"
+msgstr "CGA antigo"
+
+msgid "New CGA"
+msgstr "CGA novo"
+
+msgid "Serial/parallel adapter"
+msgstr "Adaptador serial/paralelo"
+
+msgid "Clock option"
+msgstr "Opção de clock"
+
+msgid "Japanese (Font 16)"
+msgstr "Japonês (Fonte 16)"
+
+msgid "Japanese (Font 24)"
+msgstr "Japonês (Fonte 24)"
+
+msgid "Japanese (5250 Emulation)"
+msgstr "Japonês (Emulação 5250)"
+
+msgid "Simplified Chinese (Font 24)"
+msgstr "Chinês simplificado (Fonte 24)"
+
+msgid "A (Font 16)"
+msgstr "A (Fonte 16)"
+
+msgid "B (Font 24)"
+msgstr "B (Fonte 24)"
+
+msgid "EISA slot"
+msgstr "Slot EISA"
+
+msgid "Slot 1"
+msgstr "Slot 1"
+
+msgid "Slot 2"
+msgstr "Slot 2"
+
+msgid "Slot 3"
+msgstr "Slot 3"
+
+msgid "Slot 4"
+msgstr "Slot 4"
+
+msgid "Boot ROM"
+msgstr "ROM de boot"
+
+msgid "Duplex (EEPROM)"
+msgstr "Duplex (EEPROM)"
+
+msgid "Half duplex"
+msgstr "Half duplex"
+
+msgid "Full duplex (10BASE-T)"
+msgstr "Full duplex (10BASE-T)"
+
+msgid "Full duplex (10BASE-T and AUI)"
+msgstr "Full duplex (10BASE-T e AUI)"
+
+msgid "Enable SCSI BIOS"
+msgstr "Habilita BIOS SCSI"
+
+msgid "Daughter card address"
+msgstr ""
+
+msgid "Daughter card IRQ"
+msgstr ""
+
+msgid "Daughter card DMA"
+msgstr ""
+
+msgid "Enable IDE (secondary channel)"
+msgstr "Habilita IDE (canal secundário)"
+
+msgid "Enable MPU-401"
+msgstr "Habilita MPU-401"
+
+msgid "Chip revision"
+msgstr "Revisão de chip"
+
+msgid "Pass MIDI to external output"
+msgstr ""
+
+msgid "Enable SCSI"
+msgstr "Habilita SCSI"
+
+msgid "Wave port"
+msgstr "Porta wave"
+
+msgid "Mix rear channels into the stereo output"
+msgstr "Mixar canais traseiros na saída estéreo"
+
+msgid "Game port"
+msgstr "Porta de jogo"
+
+msgid "Write diagnostic log"
+msgstr ""
+
+msgid "Write register trace (Warning: Very large!)"
+msgstr ""
+
+msgid "16-bit recording daughter card"
+msgstr ""
+
+msgid "IBM 5272 color"
+msgstr "IBM 5272 colorido"
+
+msgid "IBM 5151 monochrome"
+msgstr "IBM 5151 monocromático"
+
+msgid "Monochrome display type"
+msgstr "Tipo de monitor monocromático"
+
+msgid "White"
+msgstr "Branco"
+
+msgid "All Points Addressable board"
+msgstr ""
+
+msgid "Bus width"
+msgstr "Tamanho do bus"
+
+msgid "Assigned by the BIOS"
+msgstr ""
+
+msgid "Coprocessor bus I/O width (JU1)"
+msgstr ""
+
+msgid "8-bit (top pins closed - required for XT-class 8-bit slots)"
+msgstr ""
+
+msgid "GPU raster backend (uses 1 render thread)"
+msgstr "Backend de rasterização por GPU (usa 1 thread de renderização)"
+
+msgid "Off (CPU renderer)"
+msgstr "Desligado (renderizador CPU)"
+
+msgid "Video capture"
+msgstr "Captura de vídeo"
+
+msgid "Direct V-Port input"
+msgstr ""
+
+msgid "Memory option"
+msgstr ""
+
+msgid "None (GB1024)"
+msgstr ""
+
+msgid "Onboard LCD bus"
+msgstr ""
+
+msgid "Wiring"
+msgstr ""
+
+msgid "4-bit"
+msgstr ""
+
+msgid "Columns"
+msgstr "Colunas"
+
+msgid "Rows"
+msgstr "Linhas"
+
+msgid "Blue"
+msgstr "Azul"
+
+msgid "Dot spacing"
+msgstr ""
+
+msgid "Panel"
+msgstr "Painel"
+
+msgid "Dark background, bright text"
+msgstr "Fundo escuro, texto claro"
+
+msgid "Bright background, dark text"
+msgstr "Fundo claro, texto escuro"
+
+msgid "Power Graphic window"
+msgstr ""
+
+msgid "PCB revision"
+msgstr "Revisão de PCB"
+
+msgid "Product ID low bits strap"
+msgstr ""
+
+msgid "Diagnostic log"
+msgstr ""
+
+msgid "Summary"
+msgstr "Sumário"
+
+msgid "Registers"
+msgstr "Registradores"
+
+msgid "Everything (slow)"
+msgstr ""
+
+msgid "Video BIOS"
+msgstr "BIOS de vídeo"
+
+msgid "Board"
+msgstr "Placa"
+
+msgid "Chip"
+msgstr "Chip"
+
+msgid "PCX2 REVISION register"
+msgstr ""
+
+msgid "PCI revision ID"
+msgstr ""
+
+msgid "Subsystem vendor ID"
+msgstr ""
+
+msgid "Subsystem ID"
+msgstr ""
+
+msgid "Interrupt acknowledge"
+msgstr ""
+
+msgid "Reading INTSTATUS clears it (measured)"
+msgstr ""
+
+msgid "Writing 1 to INTSTATUS"
+msgstr ""
+
+msgid "SOFTRESET clears it"
+msgstr ""
+
+msgid "Render time (microseconds)"
+msgstr ""
+
+msgid "Debug: draw a marker tile at the frame origin"
+msgstr ""
+
+msgid "Logging"
+msgstr ""
+
+msgid "Summary and speed every 100 frames"
+msgstr ""
+
+msgid "Every render and interrupt"
+msgstr ""
+
+msgid "Every register access"
+msgstr ""
+
+msgid "Dump N frames to powervr_dumps"
+msgstr ""
+
+msgid "Start dumping at frame"
+msgstr ""
+
+msgid "S3 Scenic/MX2 MPEG decoder"
+msgstr ""
+
+msgid "Scenic/MX2 video digitizer"
+msgstr ""
+
+msgid "Direct LPB input"
+msgstr ""
+
+msgid "Video input digitizer"
+msgstr ""
+
+msgid "Graphics Card"
+msgstr ""
+
+msgid "Graphics Adapter"
+msgstr ""
+
+msgid "Color Graphics Option"
+msgstr ""
+
+msgid "Video input decoder"
+msgstr ""
+
+msgid "Model experimental RISC cache timing"
+msgstr ""
+
+msgid "Model shared VRAM timing"
+msgstr ""
+
+msgid "Model native RISC cache timing"
+msgstr ""
+
+msgid "Keep DMA enabled across card soft reset"
+msgstr ""
+
+msgid "Allow packed RGB palette reads"
+msgstr ""
+
+msgid "Enable VPX 3225D video pixel decoder"
+msgstr ""
+
+msgid "16-bit (bottom pins closed - AT-class 16-bit slots only)"
+msgstr ""
+
+msgid "A00 (Japanese)"
+msgstr "A00 (Japonês)"
+
+msgid "A02 (European)"
+msgstr "A02 (Europeu)"
+
+msgid "FM radio"
+msgstr "Rádio FM"
+
+msgid "Odd raster brightness (200-line mode)"
+msgstr ""
+
+msgid "Linear interpolation (200-line graphics)"
+msgstr ""
+
+msgid "0% (black)"
+msgstr ""
+
+msgid "OpenAL Soft on %1"
+msgstr ""

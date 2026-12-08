@@ -149,10 +149,12 @@ pc98_26k_in(uint16_t port, void *priv)
     if (port & 1u)
         return 0xffu;
 
-    if ((index == 1) && (dev->opn_addr == 0x0e))
-        pc98_opn_set_port_a(dev->opn,
-                            pc98_sound_joystick(pc98_opn_get_port_b(dev->opn),
-                                                pc98_26k_irq_pa_bits[dev->int_level]));
+    if ((index == 1) && (dev->opn_addr == 0x0e)) {
+        const uint8_t port_b = pc98_opn_get_port_b(dev->opn);
+        /* OUTE (D7) releases the joystick lines. LNSL (D6) selects the connector. */
+        const uint8_t joystick = (port_b & 0x80u) ? pc98_sound_joystick((port_b >> 6) & 1u) : 0x3fu;
+        pc98_opn_set_port_a(dev->opn, joystick | pc98_26k_irq_pa_bits[dev->int_level]);
+    }
     val = pc98_opn_read(dev->opn, index);
     if ((index == 1) && (dev->opn_addr == 0x0e)) {
         /* The same jumpers drive Port A and the physical interrupt line. */

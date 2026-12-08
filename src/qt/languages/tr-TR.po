@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-11-26 19:44+0000\n"
+"PO-Revision-Date: 2026-12-06 11:41+0000\n"
 "Last-Translator: Hisuzu <185547947+sentogahara@users.noreply.github.com>\n"
 "Language-Team: Turkish <https://weblate.86box.net/projects/86box/86box/tr/>\n"
 "Language: tr-TR\n"
@@ -16,10 +16,10 @@ msgid "&Action"
 msgstr "&Eylem"
 
 msgid "&Keyboard requires capture"
-msgstr "&Klavye sadece fare yakalandığında çalışsın"
+msgstr "&Klavye yakalama gerektirsin"
 
 msgid "&Right CTRL is left ALT"
-msgstr "&Sağ CTRL tuşunu sol ALT tuşuna ata"
+msgstr "&Sağ CTRL yerine sol ALT"
 
 msgid "&Hard reset"
 msgstr "Yeniden başlamaya &zorla"
@@ -96,32 +96,8 @@ msgstr "Pencere &boyut ölçeği"
 msgid "&0.5x"
 msgstr "&0.5x"
 
-msgid "&1x"
-msgstr "&1x"
-
 msgid "1.&5x"
 msgstr "1.&5x"
-
-msgid "&2x"
-msgstr "&2x"
-
-msgid "&3x"
-msgstr "&3x"
-
-msgid "&4x"
-msgstr "&4x"
-
-msgid "&5x"
-msgstr "&5x"
-
-msgid "&6x"
-msgstr "&6x"
-
-msgid "&7x"
-msgstr "&7x"
-
-msgid "&8x"
-msgstr "&8x"
 
 msgid "Fi&lter method"
 msgstr "&Filtreleme yöntemi"
@@ -205,7 +181,146 @@ msgid "Change contrast for monochrome display"
 msgstr "Gri tonlu görüntü için kontrastı değiştir"
 
 msgid "Disable pixel and line doubling"
+msgstr "Piksel ve satır katlamasını devre dışı bırak"
+
+msgid "Video capture card"
+msgstr "Video yakalama kartı"
+
+msgid "Video input"
+msgstr "Video girişi"
+
+msgid "Source:"
+msgstr "Kaynak:"
+
+msgid "Field standard:"
+msgstr "Alan standardı:"
+
+msgid "RF channel:"
+msgstr "RF kanalı:"
+
+msgid "The channel TV tuners receive the video input on, as an RF modulator of the standard's region would output it, when no TV stations are set up."
 msgstr ""
+"TV kartının, tıpkı standart bölgesine ait bir RF modülatörünün çıkış "
+"vereceği gibi, herhangi bir TV kanalı kurulmadığında video girişini aldığı "
+"kanal."
+
+msgid "Aspect ratio:"
+msgstr ""
+
+msgid "How pictures from images, video files and streams are fitted into the 4:3 video frame."
+msgstr ""
+
+msgid "Letterbox"
+msgstr ""
+
+msgid "Stretch to 4:3"
+msgstr ""
+
+msgid "Stretch to 16:9 with letterbox"
+msgstr ""
+
+msgid "Image file:"
+msgstr "Görüntü dosyası:"
+
+msgid "Video file:"
+msgstr "Video dosyası:"
+
+msgid "Stream URL:"
+msgstr "Yayın URL'si:"
+
+msgid "TV stations:"
+msgstr "TV istasyonları:"
+
+msgid "TV Stations…"
+msgstr "TV İstasyonları…"
+
+msgid "Test pattern"
+msgstr "Test deseni"
+
+msgid "Image"
+msgstr "Görüntü"
+
+msgid "Local video"
+msgstr "Yerel video"
+
+msgid "Raw YUYV file"
+msgstr "Ham YUYV dosyası"
+
+msgid "NTSC-Japan (NTSC-M-JP)"
+msgstr "NTSC-Japan (NTSC-M-JP)"
+
+msgid "%1 (%L2 fields/s)"
+msgstr "%1 (saniye başına %L2 alanı)"
+
+msgid "Images"
+msgstr "Görüntüler"
+
+msgid "Virtual TV stations received by emulated TV tuners,\nsuch as the ones on the 3dfx Voodoo3 3500 TV and Bt848 cards."
+msgstr ""
+"Emüle edilen TV kartı tarafından alınan sanal TV kanalları,\n"
+"mesela 3dfx Voodoo3 3500 TV ve Bt848 kartlarında bulunanlar gibi."
+
+msgid "Raw YUYV video"
+msgstr "Ham YUYV videosu"
+
+msgid "Video files"
+msgstr "Video dosyaları"
+
+msgid "Channel %1"
+msgstr "Kanal %1"
+
+msgid "Cable %1"
+msgstr ""
+
+msgid "TV Stations"
+msgstr "TV İstasyonları"
+
+msgid "Stations broadcast to the emulated TV tuners of this machine, on the channels of the video standard set in the video input settings. Video files and network streams are decoded with FFmpeg. With no stations, the video input is broadcast on its RF channel."
+msgstr ""
+"İstasyonlar bu makinede emüle edilen TV alıcılarına, video giriş ayarlarında "
+"belirlenen video standardına uygun kanallar üzerinden yayın yapar. Video "
+"dosyaları ve ağ akışları FFmpeg kullanılarak çözülür. Herhangi bir istasyon "
+"bulunmadığı durumlarda video girişi kendi RF kanalı üzerinden yayınlanır."
+
+msgid "%1 (not in this standard)"
+msgstr "%1 (bu standardda değil)"
+
+msgid "Video file"
+msgstr "Video dosyası"
+
+msgid "Image file"
+msgstr "Görüntü dosyası"
+
+msgid "Color bars, or #RRGGBB for a plain color"
+msgstr "Renk barları, veya düz bir renk için #RRGGBB"
+
+msgid "The video input set in the display settings"
+msgstr "Görüntü ayarlarında belirlenmiş video girişi"
+
+msgid "Select image"
+msgstr "Görüntü seç"
+
+msgid "Select video file"
+msgstr "Video dosyası seç"
+
+msgid "Two stations are on %1. Give each station its own channel."
+msgstr "%1 kanalında iki istasyon var. Her istasyona kendi kanalını verin."
+
+msgid "%1 and %2 are on the same frequency. Give each station its own frequency."
+msgstr ""
+
+msgid "The station on %1 has nothing to broadcast. Choose its file, stream or image."
+msgstr ""
+"%1 kanalındaki istasyonun yayınlayacak hiçbir şeyi yok. Bir dosya, akış veya "
+"görsel seçin."
+
+msgid "The test pattern on %1 takes a color as #RRGGBB, or nothing for color bars."
+msgstr ""
+"%1 kanalındaki test deseni, #RRGGBB biçiminde bir renk değerini kabul eder; "
+"herhangi bir değer girilmediğinde renk çubukları görüntülenir."
+
+msgid "The station on %1: %2"
+msgstr "%1 kanalında bulunan istasyon: %2"
 
 msgid "&Media"
 msgstr "&Medya"
@@ -268,22 +383,22 @@ msgid "&GM System On"
 msgstr "&GM Sistemi Açık"
 
 msgid "G&S Reset"
-msgstr ""
+msgstr "G&S'yi Yeniden Başlat"
 
 msgid "&XG System On"
-msgstr ""
+msgstr "&XG Sistemi Açık"
 
 msgid "&MT-32 Reset"
-msgstr ""
+msgstr "&MT-32'yi Yeniden Başlat"
 
 msgid "All &notes off"
-msgstr ""
+msgstr "Tüm &notaları devre dışı bırak"
 
 msgid "Show MIDI &LCD"
-msgstr ""
+msgstr "MIDI &LCD'sini Göster"
 
 msgid "MIDI LCD"
-msgstr ""
+msgstr "MIDI LCD"
 
 msgid "Always on &top"
 msgstr "Her zaman &üstte"
@@ -474,7 +589,7 @@ msgid "MB"
 msgstr "MB"
 
 msgid "GB"
-msgstr ""
+msgstr "GB"
 
 msgid "%1 MB"
 msgstr "%1 MB"
@@ -563,6 +678,15 @@ msgstr "Voodoo:"
 msgid "Keyboard:"
 msgstr "Klavye:"
 
+msgid "Key repeat:"
+msgstr ""
+
+msgid "Whether held keys repeat as the emulated keyboard repeats them, on emulated time, or as the host's key repeat sends them."
+msgstr ""
+
+msgid "Emulated keyboard"
+msgstr ""
+
 msgid "Keyboard"
 msgstr "Klavye"
 
@@ -641,6 +765,71 @@ msgstr "Nuked (daha hassas)"
 msgid "YMFM (faster)"
 msgstr "YMFM (daha hızlı)"
 
+msgid "FM Radio Stations"
+msgstr "FM Radyo İstasyonları"
+
+msgid "Stations broadcast to the emulated FM tuners of this machine. Audio files and network streams are decoded with FFmpeg (set in the video input settings)."
+msgstr ""
+"İstasyonlar bu makinede emüle edilen FM alıcılarına yayın yapar. Ses "
+"dosyaları ve ağ yayınları (video giriş ayarlarında belirlenmiş olan) FFmpeg "
+"kullanılarak çözülür."
+
+msgid "Frequency (MHz)"
+msgstr "Frekans (MHz)"
+
+msgid "Program"
+msgstr "Program"
+
+msgid "Stereo"
+msgstr "Stereo"
+
+msgid "&Add"
+msgstr "&Ekle"
+
+msgid "Audio file"
+msgstr "Ses dosyası"
+
+msgid "Network stream"
+msgstr "Ağ yayını"
+
+msgid "Video input audio"
+msgstr "Video giriş sesi"
+
+msgid "Test tone"
+msgstr "Test tonu"
+
+msgid "Audio or video file"
+msgstr "Ses veya video dosyası"
+
+msgid "Stream URL (http://, https://, rtp://…)"
+msgstr "Yayın URL'si (http://, https://, rtp://…)"
+
+msgid "Audio of the video input set in the display settings"
+msgstr "Görüntü ayarlarında belirlenen video girişinin sesi"
+
+msgid "Tone frequency in Hz (1000 if empty)"
+msgstr "Hz cinsinden ton frekansı (boş bırakılırsa 1000)"
+
+msgid "Select audio file"
+msgstr "Ses dosyası seç"
+
+msgid "Two stations are on %1 MHz. Give each station its own frequency."
+msgstr "%1 kanalında iki istasyon var. Her istasyona kendi frekansını verin."
+
+msgid "The station on %1 MHz has no file or stream to play."
+msgstr "%1 MHz'de bulunan istasyonun oynatabileceği bir dosya veya yayın yok."
+
+msgid "FM radio stations:"
+msgstr "FM radyo istasyonları:"
+
+msgid "FM Radio…"
+msgstr "FM Radyo…"
+
+msgid "Virtual FM radio stations received by emulated FM tuners,\nsuch as the one on the 3dfx Voodoo3 3500 TV (NTSC)."
+msgstr ""
+"Emüle edilen FM alıcısı tarafından alınan sanal FM radyo istasyonları,\n"
+"mesela 3dfx Voodoo3 3500 TV (NTSC) kartında bulunan gibi."
+
 msgid "Internal LPT ECP DMA:"
 msgstr "Dahili LPT ECP DMA'sı:"
 
@@ -659,7 +848,7 @@ msgstr "MKE/Panasonic arayüzü"
 msgid "MKE/Panasonic interface (Creative)"
 msgstr "MKE/Panasonic arayüzü (Creative)"
 
-msgid "IDE Controller"
+msgid "IDE controller"
 msgstr "IDE Denetleyicisi"
 
 msgid "IDE Controller (Dual-Channel)"
@@ -1031,7 +1220,7 @@ msgid "Network"
 msgstr "Ağ"
 
 msgid "Receive IPv4 and ARP as 802.3 LLC/SNAP"
-msgstr ""
+msgstr "IPv4 ve ARP'yi 802.3 LLC/SNAP olarak al"
 
 msgid "Ports (COM & LPT)"
 msgstr "Bağlantı noktaları (COM & LPT)"
@@ -1137,6 +1326,10 @@ msgstr "PC Card denetleyicisi (Cirrus Logic CL-PD6722, ISA, 3E0h-3E1h portları)
 
 msgid "An Intel 82365SL-compatible PC Card (PCMCIA) controller with two sockets, as found in laptops and on PC Card adapter cards.\nDOS card and socket services, Windows 95/98 and Linux (i82365) find it."
 msgstr ""
+"Dizüstü bilgisayarlarda ve PC Card adaptör kartlarında bulunan, iki yuvalı "
+"ve Intel 82365SL uyumlu bir PC Card (PCMCIA) denetleyicisi.\n"
+"DOS kart ve yuva hizmetleri, Windows 95/98 ve Linux (i82365) bu "
+"denetleyiciyi algılar."
 
 msgid "Network:"
 msgstr "Ağ:"
@@ -1153,8 +1346,14 @@ msgstr "Diğer aygıtlar"
 msgid "Click to capture mouse"
 msgstr "Farenin yakalanması için tıklayın"
 
+msgid "Click to capture input"
+msgstr ""
+
 msgid "Press %1 to release mouse"
 msgstr "Farenin serbest bırakılması için %1 tuşuna basın"
+
+msgid "Press %1 to release input"
+msgstr ""
 
 msgid "Press %1 or middle button to release mouse"
 msgstr "Farenin bırakılması için %1 ya da tekerlek tuşuna basın"
@@ -1332,8 +1531,28 @@ msgstr "86Box'a hoşgeldiniz!"
 msgid "Internal device"
 msgstr "Dahili aygıt"
 
-msgid "External"
+msgid "Do not touch unless you know what you're doing."
+msgstr "Ne yaptığınızı bilmiyorsanız dokunmayın."
+
+msgid "Clear a switch to use the corresponding datasheet behavior."
 msgstr ""
+"İlgili veri sayfasındaki davranışın kullanılması için bir anahtarı "
+"temizleyin."
+
+msgid "I know what I'm doing"
+msgstr "Ne yaptığımı biliyorum"
+
+msgid "Driver compatibility"
+msgstr "Sürücü uyumluluğu"
+
+msgid "Advanced settings differ from their defaults."
+msgstr "Gelişmiş ayarlar varsayılan değerlerinden farklıdır."
+
+msgid "NEC PC-9872 mouse"
+msgstr "NEC PC-9872 fare"
+
+msgid "External"
+msgstr "Harici"
 
 msgid "&File"
 msgstr "&Dosya"
@@ -1369,15 +1588,22 @@ msgstr "(ve %i diğerleri)"
 
 msgid "Loading the configuration anyway will replace the machine and overwrite the existing configuration."
 msgstr ""
+"Yapılandırmayı yüklemeye devam ettiğiniz taktirde seçili makine "
+"değiştirilecek ve bu değişiklik yapılandırmaya yazılacaktır."
 
 msgid "Loading the configuration anyway will remove these components and overwrite the existing configuration."
 msgstr ""
+"Yapılandırmayı yüklemeye devam ettiğiniz taktirde belirtilen donanımlar "
+"değiştirilecek ve bu değişiklikler yapılandırmaya yazılacaktır."
 
 msgid "Loading the configuration anyway will replace the machine, remove the other components and overwrite the existing configuration."
 msgstr ""
+"Yapılandırmayı yüklemeye devam ettiğiniz taktirde seçili makine "
+"değiştirilecek, diğer donanımlar kaldırılacak ve bu değişiklikler "
+"yapılandırmaya yazılacaktır."
 
 msgid "Do you want to continue?"
-msgstr ""
+msgstr "Devam etmek istediğinizden emin misiniz?"
 
 msgid "Machine type \"%s\""
 msgstr "\"%s\" makine tipi"
@@ -1407,46 +1633,50 @@ msgid "MIDI input device \"%s\""
 msgstr "\"%s\" MIDI giriş aygıtı"
 
 msgid "Network card \"%s\""
-msgstr ""
+msgstr "\"%s\" ağ kartı"
 
 msgid "Serial port device \"%s\""
-msgstr ""
+msgstr "\"%s\" seri port aygıtı"
 
 msgid "Parallel port device \"%s\""
-msgstr ""
+msgstr "\"%s\" paralel port aygıtı"
 
 msgid "Game port \"%s\""
-msgstr ""
+msgstr "\"%s\" oyun portu"
 
 msgid "SCSI card \"%s\""
-msgstr ""
+msgstr "\"%s\" SCSI kartı"
 
 msgid "Floppy controller \"%s\""
-msgstr ""
+msgstr "\"%s\" disket denetleyicisi"
 
 msgid "Disk controller \"%s\""
-msgstr ""
+msgstr "\"%s\" disk denetleyicisi"
 
 msgid "CD-ROM interface \"%s\""
-msgstr ""
+msgstr "\"%s\" CD-ROM arayüzü"
 
 msgid "Memory expansion card \"%s\""
-msgstr ""
+msgstr "\"%s\" bellek genişletme kartı"
 
 msgid "ROM expansion card \"%s\""
-msgstr ""
+msgstr "\"%s\" ROM genişletme kartı"
 
 msgid "RTC card \"%s\""
-msgstr ""
+msgstr "\"%s\" RTC kartı"
 
 msgid "The image \"%s\" exceeds the maximum capacity of this drive and will be ignored."
 msgstr ""
+"\"%s\" imajı bu sürücünün maksimum kapasitesini aşmakta ve bu nedenle göz "
+"ardı edilmektedir."
 
 msgid "%s was not connected: every USB port of this machine is in use."
-msgstr ""
+msgstr "%s bağlanamadı: bu makinede bulunan tüm USB portları kullanımda."
 
 msgid "%s was not connected: this machine has no USB controller that can take devices."
 msgstr ""
+"%s bağlanamadı: bu makinede aygıtların bağlanabileceği bir USB denetleyicisi "
+"bulunmuyor."
 
 msgid "Do you want to save the settings?"
 msgstr "Ayarları kaydetmek istediğinizden emin misiniz?"
@@ -1490,70 +1720,151 @@ msgid "CD-ROM images"
 msgstr "CD-ROM görüntüleri"
 
 msgid "&New CD-R image…"
-msgstr ""
+msgstr "&Yeni CD-R imajı…"
 
 msgid "New CD-R&W image…"
-msgstr ""
+msgstr "Yeni CD-R&W imajı…"
 
 msgid "CD-RW image"
-msgstr ""
+msgstr "CD-RW imajı"
 
 msgid "CD-R image"
-msgstr ""
+msgstr "CD-R imajı"
 
 msgid "Aaru images"
-msgstr ""
+msgstr "Aaru imajları"
 
 msgid "Unable to create image"
-msgstr ""
+msgstr "İmaj oluşturulamadı"
 
 msgid "%1 Device Configuration"
 msgstr "%1 Aygıt Seçenekleri"
 
 msgid "Advanced"
-msgstr ""
+msgstr "Gelişmiş"
 
 msgid "Compatibility"
-msgstr ""
+msgstr "Uyumluluk"
 
 msgid "Floppy port switching (SW3-1)"
-msgstr ""
+msgstr "Disket port değişimi (SW3-1)"
 
 msgid "Automatic port exchange"
-msgstr ""
+msgstr "Otomatik port değişimi"
 
 msgid "Fixed port range"
-msgstr ""
+msgstr "Sabit port aralığı"
 
 msgid "Floppy density preference (SW3-2)"
-msgstr ""
+msgstr "Disket yoğunluk tercihi (SW3-2)"
 
 msgid "From configured drives"
-msgstr ""
+msgstr "Yapılandırılmış sürücülerden"
 
 msgid "1 MB (2HD)"
-msgstr ""
+msgstr "1 MB (2HD)"
 
 msgid "640 KB (2DD)"
-msgstr ""
+msgstr "640 KB (2DD)"
 
 msgid "Raise IRQ 2 on every vertical retrace"
-msgstr ""
+msgstr "Her dikey tarama sırasında IRQ 2 sinyalini tetikle"
 
 msgid "Skip BIOS timer checks (CPU upgrades)"
-msgstr ""
+msgstr "BIOS zamanlayıcı denetimlerini atla (CPU yükseltmeleri)"
 
 msgid "Override CPU type in BDA (0480h)"
-msgstr ""
+msgstr "BDA'daki (0480h) CPU türünü değiştir"
+
+msgid "NEC PC-9801-27 SASI interface"
+msgstr "NEC PC-9801-27 SASI arayüzü"
+
+msgid "I/O base"
+msgstr "G/Ç tabanı"
+
+msgid "FreeDOS(98) boot compatibility"
+msgstr "FreeDOS(98) önyükleme uyumluluğu"
+
+msgid "Unit 0 drive type switches"
+msgstr "Birim 0 sürücü tipi anahtarları"
+
+msgid "Automatic from image"
+msgstr "İmajdan otomatik"
+
+msgid "Disconnected"
+msgstr "Bağlantı kesildi"
+
+msgid "Unit 1 drive type switches"
+msgstr "Birim 1 sürücü tipi anahtarları"
+
+msgid "BIOS ROM address switches"
+msgstr "BIOS ROM adres anahtarları"
+
+msgid "Board ROM (8 KiB, two chips required)"
+msgstr "Kart ROM'u (8 KiB, iki çip gerekli)"
+
+msgid "IRQ 13 (PC-98 mouse clock)"
+msgstr "IRQ 13 (PC-98 fare hızı)"
+
+msgid "Host SCSI ID"
+msgstr "Ana SCSI ID'si"
+
+msgid "DMA channel"
+msgstr "DMA kanalı"
+
+msgid "Channel 0"
+msgstr "Kanal 0"
+
+msgid "Channel 2"
+msgstr "Kanal 2"
+
+msgid "Channel 3"
+msgstr "Kanal 3"
+
+msgid "Port base (JP6A4)"
+msgstr "Port tabanı (JP6A4)"
+
+msgid "Interrupt level (JP6A1/JP6A3)"
+msgstr "Kesim seviyesi (JP6A1/JP6A3)"
+
+msgid "Sound BIOS address (JP6A2)"
+msgstr "Ses BIOS'u adresi (JP6A2)"
+
+msgid "Port base (SW1)"
+msgstr "Port tabanı (SW1)"
+
+msgid "Interrupt level (SW3/SW4)"
+msgstr "Kesim seviyesi (SW3/SW4)"
+
+msgid "Chibi-oto ADPCM memory (256 KiB)"
+msgstr "Chibi-oto ADPCM belleği (256 KiB)"
+
+msgid "Sound BIOS at CC000H (SW2)"
+msgstr "CC000H (SW2) adresindeki ses BIOS'u"
+
+msgid "Port base"
+msgstr "Port tabanı"
+
+msgid "Interrupt level"
+msgstr "Kesim seviyesi"
+
+msgid "Sound BIOS address"
+msgstr "Ses BIOS'u adresi"
+
+msgid "20 MB (8-head)"
+msgstr "20 MB (8-head)"
+
+msgid "20 MB (4-head)"
+msgstr "20 MB (4-head)"
 
 msgid "Graphics GDC clock (SW2-8)"
-msgstr ""
+msgstr "Grafik GDC saat hızı (SW2-8)"
 
 msgid "2.5 MHz"
-msgstr ""
+msgstr "2.5 MHz"
 
 msgid "5 MHz"
-msgstr ""
+msgstr "5 MHz"
 
 msgid "Monitor in sleep mode"
 msgstr "Monitör uyku modunda"
@@ -1685,25 +1996,25 @@ msgid "Delete virtual machines to Recycle Bin"
 msgstr "Sanal makineleri Geri Dönüşüm Kutusu'na gönder"
 
 msgid "Discord"
-msgstr ""
+msgstr "Discord"
 
 msgid "Show running machines in my Discord status"
-msgstr ""
+msgstr "Çalışan makineleri Discord durumumda göster"
 
 msgid "Details shown:"
-msgstr ""
+msgstr "Gösterilen detaylar:"
 
 msgid "Machine name and hardware"
-msgstr ""
+msgstr "Makine ismi ve donanımları"
 
 msgid "Hardware only"
-msgstr ""
+msgstr "Sadece donanım"
 
 msgid "No details"
-msgstr ""
+msgstr "Detay yok"
 
 msgid "Using %1"
-msgstr ""
+msgstr "%1 kullanılıyor"
 
 msgid "%n machine(s) active"
 msgid_plural "%n machines active"
@@ -4602,7 +4913,7 @@ msgid "Continental Europe"
 msgstr ""
 
 msgid "Japan"
-msgstr ""
+msgstr "Japonya"
 
 msgid "Handshake Modem Standard"
 msgstr ""
@@ -4787,12 +5098,6 @@ msgstr "Özel boyut:"
 msgid "None (blank)"
 msgstr "Yok (boş)"
 
-msgid "FAT16"
-msgstr "FAT16"
-
-msgid "FAT32"
-msgstr "FAT32"
-
 msgid "Format:"
 msgstr "Biçim:"
 
@@ -4844,6 +5149,12 @@ msgstr ""
 msgid "Track FPU instruction and data pointers"
 msgstr ""
 
+msgid "Runs the 8088, 8086, V20 and V30 on the older 86Box cores instead of the cycle-exact XTCE ones. Faster and less accurate."
+msgstr ""
+
+msgid "Use the legacy 8088/8086/V20/V30 cores"
+msgstr ""
+
 msgid "How the emulated programmable interval timer (PIT) works.\nSome software reads its counters for precise timing.\n\nAuto: Chooses the recommended mode for the selected machine.\nAccurate: Advances the counters on every tick like the real chip, but is slower.\nFast: Only updates the counters on demand, which may break timing-sensitive software."
 msgstr ""
 
@@ -4860,4 +5171,958 @@ msgid "Keeps the FPU's last instruction and operand pointers, as saved by FNSTEN
 msgstr ""
 
 msgid "Makes breakpoints set in the debug registers (DR0 to DR7) trigger on 486 and later processors. Only needed by debuggers and software that relies on them."
+msgstr ""
+
+msgid "Invalid disk image header or unsupported sector size."
+msgstr ""
+
+msgid "&Use Host Floppy Drive"
+msgstr ""
+
+msgid "Drive not empty"
+msgstr ""
+
+msgid "The drive must be empty to add a blank disc."
+msgstr ""
+
+msgid "Length (hex bytes, up to 4 GiB):"
+msgstr ""
+
+msgid "The length must be a hex number from 1 to 100000000."
+msgstr ""
+
+msgid "Tape type:"
+msgstr ""
+
+msgid "FFmpeg executable:"
+msgstr ""
+
+msgid "Leave blank to find FFmpeg on the system PATH."
+msgstr ""
+
+msgid "Executables"
+msgstr ""
+
+msgid "Audio backend:"
+msgstr ""
+
+msgid "Host bridge"
+msgstr ""
+
+msgid "Second host bridge"
+msgstr ""
+
+msgid "AGP bridge"
+msgstr ""
+
+msgid "ISA/LPC bridge"
+msgstr ""
+
+msgid "Power management"
+msgstr ""
+
+msgid "USB controller"
+msgstr ""
+
+msgid "AGP card"
+msgstr ""
+
+msgid "Add-in card"
+msgstr ""
+
+msgid "Video card"
+msgstr ""
+
+msgid "Hangul card"
+msgstr ""
+
+msgid "IDE card"
+msgstr ""
+
+msgid "SCSI card"
+msgstr ""
+
+msgid "Sound card"
+msgstr ""
+
+msgid "Modem"
+msgstr ""
+
+msgid "Network card"
+msgstr ""
+
+msgid "Serial card"
+msgstr ""
+
+msgid "USB card"
+msgstr ""
+
+msgid "PCI bridge"
+msgstr ""
+
+msgid "Unknown"
+msgstr ""
+
+msgid "Select an image file."
+msgstr ""
+
+msgid "Image file was not found."
+msgstr ""
+
+msgid "Cannot decode image: %1"
+msgstr ""
+
+msgid "FFmpeg executable was not found. Set its path in Preferences under Emulator."
+msgstr ""
+
+msgid "Enter a valid stream URL."
+msgstr ""
+
+msgid "Video file was not found."
+msgstr ""
+
+msgid "Unsupported video input mode."
+msgstr ""
+
+msgid "Port Forwarding…"
+msgstr ""
+
+msgid "SLiRP Port Forwarding (Adapter %1)"
+msgstr ""
+
+msgid "Protocol"
+msgstr ""
+
+msgid "External port"
+msgstr ""
+
+msgid "Internal port"
+msgstr ""
+
+msgid "Master"
+msgstr ""
+
+msgid "&Continue"
+msgstr ""
+
+msgid "Slang shaders"
+msgstr ""
+
+msgid "Slang Error"
+msgstr ""
+
+msgid "Vérité Debug"
+msgstr ""
+
+msgid "Dynarec Settings…"
+msgstr ""
+
+msgid "Vérité Dynarec Settings"
+msgstr ""
+
+msgid "Force interpreter"
+msgstr ""
+
+msgid "Direct block chaining"
+msgstr ""
+
+msgid "Compile self-loops"
+msgstr ""
+
+msgid "Optimize intermediate code"
+msgstr ""
+
+msgid "Maximum instructions per block"
+msgstr ""
+
+msgid "Allow one depth step in multipass blending"
+msgstr ""
+
+msgid "Clock Overrides…"
+msgstr ""
+
+msgid "Vérité Clock Overrides"
+msgstr ""
+
+msgid "Guest PLL"
+msgstr ""
+
+msgid "RISC clock (SClk)"
+msgstr ""
+
+msgid "Memory clock (MClk)"
+msgstr ""
+
+msgid "Native pixel clock (PClk)"
+msgstr ""
+
+msgid "Log Dynarec Statistics"
+msgstr ""
+
+msgid "Disable APIC"
+msgstr ""
+
+msgid "Base memory"
+msgstr ""
+
+msgid "Clock 1"
+msgstr ""
+
+msgid "Clock 2"
+msgstr ""
+
+msgid "Chain address"
+msgstr ""
+
+msgid "Unit 0"
+msgstr ""
+
+msgid "Unit 1"
+msgstr ""
+
+msgid "Unit 2"
+msgstr ""
+
+msgid "Unit 3"
+msgstr ""
+
+msgid "Power-off delay (ms)"
+msgstr ""
+
+msgid "Raise system suspend NMI when enabled"
+msgstr ""
+
+msgid "Plug and Play"
+msgstr ""
+
+msgid "Chipset register address (JP3)"
+msgstr ""
+
+msgid "IDE channel (JP4)"
+msgstr ""
+
+msgid "Primary"
+msgstr ""
+
+msgid "Secondary"
+msgstr ""
+
+msgid "Channel IRQ (JP15)"
+msgstr ""
+
+msgid "Enable secondary controller"
+msgstr ""
+
+msgid "Secondary controller IRQ"
+msgstr ""
+
+msgid "Secondary controller DMA"
+msgstr ""
+
+msgid "Floppy controller enabled (jumper)"
+msgstr ""
+
+msgid "Zero wait state"
+msgstr ""
+
+msgid "Write to the file immediately"
+msgstr ""
+
+msgid "Connection handshake sounds"
+msgstr ""
+
+msgid "Simple"
+msgstr ""
+
+msgid "Full (answer tone, negotiation and training)"
+msgstr ""
+
+msgid "Fax and voice AT class support"
+msgstr ""
+
+msgid "Class 0"
+msgstr ""
+
+msgid "Class 1"
+msgstr ""
+
+msgid "Class 0 + Class 1"
+msgstr ""
+
+msgid "Class 8 (voice)"
+msgstr ""
+
+msgid "Class 0 + Class 8"
+msgstr ""
+
+msgid "Class 0 + Class 1 + Class 8"
+msgstr ""
+
+msgid "PPP authentication"
+msgstr ""
+
+msgid "MPPE key strength policy"
+msgstr ""
+
+msgid "Required (strongest offered)"
+msgstr ""
+
+msgid "40+56-Bit (require 40-Bit)"
+msgstr ""
+
+msgid "40+128-Bit (require 40-Bit)"
+msgstr ""
+
+msgid "56+128-Bit (require 56-Bit)"
+msgstr ""
+
+msgid "40+56+128-Bit (require 40-Bit)"
+msgstr ""
+
+msgid "PPP payload compression"
+msgstr ""
+
+msgid "Prefer Stac LZS Extended to MPPC"
+msgstr ""
+
+msgid "Prefer MPPC to Stac LZS Extended"
+msgstr ""
+
+msgid "Prefer Predictor Type 1 to Stac LZS Extended / MPPC"
+msgstr ""
+
+msgid "CCP negotiation mode"
+msgstr ""
+
+msgid "Disabled (skip CCP phase entirely)"
+msgstr ""
+
+msgid "Passive (respond to peer requests only)"
+msgstr ""
+
+msgid "IPCP header compression"
+msgstr ""
+
+msgid "Allow VJ TCP/IP header compression (slot IDs compression allowed)"
+msgstr ""
+
+msgid "Require VJ TCP/IP header compression (compress slot IDs disabled)"
+msgstr ""
+
+msgid "MPPE key state mode"
+msgstr ""
+
+msgid "Offer stateless"
+msgstr ""
+
+msgid "Offer stateful"
+msgstr ""
+
+msgid "Require stateless"
+msgstr ""
+
+msgid "Require stateful"
+msgstr ""
+
+msgid "Auto-negotiate (stateless preferred, stateful fallback)"
+msgstr ""
+
+msgid "Auto-negotiate (stateful preferred, stateless fallback)"
+msgstr ""
+
+msgid "MPPE specification format"
+msgstr ""
+
+msgid "Standard MS-MPPE (RFC 3078 / Type 18)"
+msgstr ""
+
+msgid "Legacy draft MPPE (40/128-bit only, tolerate obsolete D bit)"
+msgstr ""
+
+msgid "LCP address/control field compression (ACFC)"
+msgstr ""
+
+msgid "Disabled (always send 2-byte header 0xFF03)"
+msgstr ""
+
+msgid "Offer ACFC"
+msgstr ""
+
+msgid "Require ACFC"
+msgstr ""
+
+msgid "LCP protocol field compression (PFC)"
+msgstr ""
+
+msgid "Disabled (always send 2-byte protocol ID)"
+msgstr ""
+
+msgid "Offer PFC (compress 0x0021 to 0x21)"
+msgstr ""
+
+msgid "Require PFC"
+msgstr ""
+
+msgid "IPCP DNS/WINS information delivery"
+msgstr ""
+
+msgid "Don't supply name servers"
+msgstr ""
+
+msgid "Offer primary/secondary DNS & WINS"
+msgstr ""
+
+msgid "Require client to accept primary/secondary DNS & WINS"
+msgstr ""
+
+msgid "PPP Numbered-Mode (RFC 1663 reliable link)"
+msgstr ""
+
+msgid "Automatic (when the peer asks)"
+msgstr ""
+
+msgid "Enabled (request and accept)"
+msgstr ""
+
+msgid "PPP Numbered-Mode window"
+msgstr ""
+
+msgid "1 frame (modulo 8)"
+msgstr ""
+
+msgid "3 frames (modulo 8)"
+msgstr ""
+
+msgid "7 frames (modulo 8)"
+msgstr ""
+
+msgid "PPP Self-Describing-Pad (RFC 1570)"
+msgstr ""
+
+msgid "Pad when the peer asks"
+msgstr ""
+
+msgid "Request and pad when asked"
+msgstr ""
+
+msgid "PPP Callback delay"
+msgstr ""
+
+msgid "2 seconds"
+msgstr ""
+
+msgid "5 seconds"
+msgstr ""
+
+msgid "PPP Link Quality Monitoring (RFC 1989)"
+msgstr ""
+
+msgid "Report when the peer asks"
+msgstr ""
+
+msgid "Request and report"
+msgstr ""
+
+msgid "PPP FCS-Alternatives (32-bit FCS)"
+msgstr ""
+
+msgid "Disabled (16-bit FCS)"
+msgstr ""
+
+msgid "Accept when the peer asks"
+msgstr ""
+
+msgid "Offer 32-bit FCS"
+msgstr ""
+
+msgid "PPP Compound-Frames (RFC 1570, receive)"
+msgstr ""
+
+msgid "Accept (also enables Self-Describing-Pad)"
+msgstr ""
+
+msgid "Raw SPP with handshaking"
+msgstr ""
+
+msgid "Command set (DS1-1,2)"
+msgstr ""
+
+msgid "Data format (DS1-3)"
+msgstr ""
+
+msgid "Command set default"
+msgstr ""
+
+msgid "Binary"
+msgstr ""
+
+msgid "Operation mode (DS1-4,5)"
+msgstr ""
+
+msgid "Point"
+msgstr ""
+
+msgid "Suppressed"
+msgstr ""
+
+msgid "Switch stream"
+msgstr ""
+
+msgid "Stream"
+msgstr ""
+
+msgid "Remote request"
+msgstr ""
+
+msgid "Origin type (DS1-6)"
+msgstr ""
+
+msgid "Absolute"
+msgstr ""
+
+msgid "Relative"
+msgstr ""
+
+msgid "Unit of measure (DS1-7)"
+msgstr ""
+
+msgid "Inches"
+msgstr ""
+
+msgid "Millimeters"
+msgstr ""
+
+msgid "Always transmit (DS1-8)"
+msgstr ""
+
+msgid "Baud rate (DS2-1..3)"
+msgstr ""
+
+msgid "Parity (DS2-4,5)"
+msgstr ""
+
+msgid "Odd"
+msgstr ""
+
+msgid "Even"
+msgstr ""
+
+msgid "Stop bits (DS2-6)"
+msgstr ""
+
+msgid "DSR monitor (DS2-7)"
+msgstr ""
+
+msgid "Data length (DS2-8)"
+msgstr ""
+
+msgid "7 bits"
+msgstr ""
+
+msgid "8 bits"
+msgstr ""
+
+msgid "Transfer rate (DS3-1..3)"
+msgstr ""
+
+msgid "Maximum"
+msgstr ""
+
+msgid "Origin location (DS3-4)"
+msgstr ""
+
+msgid "Upper left"
+msgstr ""
+
+msgid "Lower left"
+msgstr ""
+
+msgid "Data terminator (DS3-6,7)"
+msgstr ""
+
+msgid "Resolution (Bit Pad Two / MM)"
+msgstr ""
+
+msgid "Cursor output code (Bit Pad Two)"
+msgstr ""
+
+msgid "Output A"
+msgstr ""
+
+msgid "Output B"
+msgstr ""
+
+msgid "JP1: Manufacturing mode"
+msgstr ""
+
+msgid "JP2: Redirect console to COM2"
+msgstr ""
+
+msgid "JP3: Enable flash write"
+msgstr ""
+
+msgid "JP4: Reduced clock rate"
+msgstr ""
+
+msgid "JP5: User jumper"
+msgstr ""
+
+msgid "Initialize EISA configuration store"
+msgstr ""
+
+msgid "External cache"
+msgstr ""
+
+msgid "Boot logo"
+msgstr ""
+
+msgid "Logo 2"
+msgstr ""
+
+msgid "Logo 3"
+msgstr ""
+
+msgid "Memory card inserted"
+msgstr ""
+
+msgid "Backlit LCD"
+msgstr ""
+
+msgid "Improved-contrast LCD"
+msgstr ""
+
+msgid "IBM 5144 monochrome CRT"
+msgstr ""
+
+msgid "IBM 5145 color CRT"
+msgstr ""
+
+msgid "TV connector 8285989 (composite)"
+msgstr ""
+
+msgid "Composite model"
+msgstr ""
+
+msgid "Old CGA"
+msgstr ""
+
+msgid "New CGA"
+msgstr ""
+
+msgid "Serial/parallel adapter"
+msgstr ""
+
+msgid "Clock option"
+msgstr ""
+
+msgid "Japanese (Font 16)"
+msgstr "Japonca (Font 16)"
+
+msgid "Japanese (Font 24)"
+msgstr "Japonca (Font 24)"
+
+msgid "Japanese (5250 Emulation)"
+msgstr "Japonca (5250 Emülasyonu)"
+
+msgid "Simplified Chinese (Font 24)"
+msgstr ""
+
+msgid "A (Font 16)"
+msgstr ""
+
+msgid "B (Font 24)"
+msgstr ""
+
+msgid "EISA slot"
+msgstr ""
+
+msgid "Slot 1"
+msgstr ""
+
+msgid "Slot 2"
+msgstr ""
+
+msgid "Slot 3"
+msgstr ""
+
+msgid "Slot 4"
+msgstr ""
+
+msgid "Boot ROM"
+msgstr ""
+
+msgid "Duplex (EEPROM)"
+msgstr ""
+
+msgid "Half duplex"
+msgstr ""
+
+msgid "Full duplex (10BASE-T)"
+msgstr ""
+
+msgid "Full duplex (10BASE-T and AUI)"
+msgstr ""
+
+msgid "Enable SCSI BIOS"
+msgstr ""
+
+msgid "Daughter card address"
+msgstr ""
+
+msgid "Daughter card IRQ"
+msgstr ""
+
+msgid "Daughter card DMA"
+msgstr ""
+
+msgid "Enable IDE (secondary channel)"
+msgstr ""
+
+msgid "Enable MPU-401"
+msgstr ""
+
+msgid "Chip revision"
+msgstr ""
+
+msgid "Pass MIDI to external output"
+msgstr ""
+
+msgid "Enable SCSI"
+msgstr ""
+
+msgid "Wave port"
+msgstr ""
+
+msgid "Mix rear channels into the stereo output"
+msgstr ""
+
+msgid "Game port"
+msgstr ""
+
+msgid "Write diagnostic log"
+msgstr ""
+
+msgid "Write register trace (Warning: Very large!)"
+msgstr ""
+
+msgid "16-bit recording daughter card"
+msgstr ""
+
+msgid "IBM 5272 color"
+msgstr ""
+
+msgid "IBM 5151 monochrome"
+msgstr ""
+
+msgid "Monochrome display type"
+msgstr ""
+
+msgid "White"
+msgstr ""
+
+msgid "All Points Addressable board"
+msgstr ""
+
+msgid "Bus width"
+msgstr ""
+
+msgid "Assigned by the BIOS"
+msgstr ""
+
+msgid "Coprocessor bus I/O width (JU1)"
+msgstr ""
+
+msgid "8-bit (top pins closed - required for XT-class 8-bit slots)"
+msgstr ""
+
+msgid "GPU raster backend (uses 1 render thread)"
+msgstr ""
+
+msgid "Off (CPU renderer)"
+msgstr ""
+
+msgid "Video capture"
+msgstr ""
+
+msgid "Direct V-Port input"
+msgstr ""
+
+msgid "Memory option"
+msgstr ""
+
+msgid "None (GB1024)"
+msgstr ""
+
+msgid "Onboard LCD bus"
+msgstr ""
+
+msgid "Wiring"
+msgstr ""
+
+msgid "4-bit"
+msgstr ""
+
+msgid "Columns"
+msgstr ""
+
+msgid "Rows"
+msgstr ""
+
+msgid "Blue"
+msgstr ""
+
+msgid "Dot spacing"
+msgstr ""
+
+msgid "Panel"
+msgstr ""
+
+msgid "Dark background, bright text"
+msgstr ""
+
+msgid "Bright background, dark text"
+msgstr ""
+
+msgid "Power Graphic window"
+msgstr ""
+
+msgid "PCB revision"
+msgstr ""
+
+msgid "Product ID low bits strap"
+msgstr ""
+
+msgid "Diagnostic log"
+msgstr ""
+
+msgid "Summary"
+msgstr ""
+
+msgid "Registers"
+msgstr ""
+
+msgid "Everything (slow)"
+msgstr ""
+
+msgid "Video BIOS"
+msgstr ""
+
+msgid "Board"
+msgstr ""
+
+msgid "Chip"
+msgstr ""
+
+msgid "PCX2 REVISION register"
+msgstr ""
+
+msgid "PCI revision ID"
+msgstr ""
+
+msgid "Subsystem vendor ID"
+msgstr ""
+
+msgid "Subsystem ID"
+msgstr ""
+
+msgid "Interrupt acknowledge"
+msgstr ""
+
+msgid "Reading INTSTATUS clears it (measured)"
+msgstr ""
+
+msgid "Writing 1 to INTSTATUS"
+msgstr ""
+
+msgid "SOFTRESET clears it"
+msgstr ""
+
+msgid "Render time (microseconds)"
+msgstr ""
+
+msgid "Debug: draw a marker tile at the frame origin"
+msgstr ""
+
+msgid "Logging"
+msgstr ""
+
+msgid "Summary and speed every 100 frames"
+msgstr ""
+
+msgid "Every render and interrupt"
+msgstr ""
+
+msgid "Every register access"
+msgstr ""
+
+msgid "Dump N frames to powervr_dumps"
+msgstr ""
+
+msgid "Start dumping at frame"
+msgstr ""
+
+msgid "S3 Scenic/MX2 MPEG decoder"
+msgstr ""
+
+msgid "Scenic/MX2 video digitizer"
+msgstr ""
+
+msgid "Direct LPB input"
+msgstr ""
+
+msgid "Video input digitizer"
+msgstr ""
+
+msgid "Graphics Card"
+msgstr ""
+
+msgid "Graphics Adapter"
+msgstr ""
+
+msgid "Color Graphics Option"
+msgstr ""
+
+msgid "Video input decoder"
+msgstr ""
+
+msgid "Model experimental RISC cache timing"
+msgstr ""
+
+msgid "Model shared VRAM timing"
+msgstr ""
+
+msgid "Model native RISC cache timing"
+msgstr ""
+
+msgid "Keep DMA enabled across card soft reset"
+msgstr ""
+
+msgid "Allow packed RGB palette reads"
+msgstr ""
+
+msgid "Enable VPX 3225D video pixel decoder"
+msgstr ""
+
+msgid "16-bit (bottom pins closed - AT-class 16-bit slots only)"
+msgstr ""
+
+msgid "A00 (Japanese)"
+msgstr "A00 (Japonca)"
+
+msgid "A02 (European)"
+msgstr ""
+
+msgid "FM radio"
+msgstr ""
+
+msgid "Odd raster brightness (200-line mode)"
+msgstr ""
+
+msgid "Linear interpolation (200-line graphics)"
+msgstr ""
+
+msgid "0% (black)"
+msgstr ""
+
+msgid "OpenAL Soft on %1"
 msgstr ""

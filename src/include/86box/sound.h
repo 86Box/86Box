@@ -31,6 +31,9 @@ typedef struct _sound_backend_ {
     void        (*give_buffer)(void *priv, void *src, const void *buf, int size, int gain);
     void *      (*init_source)(void *priv, int sample_rate, int buffer_size);
     void        (*close_source)(void *priv, void *src);
+    /* Optional: a source at another rate that continues where old ends; old is
+       no longer fed, plays what it has queued and is then closed. */
+    void *      (*replace_source)(void *priv, void *old, int sample_rate, int buffer_size);
     const char *(*get_output_devices)(void);
     void       *(*init)(void);
     void        (*close)(void *priv);
@@ -69,6 +72,7 @@ extern void                  sound_backend_give_buffer(void *src, const void *bu
                                                        int size, int gain);
 extern void                  sound_backend_close_source(void *src);
 extern void *                sound_backend_init_source(int sample_rate, int buffer_size);
+extern void *                sound_backend_replace_source(void *old, int sample_rate, int buffer_size);
 extern void                  sound_backend_close(void);
 extern void                  sound_backend_init(void);
 
@@ -95,6 +99,7 @@ extern void            sound_source_set_rate_by_clock(const int *clock, double r
 extern int             sound_source_get_rate(void *src);
 extern int             sound_source_class_pending(uint8_t stream);
 extern uint64_t        sound_source_offset_delay(pc_timer_t *timer, uint64_t latch);
+extern uint64_t        sound_source_phase_delay(void *src, pc_timer_t *timer, uint64_t latch);
 
 /* The position of a card-owned source's clock, or fallback (a shared clock)
    for a card that has none. */
@@ -179,16 +184,40 @@ extern void sound_in_remove_handler(void (*put_buffer)(int16_t *buffer,
                                                         int len, void *priv),
                                     void *priv);
 
+/* For cards that tell their inputs apart: host is the host's input (the
+   microphone), line the devices cabled to the line in (sound_in_add_source),
+   both interleaved stereo at the capture rate. Plain handlers get the two
+   mixed. */
+extern void sound_in_add_split_handler(void (*put_split)(int16_t *host, int16_t *line,
+                                                         int len, void *priv),
+                                       void *priv);
+extern void sound_in_remove_split_handler(void (*put_split)(int16_t *host, int16_t *line,
+                                                            int len, void *priv),
+                                          void *priv);
+
 struct pc_timer_t;
 extern uint64_t sound_poll_offset_delay(struct pc_timer_t *timer, uint64_t latch);
 
 /* A device cabled to the sound cards' line in (a TV card's audio out, say).
    mix() adds `frames` stereo frames at `rate` Hz into buffer, saturating;
-   it is called whenever a card is taking input. */
+   it is called whenever a card is taking input. Cards with an input
+   selector hear these on Line In only; see sound_in_add_split_handler. */
 extern void sound_in_add_source(void (*mix)(int16_t *buffer, int frames, int rate, void *priv),
                                 void *priv);
 extern void sound_in_remove_source(void (*mix)(int16_t *buffer, int frames, int rate, void *priv),
                                    void *priv);
+/* While a mix() runs: when its first frame is heard, in emulated microseconds
+   from now. The line in is taken in emulated time, one block of the poll
+   period at a time, and played by the monitors at the time it is meant for,
+   so this is only the place of the block within the poll. */
+extern int64_t sound_in_line_lead_us(void);
+
+/* A card's output mixer playing its line in (the devices above): an output
+   stream of the card's, labelled Line In. gain() gives the line's left and
+   right gains into the output (1.0 is full scale) once per block; mutes and
+   output switches make it 0. Record paths are separate and unaffected. */
+extern void *sound_line_monitor_add(void (*gain)(void *priv, double *l, double *r), void *priv);
+extern void  sound_line_monitor_remove(void *mon);
 
 extern void sound_in_start_input(void);
 extern void sound_in_stop_input(void);
@@ -439,6 +468,7 @@ extern const device_t speaker_device;
 extern const device_t speaker_pc98_device;
 
 /* PC-98 C-BUS sound boards. */
+extern const device_t sb_16_ct2720_device;
 extern const device_t pc98_26k_device;
 extern const device_t pc98_86_device;
 extern const device_t pc98_speakboard_device;

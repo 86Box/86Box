@@ -57,6 +57,7 @@
 
 #include "qt_rendererstack.hpp"
 #include "qt_mainwindow.hpp"
+#include "qt_mediamenu.hpp"
 #include "qt_preferences.hpp"
 #include "qt_util.hpp"
 
@@ -72,7 +73,7 @@
 #    include <sys/ioctl.h>
 #    ifdef Q_OS_LINUX
 #        include <linux/fs.h>
-#        include "../unix/gamemode/gamemode_client.h"
+#        include <gamemode_client.h>
 #    endif
 #    ifdef Q_OS_MACOS
 #        include <sys/disk.h>
@@ -827,6 +828,9 @@ static std::atomic_flag run_state_queued = ATOMIC_FLAG_INIT;
 /* The same for indicator changes (indicator.h). */
 static std::atomic_flag indicators_queued = ATOMIC_FLAG_INIT;
 
+/* The same for media changes (media.h). */
+static std::atomic_flag media_queued = ATOMIC_FLAG_INIT;
+
 /* Host-side reactions to a run state change (runctl.h), on the GUI thread. */
 static void
 run_state_changed(void)
@@ -899,6 +903,18 @@ ui_notify(int what)
                 },
                 Qt::QueuedConnection);
             break;
+        case UI_NOTIFY_MEDIA:
+            if (media_queued.test_and_set())
+                break;
+            QMetaObject::invokeMethod(
+                main_window, [] {
+                    /* Clear first: a change after this point queues another refresh. */
+                    media_queued.clear();
+                    if (MediaMenu::ptr)
+                        MediaMenu::ptr->mediaChanged();
+                },
+                Qt::QueuedConnection);
+            break;
         case UI_NOTIFY_SPEED:
             QMetaObject::invokeMethod(main_window, [] { ui_emu_status(runctl_speed()); }, Qt::QueuedConnection);
             break;
@@ -949,7 +965,6 @@ plat_ui_language(char *outbuf, int len)
     qstrncpy(outbuf, code.toUtf8().constData(), len);
 }
 
-#ifndef Q_OS_WINDOWS
 void *
 dynld_module(const char *name, dllimp_t *table)
 {
@@ -965,6 +980,7 @@ dynld_module(const char *name, dllimp_t *table)
         for (auto imp = table; imp->name != nullptr; imp++) {
             auto ptr = lib->resolve(imp->name);
             if (ptr == nullptr) {
+                lib->unload();
                 return nullptr;
             }
             auto imp_ptr = reinterpret_cast<void **>(imp->func);
@@ -980,9 +996,13 @@ dynld_module(const char *name, dllimp_t *table)
 void
 dynld_close(void *handle)
 {
-    delete reinterpret_cast<QLibrary *>(handle);
+    auto lib = reinterpret_cast<QLibrary *>(handle);
+    if (lib == nullptr)
+        return;
+
+    lib->unload();
+    delete lib;
 }
-#endif
 
 void
 startblit()

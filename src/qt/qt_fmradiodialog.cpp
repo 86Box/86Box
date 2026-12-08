@@ -18,6 +18,7 @@
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QStringBuilder>
 #include <QTableWidget>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -25,6 +26,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+
+#include "qt_util.hpp"
 
 enum {
     COL_FREQUENCY,
@@ -51,7 +54,7 @@ FMRadioDialog::FMRadioDialog(const std::vector<fm_radio_station_t> &stations, QW
     layout->addWidget(intro);
 
     table = new QTableWidget(0, COL_COUNT, this);
-    table->setHorizontalHeaderLabels({ tr("Frequency (MHz)"), tr("Name"), tr("Type"), tr("Programme"),
+    table->setHorizontalHeaderLabels({ tr("Frequency (MHz)"), tr("Name"), tr("Type"), tr("Program"),
                                        tr("Stereo") });
     table->horizontalHeader()->setSectionResizeMode(COL_PROGRAMME, QHeaderView::Stretch);
     table->horizontalHeader()->setSectionResizeMode(COL_FREQUENCY, QHeaderView::ResizeToContents);
@@ -158,7 +161,7 @@ FMRadioDialog::addRow(const fm_radio_station_t &station)
     auto *browseButton = new QToolButton(programmeCell);
     browseButton->setObjectName(QStringLiteral("browse"));
     browseButton->setText(QStringLiteral("..."));
-    browseButton->setToolTip(tr("Browse..."));
+    browseButton->setToolTip(tr("Browse…"));
     programmeLayout->addWidget(path);
     programmeLayout->addWidget(browseButton);
     table->setCellWidget(row, COL_PROGRAMME, programmeCell);
@@ -207,7 +210,7 @@ FMRadioDialog::updateRow(int row)
             break;
         case FM_RADIO_SOURCE_STREAM:
             path->setEnabled(true);
-            path->setPlaceholderText(tr("Stream URL (http://, https://, rtp://...)"));
+            path->setPlaceholderText(tr("Stream URL (http://, https://, rtp://…)"));
             browse->setEnabled(false);
             break;
         case FM_RADIO_SOURCE_VIDEO_INPUT:
@@ -230,9 +233,9 @@ FMRadioDialog::browse(int row)
 {
     auto         *path = table->cellWidget(row, COL_PROGRAMME)->findChild<QLineEdit *>(QStringLiteral("path"));
     const QString file = QFileDialog::getOpenFileName(this, tr("Select audio file"), path->text(),
-                                                      tr("Audio and video files (*.mp3 *.ogg *.opus *.flac *.wav "
-                                                         "*.m4a *.aac *.wma *.mp4 *.mkv *.avi *.webm);;"
-                                                         "All files (*)"));
+                                                      tr("Audio and video files") % util::DlgFilter({"mp3", "ogg", "opus", "flac", "wav",
+                                                         "m4a", "aac", "wma", "mp4", "mkv", "avi", "webm"}) %
+                                                         tr("All files") % util::DlgFilter({"*"}, true));
     if (!file.isEmpty())
         path->setText(QDir::toNativeSeparators(file));
 }

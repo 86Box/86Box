@@ -58,7 +58,7 @@ SettingsFloppyCDROM::setFloppyType(QAbstractItemModel *model, const QModelIndex 
     QIcon icon;
     if (type == 0)
         icon = floppy_disabled_icon;
-    else if (type >= 1 && type <= 6)
+    else if (fdd_type_is_525(type))
         icon = floppy_525_icon;
     else
         icon = floppy_35_icon;
@@ -191,6 +191,8 @@ SettingsFloppyCDROM::SettingsFloppyCDROM(QWidget *parent)
 
     scFloppyType                    = new SettingsCompleter(ui->comboBoxFloppyType, nullptr);
     scCDROMType                     = new SettingsCompleter(ui->comboBoxCDROMType, nullptr);
+    connect(ui->comboBoxCDROMType, &QComboBox::currentTextChanged,
+            ui->comboBoxCDROMType, &QComboBox::setToolTip);
 
     floppy_disabled_icon = QIcon(":/settings/qt/icons/floppy_disabled.ico");
     floppy_525_icon      = QIcon(":/settings/qt/icons/floppy_525.ico");

@@ -1549,7 +1549,7 @@ sb_exec_command(sb_dsp_t *dsp)
                     sb_dsp_log("AZT2316A: UNKNOWN 0x08 COMMAND: %02X\n", dsp->sb_data[0]); /* 0x08 (when shutting down, driver tries to read 1 byte of response), 0x55, 0x0D, 0x08D seen */
                 break;
             }
-            if (dsp->sb_type == SBAWE64_DSP_416) /* AWE64 has no ASP or a socket for it */
+            if (dsp->asp_disabled || (dsp->sb_type == SBAWE64_DSP_416)) /* No ASP installed. */
                 sb_add_data(dsp, 0xFF);
             else if (dsp->sb_type >= SB16_DSP_404)
                 sb_add_data(dsp, 0x18);
@@ -1579,6 +1579,9 @@ sb_exec_command(sb_dsp_t *dsp)
             break;
         case 0x0E: /* ASP set register */
             if (dsp->sb_type >= SB16_DSP_404) {
+                /* 08h/10h are DSP DMA controls even without an ASP. */
+                if (dsp->asp_disabled && (dsp->sb_data[0] != 0x08) && (dsp->sb_data[0] != 0x10))
+                    break;
                 dsp->sb_asp_regs[dsp->sb_data[0]] = dsp->sb_data[1];
 
                 if ((dsp->sb_data[0] == 0x83) && (dsp->sb_asp_mode & 128) && (dsp->sb_asp_mode & 8)) { /* ASP memory write */
@@ -1621,6 +1624,10 @@ sb_exec_command(sb_dsp_t *dsp)
             break;
         case 0x0F: /* ASP get register */
             if (dsp->sb_type >= SB16_DSP_404) {
+                if (dsp->asp_disabled && (dsp->sb_data[0] != 0x08) && (dsp->sb_data[0] != 0x10)) {
+                    sb_add_data(dsp, 0xff);
+                    break;
+                }
                 if ((dsp->sb_data[0] == 0x83) && (dsp->sb_asp_mode & 128) && (dsp->sb_asp_mode & 8)) { /* ASP memory read */
                     if (dsp->sb_asp_mode & 8)
                         dsp->sb_asp_ram_index = 0;
@@ -2834,10 +2841,11 @@ sb_dsp_irq16_poll(void *priv)
 void
 sb_dsp_init(sb_dsp_t *dsp, int type, int subtype, void *parent)
 {
-    dsp->sb_type    = type;
-    dsp->sb_subtype = subtype;
-    dsp->parent     = parent;
-    dsp->activity   = 0xe0;
+    dsp->sb_type      = type;
+    dsp->sb_subtype   = subtype;
+    dsp->parent       = parent;
+    dsp->activity     = 0xe0;
+    dsp->asp_disabled = 0;
 
     /* Default values. Use sb_dsp_setxxx() methods to change. */
     dsp->sb_irqnum    = 7;

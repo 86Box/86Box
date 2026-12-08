@@ -43,7 +43,6 @@
 #else
 #include <fcntl.h>
 #include <pthread.h>
-#include <sched.h>
 #include <stdio.h>
 #include <sys/mman.h>
 #include <unistd.h>
@@ -130,6 +129,13 @@ typedef struct rdv_pjit_consts {
     uint8_t  abgr8888_be_shuf[16]; /* SSSE3 PSHUFB / NEON TBL: [B,0,G,0,R,0,A,0] -> [A,B,G,R] BE */
     uint8_t  argb8888_be_unp[16];  /* SSSE3 PSHUFB / NEON TBL: [A,R,G,B] BE -> [B,0,G,0,R,0,A,0] */
     uint8_t  abgr8888_be_unp[16];  /* SSSE3 PSHUFB / NEON TBL: [A,B,G,R] BE -> [B,0,G,0,R,0,A,0] */
+    uint16_t rgb565_pack_quant[8];
+    uint16_t rgb565_pack_place[8];
+    uint8_t  rgb565_pair_be[16];
+    uint8_t  argb8888_pair_be[16];
+    uint8_t  abgr8888_pair_be[16];
+    uint8_t  argb8888_pair_unp[16];
+    uint8_t  abgr8888_pair_unp[16];
 } rdv_pjit_consts;
 
 #if defined(_MSC_VER)
@@ -163,6 +169,18 @@ static const rdv_pjit_consts g_consts = {
                          0x80u, 0x80u, 0x80u, 0x80u, 0x80u, 0x80u, 0x80u, 0x80u},
     .abgr8888_be_unp  = {1, 0x80u, 2, 0x80u, 3, 0x80u, 0, 0x80u,
                          0x80u, 0x80u, 0x80u, 0x80u, 0x80u, 0x80u, 0x80u, 0x80u},
+    .rgb565_pack_quant = {8192, 16384, 8192, 0, 8192, 16384, 8192, 0},
+    .rgb565_pack_place = {1, 32, 2048, 0, 1, 32, 2048, 0},
+    .rgb565_pair_be    = {1, 0, 9, 8, 0x80u, 0x80u, 0x80u, 0x80u,
+                          0x80u, 0x80u, 0x80u, 0x80u, 0x80u, 0x80u, 0x80u, 0x80u},
+    .argb8888_pair_be  = {3, 2, 1, 0, 7, 6, 5, 4,
+                          0x80u, 0x80u, 0x80u, 0x80u, 0x80u, 0x80u, 0x80u, 0x80u},
+    .abgr8888_pair_be  = {3, 0, 1, 2, 7, 4, 5, 6,
+                          0x80u, 0x80u, 0x80u, 0x80u, 0x80u, 0x80u, 0x80u, 0x80u},
+    .argb8888_pair_unp = {3, 0x80u, 2, 0x80u, 1, 0x80u, 0, 0x80u,
+                          7, 0x80u, 6, 0x80u, 5, 0x80u, 4, 0x80u},
+    .abgr8888_pair_unp = {1, 0x80u, 2, 0x80u, 3, 0x80u, 0, 0x80u,
+                          5, 0x80u, 6, 0x80u, 7, 0x80u, 4, 0x80u},
 };
 
 /* Unconditionally compiled AArch64 NEON pixel span compiler */
@@ -468,6 +486,13 @@ static inline void emit_movq_from_xmm(x64_buf *b, int gpr, int xmm) {
     x64_b(b, 0x7Eu);
     x64_modrm_rr(b, xmm, gpr);
 }
+static inline void emit_movq_to_xmm(x64_buf *b, int xmm, int gpr) {
+    x64_b(b, 0x66u);
+    x64_rex(b, true, xmm, 0, gpr);
+    x64_b(b, 0x0Fu);
+    x64_b(b, 0x6Eu);
+    x64_modrm_rr(b, xmm, gpr);
+}
 static inline void emit_pxor(x64_buf *b, int d, int s)   { emit_sse_rr(b, 0x66u, 0xEFu, d, s); }
 static inline void emit_pand(x64_buf *b, int d, int s)   { emit_sse_rr(b, 0x66u, 0xDBu, d, s); }
 static inline void emit_por(x64_buf *b, int d, int s)    { emit_sse_rr(b, 0x66u, 0xEBu, d, s); }
@@ -706,6 +731,16 @@ static inline uint32_t pjit_atomic_load_u32_acq(const volatile uint32_t *p) {
 #endif
 }
 
+static inline uint32_t pjit_atomic_load_u32_seq(const volatile uint32_t *p) {
+#if defined(__GNUC__) || defined(__clang__)
+    return __atomic_load_n(p, __ATOMIC_SEQ_CST);
+#elif defined(_MSC_VER)
+    return (uint32_t)InterlockedCompareExchange((volatile LONG *)p, 0, 0);
+#else
+    return *p;
+#endif
+}
+
 static inline void pjit_atomic_store_u32_seq(volatile uint32_t *p, uint32_t v) {
 #if defined(__GNUC__) || defined(__clang__)
     __atomic_store_n(p, v, __ATOMIC_SEQ_CST);
@@ -830,6 +865,8 @@ static bool pjit_alloc_arena(pjit_arena *a, size_t cap) {
 #if defined(__linux__) && defined(SYS_memfd_create)
     fd = (int)syscall(SYS_memfd_create, "rdv_pjit", 1u /* MFD_CLOEXEC */);
 #endif
+#ifndef __ANDROID__
+    /* Android's libc does not provide POSIX shared memory. */
     if (fd < 0) {
         static volatile uint32_t shm_seq = 0u;
         char name[64];
@@ -844,6 +881,7 @@ static bool pjit_alloc_arena(pjit_arena *a, size_t cap) {
         if (fd >= 0)
             (void)shm_unlink(name);
     }
+#endif
     if (fd < 0)
         return false;
     if (ftruncate(fd, (off_t)cap) != 0) {
@@ -1217,6 +1255,17 @@ static void emit_pack_rgb565_from_eax(x64_buf *b, int r_out) {
         x64_mov_rr32(b, r_out, X64_RDX);
 }
 
+/* XMM0 contains two [B,G,R,A] groups with 0..255 lanes. Scale down to
+ * [5,6,5,0] bits, position their fields, then swap to big-endian VRAM order. */
+static void emit_pack_rgb565_pair(x64_buf *b) {
+    x64_mov_ri64(b, X64_RAX, (uintptr_t)&g_consts);
+    emit_sse_load_disp(b, 0x66u, 0xe4u, XMM0, X64_RAX, CONST_OFF(rgb565_pack_quant));
+    emit_sse_load_disp(b, 0x66u, 0xf5u, XMM0, X64_RAX, CONST_OFF(rgb565_pack_place));
+    emit_pshufd(b, XMM1, XMM0, 0xb1u); /* swap B|G and R dwords within each pixel */
+    emit_por(b, XMM0, XMM1);
+    emit_pshufb_mem(b, XMM0, X64_RAX, CONST_OFF(rgb565_pair_be));
+}
+
 static void emit_step_uvq(x64_buf *b, unsigned persp_mode) {
     emit_add_rm32(b, X64_R12, X64_RBP, CTX_OFF(du));
     emit_add_rm32(b, X64_R13, X64_RBP, CTX_OFF(dv));
@@ -1532,7 +1581,7 @@ static bool compile_pixel_kernel(x64_buf *b, rdv_pixel_jit_key key,
     const bool     fog_en         = key.f.fog_en != 0u;
     const bool     fog_q8         = key.f.fog_q8 != 0u;
     const bool     mod_q8         = key.f.mod_q8 != 0u;
-    const bool     dither_en      = key.f.dither_en != 0u;
+    const bool     dither_en      = dst_fmt == 4u && key.f.dither_en != 0u;
     const bool     iter_color     = key.f.iter_color != 0u;
     const bool     iter_f         = key.f.iter_f != 0u;
     const bool     spec_en        = key.f.spec_en != 0u;
@@ -1550,23 +1599,23 @@ static bool compile_pixel_kernel(x64_buf *b, rdv_pixel_jit_key key,
         return false;
     if (zmode == 7u || (zmode > 6u && zmode != RDV_Z_LEQUAL_PLUS_ONE))
         return false;
-    if (blend_mode > RDV_PJIT_BLEND_MUL_2X)
+    if (blend_mode > RDV_PJIT_BLEND_ALPHA_ADD)
         return false;
-    if (dst_fmt == 12u && dither_en)
-        return false;
-
     const bool use_z       = zmode != 0u || zwrite;
     const bool early_z     = use_z && !alpha_test_en;
     const bool late_z      = use_z && alpha_test_en;
     const bool need_alpha  = alpha_test_en || blend_mode == RDV_PJIT_BLEND_SRC_ALPHA ||
-                             blend_mode == RDV_PJIT_BLEND_PREMUL || dst_fmt == 12u;
+                             blend_mode == RDV_PJIT_BLEND_PREMUL ||
+                             blend_mode == RDV_PJIT_BLEND_ALPHA_ADD || dst_fmt == 12u;
     const bool need_zero   = iter_color || (spec_en && iter_s) ||
                              (dst_fmt == 12u && read_dst && !has_ssse3);
     const bool load_565_c  = (src_func != 0u && src_fmt == 4u) ||
                              (read_dst && dst_fmt == 4u &&
                               blend_mode != RDV_PJIT_BLEND_REPLACE_RD);
-    const bool can_dual    = dst_fmt == 4u && !x_neg && !z_scissor_en && !alpha_test_en &&
-                             !chroma_en;
+    /* ARGB8888 bilinear spans with a depth test are faster in the single-pixel kernel. */
+    const bool can_dual    = (dst_fmt == 4u || (has_ssse3 && !(bilinear && zmode))) &&
+                             !x_neg && !z_scissor_en &&
+                             !alpha_test_en && !chroma_en;
     const int32_t dst_step = (dst_fmt == 4u ? 2 : 4) * (x_neg ? -1 : 1);
     const int32_t z_step   = 2 * (x_neg ? -1 : 1);
 
@@ -1949,21 +1998,35 @@ static bool compile_pixel_kernel(x64_buf *b, rdv_pixel_jit_key key,
 
         /* ---- DUAL STAGE 7: 2-PIXEL DESTINATION READ & BLENDING ---- */
         if (read_dst) {
-            x64_load32(b, X64_RAX, X64_R8, 0);
-            x64_bswap32(b, X64_RAX);
-            emit_rol32_imm(b, X64_RAX, 16u); /* old0 | (old1 << 16) */
-            x64_store32(b, X64_RBP, CTX_OFF(tmp_olddst), X64_RAX);
+            if (dst_fmt == 12u) {
+                x64_load64(b, X64_RDI, X64_R8, 0);
+            } else {
+                x64_load32(b, X64_RAX, X64_R8, 0);
+                if (has_ssse3)
+                    x64_mov_rr32(b, X64_RDI, X64_RAX); /* preserve the big-endian bytes */
+                x64_bswap32(b, X64_RAX);
+                emit_rol32_imm(b, X64_RAX, 16u); /* old0 | (old1 << 16) */
+                if (!has_ssse3)
+                    x64_store32(b, X64_RBP, CTX_OFF(tmp_olddst), X64_RAX);
+            }
         }
         if (blend_mode != RDV_PJIT_BLEND_NONE && blend_mode != RDV_PJIT_BLEND_REPLACE_RD) {
             if (read_dst) {
-                x64_mov_rr32(b, X64_RDX, X64_RAX);
-                x64_shr_ri32(b, X64_RDX, 16u);
-                x64_and_ri32(b, X64_RAX, 0xffffu);
-                emit_splat16_pair(b, XMM1, X64_RAX, X64_RDX);
-                emit_unpack565_xmm(b, XMM1, dst_nopad);
-                if (dst_bgr) {
-                    emit_pshuflw(b, XMM1, XMM1, 0xC6u);
-                    emit_pshufhw(b, XMM1, XMM1, 0xC6u);
+                if (dst_fmt == 12u) {
+                    emit_movq_to_xmm(b, XMM1, X64_RDI);
+                    x64_mov_ri64(b, X64_RAX, (uintptr_t)&g_consts);
+                    emit_pshufb_mem(b, XMM1, X64_RAX, dst_bgr ? CONST_OFF(abgr8888_pair_unp)
+                                                             : CONST_OFF(argb8888_pair_unp));
+                } else {
+                    x64_mov_rr32(b, X64_RDX, X64_RAX);
+                    x64_shr_ri32(b, X64_RDX, 16u);
+                    x64_and_ri32(b, X64_RAX, 0xffffu);
+                    emit_splat16_pair(b, XMM1, X64_RAX, X64_RDX);
+                    emit_unpack565_xmm(b, XMM1, dst_nopad);
+                    if (dst_bgr) {
+                        emit_pshuflw(b, XMM1, XMM1, 0xC6u);
+                        emit_pshufhw(b, XMM1, XMM1, 0xC6u);
+                    }
                 }
             } else {
                 emit_movq_load(b, XMM1, X64_RBP, CTX_OFF(const_dst16));
@@ -1978,6 +2041,13 @@ static bool compile_pixel_kernel(x64_buf *b, rdv_pixel_jit_key key,
                 emit_pmullw(b, XMM1, XMM3);
                 emit_paddw(b, XMM0, XMM1);
                 emit_div255_w(b, XMM0, XMM1);
+            } else if (blend_mode == RDV_PJIT_BLEND_ALPHA_ADD) {
+                emit_pshuflw(b, XMM2, XMM0, 0xffu);
+                emit_pshufhw(b, XMM2, XMM2, 0xffu);
+                emit_pmullw(b, XMM0, XMM2);
+                emit_div255_w(b, XMM0, XMM3);
+                emit_paddw(b, XMM0, XMM1);
+                emit_pminsw(b, XMM0, XMM9);
             } else if (blend_mode == RDV_PJIT_BLEND_ADDITIVE ||
                        blend_mode == RDV_PJIT_BLEND_ADD_OPAQUE) {
                 emit_paddw(b, XMM0, XMM1);
@@ -2006,8 +2076,8 @@ static bool compile_pixel_kernel(x64_buf *b, rdv_pixel_jit_key key,
             }
         }
 
-        /* ---- DUAL STAGE 8: 2-PIXEL DST BGR, DITHER, RGB565 PACK & 32-BIT STORE ---- */
-        if (dst_bgr) {
+        /* ---- DUAL STAGE 8: 2-PIXEL DST BGR, DITHER, PACK & STORE ---- */
+        if (dst_fmt == 4u && dst_bgr) {
             emit_pshuflw(b, XMM0, XMM0, 0xC6u);
             emit_pshufhw(b, XMM0, XMM0, 0xC6u);
         }
@@ -2019,34 +2089,62 @@ static bool compile_pixel_kernel(x64_buf *b, rdv_pixel_jit_key key,
             emit_paddw(b, XMM0, XMM1);
             emit_pminsw(b, XMM0, XMM9);
         }
-        emit_packuswb(b, XMM0, XMM0);
-        emit_movq_from_xmm(b, X64_RAX, XMM0); /* lo32=px0, hi32=px1 */
-        x64_mov_rr64(b, X64_RSI, X64_RAX);
-        x64_shr_ri64(b, X64_RSI, 32u);        /* ESI = px1 ARGB32 */
-        emit_pack_rgb565_from_eax(b, X64_RDI); /* EDI = p0 */
-        x64_mov_rr32(b, X64_RAX, X64_RSI);
-        emit_pack_rgb565_from_eax(b, X64_RAX); /* EAX = p1 */
-        x64_shl_ri32(b, X64_RAX, 16u);
-        x64_or_rr32(b, X64_RAX, X64_RDI);      /* EAX = p0 | (p1 << 16) */
-
-        if (read_dst) {
-            x64_or_ri32(b, X64_RBX, 1u);
-            x64_cmp_rm32(b, X64_RAX, X64_RBP, CTX_OFF(tmp_olddst));
-            const size_t same_dst_pair = x64_jcc_rel32(b, X64_CC_E, 0);
-            x64_bswap32(b, X64_RAX);
-            emit_rol32_imm(b, X64_RAX, 16u);
-            x64_store32(b, X64_R8, 0, X64_RAX);
-            x64_or_ri32(b, X64_RBX, 4u);
-            x64_patch_rel32(b, same_dst_pair, b->pos);
+        if (has_ssse3) {
+            if (dst_fmt == 4u) {
+                emit_pack_rgb565_pair(b);
+            } else {
+                emit_packuswb(b, XMM0, XMM0);
+                x64_mov_ri64(b, X64_RAX, (uintptr_t)&g_consts);
+                emit_pshufb_mem(b, XMM0, X64_RAX, dst_bgr ? CONST_OFF(abgr8888_pair_be)
+                                                         : CONST_OFF(argb8888_pair_be));
+            }
+            size_t same_dst_pair = 0u;
+            if (read_dst) {
+                x64_or_ri32(b, X64_RBX, 1u);
+                if (dst_fmt == 4u) {
+                    emit_movd_from_xmm(b, X64_RAX, XMM0);
+                    x64_cmp_rr32(b, X64_RAX, X64_RDI);
+                } else {
+                    emit_movq_from_xmm(b, X64_RAX, XMM0);
+                    x64_rex(b, true, X64_RDI, 0, X64_RAX);
+                    x64_b(b, 0x39u); /* CMP RAX, RDI */
+                    x64_modrm_rr(b, X64_RDI, X64_RAX);
+                }
+                same_dst_pair = x64_jcc_rel32(b, X64_CC_E, 0);
+            }
+            if (dst_fmt == 4u)
+                emit_movd_store(b, X64_R8, 0, XMM0);
+            else
+                emit_movq_store(b, X64_R8, 0, XMM0);
+            x64_or_ri32(b, X64_RBX, 5u);
+            if (read_dst)
+                x64_patch_rel32(b, same_dst_pair, b->pos);
         } else {
+            emit_packuswb(b, XMM0, XMM0);
+            emit_movq_from_xmm(b, X64_RAX, XMM0); /* lo32=px0, hi32=px1 */
+            x64_mov_rr64(b, X64_RSI, X64_RAX);
+            x64_shr_ri64(b, X64_RSI, 32u);
+            emit_pack_rgb565_from_eax(b, X64_RDI);
+            x64_mov_rr32(b, X64_RAX, X64_RSI);
+            emit_pack_rgb565_from_eax(b, X64_RAX);
+            x64_shl_ri32(b, X64_RAX, 16u);
+            x64_or_rr32(b, X64_RAX, X64_RDI);
+            size_t same_dst_pair = 0u;
+            if (read_dst) {
+                x64_or_ri32(b, X64_RBX, 1u);
+                x64_cmp_rm32(b, X64_RAX, X64_RBP, CTX_OFF(tmp_olddst));
+                same_dst_pair = x64_jcc_rel32(b, X64_CC_E, 0);
+            }
             x64_bswap32(b, X64_RAX);
             emit_rol32_imm(b, X64_RAX, 16u);
             x64_store32(b, X64_R8, 0, X64_RAX);
             x64_or_ri32(b, X64_RBX, 5u);
+            if (read_dst)
+                x64_patch_rel32(b, same_dst_pair, b->pos);
         }
 
         /* ---- DUAL NEXT (u/v/q/iter_color/iter_f already stepped by 2!) ---- */
-        x64_add_ri64(b, X64_R8, 4);
+        x64_add_ri64(b, X64_R8, dst_step * 2);
         if (use_z) {
             x64_add_ri64(b, X64_R9, 4);
             emit_add_rm32(b, X64_R14, X64_RBP, CTX_OFF(dz));
@@ -2063,7 +2161,7 @@ static bool compile_pixel_kernel(x64_buf *b, rdv_pixel_jit_key key,
         /* ---- DUAL SKIP BOTH (both failed Z -> 2x fast occlusion skip!) ---- */
         if (use_z && zmode != 0u) {
             x64_patch_rel32(b, dual_skip_patch, b->pos);
-            x64_add_ri64(b, X64_R8, 4);
+            x64_add_ri64(b, X64_R8, dst_step * 2);
             x64_add_ri64(b, X64_R9, 4);
             emit_add_rm32(b, X64_R14, X64_RBP, CTX_OFF(dz));
             emit_add_rm32(b, X64_R14, X64_RBP, CTX_OFF(dz));
@@ -2430,6 +2528,12 @@ static bool compile_pixel_kernel(x64_buf *b, rdv_pixel_jit_key key,
             emit_pmullw(b, XMM1, XMM3);
             emit_paddw(b, XMM0, XMM1);
             emit_div255_w(b, XMM0, XMM1);
+        } else if (blend_mode == RDV_PJIT_BLEND_ALPHA_ADD) {
+            emit_pshuflw(b, XMM2, XMM0, 0xffu);
+            emit_pmullw(b, XMM0, XMM2);
+            emit_div255_w(b, XMM0, XMM3);
+            emit_paddw(b, XMM0, XMM1);
+            emit_pminsw(b, XMM0, XMM9);
         } else if (blend_mode == RDV_PJIT_BLEND_ADDITIVE ||
                    blend_mode == RDV_PJIT_BLEND_ADD_OPAQUE) {
             emit_paddw(b, XMM0, XMM1);
@@ -2609,34 +2713,28 @@ static inline rdv_pixel_span_jit_fn pjit_lookup_arena(const pjit_arena *arena, u
     return NULL;
 }
 
-/* Wait until zero worker threads hold an active execution pin on arena `idx`. */
-static void pjit_wait_arena_quiescent(uint32_t idx) {
-    for (;;) {
-        int32_t total = 0;
-        for (unsigned i = 0u; i < PJIT_NUM_STRIPES; ++i)
-            total += pjit_atomic_load_i32_seq(&g_stripes[i].refs[idx]);
-        if (total <= 0)
-            break;
-#if defined(_WIN32)
-        YieldProcessor();
-#elif defined(__x86_64__)
-        __asm__ volatile("pause" ::: "memory");
-#elif defined(__aarch64__)
-        __asm__ volatile("yield" ::: "memory");
-#else
-        sched_yield();
-#endif
+/* Return true iff zero worker threads hold an active execution pin on arena `idx`.
+ * Non-blocking: callers must never spin for pins while holding g_pjit.lock,
+ * because a pinned thread may need g_pjit.lock on a cache miss. */
+static bool pjit_arena_is_quiescent(uint32_t idx) {
+    for (unsigned i = 0u; i < PJIT_NUM_STRIPES; ++i) {
+        if (pjit_atomic_load_i32_seq(&g_stripes[i].refs[idx]) > 0)
+            return false;
     }
+    return true;
 }
 
-/* Must be called with g_pjit.lock held. Allocates/drains the standby W^X arena,
- * resets its hash table & bump cursor, and bumps its generation. Caller must
+/* Must be called with g_pjit.lock held. Non-blocking: if the standby arena
+ * still has active pins, returns false so the caller can fall back cleanly to
+ * the reference renderer instead of deadlocking under g_pjit.lock. Otherwise
+ * allocates/resets the standby W^X arena and bumps its generation. Caller must
  * publish active_idx = next_idx after any initial kernel compile. */
 static bool pjit_prepare_standby_locked(uint32_t next_idx) {
     pjit_arena *standby = &g_pjit.arenas[next_idx];
+    if (!pjit_arena_is_quiescent(next_idx))
+        return false;
     if (!pjit_alloc_arena(standby, PJIT_CODE_BYTES))
         return false;
-    pjit_wait_arena_quiescent(next_idx);
     memset(standby->slots, 0, sizeof(standby->slots));
     standby->code_pos = 0u;
     standby->used_slots = 0u;
@@ -2722,6 +2820,13 @@ static rdv_pixel_span_jit_fn pjit_compile_into_arena_locked(pjit_arena *arena,
 
 static rdv_pixel_span_jit_fn pjit_compile_slow(rdv_pixel_jit_key key, uint32_t *pinned_idx,
                                                uint64_t *out_gen, unsigned stripe) {
+    /* Drop any execution pin BEFORE acquiring g_pjit.lock so a thread waiting
+     * for compilation can never block an arena rotation (lock-order invariant:
+     * never hold an arena pin while acquiring g_pjit.lock). A fresh pin on the
+     * target arena is always re-acquired before unlocking g_pjit.lock. */
+    if (pinned_idx)
+        pjit_atomic_sub_i32_rel(&g_stripes[stripe].refs[*pinned_idx], 1);
+
 #ifdef _WIN32
     EnterCriticalSection(&g_pjit.lock);
 #else
@@ -2729,31 +2834,32 @@ static rdv_pixel_span_jit_fn pjit_compile_slow(rdv_pixel_jit_key key, uint32_t *
 #endif
 
     uint32_t cur = pjit_atomic_load_u32_acq(&g_pjit.active_idx);
-    if (pinned_idx && *pinned_idx != cur) {
-        /* Another thread rotated active_idx while we waited on the lock; transfer our pin. */
-        pjit_atomic_add_i32_seq(&g_stripes[stripe].refs[cur], 1);
-        pjit_atomic_sub_i32_rel(&g_stripes[stripe].refs[*pinned_idx], 1);
-        *pinned_idx = cur;
-    }
-
     pjit_arena *arena = &g_pjit.arenas[cur];
     bool need_evict = false;
     rdv_pixel_span_jit_fn result = pjit_compile_into_arena_locked(arena, key, &need_evict);
     if (!result && need_evict) {
-        /* Capacity, load factor, or probe chain exhausted: rotate to standby W^X arena. */
+        /* Capacity, load factor, or probe chain exhausted: try rotating to the
+         * standby W^X arena without blocking. If the standby is still pinned,
+         * return NULL so the caller falls back to the reference renderer. */
         const uint32_t next = cur ^ 1u;
         if (pjit_prepare_standby_locked(next)) {
             pjit_arena *standby = &g_pjit.arenas[next];
             result = pjit_compile_into_arena_locked(standby, key, NULL);
+            cur = next;
+            arena = standby;
             if (pinned_idx) {
-                pjit_atomic_add_i32_seq(&g_stripes[stripe].refs[next], 1);
-                pjit_atomic_sub_i32_rel(&g_stripes[stripe].refs[cur], 1);
-                *pinned_idx = next;
+                pjit_atomic_add_i32_seq(&g_stripes[stripe].refs[cur], 1);
+                *pinned_idx = cur;
             }
             pjit_atomic_store_u32_seq(&g_pjit.active_idx, next);
             g_pjit.evictions++;
-            arena = standby;
+        } else if (pinned_idx) {
+            pjit_atomic_add_i32_seq(&g_stripes[stripe].refs[cur], 1);
+            *pinned_idx = cur;
         }
+    } else if (pinned_idx) {
+        pjit_atomic_add_i32_seq(&g_stripes[stripe].refs[cur], 1);
+        *pinned_idx = cur;
     }
     if (out_gen)
         *out_gen = pjit_atomic_load_u64_acq(&arena->gen);
@@ -2788,7 +2894,7 @@ bool rdv_pixel_jit_exec(rdv_pixel_jit_key key, rdv_pixel_jit_ctx *ctx,
     for (;;) {
         idx = pjit_atomic_load_u32_acq(&g_pjit.active_idx);
         pjit_atomic_add_i32_seq(&g_stripes[stripe].refs[idx], 1);
-        if (pjit_atomic_load_u32_acq(&g_pjit.active_idx) == idx)
+        if (pjit_atomic_load_u32_seq(&g_pjit.active_idx) == idx)
             break;
         pjit_atomic_sub_i32_rel(&g_stripes[stripe].refs[idx], 1);
     }
@@ -2829,7 +2935,7 @@ void rdv_pixel_jit_pin_begin(bool *pinned, uint32_t *idx_out, uint32_t *stripe_o
     for (;;) {
         idx = pjit_atomic_load_u32_acq(&g_pjit.active_idx);
         pjit_atomic_add_i32_seq(&g_stripes[stripe].refs[idx], 1);
-        if (pjit_atomic_load_u32_acq(&g_pjit.active_idx) == idx)
+        if (pjit_atomic_load_u32_seq(&g_pjit.active_idx) == idx)
             break;
         pjit_atomic_sub_i32_rel(&g_stripes[stripe].refs[idx], 1);
     }

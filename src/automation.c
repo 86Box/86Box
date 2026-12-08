@@ -84,12 +84,15 @@ typedef int sock_t;
 #include <86box/thread.h>
 #include <86box/ui.h>
 #include <86box/video.h>
+#include <86box/vid_svga.h>
+#include <86box/vid_pc98.h>
 #include <86box/version.h>
 #include <86box/nvr.h>
 #include <86box/char.h>
 #include <86box/serial.h>
 #include <86box/automation.h>
 #include <86box/runctl.h>
+#include <86box/media.h>
 #include <zstd.h>
 #ifdef USE_GDBSTUB
 #    include <86box/gdbstub.h>
@@ -468,24 +471,71 @@ mem_access(int view, uint32_t addr, int width, int write, uint32_t *val)
     return 1;
 }
 
-static int
-text_info(text_info_t *ti)
-{
-    int page;
+#define SCREEN_COLS 132
+#define SCREEN_ROWS 60
 
+/* The text screen, read by text_screen(). On PC-98 machines mode is -1, and
+   the characters are Shift JIS (see pc98_video_text_screen()). */
+static uint8_t screen_chars[SCREEN_ROWS][SCREEN_COLS];
+static uint8_t screen_attrs[SCREEN_ROWS][SCREEN_COLS];
+
+static int
+is_pc98(void)
+{
+    return IS_ARCH(machine, MACHINE_PC98);
+}
+
+/* Read the text screen into screen_chars and screen_attrs. Returns 0 if
+   the display is not in a text mode. */
+static int
+text_screen(text_info_t *ti)
+{
+    uint32_t base;
+    int      page;
+
+    if (is_pc98()) {
+        ti->mode = -1;
+        ti->base = 0xa0000;
+        return pc98_video_text_screen(&screen_chars[0][0], &screen_attrs[0][0], SCREEN_COLS, SCREEN_ROWS,
+                                      &ti->cols, &ti->rows, &ti->cur_row, &ti->cur_col);
+    }
+
+    /* The BIOS's mode number says text only for modes 0-3 and 7: a VESA
+       text mode (132x25, 80x60, ...) has a number of the video BIOS's own.
+       An SVGA tells from its registers instead. Mode 7 stays at B0000h,
+       as it may be an MDA next to the SVGA. */
     ti->mode = peek_phys(0x449) & 0x7f;
-    if ((ti->mode > 3) && (ti->mode != 7))
-        return 0;
+    if (ti->mode == 7)
+        base = 0xb0000;
+    else {
+        switch (svga_text_mode(&base)) {
+            case 0:
+                return 0;
+            case 1:
+                break;
+            default:
+                if (ti->mode > 3)
+                    return 0;
+                base = 0xb8000;
+                break;
+        }
+    }
     ti->cols = peek_phys(0x44a) | (peek_phys(0x44b) << 8);
     ti->rows = peek_phys(0x484) + 1;
-    if ((ti->cols < 40) || (ti->cols > 132))
+    if ((ti->cols < 40) || (ti->cols > SCREEN_COLS))
         ti->cols = 80;
-    if ((ti->rows < 25) || (ti->rows > 60))
+    if ((ti->rows < 25) || (ti->rows > SCREEN_ROWS))
         ti->rows = 25;
     page        = peek_phys(0x462) & 7;
     ti->cur_col = peek_phys(0x450 + (page * 2));
     ti->cur_row = peek_phys(0x451 + (page * 2));
-    ti->base    = ((ti->mode == 7) ? 0xb0000 : 0xb8000) + (peek_phys(0x44e) | (peek_phys(0x44f) << 8));
+    ti->base    = base + (peek_phys(0x44e) | (peek_phys(0x44f) << 8));
+    for (int r = 0; r < ti->rows; r++) {
+        for (int c = 0; c < ti->cols; c++) {
+            screen_chars[r][c] = peek_phys(ti->base + (((r * ti->cols) + c) * 2));
+            screen_attrs[r][c] = peek_phys(ti->base + (((r * ti->cols) + c) * 2) + 1);
+        }
+    }
     return 1;
 }
 
@@ -493,18 +543,14 @@ static int
 text_contains(const char *needle)
 {
     text_info_t ti;
-    char        line[133];
     size_t      nlen = strlen(needle);
 
-    if (!text_info(&ti))
+    if (!text_screen(&ti))
         return 0;
     /* Matches within a single row only. */
     for (int r = 0; r < ti.rows; r++) {
-        for (int c = 0; c < ti.cols; c++)
-            line[c] = peek_phys(ti.base + (((r * ti.cols) + c) * 2));
-        line[ti.cols] = '\0';
         for (size_t c = 0; (c + nlen) <= (size_t) ti.cols; c++) {
-            if (!memcmp(line + c, needle, nlen))
+            if (!memcmp(&screen_chars[r][c], needle, nlen))
                 return 1;
         }
     }
@@ -515,30 +561,27 @@ static void
 cmd_text(void)
 {
     text_info_t ti;
-    uint8_t     chars[132] = { 0 };
-    uint8_t     attrs[132] = { 0 };
 
-    if (!text_info(&ti)) {
+    if (!text_screen(&ti)) {
         resp.len = 0;
         sb_printf(&resp, "{\"ok\":false,\"error\":\"not a text mode\",\"mode\":%d}", ti.mode);
         return;
     }
     resp.len = 0;
-    sb_printf(&resp, "{\"ok\":true,\"mode\":%d,\"cols\":%d,\"rows\":%d,\"cursor\":[%d,%d],\"chars\":[",
+    sb_printf(&resp, "{\"ok\":true,\"mode\":%d,\"cols\":%d,\"rows\":%d,\"cursor\":[%d,%d],",
               ti.mode, ti.cols, ti.rows, ti.cur_row, ti.cur_col);
+    if (is_pc98())
+        sb_printf(&resp, "\"charset\":\"shift_jis\",");
+    sb_printf(&resp, "\"chars\":[");
     for (int r = 0; r < ti.rows; r++) {
-        for (int c = 0; c < ti.cols; c++)
-            chars[c] = peek_phys(ti.base + (((r * ti.cols) + c) * 2));
         sb_printf(&resp, r ? ",\"" : "\"");
-        sb_hex(&resp, chars, ti.cols);
+        sb_hex(&resp, screen_chars[r], ti.cols);
         sb_printf(&resp, "\"");
     }
     sb_printf(&resp, "],\"attrs\":[");
     for (int r = 0; r < ti.rows; r++) {
-        for (int c = 0; c < ti.cols; c++)
-            attrs[c] = peek_phys(ti.base + (((r * ti.cols) + c) * 2) + 1);
         sb_printf(&resp, r ? ",\"" : "\"");
-        sb_hex(&resp, attrs, ti.cols);
+        sb_hex(&resp, screen_attrs[r], ti.cols);
         sb_printf(&resp, "\"");
     }
     sb_printf(&resp, "]}");
@@ -2125,6 +2168,19 @@ media_put(const char *args, const char *buf, size_t have, size_t *used)
     return ret;
 }
 
+/* ---- Key injection ---- */
+
+/* Start delivering key_queue[0 .. key_count - 1], KEY_GAP_MS apart; the
+   reply comes from automation_quantum() once the last one has had its gap. */
+static void
+keys_begin(void)
+{
+    begin_timed(CMD_KEYS, UINT64_MAX - emu_ms);
+    keyboard_input_automation(key_queue[0].down, key_queue[0].scan);
+    key_head    = 1;
+    key_next_ms = emu_ms + KEY_GAP_MS;
+}
+
 static void
 handle_request(char *line)
 {
@@ -2166,7 +2222,7 @@ handle_request(char *line)
     }
 
     if (!strcmp(argv[0], "status")) {
-        int mode = peek_phys(0x449);
+        int mode = is_pc98() ? -1 : peek_phys(0x449);
         resp.len = 0;
         sb_printf(&resp, "{\"ok\":true,\"protocol\":%d,\"version\":", AUTOMATION_PROTOCOL);
         sb_json_string(&resp, EMU_VERSION_FULL);
@@ -2278,10 +2334,7 @@ handle_request(char *line)
                 key_queue[key_count].scan   = (uint16_t) strtoul(argv[i], NULL, 0);
                 key_queue[key_count++].down = down;
             }
-            begin_timed(CMD_KEYS, UINT64_MAX - emu_ms);
-            keyboard_input(key_queue[0].down, key_queue[0].scan);
-            key_head    = 1;
-            key_next_ms = emu_ms + KEY_GAP_MS;
+            keys_begin();
             return; /* completed by automation_quantum() */
         }
     } else if (!strcmp(argv[0], "mouse") && (argc == 4)) {
@@ -2630,25 +2683,21 @@ handle_request(char *line)
         if ((id < 0) || (id >= FDD_NUM)) {
             respond_error("bad drive");
         } else if (!strcmp(argv[1], "eject")) {
-            fdd_close(&drives[id]);
-            ui_sb_update_icon_state(SB_FLOPPY | id, 1);
-            respond_ok_time();
-        } else if (!strcmp(argv[1], "load") && (argc >= 4)) {
-            char *path = rest[3];
-            const int wp = !strncmp(path, "wp://", 5);
-            if (fat_image_is_source(path + wp * 5)) {
-                int left_out = 0;
-                if (fdd_mount_folder(&drives[id], path + wp * 5, wp, &left_out) == FAT_IMAGE_OK)
-                    respond_ok_left_out(left_out);
-                else
-                    respond_error("could not build a floppy from the folder or archive");
-            } else {
-                fdd_close(&drives[id]);
-                drives[id].read_only = 0;
-                fdd_load(&drives[id], path);
-                ui_sb_update_icon_state(SB_FLOPPY | id, drives[id].image_path[0] ? 0 : 1);
+            if (media_eject(MEDIA_FLOPPY, id) != MEDIA_OK)
+                respond_error("no drive");
+            else
                 respond_ok_time();
-            }
+        } else if (!strcmp(argv[1], "load") && (argc >= 4)) {
+            media_status_t       st;
+            const media_result_t ret = media_mount(MEDIA_FLOPPY, id, rest[3], 0, &st);
+            if (ret == MEDIA_ERR_FOLDER)
+                respond_error("could not build a floppy from the folder or archive");
+            else if (ret == MEDIA_ERR_LOAD)
+                respond_error("cannot load the image; the log says why");
+            else if (ret != MEDIA_OK)
+                respond_error("no drive");
+            else
+                respond_ok_left_out(st.left_out);
         } else
             respond_error("usage: fdd load <drive> <path> | fdd eject <drive>");
     } else if (!strcmp(argv[0], "cd") && (argc >= 3)) {
@@ -2657,24 +2706,18 @@ handle_request(char *line)
         if ((id < 0) || (id >= CDROM_NUM)) {
             respond_error("bad drive");
         } else if (!strcmp(argv[1], "eject")) {
-            cdrom_eject(id);
-            respond_ok_time();
-        } else if (!strcmp(argv[1], "load") && (argc >= 4)) {
-            int was_empty = cdrom_is_empty(id);
-            cdrom_exit(id);
-            memset(cdrom[id].image_path, 0, sizeof(cdrom[id].image_path));
-            cdrom_load(&cdrom[id], rest[3], 1);
-            /* Signal media change to the emulated machine. */
-            if (cdrom[id].insert) {
-                cdrom[id].insert(cdrom[id].priv);
-                if (was_empty)
-                    cdrom[id].insert(cdrom[id].priv);
-            }
-            ui_sb_update_icon_state(SB_CDROM | id, cdrom[id].image_path[0] ? 0 : 1);
-            if (cdrom[id].image_path[0])
-                respond_ok_time();
+            if (media_eject(MEDIA_CDROM, id) != MEDIA_OK)
+                respond_error("no drive");
             else
+                respond_ok_time();
+        } else if (!strcmp(argv[1], "load") && (argc >= 4)) {
+            const media_result_t ret = media_mount(MEDIA_CDROM, id, rest[3], 0, NULL);
+            if (ret == MEDIA_OK)
+                respond_ok_time();
+            else if (ret == MEDIA_ERR_LOAD)
                 respond_error("cannot load the image; the log says why");
+            else
+                respond_error("no drive");
         } else
             respond_error("usage: cd load <drive> <path> | cd eject <drive>");
     } else if (!strcmp(argv[0], "rdisk") && (argc >= 3)) {
@@ -2684,31 +2727,15 @@ handle_request(char *line)
         if (!dev) {
             respond_error("bad drive");
         } else if (!strcmp(argv[1], "eject")) {
-            rdisk_disk_close(dev);
-            rdisk_drives[id].image_path[0] = 0;
-            ui_sb_update_icon_state(SB_RDISK | id, 1);
+            media_eject(MEDIA_RDISK, id);
             respond_ok_time();
         } else if (!strcmp(argv[1], "load") && (argc >= 4)) {
-            char     *path      = rest[3];
-            int       wp        = !strncmp(path, "wp://", 5);
-            int       was_empty = rdisk_is_empty(id);
-            int       result    = FAT_IMAGE_OK;
-            int       left_out  = 0;
-            rdisk_disk_close(dev);
-            rdisk_drives[id].read_only = wp;
-            if (fat_image_is_source(path + wp * 5))
-                result = rdisk_mount_folder(dev, path, 1, &left_out);
-            else
-                rdisk_load(dev, path, 1);
-            /* Signal media change to the emulated machine. */
-            rdisk_insert(dev);
-            if (was_empty)
-                rdisk_insert(dev);
-            ui_sb_update_icon_state(SB_RDISK | id, rdisk_drives[id].fp == NULL);
-            if (result != FAT_IMAGE_OK)
+            media_status_t       st;
+            const media_result_t ret = media_mount(MEDIA_RDISK, id, rest[3], 0, &st);
+            if (ret == MEDIA_ERR_FOLDER)
                 respond_error("could not build a removable disk from the folder or archive");
-            else if (rdisk_drives[id].fp)
-                respond_ok_left_out(left_out);
+            else if (ret == MEDIA_OK)
+                respond_ok_left_out(st.left_out);
             else
                 respond_error("cannot load the image; the log says why");
         } else
@@ -2720,31 +2747,15 @@ handle_request(char *line)
         if (!dev) {
             respond_error("bad drive");
         } else if (!strcmp(argv[1], "eject")) {
-            mo_disk_close(dev);
-            mo_drives[id].image_path[0] = 0;
-            ui_sb_update_icon_state(SB_MO | id, 1);
+            media_eject(MEDIA_MO, id);
             respond_ok_time();
         } else if (!strcmp(argv[1], "load") && (argc >= 4)) {
-            char *path      = rest[3];
-            int   wp        = !strncmp(path, "wp://", 5);
-            int   was_empty = mo_is_empty(id);
-            int   result    = FAT_IMAGE_OK;
-            int   left_out  = 0;
-            mo_disk_close(dev);
-            mo_drives[id].read_only = wp;
-            if (fat_image_is_source(path + wp * 5))
-                result = mo_mount_folder(dev, path, 1, &left_out);
-            else
-                mo_load(dev, path, 1);
-            /* Signal media change to the emulated machine. */
-            mo_insert(dev);
-            if (was_empty)
-                mo_insert(dev);
-            ui_sb_update_icon_state(SB_MO | id, mo_drives[id].fp == NULL);
-            if (result != FAT_IMAGE_OK)
+            media_status_t       st;
+            const media_result_t ret = media_mount(MEDIA_MO, id, rest[3], 0, &st);
+            if (ret == MEDIA_ERR_FOLDER)
                 respond_error("could not build an M.O. disk from the folder or archive");
-            else if (mo_drives[id].fp)
-                respond_ok_left_out(left_out);
+            else if (ret == MEDIA_OK)
+                respond_ok_left_out(st.left_out);
             else
                 respond_error("cannot load the image; the log says why");
         } else
@@ -2871,7 +2882,7 @@ automation_quantum(void)
             end_timed(-1);
             return;
         }
-        keyboard_input(key_queue[key_head].down, key_queue[key_head].scan);
+        keyboard_input_automation(key_queue[key_head].down, key_queue[key_head].scan);
         key_head++;
         key_next_ms = emu_ms + KEY_GAP_MS;
     } else if ((cmd == CMD_WAIT_TEXT) || (cmd == CMD_WAIT_MEM) || (cmd == CMD_WAIT_SERIAL)) {

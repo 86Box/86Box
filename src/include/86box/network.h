@@ -264,6 +264,7 @@ extern const device_t ethernext_mc_device;
 extern const device_t rtl8019as_pnp_device;
 extern const device_t de220p_device;
 extern const device_t rtl8029as_device;
+extern const device_t lgy98_device;
 
 /* AMD LANCE */
 extern const device_t ne2100_novell_device;

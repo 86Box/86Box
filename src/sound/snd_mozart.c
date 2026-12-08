@@ -124,6 +124,8 @@ typedef struct mozart_t {
     int     chip;
     void   *src_snd;
     void   *src_music;
+    void   *src_dsp;  /* the SB DSP, through the codec's DAC volume */
+    void   *line_mon; /* the codec playing the line in */
     uint8_t regs[10];
     uint8_t unlocked;
     uint8_t wss_config;
@@ -173,7 +175,7 @@ mozart_record_aa_step(ad1848_t *ad1848, int ch, double x)
 /* Both the codec and the DSP sample through the codec's ADC. Only the line and
    microphone sources are available: AUX1 and post-mix record silence. */
 static void
-mozart_put_buffer(int16_t *buffer, int len, void *priv)
+mozart_put_buffer(int16_t *host, int16_t *line, int len, void *priv)
 {
     mozart_t *dev      = (mozart_t *) priv;
     ad1848_t *ad1848   = &dev->ad1848;
@@ -216,9 +218,9 @@ mozart_put_buffer(int16_t *buffer, int len, void *priv)
     const int    line_r = (ad1848->regs[1] & 0xc0) == 0x00;
 
     for (int c = 0; c < len * 2; c += 2) {
-        const int32_t cap_l = (int32_t) buffer[c];
-        const int32_t cap_r = (int32_t) buffer[c + 1];
-        const int32_t mic   = (cap_l + cap_r) / 2;
+        const int32_t cap_l = (int32_t) line[c];
+        const int32_t cap_r = (int32_t) line[c + 1];
+        const int32_t mic   = ((int32_t) host[c] + (int32_t) host[c + 1]) / 2;
         int32_t       mix_l = (mic * mic_l) + (cap_l * line_l);
         int32_t       mix_r = (mic * mic_r) + (cap_r * line_r);
 
@@ -269,19 +271,35 @@ mozart_put_buffer(int16_t *buffer, int len, void *priv)
 static void
 mozart_get_buffer(int32_t *buffer, uint16_t len, void *priv)
 {
-    mozart_t      *dev    = (mozart_t *) priv;
-    ad1848_t      *ad1848 = &dev->ad1848;
-    sb_dsp_t      *dsp    = &dev->sb->dsp;
-    const int      muted  = dev->regs[MC1] & MC1_POWER_DOWN;
-    /* The codec mutes its DAC while in Mode Change Enable. */
-    const double   dac_l  = (ad1848->mce || (ad1848->regs[6] & 0x80)) ? 0.0 : mozart_dac_vols[ad1848->regs[6] & 0x3f];
-    const double   dac_r  = (ad1848->mce || (ad1848->regs[7] & 0x80)) ? 0.0 : mozart_dac_vols[ad1848->regs[7] & 0x3f];
-
-    /* The SB DSP shares this source and requests its own rate. */
-    if (ad1848->enable && ad1848->freq > 0)
-        sound_source_set_rate(dev->src_snd, (double) ad1848->freq);
+    mozart_t *dev    = (mozart_t *) priv;
+    ad1848_t *ad1848 = &dev->ad1848;
+    const int muted  = dev->regs[MC1] & MC1_POWER_DOWN;
 
     ad1848_update(ad1848);
+
+    if (!muted) {
+        for (int c = 0; c < len * 2; c += 2) {
+            buffer[c] += (int32_t) (low_fir_ad1848(0, (double) ad1848->buffer[c]) / 2);
+            buffer[c + 1] += (int32_t) (low_fir_ad1848(1, (double) ad1848->buffer[c + 1]) / 2);
+        }
+    }
+
+    ad1848->pos = 0;
+}
+
+/* The SB DSP has a source of its own at its own rate; its output goes through
+   the codec's DAC volume. */
+static void
+mozart_get_dsp_buffer(int32_t *buffer, uint16_t len, void *priv)
+{
+    mozart_t       *dev    = (mozart_t *) priv;
+    const ad1848_t *ad1848 = &dev->ad1848;
+    sb_dsp_t       *dsp    = &dev->sb->dsp;
+    const int       muted  = dev->regs[MC1] & MC1_POWER_DOWN;
+    /* The codec mutes its DAC while in Mode Change Enable. */
+    const double dac_l = (ad1848->mce || (ad1848->regs[6] & 0x80)) ? 0.0 : mozart_dac_vols[ad1848->regs[6] & 0x3f];
+    const double dac_r = (ad1848->mce || (ad1848->regs[7] & 0x80)) ? 0.0 : mozart_dac_vols[ad1848->regs[7] & 0x3f];
+
     sb_dsp_update(dsp);
 
     if (!muted) {
@@ -289,13 +307,12 @@ mozart_get_buffer(int32_t *buffer, uint16_t len, void *priv)
             /* The DSP is mono. */
             const double dsp_out = dsp->buffer[c] / 2.0;
 
-            buffer[c] += (int32_t) (low_fir_ad1848(0, (double) ad1848->buffer[c]) / 2) + (int32_t) (dsp_out * dac_l);
-            buffer[c + 1] += (int32_t) (low_fir_ad1848(1, (double) ad1848->buffer[c + 1]) / 2) + (int32_t) (dsp_out * dac_r);
+            buffer[c] += (int32_t) (dsp_out * dac_l);
+            buffer[c + 1] += (int32_t) (dsp_out * dac_r);
         }
     }
 
-    ad1848->pos = 0;
-    dsp->pos    = 0;
+    dsp->pos = 0;
 }
 
 static void
@@ -329,6 +346,20 @@ mozart_filter_cd_audio(int channel, double *buffer, void *priv)
         *buffer = 0.0;
     else
         ad1848_filter_cd_audio(channel, buffer, &dev->ad1848);
+}
+
+/* Line In into the output mix as CD audio goes: through the codec's line
+   input (I18/I19; the AD1848's line pins only reach its ADC, CD audio has
+   AUX1 and the FM AUX2), silent while the chip is powered down. */
+static void
+mozart_line_gain(void *priv, double *l, double *r)
+{
+    const mozart_t *dev = (const mozart_t *) priv;
+
+    if (dev->regs[MC1] & MC1_POWER_DOWN)
+        *l = *r = 0.0;
+    else
+        ad1848_line_gain((void *) &dev->ad1848, l, r);
 }
 
 static uint8_t
@@ -547,16 +578,24 @@ mozart_init(UNUSED(const device_t *info))
     io_sethandler(0xf8d, 10, mozart_reg_read, NULL, NULL, mozart_reg_write, NULL, NULL, dev);
 
     dev->src_snd      = sound_source_add_stream(I_NORMAL, mozart_get_buffer, dev);
+    sound_source_set_label(dev->src_snd, "Codec");
     dev->ad1848.clock = sound_source_get_pos_ptr(dev->src_snd);
-    sb->dsp.clock     = dev->ad1848.clock;
+    ad1848_set_source(&dev->ad1848, dev->src_snd);
     dev->src_music    = sound_source_add_stream(I_MUSIC, mozart_get_music_buffer, dev);
     if (sb->opl.set_clock != NULL)
         sb->opl.set_clock(sb->opl.priv, sound_source_get_pos_ptr(dev->src_music));
-    sound_in_add_handler(mozart_put_buffer, dev);
+    sound_in_add_split_handler(mozart_put_buffer, dev);
     sound_in_start_input();
 
     sound_set_cd_audio_filter(NULL, NULL); /* A filter is only set if none is in place. */
     sound_set_cd_audio_filter(mozart_filter_cd_audio, dev);
+    dev->ad1848.line_reg = AD1848_LINE_IN;
+    dev->line_mon        = sound_line_monitor_add(mozart_line_gain, dev);
+
+    /* After the other sources, so that their saved gains keep their meaning. */
+    dev->src_dsp = sound_source_add_stream(I_NORMAL, mozart_get_dsp_buffer, dev);
+    sound_source_set_label(dev->src_dsp, "Sound Blaster");
+    sb->dsp.clock = sound_source_get_pos_ptr(dev->src_dsp);
 
     if (device_get_config_int("receive_input"))
         midi_in_handler(1, sb_dsp_input_msg, sb_dsp_input_sysex, sb_dsp_input_remain, &sb->dsp);
@@ -579,6 +618,8 @@ mozart_close(void *priv)
 
     sound_source_remove(dev->src_snd);
     sound_source_remove(dev->src_music);
+    sound_source_remove(dev->src_dsp);
+    sound_line_monitor_remove(dev->line_mon);
     sb_close(dev->sb);
     free(dev->mpu);
     free(dev);

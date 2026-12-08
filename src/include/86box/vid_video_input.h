@@ -57,6 +57,14 @@ typedef enum video_input_standard_t {
     VIDEO_INPUT_PAL  = VIDEO_INPUT_PAL_B
 } video_input_standard_t;
 
+/* How a picture source's frames are fitted into the 4:3 frame. */
+typedef enum video_input_aspect_t {
+    VIDEO_INPUT_ASPECT_LETTERBOX  = 0, /* Keep the source's aspect ratio, pad with black. */
+    VIDEO_INPUT_ASPECT_STRETCH_43 = 1, /* Stretch to fill the whole 4:3 frame. */
+    VIDEO_INPUT_ASPECT_STRETCH_169 = 2, /* Stretch to a 16:9 band, letterboxed in the frame. */
+    VIDEO_INPUT_ASPECT_COUNT
+} video_input_aspect_t;
+
 typedef struct video_input_frame_t {
     const uint8_t         *data;
     uint32_t               width;
@@ -74,6 +82,7 @@ typedef struct video_input_config_t {
     const char *file_path;
     const char *stream_url;
     const char *ffmpeg_path;
+    int         aspect; /* video_input_aspect_t; image, file and stream sources */
 } video_input_config_t;
 
 typedef struct video_input_host_ops_t {
@@ -85,10 +94,15 @@ typedef struct video_input_host_ops_t {
                           video_input_frame_t *frame_out, void **ref_out);
     void (*release_frame)(void *ctx, void *ref);
     bool (*validate)(const video_input_config_t *cfg, char *err_buf, size_t err_size);
-    /* Optional. Copies up to `frames` stereo frames of the source's audio at
-     * VIDEO_INPUT_AUDIO_RATE into buf and returns how many it copied; fewer
-     * than asked means the audio is not there yet (or the source has none). */
-    size_t (*read_audio)(void *ctx, int16_t *buf, size_t frames);
+    /* Optional. Fills `frames` stereo frames at VIDEO_INPUT_AUDIO_RATE with
+     * the source's audio from programme frame `first` on (see audio_clock),
+     * silence where it has none. Returns frames, or 0 when it had no audio
+     * for them at all. */
+    size_t (*read_audio)(void *ctx, int16_t *buf, size_t frames, uint64_t first);
+    /* Optional, with read_audio. Advances the source's clock to emulated time
+     * emu_time_us and returns the programme frame (VIDEO_INPUT_AUDIO_RATE)
+     * due now; the source's pictures follow the same clock. */
+    uint64_t (*audio_clock)(void *ctx, uint64_t emu_time_us);
 } video_input_host_ops_t;
 
 typedef struct video_input_consumer_t video_input_consumer_t;
@@ -111,6 +125,8 @@ extern char video_input_url[1024];
 /* RF channel of the virtual station TV tuners receive, in the channel plan
    of the video standard (video_input_rf_*); 0 for the plan's default. */
 extern int  video_input_rf_channel;
+/* How image, file and stream sources fit the frame (video_input_aspect_t). */
+extern int  video_input_aspect;
 
 /* Application-wide FFmpeg executable override stored under [Emulator]. */
 extern char video_input_ffmpeg[1024];
@@ -151,21 +167,30 @@ video_input_standard_is_50hz(int standard)
 
 bool video_input_is_50hz(void);
 
-/* The channels an RF modulator of the standard's region offers: US 3-4
-   (M/N), J1-J2, E2-E12 (B), R1-R12 (D), French 2-4 (L') and UHF 21-69 (the
-   other systems). The prefix names them: "" (plain number), "E", "J" or "R". */
-typedef struct video_input_rf_plan_t {
-    const char *prefix;
-    int         first;
-    int         last;
-    int         def;
-} video_input_rf_plan_t;
+/* The RF channels of the standard's region: broadcast, and its cable plan
+   where it has one: US 2-69 and cable 1-125 (M/N), J1-J62 and cable
+   C13-C63, E2-E12 and cable S1-S41 (B), R1-R12 (D), French 2-4 (L'),
+   French 5-10 and 21-69 (L), and UHF E21-E70 (the other systems). Cable
+   channels are numbered from VIDEO_INPUT_RF_CABLE. */
+#define VIDEO_INPUT_RF_CABLE 1000
 
-const video_input_rf_plan_t *video_input_rf_plan(int standard);
+enum {
+    VIDEO_INPUT_RF_NAME_NONE,     /* not in the plan: the bare number */
+    VIDEO_INPUT_RF_NAME_PLAIN,    /* a plain broadcast number ("Channel 5") */
+    VIDEO_INPUT_RF_NAME_CABLE,    /* a plain cable number ("Cable 5") */
+    VIDEO_INPUT_RF_NAME_PREFIXED  /* a name of its own ("E5", "S21", "C13") */
+};
+
+/* The plan's channels in order: count, and the channel at an index. */
+int      video_input_rf_channel_count(int standard);
+int      video_input_rf_channel_at(int standard, int index);
+int      video_input_rf_default_channel(int standard);
+/* The channel's number or name, and which kind it is (VIDEO_INPUT_RF_NAME_*). */
+int      video_input_rf_channel_name(int standard, int channel, char *buf, size_t size);
 /* Picture carrier of a channel in the standard's plan; 0 when not in it. */
-uint32_t                     video_input_rf_channel_hz(int standard, int channel);
+uint32_t video_input_rf_channel_hz(int standard, int channel);
 /* The configured channel, or the plan's default when it is not in the plan. */
-int                          video_input_rf_channel_for(int standard, int channel);
+int      video_input_rf_channel_for(int standard, int channel);
 
 /* Emulated time helper (with optional deterministic override for unit tests). */
 uint64_t video_input_get_emu_time_us(void);
@@ -210,11 +235,14 @@ size_t                  video_input_read_audio(int16_t *buf, size_t frames);
 
 /* A tap on the source audio. Every reader sees the whole stream: what one
  * reader pulls from the source is kept for the others, so a card's line out
- * and its own A/D can both listen. The audio is resampled to the reader's
- * rate. Zero-initialize (or video_input_audio_reader_reset) before use. */
+ * and its own A/D can both listen. Each reader is held to the source's clock
+ * (the frames due when they are heard, see lead_us), with small rate nudges
+ * for small errors, and the audio is resampled to the reader's rate.
+ * Zero-initialize (or video_input_audio_reader_reset) before use. */
 typedef struct video_input_audio_reader_t {
     uint64_t pos;   /* the next source frame */
     uint64_t epoch; /* the source it is reading */
+    uint64_t gen;   /* the source's clock run it is reading */
     uint32_t frac;  /* 16.16 position between prev and the next frame */
     int16_t  prev[2];
     bool     joined;
@@ -222,12 +250,14 @@ typedef struct video_input_audio_reader_t {
 
 void   video_input_audio_reader_reset(video_input_audio_reader_t *reader);
 /* Fills `frames` stereo frames at `rate` Hz; silence where the source has no
- * audio. Returns frames, or 0 when there is no source audio at all. */
+ * audio. lead_us is when the first frame is heard (or digitized), relative to
+ * the current emulated time: positive for later, negative for the past.
+ * Returns frames, or 0 when there is no source audio at all. */
 size_t video_input_audio_read(video_input_audio_reader_t *reader, int16_t *buf,
-                              size_t frames, uint32_t rate);
+                              size_t frames, uint32_t rate, int64_t lead_us);
 /* The same from what the consumer receives. */
 size_t video_input_consumer_audio_read(video_input_consumer_t *consumer, video_input_audio_reader_t *reader,
-                                       int16_t *buf, size_t frames, uint32_t rate);
+                                       int16_t *buf, size_t frames, uint32_t rate, int64_t lead_us);
 
 #ifdef __cplusplus
 }

@@ -237,7 +237,7 @@ typedef struct {
     /* The core belongs to the worker: the worker decodes the address writes
        for the core, the emulation thread decodes them for the timers with its
        own copy of the NEW bit. */
-    struct fm_worker_t *worker;
+    struct snd_worker_t *worker;
     pc_timer_t          advance_timer;
     uint16_t            worker_port;
     uint8_t             newm;

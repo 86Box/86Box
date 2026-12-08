@@ -223,7 +223,13 @@
            </widget>
           </item>
           <item row="1" column="1" colspan="3">
-           <widget class="QComboBox" name="comboBoxCDROMType">
+           <widget class="EditableElidingComboBox" name="comboBoxCDROMType">
+            <property name="sizeAdjustPolicy">
+             <enum>QComboBox::AdjustToMinimumContentsLengthWithIcon</enum>
+            </property>
+            <property name="minimumContentsLength">
+             <number>20</number>
+            </property>
             <property name="maxVisibleItems">
              <number>30</number>
             </property>
@@ -314,6 +320,13 @@
   <tabstop>comboBoxChannel</tabstop>
   <tabstop>comboBoxCDROMType</tabstop>
  </tabstops>
+ <customwidgets>
+  <customwidget>
+   <class>EditableElidingComboBox</class>
+   <extends>QComboBox</extends>
+   <header>qt_elidingcombobox.hpp</header>
+  </customwidget>
+ </customwidgets>
  <resources/>
  <connections/>
 </ui>

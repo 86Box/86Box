@@ -1313,9 +1313,85 @@ static void test_physical_code_alias_smc(void) {
     CHECK(rdv_board_run_clocks(&b, 1000u) == RDV_OK);
     CHECK(b.device.risc.halted && b.device.risc.gpr[201] == 0x4444u);
 
+    /* The final watched page must cover more than its first byte. */
+    CHECK(rdv_memory_write(&b.device.mem, alias_pc, 4u,
+                           enc_imm16(0x76u, 200u, 0x5555u)) == RDV_OK);
+    b.risc_tick_status = RDV_OK;
+    rdv_risc_host_start(&b.device.risc, alias_pc);
+    CHECK(rdv_board_run_clocks(&b, 1000u) == RDV_OK);
+    CHECK(b.device.risc.halted && b.device.risc.gpr[200] == 0x5555u);
+
     rdv_board_bus_destroy(&b);
     free(vram);
     printf("  [PASS] Physical code alias wraps at VRAM end and host writes invalidate aliased JIT blocks!\n");
+}
+
+static void count_solid_fill_write(void *user, uint32_t address, unsigned bytes) {
+    unsigned *count = user;
+    CHECK(address >= 0x800u && address + bytes <= 0x1000u);
+    ++*count;
+}
+
+static void test_timed_solid_fill_bursts(void) {
+    rdv_fabric_profile profile = native_timing_profile;
+    rdv_fabric *fabric = calloc(2u, sizeof(*fabric));
+    rdv_risc *risc = calloc(2u, sizeof(*risc));
+    uint8_t vram[2][4096];
+    CHECK(fabric && risc);
+    for (unsigned sgram = 0u; sgram <= 1u; ++sgram) {
+        profile.sgram_block_fill = sgram != 0u;
+        for (unsigned bpp = 1u; bpp <= 4u; bpp *= 2u) {
+            rdv_memory memory[2] = {0};
+            rdv_software_graphics graphics[2];
+            rdv_graphics_interface api[2];
+            uint64_t tokens[2];
+            unsigned write_count = 0u;
+            const rdv_graphics_packet packet = {
+                .kind = RDV_IC_FILL, .opcode = 0xe8u, .base_address = 0x800u + bpp,
+                .length = 137u, .fill_registers = {bpp, UINT32_MAX, 0x1234abcdu},
+            };
+            memset(vram, 0xf0, sizeof(vram));
+            for (unsigned i = 0u; i < 2u; ++i) {
+                CHECK(rdv_fabric_init(&fabric[i], &profile) == RDV_OK);
+                memory[i].local = vram[i];
+                memory[i].local_bytes = sizeof(vram[i]);
+                if (!i) {
+                    memory[i].write_observer = count_solid_fill_write;
+                    memory[i].write_observer_user = &write_count;
+                }
+                risc[i].memory = &memory[i];
+                rdv_software_graphics_init(&graphics[i], &risc[i], sgram != 0u);
+                graphics[i].fabric = &fabric[i];
+                api[i] = rdv_software_graphics_interface(&graphics[i]);
+                CHECK(api[i].submit(api[i].user, &packet, &tokens[i]) == RDV_OK);
+            }
+            bool done[2] = {false, false};
+            for (uint64_t cycle = 1u; cycle < 256u && !done[0]; ++cycle) {
+                if (cycle == 1u || cycle == 11u || cycle == 23u) {
+                    uint64_t ready[2];
+                    for (unsigned i = 0u; i < 2u; ++i)
+                        CHECK(rdv_fabric_request(&fabric[i], RDV_MASTER_PCI, RDV_ACCESS_READ,
+                                                  0x840u, 32u, cycle, &ready[i]) == RDV_OK);
+                    CHECK(ready[0] == ready[1]);
+                }
+                for (unsigned i = 0u; i < 2u; ++i) {
+                    CHECK(api[i].tick(api[i].user, cycle) == RDV_OK);
+                    CHECK(api[i].poll(api[i].user, tokens[i], &done[i]) == RDV_OK);
+                }
+                CHECK(done[0] == done[1]);
+                CHECK(graphics[0].position == graphics[1].position);
+                CHECK(graphics[0].fill_ready_cycle == graphics[1].fill_ready_cycle);
+                CHECK(graphics[0].fill_batch_pixels == graphics[1].fill_batch_pixels);
+                CHECK(memcmp(vram[0], vram[1], sizeof(vram[0])) == 0);
+                CHECK(memcmp(&fabric[0].stats, &fabric[1].stats, sizeof(fabric[0].stats)) == 0);
+            }
+            CHECK(done[0] && done[1] && write_count > 1u);
+            CHECK(vram[1][packet.base_address - 1u] == 0xf0u);
+            CHECK(vram[1][packet.base_address + packet.length * bpp] == 0xf0u);
+        }
+    }
+    free(risc);
+    free(fabric);
 }
 
 /* ---- TEST 8: Real V2200.BIN EPROM + Real V20002D.UC + Real SPD3D-vQuake-exact.UC Differential ---- */
@@ -4387,6 +4463,132 @@ static void test_arm64_codegen_parity(void) {
     puts("  [PASS] ARM64 RISC dynarec parity (IC BR dispatch, inline FIFO/spec, direct gfx/spr, zero-spill VRAM loop) verified.");
 }
 
+static void test_falcon4_cockpit_shadow_parity(void) {
+    /* Verify interpreter == x86-64 dynarec bit-exact parity for Falcon 4.0 3D
+     * cockpit V20003DF.UC sequences:
+     *  1. IterA=1 TRI (A=0x20) followed by IterA=0 chromakeyed MODULATE TRI
+     *     with AlphaTestEn=1, AlphaThres=0x40 (must use FGColor.A=0xFF).
+     *  2. IterF=1 TRI (F=0) followed by DrawCtl=0 + step.f (F=0x00ff0000) +
+     *     IterF=0 TRI (must use new step.f fog, not stale triangle_shadow[9]). */
+    const size_t vram_sz = 256u * 1024u;
+    uint8_t *vram_ref = calloc(1u, vram_sz);
+    uint8_t *vram_jit = calloc(1u, vram_sz);
+    rdv_board_bus *b_ref = calloc(1u, sizeof(*b_ref));
+    rdv_board_bus *b_jit = calloc(1u, sizeof(*b_jit));
+    CHECK(vram_ref && vram_jit && b_ref && b_jit);
+
+    uint32_t prog[256];
+    size_t n = 0u;
+    /* Setup framebuffer @ 0x10000 (RGB565, stride 256) and 4x4 texture @ 0x20000 (stride 16) */
+    emit_li32(prog, &n, 200u, 0x20000u); prog[n++] = enc_spri(0u, 200u);    /* SrcBase */
+    emit_li32(prog, &n, 200u, 0x00030003u); prog[n++] = enc_spri(2u, 200u); /* UVMask=3,3 */
+    emit_li32(prog, &n, 200u, 0x00010110u); prog[n++] = enc_spri(3u, 200u); /* Src=16,Dst=256 */
+    emit_li32(prog, &n, 200u, 0x10000u); prog[n++] = enc_spri(4u, 200u);    /* DstBase */
+    prog[n++] = enc_sprii(6u, 4u);                                          /* DstFmt = RGB565 */
+    emit_li32(prog, &n, 200u, 0xffffffffu); prog[n++] = enc_spri(7u, 200u); /* PMask */
+    emit_li32(prog, &n, 200u, 0x00000080u); prog[n++] = enc_spri(14u, 200u);
+    emit_li32(prog, &n, 200u, 0x00000080u); prog[n++] = enc_spri(15u, 200u);
+    emit_li32(prog, &n, 200u, 0xffffffffu); prog[n++] = enc_spri(19u, 200u); /* FGColor = white */
+    emit_li32(prog, &n, 200u, 0x00204060u); prog[n++] = enc_spri(21u, 200u); /* FogColor */
+    emit_li32(prog, &n, 200u, 0x001f001fu); prog[n++] = enc_spri(23u, 200u); /* ChromaKey */
+    emit_li32(prog, &n, 200u, 0xffffffffu); prog[n++] = enc_spri(26u, 200u); /* ChromaMask */
+    prog[n++] = enc_sprii(29u, 0x40u);                                       /* AlphaThres = 0x40 */
+    emit_li32(prog, &n, 200u, 0x00000034u); prog[n++] = enc_spri(1u, 200u);  /* RGB565, MODULATE */
+    emit_li32(prog, &n, 200u, 0x0000000cu); prog[n++] = enc_spri(5u, 200u);  /* ROP=12 */
+
+    /* TRI 1: IterD=1, IterA=1, IterF=1 (DrawCtl=0x0b0b) with A=0x20, F=0, R=G=B=0xff */
+    emit_li32(prog, &n, 180u, 0x0b0bu);
+    prog[n++] = enc_rrr(0x10u, 40u, 180u, 0u);
+    emit_li32(prog, &n, 132u, 0x00ff0000u); /* a4 = R */
+    emit_li32(prog, &n, 133u, 0x00200000u); /* a5 = A = 0x20 (<= 0x40!) */
+    emit_li32(prog, &n, 134u, 0x00ff0000u); /* a6 = G */
+    emit_li32(prog, &n, 135u, 0x00ff0000u); /* a7 = B */
+    emit_li32(prog, &n, 137u, 0x00000000u); /* a9 = F = 0 (100% fog!) */
+    emit_li32(prog, &n, 140u, 3u << 16u);   /* a12 = U = 3 (green 0x07e0) */
+    emit_li32(prog, &n, 141u, 1u << 16u);   /* a13 = V = 1 */
+    emit_li32(prog, &n, 148u, 0u); emit_li32(prog, &n, 149u, 0u);
+    emit_li32(prog, &n, 150u, 0u); emit_li32(prog, &n, 151u, 0u);
+    emit_li32(prog, &n, 153u, 0u);
+    emit_li32(prog, &n, 164u, 0u); emit_li32(prog, &n, 165u, 0u);
+    emit_li32(prog, &n, 166u, 0u); emit_li32(prog, &n, 167u, 0u);
+    emit_li32(prog, &n, 169u, 0u);
+    emit_li32(prog, &n, 128u, 2u << 16u); emit_li32(prog, &n, 129u, 2u << 16u);
+    emit_li32(prog, &n, 142u, 0u);
+    emit_li32(prog, &n, 144u, 8u << 16u); emit_li32(prog, &n, 145u, 8u << 16u);
+    emit_li32(prog, &n, 158u, 1u << 16u);
+    emit_li32(prog, &n, 160u, 0u); emit_li32(prog, &n, 161u, 8u << 16u);
+    emit_li32(prog, &n, 174u, 0u);
+    prog[n++] = enc_rrr(0xfeu, 176u, 176u, 0u); /* TRI 1 */
+
+    /* Enable ChromaEn + AlphaTestEn + FogEn (do NOT re-write FGColor or a5!) */
+    emit_li32(prog, &n, 200u, 0x00000834u); prog[n++] = enc_spri(1u, 200u);
+    emit_li32(prog, &n, 200u, 0x0220000cu); prog[n++] = enc_spri(5u, 200u);
+
+    /* TRI 2: Mono IterD=1, IterA=0, IterF=1 (DrawCtl=0x490b) with F=0xff -> must NOT discard! */
+    emit_li32(prog, &n, 180u, 0x490bu);
+    prog[n++] = enc_rrr(0x10u, 40u, 180u, 0u);
+    emit_li32(prog, &n, 132u, 0x00ff0000u); /* Mono R=G=B=0xff (a5 untouched!) */
+    emit_li32(prog, &n, 137u, 0x00ff0000u); /* a9 = F = 0xff (no fog) */
+    emit_li32(prog, &n, 128u, 12u << 16u); emit_li32(prog, &n, 144u, 18u << 16u);
+    prog[n++] = enc_rrr(0xfeu, 176u, 176u, 0u); /* TRI 2 at x=12..18, y=2..8 */
+
+    /* TRI 3: IterF=1 with F=0 (100% fog), then DrawCtl=0 + step.f(0x00ff0000) + TRI 4 (IterF=0)! */
+    emit_li32(prog, &n, 137u, 0x00000000u); /* a9 = F = 0 */
+    emit_li32(prog, &n, 128u, 22u << 16u); emit_li32(prog, &n, 144u, 28u << 16u);
+    prog[n++] = enc_rrr(0xfeu, 176u, 176u, 0u); /* TRI 3 at x=22..28, y=2..8 */
+
+    emit_li32(prog, &n, 180u, 0u);
+    prog[n++] = enc_rrr(0x10u, 40u, 180u, 0u);  /* DrawCtl = 0 (like V20003DF 0x205b vertex_attr) */
+    emit_li32(prog, &n, 201u, 0x00ff0000u);     /* odd reg for step.f (0xd4) */
+    prog[n++] = enc_rrr(0xd4u, 203u, 201u, 0u); /* step.f = 0x00ff0000 (no fog!) */
+
+    emit_li32(prog, &n, 180u, 0x410bu);         /* Mono IterD=1, IterA=0, IterF=0 */
+    prog[n++] = enc_rrr(0x10u, 40u, 180u, 0u);
+    emit_li32(prog, &n, 132u, 0x00ff0000u);
+    emit_li32(prog, &n, 128u, 32u << 16u); emit_li32(prog, &n, 144u, 38u << 16u);
+    prog[n++] = enc_rrr(0xfeu, 176u, 176u, 0u); /* TRI 4 at x=32..38, y=2..8 */
+    prog[n++] = enc_halt();
+
+    setup_board(b_ref, vram_ref, vram_sz, false);
+    setup_board(b_jit, vram_jit, vram_sz, true);
+    for (size_t i = 0u; i < n; ++i) {
+        wr_be32(vram_ref, 0x1000u + (uint32_t)(i * 4u), prog[i]);
+        wr_be32(vram_jit, 0x1000u + (uint32_t)(i * 4u), prog[i]);
+    }
+    for (unsigned y = 0u; y < 4u; ++y) {
+        for (unsigned x = 0u; x < 4u; ++x) {
+            uint16_t px = x < 2u ? 0x001fu : 0x07e0u;
+            uint32_t off = 0x20000u + y * 16u + x * 2u;
+            vram_ref[off] = vram_jit[off] = (uint8_t)(px >> 8u);
+            vram_ref[off + 1u] = vram_jit[off + 1u] = (uint8_t)px;
+        }
+    }
+
+    CHECK(rdv_board_run_clocks(b_ref, 50000u) == RDV_OK);
+    CHECK(rdv_board_run_clocks(b_jit, 50000u) == RDV_OK);
+    CHECK(b_ref->device.risc.halted && b_jit->device.risc.halted);
+
+    /* TRI 2 pixel at (13, 6): must be green 0x07e0 (NOT 0x0000 discarded by stale a5!) */
+    const uint16_t px2 = (uint16_t)(((uint16_t)vram_jit[0x10000u + 6u * 256u + 13u * 2u] << 8u) |
+                                    vram_jit[0x10000u + 6u * 256u + 13u * 2u + 1u]);
+    CHECK(px2 == 0x07e0u);
+    /* TRI 4 pixel at (33, 6): must be green 0x07e0 (NOT fogged by stale a9=0!) */
+    const uint16_t px4 = (uint16_t)(((uint16_t)vram_jit[0x10000u + 6u * 256u + 33u * 2u] << 8u) |
+                                    vram_jit[0x10000u + 6u * 256u + 33u * 2u + 1u]);
+    CHECK(px4 == 0x07e0u);
+    CHECK(b_ref->device.risc.triangle_shadow_iter_color ==
+          b_jit->device.risc.triangle_shadow_iter_color);
+
+    compare_boards("test_falcon4_cockpit_shadow_parity", b_ref, b_jit, vram_ref, vram_jit, vram_sz);
+    rdv_board_bus_destroy(b_ref);
+    rdv_board_bus_destroy(b_jit);
+    free(b_ref);
+    free(b_jit);
+    free(vram_ref);
+    free(vram_jit);
+    printf("  [PASS] Falcon 4.0 cockpit shadow/step.f parity (IterA=1->IterA=0 + step.f->IterF=0) 100%% bit-exact!\n");
+}
+
 int main(void) {
     test_arm64_codegen_parity();
     test_dma_cbltf_jit_parity();
@@ -4437,6 +4639,7 @@ int main(void) {
     test_native_timed_prefetch_retry();
     test_drawctl_and_sort_chaining();
     test_fast_fill_all_opcodes();
+    test_timed_solid_fill_bursts();
     test_native_parallel_span_clocks();
     test_blended_rdraw_clocks();
     test_fast_draw_and_triangles();
@@ -4454,6 +4657,7 @@ int main(void) {
     test_win95_2d_resume_z_clear(RDV_CHIP_V2100);
     test_win95_2d_resume_z_clear(RDV_CHIP_V2200);
     test_3dmark99_fixes();
+    test_falcon4_cockpit_shadow_parity();
     printf("ALL NUCLEAR HYBRID DYNAREC & FAST GRAPHICS TESTS PASSED (0 MISMATCHES)!\n");
     return 0;
 }

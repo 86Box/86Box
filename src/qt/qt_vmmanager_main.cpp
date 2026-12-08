@@ -713,7 +713,7 @@ VMManagerMain::addNewSystem(const QString &name, const QString &dir, const QStri
     }
     // Create the directory
     const QDir qmkdir;
-    if (const bool mkdirResult = qmkdir.mkdir(newSystemDirectory.path()); !mkdirResult) {
+    if (const bool mkdirResult = qmkdir.mkpath(newSystemDirectory.path()); !mkdirResult) {
         QMessageBox::critical(this, tr("Create directory failed"), tr("Unable to create the directory for the new system"));
         return;
     }

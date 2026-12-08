@@ -78,7 +78,6 @@ typedef struct pc98_video_t {
     uint8_t memsw[16]; /* A3FE2-A3FFF memory-switch bytes */
     uint8_t video_ff[8];
     uint8_t ex_video_ff[4];
-    uint8_t gfx_ff;
 
     uint8_t *ipl_rom; /* optional, owned by caller unless load helper used */
     size_t   ipl_size;
@@ -144,6 +143,11 @@ uint32_t pc98_cg_window_offset(const pc98_video_t *v, uint32_t window_off,
  * `writable` reports whether the selection is the programmable area. */
 uint32_t pc98_cg_offset(const pc98_video_t *v, uint32_t line, uint32_t lr,
                         int *writable);
+
+/* The active display's text screen, for the automation socket: see vid_pc98.c.
+   chars and attrs are max_rows rows of max_cols bytes. */
+int pc98_video_text_screen(uint8_t *chars, uint8_t *attrs, int max_cols, int max_rows,
+                           int *cols, int *rows, int *cur_row, int *cur_col);
 
 #ifdef EMU_DEVICE_H
 extern const device_t pc9801_video_device;

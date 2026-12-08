@@ -23,6 +23,25 @@ typedef struct pixel_range {
     uint64_t start, end;
 } pixel_range;
 
+typedef struct rdv_pixel_render_lane {
+    rdv_memory memory;
+    rdv_risc risc;
+    rdv_pixel_registers pixels;
+    rdv_software_graphics renderer;
+} rdv_pixel_render_lane;
+
+struct rdv_pixel_render_scratch {
+    rdv_pixel_render_lane lane[3];
+};
+
+struct rdv_pixel_render_scratch *rdv_pixel_render_scratch_create(void) {
+    return calloc(1u, sizeof(struct rdv_pixel_render_scratch));
+}
+
+void rdv_pixel_render_scratch_destroy(struct rdv_pixel_render_scratch *scratch) {
+    free(scratch);
+}
+
 static bool ranges_overlap(pixel_range a, pixel_range b) {
     return a.start < b.end && b.start < a.end;
 }
@@ -153,29 +172,42 @@ static void render_prevalidated_span(rdv_software_graphics *e, rdv_span_args *sp
 
 static void render_rows(void *context, unsigned begin, unsigned end) {
     rdv_pixel_batch_job *job = context;
-    rdv_memory memory = {.local = job->local, .local_bytes = job->local_bytes,
-                         .wrap_local = job->wrap,
-                         .write_observer = job->observe_writes ? record_span_write : NULL};
-    rdv_risc risc = {.memory = &memory};
-    risc.profile.pixel = job->pixel_profile;
-    rdv_pixel_registers pixels = {.permissive_hardware = true, .dst_color_valid = true};
-    rdv_software_graphics renderer = job->renderer;
-    renderer.risc = &risc;
-    renderer.pixel_state = &pixels;
-    renderer.pjit_pinned = false;
-    rdv_pixel_jit_pin_begin(&renderer.pjit_pinned, &renderer.pjit_pin_idx,
-                            &renderer.pjit_pin_stripe, &renderer.pjit_pin_gen);
+    const unsigned partition = begin == 0u ? 0u : begin == job->first_split ? 1u : 2u;
+    rdv_pixel_render_lane *lane = &job->scratch->lane[partition];
+    lane->memory = (rdv_memory){.local = job->local, .local_bytes = job->local_bytes,
+                                .wrap_local = job->wrap,
+                                .write_observer = job->observe_writes ? record_span_write : NULL};
+    lane->risc.memory = &lane->memory;
+    lane->risc.profile.pixel = *job->pixel_profile;
+    lane->pixels.permissive_hardware = true;
+    lane->pixels.dst_color_valid = true;
+    lane->pixels.pick_hit = false;
+    lane->pixels.words[RDV_PIXEL_PICK] = 0u;
+    lane->pixels.generation = 0u;
+
+    rdv_software_graphics *renderer = &lane->renderer;
+    const uint64_t key = renderer->last_pjit_key;
+    const uint64_t generation = renderer->last_pjit_gen;
+    void *const function = renderer->last_pjit_fn;
+    *renderer = job->renderer;
+    renderer->risc = &lane->risc;
+    renderer->pixel_state = &lane->pixels;
+    /* A fresh pin still validates the cached function's arena generation. */
+    renderer->last_pjit_key = key;
+    renderer->last_pjit_gen = generation;
+    renderer->last_pjit_fn = function;
+    rdv_pixel_jit_pin_begin(&renderer->pjit_pinned, &renderer->pjit_pin_idx,
+                            &renderer->pjit_pin_stripe, &renderer->pjit_pin_gen);
     for (unsigned i = begin; i < end; ++i) {
         rdv_pixel_span_report *report = &job->reports[i];
         rdv_span_args span = job->spans[i];
-        memory.write_observer_user = report;
+        lane->memory.write_observer_user = report;
         report->writes = 0u;
-        render_prevalidated_span(&renderer, &span);
+        render_prevalidated_span(renderer, &span);
     }
-    rdv_pixel_jit_pin_end(&renderer.pjit_pinned, renderer.pjit_pin_idx, renderer.pjit_pin_stripe);
-    const unsigned partition = begin == 0u ? 0u : begin == job->first_split ? 1u : 2u;
-    job->partition[partition].pick_hit = pixels.pick_hit;
-    job->partition[partition].destination_read = !pixels.dst_color_valid;
+    rdv_pixel_jit_pin_end(&renderer->pjit_pinned, renderer->pjit_pin_idx, renderer->pjit_pin_stripe);
+    job->partition[partition].pick_hit = lane->pixels.pick_hit;
+    job->partition[partition].destination_read = !lane->pixels.dst_color_valid;
 }
 
 static void finish_job(rdv_software_graphics *e, rdv_pixel_batch_job *job,
@@ -204,11 +236,13 @@ static void finish_job(rdv_software_graphics *e, rdv_pixel_batch_job *job,
 }
 
 static void init_job(rdv_pixel_batch_job *job, const rdv_software_graphics *e,
-                     const rdv_span_args *spans, unsigned rows, bool observe_writes) {
+                     const rdv_span_args *spans, unsigned rows, bool observe_writes,
+                     struct rdv_pixel_worker *worker) {
     const rdv_memory *m = e->risc->memory;
     job->renderer = *e;
     job->renderer.pjit_pinned = false;
-    job->pixel_profile = e->risc->profile.pixel;
+    job->pixel_profile = &e->risc->profile.pixel;
+    job->scratch = rdv_pixel_worker_render_scratch(worker);
     job->renderer.risc = NULL;
     job->renderer.pixel_state = NULL;
     job->renderer.fabric = NULL;
@@ -237,7 +271,7 @@ static void dispatch_batch(rdv_software_graphics *e, rdv_pixel_batch *batch) {
 
     const bool observe_writes = e->risc->memory->write_observer && !batch->skip_observer;
     rdv_pixel_batch_job *job = &batch->job;
-    init_job(job, e, spans, rows, observe_writes);
+    init_job(job, e, spans, rows, observe_writes, batch->worker);
     batch->staging ^= 1u;
 
     const bool wide = rows >= 3u && pixels >= WIDE_BATCH_PIXELS &&
@@ -333,7 +367,7 @@ bool rdv_pixel_batch_draw_span(rdv_software_graphics *e, const rdv_span_args *sp
     /* Each half writes distinct pixels and reads unchanged texture data.
      * Join before the draw's timing and RISC writeback become visible. */
     rdv_pixel_batch_job job;
-    init_job(&job, e, spans, 2u, m->write_observer != NULL);
+    init_job(&job, e, spans, 2u, m->write_observer != NULL, worker);
     job.helpers = 1u;
     job.first_split = 1u;
     rdv_pixel_worker_submit(worker, 0u, render_rows, &job, 1u, 2u);

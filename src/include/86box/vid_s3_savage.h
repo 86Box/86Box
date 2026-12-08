@@ -109,8 +109,14 @@ typedef struct savage_s3d_t {
     uint32_t vtx_raw[16];
     int      indexed;
     float    strip[3][16];
+    int      strip_i[3];
+    uint32_t vb_page;
+    const uint8_t *vb_ptr;
     void    *raster;       /* render context: decoded 3D state slots, triangle queue, thread */
     int      raster_valid;
+    uint16_t pal_raw[256]; /* on-chip 256-entry texture palette SRAM */
+    int      pal_loaded;
+    int      pal_dirty;
 } savage_s3d_t;
 
 typedef struct savage_engine_t {
@@ -200,31 +206,58 @@ typedef struct savage_legacy_t {
 } savage_legacy_t;
 
 typedef struct savage_streams_t {
-    uint32_t pri_ctrl;
-    uint32_t chroma_ctrl;
-    uint32_t sec_ctrl;
-    uint32_t chroma_upper;
-    uint32_t sec_stretch;
-    uint32_t color_adjust;
-    uint32_t blend_ctrl;
-    uint32_t pri_fb0, pri_fb1, pri_stride;
-    uint32_t buffer_ctrl;
-    uint32_t sec_fb0, sec_fb1, sec_stride;
-    uint32_t sec_fb2;
-    uint32_t opaque_ctrl;
-    uint32_t k1_vert_scale, k2_vert_scale, dda_vert_accum;
-    uint32_t fifo_ctrl;
-    uint32_t pri_start, pri_size;
-    uint32_t sec_start, sec_size;
-    uint32_t pri_fbsize, sec_fbsize;
-    uint32_t regs[0x60]; /* raw 0x8180-0x81ff, 0x8300-0x830f */
+    /* Working registers (active on the current scanout). */
+    uint32_t pri_ctrl;       /* MM8180 */
+    uint32_t chroma_ctrl;    /* MM8184 */
+    uint32_t genlock_ctrl;   /* MM8188 */
+    uint32_t sec_ctrl;       /* MM8190 */
+    uint32_t chroma_upper;   /* MM8194 */
+    uint32_t sec_hscale;     /* MM8198 */
+    uint32_t color_adjust;   /* MM819C */
+    uint32_t blend_ctrl;     /* MM81A0 */
+    uint32_t pri_fb0;        /* MM81C0 */
+    uint32_t pri_fb1;        /* MM81C4 */
+    uint32_t pri_stride;     /* MM81C8 */
+    uint32_t buffer_ctrl;    /* MM81CC */
+    uint32_t sec_fb0;        /* MM81D0 */
+    uint32_t sec_fb1;        /* MM81D4 */
+    uint32_t sec_stride;     /* MM81D8 */
+    uint32_t sec_vscale;     /* MM81E0 */
+    uint32_t sec_vinit;      /* MM81E4 */
+    uint32_t sec_src_lines;  /* MM81E8 */
+    uint32_t fifo_ctrl;      /* MM81EC */
+    uint32_t pri_start;      /* MM81F0 */
+    uint32_t pri_size;       /* MM81F4 */
+    uint32_t sec_start;      /* MM81F8 */
+    uint32_t sec_size;       /* MM81FC */
+    uint32_t pri_fifo_mon0;  /* MM8200 */
+    uint32_t sec_fifo_mon0;  /* MM8204 */
+    uint32_t sec_cb_addr;    /* MM8208 */
+    uint32_t sec_cr_addr;    /* MM820C */
+    uint32_t pri_fifo_mon1;  /* MM8210 */
+    uint32_t sec_fifo_mon1;  /* MM8214 */
+    uint32_t sec_cbcr_stride;/* MM8218 */
+    uint32_t pri_fbsize;     /* MM8300 */
+    uint32_t sec_fbsize;     /* MM8304 */
+    uint32_t sec_fb2;        /* MM8308 */
+
+    /* Shadow registers latched at VSYNC (gated by CR66 bits 4/5 and CR51 bit 7). */
+    uint32_t sh_pri_fb0, sh_pri_fb1;
+    uint32_t sh_sec_ctrl, sh_sec_hscale, sh_blend_ctrl;
+    uint32_t sh_sec_fb0, sh_sec_fb1, sh_sec_fb2, sh_sec_stride;
+    uint32_t sh_sec_vscale, sh_sec_vinit, sh_sec_src_lines;
+    uint32_t sh_sec_cb_addr, sh_sec_cr_addr, sh_sec_cbcr_stride, sh_sec_fbsize;
+    int      pri_dirty, sec_dirty, blend_mode_dirty;
+    int      erl_pri_pending, erl_sec_pending;
+
+    uint32_t regs[0x30]; /* raw 0x8180-0x8218 (0x00..0x26), 0x8300-0x830c (0x28..0x2b) */
 
     int sec_x, sec_y, sec_w, sec_h;
     int sec_src_w;
     int sdif;
 
     int      flip_pending;
-    uint32_t flip_addr;
+    uint32_t flip_pri_fb0, flip_pri_fb1;
 } savage_streams_t;
 
 /* Progress of the 3D render thread: triangles queued (tail) and drawn
@@ -270,18 +303,25 @@ typedef struct savage_t {
 
     uint32_t subsys_stat, subsys_cntl;
     uint32_t advfunc_cntl;
-    uint32_t fifo_control, miu_control, streams_timeout, misc_timeout;
     uint32_t reg_8134;
+    uint8_t  vblank_count;
     uint32_t old2d[16];
     uint32_t shadow_status, bci_threshold, cob_ctrl, bci_ctrl;
     /* Refreshes the shadow status while queued 3D work retires event tags. */
     pc_timer_t shadow_timer;
     uint32_t   shadow_last[2];
-    /* A screen-sourced rectangle queued behind the triangles (see
-       s3_savage_engine_run_deferred()). */
-#define SAVAGE_DEF_MAX 8
+    /* Screen-sourced rectangles queued behind the triangles, run by the
+       first render thread (see s3_savage_engine_exec_deferred()): a ring
+       of engine state snapshots, each in use until its job is done. */
+#define SAVAGE_DEF_MAX 64
     savage_engine_t def_eng[SAVAGE_DEF_MAX];
-    int             def_wr, def_rd; /* queued and run, monotonic */
+    int             def_job[SAVAGE_DEF_MAX];
+    uint8_t         def_used[SAVAGE_DEF_MAX];
+    int             def_wr; /* queued, monotonic */
+    /* A page flip to a tiled surface: the triangles queued before it are
+       waited for when its scanout starts, not at vertical blank. */
+    int             flip_sync_pending;
+    int             flip_sync_job;
     uint32_t tiled_surf[5];
     savage_aperture_t aper[5];
     uint32_t gx_regs[0x400];
@@ -337,10 +377,11 @@ extern void s3_savage_3d_reg_write(savage_t *dev, int idx, uint32_t old, uint32_
 extern void s3_savage_3d_wait_idle(savage_t *dev);
 extern int  s3_savage_3d_busy(savage_t *dev);
 extern int  s3_savage_3d_queue_tag(savage_t *dev, uint32_t tag, int is_2d);
-extern int  s3_savage_3d_queue_marker(savage_t *dev, const uint32_t *lo, const uint32_t *hi, const int *wr, int n);
-extern int  s3_savage_3d_marker_ready(savage_t *dev);
-extern void s3_savage_3d_marker_done(savage_t *dev);
-extern void s3_savage_engine_run_deferred(savage_t *dev);
+extern int  s3_savage_3d_queue_marker(savage_t *dev, int idx, const uint32_t *lo, const uint32_t *hi, const int *wr, int n);
+extern void s3_savage_engine_exec_deferred(savage_t *dev, int idx);
+extern int  s3_savage_3d_tail(savage_t *dev);
+extern void s3_savage_3d_wait_job(savage_t *dev, int job);
+extern void s3_savage_3d_invalidate_tex(savage_t *dev);
 extern void s3_savage_3d_prim_begin(savage_t *dev, uint32_t cmd);
 extern int  s3_savage_3d_vertex_dword(savage_t *dev, uint32_t val);
 extern void s3_savage_3d_index(savage_t *dev, uint32_t idx);
@@ -348,6 +389,10 @@ extern void s3_savage_3d_index(savage_t *dev, uint32_t idx);
 /* Streams processor. */
 extern uint32_t s3_savage_streams_read(savage_t *dev, uint32_t addr);
 extern void     s3_savage_streams_write(savage_t *dev, uint32_t addr, uint32_t val);
+extern void     s3_savage_streams_write_ex(savage_t *dev, uint32_t addr, uint32_t val, int from_bci);
+extern void     s3_savage_streams_vblank(savage_t *dev);
+extern void     s3_savage_streams_reset(savage_t *dev);
+extern uint32_t s3_savage_primary_addr(const savage_t *dev);
 extern void     s3_savage_overlay_recalc(savage_t *dev);
 extern void     s3_savage_overlay_draw(svga_t *svga, int displine);
 
@@ -370,15 +415,20 @@ s3_savage_engine_sync(savage_t *dev)
         s3_savage_3d_wait_idle(dev);
 }
 
+/* The latest queued job, not yet done, that may write video memory
+   [a, a + len) or, for a write, also read it: returns 0 if there is none. */
+extern int  s3_savage_3d_range_job(savage_t *dev, uint32_t a, uint32_t len, int write, int *job);
+/* Wait for the queued jobs that touch [a, a + len) as above (only up to the
+   latest of them, not the whole queue). */
+extern void s3_savage_3d_sync_range(savage_t *dev, uint32_t a, uint32_t len, int write);
+
 /* CPU access to video memory [a, a + len): finish queued 3D work first
    when it may read or write that memory. */
-extern int s3_savage_3d_touches(savage_t *dev, uint32_t a, uint32_t len, int write);
-
 static inline void
 s3_savage_engine_sync_vram(savage_t *dev, uint32_t a, uint32_t len, int write)
 {
-    if (s3_savage_3d_pending(dev) && s3_savage_3d_touches(dev, a, len, write))
-        s3_savage_3d_wait_idle(dev);
+    if (s3_savage_3d_pending(dev))
+        s3_savage_3d_sync_range(dev, a, len, write);
 }
 
 /* Video memory address of offset off (from the start of the 32 MB at the
@@ -401,7 +451,16 @@ s3_savage_tiled_addr(const savage_t *dev, uint32_t off)
     sh = (a->bpb == 4) ? 2 : 1;
     y  = off >> a->pitch_shift;
     x  = (off & ((1u << a->pitch_shift) - 1)) >> sh;
-    return (a->base + savage_tile_offset((int) x, (int) y, a->bpb, a->tpr) + (off & (a->bpb - 1))) & dev->vram_mask;
+    {
+        int      tws  = 7 - sh;
+        uint32_t xx   = x & ((1u << tws) - 1);
+        uint32_t yy   = y & 15;
+        uint32_t tile = ((y >> 4) * a->tpr) + (x >> tws);
+        uint32_t sub  = ((yy >> 3) << (tws - 2)) + (xx >> 2);
+        uint32_t toff = (tile << 11) + (sub << (5 + sh)) + ((yy & 7) << (2 + sh)) + ((xx & 3) << sh);
+
+        return (a->base + toff + (off & (a->bpb - 1))) & dev->vram_mask;
+    }
 }
 
 #endif /* VIDEO_S3_SAVAGE_H */

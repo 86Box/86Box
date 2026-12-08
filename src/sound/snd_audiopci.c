@@ -129,10 +129,11 @@ typedef struct es137x_t {
         uint8_t stopped;
     } dac[2], adc;
 
-    /* the record channel. The host's input frames (at in_rate) wait
-       in in_ring until the ADC, clocked at its own rate, takes them; the
-       bytes it makes go to memory a longword at a time. */
-    int16_t  in_ring[ES137x_IN_RING * 2];
+    /* the record channel. The input frames (at in_rate: the host's input,
+       the microphone, then the line in, each stereo) wait in in_ring until
+       the ADC, clocked at its own rate, takes them; the bytes it makes go
+       to memory a longword at a time. */
+    int16_t  in_ring[ES137x_IN_RING * 4];
     uint32_t in_wr;
     uint32_t in_rd;
     double   in_frac;
@@ -162,6 +163,8 @@ typedef struct es137x_t {
     int pcm_rear_vol_r;
     int cd_vol_l;
     int cd_vol_r;
+
+    void *line_mon; /* the codec playing the line in */
 
     uint8_t pci_slot;
 
@@ -673,6 +676,23 @@ es137x_read_frame_reg(es137x_t *dev, int frame, int page)
     return ret;
 }
 
+/* The current count is the number of longwords transferred from the buffer
+   (Frame Register 2), so a DAC fetches from its frame address plus the count.
+   A driver that writes the frame registers while the channel runs moves the
+   playback with them: Microsoft's Windows Me driver pauses DAC2 between
+   sounds and starts the next one by setting the count back to 0. What was
+   fetched from the old place is dropped. */
+static void
+es137x_dac_follow_frame(es137x_t *dev, int dac_nr)
+{
+    const uint32_t addr = dev->dac[dac_nr].addr_latch + ((uint32_t) dev->dac[dac_nr].count << 2);
+
+    if (addr != dev->dac[dac_nr].addr) {
+        dev->dac[dac_nr].addr           = addr;
+        dev->dac[dac_nr].buffer_pos_end = dev->dac[dac_nr].buffer_pos;
+    }
+}
+
 static void
 es137x_write_frame_reg(es137x_t *dev, int frame, int page, uint32_t val)
 {
@@ -683,6 +703,7 @@ es137x_write_frame_reg(es137x_t *dev, int frame, int page, uint32_t val)
                    Addressable as longword only */
                 case 0xc:
                     dev->dac[0].addr_latch = val;
+                    es137x_dac_follow_frame(dev, 0);
                     break;
                 /* ADC Frame Register 1, Address 30H, Memory Page 1101b
                    Addressable as longword only */
@@ -709,6 +730,7 @@ es137x_write_frame_reg(es137x_t *dev, int frame, int page, uint32_t val)
                 case 0xc:
                     dev->dac[0].size  = val & 0xffff;
                     dev->dac[0].count = val >> 16;
+                    es137x_dac_follow_frame(dev, 0);
                     break;
                 /* ADC Frame Register 2, Address 34H, Memory Page 1101b
                    Addressable as longword only */
@@ -735,6 +757,7 @@ es137x_write_frame_reg(es137x_t *dev, int frame, int page, uint32_t val)
                    Addressable as longword only */
                 case 0xc:
                     dev->dac[1].addr_latch = val;
+                    es137x_dac_follow_frame(dev, 1);
                     break;
                 /* UART FIFO Register, Address 30H, 34H, 38H, 3CH, Memory Page 1110b, 1111b
                    Addressable as longword only */
@@ -756,6 +779,7 @@ es137x_write_frame_reg(es137x_t *dev, int frame, int page, uint32_t val)
                 case 0xc:
                     dev->dac[1].size  = val & 0xffff;
                     dev->dac[1].count = val >> 16;
+                    es137x_dac_follow_frame(dev, 1);
                     break;
                 /* UART FIFO Register, Address 30H, 34H, 38H, 3CH, Memory Page 1110b, 1111b
                    Addressable as longword only */
@@ -2555,10 +2579,11 @@ es137x_adc_rate(const es137x_t *dev)
     return (48000.0 * 32768.0 * (n ? n : 1)) / (double) vf;
 }
 
-/* one frame of the host's input at the ADC's rate (linear
-   interpolation; silence while none has come). */
+/* one frame of the inputs at the ADC's rate (linear interpolation;
+   silence while none has come): in[0..1] the microphone (the host's input),
+   in[2..3] the line in. */
 static void
-es137x_adc_input_frame(es137x_t *dev, double rate, int *l, int *r)
+es137x_adc_input_frame(es137x_t *dev, double rate, int in[4])
 {
     const uint32_t i0    = dev->in_rd % ES137x_IN_RING;
     const uint32_t i1    = (dev->in_rd + 1) % ES137x_IN_RING;
@@ -2570,12 +2595,12 @@ es137x_adc_input_frame(es137x_t *dev, double rate, int *l, int *r)
         dev->in_primed = 1;
     if (!dev->in_primed || (avail < 2)) {
         dev->in_primed = 0;
-        *l = *r = 0;
+        in[0] = in[1] = in[2] = in[3] = 0;
         return;
     }
 
-    *l = (int) lerp(dev->in_ring[i0 * 2], dev->in_ring[i1 * 2], dev->in_frac);
-    *r = (int) lerp(dev->in_ring[i0 * 2 + 1], dev->in_ring[i1 * 2 + 1], dev->in_frac);
+    for (int c = 0; c < 4; c++)
+        in[c] = (int) lerp(dev->in_ring[i0 * 4 + c], dev->in_ring[i1 * 4 + c], dev->in_frac);
 
     dev->in_frac += (double) dev->in_rate / rate;
     while ((dev->in_frac >= 1.0) && ((dev->in_wr - dev->in_rd) > 1)) {
@@ -2584,6 +2609,118 @@ es137x_adc_input_frame(es137x_t *dev, double rate, int *l, int *r)
     }
     if (dev->in_frac >= 1.0)
         dev->in_frac = 0.0;
+}
+
+/* An AK4531 input level (02h-0Eh): mute in bit 7, +12 to -50 dB in bits 4-0. */
+static double
+akm4531_input_gain(const es137x_t *dev, int reg)
+{
+    const uint8_t val = dev->akm_codec.registers[reg];
+
+    return (val & 0x80) ? 0.0 : (akm4531_gain_2dbstep_5bits[val & 0x1f] / 32767.0);
+}
+
+/* One channel of the ES1370's ADC: the AK4531's input mixer for that side
+   (12h/14h left, 13h/15h right). The microphone is the host's input, mixed
+   to mono (0Eh, +30 dB boost in 19h bit 0; 14h/15h bit 7 takes it before
+   its volume); Line In the devices cabled to it. FM is DAC1 and Voice DAC2
+   at their input levels; CD, Aux and the mono inputs have nothing to give. */
+static int
+es1370_record_source(const es137x_t *dev, int right, const int in[4])
+{
+    const uint8_t sw1   = dev->akm_codec.registers[right ? 0x13 : 0x12];
+    const uint8_t sw2   = dev->akm_codec.registers[right ? 0x15 : 0x14];
+    const double  boost = (dev->akm_codec.registers[0x19] & 0x01) ? 31.62 : 1.0;
+    const double  mic   = ((in[0] + in[1]) / 2) * boost;
+    double        val   = 0.0;
+
+    if (sw1 & 0x10) /* Line L */
+        val += in[2] * akm4531_input_gain(dev, 0x08);
+    if (sw1 & 0x08) /* Line R */
+        val += in[3] * akm4531_input_gain(dev, 0x09);
+    if (sw1 & 0x40) /* FM L */
+        val += dev->dac[0].out_l * akm4531_input_gain(dev, 0x04);
+    if (sw1 & 0x20) /* FM R */
+        val += dev->dac[0].out_r * akm4531_input_gain(dev, 0x05);
+    if (sw2 & 0x04) /* Voice, this side's */
+        val += (right ? dev->dac[1].out_r : dev->dac[1].out_l) * akm4531_input_gain(dev, right ? 0x03 : 0x02);
+    if (sw1 & 0x01) /* Mic */
+        val += mic * akm4531_input_gain(dev, 0x0e);
+    if (sw2 & 0x80) /* Mic, bypassing its volume */
+        val += mic;
+
+    return (int) val;
+}
+
+/* What the ES1371's AC'97 record select (1Ah) puts on one ADC channel. The
+   microphone is the host's input, mixed to mono (20 dB boost in 0Eh bit 6);
+   Line In the devices cabled to it. The stereo/mono mix is Line In and Mic
+   at their volumes plus the DACs at the PCM volume. CD, video, aux and
+   phone have nothing. */
+static int
+es1371_record_source(const es137x_t *dev, int sel, int right, const int in[4])
+{
+    const int mic  = (ac97_codec_readw(dev->codec, 0x0e) & 0x0040) ? (((in[0] + in[1]) / 2) * 10) : ((in[0] + in[1]) / 2);
+    const int line = right ? in[3] : in[2];
+    double    val;
+    int       vol_l;
+    int       vol_r;
+
+    switch (sel) {
+        case 0: /* Mic */
+            return mic;
+
+        case 4: /* Line In */
+            return line;
+
+        case 5: /* Stereo Mix */
+        case 6: /* Mono Mix */
+            ac97_codec_getattn(dev->codec, 0x10, &vol_l, &vol_r);
+            val = ((double) ((sel == 6) ? ((in[2] + in[3]) / 2) : line) * (right ? vol_r : vol_l)) / 32767.0;
+            ac97_codec_getattn(dev->codec, 0x0e, &vol_l, &vol_r);
+            val += ((double) mic * vol_r) / 32767.0;
+            for (int d = 0; d < 2; d++) {
+                const double dl = (double) ((dev->dac[d].out_l * dev->dac[d].vol_l) >> 13) * dev->pcm_vol_l / 32768.0;
+                const double dr = (double) ((dev->dac[d].out_r * dev->dac[d].vol_r) >> 13) * dev->pcm_vol_r / 32768.0;
+
+                val += (sel == 6) ? ((dl + dr) / 2.0) : (right ? dr : dl);
+            }
+            return (int) val;
+
+        default: /* CD, video, aux, phone */
+            return 0;
+    }
+}
+
+/* One ADC frame as the codec makes it: the ES1370's AK4531 input mixer, or
+   the ES1371's AC'97 record select and record gain (1Ch: mute, 0 to
+   +22.5 dB) with the ADC powered down by 26h PR0. */
+static void
+es137x_record_frame(es137x_t *dev, double rate, int *l, int *r)
+{
+    int in[4];
+
+    es137x_adc_input_frame(dev, rate, in);
+
+    if (dev->type == AUDIOPCI_ES1370) {
+        *l = es1370_record_source(dev, 0, in);
+        *r = es1370_record_source(dev, 1, in);
+    } else {
+        const uint16_t sel  = ac97_codec_readw(dev->codec, 0x1a);
+        const uint16_t gain = ac97_codec_readw(dev->codec, 0x1c);
+
+        if ((gain & 0x8000) || (ac97_codec_readw(dev->codec, 0x26) & 0x0100)) {
+            *l = *r = 0;
+            return;
+        }
+        *l = es1371_record_source(dev, (sel >> 8) & 7, 0, in);
+        *r = es1371_record_source(dev, sel & 7, 1, in);
+        *l = (int) (*l * pow(10.0, (((gain >> 8) & 0x0f) * 1.5) / 20.0));
+        *r = (int) (*r * pow(10.0, ((gain & 0x0f) * 1.5) / 20.0));
+    }
+
+    *l = (*l < -32768) ? -32768 : ((*l > 32767) ? 32767 : *l);
+    *r = (*r < -32768) ? -32768 : ((*r > 32767) ? 32767 : *r);
 }
 
 /* record bytes reach memory a longword at a time, as the CCB writes
@@ -2617,21 +2754,7 @@ es137x_adc_sample(es137x_t *dev, double rate)
     int l;
     int r;
 
-    es137x_adc_input_frame(dev, rate, &l, &r);
-
-    /* The ES1371 family's AC'97 record gain: mute, 0 to +22.5 dB. */
-    if (dev->type != AUDIOPCI_ES1370) {
-        const uint16_t gain = ac97_codec_readw(dev->codec, 0x1c);
-
-        if (gain & 0x8000)
-            l = r = 0;
-        else {
-            l = (int) (l * pow(10.0, (((gain >> 8) & 0x0f) * 1.5) / 20.0));
-            r = (int) (r * pow(10.0, ((gain & 0x0f) * 1.5) / 20.0));
-        }
-        l = (l < -32768) ? -32768 : ((l > 32767) ? 32767 : l);
-        r = (r < -32768) ? -32768 : ((r > 32767) ? 32767 : r);
-    }
+    es137x_record_frame(dev, rate, &l, &r);
 
     /* R1 format; eight-bit samples have their msb inverted, mono records
        the left channel. */
@@ -2691,10 +2814,11 @@ es137x_poll_adc(es137x_t *dev)
     }
 }
 
-/* the host's input, as sound.c hands it over (interleaved stereo at
-   the capture rate). Kept within a quarter second of the ADC. */
+/* the inputs, as sound.c hands them over: the host's input (the
+   microphone) and the line in, each interleaved stereo at the capture
+   rate. Kept within a quarter second of the ADC. */
 static void
-es137x_put_buffer(int16_t *buffer, int len, void *priv)
+es137x_put_buffer(int16_t *host, int16_t *line, int len, void *priv)
 {
     es137x_t *dev      = (es137x_t *) priv;
     const int cap_rate = sound_backend_input_get_rate();
@@ -2707,8 +2831,10 @@ es137x_put_buffer(int16_t *buffer, int len, void *priv)
     for (int c = 0; c < len; c++) {
         const uint32_t i = dev->in_wr % ES137x_IN_RING;
 
-        dev->in_ring[i * 2]     = buffer[c * 2];
-        dev->in_ring[i * 2 + 1] = buffer[c * 2 + 1];
+        dev->in_ring[i * 4]     = host[c * 2];
+        dev->in_ring[i * 4 + 1] = host[c * 2 + 1];
+        dev->in_ring[i * 4 + 2] = line[c * 2];
+        dev->in_ring[i * 4 + 3] = line[c * 2 + 1];
         dev->in_wr++;
     }
 
@@ -2883,6 +3009,43 @@ es1371_filter_cd_audio(int channel, double *buffer, void *priv)
     *buffer = c;
 }
 
+/* Line In into the output, at CD audio's scale. The ES1370's AK4531 takes it
+   through its line volume (08h/09h) where output mixer switch 10h lets it
+   (bit 4 left, bit 3 right), then the master; the ES1371's AC'97 codec
+   through Line In volume 10h (muted at reset), then the master. */
+static void
+es1370_line_gain(void *priv, double *l, double *r)
+{
+    const es137x_t *dev = (const es137x_t *) priv;
+    const uint8_t   sw  = dev->akm_codec.registers[0x10];
+
+    for (int c = 0; c < 2; c++) {
+        const uint8_t master = dev->akm_codec.registers[c];
+        const double  mvol   = (master & 0x80) ? 0.0 : (akm4531_att_2dbstep_5bits[(master & 0x1f) ^ 0x1f] / 32767.0);
+        const double  lvol   = (sw & (c ? 0x08 : 0x10)) ? akm4531_input_gain(dev, 0x08 + c) : 0.0;
+
+        *(c ? r : l) = mvol * lvol;
+    }
+}
+
+static void
+es1371_line_gain(void *priv, double *l, double *r)
+{
+    const es137x_t *dev = (const es137x_t *) priv;
+    int             vol_l;
+    int             vol_r;
+
+    if (dev->codec == NULL) {
+        *l = *r = 0.0;
+        return;
+    }
+
+    ac97_codec_getattn(dev->codec, 0x10, &vol_l, &vol_r);
+
+    *l = (((double) vol_l / 65536.0) * dev->master_vol_l) / 65536.0;
+    *r = (((double) vol_r / 65536.0) * dev->master_vol_r) / 65536.0;
+}
+
 static inline double
 sinc(double x)
 {
@@ -2972,7 +3135,7 @@ es1370_init(const device_t *info)
     if (device_get_config_int("receive_input"))
         midi_in_handler(1, es137x_input_msg, es137x_input_sysex, es137x_input_remain, dev);
 
-    sound_in_add_handler(es137x_put_buffer, dev);
+    sound_in_add_split_handler(es137x_put_buffer, dev);
     dev->src_dac[0]   = sound_source_add_stream(I_WT, es137x_get_buffer_dac1, dev);
     dev->src_dac[1]   = sound_source_add_stream(I_WT, es137x_get_buffer_dac2, dev);
     sound_source_set_label(dev->src_dac[0], "DAC1");
@@ -2980,6 +3143,7 @@ es1370_init(const device_t *info)
     dev->dac_clock[0] = sound_source_get_pos_ptr(dev->src_dac[0]);
     dev->dac_clock[1] = sound_source_get_pos_ptr(dev->src_dac[1]);
     sound_set_cd_audio_filter(es1370_filter_cd_audio, dev);
+    dev->line_mon = sound_line_monitor_add(es1370_line_gain, dev);
 
     dev->gameport = gameport_add(&gameport_pnp_device);
     gameport_remap(dev->gameport, 0x200);
@@ -3029,7 +3193,7 @@ es1371_init(const device_t *info)
     if (device_get_config_int("receive_input"))
         midi_in_handler(1, es137x_input_msg, es137x_input_sysex, es137x_input_remain, dev);
 
-    sound_in_add_handler(es137x_put_buffer, dev);
+    sound_in_add_split_handler(es137x_put_buffer, dev);
     dev->src_dac[0]   = sound_source_add_stream(I_NORMAL, es137x_get_buffer_dac1, dev);
     dev->src_dac[1]   = sound_source_add_stream(I_NORMAL, es137x_get_buffer_dac2, dev);
     sound_source_set_label(dev->src_dac[0], "DAC1");
@@ -3037,6 +3201,7 @@ es1371_init(const device_t *info)
     dev->dac_clock[0] = sound_source_get_pos_ptr(dev->src_dac[0]);
     dev->dac_clock[1] = sound_source_get_pos_ptr(dev->src_dac[1]);
     sound_set_cd_audio_filter(es1371_filter_cd_audio, dev);
+    dev->line_mon = sound_line_monitor_add(es1371_line_gain, dev);
 
     dev->gameport = gameport_add(&gameport_pnp_device);
     gameport_remap(dev->gameport, 0x200);
@@ -3078,6 +3243,7 @@ es137x_close(void *priv)
     es137x_adc_input(dev, 0);
     sound_source_remove(dev->src_dac[0]);
     sound_source_remove(dev->src_dac[1]);
+    sound_line_monitor_remove(dev->line_mon);
 
     free(dev);
 }

@@ -36,20 +36,32 @@
 #include <86box/sound.h>
 #include <86box/plat_unused.h>
 #include <86box/runctl.h>
+#include <86box/thread.h>
 
 #define FREQ   SOUND_FREQ
 #define BUFLEN SOUNDBUFLEN
 
 static IXAudio2 *xaudio2 = NULL;
 
-typedef struct _xaudio2l_ {
-    IXAudio2MasteringVoice *mastervoice;
-} xaudio2_t;
-
 typedef struct _xaudio2_source_ {
     IXAudio2SourceVoice *   srcvoice;
     int                     sample_rate;
+    uint64_t                submitted; /* Frames, to compare with the voice's SamplesPlayed. */
 } xaudio2_source_t;
+
+/* Replaced voices (their card changed its rate) playing out their last blocks. */
+#define XAUDIO2_DRAINING 8
+
+typedef struct _xaudio2l_ {
+    IXAudio2MasteringVoice *mastervoice;
+
+    /* Voices are fed from several threads (the emulation thread, the disk
+       sound threads, the MIDI synths), and each of them takes the played-out
+       voices off this list, so the list has a lock. */
+    mutex_t          *draining_mutex;
+    xaudio2_source_t *draining[XAUDIO2_DRAINING];
+    int               draining_count;
+} xaudio2_t;
 
 #if defined(_WIN32) && !defined(USE_FAUDIO)
 static void *xaudio2_handle = NULL;
@@ -239,11 +251,13 @@ xa2_find_dev_id(const char *friendly_name)
 }
 #endif /* _WIN32 && !USE_FAUDIO */
 
+static void xaudio2_close_drained(xaudio2_t *dev, int all);
+
 static void
 xaudio2_give_buffer(void *priv, void *src, const void *buf, const int size, UNUSED(int gain))
 {
-    const xaudio2_t *       dev    = (xaudio2_t *) priv;
-    const xaudio2_source_t *source = (xaudio2_source_t *) src;
+    xaudio2_t *             dev    = (xaudio2_t *) priv;
+    xaudio2_source_t *      source = (xaudio2_source_t *) src;
 
     if ((runctl_mode() != RUN_MODE_FAST) && (dev != NULL) && (source != NULL)) {
         (void) IXAudio2MasteringVoice_SetVolume(dev->mastervoice,
@@ -262,11 +276,33 @@ xaudio2_give_buffer(void *priv, void *src, const void *buf, const int size, UNUS
         buffer.PlayLength                    = (uint32_t) (size >> 1);
         buffer.pContext                      = (void *) buffer.pAudioData;
         (void) IXAudio2SourceVoice_SubmitSourceBuffer(source->srcvoice, &buffer, NULL);
+        source->submitted += (uint32_t) (size >> 1);
+
+        xaudio2_close_drained(dev, 0);
     }
 }
 
-static void *
-xaudio2_init_source(void *priv, int sample_rate, int buffer_size)
+/* Queues frames of silence; returns 0 if it could not. */
+static int
+xaudio2_queue_silence(xaudio2_source_t *source, const uint32_t frames)
+{
+    XAUDIO2_BUFFER buffer = { 0 };
+
+    buffer.pAudioData = calloc(frames * 2, sizeof(int16_t));
+    if (buffer.pAudioData == NULL)
+        return 0;
+    buffer.AudioBytes = frames * 2 * sizeof(int16_t);
+    buffer.PlayLength = frames;
+    buffer.pContext   = (void *) buffer.pAudioData;
+    (void) IXAudio2SourceVoice_SubmitSourceBuffer(source->srcvoice, &buffer, NULL);
+    source->submitted += frames;
+
+    return 1;
+}
+
+/* A source with its voice, nothing queued and not started yet. */
+static xaudio2_source_t *
+xaudio2_new_source(int sample_rate)
 {
     xaudio2_source_t *source = (xaudio2_source_t *) calloc(1, sizeof(xaudio2_source_t));
 
@@ -283,24 +319,30 @@ xaudio2_init_source(void *priv, int sample_rate, int buffer_size)
     fmt.nAvgBytesPerSec = fmt.nSamplesPerSec * fmt.nBlockAlign;
     fmt.cbSize          = 0;
 
-    if (IXAudio2_CreateSourceVoice(xaudio2, &source->srcvoice, &fmt, 0, 2.0f, &callbacks, NULL, NULL))
+    if (IXAudio2_CreateSourceVoice(xaudio2, &source->srcvoice, &fmt, 0, 2.0f, &callbacks, NULL, NULL)) {
+        free(source);
         return NULL;
+    }
 
     (void) IXAudio2SourceVoice_SetVolume(source->srcvoice, 1, XAUDIO2_COMMIT_NOW);
 
-    /* Queue silence ahead of the first real block, as the other backends do, so
-       that a source that has just been (re)opened, e.g. after a rate change,
-       does not run dry and glitch before the guest's audio catches up. */
-    for (int c = 0; c < 4; c++) {
-        XAUDIO2_BUFFER buffer = { 0 };
+    return source;
+}
 
-        buffer.pAudioData = calloc(buffer_size, sizeof(int16_t));
-        if (buffer.pAudioData == NULL)
+static void *
+xaudio2_init_source(UNUSED(void *priv), int sample_rate, int buffer_size)
+{
+    xaudio2_source_t *source = xaudio2_new_source(sample_rate);
+
+    if (source == NULL)
+        return NULL;
+
+    /* Queue silence ahead of the first real block, as the other backends do, so
+       that a source that has just been (re)opened does not run dry and glitch
+       before the guest's audio catches up. */
+    for (int c = 0; c < 4; c++) {
+        if (!xaudio2_queue_silence(source, (uint32_t) (buffer_size >> 1)))
             break;
-        buffer.AudioBytes = buffer_size * sizeof(int16_t);
-        buffer.PlayLength = (uint32_t) (buffer_size >> 1);
-        buffer.pContext   = (void *) buffer.pAudioData;
-        (void) IXAudio2SourceVoice_SubmitSourceBuffer(source->srcvoice, &buffer, NULL);
     }
 
     (void) IXAudio2SourceVoice_Start(source->srcvoice, 0, XAUDIO2_COMMIT_NOW);
@@ -323,6 +365,81 @@ xaudio2_close_source(UNUSED(void *priv), void *src)
     free(source);
 }
 
+/* Destroys the replaced voices that have played out, or all of them. */
+static void
+xaudio2_close_drained(xaudio2_t *dev, const int all)
+{
+    xaudio2_source_t *done[XAUDIO2_DRAINING];
+    int               done_count = 0;
+    int               kept       = 0;
+
+    thread_wait_mutex(dev->draining_mutex);
+
+    for (int i = 0; i < dev->draining_count; i++) {
+        XAUDIO2_VOICE_STATE state;
+
+        IXAudio2SourceVoice_GetState(dev->draining[i]->srcvoice, &state, 0);
+        if (all || (state.BuffersQueued == 0))
+            done[done_count++] = dev->draining[i];
+        else
+            dev->draining[kept++] = dev->draining[i];
+    }
+
+    dev->draining_count = kept;
+
+    thread_release_mutex(dev->draining_mutex);
+
+    /* Off the list, these belong to this thread alone: destroy them without
+       holding up the other threads (DestroyVoice waits for the audio thread). */
+    for (int i = 0; i < done_count; i++)
+        xaudio2_close_source(dev, done[i]);
+}
+
+/* A card changed its rate. The old voice is no longer fed, but plays what it
+   still has queued; the new one starts with as much silence, so that the
+   card's sound goes on where the old one ends, without a gap or an overlap. */
+static void *
+xaudio2_replace_source(void *priv, void *src, int sample_rate, int buffer_size)
+{
+    xaudio2_t          *dev = (xaudio2_t *) priv;
+    xaudio2_source_t   *old = (xaudio2_source_t *) src;
+    xaudio2_source_t   *source;
+    XAUDIO2_VOICE_STATE state;
+    int64_t             left;
+    uint32_t            frames;
+    int                 queued = 0;
+
+    IXAudio2SourceVoice_GetState(old->srcvoice, &state, 0);
+    left = (int64_t) old->submitted - (int64_t) state.SamplesPlayed;
+
+    if ((left > 0) && (state.BuffersQueued != 0)) {
+        thread_wait_mutex(dev->draining_mutex);
+        queued = (dev->draining_count < XAUDIO2_DRAINING);
+        if (queued)
+            dev->draining[dev->draining_count++] = old;
+        thread_release_mutex(dev->draining_mutex);
+    }
+
+    if (!queued) {
+        xaudio2_close_source(priv, old);
+        return xaudio2_init_source(priv, sample_rate, buffer_size);
+    }
+
+    /* The old voice plays out in any case. */
+    if ((source = xaudio2_new_source(sample_rate)) == NULL)
+        return NULL;
+
+    /* At least the silence a new voice starts with, so that one that had run
+       nearly dry gets its margin back instead of starving. */
+    frames = (uint32_t) (((double) left * sample_rate / old->sample_rate) + 0.5);
+    if (frames < (uint32_t) (4 * (buffer_size >> 1)))
+        frames = (uint32_t) (4 * (buffer_size >> 1));
+    (void) xaudio2_queue_silence(source, frames);
+    (void) IXAudio2SourceVoice_Start(source->srcvoice, 0, XAUDIO2_COMMIT_NOW);
+
+    return source;
+}
+
 static const char *
 xaudio2_get_output_devices(void)
 {
@@ -340,12 +457,15 @@ xaudio2_close(void *priv)
     xaudio2_t *dev = (xaudio2_t *) priv;
 
     if (dev != NULL) {
+        xaudio2_close_drained(dev, 1);
+
         IXAudio2MasteringVoice_DestroyVoice(dev->mastervoice);
         IXAudio2_Release(xaudio2);
 
         dev->mastervoice = NULL;
         xaudio2          = NULL;
 
+        thread_close_mutex(dev->draining_mutex);
         free(dev);
     }
 
@@ -400,6 +520,8 @@ xaudio2_init(void)
         goto fail;
     }
 
+    dev->draining_mutex = thread_create_mutex();
+
     return dev;
 
 fail:
@@ -417,6 +539,7 @@ const sound_backend_t sound_backend_xaudio2 = {
     .give_buffer        = xaudio2_give_buffer,
     .init_source        = xaudio2_init_source,
     .close_source       = xaudio2_close_source,
+    .replace_source     = xaudio2_replace_source,
     .get_output_devices = xaudio2_get_output_devices,
     .init               = xaudio2_init,
     .close              = xaudio2_close,

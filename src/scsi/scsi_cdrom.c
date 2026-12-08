@@ -4565,6 +4565,14 @@ scsi_cdrom_command(scsi_common_t *sc, const uint8_t *cdb)
                 scsi_cdrom_buf_alloc(dev, 65536);
             }
 
+            if (!len) {
+                scsi_cdrom_set_phase(dev, SCSI_PHASE_STATUS);
+                dev->packet_status = PHASE_COMPLETE;
+                dev->callback      = 20.0 * CDROM_TIME;
+                scsi_cdrom_set_callback(dev);
+                break;
+            }
+
             scsi_cdrom_set_buf_len(dev, BufLen, &len);
 
             dev->total_length = len;

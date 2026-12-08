@@ -97,6 +97,23 @@ partial_figs(unsigned same_p1, unsigned fields)
 }
 
 static void
+reset_display_state(void)
+{
+    static const uint8_t reset_commands[] = { 0x00, 0x01, 0x09 };
+    const uint8_t cursor[] = { 0x23, 0x01, 0x40 };
+
+    for (unsigned i = 0; i < sizeof(reset_commands); i++) {
+        init_gdc();
+        cmd(&f.g, 0x49, cursor, sizeof(cursor));
+        cmd(&f.g, i == 2 ? 0x0c : 0x6b, NULL, 0);
+        CHECK(f.g.de == (i != 2));
+        cmd(&f.g, reset_commands[i], NULL, 0);
+        CHECK(f.g.ead == 0 && f.g.mask == 0);
+        CHECK(f.g.de == (i == 2));
+    }
+}
+
+static void
 egc_setup(void)
 {
     pc98_video_init(&v);
@@ -159,6 +176,25 @@ egc_prewrite_rop(void)
     for (unsigned i = 0; i < 4; i++)
         CHECK(v.egc.pat[i] == reverse_bytes(old_d[i]));
 }
+static void
+egc_rop_with_shifted_read_pattern(void)
+{
+    egc_setup();
+    for (unsigned i = 0; i < 4; i++) {
+        v.gvram[0][i][0] = (uint16_t) (0x0020u << i);
+        v.gvram[0][i][1] = 0x8001;
+    }
+    pc98_video_out16(&v, 0x4ac, 0x0040); /* Shift source right four pixels. */
+    pc98_video_out16(&v, 0x4a4, 0x29be); /* VRAM source, PLOAD_R, ROP. */
+    (void) pc98_gvram_read16(&v, 0, 0, 0xffff);
+    pc98_gvram_write16(&v, 0, 1, 0, 0xffff);
+    for (unsigned i = 0; i < 4; i++) {
+        CHECK(v.gvram[0][i][1] == (uint16_t) (0x8001u | (0x0200u << i)));
+        CHECK(v.egc.pat[i] == (uint16_t) (0x0020u << i));
+    }
+    pc98_video_destroy(&v);
+}
+
 static void
 egc_read_and_byte_latches(void)
 {
@@ -632,6 +668,21 @@ digital_palette_lookup(void)
     pc98_video_destroy(&v);
 }
 
+static void
+odd_raster_flip_flop(void)
+{
+    pc98_video_init(&v);
+    /* A 200-line BIOS mode set followed by the game's direct override. */
+    pc98_video_out8(&v, 0x68, 0x02);
+    pc98_video_out8(&v, 0x68, 0x09);
+    CHECK(v.video_ff[4] == 1);
+    pc98_video_out8(&v, 0x68, 0x08);
+    CHECK(v.video_ff[4] == 0);
+    pc98_video_out8(&v, 0x68, 0x09);
+    CHECK(v.video_ff[4] == 1);
+    pc98_video_destroy(&v);
+}
+
 int
 main(void)
 {
@@ -639,9 +690,11 @@ main(void)
     partial_figs(0, 1);
     partial_figs(1, 0);
     partial_figs(1, 1);
+    reset_display_state();
     egc_capture();
     egc_use_captured_pattern();
     egc_prewrite_rop();
+    egc_rop_with_shifted_read_pattern();
     egc_read_and_byte_latches();
     rop_truth_table();
     clocked_drawing_and_fifo();
@@ -658,6 +711,7 @@ main(void)
     dma_blanking_windows();
     external_memory_ownership();
     digital_palette_lookup();
+    odd_raster_flip_flop();
     printf("PC-98 graphics: %u checks, %u failures\n", checks, failures);
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }

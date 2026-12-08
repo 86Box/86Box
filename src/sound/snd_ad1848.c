@@ -309,6 +309,17 @@ ad1848_updatefreq(ad1848_t *ad1848)
         ad1848->rec_freq        = (int) trunc(rec_freq);
         ad1848->rec_timer_latch = (uint64_t) ((double) TIMER_USEC * (1000000.0 / (double) ad1848->rec_freq));
     }
+
+    /* Drivers set the rate before they start playback, so that the source
+       runs at it from the first sample on. */
+    sound_source_set_rate(ad1848->src, (double) ad1848->freq);
+}
+
+void
+ad1848_set_source(ad1848_t *ad1848, void *src)
+{
+    ad1848->src = src;
+    sound_source_set_rate(ad1848->src, (double) ad1848->freq);
 }
 
 uint8_t
@@ -1445,6 +1456,35 @@ ad1848_filter_cd_audio(int channel, double *buffer, void *priv)
 
     c       = ((*buffer) * volume) / 65536.0;
     *buffer = c;
+}
+
+/* An analog input's gain into the output mix (I2/I3, I4/I5, or the CS4231's
+   and OPTi 930's line I18/I19), at CD audio's scale: 1.0 is 0 dB, 0 when
+   muted or when the chip lacks that input. */
+void
+ad1848_get_input_gain(const ad1848_t *ad1848, int channel, double *l, double *r)
+{
+    *l = *r = 0.0;
+
+    if ((channel != AD1848_AUX1) && (channel != AD1848_AUX2) && (channel != AD1848_LINE_IN))
+        return;
+    if ((channel == AD1848_LINE_IN) && (ad1848->type < AD1848_TYPE_CS4231) && (ad1848->type != AD1848_TYPE_OPTI930))
+        return;
+
+    if (!(ad1848->regs[channel] & 0x80))
+        *l = ad1848_vols_5bits_aux_gain[ad1848->regs[channel] & 0x1f] / 65536.0;
+    if (!(ad1848->regs[channel + 1] & 0x80))
+        *r = ad1848_vols_5bits_aux_gain[ad1848->regs[channel + 1] & 0x1f] / 65536.0;
+}
+
+/* The line in through the input the board wires it to (line_reg), for the
+   boards' line monitor callbacks. */
+void
+ad1848_line_gain(void *priv, double *l, double *r)
+{
+    const ad1848_t *ad1848 = (const ad1848_t *) priv;
+
+    ad1848_get_input_gain(ad1848, ad1848->line_reg, l, r);
 }
 
 void

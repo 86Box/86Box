@@ -186,7 +186,7 @@ typedef struct esp_t {
     uint8_t  wregs[ESP_REGS];
     int      irq;
     int      tchi_written;
-    uint32_t ti_size;
+    int32_t ti_size;
     uint32_t status;
     uint32_t dma;
     Fifo8    fifo;

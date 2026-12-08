@@ -57,6 +57,22 @@ int main(void) {
     assert(b->device.risc.input.size == 1u);
     assert(rdv_fifo_pop(&b->device.risc.input, &word) && word == 0xfeed1234u);
 
+    /* A direct admission must preserve an earlier pop's FIFO-low IRQ edge,
+     * even if its new word returns the occupancy to the prior threshold. */
+    assert(rdv_board_native_write(b, 0x49u, 1u, 31u) == RDV_OK);
+    const uint64_t before_clock = b->clock;
+    assert(rdv_board_host_fifo_write(b, 0u, 4u, 0x11223344u) == RDV_OK);
+    assert(!b->fifo_low_above && b->device.risc.input.size == 1u);
+    assert(rdv_board_native_write(b, 0x44u, 1u, 2u) == RDV_OK);
+    assert(!(b->interrupt_status & 2u));
+    assert(rdv_fifo_pop(&b->device.risc.input, &word) && word == 0x11223344u);
+    assert(rdv_board_host_fifo_write(b, 12u, 4u, 0x55667788u) == RDV_OK);
+    assert(!b->fifo_low_above && b->device.risc.input.size == 1u);
+    assert(b->interrupt_status & 2u);
+    assert(b->clock == before_clock && !rdv_board_host_fifo_pending(b));
+    assert(rdv_fifo_pop(&b->device.risc.input, &word) && word == rdv_dma_swap_word(0x55667788u, 3u));
+    assert(rdv_board_native_write(b, 0x49u, 1u, 0u) == RDV_OK);
+
     /* When a real guest RISC instruction consumes a FIFO entry, a blocked
      * PCI dword resumes. Check both the consumed first word and every
      * remaining word, rather than inferring progress from a FIFO counter. */

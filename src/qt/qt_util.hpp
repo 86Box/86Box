@@ -21,6 +21,8 @@ QScreen *screenOfWidget(QWidget *widget);
 /* Sizes a dialog around its list: as wide as the longest entry and as tall as
    all of them, capped at three quarters of the screen, past which it scrolls */
 void     resizeDialogToList(QWidget *dialog, QListWidget *list);
+/* Translates the OpenAL Soft prefix for display, leaving the device name intact. */
+QString  audioDeviceName(const QString &name);
 /* Returns the smallest size in device-independent pixels that covers at least the given
    number of device pixels: sizes are multiplied by the scale factor, so some device pixel
    sizes can't be asked for exactly */

@@ -164,7 +164,7 @@ msp3405d_audio_mix(int16_t *buffer, int frames, int rate, void *priv)
     if (!rx) {
         if (msp->source)
             got = video_input_consumer_audio_read(msp->source, &msp->source_reader, &in[2], (size_t) needed,
-                                                  VIDEO_INPUT_AUDIO_RATE) ? (size_t) needed : 0;
+                                                  VIDEO_INPUT_AUDIO_RATE, sound_in_line_lead_us()) ? (size_t) needed : 0;
         else
             got = video_input_read_audio(&in[2], (size_t) needed);
     }

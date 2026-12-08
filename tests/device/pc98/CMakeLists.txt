@@ -4,7 +4,8 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     enable_testing()
 endif()
 add_executable(pc98_mouse_tests ../pc98_mouse_test.c
-    ../../../src/device/pc98_mouse.c ../../../src/device/pc98_ppi8255.c
+    ../../../src/device/mouse_logibus.c ../../../src/device/pc98_ppi8255.c
+    ../../../src/device/pc98_i8251.c
     ../../../src/device/lpt.c ../../../src/utils/fifo.c)
 target_include_directories(pc98_mouse_tests PRIVATE ../../../src/include ../../../src/cpu)
 target_compile_features(pc98_mouse_tests PRIVATE c_std_11)

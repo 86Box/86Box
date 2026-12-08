@@ -344,6 +344,8 @@ void vrd_helper_tri_shadow(vrd_cpu *c, uint32_t phys_reg, uint32_t val) {
     unsigned idx = phys_reg - 128u;
     c->triangle_shadow[idx] = val;
     c->triangle_shadow_valid |= (UINT64_C(1) << idx);
+    if (idx >= 4u && idx <= 7u)
+        c->triangle_shadow_iter_color &= ~(1u << (idx - 4u));
     if (c->drawctl & 0x4000u) { /* DrawCtl.mono */
         for (unsigned g = 0u; g < 6u; ++g) {
             for (unsigned l = 0u; l < 3u; ++l) {
@@ -354,6 +356,8 @@ void vrd_helper_tri_shadow(vrd_cpu *c, uint32_t phys_reg, uint32_t val) {
                     c->triangle_shadow_valid |= (UINT64_C(1) << groups[g][0]) |
                                                 (UINT64_C(1) << groups[g][1]) |
                                                 (UINT64_C(1) << groups[g][2]);
+                    if (g == 0u)
+                        c->triangle_shadow_iter_color &= ~0x0du;
                     return;
                 }
             }

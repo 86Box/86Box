@@ -94,6 +94,14 @@ jobs:
             qt6: off
             sdl_shader: on
             static: on
+          - name: SDL2 GUI
+            slug: SDL2
+            qt: off
+            qt6: off
+            sdl2: on
+            sdl_shader: on
+            manual: true
+            packages: libsdl2-dev
           - name: Qt 5 GUI
             slug: Qt5
             qt: on
@@ -138,6 +146,14 @@ jobs:
               manual: ${{ !inputs.full_matrix || 'never' }}
           - ui:
               manual: ${{ !inputs.full_matrix || 'never' }}
+          - ui:
+              sdl2: on
+            environment:
+              arch: arm64
+          - ui:
+              sdl2: on
+            build:
+              preset: dev_debug
 
     steps:
       - name: Install dependencies
@@ -170,6 +186,7 @@ jobs:
           cmake -S . -B build --preset ${{ matrix.build.preset }}
           -D QT=${{ matrix.ui.qt }}
           -D USE_QT6=${{ matrix.ui.qt6 }}
+          -D SDL2=${{ matrix.ui.sdl2 || 'off' }}
           -D USE_SDL_SHADER=${{ matrix.ui.sdl_shader }}
 
       - name: Build
