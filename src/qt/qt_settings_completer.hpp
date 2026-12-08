@@ -26,6 +26,7 @@ public:
 private:
     QPointer<QComboBox> comboBoxMain;
     QPointer<QComboBox> comboBoxSort;
+    QSizePolicy::Policy horizontalSizePolicy = QSizePolicy::Preferred;
 
     QCompleter *        completer    = nullptr;
     QStandardItemModel *model        = nullptr;
@@ -36,6 +37,7 @@ private:
     bool                eventFilter(QObject *watched, QEvent *event);
     void                addRow(QString name, QString alias, int special, int id);
     void                flush();
+    void                updateSizePolicy();
 };
 
 #endif // QT_SETTINGS_COMPLETER
