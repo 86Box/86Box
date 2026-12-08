@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-08 06:43+0000\n"
+"PO-Revision-Date: 2026-12-08 06:48+0000\n"
 "Last-Translator: bozoscum <bozoscum@users.noreply.weblate.86box.net>\n"
 "Language-Team: Chinese (Traditional Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hant/>\n"
@@ -5960,19 +5960,19 @@ msgid "PCB revision"
 msgstr ""
 
 msgid "Product ID low bits strap"
-msgstr ""
+msgstr "產品 ID 低位元組態"
 
 msgid "Diagnostic log"
-msgstr ""
+msgstr "診斷記錄"
 
 msgid "Summary"
-msgstr ""
+msgstr "概要"
 
 msgid "Registers"
-msgstr ""
+msgstr "暫存器"
 
 msgid "Everything (slow)"
-msgstr ""
+msgstr "全部 (慢)"
 
 msgid "Video BIOS"
 msgstr ""
