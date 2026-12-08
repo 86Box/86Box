@@ -399,6 +399,7 @@ mouse_ps2_init(const device_t *info)
     dev->execute_bat = ps2_bat;
 
     dev->scan        = &mouse_scan;
+    dev->stream_while_waiting = 1;
 
     dev->fifo_mask   = FIFO_SIZE - 1;
 
