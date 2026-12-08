@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-08 05:22+0000\n"
+"PO-Revision-Date: 2026-12-08 05:34+0000\n"
 "Last-Translator: Mika Zhang <3404433734@qq.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
@@ -620,34 +620,34 @@ msgid "Synchronize with host clock"
 msgstr "与主机时钟同步"
 
 msgid "Time zone:"
-msgstr "时区："
+msgstr "时区:"
 
 msgid "Local"
 msgstr "本地时区"
 
 msgid "UTC"
-msgstr "协调世界时（UTC）"
+msgstr "协调世界时 (UTC)"
 
 msgid "Date:"
-msgstr "日期："
+msgstr "日期:"
 
 msgid "Match the host"
 msgstr "匹配主机"
 
 msgid "Offset the year by:"
-msgstr "年份偏移量："
+msgstr "年份偏移量:"
 
 msgid "(currently %1)"
-msgstr "（当前为 %1）"
+msgstr "(当前为 %1)"
 
 msgid "Always use the year:"
-msgstr "固定年份："
+msgstr "固定年份:"
 
 msgid "Do not synchronize the date"
 msgstr "不同步日期"
 
 msgid "Use the 486 interpreter for 286 and 386 processors"
-msgstr "为286及386处理器应用486解释器"
+msgstr "为 286 及 386 处理器应用 486 解释器"
 
 msgid "Dynamic recompiler"
 msgstr "动态重编译器"
@@ -659,7 +659,7 @@ msgid "Dynamic recompiler is inactive"
 msgstr "动态重编译器已被停用"
 
 msgid "Debug registers on 486 and later processors"
-msgstr "486及更新的处理器上的调试寄存器"
+msgstr "486 及更新的处理器上的调试寄存器"
 
 msgid "Video:"
 msgstr "显卡:"
@@ -726,7 +726,7 @@ msgid "&Tablet"
 msgstr "触控板(&T)"
 
 msgid "Tablet (&Crosshair)"
-msgstr "触控板（十字光标）(&C)"
+msgstr "触控板 (十字光标)(&C)"
 
 msgid "Joystick:"
 msgstr "操纵杆:"
@@ -771,10 +771,10 @@ msgid "Standalone MPU-401"
 msgstr "独立 MPU-401"
 
 msgid "Use FLOAT32 sound"
-msgstr "使用单精度浮点（FLOAT32）音频"
+msgstr "使用单精度浮点 (FLOAT32) 音频"
 
 msgid "FM synth driver:"
-msgstr "FM合成器驱动:"
+msgstr "FM 合成器驱动:"
 
 msgid "Nuked (more accurate)"
 msgstr "Nuked (更准确)"
@@ -823,7 +823,7 @@ msgid "Audio of the video input set in the display settings"
 msgstr "显示设置中所选视频输入的音频"
 
 msgid "Tone frequency in Hz (1000 if empty)"
-msgstr "测试音频率（单位 Hz，留空则为 1000Hz）"
+msgstr "测试音频率 (单位 Hz，留空则为 1000Hz)"
 
 msgid "Select audio file"
 msgstr "选择音频文件"
@@ -855,40 +855,40 @@ msgid "CD-ROM controller:"
 msgstr "CD-ROM 控制器:"
 
 msgid "Mitsumi interface"
-msgstr "三美（Mitsumi）接口"
+msgstr "三美 (米苏米，Mitsumi) 接口"
 
 msgid "MKE/Panasonic interface"
 msgstr "松下接口"
 
 msgid "MKE/Panasonic interface (Creative)"
-msgstr "松下接口（创新科技）"
+msgstr "松下接口 (创新科技)"
 
 msgid "IDE controller"
 msgstr "IDE 控制器"
 
 msgid "IDE Controller (Dual-Channel)"
-msgstr "IDE 控制器（双通道）"
+msgstr "IDE 控制器 (双通道)"
 
 msgid "PC/AT IDE Controller"
 msgstr "PC/AT IDE 控制器"
 
 msgid "PC/AT IDE Controller (Dual-Channel)"
-msgstr "PC/AT IDE 控制器（双通道）"
+msgstr "PC/AT IDE 控制器 (双通道)"
 
 msgid "PC/AT XTIDE (Primary Only)"
-msgstr "PC/AT XTIDE（仅主通道）"
+msgstr "PC/AT XTIDE (仅主通道)"
 
 msgid "PS/2 AT XTIDE (1.1.5) (Primary Only)"
-msgstr "PS/2 AT XTIDE (1.1.5)（仅主通道）"
+msgstr "PS/2 AT XTIDE (1.1.5) (仅主通道)"
 
 msgid "CMD PCI-0646 (Tertiary and Quaternary)"
-msgstr "CMD PCI-0646（第三和第四控制器）"
+msgstr "CMD PCI-0646 (第三和第四控制器)"
 
 msgid "CMD PCI-0648 (Tertiary and Quaternary)"
-msgstr "CMD PCI-0648（第三和第四控制器）"
+msgstr "CMD PCI-0648 (第三和第四控制器)"
 
 msgid "CMD PCI-0649 (Tertiary and Quaternary)"
-msgstr "CMD PCI-0649（第三和第四控制器）"
+msgstr "CMD PCI-0649 (第三和第四控制器)"
 
 msgid "McIDE Controller"
 msgstr "McIDE 控制器"
@@ -921,10 +921,10 @@ msgid "Cassette"
 msgstr "盒式磁带"
 
 msgid "Turbo IDE"
-msgstr "加速IDE"
+msgstr "加速 IDE"
 
 msgid "Removes the IDE transfer mode speed limit. Hard disk and CD-ROM drive timings still apply."
-msgstr "移除IDE传输模式速度限制。硬盘及光驱时序仍将保持。"
+msgstr "移除 IDE 传输模式速度限制。硬盘及光驱时序仍将保持。"
 
 msgid "Hard disks:"
 msgstr "硬盘:"
@@ -963,16 +963,16 @@ msgid "%1: no free channels"
 msgstr "%1: 无空置通道"
 
 msgid "%1: channels %2 in use"
-msgstr "%1: 通道%2正在被占用"
+msgstr "%1: 通道 %2 正在被占用"
 
 msgid "IDE Conflict"
-msgstr "IDE冲突"
+msgstr "IDE 冲突"
 
 msgid "These IDE controllers need channels that another device already has, and will not work:"
-msgstr "以下IDE控制器所需的通道资源已被其他设备占用，无法正常工作："
+msgstr "以下 IDE 控制器所需的通道资源已被其他设备占用，无法正常工作:"
 
 msgid "Do you want to save the configuration anyway?"
-msgstr "确定仍然保存配置吗？"
+msgstr "确定仍然保存配置吗?"
 
 msgid "ID:"
 msgstr "ID:"
@@ -1050,13 +1050,13 @@ msgid "CD-ROM:"
 msgstr "光盘:"
 
 msgid "MO drives"
-msgstr "磁光盘驱动器"
+msgstr "MO 盘 (磁光盘) 驱动器"
 
 msgid "MD DATA drives"
 msgstr "MD DATA驱动器"
 
 msgid "MO:"
-msgstr "磁光盘:"
+msgstr "MO 盘 (磁光盘):"
 
 msgid "Removable disk drives"
 msgstr "可移动磁盘驱动器"
@@ -1095,10 +1095,10 @@ msgid "Generic ISA ROM Board"
 msgstr "通用 ISA ROM 卡"
 
 msgid "No devices found. Make sure VT-d or IOMMU is enabled on your system."
-msgstr "未找到相应设备。请确认已启用当前主机的VT-d或IOMMU功能。"
+msgstr "未找到相应设备。请确认已启用当前主机的 VT-d 或 IOMMU 功能。"
 
 msgid "Custom ROM:"
-msgstr "自定义ROM:"
+msgstr "自定义 ROM:"
 
 msgid "Group"
 msgstr "组"
@@ -1158,7 +1158,7 @@ msgid "Tape images"
 msgstr "磁带镜像"
 
 msgid "Image %1"
-msgstr "镜像%1"
+msgstr "镜像 %1"
 
 msgid "%1 could not find any usable ROM images.\n\nPlease <a href=\"%2\">download</a> a ROM set and extract it into the \"roms\" directory."
 msgstr "%1 找不到任何可用的 ROM 映像。\n\n请<a href=\"%2\">下载</a> ROM 包并将其解压到 \"roms\" 文件夹中。"
@@ -1167,7 +1167,7 @@ msgid "(empty)"
 msgstr "(空)"
 
 msgid "(not available)"
-msgstr "（不可用）"
+msgstr "(不可用)"
 
 msgid "All files"
 msgstr "所有文件"
@@ -1218,13 +1218,13 @@ msgid "%1 (not detected)"
 msgstr "%1 (未检测到)"
 
 msgid "%1 Hz (host will resample)"
-msgstr "%1 Hz（主机将进行重采样）"
+msgstr "%1 Hz (主机将进行重采样)"
 
 msgid "Network"
 msgstr "网络"
 
 msgid "Receive IPv4 and ARP as 802.3 LLC/SNAP"
-msgstr "将IPv4和ARP作为802.3 LLC/SNAP接收"
+msgstr "将 IPv4 和 ARP 作为 802.3 LLC/SNAP 接收"
 
 msgid "Ports (COM & LPT)"
 msgstr "端口 (COM 和 LPT)"
@@ -1296,31 +1296,31 @@ msgid "Other peripherals"
 msgstr "其他外围设备"
 
 msgid "CompactFlash: %1 (write-protected)"
-msgstr "CompactFlash： %1（写保护）"
+msgstr "CompactFlash: %1 (写保护)"
 
 msgid "CompactFlash: %1"
 msgstr "CompactFlash: %1"
 
 msgid "Empty (take the card out)"
-msgstr "清空（取出卡）"
+msgstr "清空 (取出卡)"
 
 msgid "CompactFlash"
-msgstr "CompactFlash"
+msgstr "CompactFlash (CF 卡)"
 
 msgid "&New CompactFlash card…"
-msgstr "新建CompactFlash（CF）卡(&N)…"
+msgstr "新建 CF 卡(&N)…"
 
 msgid "New CompactFlash card"
-msgstr "新建CompactFlash（CF）卡"
+msgstr "新建 CF 卡"
 
 msgid "Insert CompactFlash card"
-msgstr "插入CompactFlash（CF）卡"
+msgstr "插入 CF 卡"
 
 msgid "&Remove CompactFlash card"
-msgstr "移除CompactFlash（CF）卡(&R)"
+msgstr "移除 CF 卡(&R)"
 
 msgid "Could not use %1 as a CompactFlash image."
-msgstr "无法将 %1 用作 CompactFlash 映像。"
+msgstr "无法将 %1 用作 CF 卡映像。"
 
 msgid "PCMCIA"
 msgstr "PCMCIA"
