@@ -177,6 +177,34 @@ egc_prewrite_rop(void)
         CHECK(v.egc.pat[i] == reverse_bytes(old_d[i]));
 }
 static void
+egc_pattern_capture_between_rows(void)
+{
+    egc_setup();
+    pc98_video_out16(&v, 0x4ac, 0x0080); /* Start eight pixels into the word. */
+    pc98_video_out16(&v, 0x4ae, 18);     /* Draw 19 pixels per row. */
+
+    for (unsigned row = 0; row < 2; row++) {
+        const unsigned off = 1 + row * 40;
+        const uint16_t pattern = row ? 0x5555 : 0xaaaa;
+        v.gvram[0][0][0] = pattern;
+        v.gvram[0][0][off] = 0x1111;
+        v.gvram[0][0][off + 1] = 0x1111;
+
+        pc98_video_out16(&v, 0x4a4, 0x0acc); /* Capture P; preserve D. */
+        pc98_gvram_write16(&v, 0, 0, 0, 0xffff);
+        pc98_video_out16(&v, 0x4a4, 0x0caa); /* Draw P with the CPU shifter active. */
+        pc98_gvram_write16(&v, 0, off, 0, 0xffff);
+        pc98_gvram_write16(&v, 0, off + 1, 0, 0xffff);
+
+        CHECK(v.gvram[0][0][0] == pattern);
+        CHECK(v.gvram[0][0][off] == (uint16_t) (0x0011 | (pattern & 0xff00)));
+        CHECK(v.gvram[0][0][off + 1] == (uint16_t) (0x1000 | (pattern & 0x07ff)));
+        CHECK(v.egc.first && v.egc.count == 19);
+    }
+    pc98_video_destroy(&v);
+}
+
+static void
 egc_rop_with_shifted_read_pattern(void)
 {
     egc_setup();
@@ -813,6 +841,7 @@ main(void)
     egc_capture();
     egc_use_captured_pattern();
     egc_prewrite_rop();
+    egc_pattern_capture_between_rows();
     egc_rop_with_shifted_read_pattern();
     egc_read_and_byte_latches();
     rop_truth_table();
