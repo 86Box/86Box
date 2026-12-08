@@ -1960,6 +1960,12 @@ setreg_write(savage_t *dev, int idx, uint32_t val)
         case 0xe5:
             e->sbd_hi = val;
             break;
+        case 0xa0 ... 0xc6:
+            s3_savage_streams_write_ex(dev, 0x8180u + ((uint32_t) (idx - 0xa0) << 2), val, 1);
+            break;
+        case 0xc7 ... 0xc9:
+            s3_savage_streams_write_ex(dev, 0x8300u + ((uint32_t) (idx - 0xc7) << 2), val, 1);
+            break;
         default:
             s3_savage_3d_reg_write(dev, idx, old, val);
             break;
@@ -2104,7 +2110,8 @@ command_word(savage_t *dev, uint32_t val)
 
         case 0xa0 ... 0xa7: /* PAGE_FLIP: show the surface at register B0h
                                from the next vertical blank on */
-            dev->streams.flip_addr    = dev->s3d.regs[0xb0] & ~7;
+            dev->streams.flip_pri_fb0 = dev->streams.sh_pri_fb0;
+            dev->streams.flip_pri_fb1 = dev->streams.sh_pri_fb1;
             dev->streams.flip_pending = 1;
             s3_savage_update_shadow(dev);
             break;
@@ -2302,13 +2309,11 @@ s3_savage_bci_write(savage_t *dev, uint32_t val)
 static void
 s3_savage_apply_flip(savage_t *dev)
 {
-    /* The flip loads the primary stream address registers themselves, so
-       reading them back gives the address on display. */
+    /* The flip loads the primary stream address registers themselves. */
     dev->streams.flip_pending = 0;
-    dev->streams.pri_fb0      = dev->streams.flip_addr;
-    dev->streams.pri_fb1      = dev->streams.flip_addr;
-    dev->streams.regs[(0x81c0 - 0x8180) >> 2] = dev->streams.flip_addr;
-    dev->streams.regs[(0x81c4 - 0x8180) >> 2] = dev->streams.flip_addr;
+    dev->streams.pri_fb0      = dev->streams.flip_pri_fb0;
+    dev->streams.pri_fb1      = dev->streams.flip_pri_fb1;
+    dev->streams.pri_dirty    = 0;
     s3_savage_update_display_start(dev);
     /* The surface shown is complete: the triangles queued before the flip
        are drawn. With tiled scanout that is waited for when the frame
@@ -2421,193 +2426,598 @@ s3_savage_aperture_update(savage_t *dev)
 /* Streams processor                                                   */
 /* ------------------------------------------------------------------ */
 
+static inline uint32_t
+s3_savage_streams_reg_slot(uint32_t addr, int *bci_idx)
+{
+    if ((addr >= 0x8300) && (addr <= 0x830c)) {
+        uint32_t off = (addr - 0x8300) >> 2;
+
+        if (bci_idx)
+            *bci_idx = 0xc7 + (int) off;
+        return 0x28u + off;
+    }
+    if ((addr >= 0x8180) && (addr <= 0x8218)) {
+        uint32_t off = (addr - 0x8180) >> 2;
+
+        if (bci_idx)
+            *bci_idx = 0xa0 + (int) off;
+        return off;
+    }
+    return ~0u;
+}
+
+uint32_t
+s3_savage_primary_addr(const savage_t *dev)
+{
+    const savage_streams_t *s = &dev->streams;
+
+    /* MM81C0 bit 25 (PBS): 0 = MM81C0[24:0], 1 = MM81C4[24:0]. */
+    return ((s->pri_fb0 & (1u << 25)) ? s->pri_fb1 : s->pri_fb0) & 0x01fffff8u;
+}
+
+static uint32_t
+s3_savage_secondary_addr(const savage_t *dev)
+{
+    const savage_streams_t *s = &dev->streams;
+
+    if (s->buffer_ctrl & 0x80u) {
+        /* Triple buffering (MM81CC bit 7 = 1). */
+        uint32_t sbs = s->buffer_ctrl & 7u;
+        uint32_t lis = (s->buffer_ctrl >> 3) & 3u;
+
+        switch (sbs) {
+            case 0:
+                return s->sec_fb0 & 0x01fffff8u;
+            case 2:
+                return s->sec_fb1 & 0x01fffff8u;
+            case 1:
+            case 3:
+                return s->sec_fb2 & 0x01fffff8u;
+            case 4:
+            case 5:
+                if (lis == 0)
+                    return s->sec_fb0 & 0x01fffff8u;
+                if (lis == 2)
+                    return s->sec_fb1 & 0x01fffff8u;
+                return s->sec_fb2 & 0x01fffff8u;
+            default:
+                if (lis == 0)
+                    return s->sec_fb2 & 0x01fffff8u;
+                if (lis == 2)
+                    return s->sec_fb0 & 0x01fffff8u;
+                return s->sec_fb1 & 0x01fffff8u;
+        }
+    } else {
+        /* Double buffering (MM81CC bit 7 = 0). */
+        uint32_t sbs = (s->buffer_ctrl >> 1) & 3u;
+        uint32_t lis = (s->buffer_ctrl >> 4) & 1u;
+
+        switch (sbs) {
+            case 0:
+                return s->sec_fb0 & 0x01fffff8u;
+            case 1:
+                return s->sec_fb1 & 0x01fffff8u;
+            case 2:
+                return (lis ? s->sec_fb1 : s->sec_fb0) & 0x01fffff8u;
+            default:
+                return (lis ? s->sec_fb0 : s->sec_fb1) & 0x01fffff8u;
+        }
+    }
+}
+
+void
+s3_savage_streams_reset(savage_t *dev)
+{
+    memset(&dev->streams, 0, sizeof(dev->streams));
+}
+
 uint32_t
 s3_savage_streams_read(savage_t *dev, uint32_t addr)
 {
-    savage_streams_t *s = &dev->streams;
+    uint32_t slot = s3_savage_streams_reg_slot(addr, NULL);
 
-    if (addr >= 0x8300)
-        return s->regs[0x20 + ((addr - 0x8300) >> 2)];
-    return s->regs[(addr - 0x8180) >> 2];
+    if (slot == ~0u)
+        return 0;
+    return dev->streams.regs[slot];
+}
+
+void
+s3_savage_streams_write_ex(savage_t *dev, uint32_t addr, uint32_t val, int from_bci)
+{
+    savage_streams_t *s    = &dev->streams;
+    svga_t           *svga = &dev->svga;
+    int               bci_idx = 0;
+    uint32_t          slot = s3_savage_streams_reg_slot(addr, &bci_idx);
+    uint32_t          old;
+
+    if (slot == ~0u)
+        return;
+
+    if (!from_bci) {
+        dev->s3d.regs[bci_idx] = val;
+        if ((addr == 0x81c0) || (addr == 0x81c4))
+            s3_savage_engine_flush_flips(dev);
+    }
+
+    old            = s->regs[slot];
+    s->regs[slot]  = val;
+    if ((old == val) && (addr != 0x81c0) && (addr != 0x81c4))
+        return;
+
+    switch (addr) {
+        case 0x8180:
+            s->pri_ctrl      = val;
+            svga->fullchange = changeframecount;
+            svga_recalctimings(svga);
+            break;
+        case 0x8184:
+            s->chroma_ctrl   = val;
+            svga->fullchange = changeframecount;
+            break;
+        case 0x8188:
+            s->genlock_ctrl  = val;
+            break;
+        case 0x8190:
+            s->sh_sec_ctrl   = val;
+            s->sec_dirty     = 1;
+            break;
+        case 0x8194:
+            s->chroma_upper  = val;
+            svga->fullchange = changeframecount;
+            break;
+        case 0x8198:
+            s->sh_sec_hscale = val;
+            s->sec_dirty     = 1;
+            break;
+        case 0x819c:
+            s->color_adjust  = val;
+            svga->fullchange = changeframecount;
+            break;
+        case 0x81a0:
+            s->sh_blend_ctrl   = val;
+            s->sec_dirty       = 1;
+            s->blend_mode_dirty = 1;
+            break;
+        case 0x81c0:
+            s->sh_pri_fb0 = val;
+            s->pri_dirty  = 1;
+            if (val & (1u << 26)) {
+                /* VS = 1 (VSYNC-off mode): take effect immediately. */
+                s->pri_fb0   = s->sh_pri_fb0;
+                s->pri_fb1   = s->sh_pri_fb1;
+                s->pri_dirty = 0;
+                s3_savage_update_display_start(dev);
+            }
+            break;
+        case 0x81c4:
+            s->sh_pri_fb1 = val;
+            s->pri_dirty  = 1;
+            if (s->sh_pri_fb0 & (1u << 26)) {
+                s->pri_fb0   = s->sh_pri_fb0;
+                s->pri_fb1   = s->sh_pri_fb1;
+                s->pri_dirty = 0;
+                s3_savage_update_display_start(dev);
+            }
+            break;
+        case 0x81c8:
+            s->pri_stride    = val;
+            svga->fullchange = changeframecount;
+            svga_recalctimings(svga);
+            break;
+        case 0x81cc:
+            s->buffer_ctrl = val;
+            s3_savage_overlay_recalc(dev);
+            svga->fullchange = changeframecount;
+            break;
+        case 0x81d0:
+            s->sh_sec_fb0 = val;
+            s->sec_dirty  = 1;
+            break;
+        case 0x81d4:
+            s->sh_sec_fb1 = val;
+            s->sec_dirty  = 1;
+            break;
+        case 0x81d8:
+            s->sh_sec_stride = val;
+            s->sec_dirty     = 1;
+            break;
+        case 0x81e0:
+            s->sh_sec_vscale = val;
+            s->sec_dirty     = 1;
+            break;
+        case 0x81e4:
+            s->sh_sec_vinit = val;
+            s->sec_dirty    = 1;
+            break;
+        case 0x81e8:
+            s->sh_sec_src_lines = val;
+            s->sec_dirty        = 1;
+            break;
+        case 0x81ec:
+            s->fifo_ctrl = val;
+            break;
+        case 0x81f0:
+            s->pri_start = val;
+            s3_savage_overlay_recalc(dev);
+            svga->fullchange = changeframecount;
+            break;
+        case 0x81f4:
+            s->pri_size      = val;
+            svga->fullchange = changeframecount;
+            svga_recalctimings(svga);
+            break;
+        case 0x81f8:
+            s->sec_start = val;
+            s3_savage_overlay_recalc(dev);
+            svga->fullchange = changeframecount;
+            break;
+        case 0x81fc:
+            s->sec_size = val;
+            s3_savage_overlay_recalc(dev);
+            svga->fullchange = changeframecount;
+            break;
+        case 0x8200:
+            s->pri_fifo_mon0 = val;
+            break;
+        case 0x8204:
+            s->sec_fifo_mon0 = val;
+            break;
+        case 0x8208:
+            s->sh_sec_cb_addr = val;
+            s->sec_dirty      = 1;
+            break;
+        case 0x820c:
+            s->sh_sec_cr_addr = val;
+            s->sec_dirty      = 1;
+            break;
+        case 0x8210:
+            s->pri_fifo_mon1 = val;
+            break;
+        case 0x8214:
+            s->sec_fifo_mon1 = val;
+            break;
+        case 0x8218:
+            s->sh_sec_cbcr_stride = val;
+            s->sec_dirty          = 1;
+            break;
+        case 0x8300:
+            s->pri_fbsize = val;
+            break;
+        case 0x8304:
+            s->sh_sec_fbsize = val;
+            s->sec_dirty     = 1;
+            break;
+        case 0x8308:
+            s->sh_sec_fb2 = val;
+            s->sec_dirty  = 1;
+            break;
+        default:
+            break;
+    }
 }
 
 void
 s3_savage_streams_write(savage_t *dev, uint32_t addr, uint32_t val)
 {
+    s3_savage_streams_write_ex(dev, addr, val, 0);
+}
+
+void
+s3_savage_streams_vblank(savage_t *dev)
+{
     savage_streams_t *s    = &dev->streams;
     svga_t           *svga = &dev->svga;
-    uint32_t          old;
 
-    if (addr >= 0x8300) {
-        s->regs[0x20 + ((addr - 0x8300) >> 2)] = val;
-        return;
-    }
-    /* The hardware loads the primary stream addresses when it executes a
-       BCI page flip; here a flip waits for vertical blank and holds back
-       the commands after it. A direct write comes later in the guest's
-       order than every flip already submitted, so those flips are
-       completed first, or they land afterwards and put the old address
-       back (S3's Windows 9x driver writes the desktop address while a
-       full-screen program's last flips are still queued, leaving its
-       final frame on the screen). This comes before the check below: the
-       desktop address can equal the register while flips are pending. */
-    if ((addr == 0x81c0) || (addr == 0x81c4))
-        s3_savage_engine_flush_flips(dev);
-
-    old                           = s->regs[(addr - 0x8180) >> 2];
-    s->regs[(addr - 0x8180) >> 2] = val;
-    /* Drivers rewrite these registers often (the frame buffer address on
-       every flip, the whole set on every overlay update). */
-    if (old == val)
-        return;
-
-    switch (addr) {
-        case 0x8180:
-            s->pri_ctrl = val;
-            break;
-        case 0x8184:
-            s->chroma_ctrl = val;
-            break;
-        case 0x8190:
-            s->sec_ctrl = val;
-            break;
-        case 0x8194:
-            s->chroma_upper = val;
-            break;
-        case 0x8198:
-            s->sec_stretch = val;
-            break;
-        case 0x819c:
-            s->color_adjust = val;
-            break;
-        case 0x81a0:
-            s->blend_ctrl = val;
-            break;
-        case 0x81c0:
-            s->pri_fb0 = val;
-            break;
-        case 0x81c4:
-            s->pri_fb1 = val;
-            break;
-        case 0x81c8:
-            s->pri_stride = val;
-            break;
-        case 0x81cc:
-            s->buffer_ctrl = val;
-            break;
-        case 0x81d0:
-            s->sec_fb0 = val;
-            break;
-        case 0x81d4:
-            s->sec_fb1 = val;
-            break;
-        case 0x81d8:
-            s->sec_stride = val;
-            break;
-        case 0x81dc:
-            s->opaque_ctrl = val;
-            break;
-        case 0x81e0:
-            s->k1_vert_scale = val;
-            break;
-        case 0x81e4:
-            s->k2_vert_scale = val;
-            break;
-        case 0x81e8:
-            s->dda_vert_accum = val;
-            break;
-        case 0x81f0:
-            s->pri_start = val;
-            break;
-        case 0x81f4:
-            s->pri_size = val;
-            break;
-        case 0x81f8:
-            s->sec_start = val;
-            break;
-        case 0x81fc:
-            s->sec_size = val;
-            break;
-        default:
-            break;
+    /* Primary stream (MM81C0/MM81C4) gated by CR66_4 / CR51_7 (unless a BCI PAGE_FLIP is pending). */
+    if (!s->flip_pending && s->pri_dirty && (!(svga->crtc[0x66] & 0x10) || s->erl_pri_pending)) {
+        s->pri_fb0         = s->sh_pri_fb0;
+        s->pri_fb1         = s->sh_pri_fb1;
+        s->pri_dirty       = 0;
+        s->erl_pri_pending = 0;
+        s3_savage_update_display_start(dev);
     }
 
-    switch (addr) {
-        case 0x81c0:
-        case 0x81c4:
-            /* Display start only (flips, panning). */
-            s3_savage_update_display_start(dev);
-            break;
-        case 0x81c8:
-        case 0x81cc:
-            /* Primary stream: display start, pitch, tiling and the
-               double-buffer select (which also picks the overlay buffer). */
-            svga->fullchange = changeframecount;
-            svga_recalctimings(svga);
-            break;
-        case 0x8190:
-        case 0x81a0:
-        case 0x81d0:
-        case 0x81d4:
-        case 0x81d8:
-        case 0x81f8:
-        case 0x81fc:
-            /* Overlay format, composition, buffers, position and size. The
-               lines the overlay leaves need redrawing; the ones it covers
-               are redrawn every frame. */
-            s3_savage_overlay_recalc(dev);
-            svga->fullchange = changeframecount;
-            break;
-        default:
-            /* Colour key, scaling, colour adjustment and the registers the
-               emulation does not use: the overlay is redrawn every frame on
-               the lines it covers, which picks these up. */
-            break;
+    /* Secondary stream registers gated by CR66_5 / CR51_7. */
+    if (s->sec_dirty && (!(svga->crtc[0x66] & 0x20) || s->erl_sec_pending)) {
+        s->sec_ctrl         = s->sh_sec_ctrl;
+        s->sec_hscale       = s->sh_sec_hscale;
+        s->blend_ctrl       = s->sh_blend_ctrl;
+        s->sec_fb0          = s->sh_sec_fb0;
+        s->sec_fb1          = s->sh_sec_fb1;
+        s->sec_fb2          = s->sh_sec_fb2;
+        s->sec_stride       = s->sh_sec_stride;
+        s->sec_vscale       = s->sh_sec_vscale;
+        s->sec_vinit        = s->sh_sec_vinit;
+        s->sec_src_lines    = s->sh_sec_src_lines;
+        s->sec_cb_addr      = s->sh_sec_cb_addr;
+        s->sec_cr_addr      = s->sh_sec_cr_addr;
+        s->sec_cbcr_stride  = s->sh_sec_cbcr_stride;
+        s->sec_fbsize       = s->sh_sec_fbsize;
+        s->sec_dirty        = 0;
+        s->blend_mode_dirty = 0;
+        s->erl_sec_pending  = 0;
+        s3_savage_overlay_recalc(dev);
+        svga->fullchange = changeframecount;
+    } else if (s->blend_mode_dirty) {
+        /* Compose mode (MM81A0 bits 26:24) always takes effect at the next VSYNC. */
+        s->blend_ctrl       = (s->blend_ctrl & ~0x07000000u) | (s->sh_blend_ctrl & 0x07000000u);
+        s->blend_mode_dirty = 0;
+        s3_savage_overlay_recalc(dev);
+        svga->fullchange = changeframecount;
     }
 }
 
 void
 s3_savage_overlay_recalc(savage_t *dev)
 {
-    savage_streams_t *s     = &dev->streams;
-    svga_t           *svga  = &dev->svga;
-    int               blend = (s->blend_ctrl >> 24) & 7;
+    savage_streams_t *s            = &dev->streams;
+    svga_t           *svga         = &dev->svga;
+    int               streams_mode = (svga->crtc[0x67] >> 2) & 3;
+    int               blend        = (s->blend_ctrl >> 24) & 7;
+    int               raw_sx       = (int) ((s->sec_start >> 16) & 0x7ff);
+    int               raw_sy       = (int) (s->sec_start & 0x7ff);
+    int               has_stride   = (s->sec_stride & 0x1fff) || (s->sec_stride & 0x80000000u);
 
-    /* Old streams encodings (X.org OS_XY / OS_WH): start = x << 16 | (y + 1),
-       size = (w - 1) << 16 | h; MM8190[11:0] source width, MM81E8[10:0]
-       source lines. */
-    s->sec_x     = (s->sec_start >> 16) & 0x7ff;
-    s->sec_y     = (int) (s->sec_start & 0x7ff) - 1;
+    if ((streams_mode == 3) && s->pri_start) {
+        s->sec_x = raw_sx - (int) ((s->pri_start >> 16) & 0x7ff);
+        s->sec_y = raw_sy - (int) (s->pri_start & 0x7ff);
+    } else {
+        s->sec_x = raw_sx - 1;
+        s->sec_y = raw_sy - 1;
+    }
     s->sec_w     = ((s->sec_size >> 16) & 0x7ff) + 1;
     s->sec_h     = s->sec_size & 0x7ff;
     s->sec_src_w = s->sec_ctrl & 0xfff;
     if (!s->sec_src_w)
         s->sec_src_w = s->sec_w;
 
-    /* Composition: 0 = secondary over primary, 5 = secondary where the
-       primary matches the color key; 1 = primary over secondary. */
-    svga->overlay.ena = ((svga->crtc[0x67] & 0x0c) == 0x0c) && (blend != 1) && (s->sec_w > 1) &&
-                        (s->sec_h > 0) && (s->sec_y >= 0) && (s->sec_stride & 0xfff);
+    /* Composition: 1 = primary opaque over secondary, 7 = reserved. */
+    svga->overlay.ena = ((streams_mode == 1) || (streams_mode == 3)) && (blend != 1) && (blend != 7) &&
+                        (s->sec_w > 1) && (s->sec_h > 0) && ((s->sec_y + s->sec_h) > 0) && has_stride;
     if (svga->overlay.ena) {
         svga->overlay.x         = s->sec_x;
-        svga->overlay.y         = s->sec_y;
+        if (s->sec_y < 0) {
+            svga->overlay.y    = 0;
+            svga->overlay.yoff = -s->sec_y;
+        } else {
+            svga->overlay.y    = s->sec_y;
+            svga->overlay.yoff = 0;
+        }
         svga->overlay.cur_xsize = s->sec_w;
         svga->overlay.cur_ysize = s->sec_h;
-        svga->overlay.addr      = (s->buffer_ctrl & 2) ? s->sec_fb1 : s->sec_fb0;
+        svga->overlay.addr      = s3_savage_secondary_addr(dev);
+    }
+}
+
+static inline int
+clamp_u8(int v)
+{
+    return (v < 0) ? 0 : ((v > 255) ? 255 : v);
+}
+
+static inline uint32_t
+ycbcr_to_rgb(int y, int cb, int cr)
+{
+    int r = (298 * (y - 16) + 409 * (cr - 128) + 128) >> 8;
+    int g = (298 * (y - 16) - 100 * (cb - 128) - 208 * (cr - 128) + 128) >> 8;
+    int b = (298 * (y - 16) + 516 * (cb - 128) + 128) >> 8;
+
+    return ((uint32_t) clamp_u8(r) << 16) | ((uint32_t) clamp_u8(g) << 8) | (uint32_t) clamp_u8(b);
+}
+
+static inline uint32_t
+yuv_full_to_rgb(int y, int u, int v)
+{
+    int r = y + ((359 * (v - 128) + 128) >> 8);
+    int g = y - ((88 * (u - 128) + 183 * (v - 128) - 128) >> 8);
+    int b = y + ((454 * (u - 128) + 128) >> 8);
+
+    return ((uint32_t) clamp_u8(r) << 16) | ((uint32_t) clamp_u8(g) << 8) | (uint32_t) clamp_u8(b);
+}
+
+static inline uint32_t
+s3_savage_sec_addr(const savage_t *dev, uint32_t base, uint32_t stride, int x, int y, int bpb)
+{
+    if ((dev->streams.sec_stride & 0x80000000u) && (bpb == 2 || bpb == 4)) {
+        /* MM81D8 bit 31 = SST (tiling enable), bit 15 = SBP (0: 16bpp, 1: 32bpp). */
+        int      tbpb = (dev->streams.sec_stride & 0x8000u) ? 4 : 2;
+        uint32_t tpr  = (dev->streams.sec_stride >> 24) & 0x3fu;
+
+        if (!tpr)
+            tpr = ((dev->streams.sec_stride & 0x1fffu) + 0x7fu) >> 7;
+        return (base + savage_tile_offset(x, y, tbpb, tpr)) & dev->vram_mask;
+    }
+    return (base + (uint32_t) y * stride + (uint32_t) x * (uint32_t) bpb) & dev->vram_mask;
+}
+
+typedef struct savage_sec_px_t {
+    int y, u, v;
+    int r, g, b;
+    int kbit;
+} savage_sec_px_t;
+
+static void
+s3_savage_sec_sample_line(const savage_t *dev, uint32_t base, uint32_t stride, int fmt, int sx, int sy,
+                          savage_sec_px_t *out)
+{
+    const savage_streams_t *s    = &dev->streams;
+    const uint8_t          *vram = dev->svga.vram;
+    uint32_t                mask = dev->vram_mask;
+
+    out->kbit = 1;
+    switch (fmt) {
+        case 0: { /* CbYCrY-16 (UYVY, 4:2:2) */
+            uint32_t a = s3_savage_sec_addr(dev, base, stride, sx & ~1, sy, 2);
+
+            out->u = vram[a];
+            out->y = vram[(a + ((sx & 1) ? 3 : 1)) & mask];
+            out->v = vram[(a + 2) & mask];
+            break;
+        }
+        case 1: /* YCbCr-16 (YUY2, 4:2:2) */
+        case 2: { /* YUV-16 (YUY2, 4:2:2 full range) */
+            uint32_t a = s3_savage_sec_addr(dev, base, stride, sx & ~1, sy, 2);
+
+            out->y = vram[(a + ((sx & 1) ? 2 : 0)) & mask];
+            out->u = vram[(a + 1) & mask];
+            out->v = vram[(a + 3) & mask];
+            break;
+        }
+        case 3: { /* KRGB-16 (1.5.5.5) */
+            uint32_t a = s3_savage_sec_addr(dev, base, stride, sx, sy, 2);
+            uint16_t w = *(const uint16_t *) &vram[a & ~1u];
+            uint32_t c = video_15to32[w & 0x7fffu];
+
+            out->r    = (c >> 16) & 0xff;
+            out->g    = (c >> 8) & 0xff;
+            out->b    = c & 0xff;
+            out->kbit = (w >> 15) & 1;
+            break;
+        }
+        case 4: { /* YCbCr-16 (4:2:0 planar) */
+            uint32_t cb_base     = s->sec_cb_addr & 0x01fffff8u;
+            uint32_t cr_base     = s->sec_cr_addr & 0x01fffff8u;
+            uint32_t cbcr_stride = s->sec_cbcr_stride & 0x1fffu;
+            uint32_t ya          = (base + (uint32_t) sy * stride + (uint32_t) sx) & mask;
+            uint32_t cba, cra;
+
+            if (!cbcr_stride)
+                cbcr_stride = stride >> 1;
+            cba    = (cb_base + (uint32_t) (sy >> 1) * cbcr_stride + (uint32_t) (sx >> 1)) & mask;
+            cra    = (cr_base + (uint32_t) (sy >> 1) * cbcr_stride + (uint32_t) (sx >> 1)) & mask;
+            out->y = vram[ya];
+            out->u = vram[cba];
+            out->v = vram[cra];
+            break;
+        }
+        case 5: { /* RGB-16 (5.6.5) */
+            uint32_t a = s3_savage_sec_addr(dev, base, stride, sx, sy, 2);
+            uint16_t w = *(const uint16_t *) &vram[a & ~1u];
+            uint32_t c = video_16to32[w];
+
+            out->r = (c >> 16) & 0xff;
+            out->g = (c >> 8) & 0xff;
+            out->b = c & 0xff;
+            break;
+        }
+        case 6: { /* RGB-24 (8.8.8) */
+            uint32_t a = (base + (uint32_t) sy * stride + (uint32_t) sx * 3u) & mask;
+
+            out->b = vram[a];
+            out->g = vram[(a + 1) & mask];
+            out->r = vram[(a + 2) & mask];
+            break;
+        }
+        default: { /* XRGB-32 (X.8.8.8) */
+            uint32_t a = s3_savage_sec_addr(dev, base, stride, sx, sy, 4);
+            uint32_t c = *(const uint32_t *) &vram[a & ~3u];
+
+            out->r = (c >> 16) & 0xff;
+            out->g = (c >> 8) & 0xff;
+            out->b = c & 0xff;
+            break;
+        }
     }
 }
 
 static inline uint32_t
-yuv_to_rgb(int y, int u, int v)
+s3_savage_sec_sample(const savage_t *dev, uint32_t base, uint32_t stride, int fmt, int sx,
+                     int sy0, int sy1, int v_frac, int loi, savage_sec_px_t *px_out)
 {
-    int r = (298 * (y - 16) + 409 * (v - 128) + 128) >> 8;
-    int g = (298 * (y - 16) - 100 * (u - 128) - 208 * (v - 128) + 128) >> 8;
-    int b = (298 * (y - 16) + 516 * (u - 128) + 128) >> 8;
+    const savage_streams_t *s      = &dev->streams;
+    int                     is_yuv = (fmt == 0) || (fmt == 1) || (fmt == 2) || (fmt == 4);
+    savage_sec_px_t         p0;
 
-    r = (r < 0) ? 0 : ((r > 255) ? 255 : r);
-    g = (g < 0) ? 0 : ((g > 255) ? 255 : g);
-    b = (b < 0) ? 0 : ((b > 255) ? 255 : b);
-    return (r << 16) | (g << 8) | b;
+    s3_savage_sec_sample_line(dev, base, stride, fmt, sx, sy0, &p0);
+    if ((v_frac > 0) && (sy1 != sy0)) {
+        savage_sec_px_t p1;
+
+        s3_savage_sec_sample_line(dev, base, stride, fmt, sx, sy1, &p1);
+        if (is_yuv) {
+            p0.y = p0.y + (((p1.y - p0.y) * v_frac) >> 8);
+            if (!loi) {
+                p0.u = p0.u + (((p1.u - p0.u) * v_frac) >> 8);
+                p0.v = p0.v + (((p1.v - p0.v) * v_frac) >> 8);
+            }
+        } else {
+            p0.r = p0.r + (((p1.r - p0.r) * v_frac) >> 8);
+            p0.g = p0.g + (((p1.g - p0.g) * v_frac) >> 8);
+            p0.b = p0.b + (((p1.b - p0.b) * v_frac) >> 8);
+        }
+    }
+
+    if (is_yuv) {
+        int y = p0.y;
+        int u = p0.u;
+        int v = p0.v;
+
+        /* Preserve raw (Y, U, V) in px_out for mode 6 chroma keying. */
+        *px_out = p0;
+
+        /* MM819C color adjustment (only valid for YUV/YCbCr secondary formats). */
+        if (s->color_adjust & 0x8000u) {
+            int brightness = (int) (s->color_adjust & 0xffu);
+            int contrast   = (int) ((s->color_adjust >> 8) & 0x1fu);
+
+            y = clamp_u8(((y * contrast) >> 4) + (brightness - 128));
+        }
+        if (s->color_adjust & 0x80000000u) {
+            int hs1 = ((int32_t) (s->color_adjust << 11)) >> 27; /* SF.FFF [20:16] */
+            int hs2 = ((int32_t) (s->color_adjust << 3)) >> 27;  /* SF.FFF [28:24] */
+            int du  = u - 128;
+            int dv  = v - 128;
+
+            u = clamp_u8(((du * hs1 - dv * hs2) >> 3) + 128);
+            v = clamp_u8(((du * hs2 + dv * hs1) >> 3) + 128);
+        }
+        return (fmt == 2) ? yuv_full_to_rgb(y, u, v) : ycbcr_to_rgb(y, u, v);
+    }
+
+    *px_out = p0;
+    return ((uint32_t) p0.r << 16) | ((uint32_t) p0.g << 8) | (uint32_t) p0.b;
+}
+
+static inline uint32_t
+s3_savage_read_primary_raw(const savage_t *dev, int screen_x, int screen_y)
+{
+    const svga_t  *svga = &dev->svga;
+    uint32_t       base = (svga->memaddr_latch << 2) & dev->vram_mask;
+    uint32_t       mask = dev->vram_mask;
+    uint32_t       a;
+
+    if (dev->disp_tile_bpb)
+        a = (base + savage_tile_offset(screen_x, screen_y, dev->disp_tile_bpb,
+                                       dev->disp_tile_width ? dev->disp_tile_width : 1)) & mask;
+    else {
+        int bpb = (svga->bpp == 15) ? 2 : (svga->bpp >> 3);
+
+        a = (base + (uint32_t) screen_y * (svga->rowoffset << 3) + (uint32_t) screen_x * (uint32_t) bpb) & mask;
+    }
+
+    if (svga->bpp == 8)
+        return svga->vram[a];
+    if ((svga->bpp == 15) || (svga->bpp == 16))
+        return *(const uint16_t *) &svga->vram[a & ~1u];
+    if (svga->bpp == 24)
+        return svga->vram[a] | (svga->vram[(a + 1) & mask] << 8) | (svga->vram[(a + 2) & mask] << 16);
+    return *(const uint32_t *) &svga->vram[a & ~3u];
+}
+
+static inline uint32_t
+s3_savage_blend_rgb(uint32_t pri, uint32_t sec, int kp, int ks, int clamp)
+{
+    int pr = (pri >> 16) & 0xff, pg = (pri >> 8) & 0xff, pb = pri & 0xff;
+    int sr = (sec >> 16) & 0xff, sg = (sec >> 8) & 0xff, sb = sec & 0xff;
+    int r  = (pr * kp + sr * ks) >> 3;
+    int g  = (pg * kp + sg * ks) >> 3;
+    int b  = (pb * kp + sb * ks) >> 3;
+
+    if (clamp) {
+        r = clamp_u8(r);
+        g = clamp_u8(g);
+        b = clamp_u8(b);
+    }
+    return ((uint32_t) r << 16) | ((uint32_t) g << 8) | (uint32_t) b;
 }
 
 void
@@ -2615,111 +3025,186 @@ s3_savage_overlay_draw(svga_t *svga, int displine)
 {
     savage_t         *dev    = (savage_t *) svga->priv;
     savage_streams_t *s      = &dev->streams;
-    int               line   = svga->overlay_latch.cur_ysize - svga->overlay_on;
+    int               ov_x   = svga->overlay_latch.x;
+    int               ov_w   = svga->overlay_latch.cur_xsize;
+    int               ov_h   = svga->overlay_latch.cur_ysize;
+    int               line   = ov_h - svga->overlay_on;
     int               fmt    = (s->sec_ctrl >> 24) & 7;
-    uint32_t          stride = s->sec_stride & 0xfff;
-    int               src_h  = s->regs[(0x81e8 - 0x8180) >> 2] & 0x7ff;
-    int               keyed  = (((s->blend_ctrl >> 24) & 7) == 5) || (s->chroma_ctrl & 0x10000000);
-    int               src_line;
-    uint32_t          base;
+    uint32_t          stride = s->sec_stride & 0x1fffu;
+    int               src_h  = s->sec_src_lines & 0x7ff;
+    int               blend  = (s->blend_ctrl >> 24) & 7;
+    int               kc     = !!(s->chroma_ctrl & (1u << 28));
+    int               cki    = !!(s->chroma_ctrl & (1u << 29));
+    int               evi    = !!(s->sec_src_lines & 0x8000u);
+    int               loi    = !!(s->sec_ctrl & 0x80000000u);
+    uint32_t          v_ratio = s->sec_vscale & 0xfffffu;
+    int               src_line, src_line2, v_frac;
+    int               x_start, x_end;
+    int               sw;
+    uint32_t          h_ratio, h_init, hdm;
+    uint32_t          ov_addr = svga->overlay_latch.addr;
     uint32_t         *p;
 
+    if ((displine < 0) || (displine >= 2048) || (svga->monitor->target_buffer == NULL) ||
+        (svga->monitor->target_buffer->line[displine] == NULL))
+        return;
+
+    x_start = (ov_x < 0) ? -ov_x : 0;
+    x_end   = ov_w;
+    if (x_end > (svga->hdisp - ov_x))
+        x_end = svga->hdisp - ov_x;
+    if (x_start >= x_end)
+        return;
+
     if (!src_h)
-        src_h = s->sec_h;
-    src_line = (s->sec_h > 1) ? (line * src_h) / s->sec_h : line;
+        src_h = ov_h ? ov_h : 1;
+    if (v_ratio) {
+        int64_t pos_y = (int16_t) (s->sec_vinit & 0xffffu) + (int64_t) line * (int64_t) v_ratio;
+
+        if (pos_y < 0)
+            pos_y = 0;
+        src_line = (int) (pos_y >> 15);
+        v_frac   = evi ? (int) ((pos_y >> 7) & 0xff) : 0;
+    } else {
+        src_line = (ov_h > 1) ? ((line * src_h) / ov_h) : line;
+        v_frac   = 0;
+    }
+    if (src_line < 0)
+        src_line = 0;
     if (src_line >= src_h)
         src_line = src_h - 1;
+    src_line2 = (src_line + 1 < src_h) ? (src_line + 1) : src_line;
 
-    base = svga->overlay_latch.addr + src_line * stride;
-    p    = &svga->monitor->target_buffer->line[displine][svga->x_add + svga->overlay_latch.x];
+    sw      = s->sec_src_w ? s->sec_src_w : ov_w;
+    h_ratio = s->sec_hscale & 0xffffu;
+    h_init  = (s->sec_hscale >> 16) & 0x7fffu;
+    hdm     = (s->sec_ctrl >> 16) & 7u;
+    if ((hdm >= 2) && (hdm <= 6)) {
+        h_ratio = h_ratio ? (h_ratio << hdm) : (1u << (15 + hdm));
+        h_init <<= hdm;
+    } else if (!h_ratio && ov_w)
+        h_ratio = (uint32_t) (((uint64_t) (uint32_t) sw << 15) / (uint32_t) ov_w);
 
-    /* Visible width, and the source column of each pixel as a fraction
-       stepped exactly: sx = (x * src_w) / ov_w. */
-    {
-        int      ov_w = svga->overlay_latch.cur_xsize;
-        int      n     = ov_w;
-        int      sw    = s->sec_src_w;
-        int      qi    = ov_w ? (sw / ov_w) : 0;
-        int      ri    = ov_w ? (sw % ov_w) : 0;
-        int      sx    = 0;
-        int      rem   = 0;
-        int      last  = -1;
-        uint32_t lcol  = 0;
-        uint32_t key   = s->chroma_ctrl & 0xffffff;
-        uint32_t k32   = key;
-        uint32_t mask  = dev->vram_mask;
-        uint32_t pa0   = 0;
+    p = &svga->monitor->target_buffer->line[displine][svga->x_add + ov_x];
 
-        if (n > (svga->hdisp - svga->overlay_latch.x))
-            n = svga->hdisp - svga->overlay_latch.x;
-        if (keyed) {
-            if (svga->bpp == 16)
-                k32 = video_16to32[((key >> 8) & 0xf800) | ((key >> 5) & 0x07e0) | ((key >> 3) & 0x1f)] & 0xffffff;
-            else if (svga->bpp == 15)
-                k32 = video_15to32[((key >> 9) & 0x7c00) | ((key >> 6) & 0x03e0) | ((key >> 3) & 0x1f)] & 0xffffff;
-            pa0 = (svga->memaddr_latch << 2) + (uint32_t) (displine - svga->y_add) * (svga->rowoffset << 3) +
-                  svga->overlay_latch.x;
-        }
+    /* Precompute RGB colour-key mask & reference for mode 5/6. */
+    uint8_t  cmask  = (uint8_t) (0xffu << (7u - ((s->chroma_ctrl >> 24) & 7u)));
+    uint8_t  rmask  = cmask, gmask = cmask, bmask = cmask;
+    uint32_t key    = s->chroma_ctrl & 0xffffffu;
+    uint32_t key_hi = s->chroma_upper & 0xffffffu;
+    int      pri_4a = ((s->pri_ctrl >> 24) & 7) == 1;
+    int      kp     = (s->blend_ctrl >> 10) & 7;
+    int      ks     = (s->blend_ctrl >> 2) & 7;
+    int      screen_y = displine - svga->y_add;
 
-        for (int x = 0; x < n; x++) {
-            uint32_t a;
-            uint32_t col;
+    if (svga->bpp == 15) {
+        rmask &= 0xf8;
+        gmask &= 0xf8;
+        bmask &= 0xf8;
+    } else if (svga->bpp == 16) {
+        rmask &= 0xf8;
+        gmask &= 0xfc;
+        bmask &= 0xf8;
+    }
 
-            if (x) {
-                sx += qi;
-                rem += ri;
-                if (rem >= ov_w) {
-                    sx++;
-                    rem -= ov_w;
-                }
-            }
+    int      last = -1;
+    uint32_t lcol = 0;
+    savage_sec_px_t lpx = { 0 };
 
-            if (keyed) {
-                /* Color key on the primary stream: compare the displayed pixel. */
-                if (svga->bpp == 8) {
-                    if (svga->vram[(pa0 + x) & mask] != (key & 0xff))
-                        continue;
-                } else if (((p[x] & 0xffffff) != key) && ((p[x] & 0xffffff) != k32))
-                    continue;
-            }
+    for (int x = x_start; x < x_end; x++) {
+        int             sx  = (int) ((h_init + (uint64_t) (uint32_t) x * (uint64_t) h_ratio) >> 15);
+        uint32_t        col;
+        savage_sec_px_t px;
 
-            /* Horizontally stretched pixels repeat the previous source pixel. */
-            if (sx == last) {
-                p[x] = lcol;
-                continue;
-            }
+        if (sx >= sw)
+            sx = sw - 1;
+        if (sx < 0)
+            sx = 0;
 
-            switch (fmt) {
-                case 1: /* YCbCr 4:2:2 (YUY2) */
-                case 2:
-                case 4: {
-                    uint8_t *d;
-
-                    a   = (base + (sx & ~1) * 2) & mask;
-                    d   = &svga->vram[a];
-                    col = yuv_to_rgb((sx & 1) ? d[2] : d[0], d[1], d[3]);
-                    break;
-                }
-                case 3: /* KRGB 1555 */
-                    a   = (base + sx * 2) & mask;
-                    col = video_15to32[*(uint16_t *) &svga->vram[a & ~1] & 0x7fff];
-                    break;
-                case 5: /* RGB 565 */
-                    a   = (base + sx * 2) & mask;
-                    col = video_16to32[*(uint16_t *) &svga->vram[a & ~1]];
-                    break;
-                case 6: /* RGB 888 */
-                    a   = (base + sx * 3) & mask;
-                    col = svga->vram[a] | (svga->vram[(a + 1) & mask] << 8) | (svga->vram[(a + 2) & mask] << 16);
-                    break;
-                default: /* XRGB 8888 */
-                    a   = (base + sx * 4) & mask;
-                    col = *(uint32_t *) &svga->vram[a & ~3] & 0xffffff;
-                    break;
-            }
+        if (sx == last) {
+            col = lcol;
+            px  = lpx;
+        } else {
+            col  = s3_savage_sec_sample(dev, ov_addr, stride, fmt, sx, src_line, src_line2, v_frac, loi, &px);
             last = sx;
             lcol = col;
-            p[x] = col;
+            lpx  = px;
+        }
+
+        switch (blend) {
+            case 0: /* Secondary opaque over primary */
+                p[x] = col;
+                break;
+
+            case 2: /* Dissolve: [Pp * Kp + Ps * (8 - Kp)] / 8 */
+                p[x] = s3_savage_blend_rgb(p[x], col, kp, 8 - kp, 0);
+                break;
+
+            case 3: /* Fade: [Pp * Kp + Ps * Ks] / 8 */
+                p[x] = s3_savage_blend_rgb(p[x], col, kp, ks, 1);
+                break;
+
+            case 4: /* Alpha blending */
+                if (pri_4a) {
+                    uint32_t raw = s3_savage_read_primary_raw(dev, ov_x + x, screen_y);
+                    int      a   = (int) ((raw >> 28) & 0xfu);
+                    uint32_t pri = p[x];
+                    int      r   = (((int) ((pri >> 16) & 0xff) * a) + ((int) ((col >> 16) & 0xff) * (15 - a)) + 7) / 15;
+                    int      g   = (((int) ((pri >> 8) & 0xff) * a) + ((int) ((col >> 8) & 0xff) * (15 - a)) + 7) / 15;
+                    int      b   = (((int) (pri & 0xff) * a) + ((int) (col & 0xff) * (15 - a)) + 7) / 15;
+
+                    p[x] = ((uint32_t) r << 16) | ((uint32_t) g << 8) | (uint32_t) b;
+                } else {
+                    p[x] = s3_savage_blend_rgb(p[x], col, kp, 8 - kp, 0);
+                }
+                break;
+
+            case 5: /* Color key on primary stream */
+                if (!kc) {
+                    if (svga->bpp == 15) {
+                        uint32_t raw = s3_savage_read_primary_raw(dev, ov_x + x, screen_y);
+
+                        if (!(raw & 0x8000u))
+                            p[x] = col;
+                    }
+                } else if (cki && (svga->bpp == 8)) {
+                    uint32_t idx = s3_savage_read_primary_raw(dev, ov_x + x, screen_y);
+
+                    if ((idx & 0xffu) == (key & 0xffu))
+                        p[x] = col;
+                } else {
+                    uint32_t pri = p[x];
+
+                    if (((((pri >> 16) ^ (key >> 16)) & rmask) == 0) &&
+                        ((((pri >> 8) ^ (key >> 8)) & gmask) == 0) &&
+                        (((pri ^ key) & bmask) == 0))
+                        p[x] = col;
+                }
+                break;
+
+            case 6: /* Color or chroma key on secondary stream */
+                if (!kc) {
+                    if ((fmt != 3) || px.kbit)
+                        p[x] = col;
+                } else if ((fmt == 0) || (fmt == 1) || (fmt == 2) || (fmt == 4)) {
+                    int y_lo = (int) ((key >> 16) & 0xffu), y_hi = (int) ((key_hi >> 16) & 0xffu);
+                    int u_lo = (int) ((key >> 8) & 0xffu), u_hi = (int) ((key_hi >> 8) & 0xffu);
+                    int v_lo = (int) (key & 0xffu), v_hi = (int) (key_hi & 0xffu);
+
+                    if (!((px.y >= y_lo) && (px.y <= y_hi) &&
+                          (px.u >= u_lo) && (px.u <= u_hi) &&
+                          (px.v >= v_lo) && (px.v <= v_hi)))
+                        p[x] = col;
+                } else {
+                    if (((((col >> 16) ^ (key >> 16)) & cmask) != 0) ||
+                        ((((col >> 8) ^ (key >> 8)) & cmask) != 0) ||
+                        (((col ^ key) & cmask) != 0))
+                        p[x] = col;
+                }
+                break;
+
+            default:
+                break;
         }
     }
 }

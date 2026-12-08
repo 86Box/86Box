@@ -26,6 +26,7 @@
 #include <86box/fdd_86f.h>
 #include <86box/fdd_pce_common.h>
 #include <86box/fdd_pri.h>
+#include <86box/disksizes.h>
 
 #define PRI_CHUNK_PRI  0x50524920u /* "PRI " */
 #define PRI_CHUNK_FUZZ 0x46555a5au /* "FUZZ" */
@@ -910,4 +911,229 @@ pri_close(void *priv)
 
     pri_free_dev(dev);
     drv->local = NULL;
+}
+
+/* Track encoder for pri_create(): writes data bytes and address marks as
+   FM or MFM bit cells, most significant cell first. */
+typedef struct pri_enc_t {
+    uint8_t *buf;
+    uint32_t max_bits;
+    uint32_t pos;
+    uint8_t  last_bit;
+    uint8_t  is_mfm;
+} pri_enc_t;
+
+static void
+pri_enc_raw(pri_enc_t *enc, uint16_t cells, uint8_t last_bit)
+{
+    enc->pos      = pce_bits_write(enc->buf, enc->max_bits, enc->pos, cells, 16u);
+    enc->last_bit = last_bit;
+}
+
+static void
+pri_enc_byte(pri_enc_t *enc, uint8_t val)
+{
+    uint32_t cells = 0;
+
+    for (int i = 7; i >= 0; i--) {
+        const uint8_t d = (uint8_t) ((val >> i) & 1u);
+        const uint8_t c = enc->is_mfm ? ((!d && !enc->last_bit) ? 1u : 0u) : 1u;
+        cells           = (cells << 2) | ((uint32_t) c << 1) | d;
+        enc->last_bit   = d;
+    }
+    enc->pos = pce_bits_write(enc->buf, enc->max_bits, enc->pos, cells, 16u);
+}
+
+static void
+pri_enc_fill(pri_enc_t *enc, uint8_t val, uint32_t cnt)
+{
+    while (cnt-- > 0)
+        pri_enc_byte(enc, val);
+}
+
+/* Writes an address mark (sync bytes, then the mark byte); in MFM, the
+   mark byte follows three A1 (or C2 for the index mark) syncs. */
+static uint16_t
+pri_enc_mark(pri_enc_t *enc, uint8_t mark)
+{
+    uint8_t  crc_buf[4];
+    uint16_t crc = 0xffffu;
+
+    if (enc->is_mfm) {
+        pri_enc_fill(enc, 0x00, 12);
+        for (int i = 0; i < 3; i++) {
+            if (mark == 0xfc)
+                pri_enc_raw(enc, 0x5224u, 0); /* C2, missing clock */
+            else
+                pri_enc_raw(enc, 0x4489u, 1); /* A1, missing clock */
+        }
+        pri_enc_byte(enc, mark);
+        memset(crc_buf, 0xa1, 3);
+        crc_buf[3] = mark;
+        crc        = pce_crc16_ccitt(crc, crc_buf, 4);
+    } else {
+        /* FM marks use the C7 clock pattern (D7 for the index mark). */
+        const uint8_t clk   = (mark == 0xfc) ? 0xd7u : 0xc7u;
+        uint32_t      cells = 0;
+
+        pri_enc_fill(enc, 0x00, 6);
+        for (int i = 7; i >= 0; i--)
+            cells = (cells << 2) | ((uint32_t) ((clk >> i) & 1u) << 1) | ((mark >> i) & 1u);
+        pri_enc_raw(enc, (uint16_t) cells, mark & 1u);
+        crc = pce_crc16_ccitt(crc, &mark, 1);
+    }
+
+    return crc;
+}
+
+static void
+pri_enc_crc(pri_enc_t *enc, uint16_t crc)
+{
+    pri_enc_byte(enc, (uint8_t) (crc >> 8));
+    pri_enc_byte(enc, (uint8_t) (crc & 0xffu));
+}
+
+/* Create a new PRI image holding an IBM-style formatted disk with the given
+   sector contents.  data holds the sectors in IMG order (cylinder, then head,
+   then sector number from 1).  Returns 1 on success. */
+int
+pri_create(const char *fn, const uint8_t *data, const struct disk_size_t *ds)
+{
+    if ((ds == NULL) || (data == NULL) || (ds->tracks <= 0) || (ds->tracks > PRI_MAX_CYL) ||
+        (ds->sides <= 0) || (ds->sides > PRI_MAX_HEAD) || (ds->sectors <= 0) || (ds->sectors > 255) ||
+        (ds->sector_len < 0) || (ds->sector_len > 7))
+        return 0;
+
+    const int      is_mfm     = !!ds->encoding;
+    const uint16_t side_flags = (uint16_t) ((ds->data_rate & 7) | (is_mfm ? 0x08u : 0x00u) |
+                                            (ds->rpm ? 0x20u : 0x00u));
+    const uint32_t bits       = pce_default_track_bits(side_flags);
+    const uint32_t trk_bytes  = bits / 16u;
+    const uint32_t sct_size   = 128u << ds->sector_len;
+
+    uint32_t clock;
+    switch (ds->data_rate & 7) {
+        case 0:
+            clock = 1000000u;
+            break;
+        case 1:
+            clock = 600000u;
+            break;
+        case 3:
+            clock = 2000000u;
+            break;
+        case 5:
+            clock = 4000000u;
+            break;
+        default:
+            clock = 500000u;
+            break;
+    }
+    if (!is_mfm)
+        clock /= 2u;
+
+    /* IBM System 34 (MFM) / System 3740 (FM) layout.  The gap 3 length is
+       the standard one, shrunk as needed so the sectors fit the track; if
+       they still do not fit, the index mark and gap 4a are left out. */
+    const uint32_t sync      = is_mfm ? 12u : 6u;
+    const uint32_t mark_len  = is_mfm ? 4u : 1u;
+    const uint32_t gap2      = is_mfm ? 22u : 11u;
+    const uint32_t sct_ovh   = (2u * (sync + mark_len)) + 4u + 2u + gap2 + sct_size + 2u;
+    uint32_t       gap4a     = is_mfm ? 80u : 40u;
+    uint32_t       gap1      = is_mfm ? 50u : 26u;
+    int            index_am  = 1;
+    uint32_t       gap3_max;
+
+    if (ds->sector_len >= 3)
+        gap3_max = 0x74;
+    else if (is_mfm && (ds->data_rate == 0) && !ds->rpm && (ds->sectors == 18))
+        gap3_max = 0x6c;
+    else
+        gap3_max = is_mfm ? 0x54 : 0x1b;
+
+    uint32_t pre  = gap4a + sync + mark_len + gap1;
+    uint32_t used = pre + (uint32_t) ds->sectors * sct_ovh;
+    if (used + (uint32_t) ds->sectors > trk_bytes) {
+        index_am = 0;
+        gap4a    = 0;
+        gap1     = is_mfm ? 32u : 16u;
+        pre      = gap1;
+        used     = pre + (uint32_t) ds->sectors * sct_ovh;
+        if (used + (uint32_t) ds->sectors > trk_bytes)
+            return 0;
+    }
+
+    uint32_t gap3 = (trk_bytes - used) / (uint32_t) ds->sectors;
+    if (gap3 > gap3_max)
+        gap3 = gap3_max;
+
+    const uint8_t gap_byte = is_mfm ? 0x4e : 0xff;
+    const size_t  byte_len = (bits + 7u) >> 3;
+    uint8_t      *trk      = (uint8_t *) malloc(byte_len);
+    if (trk == NULL)
+        return 0;
+
+    FILE *fp = plat_fopen(fn, "wb");
+    if (fp == NULL) {
+        free(trk);
+        return 0;
+    }
+
+    pce_ciff_t ciff;
+    pce_ciff_init(&ciff, fp);
+
+    uint8_t hdr[16] = { 0 };
+    int     err     = pce_ciff_write_chunk(&ciff, PRI_CHUNK_PRI, hdr, 4);
+
+    const uint8_t *p = data;
+    for (int c = 0; !err && (c < ds->tracks); c++) {
+        for (int h = 0; !err && (h < ds->sides); h++) {
+            pri_enc_t enc = { .buf = trk, .max_bits = bits, .pos = 0, .last_bit = 0, .is_mfm = (uint8_t) is_mfm };
+            uint16_t  crc;
+
+            memset(trk, 0, byte_len);
+
+            pri_enc_fill(&enc, gap_byte, gap4a);
+            if (index_am)
+                (void) pri_enc_mark(&enc, 0xfc);
+            pri_enc_fill(&enc, gap_byte, gap1);
+
+            for (int s = 1; s <= ds->sectors; s++, p += sct_size) {
+                const uint8_t id[4] = { (uint8_t) c, (uint8_t) h, (uint8_t) s, (uint8_t) ds->sector_len };
+
+                crc = pri_enc_mark(&enc, 0xfe);
+                for (int i = 0; i < 4; i++)
+                    pri_enc_byte(&enc, id[i]);
+                pri_enc_crc(&enc, pce_crc16_ccitt(crc, id, 4));
+                pri_enc_fill(&enc, gap_byte, gap2);
+
+                crc = pri_enc_mark(&enc, 0xfb);
+                for (uint32_t i = 0; i < sct_size; i++)
+                    pri_enc_byte(&enc, p[i]);
+                pri_enc_crc(&enc, pce_crc16_ccitt(crc, p, sct_size));
+                pri_enc_fill(&enc, gap_byte, gap3);
+            }
+
+            /* Gap 4b up to the index; a partial last byte keeps its cells. */
+            while (enc.pos < bits)
+                pri_enc_byte(&enc, gap_byte);
+
+            pce_set_u32_be(hdr, 0, (uint32_t) c);
+            pce_set_u32_be(hdr, 4, (uint32_t) h);
+            pce_set_u32_be(hdr, 8, bits);
+            pce_set_u32_be(hdr, 12, clock);
+            err = pce_ciff_write_chunk(&ciff, PCE_CHUNK_TRAK, hdr, 16);
+            if (!err)
+                err = pce_ciff_write_chunk(&ciff, PCE_CHUNK_DATA, trk, (uint32_t) byte_len);
+        }
+    }
+
+    if (!err)
+        err = pce_ciff_write_chunk(&ciff, PCE_CHUNK_END, NULL, 0);
+
+    if (fclose(fp) != 0)
+        err = 1;
+    free(trk);
+
+    return !err;
 }

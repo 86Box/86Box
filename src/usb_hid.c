@@ -98,39 +98,80 @@ hid_idle_due(const hid_idle_t *idle)
     return (idle->rate != 0) && ((hid_now_us() - idle->last_us) >= ((uint64_t) idle->rate * 4000ULL));
 }
 
-/* The boot mouse report descriptor (HID 1.11 Appendix B.2, p. 61 / PDF 71)
-   with Report Count 3 instead of 2 on the axes, which adds a Wheel byte
-   after X and Y. The first three bytes keep the boot layout, which is all
-   a BIOS reads (HID 1.11 Appendix B, p. 59 / PDF 69). */
-static const uint8_t hid_mouse_report_desc[] = {
-    0x05, 0x01, /* Usage Page (Generic Desktop) */
-    0x09, 0x02, /* Usage (Mouse) */
-    0xa1, 0x01, /* Collection (Application) */
-    0x09, 0x01, /*   Usage (Pointer) */
-    0xa1, 0x00, /*   Collection (Physical) */
-    0x95, 0x03, /*     Report Count (3) */
-    0x75, 0x01, /*     Report Size (1) */
-    0x05, 0x09, /*     Usage Page (Button) */
-    0x19, 0x01, /*     Usage Minimum (1) */
-    0x29, 0x03, /*     Usage Maximum (3) */
-    0x15, 0x00, /*     Logical Minimum (0) */
-    0x25, 0x01, /*     Logical Maximum (1) */
-    0x81, 0x02, /*     Input (Data, Variable, Absolute) */
-    0x95, 0x01, /*     Report Count (1) */
-    0x75, 0x05, /*     Report Size (5) */
-    0x81, 0x01, /*     Input (Constant) */
-    0x75, 0x08, /*     Report Size (8) */
-    0x95, 0x03, /*     Report Count (3) */
-    0x05, 0x01, /*     Usage Page (Generic Desktop) */
-    0x09, 0x30, /*     Usage (X) */
-    0x09, 0x31, /*     Usage (Y) */
-    0x09, 0x38, /*     Usage (Wheel) */
-    0x15, 0x81, /*     Logical Minimum (-127) */
-    0x25, 0x7f, /*     Logical Maximum (127) */
-    0x81, 0x06, /*     Input (Data, Variable, Relative) */
-    0xc0,       /*   End Collection */
-    0xc0        /* End Collection */
-};
+#define HID_MOUSE_RDESC_MAX 96
+
+/* The boot mouse report descriptor (HID 1.11 Appendix B.2, p. 61 / PDF 71),
+   built for the chosen number of buttons. The first three bytes keep the
+   boot layout, which is all a BIOS reads (HID 1.11 Appendix B, p. 59 /
+   PDF 69): buttons 1-3, X, Y. After them come the wheel (4 or more
+   buttons), the horizontal wheel as AC Pan (6 buttons) and buttons 4 and 5
+   (5 or more buttons). */
+static int
+hid_mouse_build_desc(uint8_t *d, int nbut)
+{
+    const int nb3 = (nbut < 3) ? nbut : 3;
+    int       n   = 0;
+
+#define PUT(...)                                         \
+    do {                                                 \
+        const uint8_t item[] = { __VA_ARGS__ };          \
+        memcpy(&d[n], item, sizeof(item));               \
+        n += sizeof(item);                               \
+    } while (0)
+
+    PUT(0x05, 0x01);       /* Usage Page (Generic Desktop) */
+    PUT(0x09, 0x02);       /* Usage (Mouse) */
+    PUT(0xa1, 0x01);       /* Collection (Application) */
+    PUT(0x09, 0x01);       /*   Usage (Pointer) */
+    PUT(0xa1, 0x00);       /*   Collection (Physical) */
+    PUT(0x05, 0x09);       /*     Usage Page (Button) */
+    PUT(0x19, 0x01);       /*     Usage Minimum (1) */
+    PUT(0x29, nb3);        /*     Usage Maximum (buttons 1-3) */
+    PUT(0x15, 0x00);       /*     Logical Minimum (0) */
+    PUT(0x25, 0x01);       /*     Logical Maximum (1) */
+    PUT(0x75, 0x01);       /*     Report Size (1) */
+    PUT(0x95, nb3);        /*     Report Count */
+    PUT(0x81, 0x02);       /*     Input (Data, Variable, Absolute) */
+    if (nb3 < 8) {
+        PUT(0x95, 0x01);   /*     Report Count (1) */
+        PUT(0x75, 8 - nb3);/*     Report Size (padding) */
+        PUT(0x81, 0x01);   /*     Input (Constant) */
+    }
+    PUT(0x05, 0x01);       /*     Usage Page (Generic Desktop) */
+    PUT(0x09, 0x30);       /*     Usage (X) */
+    PUT(0x09, 0x31);       /*     Usage (Y) */
+    if (nbut >= 4)
+        PUT(0x09, 0x38);   /*     Usage (Wheel) */
+    PUT(0x15, 0x81);       /*     Logical Minimum (-127) */
+    PUT(0x25, 0x7f);       /*     Logical Maximum (127) */
+    PUT(0x75, 0x08);       /*     Report Size (8) */
+    PUT(0x95, (nbut >= 4) ? 0x03 : 0x02); /* Report Count */
+    PUT(0x81, 0x06);       /*     Input (Data, Variable, Relative) */
+    if (nbut >= 6) {
+        PUT(0x05, 0x0c);   /*     Usage Page (Consumer) */
+        PUT(0x0a, 0x38, 0x02); /* Usage (AC Pan) */
+        PUT(0x95, 0x01);   /*     Report Count (1) */
+        PUT(0x81, 0x06);   /*     Input (Data, Variable, Relative) */
+    }
+    if (nbut >= 5) {
+        PUT(0x05, 0x09);   /*     Usage Page (Button) */
+        PUT(0x19, 0x04);   /*     Usage Minimum (4) */
+        PUT(0x29, 0x05);   /*     Usage Maximum (5) */
+        PUT(0x15, 0x00);   /*     Logical Minimum (0) */
+        PUT(0x25, 0x01);   /*     Logical Maximum (1) */
+        PUT(0x75, 0x01);   /*     Report Size (1) */
+        PUT(0x95, 0x02);   /*     Report Count (2) */
+        PUT(0x81, 0x02);   /*     Input (Data, Variable, Absolute) */
+        PUT(0x95, 0x01);   /*     Report Count (1) */
+        PUT(0x75, 0x06);   /*     Report Size (6) */
+        PUT(0x81, 0x01);   /*     Input (Constant) */
+    }
+    PUT(0xc0);             /*   End Collection */
+    PUT(0xc0);             /* End Collection */
+#undef PUT
+
+    return n;
+}
 
 static const uint8_t hid_mouse_dev_desc[18] = {
     18, 0x01,   /* bLength, DEVICE */
@@ -154,10 +195,10 @@ static const uint8_t hid_mouse_cfg_desc[HID_MOUSE_CFG_LEN] = {
     /* Interface 0: HID, boot subclass, mouse protocol (HID 1.11 s4.2-4.3, p. 8-9 / PDF 18-19) */
     9, 0x04, 0, 0, 1, 0x03, 0x01, 0x02, 0,
     /* HID descriptor, between interface and endpoint (HID 1.11 s7.1, p. 48 / PDF 58) */
-    9, 0x21, 0x11, 0x01, 0, 1, 0x22, sizeof(hid_mouse_report_desc), 0x00,
-    /* Endpoint 1 IN, interrupt, 4 bytes, 10 ms: the shortest period a
+    9, 0x21, 0x11, 0x01, 0, 1, 0x22, 0x00, 0x00, /* wDescriptorLength is set at init */
+    /* Endpoint 1 IN, interrupt, 8 bytes, 10 ms: the shortest period a
        low-speed endpoint may ask for (USB 1.1 s5.7.4, p. 45 / PDF 61) */
-    7, 0x05, 0x81, 0x03, 4, 0x00, 10
+    7, 0x05, 0x81, 0x03, 8, 0x00, 10
 };
 
 static const char *const hid_mouse_strings[] = {
@@ -167,9 +208,14 @@ static const char *const hid_mouse_strings[] = {
 
 typedef struct hid_mouse_t {
     usb_dev_t  usb;
+    uint8_t    cfg[HID_MOUSE_CFG_LEN]; /* the configuration descriptor, with the chosen bcdHID */
     uint8_t    protocol; /* 0 boot, 1 report */
     hid_idle_t idle;
     uint8_t    buttons;  /* the buttons in the last report */
+    int        nbut;     /* 2 to 6, as for the PS/2 mouse */
+    uint8_t    mask;     /* the button bits in use */
+    uint8_t    rdesc[HID_MOUSE_RDESC_MAX];
+    int        rdesc_len;
 } hid_mouse_t;
 
 static int
@@ -177,9 +223,11 @@ hid_mouse_report(hid_mouse_t *dev, uint8_t *buf)
 {
     int dx;
     int dy;
-    int dz;
+    int dz = 0;
+    int dw = 0;
     int ox;
     int oy;
+    int n;
 
     /* HID Y grows as the mouse moves toward the user, which is down the
        screen, as the host's Y does. Wheel values grow as the wheel rolls away
@@ -187,21 +235,30 @@ hid_mouse_report(hid_mouse_t *dev, uint8_t *buf)
        86Box's wheel count does. In tablet mode the host wheel goes to the
        tablet, so the mouse reports 0. */
     mouse_subtract_coords(&dx, &dy, &ox, &oy, -127, 127, 0, 0);
-    dz = 0;
-    if (mouse_input_mode == 0)
-        mouse_subtract_z(&dz, -127, 127, 0);
-    dev->buttons = mouse_get_buttons_ex() & 0x07;
+    if (mouse_input_mode == 0) {
+        if (dev->nbut >= 4)
+            mouse_subtract_z(&dz, -127, 127, 0);
+        if (dev->nbut >= 6)
+            mouse_subtract_w(&dw, -127, 127, 0);
+    }
+    dev->buttons = mouse_get_buttons_ex() & dev->mask;
 
-    buf[0] = dev->buttons;
+    buf[0] = dev->buttons & 0x07;
     buf[1] = (uint8_t) dx;
     buf[2] = (uint8_t) dy;
-    buf[3] = (uint8_t) dz;
+    n      = 3;
+    if (dev->nbut >= 4)
+        buf[n++] = (uint8_t) dz;
+    if (dev->nbut >= 6)
+        buf[n++] = (uint8_t) dw;
+    if (dev->nbut >= 5)
+        buf[n++] = (dev->buttons >> 3) & 0x03;
 
     hid_idle_reported(&dev->idle);
 
     /* Boot protocol sends only the three bytes of the boot layout (HID 1.11
-       Appendix B, p. 59 / PDF 69); report protocol adds the wheel byte. */
-    return dev->protocol ? 4 : 3;
+       Appendix B, p. 59 / PDF 69); report protocol adds the rest. */
+    return dev->protocol ? n : 3;
 }
 
 static int
@@ -210,6 +267,16 @@ hid_mouse_control(usb_dev_t *usb, const uint8_t *setup, uint8_t *data)
     hid_mouse_t *dev    = (hid_mouse_t *) usb->priv;
     uint16_t     wvalue = setup[2] | (setup[3] << 8);
     uint16_t     windex = setup[4] | (setup[5] << 8);
+
+    /* The AN430TX BIOS sends SET_PROTOCOL as a class request to endpoint 1
+       (bmRequestType 0x22, wIndex 1) instead of to the interface. In HID 1.0
+       mode it is taken as SET_PROTOCOL, as a real keyboard of that era did. */
+    if ((setup[0] == 0x22) && (setup[1] == HID_SET_PROTOCOL) && (dev->cfg[21] == 0x01) && (dev->cfg[20] == 0x00)) {
+        if (wvalue > 1)
+            return USB_DATA_STALL;
+        dev->protocol = wvalue;
+        return 0;
+    }
 
     /* Every request here is addressed to interface 0, the only one. */
     if (windex != 0)
@@ -224,11 +291,11 @@ hid_mouse_control(usb_dev_t *usb, const uint8_t *setup, uint8_t *data)
             return USB_DATA_STALL;
         switch (wvalue >> 8) {
             case 0x21:
-                memcpy(data, &hid_mouse_cfg_desc[18], 9);
+                memcpy(data, &dev->cfg[18], 9);
                 return 9;
             case 0x22:
-                memcpy(data, hid_mouse_report_desc, sizeof(hid_mouse_report_desc));
-                return sizeof(hid_mouse_report_desc);
+                memcpy(data, dev->rdesc, dev->rdesc_len);
+                return dev->rdesc_len;
             default:
                 return USB_DATA_STALL;
         }
@@ -288,7 +355,7 @@ hid_mouse_data_in(usb_dev_t *usb, UNUSED(int ep), uint8_t *buf, UNUSED(int maxle
 {
     hid_mouse_t *dev = (hid_mouse_t *) usb->priv;
 
-    if (mouse_state_changed() || ((mouse_get_buttons_ex() & 0x07) != dev->buttons))
+    if (mouse_state_changed() || ((mouse_get_buttons_ex() & dev->mask) != dev->buttons))
         return hid_mouse_report(dev, buf);
 
     if (hid_idle_due(&dev->idle))
@@ -305,7 +372,9 @@ hid_mouse_reset(usb_dev_t *usb)
     /* Devices start in report protocol (HID 1.11 s7.2.6, p. 54 / PDF 64).
        The recommended default idle rate for mice is infinite, rate 0
        (s7.2.4, p. 53 / PDF 63). */
-    dev->protocol     = 1;
+    /* HID 1.0 hosts such as the AN430TX BIOS never send SET_PROTOCOL and
+       expect the boot protocol. */
+    dev->protocol     = (dev->cfg[21] == 0x01 && dev->cfg[20] == 0x00) ? 0 : 1;
     dev->idle.rate    = 0;
     dev->idle.pending = 0;
 
@@ -323,6 +392,43 @@ static const usb_dev_ops_t hid_mouse_ops = {
     .configured = NULL
 };
 
+static const device_config_t hid_mouse_config[] = {
+    {
+        .name           = "buttons",
+        .description    = "Buttons",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = 4,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description = "Two",             .value = 2 },
+            { .description = "Three",           .value = 3 },
+            { .description = "Wheel",           .value = 4 },
+            { .description = "Five + Wheel",    .value = 5 },
+            { .description = "Five + 2 Wheels", .value = 6 },
+            { .description = ""                            }
+        },
+        .bios           = { { 0 } }
+    },
+    {
+        .name           = "hid_version",
+        .description    = "HID version",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = 0x0111,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description = "1.11", .value = 0x0111 },
+            { .description = "1.0",  .value = 0x0100 },
+            { .description = ""                      }
+        },
+        .bios           = { { 0 } }
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+};
+
 static void *
 hid_mouse_init(const device_t *info)
 {
@@ -331,7 +437,21 @@ hid_mouse_init(const device_t *info)
     dev->usb.name      = "USB Mouse";
     dev->usb.low_speed = 1;
     dev->usb.dev_desc  = hid_mouse_dev_desc;
-    dev->usb.cfg_desc  = hid_mouse_cfg_desc;
+    memcpy(dev->cfg, hid_mouse_cfg_desc, sizeof(dev->cfg));
+    {
+        /* bcdHID of the HID descriptor, which starts at offset 18 */
+        const int bcd = device_get_config_int("hid_version");
+
+        dev->cfg[20] = bcd & 0xff;
+        dev->cfg[21] = bcd >> 8;
+    }
+    dev->nbut = device_get_config_int("buttons");
+    if ((dev->nbut < 2) || (dev->nbut > 6))
+        dev->nbut = 4;
+    dev->mask      = (dev->nbut >= 5) ? 0x1f : ((dev->nbut == 2) ? 0x03 : 0x07);
+    dev->rdesc_len = hid_mouse_build_desc(dev->rdesc, dev->nbut);
+    dev->cfg[25]   = dev->rdesc_len;
+    dev->usb.cfg_desc  = dev->cfg;
     dev->usb.cfg_len   = HID_MOUSE_CFG_LEN;
     dev->usb.strings   = hid_mouse_strings;
     dev->usb.n_strings = 2;
@@ -340,9 +460,9 @@ hid_mouse_init(const device_t *info)
     usb_dev_init(&dev->usb);
     hid_mouse_reset(&dev->usb);
 
-    /* Three buttons, but mouse_state_changed() counts wheel motion only when
-       4 or more are declared. */
-    mouse_set_buttons(4);
+    /* mouse_state_changed() counts wheel motion only when 4 or more buttons
+       are declared. */
+    mouse_set_buttons(dev->nbut);
 
     usb_dev_add(&dev->usb, info);
 
@@ -369,7 +489,7 @@ const device_t mouse_usb_device = {
     .available     = NULL,
     .speed_changed = NULL,
     .force_redraw  = NULL,
-    .config        = NULL
+    .config        = hid_mouse_config
 };
 
 /* The boot keyboard report descriptor (HID 1.11 Appendix B.1, p. 59-60 /
@@ -589,6 +709,7 @@ static const uint8_t hid_kbd_usage[0x200] = {
 
 typedef struct hid_kbd_t {
     usb_dev_t  usb;
+    uint8_t    cfg[HID_KBD_CFG_LEN]; /* the configuration descriptor, with the chosen bcdHID */
     uint8_t    protocol; /* 0 boot, 1 report; both send the Appendix B.1 report */
     hid_idle_t idle;
     uint8_t    leds;       /* the last LED Output report */
@@ -602,6 +723,7 @@ typedef struct hid_kbd_t {
     int        configured;
     uint8_t    down[0x200]; /* host keys down, so a host typematic repeat is no change */
     uint8_t    pause_tail;  /* the held 045h is the end of Pause, not Num Lock */
+    int        type;        /* KBD_*, as for the PS/2 keyboard */
     /* Host keys arrive on the GUI thread, polls on the emulation thread. */
     mutex_t   *lock;
 } hid_kbd_t;
@@ -671,15 +793,30 @@ hid_kbd_press(hid_kbd_t *dev, uint8_t usage, int down)
     hid_kbd_changed(dev);
 }
 
+/* The usage of a host key on the chosen keyboard type. As in scan code sets
+   1 and 2 of the PS/2 keyboard, the other keys of every type are passed
+   as they are; only the 84-key type has fewer keys. */
+static uint8_t
+hid_kbd_map(int type, uint16_t scan)
+{
+    /* The 84-key keyboard stops at SysRq: no F11, F12 or dedicated
+       navigation, Windows or right-hand modifier keys. */
+    if ((type == KBD_84_KEY) && (scan >= 0x057))
+        return 0;
+
+    return hid_kbd_usage[scan];
+}
+
 /* Input handler: while installed, key_process() in keyboard.c passes every
    host key here instead of to the keyboard controller. */
 static void
 hid_kbd_key(uint16_t scan, int down, void *priv)
 {
     hid_kbd_t *dev   = (hid_kbd_t *) priv;
-    uint8_t    usage = hid_kbd_usage[scan & 0x1ff];
+    uint8_t    usage;
 
     scan &= 0x1ff;
+    usage = hid_kbd_map(dev->type, scan);
     down = !!down;
 
     thread_wait_mutex(dev->lock);
@@ -711,6 +848,16 @@ hid_kbd_control_locked(hid_kbd_t *dev, const uint8_t *setup, uint8_t *data)
     uint16_t   windex  = setup[4] | (setup[5] << 8);
     uint16_t   wlength = setup[6] | (setup[7] << 8);
 
+    /* The AN430TX BIOS sends SET_PROTOCOL as a class request to endpoint 1
+       (bmRequestType 0x22, wIndex 1) instead of to the interface. In HID 1.0
+       mode it is taken as SET_PROTOCOL, as a real keyboard of that era did. */
+    if ((setup[0] == 0x22) && (setup[1] == HID_SET_PROTOCOL) && (dev->cfg[21] == 0x01) && (dev->cfg[20] == 0x00)) {
+        if (wvalue > 1)
+            return USB_DATA_STALL;
+        dev->protocol = wvalue;
+        return 0;
+    }
+
     /* Every request here is addressed to interface 0, the only one. */
     if (windex != 0)
         return USB_DATA_STALL;
@@ -724,7 +871,7 @@ hid_kbd_control_locked(hid_kbd_t *dev, const uint8_t *setup, uint8_t *data)
             return USB_DATA_STALL;
         switch (wvalue >> 8) {
             case 0x21:
-                memcpy(data, &hid_kbd_cfg_desc[18], 9);
+                memcpy(data, &dev->cfg[18], 9);
                 return 9;
             case 0x22:
                 memcpy(data, hid_kbd_report_desc, sizeof(hid_kbd_report_desc));
@@ -871,7 +1018,9 @@ hid_kbd_reset(usb_dev_t *usb)
     /* Devices start in report protocol (HID 1.11 s7.2.6, p. 54 / PDF 64).
        The recommended default idle rate for keyboards is 500 ms, 125 in
        4 ms units (s7.2.4, p. 53 / PDF 63). */
-    dev->protocol     = 1;
+    /* HID 1.0 hosts such as the AN430TX BIOS never send SET_PROTOCOL and
+       expect the boot protocol. */
+    dev->protocol     = (dev->cfg[21] == 0x01 && dev->cfg[20] == 0x00) ? 0 : 1;
     dev->idle.rate    = 125;
     dev->idle.pending = 0;
     dev->idle.last_us = hid_now_us();
@@ -892,15 +1041,62 @@ static const usb_dev_ops_t hid_kbd_ops = {
     .configured = hid_kbd_configured
 };
 
+static const device_config_t hid_kbd_config[] = {
+    {
+        .name           = "keys",
+        .description    = "Keyboard type",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = KBD_101_KEY,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description = "84 (Model F)", .value = KBD_84_KEY  },
+            { .description = "101 (ANSI)",   .value = KBD_101_KEY },
+            { .description = "102 (ISO)",    .value = KBD_102_KEY },
+            { .description = "106 (JIS)",    .value = KBD_JIS     },
+            { .description = "103 (KSC)",    .value = KBD_KSC     },
+            { .description = "104 (ABNT2)",  .value = KBD_ABNT2   },
+            { .description = ""                                   }
+        },
+        .bios           = { { 0 } }
+    },
+    {
+        .name           = "hid_version",
+        .description    = "HID version",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = 0x0111,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description = "1.11", .value = 0x0111 },
+            { .description = "1.0",  .value = 0x0100 },
+            { .description = ""                      }
+        },
+        .bios           = { { 0 } }
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+};
+
 static void *
 hid_kbd_init(const device_t *info)
 {
     hid_kbd_t *dev = (hid_kbd_t *) calloc(1, sizeof(hid_kbd_t));
 
+    dev->type          = device_get_config_int("keys");
     dev->usb.name      = "USB Keyboard";
     dev->usb.low_speed = 1;
     dev->usb.dev_desc  = hid_kbd_dev_desc;
-    dev->usb.cfg_desc  = hid_kbd_cfg_desc;
+    memcpy(dev->cfg, hid_kbd_cfg_desc, sizeof(dev->cfg));
+    {
+        /* bcdHID of the HID descriptor, which starts at offset 18 */
+        const int bcd = device_get_config_int("hid_version");
+
+        dev->cfg[20] = bcd & 0xff;
+        dev->cfg[21] = bcd >> 8;
+    }
+    dev->usb.cfg_desc  = dev->cfg;
     dev->usb.cfg_len   = HID_KBD_CFG_LEN;
     dev->usb.strings   = hid_kbd_strings;
     dev->usb.n_strings = 2;
@@ -943,7 +1139,7 @@ const device_t keyboard_usb_device = {
     .available     = NULL,
     .speed_changed = NULL,
     .force_redraw  = NULL,
-    .config        = NULL
+    .config        = hid_kbd_config
 };
 
 /* Absolute pointer: a Generic Desktop Mouse collection with absolute X and Y

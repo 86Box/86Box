@@ -371,7 +371,7 @@ main(void)
     pc98_mb_t board;
     memset(&board, 0, sizeof(board));
     board.dsw3 = 0x7c; /* VX power-on DIP setting: internal RAM connected. */
-    pc98_mouse_reset(&board.mouse);
+    logibus_counter_reset(&board.mouse, LOGIBUS_IRQ_OFF);
     ppi_ctx_mouse.mb    = &board;
     ppi_ctx_mouse.which = 2;
     pc98_ppi8255_init(&board.ppi_mouse, &ppi_ctx_mouse,
@@ -485,7 +485,7 @@ main(void)
         tsc = 0;
         pc98_mouse_rate_out(0xbfdb, (uint8_t) (0xfc | divider), &board);
         uint64_t period = (board.mouse_timer.ts_integer << 32) | board.mouse_timer.ts_frac;
-        CHECK(board.mouse.divider == divider);
+        CHECK(board.mouse_divider == divider);
         CHECK(period == (uint64_t) ((1000000.0 / (120u >> divider)) * TIMER_USEC));
     }
 
@@ -502,10 +502,10 @@ main(void)
     pc98_mouse_tick(&board);
     CHECK(host_x == 5);
 
-    pc98_mouse_reset(&board.mouse);
-    CHECK(board.mouse.control == 0x10 && board.mouse.divider == 0);
+    logibus_counter_reset(&board.mouse, LOGIBUS_IRQ_OFF);
+    CHECK(board.mouse.control == 0x10 && board.mouse_divider == 0);
     CHECK(board.mouse.x == 0 && board.mouse.latched_x == 0);
-    CHECK(pc98_mouse_data(&board.mouse) == 0xe0);
+    CHECK(logibus_counter_data(&board.mouse) == 0xe0);
 
     /* Native printer owns the PPI ports and uses the real common LPT/char
      * strobe pipeline. The host endpoint alone is mocked, just like a file. */

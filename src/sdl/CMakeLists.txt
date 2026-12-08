@@ -64,8 +64,15 @@ option(USE_SDL_SHADER "Build SDL GLES2 shader pipeline" OFF)
 add_library(ui OBJECT
     sdl_render.c
     sdl_monitor.c
-    sdl_ui.c
+    sdl_ui_glue.c
 )
+
+# The ImGui UI layer (status bar, later menus and message boxes). Not to be
+# confused with USE_SDL_UI, which marks any build of the SDL frontend.
+if(SDL_UI)
+    add_compile_definitions(USE_SDL_IMGUI_UI)
+    target_sources(ui PRIVATE sdl_ui.cpp)
+endif()
 
 if(USE_SDL_SHADER)
     target_compile_definitions(ui PRIVATE USE_SDL_SHADER_PIPELINE)
@@ -83,7 +90,7 @@ if(USE_SDL_SHADER)
     target_include_directories(ui PRIVATE ${GLESV2_INCLUDE_DIR})
 endif()
 
-target_sources(ui PRIVATE sdl_osd.cpp)
+target_sources(ui PRIVATE sdl_imgui.cpp sdl_osd.cpp)
 
 # Build the SDL ImGui backend separately so AUTOMOC skips it.
 set(OSD_DIR ${CMAKE_SOURCE_DIR}/src/osd)

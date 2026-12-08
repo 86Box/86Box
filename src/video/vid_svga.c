@@ -82,6 +82,25 @@ svga_get_pri(void)
     return svga_pri;
 }
 
+/* Whether the primary SVGA, on the first monitor, shows text: Graphics
+   Controller register 06h bit 0 and Attribute Controller register 10h bit 0
+   both clear, as svga_recalctimings() decides. For text, *base is the start
+   of the memory map that GR06 bits 3-2 select. Returns 1 for text, 0 for
+   graphics, and -1 without such an SVGA. */
+int
+svga_text_mode(uint32_t *base)
+{
+    static const uint32_t map_base[4] = { 0xa0000, 0xa0000, 0xb0000, 0xb8000 };
+    const svga_t         *svga        = svga_pri;
+
+    if ((svga == NULL) || (svga->monitor_index != 0))
+        return -1;
+    if ((svga->gdcreg[6] & 1) || (svga->attrregs[0x10] & 1))
+        return 0;
+    *base = map_base[(svga->gdcreg[6] >> 2) & 3];
+    return 1;
+}
+
 void
 svga_set_poll(svga_t *svga)
 {

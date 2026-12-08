@@ -1864,10 +1864,10 @@ chips_69000_bitblt_write(chips_69000_t* chips, uint8_t data) {
             int i = 0;
             uint64_t val = 0;
 
-            val |= chips->bitblt_running.bytes_port[7];
-            val |= chips->bitblt_running.bytes_port[6] << 8;
-            val |= chips->bitblt_running.bytes_port[5] << 16;
-            val |= chips->bitblt_running.bytes_port[4] << 24;
+            val |= (uint64_t)chips->bitblt_running.bytes_port[7];
+            val |= (uint64_t)chips->bitblt_running.bytes_port[6] << 8ULL;
+            val |= (uint64_t)chips->bitblt_running.bytes_port[5] << 16ULL;
+            val |= (uint64_t)chips->bitblt_running.bytes_port[4] << 24ULL;
             val |= (uint64_t)chips->bitblt_running.bytes_port[3] << 32ULL;
             val |= (uint64_t)chips->bitblt_running.bytes_port[2] << 40ULL;
             val |= (uint64_t)chips->bitblt_running.bytes_port[1] << 48ULL;
@@ -1876,7 +1876,7 @@ chips_69000_bitblt_write(chips_69000_t* chips, uint8_t data) {
             chips->bitblt_running.bytes_written = 0;
 
             for (i = 0; i < 64; i++) {
-                chips_69000_process_mono_bit(chips, !!(val & (1 << (63 - i))));
+                chips_69000_process_mono_bit(chips, !!(val & (1ULL << (63 - i))));
                 if (orig_count_y != chips->bitblt_running.count_y) {
                     cycles = orig_cycles;
                     return;

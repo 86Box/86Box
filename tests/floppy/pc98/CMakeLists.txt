@@ -10,7 +10,7 @@ set(pc98_floppy_sources
     ../../../src/utils/crc.c
     ../../../src/device/pc98_ppi8255.c
     ../../../src/device/pc98_i8251.c
-    ../../../src/device/pc98_mouse.c
+    ../../../src/device/mouse_logibus.c
 )
 add_executable(pc98_floppy_tests ../pc98_floppy_test.c ${pc98_floppy_sources})
 add_executable(pc98_floppy_dma_tests ../pc98_floppy_dma_test.c ${pc98_floppy_sources})

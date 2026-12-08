@@ -101,6 +101,22 @@ kbc_at_dev_queue_add(atkbc_dev_t *dev, uint8_t val, uint8_t main)
 }
 
 static void
+kbc_at_dev_poll_main_queue(atkbc_dev_t *dev)
+{
+    if (!dev->ignore && *dev->scan && (dev->port->out_new == -1) && !dev->port->wantcmd) {
+        thread_wait_mutex(dev->queue_lock);
+        if (dev->queue_start != dev->queue_end) {
+            kbc_at_dev_log("%s: %02X (DATA) on channel 1\n", dev->name, dev->queue[dev->queue_start]);
+            dev->port->out_new   = dev->queue[dev->queue_start];
+            if (dev->port->out_new != 0xfe)
+                dev->last_scan_code = dev->port->out_new;
+            dev->queue_start     = (dev->queue_start + 1) & dev->fifo_mask;
+        }
+        thread_release_mutex(dev->queue_lock);
+    }
+}
+
+static void
 kbc_at_dev_poll(void *priv)
 {
     atkbc_dev_t *dev = (atkbc_dev_t *) priv;
@@ -118,17 +134,7 @@ kbc_at_dev_poll(void *priv)
             break;
         case DEV_STATE_MAIN_2:
             /* Output from scan queue if needed and then return to main loop #1. */
-            if (!dev->ignore && *dev->scan && (dev->port->out_new == -1) && !dev->port->wantcmd) {
-                thread_wait_mutex(dev->queue_lock);
-                if (dev->queue_start != dev->queue_end) {
-                    kbc_at_dev_log("%s: %02X (DATA) on channel 1\n", dev->name, dev->queue[dev->queue_start]);
-                    dev->port->out_new   = dev->queue[dev->queue_start];
-                    if (dev->port->out_new != 0xfe)
-                        dev->last_scan_code = dev->port->out_new;
-                    dev->queue_start     = (dev->queue_start + 1) & dev->fifo_mask;
-                }
-                thread_release_mutex(dev->queue_lock);
-            }
+            kbc_at_dev_poll_main_queue(dev);
             if (dev->ignore || !(*dev->scan) || dev->port->wantcmd)
                 dev->state = DEV_STATE_MAIN_1;
             break;
@@ -161,7 +167,8 @@ kbc_at_dev_poll(void *priv)
                 kbc_at_dev_queue_reset(dev, 0);
                 dev->process_cmd(dev);
                 dev->port->wantcmd    = 0;
-            }
+            } else if (dev->stream_while_waiting)
+                kbc_at_dev_poll_main_queue(dev);
             break;
         case DEV_STATE_EXECUTE_BAT:
             dev->state = DEV_STATE_MAIN_OUT;
