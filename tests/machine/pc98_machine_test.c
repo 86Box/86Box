@@ -87,13 +87,13 @@ typedef struct fixture_t {
     int         present;
 } fixture_t;
 static fixture_t files[] = {
-    { "roms/machines/pc9801/ipl.rom",                                0x30000, 1,  0 },
-    { "roms/machines/pc9801/itf.rom",                                0x8000,  2,  0 },
-    { "roms/machines/pc9801/bios.rom",                               0x18000, 3,  0 },
-    { "roms/machines/pc9801/nec_d27c256d-15_cpu_extboard_yll01.bin", 0x8000,  7,  0 },
-    { "roms/machines/pc9801/nec_d27c256d-15_cpu_extboard_yll02.bin", 0x8000,  8,  0 },
-    { "roms/machines/pc9801/nec_d27c256d-15_cpu_extboard_yll03.bin", 0x8000,  9,  0 },
-    { "roms/machines/pc9801/nec_d27c256d-15_cpu_extboard_yll04.bin", 0x8000,  10, 0 },
+    { "roms/machines/pc9801vx/ipl.rom",                                0x30000, 1,  0 },
+    { "roms/machines/pc9801vx/itf.rom",                                0x8000,  2,  0 },
+    { "roms/machines/pc9801vx/bios.rom",                               0x18000, 3,  0 },
+    { "roms/machines/pc9801vx/nec_d27c256d-15_cpu_extboard_yll01.bin", 0x8000,  7,  0 },
+    { "roms/machines/pc9801vx/nec_d27c256d-15_cpu_extboard_yll02.bin", 0x8000,  8,  0 },
+    { "roms/machines/pc9801vx/nec_d27c256d-15_cpu_extboard_yll03.bin", 0x8000,  9,  0 },
+    { "roms/machines/pc9801vx/nec_d27c256d-15_cpu_extboard_yll04.bin", 0x8000,  10, 0 },
     { "roms/machines/pc9801bx4/pc98BANK0.BIN",                       0x8000,  11, 0 },
     { "roms/machines/pc9801bx4/pc98BANK1.BIN",                       0x8000,  12, 0 },
     { "roms/machines/pc9801bx4/pc98BANK2.BIN",                       0x8000,  13, 0 },

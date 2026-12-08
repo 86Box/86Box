@@ -62,7 +62,7 @@ rom_fopen(const char *path, char *mode)
     (void) mode;
     size_t   size = 0;
     unsigned seed = 0;
-    if (strstr(path, "pc9801/ipl.rom") && vx_roms) {
+    if (strstr(path, "pc9801vx/ipl.rom") && vx_roms) {
         size = 0x30000;
         seed = 3;
     } else if (strstr(path, "pc9801bx4/pc98BANK") && bx4_roms) {

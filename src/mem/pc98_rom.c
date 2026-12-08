@@ -63,13 +63,15 @@ pc98_rom_find(const char *const *candidates, char *out, size_t out_len,
     return 0;
 }
 
-#define PC98_IPL_PATH      "roms/machines/pc9801/ipl.rom"
-#define PC98_ITF_PATH      "roms/machines/pc9801/itf.rom"
-#define PC98_BIOS_PATH     "roms/machines/pc9801/bios.rom"
-#define PC98_VX_YLL01_PATH "roms/machines/pc9801/nec_d27c256d-15_cpu_extboard_yll01.bin"
-#define PC98_VX_YLL02_PATH "roms/machines/pc9801/nec_d27c256d-15_cpu_extboard_yll02.bin"
-#define PC98_VX_YLL03_PATH "roms/machines/pc9801/nec_d27c256d-15_cpu_extboard_yll03.bin"
-#define PC98_VX_YLL04_PATH "roms/machines/pc9801/nec_d27c256d-15_cpu_extboard_yll04.bin"
+#define PC98_IPL_PATH      "roms/machines/pc9801vx/ipl.rom"
+#define PC98_ITF_PATH      "roms/machines/pc9801vx/itf.rom"
+#define PC98_BIOS_PATH     "roms/machines/pc9801vx/bios.rom"
+#define PC98_VX_YLL01_PATH "roms/machines/pc9801vx/nec_d27c256d-15_cpu_extboard_yll01.bin"
+#define PC98_VX_YLL02_PATH "roms/machines/pc9801vx/nec_d27c256d-15_cpu_extboard_yll02.bin"
+#define PC98_VX_YLL03_PATH "roms/machines/pc9801vx/nec_d27c256d-15_cpu_extboard_yll03.bin"
+#define PC98_VX_YLL04_PATH "roms/machines/pc9801vx/nec_d27c256d-15_cpu_extboard_yll04.bin"
+#define PC98_DA_HRC01_PATH "roms/machines/pc9801da/hrc01.bin"
+#define PC98_DA_HRC02_PATH "roms/machines/pc9801da/hrc02.bin"
 
 /* PC-9801DA: 256 KiB firmware in two 27C010 EPROMs.  HRC02 carries the
  * even byte lane and HRC01 the odd one.  A ready-made 0x30000 IPL, a
@@ -89,20 +91,6 @@ static const char *const pc98_da_itf_paths[] = {
 static const char *const pc98_da_bios_paths[] = {
     "roms/machines/pc9801da/bios.rom",
     "roms/pc9801da/bios.rom",
-    NULL
-};
-static const char *const pc98_da_hrc01_paths[] = {
-    "roms/machines/pc9801da/hrc01.bin",
-    "roms/machines/pc9801da/HRC01.BIN",
-    "roms/machines/pc9801da/hrc01.rom",
-    "roms/pc9801da/hrc01.bin",
-    NULL
-};
-static const char *const pc98_da_hrc02_paths[] = {
-    "roms/machines/pc9801da/hrc02.bin",
-    "roms/machines/pc9801da/HRC02.BIN",
-    "roms/machines/pc9801da/hrc02.rom",
-    "roms/pc9801da/hrc02.bin",
     NULL
 };
 
@@ -192,11 +180,8 @@ pc98_da_ipl_available(void)
         if (pc98_rom_find_quiet(pc98_da_bios_paths, path, sizeof(path)) && pc98_rom_has_size(path, 0x18000u))
             return 1;
     }
-    if (pc98_rom_find_quiet(pc98_da_hrc02_paths, path, sizeof(path)) && pc98_rom_has_size(path, PC98_DA_CHIP_SIZE)) {
-        if (pc98_rom_find_quiet(pc98_da_hrc01_paths, path, sizeof(path)) && pc98_rom_has_size(path, PC98_DA_CHIP_SIZE))
-            return 1;
-    }
-    return 0;
+    return pc98_rom_has_size(PC98_DA_HRC02_PATH, PC98_DA_CHIP_SIZE) &&
+           pc98_rom_has_size(PC98_DA_HRC01_PATH, PC98_DA_CHIP_SIZE);
 }
 
 static uint8_t *
@@ -250,25 +235,22 @@ pc98_da_ipl_load(void)
         }
     }
 
-    if (pc98_rom_find_quiet(pc98_da_hrc02_paths, path, sizeof(path)) && pc98_rom_has_size(path, PC98_DA_CHIP_SIZE)) {
-        char odd_path[PC98_ROM_PATH_MAX];
-        if (pc98_rom_find_quiet(pc98_da_hrc01_paths, odd_path, sizeof(odd_path)) && pc98_rom_has_size(odd_path, PC98_DA_CHIP_SIZE)) {
-            merged = (uint8_t *) malloc(PC98_DA_MERGED_SIZE);
-            even   = (uint8_t *) malloc(PC98_DA_CHIP_SIZE);
-            odd    = (uint8_t *) malloc(PC98_DA_CHIP_SIZE);
-            if (merged && even && odd && pc98_rom_read_exact(path, even, PC98_DA_CHIP_SIZE) && pc98_rom_read_exact(odd_path, odd, PC98_DA_CHIP_SIZE)) {
-                for (unsigned i = 0; i < PC98_DA_CHIP_SIZE; i++) {
-                    merged[2u * i]      = even[i];
-                    merged[2u * i + 1u] = odd[i];
-                }
-                ipl = pc98_da_ipl_from_merged(merged);
-                if (ipl)
-                    pclog("[PC98] DA IPL merged from %s + %s\n", path, odd_path);
+    if (pc98_rom_has_size(PC98_DA_HRC02_PATH, PC98_DA_CHIP_SIZE) && pc98_rom_has_size(PC98_DA_HRC01_PATH, PC98_DA_CHIP_SIZE)) {
+        merged = (uint8_t *) malloc(PC98_DA_MERGED_SIZE);
+        even   = (uint8_t *) malloc(PC98_DA_CHIP_SIZE);
+        odd    = (uint8_t *) malloc(PC98_DA_CHIP_SIZE);
+        if (merged && even && odd && pc98_rom_read_exact(PC98_DA_HRC02_PATH, even, PC98_DA_CHIP_SIZE) && pc98_rom_read_exact(PC98_DA_HRC01_PATH, odd, PC98_DA_CHIP_SIZE)) {
+            for (unsigned i = 0; i < PC98_DA_CHIP_SIZE; i++) {
+                merged[2u * i]      = even[i];
+                merged[2u * i + 1u] = odd[i];
             }
-            free(merged);
-            free(even);
-            free(odd);
+            ipl = pc98_da_ipl_from_merged(merged);
+            if (ipl)
+                pclog("[PC98] DA IPL merged from %s + %s\n", PC98_DA_HRC02_PATH, PC98_DA_HRC01_PATH);
         }
+        free(merged);
+        free(even);
+        free(odd);
     }
     return ipl;
 }
