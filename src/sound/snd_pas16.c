@@ -249,6 +249,7 @@ typedef struct pas16_t {
     uint16_t ticks;
     uint16_t pcm_dat_l;
     uint16_t pcm_dat_r;
+    uint16_t pcm_next_l;
 
     int32_t  pcm_buffer[2][SOUNDBUFLEN * 2];
 
@@ -2829,6 +2830,9 @@ pas16_pit_timer0(const int new_out, UNUSED(int old_out), void *priv)
         if (((pas16->pcm_ctrl & PAS16_PCM_ENA) == PAS16_PCM_ENA) && (pit->counters[1].m & 2) && new_out) {
             uint16_t temp;
 
+            /* The output up to now still has the previous sample. */
+            pas16_update(pas16);
+
             pas16->ticks = 0;
 
             pas16_request_rate(pas16, !(pas16->pcm_ctrl & PAS16_PCM_MONO) && !(pas16->sys_conf_1 & 0x02));
@@ -2847,10 +2851,13 @@ pas16_pit_timer0(const int new_out, UNUSED(int old_out), void *priv)
 
                     pas16->pcm_dat_r = temp;
                 } else {
-                    if (pas16->stereo_lr)
+                    /* The left sample waits for its right one, so that
+                       the output always has whole frames. */
+                    if (pas16->stereo_lr) {
+                        pas16->pcm_dat_l = pas16->pcm_next_l;
                         pas16->pcm_dat_r = temp;
-                    else
-                        pas16->pcm_dat_l = temp;
+                    } else
+                        pas16->pcm_next_l = temp;
 
                     pas16->stereo_lr = !pas16->stereo_lr;
                     pas16->irq_stat = (pas16->irq_stat & 0xdf) | (pas16->stereo_lr << 5);
@@ -2873,8 +2880,6 @@ pas16_pit_timer0(const int new_out, UNUSED(int old_out), void *priv)
                 if (pas16->irq != -1)
                     picint(1 << pas16->irq);
             }
-
-            pas16_update(pas16);
         }
     } else {
         if (!pas16->is_old_pas)
