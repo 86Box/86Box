@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-07 11:17+0000\n"
-"Last-Translator: Mika Zhang <3404433734@qq.com>\n"
+"PO-Revision-Date: 2026-12-08 02:55+0000\n"
+"Last-Translator: bozoscum <bozoscum@users.noreply.weblate.86box.net>\n"
 "Language-Team: Chinese (Traditional Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hant/>\n"
 "Language: zh-TW\n"
@@ -227,19 +227,19 @@ msgid "The channel TV tuners receive the video input on, as an RF modulator of t
 msgstr "電視選台器在未設定電視台時預設的接收頻道，如同 RF 協調器之地區標準輸出。"
 
 msgid "Aspect ratio:"
-msgstr ""
+msgstr "長寛比:"
 
 msgid "How pictures from images, video files and streams are fitted into the 4:3 video frame."
-msgstr ""
+msgstr "圖像、視訊檔案及串流之影格投放至 4:3 畫幀的方式。"
 
 msgid "Letterbox"
-msgstr ""
+msgstr "信箱模式"
 
 msgid "Stretch to 4:3"
-msgstr ""
+msgstr "延展至 4:3"
 
 msgid "Stretch to 16:9 with letterbox"
-msgstr ""
+msgstr "以信箱模式延展至 16:9"
 
 msgid "Image file:"
 msgstr "圖像檔案:"
@@ -694,13 +694,14 @@ msgid "Keyboard:"
 msgstr "鍵盤:"
 
 msgid "Key repeat:"
-msgstr ""
+msgstr "按鍵重覆:"
 
 msgid "Whether held keys repeat as the emulated keyboard repeats them, on emulated time, or as the host's key repeat sends them."
-msgstr ""
+msgstr "當持續按住按鍵時模擬鍵重覆發送按鍵碼的方式，使用模擬鍵盤的計時器，或是轉發主"
+"機鍵盤的重覆發送。"
 
 msgid "Emulated keyboard"
-msgstr ""
+msgstr "模擬鍵盤"
 
 msgid "Keyboard"
 msgstr "鍵盤"
@@ -5140,7 +5141,7 @@ msgstr "運行舊版 8088、8086、V20 及 V30 的 86Box 模擬核心而非週�
 "核心。快速但精確度較低。"
 
 msgid "Use the legacy 8088/8086/V20/V30 cores"
-msgstr ""
+msgstr "使用舊版 8088/8086/V20/V30 核心"
 
 msgid "How the emulated programmable interval timer (PIT) works.\nSome software reads its counters for precise timing.\n\nAuto: Chooses the recommended mode for the selected machine.\nAccurate: Advances the counters on every tick like the real chip, but is slower.\nFast: Only updates the counters on demand, which may break timing-sensitive software."
 msgstr ""
@@ -5563,22 +5564,22 @@ msgid "Require PFC"
 msgstr "強制 PFC"
 
 msgid "IPCP DNS/WINS information delivery"
-msgstr ""
+msgstr "IPCP DNS/WINS 資訊傳遞"
 
 msgid "Don't supply name servers"
-msgstr ""
+msgstr "不提供名稱伺服器"
 
 msgid "Offer primary/secondary DNS & WINS"
-msgstr ""
+msgstr "提供主要/次要 DNS 及 WINS"
 
 msgid "Require client to accept primary/secondary DNS & WINS"
-msgstr ""
+msgstr "要求客戶端接受主要/次要 DNS 及 WINS"
 
 msgid "PPP Numbered-Mode (RFC 1663 reliable link)"
-msgstr ""
+msgstr "PPP 編號模式 (RFC 1663 可靠鏈路)"
 
 msgid "Automatic (when the peer asks)"
-msgstr ""
+msgstr "自動 (當對等端請求時)"
 
 msgid "Enabled (request and accept)"
 msgstr ""
