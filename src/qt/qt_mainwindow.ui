@@ -241,6 +241,7 @@
     </widget>
     <addaction name="menuMain_monitor"/>
     <addaction name="actionShow_non_primary_monitors"/>
+    <addaction name="actionMonitor_settings"/>
     <addaction name="separator"/>
     <addaction name="actionResizable_window"/>
     <addaction name="actionRemember_size_and_position"/>
@@ -927,6 +928,11 @@
   <action name="actionMemory_viewer">
    <property name="text">
     <string>Memory &amp;viewer</string>
+   </property>
+  </action>
+  <action name="actionMonitor_settings">
+   <property name="text">
+    <string>Monitor na&amp;mes and refresh rates...</string>
    </property>
   </action>
   <action name="actionShow_non_primary_monitors">

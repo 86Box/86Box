@@ -194,6 +194,8 @@ typedef struct monitor_settings_t {
     int mon_window_w;
     int mon_window_h;
     int mon_window_maximized;
+    char mon_name[128];          /* (C) user-chosen name; empty for the default. */
+    int  mon_hide_refresh_rate;  /* (C) leave the refresh rate out of the window. */
 } monitor_settings_t;
 
 enum {

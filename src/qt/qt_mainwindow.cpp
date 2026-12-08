@@ -107,6 +107,11 @@ extern bool cpu_thread_running;
 #    include <86box/vid_rdv2x_debug.h>
 #endif
 #include <QActionGroup>
+#include <QDialogButtonBox>
+#include <QGridLayout>
+#include <QLabel>
+#include <QLineEdit>
+#include <QVBoxLayout>
 #include <QOpenGLContext>
 #include <QScreen>
 #include <QString>
@@ -393,17 +398,10 @@ MainWindow::MainWindow(QWidget *parent)
         if (!monitor)
             return;
 
-        if (monitor->mon_dpms) {
-            hertz_label->setText(tr("Monitor in sleep mode"));
-            hertz_label->setToolTip(tr("Monitor in sleep mode"));
-        } else {
-            auto hz = monitor->mon_actualrenderedframes.load();
-#ifdef SCREENSHOT_MODE
-            hz = ((hz + 2) / 5) * 5;
-#endif
-            hertz_label->setText(tr("%1 Hz").arg(QString::number(hz) + (monitor->mon_interlace ? "i" : "")));
-            hertz_label->setToolTip(tr("Refresh rate"));
-        }
+        const QString status = RendererStack::monitorStatus(monitor);
+        hertz_label->setText(status);
+        hertz_label->setToolTip(monitor->mon_dpms ? status : tr("Refresh rate"));
+        hertz_label->setVisible(!status.isEmpty());
     });
     statusBar()->addPermanentWidget(hertz_label);
     frameRateTimer->start(1000);
@@ -1403,7 +1401,7 @@ MainWindow::updateMainMonitorMenu()
     for (int id = 0; id < static_cast<int>(renderers.size()); id++) {
         if (id != 0 && !renderers[id])
             continue;
-        auto *action = menu->addAction(tr("Monitor #%1").arg(id + 1));
+        auto *action = menu->addAction(RendererStack::monitorName(id));
         action->setData(id);
         action->setCheckable(true);
         mainMonitorActions->addAction(action);
@@ -1522,7 +1520,7 @@ MainWindow::initRendererMonitorSlot(monitor_t *monitor)
         secondaryRenderer->setWindowFlags(Qt::CustomizeWindowHint | Qt::WindowTitleHint | Qt::WindowCloseButtonHint);
         /* Without a maximize button, Windows maximizes the window over the taskbar. */
         secondaryRenderer->setWindowFlag(Qt::WindowMaximizeButtonHint, vid_resize == 1);
-        secondaryRenderer->setWindowTitle(QObject::tr("86Box Monitor #%1").arg(monitor_index + 1));
+        secondaryRenderer->updateWindowTitle();
         secondaryRenderer->setContextMenuPolicy(Qt::PreventContextMenu);
 
         updateSecondaryInput(secondaryRenderer.get());
@@ -3320,6 +3318,79 @@ MainWindow::on_actionMemory_viewer_triggered()
     }
     viewer->raise();
     viewer->activateWindow();
+}
+
+void
+MainWindow::refreshMonitorNames()
+{
+    for (auto &renderer : renderers) {
+        if (renderer)
+            renderer->updateWindowTitle();
+    }
+    updateMainMonitorMenu();
+}
+
+void
+MainWindow::on_actionMonitor_settings_triggered()
+{
+    struct Row {
+        int        id;
+        QLineEdit *name;
+        QCheckBox *refresh;
+    };
+
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("Monitor names and refresh rates"));
+    auto *layout = new QVBoxLayout(&dialog);
+    auto *grid   = new QGridLayout;
+    grid->addWidget(new QLabel(tr("Monitor")), 0, 0);
+    grid->addWidget(new QLabel(tr("Name")), 0, 1);
+    grid->addWidget(new QLabel(tr("Refresh rate")), 0, 2);
+
+    /* The settings follow the monitor numbers, so list each monitor present. */
+    std::vector<Row> rows;
+    for (int id = 0; id < static_cast<int>(renderers.size()); id++) {
+        if (id != 0 && !renderers[id])
+            continue;
+
+        const auto &settings = *config_get_monitor_settings(id);
+        auto       *name     = new QLineEdit(QString::fromUtf8(settings.mon_name), &dialog);
+        auto       *refresh  = new QCheckBox(tr("Show"), &dialog);
+        name->setPlaceholderText(tr("Monitor #%1").arg(id + 1));
+        name->setMaxLength(sizeof(settings.mon_name) - 1);
+        refresh->setChecked(!settings.mon_hide_refresh_rate);
+
+        const int line = static_cast<int>(rows.size()) + 1;
+        grid->addWidget(new QLabel(tr("Monitor #%1").arg(id + 1), &dialog), line, 0);
+        grid->addWidget(name, line, 1);
+        grid->addWidget(refresh, line, 2);
+        rows.push_back({ id, name, refresh });
+    }
+    grid->setColumnStretch(1, 1);
+    layout->addLayout(grid);
+
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    layout->addWidget(buttons);
+    dialog.resize(420, dialog.sizeHint().height());
+
+    if (dialog.exec() != QDialog::Accepted)
+        return;
+
+    for (const auto &row : rows) {
+        auto            &settings = *config_get_monitor_settings(row.id);
+        const QByteArray name     = row.name->text().trimmed().toUtf8();
+        /* Cut at a character boundary so a long name stays valid UTF-8. */
+        qsizetype length = std::min<qsizetype>(name.size(), sizeof(settings.mon_name) - 1);
+        while (length > 0 && length < name.size() && (static_cast<uint8_t>(name[length]) & 0xc0) == 0x80)
+            length--;
+        memcpy(settings.mon_name, name.constData(), length);
+        settings.mon_name[length]       = '\0';
+        settings.mon_hide_refresh_rate = !row.refresh->isChecked();
+    }
+    config_save();
+    refreshMonitorNames();
 }
 
 void

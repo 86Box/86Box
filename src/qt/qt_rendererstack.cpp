@@ -123,11 +123,7 @@ RendererStack::RendererStack(QWidget *parent, monitor_t *monitor)
         QTimer *frameRateTimer = new QTimer(this);
         frameRateTimer->setSingleShot(false);
         frameRateTimer->setInterval(1000);
-        connect(frameRateTimer, &QTimer::timeout, this, [this] {
-            if (!m_monitor)
-                return;
-            this->setWindowTitle(QObject::tr("86Box Monitor #%1").arg(video_monitor_id(m_monitor) + 1) + QString(" - ") + (m_monitor->mon_dpms ? tr("Monitor in sleep mode") : tr("%1 Hz").arg(QString::number(m_monitor->mon_actualrenderedframes.load()) + (m_monitor->mon_interlace ? "i" : ""))));
-        });
+        connect(frameRateTimer, &QTimer::timeout, this, &RendererStack::updateWindowTitle);
         frameRateTimer->start(1000);
     }
 #if defined __unix__ && !defined __HAIKU__
@@ -216,8 +212,53 @@ RendererStack::bindMonitor(monitor_t *monitor)
 {
     stopRenderer();
     m_monitor = monitor;
-    if (monitor && m_monitor_index != 0)
-        setWindowTitle(tr("86Box Monitor #%1").arg(video_monitor_id(monitor) + 1));
+    updateWindowTitle();
+}
+
+QString
+RendererStack::monitorName(int id)
+{
+    const QString name = QString::fromUtf8(config_get_monitor_settings(id)->mon_name).trimmed();
+
+    return name.isEmpty() ? tr("Monitor #%1").arg(id + 1) : name;
+}
+
+bool
+RendererStack::showsRefreshRate(int id)
+{
+    return !config_get_monitor_settings(id)->mon_hide_refresh_rate;
+}
+
+QString
+RendererStack::monitorStatus(const monitor_t *monitor)
+{
+    if (monitor->mon_dpms)
+        return tr("Monitor in sleep mode");
+    if (!showsRefreshRate(video_monitor_id(monitor)))
+        return {};
+
+    auto hz = monitor->mon_actualrenderedframes.load();
+#ifdef SCREENSHOT_MODE
+    hz = ((hz + 2) / 5) * 5;
+#endif
+    return tr("%1 Hz").arg(QString::number(hz) + (monitor->mon_interlace ? "i" : ""));
+}
+
+void
+RendererStack::updateWindowTitle()
+{
+    if (!m_monitor || m_monitor_index == 0)
+        return;
+
+    const int     id     = video_monitor_id(m_monitor);
+    const QString name   = QString::fromUtf8(config_get_monitor_settings(id)->mon_name).trimmed();
+    QString       title  = name.isEmpty() ? tr("86Box Monitor #%1").arg(id + 1) : name;
+    const QString status = monitorStatus(m_monitor);
+
+    if (!status.isEmpty())
+        title += QStringLiteral(" - ") + status;
+    if (title != windowTitle())
+        setWindowTitle(title);
 }
 
 bool
