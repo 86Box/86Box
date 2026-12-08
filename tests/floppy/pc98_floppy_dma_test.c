@@ -4,6 +4,26 @@
 #include "pc98_floppy_test.c"
 
 int             is286 = 1, is_nec, is386;
+bool
+xtce_active(void)
+{
+    return false;
+}
+bool
+xtce_dma_try_request_ex(unsigned wait_clocks, void (*ack_callback)(void *opaque), void *opaque)
+{
+    (void) wait_clocks;
+    (void) ack_callback;
+    (void) opaque;
+    return false;
+}
+bool
+xtce_dma_cancel_request_ex(void (*ack_callback)(void *opaque), void *opaque)
+{
+    (void) ack_callback;
+    (void) opaque;
+    return false;
+}
 static uint8_t  transfer_ram[2 * 1024 * 1024];
 static unsigned memory_writes;
 static unsigned dma_stall_clocks;

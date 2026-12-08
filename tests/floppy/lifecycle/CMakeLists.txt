@@ -9,11 +9,14 @@ add_executable(pc98_floppy_lifecycle_tests
     ../../../src/floppy/fdd_86f.c
     ../../../src/utils/fifo.c
     ../../../src/utils/crc.c
-    ../../../src/device/pc98_ppi8255.c
-    ../../../src/device/pc98_i8251.c
+    ../../../src/ppi.c
+    ../../../src/device/serial_i8251.c
     ../../../src/device/mouse_logibus.c)
 target_include_directories(pc98_floppy_lifecycle_tests PRIVATE ../../../src/include ../../../src/cpu)
 target_compile_features(pc98_floppy_lifecycle_tests PRIVATE c_std_11)
+if(NOT WIN32)
+    target_link_libraries(pc98_floppy_lifecycle_tests PRIVATE m)
+endif()
 set_property(TARGET pc98_floppy_lifecycle_tests PROPERTY INTERPROCEDURAL_OPTIMIZATION TRUE)
 target_compile_definitions(pc98_floppy_lifecycle_tests PRIVATE DISABLE_FDD_AUDIO
     "$<$<CONFIG:Release>:RELEASE_BUILD>")
