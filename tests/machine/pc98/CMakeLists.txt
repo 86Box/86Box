@@ -26,13 +26,26 @@ file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/pc98_profiles.inc"
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/../../../src/machine/m_pc98.c" motherboard)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/../../../src/machine/m_pc98.c")
-string(FIND "${motherboard}" "static const device_config_t pc9801vx_config[]" config_start)
-string(FIND "${motherboard}" "static const device_t pc9801vx_motherboard_device" config_end)
-if(config_start LESS 0 OR config_end LESS config_start)
-    message(FATAL_ERROR "Cannot find PC-9801VX configuration descriptor")
-endif()
-math(EXPR config_size "${config_end} - ${config_start}")
-string(SUBSTRING "${motherboard}" ${config_start} ${config_size} config_descriptor)
+# Extract only the definitions used by these tests, independently of other
+# machines' configuration and motherboard descriptors.
+function(pc98_definition declaration output)
+    string(FIND "${motherboard}" "${declaration}" entry_start)
+    if(entry_start LESS 0)
+        message(FATAL_ERROR "Cannot find ${declaration}")
+    endif()
+    string(SUBSTRING "${motherboard}" ${entry_start} -1 entry)
+    string(FIND "${entry}" "\n};" entry_end)
+    if(entry_end LESS 0)
+        message(FATAL_ERROR "Cannot find end of ${declaration}")
+    endif()
+    math(EXPR entry_size "${entry_end} + 3")
+    string(SUBSTRING "${entry}" 0 ${entry_size} entry)
+    set(${output} "${entry}" PARENT_SCOPE)
+endfunction()
+pc98_definition("static const device_config_t pc9801vx_config[]" vx_config)
+pc98_definition("const device_t pc9801vx_device" vx_device)
+pc98_definition("static const device_config_t pc9801bx4_config[]" bx4_config)
+pc98_definition("const device_t pc9801bx4_device" bx4_device)
 string(REGEX MATCH "enum \\{[\n \t]+PC98_FLOPPY_DENSITY_AUTO[^}]+\\};" floppy_density "${motherboard}")
 if(NOT floppy_density)
     message(FATAL_ERROR "Cannot find PC-9801VX floppy density values")
@@ -42,7 +55,7 @@ if(NOT host_keyboard_layout)
     message(FATAL_ERROR "Cannot find PC-9801VX host keyboard layout values")
 endif()
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/pc98_config.inc"
-    "${floppy_density}\n${host_keyboard_layout}\n${config_descriptor}")
+    "${floppy_density}\n${host_keyboard_layout}\n${vx_config}\n${vx_device}\n${bx4_config}\n${bx4_device}\n")
 
 add_executable(pc98_machine_tests
     ../pc98_machine_test.c
