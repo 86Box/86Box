@@ -22,19 +22,10 @@
 #define CMS_MASTER_CLOCK 7159090
 
 typedef struct cms_s {
-    uint8_t  ports[2];
-    uint8_t  regs[2][32];
-    uint16_t latch[2][6];
-    uint32_t freq[2][6];
-    float    count[2][6];
-    uint8_t  vol[2][6][2];
-    uint8_t  stat[2][6];
-    uint32_t noise[2][2];
-    uint16_t noisefreq[2][2];
-    uint16_t noisecount[2][2];
-    uint8_t  noisetype[2][2];
-
+    uint8_t ports[2];
     uint8_t latched_data;
+
+    void *saa[2]; /* SAASound instances, one per SAA1099 */
 
     int16_t buffer[SOUNDBUFLEN * 2];
 
@@ -44,6 +35,8 @@ typedef struct cms_s {
     void      *source;
 } cms_t;
 
+extern void    cms_chips_init(cms_t *cms);
+extern void    cms_chips_close(cms_t *cms);
 extern void    cms_update(cms_t *cms);
 extern void    cms_get_buffer(int32_t *buffer, uint16_t len, void *priv);
 extern void    cms_write(uint16_t port, uint8_t val, void *priv);
