@@ -126,6 +126,8 @@
 #define PAS16_REC_SAFEFTY_MARGIN 4096
 #define PAS16_REC_MAX_MARGIN (PAS16_REC_SAFEFTY_MARGIN * 2)
 
+#define PAS16_FILTER_STAGES      2
+
 typedef struct nsc_mixer_t {
     double master_l;
     double master_r;
@@ -247,6 +249,7 @@ typedef struct pas16_t {
     uint16_t ticks;
     uint16_t pcm_dat_l;
     uint16_t pcm_dat_r;
+    uint16_t pcm_next_l;
 
     int32_t  pcm_buffer[2][SOUNDBUFLEN * 2];
 
@@ -317,6 +320,14 @@ typedef struct pas16_t {
     double  record_aa_z1_mic[2];
     double  record_aa_z2_mic[2];
     int16_t record_buffer[0x10000];
+
+    /* Output filter */
+    double filter_cutoff;
+    int    filter_rate;
+    double filter_b[PAS16_FILTER_STAGES][3];
+    double filter_a[PAS16_FILTER_STAGES][2];
+    double filter_x[2][PAS16_FILTER_STAGES][2];
+    double filter_y[2][PAS16_FILTER_STAGES][2];
 } pas16_t;
 
 static uint8_t pas16_next = 0;
@@ -556,8 +567,6 @@ enum {
 #define MV508_REG_SB_L          (MV508_MIXER | MV508_SB | MV508_LEFT)
 #define MV508_REG_SB_R          (MV508_MIXER | MV508_SB | MV508_RIGHT)
 
-double low_fir_pas16_coef[SB16_NCoef];
-
 /*
    Also used for the MVA508.
  */
@@ -695,69 +704,83 @@ static const double lmc835_att_05dbstep_7bits[128] = {
                  0.0
 };
 
-static __inline double
-sinc(const double x)
-{
-    return sin(M_PI * x) / (M_PI * x);
-}
-
-static int pas16_filter_cutoff = 0;
-static int pas16_filter_rate   = 0;
-
+/* The output filter (audio filter register bits 0-4) is a 4th order
+   Butterworth lowpass made of two biquads, run at the source rate. Its delay
+   is set by the cutoff frequency, not by a number of samples, so the sound
+   doesn't move in time when the sample rate changes. */
 static void
-recalc_pas16_filter_rate(const int playback_freq, const int host_rate)
+pas16_filter_design(pas16_t *pas16, const int rate)
 {
-    /* Cutoff frequency = playback / 2 */
-    int          n;
-    double       fC = ((double) playback_freq) / (double) (host_rate << 1);
-    double       gain = 0.0;
+    static const double q[PAS16_FILTER_STAGES] = { 0.54119610014619698, 1.30656296487637653 };
+    double              fc                     = pas16->filter_cutoff;
+    double              w0;
+    double              cw;
+    double              sw;
 
-    if (fC > 0.5)
-        fC = 0.5;
+    /* Same limit as filter_get_coefs(). */
+    if (fc > (0.45 * rate))
+        fc = 0.45 * rate;
 
-    for (n = 0; n < SB16_NCoef; n++) {
-        /* Blackman window */
-        const double w = 0.42 - (0.5 * cos((2.0 * n * M_PI) / (double) (SB16_NCoef - 1))) +
-                         (0.08 * cos((4.0 * n * M_PI) / (double) (SB16_NCoef - 1)));
-        /* Sinc filter */
-        const double h = sinc(2.0 * fC * ((double) n - ((double) (SB16_NCoef - 1) / 2.0)));
+    w0 = (2.0 * M_PI * fc) / ((double) rate);
+    cw = cos(w0);
+    sw = sin(w0);
 
-        /* Create windowed-sinc filter */
-        low_fir_pas16_coef[n] = w * h;
+    for (int s = 0; s < PAS16_FILTER_STAGES; s++) {
+        const double alpha = sw / (2.0 * q[s]);
+        const double a0    = 1.0 + alpha;
+
+        pas16->filter_b[s][0] = ((1.0 - cw) / 2.0) / a0;
+        pas16->filter_b[s][1] = (1.0 - cw) / a0;
+        pas16->filter_b[s][2] = pas16->filter_b[s][0];
+        pas16->filter_a[s][0] = (-2.0 * cw) / a0;
+        pas16->filter_a[s][1] = (1.0 - alpha) / a0;
     }
 
-    low_fir_pas16_coef[(SB16_NCoef - 1) / 2] = 1.0;
-
-    for (n = 0; n < SB16_NCoef; n++)
-        gain += low_fir_pas16_coef[n];
-
-    /* Normalise filter, to produce unity gain */
-    for (n = 0; n < SB16_NCoef; n++)
-        low_fir_pas16_coef[n] /= gain;
+    pas16->filter_rate = rate;
 }
 
 static void
-recalc_pas16_filter(const int playback_freq)
+pas16_set_filter_cutoff(pas16_t *pas16, const double cutoff)
 {
-    pas16_filter_cutoff = playback_freq;
-    pas16_filter_rate   = sound_sample_rate;
-    recalc_pas16_filter_rate(playback_freq, pas16_filter_rate);
+    if (cutoff != pas16->filter_cutoff) {
+        pas16->filter_cutoff = cutoff;
+        /* Redesigned by pas16_check_filter_rate() before the next buffer. */
+        pas16->filter_rate = 0;
+    }
+}
+
+static double
+pas16_filter(pas16_t *pas16, const int ch, double in)
+{
+    for (int s = 0; s < PAS16_FILTER_STAGES; s++) {
+        const double *b   = pas16->filter_b[s];
+        const double *a   = pas16->filter_a[s];
+        double       *x   = pas16->filter_x[ch][s];
+        double       *y   = pas16->filter_y[ch][s];
+        const double  out = filter_flush((b[0] * in) + (b[1] * x[0]) + (b[2] * x[1]) - (a[0] * y[0]) - (a[1] * y[1]));
+
+        x[1] = x[0];
+        x[0] = in;
+        y[1] = y[0];
+        y[0] = out;
+        in   = out;
+    }
+
+    return in;
 }
 
 /* The host rate of the source follows the PCM sample rate, so the analog
    filter cutoff has to be re-derived whenever the host rate changes. */
 static void
-pas16_check_filter_rate(const pas16_t *pas16)
+pas16_check_filter_rate(pas16_t *pas16)
 {
     const int rate = sound_source_get_rate(pas16->src_snd);
 
     filters_set_rate(0, (double) rate);
     filters_set_rate(3, (double) rate);
 
-    if (pas16->filter && (rate > 0) && (rate != pas16_filter_rate)) {
-        pas16_filter_rate = rate;
-        recalc_pas16_filter_rate(pas16_filter_cutoff, rate);
-    }
+    if (pas16->filter && (rate > 0) && (rate != pas16->filter_rate))
+        pas16_filter_design(pas16, rate);
 }
 
 static void
@@ -1537,6 +1560,8 @@ pas16_reset_regs(void *priv)
 
     pas16->audiofilt = 0x00;
     pas16->filter = 0;
+    memset(pas16->filter_x, 0, sizeof(pas16->filter_x));
+    memset(pas16->filter_y, 0, sizeof(pas16->filter_y));
 
     pitf_ctr_set_gate(pit, 0, 0);
     pitf_ctr_set_gate(pit, 1, 0);
@@ -1979,22 +2004,22 @@ pas_out(uint16_t port, uint8_t val, void *priv)
                         pas16->filter = 0;
                         break;
                     case 0x01:
-                        recalc_pas16_filter(17897);
+                        pas16_set_filter_cutoff(pas16, 17897);
                         break;
                     case 0x02:
-                        recalc_pas16_filter(15909);
+                        pas16_set_filter_cutoff(pas16, 15909);
                         break;
                     case 0x04:
-                        recalc_pas16_filter(2982);
+                        pas16_set_filter_cutoff(pas16, 2982);
                         break;
                     case 0x09:
-                        recalc_pas16_filter(11931);
+                        pas16_set_filter_cutoff(pas16, 11931);
                         break;
                     case 0x11:
-                        recalc_pas16_filter(8948);
+                        pas16_set_filter_cutoff(pas16, 8948);
                         break;
                     case 0x19:
-                        recalc_pas16_filter(5965);
+                        pas16_set_filter_cutoff(pas16, 5965);
                         break;
                 }
             } else
@@ -2372,22 +2397,22 @@ pas16_out(uint16_t port, uint8_t val, void *priv)
                         pas16->filter = 0;
                         break;
                     case 0x01:
-                        recalc_pas16_filter(17897);
+                        pas16_set_filter_cutoff(pas16, 17897);
                         break;
                     case 0x02:
-                        recalc_pas16_filter(15909);
+                        pas16_set_filter_cutoff(pas16, 15909);
                         break;
                     case 0x04:
-                        recalc_pas16_filter(2982);
+                        pas16_set_filter_cutoff(pas16, 2982);
                         break;
                     case 0x09:
-                        recalc_pas16_filter(11931);
+                        pas16_set_filter_cutoff(pas16, 11931);
                         break;
                     case 0x11:
-                        recalc_pas16_filter(8948);
+                        pas16_set_filter_cutoff(pas16, 8948);
                         break;
                     case 0x19:
-                        recalc_pas16_filter(5965);
+                        pas16_set_filter_cutoff(pas16, 5965);
                         break;
                 }
             } else
@@ -2805,6 +2830,9 @@ pas16_pit_timer0(const int new_out, UNUSED(int old_out), void *priv)
         if (((pas16->pcm_ctrl & PAS16_PCM_ENA) == PAS16_PCM_ENA) && (pit->counters[1].m & 2) && new_out) {
             uint16_t temp;
 
+            /* The output up to now still has the previous sample. */
+            pas16_update(pas16);
+
             pas16->ticks = 0;
 
             pas16_request_rate(pas16, !(pas16->pcm_ctrl & PAS16_PCM_MONO) && !(pas16->sys_conf_1 & 0x02));
@@ -2823,10 +2851,13 @@ pas16_pit_timer0(const int new_out, UNUSED(int old_out), void *priv)
 
                     pas16->pcm_dat_r = temp;
                 } else {
-                    if (pas16->stereo_lr)
+                    /* The left sample waits for its right one, so that
+                       the output always has whole frames. */
+                    if (pas16->stereo_lr) {
+                        pas16->pcm_dat_l = pas16->pcm_next_l;
                         pas16->pcm_dat_r = temp;
-                    else
-                        pas16->pcm_dat_l = temp;
+                    } else
+                        pas16->pcm_next_l = temp;
 
                     pas16->stereo_lr = !pas16->stereo_lr;
                     pas16->irq_stat = (pas16->irq_stat & 0xdf) | (pas16->stereo_lr << 5);
@@ -2849,8 +2880,6 @@ pas16_pit_timer0(const int new_out, UNUSED(int old_out), void *priv)
                 if (pas16->irq != -1)
                     picint(1 << pas16->irq);
             }
-
-            pas16_update(pas16);
         }
     } else {
         if (!pas16->is_old_pas)
@@ -3304,8 +3333,8 @@ pas_get_buffer(int32_t *buffer, uint16_t len, void *priv)
 
         if (pas16->filter) {
             /* We divide by 3 to get the volume down to normal. */
-            out_l = low_fir_pas16(0, (double) pas16->pcm_buffer[0][c >> 1]) * mixer->pcm_l;
-            out_r = low_fir_pas16(1, (double) pas16->pcm_buffer[1][c >> 1]) * mixer->pcm_r;
+            out_l = pas16_filter(pas16, 0, (double) pas16->pcm_buffer[0][c >> 1]) * mixer->pcm_l;
+            out_r = pas16_filter(pas16, 1, (double) pas16->pcm_buffer[1][c >> 1]) * mixer->pcm_r;
         } else {
             out_l = ((double) pas16->pcm_buffer[0][c >> 1]) * mixer->pcm_l;
             out_r = ((double) pas16->pcm_buffer[1][c >> 1]) * mixer->pcm_r;
@@ -3362,8 +3391,8 @@ pasplus_get_buffer(int32_t *buffer, uint16_t len, void *priv)
 
         if (pas16->filter) {
             /* We divide by 3 to get the volume down to normal. */
-            out_l += low_fir_pas16(0, (double) pas16->pcm_buffer[0][c >> 1]) * mixer->pcm_l;
-            out_r += low_fir_pas16(1, (double) pas16->pcm_buffer[1][c >> 1]) * mixer->pcm_r;
+            out_l += pas16_filter(pas16, 0, (double) pas16->pcm_buffer[0][c >> 1]) * mixer->pcm_l;
+            out_r += pas16_filter(pas16, 1, (double) pas16->pcm_buffer[1][c >> 1]) * mixer->pcm_r;
         } else {
             out_l += ((double) pas16->pcm_buffer[0][c >> 1]) * mixer->pcm_l;
             out_r += ((double) pas16->pcm_buffer[1][c >> 1]) * mixer->pcm_r;
@@ -3607,8 +3636,8 @@ pas16_get_buffer(int32_t *buffer, uint16_t len, void *priv)
 
         if (pas16->filter) {
             /* We divide by 3 to get the volume down to normal. */
-            out_l += (low_fir_pas16(0, (double) pas16->pcm_buffer[0][c >> 1]) * mixer->pcm_l);
-            out_r += (low_fir_pas16(1, (double) pas16->pcm_buffer[1][c >> 1]) * mixer->pcm_r);
+            out_l += (pas16_filter(pas16, 0, (double) pas16->pcm_buffer[0][c >> 1]) * mixer->pcm_l);
+            out_r += (pas16_filter(pas16, 1, (double) pas16->pcm_buffer[1][c >> 1]) * mixer->pcm_r);
         } else {
             out_l += (((double) pas16->pcm_buffer[0][c >> 1]) * mixer->pcm_l);
             out_r += (((double) pas16->pcm_buffer[1][c >> 1]) * mixer->pcm_r);
@@ -3760,8 +3789,8 @@ pas16_get_music_buffer(int32_t *buffer, uint16_t len, void *priv)
     double               bass_treble;
 
     for (uint16_t c = 0; c < len * 2; c += 2) {
-        double out_l = (((double) opl_buf[c]) * mixer->fm_l) * 0.7171630859375;
-        double out_r = (((double) opl_buf[c + 1]) * mixer->fm_r) * 0.7171630859375;
+        double out_l = (((double) opl_buf[c]) * mixer->fm_l) * 7.7171630859375;
+        double out_r = (((double) opl_buf[c + 1]) * mixer->fm_r) * 7.7171630859375;
 
         /* TODO: recording CD, Mic with AGC or line in. Note: mic volume does not affect recording. */
         out_l *= mixer->master_l;
