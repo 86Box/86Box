@@ -73,6 +73,10 @@ pc98_rom_find(const char *const *candidates, char *out, size_t out_len,
 #define PC98_DA_HRC01_PATH "roms/machines/pc9801da/hrc01.bin"
 #define PC98_DA_HRC02_PATH "roms/machines/pc9801da/hrc02.bin"
 
+#define PC9821AP2_FLASH_PATH "roms/machines/pc9821ap2/phd0104.rom"
+#define PC9821AP2_FLASH_SIZE 0x80000u
+#define PC9821AP2_ITF_PATH   "roms/machines/pc9821ap2/itf.rom"
+#define PC9821AP2_BIOS_PATH  "roms/machines/pc9821ap2/bios.rom"
 /* PC-9801DA: 256 KiB firmware in two 27C010 EPROMs.  HRC02 carries the
  * even byte lane and HRC01 the odd one.  A ready-made 0x30000 IPL, a
  * merged 0x40000 image and split ITF/BIOS files are accepted as well. */
@@ -329,6 +333,67 @@ pc98_ipl_available(void)
     return pc98_rom_has_size(PC98_IPL_PATH, PC98_IPL_REGION_SIZE) || (pc98_rom_has_size(PC98_ITF_PATH, 0x8000u) && pc98_rom_has_size(PC98_BIOS_PATH, PC98_IPL_WINDOW_SIZE)) || (pc98_rom_has_size(PC98_VX_YLL01_PATH, 0x8000u) && pc98_rom_has_size(PC98_VX_YLL02_PATH, 0x8000u) && pc98_rom_has_size(PC98_VX_YLL03_PATH, 0x8000u) && pc98_rom_has_size(PC98_VX_YLL04_PATH, 0x8000u));
 }
 
+
+/* The Ap2's whole 512 KiB flash image. Its first eight 32 KiB banks follow the
+ * same logical getitf98 layout as the BX4's: bank 3 the IDE BIOS (an
+ * expansion-ROM header at offset 0), bank 4 the ITF (reset vector JMP
+ * F800:0000), banks 5-7 BASIC and the system BIOS (reset vector JMP FD80:0000).
+ * Banks 8-15 are outside the E0h..EEh selection decoded at 043Fh; banks 10
+ * and 15 also end in ITF-style reset vectors, and what selects them is not
+ * known. Like the BX4's, an image of any other size is rejected. */
+uint8_t *
+pc9821ap2_banks_load(void)
+{
+    uint8_t *flash = malloc(PC9821AP2_FLASH_SIZE);
+    uint8_t *banks;
+
+    if (!flash)
+        return NULL;
+    if (!pc98_rom_read_exact(PC9821AP2_FLASH_PATH, flash, PC9821AP2_FLASH_SIZE)) {
+        free(flash);
+        return NULL;
+    }
+    banks = realloc(flash, PC98_BX4_BANKS_SIZE);
+    return banks ? banks : flash;
+}
+
+/* Build the banked IPL layout from the flash image as the BX4 does, or else
+ * from a separate ITF and BIOS (which leaves the other banks unreachable). */
+uint8_t *
+pc9821ap2_ipl_load(void)
+{
+    uint8_t *ipl = (uint8_t *) malloc(PC98_IPL_REGION_SIZE);
+    uint8_t *banks;
+    if (!ipl)
+        return NULL;
+    memset(ipl, 0xff, PC98_IPL_REGION_SIZE);
+
+    banks = pc9821ap2_banks_load();
+    if (banks) {
+        memcpy(ipl + 0x10000u, banks + 4u * PC98_BX4_BANK_SIZE, PC98_BX4_BANK_SIZE);
+        memcpy(ipl + 0x18000u, banks + 5u * PC98_BX4_BANK_SIZE, 3u * PC98_BX4_BANK_SIZE);
+        free(banks);
+        return ipl;
+    }
+
+    if (pc98_rom_has_size(PC9821AP2_ITF_PATH, 0x8000u) && pc98_rom_has_size(PC9821AP2_BIOS_PATH, PC98_IPL_WINDOW_SIZE)) {
+        if (!pc98_rom_read_exact(PC9821AP2_ITF_PATH, ipl + 0x10000u, 0x8000u) || !pc98_rom_read_exact(PC9821AP2_BIOS_PATH, ipl + 0x18000u, PC98_IPL_WINDOW_SIZE)) {
+            free(ipl);
+            return NULL;
+        }
+        return ipl;
+    }
+
+    free(ipl);
+    return NULL;
+}
+
+int
+pc9821ap2_ipl_available(void)
+{
+    return pc98_rom_has_size(PC9821AP2_FLASH_PATH, PC9821AP2_FLASH_SIZE) || (pc98_rom_has_size(PC9821AP2_ITF_PATH, 0x8000u) && pc98_rom_has_size(PC9821AP2_BIOS_PATH, PC98_IPL_WINDOW_SIZE));
+}
+
 uint32_t
 pc98_ipl_window_offset(uint32_t addr)
 {
@@ -344,7 +409,7 @@ pc98_ipl_window_offset(uint32_t addr)
 static void
 pc98_bx4_bank_path(unsigned bank, char *path, size_t len)
 {
-    snprintf(path, len, "roms/machines/pc9801bx4/pc98BANK%u.BIN", bank);
+    snprintf(path, len, "roms/machines/pc9801bx4/PC98BANK%u.BIN", bank);
 }
 
 int
@@ -352,6 +417,8 @@ pc98_ipl_available_for_model(pc98_model_t model)
 {
     if (model == PC98_MODEL_VX)
         return pc98_ipl_available();
+    if (model == PC98_MODEL_AP2)
+        return pc9821ap2_ipl_available();
     if (model == PC98_MODEL_DA)
         return pc98_da_ipl_available();
     if (model != PC98_MODEL_BX4)
@@ -388,6 +455,8 @@ pc98_ipl_load_for_model(pc98_model_t model)
 {
     if (model == PC98_MODEL_VX)
         return pc98_ipl_load();
+    if (model == PC98_MODEL_AP2)
+        return pc9821ap2_ipl_load();
     if (model == PC98_MODEL_DA)
         return pc98_da_ipl_load();
     if (model != PC98_MODEL_BX4)

@@ -36,6 +36,9 @@
 #define PC98_KANJI_X02_PATH       "roms/machines/pc9801/24256c-x02.bin"
 #define PC98_KANJI_X03_PATH       "roms/machines/pc9801/24256c-x03.bin"
 #define PC98_KANJI_X04_PATH       "roms/machines/pc9801/24256c-x04.bin"
+#define PC9821AP2_BACKUP_RAM_FILE "pc9821ap2_sram.nvr"
+#define PC9821AP2_MEMSW_FILE      "pc9821ap2_memsw.nvr"
+#define PC98_MEMSW_FILE           "pc98_memsw.nvr"
 
 #define PC98_DEFAULT_ACTIVE_START 25u
 #define PC98_DEFAULT_ACTIVE_END   425u
@@ -45,6 +48,10 @@
  * video clock, 30.4 us active and 40.28 us total. Keep the published clock
  * as an integer; text 2xWCLK is dot/4, graphics is dot/8 or dot/4. */
 #define PC98_DOT_CLOCK_HZ 21052600u
+/* 31.47 kHz (port 09A8h bit 0): the VGA-rate dot clock.  The GDCs' word
+ * clocks are derived from it, so command execution speeds up with it. */
+#define PC98_DOT_CLOCK_31K_HZ 25175000u
+#define PC98_MAX_LINES        480u
 
 typedef struct pc98_86box_t pc98_86box_t;
 
@@ -57,7 +64,7 @@ struct pc98_86box_t {
     pc98_video_t     core;
     uint32_t       (*linear_graphics)[640];
     /* Even entries mark cached graphics. Odd entries mark rows to interpolate. */
-    uint8_t          linear_rows[400];
+    uint8_t          linear_rows[PC98_MAX_LINES];
     pc_timer_t       scan_timer;
     uint32_t         frame_no;
     uint16_t         raster_line;
@@ -77,24 +84,25 @@ struct pc98_86box_t {
     uint8_t          override_cpu_type;
     uint8_t          raster_phase;
     uint8_t          need_resize;
-    uint8_t          ems_selected;
-    uint8_t          ems[0x10000];
 #if PC98_LOG_ENABLED
     uint8_t          display_on; /* last presented state of video FF 7 */
     uint8_t          logged_state;
 #endif
     uint8_t         *ipl;
     uint8_t         *firmware_banks;
-    pc98_model_t     model;
+    const uint8_t   *ide_bios;
     uint8_t          ipl_bank;
     uint8_t          flash_bank;
+    uint8_t          ems[0x10000];
+    uint8_t          backup_ram[PC98_BACKUP_RAM_SIZE];
     mem_mapping_t    ipl_low_map;
     mem_mapping_t    tvram_map;
     mem_mapping_t    cg_map;
-    mem_mapping_t    gvram_map[4];
+    mem_mapping_t    gvram_map[6];
     mem_mapping_t    ipl_high_map;
     mem_mapping_t    ipl_reset_map;
-    pc98_plane_map_t plane_map[4];
+    mem_mapping_t    ide_bios_map;
+    pc98_plane_map_t plane_map[6];
 };
 
 static void pc98_gdc_sync(pc98_86box_t *d);
@@ -215,39 +223,11 @@ tvram_ww(uint32_t addr, uint16_t val, void *priv)
     pc98_vram_end(d, 0);
 }
 
-/*
- * A4000h character-generator window.  Scanline comes from address bits
- * 4:1.  Ordinary Kanji use address bit 0 as the left/right byte lane; the
- * 56xx/57xx programmable area instead uses the A5h L/R latch.  Keep this
- * distinction in the shared core decoder so the port and MMIO paths cannot
- * silently grow different address maps again.
- */
-static uint32_t
-cg_window_offset(const pc98_video_t *v, uint32_t mmio_off,
-                 int *writable)
-{
-    return pc98_cg_window_offset(v, mmio_off, writable);
-}
-
 static uint8_t
 cg_rb(uint32_t addr, void *priv)
 {
-    pc98_86box_t *d = (pc98_86box_t *) priv;
-    pc98_video_t *v = &d->core;
-    if (!v->font_rom)
-        return 0xff;
-
-    const uint32_t off = (addr - 0xa4000u) & 0xfffu;
-    const uint32_t idx = cg_window_offset(v, off, NULL);
-
-    if (idx >= PC98_FONT_ADDRESS_SIZE)
-        return 0xffu;
-    /* An ANK selection indexes the compact chargen banks, which are shorter
-     * than the address space. */
-    if (!(v->font_addr & 0x00ffu) && idx >= v->font_dump_size)
-        return 0xffu;
-
-    return v->font_rom[idx];
+    pc98_86box_t *d = priv;
+    return pc98_cg_window_read(&d->core, addr - 0xa4000u);
 }
 
 static uint16_t
@@ -259,18 +239,8 @@ cg_rw(uint32_t addr, void *priv)
 static void
 cg_wb(uint32_t addr, uint8_t val, void *priv)
 {
-    pc98_86box_t *d = (pc98_86box_t *) priv;
-    pc98_video_t *v = &d->core;
-    if (!v->font_rom)
-        return;
-
-    const uint32_t off      = (addr - 0xa4000u) & 0xfffu;
-    int            writable = 0;
-    const uint32_t idx      = cg_window_offset(v, off, &writable);
-
-    /* Only the 56xx/57xx programmable area is RAM. */
-    if (writable && idx < PC98_FONT_ADDRESS_SIZE)
-        v->font_rom[idx] = val;
+    pc98_86box_t *d = priv;
+    pc98_cg_window_write(&d->core, addr - 0xa4000u, val);
 }
 
 static void
@@ -298,13 +268,35 @@ gvram_ems_offset(const pc98_plane_map_t *m, uint32_t addr)
     return ((m->plane == PC98_PLANE_G) ? 0x8000u : 0u) + (addr & 0x7fffu);
 }
 
+static void
+pc98_pegc_sync_linear_map(pc98_86box_t *d)
+{
+    if (!d->core.has_pegc)
+        return;
+
+    if (d->core.pegc_linear_enabled) {
+        mem_mapping_enable(&d->gvram_map[4]);
+        mem_mapping_enable(&d->gvram_map[5]);
+    } else {
+        mem_mapping_disable(&d->gvram_map[4]);
+        mem_mapping_disable(&d->gvram_map[5]);
+    }
+    flushmmucache();
+}
+
 static uint8_t
 gvram_rb(uint32_t addr, void *priv)
 {
     pc98_plane_map_t *m = (pc98_plane_map_t *) priv;
 
-    if (m->dev->ems_selected && gvram_ems_plane(m))
+    if (m->dev->core.ems_selected && gvram_ems_plane(m))
         return m->dev->ems[gvram_ems_offset(m, addr)];
+
+    if (m->dev->core.has_pegc && m->dev->core.pegc_palette_active) {
+        if (m->plane == 3)
+            return pc98_pegc_mmio_read8(&m->dev->core, addr & 0x7fffu);
+        return pc98_pegc_vram_read8(&m->dev->core, addr - 0xa8000u);
+    }
 
     pc98_vram_begin(m->dev, 1, 0);
     uint16_t off   = (uint16_t) (addr & 0x7fffu);
@@ -318,11 +310,17 @@ gvram_rw(uint32_t addr, void *priv)
 {
     pc98_plane_map_t *m = (pc98_plane_map_t *) priv;
 
-    if (m->dev->ems_selected && gvram_ems_plane(m)) {
+    if (m->dev->core.ems_selected && gvram_ems_plane(m)) {
         uint32_t off = gvram_ems_offset(m, addr);
         uint8_t  lo  = m->dev->ems[off];
         uint8_t  hi  = (off < 0xffffu) ? m->dev->ems[off + 1u] : 0u;
         return (uint16_t) (lo | ((uint16_t) hi << 8));
+    }
+
+    if (m->dev->core.has_pegc && m->dev->core.pegc_palette_active) {
+        if (m->plane == 3)
+            return pc98_pegc_mmio_read16(&m->dev->core, addr & 0x7fffu);
+        return pc98_pegc_vram_read16(&m->dev->core, addr - 0xa8000u);
     }
 
     if (addr & 1) {
@@ -340,13 +338,39 @@ gvram_rw(uint32_t addr, void *priv)
     return value;
 }
 
+static uint32_t
+gvram_rl(uint32_t addr, void *priv)
+{
+    pc98_plane_map_t *m = (pc98_plane_map_t *) priv;
+
+    if (m->dev->core.has_pegc && m->dev->core.pegc_palette_active && !(m->dev->core.ems_selected && gvram_ems_plane(m))) {
+        if (m->plane == 3)
+            return pc98_pegc_mmio_read32(&m->dev->core, addr & 0x7fffu);
+        return pc98_pegc_vram_read32(&m->dev->core, addr - 0xa8000u);
+    }
+
+    return (uint32_t) gvram_rw(addr, priv) | ((uint32_t) gvram_rw(addr + 2u, priv) << 16);
+}
+
 static void
 gvram_wb(uint32_t addr, uint8_t val, void *priv)
 {
     pc98_plane_map_t *m = (pc98_plane_map_t *) priv;
 
-    if (m->dev->ems_selected && gvram_ems_plane(m)) {
+    if (m->dev->core.ems_selected && gvram_ems_plane(m)) {
         m->dev->ems[gvram_ems_offset(m, addr)] = val;
+        return;
+    }
+
+    if (m->dev->core.has_pegc && m->dev->core.pegc_palette_active) {
+        if (m->plane == 3) {
+            const bool prev_linear = m->dev->core.pegc_linear_enabled;
+            pc98_pegc_mmio_write8(&m->dev->core, addr & 0x7fffu, val);
+            if (prev_linear != m->dev->core.pegc_linear_enabled)
+                pc98_pegc_sync_linear_map(m->dev);
+        } else {
+            pc98_pegc_vram_write8(&m->dev->core, addr - 0xa8000u, val);
+        }
         return;
     }
 
@@ -362,11 +386,23 @@ gvram_ww(uint32_t addr, uint16_t val, void *priv)
 {
     pc98_plane_map_t *m = (pc98_plane_map_t *) priv;
 
-    if (m->dev->ems_selected && gvram_ems_plane(m)) {
+    if (m->dev->core.ems_selected && gvram_ems_plane(m)) {
         uint32_t off = gvram_ems_offset(m, addr);
         m->dev->ems[off] = (uint8_t) val;
         if (off < 0xffffu)
             m->dev->ems[off + 1u] = (uint8_t) (val >> 8);
+        return;
+    }
+
+    if (m->dev->core.has_pegc && m->dev->core.pegc_palette_active) {
+        if (m->plane == 3) {
+            const bool prev_linear = m->dev->core.pegc_linear_enabled;
+            pc98_pegc_mmio_write16(&m->dev->core, addr & 0x7fffu, val);
+            if (prev_linear != m->dev->core.pegc_linear_enabled)
+                pc98_pegc_sync_linear_map(m->dev);
+        } else {
+            pc98_pegc_vram_write16(&m->dev->core, addr - 0xa8000u, val);
+        }
         return;
     }
 
@@ -381,12 +417,104 @@ gvram_ww(uint32_t addr, uint16_t val, void *priv)
     pc98_vram_end(m->dev, 1);
 }
 
+static void
+gvram_wl(uint32_t addr, uint32_t val, void *priv)
+{
+    pc98_plane_map_t *m = (pc98_plane_map_t *) priv;
+
+    if (m->dev->core.has_pegc && m->dev->core.pegc_palette_active && !(m->dev->core.ems_selected && gvram_ems_plane(m))) {
+        if (m->plane == 3) {
+            const bool prev_linear = m->dev->core.pegc_linear_enabled;
+            pc98_pegc_mmio_write32(&m->dev->core, addr & 0x7fffu, val);
+            if (prev_linear != m->dev->core.pegc_linear_enabled)
+                pc98_pegc_sync_linear_map(m->dev);
+        } else {
+            pc98_pegc_vram_write32(&m->dev->core, addr - 0xa8000u, val);
+        }
+        return;
+    }
+
+    gvram_ww(addr, (uint16_t) val, priv);
+    gvram_ww(addr + 2u, (uint16_t) (val >> 16), priv);
+}
+
+static uint8_t
+ext_gvram_rb(uint32_t addr, void *priv)
+{
+    pc98_plane_map_t *m = (pc98_plane_map_t *) priv;
+    return m->dev->core.ext_gvram[addr & 0x7ffffu];
+}
+
+static uint16_t
+ext_gvram_rw(uint32_t addr, void *priv)
+{
+    pc98_plane_map_t *m   = (pc98_plane_map_t *) priv;
+    const uint32_t    off = addr & 0x7ffffu;
+    if (off <= 0x7fffeu) {
+        return (uint16_t) (m->dev->core.ext_gvram[off] |
+                           ((uint16_t) m->dev->core.ext_gvram[off + 1u] << 8));
+    }
+    return (uint16_t) (ext_gvram_rb(addr, priv) | ((uint16_t) ext_gvram_rb(addr + 1u, priv) << 8));
+}
+
+static uint32_t
+ext_gvram_rl(uint32_t addr, void *priv)
+{
+    pc98_plane_map_t *m   = (pc98_plane_map_t *) priv;
+    const uint32_t    off = addr & 0x7ffffu;
+    if (off <= 0x7fffcu) {
+        return (uint32_t) m->dev->core.ext_gvram[off] |
+               ((uint32_t) m->dev->core.ext_gvram[off + 1u] << 8) |
+               ((uint32_t) m->dev->core.ext_gvram[off + 2u] << 16) |
+               ((uint32_t) m->dev->core.ext_gvram[off + 3u] << 24);
+    }
+    return (uint32_t) ext_gvram_rw(addr, priv) | ((uint32_t) ext_gvram_rw(addr + 2u, priv) << 16);
+}
+
+static void
+ext_gvram_wb(uint32_t addr, uint8_t val, void *priv)
+{
+    pc98_plane_map_t *m                      = (pc98_plane_map_t *) priv;
+    m->dev->core.ext_gvram[addr & 0x7ffffu] = val;
+}
+
+static void
+ext_gvram_ww(uint32_t addr, uint16_t val, void *priv)
+{
+    pc98_plane_map_t *m   = (pc98_plane_map_t *) priv;
+    const uint32_t    off = addr & 0x7ffffu;
+    if (off <= 0x7fffeu) {
+        m->dev->core.ext_gvram[off]      = (uint8_t) val;
+        m->dev->core.ext_gvram[off + 1u] = (uint8_t) (val >> 8);
+        return;
+    }
+    ext_gvram_wb(addr, (uint8_t) val, priv);
+    ext_gvram_wb(addr + 1u, (uint8_t) (val >> 8), priv);
+}
+
+static void
+ext_gvram_wl(uint32_t addr, uint32_t val, void *priv)
+{
+    pc98_plane_map_t *m   = (pc98_plane_map_t *) priv;
+    const uint32_t    off = addr & 0x7ffffu;
+    if (off <= 0x7fffcu) {
+        m->dev->core.ext_gvram[off]      = (uint8_t) val;
+        m->dev->core.ext_gvram[off + 1u] = (uint8_t) (val >> 8);
+        m->dev->core.ext_gvram[off + 2u] = (uint8_t) (val >> 16);
+        m->dev->core.ext_gvram[off + 3u] = (uint8_t) (val >> 24);
+        return;
+    }
+    ext_gvram_ww(addr, (uint16_t) val, priv);
+    ext_gvram_ww(addr + 2u, (uint16_t) (val >> 16), priv);
+}
+
 static uint8_t
 pc98_inb(uint16_t port, void *priv)
 {
     pc98_86box_t *d = (pc98_86box_t *) priv;
     pc98_gdc_sync(d);
-    uint8_t value = pc98_video_in8(&d->core, port);
+    uint8_t value = (port == 0x09a0u) ? pc98_video_ext2_ff_in(&d->core)
+                                      : pc98_video_in8(&d->core, port);
     pc98_gdc_schedule(d);
     return value;
 }
@@ -394,7 +522,7 @@ pc98_inb(uint16_t port, void *priv)
 static void
 pc98_page_changed(pc98_86box_t *d, uint8_t display, uint8_t cpu)
 {
-    if (d->model != PC98_MODEL_VX || !cpu_pc98_vx_bus_active() || !TIMER_USEC || (display == d->core.display_page && cpu == d->core.cpu_page))
+    if (d->core.model != PC98_MODEL_VX || !cpu_pc98_vx_bus_active() || !TIMER_USEC || (display == d->core.display_page && cpu == d->core.cpu_page))
         return;
     /* NEC Hardware p.188: 700-800 ns after a page switch on the dedicated
      * CRT used by this raster model. Round the upper bound to a CPU edge.
@@ -409,9 +537,13 @@ pc98_outb(uint16_t port, uint8_t val, void *priv)
 {
     pc98_86box_t *d = (pc98_86box_t *) priv;
     pc98_gdc_sync(d);
-    uint8_t display = d->core.display_page, cpu = d->core.cpu_page;
-    pc98_video_out8(&d->core, port, val);
-    pc98_page_changed(d, display, cpu);
+    if (port == 0x09a0u) {
+        pc98_video_ext2_ff_out(&d->core, val);
+    } else {
+        uint8_t display = d->core.display_page, cpu = d->core.cpu_page;
+        pc98_video_out8(&d->core, port, val);
+        pc98_page_changed(d, display, cpu);
+    }
     pc98_gdc_schedule(d);
 }
 
@@ -460,6 +592,53 @@ ipl_rl(uint32_t addr, void *priv)
     return (uint32_t) ipl_rw(addr, priv) | ((uint32_t) ipl_rw(addr + 2u, priv) << 16);
 }
 
+/* The onboard IDE interface's BIOS (hdc_ide_pc9821ap.c maps none of its own):
+ * 8 KiB of the machine's flash at D8000h. On the Ap2 it is the first 8 KiB of
+ * logical bank 3, an expansion-ROM image with 55h AAh at offset 9 that sums to
+ * 00h; its own code puts it at segment D800h in normal mode (bank 3 offset
+ * 0C79h). Not modelled: the hi-res placement at E6000h/E8000h (port 063Dh
+ * bit 1). Other models map nothing until their copy has been located. */
+#define PC98_IDE_BIOS_BASE 0x000d8000u
+#define PC98_IDE_BIOS_SIZE 0x2000u
+
+static const uint8_t *
+pc98_ide_bios_find(const pc98_86box_t *d)
+{
+    const uint8_t *bios;
+    uint8_t        sum = 0;
+
+    if (!d->firmware_banks || (d->core.model != PC98_MODEL_AP2))
+        return NULL;
+
+    bios = d->firmware_banks + 3u * PC98_BX4_BANK_SIZE;
+    for (uint32_t i = 0; i < PC98_IDE_BIOS_SIZE; i++)
+        sum += bios[i];
+    if ((bios[9] != 0x55u) || (bios[10] != 0xaau) || (sum != 0u))
+        return NULL;
+
+    return bios;
+}
+
+static uint8_t
+ide_bios_rb(uint32_t addr, void *priv)
+{
+    const pc98_86box_t *d = (const pc98_86box_t *) priv;
+    return d->ide_bios[addr & (PC98_IDE_BIOS_SIZE - 1u)];
+}
+
+static uint16_t
+ide_bios_rw(uint32_t addr, void *priv)
+{
+    return (uint16_t) (ide_bios_rb(addr, priv) | ((uint16_t) ide_bios_rb(addr + 1u, priv) << 8));
+}
+
+static uint32_t
+ide_bios_rl(uint32_t addr, void *priv)
+{
+    return (uint32_t) ide_bios_rw(addr, priv) | ((uint32_t) ide_bios_rw(addr + 2u, priv) << 16);
+}
+
+
 static void
 ipl_bank_out(uint16_t port, uint8_t val, void *priv)
 {
@@ -491,6 +670,10 @@ pc98_flash_bank_out(uint16_t port, uint8_t val, void *priv)
     /* getitf98's documented E0,E2,...EE logical bank selection at F8000h. */
     if ((val & 0xf1u) == 0xe0u)
         d->flash_bank = (val >> 1) & 7u;
+    else if (PC98_MODEL_IS_486(d->core.model)) {
+        if ((val & 0xf0) == 0x20)
+            d->core.ems_selected = !!(val & 0x02);
+    }
 }
 
 static void
@@ -502,9 +685,9 @@ pc98_ems_bank_out(uint16_t port, uint8_t val, void *priv)
     /* PC-98 B0000-BFFFF bank latch.  0x22 selects the 64 KiB EMS window;
      * 0x20 restores the normal graphics planes. */
     if (val == 0x20u)
-        d->ems_selected = 0;
+        d->core.ems_selected = 0;
     else if (val == 0x22u)
-        d->ems_selected = 1;
+        d->core.ems_selected = 1;
 }
 
 static int
@@ -712,7 +895,7 @@ pc98_render_graphics(pc98_86box_t *d, unsigned first, unsigned last)
                 /* The 640x400 buffer starts at the active picture origin;
                  * VBP belongs to raster timing, not a row offset in this buffer. */
                 const unsigned dst_y = back_y + y * zoom + z;
-                if (dst_y < first || dst_y >= last || dst_y >= 400u || dst_y >= active_lines)
+                if (dst_y < first || dst_y >= last || dst_y >= PC98_MAX_LINES || dst_y >= active_lines)
                     continue;
                 /* The PC-98 200-line flip-flop blanks odd graphics rasters;
                    the odd-raster brightness option dims them.
@@ -918,20 +1101,84 @@ pc98_render_text(pc98_86box_t *d, const upd7220_t *g,
     }
 }
 
+static unsigned
+pc98_active_height(const pc98_86box_t *d)
+{
+    unsigned h = 0u;
+    if (d->core.text_gdc.de && d->core.text_gdc.al)
+        h = d->core.text_gdc.al;
+    if (d->core.graph_gdc.de && d->core.graph_gdc.al) {
+        const unsigned interlace = ((d->core.graph_gdc.mode & 0x09u) == 0x09u) ? 1u : 0u;
+        const unsigned gh        = (unsigned) d->core.graph_gdc.al << interlace;
+        if (gh > h)
+            h = gh;
+    }
+    if (!h)
+        h = 400u;
+    if (h > PC98_MAX_LINES)
+        h = PC98_MAX_LINES;
+    return h;
+}
+
+static void
+pc98_render_pegc_graphics(pc98_86box_t *d, const upd7220_t *g, unsigned first, unsigned last)
+{
+    const pc98_video_t *v = &d->core;
+    if (!g->de)
+        return;
+
+    const bool     boundary_512k = (v->ex_video_ff[0x34] != 0);
+    const uint32_t page_base     = boundary_512k ? 0u : ((uint32_t) (v->display_page & 1u) * 0x40000u);
+    const uint32_t page_mask     = boundary_512k ? 0x7ffffu : 0x3ffffu;
+    unsigned       pitch_8px     = g->pitch ? g->pitch : (v->graph_clock_fast ? 80u : 40u);
+    if (!v->graph_clock_fast)
+        pitch_8px <<= 1;
+    pitch_8px &= 0xfeu;
+    if (!pitch_8px)
+        pitch_8px = 80u;
+
+    unsigned back_y = 0u;
+    for (unsigned part = 0; part < 4u && back_y < last; part++) {
+        upd7220_partition_t area;
+        upd7220_get_graphics_partition(g, part, &area);
+        const unsigned lines   = area.len ? area.len : (part == 0u ? last : 0u);
+        const uint32_t vad_8px = ((uint32_t) area.sad << 1) & (boundary_512k ? 0xffffu : 0x7fffu);
+
+        const unsigned start = (first > back_y) ? (first - back_y) : 0u;
+        for (unsigned line = start; line < lines && back_y + line < last; line++) {
+            const unsigned y       = back_y + line;
+            const uint32_t row_off = (vad_8px + line * pitch_8px) << 3;
+            uint32_t      *dst     = buffer32->line[y];
+            for (unsigned x = 0; x < 640u; x++) {
+                const uint8_t pen = v->ext_gvram[page_base + ((row_off + x) & page_mask)];
+                dst[x]            = makecol(v->pegc_palette[pen][0],
+                                            v->pegc_palette[pen][1],
+                                            v->pegc_palette[pen][2]);
+            }
+        }
+        back_y += lines;
+    }
+}
+
 static void
 pc98_render_lines(pc98_86box_t *d, unsigned first, unsigned last)
 {
-    if (!buffer32 || first >= 400u)
+    const unsigned disp_h = pc98_active_height(d);
+    const unsigned max_y  = (buffer32 && (unsigned) buffer32->h < disp_h) ? (unsigned) buffer32->h : disp_h;
+    if (!buffer32 || first >= max_y)
         return;
-    if (last > 400u)
-        last = 400u;
+    if (last > max_y)
+        last = max_y;
     for (unsigned y = first; y < last; y++) {
         memset(buffer32->line[y], 0, 640u * sizeof(uint32_t));
         d->linear_rows[y] = 0;
     }
 
     if (d->core.video_ff[7]) {
-        pc98_render_graphics(d, first, last);
+        if (d->core.has_pegc && d->core.pegc_palette_active)
+            pc98_render_pegc_graphics(d, &d->core.graph_gdc, first, last);
+        else
+            pc98_render_graphics(d, first, last);
         pc98_render_text(d, &d->core.text_gdc, first, last);
     }
 }
@@ -941,12 +1188,14 @@ pc98_interpolate_rasters(pc98_86box_t *d)
 {
     static const uint32_t black[640] = { 0 };
 
-    for (unsigned y = 1; y < 400u; y += 2u) {
+    const unsigned        height     = pc98_active_height(d);
+
+    for (unsigned y = 1; y < height; y += 2u) {
         if (!d->linear_rows[y])
             continue;
 
         const uint32_t *above = d->linear_rows[y - 1u] ? d->linear_graphics[y / 2u] : black;
-        const uint32_t *below = y + 1u < 400u && d->linear_rows[y + 1u] ? d->linear_graphics[y / 2u + 1u] : black;
+        const uint32_t *below = y + 1u < height && d->linear_rows[y + 1u] ? d->linear_graphics[y / 2u + 1u] : black;
         uint32_t *dst = buffer32->line[y];
 
         /* Text uses opaque pixels, including black. Only fill the graphics gaps. */
@@ -983,6 +1232,12 @@ pc98_gdc_clock_divisor(const pc98_86box_t *d, unsigned index)
     return !index || d->core.graph_clock_fast ? 4u : 8u;
 }
 
+static uint32_t
+pc98_dot_clock_hz(const pc98_86box_t *d)
+{
+    return (d->core.display_freq & 1u) ? PC98_DOT_CLOCK_31K_HZ : PC98_DOT_CLOCK_HZ;
+}
+
 static uint64_t
 pc98_gdc_deadline(const pc98_86box_t *d, unsigned index,
                   uint32_t clocks)
@@ -991,7 +1246,7 @@ pc98_gdc_deadline(const pc98_86box_t *d, unsigned index,
         return UINT64_MAX;
     uint128_t clock_denominator = (uint128_t) TIMER_USEC * (1000000u * pc98_gdc_clock_divisor(d, index));
     uint128_t numerator         = clocks * clock_denominator - d->gdc_clock_remainder[index];
-    uint128_t denominator       = (uint128_t) PC98_DOT_CLOCK_HZ << 32;
+    uint128_t denominator       = (uint128_t) pc98_dot_clock_hz(d) << 32;
     uint64_t  cpu_clocks        = (uint64_t) ((numerator + denominator - 1) / denominator);
     return cpu_clocks ? cpu_clocks : 1;
 }
@@ -1025,7 +1280,7 @@ pc98_gdc_sync(pc98_86box_t *d)
         if (!previous)
             previous = (uint128_t) d->gdc_timer_usec * (1000000u * pc98_gdc_clock_divisor(d, index));
         if (previous) {
-            uint128_t numerator           = ((uint128_t) elapsed << 32) * PC98_DOT_CLOCK_HZ + d->gdc_clock_remainder[index];
+            uint128_t numerator           = ((uint128_t) elapsed << 32) * pc98_dot_clock_hz(d) + d->gdc_clock_remainder[index];
             uint64_t  clocks              = (uint64_t) (numerator / previous);
             d->gdc_clock_remainder[index] = numerator % previous;
             while (clocks) {
@@ -1068,7 +1323,7 @@ pc98_vram_begin(pc98_86box_t *d, unsigned index, int write)
     d->vram_write_read = 0;
     /* This host interface applies only to the stock VX 8/10 MHz 286.
      * Upgraded CPUs and later boards keep the pre-existing access path. */
-    if (d->model != PC98_MODEL_VX || !cpu_pc98_vx_bus_active() || !TIMER_USEC)
+    if (d->core.model != PC98_MODEL_VX || !cpu_pc98_vx_bus_active() || !TIMER_USEC)
         return;
     if (index) {
         while (d->vram_page_deadline > tsc) {
@@ -1141,6 +1396,28 @@ pc98_begin_vsync(pc98_86box_t *d)
     }
 }
 
+/* Port 09A8h: the horizontal scan rate, bit 0 set for 31.47 kHz, clear for
+ * 24.83 kHz.  Both GDCs and the raster run from the selected dot clock, so
+ * account the time spent so far at the old rate before switching. */
+void
+pc9801_video_set_display_freq(void *priv, uint8_t freq)
+{
+    pc98_86box_t *d = (pc98_86box_t *) priv;
+    if (!d)
+        return;
+    if (!((d->core.display_freq ^ freq) & 1u)) {
+        d->core.display_freq = freq;
+        return;
+    }
+    if (d == pc98_active && TIMER_USEC)
+        pc98_gdc_sync(d);
+    d->core.display_freq      = freq;
+    d->raster_clock_remainder = 0;
+    d->need_resize            = 1;
+    if (d == pc98_active && TIMER_USEC)
+        pc98_gdc_schedule(d);
+}
+
 void
 pc9801_video_vrtc_reset(void *priv)
 {
@@ -1191,7 +1468,7 @@ pc98_video_text_screen(uint8_t *chars, uint8_t *attrs, int max_cols, int max_row
     if (lr > 32u)
         lr = 32u;
     widthmul = v->video_ff[2] ? 2u : 1u;
-    nrows    = 400u / lr;
+    nrows    = pc98_active_height(d) / lr;
     if (pitch > (unsigned) max_cols)
         pitch = (unsigned) max_cols;
     if (nrows > (unsigned) max_rows)
@@ -1260,6 +1537,9 @@ pc98_raster_limits(const pc98_86box_t *d, uint16_t *total_lines,
     const upd7220_t *g = &d->core.text_gdc;
     if (!g->al || !g->vs)
         g = &d->core.graph_gdc;
+    else if (d->core.graph_gdc.de && d->core.graph_gdc.al && d->core.graph_gdc.vs &&
+             d->core.graph_gdc.al > g->al)
+        g = &d->core.graph_gdc;
     unsigned total  = (unsigned) g->vs + g->vbp + g->al + g->vfp;
     unsigned active = (unsigned) g->vbp + g->al;
     unsigned top    = g->vbp;
@@ -1300,9 +1580,10 @@ pc98_raster_phase_delay(pc98_86box_t *d, unsigned phase)
             : phase == 3                        ? g->hs
                                                 : g->hbp;
     }
+    const uint32_t dot_clock_hz = pc98_dot_clock_hz(d);
     uint128_t numerator       = (uint128_t) TIMER_USEC * words * 2u * (1000000u * divisor) + d->raster_clock_remainder;
-    uint64_t  delay           = (uint64_t) (numerator / PC98_DOT_CLOCK_HZ);
-    d->raster_clock_remainder = (uint32_t) (numerator % PC98_DOT_CLOCK_HZ);
+    uint64_t  delay           = (uint64_t) (numerator / dot_clock_hz);
+    d->raster_clock_remainder = (uint32_t) (numerator % dot_clock_hz);
     return delay ? delay : 1;
 }
 
@@ -1404,7 +1685,10 @@ pc98_scan_tick(void *priv)
             video_wait_for_buffer();
             memset(d->linear_rows, 0, sizeof(d->linear_rows));
             unsigned height = (active_end - active_start) << interlace;
-            for (unsigned row = height; row < 400u; row++)
+            unsigned max_h  = pc98_active_height(d);
+            if ((unsigned) buffer32->h < max_h)
+                max_h = (unsigned) buffer32->h;
+            for (unsigned row = height; row < max_h; row++)
                 memset(buffer32->line[row], 0, 640u * sizeof(uint32_t));
         }
         pc98_render_lines(d, y, y + (1u << interlace));
@@ -1434,20 +1718,21 @@ pc98_present_frame(pc98_86box_t *d)
      * and ysize are globals that survive a machine re-init, so testing them
      * alone can decide there is nothing to do while the renderer still has no
      * size for this device. */
-    if (d->need_resize || xsize != 640 || ysize != 400 || video_force_resize_get()) {
+    const int disp_y = (int) pc98_active_height(d);
+    if (d->need_resize || xsize != 640 || ysize != disp_y || video_force_resize_get()) {
         xsize = 640;
-        ysize = 400;
+        ysize = disp_y;
         set_screen_size(xsize, ysize);
         video_force_resize_set(0);
         d->need_resize = 0;
     }
     if (d->linear_graphics)
         pc98_interpolate_rasters(d);
-    video_blit_memtoscreen(0, 0, 640, 400);
+    video_blit_memtoscreen(0, 0, 640, disp_y);
     frames++;
     video_res_x = 640;
-    video_res_y = 400;
-    video_bpp   = 4;
+    video_res_y = disp_y;
+    video_bpp   = (d->core.has_pegc && d->core.pegc_palette_active) ? 8 : 4;
     d->frame_no++;
     return 1;
 }
@@ -1472,35 +1757,64 @@ pc98_available(void)
 }
 
 static int
+pc9821ap2_available(void)
+{
+    return pc9801_video_firmware_available_for_model(PC98_MODEL_AP2);
+}
+
+static int
 pc98_bx4_available(void)
 {
     return pc9801_video_firmware_available_for_model(PC98_MODEL_BX4);
 }
 
-#define PC98_MEMSW_FILE "pc98_memsw.nvr"
-
+/* The Ap2 memory switches sit in battery-backed RAM behind the tail of text
+ * VRAM, so they keep their values across power cycles.  Whether POST then
+ * keeps them is the guest's choice: SETUP's memory-switch option (DIP SW2-5)
+ * makes the BIOS rewrite its defaults at every boot.  Without a saved image
+ * the NEC defaults from pc98_video_init() stay in place. */
 static void
 pc98_memsw_load(pc98_86box_t *d)
 {
-    FILE   *fp = nvr_fopen(PC98_MEMSW_FILE, "rb");
-    uint8_t buf[sizeof(d->core.memsw)];
+    if (d->core.model == PC98_MODEL_AP2) {
+        uint8_t memsw[sizeof(d->core.memsw)];
+        FILE   *f = nvr_fopen(PC9821AP2_MEMSW_FILE, "rb");
 
-    if (!fp)
-        return;
-    if (fread(buf, 1, sizeof(buf), fp) == sizeof(buf))
-        memcpy(d->core.memsw, buf, sizeof(buf));
-    fclose(fp);
+        if (!f)
+            return;
+        if (fread(memsw, 1, sizeof(memsw), f) == sizeof(memsw))
+            memcpy(d->core.memsw, memsw, sizeof(memsw));
+        fclose(f);
+    } else {
+        FILE   *fp = nvr_fopen(PC98_MEMSW_FILE, "rb");
+        uint8_t buf[sizeof(d->core.memsw)];
+
+        if (!fp)
+            return;
+        if (fread(buf, 1, sizeof(buf), fp) == sizeof(buf))
+            memcpy(d->core.memsw, buf, sizeof(buf));
+        fclose(fp);
+    }
 }
 
 static void
 pc98_memsw_save(pc98_86box_t *d)
 {
-    FILE *fp = nvr_fopen(PC98_MEMSW_FILE, "wb");
+    if (d->core.model == PC98_MODEL_AP2) {
+        FILE *f = nvr_fopen(PC9821AP2_MEMSW_FILE, "wb");
 
-    if (!fp)
-        return;
-    fwrite(d->core.memsw, 1, sizeof(d->core.memsw), fp);
-    fclose(fp);
+        if (f) {
+            (void) fwrite(d->core.memsw, 1, sizeof(d->core.memsw), f);
+            fclose(f);
+        }
+    } else {
+        FILE *fp = nvr_fopen(PC98_MEMSW_FILE, "wb");
+
+        if (!fp)
+            return;
+        fwrite(d->core.memsw, 1, sizeof(d->core.memsw), fp);
+        fclose(fp);
+    }
 }
 
 static int
@@ -1517,7 +1831,8 @@ pc98_init(const device_t *info)
         return NULL;
 
     pc98_video_init(&d->core);
-    pc98_memsw_load(d);
+    if (d->core.model != PC98_MODEL_AP2)
+        pc98_memsw_load(d);
 
     if (!load_font_from_rom_path(&d->core)) {
         pc98_video_destroy(&d->core);
@@ -1525,24 +1840,31 @@ pc98_init(const device_t *info)
         return NULL;
     }
 
-    d->model = (pc98_model_t) info->local;
-    d->continuous_vrtc = ((d->model == PC98_MODEL_VX) || (d->model == PC98_MODEL_DA)) && machine_get_config_int("continuous_vrtc");
-    d->override_cpu_type = (d->model == PC98_MODEL_VX) && machine_get_config_int("override_cpu_type");
+    d->core.model = (pc98_model_t) info->local;
+    d->core.has_pegc = d->core.model == PC98_MODEL_AP2;
+    if (d->core.model == PC98_MODEL_AP2)
+        pc98_memsw_load(d);
+
+    d->continuous_vrtc = ((d->core.model == PC98_MODEL_VX) || (d->core.model == PC98_MODEL_DA)) && machine_get_config_int("continuous_vrtc");
+    d->override_cpu_type = (d->core.model == PC98_MODEL_VX) && machine_get_config_int("override_cpu_type");
     d->odd_line_level    = (uint16_t) ((machine_get_config_int("odd_line_brightness") * 256) / 100);
-    d->ipl   = pc98_ipl_load_for_model(d->model);
-    if (d->ipl && d->model == PC98_MODEL_BX4) {
+    d->ipl   = pc98_ipl_load_for_model(d->core.model);
+    if (d->ipl && d->core.model == PC98_MODEL_BX4) {
         d->firmware_banks = pc98_bx4_banks_load();
         if (!d->firmware_banks) {
             free(d->ipl);
             d->ipl = NULL;
         }
+    } else if (d->ipl && d->core.model == PC98_MODEL_AP2) {
+        /* NULL with a separate itf.rom + bios.rom: 043Fh then selects nothing. */
+        d->firmware_banks = pc9821ap2_banks_load();
     }
     if (!d->ipl) {
         pc98_video_destroy(&d->core);
         free(d);
         return NULL;
     }
-    if (d->model == PC98_MODEL_VX && machine_get_config_int("skip_timer_checks") && pc98_bios_patch_vx_timer(d->ipl + 0x10000u, 0x8000u) == PC98_BIOS_PATCH_UNSUPPORTED) {
+    if (d->core.model == PC98_MODEL_VX && machine_get_config_int("skip_timer_checks") && pc98_bios_patch_vx_timer(d->ipl + 0x10000u, 0x8000u) == PC98_BIOS_PATCH_UNSUPPORTED) {
         ui_msgbox_header(MBX_ERROR, "PC-9801VX BIOS timer patch",
                          "The loaded VX BIOS revision is not supported by the timer patch. "
                          "Disable Skip BIOS timer checks to start with the original firmware.");
@@ -1551,7 +1873,7 @@ pc98_init(const device_t *info)
         free(d);
         return NULL;
     }
-    if (d->model == PC98_MODEL_DA && machine_get_config_int("skip_timer_checks") && pc98_bios_patch_da_timer(d->ipl + 0x10000u, 0x8000u) == PC98_BIOS_PATCH_UNSUPPORTED) {
+    if (d->core.model == PC98_MODEL_DA && machine_get_config_int("skip_timer_checks") && pc98_bios_patch_da_timer(d->ipl + 0x10000u, 0x8000u) == PC98_BIOS_PATCH_UNSUPPORTED) {
         ui_msgbox_header(MBX_ERROR, "PC-9801DA BIOS timer patch",
                          "The loaded DA BIOS revision is not supported by the timer patch. "
                          "Disable Skip BIOS timer checks to start with the original firmware.");
@@ -1561,7 +1883,7 @@ pc98_init(const device_t *info)
         return NULL;
     }
     if (device_get_config_int("linear_line_doubling")) {
-        d->linear_graphics = malloc(200u * sizeof(*d->linear_graphics));
+        d->linear_graphics = malloc((PC98_MAX_LINES / 2u) * sizeof(*d->linear_graphics));
         if (!d->linear_graphics) {
             free(d->ipl);
             free(d->firmware_banks);
@@ -1583,6 +1905,15 @@ pc98_init(const device_t *info)
     d->core.ipl_size = PC98_IPL_REGION_SIZE;
     d->core.owns_ipl = 0;
 
+    if (d->core.model == PC98_MODEL_AP2) {
+        FILE *f = nvr_fopen(PC9821AP2_BACKUP_RAM_FILE, "rb");
+        if (!f || fread(d->backup_ram, 1, sizeof(d->backup_ram), f) != sizeof(d->backup_ram))
+            memset(d->backup_ram, 0xff, sizeof(d->backup_ram));
+        if (f)
+            fclose(f);
+        d->core.backup_ram = d->backup_ram;
+    }
+
     /* VX presents a 0x18000 banked IPL window at E8000-FFFFF and mirrors the
      * same window at FE8000-FFFFFF for the 80286 reset vector. */
     mem_mapping_add(&d->ipl_low_map, 0x000e8000, PC98_IPL_WINDOW_SIZE,
@@ -1592,9 +1923,15 @@ pc98_init(const device_t *info)
                     ipl_rb, ipl_rw, ipl_rl, NULL, NULL, NULL,
                     NULL, MEM_MAPPING_EXTERNAL | MEM_MAPPING_ROM, d);
     /* 32-bit upgrades fetch the reset vector at FFFFFFF0h. */
-    if (d->model == PC98_MODEL_BX4 || (is386 && !cpu_16bitbus))
+    if (PC98_MODEL_IS_486(d->core.model) || (is386 && !cpu_16bitbus))
         mem_mapping_add(&d->ipl_reset_map, 0xfffe8000u, PC98_IPL_WINDOW_SIZE,
                         ipl_rb, ipl_rw, ipl_rl, NULL, NULL, NULL,
+                        NULL, MEM_MAPPING_EXTERNAL | MEM_MAPPING_ROM, d);
+
+    d->ide_bios = pc98_ide_bios_find(d);
+    if (d->ide_bios)
+        mem_mapping_add(&d->ide_bios_map, PC98_IDE_BIOS_BASE, PC98_IDE_BIOS_SIZE,
+                        ide_bios_rb, ide_bios_rw, ide_bios_rl, NULL, NULL, NULL,
                         NULL, MEM_MAPPING_EXTERNAL | MEM_MAPPING_ROM, d);
 
     mem_mapping_add(&d->tvram_map, 0x000a0000, 0x4000,
@@ -1604,13 +1941,23 @@ pc98_init(const device_t *info)
                     cg_rb, cg_rw, NULL, cg_wb, cg_ww, NULL,
                     NULL, MEM_MAPPING_EXTERNAL, d);
 
-    static const uint32_t base[4] = { 0x000a8000, 0x000b0000, 0x000b8000, 0x000e0000 };
-    for (unsigned i = 0; i < 4; i++) {
+    static const uint32_t base[6] = { 0x000a8000, 0x000b0000, 0x000b8000, 0x000e0000, 0x00f00000, 0xfff00000};
+    for (unsigned i = 0; i < 6; i++) {
         d->plane_map[i].dev   = d;
         d->plane_map[i].plane = (uint8_t) i;
-        mem_mapping_add(&d->gvram_map[i], base[i], 0x8000,
-                        gvram_rb, gvram_rw, NULL, gvram_wb, gvram_ww, NULL,
-                        NULL, MEM_MAPPING_EXTERNAL, &d->plane_map[i]);
+        if (i >= 4) {
+            if (d->core.has_pegc) {
+                mem_mapping_add(&d->gvram_map[i], base[i], 0x80000,
+                                ext_gvram_rb, ext_gvram_rw, ext_gvram_rl,
+                                ext_gvram_wb, ext_gvram_ww, ext_gvram_wl,
+                                NULL, MEM_MAPPING_EXTERNAL, &d->plane_map[i]);
+                mem_mapping_disable(&d->gvram_map[i]);
+            }
+        } else {
+            mem_mapping_add(&d->gvram_map[i], base[i], 0x8000,
+                            gvram_rb, gvram_rw, gvram_rl, gvram_wb, gvram_ww, gvram_wl,
+                            NULL, MEM_MAPPING_EXTERNAL, &d->plane_map[i]);
+        }
     }
 
     /* Install only real video ports.  In particular the odd 71/73/75/77
@@ -1623,12 +1970,16 @@ pc98_init(const device_t *info)
         };
         for (unsigned i = 0; i < sizeof(vp) / sizeof(vp[0]); i++)
             io_sethandler(vp[i], 1, pc98_inb, NULL, NULL, pc98_outb, NULL, NULL, d);
+
         io_sethandler(0x04a0, 0x10, pc98_inb, pc98_inw, NULL, pc98_outb, pc98_outw, NULL, d);
+
         io_sethandler(0x043d, 1, NULL, NULL, NULL, ipl_bank_out, NULL, NULL, d);
-        if (d->model == PC98_MODEL_DA)
+        if (d->core.model == PC98_MODEL_DA)
             io_sethandler(0x043f, 1, NULL, NULL, NULL, pc98_ems_bank_out, NULL, NULL, d);
-        else if (d->model == PC98_MODEL_BX4)
+        else if (PC98_MODEL_IS_486(d->core.model))
             io_sethandler(0x043f, 1, NULL, NULL, NULL, pc98_flash_bank_out, NULL, NULL, d);
+        if (d->core.has_pegc)
+            io_sethandler(0x09a0, 1, pc98_inb, NULL, NULL, pc98_outb, NULL, NULL, d);
     }
 
     video_inform(VIDEO_FLAG_TYPE_SPECIAL, &pc98_timings);
@@ -1656,12 +2007,13 @@ pc98_reset(void *priv)
     d->ipl_bank     = 0;
     d->flash_bank   = 0xffu;
     d->need_resize  = 1;
-    d->ems_selected = 0;
+    d->core.ems_selected = 0;
     memset(d->ems, 0, sizeof(d->ems));
 #if PC98_LOG_ENABLED
     d->logged_state = 0;
 #endif
     pc98_video_reset(&d->core);
+    pc98_pegc_sync_linear_map(d);
     d->vram_page_deadline = 0;
     d->vram_write_read    = 0;
     pc9801_video_vrtc_reset(d);
@@ -1683,11 +2035,23 @@ pc98_close(void *priv)
 
     /* The frame timer lives inside this allocation and is linked into 86Box's
      * timer list, so it has to be taken out before the memory goes away. */
-    pc98_memsw_save(d);
+    if (d->core.model != PC98_MODEL_AP2)
+        pc98_memsw_save(d);
     timer_disable(&d->scan_timer);
     timer_disable(&d->gdc_timer);
     if (pc98_active == d)
         pc98_active = NULL;
+
+    if (d->core.model == PC98_MODEL_AP2)
+        pc98_memsw_save(d);
+
+    if (d->core.backup_ram_dirty) {
+        FILE *f = nvr_fopen(PC9821AP2_BACKUP_RAM_FILE, "wb");
+        if (f) {
+            (void) fwrite(d->backup_ram, 1, sizeof(d->backup_ram), f);
+            fclose(f);
+        }
+    }
 
     free(d->ipl);
     free(d->firmware_banks);
@@ -1707,7 +2071,7 @@ pc9801_video_get_core(void *priv)
 pc98_model_t
 pc9801_video_get_model(void *priv)
 {
-    return priv ? ((pc98_86box_t *) priv)->model : PC98_MODEL_VX;
+    return priv ? ((pc98_86box_t *) priv)->core.model : PC98_MODEL_VX;
 }
 
 static const device_config_t pc98_video_config[] = {
@@ -1722,7 +2086,7 @@ const device_t pc9801_video_device = {
     .name          = "NEC PC-9801 dual GDC + GRCG/EGC",
     .internal_name = "pc9801_video",
     .flags         = DEVICE_ONBOARD,
-    .local         = 0,
+    .local         = PC98_MODEL_VX,
     .init          = pc98_init,
     .close         = pc98_close,
     .reset         = pc98_reset,
@@ -1730,6 +2094,20 @@ const device_t pc9801_video_device = {
     .speed_changed = pc98_speed_changed,
     .force_redraw  = pc98_force_redraw,
     .config        = pc98_video_config
+};
+
+const device_t pc9821ap2_video_device = {
+    .name          = "NEC PC-9821 dual GDC + GRCG/EGC",
+    .internal_name = "pc9821ap2_video",
+    .flags         = DEVICE_ONBOARD,
+    .local         = PC98_MODEL_AP2,
+    .init          = pc98_init,
+    .close         = pc98_close,
+    .reset         = pc98_reset,
+    .available     = pc9821ap2_available,
+    .speed_changed = pc98_speed_changed,
+    .force_redraw  = pc98_force_redraw,
+    .config        = NULL
 };
 
 const device_t pc9801bx4_video_device = {

@@ -203,6 +203,11 @@ typedef struct ide_board_t {
     /* A parallel port bridge: INTRQ goes to it instead of the PIC. */
     void     (*lpt_irq)(int set, void *priv);
     void      *lpt_priv;
+
+    /* A controller that wires the INTRQs of several boards to one line
+       (ide_board_set_intrq_callback()): INTRQ goes to it instead of the PIC. */
+    void     (*intrq_cb)(int set, void *priv);
+    void      *intrq_priv;
 } ide_board_t;
 
 struct ide_cf_t {
@@ -752,6 +757,8 @@ ide_irq_update(ide_board_t *dev, UNUSED(int log))
         dev->bm->set_irq(set << 2, dev->bm->priv);
     else if (dev->lpt_irq != NULL)
         dev->lpt_irq(set, dev->lpt_priv);
+    else if (dev->intrq_cb != NULL)
+        dev->intrq_cb(set, dev->intrq_priv);
     else if (dev->irq != -1)
         picint_common(1 << dev->irq, PIC_IRQ_EDGE, set, NULL);
 }
@@ -4884,6 +4891,38 @@ ide_xtide_close(void)
     ide_board_close(0);
 }
 
+/* A board of the NEC PC-98 onboard IDE interface (hdc_ide_pc9821ap.c): no I/O
+   ports of its own (the interface decodes its banked task file and calls
+   ide_readb() and the others) and no IRQ of its own (both banks share one
+   line, which the interface drives from ide_board_set_intrq_callback()). The
+   interface is PIO only, so force_ata3 only makes sure nothing reports DMA. */
+void *
+ide_pc98_init(int board)
+{
+    if ((board < 0) || (board >= 2) || ide_board_claimed(board))
+        return NULL;
+
+    ide_board_init(board, -1, 0, 0, 0, 0);
+    ide_board_set_force_ata3(board, 1);
+
+    return ide_boards[board];
+}
+
+void
+ide_pc98_reset(int board)
+{
+    if ((board >= 0) && (board < 2) && (ide_boards[board] != NULL))
+        ide_board_reset(board);
+}
+
+void
+ide_pc98_close(int board)
+{
+    if ((board >= 0) && (board < 2))
+        ide_board_close(board);
+}
+
+
 /* The board of the parallel port to IDE bridge on LPT port (0-based),
    counted down from the last: no I/O ports and no IRQ, and the bridge calls
    ide_readb() and the others on it. Its master is the hard disk the user
@@ -5096,6 +5135,19 @@ ide_drive_reset(int d)
 
     if (ide_drives[d]->buffer)
         memset(ide_drives[d]->buffer, 0, 65536 * sizeof(uint16_t));
+}
+
+/* The board's INTRQ, as nIEN gates it, goes to this callback instead of the
+   PIC (NULL restores the PIC). For a controller that wires several boards'
+   INTRQs to one edge-triggered IRQ line: it must OR them itself, since the
+   PIC's edge path clears the request when any one source lowers it. */
+void
+ide_board_set_intrq_callback(int board, void (*cb)(int set, void *priv), void *priv)
+{
+    if ((board >= 0) && (board < IDE_BUS_MAX) && (ide_boards[board] != NULL)) {
+        ide_boards[board]->intrq_cb   = cb;
+        ide_boards[board]->intrq_priv = priv;
+    }
 }
 
 static void
