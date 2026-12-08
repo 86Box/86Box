@@ -413,8 +413,12 @@ void CSAASoundInternal::GenerateMany(BYTE* pBuffer, unsigned long nSamples)
 void CSAASoundInternal::GenerateManySeparate(BYTE** pBuffers, unsigned long nSamples)
 {
 	unsigned int left_mixed, right_mixed;
+#ifdef USE_CONFIG_FILE
 	static double filterout_z1_left_mixed = 0, filterout_z1_right_mixed = 0;
+#endif
+#if defined(DEBUGSAA) || defined(USE_CONFIG_FILE)
 	unsigned long nTotalSamples = nSamples;
+#endif
 
 #if defined(DO_BOOST)
 #if defined(USE_CONFIG_FILE)
