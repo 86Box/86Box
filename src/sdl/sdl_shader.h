@@ -12,6 +12,10 @@ int  sdl_shader_init_passthrough(SDL_Window *win);
 void sdl_shader_blit(SDL_Window *win, const void *pixels,
                      int src_w, int src_h,
                      int dst_x, int dst_y, int dst_w, int dst_h);
+/* Clear the window, for presenting overlays with no emulator image. */
+void sdl_shader_clear(SDL_Window *win);
+/* Show what sdl_shader_blit() and the overlays drew. */
+void sdl_shader_swap(SDL_Window *win);
 void sdl_shader_close(void);
 int  sdl_shader_active(void);
 

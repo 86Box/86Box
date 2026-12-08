@@ -94,34 +94,10 @@ msgid "&Window scale factor"
 msgstr "창 표시 배율(&W)"
 
 msgid "&0.5x"
-msgstr "0.5배(&0)"
-
-msgid "&1x"
-msgstr "1배(&1)"
+msgstr "&0.5배"
 
 msgid "1.&5x"
-msgstr "1.5배(&5)"
-
-msgid "&2x"
-msgstr "2배(&2)"
-
-msgid "&3x"
-msgstr "3배(&3)"
-
-msgid "&4x"
-msgstr "4배(&4)"
-
-msgid "&5x"
-msgstr "5배(&5)"
-
-msgid "&6x"
-msgstr "6배(&6)"
-
-msgid "&7x"
-msgstr "7배(&7)"
-
-msgid "&8x"
-msgstr "8배(&8)"
+msgstr "1.&5배"
 
 msgid "Fi&lter method"
 msgstr "필터 방식(&L)"
@@ -145,7 +121,7 @@ msgid "&Full screen stretch"
 msgstr "전체 화면에 맞게 늘이기(&F)"
 
 msgid "&4:3"
-msgstr "4:3(&4)"
+msgstr "&4:3"
 
 msgid "&Square pixels (Keep ratio)"
 msgstr "정사각형 픽셀 (비율 유지)(&S)"
@@ -862,7 +838,7 @@ msgid "PC/AT IDE Controller"
 msgstr "PC/AT IDE 컨트롤러"
 
 msgid "PC/AT IDE Controller (Dual-Channel)"
-msgstr "PC/AT IDE Controller (2채널)"
+msgstr "PC/AT IDE 컨트롤러(2채널)"
 
 msgid "PC/AT XTIDE (Primary Only)"
 msgstr "PC/AT XTIDE(Primary 전용)"
@@ -877,7 +853,7 @@ msgid "CMD PCI-0648 (Tertiary and Quaternary)"
 msgstr "CMD PCI-0648(3차 및 4차 채널)"
 
 msgid "CMD PCI-0649 (Tertiary and Quaternary)"
-msgstr "CMD PCI-0649 (3차 및 4차 채널)"
+msgstr "CMD PCI-0649(3차 및 4차 채널)"
 
 msgid "McIDE Controller"
 msgstr "McIDE 컨트롤러"
@@ -5070,12 +5046,6 @@ msgstr ""
 msgid "None (blank)"
 msgstr ""
 
-msgid "FAT16"
-msgstr ""
-
-msgid "FAT32"
-msgstr ""
-
 msgid "Format:"
 msgstr ""
 
@@ -6091,4 +6061,19 @@ msgid "A02 (European)"
 msgstr ""
 
 msgid "FM radio"
+msgstr ""
+
+msgid "Odd raster brightness (200-line mode)"
+msgstr ""
+
+msgid "Linear interpolation (200-line graphics)"
+msgstr ""
+
+msgid "0% (black)"
+msgstr ""
+
+msgid "OpenAL Soft on %1"
+msgstr ""
+
+msgid "Hardware Monitor"
 msgstr ""

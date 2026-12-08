@@ -40,6 +40,7 @@ extern "C" {
 #include "qt_settings_completer.hpp"
 
 #include "qt_settingssound.hpp"
+#include "qt_util.hpp"
 #include "ui_qt_settingssound.h"
 #include "qt_fmradiodialog.hpp"
 
@@ -49,6 +50,8 @@ SettingsSound::SettingsSound(QWidget *parent)
 {
     inMachineChange = true;
     ui->setupUi(this);
+    connect(ui->comboBoxAudioInputDevice, &QComboBox::currentTextChanged,
+            ui->comboBoxAudioInputDevice, &QComboBox::setToolTip);
 
     for (uint8_t i = 0; i < SOUND_CARD_MAX; ++i) {
         sound_card_cfg_changed[i] = 0;
@@ -147,7 +150,7 @@ SettingsSound::populateAudioDevices(const int backend)
             const char *dev = inDevList;
             while (*dev != '\0') {
                 QString devName = QString::fromUtf8(dev);
-                inputRow        = inputRows.add(devName, devName);
+                inputRow        = inputRows.add(util::audioDeviceName(devName), devName);
                 if (devName == inName) {
                     selectedInputRow = inputRow - removeRowsAudioIn;
                     inputDevMatched  = true;
@@ -157,7 +160,7 @@ SettingsSound::populateAudioDevices(const int backend)
         }
 
         if (!inputDevMatched) {
-            inputRow         = inputRows.add(tr("%1 (not detected)").arg(inName),
+            inputRow         = inputRows.add(tr("%1 (not detected)").arg(util::audioDeviceName(inName)),
                                              inName);
             selectedInputRow = inputRow - removeRowsAudioIn;
         }

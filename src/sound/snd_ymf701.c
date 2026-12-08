@@ -553,7 +553,8 @@ ymf701_reg_read(uint16_t addr, void *priv)
                 temp = ymf701->index;
                 break;
             case 0xF87:
-                temp = ymf701->regs[ymf701->index];
+                if (ymf701->index < sizeof(ymf701->regs))
+                    temp = ymf701->regs[ymf701->index];
                 /* Only goes into phase 2 on data reads? */
                 ymf701->passwd_phase = 0x02;
                 ymf701_log(ymf701->log, "Passwd phase 2\n");

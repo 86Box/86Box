@@ -959,7 +959,8 @@ sensation_mma_write(uint16_t addr, uint8_t val, void *priv)
                 default:
                     break;
             }
-            dev->sensation_mma_regs[0][dev->sensation_mma_addr] = val;
+            if (dev->sensation_mma_addr < 0xe)
+                dev->sensation_mma_regs[0][dev->sensation_mma_addr] = val;
             if ((dev->sensation_mma_addr == 0x9) || (dev->sensation_mma_addr == 0xc))
                 sensation_mma_rec_update(dev);
             sensation_mma_follow_rate(dev);
@@ -1117,8 +1118,10 @@ sensation_mma_read(uint16_t addr, void *priv)
             sensation_update_mma_irq_status(dev);
             break;
         case 5:
-            if (dev->sensation_mma_addr >= 0xf)
+            if (dev->sensation_mma_addr >= 0xf) {
                 temp = 0xff;
+                break;
+            }
             switch (dev->sensation_mma_addr) {
                 case 6: /*Timer 2 low*/
                     dev->sensation_mma.timer2_read = dev->sensation_mma.timer2_count;
@@ -1154,7 +1157,7 @@ sensation_mma_read(uint16_t addr, void *priv)
             }
             break;
         case 7:
-            if (dev->sensation_mma_addr >= 0xf)
+            if (dev->sensation_mma_addr >= 0xe)
                 temp = 0xff;
             else if (dev->sensation_mma_addr == 0xb) /* PCM data (the record FIFO) */
                 temp = sensation_mma_fifo_read(dev, 1);

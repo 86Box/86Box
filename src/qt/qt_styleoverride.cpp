@@ -16,6 +16,7 @@
 #include "qt_util.hpp"
 
 #include <QComboBox>
+#include <QLineEdit>
 #include <QAbstractItemView>
 #include <QPixmap>
 #include <QIcon>
@@ -232,6 +233,21 @@ QSize
 StyleOverride::sizeFromContents(ContentsType type, const QStyleOption *option, const QSize &size, const QWidget *widget) const
 {
     QSize ret = QProxyStyle::sizeFromContents(type, option, size, widget);
+
+    /* QComboBox does not include its line edit's clear button in its size hint. */
+    if (type == CT_ComboBox) {
+        const auto *combo = qobject_cast<const QComboBox *>(widget);
+        const auto *edit  = combo ? combo->lineEdit() : nullptr;
+        if (edit && edit->isClearButtonEnabled()) {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0)
+            ret.rwidth() += edit->style()->pixelMetric(PM_LineEditIconSize, nullptr, edit) +
+                            edit->style()->pixelMetric(PM_LineEditIconMargin, nullptr, edit) + 6;
+#else
+            const int iconSize = edit->style()->pixelMetric(PM_SmallIconSize, nullptr, edit);
+            ret.rwidth() += iconSize + (iconSize / 4) + 6;
+#endif
+        }
+    }
 
     /* The windows11 style pads menu bar items by 17px on each side and makes
        them 32px tall, tighten that up */

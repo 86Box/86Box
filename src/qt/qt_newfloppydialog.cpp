@@ -28,6 +28,8 @@ extern "C" {
 #include <86box/random.h>
 #include <86box/scsi_device.h>
 #include <86box/disksizes.h>
+#include <86box/fdd_pri.h>
+#include <86box/fdd_psi.h>
 #include <86box/rdisk.h>
 #include <86box/mo.h>
 #include <86box/scsi_tape.h>
@@ -109,7 +111,7 @@ NewFloppyDialog::NewFloppyDialog(MediaType type, QWidget *parent, int drive_type
                 Models::AddEntry(model, tr(floppyTypes[i].toUtf8().data()), i);
             }
             ui->fileField->setFilter(
-                tr("All images") % util::DlgFilter({ "86f", "dsk", "flp", "im?", "img", "*fd?" }) % tr("Basic sector images") % util::DlgFilter({ "dsk", "flp", "im?", "img", "*fd?" }) % tr("Surface images") % util::DlgFilter({ "86f" }) % tr("All files") % util::DlgFilter({ "*" }, true));
+                tr("All images") % util::DlgFilter({ "86f", "dsk", "flp", "im?", "img", "pri", "psi", "*fd?" }) % tr("Advanced sector images") % util::DlgFilter({ "psi" }) % tr("Basic sector images") % util::DlgFilter({ "dsk", "flp", "im?", "img", "*fd?" }) % tr("Surface images") % util::DlgFilter({ "86f", "pri" }) % tr("All files") % util::DlgFilter({ "*" }, true));
 
             break;
         case MediaType::RDisk:
@@ -220,7 +222,13 @@ NewFloppyDialog::onCreate()
                     return;
                 }
             } else {
-                fileType = fi.suffix().toLower() == QStringLiteral("zdi") ? FileType::Fdi : FileType::Img;
+                const QString suffix = fi.suffix().toLower();
+                if (suffix == QStringLiteral("psi"))
+                    fileType = FileType::Psi;
+                else if (suffix == QStringLiteral("pri"))
+                    fileType = FileType::Pri;
+                else
+                    fileType = suffix == QStringLiteral("zdi") ? FileType::Fdi : FileType::Img;
                 if (createSectorImage(filename, disk_sizes[ui->comboBoxSize->currentIndex()], fileType)) {
                     return;
                 }
@@ -405,13 +413,6 @@ NewFloppyDialog::createSectorImage(const QString &filename, const disk_size_t &d
     uint32_t zero_bytes     = 0;
     uint16_t base           = 0x1000;
 
-    QFile file(filename);
-    if (!file.open(QIODevice::WriteOnly)) {
-        return false;
-    }
-    QDataStream stream(&file);
-    stream.setByteOrder(QDataStream::LittleEndian);
-
     sector_bytes  = (128 << disk_size.sector_len);
     total_sectors = disk_size.sides * disk_size.tracks * disk_size.sectors;
     if (total_sectors > ZIP_SECTORS)
@@ -422,18 +423,6 @@ NewFloppyDialog::createSectorImage(const QString &filename, const disk_size_t &d
     fat1_offs      = sector_bytes;
     fat2_offs      = fat1_offs + fat_size;
     zero_bytes     = fat2_offs + fat_size + root_dir_bytes;
-
-    if (type == FileType::Fdi) {
-        QByteArray bytes(base, 0);
-        auto       empty             = bytes.data();
-        *(uint32_t *) &(empty[0x08]) = (uint32_t) base;
-        *(uint32_t *) &(empty[0x0C]) = total_size;
-        *(uint16_t *) &(empty[0x10]) = (uint16_t) sector_bytes;
-        *(uint8_t *) &(empty[0x14])  = (uint8_t) disk_size.sectors;
-        *(uint8_t *) &(empty[0x18])  = (uint8_t) disk_size.sides;
-        *(uint8_t *) &(empty[0x1C])  = (uint8_t) disk_size.tracks;
-        stream.writeRawData(empty, base);
-    }
 
     QByteArray bytes(total_size, 0);
     auto       empty = bytes.data();
@@ -603,6 +592,30 @@ NewFloppyDialog::createSectorImage(const QString &filename, const disk_size_t &d
     empty[fat1_offs + 0x00] = empty[fat2_offs + 0x00] = empty[0x15];
     empty[fat1_offs + 0x01] = empty[fat2_offs + 0x01] = 0xFF;
     empty[fat1_offs + 0x02] = empty[fat2_offs + 0x02] = 0xFF;
+
+    if (type == FileType::Psi)
+        return psi_create(filename.toUtf8().constData(), reinterpret_cast<const uint8_t *>(empty), &disk_size);
+    if (type == FileType::Pri)
+        return pri_create(filename.toUtf8().constData(), reinterpret_cast<const uint8_t *>(empty), &disk_size);
+
+    QFile file(filename);
+    if (!file.open(QIODevice::WriteOnly)) {
+        return false;
+    }
+    QDataStream stream(&file);
+    stream.setByteOrder(QDataStream::LittleEndian);
+
+    if (type == FileType::Fdi) {
+        QByteArray header(base, 0);
+        auto       hdr             = header.data();
+        *(uint32_t *) &(hdr[0x08]) = (uint32_t) base;
+        *(uint32_t *) &(hdr[0x0C]) = total_size;
+        *(uint16_t *) &(hdr[0x10]) = (uint16_t) sector_bytes;
+        *(uint8_t *) &(hdr[0x14])  = (uint8_t) disk_size.sectors;
+        *(uint8_t *) &(hdr[0x18])  = (uint8_t) disk_size.sides;
+        *(uint8_t *) &(hdr[0x1C])  = (uint8_t) disk_size.tracks;
+        stream.writeRawData(hdr, base);
+    }
 
     stream.writeRawData(empty, total_size);
     return true;

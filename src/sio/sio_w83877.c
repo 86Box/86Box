@@ -59,7 +59,7 @@ typedef struct w83877_t {
     uint8_t   tries;
     uint8_t   has_ide;
     uint8_t   dma_map[4];
-    uint8_t   irq_map[10];
+    uint8_t   irq_map[16];
     uint8_t   regs[256];
     uint16_t  reg_init;
     int       locked;

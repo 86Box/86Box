@@ -2362,6 +2362,104 @@ test_flux_formats(void)
     free(tbuf);
 }
 
+/* ---- New-image creation (psi_create / pri_create) ---- */
+
+static uint8_t
+create_test_byte(int c, int h, int s, uint32_t i)
+{
+    /* Every third sector is uniform, so PSI sector compression gets used. */
+    if (((c + h + s) % 3) == 0)
+        return (uint8_t) (0xe5 ^ c ^ (h << 4));
+    return (uint8_t) ((c * 7) + (h * 59) + (s * 13) + (i * 3) + (i >> 8));
+}
+
+static void
+test_create_images(void)
+{
+    static const struct {
+        const char *drive;
+        uint8_t     ccr;
+    } setups[KNOWN_DISK_SIZES - 2] = {
+        { "525_2dd", 0x02 }, { "525_2dd", 0x02 }, { "525_2dd", 0x02 }, { "525_2dd", 0x02 },
+        { "35_2dd", 0x02 },  { "35_2dd", 0x02 },  { "525_2hd", 0x00 }, { "525_2hd", 0x00 },
+        { "35_2hd", 0x00 },  { "35_2hd", 0x00 },  { "35_2hd", 0x00 },  { "35_2ed", 0x03 },
+    };
+    static uint8_t buf[1024];
+
+    for (int fmt = 0; fmt < 2; fmt++) {
+        for (int i = 0; i < KNOWN_DISK_SIZES - 2; i++) {
+            const disk_size_t *dsz    = &disk_sizes[i];
+            const char        *path   = fmt ? "pce-create.pri" : "pce-create.psi";
+            const uint32_t     ssize  = 128u << dsz->sector_len;
+            const size_t       total  = (size_t) dsz->tracks * dsz->sides * dsz->sectors * ssize;
+            uint8_t           *data   = (uint8_t *) malloc(total);
+            unsigned           bad    = 0;
+            uint8_t           *p      = data;
+
+            for (int c = 0; c < dsz->tracks; c++)
+                for (int h = 0; h < dsz->sides; h++)
+                    for (int s = 1; s <= dsz->sectors; s++)
+                        for (uint32_t k = 0; k < ssize; k++)
+                            *(p++) = create_test_byte(c, h, s, k);
+
+            CHECK(fmt ? pri_create(path, data, dsz) : psi_create(path, data, dsz));
+            free(data);
+
+            test_hw_t b;
+            fdc_t     f;
+            setup(&b, &f);
+            d86f_setup(&drives[0]);
+            strcpy(drives[0].image_path, path);
+            if (fmt)
+                pri_load(&drives[0], (char *) path);
+            else
+                psi_load(&drives[0], (char *) path);
+            CHECK(drives[0].local != NULL);
+            if (drives[0].local == NULL)
+                continue;
+            fdc_prep_drive(&b, &f, dsz->data_rate != 2, setups[i].drive, 0, 0);
+            if (setups[i].ccr == 0x03)
+                f.flags &= ~FDC_FLAG_PS2; /* The PS/2 CCR has no 1 Mbps rate. */
+            fdc_write(0x3f7, setups[i].ccr, &f);
+
+            const int cyls[4] = { 0, 1, dsz->tracks / 2, dsz->tracks - 1 };
+            for (int ci = 0; ci < 4; ci++) {
+                const int c = cyls[ci];
+                fdc_seek_cyl(&b, 0, (unsigned) c);
+                for (int h = 0; h < dsz->sides; h++) {
+                    for (int s = 1; s <= dsz->sectors; s++) {
+                        uint8_t st[3] = { 0xff, 0xff, 0xff };
+                        memset(buf, 0, sizeof(buf));
+                        if (!fdc_read_sector(&b, 0, 1, 0, (uint8_t) c, (uint8_t) h, (uint8_t) s,
+                                             (uint8_t) dsz->sector_len, st, buf, ssize) ||
+                            (st[0] & 0xc0) || st[1] || st[2]) {
+                            if (!bad)
+                                printf("  c%d h%d s%d st %02x %02x %02x\n", c, h, s, st[0], st[1], st[2]);
+                            bad++;
+                            continue;
+                        }
+                        for (uint32_t k = 0; k < ssize; k++) {
+                            if (buf[k] != create_test_byte(c, h, s, k)) {
+                                bad++;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            if (bad)
+                printf("create %s size %d: %u bad sectors\n", fmt ? "PRI" : "PSI", i, bad);
+            CHECK(bad == 0);
+
+            if (fmt)
+                pri_close(&drives[0]);
+            else
+                psi_close(&drives[0]);
+            remove(path);
+        }
+    }
+}
+
 int
 main(int argc, char **argv)
 {
@@ -2372,6 +2470,7 @@ main(int argc, char **argv)
     test_flux_formats();
     test_review_regressions();
     test_vbr_helpers();
+    test_create_images();
 
     const char *mpp_psi_path = NULL;
     for (int i = 1; i < argc; i++) {

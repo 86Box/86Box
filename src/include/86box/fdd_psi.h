@@ -17,4 +17,7 @@
 extern void psi_load(void *priv, char *fn);
 extern void psi_close(void *priv);
 
+struct disk_size_t;
+extern int psi_create(const char *fn, const uint8_t *data, const struct disk_size_t *ds);
+
 #endif /* EMU_FLOPPY_PSI_H */

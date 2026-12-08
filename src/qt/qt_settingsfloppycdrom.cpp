@@ -191,6 +191,8 @@ SettingsFloppyCDROM::SettingsFloppyCDROM(QWidget *parent)
 
     scFloppyType                    = new SettingsCompleter(ui->comboBoxFloppyType, nullptr);
     scCDROMType                     = new SettingsCompleter(ui->comboBoxCDROMType, nullptr);
+    connect(ui->comboBoxCDROMType, &QComboBox::currentTextChanged,
+            ui->comboBoxCDROMType, &QComboBox::setToolTip);
 
     floppy_disabled_icon = QIcon(":/settings/qt/icons/floppy_disabled.ico");
     floppy_525_icon      = QIcon(":/settings/qt/icons/floppy_525.ico");

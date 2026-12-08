@@ -241,6 +241,9 @@ add_library(ui STATIC
     qt_singlekeyseqedit.cpp
     qt_singlekeyseqedit.hpp
 
+    qt_elidingcombobox.cpp
+    qt_elidingcombobox.hpp
+
     qt_filefield.cpp
     qt_filefield.hpp
     qt_filefield.ui

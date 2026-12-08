@@ -183,7 +183,7 @@ video_cards[] = {
     { .device = &et4000w32p_vlb_device,                         .flags = VIDEO_FLAG_TYPE_NONE      },
     /* PCI */
 #ifdef RDV2X_RESEARCH_CARD
-    { .device = &verite_v1000_device,                          .flags = VIDEO_FLAG_TYPE_SPECIAL   },
+    { .device = &verite_v1000_device,                           .flags = VIDEO_FLAG_TYPE_SPECIAL   },
     { .device = &verite_v2200_research_device,                  .flags = VIDEO_FLAG_TYPE_SPECIAL   },
 #endif
     { .device = &voodoo_banshee_pci_device,                     .flags = VIDEO_FLAG_TYPE_SEC       },
@@ -212,7 +212,7 @@ video_cards[] = {
     { .device = &gd5480_pci_device,                             .flags = VIDEO_FLAG_TYPE_NONE      },
 #ifdef RDV2X_RESEARCH_CARD
     { .device = &verite_diamond_s220_device,                    .flags = VIDEO_FLAG_TYPE_SPECIAL   },
-    { .device = &verite_hercules_thriller3d_device,              .flags = VIDEO_FLAG_TYPE_SPECIAL   },
+    { .device = &verite_hercules_thriller3d_device,             .flags = VIDEO_FLAG_TYPE_SPECIAL   },
 #endif
     { .device = &mga_impression_plus_pci_device,                .flags = VIDEO_FLAG_TYPE_NONE      },
     { .device = &millennium_device,                             .flags = VIDEO_FLAG_TYPE_SEC       },

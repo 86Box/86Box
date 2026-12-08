@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-02 17:56+0000\n"
+"PO-Revision-Date: 2026-12-08 13:09+0000\n"
 "Last-Translator: DimMan88 <dimman88@hotmail.com>\n"
 "Language-Team: Greek <https://weblate.86box.net/projects/86box/86box/el/>\n"
 "Language: el-GR\n"
@@ -96,32 +96,8 @@ msgstr "&Συντελεστής κλίμακας παραθύρου"
 msgid "&0.5x"
 msgstr "&0.5x"
 
-msgid "&1x"
-msgstr "&1x"
-
 msgid "1.&5x"
 msgstr "1.&5x"
-
-msgid "&2x"
-msgstr "&2x"
-
-msgid "&3x"
-msgstr "&3x"
-
-msgid "&4x"
-msgstr "&4x"
-
-msgid "&5x"
-msgstr "&5x"
-
-msgid "&6x"
-msgstr "&6x"
-
-msgid "&7x"
-msgstr "&7x"
-
-msgid "&8x"
-msgstr "&8x"
 
 msgid "Fi&lter method"
 msgstr "Τύ&πος φιλτραρίσματος"
@@ -208,130 +184,151 @@ msgid "Disable pixel and line doubling"
 msgstr "Απενεργοποίηση διπλασιασμού pixel και γραμμών"
 
 msgid "Video capture card"
-msgstr ""
+msgstr "Κάρτα καταγραφής βίντεο"
 
 msgid "Video input"
-msgstr ""
+msgstr "Είσοδος βίντεο"
 
 msgid "Source:"
-msgstr ""
+msgstr "Πηγή:"
 
 msgid "Field standard:"
-msgstr ""
+msgstr "Πρότυπο πεδίου:"
 
 msgid "RF channel:"
-msgstr ""
+msgstr "Κανάλι RF:"
 
 msgid "The channel TV tuners receive the video input on, as an RF modulator of the standard's region would output it, when no TV stations are set up."
 msgstr ""
+"Το κανάλι στο οποίο οι δέκτες τηλεόρασης λαμβάνουν την είσοδο βίντεο, όπως "
+"θα την εξέπεμπε ένας διαμορφωτής ραδιοσυχνοτήτων (RF modulator) της περιοχής "
+"του εκάστοτε προτύπου, όταν δεν έχουν ρυθμιστεί τηλεοπτικοί σταθμοί."
 
 msgid "Aspect ratio:"
-msgstr ""
+msgstr "Αναλογία εικόνας:"
 
 msgid "How pictures from images, video files and streams are fitted into the 4:3 video frame."
 msgstr ""
+"Πώς προσαρμόζονται οι εικόνες από αρχεία εικόνας, αρχεία βίντεο και ροές στο "
+"κάδρο βίντεο αναλογίας 4:3."
 
 msgid "Letterbox"
-msgstr ""
+msgstr "Διατήρηση αναλογιών με μαύρα περιθώρια"
 
 msgid "Stretch to 4:3"
-msgstr ""
+msgstr "Τέντωμα σε 4:3"
 
 msgid "Stretch to 16:9 with letterbox"
-msgstr ""
+msgstr "Τέντωμα σε 16:9 με μαύρα περιθώρια"
 
 msgid "Image file:"
-msgstr ""
+msgstr "Αρχείο εικόνας:"
 
 msgid "Video file:"
-msgstr ""
+msgstr "Αρχείο βίντεο:"
 
 msgid "Stream URL:"
-msgstr ""
+msgstr "Ροή URL:"
 
 msgid "TV stations:"
-msgstr ""
+msgstr "Σταθμοί TV:"
 
 msgid "TV Stations…"
-msgstr ""
+msgstr "Σταθμοί TV…"
 
 msgid "Test pattern"
-msgstr ""
+msgstr "Δοκιμαστικό μοτίβο"
 
 msgid "Image"
-msgstr ""
+msgstr "Εικόνα"
 
 msgid "Local video"
-msgstr ""
+msgstr "Τοπικό βίντεο"
 
 msgid "Raw YUYV file"
-msgstr ""
+msgstr "Ακατέργαστο αρχείο YUYV"
 
 msgid "NTSC-Japan (NTSC-M-JP)"
-msgstr ""
+msgstr "NTSC-Japan (NTSC-M-JP)"
 
 msgid "%1 (%L2 fields/s)"
-msgstr ""
+msgstr "%1 (%L2 πεδία/δευτ.)"
 
 msgid "Images"
-msgstr ""
+msgstr "Εικόνες"
 
 msgid "Virtual TV stations received by emulated TV tuners,\nsuch as the ones on the 3dfx Voodoo3 3500 TV and Bt848 cards."
 msgstr ""
+"Εικονικοί τηλεοπτικοί σταθμοί που λαμβάνονται από εξομοιωμένους δέκτες "
+"τηλεόρασης,\n"
+"όπως αυτοί των καρτών 3dfx Voodoo3 3500 TV και Bt848."
 
 msgid "Raw YUYV video"
-msgstr ""
+msgstr "Ακατέργαστο βίντεο YUYV"
 
 msgid "Video files"
-msgstr ""
+msgstr "Αρχεία βίντεο"
 
 msgid "Channel %1"
-msgstr ""
+msgstr "Κανάλι%1"
 
 msgid "Cable %1"
-msgstr ""
+msgstr "Καλωδιακή %1"
 
 msgid "TV Stations"
-msgstr ""
+msgstr "Τηλεοπτικοί σταθμοί"
 
 msgid "Stations broadcast to the emulated TV tuners of this machine, on the channels of the video standard set in the video input settings. Video files and network streams are decoded with FFmpeg. With no stations, the video input is broadcast on its RF channel."
 msgstr ""
+"Σταθμοί που εκπέμπουν στους εξομοιωμένους δέκτες τηλεόρασης αυτής της "
+"εικονικής μηχανής, στα κανάλια του προτύπου βίντεο που έχει οριστεί στις "
+"ρυθμίσεις εισόδου βίντεο. Τα αρχεία βίντεο και οι ροές δικτύου "
+"αποκωδικοποιούνται με το FFmpeg. Όταν δεν υπάρχουν σταθμοί, η είσοδος βίντεο "
+"εκπέμπεται στο κανάλι ραδιοσυχνοτήτων της."
 
 msgid "%1 (not in this standard)"
-msgstr ""
+msgstr "%1 (εκτός αυτού του προτύπου)"
 
 msgid "Video file"
-msgstr ""
+msgstr "Αρχείο βίντεο"
 
 msgid "Image file"
-msgstr ""
+msgstr "Αρχείο εικόνας"
 
 msgid "Color bars, or #RRGGBB for a plain color"
-msgstr ""
+msgstr "Χρωματικές μπάρες ή #RRGGBB για συμπαγές χρώμα"
 
 msgid "The video input set in the display settings"
-msgstr ""
+msgstr "Η είσοδος βίντεο που έχει οριστεί στις ρυθμίσεις οθόνης"
 
 msgid "Select image"
-msgstr ""
+msgstr "Επιλογή εικόνας"
 
 msgid "Select video file"
-msgstr ""
+msgstr "Επιλογή αρχείου βίντεο"
 
 msgid "Two stations are on %1. Give each station its own channel."
 msgstr ""
+"Δύο σταθμοί είναι ρυθμισμένοι στο %1. Δώστε σε κάθε σταθμό το δικό του "
+"κανάλι."
 
 msgid "%1 and %2 are on the same frequency. Give each station its own frequency."
 msgstr ""
+"Τα %1 και %2 είναι στην ίδια συχνότητα. Ορίστε διαφορετική συχνότητα για "
+"κάθε σταθμό."
 
 msgid "The station on %1 has nothing to broadcast. Choose its file, stream or image."
 msgstr ""
+"Ο σταθμός στο %1 δεν έχει περιεχόμενο προς εκπομπή. Επιλέξτε το αρχείο, τη "
+"ροή ή την εικόνα του."
 
 msgid "The test pattern on %1 takes a color as #RRGGBB, or nothing for color bars."
 msgstr ""
+"Το πρότυπο δοκιμής στο %1 δέχεται ένα χρώμα σε μορφή #RRGGBB ή κενό για "
+"χρωματικές μπάρες."
 
 msgid "The station on %1: %2"
-msgstr ""
+msgstr "Ο σταθμός στο %1: %2"
 
 msgid "&Media"
 msgstr "&Μέσα"
@@ -690,13 +687,16 @@ msgid "Keyboard:"
 msgstr "Πληκτρολόγιο:"
 
 msgid "Key repeat:"
-msgstr ""
+msgstr "Επανάληψη πλήκτρου:"
 
 msgid "Whether held keys repeat as the emulated keyboard repeats them, on emulated time, or as the host's key repeat sends them."
 msgstr ""
+"Εάν τα πατημένα πλήκτρα θα επαναλαμβάνονται όπως τα επαναλαμβάνει το "
+"εξομοιωμένο πληκτρολόγιο, βάσει του χρόνου εξομοίωσης, ή όπως τα στέλνει η "
+"επανάληψη πλήκτρων του κεντρικού υπολογιστή."
 
 msgid "Emulated keyboard"
-msgstr ""
+msgstr "Εξομοιωμένο πληκτρολόγιο"
 
 msgid "Keyboard"
 msgstr "Πληκτρολόγιο"
@@ -777,64 +777,72 @@ msgid "YMFM (faster)"
 msgstr "YMFM (γρήγορο)"
 
 msgid "FM Radio Stations"
-msgstr ""
+msgstr "Ραδιοφωνικοί σταθμοί FM"
 
 msgid "Stations broadcast to the emulated FM tuners of this machine. Audio files and network streams are decoded with FFmpeg (set in the video input settings)."
 msgstr ""
+"Σταθμοί που εκπέμπουν στους εξομοιωμένους δέκτες FM αυτής της εικονικής "
+"μηχανής. Τα αρχεία ήχου και οι ροές δικτύου αποκωδικοποιούνται με το FFmpeg ("
+"ορίζεται στις ρυθμίσεις εισόδου βίντεο)."
 
 msgid "Frequency (MHz)"
-msgstr ""
+msgstr "Συχνότητα (MHz)"
 
 msgid "Program"
-msgstr ""
+msgstr "Πρόγραμμα"
 
 msgid "Stereo"
-msgstr ""
+msgstr "Στερεοφωνικό"
 
 msgid "&Add"
-msgstr ""
+msgstr "&Προσθήκη"
 
 msgid "Audio file"
-msgstr ""
+msgstr "Αρχείο ήχου"
 
 msgid "Network stream"
-msgstr ""
+msgstr "Ροή δικτύου"
 
 msgid "Video input audio"
-msgstr ""
+msgstr "Ήχος εισόδου βίντεο"
 
 msgid "Test tone"
-msgstr ""
+msgstr "Τόνος δοκιμής"
 
 msgid "Audio or video file"
-msgstr ""
+msgstr "Αρχείο ήχου ή βίντεο"
 
 msgid "Stream URL (http://, https://, rtp://…)"
-msgstr ""
+msgstr "Διεύθυνση URL ροής (http://, https://, rtp://…)"
 
 msgid "Audio of the video input set in the display settings"
-msgstr ""
+msgstr "Ο ήχος της εισόδου βίντεο που έχει οριστεί στις ρυθμίσεις οθόνης"
 
 msgid "Tone frequency in Hz (1000 if empty)"
-msgstr ""
+msgstr "Συχνότητα τόνου σε Hz (1000 αν αφεθεί κενό)"
 
 msgid "Select audio file"
-msgstr ""
+msgstr "Επιλογή αρχείου ήχου"
 
 msgid "Two stations are on %1 MHz. Give each station its own frequency."
 msgstr ""
+"Δύο σταθμοί βρίσκονται στα %1 MHz. Ορίστε για κάθε σταθμό τη δική του "
+"συχνότητα."
 
 msgid "The station on %1 MHz has no file or stream to play."
-msgstr ""
+msgstr "Ο σταθμός στα %1 MHz δεν έχει αρχείο ή ροή προς αναπαραγωγή."
 
 msgid "FM radio stations:"
-msgstr ""
+msgstr "Ραδιοφωνικοί σταθμοί FM:"
 
 msgid "FM Radio…"
-msgstr ""
+msgstr "Ραδιόφωνο FM…"
 
 msgid "Virtual FM radio stations received by emulated FM tuners,\nsuch as the one on the 3dfx Voodoo3 3500 TV (NTSC)."
 msgstr ""
+"Εικονικοί ραδιοφωνικοί σταθμοί FM που λαμβάνονται από εξομοιωμένους δέκτες "
+"FM,\n"
+"όπως αυτός της κάρτας 3dfx Voodoo3 3500 TV (NTSC)."
 
 msgid "Internal LPT ECP DMA:"
 msgstr "Εσωτερικό LPT ECP DMA:"
@@ -5211,12 +5219,6 @@ msgstr "Προσαρμοσμένο μέγεθος:"
 msgid "None (blank)"
 msgstr "Κανένα (κενό)"
 
-msgid "FAT16"
-msgstr "FAT16"
-
-msgid "FAT32"
-msgstr "FAT32"
-
 msgid "Format:"
 msgstr "Μορφοποίηση:"
 
@@ -5331,7 +5333,7 @@ msgid "&Use Host Floppy Drive"
 msgstr ""
 
 msgid "Drive not empty"
-msgstr ""
+msgstr "Ο οδηγός δεν είναι κενός"
 
 msgid "The drive must be empty to add a blank disc."
 msgstr ""
@@ -5364,19 +5366,19 @@ msgid "Second host bridge"
 msgstr ""
 
 msgid "AGP bridge"
-msgstr ""
+msgstr "Γέφυρα AGP"
 
 msgid "ISA/LPC bridge"
-msgstr ""
+msgstr "Γέφυρα ISA/LPC"
 
 msgid "Power management"
-msgstr ""
+msgstr "Διαχείριση ενέργειας"
 
 msgid "USB controller"
-msgstr ""
+msgstr "Ελεγκτής USB"
 
 msgid "AGP card"
-msgstr ""
+msgstr "Κάρτα AGP"
 
 msgid "Add-in card"
 msgstr ""
@@ -6264,4 +6266,19 @@ msgid "A02 (European)"
 msgstr ""
 
 msgid "FM radio"
+msgstr ""
+
+msgid "Odd raster brightness (200-line mode)"
+msgstr ""
+
+msgid "Linear interpolation (200-line graphics)"
+msgstr ""
+
+msgid "0% (black)"
+msgstr ""
+
+msgid "OpenAL Soft on %1"
+msgstr ""
+
+msgid "Hardware Monitor"
 msgstr ""

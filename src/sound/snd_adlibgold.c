@@ -711,7 +711,8 @@ adgold_write(uint16_t addr, uint8_t val, void *priv)
                 default:
                     break;
             }
-            adgold->adgold_mma_regs[0][adgold->adgold_mma_addr] = val;
+            if (adgold->adgold_mma_addr < 0xe)
+                adgold->adgold_mma_regs[0][adgold->adgold_mma_addr] = val;
             if ((adgold->adgold_mma_addr == 0x9) || (adgold->adgold_mma_addr == 0xc))
                 adgold_mma_rec_update(adgold);
             adgold_mma_follow_rate(adgold);
@@ -803,8 +804,10 @@ adgold_read(uint16_t addr, void *priv)
 
         case 3:
             if (adgold->adgold_38x_state) {
-                if (adgold->adgold_38x_addr >= 0x19)
+                if (adgold->adgold_38x_addr >= 0x19) {
                     temp = 0xff;
+                    break;
+                }
                 switch (adgold->adgold_38x_addr) {
                     case 0x00: /*Control/ID*/
                         if (adgold->surround_enabled)
@@ -828,8 +831,10 @@ adgold_read(uint16_t addr, void *priv)
             adgold_update_irq_status(adgold);
             break;
         case 5:
-            if (adgold->adgold_mma_addr >= 0xf)
+            if (adgold->adgold_mma_addr >= 0xf) {
                 temp = 0xff;
+                break;
+            }
             switch (adgold->adgold_mma_addr) {
                 case 6: /*Timer 2 low*/
                     adgold->adgold_mma.timer2_read = adgold->adgold_mma.timer2_count;
@@ -865,7 +870,7 @@ adgold_read(uint16_t addr, void *priv)
             }
             break;
         case 7:
-            if (adgold->adgold_mma_addr >= 0xf)
+            if (adgold->adgold_mma_addr >= 0xe)
                 temp = 0xff;
             else if (adgold->adgold_mma_addr == 0xb) /* PCM data (the record FIFO) */
                 temp = adgold_mma_fifo_read(adgold, 1);
