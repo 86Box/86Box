@@ -68,6 +68,7 @@ int  music_pos_global                   = 0;
 int  ym2151_pos_global                  = 0;
 int  wavetable_pos_global               = 0;
 int  sound_gain                         = 0;
+int  cms_legacy                         = 0;
 char sound_output_device[512]           = { 0 };
 
 static void sound_stream_load_gains(void);

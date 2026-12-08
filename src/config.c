@@ -1186,6 +1186,9 @@ load_sound(void)
         fm_driver = FM_DRV_NUKED;
     }
 
+    p          = ini_section_get_string(cat, "cms_driver", "saasound");
+    cms_legacy = !strcmp(p, "legacy");
+
     memset(sound_input_dev_name, '\0', sizeof(sound_input_dev_name));
     p = ini_section_get_string(cat, "sound_input_dev_name", "");
     if (strlen(p) > 511)
@@ -4295,6 +4298,11 @@ save_sound(void)
         ini_section_delete_var(cat, "fm_driver");
     else
         ini_section_set_string(cat, "fm_driver", "ymfm");
+
+    if (cms_legacy)
+        ini_section_set_string(cat, "cms_driver", "legacy");
+    else
+        ini_section_delete_var(cat, "cms_driver");
 
     /* These were moved to the global configuration. */
     ini_section_delete_var(cat, "sound_backend");
