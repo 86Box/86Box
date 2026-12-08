@@ -281,8 +281,6 @@ static const double es488_att_2dbstep_4bits[] = {
 
 // clang-format on
 
-double low_fir_sb16_coef[SB16_NCoef];
-
 #ifdef ENABLE_SB_DSP_LOG
 int sb_dsp_do_log = ENABLE_SB_DSP_LOG;
 
@@ -302,44 +300,6 @@ sb_dsp_log(const char *fmt, ...)
 #endif
 
 #define ESSreg(reg) (dsp)->ess_regs[reg - 0xA0]
-
-static __inline double
-sinc(double x)
-{
-    return sin(M_PI * x) / (M_PI * x);
-}
-
-static void
-recalc_sb16_filter(const int playback_freq)
-{
-    /* Cutoff frequency = playback / 2 */
-    int          n;
-    /* The host rate follows the playback rate, so there is nothing above the cutoff to remove. */
-    const double fC = 0.5;
-
-    (void) playback_freq;
-
-    for (n = 0; n < SB16_NCoef; n++) {
-        /* Blackman window */
-        const double w = 0.42 - (0.5 * cos((2.0 * n * M_PI) / (double) (SB16_NCoef - 1))) +
-                     (0.08 * cos((4.0 * n * M_PI) / (double) (SB16_NCoef - 1)));
-        /* Sinc filter */
-        const double h = sinc(2.0 * fC * ((double) n - ((double) (SB16_NCoef - 1) / 2.0)));
-
-        /* Create windowed-sinc filter */
-        low_fir_sb16_coef[n] = w * h;
-    }
-
-    low_fir_sb16_coef[(SB16_NCoef - 1) / 2] = 1.0;
-
-    double gain = 0.0;
-    for (n = 0; n < SB16_NCoef; n++)
-        gain += low_fir_sb16_coef[n];
-
-    /* Normalise filter, to produce unity gain */
-    for (n = 0; n < SB16_NCoef; n++)
-        low_fir_sb16_coef[n] /= gain;
-}
 
 static void
 sb_irq_update_pic(void *priv, const int set)
@@ -1213,12 +1173,7 @@ sb_dsp_setdma16_translate(sb_dsp_t *dsp, const int translate)
 static void
 sb_ess_update_reg_a2(sb_dsp_t *dsp, const uint8_t val)
 {
-    const double freq  = (7160000.0 / (256.0 - ((double) val))) * 41.0;
-    const int    temp  = (int) freq;
     ESSreg(0xA2) = val;
-
-    if (dsp->sb_freq != temp)
-        recalc_sb16_filter(temp);
 }
 
 /* TODO: Investigate ESS cards' filtering on real hardware as well.
@@ -1844,8 +1799,6 @@ sb_exec_command(sb_dsp_t *dsp)
             temp                          = 256 - dsp->sb_data[0];
             temp                          = 1000000 / temp;
             sb_dsp_log("Sample rate - %ihz (%f)\n", temp, dsp->sblatcho);
-            if ((dsp->sb_freq != temp) && (dsp->sb_type >= SB16_DSP_404))
-                recalc_sb16_filter(temp);
             dsp->sb_freq = temp;
             if (IS_ESS(dsp)) {
                 sb_ess_update_filter_freq(dsp);
@@ -1875,21 +1828,12 @@ sb_exec_command(sb_dsp_t *dsp)
             } else if (dsp->sb_type >= SB16_DSP_404) {
                 dsp->sblatcho = (double) ((double) TIMER_USEC * (1000000.0 / (double) (dsp->sb_data[1] + (dsp->sb_data[0] << 8))));
                 sb_dsp_log("Sample rate - %ihz (%f)\n", dsp->sb_data[1] + (dsp->sb_data[0] << 8), dsp->sblatcho);
-                temp          = dsp->sb_freq;
                 dsp->sb_freq  = dsp->sb_data[1] + (dsp->sb_data[0] << 8);
                 dsp->sb_timeo = 256 + dsp->sb_freq;
                 dsp->sblatchi = dsp->sblatcho;
-                dsp->sb_timei = dsp->sb_timeo;
-                if (dsp->sb_freq != temp)
-                    recalc_sb16_filter(dsp->sb_freq);
+                dsp->sb_timei          = dsp->sb_timeo;
                 dsp->sb_8051_ram[0x13] = dsp->sb_freq & 0xff;
                 dsp->sb_8051_ram[0x14] = (dsp->sb_freq >> 8) & 0xff;
-            } else if (IS_ESS(dsp)) {
-                const double freq  = (7160000.0 / (256.0 - ((double) dsp->sb_data[0]))) * 41.0;
-                const int    temp  = (int) freq;
-
-                if (dsp->sb_freq != temp)
-                    recalc_sb16_filter(temp);
             }
             break;
         case 0x45: /* Continue Auto-Initialize DMA, 8-bit */
@@ -2876,16 +2820,8 @@ sb_dsp_init(sb_dsp_t *dsp, int type, int subtype, void *parent)
     timer_add(&dsp->irq_timer, sb_dsp_irq_poll, dsp, 0);
     timer_add(&dsp->irq16_timer, sb_dsp_irq16_poll, dsp, 0);
 
-    if (IS_ESS(dsp))
-        /* Initialize ESS filter to 8 kHz. This will be recalculated when a set frequency command is
-           sent. */
-        recalc_sb16_filter(8000 * 2);
-    else {
+    if (!IS_ESS(dsp))
         timer_add(&dsp->irq16_timer, sb_dsp_irq16_poll, dsp, 0);
-        /* Initialise SB16 filter to same cutoff as 8-bit SBs (3.2 kHz). This will be recalculated when
-           a set frequency command is sent. */
-        recalc_sb16_filter(3200 * 2);
-    }
 
     /* Initialize SB16 8051 RAM and ASP internal RAM */
     memset(dsp->sb_8051_ram, 0x00, sizeof(dsp->sb_8051_ram));
