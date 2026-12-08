@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-08 05:34+0000\n"
+"PO-Revision-Date: 2026-12-08 05:36+0000\n"
 "Last-Translator: Mika Zhang <3404433734@qq.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
@@ -1326,23 +1326,23 @@ msgid "PCMCIA"
 msgstr "PCMCIA"
 
 msgid "PC Card controller (Cirrus Logic CL-PD6722, ISA, ports 3E0h-3E1h)"
-msgstr "PC卡控制器（Cirrus Logic CL-PD6722，ISA，端口3E0h-3E1h）"
+msgstr "PC 卡 (PCMCIA) 控制器 (Cirrus Logic CL-PD6722, ISA, 端口 3E0h-3E1h)"
 
 msgid "An Intel 82365SL-compatible PC Card (PCMCIA) controller with two sockets, as found in laptops and on PC Card adapter cards.\nDOS card and socket services, Windows 95/98 and Linux (i82365) find it."
 msgstr ""
-"带有两个插槽的Intel "
-"82365SL兼容PC卡（PCMCIA）控制器，常见于笔记本电脑和PC卡转接卡。\n"
-"DOS下的Card Services和Socket Services、Windows 95/"
-"98以及Linux（i82365）驱动均可识别该控制器。"
+"带有两个插槽的 Intel 82365SL 兼容PC卡 (PCMCIA) 控制器，常见于笔记本电脑和 PC "
+"卡转接卡。\n"
+"DOS 下的 Card Services 和 Socket Services、Windows 95/98 以及 Linux (i82365) "
+"驱动均可识别该控制器。"
 
 msgid "Network:"
-msgstr "网络："
+msgstr "网络:"
 
 msgid "Socket %1"
 msgstr "插槽 %1"
 
 msgid "Socket %1: %2"
-msgstr "插槽 %1：%2"
+msgstr "插槽 %1: %2"
 
 msgid "Other devices"
 msgstr "其他设备"
