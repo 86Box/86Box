@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-08 05:34+0000\n"
+"PO-Revision-Date: 2026-12-08 05:36+0000\n"
 "Last-Translator: bozoscum <bozoscum@users.noreply.weblate.86box.net>\n"
 "Language-Team: Chinese (Traditional Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hant/>\n"
@@ -6107,7 +6107,7 @@ msgid "16-bit (bottom pins closed - AT-class 16-bit slots only)"
 msgstr "16 位元 (底端針腳閉接，只用於 AT 級 16 位元插槽)"
 
 msgid "A00 (Japanese)"
-msgstr ""
+msgstr "A00 (日文)"
 
 msgid "A02 (European)"
 msgstr ""
