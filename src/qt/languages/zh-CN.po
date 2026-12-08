@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-08 05:36+0000\n"
+"PO-Revision-Date: 2026-12-08 05:37+0000\n"
 "Last-Translator: Mika Zhang <3404433734@qq.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
@@ -1517,7 +1517,7 @@ msgid "MO images"
 msgstr "MO 盘 (磁光盘) 镜像"
 
 msgid "MD DATA images"
-msgstr "MD DATA镜像"
+msgstr "MD DATA 镜像"
 
 msgid "&MD DATA %1 (%2): %3"
 msgstr "MD DATA(&M) %1 (%2): %3"
@@ -1577,7 +1577,7 @@ msgid "Unsupported Hardware"
 msgstr "不支持的硬件"
 
 msgid "Hardware in this machine profile is not supported by this current build of 86Box."
-msgstr "设备配置文件中的部分硬件不受当前版本86Box支持。"
+msgstr "设备配置文件中的部分硬件不受当前版本 86Box 支持。"
 
 msgid "(and %i others)"
 msgstr "(还有 %i 项)"
@@ -1840,7 +1840,7 @@ msgid "20 MB (4-head)"
 msgstr "20 MB (4 磁头)"
 
 msgid "Graphics GDC clock (SW2-8)"
-msgstr "图形GDC时钟 (SW2-8)"
+msgstr "图形 GDC 时钟 (SW2-8)"
 
 msgid "2.5 MHz"
 msgstr "2.5 MHz"
@@ -1852,7 +1852,7 @@ msgid "Monitor in sleep mode"
 msgstr "显示器处于睡眠状态"
 
 msgid "GLSL shaders"
-msgstr "GLSL着色器"
+msgstr "GLSL 着色器"
 
 msgid "You are loading an unsupported configuration"
 msgstr "正在加载不受支持的配置"
