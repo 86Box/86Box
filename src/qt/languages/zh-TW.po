@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-08 07:18+0000\n"
+"PO-Revision-Date: 2026-12-08 07:25+0000\n"
 "Last-Translator: bozoscum <bozoscum@users.noreply.weblate.86box.net>\n"
 "Language-Team: Chinese (Traditional Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hant/>\n"
@@ -6089,7 +6089,7 @@ msgid "Odd raster brightness (200-line mode)"
 msgstr "奇數掃描行亮度 (200 行模式)"
 
 msgid "Linear interpolation (200-line graphics)"
-msgstr ""
+msgstr "線性插補 (200 行圖形模式)"
 
 msgid "0% (black)"
 msgstr "0% (黑)"
