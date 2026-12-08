@@ -3095,8 +3095,7 @@ pc98_display_frequency_out(uint16_t port, uint8_t val, void *priv)
     /* Later PC-98 monitor-frequency selector. Bits 0..1 are writable;
      * bit 7 stays low. */
     d->display_frequency = val & 3u;
-    if (d->video)
-        d->video->display_freq = d->display_frequency;
+    pc9801_video_set_display_freq(d->video_dev, d->display_frequency);
 }
 
 static uint8_t
@@ -3370,8 +3369,7 @@ pc98_mb_reset(void *priv)
 {
     pc98_mb_t *d = (pc98_mb_t *) priv;
     d->sdip_bank = d->display_frequency = 0;
-    if (d->video)
-        d->video->display_freq = 0;
+    pc9801_video_set_display_freq(d->video_dev, 0);
 
     /* Abort on the old physical route before the wrapper loses its route pin.
      * Motors remain off until firmware starts them after fdd_reset(). */
