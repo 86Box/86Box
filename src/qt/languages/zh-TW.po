@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-08 06:24+0000\n"
+"PO-Revision-Date: 2026-12-08 06:40+0000\n"
 "Last-Translator: bozoscum <bozoscum@users.noreply.weblate.86box.net>\n"
 "Language-Team: Chinese (Traditional Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hant/>\n"
@@ -5813,7 +5813,7 @@ msgid "Serial/parallel adapter"
 msgstr "序列/並列轉接器"
 
 msgid "Clock option"
-msgstr "時鐘選配"
+msgstr "時鐘配件"
 
 msgid "Japanese (Font 16)"
 msgstr "日文 (16 點陣字)"
@@ -5963,19 +5963,19 @@ msgid "4-bit"
 msgstr "4 位元"
 
 msgid "Columns"
-msgstr ""
+msgstr "列數"
 
 msgid "Rows"
-msgstr ""
+msgstr "行數"
 
 msgid "Blue"
-msgstr ""
+msgstr "藍色"
 
 msgid "Dot spacing"
-msgstr ""
+msgstr "點距"
 
 msgid "Panel"
-msgstr ""
+msgstr "面板"
 
 msgid "Dark background, bright text"
 msgstr ""
