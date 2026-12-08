@@ -45,7 +45,8 @@
 #include <86box/plat.h>
 #include <86box/plat_unused.h>
 
-#define PC98_PIT_CLOCK 1996800u
+#define PC98_PIT_CLOCK_8M  1996800u /* X1 / 16, 8 MHz position */
+#define PC98_PIT_CLOCK_10M 2457600u /* X1 / 13, 10 MHz position */
 #define PC98_FDC_IRQ   11 /* slave 8259 IR3 */
 #define PC98_FDC_DMA   2
 
@@ -818,12 +819,30 @@ pc98_rs_line(void *opaque, int level)
  * (cleared on close) - the same file-local context pattern as ppi_ctx_*. */
 static pc98_mb_t *pc98_baud_mb;
 
+/* MOD (port 42h bit 5) and BDA 0501h bit 7 select the system clock family.
+ * The 8 MHz position clocks the 8253 at X1/16 = 1.9968 MHz and the 10 MHz
+ * position at X1/13 = 2.4576 MHz.  Only the 286/V30 stock speeds select
+ * a family; anything else keeps the 8 MHz default. */
+static uint32_t
+pc98_pit_clock(void)
+{
+    uint32_t rspeed = (cpu_s && (cpu_s->cpu_type <= CPU_286)) ? cpu_s->rspeed : 0u;
+
+    switch (rspeed) {
+        case 10000000:
+            return PC98_PIT_CLOCK_10M;
+        case 8000000:
+        default:
+            return PC98_PIT_CLOCK_8M;
+    }
+}
+
 static void
 pc98_rs_baud_load(uint8_t new_m, int new_count)
 {
     (void) new_m;
     if (pc98_baud_mb != NULL)
-        i8251_set_clock(pc98_baud_mb->usart_rs, (double) PC98_PIT_CLOCK / (double) new_count);
+        i8251_set_clock(pc98_baud_mb->usart_rs, (double) pc98_pit_clock() / (double) new_count);
 }
 
 /* The uPD4990A counts the day of the week on its own; derive it from the
@@ -1059,15 +1078,17 @@ pc98_ppi_read_cb(void *opaque, unsigned port)
             /* Port B (42h) is the system-type register:
              *   D7 = 1, D6 = 0, D5 = MOD, D4 = SW13, D3 = SW18,
              *   D2 = BSY, D1 = ACPU, D0 = 0
-             * MOD is the system clock family (0: 10 MHz, 1: 8 MHz).  The board
-             * clocks its 8253 from 1.9968 MHz, which is the 8 MHz family, so MOD
-             * has to say 8 MHz or the firmware's timing constants disagree with
-             * the PIT it is actually counting.  BSY is the printer BUSY input and
-             * is active low, so no printer reads as not busy. ACPU reflects
-             * the CPU the board is switched to, so an 8086-class selection
-             * reports itself as such. */
+             * MOD is the system clock family (0: 10 MHz, 1: 8 MHz) and
+             * selects the PIT input clock: the 8 MHz position clocks it at
+             * X1/16 (1.9968 MHz), the 10 MHz position at X1/13 (2.4576 MHz).
+             * Both follow the selected CPU clock, so the firmware's timing
+             * constants match the PIT it is actually counting.  BSY is the
+             * printer BUSY input and is active low, so no printer reads as
+             * not busy.  ACPU reflects the CPU the board is switched to,
+             * so an 8086-class selection reports itself as such. */
             if (port == 1)
-                return (uint8_t) (0x80u | PC98_PRN_B_MOD |
+                return (uint8_t) (0x80u |
+                                  ((pc98_pit_clock() == PC98_PIT_CLOCK_8M) ? PC98_PRN_B_MOD : 0u) |
                                   ((cpu_s && (cpu_s->cpu_type < CPU_286)) ? PC98_PRN_B_ACPU : 0u) |
                                   (d->printer ? ((lpt_read_status(d->printer) & 0x80u) >> 5) : 0x04u) |
                                   ((d->dsw1 & PC98_SW1_3) ? PC98_PRN_B_SW13 : 0u) |
@@ -1078,7 +1099,8 @@ pc98_ppi_read_cb(void *opaque, unsigned port)
                 return logibus_counter_data(&d->mouse);
             if (port == 1) {
                 /* Port B (7FDBh):
-                 * Bit 1: Clock switch (0: HIGH, 1: LOW) -> 0 = HIGH
+                 * Bit 1: SPDSW (80286 clock switch) is only driven on the
+                 *        RX2/RX21/EX/LX/DX; unused on this model.
                  * Bit 6: DIP SW3-6 (internal RAM: 1 = connected).
                  * The DIP byte stores SW3-6 in bit 5, relocated to PB6.
                  */
@@ -1384,17 +1406,20 @@ pc98_pit_speaker(int new_out, int old_out, void *priv)
     speaker_set_pc98_state(!(d->sys_port_c & PC98_SYS_C_BUZ), new_out);
 }
 
-/* PC-9801VX drives all three 8253 CLK inputs from X1 = 31.9488 MHz / 16
- * = 1.9968 MHz, with the GATE inputs tied active.  86Box's pit_set_clock()
- * changes the *global machine/CPU timing basis* and must not be used here.
- * Instead give this PIT instance the CPU-cycles-per-PIT-half-clock constant. */
+/* PC-9801VX drives all three 8253 CLK inputs from the same source, with
+ * the GATE inputs tied active: X1/16 = 1.9968 MHz in the 8 MHz position and
+ * X1/13 = 2.4576 MHz in the 10 MHz one.  86Box's pit_set_clock() changes the
+ * *global machine/CPU timing basis* and must not be used here.  Instead give
+ * this PIT instance the CPU-cycles-per-PIT-half-clock constant. */
 static void
 pc98_pit_reclock(pc98_mb_t *d)
 {
     if (!d || !d->pit)
         return;
 
-    const uint64_t pit_const = (uint64_t) ((cpuclock / (double) PC98_PIT_CLOCK) * (double) (1ULL << 32));
+    const uint32_t pit_clock = pc98_pit_clock();
+    const uint64_t pit_const = (uint64_t) ((cpuclock / (double) pit_clock) * (double) (1ULL << 32));
+
     pit_set_pit_const(d->pit, pit_const);
     timer_set_delay_u64(&d->pit->callback_timer, pit_const >> 1);
 }
