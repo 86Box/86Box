@@ -520,9 +520,6 @@ load_monitor(ini_section_t section, monitor_settings_t *settings)
                &settings->mon_window_w, &settings->mon_window_h);
         settings->mon_window_maximized = !!ini_section_get_int(section, "window_maximized", 0);
     }
-
-    const char *name = ini_section_get_string(section, "name", "");
-    snprintf(settings->mon_name, sizeof(settings->mon_name), "%s", name ? name : "");
 }
 
 monitor_settings_t *
@@ -3986,10 +3983,6 @@ save_monitor(int monitor_index, const monitor_settings_t *ms)
         ini_section_delete_var(cat, "window_maximized");
     }
 
-    if (ms->mon_name[0] != '\0')
-        ini_section_set_string(cat, "name", ms->mon_name);
-    else
-        ini_section_delete_var(cat, "name");
 
     ini_delete_section_if_empty(config, cat);
 }

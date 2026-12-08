@@ -44,8 +44,8 @@ public:
     monitor_t *monitor() const { return m_monitor; }
     bool acceptsGuestInput() const;
 
-    /* The user's name for a monitor, or "Monitor #n" without one. */
-    static QString monitorName(int id);
+    /* "Monitor #n", followed by the name its device gave it. */
+    static QString monitorName(const monitor_t *monitor);
     /* The refresh rate or sleep state of a monitor, for its title or the status bar. */
     static QString monitorStatus(const monitor_t *monitor);
     /* Refresh the title of a monitor window from the monitor and its settings. */

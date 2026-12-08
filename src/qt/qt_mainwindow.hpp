@@ -185,7 +185,6 @@ private slots:
 
 private slots:
     void on_actionShow_non_primary_monitors_triggered();
-    void on_actionMonitor_settings_triggered();
 
     void on_actionOpen_screenshots_folder_triggered();
 
@@ -219,7 +218,6 @@ private:
     void updateMainMonitorMenu();
     void setMainWindowMonitor(int id, int closingId = -1);
     void updateSecondaryInput(RendererStack *renderer);
-    void refreshMonitorNames();
     /* Fullscreen puts each monitor window on the host screen of its number. */
     QScreen *hostScreenForMonitor(int id) const;
     void     updateSecondaryFullscreen();

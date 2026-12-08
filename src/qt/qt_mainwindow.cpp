@@ -107,11 +107,6 @@ extern bool cpu_thread_running;
 #    include <86box/vid_rdv2x_debug.h>
 #endif
 #include <QActionGroup>
-#include <QDialogButtonBox>
-#include <QGridLayout>
-#include <QLabel>
-#include <QLineEdit>
-#include <QVBoxLayout>
 #include <QOpenGLContext>
 #include <QScreen>
 #include <QString>
@@ -260,6 +255,8 @@ MainWindow::MainWindow(QWidget *parent)
         setMainWindowMonitor(action->data().toInt());
     });
     updateMainMonitorMenu();
+    /* Devices name their monitors after the windows exist, so label on opening. */
+    connect(ui->menuMain_monitor, &QMenu::aboutToShow, this, &MainWindow::updateMainMonitorMenu);
 #ifdef RDV2X_DEBUG_MENU
     auto *veriteDebugMenu = ui->menuTools->addMenu(tr("Vérité Debug"));
     auto *veriteConfigure = veriteDebugMenu->addAction(tr("Dynarec Settings…"));
@@ -1411,7 +1408,8 @@ MainWindow::updateMainMonitorMenu()
     for (int id = 0; id < static_cast<int>(renderers.size()); id++) {
         if (id != 0 && !renderers[id])
             continue;
-        auto *action = menu->addAction(RendererStack::monitorName(id));
+        const auto *named  = video_monitor_by_id(id);
+        auto       *action = menu->addAction(named ? RendererStack::monitorName(named) : tr("Monitor #%1").arg(id + 1));
         action->setData(id);
         action->setCheckable(true);
         mainMonitorActions->addAction(action);
@@ -3383,73 +3381,6 @@ MainWindow::updateSecondaryFullscreen()
                 emit resizeContentsMonitor(monitor->mon_scrnsz_x, monitor->mon_scrnsz_y, video_monitor_id(monitor));
         }
     }
-}
-
-void
-MainWindow::refreshMonitorNames()
-{
-    for (auto &renderer : renderers) {
-        if (renderer)
-            renderer->updateWindowTitle();
-    }
-    updateMainMonitorMenu();
-}
-
-void
-MainWindow::on_actionMonitor_settings_triggered()
-{
-    struct Row {
-        int        id;
-        QLineEdit *name;
-    };
-
-    QDialog dialog(this);
-    dialog.setWindowTitle(tr("Monitor names"));
-    auto *layout = new QVBoxLayout(&dialog);
-    auto *grid   = new QGridLayout;
-    grid->addWidget(new QLabel(tr("Monitor")), 0, 0);
-    grid->addWidget(new QLabel(tr("Name")), 0, 1);
-
-    /* The settings follow the monitor numbers, so list each monitor present. */
-    std::vector<Row> rows;
-    for (int id = 0; id < static_cast<int>(renderers.size()); id++) {
-        if (id != 0 && !renderers[id])
-            continue;
-
-        const auto &settings = *config_get_monitor_settings(id);
-        auto       *name     = new QLineEdit(QString::fromUtf8(settings.mon_name), &dialog);
-        name->setPlaceholderText(tr("Monitor #%1").arg(id + 1));
-        name->setMaxLength(sizeof(settings.mon_name) - 1);
-
-        const int line = static_cast<int>(rows.size()) + 1;
-        grid->addWidget(new QLabel(tr("Monitor #%1").arg(id + 1), &dialog), line, 0);
-        grid->addWidget(name, line, 1);
-        rows.push_back({ id, name });
-    }
-    grid->setColumnStretch(1, 1);
-    layout->addLayout(grid);
-
-    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
-    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-    layout->addWidget(buttons);
-    dialog.resize(420, dialog.sizeHint().height());
-
-    if (dialog.exec() != QDialog::Accepted)
-        return;
-
-    for (const auto &row : rows) {
-        auto            &settings = *config_get_monitor_settings(row.id);
-        const QByteArray name     = row.name->text().trimmed().toUtf8();
-        /* Cut at a character boundary so a long name stays valid UTF-8. */
-        qsizetype length = std::min<qsizetype>(name.size(), sizeof(settings.mon_name) - 1);
-        while (length > 0 && length < name.size() && (static_cast<uint8_t>(name[length]) & 0xc0) == 0x80)
-            length--;
-        memcpy(settings.mon_name, name.constData(), length);
-        settings.mon_name[length] = '\0';
-    }
-    config_save();
-    refreshMonitorNames();
 }
 
 void

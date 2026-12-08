@@ -1018,6 +1018,13 @@ video_monitor_hide_refresh_rate(monitor_t *monitor, int hide)
 }
 
 void
+video_monitor_set_name(monitor_t *monitor, const char *name)
+{
+    if (monitor)
+        snprintf(monitor->name, sizeof(monitor->name), "%s", name ? name : "");
+}
+
+void
 video_monitor_close_secondary(void)
 {
     if (!monitor_mutex)

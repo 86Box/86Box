@@ -147,6 +147,7 @@ typedef struct dbcs_font_t {
 struct blit_data_struct;
 
 typedef struct monitor_t {
+    /* What the display is called, set by the device driving it; empty for none. */
     char                     name[512];
     unsigned                 flags;
     void                    *ui_data;
@@ -196,7 +197,6 @@ typedef struct monitor_settings_t {
     int mon_window_w;
     int mon_window_h;
     int mon_window_maximized;
-    char mon_name[128]; /* (C) user-chosen name; empty for the default. */
 } monitor_settings_t;
 
 enum {
@@ -347,6 +347,9 @@ extern void       video_monitor_close_secondary(void);
 /* For a display without a meaningful refresh rate, such as a character LCD:
    the UI then leaves the rate out. Reset when the monitor changes hands. */
 extern void       video_monitor_hide_refresh_rate(monitor_t *monitor, int hide);
+/* Name the display. The core names a card's monitor after the card before
+   the card starts, so a device only needs this to name it otherwise. */
+extern void       video_monitor_set_name(monitor_t *monitor, const char *name);
 extern void    video_init(void);
 extern void    video_close(void);
 extern void    video_reset_close(void);

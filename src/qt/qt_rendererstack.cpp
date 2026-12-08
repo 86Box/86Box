@@ -216,11 +216,12 @@ RendererStack::bindMonitor(monitor_t *monitor)
 }
 
 QString
-RendererStack::monitorName(int id)
+RendererStack::monitorName(const monitor_t *monitor)
 {
-    const QString name = QString::fromUtf8(config_get_monitor_settings(id)->mon_name).trimmed();
+    const QString number = tr("Monitor #%1").arg(video_monitor_id(monitor) + 1);
+    const QString name   = QString::fromUtf8(monitor->name).trimmed();
 
-    return name.isEmpty() ? tr("Monitor #%1").arg(id + 1) : name;
+    return name.isEmpty() ? number : tr("%1 (%2)").arg(number, name);
 }
 
 QString
@@ -300,9 +301,7 @@ RendererStack::updateWindowTitle()
     if (!m_monitor || m_monitor_index == 0)
         return;
 
-    const int     id     = video_monitor_id(m_monitor);
-    const QString name   = QString::fromUtf8(config_get_monitor_settings(id)->mon_name).trimmed();
-    QString       title  = name.isEmpty() ? tr("86Box Monitor #%1").arg(id + 1) : name;
+    QString       title  = QStringLiteral("86Box ") + monitorName(m_monitor);
     const QString status = monitorStatus(m_monitor);
 
     if (!status.isEmpty())
