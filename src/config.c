@@ -458,8 +458,6 @@ load_general(void)
 
     sound_gain = ini_section_get_int(cat, "sound_gain", 0);
 
-    cms_legacy = !!ini_section_get_int(cat, "cms_legacy", 0);
-
     kbd_req_capture = ini_section_get_int(cat, "kbd_req_capture", 0);
     hide_status_bar = ini_section_get_int(cat, "hide_status_bar", 0);
     hide_tool_bar   = ini_section_get_int(cat, "hide_tool_bar", 0);
@@ -1187,6 +1185,9 @@ load_sound(void)
     } else {
         fm_driver = FM_DRV_NUKED;
     }
+
+    p          = ini_section_get_string(cat, "cms_driver", "saasound");
+    cms_legacy = !strcmp(p, "legacy");
 
     memset(sound_input_dev_name, '\0', sizeof(sound_input_dev_name));
     p = ini_section_get_string(cat, "sound_input_dev_name", "");
@@ -3833,11 +3834,6 @@ save_general(void)
     else
         ini_section_delete_var(cat, "sound_gain");
 
-    if (cms_legacy != 0)
-        ini_section_set_int(cat, "cms_legacy", cms_legacy);
-    else
-        ini_section_delete_var(cat, "cms_legacy");
-
     if (kbd_req_capture != 0)
         ini_section_set_int(cat, "kbd_req_capture", kbd_req_capture);
     else
@@ -4302,6 +4298,11 @@ save_sound(void)
         ini_section_delete_var(cat, "fm_driver");
     else
         ini_section_set_string(cat, "fm_driver", "ymfm");
+
+    if (cms_legacy)
+        ini_section_set_string(cat, "cms_driver", "legacy");
+    else
+        ini_section_delete_var(cat, "cms_driver");
 
     /* These were moved to the global configuration. */
     ini_section_delete_var(cat, "sound_backend");
