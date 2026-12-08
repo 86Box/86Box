@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-08 05:19+0000\n"
+"PO-Revision-Date: 2026-12-08 05:34+0000\n"
 "Last-Translator: bozoscum <bozoscum@users.noreply.weblate.86box.net>\n"
 "Language-Team: Chinese (Traditional Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hant/>\n"
@@ -6095,16 +6095,16 @@ msgid "Model native RISC cache timing"
 msgstr ""
 
 msgid "Keep DMA enabled across card soft reset"
-msgstr ""
+msgstr "顯示卡軟重置時保持 DMA 啟用"
 
 msgid "Allow packed RGB palette reads"
-msgstr ""
+msgstr "允許讀取緊湊 RGB 調色盤"
 
 msgid "Enable VPX 3225D video pixel decoder"
-msgstr ""
+msgstr "啟用 VPX 3225D 視訊像素解碼器"
 
 msgid "16-bit (bottom pins closed - AT-class 16-bit slots only)"
-msgstr ""
+msgstr "16 位元 (底端針腳閉接，只用於 AT 級 16 位元插槽)"
 
 msgid "A00 (Japanese)"
 msgstr ""
