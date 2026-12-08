@@ -188,11 +188,15 @@ mem_mapping_add(mem_mapping_t *m, uint32_t base, uint32_t size,
     *m                = (mem_mapping_t) { .base = base, .size = size, .read_b = rb, .read_w = rw, .read_l = rl, .write_b = wb, .write_w = ww, .write_l = wl, .exec = exec, .flags = flags, .priv = p };
     maps[map_count++] = m;
 }
-void
-video_inform_monitor(int type, const video_timings_t *p, monitor_t *monitor)
+uint32_t video_timing_generation = 1;
+void video_timing_update(video_timing_t *timing) { timing->generation = video_timing_generation; }
+void video_inform_card(video_timing_t *timing, const video_timings_t *desc, int type, monitor_t *monitor)
 {
+    if (timing) {
+        timing->desc       = desc;
+        timing->generation = video_timing_generation;
+    }
     (void) type;
-    (void) p;
     (void) monitor;
 }
 void

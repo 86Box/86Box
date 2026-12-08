@@ -655,7 +655,7 @@ t1000_init(UNUSED(const device_t *info))
     t1000_t *t1000 = calloc(1, sizeof(t1000_t));
     video_load_font("roms/machines/t1000/t1000font.bin", FONT_FORMAT_PC1512_T1000, LOAD_FONT_NO_OFFSET);
     cga_init(&t1000->cga);
-    video_inform_monitor(VIDEO_FLAG_TYPE_CGA, &timing_t1000, t1000->cga.monitor);
+    video_inform_card(NULL, &timing_t1000, VIDEO_FLAG_TYPE_CGA, t1000->cga.monitor);
 
     t1000->internal = 1;
 

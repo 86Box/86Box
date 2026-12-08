@@ -111,6 +111,21 @@ typedef struct video_timings_t {
     void                  *wait_states_priv;
 } video_timings_t;
 
+/* Bus access costs of a video card, in CPU cycles. Each card that charges
+   them keeps its own copy: they belong to the card and its bus, not to the
+   monitors it drives. Read them through video_timing_get(), which follows
+   CPU and bus speed changes. */
+typedef struct video_timing_t {
+    const video_timings_t *desc;
+    uint32_t               generation;
+    int                    read_b;
+    int                    read_w;
+    int                    read_l;
+    int                    write_b;
+    int                    write_w;
+    int                    write_l;
+} video_timing_t;
+
 // All bitmaps (including buffer32 and target_buffer) follow the 0xXXRRGGBB format, DWORD-wise.
 typedef struct bitmap_t {
     int       w;
@@ -151,12 +166,6 @@ typedef struct monitor_t {
     double                   mon_picture_y;
     int                      mon_bpp;
     bitmap_t                *target_buffer;
-    int                      mon_video_timing_read_b;
-    int                      mon_video_timing_read_w;
-    int                      mon_video_timing_read_l;
-    int                      mon_video_timing_write_b;
-    int                      mon_video_timing_write_w;
-    int                      mon_video_timing_write_l;
     int                      mon_overscan_x;
     int                      mon_overscan_y;
     int                      mon_force_resize;
@@ -172,7 +181,6 @@ typedef struct monitor_t {
     int                     *mon_cga_palette;
     int                      mon_pal_lookup_static;  /* Whether it should not be freed by the API. */
     int                      mon_cga_palette_static; /* Whether it should not be freed by the API. */
-    const video_timings_t   *mon_vid_timings;
     int                      mon_vid_type;
     atomic_bool              mon_interlace;
     atomic_bool              mon_composite;
@@ -287,8 +295,27 @@ extern int         video_card_can_select(int m, const int *cards, int slot, int 
  * pin-level CPU cores can model READY without hardcoding a card. */
 extern unsigned    video_get_wait_states(uint32_t address, int write,
                                          unsigned size, uint64_t cpu_cycle);
-extern void        video_inform_monitor(int type, const video_timings_t *ptr, monitor_t *monitor);
+/* Tell the video core what a card is. type is the kind of display the card
+   presents on monitor; desc is the card's bus timing. timing, if the card
+   charges its accesses, receives the card's own cycle costs. A card driving
+   the primary monitor also provides the bus wait-state model for the CPU. */
+extern void        video_inform_card(video_timing_t *timing, const video_timings_t *desc,
+                                     int type, monitor_t *monitor);
 extern int         video_get_type_monitor(monitor_t *monitor);
+extern const video_timings_t *video_get_primary_timings(void);
+extern void        video_timing_set(video_timing_t *timing, const video_timings_t *desc);
+extern void        video_timing_update(video_timing_t *timing);
+extern uint32_t    video_timing_generation;
+
+/* The costs are a cache of the card's descriptor: refreshing them does not
+   change the card, so a card seen through a const pointer can read them. */
+static inline const video_timing_t *
+video_timing_get(const video_timing_t *timing)
+{
+    if (timing->generation != video_timing_generation)
+        video_timing_update((video_timing_t *) timing);
+    return timing;
+}
 
 extern void video_setblit(void (*blit)(int, int, int, int, monitor_t *));
 extern void video_blend_monitor(int x, int y, monitor_t *monitor);

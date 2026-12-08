@@ -705,7 +705,7 @@ ibm_plasma_init(UNUSED(const device_t *info))
 
     if (dev->external_display) {
         dev->external_monitor = video_monitor_create(VIDEO_MONITOR_VIDEO);
-        video_inform_monitor(VIDEO_FLAG_TYPE_SPECIAL, &timing_vga, dev->external_monitor);
+        video_inform_card(NULL, &timing_vga, VIDEO_FLAG_TYPE_SPECIAL, dev->external_monitor);
     }
 
     /* The VGA core belongs to the machine, not to the adapter card, so the panel filter attaches

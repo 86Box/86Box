@@ -659,7 +659,7 @@ t3100e_init(UNUSED(const device_t *info))
     t3100e_t *t3100e = calloc(1, sizeof(t3100e_t));
     video_load_font("roms/machines/t3100e/t3100e_font.bin", FONT_FORMAT_TOSHIBA_3100E, LOAD_FONT_NO_OFFSET);
     cga_init(&t3100e->cga);
-    video_inform_monitor(VIDEO_FLAG_TYPE_CGA, &timing_t3100e, t3100e->cga.monitor);
+    video_inform_card(NULL, &timing_t3100e, VIDEO_FLAG_TYPE_CGA, t3100e->cga.monitor);
 
     t3100e->internal = 1;
 

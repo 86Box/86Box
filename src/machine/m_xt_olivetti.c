@@ -2021,7 +2021,7 @@ m19_vid_init(m19_vid_t *vid)
 #endif
     vid->mode = OLIVETTI_OGC_MODE;
 
-    video_inform_monitor(VIDEO_FLAG_TYPE_CGA, &timing_m19_vid, vid->monitor);
+    video_inform_card(NULL, &timing_m19_vid, VIDEO_FLAG_TYPE_CGA, vid->monitor);
 
 #if 0
     display_type = device_get_config_int("display_type");

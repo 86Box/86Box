@@ -907,7 +907,7 @@ vaxmate_vid_init(UNUSED(const device_t *info))
 
     vid->display_type = (uint8_t) device_get_config_int("display_type");
 
-    video_inform_monitor(VIDEO_FLAG_TYPE_MDA, &timing_vaxmate, vid->monitor);
+    video_inform_card(NULL, &timing_vaxmate, VIDEO_FLAG_TYPE_MDA, vid->monitor);
 
     vid->ctrl_a        = CTLA_DISPLAY_EN | VMODE_TEXT80;   /* 09h: 80x25 text */
     vid->ctrl_b        = CTLB_DISPLAY_EN | CTLB_SAVER;

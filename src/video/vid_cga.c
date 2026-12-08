@@ -1024,7 +1024,7 @@ cga_standalone_init(UNUSED(const device_t *info))
     cga_t *cga = calloc(1, sizeof(cga_t));
     cga->monitor = video_monitor_pending;
 
-    video_inform_monitor(VIDEO_FLAG_TYPE_CGA, &timing_cga, cga->monitor);
+    video_inform_card(NULL, &timing_cga, VIDEO_FLAG_TYPE_CGA, cga->monitor);
 
     display_type      = device_get_config_int("display_type");
     cga->composite    = (display_type != CGA_RGB);

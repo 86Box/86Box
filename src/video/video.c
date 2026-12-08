@@ -644,15 +644,79 @@ cgapal_rebuild_monitor(monitor_t *monitor)
     }
 }
 
+/* Bumped whenever the CPU or bus speed changes, so each card recomputes its
+   cycle costs on its next access. Starts at 1 so a zeroed timing updates. */
+uint32_t video_timing_generation = 1;
+
+/* The primary card's descriptor: static data, so it never outlives its card. */
+static const video_timings_t *video_primary_timings;
+
 void
-video_inform_monitor(int type, const video_timings_t *ptr, monitor_t *monitor)
+video_timing_update(video_timing_t *timing)
 {
-    monitor->mon_vid_type    = type;
-    monitor->mon_vid_timings = ptr;
+    const video_timings_t *desc = timing->desc;
+
+    timing->generation = video_timing_generation;
+    if (!desc) {
+        timing->read_b = timing->read_w = timing->read_l = 0;
+        timing->write_b = timing->write_w = timing->write_l = 0;
+        return;
+    }
+
+    if (desc->type == VIDEO_ISA) {
+        timing->read_b  = ISA_CYCLES(desc->read_b);
+        timing->read_w  = ISA_CYCLES(desc->read_w);
+        timing->read_l  = ISA_CYCLES(desc->read_l);
+        timing->write_b = ISA_CYCLES(desc->write_b);
+        timing->write_w = ISA_CYCLES(desc->write_w);
+        timing->write_l = ISA_CYCLES(desc->write_l);
+    } else {
+        const double scale = (desc->type == VIDEO_PCI) ? pci_timing :
+                             (desc->type == VIDEO_AGP) ? agp_timing : bus_timing;
+
+        timing->read_b  = (int) (scale * desc->read_b);
+        timing->read_w  = (int) (scale * desc->read_w);
+        timing->read_l  = (int) (scale * desc->read_l);
+        timing->write_b = (int) (scale * desc->write_b);
+        timing->write_w = (int) (scale * desc->write_w);
+        timing->write_l = (int) (scale * desc->write_l);
+    }
+
+    if (cpu_16bitbus) {
+        timing->read_l  = timing->read_w * 2;
+        timing->write_l = timing->write_w * 2;
+    }
+}
+
+void
+video_timing_set(video_timing_t *timing, const video_timings_t *desc)
+{
+    timing->desc = desc;
+    video_timing_update(timing);
+}
+
+void
+video_inform_card(video_timing_t *timing, const video_timings_t *desc, int type, monitor_t *monitor)
+{
+    if (timing)
+        video_timing_set(timing, desc);
+
+    if (!monitor)
+        return;
+
+    monitor->mon_vid_type = type;
+    if (monitor == video_primary_monitor)
+        video_primary_timings = desc;
     /* The built-in panel belongs to the machine, not to a video controller
      * that may also drive displays in other machines or secondary monitors. */
     monitor->mon_device_aspect_x = (monitor == video_primary_monitor) ? machines[machine].display_aspect_x : 0;
     monitor->mon_device_aspect_y = (monitor == video_primary_monitor) ? machines[machine].display_aspect_y : 0;
+}
+
+const video_timings_t *
+video_get_primary_timings(void)
+{
+    return video_primary_timings;
 }
 
 int
@@ -661,53 +725,12 @@ video_get_type_monitor(monitor_t *monitor)
     return monitor->mon_vid_type;
 }
 
-static void
-video_update_monitor_timing(monitor_t *monitor, UNUSED(void *priv))
-{
-    const video_timings_t *monitor_vid_timings = monitor->mon_vid_timings;
-    if (!monitor_vid_timings)
-        return;
-
-    if (monitor_vid_timings->type == VIDEO_ISA) {
-        monitor->mon_video_timing_read_b  = ISA_CYCLES(monitor_vid_timings->read_b);
-        monitor->mon_video_timing_read_w  = ISA_CYCLES(monitor_vid_timings->read_w);
-        monitor->mon_video_timing_read_l  = ISA_CYCLES(monitor_vid_timings->read_l);
-        monitor->mon_video_timing_write_b = ISA_CYCLES(monitor_vid_timings->write_b);
-        monitor->mon_video_timing_write_w = ISA_CYCLES(monitor_vid_timings->write_w);
-        monitor->mon_video_timing_write_l = ISA_CYCLES(monitor_vid_timings->write_l);
-    } else if (monitor_vid_timings->type == VIDEO_PCI) {
-        monitor->mon_video_timing_read_b  = (int) (pci_timing * monitor_vid_timings->read_b);
-        monitor->mon_video_timing_read_w  = (int) (pci_timing * monitor_vid_timings->read_w);
-        monitor->mon_video_timing_read_l  = (int) (pci_timing * monitor_vid_timings->read_l);
-        monitor->mon_video_timing_write_b = (int) (pci_timing * monitor_vid_timings->write_b);
-        monitor->mon_video_timing_write_w = (int) (pci_timing * monitor_vid_timings->write_w);
-        monitor->mon_video_timing_write_l = (int) (pci_timing * monitor_vid_timings->write_l);
-    } else if (monitor_vid_timings->type == VIDEO_AGP) {
-        monitor->mon_video_timing_read_b  = (int) (agp_timing * monitor_vid_timings->read_b);
-        monitor->mon_video_timing_read_w  = (int) (agp_timing * monitor_vid_timings->read_w);
-        monitor->mon_video_timing_read_l  = (int) (agp_timing * monitor_vid_timings->read_l);
-        monitor->mon_video_timing_write_b = (int) (agp_timing * monitor_vid_timings->write_b);
-        monitor->mon_video_timing_write_w = (int) (agp_timing * monitor_vid_timings->write_w);
-        monitor->mon_video_timing_write_l = (int) (agp_timing * monitor_vid_timings->write_l);
-    } else {
-        monitor->mon_video_timing_read_b  = (int) (bus_timing * monitor_vid_timings->read_b);
-        monitor->mon_video_timing_read_w  = (int) (bus_timing * monitor_vid_timings->read_w);
-        monitor->mon_video_timing_read_l  = (int) (bus_timing * monitor_vid_timings->read_l);
-        monitor->mon_video_timing_write_b = (int) (bus_timing * monitor_vid_timings->write_b);
-        monitor->mon_video_timing_write_w = (int) (bus_timing * monitor_vid_timings->write_w);
-        monitor->mon_video_timing_write_l = (int) (bus_timing * monitor_vid_timings->write_l);
-    }
-
-    if (cpu_16bitbus) {
-        monitor->mon_video_timing_read_l  = monitor->mon_video_timing_read_w * 2;
-        monitor->mon_video_timing_write_l = monitor->mon_video_timing_write_w * 2;
-    }
-}
-
 void
 video_update_timing(void)
 {
-    video_monitor_for_each(video_update_monitor_timing, NULL);
+    video_timing_generation++;
+    if (!video_timing_generation)
+        video_timing_generation = 1;
 }
 
 int
@@ -1093,6 +1116,7 @@ video_close(void)
     video_monitor_close(video_primary_monitor);
     video_primary_monitor = NULL;
     video_monitor_pending = NULL;
+    video_primary_timings = NULL;
     thread_close_mutex(monitor_mutex);
     monitor_mutex = NULL;
 

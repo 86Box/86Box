@@ -788,7 +788,7 @@ pcjr_vid_init(pcjr_t *pcjr)
 
     pcjr->monitor = video_monitor_pending;
 
-    video_inform_monitor(VIDEO_FLAG_TYPE_CGA, &timing_dram, pcjr->monitor);
+    video_inform_card(NULL, &timing_dram, VIDEO_FLAG_TYPE_CGA, pcjr->monitor);
 
     pcjr->memctrl   = -1;
     if (mem_size < 128)

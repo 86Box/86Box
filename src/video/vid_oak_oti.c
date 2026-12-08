@@ -553,9 +553,9 @@ oti_init(const device_t *info)
            josephillips: Required to show all BIOS
            information on Acer 100T only
         */
-        video_inform_monitor(0x1, &timing_oti, video_monitor_pending);
+        video_inform_card(&oti->svga.timing, &timing_oti, 0x1, video_monitor_pending);
     } else
-        video_inform_monitor(VIDEO_FLAG_TYPE_SPECIAL, &timing_oti, video_monitor_pending);
+        video_inform_card(&oti->svga.timing, &timing_oti, VIDEO_FLAG_TYPE_SPECIAL, video_monitor_pending);
 
     svga_init(info, &oti->svga, oti, oti->vram_size << 10,
               oti_recalctimings, oti_in, oti_out, NULL, NULL);

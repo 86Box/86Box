@@ -80,10 +80,16 @@ int rom_present(const char *name) {
 const char *machine_get_internal_name(void) {
     return "test";
 }
-void video_inform_monitor(int type, const video_timings_t *tm, monitor_t *monitor) {
-    (void)type;
-    (void)tm;
-    (void)monitor;
+uint32_t video_timing_generation = 1;
+void video_timing_update(video_timing_t *timing) { timing->generation = video_timing_generation; }
+void video_inform_card(video_timing_t *timing, const video_timings_t *desc, int type, monitor_t *monitor)
+{
+    if (timing) {
+        timing->desc       = desc;
+        timing->generation = video_timing_generation;
+    }
+    (void) type;
+    (void) monitor;
 }
 void mem_mapping_disable(mem_mapping_t *m) {
     (void)m;

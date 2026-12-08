@@ -629,10 +629,10 @@ ati28800k_init(const device_t *info)
 
     if (ati28800->type_korean == 0) {
         ati28800->memory = device_get_config_int("memory");
-        video_inform_monitor(VIDEO_FLAG_TYPE_SPECIAL, &timing_ati28800, video_monitor_pending);
+        video_inform_card(&ati28800->svga.timing, &timing_ati28800, VIDEO_FLAG_TYPE_SPECIAL, video_monitor_pending);
     } else {
         ati28800->memory = 512;
-        video_inform_monitor(VIDEO_FLAG_TYPE_SPECIAL, &timing_ati28800_spc, video_monitor_pending);
+        video_inform_card(&ati28800->svga.timing, &timing_ati28800_spc, VIDEO_FLAG_TYPE_SPECIAL, video_monitor_pending);
     }
 
     ati28800->port_03dd_val               = 0;
@@ -691,7 +691,7 @@ ati28800_init(const device_t *info)
     ati28800_t *ati28800;
     ati28800 = calloc(1, sizeof(ati28800_t));
 
-    video_inform_monitor(VIDEO_FLAG_TYPE_SPECIAL, &timing_ati28800, video_monitor_pending);
+    video_inform_card(&ati28800->svga.timing, &timing_ati28800, VIDEO_FLAG_TYPE_SPECIAL, video_monitor_pending);
 
     ati28800->type      = (info->local == USE_CONFIG_BIOS) ?
                           (int) device_get_bios_local(info, device_get_config_bios("bios")) :

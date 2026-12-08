@@ -143,7 +143,17 @@ int svga_init(const device_t *info, svga_t *svga, void *priv, int memsize,
     return 0;
 }
 void video_clamp_vram(uint64_t bios_flags, int *vram) { }
-void video_inform_monitor(int type, const video_timings_t *ptr, monitor_t *monitor) { }
+uint32_t video_timing_generation = 1;
+void video_timing_update(video_timing_t *timing) { timing->generation = video_timing_generation; }
+void video_inform_card(video_timing_t *timing, const video_timings_t *desc, int type, monitor_t *monitor)
+{
+    if (timing) {
+        timing->desc       = desc;
+        timing->generation = video_timing_generation;
+    }
+    (void) type;
+    (void) monitor;
+}
 
 int rom_init(rom_t *rom, const char *fn, uint32_t address, int size, int mask, int file_offset, uint32_t flags) { abort(); }
 void thread_destroy_event(event_t *arg) { abort(); }

@@ -838,7 +838,7 @@ bochs_vbe_init(const device_t *info)
         dev->bios_rom.rom[0x7fff] -= (0xbe - 0x11);
     }
 
-    video_inform_monitor(VIDEO_FLAG_TYPE_SPECIAL, &timing_bochs, video_monitor_pending);
+    video_inform_card(&dev->svga.timing, &timing_bochs, VIDEO_FLAG_TYPE_SPECIAL, video_monitor_pending);
 
     svga_init(info, &dev->svga, dev, dev->vram_size,
               bochs_vbe_recalctimings,

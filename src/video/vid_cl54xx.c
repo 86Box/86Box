@@ -4055,7 +4055,7 @@ gd54xx_writew_linear(uint32_t addr, uint16_t val, void *priv)
                 return;
         }
     } else {
-        int cycles_lcl = cycles - svga->monitor->mon_video_timing_write_w;
+        int cycles_lcl = cycles - video_timing_get(&svga->timing)->write_w;
         switch (ap) {
             default:
             case 0:
@@ -4141,7 +4141,7 @@ gd54xx_writel_linear(uint32_t addr, uint32_t val, void *priv)
                 return;
         }
     } else {
-        int cycles_lcl = cycles - svga->monitor->mon_video_timing_write_l;
+        int cycles_lcl = cycles - video_timing_get(&svga->timing)->write_l;
         switch (ap) {
             default:
             case 0:
@@ -6500,11 +6500,11 @@ gd54xx_init(const device_t *info)
                              0x8000, 0x7fff, 0, MEM_MAPPING_EXTERNAL);
 
     if ((info->flags & DEVICE_ISA) || (info->flags & DEVICE_ISA16))
-        video_inform_monitor(VIDEO_FLAG_TYPE_SPECIAL, &timing_gd54xx_isa, video_monitor_pending);
+        video_inform_card(&gd54xx->svga.timing, &timing_gd54xx_isa, VIDEO_FLAG_TYPE_SPECIAL, video_monitor_pending);
     else if (info->flags & DEVICE_PCI)
-        video_inform_monitor(VIDEO_FLAG_TYPE_SPECIAL, &timing_gd54xx_pci, video_monitor_pending);
+        video_inform_card(&gd54xx->svga.timing, &timing_gd54xx_pci, VIDEO_FLAG_TYPE_SPECIAL, video_monitor_pending);
     else
-        video_inform_monitor(VIDEO_FLAG_TYPE_SPECIAL, &timing_gd54xx_vlb, video_monitor_pending);
+        video_inform_card(&gd54xx->svga.timing, &timing_gd54xx_vlb, VIDEO_FLAG_TYPE_SPECIAL, video_monitor_pending);
 
     if (id >= CIRRUS_ID_CLGD5426) {
         svga_init(info, &gd54xx->svga, gd54xx, gd54xx->vram_size,

@@ -617,7 +617,7 @@ hercules_init(UNUSED(const device_t *info))
 
     herc_blend = device_get_config_int("blend");
 
-    video_inform_monitor(VIDEO_FLAG_TYPE_MDA, &timing_hercules, dev->monitor);
+    video_inform_card(NULL, &timing_hercules, VIDEO_FLAG_TYPE_MDA, dev->monitor);
 
     if (!lpt_get_3bc_used()) {
         /* Force the LPT3 port to be enabled. */

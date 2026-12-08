@@ -1647,7 +1647,7 @@ gxm_video_init(UNUSED(const device_t *info))
     /* The display is the machine's own one, unless a card is used. */
     dev->output = (gfxcard[0] == VID_INTERNAL);
     if (dev->output) {
-        video_inform_monitor(VIDEO_FLAG_TYPE_SPECIAL, &timing_gxm, dev->monitor);
+        video_inform_card(NULL, &timing_gxm, VIDEO_FLAG_TYPE_SPECIAL, dev->monitor);
         video_set_override_handler(dev, gxm_video_set_override);
     }
 

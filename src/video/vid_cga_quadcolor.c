@@ -806,7 +806,7 @@ quadcolor_standalone_init(UNUSED(const device_t *info))
     quadcolor_t *quadcolor = calloc(1, sizeof(quadcolor_t));
     quadcolor->monitor = video_monitor_pending;
 
-    video_inform_monitor(VIDEO_FLAG_TYPE_CGA, &timing_quadcolor, quadcolor->monitor);
+    video_inform_card(NULL, &timing_quadcolor, VIDEO_FLAG_TYPE_CGA, quadcolor->monitor);
 
     display_type               = device_get_config_int("display_type");
     quadcolor->composite       = (display_type != CGA_RGB);

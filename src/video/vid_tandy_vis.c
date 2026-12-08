@@ -473,7 +473,7 @@ tvis_vid_init(const device_t *info)
 {
     tvis_vid_t *vga = calloc(1, sizeof(tvis_vid_t));
 
-    video_inform_monitor(VIDEO_FLAG_TYPE_SPECIAL, &timing_vis, video_monitor_pending);
+    video_inform_card(&vga->svga.timing, &timing_vis, VIDEO_FLAG_TYPE_SPECIAL, video_monitor_pending);
     video_update_timing();
 
     svga_init(info, &vga->svga, vga, 1 << 18, /*256kb*/

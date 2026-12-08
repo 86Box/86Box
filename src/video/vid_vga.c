@@ -243,7 +243,7 @@ vga_standalone_init(const device_t *info)
 
     rom_init(&vga->bios_rom, "roms/video/vga/ibm_vga.bin", 0xc0000, 0x8000, 0x7fff, 0x2000, MEM_MAPPING_EXTERNAL);
 
-    video_inform_monitor(VIDEO_FLAG_TYPE_SPECIAL, &timing_vga, video_monitor_pending);
+    video_inform_card(&vga->svga.timing, &timing_vga, VIDEO_FLAG_TYPE_SPECIAL, video_monitor_pending);
 
     vga_init(info, vga, 0);
 
@@ -267,9 +267,9 @@ ps1vga_init(const device_t *info)
     vga_t *vga = calloc(1, sizeof(vga_t));
 
     if (info->flags & DEVICE_MCA)
-        video_inform_monitor(VIDEO_FLAG_TYPE_SPECIAL, &timing_ps1_svga_mca, video_monitor_pending);
+        video_inform_card(&vga->svga.timing, &timing_ps1_svga_mca, VIDEO_FLAG_TYPE_SPECIAL, video_monitor_pending);
     else
-        video_inform_monitor(VIDEO_FLAG_TYPE_SPECIAL, &timing_ps1_svga_isa, video_monitor_pending);
+        video_inform_card(&vga->svga.timing, &timing_ps1_svga_isa, VIDEO_FLAG_TYPE_SPECIAL, video_monitor_pending);
 
     vga_init(info, vga, 1);
 

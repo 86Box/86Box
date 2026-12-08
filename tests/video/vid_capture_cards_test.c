@@ -147,7 +147,17 @@ void timer_add(pc_timer_t *t, void (*cb)(void *), void *p, int start) { memset(t
 void timer_on_auto(pc_timer_t *t, double us) { (void) us; if (t) t->flags |= TIMER_ENABLED; }
 void timer_disable(pc_timer_t *t) { if (t) t->flags &= ~TIMER_ENABLED; }
 
-void video_inform_monitor(int type, const video_timings_t *t, monitor_t *monitor) { (void) type; (void) t; (void) monitor; }
+uint32_t video_timing_generation = 1;
+void video_timing_update(video_timing_t *timing) { timing->generation = video_timing_generation; }
+void video_inform_card(video_timing_t *timing, const video_timings_t *desc, int type, monitor_t *monitor)
+{
+    if (timing) {
+        timing->desc       = desc;
+        timing->generation = video_timing_generation;
+    }
+    (void) type;
+    (void) monitor;
+}
 void video_clamp_vram(uint64_t fl, int *v) { (void) fl; (void) v; }
 int  monitor_edid            = 0;
 char monitor_edid_path[1024] = { 0 };

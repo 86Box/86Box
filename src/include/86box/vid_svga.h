@@ -337,6 +337,9 @@ typedef struct svga_t {
     /* Pointer to monitor */
     monitor_t *monitor;
 
+    /* The card's bus access costs. */
+    video_timing_t timing;
+
     /* Enable LUT mapping of >= 24 bpp modes. */
     int lut_map;
 

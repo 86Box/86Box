@@ -669,7 +669,7 @@ ibm5140_video_create(int display, int composite)
         cgapal_rebuild_monitor(video->monitor);
         monitor->mon_overscan_x = monitor->mon_overscan_y = 16;
         monitor->mon_composite = !!crt->composite;
-        video_inform_monitor(VIDEO_FLAG_TYPE_CGA, &crt_timings, video->monitor);
+        video_inform_card(NULL, &crt_timings, VIDEO_FLAG_TYPE_CGA, video->monitor);
         mem_mapping_add(&crt->mapping, 0xb8000, LCD_VRAM_SIZE,
                         crt_read, NULL, NULL, crt_write, NULL, NULL, NULL, MEM_MAPPING_EXTERNAL, video);
         timer_add(&crt->timer, cga_poll, crt, 1);
@@ -679,7 +679,7 @@ ibm5140_video_create(int display, int composite)
     } else {
         monitor->mon_overscan_x = monitor->mon_overscan_y = 0;
         monitor->mon_composite = 0;
-        video_inform_monitor(VIDEO_FLAG_TYPE_CGA, &lcd_timings, video->monitor);
+        video_inform_card(NULL, &lcd_timings, VIDEO_FLAG_TYPE_CGA, video->monitor);
         lcd_build_response(video, display);
     }
     return video;

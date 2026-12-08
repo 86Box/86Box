@@ -1124,7 +1124,7 @@ hd44780_init(const device_t *info)
 
     hd44780_recalc_size(dev);
 
-    video_inform_monitor(VIDEO_FLAG_TYPE_SPECIAL, &timing_hd44780, dev->monitor);
+    video_inform_card(NULL, &timing_hd44780, VIDEO_FLAG_TYPE_SPECIAL, dev->monitor);
     set_screen_size_monitor(dev->render_w, dev->render_h, dev->monitor);
 
     timer_add(&dev->timer, hd44780_poll, dev, 1);

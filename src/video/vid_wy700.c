@@ -882,7 +882,7 @@ wy700_init(UNUSED(const device_t *info))
     wy700_t *wy700 = calloc(1, sizeof(wy700_t));
     wy700->monitor = video_monitor_pending;
 
-    video_inform_monitor(VIDEO_FLAG_TYPE_CGA, &timing_wy700, wy700->monitor);
+    video_inform_card(NULL, &timing_wy700, VIDEO_FLAG_TYPE_CGA, wy700->monitor);
 
     /* 128k video RAM */
     wy700->vram = calloc(1, 0x20000);

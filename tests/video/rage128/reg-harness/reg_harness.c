@@ -15553,8 +15553,8 @@ static void bt_agp_only(rage128_t *dev, const char *board, uint32_t ap, int wb, 
 static void
 vectors_bar0_bus_time(rage128_t *dev, const char *board, int is_agp, double scale)
 {
-    monitor_t             *mon = dev->svga.monitor;
-    const video_timings_t *t   = mon->mon_vid_timings;
+    video_timing_t        *tm  = &dev->svga.timing;
+    const video_timings_t *t   = tm->desc;
     uint32_t               ap  = dev->lfb_base + 0x00300000u;
     int                    wb, ww, wl, rb, rw, rl, before;
     char                   name[160];
@@ -15563,12 +15563,12 @@ vectors_bar0_bus_time(rage128_t *dev, const char *board, int is_agp, double scal
     check_true(name, t == (is_agp ? &timing_rage128_agp : &timing_rage128));
     if (!t)
         return;
-    mon->mon_video_timing_write_b = wb = (int) (scale * t->write_b);
-    mon->mon_video_timing_write_w = ww = (int) (scale * t->write_w);
-    mon->mon_video_timing_write_l = wl = (int) (scale * t->write_l);
-    mon->mon_video_timing_read_b  = rb = (int) (scale * t->read_b);
-    mon->mon_video_timing_read_w  = rw = (int) (scale * t->read_w);
-    mon->mon_video_timing_read_l  = rl = (int) (scale * t->read_l);
+    tm->write_b = wb = (int) (scale * t->write_b);
+    tm->write_w = ww = (int) (scale * t->write_w);
+    tm->write_l = wl = (int) (scale * t->write_l);
+    tm->read_b  = rb = (int) (scale * t->read_b);
+    tm->read_w  = rw = (int) (scale * t->read_w);
+    tm->read_l  = rl = (int) (scale * t->read_l);
     wr(dev, 0x0b0c, 0); /* SURFACE0_INFO: no window */
 
     snprintf(name, sizeof(name), "bus time: %s byte write charges write_b", board);
@@ -15595,10 +15595,10 @@ vectors_bar0_bus_time(rage128_t *dev, const char *board, int is_agp, double scal
     if (is_agp) {
         bt_agp_only(dev, board, ap, wb, ww, wl, rl);
     }
-    mon->mon_video_timing_write_b = mon->mon_video_timing_write_w = 0;
-    mon->mon_video_timing_write_l = 0;
-    mon->mon_video_timing_read_b = mon->mon_video_timing_read_w = 0;
-    mon->mon_video_timing_read_l = 0;
+    tm->write_b = tm->write_w = 0;
+    tm->write_l = 0;
+    tm->read_b = tm->read_w = 0;
+    tm->read_l = 0;
 }
 
 /* The AGP board's extra legs: split, swapped views, AGP image half. */

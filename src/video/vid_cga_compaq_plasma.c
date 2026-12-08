@@ -779,7 +779,7 @@ compaq_plasma_init(UNUSED(const device_t *info))
     compaq_plasma_t *self = calloc(1, sizeof(compaq_plasma_t));
 
     cga_init(&self->cga);
-    video_inform_monitor(VIDEO_FLAG_TYPE_CGA, &timing_compaq_plasma, self->cga.monitor);
+    video_inform_card(NULL, &timing_compaq_plasma, VIDEO_FLAG_TYPE_CGA, self->cga.monitor);
 
     self->cga.composite = 0;
     self->cga.revision  = 0;

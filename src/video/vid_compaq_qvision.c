@@ -928,7 +928,7 @@ qvision_init(const device_t *info)
     }
     memcpy(s->bios_vga, s->bios_data, sizeof(s->bios_vga));
     memset(s->bios_vga + 0x6000, 0xff, 0x800);
-    video_inform_monitor(VIDEO_FLAG_TYPE_SPECIAL, &timing, video_monitor_pending);
+    video_inform_card(&s->svga.timing, &timing, VIDEO_FLAG_TYPE_SPECIAL, video_monitor_pending);
     svga_init(info, &s->svga, s, 1U << 20, qvision_recalctimings, qvision_in, qvision_out, NULL, NULL);
     s->svga.ramdac            = device_add(&bt484_ramdac_device);
     s->svga.clock_gen         = device_add(&icd2042_6_device);

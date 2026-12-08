@@ -255,6 +255,7 @@ epoch_log(const char *fmt, ...)
 
 typedef struct epoch_t {
     struct monitor_t *monitor;
+    video_timing_t    timing;
     mem_mapping_t cmapping;
 
     /* The IPLs' register walk covers the whole byte range (up to 0xE5 on the
@@ -1588,7 +1589,7 @@ epoch_vram_writeb(uint32_t addr, uint8_t val, void *priv)
 
     epoch_parity_device_write(epoch);
     if (epoch_is_3477) {
-        cycles -= epoch->monitor->mon_video_timing_write_b;
+        cycles -= video_timing_get(&epoch->timing)->write_b;
         /* The IPL copies the 55 glyph blocks in order; block 54 is the
            last one, so a write into 0x1B00-0x1B7F completes the set. */
         if (((addr - 0xA0000) >= 0x1B00) && ((addr - 0xA0000) < 0x1B80))
@@ -1605,7 +1606,7 @@ epoch_vram_writew(uint32_t addr, uint16_t val, void *priv)
     epoch_parity_device_write(epoch);
     // epoch_log("%04X:%04X epoch_vww: %x, val %x DS %x SI %x ES %x DI %x %x\n", cs >> 4, cpu_state.pc, addr, val,DS,SI,ES,DI, epoch->crtc[LC_INTERLACE_AND_SKEW]);
     // epoch_log("%04X:%04X epoch_vww: %x, val %x cm %x\n", cs >> 4, cpu_state.pc, addr, val, epoch->crtmode);
-    cycles -= epoch->monitor->mon_video_timing_write_w;
+    cycles -= video_timing_get(&epoch->timing)->write_w;
     addr -= 0xA0000;
     if (!(epoch->crtmode & 0x02) && !(epoch->font24)) {
         uint32_t toaddr, bitnum;
@@ -1640,7 +1641,7 @@ static uint16_t
 epoch_vram_readw(uint32_t addr, void *priv)
 {
     epoch_t *epoch = (epoch_t *) priv;
-    cycles -= epoch->monitor->mon_video_timing_read_w;
+    cycles -= video_timing_get(&epoch->timing)->read_w;
     addr -= 0xA0000;
     // epoch_log("%04X:%04X epoch_vrw: %x cm %x\n", cs >> 4, cpu_state.pc, addr, epoch->crtmode);
     if (!(epoch->crtmode & 0x02) && !(epoch->font24)) {
@@ -1678,7 +1679,7 @@ epoch_cram_writeb(uint32_t addr, uint8_t val, void *priv)
 {
     epoch_t *epoch = (epoch_t *) priv;
     // epoch_log("epoch_cram_writeb: Write to %x, val %x\n", addr, val);
-    cycles -= epoch->monitor->mon_video_timing_write_b;
+    cycles -= video_timing_get(&epoch->timing)->write_b;
     epoch_cram_write(addr, val, epoch);
 }
 static void
@@ -1686,7 +1687,7 @@ epoch_cram_writew(uint32_t addr, uint16_t val, void *priv)
 {
     // epoch_log("epoch_cram_writ   ew: Write to %x, val %x\n", addr, val);
     epoch_t *epoch = (epoch_t *) priv;
-    cycles -= epoch->monitor->mon_video_timing_write_w;
+    cycles -= video_timing_get(&epoch->timing)->write_w;
     epoch_cram_write(addr, val & 0xff, epoch);
     epoch_cram_write(addr + 1, val >> 8, epoch);
 }
@@ -1741,7 +1742,7 @@ static uint8_t
 epoch_cram_readb(uint32_t addr, void *priv)
 {
     epoch_t *epoch = (epoch_t *) priv;
-    cycles -= epoch->monitor->mon_video_timing_read_b;
+    cycles -= video_timing_get(&epoch->timing)->read_b;
     return epoch_cram_read(addr, epoch);
 }
 
@@ -1749,7 +1750,7 @@ static uint16_t
 epoch_cram_readw(uint32_t addr, void *priv)
 {
     epoch_t *epoch = (epoch_t *) priv;
-    cycles -= epoch->monitor->mon_video_timing_read_w;
+    cycles -= video_timing_get(&epoch->timing)->read_w;
     return epoch_cram_read(addr, epoch) | (epoch_cram_read(addr + 1, epoch) << 8);
 }
 
@@ -3191,7 +3192,7 @@ static void
 epoch_common_init(epoch_t *epoch)
 {
     epoch->monitor = video_monitor_pending;
-    video_inform_monitor(VIDEO_FLAG_TYPE_NONE, &timing_epoch_vid, epoch->monitor);
+    video_inform_card(&epoch->timing, &timing_epoch_vid, VIDEO_FLAG_TYPE_NONE, epoch->monitor);
     video_update_timing();
 
     epoch->dispontime  = 1000ull << 32;

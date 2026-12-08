@@ -911,7 +911,7 @@ v6355_standalone_init(const device_t *info) {
     v6355_t *v6355 = calloc(1, sizeof(v6355_t));
 
     v6355->monitor = video_monitor_pending;
-    video_inform_monitor(VIDEO_FLAG_TYPE_CGA, &timing_v6355, v6355->monitor);
+    video_inform_card(NULL, &timing_v6355, VIDEO_FLAG_TYPE_CGA, v6355->monitor);
 
 
     v6355->monitor->mon_overscan_x = v6355->monitor->mon_overscan_y = 16;

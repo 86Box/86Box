@@ -58,7 +58,17 @@ void timer_add(pc_timer_t *timer, void (*callback)(void *priv), void *priv, int 
 void video_blit_memtoscreen_monitor(int x, int y, int w, int h, monitor_t *monitor) { (void) x; (void) y; (void) w; (void) h; (void) monitor; }
 uint8_t video_force_resize_get_monitor(monitor_t *monitor) { (void) monitor; return 0; }
 void video_force_resize_set_monitor(uint8_t res, monitor_t *monitor) { (void) res; (void) monitor; }
-void video_inform_monitor(int type, const video_timings_t *ptr, monitor_t *monitor) { (void) type; (void) ptr; (void) monitor; }
+uint32_t video_timing_generation = 1;
+void video_timing_update(video_timing_t *timing) { timing->generation = video_timing_generation; }
+void video_inform_card(video_timing_t *timing, const video_timings_t *desc, int type, monitor_t *monitor)
+{
+    if (timing) {
+        timing->desc       = desc;
+        timing->generation = video_timing_generation;
+    }
+    (void) type;
+    (void) monitor;
+}
 void video_lightpen_check_trigger_strobe(int x_offset, int y, int x_offset_from_hsync, int firstline, double pix_clock, monitor_t *monitor) { (void) x_offset; (void) y; (void) x_offset_from_hsync; (void) firstline; (void) pix_clock; (void) monitor; }
 void video_lightpen_hsync(monitor_t *monitor) { (void) monitor; }
 void video_lightpen_vsync(monitor_t *monitor) { (void) monitor; }

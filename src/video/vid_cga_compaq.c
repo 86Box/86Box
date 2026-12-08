@@ -422,7 +422,7 @@ compaq_cga_init(const device_t *info)
 
     dev->vram           = calloc(1, 0x4000);
 
-    video_inform_monitor(VIDEO_FLAG_TYPE_CGA, &timing_compaq_cga, dev->monitor);
+    video_inform_card(NULL, &timing_compaq_cga, VIDEO_FLAG_TYPE_CGA, dev->monitor);
 
     cga_comp_init(dev->revision);
     timer_add(&dev->timer, compaq_cga_poll, dev, 1);

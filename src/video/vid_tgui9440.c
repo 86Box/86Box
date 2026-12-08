@@ -1492,7 +1492,7 @@ tgui_ext_linear_read(uint32_t addr, void *priv)
     svga_t *svga = (svga_t *) priv;
     tgui_t *tgui = (tgui_t *) svga->priv;
 
-    cycles -= svga->monitor->mon_video_timing_read_b;
+    cycles -= video_timing_get(&svga->timing)->read_b;
 
     addr &= svga->decode_mask;
     if (addr >= svga->vram_max)
@@ -1531,7 +1531,7 @@ tgui_ext_linear_write(uint32_t addr, uint8_t val, void *priv)
     uint8_t       fg[2] = { svga->gdcreg[0x14], svga->gdcreg[0x15] };
     uint8_t       bg[2] = { svga->gdcreg[0x11], svga->gdcreg[0x12] };
 
-    cycles -= svga->monitor->mon_video_timing_write_b;
+    cycles -= video_timing_get(&svga->timing)->write_b;
 
     addr &= svga->decode_mask;
     if (addr >= svga->vram_max)
@@ -1610,7 +1610,7 @@ tgui_ext_linear_writew(uint32_t addr, uint16_t val, void *priv)
     uint8_t       bg[2] = { svga->gdcreg[0x11], svga->gdcreg[0x12] };
     uint16_t      mask  = svga->gdcreg[0x18] | (svga->gdcreg[0x17] << 8);
 
-    cycles -= svga->monitor->mon_video_timing_write_w;
+    cycles -= video_timing_get(&svga->timing)->write_w;
 
     addr &= svga->decode_mask;
     if (addr >= svga->vram_max)
@@ -4314,9 +4314,9 @@ tgui_init(const device_t *info)
     }
 
     if (tgui->pci)
-        video_inform_monitor(VIDEO_FLAG_TYPE_SPECIAL, &timing_tgui_pci, video_monitor_pending);
+        video_inform_card(&svga->timing, &timing_tgui_pci, VIDEO_FLAG_TYPE_SPECIAL, video_monitor_pending);
     else
-        video_inform_monitor(VIDEO_FLAG_TYPE_SPECIAL, &timing_tgui_vlb, video_monitor_pending);
+        video_inform_card(&svga->timing, &timing_tgui_vlb, VIDEO_FLAG_TYPE_SPECIAL, video_monitor_pending);
 
     svga_init(info, svga, tgui, tgui->vram_size,
               tgui_recalctimings,

@@ -374,7 +374,7 @@ colorplus_standalone_init(UNUSED(const device_t *info))
 
     colorplus_t *colorplus = calloc(1, sizeof(colorplus_t));
 
-    video_inform_monitor(VIDEO_FLAG_TYPE_CGA, &timing_colorplus, colorplus->cga.monitor);
+    video_inform_card(NULL, &timing_colorplus, VIDEO_FLAG_TYPE_CGA, colorplus->cga.monitor);
 
     /* Copied from the CGA init. Ideally this would be done by
      * calling a helper function rather than duplicating code */

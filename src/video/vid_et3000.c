@@ -504,7 +504,7 @@ et3000_init(const device_t *info)
 
     switch (dev->type) {
         case 0: /* ISA ET3000AX */
-            video_inform_monitor(VIDEO_FLAG_TYPE_SPECIAL, &timing_et3000_isa, video_monitor_pending);
+            video_inform_card(&dev->svga.timing, &timing_et3000_isa, VIDEO_FLAG_TYPE_SPECIAL, video_monitor_pending);
             svga_init(info, &dev->svga, dev, device_get_config_int("memory") << 10,
                       et3000_recalctimings, et3000_in, et3000_out,
                       NULL, NULL);

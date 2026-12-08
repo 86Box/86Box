@@ -965,7 +965,7 @@ tandy_vid_init(tandy_t *dev)
     vid->vsync_offset_pending = 0;
     vid->memctrl = -1;
 
-    video_inform_monitor(VIDEO_FLAG_TYPE_CGA, &timing_dram, vid->monitor);
+    video_inform_card(NULL, &timing_dram, VIDEO_FLAG_TYPE_CGA, vid->monitor);
 
     display_type   = device_get_config_int("display_type");
     vid->composite = (display_type != TANDY_RGB);

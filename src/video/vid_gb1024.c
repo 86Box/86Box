@@ -305,7 +305,7 @@ gb1024_slow_readb(uint32_t addr, void *priv)
 {
     gb1024_t *gb = (gb1024_t *) priv;
 
-    cycles -= gb->vga.svga.monitor->mon_video_timing_read_b;
+    cycles -= video_timing_get(&gb->vga.svga.timing)->read_b;
     return gb1024_host_readb(gb, gb1024_slow_reg(addr), addr);
 }
 
@@ -314,7 +314,7 @@ gb1024_slow_readw(uint32_t addr, void *priv)
 {
     gb1024_t *gb = (gb1024_t *) priv;
 
-    cycles -= gb->vga.svga.monitor->mon_video_timing_read_w;
+    cycles -= video_timing_get(&gb->vga.svga.timing)->read_w;
     return gb1024_host_readw(gb, gb1024_slow_reg(addr), addr);
 }
 
@@ -323,7 +323,7 @@ gb1024_slow_writeb(uint32_t addr, uint8_t val, void *priv)
 {
     gb1024_t *gb = (gb1024_t *) priv;
 
-    cycles -= gb->vga.svga.monitor->mon_video_timing_write_b;
+    cycles -= video_timing_get(&gb->vga.svga.timing)->write_b;
     gb1024_host_writeb(gb, gb1024_slow_reg(addr), addr, val);
 }
 
@@ -332,7 +332,7 @@ gb1024_slow_writew(uint32_t addr, uint16_t val, void *priv)
 {
     gb1024_t *gb = (gb1024_t *) priv;
 
-    cycles -= gb->vga.svga.monitor->mon_video_timing_write_w;
+    cycles -= video_timing_get(&gb->vga.svga.timing)->write_w;
     gb1024_host_writew(gb, gb1024_slow_reg(addr), addr, val);
 }
 
@@ -345,7 +345,7 @@ gb1024_fast_readb(uint32_t addr, void *priv)
 {
     gb1024_t *gb = (gb1024_t *) priv;
 
-    cycles -= gb->vga.svga.monitor->mon_video_timing_read_b;
+    cycles -= video_timing_get(&gb->vga.svga.timing)->read_b;
     return gb1024_host_readb(gb, TMS34010_HOST_DATA, addr);
 }
 
@@ -354,7 +354,7 @@ gb1024_fast_readw(uint32_t addr, void *priv)
 {
     gb1024_t *gb = (gb1024_t *) priv;
 
-    cycles -= gb->vga.svga.monitor->mon_video_timing_read_w;
+    cycles -= video_timing_get(&gb->vga.svga.timing)->read_w;
     return gb1024_host_readw(gb, TMS34010_HOST_DATA, addr);
 }
 
@@ -363,7 +363,7 @@ gb1024_fast_writeb(uint32_t addr, uint8_t val, void *priv)
 {
     gb1024_t *gb = (gb1024_t *) priv;
 
-    cycles -= gb->vga.svga.monitor->mon_video_timing_write_b;
+    cycles -= video_timing_get(&gb->vga.svga.timing)->write_b;
     gb1024_host_writeb(gb, TMS34010_HOST_DATA, addr, val);
 }
 
@@ -372,7 +372,7 @@ gb1024_fast_writew(uint32_t addr, uint16_t val, void *priv)
 {
     gb1024_t *gb = (gb1024_t *) priv;
 
-    cycles -= gb->vga.svga.monitor->mon_video_timing_write_w;
+    cycles -= video_timing_get(&gb->vga.svga.timing)->write_w;
     gb1024_host_writew(gb, TMS34010_HOST_DATA, addr, val);
 }
 
@@ -866,7 +866,7 @@ gb1024_init(const device_t *info)
     if (gb->bios_rom.rom != NULL)
         memset(gb->bios_rom.rom + 0x6000, 0x00, 0x1000);
 
-    video_inform_monitor(VIDEO_FLAG_TYPE_SPECIAL, &timing_vga, video_monitor_pending);
+    video_inform_card(&gb->vga.svga.timing, &timing_vga, VIDEO_FLAG_TYPE_SPECIAL, video_monitor_pending);
 
     /* The 82706 is an IBM VGA with no extended registers (I706 p. 4-625..
        4-626 / PDF 8-9). Its memory is one quarter of the board VRAM; the

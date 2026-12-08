@@ -3491,7 +3491,7 @@ pgc_standalone_init(const device_t *info)
     /* Framebuffer and screen are both 640x480. */
     pgc_init(dev, 640, 480, 640, 480, input_byte, 25175000.0);
 
-    video_inform_monitor(VIDEO_FLAG_TYPE_CGA, &timing_pgc, dev->monitor);
+    video_inform_card(NULL, &timing_pgc, VIDEO_FLAG_TYPE_CGA, dev->monitor);
 
     return dev;
 }

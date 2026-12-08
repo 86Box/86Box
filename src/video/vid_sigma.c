@@ -794,7 +794,7 @@ sigma_init(UNUSED(const device_t *info))
 
     bios_addr = device_get_config_hex20("bios_addr");
 
-    video_inform_monitor(VIDEO_FLAG_TYPE_CGA, &timing_sigma, sigma->monitor);
+    video_inform_card(NULL, &timing_sigma, VIDEO_FLAG_TYPE_CGA, sigma->monitor);
 
 
     sigma->enable_nmi = device_get_config_int("enable_nmi");

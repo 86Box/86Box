@@ -576,7 +576,7 @@ f82c425_init(UNUSED(const device_t *info))
     f82c425_t *f82c425 = calloc(1, sizeof(f82c425_t));
 
     cga_init(&f82c425->cga);
-    video_inform_monitor(VIDEO_FLAG_TYPE_CGA, &timing_f82c425, f82c425->cga.monitor);
+    video_inform_card(NULL, &timing_f82c425, VIDEO_FLAG_TYPE_CGA, f82c425->cga.monitor);
 
     /* Initialize registers that don't default to zero. */
     f82c425->hsync       = 0x40;

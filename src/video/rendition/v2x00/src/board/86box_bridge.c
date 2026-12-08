@@ -1250,10 +1250,10 @@ static void native_write(rdv86 *d, unsigned offset, unsigned width, uint32_t val
     /* RDV-EVID-134: custom native handlers must charge the PCI access
      * timing supplied by 86Box, just as its other PCI video adapters do.
      * Otherwise guest FIFO producers outrun the timer-driven processor. */
-    const monitor_t *monitor = d->vga.svga.monitor;
-    sub_cycles(width == 4u   ? monitor->mon_video_timing_write_l
-               : width == 2u ? monitor->mon_video_timing_write_w
-                             : monitor->mon_video_timing_write_b);
+    const video_timing_t *timing = video_timing_get(&d->vga.svga.timing);
+    sub_cycles(width == 4u   ? timing->write_l
+               : width == 2u ? timing->write_w
+                             : timing->write_b);
     const bool fifo_dword = offset <= 0x0cu && width == 4u;
     if ((offset <= 0x42u && offset + width > 0x42u) ||
         (offset <= 0x48u && offset + width > 0x48u))
@@ -1374,10 +1374,10 @@ static void native_write(rdv86 *d, unsigned offset, unsigned width, uint32_t val
 #endif
 }
 static uint32_t native_host_read(rdv86 *d, unsigned offset, unsigned width) {
-    const monitor_t *monitor = d->vga.svga.monitor;
-    sub_cycles(width == 4u   ? monitor->mon_video_timing_read_l
-               : width == 2u ? monitor->mon_video_timing_read_w
-                             : monitor->mon_video_timing_read_b);
+    const video_timing_t *timing = video_timing_get(&d->vga.svga.timing);
+    sub_cycles(width == 4u   ? timing->read_l
+               : width == 2u ? timing->read_w
+                             : timing->read_b);
     /* Context control reads observe elapsed time within the slice. FIFO
      * polling still uses the scheduled clock. */
     if (offset == 0x42u || offset == 0x48u || offset == 0x4au || offset == 0x64u)
@@ -1867,7 +1867,7 @@ static void *rdv86_init(const device_t *info) {
     (void)rdv_clock_decode(0u, &d->guest_engine_clock);
     d->engine_clock = d->guest_engine_clock;
     d->engine_active_us = rdv86_engine_slice_us(&d->engine_clock);
-    video_inform_monitor(VIDEO_FLAG_TYPE_SPECIAL, &rdv86_timings, video_monitor_pending);
+    video_inform_card(&d->vga.svga.timing, &rdv86_timings, VIDEO_FLAG_TYPE_SPECIAL, video_monitor_pending);
     if (svga_init(info, &d->vga.svga, d, memory_mb << 20, NULL, rdv86_vga_in, rdv86_vga_out, NULL,
                   NULL) < 0) {
         free(d);

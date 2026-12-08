@@ -1049,7 +1049,7 @@ incolor_init(UNUSED(const device_t *info))
         dev->palette[c] = defpal[c];
     dev->palette_idx = 0;
 
-    video_inform_monitor(VIDEO_FLAG_TYPE_MDA, &timing_incolor, dev->monitor);
+    video_inform_card(NULL, &timing_incolor, VIDEO_FLAG_TYPE_MDA, dev->monitor);
 
 
     if (!lpt_get_3bc_used()) {

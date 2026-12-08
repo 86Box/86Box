@@ -1470,7 +1470,7 @@ ht216_write_common(ht216_t *ht216, uint32_t addr, uint8_t val)
     uint8_t       bit_mask   = 0;
     uint8_t       rop_select = 0;
 
-    cycles -= svga->monitor->mon_video_timing_write_b;
+    cycles -= video_timing_get(&svga->timing)->write_b;
 
     addr &= svga->vram_mask;
 
@@ -1679,7 +1679,7 @@ ht216_read_common(ht216_t *ht216, uint32_t addr)
 
     addr &= svga->vram_mask;
 
-    cycles -= svga->monitor->mon_video_timing_read_b;
+    cycles -= video_timing_get(&svga->timing)->read_b;
 
     count = (1 << count);
 
@@ -1857,11 +1857,11 @@ ht216_init(const device_t *info, uint32_t mem_size, int has_rom)
     ht216->mca = (info->flags & DEVICE_MCA);
 
     if (info->flags & DEVICE_VLB)
-        video_inform_monitor(VIDEO_FLAG_TYPE_SPECIAL, &timing_v7vga_vlb, video_monitor_pending);
+        video_inform_card(&svga->timing, &timing_v7vga_vlb, VIDEO_FLAG_TYPE_SPECIAL, video_monitor_pending);
     else if (info->flags & DEVICE_MCA)
-        video_inform_monitor(VIDEO_FLAG_TYPE_SPECIAL, &timing_v7vga_mca, video_monitor_pending);
+        video_inform_card(&svga->timing, &timing_v7vga_mca, VIDEO_FLAG_TYPE_SPECIAL, video_monitor_pending);
     else
-        video_inform_monitor(VIDEO_FLAG_TYPE_SPECIAL, &timing_v7vga_isa, video_monitor_pending);
+        video_inform_card(&svga->timing, &timing_v7vga_isa, VIDEO_FLAG_TYPE_SPECIAL, video_monitor_pending);
 
     svga_init(info, svga, ht216, mem_size,
               ht216_recalctimings,

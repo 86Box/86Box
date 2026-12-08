@@ -311,7 +311,7 @@ rtg_init(const device_t *info)
         case 1: /* ISA RTG3105 */
             fn        = RTG_3105_BIOS_ROM_PATH;
             dev->vram_size = device_get_config_int("memory");
-            video_inform_monitor(VIDEO_FLAG_TYPE_SPECIAL, &timing_rtg_isa, video_monitor_pending);
+            video_inform_card(&dev->svga.timing, &timing_rtg_isa, VIDEO_FLAG_TYPE_SPECIAL, video_monitor_pending);
             svga_init(info, &dev->svga, dev, dev->vram_size << 10,
                       rtg_recalctimings, rtg_in, rtg_out,
                       NULL, NULL);
@@ -321,7 +321,7 @@ rtg_init(const device_t *info)
         case 2: /* ISA RTG3106 */
             fn        = RTG_3106_BIOS_ROM_PATH;
             dev->vram_size = device_get_config_int("memory");
-            video_inform_monitor(VIDEO_FLAG_TYPE_SPECIAL, &timing_rtg_isa, video_monitor_pending);
+            video_inform_card(&dev->svga.timing, &timing_rtg_isa, VIDEO_FLAG_TYPE_SPECIAL, video_monitor_pending);
             svga_init(info, &dev->svga, dev, dev->vram_size << 10,
                       rtg_recalctimings, rtg_in, rtg_out,
                       NULL, NULL);

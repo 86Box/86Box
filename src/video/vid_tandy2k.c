@@ -583,7 +583,7 @@ tandy2k_vid_init(UNUSED(const device_t *info))
     t2kvid_t *vid = (t2kvid_t *) calloc(1, sizeof(t2kvid_t));
     vid->monitor = video_monitor_pending;
 
-    video_inform_monitor(VIDEO_FLAG_TYPE_SPECIAL, &timing_tandy2k, vid->monitor);
+    video_inform_card(NULL, &timing_tandy2k, VIDEO_FLAG_TYPE_SPECIAL, vid->monitor);
 
     vid->monitor->mon_overscan_x = vid->monitor->mon_overscan_y = 0;
 

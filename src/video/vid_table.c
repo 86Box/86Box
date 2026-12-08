@@ -463,7 +463,7 @@ video_reset_close(void)
     video_monitor_close_secondary();
 
     video_monitor_pending = video_primary_monitor;
-    video_inform_monitor(VIDEO_FLAG_TYPE_NONE, &timing_default, video_primary_monitor);
+    video_inform_card(NULL, &timing_default, VIDEO_FLAG_TYPE_NONE, video_primary_monitor);
     override_priv     = NULL;
     override_callback = NULL;
     was_reset = 0;
@@ -538,7 +538,7 @@ video_prepare(void)
     herc_blend = 0;
 
     cgapal_rebuild_monitor(video_primary_monitor);
-    video_inform_monitor(VIDEO_FLAG_TYPE_SPECIAL, &timing_default, video_primary_monitor);
+    video_inform_card(NULL, &timing_default, VIDEO_FLAG_TYPE_SPECIAL, video_primary_monitor);
     video_primary_monitor->mon_interlace = 0;
     video_primary_monitor->mon_composite = 0;
 }
@@ -587,7 +587,7 @@ video_reset(int card)
             continue;
 
         monitor_t *monitor = video_monitor_create(VIDEO_MONITOR_VIDEO);
-        video_inform_monitor(VIDEO_FLAG_TYPE_SPECIAL, &timing_default, monitor);
+        video_inform_card(NULL, &timing_default, VIDEO_FLAG_TYPE_SPECIAL, monitor);
         video_monitor_pending = monitor;
         void *device = device_add_inst(video_cards[gfxcard[i]].device, i + 1);
         video_monitor_pending = video_primary_monitor;
@@ -830,7 +830,7 @@ unsigned
 video_get_wait_states(uint32_t address, int write, unsigned size,
                       uint64_t cpu_cycle)
 {
-    const video_timings_t *timings = video_primary_monitor->mon_vid_timings;
+    const video_timings_t *timings = video_get_primary_timings();
 
     if (timings && timings->wait_states)
         return timings->wait_states(address, write, size, cpu_cycle,

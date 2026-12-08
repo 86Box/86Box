@@ -743,7 +743,7 @@ genius_init(UNUSED(const device_t *info))
     genius_t *genius = calloc(1, sizeof(genius_t));
     genius->monitor = video_monitor_pending;
 
-    video_inform_monitor(VIDEO_FLAG_TYPE_MDA, &timing_genius, genius->monitor);
+    video_inform_card(NULL, &timing_genius, VIDEO_FLAG_TYPE_MDA, genius->monitor);
 
     /* 160k video RAM */
     genius->vram = calloc(1, 0x28000);

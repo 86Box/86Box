@@ -1244,7 +1244,7 @@ chips_45x_init(const device_t *info)
 
     rom_init(&chips->bios_rom, romfn, 0xc0000, 0x8000, 0x7fff, 0x0000, MEM_MAPPING_EXTERNAL);
 
-    video_inform_monitor(VIDEO_FLAG_TYPE_SPECIAL, &timing_chips_45x, video_monitor_pending);
+    video_inform_card(&chips->svga.timing, &timing_chips_45x, VIDEO_FLAG_TYPE_SPECIAL, video_monitor_pending);
 
     svga_init(info, &chips->svga, chips, chips->vram_size << 10,
               chips_45x_recalctimings,

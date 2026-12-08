@@ -6796,7 +6796,7 @@ mach32_writew_linear(uint32_t addr, uint16_t val, mach_t *mach)
     svga_t *svga = &mach->svga;
     ibm8514_t *dev = (ibm8514_t *) svga->dev8514;
 
-    cycles -= svga->monitor->mon_video_timing_write_w;
+    cycles -= video_timing_get(&svga->timing)->write_w;
     if (!dev->vram_512k_8514 && ((mach->accel.ext_ge_config & 0x30) == 0x00))
         addr <<= 1;
 
@@ -6824,7 +6824,7 @@ mach32_writel_linear(uint32_t addr, uint32_t val, mach_t *mach)
     svga_t *svga = &mach->svga;
     ibm8514_t *dev = (ibm8514_t *) svga->dev8514;
 
-    cycles -= svga->monitor->mon_video_timing_write_l;
+    cycles -= video_timing_get(&svga->timing)->write_l;
     if (!dev->vram_512k_8514 && ((mach->accel.ext_ge_config & 0x30) == 0x00))
         addr <<= 1;
 
@@ -6849,7 +6849,7 @@ mach32_read_common(uint32_t addr, mach_t *mach, svga_t *svga)
     ibm8514_t       *dev        = (ibm8514_t *) svga->dev8514;
     uint8_t          ret = 0x00;
 
-    cycles -= svga->monitor->mon_video_timing_read_b;
+    cycles -= video_timing_get(&svga->timing)->read_b;
     if (!dev->vram_512k_8514 && ((mach->accel.ext_ge_config & 0x30) == 0x00))
         addr <<= 1;
 
@@ -6885,7 +6885,7 @@ mach32_readw_linear(uint32_t addr, mach_t *mach)
     ibm8514_t       *dev        = (ibm8514_t *) svga->dev8514;
     uint16_t         ret;
 
-    cycles -= svga->monitor->mon_video_timing_read_w;
+    cycles -= video_timing_get(&svga->timing)->read_w;
     if (!dev->vram_512k_8514 && ((mach->accel.ext_ge_config & 0x30) == 0x00)) {
         addr <<= 1;
         addr &= svga->vram_mask;
@@ -6913,7 +6913,7 @@ mach32_readl_linear(uint32_t addr, mach_t *mach)
     ibm8514_t       *dev        = (ibm8514_t *) svga->dev8514;
     uint32_t         ret;
 
-    cycles -= svga->monitor->mon_video_timing_read_l;
+    cycles -= video_timing_get(&svga->timing)->read_l;
     if (!dev->vram_512k_8514 && ((mach->accel.ext_ge_config & 0x30) == 0x00)) {
         addr <<= 1;
         addr &= svga->vram_mask;
@@ -8354,21 +8354,21 @@ mach8_init(const device_t *info)
         else
             svga->ramdac = device_add(&ati68875_ramdac_device);
         if (mach->vlb_bus) {
-            video_inform_monitor(VIDEO_FLAG_TYPE_8514, &timing_mach32_vlb, video_monitor_pending);
+            video_inform_card(&svga->timing, &timing_mach32_vlb, VIDEO_FLAG_TYPE_8514, video_monitor_pending);
             if (!is486)
                 mach->config1 |= 0x0a;
             else
                 mach->config1 |= 0x0c;
             mach->config1 |= 0x0400;
         } else if (mach->mca_bus) {
-            video_inform_monitor(VIDEO_FLAG_TYPE_8514, &timing_mach32_mca, video_monitor_pending);
+            video_inform_card(&svga->timing, &timing_mach32_mca, VIDEO_FLAG_TYPE_8514, video_monitor_pending);
             if (is286 && !is386)
                 mach->config1 |= 0x04;
             else
                 mach->config1 |= 0x06;
             mach->config1 |= 0x0400;
         } else if (mach->pci_bus) {
-            video_inform_monitor(VIDEO_FLAG_TYPE_8514, &timing_mach32_pci, video_monitor_pending);
+            video_inform_card(&svga->timing, &timing_mach32_pci, VIDEO_FLAG_TYPE_8514, video_monitor_pending);
             mach->config1 |= 0x0e;
             if (mach->ramdac_type == ATI_68860)
                 mach->config1 |= 0x0a00;
@@ -8376,7 +8376,7 @@ mach8_init(const device_t *info)
                 mach->config1 |= 0x0400;
             mach->config2 |= 0x2000;
         } else {
-            video_inform_monitor(VIDEO_FLAG_TYPE_8514, &timing_gfxultra_isa, video_monitor_pending);
+            video_inform_card(&svga->timing, &timing_gfxultra_isa, VIDEO_FLAG_TYPE_8514, video_monitor_pending);
             mach->config1 |= 0x0400;
         }
         svga->clock_gen = device_add(&ati18811_1_mach32_vga_device);
@@ -8400,7 +8400,7 @@ mach8_init(const device_t *info)
         if (dev->vram_amount == 512)
             dev->vram_mask &= 0xfffffff7;
 
-        video_inform_monitor(VIDEO_FLAG_TYPE_8514, &timing_gfxultra_isa, video_monitor_pending);
+        video_inform_card(&svga->timing, &timing_gfxultra_isa, VIDEO_FLAG_TYPE_8514, video_monitor_pending);
         mach->bus_width_8bit = device_get_config_int("bus_width");
         /* An 8-bit slot has no upper data lines, so a machine without a 16-bit bus forces JU1 to 8-bit. */
         if (!machine_has_bus(machine, MACHINE_BUS_ISA16))

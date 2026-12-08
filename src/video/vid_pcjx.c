@@ -863,7 +863,7 @@ vid_init(pcjx_video_t *video)
 
     video->monitor = video_monitor_pending;
 
-    video_inform_monitor(VIDEO_FLAG_TYPE_CGA, &timing_dram, video->monitor);
+    video_inform_card(NULL, &timing_dram, VIDEO_FLAG_TYPE_CGA, video->monitor);
 
     display_type    = device_get_config_int("display_type");
     video->composite = (display_type == PCJX_COMPOSITE);

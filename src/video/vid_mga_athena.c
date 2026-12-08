@@ -2688,7 +2688,7 @@ athena_init(const device_t *info)
     if (athena->is_pci)
         mem_mapping_disable(&athena->bios_rom.mapping); /* placed by ROMBASE */
 
-    video_inform_monitor(VIDEO_FLAG_TYPE_SPECIAL, athena->is_pci ? &timing_athena_pci : (athena->is_vlb ? &timing_athena_vlb : &timing_athena_isa), video_monitor_pending);
+    video_inform_card(&athena->svga.timing, athena->is_pci ? &timing_athena_pci : (athena->is_vlb ? &timing_athena_vlb : &timing_athena_isa), VIDEO_FLAG_TYPE_SPECIAL, video_monitor_pending);
 
     svga_init(info, &athena->svga, athena, athena->vram_size,
               athena_recalctimings, athena_in, athena_out, NULL, NULL);

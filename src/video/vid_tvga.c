@@ -422,13 +422,13 @@ tvga_init(const device_t *info)
                             0x0000000000000000ULL;
 
     if (tvga->card_id == TVGA9000B_ID) {
-        video_inform_monitor(VIDEO_FLAG_TYPE_SPECIAL, &timing_tvga9000, video_monitor_pending);
+        video_inform_card(&tvga->svga.timing, &timing_tvga9000, VIDEO_FLAG_TYPE_SPECIAL, video_monitor_pending);
         tvga->vram_size = 512 << 10;
     } else {
         if (local & 0x0100)
-            video_inform_monitor(VIDEO_FLAG_TYPE_SPECIAL, &timing_tvga8900dr, video_monitor_pending);
+            video_inform_card(&tvga->svga.timing, &timing_tvga8900dr, VIDEO_FLAG_TYPE_SPECIAL, video_monitor_pending);
         else
-            video_inform_monitor(VIDEO_FLAG_TYPE_SPECIAL, &timing_tvga8900, video_monitor_pending);
+            video_inform_card(&tvga->svga.timing, &timing_tvga8900, VIDEO_FLAG_TYPE_SPECIAL, video_monitor_pending);
         tvga->vram_size = device_get_config_int("memory");
         video_clamp_vram(bios_flags, &tvga->vram_size);
         tvga->vram_size <<= 10;

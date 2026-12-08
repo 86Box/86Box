@@ -2836,11 +2836,11 @@ et4000w32p_init(const device_t *info)
     video_clamp_vram(bios_flags, &et4000->vram_size);
 
     if (info->flags & DEVICE_PCI)
-        video_inform_monitor(VIDEO_FLAG_TYPE_SPECIAL, &timing_et4000w32_pci, video_monitor_pending);
+        video_inform_card(&et4000->svga.timing, &timing_et4000w32_pci, VIDEO_FLAG_TYPE_SPECIAL, video_monitor_pending);
     else if (info->flags & DEVICE_VLB)
-        video_inform_monitor(VIDEO_FLAG_TYPE_SPECIAL, &timing_et4000w32_vlb, video_monitor_pending);
+        video_inform_card(&et4000->svga.timing, &timing_et4000w32_vlb, VIDEO_FLAG_TYPE_SPECIAL, video_monitor_pending);
     else
-        video_inform_monitor(VIDEO_FLAG_TYPE_SPECIAL, &timing_et4000w32_isa, video_monitor_pending);
+        video_inform_card(&et4000->svga.timing, &timing_et4000w32_isa, VIDEO_FLAG_TYPE_SPECIAL, video_monitor_pending);
 
     svga_init(info, &et4000->svga, et4000, et4000->vram_size << 20,
               et4000w32p_recalctimings,

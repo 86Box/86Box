@@ -368,7 +368,7 @@ typedef struct {
 
 /* Read guest memory for a client without charging the emulated CPU for it.
    Device handlers bill the CPU for each access: VGA charges its wait states
-   (svga_read_common subtracts mon_video_timing_read_b from cycles). wait text
+   (svga_read_common subtracts the card's read_b timing from cycles). wait text
    reads the whole text screen after every quantum, 2000 reads per emulated
    millisecond, which on a 33 MHz 386 used up the cycles of the next quantum,
    so the guest never ran while the wait went on. */

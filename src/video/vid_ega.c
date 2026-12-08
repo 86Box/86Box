@@ -1243,7 +1243,7 @@ ega_write(uint32_t addr, uint8_t val, void *priv)
     uint8_t vald;
     int     writemask2 = ega->writemask;
 
-    cycles -= ega->monitor->mon_video_timing_write_b;
+    cycles -= video_timing_get(&ega->timing)->write_b;
 
     if (ega->chain2_write)
         writemask2 &= 0x5 << (addr & 1);
@@ -1444,7 +1444,7 @@ ega_read(uint32_t addr, void *priv)
     uint8_t temp4;
     int     readplane = ega->readplane;
 
-    cycles -= ega->monitor->mon_video_timing_read_b;
+    cycles -= video_timing_get(&ega->timing)->read_b;
 
     if (ega->chain2_read)
         readplane = (readplane & 2) | (addr & 1);
@@ -1650,7 +1650,7 @@ ega_standalone_init(const device_t *info)
     ega->monitor = video_monitor_pending;
     int    monitor_type;
 
-    video_inform_monitor(VIDEO_FLAG_TYPE_SPECIAL, &timing_ega, ega->monitor);
+    video_inform_card(&ega->timing, &timing_ega, VIDEO_FLAG_TYPE_SPECIAL, ega->monitor);
 
     ega->monitor->mon_overscan_x = 16;
     ega->monitor->mon_overscan_y = 28;

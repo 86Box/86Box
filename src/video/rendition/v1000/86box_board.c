@@ -1097,7 +1097,7 @@ verite_init(const device_t *info)
     if (!v->word_colors || rom_init(&v->bios, VERITE_ROM, 0xc0000, ROM_SIZE,
                                      ROM_SIZE - 1, 0, MEM_MAPPING_EXTERNAL))
         goto fail;
-    video_inform_monitor(VIDEO_FLAG_TYPE_SPECIAL, &verite_timing, video_monitor_pending);
+    video_inform_card(&v->vga.svga.timing, &verite_timing, VIDEO_FLAG_TYPE_SPECIAL, video_monitor_pending);
     if (svga_init(info, &v->vga.svga, v, vram_size, verite_recalctimings,
                   verite_vga_in, verite_vga_out, NULL, NULL))
         goto fail_rom;

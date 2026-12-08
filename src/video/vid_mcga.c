@@ -1265,7 +1265,7 @@ mcga_init(UNUSED(const device_t *info))
                     mcga_mem_write, mcga_mem_writew, mcga_mem_writel,
                     NULL, MEM_MAPPING_EXTERNAL, dev);
 
-    video_inform_monitor(VIDEO_FLAG_TYPE_SPECIAL, &mcga_timings, dev->monitor);
+    video_inform_card(NULL, &mcga_timings, VIDEO_FLAG_TYPE_SPECIAL, dev->monitor);
     mcga_reset(dev);
 
     dev->enabled = 0;
@@ -1381,7 +1381,7 @@ ibm7690_video_init(const device_t *info)
 {
     mcga_t *dev = (mcga_t *) mcga_init(info);
 
-    video_inform_monitor(VIDEO_FLAG_TYPE_SPECIAL, &mcga_lcd_timings, dev->monitor);
+    video_inform_card(NULL, &mcga_lcd_timings, VIDEO_FLAG_TYPE_SPECIAL, dev->monitor);
     mcga_set_lcd(dev, device_get_config_int("display"));
 
     return dev;

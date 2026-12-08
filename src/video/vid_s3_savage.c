@@ -2181,7 +2181,7 @@ s3_savage_init(const device_t *info)
     dev->ddc = ddc_init(i2c_gpio_get_bus(dev->i2c));
     dev->i2c_fp = i2c_gpio_init("i2c_s3_savage_fp");
 
-    video_inform_monitor(VIDEO_FLAG_TYPE_SPECIAL, dev->is_agp ? &timing_savage4_agp : &timing_savage4_pci, video_monitor_pending);
+    video_inform_card(&dev->svga.timing, dev->is_agp ? &timing_savage4_agp : &timing_savage4_pci, VIDEO_FLAG_TYPE_SPECIAL, video_monitor_pending);
 
     return dev;
 }

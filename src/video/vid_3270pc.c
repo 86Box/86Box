@@ -1212,7 +1212,7 @@ pc3270_init(UNUSED(const device_t *info))
     /* Not MDA and not CGA: the planar video switches must read "other", which
        is what the 5271 requires and what leaves the adapter ROM free to set
        the equipment word itself. */
-    video_inform_monitor(VIDEO_FLAG_TYPE_SPECIAL, &timing_3270pc, dev->monitor);
+    video_inform_card(NULL, &timing_3270pc, VIDEO_FLAG_TYPE_SPECIAL, dev->monitor);
 
     for (uint8_t c = 0; c < 8; c++) {
         if (dev->colour)

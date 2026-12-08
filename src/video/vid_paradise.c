@@ -924,13 +924,13 @@ paradise_init_ex(const device_t *info, uint32_t memory, int speedstar24x, int at
     svga_t     *svga     = &paradise->svga;
 
     if (info->local == PVGA1A)
-        video_inform_monitor(VIDEO_FLAG_TYPE_SPECIAL, &timing_paradise_pvga1a, video_monitor_pending);
+        video_inform_card(&svga->timing, &timing_paradise_pvga1a, VIDEO_FLAG_TYPE_SPECIAL, video_monitor_pending);
     else if (info->flags & DEVICE_MCA)
-        video_inform_monitor(VIDEO_FLAG_TYPE_SPECIAL, &timing_paradise_wd90c_mca, video_monitor_pending);
+        video_inform_card(&svga->timing, &timing_paradise_wd90c_mca, VIDEO_FLAG_TYPE_SPECIAL, video_monitor_pending);
     else if (info->flags & DEVICE_VLB)
-        video_inform_monitor(VIDEO_FLAG_TYPE_SPECIAL, &timing_paradise_wd90c_vlb, video_monitor_pending);
+        video_inform_card(&svga->timing, &timing_paradise_wd90c_vlb, VIDEO_FLAG_TYPE_SPECIAL, video_monitor_pending);
     else
-        video_inform_monitor(VIDEO_FLAG_TYPE_SPECIAL, &timing_paradise_wd90c_isa, video_monitor_pending);
+        video_inform_card(&svga->timing, &timing_paradise_wd90c_isa, VIDEO_FLAG_TYPE_SPECIAL, video_monitor_pending);
 
     paradise->memory       = memory;
     paradise->speedstar24x = speedstar24x;

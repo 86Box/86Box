@@ -247,7 +247,7 @@ vid_init(const device_t *info)
     else
         ti->vram_size = info->local;
 
-    video_inform_monitor(VIDEO_FLAG_TYPE_SPECIAL, &timing_ti_cf62011, video_monitor_pending);
+    video_inform_card(&ti->svga.timing, &timing_ti_cf62011, VIDEO_FLAG_TYPE_SPECIAL, video_monitor_pending);
 
     svga_init(info, &ti->svga, ti,
               ti->vram_size << 10,

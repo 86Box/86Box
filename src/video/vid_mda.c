@@ -430,7 +430,7 @@ mda_standalone_init(UNUSED(const device_t *info))
 {
     mda_t *mda = calloc(1, sizeof(mda_t));
 
-    video_inform_monitor(VIDEO_FLAG_TYPE_MDA, &timing_mda, video_monitor_pending);
+    video_inform_card(NULL, &timing_mda, VIDEO_FLAG_TYPE_MDA, video_monitor_pending);
 
     mda->vram = calloc(1, MDA_VRAM);
 

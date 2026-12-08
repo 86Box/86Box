@@ -686,7 +686,7 @@ vid_init_1512(amstrad_t *ams)
     amsvid_t *vid = (amsvid_t *) calloc(1, sizeof(amsvid_t));
     vid->monitor = video_monitor_pending;
 
-    video_inform_monitor(VIDEO_FLAG_TYPE_CGA, &timing_pc1512, vid->monitor);
+    video_inform_card(NULL, &timing_pc1512, VIDEO_FLAG_TYPE_CGA, vid->monitor);
 
     vid->vram    = calloc(1, 0x10000);
     vid->cgacol  = 7;
@@ -922,7 +922,7 @@ vid_init_1640(amstrad_t *ams)
     cga_init(&vid->cga);
     timer_disable(&vid->ega.timer);
 
-    video_inform_monitor(VIDEO_FLAG_TYPE_SPECIAL, &timing_pc1640, vid->monitor);
+    video_inform_card(&vid->ega.timing, &timing_pc1640, VIDEO_FLAG_TYPE_SPECIAL, vid->monitor);
 
     mem_mapping_add(&vid->cga.mapping, 0xb8000, 0x08000,
                     cga_read, NULL, NULL, cga_write, NULL, NULL, NULL, 0, &vid->cga);
@@ -1042,11 +1042,11 @@ ams_inform(amsvid_t *vid)
         case PC200_CGA:
         case PC200_TV:
         case PC200_LCDC:
-            video_inform_monitor(VIDEO_FLAG_TYPE_CGA, &timing_pc200, vid->monitor);
+            video_inform_card(NULL, &timing_pc200, VIDEO_FLAG_TYPE_CGA, vid->monitor);
             break;
         case PC200_MDA:
         case PC200_LCDM:
-            video_inform_monitor(VIDEO_FLAG_TYPE_MDA, &timing_pc200, vid->monitor);
+            video_inform_card(NULL, &timing_pc200, VIDEO_FLAG_TYPE_MDA, vid->monitor);
             break;
 
         default:

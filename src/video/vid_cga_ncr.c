@@ -570,7 +570,7 @@ nga_init(UNUSED(const device_t *info))
     nga_t  *nga = (nga_t *) calloc(1, sizeof(nga_t));
     nga->cga.monitor = video_monitor_pending;
 
-    video_inform_monitor(VIDEO_FLAG_TYPE_CGA, &timing_nga, nga->cga.monitor);
+    video_inform_card(NULL, &timing_nga, VIDEO_FLAG_TYPE_CGA, nga->cga.monitor);
 
 
     charset = device_get_config_int("charset");

@@ -757,7 +757,7 @@ jega_common_init(const device_t *info, void *priv, int vga)
     jega_t *jega = (jega_t *) priv;
     jega->is_vga = vga;
     if (vga) {
-        video_inform_monitor(VIDEO_FLAG_TYPE_SPECIAL, &timing_vga, video_monitor_pending);
+        video_inform_card(&jega->vga.svga.timing, &timing_vga, VIDEO_FLAG_TYPE_SPECIAL, video_monitor_pending);
         svga_init(info, &jega->vga.svga, &jega->vga, 1 << 18, /*256kb*/
                   NULL,
                   jega_in, jega_out,
@@ -776,7 +776,7 @@ jega_common_init(const device_t *info, void *priv, int vga)
             pallook64[c] = makecol32(((c >> 2) & 1) * 0xaa, ((c >> 1) & 1) * 0xaa, (c & 1) * 0xaa);
             pallook64[c] += makecol32(((c >> 5) & 1) * 0x55, ((c >> 4) & 1) * 0x55, ((c >> 3) & 1) * 0x55);
         }
-        video_inform_monitor(VIDEO_FLAG_TYPE_SPECIAL, &timing_ega, video_monitor_pending);
+        video_inform_card(&jega->ega.timing, &timing_ega, VIDEO_FLAG_TYPE_SPECIAL, video_monitor_pending);
         jega->pallook = pallook64;
         ega_init(&jega->ega, 9, 0);
         ega_set_type(&jega->ega, EGA_SUPEREGA);

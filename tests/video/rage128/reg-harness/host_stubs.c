@@ -795,14 +795,26 @@ ui_msgbox_header(int flags, char *header, char *message)
 }
 
 /* ---- video core ---- */
+uint32_t video_timing_generation = 1;
+
 void
-video_inform_monitor(int type, const video_timings_t *ptr, monitor_t *monitor)
+video_timing_update(video_timing_t *timing)
+{
+    timing->generation = video_timing_generation;
+}
+
+void
+video_inform_card(video_timing_t *timing, const video_timings_t *desc, int type, monitor_t *monitor)
 {
     /* Records the board's timing table as the core does, so a row can
        derive the per-access cycle counts from it. The counts stay zero
        until a row sets them. */
-    monitor->mon_vid_type    = type;
-    monitor->mon_vid_timings = ptr;
+    if (timing) {
+        timing->desc       = desc;
+        timing->generation = video_timing_generation;
+    }
+    if (monitor)
+        monitor->mon_vid_type = type;
 }
 
 /* ---- SVGA core shell. Allocates what the device owns and wires the

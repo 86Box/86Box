@@ -683,7 +683,7 @@ herculesplus_init(UNUSED(const device_t *info))
         *dev->monitor->mon_cga_palette = 0;
     cgapal_rebuild_monitor(dev->monitor);
 
-    video_inform_monitor(VIDEO_FLAG_TYPE_MDA, &timing_herculesplus, dev->monitor);
+    video_inform_card(NULL, &timing_herculesplus, VIDEO_FLAG_TYPE_MDA, dev->monitor);
 
     if (!lpt_get_3bc_used()) {
         /* Force the LPT3 port to be enabled. */

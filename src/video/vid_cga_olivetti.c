@@ -715,7 +715,7 @@ ogc_init(UNUSED(const device_t *info))
     ogc_t *ogc = (ogc_t *) calloc(1, sizeof(ogc_t));
     ogc->cga.monitor = video_monitor_pending;
 
-    video_inform_monitor(VIDEO_FLAG_TYPE_CGA, &timing_ogc, ogc->cga.monitor);
+    video_inform_card(NULL, &timing_ogc, VIDEO_FLAG_TYPE_CGA, ogc->cga.monitor);
 
 
     video_load_font("roms/video/ogc/ogc graphics board go380 258 pqbq.bin", FONT_FORMAT_PC200, LOAD_FONT_NO_OFFSET);
