@@ -218,6 +218,9 @@ i8251_backend_changed(void *priv)
     i8251_t *dev = (i8251_t *) priv;
 
     i8251_update_lines(dev);
+    /* A backend attached after the guest set the chip up still needs the
+       character format and bit rate. */
+    i8251_update_backend(dev);
 }
 
 /* ---- device side: what an in-machine device can do to this chip --------- */
