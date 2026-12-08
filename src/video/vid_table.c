@@ -147,6 +147,7 @@ video_cards[] = {
     { .device = &et4000w32_isa_device,                          .flags = VIDEO_FLAG_TYPE_NONE      },
     { .device = &et4000w32i_isa_device,                         .flags = VIDEO_FLAG_TYPE_NONE      },
     /* EISA */
+    { .device = &mach32_eisa_device,                            .flags = VIDEO_FLAG_TYPE_8514      },
     { .device = &compaq_qvision_1024e_device,                   .flags = VIDEO_FLAG_TYPE_NONE      },
     /* MCA */
     { .device = &mach32_mca_device,                             .flags = VIDEO_FLAG_TYPE_8514      },

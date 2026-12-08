@@ -7,7 +7,7 @@
  *          This file is part of the 86Box distribution.
  *
  *          Emulation of the 8514/A-compatible Mach8 and Mach32 graphics
- *          chips from ATI for the ISA/VLB/MCA/PCI buses.
+ *          chips from ATI for the ISA/EISA/VLB/MCA/PCI buses.
  *
  * Authors: TheCollector1995.
  *
@@ -33,6 +33,7 @@
 #include "cpu.h"
 #include <86box/timer.h>
 #include <86box/machine.h>
+#include <86box/eisa.h>
 #include <86box/mca.h>
 #include <86box/pci.h>
 #include <86box/rom.h>
@@ -55,6 +56,8 @@
 #define BIOS_MACH32_VLB_ROM_PATH "roms/video/mach32/MACH32VLB.VBI"
 #define BIOS_MACH32_MCA_EVEN_ROM_PATH "roms/video/mach32/GUP_106_even.bin"
 #define BIOS_MACH32_MCA_ODD_ROM_PATH "roms/video/mach32/GUP_106_odd.bin"
+#define BIOS_MACH32_EISA_EVEN_ROM_PATH "roms/video/mach32/EISA-ATI-MACH32-EVEN-M27C256B.BIN"
+#define BIOS_MACH32_EISA_ODD_ROM_PATH "roms/video/mach32/EISA-ATI-MACH32-ODD-M27C256B.BIN"
 #define BIOS_MACH32_PCI_ROM_PATH "roms/video/mach32/intelopt_00000.rom"
 
 static video_timings_t timing_gfxultra_isa = { .type = VIDEO_ISA, .write_b = 3, .write_w = 3, .write_l =  6, .read_b =  5, .read_w =  5, .read_l = 10 };
@@ -7678,6 +7681,69 @@ mach_mca_reset(void *priv)
     svga_set_poll(svga);
 }
 
+
+static uint8_t
+mach_eisa_in(uint16_t port, void *priv)
+{
+    mach_t *mach = (mach_t *) priv;
+    uint8_t ret = 0xff;
+
+    switch (port & 0xfff) {
+        case 0xc80:
+            ret = 0x06;
+            break;
+        case 0xc81:
+            ret = 0x89;
+            break;
+        case 0xc82:
+            ret = 0x44;
+            break;
+        case 0xc83:
+            ret = 0x01;
+            break;
+        case 0xc84:
+            ret = mach->setup_opt;
+            break;
+        case 0xc85:
+            ret = mach->rom_setup;
+            break;
+        default:
+            break;
+    }
+
+    return ret;
+}
+static void
+mach_eisa_out(uint16_t port, uint8_t val, void *priv)
+{
+    mach_t *mach = (mach_t *) priv;
+    uint8_t old = 0x00;
+
+    switch (port & 0xfff) {
+        case 0xc84:
+            mach->setup_opt = val;
+            break;
+        case 0xc85:
+            if (mach->setup_opt & 0x01) {
+                old = mach->rom_setup;
+                mach->rom_setup = val;
+                if ((val & 0x80) && !(old & 0x80))
+                    mem_mapping_enable(&mach->bios_rom.mapping);
+                else if (!(val & 0x80) && (old & 0x80))
+                    mem_mapping_disable(&mach->bios_rom.mapping);
+            }
+            break;
+        case 0xc86:
+            WRITE8(port & 0xfff, mach->accel.scratch0, val);
+            break;
+        case 0xc87:
+            WRITE8(port & 0xfff, mach->accel.scratch0, val);
+            break;
+        default:
+            break;
+    }
+}
+
 uint8_t
 ati8514_mca_read(const uint16_t port, void *priv)
 {
@@ -8272,6 +8338,8 @@ mach8_init(const device_t *info)
     mach_t    *mach;
     svga_t    *svga;
     ibm8514_t *dev;
+    uint8_t    id[4];
+    uint8_t    slot = 0;
 
     mach             = calloc(1, sizeof(mach_t));
     reset_state      = calloc(1, sizeof(mach_t));
@@ -8284,6 +8352,7 @@ mach8_init(const device_t *info)
     mach->pci_bus    = !!(info->flags & DEVICE_PCI);
     mach->vlb_bus    = !!(info->flags & DEVICE_VLB);
     mach->mca_bus    = !!(info->flags & DEVICE_MCA);
+    mach->eisa_bus   = !!(info->flags & DEVICE_EISA);
     dev->type        = info->flags;
     dev->local       = info->local & 0xff;
     mach->has_bios   = !(info->local & 0xff00);
@@ -8292,6 +8361,11 @@ mach8_init(const device_t *info)
                           (uint32_t) (info->local & 0xff0000);
 
     mach->ramdac_type = mach->pci_bus ? device_get_config_int("ramdac") : ATI_68875;
+    if (mach->eisa_bus) {
+        slot = (uint8_t) device_get_config_int("slot");
+        if (slot == 0)
+            slot = 1;
+    }
 
     if (ATI_MACH32) {
         if (mach->pci_bus) {
@@ -8311,6 +8385,14 @@ mach8_init(const device_t *info)
             rom_init_interleaved(&mach->bios_rom,
                                  BIOS_MACH32_MCA_EVEN_ROM_PATH,
                                  BIOS_MACH32_MCA_ODD_ROM_PATH,
+                                 0xc0000, 0x10000, 0xffff,
+                                 0, MEM_MAPPING_EXTERNAL);
+            mach_rom_paging_init(mach);
+        } else if (mach->eisa_bus) {
+            mach->eisa_id_type = device_get_config_int("eisa_cfg_id");
+            rom_init_interleaved(&mach->bios_rom,
+                                 BIOS_MACH32_EISA_EVEN_ROM_PATH,
+                                 BIOS_MACH32_EISA_ODD_ROM_PATH,
                                  0xc0000, 0x10000, 0xffff,
                                  0, MEM_MAPPING_EXTERNAL);
             mach_rom_paging_init(mach);
@@ -8380,6 +8462,9 @@ mach8_init(const device_t *info)
             mach->config2 |= 0x2000;
         } else {
             video_inform(VIDEO_FLAG_TYPE_8514, &timing_gfxultra_isa);
+            if (mach->eisa_bus)
+                mach->config1 |= 0x02;
+
             mach->config1 |= 0x0400;
         }
         svga->clock_gen = device_add(&ati18811_1_mach32_vga_device);
@@ -8480,6 +8565,14 @@ mach8_init(const device_t *info)
             mach->pci_regs[0x30]            = 0x00;
             mach->pci_regs[0x32]            = 0x0c;
             mach->pci_regs[0x33]            = 0x00;
+        } else if (mach->eisa_bus) {
+            ati_eeprom_load(&mach->eeprom, "mach32_eisa.nvr", 1);
+            mach->slot = slot;
+            eisa_make_id(id, "ATI", (mach->eisa_id_type == ATI4400) ? 0x4400 : 0x4402, 0);
+            if (!eisa_add(mach->slot, id, mach_eisa_in, mach_eisa_out, mach_reset, mach)) {
+                free(mach);
+                return NULL;
+            }
         } else
             ati_eeprom_load(&mach->eeprom, "mach32.nvr", 1);
     } else
@@ -8558,6 +8651,12 @@ mach32_vlb_available(void)
 }
 
 static int
+mach32_eisa_available(void)
+{
+    return rom_present(BIOS_MACH32_EISA_EVEN_ROM_PATH) && rom_present(BIOS_MACH32_EISA_ODD_ROM_PATH);
+}
+
+static int
 mach32_mca_available(void)
 {
     return rom_present(BIOS_MACH32_MCA_EVEN_ROM_PATH) && rom_present(BIOS_MACH32_MCA_ODD_ROM_PATH);
@@ -8579,6 +8678,9 @@ mach_close(void *priv)
     if (dev) {
         free(dev->vram);
         free(dev->changedvram);
+
+        if (mach->eisa_bus)
+            eisa_remove(mach->slot);
 
         free(dev);
 
@@ -8717,6 +8819,59 @@ static const device_config_t mach32_config[] = {
     { .name = "", .description = "", .type = CONFIG_END }
 };
 
+static const device_config_t mach32_eisa_config[] = {
+    {
+        .name           = "eisa_cfg_id",
+        .description    = "EISA configuration ID type",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = ATI4402,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description = "!ATI4400", .value = ATI4400 },
+            { .description = "!ATI4402", .value = ATI4402 },
+            { .description = ""                      }
+        },
+        .bios           = { { 0 } }
+    },
+    {
+        .name           = "memory",
+        .description    = "Memory size",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = 2048,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description = "512 KB", .value =  512 },
+            { .description = "1 MB",   .value = 1024 },
+            { .description = "2 MB",   .value = 2048 },
+            { .description = "4 MB",   .value = 4096 },
+            { .description = ""                      }
+        },
+        .bios           = { { 0 } }
+    },
+    {
+        .name           = "slot",
+        .description    = "EISA slot",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = 1,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description = "Slot 1", .value = 1 },
+            { .description = "Slot 2", .value = 2 },
+            { .description = "Slot 3", .value = 3 },
+            { .description = "Slot 4", .value = 4 },
+            { .description = ""                   }
+        },
+        .bios           = { { 0 } }
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+};
+
 static const device_config_t mach32_pci_config[] = {
     {
         .name           = "ramdac",
@@ -8842,6 +8997,20 @@ const device_t mach32_mca_device = {
     .speed_changed = mach_speed_changed,
     .force_redraw  = mach_force_redraw,
     .config        = mach32_config
+};
+
+const device_t mach32_eisa_device = {
+    .name          = "ATI Mach32 (EISA)",
+    .internal_name = "mach32_eisa",
+    .flags         = DEVICE_EISA,
+    .local         = ATI_68800_TYPE,
+    .init          = mach8_init,
+    .close         = mach_close,
+    .reset         = mach_reset,
+    .available     = mach32_eisa_available,
+    .speed_changed = mach_speed_changed,
+    .force_redraw  = mach_force_redraw,
+    .config        = mach32_eisa_config
 };
 
 const device_t mach32_pci_device = {
