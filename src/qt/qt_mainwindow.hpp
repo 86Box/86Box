@@ -220,6 +220,9 @@ private:
     void setMainWindowMonitor(int id, int closingId = -1);
     void updateSecondaryInput(RendererStack *renderer);
     void refreshMonitorNames();
+    /* Fullscreen puts each monitor window on the host screen of its number. */
+    QScreen *hostScreenForMonitor(int id) const;
+    void     updateSecondaryFullscreen();
     void repaintPausedMonitor(RendererStack *renderer);
     bool isMainWindowOrRendererActive() const;
     void processKeyboardInput(bool down, uint32_t keycode);

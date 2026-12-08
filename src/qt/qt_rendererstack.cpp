@@ -245,6 +245,62 @@ RendererStack::monitorStatus(const monitor_t *monitor)
 }
 
 void
+RendererStack::enterHostFullscreen(QScreen *screen)
+{
+    if (!screen || m_monitor_index == 0)
+        return;
+
+    if (!m_hostFullscreen) {
+        m_windowedGeometry  = geometry();
+        m_windowedMaximized = isMaximized();
+    }
+    m_hostFullscreen = true;
+
+    /* A window of fixed size cannot fill the screen. */
+    setMinimumSize(0, 0);
+    setMaximumSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX);
+
+    /* Leave fullscreen on the old screen first, or some platforms keep it there. */
+    if (isFullScreen() && util::screenOfWidget(this) != screen)
+        showNormal();
+    createWinId();
+    if (auto *window = windowHandle())
+        window->setScreen(screen);
+    setGeometry(screen->geometry());
+    showFullScreen();
+    onResize(width(), height());
+}
+
+void
+RendererStack::leaveHostFullscreen()
+{
+    if (!m_hostFullscreen)
+        return;
+
+    m_hostFullscreen = false;
+    /* A hidden window changes state without being shown. */
+    const bool hidden = isHidden();
+    if (hidden)
+        setWindowState(windowState() & ~Qt::WindowFullScreen);
+    else
+        showNormal();
+    /* A window sized to the picture gets its size back from the main window. */
+    if (vid_resize == 2)
+        setFixedSize(fixed_size_x, fixed_size_y);
+    if (vid_resize == 1 && m_windowedGeometry.isValid())
+        setGeometry(m_windowedGeometry);
+    else if (m_windowedGeometry.isValid())
+        move(m_windowedGeometry.topLeft());
+    if (m_windowedMaximized) {
+        if (hidden)
+            setWindowState(windowState() | Qt::WindowMaximized);
+        else
+            showMaximized();
+    }
+    onResize(width(), height());
+}
+
+void
 RendererStack::updateWindowTitle()
 {
     if (!m_monitor || m_monitor_index == 0)
@@ -729,7 +785,8 @@ RendererStack::closeEvent(QCloseEvent *event)
 void
 RendererStack::changeEvent(QEvent *event)
 {
-    if (m_monitor_index != 0 && isVisible()) {
+    /* Fullscreen is not a window state to remember. */
+    if (m_monitor_index != 0 && isVisible() && !m_hostFullscreen && !isFullScreen()) {
         config_get_monitor_settings(m_monitor_index)->mon_window_maximized = isMaximized();
         config_save();
     }

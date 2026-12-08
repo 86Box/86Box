@@ -126,8 +126,11 @@ RendererCommon::onResize(int width, int height)
 {
     /* The stretch mode applies in fullscreen and, if enabled, when the window
        holding this renderer (the main window or a monitor window) is maximized. */
-    bool apply_scale = video_fullscreen ||
-                       (video_fullscreen_scale_maximized && parentWidget->window()->isMaximized());
+    /* A monitor window takes the stretch mode only once it is fullscreen
+       on a screen of its own; one left windowed stays as it is. */
+    const QWidget *window = parentWidget->window();
+    bool apply_scale = (video_fullscreen && (window->isFullScreen() || window->inherits("QMainWindow"))) ||
+                       (video_fullscreen_scale_maximized && window->isMaximized());
 
     width  = round(pixelRatio * width);
     height = round(pixelRatio * height);
