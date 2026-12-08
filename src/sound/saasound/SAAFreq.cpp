@@ -194,7 +194,7 @@ void CSAAFreq::_SetClockRate(int nClockRate)
 	// Finally, note that the standard formula corresponds to a 8MHz base clock
 	// so we rescale the final result by the ratio nClockRate/8000000
 
-	if (nClockRate != m_nClockRate)
+	if ((unsigned long)nClockRate != m_nClockRate)
 	{
 		m_nClockRate = nClockRate;
 		int ix = 0;
