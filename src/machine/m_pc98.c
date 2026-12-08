@@ -1504,8 +1504,7 @@ pc98_dma_reapply_page(pc98_mb_t *d, unsigned ch)
     /* 86Box folds the external page latch into AB/AC.  Rebuild both combined
      * addresses whenever 0439h, 0E05h-0E0Bh, or 0E0Fh changes so enabling the
      * upper address lines can restore bits that compatibility masks discarded. */
-    dma[ch].ab = (dma[ch].ab & 0x0000ffffu) | page_addr;
-    dma[ch].ac = (dma[ch].ac & 0x0000ffffu) | page_addr;
+    dma_set_page_address((int) ch, page_addr);
 }
 
 static void
@@ -1527,8 +1526,7 @@ dma_page_out(uint16_t port, uint8_t val, void *priv)
                   ch, val, (unsigned) ((page_addr >> 16) & 0xffu),
                   (d->dma_access_ctrl & 0x04u) ? "20-bit" : "24/32-bit");
 #endif
-        dma[ch].ab = (dma[ch].ab & 0x0000ffffu) | page_addr;
-        dma[ch].ac = (dma[ch].ac & 0x0000ffffu) | page_addr;
+        dma_set_page_address((int) ch, page_addr);
     } else if (off == 4) {
         pc98_log("[PC98] DMA port 29h write: %02X (ch %u mode %u)\n", val, val & 3u, (val >> 2) & 3u);
         dma_set_pc98_autoinc((uint8_t) (val & 3u), (uint8_t) ((val >> 2) & 3u));

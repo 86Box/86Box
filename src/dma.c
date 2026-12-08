@@ -2481,10 +2481,18 @@ dma_init_pc98(void)
                       dma_pc98_write, NULL, NULL, NULL);
 }
 
+/* Replace the page bits (A16 and up) of both the base and current addresses
+ * with an already-combined page value. */
+void
+dma_set_page_address(int channel, uint32_t page_addr)
+{
+    dma[channel].ab = (dma[channel].ab & 0x0000ffffu) | page_addr;
+    dma[channel].ac = (dma[channel].ac & 0x0000ffffu) | page_addr;
+}
+
 /* PC-9801VM/VX port 29h extends the 8237 page register on 286-class
  * machines.  At a 64 KiB address wrap it can increment either nibble (or the
  * full byte) of the selected channel's page register. */
-
 void
 dma_set_pc98_autoinc(uint8_t channel, uint8_t mode)
 {
