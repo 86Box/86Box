@@ -493,34 +493,4 @@ low_fir_ad1848(int i, double NewSample)
     return out;
 }
 
-extern double low_fir_pas16_coef[SB16_NCoef];
-
-static inline double
-low_fir_pas16(const int i, const double NewSample)
-{
-    static double x[2][SB16_NCoef + 1]; // input samples
-    static int    zeros[2] = { SB16_NCoef + 1, SB16_NCoef + 1 };
-    static int    pos = 0;
-    double        out = 0.0;
-    int           n;
-
-    /* Calculate the new output */
-    x[i][pos] = NewSample;
-
-    if (!fir_all_zero(&zeros[i], NewSample)) {
-        for (n = 0; n < ((SB16_NCoef + 1) - pos) && n < SB16_NCoef; n++)
-            out += low_fir_pas16_coef[n] * x[i][n + pos];
-        for (; n < SB16_NCoef; n++)
-            out += low_fir_pas16_coef[n] * x[i][(n + pos) - (SB16_NCoef + 1)];
-    }
-
-    if (i == 1) {
-        pos++;
-        if (pos > SB16_NCoef)
-            pos = 0;
-    }
-
-    return out;
-}
-
 #endif /*EMU_FILTERS_H*/
