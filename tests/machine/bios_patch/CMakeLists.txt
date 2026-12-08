@@ -14,9 +14,10 @@ if(EXISTS "${pc98_rom_dir}/sasi.rom")
         --sasi "${pc98_rom_dir}")
     set_tests_properties(pc98_bios_patch_sasi_rom PROPERTIES SKIP_RETURN_CODE 77)
 endif()
-if(EXISTS "${pc98_rom_dir}/nec_d27c256d-15_cpu_extboard_yll02.bin" AND
-   EXISTS "${pc98_rom_dir}/nec_d27c256d-15_cpu_extboard_yll04.bin")
+set(pc98_vx_rom_dir "${CMAKE_CURRENT_LIST_DIR}/../../../roms/machines/pc9801vx")
+if(EXISTS "${pc98_vx_rom_dir}/nec_d27c256d-15_cpu_extboard_yll02.bin" AND
+   EXISTS "${pc98_vx_rom_dir}/nec_d27c256d-15_cpu_extboard_yll04.bin")
     add_test(NAME pc98_bios_patch_supplied_rom COMMAND pc98_bios_patch_tests
-        "${pc98_rom_dir}")
+        "${pc98_vx_rom_dir}")
     set_tests_properties(pc98_bios_patch_supplied_rom PROPERTIES SKIP_RETURN_CODE 77)
 endif()
