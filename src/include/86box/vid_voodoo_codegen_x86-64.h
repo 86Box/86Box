@@ -3269,6 +3269,18 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
         addbyte(0x08);
         addbyte(0x89); /* MOV EDX, EAX */
         addbyte(0xC2);
+
+        if (dest_aafunc == 4 && src_aafunc == 4) {
+            /*AONE + AONE can pass 255; the alpha plane saturates*/
+            addbyte(0x81); /*CMP EDX, 0xff*/
+            addbyte(0xfa);
+            addlong(0xff);
+            addbyte(0xb8); /*MOV EAX, 0xff*/
+            addlong(0xff);
+            addbyte(0x0f); /*CMOVA EDX, EAX*/
+            addbyte(0x47);
+            addbyte(0xd0);
+        }
     }
 
     if ((params->fbzMode & (FBZ_DEPTH_WMASK | FBZ_ALPHA_ENABLE)) == (FBZ_DEPTH_WMASK | FBZ_ALPHA_ENABLE)) {
