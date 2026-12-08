@@ -193,6 +193,12 @@ void host_loong64_VMOV_F(codeblock_t *block, int dst_freg, int src_freg);
 void host_loong64_LSX_3R(codeblock_t *block, uint32_t opcode, int vd, int vj, int vk);
 void host_loong64_LSX_2RI(codeblock_t *block, uint32_t opcode, int vd, int vj, int imm);
 
+/*Two-vector-operand forms (vftintrz.w.s, vffint.s.w); vpickve2gr.w /
+  vinsgr2vr.w use LSX_2RI with the selector at [11:10].*/
+void host_loong64_LSX_2R(codeblock_t *block, uint32_t opcode, int vd, int vj);
+/*Four-vector-operand forms: selector register at [19:15] (vbitsel.v).*/
+void host_loong64_LSX_4R(codeblock_t *block, uint32_t opcode, int vd, int vj, int vk, int va);
+
 /*Scalar FP arithmetic (D-form, true 3-operand).*/
 void host_loong64_FADD_D(codeblock_t *block, int dst_freg, int src_a_freg, int src_b_freg);
 void host_loong64_FSUB_D(codeblock_t *block, int dst_freg, int src_a_freg, int src_b_freg);
