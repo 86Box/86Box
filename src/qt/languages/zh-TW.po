@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-08 05:38+0000\n"
+"PO-Revision-Date: 2026-12-08 06:40+0000\n"
 "Last-Translator: bozoscum <bozoscum@users.noreply.weblate.86box.net>\n"
 "Language-Team: Chinese (Traditional Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hant/>\n"
@@ -5813,169 +5813,169 @@ msgid "Serial/parallel adapter"
 msgstr "序列/並列轉接器"
 
 msgid "Clock option"
-msgstr "時鐘選配"
+msgstr "時鐘配件"
 
 msgid "Japanese (Font 16)"
-msgstr ""
+msgstr "日文 (16 點陣字)"
 
 msgid "Japanese (Font 24)"
-msgstr ""
+msgstr "日文 (24 點陣字)"
 
 msgid "Japanese (5250 Emulation)"
-msgstr ""
+msgstr "日文 (5250 模擬)"
 
 msgid "Simplified Chinese (Font 24)"
-msgstr ""
+msgstr "簡體中文 (24 點陣字)"
 
 msgid "A (Font 16)"
-msgstr ""
+msgstr "A (16 點陣字)"
 
 msgid "B (Font 24)"
-msgstr ""
+msgstr "B (24 點陣字)"
 
 msgid "EISA slot"
-msgstr ""
+msgstr "EISA 插槽"
 
 msgid "Slot 1"
-msgstr ""
+msgstr "插槽 1"
 
 msgid "Slot 2"
-msgstr ""
+msgstr "插槽 2"
 
 msgid "Slot 3"
-msgstr ""
+msgstr "插槽 3"
 
 msgid "Slot 4"
-msgstr ""
+msgstr "插槽 4"
 
 msgid "Boot ROM"
-msgstr ""
+msgstr "開機 ROM"
 
 msgid "Duplex (EEPROM)"
-msgstr ""
+msgstr "雙工模式 (EEPROM)"
 
 msgid "Half duplex"
-msgstr ""
+msgstr "半雙工"
 
 msgid "Full duplex (10BASE-T)"
-msgstr ""
+msgstr "全雙工 (10BASE-T)"
 
 msgid "Full duplex (10BASE-T and AUI)"
-msgstr ""
+msgstr "全雙工 (10BASE-T 及 AUI)"
 
 msgid "Enable SCSI BIOS"
-msgstr ""
+msgstr "啟用 SCSI BIOS"
 
 msgid "Daughter card address"
-msgstr ""
+msgstr "子卡位址"
 
 msgid "Daughter card IRQ"
-msgstr ""
+msgstr "子卡 IRQ"
 
 msgid "Daughter card DMA"
-msgstr ""
+msgstr "子卡 DMA"
 
 msgid "Enable IDE (secondary channel)"
-msgstr ""
+msgstr "啟用 IDE (次通道)"
 
 msgid "Enable MPU-401"
-msgstr ""
+msgstr "啟用 MPU-401"
 
 msgid "Chip revision"
-msgstr ""
+msgstr "晶片修訂版本"
 
 msgid "Pass MIDI to external output"
-msgstr ""
+msgstr "傳送 MIDI 至外部輸出"
 
 msgid "Enable SCSI"
-msgstr ""
+msgstr "啟用 SCSI"
 
 msgid "Wave port"
-msgstr ""
+msgstr "波形埠"
 
 msgid "Mix rear channels into the stereo output"
-msgstr ""
+msgstr "將後置聲道音到立體聲輸出"
 
 msgid "Game port"
-msgstr ""
+msgstr "遊戲埠"
 
 msgid "Write diagnostic log"
-msgstr ""
+msgstr "寫入診斷記錄"
 
 msgid "Write register trace (Warning: Very large!)"
-msgstr ""
+msgstr "寫入暫存器追踪 (警告：非常龐大！)"
 
 msgid "16-bit recording daughter card"
-msgstr ""
+msgstr "16 位元錄音子卡"
 
 msgid "IBM 5272 color"
-msgstr ""
+msgstr "IBM 5272 彩色"
 
 msgid "IBM 5151 monochrome"
-msgstr ""
+msgstr "IBM 5151 單色"
 
 msgid "Monochrome display type"
-msgstr ""
+msgstr "單色顯示類型"
 
 msgid "White"
-msgstr ""
+msgstr "白色"
 
 msgid "All Points Addressable board"
-msgstr ""
+msgstr "全點定址 (APA) 擴充卡"
 
 msgid "Bus width"
-msgstr ""
+msgstr "匯流排寬度"
 
 msgid "Assigned by the BIOS"
-msgstr ""
+msgstr "由 BIOS 指派"
 
 msgid "Coprocessor bus I/O width (JU1)"
-msgstr ""
+msgstr "協同處理器匯流排 I/O 寛度 (JU1)"
 
 msgid "8-bit (top pins closed - required for XT-class 8-bit slots)"
-msgstr ""
+msgstr "8 位元 (頂端針腳閉接，要求 XT 級 8 位元插槽)"
 
 msgid "GPU raster backend (uses 1 render thread)"
-msgstr ""
+msgstr "GPU 光柵化後端 (使用 1 渲染執行緒)"
 
 msgid "Off (CPU renderer)"
-msgstr ""
+msgstr "關閉 (CPU 渲染器)"
 
 msgid "Video capture"
-msgstr ""
+msgstr "視訊擷取"
 
 msgid "Direct V-Port input"
-msgstr ""
+msgstr "直接 V-Port 輸入"
 
 msgid "Memory option"
-msgstr ""
+msgstr "記憶體配件"
 
 msgid "None (GB1024)"
-msgstr ""
+msgstr "無 (GB1024)"
 
 msgid "Onboard LCD bus"
-msgstr ""
+msgstr "內建 LCD 匯流排"
 
 msgid "Wiring"
-msgstr ""
+msgstr "布線"
 
 msgid "4-bit"
-msgstr ""
+msgstr "4 位元"
 
 msgid "Columns"
-msgstr ""
+msgstr "列數"
 
 msgid "Rows"
-msgstr ""
+msgstr "行數"
 
 msgid "Blue"
-msgstr ""
+msgstr "藍色"
 
 msgid "Dot spacing"
-msgstr ""
+msgstr "點距"
 
 msgid "Panel"
-msgstr ""
+msgstr "面板"
 
 msgid "Dark background, bright text"
 msgstr ""
@@ -6119,16 +6119,16 @@ msgid "Odd raster brightness (200-line mode)"
 msgstr "奇數掃描行亮度 (200 行模式)"
 
 msgid "0% (black)"
-msgstr ""
+msgstr "0% (黑)"
 
 msgid "25%"
-msgstr ""
+msgstr "25%"
 
 msgid "50%"
-msgstr ""
+msgstr "50%"
 
 msgid "75%"
-msgstr ""
+msgstr "75%"
 
 msgid "100%"
-msgstr ""
+msgstr "100%"
