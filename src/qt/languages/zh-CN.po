@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-08 06:43+0000\n"
-"Last-Translator: Mika Zhang <3404433734@qq.com>\n"
+"PO-Revision-Date: 2026-12-08 07:25+0000\n"
+"Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
 "Language: zh-CN\n"
@@ -6105,7 +6105,7 @@ msgid "Odd raster brightness (200-line mode)"
 msgstr "奇数扫描行亮度 (200 行模式)"
 
 msgid "Linear interpolation (200-line graphics)"
-msgstr ""
+msgstr "线性插值 (200 行图形模式)"
 
 msgid "0% (black)"
 msgstr "0% (黑)"
