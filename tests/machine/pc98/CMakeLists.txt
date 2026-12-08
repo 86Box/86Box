@@ -20,8 +20,9 @@ function(pc98_registration internal_name output)
 endfunction()
 pc98_registration(pc9801vx vx_profile)
 pc98_registration(pc9801bx4 bx4_profile)
+pc98_registration(pc9821ap2 ap2_profile)
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/pc98_profiles.inc"
-    "const machine_t machines[] = {\n${vx_profile}\n#ifdef PC98_EXPERIMENTAL\n${bx4_profile}\n#endif\n{ .cpu = { .package = CPU_PKG_286, .min_bus = 8000000, .max_bus = 10000000 } }\n};\n")
+    "const machine_t machines[] = {\n${vx_profile}\n#ifdef PC98_EXPERIMENTAL\n${bx4_profile}\n#endif\n${ap2_profile}\n{ .cpu = { .package = CPU_PKG_286, .min_bus = 8000000, .max_bus = 10000000 } }\n};\n")
 
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/../../../src/machine/m_pc98.c" motherboard)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS

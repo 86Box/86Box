@@ -15,8 +15,10 @@ static unsigned checks, failures;
 
 uint64_t              TIMER_USEC = 1ULL << 32, tsc, timer_target;
 double                cpuclock;
+CPU                  *cpu_s;
 int                   mouse_type = MOUSE_TYPE_INTERNAL, mouse_input_mode, mouse_capture = 1;
-int                   video_fullscreen, fullscreen_ui_visible;
+int                   video_fullscreen, fullscreen_ui_visible, mouse_automation;
+int                   keyboard_repeat_mode = KEYBOARD_REPEAT_EMULATED;
 static int            host_x, host_y, host_buttons, coord_polls;
 static unsigned       irqs, irq_withdrawals;
 int                   jumpered_internal_ecp_dma = -1;
@@ -42,6 +44,18 @@ int
 thread_release_mutex(UNUSED(mutex_t *mutex))
 {
     return 0;
+}
+
+void
+keyboard_repeat_host_start(uint32_t *last_ms)
+{
+    *last_ms = 0;
+}
+
+int
+keyboard_repeat_host_due(UNUSED(uint32_t *last_ms), UNUSED(uint32_t interval_us))
+{
+    return 1;
 }
 
 void
@@ -242,9 +256,9 @@ read_nibble(pc98_mb_t *d, uint8_t select)
 static void
 check_keyboard_byte(pc98_mb_t *board, uint8_t expected)
 {
-    CHECK(usart_kbd_in(0x43, board) & PC98_I8251_ST_RXRDY);
+    CHECK(usart_kbd_in(0x43, board) & I8251_ST_RXRDY);
     CHECK(usart_kbd_in(0x41, board) == expected);
-    CHECK(!(usart_kbd_in(0x43, board) & PC98_I8251_ST_RXRDY));
+    CHECK(!(usart_kbd_in(0x43, board) & I8251_ST_RXRDY));
 }
 
 static void
@@ -259,7 +273,16 @@ test_keyboard(void)
 {
     pc98_mb_t board = { 0 };
 
-    pc98_i8251_init(&board.usart_kbd, &board, pc98_kbd_tx, pc98_kbd_rxrdy, NULL, NULL);
+    device_t uart = i8251_device;
+    uart.local = 0xff;
+    board.usart_kbd = uart.init(&uart);
+    i8251_set_status_callbacks(board.usart_kbd, &board, pc98_kbd_rxrdy, NULL, NULL);
+    const serial_device_t keyboard = {
+        .control_callback = pc98_kbd_control,
+        .dev_write = pc98_kbd_dev_write,
+        .priv = &board
+    };
+    serial_endpoint_attach_device(i8251_endpoint(board.usart_kbd), &keyboard);
     pc98_kbd_clear(&board);
     usart_kbd_out(0x43, 0x5e, &board);
     usart_kbd_out(0x43, 0x16, &board);
@@ -271,7 +294,7 @@ test_keyboard(void)
     check_keyboard_byte(&board, 0x3b);
     CHECK(!(pic.irr & 2));
     advance_keyboard(&board, PC98_KBD_FIRST_REPEAT - 2);
-    CHECK(!(usart_kbd_in(0x43, &board) & PC98_I8251_ST_RXRDY));
+    CHECK(!(usart_kbd_in(0x43, &board) & I8251_ST_RXRDY));
     advance_keyboard(&board, 1);
     check_keyboard_byte(&board, 0xbb);
     advance_keyboard(&board, 1);
@@ -284,7 +307,7 @@ test_keyboard(void)
     advance_keyboard(&board, 1);
     check_keyboard_byte(&board, 0xbb);
     advance_keyboard(&board, PC98_KBD_FIRST_REPEAT);
-    CHECK(!(usart_kbd_in(0x43, &board) & PC98_I8251_ST_RXRDY));
+    CHECK(!(usart_kbd_in(0x43, &board) & I8251_ST_RXRDY));
 
     pc98_keyboard_host(0x14b, 1, &board);
     pc98_keyboard_host(0x14d, 1, &board);
@@ -296,7 +319,7 @@ test_keyboard(void)
     advance_keyboard(&board, PC98_KBD_FIRST_REPEAT);
     check_keyboard_byte(&board, 0xbc); /* The preceding Left key never resumes repeating. */
     advance_keyboard(&board, PC98_KBD_REPEAT);
-    CHECK(!(usart_kbd_in(0x43, &board) & PC98_I8251_ST_RXRDY));
+    CHECK(!(usart_kbd_in(0x43, &board) & I8251_ST_RXRDY));
     pc98_keyboard_host(0x14b, 0, &board);
     advance_keyboard(&board, 1);
     check_keyboard_byte(&board, 0xbb);
@@ -309,7 +332,7 @@ test_keyboard(void)
     advance_keyboard(&board, PC98_KBD_FIRST_REPEAT * 2);
     CHECK(board.kbd_count == 1); /* Pausing RX does not accumulate repeats. */
     usart_kbd_out(0x43, 0x16, &board);
-    CHECK(!(usart_kbd_in(0x43, &board) & PC98_I8251_ST_RXRDY));
+    CHECK(!(usart_kbd_in(0x43, &board) & I8251_ST_RXRDY));
     advance_keyboard(&board, 1);
     check_keyboard_byte(&board, 0x1c);
     pc98_keyboard_host(0x1c, 0, &board);
@@ -339,6 +362,7 @@ test_keyboard(void)
     advance_keyboard(&board, 1);
     check_keyboard_byte(&board, 0xf0);
 
+    uart.close(board.usart_kbd);
     free(board.kbd_fifo);
 }
 
@@ -374,8 +398,8 @@ main(void)
     logibus_counter_reset(&board.mouse, LOGIBUS_IRQ_OFF);
     ppi_ctx_mouse.mb    = &board;
     ppi_ctx_mouse.which = 2;
-    pc98_ppi8255_init(&board.ppi_mouse, &ppi_ctx_mouse,
-                      pc98_ppi_read_cb, pc98_ppi_write_cb, NULL);
+    pc98_ppi_setup(&board.ppi_mouse, &ppi_ctx_mouse);
+    i8255_reset(&board.ppi_mouse);
     CHECK(ppi_mouse_in(0x7fd9, &board) == 0xe0);
     CHECK(ppi_mouse_in(0x7fdb, &board) == 0x40);
     CHECK(ppi_mouse_in(0x7fdd, &board) == 0x08);
@@ -406,6 +430,17 @@ main(void)
     CHECK(irqs == 0);
     ppi_mouse_out(0x7fdf, 0x93, &board); /* A/B input, C upper output */
     CHECK(ppi_mouse_in(0x7fdf, &board) == 0x93);
+
+    /* Firmware inhibits IRQs, then the Windows 95 bus mouse driver
+     * reconfigures the PPI. Mode set clears the output latch and enables IRQs. */
+    ppi_mouse_out(0x7fdf, 0x09, &board);
+    ppi_mouse_out(0x7fdd, 0xff, &board);
+    CHECK(board.mouse.control & LOGIBUS_IRQ_OFF);
+    ppi_mouse_out(0x7fdf, 0x91, &board);
+    ppi_mouse_out(0x7fdb, 0xa5, &board);
+    ppi_mouse_out(0x7fdf, 0x11, &board);
+    CHECK(!(board.mouse.control & LOGIBUS_IRQ_OFF));
+    ppi_mouse_out(0x7fdf, 0x93, &board);
 
     host_x = 0x3c;
     host_y = -37;
@@ -503,7 +538,7 @@ main(void)
     CHECK(host_x == 5);
 
     logibus_counter_reset(&board.mouse, LOGIBUS_IRQ_OFF);
-    CHECK(board.mouse.control == 0x10 && board.mouse_divider == 0);
+    CHECK(board.mouse.control == LOGIBUS_IRQ_OFF);
     CHECK(board.mouse.x == 0 && board.mouse.latched_x == 0);
     CHECK(logibus_counter_data(&board.mouse) == 0xe0);
 
@@ -518,8 +553,8 @@ main(void)
     lpt_devices_init();
     ppi_ctx_prn.mb    = &board;
     ppi_ctx_prn.which = 1;
-    pc98_ppi8255_init(&board.ppi_prn, &ppi_ctx_prn,
-                      pc98_ppi_read_cb, pc98_ppi_write_cb, NULL);
+    pc98_ppi_setup(&board.ppi_prn, &ppi_ctx_prn);
+    i8255_reset(&board.ppi_prn);
     board.sys_port_c = PC98_SYS_C_PSTM;
     ppi_prn_out(0x40, 'X', &board); /* reset PPI directions are inputs */
     CHECK(printed == 0 && board.printer->dat == 0);

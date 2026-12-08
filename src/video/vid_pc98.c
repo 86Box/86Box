@@ -26,6 +26,7 @@
 #include <86box/nvr.h>
 #include <86box/vid_cga.h>
 #include <86box/vid_pc98.h>
+#include "vid_s3_pc98.h"
 #include <86box/video.h>
 #include <86box/ui.h>
 #include "cpu.h"
@@ -84,6 +85,10 @@ struct pc98_86box_t {
     uint8_t          override_cpu_type;
     uint8_t          raster_phase;
     uint8_t          need_resize;
+    void            *wab_gpu;
+    mem_mapping_t    wab_map;
+    uint8_t          wab_index;
+    uint8_t          wab_regs[5];
 #if PC98_LOG_ENABLED
     uint8_t          display_on; /* last presented state of video FF 7 */
     uint8_t          logged_state;
@@ -1612,6 +1617,87 @@ pc98_arm_raster(pc98_86box_t *d, unsigned first_vsync_us)
     timer_set_delay_u64(&d->scan_timer, TIMER_USEC * (uint64_t) first_vsync_us);
 }
 
+/* Undocumented 9801/9821 vol. 2, io_wab.txt, onboard interface FAA/FAB.
+ * XF98_NECS3 uses the low 5Fh window. NEC's ACCMXX driver writes the high
+ * address byte to register 02h for its F0/F4/F8/FC local-bus windows. */
+static void
+pc98_wab_update_windows(pc98_86box_t *d)
+{
+    const uint8_t page    = d->wab_regs[1];
+    const uint8_t segment = d->wab_regs[2] & 0xfcu;
+    const bool    enabled = (d->wab_regs[3] & 1u) != 0;
+    const bool    high    = (segment & 0xf0u) == 0xf0u;
+    const uint32_t prefix = high ? (uint32_t) segment << 24 : 0;
+    uint32_t       base   = 0;
+
+    if (page == 0x5f)
+        base = 0xdf000;
+    else if ((page & 0xe7) == 0x80 && (high || d->wab_regs[2] == 0))
+        base = prefix | (0xf80000 + ((uint32_t) (page & 0x18) << 12));
+
+    if (enabled && base)
+        mem_mapping_set_addr(&d->wab_map, base, 0x1000);
+    else
+        mem_mapping_disable(&d->wab_map);
+
+    s3_pc98_set_window_prefix(d->wab_gpu, enabled ? prefix : 0);
+}
+
+static uint8_t
+pc98_wab_in(uint16_t port, void *priv)
+{
+    pc98_86box_t *d = priv;
+    if (port == 0xfaa)
+        return d->wab_index;
+    if (d->wab_index == 0)
+        return 0x12;
+    return d->wab_index < sizeof(d->wab_regs) ? d->wab_regs[d->wab_index] : 0xff;
+}
+
+static void
+pc98_wab_out(uint16_t port, uint8_t val, void *priv)
+{
+    pc98_86box_t *d = priv;
+    if (port == 0xfaa) {
+        d->wab_index = val;
+        return;
+    }
+    switch (d->wab_index) {
+        case 1:
+            d->wab_regs[1] = val;
+            pc98_wab_update_windows(d);
+            break;
+        case 2:
+            d->wab_regs[2] = val;
+            pc98_wab_update_windows(d);
+            break;
+        case 3: {
+            uint8_t changed = d->wab_regs[3] ^ val;
+            d->wab_regs[3] = val & 3;
+            if (changed & 1)
+                pc98_wab_update_windows(d);
+            if (changed & 2) {
+                s3_pc98_select_output(d->wab_gpu, !!(val & 2));
+                d->need_resize = 1;
+            }
+            break;
+        }
+        case 4:
+            d->wab_regs[4] = val & 0x8c;
+            break;
+    }
+}
+
+static void
+pc98_wab_reset(pc98_86box_t *d)
+{
+    d->wab_index = 0;
+    memset(d->wab_regs, 0, sizeof(d->wab_regs));
+    d->wab_regs[1] = 0x80;
+    pc98_wab_update_windows(d);
+    s3_pc98_select_output(d->wab_gpu, false);
+}
+
 static void
 pc98_scan_tick(void *priv)
 {
@@ -1678,7 +1764,7 @@ pc98_scan_tick(void *priv)
 
     /* Sample display memory as the beam enters each active line. Writes to
      * an already scanned row must not redraw that row at frame end. */
-    if (d->raster_line >= active_start && d->raster_line < active_end && buffer32) {
+    if (!(d->wab_regs[3] & 2) && d->raster_line >= active_start && d->raster_line < active_end && buffer32) {
         unsigned interlace = !!(d->core.graph_gdc.mode & 0x08u);
         unsigned y         = (d->raster_line - active_start) << interlace;
         if (!y) {
@@ -1701,6 +1787,10 @@ pc98_scan_tick(void *priv)
 static int
 pc98_present_frame(pc98_86box_t *d)
 {
+    if (d->wab_regs[3] & 2) {
+        d->frame_no++;
+        return 0;
+    }
     if (!buffer32)
         return 0;
 
@@ -1990,6 +2080,15 @@ pc98_init(const device_t *info)
     timer_add(&d->gdc_timer, pc98_gdc_tick, d, 0);
     pc98_arm_raster(d, 1000u);
 
+    if (d->core.model == PC98_MODEL_AP2 && device_get_config_int("onboard_s3")) {
+        d->wab_gpu = device_add(&s3_pc9821ap2_device);
+        if (d->wab_gpu) {
+            s3_pc98_init_window(d->wab_gpu, &d->wab_map);
+            pc98_wab_reset(d);
+            io_sethandler(0xfaa, 2, pc98_wab_in, NULL, NULL, pc98_wab_out, NULL, NULL, d);
+        }
+    }
+
     /* Deliberately no frame is presented here.  Composing one would mean
      * blitting from inside machine initialisation, before the renderer is
      * guaranteed to have a target buffer or a running blit thread - a null
@@ -2013,6 +2112,8 @@ pc98_reset(void *priv)
     d->logged_state = 0;
 #endif
     pc98_video_reset(&d->core);
+    if (d->wab_gpu)
+        pc98_wab_reset(d);
     pc98_pegc_sync_linear_map(d);
     d->vram_page_deadline = 0;
     d->vram_write_read    = 0;
@@ -2033,6 +2134,10 @@ pc98_close(void *priv)
 {
     pc98_86box_t *d = (pc98_86box_t *) priv;
 
+    if (d->wab_gpu) {
+        io_removehandler(0xfaa, 2, pc98_wab_in, NULL, NULL, pc98_wab_out, NULL, NULL, d);
+        mem_mapping_disable(&d->wab_map);
+    }
     /* The frame timer lives inside this allocation and is linked into 86Box's
      * timer list, so it has to be taken out before the memory goes away. */
     if (d->core.model != PC98_MODEL_AP2)
@@ -2096,6 +2201,12 @@ const device_t pc9801_video_device = {
     .config        = pc98_video_config
 };
 
+static const device_config_t pc9821ap2_video_config[] = {
+    { .name = "onboard_s3", .description = "Onboard S3 86C928 (1 MB)",
+      .type = CONFIG_BINARY, .default_int = 0 },
+    { .name = "", .type = CONFIG_END }
+};
+
 const device_t pc9821ap2_video_device = {
     .name          = "NEC PC-9821 dual GDC + GRCG/EGC",
     .internal_name = "pc9821ap2_video",
@@ -2107,7 +2218,7 @@ const device_t pc9821ap2_video_device = {
     .available     = pc9821ap2_available,
     .speed_changed = pc98_speed_changed,
     .force_redraw  = pc98_force_redraw,
-    .config        = NULL
+    .config        = pc9821ap2_video_config
 };
 
 const device_t pc9801bx4_video_device = {

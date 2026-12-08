@@ -148,6 +148,7 @@ int thread_wait(thread_t *arg) { abort(); }
 void i2c_gpio_close(void *dev_handle) { abort(); }
 void ddc_close(void *eeprom) { abort(); }
 void svga_close(svga_t *svga) { abort(); }
+void svga_set_override(svga_t *svga, int val) { svga->override = val; }
 uint8_t *svga_debug_ptr_common(uint32_t addr, uint8_t linear, int write, svga_t *svga) { abort(); }
 
 float ch9204_getclock(int clock, void *priv) { abort(); }

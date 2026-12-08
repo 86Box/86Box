@@ -9811,7 +9811,7 @@ const machine_t machines[] = {
             .max_multi = 3
         },
         .bus_flags = MACHINE_PC98,
-        .flags     = MACHINE_VIDEO_FIXED | MACHINE_KEYBOARD | MACHINE_FDC | MACHINE_MOUSE | MACHINE_LPT_PRI | MACHINE_IDE,
+        .flags     = MACHINE_VIDEO_FIXED | MACHINE_KEYBOARD | MACHINE_FDC | MACHINE_MOUSE | MACHINE_LPT_PRI | MACHINE_IDE | MACHINE_SOUND | MACHINE_SOUND_FIXED,
         .ram       = {
             .min  = 1024,
             .max  = 65536,
@@ -9833,7 +9833,7 @@ const machine_t machines[] = {
         .kbd_device               = NULL,
         .fdc_device               = &fdc_pc98_device,
         .vid_device               = &pc9821ap2_video_device,
-        .snd_device               = NULL,
+        .snd_device               = &pc98_86_internal_device,
         .net_device               = NULL,
         .ide_device               = &ide_pc9821ap_device,
         .aliases                  = { "PC-9821AP2", "PC98AP2", "" }

@@ -502,6 +502,39 @@ print_matrix(void)
     printf("o = passes, F = fails, x = fails on a chip the test isn't asserted on\n");
 }
 
+static void
+test_pc98_linear_window(void)
+{
+    asserted = 1;
+    card_setup(&chips[2], 8);
+    s3.card_type = S3_PC9821AP2;
+    mem_mapping_disable(&s3.mmio_mapping); /* The onboard card initializes with this off. */
+
+    /* Program the 86C928 through the NEC register window, as ACCMXX does. */
+    pc98_s3_writew(0xf0f801d4, 0x1258, &s3);
+    pc98_s3_writew(0xf0f801d4, 0x405a, &s3);
+    pc98_s3_writew(0xf0f801d4, 0x0059, &s3);
+    check(!s3.linear_mapping.enable && !s3.svga.fb_only, "unselected PC-98 framebuffer is disabled");
+
+    s3_pc98_set_window_prefix(&s3, 0xf0000000);
+    check(s3.linear_mapping.enable && s3.svga.fb_only, "PC-98 framebuffer is enabled");
+    check(s3.linear_mapping.base == 0xf0400000 && s3.linear_mapping.size == 0x200000,
+          "PC-98 framebuffer uses F0400000h and a two-megabyte aperture");
+    check(!s3.svga.mapping.enable && !s3.mmio_mapping.enable, "PC-98 avoids the generic low VGA windows");
+
+    s3_pc98_set_window_prefix(&s3, 0xfc000000);
+    check(s3.linear_mapping.enable && s3.linear_mapping.base == 0xfc400000,
+          "PC-98 framebuffer follows the controller's high byte");
+    pc98_s3_writew(0xfcf801d4, 0x0258, &s3);
+    check(!s3.linear_mapping.enable && !s3.svga.fb_only, "CR58 disables the PC-98 framebuffer");
+
+    pc98_s3_writew(0xfcf801d4, 0x1158, &s3);
+    check(s3.linear_mapping.enable && s3.linear_mapping.size == 0x100000,
+          "CR58 sets the PC-98 framebuffer aperture size");
+    s3_pc98_set_window_prefix(&s3, 0);
+    check(!s3.linear_mapping.enable && !s3.svga.fb_only, "controller reset disables the PC-98 framebuffer");
+}
+
 /* After the card's init and the BIOS enabling I/O in the PCI command register, a word write to
    B2E8h (COLOR_CMP) reaches the card once. As io.c's outw() dispatches it: once per handler with
    a word handler, and once as two byte writes if a handler has only byte handlers. A leftover
@@ -770,6 +803,12 @@ test_wrt_mask(void)
 
 static uint32_t want[XH][16];
 
+enum {
+    PIX_TRANS_PORT,
+    PIX_TRANS_MMIO,
+    PIX_TRANS_PC98_MMIO
+};
+
 /* Send `len` bytes to PIX_TRANS, `unit` bytes per write, through E2E8h or the image transfer
    window. */
 static void
@@ -780,7 +819,16 @@ pix_trans(const uint8_t *data, int len, int unit, int mmio)
 
         for (int b = 0; b < unit; b++)
             val |= (uint32_t) data[i + b] << (b * 8);
-        if (mmio && (unit == 4))
+        if (mmio == PIX_TRANS_PC98_MMIO) {
+            uint32_t addr = 0xf0f80800 + i;
+
+            if (unit == 4)
+                pc98_s3_writel(addr, val, &s3);
+            else if (unit == 2)
+                pc98_s3_writew(addr, val, &s3);
+            else
+                pc98_s3_writeb(addr, val, &s3);
+        } else if (mmio && (unit == 4))
             mmio_l(0xa0000 + i, val);
         else if (mmio)
             mmio_w(0xa0000 + i, val);
@@ -857,6 +905,13 @@ xfer_through(int unit, int mmio)
     port_w(0xbae8, 0x0047); /* FRGD_MIX: CPU data, NEW */
     port_w(0xbee8, 0xa000); /* PIX_CNTL: FRGD_MIX selects */
     xfer_start(5, CMD_XFER | ((unit / 2) << 9));
+    if (mmio == PIX_TRANS_PC98_MMIO) {
+        uint16_t status = pc98_s3_readw(0xf0f80298, &s3);
+
+        check((status & 0x0600) == 0x0600, "PC-98 host command can be busy with an empty FIFO");
+        status = pc98_s3_readw(0xf0f80298, &s3);
+        check(status & 0x0400, "PC-98 command FIFO stays empty while waiting for host pixels");
+    }
     pix_trans(data, len, unit, mmio);
     check_image(5, old, "through", unit, mmio);
 }
@@ -936,6 +991,19 @@ test_xfer_across_11b(void)
     xfer_across(4, 0, 3);
     if (cur_chip->bit & C_MMIO)
         xfer_across(4, 1, 3);
+}
+
+static void
+test_pc98_host_data(void)
+{
+    asserted = 1;
+    card_setup(&chips[2], 8);
+    s3.card_type = S3_PC9821AP2;
+
+    for (int unit = 1; unit <= 4; unit *= 2) {
+        xfer_through(unit, PIX_TRANS_PC98_MMIO);
+        xfer_across(unit, PIX_TRANS_PC98_MMIO, unit / 2);
+    }
 }
 
 /* Where an image transfer leaves the drawing position: with bus size 10b "one pixel below the
@@ -2088,6 +2156,8 @@ main(int argc, char **argv)
     verbose = (argc > 1) && !strcmp(argv[1], "-v");
 
     test_init_io();
+    test_pc98_linear_window();
+    test_pc98_host_data();
 
     run("dac_lock", test_dac_lock, C_ALL);
     run("cur_xy", test_cur_xy, C_ALL);

@@ -1380,11 +1380,11 @@ pc98_pegc_mmio_write32(pc98_video_t *v, uint32_t off, uint32_t val)
     pc98_pegc_mmio_write16(v, off + 2u, (uint16_t) (val >> 16));
 }
 
-static uint16_t
-pegc_planar_read16(pc98_video_t *v, uint32_t word_off)
+/* E0112h/E0113h expose the fifth shift bit only on a 32-bit VRAM cycle. */
+static uint32_t
+pegc_planar_read(pc98_video_t *v, uint32_t addr, unsigned width)
 {
-    const uint32_t addr       = word_off * 16u;
-    uint16_t       ret        = 0;
+    uint32_t       ret        = 0;
     const uint8_t  plane_mask = v->pegc_regs[0x04];
     const uint8_t  pal1       = v->pegc_regs[0x14];
     const uint16_t rop        = (uint16_t) (v->pegc_regs[0x08] | ((uint16_t) v->pegc_regs[0x09] << 8));
@@ -1392,12 +1392,15 @@ pegc_planar_read16(pc98_video_t *v, uint32_t word_off)
     const bool     shift_dir  = (rop & 0x0200u) != 0;
     const bool     pat_update = (rop & 0x2000u) != 0;
 
-    for (unsigned i = 0; i < 16u; i++) {
-        const uint32_t tmp        = (shift_dir ? (addr + 15u - i) : (addr + i)) & 0x7ffffu;
+    if (pat_update)
+        v->pegc_pattern_mask = width - 1u;
+
+    for (unsigned i = 0; i < width; i++) {
+        const uint32_t tmp        = (addr + (shift_dir ? width - 1u - i : i)) & 0x7ffffu;
         const uint8_t  pixel_data = v->ext_gvram[tmp];
 
         if (!((pixel_data ^ pal1) & (uint8_t) ~plane_mask))
-            ret |= (uint16_t) (1u << i);
+            ret |= UINT32_C(1) << i;
 
         if (pat_update)
             v->pegc_pattern[tmp & v->pegc_pattern_mask] = pixel_data;
@@ -1410,10 +1413,11 @@ pegc_planar_read16(pc98_video_t *v, uint32_t word_off)
             v->pegc_first_r = true;
             v->pegc_shift_cnt = 0;
         }
-        const uint32_t src_shift  = v->pegc_first_r ? (v->pegc_regs[0x12] & 0x1fu) : 0u;
-        const unsigned read_count = v->pegc_first_r ? (16u - src_shift) : 16u;
+        const unsigned src_shift  = v->pegc_first_r ? (v->pegc_regs[0x12] & (width - 1u)) : 0u;
+        const unsigned read_count = width - src_shift;
         for (unsigned i = 0; i < read_count; i++) {
-            const uint32_t tmp = (shift_dir ? (addr + 15u - src_shift - i) : (addr + src_shift + i)) & 0x7ffffu;
+            const unsigned pos = src_shift + i;
+            const uint32_t tmp = (addr + (shift_dir ? width - 1u - pos : pos)) & 0x7ffffu;
             if (v->pegc_shift_cnt < sizeof(v->pegc_shift_buf))
                 v->pegc_shift_buf[v->pegc_shift_cnt++] = v->ext_gvram[tmp];
         }
@@ -1424,7 +1428,7 @@ pegc_planar_read16(pc98_video_t *v, uint32_t word_off)
 }
 
 static void
-pegc_planar_write16(pc98_video_t *v, uint32_t word_off, uint16_t data)
+pegc_planar_write(pc98_video_t *v, uint32_t addr, uint32_t data, unsigned width)
 {
     const uint8_t  plane_mask = v->pegc_regs[0x04];
     const uint16_t rop        = (uint16_t) (v->pegc_regs[0x08] | ((uint16_t) v->pegc_regs[0x09] << 8));
@@ -1446,30 +1450,27 @@ pegc_planar_write16(pc98_video_t *v, uint32_t word_off, uint16_t data)
         v->pegc_shift_cnt = 0;
     }
 
-    const uint32_t dst_shift = v->pegc_first_w ? (v->pegc_regs[0x13] & 0x1fu) : 0u;
-    const uint32_t addr      = word_off * 16u;
+    const unsigned dst_shift = v->pegc_first_w ? (v->pegc_regs[0x13] & (width - 1u)) : 0u;
 
     if (cpu_data) {
-        const uint32_t src_shift  = v->pegc_first_w ? (v->pegc_regs[0x12] & 0x1fu) : 0u;
-        const unsigned push_count = v->pegc_first_w ? (16u - src_shift) : 16u;
-        for (unsigned i = 0; i < push_count; i++) {
-            const unsigned orig_i  = i + src_shift;
-            const unsigned bit_idx = ((orig_i >> 3) * 8u) + (7u - (orig_i & 7u));
+        const unsigned src_shift = v->pegc_first_w ? (v->pegc_regs[0x12] & (width - 1u)) : 0u;
+        for (unsigned i = src_shift; i < width; i++) {
+            const unsigned bit_idx = i ^ 7u; /* Pixels run from MSB to LSB within a byte. */
             if (v->pegc_shift_cnt < sizeof(v->pegc_shift_buf))
-                v->pegc_shift_buf[v->pegc_shift_cnt++] = (data & (1u << bit_idx)) ? 0xffu : 0x00u;
+                v->pegc_shift_buf[v->pegc_shift_cnt++] = (data & (UINT32_C(1) << bit_idx)) ? 0xffu : 0x00u;
         }
     }
 
-    unsigned process_count = v->pegc_first_w ? (16u - dst_shift) : 16u;
+    unsigned process_count = width - dst_shift;
     if (process_count > v->pegc_remain)
         process_count = v->pegc_remain;
     if (process_count > v->pegc_shift_cnt)
         process_count = v->pegc_shift_cnt;
 
     for (unsigned i = 0; i < process_count; i++) {
-        const uint32_t tmp            = (shift_dir ? (addr + 15u - dst_shift - i) : (addr + dst_shift + i)) & 0x7ffffu;
         const unsigned p_idx          = i + dst_shift;
-        const uint32_t pixel_mask_pos = 1u << (((p_idx >> 3) * 8u) + (7u - (p_idx & 7u)));
+        const uint32_t tmp            = (addr + (shift_dir ? width - 1u - p_idx : p_idx)) & 0x7ffffu;
+        const uint32_t pixel_mask_pos = UINT32_C(1) << (p_idx ^ 7u);
 
         if (pixel_mask & pixel_mask_pos) {
             const uint8_t src = v->pegc_shift_buf[i];
@@ -1527,7 +1528,7 @@ pc98_pegc_vram_read8(pc98_video_t *v, uint32_t off)
         const uint32_t addr = (((uint32_t) (v->pegc_bank[bank_idx] & 0x0fu) << 15) | (off & 0x7fffu)) & 0x7ffffu;
         return v->ext_gvram[addr];
     }
-    const uint16_t w = pegc_planar_read16(v, off >> 1);
+    const uint16_t w = (uint16_t) pegc_planar_read(v, (off & ~1u) * 8u, 16u);
     return (off & 1u) ? (uint8_t) (w >> 8) : (uint8_t) w;
 }
 
@@ -1545,8 +1546,9 @@ pc98_pegc_vram_read16(pc98_video_t *v, uint32_t off)
         return (uint16_t) (pc98_pegc_vram_read8(v, off) | ((uint16_t) pc98_pegc_vram_read8(v, off + 1u) << 8));
     }
     if (!(off & 1u))
-        return pegc_planar_read16(v, off >> 1);
-    return (uint16_t) (pc98_pegc_vram_read8(v, off) | ((uint16_t) pc98_pegc_vram_read8(v, off + 1u) << 8));
+        return (uint16_t) pegc_planar_read(v, off * 8u, 16u);
+    const uint8_t lo = pc98_pegc_vram_read8(v, off);
+    return (uint16_t) (lo | ((uint16_t) pc98_pegc_vram_read8(v, off + 1u) << 8));
 }
 
 uint32_t
@@ -1562,8 +1564,10 @@ pc98_pegc_vram_read32(pc98_video_t *v, uint32_t off)
                ((uint32_t) v->ext_gvram[addr + 2u] << 16) |
                ((uint32_t) v->ext_gvram[addr + 3u] << 24);
     }
-    return (uint32_t) pc98_pegc_vram_read16(v, off) |
-           ((uint32_t) pc98_pegc_vram_read16(v, off + 2u) << 16);
+    if (!v->pegc_packed_mode && !(off & 3u))
+        return pegc_planar_read(v, off * 8u, 32u);
+    const uint16_t lo = pc98_pegc_vram_read16(v, off);
+    return (uint32_t) lo | ((uint32_t) pc98_pegc_vram_read16(v, off + 2u) << 16);
 }
 
 void
@@ -1577,7 +1581,7 @@ pc98_pegc_vram_write8(pc98_video_t *v, uint32_t off, uint8_t val)
         v->ext_gvram[addr]  = val;
         return;
     }
-    pegc_planar_write16(v, off >> 1, (off & 1u) ? ((uint16_t) val << 8) : val);
+    pegc_planar_write(v, (off & ~1u) * 8u, (off & 1u) ? ((uint32_t) val << 8) : val, 16u);
 }
 
 void
@@ -1598,7 +1602,7 @@ pc98_pegc_vram_write16(pc98_video_t *v, uint32_t off, uint16_t val)
         return;
     }
     if (!(off & 1u)) {
-        pegc_planar_write16(v, off >> 1, val);
+        pegc_planar_write(v, off * 8u, val, 16u);
         return;
     }
     pc98_pegc_vram_write8(v, off, (uint8_t) val);
@@ -1617,6 +1621,10 @@ pc98_pegc_vram_write32(pc98_video_t *v, uint32_t off, uint32_t val)
         v->ext_gvram[addr + 1u] = (uint8_t) (val >> 8);
         v->ext_gvram[addr + 2u] = (uint8_t) (val >> 16);
         v->ext_gvram[addr + 3u] = (uint8_t) (val >> 24);
+        return;
+    }
+    if (!v->pegc_packed_mode && !(off & 3u)) {
+        pegc_planar_write(v, off * 8u, val, 32u);
         return;
     }
     pc98_pegc_vram_write16(v, off, (uint16_t) val);

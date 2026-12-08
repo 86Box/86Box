@@ -371,6 +371,44 @@ test_dac_mask(int chip)
     }
 }
 
+static void
+test_pc98_24bpp(void)
+{
+    static s3_t s3;
+    monitor_t monitor = { 0 };
+    svga_t *svga = &s3.svga;
+    const double vga_clock = cpuclock * (double) (1ULL << 32) / 28322000.0;
+
+    s3.card_type = S3_PC9821AP2;
+    s3.chip = S3_86C928;
+    s3.ramdac_type = SC1502X;
+    svga->priv = &s3;
+    svga->monitor = &monitor;
+    svga->getclock = av9194_getclock;
+    svga->bpp = 24;
+    svga->clock = vga_clock;
+    svga->miscout = 0x0d;
+    svga->hdisp_old = 960;
+    svga->dots_per_clock = 8;
+    svga->attr_palette_enable = 1;
+    svga->seqregs[1] = 1;
+    svga->gdcreg[5] = 0x40;
+    svga->crtc[0x31] = 0x8f;
+    svga->crtc[0x3a] = 0x95;
+    svga->crtc[0x42] = 3;
+    svga->crtc[0x43] = 0x84;
+    svga->crtc[0x50] = 0x10;
+    s3_recalctimings(svga);
+    assert(svga->clock == vga_clock);
+    assert(svga->render == svga_render_24bpp_highres);
+    assert(svga->hdisp == 640);
+    assert(svga->rowoffset * 8 == 2048);
+
+    svga->crtc[0x42] = 5;
+    s3_recalctimings(svga);
+    assert(svga->clock == cpuclock * (double) (1ULL << 32) / 77000000.0);
+}
+
 int
 main(void)
 {
@@ -379,6 +417,7 @@ main(void)
     static const int hblank_chips[] = { S3_86C911, S3_86C924, S3_86C928, S3_86C928PCI, S3_86C801, S3_86C805, S3_86C805I,
                                         S3_VISION964, S3_VISION864, S3_VISION868, S3_TRIO32, S3_TRIO64 };
 
+    test_pc98_24bpp();
     for (size_t i = 0; i < sizeof(hblank_chips) / sizeof(hblank_chips[0]); i++)
         test_hblank_end(hblank_chips[i]);
 

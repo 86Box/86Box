@@ -33,9 +33,44 @@ static unsigned       vrtc_raises;
 static int            timer_patch_option;
 static int            continuous_vrtc_option;
 static unsigned       timer_patch_errors;
+static int            wab_option, wab_selected, wab_installed;
+static uint32_t       wab_prefix;
+const device_t        s3_pc9821ap2_device = { .internal_name = "s3_pc9821ap2" };
+static int            gpu_token;
+
+void *
+device_add(const device_t *dev)
+{
+    CHECK(dev == &s3_pc9821ap2_device);
+    return &gpu_token;
+}
+
+void
+s3_pc98_init_window(void *gpu, mem_mapping_t *map)
+{
+    CHECK(gpu == &gpu_token);
+    mem_mapping_add(map, 0, 0, NULL, NULL, NULL, NULL, NULL, NULL, NULL, MEM_MAPPING_EXTERNAL, gpu);
+}
+
+void
+s3_pc98_set_window_prefix(void *gpu, uint32_t prefix)
+{
+    CHECK(gpu == &gpu_token);
+    wab_prefix = prefix;
+}
+
+void
+s3_pc98_select_output(void *gpu, bool selected)
+{
+    CHECK(gpu == &gpu_token);
+    wab_selected = selected;
+}
+
 int
 device_get_config_int(const char *name)
 {
+    if (!strcmp(name, "onboard_s3"))
+        return wab_option;
     CHECK(!strcmp(name, "linear_line_doubling"));
     return 0;
 }
@@ -167,7 +202,10 @@ io_sethandler(uint16_t base, uint16_t size,
               uint32_t (*rl)(uint16_t, void *), void (*wb)(uint16_t, uint8_t, void *),
               void (*ww)(uint16_t, uint16_t, void *), void (*wl)(uint16_t, uint32_t, void *), void *p)
 {
-    (void) base;
+    if (base == 0xfaa) {
+        CHECK(size == 2 && rb == pc98_wab_in && wb == pc98_wab_out && !wab_installed);
+        wab_installed = 1;
+    }
     (void) size;
     (void) rb;
     (void) rw;
@@ -177,6 +215,26 @@ io_sethandler(uint16_t base, uint16_t size,
     (void) wl;
     (void) p;
 }
+void
+io_removehandler(uint16_t base, uint16_t size,
+                 uint8_t (*rb)(uint16_t, void *), uint16_t (*rw)(uint16_t, void *),
+                 uint32_t (*rl)(uint16_t, void *), void (*wb)(uint16_t, uint8_t, void *),
+                 void (*ww)(uint16_t, uint16_t, void *), void (*wl)(uint16_t, uint32_t, void *), void *p)
+{
+    if (base == 0xfaa) {
+        CHECK(size == 2 && rb == pc98_wab_in && wb == pc98_wab_out && wab_installed);
+        wab_installed = 0;
+    }
+}
+
+void
+mem_mapping_set_addr(mem_mapping_t *m, uint32_t base, uint32_t size)
+{
+    m->base = base;
+    m->size = size;
+    m->enable = 1;
+}
+
 void
 mem_mapping_add(mem_mapping_t *m, uint32_t base, uint32_t size,
                 uint8_t (*rb)(uint32_t, void *), uint16_t (*rw)(uint32_t, void *),
@@ -930,6 +988,76 @@ test_ap2_pegc_mapping(void)
     pc9821ap2_video_device.close(d);
 }
 
+static void
+test_ap2_wab(void)
+{
+    CHECK(!wab_installed); /* Previous Ap2 instances used the default configuration. */
+    map_count = 0;
+    wab_option = 1;
+    pc98_86box_t *d = pc9821ap2_video_device.init(&pc9821ap2_video_device);
+    CHECK(d && wab_installed);
+    if (!d)
+        return;
+    CHECK(!wab_selected && !d->wab_map.enable && !wab_prefix);
+    pc98_wab_out(0xfaa, 0, d);
+    pc98_wab_out(0xfab, 0xff, d); /* XF98_NECS3's presence test. */
+    CHECK(pc98_wab_in(0xfab, d) == 0x12);
+
+    pc98_wab_out(0xfaa, 3, d);
+    pc98_wab_out(0xfab, 1, d);
+    CHECK(!wab_selected && d->wab_map.enable);
+    pc98_wab_out(0xfaa, 1, d);
+    static const uint8_t pages[] = { 0x80, 0x88, 0x90, 0x98, 0x5f };
+    static const uint32_t bases[] = { 0xf80000, 0xf88000, 0xf90000, 0xf98000, 0xdf000 };
+    for (unsigned i = 0; i < sizeof(pages); i++) {
+        pc98_wab_out(0xfab, pages[i], d);
+        CHECK(pc98_wab_in(0xfab, d) == pages[i]);
+        CHECK(d->wab_map.enable && d->wab_map.base == bases[i] && d->wab_map.size == 0x1000);
+    }
+
+    /* ACCMXX selects one local-bus window with the same low MMIO page code. */
+    pc98_wab_out(0xfab, 0x80, d);
+    pc98_wab_out(0xfaa, 2, d);
+    for (unsigned segment = 0xf0; segment <= 0xfc; segment += 4) {
+        uint32_t prefix = (uint32_t) segment << 24;
+        pc98_wab_out(0xfab, segment, d);
+        CHECK(pc98_wab_in(0xfab, d) == segment);
+        CHECK(wab_prefix == prefix);
+        CHECK(d->wab_map.enable && d->wab_map.base == (prefix | 0xf80000));
+    }
+    pc98_wab_out(0xfaa, 3, d);
+    pc98_wab_out(0xfab, 2, d);
+    CHECK(wab_selected && !d->wab_map.enable && !wab_prefix);
+    pc98_wab_out(0xfab, 1, d);
+    CHECK(!wab_selected && d->wab_map.enable && wab_prefix == 0xfc000000);
+
+    pc98_wab_out(0xfaa, 2, d);
+    pc98_wab_out(0xfab, 0, d);
+    CHECK(d->wab_map.enable && d->wab_map.base == 0xf80000 && !wab_prefix);
+    pc98_wab_out(0xfaa, 1, d);
+    pc98_wab_out(0xfab, 0xff, d);
+    CHECK(!d->wab_map.enable);
+    pc98_wab_out(0xfab, 0x88, d);
+    pc98_wab_out(0xfaa, 3, d);
+    pc98_wab_out(0xfab, 3, d);
+    CHECK(wab_selected && d->wab_map.enable);
+    unsigned frame = d->frame_no;
+    CHECK(pc98_present_frame(d) == 0 && d->frame_no == frame + 1);
+    pc98_wab_out(0xfab, 2, d);
+    CHECK(wab_selected && !d->wab_map.enable);
+    pc98_wab_out(0xfab, 1, d);
+    CHECK(!wab_selected && d->need_resize && d->wab_map.enable);
+    pc98_wab_out(0xfab, 3, d);
+    pc98_wab_out(0xfaa, 2, d);
+    pc98_wab_out(0xfab, 0xf8, d);
+    CHECK(wab_prefix == 0xf8000000);
+    pc98_reset(d);
+    CHECK(!wab_selected && !d->wab_map.enable && !wab_prefix && pc98_wab_in(0xfab, d) == 0x12);
+    pc9821ap2_video_device.close(d);
+    CHECK(!wab_installed);
+    wab_option = 0;
+}
+
 int
 main(void)
 {
@@ -974,6 +1102,7 @@ main(void)
     test_vram_stock_waits_and_upgrades();
     test_ap2_backup_ram();
     test_ap2_pegc_mapping();
+    test_ap2_wab();
     printf("PC-98 video mappings and rendering: %u checks, %u failures\n", checks, failures);
     return failures ? 1 : 0;
 }
