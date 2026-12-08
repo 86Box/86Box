@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-08 07:25+0000\n"
+"PO-Revision-Date: 2026-12-08 13:25+0000\n"
 "Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
@@ -6111,4 +6111,4 @@ msgid "0% (black)"
 msgstr "0% (黑)"
 
 msgid "OpenAL Soft on %1"
-msgstr ""
+msgstr "%1 上的 OpenAL Soft"
