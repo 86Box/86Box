@@ -48,6 +48,10 @@
  * video clock, 30.4 us active and 40.28 us total. Keep the published clock
  * as an integer; text 2xWCLK is dot/4, graphics is dot/8 or dot/4. */
 #define PC98_DOT_CLOCK_HZ 21052600u
+/* 31.47 kHz (port 09A8h bit 0): the VGA-rate dot clock.  The GDCs' word
+ * clocks are derived from it, so command execution speeds up with it. */
+#define PC98_DOT_CLOCK_31K_HZ 25175000u
+#define PC98_MAX_LINES        480u
 
 typedef struct pc98_86box_t pc98_86box_t;
 
@@ -60,7 +64,7 @@ struct pc98_86box_t {
     pc98_video_t     core;
     uint32_t       (*linear_graphics)[640];
     /* Even entries mark cached graphics. Odd entries mark rows to interpolate. */
-    uint8_t          linear_rows[480];
+    uint8_t          linear_rows[PC98_MAX_LINES];
     pc_timer_t       scan_timer;
     uint32_t         frame_no;
     uint16_t         raster_line;
@@ -891,7 +895,7 @@ pc98_render_graphics(pc98_86box_t *d, unsigned first, unsigned last)
                 /* The 640x400 buffer starts at the active picture origin;
                  * VBP belongs to raster timing, not a row offset in this buffer. */
                 const unsigned dst_y = back_y + y * zoom + z;
-                if (dst_y < first || dst_y >= last || dst_y >= 400u || dst_y >= active_lines)
+                if (dst_y < first || dst_y >= last || dst_y >= PC98_MAX_LINES || dst_y >= active_lines)
                     continue;
                 /* The PC-98 200-line flip-flop blanks odd graphics rasters;
                    the odd-raster brightness option dims them.
@@ -1111,8 +1115,8 @@ pc98_active_height(const pc98_86box_t *d)
     }
     if (!h)
         h = 400u;
-    if (h > 480u)
-        h = 480u;
+    if (h > PC98_MAX_LINES)
+        h = PC98_MAX_LINES;
     return h;
 }
 
@@ -1184,12 +1188,14 @@ pc98_interpolate_rasters(pc98_86box_t *d)
 {
     static const uint32_t black[640] = { 0 };
 
-    for (unsigned y = 1; y < 400u; y += 2u) {
+    const unsigned        height     = pc98_active_height(d);
+
+    for (unsigned y = 1; y < height; y += 2u) {
         if (!d->linear_rows[y])
             continue;
 
         const uint32_t *above = d->linear_rows[y - 1u] ? d->linear_graphics[y / 2u] : black;
-        const uint32_t *below = y + 1u < 400u && d->linear_rows[y + 1u] ? d->linear_graphics[y / 2u + 1u] : black;
+        const uint32_t *below = y + 1u < height && d->linear_rows[y + 1u] ? d->linear_graphics[y / 2u + 1u] : black;
         uint32_t *dst = buffer32->line[y];
 
         /* Text uses opaque pixels, including black. Only fill the graphics gaps. */
@@ -1226,6 +1232,12 @@ pc98_gdc_clock_divisor(const pc98_86box_t *d, unsigned index)
     return !index || d->core.graph_clock_fast ? 4u : 8u;
 }
 
+static uint32_t
+pc98_dot_clock_hz(const pc98_86box_t *d)
+{
+    return (d->core.display_freq & 1u) ? PC98_DOT_CLOCK_31K_HZ : PC98_DOT_CLOCK_HZ;
+}
+
 static uint64_t
 pc98_gdc_deadline(const pc98_86box_t *d, unsigned index,
                   uint32_t clocks)
@@ -1234,7 +1246,7 @@ pc98_gdc_deadline(const pc98_86box_t *d, unsigned index,
         return UINT64_MAX;
     uint128_t clock_denominator = (uint128_t) TIMER_USEC * (1000000u * pc98_gdc_clock_divisor(d, index));
     uint128_t numerator         = clocks * clock_denominator - d->gdc_clock_remainder[index];
-    uint128_t denominator       = (uint128_t) PC98_DOT_CLOCK_HZ << 32;
+    uint128_t denominator       = (uint128_t) pc98_dot_clock_hz(d) << 32;
     uint64_t  cpu_clocks        = (uint64_t) ((numerator + denominator - 1) / denominator);
     return cpu_clocks ? cpu_clocks : 1;
 }
@@ -1268,7 +1280,7 @@ pc98_gdc_sync(pc98_86box_t *d)
         if (!previous)
             previous = (uint128_t) d->gdc_timer_usec * (1000000u * pc98_gdc_clock_divisor(d, index));
         if (previous) {
-            uint128_t numerator           = ((uint128_t) elapsed << 32) * PC98_DOT_CLOCK_HZ + d->gdc_clock_remainder[index];
+            uint128_t numerator           = ((uint128_t) elapsed << 32) * pc98_dot_clock_hz(d) + d->gdc_clock_remainder[index];
             uint64_t  clocks              = (uint64_t) (numerator / previous);
             d->gdc_clock_remainder[index] = numerator % previous;
             while (clocks) {
@@ -1384,6 +1396,28 @@ pc98_begin_vsync(pc98_86box_t *d)
     }
 }
 
+/* Port 09A8h: the horizontal scan rate, bit 0 set for 31.47 kHz, clear for
+ * 24.83 kHz.  Both GDCs and the raster run from the selected dot clock, so
+ * account the time spent so far at the old rate before switching. */
+void
+pc9801_video_set_display_freq(void *priv, uint8_t freq)
+{
+    pc98_86box_t *d = (pc98_86box_t *) priv;
+    if (!d)
+        return;
+    if (!((d->core.display_freq ^ freq) & 1u)) {
+        d->core.display_freq = freq;
+        return;
+    }
+    if (d == pc98_active && TIMER_USEC)
+        pc98_gdc_sync(d);
+    d->core.display_freq      = freq;
+    d->raster_clock_remainder = 0;
+    d->need_resize            = 1;
+    if (d == pc98_active && TIMER_USEC)
+        pc98_gdc_schedule(d);
+}
+
 void
 pc9801_video_vrtc_reset(void *priv)
 {
@@ -1434,7 +1468,7 @@ pc98_video_text_screen(uint8_t *chars, uint8_t *attrs, int max_cols, int max_row
     if (lr > 32u)
         lr = 32u;
     widthmul = v->video_ff[2] ? 2u : 1u;
-    nrows    = 400u / lr;
+    nrows    = pc98_active_height(d) / lr;
     if (pitch > (unsigned) max_cols)
         pitch = (unsigned) max_cols;
     if (nrows > (unsigned) max_rows)
@@ -1546,7 +1580,7 @@ pc98_raster_phase_delay(pc98_86box_t *d, unsigned phase)
             : phase == 3                        ? g->hs
                                                 : g->hbp;
     }
-    const uint32_t dot_clock_hz = (d->core.display_freq & 1u) ? 25175000u : PC98_DOT_CLOCK_HZ;
+    const uint32_t dot_clock_hz = pc98_dot_clock_hz(d);
     uint128_t numerator       = (uint128_t) TIMER_USEC * words * 2u * (1000000u * divisor) + d->raster_clock_remainder;
     uint64_t  delay           = (uint64_t) (numerator / dot_clock_hz);
     d->raster_clock_remainder = (uint32_t) (numerator % dot_clock_hz);
@@ -1849,7 +1883,7 @@ pc98_init(const device_t *info)
         return NULL;
     }
     if (device_get_config_int("linear_line_doubling")) {
-        d->linear_graphics = malloc(240u * sizeof(*d->linear_graphics));
+        d->linear_graphics = malloc((PC98_MAX_LINES / 2u) * sizeof(*d->linear_graphics));
         if (!d->linear_graphics) {
             free(d->ipl);
             free(d->firmware_banks);

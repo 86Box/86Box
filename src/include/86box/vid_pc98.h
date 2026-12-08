@@ -196,6 +196,8 @@ pc98_video_t         *pc9801_video_get_core(void *priv);
 pc98_model_t          pc9801_video_get_model(void *priv);
 /* Any write at motherboard port 64h rearms the next CRTV interrupt. */
 void pc9801_video_vrtc_reset(void *priv);
+/* Port 09A8h scan-rate select: bit 0 set for 31.47 kHz, clear for 24.83 kHz. */
+void pc9801_video_set_display_freq(void *priv, uint8_t freq);
 #endif
 
 #ifdef __cplusplus
