@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-08 05:37+0000\n"
+"PO-Revision-Date: 2026-12-08 05:38+0000\n"
 "Last-Translator: Mika Zhang <3404433734@qq.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
@@ -1954,13 +1954,13 @@ msgid "Choose configuration file"
 msgstr "选择配置文件"
 
 msgid "86Box configuration files (86box.cfg)"
-msgstr "86Box 配置文件(86box.cfg)"
+msgstr "86Box 配置文件 (86box.cfg)"
 
 msgid "Configuration read failed"
 msgstr "读取配置失败"
 
 msgid "Unable to open the selected configuration file for reading: %1"
-msgstr "无法打开选定的配置文件进行读取：%1"
+msgstr "无法打开选定的配置文件进行读取: %1"
 
 msgid "Use regular expressions in search box"
 msgstr "在搜索框中使用正则表达式"
@@ -1972,10 +1972,10 @@ msgid "Discord"
 msgstr "Discord"
 
 msgid "Show running machines in my Discord status"
-msgstr "在我的Discord动态中展示当前在运行的虚拟机"
+msgstr "在我的 Discord 动态中展示当前在运行的虚拟机"
 
 msgid "Details shown:"
-msgstr "显示的细节："
+msgstr "显示的细节:"
 
 msgid "Machine name and hardware"
 msgstr "机器名称与硬件"
