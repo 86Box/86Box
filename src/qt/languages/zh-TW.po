@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-08 07:13+0000\n"
+"PO-Revision-Date: 2026-12-08 07:18+0000\n"
 "Last-Translator: bozoscum <bozoscum@users.noreply.weblate.86box.net>\n"
 "Language-Team: Chinese (Traditional Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hant/>\n"
@@ -5783,7 +5783,7 @@ msgid "Serial/parallel adapter"
 msgstr "序列/並列轉接器"
 
 msgid "Clock option"
-msgstr "時鐘配件"
+msgstr "時鐘選項"
 
 msgid "Japanese (Font 16)"
 msgstr "日文 (16 點陣字)"
@@ -5918,7 +5918,7 @@ msgid "Direct V-Port input"
 msgstr "直接 V-Port 輸入"
 
 msgid "Memory option"
-msgstr "記憶體配件"
+msgstr "記憶體選項"
 
 msgid "None (GB1024)"
 msgstr "無 (GB1024)"
@@ -6053,16 +6053,16 @@ msgid "Color Graphics Option"
 msgstr "彩色圖形選項"
 
 msgid "Video input decoder"
-msgstr ""
+msgstr "視訊輸入解碼器"
 
 msgid "Model experimental RISC cache timing"
-msgstr ""
+msgstr "模擬實驗性的 RISC 快取時序"
 
 msgid "Model shared VRAM timing"
-msgstr ""
+msgstr "模擬共用 VRAM 時序"
 
 msgid "Model native RISC cache timing"
-msgstr ""
+msgstr "模擬原生 RISC 快取時序"
 
 msgid "Keep DMA enabled across card soft reset"
 msgstr "顯示卡軟重置時保持 DMA 啟用"
