@@ -58,12 +58,11 @@ typedef struct pc98_video_t {
 
     uint16_t gvram[PC98_GVRAM_PAGES][PC98_GVRAM_PLANES][PC98_GVRAM_WORDS];
     uint16_t tvram[0x2000];
-    uint16_t ext_gvram[0x80000];
+    uint8_t  ext_gvram[0x80000];
 
     pc98_grcg_t grcg;
     pc98_egc_t  egc;
     uint8_t     egc_enabled;
-    uint8_t     pegc_256_mode;
 
     uint8_t cpu_page;
     uint8_t display_page;
@@ -82,11 +81,18 @@ typedef struct pc98_video_t {
     bool    has_pegc;
     bool    pegc_palette_active;
     bool    pegc_packed_mode;
-    bool    pegc_vram_write;
-    bool    pegc_vram_read;
-    bool    pegc_a8000_write;
-    bool    pegc_a8000_read;
-    uint16_t pegc_bank[2];
+    bool    pegc_linear_enabled;
+    uint8_t pegc_bank[2];
+    uint8_t pegc_regs[0x20];
+    uint8_t pegc_pattern[32];
+    uint8_t pegc_pattern_mask;
+    uint16_t pegc_remain;
+    bool    pegc_first_r;
+    bool    pegc_first_w;
+    uint8_t pegc_shift_cnt;
+    uint8_t pegc_shift_buf[64];
+    uint8_t ext2_ff;
+    uint8_t display_freq;
     uint8_t txt_scroll[6];
     uint8_t memsw[16]; /* A3FE2-A3FFF memory-switch bytes */
     uint8_t video_ff[8];
@@ -144,6 +150,22 @@ uint16_t pc98_gvram_read16(pc98_video_t *v, unsigned plane, uint16_t word_off, u
 void     pc98_gvram_write16(pc98_video_t *v, unsigned plane, uint16_t word_off, uint16_t data, uint16_t mem_mask);
 uint8_t  pc98_gvram_read8(pc98_video_t *v, unsigned plane, uint16_t byte_off);
 void     pc98_gvram_write8(pc98_video_t *v, unsigned plane, uint16_t byte_off, uint8_t data);
+
+/* PEGC MMIO (E0000h..E7FFFh, off = 0..0x7fff) and banked VRAM (A8000h..BFFFFh, off = 0..0x17fff). */
+uint8_t  pc98_pegc_mmio_read8(pc98_video_t *v, uint32_t off);
+uint16_t pc98_pegc_mmio_read16(pc98_video_t *v, uint32_t off);
+uint32_t pc98_pegc_mmio_read32(pc98_video_t *v, uint32_t off);
+void     pc98_pegc_mmio_write8(pc98_video_t *v, uint32_t off, uint8_t val);
+void     pc98_pegc_mmio_write16(pc98_video_t *v, uint32_t off, uint16_t val);
+void     pc98_pegc_mmio_write32(pc98_video_t *v, uint32_t off, uint32_t val);
+uint8_t  pc98_pegc_vram_read8(pc98_video_t *v, uint32_t off);
+uint16_t pc98_pegc_vram_read16(pc98_video_t *v, uint32_t off);
+uint32_t pc98_pegc_vram_read32(pc98_video_t *v, uint32_t off);
+void     pc98_pegc_vram_write8(pc98_video_t *v, uint32_t off, uint8_t val);
+void     pc98_pegc_vram_write16(pc98_video_t *v, uint32_t off, uint16_t val);
+void     pc98_pegc_vram_write32(pc98_video_t *v, uint32_t off, uint32_t val);
+uint8_t  pc98_video_ext2_ff_in(const pc98_video_t *v);
+void     pc98_video_ext2_ff_out(pc98_video_t *v, uint8_t data);
 
 /* Helpers exposed for unit testing and a future 86Box memory-map wrapper. */
 uint16_t pc98_egc_rop(uint8_t truth, uint16_t src, uint16_t pat, uint16_t dst);

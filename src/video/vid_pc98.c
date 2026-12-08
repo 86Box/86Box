@@ -60,7 +60,7 @@ struct pc98_86box_t {
     pc98_video_t     core;
     uint32_t       (*linear_graphics)[640];
     /* Even entries mark cached graphics. Odd entries mark rows to interpolate. */
-    uint8_t          linear_rows[400];
+    uint8_t          linear_rows[480];
     pc_timer_t       scan_timer;
     uint32_t         frame_no;
     uint16_t         raster_line;
@@ -264,44 +264,35 @@ gvram_ems_offset(const pc98_plane_map_t *m, uint32_t addr)
     return ((m->plane == PC98_PLANE_G) ? 0x8000u : 0u) + (addr & 0x7fffu);
 }
 
+static void
+pc98_pegc_sync_linear_map(pc98_86box_t *d)
+{
+    if (!d->core.has_pegc)
+        return;
+
+    if (d->core.pegc_linear_enabled) {
+        mem_mapping_enable(&d->gvram_map[4]);
+        mem_mapping_enable(&d->gvram_map[5]);
+    } else {
+        mem_mapping_disable(&d->gvram_map[4]);
+        mem_mapping_disable(&d->gvram_map[5]);
+    }
+    flushmmucache();
+}
+
 static uint8_t
 gvram_rb(uint32_t addr, void *priv)
 {
     pc98_plane_map_t *m = (pc98_plane_map_t *) priv;
-    uint8_t ret = 0x00;
-
-    m->dev->core.pegc_a8000_read = false;
 
     if (m->dev->core.ems_selected && gvram_ems_plane(m))
         return m->dev->ems[gvram_ems_offset(m, addr)];
 
-    if (m->dev->core.pegc_palette_active && (addr >= 0xe0000) &&
-        (addr <= 0xe7fff)) {
-        switch (addr & 0xfff) {
-            case 0x004:
-                ret = m->dev->core.pegc_bank[0] & 0xff;
-                break;
-            case 0x005:
-                ret = (m->dev->core.pegc_bank[0] >> 8) & 0xff;
-                break;
-            case 0x006:
-                ret = m->dev->core.pegc_bank[1] & 0xff;
-                break;
-            case 0x007:
-                ret = (m->dev->core.pegc_bank[1] >> 8) & 0xff;
-                break;
-            case 0x100:
-                ret = 0x00;
-                break;
-            default:
-                break;
-        }
-        return ret;
+    if (m->dev->core.has_pegc && m->dev->core.pegc_palette_active) {
+        if (m->plane == 3)
+            return pc98_pegc_mmio_read8(&m->dev->core, addr & 0x7fffu);
+        return pc98_pegc_vram_read8(&m->dev->core, addr - 0xa8000u);
     }
-
-    if (m->dev->core.pegc_palette_active && (addr >= 0xa8000) &&
-        (addr <= 0xbffff))
-        m->dev->core.pegc_a8000_read = true;
 
     pc98_vram_begin(m->dev, 1, 0);
     uint16_t off   = (uint16_t) (addr & 0x7fffu);
@@ -314,7 +305,6 @@ static uint16_t
 gvram_rw(uint32_t addr, void *priv)
 {
     pc98_plane_map_t *m = (pc98_plane_map_t *) priv;
-    uint16_t ret = 0x0000;
 
     if (m->dev->core.ems_selected && gvram_ems_plane(m)) {
         uint32_t off = gvram_ems_offset(m, addr);
@@ -323,12 +313,10 @@ gvram_rw(uint32_t addr, void *priv)
         return (uint16_t) (lo | ((uint16_t) hi << 8));
     }
 
-    if (m->dev->core.pegc_palette_active) {
-        if (((addr >= 0xa8000) && (addr <= 0xbfffe)) || ((addr >= 0xe0000) && (addr <= 0xe7ffe))) {
-            ret = gvram_rb(addr, m);
-            ret |= (gvram_rb(addr + 1, m) << 8);
-            return ret;
-        }
+    if (m->dev->core.has_pegc && m->dev->core.pegc_palette_active) {
+        if (m->plane == 3)
+            return pc98_pegc_mmio_read16(&m->dev->core, addr & 0x7fffu);
+        return pc98_pegc_vram_read16(&m->dev->core, addr - 0xa8000u);
     }
 
     if (addr & 1) {
@@ -346,58 +334,42 @@ gvram_rw(uint32_t addr, void *priv)
     return value;
 }
 
+static uint32_t
+gvram_rl(uint32_t addr, void *priv)
+{
+    pc98_plane_map_t *m = (pc98_plane_map_t *) priv;
+
+    if (m->dev->core.has_pegc && m->dev->core.pegc_palette_active && !(m->dev->core.ems_selected && gvram_ems_plane(m))) {
+        if (m->plane == 3)
+            return pc98_pegc_mmio_read32(&m->dev->core, addr & 0x7fffu);
+        return pc98_pegc_vram_read32(&m->dev->core, addr - 0xa8000u);
+    }
+
+    return (uint32_t) gvram_rw(addr, priv) | ((uint32_t) gvram_rw(addr + 2u, priv) << 16);
+}
+
 static void
 gvram_wb(uint32_t addr, uint8_t val, void *priv)
 {
     pc98_plane_map_t *m = (pc98_plane_map_t *) priv;
-
-    m->dev->core.pegc_a8000_write = false;
 
     if (m->dev->core.ems_selected && gvram_ems_plane(m)) {
         m->dev->ems[gvram_ems_offset(m, addr)] = val;
         return;
     }
 
-    if (m->dev->core.pegc_palette_active && (addr >= 0xe0000) &&
-        (addr <= 0xe7fff)) {
-        switch (addr & 0xfff) {
-            case 0x004:
-                m->dev->core.pegc_bank[0] = (m->dev->core.pegc_bank[0] & 0xff00) | val;
-                break;
-            case 0x005:
-                m->dev->core.pegc_bank[0] = (m->dev->core.pegc_bank[0] & 0xff) | (val << 8);
-                break;
-            case 0x006:
-                m->dev->core.pegc_bank[1] = (m->dev->core.pegc_bank[1] & 0xff00) | val;
-                break;
-            case 0x007:
-                m->dev->core.pegc_bank[1] = (m->dev->core.pegc_bank[1] & 0xff) | (val << 8);
-                break;
-            case 0x100:
-                break;
-            case 0x102:
-                pclog("PEGC VRAM active=%x.\n", val & 0x01);
-                m->dev->core.pegc_vram_read = false;
-                m->dev->core.pegc_vram_write = false;
-                m->dev->core.pegc_256_mode = val & 0x01;
-                if (m->dev->core.pegc_256_mode) {
-                    mem_mapping_enable(&m->dev->gvram_map[4]);
-                    mem_mapping_enable(&m->dev->gvram_map[5]);
-                } else {
-                    mem_mapping_disable(&m->dev->gvram_map[4]);
-                    mem_mapping_disable(&m->dev->gvram_map[5]);
-                }
-                break;
-            default:
-                break;
+    if (m->dev->core.has_pegc && m->dev->core.pegc_palette_active) {
+        if (m->plane == 3) {
+            const bool prev_linear = m->dev->core.pegc_linear_enabled;
+            pc98_pegc_mmio_write8(&m->dev->core, addr & 0x7fffu, val);
+            if (prev_linear != m->dev->core.pegc_linear_enabled)
+                pc98_pegc_sync_linear_map(m->dev);
+        } else {
+            pc98_pegc_vram_write8(&m->dev->core, addr - 0xa8000u, val);
         }
         return;
     }
 
-    if (m->dev->core.pegc_palette_active && (addr >= 0xa8000) &&
-        (addr <= 0xbffff)) {
-        m->dev->core.pegc_a8000_write = true;
-    }
     pc98_vram_begin(m->dev, 1, 1);
     uint16_t off = (uint16_t) (addr & 0x7fffu);
     pc98_graph_write(m, off >> 1, (off & 1) ? (uint16_t) val << 8 : val,
@@ -418,12 +390,16 @@ gvram_ww(uint32_t addr, uint16_t val, void *priv)
         return;
     }
 
-    if (m->dev->core.pegc_palette_active) {
-        if (((addr >= 0xa8000) && (addr <= 0xbfffe)) || ((addr >= 0xe0000) && (addr <= 0xe7ffe))) {
-            gvram_wb(addr, val & 0xff, m);
-            gvram_wb(addr + 1, val >> 8, m);
-            return;
+    if (m->dev->core.has_pegc && m->dev->core.pegc_palette_active) {
+        if (m->plane == 3) {
+            const bool prev_linear = m->dev->core.pegc_linear_enabled;
+            pc98_pegc_mmio_write16(&m->dev->core, addr & 0x7fffu, val);
+            if (prev_linear != m->dev->core.pegc_linear_enabled)
+                pc98_pegc_sync_linear_map(m->dev);
+        } else {
+            pc98_pegc_vram_write16(&m->dev->core, addr - 0xa8000u, val);
         }
+        return;
     }
 
     if (addr & 1) {
@@ -437,72 +413,95 @@ gvram_ww(uint32_t addr, uint16_t val, void *priv)
     pc98_vram_end(m->dev, 1);
 }
 
+static void
+gvram_wl(uint32_t addr, uint32_t val, void *priv)
+{
+    pc98_plane_map_t *m = (pc98_plane_map_t *) priv;
+
+    if (m->dev->core.has_pegc && m->dev->core.pegc_palette_active && !(m->dev->core.ems_selected && gvram_ems_plane(m))) {
+        if (m->plane == 3) {
+            const bool prev_linear = m->dev->core.pegc_linear_enabled;
+            pc98_pegc_mmio_write32(&m->dev->core, addr & 0x7fffu, val);
+            if (prev_linear != m->dev->core.pegc_linear_enabled)
+                pc98_pegc_sync_linear_map(m->dev);
+        } else {
+            pc98_pegc_vram_write32(&m->dev->core, addr - 0xa8000u, val);
+        }
+        return;
+    }
+
+    gvram_ww(addr, (uint16_t) val, priv);
+    gvram_ww(addr + 2u, (uint16_t) (val >> 16), priv);
+}
+
 static uint8_t
 ext_gvram_rb(uint32_t addr, void *priv)
 {
     pc98_plane_map_t *m = (pc98_plane_map_t *) priv;
-
-    m->dev->core.pegc_vram_read = true;
-
-    pc98_vram_begin(m->dev, 1, 0);
-    uint16_t off   = (uint16_t) (addr & 0xfffffu);
-    uint8_t  value = pc98_gvram_read8(&m->dev->core, m->plane, off);
-    pc98_vram_end(m->dev, 1);
-    return value;
+    return m->dev->core.ext_gvram[addr & 0x7ffffu];
 }
 
 static uint16_t
 ext_gvram_rw(uint32_t addr, void *priv)
 {
-    pc98_plane_map_t *m = (pc98_plane_map_t *) priv;
-
-    m->dev->core.pegc_vram_read = true;
-
-    if (addr & 1) {
-        /* The VX has a 16-bit bus: an unaligned word is two byte cycles.
-         * Dispatch the second cycle through its actual aperture, including
-         * accesses crossing a plane or ROM boundary. */
-        uint8_t lo = ext_gvram_rb(addr, priv);
-        uint8_t hi = mem_readb_phys(addr + 1u);
-        return (uint16_t) (lo | ((uint16_t) hi << 8));
+    pc98_plane_map_t *m   = (pc98_plane_map_t *) priv;
+    const uint32_t    off = addr & 0x7ffffu;
+    if (off <= 0x7fffeu) {
+        return (uint16_t) (m->dev->core.ext_gvram[off] |
+                           ((uint16_t) m->dev->core.ext_gvram[off + 1u] << 8));
     }
-    pc98_vram_begin(m->dev, 1, 0);
-    uint16_t off   = (uint16_t) ((addr & 0xfffffu) >> 1);
-    uint16_t value = pc98_gvram_read16(&m->dev->core, m->plane, off, 0xffff);
-    pc98_vram_end(m->dev, 1);
-    return value;
+    return (uint16_t) (ext_gvram_rb(addr, priv) | ((uint16_t) ext_gvram_rb(addr + 1u, priv) << 8));
+}
+
+static uint32_t
+ext_gvram_rl(uint32_t addr, void *priv)
+{
+    pc98_plane_map_t *m   = (pc98_plane_map_t *) priv;
+    const uint32_t    off = addr & 0x7ffffu;
+    if (off <= 0x7fffcu) {
+        return (uint32_t) m->dev->core.ext_gvram[off] |
+               ((uint32_t) m->dev->core.ext_gvram[off + 1u] << 8) |
+               ((uint32_t) m->dev->core.ext_gvram[off + 2u] << 16) |
+               ((uint32_t) m->dev->core.ext_gvram[off + 3u] << 24);
+    }
+    return (uint32_t) ext_gvram_rw(addr, priv) | ((uint32_t) ext_gvram_rw(addr + 2u, priv) << 16);
 }
 
 static void
 ext_gvram_wb(uint32_t addr, uint8_t val, void *priv)
 {
-    pc98_plane_map_t *m = (pc98_plane_map_t *) priv;
-
-    m->dev->core.pegc_vram_write = true;
-
-    pc98_vram_begin(m->dev, 1, 1);
-    uint16_t off = (uint16_t) (addr & 0xfffffu);
-    pc98_graph_write(m, off >> 1, (off & 1) ? (uint16_t) val << 8 : val,
-                     (off & 1) ? 0xff00 : 0x00ff);
-    pc98_vram_end(m->dev, 1);
+    pc98_plane_map_t *m                      = (pc98_plane_map_t *) priv;
+    m->dev->core.ext_gvram[addr & 0x7ffffu] = val;
 }
 
 static void
 ext_gvram_ww(uint32_t addr, uint16_t val, void *priv)
 {
-    pc98_plane_map_t *m = (pc98_plane_map_t *) priv;
-
-    m->dev->core.pegc_vram_write = true;
-
-    if (addr & 1) {
-        ext_gvram_wb(addr, (uint8_t) val, priv);
-        mem_writeb_phys(addr + 1u, (uint8_t) (val >> 8));
+    pc98_plane_map_t *m   = (pc98_plane_map_t *) priv;
+    const uint32_t    off = addr & 0x7ffffu;
+    if (off <= 0x7fffeu) {
+        m->dev->core.ext_gvram[off]      = (uint8_t) val;
+        m->dev->core.ext_gvram[off + 1u] = (uint8_t) (val >> 8);
         return;
     }
-    pc98_vram_begin(m->dev, 1, 1);
-    uint16_t off = (uint16_t) ((addr & 0xfffffu) >> 1);
-    pc98_graph_write(m, off, val, 0xffff);
-    pc98_vram_end(m->dev, 1);
+    ext_gvram_wb(addr, (uint8_t) val, priv);
+    ext_gvram_wb(addr + 1u, (uint8_t) (val >> 8), priv);
+}
+
+static void
+ext_gvram_wl(uint32_t addr, uint32_t val, void *priv)
+{
+    pc98_plane_map_t *m   = (pc98_plane_map_t *) priv;
+    const uint32_t    off = addr & 0x7ffffu;
+    if (off <= 0x7fffcu) {
+        m->dev->core.ext_gvram[off]      = (uint8_t) val;
+        m->dev->core.ext_gvram[off + 1u] = (uint8_t) (val >> 8);
+        m->dev->core.ext_gvram[off + 2u] = (uint8_t) (val >> 16);
+        m->dev->core.ext_gvram[off + 3u] = (uint8_t) (val >> 24);
+        return;
+    }
+    ext_gvram_ww(addr, (uint16_t) val, priv);
+    ext_gvram_ww(addr + 2u, (uint16_t) (val >> 16), priv);
 }
 
 static uint8_t
@@ -510,7 +509,8 @@ pc98_inb(uint16_t port, void *priv)
 {
     pc98_86box_t *d = (pc98_86box_t *) priv;
     pc98_gdc_sync(d);
-    uint8_t value = pc98_video_in8(&d->core, port);
+    uint8_t value = (port == 0x09a0u) ? pc98_video_ext2_ff_in(&d->core)
+                                      : pc98_video_in8(&d->core, port);
     pc98_gdc_schedule(d);
     return value;
 }
@@ -533,9 +533,13 @@ pc98_outb(uint16_t port, uint8_t val, void *priv)
 {
     pc98_86box_t *d = (pc98_86box_t *) priv;
     pc98_gdc_sync(d);
-    uint8_t display = d->core.display_page, cpu = d->core.cpu_page;
-    pc98_video_out8(&d->core, port, val);
-    pc98_page_changed(d, display, cpu);
+    if (port == 0x09a0u) {
+        pc98_video_ext2_ff_out(&d->core, val);
+    } else {
+        uint8_t display = d->core.display_page, cpu = d->core.cpu_page;
+        pc98_video_out8(&d->core, port, val);
+        pc98_page_changed(d, display, cpu);
+    }
     pc98_gdc_schedule(d);
 }
 
@@ -1093,20 +1097,84 @@ pc98_render_text(pc98_86box_t *d, const upd7220_t *g,
     }
 }
 
+static unsigned
+pc98_active_height(const pc98_86box_t *d)
+{
+    unsigned h = 0u;
+    if (d->core.text_gdc.de && d->core.text_gdc.al)
+        h = d->core.text_gdc.al;
+    if (d->core.graph_gdc.de && d->core.graph_gdc.al) {
+        const unsigned interlace = ((d->core.graph_gdc.mode & 0x09u) == 0x09u) ? 1u : 0u;
+        const unsigned gh        = (unsigned) d->core.graph_gdc.al << interlace;
+        if (gh > h)
+            h = gh;
+    }
+    if (!h)
+        h = 400u;
+    if (h > 480u)
+        h = 480u;
+    return h;
+}
+
+static void
+pc98_render_pegc_graphics(pc98_86box_t *d, const upd7220_t *g, unsigned first, unsigned last)
+{
+    const pc98_video_t *v = &d->core;
+    if (!g->de)
+        return;
+
+    const bool     boundary_512k = (v->ex_video_ff[0x34] != 0);
+    const uint32_t page_base     = boundary_512k ? 0u : ((uint32_t) (v->display_page & 1u) * 0x40000u);
+    const uint32_t page_mask     = boundary_512k ? 0x7ffffu : 0x3ffffu;
+    unsigned       pitch_8px     = g->pitch ? g->pitch : (v->graph_clock_fast ? 80u : 40u);
+    if (!v->graph_clock_fast)
+        pitch_8px <<= 1;
+    pitch_8px &= 0xfeu;
+    if (!pitch_8px)
+        pitch_8px = 80u;
+
+    unsigned back_y = 0u;
+    for (unsigned part = 0; part < 4u && back_y < last; part++) {
+        upd7220_partition_t area;
+        upd7220_get_graphics_partition(g, part, &area);
+        const unsigned lines   = area.len ? area.len : (part == 0u ? last : 0u);
+        const uint32_t vad_8px = ((uint32_t) area.sad << 1) & (boundary_512k ? 0xffffu : 0x7fffu);
+
+        const unsigned start = (first > back_y) ? (first - back_y) : 0u;
+        for (unsigned line = start; line < lines && back_y + line < last; line++) {
+            const unsigned y       = back_y + line;
+            const uint32_t row_off = (vad_8px + line * pitch_8px) << 3;
+            uint32_t      *dst     = buffer32->line[y];
+            for (unsigned x = 0; x < 640u; x++) {
+                const uint8_t pen = v->ext_gvram[page_base + ((row_off + x) & page_mask)];
+                dst[x]            = makecol(v->pegc_palette[pen][0],
+                                            v->pegc_palette[pen][1],
+                                            v->pegc_palette[pen][2]);
+            }
+        }
+        back_y += lines;
+    }
+}
+
 static void
 pc98_render_lines(pc98_86box_t *d, unsigned first, unsigned last)
 {
-    if (!buffer32 || first >= 400u)
+    const unsigned disp_h = pc98_active_height(d);
+    const unsigned max_y  = (buffer32 && (unsigned) buffer32->h < disp_h) ? (unsigned) buffer32->h : disp_h;
+    if (!buffer32 || first >= max_y)
         return;
-    if (last > 400u)
-        last = 400u;
+    if (last > max_y)
+        last = max_y;
     for (unsigned y = first; y < last; y++) {
         memset(buffer32->line[y], 0, 640u * sizeof(uint32_t));
         d->linear_rows[y] = 0;
     }
 
     if (d->core.video_ff[7]) {
-        pc98_render_graphics(d, first, last);
+        if (d->core.has_pegc && d->core.pegc_palette_active)
+            pc98_render_pegc_graphics(d, &d->core.graph_gdc, first, last);
+        else
+            pc98_render_graphics(d, first, last);
         pc98_render_text(d, &d->core.text_gdc, first, last);
     }
 }
@@ -1435,6 +1503,9 @@ pc98_raster_limits(const pc98_86box_t *d, uint16_t *total_lines,
     const upd7220_t *g = &d->core.text_gdc;
     if (!g->al || !g->vs)
         g = &d->core.graph_gdc;
+    else if (d->core.graph_gdc.de && d->core.graph_gdc.al && d->core.graph_gdc.vs &&
+             d->core.graph_gdc.al > g->al)
+        g = &d->core.graph_gdc;
     unsigned total  = (unsigned) g->vs + g->vbp + g->al + g->vfp;
     unsigned active = (unsigned) g->vbp + g->al;
     unsigned top    = g->vbp;
@@ -1475,9 +1546,10 @@ pc98_raster_phase_delay(pc98_86box_t *d, unsigned phase)
             : phase == 3                        ? g->hs
                                                 : g->hbp;
     }
+    const uint32_t dot_clock_hz = (d->core.display_freq & 1u) ? 25175000u : PC98_DOT_CLOCK_HZ;
     uint128_t numerator       = (uint128_t) TIMER_USEC * words * 2u * (1000000u * divisor) + d->raster_clock_remainder;
-    uint64_t  delay           = (uint64_t) (numerator / PC98_DOT_CLOCK_HZ);
-    d->raster_clock_remainder = (uint32_t) (numerator % PC98_DOT_CLOCK_HZ);
+    uint64_t  delay           = (uint64_t) (numerator / dot_clock_hz);
+    d->raster_clock_remainder = (uint32_t) (numerator % dot_clock_hz);
     return delay ? delay : 1;
 }
 
@@ -1579,7 +1651,10 @@ pc98_scan_tick(void *priv)
             video_wait_for_buffer();
             memset(d->linear_rows, 0, sizeof(d->linear_rows));
             unsigned height = (active_end - active_start) << interlace;
-            for (unsigned row = height; row < 400u; row++)
+            unsigned max_h  = pc98_active_height(d);
+            if ((unsigned) buffer32->h < max_h)
+                max_h = (unsigned) buffer32->h;
+            for (unsigned row = height; row < max_h; row++)
                 memset(buffer32->line[row], 0, 640u * sizeof(uint32_t));
         }
         pc98_render_lines(d, y, y + (1u << interlace));
@@ -1609,20 +1684,21 @@ pc98_present_frame(pc98_86box_t *d)
      * and ysize are globals that survive a machine re-init, so testing them
      * alone can decide there is nothing to do while the renderer still has no
      * size for this device. */
-    if (d->need_resize || xsize != 640 || ysize != 400 || video_force_resize_get()) {
+    const int disp_y = (int) pc98_active_height(d);
+    if (d->need_resize || xsize != 640 || ysize != disp_y || video_force_resize_get()) {
         xsize = 640;
-        ysize = 400;
+        ysize = disp_y;
         set_screen_size(xsize, ysize);
         video_force_resize_set(0);
         d->need_resize = 0;
     }
     if (d->linear_graphics)
         pc98_interpolate_rasters(d);
-    video_blit_memtoscreen(0, 0, 640, 400);
+    video_blit_memtoscreen(0, 0, 640, disp_y);
     frames++;
     video_res_x = 640;
-    video_res_y = 400;
-    video_bpp   = 4;
+    video_res_y = disp_y;
+    video_bpp   = (d->core.has_pegc && d->core.pegc_palette_active) ? 8 : 4;
     d->frame_no++;
     return 1;
 }
@@ -1773,7 +1849,7 @@ pc98_init(const device_t *info)
         return NULL;
     }
     if (device_get_config_int("linear_line_doubling")) {
-        d->linear_graphics = malloc(200u * sizeof(*d->linear_graphics));
+        d->linear_graphics = malloc(240u * sizeof(*d->linear_graphics));
         if (!d->linear_graphics) {
             free(d->ipl);
             free(d->firmware_banks);
@@ -1836,16 +1912,18 @@ pc98_init(const device_t *info)
         d->plane_map[i].dev   = d;
         d->plane_map[i].plane = (uint8_t) i;
         if (i >= 4) {
-            if (PC98_MODEL_IS_486(d->core.model)) {
-                mem_mapping_add(&d->gvram_map[i], base[i], 0xa0000,
-                                ext_gvram_rb, ext_gvram_rw, NULL, ext_gvram_wb, ext_gvram_ww, NULL,
+            if (d->core.has_pegc) {
+                mem_mapping_add(&d->gvram_map[i], base[i], 0x80000,
+                                ext_gvram_rb, ext_gvram_rw, ext_gvram_rl,
+                                ext_gvram_wb, ext_gvram_ww, ext_gvram_wl,
                                 NULL, MEM_MAPPING_EXTERNAL, &d->plane_map[i]);
                 mem_mapping_disable(&d->gvram_map[i]);
             }
-        } else
+        } else {
             mem_mapping_add(&d->gvram_map[i], base[i], 0x8000,
-                            gvram_rb, gvram_rw, NULL, gvram_wb, gvram_ww, NULL,
+                            gvram_rb, gvram_rw, gvram_rl, gvram_wb, gvram_ww, gvram_wl,
                             NULL, MEM_MAPPING_EXTERNAL, &d->plane_map[i]);
+        }
     }
 
     /* Install only real video ports.  In particular the odd 71/73/75/77
@@ -1866,6 +1944,8 @@ pc98_init(const device_t *info)
             io_sethandler(0x043f, 1, NULL, NULL, NULL, pc98_ems_bank_out, NULL, NULL, d);
         else if (PC98_MODEL_IS_486(d->core.model))
             io_sethandler(0x043f, 1, NULL, NULL, NULL, pc98_flash_bank_out, NULL, NULL, d);
+        if (d->core.has_pegc)
+            io_sethandler(0x09a0, 1, pc98_inb, NULL, NULL, pc98_outb, NULL, NULL, d);
     }
 
     video_inform(VIDEO_FLAG_TYPE_SPECIAL, &pc98_timings);
@@ -1899,6 +1979,7 @@ pc98_reset(void *priv)
     d->logged_state = 0;
 #endif
     pc98_video_reset(&d->core);
+    pc98_pegc_sync_linear_map(d);
     d->vram_page_deadline = 0;
     d->vram_write_read    = 0;
     pc9801_video_vrtc_reset(d);
