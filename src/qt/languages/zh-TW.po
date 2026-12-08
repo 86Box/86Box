@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-08 05:36+0000\n"
+"PO-Revision-Date: 2026-12-08 05:37+0000\n"
 "Last-Translator: bozoscum <bozoscum@users.noreply.weblate.86box.net>\n"
 "Language-Team: Chinese (Traditional Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hant/>\n"
@@ -6110,10 +6110,10 @@ msgid "A00 (Japanese)"
 msgstr "A00 (日文)"
 
 msgid "A02 (European)"
-msgstr ""
+msgstr "A02 (歐洲文)"
 
 msgid "FM radio"
-msgstr ""
+msgstr "FM 收音機"
 
 msgid "Odd raster brightness (200-line mode)"
 msgstr ""
