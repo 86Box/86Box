@@ -6115,3 +6115,6 @@ msgstr "%1 上的 OpenAL Soft"
 
 msgid "Hardware Monitor"
 msgstr ""
+
+msgid "Generic"
+msgstr ""

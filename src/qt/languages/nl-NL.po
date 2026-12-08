@@ -6196,3 +6196,6 @@ msgstr ""
 
 msgid "Hardware Monitor"
 msgstr ""
+
+msgid "Generic"
+msgstr ""
