@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-08 06:24+0000\n"
-"Last-Translator: Mika Zhang <3404433734@qq.com>\n"
+"PO-Revision-Date: 2026-12-08 07:25+0000\n"
+"Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
 "Language: zh-CN\n"
@@ -2648,9 +2648,9 @@ msgstr "这台机器可能被移动或复制过。"
 
 msgid "In order to ensure proper networking functionality, 86Box needs to know if this machine was moved or copied.\n\nSelect \"I Copied It\" if you are not sure."
 msgstr ""
-"为了确保网络功能正常，86Box确定知道这台机器是否被移动或复制。\n"
+"为了确保网络功能正常，86Box 确定知道这台机器是否被移动或复制。\n"
 "\n"
-"如不确定，请选择\"我已复制这台机器\"。"
+"如不确定，请选择 \"我已复制这台机器\"。"
 
 msgid "I Moved It"
 msgstr "我已移动这台机器"
@@ -2728,7 +2728,7 @@ msgid "Logitech/Microsoft Bus Mouse"
 msgstr "Logitech/Microsoft 总线鼠标"
 
 msgid "Microsoft Bus Mouse (InPort)"
-msgstr "Microsoft 总线鼠标（InPort）"
+msgstr "Microsoft 总线鼠标 (InPort)"
 
 msgid "Mouse Systems Serial Mouse"
 msgstr "Mouse Systems 串行鼠标"
@@ -2770,7 +2770,7 @@ msgid "Roland MT-32 Emulation"
 msgstr "Roland MT-32 仿真"
 
 msgid "Roland MT-32 (New) Emulation"
-msgstr "Roland MT-32（新）仿真"
+msgstr "Roland MT-32 (新) 仿真"
 
 msgid "Roland CM-32L Emulation"
 msgstr "Roland CM-32L 仿真"
@@ -2806,16 +2806,16 @@ msgid "BIOS file (ROM #4)"
 msgstr "BIOS 文件 (ROM 4)"
 
 msgid "BIOS address"
-msgstr "BIOS地址"
+msgstr "BIOS 地址"
 
 msgid "BIOS address (ROM #1)"
-msgstr "BIOS地址 (ROM 1)"
+msgstr "BIOS 地址 (ROM 1)"
 
 msgid "BIOS address (ROM #2)"
-msgstr "BIOS地址 (ROM 2)"
+msgstr "BIOS 地址 (ROM 2)"
 
 msgid "BIOS address (ROM #3)"
-msgstr "BIOS地址 (ROM 3)"
+msgstr "BIOS 地址 (ROM 3)"
 
 msgid "BIOS address (ROM #4)"
 msgstr "BIOS地址 (ROM 4)"
@@ -6105,7 +6105,7 @@ msgid "Odd raster brightness (200-line mode)"
 msgstr "奇数扫描行亮度 (200 行模式)"
 
 msgid "Linear interpolation (200-line graphics)"
-msgstr ""
+msgstr "线性插值 (200 行图形模式)"
 
 msgid "0% (black)"
 msgstr "0% (黑)"
