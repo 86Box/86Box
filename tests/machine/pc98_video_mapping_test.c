@@ -859,6 +859,12 @@ const machine_t machines[] = {
 };
 
 int
+machine_has_bus(int m, uintptr_t bus_flags)
+{
+    return machines[m].bus_flags & bus_flags;
+}
+
+int
 machine_at_tandy_vis_init(const machine_t *model)
 {
     (void) model;
