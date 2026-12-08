@@ -9,16 +9,21 @@
 #include "cpu.h"
 #include <86box/mem.h>
 #include <86box/device.h>
+#include <86box/hdc.h>
 #include <86box/ini.h>
 #include <86box/config.h>
 #include <86box/machine.h>
 #include <86box/pc98_rom.h>
 #include <86box/rom.h>
+#include <86box/sound.h>
 #include <86box/vid_pc98.h>
 
 const device_t fdc_pc98_device        = { 0 };
 const device_t pc9801_video_device    = { 0 };
 const device_t pc9801bx4_video_device = { 0 };
+const device_t pc9821ap2_video_device = { 0 };
+const device_t ide_pc9821ap_device   = { 0 };
+const device_t pc98_86_internal_device = { 0 };
 int
 machine_pc9801vx_init(const machine_t *m)
 {
@@ -33,6 +38,12 @@ machine_pc9801bx4_init(const machine_t *m)
 }
 int
 machine_pc9801da_init(const machine_t *m)
+{
+    (void) m;
+    return 0;
+}
+int
+machine_pc9821ap2_init(const machine_t *m)
 {
     (void) m;
     return 0;
@@ -100,19 +111,22 @@ static fixture_t files[] = {
     { "roms/machines/pc9801vx/nec_d27c256d-15_cpu_extboard_yll02.bin", 0x8000,  8,  0 },
     { "roms/machines/pc9801vx/nec_d27c256d-15_cpu_extboard_yll03.bin", 0x8000,  9,  0 },
     { "roms/machines/pc9801vx/nec_d27c256d-15_cpu_extboard_yll04.bin", 0x8000,  10, 0 },
-    { "roms/machines/pc9801bx4/pc98BANK0.BIN",                       0x8000,  11, 0 },
-    { "roms/machines/pc9801bx4/pc98BANK1.BIN",                       0x8000,  12, 0 },
-    { "roms/machines/pc9801bx4/pc98BANK2.BIN",                       0x8000,  13, 0 },
-    { "roms/machines/pc9801bx4/pc98BANK3.BIN",                       0x8000,  14, 0 },
-    { "roms/machines/pc9801bx4/pc98BANK4.BIN",                       0x8000,  15, 0 },
-    { "roms/machines/pc9801bx4/pc98BANK5.BIN",                       0x8000,  16, 0 },
-    { "roms/machines/pc9801bx4/pc98BANK6.BIN",                       0x8000,  17, 0 },
-    { "roms/machines/pc9801bx4/pc98BANK7.BIN",                       0x8000,  18, 0 }
+    { "roms/machines/pc9801bx4/PC98BANK0.BIN",                       0x8000,  11, 0 },
+    { "roms/machines/pc9801bx4/PC98BANK1.BIN",                       0x8000,  12, 0 },
+    { "roms/machines/pc9801bx4/PC98BANK2.BIN",                       0x8000,  13, 0 },
+    { "roms/machines/pc9801bx4/PC98BANK3.BIN",                       0x8000,  14, 0 },
+    { "roms/machines/pc9801bx4/PC98BANK4.BIN",                       0x8000,  15, 0 },
+    { "roms/machines/pc9801bx4/PC98BANK5.BIN",                       0x8000,  16, 0 },
+    { "roms/machines/pc9801bx4/PC98BANK6.BIN",                       0x8000,  17, 0 },
+    { "roms/machines/pc9801bx4/PC98BANK7.BIN",                       0x8000,  18, 0 },
+    { "roms/machines/pc9821ap2/phd0104.rom",                          0x80000, 19, 0 },
+    { "roms/machines/pc9821ap2/itf.rom",                              0x8000,  20, 0 },
+    { "roms/machines/pc9821ap2/bios.rom",                             0x18000, 21, 0 }
 };
 static uint8_t
 pattern(unsigned seed, unsigned pos)
 {
-    return (uint8_t) (seed * 19u + pos * 7u + (pos >> 8));
+    return (uint8_t) (seed * 19u + pos * 7u + (pos >> 8) + (pos >> 15));
 }
 FILE *
 rom_fopen(const char *path, char *mode)
@@ -241,6 +255,37 @@ test_bx4_cpus(void)
 #endif
 
 static void
+test_ap2_profile(void)
+{
+    const int idx = sizeof(machines) / sizeof(machines[0]) - 2;
+    const machine_t *ap2 = &machines[idx];
+    const cpu_family_t *dx2 = cpu_get_family("i486dx2");
+    const cpu_family_t *i286 = cpu_get_family("286");
+
+    CHECK(!strcmp(ap2->internal_name, "pc9821ap2"));
+    CHECK(ap2->init == machine_pc9821ap2_init);
+    CHECK(ap2->type == MACHINE_TYPE_SOCKET1);
+    CHECK(ap2->vid_device == &pc9821ap2_video_device);
+    CHECK(ap2->fdc_device == &fdc_pc98_device);
+    CHECK(ap2->flags & MACHINE_VIDEO_FIXED);
+    CHECK(ap2->bus_flags == MACHINE_PC98);
+    CHECK(ap2->ide_device == &ide_pc9821ap_device);
+    CHECK(ap2->flags & MACHINE_IDE);
+    CHECK((ap2->flags & (MACHINE_SOUND | MACHINE_SOUND_FIXED)) == (MACHINE_SOUND | MACHINE_SOUND_FIXED));
+    CHECK(ap2->snd_device == &pc98_86_internal_device);
+    CHECK(ap2->cpu.min_bus == 33333333 && ap2->cpu.max_bus == 33333333);
+    CHECK(dx2 && i286);
+    if (dx2 && i286) {
+        for (cpu_override = 0; cpu_override <= 2; cpu_override++) {
+            for (int c = 0; dx2->cpus[c].cpu_type; c++)
+                CHECK(cpu_is_eligible(dx2, c, idx) == (dx2->cpus[c].rspeed == 66666666));
+            CHECK(!cpu_family_is_eligible(i286, idx));
+        }
+    }
+    cpu_override = 0;
+}
+
+static void
 test_cpu_upgrades(void)
 {
     CHECK(machines[0].device == &pc9801vx_device);
@@ -353,6 +398,56 @@ test_bx4_roms(void)
 }
 
 static void
+test_ap2_roms(void)
+{
+    fixture_t *flash = &files[15];
+    fixture_t *itf   = &files[16];
+    fixture_t *bios  = &files[17];
+
+    CHECK(!pc98_ipl_available_for_model(PC98_MODEL_AP2));
+    CHECK(pc98_ipl_load_for_model(PC98_MODEL_AP2) == NULL);
+    itf->present = 1;
+    CHECK(!pc98_ipl_available_for_model(PC98_MODEL_AP2));
+    bios->present = 1;
+    CHECK(pc98_ipl_available_for_model(PC98_MODEL_AP2));
+    uint8_t *ipl = pc98_ipl_load_for_model(PC98_MODEL_AP2);
+    CHECK(ipl != NULL);
+    if (ipl) {
+        CHECK(ipl[0xffff] == 0xff);
+        CHECK(ipl[0x10000] == pattern(itf->seed, 0));
+        CHECK(ipl[0x18000] == pattern(bios->seed, 0));
+        CHECK(ipl[0x2ffff] == pattern(bios->seed, 0x17fff));
+        free(ipl);
+    }
+
+    flash->present = 1;
+    uint8_t *banks = pc9821ap2_banks_load();
+    CHECK(banks != NULL);
+    if (banks) {
+        CHECK(banks[0] == pattern(flash->seed, 0));
+        CHECK(banks[0x3ffff] == pattern(flash->seed, 0x3ffff));
+        free(banks);
+    }
+    ipl = pc98_ipl_load_for_model(PC98_MODEL_AP2);
+    CHECK(ipl != NULL);
+    if (ipl) {
+        CHECK(ipl[0x10000] == pattern(flash->seed, 4 * 0x8000));
+        CHECK(ipl[0x18000] == pattern(flash->seed, 5 * 0x8000));
+        CHECK(ipl[0x2ffff] == pattern(flash->seed, 0x3ffff));
+        free(ipl);
+    }
+
+    flash->size--;
+    CHECK(pc9821ap2_banks_load() == NULL);
+    ipl = pc98_ipl_load_for_model(PC98_MODEL_AP2);
+    CHECK(ipl && ipl[0x10000] == pattern(itf->seed, 0));
+    free(ipl);
+    ++bios->size;
+    CHECK(!pc98_ipl_available_for_model(PC98_MODEL_AP2));
+    CHECK(pc98_ipl_load_for_model(PC98_MODEL_AP2) == NULL);
+}
+
+static void
 test_roms(void)
 {
     CHECK(!pc98_ipl_available());
@@ -423,13 +518,15 @@ main(void)
     test_cpus();
     test_cpu_upgrades();
 #ifdef PC98_EXPERIMENTAL
-    CHECK(sizeof(machines) / sizeof(machines[0]) == 3);
+    CHECK(sizeof(machines) / sizeof(machines[0]) == 4);
     test_bx4_cpus();
 #else
-    CHECK(sizeof(machines) / sizeof(machines[0]) == 2);
+    CHECK(sizeof(machines) / sizeof(machines[0]) == 3);
 #endif
+    test_ap2_profile();
     test_roms();
     test_bx4_roms();
+    test_ap2_roms();
     ini_close(test_ini);
     printf("PC-98 machine: %u checks, %u failures\n", checks, failures);
     return failures ? 1 : 0;

@@ -4,16 +4,19 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     enable_testing()
 endif()
 add_executable(pc98_mouse_tests ../pc98_mouse_test.c
-    ../../../src/device/mouse_logibus.c ../../../src/device/pc98_ppi8255.c
-    ../../../src/device/pc98_i8251.c
+    ../../../src/device/mouse_logibus.c ../../../src/ppi.c
+    ../../../src/device/serial_i8251.c ../../../src/device/serial_host.c
+    ../../../src/device/serial_backend.c
     ../../../src/device/lpt.c ../../../src/utils/fifo.c)
 target_include_directories(pc98_mouse_tests PRIVATE ../../../src/include ../../../src/cpu)
 target_compile_features(pc98_mouse_tests PRIVATE c_std_11)
 set_property(TARGET pc98_mouse_tests PROPERTY INTERPROCEDURAL_OPTIMIZATION TRUE)
 target_compile_definitions(pc98_mouse_tests PRIVATE "$<$<CONFIG:Release>:RELEASE_BUILD>")
 target_compile_options(pc98_mouse_tests PRIVATE
+    $<$<AND:$<CONFIG:Debug>,$<C_COMPILER_ID:GNU,Clang,AppleClang>>:-O1>
     $<$<C_COMPILER_ID:GNU,Clang,AppleClang>:-ffunction-sections;-fdata-sections>)
 target_link_options(pc98_mouse_tests PRIVATE
+    $<$<AND:$<CONFIG:Debug>,$<C_COMPILER_ID:GNU,Clang,AppleClang>>:-O1>
     $<$<PLATFORM_ID:Darwin>:-Wl,-dead_strip>
     $<$<AND:$<NOT:$<PLATFORM_ID:Darwin>>,$<C_COMPILER_ID:GNU,Clang>>:-Wl,--gc-sections>)
 add_test(NAME pc98_mouse COMMAND pc98_mouse_tests)

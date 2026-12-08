@@ -14,6 +14,7 @@
 #include <86box/io.h>
 #include <86box/keyboard.h>
 #include <86box/mem.h>
+#include <86box/pc98_rom.h>
 #include <86box/rom.h>
 #include <86box/sound.h>
 #include <86box/timer.h>
@@ -120,10 +121,26 @@ rom_init_interleaved(rom_t *rom, const char *fn1, const char *fn2, uint32_t addr
     (void) fn2;
     return rom_init(rom, fn1, addr, sz, mask, off, flags);
 }
+int
+rom_init_data(rom_t *rom, const uint8_t *data, uint32_t addr, int sz, int mask, uint32_t flags)
+{
+    (void) data;
+    return rom_init(rom, NULL, addr, sz, mask, 0, flags);
+}
+const uint8_t *
+pc98_da_cbus_rom(void)
+{
+    return NULL;
+}
+void
+mem_mapping_enable(mem_mapping_t *m)
+{
+    m->enable = 1;
+}
 void
 mem_mapping_disable(mem_mapping_t *m)
 {
-    (void) m;
+    m->enable = 0;
 }
 void
 mem_mapping_set_p(mem_mapping_t *m, void *p)
@@ -490,6 +507,34 @@ test_86_pcm_clock(void)
 }
 
 static void
+test_86_internal(void)
+{
+    /* The add-in card's DIP settings do not move the onboard hardware. */
+    config_base = 1;
+    config_irq  = 3;
+    void *dev   = pc98_86_internal_device.init(&pc98_86_internal_device);
+    CHECK(dev != NULL);
+    if (!dev)
+        return;
+
+    CHECK(inb(0xa460) == 0x40);
+    CHECK(ports[0x188].priv == dev && ports[0x18e].priv == dev);
+    CHECK(!ports[0x288].priv);
+
+    reg(0x188, 0, 0x24, 0xff);
+    reg(0x188, 0, 0x25, 0x03);
+    reg(0x188, 0, 0x27, 0x05);
+    advance(1000);
+    CHECK(irq_lines == (1u << 12));
+    reg(0x188, 0, 0x27, 0x10);
+    CHECK(irq_lines == 0);
+
+    pc98_86_internal_device.close(dev);
+    CHECK(!ports[0x188].priv && !ports[0xa460].priv);
+    CHECK(active_count == 0);
+}
+
+static void
 test_86_joystick(unsigned base_setting, uint16_t port)
 {
     config_base = base_setting;
@@ -534,6 +579,7 @@ main(void)
     test_spark();
     test_26k();
     test_86_pcm_clock();
+    test_86_internal();
     test_86_joystick(0, 0x188);
     test_86_joystick(1, 0x288);
     test_86_joystick(1, 0x188); /* Fixed joystick alias at the default base. */

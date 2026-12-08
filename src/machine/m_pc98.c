@@ -1210,10 +1210,9 @@ static void    ppi_out_b(uint8_t v, void *p) { pc98_ppi_write_cb(p, 1, v); }
 static void    ppi_out_c(uint8_t v, void *p) { pc98_ppi_write_cb(p, 2, v); }
 
 static void
-pc98_ppi_setup(i8255_t *ppi, pc98_ppi_ctx_t *ctx, uint8_t flags)
+pc98_ppi_setup(i8255_t *ppi, pc98_ppi_ctx_t *ctx)
 {
     i8255_set_priv(ppi, ctx);
-    i8255_set_flags(ppi, flags);
     i8255_set_in(ppi, I8255_PORT_A, ppi_in_a);
     i8255_set_in(ppi, I8255_PORT_B, ppi_in_b);
     i8255_set_in(ppi, I8255_PORT_C, ppi_in_c);
@@ -3603,10 +3602,9 @@ pc98_mb_init(const device_t *info)
     ppi_ctx_prn.which   = 1;
     ppi_ctx_mouse.mb    = d;
     ppi_ctx_mouse.which = 2;
-    pc98_ppi_setup(&d->ppi_sys, &ppi_ctx_sys, 0);
-    pc98_ppi_setup(&d->ppi_prn, &ppi_ctx_prn, 0);
-    /* The mouse glue keeps INT# and the counter selects across a mode-set. */
-    pc98_ppi_setup(&d->ppi_mouse, &ppi_ctx_mouse, I8255_DONT_CLEAR_OUTPUT_LATCHES);
+    pc98_ppi_setup(&d->ppi_sys, &ppi_ctx_sys);
+    pc98_ppi_setup(&d->ppi_prn, &ppi_ctx_prn);
+    pc98_ppi_setup(&d->ppi_mouse, &ppi_ctx_mouse);
     d->ppi_quiet = 1;
     i8255_reset(&d->ppi_sys);
     i8255_reset(&d->ppi_prn);
@@ -3893,6 +3891,9 @@ pc98_machine_init(const machine_t *model, pc98_model_t firmware_model)
         } else {
             pclog("[PC98] DA: onboard sound disconnected by front DIP SW7\n");
         }
+    } else if (firmware_model == PC98_MODEL_AP2) {
+        sound_card_current[0] = SOUND_INTERNAL;
+        machine_snd = device_add(model->snd_device);
     } else if ((sound_card_current[0] == SOUND_INTERNAL) && (machine_get_snd_device(machine) != NULL)) {
         machine_snd = device_add(machine_get_snd_device(machine));
     }

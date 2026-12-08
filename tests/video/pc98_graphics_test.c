@@ -720,6 +720,51 @@ odd_raster_flip_flop(void)
 }
 
 static void
+pegc_planar_shifts(void)
+{
+    pc98_video_t v;
+    pc98_video_init(&v);
+    v.has_pegc = true;
+
+    /* A word transfer ignores the fifth bit in both shift registers. */
+    pc98_pegc_mmio_write8(&v, 0x0100u, 1u);
+    pc98_pegc_mmio_write16(&v, 0x0108u, 0x0100u); /* CPU data */
+    pc98_pegc_mmio_write16(&v, 0x010cu, 0xffffu);
+    pc98_pegc_mmio_write16(&v, 0x0110u, 15u);
+    pc98_pegc_mmio_write16(&v, 0x0112u, 0x1010u);
+    pc98_pegc_vram_write16(&v, 0u, 0x0080u);
+    CHECK(v.ext_gvram[0] == 0xffu && v.ext_gvram[1] == 0u);
+    CHECK(v.pegc_remain == 0u);
+
+    /* A dword can select and mask pixels in its upper half. */
+    pc98_pegc_mmio_write32(&v, 0x010cu, 0x00080000u);
+    pc98_pegc_mmio_write16(&v, 0x0110u, 0u);
+    pc98_pegc_mmio_write16(&v, 0x0112u, 0x1411u);
+    pc98_pegc_vram_write32(&v, 0u, 0x00400000u);
+    CHECK(v.ext_gvram[19] == 0u && v.ext_gvram[20] == 0xffu && v.ext_gvram[21] == 0u);
+    CHECK(v.pegc_remain == 0u);
+
+    for (unsigned reverse = 0; reverse < 2; reverse++) {
+        /* Copy the last pixel of a dword in each traversal direction. */
+        for (unsigned i = 0; i < 32u; i++)
+            v.ext_gvram[i] = (uint8_t) (i + 1u);
+        memset(&v.ext_gvram[32], 0, 32u);
+        pc98_pegc_mmio_write16(&v, 0x0108u, 0xa000u | (reverse ? 0x0200u : 0u));
+        pc98_pegc_mmio_write32(&v, 0x010cu, 0xffffffffu);
+        pc98_pegc_mmio_write16(&v, 0x0112u, 0x1f1fu);
+        (void) pc98_pegc_vram_read32(&v, 0u);
+        CHECK(pc98_pegc_mmio_read8(&v, 0x0120u) == 1u);
+        CHECK(pc98_pegc_mmio_read8(&v, 0x019cu) == 32u);
+        pc98_pegc_vram_write32(&v, 4u, 0u);
+        CHECK(v.ext_gvram[32] == (reverse ? 1u : 0u));
+        CHECK(v.ext_gvram[63] == (reverse ? 0u : 32u));
+        CHECK(v.pegc_remain == 0u);
+    }
+
+    pc98_video_destroy(&v);
+}
+
+static void
 pegc_mmio_and_vram(void)
 {
     pc98_video_t v;
@@ -788,6 +833,7 @@ main(void)
     pegc_palette_isolation();
     odd_raster_flip_flop();
     pegc_mmio_and_vram();
+    pegc_planar_shifts();
     printf("PC-98 graphics: %u checks, %u failures\n", checks, failures);
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }
