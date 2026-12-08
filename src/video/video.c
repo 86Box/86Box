@@ -938,6 +938,7 @@ video_monitor_create(unsigned flags)
     atomic_init(&monitor->mon_interlace, 0);
     atomic_init(&monitor->mon_composite, 0);
     atomic_init(&monitor->mon_dpms, 0);
+    atomic_init(&monitor->mon_hide_refresh_rate, 0);
     atomic_init(&data->busy, 0);
     atomic_init(&data->buffer_in_use, 0);
     atomic_init(&data->thread_run, 1);
@@ -1007,6 +1008,13 @@ video_monitor_close(monitor_t *monitor)
         free(monitor->mon_cga_palette);
     destroy_bitmap(monitor->target_buffer);
     free(monitor);
+}
+
+void
+video_monitor_hide_refresh_rate(monitor_t *monitor, int hide)
+{
+    if (monitor)
+        monitor->mon_hide_refresh_rate = !!hide;
 }
 
 void

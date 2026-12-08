@@ -3401,16 +3401,14 @@ MainWindow::on_actionMonitor_settings_triggered()
     struct Row {
         int        id;
         QLineEdit *name;
-        QCheckBox *refresh;
     };
 
     QDialog dialog(this);
-    dialog.setWindowTitle(tr("Monitor names and refresh rates"));
+    dialog.setWindowTitle(tr("Monitor names"));
     auto *layout = new QVBoxLayout(&dialog);
     auto *grid   = new QGridLayout;
     grid->addWidget(new QLabel(tr("Monitor")), 0, 0);
     grid->addWidget(new QLabel(tr("Name")), 0, 1);
-    grid->addWidget(new QLabel(tr("Refresh rate")), 0, 2);
 
     /* The settings follow the monitor numbers, so list each monitor present. */
     std::vector<Row> rows;
@@ -3420,16 +3418,13 @@ MainWindow::on_actionMonitor_settings_triggered()
 
         const auto &settings = *config_get_monitor_settings(id);
         auto       *name     = new QLineEdit(QString::fromUtf8(settings.mon_name), &dialog);
-        auto       *refresh  = new QCheckBox(tr("Show"), &dialog);
         name->setPlaceholderText(tr("Monitor #%1").arg(id + 1));
         name->setMaxLength(sizeof(settings.mon_name) - 1);
-        refresh->setChecked(!settings.mon_hide_refresh_rate);
 
         const int line = static_cast<int>(rows.size()) + 1;
         grid->addWidget(new QLabel(tr("Monitor #%1").arg(id + 1), &dialog), line, 0);
         grid->addWidget(name, line, 1);
-        grid->addWidget(refresh, line, 2);
-        rows.push_back({ id, name, refresh });
+        rows.push_back({ id, name });
     }
     grid->setColumnStretch(1, 1);
     layout->addLayout(grid);
@@ -3451,8 +3446,7 @@ MainWindow::on_actionMonitor_settings_triggered()
         while (length > 0 && length < name.size() && (static_cast<uint8_t>(name[length]) & 0xc0) == 0x80)
             length--;
         memcpy(settings.mon_name, name.constData(), length);
-        settings.mon_name[length]       = '\0';
-        settings.mon_hide_refresh_rate = !row.refresh->isChecked();
+        settings.mon_name[length] = '\0';
     }
     config_save();
     refreshMonitorNames();

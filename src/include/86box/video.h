@@ -185,6 +185,8 @@ typedef struct monitor_t {
     atomic_bool              mon_interlace;
     atomic_bool              mon_composite;
     atomic_bool              mon_dpms;
+    /* Set by the device when a refresh rate means nothing for its display. */
+    atomic_bool              mon_hide_refresh_rate;
     struct blit_data_struct *mon_blit_data_ptr;
 } monitor_t;
 
@@ -194,8 +196,7 @@ typedef struct monitor_settings_t {
     int mon_window_w;
     int mon_window_h;
     int mon_window_maximized;
-    char mon_name[128];          /* (C) user-chosen name; empty for the default. */
-    int  mon_hide_refresh_rate;  /* (C) leave the refresh rate out of the window. */
+    char mon_name[128]; /* (C) user-chosen name; empty for the default. */
 } monitor_settings_t;
 
 enum {
@@ -343,6 +344,9 @@ extern void      updatewindowsize(int x, int y);
 extern monitor_t *video_monitor_create(unsigned flags);
 extern void       video_monitor_close(monitor_t *monitor);
 extern void       video_monitor_close_secondary(void);
+/* For a display without a meaningful refresh rate, such as a character LCD:
+   the UI then leaves the rate out. Reset when the monitor changes hands. */
+extern void       video_monitor_hide_refresh_rate(monitor_t *monitor, int hide);
 extern void    video_init(void);
 extern void    video_close(void);
 extern void    video_reset_close(void);

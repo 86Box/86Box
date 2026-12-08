@@ -46,8 +46,6 @@ public:
 
     /* The user's name for a monitor, or "Monitor #n" without one. */
     static QString monitorName(int id);
-    /* Whether the refresh rate of a monitor is shown with it. */
-    static bool showsRefreshRate(int id);
     /* The refresh rate or sleep state of a monitor, for its title or the status bar. */
     static QString monitorStatus(const monitor_t *monitor);
     /* Refresh the title of a monitor window from the monitor and its settings. */

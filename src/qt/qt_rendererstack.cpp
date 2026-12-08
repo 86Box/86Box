@@ -223,18 +223,12 @@ RendererStack::monitorName(int id)
     return name.isEmpty() ? tr("Monitor #%1").arg(id + 1) : name;
 }
 
-bool
-RendererStack::showsRefreshRate(int id)
-{
-    return !config_get_monitor_settings(id)->mon_hide_refresh_rate;
-}
-
 QString
 RendererStack::monitorStatus(const monitor_t *monitor)
 {
     if (monitor->mon_dpms)
         return tr("Monitor in sleep mode");
-    if (!showsRefreshRate(video_monitor_id(monitor)))
+    if (monitor->mon_hide_refresh_rate)
         return {};
 
     auto hz = monitor->mon_actualrenderedframes.load();

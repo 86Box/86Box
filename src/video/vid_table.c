@@ -464,6 +464,7 @@ video_reset_close(void)
 
     video_monitor_pending = video_primary_monitor;
     video_inform_card(NULL, &timing_default, VIDEO_FLAG_TYPE_NONE, video_primary_monitor);
+    video_monitor_hide_refresh_rate(video_primary_monitor, 0);
     override_priv     = NULL;
     override_callback = NULL;
     was_reset = 0;

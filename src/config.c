@@ -523,7 +523,6 @@ load_monitor(ini_section_t section, monitor_settings_t *settings)
 
     const char *name = ini_section_get_string(section, "name", "");
     snprintf(settings->mon_name, sizeof(settings->mon_name), "%s", name ? name : "");
-    settings->mon_hide_refresh_rate = !!ini_section_get_int(section, "hide_refresh_rate", 0);
 }
 
 monitor_settings_t *
@@ -3991,10 +3990,6 @@ save_monitor(int monitor_index, const monitor_settings_t *ms)
         ini_section_set_string(cat, "name", ms->mon_name);
     else
         ini_section_delete_var(cat, "name");
-    if (ms->mon_hide_refresh_rate)
-        ini_section_set_int(cat, "hide_refresh_rate", 1);
-    else
-        ini_section_delete_var(cat, "hide_refresh_rate");
 
     ini_delete_section_if_empty(config, cat);
 }
