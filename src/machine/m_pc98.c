@@ -3254,7 +3254,6 @@ pc98_mb_close(void *priv)
 {
     pc98_mb_t *d = (pc98_mb_t *) priv;
     speaker_set_pc98_state(0, 0);
-    pc98_rtc_save(&d->rtc);
     if ((d->model == PC98_MODEL_BX4) || (d->model == PC98_MODEL_DA))
         pc98_sdip_save(d);
     pc98_log("[PC98-SHUTDOWN-CPU] CS:IP=%04X:%04X AX=%04X BX=%04X CX=%04X DX=%04X SP=%04X BP=%04X SI=%04X DI=%04X DS=%04X ES=%04X SS=%04X\n",
