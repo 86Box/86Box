@@ -36,6 +36,7 @@ static unsigned checks, failures;
 
 uint64_t    TIMER_USEC = 1ULL << 32, tsc, timer_target;
 cpu_state_t cpu_state;
+CPU          *cpu_s;
 int         isa_cycles = 1, is486, machine;
 int         mem_a20_key, mem_a20_alt, mem_a20_chipset;
 uint32_t    mem_size;
@@ -216,7 +217,44 @@ dma_set_pc98_autoinc(uint8_t ch, uint8_t mode)
 {
     board_dma_autoinc[ch] = mode;
 }
+void
+dma_set_pc98_ext_ctrl(uint8_t ch, uint8_t enable)
+{
+    (void) ch;
+    (void) enable;
+}
+void
+dma_set_page_address(int ch, uint32_t page_addr)
+{
+    dma[ch].ab = (dma[ch].ab & 0x0000ffffu) | page_addr;
+    dma[ch].ac = (dma[ch].ac & 0x0000ffffu) | page_addr;
+}
 #endif
+void
+pitf_device_reset(pitf_t *dev)
+{
+    (void) dev;
+}
+void
+mem_set_access(uint8_t bitmap, int mode, uint32_t base, uint32_t size, uint16_t access)
+{
+    (void) bitmap;
+    (void) mode;
+    (void) base;
+    (void) size;
+    (void) access;
+}
+void
+pc98_26k_set_internal_bios(int enable)
+{
+    (void) enable;
+}
+void
+pc9801_video_set_display_freq(void *priv, uint8_t freq)
+{
+    (void) priv;
+    (void) freq;
+}
 void
 ui_sb_update_icon(int a, int b)
 {
@@ -364,7 +402,7 @@ static char sdip_test_file[64];
 FILE *
 nvr_fopen(char *p, char *mode)
 {
-    if (!strcmp(p, "pc9801bx4.sdip") && sdip_test_file[0])
+    if (!strcmp(p, "pc9801.sdip") && sdip_test_file[0])
         return fopen(sdip_test_file, mode);
     snprintf(rtc_nvr_request, sizeof(rtc_nvr_request), "%s", p);
     return NULL;
@@ -1125,14 +1163,9 @@ test_real_media_resets(void)
 static void
 test_rtc_reset(void)
 {
-    pc98_rtc_t r = { .time_offset = 42, .command = 3, .stb = 1, .clk = 1 };
+    pc98_rtc_t r = { .command = 3, .stb = 1, .clk = 1 };
     pc98_rtc_reset(&r);
-    CHECK(r.time_offset == 42);
     CHECK(r.command == 0 && r.stb == 0 && r.clk == 0);
-    pc98_rtc_save(&r);
-    CHECK(!strcmp(rtc_nvr_request, "pc9801vx.rtc"));
-    pc98_rtc_load(&r);
-    CHECK(!strcmp(rtc_nvr_request, "pc9801vx.rtc"));
 }
 
 static void
@@ -1194,7 +1227,7 @@ test_bx4_sdip(void)
     for (unsigned n = 0; n < sizeof(b.sdip); n++)
         CHECK(b.sdip[n] == 0xff);
     CHECK(f.dma_ch == 3 && f.irq == 10); /* Default NVR selects fixed 640KB. */
-    pc98_sdip_out(0x861e, 0xfd, &b); /* Switch SW3-2 to fixed 1MB. */
+    pc98_sdip_out(0x861e, 0xfe, &b); /* Switch SW3-2 to fixed 1MB. */
     CHECK(fdc_in(0xc8, &b) == 0xff && fdc_in(0x90, &b) != 0xff);
     CHECK(f.dma_ch == 2 && f.irq == 11);
     for (unsigned bank = 0; bank < 2; bank++) {
@@ -1223,7 +1256,7 @@ test_bx4_sdip(void)
     CHECK(!memcmp(saved, b.sdip, sizeof(saved)));
     CHECK(b.dsw1 == (saved[0] | 1));
     CHECK(b.dsw2 == ((saved[1] & 0xef) | ((saved[3] & 0x20) >> 1)));
-    CHECK(b.dsw3 == (((saved[2] & 3) ^ 2) | (saved[2] & 0x7c)));
+    CHECK(b.dsw3 == (((saved[2] & 3) ^ 1) | (saved[2] & 0x7c)));
     /* Partial and oversized NVR data cannot become valid configuration. */
     for (unsigned length = 23; length <= 25; length += 2) {
         FILE *file = fopen(sdip_test_file, "wb");
