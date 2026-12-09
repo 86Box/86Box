@@ -213,7 +213,7 @@ pc98_hexdump(const char *tag, uint32_t addr, unsigned count)
         for (unsigned i = 0; i < n; i++)
             pos += (unsigned) snprintf(line + pos, sizeof(line) - pos, "%02X ",
                                        ram[addr + i]);
-        pclog("[PC98] %s %06X: %s\n", tag, addr, line);
+        pc98_log("[PC98] %s %06X: %s\n", tag, addr, line);
         addr += n;
         count -= n;
     }
@@ -242,13 +242,13 @@ pc98_find_walk_descriptors(void)
             continue;
 
         found++;
-        pclog("[PC98] walk descriptor pair at %06X: bases %02X0000 and "
+        pc98_log("[PC98] walk descriptor pair at %06X: bases %02X0000 and "
               "%02X0000 (GDT base would be %06X)\n",
               a, ram[a + 4], ram[a + 12], a - 0x40u);
     }
 
     if (!found)
-        pclog("[PC98] no walk descriptor pair found in conventional RAM\n");
+        pc98_log("[PC98] no walk descriptor pair found in conventional RAM\n");
 }
 
 static unsigned pc98_fdc_logged              = 0;
@@ -268,12 +268,12 @@ pc98_configure_ram_map(void)
 #if PC98_LOG_ENABLED
     const unsigned ext_kb = (mem_size > 640) ? (unsigned) (mem_size - 640) : 0u;
     if (ext_kb)
-        pclog("[PC98] RAM map: configured %dKB total; "
+        pc98_log("[PC98] RAM map: configured %dKB total; "
               "%uKB hole remapped at %08X\n",
               mem_size, ram_remapped_mapping.enable ? ram_remapped_mapping.size >> 10 : 0u,
               ram_remapped_mapping.base);
     else
-        pclog("[PC98] RAM map: 640KB conventional only, no extended RAM "
+        pc98_log("[PC98] RAM map: 640KB conventional only, no extended RAM "
               "(configured %dKB)\n",
               mem_size);
 #endif
@@ -1512,7 +1512,7 @@ dma_page_out(uint16_t port, uint8_t val, void *priv)
          * before loading the combined address so it covers the first byte. */
 #if PC98_LOG_ENABLED
         if (pc98_dma_logged < 200u)
-            pclog("[PC98] DMA page write: channel %u <- %02X (effective=%02X, %s)\n",
+            pc98_log("[PC98] DMA page write: channel %u <- %02X (effective=%02X, %s)\n",
                   ch, val, (unsigned) ((page_addr >> 16) & 0xffu),
                   (d->dma_access_ctrl & 0x04u) ? "20-bit" : "24/32-bit");
 #endif
@@ -1593,7 +1593,7 @@ dma_access_ctrl_out(uint16_t port, uint8_t val, void *priv)
 
 #if PC98_LOG_ENABLED
     if (pc98_dma_logged < 200u)
-        pclog("[PC98] DMA access 439h <- %02X (A23-A20 %s)\n", val,
+        pc98_log("[PC98] DMA access 439h <- %02X (A23-A20 %s)\n", val,
               (val & 0x04u) ? "masked" : "enabled");
 #endif
 }
@@ -1870,7 +1870,7 @@ pc98_fdc_lock_route(pc98_mb_t *d, unsigned bank)
 
 #if PC98_LOG_ENABLED
     if (pc98_fdc_logged < 200u)
-        pclog("[PC98] FDC route lock: %s -> IRQ%d/DMA%d\n",
+        pc98_log("[PC98] FDC route lock: %s -> IRQ%d/DMA%d\n",
               bank ? "1MB/92h" : "640KB/CAh",
               bank ? 11 : 10, bank ? 2 : 3);
 #endif
@@ -1889,7 +1889,7 @@ pc98_fdc_unlock_route(pc98_mb_t *d)
 #if PC98_LOG_ENABLED
     const unsigned bank = pc98_fdc_core_bank(d);
     if (pc98_fdc_logged < 200u)
-        pclog("[PC98] FDC route unlock: selected=%s -> IRQ%d/DMA%d\n",
+        pc98_log("[PC98] FDC route unlock: selected=%s -> IRQ%d/DMA%d\n",
               bank ? "1MB/92h" : "640KB/CAh", bank ? 11 : 10, bank ? 2 : 3);
 #endif
 }
@@ -2245,7 +2245,7 @@ pc98_fdc_log_cmd(pc98_mb_t *d, uint16_t port)
 
     if ((cmd & 0x1fu) == 0x06u || (cmd & 0x1fu) == 0x05u || (cmd & 0x1fu) == 0x09u || (cmd & 0x1fu) == 0x0cu) {
         if (n >= 9u) {
-            pclog("[PC98] %03X %-13s drive %u head %u  C=%u H=%u R=%u "
+            pc98_log("[PC98] %03X %-13s drive %u head %u  C=%u H=%u R=%u "
                   "N=%u (%u bytes) EOT=%u%s\n",
                   port, pc98_fdc_cmd_name(cmd),
                   d->trace_cmd[1] & 3u, (d->trace_cmd[1] >> 2) & 1u,
@@ -2255,18 +2255,18 @@ pc98_fdc_log_cmd(pc98_mb_t *d, uint16_t port)
             return;
         }
     } else if ((cmd & 0x1fu) == 0x0fu && n >= 3u) {
-        pclog("[PC98] %03X %-13s drive %u -> cylinder %u\n",
+        pc98_log("[PC98] %03X %-13s drive %u -> cylinder %u\n",
               port, pc98_fdc_cmd_name(cmd), d->trace_cmd[1] & 3u,
               d->trace_cmd[2]);
         return;
     } else if (((cmd & 0x1fu) == 0x07u || (cmd & 0x1fu) == 0x04u || (cmd & 0x1fu) == 0x0au) && n >= 2u) {
-        pclog("[PC98] %03X %-13s drive %u head %u\n",
+        pc98_log("[PC98] %03X %-13s drive %u head %u\n",
               port, pc98_fdc_cmd_name(cmd), d->trace_cmd[1] & 3u,
               (d->trace_cmd[1] >> 2) & 1u);
         return;
     }
 
-    pclog("[PC98] %03X %-13s (%u bytes)\n", port, pc98_fdc_cmd_name(cmd), n);
+    pc98_log("[PC98] %03X %-13s (%u bytes)\n", port, pc98_fdc_cmd_name(cmd), n);
 }
 
 /* ST0 bit 2 is the head address, not an error.  Only bits 7:6 say whether the
@@ -2286,7 +2286,7 @@ pc98_fdc_log_result(pc98_mb_t *d, uint16_t port)
         const uint8_t st1 = d->trace_res[1];
         const uint8_t st2 = d->trace_res[2];
 
-        pclog("[PC98] %03X   -> %s  ST0=%02X ST1=%02X ST2=%02X  "
+        pc98_log("[PC98] %03X   -> %s  ST0=%02X ST1=%02X ST2=%02X  "
               "C=%u H=%u R=%u N=%u%s%s%s%s%s\n",
               port, ic[(st0 >> 6) & 3u], st0, st1, st2,
               d->trace_res[3], d->trace_res[4], d->trace_res[5],
@@ -2299,17 +2299,17 @@ pc98_fdc_log_result(pc98_mb_t *d, uint16_t port)
         return;
     }
     if (n == 2u) {
-        pclog("[PC98] %03X   -> ST0=%02X PCN=%u%s\n", port,
+        pc98_log("[PC98] %03X   -> ST0=%02X PCN=%u%s\n", port,
               d->trace_res[0], d->trace_res[1],
               (d->trace_res[0] & 0x20u) ? " seek end" : "");
         return;
     }
     if (n == 1u) {
-        pclog("[PC98] %03X   -> %02X%s\n", port, d->trace_res[0],
+        pc98_log("[PC98] %03X   -> %02X%s\n", port, d->trace_res[0],
               (d->trace_res[0] == 0x80u) ? " (no interrupt pending)" : "");
         return;
     }
-    pclog("[PC98] %03X   -> (%u result bytes)\n", port, n);
+    pc98_log("[PC98] %03X   -> (%u result bytes)\n", port, n);
 }
 
 #else
@@ -2345,7 +2345,7 @@ pc98_fdc_trace(const char *what, uint16_t port, uint8_t val)
     if (pc98_fdc_logged >= 600u)
         return;
     pc98_fdc_logged++;
-    pclog("[PC98] FDC %s %02X: %02X\n", what, port, val);
+    pc98_log("[PC98] FDC %s %02X: %02X\n", what, port, val);
 #else
     (void) what;
     (void) port;
@@ -2365,7 +2365,7 @@ pc98_fdc_report_transfer(pc98_mb_t *d)
      * while the CPU-reset transition is still in progress. */
     if (!pc98_firmware_memsize_logged && ram != NULL) {
         const unsigned units = ram[0x401u];
-        pclog("[PC98] firmware extended memory: byte 0401=%02X (%uKB)\n",
+        pc98_log("[PC98] firmware extended memory: byte 0401=%02X (%uKB)\n",
               units, units * 128u);
         pc98_firmware_memsize_logged = 1;
     }
@@ -2376,11 +2376,11 @@ pc98_fdc_report_transfer(pc98_mb_t *d)
         /* The firmware reprograms the channel before the next command, so a
          * backwards "end" just means we are looking after that happened. */
         if (end >= d->fdc_xfer_addr)
-            pclog("[PC98] DMA ch%u: %06X -> %06X (%u bytes)\n",
+            pc98_log("[PC98] DMA ch%u: %06X -> %06X (%u bytes)\n",
                   d->fdc_xfer_ch, d->fdc_xfer_addr, end,
                   (unsigned) (end - d->fdc_xfer_addr));
         else
-            pclog("[PC98] DMA ch%u: transfer started at %06X\n",
+            pc98_log("[PC98] DMA ch%u: transfer started at %06X\n",
                   d->fdc_xfer_ch, d->fdc_xfer_addr);
         if (d->fdc_xfer_addr < 0x000a0000u)
             pc98_hexdump("data", d->fdc_xfer_addr, 16u);
@@ -2392,7 +2392,7 @@ pc98_fdc_report_transfer(pc98_mb_t *d)
     d->fdc_xfer_pending = 1;
 
     if (pc98_dma_logged < 200u)
-        pclog("[PC98] DMA setup: ch2 addr %06X, ch3 addr %06X, using ch%d "
+        pc98_log("[PC98] DMA setup: ch2 addr %06X, ch3 addr %06X, using ch%d "
               "mode=%02X count=%04X masked=%u enabled=%u fdc_dma=%u "
               "writable=%u\n",
               (unsigned) dma[2].ac, (unsigned) dma[3].ac, ch,
@@ -2756,7 +2756,7 @@ vrtc_clear_out(uint16_t port, uint8_t val, void *priv)
     static int vrtc_count = 0;
     if (++vrtc_count >= 60) {
         vrtc_count = 0;
-        pclog("[PC98-CPU] %04X:%04X AX=%04X BX=%04X CX=%04X DX=%04X SP=%04X BP=%04X SI=%04X DI=%04X DS=%04X ES=%04X SS=%04X\n",
+        pc98_log("[PC98-CPU] %04X:%04X AX=%04X BX=%04X CX=%04X DX=%04X SP=%04X BP=%04X SI=%04X DI=%04X DS=%04X ES=%04X SS=%04X\n",
               CS, (uint16_t) cpu_state.pc, AX, BX, CX, DX, SP, BP, SI, DI, DS, ES, SS);
     }
 #endif
@@ -2781,7 +2781,12 @@ pc98_a20_enabled(void)
 static char *
 pc98_sdip_filename(pc98_model_t model)
 {
-    return (model == PC98_MODEL_DA) ? "pc9801da.sdip" : "pc9801.sdip";
+    switch (model) {
+        case PC98_MODEL_BX4: return "pc9801bx4.sdip";
+        case PC98_MODEL_DA:  return "pc9801da.sdip";
+        case PC98_MODEL_AP2: return "pc9821ap2.sdip";
+        default:            return "pc9801vx.sdip";
+    }
 }
 
 /* The DA software-DIP bytes carry an odd-parity bit at 841Eh bit 0,
@@ -3094,13 +3099,13 @@ pc98_cpu_reset_out(uint16_t port, uint8_t val, void *priv)
         const uint16_t low_second   = mem_readw_phys(0x010000u);
 
         if (base_high == 0x11u) {
-            pclog("[PC98] CPU reset 1 (A20 wrap test)\n");
+            pc98_log("[PC98] CPU reset 1 (A20 wrap test)\n");
         } else {
-            pclog("[PC98] memory walk stopped at descriptor base %02Xh "
+            pc98_log("[PC98] memory walk stopped at descriptor base %02Xh "
                   "-> %u KB extended\n",
                   base_high, kb);
         }
-        pclog("[PC98] memory probe windows: 100000=%04X 10FFFE=%04X "
+        pc98_log("[PC98] memory probe windows: 100000=%04X 10FFFE=%04X "
               "110000=%04X 11FFFE=%04X; aliases 000000=%04X 010000=%04X; "
               "rammask=%08X\n",
               first_begin, first_end, second_begin, second_end,
@@ -3466,7 +3471,7 @@ pc98_mb_init(const device_t *info)
          * bytes consistent instead of exposing all-ones. */
         if (machine_get_config_int("initialize_memory_switch")) {
             (void) remove(nvr_path("pc9801da.sdip"));
-            pclog("[PC98] DA: memory switch initialized (front DIP SW3)\n");
+            pc98_log("[PC98] DA: memory switch initialized (front DIP SW3)\n");
         }
         if (!pc98_sdip_load(d)) {
             memset(d->sdip, 0xff, sizeof(d->sdip));
@@ -3646,6 +3651,12 @@ const device_t pc9801bx4_device = {
     .config        = pc9801bx4_config
 };
 
+const device_t pc9821ap2_device = {
+    .name          = "NEC PC-9821Ap2",
+    .internal_name = "pc9821ap2",
+    .config        = pc9801bx4_config
+};
+
 static const device_config_t pc9801da_config[] = {
     { .name        = "host_keyboard_layout",
       .description = "Host keyboard mapping",
@@ -3772,7 +3783,7 @@ pc98_machine_init(const machine_t *model, pc98_model_t firmware_model)
             if (motherboard_priv)
                 pc98_26k_set_internal_bios(!(((pc98_mb_t *) motherboard_priv)->sdip[0] & 0x02u));
         } else {
-            pclog("[PC98] DA: onboard sound disconnected by front DIP SW7\n");
+            pc98_log("[PC98] DA: onboard sound disconnected by front DIP SW7\n");
         }
     } else if (firmware_model == PC98_MODEL_AP2) {
         sound_card_current[0] = SOUND_INTERNAL;

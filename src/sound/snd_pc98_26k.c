@@ -323,7 +323,7 @@ pc98_26k_init_common(uint16_t base, uint8_t int_level, uint32_t rom_addr, int ha
     io_sethandler(dev->base, 4, pc98_26k_in, NULL, NULL, pc98_26k_out, NULL,
                   NULL, dev);
 
-    pclog("[PC98] 26K: YM2203 at %03Xh, INT%d (IRQ %d)%s\n", dev->base,
+    pc98_log("[PC98] 26K: YM2203 at %03Xh, INT%d (IRQ %d)%s\n", dev->base,
           dev->int_level, dev->irq, dev->has_rom ? ", sound BIOS mapped" : "");
 
     pc98_26k_reset(dev);
@@ -346,7 +346,7 @@ pc98_26k_internal_init(UNUSED(const device_t *info))
 {
     (void) info;
 
-    pclog("[PC98] DA onboard 26K: fixed 188h, INT%d, CC000h\n",
+    pc98_log("[PC98] DA onboard 26K: fixed 188h, INT%d, CC000h\n",
           pc98_26k_internal_irq & 3);
     const uint8_t *cbus = pc98_da_cbus_rom();
     pc98_26k_t *dev = pc98_26k_init_common(0x0188u, (uint8_t) (pc98_26k_internal_irq & 3),

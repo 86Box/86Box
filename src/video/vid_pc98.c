@@ -660,7 +660,7 @@ ipl_bank_out(uint16_t port, uint8_t val, void *priv)
         }
 #if PC98_LOG_ENABLED
         if (bank != d->ipl_bank)
-            pclog("[PC98] IPL bank %u -> %u (43D=%02X)\n", d->ipl_bank, bank, val);
+            pc98_log("[PC98] IPL bank %u -> %u (43D=%02X)\n", d->ipl_bank, bank, val);
 #endif
         d->ipl_bank   = bank;
         d->flash_bank = 0xffu;
@@ -1798,7 +1798,7 @@ pc98_present_frame(pc98_86box_t *d)
     if (d->core.video_ff[7] != d->display_on || !d->logged_state) {
         d->display_on   = d->core.video_ff[7];
         d->logged_state = 1;
-        pclog("[PC98] display %s at frame %u (text GDC de=%u, graphics de=%u)\n",
+        pc98_log("[PC98] display %s at frame %u (text GDC de=%u, graphics de=%u)\n",
               d->display_on ? "enabled" : "disabled", d->frame_no,
               d->core.text_gdc.de, d->core.graph_gdc.de);
     }
@@ -1986,10 +1986,10 @@ pc98_init(const device_t *info)
     d->ipl_bank   = 0; /* hardware reset enters the ITF bank */
     d->flash_bank = 0xffu;
 #if PC98_LOG_ENABLED
-    pclog("[PC98] IPL reset vector bytes:");
+    pc98_log("[PC98] IPL reset vector bytes:");
     for (unsigned i = 0; i < 16; i++)
-        pclog(" %02X", d->ipl[0x17ff0u + i]);
-    pclog("\n");
+        pc98_log(" %02X", d->ipl[0x17ff0u + i]);
+    pc98_log("\n");
 #endif
     d->core.ipl_rom  = d->ipl;
     d->core.ipl_size = PC98_IPL_REGION_SIZE;
