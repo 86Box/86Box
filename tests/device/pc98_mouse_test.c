@@ -324,7 +324,7 @@ test_keyboard(void)
     advance_keyboard(&board, 1);
     check_keyboard_byte(&board, 0xbb);
 
-    board.host_keyboard_layout = PC98_HOST_KEYS_US;
+    board.host_keyboard_layout = PC98_HOST_KEYS_US_PC98;
     usart_kbd_out(0x43, 0x12, &board); /* Receiver disabled. */
     pc98_keyboard_host(0x1c, 1, &board);
     pc98_keyboard_host(0x11c, 1, &board); /* Keypad and main Enter share one code. */
