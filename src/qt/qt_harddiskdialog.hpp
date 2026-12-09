@@ -32,6 +32,7 @@ public slots:
 
 private slots:
     void on_comboBoxType_currentIndexChanged(int index);
+    void on_comboBoxSpeed_currentIndexChanged(int index);
     void on_lineEditSectors_textEdited(const QString &arg1);
     void on_lineEditHeads_textEdited(const QString &arg1);
     void on_lineEditCylinders_textEdited(const QString &arg1);
