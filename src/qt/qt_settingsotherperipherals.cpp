@@ -21,12 +21,18 @@
 #include <vector>
 
 #include <QSignalBlocker>
+#include <QDialog>
+#include <QFileDialog>
+#include <QLabel>
+#include <QMessageBox>
+#include <QPushButton>
+#include <QVBoxLayout>
+#include <QDir>
+#include <QFile>
 #ifdef USE_VFIO
 #    include <algorithm>
 #    include <cstring>
 
-#    include <QDir>
-#    include <QFile>
 #    include <QHash>
 #    include <QProcess>
 #    include <QStandardItemModel>
@@ -45,6 +51,7 @@ extern "C" {
 #include <86box/unittester.h>
 #include <86box/softpower.h>
 #include <86box/novell_cardkey.h>
+#include <86box/nvr.h>
 #ifdef USE_VFIO
 #    include <86box/ini.h>
 #    include <86box/config.h>
@@ -230,6 +237,7 @@ SettingsOtherPeripherals::SettingsOtherPeripherals(QWidget *parent)
     ui->checkBoxUnitTester->setChecked(unittester_enabled > 0);
     ui->pushButtonConfigureUT->setEnabled(ui->checkBoxUnitTester->isChecked());
     ui->checkBoxKeyCard->setChecked(novell_keycard_enabled > 0);
+    ui->checkBoxNvram4690->setChecked(nvram4690_enabled > 0);
 
     unittester_cfg_changed     = 0;
     softpower_cfg_changed      = 0;
@@ -352,6 +360,8 @@ SettingsOtherPeripherals::onCurrentMachineChanged(int machineId)
     ui->checkBoxISABugger->setEnabled(machineHasIsa);
     ui->checkBoxKeyCard->setEnabled(machineHasIsa);
     ui->pushButtonConfigureKeyCard->setEnabled(machineHasIsa && ui->checkBoxKeyCard->isChecked());
+    ui->checkBoxNvram4690->setEnabled(machine_has_bus(machineId, MACHINE_BUS_PCI) > 0);
+    ui->pushButtonConfigureNvram4690->setEnabled(machine_has_bus(machineId, MACHINE_BUS_PCI) > 0 && ui->checkBoxNvram4690->isChecked());
     ui->checkBoxSoftPower->setEnabled(machineHasIsa && !nativeSoftPower);
     ui->pushButtonConfigureSoftPower->setEnabled(machineHasIsa && !nativeSoftPower && softpower_card_enabled);
 
@@ -359,6 +369,8 @@ SettingsOtherPeripherals::onCurrentMachineChanged(int machineId)
         ui->checkBoxISABugger->setChecked(false);
         ui->checkBoxKeyCard->setChecked(false);
     }
+    if (!machine_has_bus(machineId, MACHINE_BUS_PCI))
+        ui->checkBoxNvram4690->setChecked(false);
     /* Native power hardware must not overwrite the optional card preference. */
     ui->checkBoxSoftPower->setChecked(nativeSoftPower || (machineHasIsa && softpower_card_enabled));
 
@@ -491,6 +503,7 @@ SettingsOtherPeripherals::changed()
     has_changed |= softpower_cfg_changed;
     has_changed |= (novell_keycard_enabled != (ui->checkBoxKeyCard->isChecked() ? 1 : 0));
     has_changed |= novell_keycard_cfg_changed;
+    has_changed |= (nvram4690_enabled != (ui->checkBoxNvram4690->isChecked() ? 1 : 0));
 
     /* Memory expansion boards (shared slots; active family by machine). */
     {
@@ -545,6 +558,7 @@ SettingsOtherPeripherals::save(int soft)
     unittester_enabled     = ui->checkBoxUnitTester->isChecked() ? 1 : 0;
     softpower_enabled      = softpower_card_enabled ? 1 : 0;
     novell_keycard_enabled = ui->checkBoxKeyCard->isChecked() ? 1 : 0;
+    nvram4690_enabled      = ui->checkBoxNvram4690->isChecked() ? 1 : 0;
 
     /* Memory expansion boards (shared slots; write the active family and
        clear the inactive one, matching the single-UI layout). */
@@ -780,6 +794,114 @@ void
 SettingsOtherPeripherals::on_pushButtonConfigureKeyCard_clicked()
 {
     novell_keycard_cfg_changed |= DeviceConfig::ConfigureDevice(&novell_keycard_device);
+}
+
+void
+SettingsOtherPeripherals::on_checkBoxNvram4690_stateChanged(int arg1)
+{
+    ui->pushButtonConfigureNvram4690->setEnabled(machine_has_bus(machineId, MACHINE_BUS_PCI) > 0 && (arg1 != 0));
+}
+
+void
+SettingsOtherPeripherals::on_pushButtonConfigureNvram4690_clicked()
+{
+    /* Construct the .nvr file name (same pattern as the device). */
+    const char *mname = machine_get_internal_name();
+    char        fn[128];
+    snprintf(fn, sizeof(fn), "%s_nv4690.nvr", mname);
+    const QString nvrFull = QString::fromUtf8(nvr_path(fn));
+    const bool    exists  = QFile::exists(nvrFull);
+
+    QDialog  dlg(this);
+    dlg.setWindowTitle(tr("IBM 4690 NVRAM"));
+    auto *vbox = new QVBoxLayout(&dlg);
+
+    QLabel *lbl = new QLabel(&dlg);
+    if (exists)
+        lbl->setText(tr("NVRAM file: %1\n(32 KiB, non-volatile storage)").arg(QDir(nvrFull).absoluteFilePath(fn)));
+    else
+        lbl->setText(tr("NVRAM file: %1\n(32 KiB, not yet created — device will start blank)").arg(QDir(nvrFull).absoluteFilePath(fn)));
+    vbox->addWidget(lbl);
+
+    /* --- Save Copy --- */
+    auto *btnSave = new QPushButton(tr("Save Copy..."), &dlg);
+    btnSave->setToolTip(tr("Copy the NVRAM image to a file of your choice"));
+    vbox->addWidget(btnSave);
+    connect(btnSave, &QPushButton::clicked, &dlg, [this, &dlg, fn, nvrFull]() {
+        QString dst = QFileDialog::getSaveFileName(this,
+                        tr("Save NVRAM Copy"),
+                        QDir::homePath() + "/" + fn,
+                        tr("NVRAM files (*.nvr);;All files (*)"));
+        if (dst.isEmpty())
+            return;
+        /* If the source .nvr doesn't exist yet, save a blank (all-zero) image. */
+        if (QFile::exists(nvrFull)) {
+            if (!QFile::copy(nvrFull, dst)) {
+                QMessageBox::warning(this, tr("Save NVRAM Copy"),
+                                     tr("Failed to copy NVRAM file to:\n%1").arg(dst));
+            } else {
+                QMessageBox::information(this, tr("Save NVRAM Copy"),
+                                         tr("NVRAM saved to:\n%1").arg(dst));
+            }
+        } else {
+            /* Write a 32 KiB all-zero file. */
+            QFile f(dst);
+            if (f.open(QIODevice::WriteOnly)) {
+                if (f.resize(32 * 1024))
+                    QMessageBox::information(this, tr("Save NVRAM Copy"),
+                                             tr("Blank NVRAM saved to:\n%1").arg(dst));
+                else
+                    QMessageBox::warning(this, tr("Save NVRAM Copy"),
+                                         tr("Failed to write NVRAM file:\n%1").arg(dst));
+                f.close();
+            } else {
+                QMessageBox::warning(this, tr("Save NVRAM Copy"),
+                                     tr("Could not open file for writing:\n%1").arg(dst));
+            }
+        }
+        dlg.accept();
+    });
+
+    /* --- Erase --- */
+    auto *btnErase = new QPushButton(tr("Erase NVRAM"), &dlg);
+    btnErase->setToolTip(tr("Reset the NVRAM to blank (all zeros)"));
+    vbox->addWidget(btnErase);
+    connect(btnErase, &QPushButton::clicked, &dlg, [this, &dlg, nvrFull, exists]() {
+        if (!exists) {
+            QMessageBox::information(this, tr("Erase NVRAM"),
+                                     tr("No NVRAM file exists yet — the device\nis already blank."));
+            dlg.accept();
+            return;
+        }
+        auto r = QMessageBox::question(this, tr("Erase NVRAM"),
+                     tr("Erase all %1 bytes of NVRAM?\n\nThis resets the device to factory\nblank. You will need to restart the\nmachine for the change to take effect.").arg(32 * 1024),
+                     QMessageBox::Yes | QMessageBox::No);
+        if (r != QMessageBox::Yes)
+            return;
+        QFile f(nvrFull);
+        if (f.open(QIODevice::WriteOnly)) {
+            if (f.resize(32 * 1024)) {
+                f.close();
+                QMessageBox::information(this, tr("Erase NVRAM"),
+                                         tr("NVRAM erased. Restart the machine\nfor the change to take effect."));
+            } else {
+                f.close();
+                QMessageBox::warning(this, tr("Erase NVRAM"),
+                                     tr("Failed to erase NVRAM file."));
+            }
+        } else {
+            QMessageBox::warning(this, tr("Erase NVRAM"),
+                                 tr("Could not open NVRAM file for writing:\n%1").arg(nvrFull));
+        }
+        dlg.accept();
+    });
+
+    /* --- Close --- */
+    auto *btnClose = new QPushButton(tr("Close"), &dlg);
+    vbox->addWidget(btnClose);
+    connect(btnClose, &QPushButton::clicked, &dlg, &QDialog::accept);
+
+    dlg.exec();
 }
 
 #ifdef USE_VFIO

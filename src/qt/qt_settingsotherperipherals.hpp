@@ -67,6 +67,9 @@ private slots:
     void on_checkBoxSoftPower_stateChanged(int arg1);
     void on_pushButtonConfigureSoftPower_clicked();
 
+    void on_checkBoxNvram4690_stateChanged(int arg1);
+    void on_pushButtonConfigureNvram4690_clicked();
+
 private:
     Ui::SettingsOtherPeripherals *ui;
     int                           machineId { -1 };

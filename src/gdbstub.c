@@ -364,6 +364,26 @@ gdbstub_break(void)
         gdbstub_step = GDBSTUB_BREAK;
 }
 
+/* Remove all breakpoints/watchpoints (call with client_list_mutex held). */
+static void
+gdbstub_clear_breakpoints(void)
+{
+    gdbstub_breakpoint_t **lists[5] = {
+        &first_swbreak, &first_hwbreak, &first_rwatch, &first_wwatch, &first_awatch
+    };
+    for (int i = 0; i < 5; i++) {
+        gdbstub_breakpoint_t *bp = *lists[i];
+        while (bp) {
+            gdbstub_breakpoint_t *next = bp->next;
+            free(bp);
+            bp = next;
+        }
+        *lists[i] = NULL;
+    }
+    memset(gdbstub_watch_pages, 0, sizeof(gdbstub_watch_pages));
+    flushmmucache();
+}
+
 static void
 gdbstub_jump(uint32_t new_pc)
 {
@@ -1940,6 +1960,10 @@ gdbstub_client_thread(void *priv)
         if (first_client == NULL) {
             last_client  = NULL;
             gdbstub_step = GDBSTUB_EXEC; /* unpause CPU when all clients are disconnected */
+
+            /* Clear any leftover breakpoints/watchpoints so the next
+               session starts with a clean slate. */
+            gdbstub_clear_breakpoints();
         }
 #ifdef GDBSTUB_ALLOW_MULTI_CLIENTS
     } else {
@@ -2057,7 +2081,7 @@ gdbstub_int3(void)
     if (breakpoint) {
         /* Calculate the breakpoint instruction's address. */
         uint32_t new_pc = cpu_state.pc - 1;
-        if (cpu_state.op32)
+        if (!cpu_state.op32)
             new_pc &= 0xffff;
         uint32_t wanted_addr = cs + new_pc;
 
@@ -2189,8 +2213,19 @@ gdbstub_init(void)
     pclog("GDB Stub: Listening on port %d\n", port);
     thread_create(gdbstub_server_thread, NULL);
 
-    /* Start the CPU paused. */
-    gdbstub_step = GDBSTUB_BREAK;
+    /* Start the CPU running freely unless 86BOX_GDB_PAUSE_AT_START=1 is set.
+       While running, the VM pauses when a debugger connects (the accept path
+       calls gdbstub_break()) and resumes when the last client disconnects, so
+       this build can also be used for ordinary manual testing without having
+       to attach a debugger first. Set 86BOX_GDB_PAUSE_AT_START=1 to get the
+       old behaviour of halting at reset until a debugger attaches. */
+    {
+        const char *pause_env = getenv("86BOX_GDB_PAUSE_AT_START");
+        if ((pause_env != NULL) && (pause_env[0] == '1'))
+            gdbstub_step = GDBSTUB_BREAK;
+        else
+            gdbstub_step = GDBSTUB_EXEC;
+    }
 }
 
 void

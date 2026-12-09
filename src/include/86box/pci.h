@@ -46,7 +46,7 @@
 #define PCI_REG_BAR3_BYTE0        0x1c
 #define PCI_REG_BAR3_BYTE1        0x1d
 #define PCI_REG_BAR3_BYTE2        0x1e
-#define PCI_REG_BAR3_BYTE3        0x1e
+#define PCI_REG_BAR3_BYTE3        0x1f
 #define PCI_REG_BAR4_BYTE0        0x20
 #define PCI_REG_BAR4_BYTE1        0x21
 #define PCI_REG_BAR4_BYTE2        0x22

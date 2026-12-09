@@ -167,6 +167,41 @@
           </item>
 
           <item row="4">
+           <layout class="QHBoxLayout" name="horizontalLayoutNvram4690">
+            <property name="topMargin">
+             <number>0</number>
+            </property>
+            <item>
+             <widget class="QCheckBox" name="checkBoxNvram4690">
+              <property name="text">
+               <string>IBM 4690 POS NVRAM Card</string>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <spacer name="horizontalSpacerNvram4690">
+              <property name="orientation">
+               <enum>Qt::Horizontal</enum>
+              </property>
+              <property name="sizeHint" stdset="0">
+               <size>
+                <width>40</width>
+                <height>20</height>
+               </size>
+              </property>
+             </spacer>
+            </item>
+            <item>
+             <widget class="QPushButton" name="pushButtonConfigureNvram4690">
+              <property name="text">
+               <string>Configure</string>
+              </property>
+             </widget>
+            </item>
+           </layout>
+          </item>
+
+          <item row="5">
            <layout class="QHBoxLayout" name="horizontalLayoutSoftPower">
             <item>
              <widget class="QCheckBox" name="checkBoxSoftPower">
@@ -661,6 +696,7 @@
   <tabstop>pushButtonConfigureKeyCard</tabstop>
   <tabstop>checkBoxSoftPower</tabstop>
   <tabstop>pushButtonConfigureSoftPower</tabstop>
+  <tabstop>pushButtonConfigureNvram4690</tabstop>
   <tabstop>comboBoxMemExpCard1</tabstop>
   <tabstop>pushButtonConfigureMemExpCard1</tabstop>
   <tabstop>comboBoxMemExpCard2</tabstop>

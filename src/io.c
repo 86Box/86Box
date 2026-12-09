@@ -105,6 +105,20 @@ io_log(const char *fmt, ...)
 #    define io_log(fmt, ...)
 #endif
 
+/* NV4690-DEBUG (temporary): the filtered I/O log below is opt-in via the
+   86BOX_IOF_LOG=1 environment variable so ordinary/manual runs stay quiet.
+   The value is read once and cached. */
+static int
+iof_log_enabled(void)
+{
+    static int enabled = -1;
+    if (enabled < 0) {
+        const char *e = getenv("86BOX_IOF_LOG");
+        enabled       = (e && (e[0] == '1')) ? 1 : 0;
+    }
+    return enabled;
+}
+
 void
 io_init(void)
 {
@@ -498,6 +512,18 @@ inb_slow(uint16_t port)
     io_cycle = 0;
     io_log("[%04X:%08X] (%i, %i, %04i) in b(%04X) = %02X\n", CS, cpu_state.pc, in_smm, found, qfound, port, ret);
 
+    /* NV4690-DEBUG (temporary): filtered I/O log (opt-in: 86BOX_IOF_LOG=1) */
+    if (iof_log_enabled() &&
+        (((port >= 0x70) && (port <= 0x71)) ||
+         ((port >= 0x380) && (port <= 0x3AF)) ||
+         (port == 0x4219) ||
+         ((port >= 0xFCF0) && (port <= 0xFCFF)) ||
+         (port == 0x61) || (port == 0x64) || (port == 0x92) ||
+         (port == 0xCF9) || (port == 0xED) ||
+         ((port >= 0x20) && (port <= 0x23)) ||
+         ((port >= 0xA0) && (port <= 0xA1))))
+        pclog("IOF: in  %04X = %02X (found %d) cs=%04X eip=%08X\n", port, ret, found, CS, cpu_state.pc);
+
     if ((port & 0xfff8) == 0x0200)
         fdc37mx0x_watchdog_reset_ext(0);
 
@@ -599,6 +625,18 @@ outb(uint16_t port, uint8_t val)
 
     io_cycle = 0;
     io_log("[%04X:%08X] (%i, %i, %04i) outb(%04X, %02X)\n", CS, cpu_state.pc, in_smm, found, qfound, port, val);
+
+    /* NV4690-DEBUG (temporary): filtered I/O log (opt-in: 86BOX_IOF_LOG=1) */
+    if (iof_log_enabled() &&
+        (((port >= 0x70) && (port <= 0x71)) ||
+         ((port >= 0x380) && (port <= 0x3AF)) ||
+         (port == 0x4219) ||
+         ((port >= 0xFCF0) && (port <= 0xFCFF)) ||
+         (port == 0x61) || (port == 0x64) || (port == 0x92) ||
+         (port == 0xCF9) || (port == 0xED) ||
+         ((port >= 0x20) && (port <= 0x23)) ||
+         ((port >= 0xA0) && (port <= 0xA1))))
+        pclog("IOF: out %04X = %02X (found %d) cs=%04X eip=%08X\n", port, val, found, CS, cpu_state.pc);
 
     if ((port & 0xfff8) == 0x0200)
         fdc37mx0x_watchdog_reset_ext(0);

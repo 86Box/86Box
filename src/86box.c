@@ -70,6 +70,7 @@
 #include <86box/softpower.h>
 #include <86box/ibm5140_power.h>
 #include <86box/novell_cardkey.h>
+#include <86box/nvram4690.h>
 #include <86box/mcamem.h>
 #include <86box/isamem.h>
 #include <86box/isarom.h>
@@ -194,6 +195,7 @@ int      bugger_enabled                         = 0;              /* (C) enable 
 int      novell_keycard_enabled                 = 0;              /* (C) enable Novell NetWare 2.x key card emulation. */
 int      postcard_enabled                       = 0;              /* (C) enable POST card */
 int      unittester_enabled                     = 0;              /* (C) enable unit tester device */
+int      nvram4690_enabled                      = 0;              /* (C) enable IBM 4690 POS Controller NVRAM card */
 int      softpower_enabled                      = 0;              /* (C) enable PC Convertible-style soft power card */
 int      gameport_type[GAMEPORT_MAX]            = { 0, 0 };       /* (C) enable gameports */
 int      mcamem_type[MCAMEM_MAX]                = { 0, 0, 0, 0 }; /* (C) enable MCA mem cards */
@@ -2135,6 +2137,10 @@ pc_reset_hard_init(void)
 
     if (novell_keycard_enabled)
         device_add(&novell_keycard_device);
+
+    /* Must precede pci_register_cards(): the card's init calls pci_add_card(). */
+    if (nvram4690_enabled)
+        device_add(&nvram4690_device);
 
     if (IS_ARCH(machine, MACHINE_BUS_PCI) ||
         IS_ARCH(machine, MACHINE_BUS_AGP) ||

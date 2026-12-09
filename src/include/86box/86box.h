@@ -203,6 +203,7 @@ extern int      video_gl_input_scale_mode;  /* (C) OpenGL 3.x input stretch mode
 extern int      gfxcard[GFXCARD_MAX];       /* (C) graphics/video card */
 extern int      bugger_enabled;             /* (C) enable ISAbugger */
 extern int      novell_keycard_enabled;     /* (C) enable Novell NetWare 2.x key card emulation. */
+extern int      nvram4690_enabled;          /* (C) enable IBM 4690 POS Controller NVRAM card (PCI 1014:0295) */
 extern int      postcard_enabled;           /* (C) enable POST card */
 extern int      unittester_enabled;         /* (C) enable unit tester device */
 extern int      softpower_enabled;            /* (C) enable PC Convertible-style soft power card */

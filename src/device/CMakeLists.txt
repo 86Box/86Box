@@ -81,6 +81,7 @@ add_library(dev OBJECT
     mouse_vaxmate.c
     novell_cardkey.c
     nec_mate_unk.c
+    nvram4690.c
     pci_bridge.c
     postcard.c
     phoenix_486_jumper.c
