@@ -26,6 +26,7 @@
 #include <86box/fdd.h>
 #include <86box/hdd.h>
 #include <86box/hdc.h>
+#include <86box/cdrom.h>
 #include <86box/io.h>
 #include <86box/keyboard.h>
 #include <86box/lpt.h>
@@ -3291,11 +3292,35 @@ pc98_cpu_reset_out(uint16_t port, uint8_t val, void *priv)
     flushmmucache();
 }
 
+/* Whether the onboard IDE interface (IDE board 0, channels 0 and 1 in 86Box's
+ * numbering: master and slave of the BX4's first IDE channel) has a device. */
+static int
+pc98_onboard_ide_present(void)
+{
+    for (int i = 0; i < HDD_NUM; i++) {
+        if ((hdd[i].bus_type == HDD_BUS_IDE) && (hdd[i].ide_channel < 2))
+            return 1;
+    }
+    for (int i = 0; i < CDROM_NUM; i++) {
+        if ((cdrom[i].bus_type == CDROM_BUS_ATAPI) && (cdrom[i].ide_channel < 2))
+            return 1;
+    }
+    return 0;
+}
+
 static uint8_t
 pc98_cpu_itf_in(uint16_t port, void *priv)
 {
-    (void) priv;
+    const pc98_mb_t *d = (const pc98_mb_t *) priv;
     (void) port;
+
+    /* BX4: bits 5 and 6 are active-low IDE presence for the two IDE channels.
+     * ITF F800:19DA turns them into the IDE BIOS's drive mask (bit 5 -> mask
+     * bit 0, channel 0; bit 6 -> mask bit 2, channel 1) and F800:0207 skips
+     * the IDE BIOS shadow copy when both are set.  Only channel 0 is
+     * decoded here (the 0432h channel select is not), so bit 6 reads 1. */
+    if (d->model == PC98_MODEL_BX4)
+        return pc98_onboard_ide_present() ? 0x40 : 0x60;
 
     return 0x40;
 }
