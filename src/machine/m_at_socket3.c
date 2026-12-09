@@ -332,7 +332,7 @@ machine_at_403tg_init(const machine_t *model)
     return ret;
 }
 
-/* Acer V10 control port, which also decodes the 32 kB onboard SCSI BIOS window. */
+/* Acer V10 control port, which also decodes the 16 kB onboard SCSI BIOS window. */
 typedef struct acerv10_t {
     uint8_t ctl;
     rom_t   scsi_rom;
@@ -347,7 +347,7 @@ acerv10_update_scsi_rom(acerv10_t *dev)
     if (base == 0x00000000)
         mem_mapping_disable(&dev->scsi_rom.mapping);
     else {
-        mem_mapping_set_addr(&dev->scsi_rom.mapping, base, 0x8000);
+        mem_mapping_set_addr(&dev->scsi_rom.mapping, base, 0x4000);
         mem_mapping_enable(&dev->scsi_rom.mapping);
     }
 }
@@ -383,8 +383,8 @@ acerv10_init(UNUSED(const device_t *info))
 {
     acerv10_t *dev = (acerv10_t *) calloc(1, sizeof(acerv10_t));
 
-    /* The SCSI BIOS is the lower half of the 128 kB ROM image. */
-    rom_init_data(&dev->scsi_rom, rom, 0x000c8000, 0x8000, 0x7fff, MEM_MAPPING_EXTERNAL);
+    /* The SCSI BIOS is the first 16 kB of the 128 kB ROM image. */
+    rom_init_data(&dev->scsi_rom, rom, 0x000c8000, 0x4000, 0x3fff, MEM_MAPPING_EXTERNAL);
 
     io_sethandler(0xf37f, 1, acerv10_read, NULL, NULL, acerv10_write, NULL, NULL, dev);
 
