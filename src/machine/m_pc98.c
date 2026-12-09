@@ -2872,12 +2872,14 @@ pc98_da_ram_hole_update(pc98_mb_t *d)
  *
  * 861Eh bit 5 selects the internal RAM size: 1 = 640KB base, 0 = 512KB
  * base (real-machine POST, 2026-12-09).  The boot ROM reads 7FDBh bit 6
- * before choosing its memory table, but that strap is not connected in
- * the emulated DA yet; the low-RAM map still reports 640KB either way.
+ * before choosing its memory table; the emulated DA mirrors the switch by
+ * leaving 80000h-9FFFFh unmapped when bit 5 is clear.
  *
  * 881Eh is a read-only strap on the DA: the real machine returns FFh
- * and ignores writes.  8B1Eh is likewise not touched by the IPL or the
- * 26K sound ROM; do not attach behavior that firmware cannot see.
+ * and ignores writes, so the 26K IRQ stays fixed at INT5/IRQ12.  The
+ * YM2203 status bit 7 seen in SNDIRQ is its BUSY flag, not an IRQ flag.
+ * 8B1Eh is likewise not touched by the IPL or the 26K sound ROM; do not
+ * attach behavior that firmware cannot see.
  */
 static void
 pc98_sdip_translate(pc98_mb_t *d)
