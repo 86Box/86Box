@@ -3296,7 +3296,17 @@ pc98_install_io(pc98_mb_t *d)
     io_sethandler(0xbfdb, 1, NULL, NULL, NULL, pc98_mouse_rate_out, NULL, NULL, d);
 }
 
-static void
+uint8_t
+pc98_mb_sdip(const void *priv, unsigned index)
+{
+    const pc98_mb_t *d = (const pc98_mb_t *) priv;
+
+    if ((d == NULL) || (index >= sizeof(d->sdip)))
+        return 0xffu;
+    return d->sdip[index];
+}
+
+void
 pc98_mb_reset(void *priv)
 {
     pc98_mb_t *d = (pc98_mb_t *) priv;
@@ -3387,7 +3397,7 @@ pc98_mb_reset(void *priv)
      * coming up with CTS asserted. */
 }
 
-static void
+void
 pc98_mb_speed_changed(void *priv)
 {
     pc98_mb_t *d = (pc98_mb_t *) priv;
@@ -3396,7 +3406,7 @@ pc98_mb_speed_changed(void *priv)
     pc98_artic_reclock(d);
 }
 
-static void
+void
 pc98_mb_close(void *priv)
 {
     pc98_mb_t *d = (pc98_mb_t *) priv;
@@ -3424,7 +3434,7 @@ pc98_mb_close(void *priv)
     free(d);
 }
 
-static void *
+void *
 pc98_mb_init(const device_t *info)
 {
     pc98_mb_t *d = (pc98_mb_t *) calloc(1, sizeof(*d));
@@ -3600,106 +3610,4 @@ pc98_mb_init(const device_t *info)
     keyboard_set_input_handler(pc98_keyboard_host, d);
     pc98_mb_reset(d);
     return d;
-}
-
-static const device_t pc9801da_motherboard_device = {
-    .name          = "NEC PC-9801DA motherboard (experimental)",
-    .internal_name = "pc9801da_motherboard",
-    .flags         = DEVICE_ONBOARD | DEVICE_CBUS,
-    .init          = pc98_mb_init,
-    .close         = pc98_mb_close,
-    .reset         = pc98_mb_reset,
-    .available     = NULL,
-    .speed_changed = pc98_mb_speed_changed,
-    .force_redraw  = NULL,
-    .config        = NULL
-};
-
-static const device_t pc9801vx_motherboard_device = {
-    .name          = "NEC PC-9801VX motherboard",
-    .internal_name = "pc9801vx_motherboard",
-    .flags         = DEVICE_ONBOARD | DEVICE_CBUS,
-    .local         = 0,
-    .init          = pc98_mb_init,
-    .close         = pc98_mb_close,
-    .reset         = pc98_mb_reset,
-    .available     = NULL,
-    .speed_changed = pc98_mb_speed_changed,
-    .force_redraw  = NULL,
-    .config        = NULL
-};
-
-static const device_t pc9821ap2_motherboard_device = {
-    .name          = "NEC PC-9821Ap2 motherboard",
-    .internal_name = "pc9821ap2_motherboard",
-    .flags         = DEVICE_ONBOARD | DEVICE_CBUS,
-    .local         = 0,
-    .init          = pc98_mb_init,
-    .close         = pc98_mb_close,
-    .reset         = pc98_mb_reset,
-    .available     = NULL,
-    .speed_changed = pc98_mb_speed_changed,
-    .force_redraw  = NULL,
-    .config        = NULL
-};
-
-static const device_t pc9801bx4_motherboard_device = {
-    .name          = "NEC PC-9801BX4 legacy motherboard (experimental)",
-    .internal_name = "pc9801bx4_motherboard",
-    .flags         = DEVICE_ONBOARD | DEVICE_CBUS,
-    .init          = pc98_mb_init,
-    .close         = pc98_mb_close,
-    .reset         = pc98_mb_reset,
-    .speed_changed = pc98_mb_speed_changed
-};
-
-int
-pc98_machine_init(const machine_t *model, pc98_model_t firmware_model)
-{
-    if (!pc9801_video_firmware_available_for_model(firmware_model))
-        return 0;
-    if (bios_only)
-        return 1;
-
-    /* Video owns the low/high IPL mappings as well as all PC-98 VRAM. */
-    void *video = device_add(model->vid_device);
-    if (!video)
-        return 0;
-    const device_t *motherboard = &pc9801vx_motherboard_device;
-    if (firmware_model == PC98_MODEL_AP2)
-        motherboard = &pc9821ap2_motherboard_device;
-    else if (firmware_model == PC98_MODEL_BX4)
-        motherboard = &pc9801bx4_motherboard_device;
-    else if (firmware_model == PC98_MODEL_DA)
-        motherboard = &pc9801da_motherboard_device;
-    void *motherboard_priv = device_add_params(motherboard, video);
-    if (PC98_MODEL_IS_486(firmware_model))
-        device_add(&pc9821_cache_device);
-    if (model->ide_device)
-        device_add(model->ide_device);
-
-    if (firmware_model == PC98_MODEL_DA) {
-        /* Slot 1 is fixed onboard hardware. The front DIP SW7 is the
-         * physical onboard-sound disconnect; System Setup only owns the
-         * software sound BIOS/interrupt options. */
-        if (sound_card_current[0] > SOUND_INTERNAL)
-            pclog("[PC98] DA: slot 1 is onboard-only, ignoring configured card\n");
-        sound_card_current[0] = SOUND_INTERNAL;
-
-        if (machine_get_config_int("onboard_sound")) {
-            pc98_26k_set_internal_irq(3);
-            machine_snd = device_add(&pc98_26k_internal_device);
-            if (motherboard_priv)
-                pc98_26k_set_internal_bios(!(((pc98_mb_t *) motherboard_priv)->sdip[0] & 0x02u));
-        } else {
-            pc98_log("[PC98] DA: onboard sound disconnected by front DIP SW7\n");
-        }
-    } else if (firmware_model == PC98_MODEL_AP2) {
-        sound_card_current[0] = SOUND_INTERNAL;
-        machine_snd = device_add(model->snd_device);
-    } else if ((sound_card_current[0] == SOUND_INTERNAL) && (machine_get_snd_device(machine) != NULL)) {
-        machine_snd = device_add(machine_get_snd_device(machine));
-    }
-
-    return 1;
 }

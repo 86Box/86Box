@@ -8,9 +8,12 @@
 #include <stdint.h>
 #include <86box/86box.h>
 #include <86box/device.h>
+#include <86box/chipset.h>
 #include <86box/m_pc98.h>
 #include <86box/machine.h>
 #include <86box/pc98_rom.h>
+#include <86box/vid_pc98.h>
+#include <86box/sound.h>
 
 static const device_config_t pc9821ap2_config[] = {
     // clang-format off
@@ -40,7 +43,75 @@ static const device_config_t pc9821ap2_config[] = {
             { .description = ""                         }
         }
     },
-    PC98_PC9861K_CONFIG,
+    {
+        .name        = "",
+        .description = "PC-9861K serial board",
+        .type        = CONFIG_ADVANCED
+    },
+    {
+        .name        = "pc9861k_ch2_irq",
+        .description = "Channel 2 (COM2) interrupt",
+        .type        = CONFIG_SELECTION,
+        .default_int = 0,
+        .selection   = {
+            { .description = "INT0 (IRQ 3)", .value = 0 },
+            { .description = "INT1 (IRQ 5)", .value = 1 },
+            { .description = "INT2 (IRQ 6)", .value = 2 },
+            { .description = "INT3 (IRQ 9)", .value = 3 },
+            { .description = ""                         }
+        }
+    },
+    {
+        .name        = "pc9861k_ch2_baud",
+        .description = "Channel 2 (COM2) bit rate",
+        .type        = CONFIG_SELECTION,
+        .default_int = 9600,
+        .selection   = {
+            { .description = "75 bps",    .value = 75    },
+            { .description = "150 bps",   .value = 150   },
+            { .description = "300 bps",   .value = 300   },
+            { .description = "600 bps",   .value = 600   },
+            { .description = "1200 bps",  .value = 1200  },
+            { .description = "2400 bps",  .value = 2400  },
+            { .description = "4800 bps",  .value = 4800  },
+            { .description = "9600 bps",  .value = 9600  },
+            { .description = "19200 bps", .value = 19200 },
+            { .description = "38400 bps", .value = 38400 },
+            { .description = ""                          }
+        }
+    },
+    {
+        .name        = "pc9861k_ch3_irq",
+        .description = "Channel 3 (COM3) interrupt",
+        .type        = CONFIG_SELECTION,
+        .default_int = 2,
+        .selection   = {
+            { .description = "INT0 (IRQ 3)",   .value = 0 },
+            { .description = "INT41 (IRQ 10)", .value = 1 },
+            { .description = "INT5 (IRQ 12)",  .value = 2 },
+            { .description = "INT6 (IRQ 13)",  .value = 3 },
+            { .description = ""                           }
+        }
+    },
+    {
+        .name        = "pc9861k_ch3_baud",
+        .description = "Channel 3 (COM3) bit rate",
+        .type        = CONFIG_SELECTION,
+        .default_int = 9600,
+        .selection   = {
+            { .description = "75 bps",    .value = 75    },
+            { .description = "150 bps",   .value = 150   },
+            { .description = "300 bps",   .value = 300   },
+            { .description = "600 bps",   .value = 600   },
+            { .description = "1200 bps",  .value = 1200  },
+            { .description = "2400 bps",  .value = 2400  },
+            { .description = "4800 bps",  .value = 4800  },
+            { .description = "9600 bps",  .value = 9600  },
+            { .description = "19200 bps", .value = 19200 },
+            { .description = "38400 bps", .value = 38400 },
+            { .description = ""                          }
+        }
+    },
     { .name = "", .description = "", .type = CONFIG_END }
     // clang-format on
 };
@@ -59,8 +130,37 @@ const device_t pc9821ap2_device = {
     .config        = pc9821ap2_config
 };
 
+static const device_t pc9821ap2_motherboard_device = {
+    .name          = "NEC PC-9821Ap2 motherboard",
+    .internal_name = "pc9821ap2_motherboard",
+    .flags         = DEVICE_ONBOARD | DEVICE_CBUS,
+    .local         = 0,
+    .init          = pc98_mb_init,
+    .close         = pc98_mb_close,
+    .reset         = pc98_mb_reset,
+    .available     = NULL,
+    .speed_changed = pc98_mb_speed_changed,
+    .force_redraw  = NULL,
+    .config        = NULL
+};
+
 int
 machine_pc9821ap2_init(const machine_t *model)
 {
-    return pc98_machine_init(model, PC98_MODEL_AP2);
+    if (!pc9801_video_firmware_available_for_model(PC98_MODEL_AP2))
+        return 0;
+    if (bios_only)
+        return 1;
+
+    void *video = device_add(model->vid_device);
+    if (!video)
+        return 0;
+    device_add_params(&pc9821ap2_motherboard_device, video);
+    device_add(&pc9821_cache_device);
+    if (model->ide_device)
+        device_add(model->ide_device);
+    sound_card_current[0] = SOUND_INTERNAL;
+    machine_snd           = device_add(model->snd_device);
+
+    return 1;
 }
