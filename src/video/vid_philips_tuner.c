@@ -9,7 +9,7 @@
  * (PHILIPS_TUNER_AUTO) stands for the region's model and receives every system.
  * The FM1236 also receives FM radio (port P2 set, low band, 10.7 MHz IF): the
  * VM's virtual FM stations (fm_radio.h). So does the generic tuner when its card
- * fits an FM model (the Bt8xx boards: their tuner ID strap names one). In FM mode the ADC reads the field
+ * fits an FM model (the Bt8xx boards: their tuner ID strap or EEPROM names one). In FM mode the ADC reads the field
  * strength with port P0 clear and the AFC with P0 set, as 3dfx VPXTuner.dll
  * expects (SetRadioFreq, GetRadioSignalStrength). */
 #include <stdint.h>
@@ -310,8 +310,11 @@ philips_tuner_read(UNUSED(void *bus), UNUSED(uint8_t addr), void *priv)
             if (!(tuner->ports & 1))
                 status |= signal; /* field strength */
             else if (signal) {
-                /* AFC: five steps of 62.5 kHz, centered at code 2. */
-                int afc = (fm_radio_receiver_offset(rx) + 156250) / 62500;
+                /* AFC: five steps of 62.5 kHz, centered at code 2, high
+                   when tuned below the station: AVerMedia's averapi.dll
+                   scans upwards for 3/2 then 1/0 (PCTV Radio takes either
+                   way). */
+                int afc = (156250 - fm_radio_receiver_offset(rx)) / 62500;
                 status |= afc < 0 ? 0 : afc > 4 ? 4 : afc;
             }
         }

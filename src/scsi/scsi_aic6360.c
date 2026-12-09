@@ -346,7 +346,14 @@ aic6360_transfer(aic6360_t *dev, uint8_t val)
                 dev->data_pos       = 0;
                 dev->command_active = dev->command_pending = 1;
                 double delay                               = scsi_device_get_callback(sd);
-                timer_on_auto(&dev->timer, delay > 0.0 ? delay : 10.0);
+                if (delay <= 0.0) {
+                    /* The device leaves the data rate to the controller. */
+                    const double bps = scsi_bus_get_speed(dev->bus);
+                    delay            = 10.0;
+                    if ((sd->buffer_length > 0) && (bps > 0.0) && ((sd->phase == SCSI_PHASE_DATA_IN) || (sd->phase == SCSI_PHASE_DATA_OUT)))
+                        delay += ((double) sd->buffer_length * 1000000.0) / bps;
+                }
+                timer_on_auto(&dev->timer, delay);
             }
             break;
         case AIC_DATA_OUT:

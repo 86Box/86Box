@@ -40,6 +40,7 @@
 #include "snd_pc98_joystick.h"
 
 #define PC98_86_CLOCK    7987000u /* YM2608B, 7.987 MHz */
+#define PC98_86_ONBOARD  1u
 
 #define PC98_86_ROM_SIZE 0x4000
 #define PC98_86_ROM_ADDR 0x000cc000u /* hardwired on this board */
@@ -327,95 +328,17 @@ pc98_86_set_rate(pc98_86_t *dev, uint8_t ctrl)
  * only returns connector 1 when Port B's joystick select is exactly 10b in
  * bits 7:6; otherwise those pins are electrically idle.
  */
-#define PC98_86_JOY_AXIS_ON  18000
-#define PC98_86_JOY_AXIS_OFF 14000
-
-static uint8_t
-pc98_86_joystick_axis(int value, uint8_t old, uint8_t negative, uint8_t positive)
-{
-    if (old & negative) {
-        if (value <= -PC98_86_JOY_AXIS_OFF)
-            return negative;
-        if (value >= PC98_86_JOY_AXIS_ON)
-            return positive;
-        return 0;
-    }
-
-    if (old & positive) {
-        if (value >= PC98_86_JOY_AXIS_OFF)
-            return positive;
-        if (value <= -PC98_86_JOY_AXIS_ON)
-            return negative;
-        return 0;
-    }
-
-    if (value <= -PC98_86_JOY_AXIS_ON)
-        return negative;
-    if (value >= PC98_86_JOY_AXIS_ON)
-        return positive;
-    return 0;
-}
 
 static uint8_t
 pc98_86_joystick_read(pc98_86_t *dev, uint8_t select)
 {
-    const joystick_state_t *js         = pc98_sound_joystick_state(0);
-    uint8_t                 value      = 0x3fu;
-    uint8_t                 axis_state = 0;
-
     /* The -86 exposes connector 1 only, selected by Port B bits 7:6 = 10b. */
     if ((select & 0xc0u) != 0x80u) {
         dev->joy_axis_state = 0;
-        return value;
+        return 0x3fu;
     }
 
-    if (js) {
-        const int y = joystick_get_axis_count(joystick_type[0]) > 1 ? js->axis[1] : 0;
-        axis_state = pc98_86_joystick_axis(y,
-                                           dev->joy_axis_state & 0x03u,
-                                           0x01u, 0x02u);
-        axis_state |= pc98_86_joystick_axis(js->axis[0],
-                                            dev->joy_axis_state & 0x0cu,
-                                            0x04u, 0x08u);
-
-        if (axis_state & 0x01u)
-            value &= (uint8_t) ~0x01u; /* up */
-        if (axis_state & 0x02u)
-            value &= (uint8_t) ~0x02u; /* down */
-        if (axis_state & 0x04u)
-            value &= (uint8_t) ~0x04u; /* left */
-        if (axis_state & 0x08u)
-            value &= (uint8_t) ~0x08u; /* right */
-        if (js->button[0])
-            value &= (uint8_t) ~0x10u; /* button 1 */
-        if (joystick_get_button_count(joystick_type[0]) > 1 && js->button[1])
-            value &= (uint8_t) ~0x20u; /* button 2 */
-
-        /* POV hats often have no useful X/Y axes; use the first mapped hat
-         * as another digital source, with the same octants as 86Box's other
-         * joystick devices. */
-        if ((joystick_get_pov_count(joystick_type[0]) > 0) && (js->pov[0] >= 0)) {
-            const int pov = js->pov[0];
-            if (pov > 315 || pov < 45)
-                value &= (uint8_t) ~0x01u;
-            if (pov >= 45 && pov < 135)
-                value &= (uint8_t) ~0x08u;
-            if (pov >= 135 && pov < 225)
-                value &= (uint8_t) ~0x02u;
-            if (pov >= 225 && pov < 315)
-                value &= (uint8_t) ~0x04u;
-        }
-    }
-    dev->joy_axis_state = axis_state;
-
-    /* A mapped axis and hat can disagree. A digital stick cannot assert
-     * opposite directions at once, and some games read that pair as Pause. */
-    if (!(value & 0x03u))
-        value |= 0x03u;
-    if (!(value & 0x0cu))
-        value |= 0x0cu;
-
-    return value;
+    return pc98_sound_joystick(0, &dev->joy_axis_state);
 }
 
 /*
@@ -709,17 +632,17 @@ pc98_86_reset(void *priv)
 }
 
 static void *
-pc98_86_init(UNUSED(const device_t *info))
+pc98_86_init(const device_t *info)
 {
-    (void) info; /* the stand-ins in tests/stub define UNUSED() as a no-op */
-
+    const int  onboard = info->local == PC98_86_ONBOARD;
     pc98_86_t *dev = (pc98_86_t *) calloc(1, sizeof(pc98_86_t));
 
     if (!dev)
         return NULL;
 
-    dev->base    = device_get_config_int("base") ? 0x0288u : 0x0188u;
-    dev->irq_sel = device_get_config_int("irq") & 3;
+    /* A-Mate onboard sound uses 188h and INT5. */
+    dev->base    = (!onboard && device_get_config_int("base")) ? 0x0288u : 0x0188u;
+    dev->irq_sel = onboard ? 0 : (device_get_config_int("irq") & 3);
     dev->irq     = pc98_86_int_irq[dev->irq_sel];
     dev->opn     = pc98_opn_create(PC98_OPN_YM2608, PC98_86_CLOCK, pc98_86_fm_irq,
                                    dev);
@@ -737,12 +660,12 @@ pc98_86_init(UNUSED(const device_t *info))
 
     /* The FIFO is separate from the OPNA's ADPCM-B memory bus. A stock
      * -86 has no RAM on that bus; Chibi-oto adds it as a modification. */
-    if (!pc98_opn_set_adpcm_ram(dev->opn, device_get_config_int("adpcm_ram")))
+    if (!onboard && !pc98_opn_set_adpcm_ram(dev->opn, device_get_config_int("adpcm_ram")))
         pclog("[PC98] 86: unable to allocate optional ADPCM-B memory\n");
 
     pc98_86_load_adpcm_rom(dev);
 
-    if (device_get_config_int("rom")) {
+    if (!onboard && device_get_config_int("rom")) {
         char bios_path[PC98_ROM_PATH_MAX];
 
         if (pc98_rom_find_quiet(pc98_86_rom_bios, bios_path,
@@ -909,4 +832,14 @@ const device_t pc98_86_device = {
     .speed_changed = NULL,
     .force_redraw  = NULL,
     .config        = pc98_86_config
+};
+
+const device_t pc98_86_internal_device = {
+    .name          = "NEC PC-9821 onboard sound",
+    .internal_name = "pc9821_sound",
+    .flags         = DEVICE_ONBOARD | DEVICE_CBUS,
+    .local         = PC98_86_ONBOARD,
+    .init          = pc98_86_init,
+    .close         = pc98_86_close,
+    .reset         = pc98_86_reset
 };

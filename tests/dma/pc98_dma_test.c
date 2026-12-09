@@ -544,11 +544,35 @@ ct2720_word_dma(void)
     dma_init_pc98();
 }
 
+static void
+ext_page_32bit_wrap(void)
+{
+    dma_init_pc98();
+    dma_set_mask(0xffffffffu);
+    dma_set_pc98_ext_ctrl(2, 1);
+    dma_set_pc98_autoinc(2, 3);
+
+    dma_t *d  = &dma[2];
+    d->mode   = 0x04;
+    d->page_h = 0x02u;
+    d->page = d->page_l = 0x05u;
+    d->ab = d->ac = 0x02050000u;
+    dma_pc98_adjust_page(2, 0x0205ffffu);
+    CHECK(d->page_h == 0x02u && d->page_l == 0x06u && d->ac == 0x02060000u);
+
+    d->page_h = 0x01u;
+    d->page = d->page_l = 0xffu;
+    d->ab = d->ac = 0x01ff0000u;
+    dma_pc98_adjust_page(2, 0x01ffffffu);
+    CHECK(d->page_h == 0x02u && d->page_l == 0x00u && d->ac == 0x02000000u);
+}
+
 int
 main(void)
 {
     reset_defaults();
     page_wrap();
+    ext_page_32bit_wrap();
     transfer_occupancy();
     address_latch_timing();
     precise_controller();

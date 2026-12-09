@@ -25,6 +25,8 @@ extern "C" {
 #include <86box/device.h>
 #include <86box/machine.h>
 #include <86box/sound.h>
+#include <86box/ini.h>
+#include <86box/config.h>
 #include <86box/midi.h>
 #include <86box/snd_mpu401.h>
 #include <86box/snd_opl.h>
@@ -87,6 +89,25 @@ SettingsSound::SettingsSound(QWidget *parent)
         ui->comboBoxFM->setEnabled(modelFM->rowCount() > 0);
         ui->comboBoxFM->setCurrentIndex(-1);
         ui->comboBoxFM->setCurrentIndex(selectedRow);
+    }
+
+    {
+        // C/MS
+        auto *modelCMS      = ui->comboBoxCMS->model();
+        auto  removeRowsCMS = modelCMS->rowCount();
+        auto  selectedRow   = 0;
+
+        int rowCMS = Models::AddEntry(modelCMS, tr("SAASound (more accurate)"), 0);
+        if (!cms_legacy)
+            selectedRow = rowCMS - removeRowsCMS;
+        rowCMS = Models::AddEntry(modelCMS, tr("Legacy"), 1);
+        if (cms_legacy)
+            selectedRow = rowCMS - removeRowsCMS;
+
+        modelCMS->removeRows(0, removeRowsCMS);
+        ui->comboBoxCMS->setEnabled(modelCMS->rowCount() > 0);
+        ui->comboBoxCMS->setCurrentIndex(-1);
+        ui->comboBoxCMS->setCurrentIndex(selectedRow);
     }
 
     populateAudioDevices(sound_backend_current);
@@ -194,6 +215,7 @@ SettingsSound::changed()
     }
 
     has_changed  |= (fm_driver                  != ui->comboBoxFM->currentData().toInt());
+    has_changed  |= (cms_legacy                 != ui->comboBoxCMS->currentData().toInt());
     has_changed  |= (mpu401_standalone_enable   != (ui->checkBoxMPU401->isChecked() ? 1 : 0));
     has_changed  |= mpu401_cfg_changed;
 
@@ -265,7 +287,8 @@ SettingsSound::save(int soft)
         sound_card_current[i] = cbox->currentData().toInt();
     }
 
-    fm_driver = ui->comboBoxFM->currentData().toInt();
+    fm_driver  = ui->comboBoxFM->currentData().toInt();
+    cms_legacy = ui->comboBoxCMS->currentData().toInt();
 
     mpu401_standalone_enable = ui->checkBoxMPU401->isChecked() ? 1 : 0;
 
@@ -301,6 +324,7 @@ SettingsSound::onCurrentMachineChanged(const int machineId)
     int                 removeRows_[SOUND_CARD_MAX]  = { 0 };
     int                 selectedRows[SOUND_CARD_MAX] = { 0 };
     int                 m_has_snd                    = machine_has_flags(machineId, MACHINE_SOUND);
+    const bool          m_fixed_snd                  = machine_has_flags_64(machineId, MACHINE_SOUND_FIXED);
 
     for (uint8_t i = 0; i < SOUND_CARD_MAX; ++i) {
         scSound[i]->removeRows();
@@ -315,31 +339,47 @@ SettingsSound::onCurrentMachineChanged(const int machineId)
     std::vector<Models::Batch> rows(models, models + SOUND_CARD_MAX);
     for (const auto &card : Models::Devices(sound_card_getdevice, sound_card_get_internal_name, sound_card_available, 1)) {
         c = card.id;
-        if (card.available && device_is_valid(card.dev, machineId)) {
-            QString name = card.name;
+        if (!card.available || !device_is_valid(card.dev, machineId))
+            continue;
 
-            for (uint8_t i = 0; i < SOUND_CARD_MAX; ++i) {
-                if ((c != 1) || ((i == 0) && m_has_snd)) {
-                    if (i == 0 && c == 1 && m_has_snd && machine_get_snd_device(machineId)) {
-                        name += QString(" (%1)").arg(DeviceConfig::DeviceName(machine_get_snd_device(machineId), machine_get_snd_device(machineId)->internal_name, 0));
-                    }
-                    int row = rows[i].add(name, c);
-                    scSound[i]->addDevice(card.dev, name);
-
-                    if (c == soundCardCurrent[i])
-                        selectedRows[i] = row - removeRows_[i];
+        for (uint8_t i = 0; i < SOUND_CARD_MAX; ++i) {
+            if (m_fixed_snd) {
+                /* Slot 1 is the machine's onboard sound and cannot be replaced. */
+                if (i == 0) {
+                    if (c != SOUND_INTERNAL)
+                        continue;
+                } else if (c == SOUND_INTERNAL) {
+                    continue;
                 }
+            } else if ((c == SOUND_INTERNAL) && ((i != 0) || !m_has_snd)) {
+                continue;
             }
+
+            QString name = card.name;
+            if (i == 0 && c == SOUND_INTERNAL && m_has_snd && machine_get_snd_device(machineId)) {
+                const QString devName = DeviceConfig::DeviceName(machine_get_snd_device(machineId), machine_get_snd_device(machineId)->internal_name, 0);
+                if (m_fixed_snd)
+                    name = QString("Onboard: %1").arg(devName);
+                else
+                    name += QString(" (%1)").arg(devName);
+            }
+            int row = rows[i].add(name, c);
+            scSound[i]->addDevice(card.dev, name);
+
+            if (c == soundCardCurrent[i])
+                selectedRows[i] = row - removeRows_[i];
         }
     }
 
     for (uint8_t i = 0; i < SOUND_CARD_MAX; ++i) {
         rows[i].commit();
         models[i]->removeRows(0, removeRows_[i]);
-        cbox[i]->setEnabled(models[i]->rowCount() > 1);
+        cbox[i]->setEnabled(models[i]->rowCount() > 1 && !(m_fixed_snd && i == 0));
         cbox[i]->setCurrentIndex(-1);
         cbox[i]->setCurrentIndex(selectedRows[i]);
     }
+    if (m_fixed_snd)
+        ui->pushButtonConfigureSoundCard1->setEnabled(false);
 
     // Midi Out
     auto *model      = ui->comboBoxMidiOut->model();
@@ -438,7 +478,9 @@ SettingsSound::on_comboBoxSoundCard1_currentIndexChanged(int index)
 
     int sndCard = ui->comboBoxSoundCard1->currentData().toInt();
 
-    if (sndCard == SOUND_INTERNAL)
+    if (machine_has_flags_64(machineId, MACHINE_SOUND_FIXED))
+        ui->pushButtonConfigureSoundCard1->setEnabled(false);
+    else if (sndCard == SOUND_INTERNAL)
         ui->pushButtonConfigureSoundCard1->setEnabled(machine_has_flags(machineId, MACHINE_SOUND) && device_has_config(machine_get_snd_device(machineId)));
     else
         ui->pushButtonConfigureSoundCard1->setEnabled(sound_card_has_config(sndCard));
@@ -450,6 +492,9 @@ SettingsSound::on_comboBoxSoundCard1_currentIndexChanged(int index)
 void
 SettingsSound::on_pushButtonConfigureSoundCard1_clicked()
 {
+    if (machine_has_flags_64(machineId, MACHINE_SOUND_FIXED))
+        return;
+
     int   sndCard = ui->comboBoxSoundCard1->currentData().toInt();
     auto *device  = sound_card_getdevice(sndCard);
 

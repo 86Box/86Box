@@ -251,46 +251,6 @@ sb_log(const char *fmt, ...)
 #    define sb_log(fmt, ...)
 #endif
 
-double low_fir_ess_dac2_coef[SB16_NCoef];
-
-static __inline double
-sinc(double x)
-{
-    return sin(M_PI * x) / (M_PI * x);
-}
-
-static void
-recalc_ess_dac2_filter(const int playback_freq)
-{
-    /* Cutoff frequency = playback / 2 */
-    int          n;
-    /* The host rate follows the playback rate, so there is nothing above the cutoff to remove. */
-    const double fC = 0.5;
-
-    (void) playback_freq;
-
-    for (n = 0; n < SB16_NCoef; n++) {
-        /* Blackman window */
-        const double w = 0.42 - (0.5 * cos((2.0 * n * M_PI) / (double) (SB16_NCoef - 1))) +
-                     (0.08 * cos((4.0 * n * M_PI) / (double) (SB16_NCoef - 1)));
-        /* Sinc filter */
-        const double h = sinc(2.0 * fC * ((double) n - ((double) (SB16_NCoef - 1) / 2.0)));
-
-        /* Create windowed-sinc filter */
-        low_fir_ess_dac2_coef[n] = w * h;
-    }
-
-    low_fir_ess_dac2_coef[(SB16_NCoef - 1) / 2] = 1.0;
-
-    double gain = 0.0;
-    for (n = 0; n < SB16_NCoef; n++)
-        gain += low_fir_ess_dac2_coef[n];
-
-    /* Normalise filter, to produce unity gain */
-    for (n = 0; n < SB16_NCoef; n++)
-        low_fir_ess_dac2_coef[n] /= gain;
-}
-
 /* SB 1, 1.5, MCV, and 2 do not have a mixer, so signal is hardwired. */
 /* The bass/treble filters are designed for the rate the source runs at. */
 static void
@@ -556,14 +516,9 @@ sb_get_buffer_sb16_awe32(int32_t *buffer, uint16_t len, void *priv)
         double out_l = 0.0;
         double out_r = 0.0;
 
-        if (mixer->output_filter) {
-            /* We divide by 3 to get the volume down to normal. */
-            out_l += (low_fir_sb16(0, (double) sb->dsp.buffer[c]) * mixer->voice_l) / 3.0;
-            out_r += (low_fir_sb16(1, (double) sb->dsp.buffer[c + 1]) * mixer->voice_r) / 3.0;
-        } else {
-            out_l += (((double) sb->dsp.buffer[c]) * mixer->voice_l) / 3.0;
-            out_r += (((double) sb->dsp.buffer[c + 1]) * mixer->voice_r) / 3.0;
-        }
+        /* We divide by 3 to get the volume down to normal. */
+        out_l += (((double) sb->dsp.buffer[c]) * mixer->voice_l) / 3.0;
+        out_r += (((double) sb->dsp.buffer[c + 1]) * mixer->voice_r) / 3.0;
 
         out_l *= mixer->master_l;
         out_r *= mixer->master_r;
@@ -1523,7 +1478,7 @@ sb_get_buffer_ess488(int32_t *buffer, uint16_t len, void *priv)
         double out_r = 0.0;
 
         if (ess->dsp.sb_speaker)
-            out_l = out_r += (low_fir_sb16(1, (double) ess->dsp.buffer[c]) * ess->dsp.es488_voice) / 3.0;
+            out_l = out_r += ((double) ess->dsp.buffer[c] * ess->dsp.es488_voice) / 3.0;
 
         buffer[c] += (int32_t) out_l;
         buffer[c + 1] += (int32_t) out_r;
@@ -1570,13 +1525,8 @@ sb_get_buffer_ess(int32_t *buffer, uint16_t len, void *priv)
         double out_r = 0.0;
 
         /* TODO: Implement the stereo switch on the mixer instead of on the dsp? */
-        if (mixer->output_filter) {
-            out_l += (low_fir_sb16(0, (double) ess->dsp.buffer[c]) * mixer->voice_l) / 3.0;
-            out_r += (low_fir_sb16(1, (double) ess->dsp.buffer[c + 1]) * mixer->voice_r) / 3.0;
-        } else {
-            out_l += (ess->dsp.buffer[c] * mixer->voice_l) / 3.0;
-            out_r += (ess->dsp.buffer[c + 1] * mixer->voice_r) / 3.0;
-        }
+        out_l += (ess->dsp.buffer[c] * mixer->voice_l) / 3.0;
+        out_r += (ess->dsp.buffer[c + 1] * mixer->voice_r) / 3.0;
 
         /* TODO: recording from the mixer. */
         out_l *= mixer->master_l;
@@ -1603,13 +1553,8 @@ sb_get_buffer_ess_dac2(int32_t *buffer, uint16_t len, void *priv)
     for (int c = 0; c < len * 2; c += 2) {
         double out_l = 0.0;
         double out_r = 0.0;
-        if (mixer->output_filter_dac2) {
-            out_l += (low_fir_ess_dac2(0, (double) ess->ess_dac2_buffer[c]) * mixer->dac2_l) / 3.0;
-            out_r += (low_fir_ess_dac2(1, (double) ess->ess_dac2_buffer[c + 1]) * mixer->dac2_r) / 3.0;
-        } else {
-            out_l += (ess->ess_dac2_buffer[c] * mixer->dac2_l) / 3.0;
-            out_r += (ess->ess_dac2_buffer[c + 1] * mixer->dac2_r) / 3.0;
-        }
+        out_l += (ess->ess_dac2_buffer[c] * mixer->dac2_l) / 3.0;
+        out_r += (ess->ess_dac2_buffer[c + 1] * mixer->dac2_r) / 3.0;
         out_l *= mixer->master_l;
         out_r *= mixer->master_r;
         buffer[c] += (int32_t) out_l;
@@ -2836,8 +2781,6 @@ ess_mixer_write(uint16_t addr, uint8_t val, void *priv)
                         sb_log("ESS DAC2 filter reg write, val = %02X\n", val);
                         const double dac2_freq = (7160000.0 / (256.0 - ((double) val))) * 41.0;
                         const int    temp      = (int) dac2_freq;
-                        if (ess->ess_dac2_freq != temp)
-                            recalc_ess_dac2_filter(temp);
                         ess->ess_dac2_freq = temp;
                     }
                     break;
@@ -5448,6 +5391,7 @@ sb_init(UNUSED(const device_t *info))
 
     if (sb->cms_enabled) {
         memset(&sb->cms, 0, sizeof(cms_t));
+        cms_chips_init(&sb->cms);
         io_sethandler(addr, 0x0004,
                       cms_read, NULL, NULL,
                       cms_write, NULL, NULL,
@@ -7431,10 +7375,7 @@ ess_1x88_onboard_init(const device_t *info)
             ess->ess_dac2_irq = 11;
             ess->ess_dac2_dma = 5;
         }
-        ess->dsp.es188x_irq_mode = 0;
-        /* Initialize ESS filter to 8 kHz. This will be recalculated when a set frequency command is
-           sent. */
-        recalc_ess_dac2_filter(8000 * 2);
+        ess->dsp.es188x_irq_mode          = 0;
         ess->mixer_ess.output_filter_dac2 = 1;
     }
 
@@ -7571,10 +7512,7 @@ ess_186x_init(const device_t *info)
     timer_add(&ess->ess_dac2_timer, ess_dac2_poll, ess, 0);
     ess->ess_dac2_irq = 0; /* Use shared IRQ */
     ess->ess_dac2_dma = ISAPNP_DMA_DISABLED;
-    ess->dsp.es188x_irq_mode = 1;
-    /* Initialize ESS filter to 8 kHz. This will be recalculated when a set frequency command is
-       sent. */
-    recalc_ess_dac2_filter(8000 * 2);
+    ess->dsp.es188x_irq_mode          = 1;
     ess->mixer_ess.output_filter_dac2 = 1;
 
     /* Init read-only control registers */
@@ -8089,6 +8027,7 @@ sb_close(void *priv)
 
     sound_source_remove(sb->src_snd);
     sound_source_remove(sb->src_cms);
+    cms_chips_close(&sb->cms);
     sound_source_remove(sb->src_music);
     sound_source_remove(sb->src_wt);
     sound_source_remove(sb->src_dac2);

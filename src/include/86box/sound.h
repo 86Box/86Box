@@ -122,6 +122,7 @@ extern void            sound_source_close_all(void);
 extern void            sound_source_reopen_all(void);
 
 extern int  sound_gain;
+extern int  cms_legacy; /* (C) use the legacy C/MS (SAA1099) core instead of SAASound */
 extern char sound_output_device[512]; /* selected audio output device name, empty = system default */
 
 enum {
@@ -470,7 +471,11 @@ extern const device_t speaker_pc98_device;
 /* PC-98 C-BUS sound boards. */
 extern const device_t sb_16_ct2720_device;
 extern const device_t pc98_26k_device;
+extern const device_t pc98_26k_internal_device;
+extern void pc98_26k_set_internal_irq(int level);
+extern void pc98_26k_set_internal_bios(int enable);
 extern const device_t pc98_86_device;
+extern const device_t pc98_86_internal_device;
 extern const device_t pc98_speakboard_device;
 extern const device_t pc98_sparkboard_device;
 

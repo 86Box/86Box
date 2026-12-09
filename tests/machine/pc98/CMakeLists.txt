@@ -20,19 +20,42 @@ function(pc98_registration internal_name output)
 endfunction()
 pc98_registration(pc9801vx vx_profile)
 pc98_registration(pc9801bx4 bx4_profile)
+pc98_registration(pc9821ap2 ap2_profile)
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/pc98_profiles.inc"
-    "const machine_t machines[] = {\n${vx_profile}\n#ifdef PC98_EXPERIMENTAL\n${bx4_profile}\n#endif\n{ .cpu = { .package = CPU_PKG_286, .min_bus = 8000000, .max_bus = 10000000 } }\n};\n")
+    "const machine_t machines[] = {\n${vx_profile}\n#ifdef PC98_EXPERIMENTAL\n${bx4_profile}\n#endif\n${ap2_profile}\n{ .cpu = { .package = CPU_PKG_286, .min_bus = 8000000, .max_bus = 10000000 } }\n};\n")
 
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/../../../src/include/86box/m_pc98.h" pc98_header)
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/../../../src/machine/m_pc98.c" motherboard)
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/../../../src/machine/m_pc9801.c" pc98_9801)
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/../../../src/machine/m_pc9821.c" pc98_9821)
+string(APPEND motherboard "\n${pc98_9801}\n${pc98_9821}\n${pc98_header}")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-    "${CMAKE_CURRENT_SOURCE_DIR}/../../../src/machine/m_pc98.c")
-string(FIND "${motherboard}" "static const device_config_t pc9801vx_config[]" config_start)
-string(FIND "${motherboard}" "static const device_t pc9801vx_motherboard_device" config_end)
-if(config_start LESS 0 OR config_end LESS config_start)
-    message(FATAL_ERROR "Cannot find PC-9801VX configuration descriptor")
-endif()
-math(EXPR config_size "${config_end} - ${config_start}")
-string(SUBSTRING "${motherboard}" ${config_start} ${config_size} config_descriptor)
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../../src/include/86box/m_pc98.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../../src/machine/m_pc98.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../../src/machine/m_pc9801.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../../src/machine/m_pc9821.c")
+# Extract only the definitions used by these tests, independently of other
+# machines' configuration and motherboard descriptors.
+function(pc98_definition declaration output)
+    string(FIND "${motherboard}" "${declaration}" entry_start)
+    if(entry_start LESS 0)
+        message(FATAL_ERROR "Cannot find ${declaration}")
+    endif()
+    string(SUBSTRING "${motherboard}" ${entry_start} -1 entry)
+    string(FIND "${entry}" "\n};" entry_end)
+    if(entry_end LESS 0)
+        message(FATAL_ERROR "Cannot find end of ${declaration}")
+    endif()
+    math(EXPR entry_size "${entry_end} + 3")
+    string(SUBSTRING "${entry}" 0 ${entry_size} entry)
+    set(${output} "${entry}" PARENT_SCOPE)
+endfunction()
+pc98_definition("static const device_config_t pc9801vx_config[]" vx_config)
+pc98_definition("const device_t pc9801vx_device" vx_device)
+pc98_definition("static const device_config_t pc9801bx4_config[] = {" bx4_config)
+pc98_definition("const device_t pc9801bx4_device" bx4_device)
+pc98_definition("static const device_config_t pc9821ap2_config[] = {" ap2_config)
+pc98_definition("const device_t pc9821ap2_device" ap2_device)
 string(REGEX MATCH "enum \\{[\n \t]+PC98_FLOPPY_DENSITY_AUTO[^}]+\\};" floppy_density "${motherboard}")
 if(NOT floppy_density)
     message(FATAL_ERROR "Cannot find PC-9801VX floppy density values")
@@ -42,7 +65,7 @@ if(NOT host_keyboard_layout)
     message(FATAL_ERROR "Cannot find PC-9801VX host keyboard layout values")
 endif()
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/pc98_config.inc"
-    "${floppy_density}\n${host_keyboard_layout}\n${config_descriptor}")
+    "${floppy_density}\n${host_keyboard_layout}\n${vx_config}\n${vx_device}\n${bx4_config}\n${bx4_device}\n${ap2_config}\n${ap2_device}\n")
 
 add_executable(pc98_machine_tests
     ../pc98_machine_test.c

@@ -433,7 +433,8 @@ const device_t ati18800_vga88_device = {
     .available     = ati18800_vga88_available,
     .speed_changed = ati18800_speed_changed,
     .force_redraw  = ati18800_force_redraw,
-    .config        = NULL
+    .config        = NULL,
+    .alias         = "ATI VGA88"
 };
 
 const device_t ati18800_device = {

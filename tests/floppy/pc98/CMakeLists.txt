@@ -8,8 +8,8 @@ set(pc98_floppy_sources
     ../../../src/floppy/fdd_86f.c
     ../../../src/utils/fifo.c
     ../../../src/utils/crc.c
-    ../../../src/device/pc98_ppi8255.c
-    ../../../src/device/pc98_i8251.c
+    ../../../src/ppi.c
+    ../../../src/device/serial_i8251.c
     ../../../src/device/mouse_logibus.c
 )
 add_executable(pc98_floppy_tests ../pc98_floppy_test.c ${pc98_floppy_sources})
@@ -18,6 +18,9 @@ foreach(target pc98_floppy_tests pc98_floppy_dma_tests)
 target_include_directories(${target} PRIVATE
     ../../../src/include ../../../src/cpu)
 target_compile_features(${target} PRIVATE c_std_11)
+if(NOT WIN32)
+    target_link_libraries(${target} PRIVATE m)
+endif()
 # The harness includes the production motherboard, which also contains machine
 # registration. Eliminate its unused host/device setup before linking adapters.
 set_property(TARGET ${target} PROPERTY INTERPROCEDURAL_OPTIMIZATION TRUE)

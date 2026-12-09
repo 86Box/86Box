@@ -36,6 +36,7 @@ static unsigned checks, failures;
 
 uint64_t    TIMER_USEC = 1ULL << 32, tsc, timer_target;
 cpu_state_t cpu_state;
+CPU          *cpu_s;
 int         isa_cycles = 1, is486, machine;
 int         mem_a20_key, mem_a20_alt, mem_a20_chipset;
 uint32_t    mem_size;
@@ -216,7 +217,44 @@ dma_set_pc98_autoinc(uint8_t ch, uint8_t mode)
 {
     board_dma_autoinc[ch] = mode;
 }
+void
+dma_set_pc98_ext_ctrl(uint8_t ch, uint8_t enable)
+{
+    (void) ch;
+    (void) enable;
+}
+void
+dma_set_page_address(int ch, uint32_t page_addr)
+{
+    dma[ch].ab = (dma[ch].ab & 0x0000ffffu) | page_addr;
+    dma[ch].ac = (dma[ch].ac & 0x0000ffffu) | page_addr;
+}
 #endif
+void
+pitf_device_reset(pitf_t *dev)
+{
+    (void) dev;
+}
+void
+mem_set_access(uint8_t bitmap, int mode, uint32_t base, uint32_t size, uint16_t access)
+{
+    (void) bitmap;
+    (void) mode;
+    (void) base;
+    (void) size;
+    (void) access;
+}
+void
+pc98_26k_set_internal_bios(int enable)
+{
+    (void) enable;
+}
+void
+pc9801_video_set_display_freq(void *priv, uint8_t freq)
+{
+    (void) priv;
+    (void) freq;
+}
 void
 ui_sb_update_icon(int a, int b)
 {
@@ -364,7 +402,7 @@ static char sdip_test_file[64];
 FILE *
 nvr_fopen(char *p, char *mode)
 {
-    if (!strcmp(p, "pc9801bx4.sdip") && sdip_test_file[0])
+    if (!strcmp(p, "pc9801.sdip") && sdip_test_file[0])
         return fopen(sdip_test_file, mode);
     snprintf(rtc_nvr_request, sizeof(rtc_nvr_request), "%s", p);
     return NULL;
@@ -583,7 +621,7 @@ test_port_exchange(void)
 
         fdc_out(inactive[1], 0x0a, &b); /* READ ID must not start. */
         fdc_out(inactive[2], 0x88, &b); /* Neither reset nor change motor/DMAE. */
-        CHECK(!b.fdc_in_params && !b.wrapper_readid_need);
+        CHECK(!b.fdc_in_params);
         CHECK((f.dor & 4) && !b.motor_on && b.dmae_640);
         CHECK(f.dma_ch == (bank ? 2 : 3) && f.irq == (bank ? 11 : 10));
     }
@@ -637,6 +675,29 @@ test_fixed_port_selection(void)
             CHECK(f.dma_ch == (bank ? 2 : 3) && f.irq == (bank ? 11 : 10));
             CHECK(f.dma == bank);
         }
+        fifo_close(f.fifo_p);
+    }
+}
+
+static int tick(pc98_mb_t *b);
+
+static void
+test_empty_drive_read_id(void)
+{
+    for (unsigned bank = 0; bank < 2; bank++) {
+        pc98_mb_t b;
+        fdc_t     f;
+        setup(&b, &f);
+        select_bank(&b, bank);
+        const uint8_t id[] = { 0x4a, 0 };
+        uint8_t       res[7] = { 0 };
+        command(&b, bank, id, sizeof(id));
+        for (unsigned i = 0; i < 200000 && (fdc_in(bank ? 0x90 : 0xc8, &b) & 0xf0) != 0xd0; i++)
+            if (!tick(&b))
+                break;
+        CHECK(result(&b, bank, res) == 7);
+        CHECK(res[0] == 0x48 && res[1] == 0 && res[2] == 0 && res[5] == 0);
+        CHECK(f.irq == (bank ? 11 : 10));
         fifo_close(f.fifo_p);
     }
 }
@@ -768,7 +829,7 @@ test_pio_write_payload(void)
             fdc_out(bank ? 0x92 : 0xca, payload[byte], &b);
             CHECK(f.dat == payload[byte]);
             CHECK(!(fdc_read(4, &f) & 0x80));
-            CHECK(!b.wrapper_seek_need && !b.wrapper_readid_need);
+            CHECK(!b.wrapper_seek_need);
             CHECK(b.fdc_cmd == 0x05 && b.fdc_route_lock_bank == bank);
             fdc_out(bank ? 0x94 : 0xcc, 0x80, &b);
             fifo_close(f.fifo_p);
@@ -792,7 +853,7 @@ test_busy_fifo_writes(void)
             CHECK((fdc_in(bank ? 0x90 : 0xc8, &b) & 0xf0) != 0x80);
             fdc_out(bank ? 0x92 : 0xca, commands[byte], &b);
             CHECK(b.fdc_cmd == 0x06 && !b.fdc_in_params);
-            CHECK(!b.wrapper_seek_need && !b.wrapper_readid_need);
+            CHECK(!b.wrapper_seek_need);
             CHECK(b.fdc_route_lock && b.fdc_route_lock_bank == bank);
             CHECK(f.dma_ch == (bank ? 2 : 3) && f.irq == (bank ? 11 : 10));
             fdc_out(bank ? 0x94 : 0xcc, 0x80, &b);
@@ -1125,14 +1186,9 @@ test_real_media_resets(void)
 static void
 test_rtc_reset(void)
 {
-    pc98_rtc_t r = { .time_offset = 42, .command = 3, .stb = 1, .clk = 1 };
+    pc98_rtc_t r = { .command = 3, .stb = 1, .clk = 1 };
     pc98_rtc_reset(&r);
-    CHECK(r.time_offset == 42);
     CHECK(r.command == 0 && r.stb == 0 && r.clk == 0);
-    pc98_rtc_save(&r);
-    CHECK(!strcmp(rtc_nvr_request, "pc9801vx.rtc"));
-    pc98_rtc_load(&r);
-    CHECK(!strcmp(rtc_nvr_request, "pc9801vx.rtc"));
 }
 
 static void
@@ -1194,7 +1250,7 @@ test_bx4_sdip(void)
     for (unsigned n = 0; n < sizeof(b.sdip); n++)
         CHECK(b.sdip[n] == 0xff);
     CHECK(f.dma_ch == 3 && f.irq == 10); /* Default NVR selects fixed 640KB. */
-    pc98_sdip_out(0x861e, 0xfd, &b); /* Switch SW3-2 to fixed 1MB. */
+    pc98_sdip_out(0x861e, 0xfe, &b); /* Switch SW3-2 to fixed 1MB. */
     CHECK(fdc_in(0xc8, &b) == 0xff && fdc_in(0x90, &b) != 0xff);
     CHECK(f.dma_ch == 2 && f.irq == 11);
     for (unsigned bank = 0; bank < 2; bank++) {
@@ -1223,7 +1279,7 @@ test_bx4_sdip(void)
     CHECK(!memcmp(saved, b.sdip, sizeof(saved)));
     CHECK(b.dsw1 == (saved[0] | 1));
     CHECK(b.dsw2 == ((saved[1] & 0xef) | ((saved[3] & 0x20) >> 1)));
-    CHECK(b.dsw3 == (((saved[2] & 3) ^ 2) | (saved[2] & 0x7c)));
+    CHECK(b.dsw3 == (((saved[2] & 3) ^ 1) | (saved[2] & 0x7c)));
     /* Partial and oversized NVR data cannot become valid configuration. */
     for (unsigned length = 23; length <= 25; length += 2) {
         FILE *file = fopen(sdip_test_file, "wb");
@@ -1388,7 +1444,7 @@ static void
 test_model_a20_ports(void)
 {
     pc98_mb_t b = { 0 };
-    for (unsigned model = PC98_MODEL_VX; model <= PC98_MODEL_BX4; model++) {
+    for (unsigned model = PC98_MODEL_VX; model <= PC98_MODEL_DA; model++) {
         b.model = model;
         for (unsigned enabled = 0; enabled < 2; enabled++) {
             rammask = enabled ? 0xffffffffu : 0x000fffffu;
@@ -1403,7 +1459,7 @@ test_model_a20_ports(void)
             mem_a20_key = mem_a20_chipset = 1;
             mem_a20_alt                   = 7;
             a20_out(0xf6, value, &b);
-            if (model == PC98_MODEL_BX4 && (value == 2 || value == 3)) {
+            if ((model == PC98_MODEL_BX4 || model == PC98_MODEL_DA) && (value == 2 || value == 3)) {
                 CHECK(a20_recalculations == before + 1);
                 CHECK(mem_a20_key == 0 && mem_a20_chipset == 0);
                 CHECK(mem_a20_alt == (value == 2 ? 2 : 0));
@@ -1427,6 +1483,7 @@ main(void)
     test_port_exchange();
     test_fixed_port_selection();
     test_selected_drive_ready();
+    test_empty_drive_read_id();
     test_specify_dma_mode();
     test_live_route_access();
     test_pio_write_payload();

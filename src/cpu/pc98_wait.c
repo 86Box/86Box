@@ -44,14 +44,42 @@ cpu_pc98_memory_wait(uint32_t addr, unsigned size)
     cpu_bus_stall((int) waits);
 }
 
+static int
+cpu_pc98_ap2_bus_active(void)
+{
+    if (!IS_ARCH(machine, MACHINE_PC98) || !machines[machine].internal_name || strcmp(machines[machine].internal_name, "pc9821ap2"))
+        return 0;
+    return TIMER_USEC > 0;
+}
+
 void
 cpu_pc98_io_wait(uint16_t port, unsigned size)
 {
-    if (!cpu_pc98_vx_bus_active())
+    if (cpu_pc98_vx_bus_active()) {
+        unsigned transfers = (size + (port & 1) + 1) / 2;
+        unsigned wait      = TIMER_USEC > (8ULL << 32) ? 4 : 3;
+        cpu_bus_stall((int) (transfers * wait));
         return;
-    unsigned transfers = (size + (port & 1) + 1) / 2;
-    unsigned wait      = TIMER_USEC > (8ULL << 32) ? 4 : 3;
-    cpu_bus_stall((int) (transfers * wait));
+    }
+
+    if (!cpu_pc98_ap2_bus_active())
+        return;
+
+    /* Onboard C-BUS / legacy 8-10 MHz peripherals (including PIT and ARTIC 5Fh)
+     * incur ~1.2 us per bus transfer relative to the 486 local bus. */
+    if (port < 0x100u || (port >= 0x3fd9u && port <= 0x3fdfu)) {
+        unsigned transfers = (size + (port & 1) + 1) / 2;
+        uint64_t wait      = ((TIMER_USEC * 6ULL) / 5ULL) >> 32;
+        if (wait > 0) {
+            cpu_bus_stall((int) (transfers * wait));
+#ifdef USE_DYNAREC
+            if (cpu_use_dynarec)
+                update_tsc();
+#endif
+            if (TIMER_VAL_LESS_THAN_VAL(timer_target, (uint64_t) tsc))
+                timer_process();
+        }
+    }
 }
 
 void

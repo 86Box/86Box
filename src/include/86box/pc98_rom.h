@@ -35,13 +35,20 @@ extern "C" {
 
 typedef enum pc98_model_t {
     PC98_MODEL_VX  = 0,
-    PC98_MODEL_BX4 = 1
+    PC98_MODEL_BX4 = 1,
+    PC98_MODEL_DA  = 2,
+    PC98_MODEL_AP2 = 3
 } pc98_model_t;
+
+/* The 486 boards (PC-9821Ap2 and PC-9801BX4) share the newer system-board I/O. */
+#define PC98_MODEL_IS_486(m) (((m) == PC98_MODEL_AP2) || ((m) == PC98_MODEL_BX4))
 
 #define PC98_BX4_BANK_SIZE  0x8000u
 #define PC98_BX4_BANKS_SIZE (8u * PC98_BX4_BANK_SIZE)
 int      pc98_ipl_available_for_model(pc98_model_t model);
 uint8_t *pc98_ipl_load_for_model(pc98_model_t model);
+/* The DA merged dump's C-Bus view (00000-0FFFF); NULL for split/HRC sets. */
+const uint8_t *pc98_da_cbus_rom(void);
 /* Exact, complete getitf98 dump; never falls back to VX firmware. */
 uint8_t *pc98_bx4_banks_load(void);
 
@@ -52,6 +59,9 @@ int      pc98_rom_has_size(const char *path, size_t bytes);
 int      pc98_ipl_available(void);
 uint8_t *pc98_ipl_load(void);
 uint32_t pc98_ipl_window_offset(uint32_t addr);
+uint8_t *pc9821ap2_ipl_load(void);
+/* Logical banks 0-7 of the Ap2's 512 KiB phd0104.rom, as for the BX4. */
+uint8_t *pc9821ap2_banks_load(void);
 
 /*
  * candidates is a NULL-terminated list of relative paths, most preferred

@@ -1233,6 +1233,9 @@ load_sound(void)
         fm_driver = FM_DRV_NUKED;
     }
 
+    p          = ini_section_get_string(cat, "cms_driver", "saasound");
+    cms_legacy = !strcmp(p, "legacy");
+
     memset(sound_input_dev_name, '\0', sizeof(sound_input_dev_name));
     p = ini_section_get_string(cat, "sound_input_dev_name", "");
     if (strlen(p) > 511)
@@ -1404,6 +1407,20 @@ load_network(void)
     }
 }
 
+/* Whether a COM port is enabled when the config doesn't say.  COM1 and COM2
+ * are, except on a PC-98, where COM2 is a channel of an optional PC-9861K
+ * expansion board and stays off until it is enabled. */
+static int
+serial_default_enabled(int c)
+{
+    if (c == 0)
+        return 1;
+    if (c == 1)
+        return !machine_has_bus(machine, MACHINE_PC98);
+
+    return 0;
+}
+
 /* Load "Ports" section. */
 static void
 load_ports(void)
@@ -1427,7 +1444,7 @@ load_ports(void)
 
     for (int c = 0; c < (SERIAL_MAX - 1); c++) {
         sprintf(temp, "serial%d_enabled", c + 1);
-        com_ports[c].enabled = !!ini_section_get_int(cat, temp, (c >= 2) ? 0 : 1);
+        com_ports[c].enabled = !!ini_section_get_int(cat, temp, serial_default_enabled(c));
 
         /* Get old serial passthrough enable. */
         sprintf(temp, "serial%d_passthrough_enabled", c + 1);
@@ -4344,6 +4361,11 @@ save_sound(void)
     else
         ini_section_set_string(cat, "fm_driver", "ymfm");
 
+    if (cms_legacy)
+        ini_section_set_string(cat, "cms_driver", "legacy");
+    else
+        ini_section_delete_var(cat, "cms_driver");
+
     /* These were moved to the global configuration. */
     ini_section_delete_var(cat, "sound_backend");
     ini_section_delete_var(cat, "sound_output_device");
@@ -4491,7 +4513,7 @@ save_ports(void)
 
     for (int c = 0; c < (SERIAL_MAX - 1); c++) {
         sprintf(temp, "serial%d_enabled", c + 1);
-        if (((c < 2) && com_ports[c].enabled) || ((c >= 2) && !com_ports[c].enabled))
+        if (com_ports[c].enabled == serial_default_enabled(c))
             ini_section_delete_var(cat, temp);
         else
             ini_section_set_int(cat, temp, com_ports[c].enabled);

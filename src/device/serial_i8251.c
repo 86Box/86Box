@@ -218,6 +218,9 @@ i8251_backend_changed(void *priv)
     i8251_t *dev = (i8251_t *) priv;
 
     i8251_update_lines(dev);
+    /* A backend attached after the guest set the chip up still needs the
+       character format and bit rate. */
+    i8251_update_backend(dev);
 }
 
 /* ---- device side: what an in-machine device can do to this chip --------- */
@@ -546,6 +549,25 @@ uint8_t
 i8251_get_status(void *priv)
 {
     return i8251_compose_status((i8251_t *) priv);
+}
+
+uint32_t
+i8251_get_modem_status(void *priv)
+{
+    const i8251_t *dev = (const i8251_t *) priv;
+
+    if (dev == NULL)
+        return 0;
+
+    /* Same arbitration as the DSR status bit: an in-machine device wins over
+       the host backend; with nothing attached CTS/DSR/DCD float asserted and
+       RI stays idle. */
+    if (dev->modem_set)
+        return dev->modem & (CHAR_COM_CTS | CHAR_COM_DSR | CHAR_COM_RI | CHAR_COM_DCD);
+    if ((dev->ep.be != NULL) && (dev->ep.be->status != NULL))
+        return dev->ep.be->status(dev->ep.be->priv) & (CHAR_COM_CTS | CHAR_COM_DSR | CHAR_COM_RI | CHAR_COM_DCD);
+
+    return CHAR_COM_CTS | CHAR_COM_DSR | CHAR_COM_DCD;
 }
 
 void

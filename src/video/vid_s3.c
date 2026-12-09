@@ -42,6 +42,7 @@
 #include <86box/vid_xga.h>
 #include <86box/vid_svga.h>
 #include <86box/vid_svga_render.h>
+#include "vid_s3_pc98.h"
 #ifdef ENABLE_S3_LOG
 #include "cpu.h"
 #endif
@@ -169,7 +170,8 @@ enum {
     S3_ACER_TRIO64V2,
     S3_ASUS_TRIO64V2,
     S3_ELSAWIN1K_TRIO64V,
-    S3_USE_CONFIG_BIOS
+    S3_USE_CONFIG_BIOS,
+    S3_PC9821AP2
 };
 
 enum {
@@ -292,6 +294,7 @@ typedef struct s3_t {
     int packed_mmio;
 
     uint32_t linear_base, linear_size;
+    uint32_t pc98_window_prefix;
 
     uint8_t pci_regs[256];
 
@@ -3390,6 +3393,8 @@ s3_io_set(s3_t *s3)
 {
     const svga_t *svga = &s3->svga;
 
+    if (s3->card_type == S3_PC9821AP2)
+        return;
     s3_io_remove(s3);
 
     if (!(svga->miscout & 0x01))
@@ -3845,7 +3850,8 @@ s3_out(uint16_t addr, uint8_t val, void *priv)
                         s3_io_remove_alt(s3);
                         s3->translate = !!(val & 0x10);
                         s3_log("Translate=%02x.\n", s3->translate);
-                        s3_io_set_alt(s3);
+                        if (s3->card_type != S3_PC9821AP2)
+                            s3_io_set_alt(s3);
                     }
                     break;
 
@@ -4407,7 +4413,11 @@ s3_recalctimings(svga_t *svga)
 
     s3_log("MiscOut=%02x, cr42=%02x.\n", (svga->miscout >> 2) & 3, svga->crtc[0x42] & 0x0f);
 
-    svga->clock = (cpuclock * (double) (1ULL << 32)) / svga->getclock(clk_sel, svga->clock_gen);
+    const double dot_clock = svga->getclock(clk_sel, svga->clock_gen);
+    /* A board may leave some clock selections unused. Keep the VGA timing
+     * fallback while a mode change selects such an input. */
+    if (dot_clock > 0.0)
+        svga->clock = (cpuclock * (double) (1ULL << 32)) / dot_clock;
     if (s3_dclk_div2(s3))
         svga->clock *= 2.0;
 
@@ -5124,9 +5134,15 @@ s3_recalctimings(svga_t *svga)
                                 break;
                         }
                         break;
-                    case S3_86C928: /*Technically the 928 cards don't support 24bpp.*/
+                    case S3_86C928:
                         if (!svga->chain4)
                             svga->chain4 |= 0x08;
+                        if (s3->card_type == S3_PC9821AP2) {
+                            /* NEC programs the display count in bytes for the
+                             * Sierra DAC's packed 24-bit mode. */
+                            svga->hdisp /= 3;
+                            svga->dots_per_clock /= 3;
+                        }
                         break;
                     case S3_86C928PCI: /*Technically the 928 cards don't support 24bpp.*/
                         if (!svga->chain4)
@@ -5644,11 +5660,47 @@ s3_trio64v_recalctimings(svga_t *svga)
         svga->overlay.ena = 0;
 }
 
+static uint32_t
+s3_linear_window_size(const s3_t *s3)
+{
+    static const uint32_t sizes[] = { 0x10000, 0x100000, 0x200000 };
+    unsigned size_code = s3->svga.crtc[0x58] & 3u;
+    if (size_code < 3u)
+        return sizes[size_code];
+
+    switch (s3->chip) {
+        case S3_TRIO64:
+        case S3_TRIO64V:
+        case S3_TRIO64V2:
+        case S3_86C928:
+        case S3_86C928PCI:
+            return 0x400000;
+        default:
+            return 0x800000;
+    }
+}
+
 static void
 s3_updatemapping(s3_t *s3)
 {
     svga_t *svga = &s3->svga;
     xga_t  *xga  = (xga_t *) svga->xga;
+
+    if (s3->card_type == S3_PC9821AP2) {
+        /* The NEC controller supplies the upper byte on this 86C928 board.
+         * ACCMXX sets CR59 to zero and programs CR5A and CR58 normally. */
+        const bool enabled = s3->pc98_window_prefix &&
+                             ((svga->crtc[0x58] & 0x10) || (s3->accel.advfunc_cntl & 0x10));
+        if (enabled) {
+            s3->linear_size = s3_linear_window_size(s3);
+            s3->linear_base = s3->pc98_window_prefix | ((uint32_t) svga->crtc[0x5a] << 16);
+            s3->linear_base &= ~(s3->linear_size - 1);
+            mem_mapping_set_addr(&s3->linear_mapping, s3->linear_base, s3->linear_size);
+        } else if (s3->linear_mapping.enable)
+            mem_mapping_disable(&s3->linear_mapping);
+        svga->fb_only = enabled;
+        return;
+    }
 
     if (s3->pci && !(s3->pci_regs[PCI_REG_COMMAND] & PCI_COMMAND_MEM)) {
         mem_mapping_disable(&svga->mapping);
@@ -5711,34 +5763,7 @@ s3_updatemapping(s3_t *s3)
             /*Linear framebuffer*/
             mem_mapping_disable(&svga->mapping);
 
-            switch (svga->crtc[0x58] & 0x03) {
-                case 0: /*64k*/
-                    s3->linear_size = 0x10000;
-                    break;
-                case 1: /*1mb*/
-                    s3->linear_size = 0x100000;
-                    break;
-                case 2: /*2mb*/
-                    s3->linear_size = 0x200000;
-                    break;
-                case 3: /*8mb*/
-                    switch (s3->chip) { /* Not on video cards that don't support 4MB*/
-                        case S3_TRIO64:
-                        case S3_TRIO64V:
-                        case S3_TRIO64V2:
-                        case S3_86C928:
-                        case S3_86C928PCI:
-                            s3->linear_size = 0x400000;
-                            break;
-                        default:
-                            s3->linear_size = 0x800000;
-                            break;
-                    }
-                    break;
-
-                default:
-                    break;
-            }
+            s3->linear_size = s3_linear_window_size(s3);
             s3->linear_base &= ~(s3->linear_size - 1);
             s3_log("First LinearBase update=%x, size=%x, mmio1=%02x, mmio2=%02x, mapenable=%x.\n", s3->linear_base, s3->linear_size, svga->crtc[0x53] & 0x10, s3->accel.advfunc_cntl & 0x20, svga->mapping.enable);
             if ((s3->linear_base == 0xa0000) || (s3->linear_size == 0x10000)) {
@@ -6039,51 +6064,27 @@ s3_accel_in(uint16_t port, void *priv)
                 if (!s3->blitter_busy)
                     wake_fifo_thread(s3);
 
-                if (!FIFO_EMPTY || s3->force_busy)
-                    temp |= 0x02; /*Hardware busy*/
+                if (!FIFO_EMPTY)
+                    temp |= 0x02; /* Hardware busy */
                 else
-                    temp |= 0x04; /*FIFO empty*/
-
-                s3->force_busy = 0;
+                    temp |= 0x04; /* FIFO empty */
 
                 if (s3->chip >= S3_VISION964) {
                     if (FIFO_FULL)
                         temp |= 0xf8; /*FIFO full*/
                 }
-
-                if (s3->data_available) {
-                    temp |= 0x01; /*Read Data available*/
-                    s3->data_available = 0;
-                }
             } else {
-                if (s3->force_busy)
-                    temp |= 0x02; /*Hardware busy*/
-                else {
-                    switch (s3->accel.cmd >> 13) { /*Some drivers may not set FIFO on but may still turn FIFO empty bits on!*/
-                        case 0:
-                        case 1:
-                            temp |= 0x04;
-                            break;
-                        case 2:
-                        case 6:
-                        case 7:
-                            if (s3->accel.cmd & 0x100) {
-                                if (s3->accel.sy < 0)
-                                    temp |= 0x04;
-                            } else
-                                temp |= 0x04;
-                            break;
-
-                        default:
-                            break;
-                    }
-                }
-
+                /* Synchronous command writes leave no entries in the FIFO,
+                 * even while the engine waits for host transfer data. */
+                temp |= 0x04;
+            }
+            if (s3->force_busy) {
+                temp |= 0x02;
                 s3->force_busy = 0;
-                if (s3->data_available) {
-                    temp |= 0x01; /*Read Data available*/
-                    s3->data_available = 0;
-                }
+            }
+            if (s3->data_available) {
+                temp |= 0x01;
+                s3->data_available = 0;
             }
             s3_log("Read port=%04x, val=%02x.\n", port, temp);
             return temp;
@@ -10992,6 +10993,121 @@ s3_reset(void *priv)
         s3_log("NULL reset.\n");
 }
 
+/* XFree86 3.3.6, XF98_NECS3 _necportconvert(): VGA registers start
+ * at 1B0h, and each 8514 register pair occupies a four-byte slot. */
+static uint16_t
+pc98_accel_port(unsigned off)
+{
+    unsigned slot = off & ~3u;
+    if ((slot >= 0x240 && slot <= 0x248) ||
+        (slot >= 0x280 && slot <= 0x2bc) || slot == 0x2e0)
+        return (uint16_t) (((slot - 0x200 + 2) << 8) | (0xe8 + (off & 3)));
+    return 0;
+}
+
+static uint8_t
+pc98_s3_readb(uint32_t addr, void *priv)
+{
+    unsigned off = addr & 0xfff;
+    if (off >= 0x1b0 && off <= 0x1df)
+        return s3_in(off + 0x200, priv);
+    uint16_t port = pc98_accel_port(off);
+    return port ? s3_accel_in(port, priv) : 0xff;
+}
+
+static void
+pc98_s3_writeb(uint32_t addr, uint8_t val, void *priv)
+{
+    unsigned off = addr & 0xfff;
+    /* NEC's ACCMXX driver streams host pixels through the upper half of
+     * the aperture, in addition to the PIX_TRANS register at 02E0h. */
+    if (off >= 0x800) {
+        s3_accel_write(off, val, priv);
+    } else if (off >= 0x1b0 && off <= 0x1df) {
+        s3_t *s3 = priv;
+        s3_out(off + 0x200, val, s3);
+        /* Generic VGA GC6 writes can re-enable the ISA banked aperture. */
+        if (s3->svga.mapping.enable)
+            mem_mapping_disable(&s3->svga.mapping);
+    } else {
+        uint16_t port = pc98_accel_port(off);
+        if (port)
+            s3_accel_out(port, val, priv);
+    }
+}
+
+static uint16_t
+pc98_s3_readw(uint32_t addr, void *priv)
+{
+    if ((addr & 0xfff) == 0x2e0)
+        return s3_accel_in_w(0xe2e8, priv);
+    uint16_t low = pc98_s3_readb(addr, priv);
+    return low | ((uint16_t) pc98_s3_readb(addr + 1, priv) << 8);
+}
+
+static void
+pc98_s3_writew(uint32_t addr, uint16_t val, void *priv)
+{
+    unsigned off = addr & 0xfff;
+    if (off >= 0x800)
+        s3_accel_write_w(off, val, priv);
+    else if (off == 0x298 || off == 0x29c || off == 0x2b0 || off == 0x2e0)
+        s3_accel_out_w(pc98_accel_port(off), val, priv);
+    else {
+        pc98_s3_writeb(addr, (uint8_t) val, priv);
+        pc98_s3_writeb(addr + 1, val >> 8, priv);
+    }
+}
+
+static uint32_t
+pc98_s3_readl(uint32_t addr, void *priv)
+{
+    if ((addr & 0xfff) == 0x2e0)
+        return s3_accel_in_l(0xe2e8, priv);
+    uint32_t low = pc98_s3_readw(addr, priv);
+    return low | ((uint32_t) pc98_s3_readw(addr + 2, priv) << 16);
+}
+
+static void
+pc98_s3_writel(uint32_t addr, uint32_t val, void *priv)
+{
+    unsigned off = addr & 0xfff;
+    if (off >= 0x800)
+        s3_accel_write_l(off, val, priv);
+    else if (off == 0x2e0 || off == 0x2b0)
+        s3_accel_out_l(pc98_accel_port(off), val, priv);
+    else {
+        pc98_s3_writew(addr, (uint16_t) val, priv);
+        pc98_s3_writew(addr + 2, val >> 16, priv);
+    }
+}
+
+void
+s3_pc98_init_window(void *gpu, mem_mapping_t *map)
+{
+    mem_mapping_add(map, 0, 0, pc98_s3_readb, pc98_s3_readw, pc98_s3_readl,
+                    pc98_s3_writeb, pc98_s3_writew, pc98_s3_writel,
+                    NULL, MEM_MAPPING_EXTERNAL, gpu);
+}
+
+void
+s3_pc98_set_window_prefix(void *gpu, uint32_t prefix)
+{
+    s3_t *s3 = gpu;
+    if (s3->pc98_window_prefix == prefix)
+        return;
+
+    s3->pc98_window_prefix = prefix;
+    s3_updatemapping(s3);
+}
+
+void
+s3_pc98_select_output(void *gpu, bool selected)
+{
+    s3_t *s3 = gpu;
+    svga_set_override(&s3->svga, !selected);
+}
+
 static uint16_t
 s3_calc_crc16(const int ndata, const uint16_t *data)
 {
@@ -11031,6 +11147,10 @@ s3_init(const device_t *info)
                                 0x0000000000000000ULL;
 
     switch (s3->card_type) {
+        case S3_PC9821AP2:
+            bios_fn = NULL;
+            chip    = S3_86C928;
+            break;
         case S3_ORCHID_86C911:
             bios_fn = ROM_ORCHID_86C911;
             chip    = S3_86C911;
@@ -11404,7 +11524,7 @@ s3_init(const device_t *info)
             return NULL;
     }
 
-    vram = device_get_config_int("memory");
+    vram = (s3->card_type == S3_PC9821AP2) ? 1 : device_get_config_int("memory");
 
     video_clamp_vram(bios_flags, &vram);
 
@@ -11428,7 +11548,7 @@ s3_init(const device_t *info)
     }
 
     s3->pci = !!(info->flags & DEVICE_PCI);
-    s3->vlb = !!(info->flags & DEVICE_VLB);
+    s3->vlb = !!(info->flags & DEVICE_VLB) || s3->card_type == S3_PC9821AP2;
 
 
     mem_mapping_add(&s3->linear_mapping, 0, 0,
@@ -11484,6 +11604,10 @@ s3_init(const device_t *info)
     mem_mapping_set_handler(&svga->mapping, s3_read, s3_readw, s3_readl, s3_write, s3_writew, s3_writel);
     mem_debug_add(s3_read, s3_write, s3_debug_ptr);
     mem_mapping_set_p(&svga->mapping, s3);
+    if (s3->card_type == S3_PC9821AP2) {
+        svga->priv_parent = s3; /* Mono/color port decoding is inside the NEC window. */
+        mem_mapping_disable(&svga->mapping);
+    }
 
     svga->hwcursor.cur_ysize = 64;
 
@@ -11743,6 +11867,29 @@ s3_init(const device_t *info)
             s3->ramdac_type   = SC1502X;
             svga->clock_gen   = device_add(&av9194_device);
             svga->getclock    = av9194_getclock;
+            break;
+
+        case S3_PC9821AP2:
+            /* XFree86 Cards98 identifies the Ap2's Sierra SC15025 and the
+             * fixed AV9194-compatible clock table. NEC's ACCMXX driver
+             * assumes eight-bit palette components on the G8PHH daughterboard. */
+            svga->decode_mask = vram_size - 1;
+            s3->id = s3->id_ext = 0x91;
+            svga->ramdac = device_add(&sc1502x_ramdac_device);
+            s3->ramdac_type = SC1502X;
+            svga->clock_gen = device_add(&av9194_device);
+            svga->getclock = av9194_getclock;
+            /* Initialize Sierra auxiliary control bit 0 using the DAC's
+             * command sequence and leave normal VGA palette access selected. */
+            (void) sc1502x_ramdac_in(0x3c7, svga->ramdac, svga);
+            for (unsigned i = 0; i < 4; i++)
+                (void) sc1502x_ramdac_in(0x3c6, svga->ramdac, svga);
+            sc1502x_ramdac_out(0x3c6, 0x10, svga->ramdac, svga);
+            sc1502x_ramdac_out(0x3c7, 0x08, svga->ramdac, svga);
+            sc1502x_ramdac_out(0x3c8, 0x01, svga->ramdac, svga);
+            sc1502x_ramdac_out(0x3c6, 0x00, svga->ramdac, svga);
+            svga_recalctimings(svga);
+            svga_set_override(svga, 1);
             break;
 
         case S3_ELSAWIN1K_86C928:
@@ -12143,6 +12290,9 @@ static void
 s3_close(void *priv)
 {
     s3_t *s3 = (s3_t *) priv;
+
+    if (s3->card_type == S3_PC9821AP2 && s3->linear_mapping.enable)
+        mem_mapping_disable(&s3->linear_mapping);
 
     s3->fifo_thread_run = 0;
     thread_set_event(s3->wake_fifo_thread);
@@ -13829,6 +13979,18 @@ const device_t s3_86c928_isa_device = {
     .speed_changed = s3_speed_changed,
     .force_redraw  = s3_force_redraw,
     .config        = s3_86c928_isa_config
+};
+
+const device_t s3_pc9821ap2_device = {
+    .name          = "NEC PC-9821Ap2 G8PHH S3 daughterboard (86C928)",
+    .internal_name = "s3_pc9821ap2",
+    .flags         = DEVICE_ONBOARD,
+    .local         = S3_PC9821AP2,
+    .init          = s3_init,
+    .close         = s3_close,
+    .reset         = s3_reset,
+    .speed_changed = s3_speed_changed,
+    .force_redraw  = s3_force_redraw
 };
 
 const device_t s3_86c928_vlb_device = {

@@ -2458,6 +2458,9 @@ dma_pc98_write(uint16_t addr, uint8_t val, void *priv)
     dma_write((addr >> 1) & 0x0f, val, priv);
 }
 
+static uint8_t dma_pc98_autoinc_mask[4];
+static uint8_t dma_pc98_ext_enable[4];
+
 void
 dma_init_pc98(void)
 {
@@ -2465,6 +2468,8 @@ dma_init_pc98(void)
     dma_ps2.is_ps2                 = 0;
     dma_eisa                       = 0;
     dma_sg_count_mask              = 0x0000fffe;
+    memset(dma_pc98_autoinc_mask, 0, sizeof(dma_pc98_autoinc_mask));
+    memset(dma_pc98_ext_enable, 0, sizeof(dma_pc98_ext_enable));
     dma_reset();
 
     /* VX-class machines latch all eight page bits, but normally mask A23-A20.
@@ -2476,11 +2481,18 @@ dma_init_pc98(void)
                       dma_pc98_write, NULL, NULL, NULL);
 }
 
+/* Replace the page bits (A16 and up) of both the base and current addresses
+ * with an already-combined page value. */
+void
+dma_set_page_address(int channel, uint32_t page_addr)
+{
+    dma[channel].ab = (dma[channel].ab & 0x0000ffffu) | page_addr;
+    dma[channel].ac = (dma[channel].ac & 0x0000ffffu) | page_addr;
+}
+
 /* PC-9801VM/VX port 29h extends the 8237 page register on 286-class
  * machines.  At a 64 KiB address wrap it can increment either nibble (or the
  * full byte) of the selected channel's page register. */
-static uint8_t dma_pc98_autoinc_mask[4];
-
 void
 dma_set_pc98_autoinc(uint8_t channel, uint8_t mode)
 {
@@ -2488,6 +2500,13 @@ dma_set_pc98_autoinc(uint8_t channel, uint8_t mode)
 
     if (channel < 4)
         dma_pc98_autoinc_mask[channel] = masks[mode & 3];
+}
+
+void
+dma_set_pc98_ext_ctrl(uint8_t channel, uint8_t enable)
+{
+    if (channel < 4)
+        dma_pc98_ext_enable[channel] = enable ? 1 : 0;
 }
 
 static void
@@ -2512,9 +2531,9 @@ dma_pc98_adjust_page(int channel, uint32_t old_ac)
     if (!wrapped)
         return;
 
-    page      = dev->page_l;
-    add       = (dev->mode & 0x20) ? 0xff : 0x01;
-    page      = (uint8_t) ((page & (uint8_t) ~mask) + ((page + add) & mask));
+    const uint8_t old_page = dev->page_l;
+    add                  = (dev->mode & 0x20) ? 0xff : 0x01;
+    page                 = (uint8_t) ((old_page & (uint8_t) ~mask) + ((old_page + add) & mask));
     dev->page = dev->page_l = page;
 
     /* The page register is an external latch.  Keep its complete read-back
@@ -2523,8 +2542,18 @@ dma_pc98_adjust_page(int channel, uint32_t old_ac)
      * first-byte corruption at every 64 KiB auto-increment boundary.  AB also
      * carries the page latch in 86Box's combined-address representation, so it
      * must follow the latch as well (notably for 8237 auto-init reloads). */
-    {
-        const uint32_t page_addr = (((uint32_t) page << 16) & dma_mask);
+    if (dma_pc98_ext_enable[channel]) {
+        if (mask == 0xff) {
+            if (!(dev->mode & 0x20) && (old_page == 0xff))
+                dev->page_h = (uint8_t) (dev->page_h + 1u);
+            else if ((dev->mode & 0x20) && (old_page == 0x00))
+                dev->page_h = (uint8_t) (dev->page_h - 1u);
+        }
+        const uint32_t page_addr = ((((uint32_t) dev->page_h << 24) | ((uint32_t) page << 16)) & dma_mask);
+        dev->ab                  = (dev->ab & 0x0000ffffu) | page_addr;
+        dev->ac                  = (dev->ac & 0x0000ffffu) | page_addr;
+    } else {
+        const uint32_t page_addr = ((((uint32_t) page << 16) & dma_mask) & 0x00ffffffu);
         dev->ab                  = (dev->ab & 0x0000ffffu) | page_addr;
         dev->ac                  = (dev->ac & 0x0000ffffu) | page_addr;
     }

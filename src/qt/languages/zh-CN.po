@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-08 07:25+0000\n"
+"PO-Revision-Date: 2026-12-08 13:25+0000\n"
 "Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
@@ -1703,6 +1703,24 @@ msgstr "高级"
 
 msgid "Compatibility"
 msgstr "兼容性"
+
+msgid "Host keyboard mapping"
+msgstr "主机键盘映射"
+
+msgid "PC-98 key positions"
+msgstr "PC-98 键位"
+
+msgid "US ANSI symbols (PC-98 keymap)"
+msgstr "US ANSI 符号 (PC-98 键位图)"
+
+msgid "US ANSI symbols (Plamo Linux)"
+msgstr "US ANSI 符号 (Plamo Linux)"
+
+msgid "Initialize memory switch on boot (SW3)"
+msgstr "启动时初始化内存开关 (SW3)"
+
+msgid "Onboard 26K sound (SW7)"
+msgstr "板载 26K 声卡 (SW7)"
 
 msgid "Floppy port switching (SW3-1)"
 msgstr "软驱端口切换 (SW3-1)"
@@ -6111,4 +6129,91 @@ msgid "0% (black)"
 msgstr "0% (黑)"
 
 msgid "OpenAL Soft on %1"
+msgstr "%1 上的 OpenAL Soft"
+
+msgid "Hardware Monitor"
+msgstr ""
+
+msgid "Generic"
+msgstr ""
+
+msgid "RS-MIDI Sound Module"
+msgstr ""
+
+msgid "Computer interface"
+msgstr ""
+
+msgid "Any bit rate"
+msgstr ""
+
+msgid "PC-1 (31250 bps, NEC PC-9800)"
+msgstr ""
+
+msgid "PC-2 (38400 bps, IBM PC/AT)"
+msgstr ""
+
+msgid "PC-9861K serial board"
+msgstr ""
+
+msgid "Channel 2 (COM2) interrupt"
+msgstr ""
+
+msgid "Channel 2 (COM2) bit rate"
+msgstr ""
+
+msgid "Channel 3 (COM3) interrupt"
+msgstr ""
+
+msgid "Channel 3 (COM3) bit rate"
+msgstr ""
+
+msgid "INT0 (IRQ 3)"
+msgstr ""
+
+msgid "INT1 (IRQ 5)"
+msgstr ""
+
+msgid "INT2 (IRQ 6)"
+msgstr ""
+
+msgid "INT3 (IRQ 9)"
+msgstr ""
+
+msgid "INT41 (IRQ 10)"
+msgstr ""
+
+msgid "INT5 (IRQ 12)"
+msgstr ""
+
+msgid "INT6 (IRQ 13)"
+msgstr ""
+
+msgid "75 bps"
+msgstr ""
+
+msgid "150 bps"
+msgstr ""
+
+msgid "300 bps"
+msgstr ""
+
+msgid "600 bps"
+msgstr ""
+
+msgid "1200 bps"
+msgstr ""
+
+msgid "2400 bps"
+msgstr ""
+
+msgid "4800 bps"
+msgstr ""
+
+msgid "9600 bps"
+msgstr ""
+
+msgid "19200 bps"
+msgstr ""
+
+msgid "38400 bps"
 msgstr ""

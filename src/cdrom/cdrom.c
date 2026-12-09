@@ -1801,6 +1801,16 @@ cdrom_seek_time(const cdrom_t *dev)
            ((cdrom_get_long_seek(dev) * ((double) diff)) / sd);
 }
 
+/* Seek time in us to reach the given LBA from the current head position. Call
+   before cdrom_seek(), which moves the head position. */
+double
+cdrom_seek_time_to(cdrom_t *dev, const uint32_t lba)
+{
+    dev->seek_diff = (lba > dev->seek_pos) ? (lba - dev->seek_pos) : (dev->seek_pos - lba);
+
+    return cdrom_seek_time(dev);
+}
+
 void
 cdrom_stop(cdrom_t *dev)
 {
