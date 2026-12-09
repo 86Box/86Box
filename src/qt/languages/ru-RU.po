@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-09 18:46+0000\n"
+"PO-Revision-Date: 2026-12-09 18:52+0000\n"
 "Last-Translator: Alexander Babikov <lemondrops358@gmail.com>\n"
 "Language-Team: Russian <https://weblate.86box.net/projects/86box/86box/ru/>\n"
 "Language: ru-RU\n"
@@ -2738,7 +2738,7 @@ msgid "PS/55 Keyboard"
 msgstr "Клавиатура PS/55"
 
 msgid "USB Keyboard"
-msgstr ""
+msgstr "Клавиатура USB"
 
 msgid "Keys"
 msgstr "Клавиши"
@@ -2771,13 +2771,13 @@ msgid "PS/2 QuickPort Mouse"
 msgstr "Мышь PS/2 QuickPort"
 
 msgid "USB Mouse"
-msgstr ""
+msgstr "Мышь USB"
 
 msgid "3M MicroTouch (Serial)"
 msgstr "3M MicroTouch (последовательный)"
 
 msgid "USB Tablet"
-msgstr ""
+msgstr "USB-планшет"
 
 msgid "Default Baud rate"
 msgstr "Скорость передачи данных по умолчанию"
@@ -2804,7 +2804,7 @@ msgid "System MIDI"
 msgstr "Системный MIDI"
 
 msgid "USB Speaker"
-msgstr ""
+msgstr "USB-динамик"
 
 msgid "MIDI Input Device"
 msgstr "Устройство ввода MIDI"
@@ -4444,7 +4444,7 @@ msgid "Software-initiated poweroff device (IBM 5140)"
 msgstr "Программный выключатель питания (IBM 5140)"
 
 msgid "Memory &viewer"
-msgstr ""
+msgstr "Просмотр пам&яти"
 
 msgid "The emulator is busy; the memory view was not updated."
 msgstr ""
@@ -5008,7 +5008,7 @@ msgid "Other removable devices…"
 msgstr ""
 
 msgid "4-port USB 1.1 hub"
-msgstr ""
+msgstr "Хаб USB 1.1 на 4 порта"
 
 msgid "USB Mass Storage"
 msgstr ""
@@ -5086,10 +5086,10 @@ msgid "%1 already exists. Replace it?"
 msgstr ""
 
 msgid "USB port %1 (%2)"
-msgstr ""
+msgstr "USB-порт %1 (%2)"
 
 msgid "USB port"
-msgstr ""
+msgstr "USB-порт"
 
 msgid "%1 (write-protected)"
 msgstr ""
