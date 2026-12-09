@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-09 13:33+0000\n"
+"PO-Revision-Date: 2026-12-09 19:54+0000\n"
 "Last-Translator: Broifonn_9 <molodchina812@gmail.com>\n"
 "Language-Team: Ukrainian <https://weblate.86box.net/projects/86box/86box/uk/>"
 "\n"
@@ -775,7 +775,7 @@ msgid "FM synth driver:"
 msgstr "Драйвер FM-синтезатора:"
 
 msgid "C/MS synth driver:"
-msgstr ""
+msgstr "Драйвер синтезатора C/MS:"
 
 msgid "Nuked (more accurate)"
 msgstr "Nuked (точніший)"
@@ -784,10 +784,10 @@ msgid "YMFM (faster)"
 msgstr "YMFM (швидший)"
 
 msgid "SAASound (more accurate)"
-msgstr ""
+msgstr "SAASound (точніший)"
 
 msgid "Legacy"
-msgstr ""
+msgstr "Застарілий"
 
 msgid "FM Radio Stations"
 msgstr "Радіостанції FM"
@@ -1793,7 +1793,7 @@ msgid "Onboard 26K sound (SW7)"
 msgstr "Вбудований 26K-звук (SW7)"
 
 msgid "Onboard: %1"
-msgstr ""
+msgstr "Вбудований: %1"
 
 msgid "Floppy port switching (SW3-1)"
 msgstr "Перемикання порту дисковода гнучких дисків (SW3-1)"
@@ -6139,10 +6139,10 @@ msgid "Debug: draw a marker tile at the frame origin"
 msgstr ""
 
 msgid "Logging"
-msgstr ""
+msgstr "Запис у журнал"
 
 msgid "Summary and speed every 100 frames"
-msgstr ""
+msgstr "Зведення та прискорити кожні 100 кадрів"
 
 msgid "Every render and interrupt"
 msgstr "Кожні рендер та переривання"
