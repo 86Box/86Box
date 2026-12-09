@@ -287,6 +287,18 @@ vectors_reset_state(rage128_t *dev)
     check32("MM_DATA reads indexed register", rd(dev, RAGE128_MM_DATA), 0x11223344);
     wr(dev, RAGE128_MM_INDEX, RAGE128_MM_DATA);
     check32("MM_DATA self-reference reads 0", rd(dev, RAGE128_MM_DATA), 0);
+    /* The indexed register address wraps at the 8 KB register aperture,
+       as a direct BAR2 access does: 0x2010 and 0x4010 reach 0x0010, and
+       0x2004 is MM_DATA itself. */
+    wr(dev, RAGE128_BIOS_0_SCRATCH, 0x11223344);
+    wr(dev, RAGE128_MM_INDEX, 0x2000 | RAGE128_BIOS_0_SCRATCH);
+    check32("MM_INDEX 0x2010 reads BIOS_0_SCRATCH", rd(dev, RAGE128_MM_DATA), 0x11223344);
+    wr(dev, RAGE128_MM_DATA, 0xa5a5a5a5);
+    check32("MM_INDEX 0x2010 writes BIOS_0_SCRATCH", rd(dev, RAGE128_BIOS_0_SCRATCH), 0xa5a5a5a5);
+    wr(dev, RAGE128_MM_INDEX, 0x4000 | RAGE128_BIOS_0_SCRATCH);
+    check32("MM_INDEX 0x4010 reads BIOS_0_SCRATCH", rd(dev, RAGE128_MM_DATA), 0xa5a5a5a5);
+    wr(dev, RAGE128_MM_INDEX, 0x2000 | RAGE128_MM_DATA);
+    check32("MM_INDEX 0x2004 is a self-reference, reads 0", rd(dev, RAGE128_MM_DATA), 0);
     wr(dev, RAGE128_MM_INDEX, RAGE128_MM_INDEX_MM_APER | 0x00300400);
     wr(dev, RAGE128_MM_DATA, 0xa5a5c3c3);
     check32("MM_APER=1 write lands in VRAM",

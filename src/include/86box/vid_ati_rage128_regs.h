@@ -160,6 +160,13 @@
    p. 3-191 / PDF 209). MM_DATA then reads or writes that location. */
 #define RAGE128_MM_INDEX_MM_APER 0x80000000
 #define RAGE128_MM_INDEX_MM_ADDR 0x07fffffc
+/* In register mode MM_ADDR wraps at the size of one register aperture,
+   0x2000 bytes (RRG: CONFIG_REG_APER_SIZE, p. 3-202 / PDF 220), whose
+   last register group ends at 1FFFh (RRG: Description of Mapped Memory
+   Apertures, Table 2-1, p. 2-5 / PDF 15). A Rage 128 GL card wraps the
+   indexed address there, the same wrap a direct access through the
+   register aperture takes. */
+#define RAGE128_MM_INDEX_REG_MASK 0x00001ffc
 
 /* Clock control index/data pair, the way into the PLL register file
    (RRG: CLOCK_CNTL_INDEX, p. 3-86 / PDF 104). PLL_WR_EN must be set for
