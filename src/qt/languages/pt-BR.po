@@ -747,11 +747,20 @@ msgstr "Usar som FLOAT32"
 msgid "FM synth driver:"
 msgstr "Driver de sintetizador FM:"
 
+msgid "C/MS synth driver:"
+msgstr ""
+
 msgid "Nuked (more accurate)"
 msgstr "Nuked (mais preciso)"
 
 msgid "YMFM (faster)"
 msgstr "YMFM (mais rápido)"
+
+msgid "SAASound (more accurate)"
+msgstr ""
+
+msgid "Legacy"
+msgstr ""
 
 msgid "FM Radio Stations"
 msgstr "Estações de Rádio FM"

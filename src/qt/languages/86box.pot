@@ -738,10 +738,19 @@ msgstr ""
 msgid "FM synth driver:"
 msgstr ""
 
+msgid "C/MS synth driver:"
+msgstr ""
+
 msgid "Nuked (more accurate)"
 msgstr ""
 
 msgid "YMFM (faster)"
+msgstr ""
+
+msgid "SAASound (more accurate)"
+msgstr ""
+
+msgid "Legacy"
 msgstr ""
 
 msgid "FM Radio Stations"

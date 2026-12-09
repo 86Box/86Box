@@ -746,11 +746,20 @@ msgstr "Koristi FLOAT32 za zvuk"
 msgid "FM synth driver:"
 msgstr "Drajver za FM sintisajzer:"
 
+msgid "C/MS synth driver:"
+msgstr ""
+
 msgid "Nuked (more accurate)"
 msgstr "Nuked (precizniji)"
 
 msgid "YMFM (faster)"
 msgstr "YMFM (brži)"
+
+msgid "SAASound (more accurate)"
+msgstr ""
+
+msgid "Legacy"
+msgstr ""
 
 msgid "FM Radio Stations"
 msgstr ""

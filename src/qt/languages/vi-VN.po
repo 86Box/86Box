@@ -745,11 +745,20 @@ msgstr "Dùng âm FLOAT32"
 msgid "FM synth driver:"
 msgstr "Driver bộ tổng hợp âm FM:"
 
+msgid "C/MS synth driver:"
+msgstr ""
+
 msgid "Nuked (more accurate)"
 msgstr "Nuked (chính xác hơn)"
 
 msgid "YMFM (faster)"
 msgstr "YMFM (nhanh hơn)"
+
+msgid "SAASound (more accurate)"
+msgstr ""
+
+msgid "Legacy"
+msgstr ""
 
 msgid "FM Radio Stations"
 msgstr ""

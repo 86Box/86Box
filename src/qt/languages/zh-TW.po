@@ -751,11 +751,20 @@ msgstr "使用單精度浮點 (FLOAT32) 音訊"
 msgid "FM synth driver:"
 msgstr "FM 合成驅動器:"
 
+msgid "C/MS synth driver:"
+msgstr ""
+
 msgid "Nuked (more accurate)"
 msgstr "Nuked (更準確)"
 
 msgid "YMFM (faster)"
 msgstr "YMFM (更快)"
+
+msgid "SAASound (more accurate)"
+msgstr ""
+
+msgid "Legacy"
+msgstr ""
 
 msgid "FM Radio Stations"
 msgstr "FM 廣播電台"

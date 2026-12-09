@@ -744,11 +744,20 @@ msgstr "Použít zvuk FLOAT32"
 msgid "FM synth driver:"
 msgstr "Ovladač syntezátoru FM:"
 
+msgid "C/MS synth driver:"
+msgstr ""
+
 msgid "Nuked (more accurate)"
 msgstr "Nuked (přesnější)"
 
 msgid "YMFM (faster)"
 msgstr "YMFM (rychlejší)"
+
+msgid "SAASound (more accurate)"
+msgstr ""
+
+msgid "Legacy"
+msgstr ""
 
 msgid "FM Radio Stations"
 msgstr ""

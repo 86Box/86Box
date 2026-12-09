@@ -745,11 +745,20 @@ msgstr "Bruk FLOAT32-lyd"
 msgid "FM synth driver:"
 msgstr "FM-synth-driver:"
 
+msgid "C/MS synth driver:"
+msgstr ""
+
 msgid "Nuked (more accurate)"
 msgstr "Nuked (mer nøyaktig)"
 
 msgid "YMFM (faster)"
 msgstr "YMFM (raskere)"
+
+msgid "SAASound (more accurate)"
+msgstr ""
+
+msgid "Legacy"
+msgstr ""
 
 msgid "FM Radio Stations"
 msgstr ""

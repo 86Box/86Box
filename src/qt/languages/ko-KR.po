@@ -744,11 +744,20 @@ msgstr "FLOAT32 사운드 사용"
 msgid "FM synth driver:"
 msgstr "FM 신디사이저 드라이버:"
 
+msgid "C/MS synth driver:"
+msgstr ""
+
 msgid "Nuked (more accurate)"
 msgstr "Nuked(정확도 높음)"
 
 msgid "YMFM (faster)"
 msgstr "YMFM(속도 우선)"
+
+msgid "SAASound (more accurate)"
+msgstr ""
+
+msgid "Legacy"
+msgstr ""
 
 msgid "FM Radio Stations"
 msgstr ""

@@ -770,11 +770,20 @@ msgstr "Χρήση ήχου FLOAT32"
 msgid "FM synth driver:"
 msgstr "Οδηγός FM synth:"
 
+msgid "C/MS synth driver:"
+msgstr ""
+
 msgid "Nuked (more accurate)"
 msgstr "Nuked (πιο ακριβές)"
 
 msgid "YMFM (faster)"
 msgstr "YMFM (γρήγορο)"
+
+msgid "SAASound (more accurate)"
+msgstr ""
+
+msgid "Legacy"
+msgstr ""
 
 msgid "FM Radio Stations"
 msgstr "Ραδιοφωνικοί σταθμοί FM"

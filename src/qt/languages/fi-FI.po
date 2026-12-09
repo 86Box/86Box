@@ -744,11 +744,20 @@ msgstr "Käytä FLOAT32-ääntä"
 msgid "FM synth driver:"
 msgstr "FM-syntetisaattoriohjain:"
 
+msgid "C/MS synth driver:"
+msgstr ""
+
 msgid "Nuked (more accurate)"
 msgstr "Nuked (tarkempi)"
 
 msgid "YMFM (faster)"
 msgstr "YMFM (nopeampi)"
+
+msgid "SAASound (more accurate)"
+msgstr ""
+
+msgid "Legacy"
+msgstr ""
 
 msgid "FM Radio Stations"
 msgstr ""
