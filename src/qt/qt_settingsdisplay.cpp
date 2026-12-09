@@ -33,6 +33,7 @@ extern "C" {
 #include <86box/vid_8514a_device.h>
 #include <86box/vid_xga_device.h>
 #include <86box/vid_ps55da2.h>
+#include <86box/vid_pc98_wab.h>
 #include <86box/vid_ddc.h>
 #include <86box/vid_capture.h>
 #include <86box/vid_video_input.h>
@@ -76,6 +77,7 @@ SettingsDisplay::SettingsDisplay(QWidget *parent)
             updateVideoSelectors();
         });
         connect(videoConfigureButtons[slot], &QPushButton::clicked, this, [this, slot] { configureVideoCard(slot); });
+        connect(videoSelectors[slot], &QComboBox::currentTextChanged, videoSelectors[slot], &QComboBox::setToolTip);
     }
 
     ui->lineEditCustomEDID->setFilter(tr("EDID") % util::DlgFilter({ "bin", "dat", "edid", "txt" }) % tr("All files") % util::DlgFilter({ "*" }, true));
@@ -118,6 +120,7 @@ SettingsDisplay::SettingsDisplay(QWidget *parent)
     ui->checkBox8514->setChecked(ibm8514_standalone_enabled);
     ui->checkBoxXga->setChecked(xga_standalone_enabled);
     ui->checkBoxDa2->setChecked(da2_standalone_enabled);
+    ui->checkBoxWab->setChecked(pc98_wab_enabled);
 
     ui->comboBoxCaptureCard->addItem(tr("None"), CAPTURE_CARD_NONE);
     for (int card = CAPTURE_CARD_NONE + 1; card < CAPTURE_CARD_COUNT; ++card) {
@@ -236,6 +239,7 @@ SettingsDisplay::changed()
     has_changed  |= (ibm8514_standalone_enabled != (ui->checkBox8514->isChecked() ? 1 : 0));
     has_changed  |= (xga_standalone_enabled     != (ui->checkBoxXga->isChecked() ? 1 : 0));
     has_changed  |= (da2_standalone_enabled     != (ui->checkBoxDa2->isChecked() ? 1 : 0));
+    has_changed  |= (pc98_wab_enabled           != (ui->checkBoxWab->isChecked() ? 1 : 0));
     has_changed  |= (monitor_edid               != (ui->radioButtonCustom->isChecked() ? 1 : 0));
 
     has_changed  |= strcmp(monitor_edid_path, ui->lineEditCustomEDID->fileName().toUtf8().data());
@@ -248,6 +252,7 @@ SettingsDisplay::changed()
     has_changed  |= ibm8514_cfg_changed;
     has_changed  |= xga_cfg_changed;
     has_changed  |= ps55da2_cfg_changed;
+    has_changed  |= wab_cfg_changed;
 
     soft_changed |= (video_grayscale                != ui->comboBoxScreenType->currentData().toInt());
     soft_changed |= (video_graytype                 != ui->comboBoxConversionType->currentData().toInt());
@@ -336,6 +341,7 @@ SettingsDisplay::save(int soft)
     ibm8514_standalone_enabled = ui->checkBox8514->isChecked() ? 1 : 0;
     xga_standalone_enabled     = ui->checkBoxXga->isChecked() ? 1 : 0;
     da2_standalone_enabled     = ui->checkBoxDa2->isChecked() ? 1 : 0;
+    pc98_wab_enabled           = ui->checkBoxWab->isChecked() ? 1 : 0;
     monitor_edid               = ui->radioButtonCustom->isChecked() ? 1 : 0;
 
     strncpy(monitor_edid_path, ui->lineEditCustomEDID->fileName().toUtf8().data(), sizeof(monitor_edid_path) - 1);
@@ -401,6 +407,7 @@ SettingsDisplay::updateVideoSelectors()
         rows.commit();
         combo->setCurrentIndex(selectedRow);
         combo->setEnabled(slot == 0 ? !fixedVideo : combo->count() > 1);
+        combo->setToolTip(combo->currentText());
 
         const auto *device = videoCard[slot] == VID_INTERNAL
                                  ? machine_get_vid_device(machineId)
@@ -601,6 +608,18 @@ SettingsDisplay::on_pushButtonConfigureXga_clicked()
 }
 
 void
+SettingsDisplay::on_checkBoxWab_stateChanged(int state)
+{
+    ui->pushButtonConfigureWab->setEnabled(ui->checkBoxWab->isEnabled() && state == Qt::Checked);
+}
+
+void
+SettingsDisplay::on_pushButtonConfigureWab_clicked()
+{
+    wab_cfg_changed |= DeviceConfig::ConfigureDevice(&pc98_wab_device);
+}
+
+void
 SettingsDisplay::on_pushButtonConfigureDa2_clicked()
 {
     ps55da2_cfg_changed |= DeviceConfig::ConfigureDevice(&ps55da2_device);
@@ -615,6 +634,12 @@ SettingsDisplay::updateAccelerators()
     if (!machineHasPci)
         ui->checkBoxPowerVR->setChecked(false);
     ui->pushButtonConfigurePowerVR->setEnabled(machineHasPci && ui->checkBoxPowerVR->isChecked());
+
+    bool machineHasCbus = machine_has_bus(machineId, MACHINE_BUS_CBUS) > 0;
+    ui->checkBoxWab->setEnabled(machineHasCbus);
+    if (!machineHasCbus)
+        ui->checkBoxWab->setChecked(false);
+    ui->pushButtonConfigureWab->setEnabled(machineHasCbus && ui->checkBoxWab->isChecked());
 
     bool machineHasIsa16 = machine_has_bus(machineId, MACHINE_BUS_ISA16) > 0;
     bool machineHasMca   = machine_has_bus(machineId, MACHINE_BUS_MCA) > 0;

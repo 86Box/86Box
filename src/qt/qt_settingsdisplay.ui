@@ -73,7 +73,7 @@
            </widget>
           </item>
           <item row="0" column="1">
-           <widget class="QComboBox" name="comboBoxVideo">
+           <widget class="EditableElidingComboBox" name="comboBoxVideo">
             <property name="sizePolicy">
              <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
               <horstretch>0</horstretch>
@@ -81,7 +81,10 @@
              </sizepolicy>
             </property>
             <property name="sizeAdjustPolicy">
-             <enum>QComboBox::AdjustToContents</enum>
+             <enum>QComboBox::AdjustToMinimumContentsLengthWithIcon</enum>
+            </property>
+            <property name="minimumContentsLength">
+             <number>20</number>
             </property>
             <property name="maxVisibleItems">
              <number>30</number>
@@ -115,7 +118,7 @@
            </widget>
           </item>
           <item row="1" column="1">
-           <widget class="QComboBox" name="comboBoxVideoSecondary">
+           <widget class="EditableElidingComboBox" name="comboBoxVideoSecondary">
             <property name="sizePolicy">
              <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
               <horstretch>0</horstretch>
@@ -123,7 +126,10 @@
              </sizepolicy>
             </property>
             <property name="sizeAdjustPolicy">
-             <enum>QComboBox::AdjustToContents</enum>
+             <enum>QComboBox::AdjustToMinimumContentsLengthWithIcon</enum>
+            </property>
+            <property name="minimumContentsLength">
+             <number>20</number>
             </property>
             <property name="maxVisibleItems">
              <number>30</number>
@@ -287,13 +293,27 @@
            </widget>
           </item>
           <item row="8" column="0" colspan="2">
+           <widget class="QCheckBox" name="checkBoxWab">
+            <property name="text">
+             <string>PC-98 Window Accelerator Board</string>
+            </property>
+           </widget>
+          </item>
+          <item row="8" column="2">
+           <widget class="QPushButton" name="pushButtonConfigureWab">
+            <property name="text">
+             <string>Configure</string>
+            </property>
+           </widget>
+          </item>
+          <item row="9" column="0" colspan="2">
            <widget class="QCheckBox" name="checkBoxPowerVR">
             <property name="text">
              <string>PowerVR PCX1/PCX2 Graphics</string>
             </property>
            </widget>
           </item>
-          <item row="8" column="2">
+          <item row="9" column="2">
            <widget class="QPushButton" name="pushButtonConfigurePowerVR">
             <property name="text">
              <string>Configure</string>
@@ -659,6 +679,11 @@
 
  <customwidgets>
   <customwidget>
+   <class>EditableElidingComboBox</class>
+   <extends>QComboBox</extends>
+   <header>qt_elidingcombobox.hpp</header>
+  </customwidget>
+  <customwidget>
    <class>FileField</class>
    <extends>QWidget</extends>
    <header>qt_filefield.hpp</header>
@@ -687,6 +712,8 @@
   <tabstop>pushButtonConfigureXga</tabstop>
   <tabstop>checkBoxDa2</tabstop>
   <tabstop>pushButtonConfigureDa2</tabstop>
+  <tabstop>checkBoxWab</tabstop>
+  <tabstop>pushButtonConfigureWab</tabstop>
  </tabstops>
  <resources/>
  <connections/>

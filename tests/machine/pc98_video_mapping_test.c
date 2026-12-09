@@ -35,6 +35,15 @@ static int            timer_patch_option;
 static int            continuous_vrtc_option;
 static unsigned       timer_patch_errors;
 static int            wab_option, wab_selected, wab_installed;
+int                   pc98_wab_enabled;
+
+void
+video_set_override_handler(void *priv, void (*set_override)(void *, int))
+{
+    (void) priv;
+    (void) set_override;
+}
+
 static uint32_t       wab_prefix;
 const device_t        s3_pc9821ap2_device = { .internal_name = "s3_pc9821ap2" };
 static int            gpu_token;

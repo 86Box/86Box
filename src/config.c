@@ -946,6 +946,7 @@ load_video(void)
     xga_standalone_enabled           = !!ini_section_get_int(cat, "xga", 0);
     xga_active                       = xga_standalone_enabled;
     da2_standalone_enabled           = !!ini_section_get_int(cat, "da2", 0);
+    pc98_wab_enabled                = !!ini_section_get_int(cat, "pc98_wab", 0);
     show_second_monitors             = !!ini_section_get_int(cat, "show_second_monitors", 1);
     video_fullscreen_scale_maximized = !!ini_section_get_int(cat, "video_fullscreen_scale_maximized", 0);
 
@@ -4176,6 +4177,11 @@ save_video(void)
         ini_section_delete_var(cat, "da2");
     else
         ini_section_set_int(cat, "da2", da2_standalone_enabled);
+
+    if (pc98_wab_enabled == 0)
+        ini_section_delete_var(cat, "pc98_wab");
+    else
+        ini_section_set_int(cat, "pc98_wab", pc98_wab_enabled);
 
     for (int i = 1; i < GFXCARD_MAX; i++) {
         char key[32];

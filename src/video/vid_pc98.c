@@ -86,6 +86,7 @@ struct pc98_86box_t {
     uint8_t          override_cpu_type;
     uint8_t          raster_phase;
     uint8_t          need_resize;
+    uint8_t          output_override;
     void            *wab_gpu;
     mem_mapping_t    wab_map;
     uint8_t          wab_index;
@@ -1766,7 +1767,7 @@ pc98_scan_tick(void *priv)
 
     /* Sample display memory as the beam enters each active line. Writes to
      * an already scanned row must not redraw that row at frame end. */
-    if (!(d->wab_regs[3] & 2) && d->raster_line >= active_start && d->raster_line < active_end && d->monitor->target_buffer) {
+    if (!d->output_override && !(d->wab_regs[3] & 2) && d->raster_line >= active_start && d->raster_line < active_end && d->monitor->target_buffer) {
         unsigned interlace = !!(d->core.graph_gdc.mode & 0x08u);
         unsigned y         = (d->raster_line - active_start) << interlace;
         if (!y) {
@@ -1791,7 +1792,7 @@ pc98_present_frame(pc98_86box_t *d)
 {
     monitor_t *monitor = d->monitor;
 
-    if (d->wab_regs[3] & 2) {
+    if (d->output_override || (d->wab_regs[3] & 2)) {
         d->frame_no++;
         return 0;
     }
@@ -1827,6 +1828,19 @@ pc98_present_frame(pc98_86box_t *d)
     monitor->mon_bpp   = (d->core.has_pegc && d->core.pegc_palette_active) ? 8 : 4;
     d->frame_no++;
     return 1;
+}
+
+/* Pass-through output, using the same override interface as the Voodoo. */
+static void
+pc98_set_override(void *priv, int val)
+{
+    pc98_86box_t *d = priv;
+
+    if (d->output_override && !val) {
+        d->need_resize = 1;
+        video_force_resize_set_monitor(1, d->monitor);
+    }
+    d->output_override = !!val;
 }
 
 int
@@ -2078,12 +2092,13 @@ pc98_init(const device_t *info)
     video_inform_card(NULL, &pc98_timings, VIDEO_FLAG_TYPE_SPECIAL, d->monitor);
     d->need_resize = 1;
     pc98_active    = d; /* this device now owns the display; see pc98_scan_tick */
+    video_set_override_handler(d, pc98_set_override);
     d->vrtc_armed  = 1; /* The hardware produces one initial CRTV request. */
     timer_add(&d->scan_timer, pc98_scan_tick, d, 0);
     timer_add(&d->gdc_timer, pc98_gdc_tick, d, 0);
     pc98_arm_raster(d, 1000u);
 
-    if (d->core.model == PC98_MODEL_AP2 && device_get_config_int("onboard_s3")) {
+    if (d->core.model == PC98_MODEL_AP2 && !pc98_wab_enabled && device_get_config_int("onboard_s3")) {
         d->wab_gpu = device_add(&s3_pc9821ap2_device);
         if (d->wab_gpu) {
             s3_pc98_init_window(d->wab_gpu, &d->wab_map);
@@ -2106,9 +2121,10 @@ pc98_reset(void *priv)
 {
     pc98_86box_t *d = (pc98_86box_t *) priv;
 
-    d->ipl_bank     = 0;
-    d->flash_bank   = 0xffu;
-    d->need_resize  = 1;
+    d->ipl_bank        = 0;
+    d->flash_bank      = 0xffu;
+    d->need_resize     = 1;
+    d->output_override = 0;
     d->core.ems_selected = 0;
     memset(d->ems, 0, sizeof(d->ems));
 #if PC98_LOG_ENABLED
@@ -2147,8 +2163,10 @@ pc98_close(void *priv)
         pc98_memsw_save(d);
     timer_disable(&d->scan_timer);
     timer_disable(&d->gdc_timer);
-    if (pc98_active == d)
+    if (pc98_active == d) {
+        video_set_override_handler(NULL, NULL);
         pc98_active = NULL;
+    }
 
     if (d->core.model == PC98_MODEL_AP2)
         pc98_memsw_save(d);
