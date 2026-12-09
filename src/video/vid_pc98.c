@@ -110,6 +110,12 @@ struct pc98_86box_t {
     mem_mapping_t    ipl_reset_map;
     mem_mapping_t    ide_bios_map;
     pc98_plane_map_t plane_map[6];
+    /* BX4 BIOS shadow: the RAM hidden under C0000h-FFFFFh, reached through
+     * the 80000h-9FFFFh window (0461h) and shown at E8000h-FFFFFh by 053Dh. */
+    uint8_t         *shadow_ram;
+    uint8_t          window_bank;
+    uint8_t          ram_bios_ctrl;
+    mem_mapping_t    window_map;
 };
 
 static void pc98_gdc_sync(pc98_86box_t *d);
@@ -575,6 +581,128 @@ pc98_outw(uint16_t port, uint16_t val, void *priv)
     pc98_gdc_schedule(d);
 }
 
+/*
+ * BX4 BIOS shadow RAM.  There is no NEC documentation; this is what the ITF
+ * (logical bank 4) does with it:
+ *
+ *   F800:01D3  0461h <- 0Eh, then copies F800:0 (32 KiB) to 9800:0 and
+ *              E800:0 (64 KiB) to 8800:0: the 80000h-9FFFFh window now
+ *              reaches E0000h-FFFFFh, so this fills the RAM under the BIOS.
+ *   F800:0201  0461h <- 0Ch: the window reaches C0000h-DFFFFh (the IDE BIOS
+ *              is copied to D8000h when F0h reports an IDE drive).
+ *   F800:025B  053Dh <- 02h and the ITF checksums E800/F800 again: from now
+ *              on E8000h-FFFFFh read the RAM copy.  0461h <- 08h (F800:0265)
+ *              puts the window back on 80000h.
+ *   F800:19DA  0461h <- 0Eh, and the ITF patches the copy: 98E8:0010 is the
+ *              IDE drive mask the IDE BIOS later reads at F8E8:0010.
+ *
+ * So 0461h selects the window bank as (value & FEh) << 16, with 08h the
+ * identity mapping, and 053Dh bit 1 shows the RAM at E8000h-FFFFFh in place of
+ * the BIOS ROM whenever 043Dh selects the normal BIOS.  The other 053Dh bits
+ * (2, 4, 6) are stored but not modelled.  The RAM is kept apart from the
+ * 384 KiB hole backing that 86Box remaps to the top of memory.
+ */
+#define PC98_SHADOW_BASE       0x000c0000u
+#define PC98_SHADOW_SIZE       0x00040000u
+#define PC98_SHADOW_IPL_OFFSET (0x000e8000u - PC98_SHADOW_BASE)
+#define PC98_WINDOW_BASE       0x00080000u
+#define PC98_WINDOW_SIZE       0x00020000u
+#define PC98_WINDOW_IDENTITY   0x08u
+#define PC98_RAM_BIOS_E8000    0x02u
+
+static uint32_t
+pc98_window_target(const pc98_86box_t *d, uint32_t addr)
+{
+    return ((uint32_t) (d->window_bank & 0xfeu) << 16) + (addr & (PC98_WINDOW_SIZE - 1u));
+}
+
+static uint8_t
+window_rb(uint32_t addr, void *priv)
+{
+    const pc98_86box_t *d      = (const pc98_86box_t *) priv;
+    const uint32_t      target = pc98_window_target(d, addr);
+
+    if ((target >= PC98_SHADOW_BASE) && (target < PC98_SHADOW_BASE + PC98_SHADOW_SIZE))
+        return d->shadow_ram[target - PC98_SHADOW_BASE];
+    return mem_readb_phys(target);
+}
+
+static uint16_t
+window_rw(uint32_t addr, void *priv)
+{
+    return (uint16_t) (window_rb(addr, priv) | ((uint16_t) window_rb(addr + 1u, priv) << 8));
+}
+
+static uint32_t
+window_rl(uint32_t addr, void *priv)
+{
+    return (uint32_t) window_rw(addr, priv) | ((uint32_t) window_rw(addr + 2u, priv) << 16);
+}
+
+static void
+window_wb(uint32_t addr, uint8_t val, void *priv)
+{
+    pc98_86box_t  *d      = (pc98_86box_t *) priv;
+    const uint32_t target = pc98_window_target(d, addr);
+
+    if ((target >= PC98_SHADOW_BASE) && (target < PC98_SHADOW_BASE + PC98_SHADOW_SIZE))
+        d->shadow_ram[target - PC98_SHADOW_BASE] = val;
+    else
+        mem_writeb_phys(target, val);
+}
+
+static void
+window_ww(uint32_t addr, uint16_t val, void *priv)
+{
+    window_wb(addr, (uint8_t) val, priv);
+    window_wb(addr + 1u, (uint8_t) (val >> 8), priv);
+}
+
+static void
+window_wl(uint32_t addr, uint32_t val, void *priv)
+{
+    window_ww(addr, (uint16_t) val, priv);
+    window_ww(addr + 2u, (uint16_t) (val >> 16), priv);
+}
+
+static void
+window_bank_out(uint16_t port, uint8_t val, void *priv)
+{
+    pc98_86box_t *d = (pc98_86box_t *) priv;
+    (void) port;
+
+    d->window_bank = val;
+    if ((val & 0xfeu) == PC98_WINDOW_IDENTITY)
+        mem_mapping_disable(&d->window_map);
+    else
+        mem_mapping_enable(&d->window_map);
+    flushmmucache();
+}
+
+static uint8_t
+window_bank_in(uint16_t port, void *priv)
+{
+    (void) port;
+    return ((const pc98_86box_t *) priv)->window_bank;
+}
+
+static void
+ram_bios_out(uint16_t port, uint8_t val, void *priv)
+{
+    pc98_86box_t *d = (pc98_86box_t *) priv;
+    (void) port;
+
+    d->ram_bios_ctrl = val;
+    flushmmucache();
+}
+
+static uint8_t
+ram_bios_in(uint16_t port, void *priv)
+{
+    (void) port;
+    return ((const pc98_86box_t *) priv)->ram_bios_ctrl;
+}
+
 static uint8_t
 ipl_rb(uint32_t addr, void *priv)
 {
@@ -584,6 +712,8 @@ ipl_rb(uint32_t addr, void *priv)
         return 0xff;
     if (d->firmware_banks && d->flash_bank < 8 && off >= 0x10000u)
         return d->firmware_banks[d->flash_bank * PC98_BX4_BANK_SIZE + off - 0x10000u];
+    if (d->shadow_ram && d->ipl_bank && (d->ram_bios_ctrl & PC98_RAM_BIOS_E8000))
+        return d->shadow_ram[PC98_SHADOW_IPL_OFFSET + off];
     return d->ipl[(uint32_t) d->ipl_bank * PC98_IPL_WINDOW_SIZE + off];
 }
 
@@ -1950,7 +2080,11 @@ pc98_init(const device_t *info)
     }
 
     d->core.model = (pc98_model_t) info->local;
-    d->core.has_pegc = d->core.model == PC98_MODEL_AP2;
+    /* The BX4 has the PEGC too: its ITF turns on 256-colour mode (6Ah <- 07h,
+     * 21h), sets E0102h = 1 and tests 512 KiB of linear VRAM at F00000h
+     * (F800:1416, EXTENDED GVRAM ERROR if absent), and its BIOS switches to
+     * 256 colours itself (bank 6 offsets 6231h and 7D4Fh, BDA 054Dh bit 7). */
+    d->core.has_pegc = (d->core.model == PC98_MODEL_AP2) || (d->core.model == PC98_MODEL_BX4);
     if (d->core.model == PC98_MODEL_AP2)
         pc98_memsw_load(d);
 
@@ -2036,6 +2170,20 @@ pc98_init(const device_t *info)
         mem_mapping_add(&d->ipl_reset_map, 0xfffe8000u, PC98_IPL_WINDOW_SIZE,
                         ipl_rb, ipl_rw, ipl_rl, NULL, NULL, NULL,
                         NULL, MEM_MAPPING_EXTERNAL | MEM_MAPPING_ROM, d);
+
+    if (d->core.model == PC98_MODEL_BX4) {
+        d->shadow_ram = (uint8_t *) calloc(1, PC98_SHADOW_SIZE);
+        if (d->shadow_ram) {
+            d->window_bank = PC98_WINDOW_IDENTITY;
+            mem_mapping_add(&d->window_map, PC98_WINDOW_BASE, PC98_WINDOW_SIZE,
+                            window_rb, window_rw, window_rl,
+                            window_wb, window_ww, window_wl,
+                            NULL, MEM_MAPPING_INTERNAL, d); /* overrides conventional RAM */
+            mem_mapping_disable(&d->window_map);
+            io_sethandler(0x0461, 1, window_bank_in, NULL, NULL, window_bank_out, NULL, NULL, d);
+            io_sethandler(0x053d, 1, ram_bios_in, NULL, NULL, ram_bios_out, NULL, NULL, d);
+        }
+    }
 
     d->ide_bios = pc98_ide_bios_find(d);
     if (d->ide_bios)
@@ -2126,6 +2274,12 @@ pc98_reset(void *priv)
 
     d->ipl_bank        = 0;
     d->flash_bank      = 0xffu;
+    if (d->shadow_ram) {
+        /* Power-on: the ITF runs from ROM and fills the RAM copy itself. */
+        d->ram_bios_ctrl = 0;
+        d->window_bank   = PC98_WINDOW_IDENTITY;
+        mem_mapping_disable(&d->window_map);
+    }
     d->need_resize     = 1;
     d->output_override = 0;
     d->core.ems_selected = 0;
@@ -2184,6 +2338,7 @@ pc98_close(void *priv)
 
     free(d->ipl);
     free(d->firmware_banks);
+    free(d->shadow_ram);
     free(d->linear_graphics);
     d->ipl          = NULL;
     d->core.ipl_rom = NULL;

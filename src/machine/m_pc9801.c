@@ -551,7 +551,7 @@ machine_pc9801bx4_init(const machine_t *model)
     if (!video)
         return 0;
     device_add_params(&pc9801bx4_motherboard_device, video);
-    device_add(&pc9821_cache_device);
+    device_add(&pc9801bx4_cache_device);
     if (model->ide_device)
         device_add(model->ide_device);
     if ((sound_card_current[0] == SOUND_INTERNAL) && (machine_get_snd_device(machine) != NULL))

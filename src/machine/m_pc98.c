@@ -26,6 +26,7 @@
 #include <86box/fdd.h>
 #include <86box/hdd.h>
 #include <86box/hdc.h>
+#include <86box/cdrom.h>
 #include <86box/io.h>
 #include <86box/keyboard.h>
 #include <86box/lpt.h>
@@ -250,8 +251,15 @@ static int      pc98_firmware_memsize_logged = 0;
 #endif
 
 static void
-pc98_configure_ram_map(void)
+pc98_configure_ram_map(pc98_model_t model)
 {
+    /* The BX4 keeps the RAM under A0000h-FFFFFh for its BIOS shadow (see
+     * vid_pc98.c) and reports installed memory less 1 MiB as extended; its
+     * ITF sizes the DRAM by address wrap-around (see pc98_simm_*), which a
+     * 384 KiB block remapped above the DRAM would break. */
+    if (model == PC98_MODEL_BX4)
+        return;
+
     /* 86Box already models the conventional A0000h-FFFFFh hole.  PC-98
      * installed-memory sizes exclude that 384 KiB aperture, so recover the
      * hidden backing at the top of installed RAM.  CPU upgrades with a
@@ -277,6 +285,8 @@ pc98_configure_ram_map(void)
 #endif
 }
 
+#define PC98_SIMM_ROWS 10u
+
 typedef struct pc98_mb_t {
     i8255_t        ppi_sys;
     i8255_t        ppi_prn;
@@ -299,6 +309,17 @@ typedef struct pc98_mb_t {
     uint8_t       sdip_bank;
     uint8_t       display_frequency;
     uint8_t       bx4_clock_ctrl[2]; /* [0] 9894h, [1] 9892h */
+    /* BX4 DRAM row controller (0530h index, 0531h data); see pc98_simm_*. */
+    uint8_t       simm_index;
+    uint8_t       simm_start[PC98_SIMM_ROWS];
+    uint8_t       simm_end[PC98_SIMM_ROWS];
+    uint32_t      simm_bank_size[PC98_SIMM_ROWS];
+    uint32_t      simm_bank_base[PC98_SIMM_ROWS];
+    unsigned      simm_banks;
+    uint32_t      simm_fixed; /* DRAM below the rows, decoded flat */
+    int           simm_decoding;
+    int           simm_reset; /* no row written since power-on */
+    mem_mapping_t simm_map;
 
     uint8_t dma_access_ctrl;
     uint8_t dma_ext_ctrl;
@@ -3120,6 +3141,211 @@ pc98_bx4_clock_ctrl_out(uint16_t port, uint8_t val, void *priv)
     ((pc98_mb_t *) priv)->bx4_clock_ctrl[(port >> 1) & 1u] = val;
 }
 
+/*
+ * BX4 DRAM row controller, 0530h (index) / 0531h (data).  No NEC
+ * documentation; this follows the ITF's own use of it:
+ *
+ *   index n (0..9)     first MiB decoded by row n
+ *   index 80h | n      last MiB decoded by row n
+ *
+ * The DRAM at the bottom of memory is not decoded by the rows.  At power-on
+ * it is decoded flat and every address above it wraps back into it: the
+ * ITF's first pass (F800:0B1B) writes zeros at 2, 4, 8 and 16 MiB and a
+ * signature at 0, and takes the size from where the signature reappears.
+ * F800:1211 then empties every row (start 7Eh, end 00h) and sizes the rows
+ * one at a time above that memory: it sets row n's start just above what is
+ * already found and its end to FEh (F800:0C12), repeats the alias test from
+ * the row's start, and writes the end that matches (F800:0D60, ends +01h,
+ * +03h, +07h, +0Fh for 2, 4, 8 and 16 MiB, table F800:0A0D).  A row that
+ * finds no DRAM is left empty.  So a row wraps inside its DRAM bank, and
+ * space no row decodes reads FFh.  The ITF later saves the registers in CG
+ * backup RAM (F800:0DBA) and restores them on a warm boot (F800:0A69).
+ * Without the wrap, the zeros the ITF expects past the end of RAM read FFh
+ * and POST printed MEMORY ERROR at the first probe above RAM.
+ *
+ * The real bank sizes depend on the fitted SIMMs, which the machine
+ * configuration does not describe, so the installed RAM is laid out as the
+ * largest power-of-two bank up to 16 MiB at the bottom, then further
+ * power-of-two banks up to 16 MiB, largest first, each in 86Box's RAM array
+ * right after the previous one.  While the rows map those banks back to back
+ * (the normal state after POST) the ordinary flat RAM mapping stays in
+ * place; otherwise a decoding mapping replaces it from 1 MiB to 64 MiB.
+ */
+#define PC98_SIMM_MAX_BANK 0x01000000u
+#define PC98_SIMM_TOP      0x04000000u
+
+static uint32_t
+pc98_simm_pow2_floor(uint32_t v)
+{
+    uint32_t p = PC98_SIMM_MAX_BANK;
+
+    while (p > v)
+        p >>= 1;
+    return p;
+}
+
+static void
+pc98_simm_layout(pc98_mb_t *d)
+{
+    const uint32_t total = (uint32_t) mem_size << 10;
+    uint32_t       base;
+    uint32_t       left;
+
+    d->simm_fixed = pc98_simm_pow2_floor(total);
+    base          = d->simm_fixed;
+    left          = total - d->simm_fixed;
+    d->simm_banks = 0;
+    while ((left >= 0x00100000u) && (d->simm_banks < PC98_SIMM_ROWS)) {
+        const uint32_t size = pc98_simm_pow2_floor(left);
+
+        d->simm_bank_base[d->simm_banks] = base;
+        d->simm_bank_size[d->simm_banks] = size;
+        d->simm_banks++;
+        base += size;
+        left -= size;
+    }
+}
+
+/* The rows the RAM layout implies: each bank decoded once, back to back. */
+static void
+pc98_simm_set_flat(pc98_mb_t *d)
+{
+    for (unsigned n = 0; n < PC98_SIMM_ROWS; n++) {
+        if (n < d->simm_banks) {
+            d->simm_start[n] = (uint8_t) (d->simm_bank_base[n] >> 20);
+            d->simm_end[n]   = (uint8_t) (((d->simm_bank_base[n] + d->simm_bank_size[n]) >> 20) - 1u);
+        } else {
+            d->simm_start[n] = 0x7eu;
+            d->simm_end[n]   = 0x00u;
+        }
+    }
+}
+
+static int
+pc98_simm_is_flat(const pc98_mb_t *d)
+{
+    for (unsigned n = 0; n < PC98_SIMM_ROWS; n++) {
+        if (n < d->simm_banks) {
+            if ((d->simm_start[n] != (uint8_t) (d->simm_bank_base[n] >> 20)) ||
+                (d->simm_end[n] != (uint8_t) (((d->simm_bank_base[n] + d->simm_bank_size[n]) >> 20) - 1u)))
+                return 0;
+        } else if (d->simm_start[n] <= d->simm_end[n])
+            return 0;
+    }
+    return 1;
+}
+
+static void
+pc98_simm_update(pc98_mb_t *d)
+{
+    /* At power-on only the fixed DRAM answers, wrapping above itself. */
+    const int decode = d->simm_reset || !pc98_simm_is_flat(d);
+
+    if (decode != d->simm_decoding) {
+        d->simm_decoding = decode;
+        if (decode) {
+            mem_mapping_disable(&ram_high_mapping);
+            mem_mapping_enable(&d->simm_map);
+        } else {
+            mem_mapping_disable(&d->simm_map);
+            mem_mapping_enable(&ram_high_mapping);
+        }
+    }
+    flushmmucache();
+}
+
+static uint8_t *
+pc98_simm_ptr(const pc98_mb_t *d, uint32_t addr)
+{
+    const uint32_t mib = addr >> 20;
+
+    if (addr < d->simm_fixed)
+        return &ram[addr];
+    if (d->simm_reset)
+        return &ram[addr & (d->simm_fixed - 1u)];
+    for (unsigned n = 0; n < d->simm_banks; n++) {
+        if ((mib >= d->simm_start[n]) && (mib <= d->simm_end[n])) {
+            const uint32_t off = (addr - ((uint32_t) d->simm_start[n] << 20)) % d->simm_bank_size[n];
+            return &ram[d->simm_bank_base[n] + off];
+        }
+    }
+    return NULL;
+}
+
+static uint8_t
+pc98_simm_rb(uint32_t addr, void *priv)
+{
+    const uint8_t *p = pc98_simm_ptr((const pc98_mb_t *) priv, addr);
+    return p ? *p : 0xffu;
+}
+
+static uint16_t
+pc98_simm_rw(uint32_t addr, void *priv)
+{
+    return (uint16_t) (pc98_simm_rb(addr, priv) | ((uint16_t) pc98_simm_rb(addr + 1u, priv) << 8));
+}
+
+static uint32_t
+pc98_simm_rl(uint32_t addr, void *priv)
+{
+    return (uint32_t) pc98_simm_rw(addr, priv) | ((uint32_t) pc98_simm_rw(addr + 2u, priv) << 16);
+}
+
+static void
+pc98_simm_wb(uint32_t addr, uint8_t val, void *priv)
+{
+    uint8_t *p = pc98_simm_ptr((const pc98_mb_t *) priv, addr);
+    if (p)
+        *p = val;
+}
+
+static void
+pc98_simm_ww(uint32_t addr, uint16_t val, void *priv)
+{
+    pc98_simm_wb(addr, (uint8_t) val, priv);
+    pc98_simm_wb(addr + 1u, (uint8_t) (val >> 8), priv);
+}
+
+static void
+pc98_simm_wl(uint32_t addr, uint32_t val, void *priv)
+{
+    pc98_simm_ww(addr, (uint16_t) val, priv);
+    pc98_simm_ww(addr + 2u, (uint16_t) (val >> 16), priv);
+}
+
+static uint8_t
+pc98_simm_in(uint16_t port, void *priv)
+{
+    const pc98_mb_t *d   = (const pc98_mb_t *) priv;
+    const unsigned   row = d->simm_index & 0x7fu;
+
+    if (port == 0x0530)
+        return d->simm_index;
+    if (row >= PC98_SIMM_ROWS)
+        return 0xffu;
+    return (d->simm_index & 0x80u) ? d->simm_end[row] : d->simm_start[row];
+}
+
+static void
+pc98_simm_out(uint16_t port, uint8_t val, void *priv)
+{
+    pc98_mb_t     *d   = (pc98_mb_t *) priv;
+    const unsigned row = d->simm_index & 0x7fu;
+
+    if (port == 0x0530) {
+        d->simm_index = val;
+        return;
+    }
+    if (row >= PC98_SIMM_ROWS)
+        return;
+    if (d->simm_index & 0x80u)
+        d->simm_end[row] = val;
+    else
+        d->simm_start[row] = val;
+    d->simm_reset = 0;
+    pc98_simm_update(d);
+}
+
 static int
 a20_has_f6(const pc98_model_t model)
 {
@@ -3291,11 +3517,35 @@ pc98_cpu_reset_out(uint16_t port, uint8_t val, void *priv)
     flushmmucache();
 }
 
+/* Whether the onboard IDE interface (IDE board 0, channels 0 and 1 in 86Box's
+ * numbering: master and slave of the BX4's first IDE channel) has a device. */
+static int
+pc98_onboard_ide_present(void)
+{
+    for (int i = 0; i < HDD_NUM; i++) {
+        if ((hdd[i].bus_type == HDD_BUS_IDE) && (hdd[i].ide_channel < 2))
+            return 1;
+    }
+    for (int i = 0; i < CDROM_NUM; i++) {
+        if ((cdrom[i].bus_type == CDROM_BUS_ATAPI) && (cdrom[i].ide_channel < 2))
+            return 1;
+    }
+    return 0;
+}
+
 static uint8_t
 pc98_cpu_itf_in(uint16_t port, void *priv)
 {
-    (void) priv;
+    const pc98_mb_t *d = (const pc98_mb_t *) priv;
     (void) port;
+
+    /* BX4: bits 5 and 6 are active-low IDE presence for the two IDE channels.
+     * ITF F800:19DA turns them into the IDE BIOS's drive mask (bit 5 -> mask
+     * bit 0, channel 0; bit 6 -> mask bit 2, channel 1) and F800:0207 skips
+     * the IDE BIOS shadow copy when both are set.  Only channel 0 is
+     * decoded here (the 0432h channel select is not), so bit 6 reads 1. */
+    if (d->model == PC98_MODEL_BX4)
+        return pc98_onboard_ide_present() ? 0x40 : 0x60;
 
     return 0x40;
 }
@@ -3373,6 +3623,8 @@ pc98_install_io(pc98_mb_t *d)
         io_sethandler(0x09a8, 1, pc98_display_frequency_in, NULL, NULL,
                       pc98_display_frequency_out, NULL, NULL, d);
         if (d->model == PC98_MODEL_BX4) {
+            io_sethandler(0x0530, 2, pc98_simm_in, NULL, NULL,
+                          pc98_simm_out, NULL, NULL, d);
             io_sethandler(0x9892, 1, pc98_bx4_clock_ctrl_in, NULL, NULL,
                           pc98_bx4_clock_ctrl_out, NULL, NULL, d);
             io_sethandler(0x9894, 1, pc98_bx4_clock_ctrl_in, NULL, NULL,
@@ -3417,6 +3669,14 @@ pc98_mb_reset(void *priv)
     pc98_mb_t *d = (pc98_mb_t *) priv;
     d->sdip_bank = d->display_frequency = 0;
     d->bx4_clock_ctrl[0] = d->bx4_clock_ctrl[1] = 0;
+    if (d->model == PC98_MODEL_BX4) {
+        /* Power-on: only the fixed DRAM answers, wrapping above itself,
+         * until the ITF writes the first row register. */
+        d->simm_index = 0;
+        d->simm_reset = 1;
+        pc98_simm_set_flat(d);
+        pc98_simm_update(d);
+    }
     pc9801_video_set_display_freq(d->video_dev, 0);
 
     /* Abort on the old physical route before the wrapper loses its route pin.
@@ -3592,11 +3852,19 @@ pc98_mb_init(const device_t *info)
     pc98_dma_logged              = 0;
     pc98_firmware_memsize_logged = 0;
 #endif
-    pc98_configure_ram_map();
-
     d->video_dev = (void *) info->local;
     d->video     = pc9801_video_get_core(d->video_dev);
     d->model     = pc9801_video_get_model(d->video_dev);
+    pc98_configure_ram_map(d->model);
+    if (d->model == PC98_MODEL_BX4) {
+        pc98_simm_layout(d);
+        pc98_simm_set_flat(d);
+        mem_mapping_add(&d->simm_map, 0x00100000u, PC98_SIMM_TOP - 0x00100000u,
+                        pc98_simm_rb, pc98_simm_rw, pc98_simm_rl,
+                        pc98_simm_wb, pc98_simm_ww, pc98_simm_wl,
+                        NULL, 0, d);
+        mem_mapping_disable(&d->simm_map);
+    }
     d->host_keyboard_layout = machine_get_config_int("host_keyboard_layout");
     /* VX factory DIP defaults.  In particular SW2 bit 1 must be 1: a zero
      * selects Terminal Mode and the firmware intentionally avoids the normal
