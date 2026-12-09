@@ -45,6 +45,10 @@
 #define SB_DSP_REC_SAFEFTY_MARGIN 4096
 #define SB_DSP_REC_MAX_MARGIN (SB_DSP_REC_SAFEFTY_MARGIN * 2)
 
+/* Rates the DSP returns to after a reset. */
+#define SB_DSP_DEFAULT_RATE_8BIT 11025
+#define SB_DSP_DEFAULT_RATE_16BIT 22050
+
 enum {
     DSP_S_NORMAL = 0,
     DSP_S_RESET,
@@ -597,6 +601,19 @@ sb_ess_fifo_status(const sb_dsp_t *dsp)
            ((adc ? (count >= 128) : (count < 128)) ? 0x08 : 0x00);
 }
 
+static void
+sb_dsp_set_default_rate(sb_dsp_t *dsp)
+{
+    const int rate = (dsp->sb_type >= SBPRO_DSP_300)
+                         ? SB_DSP_DEFAULT_RATE_16BIT
+                         : SB_DSP_DEFAULT_RATE_8BIT;
+
+    dsp->sb_freq  = rate;
+    dsp->sb_timeo = dsp->sb_timei = 256 + rate;
+    dsp->sblatcho = dsp->sblatchi =
+        (double) TIMER_USEC * (1000000.0 / (double) rate);
+}
+
 void
 sb_dsp_reset(sb_dsp_t *dsp)
 {
@@ -644,6 +661,8 @@ sb_dsp_reset(sb_dsp_t *dsp)
     dsp->sbe2count                    = 0;
 
     dsp->sbreset = 0;
+
+    sb_dsp_set_default_rate(dsp);
 
     dsp->record_pos_read      = 0;
     dsp->record_pos_write     = SB_DSP_REC_SAFEFTY_MARGIN;
