@@ -2781,7 +2781,12 @@ pc98_a20_enabled(void)
 static char *
 pc98_sdip_filename(pc98_model_t model)
 {
-    return (model == PC98_MODEL_DA) ? "pc9801da.sdip" : "pc9801.sdip";
+    switch (model) {
+        case PC98_MODEL_BX4: return "pc9801bx4.sdip";
+        case PC98_MODEL_DA:  return "pc9801da.sdip";
+        case PC98_MODEL_AP2: return "pc9821ap2.sdip";
+        default:            return "pc9801vx.sdip";
+    }
 }
 
 /* The DA software-DIP bytes carry an odd-parity bit at 841Eh bit 0,
