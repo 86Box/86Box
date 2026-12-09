@@ -1770,6 +1770,9 @@ msgstr ""
 msgid "Onboard 26K sound (SW7)"
 msgstr ""
 
+msgid "Onboard: %1"
+msgstr ""
+
 msgid "Floppy port switching (SW3-1)"
 msgstr "Przełączanie portu dyskietek (SW3-1)"
 

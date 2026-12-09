@@ -1711,6 +1711,9 @@ msgstr "Inicializa a chave de memória no boot (SW3)"
 msgid "Onboard 26K sound (SW7)"
 msgstr "Som integrado 26K (SW7)"
 
+msgid "Onboard: %1"
+msgstr ""
+
 msgid "Floppy port switching (SW3-1)"
 msgstr "Chaveamento de porta de disquete (SW3-1)"
 
