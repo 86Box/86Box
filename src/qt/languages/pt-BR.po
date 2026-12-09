@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-08 13:28+0000\n"
+"PO-Revision-Date: 2026-12-09 13:21+0000\n"
 "Last-Translator: Nelson Kerber Hennemann Filho <nelsonhf@outlook.com>\n"
 "Language-Team: Portuguese (Brazil) <https://weblate.86box.net/projects/86box/"
 "86box/pt_BR/>\n"
@@ -748,7 +748,7 @@ msgid "FM synth driver:"
 msgstr "Driver de sintetizador FM:"
 
 msgid "C/MS synth driver:"
-msgstr ""
+msgstr "Driver de sintetizador C/MS"
 
 msgid "Nuked (more accurate)"
 msgstr "Nuked (mais preciso)"
@@ -757,10 +757,10 @@ msgid "YMFM (faster)"
 msgstr "YMFM (mais rápido)"
 
 msgid "SAASound (more accurate)"
-msgstr ""
+msgstr "SAASound (mais preciso)"
 
 msgid "Legacy"
-msgstr ""
+msgstr "Legado"
 
 msgid "FM Radio Stations"
 msgstr "Estações de Rádio FM"
@@ -1694,22 +1694,22 @@ msgid "Compatibility"
 msgstr "Compatibilidade"
 
 msgid "Host keyboard mapping"
-msgstr ""
+msgstr "Mapeamento do teclado do hospedeiro"
 
 msgid "PC-98 key positions"
-msgstr ""
+msgstr "Posições de teclas PC-98"
 
 msgid "US ANSI symbols (PC-98 keymap)"
-msgstr ""
+msgstr "Símbolos US ANSI (mapa de teclado PC-98)"
 
 msgid "US ANSI symbols (Plamo Linux)"
-msgstr ""
+msgstr "Símbolos US ANSI (Plamo Linux)"
 
 msgid "Initialize memory switch on boot (SW3)"
-msgstr ""
+msgstr "Inicializa a chave de memória no boot (SW3)"
 
 msgid "Onboard 26K sound (SW7)"
-msgstr ""
+msgstr "Som integrado 26K (SW7)"
 
 msgid "Floppy port switching (SW3-1)"
 msgstr "Chaveamento de porta de disquete (SW3-1)"
@@ -4117,13 +4117,13 @@ msgid "System Default"
 msgstr "Padrão do sistema"
 
 msgid "Resampler:"
-msgstr ""
+msgstr "Reamostrador:"
 
 msgid "fastest, lowest quality"
-msgstr ""
+msgstr "mais rápido, menor qualidade"
 
 msgid "slowest, best quality"
-msgstr ""
+msgstr "mais lento, melhor qualidade"
 
 msgid "Unable to open image or folder \"%s\"."
 msgstr "Não foi possível abrir a imagem ou pasta \"%s\"."
@@ -5651,10 +5651,10 @@ msgid "Millimeters"
 msgstr "Milímetros"
 
 msgid "Always transmit (DS1-8)"
-msgstr ""
+msgstr "Sempre transmitir (DS1-8)"
 
 msgid "Baud rate (DS2-1..3)"
-msgstr ""
+msgstr "Taxa de baud (DS2-1..3)"
 
 msgid "Parity (DS2-4,5)"
 msgstr "Paridade (DS2-4,5)"
@@ -5669,7 +5669,7 @@ msgid "Stop bits (DS2-6)"
 msgstr "Bits de parada (DS2-6)"
 
 msgid "DSR monitor (DS2-7)"
-msgstr ""
+msgstr "Monitor DSR (DS2-7)"
 
 msgid "Data length (DS2-8)"
 msgstr "Largura de dados (DS2-8)"
@@ -5978,10 +5978,10 @@ msgid "PCI revision ID"
 msgstr "ID de revisão PCI"
 
 msgid "Subsystem vendor ID"
-msgstr ""
+msgstr "Subsystem ID do fabricante"
 
 msgid "Subsystem ID"
-msgstr ""
+msgstr "Subsystem ID"
 
 msgid "Interrupt acknowledge"
 msgstr "Confirmação de interrupção"
@@ -5999,7 +5999,7 @@ msgid "Render time (microseconds)"
 msgstr "Tempo de renderização (microsegundos)"
 
 msgid "Debug: draw a marker tile at the frame origin"
-msgstr ""
+msgstr "Depurar: desenhe um bloco marcador na origem do quadro"
 
 msgid "Logging"
 msgstr "Registrando"
@@ -6014,10 +6014,10 @@ msgid "Every register access"
 msgstr "A cada acesso à registrador"
 
 msgid "Dump N frames to powervr_dumps"
-msgstr ""
+msgstr "Descarregue N quadros para powervr_dumps"
 
 msgid "Start dumping at frame"
-msgstr ""
+msgstr "Inicie a descarga no quadro"
 
 msgid "S3 Scenic/MX2 MPEG decoder"
 msgstr "Decodificador MPEG S3 Scenic/MX2"
@@ -6059,7 +6059,7 @@ msgid "Allow packed RGB palette reads"
 msgstr ""
 
 msgid "Enable VPX 3225D video pixel decoder"
-msgstr ""
+msgstr "Habilita o decodificador de pixel de vídeo VPX 3225D"
 
 msgid "16-bit (bottom pins closed - AT-class 16-bit slots only)"
 msgstr "16 bits (pinos inferiores fechados - apenas slots 16 bits da classe AT)"
@@ -6086,94 +6086,94 @@ msgid "OpenAL Soft on %1"
 msgstr "Soft OpenAL em %1"
 
 msgid "Hardware Monitor"
-msgstr ""
+msgstr "Monitor de Hardware"
 
 msgid "Generic"
-msgstr ""
+msgstr "Genérico"
 
 msgid "RS-MIDI Sound Module"
-msgstr ""
+msgstr "Módulo de Som RS-MIDI"
 
 msgid "Computer interface"
 msgstr ""
 
 msgid "Any bit rate"
-msgstr ""
+msgstr "Qualquer taxa de bits"
 
 msgid "PC-1 (31250 bps, NEC PC-9800)"
-msgstr ""
+msgstr "PC-1 (31250 bps, NEC PC-9800)"
 
 msgid "PC-2 (38400 bps, IBM PC/AT)"
-msgstr ""
+msgstr "PC-2 (38400 bps, IBM PC/AT)"
 
 msgid "PC-9861K serial board"
-msgstr ""
+msgstr "Placa serial PC-9861K"
 
 msgid "Channel 2 (COM2) interrupt"
-msgstr ""
+msgstr "Interrupção do canal 2 (COM2)"
 
 msgid "Channel 2 (COM2) bit rate"
-msgstr ""
+msgstr "Taxa de bits do canal 2 (COM2)"
 
 msgid "Channel 3 (COM3) interrupt"
-msgstr ""
+msgstr "Interrupção do canal 3 (COM3)"
 
 msgid "Channel 3 (COM3) bit rate"
-msgstr ""
+msgstr "Taxa de bits do canal 3 (COM3)"
 
 msgid "INT0 (IRQ 3)"
-msgstr ""
+msgstr "INT0 (IRQ 3)"
 
 msgid "INT1 (IRQ 5)"
-msgstr ""
+msgstr "INT1 (IRQ 5)"
 
 msgid "INT2 (IRQ 6)"
-msgstr ""
+msgstr "INT2 (IRQ 6)"
 
 msgid "INT3 (IRQ 9)"
-msgstr ""
+msgstr "INT3 (IRQ 9)"
 
 msgid "INT41 (IRQ 10)"
-msgstr ""
+msgstr "INT41 (IRQ 10)"
 
 msgid "INT5 (IRQ 12)"
-msgstr ""
+msgstr "INT5 (IRQ 12)"
 
 msgid "INT6 (IRQ 13)"
-msgstr ""
+msgstr "INT6 (IRQ 13)"
 
 msgid "75 bps"
-msgstr ""
+msgstr "75 bps"
 
 msgid "150 bps"
-msgstr ""
+msgstr "150 bps"
 
 msgid "300 bps"
-msgstr ""
+msgstr "300 bps"
 
 msgid "600 bps"
-msgstr ""
+msgstr "600 bps"
 
 msgid "1200 bps"
-msgstr ""
+msgstr "1200 bps"
 
 msgid "2400 bps"
-msgstr ""
+msgstr "2400 bps"
 
 msgid "4800 bps"
-msgstr ""
+msgstr "4800 bps"
 
 msgid "9600 bps"
-msgstr ""
+msgstr "9600 bps"
 
 msgid "19200 bps"
-msgstr ""
+msgstr "19200 bps"
 
 msgid "38400 bps"
-msgstr ""
+msgstr "38400 bps"
 
 msgid "PC-98 Window Accelerator Board"
-msgstr ""
+msgstr "PC-98 Window Accelerator Board"
 
 msgid "NEC Window Accelerator Board B3 (PC-9801-96)"
-msgstr ""
+msgstr "NEC Window Accelerator Board B3 (PC-9801-96)"
