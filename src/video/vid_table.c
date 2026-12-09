@@ -38,6 +38,7 @@
 #include <86box/vid_colorplus.h>
 #include <86box/vid_xga_device.h>
 #include <86box/vid_ps55da2.h>
+#include <86box/vid_pc98_wab.h>
 
 #ifdef RDV2X_RESEARCH_CARD
 extern const device_t verite_v1000_device;
@@ -625,6 +626,9 @@ video_post_reset(void)
 
     if (da2_standalone_enabled)
         da2_device_add();
+
+    if (pc98_wab_enabled && machine_has_bus(machine, MACHINE_BUS_CBUS))
+        device_add(&pc98_wab_device);
 
     video_input_sync_active();
 }

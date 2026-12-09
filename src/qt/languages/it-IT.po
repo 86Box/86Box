@@ -6205,3 +6205,9 @@ msgstr ""
 
 msgid "PC-2 (38400 bps, IBM PC/AT)"
 msgstr ""
+
+msgid "PC-98 Window Accelerator Board"
+msgstr ""
+
+msgid "NEC Window Accelerator Board B3 (PC-9801-96)"
+msgstr ""
