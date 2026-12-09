@@ -131,7 +131,7 @@ svga_render_overscan_right(svga_t *svga)
         return;
 
     uint32_t *line_ptr = svga->monitor->target_buffer->line[svga->displine + svga->y_add];
-    right              = overscan_x  - svga->left_overscan;
+    right              = svga->monitor->mon_overscan_x  - svga->left_overscan;
 
     if (line_ptr != NULL) {
         line_ptr += svga->x_add + svga->hdisp;
@@ -837,11 +837,36 @@ svga_render_indexed_gfx(svga_t *svga, bool highres, bool combine8bits)
         svga->firstline_draw = svga->displine;
     svga->lastline_draw = svga->displine;
 
+    static uint32_t col  = 0;
+    static uint32_t col2 = 0;
+
+    /* Packed 256-color VGA loads four consecutive indices per character.
+       With all planes enabled, the nibble shifter reconstructs those same bytes. */
+    if (combine8bits && !highres && shift4bit && svga->force_old_addr &&
+        (svga->crtc[0x17] & 3) == 3 && planemask == 0xffffffffu && !attrblink &&
+        !svga->ati_4color && !svga->packed_4bpp && !svga->half_pixel && !svga->render_line_offset) {
+        const uint32_t mask = svga->vram_display_mask;
+        const uint8_t dac_mask = svga->dac_mask;
+        const uint32_t *palette = svga->map8;
+        uint32_t memaddr = svga->memaddr;
+        const int last_x = svga->hdisp + svga->scrollcache;
+
+        for (x = 0; x <= last_x; x += 8) {
+            const uint8_t *pixels = &svga->vram[(memaddr & ~3u) & mask];
+            p[0] = p[1] = palette[pixels[0] & dac_mask];
+            p[2] = p[3] = palette[pixels[1] & dac_mask];
+            p[4] = p[5] = palette[pixels[2] & dac_mask];
+            p[6] = p[7] = col = palette[pixels[3] & dac_mask];
+            memaddr = (memaddr + 4) & mask;
+            p += 8;
+        }
+        svga->memaddr = memaddr;
+        return;
+    }
+
     uint32_t incr_counter = 0;
     uint32_t load_counter = 0;
     uint32_t edat         = 0;
-    static uint32_t col          = 0;
-    static uint32_t col2         = 0;
     for (x = 0; x <= (svga->hdisp + svga->scrollcache); x += charwidth) {
         if (load_counter == 0) {
             /* Find our address */

@@ -305,7 +305,7 @@ gb1024_slow_readb(uint32_t addr, void *priv)
 {
     gb1024_t *gb = (gb1024_t *) priv;
 
-    cycles -= gb->vga.svga.monitor->mon_video_timing_read_b;
+    cycles -= video_timing_get(&gb->vga.svga.timing)->read_b;
     return gb1024_host_readb(gb, gb1024_slow_reg(addr), addr);
 }
 
@@ -314,7 +314,7 @@ gb1024_slow_readw(uint32_t addr, void *priv)
 {
     gb1024_t *gb = (gb1024_t *) priv;
 
-    cycles -= gb->vga.svga.monitor->mon_video_timing_read_w;
+    cycles -= video_timing_get(&gb->vga.svga.timing)->read_w;
     return gb1024_host_readw(gb, gb1024_slow_reg(addr), addr);
 }
 
@@ -323,7 +323,7 @@ gb1024_slow_writeb(uint32_t addr, uint8_t val, void *priv)
 {
     gb1024_t *gb = (gb1024_t *) priv;
 
-    cycles -= gb->vga.svga.monitor->mon_video_timing_write_b;
+    cycles -= video_timing_get(&gb->vga.svga.timing)->write_b;
     gb1024_host_writeb(gb, gb1024_slow_reg(addr), addr, val);
 }
 
@@ -332,7 +332,7 @@ gb1024_slow_writew(uint32_t addr, uint16_t val, void *priv)
 {
     gb1024_t *gb = (gb1024_t *) priv;
 
-    cycles -= gb->vga.svga.monitor->mon_video_timing_write_w;
+    cycles -= video_timing_get(&gb->vga.svga.timing)->write_w;
     gb1024_host_writew(gb, gb1024_slow_reg(addr), addr, val);
 }
 
@@ -345,7 +345,7 @@ gb1024_fast_readb(uint32_t addr, void *priv)
 {
     gb1024_t *gb = (gb1024_t *) priv;
 
-    cycles -= gb->vga.svga.monitor->mon_video_timing_read_b;
+    cycles -= video_timing_get(&gb->vga.svga.timing)->read_b;
     return gb1024_host_readb(gb, TMS34010_HOST_DATA, addr);
 }
 
@@ -354,7 +354,7 @@ gb1024_fast_readw(uint32_t addr, void *priv)
 {
     gb1024_t *gb = (gb1024_t *) priv;
 
-    cycles -= gb->vga.svga.monitor->mon_video_timing_read_w;
+    cycles -= video_timing_get(&gb->vga.svga.timing)->read_w;
     return gb1024_host_readw(gb, TMS34010_HOST_DATA, addr);
 }
 
@@ -363,7 +363,7 @@ gb1024_fast_writeb(uint32_t addr, uint8_t val, void *priv)
 {
     gb1024_t *gb = (gb1024_t *) priv;
 
-    cycles -= gb->vga.svga.monitor->mon_video_timing_write_b;
+    cycles -= video_timing_get(&gb->vga.svga.timing)->write_b;
     gb1024_host_writeb(gb, TMS34010_HOST_DATA, addr, val);
 }
 
@@ -372,7 +372,7 @@ gb1024_fast_writew(uint32_t addr, uint16_t val, void *priv)
 {
     gb1024_t *gb = (gb1024_t *) priv;
 
-    cycles -= gb->vga.svga.monitor->mon_video_timing_write_w;
+    cycles -= video_timing_get(&gb->vga.svga.timing)->write_w;
     gb1024_host_writew(gb, TMS34010_HOST_DATA, addr, val);
 }
 
@@ -605,11 +605,13 @@ gb1024_set_pixel_size(gb1024_t *gb, uint8_t val)
            still has its reset timing (all I/O registers 0, UG p. 6-3 /
            PDF 96) times no frame and never replaces it, so blank it here;
            a timed frame overwrites it at the next vertical blank. */
-        if (tiga && (xsize > 0) && (ysize > 0)) {
-            video_wait_for_buffer();
-            for (int y = 0; (y < ysize) && (y < buffer32->h); y++)
-                memset(buffer32->line[y], 0, MIN(xsize, buffer32->w) * sizeof(uint32_t));
-            video_blit_memtoscreen(0, 0, xsize, ysize);
+        monitor_t *monitor = gb->vga.svga.monitor;
+        bitmap_t  *target  = monitor->target_buffer;
+        if (tiga && target && (monitor->mon_xsize > 0) && (monitor->mon_ysize > 0)) {
+            video_wait_for_buffer_monitor(monitor);
+            for (int y = 0; (y < monitor->mon_ysize) && (y < target->h); y++)
+                memset(target->line[y], 0, MIN(monitor->mon_xsize, target->w) * sizeof(uint32_t));
+            video_blit_memtoscreen_monitor(0, 0, monitor->mon_xsize, monitor->mon_ysize, monitor);
         }
         gb1024_log("GB1024: display source %s\n", tiga ? "GSP" : "VGA");
     }
@@ -654,25 +656,25 @@ gb1024_dac_pixel(const svga_t *svga, uint8_t cmd, uint8_t r, uint8_t g, uint8_t 
 }
 
 static void
-gb1024_blit(int w, int h, int bpp)
+gb1024_blit(monitor_t *monitor, int w, int h, int bpp)
 {
     if ((w <= 0) || (h <= 0))
         return;
 
-    if ((w != xsize) || (h != ysize) || video_force_resize_get()) {
-        xsize = w;
-        ysize = h;
-        set_screen_size(xsize, ysize);
+    if ((w != monitor->mon_xsize) || (h != monitor->mon_ysize) || video_force_resize_get_monitor(monitor)) {
+        monitor->mon_xsize = w;
+        monitor->mon_ysize = h;
+        set_screen_size_monitor(w, h, monitor);
 
-        if (video_force_resize_get())
-            video_force_resize_set(0);
+        if (video_force_resize_get_monitor(monitor))
+            video_force_resize_set_monitor(0, monitor);
     }
-    video_blit_memtoscreen(0, 0, xsize, ysize);
+    video_blit_memtoscreen_monitor(0, 0, monitor->mon_xsize, monitor->mon_ysize, monitor);
     frames++;
 
-    video_res_x = w;
-    video_res_y = h;
-    video_bpp   = bpp;
+    monitor->mon_res_x = w;
+    monitor->mon_res_y = h;
+    monitor->mon_bpp   = bpp;
 }
 
 /* The refresh cycle of a line puts SRFADR (DPYADR bits 15-2) out as logical
@@ -685,9 +687,11 @@ gb1024_blit(int w, int h, int bpp)
 static void
 gb1024_render_line(gb1024_t *gb, const tms34010_line_t *line)
 {
-    const svga_t   *svga = &gb->vga.svga;
-    const uint16_t *io   = gb->gsp->ioregs;
-    uint8_t         cmd  = bt473_ramdac_get_command(gb->ramdac);
+    const svga_t   *svga    = &gb->vga.svga;
+    monitor_t      *monitor = svga->monitor;
+    bitmap_t       *target  = monitor->target_buffer;
+    const uint16_t *io      = gb->gsp->ioregs;
+    uint8_t         cmd     = bt473_ramdac_get_command(gb->ramdac);
     uint32_t        bitaddr;
     uint32_t        off  = 0;
     uint32_t       *p;
@@ -699,6 +703,9 @@ gb1024_render_line(gb1024_t *gb, const tms34010_line_t *line)
     int             ol;
     int             ol_src;
     uint8_t         d[4];
+
+    if (!target)
+        return;
 
     switch (gb->pix_latch & 3) {
         case 1:
@@ -718,14 +725,14 @@ gb1024_render_line(gb1024_t *gb, const tms34010_line_t *line)
         width >>= 1;
     if (line->interlaced)
         height <<= 1;
-    if (width > buffer32->w)
-        width = buffer32->w;
-    if (height > buffer32->h)
-        height = buffer32->h;
+    if (width > target->w)
+        width = target->w;
+    if (height > target->h)
+        height = target->h;
 
     if (line->vblank) {
         if (!gb->in_vblank && !gb->first_line)
-            gb1024_blit(width, height, fetch * 8);
+            gb1024_blit(monitor, width, height, fetch * 8);
         gb->in_vblank  = 1;
         gb->first_line = 1;
         return;
@@ -733,7 +740,7 @@ gb1024_render_line(gb1024_t *gb, const tms34010_line_t *line)
     gb->in_vblank = 0;
 
     if (gb->first_line) {
-        video_wait_for_buffer();
+        video_wait_for_buffer_monitor(monitor);
         gb->first_line = 0;
     }
 
@@ -746,7 +753,7 @@ gb1024_render_line(gb1024_t *gb, const tms34010_line_t *line)
         y = (y << 1) + !line->field;
     if ((y < 0) || (y >= height))
         return;
-    p = buffer32->line[y];
+    p = target->line[y];
 
     if (!line->enabled) {
         memset(p, 0, width * sizeof(uint32_t));
@@ -859,7 +866,7 @@ gb1024_init(const device_t *info)
     if (gb->bios_rom.rom != NULL)
         memset(gb->bios_rom.rom + 0x6000, 0x00, 0x1000);
 
-    video_inform(VIDEO_FLAG_TYPE_SPECIAL, &timing_vga);
+    video_inform_card(&gb->vga.svga.timing, &timing_vga, VIDEO_FLAG_TYPE_SPECIAL, video_monitor_pending);
 
     /* The 82706 is an IBM VGA with no extended registers (I706 p. 4-625..
        4-626 / PDF 8-9). Its memory is one quarter of the board VRAM; the
@@ -951,7 +958,7 @@ gb1024_force_redraw(void *priv)
 {
     gb1024_t *gb = (gb1024_t *) priv;
 
-    gb->vga.svga.fullchange = changeframecount;
+    gb->vga.svga.fullchange = gb->vga.svga.monitor->mon_changeframecount;
 }
 
 // clang-format off

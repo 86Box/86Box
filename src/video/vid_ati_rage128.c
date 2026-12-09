@@ -268,7 +268,7 @@ rage128_lfb_readb(uint32_t addr, void *priv)
         rage128_gpu_cpu_access(dev, addr, 1, 0);
     if (t0)
         t2 = rage128_now_ns();
-    cycles -= dev->svga.monitor->mon_video_timing_read_b;
+    cycles -= video_timing_get(&dev->svga.timing)->read_b;
     v = dev->svga.vram[addr];
     if (t0)
         rage128_lfbt_leave(dev, t0, t1, t2, rage128_now_ns());
@@ -276,15 +276,16 @@ rage128_lfb_readb(uint32_t addr, void *priv)
 }
 
 /* Bus cost of a len-byte aperture read; with a constant len it compiles
-   to one field load. */
+   to a field load after the speed check. */
 static inline __attribute__((always_inline)) int
 rage128_lfb_read_timing(const rage128_t *dev, uint32_t len)
 {
-    const monitor_t *mon = dev->svga.monitor;
+    /* The card's timing refreshes in place after a CPU speed change. */
+    const video_timing_t *t = video_timing_get(&dev->svga.timing);
 
-    return (len == 4) ? mon->mon_video_timing_read_l
-        : (len == 2)  ? mon->mon_video_timing_read_w
-                      : mon->mon_video_timing_read_b;
+    return (len == 4) ? t->read_l
+        : (len == 2)  ? t->read_w
+                      : t->read_b;
 }
 
 /* Bus cost of a len-byte aperture write, the write-side twin of the
@@ -292,11 +293,12 @@ rage128_lfb_read_timing(const rage128_t *dev, uint32_t len)
 static inline __attribute__((always_inline)) int
 rage128_lfb_write_timing(const rage128_t *dev, uint32_t len)
 {
-    const monitor_t *mon = dev->svga.monitor;
+    /* The card's timing refreshes in place after a CPU speed change. */
+    const video_timing_t *t = video_timing_get(&dev->svga.timing);
 
-    return (len == 4) ? mon->mon_video_timing_write_l
-        : (len == 2)  ? mon->mon_video_timing_write_w
-                      : mon->mon_video_timing_write_b;
+    return (len == 4) ? t->write_l
+        : (len == 2)  ? t->write_w
+                      : t->write_b;
 }
 
 /* Word and dword aperture access, one body per direction. The
@@ -387,7 +389,7 @@ rage128_lfb_writeb(uint32_t addr, uint8_t val, void *priv)
         rage128_gpu_cpu_access(dev, addr, 1, 1);
     if (t0)
         t2 = rage128_now_ns();
-    cycles -= svga->monitor->mon_video_timing_write_b;
+    cycles -= video_timing_get(&svga->timing)->write_b;
     svga->vram[addr]              = val;
     svga->changedvram[addr >> 12] = svga->monitor->mon_changeframecount;
     r128_vram_hnew(dev, addr, 1);
@@ -1919,7 +1921,7 @@ rage128_mmio_readb(uint32_t addr, void *priv)
 
     if (dev->mmio_prof)
         dev->mmr_win_ns += rage128_now_ns() - t0;
-    cycles -= dev->svga.monitor->mon_video_timing_read_b;
+    cycles -= video_timing_get(&dev->svga.timing)->read_b;
     return r;
 }
 
@@ -1933,7 +1935,7 @@ rage128_mmio_readw(uint32_t addr, void *priv)
 
     if (dev->mmio_prof)
         dev->mmr_win_ns += rage128_now_ns() - t0;
-    cycles -= dev->svga.monitor->mon_video_timing_read_w;
+    cycles -= video_timing_get(&dev->svga.timing)->read_w;
     return r;
 }
 
@@ -1946,7 +1948,7 @@ rage128_mmio_readl(uint32_t addr, void *priv)
 
     if (dev->mmio_prof)
         dev->mmr_win_ns += rage128_now_ns() - t0;
-    cycles -= dev->svga.monitor->mon_video_timing_read_l;
+    cycles -= video_timing_get(&dev->svga.timing)->read_l;
     return r;
 }
 
@@ -2817,7 +2819,7 @@ rage128_chip_init(const device_t *info, const rage128_chip_cfg_t *cfg)
     }
     dev->vram_mask = dev->vram_size - 1;
 
-    video_inform(VIDEO_FLAG_TYPE_SPECIAL, dev->is_agp ? &timing_rage128_agp : &timing_rage128);
+    video_inform_card(&svga->timing, dev->is_agp ? &timing_rage128_agp : &timing_rage128, VIDEO_FLAG_TYPE_SPECIAL, video_monitor_pending);
 
     svga_init(info, svga, dev, dev->vram_size,
               rage128_recalctimings,

@@ -137,10 +137,10 @@ bool video_input_has_host_backend(void);
 
 /* Shared capability resolver used by both Display settings UI and runtime. */
 bool video_input_device_is_capable(const struct _device_ *dev, int instance);
-bool video_input_vm_is_capable(int machine_id, int primary_card, int secondary_card);
+bool video_input_vm_is_capable(int machine_id, const int *cards);
 
 /* VM-wide lifecycle & source control. */
-void video_input_load_ini(void *ini, int machine_id, int primary_card, int secondary_card,
+void video_input_load_ini(void *ini, int machine_id, const int *cards,
                           const struct _device_ *capture_device,
                           char *legacy_ffmpeg, size_t legacy_ffmpeg_size);
 void video_input_save_ini(void *ini);

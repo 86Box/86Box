@@ -5,8 +5,6 @@
 #include "../../src/video/vid_s3.c"
 
 double cpuclock = 50000000.0;
-monitor_t monitors[MONITORS_NUM];
-int monitor_index_global;
 uint32_t *video_15to32, *video_16to32;
 
 /* These RAMDACs are not used by the tested cards. */
@@ -202,7 +200,6 @@ test_16color(int chip, int width, int accelerated)
         assert(s3.accel.sy == -1);
 
         /* Cursor masks must remain raw VRAM bytes in the packed display mode. */
-        monitors[0].target_buffer = &bitmap;
         svga->hwcursor_latch.addr = 0x80000;
         svga->crtc[0x0e] = 0xf1;
         for (int i = 0; i < 16; i += 4) {
@@ -262,6 +259,46 @@ test_16color(int chip, int width, int accelerated)
     s3_recalctimings(svga);
     assert(svga->rowoffset == 64);
     assert(svga->render == (accelerated ? svga_render_8bpp_highres : s3_render_4bpp_highres));
+}
+
+static void
+test_packed_vga_scanline(void)
+{
+    uint8_t vram[16] = { 0x19, 0x21, 0x3a, 0x43, 0, 0, 0, 0, 0, 0, 0, 0, 0x54, 0x6c, 0x72, 0x8d };
+    uint8_t changed[2] = { 1, 0 };
+    uint32_t palette[256];
+    uint32_t pixels[18] = { 0 };
+    static bitmap_t bitmap;
+    static svga_t svga;
+    monitor_t monitor = { .target_buffer = &bitmap };
+    const uint8_t expected[] = { 0x54, 0x6c, 0x72, 0x8d, 0x19, 0x21, 0x3a, 0x43 };
+
+    for (unsigned i = 0; i < 256; i++)
+        palette[i] = 0xff000000u | i;
+    bitmap.line[0] = pixels;
+    svga.monitor = &monitor;
+    svga.vram = vram;
+    svga.changedvram = changed;
+    svga.vram_display_mask = sizeof(vram) - 1;
+    svga.map8 = palette;
+    svga.memaddr = 15;
+    svga.plane_mask = 0xf;
+    svga.dac_mask = 0x3f;
+    svga.force_old_addr = 1;
+    svga.gdcreg[5] = 0x40;
+    svga.crtc[0x14] = 0x40;
+    svga.crtc[0x17] = 0xa3;
+    svga.x_add = 1;
+    svga.hdisp = 8;
+    svga.firstline_draw = 2000;
+
+    svga_render_8bpp_lowres(&svga);
+    for (unsigned i = 0; i < sizeof(expected); i++) {
+        assert(pixels[1 + 2 * i] == palette[expected[i] & svga.dac_mask]);
+        assert(pixels[2 + 2 * i] == pixels[1 + 2 * i]);
+    }
+    assert(pixels[0] == 0 && pixels[17] == 0);
+    assert(svga.memaddr == 7 && svga.firstline_draw == 0 && svga.lastline_draw == 0);
 }
 
 /* Horizontal blanking: an end of 0 that isn't reached before the line wraps blanks until the end of
@@ -430,5 +467,6 @@ main(void)
             test_16color(chip, 1024, accelerated);
         }
     }
+    test_packed_vga_scanline();
     return 0;
 }

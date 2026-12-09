@@ -56,8 +56,8 @@
 /* ---- Global stubs ---- */
 int       dopause = 0;
 uint64_t  tsc = 0, TIMER_USEC = 1000;
-int       monitor_index_global = 0;
-monitor_t monitors[MONITORS_NUM];
+static monitor_t test_monitor;
+monitor_t *video_monitor_pending = &test_monitor;
 int       machines_count = 0, cpu_effective = 0, cpus_in_group = 0;
 int      romspresent[256] = { 0 };
 int      pci_switch = 0;
@@ -147,7 +147,17 @@ void timer_add(pc_timer_t *t, void (*cb)(void *), void *p, int start) { memset(t
 void timer_on_auto(pc_timer_t *t, double us) { (void) us; if (t) t->flags |= TIMER_ENABLED; }
 void timer_disable(pc_timer_t *t) { if (t) t->flags &= ~TIMER_ENABLED; }
 
-void video_inform_monitor(int type, const video_timings_t *t, int monitor_index) { (void) type; (void) t; (void) monitor_index; }
+uint32_t video_timing_generation = 1;
+void video_timing_update(video_timing_t *timing) { timing->generation = video_timing_generation; }
+void video_inform_card(video_timing_t *timing, const video_timings_t *desc, int type, monitor_t *monitor)
+{
+    if (timing) {
+        timing->desc       = desc;
+        timing->generation = video_timing_generation;
+    }
+    (void) type;
+    (void) monitor;
+}
 void video_clamp_vram(uint64_t fl, int *v) { (void) fl; (void) v; }
 int  monitor_edid            = 0;
 char monitor_edid_path[1024] = { 0 };
@@ -160,7 +170,7 @@ int svga_init(const device_t *d, svga_t *svga, void *priv, int memsize, void (*r
     (void) d;
     memset(svga, 0, sizeof(*svga));
     svga->priv             = priv;
-    svga->monitor          = &monitors[monitor_index_global];
+    svga->monitor          = video_monitor_pending;
     svga->vram_max         = (uint32_t) memsize;
     svga->vram_mask        = (uint32_t) memsize - 1u;
     svga->vram             = calloc(1, (size_t) memsize);
@@ -205,7 +215,13 @@ dbcs_font_t *fontdatksc5601 = NULL, *fontdatksc5601_user = NULL;
 cpu_state_t cpu_state;
 
 /* Voodoo 2D/3D stubs */
-void *voodoo_2d3d_card_init(int type) { (void) type; return calloc(1, sizeof(voodoo_t)); }
+void *voodoo_2d3d_card_init(int type, monitor_t *monitor)
+{
+    (void) type;
+    voodoo_t *voodoo = calloc(1, sizeof(*voodoo));
+    voodoo->monitor = monitor;
+    return voodoo;
+}
 void voodoo_card_close(voodoo_t *v) { free(v); }
 void voodoo_generate_filter_v1(voodoo_t *v) { (void) v; }
 void voodoo_threshold_check(voodoo_t *v) { (void) v; }
