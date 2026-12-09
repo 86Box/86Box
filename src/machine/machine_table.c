@@ -9788,56 +9788,6 @@ const machine_t machines[] = {
     },
 
     /* Socket 168/1 machines */
-    /* NEC PC-9821Ap2: i486dx2, C-BUS, fixed dual-uPD7220 video.
-       CPU upgrade choices and their opt-in firmware patch are filtered in cpu.c. */
-    {
-        .name              = "[C-BUS] NEC PC-9821Ap2",
-        .internal_name     = "pc9821ap2",
-        .type              = MACHINE_TYPE_SOCKET1,
-        .chipset           = MACHINE_CHIPSET_PROPRIETARY,
-        .init              = machine_pc9821ap2_init,
-        .p1_handler        = NULL,
-        .gpio_handler      = NULL,
-        .available_flag    = MACHINE_AVAILABLE,
-        .gpio_acpi_handler = NULL,
-        .cpu               = {
-            .package = CPU_PKG_SOCKET1,
-            .block = CPU_BLOCK_NONE,
-            .min_bus = 33333333,
-            .max_bus = 33333333,
-            .min_voltage = 0,
-            .max_voltage = 0,
-            .min_multi = 2,
-            .max_multi = 3
-        },
-        .bus_flags = MACHINE_PC98,
-        .flags     = MACHINE_VIDEO_FIXED | MACHINE_KEYBOARD | MACHINE_FDC | MACHINE_MOUSE | MACHINE_LPT_PRI | MACHINE_IDE | MACHINE_SOUND | MACHINE_SOUND_FIXED,
-        .ram       = {
-            .min  = 1024,
-            .max  = 65536,
-            .step = 1024
-        },
-        .nvrmask                  = 0,
-        .jumpered_ecp_dma         = 0,
-        .default_jumpered_ecp_dma = -1,
-        .kbc_device               = NULL,
-        .kbc_params               = 0x00000000,
-        .nvr_device               = NULL,
-        .nvr_params               = 0x00000000,
-        .sio_device               = NULL,
-        .sio_params               = 0x00000000,
-        .kbc_p1                   = 0xff,
-        .gpio                     = 0xffffffff,
-        .gpio_acpi                = 0xffffffff,
-        .device                   = &pc9801bx4_device,
-        .kbd_device               = NULL,
-        .fdc_device               = &fdc_pc98_device,
-        .vid_device               = &pc9821ap2_video_device,
-        .snd_device               = &pc98_86_internal_device,
-        .net_device               = NULL,
-        .ide_device               = &ide_pc9821ap_device,
-        .aliases                  = { "PC-9821AP2", "PC98AP2", "" }
-    },
     /* Has JetKey V5 KBC Firmware - we now have a photo of the board and its POST
        screen, so we can match JetKey V5 to 'F'. */
     {
@@ -11839,6 +11789,56 @@ const machine_t machines[] = {
     },
 
     /* Socket 3 machines */
+    /* NEC PC-9821Ap2: i486dx2, C-BUS, fixed dual-uPD7220 video. */
+    {
+        .name              = "[C-BUS] NEC PC-9821Ap2",
+        .internal_name     = "pc9821ap2",
+        .type              = MACHINE_TYPE_SOCKET3,
+        .chipset           = MACHINE_CHIPSET_PROPRIETARY,
+        .init              = machine_pc9821ap2_init,
+        .p1_handler        = NULL,
+        .gpio_handler      = NULL,
+        .available_flag    = MACHINE_AVAILABLE,
+        .gpio_acpi_handler = NULL,
+        .cpu               = {
+            /* TODO: Verify Ap2 CPU upgrade support before enabling more Socket 3 CPUs. */
+            .package = CPU_PKG_SOCKET1,
+            .block = CPU_BLOCK_NONE,
+            .min_bus = 33333333,
+            .max_bus = 33333333,
+            .min_voltage = 0,
+            .max_voltage = 0,
+            .min_multi = 2,
+            .max_multi = 3
+        },
+        .bus_flags = MACHINE_PC98,
+        .flags     = MACHINE_VIDEO_FIXED | MACHINE_KEYBOARD | MACHINE_FDC | MACHINE_MOUSE | MACHINE_LPT_PRI | MACHINE_IDE | MACHINE_SOUND | MACHINE_SOUND_FIXED,
+        .ram       = {
+            .min  = 1024,
+            .max  = 65536,
+            .step = 1024
+        },
+        .nvrmask                  = 0,
+        .jumpered_ecp_dma         = 0,
+        .default_jumpered_ecp_dma = -1,
+        .kbc_device               = NULL,
+        .kbc_params               = 0x00000000,
+        .nvr_device               = NULL,
+        .nvr_params               = 0x00000000,
+        .sio_device               = NULL,
+        .sio_params               = 0x00000000,
+        .kbc_p1                   = 0xff,
+        .gpio                     = 0xffffffff,
+        .gpio_acpi                = 0xffffffff,
+        .device                   = &pc9801bx4_device,
+        .kbd_device               = NULL,
+        .fdc_device               = &fdc_pc98_device,
+        .vid_device               = &pc9821ap2_video_device,
+        .snd_device               = &pc98_86_internal_device,
+        .net_device               = NULL,
+        .ide_device               = &ide_pc9821ap_device,
+        .aliases                  = { "PC-9821AP2", "PC98AP2", "" }
+    },
     /* 486 machines with just the ISA slot */
     /* Uses some variant of Phoenix MultiKey/42 as the BIOS sends keyboard controller
        command C7 (OR input byte with received data byte). */
