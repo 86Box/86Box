@@ -5633,7 +5633,7 @@ msgid "LCP protocol field compression (PFC)"
 msgstr "Стиснення полів протоколу LCP (PFC)"
 
 msgid "Disabled (always send 2-byte protocol ID)"
-msgstr ""
+msgstr "Вимкнене (завжди відправляти 2-байтовий ID протоколу)"
 
 msgid "Offer PFC (compress 0x0021 to 0x21)"
 msgstr ""
