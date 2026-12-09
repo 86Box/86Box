@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-09 13:14+0000\n"
+"PO-Revision-Date: 2026-12-09 13:15+0000\n"
 "Last-Translator: Broifonn_9 <molodchina812@gmail.com>\n"
 "Language-Team: Ukrainian <https://weblate.86box.net/projects/86box/86box/uk/>"
 "\n"
@@ -6233,25 +6233,25 @@ msgid "Any bit rate"
 msgstr "Будь-яка швидкість передачі даних"
 
 msgid "PC-1 (31250 bps, NEC PC-9800)"
-msgstr ""
+msgstr "PC-1 (31250 біт/с, NEC PC-9800)"
 
 msgid "PC-2 (38400 bps, IBM PC/AT)"
-msgstr ""
+msgstr "PC-2 (38400 біт/с, IBM PC/AT)"
 
 msgid "PC-9861K serial board"
-msgstr ""
+msgstr "Плата послідовних портів PC-9861K"
 
 msgid "Channel 2 (COM2) interrupt"
-msgstr ""
+msgstr "Переривання каналу 2 (COM2)"
 
 msgid "Channel 2 (COM2) bit rate"
-msgstr ""
+msgstr "Швидкість передачі даних каналу 2 (COM2)"
 
 msgid "Channel 3 (COM3) interrupt"
-msgstr ""
+msgstr "Переривання каналу 3 (COM3)"
 
 msgid "Channel 3 (COM3) bit rate"
-msgstr ""
+msgstr "Швидкість передачі даних каналу 3 (COM3)"
 
 msgid "INT0 (IRQ 3)"
 msgstr ""
