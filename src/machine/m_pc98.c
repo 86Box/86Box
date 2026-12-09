@@ -3646,6 +3646,12 @@ const device_t pc9801bx4_device = {
     .config        = pc9801bx4_config
 };
 
+const device_t pc9821ap2_device = {
+    .name          = "NEC PC-9821Ap2",
+    .internal_name = "pc9821ap2",
+    .config        = pc9801bx4_config
+};
+
 static const device_config_t pc9801da_config[] = {
     { .name        = "host_keyboard_layout",
       .description = "Host keyboard mapping",

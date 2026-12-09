@@ -47,6 +47,7 @@ pc98_definition("static const device_config_t pc9801vx_config[]" vx_config)
 pc98_definition("const device_t pc9801vx_device" vx_device)
 pc98_definition("static const device_config_t pc9801bx4_config[]" bx4_config)
 pc98_definition("const device_t pc9801bx4_device" bx4_device)
+pc98_definition("const device_t pc9821ap2_device" ap2_device)
 string(REGEX MATCH "enum \\{[\n \t]+PC98_FLOPPY_DENSITY_AUTO[^}]+\\};" floppy_density "${motherboard}")
 if(NOT floppy_density)
     message(FATAL_ERROR "Cannot find PC-9801VX floppy density values")
@@ -56,7 +57,7 @@ if(NOT host_keyboard_layout)
     message(FATAL_ERROR "Cannot find PC-9801VX host keyboard layout values")
 endif()
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/pc98_config.inc"
-    "${floppy_density}\n${host_keyboard_layout}\n${vx_config}\n${vx_device}\n${bx4_config}\n${bx4_device}\n")
+    "${floppy_density}\n${host_keyboard_layout}\n${vx_config}\n${vx_device}\n${bx4_config}\n${bx4_device}\n${ap2_device}\n")
 
 add_executable(pc98_machine_tests
     ../pc98_machine_test.c
