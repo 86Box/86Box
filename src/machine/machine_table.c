@@ -10908,7 +10908,7 @@ const machine_t machines[] = {
     },
 #ifdef PC98_EXPERIMENTAL
     /* Supplied getitf98 BX4 firmware; legacy devices only until the later
-       model's GD5430/full configuration/PMC/onboard IDE are validated. */
+       model's GD5430/full configuration/PMC are validated. */
     {
         .name              = "[C-BUS] NEC PC-9801BX4",
         .internal_name     = "pc9801bx4",
