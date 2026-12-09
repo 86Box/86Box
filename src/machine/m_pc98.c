@@ -3442,9 +3442,9 @@ pc98_mb_init(const device_t *info)
             d->printer = backend;
     }
     lpt_set_next_inst(PARALLEL_MAX);
-    /* RS-232C belongs to the native 8251 at 30h/32h. Until its host bridge is
-     * implemented, don't create unrelated 8250 ports in the later generic
-     * serial setup pass. These would install AT decoders on a PC-98. */
+    /* RS-232C belongs to the native 8251 at 30h/32h (COM1) and the PC-9861K
+     * board's 8251s (COM2/COM3).  Don't create unrelated 8250 ports in the
+     * later generic serial setup pass: they would install AT decoders. */
     serial_set_next_inst(SERIAL_MAX);
 
     timer_add(&d->seek_irq_timer[0], pc98_seek_irq_640_tick, d, 0);
@@ -3550,6 +3550,19 @@ pc98_mb_init(const device_t *info)
     d->usart_rs   = device_add_params(&i8251_device, (void *) 0);
     i8251_set_status_callbacks(d->usart_rs, d, pc98_rs_line, pc98_rs_line, pc98_rs_line);
 
+    /* COM2 and COM3 are the two channels of a PC-9861K expansion board;
+     * the board is fitted while either is enabled. */
+    {
+        uint32_t board = 0;
+
+        if (com_ports[1].enabled)
+            board |= PC9861K_CFG(0, machine_get_config_int("pc9861k_ch2_irq"), machine_get_config_int("pc9861k_ch2_baud"));
+        if (com_ports[2].enabled)
+            board |= PC9861K_CFG(1, machine_get_config_int("pc9861k_ch3_irq"), machine_get_config_int("pc9861k_ch3_baud"));
+        if (board != 0)
+            device_add_params(&pc9861k_device, (void *) (uintptr_t) board);
+    }
+
     /* Genuine PC-98 interrupt/DMA decoders.  These functions are supplied by
      * the small core patches installed by apply_to_upd7220_code.py. */
     pic_init_pc98();
@@ -3580,6 +3593,57 @@ pc98_mb_init(const device_t *info)
     pc98_mb_reset(d);
     return d;
 }
+
+/* PC-9861K RS-232C expansion board jumpers and DIP switches.  The board's
+ * two channels sit on the COM2 and COM3 slots and are fitted by enabling
+ * those in the Ports settings. */
+#define PC9861K_BAUD_SELECTION                         \
+    {                                                  \
+        { .description = "75 bps", .value = 75 },       \
+        { .description = "150 bps", .value = 150 },     \
+        { .description = "300 bps", .value = 300 },     \
+        { .description = "600 bps", .value = 600 },     \
+        { .description = "1200 bps", .value = 1200 },   \
+        { .description = "2400 bps", .value = 2400 },   \
+        { .description = "4800 bps", .value = 4800 },   \
+        { .description = "9600 bps", .value = 9600 },   \
+        { .description = "19200 bps", .value = 19200 }, \
+        { .description = "38400 bps", .value = 38400 }, \
+        { .description = "" }                           \
+    }
+
+#define PC98_PC9861K_CONFIG                                                        \
+    { .name = "", .description = "PC-9861K serial board", .type = CONFIG_ADVANCED }, \
+    { .name        = "pc9861k_ch2_irq",                                            \
+      .description = "Channel 2 (COM2) interrupt",                                 \
+      .type        = CONFIG_SELECTION,                                             \
+      .default_int = 0,                                                            \
+      .selection   = {                                                             \
+          { .description = "INT0 (IRQ 3)", .value = 0 },                           \
+          { .description = "INT1 (IRQ 5)", .value = 1 },                           \
+          { .description = "INT2 (IRQ 6)", .value = 2 },                           \
+          { .description = "INT3 (IRQ 9)", .value = 3 },                           \
+          { .description = "" } } },                                               \
+    { .name        = "pc9861k_ch2_baud",                                           \
+      .description = "Channel 2 (COM2) bit rate",                                  \
+      .type        = CONFIG_SELECTION,                                             \
+      .default_int = 9600,                                                         \
+      .selection   = PC9861K_BAUD_SELECTION },                                     \
+    { .name        = "pc9861k_ch3_irq",                                            \
+      .description = "Channel 3 (COM3) interrupt",                                 \
+      .type        = CONFIG_SELECTION,                                             \
+      .default_int = 2,                                                            \
+      .selection   = {                                                             \
+          { .description = "INT0 (IRQ 3)", .value = 0 },                           \
+          { .description = "INT41 (IRQ 10)", .value = 1 },                         \
+          { .description = "INT5 (IRQ 12)", .value = 2 },                          \
+          { .description = "INT6 (IRQ 13)", .value = 3 },                          \
+          { .description = "" } } },                                               \
+    { .name        = "pc9861k_ch3_baud",                                           \
+      .description = "Channel 3 (COM3) bit rate",                                  \
+      .type        = CONFIG_SELECTION,                                             \
+      .default_int = 9600,                                                         \
+      .selection   = PC9861K_BAUD_SELECTION }
 
 static const device_config_t pc9801vx_config[] = {
     { .name        = "host_keyboard_layout",
@@ -3644,6 +3708,7 @@ static const device_config_t pc9801vx_config[] = {
           { .description = "2.5 MHz", .value = 0 },
           { .description = "5 MHz", .value = 1 },
           { .description = "" } } },
+    PC98_PC9861K_CONFIG,
     { .name = "", .type = CONFIG_END }
 };
 
@@ -3676,6 +3741,7 @@ static const device_config_t pc9801bx4_config[] = {
           { .description = "75%", .value = 75 },
           { .description = "100%", .value = 100 },
           { .description = "" } } },
+    PC98_PC9861K_CONFIG,
     { .name = "", .type = CONFIG_END }
 };
 
@@ -3718,6 +3784,7 @@ static const device_config_t pc9801da_config[] = {
       .description = "Skip BIOS timer checks (CPU upgrades)",
       .type        = CONFIG_BINARY,
       .default_int = 0 },
+    PC98_PC9861K_CONFIG,
     { .name = "", .type = CONFIG_END }
 };
 

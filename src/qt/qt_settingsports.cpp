@@ -172,10 +172,10 @@ SettingsPorts::updateComPortControls(int i)
         return;
 
     const bool enabled = checkBox->isChecked();
-    /* On a PC-98 only the native 8251 at 30h/32h - the COM1 slot - has a chip;
-     * the other slots have no USART behind them, so their switches are
-     * greyed out too.  COM1's switch adds or removes the RS-232C interface. */
-    const bool available = !machine_has_bus(machineId, MACHINE_PC98) || (i == 0);
+    /* On a PC-98, COM1 is the native 8251 at 30h/32h and COM2/COM3 are the
+     * two channels of a PC-9861K expansion board, fitted while either is
+     * enabled.  COM4 has no USART behind it, so its switch is greyed out. */
+    const bool available = !machine_has_bus(machineId, MACHINE_PC98) || (i < 3);
     checkBox->setEnabled(available);
     comboBox->setEnabled(available && enabled && comboBox->model()->rowCount() > 1
                          && !port_used_by_network_or_mouse(false, i));
