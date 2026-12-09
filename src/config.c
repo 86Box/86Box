@@ -3538,6 +3538,9 @@ config_load(void)
         c = ini_find_section(config, "3dfx Voodoo Banshee");
         if (c != NULL)
             ini_rename_section(c, "3Dfx Voodoo Banshee");
+        c = ini_find_section(config, "NEC PC-9821 dual GDC + GRCG/EGC");
+        if ((c != NULL) && (ini_find_section(config, "NEC PC-9821 dual GDC + GRCG/EGC/PEGC") == NULL))
+            ini_rename_section(c, "NEC PC-9821 dual GDC + GRCG/EGC/PEGC");
 
         config_log("VM config loaded.\n\n");
     }
