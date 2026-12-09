@@ -1494,7 +1494,11 @@ pc98_dma_effective_page(const pc98_mb_t *d, unsigned ch)
     if (d->dma_access_ctrl & 0x04u)
         return page_addr & 0x000f0000u;
 
-    if (PC98_MODEL_IS_486(d->model) && (d->dma_ext_ctrl & (4u << ch)))
+    /* The 0E05h-0E0Bh high bank applies as soon as it is written, as in
+     * NP2kai's dmac_oe05.  0E0Fh does not gate it: the Ap2 BIOS leaves 0E0Fh
+     * at 00h and Windows NT 4.0 never writes it, yet NT's disk drivers use
+     * 0E05h for buffers above 16 MiB. */
+    if (PC98_MODEL_IS_486(d->model))
         page_addr |= (uint32_t) dma[ch].page_h << 24;
 
     return page_addr;
@@ -1645,11 +1649,8 @@ dma_ext_ctrl_out(uint16_t port, uint8_t val, void *priv)
 {
     pc98_mb_t *d = (pc98_mb_t *) priv;
     (void) port;
+    /* Kept as a read/write latch; see pc98_dma_effective_page(). */
     d->dma_ext_ctrl = val;
-    for (uint8_t ch = 0; ch < 4u; ch++) {
-        dma_set_pc98_ext_ctrl(ch, !!(val & (4u << ch)));
-        pc98_dma_reapply_page(d, ch);
-    }
 }
 
 static uint8_t
@@ -3353,7 +3354,8 @@ pc98_mb_reset(void *priv)
     for (uint8_t ch = 0; ch < 4; ch++) {
         dma[ch].page_h = 0;
         dma_set_pc98_autoinc(ch, 0);
-        dma_set_pc98_ext_ctrl(ch, 0);
+        /* 486 boards carry 64 KiB wraps into the 0E05h-0E0Bh high bank. */
+        dma_set_pc98_ext_ctrl(ch, PC98_MODEL_IS_486(d->model));
     }
     d->dma_ext_ctrl = 0;
     d->dma_ext_0e00 = 0;
