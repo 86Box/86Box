@@ -86,6 +86,7 @@ add_library(dev OBJECT
     serial_backend.c
     serial_host.c
     serial_i8251.c
+    serial_pc9861k.c
     serial_ns8250.c
     serial_scn26x1.c
     softpower_ibm5140.c
