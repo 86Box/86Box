@@ -11852,8 +11852,7 @@ const machine_t machines[] = {
         .available_flag    = MACHINE_AVAILABLE,
         .gpio_acpi_handler = NULL,
         .cpu               = {
-            /* TODO: Verify Ap2 CPU upgrade support before enabling more Socket 3 CPUs. */
-            .package = CPU_PKG_SOCKET1,
+            .package = CPU_PKG_SOCKET3,
             .block = CPU_BLOCK_NONE,
             .min_bus = 33333333,
             .max_bus = 33333333,
