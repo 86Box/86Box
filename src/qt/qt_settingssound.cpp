@@ -110,7 +110,7 @@ SettingsSound::SettingsSound(QWidget *parent)
         ui->comboBoxCMS->setCurrentIndex(selectedRow);
     }
 
-    populateAudioDevices(sound_backend_current);
+    populateAudioDevices();
 
     {
         auto *modelInRate      = ui->comboBoxAudioInputRate->model();
@@ -145,11 +145,9 @@ SettingsSound::SettingsSound(QWidget *parent)
 }
 
 void
-SettingsSound::populateAudioDevices(const int backend)
+SettingsSound::populateAudioDevices()
 {
-    /* The selected devices only mean something to the backend they were selected for. */
-    const bool    current = (backend == sound_backend_current);
-    const QString inName  = current ? QString(sound_input_dev_name) : QString();
+    const QString inName = QString(sound_input_dev_name);
 
     {
         // Audio Input Device
@@ -164,7 +162,7 @@ SettingsSound::populateAudioDevices(const int backend)
 
         bool inputDevMatched = (inName.isEmpty());
 
-        const char *inDevList = sound_backend_get_input_devices_of(backend);
+        const char *inDevList = sound_backend_get_input_devices();
         if (inDevList != nullptr) {
             const char *dev = inDevList;
             while (*dev != '\0') {

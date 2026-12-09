@@ -378,6 +378,12 @@ openal_init(void)
     const ALCchar *dev_name = (sound_output_device[0] != '\0') ? sound_output_device : NULL;
 
     dev->Device = alcOpenDevice(dev_name);
+
+    /* The configured device may no longer exist, or be one of a sound
+       backend that 86Box no longer has: then the system default. */
+    if ((dev->Device == NULL) && (dev_name != NULL))
+        dev->Device = alcOpenDevice(NULL);
+
     if (dev->Device != NULL) {
         /* Create context(s) */
         dev->Context = alcCreateContext(dev->Device, NULL);
@@ -443,6 +449,18 @@ openal_init_input(UNUSED(void *priv), const int sample_rate)
     if ((in->device == NULL) && (sample_rate != SOUND_FREQ)) {
         in->rate   = SOUND_FREQ;
         in->device = openal_capture_try(cap_name, in->rate, &in->channels);
+    }
+
+    /* The configured device may no longer exist, or be one of a sound
+       backend that 86Box no longer has: then the system default. */
+    if ((in->device == NULL) && (cap_name != NULL)) {
+        in->rate   = sample_rate;
+        in->device = openal_capture_try(NULL, in->rate, &in->channels);
+
+        if ((in->device == NULL) && (sample_rate != SOUND_FREQ)) {
+            in->rate   = SOUND_FREQ;
+            in->device = openal_capture_try(NULL, in->rate, &in->channels);
+        }
     }
 
     if (in->device == NULL) {

@@ -229,12 +229,6 @@ load_global_sound(void)
     ini_section_t cat = ini_find_section(global, "Sound");
     char         *p;
 
-    p = ini_section_get_string(cat, "sound_backend", "");
-    if (p[0] == '\0')
-        sound_backend_current = sound_backend_get_default();
-    else
-        sound_backend_current = sound_backend_get_from_internal_name(p);
-
     p = ini_section_get_string(cat, "sound_output_device", "");
     strncpy(sound_output_device, p, sizeof(sound_output_device) - 1);
     sound_output_device[sizeof(sound_output_device) - 1] = '\0';
@@ -3672,10 +3666,8 @@ save_global_sound(void)
 {
     ini_section_t cat = ini_find_or_create_section(global, "Sound");
 
-    if (sound_backend_current == sound_backend_get_default())
-        ini_section_delete_var(cat, "sound_backend");
-    else
-        ini_section_set_string(cat, "sound_backend", sound_backend_get_internal_name(sound_backend_current));
+    /* From when there was a choice of sound backends. */
+    ini_section_delete_var(cat, "sound_backend");
 
     if (sound_output_device[0] == '\0')
         ini_section_delete_var(cat, "sound_output_device");
