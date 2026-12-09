@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-09 13:09+0000\n"
+"PO-Revision-Date: 2026-12-09 13:13+0000\n"
 "Last-Translator: Broifonn_9 <molodchina812@gmail.com>\n"
 "Language-Team: Ukrainian <https://weblate.86box.net/projects/86box/86box/uk/>"
 "\n"
@@ -6138,16 +6138,16 @@ msgid "Summary and speed every 100 frames"
 msgstr ""
 
 msgid "Every render and interrupt"
-msgstr ""
+msgstr "Кожні рендер та переривання"
 
 msgid "Every register access"
-msgstr ""
+msgstr "Кожен доступ до регістрів"
 
 msgid "Dump N frames to powervr_dumps"
-msgstr ""
+msgstr "Здампувати N кадрів до powervr_dumps"
 
 msgid "Start dumping at frame"
-msgstr ""
+msgstr "Почати дамп на кадрі"
 
 msgid "S3 Scenic/MX2 MPEG decoder"
 msgstr "MPEG-декодер S3 Scenic/MX2"
@@ -6183,16 +6183,17 @@ msgid "Model native RISC cache timing"
 msgstr "Змоделювати рідний таймінг кешу RISC"
 
 msgid "Keep DMA enabled across card soft reset"
-msgstr ""
+msgstr "Залишати DMA увімкненим під час програмного скидання картки"
 
 msgid "Allow packed RGB palette reads"
-msgstr ""
+msgstr "Дозволити зчитування упакованої RGB-палітри"
 
 msgid "Enable VPX 3225D video pixel decoder"
 msgstr "Увімкнути відеопіксельний декодер VPX 3225D"
 
 msgid "16-bit (bottom pins closed - AT-class 16-bit slots only)"
 msgstr ""
+"16-бітна (нижні контакти закриті - потрібне для 16-бітних слотів AT-класу)"
 
 msgid "A00 (Japanese)"
 msgstr "A00 (японське)"
@@ -6205,19 +6206,19 @@ msgid "FM radio"
 msgstr "FM-радіо"
 
 msgid "Odd raster brightness (200-line mode)"
-msgstr ""
+msgstr "Яскравість непарного растра (200-рядковий режим)"
 
 msgid "Linear interpolation (200-line graphics)"
-msgstr ""
+msgstr "Лінійна інтерполяція (200-рядкова графіка)"
 
 msgid "0% (black)"
-msgstr ""
+msgstr "0% (чорний)"
 
 msgid "OpenAL Soft on %1"
-msgstr ""
+msgstr "OpenAL Soft на %1"
 
 msgid "Hardware Monitor"
-msgstr ""
+msgstr "Монітор апаратного обладнання"
 
 msgid "Generic"
 msgstr ""
