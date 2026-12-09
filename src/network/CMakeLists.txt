@@ -28,6 +28,7 @@ list(APPEND net_sources
     net_3c503.c
     net_3c509b.c
     net_3c59x_eisa.c
+    net_3c90x.c
     net_ne2000.c
     net_ne2100.c
     net_pcnet.c
