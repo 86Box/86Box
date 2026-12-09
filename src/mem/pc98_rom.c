@@ -18,6 +18,7 @@
 
 #include <86box/mem.h>
 #include <86box/86box.h>
+#include <86box/pc98_log.h>
 #include <86box/pc98_rom.h>
 #include <86box/rom.h>
 #include <86box/vid_pc98.h>
@@ -203,7 +204,7 @@ pc98_da_ipl_load(void)
         if (pc98_rom_has_size(*p, PC98_DA_IPL_SIZE)) {
             ipl = (uint8_t *) malloc(PC98_DA_IPL_SIZE);
             if (ipl && pc98_rom_read_exact(*p, ipl, PC98_DA_IPL_SIZE)) {
-                pclog("[PC98] DA IPL loaded from %s (ready 0x30000 image)\n", *p);
+                pc98_log("[PC98] DA IPL loaded from %s (ready 0x30000 image)\n", *p);
                 return ipl;
             }
             free(ipl);
@@ -215,7 +216,7 @@ pc98_da_ipl_load(void)
                 ipl = pc98_da_ipl_from_merged(merged);
                 free(merged);
                 if (ipl) {
-                    pclog("[PC98] DA IPL loaded from %s (merged 0x40000 image)\n", *p);
+                    pc98_log("[PC98] DA IPL loaded from %s (merged 0x40000 image)\n", *p);
                     return ipl;
                 }
             } else {
@@ -231,7 +232,7 @@ pc98_da_ipl_load(void)
             if (ipl) {
                 memset(ipl, 0xff, PC98_DA_IPL_SIZE);
                 if (pc98_rom_read_exact(path, ipl + 0x10000u, 0x8000u) && pc98_rom_read_exact(bios_path, ipl + 0x18000u, 0x18000u)) {
-                    pclog("[PC98] DA IPL loaded from %s + %s\n", path, bios_path);
+                    pc98_log("[PC98] DA IPL loaded from %s + %s\n", path, bios_path);
                     return ipl;
                 }
                 free(ipl);
@@ -250,7 +251,7 @@ pc98_da_ipl_load(void)
             }
             ipl = pc98_da_ipl_from_merged(merged);
             if (ipl)
-                pclog("[PC98] DA IPL merged from %s + %s\n", PC98_DA_HRC02_PATH, PC98_DA_HRC01_PATH);
+                pc98_log("[PC98] DA IPL merged from %s + %s\n", PC98_DA_HRC02_PATH, PC98_DA_HRC01_PATH);
         }
         free(merged);
         free(even);
