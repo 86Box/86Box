@@ -35,6 +35,11 @@
 #define BIOS_82C451_PATH "roms/video/chips/evga16.vbi"
 #define BIOS_82C452_PATH "roms/video/chips/wvga16s.bin"
 
+/* On-board variants: the video BIOS is part of the machine's ROM set. */
+#define CHIPS_ONBOARD    0x100
+#define BIOS_PC5086_PATH "roms/machines/pc5086/c000.bin"
+#define BIOS_PC5286_PATH "roms/machines/pc5286/c000.bin"
+
 enum {
     CHIPS_82C450 = 0,
     CHIPS_82C451,
@@ -1224,7 +1229,9 @@ chips_45x_init(const device_t *info)
     chips_45x_t *chips = calloc(1, sizeof(chips_45x_t));
     const char  *romfn;
 
-    chips->type = info->local;
+    const int onboard = !!(info->local & CHIPS_ONBOARD);
+
+    chips->type = info->local & ~CHIPS_ONBOARD;
 
     switch (chips->type) {
         default:
@@ -1233,12 +1240,12 @@ chips_45x_init(const device_t *info)
             chips->vram_size = device_get_config_int("memory");
             break;
         case CHIPS_82C451:
-            romfn            = BIOS_82C451_PATH;
+            romfn            = onboard ? BIOS_PC5086_PATH : BIOS_82C451_PATH;
             chips->vram_size = 256;
             break;
         case CHIPS_82C452:
-            romfn            = BIOS_82C452_PATH;
-            chips->vram_size = device_get_config_int("memory");
+            romfn            = onboard ? BIOS_PC5286_PATH : BIOS_82C452_PATH;
+            chips->vram_size = onboard ? 256 : device_get_config_int("memory");
             break;
     }
 
@@ -1382,6 +1389,34 @@ const device_t chips_82c451_device = {
     .close         = chips_45x_close,
     .reset         = NULL,
     .available     = chips_82c451_available,
+    .speed_changed = chips_45x_speed_changed,
+    .force_redraw  = chips_45x_force_redraw,
+    .config        = NULL
+};
+
+const device_t chips_82c451_pc5086_device = {
+    .name          = "Chips & Technologies 82C451 (Amstrad PC5086)",
+    .internal_name = "chips_82c451_pc5086",
+    .flags         = DEVICE_ISA,
+    .local         = CHIPS_82C451 | CHIPS_ONBOARD,
+    .init          = chips_45x_init,
+    .close         = chips_45x_close,
+    .reset         = NULL,
+    .available     = NULL,
+    .speed_changed = chips_45x_speed_changed,
+    .force_redraw  = chips_45x_force_redraw,
+    .config        = NULL
+};
+
+const device_t chips_82c452_pc5286_device = {
+    .name          = "Chips & Technologies 82C452 (Amstrad PC5286)",
+    .internal_name = "chips_82c452_pc5286",
+    .flags         = DEVICE_ISA16,
+    .local         = CHIPS_82C452 | CHIPS_ONBOARD,
+    .init          = chips_45x_init,
+    .close         = chips_45x_close,
+    .reset         = NULL,
+    .available     = NULL,
     .speed_changed = chips_45x_speed_changed,
     .force_redraw  = chips_45x_force_redraw,
     .config        = NULL

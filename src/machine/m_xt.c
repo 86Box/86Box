@@ -2313,6 +2313,7 @@ machine_xt_pc5086_init(const machine_t *model)
 
     ret = bios_load_linear("roms/machines/pc5086/sys_rom.bin",
                            0x000f0000, 65536, 0);
+    ret &= rom_present("roms/machines/pc5086/c000.bin");
 
     if (bios_only || !ret)
         return ret;
@@ -2323,6 +2324,9 @@ machine_xt_pc5086_init(const machine_t *model)
     device_add(&f82c710_pc5086_device);
 
     device_add(&kbc_xt_device);
+
+    if (gfxcard[0] == VID_INTERNAL)
+        device_add(&chips_82c451_pc5086_device);
 
     return ret;
 }
