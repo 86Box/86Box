@@ -57,6 +57,9 @@ private slots:
     void on_checkBoxDa2_stateChanged(int state);
     void on_pushButtonConfigureDa2_clicked();
 
+    void on_checkBoxWab_stateChanged(int state);
+    void on_pushButtonConfigureWab_clicked();
+
     void on_radioButtonDefault_clicked();
 
     void on_radioButtonCustom_clicked();
@@ -75,6 +78,7 @@ private:
     int                  ibm8514_cfg_changed                = 0;
     int                  xga_cfg_changed                    = 0;
     int                  ps55da2_cfg_changed                = 0;
+    int                  wab_cfg_changed                    = 0;
 
     int                  machineId                = 0;
     int                  videoCard[VIDEOCARD_MAX] = { 0, 0 };

@@ -1747,7 +1747,7 @@ msgid "Raise IRQ 2 on every vertical retrace"
 msgstr "每次垂直回扫时触发 IRQ 2"
 
 msgid "Skip BIOS timer checks (CPU upgrades)"
-msgstr "为升级过的 CPU 跳过 BIOS 计时器检查"
+msgstr "跳过 BIOS 定时器检查（处理器升级）"
 
 msgid "Override CPU type in BDA (0480h)"
 msgstr "覆写 BDA (0480h) 中的 CPU 类型信息"
@@ -3373,7 +3373,7 @@ msgid "A3 - SMT2 Serial / SMT3(R)V"
 msgstr "A3 - SMT2 串行 / SMT3(R)V"
 
 msgid "Q1 - SMT3(R) Serial"
-msgstr "Q1 - SMT3(R)串行"
+msgstr "Q1 - SMT3(R) Serial"
 
 msgid "8 KB"
 msgstr "8 KB"
@@ -4529,7 +4529,7 @@ msgid "Physical"
 msgstr "实际"
 
 msgid "Address, register or seg:off"
-msgstr "常规地址、寄存器或 [段:偏移] 地址"
+msgstr "十六进制地址、寄存器或段:偏移"
 
 msgid "Go"
 msgstr "前往"
@@ -6216,4 +6216,10 @@ msgid "19200 bps"
 msgstr ""
 
 msgid "38400 bps"
+msgstr ""
+
+msgid "PC-98 Window Accelerator Board"
+msgstr ""
+
+msgid "NEC Window Accelerator Board B3 (PC-9801-96)"
 msgstr ""

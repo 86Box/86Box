@@ -160,3 +160,8 @@ msgstr ""
 msgid "Onboard 26K sound (SW7)"
 msgstr ""
 
+msgid "PC-98 Window Accelerator Board"
+msgstr ""
+
+msgid "NEC Window Accelerator Board B3 (PC-9801-96)"
+msgstr ""
