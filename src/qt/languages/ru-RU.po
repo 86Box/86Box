@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-11-28 15:03+0000\n"
-"Last-Translator: Raov <raov@ub8qbd.ru>\n"
+"PO-Revision-Date: 2026-12-09 18:46+0000\n"
+"Last-Translator: Alexander Babikov <lemondrops358@gmail.com>\n"
 "Language-Team: Russian <https://weblate.86box.net/projects/86box/86box/ru/>\n"
 "Language: ru-RU\n"
 "MIME-Version: 1.0\n"
@@ -746,7 +746,7 @@ msgid "FM synth driver:"
 msgstr "Драйвер FM-синтезатора:"
 
 msgid "C/MS synth driver:"
-msgstr ""
+msgstr "Драйвер синтезатора C/MS:"
 
 msgid "Nuked (more accurate)"
 msgstr "Nuked (более точный)"
@@ -755,7 +755,7 @@ msgid "YMFM (faster)"
 msgstr "YMFM (быстрее)"
 
 msgid "SAASound (more accurate)"
-msgstr ""
+msgstr "SAASound (более точный)"
 
 msgid "Legacy"
 msgstr ""
@@ -928,13 +928,13 @@ msgid "Channel:"
 msgstr "Канал:"
 
 msgid "%1 (Onboard)"
-msgstr ""
+msgstr "%1 (встроенный)"
 
 msgid "(none)"
-msgstr ""
+msgstr "(нет)"
 
 msgid "Onboard"
-msgstr ""
+msgstr "встроенный"
 
 msgid "%1: no free channels"
 msgstr ""
@@ -1300,7 +1300,7 @@ msgid "Could not use %1 as a CompactFlash image."
 msgstr ""
 
 msgid "PCMCIA"
-msgstr ""
+msgstr "PCMCIA"
 
 msgid "PC Card controller (Cirrus Logic CL-PD6722, ISA, ports 3E0h-3E1h)"
 msgstr ""
@@ -1324,13 +1324,13 @@ msgid "Click to capture mouse"
 msgstr "Щёлкните мышью для захвата курсора"
 
 msgid "Click to capture input"
-msgstr ""
+msgstr "Щёлкните мышью для захвата ввода"
 
 msgid "Press %1 to release mouse"
 msgstr "Нажмите %1, чтобы освободить курсор"
 
 msgid "Press %1 to release input"
-msgstr ""
+msgstr "Нажмите %1, чтобы освободить ввод"
 
 msgid "Press %1 or middle button to release mouse"
 msgstr "Нажмите %1 или среднюю кнопку мыши, чтобы освободить курсор"
@@ -1590,22 +1590,22 @@ msgid "Mouse \"%s\""
 msgstr "Мышь «%s»"
 
 msgid "Tablet \"%s\""
-msgstr ""
+msgstr "Планшет «%s»"
 
 msgid "Joystick \"%s\""
-msgstr ""
+msgstr "Джойстик «%s»"
 
 msgid "Sound card \"%s\""
-msgstr ""
+msgstr "Звуковая карта «%s»"
 
 msgid "MIDI output device \"%s\""
-msgstr ""
+msgstr "Устройство вывода MIDI «%s»"
 
 msgid "MIDI input device \"%s\""
-msgstr ""
+msgstr "Устройство ввода MIDI «%s»"
 
 msgid "Network card \"%s\""
-msgstr ""
+msgstr "Сетевой адаптер «%s»"
 
 msgid "Serial port device \"%s\""
 msgstr ""
@@ -1614,28 +1614,28 @@ msgid "Parallel port device \"%s\""
 msgstr ""
 
 msgid "Game port \"%s\""
-msgstr ""
+msgstr "Игровой порт «%s»"
 
 msgid "SCSI card \"%s\""
-msgstr ""
+msgstr "Контроллер SCSI «%s»"
 
 msgid "Floppy controller \"%s\""
-msgstr ""
+msgstr "Контроллер гибких дисков «%s»"
 
 msgid "Disk controller \"%s\""
-msgstr ""
+msgstr "Контроллер жёстких дисков «%s»"
 
 msgid "CD-ROM interface \"%s\""
-msgstr ""
+msgstr "Интерфейс CD-ROM «%s»"
 
 msgid "Memory expansion card \"%s\""
-msgstr ""
+msgstr "Плата расширения памяти «%s»"
 
 msgid "ROM expansion card \"%s\""
-msgstr ""
+msgstr "Плата ПЗУ «%s»"
 
 msgid "RTC card \"%s\""
-msgstr ""
+msgstr "Плата RTC «%s»"
 
 msgid "The image \"%s\" exceeds the maximum capacity of this drive and will be ignored."
 msgstr ""
@@ -1688,22 +1688,22 @@ msgid "CD-ROM images"
 msgstr "Образы CD-ROM"
 
 msgid "&New CD-R image…"
-msgstr ""
+msgstr "&Новый образ CD-R…"
 
 msgid "New CD-R&W image…"
-msgstr ""
+msgstr "Но&вый образ CD-RW…"
 
 msgid "CD-RW image"
-msgstr ""
+msgstr "Образ CD-RW"
 
 msgid "CD-R image"
-msgstr ""
+msgstr "Образ CD-R"
 
 msgid "Aaru images"
-msgstr ""
+msgstr "Образы формата Aaru"
 
 msgid "Unable to create image"
-msgstr ""
+msgstr "Невозможно создать образ"
 
 msgid "%1 Device Configuration"
 msgstr "Конфигурация устройства %1"
@@ -2010,7 +2010,9 @@ msgstr[2] "%n машин активно"
 
 msgid " (+%n more)"
 msgid_plural " (+%n more)"
-msgstr[0] ""
+msgstr[0] " (+ещё %n)"
+msgstr[1] " (+ещё %n)"
+msgstr[2] " (+ещё %n)"
 
 msgid "%n machine(s) are currently active. Are you sure you want to exit the VM manager anyway?"
 msgid_plural "%n machines are currently active. Are you sure you want to exit the VM manager anyway?"
@@ -2238,10 +2240,10 @@ msgid "Power &off"
 msgstr "Выключить &питание"
 
 msgid "Suspen&d"
-msgstr ""
+msgstr "&Ждущий режим"
 
 msgid "Suspend"
-msgstr ""
+msgstr "Ждущий режим"
 
 msgid "Powering off the emulated machine may cause data loss. Are you sure you want to continue?"
 msgstr "Выключение эмулируемой машины может привести к потере данных. Вы уверены, что хотите продолжить?"
