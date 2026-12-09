@@ -262,10 +262,10 @@ pc98_configure_ram_map(void)
      * hidden backing at the top of installed RAM.  CPU upgrades with a
      * 32-bit address bus can place this backing above 16 MiB.
      *
-     * Real DA (2026-12-09): 861Eh bit5=0 makes POST report 512KB + 1024KB
-     * instead of 640KB + 1024KB.  The guest BIOS reads that strap through
-     * 7FDBh bit6, but the emulated DA does not yet expose the changed base
-     * map; it still POSTs 640KB + 1024KB. */
+     * Real DA (2026-12-10): 861Eh bit5=0 makes POST report 512KB + 1024KB
+     * instead of 640KB + 1024KB, and DAMAP sees 80000h-9FFFFh as absent
+     * (0/32) while the 640KB setting reads it as RAM (32/32).  The DA branch
+     * below installs that 128KB hole. */
     mem_remap_top_extended(384);
 
 #if PC98_LOG_ENABLED
@@ -368,6 +368,7 @@ typedef struct pc98_mb_t {
     uint8_t    fdc_3mode_144[2];
     uint8_t    dsw3;
     uint8_t    floppy_startup_density;
+    mem_mapping_t da_ram_hole;  /* 80000h-9FFFFh when 861Eh bit5=0 */
     uint8_t    nmi_ff;
     uint8_t    rtc_ctrl;
     pc98_rtc_t rtc;
@@ -1108,8 +1109,8 @@ pc98_ppi_read_cb(void *opaque, unsigned port)
                 /* Port B (7FDBh):
                  * Bit 1: SPDSW (80286 clock switch) is only driven on the
                  *        RX2/RX21/EX/LX/DX; unused on this model.
-                 * Bit 6: DIP SW3-6 (internal RAM: 1 = connected).
-                 * The DIP byte stores SW3-6 in bit 5, relocated to PB6.
+                 * Bit 6: DIP SW3-6 (internal RAM: 0 = 640KB, 1 = 512KB).
+                 * The DIP byte stores SW3-6 inverted in bit 5, relocated to PB6.
                  */
                 return (uint8_t) ((d->dsw3 & 0x20u) << 1);
             }
@@ -2797,6 +2798,69 @@ pc98_sdip_filename(pc98_model_t model)
     }
 }
 
+/* DA 861Eh bit5=0 removes the 128KB at 80000h-9FFFFh: the real machine
+ * reads/writes it as absent (DAMAP LOW 0/32), while bit5=1 maps it as the
+ * top 128KB of the 640KB base (32/32).  Reads return open-bus FFh and writes
+ * are discarded, which is how the 86Box memory core exposes an absent range. */
+static uint8_t
+pc98_da_ram_hole_read_b(uint32_t addr, void *priv)
+{
+    (void) addr;
+    (void) priv;
+    return 0xffu;
+}
+
+static uint16_t
+pc98_da_ram_hole_read_w(uint32_t addr, void *priv)
+{
+    (void) addr;
+    (void) priv;
+    return 0xffffu;
+}
+
+static uint32_t
+pc98_da_ram_hole_read_l(uint32_t addr, void *priv)
+{
+    (void) addr;
+    (void) priv;
+    return 0xffffffffu;
+}
+
+static void
+pc98_da_ram_hole_write_b(uint32_t addr, uint8_t val, void *priv)
+{
+    (void) addr;
+    (void) val;
+    (void) priv;
+}
+
+static void
+pc98_da_ram_hole_write_w(uint32_t addr, uint16_t val, void *priv)
+{
+    (void) addr;
+    (void) val;
+    (void) priv;
+}
+
+static void
+pc98_da_ram_hole_write_l(uint32_t addr, uint32_t val, void *priv)
+{
+    (void) addr;
+    (void) val;
+    (void) priv;
+}
+
+static void
+pc98_da_ram_hole_update(pc98_mb_t *d)
+{
+    if (d->model != PC98_MODEL_DA || d->da_ram_hole.size == 0)
+        return;
+    if (d->sdip[2] & 0x20u)
+        mem_mapping_disable(&d->da_ram_hole);
+    else
+        mem_mapping_enable(&d->da_ram_hole);
+}
+
 /* DA software DIP and strap bytes.
  *
  * 841Eh bit 0, 851Eh bit 4 and 861Eh bit 7 are odd-parity bits.  The
@@ -2826,11 +2890,13 @@ pc98_sdip_translate(pc98_mb_t *d)
          * dsw1 bit 0 is the physical display-type switch and reads as the
          * DA high-resolution default; 841Eh bit 0 is parity, not SW1-1.
          * 861Eh bit 0/1 have the opposite polarity to 86Box's dsw3 FDD
-         * mode bits, 861Eh bit 5 is the internal-RAM-space switch (dsw3
-         * bit 5), and bit 7 is parity rather than SW3-8. */
+         * mode bits.  861Eh bit 5 is the internal-RAM-space switch; it
+         * drives dsw3 bit 5 inverted so 7FDBh bit 6 reads 0 for 640KB
+         * (real DADIP 02h) and 1 for 512KB.  Bit 7 is parity, not SW3-8. */
         d->dsw1 = (uint8_t) ((d->sdip[0] & 0xfeu) | 1u);
         d->dsw2 = (uint8_t) (d->sdip[1] & 0xefu);
-        d->dsw3 = (uint8_t) (((~d->sdip[2]) & 0x03u) | (d->sdip[2] & 0x3cu));
+        d->dsw3 = (uint8_t) (((~d->sdip[2]) & 0x23u) | (d->sdip[2] & 0x1cu));
+        pc98_da_ram_hole_update(d);
     } else {
         d->dsw1 = d->sdip[0] | 1u;
         d->dsw2 = (d->sdip[1] & 0xefu) | ((d->sdip[3] & 0x20u) >> 1);
@@ -3506,6 +3572,11 @@ pc98_mb_init(const device_t *info)
             d->sdip[4] = 0xf2u; /* real DA hard-wires 8B1Eh; see pc98_sdip_in */
             pc98_sdip_translate(d);
         }
+        mem_mapping_add(&d->da_ram_hole, 0x80000u, 0x20000u,
+                        pc98_da_ram_hole_read_b, pc98_da_ram_hole_read_w, pc98_da_ram_hole_read_l,
+                        pc98_da_ram_hole_write_b, pc98_da_ram_hole_write_w, pc98_da_ram_hole_write_l,
+                        NULL, MEM_MAPPING_INTERNAL, d);
+        pc98_da_ram_hole_update(d);
 
     }
 
