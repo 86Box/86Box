@@ -1704,6 +1704,24 @@ msgstr "高级"
 msgid "Compatibility"
 msgstr "兼容性"
 
+msgid "Host keyboard mapping"
+msgstr "主机键盘映射"
+
+msgid "PC-98 key positions"
+msgstr "PC-98 键位"
+
+msgid "US ANSI symbols (PC-98 keymap)"
+msgstr "US ANSI 符号 (PC-98 键位图)"
+
+msgid "US ANSI symbols (Plamo Linux)"
+msgstr "US ANSI 符号 (Plamo Linux)"
+
+msgid "Initialize memory switch on boot (SW3)"
+msgstr "启动时初始化内存开关 (SW3)"
+
+msgid "Onboard 26K sound (SW7)"
+msgstr "板载 26K 声卡 (SW7)"
+
 msgid "Floppy port switching (SW3-1)"
 msgstr "软驱端口切换 (SW3-1)"
 
