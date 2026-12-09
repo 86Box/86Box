@@ -1707,6 +1707,24 @@ msgstr "進階"
 msgid "Compatibility"
 msgstr "相容性"
 
+msgid "Host keyboard mapping"
+msgstr ""
+
+msgid "PC-98 key positions"
+msgstr ""
+
+msgid "US ANSI symbols (PC-98 keymap)"
+msgstr ""
+
+msgid "US ANSI symbols (Plamo Linux)"
+msgstr ""
+
+msgid "Initialize memory switch on boot (SW3)"
+msgstr ""
+
+msgid "Onboard 26K sound (SW7)"
+msgstr ""
+
 msgid "Floppy port switching (SW3-1)"
 msgstr "軟碟埠互換 (SW3-1)"
 

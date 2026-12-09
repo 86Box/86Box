@@ -159,8 +159,6 @@ typedef struct pc98_rtc_t {
     uint8_t data_in;
     uint8_t data_out;
     uint8_t shift[7];
-    int64_t time_offset;
-    char    nvr_file[32];
 } pc98_rtc_t;
 
 /* Battery-backed clock in the machine's NVR file: the chip's six time bytes,
@@ -2908,11 +2906,27 @@ pc98_sdip_in(uint16_t port, void *priv)
             return 0xffu;
         switch (offset) {
             case 0:
-                return (uint8_t) ((d->sdip[offset] & 0xfeu) | pc98_da_odd_parity(d->sdip[offset], 0));
+                /* 841Eh bit 1 is the sound-BIOS disable latch, but the DA
+                 * does not read that latch back: real-machine DADIP sees
+                 * bit 1 set whether Setup has the ROM enabled or cut off
+                 * (2026-12-09).  Keep the stored bit for the 26K mapping
+                 * and force the readback high; compute parity from the
+                 * byte actually returned so the forced bit cannot leave
+                 * the parity bit stale. */
+                {
+                    const uint8_t readback = (uint8_t) ((d->sdip[offset] & 0xfeu) | 0x02u);
+                    return (uint8_t) ((readback & 0xfeu) |
+                                      pc98_da_odd_parity(readback, 0));
+                }
             case 1:
                 return (uint8_t) ((d->sdip[offset] & 0xefu) | pc98_da_odd_parity(d->sdip[offset], 4));
             case 2:
                 return (uint8_t) ((d->sdip[offset] & 0x7fu) | pc98_da_odd_parity(d->sdip[offset], 7));
+            case 4:
+                /* The DA hard-wires 8B1Eh to F2h (bit 6 = ROM BASIC
+                 * present) and ignores writes; keep the readback stable
+                 * even if an older five-byte image stored something else. */
+                return 0xf2u;
             default:
                 return d->sdip[offset];
         }
@@ -2927,6 +2941,12 @@ pc98_sdip_out(uint16_t port, uint8_t val, void *priv)
     if (d->model == PC98_MODEL_DA) {
         const int offset = pc98_sdip_da_offset(port);
         if (offset < 0)
+            return;
+        /* 8B1Eh is read-only on the DA: the real machine ignores writes
+         * to the port (DA8B1E 0/1 left 8B1Eh at F2h on 2026-12-09).  Do
+         * not let the guest change the stored byte.  881Eh is left
+         * writable until it can be tested the same way. */
+        if (offset == 4)
             return;
         /* The parity bit is generated on read; ignore whatever the guest
          * writes there so the saved image stays canonical. */
@@ -3479,7 +3499,7 @@ pc98_mb_init(const device_t *info)
             d->sdip[1] = 0x8au;
             d->sdip[2] = 0xa1u;
             d->sdip[3] = 0xffu;
-            d->sdip[4] = 0xffu;
+            d->sdip[4] = 0xf2u; /* real DA hard-wires 8B1Eh; see pc98_sdip_in */
             pc98_sdip_translate(d);
         }
     }
