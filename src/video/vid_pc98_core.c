@@ -339,6 +339,14 @@ end_mask_bits(bool forward, unsigned count)
     return (uint16_t) ~((1u << (16 - count)) - 1u);
 }
 
+static bool
+egc_captures_pattern_without_source(const pc98_egc_t *e)
+{
+    /* PLOAD_W can capture destination VRAM before the next row is drawn.
+     * Without shift input, that write leaves the pixel counter armed. */
+    return (e->regs[2] & 0x0700) == 0x0200 && !e->loaded;
+}
+
 static void
 egc_write_vram(pc98_video_t *v, unsigned page, uint16_t off,
                uint16_t data, uint16_t mem_mask, bool gdc,
@@ -349,8 +357,11 @@ egc_write_vram(pc98_video_t *v, unsigned page, uint16_t off,
     bool        forward = !(e->regs[6] & 0x1000);
     unsigned    dst_off = (e->regs[6] >> 4) & 0x0f;
     unsigned    src_off = e->regs[6] & 0x0f;
+    const bool  load_pattern = (e->regs[2] & 0x0300) == 0x0200;
+    const bool  cpu_source   = (e->regs[2] & 0x0400) != 0;
+    const bool  shift_write  = !gdc && !egc_captures_pattern_without_source(e);
 
-    if ((e->regs[2] & 0x0300) == 0x0200) {
+    if (load_pattern) {
         uint16_t before[4];
         for (unsigned i = 0; i < 4; i++)
             before[i] = captured ? captured[i] : direct_word(v, page, i, off);
@@ -364,8 +375,8 @@ egc_write_vram(pc98_video_t *v, unsigned page, uint16_t off,
 
     /* If source starts later than destination, the first host write primes
      * the shifter instead of producing destination bits. */
-    if (!gdc && !e->start && src_off > dst_off) {
-        if (e->regs[2] & 0x0400) {
+    if (shift_write && !e->start && src_off > dst_off) {
+        if (cpu_source) {
             (void) egc_shift(e, 0, data);
             e->leftover[1] = e->leftover[2] = e->leftover[3] = e->leftover[0];
         }
@@ -373,13 +384,13 @@ egc_write_vram(pc98_video_t *v, unsigned page, uint16_t off,
         return;
     }
 
-    if (!gdc && e->first) {
+    if (shift_write && e->first) {
         mask     = mask_first_bits(mask, forward, dst_off);
         e->start = 1;
     }
 
     unsigned transfer_bits = (mem_mask == 0xffff) ? 16u : 8u;
-    if (!gdc && e->count < (int32_t) transfer_bits) {
+    if (shift_write && e->count < (int32_t) transfer_bits) {
         uint16_t endm = end_mask_bits(forward, (unsigned) (e->count > 0 ? e->count : 0));
         if (e->first && dst_off) {
             if (forward)
@@ -401,7 +412,7 @@ egc_write_vram(pc98_video_t *v, unsigned page, uint16_t off,
 
     /* Clock all four shifters, including inhibited write planes. The access
      * mask controls the final stores, not the state of the source stream. */
-    if (!gdc && (e->regs[2] & 0x0400)) {
+    if (!gdc && cpu_source) {
         for (unsigned i = 0; i < 4; i++)
             e->src[i] = egc_shift(e, i, data);
     }
@@ -415,7 +426,7 @@ egc_write_vram(pc98_video_t *v, unsigned page, uint16_t off,
         uint16_t pat = color_pattern(v, i);
         uint16_t out;
 
-        if (gdc && (e->regs[2] & 0x0400))
+        if (gdc && cpu_source)
             src = data;
 
         switch (output_mode) {
@@ -436,9 +447,9 @@ egc_write_vram(pc98_video_t *v, unsigned page, uint16_t off,
         direct_word_write(v, page, i, off, out, mask);
     }
 
-    /* Source/destination bit addresses are explicitly invalid for GDC
-     * accesses (NEC VX supplement p.46). Do not consume the CPU stream. */
-    if (gdc)
+    /* Source/destination bit addresses are invalid for GDC accesses
+     * (NEC VX supplement p.46). */
+    if (!shift_write)
         return;
 
     int consumed;
@@ -900,7 +911,9 @@ pc98_gvram_access_phases(const pc98_video_t *v, int write)
     if (!write)
         return e->regs[2] & 0x0400 ? 0 : PC98_VRAM_READ;
     unsigned phases = (e->regs[2] & 0x0300) == 0x0200 ? PC98_VRAM_READ : 0;
-    if ((!e->start && (e->regs[6] & 15) > ((e->regs[6] >> 4) & 15)) || ((e->regs[2] >> 11) & 3) == 3)
+    const bool priming = !egc_captures_pattern_without_source(e) && !e->start &&
+                         (e->regs[6] & 15) > ((e->regs[6] >> 4) & 15);
+    if (priming || ((e->regs[2] >> 11) & 3) == 3)
         return phases; /* Priming/reserved writes do not store in VRAM. */
     return PC98_VRAM_READ | PC98_VRAM_WRITE;
 }
