@@ -1725,6 +1725,9 @@ msgstr ""
 msgid "Onboard 26K sound (SW7)"
 msgstr ""
 
+msgid "Onboard: %1"
+msgstr "板載：%1"
+
 msgid "Floppy port switching (SW3-1)"
 msgstr "軟碟埠互換 (SW3-1)"
 

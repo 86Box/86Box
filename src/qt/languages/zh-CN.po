@@ -1722,6 +1722,9 @@ msgstr "启动时初始化内存开关 (SW3)"
 msgid "Onboard 26K sound (SW7)"
 msgstr "板载 26K 声卡 (SW7)"
 
+msgid "Onboard: %1"
+msgstr "板载：%1"
+
 msgid "Floppy port switching (SW3-1)"
 msgstr "软驱端口切换 (SW3-1)"
 

@@ -835,7 +835,7 @@ const device_t pc98_86_device = {
 };
 
 const device_t pc98_86_internal_device = {
-    .name          = "NEC PC-9821 onboard sound",
+    .name          = "NEC PC-9801-86",
     .internal_name = "pc9821_sound",
     .flags         = DEVICE_ONBOARD | DEVICE_CBUS,
     .local         = PC98_86_ONBOARD,
