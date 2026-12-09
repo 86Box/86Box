@@ -841,37 +841,37 @@ msgstr "MKE/Panasonic-grensesnitt (Creative)"
 msgid "IDE controller"
 msgstr "IDE-kontroller"
 
-msgid "IDE Controller (Dual-Channel)"
+msgid "IDE controller (dual-channel)"
 msgstr "IDE-kontroller (dobbel kanal)"
 
-msgid "PC/AT IDE Controller"
+msgid "PC/AT IDE controller"
 msgstr "PC/AT IDE-kontroller"
 
-msgid "PC/AT IDE Controller (Dual-Channel)"
+msgid "PC/AT IDE controller (dual-channel)"
 msgstr "PC/AT IDE-kontroller (dobbel kanal)"
 
-msgid "PC/AT XTIDE (Primary Only)"
+msgid "PC/AT XTIDE (primary only)"
 msgstr "PC/AT XTIDE (kun primær)"
 
-msgid "PS/2 AT XTIDE (1.1.5) (Primary Only)"
+msgid "PS/2 AT XTIDE (1.1.5) (primary only)"
 msgstr "PS/2 AT XTIDE (1.1.5) (kun primær)"
 
-msgid "CMD PCI-0646 (Tertiary and Quaternary)"
+msgid "CMD PCI-0646 (tertiary and quaternary)"
 msgstr "CMD PCI-0646 (tertiær og kvartær)"
 
-msgid "CMD PCI-0648 (Tertiary and Quaternary)"
+msgid "CMD PCI-0648 (tertiary and quaternary)"
 msgstr "CMD PCI-0648 (tertiær og kvartær)"
 
-msgid "CMD PCI-0649 (Tertiary and Quaternary)"
+msgid "CMD PCI-0649 (tertiary and quaternary)"
 msgstr "CMD PCI-0649 (tertiær og kvartær)"
 
-msgid "McIDE Controller"
+msgid "McIDE controller"
 msgstr "McIDE-kontroller"
 
-msgid "Tertiary IDE Controller"
+msgid "Tertiary IDE controller"
 msgstr "Tertiær IDE-kontroller"
 
-msgid "Quaternary IDE Controller"
+msgid "Quaternary IDE controller"
 msgstr "Kvartær IDE-kontroller"
 
 msgid "Hard disk controllers"

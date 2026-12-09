@@ -846,37 +846,37 @@ msgstr "Interface MKE/Panasonic (Creative)"
 msgid "IDE controller"
 msgstr "Controlador IDE"
 
-msgid "IDE Controller (Dual-Channel)"
-msgstr "Controlador IDE (Duplo-Canal)"
+msgid "IDE controller (dual-channel)"
+msgstr "Controlador IDE (duplo-canal)"
 
-msgid "PC/AT IDE Controller"
+msgid "PC/AT IDE controller"
 msgstr "Controlador PC/AT IDE"
 
-msgid "PC/AT IDE Controller (Dual-Channel)"
-msgstr "Controlador PC/AT IDE (Duplo-Canal)"
+msgid "PC/AT IDE controller (dual-channel)"
+msgstr "Controlador PC/AT IDE (duplo-canal)"
 
-msgid "PC/AT XTIDE (Primary Only)"
-msgstr "PC/AT XTIDE (Apenas Primário)"
+msgid "PC/AT XTIDE (primary only)"
+msgstr "PC/AT XTIDE (apenas primário)"
 
-msgid "PS/2 AT XTIDE (1.1.5) (Primary Only)"
-msgstr "PS/2 AT XTIDE (1.1.5) (Apenas Primário)"
+msgid "PS/2 AT XTIDE (1.1.5) (primary only)"
+msgstr "PS/2 AT XTIDE (1.1.5) (apenas primário)"
 
-msgid "CMD PCI-0646 (Tertiary and Quaternary)"
-msgstr "CMD PCI-0646 (Terciário e Quaternário)"
+msgid "CMD PCI-0646 (tertiary and quaternary)"
+msgstr "CMD PCI-0646 (terciário e quaternário)"
 
-msgid "CMD PCI-0648 (Tertiary and Quaternary)"
-msgstr "CMD PCI-0648 (Terciário e Quaternário)"
+msgid "CMD PCI-0648 (tertiary and quaternary)"
+msgstr "CMD PCI-0648 (terciário e quaternário)"
 
-msgid "CMD PCI-0649 (Tertiary and Quaternary)"
-msgstr "CMD PCI-0649 (Terciário e Quaternário)"
+msgid "CMD PCI-0649 (tertiary and quaternary)"
+msgstr "CMD PCI-0649 (terciário e quaternário)"
 
-msgid "McIDE Controller"
+msgid "McIDE controller"
 msgstr "Controlador McIDE"
 
-msgid "Tertiary IDE Controller"
+msgid "Tertiary IDE controller"
 msgstr "Controlador IDE terciário"
 
-msgid "Quaternary IDE Controller"
+msgid "Quaternary IDE controller"
 msgstr "Controlador IDE quaternário"
 
 msgid "Hard disk controllers"

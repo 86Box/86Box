@@ -840,37 +840,37 @@ msgstr "MKE/Panasonic 인터페이스 (Creative)"
 msgid "IDE controller"
 msgstr "IDE 컨트롤러"
 
-msgid "IDE Controller (Dual-Channel)"
+msgid "IDE controller (dual-channel)"
 msgstr "IDE 컨트롤러(2채널)"
 
-msgid "PC/AT IDE Controller"
+msgid "PC/AT IDE controller"
 msgstr "PC/AT IDE 컨트롤러"
 
-msgid "PC/AT IDE Controller (Dual-Channel)"
+msgid "PC/AT IDE controller (dual-channel)"
 msgstr "PC/AT IDE 컨트롤러(2채널)"
 
-msgid "PC/AT XTIDE (Primary Only)"
-msgstr "PC/AT XTIDE(Primary 전용)"
+msgid "PC/AT XTIDE (primary only)"
+msgstr "PC/AT XTIDE(primary 전용)"
 
-msgid "PS/2 AT XTIDE (1.1.5) (Primary Only)"
-msgstr "PC/AT XTIDE 1.1.5 (Primary 전용)"
+msgid "PS/2 AT XTIDE (1.1.5) (primary only)"
+msgstr "PC/AT XTIDE 1.1.5 (primary 전용)"
 
-msgid "CMD PCI-0646 (Tertiary and Quaternary)"
+msgid "CMD PCI-0646 (tertiary and quaternary)"
 msgstr "CMD PCI-0646(3차 및 4차 채널)"
 
-msgid "CMD PCI-0648 (Tertiary and Quaternary)"
+msgid "CMD PCI-0648 (tertiary and quaternary)"
 msgstr "CMD PCI-0648(3차 및 4차 채널)"
 
-msgid "CMD PCI-0649 (Tertiary and Quaternary)"
+msgid "CMD PCI-0649 (tertiary and quaternary)"
 msgstr "CMD PCI-0649(3차 및 4차 채널)"
 
-msgid "McIDE Controller"
+msgid "McIDE controller"
 msgstr "McIDE 컨트롤러"
 
-msgid "Tertiary IDE Controller"
+msgid "Tertiary IDE controller"
 msgstr "3차 IDE 컨트롤러"
 
-msgid "Quaternary IDE Controller"
+msgid "Quaternary IDE controller"
 msgstr "4차 IDE 컨트롤러"
 
 msgid "Hard disk controllers"

@@ -840,37 +840,37 @@ msgstr "Rozhranie MKE/Panasonic (Creative)"
 msgid "IDE controller"
 msgstr "Radič IDE"
 
-msgid "IDE Controller (Dual-Channel)"
+msgid "IDE controller (dual-channel)"
 msgstr "Radič IDE (dvojkanálový)"
 
-msgid "PC/AT IDE Controller"
+msgid "PC/AT IDE controller"
 msgstr "Radič IDE pre PC/AT"
 
-msgid "PC/AT IDE Controller (Dual-Channel)"
+msgid "PC/AT IDE controller (dual-channel)"
 msgstr "Radič IDE pre PC/AT (dvojkanálový)"
 
-msgid "PC/AT XTIDE (Primary Only)"
+msgid "PC/AT XTIDE (primary only)"
 msgstr "XTIDE pre PC/AT (len primárny kanál)"
 
-msgid "PS/2 AT XTIDE (1.1.5) (Primary Only)"
+msgid "PS/2 AT XTIDE (1.1.5) (primary only)"
 msgstr "AT XTIDE pre PS/2 (1.1.5) (len primárny kanál)"
 
-msgid "CMD PCI-0646 (Tertiary and Quaternary)"
+msgid "CMD PCI-0646 (tertiary and quaternary)"
 msgstr "CMD PCI-0646 (terciárny a kvartérny kanál)"
 
-msgid "CMD PCI-0648 (Tertiary and Quaternary)"
+msgid "CMD PCI-0648 (tertiary and quaternary)"
 msgstr "CMD PCI-0648 (terciárny a kvartérny kanál)"
 
-msgid "CMD PCI-0649 (Tertiary and Quaternary)"
+msgid "CMD PCI-0649 (tertiary and quaternary)"
 msgstr "CMD PCI-0649 (terciárny a kvartérny kanál)"
 
-msgid "McIDE Controller"
+msgid "McIDE controller"
 msgstr "Radič McIDE"
 
-msgid "Tertiary IDE Controller"
+msgid "Tertiary IDE controller"
 msgstr "Tretí radič IDE"
 
-msgid "Quaternary IDE Controller"
+msgid "Quaternary IDE controller"
 msgstr "Štvrtý radič IDE"
 
 msgid "Hard disk controllers"

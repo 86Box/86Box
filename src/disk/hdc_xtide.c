@@ -775,7 +775,7 @@ const device_t xtide_acculogic_device = {
 };
 
 const device_t xtide_at_ps2_device = {
-    .name          = "PS/2 AT XTIDE (1.1.5) (Primary Only)",
+    .name          = "PS/2 AT XTIDE (1.1.5) (primary only)",
     .internal_name = "xtide_at_ps2_1ch",
     .flags         = DEVICE_ISA16,
     .local         = 0,

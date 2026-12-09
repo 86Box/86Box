@@ -834,37 +834,37 @@ msgstr ""
 msgid "IDE controller"
 msgstr ""
 
-msgid "IDE Controller (Dual-Channel)"
+msgid "IDE controller (dual-channel)"
 msgstr ""
 
-msgid "PC/AT IDE Controller"
+msgid "PC/AT IDE controller"
 msgstr ""
 
-msgid "PC/AT IDE Controller (Dual-Channel)"
+msgid "PC/AT IDE controller (dual-channel)"
 msgstr ""
 
-msgid "PC/AT XTIDE (Primary Only)"
+msgid "PC/AT XTIDE (primary only)"
 msgstr ""
 
-msgid "PS/2 AT XTIDE (1.1.5) (Primary Only)"
+msgid "PS/2 AT XTIDE (1.1.5) (primary only)"
 msgstr ""
 
-msgid "CMD PCI-0646 (Tertiary and Quaternary)"
+msgid "CMD PCI-0646 (tertiary and quaternary)"
 msgstr ""
 
-msgid "CMD PCI-0648 (Tertiary and Quaternary)"
+msgid "CMD PCI-0648 (tertiary and quaternary)"
 msgstr ""
 
-msgid "CMD PCI-0649 (Tertiary and Quaternary)"
+msgid "CMD PCI-0649 (tertiary and quaternary)"
 msgstr ""
 
-msgid "McIDE Controller"
+msgid "McIDE controller"
 msgstr ""
 
-msgid "Tertiary IDE Controller"
+msgid "Tertiary IDE controller"
 msgstr ""
 
-msgid "Quaternary IDE Controller"
+msgid "Quaternary IDE controller"
 msgstr ""
 
 msgid "Hard disk controllers"

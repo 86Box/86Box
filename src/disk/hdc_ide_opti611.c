@@ -349,7 +349,7 @@ const device_t ide_opti611_vlb_device = {
 };
 
 const device_t ide_opti611_vlb_sec_device = {
-    .name          = "OPTi 82C611/82C611A VLB (Secondary)",
+    .name          = "OPTi 82C611/82C611A VLB (secondary)",
     .internal_name = "ide_opti611_vlb",
     .flags         = DEVICE_VLB,
     .local         = 1,

@@ -841,37 +841,37 @@ msgstr "Giao diện MKE/Panasonic (Creative)"
 msgid "IDE controller"
 msgstr "Bộ điều khiển IDE"
 
-msgid "IDE Controller (Dual-Channel)"
+msgid "IDE controller (dual-channel)"
 msgstr "Bộ điều khiển IDE (hai kênh)"
 
-msgid "PC/AT IDE Controller"
+msgid "PC/AT IDE controller"
 msgstr "Bộ điều khiển IDE PC/AT"
 
-msgid "PC/AT IDE Controller (Dual-Channel)"
+msgid "PC/AT IDE controller (dual-channel)"
 msgstr "Bộ điều khiển IDE PC/AT (hai kênh)"
 
-msgid "PC/AT XTIDE (Primary Only)"
+msgid "PC/AT XTIDE (primary only)"
 msgstr "XTIDE PC/AT (chỉ có đầu cắm chính)"
 
-msgid "PS/2 AT XTIDE (1.1.5) (Primary Only)"
+msgid "PS/2 AT XTIDE (1.1.5) (primary only)"
 msgstr "XTIDE PS/2 AT (1.1.5) (chỉ có đầu cắm chính)"
 
-msgid "CMD PCI-0646 (Tertiary and Quaternary)"
+msgid "CMD PCI-0646 (tertiary and quaternary)"
 msgstr "CMD PCI-0646 (giao diện cắm thứ 3 và 4)"
 
-msgid "CMD PCI-0648 (Tertiary and Quaternary)"
+msgid "CMD PCI-0648 (tertiary and quaternary)"
 msgstr "CMD PCI-0648 (giao diện cắm thứ 3 và 4)"
 
-msgid "CMD PCI-0649 (Tertiary and Quaternary)"
+msgid "CMD PCI-0649 (tertiary and quaternary)"
 msgstr "CMD PCI-0649 (giao diện cắm thứ 3 và 4)"
 
-msgid "McIDE Controller"
+msgid "McIDE controller"
 msgstr "Bộ điều khiển McIDE"
 
-msgid "Tertiary IDE Controller"
+msgid "Tertiary IDE controller"
 msgstr "Bộ điều khiển IDE thứ ba"
 
-msgid "Quaternary IDE Controller"
+msgid "Quaternary IDE controller"
 msgstr "Bộ điều khiển IDE thứ tư"
 
 msgid "Hard disk controllers"

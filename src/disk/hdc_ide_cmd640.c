@@ -583,7 +583,7 @@ const device_t ide_cmd640_vlb_device = {
 };
 
 const device_t ide_cmd640_vlb_178_device = {
-    .name          = "CMD PCI-0640B VLB (Port 178h)",
+    .name          = "CMD PCI-0640B VLB (port 178h)",
     .internal_name = "ide_cmd640_vlb_178",
     .flags         = DEVICE_VLB,
     .local         = 0x60178,
@@ -615,7 +615,7 @@ const device_t ide_cmd640_vlb_pri_device = {
 };
 
 const device_t ide_cmd640_vlb_pri_178_device = {
-    .name          = "CMD PCI-0640B VLB (Port 178h)",
+    .name          = "CMD PCI-0640B VLB (port 178h)",
     .internal_name = "ide_cmd640_vlb_178",
     .flags         = DEVICE_VLB,
     .local         = 0x20178,
@@ -647,7 +647,7 @@ const device_t ide_cmd640_vlb_sec_device = {
 };
 
 const device_t ide_cmd640_vlb_sec_178_device = {
-    .name          = "CMD PCI-0640B VLB (Port 178h)",
+    .name          = "CMD PCI-0640B VLB (port 178h)",
     .internal_name = "ide_cmd640_vlb_178",
     .flags         = DEVICE_VLB,
     .local         = 0x40178,
@@ -679,7 +679,7 @@ const device_t ide_cmd640_pci_device = {
 };
 
 const device_t ide_cmd640_pci_legacy_only_device = {
-    .name          = "CMD PCI-0640B PCI (Legacy Mode Only)",
+    .name          = "CMD PCI-0640B PCI (legacy mode only)",
     .internal_name = "ide_cmd640_pci_legacy_only",
     .flags         = DEVICE_PCI,
     .local         = 0x60000,
@@ -695,7 +695,7 @@ const device_t ide_cmd640_pci_legacy_only_device = {
 };
 
 const device_t ide_cmd640_pci_single_channel_device = {
-    .name          = "CMD PCI-0640B PCI (Single Channel)",
+    .name          = "CMD PCI-0640B PCI (single channel)",
     .internal_name = "ide_cmd640_pci_single_channel",
     .flags         = DEVICE_PCI,
     .local         = 0x2000a,
@@ -711,7 +711,7 @@ const device_t ide_cmd640_pci_single_channel_device = {
 };
 
 const device_t ide_cmd640_pci_single_channel_sec_device = {
-    .name          = "CMD PCI-0640B PCI (Single Channel, Secondary)",
+    .name          = "CMD PCI-0640B PCI (single channel, secondary)",
     .internal_name = "ide_cmd640_pci_single_channel_sec",
     .flags         = DEVICE_PCI,
     .local         = 0x4000a,
@@ -727,7 +727,7 @@ const device_t ide_cmd640_pci_single_channel_sec_device = {
 };
 
 const device_t ide_cmd640_pci_single_channel_legacy_only_device = {
-    .name          = "CMD PCI-0640B PCI (Legacy Mode Only)",
+    .name          = "CMD PCI-0640B PCI (legacy mode only)",
     .internal_name = "ide_cmd640_pci_single_channel_legacy_only",
     .flags         = DEVICE_PCI,
     .local         = 0x20000,

@@ -874,38 +874,38 @@ msgstr "Διεπαφή MKE/Panasonic (Creative)"
 msgid "IDE controller"
 msgstr "Ελεγκτής IDE"
 
-msgid "IDE Controller (Dual-Channel)"
-msgstr "Ελεγκτής IDE (Διπλό-Κανάλι)"
+msgid "IDE controller (dual-channel)"
+msgstr "Ελεγκτής IDE (διπλό-κανάλι)"
 
-msgid "PC/AT IDE Controller"
+msgid "PC/AT IDE controller"
 msgstr "Ελεγκτής PC/AT IDE"
 
-msgid "PC/AT IDE Controller (Dual-Channel)"
-msgstr "Ελεγκτής PC/AT IDE (Διπλό-Κανάλι)"
+msgid "PC/AT IDE controller (dual-channel)"
+msgstr "Ελεγκτής PC/AT IDE (διπλό-κανάλι)"
 
-msgid "PC/AT XTIDE (Primary Only)"
+msgid "PC/AT XTIDE (primary only)"
 msgstr "PC/AT XTIDE (Μόνο Πρωτεύον)"
 
-msgid "PS/2 AT XTIDE (1.1.5) (Primary Only)"
-msgstr "PS/2 AT XTIDE (1.1.5) (Μόνο Πρωτεύον)"
+msgid "PS/2 AT XTIDE (1.1.5) (primary only)"
+msgstr "PS/2 AT XTIDE (1.1.5) (μόνο πρωτεύον)"
 
-msgid "CMD PCI-0646 (Tertiary and Quaternary)"
-msgstr "CMD PCI-0646 (Τριαδικός και Τετραδικός)"
+msgid "CMD PCI-0646 (tertiary and quaternary)"
+msgstr "CMD PCI-0646 (τριαδικός και τετραδικός)"
 
-msgid "CMD PCI-0648 (Tertiary and Quaternary)"
-msgstr "CMD PCI-0648 (Τριαδικός και Τετραδικός)"
+msgid "CMD PCI-0648 (tertiary and quaternary)"
+msgstr "CMD PCI-0648 (τριαδικός και τετραδικός)"
 
-msgid "CMD PCI-0649 (Tertiary and Quaternary)"
-msgstr "CMD PCI-0649 (Τριαδικός και Τετραδικός)"
+msgid "CMD PCI-0649 (tertiary and quaternary)"
+msgstr "CMD PCI-0649 (τριαδικός και τετραδικός)"
 
-msgid "McIDE Controller"
+msgid "McIDE controller"
 msgstr "Ελεγκτής McIDE"
 
-msgid "Tertiary IDE Controller"
-msgstr "Τριτογενής Ελεγκτής IDE"
+msgid "Tertiary IDE controller"
+msgstr "τριτογενής ελεγκτής IDE"
 
-msgid "Quaternary IDE Controller"
-msgstr "Τεταρτογενής Ελεγκτής IDE"
+msgid "Quaternary IDE controller"
+msgstr "τεταρτογενής ελεγκτής IDE"
 
 msgid "Hard disk controllers"
 msgstr "Ελεγκτές σκληρού δίσκου"
