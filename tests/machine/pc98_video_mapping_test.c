@@ -388,6 +388,7 @@ static void
 test_text_partitions(void)
 {
     pc98_86box_t *d = calloc(1, sizeof(*d));
+    d->monitor      = &test_monitor;
     bitmap_t     *b = calloc(1, sizeof(*b));
     b->w            = 640;
     b->h            = 400;
@@ -484,6 +485,7 @@ static void
 test_raster_page_switch(void)
 {
     pc98_86box_t *d = calloc(1, sizeof(*d));
+    d->monitor      = &test_monitor;
     bitmap_t     *b = calloc(1, sizeof(*b));
     b->w            = 640;
     b->h            = 400;
@@ -588,6 +590,7 @@ static void
 test_gdc_clock_domains(void)
 {
     pc98_86box_t *d         = calloc(1, sizeof(*d));
+    d->monitor              = &test_monitor;
     uint64_t      saved_tsc = tsc, saved_usec = TIMER_USEC;
     TIMER_USEC = 1ULL << 32;
     tsc        = 0;
@@ -667,6 +670,7 @@ static void
 test_gdc_vertical_blank_status(void)
 {
     pc98_86box_t *d     = calloc(1, sizeof(*d));
+    d->monitor          = &test_monitor;
     pc98_86box_t *saved = pc98_active;
     pc98_active        = d;
     pc98_video_init(&d->core);
