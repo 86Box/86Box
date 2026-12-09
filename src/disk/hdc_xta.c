@@ -1469,7 +1469,8 @@ const device_t xta_wdxt150_device = {
     .available     = NULL /*xta_available*/,
     .speed_changed = NULL,
     .force_redraw  = NULL,
-    .config        = wdxt150_config
+    .config        = wdxt150_config,
+    .short_name    = "WDXT-150"
 };
 
 const device_t xta_wdxt150_pc3086_device = {
@@ -1483,7 +1484,8 @@ const device_t xta_wdxt150_pc3086_device = {
     .available     = NULL /*xta_available*/,
     .speed_changed = NULL,
     .force_redraw  = NULL,
-    .config        = wdxt150_config
+    .config        = wdxt150_config,
+    .short_name    = "WDXT-150"
 };
 
 const device_t xta_hd20_device = {
@@ -1497,7 +1499,8 @@ const device_t xta_hd20_device = {
     .available     = NULL,
     .speed_changed = NULL,
     .force_redraw  = NULL,
-    .config        = NULL
+    .config        = NULL,
+    .short_name    = "EuroPC HD20"
 };
 
 const device_t xta_st50x_device = {
@@ -1511,7 +1514,8 @@ const device_t xta_st50x_device = {
     .available     = st50x_available,
     .speed_changed = NULL,
     .force_redraw  = NULL,
-    .config        = st50x_config
+    .config        = st50x_config,
+    .short_name    = "ST-50X"
 };
 
 const device_t xta_st50x_pc5086_device = {
@@ -1525,5 +1529,6 @@ const device_t xta_st50x_pc5086_device = {
     .available     = NULL,
     .speed_changed = NULL,
     .force_redraw  = NULL,
-    .config        = NULL
+    .config        = NULL,
+    .short_name    = "ST-50X"
 };

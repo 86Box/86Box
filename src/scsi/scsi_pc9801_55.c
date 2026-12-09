@@ -618,5 +618,6 @@ const device_t scsi_pc9801_55_device = {
     .available     = pc98_55_available,
     .speed_changed = NULL,
     .force_redraw  = NULL,
-    .config        = pc98_55_config
+    .config        = pc98_55_config,
+    .short_name    = "PC-9801-55"
 };
