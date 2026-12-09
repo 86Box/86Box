@@ -46,7 +46,7 @@ typedef struct pri_trk_t {
     uint8_t         present;
 } pri_trk_t;
 
-typedef struct pri_t {
+typedef struct pri_image_t {
     FILE     *fp;
     uint8_t   writable;
     uint8_t   dirty;
@@ -63,7 +63,7 @@ typedef struct pri_t {
     pri_trk_t tracks[PRI_MAX_CYL][PRI_MAX_HEAD];
     uint8_t   track_data[2][PCE_TRACK_MAX_BYTES];
     uint8_t   track_surface[2][PCE_TRACK_MAX_BYTES];
-} pri_t;
+} pri_image_t;
 
 #ifdef ENABLE_PRI_LOG
 int pri_do_log = ENABLE_PRI_LOG;
@@ -105,7 +105,7 @@ pri_free_track(pri_trk_t *trk)
 }
 
 static void
-pri_free_dev(pri_t *dev)
+pri_free_dev(pri_image_t *dev)
 {
     if (dev == NULL)
         return;
@@ -121,7 +121,7 @@ pri_free_dev(pri_t *dev)
 }
 
 static int
-pri_add_comment(pri_t *dev, const uint8_t *buf, uint32_t size)
+pri_add_comment(pri_image_t *dev, const uint8_t *buf, uint32_t size)
 {
     if (size == 0)
         return 0;
@@ -220,7 +220,7 @@ pri_load_bclk_chunk(pce_ciff_t *ciff, pri_trk_t *trk, uint32_t size)
 }
 
 static int
-pri_parse_file(pri_t *dev)
+pri_parse_file(pri_image_t *dev)
 {
     pce_ciff_t ciff;
     uint8_t    hdr[16];
@@ -385,7 +385,7 @@ static uint16_t
 pri_disk_flags(void *priv)
 {
     const fdd_drive_t *drv = (const fdd_drive_t *) priv;
-    const pri_t       *dev = (const pri_t *) drv->local;
+    const pri_image_t *dev = (const pri_image_t *) drv->local;
     return dev ? dev->disk_flags : 0;
 }
 
@@ -393,7 +393,7 @@ static uint16_t
 pri_side_flags(void *priv)
 {
     const fdd_drive_t *drv  = (const fdd_drive_t *) priv;
-    const pri_t       *dev  = (const pri_t *) drv->local;
+    const pri_image_t *dev  = (const pri_image_t *) drv->local;
     const int          side = fdd_get_head((void *) drv) & 1;
 
     if (dev == NULL)
@@ -405,7 +405,7 @@ static uint32_t
 pri_get_raw_size(void *priv, int side)
 {
     const fdd_drive_t *drv = (const fdd_drive_t *) priv;
-    const pri_t       *dev = (const pri_t *) drv->local;
+    const pri_image_t *dev = (const pri_image_t *) drv->local;
 
     if (dev == NULL)
         return 100000u;
@@ -424,7 +424,7 @@ static uint16_t *
 pri_encoded_data(void *priv, int side)
 {
     fdd_drive_t *drv = (fdd_drive_t *) priv;
-    pri_t       *dev = (pri_t *) drv->local;
+    pri_image_t *dev = (pri_image_t *) drv->local;
 
     return (uint16_t *) dev->track_data[side & 1];
 }
@@ -433,7 +433,7 @@ static uint16_t *
 pri_surface_data(void *priv, int side)
 {
     fdd_drive_t *drv = (fdd_drive_t *) priv;
-    pri_t       *dev = (pri_t *) drv->local;
+    pri_image_t *dev = (pri_image_t *) drv->local;
 
     if (!dev->has_weak)
         return NULL;
@@ -444,9 +444,9 @@ pri_surface_data(void *priv, int side)
 static uint64_t
 pri_byteperiod(void *priv)
 {
-    fdd_drive_t *drv        = (fdd_drive_t *) priv;
-    const pri_t *dev        = (const pri_t *) drv->local;
-    uint64_t     base_period = d86f_byteperiod(priv);
+    fdd_drive_t       *drv         = (fdd_drive_t *) priv;
+    const pri_image_t *dev         = (const pri_image_t *) drv->local;
+    uint64_t           base_period = d86f_byteperiod(priv);
 
     if (dev == NULL || fdd_get_turbo(drv) || dev->cur_track < 0 || dev->cur_track >= PRI_MAX_CYL)
         return base_period;
@@ -463,7 +463,7 @@ static uint32_t
 pri_clock_events(void *priv, int side, uint32_t *base_hz, const d86f_clock_evt_t **evts)
 {
     const fdd_drive_t *drv = (const fdd_drive_t *) priv;
-    const pri_t       *dev = (const pri_t *) drv->local;
+    const pri_image_t *dev = (const pri_image_t *) drv->local;
 
     *base_hz = 0;
     *evts    = NULL;
@@ -481,7 +481,7 @@ pri_clock_events(void *priv, int side, uint32_t *base_hz, const d86f_clock_evt_t
 }
 
 static void
-pri_load_side(pri_t *dev, int side)
+pri_load_side(pri_image_t *dev, int side)
 {
     memset(dev->track_data[side], 0, sizeof(dev->track_data[side]));
     memset(dev->track_surface[side], 0, sizeof(dev->track_surface[side]));
@@ -519,7 +519,7 @@ static void
 pri_seek(void *priv, int track)
 {
     fdd_drive_t *drv = (fdd_drive_t *) priv;
-    pri_t       *dev = (pri_t *) drv->local;
+    pri_image_t *dev = (pri_image_t *) drv->local;
 
     if (dev == NULL)
         return;
@@ -540,7 +540,7 @@ static void
 pri_write_data(void *priv, UNUSED(int side), UNUSED(uint16_t pos), UNUSED(uint8_t data))
 {
     fdd_drive_t *drv = (fdd_drive_t *) priv;
-    pri_t       *dev = (pri_t *) drv->local;
+    pri_image_t *dev = (pri_image_t *) drv->local;
 
     if (dev == NULL || !dev->writable || drv->writeprot)
         return;
@@ -552,7 +552,7 @@ static int
 pri_format_track(void *priv, int side, UNUSED(const d86f_format_id_t *ids), UNUSED(uint16_t count), UNUSED(uint8_t fill))
 {
     fdd_drive_t *drv = (fdd_drive_t *) priv;
-    pri_t       *dev = (pri_t *) drv->local;
+    pri_image_t *dev = (pri_image_t *) drv->local;
 
     if (dev == NULL || !dev->writable || drv->writeprot)
         return 0;
@@ -579,7 +579,7 @@ static void
 pri_format(void *priv, int side, int rate, uint8_t fill)
 {
     fdd_drive_t *drv = (fdd_drive_t *) priv;
-    pri_t       *dev = (pri_t *) drv->local;
+    pri_image_t *dev = (pri_image_t *) drv->local;
 
     if (dev == NULL || !dev->writable || drv->writeprot) {
         d86f_proxy_format(priv, side, rate, fill);
@@ -708,7 +708,7 @@ static void
 pri_writeback(void *priv)
 {
     fdd_drive_t *drv = (fdd_drive_t *) priv;
-    pri_t       *dev = (pri_t *) drv->local;
+    pri_image_t *dev = (pri_image_t *) drv->local;
 
     if (dev == NULL || !dev->writable || drv->writeprot || dev->fp == NULL || !dev->dirty)
         return;
@@ -822,11 +822,11 @@ void
 pri_load(void *priv, char *fn)
 {
     fdd_drive_t *drv = (fdd_drive_t *) priv;
-    pri_t       *dev;
+    pri_image_t *dev;
 
     d86f_unregister(drv);
 
-    dev = (pri_t *) calloc(1, sizeof(pri_t));
+    dev = (pri_image_t *) calloc(1, sizeof(pri_image_t));
     if (dev == NULL)
         goto fail;
 
@@ -896,7 +896,7 @@ void
 pri_close(void *priv)
 {
     fdd_drive_t *drv = (fdd_drive_t *) priv;
-    pri_t       *dev = (pri_t *) drv->local;
+    pri_image_t *dev = (pri_image_t *) drv->local;
 
     if (dev == NULL)
         return;

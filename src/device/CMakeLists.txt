@@ -110,7 +110,14 @@ add_library(dev OBJECT
 add_subdirectory(modem)
 
 if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND NOT MSVC)
-    target_link_libraries(86Box atomic)
+    # Not every GCC ships libatomic (NetBSD's has the atomics built in).
+    include(CheckCSourceCompiles)
+    set(CMAKE_REQUIRED_LIBRARIES atomic)
+    check_c_source_compiles("int main(void) { return 0; }" HAVE_LIBATOMIC)
+    unset(CMAKE_REQUIRED_LIBRARIES)
+    if(HAVE_LIBATOMIC)
+        target_link_libraries(86Box atomic)
+    endif()
 endif()
 
 if(ISAMEM_RAMPAGE)
