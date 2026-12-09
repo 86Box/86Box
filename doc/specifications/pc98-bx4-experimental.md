@@ -115,21 +115,45 @@ ctest --test-dir build/pc98-floppy-tests --output-on-failure
 
 ## Boot status (2026-12-10)
 
-With the clock-control latch and the onboard IDE work RAM, ITF and BIOS POST
-complete and the BIOS reaches its boot sequence. POST still reports two
-non-fatal errors: `MEMORY ERROR` at the last dword of the next 512 KiB above
-installed RAM (`000087FFFC 55555555` with 8 MiB) and `CACHE ERROR`.
+ITF and BIOS POST complete. With an IDE disk laid out in the IDE BIOS's
+logical geometry (8 heads, 17 sectors), the BX4 boots from the onboard IDE:
+a Windows NT 3.1 disk gets through the IPL and NTLDR into the NT kernel.
 
-The BIOS always initializes the onboard IDE BIOS first (FD80:2690 calls
-F560:0015, which enables it through 063Ch). That BIOS claims DA/UA 80h whenever
-BDA 04B0h is still free (bank 3 offset 071Eh), so a C-bus SASI board's ROM,
-initialized later, can never own 80h: a PC-9801-27 SASI disk does not boot on
-this firmware, whatever the emulation does.
+Firmware behaviour now modelled for the BX4:
 
-The IDE BIOS probes only the drives set in a mask it reads from F8E8:0010
-(bank 7 offset 0E90h, copied to work RAM 207Eh at bank 3 offset 0789h). That
-byte is 00h in the supplied image, so no IDE drive is probed and the BIOS falls
-back to N88-BASIC. Forcing the copied mask to 01h at run time makes the IDE BIOS
-find the disk and start booting from it. How the real machine sets that mask
-(setup writing the flash, or a decode that maps another byte there) is not yet
-known. Changing the ROM byte itself trips the ITF ROM checksum.
+* 9892h/9894h clock control latches (ITF F800:4AED resets while 9894h bit 3
+  is set).
+* The onboard IDE work RAM at DA000h (ITF F800:1BF2) and the bank-3 IDE BIOS
+  at D8000h.
+* The BIOS shadow RAM. The ITF copies the BIOS into the RAM under
+  E0000h-FFFFFh through the 80000h-9FFFFh window (0461h, bank =
+  (value & FEh) << 16, 08h = identity), switches E8000h-FFFFFh to the copy
+  with 053Dh bit 1, and then patches it. At F800:19DA it stores the IDE BIOS
+  drive mask at F8E8:0010 from F0h bits 5/6 (active-low IDE presence per
+  channel). F0h now reports an IDE device on the first channel. Only bit 1
+  of 053Dh is modelled.
+* The ITF L1 cache test, which on the BX4 runs on 5800:0000 (F800:16CB)
+  rather than the Ap2's 8000h.
+
+Still reported by POST, and not fatal:
+
+* `MEMORY ERROR` past the end of RAM (`000087FFFC 55555555` with 8 MiB,
+  `0001200000 FFFFFFFF` with 16 MiB). The ITF sizes the SIMM banks through
+  a row-boundary controller at 0530h/0531h (F800:0A8C-0DBA), which is not
+  modelled; 86Box's RAM is flat.
+* `EXTENDED GVRAM ERROR` with 15 MiB or more (and with 7680 KiB). This is
+  the linear-VRAM test at the 15 MiB hole (F800:1416, skipped when SDIP
+  8F1Eh bit 0 is set), which the BX4 video model does not provide.
+
+Disk boot limits that come from the firmware itself:
+
+* The BIOS always initializes the onboard IDE BIOS first (FD80:2690 calls
+  F560:0015, which enables it through 063Ch). That BIOS claims DA/UA 80h
+  whenever BDA 04B0h is still free (bank 3 offset 071Eh), so a C-bus SASI
+  board's ROM, initialized later, can never own 80h. A PC-9801-27 SASI disk
+  does not boot on this firmware.
+* The IDE BIOS uses a fixed 8-head, 17-sector logical geometry. An image laid
+  out with another geometry, such as a 4-head SASI-style HDI, loads the wrong
+  sectors after the IPL.
+* The IDE BIOS's second-channel select at 0432h and the 063Ch IDE ROM enable
+  are not decoded.
