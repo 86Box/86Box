@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-09 12:57+0000\n"
+"PO-Revision-Date: 2026-12-09 12:58+0000\n"
 "Last-Translator: Broifonn_9 <molodchina812@gmail.com>\n"
 "Language-Team: Ukrainian <https://weblate.86box.net/projects/86box/86box/uk/>"
 "\n"
@@ -5618,7 +5618,7 @@ msgid "Legacy draft MPPE (40/128-bit only, tolerate obsolete D bit)"
 msgstr "Застарілий MPPE (тільки 40/128 біт, підтримка застарілого біта D)"
 
 msgid "LCP address/control field compression (ACFC)"
-msgstr ""
+msgstr "Стиснення поля адреси/керування LCP (ACFC)"
 
 msgid "Disabled (always send 2-byte header 0xFF03)"
 msgstr "Вимкнене (завжди відправляти 2-байтовий заголовок 0xFF03)"
@@ -5630,7 +5630,7 @@ msgid "Require ACFC"
 msgstr "Вимагати ACFC"
 
 msgid "LCP protocol field compression (PFC)"
-msgstr ""
+msgstr "Стиснення полів протоколу LCP (PFC)"
 
 msgid "Disabled (always send 2-byte protocol ID)"
 msgstr ""
