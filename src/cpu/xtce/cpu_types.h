@@ -91,6 +91,8 @@ struct CpuBusCycle
     std::uint8_t memory_status = 0; // asserted MRDC, AMWC, MWTC, in bits 2, 1, 0
     std::uint8_t io_status = 0; // asserted IORC, AIOWC, IOWC, in bits 2, 1, 0
     bool data_valid = false;
+    bool ready = true;
+    bool locked = false;
     std::uint16_t data = 0;
     QueueReadState queue_status = QueueReadState::NoOperation;
     std::uint8_t queue_byte = 0;
