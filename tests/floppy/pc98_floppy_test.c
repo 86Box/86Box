@@ -42,6 +42,17 @@ int         mem_a20_key, mem_a20_alt, mem_a20_chipset;
 uint32_t    mem_size;
 uint8_t    *ram;
 uint32_t    rammask;
+mem_mapping_t ram_remapped_mapping, ram_high_mapping;
+void
+mem_mapping_enable(mem_mapping_t *map)
+{
+    map->enable = 1;
+}
+void
+mem_mapping_disable(mem_mapping_t *map)
+{
+    map->enable = 0;
+}
 double      cpuclock;
 pit_intf_t  pit_devs[2];
 #ifndef PC98_REAL_DMA
@@ -1110,6 +1121,46 @@ test_turbo_read_id(pc98_mb_t *b)
     fdd_set_turbo(&drives[0], 0);
 }
 
+/* READ ID leaves no interrupt status behind. Windows 98's PC-98 floppy
+ * driver probes 1.25 MB media with READ ID, seeks to cylinder 40, then drains
+ * SENSE INTERRUPT until 80h; a stale core fintr from the READ ID answered a
+ * second, ST0=00 status there and the driver rejected the disk. */
+static void
+test_read_id_then_seek_sense(pc98_mb_t *b)
+{
+    const uint8_t id[]   = { 0x4a, 0 };
+    const uint8_t seek[] = { 0x0f, 0x04, 40 }; /* head 1, as HSFLOP.PDR does */
+    const uint8_t sis[]  = { 0x08 };
+    uint8_t       res[7] = { 0 };
+
+    command(b, 1, id, sizeof(id));
+    for (unsigned i = 0; i < 200000 && (fdc_in(0x90, b) & 0xf0) != 0xd0; i++)
+        if (!tick(b))
+            break;
+    CHECK(result(b, 1, res) == 7);
+    CHECK(!(res[0] & 0xc0));
+
+    command(b, 1, seek, sizeof(seek));
+    for (unsigned i = 0; i < 200000 && b->sis_q_n[1] == 0; i++)
+        if (!tick(b))
+            break;
+    if (timer_is_enabled(&b->seek_irq_timer[1]))
+        fire(&b->seek_irq_timer[1]);
+    command(b, 1, sis, sizeof(sis));
+    CHECK(result(b, 1, res) == 2);
+    CHECK((res[0] & 0x3c) == 0x20 && res[1] == 40); /* seek end, no head bit */
+    command(b, 1, sis, sizeof(sis));
+    CHECK(result(b, 1, res) == 1);
+    CHECK(res[0] == 0x80); /* nothing else pending */
+
+    const uint8_t home[] = { 0x07, 0 };
+    command(b, 1, home, sizeof(home));
+    if (timer_is_enabled(&b->seek_irq_timer[1]))
+        fire(&b->seek_irq_timer[1]);
+    command(b, 1, sis, sizeof(sis));
+    CHECK(result(b, 1, res) == 2 && res[1] == 0);
+}
+
 static void
 test_real_media_resets(void)
 {
@@ -1138,6 +1189,7 @@ test_real_media_resets(void)
     fdd_do_seek(&drives[0], 0);
     read_sector(&b); /* Fresh emulator startup. */
     test_turbo_read_id(&b);
+    test_read_id_then_seek_sense(&b);
     /* Retaining a mounted IMG across a motherboard/core reset must not
      * leave its decoder on the cylinder reached before the reset. */
     fdd_forced_seek(&drives[0], 16);
