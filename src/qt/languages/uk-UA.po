@@ -6248,27 +6248,6 @@ msgstr "Переривання каналу 3 (COM3)"
 msgid "Channel 3 (COM3) bit rate"
 msgstr "Швидкість передачі даних каналу 3 (COM3)"
 
-msgid "INT0 (IRQ 3)"
-msgstr ""
-
-msgid "INT1 (IRQ 5)"
-msgstr ""
-
-msgid "INT2 (IRQ 6)"
-msgstr ""
-
-msgid "INT3 (IRQ 9)"
-msgstr ""
-
-msgid "INT41 (IRQ 10)"
-msgstr ""
-
-msgid "INT5 (IRQ 12)"
-msgstr ""
-
-msgid "INT6 (IRQ 13)"
-msgstr ""
-
 msgid "75 bps"
 msgstr "75 біт/c"
 

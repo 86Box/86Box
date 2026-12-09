@@ -6185,27 +6185,6 @@ msgstr "通道 3 (COM3) 中断"
 msgid "Channel 3 (COM3) bit rate"
 msgstr "通道 3 (COM3) 比特率"
 
-msgid "INT0 (IRQ 3)"
-msgstr "INT0 (IRQ 3)"
-
-msgid "INT1 (IRQ 5)"
-msgstr "INT1 (IRQ 5)"
-
-msgid "INT2 (IRQ 6)"
-msgstr "INT2 (IRQ 6)"
-
-msgid "INT3 (IRQ 9)"
-msgstr "INT3 (IRQ 9)"
-
-msgid "INT41 (IRQ 10)"
-msgstr "INT41 (IRQ 10)"
-
-msgid "INT5 (IRQ 12)"
-msgstr "INT5 (IRQ 12)"
-
-msgid "INT6 (IRQ 13)"
-msgstr "INT6 (IRQ 13)"
-
 msgid "75 bps"
 msgstr "75 bps"
 
