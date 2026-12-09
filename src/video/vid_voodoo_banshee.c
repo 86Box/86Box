@@ -570,7 +570,7 @@ banshee_vmi_write_vram(banshee_t *banshee, uint32_t addr, uint8_t byte, uint32_t
     if (addr >= banshee->svga.vram_max)
         return;
     banshee->svga.vram[addr]              = byte;
-    banshee->svga.changedvram[addr >> 12] = changeframecount;
+    banshee->svga.changedvram[addr >> 12] = banshee->svga.monitor->mon_changeframecount;
     if (y_line < 2048u)
         banshee->voodoo->dirty_line[y_line] = 1;
 }
@@ -944,7 +944,7 @@ banshee_vmi_poll(void *priv)
                 const uint32_t ov_addr     = banshee->vidInAddr[banshee->vmi_last_buf] & 0xffffffu;
                 svga->overlay.addr         = ov_addr;
                 svga->overlay_latch.addr   = ov_addr;
-                svga->fullchange           = changeframecount;
+                svga->fullchange           = svga->monitor->mon_changeframecount;
                 memset(banshee->voodoo->dirty_line, 1, sizeof(banshee->voodoo->dirty_line));
             }
 
@@ -1029,7 +1029,7 @@ banshee_out(uint16_t addr, uint8_t val, void *priv)
                         svga->fullchange = 3;
                         svga->memaddr_latch   = ((svga->crtc[0xc] << 8) | svga->crtc[0xd]) + ((svga->crtc[8] & 0x60) >> 5);
                     } else {
-                        svga->fullchange = changeframecount;
+                        svga->fullchange = svga->monitor->mon_changeframecount;
                         svga_recalctimings(svga);
                     }
                 }
@@ -1522,7 +1522,7 @@ banshee_ext_outl(uint16_t addr, uint32_t val, void *priv)
             break;
         case DAC_dacData:
             svga->pallook[banshee->dacAddr] = val & 0xffffff;
-            svga->fullchange                = changeframecount;
+            svga->fullchange                = voodoo->monitor->mon_changeframecount;
             break;
 
         case Video_vidProcCfg:
@@ -1532,7 +1532,7 @@ banshee_ext_outl(uint16_t addr, uint32_t val, void *priv)
 #endif
             banshee->overlay_pix_fmt = (val & VIDPROCCFG_OVERLAY_PIX_FORMAT_MASK) >> VIDPROCCFG_OVERLAY_PIX_FORMAT_SHIFT;
             svga->hwcursor.ena       = val & VIDPROCCFG_HWCURSOR_ENA;
-            svga->fullchange         = changeframecount;
+            svga->fullchange         = voodoo->monitor->mon_changeframecount;
             svga->lut_map            = !(val & VIDPROCCFG_DESKTOP_CLUT_BYPASS) && (svga->bpp < 24);
             svga_recalctimings(svga);
             break;
@@ -1676,7 +1676,7 @@ banshee_ext_outl(uint16_t addr, uint32_t val, void *priv)
 #if 0
             banshee_log("vidDesktopStartAddr=%08x\n", val);
 #endif
-            svga->fullchange = changeframecount;
+            svga->fullchange = voodoo->monitor->mon_changeframecount;
             svga_recalctimings(svga);
             break;
         case Video_vidDesktopOverlayStride:
@@ -1684,7 +1684,7 @@ banshee_ext_outl(uint16_t addr, uint32_t val, void *priv)
 #if 0
             banshee_log("vidDesktopOverlayStride=%08x\n", val);
 #endif
-            svga->fullchange = changeframecount;
+            svga->fullchange = voodoo->monitor->mon_changeframecount;
             svga_recalctimings(svga);
             break;
         default:
@@ -2671,7 +2671,7 @@ banshee_read_linear(uint32_t addr, void *priv)
     if (addr >= svga->vram_max)
         return 0xff;
 
-    cycles -= svga->monitor->mon_video_timing_read_b;
+    cycles -= video_timing_get(&svga->timing)->read_b;
 
 #if 0
     banshee_log("read_linear: addr=%08x val=%02x\n", addr, svga->vram[addr & svga->vram_mask]);
@@ -2711,7 +2711,7 @@ banshee_read_linear_w(uint32_t addr, void *priv)
     if (addr >= svga->vram_max)
         return 0xff;
 
-    cycles -= svga->monitor->mon_video_timing_read_w;
+    cycles -= video_timing_get(&svga->timing)->read_w;
 
 #if 0
     banshee_log("read_linear: addr=%08x val=%02x\n", addr, svga->vram[addr & svga->vram_mask]);
@@ -2752,7 +2752,7 @@ banshee_read_linear_l(uint32_t addr, void *priv)
     if (addr >= svga->vram_max)
         return 0xff;
 
-    cycles -= svga->monitor->mon_video_timing_read_l;
+    cycles -= video_timing_get(&svga->timing)->read_l;
 
 #if 0
     banshee_log("read_linear: addr=%08x val=%02x\n", addr, svga->vram[addr & svga->vram_mask]);
@@ -2790,9 +2790,9 @@ banshee_write_linear(uint32_t addr, uint8_t val, void *priv)
     if (addr >= svga->vram_max)
         return;
 
-    cycles -= svga->monitor->mon_video_timing_write_b;
+    cycles -= video_timing_get(&svga->timing)->write_b;
 
-    svga->changedvram[addr >> 12]      = changeframecount;
+    svga->changedvram[addr >> 12]      = voodoo->monitor->mon_changeframecount;
     svga->vram[addr & svga->vram_mask] = val;
 }
 
@@ -2830,9 +2830,9 @@ banshee_write_linear_w(uint32_t addr, uint16_t val, void *priv)
     if (addr >= svga->vram_max)
         return;
 
-    cycles -= svga->monitor->mon_video_timing_write_w;
+    cycles -= video_timing_get(&svga->timing)->write_w;
 
-    svga->changedvram[addr >> 12]                     = changeframecount;
+    svga->changedvram[addr >> 12]                     = voodoo->monitor->mon_changeframecount;
     *(uint16_t *) &svga->vram[addr & svga->vram_mask] = val;
 }
 
@@ -2879,9 +2879,9 @@ banshee_write_linear_l(uint32_t addr, uint32_t val, void *priv)
     if (addr >= svga->vram_max)
         return;
 
-    cycles -= svga->monitor->mon_video_timing_write_l;
+    cycles -= video_timing_get(&svga->timing)->write_l;
 
-    svga->changedvram[addr >> 12]                     = changeframecount;
+    svga->changedvram[addr >> 12]                     = voodoo->monitor->mon_changeframecount;
     *(uint32_t *) &svga->vram[addr & svga->vram_mask] = val;
     if (voodoo->cmdfifo_enabled && addr >= voodoo->cmdfifo_base && addr < voodoo->cmdfifo_end) {
 #if 0
@@ -4228,7 +4228,7 @@ banshee_init_common(const device_t *info, const char *fn, const int has_sgram,
     else
         pci_add_card(banshee->agp ? PCI_ADD_AGP : PCI_ADD_VIDEO, banshee_pci_read, banshee_pci_write, banshee, &banshee->pci_slot);
 
-    banshee->voodoo               = voodoo_2d3d_card_init(voodoo_type);
+    banshee->voodoo               = voodoo_2d3d_card_init(voodoo_type, banshee->svga.monitor);
     banshee->voodoo->priv         = banshee;
     banshee->voodoo->vram         = banshee->svga.vram;
     banshee->voodoo->vram_max     = banshee->svga.vram_max;
@@ -4384,7 +4384,7 @@ banshee_init_common(const device_t *info, const char *fn, const int has_sgram,
             break;
     }
 
-    video_inform(VIDEO_FLAG_TYPE_SPECIAL, banshee->agp ? &timing_banshee_agp : &timing_banshee);
+    video_inform_card(&banshee->svga.timing, banshee->agp ? &timing_banshee_agp : &timing_banshee, VIDEO_FLAG_TYPE_SPECIAL, video_monitor_pending);
 
     return banshee;
 }
@@ -4551,7 +4551,7 @@ banshee_force_redraw(void *priv)
 {
     banshee_t *banshee = (banshee_t *) priv;
 
-    banshee->svga.fullchange = changeframecount;
+    banshee->svga.fullchange = banshee->svga.monitor->mon_changeframecount;
 }
 
 // clang-format off

@@ -7,8 +7,8 @@ namespace Ui {
 class PreferencesSound;
 }
 
-/* The audio backend and output device, shared by the emulator and the
-   VM manager. */
+/* The audio backend, output device and resampler, shared by the emulator and
+   the VM manager. */
 class PreferencesSound : public QWidget {
     Q_OBJECT
 
@@ -23,6 +23,7 @@ private slots:
 
 private:
     void populateAudioOutputDevices(int backend);
+    void populateResamplers(int backend);
 
     Ui::PreferencesSound *ui;
 

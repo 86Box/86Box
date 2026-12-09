@@ -85,8 +85,6 @@ static __inline void mach32_writew_linear(uint32_t addr, uint16_t val, mach_t *m
 static __inline void mach32_write_common(uint32_t addr, uint8_t val, mach_t *mach, svga_t *svga);
 static int mach_crt_pointer(mach_t *mach);
 
-static mach_t *reset_state = NULL;
-
 #ifdef ENABLE_MACH_LOG
 int mach_do_log = ENABLE_MACH_LOG;
 
@@ -3174,7 +3172,7 @@ ati_render_24bpp(svga_t *svga)
         return;
 
     if (svga->changedvram[svga->memaddr >> 12] || svga->changedvram[(svga->memaddr >> 12) + 1] || svga->fullchange) {
-        p = &buffer32->line[svga->displine + svga->y_add][svga->x_add];
+        p = &svga->monitor->target_buffer->line[svga->displine + svga->y_add][svga->x_add];
 
         if (svga->firstline_draw == 2000)
             svga->firstline_draw = svga->displine;
@@ -3231,7 +3229,7 @@ ati_render_32bpp(svga_t *svga)
         return;
 
     if (svga->changedvram[svga->memaddr >> 12] || svga->changedvram[(svga->memaddr >> 12) + 1] || svga->changedvram[(svga->memaddr >> 12) + 2] || svga->fullchange) {
-        p = &buffer32->line[svga->displine + svga->y_add][svga->x_add];
+        p = &svga->monitor->target_buffer->line[svga->displine + svga->y_add][svga->x_add];
 
         if (svga->firstline_draw == 2000)
             svga->firstline_draw = svga->displine;
@@ -6801,7 +6799,7 @@ mach32_writew_linear(uint32_t addr, uint16_t val, mach_t *mach)
     svga_t *svga = &mach->svga;
     ibm8514_t *dev = (ibm8514_t *) svga->dev8514;
 
-    cycles -= svga->monitor->mon_video_timing_write_w;
+    cycles -= video_timing_get(&svga->timing)->write_w;
     if (!dev->vram_512k_8514 && ((mach->accel.ext_ge_config & 0x30) == 0x00))
         addr <<= 1;
 
@@ -6829,7 +6827,7 @@ mach32_writel_linear(uint32_t addr, uint32_t val, mach_t *mach)
     svga_t *svga = &mach->svga;
     ibm8514_t *dev = (ibm8514_t *) svga->dev8514;
 
-    cycles -= svga->monitor->mon_video_timing_write_l;
+    cycles -= video_timing_get(&svga->timing)->write_l;
     if (!dev->vram_512k_8514 && ((mach->accel.ext_ge_config & 0x30) == 0x00))
         addr <<= 1;
 
@@ -6854,7 +6852,7 @@ mach32_read_common(uint32_t addr, mach_t *mach, svga_t *svga)
     ibm8514_t       *dev        = (ibm8514_t *) svga->dev8514;
     uint8_t          ret = 0x00;
 
-    cycles -= svga->monitor->mon_video_timing_read_b;
+    cycles -= video_timing_get(&svga->timing)->read_b;
     if (!dev->vram_512k_8514 && ((mach->accel.ext_ge_config & 0x30) == 0x00))
         addr <<= 1;
 
@@ -6890,7 +6888,7 @@ mach32_readw_linear(uint32_t addr, mach_t *mach)
     ibm8514_t       *dev        = (ibm8514_t *) svga->dev8514;
     uint16_t         ret;
 
-    cycles -= svga->monitor->mon_video_timing_read_w;
+    cycles -= video_timing_get(&svga->timing)->read_w;
     if (!dev->vram_512k_8514 && ((mach->accel.ext_ge_config & 0x30) == 0x00)) {
         addr <<= 1;
         addr &= svga->vram_mask;
@@ -6918,7 +6916,7 @@ mach32_readl_linear(uint32_t addr, mach_t *mach)
     ibm8514_t       *dev        = (ibm8514_t *) svga->dev8514;
     uint32_t         ret;
 
-    cycles -= svga->monitor->mon_video_timing_read_l;
+    cycles -= video_timing_get(&svga->timing)->read_l;
     if (!dev->vram_512k_8514 && ((mach->accel.ext_ge_config & 0x30) == 0x00)) {
         addr <<= 1;
         addr &= svga->vram_mask;
@@ -7251,7 +7249,7 @@ mach32_hwcursor_draw(svga_t *svga, int displine)
 
             y_pos = displine;
             x_pos = offset + svga->x_add;
-            p     = buffer32->line[y_pos];
+            p     = svga->monitor->target_buffer->line[y_pos];
 
             if (offset >= svga->hwcursor_latch.x) {
                 mach_log(mach->log,"COMB=%d.\n", comb);
@@ -8253,11 +8251,11 @@ mach_disable_handlers(mach_t *mach)
         mem_mapping_disable(&mach->bios_rom.mapping);
 
     /* Save all the mappings and the timers because they are part of linked lists. */
-    reset_state->mmio_linear_mapping = mach->mmio_linear_mapping;
-    reset_state->svga.mapping        = mach->svga.mapping;
-    reset_state->bios_rom.mapping    = mach->bios_rom.mapping;
+    mach->reset_state->mmio_linear_mapping = mach->mmio_linear_mapping;
+    mach->reset_state->svga.mapping        = mach->svga.mapping;
+    mach->reset_state->bios_rom.mapping    = mach->bios_rom.mapping;
 
-    reset_state->svga.timer          = mach->svga.timer;
+    mach->reset_state->svga.timer          = mach->svga.timer;
 }
 
 static void
@@ -8267,7 +8265,7 @@ mach_reset(void *priv)
     svga_t *svga = &mach->svga;
     ibm8514_t *dev = (ibm8514_t *) svga->dev8514;
 
-    if (reset_state != NULL) {
+    if (mach->reset_state != NULL) {
         dev->on = 0;
         mach_disable_handlers(mach);
         mach->force_busy      = 0;
@@ -8280,9 +8278,9 @@ mach_reset(void *priv)
         mach->accel.src_reload = 1;
         mach->accel.clock_sel = 0x1c;
         if (mach->pci_bus)
-            reset_state->pci_slot = mach->pci_slot;
+            mach->reset_state->pci_slot = mach->pci_slot;
 
-        *mach = *reset_state;
+        *mach = *mach->reset_state;
     }
 }
 
@@ -8342,7 +8340,6 @@ mach8_init(const device_t *info)
     uint8_t    slot = 0;
 
     mach             = calloc(1, sizeof(mach_t));
-    reset_state      = calloc(1, sizeof(mach_t));
 
     svga             = &mach->svga;
     dev              = (ibm8514_t *) calloc(1, sizeof(ibm8514_t));
@@ -8439,21 +8436,21 @@ mach8_init(const device_t *info)
         else
             svga->ramdac = device_add(&ati68875_ramdac_device);
         if (mach->vlb_bus) {
-            video_inform(VIDEO_FLAG_TYPE_8514, &timing_mach32_vlb);
+            video_inform_card(&svga->timing, &timing_mach32_vlb, VIDEO_FLAG_TYPE_8514, video_monitor_pending);
             if (!is486)
                 mach->config1 |= 0x0a;
             else
                 mach->config1 |= 0x0c;
             mach->config1 |= 0x0400;
         } else if (mach->mca_bus) {
-            video_inform(VIDEO_FLAG_TYPE_8514, &timing_mach32_mca);
+            video_inform_card(&svga->timing, &timing_mach32_mca, VIDEO_FLAG_TYPE_8514, video_monitor_pending);
             if (is286 && !is386)
                 mach->config1 |= 0x04;
             else
                 mach->config1 |= 0x06;
             mach->config1 |= 0x0400;
         } else if (mach->pci_bus) {
-            video_inform(VIDEO_FLAG_TYPE_8514, &timing_mach32_pci);
+            video_inform_card(&svga->timing, &timing_mach32_pci, VIDEO_FLAG_TYPE_8514, video_monitor_pending);
             mach->config1 |= 0x0e;
             if (mach->ramdac_type == ATI_68860)
                 mach->config1 |= 0x0a00;
@@ -8461,7 +8458,7 @@ mach8_init(const device_t *info)
                 mach->config1 |= 0x0400;
             mach->config2 |= 0x2000;
         } else {
-            video_inform(VIDEO_FLAG_TYPE_8514, &timing_gfxultra_isa);
+            video_inform_card(&svga->timing, &timing_gfxultra_isa, VIDEO_FLAG_TYPE_8514, video_monitor_pending);
             if (mach->eisa_bus)
                 mach->config1 |= 0x02;
 
@@ -8488,7 +8485,7 @@ mach8_init(const device_t *info)
         if (dev->vram_amount == 512)
             dev->vram_mask &= 0xfffffff7;
 
-        video_inform(VIDEO_FLAG_TYPE_8514, &timing_gfxultra_isa);
+        video_inform_card(&svga->timing, &timing_gfxultra_isa, VIDEO_FLAG_TYPE_8514, video_monitor_pending);
         mach->bus_width_8bit = device_get_config_int("bus_width");
         /* An 8-bit slot has no upper data lines, so a machine without a 16-bit bus forces JU1 to 8-bit. */
         if (!machine_has_bus(machine, MACHINE_BUS_ISA16))
@@ -8585,7 +8582,8 @@ mach8_init(const device_t *info)
     for (int i = 0; i < 9; i++)
         mach->crt_valid[0][i] = 1;
 
-    *reset_state = *mach;
+    mach->reset_state = malloc(sizeof(*mach->reset_state));
+    *mach->reset_state = *mach;
 
     return mach;
 }
@@ -8692,8 +8690,7 @@ mach_close(void *priv)
 
     svga_close(svga);
 
-    free(reset_state);
-    reset_state = NULL;
+    free(mach->reset_state);
 
     free(mach);
 }

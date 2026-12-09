@@ -333,10 +333,12 @@ typedef struct svga_t {
     void *clock_gen;
 
     /* Monitor Index */
-    uint8_t monitor_index;
 
     /* Pointer to monitor */
     monitor_t *monitor;
+
+    /* The card's bus access costs. */
+    video_timing_t timing;
 
     /* Enable LUT mapping of >= 24 bpp modes. */
     int lut_map;

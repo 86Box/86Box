@@ -4106,6 +4106,15 @@ msgstr "Dispositiu de sortida de so:"
 msgid "System Default"
 msgstr "Per defecte del sistema"
 
+msgid "Resampler:"
+msgstr ""
+
+msgid "fastest, lowest quality"
+msgstr ""
+
+msgid "slowest, best quality"
+msgstr ""
+
 msgid "Unable to open image or folder \"%s\"."
 msgstr "No ha estat possible obrir la imatge o la carpeta \"%s\"."
 

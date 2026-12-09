@@ -41,6 +41,7 @@
 #include <86box/plat_unused.h>
 
 typedef struct ht216_t {
+    struct ht216_t *reset_state;
     svga_t svga;
 
     mem_mapping_t linear_mapping;
@@ -69,8 +70,6 @@ typedef struct ht216_t {
 
     uint8_t pos_regs[8];
 } ht216_t;
-
-static ht216_t *reset_state = NULL;
 
 #define HT_MISC_PAGE_SEL (1 << 5)
 
@@ -362,7 +361,7 @@ ht216_out(uint16_t addr, uint8_t val, void *priv)
                         }
                         ht216->misc = (ht216->misc & ~0x0c) | ((ht216->clk_sel & 0x03) << 2);
                         svga->miscout = (svga->miscout & ~0x0c) | ((ht216->clk_sel & 0x03) << 2);
-                        svga->fullchange = changeframecount;
+                        svga->fullchange = svga->monitor->mon_changeframecount;
                         svga_recalctimings(svga);
                         break;
                     case 0xf8:
@@ -373,7 +372,7 @@ ht216_out(uint16_t addr, uint8_t val, void *priv)
                             if ((val & 0x06) == 0x06)
                                 ht216->clk_sel = (val >> 5) & 0x03;
                         }
-                        svga->fullchange = changeframecount;
+                        svga->fullchange = svga->monitor->mon_changeframecount;
                         svga_recalctimings(svga);
                         break;
 
@@ -383,7 +382,7 @@ ht216_out(uint16_t addr, uint8_t val, void *priv)
 
                     case 0xc8:
                         if ((old ^ val) & HT_REG_C8_E256) {
-                            svga->fullchange = changeframecount;
+                            svga->fullchange = svga->monitor->mon_changeframecount;
                             svga_recalctimings(svga);
                         }
                         ht216_remap(ht216);
@@ -446,7 +445,7 @@ ht216_out(uint16_t addr, uint8_t val, void *priv)
                         ht216_log("HT216 reg 0xf6 write = %02x, mode = 0, chain4 = %x, vram mask = %08x, cr17 = %02x\n", val, svga->chain4, svga->vram_display_mask, svga->crtc[0x17]);
                         ht216_recalc_bank_regs(ht216, 0);
                         ht216_remap(ht216);
-                        svga->fullchange = changeframecount;
+                        svga->fullchange = svga->monitor->mon_changeframecount;
                         svga_recalctimings(svga);
                         break;
 
@@ -462,7 +461,7 @@ ht216_out(uint16_t addr, uint8_t val, void *priv)
                         svga->packed_chain4 = !!(val & 0x20);
                         ht216_recalc_bank_regs(ht216, 0);
                         ht216_remap(ht216);
-                        svga->fullchange = changeframecount;
+                        svga->fullchange = svga->monitor->mon_changeframecount;
                         svga_recalctimings(svga);
                         break;
 
@@ -523,7 +522,7 @@ ht216_out(uint16_t addr, uint8_t val, void *priv)
                         svga->fullchange = 3;
                         svga->memaddr_latch   = ((svga->crtc[0xc] << 8) | svga->crtc[0xd]) + ((svga->crtc[8] & 0x60) >> 5);
                     } else {
-                        svga->fullchange = changeframecount;
+                        svga->fullchange = svga->monitor->mon_changeframecount;
                         svga_recalctimings(svga);
                     }
                 }
@@ -1135,7 +1134,7 @@ ht216_dm_write(ht216_t *ht216, uint32_t addr, uint8_t cpu_dat, uint8_t cpu_dat_u
     if (addr >= svga->vram_max)
         return;
 
-    svga->changedvram[addr >> 12] = changeframecount;
+    svga->changedvram[addr >> 12] = svga->monitor->mon_changeframecount;
 
     if (ht216->ht_regs[0xcd] & HT_REG_CD_P8PCEXP) {
         count = 8;
@@ -1447,7 +1446,7 @@ ht216_dm_extalu_write(ht216_t *ht216, uint32_t addr, uint8_t cpu_dat, uint8_t bi
     bg                                     = extalu(ht216->ht_regs[0xce] & 0xf, input_a, input_b);
     output                                 = (fg & rop_select) | (bg & ~rop_select);
     svga->vram[addr]                       = (svga->vram[remapped_addr] & ~bit_mask) | (output & bit_mask);
-    svga->changedvram[remapped_addr >> 12] = changeframecount;
+    svga->changedvram[remapped_addr >> 12] = svga->monitor->mon_changeframecount;
 }
 
 static void
@@ -1471,7 +1470,7 @@ ht216_write_common(ht216_t *ht216, uint32_t addr, uint8_t val)
     uint8_t       bit_mask   = 0;
     uint8_t       rop_select = 0;
 
-    cycles -= video_timing_write_b;
+    cycles -= video_timing_get(&svga->timing)->write_b;
 
     addr &= svga->vram_mask;
 
@@ -1680,7 +1679,7 @@ ht216_read_common(ht216_t *ht216, uint32_t addr)
 
     addr &= svga->vram_mask;
 
-    cycles -= video_timing_read_b;
+    cycles -= video_timing_get(&svga->timing)->read_b;
 
     count = (1 << count);
 
@@ -1817,10 +1816,10 @@ ht216_disable_handlers(ht216_t *ht216)
     mem_mapping_disable(&ht216->svga.mapping);
 
     /* Save all the mappings and the timers because they are part of linked lists. */
-    reset_state->linear_mapping   = ht216->linear_mapping;
-    reset_state->svga.mapping     = ht216->svga.mapping;
+    ht216->reset_state->linear_mapping   = ht216->linear_mapping;
+    ht216->reset_state->svga.mapping     = ht216->svga.mapping;
 
-    reset_state->svga.timer       = ht216->svga.timer;
+    ht216->reset_state->svga.timer       = ht216->svga.timer;
 
     memset(ht216->svga.vram, 0x00, ht216->svga.vram_max + 8);
     memset(ht216->svga.changedvram, 0x00, (ht216->svga.vram_max >> 12) + 1);
@@ -1831,13 +1830,13 @@ ht216_reset(void *priv)
 {
     ht216_t *ht216 = (ht216_t *) priv;
 
-    if (reset_state != NULL) {
+    if (ht216->reset_state != NULL) {
         ht216_disable_handlers(ht216);
         ht216_log("HT216 reset.\n");
         ht216->svga.bpp = 8;
         ht216->svga.miscout = 0;
         ht216->misc = ht216->svga.miscout;
-        *ht216 = *reset_state;
+        *ht216 = *ht216->reset_state;
     } else
         ht216_log("NULL reset.\n");
 }
@@ -1846,7 +1845,6 @@ void *
 ht216_init(const device_t *info, uint32_t mem_size, int has_rom)
 {
     ht216_t *ht216 = calloc(1, sizeof(ht216_t));
-    reset_state = calloc(1, sizeof(ht216_t));
     svga_t  *svga;
     const char *bios_ver = NULL;
     const char *fn = NULL;
@@ -1859,11 +1857,11 @@ ht216_init(const device_t *info, uint32_t mem_size, int has_rom)
     ht216->mca = (info->flags & DEVICE_MCA);
 
     if (info->flags & DEVICE_VLB)
-        video_inform(VIDEO_FLAG_TYPE_SPECIAL, &timing_v7vga_vlb);
+        video_inform_card(&svga->timing, &timing_v7vga_vlb, VIDEO_FLAG_TYPE_SPECIAL, video_monitor_pending);
     else if (info->flags & DEVICE_MCA)
-        video_inform(VIDEO_FLAG_TYPE_SPECIAL, &timing_v7vga_mca);
+        video_inform_card(&svga->timing, &timing_v7vga_mca, VIDEO_FLAG_TYPE_SPECIAL, video_monitor_pending);
     else
-        video_inform(VIDEO_FLAG_TYPE_SPECIAL, &timing_v7vga_isa);
+        video_inform_card(&svga->timing, &timing_v7vga_isa, VIDEO_FLAG_TYPE_SPECIAL, video_monitor_pending);
 
     svga_init(info, svga, ht216, mem_size,
               ht216_recalctimings,
@@ -2003,7 +2001,8 @@ ht216_init(const device_t *info, uint32_t mem_size, int has_rom)
     if (!ht216->mca)
         ht216_disable(ht216, 0x0102);
 
-    *reset_state = *ht216;
+    ht216->reset_state = malloc(sizeof(*ht216->reset_state));
+    *ht216->reset_state = *ht216;
 
     return ht216;
 }
@@ -2099,8 +2098,7 @@ ht216_close(void *priv)
 
     svga_close(&ht216->svga);
 
-    free(reset_state);
-    reset_state = NULL;
+    free(ht216->reset_state);
 
     free(ht216);
 }
@@ -2118,7 +2116,7 @@ ht216_force_redraw(void *priv)
 {
     ht216_t *ht216 = (ht216_t *) priv;
 
-    ht216->svga.fullchange = changeframecount;
+    ht216->svga.fullchange = ht216->svga.monitor->mon_changeframecount;
 }
 
 // clang-format off

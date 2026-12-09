@@ -323,7 +323,7 @@ static void
 verite_redraw(void *priv)
 {
     verite_t *v            = priv;
-    v->vga.svga.fullchange = changeframecount;
+    v->vga.svga.fullchange = v->vga.svga.monitor->mon_changeframecount;
 }
 
 static uint32_t
@@ -857,8 +857,8 @@ verite_lfb_write(verite_t *v, uint32_t offset, unsigned width, uint32_t value)
         verite_sync_throttled(v, 128u);
     }
     if (rdv_board_host_lfb_write(&v->board, offset, width, value) == RDV_OK) {
-        v->vga.svga.changedvram[(offset & mask) >> 12] = changeframecount;
-        v->vga.svga.changedvram[((offset + width - 1) & mask) >> 12] = changeframecount;
+        v->vga.svga.changedvram[(offset & mask) >> 12] = v->vga.svga.monitor->mon_changeframecount;
+        v->vga.svga.changedvram[((offset + width - 1) & mask) >> 12] = v->vga.svga.monitor->mon_changeframecount;
     }
 }
 
@@ -1097,7 +1097,7 @@ verite_init(const device_t *info)
     if (!v->word_colors || rom_init(&v->bios, VERITE_ROM, 0xc0000, ROM_SIZE,
                                      ROM_SIZE - 1, 0, MEM_MAPPING_EXTERNAL))
         goto fail;
-    video_inform(VIDEO_FLAG_TYPE_SPECIAL, &verite_timing);
+    video_inform_card(&v->vga.svga.timing, &verite_timing, VIDEO_FLAG_TYPE_SPECIAL, video_monitor_pending);
     if (svga_init(info, &v->vga.svga, v, vram_size, verite_recalctimings,
                   verite_vga_in, verite_vga_out, NULL, NULL))
         goto fail_rom;

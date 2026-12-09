@@ -41,8 +41,8 @@ enum {
 #define FLAG_5BTN          0x100  /* using Intellimouse Optical mode */
 #define FLAG_INTELLI        0x80  /* device is IntelliMouse */
 #define FLAG_INTMODE        0x40  /* using Intellimouse mode */
-#define FLAG_SCALED         0x20  /* enable delta scaling */
-#define FLAG_ENABLED        0x10  /* dev is enabled for use */
+#define FLAG_ENABLED        0x20  /* dev is enabled for use */
+#define FLAG_SCALED         0x10  /* enable delta scaling */
 #define FLAG_CTRLDAT        0x08  /* ctrl or data mode */
 
 #define FIFO_SIZE      16
@@ -226,7 +226,9 @@ ps2_write(void *priv)
                 mouse_ps2_log("%s: Status request\n", dev->name);
                 b = mouse_get_buttons_ex();
                 kbc_at_dev_queue_add(dev, 0xfa, 0);
-                temp = (dev->flags & 0x20);
+                temp = (dev->flags & FLAG_SCALED);
+                if ((dev->mode & MODE_MASK) == MODE_REMOTE)
+                    temp |= 0x40;
                 if (mouse_scan)
                     temp |= FLAG_ENABLED;
                 if (b & 1)

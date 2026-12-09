@@ -543,7 +543,7 @@ athena_vga_out(uint16_t addr, uint8_t val, athena_t *athena)
                         svga->fullchange    = 3;
                         svga->memaddr_latch = ((svga->crtc[0xc] << 8) | svga->crtc[0xd]) + ((svga->crtc[8] & 0x60) >> 5);
                     } else {
-                        svga->fullchange = changeframecount;
+                        svga->fullchange = svga->monitor->mon_changeframecount;
                         svga_recalctimings(svga);
                     }
                 }
@@ -788,7 +788,7 @@ athena_recalctimings(svga_t *svga)
     }
 
     svga->disable_blink = (svga->bpp > 4);
-    video_force_resize_set_monitor(1, svga->monitor_index);
+    video_force_resize_set_monitor(1, svga->monitor);
 
     if (athena->log_level >= LOG_SUMMARY) {
         char   desc[160];
@@ -1077,7 +1077,7 @@ athena_wr_pix(athena_t *athena, uint32_t pix, uint32_t val)
             svga->vram[addr] = (val & m) | (svga->vram[addr] & ~m);
             break;
     }
-    svga->changedvram[addr >> 12] = changeframecount;
+    svga->changedvram[addr >> 12] = svga->monitor->mon_changeframecount;
     athena->istat |= 4; /* pickists: the engine wrote a pixel */
     athena->dw.dst_latch = *(uint64_t *) &svga->vram[addr & ~7];
 }
@@ -1181,7 +1181,7 @@ athena_z_write(athena_t *athena, uint32_t pix, uint16_t z)
     uint32_t a = athena_z_addr(athena, pix);
 
     *(uint16_t *) &athena->svga.vram[a] = z;
-    athena->svga.changedvram[a >> 12]   = changeframecount;
+    athena->svga.changedvram[a >> 12]   = athena->svga.monitor->mon_changeframecount;
 }
 
 static inline int
@@ -2561,7 +2561,7 @@ athena_win_write_common(athena_t *athena, uint32_t off, uint32_t val, int size)
             uint32_t a = athena_vramwin_addr(athena, off + i);
 
             svga->vram[a]              = (val >> (i * 8)) & 0xff;
-            svga->changedvram[a >> 12] = changeframecount;
+            svga->changedvram[a >> 12] = svga->monitor->mon_changeframecount;
         }
         return;
     }
@@ -2597,7 +2597,7 @@ athena_win_write_common(athena_t *athena, uint32_t off, uint32_t val, int size)
             if (athena->opmode & OPM_PSEUDODMA)
                 continue;
             svga->vram[a]              = b;
-            svga->changedvram[a >> 12] = changeframecount;
+            svga->changedvram[a >> 12] = svga->monitor->mon_changeframecount;
         } else
             athena_ext_write(athena, o, b);
     }
@@ -2688,7 +2688,7 @@ athena_init(const device_t *info)
     if (athena->is_pci)
         mem_mapping_disable(&athena->bios_rom.mapping); /* placed by ROMBASE */
 
-    video_inform(VIDEO_FLAG_TYPE_SPECIAL, athena->is_pci ? &timing_athena_pci : (athena->is_vlb ? &timing_athena_vlb : &timing_athena_isa));
+    video_inform_card(&athena->svga.timing, athena->is_pci ? &timing_athena_pci : (athena->is_vlb ? &timing_athena_vlb : &timing_athena_isa), VIDEO_FLAG_TYPE_SPECIAL, video_monitor_pending);
 
     svga_init(info, &athena->svga, athena, athena->vram_size,
               athena_recalctimings, athena_in, athena_out, NULL, NULL);
@@ -2761,7 +2761,7 @@ athena_force_redraw(void *priv)
 {
     athena_t *athena = (athena_t *) priv;
 
-    athena->svga.fullchange = changeframecount;
+    athena->svga.fullchange = athena->svga.monitor->mon_changeframecount;
 }
 
 static const device_config_t athena_config[] = {

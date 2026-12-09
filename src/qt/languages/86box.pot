@@ -1696,6 +1696,9 @@ msgstr ""
 msgid "Onboard 26K sound (SW7)"
 msgstr ""
 
+msgid "Onboard: %1"
+msgstr ""
+
 msgid "Floppy port switching (SW3-1)"
 msgstr ""
 
@@ -4086,6 +4089,15 @@ msgid "Audio output device:"
 msgstr ""
 
 msgid "System Default"
+msgstr ""
+
+msgid "Resampler:"
+msgstr ""
+
+msgid "fastest, lowest quality"
+msgstr ""
+
+msgid "slowest, best quality"
 msgstr ""
 
 msgid "Unable to open image or folder \"%s\"."

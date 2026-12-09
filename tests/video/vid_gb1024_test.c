@@ -68,8 +68,9 @@ was_freed(const void *p)
    Host services the card calls
    ------------------------------------------------------------------------ */
 
-monitor_t monitors[MONITORS_NUM];
-int       monitor_index_global;
+static monitor_t test_monitor;
+monitor_t *video_monitor_pending = &test_monitor;
+monitor_t *video_primary_monitor = &test_monitor;
 uint64_t  tsc;
 double    cpuclock = 33333333.0;
 uint64_t  TIMER_USEC;
@@ -81,6 +82,7 @@ uint64_t  VGACONST2;
 cpu_state_t cpu_state;
 uint8_t   edatlookup[4][4];
 int       enable_overscan;
+int       disable_doubling;
 int       suppress_overscan;
 double    isa_timing;
 dbcs_font_t *fontdatksc5601;
@@ -136,18 +138,27 @@ void timer_add(pc_timer_t *timer, void (*callback)(void *priv), void *priv, int 
         timer_enable(timer);
 }
 
-void video_inform_monitor(int type, const video_timings_t *ptr, int monitor_index) { (void) type; (void) ptr; (void) monitor_index; }
-void video_wait_for_buffer_monitor(int monitor_index) { (void) monitor_index; }
-void video_blit_memtoscreen_monitor(int x, int y, int w, int h, int monitor_index) { (void) x; (void) y; (void) w; (void) h; (void) monitor_index; blits++; }
-uint8_t video_force_resize_get_monitor(int monitor_index) { (void) monitor_index; return 0; }
-void video_force_resize_set_monitor(uint8_t res, int monitor_index) { (void) res; (void) monitor_index; }
-void set_screen_size(int x, int y) { (void) x; (void) y; }
-void set_screen_size_monitor(int x, int y, int monitor_index) { (void) x; (void) y; (void) monitor_index; }
-void video_lightpen_hsync(void) { }
-void video_lightpen_vsync(void) { }
-void video_lightpen_check_trigger_strobe(int x_offset, int y, int x_offset_from_hsync, int firstline, double pix_clock, int monitor_used)
+uint32_t video_timing_generation = 1;
+void video_timing_update(video_timing_t *timing) { timing->generation = video_timing_generation; }
+void video_inform_card(video_timing_t *timing, const video_timings_t *desc, int type, monitor_t *monitor)
 {
-    (void) x_offset; (void) y; (void) x_offset_from_hsync; (void) firstline; (void) pix_clock; (void) monitor_used;
+    if (timing) {
+        timing->desc       = desc;
+        timing->generation = video_timing_generation;
+    }
+    (void) type;
+    (void) monitor;
+}
+void video_wait_for_buffer_monitor(monitor_t *monitor) { (void) monitor; }
+void video_blit_memtoscreen_monitor(int x, int y, int w, int h, monitor_t *monitor) { (void) x; (void) y; (void) w; (void) h; (void) monitor; blits++; }
+uint8_t video_force_resize_get_monitor(monitor_t *monitor) { (void) monitor; return 0; }
+void video_force_resize_set_monitor(uint8_t res, monitor_t *monitor) { (void) res; (void) monitor; }
+void set_screen_size_monitor(int x, int y, monitor_t *monitor) { (void) x; (void) y; (void) monitor; }
+void video_lightpen_hsync(monitor_t *monitor) { (void) monitor; }
+void video_lightpen_vsync(monitor_t *monitor) { (void) monitor; }
+void video_lightpen_check_trigger_strobe(int x_offset, int y, int x_offset_from_hsync, int firstline, double pix_clock, monitor_t *monitor)
+{
+    (void) x_offset; (void) y; (void) x_offset_from_hsync; (void) firstline; (void) pix_clock; (void) monitor;
 }
 int machine_has_bus(int m, uintptr_t bus_flags) { (void) m; return !!(machines[0].bus_flags & bus_flags); }
 void mem_debug_add(uint8_t (*read_b)(uint32_t addr, void *priv), void (*write_b)(uint32_t addr, uint8_t val, void *priv), mem_debug_ptr_t debug_ptr)
@@ -1552,14 +1563,14 @@ row18_dac_width(void)
 static void
 bus_time_row(uint32_t addr, int word, int write)
 {
-    monitor_t *mon = gb->vga.svga.monitor;
-    int        want;
-    int        before;
+    video_timing_t *tm = &gb->vga.svga.timing;
+    int             want;
+    int             before;
 
-    mon->mon_video_timing_read_b  = 11;
-    mon->mon_video_timing_read_w  = 13;
-    mon->mon_video_timing_write_b = 17;
-    mon->mon_video_timing_write_w = 19;
+    tm->read_b  = 11;
+    tm->read_w  = 13;
+    tm->write_b = 17;
+    tm->write_w = 19;
     want = write ? (word ? 19 : 17) : (word ? 13 : 11);
 
     CHECK(bus_find(addr) == ((addr >= 0xc0000) ? &gb->slow_mapping : &gb->fast_mapping), "%05X is the host port", addr);
@@ -1776,8 +1787,7 @@ main(int argc, char **argv)
     screen.dat = calloc(2048 * 2048, sizeof(uint32_t));
     for (int y = 0; y < 2048; y++)
         screen.line[y] = &screen.dat[y * 2048];
-    for (int m = 0; m < MONITORS_NUM; m++)
-        monitors[m].target_buffer = &screen;
+    test_monitor.target_buffer = &screen;
 
     if (plain_vga) {
         printf("Plain IBM VGA model (rows 3 and 7 must fail)\n");

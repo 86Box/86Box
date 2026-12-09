@@ -1734,6 +1734,9 @@ msgstr ""
 msgid "Onboard 26K sound (SW7)"
 msgstr ""
 
+msgid "Onboard: %1"
+msgstr "板載：%1"
+
 msgid "Floppy port switching (SW3-1)"
 msgstr "軟碟埠互換 (SW3-1)"
 
@@ -4148,6 +4151,15 @@ msgstr "音訊輸出裝置:"
 
 msgid "System Default"
 msgstr "系統預設"
+
+msgid "Resampler:"
+msgstr ""
+
+msgid "fastest, lowest quality"
+msgstr ""
+
+msgid "slowest, best quality"
+msgstr ""
 
 msgid "Unable to open image or folder \"%s\"."
 msgstr "無法開啟影映或資料夾 \"%s\"。"

@@ -4231,6 +4231,15 @@ msgstr "Dispositivo di uscita audio:"
 msgid "System Default"
 msgstr "Predefinito del sistema"
 
+msgid "Resampler:"
+msgstr ""
+
+msgid "fastest, lowest quality"
+msgstr ""
+
+msgid "slowest, best quality"
+msgstr ""
+
 msgid "Unable to open image or folder \"%s\"."
 msgstr "Impossibile aprire immagine o cartella \"%s\"."
 

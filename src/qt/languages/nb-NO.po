@@ -4107,6 +4107,15 @@ msgstr "Lydutdataenhet:"
 msgid "System Default"
 msgstr "Systemstandard"
 
+msgid "Resampler:"
+msgstr ""
+
+msgid "fastest, lowest quality"
+msgstr ""
+
+msgid "slowest, best quality"
+msgstr ""
+
 msgid "Unable to open image or folder \"%s\"."
 msgstr "Bildet eller mappen «%s» kunne ikke åpnes."
 

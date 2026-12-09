@@ -20,6 +20,8 @@
 
 #if defined(EMU_MEM_H) && defined(EMU_ROM_H)
 typedef struct ega_t {
+    struct monitor_t *monitor;
+    video_timing_t    timing;
     mem_mapping_t mapping;
 
     rom_t bios_rom;

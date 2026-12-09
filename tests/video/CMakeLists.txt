@@ -156,6 +156,7 @@ if(BUILD_TESTING)
     # links the svga, VGA and TMS34010 code they use.
     add_executable(gb1024_tests
         vid_gb1024_test.c
+        ../../src/video/ramdac/vid_ramdac_bt481.c
         ../../src/video/vid_svga.c
         ../../src/video/vid_svga_render.c
         ../../src/video/vid_vga.c
@@ -187,7 +188,7 @@ if(BUILD_TESTING)
         ${PROJECT_SOURCE_DIR}/src/include
         ${PROJECT_BINARY_DIR}/src/include
     )
-    if(RDV2X_FOUNDATION)
+    if(RDV2X_FOUNDATION AND RDV2X_REGISTER_RESEARCH_CARDS)
         target_compile_definitions(vid_video_input_tests PRIVATE RDV2X_RESEARCH_CARD)
     endif()
     add_test(NAME VideoInput.Shared COMMAND vid_video_input_tests)

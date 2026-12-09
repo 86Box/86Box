@@ -4139,6 +4139,15 @@ msgstr "Ljudutdataenhet:"
 msgid "System Default"
 msgstr "Systemstandard"
 
+msgid "Resampler:"
+msgstr ""
+
+msgid "fastest, lowest quality"
+msgstr ""
+
+msgid "slowest, best quality"
+msgstr ""
+
 msgid "Unable to open image or folder \"%s\"."
 msgstr "Avbildning eller mapp \"%s\" kunde ej öppnas."
 
