@@ -621,7 +621,7 @@ test_port_exchange(void)
 
         fdc_out(inactive[1], 0x0a, &b); /* READ ID must not start. */
         fdc_out(inactive[2], 0x88, &b); /* Neither reset nor change motor/DMAE. */
-        CHECK(!b.fdc_in_params && !b.wrapper_readid_need);
+        CHECK(!b.fdc_in_params);
         CHECK((f.dor & 4) && !b.motor_on && b.dmae_640);
         CHECK(f.dma_ch == (bank ? 2 : 3) && f.irq == (bank ? 11 : 10));
     }
@@ -675,6 +675,29 @@ test_fixed_port_selection(void)
             CHECK(f.dma_ch == (bank ? 2 : 3) && f.irq == (bank ? 11 : 10));
             CHECK(f.dma == bank);
         }
+        fifo_close(f.fifo_p);
+    }
+}
+
+static int tick(pc98_mb_t *b);
+
+static void
+test_empty_drive_read_id(void)
+{
+    for (unsigned bank = 0; bank < 2; bank++) {
+        pc98_mb_t b;
+        fdc_t     f;
+        setup(&b, &f);
+        select_bank(&b, bank);
+        const uint8_t id[] = { 0x4a, 0 };
+        uint8_t       res[7] = { 0 };
+        command(&b, bank, id, sizeof(id));
+        for (unsigned i = 0; i < 200000 && (fdc_in(bank ? 0x90 : 0xc8, &b) & 0xf0) != 0xd0; i++)
+            if (!tick(&b))
+                break;
+        CHECK(result(&b, bank, res) == 7);
+        CHECK(res[0] == 0x48 && res[1] == 0 && res[2] == 0 && res[5] == 0);
+        CHECK(f.irq == (bank ? 11 : 10));
         fifo_close(f.fifo_p);
     }
 }
@@ -806,7 +829,7 @@ test_pio_write_payload(void)
             fdc_out(bank ? 0x92 : 0xca, payload[byte], &b);
             CHECK(f.dat == payload[byte]);
             CHECK(!(fdc_read(4, &f) & 0x80));
-            CHECK(!b.wrapper_seek_need && !b.wrapper_readid_need);
+            CHECK(!b.wrapper_seek_need);
             CHECK(b.fdc_cmd == 0x05 && b.fdc_route_lock_bank == bank);
             fdc_out(bank ? 0x94 : 0xcc, 0x80, &b);
             fifo_close(f.fifo_p);
@@ -830,7 +853,7 @@ test_busy_fifo_writes(void)
             CHECK((fdc_in(bank ? 0x90 : 0xc8, &b) & 0xf0) != 0x80);
             fdc_out(bank ? 0x92 : 0xca, commands[byte], &b);
             CHECK(b.fdc_cmd == 0x06 && !b.fdc_in_params);
-            CHECK(!b.wrapper_seek_need && !b.wrapper_readid_need);
+            CHECK(!b.wrapper_seek_need);
             CHECK(b.fdc_route_lock && b.fdc_route_lock_bank == bank);
             CHECK(f.dma_ch == (bank ? 2 : 3) && f.irq == (bank ? 11 : 10));
             fdc_out(bank ? 0x94 : 0xcc, 0x80, &b);
@@ -1460,6 +1483,7 @@ main(void)
     test_port_exchange();
     test_fixed_port_selection();
     test_selected_drive_ready();
+    test_empty_drive_read_id();
     test_specify_dma_mode();
     test_live_route_access();
     test_pio_write_payload();
