@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-07 12:54+0000\n"
+"PO-Revision-Date: 2026-12-09 12:58+0000\n"
 "Last-Translator: Broifonn_9 <molodchina812@gmail.com>\n"
 "Language-Team: Ukrainian <https://weblate.86box.net/projects/86box/86box/uk/>"
 "\n"
@@ -207,19 +207,21 @@ msgstr ""
 "ТВ-станцій не налаштовано."
 
 msgid "Aspect ratio:"
-msgstr ""
+msgstr "Співвідношення сторін:"
 
 msgid "How pictures from images, video files and streams are fitted into the 4:3 video frame."
 msgstr ""
+"Як зображення із зображень, відеофайлів та потоків вписуються у відеокадр "
+"4:3."
 
 msgid "Letterbox"
-msgstr ""
+msgstr "Чорні смуги"
 
 msgid "Stretch to 4:3"
-msgstr ""
+msgstr "Розтягнути до 4:3"
 
 msgid "Stretch to 16:9 with letterbox"
-msgstr ""
+msgstr "Розтягнути до 16:9 з чорними смугами"
 
 msgid "Image file:"
 msgstr "Файл образу:"
@@ -272,7 +274,7 @@ msgid "Channel %1"
 msgstr "Канал %1"
 
 msgid "Cable %1"
-msgstr ""
+msgstr "Кабель %1"
 
 msgid "TV Stations"
 msgstr "ТВ-станції"
@@ -311,6 +313,8 @@ msgstr ""
 
 msgid "%1 and %2 are on the same frequency. Give each station its own frequency."
 msgstr ""
+"%1 та %2 знаходяться на одній частоті. Призначте кожній станції власну "
+"частоту."
 
 msgid "The station on %1 has nothing to broadcast. Choose its file, stream or image."
 msgstr ""
@@ -681,13 +685,16 @@ msgid "Keyboard:"
 msgstr "Клавіатура:"
 
 msgid "Key repeat:"
-msgstr ""
+msgstr "Повторення клавіш:"
 
 msgid "Whether held keys repeat as the emulated keyboard repeats them, on emulated time, or as the host's key repeat sends them."
 msgstr ""
+"Чи повинні утримувані клавіші повторюватися відповідно до того, як вони "
+"повторюються на емульованій клавіатурі у часі емуляції, чи так, як їх "
+"надсилає механізм повтору клавіш основної системи."
 
 msgid "Emulated keyboard"
-msgstr ""
+msgstr "Емульована клавіатура"
 
 msgid "Keyboard"
 msgstr "Клавіатура"
@@ -1353,16 +1360,16 @@ msgid "Other devices"
 msgstr "Інші пристрої"
 
 msgid "Click to capture mouse"
-msgstr "Клацніть мишею для захвату курсора"
+msgstr "Клацніть мишею, щоб захопити курсор"
 
 msgid "Click to capture input"
-msgstr ""
+msgstr "Клацніть мишею, щоб захопити введення"
 
 msgid "Press %1 to release mouse"
 msgstr "Натисніть %1, щоб звільнити курсор"
 
 msgid "Press %1 to release input"
-msgstr ""
+msgstr "Натисніть %1, щоб звільнити введення"
 
 msgid "Press %1 or middle button to release mouse"
 msgstr "Натисніть %1 або середню кнопку миші, щоб звільнити курсор"
@@ -1753,22 +1760,22 @@ msgid "Compatibility"
 msgstr "Сумісність"
 
 msgid "Host keyboard mapping"
-msgstr ""
+msgstr "Розкладка клавіатури основної системи"
 
 msgid "PC-98 key positions"
-msgstr ""
+msgstr "Позиції клавіш PC-98"
 
 msgid "US ANSI symbols (PC-98 keymap)"
-msgstr ""
+msgstr "Символи US ANSI (розкладка PC-98)"
 
 msgid "US ANSI symbols (Plamo Linux)"
-msgstr ""
+msgstr "Символи US ANSI (Plamo Linux)"
 
 msgid "Initialize memory switch on boot (SW3)"
-msgstr ""
+msgstr "Ініціалізувати перемикач пам'яті при завантаженні (SW3)"
 
 msgid "Onboard 26K sound (SW7)"
-msgstr ""
+msgstr "Вбудований 26K-звук (SW7)"
 
 msgid "Floppy port switching (SW3-1)"
 msgstr "Перемикання порту дисковода гнучких дисків (SW3-1)"
@@ -4183,13 +4190,13 @@ msgid "System Default"
 msgstr "Системний за замовчуванням"
 
 msgid "Resampler:"
-msgstr ""
+msgstr "Ресемплер:"
 
 msgid "fastest, lowest quality"
-msgstr ""
+msgstr "найшвидший, найгірша якість"
 
 msgid "slowest, best quality"
-msgstr ""
+msgstr "найповільніший, найкраща якість"
 
 msgid "Unable to open image or folder \"%s\"."
 msgstr "Неможливо відкрити файл або папку «%s»."
@@ -4732,34 +4739,34 @@ msgid "Stop the processor at the next instruction (F5)"
 msgstr "Зупинити процесор на наступній інструкції (F5)"
 
 msgid "Too many breakpoints."
-msgstr ""
+msgstr "Забагато точок зупину."
 
 msgid "Stopped: %1"
-msgstr ""
+msgstr "Зупинено: &1"
 
 msgid "The emulator is busy; the view was not updated."
-msgstr ""
+msgstr "Емулятор зайнятий, тому представлення не було оновлено."
 
 msgid "Stopped at a breakpoint."
-msgstr ""
+msgstr "Зупинено на точці зупину."
 
 msgid "Stopped after stepping."
 msgstr ""
 
 msgid "Stopped."
-msgstr ""
+msgstr "Зупинено."
 
 msgid "Stepping…"
 msgstr ""
 
 msgid "Running."
-msgstr ""
+msgstr "Запуск..."
 
 msgid "The emulator is paused; resume it to run or step."
 msgstr ""
 
 msgid "The dynamic recompiler is off while this window is open."
-msgstr ""
+msgstr "Поки це вікно відкрито, динамічний рекомпілятор вимкнено."
 
 msgid "Enter an address."
 msgstr "Введіть адресу."
@@ -5562,19 +5569,23 @@ msgid "CCP negotiation mode"
 msgstr "Режим узгодження CCP"
 
 msgid "Disabled (skip CCP phase entirely)"
-msgstr ""
+msgstr "Вимкнений (повністю пропустити фазу CCP)"
 
 msgid "Passive (respond to peer requests only)"
-msgstr ""
+msgstr "Пасивний (відповідати тільки на пірові запити)"
 
 msgid "IPCP header compression"
-msgstr ""
+msgstr "Стиснення заголовку IPCP"
 
 msgid "Allow VJ TCP/IP header compression (slot IDs compression allowed)"
 msgstr ""
+"Дозволити стиснення заголовків TCP/IP через VJ (дозволено стиснення слотових "
+"ID)"
 
 msgid "Require VJ TCP/IP header compression (compress slot IDs disabled)"
 msgstr ""
+"Вимагати стиснення заголовків TCP/IP через VJ (стиснення слотових ID "
+"вимкнено)"
 
 msgid "MPPE key state mode"
 msgstr ""
@@ -5598,28 +5609,28 @@ msgid "Auto-negotiate (stateful preferred, stateless fallback)"
 msgstr ""
 
 msgid "MPPE specification format"
-msgstr ""
+msgstr "Формат специфікацій MPPE"
 
 msgid "Standard MS-MPPE (RFC 3078 / Type 18)"
-msgstr ""
+msgstr "Стандартний MS-MPPE (RFC 3078 / тип 18)"
 
 msgid "Legacy draft MPPE (40/128-bit only, tolerate obsolete D bit)"
-msgstr ""
+msgstr "Застарілий MPPE (тільки 40/128 біт, підтримка застарілого біта D)"
 
 msgid "LCP address/control field compression (ACFC)"
-msgstr ""
+msgstr "Стиснення поля адреси/керування LCP (ACFC)"
 
 msgid "Disabled (always send 2-byte header 0xFF03)"
-msgstr ""
+msgstr "Вимкнене (завжди відправляти 2-байтовий заголовок 0xFF03)"
 
 msgid "Offer ACFC"
-msgstr ""
+msgstr "Пропонувати ACFC"
 
 msgid "Require ACFC"
-msgstr ""
+msgstr "Вимагати ACFC"
 
 msgid "LCP protocol field compression (PFC)"
-msgstr ""
+msgstr "Стиснення полів протоколу LCP (PFC)"
 
 msgid "Disabled (always send 2-byte protocol ID)"
 msgstr ""
