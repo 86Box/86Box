@@ -287,6 +287,18 @@ vectors_reset_state(rage128_t *dev)
     check32("MM_DATA reads indexed register", rd(dev, RAGE128_MM_DATA), 0x11223344);
     wr(dev, RAGE128_MM_INDEX, RAGE128_MM_DATA);
     check32("MM_DATA self-reference reads 0", rd(dev, RAGE128_MM_DATA), 0);
+    /* The indexed register address wraps at the 8 KB register aperture,
+       as a direct BAR2 access does: 0x2010 and 0x4010 reach 0x0010, and
+       0x2004 is MM_DATA itself. */
+    wr(dev, RAGE128_BIOS_0_SCRATCH, 0x11223344);
+    wr(dev, RAGE128_MM_INDEX, 0x2000 | RAGE128_BIOS_0_SCRATCH);
+    check32("MM_INDEX 0x2010 reads BIOS_0_SCRATCH", rd(dev, RAGE128_MM_DATA), 0x11223344);
+    wr(dev, RAGE128_MM_DATA, 0xa5a5a5a5);
+    check32("MM_INDEX 0x2010 writes BIOS_0_SCRATCH", rd(dev, RAGE128_BIOS_0_SCRATCH), 0xa5a5a5a5);
+    wr(dev, RAGE128_MM_INDEX, 0x4000 | RAGE128_BIOS_0_SCRATCH);
+    check32("MM_INDEX 0x4010 reads BIOS_0_SCRATCH", rd(dev, RAGE128_MM_DATA), 0xa5a5a5a5);
+    wr(dev, RAGE128_MM_INDEX, 0x2000 | RAGE128_MM_DATA);
+    check32("MM_INDEX 0x2004 is a self-reference, reads 0", rd(dev, RAGE128_MM_DATA), 0);
     wr(dev, RAGE128_MM_INDEX, RAGE128_MM_INDEX_MM_APER | 0x00300400);
     wr(dev, RAGE128_MM_DATA, 0xa5a5c3c3);
     check32("MM_APER=1 write lands in VRAM",
@@ -2164,6 +2176,39 @@ vectors_ppll_ref_src(rage128_t *dev)
     pll_wr(dev, RAGE128_PLL_X_MPLL_REF_FB_DIV, xm_save);
     pll_wr(dev, RAGE128_PLL_VCLK_ECP_CNTL, 0);
     wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save);
+}
+
+/* ------------------------------------------------------------------ */
+/* PPLL_CNTL, XPLL_CNTL and MPLL_CNTL: reserved bits 5:3 read back 0   */
+/* after ones are written (measured on a Rage 128 GL); the reset value */
+/* 0x0000cc03 is unchanged and the other bits keep what is written.    */
+/* ------------------------------------------------------------------ */
+static void
+vectors_pll_cntl_reserved(rage128_t *dev)
+{
+    static const struct {
+        int         idx;
+        const char *name;
+    } regs[] = {
+        { RAGE128_PLL_PPLL_CNTL, "PPLL_CNTL" },
+        { RAGE128_PLL_XPLL_CNTL, "XPLL_CNTL" },
+        { RAGE128_PLL_MPLL_CNTL, "MPLL_CNTL" },
+    };
+    char label[96];
+
+    for (size_t i = 0; i < sizeof(regs) / sizeof(regs[0]); i++) {
+        uint32_t save = pll_rd(dev, regs[i].idx);
+
+        snprintf(label, sizeof(label), "pll: %s reset 0x0000cc03", regs[i].name);
+        check32(label, save, 0x0000cc03);
+        pll_wr(dev, regs[i].idx, 0xffffffff);
+        snprintf(label, sizeof(label), "pll: %s ones write keeps bits 5:3 clear", regs[i].name);
+        check32(label, pll_rd(dev, regs[i].idx), 0xffffffc7);
+        pll_wr(dev, regs[i].idx, save);
+        snprintf(label, sizeof(label), "pll: %s restores 0x0000cc03", regs[i].name);
+        check32(label, pll_rd(dev, regs[i].idx), 0x0000cc03);
+    }
+    wr(dev, RAGE128_CLOCK_CNTL_INDEX, 0);
 }
 
 /* ------------------------------------------------------------------ */
@@ -15411,6 +15456,9 @@ run_agp_32mb(void)
 
     harness_cfg_memory_mb = 32;
     dev = rage128_init(&ati_rage128_pro_device);
+    /* AGP_PLL_CNTL resets per chip: 0x7a770000 on the Pro. */
+    check32("agp: AGP_PLL_CNTL reset 0x7a770000 (Pro)",
+            pll_rd(dev, RAGE128_PLL_AGP_PLL_CNTL), 0x7a770000);
     vectors_reset_state(dev);
     vectors_pci_config(dev, 1);
     vectors_subsys_straps(dev);
@@ -15421,6 +15469,7 @@ run_agp_32mb(void)
     vectors_zfx_helpers();
     vectors_dac_mask(dev);
     vectors_dpms(dev);
+    vectors_pll_cntl_reserved(dev);
     vectors_ppll_atomic(dev);
     vectors_ppll_ref_src(dev);
     vectors_vga_ppll_clock(dev);
@@ -15643,10 +15692,14 @@ run_pci_xpert128(void)
 
     harness_cfg_memory_mb = 32;
     dev = rage128_init(&ati_xpert128_pci_device);
+    /* AGP_PLL_CNTL resets per chip: 0x0c770000 on the GL. */
+    check32("pci: XPERT 128 AGP_PLL_CNTL reset 0x0c770000 (GL)",
+            pll_rd(dev, RAGE128_PLL_AGP_PLL_CNTL), 0x0c770000);
     vectors_gart_force_pci(dev);
     vectors_test_clock_pciclk(dev, "PCI", (double) cpu_pci_speed);
     vectors_vclk_pciclk(dev, "PCI board", (double) cpu_pci_speed);
     vectors_bar0_bus_time(dev, "PCI board", 0, 16.0);
+    vectors_pll_cntl_reserved(dev);
     close_dev(dev);
 }
 
