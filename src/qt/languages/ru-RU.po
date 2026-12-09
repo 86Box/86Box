@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-09 19:59+0000\n"
+"PO-Revision-Date: 2026-12-09 20:14+0000\n"
 "Last-Translator: Alexander Babikov <lemondrops358@gmail.com>\n"
 "Language-Team: Russian <https://weblate.86box.net/projects/86box/86box/ru/>\n"
 "Language: ru-RU\n"
@@ -1150,7 +1150,7 @@ msgid "(empty)"
 msgstr "(пусто)"
 
 msgid "(not available)"
-msgstr ""
+msgstr "(недоступен)"
 
 msgid "All files"
 msgstr "Все файлы"
@@ -4993,10 +4993,10 @@ msgid "TCP send timeout"
 msgstr ""
 
 msgid "Card:"
-msgstr ""
+msgstr "Карта:"
 
 msgid "Hub:"
-msgstr ""
+msgstr "Хаб:"
 
 msgid "Mass storage:"
 msgstr ""
@@ -5050,25 +5050,25 @@ msgid "The folder or archive could not be read."
 msgstr ""
 
 msgid "Archives"
-msgstr ""
+msgstr "Архивы"
 
 msgid "New USB flash drive"
-msgstr ""
+msgstr "Новый USB флеш-накопитель"
 
 msgid "&New USB flash drive…"
-msgstr ""
+msgstr "&Новый USB флеш-накопитель…"
 
 msgid "unplugged"
-msgstr ""
+msgstr "отсоединено"
 
 msgid "&Unplug"
-msgstr ""
+msgstr "&Отсоединить"
 
 msgid "&Unplug %1"
-msgstr ""
+msgstr "&Отсоединить %1"
 
 msgid "Plug in %1 (%2)"
-msgstr ""
+msgstr "&Подсоединить %1 (%2)"
 
 msgid "&Move %1 to"
 msgstr ""
@@ -5098,10 +5098,10 @@ msgid "USB port"
 msgstr "USB-порт"
 
 msgid "%1 (write-protected)"
-msgstr ""
+msgstr "%1 (защита от записи)"
 
 msgid "USB flash drive"
-msgstr ""
+msgstr "USB флеш-накопитель"
 
 msgid "%1 is not a disk image."
 msgstr ""
@@ -5110,13 +5110,13 @@ msgid "Flash drive images"
 msgstr ""
 
 msgid "PCI card"
-msgstr ""
+msgstr "карта PCI"
 
 msgid "hub"
-msgstr ""
+msgstr "хаб"
 
 msgid "board"
-msgstr ""
+msgstr "мат. плата"
 
 msgid "now in port %1"
 msgstr ""
@@ -5269,19 +5269,19 @@ msgid "Unsupported video input mode."
 msgstr ""
 
 msgid "Port Forwarding…"
-msgstr ""
+msgstr "Проброс портов…"
 
 msgid "SLiRP Port Forwarding (Adapter %1)"
-msgstr ""
+msgstr "Проброс портов SLiRP (адаптер %1)"
 
 msgid "Protocol"
-msgstr ""
+msgstr "Протокол"
 
 msgid "External port"
-msgstr ""
+msgstr "Внешний порт"
 
 msgid "Internal port"
-msgstr ""
+msgstr "Внутренний порт"
 
 msgid "Master"
 msgstr ""

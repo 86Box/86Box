@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-11-30 22:13+0000\n"
+"PO-Revision-Date: 2026-12-09 20:15+0000\n"
 "Last-Translator: sharkbyte16 <mjacobs74@protonmail.com>\n"
 "Language-Team: Dutch <https://weblate.86box.net/projects/86box/86box/nl/>\n"
 "Language: nl-NL\n"
@@ -184,130 +184,147 @@ msgid "Disable pixel and line doubling"
 msgstr "Pixel- en lijnverdubbeling uitschakelen"
 
 msgid "Video capture card"
-msgstr ""
+msgstr "Videocapturekaart"
 
 msgid "Video input"
-msgstr ""
+msgstr "Video-ingang"
 
 msgid "Source:"
-msgstr ""
+msgstr "Bron:"
 
 msgid "Field standard:"
-msgstr ""
+msgstr "Videosysteem:"
 
 msgid "RF channel:"
-msgstr ""
+msgstr "RF-kanaal:"
 
 msgid "The channel TV tuners receive the video input on, as an RF modulator of the standard's region would output it, when no TV stations are set up."
 msgstr ""
+"Het kanaal waarop tv-tuners de video-ingang ontvangen, alsof uitgezonden "
+"door een RF-modulator voor de regio van de standaard, wanneer er geen tv-"
+"zenders zijn ingesteld."
 
 msgid "Aspect ratio:"
-msgstr ""
+msgstr "Beeldverhouding:"
 
 msgid "How pictures from images, video files and streams are fitted into the 4:3 video frame."
 msgstr ""
+"Hoe afbeeldingen, videobestanden en streams in het 4:3-videobeeld worden "
+"weergegeven."
 
 msgid "Letterbox"
-msgstr ""
+msgstr "Brievenbusformaat"
 
 msgid "Stretch to 4:3"
-msgstr ""
+msgstr "Uitrekken naar 4:3"
 
 msgid "Stretch to 16:9 with letterbox"
-msgstr ""
+msgstr "Uitrekken naar 16:9 met brievenbusbalken"
 
 msgid "Image file:"
-msgstr ""
+msgstr "Afbeeldingsbestand:"
 
 msgid "Video file:"
-msgstr ""
+msgstr "Videobestand:"
 
 msgid "Stream URL:"
-msgstr ""
+msgstr "Stream-URL:"
 
 msgid "TV stations:"
-msgstr ""
+msgstr "Tv-zenders:"
 
 msgid "TV Stations…"
-msgstr ""
+msgstr "Tv-zenders…"
 
 msgid "Test pattern"
-msgstr ""
+msgstr "Testbeeld"
 
 msgid "Image"
-msgstr ""
+msgstr "Afbeelding"
 
 msgid "Local video"
-msgstr ""
+msgstr "Lokale video"
 
 msgid "Raw YUYV file"
-msgstr ""
+msgstr "Onbewerkt YUYV-bestand"
 
 msgid "NTSC-Japan (NTSC-M-JP)"
-msgstr ""
+msgstr "NTSC-Japan (NTSC-M-JP)"
 
 msgid "%1 (%L2 fields/s)"
-msgstr ""
+msgstr "%1 (%L2 velden/s)"
 
 msgid "Images"
-msgstr ""
+msgstr "Afbeeldingen"
 
 msgid "Virtual TV stations received by emulated TV tuners,\nsuch as the ones on the 3dfx Voodoo3 3500 TV and Bt848 cards."
 msgstr ""
+"Virtuele tv-zenders ontvangen door geëmuleerde tv-tuners,\n"
+"zoals die op de 3dfx Voodoo3 3500 TV- en Bt848-kaarten."
 
 msgid "Raw YUYV video"
-msgstr ""
+msgstr "Onbewerkte YUYV-video"
 
 msgid "Video files"
-msgstr ""
+msgstr "Videobestanden"
 
 msgid "Channel %1"
-msgstr ""
+msgstr "Kanaal %1"
 
 msgid "Cable %1"
-msgstr ""
+msgstr "Kabel %1"
 
 msgid "TV Stations"
-msgstr ""
+msgstr "Tv-zenders"
 
 msgid "Stations broadcast to the emulated TV tuners of this machine, on the channels of the video standard set in the video input settings. Video files and network streams are decoded with FFmpeg. With no stations, the video input is broadcast on its RF channel."
 msgstr ""
+"Zenders zenden naar de geëmuleerde tv-tuners van deze machine uit op de "
+"kanalen van de videostandaard die is ingesteld bij de video-ingang. "
+"Videobestanden en netwerkstreams worden gedecodeerd met FFmpeg. Zonder "
+"zenders wordt de video-ingang uitgezonden op het RF-kanaal."
 
 msgid "%1 (not in this standard)"
-msgstr ""
+msgstr "%1 (niet volgens deze standaard)"
 
 msgid "Video file"
-msgstr ""
+msgstr "Videobestand"
 
 msgid "Image file"
-msgstr ""
+msgstr "Afbeeldingsbestand"
 
 msgid "Color bars, or #RRGGBB for a plain color"
-msgstr ""
+msgstr "Kleurenbalken, of #RRGGBB voor een effen kleur"
 
 msgid "The video input set in the display settings"
-msgstr ""
+msgstr "De video-ingang ingesteld bij de beeldscherminstellingen"
 
 msgid "Select image"
-msgstr ""
+msgstr "Afbeelding selecteren"
 
 msgid "Select video file"
-msgstr ""
+msgstr "Videobestand selecteren"
 
 msgid "Two stations are on %1. Give each station its own channel."
-msgstr ""
+msgstr "Er zijn twee zenders op %1. Geef elke zender een eigen kanaal."
 
 msgid "%1 and %2 are on the same frequency. Give each station its own frequency."
 msgstr ""
+"%1 en %2 gebruiken dezelfde frequentie. Geef elke zender een eigen "
+"frequentie."
 
 msgid "The station on %1 has nothing to broadcast. Choose its file, stream or image."
 msgstr ""
+"De zender op %1 heeft niets om uit te zenden. Kies het bestand, de stream of "
+"de afbeelding."
 
 msgid "The test pattern on %1 takes a color as #RRGGBB, or nothing for color bars."
 msgstr ""
+"Het testbeeld op %1 verwacht een kleur in de vorm #RRGGBB, of niets voor "
+"kleurenbalken."
 
 msgid "The station on %1: %2"
-msgstr ""
+msgstr "De zender op %1: %2"
 
 msgid "&Media"
 msgstr "&Media"
@@ -672,13 +689,16 @@ msgid "Keyboard:"
 msgstr "Toetsenbord:"
 
 msgid "Key repeat:"
-msgstr ""
+msgstr "Toetsherhaling:"
 
 msgid "Whether held keys repeat as the emulated keyboard repeats them, on emulated time, or as the host's key repeat sends them."
 msgstr ""
+"Of ingedrukte toetsen worden herhaald volgens de herhaling van het "
+"geëmuleerde toetsenbord op geëmuleerde tijd, of volgens de toetsherhaling "
+"van het hostsysteem."
 
 msgid "Emulated keyboard"
-msgstr ""
+msgstr "Geëmuleerd toetsenbord"
 
 msgid "Keyboard"
 msgstr "Toetsenbord"
@@ -753,7 +773,7 @@ msgid "FM synth driver:"
 msgstr "FM-synthesizer:"
 
 msgid "C/MS synth driver:"
-msgstr ""
+msgstr "C/MS-synthesizerstuurprogramma:"
 
 msgid "Nuked (more accurate)"
 msgstr "Nuked (nauwkeuriger)"
@@ -762,13 +782,13 @@ msgid "YMFM (faster)"
 msgstr "YMFM (sneller)"
 
 msgid "SAASound (more accurate)"
-msgstr ""
+msgstr "SAASound (nauwkeuriger)"
 
 msgid "Legacy"
-msgstr ""
+msgstr "Oud"
 
 msgid "FM Radio Stations"
-msgstr ""
+msgstr "FM-radiozenders"
 
 msgid "Stations broadcast to the emulated FM tuners of this machine. Audio files and network streams are decoded with FFmpeg (set in the video input settings)."
 msgstr ""
