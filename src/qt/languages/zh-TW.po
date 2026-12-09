@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-08 07:25+0000\n"
-"Last-Translator: bozoscum <bozoscum@users.noreply.weblate.86box.net>\n"
+"PO-Revision-Date: 2026-12-09 18:52+0000\n"
+"Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
 "Language-Team: Chinese (Traditional Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hant/>\n"
 "Language: zh-TW\n"
@@ -764,7 +764,7 @@ msgid "SAASound (more accurate)"
 msgstr ""
 
 msgid "Legacy"
-msgstr ""
+msgstr "舊版"
 
 msgid "FM Radio Stations"
 msgstr "FM 廣播電台"
@@ -6137,7 +6137,7 @@ msgid "Hardware Monitor"
 msgstr ""
 
 msgid "Generic"
-msgstr ""
+msgstr "通用"
 
 msgid "RS-MIDI Sound Module"
 msgstr ""
