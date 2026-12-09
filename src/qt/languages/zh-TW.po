@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-09 18:52+0000\n"
+"PO-Revision-Date: 2026-12-09 19:54+0000\n"
 "Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
 "Language-Team: Chinese (Traditional Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hant/>\n"
@@ -1723,7 +1723,7 @@ msgid "Compatibility"
 msgstr "相容性"
 
 msgid "Host keyboard mapping"
-msgstr ""
+msgstr "主機鍵盤映射"
 
 msgid "PC-98 key positions"
 msgstr ""

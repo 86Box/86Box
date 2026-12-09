@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-09 18:52+0000\n"
+"PO-Revision-Date: 2026-12-09 19:59+0000\n"
 "Last-Translator: Alexander Babikov <lemondrops358@gmail.com>\n"
 "Language-Team: Russian <https://weblate.86box.net/projects/86box/86box/ru/>\n"
 "Language: ru-RU\n"
@@ -86,7 +86,7 @@ msgid "Force &4:3 display ratio"
 msgstr "Установить соотношение сторон &4:3"
 
 msgid "Force &machine display ratio"
-msgstr ""
+msgstr "Установить соотношение сторон &машины"
 
 msgid "Force &%1:%2 display ratio"
 msgstr "Установить соотношение сторон &%1:%2"
@@ -185,7 +185,7 @@ msgid "Disable pixel and line doubling"
 msgstr ""
 
 msgid "Video capture card"
-msgstr ""
+msgstr "Карта видеозахвата"
 
 msgid "Video input"
 msgstr ""
@@ -1198,7 +1198,7 @@ msgid "Sound"
 msgstr "Звук"
 
 msgid "%1 (not detected)"
-msgstr ""
+msgstr "%1 (не обнаружено)"
 
 msgid "%1 Hz (host will resample)"
 msgstr ""
@@ -1715,10 +1715,10 @@ msgid "%1 Device Configuration"
 msgstr "Конфигурация устройства %1"
 
 msgid "Advanced"
-msgstr ""
+msgstr "Дополнительно"
 
 msgid "Compatibility"
-msgstr ""
+msgstr "Совместимость"
 
 msgid "Host keyboard mapping"
 msgstr ""
