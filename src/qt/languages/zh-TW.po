@@ -3110,6 +3110,27 @@ msgstr "環繞聲模組"
 msgid "SB Address"
 msgstr "SB 位址"
 
+msgid "SB Address (SW1-3)"
+msgstr "SB 位址 (SW1-3)"
+
+msgid "SB IRQ (SW4-5)"
+msgstr "SB IRQ (SW4-5)"
+
+msgid "Initial DMA"
+msgstr "初始 DMA"
+
+msgid "Enable OPN (SW6, JP4/JP5)"
+msgstr "啟用 OPN (SW6, JP4/JP5)"
+
+msgid "OPN Address (SW7)"
+msgstr "OPN 位址 (SW7)"
+
+msgid "OPN IRQ (SW8-9)"
+msgstr "OPN IRQ (SW8-9)"
+
+msgid "Enable ASP (JP2/JP3)"
+msgstr "啟用 ASP (JP2/JP3)"
+
 msgid "Adlib Address"
 msgstr "Adlib 位址"
 

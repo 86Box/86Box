@@ -3114,6 +3114,27 @@ msgstr "环绕声模块"
 msgid "SB Address"
 msgstr "Sound Blaster 地址"
 
+msgid "SB Address (SW1-3)"
+msgstr "SB 地址 (SW1-3)"
+
+msgid "SB IRQ (SW4-5)"
+msgstr "SB IRQ (SW4-5)"
+
+msgid "Initial DMA"
+msgstr "初始 DMA"
+
+msgid "Enable OPN (SW6, JP4/JP5)"
+msgstr "启用 OPN (SW6, JP4/JP5)"
+
+msgid "OPN Address (SW7)"
+msgstr "OPN 地址 (SW7)"
+
+msgid "OPN IRQ (SW8-9)"
+msgstr "OPN IRQ (SW8-9)"
+
+msgid "Enable ASP (JP2/JP3)"
+msgstr "启用 ASP (JP2/JP3)"
+
 msgid "Adlib Address"
 msgstr "AdLib 地址"
 
