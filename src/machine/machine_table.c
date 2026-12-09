@@ -9357,7 +9357,7 @@ const machine_t machines[] = {
     {
         .name              = "[C-BUS] NEC PC-9801DA",
         .internal_name     = "pc9801da",
-        .type              = MACHINE_TYPE_386DX_486,
+        .type              = MACHINE_TYPE_386DX,
         .chipset           = MACHINE_CHIPSET_PROPRIETARY,
         .init              = machine_pc9801da_init,
         .p1_handler        = NULL,
