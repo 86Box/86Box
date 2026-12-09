@@ -10954,6 +10954,10 @@ const machine_t machines[] = {
         .vid_device               = &pc9801bx4_video_device,
         .snd_device               = NULL,
         .net_device               = NULL,
+        /* The ITF tests the onboard IDE work RAM (F800:1BF2: 1E8Eh <- 81h,
+           then DA000h..DBFFFh written and compared) and halts with MEMORY
+           ERROR when it is missing. */
+        .ide_device               = &ide_pc9821ap_device,
         .aliases = { "PC-9801BX4", "PC98BX4", "" }
     },
 #endif

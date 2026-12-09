@@ -614,7 +614,10 @@ pc98_ide_bios_find(const pc98_86box_t *d)
     const uint8_t *bios;
     uint8_t        sum = 0;
 
-    if (!d->firmware_banks || (d->core.model != PC98_MODEL_AP2))
+    /* The BX4's bank 3 is the same kind of image (55h AAh at offset 9,
+     * 8 KiB summing to 00h). */
+    if (!d->firmware_banks ||
+        ((d->core.model != PC98_MODEL_AP2) && (d->core.model != PC98_MODEL_BX4)))
         return NULL;
 
     bios = d->firmware_banks + 3u * PC98_BX4_BANK_SIZE;
