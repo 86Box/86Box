@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-09 13:33+0000\n"
-"Last-Translator: Mika Zhang <3404433734@qq.com>\n"
+"PO-Revision-Date: 2026-12-09 14:29+0000\n"
+"Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
 "Language: zh-CN\n"
@@ -765,7 +765,7 @@ msgid "SAASound (more accurate)"
 msgstr "SAASound (更准确)"
 
 msgid "Legacy"
-msgstr "旧版的"
+msgstr "旧版"
 
 msgid "FM Radio Stations"
 msgstr "FM 广播电台"
@@ -4999,7 +4999,7 @@ msgid "Network to guest queue limit (back-pressure)"
 msgstr "网络到客户机队列上限 (背压)"
 
 msgid "Unlimited (legacy)"
-msgstr "无限制 (老式)"
+msgstr "无限制 (旧版)"
 
 msgid "250 ms of line time"
 msgstr "250 毫秒线路时长"
