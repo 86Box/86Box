@@ -13,6 +13,7 @@
  *
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
+#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -126,7 +127,13 @@ typedef struct aic6360_t {
 } aic6360_t;
 
 static void aic6360_service(aic6360_t *dev);
-static void aic6360_dma(aic6360_t *dev);
+static int  aic6360_dma(aic6360_t *dev);
+
+static int
+aic6360_dma_enabled(const aic6360_t *dev)
+{
+    return dev->dma && (dev->regs[DMACNTRL0] & ENDMA) && (dev->regs[DMACNTRL0] & DMAMODE);
+}
 
 static scsi_device_t *
 aic6360_target(aic6360_t *dev)
@@ -362,7 +369,8 @@ aic6360_transfer(aic6360_t *dev, uint8_t val)
                     /* The device leaves the data rate to the controller. */
                     const double bps = scsi_bus_get_speed(dev->bus);
                     delay            = 10.0;
-                    if ((sd->buffer_length > 0) && (bps > 0.0) && ((sd->phase == SCSI_PHASE_DATA_IN) || (sd->phase == SCSI_PHASE_DATA_OUT)))
+                    /* With host DMA enabled, the DMA pacing accounts for the transfer. */
+                    if (!aic6360_dma_enabled(dev) && (sd->buffer_length > 0) && (bps > 0.0) && ((sd->phase == SCSI_PHASE_DATA_IN) || (sd->phase == SCSI_PHASE_DATA_OUT)))
                         delay += ((double) sd->buffer_length * 1000000.0) / bps;
                 }
                 timer_on_auto(&dev->timer, delay);
@@ -484,21 +492,27 @@ aic6360_drq(aic6360_t *dev)
     dma_set_drq(dev->dma, set);
 }
 
-static void
+/* Returns the number of bytes moved, so the caller can pace the next burst
+   at the SCSI bus data rate. */
+static int
 aic6360_dma(aic6360_t *dev)
 {
-    if (!dev->dma || !(dev->regs[DMACNTRL0] & ENDMA) || !(dev->regs[DMACNTRL0] & DMAMODE) || dev->atdone)
-        return;
+    int bytes = 0;
+
+    if (!aic6360_dma_enabled(dev) || dev->atdone)
+        return 0;
     for (int i = 0; i < 256 && !dev->atdone; i++) {
         int moved = aic6360_dma_step(dev);
         aic6360_service(dev);
         if (!moved)
             break;
+        bytes += moved * ((dev->regs[DMACNTRL0] & BIT8) ? 1 : 2);
     }
     if (dev->atdone && (!(dev->regs[DMACNTRL0] & WRITE) || !dev->fifo_count))
         dev->regs[SSTAT0] |= DMADONE;
     aic6360_drq(dev);
     aic6360_irq(dev);
+    return bytes;
 }
 
 static void
@@ -507,9 +521,14 @@ aic6360_dma_callback(void *priv)
     aic6360_t *dev = priv;
 
     aic6360_service(dev);
-    aic6360_dma(dev);
-    if (dev->dma && (dev->regs[DMACNTRL0] & ENDMA) && (dev->regs[DMACNTRL0] & DMAMODE) && !dev->atdone)
-        timer_on_auto(&dev->dma_timer, 10.0);
+    const int    bytes = aic6360_dma(dev);
+    const double bps   = scsi_bus_get_speed(dev->bus);
+    double       delay = 10.0;
+
+    if (bytes && (bps > 0.0))
+        delay = fmax(delay, ((double) bytes * 1000000.0) / bps);
+    if (aic6360_dma_enabled(dev) && !dev->atdone)
+        timer_on_auto(&dev->dma_timer, delay);
 }
 
 static void
@@ -517,7 +536,7 @@ aic6360_dma_kick(aic6360_t *dev)
 {
     aic6360_drq(dev);
     aic6360_drq(dev);
-    if (dev->dma && (dev->regs[DMACNTRL0] & ENDMA) && (dev->regs[DMACNTRL0] & DMAMODE) && !dev->atdone && !timer_is_enabled(&dev->dma_timer))
+    if (aic6360_dma_enabled(dev) && !dev->atdone && !timer_is_enabled(&dev->dma_timer))
         timer_on_auto(&dev->dma_timer, 10.0);
 }
 
@@ -955,7 +974,7 @@ static const device_config_t zipzoom_config[] = {
 const device_t zipzoom_scsi_device = {
     .name          = "Iomega ZIP ZOOM SCSI (AIC-6360)",
     .internal_name = "zipzoom_scsi",
-    .flags         = DEVICE_ISA,
+    .flags         = DEVICE_ISA16,
     .init          = aic6360_init,
     .close         = aic6360_close,
     .reset         = aic6360_reset,
