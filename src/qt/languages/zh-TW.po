@@ -642,6 +642,12 @@ msgstr "顯示卡:"
 msgid "Video #2:"
 msgstr "顯示卡 2:"
 
+msgid "Video #3:"
+msgstr "顯示卡 3:"
+
+msgid "Video #4:"
+msgstr "顯示卡 4:"
+
 msgid "Monitor"
 msgstr "監視器"
 

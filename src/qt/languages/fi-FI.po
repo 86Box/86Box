@@ -636,6 +636,12 @@ msgstr "Näytönohjain:"
 msgid "Video #2:"
 msgstr "Toinen näytönohjain:"
 
+msgid "Video #3:"
+msgstr ""
+
+msgid "Video #4:"
+msgstr ""
+
 msgid "Monitor"
 msgstr "Näyttö"
 

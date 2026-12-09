@@ -636,6 +636,12 @@ msgstr "Grafika:"
 msgid "Video #2:"
 msgstr "Grafika 2:"
 
+msgid "Video #3:"
+msgstr "Grafika 3:"
+
+msgid "Video #4:"
+msgstr "Grafika 4:"
+
 msgid "Monitor"
 msgstr "Monitor"
 

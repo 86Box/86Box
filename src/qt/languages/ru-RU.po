@@ -637,6 +637,12 @@ msgstr "Видеокарта 1:"
 msgid "Video #2:"
 msgstr "Видеокарта 2:"
 
+msgid "Video #3:"
+msgstr "Видеокарта 3:"
+
+msgid "Video #4:"
+msgstr "Видеокарта 4:"
+
 msgid "Monitor"
 msgstr "Монитор"
 

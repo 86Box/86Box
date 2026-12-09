@@ -636,6 +636,12 @@ msgstr "Grafikkarte:"
 msgid "Video #2:"
 msgstr "Grafikkarte 2:"
 
+msgid "Video #3:"
+msgstr "Grafikkarte 3:"
+
+msgid "Video #4:"
+msgstr "Grafikkarte 4:"
+
 msgid "Monitor"
 msgstr "Monitor"
 

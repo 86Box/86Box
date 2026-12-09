@@ -639,6 +639,12 @@ msgstr "Vídeo:"
 msgid "Video #2:"
 msgstr "Vídeo nº 2:"
 
+msgid "Video #3:"
+msgstr "Vídeo nº 3:"
+
+msgid "Video #4:"
+msgstr "Vídeo nº 4:"
+
 msgid "Monitor"
 msgstr "Monitor"
 

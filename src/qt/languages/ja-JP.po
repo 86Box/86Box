@@ -637,6 +637,12 @@ msgstr "ビデオカード:"
 msgid "Video #2:"
 msgstr "ビデオカード2:"
 
+msgid "Video #3:"
+msgstr "ビデオカード3:"
+
+msgid "Video #4:"
+msgstr "ビデオカード4:"
+
 msgid "Monitor"
 msgstr "モニター"
 

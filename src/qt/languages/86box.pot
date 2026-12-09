@@ -630,6 +630,12 @@ msgstr ""
 msgid "Video #2:"
 msgstr ""
 
+msgid "Video #3:"
+msgstr ""
+
+msgid "Video #4:"
+msgstr ""
+
 msgid "Monitor"
 msgstr ""
 

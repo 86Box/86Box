@@ -637,6 +637,12 @@ msgstr "Bildskärmskort:"
 msgid "Video #2:"
 msgstr "Bildskärmskort #2:"
 
+msgid "Video #3:"
+msgstr "Bildskärmskort #3:"
+
+msgid "Video #4:"
+msgstr "Bildskärmskort #4:"
+
 msgid "Monitor"
 msgstr "Skärm"
 

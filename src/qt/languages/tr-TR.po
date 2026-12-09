@@ -651,6 +651,12 @@ msgstr "Ekran Kartı:"
 msgid "Video #2:"
 msgstr "2. Ekran Kartı:"
 
+msgid "Video #3:"
+msgstr "3. Ekran Kartı:"
+
+msgid "Video #4:"
+msgstr "4. Ekran Kartı:"
+
 msgid "Monitor"
 msgstr "Monitör"
 

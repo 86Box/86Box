@@ -659,6 +659,12 @@ msgstr "Κάρτα γραφικών:"
 msgid "Video #2:"
 msgstr "Κάρτα γραφικών #2:"
 
+msgid "Video #3:"
+msgstr "Κάρτα γραφικών #3:"
+
+msgid "Video #4:"
+msgstr "Κάρτα γραφικών #4:"
+
 msgid "Monitor"
 msgstr "Οθόνη"
 

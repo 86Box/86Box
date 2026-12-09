@@ -643,6 +643,12 @@ msgstr "显卡:"
 msgid "Video #2:"
 msgstr "显卡 #2:"
 
+msgid "Video #3:"
+msgstr "显卡 #3:"
+
+msgid "Video #4:"
+msgstr "显卡 #4:"
+
 msgid "Monitor"
 msgstr "显示器"
 

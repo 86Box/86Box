@@ -636,6 +636,12 @@ msgstr "Grafický adaptér:"
 msgid "Video #2:"
 msgstr "Grafický adaptér 2:"
 
+msgid "Video #3:"
+msgstr "Grafický adaptér 3:"
+
+msgid "Video #4:"
+msgstr "Grafický adaptér 4:"
+
 msgid "Monitor"
 msgstr "Monitor"
 
