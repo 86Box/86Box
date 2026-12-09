@@ -516,6 +516,7 @@ static void
 aic6360_dma_kick(aic6360_t *dev)
 {
     aic6360_drq(dev);
+    aic6360_drq(dev);
     if (dev->dma && (dev->regs[DMACNTRL0] & ENDMA) && (dev->regs[DMACNTRL0] & DMAMODE) && !dev->atdone && !timer_is_enabled(&dev->dma_timer))
         timer_on_auto(&dev->dma_timer, 10.0);
 }
