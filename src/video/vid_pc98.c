@@ -2080,7 +2080,11 @@ pc98_init(const device_t *info)
     }
 
     d->core.model = (pc98_model_t) info->local;
-    d->core.has_pegc = d->core.model == PC98_MODEL_AP2;
+    /* The BX4 has the PEGC too: its ITF turns on 256-colour mode (6Ah <- 07h,
+     * 21h), sets E0102h = 1 and tests 512 KiB of linear VRAM at F00000h
+     * (F800:1416, EXTENDED GVRAM ERROR if absent), and its BIOS switches to
+     * 256 colours itself (bank 6 offsets 6231h and 7D4Fh, BDA 054Dh bit 7). */
+    d->core.has_pegc = (d->core.model == PC98_MODEL_AP2) || (d->core.model == PC98_MODEL_BX4);
     if (d->core.model == PC98_MODEL_AP2)
         pc98_memsw_load(d);
 
