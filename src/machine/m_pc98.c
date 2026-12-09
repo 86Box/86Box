@@ -260,7 +260,12 @@ pc98_configure_ram_map(void)
     /* 86Box already models the conventional A0000h-FFFFFh hole.  PC-98
      * installed-memory sizes exclude that 384 KiB aperture, so recover the
      * hidden backing at the top of installed RAM.  CPU upgrades with a
-     * 32-bit address bus can place this backing above 16 MiB. */
+     * 32-bit address bus can place this backing above 16 MiB.
+     *
+     * Real DA (2026-12-09): 861Eh bit5=0 makes POST report 512KB + 1024KB
+     * instead of 640KB + 1024KB.  The guest BIOS reads that strap through
+     * 7FDBh bit6, but the emulated DA does not yet expose the changed base
+     * map; it still POSTs 640KB + 1024KB. */
     mem_remap_top_extended(384);
 
 #if PC98_LOG_ENABLED
@@ -1289,8 +1294,13 @@ static int pc98_mouse_poll(void *priv);
 static uint8_t
 ppi_mouse_in(uint16_t port, void *priv)
 {
-    pc98_mouse_poll(priv);
-    return i8255_read(&((pc98_mb_t *) priv)->ppi_mouse, (port - 0x7fd9u) >> 1);
+    pc98_mb_t *d = (pc98_mb_t *) priv;
+    const unsigned reg = (port - 0x7fd9u) >> 1;
+    uint8_t v;
+
+    pc98_mouse_poll(d);
+    v = i8255_read(&d->ppi_mouse, reg);
+    return v;
 }
 static void
 ppi_mouse_out(uint16_t port, uint8_t val, void *priv)
@@ -2787,21 +2797,24 @@ pc98_sdip_filename(pc98_model_t model)
     }
 }
 
-/* The DA software-DIP bytes carry an odd-parity bit at 841Eh bit 0,
- * 851Eh bit 4 and 861Eh bit 7.  The firmware reads the generated bit;
- * storing it would make a saved image disagree with its own data bits. */
-static uint8_t
-pc98_da_odd_parity(uint8_t value, unsigned parity_bit)
-{
-    const uint8_t mask = (uint8_t) ~(1u << parity_bit);
-    uint8_t       bits = value & mask;
-    unsigned      ones = 0;
-
-    for (unsigned i = 0; i < 8; i++)
-        ones += (bits >> i) & 1u;
-    return (uint8_t) ((ones & 1u) ? 0u : (1u << parity_bit));
-}
-
+/* DA software DIP and strap bytes.
+ *
+ * 841Eh bit 0, 851Eh bit 4 and 861Eh bit 7 are odd-parity bits.  The
+ * DA boot ROM at 0xE0155 checks 861Eh; if its parity is even it writes
+ * 841Eh=7Fh, 851Eh=E3h and 861Eh=7Fh, resetting the whole set.  Setup
+ * writes the parity bit itself, so keep the bytes exactly as the guest
+ * wrote them and do not synthesize parity on read: a raw write with bad
+ * parity must survive until the next boot, just as on the real machine.
+ *
+ * 861Eh bit 5 selects the internal RAM size: 1 = 640KB base, 0 = 512KB
+ * base (real-machine POST, 2026-12-09).  The boot ROM reads 7FDBh bit 6
+ * before choosing its memory table, but that strap is not connected in
+ * the emulated DA yet; the low-RAM map still reports 640KB either way.
+ *
+ * 881Eh is a read-only strap on the DA: the real machine returns FFh
+ * and ignores writes.  8B1Eh is likewise not touched by the IPL or the
+ * 26K sound ROM; do not attach behavior that firmware cannot see.
+ */
 static void
 pc98_sdip_translate(pc98_mb_t *d)
 {
@@ -2813,10 +2826,11 @@ pc98_sdip_translate(pc98_mb_t *d)
          * dsw1 bit 0 is the physical display-type switch and reads as the
          * DA high-resolution default; 841Eh bit 0 is parity, not SW1-1.
          * 861Eh bit 0/1 have the opposite polarity to 86Box's dsw3 FDD
-         * mode bits, and 861Eh bit 7 is parity rather than SW3-8. */
+         * mode bits, 861Eh bit 5 is the internal-RAM-space switch (dsw3
+         * bit 5), and bit 7 is parity rather than SW3-8. */
         d->dsw1 = (uint8_t) ((d->sdip[0] & 0xfeu) | 1u);
         d->dsw2 = (uint8_t) (d->sdip[1] & 0xefu);
-        d->dsw3 = (uint8_t) (((~d->sdip[2]) & 0x03u) | (d->sdip[2] & 0x1cu));
+        d->dsw3 = (uint8_t) (((~d->sdip[2]) & 0x03u) | (d->sdip[2] & 0x3cu));
     } else {
         d->dsw1 = d->sdip[0] | 1u;
         d->dsw2 = (d->sdip[1] & 0xefu) | ((d->sdip[3] & 0x20u) >> 1);
@@ -2875,7 +2889,7 @@ pc98_sdip_save(const pc98_mb_t *d)
     FILE *f = nvr_fopen(pc98_sdip_filename(d->model), "wb");
     if (!f)
         return;
-    /* A DA image is the five decoded bytes, not the BX4 24-byte bank image. */
+    /* A DA image is the five raw bytes, not the BX4 24-byte bank image. */
     const size_t size = (d->model == PC98_MODEL_DA) ? PC98_DA_SDIP_SIZE
                                                    : sizeof(d->sdip);
     (void) fwrite(d->sdip, 1, size, f);
@@ -2910,18 +2924,19 @@ pc98_sdip_in(uint16_t port, void *priv)
                  * does not read that latch back: real-machine DADIP sees
                  * bit 1 set whether Setup has the ROM enabled or cut off
                  * (2026-12-09).  Keep the stored bit for the 26K mapping
-                 * and force the readback high; compute parity from the
-                 * byte actually returned so the forced bit cannot leave
-                 * the parity bit stale. */
-                {
-                    const uint8_t readback = (uint8_t) ((d->sdip[offset] & 0xfeu) | 0x02u);
-                    return (uint8_t) ((readback & 0xfeu) |
-                                      pc98_da_odd_parity(readback, 0));
-                }
+                 * and force the readback high.  Keep the stored parity
+                 * bit: the DA does not synthesize it on read, and the boot
+                 * ROM resets all three SDIP bytes when 861Eh carries bad
+                 * parity.  Masking bit 0 here made a valid 841Eh=7Fh read
+                 * back as 7Eh (even parity) and triggered that reset. */
+                return (uint8_t) (d->sdip[offset] | 0x02u);
             case 1:
-                return (uint8_t) ((d->sdip[offset] & 0xefu) | pc98_da_odd_parity(d->sdip[offset], 4));
             case 2:
-                return (uint8_t) ((d->sdip[offset] & 0x7fu) | pc98_da_odd_parity(d->sdip[offset], 7));
+                return d->sdip[offset];
+            case 3:
+                /* 881Eh is a read-only strap on the DA: the real machine
+                 * always returns FFh and DA881E writes have no effect. */
+                return 0xffu;
             case 4:
                 /* The DA hard-wires 8B1Eh to F2h (bit 6 = ROM BASIC
                  * present) and ignores writes; keep the readback stable
@@ -2942,27 +2957,16 @@ pc98_sdip_out(uint16_t port, uint8_t val, void *priv)
         const int offset = pc98_sdip_da_offset(port);
         if (offset < 0)
             return;
-        /* 8B1Eh is read-only on the DA: the real machine ignores writes
-         * to the port (DA8B1E 0/1 left 8B1Eh at F2h on 2026-12-09).  Do
-         * not let the guest change the stored byte.  881Eh is left
-         * writable until it can be tested the same way. */
-        if (offset == 4)
+        /* 881Eh and 8B1Eh are read-only straps on the DA.  881Eh
+         * always reads FFh (DA881E has no effect); 8B1Eh is likewise
+         * not writable.  Do not let the guest change the stored byte. */
+        if (offset == 3 || offset == 4)
             return;
-        /* The parity bit is generated on read; ignore whatever the guest
-         * writes there so the saved image stays canonical. */
-        switch (offset) {
-            case 0:
-                val &= 0xfeu;
-                break;
-            case 1:
-                val &= 0xefu;
-                break;
-            case 2:
-                val &= 0x7fu;
-                break;
-            default:
-                break;
-        }
+        /* Store the byte exactly as written, including its odd-parity bit.
+         * The real DA does not synthesize parity on read: a guest that
+         * writes bad parity persists it, and the boot ROM resets all three
+         * SDIP bytes when 861Eh fails its check.  BIOS Setup supplies the
+         * correct parity itself. */
         if (d->sdip[offset] == val)
             return;
         d->sdip[offset] = val;
@@ -3502,6 +3506,7 @@ pc98_mb_init(const device_t *info)
             d->sdip[4] = 0xf2u; /* real DA hard-wires 8B1Eh; see pc98_sdip_in */
             pc98_sdip_translate(d);
         }
+
     }
 
     ppi_ctx_sys.mb      = d;
