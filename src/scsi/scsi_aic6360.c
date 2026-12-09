@@ -27,6 +27,9 @@
 #include <86box/scsi_device.h>
 #include <86box/scsi_aic6360.h>
 
+#define AIC_LOCAL_BIOS    1
+#define AIC_LOCAL_ONBOARD 2
+
 #define AIC6360_ROM "roms/scsi/adaptec/aic6360-v1-20l.bin"
 
 static const uint8_t aic6360_cdb_length[8] = { 6, 10, 10, 6, 16, 12, 10, 6 };
@@ -153,10 +156,12 @@ aic6360_irq(aic6360_t *dev)
         dev->irq_state = asserted;
         if (dev->irq_out)
             dev->irq_out(dev->irq_priv, asserted);
-        else if (asserted)
-            picint(1 << dev->irq);
-        else
-            picintc(1 << dev->irq);
+        else if (dev->irq) {
+            if (asserted)
+                picint(1 << dev->irq);
+            else
+                picintc(1 << dev->irq);
+        }
     }
 }
 
@@ -689,14 +694,26 @@ aic6360_init(const device_t *info)
     uint8_t bus = scsi_get_bus();
     if (bus == 0xff)
         return NULL;
-    uint16_t base      = device_get_config_hex16("base");
-    uint8_t  irq       = device_get_config_int("irq");
-    unsigned bios_addr = info->local ? device_get_config_hex20("bios_addr") : 0;
+    uint16_t base      = 0x340;
+    uint8_t  irq       = 11;
+    unsigned bios_addr = 0;
+    uint8_t  bios_en   = 0;
+    if (info->local & AIC_LOCAL_ONBOARD)
+        bios_en = 1; /* the BIOS is part of the system BIOS */
+    else {
+        base = device_get_config_hex16("base");
+        irq  = device_get_config_int("irq");
+        if (info->local & AIC_LOCAL_BIOS) {
+            bios_addr = device_get_config_hex20("bios_addr");
+            bios_en   = !!bios_addr;
+        }
+    }
     /* AHA-152x jumper encoding: parity, no DMA, IRQ, host ID 7;
        disconnect allowed, asynchronous startup, all message classes. */
-    aic6360_t *dev = aic6360_chip_init(bus, 7 | ((irq - 9) << 3), 0x14 | (bios_addr ? 0x40 : 0), NULL, NULL);
+    uint8_t jumper_irq = (irq == 2) ? 9 : ((irq >= 9) ? irq : 9);
+    aic6360_t *dev = aic6360_chip_init(bus, 7 | ((jumper_irq - 9) << 3), 0x14 | (bios_en ? 0x40 : 0), NULL, NULL);
     dev->base      = base;
-    dev->irq       = irq;
+    dev->irq       = (irq == 2) ? 9 : irq; /* IRQ 2 is cascaded to IRQ 9 on an AT */
     if (bios_addr)
         rom_init(&dev->bios, AIC6360_ROM, bios_addr, 0x4000, 0x3fff, 0, MEM_MAPPING_EXTERNAL);
     io_sethandler(dev->base, 0x20, aic6360_read, aic6360_readw, aic6360_readl,
@@ -709,7 +726,7 @@ aic6360_close(void *priv)
 {
     aic6360_t *dev = priv;
     timer_stop(&dev->timer);
-    if (dev->irq_state)
+    if (dev->irq_state && dev->irq)
         picintc(1 << dev->irq);
     io_removehandler(dev->base, 0x20, aic6360_read, aic6360_readw, aic6360_readl,
                      aic6360_write, aic6360_writew, aic6360_writel, dev);
@@ -768,7 +785,7 @@ const device_t aha1520a_device = {
     .name          = "Adaptec AHA-1520A",
     .internal_name = "aha1520a",
     .flags         = DEVICE_ISA16,
-    .local         = 1,
+    .local         = AIC_LOCAL_BIOS,
     .init          = aic6360_init,
     .close         = aic6360_close,
     .reset         = aic6360_reset,
@@ -786,4 +803,52 @@ const device_t sb16_scsi_device = {
     .reset         = aic6360_reset,
     .config        = &aha1520a_config[1],
     .short_name    = "SB16 SCSI"
+};
+
+// clang-format off
+static const device_config_t zipzoom_config[] = {
+    {
+        .name = "base", .description = "Address", .type = CONFIG_HEX16, .default_int = 0x340,
+        .selection = {
+            { .description = "140H", .value = 0x140 },
+            { .description = "340H", .value = 0x340 },
+            { .description = "" }
+        }
+    },
+    {
+        .name = "irq", .description = "IRQ", .type = CONFIG_SELECTION, .default_int = 11,
+        .selection = {
+            { .description = "Disabled", .value = 0 },
+            { .description = "IRQ 2", .value = 2 },
+            { .description = "IRQ 9", .value = 9 },
+            { .description = "IRQ 10", .value = 10 },
+            { .description = "IRQ 11", .value = 11 },
+            { .description = "" }
+        }
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+};
+// clang-format on
+
+const device_t zipzoom_scsi_device = {
+    .name          = "Iomega ZIP ZOOM SCSI (AIC-6360)",
+    .internal_name = "zipzoom_scsi",
+    .flags         = DEVICE_ISA,
+    .init          = aic6360_init,
+    .close         = aic6360_close,
+    .reset         = aic6360_reset,
+    .config        = zipzoom_config,
+    .short_name    = "ZIP ZOOM"
+};
+
+const device_t aic6360_onboard_device = {
+    .name          = "Adaptec AIC-6360 On-Board",
+    .internal_name = "aic6360_onboard",
+    .flags         = DEVICE_ISA16,
+    .local         = AIC_LOCAL_ONBOARD,
+    .init          = aic6360_init,
+    .close         = aic6360_close,
+    .reset         = aic6360_reset,
+    .config        = NULL,
+    .short_name    = "AIC-6360"
 };

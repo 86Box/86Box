@@ -33,6 +33,7 @@
 #include <86box/fdc.h>
 #include <86box/hdc.h>
 #include <86box/scsi_ncr53c8xx.h>
+#include <86box/scsi_aic6360.h>
 #include <86box/scsi_aic7xxx.h>
 #include <86box/keyboard.h>
 #include <86box/nvr.h>
@@ -11790,6 +11791,56 @@ const machine_t machines[] = {
     },
     /* Has a VLSI VL82C113A SCAMP Combination I/O which holds the KBC. */
     {
+        .name              = "[VLSI 82C480] ZEOS Martin (SCSI)",
+        .internal_name     = "martin_scsi",
+        .type              = MACHINE_TYPE_SOCKET2,
+        .chipset           = MACHINE_CHIPSET_VLSI_VL82C480,
+        .init              = machine_at_martin_scsi_init,
+        .p1_handler        = machine_generic_p1_handler,
+        .gpio_handler      = NULL,
+        .available_flag    = MACHINE_AVAILABLE,
+        .gpio_acpi_handler = NULL,
+        .cpu               = {
+            .package     = CPU_PKG_SOCKET3,
+            .block       = CPU_BLOCK_NONE,
+            .min_bus     = 25000000,
+            .max_bus     = 33333333,
+            .min_voltage = 3300,
+            .max_voltage = 5000,
+            .min_multi   = 0,
+            .max_multi   = 0
+        },
+        .bus_flags = MACHINE_VLB,
+        .flags     = MACHINE_IDE | MACHINE_SCSI,
+        .ram       = {
+            .min  = 2048,
+            .max  = 65536,
+            .step = 2048
+        },
+        .nvrmask                  = 127,
+        .jumpered_ecp_dma         = 0,
+        .default_jumpered_ecp_dma = -1,
+        .kbc_device               = NULL,
+        .kbc_params               = 0x00000000,
+        /* The NVR is on the VLSI VL82C113. */
+        .nvr_device               = NULL,
+        .nvr_params               = 0x00000000,
+        .sio_device               = NULL,
+        .sio_params               = 0x00000000,
+        .kbc_p1                   = 0x000004f0,
+        .gpio                     = 0xffffffff,
+        .gpio_acpi                = 0xffffffff,
+        .device                   = NULL,
+        .kbd_device               = NULL,
+        .fdc_device               = NULL,
+        .vid_device               = NULL,
+        .snd_device               = NULL,
+        .net_device               = NULL,
+        .scsi_device              = &aic6360_onboard_device,
+        .aliases                  = { "" }
+    },
+    /* Has a VLSI VL82C113A SCAMP Combination I/O which holds the KBC. */
+    {
         .name              = "[VLSI 82C486] Tandy Sensation! II (25-1651)",
         .internal_name     = "sensation2",
         .type              = MACHINE_TYPE_SOCKET2,
@@ -12299,7 +12350,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2_VLB,
-        .flags     = MACHINE_IDE, /* Machine has internal SCSI: Adaptec AIC-6360 (onboard variant not yet emulated) */
+        .flags     = MACHINE_IDE | MACHINE_SCSI,
         .ram       = {
             .min  = 1024,
             .max  = 65536,
@@ -12323,6 +12374,7 @@ const machine_t machines[] = {
         .vid_device               = NULL,
         .snd_device               = NULL,
         .net_device               = NULL,
+        .scsi_device              = &aic6360_onboard_device,
         .aliases                  = { "" }
     },
     /* The BIOS string ends in -U, unless command 0xA1 (AMIKey get version) returns an
