@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-09 12:54+0000\n"
+"PO-Revision-Date: 2026-12-09 12:57+0000\n"
 "Last-Translator: Broifonn_9 <molodchina812@gmail.com>\n"
 "Language-Team: Ukrainian <https://weblate.86box.net/projects/86box/86box/uk/>"
 "\n"
@@ -4190,13 +4190,13 @@ msgid "System Default"
 msgstr "Системний за замовчуванням"
 
 msgid "Resampler:"
-msgstr ""
+msgstr "Ресемплер:"
 
 msgid "fastest, lowest quality"
-msgstr ""
+msgstr "найшвидший, найгірша якість"
 
 msgid "slowest, best quality"
-msgstr ""
+msgstr "найповільніший, найкраща якість"
 
 msgid "Unable to open image or folder \"%s\"."
 msgstr "Неможливо відкрити файл або папку «%s»."
@@ -5621,13 +5621,13 @@ msgid "LCP address/control field compression (ACFC)"
 msgstr ""
 
 msgid "Disabled (always send 2-byte header 0xFF03)"
-msgstr ""
+msgstr "Вимкнене (завжди відправляти 2-байтовий заголовок 0xFF03)"
 
 msgid "Offer ACFC"
-msgstr ""
+msgstr "Пропонувати ACFC"
 
 msgid "Require ACFC"
-msgstr ""
+msgstr "Вимагати ACFC"
 
 msgid "LCP protocol field compression (PFC)"
 msgstr ""
