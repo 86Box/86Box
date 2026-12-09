@@ -2305,7 +2305,7 @@ gd54xx_out(uint16_t addr, uint8_t val, void *priv)
             break;
     }
     svga_out(addr, val, svga);
-    if (gd54xx->pc98.present && addr == 0x3c2)
+    if (addr == 0x3c2)
         gd543x_recalc_mapping(gd54xx);
 }
 
@@ -2823,11 +2823,20 @@ gd543x_recalc_mapping(gd54xx_t *gd54xx)
 
     gd54xx->aperture_mask = 0x00;
 
+    /* MISC[1] enables display-memory accesses on all GD54xx adapters. */
+    if (!(svga->miscout & 0x02) ||
+        (gd54xx->pci && !(gd54xx->pci_regs[PCI_REG_COMMAND] & PCI_COMMAND_MEM))) {
+        mem_mapping_disable(&svga->mapping);
+        mem_mapping_disable(&gd54xx->linear_mapping);
+        mem_mapping_disable(&gd54xx->mmio_mapping);
+        mem_mapping_disable(&gd54xx->aperture2_mapping);
+        return;
+    }
+
     if (gd54xx->pc98.present) {
         base = pc98_wab_window_base(gd54xx->pc98.window);
         svga->banked_mask = 0xffff;
-        /* CL-GD542X TRM 4.5: MISC[1] enables display-memory accesses. */
-        if (base && (svga->miscout & 0x02))
+        if (base)
             mem_mapping_set_addr(&svga->mapping, base, 0x10000);
         else
             mem_mapping_disable(&svga->mapping);
@@ -2836,13 +2845,6 @@ gd543x_recalc_mapping(gd54xx_t *gd54xx)
         mem_mapping_disable(&gd54xx->linear_mapping);
         mem_mapping_disable(&gd54xx->mmio_mapping);
         mem_mapping_disable(&gd54xx->aperture2_mapping);
-        return;
-    }
-
-    if (gd54xx->pci && (!(gd54xx->pci_regs[PCI_REG_COMMAND] & PCI_COMMAND_MEM))) {
-        mem_mapping_disable(&svga->mapping);
-        mem_mapping_disable(&gd54xx->linear_mapping);
-        mem_mapping_disable(&gd54xx->mmio_mapping);
         return;
     }
 
