@@ -2167,6 +2167,39 @@ vectors_ppll_ref_src(rage128_t *dev)
 }
 
 /* ------------------------------------------------------------------ */
+/* PPLL_CNTL, XPLL_CNTL and MPLL_CNTL: reserved bits 5:3 read back 0   */
+/* after ones are written (measured on a Rage 128 GL); the reset value */
+/* 0x0000cc03 is unchanged and the other bits keep what is written.    */
+/* ------------------------------------------------------------------ */
+static void
+vectors_pll_cntl_reserved(rage128_t *dev)
+{
+    static const struct {
+        int         idx;
+        const char *name;
+    } regs[] = {
+        { RAGE128_PLL_PPLL_CNTL, "PPLL_CNTL" },
+        { RAGE128_PLL_XPLL_CNTL, "XPLL_CNTL" },
+        { RAGE128_PLL_MPLL_CNTL, "MPLL_CNTL" },
+    };
+    char label[96];
+
+    for (size_t i = 0; i < sizeof(regs) / sizeof(regs[0]); i++) {
+        uint32_t save = pll_rd(dev, regs[i].idx);
+
+        snprintf(label, sizeof(label), "pll: %s reset 0x0000cc03", regs[i].name);
+        check32(label, save, 0x0000cc03);
+        pll_wr(dev, regs[i].idx, 0xffffffff);
+        snprintf(label, sizeof(label), "pll: %s ones write keeps bits 5:3 clear", regs[i].name);
+        check32(label, pll_rd(dev, regs[i].idx), 0xffffffc7);
+        pll_wr(dev, regs[i].idx, save);
+        snprintf(label, sizeof(label), "pll: %s restores 0x0000cc03", regs[i].name);
+        check32(label, pll_rd(dev, regs[i].idx), 0x0000cc03);
+    }
+    wr(dev, RAGE128_CLOCK_CNTL_INDEX, 0);
+}
+
+/* ------------------------------------------------------------------ */
 /* With the VCLK mux on the PPLL, VGA scanout takes the   */
 /* dot clock from the divider set VGA_CKSEL@GENMO selects; any other   */
 /* source leaves the core's standard VGA clocks untouched.             */
@@ -15421,6 +15454,7 @@ run_agp_32mb(void)
     vectors_zfx_helpers();
     vectors_dac_mask(dev);
     vectors_dpms(dev);
+    vectors_pll_cntl_reserved(dev);
     vectors_ppll_atomic(dev);
     vectors_ppll_ref_src(dev);
     vectors_vga_ppll_clock(dev);
@@ -15647,6 +15681,7 @@ run_pci_xpert128(void)
     vectors_test_clock_pciclk(dev, "PCI", (double) cpu_pci_speed);
     vectors_vclk_pciclk(dev, "PCI board", (double) cpu_pci_speed);
     vectors_bar0_bus_time(dev, "PCI board", 0, 16.0);
+    vectors_pll_cntl_reserved(dev);
     close_dev(dev);
 }
 
