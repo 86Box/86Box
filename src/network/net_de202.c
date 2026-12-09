@@ -383,7 +383,7 @@ static const device_config_t de202_config[] = {
 // clang-format on
 
 const device_t de202_device = {
-    .name          = "DEC EtherWORKS Turbo TP/BNC (DE202)",
+    .name          = "DEC DE-202 EtherWorks Turbo TP/BNC",
     .internal_name = "de202",
     .flags         = DEVICE_ISA16,
     .init          = de202_init,
