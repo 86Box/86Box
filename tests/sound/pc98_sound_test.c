@@ -507,6 +507,57 @@ test_86_pcm_clock(void)
 }
 
 static void
+test_86_pcm_irq(void)
+{
+    config_base = 0;
+    config_irq  = 0;
+    void *dev   = pc98_86_device.init(&pc98_86_device);
+    CHECK(dev != NULL);
+    if (!dev)
+        return;
+
+    outb(0xa46a, 0x60); /* 8-bit mono */
+    outb(0xa468, 0x27); /* IRQ enable, slowest rate */
+    outb(0xa46a, 0x00); /* threshold: 128 bytes */
+    for (int i = 0; i < 4; i++)
+        outb(0xa46c, 0x80);
+    outb(0xa468, 0xa7);
+    advance(300);
+    CHECK(irq_lines == (1u << 12));
+    CHECK(inb(0xa468) & 0x10);
+
+    /* Acknowledged with the FIFO still low and nothing written: no new
+     * request, however long the DAC runs. */
+    outb(0xa468, 0xa7);
+    CHECK(irq_lines == 0);
+    advance(5000);
+    CHECK(irq_lines == 0);
+    CHECK(!(inb(0xa468) & 0x10));
+
+    /* A refill arms the next one. */
+    outb(0xa46c, 0x80);
+    advance(300);
+    CHECK(irq_lines == (1u << 12));
+
+    /* OS/2 Warp's handler acknowledges by turning the interrupt off and on
+     * with bit 4 high. The flag still reads set, but the line must stay
+     * low until the next FIFO event. */
+    outb(0xa468, 0x97);
+    CHECK(irq_lines == 0);
+    outb(0xa468, 0xb7);
+    CHECK(irq_lines == 0);
+    CHECK(inb(0xa468) & 0x10);
+    advance(5000);
+    CHECK(irq_lines == 0);
+    outb(0xa46c, 0x80);
+    advance(300);
+    CHECK(irq_lines == (1u << 12));
+
+    pc98_86_device.close(dev);
+    CHECK(active_count == 0);
+}
+
+static void
 test_86_internal(void)
 {
     /* The add-in card's DIP settings do not move the onboard hardware. */
@@ -579,6 +630,7 @@ main(void)
     test_spark();
     test_26k();
     test_86_pcm_clock();
+    test_86_pcm_irq();
     test_86_internal();
     test_86_joystick(0, 0x188);
     test_86_joystick(1, 0x288);
