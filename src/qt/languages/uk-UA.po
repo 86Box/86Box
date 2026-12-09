@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-09 13:15+0000\n"
+"PO-Revision-Date: 2026-12-09 13:33+0000\n"
 "Last-Translator: Broifonn_9 <molodchina812@gmail.com>\n"
 "Language-Team: Ukrainian <https://weblate.86box.net/projects/86box/86box/uk/>"
 "\n"
@@ -670,7 +670,7 @@ msgid "XGA Graphics"
 msgstr "Прискорювач XGA"
 
 msgid "IBM PS/55 Display Adapter Graphics"
-msgstr "IBM PS/55 Display Adapter Graphics"
+msgstr "Плата IBM PS/55 Display Adapter Graphics"
 
 msgid "PowerVR PCX1/PCX2 Graphics"
 msgstr "Прискорювач PowerVR PCX1/PCX2"
@@ -5515,7 +5515,6 @@ msgstr "Звуки встановлення з’єднання"
 msgid "Simple"
 msgstr "Прості"
 
-#, fuzzy
 msgid "Full (answer tone, negotiation and training)"
 msgstr "Повні (тон відповіді, узгодження та навчання)"
 
@@ -5570,7 +5569,6 @@ msgstr "Надати перевагу Stac LZS Extended перед MPPC"
 msgid "Prefer MPPC to Stac LZS Extended"
 msgstr "Надати перевагу MPPC перед Stac LZS Extended"
 
-#, fuzzy
 msgid "Prefer Predictor Type 1 to Stac LZS Extended / MPPC"
 msgstr "Надати перевагу Predictor Type 1 перед Stac LZS Extended / MPPC"
 
@@ -6275,37 +6273,37 @@ msgid "INT6 (IRQ 13)"
 msgstr ""
 
 msgid "75 bps"
-msgstr ""
+msgstr "75 біт/c"
 
 msgid "150 bps"
-msgstr ""
+msgstr "150 біт/c"
 
 msgid "300 bps"
-msgstr ""
+msgstr "300 біт/c"
 
 msgid "600 bps"
-msgstr ""
+msgstr "600 біт/c"
 
 msgid "1200 bps"
-msgstr ""
+msgstr "1200 біт/c"
 
 msgid "2400 bps"
-msgstr ""
+msgstr "2400 біт/c"
 
 msgid "4800 bps"
-msgstr ""
+msgstr "4800 біт/c"
 
 msgid "9600 bps"
-msgstr ""
+msgstr "9600 біт/c"
 
 msgid "19200 bps"
-msgstr ""
+msgstr "19200 біт/c"
 
 msgid "38400 bps"
-msgstr ""
+msgstr "38400 біт/c"
 
 msgid "PC-98 Window Accelerator Board"
-msgstr ""
+msgstr "Плата PC-98 Window Accelerator"
 
 msgid "NEC Window Accelerator Board B3 (PC-9801-96)"
-msgstr ""
+msgstr "Плата NEC Window Accelerator Board B3 (PC-9801-96)"
