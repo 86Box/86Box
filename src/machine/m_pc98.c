@@ -340,14 +340,6 @@ typedef struct pc98_mb_t {
     uint8_t sis_res_n[2];
     uint8_t sis_res_i[2];
 
-    /* A result phase which belongs to the identity that issued the command.
-     * This is currently used for READ ID on an empty drive.  The generic FDC
-     * waits on media polling before it can finish that command; on PC-98 the
-     * option ROM has already installed a bank-specific IRQ handler and waits
-     * forever at D700:0255 if no completion interrupt arrives. */
-    uint8_t    cmd_res[2][7];
-    uint8_t    cmd_res_n[2];
-    uint8_t    cmd_res_i[2];
     pc_timer_t seek_irq_timer[2];
 
     uint8_t    ready_seen; /* READY per unit at the last poll */
@@ -361,8 +353,6 @@ typedef struct pc98_mb_t {
      * after firmware has switched to the CAh identity. */
     uint8_t    wrapper_seek_cmd;
     uint8_t    wrapper_seek_need;
-    uint8_t    wrapper_readid_need;
-    uint8_t    wrapper_readid_bank;
     uint8_t    fdc_in_params;
     uint8_t    fdc_cmd;
     uint8_t    trace_cmd[10];
@@ -2031,22 +2021,6 @@ pc98_fdc_queue_sis(pc98_mb_t *d, unsigned bank,
     timer_set_delay_u64(&d->seek_irq_timer[bank], 500ULL * TIMER_USEC);
 }
 
-static void
-pc98_fdc_queue_cmd_result(pc98_mb_t *d, unsigned bank,
-                          const uint8_t *res, unsigned n)
-{
-    if (bank > 1u || !res || !n || n > sizeof(d->cmd_res[bank]))
-        return;
-
-    memcpy(d->cmd_res[bank], res, n);
-    d->cmd_res_n[bank] = (uint8_t) n;
-    d->cmd_res_i[bank] = 0u;
-
-    /* The callback is bank-specific, so switching 92h <-> CAh after the
-     * command cannot retarget its completion to the other PIC input. */
-    timer_set_delay_u64(&d->seek_irq_timer[bank], 500ULL * TIMER_USEC);
-}
-
 static int
 pc98_fdc_serve_sis(pc98_mb_t *d, unsigned bank)
 {
@@ -2076,7 +2050,7 @@ pc98_seek_irq_640_tick(void *priv)
     /* A transfer command can supersede an undrained synthetic seek queue.
      * Do not let its old timer turn into a ghost IRQ after the queue has been
      * discarded. */
-    if (d && (d->sis_q_n[0] || d->cmd_res_n[0]))
+    if (d && d->sis_q_n[0])
         picint(1u << 10);
 }
 
@@ -2085,7 +2059,7 @@ pc98_seek_irq_1mb_tick(void *priv)
 {
     pc98_mb_t *d = (pc98_mb_t *) priv;
 
-    if (d && (d->sis_q_n[1] || d->cmd_res_n[1]))
+    if (d && d->sis_q_n[1])
         picint(1u << 11);
 }
 
@@ -2128,7 +2102,7 @@ pc98_fdc_ready_poll(void *priv)
     }
 
     /* Changes during a command are reported once the controller is idle. */
-    if (d->fdc_in_params || d->wrapper_seek_need || d->fdc_route_lock || d->cmd_res_n[bank] || (d->fdc->stat & 0x10u))
+    if (d->fdc_in_params || d->wrapper_seek_need || d->fdc_route_lock || (d->fdc->stat & 0x10u))
         return;
 
     /* A host swap ejects and inserts while paused, so READY may look
@@ -2185,33 +2159,6 @@ pc98_fdc_complete_seek(pc98_mb_t *d, unsigned bank)
 }
 
 static void
-pc98_fdc_complete_not_ready_read_id(pc98_mb_t *d, unsigned bank,
-                                    uint8_t drvsel)
-{
-    const unsigned drive  = drvsel & 3u;
-    const uint8_t  head   = (drvsel >> 2) & 1u;
-    const uint8_t  res[7] = {
-        (uint8_t) (0x48u | (head << 2) | drive), /* abnormal + NOT READY */
-        0x00u,                                   /* ST1: no media, not MA */
-        0x00u,                                   /* ST2 */
-        (uint8_t) d->fdc->pcn[drive],
-        head,
-        0x00u, /* no sector ID exists */
-        0x00u
-    };
-
-    d->fdc->drive    = (uint8_t) drive;
-    d->fdc->rw_drive = (uint8_t) drive;
-    d->fdc->head     = head;
-    pc98_fdc_queue_cmd_result(d, bank, res, sizeof(res));
-
-    pc98_log("[PC98] READ ID not-ready drive %u on %s bank: "
-          "ST0=%02X (NOT READY) -> IRQ%d\n",
-          drive, bank ? "1MB/92h" : "640KB/CAh", res[0],
-          bank ? 11 : 10);
-}
-
-static void
 pc98_fdc_forget_results(pc98_mb_t *d)
 {
     timer_disable(&d->seek_irq_timer[0]);
@@ -2221,13 +2168,8 @@ pc98_fdc_forget_results(pc98_mb_t *d)
     memset(d->sis_res, 0, sizeof(d->sis_res));
     memset(d->sis_res_n, 0, sizeof(d->sis_res_n));
     memset(d->sis_res_i, 0, sizeof(d->sis_res_i));
-    memset(d->cmd_res, 0, sizeof(d->cmd_res));
-    memset(d->cmd_res_n, 0, sizeof(d->cmd_res_n));
-    memset(d->cmd_res_i, 0, sizeof(d->cmd_res_i));
     d->wrapper_seek_cmd    = 0;
     d->wrapper_seek_need   = 0;
-    d->wrapper_readid_need = 0;
-    d->wrapper_readid_bank = 0;
     d->fdc_in_params       = 0;
     d->fdc_cmd             = 0;
     d->fdc_route_lock      = 0;
@@ -2495,12 +2437,8 @@ fdc_in(uint16_t port, void *priv)
                 const unsigned bank = (port == 0x90u) ? 1u : 0u;
                 /* While this identity owns a buffered SIS result, report a result
                  * phase independently of the other identity. */
-                if (d->sis_res_n[bank] || d->cmd_res_n[bank])
+                if (d->sis_res_n[bank])
                     return 0xd0u;
-                /* A wrapper-owned seek/empty-media READ ID is parameter-driven even
-                 * though the generic core is idle. */
-                if (d->wrapper_readid_need && d->wrapper_readid_bank == bank)
-                    return 0x90u;
                 /* A wrapper-owned seek is parameter-driven even though the generic
                  * core is idle.  Expose CB while its parameters are being accepted. */
                 if (d->wrapper_seek_need)
@@ -2526,12 +2464,6 @@ fdc_in(uint16_t port, void *priv)
 #endif
                         return v;
                     }
-                } else if (d->cmd_res_n[bank]) {
-                    v = d->cmd_res[bank][d->cmd_res_i[bank]++];
-                    if (d->cmd_res_i[bank] >= d->cmd_res_n[bank]) {
-                        d->cmd_res_n[bank] = d->cmd_res_i[bank] = 0;
-                        picintc(1u << (bank ? 11 : 10));
-                    }
                 } else {
                     const int      in_result_phase = (fdc_read(4, d->fdc) & 0xf0u) == 0xd0u;
                     const unsigned results_before  = d->fdc->paramstogo;
@@ -2543,7 +2475,7 @@ fdc_in(uint16_t port, void *priv)
                     d->trace_res[d->trace_res_n++] = v;
 
                 /* The phase is over once the controller leaves it. */
-                if ((fdc_read(4, d->fdc) & 0xc0u) != 0xc0u && !d->sis_res_n[bank] && !d->cmd_res_n[bank]) {
+                if ((fdc_read(4, d->fdc) & 0xc0u) != 0xc0u && !d->sis_res_n[bank]) {
                     pc98_fdc_log_result(d, port);
                     d->trace_res_n = 0;
                 }
@@ -2625,7 +2557,6 @@ fdc_out(uint16_t port, uint8_t val, void *priv)
                      * wrapper result phase; the other identity may still be waiting
                      * for its own interrupt handler to drain it. */
                     d->sis_res_n[bank] = d->sis_res_i[bank] = 0;
-                    d->cmd_res_n[bank] = d->cmd_res_i[bank] = 0;
 
                     if (pc98_fdc_cmd_owns_interrupt(val & 0x1fu)) {
                         /* Transfer/result commands own their completion.  If an old
@@ -2648,10 +2579,8 @@ fdc_out(uint16_t port, uint8_t val, void *priv)
                      * command until its result phase is completely drained.  Without
                      * this, a BEh switch or an opposite-bank control access can
                      * retarget a CAh command from DMA3/IRQ10 to DMA2/IRQ11 while
-                     * the floppy image layer is still
-                     * working.  READ ID is delayed until its drive parameter tells us
-                     * whether the wrapper will synthesize NOT READY instead. */
-                    if (d->fdc_cmd != 0x0au && pc98_fdc_cmd_owns_interrupt(d->fdc_cmd))
+                     * the floppy image layer is still working. */
+                    if (pc98_fdc_cmd_owns_interrupt(d->fdc_cmd))
                         pc98_fdc_lock_route(d, bank);
 
                     /* READ DATA / WRITE DATA / READ DELETED / WRITE DELETED all move
@@ -2674,18 +2603,6 @@ fdc_out(uint16_t port, uint8_t val, void *priv)
                         return; /* generic core remains idle */
                     }
 
-                    /* Hold READ ID for its one drive/head parameter.  If there is
-                     * no mounted medium, completing it in the board wrapper avoids a
-                     * generic-FDD media-poll wait which can lose the PC-98 bank IRQ.
-                     * With media present we replay the original command and parameter
-                     * into the generic uPD765 unchanged. */
-                    if (d->fdc_cmd == 0x0au) {
-                        d->wrapper_readid_need = 1u;
-                        d->wrapper_readid_bank = (uint8_t) bank;
-                        d->fdc_in_params       = 1u;
-                        return;
-                    }
-
                     /* The wrapper owns SEEK and RECALIBRATE.  Do not feed their
                      * command byte into the generic FDC, otherwise the asynchronous
                      * FDD completion later uses whatever IRQ route happens to be
@@ -2699,38 +2616,6 @@ fdc_out(uint16_t port, uint8_t val, void *priv)
 
                     d->wrapper_seek_cmd  = 0;
                     d->wrapper_seek_need = 0;
-                } else if (d->wrapper_readid_need) {
-                    const uint8_t  drvsel       = val;
-                    const unsigned drive        = drvsel & 3u;
-                    const uint8_t  original_cmd = d->trace_cmd[0];
-
-                    d->wrapper_readid_need = 0u;
-                    d->fdc_in_params       = 0u;
-                    d->fdc->drive          = (uint8_t) drive;
-
-                    pc98_fdc_density_for_drive(
-                        d, !!(d->fdc_mode & PC98_FDC_MODE_FDE), drive);
-
-                    if (drive >= 4 || !fdd_is_ready(d->fdc->fdd[drive])) {
-                        pc98_fdc_complete_not_ready_read_id(d, bank, drvsel);
-                        pc98_fdc_log_cmd(d, port);
-                        d->trace_cmd_n = 0;
-                        return;
-                    }
-
-                    /* There is media: let 86Box's real floppy image layer discover
-                     * the actual C/H/R/N ID.  We delayed the command byte only long
-                     * enough to learn which drive the parameter selected.  From here
-                     * on READ ID is asynchronous too, so pin its originating route. */
-                    pc98_fdc_lock_route(d, bank);
-                    fdc_write(5, original_cmd, d->fdc);
-                    fdc_write(5, drvsel, d->fdc);
-                    d->fdc_in_params = ((fdc_read(4, d->fdc) & 0xf0u) == 0x90u);
-                    if (!d->fdc_in_params) {
-                        pc98_fdc_log_cmd(d, port);
-                        d->trace_cmd_n = 0;
-                    }
-                    return;
                 } else if (d->wrapper_seek_need) {
                     /* Parameter byte for a wrapper-owned seek command.  The first
                      * parameter carries drive/head, so make the physical spindle mode
