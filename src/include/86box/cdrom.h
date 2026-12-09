@@ -726,6 +726,7 @@ extern void            cdrom_deinterleave_subch(uint8_t *d, const uint8_t *s);
 extern int             cdrom_has_dpm(const cdrom_t *dev);
 extern double          cdrom_dpm_period(cdrom_t *dev, const int num);
 extern double          cdrom_seek_time(const cdrom_t *dev);
+extern double          cdrom_seek_time_to(cdrom_t *dev, const uint32_t lba);
 extern void            cdrom_stop(cdrom_t *dev);
 extern void            cdrom_seek(cdrom_t *dev, const uint32_t pos, const uint8_t vendor_type);
 extern int             cdrom_has_data(cdrom_t *dev);
