@@ -828,12 +828,14 @@ pc98_pit_clock(void)
     }
 }
 
+static uint32_t pc98_pit_timer_clock(const pc98_mb_t *d);
+
 static void
 pc98_rs_baud_load(uint8_t new_m, int new_count)
 {
     (void) new_m;
     if (pc98_baud_mb != NULL)
-        i8251_set_clock(pc98_baud_mb->usart_rs, (double) pc98_pit_clock() / (double) new_count);
+        i8251_set_clock(pc98_baud_mb->usart_rs, (double) pc98_pit_timer_clock(pc98_baud_mb) / (double) new_count);
 }
 
 /* The uPD4990A counts the day of the week on its own; derive it from the
@@ -1106,7 +1108,7 @@ pc98_ppi_read_cb(void *opaque, unsigned port)
              * so an 8086-class selection reports itself as such. */
             if (port == 1)
                 return (uint8_t) (0x80u |
-                                  ((pc98_pit_clock() == PC98_PIT_CLOCK_8M) ? PC98_PRN_B_MOD : 0u) |
+                                  ((pc98_pit_timer_clock(d) == PC98_PIT_CLOCK_8M) ? PC98_PRN_B_MOD : 0u) |
                                   ((cpu_s && (cpu_s->cpu_type < CPU_286)) ? PC98_PRN_B_ACPU : 0u) |
                                   (d->printer ? ((lpt_read_status(d->printer) & 0x80u) >> 5) : 0x04u) |
                                   ((d->dsw1 & PC98_SW1_3) ? PC98_PRN_B_SW13 : 0u) |
