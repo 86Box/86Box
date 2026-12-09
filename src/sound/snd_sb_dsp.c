@@ -764,6 +764,11 @@ sb_start_dma(sb_dsp_t *dsp, int dma8, int autoinit, uint8_t format, int len)
 {
     sb_stop_dma(dsp);
 
+    dsp->out_prev   = dsp->sbdat;
+    dsp->out_prev_l = dsp->sbdatl;
+    dsp->out_prev_r = dsp->sbdatr;
+    dsp->out_count  = 0;
+
     dsp->sb_pausetime = -1;
 
     if (dma8) {
@@ -2900,6 +2905,21 @@ sb_espcm_fifoctl_run(sb_dsp_t *dsp)
     }
 }
 
+/* A single-cycle output transfer has ended. Drivers play transfers of a
+   single sample to detect the card (Miles before every WarCraft II scene,
+   DOTT at start), and holding that sample makes a step to it and back when
+   the next transfer starts. A real AWE32 makes no sound there, so a
+   transfer of one sample leaves the output where it was. */
+static void
+sb_dsp_out_ended(sb_dsp_t *dsp)
+{
+    if ((dsp->sb_type >= SB16_DSP_404) && IS_NOT_ESS(dsp) && (dsp->out_count == 1)) {
+        dsp->sbdat  = dsp->out_prev;
+        dsp->sbdatl = dsp->out_prev_l;
+        dsp->sbdatr = dsp->out_prev_r;
+    }
+}
+
 void
 pollsb(void *priv)
 {
@@ -2919,6 +2939,7 @@ pollsb(void *priv)
 
     if (dsp->sb_8_enable && dsp->sb_pausetime < 0 && dsp->sb_8_output) {
         sb_dsp_update(dsp);
+        dsp->out_count++;
 
         sb_dsp_log("8-bit format=%02x, pause=%x, length=%d.\n", dsp->sb_8_format, dsp->sb_8_pause, dsp->sb_8_length);
         switch (dsp->sb_8_format) {
@@ -3311,6 +3332,7 @@ pollsb(void *priv)
                 dsp->sb_8_enable = 0;
                 timer_disable(&dsp->output_timer);
                 sb_finish_dma(dsp);
+                sb_dsp_out_ended(dsp);
             }
             sb_irq(dsp, 1);
             dsp->ess_irq_generic = true;
@@ -3334,6 +3356,7 @@ pollsb(void *priv)
     }
     if (dsp->sb_16_enable && !dsp->sb_16_pause && (dsp->sb_pausetime < 0LL) && dsp->sb_16_output) {
         sb_dsp_update(dsp);
+        dsp->out_count++;
 
         switch (dsp->sb_16_format) {
             case 0x00: /* Mono unsigned */
@@ -3396,6 +3419,7 @@ pollsb(void *priv)
                 dsp->sb_16_enable = 0;
                 timer_disable(&dsp->output_timer);
                 sb_finish_dma(dsp);
+                sb_dsp_out_ended(dsp);
             }
             sb_irq(dsp, 0);
             dsp->ess_irq_generic = true;
