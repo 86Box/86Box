@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-09 12:54+0000\n"
+"PO-Revision-Date: 2026-12-09 14:29+0000\n"
 "Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
@@ -753,7 +753,7 @@ msgid "FM synth driver:"
 msgstr "FM 合成器驱动:"
 
 msgid "C/MS synth driver:"
-msgstr ""
+msgstr "C/MS 合成器驱动:"
 
 msgid "Nuked (more accurate)"
 msgstr "Nuked (更准确)"
@@ -762,10 +762,10 @@ msgid "YMFM (faster)"
 msgstr "YMFM (更快)"
 
 msgid "SAASound (more accurate)"
-msgstr ""
+msgstr "SAASound (更准确)"
 
 msgid "Legacy"
-msgstr ""
+msgstr "旧版"
 
 msgid "FM Radio Stations"
 msgstr "FM 广播电台"
@@ -4157,7 +4157,7 @@ msgid "Raw"
 msgstr "原始"
 
 msgid "Use EDC/ECC emulation"
-msgstr "使用EDC/ECC模拟"
+msgstr "使用 EDC/ECC 模拟"
 
 msgid "Audio output device:"
 msgstr "音频输出设备:"
@@ -4166,13 +4166,13 @@ msgid "System Default"
 msgstr "系统默认"
 
 msgid "Resampler:"
-msgstr ""
+msgstr "重采样器:"
 
 msgid "fastest, lowest quality"
-msgstr ""
+msgstr "最快，质量最低"
 
 msgid "slowest, best quality"
-msgstr ""
+msgstr "最慢，质量最佳"
 
 msgid "Unable to open image or folder \"%s\"."
 msgstr "无法打开镜像或文件夹 \"%s\"。"
@@ -4999,7 +4999,7 @@ msgid "Network to guest queue limit (back-pressure)"
 msgstr "网络到客户机队列上限 (背压)"
 
 msgid "Unlimited (legacy)"
-msgstr "无限制 (老式)"
+msgstr "无限制 (旧版)"
 
 msgid "250 ms of line time"
 msgstr "250 毫秒线路时长"
@@ -6159,7 +6159,7 @@ msgid "Generic"
 msgstr "通用"
 
 msgid "RS-MIDI Sound Module"
-msgstr ""
+msgstr "RS-MIDI 音源模块"
 
 msgid "Computer interface"
 msgstr "计算机接口"
@@ -6177,16 +6177,16 @@ msgid "PC-9861K serial board"
 msgstr "PC-9861K 串口板"
 
 msgid "Channel 2 (COM2) interrupt"
-msgstr ""
+msgstr "通道 2 (COM2) 中断"
 
 msgid "Channel 2 (COM2) bit rate"
-msgstr ""
+msgstr "通道 2 (COM2) 比特率"
 
 msgid "Channel 3 (COM3) interrupt"
-msgstr ""
+msgstr "通道 3 (COM3) 中断"
 
 msgid "Channel 3 (COM3) bit rate"
-msgstr ""
+msgstr "通道 3 (COM3) 比特率"
 
 msgid "INT0 (IRQ 3)"
 msgstr "INT0 (IRQ 3)"
@@ -6216,31 +6216,31 @@ msgid "150 bps"
 msgstr "150 bps"
 
 msgid "300 bps"
-msgstr ""
+msgstr "300 bps"
 
 msgid "600 bps"
-msgstr ""
+msgstr "600 bps"
 
 msgid "1200 bps"
-msgstr ""
+msgstr "1200 bps"
 
 msgid "2400 bps"
-msgstr ""
+msgstr "2400 bps"
 
 msgid "4800 bps"
-msgstr ""
+msgstr "4800 bps"
 
 msgid "9600 bps"
-msgstr ""
+msgstr "9600 bps"
 
 msgid "19200 bps"
-msgstr ""
+msgstr "19200 bps"
 
 msgid "38400 bps"
-msgstr ""
+msgstr "38400 bps"
 
 msgid "PC-98 Window Accelerator Board"
-msgstr ""
+msgstr "PC-98 窗口加速板"
 
 msgid "NEC Window Accelerator Board B3 (PC-9801-96)"
-msgstr ""
+msgstr "NEC 窗口加速板 B3 (PC-9801-96)"
