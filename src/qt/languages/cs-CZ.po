@@ -3183,6 +3183,27 @@ msgstr "Modul Surround"
 msgid "SB Address"
 msgstr "Adresa SB"
 
+msgid "SB Address (SW1-3)"
+msgstr ""
+
+msgid "SB IRQ (SW4-5)"
+msgstr ""
+
+msgid "Initial DMA"
+msgstr ""
+
+msgid "Enable OPN (SW6, JP4/JP5)"
+msgstr ""
+
+msgid "OPN Address (SW7)"
+msgstr ""
+
+msgid "OPN IRQ (SW8-9)"
+msgstr ""
+
+msgid "Enable ASP (JP2/JP3)"
+msgstr ""
+
 msgid "Adlib Address"
 msgstr "Adresa Adlib"
 
