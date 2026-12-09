@@ -541,7 +541,7 @@ machine_pc9801bx4_init(const machine_t *model)
 {
     if (!bios_only)
         pclog("[PC98] BX4 experimental: running supplied BX4 firmware on legacy "
-              "PC-98 peripherals; GD5430, PMC and onboard IDE are not implemented\n");
+              "PC-98 peripherals; GD5430 and PMC are not implemented; onboard IDE uses the Ap2 model\n");
     if (!pc9801_video_firmware_available_for_model(PC98_MODEL_BX4))
         return 0;
     if (bios_only)

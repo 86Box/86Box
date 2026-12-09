@@ -298,6 +298,7 @@ typedef struct pc98_mb_t {
     uint8_t       sdip[24];
     uint8_t       sdip_bank;
     uint8_t       display_frequency;
+    uint8_t       bx4_clock_ctrl[2]; /* [0] 9894h, [1] 9892h */
 
     uint8_t dma_access_ctrl;
     uint8_t dma_ext_ctrl;
@@ -3096,6 +3097,29 @@ pc98_display_frequency_out(uint16_t port, uint8_t val, void *priv)
     pc9801_video_set_display_freq(d->video_dev, d->display_frequency);
 }
 
+/* BX4 CPU clock control at 9892h/9894h.  There is no NEC documentation;
+ * this is what the firmware relies on:
+ *   - ITF F800:1C88 programs a speed change: 9894h=0, 9892h=low nibble of a
+ *     table byte, then 9894h=08h|high nibble, and resets the CPU.
+ *   - ITF F800:4AED reads 9894h after power-on.  With bit 3 set it clears
+ *     9894h/9892h and resets the CPU again, so the pending change applies
+ *     across that reset; with bit 3 clear, POST continues.
+ *   - BIOS FD80:5867 (bank 7) copies 9894h bit 3 into the F0h reset value.
+ * Both are plain read/write latches that power on as zero and survive an
+ * F0h CPU reset.  Undecoded, 9894h read FFh and the ITF reset at F800:4B11
+ * forever.  The clock change itself is not emulated. */
+static uint8_t
+pc98_bx4_clock_ctrl_in(uint16_t port, void *priv)
+{
+    return ((pc98_mb_t *) priv)->bx4_clock_ctrl[(port >> 1) & 1u];
+}
+
+static void
+pc98_bx4_clock_ctrl_out(uint16_t port, uint8_t val, void *priv)
+{
+    ((pc98_mb_t *) priv)->bx4_clock_ctrl[(port >> 1) & 1u] = val;
+}
+
 static int
 a20_has_f6(const pc98_model_t model)
 {
@@ -3348,6 +3372,12 @@ pc98_install_io(pc98_mb_t *d)
         io_sethandler(0x8f1f, 1, NULL, NULL, NULL, pc98_sdip_out, NULL, NULL, d);
         io_sethandler(0x09a8, 1, pc98_display_frequency_in, NULL, NULL,
                       pc98_display_frequency_out, NULL, NULL, d);
+        if (d->model == PC98_MODEL_BX4) {
+            io_sethandler(0x9892, 1, pc98_bx4_clock_ctrl_in, NULL, NULL,
+                          pc98_bx4_clock_ctrl_out, NULL, NULL, d);
+            io_sethandler(0x9894, 1, pc98_bx4_clock_ctrl_in, NULL, NULL,
+                          pc98_bx4_clock_ctrl_out, NULL, NULL, d);
+        }
     }
     io_sethandler(0x0439, 1, dma_access_ctrl_in, NULL, NULL,
                   dma_access_ctrl_out, NULL, NULL, d);
@@ -3386,6 +3416,7 @@ pc98_mb_reset(void *priv)
 {
     pc98_mb_t *d = (pc98_mb_t *) priv;
     d->sdip_bank = d->display_frequency = 0;
+    d->bx4_clock_ctrl[0] = d->bx4_clock_ctrl[1] = 0;
     pc9801_video_set_display_freq(d->video_dev, 0);
 
     /* Abort on the old physical route before the wrapper loses its route pin.

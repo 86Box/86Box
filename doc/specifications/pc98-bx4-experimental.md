@@ -37,8 +37,16 @@ The 09A8h display-frequency selector stores bits 0–1, with bit 7 low. Its
 reset value is zero. The legacy renderer still uses its existing 24 kHz timing;
 31 kHz output timing is not implemented.
 
-The stock GD5430 local-bus graphics and 1 MiB VRAM, full firmware setup behavior, PMC,
-onboard IDE and later memory-controller behavior are missing. This profile does
+The stock GD5430 local-bus graphics and 1 MiB VRAM, full firmware setup behavior, PMC
+and later memory-controller behavior are missing. The onboard IDE reuses the
+Ap/Ap2 interface model (1E8Eh work-RAM gate, DA000h work RAM, task file at
+0640h), and the bank-3 IDE BIOS is mapped at D8000h as on the Ap2; the BX4 IDE
+BIOS's 0432h bank-select port is not decoded.
+
+9892h/9894h are decoded as read/write latches that power on as zero: the ITF
+(F800:4AED) resets the CPU while 9894h bit 3 is set, so an undecoded port
+(FFh) kept it resetting before POST. They appear to be CPU clock control
+(ITF F800:1C88 programs them before a reset); the clock change is not emulated. This profile does
 not claim those facilities or successful operating-system boot. Its title and
 startup log explicitly identify the experimental scope.
 
@@ -104,3 +112,24 @@ cmake -S tests/floppy/pc98 -B build/pc98-floppy-tests -G Ninja -DCMAKE_BUILD_TYP
 cmake --build build/pc98-floppy-tests
 ctest --test-dir build/pc98-floppy-tests --output-on-failure
 ```
+
+## Boot status (2026-12-10)
+
+With the clock-control latch and the onboard IDE work RAM, ITF and BIOS POST
+complete and the BIOS reaches its boot sequence. POST still reports two
+non-fatal errors: `MEMORY ERROR` at the last dword of the next 512 KiB above
+installed RAM (`000087FFFC 55555555` with 8 MiB) and `CACHE ERROR`.
+
+The BIOS always initializes the onboard IDE BIOS first (FD80:2690 calls
+F560:0015, which enables it through 063Ch). That BIOS claims DA/UA 80h whenever
+BDA 04B0h is still free (bank 3 offset 071Eh), so a C-bus SASI board's ROM,
+initialized later, can never own 80h: a PC-9801-27 SASI disk does not boot on
+this firmware, whatever the emulation does.
+
+The IDE BIOS probes only the drives set in a mask it reads from F8E8:0010
+(bank 7 offset 0E90h, copied to work RAM 207Eh at bank 3 offset 0789h). That
+byte is 00h in the supplied image, so no IDE drive is probed and the BIOS falls
+back to N88-BASIC. Forcing the copied mask to 01h at run time makes the IDE BIOS
+find the disk and start booting from it. How the real machine sets that mask
+(setup writing the flash, or a decode that maps another byte there) is not yet
+known. Changing the ROM byte itself trips the ITF ROM checksum.
