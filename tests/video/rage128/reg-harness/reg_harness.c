@@ -15444,6 +15444,9 @@ run_agp_32mb(void)
 
     harness_cfg_memory_mb = 32;
     dev = rage128_init(&ati_rage128_pro_device);
+    /* AGP_PLL_CNTL resets per chip: 0x7a770000 on the Pro. */
+    check32("agp: AGP_PLL_CNTL reset 0x7a770000 (Pro)",
+            pll_rd(dev, RAGE128_PLL_AGP_PLL_CNTL), 0x7a770000);
     vectors_reset_state(dev);
     vectors_pci_config(dev, 1);
     vectors_subsys_straps(dev);
@@ -15677,6 +15680,9 @@ run_pci_xpert128(void)
 
     harness_cfg_memory_mb = 32;
     dev = rage128_init(&ati_xpert128_pci_device);
+    /* AGP_PLL_CNTL resets per chip: 0x0c770000 on the GL. */
+    check32("pci: XPERT 128 AGP_PLL_CNTL reset 0x0c770000 (GL)",
+            pll_rd(dev, RAGE128_PLL_AGP_PLL_CNTL), 0x0c770000);
     vectors_gart_force_pci(dev);
     vectors_test_clock_pciclk(dev, "PCI", (double) cpu_pci_speed);
     vectors_vclk_pciclk(dev, "PCI board", (double) cpu_pci_speed);

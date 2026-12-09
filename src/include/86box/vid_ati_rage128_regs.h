@@ -895,7 +895,7 @@
 #define RAGE128_PLL_XCLK_CNTL         0x0d
 #define RAGE128_PLL_MPLL_CNTL         0x0e /* reset 0x0000cc03 */
 #define RAGE128_PLL_MCLK_CNTL         0x0f
-#define RAGE128_PLL_AGP_PLL_CNTL      0x10 /* reset 0x7a770000 */
+#define RAGE128_PLL_AGP_PLL_CNTL      0x10 /* reset 0x7a770000 (Pro), 0x0c770000 (GL) */
 #define RAGE128_PLL_FCP_CNTL          0x12 /* reset 0x00000404 */
 #define RAGE128_PLL_TEST_CNTL         0x13 /* reset 0x00000200 (PLL_MASK_READ_B = 1) */
 
