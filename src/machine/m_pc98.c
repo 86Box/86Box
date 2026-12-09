@@ -371,6 +371,7 @@ typedef struct pc98_mb_t {
     nvr_t      nvr;
     uint8_t    rs_irq_mask;
     uint8_t    rs_irq_pending;
+    uint8_t    rs_enabled; /* COM1 enabled in the Ports settings */
     uint8_t    dsw1;
     uint8_t    dsw2;
     /* System PPI port C output latch.  It lives on the board rather than
@@ -796,7 +797,7 @@ static void
 pc98_rs_recalc_irq(pc98_mb_t *d)
 {
     uint8_t pending = 0;
-    uint8_t status  = i8251_get_status(d->usart_rs);
+    uint8_t status  = d->rs_enabled ? i8251_get_status(d->usart_rs) : 0;
     if ((d->rs_irq_mask & 1) && (status & I8251_ST_RXRDY))
         pending = 1;
     if ((d->rs_irq_mask & 2) && (status & I8251_ST_TXRDY))
@@ -1061,6 +1062,33 @@ typedef struct pc98_ppi_ctx_t {
 
 static pc98_ppi_ctx_t ppi_ctx_sys, ppi_ctx_prn, ppi_ctx_mouse;
 
+/* System PPI port B bits 7-5 are the RS-232C CI, CS and CD receivers, all
+ * active low.  With the port disabled nothing drives them and they read
+ * inactive. */
+#define PC98_SYS_B_CI 0x80u
+#define PC98_SYS_B_CS 0x40u
+#define PC98_SYS_B_CD 0x20u
+
+static uint8_t
+pc98_rs_modem_bits(const pc98_mb_t *d)
+{
+    uint32_t lines;
+    uint8_t  ret = PC98_SYS_B_CI | PC98_SYS_B_CS | PC98_SYS_B_CD;
+
+    if (!d->rs_enabled || (d->usart_rs == NULL))
+        return ret;
+
+    lines = i8251_get_modem_status(d->usart_rs);
+    if (lines & CHAR_COM_RI)
+        ret &= ~PC98_SYS_B_CI;
+    if (lines & CHAR_COM_CTS)
+        ret &= ~PC98_SYS_B_CS;
+    if (lines & CHAR_COM_DCD)
+        ret &= ~PC98_SYS_B_CD;
+
+    return ret;
+}
+
 static uint8_t
 pc98_ppi_read_cb(void *opaque, unsigned port)
 {
@@ -1072,7 +1100,7 @@ pc98_ppi_read_cb(void *opaque, unsigned port)
             if (port == 0)
                 return d->dsw2;
             if (port == 1)
-                return (uint8_t) (((d->dsw1 & 1) << 3) | pc98_rtc_data_out(&d->rtc));
+                return (uint8_t) (pc98_rs_modem_bits(d) | ((d->dsw1 & 1) << 3) | pc98_rtc_data_out(&d->rtc));
             /* Port C pin state: the board-level latch, which is what a read of
              * 35h returns on real hardware. */
             if (port == 2)
@@ -3172,9 +3200,12 @@ pc98_install_io(pc98_mb_t *d)
     for (uint16_t p = 0x31; p <= 0x37; p += 2)
         io_sethandler(p, 1, ppi_sys_in, NULL, NULL, ppi_sys_out, NULL, NULL, d);
 
-    /* RS-232 8251: even byte lane */
-    io_sethandler(0x30, 1, usart_rs_in, NULL, NULL, usart_rs_out, NULL, NULL, d);
-    io_sethandler(0x32, 1, usart_rs_in, NULL, NULL, usart_rs_out, NULL, NULL, d);
+    /* RS-232 8251: even byte lane.  Disabling COM1 in the Ports settings
+     * removes the interface, so 30h/32h float like an empty bus. */
+    if (d->rs_enabled) {
+        io_sethandler(0x30, 1, usart_rs_in, NULL, NULL, usart_rs_out, NULL, NULL, d);
+        io_sethandler(0x32, 1, usart_rs_in, NULL, NULL, usart_rs_out, NULL, NULL, d);
+    }
 
     /* Printer PPI even, keyboard USART odd. */
     for (uint16_t p = 0x40; p <= 0x46; p += 2)
@@ -3512,8 +3543,11 @@ pc98_mb_init(const device_t *info)
     };
     serial_endpoint_attach_device(i8251_endpoint(d->usart_kbd), &kbd_sd);
     /* RS-232C runs the shared 8251 core on the COM1 slot: the port table hands
-     * the endpoint its chardev and PIT channel 2 sets the baud clock. */
-    d->usart_rs = device_add_params(&i8251_device, (void *) 0);
+     * the endpoint its chardev and PIT channel 2 sets the baud clock.  The
+     * chip is kept when COM1 is disabled so the board code needs no special
+     * cases, but it gets no ports, no COM1 backend and no interrupt. */
+    d->rs_enabled = !!com_ports[0].enabled;
+    d->usart_rs   = device_add_params(&i8251_device, (void *) 0);
     i8251_set_status_callbacks(d->usart_rs, d, pc98_rs_line, pc98_rs_line, pc98_rs_line);
 
     /* Genuine PC-98 interrupt/DMA decoders.  These functions are supplied by

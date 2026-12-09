@@ -173,13 +173,15 @@ SettingsPorts::updateComPortControls(int i)
 
     const bool enabled = checkBox->isChecked();
     /* On a PC-98 only the native 8251 at 30h/32h - the COM1 slot - has a chip;
-     * the other slots have no USART behind them. */
+     * the other slots have no USART behind them, so their switches are
+     * greyed out too.  COM1's switch adds or removes the RS-232C interface. */
     const bool available = !machine_has_bus(machineId, MACHINE_PC98) || (i == 0);
+    checkBox->setEnabled(available);
     comboBox->setEnabled(available && enabled && comboBox->model()->rowCount() > 1
                          && !port_used_by_network_or_mouse(false, i));
     if (buttonCfg) {
         const int device = comboBox->currentData().toInt();
-        buttonCfg->setEnabled(enabled && device_has_config(char_get_device(device)));
+        buttonCfg->setEnabled(available && enabled && device_has_config(char_get_device(device)));
     }
 }
 

@@ -365,6 +365,9 @@ extern void      i8251_receive(void *priv, uint8_t val, int parity_error, int fr
 extern void      i8251_set_cts(void *priv, int asserted);
 extern void      i8251_set_dsr(void *priv, int asserted);
 extern uint8_t   i8251_get_status(void *priv);
+/* The modem inputs as CHAR_COM_CTS/DSR/RI/DCD bits, for a board that brings
+   them out on its own port (the PC-98 reads CI/CS/CD through port 33h). */
+extern uint32_t  i8251_get_modem_status(void *priv);
 extern void      i8251_set_status_callbacks(void *priv, void *opaque, i8251_line_cb rxrdy_cb,
                                             i8251_line_cb txrdy_cb, i8251_line_cb txempty_cb);
 extern void      i8251_set_irq(void *priv, int irq_mask);
