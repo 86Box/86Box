@@ -2188,10 +2188,14 @@ pc98_fdc_complete_seek(pc98_mb_t *d, unsigned bank)
      * failure; 86Box's own recalibrate path uses 70h|drive for this case.
      * An installed but merely empty drive is different: it can recalibrate
      * normally because TRACK0 does not require a diskette. */
+    /* ST0 after SEEK/RECALIBRATE carries no head address, even when the
+     * command named head 1.  NEC's Windows 98 floppy driver (HSFLOP.PDR)
+     * tests (ST0 & 3Ch) == 20h after its probe seek to cylinder 40 on head 1
+     * and drops 1.25 MB media as unreadable otherwise. */
     if (!fdd_get_flags(d->fdc->fdd[drive])) {
-        st0 = (uint8_t) (0x70u | (head << 2) | drive);
+        st0 = (uint8_t) (0x70u | drive);
     } else {
-        st0 = (uint8_t) (0x20u | (head << 2) | drive);
+        st0 = (uint8_t) (0x20u | drive);
         fdd_forced_seek(d->fdc->fdd[drive], delta);
     }
 
