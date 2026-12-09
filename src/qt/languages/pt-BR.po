@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-09 18:46+0000\n"
-"Last-Translator: Alexander Babikov <lemondrops358@gmail.com>\n"
+"PO-Revision-Date: 2026-12-10 01:24+0000\n"
+"Last-Translator: Nelson Kerber Hennemann Filho <nelsonhf@outlook.com>\n"
 "Language-Team: Portuguese (Brazil) <https://weblate.86box.net/projects/86box/"
 "86box/pt_BR/>\n"
 "Language: pt-BR\n"
@@ -1718,7 +1718,7 @@ msgid "Onboard 26K sound (SW7)"
 msgstr "Som integrado 26K (SW7)"
 
 msgid "Onboard: %1"
-msgstr ""
+msgstr "Integrado: %1"
 
 msgid "Floppy port switching (SW3-1)"
 msgstr "Chaveamento de porta de disquete (SW3-1)"
@@ -3083,25 +3083,25 @@ msgid "SB Address"
 msgstr "Endereço da SB"
 
 msgid "SB Address (SW1-3)"
-msgstr ""
+msgstr "Endereço SB (SW1-3)"
 
 msgid "SB IRQ (SW4-5)"
-msgstr ""
+msgstr "IRQ SB (SW4-5)"
 
 msgid "Initial DMA"
-msgstr ""
+msgstr "DMA inicial"
 
 msgid "Enable OPN (SW6, JP4/JP5)"
-msgstr ""
+msgstr "Habilita OPN (SW6, JP4/JP5)"
 
 msgid "OPN Address (SW7)"
-msgstr ""
+msgstr "Endereço OPN (SW7)"
 
 msgid "OPN IRQ (SW8-9)"
-msgstr ""
+msgstr "IRQ OPN (SW8-9)"
 
 msgid "Enable ASP (JP2/JP3)"
-msgstr ""
+msgstr "Habilita ASP (JP2/JP3)"
 
 msgid "Adlib Address"
 msgstr "Endereço da Adlib"
@@ -5531,58 +5531,58 @@ msgid "LCP address/control field compression (ACFC)"
 msgstr ""
 
 msgid "Disabled (always send 2-byte header 0xFF03)"
-msgstr ""
+msgstr "Desabilitado (sempre envie cabeçalho de 2 bytes 0xFF03)"
 
 msgid "Offer ACFC"
-msgstr ""
+msgstr "Oferecer ACFC"
 
 msgid "Require ACFC"
-msgstr ""
+msgstr "Requerir ACFC"
 
 msgid "LCP protocol field compression (PFC)"
 msgstr ""
 
 msgid "Disabled (always send 2-byte protocol ID)"
-msgstr ""
+msgstr "Desabilitado (sempre enviar ID do protocolo de 2 bytes)"
 
 msgid "Offer PFC (compress 0x0021 to 0x21)"
-msgstr ""
+msgstr "Oferecer PFC (comprimir 0x0021 para 0x21)"
 
 msgid "Require PFC"
-msgstr ""
+msgstr "Requerer PFC"
 
 msgid "IPCP DNS/WINS information delivery"
 msgstr ""
 
 msgid "Don't supply name servers"
-msgstr ""
+msgstr "Não fornecer servidores de nomes"
 
 msgid "Offer primary/secondary DNS & WINS"
-msgstr ""
+msgstr "Oferecer DNS & WINS primário/secundário"
 
 msgid "Require client to accept primary/secondary DNS & WINS"
-msgstr ""
+msgstr "Requerir que o cliente aceite o DNS & WINS primário/secundário"
 
 msgid "PPP Numbered-Mode (RFC 1663 reliable link)"
 msgstr ""
 
 msgid "Automatic (when the peer asks)"
-msgstr ""
+msgstr "Automático (quando o par perguntar)"
 
 msgid "Enabled (request and accept)"
-msgstr ""
+msgstr "Habilitado (solicitar e aceitar)"
 
 msgid "PPP Numbered-Mode window"
 msgstr ""
 
 msgid "1 frame (modulo 8)"
-msgstr ""
+msgstr "1 quadro (módulo 8)"
 
 msgid "3 frames (modulo 8)"
-msgstr ""
+msgstr "3 quadros (módulo 8)"
 
 msgid "7 frames (modulo 8)"
-msgstr ""
+msgstr "7 quadros (módulo 8)"
 
 msgid "PPP Self-Describing-Pad (RFC 1570)"
 msgstr ""
@@ -5606,22 +5606,22 @@ msgid "PPP Link Quality Monitoring (RFC 1989)"
 msgstr ""
 
 msgid "Report when the peer asks"
-msgstr ""
+msgstr "Reportar quando o par perguntar"
 
 msgid "Request and report"
-msgstr ""
+msgstr "Solicitar e reportar"
 
 msgid "PPP FCS-Alternatives (32-bit FCS)"
 msgstr ""
 
 msgid "Disabled (16-bit FCS)"
-msgstr ""
+msgstr "Desabilitado (FCS de 16 bits)"
 
 msgid "Accept when the peer asks"
-msgstr ""
+msgstr "Aceitar quando o par perguntar"
 
 msgid "Offer 32-bit FCS"
-msgstr ""
+msgstr "Oferecer FCS de 32 bits"
 
 msgid "PPP Compound-Frames (RFC 1570, receive)"
 msgstr ""
@@ -5651,7 +5651,7 @@ msgid "Point"
 msgstr ""
 
 msgid "Suppressed"
-msgstr ""
+msgstr "Suprimido"
 
 msgid "Switch stream"
 msgstr ""
@@ -5660,7 +5660,7 @@ msgid "Stream"
 msgstr ""
 
 msgid "Remote request"
-msgstr ""
+msgstr "Requisição remota"
 
 msgid "Origin type (DS1-6)"
 msgstr "Tipo de origem (DS1-6)"
