@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-09 18:46+0000\n"
+"PO-Revision-Date: 2026-12-09 19:54+0000\n"
 "Last-Translator: Mika Zhang <3404433734@qq.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
@@ -143,10 +143,10 @@ msgid "4:3 Integer scale (&vertical)"
 msgstr "4:3 整数缩放（垂直方向）(&V)"
 
 msgid "Inverted VGA monitor"
-msgstr "VGA 显示器反色显示"
+msgstr "VGA 显示器反色"
 
 msgid "VGA screen type:"
-msgstr "VGA 屏幕类型:"
+msgstr "VGA 显示器类型:"
 
 msgid "RGB Color"
 msgstr "RGB 彩色"
@@ -170,7 +170,7 @@ msgid "White monitor"
 msgstr "白色单色显示器"
 
 msgid "Grayscale conversion type:"
-msgstr "灰度转换类型:"
+msgstr "灰度转换方式:"
 
 msgid "Average"
 msgstr "平均"
@@ -179,10 +179,10 @@ msgid "Overscan"
 msgstr "过扫描"
 
 msgid "Change contrast for monochrome display"
-msgstr "更改单色显示对比度"
+msgstr "调整单色显示对比度"
 
 msgid "Disable pixel and line doubling"
-msgstr "禁用像素和行倍增"
+msgstr "禁用像素与行倍增"
 
 msgid "Video capture card"
 msgstr "视频采集卡"
@@ -777,8 +777,8 @@ msgid "FM Radio Stations"
 msgstr "FM 广播电台"
 
 msgid "Stations broadcast to the emulated FM tuners of this machine. Audio files and network streams are decoded with FFmpeg (set in the video input settings)."
-msgstr "广播电台的信号会送入本机模拟的 FM 调谐器。音频文件和网络推流由 FFmpeg "
-"解码(在视频输入设置中配置)。"
+msgstr "电台信号会送入本机模拟的 FM 调谐器。音频文件与网络串流由 FFmpeg 解码 (在 "
+"\"视频输入\" 设置中配置)。"
 
 msgid "Frequency (MHz)"
 msgstr "频率 (单位 MHz)"
