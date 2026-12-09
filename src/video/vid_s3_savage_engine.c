@@ -1809,7 +1809,8 @@ line_execute(savage_t *dev)
 /* BYTE_TEXT (60h-67h) and BIT_TEXT (68h-6Fh): one glyph per command.
    After the usual BD / clip / color fields come the glyph origin (x in
    bits 15:0, y in bits 31:16) and a glyph header with the bytes
-   [x offset (signed), ascent, width, height]. The glyph's top-left pixel is
+   [x offset (signed), ascent (signed: a glyph below the
+   baseline, such as an underscore, has a negative one), width, height]. The glyph's top-left pixel is
    (x + x offset, y - ascent). With command bit 26 set (67h, 6Ch) the glyph
    header is four dwords instead: x offset, y offset (both signed, the
    glyph's top-left pixel is origin + offset), width and height. The bitmap
@@ -1843,7 +1844,7 @@ text_execute(savage_t *dev)
     } else {
         g     = e->hdr[i];
         e->dx = (int16_t) (v & 0xffff) + (int8_t) (g & 0xff);
-        e->dy = (int16_t) (v >> 16) - (int) ((g >> 8) & 0xff);
+        e->dy = (int16_t) (v >> 16) - (int8_t) ((g >> 8) & 0xff);
         e->w  = (g >> 16) & 0xff;
         e->h  = (g >> 24) & 0xff;
     }
