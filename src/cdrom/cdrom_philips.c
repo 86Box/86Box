@@ -465,6 +465,7 @@ cm_ms_execute(cm250_t *d)
             else if (!cm_ms_decode(p + 1, &lba) || lba >= capacity)
                 d->adapter_error = 9;
             else {
+                const double seek = (p[0] == 0x20) ? cdrom_seek_time_to(d->cd, lba) : 0.0;
                 ui_sb_update_icon(SB_CDROM | d->cd->id, 1);
                 d->lba = lba;
                 cdrom_seek(d->cd, lba, 0);
@@ -472,7 +473,7 @@ cm_ms_execute(cm250_t *d)
                     d->remaining = capacity - lba;
                     d->reading = d->stream_valid = 1;
                     d->line &= ~0x40;
-                    timer_on_auto(&d->sector_timer, 1000000.0 / 75.0);
+                    timer_on_auto(&d->sector_timer, seek + 1000000.0 / 75.0);
                 }
             }
             if (p[0] == 0x10)
@@ -693,6 +694,7 @@ cm_execute(cm250_t *d)
                 d->remaining = d->remaining * 100 + (p[i] >> 4) * 10 + (p[i] & 15);
             }
             if (!d->adapter_error && d->remaining) {
+                const double seek = cdrom_seek_time_to(d->cd, lba);
                 ui_sb_update_icon(SB_CDROM | d->cd->id, 1);
                 d->lba          = lba;
                 d->reading      = 1;
@@ -700,7 +702,7 @@ cm_execute(cm250_t *d)
                 d->line &= ~0x40;
                 cdrom_stop(d->cd);
                 cdrom_seek(d->cd, lba, 0);
-                timer_on_auto(&d->sector_timer, 1000000.0 / 75.0);
+                timer_on_auto(&d->sector_timer, seek + 1000000.0 / 75.0);
             }
             break;
         case 0xa7:
