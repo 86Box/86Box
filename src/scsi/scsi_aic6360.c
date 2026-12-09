@@ -614,7 +614,8 @@ aic6360_write(uint16_t port, uint8_t val, void *priv)
                 break;
             case PORTA:
             case PORTB:
-                break; /* Board configuration jumpers are read-only. */
+                dev->regs[reg] = val; /* General-purpose R/W ports. */
+                break;
             default:
                 dev->regs[reg] = val;
                 break;
@@ -705,9 +706,10 @@ aic6360_init(const device_t *info)
     uint8_t  irq       = 11;
     unsigned bios_addr = 0;
     uint8_t  bios_en   = 0;
-    if (info->local & AIC_LOCAL_ONBOARD)
+    if (info->local & AIC_LOCAL_ONBOARD) {
         bios_en = 1; /* the BIOS is part of the system BIOS */
-    else {
+        irq     = device_get_config_int("irq");
+    } else {
         base = device_get_config_hex16("base");
         irq  = device_get_config_int("irq");
         if (info->local & AIC_LOCAL_BIOS) {
@@ -848,6 +850,22 @@ const device_t zipzoom_scsi_device = {
     .short_name    = "ZIP ZOOM"
 };
 
+// clang-format off
+static const device_config_t aic6360_onboard_config[] = {
+    {
+        .name = "irq", .description = "IRQ (jumper)", .type = CONFIG_SELECTION, .default_int = 11,
+        .selection = {
+            { .description = "IRQ 9", .value = 9 },
+            { .description = "IRQ 10", .value = 10 },
+            { .description = "IRQ 11", .value = 11 },
+            { .description = "IRQ 12", .value = 12 },
+            { .description = "" }
+        }
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+};
+// clang-format on
+
 const device_t aic6360_onboard_device = {
     .name          = "Adaptec AIC-6360 On-Board",
     .internal_name = "aic6360_onboard",
@@ -856,6 +874,6 @@ const device_t aic6360_onboard_device = {
     .init          = aic6360_init,
     .close         = aic6360_close,
     .reset         = aic6360_reset,
-    .config        = NULL,
+    .config        = aic6360_onboard_config,
     .short_name    = "AIC-6360"
 };
