@@ -267,7 +267,7 @@ test_ap2_profile(void)
     CHECK(ap2->type == MACHINE_TYPE_SOCKET3);
     CHECK(ap2->device == &pc9821ap2_device);
     CHECK(!strcmp(ap2->device->name, "NEC PC-9821Ap2"));
-    CHECK(ap2->device->config == pc9801bx4_device.config);
+    CHECK(ap2->device->config == pc9821ap2_config);
     CHECK(ap2->vid_device == &pc9821ap2_video_device);
     CHECK(ap2->fdc_device == &fdc_pc98_device);
     CHECK(ap2->flags & MACHINE_VIDEO_FIXED);
