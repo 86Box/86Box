@@ -3075,6 +3075,12 @@ void
 fdc_sectorid(fdc_t *fdc, uint8_t track, uint8_t side, uint8_t sector, uint8_t size, UNUSED(uint8_t crc1), UNUSED(uint8_t crc2))
 {
     fdc_int(fdc, 1);
+    /* Like every other data command's completion: READ ID leaves no seek
+       status behind, so a later SENSE INTERRUPT STATUS must not report one.
+       A stale fintr here made the PC-98 Windows 98 floppy driver see a
+       second ST0=00 after its next SEEK and reject 1.25 MB media. */
+    if (!(fdc->flags & FDC_FLAG_FINTR))
+        fdc->fintr = 0;
     fdc->stat = 0xD0;
     fdc->st0 = fdc->res[4] = (fdd_get_head(fdc->fdd[real_drive(fdc, fdc->drive)]) ? 4 : 0) |
                              fdc->drive;
