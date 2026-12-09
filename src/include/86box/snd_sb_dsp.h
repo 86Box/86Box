@@ -150,6 +150,12 @@ typedef struct sb_dsp_t {
     pc_timer_t output_timer;
     pc_timer_t input_timer;
 
+    /* Output before the current output transfer, and its samples so far. */
+    int16_t out_prev;
+    int16_t out_prev_l;
+    int16_t out_prev_r;
+    int     out_count;
+
     double sblatcho;
     double sblatchi;
 
