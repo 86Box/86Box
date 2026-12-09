@@ -6133,9 +6133,6 @@ msgstr "線性插補 (200 行圖形模式)"
 msgid "0% (black)"
 msgstr "0% (黑)"
 
-msgid "OpenAL Soft on %1"
-msgstr ""
-
 msgid "Hardware Monitor"
 msgstr ""
 

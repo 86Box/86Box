@@ -6212,9 +6212,6 @@ msgstr "Лінійна інтерполяція (200-рядкова графік
 msgid "0% (black)"
 msgstr "0% (чорний)"
 
-msgid "OpenAL Soft on %1"
-msgstr "OpenAL Soft на %1"
-
 msgid "Hardware Monitor"
 msgstr "Монітор апаратного обладнання"
 

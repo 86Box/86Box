@@ -169,7 +169,7 @@ SettingsSound::populateAudioDevices(const int backend)
             const char *dev = inDevList;
             while (*dev != '\0') {
                 QString devName = QString::fromUtf8(dev);
-                inputRow        = inputRows.add(util::audioDeviceName(devName), devName);
+                inputRow        = inputRows.add(devName, devName);
                 if (devName == inName) {
                     selectedInputRow = inputRow - removeRowsAudioIn;
                     inputDevMatched  = true;
@@ -179,7 +179,7 @@ SettingsSound::populateAudioDevices(const int backend)
         }
 
         if (!inputDevMatched) {
-            inputRow         = inputRows.add(tr("%1 (not detected)").arg(util::audioDeviceName(inName)),
+            inputRow         = inputRows.add(tr("%1 (not detected)").arg(inName),
                                              inName);
             selectedInputRow = inputRow - removeRowsAudioIn;
         }
