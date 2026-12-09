@@ -134,16 +134,21 @@ Firmware behaviour now modelled for the BX4:
   of 053Dh is modelled.
 * The ITF L1 cache test, which on the BX4 runs on 5800:0000 (F800:16CB)
   rather than the Ap2's 8000h.
+* The DRAM row controller at 0530h (index) / 0531h (data). Index n (0-9) is
+  the first MiB that row n decodes, and 80h|n the last. The ITF sizes the
+  fixed DRAM at the bottom by address wrap-around (F800:0B1B), then empties
+  the rows (F800:1211) and sizes each row above it the same way (F800:0C12,
+  0D60). Rows wrap inside their bank. The installed RAM is laid out as
+  power-of-two banks of up to 16 MiB, because the configuration does not
+  describe the SIMMs. The A0000h-FFFFFh RAM is not remapped to the top on
+  the BX4, so POST reports installed memory less 1 MiB (for example
+  `640KB + 7168KB` with 8 MiB).
 
 Still reported by POST, and not fatal:
 
-* `MEMORY ERROR` past the end of RAM (`000087FFFC 55555555` with 8 MiB,
-  `0001200000 FFFFFFFF` with 16 MiB). The ITF sizes the SIMM banks through
-  a row-boundary controller at 0530h/0531h (F800:0A8C-0DBA), which is not
-  modelled; 86Box's RAM is flat.
-* `EXTENDED GVRAM ERROR` with 15 MiB or more (and with 7680 KiB). This is
-  the linear-VRAM test at the 15 MiB hole (F800:1416, skipped when SDIP
-  8F1Eh bit 0 is set), which the BX4 video model does not provide.
+* `EXTENDED GVRAM ERROR`. This is the linear-VRAM test at the 15 MiB hole
+  (F800:1416, skipped when SDIP 8F1Eh bit 0 is set), which the BX4 video
+  model does not provide.
 
 Disk boot limits that come from the firmware itself:
 
