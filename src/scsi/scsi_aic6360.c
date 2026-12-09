@@ -18,6 +18,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <86box/device.h>
+#include <86box/dma.h>
 #include <86box/io.h>
 #include <86box/mem.h>
 #include <86box/pic.h>
@@ -29,6 +30,7 @@
 
 #define AIC_LOCAL_BIOS    1
 #define AIC_LOCAL_ONBOARD 2
+#define AIC_LOCAL_CONFIG  4 /* on-board, with jumper-selectable address, IRQ and DMA */
 
 #define AIC6360_ROM "roms/scsi/adaptec/aic6360-v1-20l.bin"
 
@@ -95,6 +97,10 @@ enum {
 #define INTEN    0x04
 #define RSTFIFO  0x02
 #define SWINT    0x01
+#define DMAMODE  0x20
+#define BIT8     0x40
+#define DMADONE  0x01
+#define ATDONE   0x80
 
 /* The byte FIFO deliberately retains residual data across a phase change. */
 typedef struct aic6360_t {
@@ -103,7 +109,7 @@ typedef struct aic6360_t {
     uint8_t    stack_pos;
     uint8_t    fifo[128];
     unsigned   fifo_pos, fifo_count;
-    uint8_t    bus, irq, irq_state, seldo_ack;
+    uint8_t    bus, irq, dma, atdone, irq_state, seldo_ack;
     uint16_t   base;
     uint8_t    phase, target, lun, atn, req;
     uint8_t    selecting, command_pending, command_active;
@@ -112,7 +118,7 @@ typedef struct aic6360_t {
     uint8_t    msg[8], reply[5], reply_pos, reply_len, msg_complete;
     unsigned   msg_pos, msg_len;
     uint32_t   data_pos, transfer_count;
-    pc_timer_t timer;
+    pc_timer_t timer, dma_timer;
     rom_t      bios;
     /* A board that wires the interrupt itself (NULL: the ISA IRQ in irq). */
     void     (*irq_out)(void *priv, int level);
@@ -120,6 +126,7 @@ typedef struct aic6360_t {
 } aic6360_t;
 
 static void aic6360_service(aic6360_t *dev);
+static void aic6360_dma(aic6360_t *dev);
 
 static scsi_device_t *
 aic6360_target(aic6360_t *dev)
@@ -427,6 +434,93 @@ aic6360_service(aic6360_t *dev)
     aic6360_irq(dev);
 }
 
+/* Host DMA: moves the host FIFO to or from memory, a word at a time on the
+   16-bit channels 5 to 7 and a byte at a time on 8-bit mode. */
+static int
+aic6360_dma_step(aic6360_t *dev)
+{
+    const int unit = (dev->regs[DMACNTRL0] & BIT8) ? 1 : 2;
+    int       ret;
+
+    if (dev->regs[DMACNTRL0] & WRITE) {
+        if (128 - (int) dev->fifo_count < unit)
+            return 0;
+        ret = dma_channel_read(dev->dma);
+        if (ret == DMA_NODATA)
+            return 0;
+        for (int i = 0; i < unit; i++)
+            dev->fifo[(dev->fifo_pos + dev->fifo_count++) & 127] = ret >> (8 * i);
+    } else {
+        if ((int) dev->fifo_count < unit)
+            return 0;
+        uint16_t val = dev->fifo[dev->fifo_pos];
+        if (unit == 2)
+            val |= dev->fifo[(dev->fifo_pos + 1) & 127] << 8;
+        ret = dma_channel_write(dev->dma, val);
+        if (ret == DMA_NODATA)
+            return 0;
+        dev->fifo_pos = (dev->fifo_pos + unit) & 127;
+        dev->fifo_count -= unit;
+    }
+    if (ret & DMA_OVER)
+        dev->atdone = 1;
+    return 1;
+}
+
+/* DRQ is raised while the chip can supply or accept a unit of data. */
+static void
+aic6360_drq(aic6360_t *dev)
+{
+    int set = 0;
+
+    if (!dev->dma)
+        return;
+    if ((dev->regs[DMACNTRL0] & ENDMA) && (dev->regs[DMACNTRL0] & DMAMODE) && !dev->atdone) {
+        const int unit = (dev->regs[DMACNTRL0] & BIT8) ? 1 : 2;
+
+        set = (dev->regs[DMACNTRL0] & WRITE) ? (128 - (int) dev->fifo_count >= unit)
+                                             : ((int) dev->fifo_count >= unit);
+    }
+    dma_set_drq(dev->dma, set);
+}
+
+static void
+aic6360_dma(aic6360_t *dev)
+{
+    if (!dev->dma || !(dev->regs[DMACNTRL0] & ENDMA) || !(dev->regs[DMACNTRL0] & DMAMODE) || dev->atdone)
+        return;
+    for (int i = 0; i < 256 && !dev->atdone; i++) {
+        int moved = aic6360_dma_step(dev);
+        aic6360_service(dev);
+        if (!moved)
+            break;
+    }
+    if (dev->atdone && (!(dev->regs[DMACNTRL0] & WRITE) || !dev->fifo_count))
+        dev->regs[SSTAT0] |= DMADONE;
+    aic6360_drq(dev);
+    aic6360_irq(dev);
+}
+
+static void
+aic6360_dma_callback(void *priv)
+{
+    aic6360_t *dev = priv;
+
+    aic6360_service(dev);
+    aic6360_dma(dev);
+    if (dev->dma && (dev->regs[DMACNTRL0] & ENDMA) && (dev->regs[DMACNTRL0] & DMAMODE) && !dev->atdone)
+        timer_on_auto(&dev->dma_timer, 10.0);
+}
+
+static void
+aic6360_dma_kick(aic6360_t *dev)
+{
+    aic6360_drq(dev);
+    aic6360_drq(dev);
+    if (dev->dma && (dev->regs[DMACNTRL0] & ENDMA) && (dev->regs[DMACNTRL0] & DMAMODE) && !dev->atdone && !timer_is_enabled(&dev->dma_timer))
+        timer_on_auto(&dev->dma_timer, 10.0);
+}
+
 static int
 aic6360_data_port(const aic6360_t *dev, unsigned reg)
 {
@@ -487,7 +581,7 @@ aic6360_read(uint16_t port, void *priv)
             case DMASTAT:
                 {
                     unsigned available = (dev->regs[DMACNTRL0] & WRITE) ? 128 - dev->fifo_count : dev->fifo_count;
-                    ret                = (dev->fifo_count == 0 ? 8 : 0) | (dev->fifo_count == 128 ? 0x10 : 0) | (dev->fifo_count >= 64 ? 4 : 0) | (available >= 2 ? 0x40 : 0) | ((available >= 4 && (dev->regs[DMACNTRL0] & DWORDPIO)) ? 2 : 0) | (aic6360_interrupt(dev) ? 0x20 : 0);
+                    ret                = (dev->fifo_count == 0 ? 8 : 0) | (dev->fifo_count == 128 ? 0x10 : 0) | (dev->fifo_count >= 64 ? 4 : 0) | (available >= 2 ? 0x40 : 0) | ((available >= 4 && (dev->regs[DMACNTRL0] & DWORDPIO)) ? 2 : 0) | (aic6360_interrupt(dev) ? 0x20 : 0) | (dev->atdone ? ATDONE : 0);
                     break;
                 }
             case FIFOSTAT:
@@ -603,6 +697,8 @@ aic6360_write(uint16_t port, uint8_t val, void *priv)
                 dev->regs[reg] = val & ~RSTFIFO;
                 if (val & RSTFIFO)
                     dev->fifo_count = dev->fifo_pos = 0;
+                if (!(val & ENDMA))
+                    dev->atdone = 0;
                 break;
             case DMACNTRL1:
                 dev->regs[reg] = val & 0xc0;
@@ -621,6 +717,7 @@ aic6360_write(uint16_t port, uint8_t val, void *priv)
                 break;
         }
     aic6360_service(dev);
+    aic6360_dma_kick(dev);
 }
 
 uint16_t
@@ -659,6 +756,10 @@ aic6360_reset(void *priv)
     uint8_t porta = dev->regs[PORTA], portb = dev->regs[PORTB];
     memset(dev->regs, 0, sizeof(dev->regs));
     memset(dev->stack, 0, sizeof(dev->stack));
+    dev->atdone = 0;
+    timer_stop(&dev->dma_timer);
+    if (dev->dma)
+        dma_set_drq(dev->dma, 0);
     dev->regs[PORTA]    = porta;
     dev->regs[PORTB]    = portb;
     dev->regs[SSTAT1]   = BUSFREE;
@@ -679,6 +780,7 @@ aic6360_chip_init(uint8_t bus, uint8_t porta, uint8_t portb, void (*irq_out)(voi
     dev->irq_out   = irq_out;
     dev->irq_priv  = irq_priv;
     timer_add(&dev->timer, aic6360_callback, dev, 0);
+    timer_add(&dev->dma_timer, aic6360_dma_callback, dev, 0);
     dev->regs[PORTA] = porta;
     dev->regs[PORTB] = portb;
     aic6360_reset(dev);
@@ -693,6 +795,9 @@ aic6360_chip_close(void *priv)
 {
     aic6360_t *dev = priv;
     aic6360_abort(dev);
+    timer_stop(&dev->dma_timer);
+    if (dev->dma)
+        dma_set_drq(dev->dma, 0);
     free(dev);
 }
 
@@ -706,7 +811,13 @@ aic6360_init(const device_t *info)
     uint8_t  irq       = 11;
     unsigned bios_addr = 0;
     uint8_t  bios_en   = 0;
-    if (info->local & AIC_LOCAL_ONBOARD) {
+    uint8_t  dma       = 0;
+    if (info->local & AIC_LOCAL_CONFIG) {
+        bios_en = 1;
+        base    = device_get_config_hex16("base");
+        irq     = device_get_config_int("irq");
+        dma     = device_get_config_int("dma");
+    } else if (info->local & AIC_LOCAL_ONBOARD) {
         bios_en = 1; /* the BIOS is part of the system BIOS */
         irq     = device_get_config_int("irq");
     } else {
@@ -720,8 +831,9 @@ aic6360_init(const device_t *info)
     /* AHA-152x jumper encoding: parity, no DMA, IRQ, host ID 7;
        disconnect allowed, asynchronous startup, all message classes. */
     uint8_t jumper_irq = (irq == 2) ? 9 : ((irq >= 9) ? irq : 9);
-    aic6360_t *dev = aic6360_chip_init(bus, 7 | ((jumper_irq - 9) << 3), 0x14 | (bios_en ? 0x40 : 0), NULL, NULL);
+    aic6360_t *dev = aic6360_chip_init(bus, 7 | ((jumper_irq - 9) << 3) | (dma ? ((dma - 4) << 5) : 0), 0x14 | (bios_en ? 0x40 : 0), NULL, NULL);
     dev->base      = base;
+    dev->dma       = dma;
     dev->irq       = (irq == 2) ? 9 : irq; /* IRQ 2 is cascaded to IRQ 9 on an AT */
     if (bios_addr)
         rom_init(&dev->bios, AIC6360_ROM, bios_addr, 0x4000, 0x3fff, 0, MEM_MAPPING_EXTERNAL);
@@ -735,6 +847,7 @@ aic6360_close(void *priv)
 {
     aic6360_t *dev = priv;
     timer_stop(&dev->timer);
+    timer_stop(&dev->dma_timer);
     if (dev->irq_state && dev->irq)
         picintc(1 << dev->irq);
     io_removehandler(dev->base, 0x20, aic6360_read, aic6360_readw, aic6360_readl,
@@ -864,7 +977,48 @@ static const device_config_t aic6360_onboard_config[] = {
     },
     { .name = "", .description = "", .type = CONFIG_END }
 };
+
+static const device_config_t aic6360_acer_config[] = {
+    {
+        .name = "base", .description = "Address (jumper)", .type = CONFIG_HEX16, .default_int = 0x340,
+        .selection = {
+            { .description = "140h", .value = 0x140 },
+            { .description = "340h", .value = 0x340 },
+            { .description = "" }
+        }
+    },
+    {
+        .name = "irq", .description = "IRQ (jumper)", .type = CONFIG_SELECTION, .default_int = 11,
+        .selection = {
+            { .description = "IRQ 10", .value = 10 },
+            { .description = "IRQ 11", .value = 11 },
+            { .description = "" }
+        }
+    },
+    {
+        .name = "dma", .description = "DMA (jumper)", .type = CONFIG_SELECTION, .default_int = 0,
+        .selection = {
+            { .description = "Disabled", .value = 0 },
+            { .description = "DMA 5",    .value = 5 },
+            { .description = "DMA 6",    .value = 6 },
+            { .description = "" }
+        }
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+};
 // clang-format on
+
+const device_t aic6360_acer_device = {
+    .name          = "Adaptec AIC-6360 On-Board (Acer)",
+    .internal_name = "aic6360_acer",
+    .flags         = DEVICE_ISA16,
+    .local         = AIC_LOCAL_ONBOARD | AIC_LOCAL_CONFIG,
+    .init          = aic6360_init,
+    .close         = aic6360_close,
+    .reset         = aic6360_reset,
+    .config        = aic6360_acer_config,
+    .short_name    = "AIC-6360"
+};
 
 const device_t aic6360_onboard_device = {
     .name          = "Adaptec AIC-6360 On-Board",
