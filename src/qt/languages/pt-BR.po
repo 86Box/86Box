@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-09 13:21+0000\n"
-"Last-Translator: Nelson Kerber Hennemann Filho <nelsonhf@outlook.com>\n"
+"PO-Revision-Date: 2026-12-09 18:46+0000\n"
+"Last-Translator: Alexander Babikov <lemondrops358@gmail.com>\n"
 "Language-Team: Portuguese (Brazil) <https://weblate.86box.net/projects/86box/"
 "86box/pt_BR/>\n"
 "Language: pt-BR\n"
@@ -748,7 +748,7 @@ msgid "FM synth driver:"
 msgstr "Driver de sintetizador FM:"
 
 msgid "C/MS synth driver:"
-msgstr "Driver de sintetizador C/MS"
+msgstr "Driver de sintetizador C/MS:"
 
 msgid "Nuked (more accurate)"
 msgstr "Nuked (mais preciso)"
