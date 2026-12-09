@@ -144,11 +144,12 @@ Firmware behaviour now modelled for the BX4:
   the BX4, so POST reports installed memory less 1 MiB (for example
   `640KB + 7168KB` with 8 MiB).
 
-Still reported by POST, and not fatal:
+* The PEGC 256-colour graphics, shared with the Ap2 model. The ITF tests
+  its linear VRAM at F00000h (F800:1416, `EXTENDED GVRAM ERROR` without it),
+  and the BIOS switches to 256 colours itself (bank 6 offsets 6231h and
+  7D4Fh).
 
-* `EXTENDED GVRAM ERROR`. This is the linear-VRAM test at the 15 MiB hole
-  (F800:1416, skipped when SDIP 8F1Eh bit 0 is set), which the BX4 video
-  model does not provide.
+POST now completes without error messages at 8, 16 and 24 MiB.
 
 Disk boot limits that come from the firmware itself:
 
