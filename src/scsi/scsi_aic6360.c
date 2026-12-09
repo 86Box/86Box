@@ -467,6 +467,23 @@ aic6360_dma_step(aic6360_t *dev)
     return 1;
 }
 
+/* DRQ is raised while the chip can supply or accept a unit of data. */
+static void
+aic6360_drq(aic6360_t *dev)
+{
+    int set = 0;
+
+    if (!dev->dma)
+        return;
+    if ((dev->regs[DMACNTRL0] & ENDMA) && (dev->regs[DMACNTRL0] & DMAMODE) && !dev->atdone) {
+        const int unit = (dev->regs[DMACNTRL0] & BIT8) ? 1 : 2;
+
+        set = (dev->regs[DMACNTRL0] & WRITE) ? (128 - (int) dev->fifo_count >= unit)
+                                             : ((int) dev->fifo_count >= unit);
+    }
+    dma_set_drq(dev->dma, set);
+}
+
 static void
 aic6360_dma(aic6360_t *dev)
 {
@@ -480,6 +497,7 @@ aic6360_dma(aic6360_t *dev)
     }
     if (dev->atdone && (!(dev->regs[DMACNTRL0] & WRITE) || !dev->fifo_count))
         dev->regs[SSTAT0] |= DMADONE;
+    aic6360_drq(dev);
     aic6360_irq(dev);
 }
 
@@ -497,6 +515,7 @@ aic6360_dma_callback(void *priv)
 static void
 aic6360_dma_kick(aic6360_t *dev)
 {
+    aic6360_drq(dev);
     if (dev->dma && (dev->regs[DMACNTRL0] & ENDMA) && (dev->regs[DMACNTRL0] & DMAMODE) && !dev->atdone && !timer_is_enabled(&dev->dma_timer))
         timer_on_auto(&dev->dma_timer, 10.0);
 }
@@ -738,6 +757,8 @@ aic6360_reset(void *priv)
     memset(dev->stack, 0, sizeof(dev->stack));
     dev->atdone = 0;
     timer_stop(&dev->dma_timer);
+    if (dev->dma)
+        dma_set_drq(dev->dma, 0);
     dev->regs[PORTA]    = porta;
     dev->regs[PORTB]    = portb;
     dev->regs[SSTAT1]   = BUSFREE;
@@ -774,6 +795,8 @@ aic6360_chip_close(void *priv)
     aic6360_t *dev = priv;
     aic6360_abort(dev);
     timer_stop(&dev->dma_timer);
+    if (dev->dma)
+        dma_set_drq(dev->dma, 0);
     free(dev);
 }
 
