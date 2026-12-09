@@ -58,6 +58,7 @@ typedef struct _openal_ {
 #ifdef AL_DIRECT_CHANNELS_SOFT
     ALint       direct_channels; /* AL_DIRECT_CHANNELS_SOFT value, 0 if unsupported. */
 #endif
+    ALint       resampler; /* Index of the selected resampler, -1 for OpenAL's default. */
 
     /* Sources are fed from several threads (the emulation thread, the disk
        sound threads, the MIDI synths), and each of them takes the played-out
@@ -135,9 +136,40 @@ openal_give_buffer(void *priv, void *src, const void *buf, const int size, UNUSE
     }
 }
 
+/* alGetStringiSOFT of AL_SOFT_source_resampler, or NULL without it. Needs a
+   current context. */
+static LPALGETSTRINGISOFT
+openal_resampler_names(void)
+{
+    if (!alIsExtensionPresent("AL_SOFT_source_resampler"))
+        return NULL;
+
+    return (LPALGETSTRINGISOFT) alGetProcAddress("alGetStringiSOFT");
+}
+
+/* The index of the named resampler in the current context, or -1 for none
+   (empty name, unknown name or no way to choose). */
+static ALint
+openal_find_resampler(const char *name)
+{
+    const LPALGETSTRINGISOFT get_name = openal_resampler_names();
+
+    if ((name[0] == '\0') || (get_name == NULL))
+        return -1;
+
+    const ALint num = alGetInteger(AL_NUM_RESAMPLERS_SOFT);
+
+    for (ALint i = 0; i < num; i++) {
+        if (!strcmp(get_name(AL_RESAMPLER_NAME_SOFT, i), name))
+            return i;
+    }
+
+    return -1;
+}
+
 /* A source with its buffers, nothing queued yet. */
 static openal_source_t *
-openal_new_source(UNUSED(const openal_t *dev), int sample_rate)
+openal_new_source(const openal_t *dev, int sample_rate)
 {
     openal_source_t *source = (openal_source_t *) calloc(1, sizeof(openal_source_t));
 
@@ -151,6 +183,8 @@ openal_new_source(UNUSED(const openal_t *dev), int sample_rate)
     alSource3f(source->source, AL_DIRECTION, 0.0f, 0.0f, 0.0f);
     alSourcef(source->source, AL_ROLLOFF_FACTOR, 0.0f);
     alSourcei(source->source, AL_SOURCE_RELATIVE, AL_TRUE);
+    if ((dev != NULL) && (dev->resampler >= 0))
+        alSourcei(source->source, AL_SOURCE_RESAMPLER_SOFT, dev->resampler);
 
 #ifdef AL_DIRECT_CHANNELS_SOFT
     /* Feed the left and right channels straight to the matching output
@@ -338,6 +372,7 @@ openal_init(void)
     openal_t *dev = (openal_t *) calloc(1, sizeof(openal_t));
 
     dev->draining_mutex = thread_create_mutex();
+    dev->resampler      = -1;
 
     /* Open device: use the user-selected device, or NULL for system default */
     const ALCchar *dev_name = (sound_output_device[0] != '\0') ? sound_output_device : NULL;
@@ -361,6 +396,10 @@ openal_init(void)
             if (alIsExtensionPresent("AL_SOFT_direct_channels"))
                 dev->direct_channels = AL_TRUE;
 #endif
+
+            /* A name this OpenAL does not know (e.g. one saved with another
+               version) leaves the default in place. */
+            dev->resampler = openal_find_resampler(sound_resampler);
         }
     }
 
@@ -525,6 +564,64 @@ openal_get_supported_rates(const char *device_name, int *rates_out, const int ma
     return count;
 }
 
+/* The names in index order, which AL_SOFT_source_resampler asks to go from
+   lower to higher quality; OpenAL Soft's also go from cheaper to costlier. */
+static void
+openal_list_resamplers(char *list, const size_t size, int *default_index)
+{
+    const LPALGETSTRINGISOFT get_name = openal_resampler_names();
+    size_t                   pos      = 0;
+
+    if (get_name != NULL) {
+        const ALint num = alGetInteger(AL_NUM_RESAMPLERS_SOFT);
+
+        *default_index = alGetInteger(AL_DEFAULT_RESAMPLER_SOFT);
+
+        for (ALint i = 0; i < num; i++) {
+            const char  *name = get_name(AL_RESAMPLER_NAME_SOFT, i);
+            const size_t len  = strlen(name);
+
+            if ((len == 0) || ((pos + len + 2) > size))
+                break;
+            memcpy(list + pos, name, len + 1);
+            pos += len + 1;
+        }
+    }
+
+    list[pos] = '\0';
+}
+
+static const char *
+openal_get_resamplers(int *default_index)
+{
+    static char list[2048];
+
+    list[0]        = '\0';
+    *default_index = -1;
+
+    /* The names need a context: the running one, or (in the manager, or with
+       another backend selected) a short-lived one on the default device. */
+    if (alcGetCurrentContext() != NULL)
+        openal_list_resamplers(list, sizeof(list), default_index);
+    else {
+        ALCdevice *dev = alcOpenDevice(NULL);
+
+        if (dev != NULL) {
+            ALCcontext *ctx = alcCreateContext(dev, NULL);
+
+            if (ctx != NULL) {
+                alcMakeContextCurrent(ctx);
+                openal_list_resamplers(list, sizeof(list), default_index);
+                alcMakeContextCurrent(NULL);
+                alcDestroyContext(ctx);
+            }
+            alcCloseDevice(dev);
+        }
+    }
+
+    return (list[0] != '\0') ? list : NULL;
+}
+
 const sound_backend_t sound_backend_openal = {
     .name               = "OpenAL",
     .internal_name      = "openal",
@@ -542,5 +639,6 @@ const sound_backend_t sound_backend_openal = {
     .stop_input         = openal_stop_input,
     .get_input_rate     = openal_get_input_rate,
     .get_input_data     = openal_get_input_data,
-    .get_device_supported_rates = openal_get_supported_rates
+    .get_device_supported_rates = openal_get_supported_rates,
+    .get_resamplers             = openal_get_resamplers
 };

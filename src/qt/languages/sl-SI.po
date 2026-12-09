@@ -4111,6 +4111,15 @@ msgstr "Naprava za zvočni izhod:"
 msgid "System Default"
 msgstr "Sistemsko privzeto"
 
+msgid "Resampler:"
+msgstr ""
+
+msgid "fastest, lowest quality"
+msgstr ""
+
+msgid "slowest, best quality"
+msgstr ""
+
 msgid "Unable to open image or folder \"%s\"."
 msgstr "Ni bilo mogoče odpreti slike ali mape \"%s\"."
 

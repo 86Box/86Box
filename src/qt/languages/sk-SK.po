@@ -4104,6 +4104,15 @@ msgstr "Výstupné zvukové zariadenie:"
 msgid "System Default"
 msgstr "Predvolené nastavenie systému"
 
+msgid "Resampler:"
+msgstr ""
+
+msgid "fastest, lowest quality"
+msgstr ""
+
+msgid "slowest, best quality"
+msgstr ""
+
 msgid "Unable to open image or folder \"%s\"."
 msgstr "Nepodarilo sa otvoriť obraz alebo priečinok \"%s\"."
 

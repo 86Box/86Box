@@ -4092,6 +4092,15 @@ msgstr "音声出力デバイス:"
 msgid "System Default"
 msgstr "システム既定値"
 
+msgid "Resampler:"
+msgstr ""
+
+msgid "fastest, lowest quality"
+msgstr ""
+
+msgid "slowest, best quality"
+msgstr ""
+
 msgid "Unable to open image or folder \"%s\"."
 msgstr "画像またはフォルダ「%s」を開けません。"
 
