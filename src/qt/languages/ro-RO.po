@@ -746,11 +746,20 @@ msgstr "Folosește sunet FLOAT32"
 msgid "FM synth driver:"
 msgstr "Driver de sinteză FM:"
 
+msgid "C/MS synth driver:"
+msgstr ""
+
 msgid "Nuked (more accurate)"
 msgstr "Nuked (mai precis)"
 
 msgid "YMFM (faster)"
 msgstr "YMFM (rapid)"
+
+msgid "SAASound (more accurate)"
+msgstr ""
+
+msgid "Legacy"
+msgstr ""
 
 msgid "FM Radio Stations"
 msgstr ""

@@ -759,11 +759,20 @@ msgstr "FLOAT32 ses kullan"
 msgid "FM synth driver:"
 msgstr "FM sentez sürücüsü:"
 
+msgid "C/MS synth driver:"
+msgstr ""
+
 msgid "Nuked (more accurate)"
 msgstr "Nuked (daha hassas)"
 
 msgid "YMFM (faster)"
 msgstr "YMFM (daha hızlı)"
+
+msgid "SAASound (more accurate)"
+msgstr ""
+
+msgid "Legacy"
+msgstr ""
 
 msgid "FM Radio Stations"
 msgstr "FM Radyo İstasyonları"
