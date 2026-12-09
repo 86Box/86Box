@@ -291,7 +291,7 @@ if(SOUNDCANVAS)
         clap/clap_host.c
     )
     if(NOT WIN32)
-        target_link_libraries(86Box dl)
+        target_link_libraries(86Box ${CMAKE_DL_LIBS})
     endif()
 endif()
 
@@ -326,7 +326,7 @@ if(SERIALPORT_FOUND OR DEFINED LIBSERIALPORT_ROOT)
         target_link_libraries(86Box ${SERIALPORT_LIBRARIES} SetupAPI)
     else()
         include_directories(${SERIALPORT_INCLUDE_DIRS})
-        target_link_libraries(86Box ${SERIALPORT_LIBRARIES})
+        target_link_libraries(86Box ${SERIALPORT_LINK_LIBRARIES})
     endif()
     target_sources(snd PRIVATE
     snd_opl2board.c

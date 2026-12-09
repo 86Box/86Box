@@ -23,6 +23,7 @@ list(APPEND net_sources
     net_switch.c
     net_dp8390.c
     net_lance.c
+    net_de202.c
     net_3c501.c
     net_3c503.c
     net_3c509b.c

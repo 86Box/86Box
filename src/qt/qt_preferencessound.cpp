@@ -79,7 +79,7 @@ PreferencesSound::populateAudioOutputDevices(const int backend)
         for (const char *dev = devList; *dev != '\0';) {
             const size_t devLen = strnlen(dev, 1024);
             const QString devName = QString::fromUtf8(dev, static_cast<qsizetype>(devLen));
-            ui->comboBoxAudioOutputDevice->addItem(util::audioDeviceName(devName), devName);
+            ui->comboBoxAudioOutputDevice->addItem(devName, devName);
             if (devName == outName)
                 selected = ui->comboBoxAudioOutputDevice->count() - 1;
             dev += devLen + 1;

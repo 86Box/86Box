@@ -1915,7 +1915,8 @@ const device_t ps1_hdc_device = {
     .available     = NULL,
     .speed_changed = NULL,
     .force_redraw  = NULL,
-    .config        = NULL
+    .config        = NULL,
+    .short_name    = "PS/1 XTA"
 };
 
 const device_t ps2_m25_hdc_device = {
@@ -1929,7 +1930,8 @@ const device_t ps2_m25_hdc_device = {
     .available     = NULL,
     .speed_changed = NULL,
     .force_redraw  = NULL,
-    .config        = NULL
+    .config        = NULL,
+    .short_name    = "PS/2 XTA"
 };
 
 /*

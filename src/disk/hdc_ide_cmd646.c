@@ -821,7 +821,7 @@ const device_t ide_cmd646_device = {
 };
 
 const device_t ide_cmd646_legacy_only_device = {
-    .name          = "CMD PCI-0646 (Legacy Mode Only)",
+    .name          = "CMD PCI-0646 (legacy mode only)",
     .internal_name = "ide_cmd646_legacy_only",
     .flags         = DEVICE_PCI,
     .local         = 0x0000080 | CMD64X_ONBOARD,
@@ -837,7 +837,7 @@ const device_t ide_cmd646_legacy_only_device = {
 };
 
 const device_t ide_cmd646_single_channel_device = {
-    .name          = "CMD PCI-0646 (Single Channel)",
+    .name          = "CMD PCI-0646 (single channel)",
     .internal_name = "ide_cmd646_single_channel",
     .flags         = DEVICE_PCI,
     .local         = 0x002008a | CMD64X_ONBOARD,
@@ -853,7 +853,7 @@ const device_t ide_cmd646_single_channel_device = {
 };
 
 const device_t ide_cmd646_ter_qua_device = {
-    .name          = "CMD PCI-0646 (Tertiary and Quaternary)",
+    .name          = "CMD PCI-0646 (tertiary and quaternary)",
     .internal_name = "ide_cmd646_ter_qua",
     .flags         = DEVICE_PCI,
     .local         = 0x008008f,
@@ -869,7 +869,7 @@ const device_t ide_cmd646_ter_qua_device = {
 };
 
 const device_t ide_cmd648_ter_qua_device = {
-    .name          = "CMD PCI-0648 (Tertiary and Quaternary)",
+    .name          = "CMD PCI-0648 (tertiary and quaternary)",
     .internal_name = "ide_cmd648_ter_qua",
     .flags         = DEVICE_PCI,
     .local         = 0x0d8008f,
@@ -885,7 +885,7 @@ const device_t ide_cmd648_ter_qua_device = {
 };
 
 const device_t ide_cmd648_ter_qua_onboard_device = {
-    .name          = "CMD PCI-0648 (Tertiary and Quaternary) On-Board",
+    .name          = "CMD PCI-0648 (tertiary and quaternary) On-Board",
     .internal_name = "ide_cmd648_ter_qua_onboard",
     .flags         = DEVICE_PCI,
     .local         = 0x0d8008f | CMD64X_ONBOARD,
@@ -901,7 +901,7 @@ const device_t ide_cmd648_ter_qua_onboard_device = {
 };
 
 const device_t ide_cmd649_ter_qua_device = {
-    .name          = "CMD PCI-0649 (Tertiary and Quaternary)",
+    .name          = "CMD PCI-0649 (tertiary and quaternary)",
     .internal_name = "ide_cmd649_ter_qua",
     .flags         = DEVICE_PCI,
     .local         = 0x0f8008f,

@@ -2926,7 +2926,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PC | MACHINE_BUS_PS2,
-        .flags     = MACHINE_XTA, /* Machine has internal video: C&T 82C451 (onboard variant not yet emulated) */
+        .flags     = MACHINE_XTA | MACHINE_VIDEO,
         .ram       = {
             .min  = 512,
             .max  = 640,
@@ -2947,7 +2947,7 @@ const machine_t machines[] = {
         .device                   = &f82c710_pc5086_device,
         .kbd_device               = &keyboard_pc_xt_device,
         .fdc_device               = NULL,
-        .vid_device               = NULL,
+        .vid_device               = &chips_82c451_pc5086_device,
         .snd_device               = NULL,
         .net_device               = NULL,
         .aliases                  = { "" }
@@ -5625,7 +5625,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_AT | MACHINE_BUS_PS2,
-        .flags     = MACHINE_IDE,
+        .flags     = MACHINE_IDE | MACHINE_VIDEO,
         .ram       = {
             .min  = 1024, /* soldered amount(?) */
             .max  = 4096,
@@ -5646,7 +5646,7 @@ const machine_t machines[] = {
         .device                   = &f82c710_device,
         .kbd_device               = NULL,
         .fdc_device               = NULL,
-        .vid_device               = NULL,
+        .vid_device               = &chips_82c452_pc5286_device,
         .snd_device               = NULL,
         .net_device               = NULL,
         .aliases                  = { "" }
@@ -10906,61 +10906,6 @@ const machine_t machines[] = {
         .net_device               = NULL,
         .aliases                  = { "" }
     },
-#ifdef PC98_EXPERIMENTAL
-    /* Supplied getitf98 BX4 firmware; legacy devices only until the later
-       model's GD5430/full configuration/PMC are validated. */
-    {
-        .name              = "[C-BUS] NEC PC-9801BX4",
-        .internal_name     = "pc9801bx4",
-        .type              = MACHINE_TYPE_SOCKET1,
-        .chipset           = MACHINE_CHIPSET_PROPRIETARY,
-        .init              = machine_pc9801bx4_init,
-        .p1_handler        = NULL,
-        .gpio_handler      = NULL,
-        .available_flag    = MACHINE_AVAILABLE,
-        .gpio_acpi_handler = NULL,
-        .cpu               = {
-            .package = CPU_PKG_SOCKET1,
-            .block = CPU_BLOCK_NONE,
-            .min_bus = 33333333,
-            .max_bus = 33333333,
-            .min_voltage = 0,
-            .max_voltage = 0,
-            .min_multi = 2,
-            .max_multi = 3
-        },
-        .bus_flags = MACHINE_PC98,
-        .flags = MACHINE_VIDEO_FIXED | MACHINE_KEYBOARD | MACHINE_FDC | MACHINE_MOUSE | MACHINE_LPT_PRI,
-        .ram       = {
-            .min  = 2048,
-            .max  = 65536,
-            .step = 2048
-        },
-        .nvrmask                  = 0,
-        .jumpered_ecp_dma         = 0,
-        .default_jumpered_ecp_dma = -1,
-        .kbc_device               = NULL,
-        .kbc_params               = 0x00000000,
-        .nvr_device               = NULL,
-        .nvr_params               = 0x00000000,
-        .sio_device               = NULL,
-        .sio_params               = 0x00000000,
-        .kbc_p1                   = 0xff,
-        .gpio                     = 0xffffffff,
-        .gpio_acpi                = 0xffffffff,
-        .device                   = &pc9801bx4_device,
-        .kbd_device               = NULL,
-        .fdc_device               = &fdc_pc98_device,
-        .vid_device               = &pc9801bx4_video_device,
-        .snd_device               = NULL,
-        .net_device               = NULL,
-        /* The ITF tests the onboard IDE work RAM (F800:1BF2: 1E8Eh <- 81h,
-           then DA000h..DBFFFh written and compared) and halts with MEMORY
-           ERROR when it is missing. */
-        .ide_device               = &ide_pc9821ap_device,
-        .aliases = { "PC-9801BX4", "PC98BX4", "" }
-    },
-#endif
     /* Has IBM PS/2 Type 1 KBC firmware. */
     {
         .name              = "[MCA] IBM PS/2 model 70 (type 4)",
@@ -11893,6 +11838,61 @@ const machine_t machines[] = {
         .ide_device               = &ide_pc9821ap_device,
         .aliases                  = { "PC-9821AP2", "PC98AP2", "" }
     },
+#ifdef PC98_EXPERIMENTAL
+    /* Supplied getitf98 BX4 firmware; legacy devices only until the later
+       model's GD5430/full configuration/PMC are validated. */
+    {
+        .name              = "[C-BUS] NEC PC-9801BX4",
+        .internal_name     = "pc9801bx4",
+        .type              = MACHINE_TYPE_SOCKET3,
+        .chipset           = MACHINE_CHIPSET_PROPRIETARY,
+        .init              = machine_pc9801bx4_init,
+        .p1_handler        = NULL,
+        .gpio_handler      = NULL,
+        .available_flag    = MACHINE_AVAILABLE,
+        .gpio_acpi_handler = NULL,
+        .cpu               = {
+            .package = CPU_PKG_SOCKET3,
+            .block = CPU_BLOCK_NONE,
+            .min_bus = 33333333,
+            .max_bus = 33333333,
+            .min_voltage = 0,
+            .max_voltage = 0,
+            .min_multi = 2,
+            .max_multi = 3
+        },
+        .bus_flags = MACHINE_PC98,
+        .flags = MACHINE_VIDEO_FIXED | MACHINE_KEYBOARD | MACHINE_FDC | MACHINE_MOUSE | MACHINE_LPT_PRI,
+        .ram       = {
+            .min  = 2048,
+            .max  = 65536,
+            .step = 2048
+        },
+        .nvrmask                  = 0,
+        .jumpered_ecp_dma         = 0,
+        .default_jumpered_ecp_dma = -1,
+        .kbc_device               = NULL,
+        .kbc_params               = 0x00000000,
+        .nvr_device               = NULL,
+        .nvr_params               = 0x00000000,
+        .sio_device               = NULL,
+        .sio_params               = 0x00000000,
+        .kbc_p1                   = 0xff,
+        .gpio                     = 0xffffffff,
+        .gpio_acpi                = 0xffffffff,
+        .device                   = &pc9801bx4_device,
+        .kbd_device               = NULL,
+        .fdc_device               = &fdc_pc98_device,
+        .vid_device               = &pc9801bx4_video_device,
+        .snd_device               = NULL,
+        .net_device               = NULL,
+        /* The ITF tests the onboard IDE work RAM (F800:1BF2: 1E8Eh <- 81h,
+           then DA000h..DBFFFh written and compared) and halts with MEMORY
+           ERROR when it is missing. */
+        .ide_device               = &ide_pc9821ap_device,
+        .aliases = { "PC-9801BX4", "PC98BX4", "" }
+    },
+#endif
     /* 486 machines with just the ISA slot */
     /* Uses some variant of Phoenix MultiKey/42 as the BIOS sends keyboard controller
        command C7 (OR input byte with received data byte). */

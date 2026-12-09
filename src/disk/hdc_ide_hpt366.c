@@ -689,7 +689,7 @@ hpt370_init(UNUSED(const device_t *info))
 }
 
 const device_t ide_hpt370_ter_qua_onboard_device = {
-    .name          = "HighPoint HPT370 (Tertiary and Quaternary) On-Board",
+    .name          = "HighPoint HPT370 (tertiary and quaternary) On-Board",
     .internal_name = "ide_hpt370_ter_qua_onboard",
     .flags         = DEVICE_PCI,
     .local         = 0,
@@ -705,7 +705,7 @@ const device_t ide_hpt370_ter_qua_onboard_device = {
 };
 
 const device_t ide_hpt366_ter_qua_onboard_device = {
-    .name          = "HighPoint HPT366 (Tertiary and Quaternary) On-Board",
+    .name          = "HighPoint HPT366 (tertiary and quaternary) On-Board",
     .internal_name = "ide_hpt366_ter_qua_onboard",
     .flags         = DEVICE_PCI,
     .local         = 0,

@@ -761,5 +761,6 @@ const device_t pc98_sasi_device = {
     .available     = pc98_sasi_available,
     .speed_changed = NULL,
     .force_redraw  = NULL,
-    .config        = pc98_sasi_config
+    .config        = pc98_sasi_config,
+    .short_name    = "PC-9801-27"
 };

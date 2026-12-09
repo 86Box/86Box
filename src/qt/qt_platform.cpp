@@ -82,6 +82,9 @@
 #        include <sys/disk.h>
 #        include <sys/disklabel.h>
 #    endif
+#    ifdef Q_OS_OPENBSD
+#        include <sys/dkio.h>
+#    endif
 #endif
 
 #ifdef Q_OS_WINDOWS
@@ -482,7 +485,20 @@ plat_get_block_device_size(const char *path)
     close(fd);
     return (int64_t)(block_count * block_size);
 
-#elif defined(Q_OS_FREEBSD) || defined(Q_OS_OPENBSD) || defined(Q_OS_NETBSD)
+#elif defined(Q_OS_OPENBSD)
+    int fd = open(path, O_RDONLY);
+    if (fd < 0)
+        return -1;
+
+    struct disklabel dl;
+    if (ioctl(fd, DIOCGPDINFO, &dl) < 0) {
+        close(fd);
+        return -1;
+    }
+    close(fd);
+    return (int64_t) DL_GETDSIZE(&dl) * dl.d_secsize;
+
+#elif defined(Q_OS_FREEBSD) || defined(Q_OS_NETBSD)
     int fd = open(path, O_RDONLY);
     if (fd < 0)
         return -1;

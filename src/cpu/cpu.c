@@ -578,7 +578,7 @@ cpu_is_eligible(const cpu_family_t *cpu_family, int cpu, int machine)
 
     if (machine_s->init == machine_pc9801bx4_init) {
         /* NEC's BX4/U2 has DX2-66; Intel DX4-100 is its documented ODP.
-         * Do not expose other Socket 1 CPUs merely because their package fits. */
+         * Do not expose other Socket 3 CPUs merely because their package fits. */
         const int dx2 = (!strcmp(cpu_family->internal_name, "i486dx2") || !strcmp(cpu_family->internal_name, "i486dx2_slenh")) && cpu_s->rspeed == 66666666 && cpu_s->multi == 2.0;
         const int dx4 = !strcmp(cpu_family->internal_name, "idx4") && cpu_s->rspeed == 100000000 && cpu_s->multi == 3.0;
         if (!(dx2 || dx4))

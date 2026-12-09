@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-09 13:21+0000\n"
-"Last-Translator: Nelson Kerber Hennemann Filho <nelsonhf@outlook.com>\n"
+"PO-Revision-Date: 2026-12-09 18:46+0000\n"
+"Last-Translator: Alexander Babikov <lemondrops358@gmail.com>\n"
 "Language-Team: Portuguese (Brazil) <https://weblate.86box.net/projects/86box/"
 "86box/pt_BR/>\n"
 "Language: pt-BR\n"
@@ -639,6 +639,12 @@ msgstr "Vídeo:"
 msgid "Video #2:"
 msgstr "Vídeo nº 2:"
 
+msgid "Video #3:"
+msgstr "Vídeo nº 3:"
+
+msgid "Video #4:"
+msgstr "Vídeo nº 4:"
+
 msgid "Monitor"
 msgstr "Monitor"
 
@@ -748,7 +754,7 @@ msgid "FM synth driver:"
 msgstr "Driver de sintetizador FM:"
 
 msgid "C/MS synth driver:"
-msgstr "Driver de sintetizador C/MS"
+msgstr "Driver de sintetizador C/MS:"
 
 msgid "Nuked (more accurate)"
 msgstr "Nuked (mais preciso)"
@@ -846,37 +852,37 @@ msgstr "Interface MKE/Panasonic (Creative)"
 msgid "IDE controller"
 msgstr "Controlador IDE"
 
-msgid "IDE Controller (Dual-Channel)"
-msgstr "Controlador IDE (Duplo-Canal)"
+msgid "IDE controller (dual-channel)"
+msgstr "Controlador IDE (duplo-canal)"
 
-msgid "PC/AT IDE Controller"
+msgid "PC/AT IDE controller"
 msgstr "Controlador PC/AT IDE"
 
-msgid "PC/AT IDE Controller (Dual-Channel)"
-msgstr "Controlador PC/AT IDE (Duplo-Canal)"
+msgid "PC/AT IDE controller (dual-channel)"
+msgstr "Controlador PC/AT IDE (duplo-canal)"
 
-msgid "PC/AT XTIDE (Primary Only)"
-msgstr "PC/AT XTIDE (Apenas Primário)"
+msgid "PC/AT XTIDE (primary only)"
+msgstr "PC/AT XTIDE (apenas primário)"
 
-msgid "PS/2 AT XTIDE (1.1.5) (Primary Only)"
-msgstr "PS/2 AT XTIDE (1.1.5) (Apenas Primário)"
+msgid "PS/2 AT XTIDE (1.1.5) (primary only)"
+msgstr "PS/2 AT XTIDE (1.1.5) (apenas primário)"
 
-msgid "CMD PCI-0646 (Tertiary and Quaternary)"
-msgstr "CMD PCI-0646 (Terciário e Quaternário)"
+msgid "CMD PCI-0646 (tertiary and quaternary)"
+msgstr "CMD PCI-0646 (terciário e quaternário)"
 
-msgid "CMD PCI-0648 (Tertiary and Quaternary)"
-msgstr "CMD PCI-0648 (Terciário e Quaternário)"
+msgid "CMD PCI-0648 (tertiary and quaternary)"
+msgstr "CMD PCI-0648 (terciário e quaternário)"
 
-msgid "CMD PCI-0649 (Tertiary and Quaternary)"
-msgstr "CMD PCI-0649 (Terciário e Quaternário)"
+msgid "CMD PCI-0649 (tertiary and quaternary)"
+msgstr "CMD PCI-0649 (terciário e quaternário)"
 
-msgid "McIDE Controller"
+msgid "McIDE controller"
 msgstr "Controlador McIDE"
 
-msgid "Tertiary IDE Controller"
+msgid "Tertiary IDE controller"
 msgstr "Controlador IDE terciário"
 
-msgid "Quaternary IDE Controller"
+msgid "Quaternary IDE controller"
 msgstr "Controlador IDE quaternário"
 
 msgid "Hard disk controllers"
@@ -1710,6 +1716,9 @@ msgstr "Inicializa a chave de memória no boot (SW3)"
 
 msgid "Onboard 26K sound (SW7)"
 msgstr "Som integrado 26K (SW7)"
+
+msgid "Onboard: %1"
+msgstr ""
 
 msgid "Floppy port switching (SW3-1)"
 msgstr "Chaveamento de porta de disquete (SW3-1)"
@@ -6082,9 +6091,6 @@ msgstr "Interpolação linear (gráficos de 200 linhas)"
 msgid "0% (black)"
 msgstr "0% (preto)"
 
-msgid "OpenAL Soft on %1"
-msgstr "Soft OpenAL em %1"
-
 msgid "Hardware Monitor"
 msgstr "Monitor de Hardware"
 
@@ -6120,27 +6126,6 @@ msgstr "Interrupção do canal 3 (COM3)"
 
 msgid "Channel 3 (COM3) bit rate"
 msgstr "Taxa de bits do canal 3 (COM3)"
-
-msgid "INT0 (IRQ 3)"
-msgstr "INT0 (IRQ 3)"
-
-msgid "INT1 (IRQ 5)"
-msgstr "INT1 (IRQ 5)"
-
-msgid "INT2 (IRQ 6)"
-msgstr "INT2 (IRQ 6)"
-
-msgid "INT3 (IRQ 9)"
-msgstr "INT3 (IRQ 9)"
-
-msgid "INT41 (IRQ 10)"
-msgstr "INT41 (IRQ 10)"
-
-msgid "INT5 (IRQ 12)"
-msgstr "INT5 (IRQ 12)"
-
-msgid "INT6 (IRQ 13)"
-msgstr "INT6 (IRQ 13)"
 
 msgid "75 bps"
 msgstr "75 bps"

@@ -651,6 +651,12 @@ msgstr "Ekran Kartı:"
 msgid "Video #2:"
 msgstr "2. Ekran Kartı:"
 
+msgid "Video #3:"
+msgstr "3. Ekran Kartı:"
+
+msgid "Video #4:"
+msgstr "4. Ekran Kartı:"
+
 msgid "Monitor"
 msgstr "Monitör"
 
@@ -858,39 +864,39 @@ msgid "MKE/Panasonic interface (Creative)"
 msgstr "MKE/Panasonic arayüzü (Creative)"
 
 msgid "IDE controller"
-msgstr "IDE Denetleyicisi"
+msgstr "IDE denetleyicisi"
 
-msgid "IDE Controller (Dual-Channel)"
-msgstr "IDE Denetleyicisi (Çift Kanallı)"
+msgid "IDE controller (dual-channel)"
+msgstr "IDE denetleyicisi (çift kanallı)"
 
-msgid "PC/AT IDE Controller"
-msgstr "PC/AT IDE Denetleyicisi"
+msgid "PC/AT IDE controller"
+msgstr "PC/AT IDE denetleyicisi"
 
-msgid "PC/AT IDE Controller (Dual-Channel)"
-msgstr "PC/AT IDE Denetleyicisi (Çift Kanallı)"
+msgid "PC/AT IDE controller (dual-channel)"
+msgstr "PC/AT IDE denetleyicisi (çift kanallı)"
 
-msgid "PC/AT XTIDE (Primary Only)"
-msgstr "PC/AT XTIDE (Sadece Birincil)"
+msgid "PC/AT XTIDE (primary only)"
+msgstr "PC/AT XTIDE (sadece birincil)"
 
-msgid "PS/2 AT XTIDE (1.1.5) (Primary Only)"
-msgstr "PS/2 AT XTIDE (1.1.5) (Sadece Birincil)"
+msgid "PS/2 AT XTIDE (1.1.5) (primary only)"
+msgstr "PS/2 AT XTIDE (1.1.5) (sadece birincil)"
 
-msgid "CMD PCI-0646 (Tertiary and Quaternary)"
-msgstr "CMD PCI-0646 (Üçüncül ve Dördüncül)"
+msgid "CMD PCI-0646 (tertiary and quaternary)"
+msgstr "CMD PCI-0646 (üçüncül ve dördüncül)"
 
-msgid "CMD PCI-0648 (Tertiary and Quaternary)"
-msgstr "CMD PCI-0648 (Üçüncül ve Dördüncül)"
+msgid "CMD PCI-0648 (tertiary and quaternary)"
+msgstr "CMD PCI-0648 (üçüncül ve dördüncül)"
 
-msgid "CMD PCI-0649 (Tertiary and Quaternary)"
-msgstr "CMD PCI-0649 (Üçüncül ve Dördüncül)"
+msgid "CMD PCI-0649 (tertiary and quaternary)"
+msgstr "CMD PCI-0649 (üçüncül ve dördüncül)"
 
-msgid "McIDE Controller"
-msgstr "McIDE Denetleyici"
+msgid "McIDE controller"
+msgstr "McIDE denetleyici"
 
-msgid "Tertiary IDE Controller"
+msgid "Tertiary IDE controller"
 msgstr "Üçüncül IDE denetleyicisi"
 
-msgid "Quaternary IDE Controller"
+msgid "Quaternary IDE controller"
 msgstr "Dördüncül IDE denetleyicisi"
 
 msgid "Hard disk controllers"
@@ -1771,6 +1777,9 @@ msgid "Initialize memory switch on boot (SW3)"
 msgstr ""
 
 msgid "Onboard 26K sound (SW7)"
+msgstr ""
+
+msgid "Onboard: %1"
 msgstr ""
 
 msgid "Floppy port switching (SW3-1)"
@@ -6160,9 +6169,6 @@ msgstr ""
 msgid "0% (black)"
 msgstr ""
 
-msgid "OpenAL Soft on %1"
-msgstr ""
-
 msgid "Hardware Monitor"
 msgstr "Donanım İzleyici"
 
@@ -6197,27 +6203,6 @@ msgid "Channel 3 (COM3) interrupt"
 msgstr ""
 
 msgid "Channel 3 (COM3) bit rate"
-msgstr ""
-
-msgid "INT0 (IRQ 3)"
-msgstr ""
-
-msgid "INT1 (IRQ 5)"
-msgstr ""
-
-msgid "INT2 (IRQ 6)"
-msgstr ""
-
-msgid "INT3 (IRQ 9)"
-msgstr ""
-
-msgid "INT41 (IRQ 10)"
-msgstr ""
-
-msgid "INT5 (IRQ 12)"
-msgstr ""
-
-msgid "INT6 (IRQ 13)"
 msgstr ""
 
 msgid "75 bps"

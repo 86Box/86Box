@@ -636,6 +636,12 @@ msgstr "Vidéo :"
 msgid "Video #2:"
 msgstr "Vidéo 2 :"
 
+msgid "Video #3:"
+msgstr "Vidéo 3 :"
+
+msgid "Video #4:"
+msgstr "Vidéo 4 :"
+
 msgid "Monitor"
 msgstr "Moniteur"
 
@@ -840,37 +846,37 @@ msgstr "Interface MKE/Panasonic (Creative)"
 msgid "IDE controller"
 msgstr "Contrôleur IDE"
 
-msgid "IDE Controller (Dual-Channel)"
+msgid "IDE controller (dual-channel)"
 msgstr "Contrôleur IDE (double canal)"
 
-msgid "PC/AT IDE Controller"
+msgid "PC/AT IDE controller"
 msgstr "Contrôleur PC/AT IDE"
 
-msgid "PC/AT IDE Controller (Dual-Channel)"
+msgid "PC/AT IDE controller (dual-channel)"
 msgstr "Contrôleur PC/AT IDE (double canal)"
 
-msgid "PC/AT XTIDE (Primary Only)"
+msgid "PC/AT XTIDE (primary only)"
 msgstr "Contrôleur PC/AT XTIDE (primaire uniquement)"
 
-msgid "PS/2 AT XTIDE (1.1.5) (Primary Only)"
+msgid "PS/2 AT XTIDE (1.1.5) (primary only)"
 msgstr "Contrôleur PS/2 AT XTIDE (1.1.5) (primaire uniquement)"
 
-msgid "CMD PCI-0646 (Tertiary and Quaternary)"
+msgid "CMD PCI-0646 (tertiary and quaternary)"
 msgstr "CMD PCI-0646 (troisième + quatrième)"
 
-msgid "CMD PCI-0648 (Tertiary and Quaternary)"
+msgid "CMD PCI-0648 (tertiary and quaternary)"
 msgstr "CMD PCI-0648 (troisième + quatrième)"
 
-msgid "CMD PCI-0649 (Tertiary and Quaternary)"
+msgid "CMD PCI-0649 (tertiary and quaternary)"
 msgstr "CMD PCI-0649 (troisième + quatrième)"
 
-msgid "McIDE Controller"
+msgid "McIDE controller"
 msgstr "Contrôleur McIDE"
 
-msgid "Tertiary IDE Controller"
+msgid "Tertiary IDE controller"
 msgstr "Troisième contrôleur IDE"
 
-msgid "Quaternary IDE Controller"
+msgid "Quaternary IDE controller"
 msgstr "Quatrième contrôleur IDE"
 
 msgid "Hard disk controllers"
@@ -1721,6 +1727,9 @@ msgid "Initialize memory switch on boot (SW3)"
 msgstr ""
 
 msgid "Onboard 26K sound (SW7)"
+msgstr ""
+
+msgid "Onboard: %1"
 msgstr ""
 
 msgid "Floppy port switching (SW3-1)"
@@ -6058,9 +6067,6 @@ msgstr ""
 msgid "0% (black)"
 msgstr ""
 
-msgid "OpenAL Soft on %1"
-msgstr ""
-
 msgid "Hardware Monitor"
 msgstr ""
 
@@ -6095,27 +6101,6 @@ msgid "Channel 3 (COM3) interrupt"
 msgstr ""
 
 msgid "Channel 3 (COM3) bit rate"
-msgstr ""
-
-msgid "INT0 (IRQ 3)"
-msgstr ""
-
-msgid "INT1 (IRQ 5)"
-msgstr ""
-
-msgid "INT2 (IRQ 6)"
-msgstr ""
-
-msgid "INT3 (IRQ 9)"
-msgstr ""
-
-msgid "INT41 (IRQ 10)"
-msgstr ""
-
-msgid "INT5 (IRQ 12)"
-msgstr ""
-
-msgid "INT6 (IRQ 13)"
 msgstr ""
 
 msgid "75 bps"

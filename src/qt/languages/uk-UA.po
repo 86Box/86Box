@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-09 13:33+0000\n"
+"PO-Revision-Date: 2026-12-09 19:54+0000\n"
 "Last-Translator: Broifonn_9 <molodchina812@gmail.com>\n"
 "Language-Team: Ukrainian <https://weblate.86box.net/projects/86box/86box/uk/>"
 "\n"
@@ -657,6 +657,12 @@ msgstr "Відеокарта:"
 msgid "Video #2:"
 msgstr "Відеокарта 2:"
 
+msgid "Video #3:"
+msgstr "Відеокарта 3:"
+
+msgid "Video #4:"
+msgstr "Відеокарта 4:"
+
 msgid "Monitor"
 msgstr "Монітор"
 
@@ -769,7 +775,7 @@ msgid "FM synth driver:"
 msgstr "Драйвер FM-синтезатора:"
 
 msgid "C/MS synth driver:"
-msgstr ""
+msgstr "Драйвер синтезатора C/MS:"
 
 msgid "Nuked (more accurate)"
 msgstr "Nuked (точніший)"
@@ -778,10 +784,10 @@ msgid "YMFM (faster)"
 msgstr "YMFM (швидший)"
 
 msgid "SAASound (more accurate)"
-msgstr ""
+msgstr "SAASound (точніший)"
 
 msgid "Legacy"
-msgstr ""
+msgstr "Застарілий"
 
 msgid "FM Radio Stations"
 msgstr "Радіостанції FM"
@@ -871,37 +877,37 @@ msgstr "Інтерфейс MKE/Panasonic (Creative)"
 msgid "IDE controller"
 msgstr "Контролер IDE"
 
-msgid "IDE Controller (Dual-Channel)"
+msgid "IDE controller (dual-channel)"
 msgstr "Контролер IDE (двоканальний)"
 
-msgid "PC/AT IDE Controller"
+msgid "PC/AT IDE controller"
 msgstr "Контролер IDE PC/AT"
 
-msgid "PC/AT IDE Controller (Dual-Channel)"
+msgid "PC/AT IDE controller (dual-channel)"
 msgstr "Контролер IDE PC/AT (двоканальний)"
 
-msgid "PC/AT XTIDE (Primary Only)"
+msgid "PC/AT XTIDE (primary only)"
 msgstr "PC/AT XTIDE (лише первинний канал)"
 
-msgid "PS/2 AT XTIDE (1.1.5) (Primary Only)"
+msgid "PS/2 AT XTIDE (1.1.5) (primary only)"
 msgstr "PS/2 AT XTIDE (1.1.5) (лише первинний канал)"
 
-msgid "CMD PCI-0646 (Tertiary and Quaternary)"
+msgid "CMD PCI-0646 (tertiary and quaternary)"
 msgstr "CMD PCI-0646 (третинний і четвертинний)"
 
-msgid "CMD PCI-0648 (Tertiary and Quaternary)"
+msgid "CMD PCI-0648 (tertiary and quaternary)"
 msgstr "CMD PCI-0648 (третинний і четвертинний)"
 
-msgid "CMD PCI-0649 (Tertiary and Quaternary)"
+msgid "CMD PCI-0649 (tertiary and quaternary)"
 msgstr "CMD PCI-0649 (третинний і четвертинний)"
 
-msgid "McIDE Controller"
+msgid "McIDE controller"
 msgstr "Контролер McIDE"
 
-msgid "Tertiary IDE Controller"
+msgid "Tertiary IDE controller"
 msgstr "Третинний контролер IDE"
 
-msgid "Quaternary IDE Controller"
+msgid "Quaternary IDE controller"
 msgstr "Четвертинний контролер IDE"
 
 msgid "Hard disk controllers"
@@ -1785,6 +1791,9 @@ msgstr "Ініціалізувати перемикач пам'яті при з�
 
 msgid "Onboard 26K sound (SW7)"
 msgstr "Вбудований 26K-звук (SW7)"
+
+msgid "Onboard: %1"
+msgstr "Вбудований: %1"
 
 msgid "Floppy port switching (SW3-1)"
 msgstr "Перемикання порту дисковода гнучких дисків (SW3-1)"
@@ -6130,10 +6139,10 @@ msgid "Debug: draw a marker tile at the frame origin"
 msgstr ""
 
 msgid "Logging"
-msgstr ""
+msgstr "Запис у журнал"
 
 msgid "Summary and speed every 100 frames"
-msgstr ""
+msgstr "Зведення та прискорити кожні 100 кадрів"
 
 msgid "Every render and interrupt"
 msgstr "Кожні рендер та переривання"
@@ -6212,9 +6221,6 @@ msgstr "Лінійна інтерполяція (200-рядкова графік
 msgid "0% (black)"
 msgstr "0% (чорний)"
 
-msgid "OpenAL Soft on %1"
-msgstr "OpenAL Soft на %1"
-
 msgid "Hardware Monitor"
 msgstr "Монітор апаратного обладнання"
 
@@ -6250,27 +6256,6 @@ msgstr "Переривання каналу 3 (COM3)"
 
 msgid "Channel 3 (COM3) bit rate"
 msgstr "Швидкість передачі даних каналу 3 (COM3)"
-
-msgid "INT0 (IRQ 3)"
-msgstr ""
-
-msgid "INT1 (IRQ 5)"
-msgstr ""
-
-msgid "INT2 (IRQ 6)"
-msgstr ""
-
-msgid "INT3 (IRQ 9)"
-msgstr ""
-
-msgid "INT41 (IRQ 10)"
-msgstr ""
-
-msgid "INT5 (IRQ 12)"
-msgstr ""
-
-msgid "INT6 (IRQ 13)"
-msgstr ""
 
 msgid "75 bps"
 msgstr "75 біт/c"
