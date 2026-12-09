@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-09 13:13+0000\n"
+"PO-Revision-Date: 2026-12-09 13:14+0000\n"
 "Last-Translator: Broifonn_9 <molodchina812@gmail.com>\n"
 "Language-Team: Ukrainian <https://weblate.86box.net/projects/86box/86box/uk/>"
 "\n"
@@ -6221,16 +6221,16 @@ msgid "Hardware Monitor"
 msgstr "Монітор апаратного обладнання"
 
 msgid "Generic"
-msgstr ""
+msgstr "Звичайний"
 
 msgid "RS-MIDI Sound Module"
-msgstr ""
+msgstr "Звуковий модуль RS-MIDI"
 
 msgid "Computer interface"
-msgstr ""
+msgstr "Інтерфейс комп'ютера"
 
 msgid "Any bit rate"
-msgstr ""
+msgstr "Будь-яка швидкість передачі даних"
 
 msgid "PC-1 (31250 bps, NEC PC-9800)"
 msgstr ""
