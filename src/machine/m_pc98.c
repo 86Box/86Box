@@ -286,6 +286,7 @@ pc98_configure_ram_map(pc98_model_t model)
 }
 
 #define PC98_SIMM_ROWS 10u
+#define PC98_SIMM_EXEC_MAPS 255u
 
 typedef struct pc98_mb_t {
     i8255_t        ppi_sys;
@@ -328,6 +329,7 @@ typedef struct pc98_mb_t {
     int           simm_decoding;
     int           simm_reset; /* no row written since power-on */
     mem_mapping_t simm_map;
+    mem_mapping_t simm_exec[PC98_SIMM_EXEC_MAPS];
 
     uint8_t dma_access_ctrl;
     uint8_t dma_ext_ctrl;
@@ -3511,7 +3513,7 @@ pc98_bx4_cfg_out(uint16_t port, uint8_t val, void *priv)
  * read FFh and POST printed MEMORY ERROR 0004000000.
  */
 #define PC98_SIMM_MAX_BANK 0x01000000u
-#define PC98_SIMM_TOP      0x10000000u
+#define PC98_SIMM_TOP      ((PC98_SIMM_EXEC_MAPS + 1u) << 20)
 
 static uint32_t
 pc98_simm_pow2_floor(uint32_t v)
@@ -3563,16 +3565,16 @@ pc98_simm_set_flat(pc98_mb_t *d)
 static int
 pc98_simm_is_flat(const pc98_mb_t *d)
 {
-    for (unsigned n = 0; n < PC98_SIMM_ROWS; n++) {
-        if (n < d->simm_banks) {
-            if ((d->simm_start[n] != (uint8_t) (d->simm_bank_base[n] >> 20)) ||
-                (d->simm_end[n] != (uint8_t) (((d->simm_bank_base[n] + d->simm_bank_size[n]) >> 20) - 1u)))
-                return 0;
-        } else if (d->simm_start[n] <= d->simm_end[n])
+    /* Unpopulated rows do not decode RAM, regardless of their register values. */
+    for (unsigned n = 0; n < d->simm_banks; n++) {
+        if ((d->simm_start[n] != (uint8_t) (d->simm_bank_base[n] >> 20)) ||
+            (d->simm_end[n] != (uint8_t) (((d->simm_bank_base[n] + d->simm_bank_size[n]) >> 20) - 1u)))
             return 0;
     }
     return 1;
 }
+
+static uint8_t *pc98_simm_ptr(const pc98_mb_t *d, uint32_t addr);
 
 static void
 pc98_simm_update(pc98_mb_t *d)
@@ -3589,6 +3591,21 @@ pc98_simm_update(pc98_mb_t *d)
             mem_mapping_disable(&d->simm_map);
             mem_mapping_enable(&ram_high_mapping);
         }
+    }
+    /* Row boundaries and bank wraps are MiB-aligned. Keep direct pointers
+       for each decoded MiB so instruction fetches and page-table walks use
+       the same RAM as the handlers, including during non-flat decoding. */
+    for (unsigned n = 0; n < PC98_SIMM_EXEC_MAPS; n++) {
+        mem_mapping_t *map = &d->simm_exec[n];
+        uint8_t *p = (decode && d->simm_fixed) ? pc98_simm_ptr(d, (n + 1u) << 20) : NULL;
+
+        if (p) {
+            if (map->exec != p)
+                mem_mapping_set_exec(map, p);
+            if (!map->enable)
+                mem_mapping_enable(map);
+        } else if (map->enable)
+            mem_mapping_disable(map);
     }
     flushmmucache();
 }
@@ -4244,6 +4261,12 @@ pc98_mb_init(const device_t *info)
                         pc98_simm_wb, pc98_simm_ww, pc98_simm_wl,
                         NULL, 0, d);
         mem_mapping_disable(&d->simm_map);
+        for (unsigned n = 0; n < PC98_SIMM_EXEC_MAPS; n++) {
+            mem_mapping_add(&d->simm_exec[n], (n + 1u) << 20, 0x00100000u,
+                            NULL, NULL, NULL, NULL, NULL, NULL,
+                            NULL, 0, d);
+            mem_mapping_disable(&d->simm_exec[n]);
+        }
     }
     d->host_keyboard_layout = machine_get_config_int("host_keyboard_layout");
     /* VX factory DIP defaults.  In particular SW2 bit 1 must be 1: a zero
