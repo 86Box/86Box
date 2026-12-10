@@ -1177,6 +1177,8 @@ typedef struct rage128_t {
 
     /* Video capture engine state, private to vid_ati_rage128_cap.c. */
     struct rage128_vcap_t *vcap;
+    /* MPP general-purpose port state, private to vid_ati_rage128_mpp.c. */
+    struct rage128_mpp_t *mpp;
     /* The All-In-Wonder 128 board's TV parts, private to
        vid_ati_rage128_aiw.c; NULL on every other board. */
     struct rage128_aiw_t *aiw;
@@ -2498,6 +2500,21 @@ extern void rage128_vcap_close(rage128_t *dev);
 extern void rage128_vcap_reset(rage128_t *dev);
 extern int  rage128_vcap_reg_read(rage128_t *dev, uint32_t off, uint32_t *val);
 extern int  rage128_vcap_reg_write(rage128_t *dev, uint32_t off, uint32_t val, uint32_t mask);
+
+/* vid_ati_rage128_mpp.c: MPP general-purpose port. A board with a part
+   on the port attaches it with rage128_mpp_attach; the part sees one
+   byte per bus cycle at an 8-bit port address and its callbacks run with
+   the port's lock held. */
+typedef uint8_t (*rage128_mpp_read_t)(void *priv, uint8_t port);
+typedef void (*rage128_mpp_write_t)(void *priv, uint8_t port, uint8_t val);
+extern void rage128_mpp_init(rage128_t *dev);
+extern void rage128_mpp_close(rage128_t *dev);
+extern void rage128_mpp_reset(rage128_t *dev);
+extern void rage128_mpp_attach(rage128_t *dev, rage128_mpp_read_t read,
+                               rage128_mpp_write_t write, void *priv);
+extern void rage128_mpp_detach(rage128_t *dev);
+extern int  rage128_mpp_reg_read(rage128_t *dev, uint32_t off, uint32_t *val);
+extern int  rage128_mpp_reg_write(rage128_t *dev, uint32_t off, uint32_t val, uint32_t mask);
 
 /* vid_ati_rage128_aiw.c: the All-In-Wonder 128 board's decoder, tuner and
    audio parts. rage128_aiw_audio_input says which sound the board's audio

@@ -42,6 +42,8 @@ set(R128_DEVICE_SOURCES
     ${R128_SRC}/video/vid_ati_rage128_bm.c
     ${R128_SRC}/video/vid_ati_rage128_cap.c
     ${R128_SRC}/video/vid_ati_rage128_aiw.c
+    ${R128_SRC}/video/vid_ati_rage128_mpp.c
+    ${R128_SRC}/video/vid_ati_impactv2.c
     ${R128_SRC}/video/vid_bt829.c
     ${R128_SRC}/video/vid_philips_tuner.c
     ${R128_SRC}/video/vid_tda9850.c

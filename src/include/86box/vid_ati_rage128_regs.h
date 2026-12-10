@@ -304,6 +304,24 @@
 #define RAGE128_GPIO_MONID_MASK_DDC_CLK (1 << 26) /* MONID2_MASK, 1 = gpio on */
 #define RAGE128_GPIO_MONID_MASK_DDC_DAT (1 << 25) /* MONID1_MASK, 1 = gpio on */
 
+/* MPP general-purpose port: the chip's master for a peripheral on the
+   multimedia peripheral port (vid_ati_rage128_mpp.c). Field layout from
+   the Multimedia Registers supplement, pages MPP_GP_ADDR, MPP_GP_DATA,
+   MPP_GP_CONFIG and MPP_GP_STROBE_SEQ; every field defaults to 0. */
+#define RAGE128_MPP_GP_ADDR           0x0078
+#define RAGE128_MPP_GP_DATA           0x007c
+#define RAGE128_MPP_GP_CONFIG         0x01c8
+#define RAGE128_MPP_GP_STROBE_SEQ     0x01cc
+#define RAGE128_MPP_GP_ADDR_MASK      0x0000ffff /* MPP_GP_AD [15:0] */
+#define RAGE128_MPP_GP_STROBE_MASK    0x0000ffff /* STB_GP_0_SEQ, STB_GP_1_SEQ */
+#define RAGE128_MPP_GP_AUTO_INC_SHIFT 20         /* MPP_GP_AUTO_INC_EN [21:20] */
+#define RAGE128_MPP_GP_AUTO_INC_FULL  2          /* the whole address counts */
+#define RAGE128_MPP_GP_AUTO_INC_LS2   3          /* only address bits 1:0 count */
+#define RAGE128_MPP_GP_BUF_MODE_SHIFT 26         /* MPP_GP_BUFFER_MODE [27:26] */
+#define RAGE128_MPP_GP_BUF_MODE_READ  1          /* read prefetch */
+#define RAGE128_MPP_GP_PWR_DOWN       0x40000000 /* [30] W: BUS_PWR_DOWN_AK, R: BUS_PWR_DOWN */
+#define RAGE128_MPP_GP_EN             0x80000000 /* [31] MPP_GP_EN */
+
 /* AMCGPIO: 26 pads of the AMC (multimedia connector) used as
    general-purpose I/O. Each MASK bit makes the same bit of A and EN
    take effect, an EN bit of 1 makes the pad an output driving its A

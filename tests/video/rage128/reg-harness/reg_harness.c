@@ -21475,6 +21475,347 @@ vectors_aiw(rage128_t *dev)
     harness_vin_frame = NULL;
 }
 
+/* The MPP general-purpose port (vid_ati_rage128_mpp.c) and, on the
+   All-In-Wonder 128, the ImpacTV2 TV encoder on it (vid_ati_impactv2.c).
+   Each access form copies a client: ATI's Windows 98 display driver
+   (byte writes of the address, a byte read-modify-write of
+   MPP_GP_CONFIG byte 3 to enter and leave read prefetch), the board's
+   video BIOS (16-bit writes of MPP_GP_CONFIG, auto-increment) and ATI's
+   miniVDD (dword writes). GEN_STATUS MPP_GP_RDY must read idle at every
+   wait, as the clients poll it.
+
+   With mpp_vbios_route set, the accesses take the video BIOS's own
+   routes: MPP_GP_ADDR, MPP_GP_DATA and GEN_STATUS through the I/O BAR,
+   and the 16-bit halves of MPP_GP_CONFIG and MPP_GP_STROBE_SEQ through a
+   dword write of MM_INDEX, then a word write at MM_DATA plus the low
+   address bits (c000:5126) or a dword read of MM_DATA shifted down by
+   them (c000:5162, c000:5177). Otherwise every access is direct
+   memory-mapped. */
+static int mpp_busy_seen;
+static int mpp_vbios_route;
+
+static uint16_t
+mpp_io_port(rage128_t *dev, uint32_t off)
+{
+    return (uint16_t) (dev->io_base + off);
+}
+
+static void
+mpp_wb(rage128_t *dev, uint32_t off, uint8_t val)
+{
+    if (mpp_vbios_route)
+        rage128_io_outb(mpp_io_port(dev, off), val, dev);
+    else
+        rage128_mmio_writeb(dev->mmio_base + off, val, dev);
+}
+
+static void
+mpp_ww(rage128_t *dev, uint32_t off, uint16_t val)
+{
+    if (mpp_vbios_route) {
+        rage128_io_outl(mpp_io_port(dev, RAGE128_MM_INDEX), off, dev);
+        rage128_io_outw(mpp_io_port(dev, RAGE128_MM_DATA + (off & 3)), val, dev);
+    } else
+        rage128_mmio_writew(dev->mmio_base + off, val, dev);
+}
+
+static uint8_t
+mpp_rb(rage128_t *dev, uint32_t off)
+{
+    if (mpp_vbios_route)
+        return rage128_io_inb(mpp_io_port(dev, off), dev);
+    return rage128_mmio_readb(dev->mmio_base + off, dev);
+}
+
+static uint16_t
+mpp_rw(rage128_t *dev, uint32_t off)
+{
+    if (mpp_vbios_route) {
+        rage128_io_outl(mpp_io_port(dev, RAGE128_MM_INDEX), off, dev);
+        return (uint16_t) (rage128_io_inl(mpp_io_port(dev, RAGE128_MM_DATA), dev) >> ((off & 3) * 8));
+    }
+    return rage128_mmio_readw(dev->mmio_base + off, dev);
+}
+
+static void
+mpp_wait(rage128_t *dev)
+{
+    uint32_t st = mpp_vbios_route ? rage128_io_inw(mpp_io_port(dev, RAGE128_GEN_STATUS), dev)
+                                  : rd(dev, RAGE128_GEN_STATUS);
+
+    if (st & 2)
+        mpp_busy_seen++;
+}
+
+/* Driver: setup, port read, port write (ATI2I9AA.DLL 1088:0000, 06a6, 059e). */
+static void
+mpp_drv_setup(rage128_t *dev)
+{
+    wr(dev, RAGE128_MPP_GP_CONFIG, (rd(dev, RAGE128_MPP_GP_CONFIG) & 0x300c4008u) | 0x8003f4b0u);
+    wr(dev, RAGE128_MPP_GP_STROBE_SEQ, 0x00008387u);
+}
+
+static uint8_t
+mpp_drv_read(rage128_t *dev, uint8_t port)
+{
+    mpp_drv_setup(dev);
+    mpp_wait(dev);
+    mpp_wb(dev, RAGE128_MPP_GP_ADDR, port);
+    mpp_wb(dev, RAGE128_MPP_GP_CONFIG + 3, (mpp_rb(dev, RAGE128_MPP_GP_CONFIG + 3) & 0xf3) | 0x04);
+    mpp_wait(dev);
+    mpp_wb(dev, RAGE128_MPP_GP_CONFIG + 3, mpp_rb(dev, RAGE128_MPP_GP_CONFIG + 3) & 0xf3);
+    return (uint8_t) rd(dev, RAGE128_MPP_GP_DATA);
+}
+
+static void
+mpp_drv_write(rage128_t *dev, uint8_t port, uint8_t val)
+{
+    mpp_drv_setup(dev);
+    mpp_wait(dev);
+    mpp_wb(dev, RAGE128_MPP_GP_CONFIG + 3, mpp_rb(dev, RAGE128_MPP_GP_CONFIG + 3) & 0xf3);
+    mpp_wb(dev, RAGE128_MPP_GP_ADDR, port);
+    wr(dev, RAGE128_MPP_GP_DATA, val);
+}
+
+static void
+mpp_drv_reg_write(rage128_t *dev, uint8_t index, uint32_t v)
+{
+    mpp_drv_write(dev, 0x08, index);
+    for (int b = 0; b < 4; b++)
+        mpp_drv_write(dev, 0x18 + b, (uint8_t) (v >> (b * 8)));
+}
+
+static uint32_t
+mpp_drv_reg_read(rage128_t *dev, uint8_t index)
+{
+    uint32_t v;
+
+    mpp_drv_write(dev, 0x08, index);
+    v = (uint32_t) mpp_drv_read(dev, 0x19) << 8;
+    v |= (uint32_t) mpp_drv_read(dev, 0x1b) << 24;
+    v |= (uint32_t) mpp_drv_read(dev, 0x1a) << 16;
+    v |= mpp_drv_read(dev, 0x18);
+    return v;
+}
+
+/* Video BIOS: config, wait, register write and read with auto-increment
+   (c000:8fdf, 8fbb, 901f, 906d), and the chip probe (9f9d). The wait
+   rewrites the config high word, with MPP_GP_EN set, then restores it. */
+static void
+mpp_bios_wait(rage128_t *dev)
+{
+    uint16_t hi = mpp_rw(dev, RAGE128_MPP_GP_CONFIG + 2);
+
+    mpp_ww(dev, RAGE128_MPP_GP_CONFIG + 2, hi | 0x8000);
+    mpp_wait(dev);
+    mpp_ww(dev, RAGE128_MPP_GP_CONFIG + 2, hi);
+}
+
+static void
+mpp_bios_cfg(rage128_t *dev)
+{
+    mpp_bios_wait(dev);
+    mpp_ww(dev, RAGE128_MPP_GP_CONFIG + 2, 0x8023);
+    mpp_ww(dev, RAGE128_MPP_GP_CONFIG, 0x8cb0);
+    mpp_ww(dev, RAGE128_MPP_GP_STROBE_SEQ, 0x8387);
+}
+
+static void
+mpp_bios_index(rage128_t *dev, uint16_t index)
+{
+    mpp_bios_cfg(dev);
+    mpp_wb(dev, RAGE128_MPP_GP_ADDR, 0x08);
+    mpp_wb(dev, RAGE128_MPP_GP_DATA, (uint8_t) index);
+    mpp_bios_wait(dev);
+    mpp_wb(dev, RAGE128_MPP_GP_DATA, (uint8_t) (index >> 8));
+}
+
+static void
+mpp_bios_reg_write(rage128_t *dev, uint16_t index, uint32_t v)
+{
+    mpp_bios_index(dev, index);
+    mpp_bios_wait(dev);
+    mpp_wb(dev, RAGE128_MPP_GP_ADDR, 0x18);
+    for (int b = 0; b < 4; b++) {
+        if (b)
+            mpp_bios_wait(dev);
+        mpp_wb(dev, RAGE128_MPP_GP_DATA, (uint8_t) (v >> (b * 8)));
+    }
+}
+
+static uint32_t
+mpp_bios_reg_read(rage128_t *dev, uint16_t index)
+{
+    uint32_t v = 0;
+
+    mpp_bios_index(dev, index);
+    mpp_bios_cfg(dev);
+    mpp_wb(dev, RAGE128_MPP_GP_ADDR, 0x18);
+    mpp_ww(dev, RAGE128_MPP_GP_CONFIG + 2, mpp_rw(dev, RAGE128_MPP_GP_CONFIG + 2) | 0x0400);
+    for (int b = 0; b < 3; b++) {
+        mpp_bios_wait(dev);
+        v |= (uint32_t) mpp_rb(dev, RAGE128_MPP_GP_DATA) << (b * 8);
+    }
+    mpp_bios_wait(dev);
+    mpp_ww(dev, RAGE128_MPP_GP_CONFIG + 2, mpp_rw(dev, RAGE128_MPP_GP_CONFIG + 2) & 0xfbff);
+    v |= (uint32_t) mpp_rb(dev, RAGE128_MPP_GP_DATA) << 24;
+    return v;
+}
+
+/* The probe leaves read prefetch with an OR of FBFFh, not an AND
+   (c000:9fc8): the high word becomes FFFFh, bus master read mode, which
+   starts no cycle, so MPP_GP_DATA still holds the byte fetched on entry. */
+static uint8_t
+mpp_bios_probe(rage128_t *dev, uint8_t port)
+{
+    mpp_bios_cfg(dev);
+    mpp_wb(dev, RAGE128_MPP_GP_ADDR, port);
+    mpp_ww(dev, RAGE128_MPP_GP_CONFIG + 2, mpp_rw(dev, RAGE128_MPP_GP_CONFIG + 2) | 0x0400);
+    mpp_bios_wait(dev);
+    mpp_ww(dev, RAGE128_MPP_GP_CONFIG + 2, mpp_rw(dev, RAGE128_MPP_GP_CONFIG + 2) | 0xfbff);
+    mpp_bios_wait(dev);
+    return mpp_rb(dev, RAGE128_MPP_GP_DATA);
+}
+
+/* miniVDD READ8 (ATI2VXAA.VXD 0x10014e50): dword writes only. */
+static uint8_t
+mpp_vxd_read(rage128_t *dev, uint8_t port)
+{
+    uint32_t keep = rd(dev, RAGE128_MPP_GP_CONFIG) & 0x4000u;
+    uint8_t  b;
+
+    mpp_wait(dev);
+    wr(dev, RAGE128_MPP_GP_CONFIG, keep | 0x800faeb0u);
+    wr(dev, RAGE128_MPP_GP_ADDR, port);
+    wr(dev, RAGE128_MPP_GP_STROBE_SEQ, 0x8387u);
+    wr(dev, RAGE128_MPP_GP_CONFIG, keep | 0x840faeb0u);
+    mpp_wait(dev);
+    wr(dev, RAGE128_MPP_GP_CONFIG, keep | 0x800faeb0u);
+    b = (uint8_t) rd(dev, RAGE128_MPP_GP_DATA);
+    wr(dev, RAGE128_MPP_GP_CONFIG, rd(dev, RAGE128_MPP_GP_CONFIG) & 0x7fffffffu);
+    return b;
+}
+
+static void
+vectors_mpp_aiw(rage128_t *dev)
+{
+    static const uint8_t quiet[] = { 0x0f, 0x23, 0x27, 0x0a, 0x40, 0x41 };
+    char                 name[80];
+
+    mpp_busy_seen = 0;
+    check32("aiw mpp: driver probe reads chip ID 1Bh at port 0Bh", mpp_drv_read(dev, 0x0b), 0x1b);
+    check32("aiw mpp: MPP_GP_ADDR reads back the port", rd(dev, RAGE128_MPP_GP_ADDR), 0x0b);
+    check32("aiw mpp: video BIOS probe reads 1Bh", mpp_bios_probe(dev, 0x0b), 0x1b);
+    check32("aiw mpp: probe leaves MPP_GP_CONFIG high word FFFFh less bit 30",
+            rd(dev, RAGE128_MPP_GP_CONFIG) >> 16, 0xbfff);
+    mpp_vbios_route = 1;
+    check32("aiw mpp: video BIOS probe via I/O BAR and MM_INDEX reads 1Bh", mpp_bios_probe(dev, 0x0b), 0x1b);
+    check32("aiw mpp: same route, port 0Fh reads 0", mpp_bios_probe(dev, 0x0f), 0x00);
+    mpp_vbios_route = 0;
+    /* mach64 driver form: read prefetch selected first, then each new
+       address starts the read (atimach64i2c.c ATIMach64ImpacTVProbe). */
+    wr(dev, RAGE128_MPP_GP_CONFIG, 0x8003f4b0u | 0x04000000u);
+    wr(dev, RAGE128_MPP_GP_ADDR, 0x23);
+    check32("aiw mpp: mach64 form, address write in prefetch reads 23h = 0", rd(dev, RAGE128_MPP_GP_DATA) & 0xff, 0x00);
+    wr(dev, RAGE128_MPP_GP_ADDR, 0x0b);
+    check32("aiw mpp: mach64 form, address write in prefetch reads 1Bh", rd(dev, RAGE128_MPP_GP_DATA) & 0xff, 0x1b);
+    wr(dev, RAGE128_MPP_GP_CONFIG, 0x8003f4b0u);
+    /* Auto-increment mode 3 counts only address bits 1:0. */
+    wr(dev, RAGE128_MPP_GP_CONFIG, 0x8003f4b0u | (3u << 20));
+    wr(dev, RAGE128_MPP_GP_ADDR, 0x1b);
+    wr(dev, RAGE128_MPP_GP_DATA, 0x08);
+    check32("aiw mpp: auto-increment mode 3 wraps 1Bh to 18h", rd(dev, RAGE128_MPP_GP_ADDR), 0x18);
+    /* A data write outside the normal buffer mode sends nothing. */
+    mpp_drv_write(dev, 0x08, 0x12);
+    wr(dev, RAGE128_MPP_GP_CONFIG, 0x8003f4b0u | (2u << 26));
+    wr(dev, RAGE128_MPP_GP_ADDR, 0x08);
+    wr(dev, RAGE128_MPP_GP_DATA, 0x34);
+    check32("aiw mpp: data write in a bus master mode keeps the register", rd(dev, RAGE128_MPP_GP_DATA), 0x34);
+    wr(dev, RAGE128_MPP_GP_CONFIG, 0x8003f4b0u);
+    check32("aiw mpp: ... and sends no cycle (index still 12h)", mpp_drv_read(dev, 0x08), 0x12);
+    check32("aiw mpp: miniVDD read reads 1Bh", mpp_vxd_read(dev, 0x0b), 0x1b);
+    for (unsigned i = 0; i < sizeof(quiet); i++) {
+        snprintf(name, sizeof(name), "aiw mpp: port %02Xh reads 0 (not 54h)", quiet[i]);
+        check32(name, mpp_drv_read(dev, quiet[i]), 0x00);
+    }
+    mpp_drv_write(dev, 0x0b, 0x55);
+    check32("aiw mpp: chip ID port ignores a write", mpp_drv_read(dev, 0x0b), 0x1b);
+
+    /* Indexed registers, each client's way. */
+    mpp_drv_reg_write(dev, 0x12, 0x12345678u);
+    check32("aiw mpp: driver indexed write, driver read", mpp_drv_reg_read(dev, 0x12), 0x12345678u);
+    check32("aiw mpp: driver indexed write, video BIOS read", mpp_bios_reg_read(dev, 0x12), 0x12345678u);
+    check32("aiw mpp: BIOS read leaves the address 4 ports on", rd(dev, RAGE128_MPP_GP_ADDR), 0x1c);
+    mpp_bios_reg_write(dev, 0x31, 0xcafef00du);
+    check32("aiw mpp: BIOS write auto-increments to port 1Ch", rd(dev, RAGE128_MPP_GP_ADDR), 0x1c);
+    check32("aiw mpp: video BIOS write, video BIOS read", mpp_bios_reg_read(dev, 0x31), 0xcafef00du);
+    check32("aiw mpp: video BIOS write, driver read", mpp_drv_reg_read(dev, 0x31), 0xcafef00du);
+    mpp_bios_reg_write(dev, 0x200, 0xffffffffu);
+    check32("aiw mpp: index 200h holds no register", mpp_bios_reg_read(dev, 0x200), 0);
+    /* The driver sends only the index's low byte: put the high byte back
+       to 0, as the video BIOS leaves it. */
+    mpp_bios_index(dev, 0x0000);
+
+    /* Timing FIFO through the host read/write control (62h), host write
+       data (61h) and host read data (60h) registers. */
+    mpp_drv_reg_write(dev, 0x61, 0xa5a51234u);
+    mpp_drv_reg_write(dev, 0x62, 0x105);
+    mpp_drv_reg_write(dev, 0x62, 0x4105);
+    check32("aiw mpp: FIFO WT sets WT_ACK", mpp_drv_reg_read(dev, 0x62), 0xc105);
+    mpp_drv_reg_write(dev, 0x62, 0);
+    check32("aiw mpp: writing 0 clears WT_ACK", mpp_drv_reg_read(dev, 0x62), 0);
+    mpp_drv_reg_write(dev, 0x62, 0x1105);
+    check32("aiw mpp: FIFO RD sets RD_ACK", mpp_drv_reg_read(dev, 0x62), 0x3105);
+    check32("aiw mpp: FIFO RD returns the word written", mpp_drv_reg_read(dev, 0x60), 0xa5a51234u);
+    mpp_drv_reg_write(dev, 0x62, 0);
+    check32("aiw mpp: writing 0 clears RD_ACK", mpp_drv_reg_read(dev, 0x62), 0);
+    mpp_drv_reg_write(dev, 0x60, 0);
+    check32("aiw mpp: HOST_READ_DATA ignores a write", mpp_drv_reg_read(dev, 0x60), 0xa5a51234u);
+    mpp_drv_reg_write(dev, 0x62, 0x11ff);
+    mpp_drv_reg_write(dev, 0x62, 0);
+    check32("aiw mpp: FIFO RD of an unwritten word reads 0", mpp_drv_reg_read(dev, 0x60), 0);
+
+    /* TV_DAC_CNTL CMPOUT: no TV set; SYNC_LOCK_CNTL bit 20 finished. */
+    mpp_drv_reg_write(dev, 0xa0, 0x133);
+    check32("aiw mpp: TV_DAC_CNTL CMPOUT reads 0", mpp_drv_reg_read(dev, 0xa0), 0x113);
+    mpp_drv_reg_write(dev, 0xa0, 0x111);
+    check32("aiw mpp: TV_DAC_CNTL keeps the other bits", mpp_drv_reg_read(dev, 0xa0), 0x111);
+    mpp_drv_reg_write(dev, 0x41, 0x00300000u);
+    check32("aiw mpp: SYNC_LOCK_CNTL bit 20 reads 0", mpp_drv_reg_read(dev, 0x41), 0x00200000u);
+    check32("aiw mpp: GEN_STATUS MPP_GP_RDY never busy", (uint32_t) mpp_busy_seen, 0);
+
+    /* No cycle with MPP_GP_EN clear. */
+    wr(dev, RAGE128_MPP_GP_CONFIG, 0);
+    wr(dev, RAGE128_MPP_GP_DATA, 0);
+    wr(dev, RAGE128_MPP_GP_ADDR, 0x0b);
+    wr(dev, RAGE128_MPP_GP_CONFIG, 0x04000000u);
+    check32("aiw mpp: no read cycle with MPP_GP_EN clear", rd(dev, RAGE128_MPP_GP_DATA), 0);
+    wr(dev, RAGE128_MPP_GP_CONFIG, 0);
+}
+
+/* Every board: the port registers keep their fields; only the AIW has a
+   part on the bus. */
+static void
+vectors_mpp_regs(rage128_t *dev, const char *board, int has_itv)
+{
+    char name[96];
+
+    snprintf(name, sizeof(name), "%s mpp: port 0Bh reads %s", board, has_itv ? "1Bh" : "0, empty bus");
+    check32(name, mpp_drv_read(dev, 0x0b), has_itv ? 0x1b : 0x00);
+    snprintf(name, sizeof(name), "%s mpp: MPP_GP_CONFIG keeps all but bit 30", board);
+    wr(dev, RAGE128_MPP_GP_CONFIG, 0xffffffffu);
+    check32(name, rd(dev, RAGE128_MPP_GP_CONFIG), 0xbfffffffu);
+    snprintf(name, sizeof(name), "%s mpp: MPP_GP_STROBE_SEQ keeps 15:0", board);
+    wr(dev, RAGE128_MPP_GP_STROBE_SEQ, 0xffffffffu);
+    check32(name, rd(dev, RAGE128_MPP_GP_STROBE_SEQ), 0x0000ffffu);
+    snprintf(name, sizeof(name), "%s mpp: MPP_GP_ADDR keeps 15:0", board);
+    wr(dev, RAGE128_MPP_GP_ADDR, 0xffffffffu);
+    check32(name, rd(dev, RAGE128_MPP_GP_ADDR), 0x0000ffffu);
+    wr(dev, RAGE128_MPP_GP_CONFIG, 0);
+    wr(dev, RAGE128_MPP_GP_STROBE_SEQ, 0);
+    wr(dev, RAGE128_MPP_GP_ADDR, 0);
+}
+
 static void
 run_aiw(void)
 {
@@ -21487,6 +21828,8 @@ run_aiw(void)
     check32("aiw: two video input consumers attached", harness_vin_consumers - consumers0, 2);
     check32("aiw: two sound-in sources (TDA9850, audio-in)", harness_sound_in_sources - sources0, 2);
     vectors_aiw(dev);
+    vectors_mpp_aiw(dev);
+    vectors_mpp_regs(dev, "aiw", 1);
     close_dev(dev);
     check32("aiw: close detaches every consumer", harness_vin_consumers, consumers0);
     check32("aiw: close removes every sound-in source", harness_sound_in_sources, sources0);
@@ -21496,6 +21839,7 @@ run_aiw(void)
     check32("aiw: XPERT 128 has no Bt829 at 8Ah", aiw_probe(dev, 0x8a), RAGE128_I2C_DONE | RAGE128_I2C_NACK);
     check32("aiw: XPERT 128 attaches no consumer", harness_vin_consumers, consumers0);
     check32("aiw: XPERT 128 audio switch absent", rage128_aiw_audio_input(dev), RAGE128_AIW_AUDIO_NONE);
+    vectors_mpp_regs(dev, "xpert128", 0);
     close_dev(dev);
 }
 
@@ -21507,6 +21851,7 @@ run_amcgpio(void)
     harness_cfg_memory_mb = 32;
     dev = rage128_init(&ati_rage128_pro_device);
     vectors_amcgpio(dev);
+    vectors_mpp_regs(dev, "pro", 0);
     close_dev(dev);
 }
 

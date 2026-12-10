@@ -1176,7 +1176,11 @@ rage128_reg_read32(rage128_t *dev, uint32_t off)
             return dev->gen_reset_cntl;
         case RAGE128_GEN_STATUS:
             /* Read-only MPP bus status (RRG: GEN_STATUS, p. 3-201 /
-               PDF 219). The device has no MPP bus, so it reads idle, 0. */
+               PDF 219). MPP_GP_RDY reads 0, idle: the MPP port finishes
+               each bus cycle inside the register access that starts it
+               (vid_ati_rage128_mpp.c). The alternate register path and
+               the MPP interrupt are not modeled, so MPP_GP_ALT_RDY and
+               MPP_GP_INT_FLAG read 0 too. */
             return 0x00000000;
         case RAGE128_CONFIG_MEMSIZE:
             return dev->config_memsize;
@@ -1323,6 +1327,9 @@ rage128_reg_read32(rage128_t *dev, uint32_t off)
         /* Video capture engine (vid_ati_rage128_cap.c). */
         if (rage128_vcap_reg_read(dev, off, &v))
             return v;
+        /* MPP general-purpose port (vid_ati_rage128_mpp.c). */
+        if (rage128_mpp_reg_read(dev, off, &v))
+            return v;
     }
 
     /* Read-only copy of PCI configuration space (RRG: Description of
@@ -1380,6 +1387,7 @@ enum {
     RAGE128_WBLK_I2C,         /* hardware-assisted I2C master */
     RAGE128_WBLK_BM,          /* descriptor-list bus master */
     RAGE128_WBLK_VCAP,        /* video capture engine */
+    RAGE128_WBLK_MPP,         /* MPP general-purpose port */
     RAGE128_WBLK_NONE         /* no block claims the offset */
 };
 
@@ -1407,6 +1415,8 @@ rage128_wblk_write(rage128_t *dev, int blk, uint32_t off, uint32_t val, uint32_t
             return rage128_bm_reg_write(dev, off, val, mask);
         case RAGE128_WBLK_VCAP:
             return rage128_vcap_reg_write(dev, off, val, mask);
+        case RAGE128_WBLK_MPP:
+            return rage128_mpp_reg_write(dev, off, val, mask);
         default:
             return 0;
     }
@@ -1875,14 +1885,15 @@ rage128_reg_write(rage128_t *dev, uint32_t off, uint32_t val, uint32_t mask)
        that does not claim the offset changes nothing. So the owner of an
        offset is found at its first write, by offering that write to the
        blocks in a fixed order (display, overlay, subpicture, 2D, PM4,
-       3D, MPEG, I2C, bus master, video capture; the first claim wins),
-       and remembered, and later writes go straight to it instead of
-       past every block before it. The 3D context registers, most of a
-       game's command stream, would otherwise reach their handler only
-       after five others. An offset no block claims, the read-only copy of
-       configuration space among them, is remembered as such and the
-       write is dropped. Either thread can find an owner first; both
-       store the same block, so the entries are relaxed atomics. */
+       3D, MPEG, I2C, bus master, video capture, MPP port; the first
+       claim wins), and remembered, and later writes go straight to it
+       instead of past every block before it. The 3D context registers,
+       most of a game's command stream, would otherwise reach their
+       handler only after five others. An offset no block claims, the
+       read-only copy of configuration space among them, is remembered as
+       such and the write is dropped. Either thread can find an owner
+       first; both store the same block, so the entries are relaxed
+       atomics. */
     {
         uint32_t idx = off >> 2;
         int      blk = atomic_load_explicit(&dev->reg_wr_blk[idx], memory_order_relaxed);
@@ -2798,6 +2809,7 @@ rage128_reset(void *priv)
     rage128_i2c_reset(dev);
     rage128_bm_reset(dev);
     rage128_vcap_reset(dev);
+    rage128_mpp_reset(dev);
 
     rage128_vga_decode_update(dev);
 }
@@ -2900,9 +2912,12 @@ rage128_chip_init(const device_t *info, const rage128_chip_cfg_t *cfg)
     /* The video capture engine; a board with a decoder attaches it to
        the capture port after this (vid_ati_rage128_cap.c). */
     rage128_vcap_init(dev);
+    /* The MPP general-purpose port; a board with a part on it attaches
+       the part after this (vid_ati_rage128_mpp.c). */
+    rage128_mpp_init(dev);
     /* The All-In-Wonder 128 puts its decoder, tuner and audio decoder on
-       that I2C bus and its decoder on the capture port
-       (vid_ati_rage128_aiw.c). */
+       that I2C bus, its decoder on the capture port and its TV encoder on
+       the MPP port (vid_ati_rage128_aiw.c). */
     if (!cfg && info->local == RAGE128_BOARD_AIW128)
         rage128_aiw_init(dev);
 
@@ -3064,7 +3079,8 @@ rage128_chip_close(rage128_t *dev)
                      rage128_vga_in, NULL, NULL,
                      rage128_vga_out, NULL, NULL, dev);
     ddc_close(dev->ddc);
-    rage128_aiw_close(dev); /* its decoder off the capture port and the I2C bus first */
+    rage128_aiw_close(dev); /* its parts off the capture port, the I2C bus and the MPP port first */
+    rage128_mpp_close(dev);
     rage128_vcap_close(dev);
     rage128_i2c_close(dev);
     i2c_gpio_close(dev->i2c);

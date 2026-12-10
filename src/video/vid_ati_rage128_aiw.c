@@ -8,8 +8,8 @@
  *
  *          ATI Rage 128 Pro -- the All-In-Wonder 128 board's TV parts:
  *          the Bt829A video decoder, the FI1236 MK2 tuner, the TDA9850
- *          stereo decoder and the audio source switch, and how they are
- *          wired to the chip.
+ *          stereo decoder, the audio source switch and the ImpacTV2 TV
+ *          encoder, and how they are wired to the chip.
  *
  *          The three parts sit on the bus of the chip's hardware I2C
  *          master (vid_ati_rage128_i2c.c). The decoder's 8-bit pixel port
@@ -22,7 +22,8 @@
  *          input. The decoder's input multiplexer picks which picture it
  *          decodes; the decoder's output port bits pick which sound
  *          reaches the board's audio out, which is cabled to the sound
- *          cards' line in.
+ *          cards' line in. The TV encoder (vid_ati_impactv2.c) sits on
+ *          the chip's MPP port (vid_ati_rage128_mpp.c).
  *
  *          Relevant literature:
  *
@@ -66,6 +67,7 @@
 #include <86box/vid_bt829.h>
 #include <86box/vid_philips_tuner.h>
 #include <86box/vid_tda9850.h>
+#include <86box/vid_ati_impactv2.h>
 #include <86box/vid_ati_rage128.h>
 #include <86box/vid_ati_rage128_cap.h>
 
@@ -101,6 +103,7 @@ typedef struct rage128_aiw_t {
     bt829_t          bt;
     philips_tuner_t *tuner;
     tda9850_t       *tda;
+    impactv2_t      *itv;
 
     /* The tuner's output, and the connectors. */
     video_input_consumer_t    *tuner_vin;
@@ -328,6 +331,13 @@ rage128_aiw_init(rage128_t *dev)
        board's Bt829, CAP0_PORT_MODE_CNTL 0 and FCP_CNTL 101h
        (xf86-video-ati r128_video.c R128PutVideo). */
     rage128_vcap_attach(dev, RAGE128_VCAP_LANE_LOW, RAGE128_VCAP_CLK_PCLK, aiw_vcap_source, aiw);
+
+    /* The ImpacTV2 TV encoder on the chip's MPP port. ATI's display
+       driver and the board's video BIOS find it there by its chip ID at
+       port 0Bh (RE: ATI2I9AA.DLL 4.11 @1080:7a46;
+       RE: Rage128gl_aiw128pci_zerostate.VBI @c000:9f9d). */
+    aiw->itv = impactv2_init();
+    rage128_mpp_attach(dev, impactv2_mpp_read, impactv2_mpp_write, aiw->itv);
 }
 
 void
@@ -337,6 +347,8 @@ rage128_aiw_close(rage128_t *dev)
 
     if (!aiw)
         return;
+    rage128_mpp_detach(dev);
+    impactv2_close(aiw->itv);
     rage128_vcap_detach(dev, RAGE128_VCAP_LANE_LOW);
     sound_in_remove_source(aiw_line_audio, aiw);
     tda9850_close(aiw->tda);
