@@ -290,6 +290,23 @@ register fields come from the Bus Master Registers supplement and the
 descriptor layout and start sequence from the Software Development
 Guide.
 
+`vid_ati_rage128_cap.c` is the chip's video capture engine: two capture
+units, CAP0 and CAP1, that store fields from a video decoder on the
+board into the frame buffer, with CAP_INT_CNTL, CAP_INT_STATUS and the
+capture-active bits of GEN_INT_STATUS. A decoder model attaches to one
+byte lane of the capture port through `vid_ati_rage128_cap.h`; each lane
+then has a field timer that, at every field boundary, stores the field
+that ended into the buffer its unit picked and asks the decoder for the
+next one. A unit captures only while it is enabled, its FCP_CNTL clock
+select names the decoder's clock pad and VIDEOMUX_CNTL routes the lane.
+The buffer types and modes, the capture windows, one-shot capture of a
+field, the two packed YUV orders with signed chroma, BUF_STATUS and the
+interrupts are modeled; scaling, mirroring, VBI and ANC capture and the
+16-bit port are not. No board attaches a decoder yet, so on every
+shipped board the registers are storage and no timer runs. The fields
+come from the Multimedia Registers supplement and the programming model
+from the Video Capture programmer's guide supplement.
+
 `vid_ati_rage128_maxx.c` is the MAXX board: two chip instances plus the
 logic between them. The two chips share one monitor connector, and the
 chip documents do not describe the board logic that picks which chip's

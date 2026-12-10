@@ -855,7 +855,10 @@ static void    rage128_endian_apply(rage128_t *dev);
    its GEN_INT_STATUS bit set and released once none has. PCI interrupts
    are level-sensitive, so this is re-evaluated after every change to
    either register. pci_set_irq and pci_clear_irq drive INTA through the
-   irq_state shadow, as vid_ati_mach64.c does.
+   irq_state shadow, as vid_ati_mach64.c does. CAP0_INT_ACTIVE and
+   CAP1_INT_ACTIVE have no GEN_INT_CNTL enable: the capture engine sets
+   them only for an interrupt CAP_INT_CNTL enables, so either one drives
+   INTA by itself (vid_ati_rage128_cap.c).
 
    A type-0 or type-1 packet can write any register, these two among
    them, so the register changes also arrive from the CCE thread. The emulator's PCI and PIC interrupt code takes
@@ -873,8 +876,9 @@ rage128_gen_int_update(rage128_t *dev)
         return;
     }
     atomic_store(&dev->gen_int_stale, 0);
-    if (atomic_load(&dev->gen_int_cntl) & atomic_load(&dev->gen_int_status)
-        & RAGE128_GIC_SUPPORTED)
+    uint32_t st = atomic_load(&dev->gen_int_status);
+    if ((atomic_load(&dev->gen_int_cntl) & st & RAGE128_GIC_SUPPORTED)
+        || (st & RAGE128_GIS_CAP_ACTIVE))
         pci_set_irq(dev->pci_slot, PCI_INTA, &dev->irq_state);
     else
         pci_clear_irq(dev->pci_slot, PCI_INTA, &dev->irq_state);
@@ -1316,6 +1320,9 @@ rage128_reg_read32(rage128_t *dev, uint32_t off)
         /* Descriptor-list bus master (vid_ati_rage128_bm.c). */
         if (rage128_bm_reg_read(dev, off, &v))
             return v;
+        /* Video capture engine (vid_ati_rage128_cap.c). */
+        if (rage128_vcap_reg_read(dev, off, &v))
+            return v;
     }
 
     /* Read-only copy of PCI configuration space (RRG: Description of
@@ -1372,6 +1379,7 @@ enum {
     RAGE128_WBLK_MPEG,        /* MPEG-2 macroblock assist */
     RAGE128_WBLK_I2C,         /* hardware-assisted I2C master */
     RAGE128_WBLK_BM,          /* descriptor-list bus master */
+    RAGE128_WBLK_VCAP,        /* video capture engine */
     RAGE128_WBLK_NONE         /* no block claims the offset */
 };
 
@@ -1397,6 +1405,8 @@ rage128_wblk_write(rage128_t *dev, int blk, uint32_t off, uint32_t val, uint32_t
             return rage128_i2c_reg_write(dev, off, val, mask);
         case RAGE128_WBLK_BM:
             return rage128_bm_reg_write(dev, off, val, mask);
+        case RAGE128_WBLK_VCAP:
+            return rage128_vcap_reg_write(dev, off, val, mask);
         default:
             return 0;
     }
@@ -1865,11 +1875,11 @@ rage128_reg_write(rage128_t *dev, uint32_t off, uint32_t val, uint32_t mask)
        that does not claim the offset changes nothing. So the owner of an
        offset is found at its first write, by offering that write to the
        blocks in a fixed order (display, overlay, subpicture, 2D, PM4,
-       3D, MPEG, I2C, bus master; the first claim wins), and remembered,
-       and later writes go straight to it instead of past every block
-       before it. The 3D context registers, most of a game's command
-       stream, would otherwise reach their handler only after five
-       others. An offset no block claims, the read-only copy of
+       3D, MPEG, I2C, bus master, video capture; the first claim wins),
+       and remembered, and later writes go straight to it instead of
+       past every block before it. The 3D context registers, most of a
+       game's command stream, would otherwise reach their handler only
+       after five others. An offset no block claims, the read-only copy of
        configuration space among them, is remembered as such and the
        write is dropped. Either thread can find an owner first; both
        store the same block, so the entries are relaxed atomics. */
@@ -2773,6 +2783,7 @@ rage128_reset(void *priv)
     rage128_mpeg_reset(dev);
     rage128_i2c_reset(dev);
     rage128_bm_reset(dev);
+    rage128_vcap_reset(dev);
 
     rage128_vga_decode_update(dev);
 }
@@ -2872,6 +2883,9 @@ rage128_chip_init(const device_t *info, const rage128_chip_cfg_t *cfg)
     /* The multimedia I2C master's own bus, empty on every board
        (vid_ati_rage128_i2c.c). */
     rage128_i2c_init(dev);
+    /* The video capture engine; a board with a decoder attaches it to
+       the capture port after this (vid_ati_rage128_cap.c). */
+    rage128_vcap_init(dev);
 
     /* Rasterizer worker pool, size set by the render_threads option. The
        optional GPU backend draws the states it supports and hands the
@@ -3031,6 +3045,7 @@ rage128_chip_close(rage128_t *dev)
                      rage128_vga_in, NULL, NULL,
                      rage128_vga_out, NULL, NULL, dev);
     ddc_close(dev->ddc);
+    rage128_vcap_close(dev);
     rage128_i2c_close(dev);
     i2c_gpio_close(dev->i2c);
     svga_close(&dev->svga);

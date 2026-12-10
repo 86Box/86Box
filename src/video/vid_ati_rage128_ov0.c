@@ -165,15 +165,15 @@ ov0_double_buffered(rage128_t *dev)
    next field takes entry 0. With the software port selected
    (OV0_VID_PORT_SELECT 2) every field counts as a repeat field unless
    OV0_IGNORE_REPEAT_FIELD is set (Multimedia supplement:
-   OV0_AUTO_FLIP_CNTRL). The model has no capture engine, so its fields
-   always come from the register; on ports 0 and 1 they carry no repeat
-   flag, and they are submitted on any port, as the Windows 2000 driver
-   relies on when it flips buffer sets with the port field 0 (RE:
-   ati2dvaa.dll @23af6, @23d5f). Both are modeled. A new field moves the
-   pointer first and is shown with the entry it moves to, which
-   OV0_DEINT_PAT_PNTR then reads; the documents do not say whether the
-   step comes before or after the field is shown, so that order is
-   modeled. */
+   OV0_AUTO_FLIP_CNTRL). No capture unit drives the overlay's flips in
+   the model, so its fields always come from the register; on ports 0
+   and 1 they carry no repeat flag, and they are submitted on any port,
+   as the Windows 2000 driver relies on when it flips buffer sets with
+   the port field 0 (RE: ati2dvaa.dll @23af6, @23d5f). Both are
+   modeled. A new field moves the pointer first and is shown with the
+   entry it moves to, which OV0_DEINT_PAT_PNTR then reads; the documents
+   do not say whether the step comes before or after the field is
+   shown, so that order is modeled. */
 static void
 ov0_take_flip(rage128_t *dev)
 {

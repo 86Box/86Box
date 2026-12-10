@@ -1152,6 +1152,9 @@ typedef struct rage128_t {
     void    *mm_i2c;
     mutex_t *i2c_mtx;
 
+    /* Video capture engine state, private to vid_ati_rage128_cap.c. */
+    struct rage128_vcap_t *vcap;
+
     uint16_t pci_device_id;
     uint16_t pci_subsys_vendor; /* ADAPTER_ID (PCI config 0x2c): set from the ROM
                                    straps at reset, then by any write to the
@@ -2461,6 +2464,14 @@ extern void rage128_i2c_close(rage128_t *dev);
 extern void rage128_i2c_reset(rage128_t *dev);
 extern int  rage128_i2c_reg_read(rage128_t *dev, uint32_t off, uint32_t *val);
 extern int  rage128_i2c_reg_write(rage128_t *dev, uint32_t off, uint32_t val, uint32_t mask);
+
+/* vid_ati_rage128_cap.c: video capture engine. A decoder on the board
+   attaches through vid_ati_rage128_cap.h. */
+extern void rage128_vcap_init(rage128_t *dev);
+extern void rage128_vcap_close(rage128_t *dev);
+extern void rage128_vcap_reset(rage128_t *dev);
+extern int  rage128_vcap_reg_read(rage128_t *dev, uint32_t off, uint32_t *val);
+extern int  rage128_vcap_reg_write(rage128_t *dev, uint32_t off, uint32_t val, uint32_t mask);
 
 extern int  rage128_ov0_reg_read(rage128_t *dev, uint32_t off, uint32_t *val);
 extern int  rage128_ov0_reg_write(rage128_t *dev, uint32_t off, uint32_t val, uint32_t mask);

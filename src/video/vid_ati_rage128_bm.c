@@ -31,8 +31,8 @@
  *          once: 0, system memory to the frame buffer, and 1, the frame
  *          buffer to system memory. Both run here on the four VIP
  *          channels. The other triggers wait for a VIP or MPP device, and
- *          the capture and GUI channels feed blocks the device does not
- *          have, so those writes are kept and start nothing.
+ *          the capture and GUI channels are not modeled, so those writes
+ *          are kept and start nothing.
  *
  *          A list runs to its end inside the register write that starts
  *          it (modeled): the chip moves a 64 KB bitmap over PCI in well

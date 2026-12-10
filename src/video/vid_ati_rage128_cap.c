@@ -1,0 +1,900 @@
+/*
+ * 86Box    A hypervisor and IBM PC system emulator that specializes in
+ *          running old operating systems and software designed for IBM
+ *          PC systems and compatibles from 1981 through fairly recent
+ *          system designs based on the PCI bus.
+ *
+ *          This file is part of the 86Box distribution.
+ *
+ *          ATI Rage 128 Pro -- video capture engine: CAP_INT_CNTL,
+ *          CAP_INT_STATUS, the CAP0 and CAP1 register sets and
+ *          VID_BUFFER_CONTROL.
+ *
+ *          The chip has two capture units that take digitized video from
+ *          a decoder on the board through the video port and store it in
+ *          the frame buffer, where the overlay can show it or the host
+ *          can read it (Video Capture: Video capture). A board with a TV
+ *          decoder, such as the All-In-Wonder 128 with its Bt829, wires
+ *          the decoder to one byte lane of the port and its pixel clock
+ *          to a clock pad; the decoder model then hands the engine one
+ *          field at a time through the interface in
+ *          vid_ati_rage128_cap.h, and the engine writes each field to
+ *          the buffer the unit's registers select.
+ *
+ *          Each byte lane has a field timer that runs while a decoder is
+ *          attached. At each field boundary it writes the field that has
+ *          just ended to its buffer, raises that buffer's interrupt, asks
+ *          the decoder for the field now starting and picks that field's
+ *          buffer. A unit takes part only while CAPx_EN is set, its clock
+ *          select in FCP_CNTL names the decoder's clock pad and
+ *          VIDEOMUX_CNTL routes the lane to the capture port. On a board
+ *          with no decoder there is no timer, and the registers are
+ *          storage that reads back what the guide allows.
+ *
+ *          The model covers the buffer types and modes, the capture
+ *          windows, one-shot capture of a field, the YVYU422 and VYUY422
+ *          packings with signed chroma, CAPx_BUF_STATUS and the interrupts.
+ *          A unit set to downscale, decimate or mirror, or to take a
+ *          one-shot frame, or set to a 16-bit port, captures nothing:
+ *          those paths are not modeled. VBI and ANC capture are not
+ *          modeled either; their registers are storage. Further fields
+ *          are stored and read back but change nothing: in CAPx_CONFIG,
+ *          CAPx_SOFT_PULL_DOWN_EN, CAPx_VIP_EXTEND_FLAG_EN, FAKE_FIELD_EN
+ *          and CAPx_FIELD_START_LINE_DIFF; CAPx_XSHARPNESS, whose filter
+ *          is not modeled at any level; CAPx_VIDEO_SYNC_TEST; and
+ *          VID_BUFFER_CONTROL.
+ *
+ *          Relevant literature:
+ *
+ *          [1] ATI Technologies, "RAGE 128 PRO Register Reference Guide",
+ *              RRG-G04500-C Rev 1.01, January 2000. Cited below as
+ *              "RRG: <register>, p. <printed page> / PDF <viewer page>".
+ *              It has GEN_INT_STATUS, FCP_CNTL, VIDEOMUX_CNTL and
+ *              VID_BUFFER_CONTROL but no capture register pages.
+ *
+ *          [2] ATI Technologies, "RAGE 128 Register Reference Supplement,
+ *              Multimedia Registers", 1999: the field-level description
+ *              of every capture register. Cited as "Multimedia Registers:
+ *              <register>".
+ *
+ *          [3] ATI Technologies, "RAGE 128 Programmer's Guide Supplement,
+ *              Video Capture", 1999, section 8.1: the programming model,
+ *              buffer management, continuous and host-triggered capture
+ *              and the interrupts. Cited as "Video Capture: <section
+ *              title>".
+ *
+ * Authors: skiretic.
+ *
+ *          Copyright 2026 skiretic.
+ */
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <86box/86box.h>
+#include <86box/device.h>
+#include <86box/mem.h>
+#include <86box/thread.h>
+#include <86box/timer.h>
+#include <86box/video.h>
+#include <86box/vid_svga.h>
+#include <86box/vid_ati_rage128.h>
+#include <86box/vid_ati_rage128_regs.h>
+#include <86box/vid_ati_rage128_cap.h>
+
+/* Register slots of one unit, the offset from the unit's first register
+   divided by 4. Slot 21 (0x0974 and 0x09e4) has no register. */
+enum {
+    SLOT_BUF0 = 0,
+    SLOT_BUF1,
+    SLOT_BUF0_EVEN,
+    SLOT_BUF1_EVEN,
+    SLOT_PITCH,
+    SLOT_V_WINDOW,
+    SLOT_H_WINDOW,
+    SLOT_VBI_ODD,
+    SLOT_VBI_EVEN,
+    SLOT_VBI_V_WINDOW,
+    SLOT_VBI_H_WINDOW,
+    SLOT_PORT_MODE,
+    SLOT_TRIG,
+    SLOT_DEBUG,
+    SLOT_CONFIG,
+    SLOT_ANC_ODD,
+    SLOT_ANC_EVEN,
+    SLOT_ANC_H_WINDOW,
+    SLOT_SYNC_TEST,
+    SLOT_ONESHOT,
+    SLOT_BUF_STATUS,
+    SLOT_NONE,
+    SLOT_XRATIO,
+    SLOT_XSHARPNESS,
+    SLOT_COUNT
+};
+
+/* The bits a write keeps in each slot: the documented fields, with the
+   bits the supplement calls hardwired to zero (bits 1:0 of every buffer
+   offset, the pitch and the window widths) and the read-only fields
+   left out (Multimedia Registers: CAP0_BUF0_OFFSET to CAP0_XSHARPNESS).
+   TRIG_CNTL keeps CAPx_EN and CAPx_VSYNC_CLR; its TRIGGER_W bit is a
+   command and is handled on its own. CONFIG keeps every field but
+   START_BUF_R; DEBUG and CAPx_BUF_STATUS have read-only fields only. */
+static const uint32_t vcap_wmask[SLOT_COUNT] = {
+    [SLOT_BUF0]         = 0x03fffffc,
+    [SLOT_BUF1]         = 0x03fffffc,
+    [SLOT_BUF0_EVEN]    = 0x03fffffc,
+    [SLOT_BUF1_EVEN]    = 0x03fffffc,
+    [SLOT_PITCH]        = 0x00000ffc,
+    [SLOT_V_WINDOW]     = 0x0fff0fff,
+    [SLOT_H_WINDOW]     = 0x0ffc0fff,
+    [SLOT_VBI_ODD]      = 0x03fffffc,
+    [SLOT_VBI_EVEN]     = 0x03fffffc,
+    [SLOT_VBI_V_WINDOW] = 0x0fff0fff,
+    [SLOT_VBI_H_WINDOW] = 0x0ffc0fff,
+    [SLOT_PORT_MODE]    = 0x00000006,
+    [SLOT_TRIG]         = 0x00010010,
+    [SLOT_DEBUG]        = 0x00000000,
+    [SLOT_CONFIG]       = 0x2dfffffb,
+    [SLOT_ANC_ODD]      = 0x03fffffc,
+    [SLOT_ANC_EVEN]     = 0x03fffffc,
+    [SLOT_ANC_H_WINDOW] = 0x00000ffc,
+    [SLOT_SYNC_TEST]    = 0x0000002f,
+    [SLOT_ONESHOT]      = 0x03fffffc,
+    [SLOT_BUF_STATUS]   = 0x00000000,
+    [SLOT_NONE]         = 0x00000000,
+    [SLOT_XRATIO]       = 0xffffffff,
+    [SLOT_XSHARPNESS]   = 0x0000001f
+};
+
+/* CAP_INT_CNTL and CAP_INT_STATUS: nine sources per unit, unit 0 in bits
+   8:0 and unit 1 in bits 24:16 (Multimedia Registers: CAP_INT_CNTL,
+   CAP_INT_STATUS). Within a unit, bits 3:0 are BUF0, BUF0_EVEN, BUF1 and
+   BUF1_EVEN, which are also the buffer pointer numbers 0 to 3 of the
+   buffer table, and bit 6 is the one-shot buffer. */
+#define VCAP_INT_MASK     0x01ff01ffu
+#define VCAP_INT_UNIT     0x000001ffu
+#define VCAP_INT_ONESHOT  6
+#define VID_BUFFER_WMASK  0x00111f1fu /* both water marks, FULL_BUFFER_EN, VID_BUFFER_RESET */
+#define VCAP_VBI_ANC_EN   0x00003000u /* CONFIG: CAPx_ANC_DECODE_EN [12], CAPx_VBI_EN [13] */
+
+/* CAPx_TRIGGER_R, CAP0_TRIG_CNTL [1:0] (Multimedia Registers: CAP0_TRIG_CNTL). */
+#define TRIG_COMPLETE    0
+#define TRIG_PENDING     1
+#define TRIG_IN_PROGRESS 2
+
+/* The target of a field in progress: buffer pointer 0 to 3, or the
+   one-shot buffer. */
+#define TARGET_ONESHOT 4
+
+/* FCP_CNTL clock source codes besides the two pads a decoder can drive:
+   the inverted pads (RRG: FCP_CNTL, p. 3-105 / PDF 123). */
+#define FCP_PCLKB 2
+#define FCP_HREFB 5
+
+/* VIDEOMUX_CNTL: VIDEO_EN_LOW connects the pdata port, the low byte, to
+   video capture, and VIDEO_EN_HIGH extends capture onto part of the
+   memory bus (RRG: VIDEOMUX_CNTL, p. 3-208 / PDF 226). The model takes
+   VIDEO_EN_HIGH as the switch for the high byte (modeled); the guide
+   may mean the upper half of a 16-bit port only. */
+#define VIDEOMUX_VIDEO_EN_LOW  (1u << 0)
+#define VIDEOMUX_VIDEO_EN_HIGH (1u << 1)
+
+/* The widest line the engine converts, in bytes: more than the largest
+   window start plus width the registers can hold. */
+#define VCAP_LINE_MAX 8192
+
+/* Log-once flags for the paths a unit does not model. */
+#define LOG_SCALE   (1u << 0)
+#define LOG_MIRROR  (1u << 1)
+#define LOG_FRAME1  (1u << 2)
+#define LOG_PORT16  (1u << 3)
+#define LOG_VBI_ANC (1u << 4)
+#define LOG_TABLE   (1u << 5)
+
+typedef struct vcap_unit_t {
+    uint32_t reg[SLOT_COUNT]; /* stored register values */
+    int      trig;            /* CAPx_TRIGGER_R */
+    uint32_t vsync_cnt;       /* CAPx_VSYNC_CNT */
+    int      started;         /* continuous capture found its start field */
+    int      pos;             /* next position in the buffer sequence */
+    int      busy;            /* a field is in progress into target */
+    int      target;          /* buffer pointer 0-3 or TARGET_ONESHOT */
+    int      lane;            /* byte lane of the field in progress */
+    int      cur_buf;         /* CAPx_CUR_VID_BUF */
+    int      pre_buf;         /* CAPx_PRE_VID_BUF */
+    int      cur_field;       /* CAPx_CUR_FIELD, 1 = odd */
+    int      pre_field;       /* CAPx_PRE_FIELD, 1 = odd */
+    int      buf_set;         /* START_BUF_R: 1 = the BUF1 pair */
+    uint32_t logged;
+} vcap_unit_t;
+
+typedef struct vcap_lane_t {
+    struct rage128_t     *dev;
+    int                   idx;
+    rage128_vcap_source_t source;
+    void                 *priv;
+    int                   clk_pad;
+    pc_timer_t            timer;
+    rage128_vcap_field_t  field; /* the field now on the lane */
+    int                   has_field;
+} vcap_lane_t;
+
+typedef struct rage128_vcap_t {
+    mutex_t    *mtx;
+    uint32_t    vid_buffer_control;
+    uint32_t    int_cntl;
+    uint32_t    int_status;
+    vcap_unit_t unit[2];
+    vcap_lane_t lane[2];
+} rage128_vcap_t;
+
+/* A field to store, taken from the registers when the field ends. */
+typedef struct vcap_job_t {
+    int                  unit;
+    int                  target;
+    uint32_t             base;
+    uint32_t             pitch;
+    uint32_t             v_start, v_end;
+    uint32_t             h_start, h_width;
+    uint32_t             config;
+    rage128_vcap_field_t field;
+} vcap_job_t;
+
+/* Store len bytes into local memory at offset a the way a guest CPU
+   store through the linear aperture does it, so every observer of VRAM
+   sees the capture engine as one more outside writer: the GPU-offload
+   flush-point telemetry, the GPU backend, the svga core's dirty pages
+   and the GPU mirror's host-newer marks. An offset past the installed
+   memory wraps through vram_mask, as on every local engine path. */
+static void
+vcap_vram_store(rage128_t *dev, uint32_t a, const uint8_t *src, uint32_t len)
+{
+    svga_t *svga = &dev->svga;
+
+    while (len) {
+        uint32_t run;
+
+        a   &= dev->vram_mask;
+        run = dev->vram_mask + 1u - a;
+        if (run > len)
+            run = len;
+        if (dev->synctel)
+            rage128_synctel_cpu_write(dev, a, run);
+        if (dev->gpu)
+            rage128_gpu_cpu_access(dev, a, run, 1);
+        memcpy(&svga->vram[a], src, run);
+        for (uint32_t o = 0; o < run; o += 0x1000u)
+            svga->changedvram[(a + o) >> 12] = svga->monitor->mon_changeframecount;
+        svga->changedvram[(a + run - 1u) >> 12] = svga->monitor->mon_changeframecount;
+        r128_vram_hnew(dev, a, run);
+        a += run;
+        src += run;
+        len -= run;
+    }
+}
+
+/* The buffer pointers a unit cycles through, from the buffer table of
+   the supplement: field single 0; field double 0, 2; frame single 0, 1;
+   frame double 0, 1, 2, 3; alternating single 0, 1; alternating double
+   0, 1, 2, 3; alternating triple 0, 1, 2. Pointer 0 is BUF0, 1 BUF0_EVEN,
+   2 BUF1 and 3 BUF1_EVEN (Video Capture: Video capture buffer
+   management). The table lists no other combination, and what the chip
+   does with one is not documented, so the model captures nothing for it
+   and returns 0. */
+static int
+vcap_sequence(uint32_t config, const uint8_t **seq)
+{
+    static const uint8_t one[]  = { 0 };
+    static const uint8_t two[]  = { 0, 2 };
+    static const uint8_t pair[] = { 0, 1 };
+    static const uint8_t four[] = { 0, 1, 2, 3 };
+    static const uint8_t tri[]  = { 0, 1, 2 };
+    uint32_t             type   = (config >> RAGE128_CAP_BUF_TYPE_SHIFT) & 3u;
+    uint32_t             mode   = (config >> RAGE128_CAP_BUF_MODE_SHIFT) & 3u;
+
+    switch (type << 2 | mode) {
+        case 0 << 2 | 0: /* field, single */
+            *seq = one;
+            return 1;
+        case 0 << 2 | 1: /* field, double */
+            *seq = two;
+            return 2;
+        case 2 << 2 | 0: /* frame, single */
+        case 1 << 2 | 0: /* alternating, single */
+            *seq = pair;
+            return 2;
+        case 2 << 2 | 1: /* frame, double */
+        case 1 << 2 | 1: /* alternating, double */
+            *seq = four;
+            return 4;
+        case 1 << 2 | 2: /* alternating, triple */
+            *seq = tri;
+            return 3;
+        default:
+            return 0;
+    }
+}
+
+/* The byte lane a unit listens to, or -1 when it takes no field from a
+   decoder. In 8-bit mode PORT_BYTE_USED picks the lane (Multimedia
+   Registers: CAP0_PORT_MODE_CNTL); the 16-bit mode is not modeled. The
+   unit is clocked by the pad its FCP_CNTL source select names,
+   FCP0_SRC_SEL for unit 0 in [2:0] and FCP1_SRC_SEL for unit 1 in
+   [10:8]; the reset value 4 is
+   ground (RRG: FCP_CNTL, p. 3-105 / PDF 123). The capture clock comes
+   from the decoder, and software selects the pad the decoder drives
+   (Video Capture: Video capture clock control). So a unit takes a lane's
+   fields only when its source is that pad, in either polarity, and
+   VIDEOMUX_CNTL connects the lane; with any other source, ground
+   included, it captures nothing. */
+static int
+vcap_unit_lane(const rage128_t *dev, const rage128_vcap_t *vc, int u)
+{
+    const vcap_unit_t *un = &vc->unit[u];
+    uint32_t           pm = un->reg[SLOT_PORT_MODE];
+    uint32_t           sel;
+    int                lane, pad;
+
+    if (pm & RAGE128_CAP_PORT_WIDTH_16)
+        return -1;
+    lane = (pm & RAGE128_CAP_PORT_BYTE_UPPER) ? RAGE128_VCAP_LANE_HIGH : RAGE128_VCAP_LANE_LOW;
+    if (!vc->lane[lane].source)
+        return -1;
+    if (!(dev->videomux_cntl & (lane ? VIDEOMUX_VIDEO_EN_HIGH : VIDEOMUX_VIDEO_EN_LOW)))
+        return -1;
+    sel = (dev->pll_regs[RAGE128_PLL_FCP_CNTL] >> (u ? 8 : 0)) & 7u;
+    pad = vc->lane[lane].clk_pad;
+    if (pad == RAGE128_VCAP_CLK_PCLK && (sel == RAGE128_VCAP_CLK_PCLK || sel == FCP_PCLKB))
+        return lane;
+    if (pad == RAGE128_VCAP_CLK_HREF && (sel == RAGE128_VCAP_CLK_HREF || sel == FCP_HREFB))
+        return lane;
+    return -1;
+}
+
+/* The scaler leaves a field as it came only at its 1:1 settings: with
+   the decimator selected, CAPx_HORZ_DOWN and CAPx_VERT_DOWN normal; with the
+   downscaler, XRATIO and YRATIO at 0x1000, one input pixel per output
+   pixel in 4.12 (Multimedia Registers: CAP0_CONFIG, CAP0_DWNSC_XRATIO;
+   Video Capture: Video capture down scaler). */
+static int
+vcap_unscaled(const vcap_unit_t *un)
+{
+    uint32_t cfg = un->reg[SLOT_CONFIG];
+    uint32_t r   = un->reg[SLOT_XRATIO];
+    int      h   = (cfg & RAGE128_CAP_HDWNS_DEC) ? !((cfg >> RAGE128_CAP_HORZ_DOWN_SHIFT) & 3u)
+                                                 : (r & 0xffffu) == 0x1000u;
+    int      v   = (cfg & RAGE128_CAP_VDWNS_DEC) ? !((cfg >> RAGE128_CAP_VERT_DOWN_SHIFT) & 3u)
+                                                 : (r >> 16) == 0x1000u;
+
+    return h && v;
+}
+
+static void
+vcap_log_once(vcap_unit_t *un, int u, uint32_t flag, const char *what)
+{
+    if (!(un->logged & flag)) {
+        un->logged |= flag;
+        rage128_log("RAGE128 CAP%d: %s is not modeled; no capture\n", u, what);
+    }
+}
+
+/* Mirror the interrupt state into GEN_INT_STATUS: CAPx_INT_ACTIVE is set
+   while the unit has a CAP_INT_STATUS bit set whose CAP_INT_CNTL enable
+   is set (RRG: GEN_INT_STATUS, p. 3-194 / PDF 212). Called with the
+   mutex held; the caller re-evaluates INTA after releasing it. */
+static void
+vcap_int_refresh(rage128_t *dev, const rage128_vcap_t *vc)
+{
+    uint32_t act  = vc->int_status & vc->int_cntl;
+    uint32_t bits = ((act & VCAP_INT_UNIT) ? RAGE128_GIS_CAP0_ACTIVE : 0)
+        | ((act & (VCAP_INT_UNIT << 16)) ? RAGE128_GIS_CAP1_ACTIVE : 0);
+
+    atomic_fetch_and(&dev->gen_int_status, ~(RAGE128_GIS_CAP_ACTIVE & ~bits));
+    atomic_fetch_or(&dev->gen_int_status, bits);
+}
+
+/* Start capturing the field now on a unit's lane, if the unit takes it.
+   The field goes to one buffer:
+   - A host trigger waiting (CAPx_TRIGGER_R pending) sends it to the
+     one-shot buffer, and CAPx_TRIGGER_R reads "capture in progress"
+     until it ends. A trigger captures the next field when ONESHOT_MODE
+     is field (Video Capture: Host triggered video capture), whatever
+     its parity (modeled).
+   - Otherwise, in continuous mode, it goes to the next pointer of the
+     buffer sequence (Video Capture: Video capture buffer management).
+     The buffer is chosen by the position in that cycle, not by the
+     field's parity (modeled): the table gives cycles, and the
+     alternating triple cycle 0, 1, 2 cannot follow parity. The cycle
+     starts at the first field of the START_FIELD parity after CAPx_EN
+     is set, at BUF0 or, with START_BUF_W set, at the first BUF1 pointer
+     of the cycle (modeled; Multimedia Registers: CAP0_CONFIG names the
+     fields only). So with START_FIELD even a frame buffer holds the
+     even field in BUF0, and a field the decoder does not send shifts
+     the parity of the buffers after it. The field buffer type keeps
+     fields of the START_FIELD parity and discards the others (modeled;
+     the supplement says only that one type of field is captured).
+   In continuous mode a one-shot field is one the continuous buffers do
+   not get: it is intercepted (Video Capture: Host triggered video
+   capture). The model advances the sequence past it, so the field after
+   it lands where it would have without the trigger (modeled). A
+   one-shot frame is not modeled: the trigger stays pending. */
+static void
+vcap_start(rage128_t *dev, rage128_vcap_t *vc, int u, int lane, const rage128_vcap_field_t *f)
+{
+    vcap_unit_t   *un  = &vc->unit[u];
+    uint32_t       cfg = un->reg[SLOT_CONFIG];
+    const uint8_t *seq;
+    int            n, target = -1;
+    int            even       = !f->odd;
+    int            start_even = !!(cfg & RAGE128_CAP_START_FIELD_EVEN);
+
+    if (!(un->reg[SLOT_TRIG] & RAGE128_CAP_EN) || vcap_unit_lane(dev, vc, u) != lane)
+        return;
+    /* CAPx_VSYNC_CNT counts the fields the enabled unit sees, 8 bits
+       wide; CAPx_VSYNC_CLR set holds it at zero (Multimedia Registers:
+       CAP0_TRIG_CNTL lists both fields without a description; modeled). */
+    if (!(un->reg[SLOT_TRIG] & RAGE128_CAP_VSYNC_CLR))
+        un->vsync_cnt = (un->vsync_cnt + 1u) & 0xffu;
+    /* A unit decodes the stream format CAPx_STREAM_FORMAT names (Video
+       Capture: Video stream format); set to another format it finds no
+       picture in the decoder's bytes, and nothing is captured. */
+    if ((int) ((cfg >> RAGE128_CAP_STREAM_FORMAT_SHIFT) & 3u) != f->format)
+        return;
+    if (!vcap_unscaled(un)) {
+        vcap_log_once(un, u, LOG_SCALE, "downscaling or decimation");
+        return;
+    }
+    if (cfg & (RAGE128_CAP_MIRROR_EN | RAGE128_CAP_ONESHOT_MIRROR_EN)) {
+        vcap_log_once(un, u, LOG_MIRROR, "mirroring");
+        return;
+    }
+    if (cfg & VCAP_VBI_ANC_EN)
+        vcap_log_once(un, u, LOG_VBI_ANC, "VBI and ANC capture");
+
+    if (un->trig == TRIG_PENDING) {
+        if (cfg & RAGE128_CAP_ONESHOT_FRAME)
+            vcap_log_once(un, u, LOG_FRAME1, "one-shot frame capture");
+        else {
+            target   = TARGET_ONESHOT;
+            un->trig = TRIG_IN_PROGRESS;
+        }
+    }
+    if (cfg & RAGE128_CAP_INPUT_CONTINUOUS) {
+        n = vcap_sequence(cfg, &seq);
+        if (!n)
+            vcap_log_once(un, u, LOG_TABLE, "a buffer type and mode outside the buffer table");
+        if (n && !un->started && even == start_even) {
+            un->started = 1;
+            un->pos     = 0;
+            if (cfg & RAGE128_CAP_START_BUF_W)
+                for (int i = 0; i < n; i++)
+                    if (seq[i] >= 2) {
+                        un->pos = i;
+                        break;
+                    }
+        }
+        if (n && un->started
+            && !(((cfg >> RAGE128_CAP_BUF_TYPE_SHIFT) & 3u) == 0 && even != start_even)) {
+            int ptr = seq[un->pos % n];
+
+            un->pos = (un->pos + 1) % n;
+            if (target < 0)
+                target = ptr;
+        }
+    }
+    if (target < 0)
+        return;
+    un->busy      = 1;
+    un->target    = target;
+    un->lane      = lane;
+    un->cur_field = f->odd;
+    if (target != TARGET_ONESHOT) {
+        un->cur_buf = target;
+        un->buf_set = target >= 2;
+    }
+}
+
+/* Take what storing a unit's finished field needs from its registers:
+   the field goes where the registers point when it ends. */
+static void
+vcap_job(const rage128_vcap_t *vc, int u, const rage128_vcap_field_t *f, vcap_job_t *j)
+{
+    static const int ptr_slot[4] = { SLOT_BUF0, SLOT_BUF0_EVEN, SLOT_BUF1, SLOT_BUF1_EVEN };
+    const vcap_unit_t *un = &vc->unit[u];
+
+    j->unit    = u;
+    j->target  = un->target;
+    j->base    = un->reg[un->target == TARGET_ONESHOT ? SLOT_ONESHOT : ptr_slot[un->target]];
+    j->pitch   = un->reg[SLOT_PITCH];
+    j->v_start = un->reg[SLOT_V_WINDOW] & 0xfffu;
+    j->v_end   = un->reg[SLOT_V_WINDOW] >> 16;
+    j->h_start = un->reg[SLOT_H_WINDOW] & 0xfffu;
+    j->h_width = un->reg[SLOT_H_WINDOW] >> 16;
+    j->config  = un->reg[SLOT_CONFIG];
+    j->field   = *f;
+}
+
+/* Store a finished field. The window takes the lines V_START to V_END,
+   both included, of the unit's line count, and H_WIDTH bytes of each
+   line from byte H_START; both are in bytes of the stream, not pixels
+   (Multimedia Registers: CAP0_V_WINDOW, CAP0_H_WINDOW). The end is
+   inclusive as in the supplement's examples, which program V_END as the
+   height plus V_START minus one (Video Capture: Synchronization between
+   video capture and video overlay), and as in the GATOS driver
+   (GATOS xf86-video-ati r128_video.c R128PutVideo). Window line k goes to
+   the buffer base plus k times CAPx_BUF_PITCH.
+
+   Both 8-bit streams carry Cb Y Cr Y. VIDEO_IN_FORMAT names the packing
+   in memory with the overlay's names (Multimedia Registers:
+   CAP0_CONFIG): VYUY422 is the YUY2 order Y0 Cb Y1 Cr, the overlay's
+   source format 0xB, and YVYU422 keeps the stream's order, format 0xC.
+   The supplement does not state the conversion; GATOS captures with
+   VYUY422 and shows the buffer as overlay format 0xB (GATOS
+   xf86-video-ati r128_video.c R128PutVideo, R128DisplayVideo422), so the
+   model reorders (modeled). CAPx_VIDEO_SIGNED_UV converts each chroma byte
+   from offset binary to two's complement, which flips its top bit. */
+static void
+vcap_store(rage128_t *dev, const vcap_job_t *j)
+{
+    const rage128_vcap_field_t *f    = &j->field;
+    int                         yuy2 = !!(j->config & RAGE128_CAP_VIDEO_IN_VYUY422);
+    uint8_t                     sgn  = (j->config & RAGE128_CAP_SIGNED_UV) ? 0x80 : 0x00;
+    uint8_t                     line[VCAP_LINE_MAX];
+    int                         nb   = f->line_bytes;
+
+    if (!f->data || f->lines <= 0 || nb <= 0 || j->v_end < j->v_start)
+        return;
+    if (nb > VCAP_LINE_MAX)
+        nb = VCAP_LINE_MAX;
+    nb &= ~3; /* whole Cb Y Cr Y groups */
+    for (int r = 0; r < f->lines; r++) {
+        long           ln  = (long) f->first_line + r;
+        const uint8_t *src = f->data + (size_t) r * (size_t) f->stride;
+        uint32_t       w;
+
+        if (ln < (long) j->v_start || ln > (long) j->v_end)
+            continue;
+        if (j->h_start >= (uint32_t) nb)
+            continue;
+        for (int i = 0; i + 3 < nb; i += 4) {
+            uint8_t cb = src[i] ^ sgn, y0 = src[i + 1], cr = src[i + 2] ^ sgn, y1 = src[i + 3];
+
+            if (yuy2) {
+                line[i]     = y0;
+                line[i + 1] = cb;
+                line[i + 2] = y1;
+                line[i + 3] = cr;
+            } else {
+                line[i]     = cb;
+                line[i + 1] = y0;
+                line[i + 2] = cr;
+                line[i + 3] = y1;
+            }
+        }
+        w = j->h_width;
+        if (w > (uint32_t) nb - j->h_start)
+            w = (uint32_t) nb - j->h_start;
+        if (w)
+            vcap_vram_store(dev, j->base + (uint32_t) (ln - j->v_start) * j->pitch,
+                            line + j->h_start, w);
+    }
+}
+
+/* One field boundary on a lane: finish, then start. */
+void
+rage128_vcap_field_tick(rage128_t *dev, int lane)
+{
+    rage128_vcap_t      *vc = dev->vcap;
+    vcap_lane_t         *ln = &vc->lane[lane];
+    vcap_job_t           jobs[2];
+    rage128_vcap_field_t f;
+    int                  nj = 0, want = 0, have;
+
+    if (!ln->source)
+        return;
+
+    /* The field that has just ended goes to memory. */
+    thread_wait_mutex(vc->mtx);
+    for (int u = 0; u < 2; u++) {
+        vcap_unit_t *un = &vc->unit[u];
+
+        if (un->busy && un->lane == lane && ln->has_field)
+            vcap_job(vc, u, &ln->field, &jobs[nj++]);
+    }
+    thread_release_mutex(vc->mtx);
+    for (int i = 0; i < nj; i++)
+        vcap_store(dev, &jobs[i]);
+
+    /* Then its buffer reads as done, and its interrupt status is set
+       whether or not the interrupt is enabled; CAP_INT_CNTL only
+       decides whether it interrupts (Multimedia Registers:
+       CAP_INT_STATUS; Video Capture: Interrupt and data transfer). A
+       field in progress that a register write stopped before this tick
+       is not stored; one stopped by the CCE thread while the bytes are
+       being stored keeps them but sets no status. */
+    thread_wait_mutex(vc->mtx);
+    for (int i = 0; i < nj; i++) {
+        vcap_unit_t *un = &vc->unit[jobs[i].unit];
+
+        if (!un->busy || un->target != jobs[i].target)
+            continue;
+        un->busy = 0;
+        if (jobs[i].target == TARGET_ONESHOT) {
+            un->trig = TRIG_COMPLETE;
+            vc->int_status |= 1u << (VCAP_INT_ONESHOT + 16 * jobs[i].unit);
+        } else {
+            un->pre_buf = jobs[i].target;
+            vc->int_status |= 1u << (jobs[i].target + 16 * jobs[i].unit);
+        }
+        un->pre_field = jobs[i].field.odd;
+    }
+    vcap_int_refresh(dev, vc);
+    for (int u = 0; u < 2; u++)
+        if ((vc->unit[u].reg[SLOT_TRIG] & RAGE128_CAP_EN) && vcap_unit_lane(dev, vc, u) == lane)
+            want = 1;
+    thread_release_mutex(vc->mtx);
+    rage128_gen_int_update(dev);
+
+    /* The decoder sends the next field. */
+    memset(&f, 0, sizeof(f));
+    have = ln->source(ln->priv, want, &f);
+    if (f.period_us <= 0.0)
+        f.period_us = 1001000.0 / 60.0; /* a source must set it; guard only */
+
+    thread_wait_mutex(vc->mtx);
+    ln->field     = f;
+    ln->has_field = have;
+    if (have)
+        for (int u = 0; u < 2; u++)
+            vcap_start(dev, vc, u, lane, &f);
+    thread_release_mutex(vc->mtx);
+
+    timer_set_delay_u64(&ln->timer, (uint64_t) (f.period_us * (double) TIMER_USEC));
+}
+
+static void
+vcap_lane_timer(void *priv)
+{
+    vcap_lane_t *ln = (vcap_lane_t *) priv;
+
+    rage128_vcap_field_tick(ln->dev, ln->idx);
+}
+
+void
+rage128_vcap_attach(rage128_t *dev, int lane, int clk_pad, rage128_vcap_source_t source,
+                    void *priv)
+{
+    vcap_lane_t *ln = &dev->vcap->lane[lane & 1];
+
+    thread_wait_mutex(dev->vcap->mtx);
+    ln->dev       = dev;
+    ln->idx       = lane & 1;
+    ln->source    = source;
+    ln->priv      = priv;
+    ln->clk_pad   = clk_pad;
+    ln->has_field = 0;
+    thread_release_mutex(dev->vcap->mtx);
+    timer_add(&ln->timer, vcap_lane_timer, ln, 0);
+    timer_set_delay_u64(&ln->timer, TIMER_USEC);
+}
+
+void
+rage128_vcap_detach(rage128_t *dev, int lane)
+{
+    rage128_vcap_t *vc = dev->vcap;
+    vcap_lane_t    *ln = &vc->lane[lane & 1];
+
+    if (!ln->source)
+        return;
+    timer_disable(&ln->timer);
+    thread_wait_mutex(vc->mtx);
+    for (int u = 0; u < 2; u++)
+        if (vc->unit[u].busy && vc->unit[u].lane == (lane & 1))
+            vc->unit[u].busy = 0;
+    ln->source    = NULL;
+    ln->priv      = NULL;
+    ln->has_field = 0;
+    thread_release_mutex(vc->mtx);
+}
+
+/* The unit and slot of a capture register offset, or 0 when the offset
+   is not one. */
+static int
+vcap_decode(uint32_t off, int *u, int *slot)
+{
+    uint32_t base;
+
+    if (off >= RAGE128_CAP0_BUF0_OFFSET && off <= RAGE128_CAP0_XSHARPNESS)
+        base = RAGE128_CAP0_BUF0_OFFSET, *u = 0;
+    else if (off >= RAGE128_CAP0_BUF0_OFFSET + RAGE128_CAP_UNIT_STRIDE
+             && off <= RAGE128_CAP1_XSHARPNESS)
+        base = RAGE128_CAP0_BUF0_OFFSET + RAGE128_CAP_UNIT_STRIDE, *u = 1;
+    else
+        return 0;
+    *slot = (int) ((off - base) >> 2);
+    return *slot != SLOT_NONE;
+}
+
+/* Register reads. TRIG_CNTL reads CAPx_TRIGGER_R in [1:0] and CAPx_VSYNC_CNT
+   in [15:8] with the stored bits. CONFIG reads START_BUF_R in bit 2: the
+   buffer pair of the last field started, 0 for BUF0 and BUF0_EVEN, 1 for
+   BUF1 and BUF1_EVEN (the guide gives the two values only; modeled).
+   START_BUF_W, bit 3, is write-only; what it reads is not documented,
+   and it reads back the value written (modeled).
+   CAPx_BUF_STATUS reads the previous and current buffer pointers, the
+   previous and current field and, in bit 30, whether a field is being
+   captured (Multimedia Registers: CAP0_BUF_STATUS). The supplement
+   gives no polarity for the field bits; they read 1 for an odd field,
+   as CAPx_TEST_VID_FIELD does (modeled). The VBI and ANC buffer bits
+   read 0 and done. DEBUG's read-only position counters read 0: the
+   model does not track the position inside a field. VID_BUFFER_CONTROL
+   reads its buffers empty, because the engine stores a field without
+   holding data in them (RRG: VID_BUFFER_CONTROL, p. 3-222 / PDF 240). */
+int
+rage128_vcap_reg_read(rage128_t *dev, uint32_t off, uint32_t *val)
+{
+    rage128_vcap_t *vc = dev->vcap;
+    int             u, slot;
+
+    if (off == RAGE128_VID_BUFFER_CONTROL || off == RAGE128_CAP_INT_CNTL
+        || off == RAGE128_CAP_INT_STATUS) {
+        thread_wait_mutex(vc->mtx);
+        *val = off == RAGE128_VID_BUFFER_CONTROL ? vc->vid_buffer_control
+            : off == RAGE128_CAP_INT_CNTL        ? vc->int_cntl
+                                                 : vc->int_status;
+        thread_release_mutex(vc->mtx);
+        return 1;
+    }
+    if (!vcap_decode(off, &u, &slot))
+        return 0;
+
+    thread_wait_mutex(vc->mtx);
+    {
+        const vcap_unit_t *un = &vc->unit[u];
+
+        switch (slot) {
+            case SLOT_TRIG:
+                *val = (uint32_t) un->trig | un->reg[SLOT_TRIG] | (un->vsync_cnt << 8);
+                break;
+            case SLOT_CONFIG:
+                *val = (un->reg[SLOT_CONFIG] & ~RAGE128_CAP_START_BUF_R)
+                    | (un->buf_set ? RAGE128_CAP_START_BUF_R : 0);
+                break;
+            case SLOT_BUF_STATUS:
+                *val = (uint32_t) un->pre_buf | ((uint32_t) un->cur_buf << 2)
+                    | ((uint32_t) un->pre_field << 4) | ((uint32_t) un->cur_field << 6)
+                    | ((uint32_t) un->busy << 30);
+                break;
+            default:
+                *val = un->reg[slot];
+                break;
+        }
+    }
+    thread_release_mutex(vc->mtx);
+    return 1;
+}
+
+/* Register writes, merged by byte mask into the documented fields.
+
+   TRIG_CNTL: clearing CAPx_EN stops the unit at once; a field in
+   progress is dropped, a waiting trigger is canceled and continuous
+   capture looks for its start field again when the unit is next
+   enabled (modeled). TRIGGER_W written as 1 requests a one-shot capture
+   of the next field when no capture is pending or in progress ("1 =
+   capture next field/frame"); written as 0 it has no effect
+   (Multimedia Registers: CAP0_TRIG_CNTL). The supplement's sample code
+   programs CAPx_ONESHOT_BUF_OFFSET even for continuous capture, "otherwise
+   enabling TRIG_CNTL will write to this buffer pointer as well" (Video
+   Capture: Continuous video capture), and GATOS enables continuous
+   capture with TRIGGER_W and CAPx_EN in one write (GATOS xf86-video-ati
+   r128_video.c R128PutVideo): such a write also takes one field into
+   the one-shot buffer. CAPx_VSYNC_CLR set clears CAPx_VSYNC_CNT.
+
+   CAP_INT_STATUS: each _AK bit written as 1 clears its status bit
+   (Multimedia Registers: CAP_INT_STATUS). INTA is re-evaluated after
+   the mutex is released, the way every source the CCE thread can reach
+   does it (vid_ati_rage128_i2c.c). */
+int
+rage128_vcap_reg_write(rage128_t *dev, uint32_t off, uint32_t val, uint32_t mask)
+{
+    rage128_vcap_t *vc = dev->vcap;
+    int             u, slot;
+
+    switch (off) {
+        case RAGE128_VID_BUFFER_CONTROL:
+            thread_wait_mutex(vc->mtx);
+            vc->vid_buffer_control = ((vc->vid_buffer_control & ~mask) | (val & mask))
+                & VID_BUFFER_WMASK;
+            thread_release_mutex(vc->mtx);
+            return 1;
+        case RAGE128_CAP_INT_CNTL:
+            thread_wait_mutex(vc->mtx);
+            vc->int_cntl = ((vc->int_cntl & ~mask) | (val & mask)) & VCAP_INT_MASK;
+            vcap_int_refresh(dev, vc);
+            thread_release_mutex(vc->mtx);
+            rage128_gen_int_update(dev);
+            return 1;
+        case RAGE128_CAP_INT_STATUS:
+            thread_wait_mutex(vc->mtx);
+            vc->int_status &= ~(val & mask & VCAP_INT_MASK);
+            vcap_int_refresh(dev, vc);
+            thread_release_mutex(vc->mtx);
+            rage128_gen_int_update(dev);
+            return 1;
+        default:
+            break;
+    }
+    if (!vcap_decode(off, &u, &slot))
+        return 0;
+
+    thread_wait_mutex(vc->mtx);
+    {
+        vcap_unit_t *un  = &vc->unit[u];
+        uint32_t     old = un->reg[slot];
+
+        un->reg[slot] = ((old & ~mask) | (val & mask)) & vcap_wmask[slot];
+        if (slot == SLOT_TRIG) {
+            if ((old & RAGE128_CAP_EN) && !(un->reg[slot] & RAGE128_CAP_EN)) {
+                un->busy    = 0;
+                un->trig    = TRIG_COMPLETE;
+                un->started = 0;
+            } else if (!(old & RAGE128_CAP_EN) && (un->reg[slot] & RAGE128_CAP_EN))
+                un->started = 0;
+            if ((mask & val & RAGE128_CAP_TRIGGER) && un->trig == TRIG_COMPLETE)
+                un->trig = TRIG_PENDING;
+            if (un->reg[slot] & RAGE128_CAP_VSYNC_CLR)
+                un->vsync_cnt = 0;
+        }
+    }
+    thread_release_mutex(vc->mtx);
+    return 1;
+}
+
+/* Every register returns to its reset value: 0, except CAPx_CONFIG with
+   FAKE_FIELD_EN, HDWNS_DEC and VDWNS_DEC set, CAPx_DWNSC_XRATIO at 1.0 in
+   both directions (Multimedia Registers: CAP0_CONFIG,
+   CAP0_DWNSC_XRATIO) and VID_BUFFER_CONTROL with both water marks 1
+   (RRG: VID_BUFFER_CONTROL, p. 3-222 / PDF 240). Fields in progress
+   are dropped. The decoders wired to the port belong to the board and
+   stay attached. */
+void
+rage128_vcap_reset(rage128_t *dev)
+{
+    rage128_vcap_t *vc = dev->vcap;
+
+    thread_wait_mutex(vc->mtx);
+    vc->vid_buffer_control = RAGE128_VID_BUFFER_CONTROL_DEFAULT;
+    vc->int_cntl           = 0;
+    vc->int_status         = 0;
+    for (int u = 0; u < 2; u++) {
+        vcap_unit_t *un = &vc->unit[u];
+        uint32_t     logged = un->logged;
+
+        memset(un, 0, sizeof(*un));
+        un->reg[SLOT_CONFIG] = RAGE128_CAP_CONFIG_DEFAULT;
+        un->reg[SLOT_XRATIO] = RAGE128_CAP_XRATIO_DEFAULT;
+        un->logged           = logged;
+    }
+    vcap_int_refresh(dev, vc);
+    thread_release_mutex(vc->mtx);
+    rage128_gen_int_update(dev);
+}
+
+void
+rage128_vcap_init(rage128_t *dev)
+{
+    dev->vcap      = calloc(1, sizeof(rage128_vcap_t));
+    dev->vcap->mtx = thread_create_mutex();
+}
+
+void
+rage128_vcap_close(rage128_t *dev)
+{
+    if (!dev->vcap)
+        return;
+    rage128_vcap_detach(dev, RAGE128_VCAP_LANE_LOW);
+    rage128_vcap_detach(dev, RAGE128_VCAP_LANE_HIGH);
+    thread_close_mutex(dev->vcap->mtx);
+    free(dev->vcap);
+    dev->vcap = NULL;
+}

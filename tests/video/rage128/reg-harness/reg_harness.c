@@ -19838,6 +19838,613 @@ run_bm910(void)
     close_dev(dev);
 }
 
+/* ------------------------------------------------------------------ */
+/* The video capture engine (vid_ati_rage128_cap.c): the CAP0/CAP1
+   register sets, CAP_INT_CNTL/CAP_INT_STATUS and VID_BUFFER_CONTROL
+   (Multimedia Registers supplement; RRG: VID_BUFFER_CONTROL, p. 3-222 /
+   PDF 240), driven by a test decoder on the low byte lane. The harness
+   runs no timer loop, so each vcap_tick is one field boundary: it
+   stores the field that ended and starts the next. The test decoder
+   sends odd and even fields in turn, starting with an odd one, each 8
+   rows of 64 bytes from capture line 22; byte i of row r of a field
+   with parity p is vcap_pat(p, r, i), sent in port order Cb Y Cr Y. */
+/* ------------------------------------------------------------------ */
+#include <86box/vid_ati_rage128_cap.h>
+
+#define VCAP_ROWS   8
+#define VCAP_BYTES  64
+#define VCAP_LINE0  22
+#define VCAP_FB     0x00400000u /* BUF0; the other buffers follow at 0x1000 steps */
+#define VCAP_MARK   0xa5
+
+typedef struct vcap_src_t {
+    int     calls;
+    int     want_calls;  /* calls with want_data set */
+    int     odd;         /* parity of the next field */
+    int     format;
+    int     first_line;
+    int     signal;
+    uint8_t rows[2][VCAP_ROWS][VCAP_BYTES];
+} vcap_src_t;
+
+static vcap_src_t vcap_src;
+
+static uint8_t
+vcap_pat(int odd, int r, int i)
+{
+    return (uint8_t) ((odd ? 0x80 : 0x00) | ((r * 13 + i) & 0x7f));
+}
+
+static int
+vcap_source(void *priv, int want_data, rage128_vcap_field_t *f)
+{
+    vcap_src_t *s = (vcap_src_t *) priv;
+    int         odd = s->odd;
+
+    s->calls++;
+    s->want_calls += !!want_data;
+    s->odd       = !odd;
+    f->period_us = 1001000.0 / 60.0;
+    if (!s->signal)
+        return 0;
+    f->odd        = odd;
+    f->format     = s->format;
+    f->first_line = s->first_line;
+    f->lines      = VCAP_ROWS;
+    f->line_bytes = VCAP_BYTES;
+    f->stride     = VCAP_BYTES;
+    f->data       = &s->rows[odd][0][0];
+    return 1;
+}
+
+static void
+vcap_src_init(void)
+{
+    memset(&vcap_src, 0, sizeof(vcap_src));
+    vcap_src.odd        = 1;
+    vcap_src.first_line = VCAP_LINE0;
+    vcap_src.signal     = 1;
+    for (int p = 0; p < 2; p++)
+        for (int r = 0; r < VCAP_ROWS; r++)
+            for (int i = 0; i < VCAP_BYTES; i++)
+                vcap_src.rows[p][r][i] = vcap_pat(p, r, i);
+}
+
+static void
+vcap_tick(rage128_t *dev, int n)
+{
+    while (n--)
+        rage128_vcap_field_tick(dev, RAGE128_VCAP_LANE_LOW);
+}
+
+/* The byte memory holds at window byte j of a row: the stream group
+   Cb Y0 Cr Y1 stored as Y0 Cb Y1 Cr with VYUY422, as sent with YVYU422,
+   chroma top bit flipped with CAPx_VIDEO_SIGNED_UV. */
+static uint8_t
+vcap_want(int odd, int r, int j, int yuy2, int sgn)
+{
+    static const int yuy2_src[4] = { 1, 0, 3, 2 };
+    int              g = j & ~3, k = j & 3;
+    int              s = yuy2 ? yuy2_src[k] : k;
+    uint8_t          b = vcap_pat(odd, r, g + s);
+
+    if (sgn && !(s & 1))
+        b ^= 0x80;
+    return b;
+}
+
+/* 1 when rows [0, nrows) of a buffer at base, pitch apart, hold field
+   rows r0.. of the given parity over width bytes from stream byte h0 */
+static int
+vcap_rows_ok(rage128_t *dev, uint32_t base, uint32_t pitch, int nrows, int odd, int r0,
+             int h0, int width, int yuy2, int sgn)
+{
+    for (int r = 0; r < nrows; r++)
+        for (int j = 0; j < width; j++)
+            if (dev->svga.vram[base + (uint32_t) r * pitch + (uint32_t) j]
+                != vcap_want(odd, r0 + r, h0 + j, yuy2, sgn))
+                return 0;
+    return 1;
+}
+
+static int
+vcap_untouched(rage128_t *dev, uint32_t a, uint32_t len)
+{
+    for (uint32_t i = 0; i < len; i++)
+        if (dev->svga.vram[a + i] != VCAP_MARK)
+            return 0;
+    return 1;
+}
+
+/* Program unit u for a capture: four buffers at VCAP_FB + 0x1000 * n,
+   pitch 64, the window lines 22-25 and bytes 0-31, VYUY422, Brooktree,
+   the downscaler at its 1:1 reset ratio, the given buffer type and mode
+   bits, clocked from PCLK, disabled with its field count cleared. */
+static void
+vcap_setup(rage128_t *dev, int u, uint32_t config)
+{
+    uint32_t b = (uint32_t) u * RAGE128_CAP_UNIT_STRIDE;
+
+    memset(dev->svga.vram + VCAP_FB, VCAP_MARK, 0x6000);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL + b, RAGE128_CAP_VSYNC_CLR);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL + b, 0);
+    wr(dev, RAGE128_CAP0_BUF0_OFFSET + b, VCAP_FB);
+    wr(dev, RAGE128_CAP0_BUF0_EVEN_OFFSET + b, VCAP_FB + 0x1000);
+    wr(dev, RAGE128_CAP0_BUF1_OFFSET + b, VCAP_FB + 0x2000);
+    wr(dev, RAGE128_CAP0_BUF1_EVEN_OFFSET + b, VCAP_FB + 0x3000);
+    wr(dev, RAGE128_CAP0_ONESHOT_BUF_OFFSET + b, VCAP_FB + 0x4000);
+    wr(dev, RAGE128_CAP0_BUF_PITCH + b, 64);
+    wr(dev, RAGE128_CAP0_V_WINDOW + b, (25u << 16) | 22u);
+    wr(dev, RAGE128_CAP0_H_WINDOW + b, (32u << 16) | 0u);
+    wr(dev, RAGE128_CAP0_PORT_MODE_CNTL + b, 0);
+    wr(dev, RAGE128_CAP0_CONFIG + b, RAGE128_CAP_VIDEO_IN_VYUY422 | config);
+    pll_wr(dev, RAGE128_PLL_FCP_CNTL, 0x00000101);
+    wr(dev, RAGE128_CAP_INT_STATUS, 0xffffffff);
+}
+
+/* Which buffer, by pointer number (0 BUF0, 1 BUF0_EVEN, 2 BUF1,
+   3 BUF1_EVEN, 4 one-shot), holds which field: 1 odd, 0 even, -1 none.
+   A buffer holds a field when its first row matches that field's row 0. */
+static int
+vcap_holds(rage128_t *dev, int ptr)
+{
+    static const uint32_t at[5] = { 0x0000, 0x1000, 0x2000, 0x3000, 0x4000 };
+
+    for (int p = 0; p < 2; p++)
+        if (vcap_rows_ok(dev, VCAP_FB + at[ptr], 64, 4, p, 0, 0, 32, 1, 0))
+            return p;
+    return -1;
+}
+
+/* Run n fields of a continuous capture on unit 0 and report which
+   field each buffer got last, as a string "b0 b1 b2 b3": o, e or -. */
+static void
+vcap_run(rage128_t *dev, uint32_t config, int n, char out[16])
+{
+    vcap_setup(dev, 0, RAGE128_CAP_INPUT_CONTINUOUS | config);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+    vcap_tick(dev, n);
+    for (int k = 0; k < 4; k++) {
+        int h = vcap_holds(dev, k);
+
+        out[k * 2]     = h < 0 ? '-' : h ? 'o' : 'e';
+        out[k * 2 + 1] = k < 3 ? ' ' : '\0';
+    }
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+}
+
+static void
+vectors_vcap(rage128_t *dev)
+{
+    uint32_t a, b, c, d;
+    char     s[16];
+    int      calls0;
+
+    /* 1: reset values: CONFIG FAKE_FIELD_EN, HDWNS_DEC and VDWNS_DEC,
+       CAPx_DWNSC_XRATIO 1.0 both ways, VID_BUFFER_CONTROL water marks 1,
+       every other register 0, in both units */
+    check32("vcap: CAP0_CONFIG reset", rd(dev, RAGE128_CAP0_CONFIG), 0x0c010000);
+    check32("vcap: CAP1_CONFIG reset", rd(dev, RAGE128_CAP0_CONFIG + RAGE128_CAP_UNIT_STRIDE),
+            0x0c010000);
+    check32("vcap: CAP0_DWNSC_XRATIO reset", rd(dev, RAGE128_CAP0_DWNSC_XRATIO), 0x10001000);
+    check32("vcap: VID_BUFFER_CONTROL reset", rd(dev, RAGE128_VID_BUFFER_CONTROL), 0x00000101);
+    a = rd(dev, RAGE128_CAP0_TRIG_CNTL) | rd(dev, RAGE128_CAP0_BUF_STATUS)
+        | rd(dev, RAGE128_CAP_INT_CNTL) | rd(dev, RAGE128_CAP_INT_STATUS)
+        | rd(dev, RAGE128_CAP0_BUF0_OFFSET) | rd(dev, RAGE128_CAP0_V_WINDOW);
+    check32("vcap: other registers reset to 0", a, 0);
+
+    /* 2: write masks: the documented fields, bits 1:0 of offsets, pitch
+       and widths hardwired 0, read-only fields not written, the hole at
+       0x0974 unclaimed */
+    wr(dev, RAGE128_CAP0_BUF0_OFFSET, 0xffffffff);
+    check32("vcap: BUF0_OFFSET mask", rd(dev, RAGE128_CAP0_BUF0_OFFSET), 0x03fffffc);
+    wr(dev, RAGE128_CAP0_BUF_PITCH, 0xffffffff);
+    check32("vcap: BUF_PITCH mask", rd(dev, RAGE128_CAP0_BUF_PITCH), 0x00000ffc);
+    wr(dev, RAGE128_CAP0_V_WINDOW, 0xffffffff);
+    check32("vcap: V_WINDOW mask", rd(dev, RAGE128_CAP0_V_WINDOW), 0x0fff0fff);
+    wr(dev, RAGE128_CAP0_H_WINDOW + RAGE128_CAP_UNIT_STRIDE, 0xffffffff);
+    check32("vcap: CAP1_H_WINDOW mask", rd(dev, RAGE128_CAP0_H_WINDOW + RAGE128_CAP_UNIT_STRIDE),
+            0x0ffc0fff);
+    wr(dev, RAGE128_CAP0_PORT_MODE_CNTL, 0xffffffff);
+    check32("vcap: PORT_MODE_CNTL mask", rd(dev, RAGE128_CAP0_PORT_MODE_CNTL), 0x00000006);
+    wr(dev, RAGE128_CAP0_CONFIG, 0xffffffff);
+    check32("vcap: CONFIG mask, START_BUF_R read-only", rd(dev, RAGE128_CAP0_CONFIG), 0x2dfffffb);
+    wr(dev, RAGE128_CAP0_DEBUG, 0xffffffff);
+    wr(dev, RAGE128_CAP0_BUF_STATUS, 0xffffffff);
+    check32("vcap: DEBUG and BUF_STATUS read-only", rd(dev, RAGE128_CAP0_DEBUG)
+            | rd(dev, RAGE128_CAP0_BUF_STATUS), 0);
+    wr(dev, RAGE128_CAP0_XSHARPNESS, 0xffffffff);
+    check32("vcap: XSHARPNESS mask", rd(dev, RAGE128_CAP0_XSHARPNESS), 0x0000001f);
+    wr(dev, RAGE128_CAP0_VIDEO_SYNC_TEST, 0xffffffff);
+    check32("vcap: VIDEO_SYNC_TEST mask", rd(dev, RAGE128_CAP0_VIDEO_SYNC_TEST), 0x0000002f);
+    wr(dev, RAGE128_VID_BUFFER_CONTROL, 0xffffffff);
+    check32("vcap: VID_BUFFER_CONTROL mask, buffers read empty",
+            rd(dev, RAGE128_VID_BUFFER_CONTROL), 0x00111f1f);
+    wr(dev, RAGE128_CAP_INT_CNTL, 0xffffffff);
+    check32("vcap: CAP_INT_CNTL mask", rd(dev, RAGE128_CAP_INT_CNTL), 0x01ff01ff);
+    wr(dev, 0x0974, 0xffffffff);
+    check32("vcap: 0x0974 is no register", rd(dev, 0x0974), 0);
+    /* TRIG_CNTL keeps CAPx_EN and CAPx_VSYNC_CLR; TRIGGER_W with the
+       unit disabled leaves TRIGGER_R pending */
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, 0xffffffff);
+    check32("vcap: TRIG_CNTL stored bits and pending trigger", rd(dev, RAGE128_CAP0_TRIG_CNTL),
+            0x00010011);
+    /* a byte write merges into its lane */
+    wr(dev, RAGE128_CAP0_BUF0_OFFSET, 0x00123450);
+    rage128_mmio_writeb(dev->mmio_base + RAGE128_CAP0_BUF0_OFFSET + 1, 0x99, dev);
+    check32("vcap: byte write merges", rd(dev, RAGE128_CAP0_BUF0_OFFSET), 0x00129950);
+    rage128_reset(dev);
+    check32("vcap: chip reset restores CONFIG", rd(dev, RAGE128_CAP0_CONFIG), 0x0c010000);
+    check32("vcap: chip reset clears TRIG_CNTL and CAP_INT_CNTL",
+            rd(dev, RAGE128_CAP0_TRIG_CNTL) | rd(dev, RAGE128_CAP_INT_CNTL), 0);
+
+    /* 3: inert with no decoder: a tick on an empty lane does nothing,
+       even with the unit enabled and clocked */
+    vcap_setup(dev, 0, RAGE128_CAP_INPUT_CONTINUOUS);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+    vcap_tick(dev, 4);
+    check_true("vcap: inert without a decoder",
+               vcap_untouched(dev, VCAP_FB, 0x5000) && rd(dev, RAGE128_CAP_INT_STATUS) == 0
+                   && rd(dev, RAGE128_CAP0_BUF_STATUS) == 0
+                   && (rd(dev, RAGE128_CAP0_TRIG_CNTL) & 0xff00u) == 0);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+
+    /* 4: inert with a decoder but CAPx_EN clear: the decoder is asked
+       for fields without data, nothing is stored or counted */
+    vcap_src_init();
+    rage128_vcap_attach(dev, RAGE128_VCAP_LANE_LOW, RAGE128_VCAP_CLK_PCLK, vcap_source, &vcap_src);
+    vcap_setup(dev, 0, RAGE128_CAP_INPUT_CONTINUOUS);
+    vcap_tick(dev, 4);
+    printf("vcap: disabled: calls %d want %d status %08x buf %08x trig %08x\n", vcap_src.calls,
+           vcap_src.want_calls, rd(dev, RAGE128_CAP_INT_STATUS), rd(dev, RAGE128_CAP0_BUF_STATUS),
+           rd(dev, RAGE128_CAP0_TRIG_CNTL));
+    check_true("vcap: inert while CAP0_EN is clear",
+               vcap_src.calls == 4 && vcap_src.want_calls == 0
+                   && vcap_untouched(dev, VCAP_FB, 0x5000) && rd(dev, RAGE128_CAP_INT_STATUS) == 0
+                   && rd(dev, RAGE128_CAP0_BUF_STATUS) == 0 && rd(dev, RAGE128_CAP0_TRIG_CNTL) == 0
+                   && (rd(dev, RAGE128_GEN_INT_STATUS) & RAGE128_GIS_CAP_ACTIVE) == 0);
+
+    /* 5: enabled but the clock grounded (FCP_CNTL reset value 0x404), or
+       the port not routed (VIDEOMUX_CNTL.VIDEO_EN_LOW clear), or the
+       wrong stream format: nothing */
+    pll_wr(dev, RAGE128_PLL_FCP_CNTL, 0x00000404);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+    vcap_tick(dev, 4);
+    a = vcap_untouched(dev, VCAP_FB, 0x5000);
+    pll_wr(dev, RAGE128_PLL_FCP_CNTL, 0x00000101);
+    c = rd(dev, RAGE128_VIDEOMUX_CNTL);
+    wr(dev, RAGE128_VIDEOMUX_CNTL, c & ~1u);
+    vcap_tick(dev, 4);
+    b = vcap_untouched(dev, VCAP_FB, 0x5000);
+    wr(dev, RAGE128_VIDEOMUX_CNTL, c);
+    wr(dev, RAGE128_CAP0_CONFIG, rd(dev, RAGE128_CAP0_CONFIG) | (1u << 23));
+    vcap_tick(dev, 4);
+    d = vcap_untouched(dev, VCAP_FB, 0x5000);
+    printf("vcap: gates: clock %u port %u format %u\n", a, b, d);
+    check_true("vcap: grounded clock captures nothing", a);
+    check_true("vcap: VIDEO_EN_LOW clear captures nothing", b);
+    check_true("vcap: CCIR 656 unit ignores a ByteStream decoder", d);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+
+    /* 6: field, single, continuous: odd fields into BUF0 only; the window
+       takes lines 22-25 and bytes 0-31 in VYUY422 (YUY2) order; the
+       byte past the width and the row past V_END keep the marker; BUF0
+       status bit 0 is set; BUF_STATUS shows previous buffer 0, field odd
+       and, with the next odd field in progress, busy */
+    vcap_src_init();
+    vcap_setup(dev, 0, RAGE128_CAP_INPUT_CONTINUOUS);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+    vcap_tick(dev, 1);
+    a = rd(dev, RAGE128_CAP0_BUF_STATUS);
+    vcap_tick(dev, 2);
+    b = rd(dev, RAGE128_CAP0_BUF_STATUS);
+    printf("vcap: field single: busy %08x then %08x status %08x\n", a, b,
+           rd(dev, RAGE128_CAP_INT_STATUS));
+    check32("vcap: field in progress reads busy, BUF0, odd", a, 0x40000040);
+    check_true("vcap: field single stores the odd field, YUY2 order",
+               vcap_rows_ok(dev, VCAP_FB, 64, 4, 1, 0, 0, 32, 1, 0));
+    check_true("vcap: window width and V_END respected",
+               vcap_untouched(dev, VCAP_FB + 32, 32) && vcap_untouched(dev, VCAP_FB + 4 * 64, 64));
+    check_true("vcap: field single leaves the other buffers",
+               vcap_untouched(dev, VCAP_FB + 0x1000, 0x4000));
+    check32("vcap: BUF0 interrupt status", rd(dev, RAGE128_CAP_INT_STATUS), 0x00000001);
+    check32("vcap: BUF_STATUS after a stored field", b, 0x40000050);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+
+    /* 7: the buffer table, run for 8 fields from an odd field: which
+       field each of BUF0, BUF0_EVEN, BUF1, BUF1_EVEN holds last */
+    {
+        static const struct {
+            uint32_t    cfg;
+            const char *want;
+            const char *what;
+        } tab[] = {
+            { 0u << 4 | 1u << 7, "o - o -", "vcap: field double: BUF0, BUF1" },
+            { 2u << 4 | 0u << 7, "o e - -", "vcap: frame single: BUF0, BUF0_EVEN" },
+            { 2u << 4 | 1u << 7, "o e o e", "vcap: frame double: all four" },
+            { 1u << 4 | 0u << 7, "o e - -", "vcap: alternating single" },
+            { 1u << 4 | 1u << 7, "o e o e", "vcap: alternating double" },
+            { 1u << 4 | 2u << 7, "o e e -", "vcap: alternating triple: 0, 1, 2 cycle" },
+            { 0u << 4 | 2u << 7, "- - - -", "vcap: field triple is not in the table" },
+        };
+
+        for (size_t i = 0; i < sizeof(tab) / sizeof(tab[0]); i++) {
+            vcap_src_init();
+            vcap_run(dev, tab[i].cfg, 9, s);
+            printf("%s: %s\n", tab[i].what, s);
+            check_true(tab[i].what, !strcmp(s, tab[i].want));
+        }
+    }
+    /* alternating triple sets the pointer interrupts 0, 1 and 2 */
+    check32("vcap: field triple sets no interrupt", rd(dev, RAGE128_CAP_INT_STATUS), 0);
+    vcap_src_init();
+    vcap_run(dev, 1u << 4 | 2u << 7, 4, s);
+    check32("vcap: alternating triple interrupt bits", rd(dev, RAGE128_CAP_INT_STATUS), 0x00000007);
+
+    /* 8: START_FIELD even: the field type captures even fields only */
+    vcap_src_init();
+    vcap_run(dev, RAGE128_CAP_START_FIELD_EVEN, 5, s);
+    printf("vcap: start even: %s\n", s);
+    check_true("vcap: START_FIELD even takes even fields", !strcmp(s, "e - - -"));
+
+    /* 9: START_BUF_W: field double starts at BUF1, and START_BUF_R
+       reads the BUF1 pair while that field is in progress */
+    vcap_src_init();
+    vcap_setup(dev, 0, RAGE128_CAP_INPUT_CONTINUOUS | 1u << 7 | RAGE128_CAP_START_BUF_W);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+    vcap_tick(dev, 1);
+    a = rd(dev, RAGE128_CAP0_CONFIG) & RAGE128_CAP_START_BUF_R;
+    vcap_tick(dev, 1);
+    b = (uint32_t) vcap_holds(dev, 2);
+    c = (uint32_t) vcap_holds(dev, 0);
+    printf("vcap: start buf 1: r %08x BUF1 %d BUF0 %d\n", a, (int) b, (int) c);
+    check_true("vcap: START_BUF_W starts at BUF1",
+               a == RAGE128_CAP_START_BUF_R && b == 1 && (int) c == -1);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+
+    /* 10: windows: the decoder's row 0 at line 20, V window 22-24, H
+       window from byte 8, 12 bytes wide; a window wider than the line
+       stops at the line's end */
+    vcap_src_init();
+    vcap_src.first_line = 20;
+    vcap_setup(dev, 0, RAGE128_CAP_INPUT_CONTINUOUS);
+    wr(dev, RAGE128_CAP0_V_WINDOW, (24u << 16) | 22u);
+    wr(dev, RAGE128_CAP0_H_WINDOW, (12u << 16) | 8u);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+    vcap_tick(dev, 2);
+    check_true("vcap: V and H windows pick rows 2-4, bytes 8-19",
+               vcap_rows_ok(dev, VCAP_FB, 64, 3, 1, 2, 8, 12, 1, 0)
+                   && vcap_untouched(dev, VCAP_FB + 12, 52)
+                   && vcap_untouched(dev, VCAP_FB + 3 * 64, 64));
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+    vcap_src_init();
+    vcap_setup(dev, 0, RAGE128_CAP_INPUT_CONTINUOUS);
+    wr(dev, RAGE128_CAP0_H_WINDOW, (0xffcu << 16) | 48u);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+    vcap_tick(dev, 2);
+    check_true("vcap: a window past the line end stops there",
+               vcap_rows_ok(dev, VCAP_FB, 64, 1, 1, 0, 48, 16, 1, 0)
+                   && vcap_untouched(dev, VCAP_FB + 16, 48));
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+
+    /* 11: YVYU422 keeps the stream order; CAPx_VIDEO_SIGNED_UV flips the
+       chroma top bits */
+    vcap_src_init();
+    vcap_setup(dev, 0, RAGE128_CAP_INPUT_CONTINUOUS);
+    wr(dev, RAGE128_CAP0_CONFIG, RAGE128_CAP_INPUT_CONTINUOUS | RAGE128_CAP_SIGNED_UV);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+    vcap_tick(dev, 2);
+    check_true("vcap: YVYU422 with signed chroma",
+               vcap_rows_ok(dev, VCAP_FB, 64, 4, 1, 0, 0, 32, 0, 1));
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+
+    /* 12: one-shot only: TRIGGER_W reads pending, then in progress for
+       the next field, then complete; the field lands in the one-shot
+       buffer with ONESHOT_INT (bit 6); later fields store nothing */
+    vcap_src_init();
+    vcap_setup(dev, 0, 0);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+    vcap_tick(dev, 1);
+    check32("vcap: one-shot mode without a trigger stores nothing",
+            rd(dev, RAGE128_CAP0_BUF_STATUS) >> 30, 0);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN | RAGE128_CAP_TRIGGER);
+    a = rd(dev, RAGE128_CAP0_TRIG_CNTL) & 3u;
+    vcap_tick(dev, 1);
+    b = rd(dev, RAGE128_CAP0_TRIG_CNTL) & 3u;
+    vcap_tick(dev, 1);
+    c = rd(dev, RAGE128_CAP0_TRIG_CNTL) & 3u;
+    d = (uint32_t) vcap_holds(dev, 4);
+    printf("vcap: one-shot: trigger %u -> %u -> %u, field %d, status %08x\n", a, b, c, (int) d,
+           rd(dev, RAGE128_CAP_INT_STATUS));
+    check_true("vcap: TRIGGER_R pending, in progress, complete", a == 1 && b == 2 && c == 0);
+    check_true("vcap: one-shot takes the next field, even here", d == 0);
+    check32("vcap: ONESHOT_INT", rd(dev, RAGE128_CAP_INT_STATUS), 0x00000040);
+    memset(dev->svga.vram + VCAP_FB + 0x4000, VCAP_MARK, 0x1000);
+    vcap_tick(dev, 3);
+    check_true("vcap: one-shot does not repeat", vcap_untouched(dev, VCAP_FB, 0x5000));
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+
+    /* 13: TRIGGER_W with CAPx_EN in continuous mode: the first odd field
+       goes to the one-shot buffer, the next odd one to BUF0 */
+    vcap_src_init();
+    vcap_setup(dev, 0, RAGE128_CAP_INPUT_CONTINUOUS);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN | RAGE128_CAP_TRIGGER);
+    vcap_tick(dev, 2);
+    a = (uint32_t) vcap_holds(dev, 4);
+    b = vcap_untouched(dev, VCAP_FB, 0x1000);
+    vcap_tick(dev, 2);
+    c = (uint32_t) vcap_holds(dev, 0);
+    printf("vcap: intercept: one-shot %d BUF0 first %u then %d, status %08x\n", (int) a, b,
+           (int) c, rd(dev, RAGE128_CAP_INT_STATUS));
+    check_true("vcap: the trigger intercepts a continuous field", a == 1 && b && c == 1);
+    check32("vcap: ONESHOT and BUF0 interrupts", rd(dev, RAGE128_CAP_INT_STATUS), 0x00000041);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+
+    /* 14: CAP_INT_STATUS: a 1 clears only its bit, a 0 nothing */
+    wr(dev, RAGE128_CAP_INT_STATUS, 0x00000000);
+    a = rd(dev, RAGE128_CAP_INT_STATUS);
+    wr(dev, RAGE128_CAP_INT_STATUS, 0x00000001);
+    b = rd(dev, RAGE128_CAP_INT_STATUS);
+    wr(dev, RAGE128_CAP_INT_STATUS, 0x00000040);
+    c = rd(dev, RAGE128_CAP_INT_STATUS);
+    printf("vcap: W1C %08x %08x %08x\n", a, b, c);
+    check_true("vcap: CAP_INT_STATUS write 1 to clear", a == 0x41 && b == 0x40 && c == 0);
+
+    /* 15: interrupts: a status bit without its enable leaves
+       GEN_INT_STATUS bit 8 and INTA low; enabling it raises both with
+       GEN_INT_CNTL all clear; a GEN_INT_STATUS write cannot clear bit
+       8; the CAP_INT_STATUS acknowledge drops both */
+    wr(dev, RAGE128_GEN_INT_CNTL, 0);
+    vcap_src_init();
+    vcap_setup(dev, 0, RAGE128_CAP_INPUT_CONTINUOUS);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+    vcap_tick(dev, 2);
+    a = rd(dev, RAGE128_GEN_INT_STATUS) & RAGE128_GIS_CAP_ACTIVE;
+    c = dev->irq_state;
+    wr(dev, RAGE128_CAP_INT_CNTL, 0x00000001);
+    b = rd(dev, RAGE128_GEN_INT_STATUS) & RAGE128_GIS_CAP_ACTIVE;
+    d = dev->irq_state;
+    printf("vcap: irq: disabled %08x/%u enabled %08x/%u\n", a, c, b, d);
+    check_true("vcap: disabled source leaves CAP0_INT_ACTIVE and INTA low", a == 0 && c == 0);
+    check_true("vcap: enabled source sets CAP0_INT_ACTIVE and INTA", b == 0x100 && d == 1);
+    wr(dev, RAGE128_GEN_INT_STATUS, 0xffffffff);
+    check32("vcap: GEN_INT_STATUS write leaves CAP0_INT_ACTIVE",
+            rd(dev, RAGE128_GEN_INT_STATUS) & RAGE128_GIS_CAP_ACTIVE, 0x100);
+    wr(dev, RAGE128_CAP_INT_STATUS, 0x00000001);
+    a = rd(dev, RAGE128_GEN_INT_STATUS) & RAGE128_GIS_CAP_ACTIVE;
+    check_true("vcap: acknowledge drops CAP0_INT_ACTIVE and INTA", a == 0 && dev->irq_state == 0);
+    /* a field stored with the enable already on raises INTA at the tick */
+    vcap_tick(dev, 2);
+    check_true("vcap: a stored field raises INTA",
+               (rd(dev, RAGE128_GEN_INT_STATUS) & RAGE128_GIS_CAP_ACTIVE) == 0x100
+                   && dev->irq_state == 1);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+    wr(dev, RAGE128_CAP_INT_STATUS, 0xffffffff);
+    wr(dev, RAGE128_CAP_INT_CNTL, 0);
+
+    /* 16: unit 1 on the same low byte, clocked by F1CP = PCLK: its
+       status lands in bit 16 and drives GEN_INT_STATUS bit 9 */
+    vcap_src_init();
+    vcap_setup(dev, 1, RAGE128_CAP_INPUT_CONTINUOUS);
+    wr(dev, RAGE128_CAP_INT_CNTL, 0x00010000);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL + RAGE128_CAP_UNIT_STRIDE, RAGE128_CAP_EN);
+    vcap_tick(dev, 2);
+    a = rd(dev, RAGE128_CAP_INT_STATUS);
+    b = rd(dev, RAGE128_GEN_INT_STATUS) & RAGE128_GIS_CAP_ACTIVE;
+    printf("vcap: unit 1: status %08x active %08x irq %u\n", a, b, dev->irq_state);
+    check_true("vcap: unit 1 stores its field",
+               vcap_rows_ok(dev, VCAP_FB, 64, 4, 1, 0, 0, 32, 1, 0));
+    check_true("vcap: unit 1 interrupt is bit 16 and CAP1_INT_ACTIVE",
+               a == 0x00010000 && b == 0x200 && dev->irq_state == 1);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL + RAGE128_CAP_UNIT_STRIDE, 0);
+    wr(dev, RAGE128_CAP_INT_STATUS, 0xffffffff);
+    wr(dev, RAGE128_CAP_INT_CNTL, 0);
+    check32("vcap: INTA low after unit 1 acknowledge", (uint32_t) dev->irq_state, 0);
+
+    /* 17: clearing CAPx_EN drops the field in progress */
+    vcap_src_init();
+    vcap_setup(dev, 0, RAGE128_CAP_INPUT_CONTINUOUS);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+    vcap_tick(dev, 1);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+    vcap_tick(dev, 1);
+    check_true("vcap: CAP0_EN clear drops the field in progress",
+               vcap_untouched(dev, VCAP_FB, 0x5000) && rd(dev, RAGE128_CAP_INT_STATUS) == 0
+                   && (rd(dev, RAGE128_CAP0_BUF_STATUS) >> 30) == 0);
+
+    /* 18: CAPx_VSYNC_CNT counts the fields an enabled unit sees;
+       CAPx_VSYNC_CLR holds it at 0 */
+    vcap_src_init();
+    vcap_setup(dev, 0, RAGE128_CAP_INPUT_CONTINUOUS);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+    vcap_tick(dev, 5);
+    a = (rd(dev, RAGE128_CAP0_TRIG_CNTL) >> 8) & 0xffu;
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN | RAGE128_CAP_VSYNC_CLR);
+    vcap_tick(dev, 2);
+    b = (rd(dev, RAGE128_CAP0_TRIG_CNTL) >> 8) & 0xffu;
+    printf("vcap: vsync count %u, held %u\n", a, b);
+    check_true("vcap: VSYNC_CNT counts, VSYNC_CLR holds 0", a == 5 && b == 0);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+
+    /* 19: paths the model does not cover capture nothing: horizontal
+       decimation by 2, the downscaler at 2:1, mirroring */
+    {
+        static const uint32_t cfgs[3] = { 1u << 19 | RAGE128_CAP_HDWNS_DEC, 0,
+                                         RAGE128_CAP_MIRROR_EN };
+        int                   ok      = 1;
+
+        for (int i = 0; i < 3; i++) {
+            vcap_src_init();
+            vcap_setup(dev, 0, RAGE128_CAP_INPUT_CONTINUOUS);
+            wr(dev, RAGE128_CAP0_CONFIG, rd(dev, RAGE128_CAP0_CONFIG) | cfgs[i]);
+            if (i == 1) {
+                wr(dev, RAGE128_CAP0_CONFIG, rd(dev, RAGE128_CAP0_CONFIG) & ~RAGE128_CAP_HDWNS_DEC);
+                wr(dev, RAGE128_CAP0_DWNSC_XRATIO, 0x10002000);
+            }
+            wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+            vcap_tick(dev, 3);
+            ok &= vcap_untouched(dev, VCAP_FB, 0x5000);
+            wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+            wr(dev, RAGE128_CAP0_DWNSC_XRATIO, RAGE128_CAP_XRATIO_DEFAULT);
+        }
+        check_true("vcap: scaling and mirroring capture nothing", ok);
+        /* the downscaler at 1:1, as the supplement's sample sets it,
+           captures */
+        vcap_src_init();
+        vcap_setup(dev, 0, RAGE128_CAP_INPUT_CONTINUOUS);
+        wr(dev, RAGE128_CAP0_DWNSC_XRATIO, 0x10001000);
+        wr(dev, RAGE128_CAP0_CONFIG, RAGE128_CAP_VIDEO_IN_VYUY422 | RAGE128_CAP_INPUT_CONTINUOUS);
+        wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+        vcap_tick(dev, 2);
+        check_true("vcap: downscaler at 1:1 captures",
+                   vcap_rows_ok(dev, VCAP_FB, 64, 4, 1, 0, 0, 32, 1, 0));
+        wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+    }
+
+    /* 20: no picture from the decoder: nothing starts, the timer keeps
+       asking */
+    vcap_src_init();
+    vcap_src.signal = 0;
+    vcap_setup(dev, 0, RAGE128_CAP_INPUT_CONTINUOUS);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+    vcap_tick(dev, 3);
+    check_true("vcap: no signal stores nothing",
+               vcap_src.calls == 3 && vcap_untouched(dev, VCAP_FB, 0x5000)
+                   && (rd(dev, RAGE128_CAP0_TRIG_CNTL) & 0xff00u) == 0);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+
+    /* 21: a chip reset in mid-capture: registers to reset values, the
+       field dropped, CAP0_INT_ACTIVE clear; the decoder stays attached */
+    vcap_src_init();
+    vcap_setup(dev, 0, RAGE128_CAP_INPUT_CONTINUOUS);
+    wr(dev, RAGE128_CAP_INT_CNTL, 1);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+    vcap_tick(dev, 3);
+    rage128_reset(dev);
+    calls0 = vcap_src.calls;
+    a = rd(dev, RAGE128_CAP0_BUF_STATUS) | rd(dev, RAGE128_CAP_INT_STATUS)
+        | rd(dev, RAGE128_CAP0_TRIG_CNTL) | (rd(dev, RAGE128_GEN_INT_STATUS) & RAGE128_GIS_CAP_ACTIVE);
+    vcap_tick(dev, 1);
+    printf("vcap: reset: state %08x irq %u calls %d -> %d\n", a, dev->irq_state, calls0,
+           vcap_src.calls);
+    check_true("vcap: chip reset clears the engine, decoder stays",
+               a == 0 && dev->irq_state == 0 && vcap_src.calls == calls0 + 1);
+    rage128_vcap_detach(dev, RAGE128_VCAP_LANE_LOW);
+    vcap_tick(dev, 1);
+    check_true("vcap: detached lane is not asked", vcap_src.calls == calls0 + 1);
+}
+
+static void
+run_vcap(void)
+{
+    rage128_t *dev;
+
+    harness_cfg_memory_mb = 32;
+    dev = rage128_init(&ati_rage128_pro_device);
+    vectors_vcap(dev);
+    close_dev(dev);
+}
+
 static void
 run_amcgpio(void)
 {
@@ -36502,7 +37109,8 @@ run_lfb_marks(void)
 static const char *const shard_units[] = {
     "gpu-tuple-reload", "inline-pace", "agp-oracle",
     "agp-16mb", "pci-xpert128", "pci-aiw128", "pci-variant", "monid-mask", "amcgpio",
-    "maxx", "ddc-edid", "i2c-hw", "bm-vip", "vga-decode", "lanegap", "lanegap-16mb",
+    "maxx", "ddc-edid", "i2c-hw", "bm-vip", "vcap", "vga-decode", "lanegap",
+    "lanegap-16mb",
     "gpu2d-verify",
     "x64legs", "synctel", "yuv-border", "texture-alpha", "dither-init",
     "sec-persp", "sec-only", "dst-1555-4444", "plane-mask-alias", "zoff-tfog",
@@ -37213,6 +37821,8 @@ main(int argc, char **argv)
         run_i2c909();
     if (unit_selected("bm-vip"))
         run_bm910();
+    if (unit_selected("vcap"))
+        run_vcap();
     if (unit_selected("vga-decode"))
         run_vga_decode();
     if (unit_selected("lanegap"))
