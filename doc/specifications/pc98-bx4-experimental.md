@@ -209,6 +209,16 @@ POST now completes without error messages at 4, 8, 16, 24, 32, 48 and
   backup RAM and leaves through the 0534h reset. This needs the 0439h cold
   start: on the warm-start path the HELP flag was never seen.
 * The ACFG ROM through 063Ch = 03h (see above).
+* The C-BUS I/O wait. Like the Ap2, the BX4 now charges about 1.2 us per
+  transfer to ports below 0100h and 3FD9h-3FDFh (src/cpu/pc98_wait.c),
+  which includes the 8253 and the 5Fh wait port. Without it the ITF's 8253
+  tests failed: with the accurate PIT (`pit_mode = 0`) it latched counter 0
+  two OUTs after loading FFh in mode 0 before the counter had moved
+  (`TIMER ERROR`, F800:0383-03C9), and with the recompiler IRQ0 had not
+  followed a count of 1Ah within ten `out 5Fh` waits
+  (`TIMER INTERRUPT ERROR`, F800:04A2-04C9). Only the default fast PIT
+  under the interpreter got through. POST now passes with either PIT and
+  either CPU core.
 
 With the window fixed, a PC-9801-27 SASI disk boots: the IDE BIOS is no
 longer run by the F560:0015h ACFG call, so the option-ROM scan reaches the
@@ -272,9 +282,4 @@ stops POST or booting.
   in CG 562Ah/562Bh (F800:546F-551A); those reads give FFFFh.
 * The second serial port (2nd CCU in setup; BIOS ports 0140h-014Eh) and
   31 kHz display timing (09A8h) are not emulated.
-* With the dynamic recompiler on (off by default), POST stops at
-  `TIMER INTERRUPT ERROR`. The ITF (F800:04A2-04C9) loads 26 counts
-  (about 10.6 us) into PIT counter 0, unmasks IRQ0 and allows ten
-  `out 5Fh` waits for the interrupt; the recompiler only services timers
-  and interrupts between blocks, so it arrives too late. This predates the
-  changes above.
+
