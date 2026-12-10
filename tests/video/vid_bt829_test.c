@@ -8,6 +8,7 @@
  * - field data against a row- and column-coded picture (field parity,
  *   vertical offset, horizontal map), three-state port, temporal
  *   decimation, the field description on dropped fields
+ * - the flat blue field with no source, past the picture controls
  * - VBI line output (VTC VBIEN): line count from VDELAY, bytes per line,
  *   blanking level, no VBI without a signal; VBI frame output sends no
  *   field
@@ -500,10 +501,52 @@ test_field_output(bt829_t *bt)
     bt829_field(bt, &ntsc, true, NULL);
     assert(s.line0[1] == 0x10 && s.line0[0] == 0x80);
     rows++;
-    /* No source: a black field of the same size (free running). */
+    /* No source: a flat blue field of the same size (free running),
+       Cb F0h Y 29h Cr 6Eh Y 29h on every pixel. */
     wr1(BT829_SRESET, 0);
     assert(bt829_field(bt, NULL, true, NULL));
-    assert(s.lines == 240 && s.line0[1] == 0x10 && !s.info.signal);
+    assert(s.lines == 240 && !s.info.signal);
+    assert(s.line0[0] == 0xf0 && s.line0[1] == 0x29 && s.line0[2] == 0x6e && s.line0[3] == 0x29);
+    assert(s.line0[1276] == 0xf0 && s.line0[1277] == 0x29 && s.line0[1278] == 0x6e
+           && s.line0[1279] == 0x29);
+    assert(s.y0[0] == 0x29 && s.y0[239] == 0x29);
+    rows += 4;
+    /* A frame flagged without signal gives the same field. */
+    ntsc.has_signal = false;
+    bt829_field(bt, &ntsc, true, NULL);
+    ntsc.has_signal = true;
+    assert(!s.info.signal && s.line0[0] == 0xf0 && s.line0[1] == 0x29 && s.line0[2] == 0x6e);
+    rows++;
+    /* CBSENSE still sets the chroma order of the blue field. */
+    wr1(BT829_CONTROL, 0x30);
+    bt829_field(bt, NULL, true, NULL);
+    assert(s.line0[0] == 0x6e && s.line0[2] == 0xf0 && s.line0[1] == 0x29);
+    wr1(BT829_CONTROL, 0x20);
+    rows++;
+    /* The picture controls and the output range leave the generated
+       field alone (modeled). */
+    wr1(BT829_BRIGHT, 0x10);
+    wr1(BT829_CONTRAST, 0x00);
+    wr1(BT829_SAT_U_LO, 0);
+    wr1(BT829_SAT_V_LO, 0);
+    wr1(BT829_OFORM, 0x80);
+    bt829_field(bt, NULL, true, NULL);
+    assert(s.line0[0] == 0xf0 && s.line0[1] == 0x29 && s.line0[2] == 0x6e && s.line0[3] == 0x29);
+    rows++;
+    /* With the luma ADC asleep no sync is found: the blue field. */
+    wr1(BT829_SRESET, 0);
+    wr1(BT829_ADC, 0x82 | 0x04);
+    bt829_field(bt, &ntsc, true, NULL);
+    assert(!s.info.signal && s.line0[0] == 0xf0 && s.line0[1] == 0x29);
+    rows++;
+    /* Control: a source with the window in horizontal blanking is still
+       black, not blue. */
+    wr1(BT829_SRESET, 0);
+    wr1(BT829_CROP, 0x12);
+    wr1(BT829_HDELAY_LO, 0x00);
+    bt829_field(bt, &ntsc, true, NULL);
+    assert(s.info.signal && s.line0[1] == 0x10 && s.line0[0] == 0x80);
+    wr1(BT829_SRESET, 0);
     rows++;
     /* VDELAY past the picture: black lines; the window stays 240 lines. */
     wr1(BT829_CROP, 0x12 | 0x80);

@@ -83,6 +83,16 @@
    datasheet, p. 44). */
 #define VBI_BLANK 0x38u
 
+/* With no video present (STATUS PRES 0) the decoder puts out YCrCb data
+   that makes a flat blue field (Bt829A datasheet, p. 37). The sheet
+   gives no code values; the field is modeled as the ITU-R BT.601 blue
+   primary, Y 41, Cb 240, Cr 110, at the same codes in every OFORM mode
+   and untouched by the picture controls, since it is generated rather
+   than decoded (modeled). */
+#define NOSIG_Y  0x29u
+#define NOSIG_CB 0xf0u
+#define NOSIG_CR 0x6eu
+
 /* CONTROL bits (Bt829A datasheet, p. 91). */
 #define CONTROL_COMP    0x40u
 #define CONTROL_CBSENSE 0x10u
@@ -715,8 +725,10 @@ bt829_emit_field(bt829_t *bt, const video_input_frame_t *frame, const bt829_fiel
             int     y1 = 16;
             int     u  = 128;
             int     v  = 128;
-            uint8_t cb;
-            uint8_t cr;
+            uint8_t cb = NOSIG_CB;
+            uint8_t cr = NOSIG_CR;
+            uint8_t oy0 = NOSIG_Y;
+            uint8_t oy1 = NOSIG_Y;
 
             /* Host pixels are UYVY; each output pair takes the chroma of
                its first pixel's source pair. */
@@ -729,14 +741,21 @@ bt829_emit_field(bt829_t *bt, const video_input_frame_t *frame, const bt829_fiel
             }
             if (src && k + 1u < info->pixels && xmap[k + 1u] >= 0)
                 y1 = src[(unsigned) xmap[k + 1u] * 2u + 1u];
-            bt829_out_c(&p, u, v, &cb, &cr);
+            /* Without a source the pair keeps the blue field's codes.
+               Within a source, window pixels outside the picture are at
+               blanking level and pass through the picture controls. */
+            if (frame) {
+                bt829_out_c(&p, u, v, &cb, &cr);
+                oy0 = bt829_out_y(&p, y0);
+                oy1 = bt829_out_y(&p, y1);
+            }
             /* CBSENSE swaps which chroma sample comes first on the line
                (Bt829A datasheet, p. 91). */
             dst[k * 2u]      = cbsense ? cr : cb;
-            dst[k * 2u + 1u] = bt829_out_y(&p, y0);
+            dst[k * 2u + 1u] = oy0;
             if (k + 1u < info->pixels) {
                 dst[k * 2u + 2u] = cbsense ? cb : cr;
-                dst[k * 2u + 3u] = bt829_out_y(&p, y1);
+                dst[k * 2u + 3u] = oy1;
             }
         }
         if (out->line)
@@ -807,8 +826,8 @@ bt829_field(bt829_t *bt, const video_input_frame_t *frame, bool odd, bt829_field
     if (!bt->signal)
         info.vbi_lines = 0;
     info.output    = !info.decimated && !info.vbi_frame && bt->out && bt829_port_enabled(bt);
-    /* With no source the decoder free-runs and the window is black
-       (modeled). */
+    /* With no source the decoder free-runs and fills the window with
+       the flat blue field (Bt829A datasheet, p. 37). */
     if (info.output)
         bt829_emit_field(bt, frame, &info);
     if (info_out)
