@@ -11,6 +11,8 @@
 #include <86box/chipset.h>
 #include <86box/m_pc98.h>
 #include <86box/machine.h>
+#include <86box/pci.h>
+#include <86box/pic.h>
 #include <86box/pc98_log.h>
 #include <86box/pc98_rom.h>
 #include <86box/vid_pc98.h>
@@ -540,12 +542,24 @@ int
 machine_pc9801bx4_init(const machine_t *model)
 {
     if (!bios_only)
-        pclog("[PC98] BX4 experimental: running supplied BX4 firmware on legacy "
-              "PC-98 peripherals; GD5430 and PMC are not implemented; onboard IDE uses the Ap2 model\n");
+        pclog("[PC98] BX4 experimental: running supplied BX4 firmware; PMC is not "
+              "implemented; onboard IDE uses the Ap2 model\n");
     if (!pc9801_video_firmware_available_for_model(PC98_MODEL_BX4))
         return 0;
     if (bios_only)
         return 1;
+
+    /* Internal PCI bus (no slots): mechanism #1 at CF8h/CFCh for the bank-0
+     * PCI BIOS, with the host bridge and the onboard GD5430 as its only
+     * devices.  It must exist before the video device adds the GD5430.  The
+     * device numbers are not known; the PCI BIOS scans every one. */
+    pci_init(PCI_CONFIG_TYPE_1 | PCI_NO_IRQ_STEERING);
+    /* pci_init() marks the PIC as PCI-attached, which rejects ICW1 values with
+     * bits 7-5 set; the PC-98 BIOS's PIC programming predates that rule. */
+    pic_set_pci_flag(0);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
+    pci_register_slot(0x0a, PCI_CARD_VIDEO, 1, 2, 3, 4);
+    device_add(&nec_bx4_pci_device);
 
     void *video = device_add(model->vid_device);
     if (!video)

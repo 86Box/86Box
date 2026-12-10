@@ -12860,8 +12860,9 @@ const machine_t machines[] = {
         .aliases                  = { "PC-9821AP2", "PC98AP2", "" }
     },
 #ifdef PC98_EXPERIMENTAL
-    /* Supplied getitf98 BX4 firmware; legacy devices only until the later
-       model's GD5430/full configuration/PMC are validated. */
+    /* Supplied getitf98 BX4 firmware.  Onboard CL-GD5430 window accelerator
+       on an internal PCI bus (no slots) served by the bank-0 PCI BIOS; the
+       PMC is not implemented. */
     {
         .name              = "[C-BUS] NEC PC-9801BX4",
         .internal_name     = "pc9801bx4",
@@ -12883,7 +12884,7 @@ const machine_t machines[] = {
             .max_multi = 3
         },
         .bus_flags = MACHINE_PC98,
-        .flags = MACHINE_VIDEO_FIXED | MACHINE_KEYBOARD | MACHINE_FDC | MACHINE_MOUSE | MACHINE_LPT_PRI,
+        .flags = MACHINE_PCI_INTERNAL | MACHINE_VIDEO_FIXED | MACHINE_KEYBOARD | MACHINE_FDC | MACHINE_MOUSE | MACHINE_LPT_PRI,
         .ram       = {
             .min  = 2048,
             .max  = 65536,

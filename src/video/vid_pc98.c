@@ -27,6 +27,7 @@
 #include <86box/vid_cga.h>
 #include <86box/vid_pc98.h>
 #include "vid_s3_pc98.h"
+#include <86box/vid_pc98_wab.h>
 #include <86box/video.h>
 #include <86box/ui.h>
 #include "cpu.h"
@@ -109,6 +110,11 @@ struct pc98_86box_t {
     mem_mapping_t    ipl_high_map;
     mem_mapping_t    ipl_reset_map;
     mem_mapping_t    ide_bios_map;
+    /* BX4 063Ch flash window at D8000h: the IDE BIOS (bank 3) or the PCI
+     * BIOS (bank 0); see flash_window_out(). */
+    uint8_t          flash_window;
+    mem_mapping_t    pci_bios_map;
+    void            *onboard_gd5430;
     pc98_plane_map_t plane_map[6];
     /* BX4 BIOS shadow: the RAM hidden under C0000h-FFFFFh, reached through
      * the 80000h-9FFFFh window (0461h) and shown at E8000h-FFFFFh by 053Dh. */
@@ -778,6 +784,86 @@ ide_bios_rl(uint32_t addr, void *priv)
     return (uint32_t) ide_bios_rw(addr, priv) | ((uint32_t) ide_bios_rw(addr + 2u, priv) << 16);
 }
 
+
+/*
+ * BX4 flash window select, port 063Ch.  The BX4 decodes a 32 KiB window of
+ * its flash at D8000h-DFFFFh, which shows either the IDE BIOS (logical bank
+ * 3) or the PCI BIOS (logical bank 0).  There is no NEC documentation; this
+ * is what the firmware does with it:
+ *
+ *   - The system BIOS's PCI BIOS gates (bank 6 offsets 56C3h and 56D2h, the
+ *     targets of the F000:560Ch/560Fh jump table) read 063Ch, clear bit 1,
+ *     set bit 0 and far-jump to D800:0018h (AH=CCh) or D800:001Bh (AH=B1h),
+ *     the bank-0 PCI BIOS dispatchers, restoring 063Ch on the way out.  The
+ *     BIOS32 service directory (_32_ at bank 6 offset 4C40h) enters through
+ *     the same gates.
+ *   - The IDE BIOS gate (bank 6 offset 5672h) sets bits 0 and 1 (03h) before
+ *     it calls the IDE BIOS; POST does this once.
+ *
+ * So bits 1:0 = 01b select the PCI BIOS and anything else leaves the IDE BIOS,
+ * which also agrees with NP2kai's handling of the same port.
+ *
+ * Only the lower 16 KiB of bank 0 (the PCI BIOS proper) is shown, at
+ * D8000h-DBFFFh.  The upper 16 KiB of bank 0 is a separate option ROM (55AAh
+ * at offset 4009h) that copies "itself" from D800:0000h, so it cannot be
+ * visible at DC000h while the PCI BIOS is at D8000h; exposing it there makes
+ * the BIOS option-ROM scan run it and hang when no IDE drive is present (the
+ * ITF then leaves 063Ch at 01h, bank 4 offset 0231h).  How the real board
+ * maps that half is unknown.  The IDE BIOS work RAM at DA000h-DBFFFh stays in
+ * front of the window while its 1E8Eh gate is open; the real-mode PCI BIOS
+ * functions (bank 0 offsets 065Eh and 02EFh-03BCh) are below DA000h.
+ */
+#define PC98_FLASH_WINDOW_BASE 0x000d8000u
+#define PC98_FLASH_WINDOW_SIZE 0x00004000u
+#define PC98_FLASH_WINDOW_INIT 0xfeu
+
+static uint8_t
+pci_bios_rb(uint32_t addr, void *priv)
+{
+    const pc98_86box_t *d = (const pc98_86box_t *) priv;
+    return d->firmware_banks[addr & (PC98_FLASH_WINDOW_SIZE - 1u)];
+}
+
+static uint16_t
+pci_bios_rw(uint32_t addr, void *priv)
+{
+    return (uint16_t) (pci_bios_rb(addr, priv) | ((uint16_t) pci_bios_rb(addr + 1u, priv) << 8));
+}
+
+static uint32_t
+pci_bios_rl(uint32_t addr, void *priv)
+{
+    return (uint32_t) pci_bios_rw(addr, priv) | ((uint32_t) pci_bios_rw(addr + 2u, priv) << 16);
+}
+
+static void
+flash_window_update(pc98_86box_t *d)
+{
+    const int pci = ((d->flash_window & 0x03u) == 0x01u);
+
+    if (pci)
+        mem_mapping_enable(&d->pci_bios_map);
+    else
+        mem_mapping_disable(&d->pci_bios_map);
+    flushmmucache();
+}
+
+static void
+flash_window_out(uint16_t port, uint8_t val, void *priv)
+{
+    pc98_86box_t *d = (pc98_86box_t *) priv;
+    (void) port;
+
+    d->flash_window = val;
+    flash_window_update(d);
+}
+
+static uint8_t
+flash_window_in(uint16_t port, void *priv)
+{
+    (void) port;
+    return ((const pc98_86box_t *) priv)->flash_window;
+}
 
 static void
 ipl_bank_out(uint16_t port, uint8_t val, void *priv)
@@ -2191,6 +2277,17 @@ pc98_init(const device_t *info)
                         ide_bios_rb, ide_bios_rw, ide_bios_rl, NULL, NULL, NULL,
                         NULL, MEM_MAPPING_EXTERNAL | MEM_MAPPING_ROM, d);
 
+    if ((d->core.model == PC98_MODEL_BX4) && d->firmware_banks) {
+        /* Added before the onboard IDE device (machine init order), so the
+         * IDE BIOS work RAM, when its gate is open, takes priority. */
+        mem_mapping_add(&d->pci_bios_map, PC98_FLASH_WINDOW_BASE, PC98_FLASH_WINDOW_SIZE,
+                        pci_bios_rb, pci_bios_rw, pci_bios_rl, NULL, NULL, NULL,
+                        NULL, MEM_MAPPING_EXTERNAL | MEM_MAPPING_ROM, d);
+        mem_mapping_disable(&d->pci_bios_map);
+        d->flash_window = PC98_FLASH_WINDOW_INIT;
+        io_sethandler(0x063c, 1, flash_window_in, NULL, NULL, flash_window_out, NULL, NULL, d);
+    }
+
     mem_mapping_add(&d->tvram_map, 0x000a0000, 0x4000,
                     tvram_rb, tvram_rw, NULL, tvram_wb, tvram_ww, NULL,
                     NULL, MEM_MAPPING_EXTERNAL, d);
@@ -2249,6 +2346,11 @@ pc98_init(const device_t *info)
     timer_add(&d->gdc_timer, pc98_gdc_tick, d, 0);
     pc98_arm_raster(d, 1000u);
 
+    /* The BX4's GD5430 sits on the FAAh/FABh registers too, so a C-Bus WAB
+     * replaces it rather than sharing those ports. */
+    if ((d->core.model == PC98_MODEL_BX4) && !pc98_wab_enabled && device_get_config_int("onboard_gd5430"))
+        d->onboard_gd5430 = device_add(&pc98_gd5430_onboard_device);
+
     if (d->core.model == PC98_MODEL_AP2 && !pc98_wab_enabled && device_get_config_int("onboard_s3")) {
         d->wab_gpu = device_add(&s3_pc9821ap2_device);
         if (d->wab_gpu) {
@@ -2274,6 +2376,10 @@ pc98_reset(void *priv)
 
     d->ipl_bank        = 0;
     d->flash_bank      = 0xffu;
+    if ((d->core.model == PC98_MODEL_BX4) && d->firmware_banks) {
+        d->flash_window = PC98_FLASH_WINDOW_INIT;
+        flash_window_update(d);
+    }
     if (d->shadow_ram) {
         /* Power-on: the ITF runs from ROM and fills the RAM copy itself. */
         d->ram_bios_ctrl = 0;
@@ -2400,6 +2506,18 @@ const device_t pc9821ap2_video_device = {
     .config        = pc9821ap2_video_config
 };
 
+static const device_config_t pc9801bx4_video_config[] = {
+    { .name        = "linear_line_doubling",
+      .description = "Linear interpolation (200-line graphics)",
+      .type        = CONFIG_BINARY,
+      .default_int = 0 },
+    { .name        = "onboard_gd5430",
+      .description = "Onboard Cirrus Logic GD5430 window accelerator",
+      .type        = CONFIG_BINARY,
+      .default_int = 1 },
+    { .name = "", .type = CONFIG_END }
+};
+
 const device_t pc9801bx4_video_device = {
     .name          = "NEC PC-9801BX4 legacy graphics (experimental)",
     .internal_name = "pc9801bx4_video",
@@ -2411,7 +2529,7 @@ const device_t pc9801bx4_video_device = {
     .available     = pc98_bx4_available,
     .speed_changed = pc98_speed_changed,
     .force_redraw  = pc98_force_redraw,
-    .config        = pc98_video_config
+    .config        = pc9801bx4_video_config
 };
 
 /* The DA is VX-class video: dual GDC, GRCG and EGC, 640x400.  What differs
