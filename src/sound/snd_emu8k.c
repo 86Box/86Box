@@ -1037,6 +1037,7 @@ EMU8K_READ_INTERP_LINEAR(emu8k_sample_read_t read_sample, const void *context, u
 }
 #endif
 
+#ifdef RESAMPLER_POINT3
 /* AWE32Emu: local addition, not upstream. Quadratic (Lagrange)
  * interpolation over three points - what the AWE32 documentation describes
  * as "3 Point sample interpolation" (Vu, Un-official AWE32 Programming
@@ -1058,7 +1059,9 @@ EMU8K_READ_INTERP_POINT3(emu8k_sample_read_t read_sample, const void *context, u
     const float  l2   = 0.5f * g * (g - 1.0f);
     return (int32_t) (a0 * l0 + a1 * l1 + a2 * l2);
 }
+#endif
 
+#ifdef RESAMPLER_SINC
 /* AWE32Emu: local addition, not upstream. Eight-point windowed sinc
  * (Blackman window) - the same formula as Interp::Sinc in AWE32Emu/src/
  * Emu8000.cpp, so both cores use literally the same maths.
@@ -1090,7 +1093,9 @@ EMU8K_READ_INTERP_SINC(emu8k_sample_read_t read_sample, const void *context, uin
     }
     return (int32_t) (norm > 1e-9 ? acc / norm : acc);
 }
+#endif
 
+#ifdef RESAMPLER_BSPLINE4
 /* AWE32Emu: cubic B-spline over four samples (an approximating, smoothing
  * kernel: it does not pass through the samples). Line out of the card,
  * AWETST28 block 44 (noise played -3 .. +2 octaves off its pitch): card -
@@ -1117,7 +1122,9 @@ EMU8K_READ_INTERP_BSPLINE4(emu8k_sample_read_t read_sample, const void *context,
     return (int32_t) ((u * u * u * p0 + (3.0f * g3 - 6.0f * g2 + 4.0f) * p1
                        + (-3.0f * g3 + 3.0f * g2 + 3.0f * g + 1.0f) * p2 + g3 * p3) / 6.0f);
 }
+#endif
 
+#ifdef RESAMPLER_CUBIC
 static inline int32_t
 EMU8K_READ_INTERP_CUBIC(emu8k_sample_read_t read_sample, const void *context, uint32_t int_addr, uint16_t fract)
 {
@@ -1148,6 +1155,7 @@ EMU8K_READ_INTERP_CUBIC(emu8k_sample_read_t read_sample, const void *context, ui
     dat2 = dat1 * table[0] + dat2 * table[1] + dat3 * table[2] + dat4 * table[3];
     return dat2;
 }
+#endif
 
 static inline void
 EMU8K_WRITE(emu8k_t *emu8k, uint32_t addr, uint16_t val)

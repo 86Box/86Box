@@ -6189,43 +6189,13 @@ msgstr ""
 msgid "Channel 2 (COM2) interrupt"
 msgstr ""
 
-msgid "Channel 2 (COM2) bit rate"
+msgid "Channel 2 (COM2) bit rate (bps)"
 msgstr ""
 
 msgid "Channel 3 (COM3) interrupt"
 msgstr ""
 
-msgid "Channel 3 (COM3) bit rate"
-msgstr ""
-
-msgid "75 bps"
-msgstr ""
-
-msgid "150 bps"
-msgstr ""
-
-msgid "300 bps"
-msgstr ""
-
-msgid "600 bps"
-msgstr ""
-
-msgid "1200 bps"
-msgstr ""
-
-msgid "2400 bps"
-msgstr ""
-
-msgid "4800 bps"
-msgstr ""
-
-msgid "9600 bps"
-msgstr ""
-
-msgid "19200 bps"
-msgstr ""
-
-msgid "38400 bps"
+msgid "Channel 3 (COM3) bit rate (bps)"
 msgstr ""
 
 msgid "PC-98 Window Accelerator Board"
