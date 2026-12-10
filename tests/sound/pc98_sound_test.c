@@ -1,6 +1,7 @@
 /* Exercise production PC-98 sound board ports and the real ymfm cores.
  * Host adapters capture only I/O, interrupts, mixing and timer scheduling.
  * No sound BIOS or copyrighted rhythm samples are required. */
+#include <stdbool.h>
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -35,6 +36,8 @@ joystick_state_t   joystick_state[GAMEPORT_MAX][MAX_JOYSTICKS];
 int                joystick_type[GAMEPORT_MAX];
 enum { TEST_DUAL_JOYSTICK = 100, TEST_PADDLE };
 static int         config_base = 1, config_irq = 3;
+static int         config_switches = 8, config_music_rom;
+static rom_t      *mapped_music_rom;
 static uint16_t    irq_lines;
 static pc_timer_t *active_timers[16];
 static unsigned    active_count;
@@ -55,9 +58,19 @@ device_get_config_int(const char *name)
         return config_base;
     if (!strcmp(name, "irq"))
         return config_irq;
-    if (!strcmp(name, "adpcm_ram") || !strcmp(name, "rom"))
+    if (!strcmp(name, "switches"))
+        return config_switches;
+    if (!strcmp(name, "foot16") || !strcmp(name, "center_left") || !strcmp(name, "center_right"))
+        return 100;
+    if (!strncmp(name, "foot", 4) || !strcmp(name, "mono") || !strcmp(name, "adpcm_ram") || !strcmp(name, "rom"))
         return 0;
     return 4; /* Sound BIOS disabled. */
+}
+int
+device_get_config_hex20(const char *name)
+{
+    CHECK(!strcmp(name, "rom_addr"));
+    return config_music_rom;
 }
 void
 picint_common(uint16_t num, int level, int set, uint8_t *state)
@@ -78,7 +91,14 @@ sound_source_add_stream(uint8_t stream, void (*fn)(int32_t *, uint16_t, void *),
     return priv;
 }
 const int *sound_source_get_pos_ptr(void *src) { return src ? &sound_pos_global : NULL; }
-void       sound_source_remove(void *src) { (void) src; }
+void
+sound_source_remove(void *src)
+{
+    if (src == mix_priv) {
+        mix = NULL;
+        mix_priv = NULL;
+    }
+}
 void       sound_source_set_rate(void *src, double rate) { (void) src; (void) rate; }
 void       sound_source_set_label(void *src, const char *label) { (void) src; (void) label; }
 int        joystick_get_pov_count(int type) { return type == JS_TYPE_THRUSTMASTER_FCS; }
@@ -88,10 +108,16 @@ int        joystick_get_button_count(int type) { return type == TEST_PADDLE ? 1 
 int
 pc98_rom_find_quiet(const char *const *paths, char *out, size_t len)
 {
-    (void) paths;
-    (void) out;
-    (void) len;
+    if (config_music_rom && (strstr(paths[0], "vfz01_00.bin") || strstr(paths[0], "vfz02_00.bin"))) {
+        snprintf(out, len, "%s", paths[0]);
+        return 1;
+    }
     return 0;
+}
+int
+pc98_rom_has_size(const char *path, size_t len)
+{
+    return strstr(path, "vfz") && len == 0x2000;
 }
 int
 rom_load_linear(const char *fn, uint32_t addr, int sz, int off, uint8_t *ptr)
@@ -118,7 +144,13 @@ rom_init(rom_t *rom, const char *fn, uint32_t addr, int sz, int mask, int off, u
 int
 rom_init_interleaved(rom_t *rom, const char *fn1, const char *fn2, uint32_t addr, int sz, int mask, int off, uint32_t flags)
 {
-    (void) fn2;
+    if (config_music_rom) {
+        CHECK(strstr(fn1, "vfz02_00.bin") && strstr(fn2, "vfz01_00.bin"));
+        CHECK(addr == (uint32_t) config_music_rom && sz == 0x4000 && mask == 0x3fff);
+        CHECK(off == 0 && flags == MEM_MAPPING_EXTERNAL);
+        mapped_music_rom = rom;
+        return 0;
+    }
     return rom_init(rom, fn1, addr, sz, mask, off, flags);
 }
 int
@@ -621,9 +653,121 @@ test_86_joystick(unsigned base_setting, uint16_t port)
     CHECK(active_count == 0 && !ports[port].priv);
 }
 
+static void
+program_music_keys(uint16_t port, const uint8_t keys[8], bool sync)
+{
+    outb(port, 0x80);
+    for (unsigned ch = 0; ch < 8; ++ch) {
+        outb(port, 0x80 | keys[ch]);
+        outb(port, 0xc0 | keys[ch]);
+        outb(port, 0x80 | keys[ch]);
+    }
+    if (sync) {
+        outb(port, 0xc0);
+        outb(port, 0x80);
+    }
+    outb(port, 0);
+}
+
+static int32_t
+stereo_peak(const int32_t *buffer, unsigned start, unsigned end, unsigned channel)
+{
+    int32_t peak = 0;
+    for (unsigned i = start; i < end; ++i) {
+        int32_t magnitude = abs(buffer[2 * i + channel]);
+        if (magnitude > peak)
+            peak = magnitude;
+    }
+    return peak;
+}
+
+static void
+test_music_generator(uint8_t switches, unsigned irq_select)
+{
+    static const unsigned lines[] = { 3, 10, 12, 13 };
+    const uint16_t base = (uint16_t) (((switches & 0xf0) << 6) | ((switches & 0x0f) << 4) | 8);
+    const uint16_t ppi_c = base + 4;
+    const uint16_t mask = base + 0x100;
+    const uint16_t count = base + 0x104;
+    const uint16_t control = base + 0x106;
+    const uint8_t keys[8] = { 0, 0x01, 0x2a, 0, 0, 0x2a, 0, 0 };
+    int32_t pcm[512 * 2] = { 0 };
+
+    config_switches = switches;
+    config_irq = (int) irq_select;
+    config_music_rom = irq_select == 3 ? 0xcc000 : 0;
+    void *dev = pc98_14_device.init(&pc98_14_device);
+    CHECK(dev != NULL);
+    if (!dev)
+        return;
+    CHECK(!config_music_rom || mapped_music_rom != NULL);
+    CHECK(inb(0x008e) == switches && inb(0x808e) == switches);
+    CHECK(inb(control | 0x4000) == irq_select << 6);
+    CHECK(inb(ppi_c + 1) == 0xff && inb(mask + 1) == 0xff);
+    CHECK(inb(mask) == 0xff);
+
+    outb(base + 6, 0x80);
+    outb(base + 6, 0x0f); /* 8255 bit set/reset can drive CE. */
+    CHECK(inb(ppi_c) == 0x80);
+    outb(base + 6, 0x0e);
+    outb(base, 0xff);
+    outb(base + 2, 0xff);
+    outb(mask + 2, 0x24);
+    CHECK(inb(mask) == 0xdb && inb(mask | 0xc000) == 0xdb);
+    program_music_keys(ppi_c, keys, false);
+    mix(pcm, 512, mix_priv);
+    CHECK(stereo_peak(pcm, 0, 512, 0) == 0 && stereo_peak(pcm, 0, 512, 1) == 0);
+
+    program_music_keys(ppi_c, keys, true);
+    outb(base, 0x80); /* Right DAC at half gain. */
+    mix(pcm, 512, mix_priv);
+    CHECK(stereo_peak(pcm, 0, 512, 0) == 1500);
+    CHECK(stereo_peak(pcm, 0, 512, 1) == 752);
+
+    memset(pcm, 0, sizeof(pcm));
+    sound_pos_global = 256;
+    outb(base + 2, 0);
+    mix(pcm, 512, mix_priv);
+    sound_pos_global = 0;
+    CHECK(stereo_peak(pcm, 0, 256, 0) == 1500 && stereo_peak(pcm, 256, 512, 0) == 0);
+    CHECK(stereo_peak(pcm, 256, 512, 1) == 752);
+
+    memset(pcm, 0, sizeof(pcm));
+    outb(base, 0);
+    outb(mask, 2); /* CH2 bypasses both envelope DACs. */
+    mix(pcm, 512, mix_priv);
+    CHECK(stereo_peak(pcm, 0, 512, 0) == 1500 && stereo_peak(pcm, 0, 512, 1) == 1500);
+
+    /* Boot ROM initializes this timer to mode 3, divisor 0x0267. */
+    outb(control, 0xb6);
+    outb(count, 0x67);
+    outb(count, 0x02);
+    const unsigned irq = 1u << lines[irq_select];
+    CHECK(irq_lines == irq);
+    advance(600);
+    CHECK(irq_lines == irq);
+    outb(control, 0x80); /* Counter 2 latch holds both halves during reads. */
+    const uint8_t lo = inb(count);
+    advance(800);
+    CHECK(irq_lines == 0);
+    CHECK((lo | (inb(count) << 8)) >= 300);
+    advance(1300);
+    CHECK(irq_lines == irq);
+
+    pc98_14_device.reset(dev);
+    CHECK(irq_lines == 0 && active_count == 0);
+    CHECK(inb(mask) == 0xff);
+    pc98_14_device.close(dev);
+    CHECK(!ports[base].priv && !ports[mask | 0xc000].priv && !ports[0x008e].priv && !mix);
+    mapped_music_rom = NULL;
+    config_music_rom = 0;
+}
+
 int
 main(void)
 {
+    for (unsigned irq = 0; irq < 4; ++irq)
+        test_music_generator(irq & 1 ? 0x9a : 8, irq);
     for (unsigned base = 0; base < 2; base++)
         for (unsigned irq = 0; irq < 4; irq++)
             test_speak(base, irq);
