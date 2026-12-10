@@ -27,6 +27,7 @@
 #include <86box/vid_cga.h>
 #include <86box/vid_pc98.h>
 #include "vid_s3_pc98.h"
+#include <86box/vid_pc98_wab.h>
 #include "vid_cl54xx_pc98.h"
 #include <86box/video.h>
 #include <86box/ui.h>
@@ -2492,12 +2493,20 @@ pc98_init(const device_t *info)
         device_get_config_int("onboard_gd5430"))
         d->onboard_gd5430 = device_add(&pc98_gd5430_onboard_device);
 
-    if (d->core.model == PC98_MODEL_AP2 && !pc98_wab_enabled && device_get_config_int("onboard_s3")) {
-        d->wab_gpu = device_add(&s3_pc9821ap2_device);
-        if (d->wab_gpu) {
-            s3_pc98_init_window(d->wab_gpu, &d->wab_map);
-            pc98_wab_reset(d);
-            io_sethandler(0xfaa, 2, pc98_wab_in, NULL, NULL, pc98_wab_out, NULL, NULL, d);
+    if (d->core.model == PC98_MODEL_AP2 && !pc98_wab_enabled) {
+        /* Keep the original binary option's values for existing Ap2 VMs. */
+        switch (device_get_config_int("onboard_s3")) {
+            case 1:
+                d->wab_gpu = device_add(&s3_pc9821ap2_device);
+                if (d->wab_gpu) {
+                    s3_pc98_init_window(d->wab_gpu, &d->wab_map);
+                    pc98_wab_reset(d);
+                    io_sethandler(0xfaa, 2, pc98_wab_in, NULL, NULL, pc98_wab_out, NULL, NULL, d);
+                }
+                break;
+            case 2:
+                device_add(&pc9821a_e11_device);
+                break;
         }
     }
 
@@ -2626,8 +2635,14 @@ const device_t pc9801_video_device = {
 };
 
 static const device_config_t pc9821ap2_video_config[] = {
-    { .name = "onboard_s3", .description = "G8PHH S3 daughterboard (86C928, 1 MB, Ap2/U8W and Ap2/C9W)",
-      .type = CONFIG_BINARY, .default_int = 0 },
+    { .name = "onboard_s3", .description = "Windows accelerator",
+      .type = CONFIG_SELECTION, .default_int = 0,
+      .selection = {
+          { .description = "None", .value = 0 },
+          { .description = "G8PHH S3 daughterboard (86C928, 1 MB, Ap2/U8W and Ap2/C9W)", .value = 1 },
+          { .description = "NEC PC-9821A-E11 (Matrox MGA-II, 2 MB, Ap2/C9T)", .value = 2 },
+          { .description = "" }
+      } },
     { .name = "", .type = CONFIG_END }
 };
 

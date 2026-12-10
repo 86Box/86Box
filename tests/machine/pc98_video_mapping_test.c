@@ -46,12 +46,17 @@ video_set_override_handler(void *priv, void (*set_override)(void *, int))
 
 static uint32_t       wab_prefix;
 const device_t        s3_pc9821ap2_device = { .internal_name = "s3_pc9821ap2" };
+const device_t        pc9821a_e11_device = { .internal_name = "pc9821a_e11" };
+static int            e11_added;
 static int            gpu_token;
 
 void *
 device_add(const device_t *dev)
 {
-    CHECK(dev == &s3_pc9821ap2_device);
+    if (dev == &pc9821a_e11_device)
+        e11_added++;
+    else
+        CHECK(dev == &s3_pc9821ap2_device);
     return &gpu_token;
 }
 
@@ -1077,6 +1082,19 @@ test_ap2_wab(void)
     CHECK(!wab_selected && !d->wab_map.enable && !wab_prefix && pc98_wab_in(0xfab, d) == 0x12);
     pc9821ap2_video_device.close(d);
     CHECK(!wab_installed);
+
+    map_count = 0;
+    wab_option = 2;
+    d = pc9821ap2_video_device.init(&pc9821ap2_video_device);
+    CHECK(d && e11_added == 1 && !wab_installed);
+    pc9821ap2_video_device.close(d);
+    /* A C-Bus WAB owns the accelerator ports when enabled. */
+    map_count = 0;
+    pc98_wab_enabled = 1;
+    d = pc9821ap2_video_device.init(&pc9821ap2_video_device);
+    CHECK(d && e11_added == 1 && !wab_installed);
+    pc9821ap2_video_device.close(d);
+    pc98_wab_enabled = 0;
     wab_option = 0;
 }
 
