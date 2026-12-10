@@ -600,19 +600,6 @@ pc98_translate_us_scan(uint16_t scan, int shifted, int layout, int *shift)
     return pc98_translate_scan(scan);
 }
 
-static void
-pc98_kbd_clear(pc98_mb_t *d)
-{
-    thread_wait_mutex(d->kbd_lock);
-    d->kbd_rp = d->kbd_count = 0;
-    d->kbd_repeat_scan  = 0xffff;
-    d->kbd_repeat_ticks = 0;
-    memset(d->host_down, 0, sizeof(d->host_down));
-    memset(d->host_code, 0xff, sizeof(d->host_code));
-    memset(d->kbd_code_users, 0, sizeof(d->kbd_code_users));
-    thread_release_mutex(d->kbd_lock);
-}
-
 /* Called with kbd_lock held. */
 static void
 pc98_kbd_queue(pc98_mb_t *d, uint8_t value)
@@ -656,6 +643,31 @@ pc98_kbd_make(pc98_mb_t *d, uint8_t code, int shift)
     pc98_kbd_queue(d, code);
     if (change_shift)
         pc98_kbd_queue(d, shift ? 0xf0 : 0x70);
+}
+
+/* Keyboard reset: the keyboard drops its pending bytes, then rescans its
+ * matrix and reports every key still down as a fresh make, shift keys first.
+ * The ITF depends on that: it resets the keyboard with a BREAK and gives the
+ * first byte only a few milliseconds to arrive, so HELP, the clock-select
+ * keys and the other power-on keys work only when held through the reset. */
+static void
+pc98_kbd_clear(pc98_mb_t *d)
+{
+    thread_wait_mutex(d->kbd_lock);
+    d->kbd_rp = d->kbd_count = 0;
+    for (uint8_t i = 0; i < 0x80; i++) {
+        uint8_t code = (i + 0x70) & 0x7f;
+
+        if (d->kbd_code_users[code])
+            pc98_kbd_queue(d, code);
+    }
+    if ((d->kbd_repeat_scan != 0xffff) && (keyboard_repeat_mode == KEYBOARD_REPEAT_EMULATED)) {
+        d->kbd_repeat_ticks   = PC98_KBD_FIRST_REPEAT;
+        d->kbd_repeat_wait_us = 500000;
+        keyboard_repeat_host_start(&d->kbd_repeat_host_ms);
+    } else
+        d->kbd_repeat_ticks = 0;
+    thread_release_mutex(d->kbd_lock);
 }
 
 static int
@@ -3812,6 +3824,9 @@ pc98_mb_init(const device_t *info)
     if (!d)
         return NULL;
     d->kbd_lock = thread_create_mutex();
+    /* No host key is down at power-on; resets keep this state. */
+    memset(d->host_code, 0xff, sizeof(d->host_code));
+    d->kbd_repeat_scan = 0xffff;
 
     /* The clock's battery-backed time goes in the machine's NVR file; the
      * core's one-second timer runs the internal clock it reads. */
