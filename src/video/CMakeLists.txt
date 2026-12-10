@@ -114,6 +114,7 @@ add_library(vid OBJECT
     vid_upd7220.c
     vid_pc98_core.c
     vid_pc98.c
+    vid_pc98_wab.c
     vid_wy700.c
 
     # EGA
