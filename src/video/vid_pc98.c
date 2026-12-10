@@ -27,7 +27,7 @@
 #include <86box/vid_cga.h>
 #include <86box/vid_pc98.h>
 #include "vid_s3_pc98.h"
-#include <86box/vid_pc98_wab.h>
+#include "vid_cl54xx_pc98.h"
 #include <86box/video.h>
 #include <86box/ui.h>
 #include "cpu.h"

@@ -49,6 +49,7 @@
 #include <86box/vid_philips_tuner.h>
 #include <86box/vid_video_input.h>
 #include <86box/vid_vpx3225d.h>
+#include "vid_cl54xx_pc98.h"
 
 #ifdef ENABLE_CL54XX_LOG
 int cl54xx_do_log = ENABLE_CL54XX_LOG;
