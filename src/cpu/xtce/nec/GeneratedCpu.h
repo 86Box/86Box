@@ -669,19 +669,20 @@ public:
             return bool(r[FLAGS] & ZF) == bool(opcode & 1);
         }
 
-        if (interrupt_pending) {
-            return false;
-        }
-
+        bool repeat = true;
         if ((opcode & 0xfe) == 0xa6 || (opcode & 0xfe) == 0xae) {
             if (repeat_prefix_ == 0x64 || repeat_prefix_ == 0x65) {
-                return bool(r[FLAGS] & CF) == (repeat_prefix_ == 0x65);
+                repeat = bool(r[FLAGS] & CF) == (repeat_prefix_ == 0x65);
             }
-
-            return bool(r[FLAGS] & ZF) == (repeat_prefix_ == 0xf3);
+            else {
+                repeat = bool(r[FLAGS] & ZF) == (repeat_prefix_ == 0xf3);
+            }
         }
 
-        return true;
+        // A finished repeat is not interrupted: the instruction must not be
+        // restarted, or it would run one more iteration after the IRET.
+        repeat_finished_ = !repeat;
+        return repeat && !interrupt_pending;
     }
 
     template <bool alu_repeat, bool writeFlags = false>
@@ -1141,6 +1142,7 @@ private:
     bool micro_branch_delay_ = false;
     bool operand_busy_at_e_ = false;
     bool alu_repeat_delay_ = false;
+    bool repeat_finished_ = false;
     unsigned waiting_queue_bytes_ = 0;
     const InstructionInfo* decode_info_ = nullptr;
     bool extended_opcode_ = false, prefetch_suspended_ = false, locked_ = false;
@@ -1466,6 +1468,7 @@ private:
         decode_info_ = nullptr;
         extended_opcode_ = locked_ = vector_access_ = false;
         repeat_prefix_ = prefixCount = 0;
+        repeat_finished_ = false;
         segment_override_ = 0xff;
         default_segment_ = DS;
         endRequested = instructionStarted = false;
