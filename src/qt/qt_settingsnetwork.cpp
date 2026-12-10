@@ -382,8 +382,8 @@ SettingsNetwork::save(int soft)
         if (net_cards_conf[i].net_type == NET_TYPE_SLIRP) {
             auto *tftp_line = findChild<QLineEdit *>(QString("lineSlirpTftp%1").arg(i + 1));
             auto *boot_line = findChild<QLineEdit *>(QString("lineSlirpBoot%1").arg(i + 1));
-            strncpy(net_cards_conf[i].slirp_tftp_path, tftp_line->text().toUtf8().constData(), sizeof(net_cards_conf[i].slirp_tftp_path) - 1);
-            strncpy(net_cards_conf[i].slirp_bootfile, boot_line->text().toUtf8().constData(), sizeof(net_cards_conf[i].slirp_bootfile) - 1);
+            snprintf(net_cards_conf[i].slirp_tftp_path, sizeof(net_cards_conf[i].slirp_tftp_path), "%s", tftp_line->text().toUtf8().constData());
+            snprintf(net_cards_conf[i].slirp_bootfile, sizeof(net_cards_conf[i].slirp_bootfile), "%s", boot_line->text().toUtf8().constData());
         }
         cbox                         = findChild<QComboBox *>(QString("comboBoxIntf%1").arg(i + 1));
         auto *hostname_value         = findChild<QLineEdit *>(QString("hostnameSwitch%1").arg(i + 1));

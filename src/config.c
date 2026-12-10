@@ -1389,12 +1389,12 @@ load_network(void)
         nc->slirp_tftp_path[0] = '\0';
         nc->slirp_bootfile[0]  = '\0';
         if (nc->net_type == NET_TYPE_SLIRP) {
-            sprintf(temp, "net_%02i_tftp_path", c + 1);
+            snprintf(temp, sizeof(temp), "net_%02i_tftp_path", c + 1);
             p = ini_section_get_string(cat, temp, "");
-            strncpy(nc->slirp_tftp_path, p ? p : "", sizeof(nc->slirp_tftp_path) - 1);
-            sprintf(temp, "net_%02i_bootfile", c + 1);
+            snprintf(nc->slirp_tftp_path, sizeof(nc->slirp_tftp_path), "%s", p ? p : "");
+            snprintf(temp, sizeof(temp), "net_%02i_bootfile", c + 1);
             p = ini_section_get_string(cat, temp, "");
-            strncpy(nc->slirp_bootfile, p ? p : "", sizeof(nc->slirp_bootfile) - 1);
+            snprintf(nc->slirp_bootfile, sizeof(nc->slirp_bootfile), "%s", p ? p : "");
         }
 
         sprintf(temp, "net_%02i_secret", c + 1);
@@ -4492,13 +4492,13 @@ save_network(void)
         else
             ini_section_delete_var(cat, temp);
 
-        sprintf(temp, "net_%02i_tftp_path", c + 1);
+        snprintf(temp, sizeof(temp), "net_%02i_tftp_path", c + 1);
         if (nc->net_type == NET_TYPE_SLIRP && nc->slirp_tftp_path[0] != '\0')
             ini_section_set_string(cat, temp, nc->slirp_tftp_path);
         else
             ini_section_delete_var(cat, temp);
 
-        sprintf(temp, "net_%02i_bootfile", c + 1);
+        snprintf(temp, sizeof(temp), "net_%02i_bootfile", c + 1);
         if (nc->net_type == NET_TYPE_SLIRP && nc->slirp_tftp_path[0] != '\0' && nc->slirp_bootfile[0] != '\0')
             ini_section_set_string(cat, temp, nc->slirp_bootfile);
         else
