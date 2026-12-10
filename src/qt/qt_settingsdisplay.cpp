@@ -688,6 +688,22 @@ SettingsDisplay::updateAccelerators()
 
     ui->pushButtonConfigureVoodoo->setEnabled(machineHasPci && ui->checkBoxVoodoo->isChecked());
 
+    const struct {
+        QCheckBox *checkBox;
+        QPushButton *configureButton;
+    } accelerators[] = {
+        { ui->checkBoxVoodoo,  ui->pushButtonConfigureVoodoo  },
+        { ui->checkBox8514,    ui->pushButtonConfigure8514    },
+        { ui->checkBoxXga,     ui->pushButtonConfigureXga     },
+        { ui->checkBoxDa2,     ui->pushButtonConfigureDa2     },
+        { ui->checkBoxWab,     ui->pushButtonConfigureWab     },
+        { ui->checkBoxPowerVR, ui->pushButtonConfigurePowerVR }
+    };
+    for (const auto &accelerator : accelerators) {
+        const bool available = accelerator.checkBox->isEnabled();
+        accelerator.checkBox->setVisible(available);
+        accelerator.configureButton->setVisible(available);
+    }
 }
 
 bool
