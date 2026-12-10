@@ -23,6 +23,7 @@ add_library(vid OBJECT
     vid_video_input.c
     vid_video_input_native.c
     vid_bt848.c
+    vid_bt829.c
     vid_capture.c
     vid_philips_tuner.c
     vid_tv_station.c
