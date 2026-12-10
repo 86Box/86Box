@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-10 02:31+0000\n"
+"PO-Revision-Date: 2026-12-10 02:58+0000\n"
 "Last-Translator: bozoscum <bozoscum@users.noreply.weblate.86box.net>\n"
 "Language-Team: Chinese (Traditional Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hant/>\n"
@@ -1213,7 +1213,7 @@ msgid "%1 (not detected)"
 msgstr "%1 (未偵測到)"
 
 msgid "%1 Hz (host will resample)"
-msgstr "%1 Hz (主機將重新採樣)"
+msgstr "%1 Hz (主機將重新取樣)"
 
 msgid "Network"
 msgstr "網路"
@@ -4183,10 +4183,10 @@ msgid "Resampler:"
 msgstr "重新取樣率:"
 
 msgid "fastest, lowest quality"
-msgstr ""
+msgstr "最快，最低品質"
 
 msgid "slowest, best quality"
-msgstr ""
+msgstr "最慢，最高品質"
 
 msgid "Unable to open image or folder \"%s\"."
 msgstr "無法開啟影映或資料夾 \"%s\"。"
@@ -5931,7 +5931,7 @@ msgid "Wave port"
 msgstr "波形埠"
 
 msgid "Mix rear channels into the stereo output"
-msgstr "將後置聲道音到立體聲輸出"
+msgstr "將後置聲道混音到立體聲輸出"
 
 msgid "Game port"
 msgstr "遊戲埠"
@@ -6162,73 +6162,73 @@ msgid "0% (black)"
 msgstr "0% (黑)"
 
 msgid "Hardware Monitor"
-msgstr ""
+msgstr "硬體監測"
 
 msgid "Generic"
 msgstr "通用"
 
 msgid "RS-MIDI Sound Module"
-msgstr ""
+msgstr "RS-MIDI 音效模組"
 
 msgid "Computer interface"
-msgstr ""
+msgstr "電腦介面"
 
 msgid "Any bit rate"
-msgstr ""
+msgstr "任意位元率"
 
 msgid "PC-1 (31250 bps, NEC PC-9800)"
-msgstr ""
+msgstr "PC-1 (31250 bps, NEC PC-9800)"
 
 msgid "PC-2 (38400 bps, IBM PC/AT)"
-msgstr ""
+msgstr "PC-2 (38400 bps, IBM PC/AT)"
 
 msgid "PC-9861K serial board"
-msgstr ""
+msgstr "PC-9861K 序列板"
 
 msgid "Channel 2 (COM2) interrupt"
-msgstr ""
+msgstr "通道 2 (COM2) 中斷"
 
 msgid "Channel 2 (COM2) bit rate"
-msgstr ""
+msgstr "通道 2 (COM2) 位元率"
 
 msgid "Channel 3 (COM3) interrupt"
-msgstr ""
+msgstr "通道 3 (COM3) 中斷"
 
 msgid "Channel 3 (COM3) bit rate"
-msgstr ""
+msgstr "通道 3 (COM3) 位元率"
 
 msgid "75 bps"
-msgstr ""
+msgstr "75 bps"
 
 msgid "150 bps"
-msgstr ""
+msgstr "150 bps"
 
 msgid "300 bps"
-msgstr ""
+msgstr "300 bps"
 
 msgid "600 bps"
-msgstr ""
+msgstr "600 bps"
 
 msgid "1200 bps"
-msgstr ""
+msgstr "1200 bps"
 
 msgid "2400 bps"
-msgstr ""
+msgstr "2400 bps"
 
 msgid "4800 bps"
-msgstr ""
+msgstr "4800 bps"
 
 msgid "9600 bps"
-msgstr ""
+msgstr "9600 bps"
 
 msgid "19200 bps"
-msgstr ""
+msgstr "19200 bps"
 
 msgid "38400 bps"
-msgstr ""
+msgstr "38400 bps"
 
 msgid "PC-98 Window Accelerator Board"
-msgstr ""
+msgstr "PC-98 視窗加速板"
 
 msgid "NEC Window Accelerator Board B3 (PC-9801-96)"
-msgstr ""
+msgstr "NEC 視窗加速板 B3 (PC-9801-96)"

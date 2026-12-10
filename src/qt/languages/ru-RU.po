@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-09 20:14+0000\n"
-"Last-Translator: Alexander Babikov <lemondrops358@gmail.com>\n"
+"PO-Revision-Date: 2026-12-10 06:26+0000\n"
+"Last-Translator: Broifonn_9 <molodchina812@gmail.com>\n"
 "Language-Team: Russian <https://weblate.86box.net/projects/86box/86box/ru/>\n"
 "Language: ru-RU\n"
 "MIME-Version: 1.0\n"
@@ -182,112 +182,123 @@ msgid "Change contrast for monochrome display"
 msgstr "Изменить контрастность монохромного дисплея"
 
 msgid "Disable pixel and line doubling"
-msgstr ""
+msgstr "Отключить пиксельное и строковое удвоение"
 
 msgid "Video capture card"
 msgstr "Карта видеозахвата"
 
 msgid "Video input"
-msgstr ""
+msgstr "Видеовход"
 
 msgid "Source:"
-msgstr ""
+msgstr "Источник:"
 
 msgid "Field standard:"
-msgstr ""
+msgstr "Стандарт поля:"
 
 msgid "RF channel:"
-msgstr ""
+msgstr "RF-канал:"
 
 msgid "The channel TV tuners receive the video input on, as an RF modulator of the standard's region would output it, when no TV stations are set up."
 msgstr ""
+"Канал, на который ТВ-тюнеры принимают видеосигнал так, как его выдавал бы РЧ-"
+"модулятор, соответствующий региональному стандарту, в тех случаях, когда "
+"телевизионные станции не настроены."
 
 msgid "Aspect ratio:"
-msgstr ""
+msgstr "Соотношение сторон:"
 
 msgid "How pictures from images, video files and streams are fitted into the 4:3 video frame."
 msgstr ""
+"Как изображения, видеофайлы и потоки вписываются в видеокадр с соотношением "
+"сторон 4:3."
 
 msgid "Letterbox"
-msgstr ""
+msgstr "Черные полосы"
 
 msgid "Stretch to 4:3"
-msgstr ""
+msgstr "Растянуть до 4:3"
 
 msgid "Stretch to 16:9 with letterbox"
-msgstr ""
+msgstr "Растянуть до 16:9 с чёрными полосами"
 
 msgid "Image file:"
-msgstr ""
+msgstr "Файл изображения:"
 
 msgid "Video file:"
-msgstr ""
+msgstr "Видеофайл:"
 
 msgid "Stream URL:"
-msgstr ""
+msgstr "URL потока:"
 
 msgid "TV stations:"
-msgstr ""
+msgstr "ТВ-станции:"
 
 msgid "TV Stations…"
-msgstr ""
+msgstr "ТВ-станции…"
 
 msgid "Test pattern"
-msgstr ""
+msgstr "Тестовая таблица"
 
 msgid "Image"
-msgstr ""
+msgstr "Изображение"
 
 msgid "Local video"
-msgstr ""
+msgstr "Локальный видеофайл"
 
 msgid "Raw YUYV file"
-msgstr ""
+msgstr "Необработанный YUYV-файл"
 
 msgid "NTSC-Japan (NTSC-M-JP)"
-msgstr ""
+msgstr "NTSC-Japan (NTSC-M-JP)"
 
 msgid "%1 (%L2 fields/s)"
-msgstr ""
+msgstr "%1 (%L2 кадров/с)"
 
 msgid "Images"
-msgstr ""
+msgstr "Изображения"
 
 msgid "Virtual TV stations received by emulated TV tuners,\nsuch as the ones on the 3dfx Voodoo3 3500 TV and Bt848 cards."
 msgstr ""
+"Виртуальные телеканалы, принимаемые эмулируемыми ТВ-тюнерами, \n"
+"такими как встроенными на картах 3dfx Voodoo3 3500 TV и Bt848."
 
 msgid "Raw YUYV video"
-msgstr ""
+msgstr "Необработанное YUYV-видео"
 
 msgid "Video files"
-msgstr ""
+msgstr "Видеофайлы"
 
 msgid "Channel %1"
-msgstr ""
+msgstr "Канал %1"
 
 msgid "Cable %1"
-msgstr ""
+msgstr "Кабель %1"
 
 msgid "TV Stations"
-msgstr ""
+msgstr "ТВ-станции"
 
 msgid "Stations broadcast to the emulated TV tuners of this machine, on the channels of the video standard set in the video input settings. Video files and network streams are decoded with FFmpeg. With no stations, the video input is broadcast on its RF channel."
 msgstr ""
+"Телеканалы вещают на эмулируемые ТВ-тюнеры этого устройства по каналам "
+"видеостандарта, установленного в настройках видеовхода. Видеофайлы и сетевые "
+"потоки декодируются с помощью FFmpeg. При отсутствии каналов видеовход "
+"вещает на своем радиочастотном канале."
 
 msgid "%1 (not in this standard)"
-msgstr ""
+msgstr "%1 (не того стандарта)"
 
 msgid "Video file"
-msgstr ""
+msgstr "Видеофайл"
 
 msgid "Image file"
-msgstr ""
+msgstr "Файл изображения"
 
 msgid "Color bars, or #RRGGBB for a plain color"
-msgstr ""
+msgstr "Цветные полосы или #RRGGBB для чистого цвета"
 
 msgid "The video input set in the display settings"
-msgstr ""
+msgstr "Видеовход, заданный в настройках дисплея"
 
 msgid "Select image"
 msgstr ""
