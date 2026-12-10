@@ -59,9 +59,11 @@
    Boot-up Sequence, p. 4-29 / PDF 77; table in GCS: ROM Based Straps,
    p. 4-35 / PDF 83), so each board reports what its ROM image holds:
    1002:0018 for the AGP image, 1002:0008 for the XPERT 128 PCI image,
-   1002:2000 for the MAXX image. ATI's Windows 98 (Atii9xaa.inf
-   4.13.7192) and Windows 2000 (ATII2KAA.INF 5.13.3279) drivers list
-   the first two, as "Rage Fury Pro/Xpert 2000 Pro" and "Xpert 128". */
+   1002:2000 for the MAXX image, 1002:0068 for the All-In-Wonder 128
+   PCI image. ATI's Windows 98 (Atii9xaa.inf 4.13.7192) and Windows 2000
+   (ATII2KAA.INF 5.13.3279) drivers list the first two, as "Rage Fury
+   Pro/Xpert 2000 Pro" and "Xpert 128"; the Windows 98 INF also lists
+   5245 with 0068 as "All-In-Wonder 128 PCI". */
 #define RAGE128_PCI_VENDOR      0x1002
 #define RAGE128_PCI_DEVICE_PF   0x5046
 #define RAGE128_PCI_DEVICE_RE   0x5245
@@ -114,16 +116,23 @@
                                         [31:14]); the device puts both 8 KB
                                         register apertures in it */
 
-/* Video BIOS images, one per board. Both are copies of a shadowed BIOS
-   taken after POST, so the three words at 0x126-0x12b still hold what
-   that POST stored there: the card's PCI bus/device/function, its ROM
-   segment and its I/O base. In the shipped copies those words are zero
-   and the checksum byte is adjusted to match.
-     AGP: 48 KB image (original SHA-256 8b6aae0e...), checksum byte at
-          0xbfff.
+/* Video BIOS images, one per board. The BIOS init routine stores three
+   words into its own image: the card's PCI bus/device/function, its ROM
+   segment and its I/O base. The AGP and XPERT 128 images are copies of a
+   shadowed BIOS taken after POST, so those words still hold what that
+   POST stored there. In every shipped copy the three words are zero and
+   the checksum byte is adjusted to match.
+     AGP: 48 KB image (original SHA-256 8b6aae0e...), words at
+          0x126-0x12b, checksum byte at 0xbfff.
      PCI: "RAGE128 GL PCI P/N 113-57403-102", BK1.0.13 (original SHA-256
-          91837fab...), a 36 KB file whose header declares 32 KB, so the
-          checksum byte is at 0x7fff.
+          91837fab...), a 36 KB file whose header declares 32 KB; words at
+          0x126-0x12b, checksum byte at 0x7fff.
+     AIW: "RAGE128 GL PCI P/N 113-53008-100", BK1.0.12 (original SHA-256
+          9100ea06...), a 64 KB file whose header declares 44 KB; words at
+          0x120-0x125, checksum byte at 0xafff. Its bus/device/function
+          word is zero, so its init takes the first-run path whether or
+          not the other two words are zero, and rewrites them before it
+          reads them (RE: Rage128gl_aiw128pci_zerostate.VBI @c000:01be).
    With the words zero, the BIOS init routine takes its first-run path:
    it asks the PCI BIOS (INT 1Ah, AX=B109h) for BAR1, then writes its ROM
    segment and a locator signature into BIOS_1_SCRATCH at that I/O base,
@@ -131,6 +140,13 @@
    Rage128progl_zerostate.VBI @c000:01be). */
 #define RAGE128_ROM_PATH_AGP "roms/video/ati_rage128/Rage128progl_zerostate.VBI"
 #define RAGE128_ROM_PATH_PCI "roms/video/ati_rage128/Rage128gl_xpert128pci_zerostate.VBI"
+#define RAGE128_ROM_PATH_AIW "roms/video/ati_rage128/Rage128gl_aiw128pci_zerostate.VBI"
+
+/* Which board a single-chip device_t is (its local field). The bus
+   (DEVICE_AGP) picks between the two standard boards; the All-In-Wonder
+   128 is a PCI board with its own BIOS image and oscillator. */
+#define RAGE128_BOARD_STD    0 /* Rage Fury Pro (AGP) or XPERT 128 (PCI) */
+#define RAGE128_BOARD_AIW128 1 /* All-In-Wonder 128 (PCI)                */
 #define RAGE128_ROM_SIZE 0x00010000 /* 64 KB window; image padded with 0xff */
 
 /* Reference oscillator (XTALIN) frequency, per board, from the PLL
@@ -141,9 +157,11 @@
    +0x08, the fields xf86-video-r128 r128_driver.c R128GetPLLParameters
    reads.
      AGP image: 2700 = 27.00 MHz, divider 60, xclk 12000 = 120 MHz.
-     PCI image: 2950 = 29.50 MHz, divider 65, xclk 9000 = 90 MHz. */
+     PCI image: 2950 = 29.50 MHz, divider 65, xclk 9000 = 90 MHz.
+     AIW image: 2864 = 28.64 MHz, divider 63, xclk 9000 = 90 MHz. */
 #define RAGE128_REF_FREQ_AGP_HZ 27000000.0
 #define RAGE128_REF_FREQ_PCI_HZ 29500000.0
+#define RAGE128_REF_FREQ_AIW_HZ 28640000.0
 
 /* ------------------------------------------------------------------ */
 /* Register-file offsets. The non-GUI registers at 0x0000-0x00ff are

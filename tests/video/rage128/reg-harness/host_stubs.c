@@ -729,12 +729,16 @@ timer_disable(pc_timer_t *timer)
     (void) timer;
 }
 
-/* ---- ROM/BIOS: no ROM file in the harness ---- */
+/* ---- ROM/BIOS: no ROM file in the harness. rom_init records the path
+   the device asked for, so a unit can check which image a board loads. ---- */
+const char *harness_rom_fn = NULL;
+
 int
 rom_init(rom_t *rom, const char *fn, uint32_t address, int size, int mask,
          int file_offset, uint32_t flags)
 {
-    (void) fn; (void) address; (void) size; (void) mask;
+    harness_rom_fn = fn;
+    (void) address; (void) size; (void) mask;
     (void) file_offset; (void) flags;
     memset(rom, 0, sizeof(*rom));
     return -1;

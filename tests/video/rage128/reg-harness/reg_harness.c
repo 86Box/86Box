@@ -54,6 +54,7 @@ cpu_state_t cpu_state;
 
 /* host_stubs.c knobs */
 extern int      harness_cfg_memory_mb;
+extern const char *harness_rom_fn;
 extern int      harness_cfg_render_threads;
 extern int      harness_cfg_recompiler;
 extern int      harness_cfg_instance;
@@ -317,7 +318,7 @@ static void
 vectors_subsys_straps(rage128_t *dev)
 {
     static uint8_t fake_rom[0x10000];
-    /* bytes 0x70-0x73 of the three images under roms/video/ati_rage128 */
+    /* bytes 0x70-0x73 of the images under roms/video/ati_rage128 */
     static const struct {
         const char *name;
         uint8_t     straps[4];
@@ -325,6 +326,7 @@ vectors_subsys_straps(rage128_t *dev)
     } image[] = {
         { "Rage128progl (AGP)",   { 0x02, 0x10, 0x18, 0x00 }, 0x00181002 },
         { "Rage128gl_xpert128pci (PCI)", { 0x02, 0x10, 0x08, 0x00 }, 0x00081002 },
+        { "Rage128gl_aiw128pci (PCI)", { 0x02, 0x10, 0x68, 0x00 }, 0x00681002 },
         { "FuryMAXX",             { 0x02, 0x10, 0x00, 0x20 }, 0x20001002 },
     };
     char label[96];
@@ -34408,6 +34410,47 @@ run_stipple_fast(int verbose)
     harness_log_quiet = quiet;
 }
 
+/* Board identity of the All-In-Wonder 128 PCI against the two standard
+   boards: device id, BIOS image, reference oscillator and the video
+   input flag. */
+static void
+run_pci_aiw128(void)
+{
+    rage128_t *dev;
+
+    harness_cfg_memory_mb = 32;
+    dev = rage128_init(&ati_aiw128_pci_device);
+    /* AGP_PLL_CNTL resets per chip: 0x0c770000 on the GL (no X4 clock
+       skew field, APLL_PUMP_GAIN 2), 0x7a770000 on the Pro. */
+    check32("pci-aiw128: AGP_PLL_CNTL reset 0x0c770000 (GL)",
+            pll_rd(dev, RAGE128_PLL_AGP_PLL_CNTL), 0x0c770000);
+    check32("pci-aiw128: vendor/device 1002:5245", pci_rd32(0x00), 0x52451002);
+    check_true("pci-aiw128: loads the AIW BIOS image",
+               harness_rom_fn && !strcmp(harness_rom_fn, RAGE128_ROM_PATH_AIW));
+    check32("pci-aiw128: XTALIN 28.64 MHz", (uint32_t) dev->ref_freq_hz, 28640000);
+    check32("pci-aiw128: no AGP capability, CAP_PTR = PMI", pci_rd8(0x34), RAGE128_AGP_NEXT_PTR);
+    check32("pci-aiw128: CONFIG_CNTL rev (RE=3)",
+            rd(dev, RAGE128_CONFIG_CNTL) & 0x000f0000, 0x00030000);
+    check_true("pci-aiw128: PCI board flagged as video input",
+               (ati_aiw128_pci_device.flags & (DEVICE_PCI | DEVICE_VIDEO_IN | DEVICE_AGP))
+                   == (DEVICE_PCI | DEVICE_VIDEO_IN));
+    close_dev(dev);
+
+    dev = rage128_init(&ati_xpert128_pci_device);
+    check_true("pci-aiw128: XPERT 128 keeps its BIOS image",
+               harness_rom_fn && !strcmp(harness_rom_fn, RAGE128_ROM_PATH_PCI));
+    check32("pci-aiw128: XPERT 128 keeps XTALIN 29.50 MHz", (uint32_t) dev->ref_freq_hz, 29500000);
+    check_true("pci-aiw128: XPERT 128 not a video input card",
+               !(ati_xpert128_pci_device.flags & DEVICE_VIDEO_IN));
+    close_dev(dev);
+
+    dev = rage128_init(&ati_rage128_pro_device);
+    check_true("pci-aiw128: AGP board keeps its BIOS image",
+               harness_rom_fn && !strcmp(harness_rom_fn, RAGE128_ROM_PATH_AGP));
+    check32("pci-aiw128: AGP board keeps XTALIN 27.00 MHz", (uint32_t) dev->ref_freq_hz, 27000000);
+    close_dev(dev);
+}
+
 static void
 run_pci_variant(void)
 {
@@ -36458,7 +36501,7 @@ run_lfb_marks(void)
 
 static const char *const shard_units[] = {
     "gpu-tuple-reload", "inline-pace", "agp-oracle",
-    "agp-16mb", "pci-xpert128", "pci-variant", "monid-mask", "amcgpio",
+    "agp-16mb", "pci-xpert128", "pci-aiw128", "pci-variant", "monid-mask", "amcgpio",
     "maxx", "ddc-edid", "i2c-hw", "bm-vip", "vga-decode", "lanegap", "lanegap-16mb",
     "gpu2d-verify",
     "x64legs", "synctel", "yuv-border", "texture-alpha", "dither-init",
@@ -37152,6 +37195,8 @@ main(int argc, char **argv)
         run_cpu_walk_hold();
     if (unit_selected("agp-oracle"))
         run_agp_32mb_threaded();
+    if (unit_selected("pci-aiw128"))
+        run_pci_aiw128();
     if (unit_selected("pci-variant"))
         run_pci_variant();
     if (unit_selected("monid-mask"))
