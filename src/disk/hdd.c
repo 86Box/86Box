@@ -509,6 +509,30 @@ hdd_preset_get_rpm(int preset)
     return hdd_speed_presets[preset].rpm;
 }
 
+uint32_t
+hdd_preset_get_tracks(int preset)
+{
+    if (preset < 0 || preset >= hdd_preset_get_num())
+        return 0;
+    return hdd_speed_presets[preset].tracks;
+}
+
+uint32_t
+hdd_preset_get_hpc(int preset)
+{
+    if (preset < 0 || preset >= hdd_preset_get_num())
+        return 0;
+    return hdd_speed_presets[preset].hpc;
+}
+
+uint32_t
+hdd_preset_get_spt(int preset)
+{
+    if (preset < 0 || preset >= hdd_preset_get_num())
+        return 0;
+    return hdd_speed_presets[preset].spt;
+}
+
 int
 hdd_preset_get_from_internal_name(char *s)
 {
