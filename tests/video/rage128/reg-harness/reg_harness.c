@@ -29233,6 +29233,102 @@ vectors_hostrow_1055(rage128_t *dev)
             (uint32_t) hostrow1055_run(dev, 13, 0), 0);
 }
 
+/* 1056: a 0x94 mono block reads its rows by the DP_SRC_SOURCE of its
+   own GMC (RRG: DP_MIX, p. 3-171 / PDF 189): 3 packs w bits per row
+   with no padding, 4 starts each row on a byte. The source-3 rows are
+   the large-font example of the SDK (SDK: 6.5.2 Drawing Text in Large
+   Font, pp. 6-27-6-28), sent one character per packet: its 4 x 8 'b'
+   (32 bits, 1 dword), 4 x 5 'O' (20 bits, 1 dword) and 6 x 9 'y'
+   (54 bits, 2 dwords). Each row lists the expected bitmap MSB first.
+   srcdt 0 paints clear bits with the background, srcdt 1 leaves them
+   alone. On a mismatch the drawn grid is printed. */
+static int
+hostdata1056_run(rage128_t *dev, const char *what, uint32_t src, uint32_t srcdt,
+                 int w, int h, const uint32_t *data, uint32_t nd, const char *const *rows)
+{
+    const uint32_t g = 0x00000002u | 0x00000008u | (15u << 4) | (6u << 8)
+                     | (srcdt << 12) | (0xccu << 16) | (src << 24);
+    const uint32_t fg = 0x00123456u, bg = 0x00654321u, pre = 0x0badf00du;
+    uint32_t pl[16];
+    uint32_t n  = 0;
+    int      ok = 1;
+#define HD1056_D32(x, y) (*(uint32_t *) &dev->svga.vram[0x00300000 + ((y) * 64 + (x)) * 4])
+
+    flush_sync(dev);
+    for (int i = 0; i < 64 * 16; i++)
+        *(uint32_t *) &dev->svga.vram[0x00300000 + i * 4] = pre;
+    pl[n++] = g;
+    pl[n++] = 0x01018000u; /* dst pitch 8 units, offset 0x300000 */
+    pl[n++] = 0x00000000u; /* scissor top-left */
+    pl[n++] = 0x1fff1fffu; /* scissor bottom-right */
+    pl[n++] = fg;
+    pl[n++] = bg;
+    pl[n++] = (2u << 16) | 3u; /* y 2, x 3 */
+    pl[n++] = ((uint32_t) h << 16) | (uint32_t) w;
+    pl[n++] = nd;
+    for (uint32_t i = 0; i < nd; i++)
+        pl[n++] = data[i];
+    rage128_2d_packet3(dev, 0x94u << 8, pl, n);
+    flush_sync(dev);
+    for (int y = 1; y < h + 3; y++)
+        for (int x = 2; x < w + 4; x++) {
+            int      in   = y >= 2 && y < 2 + h && x >= 3 && x < 3 + w;
+            int      set  = in && rows[y - 2][x - 3] == '1';
+            uint32_t want = set ? fg : (in && srcdt == 0) ? bg : pre;
+
+            ok = ok && HD1056_D32(x, y) == want;
+        }
+    if (!ok) {
+        fprintf(stderr, "  %s: drawn (1 fg, 0 bg, . untouched, ? other)\n", what);
+        for (int y = 1; y < h + 3; y++) {
+            fprintf(stderr, "    ");
+            for (int x = 2; x < w + 4; x++) {
+                uint32_t v = HD1056_D32(x, y);
+
+                fputc(v == fg ? '1' : v == bg ? '0' : v == pre ? '.' : '?', stderr);
+            }
+            fputc('\n', stderr);
+        }
+    }
+#undef HD1056_D32
+    return ok;
+}
+
+static void
+vectors_hostdata_1056(rage128_t *dev)
+{
+    static const uint32_t    sdk_b[1]   = { 0x9e998e88u };
+    static const uint32_t    sdk_o[1]   = { 0x00609969u };
+    static const uint32_t    sdk_y[2]   = { 0x38ca1645u, 0x00c01843u };
+    static const uint32_t    byte_o[2]  = { 0x90909060u, 0x00000060u };
+    static const char *const rows_b[8]  = { "1000", "1000", "1000", "1110",
+                                            "1001", "1001", "1001", "1110" };
+    static const char *const rows_o[5]  = { "0110", "1001", "1001", "1001", "0110" };
+    static const char *const rows_y[9]  = { "010001", "010001", "011011",
+                                            "001010", "001110", "000100",
+                                            "001100", "011000", "110000" };
+    const char *what;
+
+    flush_sync(dev);
+    wr(dev, RAGE128_DP_WRITE_MASK, 0xffffffff);
+    wr(dev, RAGE128_DEFAULT_SC_BOTTOM_RIGHT, 0x1fff1fff);
+    wr(dev, RAGE128_AUX_SC_CNTL, 0);
+    wr(dev, RAGE128_CLR_CMP_CNTL, 0);
+
+    what = "2d 1056: 0x94 srcdt 0 source 3, SDK 4 x 8 'b', packed rows";
+    check_true(what, hostdata1056_run(dev, what, 3, 0, 4, 8, sdk_b, 1, rows_b));
+    what = "2d 1056: 0x94 srcdt 0 source 3, SDK 4 x 5 'O', packed rows";
+    check_true(what, hostdata1056_run(dev, what, 3, 0, 4, 5, sdk_o, 1, rows_o));
+    what = "2d 1056: 0x94 srcdt 0 source 3, SDK 6 x 9 'y', packed rows in 2 dwords";
+    check_true(what, hostdata1056_run(dev, what, 3, 0, 6, 9, sdk_y, 2, rows_y));
+    what = "2d 1056: control: 0x94 srcdt 0 source 4, 4 x 5 'O', byte rows";
+    check_true(what, hostdata1056_run(dev, what, 4, 0, 4, 5, byte_o, 2, rows_o));
+    what = "2d 1056: control: 0x94 srcdt 1 source 3, 4 x 5 'O', packed rows";
+    check_true(what, hostdata1056_run(dev, what, 3, 1, 4, 5, sdk_o, 1, rows_o));
+    what = "2d 1056: control: 0x94 srcdt 1 source 4, 4 x 5 'O', byte rows";
+    check_true(what, hostdata1056_run(dev, what, 4, 1, 4, 5, byte_o, 2, rows_o));
+}
+
 /* a 0x94 color stamp feeds the ROP's P from the brush pattern.
    ROP C0 (P and S) with source 0x00ffffff and pattern rows 0xaa: even
    columns take the brush foreground, odd columns the background
@@ -34887,6 +34983,7 @@ run_lanegap(void)
     vectors_hostdata_colors_only(dev);
     vectors_hostrow_1047(dev);
     vectors_hostrow_1055(dev);
+    vectors_hostdata_1056(dev);
     vectors_color_stamp_pattern(dev);
     vectors_scissor_signed(dev);
     vectors_negative_x_window(dev);

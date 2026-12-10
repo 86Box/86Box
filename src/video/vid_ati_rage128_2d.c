@@ -5385,9 +5385,9 @@ rage128_2d_scale_block(rage128_t *dev, const uint32_t *b)
    the width rounded up to 8. This is the layout of DP_SRC_SOURCE 4,
    "loaded thru hosdata (linear trajectory & byte-aligned)" (RRG:
    DP_MIX, p. 3-171 / PDF 189): rows back to back, each padded to a
-   byte, with a dword pad only at the end of the data. The 0x94 packet,
-   the 0x19 packet after a source-4 setup and the register-started
-   host-data op read it. */
+   byte, with a dword pad only at the end of the data. Under source 4
+   the 0x94 stamp, the 0x19 packet and the register-started host-data
+   op read it. */
 static uint32_t
 rage128_2d_mono_byte_row_bits(int w)
 {
@@ -6612,16 +6612,25 @@ pkt3_hostdata_blt(rage128_t *dev, uint32_t g, const uint32_t *pl, uint32_t count
                                    (const uint8_t *) &pl[p],
                                    (count - p) * 4, bpat, bcol, bmono_la);
     } else {
-        /* Mono rows, each starting on a byte boundary. Every mono
-           0x94 stamp from the Windows 98 display driver has srcdt 0
-           (GMC_SRC_DATATYPE; value 2 is not defined, RRG:
-           DP_GUI_MASTER_CNTL, p. 3-174 / PDF 192). Here the count
+        /* Mono rows laid out by the packet's DP_SRC_SOURCE (RRG:
+           DP_MIX, p. 3-171 / PDF 189). Source 3, "linear trajectory",
+           packs w bits per row with no row padding; the SDK's
+           large-font example sends srcdt 0 with source 3 and packed
+           rows, its 6 x 9 glyph in 2 dwords (SDK: 6.5.2 Drawing Text
+           in Large Font, pp. 6-27-6-28). Source 4 adds "byte-aligned":
+           each row starts on a byte, as every mono stamp from the
+           Windows 98 display driver is sent (GMC 0x742202fa, srcdt 0;
+           GMC_SRC_DATATYPE value 2 is not defined, RRG:
+           DP_GUI_MASTER_CNTL, p. 3-174 / PDF 192). Sources 5 to 7 are
+           not documented and read byte rows (modeled). Here the count
            slot is the number of packed dwords, as the 920 x 20 case
            above shows (575 dwords). */
-        uint32_t rowbits = rage128_2d_mono_byte_row_bits(w);
+        uint32_t rowbits = (rage128_dp_src_source(dev) == 3)
+            ? (uint32_t) w
+            : rage128_2d_mono_byte_row_bits(w);
 
         if (count - p < nd
-            || (uint64_t) nd * 4 < (uint64_t) (rowbits / 8) * (uint32_t) h)
+            || (uint64_t) nd * 32 < (uint64_t) rowbits * (uint32_t) h)
             return 0;
         rage128_2d_mono_rect(dev, x, y, w, h, (const uint8_t *) &pl[p],
                              rowbits, bpat, bcol, bmono_la);
@@ -7442,7 +7451,7 @@ rage128_2d_fill_gradient(rage128_t *dev, int x, int y, int w, int h)
    of its rows ends on a dword and the stream gives the same bits as
    rows padded to a dword boundary. Source 4 adds "byte-aligned" to the same
    text: each mono row starts on a byte boundary, the layout the 0x94
-   packet and the 0x19 packet under source 4 read
+   stamp and the 0x19 packet under source 4 read
    (rage128_2d_mono_byte_row_bits). Sources 5 to 7 are not
    documented; their mono rows are padded to a dword boundary, which is
    modeled. */
