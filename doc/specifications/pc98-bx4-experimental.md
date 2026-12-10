@@ -47,13 +47,20 @@ when a C-bus window accelerator is configured.
 
 The BX4 has an internal PCI bus (configuration mechanism #1 at CF8h/CFCh)
 without slots. A host bridge at device 00h reports 1033:0001; that ID is
-NP2kai's and is not confirmed from hardware. Port 063Ch selects the flash
-window at D8000h: bits 1:0 = 01b show the 16 KiB PCI BIOS (lower half of
-bank 0), anything else the IDE BIOS. On this firmware INT 1Ah AH=B1h is not
-routed to the PCI BIOS; it is reached through the system BIOS gates
-(F560:000Ch/000Fh) or the BIOS32 directory, and INT 1Ah AH=B4h / INT 1Fh
-AH=CEh reach its ACFG functions. The upper half of bank 0 (an option ROM) is
-not mapped.
+NP2kai's and is not confirmed from hardware. Port 063Ch selects what the
+16 KiB flash window at D8000h shows: bit 0 picks logical bank 0 (1) or the
+IDE BIOS in bank 3 (0), and with bank 0 bit 1 picks its upper half. So 01h
+shows the PCI BIOS (lower half of bank 0), 03h NEC's ACFG (C-bus plug and
+play) ROM in the upper half, and 00h/02h the IDE BIOS. On this firmware
+INT 1Ah AH=B1h is not routed to the PCI BIOS; it is reached through the
+system BIOS gates (F560:000Ch/000Fh) or the BIOS32 directory, and INT 1Ah
+AH=B4h / INT 1Fh AH=CEh reach its ACFG functions. POST initializes the ACFG
+ROM once through F560:0015h (FD80:2690h, before the option-ROM scan): it
+selects 03h and calls D800:000Ch, which copies the ACFG ROM to 4000:0000h,
+runs C-bus PnP isolation there (0259h/0A59h, read ports 0213h-022Fh), takes
+3 KiB of the PCI BIOS through 01h and restores the window. The IDE BIOS and
+both bank-0 halves call the ACFG runtime (D800:0018h) through a shared gate
+at offset 003Ah that selects 03h.
 
 Full firmware setup behavior, PMC and later memory-controller behavior are
 missing. The onboard IDE reuses the
@@ -64,9 +71,25 @@ BIOS's 0432h bank-select port is not decoded.
 9892h/9894h are decoded as read/write latches that power on as zero: the ITF
 (F800:4AED) resets the CPU while 9894h bit 3 is set, so an undecoded port
 (FFh) kept it resetting before POST. They appear to be CPU clock control
-(ITF F800:1C88 programs them before a reset); the clock change is not emulated. This profile does
-not claim those facilities or successful operating-system boot. Its title and
-startup log explicitly identify the experimental scope.
+(ITF F800:1C88 programs them before a reset); the clock change is not emulated.
+
+0534h is a read/write latch that powers on as zero and survives a CPU
+reset; a write that changes bit 0 resets the CPU as F0h does. The ITF
+(F800:430E-433E) writes bit 0 from the CPU-mode setting it keeps in CG
+backup RAM, and the setup program's exit path (F800:255C-257E) sets
+SHUT0/SHUT1, writes the inverse of bit 0 and halts with interrupts off,
+waiting for the board to reset the CPU. Whatever bit 0 switches (presumably
+the CPU clock mode) is not emulated.
+
+0439h (DMA access control) powers on as 00h on the BX4, not 04h: the ITF
+reads it at every reset (F800:40D6) and treats 00h as a cold start, which
+it marks by writing B4h. On any other value it takes the warm-start path,
+which trusts the CG backup RAM for the display-mode flag; with that erased
+it took the machine for a hi-res one, stored the power-on key flags at
+E4000h instead of the CG RAM and read the memory switches from the hi-res
+text RAM. This profile does not claim those facilities or successful
+operating-system boot. Its title and startup log explicitly identify the
+experimental scope.
 
 ## ROM input
 
@@ -101,6 +124,9 @@ handlers for reset/normal bank selection and every logical flash bank at low,
 affects BX4 only, ignores unsupported writes and reports active-low A20/NMI
 status correctly. SDIP tests cover both banks, persistence across reset/reload,
 erased defaults, invalid NVR lengths, selector writes and legacy DIP translation.
+The floppy harness also checks that the BX4 powers up with 0439h at 00h
+and keeps the value the ITF writes across a CPU reset, and that 0534h
+latches and resets the CPU only when bit 0 changes.
 These tests pass; real firmware POST and guest boot remain separate runtime checks.
 
 A disposable VM with the supplied ROMs and DX2-66 reached BX4 ITF and wrote
@@ -160,23 +186,95 @@ Firmware behaviour now modelled for the BX4:
   power-of-two banks of up to 16 MiB, because the configuration does not
   describe the SIMMs. The A0000h-FFFFFh RAM is not remapped to the top on
   the BX4, so POST reports installed memory less 1 MiB (for example
-  `640KB + 7168KB` with 8 MiB).
+  `640KB + 7168KB` with 8 MiB), and from 16 MiB up less a further 1 MiB for
+  the 15-16 MiB hole (`640KB +14336KB` with 16 MiB, `640KB + 63488KB` with
+  64 MiB). The ITF's alias test writes at a row's start + 2, 4, 8 and
+  16 MiB while the row ends at FEh, so the decoding mapping covers 1 MiB to
+  256 MiB; with 64 MiB the top row starts at 48 MiB and its 16 MiB probe
+  lands at 64 MiB (it stopped there before, and POST printed
+  `MEMORY ERROR 0004000000 FFFFFFFF`).
 
 * The PEGC 256-colour graphics, shared with the Ap2 model. The ITF tests
   its linear VRAM at F00000h (F800:1416, `EXTENDED GVRAM ERROR` without it),
   and the BIOS switches to 256 colours itself (bank 6 offsets 6231h and
   7D4Fh).
 
-POST now completes without error messages at 8, 16 and 24 MiB.
+POST now completes without error messages at 4, 8, 16, 24, 32, 48 and
+64 MiB.
+
+* The setup menu. Holding HELP at power-on makes the ITF select flash
+  bank 3 at F8000h (043Fh <- E6h, F800:2541) and call FA00:0000h, the
+  System Setup Menu in bank 3 offsets 2000h-7FFFh (environment, DIP switch
+  1-3, power saving and I/O device pages). It writes the SDIP and the CG
+  backup RAM and leaves through the 0534h reset. This needs the 0439h cold
+  start: on the warm-start path the HELP flag was never seen.
+* The ACFG ROM through 063Ch = 03h (see above).
+
+With the window fixed, a PC-9801-27 SASI disk boots: the IDE BIOS is no
+longer run by the F560:0015h ACFG call, so the option-ROM scan reaches the
+SASI ROM (D7000h) before the IDE BIOS (D8000h) and it owns DA/UA 80h (BDA
+04B0h = D7h). With no IDE device the ITF leaves 063Ch at 01h, which hides
+the IDE BIOS from the scan altogether. With an IDE disk and a SASI board
+both fitted, the SASI disk is 80h and boots; the IDE BIOS installs no unit
+then (it claims 80h only while BDA 04B0h is free, bank 3 offset 071Eh).
 
 Disk boot limits that come from the firmware itself:
 
-* The BIOS always initializes the onboard IDE BIOS first (FD80:2690 calls
-  F560:0015, which enables it through 063Ch). That BIOS claims DA/UA 80h
-  whenever BDA 04B0h is still free (bank 3 offset 071Eh), so a C-bus SASI
-  board's ROM, initialized later, can never own 80h. A PC-9801-27 SASI disk
-  does not boot on this firmware.
 * The IDE BIOS uses a fixed 8-head, 17-sector logical geometry. An image laid
   out with another geometry, such as a 4-head SASI-style HDI, loads the wrong
   sectors after the IPL.
-* The IDE BIOS's second-channel select at 0432h is not decoded.
+
+## Remaining issues (firmware analysis, 2026-12-10)
+
+Found by tracing every port the supplied firmware touches through POST, the
+setup menu and disk boot, and reading the code that uses them. None of these
+stops POST or booting.
+
+* Onboard sound is missing. The setup menu offers Sound, its interrupt
+  (INT0/INT1/INT41/INT5) and a microphone volume, and the ITF (F800:293B)
+  programs a PC-9801-118 style interface: index 0C24h with data 0C2Bh/0C2Dh
+  (indices E0h-E2h, table at F800:2A8D), reads the A460h sound ID, then a
+  CS4231 codec at 0F40h-0F48h (0F44h index with the INIT bit, 0F45h data,
+  I25 version register), with an OPN at 0188h/018Ah. No such device exists
+  in 86Box, so the profile has no sound device.
+* The second IDE bank is not decoded. The IDE BIOS selects the bank through
+  0432h (unit / 2), saves and restores it in its interrupt handler around
+  0433h <- 01h and reads 0430h there (the comparison is a no-op). Only bank 0
+  exists, so F0h reports no device on the second channel and IDE CD-ROM or a
+  third/fourth disk cannot be reached.
+* 063Dh is undecoded and reads FFh. Bit 1 places the IDE BIOS work at
+  E600h/E800h in hi-res mode only. Bit 6 is a board strap the ITF tests in
+  nine places: with it set, a CPU whose reset signature is 043xh (DX2) is
+  recorded as 0480h (DX4) by the patch at F800:6A20, so the diagnostic banner
+  (CTRL+GRPH+CAPS+KANA at power-on) reports `Processor is DX4` and
+  `CPU Clock is 100MHz` for a DX2-66, and the ITF sets up the PMC (6A40h),
+  picks different factory defaults (2E9Bh) and CG flags (1901h, 6A71h).
+  What the strap means on the board is not known, so it is left as found.
+* Keyboard commands are not acknowledged. The ITF sends 9Dh (LED set) at
+  F800:4F06 and waits for FAh, retrying four times; the emulated keyboard
+  only implements reset, which costs about 0.1 s. The BIOS itself sends no
+  commands.
+* The power-management controller is absent. Its index/data pair at
+  0411h/0413h fails the ID probe (index 00h should read 10h, 50h, 90h, D0h
+  in its top bits, F800:4264), so the ITF skips its table; 0B00h/0B02h
+  (indices 55h, 59h, 5Ch, 69h), 0238h-023Ch and 98D7h are written without
+  effect. The setup menu's power-saving page (disk motor timeout) has
+  nothing to drive. Other undecoded ports the ITF reads or writes during
+  POST without a visible effect: 0022h, 002Bh/002Dh, 006Ch/006Eh,
+  00A7h, 0128h, 0138h, 0149h, 0434h-0436h, 045Fh/0467h (read into CG
+  backup RAM), 0567h (the fixed-DRAM size mask), 0610h (POST progress
+  codes), 063Eh/063Fh, 09AEh, 0FACh and 98E0h.
+* 18F0h/18F2h is an undecoded index/data pair. Index 16h is set to 0 and 1
+  around display resynchronization (F800:5284-53A6) and in the BIOS's
+  256-colour switch (bank 6 offset 62C1h), index 17h bit 0 gates the PCI
+  BIOS's ESCD accesses to CG 56xxh/57xxh (bank 0 offsets 0517h/052Ah), and
+  index 15h is written four words and read back five, which the ITF saves
+  in CG 562Ah/562Bh (F800:546F-551A); those reads give FFFFh.
+* The second serial port (2nd CCU in setup; BIOS ports 0140h-014Eh) and
+  31 kHz display timing (09A8h) are not emulated.
+* With the dynamic recompiler on (off by default), POST stops at
+  `TIMER INTERRUPT ERROR`. The ITF (F800:04A2-04C9) loads 26 counts
+  (about 10.6 us) into PIT counter 0, unmasks IRQ0 and allows ten
+  `out 5Fh` waits for the interrupt; the recompiler only services timers
+  and interrupts between blocks, so it arrives too late. This predates the
+  changes above.
