@@ -627,24 +627,32 @@ vcap_job(const rage128_vcap_t *vc, int u, const rage128_vcap_field_t *f, vcap_jo
    VYUY422 and shows the buffer as overlay format 0xB (GATOS
    xf86-video-ati r128_video.c R128PutVideo, R128DisplayVideo422), so the
    model reorders (modeled). CAPx_VIDEO_SIGNED_UV converts each chroma byte
-   from offset binary to two's complement, which flips its top bit. */
-static void
-vcap_store(rage128_t *dev, const vcap_job_t *j)
-{
-    const rage128_vcap_field_t *f    = &j->field;
-    int                         yuy2 = !!(j->config & RAGE128_CAP_VIDEO_IN_VYUY422);
-    uint8_t                     sgn  = (j->config & RAGE128_CAP_SIGNED_UV) ? 0x80 : 0x00;
-    uint8_t                     line[VCAP_LINE_MAX];
-    int                         nb   = f->line_bytes;
+   from offset binary to two's complement, which flips its top bit.
 
-    if (!f->data || f->lines <= 0 || nb <= 0 || j->v_end < j->v_start)
+   The window also takes the decoder's VBI rows that fall inside it, with
+   the same conversion, counted from the first byte of the row (modeled;
+   the guides say nothing on it). A row whose length is not a whole
+   number of groups, such as a 1690-byte VBI line, keeps its last bytes
+   as sent (modeled). ATI's Win98 WDM capture driver puts
+   the Bt829 in VBI line output mode and programs the video window over
+   lines 0 to 19 with a 1600-byte pitch, the width of a raw VBI line, so
+   it takes the video window to store VBI lines. */
+static void
+vcap_store_rows(rage128_t *dev, const vcap_job_t *j, long first_line, int lines, int line_bytes,
+                int stride, const uint8_t *data)
+{
+    int     yuy2 = !!(j->config & RAGE128_CAP_VIDEO_IN_VYUY422);
+    uint8_t sgn  = (j->config & RAGE128_CAP_SIGNED_UV) ? 0x80 : 0x00;
+    uint8_t line[VCAP_LINE_MAX];
+    int     nb   = line_bytes;
+
+    if (!data || lines <= 0 || nb <= 0)
         return;
     if (nb > VCAP_LINE_MAX)
         nb = VCAP_LINE_MAX;
-    nb &= ~3; /* whole Cb Y Cr Y groups */
-    for (int r = 0; r < f->lines; r++) {
-        long           ln  = (long) f->first_line + r;
-        const uint8_t *src = f->data + (size_t) r * (size_t) f->stride;
+    for (int r = 0; r < lines; r++) {
+        long           ln  = first_line + r;
+        const uint8_t *src = data + (size_t) r * (size_t) stride;
         uint32_t       w;
 
         if (ln < (long) j->v_start || ln > (long) j->v_end)
@@ -666,6 +674,8 @@ vcap_store(rage128_t *dev, const vcap_job_t *j)
                 line[i + 3] = y1;
             }
         }
+        for (int i = nb & ~3; i < nb; i++)
+            line[i] = src[i];
         w = j->h_width;
         if (w > (uint32_t) nb - j->h_start)
             w = (uint32_t) nb - j->h_start;
@@ -673,6 +683,18 @@ vcap_store(rage128_t *dev, const vcap_job_t *j)
             vcap_vram_store(dev, j->base + (uint32_t) (ln - j->v_start) * j->pitch,
                             line + j->h_start, w);
     }
+}
+
+static void
+vcap_store(rage128_t *dev, const vcap_job_t *j)
+{
+    const rage128_vcap_field_t *f = &j->field;
+
+    if (j->v_end < j->v_start)
+        return;
+    vcap_store_rows(dev, j, f->vbi_first_line, f->vbi_lines, f->vbi_line_bytes, f->vbi_stride,
+                    f->vbi_data);
+    vcap_store_rows(dev, j, f->first_line, f->lines, f->line_bytes, f->stride, f->data);
 }
 
 /* One field boundary on a lane: finish, then start. */

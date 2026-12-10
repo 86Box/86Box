@@ -26,7 +26,10 @@
  *          are not serialized into the bytes: field_begin and field_end
  *          stand for VRESET, and each line() call is one active line
  *          between the "next pixel is first active" and "last active
- *          pixel" codes.
+ *          pixel" codes. With VBI line output on (VTC VBIEN), the lines
+ *          from VRESET to the first active line come first, one
+ *          vbi_line() call each, as raw 8*Fsc samples (Bt829A datasheet,
+ *          pp. 34-37).
  *
  * Authors: skiretic
  *
@@ -84,6 +87,11 @@
 /* HACTIVE is a 10-bit count of output pixels per line. */
 #define BT829_MAX_PIXELS 1023u
 
+/* Bytes of one VBI line on the 8-bit port in VBI line output mode:
+   1690 samples at 525 lines, 2140 at 625 (Bt829A datasheet, p. 35). */
+#define BT829_VBI_BYTES_525 1690u
+#define BT829_VBI_BYTES_625 2140u
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -99,16 +107,22 @@ typedef struct bt829_field_info_t {
     unsigned lines;   /* output lines in this field */
     int      first_line; /* field line number of output line 0, counted from vsync (modeled) */
     double   period_us;  /* field period of the decoded standard */
+    bool     vbi_frame;  /* VBI frame output on: every line raw samples (not modeled) */
+    unsigned vbi_lines;  /* VBI line output: lines before line 0, 0 when off */
+    unsigned vbi_bytes;  /* bytes per VBI line */
+    int      vbi_first_line; /* field line number of VBI line 0 (modeled) */
     bool     decimated;  /* dropped by temporal decimation */
     bool     output;     /* the field went to the port and the consumer */
 } bt829_field_info_t;
 
 /* The consumer of the pixel port (the capture engine). Any member may be
-   NULL. The line data is valid only during the call. */
+   NULL. The line data is valid only during the call. vbi_line() gets VBI
+   line n of the field, field line vbi_first_line + n. */
 typedef struct bt829_output_t {
     void (*field_begin)(void *priv, const bt829_field_info_t *info);
     void (*line)(void *priv, unsigned line, const uint8_t *data, unsigned bytes);
     void (*field_end)(void *priv, const bt829_field_info_t *info);
+    void (*vbi_line)(void *priv, unsigned line, const uint8_t *data, unsigned bytes);
 } bt829_output_t;
 
 typedef struct bt829_t {
@@ -134,6 +148,7 @@ typedef struct bt829_t {
     const bt829_output_t *out;
     void                 *out_priv;
     uint8_t               line_buf[BT829_MAX_PIXELS * 2u + 2u];
+    uint8_t               vbi_buf[BT829_VBI_BYTES_625];
 } bt829_t;
 
 /* Power-on state: the reset values and an address register of 0. Clears

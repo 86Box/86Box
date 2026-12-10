@@ -8,6 +8,9 @@
  * - field data against a row- and column-coded picture (field parity,
  *   vertical offset, horizontal map), three-state port, temporal
  *   decimation, the field description on dropped fields
+ * - VBI line output (VTC VBIEN): line count from VDELAY, bytes per line,
+ *   blanking level, no VBI without a signal; VBI frame output sends no
+ *   field
  */
 #undef NDEBUG
 #include <assert.h>
@@ -264,6 +267,51 @@ sink_end(void *priv, const bt829_field_info_t *info)
 }
 
 static const bt829_output_t sink_ops = { sink_begin, sink_line, sink_end };
+
+/* VBI lines: count, size of the last, and whether every byte was v. */
+typedef struct vbi_sink_t {
+    sink_t   s;
+    int      vbi;
+    unsigned vbi_bytes;
+    bool     all_v;
+    uint8_t  v;
+} vbi_sink_t;
+
+static void
+vbi_sink_begin(void *priv, const bt829_field_info_t *info)
+{
+    vbi_sink_t *v = priv;
+    sink_begin(&v->s, info);
+    v->vbi   = 0;
+    v->all_v = true;
+}
+
+static void
+vbi_sink_line(void *priv, unsigned line, const uint8_t *data, unsigned bytes)
+{
+    sink_line(&((vbi_sink_t *) priv)->s, line, data, bytes);
+}
+
+static void
+vbi_sink_end(void *priv, const bt829_field_info_t *info)
+{
+    sink_end(&((vbi_sink_t *) priv)->s, info);
+}
+
+static void
+vbi_sink_vbi(void *priv, unsigned line, const uint8_t *data, unsigned bytes)
+{
+    vbi_sink_t *v = priv;
+    assert(line == (unsigned) v->vbi && v->s.lines == 0); /* before the picture */
+    for (unsigned i = 0; i < bytes; i++)
+        if (data[i] != v->v)
+            v->all_v = false;
+    v->vbi_bytes = bytes;
+    v->vbi++;
+}
+
+static const bt829_output_t vbi_sink_ops = { vbi_sink_begin, vbi_sink_line, vbi_sink_end,
+                                             vbi_sink_vbi };
 
 static video_input_frame_t
 make_frame(video_input_standard_t std, unsigned h, uint8_t y, uint8_t u, uint8_t v)
@@ -713,6 +761,67 @@ test_decimation(bt829_t *bt)
     printf("test_decimation: PASSED\n");
 }
 
+/* VBI line output (Bt829A datasheet, pp. 34-38): the lines from VRESET to
+   the first active line, 1690 samples at 525 lines and 2140 at 625, at
+   blanking level 38h (p. 44) for a source with no VBI data. */
+static void
+test_vbi(bt829_t *bt)
+{
+    vbi_sink_t          v;
+    bt829_field_info_t  info;
+    video_input_frame_t ntsc = make_frame(VIDEO_INPUT_NTSC_M, SRC_H, 0x80, 0x80, 0x80);
+    video_input_frame_t pal  = make_frame(VIDEO_INPUT_PAL_B, 576, 0x80, 0x80, 0x80);
+
+    memset(&v, 0, sizeof(v));
+    v.v             = 0x38;
+    bt->oe_pin_high = false;
+    bt829_set_output(bt, &vbi_sink_ops, &v);
+    wr1(BT829_SRESET, 0);
+    wr1(BT829_ADC, 0x80);
+
+    /* Off at reset. */
+    assert(bt829_field(bt, &ntsc, true, &info));
+    assert(v.vbi == 0 && info.vbi_lines == 0 && v.s.lines == 240);
+    rows++;
+    /* VBIEN at the reset VDELAY 16h: 11 lines, 11 to 21, above line 22. */
+    wr1(BT829_VTC, 0x10);
+    assert(bt829_field(bt, &ntsc, true, &info));
+    assert(v.vbi == 11 && v.vbi_bytes == 1690 && v.all_v && v.s.lines == 240);
+    assert(info.vbi_first_line == 11 && info.first_line == 22 && info.vbi_lines == 11);
+    rows += 2;
+    /* VBIFMT (the 4.11 WDM driver's 19h) changes nothing on a blank line;
+       VDELAY 1Ah adds two lines: 13, 11 to 23, above line 24. */
+    wr1(BT829_VTC, 0x19);
+    wr1(BT829_VDELAY_LO, 0x1a);
+    assert(bt829_field(bt, &ntsc, false, &info));
+    assert(v.vbi == 13 && v.all_v && info.first_line == 24 && info.vbi_first_line == 11);
+    rows++;
+    /* VDELAY 0: no line before the first active one. */
+    wr1(BT829_VDELAY_LO, 0x00);
+    bt829_field(bt, &ntsc, true, &info);
+    assert(v.vbi == 0 && info.vbi_lines == 0);
+    rows++;
+    /* 625 lines: 2140 bytes, from line 12. */
+    wr1(BT829_VDELAY_LO, 0x16);
+    bt829_field(bt, &pal, true, &info);
+    assert(v.vbi == 11 && v.vbi_bytes == 2140 && v.all_v && info.vbi_first_line == 12);
+    rows++;
+    /* No signal: no VBI lines; the picture lines still go out. */
+    assert(bt829_field(bt, NULL, true, &info));
+    assert(v.vbi == 0 && info.vbi_lines == 0 && v.s.lines == 240);
+    rows++;
+    /* VBI frame output supersedes VBIEN and is not modeled: no field. */
+    wr1(BT829_OFORM, 0x16);
+    v.s.begins = 0;
+    assert(!bt829_field(bt, &ntsc, true, &info));
+    assert(v.s.begins == 0 && info.vbi_frame && !info.output && info.vbi_lines == 0);
+    rows++;
+
+    wr1(BT829_SRESET, 0);
+    bt829_set_output(bt, NULL, NULL);
+    printf("test_vbi: PASSED\n");
+}
+
 int
 main(void)
 {
@@ -732,6 +841,7 @@ main(void)
     test_field_mapping(&bt);
     test_field_info(&bt);
     test_decimation(&bt);
+    test_vbi(&bt);
 
     bt829_i2c_detach(bus, ADDR, &bt);
     i2c_removebus(bus);

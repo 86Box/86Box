@@ -19973,6 +19973,8 @@ run_bm910(void)
 #define VCAP_LINE0  22
 #define VCAP_FB     0x00400000u /* BUF0; the other buffers follow at 0x1000 steps */
 #define VCAP_MARK   0xa5
+#define VCAP_VBI_ROWS  3
+#define VCAP_VBI_BYTES 98 /* not a whole number of Cb Y Cr Y groups */
 
 typedef struct vcap_src_t {
     int     calls;
@@ -19982,6 +19984,9 @@ typedef struct vcap_src_t {
     int     first_line;
     int     signal;
     uint8_t rows[2][VCAP_ROWS][VCAP_BYTES];
+    int     vbi_lines; /* VBI rows above the picture, 0 by default */
+    int     vbi_first_line;
+    uint8_t vbi[VCAP_VBI_ROWS][VCAP_VBI_BYTES];
 } vcap_src_t;
 
 static vcap_src_t vcap_src;
@@ -20011,6 +20016,13 @@ vcap_source(void *priv, int want_data, rage128_vcap_field_t *f)
     f->line_bytes = VCAP_BYTES;
     f->stride     = VCAP_BYTES;
     f->data       = &s->rows[odd][0][0];
+    if (s->vbi_lines) {
+        f->vbi_first_line = s->vbi_first_line;
+        f->vbi_lines      = s->vbi_lines;
+        f->vbi_line_bytes = VCAP_VBI_BYTES;
+        f->vbi_stride     = VCAP_VBI_BYTES;
+        f->vbi_data       = &s->vbi[0][0];
+    }
     return 1;
 }
 
@@ -20025,6 +20037,9 @@ vcap_src_init(void)
         for (int r = 0; r < VCAP_ROWS; r++)
             for (int i = 0; i < VCAP_BYTES; i++)
                 vcap_src.rows[p][r][i] = vcap_pat(p, r, i);
+    for (int r = 0; r < VCAP_VBI_ROWS; r++)
+        for (int i = 0; i < VCAP_VBI_BYTES; i++)
+            vcap_src.vbi[r][i] = (uint8_t) (0x20 + r * 5 + i % 7);
 }
 
 static void
@@ -20612,6 +20627,45 @@ vectors_vcap(rage128_t *dev)
     rage128_vcap_detach(dev, RAGE128_VCAP_LANE_LOW);
     vcap_tick(dev, 1);
     check_true("vcap: detached lane is not asked", vcap_src.calls == calls0 + 1);
+
+    /* 22: the decoder's VBI rows, lines 19-21, 98 bytes, above the
+       picture from line 22: a video window over lines 19-23 with pitch
+       128 and 100 bytes stores all 98 by line number, the whole groups
+       VYUY422-converted like picture bytes and the last 2 as sent, then
+       picture rows 0-1 of 64 bytes */
+    rage128_vcap_attach(dev, RAGE128_VCAP_LANE_LOW, RAGE128_VCAP_CLK_PCLK, vcap_source, &vcap_src);
+    vcap_src_init();
+    vcap_src.vbi_lines      = VCAP_VBI_ROWS;
+    vcap_src.vbi_first_line = VCAP_LINE0 - VCAP_VBI_ROWS;
+    vcap_setup(dev, 0, RAGE128_CAP_INPUT_CONTINUOUS);
+    wr(dev, RAGE128_CAP0_BUF_PITCH, 128);
+    wr(dev, RAGE128_CAP0_V_WINDOW, (23u << 16) | 19u);
+    wr(dev, RAGE128_CAP0_H_WINDOW, (100u << 16) | 0u);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+    vcap_tick(dev, 2);
+    {
+        static const int yuy2_src[4] = { 1, 0, 3, 2 };
+        int              ok = 1;
+
+        for (int r = 0; r < VCAP_VBI_ROWS; r++)
+            for (int j = 0; j < 100; j++) {
+                uint8_t m = dev->svga.vram[VCAP_FB + (uint32_t) r * 128u + (uint32_t) j];
+
+                if (j < 96)
+                    ok &= m == vcap_src.vbi[r][(j & ~3) + yuy2_src[j & 3]];
+                else
+                    ok &= m == (j < VCAP_VBI_BYTES ? vcap_src.vbi[r][j] : VCAP_MARK);
+            }
+        printf("vcap: VBI rows in the video window: %d\n", ok);
+        check_true("vcap: video window stores the decoder's VBI rows by line", ok);
+        check_true("vcap: then the picture rows, each its own width",
+                   vcap_rows_ok(dev, VCAP_FB + 3u * 128u, 128, 2, 1, 0, 0, VCAP_BYTES, 1, 0)
+                       && vcap_untouched(dev, VCAP_FB + 3u * 128u + VCAP_BYTES,
+                                         VCAP_VBI_BYTES - VCAP_BYTES)
+                       && vcap_untouched(dev, VCAP_FB + 5u * 128u, 128));
+    }
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+    rage128_vcap_detach(dev, RAGE128_VCAP_LANE_LOW);
 }
 
 /* Capture-driven overlay flips (Video Capture: Synchronization between
@@ -21081,6 +21135,68 @@ vectors_aiw(rage128_t *dev)
     rage128_vcap_field_tick(dev, RAGE128_VCAP_LANE_LOW);
     rage128_vcap_field_tick(dev, RAGE128_VCAP_LANE_LOW);
     check32("aiw: STATUS on the tuner with no station: no video", aiw_bt_read(dev, 0x00) & 0x80, 0);
+
+    /* 9: VBI line output, as ATI's Win98 WDM driver sets it (VTC 19h,
+       VDELAY 1Ah) on the composite input: the decoder sends lines 11-23
+       as raw samples at blanking level, 38h, 1690 bytes, and the picture
+       from line 24. A video window over lines 0-19 with a 1600-byte pitch
+       stores lines 11-19 and nothing above; a window from line 20 gets
+       four VBI lines, then the picture. */
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+    aiw_bt_write(dev, 0x01, 0x38);
+    aiw_bt_write(dev, 0x04, 0x1a);
+    aiw_bt_write(dev, 0x1b, 0x19);
+    memset(dev->svga.vram + AIW_FB, VCAP_MARK, 1600u * 24u);
+    wr(dev, RAGE128_CAP0_BUF_PITCH, 1600);
+    wr(dev, RAGE128_CAP0_V_WINDOW, (19u << 16) | 0u);
+    wr(dev, RAGE128_CAP0_H_WINDOW, (1600u << 16) | 0u);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+    for (int i = 0; i < 3; i++)
+        rage128_vcap_field_tick(dev, RAGE128_VCAP_LANE_LOW);
+    {
+        int above = 1, vbi = 1, below = 1, pic = 0;
+
+        for (uint32_t i = 0; i < 1600u * 11u; i++)
+            above &= dev->svga.vram[AIW_FB + i] == VCAP_MARK;
+        for (uint32_t i = 1600u * 11u; i < 1600u * 20u; i++)
+            vbi &= dev->svga.vram[AIW_FB + i] == 0x38;
+        for (uint32_t i = 1600u * 20u; i < 1600u * 24u; i++)
+            below &= dev->svga.vram[AIW_FB + i] == VCAP_MARK;
+        printf("aiw: VBI through the video window: above %d lines 11-19 %d below %d\n", above, vbi,
+               below);
+        check_true("aiw: VBI lines 11-19 at blanking level, nothing else",
+                   above && vbi && below);
+
+        memset(dev->svga.vram + AIW_FB, VCAP_MARK, AIW_PITCH * 8u);
+        wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+        wr(dev, RAGE128_CAP0_BUF_PITCH, AIW_PITCH);
+        wr(dev, RAGE128_CAP0_V_WINDOW, (27u << 16) | 20u);
+        wr(dev, RAGE128_CAP0_H_WINDOW, (AIW_PITCH << 16) | 0u);
+        wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+        for (int i = 0; i < 3; i++)
+            rage128_vcap_field_tick(dev, RAGE128_VCAP_LANE_LOW);
+        vbi = 1;
+        for (uint32_t i = 0; i < AIW_PITCH * 4u; i++)
+            vbi &= dev->svga.vram[AIW_FB + i] == 0x38;
+        for (uint32_t i = AIW_PITCH * 4u; i < AIW_PITCH * 5u; i++)
+            pic |= dev->svga.vram[AIW_FB + i] != 0x38 && dev->svga.vram[AIW_FB + i] != VCAP_MARK;
+        printf("aiw: window from line 20: VBI rows 0-3 %d, picture at row 4 %d\n", vbi, pic);
+        check_true("aiw: window from line 20 takes four VBI lines, then the picture", vbi && pic);
+    }
+    /* 10: VBI line output off again: from the next field on, the lines
+       above the picture carry nothing */
+    aiw_bt_write(dev, 0x1b, 0x01);
+    rage128_vcap_field_tick(dev, RAGE128_VCAP_LANE_LOW);
+    memset(dev->svga.vram + AIW_FB, VCAP_MARK, AIW_PITCH * 8u);
+    for (int i = 0; i < 3; i++)
+        rage128_vcap_field_tick(dev, RAGE128_VCAP_LANE_LOW);
+    {
+        int none = 1;
+
+        for (uint32_t i = 0; i < AIW_PITCH * 4u; i++)
+            none &= dev->svga.vram[AIW_FB + i] == VCAP_MARK;
+        check_true("aiw: VBIEN clear stores nothing above the picture", none);
+    }
 
     wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
     harness_vin_frame = NULL;

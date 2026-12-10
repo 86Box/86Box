@@ -26,9 +26,11 @@
  *          OFORM, and the three-state control of the pixel port. The
  *          luma and chroma filters (notch, comb, peaking, decimation and
  *          the vertical filter taps), AGC, white crush, closed caption
- *          slicing and VBI sample output (VTC VBIEN, OFORM VBI_FRAME) are
- *          not modeled: the decoded host picture has no analog signal for
- *          them to act on, and the port carries the picture lines only.
+ *          slicing and VBI frame output (OFORM VBI_FRAME) are not
+ *          modeled: the decoded host picture has no analog signal for
+ *          them to act on. VBI line output (VTC VBIEN) is modeled with
+ *          lines at blanking level, since the host picture carries no
+ *          VBI data.
  *
  *          The identity is the Bt829A's, PART_ID 1110b with revision 0
  *          as the IDCODE bit diagram gives it. The AIW boards fit a
@@ -68,8 +70,18 @@
 
 /* OFORM bits (Bt829A datasheet, pp. 99-100). */
 #define OFORM_RANGE 0x80u
+#define OFORM_VBI_FRAME 0x10u
 #define OFORM_CODE  0x08u
 #define OFORM_LEN   0x04u
+
+/* VTC VBIEN (Bt829A datasheet, p. 109). */
+#define VTC_VBIEN 0x10u
+
+/* The sample a VBI line carries at blanking level. The A/D clamps the
+   luma input to ground in the sync tip, code 0, and the AGC sets the
+   reference until the back porch digitizes to code 0x38 (Bt829A
+   datasheet, p. 44). */
+#define VBI_BLANK 0x38u
 
 /* CONTROL bits (Bt829A datasheet, p. 91). */
 #define CONTROL_COMP    0x40u
@@ -465,6 +477,27 @@ bt829_geometry(const bt829_t *bt, bool is_50hz, bt829_field_info_t *info)
        field evenly still outputs the line the last partial step starts
        (modeled). */
     info->lines = ((w.vactive / 2u) * 512u + w.vstep - 1u) / w.vstep;
+
+    /* VBI line output sends the lines from the trailing edge of VRESET
+       to the leading edge of VACTIVE as unfiltered 8*Fsc samples, 1690
+       a line at 525 lines and 2140 at 625; VDELAY sets where that region
+       ends (Bt829A datasheet, pp. 34-35). VDELAY counts half lines from
+       VRESET, so VRESET ends VDELAY_FIRST_ACTIVE / 2 lines above the
+       first active line of the reset window, and the VBI lines are the
+       ones from there down to the first active line (modeled numbering,
+       as for first_line). Both fields get the same count (modeled): in
+       a 525-line frame the even field's VRESET falls mid-line, so its VBI
+       region starts on the following line and holds one line fewer
+       (p. 35; Figure 16, p. 32), which is not modeled, as the half line
+       is not for first_line either. VBI frame output takes precedence
+       over line output (p. 99). */
+    info->vbi_frame = (bt->regs[BT829_OFORM] & OFORM_VBI_FRAME) != 0;
+    info->vbi_first_line = (is_50hz ? FIRST_LINE_625 : FIRST_LINE_525) - VDELAY_FIRST_ACTIVE / 2;
+    if (!info->vbi_frame && (bt->regs[BT829_VTC] & VTC_VBIEN)
+        && info->first_line > info->vbi_first_line) {
+        info->vbi_lines = (unsigned) (info->first_line - info->vbi_first_line);
+        info->vbi_bytes = is_50hz ? BT829_VBI_BYTES_625 : BT829_VBI_BYTES_525;
+    }
 }
 
 /* Temporal decimation (Bt829A datasheet, pp. 29-30 and 82): DEC_RAT of
@@ -659,6 +692,17 @@ bt829_emit_field(bt829_t *bt, const video_input_frame_t *frame, const bt829_fiel
 
     if (out->field_begin)
         out->field_begin(bt->out_priv, info);
+    /* Each VBI line samples the input from about the color burst to past
+       the leading edge of the next horizontal sync (Bt829A datasheet,
+       p. 35). The host picture carries no VBI data, so the whole line is
+       at blanking level; the burst and the sync edge at the ends of a
+       real line are not modeled. VBIFMT swaps the samples of each pair
+       (p. 37), which leaves such a line as it is. */
+    if (info->vbi_lines && out->vbi_line) {
+        memset(bt->vbi_buf, VBI_BLANK, info->vbi_bytes);
+        for (unsigned j = 0; j < info->vbi_lines; j++)
+            out->vbi_line(bt->out_priv, j, bt->vbi_buf, info->vbi_bytes);
+    }
     for (unsigned j = 0; j < info->lines; j++) {
         const int      sl  = voff + (int) ((j * w.vstep) / 512u);
         const uint8_t *src = NULL;
@@ -756,7 +800,13 @@ bt829_field(bt829_t *bt, const video_input_frame_t *frame, bool odd, bt829_field
     info.odd       = odd;
     info.signal    = bt->signal;
     info.decimated = bt829_decimate(bt, odd, is_50hz);
-    info.output    = !info.decimated && bt->out && bt829_port_enabled(bt);
+    /* VBI output needs a video signal on the input (Bt829A datasheet,
+       p. 37). VBI frame output would put the composite samples of the
+       whole picture on the port, which the decoded host picture does
+       not have, so the port sends no field in that mode (not modeled). */
+    if (!bt->signal)
+        info.vbi_lines = 0;
+    info.output    = !info.decimated && !info.vbi_frame && bt->out && bt829_port_enabled(bt);
     /* With no source the decoder free-runs and the window is black
        (modeled). */
     if (info.output)

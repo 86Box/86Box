@@ -46,9 +46,13 @@ struct rage128_t;
    CAPx_V_WINDOW counts lines, so a decoder that sends no vertical
    blanking lines starts at the first active line (line 22 of an NTSC
    field in the supplement's own windows, Video Capture: Synchronization
-   between video capture and video overlay). The engine writes a field
-   to memory when the field ends, just before it asks for the next one,
-   so the decoder keeps the bytes unchanged until its next call. */
+   between video capture and video overlay). A decoder that also sends
+   the vertical blanking interval as raw samples, such as the Bt829 in
+   VBI line output mode, gives those lines as a second block of rows,
+   vbi_lines rows of vbi_line_bytes from line vbi_first_line, above the
+   picture rows. The engine writes a field to memory when the field
+   ends, just before it asks for the next one, so the decoder keeps the
+   bytes unchanged until its next call. */
 typedef struct rage128_vcap_field_t {
     double         period_us;  /* duration of this field; always set */
     int            odd;        /* 1 = odd field, 0 = even field */
@@ -62,6 +66,11 @@ typedef struct rage128_vcap_field_t {
     int            line_bytes; /* bytes per row */
     int            stride;     /* bytes from one row to the next in data */
     const uint8_t *data;       /* row 0; NULL when lines is 0 */
+    int            vbi_first_line; /* capture line number of VBI row 0 */
+    int            vbi_lines;      /* VBI rows in vbi_data, 0 for none */
+    int            vbi_line_bytes; /* bytes per VBI row */
+    int            vbi_stride;     /* bytes from one VBI row to the next */
+    const uint8_t *vbi_data;       /* VBI row 0; NULL when vbi_lines is 0 */
 } rage128_vcap_field_t;
 
 /* The decoder's half of the port. The engine calls it once at the start

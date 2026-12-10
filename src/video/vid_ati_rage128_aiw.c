@@ -90,7 +90,9 @@
 #define AIW_MUX_COMPOSITE 2u
 
 /* The longest field the decoder can send: VACTIVE is a 10-bit count of
-   frame lines (Bt829A datasheet, p. 83), half of them in each field. */
+   frame lines (Bt829A datasheet, p. 83), half of them in each field.
+   The VBI lines are bounded the same way: VDELAY, which ends them, is a
+   10-bit count of half lines. */
 #define AIW_MAX_LINES 512u
 
 typedef struct rage128_aiw_t {
@@ -108,10 +110,14 @@ typedef struct rage128_aiw_t {
     bool odd; /* parity of the next field */
 
     /* The field the decoder sent last, kept for the capture engine until
-       its next field tick. */
+       its next field tick: the picture lines, and the VBI lines before
+       them. */
     uint8_t *field;
     unsigned lines;
     unsigned line_bytes;
+    uint8_t *vbi;
+    unsigned vbi_lines;
+    unsigned vbi_bytes;
 } rage128_aiw_t;
 
 /* The decoder pushes a field one line at a time and its line data is
@@ -131,10 +137,24 @@ aiw_line(void *priv, unsigned line, const uint8_t *data, unsigned bytes)
     aiw->line_bytes = bytes;
 }
 
+static void
+aiw_vbi_line(void *priv, unsigned line, const uint8_t *data, unsigned bytes)
+{
+    rage128_aiw_t *aiw = (rage128_aiw_t *) priv;
+
+    if (line >= AIW_MAX_LINES || bytes > BT829_VBI_BYTES_625)
+        return;
+    memcpy(aiw->vbi + (size_t) line * BT829_VBI_BYTES_625, data, bytes);
+    if (line + 1u > aiw->vbi_lines)
+        aiw->vbi_lines = line + 1u;
+    aiw->vbi_bytes = bytes;
+}
+
 static const bt829_output_t aiw_output = {
     .field_begin = NULL,
     .line        = aiw_line,
     .field_end   = NULL,
+    .vbi_line    = aiw_vbi_line,
 };
 
 /* The capture port's source for the decoder's byte lane, called by the
@@ -175,6 +195,8 @@ aiw_vcap_source(void *priv, int want_data, rage128_vcap_field_t *f)
 
     aiw->lines      = 0;
     aiw->line_bytes = 0;
+    aiw->vbi_lines  = 0;
+    aiw->vbi_bytes  = 0;
     bt829_set_output(&aiw->bt, want_data ? &aiw_output : NULL, aiw);
     out = bt829_field(&aiw->bt, have ? &frame : NULL, odd, &info);
 
@@ -188,6 +210,11 @@ aiw_vcap_source(void *priv, int want_data, rage128_vcap_field_t *f)
     f->line_bytes = (int) aiw->line_bytes;
     f->stride     = (int) (BT829_MAX_PIXELS * 2u);
     f->data       = aiw->lines ? aiw->field : NULL;
+    f->vbi_first_line = info.vbi_first_line;
+    f->vbi_lines      = (int) aiw->vbi_lines;
+    f->vbi_line_bytes = (int) aiw->vbi_bytes;
+    f->vbi_stride     = (int) BT829_VBI_BYTES_625;
+    f->vbi_data       = aiw->vbi_lines ? aiw->vbi : NULL;
     return 1;
 }
 
@@ -270,7 +297,8 @@ rage128_aiw_init(rage128_t *dev)
 
     aiw->dev   = dev;
     aiw->field = calloc(AIW_MAX_LINES, BT829_MAX_PIXELS * 2u);
-    if (!aiw->field)
+    aiw->vbi   = calloc(AIW_MAX_LINES, BT829_VBI_BYTES_625);
+    if (!aiw->field || !aiw->vbi)
         fatal("All-In-Wonder 128: could not allocate the capture field buffer\n");
     dev->aiw = aiw;
 
@@ -317,6 +345,7 @@ rage128_aiw_close(rage128_t *dev)
     video_input_consumer_detach(aiw->line_vin);
     video_input_consumer_detach(aiw->tuner_vin);
     free(aiw->field);
+    free(aiw->vbi);
     free(aiw);
     dev->aiw = NULL;
 }
