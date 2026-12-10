@@ -1438,6 +1438,14 @@ test_bx4_reset_latches(void)
     CHECK(pc98_bx4_strap_in(0x63d, &b) == 0xec);
     pc98_board_variant = PC98_VARIANT_BX4;
 
+    /* 063Fh latches from the measured 6Ch; 063Eh reads FEh. */
+    CHECK(pc98_bx4_063x_in(0x63f, &b) == 0x6c && pc98_bx4_063x_in(0x63e, &b) == 0xfe);
+    pc98_bx4_063x_out(0x63f, 0x2c, &b);
+    pc98_bx4_063x_out(0x63e, 0x02, &b);
+    CHECK(pc98_bx4_063x_in(0x63f, &b) == 0x2c && pc98_bx4_063x_in(0x63e, &b) == 0xfe);
+    pc98_mb_reset(&b);
+    CHECK(pc98_bx4_063x_in(0x63f, &b) == 0x6c);
+
     /* Other models keep NEC's normal-mode MSK at power-on. */
     b.model = PC98_MODEL_VX;
     pc98_mb_reset(&b);

@@ -310,6 +310,7 @@ typedef struct pc98_mb_t {
     uint8_t       display_frequency;
     uint8_t       bx4_clock_ctrl[2]; /* [0] 9894h, [1] 9892h */
     uint8_t       bx4_cpu_mode; /* 0534h, see pc98_bx4_cpu_mode_out() */
+    uint8_t       bx4_063f;     /* 063Fh latch, see pc98_bx4_063x_in() */
     /* 18F0h index / 18F2h data, see pc98_bx4_cfg_out(). */
     uint8_t       bx4_cfg_index;
     uint16_t      bx4_cfg[256];
@@ -3252,6 +3253,26 @@ pc98_bx4_cpu_mode_out(uint16_t port, uint8_t val, void *priv)
         pc98_cpu_reset_out(port, 0x00, priv);
 }
 
+/* BX4-family 063Eh/063Fh.  Their function is not known.  The ITF writes
+ * 063Eh 01h or 02h (F800:5013-5020) and read-modify-writes 063Fh (F800:161B,
+ * 16B3, 18A9, 2376, 239D); SETUP's CPU mode Low clears 063Fh bit 7.  The
+ * MiSTer PC-9821 core read 063Eh = FEh and 063Fh = 6Ch on a real Xe10 at the
+ * DOS prompt (docs/probes/PORTS.TXT) and found 063Fh to be a plain latch
+ * (docs/bios-setup.md, CPU mode).  So 063Fh is a latch from 6Ch and 063Eh
+ * reads FEh whatever was written. */
+static uint8_t
+pc98_bx4_063x_in(uint16_t port, void *priv)
+{
+    return (port == 0x063f) ? ((const pc98_mb_t *) priv)->bx4_063f : 0xfe;
+}
+
+static void
+pc98_bx4_063x_out(uint16_t port, uint8_t val, void *priv)
+{
+    if (port == 0x063f)
+        ((pc98_mb_t *) priv)->bx4_063f = val;
+}
+
 /* BX4-family 063Dh, a read-only board strap.  The firmware reads two bits:
  *   - Bit 1 places the IDE BIOS's work at E600h or E800h, and is read only
  *     in hi-res mode (bank 3 offset 0B4Eh); the BX4 is a normal-mode
@@ -3856,6 +3877,7 @@ pc98_install_io(pc98_mb_t *d)
             io_sethandler(0x0534, 1, pc98_bx4_cpu_mode_in, NULL, NULL,
                           pc98_bx4_cpu_mode_out, NULL, NULL, d);
             io_sethandler(0x063d, 1, pc98_bx4_strap_in, NULL, NULL, NULL, NULL, NULL, d);
+            io_sethandler(0x063e, 2, pc98_bx4_063x_in, NULL, NULL, pc98_bx4_063x_out, NULL, NULL, d);
             io_sethandler(0x18f0, 4, pc98_bx4_cfg_in, pc98_bx4_cfg_inw, NULL,
                           pc98_bx4_cfg_out, pc98_bx4_cfg_outw, NULL, d);
         }
@@ -3899,6 +3921,7 @@ pc98_mb_reset(void *priv)
     d->sdip_bank = d->display_frequency = 0;
     d->bx4_clock_ctrl[0] = d->bx4_clock_ctrl[1] = 0;
     d->bx4_cpu_mode = 0;
+    d->bx4_063f     = 0x6c;
     d->bx4_cfg_index = 0;
     memset(d->bx4_cfg, 0, sizeof(d->bx4_cfg));
     if (d->model == PC98_MODEL_BX4)
