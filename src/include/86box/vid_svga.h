@@ -594,6 +594,7 @@ extern const device_t ibm_rgb528_ramdac_device;
 extern const device_t ch9201_device;
 extern const device_t ch9204_device;
 extern const device_t ics1494m_540_device;
+extern const device_t ics2494m_256_device;
 extern const device_t ics2494an_304_device;
 extern const device_t ics2494an_305_device;
 extern const device_t ics2494an_318_device;
