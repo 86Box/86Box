@@ -5240,9 +5240,6 @@ msgstr "留空將由系統環境變數 PATH 指定路徑中找尋 FFmpeg。"
 msgid "Executables"
 msgstr "可執行檔"
 
-msgid "Audio backend:"
-msgstr "音訊後端:"
-
 msgid "Host bridge"
 msgstr "主機橋接"
 

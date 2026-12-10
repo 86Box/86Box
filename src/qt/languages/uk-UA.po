@@ -5311,9 +5311,6 @@ msgstr "Залиште порожнім, щоб знайти FFmpeg у сист�
 msgid "Executables"
 msgstr "Виконувані файли"
 
-msgid "Audio backend:"
-msgstr "Аудіо-бекенд:"
-
 msgid "Host bridge"
 msgstr "Міст до основної системи"
 

@@ -5255,9 +5255,6 @@ msgstr "留空则从系统 PATH 中查找 FFmpeg。"
 msgid "Executables"
 msgstr "可执行文件"
 
-msgid "Audio backend:"
-msgstr "音频后端:"
-
 msgid "Host bridge"
 msgstr "主桥"
 

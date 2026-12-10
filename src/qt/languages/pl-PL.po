@@ -5342,9 +5342,6 @@ msgstr ""
 msgid "Executables"
 msgstr "Pliki wykonywalne"
 
-msgid "Audio backend:"
-msgstr "Silnik dźwięku:"
-
 msgid "Host bridge"
 msgstr "Mostek hosta"
 
