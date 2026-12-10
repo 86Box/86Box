@@ -8964,7 +8964,56 @@ const machine_t machines[] = {
         .net_device               = NULL,
         .aliases                  = { "" }
     },
-
+    /* NEC PC-9801DA: 386DX-20 (16/20 MHz switchable), C-BUS, 256 KiB ROM
+       in two EPROMs (HRC01/HRC02), software DIP switches, onboard 26K
+       sound, 2-mode 1.23 MB floppy drives. */
+    {
+        .name              = "[C-BUS] NEC PC-9801DA",
+        .internal_name     = "pc9801da",
+        .type              = MACHINE_TYPE_386DX,
+        .chipset           = MACHINE_CHIPSET_PROPRIETARY,
+        .init              = machine_pc9801da_init,
+        .p1_handler        = NULL,
+        .gpio_handler      = NULL,
+        .available_flag    = MACHINE_AVAILABLE,
+        .gpio_acpi_handler = NULL,
+        .cpu               = {
+            .package     = CPU_PKG_386DX,
+            .block       = CPU_BLOCK_NONE,
+            .min_bus     = 16000000,
+            .max_bus     = 20000000,
+            .min_voltage = 0,
+            .max_voltage = 0,
+            .min_multi   = 0,
+            .max_multi   = 0
+        },
+        .bus_flags = MACHINE_PC98,
+        .flags     = MACHINE_VIDEO_FIXED | MACHINE_KEYBOARD | MACHINE_FDC | MACHINE_MOUSE | MACHINE_LPT_PRI | MACHINE_SOUND | MACHINE_SOUND_FIXED,
+        .ram       = {
+            .min  = 1664,
+            .max  = 15360,
+            .step = 128
+        },
+        .nvrmask                  = 0,
+        .jumpered_ecp_dma         = 0,
+        .default_jumpered_ecp_dma = -1,
+        .kbc_device               = NULL,
+        .kbc_params               = 0x00000000,
+        .nvr_device               = NULL,
+        .nvr_params               = 0x00000000,
+        .sio_device               = NULL,
+        .sio_params               = 0x00000000,
+        .kbc_p1                   = 0xff,
+        .gpio                     = 0xffffffff,
+        .gpio_acpi                = 0xffffffff,
+        .device                   = &pc9801da_device,
+        .kbd_device               = NULL,
+        .fdc_device               = &fdc_pc98_device,
+        .vid_device               = &pc9801da_video_device,
+        .snd_device               = &pc98_26k_internal_device,
+        .net_device               = NULL,
+        .aliases                  = { "PC-9801DA", "PC98DA", "PC-9801DA2", "" }
+    },
     /* 386DX machines which utilize the MCA bus */
     /* Has IBM PS/2 Type 1 KBC firmware. */
     {
@@ -9592,56 +9641,6 @@ const machine_t machines[] = {
         .snd_device               = NULL,
         .net_device               = NULL,
         .aliases                  = { "" }
-    },
-    /* NEC PC-9801DA: 386DX-20 (16/20 MHz switchable), C-BUS, 256 KiB ROM
-       in two EPROMs (HRC01/HRC02), software DIP switches, onboard 26K
-       sound, 2-mode 1.23 MB floppy drives. */
-    {
-        .name              = "[C-BUS] NEC PC-9801DA",
-        .internal_name     = "pc9801da",
-        .type              = MACHINE_TYPE_386DX,
-        .chipset           = MACHINE_CHIPSET_PROPRIETARY,
-        .init              = machine_pc9801da_init,
-        .p1_handler        = NULL,
-        .gpio_handler      = NULL,
-        .available_flag    = MACHINE_AVAILABLE,
-        .gpio_acpi_handler = NULL,
-        .cpu               = {
-            .package     = CPU_PKG_386DX,
-            .block       = CPU_BLOCK_NONE,
-            .min_bus     = 16000000,
-            .max_bus     = 20000000,
-            .min_voltage = 0,
-            .max_voltage = 0,
-            .min_multi   = 0,
-            .max_multi   = 0
-        },
-        .bus_flags = MACHINE_PC98,
-        .flags     = MACHINE_VIDEO_FIXED | MACHINE_KEYBOARD | MACHINE_FDC | MACHINE_MOUSE | MACHINE_LPT_PRI | MACHINE_SOUND | MACHINE_SOUND_FIXED,
-        .ram       = {
-            .min  = 1664,
-            .max  = 15360,
-            .step = 128
-        },
-        .nvrmask                  = 0,
-        .jumpered_ecp_dma         = 0,
-        .default_jumpered_ecp_dma = -1,
-        .kbc_device               = NULL,
-        .kbc_params               = 0x00000000,
-        .nvr_device               = NULL,
-        .nvr_params               = 0x00000000,
-        .sio_device               = NULL,
-        .sio_params               = 0x00000000,
-        .kbc_p1                   = 0xff,
-        .gpio                     = 0xffffffff,
-        .gpio_acpi                = 0xffffffff,
-        .device                   = &pc9801da_device,
-        .kbd_device               = NULL,
-        .fdc_device               = &fdc_pc98_device,
-        .vid_device               = &pc9801da_video_device,
-        .snd_device               = &pc98_26k_internal_device,
-        .net_device               = NULL,
-        .aliases                  = { "PC-9801DA", "PC98DA", "PC-9801DA2", "" }
     },
     /* 386DX/486 machines that utilize the MCA bus */
     /* Has IBM PS/2 Type 1 KBC firmware. */
