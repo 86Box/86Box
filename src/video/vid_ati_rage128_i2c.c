@@ -24,13 +24,14 @@
  *          boards it has no device on it: the board has no tuner, decoder
  *          or other multimedia part. Then every transfer that sends a
  *          byte ends the way it ends on a card with nothing fitted: the
- *          address byte is not acknowledged, I2C_NACK is set and I2C_DONE
- *          stays 0. A client that polls the status takes that to mean no
- *          part answers at that address. The All-In-Wonder 128's decoder,
- *          tuner and audio decoder attach to the bus with i2c_sethandler
- *          (vid_ati_rage128_aiw.c), as does the MAXX's A/D converter
- *          (vid_ati_rage128_maxx.c). Monitor DDC is a separate bus,
- *          bit-banged through GPIO_MONID, and does not pass through here.
+ *          address byte is not acknowledged and the transfer ends with
+ *          I2C_DONE and I2C_NACK both set. A client that polls the status
+ *          takes that to mean no part answers at that address. The
+ *          All-In-Wonder 128's decoder, tuner and audio decoder attach to
+ *          the bus with i2c_sethandler (vid_ati_rage128_aiw.c), as does
+ *          the MAXX's A/D converter (vid_ati_rage128_maxx.c). Monitor DDC
+ *          is a separate bus, bit-banged through GPIO_MONID, and does not
+ *          pass through here.
  *
  *          Relevant literature:
  *
@@ -109,17 +110,28 @@ i2c_bus_stop(rage128_t *dev)
    still held and that start is a repeated start: no stop goes out
    first, which is how a client turns a register-address write into a
    read of that register. Without I2C_START the bytes continue the
-   transaction the previous transfer left open. A byte
-   nobody acknowledges ends the transfer at once with I2C_NACK (Video
-   Capture: Hardware Assisted I2C, "Either the slave doesn't acknowledge,
-   timeout, or the I2C_ABORT field is asserted, will terminate the
-   transfer right away"), and the engine then releases the bus. Whether
-   I2C_DONE is also set then is not documented; the Radeon's identical
-   block treats "I2C_GO low with I2C_DONE clear" as a failed transfer
-   (linux radeon_i2c.c r100_hw_i2c_xfer), so it is left clear. No slave
-   holds the clock low, so I2C_HALT, the time-out, is never set. A
-   transfer with no byte to send has no acknowledge to miss and ends
-   with I2C_DONE; that case is not documented and is modeled. */
+   transaction the previous transfer left open.
+
+   A byte nobody acknowledges ends the transfer at once (Video Capture:
+   Hardware Assisted I2C, "Either the slave doesn't acknowledge, timeout,
+   or the I2C_ABORT field is asserted, will terminate the transfer right
+   away"), and the engine then releases the bus. That end sets I2C_DONE
+   as well as I2C_NACK: the status is set "when the transfer is
+   terminated normally or otherwise" and I2C_DONE reads 1 once the
+   transfer is complete, 0 while it is busy (Multimedia Registers:
+   I2C_CNTL_0), so I2C_DONE marks every end and I2C_NACK says how it
+   ended. ATI's Windows 98 and Windows 2000 drivers depend on it: they
+   spin, with no time limit, until I2C_DONE or I2C_HALT reads 1, and
+   test I2C_NACK only once I2C_DONE is set, while they probe addresses
+   where no part is fitted (RE: ati2vxaa.vxd, All-In-Wonder 128 CD
+   build, @287de and ati2mtaa.sys @255fc, both file offsets). The Radeon
+   path in the Linux DRM driver
+   (linux radeon_i2c.c r100_hw_i2c_xfer) instead takes I2C_DONE alone as
+   success and never reads I2C_NACK; ATI's drivers for this chip are
+   followed. No slave holds the clock low, so I2C_HALT, the time-out, is
+   never set. A transfer with no byte to send has no acknowledge to miss
+   and ends with I2C_DONE alone; that case is not documented and is
+   modeled. */
 static uint32_t
 i2c_transfer(rage128_t *dev)
 {
@@ -153,7 +165,7 @@ i2c_transfer(rage128_t *dev)
             i2c_bus_stop(dev);
             rage128_log("RAGE128 I2C: %s %02x, byte %u of %u not acknowledged\n",
                         rx ? "receive" : "transmit", first, i + 1, n_send);
-            return RAGE128_I2C_NACK;
+            return RAGE128_I2C_DONE | RAGE128_I2C_NACK;
         }
     }
     if (rx)

@@ -19122,21 +19122,23 @@ vectors_i2c909(rage128_t *dev)
     check32("i2c 909: CNTL_0 latches control fields", i2c909_rl(dev, I2C909_CNTL_0), 0x141407c0);
 
     /* 4: a write to an empty bus: the address is not acknowledged. GO
-       is low at once, byte 0 is I2C_NACK | I2C_DRIVE_EN */
+       is low at once, byte 0 is I2C_DONE | I2C_NACK | I2C_DRIVE_EN: the
+       transfer has ended, and ended not acknowledged */
     i2c909_set1(dev, 0x70, 0x00);
     r1 = i2c909_rb(dev, I2C909_CNTL_0 + 1);
     r0 = i2c909_rb(dev, I2C909_CNTL_0);
     a  = i2c909_rl(dev, I2C909_CNTL_0);
     printf("i2c 909: set 0x70: byte1 %02x byte0 %02x cntl_0 %08x\n", r1, r0, a);
     check_true("i2c 909: one-byte write transfer to 0x70, empty bus: NACK",
-               (r1 & 0x10) == 0 && r0 == 0x42 && a == 0x32320342);
+               (r1 & 0x10) == 0 && r0 == 0x43 && a == 0x32320343);
 
     /* 5: a read from an empty bus */
     i2c909_get1(dev, 0x71);
     check32("i2c 909: one-byte read transfer from 0x71, empty bus: NACK", i2c909_rl(dev, I2C909_CNTL_0),
-            0x32320742);
+            0x32320743);
 
-    /* 6: the status bits clear on a written 1 and ignore a written 0 */
+    /* 6: the status bits clear on a written 1 and ignore a written 0;
+       I2C_DONE and I2C_NACK clear separately */
     i2c909_set1(dev, 0x70, 0x00);
     i2c909_wb(dev, I2C909_CNTL_0, 0x40);
     a = i2c909_rl(dev, I2C909_CNTL_0);
@@ -19146,14 +19148,15 @@ vectors_i2c909(rage128_t *dev)
     c = i2c909_rl(dev, I2C909_CNTL_0);
     printf("i2c 909: w1c %08x %08x %08x\n", a, b, c);
     check_true("i2c 909: status is write-1-to-clear",
-               a == 0x32320342 && b == 0x32320340 && c == 0x00000000);
+               a == 0x32320343 && b == 0x32320341 && c == 0x00000000);
 
     /* 7: an abort: byte 1 rewritten with ABORT | GO. GO drops,
-       ABORT stays as written, no transfer runs, the old NACK stays */
+       ABORT stays as written, no transfer runs, the old DONE and NACK
+       stay */
     i2c909_set1(dev, 0x70, 0x00);
     r1 = i2c909_rb(dev, I2C909_CNTL_0 + 1);
     i2c909_wb(dev, I2C909_CNTL_0 + 1, (uint8_t) ((r1 & 0xe7) | 0x18));
-    check32("i2c 909: abort drops GO, starts nothing", i2c909_rl(dev, I2C909_CNTL_0), 0x32320b42);
+    check32("i2c 909: abort drops GO, starts nothing", i2c909_rl(dev, I2C909_CNTL_0), 0x32320b43);
 
     /* 8: the buffer returns bytes in the order written; I2C_SOFT_RST resets
        both pointers */
@@ -19193,7 +19196,7 @@ vectors_i2c909(rage128_t *dev)
     /* 10: the engine's bus is not the monitor DDC bus: the EDID EEPROM
        answers 0xA0 on the GPIO_MONID lines only */
     i2c909_set1(dev, 0xa0, 0x00);
-    check32("i2c 909: engine bus is not the DDC bus", i2c909_rl(dev, I2C909_CNTL_0), 0x32320342);
+    check32("i2c 909: engine bus is not the DDC bus", i2c909_rl(dev, I2C909_CNTL_0), 0x32320343);
 
     /* 13: GO with I2C_EN clear runs no transfer: GO drops and the
        cleared status stays clear */
@@ -19273,6 +19276,72 @@ vectors_i2c909(rage128_t *dev)
     check_true("i2c 909: abort sends the stop", a == 0x32320941 && c == 0
                                                     && i2c909_slave.stops == 1);
 
+    /* 15: the one-byte transfer of ATI's Windows 98 and Windows 2000
+       drivers, as the All-In-Wonder 128 install CD's driver sends it to
+       probe I/O expander address byte 0x71, where no part is fitted:
+       status cleared, I2C_SOFT_RST, prescale 0x32/0x32, a time limit,
+       the byte to I2C_DATA, one data byte and no address byte in
+       I2C_CNTL_1, I2C_HALT cleared, then byte 1 = I2C_START | I2C_GO.
+       The driver then reads byte 0 until I2C_DONE or I2C_HALT is 1, with
+       no time limit, and tests I2C_NACK only when I2C_DONE is set. The
+       end must set I2C_DONE so that wait ends, and I2C_NACK so the probe
+       fails; the full register reads 0x32320103 */
+    i2c909_wl(dev, I2C909_CNTL_1, 0x00020000);
+    i2c909_wb(dev, I2C909_CNTL_0, 0x07);
+    i2c909_wb(dev, I2C909_CNTL_0, 0x20);
+    i2c909_wb(dev, I2C909_CNTL_0 + 2, 0x32);
+    i2c909_wb(dev, I2C909_CNTL_0 + 3, 0x32);
+    i2c909_wb(dev, I2C909_CNTL_1 + 3, 0x61);
+    i2c909_wb(dev, I2C909_DATA, 0x71);
+    i2c909_wb(dev, I2C909_CNTL_1, (uint8_t) ((i2c909_rb(dev, I2C909_CNTL_1) & 0xf0) | 1));
+    i2c909_wb(dev, I2C909_CNTL_1 + 1, (uint8_t) (i2c909_rb(dev, I2C909_CNTL_1 + 1) & 0xf8));
+    i2c909_wb(dev, I2C909_CNTL_0, 0x04);
+    i2c909_wb(dev, I2C909_CNTL_0 + 1, 0x11);
+    r0 = i2c909_rb(dev, I2C909_CNTL_0);
+    a  = i2c909_rl(dev, I2C909_CNTL_0);
+    b  = i2c909_rl(dev, I2C909_CNTL_1);
+    printf("i2c 909: driver probe 0x71: byte0 %02x cntl_0 %08x cntl_1 %08x\n", r0, a, b);
+    check_true("i2c 909: driver probe of an empty address ends its DONE-or-HALT wait",
+               (r0 & 0x05) != 0);
+    check_true("i2c 909: driver probe of an empty address reads DONE and NACK",
+               (r0 & 0x07) == 0x03 && a == 0x32320103 && b == 0x61020001);
+
+    /* 16: the drivers' bus reset after it: byte 0 rewritten with its
+       status bits as 0, which keeps them, then byte 1 = I2C_ABORT |
+       I2C_GO, then a wait for I2C_GO to read 0. Nothing is sent, the
+       status stays DONE | NACK; the next transfer's status clear and
+       I2C_SOFT_RST leave byte 0 at 0 */
+    i2c909_wb(dev, I2C909_CNTL_0, (uint8_t) (i2c909_rb(dev, I2C909_CNTL_0) & 0xf8));
+    i2c909_wb(dev, I2C909_CNTL_0 + 1, 0x18);
+    r1 = i2c909_rb(dev, I2C909_CNTL_0 + 1);
+    a  = i2c909_rl(dev, I2C909_CNTL_0);
+    i2c909_wb(dev, I2C909_CNTL_0, 0x07);
+    i2c909_wb(dev, I2C909_CNTL_0, 0x20);
+    r0 = i2c909_rb(dev, I2C909_CNTL_0);
+    printf("i2c 909: driver reset: byte1 %02x cntl_0 %08x, then byte0 %02x\n", r1, a, r0);
+    check_true("i2c 909: driver reset after a NACK keeps the status, clear empties it",
+               (r1 & 0x10) == 0 && a == 0x32320803 && r0 == 0x00);
+
+    /* 17: the same driver transfer to a fitted part, address byte 0x70,
+       ends with I2C_DONE alone */
+    memset(&i2c909_slave, 0, sizeof(i2c909_slave));
+    i2c_sethandler(dev->mm_i2c, 0x38, 1, i2c909_slave_start, i2c909_slave_read,
+                   i2c909_slave_write, i2c909_slave_stop, NULL);
+    i2c909_wb(dev, I2C909_CNTL_0, 0x07);
+    i2c909_wb(dev, I2C909_CNTL_0, 0x20);
+    i2c909_wb(dev, I2C909_DATA, 0x70);
+    i2c909_wb(dev, I2C909_CNTL_0, 0x04);
+    i2c909_wb(dev, I2C909_CNTL_0 + 1, 0x13);
+    r0 = i2c909_rb(dev, I2C909_CNTL_0);
+    a  = i2c909_rl(dev, I2C909_CNTL_0);
+    i2c_removehandler(dev->mm_i2c, 0x38, 1, i2c909_slave_start, i2c909_slave_read,
+                      i2c909_slave_write, i2c909_slave_stop, NULL);
+    printf("i2c 909: driver write to a fitted part: byte0 %02x cntl_0 %08x starts %d stops %d\n",
+           r0, a, i2c909_slave.starts, i2c909_slave.stops);
+    check_true("i2c 909: driver transfer to a fitted part reads DONE only",
+               (r0 & 0x07) == 0x01 && a == 0x32320301 && i2c909_slave.starts == 1
+                   && i2c909_slave.stops == 1);
+
     /* 12: a chip reset clears all three registers and the buffer */
     i2c909_wl(dev, I2C909_CNTL_1, 0xffffffff);
     i2c909_wb(dev, I2C909_DATA, 0x5a);
@@ -19295,7 +19364,7 @@ vectors_i2c909_maxx(void)
 
     i2c909_set1(maxx->chip[MAXX_B], 0x70, 0x40);
     check32("i2c 909: MAXX chip B transfer ends NACK",
-            i2c909_rl(maxx->chip[MAXX_B], I2C909_CNTL_0), 0x32320342);
+            i2c909_rl(maxx->chip[MAXX_B], I2C909_CNTL_0), 0x32320343);
     check32("i2c 909: MAXX chip A untouched by a chip B transfer",
             i2c909_rl(maxx->chip[MAXX_A], I2C909_CNTL_0), 0);
     maxx_close(maxx);
@@ -19315,8 +19384,8 @@ vectors_i2c909_maxx(void)
    engine's rules, not typed: a write keeps I2C_DRIVE_EN to I2C_ABORT and
    I2C_PRESCALE, so the first write leaves the prescale alone; the second
    adds the control bits it sets; I2C_GO reads 0 once the transfer has
-   ended; and the transfer adds I2C_DONE when every byte is acknowledged
-   or I2C_NACK when one is not. */
+   ended; and the transfer adds I2C_DONE when it ends, with I2C_NACK as
+   well when a byte is not acknowledged. */
 #define I2C920_CLEAR 0x14140027u
 #define I2C920_CNTL1 0x28030100u
 
@@ -19385,7 +19454,7 @@ vectors_i2c920_maxx(void)
     const uint32_t       tx         = RAGE128_I2C_GO | RAGE128_I2C_STOP | RAGE128_I2C_START;
     const uint32_t       rx         = tx | RAGE128_I2C_RECEIVE;
     const uint32_t       tx_done    = i2c920_want(tx, RAGE128_I2C_DONE);
-    const uint32_t       tx_nack    = i2c920_want(tx, RAGE128_I2C_NACK);
+    const uint32_t       tx_nack    = i2c920_want(tx, RAGE128_I2C_DONE | RAGE128_I2C_NACK);
     const uint32_t       rx_done    = i2c920_want(rx, RAGE128_I2C_DONE);
     r128_maxx_t         *maxx       = maxx_init(&ati_rage128_maxx_device);
     rage128_t           *a          = maxx->chip[MAXX_A];
@@ -19570,7 +19639,8 @@ vectors_i2c920_single(rage128_t *dev)
     static const uint8_t dac_7f[] = { 0x98, 0x40, 0x7f };
 
     check32("i2c: a single card has nothing at 0x98", i2c920_send(dev, dac_7f, sizeof(dac_7f)),
-            i2c920_want(RAGE128_I2C_GO | RAGE128_I2C_STOP | RAGE128_I2C_START, RAGE128_I2C_NACK));
+            i2c920_want(RAGE128_I2C_GO | RAGE128_I2C_STOP | RAGE128_I2C_START,
+                        RAGE128_I2C_DONE | RAGE128_I2C_NACK));
 }
 
 static void
@@ -20579,9 +20649,9 @@ vectors_aiw(rage128_t *dev)
     check32("aiw: Bt829 at 8Ah acknowledges", aiw_probe(dev, 0x8a), RAGE128_I2C_DONE);
     check32("aiw: FI1236 MK2 at C6h acknowledges", aiw_probe(dev, 0xc6), RAGE128_I2C_DONE);
     check32("aiw: TDA9850 at B4h acknowledges", aiw_probe(dev, 0xb4), RAGE128_I2C_DONE);
-    check32("aiw: expander 70h not answered", aiw_probe(dev, 0x70), RAGE128_I2C_NACK);
-    check32("aiw: expander 78h not answered", aiw_probe(dev, 0x78), RAGE128_I2C_NACK);
-    check32("aiw: no Bt829 at the other select address 88h", aiw_probe(dev, 0x88), RAGE128_I2C_NACK);
+    check32("aiw: expander 70h not answered", aiw_probe(dev, 0x70), RAGE128_I2C_DONE | RAGE128_I2C_NACK);
+    check32("aiw: expander 78h not answered", aiw_probe(dev, 0x78), RAGE128_I2C_DONE | RAGE128_I2C_NACK);
+    check32("aiw: no Bt829 at the other select address 88h", aiw_probe(dev, 0x88), RAGE128_I2C_DONE | RAGE128_I2C_NACK);
 
     /* 2: through the master, the decoder reads IDCODE E0h, the Bt829A
        part code, and STATUS 01h before any field (no video, chroma ADC
@@ -20732,7 +20802,7 @@ run_aiw(void)
 
     /* Every other board: nothing on the I2C bus, no consumer, no source */
     dev = rage128_init(&ati_xpert128_pci_device);
-    check32("aiw: XPERT 128 has no Bt829 at 8Ah", aiw_probe(dev, 0x8a), RAGE128_I2C_NACK);
+    check32("aiw: XPERT 128 has no Bt829 at 8Ah", aiw_probe(dev, 0x8a), RAGE128_I2C_DONE | RAGE128_I2C_NACK);
     check32("aiw: XPERT 128 attaches no consumer", harness_vin_consumers, consumers0);
     check32("aiw: XPERT 128 audio switch absent", rage128_aiw_audio_input(dev), RAGE128_AIW_AUDIO_NONE);
     close_dev(dev);
