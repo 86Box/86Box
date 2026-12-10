@@ -115,6 +115,13 @@ cl54xx_log(const char *fmt, ...)
 #define CIRRUS_ID_CLGD5480              0xbc
 
 #define CIRRUS_ID_USE_CONFIG_BIOS       0xff
+/* Device-local flag: GD54xx built into a PC-98 motherboard (BX4-style). */
+#define CIRRUS_PC98_BUILTIN             0x2000
+/* Board ID returned by built-in PC-98 GD5430s (FAAh/FABh register 0). The
+   BX4 ITF writes this value there; NP2kai reports it for the PC-9821Xe10
+   family's built-in GD5430. */
+#define CIRRUS_PC98_ID_BUILTIN          0x5b
+#define CIRRUS_PC98_ID_96               0x60
 
 /* sequencer 0x07 */
 #define CIRRUS_SR7_BPP_VGA           0x00
@@ -217,6 +224,8 @@ typedef struct gd54xx_t {
 
     struct {
         int     present;
+        int     builtin;
+        uint8_t id;
         uint8_t index;
         uint8_t window;
         uint8_t dip_switches;
@@ -2842,10 +2851,24 @@ gd543x_recalc_mapping(gd54xx_t *gd54xx)
         else
             mem_mapping_disable(&svga->mapping);
 
-        /* B3 exposes the banked C-Bus window, not the PC VGA apertures. */
-        mem_mapping_disable(&gd54xx->linear_mapping);
         mem_mapping_disable(&gd54xx->mmio_mapping);
         mem_mapping_disable(&gd54xx->aperture2_mapping);
+
+        /* A built-in GD5430 also decodes a 4 MB linear aperture: at the 16 MB
+           boundary FAAh/FABh register 2 selects, or else where the PCI BIOS
+           placed BAR0. The B3 board exposes only the banked C-Bus window. */
+        base = 0;
+        if (gd54xx->pc98.builtin) {
+            if ((gd54xx->pc98.linear != 0x00) && (gd54xx->pc98.linear != 0xff))
+                base = (uint32_t) gd54xx->pc98.linear << 24;
+            else if (gd54xx->pci && (gd54xx->pci_regs[PCI_REG_COMMAND] & PCI_COMMAND_MEM))
+                base = gd54xx->lfb_base;
+        }
+        if (base) {
+            gd54xx->linear_mask = 0x003fffff;
+            mem_mapping_set_addr(&gd54xx->linear_mapping, base, 4 * 1024 * 1024);
+        } else
+            mem_mapping_disable(&gd54xx->linear_mapping);
         return;
     }
 
@@ -6107,7 +6130,7 @@ cl_pci_write(UNUSED(int func), int addr, UNUSED(int len), uint8_t val, void *pri
             gd54xx->pci_regs[PCI_REG_COMMAND] = val & 0x23;
             mem_mapping_disable(&gd54xx->vgablt_mapping);
             io_removehandler(0x03a0, 0x0040, gd54xx_in, NULL, NULL, gd54xx_out, NULL, NULL, gd54xx);
-            if (val & PCI_COMMAND_IO) {
+            if ((val & PCI_COMMAND_IO) && !gd54xx->pc98.present) {
                 if (!(gd54xx->svga.miscout & 0x01))
                     io_sethandler(0x03a0, 0x0020, gd54xx_in, NULL, NULL, gd54xx_out, NULL, NULL, gd54xx);
                 io_sethandler(0x03c0, 0x0020, gd54xx_in, NULL, NULL, gd54xx_out, NULL, NULL, gd54xx);
@@ -6347,7 +6370,9 @@ gd54xx_init(const device_t *info)
                                 device_get_bios_flags(info, device_get_config_bios("bios")) :
                                 0x0000000000000000ULL;
 
-    gd54xx->pc98.present = !!(info->flags & DEVICE_CBUS);
+    gd54xx->pc98.builtin = !!(local & CIRRUS_PC98_BUILTIN);
+    gd54xx->pc98.present = !!(info->flags & DEVICE_CBUS) || gd54xx->pc98.builtin;
+    gd54xx->pc98.id      = gd54xx->pc98.builtin ? CIRRUS_PC98_ID_BUILTIN : CIRRUS_PC98_ID_96;
     gd54xx->pci   = !!(info->flags & DEVICE_PCI);
     gd54xx->vlb   = !!(info->flags & DEVICE_VLB);
     gd54xx->mca   = !!(info->flags & DEVICE_MCA);
@@ -6778,11 +6803,14 @@ pc98_wab_vga_port(uint16_t port)
 {
     if (port >= 0x0c50 && port <= 0x0c5f)
         return 0x03c0 + (port - 0x0c50);
-    if (port == 0x0b54 || port == 0x0b55)
+    /* Built-in GD54xx (BX4, Xe10 family): VGA ports at CA0h-CAFh. */
+    if (port >= 0x0ca0 && port <= 0x0caf)
+        return 0x03c0 + (port - 0x0ca0);
+    if (port == 0x0b54 || port == 0x0b55 || port == 0x0ba4 || port == 0x0ba5)
         return 0x03b4 + (port & 1);
-    if (port == 0x0d54 || port == 0x0d55)
+    if (port == 0x0d54 || port == 0x0d55 || port == 0x0da4 || port == 0x0da5)
         return 0x03d4 + (port & 1);
-    return port == 0x0b5a ? 0x03ba : 0x03da;
+    return (port == 0x0b5a || port == 0x0baa) ? 0x03ba : 0x03da;
 }
 
 static void
@@ -6800,6 +6828,7 @@ pc98_wab_in(uint16_t port, void *priv)
 
     switch (port) {
         case 0x0902:
+        case 0xff82:
             return gd54xx->pc98.video_enable;
         case 0x0fa2:
         case 0x0faa:
@@ -6808,7 +6837,7 @@ pc98_wab_in(uint16_t port, void *priv)
         case 0x0fab:
             switch (gd54xx->pc98.index) {
                 case 0:
-                    return 0x60;
+                    return gd54xx->pc98.id;
                 case 1:
                     return gd54xx->pc98.window;
                 case 2:
@@ -6832,6 +6861,7 @@ pc98_wab_out(uint16_t port, uint8_t val, void *priv)
 
     switch (port) {
         case 0x0902:
+        case 0xff82:
             gd54xx->pc98.video_enable = val & 1;
             gd54xx->pc98.relay = (gd54xx->pc98.relay & ~2) | ((val & 1) << 1);
             pc98_wab_select_output(gd54xx, val & 1);
@@ -6896,6 +6926,29 @@ pc98_wab_init(const device_t *info)
     io_sethandler(0x0d54, 2, pc98_wab_in, NULL, NULL, pc98_wab_out, NULL, NULL, gd54xx);
     io_sethandler(0x0d5a, 1, pc98_wab_in, NULL, NULL, pc98_wab_out, NULL, NULL, gd54xx);
     io_sethandler(0x0902, 1, pc98_wab_in, NULL, NULL, pc98_wab_out, NULL, NULL, gd54xx);
+    io_sethandler(0x0fa2, 2, pc98_wab_in, NULL, NULL, pc98_wab_out, NULL, NULL, gd54xx);
+    io_sethandler(0x0faa, 2, pc98_wab_in, NULL, NULL, pc98_wab_out, NULL, NULL, gd54xx);
+    pc98_wab_reset(gd54xx);
+    return gd54xx;
+}
+
+/* GD5430 built into a PC-98 motherboard (PC-9801BX4). The BX4's ITF drives
+   it on the built-in ports: VGA at CA0h-CAFh, CRTC at BA4h/DA4h and the
+   board registers at FA2h/FAAh. It is also a device on the BX4's internal PCI
+   bus, so the bank-0 PCI BIOS and PCI display drivers can find it; its PC VGA
+   ports are never decoded. */
+static void *
+pc98_gd5430_onboard_init(const device_t *info)
+{
+    gd54xx_t *gd54xx = gd54xx_init(info);
+
+    gd54xx->svga.priv_parent = gd54xx;
+    io_sethandler(0x0ca0, 16, pc98_wab_in, NULL, NULL, pc98_wab_out, NULL, NULL, gd54xx);
+    io_sethandler(0x0ba4, 2, pc98_wab_in, NULL, NULL, pc98_wab_out, NULL, NULL, gd54xx);
+    io_sethandler(0x0baa, 1, pc98_wab_in, NULL, NULL, pc98_wab_out, NULL, NULL, gd54xx);
+    io_sethandler(0x0da4, 2, pc98_wab_in, NULL, NULL, pc98_wab_out, NULL, NULL, gd54xx);
+    io_sethandler(0x0daa, 1, pc98_wab_in, NULL, NULL, pc98_wab_out, NULL, NULL, gd54xx);
+    io_sethandler(0xff82, 1, pc98_wab_in, NULL, NULL, pc98_wab_out, NULL, NULL, gd54xx);
     io_sethandler(0x0fa2, 2, pc98_wab_in, NULL, NULL, pc98_wab_out, NULL, NULL, gd54xx);
     io_sethandler(0x0faa, 2, pc98_wab_in, NULL, NULL, pc98_wab_out, NULL, NULL, gd54xx);
     pc98_wab_reset(gd54xx);
@@ -7864,6 +7917,37 @@ const device_t pc98_wab_b3_device = {
     .speed_changed = gd54xx_speed_changed,
     .force_redraw  = gd54xx_force_redraw,
     .config        = NULL
+};
+
+static const device_config_t pc98_gd5430_onboard_config[] = {
+    // clang-format off
+    {
+        .name           = "memory",
+        .description    = "Memory size",
+        .type           = CONFIG_SELECTION,
+        .default_int    = 1,
+        .selection      = {
+            { .description = "1 MB", .value = 1 },
+            { .description = "2 MB", .value = 2 },
+            { .description = ""                 }
+        }
+    },
+    { .name = "", .type = CONFIG_END }
+    // clang-format on
+};
+
+const device_t pc98_gd5430_onboard_device = {
+    .name          = "NEC PC-9801BX4 onboard Cirrus Logic GD5430",
+    .internal_name = "pc98_gd5430_onboard",
+    .flags         = DEVICE_PCI,
+    .local         = CIRRUS_ID_CLGD5430 | 0x200 | CIRRUS_PC98_BUILTIN,
+    .init          = pc98_gd5430_onboard_init,
+    .close         = gd54xx_close,
+    .reset         = gd54xx_reset,
+    .available     = NULL,
+    .speed_changed = gd54xx_speed_changed,
+    .force_redraw  = gd54xx_force_redraw,
+    .config        = pc98_gd5430_onboard_config
 };
 
 const device_t gd5428_vlb_device = {
