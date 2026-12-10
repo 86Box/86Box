@@ -809,7 +809,7 @@ ad1816_get_buffer(int32_t *buffer, uint16_t len, void *priv)
 
     ad1816_update_mastervol(ad1816);
     ad1816_update(ad1816);
-    for (uint16_t c = 0; c < len * 2; c++) {
+    for (uint16_t c = 0; c < len * 2; c += 2) {
         double out_l = 0.0;
         double out_r = 0.0;
 
