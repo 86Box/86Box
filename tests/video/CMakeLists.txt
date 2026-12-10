@@ -291,6 +291,25 @@ if(BUILD_TESTING)
     endif()
     add_test(NAME VideoInput.Bt848Audio COMMAND vid_bt848_tests)
 
+    add_executable(vid_philips_tuner_tests
+        vid_philips_tuner_test.c
+        ../../src/video/vid_philips_tuner.c
+        ../../src/video/vid_tv_station.c
+        ../../src/sound/fm_radio.c
+        ../../src/video/vid_video_input.c
+        ../../src/video/vid_video_input_native.c
+        ../../src/device/i2c.c
+    )
+    set_target_properties(vid_philips_tuner_tests PROPERTIES WIN32_EXECUTABLE OFF)
+    target_include_directories(vid_philips_tuner_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    if(NOT MSVC)
+        target_link_libraries(vid_philips_tuner_tests PRIVATE m)
+    endif()
+    add_test(NAME VideoInput.PhilipsTuner COMMAND vid_philips_tuner_tests)
+
     add_executable(vid_msp3405d_tests
         vid_msp3405d_test.c
         ../../src/video/vid_msp3405d.c

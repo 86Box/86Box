@@ -11,7 +11,8 @@ struct fm_radio_receiver_t;
 typedef enum philips_tuner_model_t {
     PHILIPS_TUNER_AUTO, /* Generic capture cards follow the VM's video standard. */
     PHILIPS_TUNER_FI1216,
-    PHILIPS_TUNER_FM1236
+    PHILIPS_TUNER_FM1236,
+    PHILIPS_TUNER_FI1236 /* FI1236 MK2: M/N TV only, no FM */
 } philips_tuner_model_t;
 
 typedef struct philips_tuner_t philips_tuner_t;
