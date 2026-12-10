@@ -546,6 +546,15 @@ pc98_86_pcm_out(uint16_t port, uint8_t val, void *priv)
                 dev->fifo[dev->head] = val;
                 dev->head            = (dev->head + 1u) % PC98_86_FIFO_SIZE;
                 dev->count++;
+                /* The flag also latches when writes fill the FIFO up to the
+                 * threshold. Policenauts' driver clears it, refills, and
+                 * polls bit 4 to learn the FIFO is past the threshold again;
+                 * without this it times out and reinitialises the board with
+                 * interrupts off for ~36 ms per interrupt. Only the flag is
+                 * set, not the interrupt line: the driver clears the flag
+                 * after its refill, and other drivers get no extra interrupt. */
+                if ((dev->count == dev->irq_rate) && (dev->pcm_ctrl & PC98_86_CTL_IRQE))
+                    dev->pcm_irq = 1;
             }
             dev->pcm_req = 1;
             break;
