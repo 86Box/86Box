@@ -219,6 +219,7 @@ typedef struct gd54xx_t {
         int     present;
         uint8_t index;
         uint8_t window;
+        uint8_t dip_switches;
         uint8_t linear;
         uint8_t relay;
         uint8_t video_enable;
@@ -6814,10 +6815,8 @@ pc98_wab_in(uint16_t port, void *priv)
                     return gd54xx->pc98.linear;
                 case 3:
                     return gd54xx->pc98.relay | gd54xx->pc98.video_enable;
-                case 4: {
-                    uint32_t base = pc98_wab_window_base(gd54xx->pc98.window);
-                    return base >= 0xf00000 ? (base - 0xf00000) >> 17 : 0;
-                }
+                case 4:
+                    return gd54xx->pc98.dip_switches;
                 default:
                     return 0xff;
             }
@@ -6869,8 +6868,10 @@ pc98_wab_out(uint16_t port, uint8_t val, void *priv)
 static void
 pc98_wab_reset(gd54xx_t *gd54xx)
 {
+    static const uint8_t windows[] = { 0xa0, 0x80, 0xe0, 0xc0 };
+
     gd54xx->pc98.index        = 0;
-    gd54xx->pc98.window       = 0xa0;
+    gd54xx->pc98.window       = windows[gd54xx->pc98.dip_switches];
     gd54xx->pc98.linear       = 0;
     gd54xx->pc98.relay        = 0;
     gd54xx->pc98.video_enable = 0;
@@ -6884,6 +6885,8 @@ static void *
 pc98_wab_init(const device_t *info)
 {
     gd54xx_t *gd54xx = gd54xx_init(info);
+
+    gd54xx->pc98.dip_switches = device_get_config_int("vram_addr") & 3;
 
     /* The board relocates VGA I/O; SVGA must not install the PC mono ports. */
     gd54xx->svga.priv_parent = gd54xx;
@@ -7849,23 +7852,9 @@ const device_t gd5428_isa_device = {
     .config        = gd542x_2mb_config
 };
 
-static const device_config_t pc98_wab_config[] = {
-    {
-        .name           = "model",
-        .description    = "Model",
-        .type           = CONFIG_SELECTION,
-        .default_int    = 0,
-        .selection      = {
-            { .description = "NEC Window Accelerator Board B3 (PC-9801-96)", .value = 0 },
-            { .description = "" }
-        }
-    },
-    { .name = "", .type = CONFIG_END }
-};
-
-const device_t pc98_wab_device = {
-    .name          = "PC-98 Window Accelerator Board",
-    .internal_name = "pc98_wab",
+const device_t pc98_wab_b3_device = {
+    .name          = "NEC Window Accelerator Board B3 (PC-9801-96)",
+    .internal_name = "pc98_wab_b3",
     .flags         = DEVICE_CBUS,
     .local         = CIRRUS_ID_CLGD5428 | 0x200 | 0x1000,
     .init          = pc98_wab_init,
@@ -7874,7 +7863,7 @@ const device_t pc98_wab_device = {
     .available     = NULL,
     .speed_changed = gd54xx_speed_changed,
     .force_redraw  = gd54xx_force_redraw,
-    .config        = pc98_wab_config
+    .config        = NULL
 };
 
 const device_t gd5428_vlb_device = {

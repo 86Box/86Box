@@ -6283,3 +6283,6 @@ msgstr "Плата PC-98 Window Accelerator"
 
 msgid "NEC Window Accelerator Board B3 (PC-9801-96)"
 msgstr "Плата NEC Window Accelerator Board B3 (PC-9801-96)"
+
+msgid "B3 VRAM window address (SW1-1, SW1-2)"
+msgstr ""

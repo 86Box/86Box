@@ -6202,3 +6202,6 @@ msgstr "PC-98 視窗加速板"
 
 msgid "NEC Window Accelerator Board B3 (PC-9801-96)"
 msgstr "NEC 視窗加速板 B3 (PC-9801-96)"
+
+msgid "B3 VRAM window address (SW1-1, SW1-2)"
+msgstr ""

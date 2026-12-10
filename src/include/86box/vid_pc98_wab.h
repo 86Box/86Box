@@ -2,6 +2,11 @@
 #ifndef VIDEO_PC98_WAB_H
 #define VIDEO_PC98_WAB_H
 
+enum {
+    PC98_WAB_B3
+};
+
 extern const device_t pc98_wab_device;
+extern const device_t pc98_wab_b3_device;
 
 #endif
