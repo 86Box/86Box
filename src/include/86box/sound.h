@@ -468,6 +468,7 @@ extern const device_t speaker_pc98_device;
 
 /* PC-98 C-BUS sound boards. */
 extern const device_t sb_16_ct2720_device;
+extern const device_t pc98_14_device;
 extern const device_t pc98_26k_device;
 extern const device_t pc98_26k_internal_device;
 extern void pc98_26k_set_internal_irq(int level);
