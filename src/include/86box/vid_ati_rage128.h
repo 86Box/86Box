@@ -706,21 +706,26 @@ typedef struct rage128_t {
     uint32_t eng_fifo_head;
     uint32_t eng_fifo_n;
     int      eng_idle_due;
-    /* Host-data stream started by a register write, the path the XFree86
-       XAA driver uses for color expansion. A register-triggered op whose
-       DP_GUI_MASTER_CNTL source field DP_SRC_SOURCE is 3 or 4 (data
-       through HOST_DATA; RRG: DP_GUI_MASTER_CNTL, p. 3-174 / PDF 192)
-       records the destination rectangle, the source and the source
-       datatype here. The raster dwords then arrive through HOST_DATA0-7
-       (0x17c0-0x17dc) and HOST_DATA_LAST (0x17e0), and the
-       HOST_DATA_LAST write paints them (RRG: HOST_DATA_LAST, p. 3-153 /
-       PDF 171). */
+    /* Host-data stream. An op whose DP_GUI_MASTER_CNTL source field
+       DP_SRC_SOURCE is 3 or 4 (data through HOST_DATA; RRG:
+       DP_GUI_MASTER_CNTL, p. 3-174 / PDF 192) records the destination
+       rectangle, the source and the source datatype here. Register
+       writes start such an op (the path the XFree86 XAA driver uses for
+       color expansion), and so does a PAINT or PAINT_MULTI packet rect
+       (the Windows 98 All-In-Wonder 128 display driver's bitmaps). The
+       raster dwords then arrive through HOST_DATA0-7 (0x17c0-0x17dc) and
+       HOST_DATA_LAST (0x17e0), and the HOST_DATA_LAST write paints what
+       is left (RRG: HOST_DATA_LAST, p. 3-153 / PDF 171). hostdata_buf
+       holds the dwords not yet painted; when it is full, the whole rows
+       in it are painted and dropped, and hostdata_row0 counts the rows
+       of the op painted so far. */
     int      hostdata_active;
     int      hostdata_x, hostdata_y, hostdata_w, hostdata_h;
     int      hostdata_src;
     int      hostdata_srcdt;
+    int      hostdata_row0;
     uint32_t hostdata_ndw;
-    uint32_t hostdata_buf[1024];
+    uint32_t hostdata_buf[4096];
 
     /* PM4/CCE command processor (vid_ati_rage128_pm4.c). */
     uint32_t pm4_buffer_offset;

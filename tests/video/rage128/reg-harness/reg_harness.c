@@ -29552,6 +29552,184 @@ vectors_hostdata_904(rage128_t *dev)
               "VERIFY MISMATCH", 0);
 }
 
+/* 1039: a PAINT_MULTI (0x9a) rect whose DP_GUI_MASTER_CNTL source is
+   host data draws the dwords that follow it through HOST_DATA0 and
+   HOST_DATA_LAST, not the brush. The GMC is the Windows 98 All-In-Wonder
+   128 display driver's 0x74cc32f8: 8 bpp destination, color source,
+   DP_SRC_SOURCE 4, no brush, ROP 0xCC, the destination scissor pair in
+   the packet. The pixels come as the driver sends them, in type-0
+   packets of 42 dwords to HOST_DATA0 and the last dword alone to
+   HOST_DATA_LAST. The large legs carry more dwords than the device
+   buffers at once, so the op paints in row groups as its data arrives;
+   61 is an odd width, whose rows end on a dword only every 4 rows.
+   Packets go in through PIO mode 15. 64-px pitch at 0x300000, 0x99
+   prefill; pixel (c, r) of the rect is (c * 7 + r * 13 + 1) & 0xff.
+   how selects the start and the source:
+   0 = 0x9a PAINT_MULTI, color source 4 (the driver's form);
+   1 = 0x91 PAINT, its corner pair (top-left, bottom-right excluded);
+   2 = register writes, DST_X_Y then DST_WIDTH_HEIGHT, the data through
+       MMIO HOST_DATA0-7 and HOST_DATA_LAST, the register order of the
+       SDK's mono expansion example (SDK: Monochrome Expansion,
+       pp. 4-17-4-18 / PDF 91-92);
+   3 = 0x9a PAINT_MULTI, mono source 3 (GMC 0x73cc02f8: one bit stream,
+       w bits per row, MSB first, frgd 0x5a / bkgd 0x3c); the stream
+       dwords are hostdata904_dw and pixel (c, r) is stream bit
+       r * w + c. A width of 63 ends a row on a dword only every 32
+       rows. */
+static int
+hostpaint1039_run(rage128_t *dev, int how, int x0, int y0, int w, int h)
+{
+    const uint32_t base   = 0x00300000u;
+    const int      mono   = (how == 3);
+    const int      vrows  = (y0 + h + 3 > 320) ? y0 + h + 3 : 320;
+    uint32_t       npix   = (uint32_t) w * (uint32_t) h; /* bytes for color, bits for mono */
+    uint32_t       ndw    = mono ? (npix + 31u) / 32u : (npix + 3u) / 4u;
+    uint32_t      *dw     = (uint32_t *) calloc(ndw, 4);
+    uint32_t       pkt[48];
+    uint32_t       i;
+    int            ok = 1;
+
+    if (!dw)
+        return 0;
+    if (mono) {
+        for (i = 0; i < ndw; i++)
+            dw[i] = hostdata904_dw((int) i);
+    } else {
+        for (uint32_t b = 0; b < npix; b++) {
+            int c = (int) (b % (uint32_t) w), r = (int) (b / (uint32_t) w);
+
+            ((uint8_t *) dw)[b] = (uint8_t) (c * 7 + r * 13 + 1);
+        }
+    }
+    memset(&dev->svga.vram[base], 0x99, 64u * (uint32_t) vrows);
+    if (how == 2) {
+        wr(dev, RAGE128_SC_TOP_LEFT, 0);
+        wr(dev, RAGE128_SC_BOTTOM_RIGHT, 0x1fff1fff);
+        wr(dev, RAGE128_DP_GUI_MASTER_CNTL, 0x74cc32f8u);
+        wr(dev, RAGE128_DP_CNTL, 0x00000003);
+        wr(dev, RAGE128_DST_X_Y, ((uint32_t) x0 << 16) | (uint32_t) y0);
+        wr(dev, RAGE128_DST_WIDTH_HEIGHT, ((uint32_t) w << 16) | (uint32_t) h);
+        for (i = 0; i + 1 < ndw; i++)
+            wr(dev, RAGE128_HOST_DATA0 + 4u * (i & 7), dw[i]);
+        wr(dev, RAGE128_HOST_DATA_LAST, dw[ndw - 1]);
+    } else {
+        if (mono) {
+            wr(dev, RAGE128_DP_SRC_FRGD_CLR, 0x5a);
+            wr(dev, RAGE128_DP_SRC_BKGD_CLR, 0x3c);
+        }
+        pkt[0] = (how == 1) ? 0xc0049100u : 0xc0049a00u; /* PAINT / PAINT_MULTI, 5 dwords */
+        pkt[1] = mono ? 0x73cc02f8u : 0x74cc32f8u;
+        pkt[2] = 0x00000000u; /* scissor top left */
+        pkt[3] = 0x1fff1fffu; /* scissor bottom right */
+        if (how == 1) {
+            pkt[4] = ((uint32_t) y0 << 16) | (uint32_t) x0;             /* top-left y << 16 | x */
+            pkt[5] = ((uint32_t) (y0 + h) << 16) | (uint32_t) (x0 + w); /* bottom-right, excluded */
+        } else {
+            pkt[4] = ((uint32_t) x0 << 16) | (uint32_t) y0; /* x << 16 | y */
+            pkt[5] = ((uint32_t) w << 16) | (uint32_t) h;   /* w << 16 | h */
+        }
+        pio_submit(dev, pkt, 6);
+        for (i = 0; i + 1 < ndw;) {
+            uint32_t n = ndw - 1 - i;
+
+            if (n > 42)
+                n = 42;
+            pkt[0] = ((n - 1) << 16) | 0x8000u | (RAGE128_HOST_DATA0 >> 2);
+            memcpy(&pkt[1], &dw[i], n * 4);
+            pio_submit(dev, pkt, n + 1);
+            i += n;
+        }
+        pkt[0] = 0x8000u | (RAGE128_HOST_DATA_LAST >> 2);
+        pkt[1] = dw[ndw - 1];
+        pio_submit(dev, pkt, 2);
+        rr_quiesce(dev);
+    }
+    flush_sync(dev);
+    for (int y = 0; y < vrows; y++)
+        for (int x = 0; x < 64; x++) {
+            int     c = x - x0, r = y - y0;
+            uint8_t want = 0x99;
+
+            if (c >= 0 && c < w && r >= 0 && r < h) {
+                if (mono)
+                    want = hostdata904_bit(dw, (uint32_t) r * (uint32_t) w + (uint32_t) c, 0) ? 0x5a : 0x3c;
+                else
+                    want = (uint8_t) (c * 7 + r * 13 + 1);
+            }
+            ok = ok && dev->svga.vram[base + (uint32_t) y * 64u + (uint32_t) x] == want;
+        }
+    free(dw);
+    return ok;
+}
+
+/* An empty rect starts no host-data op, as an empty DST_WIDTH_HEIGHT
+   write starts none: a 0-wide 0x9a rect, a 0x91 corner pair whose
+   bottom-right lies left of its top-left (negative width), and a 0-high
+   0x9a rect each leave no op waiting. A HOST_DATA_LAST write then
+   closes any op the packet left open, so the next leg starts clean. */
+static int
+hostpaint1039_empty(rage128_t *dev, uint32_t op, uint32_t pos, uint32_t size)
+{
+    uint32_t pkt[6];
+    int      idle;
+
+    pkt[0] = 0xc0040000u | (op << 8);
+    pkt[1] = 0x74cc32f8u;
+    pkt[2] = 0x00000000u;
+    pkt[3] = 0x1fff1fffu;
+    pkt[4] = pos;
+    pkt[5] = size;
+    pio_submit(dev, pkt, 6);
+    rr_quiesce(dev);
+    flush_sync(dev);
+    idle = !dev->hostdata_active;
+    wr(dev, RAGE128_HOST_DATA_LAST, 0);
+    flush_sync(dev);
+    return idle;
+}
+
+static void
+vectors_hostdata_paint_1039(rage128_t *dev)
+{
+    flush_sync(dev);
+    harness_log_tail_reset();
+    pio_spun_out = 0;
+    rr_reset(dev);
+    wr(dev, RAGE128_DEFAULT_SC_BOTTOM_RIGHT, 0x1fff1fff);
+    wr(dev, RAGE128_AUX_SC_CNTL, 0);
+    wr(dev, RAGE128_CLR_CMP_CNTL, 0);
+    wr(dev, RAGE128_DP_WRITE_MASK, 0xffffffff);
+    wr(dev, RAGE128_DEFAULT_OFFSET, 0x00300000);
+    wr(dev, RAGE128_DEFAULT_PITCH, 8);
+    wr(dev, RAGE128_DP_BRUSH_FRGD_CLR, 0);
+    wr(dev, RAGE128_PM4_BUFFER_CNTL, 0xf0000000);
+    wr(dev, RAGE128_PM4_MICRO_CNTL, 0x40000000);
+
+    check_true("2d 1039: PAINT_MULTI with a host-data source, 8 x 3, draws the data",
+               hostpaint1039_run(dev, 0, 5, 2, 8, 3));
+    check_true("2d 1039: PAINT_MULTI host data 60 x 300, more dwords than one buffer",
+               hostpaint1039_run(dev, 0, 2, 7, 60, 300));
+    check_true("2d 1039: PAINT_MULTI host data 61 x 300, odd width, rows drained in 4s",
+               hostpaint1039_run(dev, 0, 3, 1, 61, 300));
+    check_true("2d 1039: PAINT corner form, host data 61 x 300, rows drained in 4s",
+               hostpaint1039_run(dev, 1, 3, 1, 61, 300));
+    check_true("2d 1039: PAINT_MULTI mono source 3, 63 x 2200, rows drained in 32s",
+               hostpaint1039_run(dev, 3, 1, 2, 63, 2200));
+    check_true("2d 1039: PAINT_MULTI 0 wide starts no host-data op",
+               hostpaint1039_empty(dev, 0x9a, (4u << 16) | 4u, (0u << 16) | 5u));
+    check_true("2d 1039: PAINT corner pair with negative width starts no host-data op",
+               hostpaint1039_empty(dev, 0x91, (4u << 16) | 9u, (8u << 16) | 3u));
+    check_true("2d 1039: PAINT_MULTI 0 high starts no host-data op",
+               hostpaint1039_empty(dev, 0x9a, (4u << 16) | 4u, (5u << 16) | 0u));
+    check32("2d 1039: PIO submit never spun out", (uint32_t) pio_spun_out, 0);
+    check_true("2d 1039: register-started host data 61 x 300 through HOST_DATA0-7",
+               hostpaint1039_run(dev, 2, 3, 1, 61, 300));
+
+    rr_reset(dev);
+    check_log("2d 1039: the 2D oracle saw no queued host-data mismatch",
+              "VERIFY MISMATCH", 0);
+}
+
 /* 905: a register-started Bresenham line with the 8-pixel line brushes
    (SDK: Drawing Lines, p. 4-15 / PDF 89 lists them for patterned
    lines): type 2 is 8x1 mono, frgd and bkgd; 3 is 8x1 mono, frgd and
@@ -32918,6 +33096,7 @@ run_gpu2d_verify(void)
     vectors_brush_1008(dev);
     vectors_brush_903(dev);
     vectors_hostdata_904(dev);
+    vectors_hostdata_paint_1039(dev);
     vectors_line_brush_905(dev);
     vectors_brush10_24bpp(dev);
     vectors_rmw_24bpp_src_stride(dev);

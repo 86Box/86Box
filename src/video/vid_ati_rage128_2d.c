@@ -5969,6 +5969,25 @@ rage128_2d_brush_block(rage128_t *dev, uint32_t g, const uint32_t *pl,
    pkt3_paint_nc has no such case and returns nothing. g = pl[0], the
    GMC dword, where the packet has one. */
 
+/* Start a host-data op on the rect x, y, w, h: latch the rect, the
+   source (DP_SRC_SOURCE 3 or 4, "loaded thru hostdata"; RRG: DP_MIX,
+   p. 3-171 / PDF 189) and the source datatype. The op draws as its
+   dwords arrive through HOST_DATA0-7 and HOST_DATA_LAST
+   (rage128_2d_hostdata_word). */
+static void
+rage128_2d_hostdata_begin(rage128_t *dev, int x, int y, int w, int h)
+{
+    dev->hostdata_active = 1;
+    dev->hostdata_x      = x;
+    dev->hostdata_y      = y;
+    dev->hostdata_w      = w;
+    dev->hostdata_h      = h;
+    dev->hostdata_src    = rage128_dp_src_source(dev);
+    dev->hostdata_srcdt  = rage128_dp_src_dt(dev);
+    dev->hostdata_row0   = 0;
+    dev->hostdata_ndw    = 0;
+}
+
 /* 0x91 PAINT / 0x9a PAINT_MULTI / 0x95 POLYLINE / 0x98 SPANLIST */
 static int
 pkt3_paint(rage128_t *dev, uint32_t op, uint32_t g, const uint32_t *pl, uint32_t count)
@@ -6082,7 +6101,32 @@ pkt3_paint(rage128_t *dev, uint32_t op, uint32_t g, const uint32_t *pl, uint32_t
             w = (pl[p + 1] >> 16) & 0x3fff;
             h = pl[p + 1] & 0x3fff;
         }
-        rage128_2d_paint_rect(dev, x, y, w, h, pat, col, mono_la);
+        /* An empty rect draws nothing and starts no op, as a
+           DST_WIDTH_HEIGHT write of an empty size does
+           (rage128_2d_gui_op_run). The corner form gives one when the
+           bottom-right corner is not below and right of the top-left. */
+        if (w <= 0 || h <= 0)
+            continue;
+        /* A rect is the same engine op a DST_WIDTH_HEIGHT write starts,
+           so with DP_SRC_SOURCE 3 or 4 its source is host data, not
+           the brush: the op waits for the dwords the driver then writes
+           to HOST_DATA0-7 and HOST_DATA_LAST (RRG: DP_MIX, p. 3-171 /
+           PDF 189). The packet's own GMC dword says the same: its
+           SRC_LOAD field 3 or 4 means "loaded through the HOSTDATA
+           registers" (SDK: Table 4-16, p. F-14 / PDF 304). The packet
+           pages describe PAINT and PAINT_MULTI as painting rectangles
+           "with one color" (SDK: PAINT_MULTI, p. F-41 / PDF 331); that
+           text covers the brush case only. In captured traffic the
+           Windows 98 All-In-Wonder 128 display driver draws its bitmaps
+           this way, one rect per 0x9a packet with DP_GUI_MASTER_CNTL
+           0x74cc32f8 (source 4, color source, no brush, ROP 0xCC) and
+           the pixels in type-0 packets after it; painted with the
+           brush, they come out black. With several rects only the last
+           one takes the data, which is modeled. */
+        if (!(g & RAGE128_GMC_3D_FCN_EN) && rage128_dp_src_source(dev) >= 3)
+            rage128_2d_hostdata_begin(dev, x, y, w, h);
+        else
+            rage128_2d_paint_rect(dev, x, y, w, h, pat, col, mono_la);
     }
     return 1;
 }
@@ -7330,11 +7374,12 @@ rage128_2d_fill_gradient(rage128_t *dev, int x, int y, int w, int h)
     rage128_2d_vq_end(dev);
 }
 
-/* Paint the host data streamed for an op started by register writes.
-   The op latched the destination rect, the source and the source
-   datatype; the data buffer holds the dwords the driver wrote to
-   HOST_DATA0 through HOST_DATA7 and HOST_DATA_LAST (RRG: HOST_DATA0,
-   pp. 3-151-3-153 / PDF 169-171). Source 3 is "loaded thru hostdata
+/* Bits per row of the host data of the latched op. The op latched the
+   destination rect, the source and the source datatype; the data
+   buffer holds the dwords the driver wrote to HOST_DATA0 through
+   HOST_DATA7 and HOST_DATA_LAST (RRG: HOST_DATA0, pp. 3-151-3-153 /
+   PDF 169-171). Color data is w pixels of the destination format per
+   row, rows back to back. Source 3 is "loaded thru hostdata
    (linear trajectory)" (RRG: DP_MIX, p. 3-171 / PDF 189): mono data is
    then one bit stream, w bits per row and rows back to back with no
    padding, as the 0x19 packet path reads it. The X driver always pads
@@ -7346,44 +7391,88 @@ rage128_2d_fill_gradient(rage128_t *dev, int x, int y, int w, int h)
    text: each mono row starts on a byte boundary, the layout the 0x94
    packet reads (rage128_2d_mono_byte_row_bits). Sources 5 to 7 are not
    documented; their mono rows are padded to a dword boundary, which is
-   modeled. The mono and color executors do the drawing. */
-static void
-rage128_2d_hostdata_paint(rage128_t *dev)
+   modeled. */
+static uint32_t
+rage128_2d_hostdata_row_bits(const rage128_t *dev)
 {
-    int      w    = dev->hostdata_w;
-    int      h    = dev->hostdata_h;
-    uint32_t have = dev->hostdata_ndw; /* dwords streamed */
+    uint32_t w = (uint32_t) dev->hostdata_w;
+
+    if (dev->hostdata_srcdt == 3) /* color: w pixels of the destination format */
+        return w * (uint32_t) rage128_2d_bpp((uint32_t) rage128_dp_dst_dt(dev)) * 8u;
+    if (dev->hostdata_src == 3)
+        return w;
+    if (dev->hostdata_src == 4)
+        return rage128_2d_mono_byte_row_bits((int) w);
+    return (w + 31u) & ~31u;
+}
+
+/* Paint rows row0 to row0 + h - 1 of the op from the first have dwords
+   of the buffer, which hold those rows from their first bit. The mono
+   and color executors do the drawing. */
+static void
+rage128_2d_hostdata_paint(rage128_t *dev, int row0, int h, uint32_t have)
+{
+    int w = dev->hostdata_w;
+    int y = dev->hostdata_y + row0;
 
     if (w <= 0 || h <= 0 || have == 0)
         return;
 
     if (dev->hostdata_srcdt == 3) {
-        /* Color pixels in the destination format, rows back to back with
-           a dword pad at the end (the X driver streams one scanline per
-           op on this path). */
-        rage128_2d_host_color_rect(dev, dev->hostdata_x, dev->hostdata_y, w, h,
+        /* Color pixels in the destination format: rows back to back,
+           w * bytes-per-pixel each, dword padding only at the end of
+           the data. */
+        rage128_2d_host_color_rect(dev, dev->hostdata_x, y, w, h,
                                    (const uint8_t *) dev->hostdata_buf, have * 4, NULL, NULL, 0);
     } else {
         /* Mono: bitpitch is w for the source-3 stream, the width
            padded to a byte for source 4 and to a dword otherwise. If
            fewer dwords arrived than the whole op needs, only the rows
            whose bits all arrived are painted. */
-        uint32_t bitpitch;
-
-        if (dev->hostdata_src == 3)
-            bitpitch = (uint32_t) w;
-        else if (dev->hostdata_src == 4)
-            bitpitch = rage128_2d_mono_byte_row_bits(w);
-        else
-            bitpitch = ((uint32_t) w + 31) & ~31u;
+        uint32_t bitpitch = rage128_2d_hostdata_row_bits(dev);
 
         if ((uint64_t) have * 32 < (uint64_t) bitpitch * (uint32_t) h)
             h = (int) (((uint64_t) have * 32) / bitpitch);
         if (h > 0)
-            rage128_2d_mono_rect(dev, dev->hostdata_x, dev->hostdata_y, w, h,
+            rage128_2d_mono_rect(dev, dev->hostdata_x, y, w, h,
                                  (const uint8_t *) dev->hostdata_buf, bitpitch,
                                  NULL, NULL, 0);
     }
+}
+
+/* The buffer is full and the op goes on: paint the whole rows it holds
+   and keep the rest. HOST_DATA0-7 feed the engine as a stream (RRG:
+   HOST_DATA0, pp. 3-151-3-153 / PDF 169-171) and the guide gives an op
+   no size limit, so an op of any size has to come out whole; in
+   captured traffic the Windows 98 All-In-Wonder 128 display driver
+   sends bitmaps of up to 54 KB in one op. Only a group of rows that
+   ends on a dword boundary is taken, so the next row still starts at
+   bit 0 of a dword. A row group too large for the buffer cannot be
+   painted, and its dwords past the buffer are lost. */
+static void
+rage128_2d_hostdata_drain(rage128_t *dev)
+{
+    uint32_t bits  = rage128_2d_hostdata_row_bits(dev);
+    uint32_t group = 1;
+    uint32_t rows, used;
+    int      left  = dev->hostdata_h - dev->hostdata_row0;
+
+    if (!bits || left <= 0)
+        return;
+    while ((group * bits) & 31u)
+        group <<= 1;
+    rows = (uint32_t) (((uint64_t) dev->hostdata_ndw * 32u) / bits);
+    if (rows > (uint32_t) left)
+        rows = (uint32_t) left;
+    rows -= rows % group;
+    if (!rows)
+        return;
+    used = (uint32_t) (((uint64_t) rows * bits) / 32u);
+    rage128_2d_hostdata_paint(dev, dev->hostdata_row0, (int) rows, used);
+    memmove(dev->hostdata_buf, dev->hostdata_buf + used,
+            (size_t) (dev->hostdata_ndw - used) * sizeof(dev->hostdata_buf[0]));
+    dev->hostdata_ndw -= used;
+    dev->hostdata_row0 += (int) rows;
 }
 
 /* What a finished draw leaves in the destination position. DST_X_TILE
@@ -7610,16 +7699,26 @@ rage128_2d_eng_rect_clocks(const rage128_t *dev, int w, int h, int from_mem)
 /* One dword written to HOST_DATA0-7 or HOST_DATA_LAST. It is added to
    the waiting op's buffer; the HOST_DATA_LAST write ends the data, so
    the op is painted and closed. Writes with no op waiting are
-   ignored. */
+   ignored. The close applies the destination-position update
+   (rage128_2d_dst_traj_advance) whichever way the op started. For an
+   op a PAINT or PAINT_MULTI rect started, the rect's position came
+   from the packet, yet the update moves the latched DST_X and DST_Y;
+   the guides do not say what a packet op does with the DP_CNTL tile
+   bits, so this is modeled, and no captured traffic sets them. */
 static void
 rage128_2d_hostdata_word(rage128_t *dev, uint32_t off, uint32_t val)
 {
+    const uint32_t cap = (uint32_t) (sizeof(dev->hostdata_buf) / sizeof(dev->hostdata_buf[0]));
+
     if (!dev->hostdata_active)
         return;
-    if (dev->hostdata_ndw < (uint32_t) (sizeof(dev->hostdata_buf) / sizeof(dev->hostdata_buf[0])))
+    if (dev->hostdata_ndw == cap)
+        rage128_2d_hostdata_drain(dev);
+    if (dev->hostdata_ndw < cap)
         dev->hostdata_buf[dev->hostdata_ndw++] = val;
     if (off == RAGE128_HOST_DATA_LAST) {
-        rage128_2d_hostdata_paint(dev);
+        rage128_2d_hostdata_paint(dev, dev->hostdata_row0,
+                                  dev->hostdata_h - dev->hostdata_row0, dev->hostdata_ndw);
         dev->hostdata_ndw    = 0;
         dev->hostdata_active = 0;
         rage128_2d_dst_traj_advance(dev, dev->hostdata_w, dev->hostdata_h);
@@ -7706,14 +7805,7 @@ rage128_2d_gui_op_run(rage128_t *dev, int w, int h)
            latched; the data dwords then arrive through HOST_DATA0-7 and
            HOST_DATA_LAST (rage128_2d_reg_write) and are painted on the
            HOST_DATA_LAST write. */
-        dev->hostdata_active = 1;
-        dev->hostdata_x      = dev->gui_dst_x;
-        dev->hostdata_y      = dev->gui_dst_y;
-        dev->hostdata_w      = w;
-        dev->hostdata_h      = h;
-        dev->hostdata_src    = src;
-        dev->hostdata_srcdt  = (uint32_t) rage128_dp_src_dt(dev);
-        dev->hostdata_ndw    = 0;
+        rage128_2d_hostdata_begin(dev, dev->gui_dst_x, dev->gui_dst_y, w, h);
         return 0;
     } else {
         /* the brush from the brush registers (rage128_2d_reg_brush) */
@@ -7905,8 +7997,9 @@ rage128_2d_reg_write(rage128_t *dev, uint32_t off, uint32_t val, uint32_t mask)
             dev->gui_dst_y = rage128_sx14(val & mask);
             return 1;
         /* HOST_DATA0-7 and HOST_DATA_LAST: the data of a host-data op
-           set up by rage128_2d_gui_op_run arrives here; the HOST_DATA_LAST
-           write ends it and paints it. */
+           set up by rage128_2d_gui_op_run or a PAINT/PAINT_MULTI rect
+           (pkt3_paint) arrives here; the HOST_DATA_LAST write ends it
+           and paints it. */
         case RAGE128_HOST_DATA0 ... RAGE128_HOST_DATA_LAST:
             rage128_2d_hostdata_word(dev, off, val & mask);
             return 1;
