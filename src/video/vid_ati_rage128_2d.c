@@ -5972,12 +5972,34 @@ rage128_2d_brush_block(rage128_t *dev, uint32_t g, const uint32_t *pl,
 
 /* Start a host-data op on the rect x, y, w, h: latch the rect, the
    source (DP_SRC_SOURCE 3 or 4, "loaded thru hostdata"; RRG: DP_MIX,
-   p. 3-171 / PDF 189) and the source datatype. The op draws as its
-   dwords arrive through HOST_DATA0-7 and HOST_DATA_LAST
-   (rage128_2d_hostdata_word). */
+   p. 3-171 / PDF 189), the source datatype and the brush. The op draws
+   as its dwords arrive through HOST_DATA0-7 and HOST_DATA_LAST
+   (rage128_2d_hostdata_word). DP_ROP3 is a Windows 3.1 ROP3 code (same
+   page), so the host data is its source operand and the brush its
+   pattern operand; a ROP that reads the pattern needs the brush the op
+   started with. mono, col and mono_la are the brush as
+   rage128_2d_brush_block or rage128_2d_reg_brush give it (both NULL =
+   solid DP_BRUSH_FRGD_CLR). A packet's pattern lies in the packet
+   payload, which is gone when the data arrives, so the pattern is
+   copied: 8 rows for the 8x8 mono types, 32 for the 32x32 ones
+   (rage128_2d_brush_mono32), or the 8x8 tile of destination pixels for
+   a color pattern. */
 static void
-rage128_2d_hostdata_begin(rage128_t *dev, int x, int y, int w, int h)
+rage128_2d_hostdata_begin(rage128_t *dev, int x, int y, int w, int h,
+                          const uint8_t *mono, const uint8_t *col,
+                          int mono_la)
 {
+    dev->hostdata_pat_kind = 0;
+    dev->hostdata_pat_la   = mono_la;
+    if (mono) {
+        memcpy(dev->hostdata_pat, mono,
+               rage128_2d_brush_mono32(dev) ? 32u * 4u : 8u);
+        dev->hostdata_pat_kind = 1;
+    } else if (col) {
+        memcpy(dev->hostdata_pat, col,
+               64u * (uint32_t) rage128_2d_bpp(rage128_dp_dst_dt(dev)));
+        dev->hostdata_pat_kind = 2;
+    }
     dev->hostdata_active = 1;
     dev->hostdata_x      = x;
     dev->hostdata_y      = y;
@@ -6125,7 +6147,7 @@ pkt3_paint(rage128_t *dev, uint32_t op, uint32_t g, const uint32_t *pl, uint32_t
            brush, they come out black. With several rects only the last
            one takes the data, which is modeled. */
         if (!(g & RAGE128_GMC_3D_FCN_EN) && rage128_dp_src_source(dev) >= 3)
-            rage128_2d_hostdata_begin(dev, x, y, w, h);
+            rage128_2d_hostdata_begin(dev, x, y, w, h, pat, col, mono_la);
         else
             rage128_2d_paint_rect(dev, x, y, w, h, pat, col, mono_la);
     }
@@ -7430,12 +7452,19 @@ rage128_2d_hostdata_row_bits(const rage128_t *dev)
 
 /* Paint rows row0 to row0 + h - 1 of the op from the first have dwords
    of the buffer, which hold those rows from their first bit. The mono
-   and color executors do the drawing. */
+   and color executors do the drawing, with the brush latched at the
+   start of the op (rage128_2d_hostdata_begin) as the pattern operand. */
 static void
 rage128_2d_hostdata_paint(rage128_t *dev, int row0, int h, uint32_t have)
 {
-    int w = dev->hostdata_w;
-    int y = dev->hostdata_y + row0;
+    int            w  = dev->hostdata_w;
+    int            y  = dev->hostdata_y + row0;
+    const uint8_t *pm = (dev->hostdata_pat_kind == 1)
+        ? dev->hostdata_pat
+        : NULL;
+    const uint8_t *pc = (dev->hostdata_pat_kind == 2)
+        ? dev->hostdata_pat
+        : NULL;
 
     if (w <= 0 || h <= 0 || have == 0)
         return;
@@ -7445,7 +7474,8 @@ rage128_2d_hostdata_paint(rage128_t *dev, int row0, int h, uint32_t have)
            w * bytes-per-pixel each, dword padding only at the end of
            the data. */
         rage128_2d_host_color_rect(dev, dev->hostdata_x, y, w, h,
-                                   (const uint8_t *) dev->hostdata_buf, have * 4, NULL, NULL, 0);
+                                   (const uint8_t *) dev->hostdata_buf,
+                                   have * 4, pm, pc, dev->hostdata_pat_la);
     } else {
         /* Mono: bitpitch is w for the source-3 stream, the width
            padded to a byte for source 4 and to a dword otherwise. If
@@ -7458,7 +7488,7 @@ rage128_2d_hostdata_paint(rage128_t *dev, int row0, int h, uint32_t have)
         if (h > 0)
             rage128_2d_mono_rect(dev, dev->hostdata_x, y, w, h,
                                  (const uint8_t *) dev->hostdata_buf, bitpitch,
-                                 NULL, NULL, 0);
+                                 pm, pc, dev->hostdata_pat_la);
     }
 }
 
@@ -7823,11 +7853,17 @@ rage128_2d_gui_op_run(rage128_t *dev, int w, int h)
         }
     } else if (src >= 3) {
         /* Set up a host-data op (the X driver's color expansion). The
-           destination rect, the source and the source datatype are
-           latched; the data dwords then arrive through HOST_DATA0-7 and
-           HOST_DATA_LAST (rage128_2d_reg_write) and are painted on the
-           HOST_DATA_LAST write. */
-        rage128_2d_hostdata_begin(dev, dev->gui_dst_x, dev->gui_dst_y, w, h);
+           destination rect, the source, the source datatype and the
+           brush from the brush registers are latched; the data dwords
+           then arrive through HOST_DATA0-7 and HOST_DATA_LAST
+           (rage128_2d_reg_write) and are painted on the HOST_DATA_LAST
+           write. */
+        const uint8_t *mono, *col;
+        int            la;
+
+        rage128_2d_reg_brush(dev, &mono, &col, &la);
+        rage128_2d_hostdata_begin(dev, dev->gui_dst_x, dev->gui_dst_y, w, h,
+                                  mono, col, la);
         return 0;
     } else {
         /* the brush from the brush registers (rage128_2d_reg_brush) */

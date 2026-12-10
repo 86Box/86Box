@@ -30341,6 +30341,167 @@ vectors_hostdata_paint_1039(rage128_t *dev)
               "VERIFY MISMATCH", 0);
 }
 
+/* 1052: a host-data op keeps the brush it started with. DP_ROP3 is the
+   Windows 3.1 ROP3 code (RRG: DP_MIX, p. 3-171 / PDF 189), so the host
+   data is its source and the brush its pattern; ROP 0xC0 (P and S)
+   needs both, and pixel (c, r) of the rect is its source value ANDed
+   with the pattern at its screen position.
+   how 0 = 0x9a PAINT_MULTI, color source 4, the brush in the packet;
+   how 1 = register writes, the brush in DP_BRUSH_BKGD_CLR,
+   DP_BRUSH_FRGD_CLR and BRUSH_DATA0-1, the data through HOST_DATA0-7
+   and HOST_DATA_LAST; how 2 = 0x9a PAINT_MULTI, mono source 3 (set bits
+   0x5a, clear bits 0x3c, the bit stream of hostdata904_dw). These use
+   brush type 0, an 8x8 mono pattern whose even rows are set and odd
+   rows clear (dwords 0x00ff00ff), foreground 0xf0, background 0x0f.
+   how 3 = 0x9a PAINT_MULTI, color source 4, brush type 10: the 8x8
+   color tile of 64 destination pixels, pixel i = (i * 37 + 11) & 0xff
+   (SDK: Table F-2, p. F-17 / PDF 307). how 4 = the same with brush type
+   8, the 32x32 mono pattern, a dword per row, row k set when k % 3 is 0
+   (foreground 0xf0, background 0x0f), and BRUSH_Y_X y = 10, so screen
+   rows 2-5 read pattern rows 12-15, which lie past the first 8 bytes
+   of the pattern. 8 bpp, 64-px pitch at 0x300000, 0x99 prefill; color
+   pixel (c, r) is (c * 7 + r * 13 + 1) & 0xff. The rect is 8 x 4 at
+   (3, 2). */
+static int
+hostbrush1052_run(rage128_t *dev, int how)
+{
+    const uint32_t base = 0x00300000u;
+    const int      x0 = 3, y0 = 2, w = 8, h = 4;
+    const int      mono = (how == 2);
+    const uint32_t bt   = (how == 3) ? 10u : (how == 4) ? 8u : 0u;
+    /* 8 bpp, ROP C0, scissor pair in the packet; color source 4 or
+       mono source 3 with frgd and bkgd; brush type in [7:4] */
+    const uint32_t g = (mono ? 0x73c00208u : 0x74c03208u) | (bt << 4);
+    const uint32_t yx = (how == 4) ? (10u << 8) : 0u;
+    uint32_t       dw[8], pkt[48], ndw, n = 0;
+    int            ok = 1;
+
+    ndw = mono ? 1u : 8u;
+    for (uint32_t i = 0; i < ndw; i++)
+        dw[i] = hostdata904_dw((int) i);
+    if (!mono)
+        for (int b = 0; b < w * h; b++)
+            ((uint8_t *) dw)[b] = (uint8_t) ((b % w) * 7 + (b / w) * 13 + 1);
+    memset(&dev->svga.vram[base], 0x99, 64u * 16u);
+    wr(dev, RAGE128_BRUSH_Y_X, yx);
+    if (mono) {
+        wr(dev, RAGE128_DP_SRC_FRGD_CLR, 0x5a);
+        wr(dev, RAGE128_DP_SRC_BKGD_CLR, 0x3c);
+    }
+    if (how == 1) {
+        wr(dev, RAGE128_SC_TOP_LEFT, 0);
+        wr(dev, RAGE128_SC_BOTTOM_RIGHT, 0x1fff1fff);
+        wr(dev, RAGE128_DP_GUI_MASTER_CNTL, g);
+        wr(dev, RAGE128_DP_BRUSH_BKGD_CLR, 0x0f);
+        wr(dev, RAGE128_DP_BRUSH_FRGD_CLR, 0xf0);
+        wr(dev, RAGE128_BRUSH_DATA0, 0x00ff00ffu);
+        wr(dev, RAGE128_BRUSH_DATA0 + 4u, 0x00ff00ffu);
+        wr(dev, RAGE128_DP_CNTL, 0x00000003);
+        wr(dev, RAGE128_DST_X_Y, ((uint32_t) x0 << 16) | (uint32_t) y0);
+        wr(dev, RAGE128_DST_WIDTH_HEIGHT, ((uint32_t) w << 16) | (uint32_t) h);
+        for (uint32_t i = 0; i + 1 < ndw; i++)
+            wr(dev, RAGE128_HOST_DATA0 + 4u * (i & 7), dw[i]);
+        wr(dev, RAGE128_HOST_DATA_LAST, dw[ndw - 1]);
+    } else {
+        /* the brush registers hold other values, so a pattern taken
+           from them instead of the packet shows; a solid brush in
+           place of the type-10 tile is 0xff, which leaves S as it is */
+        wr(dev, RAGE128_DP_BRUSH_BKGD_CLR, 0x77);
+        wr(dev, RAGE128_DP_BRUSH_FRGD_CLR, 0xff);
+        wr(dev, RAGE128_BRUSH_DATA0, 0);
+        wr(dev, RAGE128_BRUSH_DATA0 + 4u, 0);
+        pkt[++n] = g;
+        pkt[++n] = 0x00000000u; /* scissor top left */
+        pkt[++n] = 0x1fff1fffu; /* scissor bottom right */
+        if (bt == 10) {
+            for (uint32_t i = 0; i < 16; i++) /* 64 pixels, 4 per dword */
+                pkt[++n] = (((i * 4 + 0) * 37 + 11) & 0xffu)
+                    | (((i * 4 + 1) * 37 + 11) & 0xffu) << 8
+                    | (((i * 4 + 2) * 37 + 11) & 0xffu) << 16
+                    | (((i * 4 + 3) * 37 + 11) & 0xffu) << 24;
+        } else {
+            pkt[++n] = 0x0000000fu; /* brush bkgd */
+            pkt[++n] = 0x000000f0u; /* brush frgd */
+            if (bt == 8) {
+                for (uint32_t k = 0; k < 32; k++)
+                    pkt[++n] = (k % 3 == 0) ? 0xffffffffu : 0u;
+            } else {
+                pkt[++n] = 0x00ff00ffu; /* pattern rows 0-3 */
+                pkt[++n] = 0x00ff00ffu; /* pattern rows 4-7 */
+            }
+        }
+        pkt[++n] = ((uint32_t) x0 << 16) | (uint32_t) y0;
+        pkt[++n] = ((uint32_t) w << 16) | (uint32_t) h;
+        pkt[0]   = 0xc0009a00u | ((n - 1) << 16); /* PAINT_MULTI */
+        pio_submit(dev, pkt, n + 1);
+        pkt[0] = ((ndw - 2) << 16) | 0x8000u | (RAGE128_HOST_DATA0 >> 2);
+        memcpy(&pkt[1], dw, (ndw - 1) * 4);
+        if (ndw > 1)
+            pio_submit(dev, pkt, ndw);
+        pkt[0] = 0x8000u | (RAGE128_HOST_DATA_LAST >> 2);
+        pkt[1] = dw[ndw - 1];
+        pio_submit(dev, pkt, 2);
+        rr_quiesce(dev);
+    }
+    flush_sync(dev);
+    for (int y = 0; y < 16; y++)
+        for (int x = 0; x < 64; x++) {
+            int     c = x - x0, r = y - y0;
+            uint8_t want = 0x99;
+
+            if (c >= 0 && c < w && r >= 0 && r < h) {
+                uint8_t s = mono
+                    ? (hostdata904_bit(dw, (uint32_t) (r * w + c), 0) ? 0x5a : 0x3c)
+                    : (uint8_t) (c * 7 + r * 13 + 1);
+                uint8_t pat;
+
+                if (bt == 10)
+                    pat = (uint8_t) (((y & 7) * 8 + (x & 7)) * 37 + 11);
+                else if (bt == 8)
+                    pat = (((y + 10) & 31) % 3 == 0) ? 0xf0 : 0x0f;
+                else
+                    pat = (y & 1) ? 0x0f : 0xf0;
+                want = s & pat;
+            }
+            ok = ok && dev->svga.vram[base + (uint32_t) y * 64u + (uint32_t) x] == want;
+        }
+    wr(dev, RAGE128_BRUSH_Y_X, 0);
+    return ok;
+}
+
+static void
+vectors_hostbrush_1052(rage128_t *dev)
+{
+    flush_sync(dev);
+    harness_log_tail_reset();
+    pio_spun_out = 0;
+    rr_reset(dev);
+    wr(dev, RAGE128_DEFAULT_SC_BOTTOM_RIGHT, 0x1fff1fff);
+    wr(dev, RAGE128_AUX_SC_CNTL, 0);
+    wr(dev, RAGE128_CLR_CMP_CNTL, 0);
+    wr(dev, RAGE128_DP_WRITE_MASK, 0xffffffff);
+    wr(dev, RAGE128_DEFAULT_OFFSET, 0x00300000);
+    wr(dev, RAGE128_DEFAULT_PITCH, 8);
+    wr(dev, RAGE128_PM4_BUFFER_CNTL, 0xf0000000);
+    wr(dev, RAGE128_PM4_MICRO_CNTL, 0x40000000);
+
+    check_true("2d 1052: PAINT_MULTI color host data takes the packet's 8x8 brush as P (ROP C0)",
+               hostbrush1052_run(dev, 0));
+    check_true("2d 1052: register-started color host data takes the brush registers as P (ROP C0)",
+               hostbrush1052_run(dev, 1));
+    check_true("2d 1052: PAINT_MULTI mono host data takes the packet's 8x8 brush as P (ROP C0)",
+               hostbrush1052_run(dev, 2));
+    check_true("2d 1052: PAINT_MULTI color host data takes the packet's type-10 color tile as P",
+               hostbrush1052_run(dev, 3));
+    check_true("2d 1052: PAINT_MULTI color host data takes the packet's 32x32 brush as P, BRUSH_Y_X y 10",
+               hostbrush1052_run(dev, 4));
+    check32("2d 1052: PIO submit never spun out", (uint32_t) pio_spun_out, 0);
+
+    rr_reset(dev);
+    check_log("2d 1052: the 2D oracle saw no queued host-data mismatch",
+              "VERIFY MISMATCH", 0);
+}
+
 /* 905: a register-started Bresenham line with the 8-pixel line brushes
    (SDK: Drawing Lines, p. 4-15 / PDF 89 lists them for patterned
    lines): type 2 is 8x1 mono, frgd and bkgd; 3 is 8x1 mono, frgd and
@@ -33708,6 +33869,7 @@ run_gpu2d_verify(void)
     vectors_brush_903(dev);
     vectors_hostdata_904(dev);
     vectors_hostdata_paint_1039(dev);
+    vectors_hostbrush_1052(dev);
     vectors_line_brush_905(dev);
     vectors_brush10_24bpp(dev);
     vectors_rmw_24bpp_src_stride(dev);

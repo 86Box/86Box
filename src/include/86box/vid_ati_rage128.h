@@ -726,11 +726,19 @@ typedef struct rage128_t {
        is left (RRG: HOST_DATA_LAST, p. 3-153 / PDF 171). hostdata_buf
        holds the dwords not yet painted; when it is full, the whole rows
        in it are painted and dropped, and hostdata_row0 counts the rows
-       of the op painted so far. */
+       of the op painted so far. The brush the op started with is the
+       ROP3 pattern operand of every row: hostdata_pat holds a copy of
+       its pattern, hostdata_pat_kind says which (0 = solid
+       DP_BRUSH_FRGD_CLR, 1 = mono rows, 2 = 8x8 tile of destination
+       pixels), and hostdata_pat_la is set when clear mono cells leave
+       the destination alone. */
     int      hostdata_active;
     int      hostdata_x, hostdata_y, hostdata_w, hostdata_h;
     int      hostdata_src;
     int      hostdata_srcdt;
+    int      hostdata_pat_kind;
+    int      hostdata_pat_la;
+    uint8_t  hostdata_pat[8 * 8 * 4];
     int      hostdata_row0;
     uint32_t hostdata_ndw;
     uint32_t hostdata_buf[4096];
