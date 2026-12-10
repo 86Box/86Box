@@ -39,9 +39,9 @@ channel 2 sets its baud clock. COM2 and COM3 are the two channels of a
 PC-9861K expansion board (`serial_pc9861k.c`), fitted while either is
 enabled; their interrupt and bit-rate jumpers are machine settings, and COM2
 stays off until it is enabled. On the PC-9821Xe10, COM4 is the board's 2nd
-CCU, a 16550 at 238h-23Fh on INT1. The Ports dialog greys out COM4 on every
-PC-98, so the Xe10's 2nd CCU is only reachable with `serial4_enabled = 1` in
-the configuration file. The generic AT serial setup stays suppressed.
+CCU, a 16550 at 238h-23Fh on INT1, off until it is enabled; the Ports dialog
+offers COM4 on that machine only (`machine_pc98_com_available()`). The
+generic AT serial setup stays suppressed.
 
 Only LPT1 can be enabled, because only the native printer port is decoded;
 the BX4/Xe10 extended printer interface at 0140h-014Eh shares it.

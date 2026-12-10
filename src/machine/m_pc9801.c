@@ -609,6 +609,18 @@ static const device_t pc9821xe10_motherboard_device = {
     .config        = NULL
 };
 
+/* Whether COM slot port (0-based) has a serial port behind it on PC-98
+ * machine m: COM1 is the built-in 8251, COM2 and COM3 the two channels of a
+ * PC-9861K board, and COM4 the PC-9821Xe10's 2nd CCU (m_pc98.c), which no
+ * other board has.  The Ports settings grey out the rest. */
+int
+machine_pc98_com_available(int m, int port)
+{
+    if ((port >= 0) && (port < 3))
+        return 1;
+    return (port == 3) && (machines[m].init == machine_pc9821xe10_init);
+}
+
 int
 machine_pc9821xe10_init(const machine_t *model)
 {
