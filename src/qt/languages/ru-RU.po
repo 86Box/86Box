@@ -6187,3 +6187,15 @@ msgstr ""
 
 msgid "OPN timer flag compatibility"
 msgstr ""
+
+msgid "TFTP folder:"
+msgstr ""
+
+msgid "Boot file:"
+msgstr ""
+
+msgid "Select TFTP folder"
+msgstr ""
+
+msgid "Select boot file"
+msgstr ""

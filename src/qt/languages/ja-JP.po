@@ -6105,3 +6105,15 @@ msgstr "B3 VRAMウィンドウアドレス（SW1-1、SW1-2）"
 
 msgid "OPN timer flag compatibility"
 msgstr "OPN タイマーフラグの互換性"
+
+msgid "TFTP folder:"
+msgstr ""
+
+msgid "Boot file:"
+msgstr ""
+
+msgid "Select TFTP folder"
+msgstr ""
+
+msgid "Select boot file"
+msgstr ""

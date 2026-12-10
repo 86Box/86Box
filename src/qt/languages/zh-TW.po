@@ -6208,3 +6208,15 @@ msgstr "B3 顯示記憶體視窗位址 (SW1-1、SW1-2)"
 
 msgid "OPN timer flag compatibility"
 msgstr "OPN 計時器旗標相容模式"
+
+msgid "TFTP folder:"
+msgstr ""
+
+msgid "Boot file:"
+msgstr ""
+
+msgid "Select TFTP folder"
+msgstr ""
+
+msgid "Select boot file"
+msgstr ""
