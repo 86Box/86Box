@@ -726,6 +726,11 @@ DeviceConfig::ConfigureDevice(const _device_ *device, int instance, Settings *se
         dc.ui->formLayout->insertRow(1, line);
         if (device == &pc98_wab_device) {
             auto *model = dc.findChild<QComboBox *>("model");
+            if (!pc98_wab_supports_a2(settings ? settings->currentMachine() : machine)) {
+                if (model->currentData().toInt() == PC98_WAB_A2)
+                    model->setCurrentIndex(model->findData(PC98_WAB_B3));
+                model->removeItem(model->findData(PC98_WAB_A2));
+            }
             auto *window = dc.findChild<QComboBox *>("vram_addr");
             auto *label = dc.ui->formLayout->labelForField(window);
             const auto updateWindow = [&dc, model, window, label] {
