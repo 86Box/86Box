@@ -26,6 +26,7 @@ const device_t pc9821ap2_video_device = { 0 };
 const device_t ide_pc9821ap_device   = { 0 };
 const device_t ide_pc9801bx4_device  = { 0 };
 const device_t pc98_86_internal_device = { 0 };
+const device_t pc98_pcm_internal_device = { 0 };
 int
 machine_pc9801vx_init(const machine_t *m)
 {

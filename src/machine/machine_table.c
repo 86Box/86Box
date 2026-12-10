@@ -12906,7 +12906,7 @@ const machine_t machines[] = {
         .kbd_device               = NULL,
         .fdc_device               = &fdc_pc98_device,
         .vid_device               = &pc9801bx4_video_device,
-        .snd_device               = NULL,
+        .snd_device               = &pc98_pcm_internal_device,
         .net_device               = NULL,
         /* The ITF tests the onboard IDE work RAM (F800:1BF2: 1E8Eh <- 81h,
            then DA000h..DBFFFh written and compared) and halts with MEMORY
@@ -12960,7 +12960,7 @@ const machine_t machines[] = {
         .kbd_device               = NULL,
         .fdc_device               = &fdc_pc98_device,
         .vid_device               = &pc9821xe10_video_device,
-        .snd_device               = NULL,
+        .snd_device               = &pc98_pcm_internal_device,
         .net_device               = NULL,
         /* The ITF tests the onboard IDE work RAM (F800:1BF2: 1E8Eh <- 81h,
            then DA000h..DBFFFh written and compared) and halts with MEMORY
