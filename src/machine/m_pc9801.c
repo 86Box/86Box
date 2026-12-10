@@ -614,8 +614,8 @@ machine_pc9821xe10_init(const machine_t *model)
 {
     pc98_board_variant = PC98_VARIANT_XE10;
     if (!bios_only)
-        pclog("[PC98] Xe10 experimental: running supplied Xe10 firmware; PMC and "
-              "built-in sound are not implemented\n");
+        pclog("[PC98] Xe10 experimental: running supplied Xe10 firmware; PMC is not "
+              "implemented\n");
     if (!pc9801_video_firmware_available_for_model(PC98_MODEL_BX4))
         return 0;
     if (bios_only)

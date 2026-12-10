@@ -476,6 +476,7 @@ extern void pc98_26k_set_internal_bios(int enable);
 extern const device_t pc98_86_device;
 extern const device_t pc98_86_internal_device;
 extern const device_t pc98_pcm_internal_device; /* PC-9801BX4/PC-9821Xe10 built-in CS4231 */
+extern int            pc98_pcm_internal_claims_port(uint16_t port);
 extern const device_t pc98_speakboard_device;
 extern const device_t pc98_sparkboard_device;
 

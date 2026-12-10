@@ -445,8 +445,13 @@ pc98_86_pcm_in(uint16_t port, void *priv)
             /*
              * Board ID.  Bit 4 reflects the port base, and the low two bits
              * read back the OPNA mask register.  4x means "PC-9801-86 at
-             * 188h", which is what drivers look for.
+             * 188h", which is what drivers look for.  On the PC-9801BX4 and
+             * PC-9821Xe10 the built-in sound's ID takes the port while it is
+             * on (A460h reads 73h with an -86 board fitted), so stay off the
+             * bus then.
              */
+            if (pc98_pcm_internal_claims_port(0xa460u))
+                return 0xffu;
             return (uint8_t) (0x40u | ((dev->base == 0x0288u) ? 0x10u : 0x00u) | dev->id_mask);
 
         case 0xa466u:

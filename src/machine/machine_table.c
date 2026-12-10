@@ -12915,8 +12915,8 @@ const machine_t machines[] = {
         .aliases = { "PC-9801BX4", "PC98BX4", "" }
     },
     /* The BX4's firmware on the PC-9821Xe10 board: no PCI bus, no onboard
-       GD5430, the 063Dh strap set, a 2nd CCU (COM4).  The PMC and the
-       built-in sound are not implemented. */
+       GD5430, the 063Dh strap set, a 2nd CCU (COM4).  Built-in sound is the
+       BX4's CS4231 (pc98_pcm_internal); the PMC is not implemented. */
     {
         .name              = "[C-BUS] NEC PC-9821Xe10",
         .internal_name     = "pc9821xe10",

@@ -42,9 +42,12 @@
  *          At the slot 2 address the codec reads A2h, the CS4231A's
  *          version, and takes the ITF's 02h.
  *
- *          A PC-9801-86 board fitted at the same time keeps its own A460h:
- *          the board that disables the -86 board while this one is on is not
- *          modelled.
+ *          A PC-9801-86 board fitted at the same time answers A460h only
+ *          while this decoder does not: the Xe10 reads 73h there with the
+ *          setting on and the -86 board's ID with it off.  The -86 board
+ *          asks pc98_pcm_internal_claims_port() before answering a read.
+ *          How the real board keeps the -86 board off the bus is not known,
+ *          so its writes to A460h still reach the -86 board.
  */
 #include <stdarg.h>
 #include <stdint.h>
@@ -92,10 +95,22 @@ typedef struct pc98_pcm_t {
 static const int pc98_pcm_irq[8] = { -1, 3, 5, 10, 12, -1, -1, -1 };
 static const int pc98_pcm_dma[8] = { -1, 0, 1, 3, -1, 0, 1, 3 };
 
+/* The board has one of these; the -86 board asks it about A460h. */
+static pc98_pcm_t *pc98_pcm_instance;
+
 static int
 pc98_pcm_enabled(const pc98_pcm_t *dev)
 {
     return (dev->ctrl & PC98_PCM_CTRL_ENABLE) != 0;
+}
+
+/* Whether the built-in sound's ID register currently answers at port. */
+int
+pc98_pcm_internal_claims_port(uint16_t port)
+{
+    const pc98_pcm_t *dev = pc98_pcm_instance;
+
+    return dev && pc98_pcm_enabled(dev) && (dev->mapped[PC98_PCM_SLOT_ID] == port);
 }
 
 static void
@@ -315,6 +330,7 @@ pc98_pcm_init(UNUSED(const device_t *info))
     dev->ad1848.clock = sound_source_get_pos_ptr(dev->src_snd);
     ad1848_set_source(&dev->ad1848, dev->src_snd);
 
+    pc98_pcm_instance = dev;
     return dev;
 }
 
@@ -323,6 +339,15 @@ pc98_pcm_close(void *priv)
 {
     pc98_pcm_t *dev = (pc98_pcm_t *) priv;
 
+    if (pc98_pcm_instance == dev)
+        pc98_pcm_instance = NULL;
+    for (unsigned s = 0; s <= PC98_PCM_SLOT_EXT; s++) {
+        dev->slot[s] = 0;
+        pc98_pcm_map(dev, s);
+    }
+    io_removehandler(0x0c24, 1, pc98_pcm_ctrl_in, NULL, NULL, pc98_pcm_ctrl_out, NULL, NULL, dev);
+    io_removehandler(0x0c2b, 1, pc98_pcm_ctrl_in, NULL, NULL, pc98_pcm_ctrl_out, NULL, NULL, dev);
+    io_removehandler(0x0c2d, 1, pc98_pcm_ctrl_in, NULL, NULL, pc98_pcm_ctrl_out, NULL, NULL, dev);
     sound_source_remove(dev->src_snd);
     free(dev);
 }
