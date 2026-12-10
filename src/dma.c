@@ -162,16 +162,23 @@ dma_page_is_xt(void)
     return dma_force_xt || !dma_at;
 }
 
+/*
+   This function does NOT decide XT vs. AT mode, it decides whether Clara's
+   unfinished DMA rewrite is used (return 1) or the old, legacy DMA, inherited
+   from PCem is used (return 0).
+
+   Return 0 for now.
+ */
 int
 dma_xt8237_active(void)
 {
+#ifdef DMA_FORCE_REWRITE
     /* Native PC-98 has one 8-bit 8237, even with a 286/486 CPU. Opt in
      * by motherboard architecture, never by the global XT rewrite option. */
     if (IS_ARCH(machine, MACHINE_PC98))
         return !dma_advanced && !dma_ps2.is_ps2;
     if (dma_ibm5140)
         return 1;
-#ifdef DMA_FORCE_REWRITE
     if (dma_force_xt)
         return !dma_advanced && !dma_ps2.is_ps2;
 #endif
