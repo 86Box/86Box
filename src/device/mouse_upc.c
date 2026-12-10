@@ -29,6 +29,7 @@
 #include <86box/pic.h>
 #include <86box/keyboard.h>
 #include <86box/mouse.h>
+#include <86box/rom.h>
 
 #define STAT_DEV_IDLE      0x01
 #define STAT_RX_FULL       0x02
@@ -38,6 +39,8 @@
 #define STAT_ERROR_FLAG    0x20
 #define STAT_CLEAR         0x40
 #define STAT_ENABLE        0x80
+
+#define MOUSE_UPC_ROM_PATH "roms/mouse/f82c710/f82c710_mouse.rom"
 
 typedef struct mouse_upc_t {
     uint8_t           status;
@@ -69,6 +72,8 @@ typedef struct mouse_upc_t {
     } handlers[2];
 
     void             *mouse_ps2;
+
+    rom_t             bios_rom;
 } mouse_upc_t;
 
 enum {
@@ -358,9 +363,20 @@ mouse_upc_init_common(int standalone, int irq)
     if (standalone) {
         mouse_upc_handler(1, 0x02d4, dev);
         dev->mouse_ps2 = device_add_params(&mouse_ps2_device, (void *) (uintptr_t) MOUSE_TYPE_PS2_QPORT);
+
+        uint32_t bios_addr = device_get_config_hex20("bios_addr");
+
+        if (bios_addr != 0x00000)
+            rom_init(&dev->bios_rom, MOUSE_UPC_ROM_PATH, bios_addr, 0x0800, 0x07ff, 0, MEM_MAPPING_EXTERNAL);
     }
 
     return dev;
+}
+
+static int
+mouse_upc_standalone_available(void)
+{
+    return rom_present(MOUSE_UPC_ROM_PATH);
 }
 
 static void *
@@ -412,6 +428,26 @@ static const device_config_t upc_config[] = {
         .bios           = { { 0 } }
     },
     {
+        .name           = "bios_addr",
+        .description    = "BIOS address",
+        .type           = CONFIG_HEX20,
+        .default_string = NULL,
+        .default_int    = 0xc8000,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description = "Disabled", .value = 0x00000 },
+            { .description = "C800",     .value = 0xc8000 },
+            { .description = "CA00",     .value = 0xca000 },
+            { .description = "CC00",     .value = 0xcc000 },
+            { .description = "CE00",     .value = 0xce000 },
+            { .description = "D000",     .value = 0xd0000 },
+            { .description = "D800",     .value = 0xd8000 },
+            { .description = ""                           }
+        },
+        .bios           = { { 0 } }
+    },
+    {
         .name = "", .description = "", .type = CONFIG_END
     }
   // clang-format on
@@ -439,7 +475,7 @@ const device_t mouse_upc_standalone_device = {
     .init          = mouse_upc_init,
     .close         = mouse_upc_close,
     .reset         = mouse_upc_reset,
-    .available     = NULL,
+    .available     = mouse_upc_standalone_available,
     .speed_changed = NULL,
     .force_redraw  = NULL,
     .config        = upc_config
