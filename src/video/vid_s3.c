@@ -87,6 +87,7 @@
 #define ROM_PHOENIX_VISION868          "roms/video/s3/1-DSV3868.BIN"
 #define ROM_MIROVIDEO40SV_ERGO_968_PCI "roms/video/s3/S3_968PCI_TVP3026_miroVideo40SV_PCI_1.04.BIN"
 #define ROM_SPEA_MERCURY_P64V          "roms/video/s3/S3_968PCI_TVP3026_SPEAMecuryP64V_ver1.01.BIN"
+#define ROM_SPEA_MERCURY_P64V_RGB525   "roms/video/s3/SPEA V7-Mercury P-64V (S3 Vision968 PCI, IBM RGB525).bin"
 #define ROM_NUMBER9_9FX_771            "roms/video/s3/no9motionfx771.BIN"
 #define ROM_PHOENIX_VISION968          "roms/video/s3/1-DSV3968P.BIN"
 #define ROM_DIAMOND_STEALTH64_968      "roms/video/s3/vv_303.rom"
@@ -145,6 +146,7 @@ enum {
     S3_MIROCRYSTAL10SD_805,
     S3_SPEA_MIRAGE_P64,
     S3_SPEA_MERCURY_P64V,
+    S3_SPEA_MERCURY_P64V_RGB525,
     S3_MIROCRYSTAL20SV_964,
     S3_MIROCRYSTAL20SD_864,
     S3_PHOENIX_VISION968,
@@ -3692,9 +3694,10 @@ s3_out(uint16_t addr, uint8_t val, void *priv)
                     if (s3->elsa_eeprom)
                         nmc93cxx_eeprom_write(s3->eeprom, !!(val & 0x80), !!(val & 0x40), !!(val & 0x10));
 
-                    if ((s3->card_type == S3_PHOENIX_VISION868) || (s3->card_type == S3_PHOENIX_VISION968)) {
-                        /* The Phoenix Vision868/968 BIOSes drive the DDC lines from the
-                           General Output Port: GOP4 is SDA and GOP5 is SCL. */
+                    if ((s3->card_type == S3_PHOENIX_VISION868) || (s3->card_type == S3_PHOENIX_VISION968) || (s3->card_type == S3_SPEA_MERCURY_P64V_RGB525)) {
+                        /* The Phoenix Vision868/968 BIOSes, and the SPEA BIOS built on them,
+                           drive the DDC lines from the General Output Port: GOP4 is SDA and
+                           GOP5 is SCL. */
                         i2c_gpio_set(s3->i2c, !!(val & 0x20), !!(val & 0x10));
                     } else if (s3->card_type == S3_MIROVIDEO40SV_ERGO_968) {
                         /* The miroVIDEO 40SV drives the DDC lines from the General
@@ -4035,6 +4038,7 @@ s3_in(uint16_t addr, void *priv)
                         return 0xfc | (i2c_gpio_get_scl(s3->i2c) << 1) | i2c_gpio_get_sda(s3->i2c);
                     case S3_PHOENIX_VISION868:
                     case S3_PHOENIX_VISION968:
+                    case S3_SPEA_MERCURY_P64V_RGB525:
                         return 0xde | (i2c_gpio_get_scl(s3->i2c) << 5) | i2c_gpio_get_sda(s3->i2c);
                     default:
                         break;
@@ -11450,6 +11454,11 @@ s3_init(const device_t *info)
             chip    = S3_VISION968;
             video_inform_card(&s3->svga.timing, &timing_s3_vision968_pci, VIDEO_FLAG_TYPE_SPECIAL, video_monitor_pending);
             break;
+        case S3_SPEA_MERCURY_P64V_RGB525:
+            bios_fn = ROM_SPEA_MERCURY_P64V_RGB525;
+            chip    = S3_VISION968;
+            video_inform_card(&s3->svga.timing, &timing_s3_vision968_pci, VIDEO_FLAG_TYPE_SPECIAL, video_monitor_pending);
+            break;
         case S3_PHOENIX_TRIO32:
             bios_fn = ROM_PHOENIX_TRIO32;
             chip    = S3_TRIO32;
@@ -11711,6 +11720,7 @@ s3_init(const device_t *info)
                 case S3_ELSAWIN2KPROX:
                 case S3_PHOENIX_VISION968:
                 case S3_NUMBER9_9FX_771:
+                case S3_SPEA_MERCURY_P64V_RGB525:
                     svga->dac_hwcursor_draw = ibm_rgb528_hwcursor_draw;
                     break;
                 default:
@@ -12129,6 +12139,7 @@ s3_init(const device_t *info)
         case S3_PHOENIX_VISION968:
         case S3_NUMBER9_9FX_771:
         case S3_SPEA_MERCURY_P64V:
+        case S3_SPEA_MERCURY_P64V_RGB525:
         case S3_MIROVIDEO40SV_ERGO_968:
             svga->decode_mask = (8 << 20) - 1;
             s3->id            = 0xe1; /*Vision968*/
@@ -12152,7 +12163,11 @@ s3_init(const device_t *info)
                 case S3_ELSAWIN2KPROX:
                 case S3_PHOENIX_VISION968:
                 case S3_NUMBER9_9FX_771:
-                    svga->ramdac    = device_add(&ibm_rgb528_ramdac_device);
+                case S3_SPEA_MERCURY_P64V_RGB525:
+                    if (s3->card_type == S3_SPEA_MERCURY_P64V_RGB525)
+                        svga->ramdac = device_add(&ibm_rgb525_ramdac_device);
+                    else
+                        svga->ramdac = device_add(&ibm_rgb528_ramdac_device);
                     s3->ramdac_type = IBM_RGB;
                     svga->clock_gen = svga->ramdac;
                     svga->getclock  = ibm_rgb528_getclock;
@@ -13813,6 +13828,16 @@ static const device_config_t s3_vision968_pci_config[] = {
                 .size          = 32768,
                 .flags         = BIOS_LIMIT_MAX_MEMORY | (4 << 8),
                 .files         = { ROM_SPEA_MERCURY_P64V, "" }
+            },
+            {
+                .name          = "SPEA V7-Mercury P-64V (IBM RGB525)",
+                .internal_name = "spea_mercury64p_rgb525_pci",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = S3_SPEA_MERCURY_P64V_RGB525,
+                .size          = 32768,
+                .flags         = BIOS_LIMIT_MAX_MEMORY | (4 << 8),
+                .files         = { ROM_SPEA_MERCURY_P64V_RGB525, "" }
             },
             { .files_no = 0 }
         },
