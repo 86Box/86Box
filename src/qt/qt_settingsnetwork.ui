@@ -232,6 +232,56 @@
            </property>
           </widget>
          </item>
+         <item row="8" column="0">
+          <widget class="QLabel" name="labelSlirpTftp1">
+           <property name="text">
+            <string>TFTP folder:</string>
+           </property>
+          </widget>
+         </item>
+         <item row="8" column="1">
+          <layout class="QHBoxLayout">
+           <item>
+            <widget class="QLineEdit" name="lineSlirpTftp1">
+             <property name="maxLength">
+              <number>259</number>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <widget class="QPushButton" name="pushButtonSlirpTftp1">
+             <property name="text">
+              <string>Browse…</string>
+             </property>
+            </widget>
+           </item>
+          </layout>
+         </item>
+         <item row="9" column="0">
+          <widget class="QLabel" name="labelSlirpBoot1">
+           <property name="text">
+            <string>Boot file:</string>
+           </property>
+          </widget>
+         </item>
+         <item row="9" column="1">
+          <layout class="QHBoxLayout">
+           <item>
+            <widget class="QLineEdit" name="lineSlirpBoot1">
+             <property name="maxLength">
+              <number>127</number>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <widget class="QPushButton" name="pushButtonSlirpBoot1">
+             <property name="text">
+              <string>Browse…</string>
+             </property>
+            </widget>
+           </item>
+          </layout>
+         </item>
         </layout>
        </item>
        <item row="4" column="0" colspan="3">
@@ -448,6 +498,56 @@
             <string>Port Forwarding…</string>
            </property>
           </widget>
+         </item>
+         <item row="8" column="0">
+          <widget class="QLabel" name="labelSlirpTftp2">
+           <property name="text">
+            <string>TFTP folder:</string>
+           </property>
+          </widget>
+         </item>
+         <item row="8" column="1">
+          <layout class="QHBoxLayout">
+           <item>
+            <widget class="QLineEdit" name="lineSlirpTftp2">
+             <property name="maxLength">
+              <number>259</number>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <widget class="QPushButton" name="pushButtonSlirpTftp2">
+             <property name="text">
+              <string>Browse…</string>
+             </property>
+            </widget>
+           </item>
+          </layout>
+         </item>
+         <item row="9" column="0">
+          <widget class="QLabel" name="labelSlirpBoot2">
+           <property name="text">
+            <string>Boot file:</string>
+           </property>
+          </widget>
+         </item>
+         <item row="9" column="1">
+          <layout class="QHBoxLayout">
+           <item>
+            <widget class="QLineEdit" name="lineSlirpBoot2">
+             <property name="maxLength">
+              <number>127</number>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <widget class="QPushButton" name="pushButtonSlirpBoot2">
+             <property name="text">
+              <string>Browse…</string>
+             </property>
+            </widget>
+           </item>
+          </layout>
          </item>
         </layout>
        </item>
@@ -666,6 +766,56 @@
            </property>
           </widget>
          </item>
+         <item row="8" column="0">
+          <widget class="QLabel" name="labelSlirpTftp3">
+           <property name="text">
+            <string>TFTP folder:</string>
+           </property>
+          </widget>
+         </item>
+         <item row="8" column="1">
+          <layout class="QHBoxLayout">
+           <item>
+            <widget class="QLineEdit" name="lineSlirpTftp3">
+             <property name="maxLength">
+              <number>259</number>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <widget class="QPushButton" name="pushButtonSlirpTftp3">
+             <property name="text">
+              <string>Browse…</string>
+             </property>
+            </widget>
+           </item>
+          </layout>
+         </item>
+         <item row="9" column="0">
+          <widget class="QLabel" name="labelSlirpBoot3">
+           <property name="text">
+            <string>Boot file:</string>
+           </property>
+          </widget>
+         </item>
+         <item row="9" column="1">
+          <layout class="QHBoxLayout">
+           <item>
+            <widget class="QLineEdit" name="lineSlirpBoot3">
+             <property name="maxLength">
+              <number>127</number>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <widget class="QPushButton" name="pushButtonSlirpBoot3">
+             <property name="text">
+              <string>Browse…</string>
+             </property>
+            </widget>
+           </item>
+          </layout>
+         </item>
         </layout>
        </item>
        <item row="4" column="0" colspan="3">
@@ -882,6 +1032,56 @@
             <string>Port Forwarding…</string>
            </property>
           </widget>
+         </item>
+         <item row="8" column="0">
+          <widget class="QLabel" name="labelSlirpTftp4">
+           <property name="text">
+            <string>TFTP folder:</string>
+           </property>
+          </widget>
+         </item>
+         <item row="8" column="1">
+          <layout class="QHBoxLayout">
+           <item>
+            <widget class="QLineEdit" name="lineSlirpTftp4">
+             <property name="maxLength">
+              <number>259</number>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <widget class="QPushButton" name="pushButtonSlirpTftp4">
+             <property name="text">
+              <string>Browse…</string>
+             </property>
+            </widget>
+           </item>
+          </layout>
+         </item>
+         <item row="9" column="0">
+          <widget class="QLabel" name="labelSlirpBoot4">
+           <property name="text">
+            <string>Boot file:</string>
+           </property>
+          </widget>
+         </item>
+         <item row="9" column="1">
+          <layout class="QHBoxLayout">
+           <item>
+            <widget class="QLineEdit" name="lineSlirpBoot4">
+             <property name="maxLength">
+              <number>127</number>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <widget class="QPushButton" name="pushButtonSlirpBoot4">
+             <property name="text">
+              <string>Browse…</string>
+             </property>
+            </widget>
+           </item>
+          </layout>
          </item>
         </layout>
        </item>
