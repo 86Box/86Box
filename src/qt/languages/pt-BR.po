@@ -5191,9 +5191,6 @@ msgstr "Deixe em branco para encontrar o FFmpeg no PATH do sistema."
 msgid "Executables"
 msgstr "Executáveis"
 
-msgid "Audio backend:"
-msgstr "Backend de áudio:"
-
 msgid "Host bridge"
 msgstr "Ponte de host"
 

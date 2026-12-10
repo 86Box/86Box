@@ -5371,9 +5371,6 @@ msgstr "Laat dit leeg om FFmpeg te zoeken via het systeempad (PATH)."
 msgid "Executables"
 msgstr "Uitvoerbare bestanden"
 
-msgid "Audio backend:"
-msgstr "Audio-backend:"
-
 msgid "Host bridge"
 msgstr "Hostbridge"
 
