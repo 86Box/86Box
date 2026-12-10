@@ -28479,6 +28479,62 @@ vectors_mono_stamp_leave_alone(rage128_t *dev)
 #undef MONO_STAMP_D32
 }
 
+/* a 0x94 data block of the color pair alone (no character blocks,
+   SDK Table F-12 allows zero) with DP_SRC_SOURCE 4, as the Windows 2000
+   display driver sends it before its 0x19 glyph rows: the packet
+   latches both colors and the following 0x19 row expands set bits with
+   the new foreground, clear bits leave the destination alone (mono
+   leave-alone). DP_SRC_FRGD_CLR starts stale so a dropped latch shows. */
+static void
+vectors_hostdata_colors_only(rage128_t *dev)
+{
+    /* dst pitch/offset + dst clip from the packet, no brush, 8888 dst,
+       mono leave-alone src, ROP CC, host data byte-aligned */
+    const uint32_t g = 0x00000002u | 0x00000008u | (15u << 4) | (6u << 8)
+                     | (1u << 12) | (0xccu << 16) | (4u << 24);
+    uint32_t setup[6], row[3];
+    int      ok_set = 1, ok_clr = 1;
+#define HDCO_D32(x, y) (*(uint32_t *) &dev->svga.vram[0x00300000 + ((y) * 64 + (x)) * 4])
+
+    flush_sync(dev);
+    wr(dev, RAGE128_DP_WRITE_MASK, 0xffffffff);
+    wr(dev, RAGE128_DEFAULT_SC_BOTTOM_RIGHT, 0x1fff1fff);
+    wr(dev, RAGE128_AUX_SC_CNTL, 0);
+    wr(dev, RAGE128_CLR_CMP_CNTL, 0);
+    wr(dev, RAGE128_DP_SRC_FRGD_CLR, 0x00ffffff); /* stale, must not land */
+    wr(dev, RAGE128_DP_SRC_BKGD_CLR, 0x00445566); /* stale */
+    for (int i = 0; i < 64 * 16; i++)
+        *(uint32_t *) &dev->svga.vram[0x00300000 + i * 4] = 0x0badf00du;
+
+    setup[0] = g;
+    setup[1] = 0x01018000u; /* dst pitch 8 units, offset 0x300000 */
+    setup[2] = 0x00000000u; /* scissor top-left */
+    setup[3] = 0x1fff1fffu; /* scissor bottom-right */
+    setup[4] = 0x00dcd5c7u; /* src frgd */
+    setup[5] = 0x00000000u; /* src bkgd */
+    rage128_2d_packet3(dev, 0x94u << 8, setup, 6);
+    check32("2d hostdata colors only: DP_SRC_FRGD_CLR latched", dev->dp_src_frgd_clr, 0x00dcd5c7u);
+    check32("2d hostdata colors only: DP_SRC_BKGD_CLR latched", dev->dp_src_bkgd_clr, 0x00000000u);
+
+    row[0] = (2u << 16) | 2u; /* y_x */
+    row[1] = (2u << 16) | 8u; /* h_w */
+    row[2] = 0x000081ffu;     /* row 0 0xff, row 1 0x81 (MSB first) */
+    rage128_2d_packet3(dev, 0x19u << 8, row, 3);
+    flush_sync(dev);
+
+    for (int x = 2; x < 10; x++) {
+        ok_set = ok_set && HDCO_D32(x, 2) == 0x00dcd5c7u;
+        if (x == 2 || x == 9)
+            ok_set = ok_set && HDCO_D32(x, 3) == 0x00dcd5c7u;
+        else
+            ok_clr = ok_clr && HDCO_D32(x, 3) == 0x0badf00du;
+    }
+    check_true("2d hostdata colors only: 0x19 set bits take the packet's foreground", ok_set);
+    check_true("2d hostdata colors only: control: clear bits leave the destination alone", ok_clr);
+    check32("2d hostdata colors only: nothing lands outside the row", HDCO_D32(10, 2), 0x0badf00du);
+#undef HDCO_D32
+}
+
 /* a 0x94 color stamp feeds the ROP's P from the brush pattern.
    ROP C0 (P and S) with source 0x00ffffff and pattern rows 0xaa: even
    columns take the brush foreground, odd columns the background
@@ -33968,6 +34024,7 @@ run_lanegap(void)
     vectors_scale_src_start_half_px(dev);
     vectors_ply_nextscan_height_dashes(dev);
     vectors_mono_stamp_leave_alone(dev);
+    vectors_hostdata_colors_only(dev);
     vectors_color_stamp_pattern(dev);
     vectors_scissor_signed(dev);
     vectors_negative_x_window(dev);

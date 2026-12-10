@@ -6525,6 +6525,17 @@ pkt3_hostdata_blt(rage128_t *dev, uint32_t g, const uint32_t *pl, uint32_t count
                                 &bpat, &bcol, &bmono_la,
                                 &blinepat, &bline_en))
         return 0;
+    /* The data block is the color pair, then one block per character
+       (SDK: Table F-12, p. F-24 / PDF 314). The Windows 2000 display
+       driver sends the pair with no character block, a 6-dword form
+       with DP_SRC_SOURCE 4 (host data, byte-aligned; RRG: DP_MIX,
+       p. 3-171 / PDF 189), before its 0x19 glyph rows, which expand
+       with the colors latched here. */
+    if (count == p + 2) {
+        dev->dp_src_frgd_clr = pl[p];
+        dev->dp_src_bkgd_clr = pl[p + 1];
+        return 1;
+    }
     if (p + 4 >= count)
         return 0;
     /* Source color pair, foreground first (SDK: Table F-12, p. F-24 /
