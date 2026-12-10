@@ -43,6 +43,9 @@ pc98_opn_t *pc98_opn_create(pc98_opn_type_t type, uint32_t            clock,
 void        pc98_opn_destroy(pc98_opn_t *chip);
 void        pc98_opn_reset(pc98_opn_t *chip);
 
+/* Optional timer flag workaround, retained across chip resets. */
+void        pc98_opn_set_timer_compat(pc98_opn_t *chip, int enabled);
+
 /* Register file: addr is the chip-relative offset, 0-1 on OPN, 0-3 on OPNA. */
 uint8_t pc98_opn_read(pc98_opn_t *chip, uint32_t addr);
 void    pc98_opn_write(pc98_opn_t *chip, uint32_t addr, uint8_t data);
