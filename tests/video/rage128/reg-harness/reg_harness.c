@@ -29090,6 +29090,105 @@ vectors_hostrow_1047(rage128_t *dev)
                hostrow1047_run(dev, 3, 0x00007efcu));
 }
 
+/* 1055: a 0x19 row draws with the brush the 0x94 setup before it
+   latched. DP_ROP3 is the Windows 3.1 ROP3 code (RRG: DP_MIX, p. 3-171
+   / PDF 189), so the host data is the source and the brush the pattern;
+   ROP 0xC0 (P and S) needs both. The setup is the colors-only 0x94 of
+   vectors_hostdata_colors_only (DP_SRC_SOURCE 4) with a brush block in
+   front of the color pair: type 0 or 1, an 8x8 mono pattern whose even
+   rows are set and odd rows clear (dwords 0x00ff00ff), foreground 0xf0,
+   background 0x0f (type 0 only); or type 13, solid 0x33. Then one 0x19
+   row, 8 x 4 at (3, 2), 8 bpp, 64-px pitch at 0x300000, 0x99 prefill.
+   Color rows (mono 0) are all 0xff, so each pixel is the pattern
+   itself; mono rows (mono 1) are the byte-aligned rows 0xa5 0x5a 0xff
+   0x00 expanded to 0xff (set) and 0x3c (clear). Returns the number of
+   wrong pixels over the 64 x 16 window. */
+static int
+hostrow1055_run(rage128_t *dev, uint32_t bt, int mono)
+{
+    const uint32_t base = 0x00300000u;
+    const int      x0 = 3, y0 = 2, w = 8, h = 4;
+    /* dst pitch-offset + scissor pair in the packet, brush type in
+       [7:4], 8 bpp, mono 0 or color 3 source, ROP C0, source 4 */
+    const uint32_t g = 0x04c0020au | (bt << 4) | (mono ? 0u : 0x3000u);
+    const uint8_t  mrow[4] = { 0xa5, 0x5a, 0xff, 0x00 };
+    uint32_t       pkt[16], row[2 + 8], n = 0;
+    int            bad = 0;
+
+    flush_sync(dev);
+    memset(&dev->svga.vram[base], 0x99, 64u * 16u);
+    /* the brush registers hold other values before the setup */
+    wr(dev, RAGE128_DP_BRUSH_BKGD_CLR, 0x77);
+    wr(dev, RAGE128_DP_BRUSH_FRGD_CLR, 0x55);
+    wr(dev, RAGE128_BRUSH_DATA0, 0);
+    wr(dev, RAGE128_BRUSH_DATA0 + 4u, 0);
+    pkt[n++] = g;
+    pkt[n++] = 0x01018000u; /* dst pitch 8 units, offset 0x300000 */
+    pkt[n++] = 0x00000000u; /* scissor top left */
+    pkt[n++] = 0x1fff1fffu; /* scissor bottom right */
+    if (bt == 13)
+        pkt[n++] = 0x00000033u; /* solid brush */
+    else {
+        if (bt == 0)
+            pkt[n++] = 0x0000000fu; /* brush bkgd */
+        pkt[n++] = 0x000000f0u;     /* brush frgd */
+        pkt[n++] = 0x00ff00ffu;     /* pattern rows 0-3 */
+        pkt[n++] = 0x00ff00ffu;     /* pattern rows 4-7 */
+    }
+    pkt[n++] = 0x000000ffu; /* src frgd */
+    pkt[n++] = 0x0000003cu; /* src bkgd */
+    rage128_2d_packet3(dev, 0x94u << 8, pkt, n);
+    row[0] = ((uint32_t) y0 << 16) | (uint32_t) x0;
+    row[1] = ((uint32_t) h << 16) | (uint32_t) w;
+    if (mono)
+        row[2] = 0x00ff5aa5u;
+    else
+        for (int i = 0; i < 8; i++)
+            row[2 + i] = 0xffffffffu;
+    rage128_2d_packet3(dev, 0x19u << 8, row, mono ? 3u : 10u);
+    flush_sync(dev);
+    for (int y = 0; y < 16; y++)
+        for (int x = 0; x < 64; x++) {
+            int     c = x - x0, r = y - y0;
+            uint8_t want = 0x99;
+
+            if (c >= 0 && c < w && r >= 0 && r < h) {
+                uint8_t s = mono
+                    ? (((mrow[r] >> (7 - c)) & 1) ? 0xff : 0x3c)
+                    : 0xff;
+
+                if (bt == 13)
+                    want = s & 0x33;
+                else if (!(y & 1))
+                    want = s & 0xf0;
+                else if (bt == 0)
+                    want = s & 0x0f;
+            }
+            if (dev->svga.vram[base + (uint32_t) y * 64u + (uint32_t) x] != want)
+                bad++;
+        }
+    return bad;
+}
+
+static void
+vectors_hostrow_1055(rage128_t *dev)
+{
+    flush_sync(dev);
+    wr(dev, RAGE128_DP_WRITE_MASK, 0xffffffff);
+    wr(dev, RAGE128_DEFAULT_SC_BOTTOM_RIGHT, 0x1fff1fff);
+    wr(dev, RAGE128_AUX_SC_CNTL, 0);
+    wr(dev, RAGE128_CLR_CMP_CNTL, 0);
+    wr(dev, RAGE128_BRUSH_Y_X, 0);
+    check32("2d 1055: 0x19 color row takes the 0x94 setup's type-0 brush as P (ROP C0), wrong pixels",
+            (uint32_t) hostrow1055_run(dev, 0, 0), 0);
+    check32("2d 1055: 0x19 mono row takes the 0x94 setup's type-0 brush as P (ROP C0), wrong pixels",
+            (uint32_t) hostrow1055_run(dev, 0, 1), 0);
+    check32("2d 1055: 0x19 color row, type-1 brush: clear pattern cells keep the destination, wrong pixels",
+            (uint32_t) hostrow1055_run(dev, 1, 0), 0);
+    check32("2d 1055: 0x19 color row, type-13 solid brush (control), wrong pixels",
+            (uint32_t) hostrow1055_run(dev, 13, 0), 0);
+}
+
 /* a 0x94 color stamp feeds the ROP's P from the brush pattern.
    ROP C0 (P and S) with source 0x00ffffff and pattern rows 0xaa: even
    columns take the brush foreground, odd columns the background
@@ -34743,6 +34842,7 @@ run_lanegap(void)
     vectors_mono_stamp_leave_alone(dev);
     vectors_hostdata_colors_only(dev);
     vectors_hostrow_1047(dev);
+    vectors_hostrow_1055(dev);
     vectors_color_stamp_pattern(dev);
     vectors_scissor_signed(dev);
     vectors_negative_x_window(dev);

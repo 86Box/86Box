@@ -6791,11 +6791,21 @@ pkt3_trans_scaling(rage128_t *dev, uint32_t g, const uint32_t *pl, uint32_t coun
 static int
 pkt3_hostrow(rage128_t *dev, const uint32_t *pl, uint32_t count)
 {
-    int      x, y, w, h;
-    uint32_t nd, srcdt;
+    int            x, y, w, h;
+    uint32_t       nd, srcdt;
+    const uint8_t *mono, *col;
+    int            mono_la;
 
     if (count < 2)
         return 0;
+    /* DP_ROP3 is a Windows 3.1 ROP3 code (RRG: DP_MIX, p. 3-171 / PDF
+       189): the rows are its source operand and the brush its pattern
+       operand. The packet carries no brush, so the pattern is the
+       latched one, read from the brush registers as for packet 0x1d:
+       the setup packet's GMC left its brush type in DP_DATATYPE, and
+       its brush block left the colors and, for the 8x8 mono types, the
+       pattern in BRUSH_DATA0 and BRUSH_DATA1. */
+    rage128_2d_reg_brush(dev, &mono, &col, &mono_la);
     srcdt = rage128_dp_src_dt(dev);
     x     = rage128_sx14(pl[0]);
     y     = rage128_sx14(pl[0] >> 16);
@@ -6810,7 +6820,7 @@ pkt3_hostrow(rage128_t *dev, const uint32_t *pl, uint32_t count)
             return 0;
         rage128_2d_host_color_rect(dev, x, y, w, h,
                                    (const uint8_t *) &pl[2],
-                                   (count - 2) * 4, NULL, NULL, 0);
+                                   (count - 2) * 4, mono, col, mono_la);
     } else {
         /* mono glyph: rows packed back to back, or each starting on a
            byte under source 4 */
@@ -6822,7 +6832,7 @@ pkt3_hostrow(rage128_t *dev, const uint32_t *pl, uint32_t count)
             return 0;
         rage128_2d_mono_rect(dev, x, y, w, h,
                              (const uint8_t *) &pl[2], rowbits,
-                             NULL, NULL, 0);
+                             mono, col, mono_la);
     }
     return 1;
 }
