@@ -75,6 +75,7 @@ extern int  fdd_get_audio_profile(void *priv);
 
 extern int fdd_get_flags(void *priv);
 extern int fdd_get_densel(void *priv);
+extern int fdd_get_invert_densel(void *priv);
 
 extern char *fdd_getname(int type);
 
