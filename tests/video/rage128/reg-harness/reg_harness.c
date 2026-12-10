@@ -20665,6 +20665,99 @@ vectors_vcap(rage128_t *dev)
                        && vcap_untouched(dev, VCAP_FB + 5u * 128u, 128));
     }
     wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+
+    /* 23: VBI capture (Video Capture: VBI data capture), one-shot input
+       mode as ATI's Win98 capture driver runs it, no trigger: VBI window
+       lines 20-22, bytes 8-71; the odd field's VBI part goes to
+       CAPx_VBI_ODD_OFFSET with VBI0, the even's to CAPx_VBI_EVEN_OFFSET
+       with VBI1, raw (no VYUY422 reorder), 64 bytes apart: VBI lines 20
+       and 21, then the first picture line, 22, which has 56 bytes from
+       byte 8.
+       Nothing goes to the video buffers. The harness runs no timers,
+       so a field's VBI capture ends at the next field boundary. */
+    vcap_src_init();
+    vcap_src.vbi_lines      = VCAP_VBI_ROWS;
+    vcap_src.vbi_first_line = VCAP_LINE0 - VCAP_VBI_ROWS;
+    vcap_setup(dev, 0, 0);
+    wr(dev, RAGE128_CAP0_CONFIG, rd(dev, RAGE128_CAP0_CONFIG) | (1u << 13));
+    wr(dev, RAGE128_CAP0_VBI_ODD_OFFSET, VCAP_FB + 0x5000);
+    wr(dev, RAGE128_CAP0_VBI_EVEN_OFFSET, VCAP_FB + 0x5800);
+    wr(dev, RAGE128_CAP0_VBI_V_WINDOW, (22u << 16) | 20u);
+    wr(dev, RAGE128_CAP0_VBI_H_WINDOW, (64u << 16) | 8u);
+    wr(dev, RAGE128_CAP_INT_CNTL, 0x10);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+    vcap_tick(dev, 1);
+    a = rd(dev, RAGE128_CAP0_BUF_STATUS);
+    b = rd(dev, RAGE128_CAP_INT_STATUS);
+    vcap_tick(dev, 1);
+    c = rd(dev, RAGE128_CAP0_BUF_STATUS);
+    d = rd(dev, RAGE128_CAP_INT_STATUS);
+    calls0 = (rd(dev, RAGE128_GEN_INT_STATUS) & RAGE128_GIS_CAP0_ACTIVE) != 0;
+    vcap_tick(dev, 1);
+    {
+        uint32_t e  = rd(dev, RAGE128_CAP0_BUF_STATUS);
+        uint32_t st = rd(dev, RAGE128_CAP_INT_STATUS);
+        int      ok = 1;
+
+        for (int p = 0; p < 2; p++) {
+            const uint8_t *v = dev->svga.vram + VCAP_FB + (p ? 0x5000u : 0x5800u);
+
+            for (int r = 0; r < 2; r++)
+                for (int j = 0; j < 64; j++)
+                    ok &= v[r * 64 + j] == vcap_src.vbi[r + 1][8 + j];
+            for (int j = 0; j < 64; j++)
+                ok &= v[128 + j] == (j < 56 ? vcap_pat(p, 0, 8 + j) : VCAP_MARK);
+        }
+        printf("vcap: VBI: status %08x/%08x %08x/%08x %08x/%08x active %d rows %d\n", a, b, c, d,
+               e, st, calls0, ok);
+        check_true("vcap: VBI capture in progress reads busy, odd buffer, no status",
+                   (a & 0x700u) == 0x400u && b == 0);
+        check_true("vcap: odd field's VBI ends: VBI0, CAP0_INT_ACTIVE with VBI0 enabled",
+                   (c & 0x700u) == 0x600u && d == 0x10u && calls0);
+        check_true("vcap: even field's VBI ends: VBI1; previous even, current odd",
+                   (e & 0x700u) == 0x500u && st == 0x30u);
+        check_true("vcap: VBI rows stored raw, packed, odd and even buffers", ok);
+        check_true("vcap: VBI capture leaves the video buffers alone",
+                   vcap_untouched(dev, VCAP_FB, 0x5000) && vcap_untouched(dev, VCAP_FB + 0x50c0, 0x740)
+                       && vcap_untouched(dev, VCAP_FB + 0x58c0, 0x740));
+    }
+
+    /* 24: a VBI window above every line the decoder sends still ends
+       and sets its status; CAPx_VBI_EN clear sets none; clearing CAPx_EN
+       drops the VBI capture in progress */
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+    memset(dev->svga.vram + VCAP_FB + 0x5000, VCAP_MARK, 0x1000);
+    wr(dev, RAGE128_CAP0_VBI_V_WINDOW, (10u << 16) | 0u);
+    wr(dev, RAGE128_CAP_INT_STATUS, 0xffffffff);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+    vcap_tick(dev, 3);
+    a = rd(dev, RAGE128_CAP_INT_STATUS);
+    b = vcap_untouched(dev, VCAP_FB + 0x5000, 0x1000);
+    wr(dev, RAGE128_CAP0_CONFIG, rd(dev, RAGE128_CAP0_CONFIG) & ~(1u << 13));
+    wr(dev, RAGE128_CAP_INT_STATUS, 0xffffffff);
+    vcap_tick(dev, 3);
+    c = rd(dev, RAGE128_CAP_INT_STATUS) | (rd(dev, RAGE128_CAP0_BUF_STATUS) & 0x400u);
+    wr(dev, RAGE128_CAP0_CONFIG, rd(dev, RAGE128_CAP0_CONFIG) | (1u << 13));
+    vcap_tick(dev, 1);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+    d = rd(dev, RAGE128_CAP0_BUF_STATUS) & 0x400u;
+    vcap_tick(dev, 1);
+    d |= rd(dev, RAGE128_CAP_INT_STATUS);
+    printf("vcap: VBI: empty window %08x untouched %u, VBI_EN clear %08x, stopped %08x\n", a, b, c,
+           d);
+    check_true("vcap: an empty VBI window still raises VBI0 and VBI1", a == 0x30u && b);
+    check_true("vcap: CAPx_VBI_EN clear: no VBI capture", c == 0);
+    check_true("vcap: clearing CAPx_EN drops the VBI capture", d == 0);
+    /* 24b: a unit set to mirror captures no video but still its VBI */
+    wr(dev, RAGE128_CAP0_CONFIG, rd(dev, RAGE128_CAP0_CONFIG) | RAGE128_CAP_MIRROR_EN);
+    wr(dev, RAGE128_CAP_INT_STATUS, 0xffffffff);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+    vcap_tick(dev, 3);
+    a = rd(dev, RAGE128_CAP_INT_STATUS);
+    printf("vcap: VBI with mirroring: status %08x\n", a);
+    check_true("vcap: mirroring leaves VBI capture running", a == 0x30u);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+    wr(dev, RAGE128_CAP_INT_CNTL, 0);
     rage128_vcap_detach(dev, RAGE128_VCAP_LANE_LOW);
 }
 

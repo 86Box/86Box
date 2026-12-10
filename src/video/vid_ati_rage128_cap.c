@@ -32,12 +32,12 @@
  *          storage that reads back what the guide allows.
  *
  *          The model covers the buffer types and modes, the capture
- *          windows, one-shot capture of a field, the YVYU422 and VYUY422
- *          packings with signed chroma, CAPx_BUF_STATUS and the interrupts.
- *          A unit set to downscale, decimate or mirror, or to take a
- *          one-shot frame, or set to a 16-bit port, captures nothing:
- *          those paths are not modeled. VBI and ANC capture are not
- *          modeled either; their registers are storage. Further fields
+ *          windows, one-shot capture of a field, VBI capture, the YVYU422
+ *          and VYUY422 packings with signed chroma, CAPx_BUF_STATUS and
+ *          the interrupts. A unit set to downscale, decimate or mirror,
+ *          or to take a one-shot frame, or set to a 16-bit port, captures
+ *          nothing: those paths are not modeled. ANC capture is not
+ *          modeled either; its registers are storage. Further fields
  *          are stored and read back but change nothing: in CAPx_CONFIG,
  *          CAPx_SOFT_PULL_DOWN_EN, CAPx_VIP_EXTEND_FLAG_EN, FAKE_FIELD_EN
  *          and CAPx_FIELD_START_LINE_DIFF; CAPx_XSHARPNESS, whose filter
@@ -150,12 +150,15 @@ static const uint32_t vcap_wmask[SLOT_COUNT] = {
    8:0 and unit 1 in bits 24:16 (Multimedia Registers: CAP_INT_CNTL,
    CAP_INT_STATUS). Within a unit, bits 3:0 are BUF0, BUF0_EVEN, BUF1 and
    BUF1_EVEN, which are also the buffer pointer numbers 0 to 3 of the
-   buffer table, and bit 6 is the one-shot buffer. */
+   buffer table, bits 5:4 the VBI buffers 0 and 1 and bit 6 the
+   one-shot buffer. */
 #define VCAP_INT_MASK     0x01ff01ffu
 #define VCAP_INT_UNIT     0x000001ffu
+#define VCAP_INT_VBI0     4
 #define VCAP_INT_ONESHOT  6
 #define VID_BUFFER_WMASK  0x00111f1fu /* both water marks, FULL_BUFFER_EN, VID_BUFFER_RESET */
-#define VCAP_VBI_ANC_EN   0x00003000u /* CONFIG: CAPx_ANC_DECODE_EN [12], CAPx_VBI_EN [13] */
+#define VCAP_ANC_EN       (1u << 12) /* CONFIG: CAPx_ANC_DECODE_EN */
+#define VCAP_VBI_EN       (1u << 13) /* CONFIG: CAPx_VBI_EN */
 
 /* CAPx_TRIGGER_R, CAP0_TRIG_CNTL [1:0] (Multimedia Registers: CAP0_TRIG_CNTL). */
 #define TRIG_COMPLETE    0
@@ -188,7 +191,7 @@ static const uint32_t vcap_wmask[SLOT_COUNT] = {
 #define LOG_MIRROR  (1u << 1)
 #define LOG_FRAME1  (1u << 2)
 #define LOG_PORT16  (1u << 3)
-#define LOG_VBI_ANC (1u << 4)
+#define LOG_ANC     (1u << 4)
 #define LOG_TABLE   (1u << 5)
 
 typedef struct vcap_unit_t {
@@ -207,6 +210,10 @@ typedef struct vcap_unit_t {
     int      buf_set;         /* START_BUF_R: 1 = the BUF1 pair */
     int      was_cur_buf;     /* cur_buf and buf_set before the field in */
     int      was_buf_set;     /* progress took them */
+    int      vbi_busy;        /* the VBI part of a field is in progress */
+    int      vbi_lane;        /* byte lane of that field */
+    int      vbi_cur;         /* CAPx_CUR_VBI_BUF: 0 odd, 1 even */
+    int      vbi_pre;         /* CAPx_PRE_VBI_BUF */
     uint32_t logged;
 } vcap_unit_t;
 
@@ -222,13 +229,21 @@ typedef struct vcap_lane_t {
     uint64_t              field_tsc; /* tsc at that field's vertical sync */
 } vcap_lane_t;
 
+/* The timer that ends a unit's VBI capture inside the field. */
+typedef struct vcap_vbi_timer_t {
+    struct rage128_t *dev;
+    int               unit;
+    pc_timer_t        timer;
+} vcap_vbi_timer_t;
+
 typedef struct rage128_vcap_t {
-    mutex_t    *mtx;
-    uint32_t    vid_buffer_control;
-    uint32_t    int_cntl;
-    uint32_t    int_status;
-    vcap_unit_t unit[2];
-    vcap_lane_t lane[2];
+    mutex_t         *mtx;
+    uint32_t         vid_buffer_control;
+    uint32_t         int_cntl;
+    uint32_t         int_status;
+    vcap_unit_t      unit[2];
+    vcap_lane_t      lane[2];
+    vcap_vbi_timer_t vbi[2];
 } rage128_vcap_t;
 
 /* A field to store, taken from the registers when the field ends. */
@@ -478,10 +493,28 @@ vcap_start(rage128_t *dev, rage128_vcap_t *vc, int u, int lane, const rage128_vc
        CAP0_TRIG_CNTL lists both fields without a description; modeled). */
     if (!(un->reg[SLOT_TRIG] & RAGE128_CAP_VSYNC_CLR))
         un->vsync_cnt = (un->vsync_cnt + 1u) & 0xffu;
+    if ((int) ((cfg >> RAGE128_CAP_STREAM_FORMAT_SHIFT) & 3u) != f->format)
+        return;
+    /* CAPx_EN enables VBI capture as well as video capture (Video
+       Capture: Continuous video capture), so a unit with CAPx_VBI_EN set
+       takes the VBI part of every field it sees, in either input mode;
+       ATI's Win98 capture driver runs it beside one-shot video capture.
+       One buffer holds the VBI data of one field (Video Capture: VBI
+       data capture): the odd field goes to CAPx_VBI_ODD_OFFSET with
+       interrupt VBI0, the even field to CAPx_VBI_EVEN_OFFSET with VBI1,
+       the pairing ATI's driver reads them back with (RE: ATI2VXAA.VXD
+       @0x11c765). The scaler and mirroring work on pixels, and nothing
+       documents them acting on the raw VBI samples, so VBI capture
+       runs whatever they are set to (modeled). */
+    if (cfg & VCAP_VBI_EN) {
+        un->vbi_busy = 1;
+        un->vbi_lane = lane;
+        un->vbi_cur  = !f->odd;
+    }
     if (!vcap_takes(un, u, cfg, f))
         return;
-    if (cfg & VCAP_VBI_ANC_EN)
-        vcap_log_once(un, u, LOG_VBI_ANC, "VBI and ANC capture");
+    if (cfg & VCAP_ANC_EN)
+        vcap_log_once(un, u, LOG_ANC, "ANC capture");
 
     if (un->trig == TRIG_PENDING) {
         if (cfg & RAGE128_CAP_ONESHOT_FRAME)
@@ -528,16 +561,22 @@ vcap_start(rage128_t *dev, rage128_vcap_t *vc, int u, int lane, const rage128_vc
     }
 }
 
+/* The lines of a field: 262.5 at 525 lines per frame and 312.5 at 625,
+   which the field period tells apart: 16.7 ms against 20 ms. */
+static double
+vcap_field_lines(double period_us)
+{
+    return (period_us > 18000.0) ? 312.5 : 262.5;
+}
+
 /* Whether the field now on a lane has reached line V_START of a unit's
    capture window. The unit counts lines from the field's vertical sync,
    where the lane's field timer runs (Multimedia Registers:
-   CAP0_V_WINDOW). A field lasts 262.5 lines at 525 lines per frame and
-   312.5 at 625, which the field period tells apart: 16.7 ms against
-   20 ms. */
+   CAP0_V_WINDOW). */
 static int
 vcap_window_open(const vcap_lane_t *ln, uint32_t v_start)
 {
-    double lines = (ln->field.period_us > 18000.0) ? 312.5 : 262.5;
+    double lines = vcap_field_lines(ln->field.period_us);
     double us    = (double) (tsc - ln->field_tsc) * 4294967296.0 / (double) TIMER_USEC;
 
     return us * lines >= (double) v_start * ln->field.period_us;
@@ -697,6 +736,73 @@ vcap_store(rage128_t *dev, const vcap_job_t *j)
     vcap_store_rows(dev, j, f->first_line, f->lines, f->line_bytes, f->stride, f->data);
 }
 
+/* End a unit's VBI capture: store the VBI window of the field now on
+   its lane and raise VBI0 or VBI1. The window takes the lines
+   CAPx_VBI_V_START to CAPx_VBI_V_END of the unit's line count, both
+   included as for the video window (modeled), and
+   CAPx_VBI_H_WIDTH bytes of each from byte CAPx_VBI_H_START (Video
+   Capture: VBI data capture; Multimedia Registers: CAP0_VBI_V_WINDOW,
+   CAP0_VBI_H_WINDOW), of any line the decoder sends there, raw: the
+   packing fields name the video format. No VBI pitch is documented; the
+   lines are packed, H_WIDTH bytes apart (modeled). A window that gets
+   no line from the decoder still ends and sets its status, since the
+   unit counts lines whatever the port carries (modeled). Clearing
+   CAPx_EN or CAPx_VBI_EN before the end drops the VBI capture
+   (modeled); after a CAPx_VBI_EN clear, CAP0_VBI_BUF_STATUS reads busy
+   until that end. Called without the mutex held. */
+static void
+vcap_vbi_end(rage128_t *dev, int u)
+{
+    rage128_vcap_t *vc = dev->vcap;
+    vcap_unit_t    *un = &vc->unit[u];
+    vcap_job_t      j;
+    int             have = 0;
+
+    thread_wait_mutex(vc->mtx);
+    if (un->vbi_busy) {
+        const vcap_lane_t *ln  = &vc->lane[un->vbi_lane];
+        uint32_t           cfg = un->reg[SLOT_CONFIG];
+
+        if (!(un->reg[SLOT_TRIG] & RAGE128_CAP_EN) || !(cfg & VCAP_VBI_EN) || !ln->has_field)
+            un->vbi_busy = 0;
+        else {
+            memset(&j, 0, sizeof(j));
+            j.unit    = u;
+            j.base    = un->reg[un->vbi_cur ? SLOT_VBI_EVEN : SLOT_VBI_ODD];
+            j.v_start = un->reg[SLOT_VBI_V_WINDOW] & 0xfffu;
+            j.v_end   = un->reg[SLOT_VBI_V_WINDOW] >> 16;
+            j.h_start = un->reg[SLOT_VBI_H_WINDOW] & 0xfffu;
+            j.h_width = un->reg[SLOT_VBI_H_WINDOW] >> 16;
+            j.pitch   = j.h_width;
+            j.config  = cfg & ~(RAGE128_CAP_VIDEO_IN_VYUY422 | RAGE128_CAP_SIGNED_UV);
+            j.field   = ln->field;
+            have      = 1;
+        }
+    }
+    thread_release_mutex(vc->mtx);
+    if (!have)
+        return;
+    vcap_store(dev, &j);
+
+    thread_wait_mutex(vc->mtx);
+    if (un->vbi_busy) {
+        un->vbi_busy = 0;
+        un->vbi_pre  = un->vbi_cur;
+        vc->int_status |= 1u << (VCAP_INT_VBI0 + un->vbi_cur + 16 * u);
+        vcap_int_refresh(dev, vc);
+    }
+    thread_release_mutex(vc->mtx);
+    rage128_gen_int_update(dev);
+}
+
+static void
+vcap_vbi_timer(void *priv)
+{
+    vcap_vbi_timer_t *t = (vcap_vbi_timer_t *) priv;
+
+    vcap_vbi_end(t->dev, t->unit);
+}
+
 /* One field boundary on a lane: finish, then start. */
 void
 rage128_vcap_field_tick(rage128_t *dev, int lane)
@@ -711,6 +817,21 @@ rage128_vcap_field_tick(rage128_t *dev, int lane)
 
     if (!ln->source)
         return;
+
+    /* A VBI window that reaches the end of the field ends with it; so
+       does one whose timer has not run, as in a host that calls this
+       without running timers. */
+    for (int u = 0; u < 2; u++) {
+        int pend;
+
+        thread_wait_mutex(vc->mtx);
+        pend = vc->unit[u].vbi_busy && vc->unit[u].vbi_lane == lane;
+        thread_release_mutex(vc->mtx);
+        if (pend) {
+            timer_disable(&vc->vbi[u].timer);
+            vcap_vbi_end(dev, u);
+        }
+    }
 
     /* The field that has just ended goes to memory. */
     thread_wait_mutex(vc->mtx);
@@ -787,8 +908,23 @@ rage128_vcap_field_tick(rage128_t *dev, int lane)
     ln->has_field = have;
     ln->field_tsc = tsc;
     if (have)
-        for (int u = 0; u < 2; u++)
+        for (int u = 0; u < 2; u++) {
+            vcap_unit_t *un = &vc->unit[u];
+            double       end;
+
             vcap_start(dev, vc, u, lane, &f);
+            /* The VBI interrupt comes "at the end of VBI capture in
+               each field" (Video Capture: VBI data capture), long
+               before the field's buffer interrupt; the capture ends
+               when the line after CAPx_VBI_V_END starts (modeled). */
+            if (!un->vbi_busy || un->vbi_lane != lane)
+                continue;
+            end = (double) ((un->reg[SLOT_VBI_V_WINDOW] >> 16) + 1u);
+            if (end < vcap_field_lines(f.period_us))
+                timer_set_delay_u64(&vc->vbi[u].timer,
+                                    (uint64_t) (end * f.period_us / vcap_field_lines(f.period_us)
+                                                * (double) TIMER_USEC));
+        }
     thread_release_mutex(vc->mtx);
 
     timer_set_delay_u64(&ln->timer, (uint64_t) (f.period_us * (double) TIMER_USEC));
@@ -830,9 +966,12 @@ rage128_vcap_detach(rage128_t *dev, int lane)
         return;
     timer_disable(&ln->timer);
     thread_wait_mutex(vc->mtx);
-    for (int u = 0; u < 2; u++)
+    for (int u = 0; u < 2; u++) {
         if (vc->unit[u].busy && vc->unit[u].lane == (lane & 1))
             vc->unit[u].busy = 0;
+        if (vc->unit[u].vbi_busy && vc->unit[u].vbi_lane == (lane & 1))
+            vc->unit[u].vbi_busy = 0;
+    }
     ln->source    = NULL;
     ln->priv      = NULL;
     ln->has_field = 0;
@@ -857,21 +996,24 @@ vcap_decode(uint32_t off, int *u, int *slot)
     return *slot != SLOT_NONE;
 }
 
-/* Register reads. TRIG_CNTL reads CAPx_TRIGGER_R in [1:0] and CAPx_VSYNC_CNT
-   in [15:8] with the stored bits. CONFIG reads START_BUF_R in bit 2: the
-   buffer pair of the last field started, 0 for BUF0 and BUF0_EVEN, 1 for
-   BUF1 and BUF1_EVEN (the guide gives the two values only; modeled).
-   START_BUF_W, bit 3, is write-only; what it reads is not documented,
-   and it reads back the value written (modeled).
-   CAPx_BUF_STATUS reads the previous and current buffer pointers, the
-   previous and current field and, in bit 30, whether a field is being
-   captured (Multimedia Registers: CAP0_BUF_STATUS). The supplement
-   gives no polarity for the field bits; they read 1 for an odd field,
-   as CAPx_TEST_VID_FIELD does (modeled). The VBI and ANC buffer bits
-   read 0 and done. DEBUG's read-only position counters read 0: the
-   model does not track the position inside a field. VID_BUFFER_CONTROL
-   reads its buffers empty, because the engine stores a field without
-   holding data in them (RRG: VID_BUFFER_CONTROL, p. 3-222 / PDF 240). */
+/* Register reads. TRIG_CNTL reads CAPx_TRIGGER_R in [1:0] and
+   CAPx_VSYNC_CNT in [15:8] with the stored bits. CONFIG reads
+   START_BUF_R in bit 2: the buffer pair of the last field started, 0 for
+   BUF0 and BUF0_EVEN, 1 for BUF1 and BUF1_EVEN (the guide gives the two
+   values only; modeled). START_BUF_W, bit 3, is write-only; what it
+   reads is not documented, and it reads back the value written
+   (modeled). CAPx_BUF_STATUS reads the previous and current buffer
+   pointers, the previous and current field and, in bit 30, whether a
+   field is being captured (Multimedia Registers: CAP0_BUF_STATUS). The
+   supplement gives no polarity for the field bits; they read 1 for an
+   odd field, as CAPx_TEST_VID_FIELD does (modeled). The VBI bits read
+   the buffer of the last VBI capture finished and the one started, 0 for
+   the odd field's and 1 for the even field's (modeled), and busy while
+   one is in progress. The ANC buffer bits read 0 and done. DEBUG's
+   read-only position counters read 0: the model does not track the
+   position inside a field. VID_BUFFER_CONTROL reads its buffers empty,
+   because the engine stores a field without holding data in them (RRG:
+   VID_BUFFER_CONTROL, p. 3-222 / PDF 240). */
 int
 rage128_vcap_reg_read(rage128_t *dev, uint32_t off, uint32_t *val)
 {
@@ -905,7 +1047,8 @@ rage128_vcap_reg_read(rage128_t *dev, uint32_t off, uint32_t *val)
             case SLOT_BUF_STATUS:
                 *val = (uint32_t) un->pre_buf | ((uint32_t) un->cur_buf << 2)
                     | ((uint32_t) un->pre_field << 4) | ((uint32_t) un->cur_field << 6)
-                    | ((uint32_t) un->busy << 30);
+                    | ((uint32_t) un->vbi_pre << 8) | ((uint32_t) un->vbi_cur << 9)
+                    | ((uint32_t) un->vbi_busy << 10) | ((uint32_t) un->busy << 30);
                 break;
             default:
                 *val = un->reg[slot];
@@ -919,21 +1062,22 @@ rage128_vcap_reg_read(rage128_t *dev, uint32_t off, uint32_t *val)
 /* Register writes, merged by byte mask into the documented fields.
 
    TRIG_CNTL: clearing CAPx_EN stops the unit at once; a field in
-   progress is dropped, a waiting trigger is canceled and continuous
-   capture looks for its start field again when the unit is next
-   enabled (modeled). TRIGGER_W written as 1 requests a one-shot capture
-   of the next field when no capture is pending or in progress ("1 =
-   capture next field/frame"); written as 0 it has no effect
-   (Multimedia Registers: CAP0_TRIG_CNTL); with the unit already
-   enabled, a field whose capture window has not opened yet is that
-   next field (see vcap_trigger_now); in one-shot input mode the next
-   field of the START_FIELD parity (see vcap_start). The supplement's sample code
-   programs CAPx_ONESHOT_BUF_OFFSET even for continuous capture, "otherwise
-   enabling TRIG_CNTL will write to this buffer pointer as well" (Video
-   Capture: Continuous video capture), and GATOS enables continuous
-   capture with TRIGGER_W and CAPx_EN in one write (GATOS xf86-video-ati
-   r128_video.c R128PutVideo): such a write also takes one field into
-   the one-shot buffer. CAPx_VSYNC_CLR set clears CAPx_VSYNC_CNT.
+   progress and its VBI capture are dropped, a waiting trigger is
+   canceled and continuous capture looks for its start field again when
+   the unit is next enabled (modeled). TRIGGER_W written as 1 requests a
+   one-shot capture of the next field when no capture is pending or in
+   progress ("1 = capture next field/frame"); written as 0 it has no
+   effect (Multimedia Registers: CAP0_TRIG_CNTL); with the unit already
+   enabled, a field whose capture window has not opened yet is that next
+   field (see vcap_trigger_now); in one-shot input mode the next field of
+   the START_FIELD parity (see vcap_start). The supplement's sample code
+   programs CAPx_ONESHOT_BUF_OFFSET even for continuous capture,
+   "otherwise enabling TRIG_CNTL will write to this buffer pointer as
+   well" (Video Capture: Continuous video capture), and GATOS enables
+   continuous capture with TRIGGER_W and CAPx_EN in one write (GATOS
+   xf86-video-ati r128_video.c R128PutVideo): such a write also takes one
+   field into the one-shot buffer. CAPx_VSYNC_CLR set clears
+   CAPx_VSYNC_CNT.
 
    CAP_INT_STATUS: each _AK bit written as 1 clears its status bit
    (Multimedia Registers: CAP_INT_STATUS). INTA is re-evaluated after
@@ -980,9 +1124,10 @@ rage128_vcap_reg_write(rage128_t *dev, uint32_t off, uint32_t val, uint32_t mask
         un->reg[slot] = ((old & ~mask) | (val & mask)) & vcap_wmask[slot];
         if (slot == SLOT_TRIG) {
             if ((old & RAGE128_CAP_EN) && !(un->reg[slot] & RAGE128_CAP_EN)) {
-                un->busy    = 0;
-                un->trig    = TRIG_COMPLETE;
-                un->started = 0;
+                un->busy     = 0;
+                un->vbi_busy = 0;
+                un->trig     = TRIG_COMPLETE;
+                un->started  = 0;
             } else if (!(old & RAGE128_CAP_EN) && (un->reg[slot] & RAGE128_CAP_EN))
                 un->started = 0;
             if ((mask & val & RAGE128_CAP_TRIGGER) && un->trig == TRIG_COMPLETE) {
@@ -1003,8 +1148,8 @@ rage128_vcap_reg_write(rage128_t *dev, uint32_t off, uint32_t val, uint32_t mask
    both directions (Multimedia Registers: CAP0_CONFIG,
    CAP0_DWNSC_XRATIO) and VID_BUFFER_CONTROL with both water marks 1
    (RRG: VID_BUFFER_CONTROL, p. 3-222 / PDF 240). Fields in progress
-   are dropped. The decoders wired to the port belong to the board and
-   stay attached. */
+   and VBI captures are dropped. The decoders wired to the port belong
+   to the board and stay attached. */
 void
 rage128_vcap_reset(rage128_t *dev)
 {
@@ -1033,6 +1178,11 @@ rage128_vcap_init(rage128_t *dev)
 {
     dev->vcap      = calloc(1, sizeof(rage128_vcap_t));
     dev->vcap->mtx = thread_create_mutex();
+    for (int u = 0; u < 2; u++) {
+        dev->vcap->vbi[u].dev  = dev;
+        dev->vcap->vbi[u].unit = u;
+        timer_add(&dev->vcap->vbi[u].timer, vcap_vbi_timer, &dev->vcap->vbi[u], 0);
+    }
 }
 
 void
@@ -1042,6 +1192,8 @@ rage128_vcap_close(rage128_t *dev)
         return;
     rage128_vcap_detach(dev, RAGE128_VCAP_LANE_LOW);
     rage128_vcap_detach(dev, RAGE128_VCAP_LANE_HIGH);
+    for (int u = 0; u < 2; u++)
+        timer_disable(&dev->vcap->vbi[u].timer);
     thread_close_mutex(dev->vcap->mtx);
     free(dev->vcap);
     dev->vcap = NULL;
