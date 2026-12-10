@@ -40,6 +40,7 @@
 #define PC98_KANJI_X04_PATH       "roms/machines/pc9801/24256c-x04.bin"
 #define PC9821AP2_BACKUP_RAM_FILE "pc9821ap2_sram.nvr"
 #define PC9801BX4_BACKUP_RAM_FILE "pc9801bx4_sram.nvr"
+#define PC9821XE10_BACKUP_RAM_FILE "pc9821xe10_sram.nvr"
 #define PC9821AP2_MEMSW_FILE      "pc9821ap2_memsw.nvr"
 #define PC98_MEMSW_FILE           "pc98_memsw.nvr"
 
@@ -2097,9 +2098,21 @@ pc9821ap2_available(void)
 }
 
 static int
+pc98_fonts_available(void)
+{
+    return pc98_rom_has_size(PC98_FONT_PATH, PC98_FONT_DUMP_SIZE) && pc98_rom_has_size(PC98_KANJI_X01_PATH, 0x8000u) && pc98_rom_has_size(PC98_KANJI_X02_PATH, 0x8000u) && pc98_rom_has_size(PC98_KANJI_X03_PATH, 0x8000u) && pc98_rom_has_size(PC98_KANJI_X04_PATH, 0x8000u);
+}
+
+static int
 pc98_bx4_available(void)
 {
-    return pc9801_video_firmware_available_for_model(PC98_MODEL_BX4);
+    return pc98_bx4_banks_available(PC98_VARIANT_BX4) && pc98_fonts_available();
+}
+
+static int
+pc98_xe10_available(void)
+{
+    return pc98_bx4_banks_available(PC98_VARIANT_XE10) && pc98_fonts_available();
 }
 
 /* The NVR file of a model's battery-backed CG backup RAM, or NULL. */
@@ -2109,7 +2122,7 @@ pc98_backup_ram_file(pc98_model_t model)
     if (model == PC98_MODEL_AP2)
         return PC9821AP2_BACKUP_RAM_FILE;
     if (model == PC98_MODEL_BX4)
-        return PC9801BX4_BACKUP_RAM_FILE;
+        return (pc98_board_variant == PC98_VARIANT_XE10) ? PC9821XE10_BACKUP_RAM_FILE : PC9801BX4_BACKUP_RAM_FILE;
     return NULL;
 }
 
@@ -2401,7 +2414,8 @@ pc98_init(const device_t *info)
 
     /* The BX4's GD5430 sits on the FAAh/FABh registers too, so a C-Bus WAB
      * replaces it rather than sharing those ports. */
-    if ((d->core.model == PC98_MODEL_BX4) && !pc98_wab_enabled && device_get_config_int("onboard_gd5430"))
+    if ((d->core.model == PC98_MODEL_BX4) && (pc98_board_variant == PC98_VARIANT_BX4) && !pc98_wab_enabled &&
+        device_get_config_int("onboard_gd5430"))
         d->onboard_gd5430 = device_add(&pc98_gd5430_onboard_device);
 
     if (d->core.model == PC98_MODEL_AP2 && !pc98_wab_enabled && device_get_config_int("onboard_s3")) {
@@ -2577,6 +2591,31 @@ const device_t pc9801bx4_video_device = {
     .speed_changed = pc98_speed_changed,
     .force_redraw  = pc98_force_redraw,
     .config        = pc9801bx4_video_config
+};
+
+/* The PC-9821Xe10 runs the BX4 firmware on a board without a PCI bus or the
+ * onboard GD5430 (MiSTer PC-9821 core, docs/user/hardware.md); a C-bus
+ * window accelerator can still be fitted. */
+static const device_config_t pc9821xe10_video_config[] = {
+    { .name        = "linear_line_doubling",
+      .description = "Linear interpolation (200-line graphics)",
+      .type        = CONFIG_BINARY,
+      .default_int = 0 },
+    { .name = "", .type = CONFIG_END }
+};
+
+const device_t pc9821xe10_video_device = {
+    .name          = "NEC PC-9821Xe10 graphics (experimental)",
+    .internal_name = "pc9821xe10_video",
+    .flags         = DEVICE_ONBOARD,
+    .local         = PC98_MODEL_BX4,
+    .init          = pc98_init,
+    .close         = pc98_close,
+    .reset         = pc98_reset,
+    .available     = pc98_xe10_available,
+    .speed_changed = pc98_speed_changed,
+    .force_redraw  = pc98_force_redraw,
+    .config        = pc9821xe10_video_config
 };
 
 /* The DA is VX-class video: dual GDC, GRCG and EGC, 640x400.  What differs

@@ -2909,7 +2909,7 @@ static char *
 pc98_sdip_filename(pc98_model_t model)
 {
     switch (model) {
-        case PC98_MODEL_BX4: return "pc9801bx4.sdip";
+        case PC98_MODEL_BX4: return (pc98_board_variant == PC98_VARIANT_XE10) ? "pc9821xe10.sdip" : "pc9801bx4.sdip";
         case PC98_MODEL_DA:  return "pc9801da.sdip";
         case PC98_MODEL_AP2: return "pc9821ap2.sdip";
         default:            return "pc9801vx.sdip";
@@ -3252,7 +3252,7 @@ pc98_bx4_cpu_mode_out(uint16_t port, uint8_t val, void *priv)
         pc98_cpu_reset_out(port, 0x00, priv);
 }
 
-/* BX4 063Dh, a read-only board strap.  The firmware reads two bits:
+/* BX4-family 063Dh, a read-only board strap.  The firmware reads two bits:
  *   - Bit 1 places the IDE BIOS's work at E600h or E800h, and is read only
  *     in hi-res mode (bank 3 offset 0B4Eh); the BX4 is a normal-mode
  *     machine, so it reads 0.
@@ -3264,15 +3264,21 @@ pc98_bx4_cpu_mode_out(uint16_t port, uint8_t val, void *priv)
  *     stock BX4 is an i486DX2-66 board, which would then name its own CPU a
  *     DX4 at 100 MHz, so on the BX4 it reads 0; the ITF still recognizes a
  *     DX4 (0480h) or a DX4 OverDrive (1480h, F800:41A9) without it.
- * Undecoded, 063Dh read FFh.  The other bits are not read and stay 1. */
-#define PC98_BX4_STRAP 0xbdu
+ * The PC-9821Xe10 runs the same firmware with the bit set: the MiSTer
+ * PC-9821 core measured 063Dh = ECh on one (docs/probes/PORTS.TXT), and its
+ * CPU, an Am486DX4, resets with signature 0432h and has no CPUID
+ * (docs/z486-local-patch.md), which is why the ITF needs the strap to call
+ * it a DX4.  Undecoded, 063Dh read FFh.  On the BX4 the bits the firmware
+ * does not read stay 1. */
+#define PC98_BX4_STRAP  0xbdu
+#define PC98_XE10_STRAP 0xecu
 
 static uint8_t
 pc98_bx4_strap_in(uint16_t port, void *priv)
 {
     (void) port;
     (void) priv;
-    return PC98_BX4_STRAP;
+    return (pc98_board_variant == PC98_VARIANT_XE10) ? PC98_XE10_STRAP : PC98_BX4_STRAP;
 }
 
 /* BX4 18F0h (index) / 18F2h (data), 16-bit registers.  There is no NEC
@@ -3725,17 +3731,17 @@ pc98_cpu_reset_out(uint16_t port, uint8_t val, void *priv)
     flushmmucache();
 }
 
-/* Whether the onboard IDE interface (IDE board 0, channels 0 and 1 in 86Box's
- * numbering: master and slave of the BX4's first IDE channel) has a device. */
+/* Whether bank 0 or 1 of the onboard IDE interface (IDE board 0 or 1: 86Box
+ * channels 0-1 or 2-3, a bank's master and slave) has a device. */
 static int
-pc98_onboard_ide_present(void)
+pc98_onboard_ide_present(unsigned bank)
 {
     for (int i = 0; i < HDD_NUM; i++) {
-        if ((hdd[i].bus_type == HDD_BUS_IDE) && (hdd[i].ide_channel < 2))
+        if ((hdd[i].bus_type == HDD_BUS_IDE) && ((hdd[i].ide_channel >> 1) == bank))
             return 1;
     }
     for (int i = 0; i < CDROM_NUM; i++) {
-        if ((cdrom[i].bus_type == CDROM_BUS_ATAPI) && (cdrom[i].ide_channel < 2))
+        if ((cdrom[i].bus_type == CDROM_BUS_ATAPI) && ((cdrom[i].ide_channel >> 1) == bank))
             return 1;
     }
     return 0;
@@ -3747,13 +3753,21 @@ pc98_cpu_itf_in(uint16_t port, void *priv)
     const pc98_mb_t *d = (const pc98_mb_t *) priv;
     (void) port;
 
-    /* BX4: bits 5 and 6 are active-low IDE presence for the two IDE channels.
-     * ITF F800:19DA turns them into the IDE BIOS's drive mask (bit 5 -> mask
-     * bit 0, channel 0; bit 6 -> mask bit 2, channel 1) and F800:0207 skips
-     * the IDE BIOS shadow copy when both are set.  Only channel 0 is
-     * decoded here (the 0432h channel select is not), so bit 6 reads 1. */
-    if (d->model == PC98_MODEL_BX4)
-        return pc98_onboard_ide_present() ? 0x40 : 0x60;
+    /* BX4: bits 5 and 6 are active-low drive presence for the two IDE banks
+     * (0432h).  ITF F800:19DF turns them into the IDE BIOS's drive bitmap
+     * (bit 5 -> bit 0, bank 0's master; bit 6 -> bit 2, bank 1's master) and
+     * F800:0207 skips the IDE BIOS shadow copy when both are set.  The
+     * firmware reads no other bit.  The MiSTer PC-9821 core measured the
+     * PC-9821Xe10's byte as 89h with both banks fitted, A9h, C9h and E9h
+     * without the first, the second or either. */
+    if (d->model == PC98_MODEL_BX4) {
+        uint8_t val = (pc98_board_variant == PC98_VARIANT_XE10) ? 0x89 : 0x00;
+        if (!pc98_onboard_ide_present(0))
+            val |= 0x20;
+        if (!pc98_onboard_ide_present(1))
+            val |= 0x40;
+        return val;
+    }
 
     return 0x40;
 }
@@ -4193,6 +4207,17 @@ pc98_mb_init(const device_t *info)
             board |= PC9861K_CFG(1, machine_get_config_int("pc9861k_ch3_irq"), machine_get_config_int("pc9861k_ch3_baud"));
         if (board != 0)
             device_add_params(&pc9861k_device, (void *) (uintptr_t) board);
+    }
+
+    /* The PC-9821Xe10's 2nd CCU, on the COM4 slot: a 16550 at 238h-23Fh on
+     * INT1 (IRQ 5).  Its ITF programs that UART (F800:42BB: LCR 80h, divisor
+     * 0060h, LCR, MCR, IER), and SETUP refuses the 2nd CCU while the built-in
+     * sound uses INT1 (MiSTer PC-9821 core, docs/bios-setup.md, BANK3@206Fh).
+     * The BX4's strap hides it, so the BX4 has none. */
+    if ((d->model == PC98_MODEL_BX4) && (pc98_board_variant == PC98_VARIANT_XE10) && com_ports[3].enabled) {
+        serial_set_next_inst(3); /* the COM4 slot, not the 8251's COM1 */
+        serial_t *ccu2 = device_add_inst(&ns16550_device, 4);
+        serial_setup(ccu2, 0x0238, 5);
     }
 
     /* Genuine PC-98 interrupt/DMA decoders.  These functions are supplied by

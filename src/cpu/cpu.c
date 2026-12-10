@@ -585,6 +585,14 @@ cpu_is_eligible(const cpu_family_t *cpu_family, int cpu, int machine)
             return 0;
     }
 
+    if (machine_s->init == machine_pc9821xe10_init) {
+        /* The measured PC-9821Xe10's CPU is an Am486DX4 (reset signature
+         * 0432h, no CPUID), which the firmware's 063Dh strap turns into a
+         * DX4 at 100 MHz. */
+        if (strcmp(cpu_family->internal_name, "am486dx4") || (cpu_s->rspeed != 100000000) || (cpu_s->multi != 3.0))
+            return 0;
+    }
+
     /* Full override. */
     if (allow_override && cpu_override > 1)
         return 1;

@@ -21,8 +21,10 @@
 const device_t fdc_pc98_device        = { 0 };
 const device_t pc9801_video_device    = { 0 };
 const device_t pc9801bx4_video_device = { 0 };
+const device_t pc9821xe10_video_device = { 0 };
 const device_t pc9821ap2_video_device = { 0 };
 const device_t ide_pc9821ap_device   = { 0 };
+const device_t ide_pc9801bx4_device  = { 0 };
 const device_t pc98_86_internal_device = { 0 };
 int
 machine_pc9801vx_init(const machine_t *m)
@@ -32,6 +34,12 @@ machine_pc9801vx_init(const machine_t *m)
 }
 int
 machine_pc9801bx4_init(const machine_t *m)
+{
+    (void) m;
+    return 0;
+}
+int
+machine_pc9821xe10_init(const machine_t *m)
 {
     (void) m;
     return 0;
@@ -121,7 +129,15 @@ static fixture_t files[] = {
     { "roms/machines/pc9801bx4/PC98BANK7.BIN",                       0x8000,  18, 0 },
     { "roms/machines/pc9821ap2/phd0104.rom",                          0x80000, 19, 0 },
     { "roms/machines/pc9821ap2/itf.rom",                              0x8000,  20, 0 },
-    { "roms/machines/pc9821ap2/bios.rom",                             0x18000, 21, 0 }
+    { "roms/machines/pc9821ap2/bios.rom",                             0x18000, 21, 0 },
+    { "roms/machines/pc9821xe10/BANK0.BIN",                          0x8000,  22, 0 },
+    { "roms/machines/pc9821xe10/BANK1.BIN",                          0x8000,  23, 0 },
+    { "roms/machines/pc9821xe10/BANK2.BIN",                          0x8000,  24, 0 },
+    { "roms/machines/pc9821xe10/BANK3.BIN",                          0x8000,  25, 0 },
+    { "roms/machines/pc9821xe10/BANK4.BIN",                          0x8000,  26, 0 },
+    { "roms/machines/pc9821xe10/BANK5.BIN",                          0x8000,  27, 0 },
+    { "roms/machines/pc9821xe10/BANK6.BIN",                          0x8000,  28, 0 },
+    { "roms/machines/pc9821xe10/BANK7.BIN",                          0x8000,  29, 0 }
 };
 static uint8_t
 pattern(unsigned seed, unsigned pos)
@@ -250,6 +266,47 @@ test_bx4_cpus(void)
         }
     }
     cpu_override = 0;
+}
+
+/* The Xe10 runs the BX4 firmware with its own Am486DX4 at 100 MHz. */
+static void
+test_xe10_profile(void)
+{
+    CHECK(!strcmp(machines[2].internal_name, "pc9821xe10"));
+    CHECK(machines[2].init == machine_pc9821xe10_init);
+    CHECK(machines[2].vid_device == &pc9821xe10_video_device);
+    CHECK(machines[2].ide_device == &ide_pc9801bx4_device);
+    CHECK(machines[2].device == &pc9821xe10_device);
+    CHECK(!(machines[2].flags & MACHINE_PCI_INTERNAL));
+    for (const cpu_family_t *f = cpu_families; f->package; f++) {
+        int family_allowed = 0;
+        for (unsigned c = 0; f->cpus[c].cpu_type; c++) {
+            const CPU *p  = &f->cpus[c];
+            const int  ok = !strcmp(f->internal_name, "am486dx4") && p->rspeed == 100000000 && p->multi == 3.0;
+            CHECK(cpu_is_eligible(f, c, 2) == ok);
+            family_allowed |= ok;
+        }
+        CHECK(cpu_family_is_eligible(f, 2) == family_allowed);
+    }
+
+    /* Each board's set is found under its own names, and only there. */
+    for (unsigned n = 0; n < sizeof(files) / sizeof(files[0]); n++)
+        files[n].present = 0;
+    for (unsigned n = 18; n < 26; n++) /* seeds 22-29 */
+        files[n].present = 1;
+    CHECK(pc98_bx4_banks_available(PC98_VARIANT_XE10));
+    CHECK(!pc98_bx4_banks_available(PC98_VARIANT_BX4));
+    pc98_board_variant = PC98_VARIANT_XE10;
+    uint8_t *banks = pc98_bx4_banks_load();
+    CHECK(banks != NULL);
+    if (banks) {
+        CHECK(banks[0] == pattern(22, 0) && banks[7 * 0x8000 + 0x7fff] == pattern(29, 0x7fff));
+        free(banks);
+    }
+    pc98_board_variant = PC98_VARIANT_BX4;
+    CHECK(pc98_bx4_banks_load() == NULL);
+    for (unsigned n = 18; n < 26; n++)
+        files[n].present = 0;
 }
 
 #endif
@@ -521,8 +578,9 @@ main(void)
     test_cpus();
     test_cpu_upgrades();
 #ifdef PC98_EXPERIMENTAL
-    CHECK(sizeof(machines) / sizeof(machines[0]) == 4);
+    CHECK(sizeof(machines) / sizeof(machines[0]) == 5);
     test_bx4_cpus();
+    test_xe10_profile();
 #else
     CHECK(sizeof(machines) / sizeof(machines[0]) == 3);
 #endif

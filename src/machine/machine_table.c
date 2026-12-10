@@ -12910,9 +12910,63 @@ const machine_t machines[] = {
         .net_device               = NULL,
         /* The ITF tests the onboard IDE work RAM (F800:1BF2: 1E8Eh <- 81h,
            then DA000h..DBFFFh written and compared) and halts with MEMORY
-           ERROR when it is missing. */
-        .ide_device               = &ide_pc9821ap_device,
+           ERROR when it is missing.  Two banks behind 0432h. */
+        .ide_device               = &ide_pc9801bx4_device,
         .aliases = { "PC-9801BX4", "PC98BX4", "" }
+    },
+    /* The BX4's firmware on the PC-9821Xe10 board: no PCI bus, no onboard
+       GD5430, the 063Dh strap set, a 2nd CCU (COM4).  The PMC and the
+       built-in sound are not implemented. */
+    {
+        .name              = "[C-BUS] NEC PC-9821Xe10",
+        .internal_name     = "pc9821xe10",
+        .type              = MACHINE_TYPE_SOCKET3,
+        .chipset           = MACHINE_CHIPSET_PROPRIETARY,
+        .init              = machine_pc9821xe10_init,
+        .p1_handler        = NULL,
+        .gpio_handler      = NULL,
+        .available_flag    = MACHINE_AVAILABLE,
+        .gpio_acpi_handler = NULL,
+        .cpu               = {
+            .package = CPU_PKG_SOCKET3,
+            .block = CPU_BLOCK_NONE,
+            .min_bus = 33333333,
+            .max_bus = 33333333,
+            .min_voltage = 0,
+            .max_voltage = 0,
+            .min_multi = 2,
+            .max_multi = 3
+        },
+        .bus_flags = MACHINE_PC98,
+        .flags = MACHINE_VIDEO_FIXED | MACHINE_KEYBOARD | MACHINE_FDC | MACHINE_MOUSE | MACHINE_LPT_PRI,
+        .ram       = {
+            .min  = 2048,
+            .max  = 65536,
+            .step = 2048
+        },
+        .nvrmask                  = 0,
+        .jumpered_ecp_dma         = 0,
+        .default_jumpered_ecp_dma = -1,
+        .kbc_device               = NULL,
+        .kbc_params               = 0x00000000,
+        .nvr_device               = NULL,
+        .nvr_params               = 0x00000000,
+        .sio_device               = NULL,
+        .sio_params               = 0x00000000,
+        .kbc_p1                   = 0xff,
+        .gpio                     = 0xffffffff,
+        .gpio_acpi                = 0xffffffff,
+        .device                   = &pc9821xe10_device,
+        .kbd_device               = NULL,
+        .fdc_device               = &fdc_pc98_device,
+        .vid_device               = &pc9821xe10_video_device,
+        .snd_device               = NULL,
+        .net_device               = NULL,
+        /* The ITF tests the onboard IDE work RAM (F800:1BF2: 1E8Eh <- 81h,
+           then DA000h..DBFFFh written and compared) and halts with MEMORY
+           ERROR when it is missing.  Two banks behind 0432h. */
+        .ide_device               = &ide_pc9801bx4_device,
+        .aliases = { "PC-9821XE10", "PC98XE10", "" }
     },
 #endif
 

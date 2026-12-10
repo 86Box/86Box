@@ -407,10 +407,36 @@ pc98_ipl_window_offset(uint32_t addr)
     return UINT32_MAX;
 }
 
+pc98_board_variant_t pc98_board_variant = PC98_VARIANT_BX4;
+
+/* The BX4 set keeps the dump author's file names (getitf98's PC98BANKn.BIN);
+ * the Xe10 set uses the BANKn.BIN names the MiSTer PC-9821 core's pack builder
+ * takes from an Xe10 dump. */
+static void
+pc98_bx4_variant_bank_path(pc98_board_variant_t variant, unsigned bank, char *path, size_t len)
+{
+    if (variant == PC98_VARIANT_XE10)
+        snprintf(path, len, "roms/machines/pc9821xe10/BANK%u.BIN", bank);
+    else
+        snprintf(path, len, "roms/machines/pc9801bx4/PC98BANK%u.BIN", bank);
+}
+
 static void
 pc98_bx4_bank_path(unsigned bank, char *path, size_t len)
 {
-    snprintf(path, len, "roms/machines/pc9801bx4/PC98BANK%u.BIN", bank);
+    pc98_bx4_variant_bank_path(pc98_board_variant, bank, path, len);
+}
+
+int
+pc98_bx4_banks_available(pc98_board_variant_t variant)
+{
+    char path[PC98_ROM_PATH_MAX];
+    for (unsigned bank = 0; bank < 8; bank++) {
+        pc98_bx4_variant_bank_path(variant, bank, path, sizeof(path));
+        if (!pc98_rom_has_size(path, PC98_BX4_BANK_SIZE))
+            return 0;
+    }
+    return 1;
 }
 
 int
@@ -424,13 +450,7 @@ pc98_ipl_available_for_model(pc98_model_t model)
         return pc98_da_ipl_available();
     if (model != PC98_MODEL_BX4)
         return 0;
-    char path[PC98_ROM_PATH_MAX];
-    for (unsigned bank = 0; bank < 8; bank++) {
-        pc98_bx4_bank_path(bank, path, sizeof(path));
-        if (!pc98_rom_has_size(path, PC98_BX4_BANK_SIZE))
-            return 0;
-    }
-    return 1;
+    return pc98_bx4_banks_available(pc98_board_variant);
 }
 
 uint8_t *

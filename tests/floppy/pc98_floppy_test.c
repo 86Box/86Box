@@ -283,6 +283,9 @@ pc9801_video_set_display_freq(void *priv, uint8_t freq)
     (void) priv;
     (void) freq;
 }
+pc98_board_variant_t pc98_board_variant = PC98_VARIANT_BX4;
+hard_disk_t          hdd[HDD_SLOTS];   /* no disks or drives configured */
+cdrom_t              cdrom[CDROM_NUM];
 static int cg_backup_line = -1;
 void
 pc9801_video_set_cg_backup(void *priv, int select)
@@ -1425,6 +1428,15 @@ test_bx4_reset_latches(void)
     pc98_bx4_cfg_outw(0x18f2, 0x0001, &b);
     pc98_mb_reset(&b);
     CHECK(cg_backup_line == 0 && pc98_bx4_cfg_inw(0x18f0, &b) == 0);
+
+    /* F0h and the 063Dh strap per board, with no IDE device configured:
+     * the Xe10 values are the MiSTer core's measurements. */
+    CHECK(pc98_cpu_itf_in(0xf0, &b) == 0x60);
+    CHECK(pc98_bx4_strap_in(0x63d, &b) == 0xbd);
+    pc98_board_variant = PC98_VARIANT_XE10;
+    CHECK(pc98_cpu_itf_in(0xf0, &b) == 0xe9);
+    CHECK(pc98_bx4_strap_in(0x63d, &b) == 0xec);
+    pc98_board_variant = PC98_VARIANT_BX4;
 
     /* Other models keep NEC's normal-mode MSK at power-on. */
     b.model = PC98_MODEL_VX;
