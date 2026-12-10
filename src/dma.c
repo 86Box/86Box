@@ -126,6 +126,16 @@ static int dma_xt8237_mem_to_mem(void);
 static void dma_pc98_adjust_page(int channel, uint32_t old_ac);
 static void dma_pc98_bus_occupancy(int channel);
 
+/* Forget the PC-98 address-phase latch (S1 can be skipped only while the
+   same channel keeps the same A8-A15) when the controller leaves the state
+   that made it valid. Used by both the 8237 and legacy paths. */
+static void
+dma_pc98_release_address(int channel)
+{
+    if (IS_ARCH(machine, MACHINE_PC98) && (dma_xt8237.pc98_bus_channel == channel))
+        dma_xt8237.pc98_address_valid = 0;
+}
+
 /* Persistent override for machines where the usual is286-driven AT/XT DMA
    detection is wrong: a genuine single-8237 XT board paired with a 286-or-
    higher accelerator CPU (e.g. the Intel Inboard 386/PC on a stock 5150/
@@ -868,6 +878,7 @@ dma_count_out(int channel)
 
     dma_sw_req &= ~(1 << channel); /* TC clears the channel's software request */
     dma_stat |= (1 << channel);
+    dma_pc98_release_address(channel);
 
     if (dma_chaining(channel)) {
         /* A buffer has expired. Bit 4 chose how the CPU is told, so it can
@@ -1460,6 +1471,8 @@ dma_write_legacy(uint16_t addr, uint8_t val, UNUSED(void *priv))
 
         case 8: /*Control register*/
             dma_command[0] = val;
+            if ((val & 0x04) && IS_ARCH(machine, MACHINE_PC98))
+                dma_xt8237.pc98_address_valid = 0;
 #ifdef ENABLE_DMA_LOG
             if (val & 0x01)
                 dma_log("[%08X:%04X] Memory-to-memory enable\n", CS, cpu_state.pc);
@@ -1485,9 +1498,10 @@ dma_write_legacy(uint16_t addr, uint8_t val, UNUSED(void *priv))
             {
                 const uint8_t was = dma_m;
 
-                if (val & 4)
+                if (val & 4) {
                     dma_m |= (1 << channel);
-                else
+                    dma_pc98_release_address(channel);
+                } else
                     dma_m &= ~(1 << channel);
 
                 if (dma_ibm5550_family())
@@ -1498,6 +1512,7 @@ dma_write_legacy(uint16_t addr, uint8_t val, UNUSED(void *priv))
         case 0xb: /*Mode*/
             channel           = (val & 3);
             dma[channel].mode = val;
+            dma_pc98_release_address(channel);
             dma_chain_mode[channel] = 0; /* an access to the mode register resets chaining (3.2.17) */
             if (dma_ps2.is_ps2) {
                 dma[channel].ps2_mode = 0;
@@ -1524,6 +1539,7 @@ dma_write_legacy(uint16_t addr, uint8_t val, UNUSED(void *priv))
                 dma_addr_compat(&dma[c]);
             dma_m |= 0xf;
             dma_sw_req &= ~0x0f;
+            dma_xt8237.pc98_address_valid = 0;
             if (dma_eisa) {
                 dma_command[0] = 0;
                 dma_stat &= ~0x0f;
@@ -1545,6 +1561,8 @@ dma_write_legacy(uint16_t addr, uint8_t val, UNUSED(void *priv))
             {
                 const uint8_t was = dma_m;
                 dma_m = (dma_m & 0xf0) | (val & 0xf);
+                if (dma_m & (1u << dma_xt8237.pc98_bus_channel))
+                    dma_pc98_release_address(dma_xt8237.pc98_bus_channel);
 
                 if (dma_ibm5550_family())
                     dma_ibm5550_unmasked((uint8_t) (was & ~dma_m));
@@ -3362,7 +3380,9 @@ dma_channel_read_only_legacy(int channel)
     dma_channel_advance(channel);
     dma_sg_load(dma_c);
 
-    if (!dma_at && !channel)
+    if (IS_ARCH(machine, MACHINE_PC98))
+        dma_pc98_bus_occupancy(channel); /* No IBM channel-zero refresh. */
+    else if (!dma_at && !channel)
         (is_nec && !xtce_active()) ? refreshread_vx0() : refreshread();
 
     old_ac = dma_c->ac;
@@ -3465,7 +3485,9 @@ dma_channel_read_legacy(int channel, int pc98_word)
         dma_channel_advance(channel);
     dma_sg_load(dma_c);
 
-    if (!dma_at && !channel)
+    if (IS_ARCH(machine, MACHINE_PC98))
+        dma_pc98_bus_occupancy(channel); /* No IBM channel-zero refresh. */
+    else if (!dma_at && !channel)
         (is_nec && !xtce_active()) ? refreshread_vx0() : refreshread();
 
     old_ac = dma_c->ac;
@@ -3532,6 +3554,8 @@ dma_channel_read_legacy(int channel, int pc98_word)
     dma_c->cc -= dma_count_take(dma_c);
     if (dma_c->cc < 0)
         tc = dma_count_out(channel);
+    else if (((dma_c->mode >> 6) & 3) == 1)
+        dma_pc98_release_address(channel); /* Single mode drops DACK each byte. */
 
     if (tc)
         return (temp | DMA_OVER);
@@ -3560,6 +3584,7 @@ dma_channel_write_legacy(int channel, uint16_t val, int pc98_word)
         return (DMA_NODATA);
     dma_sg_load(dma_c);
 
+    dma_pc98_bus_occupancy(channel);
     old_ac = dma_c->ac;
     if (dma_eisa) {
         /* See the read: the width, or less at the ends of a count by bytes. */
@@ -3634,6 +3659,8 @@ dma_channel_write_legacy(int channel, uint16_t val, int pc98_word)
     dma_c->cc -= dma_count_take(dma_c);
     if (dma_c->cc < 0)
         tc = dma_count_out(channel);
+    else if (((dma_c->mode >> 6) & 3) == 1)
+        dma_pc98_release_address(channel); /* Single mode drops DACK each byte. */
 
     /* A scatter-gather list or a chain gives EOP only where it chose EOP. */
     if (sg ? (dma_m & (1 << channel)) : tc)
