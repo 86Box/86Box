@@ -1170,17 +1170,15 @@ pc98_render_graphics(pc98_86box_t *d, unsigned first, unsigned last)
          * worth of bytes - two words - per scanline.  The display address
          * consequently repeats every 200 lines on real hardware.  Such an
          * area still paints from bitmap memory: the graphics GDC has no
-         * character generator, so a non-bitmap area is not blank here. */
+         * character generator, so a non-bitmap area is not blank here.
+         *
+         * This holds in graphics-only mode as well.  The PC-98 BIOS and
+         * most software program the graphics GDC in graphics mode with IM
+         * clear in every area (PITCH = AW = 40), so skipping those areas
+         * would leave the whole graphics plane black. */
         unsigned lines = area.len ? area.len : 0x400u;
         if (interlace)
             lines <<= 1;
-
-        /* In bitmap mode a byte-addressed area belongs to the text GDC,
-         * which owns the character cells; only reserve its scan lines. */
-        if (bitmap_mode && !area.im) {
-            back_y += lines * zoom;
-            continue;
-        }
 
         const unsigned pitch_shift = area.im ? 1u : 0u;
         unsigned       addr_pitch  = g->pitch >> pitch_shift;
