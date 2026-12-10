@@ -53,6 +53,11 @@ mem_mapping_disable(mem_mapping_t *map)
 {
     map->enable = 0;
 }
+void
+mem_mapping_set_exec(mem_mapping_t *map, uint8_t *exec)
+{
+    map->exec = exec;
+}
 double      cpuclock;
 pit_intf_t  pit_devs[2];
 #ifndef PC98_REAL_DMA
