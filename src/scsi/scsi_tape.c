@@ -321,8 +321,11 @@ tape_load(const tape_t *dev, const char *fn, const int skip_insert)
             ((tape_t *) dev)->eot        = 0;
             ((tape_t *) dev)->num_blocks = 0;
 
-            if (dev->drv->image_path != (fn - offs))
-                snprintf(dev->drv->image_path, sizeof(dev->drv->image_path), "%s", fn - offs);
+            if (dev->drv->image_path != (fn - offs)) {
+                const size_t len = MIN(strlen(fn - offs), sizeof(dev->drv->image_path) - 1);
+                memmove(dev->drv->image_path, fn - offs, len);
+                dev->drv->image_path[len] = '\0';
+            }
         }
     }
 

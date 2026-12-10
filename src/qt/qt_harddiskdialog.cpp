@@ -770,6 +770,31 @@ HarddiskDialog::on_comboBoxType_currentIndexChanged(int index)
 }
 
 void
+HarddiskDialog::on_comboBoxSpeed_currentIndexChanged(int index)
+{
+    if (index < 0) {
+        return;
+    }
+
+    cylinders_ = hdd_preset_get_tracks(index);
+    if (cylinders_ == 0) {
+        return;
+    }
+    heads_     = hdd_preset_get_hpc(index);
+    sectors_   = hdd_preset_get_spt(index);
+
+    ui->lineEditCylinders->setText(QString::number(cylinders_));
+    ui->lineEditHeads->setText(QString::number(heads_));
+    ui->lineEditSectors->setText(QString::number(sectors_));
+    recalcSize();
+
+    checkAndAdjustCylinders();
+    checkAndAdjustHeads();
+    checkAndAdjustSectors();
+    recalcSelection();
+}
+
+void
 HarddiskDialog::accept()
 {
     if (ui->fileField->createFile())

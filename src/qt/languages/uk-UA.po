@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-09 19:54+0000\n"
+"PO-Revision-Date: 2026-12-10 06:26+0000\n"
 "Last-Translator: Broifonn_9 <molodchina812@gmail.com>\n"
 "Language-Team: Ukrainian <https://weblate.86box.net/projects/86box/86box/uk/>"
 "\n"
@@ -265,7 +265,7 @@ msgstr ""
 "як на відеокарті 3dfx Voodoo3 3500 TV або платі Bt848."
 
 msgid "Raw YUYV video"
-msgstr "Необроблене відео YUVV"
+msgstr "Необроблене відео YUYV"
 
 msgid "Video files"
 msgstr "Відеофайли"
@@ -3164,25 +3164,25 @@ msgid "SB Address"
 msgstr "Адреса SB"
 
 msgid "SB Address (SW1-3)"
-msgstr ""
+msgstr "Адреса SB (SW1-3)"
 
 msgid "SB IRQ (SW4-5)"
-msgstr ""
+msgstr "IRQ SB (SW4-5)"
 
 msgid "Initial DMA"
-msgstr ""
+msgstr "Початковий DMA"
 
 msgid "Enable OPN (SW6, JP4/JP5)"
-msgstr ""
+msgstr "Увімкнути OPN (SW6, JP4/JP5)"
 
 msgid "OPN Address (SW7)"
-msgstr ""
+msgstr "Адреса OPN (SW7)"
 
 msgid "OPN IRQ (SW8-9)"
-msgstr ""
+msgstr "IRQ OPN (SW8-9)"
 
 msgid "Enable ASP (JP2/JP3)"
-msgstr ""
+msgstr "Увімкнути ASP (JP2/JP3)"
 
 msgid "Adlib Address"
 msgstr "Адреса AdLib"
@@ -6269,44 +6269,14 @@ msgstr "Плата послідовних портів PC-9861K"
 msgid "Channel 2 (COM2) interrupt"
 msgstr "Переривання каналу 2 (COM2)"
 
-msgid "Channel 2 (COM2) bit rate"
-msgstr "Швидкість передачі даних каналу 2 (COM2)"
+msgid "Channel 2 (COM2) bit rate (bps)"
+msgstr "Швидкість передачі даних каналу 2 (COM2) (біт/c)"
 
 msgid "Channel 3 (COM3) interrupt"
 msgstr "Переривання каналу 3 (COM3)"
 
-msgid "Channel 3 (COM3) bit rate"
-msgstr "Швидкість передачі даних каналу 3 (COM3)"
-
-msgid "75 bps"
-msgstr "75 біт/c"
-
-msgid "150 bps"
-msgstr "150 біт/c"
-
-msgid "300 bps"
-msgstr "300 біт/c"
-
-msgid "600 bps"
-msgstr "600 біт/c"
-
-msgid "1200 bps"
-msgstr "1200 біт/c"
-
-msgid "2400 bps"
-msgstr "2400 біт/c"
-
-msgid "4800 bps"
-msgstr "4800 біт/c"
-
-msgid "9600 bps"
-msgstr "9600 біт/c"
-
-msgid "19200 bps"
-msgstr "19200 біт/c"
-
-msgid "38400 bps"
-msgstr "38400 біт/c"
+msgid "Channel 3 (COM3) bit rate (bps)"
+msgstr "Швидкість передачі даних каналу 3 (COM3) (біт/c)"
 
 msgid "PC-98 Window Accelerator Board"
 msgstr "Плата PC-98 Window Accelerator"

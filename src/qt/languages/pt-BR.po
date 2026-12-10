@@ -6139,44 +6139,14 @@ msgstr "Placa serial PC-9861K"
 msgid "Channel 2 (COM2) interrupt"
 msgstr "Interrupção do canal 2 (COM2)"
 
-msgid "Channel 2 (COM2) bit rate"
-msgstr "Taxa de bits do canal 2 (COM2)"
+msgid "Channel 2 (COM2) bit rate (bps)"
+msgstr "Taxa de bits do canal 2 (COM2) (bps)"
 
 msgid "Channel 3 (COM3) interrupt"
 msgstr "Interrupção do canal 3 (COM3)"
 
-msgid "Channel 3 (COM3) bit rate"
-msgstr "Taxa de bits do canal 3 (COM3)"
-
-msgid "75 bps"
-msgstr "75 bps"
-
-msgid "150 bps"
-msgstr "150 bps"
-
-msgid "300 bps"
-msgstr "300 bps"
-
-msgid "600 bps"
-msgstr "600 bps"
-
-msgid "1200 bps"
-msgstr "1200 bps"
-
-msgid "2400 bps"
-msgstr "2400 bps"
-
-msgid "4800 bps"
-msgstr "4800 bps"
-
-msgid "9600 bps"
-msgstr "9600 bps"
-
-msgid "19200 bps"
-msgstr "19200 bps"
-
-msgid "38400 bps"
-msgstr "38400 bps"
+msgid "Channel 3 (COM3) bit rate (bps)"
+msgstr "Taxa de bits do canal 3 (COM3) (bps)"
 
 msgid "PC-98 Window Accelerator Board"
 msgstr "PC-98 Window Accelerator Board"
