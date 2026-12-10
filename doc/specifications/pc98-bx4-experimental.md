@@ -37,8 +37,16 @@ The 09A8h display-frequency selector stores bits 0–1, with bit 7 low. Its
 reset value is zero. The legacy renderer still uses its existing 24 kHz timing;
 31 kHz output timing is not implemented.
 
-The stock GD5430 local-bus graphics and 1 MiB VRAM, full firmware setup behavior, PMC,
-onboard IDE and later memory-controller behavior are missing. This profile does
+The stock GD5430 local-bus graphics and 1 MiB VRAM, full firmware setup behavior, PMC
+and later memory-controller behavior are missing. The onboard IDE reuses the
+Ap/Ap2 interface model (1E8Eh work-RAM gate, DA000h work RAM, task file at
+0640h), and the bank-3 IDE BIOS is mapped at D8000h as on the Ap2; the BX4 IDE
+BIOS's 0432h bank-select port is not decoded.
+
+9892h/9894h are decoded as read/write latches that power on as zero: the ITF
+(F800:4AED) resets the CPU while 9894h bit 3 is set, so an undecoded port
+(FFh) kept it resetting before POST. They appear to be CPU clock control
+(ITF F800:1C88 programs them before a reset); the clock change is not emulated. This profile does
 not claim those facilities or successful operating-system boot. Its title and
 startup log explicitly identify the experimental scope.
 
@@ -104,3 +112,54 @@ cmake -S tests/floppy/pc98 -B build/pc98-floppy-tests -G Ninja -DCMAKE_BUILD_TYP
 cmake --build build/pc98-floppy-tests
 ctest --test-dir build/pc98-floppy-tests --output-on-failure
 ```
+
+## Boot status (2026-12-10)
+
+ITF and BIOS POST complete. With an IDE disk laid out in the IDE BIOS's
+logical geometry (8 heads, 17 sectors), the BX4 boots from the onboard IDE:
+a Windows NT 3.1 disk gets through the IPL and NTLDR into the NT kernel.
+
+Firmware behaviour now modelled for the BX4:
+
+* 9892h/9894h clock control latches (ITF F800:4AED resets while 9894h bit 3
+  is set).
+* The onboard IDE work RAM at DA000h (ITF F800:1BF2) and the bank-3 IDE BIOS
+  at D8000h.
+* The BIOS shadow RAM. The ITF copies the BIOS into the RAM under
+  E0000h-FFFFFh through the 80000h-9FFFFh window (0461h, bank =
+  (value & FEh) << 16, 08h = identity), switches E8000h-FFFFFh to the copy
+  with 053Dh bit 1, and then patches it. At F800:19DA it stores the IDE BIOS
+  drive mask at F8E8:0010 from F0h bits 5/6 (active-low IDE presence per
+  channel). F0h now reports an IDE device on the first channel. Only bit 1
+  of 053Dh is modelled.
+* The ITF L1 cache test, which on the BX4 runs on 5800:0000 (F800:16CB)
+  rather than the Ap2's 8000h.
+* The DRAM row controller at 0530h (index) / 0531h (data). Index n (0-9) is
+  the first MiB that row n decodes, and 80h|n the last. The ITF sizes the
+  fixed DRAM at the bottom by address wrap-around (F800:0B1B), then empties
+  the rows (F800:1211) and sizes each row above it the same way (F800:0C12,
+  0D60). Rows wrap inside their bank. The installed RAM is laid out as
+  power-of-two banks of up to 16 MiB, because the configuration does not
+  describe the SIMMs. The A0000h-FFFFFh RAM is not remapped to the top on
+  the BX4, so POST reports installed memory less 1 MiB (for example
+  `640KB + 7168KB` with 8 MiB).
+
+* The PEGC 256-colour graphics, shared with the Ap2 model. The ITF tests
+  its linear VRAM at F00000h (F800:1416, `EXTENDED GVRAM ERROR` without it),
+  and the BIOS switches to 256 colours itself (bank 6 offsets 6231h and
+  7D4Fh).
+
+POST now completes without error messages at 8, 16 and 24 MiB.
+
+Disk boot limits that come from the firmware itself:
+
+* The BIOS always initializes the onboard IDE BIOS first (FD80:2690 calls
+  F560:0015, which enables it through 063Ch). That BIOS claims DA/UA 80h
+  whenever BDA 04B0h is still free (bank 3 offset 071Eh), so a C-bus SASI
+  board's ROM, initialized later, can never own 80h. A PC-9801-27 SASI disk
+  does not boot on this firmware.
+* The IDE BIOS uses a fixed 8-head, 17-sector logical geometry. An image laid
+  out with another geometry, such as a 4-head SASI-style HDI, loads the wrong
+  sectors after the IPL.
+* The IDE BIOS's second-channel select at 0432h and the 063Ch IDE ROM enable
+  are not decoded.

@@ -638,6 +638,12 @@ msgstr "Video:"
 msgid "Video #2:"
 msgstr "Video #2:"
 
+msgid "Video #3:"
+msgstr "Video #3:"
+
+msgid "Video #4:"
+msgstr "Video #4:"
+
 msgid "Monitor"
 msgstr "Monitor"
 
@@ -746,11 +752,20 @@ msgstr "Usa suono FLOAT32"
 msgid "FM synth driver:"
 msgstr "Driver sintetizzatore FM:"
 
+msgid "C/MS synth driver:"
+msgstr ""
+
 msgid "Nuked (more accurate)"
 msgstr "Nuked (più accurato)"
 
 msgid "YMFM (faster)"
 msgstr "YMFM (più veloce)"
+
+msgid "SAASound (more accurate)"
+msgstr ""
+
+msgid "Legacy"
+msgstr ""
 
 msgid "FM Radio Stations"
 msgstr ""
@@ -833,37 +848,37 @@ msgstr "Interfaccia MKE/Panasonic (Creative)"
 msgid "IDE controller"
 msgstr "Controller IDE"
 
-msgid "IDE Controller (Dual-Channel)"
+msgid "IDE controller (dual-channel)"
 msgstr "Controller IDE (a due canali)"
 
-msgid "PC/AT IDE Controller"
+msgid "PC/AT IDE controller"
 msgstr "Controller IDE PC/AT"
 
-msgid "PC/AT IDE Controller (Dual-Channel)"
+msgid "PC/AT IDE controller (dual-channel)"
 msgstr "Controller IDE PC/AT (a due canali)"
 
-msgid "PC/AT XTIDE (Primary Only)"
+msgid "PC/AT XTIDE (primary only)"
 msgstr "XTIDE PC/AT (solo primario)"
 
-msgid "PS/2 AT XTIDE (1.1.5) (Primary Only)"
+msgid "PS/2 AT XTIDE (1.1.5) (primary only)"
 msgstr "XTIDE AT PS/2 (1.1.5) (solo primario)"
 
-msgid "CMD PCI-0646 (Tertiary and Quaternary)"
+msgid "CMD PCI-0646 (tertiary and quaternary)"
 msgstr "CMD PCI-0646 (terziario e quaternario)"
 
-msgid "CMD PCI-0648 (Tertiary and Quaternary)"
+msgid "CMD PCI-0648 (tertiary and quaternary)"
 msgstr "CMD PCI-0648 (terziario e quaternario)"
 
-msgid "CMD PCI-0649 (Tertiary and Quaternary)"
+msgid "CMD PCI-0649 (tertiary and quaternary)"
 msgstr "CMD PCI-0649 (terziario e quaternario)"
 
-msgid "McIDE Controller"
+msgid "McIDE controller"
 msgstr "Controller McIDE"
 
-msgid "Tertiary IDE Controller"
+msgid "Tertiary IDE controller"
 msgstr "Controller IDE terziario"
 
-msgid "Quaternary IDE Controller"
+msgid "Quaternary IDE controller"
 msgstr "Controller IDE quaternario"
 
 msgid "Hard disk controllers"
@@ -1716,6 +1731,27 @@ msgid "Advanced"
 msgstr ""
 
 msgid "Compatibility"
+msgstr ""
+
+msgid "Host keyboard mapping"
+msgstr ""
+
+msgid "PC-98 key positions"
+msgstr ""
+
+msgid "US ANSI symbols (PC-98 keymap)"
+msgstr ""
+
+msgid "US ANSI symbols (Plamo Linux)"
+msgstr ""
+
+msgid "Initialize memory switch on boot (SW3)"
+msgstr ""
+
+msgid "Onboard 26K sound (SW7)"
+msgstr ""
+
+msgid "Onboard: %1"
 msgstr ""
 
 msgid "Floppy port switching (SW3-1)"
@@ -3132,6 +3168,27 @@ msgstr "Modulo surround"
 msgid "SB Address"
 msgstr "Indirizzo SB"
 
+msgid "SB Address (SW1-3)"
+msgstr ""
+
+msgid "SB IRQ (SW4-5)"
+msgstr ""
+
+msgid "Initial DMA"
+msgstr ""
+
+msgid "Enable OPN (SW6, JP4/JP5)"
+msgstr ""
+
+msgid "OPN Address (SW7)"
+msgstr ""
+
+msgid "OPN IRQ (SW8-9)"
+msgstr ""
+
+msgid "Enable ASP (JP2/JP3)"
+msgstr ""
+
 msgid "Adlib Address"
 msgstr "Indirizzo Adlib"
 
@@ -4203,6 +4260,15 @@ msgstr "Dispositivo di uscita audio:"
 
 msgid "System Default"
 msgstr "Predefinito del sistema"
+
+msgid "Resampler:"
+msgstr ""
+
+msgid "fastest, lowest quality"
+msgstr ""
+
+msgid "slowest, best quality"
+msgstr ""
 
 msgid "Unable to open image or folder \"%s\"."
 msgstr "Impossibile aprire immagine o cartella \"%s\"."
@@ -6182,9 +6248,6 @@ msgstr ""
 msgid "0% (black)"
 msgstr ""
 
-msgid "OpenAL Soft on %1"
-msgstr ""
-
 msgid "Hardware Monitor"
 msgstr ""
 
@@ -6204,4 +6267,55 @@ msgid "PC-1 (31250 bps, NEC PC-9800)"
 msgstr ""
 
 msgid "PC-2 (38400 bps, IBM PC/AT)"
+msgstr ""
+
+msgid "PC-9861K serial board"
+msgstr ""
+
+msgid "Channel 2 (COM2) interrupt"
+msgstr ""
+
+msgid "Channel 2 (COM2) bit rate"
+msgstr ""
+
+msgid "Channel 3 (COM3) interrupt"
+msgstr ""
+
+msgid "Channel 3 (COM3) bit rate"
+msgstr ""
+
+msgid "75 bps"
+msgstr ""
+
+msgid "150 bps"
+msgstr ""
+
+msgid "300 bps"
+msgstr ""
+
+msgid "600 bps"
+msgstr ""
+
+msgid "1200 bps"
+msgstr ""
+
+msgid "2400 bps"
+msgstr ""
+
+msgid "4800 bps"
+msgstr ""
+
+msgid "9600 bps"
+msgstr ""
+
+msgid "19200 bps"
+msgstr ""
+
+msgid "38400 bps"
+msgstr ""
+
+msgid "PC-98 Window Accelerator Board"
+msgstr ""
+
+msgid "NEC Window Accelerator Board B3 (PC-9801-96)"
 msgstr ""

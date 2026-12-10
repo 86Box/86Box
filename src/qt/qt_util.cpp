@@ -66,18 +66,6 @@ extern "C" {
 }
 
 namespace util {
-QString
-audioDeviceName(const QString &name)
-{
-    const QString prefix = QStringLiteral("OpenAL Soft on ");
-    if (name.startsWith(prefix)) {
-        //: %1 is the host device name; OpenAL Soft is a product name.
-        return QObject::tr("OpenAL Soft on %1").arg(name.mid(prefix.size()));
-    }
-
-    return name;
-}
-
 QScreen *
 screenOfWidget(QWidget *widget)
 {

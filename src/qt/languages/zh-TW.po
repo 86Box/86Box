@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-08 07:25+0000\n"
+"PO-Revision-Date: 2026-12-10 02:31+0000\n"
 "Last-Translator: bozoscum <bozoscum@users.noreply.weblate.86box.net>\n"
 "Language-Team: Chinese (Traditional Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hant/>\n"
@@ -642,6 +642,12 @@ msgstr "顯示卡:"
 msgid "Video #2:"
 msgstr "顯示卡 2:"
 
+msgid "Video #3:"
+msgstr "顯示卡 3:"
+
+msgid "Video #4:"
+msgstr "顯示卡 4:"
+
 msgid "Monitor"
 msgstr "監視器"
 
@@ -751,11 +757,20 @@ msgstr "使用單精度浮點 (FLOAT32) 音訊"
 msgid "FM synth driver:"
 msgstr "FM 合成驅動器:"
 
+msgid "C/MS synth driver:"
+msgstr "C/MS 合成器驅動:"
+
 msgid "Nuked (more accurate)"
-msgstr "Nuked (更準確)"
+msgstr "Nuked (更精準)"
 
 msgid "YMFM (faster)"
 msgstr "YMFM (更快)"
+
+msgid "SAASound (more accurate)"
+msgstr "SAASound (更精準)"
+
+msgid "Legacy"
+msgstr "舊版"
 
 msgid "FM Radio Stations"
 msgstr "FM 廣播電台"
@@ -841,37 +856,37 @@ msgstr "MKE/Panasonic 介面 (創巨)"
 msgid "IDE controller"
 msgstr "IDE 控制器"
 
-msgid "IDE Controller (Dual-Channel)"
+msgid "IDE controller (dual-channel)"
 msgstr "IDE 控制器 (雙通道)"
 
-msgid "PC/AT IDE Controller"
+msgid "PC/AT IDE controller"
 msgstr "PC/AT IDE 控制器"
 
-msgid "PC/AT IDE Controller (Dual-Channel)"
+msgid "PC/AT IDE controller (dual-channel)"
 msgstr "PC/AT IDE 控制器 (雙通道)"
 
-msgid "PC/AT XTIDE (Primary Only)"
+msgid "PC/AT XTIDE (primary only)"
 msgstr "PC/AT XTIDE (僅主通道)"
 
-msgid "PS/2 AT XTIDE (1.1.5) (Primary Only)"
+msgid "PS/2 AT XTIDE (1.1.5) (primary only)"
 msgstr "PS/2 AT XTIDE (1.1.5) (僅主通道)"
 
-msgid "CMD PCI-0646 (Tertiary and Quaternary)"
+msgid "CMD PCI-0646 (tertiary and quaternary)"
 msgstr "CMD PCI-0646 (第三及第四)"
 
-msgid "CMD PCI-0648 (Tertiary and Quaternary)"
+msgid "CMD PCI-0648 (tertiary and quaternary)"
 msgstr "CMD PCI-0648 (第三及第四)"
 
-msgid "CMD PCI-0649 (Tertiary and Quaternary)"
+msgid "CMD PCI-0649 (tertiary and quaternary)"
 msgstr "CMD PCI-0649 (第三及第四)"
 
-msgid "McIDE Controller"
+msgid "McIDE controller"
 msgstr "McIDE 控制器"
 
-msgid "Tertiary IDE Controller"
+msgid "Tertiary IDE controller"
 msgstr "第三 IDE 控制器"
 
-msgid "Quaternary IDE Controller"
+msgid "Quaternary IDE controller"
 msgstr "第四 IDE 控制器"
 
 msgid "Hard disk controllers"
@@ -1706,6 +1721,27 @@ msgstr "進階"
 
 msgid "Compatibility"
 msgstr "相容性"
+
+msgid "Host keyboard mapping"
+msgstr "主機鍵盤映射"
+
+msgid "PC-98 key positions"
+msgstr "PC-98 鍵盤佈局"
+
+msgid "US ANSI symbols (PC-98 keymap)"
+msgstr "US ANSI 符號 (PC-98 按鍵佈局)"
+
+msgid "US ANSI symbols (Plamo Linux)"
+msgstr "US ANSI 符號 (Plamo Linux)"
+
+msgid "Initialize memory switch on boot (SW3)"
+msgstr "開機時初始化記憶體開關 (SW3)"
+
+msgid "Onboard 26K sound (SW7)"
+msgstr "內建 26K 音效卡 (SW7)"
+
+msgid "Onboard: %1"
+msgstr "板載：%1"
 
 msgid "Floppy port switching (SW3-1)"
 msgstr "軟碟埠互換 (SW3-1)"
@@ -3074,6 +3110,27 @@ msgstr "環繞聲模組"
 msgid "SB Address"
 msgstr "SB 位址"
 
+msgid "SB Address (SW1-3)"
+msgstr "SB 位址 (SW1-3)"
+
+msgid "SB IRQ (SW4-5)"
+msgstr "SB IRQ (SW4-5)"
+
+msgid "Initial DMA"
+msgstr "初始 DMA"
+
+msgid "Enable OPN (SW6, JP4/JP5)"
+msgstr "啟用 OPN (SW6, JP4/JP5)"
+
+msgid "OPN Address (SW7)"
+msgstr "OPN 位址 (SW7)"
+
+msgid "OPN IRQ (SW8-9)"
+msgstr "OPN IRQ (SW8-9)"
+
+msgid "Enable ASP (JP2/JP3)"
+msgstr "啟用 ASP (JP2/JP3)"
+
 msgid "Adlib Address"
 msgstr "Adlib 位址"
 
@@ -4122,6 +4179,15 @@ msgstr "音訊輸出裝置:"
 msgid "System Default"
 msgstr "系統預設"
 
+msgid "Resampler:"
+msgstr "重新取樣率:"
+
+msgid "fastest, lowest quality"
+msgstr ""
+
+msgid "slowest, best quality"
+msgstr ""
+
 msgid "Unable to open image or folder \"%s\"."
 msgstr "無法開啟影映或資料夾 \"%s\"。"
 
@@ -5095,10 +5161,10 @@ msgid "now in port %1"
 msgstr "現位於埠 %1"
 
 msgid "Accurate"
-msgstr "精確"
+msgstr "精準"
 
 msgid "Accuracy"
-msgstr "精確度"
+msgstr "精準度"
 
 msgid "These settings are only needed by software that depends on very specific hardware behavior. They can greatly reduce performance."
 msgstr "此些設定僅由高度特定硬體依賴之軟體所需要，可預期造成性能大幅下降。"
@@ -5108,7 +5174,7 @@ msgstr "追踪浮點運算單元指令及資料指標"
 
 msgid "Runs the 8088, 8086, V20 and V30 on the older 86Box cores instead of the cycle-exact XTCE ones. Faster and less accurate."
 msgstr "運行舊版 8088、8086、V20 及 V30 的 86Box 模擬核心而非週期精確的 XTCE "
-"核心。快速但精確度較低。"
+"核心。快速但精準度較低。"
 
 msgid "Use the legacy 8088/8086/V20/V30 cores"
 msgstr "使用舊版 8088/8086/V20/V30 核心"
@@ -5119,7 +5185,7 @@ msgstr ""
 "部分軟體讀取其計數器以求得精準計時。\n"
 "\n"
 "自動: 為選取的機器取用推薦模式。\n"
-"精確: 計數器每時脈加一，如同真實晶片但較慢。\n"
+"精準: 計數器每時脈加一，如同真實晶片但較慢。\n"
 "快速: 只在需要時新計數器，可能造成時序敏感的軟體運作異常。"
 
 msgid "Translates guest code into host code in blocks instead of interpreting it one instruction at a time. Much faster, and required by the fastest processors."
@@ -5127,7 +5193,8 @@ msgstr "客體處理器指令碼以區塊而非逐一指令轉譯。執行速度
 "必需使用。"
 
 msgid "Runs these processors on the faster interpreter used for the 486 instead of their own, more accurate one. Has no effect while the dynamic recompiler is on."
-msgstr "為模擬的處理器使用 486 高速直譯器而非對應型號的直譯器。選用動態重編譯時無效。"
+msgstr "為模擬的處理器使用 486 "
+"高速直譯器而非對應型號，更加精準的直譯器。選用動態重編譯時無效。"
 
 msgid "Emulates the FPU's 80-bit arithmetic, rounding and exceptions exactly, instead of the faster but less precise 64-bit approximation."
 msgstr "確實模擬浮點運算單元之 80 位元運算、捨入及異常，而非快速但低精確度的 64 "
@@ -6094,14 +6161,11 @@ msgstr "線性插補 (200 行圖形模式)"
 msgid "0% (black)"
 msgstr "0% (黑)"
 
-msgid "OpenAL Soft on %1"
-msgstr ""
-
 msgid "Hardware Monitor"
 msgstr ""
 
 msgid "Generic"
-msgstr ""
+msgstr "通用"
 
 msgid "RS-MIDI Sound Module"
 msgstr ""
@@ -6116,4 +6180,55 @@ msgid "PC-1 (31250 bps, NEC PC-9800)"
 msgstr ""
 
 msgid "PC-2 (38400 bps, IBM PC/AT)"
+msgstr ""
+
+msgid "PC-9861K serial board"
+msgstr ""
+
+msgid "Channel 2 (COM2) interrupt"
+msgstr ""
+
+msgid "Channel 2 (COM2) bit rate"
+msgstr ""
+
+msgid "Channel 3 (COM3) interrupt"
+msgstr ""
+
+msgid "Channel 3 (COM3) bit rate"
+msgstr ""
+
+msgid "75 bps"
+msgstr ""
+
+msgid "150 bps"
+msgstr ""
+
+msgid "300 bps"
+msgstr ""
+
+msgid "600 bps"
+msgstr ""
+
+msgid "1200 bps"
+msgstr ""
+
+msgid "2400 bps"
+msgstr ""
+
+msgid "4800 bps"
+msgstr ""
+
+msgid "9600 bps"
+msgstr ""
+
+msgid "19200 bps"
+msgstr ""
+
+msgid "38400 bps"
+msgstr ""
+
+msgid "PC-98 Window Accelerator Board"
+msgstr ""
+
+msgid "NEC Window Accelerator Board B3 (PC-9801-96)"
 msgstr ""

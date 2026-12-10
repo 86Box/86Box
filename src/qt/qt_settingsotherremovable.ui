@@ -96,12 +96,12 @@
            </widget>
           </item>
           <item row="0" column="3">
-           <widget class="QComboBox" name="comboBoxMOChannel">
+           <widget class="ElidingComboBox" name="comboBoxMOChannel">
             <property name="sizeAdjustPolicy">
              <enum>QComboBox::AdjustToMinimumContentsLengthWithIcon</enum>
             </property>
             <property name="minimumContentsLength">
-             <number>20</number>
+             <number>10</number>
             </property>
             <property name="maxVisibleItems">
              <number>30</number>
@@ -203,12 +203,12 @@
            </widget>
           </item>
           <item row="0" column="3">
-           <widget class="QComboBox" name="comboBoxRDiskChannel">
+           <widget class="ElidingComboBox" name="comboBoxRDiskChannel">
             <property name="sizeAdjustPolicy">
              <enum>QComboBox::AdjustToMinimumContentsLengthWithIcon</enum>
             </property>
             <property name="minimumContentsLength">
-             <number>20</number>
+             <number>10</number>
             </property>
             <property name="maxVisibleItems">
              <number>30</number>
@@ -310,12 +310,12 @@
            </widget>
           </item>
           <item row="0" column="3">
-           <widget class="QComboBox" name="comboBoxTapeChannel">
+           <widget class="ElidingComboBox" name="comboBoxTapeChannel">
             <property name="sizeAdjustPolicy">
              <enum>QComboBox::AdjustToMinimumContentsLengthWithIcon</enum>
             </property>
             <property name="minimumContentsLength">
-             <number>20</number>
+             <number>10</number>
             </property>
             <property name="maxVisibleItems">
              <number>30</number>
@@ -417,12 +417,12 @@
            </widget>
           </item>
           <item row="0" column="3">
-           <widget class="QComboBox" name="comboBoxMDChannel">
+           <widget class="ElidingComboBox" name="comboBoxMDChannel">
             <property name="sizeAdjustPolicy">
              <enum>QComboBox::AdjustToMinimumContentsLengthWithIcon</enum>
             </property>
             <property name="minimumContentsLength">
-             <number>20</number>
+             <number>10</number>
             </property>
             <property name="maxVisibleItems">
              <number>30</number>
@@ -484,6 +484,13 @@
   <tabstop>comboBoxMDChannel</tabstop>
   <tabstop>comboBoxMDType</tabstop>
  </tabstops>
+ <customwidgets>
+  <customwidget>
+   <class>ElidingComboBox</class>
+   <extends>QComboBox</extends>
+   <header>qt_elidingcombobox.hpp</header>
+  </customwidget>
+ </customwidgets>
  <resources/>
  <connections/>
 </ui>

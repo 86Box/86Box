@@ -4,6 +4,9 @@
 
 extern const device_t aha1520a_device;
 extern const device_t sb16_scsi_device;
+extern const device_t zipzoom_scsi_device;
+extern const device_t aic6360_onboard_device;
+extern const device_t aic6360_acer_device;
 
 /* The chip alone, for a board that maps its 32 registers and
    wires its interrupt itself (the APA-1460 PC Card).  The register handlers

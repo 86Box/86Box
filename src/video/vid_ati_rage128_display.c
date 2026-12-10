@@ -619,6 +619,17 @@ rage128_pll_write(rage128_t *dev, uint32_t val, uint32_t mask)
             if ((dev->ppll_work[0] >> RAGE128_PPLL_REF_DIV_SRC_SHIFT) & RAGE128_PPLL_REF_DIV_SRC_MASK)
                 rage128_recalctimings_apply(dev);
             return;
+        case RAGE128_PLL_PPLL_CNTL:
+        case RAGE128_PLL_XPLL_CNTL:
+        case RAGE128_PLL_MPLL_CNTL:
+            /* Bits 7:2 of the three PLL macro controls are reserved (RRG:
+               PPLL_CNTL, p. 3-88 / PDF 106; RRG: XPLL_CNTL, pp. 3-98-3-99 /
+               PDF 116-117; RRG: MPLL_CNTL, p. 3-102 / PDF 120). A Rage 128
+               GL card reads bits 5:3 back as 0 after ones are written, so
+               those bits are not stored. Bits 2, 6 and 7 have no measured
+               readback and keep what is written. */
+            dev->pll_regs[idx] = merged & ~0x00000038u;
+            return;
         default:
             dev->pll_regs[idx] = merged;
             return;
@@ -1453,7 +1464,7 @@ rage128_overscan_apply(rage128_t *dev, svga_t *svga)
 
     if ((svga->monitor->mon_overscan_x != (int) (left + right))
         || (svga->monitor->mon_overscan_y != (int) (top + bottom)))
-        video_force_resize_set_monitor(1, svga->monitor_index);
+        video_force_resize_set_monitor(1, svga->monitor);
 
     svga->monitor->mon_overscan_x = (int) (left + right);
     svga->monitor->mon_overscan_y = (int) (top + bottom);
@@ -2705,7 +2716,7 @@ rage128_hwcursor_draw(svga_t *svga, int displine)
     uint32_t   col1   = makecol32((dev->cur_clr1 >> 16) & 0xff,
                                   (dev->cur_clr1 >> 8) & 0xff,
                                   dev->cur_clr1 & 0xff);
-    uint32_t  *line   = buffer32->line[displine] + svga->x_add;
+    uint32_t  *line   = svga->monitor->target_buffer->line[displine] + svga->x_add;
     int        offset = svga->hwcursor_latch.x - svga->hwcursor_latch.xoff;
     int        sh     = rage128_hdbl_shift(dev);
 
@@ -3296,7 +3307,17 @@ rage128_display_reset(rage128_t *dev)
     dev->pll_regs[RAGE128_PLL_XPLL_CNTL]    = 0x0000cc03;
     dev->pll_regs[RAGE128_PLL_XDLL_CNTL]    = 0x000b000b;
     dev->pll_regs[RAGE128_PLL_MPLL_CNTL]    = 0x0000cc03;
-    dev->pll_regs[RAGE128_PLL_AGP_PLL_CNTL] = 0x7a770000;
+    /* AGP_PLL_CNTL differs by chip. The Pro's per-field defaults compose
+       to 0x7a770000 (RRG: AGP_PLL_CNTL, p. 3-104 / PDF 122). The GL has
+       no X4 clock skew field, bits 31:28 being reserved, and lists
+       APLL_PUMP_GAIN as 1 (VR/GL RRM: AGP_PLL_CNTL, p. 3-28 / PDF 48);
+       the RAGE 128 VR/GL Rev A22 Errata, item 3, says that power-on gain
+       is not optimal and is corrected in the A23 revision. A Rage 128 GL
+       card reads 0x0c770000 after power-on, gain 2, and the GL boards
+       take that value. */
+    dev->pll_regs[RAGE128_PLL_AGP_PLL_CNTL] = (dev->pci_device_id == RAGE128_PCI_DEVICE_RE)
+        ? 0x0c770000
+        : 0x7a770000;
     dev->pll_regs[RAGE128_PLL_FCP_CNTL]     = 0x00000404;
     dev->pll_regs[RAGE128_PLL_TEST_CNTL]    = 0x00000200 & 0x00ffffff;
     dev->pll_test_count_base                = 0;

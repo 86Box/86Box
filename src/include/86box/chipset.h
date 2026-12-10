@@ -431,9 +431,11 @@ extern const device_t wd76c10_device;
 extern const device_t tulip_jumper_device;
 
 extern const device_t dell_jumper_device;
+extern const device_t acerv10_device;
 
 extern const device_t nec_mate_unk_device;
 extern const device_t pc9821_cache_device;
+extern const device_t pc9801bx4_cache_device;
 
 extern const device_t phoenix_486_jumper_device;
 extern const device_t phoenix_486_jumper_pci_device;

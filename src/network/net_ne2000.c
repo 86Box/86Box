@@ -131,6 +131,8 @@ typedef struct nic_t {
 
     rom_t       bios_rom;
 
+    mem_mapping_t lgy98_ram;
+
     void       *pnp_card;
     uint8_t    *pnp_csnsav;
 
@@ -1328,6 +1330,59 @@ nic_rom_init(nic_t *dev, char *s)
           dev->name, dev->bios_addr, dev->bios_size);
 }
 
+/*
+ * The LGY-98 maps its packet RAM at FE0000-FFFFFF.  The 16/32 KB
+ * buffer mirrors inside that 128 KB window, so a 64 KB scan sees RAM
+ * at both FE0000 and FF0000, as on the real card.
+ */
+static uint8_t
+lgy98_ram_read_b(uint32_t addr, void *priv)
+{
+    nic_t *dev = (nic_t *) priv;
+
+    return (uint8_t) dp8390_chipmem_read(dev->dp8390, 0x4000 + (addr & 0x3fff), 1);
+}
+
+static uint16_t
+lgy98_ram_read_w(uint32_t addr, void *priv)
+{
+    nic_t *dev = (nic_t *) priv;
+
+    return (uint16_t) dp8390_chipmem_read(dev->dp8390, 0x4000 + (addr & 0x3fff), 2);
+}
+
+static uint32_t
+lgy98_ram_read_l(uint32_t addr, void *priv)
+{
+    nic_t *dev = (nic_t *) priv;
+
+    return dp8390_chipmem_read(dev->dp8390, 0x4000 + (addr & 0x3fff), 4);
+}
+
+static void
+lgy98_ram_write_b(uint32_t addr, uint8_t val, void *priv)
+{
+    nic_t *dev = (nic_t *) priv;
+
+    dp8390_chipmem_write(dev->dp8390, 0x4000 + (addr & 0x3fff), val, 1);
+}
+
+static void
+lgy98_ram_write_w(uint32_t addr, uint16_t val, void *priv)
+{
+    nic_t *dev = (nic_t *) priv;
+
+    dp8390_chipmem_write(dev->dp8390, 0x4000 + (addr & 0x3fff), val, 2);
+}
+
+static void
+lgy98_ram_write_l(uint32_t addr, uint32_t val, void *priv)
+{
+    nic_t *dev = (nic_t *) priv;
+
+    dp8390_chipmem_write(dev->dp8390, 0x4000 + (addr & 0x3fff), val, 4);
+}
+
 static uint8_t
 nic_mca_read(const uint16_t port, void *priv)
 {
@@ -1623,6 +1678,13 @@ nic_init(const device_t *info)
     /* Set up our BIOS ROM space, if any. */
     nic_rom_init(dev, rom);
 
+    if (dev->board == NE2K_LGY98) {
+        mem_mapping_add(&dev->lgy98_ram, 0xfe0000, 0x20000,
+                        lgy98_ram_read_b, lgy98_ram_read_w, lgy98_ram_read_l,
+                        lgy98_ram_write_b, lgy98_ram_write_w, lgy98_ram_write_l,
+                        NULL, MEM_MAPPING_EXTERNAL, dev);
+    }
+
     if (nic_is_rtl80x9(dev)) {
         if (dev->is_pci) {
             /*
@@ -1812,6 +1874,7 @@ nic_close(void *priv)
     nelog(1, "%s: closed\n", dev->name);
 
     if (dev->board == NE2K_LGY98) {
+        mem_mapping_disable(&dev->lgy98_ram);
         nic_ioremove(dev, dev->base_address);
         nic_interrupt(dev, 0);
     }

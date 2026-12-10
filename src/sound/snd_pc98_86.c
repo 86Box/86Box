@@ -105,7 +105,9 @@ typedef struct pc98_86_t {
     uint8_t  joy_alias_dir;
     uint8_t  joy_alias_select;
     int      fm_irq;
-    int      pcm_irq;
+    int      pcm_irq;  /* A468h bit 4 readback: a FIFO interrupt occurred */
+    int      pcm_line; /* the FIFO interrupt output, until acknowledged */
+    int      pcm_req;  /* a FIFO write armed the next PCM interrupt */
 
     uint8_t id_mask;
     uint8_t vol[8];
@@ -168,7 +170,7 @@ static const int pc98_86_dac_div[8] = { 36, 48, 72, 96, 144, 192, 288, 384 };
 static void
 pc98_86_update_irq(pc98_86_t *dev)
 {
-    const int level = (dev->fm_irq || (dev->pcm_irq && (dev->pcm_ctrl & PC98_86_CTL_IRQE))) ? 1 : 0;
+    const int level = (dev->fm_irq || (dev->pcm_line && (dev->pcm_ctrl & PC98_86_CTL_IRQE))) ? 1 : 0;
 
     if (level == dev->irq_state)
         return;
@@ -300,10 +302,13 @@ pc98_86_dac_tick(void *priv)
         pc98_86_dac_transfer(dev);
     }
 
-    /* Keep the request latched until acknowledged. Repeated DAC ticks
-     * below the threshold must not manufacture new interrupt edges. */
-    if (!dev->pcm_irq && (dev->count < dev->irq_rate) && (dev->pcm_ctrl & PC98_86_CTL_IRQE)) {
-        dev->pcm_irq = 1;
+    /* As in NP2kai (pcm86_oa46c, pcm86_cb), one FIFO write arms one
+     * request, raised when the FIFO drains below the threshold. A FIFO
+     * that just stays low must not re-raise it after every acknowledge. */
+    if (dev->pcm_req && !dev->pcm_line && (dev->count < dev->irq_rate) && (dev->pcm_ctrl & PC98_86_CTL_IRQE)) {
+        dev->pcm_req  = 0;
+        dev->pcm_irq  = 1;
+        dev->pcm_line = 1;
         pc98_86_update_irq(dev);
     }
 }
@@ -507,8 +512,14 @@ pc98_86_pcm_out(uint16_t port, uint8_t val, void *priv)
             if ((val & PC98_86_CTL_RST) && !(dev->pcm_ctrl & PC98_86_CTL_RST))
                 dev->head = dev->tail = dev->count = 0u;
 
+            /* Writing bit 4 low clears the flag. Disabling the interrupt
+             * also acknowledges the request: the OS/2 Warp driver's handler
+             * writes 94h then B4h with bit 4 high and sends EOI with
+             * interrupts enabled, so re-enabling must not raise it again. */
             if (!(val & PC98_86_CTL_IRQC))
-                dev->pcm_irq = 0;
+                dev->pcm_irq = dev->pcm_line = 0;
+            if (!(val & PC98_86_CTL_IRQE))
+                dev->pcm_line = 0;
 
             dev->initialised = 1;
             dev->pcm_ctrl    = (uint8_t) (val & ~PC98_86_CTL_IRQC);
@@ -535,7 +546,17 @@ pc98_86_pcm_out(uint16_t port, uint8_t val, void *priv)
                 dev->fifo[dev->head] = val;
                 dev->head            = (dev->head + 1u) % PC98_86_FIFO_SIZE;
                 dev->count++;
+                /* The flag also latches when writes fill the FIFO up to the
+                 * threshold. Policenauts' driver clears it, refills, and
+                 * polls bit 4 to learn the FIFO is past the threshold again;
+                 * without this it times out and reinitialises the board with
+                 * interrupts off for ~36 ms per interrupt. Only the flag is
+                 * set, not the interrupt line: the driver clears the flag
+                 * after its refill, and other drivers get no extra interrupt. */
+                if ((dev->count == dev->irq_rate) && (dev->pcm_ctrl & PC98_86_CTL_IRQE))
+                    dev->pcm_irq = 1;
             }
+            dev->pcm_req = 1;
             break;
 
         case 0xa66eu:
@@ -624,7 +645,7 @@ pc98_86_reset(void *priv)
     dev->joy_alias_addr     = 0u;
     dev->joy_alias_dir      = 0u;
     dev->joy_alias_select   = 0u;
-    dev->fm_irq = dev->pcm_irq = 0;
+    dev->fm_irq = dev->pcm_irq = dev->pcm_line = dev->pcm_req = 0;
     memset(dev->vol, 0x0f, sizeof(dev->vol));
 
     pc98_86_update_irq(dev);
@@ -835,7 +856,7 @@ const device_t pc98_86_device = {
 };
 
 const device_t pc98_86_internal_device = {
-    .name          = "NEC PC-9821 onboard sound",
+    .name          = "NEC PC-9801-86",
     .internal_name = "pc9821_sound",
     .flags         = DEVICE_ONBOARD | DEVICE_CBUS,
     .local         = PC98_86_ONBOARD,

@@ -110,7 +110,7 @@ SettingsSound::SettingsSound(QWidget *parent)
         ui->comboBoxCMS->setCurrentIndex(selectedRow);
     }
 
-    populateAudioDevices(sound_backend_current);
+    populateAudioDevices();
 
     {
         auto *modelInRate      = ui->comboBoxAudioInputRate->model();
@@ -145,11 +145,9 @@ SettingsSound::SettingsSound(QWidget *parent)
 }
 
 void
-SettingsSound::populateAudioDevices(const int backend)
+SettingsSound::populateAudioDevices()
 {
-    /* The selected devices only mean something to the backend they were selected for. */
-    const bool    current = (backend == sound_backend_current);
-    const QString inName  = current ? QString(sound_input_dev_name) : QString();
+    const QString inName = QString(sound_input_dev_name);
 
     {
         // Audio Input Device
@@ -164,12 +162,12 @@ SettingsSound::populateAudioDevices(const int backend)
 
         bool inputDevMatched = (inName.isEmpty());
 
-        const char *inDevList = sound_backend_get_input_devices_of(backend);
+        const char *inDevList = sound_backend_get_input_devices();
         if (inDevList != nullptr) {
             const char *dev = inDevList;
             while (*dev != '\0') {
                 QString devName = QString::fromUtf8(dev);
-                inputRow        = inputRows.add(util::audioDeviceName(devName), devName);
+                inputRow        = inputRows.add(devName, devName);
                 if (devName == inName) {
                     selectedInputRow = inputRow - removeRowsAudioIn;
                     inputDevMatched  = true;
@@ -179,7 +177,7 @@ SettingsSound::populateAudioDevices(const int backend)
         }
 
         if (!inputDevMatched) {
-            inputRow         = inputRows.add(tr("%1 (not detected)").arg(util::audioDeviceName(inName)),
+            inputRow         = inputRows.add(tr("%1 (not detected)").arg(inName),
                                              inName);
             selectedInputRow = inputRow - removeRowsAudioIn;
         }
@@ -359,7 +357,7 @@ SettingsSound::onCurrentMachineChanged(const int machineId)
             if (i == 0 && c == SOUND_INTERNAL && m_has_snd && machine_get_snd_device(machineId)) {
                 const QString devName = DeviceConfig::DeviceName(machine_get_snd_device(machineId), machine_get_snd_device(machineId)->internal_name, 0);
                 if (m_fixed_snd)
-                    name = QString("Onboard: %1").arg(devName);
+                    name = tr("Onboard: %1").arg(devName);
                 else
                     name += QString(" (%1)").arg(devName);
             }

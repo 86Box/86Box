@@ -6,9 +6,8 @@
  *
  *          This file is part of the 86Box distribution.
  *
- *          Stubs shared by the S3 tests, for what vid_s3.c calls from
- *          code the tests never run: the device init and close, and the
- *          RAMDACs and clock chips the cards add.
+ *          Stubs shared by the S3 tests for device setup and teardown,
+ *          RAMDACs and clock chips.
  *
  *          The Linux linker drops that code with --gc-sections, and its
  *          references with it. The Windows linker reports them anyway.
@@ -38,6 +37,9 @@
 uint8_t      edatlookup[4][4];
 dbcs_font_t *fontdatksc5601;
 dbcs_font_t *fontdatksc5601_user;
+
+static monitor_t test_monitor;
+monitor_t       *video_monitor_pending = &test_monitor;
 
 const device_t att490_ramdac_device     = { 0 };
 const device_t att491_ramdac_device     = { 0 };
@@ -131,6 +133,7 @@ int svga_init(const device_t *info, svga_t *svga, void *priv, int memsize,
               void (*hwcursor_draw)(struct svga_t *svga, int displine),
               void (*overlay_draw)(struct svga_t *svga, int displine))
 {
+    svga->monitor     = video_monitor_pending;
     svga->priv        = priv;
     svga->vram        = calloc(1, memsize);
     svga->changedvram = calloc(1, memsize >> 12);
@@ -140,7 +143,17 @@ int svga_init(const device_t *info, svga_t *svga, void *priv, int memsize,
     return 0;
 }
 void video_clamp_vram(uint64_t bios_flags, int *vram) { }
-void video_inform_monitor(int type, const video_timings_t *ptr, int monitor_index) { }
+uint32_t video_timing_generation = 1;
+void video_timing_update(video_timing_t *timing) { timing->generation = video_timing_generation; }
+void video_inform_card(video_timing_t *timing, const video_timings_t *desc, int type, monitor_t *monitor)
+{
+    if (timing) {
+        timing->desc       = desc;
+        timing->generation = video_timing_generation;
+    }
+    (void) type;
+    (void) monitor;
+}
 
 int rom_init(rom_t *rom, const char *fn, uint32_t address, int size, int mask, int file_offset, uint32_t flags) { abort(); }
 void thread_destroy_event(event_t *arg) { abort(); }

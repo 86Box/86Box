@@ -727,7 +727,7 @@ const device_t xtide_device = {
 };
 
 const device_t xtide_at_device = {
-    .name          = "PC/AT XTIDE (Primary Only)",
+    .name          = "PC/AT XTIDE (primary only)",
     .internal_name = "xtide_at_1ch",
     .flags         = DEVICE_ISA16,
     .local         = 0,
@@ -770,12 +770,12 @@ const device_t xtide_acculogic_device = {
     .speed_changed = NULL,
     .force_redraw  = NULL,
     .config        = NULL,
-    .short_name    = "Acculogic sIDE-1/16",
+    .short_name    = "Acculogic XT-IDE",
     .ide_boards    = ide_boards_primary
 };
 
 const device_t xtide_at_ps2_device = {
-    .name          = "PS/2 AT XTIDE (1.1.5) (Primary Only)",
+    .name          = "PS/2 AT XTIDE (1.1.5) (primary only)",
     .internal_name = "xtide_at_ps2_1ch",
     .flags         = DEVICE_ISA16,
     .local         = 0,

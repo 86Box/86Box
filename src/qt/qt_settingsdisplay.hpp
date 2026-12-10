@@ -6,10 +6,12 @@
 #include <vector>
 
 extern "C" {
+#include <86box/86box.h>
 #include <86box/tv_station.h>
 }
 
-#define VIDEOCARD_MAX 2
+class QComboBox;
+class QPushButton;
 
 namespace Ui {
 class SettingsDisplay;
@@ -35,12 +37,6 @@ public slots:
     void onCurrentMachineChanged(int machineId);
 
 private slots:
-    void on_comboBoxVideo_currentIndexChanged(int index);
-    void on_pushButtonConfigureVideo_clicked();
-
-    void on_comboBoxVideoSecondary_currentIndexChanged(int index);
-    void on_pushButtonConfigureVideoSecondary_clicked();
-
     void on_checkBoxVoodoo_stateChanged(int state);
     void on_pushButtonConfigureVoodoo_clicked();
 
@@ -57,6 +53,9 @@ private slots:
     void on_checkBoxDa2_stateChanged(int state);
     void on_pushButtonConfigureDa2_clicked();
 
+    void on_checkBoxWab_stateChanged(int state);
+    void on_pushButtonConfigureWab_clicked();
+
     void on_radioButtonDefault_clicked();
 
     void on_radioButtonCustom_clicked();
@@ -68,23 +67,26 @@ private slots:
 private:
     Ui::SettingsDisplay *ui;
 
-    int                  gfxcard_cfg_changed[VIDEOCARD_MAX] = { 0, 0 };
+    int                  gfxcard_cfg_changed[GFXCARD_MAX]{};
     int                  voodoo_cfg_changed                 = 0;
     int                  capture_card_cfg_changed           = 0;
     int                  powervr_cfg_changed                = 0;
     int                  ibm8514_cfg_changed                = 0;
     int                  xga_cfg_changed                    = 0;
     int                  ps55da2_cfg_changed                = 0;
+    int                  wab_cfg_changed                    = 0;
 
-    int                  machineId                = 0;
-    int                  videoCard[VIDEOCARD_MAX] = { 0, 0 };
-    /* The primary card's list is being filled: its selection passes through
-       rows on the way, and the secondary list is built once, at the end. */
-    bool                 fillingVideo             = false;
+    int machineId = 0;
+    int videoCard[GFXCARD_MAX]{};
+    QComboBox *videoSelectors[GFXCARD_MAX];
+    QPushButton *videoConfigureButtons[GFXCARD_MAX];
+    SettingsCompleter *videoCompleters[GFXCARD_MAX];
 
     QString previousEDIDPath;
 
-    void configureVideoDevice(const _device_ *device, int slot, int instance);
+    void updateVideoSelectors();
+    void updateAccelerators();
+    void configureVideoCard(int slot);
     void updateVideoInputVisibility();
     void updateCaptureCardConfigure();
     int  selectedCaptureCard() const;
@@ -93,15 +95,10 @@ private:
     void updateVideoInputRfChannels(int channel);
     int  selectedVideoInputRfChannel() const;
 
-    void updateDisplay();
-
     std::vector<tv_station_t> tvStations;
     bool                      tvStationsChanged() const;
 
     int cga_hue, cga_saturation, cga_sharpness, cga_brightness, cga_contrast;
-
-    SettingsCompleter   *sc;
-    SettingsCompleter   *scSecondary;
 };
 
 #endif // QT_SETTINGSDISPLAY_HPP

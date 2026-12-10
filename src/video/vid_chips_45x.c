@@ -35,6 +35,11 @@
 #define BIOS_82C451_PATH "roms/video/chips/evga16.vbi"
 #define BIOS_82C452_PATH "roms/video/chips/wvga16s.bin"
 
+/* On-board variants: the video BIOS is part of the machine's ROM set. */
+#define CHIPS_ONBOARD    0x100
+#define BIOS_PC5086_PATH "roms/machines/pc5086/c000.bin"
+#define BIOS_PC5286_PATH "roms/machines/pc5286/c000.bin"
+
 enum {
     CHIPS_82C450 = 0,
     CHIPS_82C451,
@@ -238,7 +243,7 @@ chips_45x_emu_apply(chips_45x_t *chips)
     chips_45x_set_attr(svga, 0x10, ar10);
     svga->crtc[0x17] = cr17;
 
-    svga->fullchange = changeframecount;
+    svga->fullchange = svga->monitor->mon_changeframecount;
     svga_recalctimings(svga);
 }
 
@@ -282,7 +287,7 @@ chips_45x_update_mapping(chips_45x_t *chips)
         svga->packed_chain4 = packed;
         svga->fast          = (svga->gdcreg[8] == 0xff && !(svga->gdcreg[3] & 0x18) && !svga->gdcreg[1]) &&
                               ((svga->chain4 && (svga->packed_chain4 || svga->force_old_addr)) || svga->fb_only);
-        svga->fullchange    = changeframecount;
+        svga->fullchange    = svga->monitor->mon_changeframecount;
         svga_recalctimings(svga);
     }
 }
@@ -618,7 +623,7 @@ chips_45x_xr_write(chips_45x_t *chips, uint8_t val)
         case 0x18 ... 0x1e:
         case 0x28:
             if (old != val) {
-                svga->fullchange = changeframecount;
+                svga->fullchange = svga->monitor->mon_changeframecount;
                 svga_recalctimings(svga);
             }
             break;
@@ -818,7 +823,7 @@ chips_45x_out(uint16_t addr, uint8_t val, void *priv)
                         svga->fullchange    = 3;
                         svga->memaddr_latch = ((svga->crtc[0xc] << 8) | svga->crtc[0xd]) + ((svga->crtc[8] & 0x60) >> 5);
                     } else {
-                        svga->fullchange = changeframecount;
+                        svga->fullchange = svga->monitor->mon_changeframecount;
                         svga_recalctimings(svga);
                     }
                 }
@@ -1224,7 +1229,9 @@ chips_45x_init(const device_t *info)
     chips_45x_t *chips = calloc(1, sizeof(chips_45x_t));
     const char  *romfn;
 
-    chips->type = info->local;
+    const int onboard = !!(info->local & CHIPS_ONBOARD);
+
+    chips->type = info->local & ~CHIPS_ONBOARD;
 
     switch (chips->type) {
         default:
@@ -1233,18 +1240,18 @@ chips_45x_init(const device_t *info)
             chips->vram_size = device_get_config_int("memory");
             break;
         case CHIPS_82C451:
-            romfn            = BIOS_82C451_PATH;
+            romfn            = onboard ? BIOS_PC5086_PATH : BIOS_82C451_PATH;
             chips->vram_size = 256;
             break;
         case CHIPS_82C452:
-            romfn            = BIOS_82C452_PATH;
-            chips->vram_size = device_get_config_int("memory");
+            romfn            = onboard ? BIOS_PC5286_PATH : BIOS_82C452_PATH;
+            chips->vram_size = onboard ? 256 : device_get_config_int("memory");
             break;
     }
 
     rom_init(&chips->bios_rom, romfn, 0xc0000, 0x8000, 0x7fff, 0x0000, MEM_MAPPING_EXTERNAL);
 
-    video_inform(VIDEO_FLAG_TYPE_SPECIAL, &timing_chips_45x);
+    video_inform_card(&chips->svga.timing, &timing_chips_45x, VIDEO_FLAG_TYPE_SPECIAL, video_monitor_pending);
 
     svga_init(info, &chips->svga, chips, chips->vram_size << 10,
               chips_45x_recalctimings,
@@ -1315,7 +1322,7 @@ chips_45x_force_redraw(void *priv)
 {
     chips_45x_t *chips = (chips_45x_t *) priv;
 
-    chips->svga.fullchange = changeframecount;
+    chips->svga.fullchange = chips->svga.monitor->mon_changeframecount;
 }
 
 // clang-format off
@@ -1382,6 +1389,34 @@ const device_t chips_82c451_device = {
     .close         = chips_45x_close,
     .reset         = NULL,
     .available     = chips_82c451_available,
+    .speed_changed = chips_45x_speed_changed,
+    .force_redraw  = chips_45x_force_redraw,
+    .config        = NULL
+};
+
+const device_t chips_82c451_pc5086_device = {
+    .name          = "Chips & Technologies 82C451 (Amstrad PC5086)",
+    .internal_name = "chips_82c451_pc5086",
+    .flags         = DEVICE_ISA,
+    .local         = CHIPS_82C451 | CHIPS_ONBOARD,
+    .init          = chips_45x_init,
+    .close         = chips_45x_close,
+    .reset         = NULL,
+    .available     = NULL,
+    .speed_changed = chips_45x_speed_changed,
+    .force_redraw  = chips_45x_force_redraw,
+    .config        = NULL
+};
+
+const device_t chips_82c452_pc5286_device = {
+    .name          = "Chips & Technologies 82C452 (Amstrad PC5286)",
+    .internal_name = "chips_82c452_pc5286",
+    .flags         = DEVICE_ISA16,
+    .local         = CHIPS_82C452 | CHIPS_ONBOARD,
+    .init          = chips_45x_init,
+    .close         = chips_45x_close,
+    .reset         = NULL,
+    .available     = NULL,
     .speed_changed = chips_45x_speed_changed,
     .force_redraw  = chips_45x_force_redraw,
     .config        = NULL

@@ -15,6 +15,8 @@
 
 #include <cstring>
 
+#include <QStringList>
+
 extern "C" {
 #include <86box/86box.h>
 #include <86box/sound.h>
@@ -28,14 +30,8 @@ PreferencesSound::PreferencesSound(QWidget *parent)
     connect(ui->comboBoxAudioOutputDevice, &QComboBox::currentTextChanged,
             ui->comboBoxAudioOutputDevice, &QComboBox::setToolTip);
 
-    populatingBackend = true;
-    for (int i = 0; i < sound_backend_get_count(); i++) {
-        ui->comboBoxSoundBackend->addItem(QString::fromUtf8(sound_backend_get_name(i)), i);
-        if (i == sound_backend_current)
-            ui->comboBoxSoundBackend->setCurrentIndex(ui->comboBoxSoundBackend->count() - 1);
-    }
-    populatingBackend = false;
-    populateAudioOutputDevices(sound_backend_current);
+    populateAudioOutputDevices();
+    populateResamplers();
 }
 
 PreferencesSound::~PreferencesSound()
@@ -46,12 +42,12 @@ PreferencesSound::~PreferencesSound()
 void
 PreferencesSound::save()
 {
-    const int      backend   = ui->comboBoxSoundBackend->currentData().toInt();
-    const QString  outDev    = ui->comboBoxAudioOutputDevice->currentData().toString();
-    const bool     outMoved  = (backend != sound_backend_current) || (outDev != QString(sound_output_device));
+    const QString outDev    = ui->comboBoxAudioOutputDevice->currentData().toString();
+    const QString resampler = ui->comboBoxResampler->currentData().toString();
+    const bool    outMoved  = (outDev != QString(sound_output_device)) || (resampler != QString(sound_resampler));
 
-    sound_backend_current = backend;
     qstrncpy(sound_output_device, outDev.toUtf8().constData(), sizeof(sound_output_device));
+    qstrncpy(sound_resampler, resampler.toUtf8().constData(), sizeof(sound_resampler));
 
     /* The manager has no sound running, only the emulator needs to switch. */
     if (outMoved && sound_output_is_open())
@@ -59,21 +55,20 @@ PreferencesSound::save()
 }
 
 void
-PreferencesSound::populateAudioOutputDevices(const int backend)
+PreferencesSound::populateAudioOutputDevices()
 {
-    /* The selected device only means something to the backend it was selected for. */
-    const QString outName = (backend == sound_backend_current) ? QString(sound_output_device) : QString();
+    const QString outName = QString(sound_output_device);
 
     ui->comboBoxAudioOutputDevice->clear();
     ui->comboBoxAudioOutputDevice->addItem(tr("System Default"), QString(""));
     int selected = 0;
 
-    const char *devList = sound_backend_get_output_devices_of(backend);
+    const char *devList = sound_backend_get_output_devices();
     if (devList != nullptr) {
         for (const char *dev = devList; *dev != '\0';) {
             const size_t devLen = strnlen(dev, 1024);
             const QString devName = QString::fromUtf8(dev, static_cast<qsizetype>(devLen));
-            ui->comboBoxAudioOutputDevice->addItem(util::audioDeviceName(devName), devName);
+            ui->comboBoxAudioOutputDevice->addItem(devName, devName);
             if (devName == outName)
                 selected = ui->comboBoxAudioOutputDevice->count() - 1;
             dev += devLen + 1;
@@ -84,10 +79,49 @@ PreferencesSound::populateAudioOutputDevices(const int backend)
 }
 
 void
-PreferencesSound::on_comboBoxSoundBackend_currentIndexChanged(int index)
+PreferencesSound::populateResamplers()
 {
-    if ((index < 0) || populatingBackend)
-        return;
+    const QString resName  = QString(sound_resampler);
+    int           defIndex = -1;
+    const char   *list     = sound_backend_get_resamplers(&defIndex);
+    QStringList   names;
 
-    populateAudioOutputDevices(ui->comboBoxSoundBackend->currentData().toInt());
+    if (list != nullptr) {
+        for (const char *name = list; *name != '\0'; name += strlen(name) + 1)
+            names.append(QString::fromUtf8(name));
+    }
+    if (defIndex >= names.size())
+        defIndex = -1;
+
+    ui->comboBoxResampler->clear();
+
+    /* The backend's default saves an empty name, so the setting follows the
+       default when another backend version changes it. Without a known
+       default, an entry of its own stands for it. */
+    if (defIndex < 0)
+        ui->comboBoxResampler->addItem(tr("Default"), QString(""));
+
+    for (int i = 0; i < names.size(); i++) {
+        /* The list goes from the fastest and lowest quality resampler to the
+           slowest and best one. */
+        QStringList notes;
+        if (i == defIndex)
+            notes.append(tr("Default"));
+        if (i == 0)
+            notes.append(tr("fastest, lowest quality"));
+        else if (i == (names.size() - 1))
+            notes.append(tr("slowest, best quality"));
+
+        /* Brackets, since OpenAL's names use parentheses, e.g. "(fast)". */
+        const QString label = notes.isEmpty() ? names[i] : QString("%1 [%2]").arg(names[i], notes.join(", "));
+        ui->comboBoxResampler->addItem(label, (i == defIndex) ? QString("") : names[i]);
+    }
+
+    /* An empty or unknown name plays the default. */
+    int selected = ui->comboBoxResampler->findData(resName);
+    if (selected < 0)
+        selected = ui->comboBoxResampler->findData(QString(""));
+
+    ui->comboBoxResampler->setCurrentIndex(selected);
+    ui->comboBoxResampler->setEnabled(list != nullptr);
 }

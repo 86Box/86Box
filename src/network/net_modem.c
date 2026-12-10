@@ -42,6 +42,7 @@
 #include <86box/plat_unused.h>
 #include <86box/plat_netsocket.h>
 #ifndef _WIN32
+#    include <sys/socket.h>
 #    include <arpa/inet.h>
 #endif
 #include <86box/modem/modem_ppp.h>

@@ -174,14 +174,13 @@ static void
 main_thread_pass(void)
 {
     /* If needed, handle a screen resize. */
-    if (atomic_load(&doresize_monitors[0]) && !video_fullscreen && !is_quit) {
+    if (!video_fullscreen && !is_quit && atomic_exchange(&sdl_resize_pending, 0)) {
 
         if (vid_resize & 2)
-            plat_resize(fixed_size_x, fixed_size_y, 0);
+            plat_resize(fixed_size_x, fixed_size_y, video_primary_monitor);
         else
-            plat_resize(scrnsz_x, scrnsz_y, 0);
+            plat_resize(video_primary_monitor->mon_scrnsz_x, video_primary_monitor->mon_scrnsz_y, video_primary_monitor);
 
-        atomic_store(&doresize_monitors[0], 1);
     }
 }
 
@@ -191,8 +190,6 @@ main_thread(UNUSED(void *param))
     SDL_SetCurrentThreadPriority(SDL_THREAD_PRIORITY_HIGH);
     runctl_thread_run_loop(main_thread_pass);
 }
-
-thread_t *thMain = NULL;
 
 void
 do_start(void)
@@ -205,7 +202,7 @@ do_start(void)
 
     /* Start the emulator, really. */
     runctl_thread_starting();
-    thMain = thread_create(main_thread, NULL);
+    thread_detach(thread_create(main_thread, NULL));
 }
 
 void
@@ -217,13 +214,13 @@ do_stop(void)
     }
     if (blitreq) {
         blitreq = 0;
-        video_blit_complete();
+        video_blit_complete_monitor(video_primary_monitor);
     }
 
     while (!SDLCompat_TryLockMutex(blitmtx)) {
         if (blitreq) {
             blitreq = 0;
-            video_blit_complete();
+            video_blit_complete_monitor(video_primary_monitor);
         }
     }
     startblit();
@@ -231,9 +228,7 @@ do_stop(void)
     is_quit = 1;
     sdl_close();
 
-    pc_close(thMain);
-
-    thMain = NULL;
+    pc_close(NULL);
 }
 
 
@@ -331,7 +326,7 @@ main(int argc, char **argv)
     do_start();
 
 #ifndef USE_CLI
-    thread_create(monitor_thread, NULL);
+    thread_detach(thread_create(monitor_thread, NULL));
 #endif
 
     SDLCompat_AddTimer(1000, timer_onesec, NULL);

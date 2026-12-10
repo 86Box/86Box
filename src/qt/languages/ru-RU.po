@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-11-28 15:03+0000\n"
-"Last-Translator: Raov <raov@ub8qbd.ru>\n"
+"PO-Revision-Date: 2026-12-09 20:14+0000\n"
+"Last-Translator: Alexander Babikov <lemondrops358@gmail.com>\n"
 "Language-Team: Russian <https://weblate.86box.net/projects/86box/86box/ru/>\n"
 "Language: ru-RU\n"
 "MIME-Version: 1.0\n"
@@ -86,7 +86,7 @@ msgid "Force &4:3 display ratio"
 msgstr "Установить соотношение сторон &4:3"
 
 msgid "Force &machine display ratio"
-msgstr ""
+msgstr "Установить соотношение сторон &машины"
 
 msgid "Force &%1:%2 display ratio"
 msgstr "Установить соотношение сторон &%1:%2"
@@ -185,7 +185,7 @@ msgid "Disable pixel and line doubling"
 msgstr ""
 
 msgid "Video capture card"
-msgstr ""
+msgstr "Карта видеозахвата"
 
 msgid "Video input"
 msgstr ""
@@ -637,6 +637,12 @@ msgstr "Видеокарта 1:"
 msgid "Video #2:"
 msgstr "Видеокарта 2:"
 
+msgid "Video #3:"
+msgstr "Видеокарта 3:"
+
+msgid "Video #4:"
+msgstr "Видеокарта 4:"
+
 msgid "Monitor"
 msgstr "Монитор"
 
@@ -745,11 +751,20 @@ msgstr "FLOAT32 звук"
 msgid "FM synth driver:"
 msgstr "Драйвер FM-синтезатора:"
 
+msgid "C/MS synth driver:"
+msgstr "Драйвер синтезатора C/MS:"
+
 msgid "Nuked (more accurate)"
 msgstr "Nuked (более точный)"
 
 msgid "YMFM (faster)"
 msgstr "YMFM (быстрее)"
+
+msgid "SAASound (more accurate)"
+msgstr "SAASound (более точный)"
+
+msgid "Legacy"
+msgstr ""
 
 msgid "FM Radio Stations"
 msgstr ""
@@ -832,37 +847,37 @@ msgstr "Интерфейс MKE/Panasonic (Creative)"
 msgid "IDE controller"
 msgstr "Контроллер IDE"
 
-msgid "IDE Controller (Dual-Channel)"
+msgid "IDE controller (dual-channel)"
 msgstr "Контроллер IDE (двухканальный)"
 
-msgid "PC/AT IDE Controller"
+msgid "PC/AT IDE controller"
 msgstr "Контроллер IDE PC/AT"
 
-msgid "PC/AT IDE Controller (Dual-Channel)"
+msgid "PC/AT IDE controller (dual-channel)"
 msgstr "Контроллер IDE PC/AT (двухканальный)"
 
-msgid "PC/AT XTIDE (Primary Only)"
+msgid "PC/AT XTIDE (primary only)"
 msgstr "PC/AT XTIDE (только первичный канал)"
 
-msgid "PS/2 AT XTIDE (1.1.5) (Primary Only)"
+msgid "PS/2 AT XTIDE (1.1.5) (primary only)"
 msgstr "PS/2 AT XTIDE (1.1.5) (только первичный канал)"
 
-msgid "CMD PCI-0646 (Tertiary and Quaternary)"
+msgid "CMD PCI-0646 (tertiary and quaternary)"
 msgstr "CMD PCI-0646 (третичный и четвертичный)"
 
-msgid "CMD PCI-0648 (Tertiary and Quaternary)"
+msgid "CMD PCI-0648 (tertiary and quaternary)"
 msgstr "CMD PCI-0648 (третичный и четвертичный)"
 
-msgid "CMD PCI-0649 (Tertiary and Quaternary)"
+msgid "CMD PCI-0649 (tertiary and quaternary)"
 msgstr "CMD PCI-0649 (третичный и четвертичный)"
 
-msgid "McIDE Controller"
+msgid "McIDE controller"
 msgstr "Контроллер McIDE"
 
-msgid "Tertiary IDE Controller"
+msgid "Tertiary IDE controller"
 msgstr "Третичный контроллер IDE"
 
-msgid "Quaternary IDE Controller"
+msgid "Quaternary IDE controller"
 msgstr "Четвертичный контроллер IDE"
 
 msgid "Hard disk controllers"
@@ -919,13 +934,13 @@ msgid "Channel:"
 msgstr "Канал:"
 
 msgid "%1 (Onboard)"
-msgstr ""
+msgstr "%1 (встроенный)"
 
 msgid "(none)"
-msgstr ""
+msgstr "(нет)"
 
 msgid "Onboard"
-msgstr ""
+msgstr "встроенный"
 
 msgid "%1: no free channels"
 msgstr ""
@@ -1135,7 +1150,7 @@ msgid "(empty)"
 msgstr "(пусто)"
 
 msgid "(not available)"
-msgstr ""
+msgstr "(недоступен)"
 
 msgid "All files"
 msgstr "Все файлы"
@@ -1183,7 +1198,7 @@ msgid "Sound"
 msgstr "Звук"
 
 msgid "%1 (not detected)"
-msgstr ""
+msgstr "%1 (не обнаружено)"
 
 msgid "%1 Hz (host will resample)"
 msgstr ""
@@ -1291,7 +1306,7 @@ msgid "Could not use %1 as a CompactFlash image."
 msgstr ""
 
 msgid "PCMCIA"
-msgstr ""
+msgstr "PCMCIA"
 
 msgid "PC Card controller (Cirrus Logic CL-PD6722, ISA, ports 3E0h-3E1h)"
 msgstr ""
@@ -1315,13 +1330,13 @@ msgid "Click to capture mouse"
 msgstr "Щёлкните мышью для захвата курсора"
 
 msgid "Click to capture input"
-msgstr ""
+msgstr "Щёлкните мышью для захвата ввода"
 
 msgid "Press %1 to release mouse"
 msgstr "Нажмите %1, чтобы освободить курсор"
 
 msgid "Press %1 to release input"
-msgstr ""
+msgstr "Нажмите %1, чтобы освободить ввод"
 
 msgid "Press %1 or middle button to release mouse"
 msgstr "Нажмите %1 или среднюю кнопку мыши, чтобы освободить курсор"
@@ -1581,22 +1596,22 @@ msgid "Mouse \"%s\""
 msgstr "Мышь «%s»"
 
 msgid "Tablet \"%s\""
-msgstr ""
+msgstr "Планшет «%s»"
 
 msgid "Joystick \"%s\""
-msgstr ""
+msgstr "Джойстик «%s»"
 
 msgid "Sound card \"%s\""
-msgstr ""
+msgstr "Звуковая карта «%s»"
 
 msgid "MIDI output device \"%s\""
-msgstr ""
+msgstr "Устройство вывода MIDI «%s»"
 
 msgid "MIDI input device \"%s\""
-msgstr ""
+msgstr "Устройство ввода MIDI «%s»"
 
 msgid "Network card \"%s\""
-msgstr ""
+msgstr "Сетевой адаптер «%s»"
 
 msgid "Serial port device \"%s\""
 msgstr ""
@@ -1605,28 +1620,28 @@ msgid "Parallel port device \"%s\""
 msgstr ""
 
 msgid "Game port \"%s\""
-msgstr ""
+msgstr "Игровой порт «%s»"
 
 msgid "SCSI card \"%s\""
-msgstr ""
+msgstr "Контроллер SCSI «%s»"
 
 msgid "Floppy controller \"%s\""
-msgstr ""
+msgstr "Контроллер гибких дисков «%s»"
 
 msgid "Disk controller \"%s\""
-msgstr ""
+msgstr "Контроллер жёстких дисков «%s»"
 
 msgid "CD-ROM interface \"%s\""
-msgstr ""
+msgstr "Интерфейс CD-ROM «%s»"
 
 msgid "Memory expansion card \"%s\""
-msgstr ""
+msgstr "Плата расширения памяти «%s»"
 
 msgid "ROM expansion card \"%s\""
-msgstr ""
+msgstr "Плата ПЗУ «%s»"
 
 msgid "RTC card \"%s\""
-msgstr ""
+msgstr "Плата RTC «%s»"
 
 msgid "The image \"%s\" exceeds the maximum capacity of this drive and will be ignored."
 msgstr ""
@@ -1679,30 +1694,51 @@ msgid "CD-ROM images"
 msgstr "Образы CD-ROM"
 
 msgid "&New CD-R image…"
-msgstr ""
+msgstr "&Новый образ CD-R…"
 
 msgid "New CD-R&W image…"
-msgstr ""
+msgstr "Но&вый образ CD-RW…"
 
 msgid "CD-RW image"
-msgstr ""
+msgstr "Образ CD-RW"
 
 msgid "CD-R image"
-msgstr ""
+msgstr "Образ CD-R"
 
 msgid "Aaru images"
-msgstr ""
+msgstr "Образы формата Aaru"
 
 msgid "Unable to create image"
-msgstr ""
+msgstr "Невозможно создать образ"
 
 msgid "%1 Device Configuration"
 msgstr "Конфигурация устройства %1"
 
 msgid "Advanced"
-msgstr ""
+msgstr "Дополнительно"
 
 msgid "Compatibility"
+msgstr "Совместимость"
+
+msgid "Host keyboard mapping"
+msgstr ""
+
+msgid "PC-98 key positions"
+msgstr ""
+
+msgid "US ANSI symbols (PC-98 keymap)"
+msgstr ""
+
+msgid "US ANSI symbols (Plamo Linux)"
+msgstr ""
+
+msgid "Initialize memory switch on boot (SW3)"
+msgstr ""
+
+msgid "Onboard 26K sound (SW7)"
+msgstr ""
+
+msgid "Onboard: %1"
 msgstr ""
 
 msgid "Floppy port switching (SW3-1)"
@@ -1980,7 +2016,9 @@ msgstr[2] "%n машин активно"
 
 msgid " (+%n more)"
 msgid_plural " (+%n more)"
-msgstr[0] ""
+msgstr[0] " (+ещё %n)"
+msgstr[1] " (+ещё %n)"
+msgstr[2] " (+ещё %n)"
 
 msgid "%n machine(s) are currently active. Are you sure you want to exit the VM manager anyway?"
 msgid_plural "%n machines are currently active. Are you sure you want to exit the VM manager anyway?"
@@ -2208,10 +2246,10 @@ msgid "Power &off"
 msgstr "Выключить &питание"
 
 msgid "Suspen&d"
-msgstr ""
+msgstr "&Ждущий режим"
 
 msgid "Suspend"
-msgstr ""
+msgstr "Ждущий режим"
 
 msgid "Powering off the emulated machine may cause data loss. Are you sure you want to continue?"
 msgstr "Выключение эмулируемой машины может привести к потере данных. Вы уверены, что хотите продолжить?"
@@ -2706,7 +2744,7 @@ msgid "PS/55 Keyboard"
 msgstr "Клавиатура PS/55"
 
 msgid "USB Keyboard"
-msgstr ""
+msgstr "Клавиатура USB"
 
 msgid "Keys"
 msgstr "Клавиши"
@@ -2739,13 +2777,13 @@ msgid "PS/2 QuickPort Mouse"
 msgstr "Мышь PS/2 QuickPort"
 
 msgid "USB Mouse"
-msgstr ""
+msgstr "Мышь USB"
 
 msgid "3M MicroTouch (Serial)"
 msgstr "3M MicroTouch (последовательный)"
 
 msgid "USB Tablet"
-msgstr ""
+msgstr "USB-планшет"
 
 msgid "Default Baud rate"
 msgstr "Скорость передачи данных по умолчанию"
@@ -2772,7 +2810,7 @@ msgid "System MIDI"
 msgstr "Системный MIDI"
 
 msgid "USB Speaker"
-msgstr ""
+msgstr "USB-динамик"
 
 msgid "MIDI Input Device"
 msgstr "Устройство ввода MIDI"
@@ -3064,6 +3102,27 @@ msgstr "Модуль объёмного звучания"
 
 msgid "SB Address"
 msgstr "Адрес SB"
+
+msgid "SB Address (SW1-3)"
+msgstr ""
+
+msgid "SB IRQ (SW4-5)"
+msgstr ""
+
+msgid "Initial DMA"
+msgstr ""
+
+msgid "Enable OPN (SW6, JP4/JP5)"
+msgstr ""
+
+msgid "OPN Address (SW7)"
+msgstr ""
+
+msgid "OPN IRQ (SW8-9)"
+msgstr ""
+
+msgid "Enable ASP (JP2/JP3)"
+msgstr ""
 
 msgid "Adlib Address"
 msgstr "Адрес AdLib"
@@ -4110,6 +4169,15 @@ msgstr "Устройство вывода звука:"
 msgid "System Default"
 msgstr "Системный"
 
+msgid "Resampler:"
+msgstr ""
+
+msgid "fastest, lowest quality"
+msgstr ""
+
+msgid "slowest, best quality"
+msgstr ""
+
 msgid "Unable to open image or folder \"%s\"."
 msgstr "Невозможно открыть образ или папку «%s»."
 
@@ -4403,7 +4471,7 @@ msgid "Software-initiated poweroff device (IBM 5140)"
 msgstr "Программный выключатель питания (IBM 5140)"
 
 msgid "Memory &viewer"
-msgstr ""
+msgstr "Просмотр пам&яти"
 
 msgid "The emulator is busy; the memory view was not updated."
 msgstr ""
@@ -4946,10 +5014,10 @@ msgid "TCP send timeout"
 msgstr ""
 
 msgid "Card:"
-msgstr ""
+msgstr "Карта:"
 
 msgid "Hub:"
-msgstr ""
+msgstr "Хаб:"
 
 msgid "Mass storage:"
 msgstr ""
@@ -4967,7 +5035,7 @@ msgid "Other removable devices…"
 msgstr ""
 
 msgid "4-port USB 1.1 hub"
-msgstr ""
+msgstr "Хаб USB 1.1 на 4 порта"
 
 msgid "USB Mass Storage"
 msgstr ""
@@ -5003,25 +5071,25 @@ msgid "The folder or archive could not be read."
 msgstr ""
 
 msgid "Archives"
-msgstr ""
+msgstr "Архивы"
 
 msgid "New USB flash drive"
-msgstr ""
+msgstr "Новый USB флеш-накопитель"
 
 msgid "&New USB flash drive…"
-msgstr ""
+msgstr "&Новый USB флеш-накопитель…"
 
 msgid "unplugged"
-msgstr ""
+msgstr "отсоединено"
 
 msgid "&Unplug"
-msgstr ""
+msgstr "&Отсоединить"
 
 msgid "&Unplug %1"
-msgstr ""
+msgstr "&Отсоединить %1"
 
 msgid "Plug in %1 (%2)"
-msgstr ""
+msgstr "&Подсоединить %1 (%2)"
 
 msgid "&Move %1 to"
 msgstr ""
@@ -5045,16 +5113,16 @@ msgid "%1 already exists. Replace it?"
 msgstr ""
 
 msgid "USB port %1 (%2)"
-msgstr ""
+msgstr "USB-порт %1 (%2)"
 
 msgid "USB port"
-msgstr ""
+msgstr "USB-порт"
 
 msgid "%1 (write-protected)"
-msgstr ""
+msgstr "%1 (защита от записи)"
 
 msgid "USB flash drive"
-msgstr ""
+msgstr "USB флеш-накопитель"
 
 msgid "%1 is not a disk image."
 msgstr ""
@@ -5063,13 +5131,13 @@ msgid "Flash drive images"
 msgstr ""
 
 msgid "PCI card"
-msgstr ""
+msgstr "карта PCI"
 
 msgid "hub"
-msgstr ""
+msgstr "хаб"
 
 msgid "board"
-msgstr ""
+msgstr "мат. плата"
 
 msgid "now in port %1"
 msgstr ""
@@ -5222,19 +5290,19 @@ msgid "Unsupported video input mode."
 msgstr ""
 
 msgid "Port Forwarding…"
-msgstr ""
+msgstr "Проброс портов…"
 
 msgid "SLiRP Port Forwarding (Adapter %1)"
-msgstr ""
+msgstr "Проброс портов SLiRP (адаптер %1)"
 
 msgid "Protocol"
-msgstr ""
+msgstr "Протокол"
 
 msgid "External port"
-msgstr ""
+msgstr "Внешний порт"
 
 msgid "Internal port"
-msgstr ""
+msgstr "Внутренний порт"
 
 msgid "Master"
 msgstr ""
@@ -6061,9 +6129,6 @@ msgstr ""
 msgid "0% (black)"
 msgstr ""
 
-msgid "OpenAL Soft on %1"
-msgstr ""
-
 msgid "Hardware Monitor"
 msgstr ""
 
@@ -6083,4 +6148,55 @@ msgid "PC-1 (31250 bps, NEC PC-9800)"
 msgstr ""
 
 msgid "PC-2 (38400 bps, IBM PC/AT)"
+msgstr ""
+
+msgid "PC-9861K serial board"
+msgstr ""
+
+msgid "Channel 2 (COM2) interrupt"
+msgstr ""
+
+msgid "Channel 2 (COM2) bit rate"
+msgstr ""
+
+msgid "Channel 3 (COM3) interrupt"
+msgstr ""
+
+msgid "Channel 3 (COM3) bit rate"
+msgstr ""
+
+msgid "75 bps"
+msgstr ""
+
+msgid "150 bps"
+msgstr ""
+
+msgid "300 bps"
+msgstr ""
+
+msgid "600 bps"
+msgstr ""
+
+msgid "1200 bps"
+msgstr ""
+
+msgid "2400 bps"
+msgstr ""
+
+msgid "4800 bps"
+msgstr ""
+
+msgid "9600 bps"
+msgstr ""
+
+msgid "19200 bps"
+msgstr ""
+
+msgid "38400 bps"
+msgstr ""
+
+msgid "PC-98 Window Accelerator Board"
+msgstr ""
+
+msgid "NEC Window Accelerator Board B3 (PC-9801-96)"
 msgstr ""

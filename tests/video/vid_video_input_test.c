@@ -40,7 +40,7 @@ static int         stub_cfg_vpx         = 0;
 static int         stub_cfg_mx2         = 0;
 static int         stub_cfg_mx2_vpx     = 0;
 static const device_t *stub_internal_dev = NULL;
-static const device_t *stub_card_devs[8] = { NULL };
+static const device_t *stub_card_devs[11] = { NULL };
 
 typedef struct mem_kv_t {
     char key[64];
@@ -197,7 +197,7 @@ const device_t *machine_get_vid_device(int id)
 
 const device_t *video_card_getdevice(int card)
 {
-    if (card >= 0 && card < 8)
+    if (card >= 0 && card < 11)
         return stub_card_devs[card];
     return NULL;
 }
@@ -448,64 +448,68 @@ test_capability_resolver(void)
     const device_t flagged_card = { .flags = DEVICE_PCI | DEVICE_VIDEO_IN };
     assert(video_input_device_is_capable(&flagged_card, 1));
 
-    stub_card_devs[2] = &verite_v2200_research_device;
+    stub_card_devs[8] = &verite_v2200_research_device;
     stub_card_devs[3] = &verite_hercules_thriller3d_device;
     stub_card_devs[4] = &voodoo_3_3500_agp_device;
     stub_card_devs[5] = &gd5446_pci_device;
     stub_card_devs[6] = &gd5480_pci_device;
     stub_card_devs[7] = &dummy_plain_device;
 
-    /* V2200 is always capable */
-    assert(video_input_vm_is_capable(0, 2, 0));
     /* Plain card is not */
-    assert(!video_input_vm_is_capable(0, 7, 0));
+    assert(!video_input_vm_is_capable(0, (const int[GFXCARD_MAX]) { 7, 0 }));
+
+#ifdef RDV2X_RESEARCH_CARD
+    /* V2200 is always capable */
+    assert(video_input_vm_is_capable(0, (const int[GFXCARD_MAX]) { 8, 0 }));
 
     /* Thriller 4 MB is not capable; 8 MB is capable */
     strcpy(stub_cfg_bios, "4mb");
-    assert(!video_input_vm_is_capable(0, 3, 0));
+    assert(!video_input_vm_is_capable(0, (const int[GFXCARD_MAX]) { 3, 0 }));
     strcpy(stub_cfg_bios, "8mb");
-    assert(video_input_vm_is_capable(0, 3, 0));
+    assert(video_input_vm_is_capable(0, (const int[GFXCARD_MAX]) { 3, 0 }));
+#endif
 
     /* Voodoo3 3500 variants vs Compaq OEM */
     strcpy(stub_cfg_bios, "voodoo3_3500_agp_ntsc");
-    assert(video_input_vm_is_capable(0, 4, 0));
+    assert(video_input_vm_is_capable(0, (const int[GFXCARD_MAX]) { 4, 0 }));
     strcpy(stub_cfg_bios, "voodoo3_3500_agp_pal");
-    assert(video_input_vm_is_capable(0, 4, 0));
+    assert(video_input_vm_is_capable(0, (const int[GFXCARD_MAX]) { 4, 0 }));
     strcpy(stub_cfg_bios, "voodoo3_3500_se_agp");
-    assert(video_input_vm_is_capable(0, 4, 0));
+    assert(video_input_vm_is_capable(0, (const int[GFXCARD_MAX]) { 4, 0 }));
     strcpy(stub_cfg_bios, "voodoo3_3500_si_agp");
-    assert(video_input_vm_is_capable(0, 4, 0));
+    assert(video_input_vm_is_capable(0, (const int[GFXCARD_MAX]) { 4, 0 }));
     strcpy(stub_cfg_bios, "compaq_voodoo3_3500_agp");
-    assert(!video_input_vm_is_capable(0, 4, 0));
+    assert(!video_input_vm_is_capable(0, (const int[GFXCARD_MAX]) { 4, 0 }));
 
     /* GD5446 / GD5480 opt-in */
     stub_cfg_vpx = 0;
-    assert(!video_input_vm_is_capable(0, 5, 0));
-    assert(!video_input_vm_is_capable(0, 6, 0));
+    assert(!video_input_vm_is_capable(0, (const int[GFXCARD_MAX]) { 5, 0 }));
+    assert(!video_input_vm_is_capable(0, (const int[GFXCARD_MAX]) { 6, 0 }));
     stub_cfg_vpx = 1;
-    assert(video_input_vm_is_capable(0, 5, 0));
-    assert(video_input_vm_is_capable(0, 0, 6)); /* Secondary adapter */
+    assert(video_input_vm_is_capable(0, (const int[GFXCARD_MAX]) { 5, 0 }));
+    assert(video_input_vm_is_capable(0, (const int[GFXCARD_MAX]) { 0, 6 })); /* Secondary adapter */
+    assert(video_input_vm_is_capable(0, (const int[GFXCARD_MAX]) { 7, 0, 0, 6 }));
 
     /* Onboard internal video */
     stub_internal_dev = &gd5446_pci_device;
     stub_cfg_vpx      = 1;
-    assert(video_input_vm_is_capable(0, VID_INTERNAL, 0));
+    assert(video_input_vm_is_capable(0, (const int[GFXCARD_MAX]) { VID_INTERNAL, 0 }));
     stub_cfg_vpx = 0;
-    assert(!video_input_vm_is_capable(0, VID_INTERNAL, 0));
+    assert(!video_input_vm_is_capable(0, (const int[GFXCARD_MAX]) { VID_INTERNAL, 0 }));
 
     /* Trio64V+: a Scenic/MX2 board with its digitizer */
-    stub_card_devs[2] = &s3_trio64vplus_pci_device;
-    stub_card_devs[3] = &s3_trio64vplus_vlb_device;
-    stub_cfg_mx2      = 1;
-    stub_cfg_mx2_vpx  = SCENIC_MX2_DIGITIZER_NONE;
-    assert(!video_input_vm_is_capable(0, 2, 0));
+    stub_card_devs[9]  = &s3_trio64vplus_pci_device;
+    stub_card_devs[10] = &s3_trio64vplus_vlb_device;
+    stub_cfg_mx2       = 1;
+    stub_cfg_mx2_vpx   = SCENIC_MX2_DIGITIZER_NONE;
+    assert(!video_input_vm_is_capable(0, (const int[GFXCARD_MAX]) { 9, 0 }));
     stub_cfg_mx2_vpx = SCENIC_MX2_DIGITIZER_VPX;
-    assert(video_input_vm_is_capable(0, 2, 0));
-    assert(video_input_vm_is_capable(0, 3, 0));
+    assert(video_input_vm_is_capable(0, (const int[GFXCARD_MAX]) { 9, 0 }));
+    assert(video_input_vm_is_capable(0, (const int[GFXCARD_MAX]) { 10, 0 }));
     stub_cfg_mx2_vpx = SCENIC_MX2_DIGITIZER_SAA7110;
-    assert(video_input_vm_is_capable(0, 0, 2)); /* Secondary adapter */
+    assert(video_input_vm_is_capable(0, (const int[GFXCARD_MAX]) { 0, 9 })); /* Secondary adapter */
     stub_cfg_mx2 = 0;
-    assert(!video_input_vm_is_capable(0, 2, 0));
+    assert(!video_input_vm_is_capable(0, (const int[GFXCARD_MAX]) { 9, 0 }));
 
     /* ViRGE: the legacy zero setting uses the direct port. */
     const device_t virge = { .flags = DEVICE_PCI | DEVICE_VIDEO_IN, .config = s3_digitizer_config };
@@ -525,7 +529,7 @@ test_capability_resolver(void)
 static void
 test_config_persistence_and_migration(void)
 {
-    stub_card_devs[2] = &verite_v2200_research_device;
+    stub_card_devs[8] = &verite_v2200_research_device;
     stub_card_devs[4] = &voodoo_3_3500_agp_device;
     stub_card_devs[7] = &dummy_plain_device;
 
@@ -543,7 +547,7 @@ test_config_persistence_and_migration(void)
     ini_section_set_int(sec, "vin_source_mode", 2); /* Stream */
     ini_section_set_string(sec, "vin_url", "rtsp://sec");
 
-    video_input_load_ini(&ini, 0, 2, 4, NULL, legacy_ffmpeg, sizeof(legacy_ffmpeg));
+    video_input_load_ini(&ini, 0, (const int[GFXCARD_MAX]) { 8, 4 }, NULL, legacy_ffmpeg, sizeof(legacy_ffmpeg));
     assert(video_input_mode == VIDEO_INPUT_FILE);
     assert(video_input_standard == VIDEO_INPUT_PAL);
     assert(strcmp(video_input_file, "pri.mp4") == 0);
@@ -562,7 +566,7 @@ test_config_persistence_and_migration(void)
     assert(ini_section_get_int(vid, "video_input_standard", -1) == VIDEO_INPUT_PAL);
     assert(strcmp(ini_section_get_string(vid, "video_input_file", ""), "pri.mp4") == 0);
 
-    video_input_load_ini(&ini, 0, 7, 0, NULL, legacy_ffmpeg, sizeof(legacy_ffmpeg)); /* Plain card */
+    video_input_load_ini(&ini, 0, (const int[GFXCARD_MAX]) { 7, 0 }, NULL, legacy_ffmpeg, sizeof(legacy_ffmpeg)); /* Plain card */
     assert(video_input_mode == VIDEO_INPUT_FILE);
     assert(strcmp(video_input_file, "pri.mp4") == 0);
     assert(legacy_ffmpeg[0] == '\0');
@@ -578,7 +582,7 @@ test_config_persistence_and_migration(void)
     ini_section_set_int(sec, "vin_source_mode", 2);
     ini_section_set_string(sec, "vin_url", "rtsp://sec2");
 
-    video_input_load_ini(&ini, 0, 2, 4, NULL, legacy_ffmpeg, sizeof(legacy_ffmpeg));
+    video_input_load_ini(&ini, 0, (const int[GFXCARD_MAX]) { 8, 4 }, NULL, legacy_ffmpeg, sizeof(legacy_ffmpeg));
     assert(video_input_mode == VIDEO_INPUT_STREAM);
     assert(strcmp(video_input_url, "rtsp://sec2") == 0);
 
@@ -591,7 +595,7 @@ test_config_persistence_and_migration(void)
     ini_section_set_int(pri, "vin_source_mode", 1);
     ini_section_set_string(pri, "vin_file", "ignored.mp4");
 
-    video_input_load_ini(&ini, 0, 2, 0, NULL, legacy_ffmpeg, sizeof(legacy_ffmpeg));
+    video_input_load_ini(&ini, 0, (const int[GFXCARD_MAX]) { 8, 0 }, NULL, legacy_ffmpeg, sizeof(legacy_ffmpeg));
     assert(video_input_mode == VIDEO_INPUT_OFF);
     assert(video_input_configured == 1);
     assert(strcmp(legacy_ffmpeg, "vm-ffmpeg.exe") == 0);
@@ -618,7 +622,7 @@ test_standard_variants(void)
         video_input_standard   = standard;
         video_input_configured = 1;
         video_input_save_ini(&ini);
-        video_input_load_ini(&ini, 0, 0, 0, NULL, legacy_ffmpeg, sizeof(legacy_ffmpeg));
+        video_input_load_ini(&ini, 0, (const int[GFXCARD_MAX]) { 0, 0 }, NULL, legacy_ffmpeg, sizeof(legacy_ffmpeg));
         assert(video_input_standard == standard);
         assert(video_input_is_50hz() == is_50hz);
 
@@ -639,7 +643,7 @@ test_standard_variants(void)
 
     ini_section_t video = ini_find_section(&ini, "Video");
     ini_section_set_int(video, "video_input_standard", VIDEO_INPUT_STANDARD_COUNT);
-    video_input_load_ini(&ini, 0, 0, 0, NULL, legacy_ffmpeg, sizeof(legacy_ffmpeg));
+    video_input_load_ini(&ini, 0, (const int[GFXCARD_MAX]) { 0, 0 }, NULL, legacy_ffmpeg, sizeof(legacy_ffmpeg));
     assert(video_input_standard == VIDEO_INPUT_NTSC_M);
     video_input_shutdown();
     video_input_consumer_detach(field.consumer);
@@ -678,13 +682,13 @@ test_rf_channels(void)
     video_input_configured = 1;
     video_input_save_ini(&ini);
     video_input_rf_channel = 0;
-    video_input_load_ini(&ini, 0, 0, 0, NULL, legacy_ffmpeg, sizeof(legacy_ffmpeg));
+    video_input_load_ini(&ini, 0, (const int[GFXCARD_MAX]) { 0, 0 }, NULL, legacy_ffmpeg, sizeof(legacy_ffmpeg));
     assert(video_input_rf_channel == 44);
 
     video_input_rf_channel = 36;
     video_input_save_ini(&ini);
     assert(ini_section_get_int(ini_find_section(&ini, "Video"), "video_input_rf_channel", -1) == -1);
-    video_input_load_ini(&ini, 0, 0, 0, NULL, legacy_ffmpeg, sizeof(legacy_ffmpeg));
+    video_input_load_ini(&ini, 0, (const int[GFXCARD_MAX]) { 0, 0 }, NULL, legacy_ffmpeg, sizeof(legacy_ffmpeg));
     assert(video_input_rf_channel == 0);
     video_input_standard = VIDEO_INPUT_NTSC;
     video_input_mode     = VIDEO_INPUT_OFF;

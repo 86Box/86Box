@@ -271,7 +271,7 @@ vram_wr(savage_t *dev, uint32_t a, int acc, uint32_t val)
         for (int i = 0; i < acc; i++)
             vram[(a + i) & dev->vram_mask] = val >> (i * 8);
     }
-    dev->svga.changedvram[a >> 12] = changeframecount;
+    dev->svga.changedvram[a >> 12] = dev->svga.monitor->mon_changeframecount;
 }
 
 static inline uint32_t
@@ -285,7 +285,7 @@ static inline void
 mark_changed(savage_t *dev, uint32_t lo, uint32_t len)
 {
     for (uint32_t pg = lo >> 12; pg <= ((lo + len - 1) >> 12); pg++)
-        dev->svga.changedvram[pg] = changeframecount;
+        dev->svga.changedvram[pg] = dev->svga.monitor->mon_changeframecount;
 }
 
 static inline uint32_t
@@ -1408,7 +1408,7 @@ host_color_dword(savage_t *dev, uint32_t val)
                         uint32_t wv = (bpb == 4) ? (val & e->pmask) : val;
 
                         memcpy(&dev->svga.vram[a], &wv, 4);
-                        dev->svga.changedvram[a >> 12] = changeframecount;
+                        dev->svga.changedvram[a >> 12] = dev->svga.monitor->mon_changeframecount;
                         goto host_color_done;
                     }
                 }
@@ -1809,7 +1809,8 @@ line_execute(savage_t *dev)
 /* BYTE_TEXT (60h-67h) and BIT_TEXT (68h-6Fh): one glyph per command.
    After the usual BD / clip / color fields come the glyph origin (x in
    bits 15:0, y in bits 31:16) and a glyph header with the bytes
-   [x offset (signed), ascent, width, height]. The glyph's top-left pixel is
+   [x offset (signed), ascent (signed: a glyph below the
+   baseline, such as an underscore, has a negative one), width, height]. The glyph's top-left pixel is
    (x + x offset, y - ascent). With command bit 26 set (67h, 6Ch) the glyph
    header is four dwords instead: x offset, y offset (both signed, the
    glyph's top-left pixel is origin + offset), width and height. The bitmap
@@ -1843,7 +1844,7 @@ text_execute(savage_t *dev)
     } else {
         g     = e->hdr[i];
         e->dx = (int16_t) (v & 0xffff) + (int8_t) (g & 0xff);
-        e->dy = (int16_t) (v >> 16) - (int) ((g >> 8) & 0xff);
+        e->dy = (int16_t) (v >> 16) - (int8_t) ((g >> 8) & 0xff);
         e->w  = (g >> 16) & 0xff;
         e->h  = (g >> 24) & 0xff;
     }
@@ -2547,12 +2548,12 @@ s3_savage_streams_write_ex(savage_t *dev, uint32_t addr, uint32_t val, int from_
     switch (addr) {
         case 0x8180:
             s->pri_ctrl      = val;
-            svga->fullchange = changeframecount;
+            svga->fullchange = svga->monitor->mon_changeframecount;
             svga_recalctimings(svga);
             break;
         case 0x8184:
             s->chroma_ctrl   = val;
-            svga->fullchange = changeframecount;
+            svga->fullchange = svga->monitor->mon_changeframecount;
             break;
         case 0x8188:
             s->genlock_ctrl  = val;
@@ -2563,7 +2564,7 @@ s3_savage_streams_write_ex(savage_t *dev, uint32_t addr, uint32_t val, int from_
             break;
         case 0x8194:
             s->chroma_upper  = val;
-            svga->fullchange = changeframecount;
+            svga->fullchange = svga->monitor->mon_changeframecount;
             break;
         case 0x8198:
             s->sh_sec_hscale = val;
@@ -2571,7 +2572,7 @@ s3_savage_streams_write_ex(savage_t *dev, uint32_t addr, uint32_t val, int from_
             break;
         case 0x819c:
             s->color_adjust  = val;
-            svga->fullchange = changeframecount;
+            svga->fullchange = svga->monitor->mon_changeframecount;
             break;
         case 0x81a0:
             s->sh_blend_ctrl   = val;
@@ -2601,13 +2602,13 @@ s3_savage_streams_write_ex(savage_t *dev, uint32_t addr, uint32_t val, int from_
             break;
         case 0x81c8:
             s->pri_stride    = val;
-            svga->fullchange = changeframecount;
+            svga->fullchange = svga->monitor->mon_changeframecount;
             svga_recalctimings(svga);
             break;
         case 0x81cc:
             s->buffer_ctrl = val;
             s3_savage_overlay_recalc(dev);
-            svga->fullchange = changeframecount;
+            svga->fullchange = svga->monitor->mon_changeframecount;
             break;
         case 0x81d0:
             s->sh_sec_fb0 = val;
@@ -2639,22 +2640,22 @@ s3_savage_streams_write_ex(savage_t *dev, uint32_t addr, uint32_t val, int from_
         case 0x81f0:
             s->pri_start = val;
             s3_savage_overlay_recalc(dev);
-            svga->fullchange = changeframecount;
+            svga->fullchange = svga->monitor->mon_changeframecount;
             break;
         case 0x81f4:
             s->pri_size      = val;
-            svga->fullchange = changeframecount;
+            svga->fullchange = svga->monitor->mon_changeframecount;
             svga_recalctimings(svga);
             break;
         case 0x81f8:
             s->sec_start = val;
             s3_savage_overlay_recalc(dev);
-            svga->fullchange = changeframecount;
+            svga->fullchange = svga->monitor->mon_changeframecount;
             break;
         case 0x81fc:
             s->sec_size = val;
             s3_savage_overlay_recalc(dev);
-            svga->fullchange = changeframecount;
+            svga->fullchange = svga->monitor->mon_changeframecount;
             break;
         case 0x8200:
             s->pri_fifo_mon0 = val;
@@ -2737,13 +2738,13 @@ s3_savage_streams_vblank(savage_t *dev)
         s->blend_mode_dirty = 0;
         s->erl_sec_pending  = 0;
         s3_savage_overlay_recalc(dev);
-        svga->fullchange = changeframecount;
+        svga->fullchange = svga->monitor->mon_changeframecount;
     } else if (s->blend_mode_dirty) {
         /* Compose mode (MM81A0 bits 26:24) always takes effect at the next VSYNC. */
         s->blend_ctrl       = (s->blend_ctrl & ~0x07000000u) | (s->sh_blend_ctrl & 0x07000000u);
         s->blend_mode_dirty = 0;
         s3_savage_overlay_recalc(dev);
-        svga->fullchange = changeframecount;
+        svga->fullchange = svga->monitor->mon_changeframecount;
     }
 }
 

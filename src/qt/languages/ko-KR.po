@@ -636,6 +636,12 @@ msgstr "첫번째 비디오 카드:"
 msgid "Video #2:"
 msgstr "두번째 비디오 카드:"
 
+msgid "Video #3:"
+msgstr ""
+
+msgid "Video #4:"
+msgstr ""
+
 msgid "Monitor"
 msgstr "모니터"
 
@@ -744,11 +750,20 @@ msgstr "FLOAT32 사운드 사용"
 msgid "FM synth driver:"
 msgstr "FM 신디사이저 드라이버:"
 
+msgid "C/MS synth driver:"
+msgstr ""
+
 msgid "Nuked (more accurate)"
 msgstr "Nuked(정확도 높음)"
 
 msgid "YMFM (faster)"
 msgstr "YMFM(속도 우선)"
+
+msgid "SAASound (more accurate)"
+msgstr ""
+
+msgid "Legacy"
+msgstr ""
 
 msgid "FM Radio Stations"
 msgstr ""
@@ -831,37 +846,37 @@ msgstr "MKE/Panasonic 인터페이스 (Creative)"
 msgid "IDE controller"
 msgstr "IDE 컨트롤러"
 
-msgid "IDE Controller (Dual-Channel)"
+msgid "IDE controller (dual-channel)"
 msgstr "IDE 컨트롤러(2채널)"
 
-msgid "PC/AT IDE Controller"
+msgid "PC/AT IDE controller"
 msgstr "PC/AT IDE 컨트롤러"
 
-msgid "PC/AT IDE Controller (Dual-Channel)"
+msgid "PC/AT IDE controller (dual-channel)"
 msgstr "PC/AT IDE 컨트롤러(2채널)"
 
-msgid "PC/AT XTIDE (Primary Only)"
-msgstr "PC/AT XTIDE(Primary 전용)"
+msgid "PC/AT XTIDE (primary only)"
+msgstr "PC/AT XTIDE(primary 전용)"
 
-msgid "PS/2 AT XTIDE (1.1.5) (Primary Only)"
-msgstr "PC/AT XTIDE 1.1.5 (Primary 전용)"
+msgid "PS/2 AT XTIDE (1.1.5) (primary only)"
+msgstr "PC/AT XTIDE 1.1.5 (primary 전용)"
 
-msgid "CMD PCI-0646 (Tertiary and Quaternary)"
+msgid "CMD PCI-0646 (tertiary and quaternary)"
 msgstr "CMD PCI-0646(3차 및 4차 채널)"
 
-msgid "CMD PCI-0648 (Tertiary and Quaternary)"
+msgid "CMD PCI-0648 (tertiary and quaternary)"
 msgstr "CMD PCI-0648(3차 및 4차 채널)"
 
-msgid "CMD PCI-0649 (Tertiary and Quaternary)"
+msgid "CMD PCI-0649 (tertiary and quaternary)"
 msgstr "CMD PCI-0649(3차 및 4차 채널)"
 
-msgid "McIDE Controller"
+msgid "McIDE controller"
 msgstr "McIDE 컨트롤러"
 
-msgid "Tertiary IDE Controller"
+msgid "Tertiary IDE controller"
 msgstr "3차 IDE 컨트롤러"
 
-msgid "Quaternary IDE Controller"
+msgid "Quaternary IDE controller"
 msgstr "4차 IDE 컨트롤러"
 
 msgid "Hard disk controllers"
@@ -1707,6 +1722,27 @@ msgid "Advanced"
 msgstr ""
 
 msgid "Compatibility"
+msgstr ""
+
+msgid "Host keyboard mapping"
+msgstr ""
+
+msgid "PC-98 key positions"
+msgstr ""
+
+msgid "US ANSI symbols (PC-98 keymap)"
+msgstr ""
+
+msgid "US ANSI symbols (Plamo Linux)"
+msgstr ""
+
+msgid "Initialize memory switch on boot (SW3)"
+msgstr ""
+
+msgid "Onboard 26K sound (SW7)"
+msgstr ""
+
+msgid "Onboard: %1"
 msgstr ""
 
 msgid "Floppy port switching (SW3-1)"
@@ -3100,6 +3136,27 @@ msgstr "서라운드 모듈"
 msgid "SB Address"
 msgstr "SB 주소"
 
+msgid "SB Address (SW1-3)"
+msgstr ""
+
+msgid "SB IRQ (SW4-5)"
+msgstr ""
+
+msgid "Initial DMA"
+msgstr ""
+
+msgid "Enable OPN (SW6, JP4/JP5)"
+msgstr ""
+
+msgid "OPN Address (SW7)"
+msgstr ""
+
+msgid "OPN IRQ (SW8-9)"
+msgstr ""
+
+msgid "Enable ASP (JP2/JP3)"
+msgstr ""
+
 msgid "Adlib Address"
 msgstr "Adlib 주소"
 
@@ -4152,6 +4209,15 @@ msgstr "오디오 출력 장치:"
 
 msgid "System Default"
 msgstr "시스템 기본값"
+
+msgid "Resampler:"
+msgstr ""
+
+msgid "fastest, lowest quality"
+msgstr ""
+
+msgid "slowest, best quality"
+msgstr ""
 
 msgid "Unable to open image or folder \"%s\"."
 msgstr "이미지 또는 폴더 “%s”를 열 수 없습니다."
@@ -6072,9 +6138,6 @@ msgstr ""
 msgid "0% (black)"
 msgstr ""
 
-msgid "OpenAL Soft on %1"
-msgstr ""
-
 msgid "Hardware Monitor"
 msgstr ""
 
@@ -6094,4 +6157,55 @@ msgid "PC-1 (31250 bps, NEC PC-9800)"
 msgstr ""
 
 msgid "PC-2 (38400 bps, IBM PC/AT)"
+msgstr ""
+
+msgid "PC-9861K serial board"
+msgstr ""
+
+msgid "Channel 2 (COM2) interrupt"
+msgstr ""
+
+msgid "Channel 2 (COM2) bit rate"
+msgstr ""
+
+msgid "Channel 3 (COM3) interrupt"
+msgstr ""
+
+msgid "Channel 3 (COM3) bit rate"
+msgstr ""
+
+msgid "75 bps"
+msgstr ""
+
+msgid "150 bps"
+msgstr ""
+
+msgid "300 bps"
+msgstr ""
+
+msgid "600 bps"
+msgstr ""
+
+msgid "1200 bps"
+msgstr ""
+
+msgid "2400 bps"
+msgstr ""
+
+msgid "4800 bps"
+msgstr ""
+
+msgid "9600 bps"
+msgstr ""
+
+msgid "19200 bps"
+msgstr ""
+
+msgid "38400 bps"
+msgstr ""
+
+msgid "PC-98 Window Accelerator Board"
+msgstr ""
+
+msgid "NEC Window Accelerator Board B3 (PC-9801-96)"
 msgstr ""

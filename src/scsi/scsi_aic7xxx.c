@@ -1861,7 +1861,7 @@ aic_cmd_execute(aic7xxx_t *dev, aic_cmd_t *c)
 
     if ((sd->phase == SCSI_PHASE_DATA_IN) && (sd->buffer_length > 0)) {
         p = scsi_device_get_callback(sd);
-        c->delay  = (p > 0.0) ? p : sd->buffer_length;
+        c->delay  = (p > 0.0) ? p : 0.0;
         c->data_in  = 1;
         c->data_len = sd->buffer_length;
         c->data     = (uint8_t *) malloc(c->data_len);
@@ -1870,7 +1870,7 @@ aic_cmd_execute(aic7xxx_t *dev, aic_cmd_t *c)
         c->status = sd->status;
     } else if ((sd->phase == SCSI_PHASE_DATA_OUT) && (sd->buffer_length > 0)) {
         p = scsi_device_get_callback(sd);
-        c->delay  = (p > 0.0) ? p : sd->buffer_length;
+        c->delay  = (p > 0.0) ? p : 0.0;
         c->data_in  = 0;
         c->data_len = sd->buffer_length;
         c->data     = (uint8_t *) calloc(1, c->data_len);
@@ -5157,15 +5157,13 @@ aic_loop_wake(aic7xxx_t *dev)
        period from now, stopped first so the start is a start. */
     if (dev->seq_timer.in_callback)
         return;
-    /* A tick that is already due soon is left alone. A host that polls
-       the chip more often than the period (the option ROM spins on
-       HCNTRL and INTSTAT every couple of microseconds) would otherwise
-       push the tick out on every access and starve it: nothing else
-       reselects a disconnected target, so INQUIRY never completes. */
-    if (timer_is_enabled(&dev->seq_timer) && (timer_get_remaining_us(&dev->seq_timer) <= 10))
-        return;
+    /* Sooner than a host polling the chip every couple of microseconds
+       (the option ROM) can push it out again, or the tick never fires and
+       a disconnected target is never reselected. Leaving a tick running
+       where it was instead (7a43f760d) broke the AHA-274x under
+       NT 3.51 and OS/2 2.11. */
     timer_stop(&dev->seq_timer);
-    timer_on_auto(&dev->seq_timer, 10.0);
+    timer_on_auto(&dev->seq_timer, 1.0);
 }
 
 /* The sequencer's own register accesses, watched for a polling loop's

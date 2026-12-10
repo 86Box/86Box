@@ -579,22 +579,21 @@ video_input_device_is_capable(const device_t *dev, int instance)
     return (dev->flags & DEVICE_VIDEO_IN) != 0;
 }
 
-bool
-video_input_vm_is_capable(int machine_id, int primary_card, int secondary_card)
+static const device_t *
+video_input_slot_device(int machine_id, int card, int slot)
 {
-    if (primary_card == VID_INTERNAL) {
-        const device_t *dev = machine_get_vid_device(machine_id);
-        if (dev && device_available(dev) && video_input_device_is_capable(dev, 0))
-            return true;
-    } else if (primary_card > VID_INTERNAL) {
-        const device_t *dev = video_card_getdevice(primary_card);
-        if (video_input_device_is_capable(dev, 1))
-            return true;
-    }
+    if (slot == 0 && card == VID_INTERNAL)
+        return machine_get_vid_device(machine_id);
+    return (card > VID_EXTERNAL) ? video_card_getdevice(card) : NULL;
+}
 
-    if (secondary_card > VID_INTERNAL) {
-        const device_t *dev = video_card_getdevice(secondary_card);
-        if (video_input_device_is_capable(dev, 2))
+bool
+video_input_vm_is_capable(int machine_id, const int *cards)
+{
+    for (int slot = 0; slot < GFXCARD_MAX; slot++) {
+        const bool      internal = (slot == 0 && cards[slot] == VID_INTERNAL);
+        const device_t *dev      = video_input_slot_device(machine_id, cards[slot], slot);
+        if (dev && (!internal || device_available(dev)) && video_input_device_is_capable(dev, internal ? 0 : slot + 1))
             return true;
     }
 
@@ -1238,7 +1237,7 @@ migrate_legacy_vin_section(ini_t ini, const device_t *dev, int instance,
 }
 
 void
-video_input_load_ini(void *ini_ptr, int machine_id, int primary_card, int secondary_card,
+video_input_load_ini(void *ini_ptr, int machine_id, const int *cards,
                      const device_t *capture_device, char *legacy_ffmpeg, size_t legacy_ffmpeg_size)
 {
     ini_t         ini = (ini_t) ini_ptr;
@@ -1272,30 +1271,31 @@ video_input_load_ini(void *ini_ptr, int machine_id, int primary_card, int second
         video_input_mode       = mode;
         video_input_configured = 1;
     } else {
-        const device_t *pri_dev  = (primary_card == VID_INTERNAL)
-                                       ? machine_get_vid_device(machine_id)
-                                       : ((primary_card > VID_INTERNAL) ? video_card_getdevice(primary_card) : NULL);
-        const int       pri_inst = (primary_card == VID_INTERNAL) ? 0 : 1;
-        const device_t *sec_dev  = (secondary_card > VID_INTERNAL) ? video_card_getdevice(secondary_card) : NULL;
+        /* Migrate every selected instance. The earliest enabled source wins,
+           or the earliest configured source if all were disabled. */
+        char slot_ffmpeg[sizeof(video_input_ffmpeg)] = "";
 
-        int  p_mode = 0, p_std = 0, s_mode = 0, s_std = 0;
-        char p_file[sizeof(video_input_file)] = "", p_url[sizeof(video_input_url)] = "", p_ff[sizeof(video_input_ffmpeg)] = "";
-        char s_file[sizeof(video_input_file)] = "", s_url[sizeof(video_input_url)] = "", s_ff[sizeof(video_input_ffmpeg)] = "";
+        for (int slot = 0; slot < GFXCARD_MAX; slot++) {
+            const device_t *dev      = video_input_slot_device(machine_id, cards[slot], slot);
+            const int       instance = (slot == 0 && cards[slot] == VID_INTERNAL) ? 0 : slot + 1;
+            int             mode, standard;
+            char            file[sizeof(video_input_file)];
+            char            url[sizeof(video_input_url)];
+            char            ffmpeg[sizeof(video_input_ffmpeg)];
 
-        const bool has_pri = migrate_legacy_vin_section(ini, pri_dev, pri_inst, &p_mode, &p_std,
-                                                        p_file, sizeof(p_file), p_url, sizeof(p_url), p_ff, sizeof(p_ff));
-        const bool has_sec = migrate_legacy_vin_section(ini, sec_dev, 2, &s_mode, &s_std,
-                                                        s_file, sizeof(s_file), s_url, sizeof(s_url), s_ff, sizeof(s_ff));
-        if (has_pri || has_sec) {
-            const bool use_pri     = (has_pri && p_mode != VIDEO_INPUT_OFF) || (!has_sec || s_mode == VIDEO_INPUT_OFF);
-            video_input_mode       = use_pri ? (has_pri ? p_mode : s_mode) : s_mode;
-            video_input_standard   = use_pri ? (has_pri ? p_std : s_std) : s_std;
-            memcpy(video_input_file, use_pri ? (has_pri ? p_file : s_file) : s_file, sizeof(video_input_file));
-            memcpy(video_input_url, use_pri ? (has_pri ? p_url : s_url) : s_url, sizeof(video_input_url));
-            if (!legacy_ffmpeg[0])
-                snprintf(legacy_ffmpeg, legacy_ffmpeg_size, "%s", use_pri ? (has_pri ? p_ff : s_ff) : s_ff);
-            video_input_configured = 1;
+            if (migrate_legacy_vin_section(ini, dev, instance, &mode, &standard,
+                                           file, sizeof(file), url, sizeof(url), ffmpeg, sizeof(ffmpeg)) &&
+                (!video_input_configured || (video_input_mode == VIDEO_INPUT_OFF && mode != VIDEO_INPUT_OFF))) {
+                video_input_mode       = mode;
+                video_input_standard   = standard;
+                memcpy(video_input_file, file, sizeof(video_input_file));
+                memcpy(video_input_url, url, sizeof(video_input_url));
+                memcpy(slot_ffmpeg, ffmpeg, sizeof(slot_ffmpeg));
+                video_input_configured = 1;
+            }
         }
+        if (video_input_configured && !legacy_ffmpeg[0])
+            snprintf(legacy_ffmpeg, legacy_ffmpeg_size, "%s", slot_ffmpeg);
 
         if (capture_device && video_input_mode == VIDEO_INPUT_OFF) {
             int  mode = VIDEO_INPUT_OFF;

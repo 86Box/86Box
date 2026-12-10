@@ -45,6 +45,7 @@
 #    include <windows.h>
 #    include <ws2tcpip.h>
 #else
+#    include <sys/socket.h>
 #    include <poll.h>
 #    include <signal.h>
 #endif

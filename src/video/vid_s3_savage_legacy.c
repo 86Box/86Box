@@ -168,7 +168,7 @@ leg_write(savage_t *dev, const leg_geom_t *g, uint32_t base, int x, int y, uint3
 
     for (int i = 0; i < g->bpb; i++)
         vram[(a + i) & dev->vram_mask] = v >> (i * 8);
-    dev->svga.changedvram[a >> 12] = changeframecount;
+    dev->svga.changedvram[a >> 12] = dev->svga.monitor->mon_changeframecount;
 }
 
 static inline uint32_t
@@ -544,7 +544,7 @@ leg_fill_fast(savage_t *dev, const leg_geom_t *g)
                     vram[a + o + i] = C >> (i * 8);
             /* The pages of the pixels' first bytes, as leg_write() marks. */
             for (uint32_t pg = a >> 12; pg <= ((a + len - g->bpb) >> 12); pg++)
-                dev->svga.changedvram[pg] = changeframecount;
+                dev->svga.changedvram[pg] = dev->svga.monitor->mon_changeframecount;
         } else {
             for (int x = xlo; x <= xhi; x++)
                 leg_write(dev, g, g->base, x, y, C);

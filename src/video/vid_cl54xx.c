@@ -12,10 +12,12 @@
  * Authors: Miran Grca, <mgrca8@gmail.com>
  *          tonioni,
  *          TheCollector1995,
+ *          BlueRain, <bluerain.debug@gmail.com>
  *
  *          Copyright 2016-2020 Miran Grca.
  *          Copyright 2020      tonioni.
  *          Copyright 2016-2020 TheCollector1995.
+ *          Copyright 2026 BlueRain.
  */
 #include <stdio.h>
 #include <stdint.h>
@@ -39,6 +41,7 @@
 #include <86box/vid_ddc.h>
 #include <86box/vid_xga.h>
 #include <86box/vid_svga.h>
+#include <86box/vid_pc98_wab.h>
 #include <86box/vid_svga_render.h>
 #include <86box/plat_fallthrough.h>
 #include <86box/plat_unused.h>
@@ -211,6 +214,15 @@ typedef struct gd54xx_t {
     mem_mapping_t vgablt_mapping;
 
     svga_t svga;
+
+    struct {
+        int     present;
+        uint8_t index;
+        uint8_t window;
+        uint8_t linear;
+        uint8_t relay;
+        uint8_t video_enable;
+    } pc98;
 
     int   onboard_disabled;
     int   has_bios;
@@ -433,6 +445,8 @@ gd543x_recalc_mapping(gd54xx_t *gd54xx);
 
 static void
 gd54xx_reset_blit(gd54xx_t *gd54xx);
+static void
+pc98_wab_reset(gd54xx_t *gd54xx);
 static void
 gd54xx_command_list_blit(gd54xx_t *gd54xx, svga_t *svga);
 static void
@@ -1437,7 +1451,7 @@ gd54xx_vport_capture_field(gd54xx_t *gd54xx)
                     const uint32_t addr = row_addr + dst_off;
                     if (addr < gd54xx->vram_size) {
                         svga->vram[addr]              = out[b];
-                        svga->changedvram[addr >> 12] = changeframecount;
+                        svga->changedvram[addr >> 12] = svga->monitor->mon_changeframecount;
                     }
                     ++dst_off;
                 }
@@ -1478,7 +1492,7 @@ gd54xx_vport_capture_field(gd54xx_t *gd54xx)
     }
 
     gd54xx_update_overlay(gd54xx);
-    svga->fullchange = changeframecount;
+    svga->fullchange = svga->monitor->mon_changeframecount;
     gd54xx_update_irqs(gd54xx);
 }
 
@@ -1586,7 +1600,7 @@ gd54xx_out(uint16_t addr, uint8_t val, void *priv)
                     val = o;
                 svga->attrregs[svga->attraddr & 31] = val;
                 if (svga->attraddr < 16)
-                    svga->fullchange = changeframecount;
+                    svga->fullchange = svga->monitor->mon_changeframecount;
                 if (svga->attraddr == 0x10 || svga->attraddr == 0x14 || svga->attraddr < 0x10) {
                     for (uint8_t c = 0; c < 16; c++) {
                         if (svga->attrregs[0x10] & 0x80)
@@ -1612,7 +1626,7 @@ gd54xx_out(uint16_t addr, uint8_t val, void *priv)
                     }
                 } else if (svga->attraddr == 0x12) {
                     if ((val & 0xf) != svga->plane_mask)
-                        svga->fullchange = changeframecount;
+                        svga->fullchange = svga->monitor->mon_changeframecount;
                     svga->plane_mask = val & 0xf;
                 }
             }
@@ -1762,7 +1776,7 @@ gd54xx_out(uint16_t addr, uint8_t val, void *priv)
         case 0x3c9:
             gd54xx->ramdac.state = 0;
             svga->dac_status     = 0;
-            svga->fullchange     = changeframecount;
+            svga->fullchange     = svga->monitor->mon_changeframecount;
             switch (svga->dac_pos) {
                 case 0:
                     svga->dac_r = val;
@@ -2280,7 +2294,7 @@ gd54xx_out(uint16_t addr, uint8_t val, void *priv)
                             svga->memaddr_latch |= ((svga->crtc[0x1d] & 0x80) << 12);
                         svga->memaddr_latch  += ((svga->crtc[8] & 0x60) >> 5);
                     } else {
-                        svga->fullchange = changeframecount;
+                        svga->fullchange = svga->monitor->mon_changeframecount;
                         svga_recalctimings(svga);
                     }
                 }
@@ -2291,6 +2305,8 @@ gd54xx_out(uint16_t addr, uint8_t val, void *priv)
             break;
     }
     svga_out(addr, val, svga);
+    if (addr == 0x3c2)
+        gd543x_recalc_mapping(gd54xx);
 }
 
 static uint8_t
@@ -2778,6 +2794,25 @@ gd54xx_recalc_banking(gd54xx_t *gd54xx)
     }
 }
 
+static uint32_t
+pc98_wab_window_base(uint8_t window)
+{
+    switch (window) {
+        case 0x10:
+            return 0x0b0000;
+        case 0x80:
+            return 0xf20000;
+        case 0xa0:
+            return 0xf00000;
+        case 0xc0:
+            return 0xf60000;
+        case 0xe0:
+            return 0xf40000;
+        default:
+            return 0;
+    }
+}
+
 static void
 gd543x_recalc_mapping(gd54xx_t *gd54xx)
 {
@@ -2788,10 +2823,28 @@ gd543x_recalc_mapping(gd54xx_t *gd54xx)
 
     gd54xx->aperture_mask = 0x00;
 
-    if (gd54xx->pci && (!(gd54xx->pci_regs[PCI_REG_COMMAND] & PCI_COMMAND_MEM))) {
+    /* MISC[1] enables display-memory accesses on all GD54xx adapters. */
+    if (!(svga->miscout & 0x02) ||
+        (gd54xx->pci && !(gd54xx->pci_regs[PCI_REG_COMMAND] & PCI_COMMAND_MEM))) {
         mem_mapping_disable(&svga->mapping);
         mem_mapping_disable(&gd54xx->linear_mapping);
         mem_mapping_disable(&gd54xx->mmio_mapping);
+        mem_mapping_disable(&gd54xx->aperture2_mapping);
+        return;
+    }
+
+    if (gd54xx->pc98.present) {
+        base = pc98_wab_window_base(gd54xx->pc98.window);
+        svga->banked_mask = 0xffff;
+        if (base)
+            mem_mapping_set_addr(&svga->mapping, base, 0x10000);
+        else
+            mem_mapping_disable(&svga->mapping);
+
+        /* B3 exposes the banked C-Bus window, not the PC VGA apertures. */
+        mem_mapping_disable(&gd54xx->linear_mapping);
+        mem_mapping_disable(&gd54xx->mmio_mapping);
+        mem_mapping_disable(&gd54xx->aperture2_mapping);
         return;
     }
 
@@ -3663,7 +3716,7 @@ gd54xx_write_modes45(svga_t *svga, uint8_t val, uint32_t addr)
             break;
     }
 
-    svga->changedvram[addr >> 12] = changeframecount;
+    svga->changedvram[addr >> 12] = svga->monitor->mon_changeframecount;
 }
 
 static int
@@ -4055,7 +4108,7 @@ gd54xx_writew_linear(uint32_t addr, uint16_t val, void *priv)
                 return;
         }
     } else {
-        int cycles_lcl = cycles - svga->monitor->mon_video_timing_write_w;
+        int cycles_lcl = cycles - video_timing_get(&svga->timing)->write_w;
         switch (ap) {
             default:
             case 0:
@@ -4141,7 +4194,7 @@ gd54xx_writel_linear(uint32_t addr, uint32_t val, void *priv)
                 return;
         }
     } else {
-        int cycles_lcl = cycles - svga->monitor->mon_video_timing_write_l;
+        int cycles_lcl = cycles - video_timing_get(&svga->timing)->write_l;
         switch (ap) {
             default:
             case 0:
@@ -5253,7 +5306,7 @@ gd54xx_pattern_copy(gd54xx_t *gd54xx)
             }
             pixel = (pixel + 1) & 7;
             gd54xx->blt.dst_x_pos += gd54xx->blt.pixel_width;
-            svga->changedvram[((dsta + gd54xx->blt.dst_x_pos) & gd54xx->vram_mask) >> 12] = changeframecount;
+            svga->changedvram[((dsta + gd54xx->blt.dst_x_pos) & gd54xx->vram_mask) >> 12] = svga->monitor->mon_changeframecount;
 
             x += gd54xx->blt.pixel_width;
             if (x > gd54xx->blt.width_xy) {
@@ -5302,7 +5355,7 @@ gd54xx_pattern_copy(gd54xx_t *gd54xx)
                         gd54xx_blit(gd54xx, bitmask, dst, target, (x < gd54xx->blt.pattern_x));
                 }
                 pixel = (pixel + 1) & 7;
-                svga->changedvram[((dsta + x) & gd54xx->vram_mask) >> 12] = changeframecount;
+                svga->changedvram[((dsta + x) & gd54xx->vram_mask) >> 12] = svga->monitor->mon_changeframecount;
             }
             pattern_y = (pattern_y + 1) & 7;
             dsta += gd54xx->blt.dst_pitch;
@@ -5407,7 +5460,7 @@ gd54xx_mem_sys_src(gd54xx_t *gd54xx, uint32_t cpu_dat, uint32_t count)
                         else {
                             gd54xx_blit(gd54xx, bitmask, dst, target, (gd54xx->blt.x_count < gd54xx->blt.pattern_x));
                         }
-                        svga->changedvram[((gd54xx->blt.dst_addr_xy + gd54xx->blt.dst_x_pos) & gd54xx->vram_mask) >> 12] = changeframecount;
+                        svga->changedvram[((gd54xx->blt.dst_addr_xy + gd54xx->blt.dst_x_pos) & gd54xx->vram_mask) >> 12] = svga->monitor->mon_changeframecount;
                     }
                 } else {
                     if (gd54xx->blt.mode & CIRRUS_BLTMODE_COLOREXPAND) {
@@ -5427,7 +5480,7 @@ gd54xx_mem_sys_src(gd54xx_t *gd54xx, uint32_t cpu_dat, uint32_t count)
                     else
                         gd54xx_blit(gd54xx, bitmask, dst, target, (gd54xx->blt.x_count < gd54xx->blt.pattern_x));
 
-                    svga->changedvram[((gd54xx->blt.dst_addr_xy + gd54xx->blt.dst_x_pos) & gd54xx->vram_mask) >> 12] = changeframecount;
+                    svga->changedvram[((gd54xx->blt.dst_addr_xy + gd54xx->blt.dst_x_pos) & gd54xx->vram_mask) >> 12] = svga->monitor->mon_changeframecount;
                 }
 
                 gd54xx->blt.dst_x_pos += gd54xx->blt.dir;
@@ -5500,7 +5553,7 @@ gd54xx_mem_sys_src(gd54xx_t *gd54xx, uint32_t cpu_dat, uint32_t count)
                 if (gd54xx->blt.mode & CIRRUS_BLTMODE_COLOREXPAND)
                     gd54xx->blt.xx_count = (gd54xx->blt.xx_count + 1) % gd54xx->blt.pixel_width;
 
-                svga->changedvram[(gd54xx->blt.dst_addr_backup & gd54xx->vram_mask) >> 12] = changeframecount;
+                svga->changedvram[(gd54xx->blt.dst_addr_backup & gd54xx->vram_mask) >> 12] = svga->monitor->mon_changeframecount;
 
                 if (!gd54xx->blt.xx_count) {
                     /* 1 mask bit = 1 blitted pixel */
@@ -5596,7 +5649,7 @@ gd54xx_normal_blit(uint32_t count, gd54xx_t *gd54xx, svga_t *svga)
                     }
 
                     dst = svga->vram[(gd54xx->blt.dst_addr_xy + gd54xx->blt.dst_x_pos) & gd54xx->vram_mask];
-                    svga->changedvram[((gd54xx->blt.dst_addr_xy + gd54xx->blt.dst_x_pos) & gd54xx->vram_mask) >> 12] = changeframecount;
+                    svga->changedvram[((gd54xx->blt.dst_addr_xy + gd54xx->blt.dst_x_pos) & gd54xx->vram_mask) >> 12] = svga->monitor->mon_changeframecount;
                     gd54xx_rop(gd54xx, &dst, &dst, (const uint8_t *) &src);
 
                     if ((gd54xx->blt.mode & CIRRUS_BLTMODE_COLOREXPAND) && (gd54xx->blt.modeext & CIRRUS_BLTMODEEXT_COLOREXPINV))
@@ -5624,7 +5677,7 @@ gd54xx_normal_blit(uint32_t count, gd54xx_t *gd54xx, svga_t *svga)
                 }
 
                 dst = svga->vram[(gd54xx->blt.dst_addr_xy + gd54xx->blt.dst_x_pos) & gd54xx->vram_mask];
-                svga->changedvram[((gd54xx->blt.dst_addr_xy + gd54xx->blt.dst_x_pos) & gd54xx->vram_mask) >> 12] = changeframecount;
+                svga->changedvram[((gd54xx->blt.dst_addr_xy + gd54xx->blt.dst_x_pos) & gd54xx->vram_mask) >> 12] = svga->monitor->mon_changeframecount;
                 gd54xx_rop(gd54xx, &dst, &dst, (const uint8_t *) &src);
 
                 if ((gd54xx->blt.mode & CIRRUS_BLTMODE_COLOREXPAND) && (gd54xx->blt.modeext & CIRRUS_BLTMODEEXT_COLOREXPINV))
@@ -5747,7 +5800,7 @@ gd54xx_normal_blit(uint32_t count, gd54xx_t *gd54xx, svga_t *svga)
             count--;
 
             dst = svga->vram[dst_addr & gd54xx->vram_mask];
-            svga->changedvram[(dst_addr & gd54xx->vram_mask) >> 12] = changeframecount;
+            svga->changedvram[(dst_addr & gd54xx->vram_mask) >> 12] = svga->monitor->mon_changeframecount;
 
             gd54xx_rop(gd54xx, &dst, &dst, (const uint8_t *) &src);
 
@@ -6184,10 +6237,12 @@ gd54xx_reset(void *priv)
     gd54xx->overlay.hzoom = 256;
     gd54xx->overlay.vzoom = 256;
 
-    io_removehandler(0x03a0, 0x0040, gd54xx_in, NULL, NULL, gd54xx_out, NULL, NULL, gd54xx);
-    if (!(svga->miscout & 0x01))
-        io_sethandler(0x03a0, 0x0020, gd54xx_in, NULL, NULL, gd54xx_out, NULL, NULL, gd54xx);
-    io_sethandler(0x03c0, 0x0020, gd54xx_in, NULL, NULL, gd54xx_out, NULL, NULL, gd54xx);
+    if (!gd54xx->pc98.present) {
+        io_removehandler(0x03a0, 0x0040, gd54xx_in, NULL, NULL, gd54xx_out, NULL, NULL, gd54xx);
+        if (!(svga->miscout & 0x01))
+            io_sethandler(0x03a0, 0x0020, gd54xx_in, NULL, NULL, gd54xx_out, NULL, NULL, gd54xx);
+        io_sethandler(0x03c0, 0x0020, gd54xx_in, NULL, NULL, gd54xx_out, NULL, NULL, gd54xx);
+    }
 
     mem_mapping_disable(&gd54xx->vgablt_mapping);
     if (gd54xx->has_bios && (gd54xx->pci || gd54xx->mca))
@@ -6240,6 +6295,9 @@ gd54xx_reset(void *priv)
         gd54xx->unlocked = 1;
     else
         gd54xx->unlocked = 0;
+
+    if (gd54xx->pc98.present)
+        pc98_wab_reset(gd54xx);
 }
 
 /* Dell System 333s/L: bit 2 of port E0h disables the onboard video. */
@@ -6288,6 +6346,7 @@ gd54xx_init(const device_t *info)
                                 device_get_bios_flags(info, device_get_config_bios("bios")) :
                                 0x0000000000000000ULL;
 
+    gd54xx->pc98.present = !!(info->flags & DEVICE_CBUS);
     gd54xx->pci   = !!(info->flags & DEVICE_PCI);
     gd54xx->vlb   = !!(info->flags & DEVICE_VLB);
     gd54xx->mca   = !!(info->flags & DEVICE_MCA);
@@ -6499,12 +6558,12 @@ gd54xx_init(const device_t *info)
         rom_init_interleaved(&gd54xx->bios_rom, BIOS_GD5422_BOCA_ISA_PATH_1, BIOS_GD5422_BOCA_ISA_PATH_2, 0xc0000,
                              0x8000, 0x7fff, 0, MEM_MAPPING_EXTERNAL);
 
-    if ((info->flags & DEVICE_ISA) || (info->flags & DEVICE_ISA16))
-        video_inform(VIDEO_FLAG_TYPE_SPECIAL, &timing_gd54xx_isa);
+    if ((info->flags & DEVICE_ISA) || (info->flags & DEVICE_ISA16) || (info->flags & DEVICE_CBUS))
+        video_inform_card(&gd54xx->svga.timing, &timing_gd54xx_isa, VIDEO_FLAG_TYPE_SPECIAL, video_monitor_pending);
     else if (info->flags & DEVICE_PCI)
-        video_inform(VIDEO_FLAG_TYPE_SPECIAL, &timing_gd54xx_pci);
+        video_inform_card(&gd54xx->svga.timing, &timing_gd54xx_pci, VIDEO_FLAG_TYPE_SPECIAL, video_monitor_pending);
     else
-        video_inform(VIDEO_FLAG_TYPE_SPECIAL, &timing_gd54xx_vlb);
+        video_inform_card(&gd54xx->svga.timing, &timing_gd54xx_vlb, VIDEO_FLAG_TYPE_SPECIAL, video_monitor_pending);
 
     if (id >= CIRRUS_ID_CLGD5426) {
         svga_init(info, &gd54xx->svga, gd54xx, gd54xx->vram_size,
@@ -6568,7 +6627,8 @@ gd54xx_init(const device_t *info)
                         gd5480_vgablt_write, gd5480_vgablt_writew, NULL,
                         NULL, MEM_MAPPING_EXTERNAL, gd54xx);
     }
-    io_sethandler(0x03a0, 0x0040, gd54xx_in, NULL, NULL, gd54xx_out, NULL, NULL, gd54xx);
+    if (!gd54xx->pc98.present)
+        io_sethandler(0x03a0, 0x0040, gd54xx_in, NULL, NULL, gd54xx_out, NULL, NULL, gd54xx);
 
     if ((id == CIRRUS_ID_CLGD5420) && (local & 0x200) && (machines[machine].init == machine_at_dells333sl_init))
         io_sethandler(0x00e0, 0x0001, gd54xx_dell_e0_read, NULL, NULL, gd54xx_dell_e0_write, NULL, NULL, gd54xx);
@@ -6581,7 +6641,7 @@ gd54xx_init(const device_t *info)
         mem_mapping_disable(&gd54xx->bios_rom.mapping);
     }
 
-    if ((id <= CIRRUS_ID_CLGD5429) || (!gd54xx->pci && !gd54xx->vlb))
+    if (!gd54xx->pc98.present && ((id <= CIRRUS_ID_CLGD5429) || (!gd54xx->pci && !gd54xx->vlb)))
         mem_mapping_set_base_ignore(&gd54xx->linear_mapping, 0xff000000);
 
     mem_mapping_disable(&gd54xx->mmio_mapping);
@@ -6709,6 +6769,134 @@ static int
 gd5424_available(void)
 {
     return rom_present(BIOS_GD5422_PATH);
+}
+
+/* NEC PC-9801-96 / PC-9801B3-E02, CL-GD5428 with 1 MB VRAM. */
+static uint16_t
+pc98_wab_vga_port(uint16_t port)
+{
+    if (port >= 0x0c50 && port <= 0x0c5f)
+        return 0x03c0 + (port - 0x0c50);
+    if (port == 0x0b54 || port == 0x0b55)
+        return 0x03b4 + (port & 1);
+    if (port == 0x0d54 || port == 0x0d55)
+        return 0x03d4 + (port & 1);
+    return port == 0x0b5a ? 0x03ba : 0x03da;
+}
+
+static void
+pc98_wab_select_output(gd54xx_t *gd54xx, int selected)
+{
+    video_set_override(selected);
+    svga_set_override(&gd54xx->svga, !selected);
+    video_force_resize_set_monitor(1, gd54xx->svga.monitor);
+}
+
+static uint8_t
+pc98_wab_in(uint16_t port, void *priv)
+{
+    gd54xx_t *gd54xx = priv;
+
+    switch (port) {
+        case 0x0902:
+            return gd54xx->pc98.video_enable;
+        case 0x0fa2:
+        case 0x0faa:
+            return gd54xx->pc98.index;
+        case 0x0fa3:
+        case 0x0fab:
+            switch (gd54xx->pc98.index) {
+                case 0:
+                    return 0x60;
+                case 1:
+                    return gd54xx->pc98.window;
+                case 2:
+                    return gd54xx->pc98.linear;
+                case 3:
+                    return gd54xx->pc98.relay | gd54xx->pc98.video_enable;
+                case 4: {
+                    uint32_t base = pc98_wab_window_base(gd54xx->pc98.window);
+                    return base >= 0xf00000 ? (base - 0xf00000) >> 17 : 0;
+                }
+                default:
+                    return 0xff;
+            }
+        default:
+            return gd54xx_in(pc98_wab_vga_port(port), gd54xx);
+    }
+}
+
+static void
+pc98_wab_out(uint16_t port, uint8_t val, void *priv)
+{
+    gd54xx_t *gd54xx = priv;
+
+    switch (port) {
+        case 0x0902:
+            gd54xx->pc98.video_enable = val & 1;
+            gd54xx->pc98.relay = (gd54xx->pc98.relay & ~2) | ((val & 1) << 1);
+            pc98_wab_select_output(gd54xx, val & 1);
+            break;
+        case 0x0fa2:
+        case 0x0faa:
+            gd54xx->pc98.index = val;
+            break;
+        case 0x0fa3:
+        case 0x0fab:
+            switch (gd54xx->pc98.index) {
+                case 1:
+                    gd54xx->pc98.window = pc98_wab_window_base(val) ? val : 0;
+                    gd543x_recalc_mapping(gd54xx);
+                    break;
+                case 2:
+                    gd54xx->pc98.linear = val;
+                    gd543x_recalc_mapping(gd54xx);
+                    break;
+                case 3:
+                    gd54xx->pc98.relay = val & ~1;
+                    pc98_wab_select_output(gd54xx, !!(val & 2));
+                    break;
+                default:
+                    break;
+            }
+            break;
+        default:
+            gd54xx_out(pc98_wab_vga_port(port), val, gd54xx);
+            break;
+    }
+}
+
+static void
+pc98_wab_reset(gd54xx_t *gd54xx)
+{
+    gd54xx->pc98.index        = 0;
+    gd54xx->pc98.window       = 0xa0;
+    gd54xx->pc98.linear       = 0;
+    gd54xx->pc98.relay        = 0;
+    gd54xx->pc98.video_enable = 0;
+    gd54xx->svga.miscout      = 0;
+    gd54xx_reset_blit(gd54xx);
+    gd543x_recalc_mapping(gd54xx);
+    pc98_wab_select_output(gd54xx, 0);
+}
+
+static void *
+pc98_wab_init(const device_t *info)
+{
+    gd54xx_t *gd54xx = gd54xx_init(info);
+
+    /* The board relocates VGA I/O; SVGA must not install the PC mono ports. */
+    gd54xx->svga.priv_parent = gd54xx;
+    io_sethandler(0x0c50, 16, pc98_wab_in, NULL, NULL, pc98_wab_out, NULL, NULL, gd54xx);
+    io_sethandler(0x0b54, 2, pc98_wab_in, NULL, NULL, pc98_wab_out, NULL, NULL, gd54xx);
+    io_sethandler(0x0b5a, 1, pc98_wab_in, NULL, NULL, pc98_wab_out, NULL, NULL, gd54xx);
+    io_sethandler(0x0d54, 2, pc98_wab_in, NULL, NULL, pc98_wab_out, NULL, NULL, gd54xx);
+    io_sethandler(0x0d5a, 1, pc98_wab_in, NULL, NULL, pc98_wab_out, NULL, NULL, gd54xx);
+    io_sethandler(0x0902, 1, pc98_wab_in, NULL, NULL, pc98_wab_out, NULL, NULL, gd54xx);
+    io_sethandler(0x0fa2, 2, pc98_wab_in, NULL, NULL, pc98_wab_out, NULL, NULL, gd54xx);
+    io_sethandler(0x0faa, 2, pc98_wab_in, NULL, NULL, pc98_wab_out, NULL, NULL, gd54xx);
+    pc98_wab_reset(gd54xx);
+    return gd54xx;
 }
 
 static int
@@ -7659,6 +7847,34 @@ const device_t gd5428_isa_device = {
     .speed_changed = gd54xx_speed_changed,
     .force_redraw  = gd54xx_force_redraw,
     .config        = gd542x_2mb_config
+};
+
+static const device_config_t pc98_wab_config[] = {
+    {
+        .name           = "model",
+        .description    = "Model",
+        .type           = CONFIG_SELECTION,
+        .default_int    = 0,
+        .selection      = {
+            { .description = "NEC Window Accelerator Board B3 (PC-9801-96)", .value = 0 },
+            { .description = "" }
+        }
+    },
+    { .name = "", .type = CONFIG_END }
+};
+
+const device_t pc98_wab_device = {
+    .name          = "PC-98 Window Accelerator Board",
+    .internal_name = "pc98_wab",
+    .flags         = DEVICE_CBUS,
+    .local         = CIRRUS_ID_CLGD5428 | 0x200 | 0x1000,
+    .init          = pc98_wab_init,
+    .close         = gd54xx_close,
+    .reset         = gd54xx_reset,
+    .available     = NULL,
+    .speed_changed = gd54xx_speed_changed,
+    .force_redraw  = gd54xx_force_redraw,
+    .config        = pc98_wab_config
 };
 
 const device_t gd5428_vlb_device = {

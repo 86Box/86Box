@@ -200,7 +200,7 @@ int      mcamem_type[MCAMEM_MAX]                = { 0, 0, 0, 0 }; /* (C) enable 
 int      isamem_type[ISAMEM_MAX]                = { 0, 0, 0, 0 }; /* (C) enable ISA mem cards */
 int      isarom_type[ISAROM_MAX]                = { 0, 0, 0, 0 }; /* (C) enable ISA ROM cards */
 int      isartc_type                            = 0;              /* (C) enable ISA RTC card */
-int      gfxcard[GFXCARD_MAX]                   = { 0, 0 };       /* (C) graphics/video card */
+int      gfxcard[GFXCARD_MAX]                   = { 0 };          /* (C) graphics/video card */
 int      show_second_monitors                   = 1;              /* (C) show non-primary monitors */
 char     sound_input_dev_name[512]              = { 0 };          /* (C) name of sound input device  */
 int      sound_input_enabled                    = 0;              /* (C) enable sound input  */
@@ -211,6 +211,7 @@ int      powervr_enabled                        = 0;              /* (C) video o
 int      ibm8514_standalone_enabled             = 0;              /* (C) video option */
 int      xga_standalone_enabled                 = 0;              /* (C) video option */
 int      da2_standalone_enabled                 = 0;              /* (C) video option */
+int      pc98_wab_enabled                       = 0;              /* (C) video option */
 uint32_t mem_size                               = 0;              /* (C) memory size (Installed on
                                                                          system board)*/
 uint32_t isa_mem_size                           = 0;              /* (C) memory size (ISA Memory Cards) */
@@ -1709,26 +1710,12 @@ pc_init_modules(void)
         }
     }
 
-    // TODO
-    for (uint8_t i = 1; i < GFXCARD_MAX; i ++) {
+    for (int i = 1; i < GFXCARD_MAX; i++) {
         if (!video_card_available(gfxcard[i])) {
             memset(tempc, 0, sizeof(tempc));
             device_get_name(video_card_getdevice(gfxcard[i]), 0, tempc);
             snprintf(temp, sizeof_w(temp), plat_get_string(STRING_HW_NOT_AVAILABLE_DEVICE), tempc);
             ui_msgbox_header(MBX_WARNING, plat_get_string(STRING_HW_NOT_AVAILABLE_TITLE), temp);
-            gfxcard[i] = 0;
-        }
-    }
-
-    /* A card that cannot drive a second monitor must not be initialised in a secondary
-       slot, even when an older configuration file still names one. */
-    for (uint8_t i = 1; i < GFXCARD_MAX; i++) {
-        if ((gfxcard[i] == VID_NONE) || (gfxcard[i] == VID_INTERNAL) || (gfxcard[i] == VID_EXTERNAL))
-            continue;
-        if (!video_card_is_secondary(machine, gfxcard[0], gfxcard[i])) {
-            memset(tempc, 0, sizeof(tempc));
-            device_get_name(video_card_getdevice(gfxcard[i]), 0, tempc);
-            pclog("Video card #%i \"%s\" cannot drive a secondary display, disabling it.\n", i + 1, tempc);
             gfxcard[i] = VID_NONE;
         }
     }
@@ -2223,11 +2210,11 @@ pc_close(UNUSED(thread_t *ptr))
     tv_station_close();
     fm_radio_close();
 
-    video_close();
-
     sound_close();
 
     device_close_all();
+
+    video_close();
 
     scsi_device_close_all();
 
@@ -2316,12 +2303,12 @@ pc_onesec(void)
 }
 
 void
-set_screen_size_monitor(int x, int y, int monitor_index)
+set_screen_size_monitor(int x, int y, monitor_t *monitor)
 {
-    int    temp_overscan_x = monitors[monitor_index].mon_overscan_x;
-    int    temp_overscan_y = monitors[monitor_index].mon_overscan_y;
-    int    is_svga         = (video_get_type_monitor(monitor_index) == VIDEO_FLAG_TYPE_SPECIAL) ||
-                             (video_get_type_monitor(monitor_index) == VIDEO_FLAG_TYPE_8514);
+    int    temp_overscan_x = monitor->mon_overscan_x;
+    int    temp_overscan_y = monitor->mon_overscan_y;
+    int    is_svga         = (video_get_type_monitor(monitor) == VIDEO_FLAG_TYPE_SPECIAL) ||
+                             (video_get_type_monitor(monitor) == VIDEO_FLAG_TYPE_8514);
     double dx;
     double dy;
     double dtx;
@@ -2341,8 +2328,8 @@ set_screen_size_monitor(int x, int y, int monitor_index)
         y = 2048;
 
     /* Save the new values as "real" (unscaled) resolution. */
-    monitors[monitor_index].mon_unscaled_size_x = x;
-    monitors[monitor_index].mon_efscrnsz_y      = y;
+    monitor->mon_unscaled_size_x = x;
+    monitor->mon_efscrnsz_y      = y;
 
     if (suppress_overscan)
         temp_overscan_x = temp_overscan_y = 0;
@@ -2368,99 +2355,95 @@ set_screen_size_monitor(int x, int y, int monitor_index)
                 /* EGA/(S)VGA without overscan */
                 dy = (dx / 4.0) * 3.0;
         }
-        monitors[monitor_index].mon_unscaled_size_y = (int) dy;
-    } else if (force_device_aspect && monitors[monitor_index].mon_device_aspect_x > 0 &&
-               monitors[monitor_index].mon_device_aspect_y > 0) {
-        monitors[monitor_index].mon_unscaled_size_y =
-            x * monitors[monitor_index].mon_device_aspect_y /
-            monitors[monitor_index].mon_device_aspect_x;
+        monitor->mon_unscaled_size_y = (int) dy;
+    } else if (force_device_aspect && monitor->mon_device_aspect_x > 0 &&
+               monitor->mon_device_aspect_y > 0) {
+        monitor->mon_unscaled_size_y =
+            x * monitor->mon_device_aspect_y /
+            monitor->mon_device_aspect_x;
     } else
-        monitors[monitor_index].mon_unscaled_size_y = monitors[monitor_index].mon_efscrnsz_y;
+        monitor->mon_unscaled_size_y = monitor->mon_efscrnsz_y;
 
     switch (scale) {
         case 0: /* 50% */
-            monitors[monitor_index].mon_scrnsz_x = (monitors[monitor_index].mon_unscaled_size_x >> 1);
-            monitors[monitor_index].mon_scrnsz_y = (monitors[monitor_index].mon_unscaled_size_y >> 1);
+            monitor->mon_scrnsz_x = (monitor->mon_unscaled_size_x >> 1);
+            monitor->mon_scrnsz_y = (monitor->mon_unscaled_size_y >> 1);
             break;
 
         case 1: /* 100% */
-            monitors[monitor_index].mon_scrnsz_x = monitors[monitor_index].mon_unscaled_size_x;
-            monitors[monitor_index].mon_scrnsz_y = monitors[monitor_index].mon_unscaled_size_y;
+            monitor->mon_scrnsz_x = monitor->mon_unscaled_size_x;
+            monitor->mon_scrnsz_y = monitor->mon_unscaled_size_y;
             break;
 
         case 2: /* 150% */
-            monitors[monitor_index].mon_scrnsz_x = ((monitors[monitor_index].mon_unscaled_size_x * 3) >> 1);
-            monitors[monitor_index].mon_scrnsz_y = ((monitors[monitor_index].mon_unscaled_size_y * 3) >> 1);
+            monitor->mon_scrnsz_x = ((monitor->mon_unscaled_size_x * 3) >> 1);
+            monitor->mon_scrnsz_y = ((monitor->mon_unscaled_size_y * 3) >> 1);
             break;
 
         case 3: /* 200% */
-            monitors[monitor_index].mon_scrnsz_x = (monitors[monitor_index].mon_unscaled_size_x << 1);
-            monitors[monitor_index].mon_scrnsz_y = (monitors[monitor_index].mon_unscaled_size_y << 1);
+            monitor->mon_scrnsz_x = (monitor->mon_unscaled_size_x << 1);
+            monitor->mon_scrnsz_y = (monitor->mon_unscaled_size_y << 1);
             break;
 
         case 4: /* 300% */
-            monitors[monitor_index].mon_scrnsz_x = (monitors[monitor_index].mon_unscaled_size_x * 3);
-            monitors[monitor_index].mon_scrnsz_y = (monitors[monitor_index].mon_unscaled_size_y * 3);
+            monitor->mon_scrnsz_x = (monitor->mon_unscaled_size_x * 3);
+            monitor->mon_scrnsz_y = (monitor->mon_unscaled_size_y * 3);
             break;
 
         case 5: /* 400% */
-            monitors[monitor_index].mon_scrnsz_x = (monitors[monitor_index].mon_unscaled_size_x << 2);
-            monitors[monitor_index].mon_scrnsz_y = (monitors[monitor_index].mon_unscaled_size_y << 2);
+            monitor->mon_scrnsz_x = (monitor->mon_unscaled_size_x << 2);
+            monitor->mon_scrnsz_y = (monitor->mon_unscaled_size_y << 2);
             break;
 
         case 6: /* 500% */
-            monitors[monitor_index].mon_scrnsz_x = (monitors[monitor_index].mon_unscaled_size_x * 5);
-            monitors[monitor_index].mon_scrnsz_y = (monitors[monitor_index].mon_unscaled_size_y * 5);
+            monitor->mon_scrnsz_x = (monitor->mon_unscaled_size_x * 5);
+            monitor->mon_scrnsz_y = (monitor->mon_unscaled_size_y * 5);
             break;
 
         case 7: /* 600% */
-            monitors[monitor_index].mon_scrnsz_x = (monitors[monitor_index].mon_unscaled_size_x * 6);
-            monitors[monitor_index].mon_scrnsz_y = (monitors[monitor_index].mon_unscaled_size_y * 6);
+            monitor->mon_scrnsz_x = (monitor->mon_unscaled_size_x * 6);
+            monitor->mon_scrnsz_y = (monitor->mon_unscaled_size_y * 6);
             break;
 
         case 8: /* 700% */
-            monitors[monitor_index].mon_scrnsz_x = (monitors[monitor_index].mon_unscaled_size_x * 7);
-            monitors[monitor_index].mon_scrnsz_y = (monitors[monitor_index].mon_unscaled_size_y * 7);
+            monitor->mon_scrnsz_x = (monitor->mon_unscaled_size_x * 7);
+            monitor->mon_scrnsz_y = (monitor->mon_unscaled_size_y * 7);
             break;
 
         case 9: /* 800% */
-            monitors[monitor_index].mon_scrnsz_x = (monitors[monitor_index].mon_unscaled_size_x << 3);
-            monitors[monitor_index].mon_scrnsz_y = (monitors[monitor_index].mon_unscaled_size_y << 3);
+            monitor->mon_scrnsz_x = (monitor->mon_unscaled_size_x << 3);
+            monitor->mon_scrnsz_y = (monitor->mon_unscaled_size_y << 3);
             break;
 
         default:
             break;
     }
 
-    plat_resize_request(monitors[monitor_index].mon_scrnsz_x, monitors[monitor_index].mon_scrnsz_y, monitor_index);
+    plat_resize_request(monitor->mon_scrnsz_x, monitor->mon_scrnsz_y, monitor);
 }
 
-void
-set_screen_size(int x, int y)
+static void
+resize_monitor(monitor_t *monitor, void *priv)
 {
-    set_screen_size_monitor(x, y, monitor_index_global);
-}
-
-void
-reset_screen_size_monitor(int monitor_index)
-{
-    set_screen_size(monitors[monitor_index].mon_unscaled_size_x, monitors[monitor_index].mon_efscrnsz_y);
+    const int natural = *(const int *) priv;
+    set_screen_size_monitor(monitor->mon_unscaled_size_x,
+                            natural ? monitor->mon_unscaled_size_y : monitor->mon_efscrnsz_y,
+                            monitor);
 }
 
 void
 reset_screen_size(void)
 {
-    for (uint8_t i = 0; i < MONITORS_NUM; i++)
-        set_screen_size(monitors[i].mon_unscaled_size_x, monitors[i].mon_efscrnsz_y);
+    int natural = 0;
+    video_monitor_for_each(resize_monitor, &natural);
 }
 
 void
 set_screen_size_natural(void)
 {
-    for (uint8_t i = 0; i < MONITORS_NUM; i++)
-        set_screen_size(monitors[i].mon_unscaled_size_x, monitors[i].mon_unscaled_size_y);
+    int natural = 1;
+    video_monitor_for_each(resize_monitor, &natural);
 }
-
 
 // Helper to find an accelerator key and return it's index in acc_keys
 int FindAccelerator(const char *name) {

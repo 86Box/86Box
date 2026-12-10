@@ -202,20 +202,5 @@ msgstr "The test pattern on %1 takes a colour as #RRGGBB, or nothing for colour 
 msgid "IBM 5272 color"
 msgstr "IBM 5272 colour"
 
-msgid "Generic"
-msgstr ""
-
-msgid "RS-MIDI Sound Module"
-msgstr ""
-
-msgid "Computer interface"
-msgstr ""
-
-msgid "Any bit rate"
-msgstr ""
-
-msgid "PC-1 (31250 bps, NEC PC-9800)"
-msgstr ""
-
-msgid "PC-2 (38400 bps, IBM PC/AT)"
-msgstr ""
+msgid "Initialize memory switch on boot (SW3)"
+msgstr "Initialise memory switch on boot (SW3)"

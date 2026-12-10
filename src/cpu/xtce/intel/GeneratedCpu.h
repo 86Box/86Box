@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include "../IntelFlagsWriteback.h"
 #include "PrefetchQueue.h"
 #include "cpu_types.h"
 #include "execution_control.h"
@@ -91,16 +92,27 @@ public:
 
     enum GroupDecodeFlags : uint32_t
     {
+        groupMemory = 0x01,
         groupInitialEARead = 0x02,
         groupMicrocodePointerFromOpcode = 0x04,
+        groupNonPrefix = 0x08,
         groupEffectiveAddress = 0x10,
         groupAddSubBooleanRotate = 0x20,
         groupMNotAccumulator = 0x80,
         groupNonSegregEA = 0x100,
         groupNoDirectionBit = 0x200,
+        groupMicrocoded = 0x400,
         groupF1ZZFromPrefix = 0x2000,
+        groupIncDec = 0x4000,
+
+        // Direct column outputs
         groupLoadRegisterImmediate = 0x10000,
         groupWidthInOpcodeBit3 = 0x20000,
+        groupREP = 0x100000,
+        groupSegmentOverride = 0x200000,
+        groupLOCK = 0x400000,
+        groupCLI = 0x800000, // Group Decode ROM column 34.
+        groupLoadSegmentRegister = 0x1000000, // Group Decode ROM columns 36 and 37.
     };
 
     enum MicrocodeState
@@ -130,12 +142,12 @@ public:
     MicrocodeState state_ = stateRunning;
     std::size_t queue_bytes_ = 0;
 
-    explicit GeneratedCpu(Model model = defaultModel) :
+    explicit GeneratedCpu(const Model model = defaultModel) :
         model_(model), microcode_methods_(imageFor(model).methods), intr_entry_(imageFor(model).intrEntry) {
         sr(1) = 0xffff;
         registers_[21] = 0xffff;
         flags() = 0xf002;
-        group_ = 8;
+        group_ = groupNonPrefix;
     }
 
     void reset() {
@@ -175,7 +187,7 @@ public:
     uint8_t& al() { return rb(0); }
 
     // Return a reference to the stack register (SR).
-    uint16_t& sr(int r) { return registers_[r & 3]; }
+    uint16_t& sr(const int r) { return registers_[r & 3]; }
 
     // Return a reference to the program counter (PC) register.
     uint16_t& pc() { return registers_[4]; }
@@ -198,6 +210,14 @@ public:
     // Return a reference to the flags register (FLAGS).
     uint16_t& flags() { return registers_[15]; }
 
+    // Model delayed commit to FLAGS from microcode F
+    void finishEuWriteback() { flags_writeback_.clockEU(flags()); }
+
+    void setFlags(const uint16_t value) {
+        flags_writeback_.eu.reset();
+        flags() = value;
+    }
+
     // CY/NCY observe the internal ALU carry, independently of FLAGS.CF and
     // the carry write-enable latch.
     bool getAluCF() const { return carry_; }
@@ -208,15 +228,22 @@ public:
     // Return the register index for the ModR/M 'r/m' field.
     int modRMReg2() const { return mod_rm_ & 7; }
 
-    // Get the value from memory or register based on the ModR/M byte and the 'mem' flag.
-    uint16_t getMemOrReg(bool mem) {
-        if (mem) {
+    // A byte read actually reads both bytes, with the selected byte in the low half.
+    // This can be exposed in certain undefined instructions, such as FE E4
+    uint16_t readByteRegisterOperand(const int n) {
+        const uint16_t word = rw(n & 3);
+        return (n & 4) ? static_cast<uint16_t>((word >> 8) | (word << 8)) : word;
+    }
+
+    // Read the ModR/M operand selected by the r/m field when rm is true, or the reg field otherwise.
+    uint16_t getMemOrReg(const bool rm) {
+        if (rm) {
             if (use_memory_) {
                 return opr();
             }
 
             if (!word_size_) {
-                return rb(modRMReg2());
+                return readByteRegisterOperand(modRMReg2());
             }
 
             return rw(modRMReg2());
@@ -227,19 +254,15 @@ public:
         }
 
         if (!word_size_) {
-            const int n = modRMReg();
-            const uint16_t value = rw(n & 3);
-
-            // xtce_blue preserves the other byte on this source path.
-            return (n & 4) != 0 ? uint16_t((value >> 8) | (value << 8)) : value;
+            return readByteRegisterOperand(modRMReg());
         }
 
         return rw(modRMReg());
     }
 
-    // Set the value in memory or register based on the ModR/M byte and the 'mem' flag.
-    void setMemOrReg(bool mem, uint16_t value) {
-        if (mem) {
+    // Write the ModR/M operand selected by the r/m field when rm is true, or the reg field otherwise.
+    void setMemOrReg(const bool rm, const uint16_t value) {
+        if (rm) {
             if (use_memory_) {
                 opr() = value;
             }
@@ -287,7 +310,7 @@ public:
     }
 
     // Write to the 'M' microcode operand, which may be a register or memory based on the ModR/M byte.
-    void mc_write_m(uint32_t value) {
+    void mc_write_m(const uint32_t value) {
         if (alu_ == AluOp::CMP) {
             // CMP computes flags without writing back to M.
             return;
@@ -320,7 +343,7 @@ public:
     }
 
     // Write to the 'R' microcode operand, which may be a register or memory based on the ModR/M byte.
-    void mc_write_r(uint32_t value) {
+    void mc_write_r(const uint32_t value) {
         if ((group_ & groupEffectiveAddress) == 0) {
             sr((opcode_ >> 3) & 7) = value;
         }
@@ -330,7 +353,7 @@ public:
     }
 
     // Accept architectural instruction state from the loader or low-level host.
-    void configure_instruction(uint8_t opcode, uint8_t modrm, uint32_t group, bool word_size) {
+    void configure_instruction(const uint8_t opcode, const uint8_t modrm, const uint32_t group, const bool word_size) {
         opcode_ = opcode;
         mod_rm_ = modrm;
         group_ = group;
@@ -342,7 +365,9 @@ public:
         alu_input_ = AluInput::TmpA;
         carry_latch_ = false;
         nx_ = false;
-        readFlags();
+        // SC sets up the next EU word while the retiring word can still be
+        // driving F. Seed that word's ALU inputs with F at its execution edge.
+        readFlags(flags_writeback_.eu.value_or(flags()));
     }
 
     // Dense switch IDs defined in the generated tables for the selected CPU ROM.
@@ -382,8 +407,8 @@ public:
 
     // Resolve a logical microcode pointer to a preformatted physical ROM word.
     // This is only called by tracing; normal execution keeps using dispatch IDs.
-    static const char* microcodeDisassembly(uint16_t address, Model model) {
-        if (address >= 8192 || unsigned(model) >= 2) {
+    static const char* microcodeDisassembly(const uint16_t address, Model model) {
+        if (address >= 8192 || static_cast<unsigned>(model) >= 2) {
             return nullptr;
         }
         const uint8_t column = mc_columns[address >> 2];
@@ -403,9 +428,10 @@ public:
     static const Image mc_images[2];
 
     static const Image& imageFor(Model model) {
-        assert(unsigned(model) < 2 && mc_images[unsigned(model)].methods && "CPU model absent from generated image");
+        const auto index = static_cast<unsigned>(model);
+        assert(index < 2 && mc_images[index].methods && "CPU model absent from generated image");
 
-        return mc_images[unsigned(model)];
+        return mc_images[index];
     }
 
     Model model_;
@@ -415,7 +441,7 @@ public:
     bool is8086() const { return model_ == Model::Intel8086; }
 
     // Cached column selection and word offset; no runtime PLA or word decoding.
-    static DispatchEntry resolveDispatch(uint16_t address, const MicrocodeId* methods) {
+    static DispatchEntry resolveDispatch(const uint16_t address, const MicrocodeId* methods) {
         if (address >= 8192) {
             return {invalidMethod, 0, false};
         }
@@ -434,11 +460,11 @@ public:
     // Declarations cover all ROM slots; only occupied slots are defined by
     // the generator. Synthetic ROM tests can populate any of these slots.
 
-    static constexpr uint32_t groupMemory = 1, groupIncDec = 0x4000;
+    static constexpr uint32_t physical(const uint16_t segmentValue, const uint16_t offset) {
+        return ((static_cast<uint32_t>(segmentValue) << 4) + offset) & 0xfffff;
+    }
 
-    uint32_t physical(unsigned segment, uint16_t offset) { return ((uint32_t(sr(segment)) << 4) + offset) & 0xfffff; }
-
-    void setInternalCarry(bool value) { carry_ = value; }
+    void setInternalCarry(const bool value) { carry_ = value; }
 
     uint16_t doALU() { return calculateALU(); }
 
@@ -462,7 +488,7 @@ public:
 
     bool df() { return flags() & 0x400; }
 
-    void setAluCF(bool value) {
+    void setAluCF(const bool value) {
         if (carry_latch_ && !(group_ & groupIncDec)) {
             carry_ = value;
         }
@@ -472,30 +498,32 @@ private:
     bool carry_ = false, overflow_ = false, sign_ = false, zero_ = false, auxiliary_ = false;
     unsigned parity_ = 0;
 
-    void readFlags() {
-        carry_ = cf();
-        overflow_ = of();
-        parity_ = pf() ? 0x04 : 0;
-        sign_ = sf();
-        zero_ = zf();
-        auxiliary_ = af();
+    void readFlags(const uint16_t value) {
+        carry_ = (value & 1) != 0;
+        overflow_ = (value & 0x800) != 0;
+        parity_ = value & 4;
+        sign_ = (value & 0x80) != 0;
+        zero_ = (value & 0x40) != 0;
+        auxiliary_ = (value & 0x10) != 0;
     }
 
-    uint16_t doRotate(uint16_t v, uint16_t a, bool carry) {
+    void readFlags() { readFlags(flags()); }
+
+    uint16_t doRotate(const uint16_t v, const uint16_t a, const bool carry) {
         carry_ = carry;
         overflow_ = topBit(v ^ a);
 
         return v;
     }
 
-    uint16_t doShift(uint16_t v, uint16_t a, bool carry, bool auxiliary) {
+    uint16_t doShift(const uint16_t v, const uint16_t a, const bool carry, const bool auxiliary) {
         auxiliary_ = auxiliary;
         doPZS(v);
 
         return doRotate(v, a, carry);
     }
 
-    uint16_t doPass(uint16_t v) {
+    uint16_t doPass(const uint16_t v) {
         auxiliary_ = false;
         doPZS(v);
 
@@ -511,7 +539,7 @@ private:
         return 0xFFFF;
     }
 
-    uint16_t shiftRight(uint16_t value, bool incoming) const {
+    uint16_t shiftRight(const uint16_t value, const bool incoming) const {
         if (!is8086()) {
             return ((value & wordMask()) >> 1) | topBit(incoming);
         }
@@ -525,7 +553,8 @@ private:
     uint16_t calculateALU() {
         const auto operation = Fixed ? Op : alu_;
         const auto input = Fixed ? Input : alu_input_;
-        uint32_t a = registers_[static_cast<int>(input) + 12], v = 0;
+        const uint32_t a = registers_[static_cast<int>(input) + 12];
+        uint32_t v = 0;
 
         switch (operation) {
             case AluOp::ADD: // ADD
@@ -590,13 +619,11 @@ private:
 
             case AluOp::DAS: // DAS
                 {
-                    // The 8086 operand carries AH in the upper lane; only AL takes part.
-                    const uint32_t al = a & 0xff;
-
+                    const auto al = static_cast<uint8_t>(a);
                     carry_ = carry_ || al > (auxiliary_ ? 0x9fU : 0x99U);
                     auxiliary_ = auxiliary_ || (al & 0x0f) > 9;
 
-                    v = (al - (auxiliary_ ? 0x06 : 0) - (carry_ ? 0x60 : 0)) & 0xff;
+                    v = static_cast<uint8_t>(al - (auxiliary_ ? 0x06 : 0) - (carry_ ? 0x60 : 0));
                     overflow_ = (al & ~v & 0x80) != 0;
                     doPZS(v);
                     break;
@@ -658,9 +685,9 @@ private:
     }
 
     void updateFlags() {
-        flags() = (flags() & 0xf702) | (overflow_ ? 0x800 : 0) | (sign_ ? 0x80 : 0) | (zero_ ? 0x40 : 0) |
-            (auxiliary_ ? 0x10 : 0) | parity_ // Already shifted
-            | (carry_ ? 1 : 0);
+        // `parity_` is pre-shifted
+        flags_writeback_.euInput(flags()) = (flags() & 0xf702) | (overflow_ ? 0x800 : 0) | (sign_ ? 0x80 : 0) |
+            (zero_ ? 0x40 : 0) | (auxiliary_ ? 0x10 : 0) | parity_ | (carry_ ? 1 : 0);
     }
 
     uint16_t wordMask() const { return word_size_ ? 0xffff : 0xff; }
@@ -699,7 +726,7 @@ private:
         setAluCF(((result ^ x) & (word_size_ ? 0x10000 : 0x100)) != 0);
     }
 
-    static bool lowBit(uint32_t v) { return (v & 1) != 0; }
+    static bool lowBit(const uint32_t v) { return (v & 1) != 0; }
 
     bool topBit(const int w) const { return (w & (word_size_ ? 0x8000 : 0x80)) != 0; }
 
@@ -731,28 +758,30 @@ public:
         TState t = TState::TIdle;
         bool ale = false, lock = false, qs0 = false, qs1 = false, bhe = false;
         int16_t microcodePointer = -1;
-        int8_t loggerStatus = -1;
         TState nextBus = TState::TIdle;
         uint8_t nextIoType = static_cast<uint8_t>(BusStatus::Passive);
         bool ready = true, interruptFlag = false;
 
-        uint8_t queueStatus() const { return uint8_t(qs0) | (uint8_t(qs1) << 1); }
+        uint8_t queueStatus() const { return static_cast<uint8_t>(qs0) | (static_cast<uint8_t>(qs1) << 1); }
     };
 
     PrefetchQueue queue;
 
-    // Maximum-mode queue status outputs, latched once per clock. QS1:QS0 is
-    // 00 idle, 01 first opcode byte, 10 queue flush, 11 subsequent byte.
+    // Maximum-mode queue status outputs, latched once per clock.
+    // QS1:QS0 is:
+    // 00 . idle
+    // 01 F first opcode byte
+    // 10 E queue flush
+    // 11 S subsequent byte
     bool qs0() const { return qs0_pin_; }
-
     bool qs1() const { return qs1_pin_; }
 
-    uint8_t queueStatus() const { return uint8_t(qs0_pin_) | (uint8_t(qs1_pin_) << 1); }
+    uint8_t queueStatus() const { return static_cast<uint8_t>(qs0_pin_) | (static_cast<uint8_t>(qs1_pin_) << 1); }
     uint8_t queueByte() const { return queue_byte_pin_; }
 
     // Like the interpreted core, execute clocks and test stop flags directly.
     template <class Host>
-    uint64_t runFor(Host& host, uint64_t clocks) {
+    uint64_t runFor(Host& host, const uint64_t clocks) {
         beginRun();
         for (uint64_t n = 0; n < clocks; ++n) {
             clock(host);
@@ -769,7 +798,7 @@ public:
         queue.assign(first, last, pc());
         assert(queue.size() <= (is8086() ? 6u : 4u) && "prefetch queue exceeds model capacity");
         queue_bytes_ = queue.size();
-        pc() += uint16_t(queue.size());
+        pc() += static_cast<uint16_t>(queue.size());
         queue_filled_ = queue.size() >= (is8086() ? 5u : 4u);
     }
 
@@ -792,11 +821,8 @@ public:
     bool nmiPending() const { return nmi_pending_; }
     bool inInterrupt() const { return group_ == interruptGroup; }
     uint8_t currentOpcode() const { return opcode_; }
-    void setNmiLine(bool level) {
-        nmi_pending_ |= level && !nmi_line_;
-        nmi_line_ = level;
-    }
-    void setTestPin(bool level) { test_pin_ = level; }
+    void setNmiLine(const bool level) { nmi_line_ = level; }
+    void setTestPin(const bool level) { test_pin_ = level; }
     const char* executionState() const {
         if (eu_ == Halted) {
             return "Halted";
@@ -822,11 +848,11 @@ public:
         return "Running";
     }
 
-    uint8_t queueRead(QueueReadState kind) {
+    uint8_t queueRead(const QueueReadState kind) {
         // Callers stall on an empty queue before attempting a read.
         assert(!queue.empty());
 
-        uint8_t value = queue.front();
+        const uint8_t value = queue.front();
         if (kind == QueueReadState::SubsequentByte && in_instruction_) {
             checkSoftwareInterruptBreakpoint(opcode_, value);
         }
@@ -841,7 +867,7 @@ public:
 
     void startWriteRniDDP0() { mc_bus(true, false, true, 3, 3); }
 
-    void mc_bus(bool write, bool iak, bool rni, uint8_t segment, uint8_t factor) {
+    void mc_bus(const bool write, const bool iak, const bool rni, const uint8_t segment, const uint8_t factor) {
         // A prefetch entering address preparation can be canceled by an EU
         // request. Its T1/ALE is suppressed, but byte selection still reaches
         // BHE two clocks later. A fetch already prepared retains word width.
@@ -895,9 +921,6 @@ private:
         CorrectPC,
         Suspend,
         HaltingStart,
-        Halting3,
-        Halting2,
-        Halting1,
         Halted
     } eu_ = Running;
 
@@ -924,9 +947,11 @@ private:
     bool esc_pending_ = false;
     uint8_t esc_opcode_ = 0, esc_modrm_ = 0;
     bool ready_ = true, intr_line_ = false, nmi_line_ = false, nmi_pending_ = false;
-    bool boundary_checked_ = false, trap_ = false, intr_shadow_ = false, all_shadow_ = false;
-    bool inhibit_intr_ = false, inhibit_all_ = false;
-    bool extra_halt_delay_ = false;
+    unsigned nmi_samples_ = 0;
+    FlagsWriteback flags_writeback_;
+    bool boundary_checked_ = false, trap_ = false, all_shadow_ = false;
+    bool boundary_if_ = false, inhibit_all_ = false;
+    bool halt_blocks_prefetch_ = false;
     uint16_t interrupt_entry_ = 0;
     uint64_t cycle_count_ = 0, instruction_count_ = 0;
     uint16_t instruction_ip_ = 0, instruction_cs_ = 0xffff, next_ip_ = 0, next_cs_ = 0xffff;
@@ -939,41 +964,54 @@ private:
     MicrocodeId pending_ = invalidMethod;
 
     bool canPrefetch() const {
-        return prefetching_ && !io_requested_ && bus_status_ == BusStatus::Passive && !t4_ && !queue_filled_;
+        return prefetching_ && !halt_blocks_prefetch_ && !io_requested_ && bus_status_ == BusStatus::Passive && !t4_ &&
+            !queue_filled_;
     }
 
-    void readOpcode(int nextLoader) {
-        if (!read_prefix_) {
-            if (!boundary_checked_) {
-                inhibit_intr_ = intr_shadow_;
-                inhibit_all_ = all_shadow_;
-                intr_shadow_ = all_shadow_ = false;
-                boundary_checked_ = true;
+    bool acceptInterrupt(const int nextLoader, const bool irqEnabled, const bool allowTrap) {
+        if (!boundary_checked_) {
+            // A queue stall can retry this boundary after FLAGS changes.
+            boundary_if_ = irqEnabled;
+            inhibit_all_ = all_shadow_;
+            all_shadow_ = false;
+            boundary_checked_ = true;
+        }
+        uint16_t entry = 0;
+        if (!inhibit_all_) {
+            if (nmi_pending_) {
+                nmi_pending_ = false;
+                entry = 0x1001;
             }
-            uint16_t entry = 0;
-            if (!inhibit_all_) {
-                if (nmi_pending_) {
-                    nmi_pending_ = false;
-                    entry = 0x1001;
-                }
-                else if (!inhibit_intr_ && intr_line_ && (flags() & 0x200)) {
-                    entry = 0x1002;
-                }
-                else if (trap_) {
-                    entry = 0x1000;
-                }
+            else if (boundary_if_ && intr_line_) {
+                entry = 0x1002;
             }
-            if (entry) {
-                interrupt_entry_ = entry;
-                loader_ = nextLoader | 1;
-                return;
+            else if (allowTrap && trap_) {
+                entry = 0x1000;
             }
         }
+        if (entry) {
+            // An external interrupt starts a new instruction boundary.
+            // Its handler entry can itself be single-stepped if TF is
+            // still set here. Servicing INT1 consumes the pending trap.
+            trap_ = entry != 0x1000 && (flags() & 0x100);
+            interrupt_entry_ = entry;
+            loader_ = nextLoader | 1;
+            return true;
+        }
+        return false;
+    }
+
+    void readOpcode(const int nextLoader, const bool irqEnabled) {
+        if (!read_prefix_ && acceptInterrupt(nextLoader, irqEnabled, true)) {
+            return;
+        }
         if (queue_bytes_) {
-            next_ip_ = uint16_t(pc() - queue_bytes_);
+            next_ip_ = static_cast<uint16_t>(pc() - queue_bytes_);
             next_cs_ = sr(1);
             if (!read_prefix_) {
                 next_instruction_ = true;
+                // 0.5.0 Moved trap sampling earlier
+                trap_ = (flags() & 0x100) != 0;
             }
             started_ = true;
             next_opcode_ = queueRead(QueueReadState::FirstByte);
@@ -999,7 +1037,7 @@ private:
 
     void startInstruction() {
         fireEsc();
-        if (group_ & 8) {
+        if (group_ & groupNonPrefix) {
             segment_override_.reset();
             f1_ = false;
             repne_ = false;
@@ -1013,15 +1051,15 @@ private:
         checkOpcode(next_opcode_);
         opcode_ = next_opcode_;
         group_ = next_group_;
-        if (group_ & 8) {
+        if (group_ & groupNonPrefix) {
             ++instruction_count_;
-            trap_ = (flags() & 0x100) != 0;
             boundary_checked_ = false;
         }
     }
 
     void startInterrupt() {
         fireEsc();
+        boundary_checked_ = false;
         segment_override_.reset();
         f1_ = repne_ = lock_ = read_prefix_ = false;
         configure_instruction(0, 0, interruptGroup, true);
@@ -1030,7 +1068,6 @@ private:
         rni_ = nx_ = false;
         in_instruction_ = true;
         state_ = stateRunning;
-        trap_ = false;
         pending_ = invalidMethod;
         eu_ = Running;
         loader_ = 2;
@@ -1047,8 +1084,8 @@ private:
             esc_opcode_ = opcode_;
             esc_modrm_ = modrm;
         }
-        // Loading SS suppresses interrupts through the following instruction.
-        if (opcode_ == 0x17 || (opcode_ == 0x8e && modRMReg() == 2)) {
+        // POP sreg and MOV sreg suppress trap, INTR, and NMI.
+        if (group_ & groupLoadSegmentRegister) {
             all_shadow_ = true;
         }
         microcode_pointer_ = instruction.entry[modRMReg()];
@@ -1073,14 +1110,14 @@ private:
         startInstruction();
         read_prefix_ = false;
 
-        if (group_ & 0x400000) {
+        if (group_ & groupLOCK) {
             locking_ = true;
             read_prefix_ = true;
 
             return;
         }
 
-        if (group_ & 0x100000) {
+        if (group_ & groupREP) {
             f1_ = true;
             repne_ = !(opcode_ & 1);
             read_prefix_ = true;
@@ -1088,8 +1125,8 @@ private:
             return;
         }
 
-        if (group_ & 0x200000) {
-            segment_override_ = Segment((opcode_ >> 3) & 3);
+        if (group_ & groupSegmentOverride) {
+            segment_override_ = static_cast<Segment>((opcode_ >> 3) & 3);
             read_prefix_ = true;
 
             return;
@@ -1099,36 +1136,14 @@ private:
             loader_ = 2;
             rni_ = nx_ = false;
             eu_ = HaltingStart;
-            extra_halt_delay_ =
-                !((bus_ == TState::TIdle && !t5_ && !t6_ && bus_status_ == BusStatus::Passive) ||
-                  (t5_ && last_bus_status_ != BusStatus::InstructionFetch));
-        }
-        else if (opcode_ == 0xf5) {
-            // CMC
-            flags() ^= 1;
-        }
-        else if ((opcode_ & 0xfe) == 0xf8) {
-            // CLC and STC
-            flags() = (flags() & ~1) | (opcode_ & 1);
-        }
-        else if ((opcode_ & 0xfe) == 0xfa) {
-            // CLI and STI
-            flags() = (flags() & ~0x200) | ((opcode_ & 1) << 9);
-            if (opcode_ == 0xfb) {
-                intr_shadow_ = true;
-            }
-        }
-        else if ((opcode_ & 0xfe) == 0xfc) {
-            // CLD and STD
-            flags() = (flags() & ~0x400) | ((opcode_ & 1) << 10);
         }
         else {
-            assert(false && "unhandled clocked discrete instruction");
+            flags_writeback_.logicOpcode = opcode_;
         }
     }
 
     void startBus() {
-        bool memory = group_ & groupMemory;
+        const bool memory = group_ & groupMemory;
 
         if (request_.acknowledge) {
             bus_status_ = BusStatus::InterruptAcknowledge;
@@ -1141,10 +1156,10 @@ private:
         }
     }
 
-    uint32_t busAddress(uint16_t offset) { return io_segment_ == 9 ? offset : physical(io_segment_, offset); }
+    uint32_t busAddress(const uint16_t offset) { return io_segment_ == 9 ? offset : physical(sr(io_segment_), offset); }
 
-    void accessDone(uint8_t high) {
-        opr() |= uint16_t(high) << 8;
+    void accessDone(const uint8_t high) {
+        opr() |= static_cast<uint16_t>(high) << 8;
 
         if (request_.complete) {
             rni_ = true;
@@ -1180,7 +1195,7 @@ private:
 
             case CorrectPC:
                 if (bus_status_ == BusStatus::Passive && bus_ != TState::T4 && !t4_) {
-                    pc() -= uint16_t(queue_bytes_);
+                    pc() -= static_cast<uint16_t>(queue_bytes_);
                     queue_bytes_ = 0;
                     eu_ = Running;
                 }
@@ -1207,12 +1222,12 @@ private:
                     return;
                 }
 
-                io_write_ = is8086() ? opr() : uint8_t(opr());
+                io_write_ = is8086() ? opr() : static_cast<uint8_t>(opr());
                 io_segment_ = request_.segment;
 
                 if (io_segment_ == 3) {
-                    io_segment_ =
-                        int(segment_override_.value_or((group_ & groupEffectiveAddress) ? segment_ : Segment::DS));
+                    io_segment_ = static_cast<int>(
+                        segment_override_.value_or((group_ & groupEffectiveAddress) ? segment_ : Segment::DS));
                 }
                 else if (io_segment_ == 1) {
                     io_segment_ = 9;
@@ -1235,7 +1250,8 @@ private:
                     return;
                 }
 
-                io_write_ = is8086() ? uint16_t((opr() >> 8) | (opr() << 8)) : uint8_t(opr() >> 8);
+                io_write_ =
+                    is8086() ? static_cast<uint16_t>((opr() >> 8) | (opr() << 8)) : static_cast<uint8_t>(opr() >> 8);
                 opr() = io_read_;
 
                 if (!word_size_ || bus_word_) {
@@ -1243,7 +1259,7 @@ private:
                 }
                 else {
                     opr() &= 0xff;
-                    io_index_ = uint16_t(ind() + 1);
+                    io_index_ = static_cast<uint16_t>(ind() + 1);
                     io_address_ = busAddress(io_index_);
                     eu_ = SecondDone;
                     startBus();
@@ -1261,37 +1277,7 @@ private:
                 return;
 
             case HaltingStart:
-                prefetching_ = false;
-                eu_ = bus_status_ == BusStatus::Passive ? Halting2 : Halting3;
-                return;
-            case Halting3:
-                if (bus_status_ == BusStatus::Passive) {
-                    eu_ = Halting2;
-                }
-                return;
-            case Halting2:
-                if constexpr (Capture) {
-                    snapshot->loggerStatus = static_cast<int8_t>(BusStatus::Halt);
-                }
-                eu_ = Halting1;
-                return;
-            case Halting1:
-                eu_ = Halted;
-                return;
             case Halted:
-                if constexpr (Capture) {
-                    snapshot->loggerStatus = static_cast<int8_t>(BusStatus::Passive);
-                }
-                if (!nmi_pending_ && !(intr_line_ && (flags() & 0x200))) {
-                    return;
-                }
-                if (extra_halt_delay_) {
-                    extra_halt_delay_ = false;
-                    return;
-                }
-                rni_ = true;
-                in_instruction_ = false;
-                eu_ = Running;
                 return;
             case Running:
                 break;
@@ -1322,6 +1308,9 @@ private:
         }
 
         state_ = stateRunning;
+        // Bind the generated word's F bus terminal to its next-clock input.
+        // ALU and loader helpers continue to read the clocked register.
+        const auto flags = [this]() -> uint16_t& { return flags_writeback_.euInput(this->flags()); };
 #include "microcode_dispatch.inc"
 
 
@@ -1348,16 +1337,24 @@ private:
     void clockImpl(Host& host, Cycle* snapshot) {
         next_instruction_ = false;
         ready_ = host.ready();
-        interrupt_pending_ = nmi_pending_ || (intr_line_ && (flags() & 0x200) && !intr_shadow_ && !all_shadow_);
+        intr_line_ = host.interruptPending();
+        if (!nmi_line_) {
+            nmi_samples_ = 0;
+        }
+        else if (nmi_samples_ < 2 && ++nmi_samples_ == 2) {
+            nmi_pending_ = true;
+        }
+        const bool irqEnabled = flags_writeback_.clock(flags(), (group_ & groupCLI) != 0);
+        interrupt_pending_ = nmi_pending_ || trap_ || (intr_line_ && (flags() & 0x200) && !all_shadow_);
         TState nextBus = bus_;
-        bool writing = bus_status_ == BusStatus::MemoryWrite || bus_status_ == BusStatus::IoWrite;
+        const bool writing = bus_status_ == BusStatus::MemoryWrite || bus_status_ == BusStatus::IoWrite;
         bool prefetchComplete = false;
         const bool completingWord = last_bus_word_;
 
         // Queue activity during clock N drives QS0/QS1 in clock N+1. Latch
         // before executing this clock's EU/loader, and default the next clock
         // to 00 so a stall or prefetch alone cannot repeat a dequeue pulse.
-        const uint8_t queueStatus = static_cast<uint8_t>(next_queue_status_);
+        const auto queueStatus = static_cast<uint8_t>(next_queue_status_);
         qs0_pin_ = (queueStatus & 1) != 0;
         qs1_pin_ = (queueStatus & 2) != 0;
         queue_byte_pin_ = next_queue_byte_;
@@ -1374,29 +1371,43 @@ private:
         t5_ = t4_;
         t4_ = false;
         const auto cycleBusStatus = bus_status_;
+        // The BIU begins address generation before this clock's EU writeback.
+        const auto fetch_segment = sr(1);
 
         switch (bus_) {
             case TState::T1:
-                host.startAccess(io_address_, bus_status_, bus_word_ ? 2 : 1);
-                address_bus_ = io_address_;
-                bhe_pin_ = is8086() && !bus_word_ && !(io_address_ & 1);
                 if constexpr (Capture) {
                     snapshot->ale = true;
                 }
+                if (bus_status_ == BusStatus::Halt) {
+                    // HALT announces one T1 without starting a memory or I/O transfer.
+                    if (eu_ == HaltingStart) {
+                        eu_ = Halted;
+                    }
+                    bhe_pin_ = is8086();
+                    last_bus_status_ = BusStatus::Halt;
+                    bus_status_ = BusStatus::Passive;
+                    nextBus = TState::TIdle;
+                    break;
+                }
+                host.startAccess(io_address_, bus_status_, bus_word_ ? 2 : 1);
+                address_bus_ = io_address_;
+                bhe_pin_ = is8086() && !bus_word_ && !(io_address_ & 1);
                 nextBus = TState::T2;
                 break;
 
             case TState::T2:
                 {
-                    unsigned seg = io_segment_ == 0 ? 0 : io_segment_ == 2 ? 1 : io_segment_ == 3 ? 3 : 2;
+                    const unsigned seg = io_segment_ == 0 ? 0 : io_segment_ == 2 ? 1 : io_segment_ == 3 ? 3 : 2;
                     address_bus_ = (address_bus_ & 0x0ffff) | (seg << 16) | (flags() & 0x200 ? 0x40000 : 0);
 
                     if (writing) {
                         // Supply the motherboard converter before sampling
                         // READY in T3; the CPU write completes in T4 as usual.
                         host.driveWriteData(io_write_);
-                        const uint16_t pins =
-                            is8086() && (io_address_ & 1) ? uint16_t((io_write_ << 8) | (io_write_ >> 8)) : io_write_;
+                        const uint16_t pins = is8086() && (io_address_ & 1)
+                            ? static_cast<uint16_t>((io_write_ << 8) | (io_write_ >> 8))
+                            : io_write_;
                         address_bus_ = (address_bus_ & (is8086() ? 0xf0000 : 0xfff00)) | pins;
                     }
 
@@ -1414,7 +1425,7 @@ private:
             case TState::T3:
             case TState::TWait:
                 if (bus_status_ == BusStatus::InstructionFetch &&
-                    queue_bytes_ - unsigned(dequeueing_) + (bus_word_ ? 2 : 1) >= (is8086() ? 5u : 4u)) {
+                    queue_bytes_ - static_cast<unsigned>(dequeueing_) + (bus_word_ ? 2 : 1) >= (is8086() ? 5u : 4u)) {
                     queue_filled_ = true;
                 }
                 if (!ready_) {
@@ -1439,7 +1450,7 @@ private:
                         address_bus_ = (address_bus_ & 0xf0000) | io_read_;
                     }
                     else if (io_address_ & 1) {
-                        const auto data = uint16_t(io_read_ << 8);
+                        const auto data = static_cast<uint16_t>(io_read_ << 8);
                         if constexpr (Capture) {
                             snapshot->data = data;
                         }
@@ -1455,10 +1466,10 @@ private:
 
                     // A byte read also latches the undriven lane. On odd accesses
                     // the BIU exchanges the two lanes before delivering OPR.
-                    io_read_ = uint16_t(address_bus_);
+                    io_read_ = static_cast<uint16_t>(address_bus_);
 
                     if (io_address_ & 1) {
-                        io_read_ = uint16_t((io_read_ << 8) | (io_read_ >> 8));
+                        io_read_ = static_cast<uint16_t>((io_read_ << 8) | (io_read_ >> 8));
                     }
                 }
                 else {
@@ -1497,22 +1508,16 @@ private:
         if constexpr (Capture) {
             snapshot->address = address_bus_;
             snapshot->bhe = bhe_pin_;
-            snapshot->status =
-                static_cast<uint8_t>((bus_ == TState::T1 || bus_ == TState::T2 ||
-                                      ((bus_ == TState::T3 || bus_ == TState::TWait) && !ready_))
-                                         ? cycleBusStatus
-                                         : BusStatus::Passive);
-            if (eu_ == Halting1) {
-                snapshot->status = static_cast<uint8_t>(BusStatus::Halt);
-            }
+            snapshot->status = static_cast<uint8_t>(
+                (bus_ == TState::T1 || bus_ == TState::T2 || ((bus_ == TState::T3 || bus_ == TState::TWait) && !ready_))
+                    ? cycleBusStatus
+                    : BusStatus::Passive);
 
-            if (bus_ == TState::T2 || bus_ == TState::T3 || bus_ == TState::TWait ||
-                bus_ == TState::T4) {
+            if (bus_ == TState::T2 || bus_ == TState::T3 || bus_ == TState::TWait || bus_ == TState::T4) {
                 snapshot->segment = (address_bus_ >> 16) & 3;
 
                 if (bus_ != TState::T4) {
-                    if (cycleBusStatus == BusStatus::InstructionFetch ||
-                        cycleBusStatus == BusStatus::MemoryRead) {
+                    if (cycleBusStatus == BusStatus::InstructionFetch || cycleBusStatus == BusStatus::MemoryRead) {
                         snapshot->memory = 4;
                     }
 
@@ -1540,14 +1545,22 @@ private:
         }
 
         if ((queue_bytes_ < 3 ||
-             (bus_ == TState::TIdle &&
-              (last_bus_status_ != BusStatus::InstructionFetch || (!t4_ && !t5_)))) &&
+             (bus_ == TState::TIdle && (last_bus_status_ != BusStatus::InstructionFetch || (!t4_ && !t5_)))) &&
             bus_ == TState::TIdle && !(t4_ && last_bus_status_ == BusStatus::InstructionFetch) &&
             queue_bytes_ < (is8086() ? 5u : 4u)) {
             queue_filled_ = false;
         }
 
-        if (loader_ & 2) {
+        // The BIU sees the decoded instruction at the start of this clock.
+        // Interrupt FC selects the entry; SC replaces HLT in the decoder.
+        const bool haltDecoded = opcode_ == 0xf4;
+        const bool injectHaltCycle =
+            haltDecoded && eu_ == HaltingStart && bus_ == TState::TIdle && bus_status_ == BusStatus::Passive;
+        // A fetch completing across HALT release cannot launch a speculative
+        // successor until its T4 and the two following BIU clocks have passed.
+        halt_blocks_prefetch_ = haltDecoded || (halt_blocks_prefetch_ && (t4_ || t5_ || t6_));
+
+        if ((loader_ & 2) && !haltDecoded) {
             executeEU<Capture>(snapshot);
         }
 
@@ -1560,7 +1573,7 @@ private:
         const bool previousLock = lock_;
         switch (loader_) {
             case 0:
-                readOpcode(0);
+                readOpcode(0, irqEnabled);
                 break;
 
             case 1:
@@ -1568,7 +1581,7 @@ private:
                 if (interrupt_entry_) {
                     startInterrupt();
                 }
-                else if (!(next_group_ & 0x400)) {
+                else if (!(next_group_ & groupMicrocoded)) {
                     startDiscrete();
                 }
                 else if (!(next_group_ & groupEffectiveAddress)) {
@@ -1585,11 +1598,14 @@ private:
                 break;
 
             case 2:
-                if (rni_) {
-                    readOpcode(0);
+                if (haltDecoded) {
+                    acceptInterrupt(0, irqEnabled, false);
+                }
+                else if (rni_) {
+                    readOpcode(0, irqEnabled);
                 }
                 else if (nx_) {
-                    readOpcode(2);
+                    readOpcode(2, irqEnabled);
                 }
 
                 break;
@@ -1600,15 +1616,19 @@ private:
         }
 
         if (prefetchComplete) {
-            queue.push_back(uint8_t(io_read_), pc());
+            queue.push_back(static_cast<uint8_t>(io_read_), pc());
             ++queue_bytes_;
             ++pc();
 
             if (completingWord) {
-                queue.push_back(uint8_t(io_read_ >> 8), pc());
+                queue.push_back(static_cast<uint8_t>(io_read_ >> 8), pc());
                 ++queue_bytes_;
                 ++pc();
             }
+        }
+
+        if (injectHaltCycle) {
+            bus_status_ = BusStatus::Halt;
         }
 
         if (nextBus == TState::TIdle && bus_status_ != BusStatus::Passive) {
@@ -1617,7 +1637,7 @@ private:
 
             if (bus_status_ == BusStatus::InstructionFetch) {
                 io_index_ = pc();
-                io_address_ = physical(1, pc());
+                io_address_ = physical(fetch_segment, io_index_);
                 bus_word_ = is8086() && !(io_address_ & 1);
             }
         }
@@ -1641,7 +1661,6 @@ private:
 
         bus_ = nextBus;
         ++cycle_count_;
-        intr_line_ = host.interruptPending();
         host.tick();
         if (next_instruction_) {
             checkExecutionBreakpoint(next_cs_, next_ip_);

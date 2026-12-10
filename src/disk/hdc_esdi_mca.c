@@ -1734,7 +1734,8 @@ const device_t esdi_integrated_device = {
     .available     = NULL,
     .speed_changed = NULL,
     .force_redraw  = NULL,
-    .config        = NULL
+    .config        = NULL,
+    .short_name    = "IBM Integrated"
 };
 
 const device_t esdi_upgrade_device = {
@@ -1748,7 +1749,8 @@ const device_t esdi_upgrade_device = {
     .available     = esdi_upgrade_available,
     .speed_changed = NULL,
     .force_redraw  = NULL,
-    .config        = NULL
+    .config        = NULL,
+    .short_name    = "IBM Upgrade"
 };
 
 const device_t esdi_ps2_device = {
@@ -1762,5 +1764,6 @@ const device_t esdi_ps2_device = {
     .available     = esdi_available,
     .speed_changed = NULL,
     .force_redraw  = NULL,
-    .config        = NULL
+    .config        = NULL,
+    .short_name    = "IBM ESDI"
 };

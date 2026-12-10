@@ -272,6 +272,11 @@ device_set_context(device_context_t *ctx, const device_t *dev, int inst)
         { .old = "ATI 3D Rage Pro Turbo AGP (On-Board)", .new = "ATI Rage Pro Turbo AGP (On-Board)" },
         { .old = "Novell NE2100/NE1500T", .new = "Novell NE2100" },
         { .old = "Rendition Verite V2200 (experimental)", .new = "Rendition Verite V2200" },
+        { .old = "Tertiary IDE Controller", .new = "Tertiary IDE controller" },
+        { .old = "Quaternary IDE Controller", .new = "Quaternary IDE controller" },
+        { .old = "PC/AT XTIDE (Primary Only)", .new = "PC/AT XTIDE (primary only)" },
+        { .old = "CMD PCI-0648 (Tertiary and Quaternary)", .new = "CMD PCI-0648 (tertiary and quaternary)" },
+        { .old = "CMD PCI-0649 (Tertiary and Quaternary)", .new = "CMD PCI-0649 (tertiary and quaternary)" },
         { 0 }
     };
 

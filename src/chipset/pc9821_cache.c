@@ -26,6 +26,11 @@
  *
  *          Ports 063Dh/063Fh (optional 2nd cache board) are left unclaimed so
  *          reads return FFh (no L2 cache board installed).
+ *
+ *          The PC-9801BX4 ITF runs the same test on another area: it reads
+ *          5800:0000 upward for 8, 16 or 32 KiB (BX4 ITF F800:16CB..1764),
+ *          expecting the miss bit on the first dword of each line and never
+ *          on the second pass; without it the ITF reports CACHE ERROR.
  */
 #include <stdint.h>
 #include <stdlib.h>
@@ -38,8 +43,12 @@
 #include <86box/chipset.h>
 #include <86box/plat_unused.h>
 
+#define PC9821_CACHE_MAX_LINES (0x8000u / 16u)
+
 typedef struct pc9821_cache_t {
-    uint8_t       lines[512 / 8];
+    uint32_t      base;
+    uint32_t      size;
+    uint8_t       lines[PC9821_CACHE_MAX_LINES / 8];
     uint8_t       miss;
     mem_mapping_t mon_map;
 } pc9821_cache_t;
@@ -62,7 +71,7 @@ static uint8_t
 pc9821_cache_read_b(uint32_t addr, void *priv)
 {
     pc9821_cache_t *dev  = (pc9821_cache_t *) priv;
-    const uint32_t  line = (addr - 0x8000u) >> 4;
+    const uint32_t  line = (addr - dev->base) >> 4;
     const uint8_t   bit  = (uint8_t) (1u << (line & 7u));
 
     if (!(dev->lines[line >> 3] & bit)) {
@@ -122,13 +131,17 @@ pc9821_cache_close(void *priv)
 }
 
 static void *
-pc9821_cache_init(UNUSED(const device_t *info))
+pc9821_cache_init(const device_t *info)
 {
     pc9821_cache_t *dev = (pc9821_cache_t *) calloc(1, sizeof(*dev));
     if (!dev)
         return NULL;
 
-    mem_mapping_add(&dev->mon_map, 0x00008000u, 0x00002000u,
+    /* local 0: Ap2 ITF, 8 KiB at 8000h.  local 1: BX4 ITF, up to 32 KiB at
+     * 58000h. */
+    dev->base = info->local ? 0x00058000u : 0x00008000u;
+    dev->size = info->local ? 0x00008000u : 0x00002000u;
+    mem_mapping_add(&dev->mon_map, dev->base, dev->size,
                     pc9821_cache_read_b, NULL, NULL,
                     NULL, NULL, NULL,
                     NULL, MEM_MAPPING_INTERNAL | MEM_MAPPING_CPU_ONLY, dev);
@@ -146,6 +159,20 @@ const device_t pc9821_cache_device = {
     .internal_name = "pc9821_cache",
     .flags         = 0,
     .local         = 0,
+    .init          = pc9821_cache_init,
+    .close         = pc9821_cache_close,
+    .reset         = pc9821_cache_reset,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = NULL
+};
+
+const device_t pc9801bx4_cache_device = {
+    .name          = "NEC PC-9801BX4 Cache Controller",
+    .internal_name = "pc9801bx4_cache",
+    .flags         = 0,
+    .local         = 1,
     .init          = pc9821_cache_init,
     .close         = pc9821_cache_close,
     .reset         = pc9821_cache_reset,

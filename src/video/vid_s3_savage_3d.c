@@ -1815,7 +1815,7 @@ mark_page(savage_t *dev, uint32_t a, uint32_t *last)
     uint32_t pg = (a >> 12) + 1;
 
     if (pg != *last) {
-        dev->svga.changedvram[pg - 1] = changeframecount;
+        dev->svga.changedvram[pg - 1] = dev->svga.monitor->mon_changeframecount;
         *last                         = pg;
     }
 }

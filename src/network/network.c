@@ -65,6 +65,7 @@
 #include <86box/ui.h>
 #include <86box/timer.h>
 #include <86box/network.h>
+#include <86box/net_lance.h>
 #include <86box/net_ne2000.h>
 #include <86box/net_pcnet.h>
 #include <86box/net_wd8003.h>
@@ -113,6 +114,7 @@ static const NETWORK_CARD net_cards[] = {
     { &pcnet_am79c960_device      },
     { &pcnet_am79c961_device      },
     { &pcnet_am79c961a_device     },
+    { &de202_device               },
     { &de220p_device              },
     { &ne2000_compat_device       },
     { &ne2100_novell_device       },
@@ -134,6 +136,8 @@ static const NETWORK_CARD net_cards[] = {
     /* VLB */
     { &pcnet_am79c960_vlb_device  },
     /* PCI */
+    { &threec905_device           },
+    { &threec905b_device          },
     { &pcnet_am79c971_device      },
     { &pcnet_am79c972_device      },
     { &pcnet_am79c973_device      },
