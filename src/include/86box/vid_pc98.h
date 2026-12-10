@@ -98,6 +98,11 @@ typedef struct pc98_video_t {
     uint8_t video_ff[8];
     uint8_t ex_video_ff[0x80];
     uint8_t gfx_ff;
+    uint8_t border_color;     /* 006Ch border/overscan color */
+    uint8_t mon_freq_6e;      /* 006Eh 15/24 kHz select (VX/DA) */
+    uint8_t ext_attr_ff[0x20];/* 006Eh extended attribute F/Fs (Ap2/BX4/Xe10) */
+    uint8_t ruled_line_color; /* 00A7h ruled-line color (Ap2/BX4/Xe10) */
+    uint8_t dpms_ctrl;        /* 09A2h DPMS HSYNC/VSYNC mask (Ap2/BX4/Xe10) */
 
     uint8_t *ipl_rom; /* optional, owned by caller unless load helper used */
     size_t   ipl_size;

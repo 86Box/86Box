@@ -245,6 +245,35 @@ postcard_pc98_diag_write(uint8_t value)
 {
     (void) value;
 }
+int sound_card_current[SOUND_CARD_MAX];
+void
+cpu_bus_stall(int clocks)
+{
+    (void) clocks;
+}
+void
+mem_mapping_enable(mem_mapping_t *map)
+{
+    map->enable = 1;
+}
+void
+mem_mapping_disable(mem_mapping_t *map)
+{
+    map->enable = 0;
+}
+void
+mem_mapping_set_addr(mem_mapping_t *map, uint32_t base, uint32_t size)
+{
+    map->enable = 1;
+    map->base   = base;
+    map->size   = size;
+}
+void
+pc9801_video_set_cg_backup(void *priv, int select)
+{
+    (void) priv;
+    (void) select;
+}
 
 static uint8_t
 read_nibble(pc98_mb_t *d, uint8_t select)
@@ -589,6 +618,44 @@ main(void)
     printer_busy = 1;
     CHECK(ppi_prn_in(0x42, &board) == (identity & ~4u));
     lpt_port_native_device.close(board.printer);
+
+    /* BX4 98D7h mouse IRQ select & enable, plus extended RS-232C (0034h, 0130h-013Ah, 0434h). */
+    pc98_mb_t bx4 = { 0 };
+    bx4.model             = PC98_MODEL_BX4;
+    bx4.mbcfg_regs[0x81]  = 0x01u;
+    pic2.irr              = 0;
+    pc98_mouse_irq_out(0x98d7, 0x09u, &bx4); /* vec 4 -> IRQ 10 (pic2 bit 2), enabled */
+    pc98_mouse_tick(&bx4);
+    CHECK(pic2.irr & (1u << 2));
+    pic2.irr = 0;
+    pc98_mouse_irq_out(0x98d7, 0x08u, &bx4); /* disabled */
+    pc98_mouse_tick(&bx4);
+    CHECK(!(pic2.irr & (1u << 2)));
+
+    device_t rs_uart = i8251_device;
+    rs_uart.local    = 0xff;
+    bx4.usart_rs     = rs_uart.init(&rs_uart);
+    bx4.rs_enabled   = 1;
+    i8251_set_status_callbacks(bx4.usart_rs, &bx4, pc98_rs_line, pc98_rs_line, NULL);
+    CHECK(usart_rs_in(0x0032, &bx4) != 0xffu);
+    pc98_rs_fifo_out(0x013a, 0xffu, &bx4);
+    CHECK(pc98_rs_fifo_in(0x013a, &bx4) == 0x8fu);
+    const uint8_t iir1 = pc98_rs_fifo_in(0x0136, &bx4);
+    const uint8_t iir2 = pc98_rs_fifo_in(0x0136, &bx4);
+    CHECK(((iir1 ^ iir2) & 0x40u) == 0x40u);
+    pc98_rs_fifo_out(0x0138, 0x01u, &bx4);
+    CHECK(pc98_rs_fifo_in(0x0138, &bx4) == 0x01u);
+    pc98_rs_ext_irq_out(0x0034, 0xb8u, &bx4);
+    CHECK((pc98_rs_ext_irq_in(0x0034, &bx4) & 0xb8u) == 0xb8u);
+    pc98_rs_ext_ctrl_out(0x0434, 0x01u, &bx4);
+    CHECK(usart_rs_in(0x0032, &bx4) == 0xffu && !(pic.irr & (1u << 4)));
+    pc98_rs_ext_ctrl_out(0x0434, 0x00u, &bx4);
+    CHECK(usart_rs_in(0x0032, &bx4) != 0xffu);
+    pc98_mbcfg_out(0x0411, 0x81u, &bx4);
+    pc98_mbcfg_out(0x0413, 0x00u, &bx4);
+    CHECK(usart_rs_in(0x0032, &bx4) == 0xffu && !(pic.irr & (1u << 4)));
+    rs_uart.close(bx4.usart_rs);
+
     printf("PC98 keyboard/mouse/printer: %u checks, %u failures\n", checks, failures);
     return failures ? 1 : 0;
 }

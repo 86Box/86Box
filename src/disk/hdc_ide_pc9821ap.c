@@ -66,10 +66,12 @@
 #define PC9821AP_IDE_PORT_TF       0x0640 /* task file, even ports 0640h..064Eh */
 #define PC9821AP_IDE_TF_SPAN       16
 #define PC9821AP_IDE_PORT_ALT      0x074c /* Alternate Status / Device Control */
+#define PC9821AP_IDE_PORT_DIR      0x074e /* Digital Input Register */
 #define PC9821AP_IDE_PORT_GATE     0x1e8e /* work-RAM gate */
 #define PC9821AP_IDE_PORT_BANK_IRQ 0x0430 /* dual-bank: bank that interrupted */
 #define PC9821AP_IDE_PORT_BANK     0x0432 /* dual-bank: task-file bank select */
 #define PC9821AP_IDE_PORT_BANK_ACK 0x0433 /* dual-bank: written by the IRQ handler */
+#define PC9821AP_IDE_PORT_PRES     0x0435 /* dual-bank: IDE HDD presence (bit 1) */
 
 /* Task-file data register, as hdc_ide.c numbers it. */
 #define PC9821AP_IDE_REG_DATA      0u
@@ -110,6 +112,7 @@ typedef struct pc9821ap_ide_t {
     uint8_t       bank;      /* 0432h: the bank the task file addresses */
     uint8_t       bank_reg;  /* 0432h as written (bits 6-4 and 0) */
     uint8_t       bank_irq;  /* 0430h: bank that interrupted, bit 7 = unread */
+    uint8_t       hdd_presence; /* 0435h: bit 1 = 1 when no IDE drive present */
     uint8_t       gate;
     uint8_t       irq_lines[2];
     uint8_t       irq_line;
@@ -359,6 +362,29 @@ pc9821ap_ide_ack_outb(UNUSED(uint16_t port), UNUSED(uint8_t val), UNUSED(void *p
 {
 }
 
+static uint8_t
+pc9821ap_ide_dir_inb(UNUSED(uint16_t port), void *priv)
+{
+    const pc9821ap_ide_t *dev = (const pc9821ap_ide_t *) priv;
+    const uint8_t         sdh = ide_readb(6u, PC9821AP_IDE_BOARD(dev));
+
+    /* Bit 6 = Write Gate (1 = normal), bits 5-2 = inverted head select,
+     * bits 1-0 = 10b master / 01b slave. */
+    return (uint8_t) (0x40u | (((~sdh) & 0x0fu) << 2) | ((sdh & 0x10u) ? 0x01u : 0x02u));
+}
+
+static uint8_t
+pc9821ap_ide_435_inb(UNUSED(uint16_t port), void *priv)
+{
+    return ((const pc9821ap_ide_t *) priv)->hdd_presence;
+}
+
+static void
+pc9821ap_ide_435_outb(UNUSED(uint16_t port), uint8_t val, void *priv)
+{
+    ((pc9821ap_ide_t *) priv)->hdd_presence = val;
+}
+
 static void
 pc9821ap_ide_handlers(pc9821ap_ide_t *dev, int set)
 {
@@ -373,6 +399,9 @@ pc9821ap_ide_handlers(pc9821ap_ide_t *dev, int set)
     io_handler(set, PC9821AP_IDE_PORT_ALT, 1,
                pc9821ap_ide_alt_inb, NULL, NULL,
                pc9821ap_ide_devctl_outb, NULL, NULL, dev);
+    io_handler(set, PC9821AP_IDE_PORT_DIR, 1,
+               pc9821ap_ide_dir_inb, NULL, NULL,
+               NULL, NULL, NULL, dev);
     io_handler(set, PC9821AP_IDE_PORT_GATE, 1,
                pc9821ap_ide_gate_inb, NULL, NULL,
                pc9821ap_ide_gate_outb, NULL, NULL, dev);
@@ -386,6 +415,9 @@ pc9821ap_ide_handlers(pc9821ap_ide_t *dev, int set)
         io_handler(set, PC9821AP_IDE_PORT_BANK_ACK, 1,
                    pc9821ap_ide_ack_inb, NULL, NULL,
                    pc9821ap_ide_ack_outb, NULL, NULL, dev);
+        io_handler(set, PC9821AP_IDE_PORT_PRES, 1,
+                   pc9821ap_ide_435_inb, NULL, NULL,
+                   pc9821ap_ide_435_outb, NULL, NULL, dev);
     }
 }
 
@@ -409,6 +441,7 @@ pc9821ap_ide_reset(void *priv)
         pc9821ap_ide_bank_irq(dev, b, 0);
     }
     dev->bank = dev->bank_reg = dev->bank_irq = 0;
+    dev->hdd_presence = (pc9821ap_ide_bank_present(0) || pc9821ap_ide_bank_present(1)) ? 0x00u : 0x02u;
 }
 
 static void
