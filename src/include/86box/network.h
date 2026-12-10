@@ -116,6 +116,8 @@ typedef struct netcard_conf_t {
     uint8_t  promisc_mode;
     char     slirp_net[16];
     uint8_t  slirp_8023_rx;
+    char     slirp_tftp_path[260];
+    char     slirp_bootfile[128];
     char     nrs_hostname[128];
 } netcard_conf_t;
 
