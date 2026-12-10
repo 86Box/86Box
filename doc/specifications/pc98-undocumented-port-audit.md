@@ -103,6 +103,7 @@ Not needed unless the matching machine or board is added:
 * 98NOTE, PCMCIA, RED WOOD and Golden Gate chipsets.
 * CanBe, FC-98, PC-98GS.
 * High-resolution-only ports: mouse at 61h–67h, 91h/93h.
-* Cassette (CMT), GP-IB, PC-9801-14 music, 2D floppy, PC-9801-92 SCSI and
-  video capture boards.
+* Cassette (CMT), GP-IB, 2D floppy, PC-9801-92 SCSI and video capture
+  boards. (The PC-9801-14 music board, listed here when the audit was
+  written, is now emulated: `src/sound/snd_pc98_14.c`.)
 * V33A/V50 internal registers.

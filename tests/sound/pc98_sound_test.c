@@ -19,6 +19,8 @@
 #include <86box/rom.h>
 #include <86box/sound.h>
 #include <86box/timer.h>
+#include <86box/snd_ad1848.h>
+#include <86box/filters.h>
 
 static unsigned checks, failures;
 #define CHECK(x)                                                    \
@@ -159,6 +161,18 @@ rom_init_data(rom_t *rom, const uint8_t *data, uint32_t addr, int sz, int mask, 
     (void) data;
     return rom_init(rom, NULL, addr, sz, mask, 0, flags);
 }
+/* The built-in PCM's CS4231 is 86Box's ad1848 core; record only what the
+ * board's port decoder hands it. */
+double     low_fir_ad1848_coef[SB16_NCoef];
+static int codec_irq = -1, codec_dma = -1;
+void       ad1848_init(ad1848_t *ad1848, uint8_t type) { (void) ad1848; (void) type; }
+void       ad1848_setirq(ad1848_t *ad1848, int irq) { (void) ad1848; codec_irq = irq; }
+void       ad1848_setdma(ad1848_t *ad1848, int dma) { (void) ad1848; codec_dma = dma; }
+uint8_t    ad1848_read(uint16_t addr, void *priv) { (void) priv; return (uint8_t) (0xc0u | addr); }
+void       ad1848_write(uint16_t addr, uint8_t val, void *priv) { (void) addr; (void) val; (void) priv; }
+void       ad1848_update(ad1848_t *ad1848) { (void) ad1848; }
+void       ad1848_speed_changed(ad1848_t *ad1848) { (void) ad1848; }
+void       ad1848_set_source(ad1848_t *ad1848, void *src) { (void) ad1848; (void) src; }
 const uint8_t *
 pc98_da_cbus_rom(void)
 {
@@ -763,6 +777,82 @@ test_music_generator(uint8_t switches, unsigned irq_select)
     config_music_rom = 0;
 }
 
+static void
+test_pcm_internal_86_id(void)
+{
+    /* PC-9801BX4/PC-9821Xe10 built-in sound with a PC-9801-86 board fitted.
+     * Measured on an Xe10: A460h reads 73h with the sound on and the -86
+     * board's ID with it off.  The harness holds one handler per port, so
+     * the -86 board's A460h handler is called directly. */
+    config_base = 0; /* 188h: ID 4xh. */
+    config_irq  = 3;
+    void *b86   = pc98_86_device.init(&pc98_86_device);
+    CHECK(b86 != NULL);
+    if (!b86)
+        return;
+    const port_t id86 = ports[0xa460];
+    CHECK(id86.priv == b86);
+    ports[0xa460] = (port_t) { 0 };
+
+    void *pcm = pc98_pcm_internal_device.init(&pc98_pcm_internal_device);
+    CHECK(pcm != NULL);
+    if (!pcm) {
+        ports[0xa460] = id86;
+        pc98_86_device.close(b86);
+        return;
+    }
+
+    /* Power-on: decoder off, nothing routed, the -86 board owns its ID. */
+    CHECK(codec_irq == 15 && codec_dma == 4);
+    CHECK(!pc98_pcm_internal_claims_port(0xa460));
+    CHECK(inb(0x0c24) == 0x1c);
+    CHECK(inb(0xa460) == 0xff && inb(0x0f44) == 0xff && inb(0x0f48) == 0xff);
+    CHECK(id86.read(0xa460, b86) == 0x40);
+
+    /* Decoder on, as the ITF leaves it (0C24h = C1h): ID 73h, -86 off the bus. */
+    outb(0x0c24, 0xc1);
+    CHECK(inb(0x0c24) == 0xdd);
+    CHECK(pc98_pcm_internal_claims_port(0xa460));
+    CHECK(inb(0xa460) == 0x73 && inb(0x0f48) == 0xa2);
+    CHECK(id86.read(0xa460, b86) == 0xff);
+    CHECK((inb(0xa460) & id86.read(0xa460, b86)) == 0x73); /* What the guest sees. */
+    CHECK(inb(0x0f44) == 0xc0 && inb(0x0f47) == 0xc3);     /* CS4231 at +4..+7. */
+
+    /* INT5 and DMA channel 3, the factory setting. */
+    outb(0x0f40, 0x23);
+    CHECK(inb(0x0f40) == 0x23 && codec_irq == 12 && codec_dma == 3);
+
+    /* Writes to A460h still reach the -86 board (OPNA extended mode); its
+     * ID reads 41h below once the built-in sound lets go of the port. */
+    id86.write(0xa460, 0x01, b86);
+
+    /* Move the ID to B460h: A460h is the -86 board's again. */
+    outb(0x0c24, 0xe1);
+    outb(0x0c2b, 0x60);
+    outb(0x0c2d, 0xb4);
+    CHECK(inb(0x0c2b) == 0x60 && inb(0x0c2d) == 0xb4);
+    CHECK(!pc98_pcm_internal_claims_port(0xa460) && pc98_pcm_internal_claims_port(0xb460));
+    CHECK(!ports[0xa460].priv && inb(0xb460) == 0x73);
+    CHECK(id86.read(0xa460, b86) == 0x41);
+    outb(0x0c2b, 0x60);
+    outb(0x0c2d, 0xa4);
+    CHECK(pc98_pcm_internal_claims_port(0xa460) && !ports[0xb460].priv);
+
+    /* Decoder off (0C24h = 41h, the setting off): the -86 board answers. */
+    outb(0x0c24, 0x41);
+    CHECK(!pc98_pcm_internal_claims_port(0xa460));
+    CHECK(inb(0xa460) == 0xff && id86.read(0xa460, b86) == 0x41);
+
+    pc98_pcm_internal_device.close(pcm);
+    CHECK(!pc98_pcm_internal_claims_port(0xa460));
+    CHECK(!ports[0xa460].priv && !ports[0x0f40].priv && !ports[0x0f48].priv);
+    CHECK(!ports[0x0c24].priv && !ports[0x0c2b].priv && !ports[0x0c2d].priv);
+    CHECK(id86.read(0xa460, b86) == 0x41);
+    ports[0xa460] = id86;
+    pc98_86_device.close(b86);
+    CHECK(!ports[0xa460].priv && active_count == 0);
+}
+
 int
 main(void)
 {
@@ -776,6 +866,7 @@ main(void)
     test_86_pcm_clock();
     test_86_pcm_irq();
     test_86_internal();
+    test_pcm_internal_86_id();
     test_86_joystick(0, 0x188);
     test_86_joystick(1, 0x288);
     test_86_joystick(1, 0x188); /* Fixed joystick alias at the default base. */

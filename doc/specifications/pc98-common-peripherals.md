@@ -33,11 +33,18 @@ and IRQ6. Reset clears queued input, pending commands and timers; close
 removes handlers and MIDI input registration. Port and IRQ choices follow
 [NP2kai's MPU-98 implementation](https://github.com/AZO234/NP2kai/blob/master/cbus/mpu98ii.c).
 
-The native RS-232C 8251 register/interrupt implementation remains present,
-but its host transmit/receive bridge is not implemented. The generic AT
-serial setup is suppressed, and PC-98 serial connection controls are
-disabled until that bridge exists. Additional parallel connection controls
-are also disabled because only the native printer port is decoded.
+The built-in RS-232C port runs on the shared 8251 core (`serial_i8251.c`) on
+the COM1 slot: whatever is attached to COM1 in Ports is its peer, and PIT
+channel 2 sets its baud clock. COM2 and COM3 are the two channels of a
+PC-9861K expansion board (`serial_pc9861k.c`), fitted while either is
+enabled; their interrupt and bit-rate jumpers are machine settings, and COM2
+stays off until it is enabled. On the PC-9821Xe10, COM4 is the board's 2nd
+CCU, a 16550 at 238h-23Fh on INT1, off until it is enabled; the Ports dialog
+offers COM4 on that machine only (`machine_pc98_com_available()`). The
+generic AT serial setup stays suppressed.
+
+Only LPT1 can be enabled, because only the native printer port is decoded;
+the BX4/Xe10 extended printer interface at 0140h-014Eh shares it.
 
 ## Verification
 
