@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-10 19:30+0000\n"
+"PO-Revision-Date: 2026-12-11 01:00+0000\n"
 "Last-Translator: sharkbyte16 <mjacobs74@protonmail.com>\n"
 "Language-Team: Dutch <https://weblate.86box.net/projects/86box/86box/nl/>\n"
 "Language: nl-NL\n"
@@ -100,7 +100,7 @@ msgid "1.&5x"
 msgstr "1,&5x"
 
 msgid "Fi&lter method"
-msgstr "Filtermethode"
+msgstr "Fi&ltermethode"
 
 msgid "&Nearest"
 msgstr "&Dichtstbijzijnde"
@@ -381,7 +381,7 @@ msgid "Restart &device"
 msgstr "Herstart &apparaat"
 
 msgid "Send MIDI &command"
-msgstr "Stuur MIDI-opdracht"
+msgstr "Stuur MIDI-&opdracht"
 
 msgid "&GM System On"
 msgstr "&GM Systeem Aan"
@@ -1726,10 +1726,10 @@ msgid "&New CD-R image…"
 msgstr "&Nieuwe CD-R-schijfkopie…"
 
 msgid "New CD-R&W image…"
-msgstr "Nieuwe CD-R-schijfkopie…"
+msgstr "Nieuwe CD-R&W-schijfkopie…"
 
 msgid "CD-RW image"
-msgstr "&CD-RW-schijfkopie"
+msgstr "CD-RW-schijfkopie"
 
 msgid "CD-R image"
 msgstr "CD-R-schijfkopie"
@@ -2595,7 +2595,7 @@ msgid "PCI devices"
 msgstr "PCI-apparaten"
 
 msgid "&PCI devices…"
-msgstr "PCI-apparaten…"
+msgstr "&PCI-apparaten…"
 
 msgid "No PCI devices."
 msgstr "Geen PCI-apparaten."
@@ -2607,7 +2607,7 @@ msgid "MCA devices"
 msgstr "MCA-apparaten"
 
 msgid "&MCA devices…"
-msgstr "MCA-apparaten…"
+msgstr "&MCA-apparaten…"
 
 msgid "No MCA devices."
 msgstr "Geen MCA-apparaten."
@@ -2619,7 +2619,7 @@ msgid "EISA devices"
 msgstr "EISA-apparaten"
 
 msgid "&EISA devices…"
-msgstr "EISA-apparaten…"
+msgstr "&EISA-apparaten…"
 
 msgid "No EISA devices."
 msgstr "Geen EISA-apparaten."
@@ -2628,13 +2628,13 @@ msgid "List of EISA devices:"
 msgstr "Lijst van EISA-apparaten:"
 
 msgid "Show non-&primary monitors"
-msgstr "Toon niet-primaire beeldschermen"
+msgstr "Toon niet-&primaire beeldschermen"
 
 msgid "Open screenshots &folder…"
 msgstr "&Map met schermafbeeldingen openen…"
 
 msgid "Appl&y fullscreen stretch mode when maximized"
-msgstr "Schakel de volledig scherm-uitrekmodus in bij maximaliseren"
+msgstr "Schakel de volledig scherm-&uitrekmodus in bij maximaliseren"
 
 msgid "&Cursor/Puck"
 msgstr "&Cursor/Puck"
@@ -2773,7 +2773,7 @@ msgid "Novell NetWare 2.x Key Card"
 msgstr "Novell NetWare 2.x Key Card"
 
 msgid "Renderer &options…"
-msgstr "Renderer-opties…"
+msgstr "Renderer-&opties…"
 
 msgid "PC/XT Keyboard"
 msgstr "PC/XT Toetsenbord"
@@ -3163,7 +3163,7 @@ msgid "Enable OPN (SW6, JP4/JP5)"
 msgstr "Inschakelen OPN (SW6, JP4/JP5)"
 
 msgid "OPN Address (SW7)"
-msgstr "OPNa-adres (SW7)"
+msgstr "OPN-adres (SW7)"
 
 msgid "OPN IRQ (SW8-9)"
 msgstr "OPN-IRQ (SW8-9)"
@@ -4932,8 +4932,8 @@ msgstr "gewist"
 
 msgid "%n breakpoint(s), linear addresses:"
 msgid_plural "%n breakpoints, linear addresses:"
-msgstr[0] "%1 onderbrekingspunt, lineaire adressen:"
-msgstr[1] "%1 onderbrekingspunten, lineaire adressen:"
+msgstr[0] "%n onderbrekingspunt, lineaire adressen:"
+msgstr[1] "%n onderbrekingspunten, lineaire adressen:"
 
 msgid "Pause the processor before accessing I/O ports."
 msgstr "Pauzeer de processor voordat I/O-poorten benaderd worden."
@@ -6357,13 +6357,13 @@ msgid "OPN timer flag compatibility"
 msgstr "Compatibiliteit met OPN-timervlag"
 
 msgid "TFTP folder:"
-msgstr ""
+msgstr "TFTP-map:"
 
 msgid "Boot file:"
-msgstr ""
+msgstr "Opstartbestand:"
 
 msgid "Select TFTP folder"
-msgstr ""
+msgstr "Selecteer TFTP-map"
 
 msgid "Select boot file"
-msgstr ""
+msgstr "Selecteer opstartbestand"
