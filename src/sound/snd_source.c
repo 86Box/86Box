@@ -48,6 +48,7 @@ typedef struct sound_source_t {
 
     double                 req_rate;   /* Rate the card asked for, 0 for none. */
     int                    in_block;   /* get_buffer is running: a new rate waits for the block's end. */
+    int                    tapped;     /* Its share of its class's next automation block is in. */
 
     pc_timer_t             timer;
     uint64_t               latch;
@@ -112,7 +113,7 @@ sound_source_class_frames(const sound_source_t *src)
 }
 
 static void
-sound_source_class_tap(const sound_source_t *src)
+sound_source_class_tap(sound_source_t *src)
 {
     const uint8_t      stream = (uint8_t) (src->cls - 1);
     sound_class_mix_t *mix    = &class_mix[stream];
@@ -140,6 +141,7 @@ sound_source_class_tap(const sound_source_t *src)
         }
     }
 
+    src->tapped = 1;
     if (++mix->done < sound_source_class_count(src->cls))
         return;
 
@@ -157,15 +159,28 @@ sound_source_class_tap(const sound_source_t *src)
 
     memset(mix->buf, 0x00, len * sizeof(int32_t));
     mix->done = 0;
+    for (sound_source_t *s = first_sound_source; s != NULL; s = s->next) {
+        if (s->cls == src->cls)
+            s->tapped = 0;
+    }
 }
 
-/* Samples a stream class has ticked since its last block. */
+/* Samples a stream class has ticked since its last block, as its first
+   source counts them. A block is handed to automation only once every source
+   of the class has finished its share, and the sources' blocks end at
+   different times: while the first source is already into its next block,
+   waiting for the others, the block it finished counts too. */
 int
 sound_source_class_pending(const uint8_t stream)
 {
     const sound_source_t *src = sound_source_class_first(stream + 1);
+    int                   frames;
 
-    return (src != NULL) ? (int) (((int64_t) src->pos * sound_source_class_frames(src)) / src->buffer_size) : 0;
+    if (src == NULL)
+        return 0;
+
+    frames = sound_source_class_frames(src);
+    return (src->tapped ? frames : 0) + (int) (((int64_t) src->pos * frames) / src->buffer_size);
 }
 
 /* See sound_poll_offset_delay(): the phase of the main stream's sources. */
