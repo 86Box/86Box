@@ -57,8 +57,15 @@ tc90x_log(const char *fmt, ...)
 /* PCI ID */
 
 #define PCI_VENDOR_3COM  0x10b7
+#define PCI_DEVICE_905   0x9050
 #define PCI_DEVICE_905B  0x9055
+#define PCI_REVISION_905 0x00
 #define PCI_REVISION     0x24 
+
+/* The devices' local: the 3C905 (Boomerang) lacks the 3C905B's power
+   management, VLAN and hardware checksum features. */
+#define TC90X_LOCAL_ONBOARD 0x01
+#define TC90X_LOCAL_905     0x02
 #define PCI_PM_CAP_PTR   0xdc
 #define PHY_ADDRESS      0x18 
 
@@ -278,6 +285,9 @@ typedef struct tc90x_t {
     uint8_t      pci_slot;
     uint8_t      irq_state;
     uint8_t      has_rom;
+    uint8_t      is_905b;
+    uint8_t      revision;
+    uint16_t     device_id;
     uint8_t      int_line;
     uint8_t      cache_line;
     uint8_t      latency;
@@ -778,7 +788,7 @@ tc90x_eeprom_build(tc90x_t *dev)
     e[0x00] = (uint16_t) ((dev->mac[0] << 8) | dev->mac[1]);
     e[0x01] = (uint16_t) ((dev->mac[2] << 8) | dev->mac[3]);
     e[0x02] = (uint16_t) ((dev->mac[4] << 8) | dev->mac[5]);
-    e[0x03] = PCI_DEVICE_905B;
+    e[0x03] = dev->device_id;
     e[0x04] = 0xc64f;
     e[0x05] = 0x0000;
     e[0x06] = 0x5458; 
@@ -795,7 +805,7 @@ tc90x_eeprom_build(tc90x_t *dev)
     e[0x12] = dev->has_rom ? 0x0040 : 0x0000;
     e[0x13] = 0x0180;
     e[0x17] = PCI_VENDOR_3COM;
-    e[0x18] = PCI_DEVICE_905B;
+    e[0x18] = dev->device_id;
     e[0x19] = 0x000a;
 
     for (uint8_t i = 0; i <= 0x19; i++)
@@ -811,7 +821,7 @@ tc90x_eeprom_load(tc90x_t *dev, int system)
     dev->internal_config = ((uint32_t) dev->eeprom[0x13] << 16) | dev->eeprom[0x12];
     dev->media_options   = dev->eeprom[0x19];
 
-    if (system) {
+    if (system && dev->is_905b) {
         dev->pm_cap = 0x0001;
         if (parm & 0x0010)
             dev->pm_cap |= 0x0200 | 0x1000;
@@ -1315,7 +1325,7 @@ tc90x_dn_step(tc90x_t *dev)
                 dev->tx_buf[len++] = 0;
         }
 
-        if (fsh & (FSH_ADD_IP | FSH_ADD_TCP | FSH_ADD_UDP))
+        if (dev->is_905b && (fsh & (FSH_ADD_IP | FSH_ADD_TCP | FSH_ADD_UDP)))
             tc90x_tx_checksums(dev, dev->tx_buf, len, fsh);
 
         while ((len < 60) && (len < TX_BUF_SIZE))
@@ -1455,7 +1465,8 @@ tc90x_rx_frame(tc90x_t *dev, const uint8_t *buf, uint32_t io_len, int mac)
             f->status |= UPS_OVERSIZED;
         else if (len < 60)
             f->status |= UPS_RUNT;
-        f->status |= tc90x_rx_checksums(dev, f->data, len);
+        if (dev->is_905b)
+            f->status |= tc90x_rx_checksums(dev, f->data, len);
     }
     if (mac && (dev->media_status & MEDIA_CRC_STRIP_DIS)) {
         crc              = tc90x_crc32(f->data, len);
@@ -1749,7 +1760,7 @@ tc90x_chip_reset(tc90x_t *dev)
     dev->mac_control    = 0;
     dev->max_pkt_size   = 1514;
     dev->fifo_diag      = 0;
-    dev->net_diag       = (uint16_t) (((PCI_REVISION >> 2) & 0x1f) << 1);
+    dev->net_diag       = (uint16_t) (((dev->revision >> 2) & 0x1f) << 1);
     dev->physical_mgmt  = 0;
     dev->media_status   = MEDIA_LINK_BEAT_ENABLE;
     dev->tx_start_thresh   = THRESH_OFF;
@@ -2076,6 +2087,8 @@ tc90x_dword_read(tc90x_t *dev, uint8_t off)
                 v = tc90x_stats_dword(dev, off);
                 break;
             case 7:
+                if (!dev->is_905b)
+                    break;
                 if (off == 0x00)
                     v = dev->vlan_mask;
                 else if (off == 0x04)
@@ -2338,6 +2351,8 @@ tc90x_dword_write(tc90x_t *dev, uint8_t off, uint32_t val, uint8_t bm)
                 tc90x_stats_add(dev, off, val, bm);
                 break;
             case 7:
+                if (!dev->is_905b)
+                    break;
                 if (off == 0x00)
                     dev->vlan_mask = MERGE16(dev->vlan_mask, dev->vlan_mask, val, bm, 0);
                 else if (off == 0x04)
@@ -2410,7 +2425,7 @@ tc90x_dword_write(tc90x_t *dev, uint8_t off, uint32_t val, uint8_t bm)
                 dev->up_max_burst = MERGE16(dev->up_max_burst, dev->up_max_burst, val >> 16, bm, 2) & 0x07e0;
             break;
         case 0x7c:
-            if (BYTE_W(bm, 0) || BYTE_W(bm, 1)) {
+            if (dev->is_905b && (BYTE_W(bm, 0) || BYTE_W(bm, 1))) {
                 dev->pm_ctrl = (uint16_t) ((dev->pm_ctrl & 0x80fc) | (val & 0x0003) | (val & 0x0100));
                 dev->power_state = (uint8_t) (dev->pm_ctrl & 3);
                 tc90x_remap(dev);
@@ -2599,11 +2614,11 @@ tc90x_pci_read(int func, int addr, UNUSED(int len), void *priv)
         case 0x05:
             return (uint8_t) ((dev->pci_command >> 8) & 0x01);
         case 0x06:
-            return 0x10;
+            return dev->is_905b ? 0x10 : 0x00; /* Capabilities list */
         case 0x07:
             return (uint8_t) (0x02 | ((dev->pci_status >> 8) & 0xf9));
         case 0x08:
-            return PCI_REVISION;
+            return dev->revision;
         case 0x09:
         case 0x0a:
             return 0x00;
@@ -2643,7 +2658,7 @@ tc90x_pci_read(int func, int addr, UNUSED(int len), void *priv)
         case 0x33:
             return dev->has_rom ? (uint8_t) (dev->rom_ctl >> ((addr & 3) * 8)) : 0x00;
         case 0x34:
-            return PCI_PM_CAP_PTR; /* CapPtr */
+            return dev->is_905b ? PCI_PM_CAP_PTR : 0x00; /* CapPtr */
         case 0x3c:
             return dev->int_line;
         case 0x3d:
@@ -2653,7 +2668,7 @@ tc90x_pci_read(int func, int addr, UNUSED(int len), void *priv)
         case 0x3f:
             return parm_lat & 0x3f; /* MaxLat */
         case 0xdc:
-            return 0x01; /* CapID */
+            return dev->is_905b ? 0x01 : 0x00; /* CapID */
         case 0xdd:
             return 0x00; /* NextPtr */
         case 0xde:
@@ -2736,11 +2751,15 @@ tc90x_pci_write(int func, int addr, UNUSED(int len), uint8_t val, void *priv)
             dev->int_line = val;
             break;
         case 0xe0:
+            if (!dev->is_905b)
+                break;
             dev->pm_ctrl     = (uint16_t) ((dev->pm_ctrl & 0xff00) | (val & 0x03));
             dev->power_state = val & 0x03;
             tc90x_remap(dev);
             break;
         case 0xe1:
+            if (!dev->is_905b)
+                break;
             dev->pm_ctrl = (uint16_t) ((dev->pm_ctrl & ~0x0100U) | ((val & 0x01) << 8));
             if (val & 0x80) 
                 dev->pm_ctrl &= (uint16_t) ~0x8000;
@@ -2757,6 +2776,10 @@ tc90x_init(const device_t *info)
 {
     tc90x_t *dev = (tc90x_t *) calloc(1, sizeof(tc90x_t));
     int      mac;
+
+    dev->is_905b   = !(info->local & TC90X_LOCAL_905);
+    dev->device_id = dev->is_905b ? PCI_DEVICE_905B : PCI_DEVICE_905;
+    dev->revision  = dev->is_905b ? PCI_REVISION : PCI_REVISION_905;
 
     dev->mac[0] = 0x00;
     dev->mac[1] = 0x50;
@@ -2791,7 +2814,7 @@ tc90x_init(const device_t *info)
     timer_add(&dev->engine_timer, tc90x_engine, dev, 0);
     timer_add(&dev->countdown_timer, tc90x_countdown_expired, dev, 0);
 
-    pci_add_card(info->local ? PCI_ADD_NETWORK : PCI_ADD_NORMAL, tc90x_pci_read, tc90x_pci_write, dev, &dev->pci_slot);
+    pci_add_card((info->local & TC90X_LOCAL_ONBOARD) ? PCI_ADD_NETWORK : PCI_ADD_NORMAL, tc90x_pci_read, tc90x_pci_write, dev, &dev->pci_slot);
 
     dev->link_up = 1;
     dev->card    = network_attach(dev, dev->mac, tc90x_rx, tc90x_set_link_state);
@@ -2801,7 +2824,7 @@ tc90x_init(const device_t *info)
 
     tc90x_reset(dev);
 
-    tc90x_log("3C90x: 3C905B-TX, %02x:%02x:%02x:%02x:%02x:%02x\n", dev->mac[0], dev->mac[1], dev->mac[2],
+    tc90x_log("3C90x: %s, %02x:%02x:%02x:%02x:%02x:%02x\n", info->name, dev->mac[0], dev->mac[1], dev->mac[2],
               dev->mac[3], dev->mac[4], dev->mac[5]);
     return dev;
 }
@@ -2883,7 +2906,35 @@ const device_t threec905b_onboard_device = {
     .name          = "3Com Fast EtherLink XL (3C905B-TX) (On-Board)",
     .internal_name = "3c905b_onboard",
     .flags         = DEVICE_PCI,
-    .local         = 1,
+    .local         = TC90X_LOCAL_ONBOARD,
+    .init          = tc90x_init,
+    .close         = tc90x_close,
+    .reset         = tc90x_reset,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = tc90x_onboard_config
+};
+
+const device_t threec905_device = {
+    .name          = "3Com Fast EtherLink XL (3C905-TX)",
+    .internal_name = "3c905",
+    .flags         = DEVICE_PCI,
+    .local         = TC90X_LOCAL_905,
+    .init          = tc90x_init,
+    .close         = tc90x_close,
+    .reset         = tc90x_reset,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = tc90x_config
+};
+
+const device_t threec905_onboard_device = {
+    .name          = "3Com Fast EtherLink XL (3C905-TX) (On-Board)",
+    .internal_name = "3c905_onboard",
+    .flags         = DEVICE_PCI,
+    .local         = TC90X_LOCAL_905 | TC90X_LOCAL_ONBOARD,
     .init          = tc90x_init,
     .close         = tc90x_close,
     .reset         = tc90x_reset,
