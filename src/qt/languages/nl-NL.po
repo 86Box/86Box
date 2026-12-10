@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-09 21:27+0000\n"
+"PO-Revision-Date: 2026-12-10 19:30+0000\n"
 "Last-Translator: sharkbyte16 <mjacobs74@protonmail.com>\n"
 "Language-Team: Dutch <https://weblate.86box.net/projects/86box/86box/nl/>\n"
 "Language: nl-NL\n"
@@ -3151,25 +3151,25 @@ msgid "SB Address"
 msgstr "SB-adres"
 
 msgid "SB Address (SW1-3)"
-msgstr ""
+msgstr "SB-adres (SW1-3)"
 
 msgid "SB IRQ (SW4-5)"
-msgstr ""
+msgstr "SB-IRQ (SW4-5)"
 
 msgid "Initial DMA"
-msgstr ""
+msgstr "Initiële DMA"
 
 msgid "Enable OPN (SW6, JP4/JP5)"
-msgstr ""
+msgstr "Inschakelen OPN (SW6, JP4/JP5)"
 
 msgid "OPN Address (SW7)"
-msgstr ""
+msgstr "OPNa-adres (SW7)"
 
 msgid "OPN IRQ (SW8-9)"
-msgstr ""
+msgstr "OPN-IRQ (SW8-9)"
 
 msgid "Enable ASP (JP2/JP3)"
-msgstr ""
+msgstr "Inschakelen ASP (JP2/JP3)"
 
 msgid "Adlib Address"
 msgstr "Adlib-adres"
@@ -6348,10 +6348,10 @@ msgid "NEC Window Accelerator Board B3 (PC-9801-96)"
 msgstr "NEC Window Accelerator Board B3 (PC-9801-96)"
 
 msgid "B3 VRAM window address (SW1-1, SW1-2)"
-msgstr ""
+msgstr "B3 VRAM-vensteradres (SW1-1, SW1-2)"
 
 msgid "OPN timer flag compatibility"
-msgstr ""
+msgstr "Compatibiliteit met OPN-timervlag"
 
 msgid "TFTP folder:"
 msgstr ""
