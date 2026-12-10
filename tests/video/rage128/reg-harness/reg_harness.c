@@ -20445,6 +20445,299 @@ run_vcap(void)
     close_dev(dev);
 }
 
+/* ------------------------------------------------------------------ */
+/* The All-In-Wonder 128's TV parts (vid_ati_rage128_aiw.c), reached the
+   way a driver reaches them: through the hardware I2C master and the
+   capture registers. The host stubs give the board no TV station, and
+   the VM's video input is harness_vin_frame, which feeds the composite
+   input. The decoder is set up as a common NTSC 640x480 setup writes
+   it, on the composite input (IFORM 38h, MUX2): subaddresses 00h-0Dh in
+   one transfer, then output format 0Ah (8-bit, SPI mode 2 codes on) and
+   VPOLE bit 7, which with the board's OEPOLE pin high puts the decoder
+   on the port (Bt829A datasheet, pp. 99 and 104). A second, free-standing decoder model programmed
+   with the same bytes and fed the same frame is the reference for what
+   the capture engine must store. */
+/* ------------------------------------------------------------------ */
+#include <86box/vid_bt829.h>
+
+extern const video_input_frame_t *harness_vin_frame;
+extern int                        harness_vin_consumers;
+extern int                        harness_sound_in_sources;
+
+#define AIW_W     640u
+#define AIW_H     480u
+#define AIW_PITCH 1280u
+#define AIW_FB    0x00400000u
+
+static const uint8_t aiw_ntsc640[14] = {
+    0x00, 0x38, 0x00, 0x12, 0x16, 0xe0, 0x78, 0x80,
+    0x02, 0xac, 0x00, 0x20, 0xd8, 0xfe
+};
+
+static uint8_t aiw_frame_px[AIW_W * AIW_H * 2];
+static uint8_t aiw_ref_rows[2][BT829_MAX_PIXELS * 2u * 256u];
+static unsigned aiw_ref_lines[2], aiw_ref_bytes[2];
+static int      aiw_ref_par;
+
+static void
+aiw_ref_line(void *priv, unsigned line, const uint8_t *data, unsigned bytes)
+{
+    (void) priv;
+    if (line < 256u && bytes <= BT829_MAX_PIXELS * 2u) {
+        memcpy(&aiw_ref_rows[aiw_ref_par][line * BT829_MAX_PIXELS * 2u], data, bytes);
+        if (line + 1u > aiw_ref_lines[aiw_ref_par])
+            aiw_ref_lines[aiw_ref_par] = line + 1u;
+        aiw_ref_bytes[aiw_ref_par] = bytes;
+    }
+}
+
+static const bt829_output_t aiw_ref_out = { NULL, aiw_ref_line, NULL };
+
+/* An n-byte write (n <= 15) to an 8-bit slave address. */
+static void
+aiw_i2c_setn(rage128_t *dev, uint8_t addr, const uint8_t *b, int n)
+{
+    i2c909_wl(dev, I2C909_CNTL_0, 0x00000027);
+    i2c909_wl(dev, I2C909_DATA, addr);
+    for (int i = 0; i < n; i++)
+        i2c909_wb(dev, I2C909_DATA, b[i]);
+    i2c909_wl(dev, I2C909_CNTL_1, 0x64020100u | (uint32_t) n);
+    i2c909_wl(dev, I2C909_CNTL_0, 0x32321340);
+}
+
+static void
+aiw_bt_write(rage128_t *dev, uint8_t sub, uint8_t val)
+{
+    const uint8_t b[2] = { sub, val };
+
+    aiw_i2c_setn(dev, 0x8a, b, 2);
+}
+
+/* A register read: the subaddress written, then a one-byte read. */
+static uint8_t
+aiw_bt_read(rage128_t *dev, uint8_t sub)
+{
+    i2c909_set1(dev, 0x8a, sub);
+    i2c909_get1(dev, 0x8b);
+    return i2c909_rb(dev, I2C909_DATA);
+}
+
+/* The status byte 0 of I2C_CNTL_0 after a one-byte read from addr. */
+static uint8_t
+aiw_probe(rage128_t *dev, uint8_t addr)
+{
+    i2c909_get1(dev, (uint8_t) (addr | 1u));
+    return i2c909_rb(dev, I2C909_CNTL_0) & RAGE128_I2C_STATUS;
+}
+
+/* The reference decoder: the same bytes through its own I2C slave
+   interface. */
+static void
+aiw_ref_write(bt829_t *bt, uint8_t sub, const uint8_t *b, int n)
+{
+    bt829_start(bt, false);
+    bt829_write(bt, sub);
+    for (int i = 0; i < n; i++)
+        bt829_write(bt, b[i]);
+    bt829_stop(bt);
+}
+
+/* 1 when BUF0 holds rows of the reference field of parity p. */
+static int
+aiw_buf0_is(rage128_t *dev, int p, unsigned lines, unsigned bytes)
+{
+    if (aiw_ref_lines[p] < lines || aiw_ref_bytes[p] != bytes)
+        return 0;
+    for (unsigned r = 0; r < lines; r++)
+        if (memcmp(dev->svga.vram + AIW_FB + r * AIW_PITCH,
+                   &aiw_ref_rows[p][r * BT829_MAX_PIXELS * 2u], bytes))
+            return 0;
+    return 1;
+}
+
+static int
+aiw_buf0_untouched(rage128_t *dev)
+{
+    for (uint32_t i = 0; i < AIW_PITCH * 240u; i++)
+        if (dev->svga.vram[AIW_FB + i] != VCAP_MARK)
+            return 0;
+    return 1;
+}
+
+static void
+vectors_aiw(rage128_t *dev)
+{
+    static const uint8_t oform8[1] = { 0x0a };
+    static const uint8_t vpole[1]  = { 0x80 };
+    video_input_frame_t  frame;
+    bt829_t              ref;
+    uint8_t              st, id;
+    int                  ticks = 0;
+
+    /* 1: the three parts answer at 8Ah, C6h and B4h; the expander
+       addresses a driver probes for an ATI-TV add-on stay unanswered */
+    check32("aiw: Bt829 at 8Ah acknowledges", aiw_probe(dev, 0x8a), RAGE128_I2C_DONE);
+    check32("aiw: FI1236 MK2 at C6h acknowledges", aiw_probe(dev, 0xc6), RAGE128_I2C_DONE);
+    check32("aiw: TDA9850 at B4h acknowledges", aiw_probe(dev, 0xb4), RAGE128_I2C_DONE);
+    check32("aiw: expander 70h not answered", aiw_probe(dev, 0x70), RAGE128_I2C_NACK);
+    check32("aiw: expander 78h not answered", aiw_probe(dev, 0x78), RAGE128_I2C_NACK);
+    check32("aiw: no Bt829 at the other select address 88h", aiw_probe(dev, 0x88), RAGE128_I2C_NACK);
+
+    /* 2: through the master, the decoder reads IDCODE E0h, the Bt829A
+       part code, and STATUS 01h before any field (no video, chroma ADC
+       asleep) */
+    id = aiw_bt_read(dev, 0x17);
+    check32("aiw: Bt829 IDCODE through the I2C master", id, 0xe0);
+    check32("aiw: Bt829 STATUS before any field", aiw_bt_read(dev, 0x00), 0x01);
+
+    /* 3: the audio switch on output port bits 1:0, which the decoder
+       drives only in 8-bit mode: back in the 16-bit output format the
+       pins read 0, the audio-in connector, again */
+    check32("aiw: audio, reset: audio-in connector", rage128_aiw_audio_input(dev),
+            RAGE128_AIW_AUDIO_LINE);
+    aiw_bt_write(dev, 0x12, 0x0a);
+    aiw_bt_write(dev, 0x3f, 0x01);
+    check32("aiw: audio, OUT 1: tuner", rage128_aiw_audio_input(dev), RAGE128_AIW_AUDIO_TUNER);
+    aiw_bt_write(dev, 0x12, 0x06);
+    check32("aiw: audio, 16-bit port: OUT not driven, audio-in", rage128_aiw_audio_input(dev),
+            RAGE128_AIW_AUDIO_LINE);
+    aiw_bt_write(dev, 0x12, 0x0a);
+    aiw_bt_write(dev, 0x3f, 0x02);
+    check32("aiw: audio, OUT 2: muted", rage128_aiw_audio_input(dev), RAGE128_AIW_AUDIO_NONE);
+    aiw_bt_write(dev, 0x3f, 0x03);
+    check32("aiw: audio, OUT 3: muted", rage128_aiw_audio_input(dev), RAGE128_AIW_AUDIO_NONE);
+    aiw_bt_write(dev, 0x3f, 0x00);
+    check32("aiw: audio, OUT 0: audio-in connector", rage128_aiw_audio_input(dev),
+            RAGE128_AIW_AUDIO_LINE);
+    check32("aiw: P_IO OUT reads back in 8-bit mode", aiw_bt_read(dev, 0x3f) & 0x0f, 0x00);
+
+    /* 4: a source frame: luma by row, chroma by column, UYVY */
+    for (unsigned y = 0; y < AIW_H; y++)
+        for (unsigned x = 0; x < AIW_W; x += 2) {
+            uint8_t *p = &aiw_frame_px[(y * AIW_W + x) * 2u];
+
+            p[0] = (uint8_t) (64 + (x / 8u) % 128u);
+            p[1] = (uint8_t) (16 + y % 200u);
+            p[2] = (uint8_t) (192 - (x / 8u) % 128u);
+            p[3] = (uint8_t) (20 + y % 200u);
+        }
+    memset(&frame, 0, sizeof(frame));
+    frame.data       = aiw_frame_px;
+    frame.width      = AIW_W;
+    frame.height     = AIW_H;
+    frame.stride     = AIW_W * 2u;
+    frame.standard   = VIDEO_INPUT_NTSC_M;
+    frame.has_signal = true;
+    harness_vin_frame = &frame;
+
+    /* The capture unit as a common single-field capture programs it:
+       BUF0, pitch 1280, lines 22-262, 1280 bytes, 8-bit low byte,
+       stream byte order, Brooktree, field single, continuous, PCLK */
+    memset(dev->svga.vram + AIW_FB, VCAP_MARK, AIW_PITCH * 240u);
+    wr(dev, RAGE128_CAP0_BUF0_OFFSET, AIW_FB);
+    wr(dev, RAGE128_CAP0_BUF_PITCH, AIW_PITCH);
+    wr(dev, RAGE128_CAP0_V_WINDOW, (262u << 16) | 22u);
+    wr(dev, RAGE128_CAP0_H_WINDOW, (AIW_PITCH << 16) | 0u);
+    wr(dev, RAGE128_CAP0_PORT_MODE_CNTL, 0);
+    wr(dev, RAGE128_CAP0_CONFIG, RAGE128_CAP_INPUT_CONTINUOUS);
+    pll_wr(dev, RAGE128_PLL_FCP_CNTL, 0x00000101);
+    wr(dev, RAGE128_CAP_INT_STATUS, 0xffffffff);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+
+    /* 5: the decoder after a software reset, with the NTSC window: its
+       reset output format is the 16-bit port with no codes, which the
+       8-bit unit cannot lock to, so nothing is stored */
+    aiw_bt_write(dev, 0x1f, 0x00);
+    aiw_i2c_setn(dev, 0x8a, (const uint8_t[]) { 0x00, 0x00, 0x38, 0x00, 0x12, 0x16, 0xe0, 0x78,
+                                                0x80, 0x02, 0xac, 0x00, 0x20, 0xd8, 0xfe }, 15);
+    check32("aiw: NTSC window written in one transfer", i2c909_rb(dev, I2C909_CNTL_0)
+            & RAGE128_I2C_STATUS, RAGE128_I2C_DONE);
+    aiw_bt_write(dev, 0x16, 0x80);
+    for (int i = 0; i < 3; i++, ticks++)
+        rage128_vcap_field_tick(dev, RAGE128_VCAP_LANE_LOW);
+    check_true("aiw: 16-bit output format stores no field", aiw_buf0_untouched(dev));
+
+    /* 5b: 8-bit with the SPI mode 2 codes off: no syncs in the stream,
+       nothing stored */
+    aiw_bt_write(dev, 0x12, 0x02);
+    for (int i = 0; i < 3; i++, ticks++)
+        rage128_vcap_field_tick(dev, RAGE128_VCAP_LANE_LOW);
+    check_true("aiw: 8-bit stream without codes stores no field", aiw_buf0_untouched(dev));
+
+    /* 6: 8-bit with codes but the output three-stated: VPOLE bit 7 clear
+       with OEPOLE high, nothing stored */
+    aiw_bt_write(dev, 0x12, 0x0a);
+    aiw_bt_write(dev, 0x16, 0x00);
+    for (int i = 0; i < 3; i++, ticks++)
+        rage128_vcap_field_tick(dev, RAGE128_VCAP_LANE_LOW);
+    check_true("aiw: three-stated decoder stores no field", aiw_buf0_untouched(dev));
+    st = aiw_bt_read(dev, 0x00);
+    check32("aiw: STATUS sees the video while three-stated (PRES, HLOC, COF)", st & 0xc1, 0xc1);
+
+    /* 7: on the port: BUF0 holds, byte for byte, the field a
+       free-standing decoder programmed with the same bytes makes from the
+       same frame. Field single mode takes the odd fields only (the reset
+       START_FIELD), so after three more fields an odd one is stored, and
+       the BUF0 interrupt status is set. */
+    aiw_bt_write(dev, 0x16, 0x80);
+    bt829_init(&ref);
+    ref.oe_pin_high = true;
+    aiw_ref_write(&ref, 0x00, aiw_ntsc640, 14);
+    aiw_ref_write(&ref, 0x12, oform8, 1);
+    aiw_ref_write(&ref, 0x16, vpole, 1);
+    bt829_set_output(&ref, &aiw_ref_out, NULL);
+    for (aiw_ref_par = 0; aiw_ref_par < 2; aiw_ref_par++) {
+        aiw_ref_lines[aiw_ref_par] = 0;
+        bt829_field(&ref, &frame, aiw_ref_par == 1, NULL);
+    }
+    check32("aiw: reference field lines", aiw_ref_lines[1], 240);
+    check32("aiw: reference field bytes", aiw_ref_bytes[1], AIW_PITCH);
+    check_true("aiw: reference odd and even fields differ",
+               memcmp(aiw_ref_rows[0], aiw_ref_rows[1], AIW_PITCH * 4u) != 0);
+    wr(dev, RAGE128_CAP_INT_STATUS, 0xffffffff);
+    for (int i = 0; i < 3; i++, ticks++)
+        rage128_vcap_field_tick(dev, RAGE128_VCAP_LANE_LOW);
+    printf("aiw: %d ticks, BUF0 odd %s, even %s\n", ticks,
+           aiw_buf0_is(dev, 1, 240, AIW_PITCH) ? "match" : "no", aiw_buf0_is(dev, 0, 240, AIW_PITCH) ? "match" : "no");
+    check_true("aiw: BUF0 = the decoder's odd field", aiw_buf0_is(dev, 1, 240, AIW_PITCH));
+    check32("aiw: BUF0 interrupt status set", rd(dev, RAGE128_CAP_INT_STATUS) & 1u, 1);
+    check32("aiw: STATUS with video on the port (PRES, HLOC, COF)", aiw_bt_read(dev, 0x00) & 0xc1, 0xc1);
+
+    /* 8: tuner input, MUX0: no station, so no video; the decoder
+       free-runs and sends a black field */
+    aiw_bt_write(dev, 0x01, 0x58);
+    rage128_vcap_field_tick(dev, RAGE128_VCAP_LANE_LOW);
+    rage128_vcap_field_tick(dev, RAGE128_VCAP_LANE_LOW);
+    check32("aiw: STATUS on the tuner with no station: no video", aiw_bt_read(dev, 0x00) & 0x80, 0);
+
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+    harness_vin_frame = NULL;
+}
+
+static void
+run_aiw(void)
+{
+    rage128_t *dev;
+    int        consumers0 = harness_vin_consumers;
+    int        sources0   = harness_sound_in_sources;
+
+    harness_cfg_memory_mb = 32;
+    dev = rage128_init(&ati_aiw128_pci_device);
+    check32("aiw: two video input consumers attached", harness_vin_consumers - consumers0, 2);
+    check32("aiw: two sound-in sources (TDA9850, audio-in)", harness_sound_in_sources - sources0, 2);
+    vectors_aiw(dev);
+    close_dev(dev);
+    check32("aiw: close detaches every consumer", harness_vin_consumers, consumers0);
+    check32("aiw: close removes every sound-in source", harness_sound_in_sources, sources0);
+
+    /* Every other board: nothing on the I2C bus, no consumer, no source */
+    dev = rage128_init(&ati_xpert128_pci_device);
+    check32("aiw: XPERT 128 has no Bt829 at 8Ah", aiw_probe(dev, 0x8a), RAGE128_I2C_NACK);
+    check32("aiw: XPERT 128 attaches no consumer", harness_vin_consumers, consumers0);
+    check32("aiw: XPERT 128 audio switch absent", rage128_aiw_audio_input(dev), RAGE128_AIW_AUDIO_NONE);
+    close_dev(dev);
+}
+
 static void
 run_amcgpio(void)
 {
@@ -37109,7 +37402,7 @@ run_lfb_marks(void)
 static const char *const shard_units[] = {
     "gpu-tuple-reload", "inline-pace", "agp-oracle",
     "agp-16mb", "pci-xpert128", "pci-aiw128", "pci-variant", "monid-mask", "amcgpio",
-    "maxx", "ddc-edid", "i2c-hw", "bm-vip", "vcap", "vga-decode", "lanegap",
+    "maxx", "ddc-edid", "i2c-hw", "bm-vip", "vcap", "aiw-board", "vga-decode", "lanegap",
     "lanegap-16mb",
     "gpu2d-verify",
     "x64legs", "synctel", "yuv-border", "texture-alpha", "dither-init",
@@ -37823,6 +38116,8 @@ main(int argc, char **argv)
         run_bm910();
     if (unit_selected("vcap"))
         run_vcap();
+    if (unit_selected("aiw-board"))
+        run_aiw();
     if (unit_selected("vga-decode"))
         run_vga_decode();
     if (unit_selected("lanegap"))

@@ -1154,6 +1154,9 @@ typedef struct rage128_t {
 
     /* Video capture engine state, private to vid_ati_rage128_cap.c. */
     struct rage128_vcap_t *vcap;
+    /* The All-In-Wonder 128 board's TV parts, private to
+       vid_ati_rage128_aiw.c; NULL on every other board. */
+    struct rage128_aiw_t *aiw;
 
     uint16_t pci_device_id;
     uint16_t pci_subsys_vendor; /* ADAPTER_ID (PCI config 0x2c): set from the ROM
@@ -2472,6 +2475,16 @@ extern void rage128_vcap_close(rage128_t *dev);
 extern void rage128_vcap_reset(rage128_t *dev);
 extern int  rage128_vcap_reg_read(rage128_t *dev, uint32_t off, uint32_t *val);
 extern int  rage128_vcap_reg_write(rage128_t *dev, uint32_t off, uint32_t val, uint32_t mask);
+
+/* vid_ati_rage128_aiw.c: the All-In-Wonder 128 board's decoder, tuner and
+   audio parts. rage128_aiw_audio_input says which sound the board's audio
+   switch passes to its audio out. */
+#define RAGE128_AIW_AUDIO_NONE  0
+#define RAGE128_AIW_AUDIO_TUNER 1
+#define RAGE128_AIW_AUDIO_LINE  2
+extern void rage128_aiw_init(rage128_t *dev);
+extern void rage128_aiw_close(rage128_t *dev);
+extern int  rage128_aiw_audio_input(const rage128_t *dev);
 
 extern int  rage128_ov0_reg_read(rage128_t *dev, uint32_t off, uint32_t *val);
 extern int  rage128_ov0_reg_write(rage128_t *dev, uint32_t off, uint32_t val, uint32_t mask);

@@ -20,16 +20,17 @@
  *          does the Radeon's identical block in the Linux DRM driver
  *          (linux radeon_i2c.c r100_hw_i2c_xfer).
  *
- *          The master is wired to its own bus, an 86Box I2C bus with no
- *          device on it: the board has no tuner, decoder or other
- *          multimedia part. So every transfer that sends a byte ends the
- *          way it ends on a card with nothing fitted: the address byte is
- *          not acknowledged, I2C_NACK is set and I2C_DONE stays 0. A
- *          client that polls the status takes that to mean no part
- *          answers at that address. Monitor DDC is a separate bus,
+ *          The master is wired to its own bus, an 86Box I2C bus. On most
+ *          boards it has no device on it: the board has no tuner, decoder
+ *          or other multimedia part. Then every transfer that sends a
+ *          byte ends the way it ends on a card with nothing fitted: the
+ *          address byte is not acknowledged, I2C_NACK is set and I2C_DONE
+ *          stays 0. A client that polls the status takes that to mean no
+ *          part answers at that address. The All-In-Wonder 128's decoder,
+ *          tuner and audio decoder attach to the bus with i2c_sethandler
+ *          (vid_ati_rage128_aiw.c), as does the MAXX's A/D converter
+ *          (vid_ati_rage128_maxx.c). Monitor DDC is a separate bus,
  *          bit-banged through GPIO_MONID, and does not pass through here.
- *          A future multimedia part attaches to the bus with
- *          i2c_sethandler and needs no change in this file.
  *
  *          Relevant literature:
  *

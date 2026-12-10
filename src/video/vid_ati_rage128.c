@@ -2880,12 +2880,17 @@ rage128_chip_init(const device_t *info, const rage128_chip_cfg_t *cfg)
     dev->ddc = ddc_init_ex(i2c_gpio_get_bus(dev->i2c),
                            ddc_edid_hires_crt, sizeof(ddc_edid_hires_crt));
 
-    /* The multimedia I2C master's own bus, empty on every board
-       (vid_ati_rage128_i2c.c). */
+    /* The multimedia I2C master's own bus, empty on every board but
+       the All-In-Wonder 128 (vid_ati_rage128_i2c.c). */
     rage128_i2c_init(dev);
     /* The video capture engine; a board with a decoder attaches it to
        the capture port after this (vid_ati_rage128_cap.c). */
     rage128_vcap_init(dev);
+    /* The All-In-Wonder 128 puts its decoder, tuner and audio decoder on
+       that I2C bus and its decoder on the capture port
+       (vid_ati_rage128_aiw.c). */
+    if (!cfg && info->local == RAGE128_BOARD_AIW128)
+        rage128_aiw_init(dev);
 
     /* Rasterizer worker pool, size set by the render_threads option. The
        optional GPU backend draws the states it supports and hands the
@@ -3045,6 +3050,7 @@ rage128_chip_close(rage128_t *dev)
                      rage128_vga_in, NULL, NULL,
                      rage128_vga_out, NULL, NULL, dev);
     ddc_close(dev->ddc);
+    rage128_aiw_close(dev); /* its decoder off the capture port and the I2C bus first */
     rage128_vcap_close(dev);
     rage128_i2c_close(dev);
     i2c_gpio_close(dev->i2c);
@@ -3217,9 +3223,10 @@ const device_t ati_xpert128_pci_device = {
    them: the ROM word at 0x48 points to the BIOS header, and the word at
    header + 0x38 points two bytes past the start of the table, at its
    entries after the revision and size bytes (xf86-video-ati
-   radeon_driver.c RADEONPreInitXv). None of those parts is modeled yet, so the I2C bus has
-   no devices and every address NACKs. DEVICE_VIDEO_IN marks the board as
-   a video input card for the 86Box video input settings. */
+   radeon_driver.c RADEONPreInitXv). The parts and their wiring are in
+   vid_ati_rage128_aiw.c. DEVICE_VIDEO_IN marks the board as a video input
+   card for the 86Box video input settings, whose source feeds the
+   board's tuner and its composite and S-Video inputs. */
 const device_t ati_aiw128_pci_device = {
     .name          = "ATI All-In-Wonder 128 (PCI)",
     .internal_name = "ati_aiw128_pci",
