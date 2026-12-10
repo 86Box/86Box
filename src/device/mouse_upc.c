@@ -29,6 +29,7 @@
 #include <86box/pic.h>
 #include <86box/keyboard.h>
 #include <86box/mouse.h>
+#include <86box/mem.h>
 #include <86box/rom.h>
 
 #define STAT_DEV_IDLE      0x01
