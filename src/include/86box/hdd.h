@@ -254,7 +254,8 @@ extern const char *hdd_lpt_bridge_get_name(int bridge);
 extern int         cdrom_lpt_bridge_valid(int bridge);
 
 extern hard_disk_t  hdd[HDD_SLOTS];
-extern unsigned int hdd_table[128][3];
+#define HDD_TABLE_COUNT 134
+extern unsigned int hdd_table[HDD_TABLE_COUNT + 1][3];
 extern hdd_preset_t hdd_speed_presets[];
 extern const int    hdd_speed_presets_num;
 

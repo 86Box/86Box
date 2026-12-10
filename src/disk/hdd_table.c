@@ -23,7 +23,7 @@
 #include <86box/86box.h>
 #include <86box/hdd.h>
 
-unsigned int hdd_table[128][3] = {
+unsigned int hdd_table[HDD_TABLE_COUNT + 1][3] = {
   // clang-format off
     {  306,  4, 17 }, /* 0 - 7 */
     {  615,  2, 17 },
@@ -167,6 +167,14 @@ unsigned int hdd_table[128][3] = {
     { 1036, 16, 63 },
     { 1120, 16, 59 },
     { 1054, 16, 63 },
+
+    {  609,  8, 17 }, /* 127-133 */
+    { 1221,  8, 17 },
+    { 1813,  8, 17 },
+    { 2457,  8, 17 },
+    { 3518,  8, 17 },
+    { 4897,  8, 17 },
+    { 7539,  8, 17 },
     {    0,  0,  0 }
   // clang-format on
 };
