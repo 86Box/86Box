@@ -362,7 +362,7 @@ mouse_upc_init_common(int standalone, int irq)
     timer_add(&dev->dev_poll_timer, mouse_upc_dev_poll, dev, 1);
 
     if (standalone) {
-        mouse_upc_handler(1, 0x02d4, dev);
+        mouse_upc_handler(1, device_get_config_hex16("base"), dev);
         dev->mouse_ps2 = device_add_params(&mouse_ps2_device, (void *) (uintptr_t) MOUSE_TYPE_PS2_QPORT);
 
         uint32_t bios_addr = device_get_config_hex20("bios_addr");
@@ -396,6 +396,23 @@ mouse_upc_init(const device_t *info)
 static const device_config_t upc_config[] = {
   // clang-format off
     {
+        .name           = "base",
+        .description    = "Address",
+        .type           = CONFIG_HEX16,
+        .default_string = NULL,
+        .default_int    = 0x02d4,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description = "02D4H", .value = 0x02d4 },
+            { .description = "0234H", .value = 0x0234 },
+            { .description = "0254H", .value = 0x0254 },
+            { .description = "0294H", .value = 0x0294 },
+            { .description = ""                       }
+        },
+        .bios           = { { 0 } }
+    },
+    {
         .name           = "irq",
         .description    = "IRQ",
         .type           = CONFIG_SELECTION,
@@ -406,6 +423,7 @@ static const device_config_t upc_config[] = {
         .selection      = {
             { .description = "IRQ 12",  .value = 12 },
             { .description = "IRQ 2/9", .value =  2 },
+            { .description = "IRQ 5",   .value =  5 },
             { .description = ""                     }
         },
         .bios           = { { 0 } }
