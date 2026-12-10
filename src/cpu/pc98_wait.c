@@ -44,10 +44,19 @@ cpu_pc98_memory_wait(uint32_t addr, unsigned size)
     cpu_bus_stall((int) waits);
 }
 
+/* The 486 boards (PC-9821Ap2, PC-9801BX4, PC-9821Xe10): the CPU runs on a local bus and
+ * reaches the legacy peripherals over the C-BUS.  The BX4's ITF depends on
+ * this wait in its 8253 tests: it latches a counter two OUTs after loading
+ * it in mode 0 and needs it to have moved (TIMER ERROR, F800:0383-03C9),
+ * and gives IRQ0 ten OUT 5Fh waits to follow a count of 1Ah (TIMER INTERRUPT
+ * ERROR, F800:04A2-04C9).  At bare 486 I/O speed the first failed with the
+ * accurate PIT and the second with the recompiler. */
 static int
-cpu_pc98_ap2_bus_active(void)
+cpu_pc98_486_bus_active(void)
 {
-    if (!IS_ARCH(machine, MACHINE_PC98) || !machines[machine].internal_name || strcmp(machines[machine].internal_name, "pc9821ap2"))
+    if (!IS_ARCH(machine, MACHINE_PC98) || !machines[machine].internal_name ||
+        (strcmp(machines[machine].internal_name, "pc9821ap2") && strcmp(machines[machine].internal_name, "pc9801bx4") &&
+         strcmp(machines[machine].internal_name, "pc9821xe10")))
         return 0;
     return TIMER_USEC > 0;
 }
@@ -62,7 +71,7 @@ cpu_pc98_io_wait(uint16_t port, unsigned size)
         return;
     }
 
-    if (!cpu_pc98_ap2_bus_active())
+    if (!cpu_pc98_486_bus_active())
         return;
 
     /* Onboard C-BUS / legacy 8-10 MHz peripherals (including PIT and ARTIC 5Fh)

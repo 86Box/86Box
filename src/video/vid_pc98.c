@@ -39,6 +39,8 @@
 #define PC98_KANJI_X03_PATH       "roms/machines/pc9801/24256c-x03.bin"
 #define PC98_KANJI_X04_PATH       "roms/machines/pc9801/24256c-x04.bin"
 #define PC9821AP2_BACKUP_RAM_FILE "pc9821ap2_sram.nvr"
+#define PC9801BX4_BACKUP_RAM_FILE "pc9801bx4_sram.nvr"
+#define PC9821XE10_BACKUP_RAM_FILE "pc9821xe10_sram.nvr"
 #define PC9821AP2_MEMSW_FILE      "pc9821ap2_memsw.nvr"
 #define PC98_MEMSW_FILE           "pc98_memsw.nvr"
 
@@ -110,8 +112,8 @@ struct pc98_86box_t {
     mem_mapping_t    ipl_high_map;
     mem_mapping_t    ipl_reset_map;
     mem_mapping_t    ide_bios_map;
-    /* BX4 063Ch flash window at D8000h: the IDE BIOS (bank 3) or the PCI
-     * BIOS (bank 0); see flash_window_out(). */
+    /* BX4 063Ch flash window at D8000h: the IDE BIOS (bank 3), the PCI
+     * BIOS or the ACFG ROM (bank 0); see flash_window_out(). */
     uint8_t          flash_window;
     mem_mapping_t    pci_bios_map;
     void            *onboard_gd5430;
@@ -786,10 +788,10 @@ ide_bios_rl(uint32_t addr, void *priv)
 
 
 /*
- * BX4 flash window select, port 063Ch.  The BX4 decodes a 32 KiB window of
- * its flash at D8000h-DFFFFh, which shows either the IDE BIOS (logical bank
- * 3) or the PCI BIOS (logical bank 0).  There is no NEC documentation; this
- * is what the firmware does with it:
+ * BX4 flash window select, port 063Ch.  The BX4 shows one 16 KiB half of a
+ * flash bank at D8000h-DBFFFh: bit 0 picks logical bank 0 (1) or the IDE
+ * BIOS in bank 3 (0), and with bank 0 bit 1 picks its upper half.  There is
+ * no NEC documentation; this is what the firmware does with it:
  *
  *   - The system BIOS's PCI BIOS gates (bank 6 offsets 56C3h and 56D2h, the
  *     targets of the F000:560Ch/560Fh jump table) read 063Ch, clear bit 1,
@@ -797,21 +799,28 @@ ide_bios_rl(uint32_t addr, void *priv)
  *     the bank-0 PCI BIOS dispatchers, restoring 063Ch on the way out.  The
  *     BIOS32 service directory (_32_ at bank 6 offset 4C40h) enters through
  *     the same gates.
- *   - The IDE BIOS gate (bank 6 offset 5672h) sets bits 0 and 1 (03h) before
- *     it calls the IDE BIOS; POST does this once.
+ *   - The ACFG gate (bank 6 offset 5672h, F560:0018h) sets bit 0, copies
+ *     BL bit 0 to bit 1 and far-calls the pointer at 0000:04ACh.
+ *     F560:0015h enters it with BL = 1 and D800:000Ch (so 03h); POST does
+ *     this once, from FD80:2690h, before the option-ROM scan.  The
+ *     upper half of bank 0 is NEC's ACFG (C-bus plug and play) ROM: its
+ *     000Ch entry copies 16 KiB from D800:0000h to 4000:0000h, i.e. itself,
+ *     runs the copy, then switches to 01h for 3 KiB of the PCI BIOS
+ *     (bank 0 offsets 4133h-418Dh) and back to 03h.  Its 0018h entry is a
+ *     PnP-BIOS style dispatcher (function 40h, else 82h), which the IDE BIOS
+ *     and the bank-0 halves reach through the shared gate at offset 003Ah
+ *     that sets 03h and jumps to D800:0018h.
+ *   - The BIOS's IDE BIOS data reader (bank 6 offset 6000h) writes 00h and
+ *     reads IDE BIOS tables at D9C0h.  With no IDE device the ITF leaves 01h
+ *     (bank 4 offset 0231h), which hides the IDE BIOS from the option-ROM
+ *     scan.
  *
- * So bits 1:0 = 01b select the PCI BIOS and anything else leaves the IDE BIOS,
- * which also agrees with NP2kai's handling of the same port.
- *
- * Only the lower 16 KiB of bank 0 (the PCI BIOS proper) is shown, at
- * D8000h-DBFFFh.  The upper 16 KiB of bank 0 is a separate option ROM (55AAh
- * at offset 4009h) that copies "itself" from D800:0000h, so it cannot be
- * visible at DC000h while the PCI BIOS is at D8000h; exposing it there makes
- * the BIOS option-ROM scan run it and hang when no IDE drive is present (the
- * ITF then leaves 063Ch at 01h, bank 4 offset 0231h).  How the real board
- * maps that half is unknown.  The IDE BIOS work RAM at DA000h-DBFFFh stays in
- * front of the window while its 1E8Eh gate is open; the real-mode PCI BIOS
- * functions (bank 0 offsets 065Eh and 02EFh-03BCh) are below DA000h.
+ * So 01h shows the PCI BIOS, 03h the ACFG ROM, and 00h/02h the IDE BIOS.
+ * Neither bank-0 half is an option ROM at D8000h (the ACFG ROM's 55AAh sits
+ * at offset 4009h, i.e. at its offset 0009h only while 03h is selected,
+ * which the scan never sees).  The IDE BIOS work RAM at DA000h-DBFFFh stays
+ * in front of the window while its 1E8Eh gate is open; the real-mode PCI
+ * BIOS functions (bank 0 offsets 065Eh and 02EFh-03BCh) are below DA000h.
  */
 #define PC98_FLASH_WINDOW_BASE 0x000d8000u
 #define PC98_FLASH_WINDOW_SIZE 0x00004000u
@@ -821,7 +830,9 @@ static uint8_t
 pci_bios_rb(uint32_t addr, void *priv)
 {
     const pc98_86box_t *d = (const pc98_86box_t *) priv;
-    return d->firmware_banks[addr & (PC98_FLASH_WINDOW_SIZE - 1u)];
+    /* 063Ch bit 1: the upper half of bank 0 (the ACFG ROM). */
+    const uint32_t      half = (d->flash_window & 0x02u) ? PC98_FLASH_WINDOW_SIZE : 0u;
+    return d->firmware_banks[half + (addr & (PC98_FLASH_WINDOW_SIZE - 1u))];
 }
 
 static uint16_t
@@ -839,9 +850,8 @@ pci_bios_rl(uint32_t addr, void *priv)
 static void
 flash_window_update(pc98_86box_t *d)
 {
-    const int pci = ((d->flash_window & 0x03u) == 0x01u);
-
-    if (pci)
+    /* Bit 0: bank 0 (PCI BIOS or ACFG ROM) instead of the IDE BIOS. */
+    if (d->flash_window & 0x01u)
         mem_mapping_enable(&d->pci_bios_map);
     else
         mem_mapping_disable(&d->pci_bios_map);
@@ -2088,9 +2098,58 @@ pc9821ap2_available(void)
 }
 
 static int
+pc98_fonts_available(void)
+{
+    return pc98_rom_has_size(PC98_FONT_PATH, PC98_FONT_DUMP_SIZE) && pc98_rom_has_size(PC98_KANJI_X01_PATH, 0x8000u) && pc98_rom_has_size(PC98_KANJI_X02_PATH, 0x8000u) && pc98_rom_has_size(PC98_KANJI_X03_PATH, 0x8000u) && pc98_rom_has_size(PC98_KANJI_X04_PATH, 0x8000u);
+}
+
+/* The BX4 and the Xe10 share one ROM set. */
+static int
 pc98_bx4_available(void)
 {
-    return pc9801_video_firmware_available_for_model(PC98_MODEL_BX4);
+    return pc98_bx4_banks_available() && pc98_fonts_available();
+}
+
+/* The NVR file of a model's battery-backed CG backup RAM, or NULL. */
+static const char *
+pc98_backup_ram_file(pc98_model_t model)
+{
+    if (model == PC98_MODEL_AP2)
+        return PC9821AP2_BACKUP_RAM_FILE;
+    if (model == PC98_MODEL_BX4)
+        return (pc98_board_variant == PC98_VARIANT_XE10) ? PC9821XE10_BACKUP_RAM_FILE : PC9801BX4_BACKUP_RAM_FILE;
+    return NULL;
+}
+
+static void
+pc98_backup_ram_save(pc98_86box_t *d)
+{
+    const char *file = pc98_backup_ram_file(d->core.model);
+
+    if (!d->core.backup_ram_dirty || !file)
+        return;
+    FILE *f = nvr_fopen((char *) file, "wb");
+    if (f) {
+        (void) fwrite(d->backup_ram, 1, sizeof(d->backup_ram), f);
+        fclose(f);
+        d->core.backup_ram_dirty = false;
+    }
+}
+
+/* The board's CG backup RAM select line.  The firmware releases it after each
+ * access to its settings (and the BX4 PCI BIOS after each ESCD access), so
+ * the contents are written out then: device close does not run on every
+ * way out of the emulator. */
+void
+pc9801_video_set_cg_backup(void *priv, int select)
+{
+    pc98_86box_t *d = (pc98_86box_t *) priv;
+
+    if (!d)
+        return;
+    if (d->core.cg_backup_select && !select)
+        pc98_backup_ram_save(d);
+    d->core.cg_backup_select = !!select;
 }
 
 /* The Ap2 memory switches sit in battery-backed RAM behind the tail of text
@@ -2234,8 +2293,10 @@ pc98_init(const device_t *info)
     d->core.ipl_size = PC98_IPL_REGION_SIZE;
     d->core.owns_ipl = 0;
 
-    if (d->core.model == PC98_MODEL_AP2) {
-        FILE *f = nvr_fopen(PC9821AP2_BACKUP_RAM_FILE, "rb");
+    /* The Ap2 maps its CG backup RAM with SDIP 8E1Eh bit 2, the BX4 with
+     * 18F2h index 17h bit 0 (both in m_pc98.c). */
+    if (pc98_backup_ram_file(d->core.model)) {
+        FILE *f = nvr_fopen((char *) pc98_backup_ram_file(d->core.model), "rb");
         if (!f || fread(d->backup_ram, 1, sizeof(d->backup_ram), f) != sizeof(d->backup_ram))
             memset(d->backup_ram, 0xff, sizeof(d->backup_ram));
         if (f)
@@ -2348,7 +2409,8 @@ pc98_init(const device_t *info)
 
     /* The BX4's GD5430 sits on the FAAh/FABh registers too, so a C-Bus WAB
      * replaces it rather than sharing those ports. */
-    if ((d->core.model == PC98_MODEL_BX4) && !pc98_wab_enabled && device_get_config_int("onboard_gd5430"))
+    if ((d->core.model == PC98_MODEL_BX4) && (pc98_board_variant == PC98_VARIANT_BX4) && !pc98_wab_enabled &&
+        device_get_config_int("onboard_gd5430"))
         d->onboard_gd5430 = device_add(&pc98_gd5430_onboard_device);
 
     if (d->core.model == PC98_MODEL_AP2 && !pc98_wab_enabled && device_get_config_int("onboard_s3")) {
@@ -2434,13 +2496,7 @@ pc98_close(void *priv)
     if (d->core.model == PC98_MODEL_AP2)
         pc98_memsw_save(d);
 
-    if (d->core.backup_ram_dirty) {
-        FILE *f = nvr_fopen(PC9821AP2_BACKUP_RAM_FILE, "wb");
-        if (f) {
-            (void) fwrite(d->backup_ram, 1, sizeof(d->backup_ram), f);
-            fclose(f);
-        }
-    }
+    pc98_backup_ram_save(d);
 
     free(d->ipl);
     free(d->firmware_banks);
@@ -2530,6 +2586,31 @@ const device_t pc9801bx4_video_device = {
     .speed_changed = pc98_speed_changed,
     .force_redraw  = pc98_force_redraw,
     .config        = pc9801bx4_video_config
+};
+
+/* The PC-9821Xe10 runs the BX4 firmware on a board without a PCI bus or the
+ * onboard GD5430 (MiSTer PC-9821 core, docs/user/hardware.md); a C-bus
+ * window accelerator can still be fitted. */
+static const device_config_t pc9821xe10_video_config[] = {
+    { .name        = "linear_line_doubling",
+      .description = "Linear interpolation (200-line graphics)",
+      .type        = CONFIG_BINARY,
+      .default_int = 0 },
+    { .name = "", .type = CONFIG_END }
+};
+
+const device_t pc9821xe10_video_device = {
+    .name          = "NEC PC-9821Xe10 graphics (experimental)",
+    .internal_name = "pc9821xe10_video",
+    .flags         = DEVICE_ONBOARD,
+    .local         = PC98_MODEL_BX4,
+    .init          = pc98_init,
+    .close         = pc98_close,
+    .reset         = pc98_reset,
+    .available     = pc98_bx4_available,
+    .speed_changed = pc98_speed_changed,
+    .force_redraw  = pc98_force_redraw,
+    .config        = pc9821xe10_video_config
 };
 
 /* The DA is VX-class video: dual GDC, GRCG and EGC, 640x400.  What differs
