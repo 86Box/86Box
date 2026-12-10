@@ -783,12 +783,10 @@ codegen_rebuild_c_call(ir_data_t *ir)
     /*flags_rebuild_c() writes only flags, so the cached registers are
       written back but left loaded. The wrapper is the one for the op this
       pass runs after*/
-    const int jump_unk = uop_CMP_IMM_JZ_DEST(ir, IREG_flags_op, FLAGS_UNKNOWN);
     const int jump_inc = uop_CMP_IMM_JZ_DEST(ir, IREG_flags_op, FLAGS_INC32);
     const int jump_dec = uop_CMP_IMM_JZ_DEST(ir, IREG_flags_op, FLAGS_DEC32);
 
     uop_CALL_FUNC_ORDERED(ir, jit_flags_rebuild_c_op[cpu_state.flags_op]);
-    uop_set_jump_dest(ir, jump_unk);
     uop_set_jump_dest(ir, jump_inc);
     uop_set_jump_dest(ir, jump_dec);
     uop_MOVZX_REG_PTR_16(ir, IREG_flags, &cpu_state.flags);
@@ -1336,12 +1334,12 @@ codegen_flags_rebuild_v(ir_data_t *ir)
             uop_set_jump_dest(ir, jump_other);
         }
         uop_CALL_FUNC_ORDERED(ir, jit_flags_rebuild_v);
-        uop_MOVZX_REG_PTR_16(ir, IREG_flags, &cpu_state.flags);
         if (jump_no_of >= 0) {
             uop_set_jump_dest(ir, jump_no_of);
             uop_set_jump_dest(ir, jump_done);
         }
         uop_set_jump_dest(ir, jump_unk);
+        uop_MOVZX_REG_PTR_16(ir, IREG_flags, &cpu_state.flags);
         uop_MOV_IMM(ir, IREG_flags_op, FLAGS_UNKNOWN);
         return;
     }
@@ -1720,7 +1718,8 @@ codegen_alu_family_eax_imm_ins(codeblock_t *block, ir_data_t *ir, uint32_t op_pc
     int            any = 0;
 
     if (!(block->flags & CODEBLOCK_NO_IMMEDIATES) || (codegen_alu_family_nr >= CODEGEN_ALU_FAMILY_MAX) ||
-        ((op_addr ^ block->pc) & ~0xfff) || (((op_addr + 4) ^ block->pc) & ~0xfff))
+        ((op_addr ^ block->pc) & ~0xfff) || (((op_addr + 4) ^ block->pc) & ~0xfff) ||
+        codegen_ir_has_store_or_call(ir))
         return 0;
     /*An opcode never written yet is compiled as the op it is, and is code*/
     if (!codegen_block_written(block, op_addr, 1))

@@ -723,7 +723,8 @@ write_walk_flush(void)
    a TLB caches the translation (and A-bit walk) once per page/ring until
    a flush or INVLPG, avoiding repeated 2-level PDE/PTE walks when the
    working set exceeds readlookup[]'s 256-entry fast table. */
-#define READ_WALK_ENTRIES 4096
+#define READ_WALK_ENTRIES     4096
+#define READ_WALK_PSE_ENTRIES 16
 typedef struct {
     uint32_t key;
     uint32_t gen;
@@ -732,13 +733,16 @@ typedef struct {
 } read_walk_entry_t;
 
 static read_walk_entry_t read_walk[READ_WALK_ENTRIES];
+static read_walk_entry_t read_walk_pse[READ_WALK_PSE_ENTRIES];
 static uint32_t          read_walk_gen = 1;
+static int               mmu_walk_is_pse;
 
 static void
 read_walk_flush(void)
 {
     if (++read_walk_gen == 0) {
         memset(read_walk, 0, sizeof(read_walk));
+        memset(read_walk_pse, 0, sizeof(read_walk_pse));
         read_walk_gen = 1;
     }
 }
@@ -1052,6 +1056,7 @@ flushmmucache_invlpg(uint32_t addr)
         page_lookup_mem[page]       = 0;
         writelookup2[page]          = LOOKUP_INV;
         read_walk[page & (READ_WALK_ENTRIES - 1)].gen = 0;
+        read_walk_pse[(page >> 10) & (READ_WALK_PSE_ENTRIES - 1)].gen = 0;
     }
 }
 
@@ -1303,6 +1308,8 @@ mmutranslatereal_normal(uint32_t addr, int rw)
         if (cpu_features & CPU_FEATURE_PSE36)
             page |= (uint64_t) (temp & 0x1e000) << 19;
         mmu_walk_frame = page + (addr & 0x3ff000);
+        if (page <= 0xffffffffULL)
+            mmu_walk_is_pse = 1;
         return page + (addr & 0x3fffff);
     }
 
@@ -1487,12 +1494,30 @@ static __inline uint64_t
 mmutranslate_read_cached(uint32_t addr)
 {
     const uint32_t     page = addr >> 12;
-    const uint32_t     key  = (page << 1 | (CPL == 3)) + 1;
+    const int          ring = (CPL == 3);
+    const uint32_t     key  = (page << 1 | ring) + 1;
     read_walk_entry_t *e    = &read_walk[page & (READ_WALK_ENTRIES - 1)];
     uint64_t           a;
 
     if (UNLIKELY(cpl_override || cpu_state.abrt))
         return mmutranslate_read(addr);
+    if (UNLIKELY((cr4 & CR4_PSE) && !(cr4 & CR4_PAE))) {
+        const uint32_t     pse_idx = page >> 10;
+        const uint32_t     pse_key = (pse_idx << 1 | ring) + 1;
+        read_walk_entry_t *pe      = &read_walk_pse[pse_idx & (READ_WALK_PSE_ENTRIES - 1)];
+
+        if ((pe->key == pse_key) && (pe->gen == read_walk_gen)) {
+            const uint32_t p = pe->phys | (addr & 0x3ff000);
+
+            mmu_walk_prev_page  = mmu_walk_page;
+            mmu_walk_prev_flags = mmu_walk_flags;
+            mmu_walk_prev_frame = mmu_walk_frame;
+            mmu_walk_page       = page;
+            mmu_walk_flags      = pe->flags;
+            mmu_walk_frame      = p;
+            return (uint64_t) (p | (addr & 0xfff));
+        }
+    }
     if ((e->key == key) && (e->gen == read_walk_gen)) {
         mmu_walk_prev_page  = mmu_walk_page;
         mmu_walk_prev_flags = mmu_walk_flags;
@@ -1502,12 +1527,23 @@ mmutranslate_read_cached(uint32_t addr)
         mmu_walk_frame      = e->phys;
         return (uint64_t) (e->phys | (addr & 0xfff));
     }
-    a = mmutranslate_read(addr);
+    mmu_walk_is_pse = 0;
+    a               = mmutranslate_read(addr);
     if (a <= 0xffffffffULL) {
-        e->key   = key;
-        e->gen   = read_walk_gen;
-        e->phys  = (uint32_t) a & ~0xfff;
-        e->flags = mmu_walk_flags;
+        if (mmu_walk_is_pse) {
+            const uint32_t     pse_idx = page >> 10;
+            read_walk_entry_t *pe      = &read_walk_pse[pse_idx & (READ_WALK_PSE_ENTRIES - 1)];
+
+            pe->key   = (pse_idx << 1 | ring) + 1;
+            pe->gen   = read_walk_gen;
+            pe->phys  = (uint32_t) a & ~0x3fffff;
+            pe->flags = mmu_walk_flags;
+        } else {
+            e->key   = key;
+            e->gen   = read_walk_gen;
+            e->phys  = (uint32_t) a & ~0xfff;
+            e->flags = mmu_walk_flags;
+        }
     }
     return a;
 }
@@ -4081,8 +4117,10 @@ mem_write_ramb_page(uint32_t addr, uint8_t val, page_t *page)
         uint64_t mask        = (uint64_t) 1 << ((addr >> PAGE_MASK_SHIFT) & PAGE_MASK_MASK);
         int      byte_offset = (addr >> PAGE_BYTE_MASK_SHIFT) & PAGE_BYTE_MASK_OFFSET_MASK;
         uint64_t byte_mask   = (uint64_t) 1 << (addr & PAGE_BYTE_MASK_MASK);
+#    ifdef USE_DYNAREC
         /* Not only rewritten as it is recorded: changed */
         const int changed    = (page->mem == NULL) || (page->mem == page_ff) || (val != page->mem[addr & 0xfff]);
+#    endif
 
         page->mem[addr & 0xfff] = val;
         page->dirty_mask |= mask;
@@ -4118,9 +4156,10 @@ mem_write_ramw_page(uint32_t addr, uint16_t val, page_t *page)
         uint64_t mask        = (uint64_t) 1 << ((addr >> PAGE_MASK_SHIFT) & PAGE_MASK_MASK);
         int      byte_offset = (addr >> PAGE_BYTE_MASK_SHIFT) & PAGE_BYTE_MASK_OFFSET_MASK;
         uint64_t byte_mask   = (uint64_t) 1 << (addr & PAGE_BYTE_MASK_MASK);
-
+#    ifdef USE_DYNAREC
         /* Not only rewritten as it is recorded: changed */
         const int changed    = (page->mem == NULL) || (page->mem == page_ff) || (val != *(uint16_t *) &page->mem[addr & 0xfff]);
+#    endif
 
         if ((addr & PAGE_BYTE_MASK_MASK) == PAGE_BYTE_MASK_MASK)
             mask |= (mask << 1);
@@ -4172,20 +4211,20 @@ mem_write_raml_page(uint32_t addr, uint32_t val, page_t *page)
         uint64_t mask        = (uint64_t) 1 << ((addr >> PAGE_MASK_SHIFT) & PAGE_MASK_MASK);
         int      byte_offset = (addr >> PAGE_BYTE_MASK_SHIFT) & PAGE_BYTE_MASK_OFFSET_MASK;
         uint64_t byte_mask   = (uint64_t) 0xf << (addr & PAGE_BYTE_MASK_MASK);
-
+#    ifdef USE_DYNAREC
         /* Not only rewritten as it is recorded: changed */
         const int changed    = (page->mem == NULL) || (page->mem == page_ff) || (val != *(uint32_t *) &page->mem[addr & 0xfff]);
+#    endif
 
         if ((addr & PAGE_BYTE_MASK_MASK) > (PAGE_BYTE_MASK_MASK - 3))
             mask |= (mask << 1);
         *(uint32_t *) &page->mem[addr & 0xfff] = val;
         page->dirty_mask |= mask;
         page->byte_dirty_mask[byte_offset] |= byte_mask;
-        if (changed && (page->byte_code_present_mask[byte_offset] & byte_mask)) {
 #    ifdef USE_DYNAREC
+        if (changed && (page->byte_code_present_mask[byte_offset] & byte_mask))
             cpu_state.code_written = 1;
 #    endif
-        }
         if (!page_in_evict_list(page) && ((page->code_present_mask & mask) || (page->byte_code_present_mask[byte_offset] & byte_mask)))
             page_add_to_evict_list(page);
         if ((addr & PAGE_BYTE_MASK_MASK) > (PAGE_BYTE_MASK_MASK - 3)) {

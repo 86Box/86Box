@@ -1058,6 +1058,14 @@ rep_step_offset(codeblock_t *block, int off_reg, int delta_reg, int a32)
   for it and the elements after it up to the next one a run can copy, the end
   of the count or the cycle limit, and leaves the registers and the cycle
   count in cpu_state.*/
+/* Note whether writing a changed byte at page offset off hit compiled code. */
+static __inline int
+rep_tracked_byte_is_code(const page_t *page, uint32_t off)
+{
+    return !!(page->byte_code_present_mask[(off >> PAGE_BYTE_MASK_SHIFT) & PAGE_BYTE_MASK_OFFSET_MASK] &
+              ((uint64_t) 1 << (off & PAGE_BYTE_MASK_MASK)));
+}
+
 /*A run of REP STOS into a page whose writes are tracked (it holds code):
   count elements of |step| bytes from lin, going down if step is negative,
   inside the page. Stored as the RAM write handlers would store each, and
@@ -1065,12 +1073,13 @@ rep_step_offset(codeblock_t *block, int off_reg, int delta_reg, int a32)
 static void
 rep_stos_tracked_fill(page_t *page, uint32_t lin, uint32_t count, int32_t step, uint32_t val)
 {
-    const uint32_t size  = (step < 0) ? -step : step;
-    const uint32_t lo    = ((step < 0) ? (lin - (count - 1) * size) : lin) & 0xfff;
-    const uint32_t bytes = count * size;
-    uint8_t       *mem   = &page->mem[lo];
-    int            first = -1;
-    int            last  = -1;
+    const uint32_t size         = (step < 0) ? -step : step;
+    const uint32_t lo           = ((step < 0) ? (lin - (count - 1) * size) : lin) & 0xfff;
+    const uint32_t bytes        = count * size;
+    uint8_t       *mem          = &page->mem[lo];
+    int            first        = -1;
+    int            last         = -1;
+    int            code_written = 0;
 
     for (uint32_t c = 0; c < bytes; c++) {
         const uint8_t v = val >> (8 * (c & 3));
@@ -1080,10 +1089,14 @@ rep_stos_tracked_fill(page_t *page, uint32_t lin, uint32_t count, int32_t step, 
                 first = c;
             last   = c;
             mem[c] = v;
+            code_written |= rep_tracked_byte_is_code(page, lo + c);
         }
     }
-    if (first >= 0)
+    if (first >= 0) {
+        if (code_written)
+            cpu_state.code_written = 1;
         mem_phys_written(((uint32_t) (page - pages) << 12) | (lo + first), last - first + 1);
+    }
 }
 
 /*A run of REP MOVS into a page whose writes are tracked (it holds code):
@@ -1092,31 +1105,33 @@ rep_stos_tracked_fill(page_t *page, uint32_t lin, uint32_t count, int32_t step, 
 static void
 rep_movs_tracked_copy(page_t *page, uint8_t *dst, const uint8_t *src, uint32_t count, int32_t step)
 {
-    const uint32_t size   = (step < 0) ? (uint32_t) -step : (uint32_t) step;
-    const uint32_t bytes  = count * size;
-    uint8_t       *dst_lo = (step < 0) ? (dst - (count - 1) * size) : dst;
-    const uint8_t *src_lo = (step < 0) ? (src - (count - 1) * size) : src;
-    const uint32_t lo     = (uint32_t) (dst_lo - page->mem);
-    int            first  = -1;
-    int            last   = -1;
+    const uint32_t size         = (step < 0) ? (uint32_t) -step : (uint32_t) step;
+    const uint32_t bytes        = count * size;
+    uint8_t       *dst_lo       = (step < 0) ? (dst - (count - 1) * size) : dst;
+    const uint8_t *src_lo       = (step < 0) ? (src - (count - 1) * size) : src;
+    const uint32_t lo           = (uint32_t) (dst_lo - page->mem);
+    int            first        = -1;
+    int            last         = -1;
+    int            code_written = 0;
 
-    if (((step > 0) && (dst_lo > src_lo) && (dst_lo < (src_lo + bytes))) ||
-        ((step < 0) && (src_lo > dst_lo) && (src_lo < (dst_lo + bytes)))) {
+    if ((dst_lo != src_lo) && (dst_lo < (src_lo + bytes)) && (src_lo < (dst_lo + bytes))) {
         for (uint32_t e = 0; e < count; e++) {
             const ptrdiff_t off = (ptrdiff_t) e * step;
+            uint8_t         tmp[4];
 
+            memcpy(tmp, src + off, size);
             for (uint32_t b = 0; b < size; b++) {
-                const uint8_t v = src[off + (ptrdiff_t) b];
-                uint8_t      *d = &dst[off + (ptrdiff_t) b];
+                uint8_t *d = &dst[off + (ptrdiff_t) b];
 
-                if (*d != v) {
-                    const int pos = (int) (d - dst_lo);
+                if (*d != tmp[b]) {
+                    const uint32_t pos = (uint32_t) (d - dst_lo);
 
-                    if ((first < 0) || (pos < first))
-                        first = pos;
-                    if (pos > last)
-                        last = pos;
-                    *d = v;
+                    if ((first < 0) || ((int) pos < first))
+                        first = (int) pos;
+                    if ((int) pos > last)
+                        last = (int) pos;
+                    *d = tmp[b];
+                    code_written |= rep_tracked_byte_is_code(page, lo + pos);
                 }
             }
         }
@@ -1134,8 +1149,9 @@ rep_movs_tracked_copy(page_t *page, uint8_t *dst, const uint8_t *src, uint32_t c
                     if (dst_lo[c + b] != src_lo[c + b]) {
                         if (first < 0)
                             first = (int) (c + b);
-                        last           = (int) (c + b);
-                        dst_lo[c + b]  = src_lo[c + b];
+                        last          = (int) (c + b);
+                        dst_lo[c + b] = src_lo[c + b];
+                        code_written |= rep_tracked_byte_is_code(page, lo + c + b);
                     }
                 }
             }
@@ -1147,11 +1163,15 @@ rep_movs_tracked_copy(page_t *page, uint8_t *dst, const uint8_t *src, uint32_t c
                     first = (int) c;
                 last      = (int) c;
                 dst_lo[c] = src_lo[c];
+                code_written |= rep_tracked_byte_is_code(page, lo + c);
             }
         }
     }
-    if (first >= 0)
+    if (first >= 0) {
+        if (code_written)
+            cpu_state.code_written = 1;
         mem_phys_written(((uint32_t) (page - pages) << 12) | (lo + (uint32_t) first), (uint32_t) (last - first + 1));
+    }
 }
 
 static void
@@ -4016,6 +4036,7 @@ codegen_backend_epilogue(codeblock_t *block)
         return;
     }
 #    endif
+    host_arm64_STR_IMM_W(block, REG_CYCLES, REG_CPUSTATE, rep_state_offset(&cpu_state._cycles));
     host_arm64_LDP_POSTIDX_X(block, REG_X19, REG_X20, REG_XSP, 64);
     host_arm64_LDP_POSTIDX_X(block, REG_X21, REG_X22, REG_XSP, 16);
     host_arm64_LDP_POSTIDX_X(block, REG_X23, REG_X24, REG_XSP, 16);

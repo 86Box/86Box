@@ -65,6 +65,18 @@ codegen_accumulate_begin(void)
 }
 
 void
+codegen_accumulate_follow_end(void)
+{
+    codegen_accumulate_record(ACC_FOLLOW_END, 0, 0, 0, 0, 0);
+}
+
+void
+codegen_accumulate_follow_start(void)
+{
+    codegen_accumulate_record(ACC_FOLLOW_START, 0, 0, 0, 0, 0);
+}
+
+void
 codegen_accumulate_timing(UNUSED(ir_data_t *ir))
 {
     codegen_accumulate_record(ACC_TIMING, 0, 0, 0, 0, 0);
@@ -172,6 +184,13 @@ codegen_accumulate_unroll(ir_data_t *ir, int first, int start, int branch)
                 break;
             case ACC_ROUTE:
                 copy_cycles[event->pos].imm_data2 = deferred;
+                break;
+            case ACC_FOLLOW_END:
+                codegen_timing_block_end();
+                break;
+            case ACC_FOLLOW_START:
+                codegen_timing_block_start();
+                credit = 0;
                 break;
             case ACC_END:
                 taken = pending + deferred - credit;
@@ -322,7 +341,8 @@ static struct {
 static void
 retime_acc_event(int type)
 {
-    if (rec.on && !rec.done && rec.seg_slots && !rec.in_point && (type != ACC_TIMING) && (type != ACC_START) && (type != ACC_PREFIX) && (type != ACC_OPCODE) && (type != ACC_END))
+    if (rec.on && !rec.done && rec.seg_slots && !rec.in_point && (type != ACC_TIMING) && (type != ACC_START) &&
+        (type != ACC_PREFIX) && (type != ACC_OPCODE) && (type != ACC_FOLLOW_END) && (type != ACC_FOLLOW_START) && (type != ACC_END))
         rec.bad = 1;
 }
 

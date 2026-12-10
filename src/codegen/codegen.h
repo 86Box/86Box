@@ -532,6 +532,8 @@ extern int cpu_reps;
 extern int cpu_notreps;
 
 extern int codegen_block_cycles;
+extern int codegen_rep_cmps_uop;
+extern int codegen_rep_cmps_cycles;
 
 extern void (*codegen_timing_start)(void);
 extern void (*codegen_timing_prefix)(uint8_t prefix, uint32_t fetchdat);

@@ -1713,10 +1713,10 @@ exec386_dynarec_dyn(const int dbg)
             /* Cut short by an exception delivered as it was recorded: the
                block would keep only the instructions before it for good.
                Not kept; it is recorded afresh next time. */
-            if (codegen_record_faulted || (cpu_state.abrt && !(cpu_state.abrt & ABRT_EXPECTED))) {
+            if (codegen_record_faulted || new_ne || (cpu_state.abrt && !(cpu_state.abrt & ABRT_EXPECTED))) {
                 const uint32_t fault_pc = cs + cpu_state.oldpc;
 
-                if (fault_pc != start_pc) {
+                if ((fault_pc != start_pc) || (block->ins > 1)) {
                     record_stop[RECORD_STOP_HASH(start_pc)].start = start_pc;
                     record_stop[RECORD_STOP_HASH(start_pc)].stop  = fault_pc;
                 }

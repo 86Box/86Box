@@ -141,6 +141,65 @@ int codegen_in_recompile;
   (codegen_follow_near()): the next instruction starts as a new block would,
   for the timing*/
 int        codegen_followed_near;
+static int codegen_followed_jcc;
+int        codegen_rep_cmps_uop    = -1;
+int        codegen_rep_cmps_cycles = 0;
+
+static int
+codegen_ir_uop_stores(const uop_t *uop)
+{
+    switch (uop->type & UOP_MASK) {
+        case UOP_MEM_STORE_ABS & UOP_MASK:
+        case UOP_MEM_STORE_REG & UOP_MASK:
+        case UOP_MEM_STORE_IMM_8 & UOP_MASK:
+        case UOP_MEM_STORE_IMM_16 & UOP_MASK:
+        case UOP_MEM_STORE_IMM_32 & UOP_MASK:
+        case UOP_MEM_STORE_SINGLE & UOP_MASK:
+        case UOP_MEM_STORE_DOUBLE & UOP_MASK:
+        case UOP_CALL_REP_STRING & UOP_MASK:
+            return 1;
+
+        default:
+            return 0;
+    }
+}
+
+int
+codegen_ir_has_store_or_call(const ir_data_t *ir)
+{
+    for (int c = 0; c < ir->wr_pos; c++) {
+        const uop_t *uop = &ir->uops[c];
+        const uint32_t t = uop->type & UOP_MASK;
+
+        if (codegen_ir_uop_stores(uop) || (t == (UOP_CALL_INSTRUCTION_FUNC & UOP_MASK)))
+            return 1;
+        if (((t == (UOP_CALL_FUNC & UOP_MASK)) || (t == (UOP_CALL_FUNC_ORDERED & UOP_MASK)) ||
+             (t == (UOP_CALL_FUNC_RESULT & UOP_MASK)) || (t == (UOP_CALL_FUNC_RESULT_ORDERED & UOP_MASK))) &&
+            !codegen_call_is_flags_helper(uop->p) && (uop->p != (void *) dynarec_fetch_walk))
+            return 1;
+    }
+    return 0;
+}
+
+static int
+codegen_follow_smc_target(const codeblock_t *block, const ir_data_t *ir, uint32_t target_addr)
+{
+    uint32_t      phys;
+    const page_t *page;
+
+    if (!codegen_ir_has_store_or_call(ir))
+        return 0;
+    if ((block->flags & CODEBLOCK_NO_IMMEDIATES) && codegen_block_written(block, target_addr, 1))
+        return 1;
+    phys = get_phys_noabrt(target_addr);
+    if (phys == 0xffffffff)
+        return 0;
+    page = &pages[phys >> 12];
+    if (!page->mem || (page->mem == page_ff) || !page->byte_dirty_mask)
+        return 0;
+    return !!(page->byte_dirty_mask[(phys >> PAGE_BYTE_MASK_SHIFT) & PAGE_BYTE_MASK_OFFSET_MASK] &
+              ((uint64_t) 1 << (phys & PAGE_BYTE_MASK_MASK)));
+}
 
 
 #ifdef CODEGEN_BACKEND_HAS_FAR_PAGE2
@@ -184,6 +243,8 @@ codegen_follow_near(void)
 #endif
 
     if (!codegen_in_recompile)
+        return 0;
+    if (codegen_follow_smc_target(&codeblock[block_current], codegen_get_ir_data(), cs + cpu_state.pc))
         return 0;
 #ifdef CODEGEN_BACKEND_HAS_FAR_PAGE2
     /*A CALL as far as the block's first 1000 bytes reach, as when that
@@ -241,6 +302,8 @@ codegen_follow_jcc(uint32_t next_pc, uint32_t dest_addr)
 {
     if (!codegen_in_recompile)
         return 0;
+    if (codegen_follow_smc_target(&codeblock[block_current], codegen_get_ir_data(), cs + dest_addr))
+        return 0;
     if (dest_addr <= next_pc) {
         const uint32_t start = codeblock[block_current].pc;
         const uint32_t dest  = cs + dest_addr;
@@ -268,6 +331,7 @@ static uint32_t codegen_ret_guard_pc;
 void
 codegen_follow_reset(void)
 {
+    codegen_followed_jcc       = 0;
     codegen_jcc_follow_pending = 0;
     codegen_ret_guard_pending  = 0;
     codegen_call_budget        = 0;
@@ -303,6 +367,7 @@ codegen_follow_jcc_taken(void)
         return 0;
     codegen_jcc_follow_pending = 0;
     codegen_followed_near      = 1;
+    codegen_followed_jcc       = 1;
     return 1;
 }
 
@@ -1363,19 +1428,8 @@ static int
 codegen_ir_stores(ir_data_t *ir, int first_uop)
 {
     for (int c = first_uop; c < ir->wr_pos; c++) {
-        switch (ir->uops[c].type & UOP_MASK) {
-            case UOP_MEM_STORE_ABS & UOP_MASK:
-            case UOP_MEM_STORE_REG & UOP_MASK:
-            case UOP_MEM_STORE_IMM_8 & UOP_MASK:
-            case UOP_MEM_STORE_IMM_16 & UOP_MASK:
-            case UOP_MEM_STORE_IMM_32 & UOP_MASK:
-            case UOP_MEM_STORE_SINGLE & UOP_MASK:
-            case UOP_MEM_STORE_DOUBLE & UOP_MASK:
-                return 1;
-
-            default:
-                break;
-        }
+        if (codegen_ir_uop_stores(&ir->uops[c]))
+            return 1;
     }
     return 0;
 }
@@ -1740,14 +1794,20 @@ codegen_generate_call(uint8_t opcode, OpFn op, uint32_t fetchdat, uint32_t new_p
       would with the two blocks apart*/
     codegen_jcc_follow_pending = 0;
     if (codegen_followed_near) {
+        const int from_jcc = codegen_followed_jcc;
+
         codegen_followed_near = 0;
+        codegen_followed_jcc  = 0;
+        if (from_jcc && !codegen_timing_jump_cycles)
+            codegen_accumulate_jump(ir, -1, timing_bt);
         codegen_timing_block_end();
 #ifdef CODEGEN_BACKEND_HAS_ALU_FAMILY
         /*Charged at once only when the guard below flushes them*/
         codegen_family_retime_lump(ir, block, codegen_ret_guard_pending);
 #endif
-        codegen_accumulate(ir, ACCREG_cycles, -codegen_block_cycles);
-        codegen_block_cycles = 0;
+        codegen_accumulate_follow_end();
+        codegen_accumulate_timing(ir);
+        codegen_accumulate_follow_start();
         codegen_timing_block_start();
     }
     /*After a followed RET: the address it popped (IREG_pc) must be the one
@@ -2133,6 +2193,7 @@ generate_call:
     if ((op_table == x86_dynarec_opcodes) && ((opcode == 0x9d) || (opcode == 0xfa) || (opcode == 0xfb) || (opcode == 0xcf)))
         codegen_link_state_ins = 1;
 
+    const int rep_cmps_pre_cycles = codegen_block_cycles;
     codegen_accumulate_timing(ir);
 
     if ((op_table == x86_dynarec_opcodes && ((opcode & 0xf0) == 0x70 || (opcode & 0xfc) == 0xe0 || opcode == 0xc2 || (opcode & 0xfe) == 0xca || (opcode & 0xfc) == 0xcc || (opcode & 0xfc) == 0xe8 || (opcode == 0xff && ((fetchdat & 0x38) >= 0x10 && (fetchdat & 0x38) < 0x30)))) || (op_table == x86_dynarec_opcodes_0f && ((opcode & 0xf0) == 0x80))) {
@@ -2321,6 +2382,16 @@ generate_call:
         codegen_instr_first_uop       = first_uop;
         new_pc = recomp_op_table[(opcode | op_32) & recomp_opcode_mask](block, ir, opcode, fetchdat, op_32, op_pc);
         codegen_fetch_walk_fpu = 0;
+        if (new_pc && codegen_jcc_follow_pending) {
+            const int add = codegen_exit_cycles(1);
+
+            for (int c = first_uop; c < ir->wr_pos; c++) {
+                if (((ir->uops[c].type & UOP_MASK) == (UOP_JMP & UOP_MASK)) && (ir->uops[c].p == codegen_exit_rout)) {
+                    ir->uops[c].imm_data2 = add;
+                    codegen_record_exit(c, 1);
+                }
+            }
+        }
         /* The FPU's pointers for a compiled instruction, unless its handler
            recorded them; one the recompiler left alone has them done ahead
            of its handler call below */
@@ -2459,6 +2530,12 @@ codegen_skip:
     if (held_cycles)
         codegen_accumulate(ir, ACCREG_cycles, held_cycles);
     uop_CALL_INSTRUCTION_FUNC(ir, op, fetchdat);
+    if (!block->ins && !in_lock && !held_cycles &&
+        ((op_table == x86_dynarec_opcodes_REPE) || (op_table == x86_dynarec_opcodes_REPNE)) &&
+        ((opcode == 0xa6) || (opcode == 0xa7))) {
+        codegen_rep_cmps_uop    = ir->wr_pos - 1;
+        codegen_rep_cmps_cycles = rep_cmps_pre_cycles;
+    }
     /*The interpreted loop's RF handling after the op (RSM and LOADALL386
       load RF, which it then clears). An op that ends the block with its
       answer leaves before this, and the dispatch loop consumes what it

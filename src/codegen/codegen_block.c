@@ -792,6 +792,8 @@ link_record_fill(codegen_link_slot_t *r, codeblock_t *block, uint32_t phys, uint
 }
 
 #    if defined(__aarch64__) || defined(_M_ARM64)
+static uint32_t link_rerecorded[256];
+
 /*The arm64 link routine's way past a readlookup2[] miss with paging on:
   what the C loop's get_phys() would do next, the page walk setting the
   Accessed bits and filling the lookup, done here only when that walk cannot
@@ -856,9 +858,8 @@ codegen_link_patch(codegen_link_slot_t *from, codeblock_t *block, uint32_t phys)
       through a block of its own. Not a byte-mask block, which never follows
       back*/
     if ((from >= &codegen_link_slots[0][0]) && (from < (&codegen_link_slots[0][0] + (size_t) BLOCK_SIZE * CODEGEN_LINK_SLOTS))) {
-        static uint32_t rerecorded[256];
         codeblock_t    *src = &codeblock[(from - &codegen_link_slots[0][0]) / CODEGEN_LINK_SLOTS];
-        uint32_t       *done = &rerecorded[(src->phys ^ (src->phys >> 8)) & 0xff];
+        uint32_t       *done = &link_rerecorded[(src->phys ^ (src->phys >> 8)) & 0xff];
 
         if ((virt < src->pc) && ((src->pc - virt) <= CODEGEN_JCC_BACK) && !((virt ^ src->pc) & ~0xfff) &&
             ((src->flags & (CODEBLOCK_WAS_RECOMPILED | CODEBLOCK_IN_DIRTY_LIST | CODEBLOCK_BYTE_MASK)) == CODEBLOCK_WAS_RECOMPILED) &&
@@ -1238,6 +1239,9 @@ codegen_reset(void)
         block_free_list_add(&codeblock[c]);
     }
 #ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
+#    if defined(__aarch64__) || defined(_M_ARM64)
+    memset(link_rerecorded, 0, sizeof(link_rerecorded));
+#    endif
     codegen_link_reset();
     codegen_block_link = cpu_dyn_block_link;
 #endif
@@ -2257,7 +2261,9 @@ codegen_block_start_recompile(codeblock_t *block)
 
     cpu_block_end = 0;
 
-    codegen_block_cycles = 0;
+    codegen_block_cycles  = 0;
+    codegen_rep_cmps_uop  = -1;
+    codegen_rep_cmps_cycles = 0;
     codegen_followed_near = 0;
     codegen_follow_reset();
 #ifdef CODEGEN_BACKEND_HAS_ALU_FAMILY
@@ -2578,6 +2584,19 @@ codegen_block_end_recompile(codeblock_t *block)
     drain_from = codegen_block_cycles;
     codegen_timing_block_end();
     codegen_exit_end_charge_apply(ir_data, codegen_block_cycles - drain_from);
+    if ((block->ins == 1) && (codegen_rep_cmps_uop >= 0)) {
+        int  total_cycles = codegen_rep_cmps_cycles;
+        OpFn loop_op      = x86_rep_cmps_loop_fn((OpFn) ir_data->uops[codegen_rep_cmps_uop].p);
+
+#ifdef CODEGEN_BACKEND_HAS_EXIT_CYCLES
+        total_cycles -= (int) ir_data->uops[codegen_rep_cmps_uop].imm_data2;
+#endif
+        if (loop_op && (total_cycles >= 0)) {
+            ir_data->uops[codegen_rep_cmps_uop].p        = loop_op;
+            ir_data->uops[codegen_rep_cmps_uop].imm_data = (uint32_t) total_cycles;
+        }
+    }
+    codegen_rep_cmps_uop = -1;
 #ifdef CODEGEN_BACKEND_HAS_ALU_FAMILY
     codegen_family_retime_lump(ir_data, block, !codegen_ir_unrolling());
 #endif
