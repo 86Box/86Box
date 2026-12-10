@@ -179,6 +179,16 @@ whose results the ITF saves in CG 562Ah/562Bh (F800:546F-551A), reads FFFFh.
   resets the CPU while 9894h bit 3 is set. They appear to be CPU clock control
   (ITF F800:1C88 programs them before a reset); the clock change is not
   emulated.
+* **The extended printer interface** at 0140h-014Eh shares the printer
+  connector (LPT1) with the 8255 port at 40h-46h. 149h is a mode latch
+  (00h at power-on, measured on the Xe10); with bit 4 set, 140h/141h/142h are
+  IEEE 1284 data, status and control and 14Bh/14Dh/14Eh ECP-style registers
+  (14Eh bits 1-0 read 01b); with it clear the other registers float, as the
+  MiSTer core read them on the Xe10. The ITF announces the interface with
+  0:0458h bit 1 (F800:1AF8); the BIOS switches to it (149h <- 10h,
+  14Eh <- 00h, 142h <- 04h, bank 6 offsets 5D07h-5D19h, then 0:0458h bit 2)
+  and prints through 140h with STROBE on 142h and BUSY from 141h. NP2kai's
+  io/printif.c models the same registers. The ECP FIFO is not modelled.
 * **The keyboard** answers host commands 9Ch/9Dh (with their parameter byte,
   FAh), 9Fh (FAh A0h 80h) and NAKs others, as NP2kai and MAME model it; the
   ITF sets the LEDs with 9Dh at F800:4F06.
@@ -231,7 +241,7 @@ defaults, invalid NVR lengths, selector writes and legacy DIP translation. It
 also checks 0439h's power-on value and its survival of a CPU reset, the 0534h
 latch and its reset on a bit-0 change, the 18F0h/18F2h registers and the backup
 RAM select line, the keyboard's command replies, F0h and 063Dh for each board,
-and the 063Eh/063Fh latches.
+the 063Eh/063Fh latches and the extended printer interface's mode gate.
 
 Runtime checks with the supplied banks under both profiles (headless 86Box with
 the automation socket):
@@ -249,6 +259,11 @@ the automation socket):
   or disk and ATAPI CD-ROM on both banks; the MiSTer core's measured values),
   floats 0CF8h-0CFFh, shows `DX4`, `100MHz`, offers the 2nd CCU in setup, and
   its 16550 at 238h answers with COM4 enabled.
+* With LPT1 on the text printer, bytes written to 140h with STROBE pulses on
+  142h after 149h <- 10h reach the printer output; before it, 140h-142h read
+  FFh.
+* CPU mode Low reaches the 9892h/9894h programming (9892h <- 02h,
+  9894h <- 0Bh on a DX2) and the reset that follows, and POST completes.
 
 An earlier 2026-12-10 run booted a Windows NT 3.1 IDE disk laid out in the IDE
 BIOS's logical geometry (8 heads, 17 sectors) through the IPL and NTLDR into
@@ -303,7 +318,18 @@ None of these stops POST or booting.
   either. 0B00h/0B02h, 0238h-023Ch writes before the probe, and 98D7h go
   nowhere.
 * 18F2h index 15h reads FFFFh: what it computes is not known.
-* The clock changes behind 0534h and 9892h/9894h are not emulated.
+* The CPU mode Low setting does not slow the CPU. Low (SDIP 8F1Eh bit 2)
+  makes the ITF set 0534h bit 0 (F800:430E-433E), clear 063Fh bit 7
+  (F800:1610) and store 04h in 0:045Ah instead of the CPU's code (F800:1A7C;
+  High stores 57h for a DX2, 27h for a DX4, 93h for a Pentium). With 0534h
+  bit 0 set it looks the CPU up in the table at F800:1CB2 (486SX 35h, DX2
+  32h, DX4 25h, Pentium 00h), writes the low nibble to 9892h and 08h | the
+  high nibble to 9894h (a DX2: 02h, 0Bh), resets, and on the next pass
+  clears both and writes 98E0h <- 05h (F800:4AED). These are codes for an
+  undocumented clock generator: nothing in the firmware gives the frequency
+  they select, and the MiSTer core (built from a real Xe10) does not slow its
+  CPU for the setting either. 86Box keeps the configured speed; the latches,
+  the 0534h reset and the BIOS data area behave as on the machine.
 * The built-in PCM's control over a fitted PC-9801-86 board (see above).
 * The IDE BIOS uses a fixed 8-head, 17-sector logical geometry; an image laid
   out with another geometry, such as a 4-head SASI-style HDI, loads the wrong
@@ -311,6 +337,4 @@ None of these stops POST or booting.
 * Undecoded ports the ITF writes or reads during POST with no visible effect:
   0022h, 002Bh/002Dh, 006Ch/006Eh, 00A7h, 0128h, 0138h, 0149h, 0434h-0436h,
   045Fh/0467h (read into CG backup RAM), 0567h (the fixed-DRAM size mask),
-  0610h (POST progress codes), 09AEh, 0FACh and 98E0h. The extended printer
-  interface at 0140h-014Eh, which the BIOS uses only in its extended printer
-  mode, is not emulated.
+  0610h (POST progress codes), 09AEh, 0FACh and 98E0h.

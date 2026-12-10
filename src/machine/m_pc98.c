@@ -311,6 +311,9 @@ typedef struct pc98_mb_t {
     uint8_t       bx4_clock_ctrl[2]; /* [0] 9894h, [1] 9892h */
     uint8_t       bx4_cpu_mode; /* 0534h, see pc98_bx4_cpu_mode_out() */
     uint8_t       bx4_063f;     /* 063Fh latch, see pc98_bx4_063x_in() */
+    /* BX4-family extended printer interface, see pc98_xprn_in(). */
+    uint8_t       xprn_mode;    /* 0149h */
+    uint8_t       xprn_ecp[3];  /* 014Bh, 014Dh, 014Eh */
     /* 18F0h index / 18F2h data, see pc98_bx4_cfg_out(). */
     uint8_t       bx4_cfg_index;
     uint16_t      bx4_cfg[256];
@@ -3273,6 +3276,75 @@ pc98_bx4_063x_out(uint16_t port, uint8_t val, void *priv)
         ((pc98_mb_t *) priv)->bx4_063f = val;
 }
 
+/* BX4-family extended printer interface, 0140h-014Eh.  The same printer
+ * connector as the 8255 port at 40h-46h, with IEEE 1284 registers: 140h data,
+ * 141h status and 142h control as on an IBM parallel port, and 14Bh-14Eh
+ * ECP-style registers.  149h bit 4 selects the extended mode ("Undocumented
+ * PC-9801", as NP2kai's io/printif.c cites it).  The BIOS uses it only once
+ * it has switched to it (0:0458h bit 2): 149h <- 10h, 14Eh <- 00h,
+ * 142h <- 04h (bank 6 offsets 5D07h-5D19h), then data to 140h, STROBE through
+ * 142h (05h, 04h) and BUSY from 141h (offsets 5C5Bh, bank 7 offset 5F1Ah);
+ * the ITF announces the interface with 0:0458h bit 1 (F800:1AF8).  On a real
+ * PC-9821Xe10 at the DOS prompt the MiSTer PC-9821 core read 149h = 00h and
+ * 140h-14Bh = FFh (docs/probes/PORTS.TXT): until bit 4 is set the other
+ * registers do not answer.  The ECP registers are kept, with 14Eh bits 1-0
+ * reading 01b (FIFO empty) as NP2kai has them; the ECP FIFO is not modelled. */
+static uint8_t
+pc98_xprn_in(uint16_t port, void *priv)
+{
+    const pc98_mb_t *d = (const pc98_mb_t *) priv;
+
+    if (port == 0x0149)
+        return d->xprn_mode;
+    if (!(d->xprn_mode & 0x10u))
+        return 0xff;
+    switch (port) {
+        case 0x0140:
+        case 0x0141:
+        case 0x0142:
+            return d->printer ? lpt_read(port - 0x0140, d->printer) : 0xff;
+        case 0x014b:
+            return d->xprn_ecp[0];
+        case 0x014d:
+            return d->xprn_ecp[1];
+        case 0x014e:
+            return (uint8_t) ((d->xprn_ecp[2] & 0xfcu) | 0x01u);
+        default:
+            return 0xff;
+    }
+}
+
+static void
+pc98_xprn_out(uint16_t port, uint8_t val, void *priv)
+{
+    pc98_mb_t *d = (pc98_mb_t *) priv;
+
+    if (port == 0x0149) {
+        d->xprn_mode = val;
+        return;
+    }
+    if (!(d->xprn_mode & 0x10u))
+        return;
+    switch (port) {
+        case 0x0140:
+        case 0x0142:
+            if (d->printer)
+                lpt_write(port - 0x0140, val, d->printer);
+            break;
+        case 0x014b:
+            d->xprn_ecp[0] = val;
+            break;
+        case 0x014d:
+            d->xprn_ecp[1] = val;
+            break;
+        case 0x014e:
+            d->xprn_ecp[2] = val;
+            break;
+        default:
+            break;
+    }
+}
+
 /* BX4-family 063Dh, a read-only board strap.  The firmware reads two bits:
  *   - Bit 1 places the IDE BIOS's work at E600h or E800h, and is read only
  *     in hi-res mode (bank 3 offset 0B4Eh); the BX4 is a normal-mode
@@ -3878,6 +3950,7 @@ pc98_install_io(pc98_mb_t *d)
                           pc98_bx4_cpu_mode_out, NULL, NULL, d);
             io_sethandler(0x063d, 1, pc98_bx4_strap_in, NULL, NULL, NULL, NULL, NULL, d);
             io_sethandler(0x063e, 2, pc98_bx4_063x_in, NULL, NULL, pc98_bx4_063x_out, NULL, NULL, d);
+            io_sethandler(0x0140, 15, pc98_xprn_in, NULL, NULL, pc98_xprn_out, NULL, NULL, d);
             io_sethandler(0x18f0, 4, pc98_bx4_cfg_in, pc98_bx4_cfg_inw, NULL,
                           pc98_bx4_cfg_out, pc98_bx4_cfg_outw, NULL, d);
         }
@@ -3922,6 +3995,10 @@ pc98_mb_reset(void *priv)
     d->bx4_clock_ctrl[0] = d->bx4_clock_ctrl[1] = 0;
     d->bx4_cpu_mode = 0;
     d->bx4_063f     = 0x6c;
+    d->xprn_mode   = 0x00;
+    d->xprn_ecp[0] = 0xff;
+    d->xprn_ecp[1] = 0x00;
+    d->xprn_ecp[2] = 0x01;
     d->bx4_cfg_index = 0;
     memset(d->bx4_cfg, 0, sizeof(d->bx4_cfg));
     if (d->model == PC98_MODEL_BX4)

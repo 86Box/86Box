@@ -163,6 +163,13 @@ lpt_write(uint16_t port, uint8_t value, void *priv)
     (void) priv;
 }
 uint8_t
+lpt_read(uint16_t port, void *priv)
+{
+    (void) port;
+    (void) priv;
+    return 0xff;
+}
+uint8_t
 lpt_read_status(lpt_t *dev)
 {
     (void) dev;
@@ -1445,6 +1452,19 @@ test_bx4_reset_latches(void)
     CHECK(pc98_bx4_063x_in(0x63f, &b) == 0x2c && pc98_bx4_063x_in(0x63e, &b) == 0xfe);
     pc98_mb_reset(&b);
     CHECK(pc98_bx4_063x_in(0x63f, &b) == 0x6c);
+
+    /* Extended printer interface: only 149h answers until bit 4 is set
+     * (as measured on the Xe10); then the ECP registers are kept and 14Eh
+     * reports an empty FIFO. */
+    CHECK(pc98_xprn_in(0x149, &b) == 0x00 && pc98_xprn_in(0x141, &b) == 0xff);
+    pc98_xprn_out(0x14d, 0x5a, &b);
+    CHECK(pc98_xprn_in(0x14d, &b) == 0xff);
+    pc98_xprn_out(0x149, 0x10, &b);
+    pc98_xprn_out(0x14d, 0x5a, &b);
+    pc98_xprn_out(0x14e, 0x20, &b);
+    CHECK(pc98_xprn_in(0x14d, &b) == 0x5a && pc98_xprn_in(0x14e, &b) == 0x21);
+    pc98_mb_reset(&b);
+    CHECK(pc98_xprn_in(0x149, &b) == 0x00 && pc98_xprn_in(0x14e, &b) == 0xff);
 
     /* Other models keep NEC's normal-mode MSK at power-on. */
     b.model = PC98_MODEL_VX;
