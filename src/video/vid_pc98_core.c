@@ -522,6 +522,13 @@ pc98_video_reset(pc98_video_t *v)
     memset(v->txt_scroll, 0, sizeof(v->txt_scroll));
     memset(v->video_ff, 0, sizeof(v->video_ff));
     memset(v->ex_video_ff, 0, sizeof(v->ex_video_ff));
+    v->ex_video_ff[0x41] = v->ex_video_ff[0x42] = v->graph_clock_fast ? 1u : 0u;
+    v->border_color                             = 0;
+    v->mon_freq_6e                              = 1;
+    memset(v->ext_attr_ff, 0, sizeof(v->ext_attr_ff));
+    v->ext_attr_ff[0x09] = 1;
+    v->ruled_line_color  = 0;
+    v->dpms_ctrl         = 0;
     upd7220_reset(&v->text_gdc);
     upd7220_reset(&v->graph_gdc);
 }
@@ -1018,23 +1025,27 @@ ex_video_ff_write(pc98_video_t *v, uint8_t data)
 {
     /* The Ap2 BIOS selects the PEGC before loading its 256-entry DAC.
      * Its writes share A8h-AEh with the two legacy palettes. */
-    unsigned reg = 0x00;
+    const unsigned reg = (data & 0xfeu) >> 1;
+
+    /* GDC CLOCK-1 (82h/83h) and CLOCK-2 (84h/85h): 5 MHz requires both
+     * set; clearing either switches to 2.5 MHz on normal-resolution models. */
+    if ((reg == 0x41u) || (reg == 0x42u)) {
+        v->ex_video_ff[reg] = data & 1u;
+        v->graph_clock_fast = (v->ex_video_ff[0x41] && v->ex_video_ff[0x42]) ? 1u : 0u;
+        return;
+    }
 
     if (v->has_pegc) {
-        reg = (data & 0xfeu) >> 1;
         if ((reg == 2u) && !v->ex_video_ff[3])
             return;
         v->ex_video_ff[reg]    = data & 1u;
         v->egc_enabled         = (v->ex_video_ff[2] != 0);
         v->pegc_palette_active = (v->ex_video_ff[0x10] != 0);
-        if (reg == 0x42u)
-            v->graph_clock_fast = (data & 1u) != 0;
         return;
     } else {
         if ((data & 0xf0) != 0)
             return;
 
-        reg = (data & 0x0e) >> 1;
         if ((reg == 2) && !v->ex_video_ff[3])
             return;
         if (reg < 4)
@@ -1067,6 +1078,27 @@ pc98_video_in8(pc98_video_t *v, uint16_t port)
             return upd7220_read(&v->text_gdc, 0);
         case 0x0062:
             return upd7220_read(&v->text_gdc, 1);
+        case 0x0068:
+            if (!v->has_pegc)
+                return 0xffu;
+            return (uint8_t) ((v->video_ff[5] ? 0x80u : 0u) |
+                              (v->video_ff[4] ? 0x40u : 0u) |
+                              (v->video_ff[2] ? 0x08u : 0u) |
+                              (v->video_ff[1] ? 0x04u : 0u) |
+                              (v->video_ff[0] ? 0x01u : 0u));
+        case 0x006a:
+            if (!v->has_pegc)
+                return 0xffu;
+            return (uint8_t) ((v->ext_attr_ff[0x0f] ? 0x10u : 0u) |
+                              (v->ext_attr_ff[0x01] ? 0x00u : 0x01u));
+        case 0x006c:
+            return v->has_pegc ? v->border_color : 0xffu;
+        case 0x006e:
+            if (!v->has_pegc)
+                return 0xffu;
+            return (uint8_t) ((v->ext_attr_ff[0x0b] ? 0x80u : 0u) |
+                              (v->ext_attr_ff[0x09] ? 0x00u : 0x10u) |
+                              (v->ext_attr_ff[0x01] ? 0x01u : 0u));
         case 0x0070:
             return v->txt_scroll[0];
         case 0x0072:
@@ -1087,6 +1119,8 @@ pc98_video_in8(pc98_video_t *v, uint16_t port)
             return v->display_page & 1;
         case 0x00a6:
             return v->cpu_page & 1;
+        case 0x00a7:
+            return v->has_pegc ? v->ruled_line_color : 0xffu;
         case 0x00a8:
         case 0x00aa:
         case 0x00ac:
@@ -1094,6 +1128,8 @@ pc98_video_in8(pc98_video_t *v, uint16_t port)
             return *pc98_palette_register(v, (port - 0x00a8u) >> 1);
         case 0x00a9:
             return pc98_cg_read(v, pc98_font_window_offset(v));
+        case 0x09a2:
+            return v->has_pegc ? (v->dpms_ctrl & 0xc0u) : 0xffu;
         default:
             /* VX EGC ports are write-only. Readback exists on later H98/GS
              * hardware, not on the machine this device emulates. */
@@ -1116,6 +1152,18 @@ pc98_video_out8(pc98_video_t *v, uint16_t port, uint8_t data)
             return;
         case 0x006a:
             ex_video_ff_write(v, data);
+            return;
+        case 0x006c:
+            v->border_color = data;
+            return;
+        case 0x006e:
+            if (v->has_pegc) {
+                const unsigned reg = (data >> 1) & 0x1fu;
+                if ((reg == 0x01u) || v->ext_attr_ff[0x01])
+                    v->ext_attr_ff[reg] = data & 1u;
+            } else {
+                v->mon_freq_6e = data & 1u;
+            }
             return;
         case 0x0070:
             v->txt_scroll[0] = data;
@@ -1173,6 +1221,10 @@ pc98_video_out8(pc98_video_t *v, uint16_t port, uint8_t data)
         case 0x00a6:
             v->cpu_page = data & 1;
             return;
+        case 0x00a7:
+            if (v->has_pegc)
+                v->ruled_line_color = data;
+            return;
         case 0x00a8:
         case 0x00aa:
         case 0x00ac:
@@ -1187,6 +1239,10 @@ pc98_video_out8(pc98_video_t *v, uint16_t port, uint8_t data)
             pc98_cg_write(v, off, writable, data);
             return;
         }
+        case 0x09a2:
+            if (v->has_pegc)
+                v->dpms_ctrl = data & 0xc0u;
+            return;
         default:
             if (port >= 0x04a0 && port <= 0x04af) {
                 /* Tolerate byte programming for existing guests. Real VX EGC

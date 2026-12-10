@@ -192,9 +192,10 @@ whose results the ITF saves in CG 562Ah/562Bh (F800:546F-551A), reads FFFFh.
   14Eh <- 00h, 142h <- 04h, bank 6 offsets 5D07h-5D19h, then 0:0458h bit 2)
   and prints through 140h with STROBE on 142h and BUSY from 141h. NP2kai's
   io/printif.c models the same registers. The ECP FIFO is not modelled.
-* **The keyboard** answers host commands 9Ch/9Dh (with their parameter byte,
-  FAh), 9Fh (FAh A0h 80h) and NAKs others, as NP2kai and MAME model it; the
-  ITF sets the LEDs with 9Dh at F800:4F06.
+* **The keyboard** answers host commands `95h` (extended mode byte, `FAh`),
+  `96h` (`FAh A0h 85h`), `9Ch` (typematic delay and rate applied), `9Dh`
+  (LEDs, `FAh`), `9Fh` (`FAh A0h 80h`), and NAKs unknown commands; the ITF
+  sets the LEDs with `9Dh` at `F800:4F06`.
 * **The C-BUS I/O wait**: about 1.2 us per transfer to ports below 0100h and
   3FD9h-3FDFh (src/cpu/pc98_wait.c), as on the Ap2. The ITF's 8253 tests
   depend on it: with the accurate PIT it latched counter 0 two OUTs after
@@ -296,15 +297,47 @@ The ITF's BIOS shadow, cache test and DRAM sizing as modelled:
   the first MiB that row n decodes, and 80h|n the last. The ITF sizes the
   fixed DRAM at the bottom by address wrap-around (F800:0B1B), then empties
   the rows (F800:1211) and sizes each row above it the same way (F800:0C12,
-  0D60). Rows wrap inside their bank. The installed RAM is laid out as
-  power-of-two banks of up to 16 MiB, because the configuration does not
-  describe the SIMMs. The A0000h-FFFFFh RAM is not remapped to the top, so
-  POST reports installed memory less 1 MiB (`640KB + 7168KB` with 8 MiB), and
-  from 16 MiB up less a further 1 MiB for the 15-16 MiB system space
-  (`640KB +14336KB` with 16 MiB, `640KB + 63488KB` with 64 MiB). The ITF's
-  alias test writes at a row's start + 2, 4, 8 and 16 MiB while the row ends
-  at FEh, so the decoding mapping covers 1 MiB to 256 MiB; with 64 MiB the top
-  row starts at 48 MiB and its 16 MiB probe lands at 64 MiB.
+  0D60). Rows wrap inside their bank. After sizing, the ITF increments
+  `end[n]` by 1 (`last_mib + 1`) and stores `(start, end + 1)` in CG backup
+  RAM (`F800:0DBA`), restoring those exact bytes back into `0530h`/`0531h` on
+  subsequent warm/cold boots (`F800:0A69`). `pc98_simm_is_flat()` therefore
+  accepts both inclusive `last_mib` (cold sizing) and `last_mib + 1` (CG
+  backup RAM restore) for populated banks so the flat `ram_high_mapping`
+  (with direct `exec` backing required for 386/486 paging such as `EMM386`)
+  stays active across reboots. Even when SRAM/row registers mismatch the
+  configured RAM size, `ram_high_mapping` remains enabled over the fixed
+  bottom DRAM (`0x00100000` to `simm_fixed`), while `simm_map` covers only
+  `simm_fixed` to 256 MiB. The installed RAM is laid out as power-of-two banks
+  of up to 16 MiB, because the configuration does not describe the SIMMs. The
+  A0000h-FFFFFh RAM is not remapped to the top, so POST reports installed
+  memory less 1 MiB (`640KB + 7168KB` with 8 MiB), and from 16 MiB up less a
+  further 1 MiB for the 15-16 MiB system space (`640KB +14336KB` with 16 MiB,
+  `640KB + 63488KB` with 64 MiB). The ITF's alias test writes at a row's start
+  + 2, 4, 8 and 16 MiB while the row ends at FEh, so the decoding mapping
+  covers `simm_fixed` to 256 MiB; with 64 MiB the top row starts at 48 MiB
+  and its 16 MiB probe lands at 64 MiB.
+* Newly wired BX4/Xe10 and shared 486 ports:
+  * **0411h/0413h** (motherboard configurator): index `00h` emits the 4-step
+    ID probe (`10h`, `50h`, `90h`, `D0h`), initialized defaults for FDD/IDE/RS-232C/calendar
+    registers, and active gating for FDD (`21h`), primary RS-232C (`81h`), and
+    calendar IRQ (`b1h`).
+  * **0B00h/0B02h** (board configuration): index/data pair; register `69h`
+    reports active-low built-in PCM sound presence in bit 3 (`30h` with
+    `SOUND_INTERNAL`, `38h` otherwise).
+  * **0434h / 0130h–013Ah / 0034h**: extended RS-232C control (clock scaling
+    and port detach), FIFO / LSR / MSR / IIR (bit-6 FIFO-ID toggle) / FCR /
+    V-FAST divider, and signal-change IRQ4 control.
+  * **0435h / 00F1h / 074Eh**: IDE HDD presence bit 1, two-read `00F1h`/`00F0h`
+    presence sequence (alongside direct `00F0h` reads), and IDE Digital Input
+    Register.
+  * **0463h / 0FACh / 0EAAh / 09A2h / 0068h–006Eh / 00A7h**: A0000h–BFFFFh
+    RAM window bank (R/W on BX4/Xe10), display output relay, VRAM CPU-bus
+    detach, DPMS blanking, display mode F/F read-back, GDC CLOCK-1/CLOCK-2
+    AND-logic, border/ruled-line color, and extended attribute F/Fs.
+  * **98D7h / 045Fh / 0567h / 00F4h / 0022h / 0128h**: mouse IRQ vector &
+    enable, programmable `OUT 5Fh` extra stalls, protect-memory registration,
+    DMA speed latch, μPD4993 extended-mode gate on `0020h`, and calendar
+    timer IRQ clear.
 * The PEGC 256-colour graphics, shared with the Ap2 model. The ITF tests its
   linear VRAM at F00000h (F800:1416, `EXTENDED GVRAM ERROR` without it), and
   the BIOS switches to 256 colours itself (bank 6 offsets 6231h and 7D4Fh).
@@ -313,13 +346,6 @@ The ITF's BIOS shadow, cache test and DRAM sizing as modelled:
 
 None of these stops POST or booting.
 
-* The controller at 0411h/0413h is not modelled. Its ID probe (index 00h
-  reading 10h, 50h, 90h, D0h in its top bits, F800:4264) fails, so on the Xe10
-  the ITF skips its register table and its own programming of the 16550 (which
-  drivers program themselves). Nothing documents the chip; the MiSTer core
-  found nothing for SETUP's power-saving items (disk motor timeout) to drive
-  either. 0B00h/0B02h, 0238h-023Ch writes before the probe, and 98D7h go
-  nowhere.
 * 18F2h index 15h reads FFFFh: what it computes is not known.
 * The CPU mode Low setting does not slow the CPU. Low (SDIP 8F1Eh bit 2)
   makes the ITF set 0534h bit 0 (F800:430E-433E), clear 063Fh bit 7
@@ -338,6 +364,5 @@ None of these stops POST or booting.
   out with another geometry, such as a 4-head SASI-style HDI, loads the wrong
   sectors after the IPL. This is the firmware's own limit.
 * Undecoded ports the ITF writes or reads during POST with no visible effect:
-  0022h, 002Bh/002Dh, 006Ch/006Eh, 00A7h, 0128h, 0138h, 0149h, 0434h-0436h,
-  045Fh/0467h (read into CG backup RAM), 0567h (the fixed-DRAM size mask),
-  0610h (POST progress codes), 09AEh, 0FACh and 98E0h.
+  002Bh/002Dh, 0436h, 0467h (read into CG backup RAM), 0610h (POST progress
+  codes), 09AEh, and 98E0h.

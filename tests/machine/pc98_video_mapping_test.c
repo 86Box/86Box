@@ -81,6 +81,8 @@ device_get_config_int(const char *name)
 {
     if (!strcmp(name, "onboard_s3"))
         return wab_option;
+    if (!strcmp(name, "onboard_gd5430"))
+        return 0;
     CHECK(!strcmp(name, "linear_line_doubling"));
     return 0;
 }
@@ -348,7 +350,7 @@ test_model(const device_t *dev, unsigned aliases, unsigned seed)
     pc98_begin_vsync(d);
     pc98_begin_vsync(d);
     CHECK(vrtc_raises == initial_vrtc + 3);
-    CHECK(map_count == aliases + 6); /* TVRAM, CG and four graphics planes */
+    CHECK(map_count == aliases + (d->core.model == PC98_MODEL_BX4 ? 10u : 6u)); /* TVRAM, CG, four planes (+ BX4 window/flash/PEGC maps) */
     const uint32_t base[] = { 0xe8000u, 0xfe8000u, 0xfffe8000u };
     for (unsigned n = 0; n < aliases; n++) {
         mem_mapping_t *m = maps[n];
@@ -978,6 +980,7 @@ test_ap2_pegc_mapping(void)
 
     pc98_outb(0x6a, 0x21, d);
     pc98_outb(0x6a, 0x69, d);
+    pc98_outb(0x6a, 0x83, d);
     pc98_outb(0x6a, 0x85, d);
     pc98_outb(0x09a0, 0x0a, d);
     CHECK((pc98_inb(0x09a0, d) & 0x03u) == 0x03u);
@@ -1077,6 +1080,68 @@ test_ap2_wab(void)
     wab_option = 0;
 }
 
+static void
+test_undocumented_video_ports(void)
+{
+    map_count = 0;
+    bx4_roms  = 1;
+    pc98_86box_t *d = pc9801bx4_video_device.init(&pc9801bx4_video_device);
+    CHECK(d != NULL);
+    if (!d)
+        return;
+
+    /* 0463h: A0000h-BFFFFh RAM window bank (R/W on BX4, masked bit 0 = 0). */
+    CHECK(window_a_bank_in(0x0463, d) == 0x0au);
+    window_a_bank_out(0x0463, 0x15u, d);
+    CHECK(window_a_bank_in(0x0463, d) == 0x14u);
+
+    /* 0EAAh: detach/reattach planar & text VRAM from CPU bus. */
+    CHECK(vram_detach_in(0x0eaa, d) == 0x00u);
+    CHECK(d->tvram_map.enable && d->gvram_map[0].enable && d->gvram_map[3].enable);
+    vram_detach_out(0x0eaa, 0x01u, d);
+    CHECK(vram_detach_in(0x0eaa, d) == 0x01u);
+    CHECK(!d->tvram_map.enable && !d->gvram_map[0].enable && !d->gvram_map[3].enable);
+    vram_detach_out(0x0eaa, 0x00u, d);
+    CHECK(d->tvram_map.enable && d->gvram_map[0].enable && d->gvram_map[3].enable);
+
+    /* 0FACh: display output relay (bits 1-0). */
+    CHECK(display_relay_in(0x0fac, d) == 0xfcu);
+    display_relay_out(0x0fac, 0x03u, d);
+    CHECK(display_relay_in(0x0fac, d) == 0xffu);
+
+    /* 09A2h: DPMS HSYNC/VSYNC mask blanks display in pc98_render_lines. */
+    bitmap_t *b = calloc(1, sizeof(*b));
+    b->w        = 640;
+    b->h        = 400;
+    b->dat      = calloc(640 * 400, sizeof(*b->dat));
+    for (unsigned y = 0; y < 400; y++)
+        b->line[y] = b->dat + y * 640;
+    test_monitor.target_buffer = b;
+    d->monitor                 = &test_monitor;
+    d->core.video_ff[7]        = 1;
+    d->core.video_ff[3]        = 1;
+    d->core.text_gdc.de        = 1;
+    d->core.text_gdc.lr        = 16;
+    d->core.text_gdc.pitch     = 80;
+    d->core.text_gdc.al        = 400;
+    d->core.text_gdc.ra[2]     = (25 & 15) << 4;
+    d->core.text_gdc.ra[3]     = (25 >> 4) & 0x3f;
+    d->core.tvram[0x0000]      = 1;
+    d->core.tvram[0x1000]      = 0xe1;
+    memset(d->core.font_rom + 0x810, 0xff, 16);
+    pc98_render_lines(d, 0, 16);
+    CHECK(b->line[0][0] != 0u);
+
+    pc98_outb(0x09a2, 0x40u, d);
+    pc98_render_lines(d, 0, 16);
+    CHECK(b->line[0][0] == 0u);
+    pc98_outb(0x09a2, 0x00u, d);
+
+    free(b->dat);
+    free(b);
+    pc9801bx4_video_device.close(d);
+}
+
 int
 main(void)
 {
@@ -1122,6 +1187,7 @@ main(void)
     test_ap2_backup_ram();
     test_ap2_pegc_mapping();
     test_ap2_wab();
+    test_undocumented_video_ports();
     printf("PC-98 video mappings and rendering: %u checks, %u failures\n", checks, failures);
     return failures ? 1 : 0;
 }

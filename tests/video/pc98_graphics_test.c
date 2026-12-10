@@ -801,6 +801,7 @@ pegc_mmio_and_vram(void)
 
     pc98_video_out8(&v, 0x6a, 0x21);
     pc98_video_out8(&v, 0x6a, 0x69);
+    pc98_video_out8(&v, 0x6a, 0x83);
     pc98_video_out8(&v, 0x6a, 0x85);
     CHECK(v.pegc_palette_active && v.ex_video_ff[0x34] && v.graph_clock_fast);
 
@@ -827,6 +828,71 @@ pegc_mmio_and_vram(void)
     CHECK(v.ext_gvram[0] == 0xa5u && v.ext_gvram[7] == 0xa5u);
     CHECK(v.ext_gvram[8] == 0x5au && v.ext_gvram[15] == 0x5au);
 
+    pc98_video_destroy(&v);
+}
+
+static void
+undocumented_display_ports(void)
+{
+    pc98_video_t v;
+
+    /* Non-PEGC (VX/DA): readback is FFh, 006Eh latches bit 0, 006Ah uses CLOCK-1 & CLOCK-2 AND. */
+    pc98_video_init(&v);
+    v.has_pegc = false;
+    CHECK(pc98_video_in8(&v, 0x0068) == 0xffu);
+    CHECK(pc98_video_in8(&v, 0x006a) == 0xffu);
+    CHECK(pc98_video_in8(&v, 0x006c) == 0xffu);
+    CHECK(pc98_video_in8(&v, 0x006e) == 0xffu);
+    CHECK(pc98_video_in8(&v, 0x00a7) == 0xffu);
+    CHECK(pc98_video_in8(&v, 0x09a2) == 0xffu);
+
+    pc98_video_out8(&v, 0x006e, 0x05u);
+    CHECK(v.mon_freq_6e == 0x01u);
+
+    pc98_video_out8(&v, 0x006a, 0x82u);
+    pc98_video_out8(&v, 0x006a, 0x84u);
+    CHECK(!v.graph_clock_fast);
+    pc98_video_out8(&v, 0x006a, 0x85u);
+    CHECK(!v.graph_clock_fast);
+    pc98_video_out8(&v, 0x006a, 0x83u);
+    CHECK(v.graph_clock_fast);
+    pc98_video_out8(&v, 0x006a, 0x82u);
+    CHECK(!v.graph_clock_fast);
+    pc98_video_destroy(&v);
+
+    /* PEGC (Ap2/BX4/Xe10): 0068h/006Ah/006Ch/006Eh/00A7h/09A2h read-back & CLOCK-1/2 AND. */
+    pc98_video_init(&v);
+    v.has_pegc = true;
+    pc98_video_out8(&v, 0x006a, 0x85u);
+    CHECK(!v.graph_clock_fast);
+    pc98_video_out8(&v, 0x006a, 0x83u);
+    CHECK(v.graph_clock_fast);
+    pc98_video_out8(&v, 0x006a, 0x84u);
+    CHECK(!v.graph_clock_fast);
+
+    pc98_video_out8(&v, 0x0068, 0x09u);
+    pc98_video_out8(&v, 0x0068, 0x0bu);
+    pc98_video_out8(&v, 0x0068, 0x01u);
+    CHECK((pc98_video_in8(&v, 0x0068) & 0xc1u) == 0xc1u);
+
+    CHECK((pc98_video_in8(&v, 0x006a) & 0x01u) == 0x01u);
+    pc98_video_out8(&v, 0x006e, 0x03u);
+    pc98_video_out8(&v, 0x006e, 0x1fu);
+    CHECK(pc98_video_in8(&v, 0x006a) == 0x10u);
+
+    pc98_video_out8(&v, 0x006c, 0x3au);
+    CHECK(pc98_video_in8(&v, 0x006c) == 0x3au);
+
+    pc98_video_out8(&v, 0x006e, 0x03u);
+    pc98_video_out8(&v, 0x006e, 0x17u);
+    pc98_video_out8(&v, 0x006e, 0x12u);
+    CHECK(pc98_video_in8(&v, 0x006e) == 0x91u);
+
+    pc98_video_out8(&v, 0x00a7, 0x05u);
+    CHECK(pc98_video_in8(&v, 0x00a7) == 0x05u);
+
+    pc98_video_out8(&v, 0x09a2, 0xffu);
+    CHECK(pc98_video_in8(&v, 0x09a2) == 0xc0u);
     pc98_video_destroy(&v);
 }
 
@@ -863,6 +929,7 @@ main(void)
     odd_raster_flip_flop();
     pegc_mmio_and_vram();
     pegc_planar_shifts();
+    undocumented_display_ports();
     printf("PC-98 graphics: %u checks, %u failures\n", checks, failures);
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }

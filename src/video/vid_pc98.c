@@ -122,7 +122,10 @@ struct pc98_86box_t {
      * the 80000h-9FFFFh window (0461h) and shown at E8000h-FFFFFh by 053Dh. */
     uint8_t         *shadow_ram;
     uint8_t          window_bank;
+    uint8_t          window_a_bank; /* 0463h: A0000h-BFFFFh RAM window bank */
     uint8_t          ram_bios_ctrl;
+    uint8_t          vram_detach;   /* 0EAAh: detach planar/text VRAM from CPU bus */
+    uint8_t          display_relay; /* 0FACh: display output relay */
     mem_mapping_t    window_map;
 };
 
@@ -709,6 +712,71 @@ ram_bios_in(uint16_t port, void *priv)
 {
     (void) port;
     return ((const pc98_86box_t *) priv)->ram_bios_ctrl;
+}
+
+static void
+window_a_bank_out(uint16_t port, uint8_t val, void *priv)
+{
+    pc98_86box_t *d = (pc98_86box_t *) priv;
+    (void) port;
+
+    d->window_a_bank = val & 0xfeu;
+    flushmmucache();
+}
+
+static uint8_t
+window_a_bank_in(uint16_t port, void *priv)
+{
+    (void) port;
+    return ((const pc98_86box_t *) priv)->window_a_bank;
+}
+
+static void
+vram_detach_apply(pc98_86box_t *d)
+{
+    const int attach = !(d->vram_detach & 1u);
+
+    if (attach) {
+        mem_mapping_enable(&d->tvram_map);
+        for (unsigned i = 0; i < 4u; i++)
+            mem_mapping_enable(&d->gvram_map[i]);
+    } else {
+        mem_mapping_disable(&d->tvram_map);
+        for (unsigned i = 0; i < 4u; i++)
+            mem_mapping_disable(&d->gvram_map[i]);
+    }
+    flushmmucache();
+}
+
+static uint8_t
+vram_detach_in(uint16_t port, void *priv)
+{
+    (void) port;
+    return ((const pc98_86box_t *) priv)->vram_detach & 1u;
+}
+
+static void
+vram_detach_out(uint16_t port, uint8_t val, void *priv)
+{
+    pc98_86box_t *d = (pc98_86box_t *) priv;
+    (void) port;
+
+    d->vram_detach = val & 1u;
+    vram_detach_apply(d);
+}
+
+static uint8_t
+display_relay_in(uint16_t port, void *priv)
+{
+    (void) port;
+    return (uint8_t) (0xfcu | (((const pc98_86box_t *) priv)->display_relay & 0x03u));
+}
+
+static void
+display_relay_out(uint16_t port, uint8_t val, void *priv)
+{
+    (void) port;
+    ((pc98_86box_t *) priv)->display_relay = val & 0x03u;
 }
 
 static uint8_t
@@ -1411,7 +1479,7 @@ pc98_render_lines(pc98_86box_t *d, unsigned first, unsigned last)
         d->linear_rows[y] = 0;
     }
 
-    if (d->core.video_ff[7]) {
+    if (d->core.video_ff[7] && !(d->core.dpms_ctrl & 0xc0u)) {
         if (d->core.has_pegc && d->core.pegc_palette_active)
             pc98_render_pegc_graphics(d, &d->core.graph_gdc, first, last);
         else
@@ -2331,6 +2399,9 @@ pc98_init(const device_t *info)
             io_sethandler(0x053d, 1, ram_bios_in, NULL, NULL, ram_bios_out, NULL, NULL, d);
         }
     }
+    d->window_a_bank = 0x0au;
+    io_sethandler(0x0463, 1, (d->core.model == PC98_MODEL_BX4) ? window_a_bank_in : NULL, NULL, NULL,
+                  window_a_bank_out, NULL, NULL, d);
 
     d->ide_bios = pc98_ide_bios_find(d);
     if (d->ide_bios)
@@ -2379,7 +2450,7 @@ pc98_init(const device_t *info)
      * ports are the motherboard PIT and must remain available. */
     {
         static const uint16_t vp[] = {
-            0x0060, 0x0062, 0x0068, 0x006a,
+            0x0060, 0x0062, 0x0068, 0x006a, 0x006c, 0x006e,
             0x0070, 0x0072, 0x0074, 0x0076, 0x0078, 0x007a, 0x007c, 0x007e,
             0x00a0, 0x00a1, 0x00a2, 0x00a3, 0x00a4, 0x00a5, 0x00a6, 0x00a8, 0x00a9, 0x00aa, 0x00ac, 0x00ae
         };
@@ -2393,8 +2464,14 @@ pc98_init(const device_t *info)
             io_sethandler(0x043f, 1, NULL, NULL, NULL, pc98_ems_bank_out, NULL, NULL, d);
         else if (PC98_MODEL_IS_486(d->core.model))
             io_sethandler(0x043f, 1, NULL, NULL, NULL, pc98_flash_bank_out, NULL, NULL, d);
-        if (d->core.has_pegc)
+        if (d->core.has_pegc) {
+            io_sethandler(0x00a7, 1, pc98_inb, NULL, NULL, pc98_outb, NULL, NULL, d);
             io_sethandler(0x09a0, 1, pc98_inb, NULL, NULL, pc98_outb, NULL, NULL, d);
+            io_sethandler(0x09a2, 1, pc98_inb, NULL, NULL, pc98_outb, NULL, NULL, d);
+            io_sethandler(0x0eaa, 1, vram_detach_in, NULL, NULL, vram_detach_out, NULL, NULL, d);
+        }
+        if (d->core.model == PC98_MODEL_BX4)
+            io_sethandler(0x0fac, 1, display_relay_in, NULL, NULL, display_relay_out, NULL, NULL, d);
     }
 
     d->monitor = video_monitor_pending;
@@ -2448,6 +2525,10 @@ pc98_reset(void *priv)
         d->window_bank   = PC98_WINDOW_IDENTITY;
         mem_mapping_disable(&d->window_map);
     }
+    d->window_a_bank   = 0x0au;
+    d->vram_detach     = 0;
+    d->display_relay   = 0;
+    vram_detach_apply(d);
     d->need_resize     = 1;
     d->output_override = 0;
     d->core.ems_selected = 0;
