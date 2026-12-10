@@ -417,13 +417,32 @@ vcap_takes(vcap_unit_t *un, int u, uint32_t cfg, const rage128_vcap_field_t *f)
     return 1;
 }
 
+/* Whether a pending field one-shot takes a field of this parity: in
+   one-shot input mode only a field of the START_FIELD parity, in
+   continuous mode either (see vcap_start). */
+static int
+vcap_oneshot_takes(uint32_t cfg, int odd)
+{
+    return (cfg & RAGE128_CAP_INPUT_CONTINUOUS)
+        || !odd == !!(cfg & RAGE128_CAP_START_FIELD_EVEN);
+}
+
 /* Start capturing the field now on a unit's lane, if the unit takes it.
    The field goes to one buffer:
    - A host trigger waiting (CAPx_TRIGGER_R pending) sends it to the
      one-shot buffer, and CAPx_TRIGGER_R reads "capture in progress"
-     until it ends. A trigger captures the next field when ONESHOT_MODE
-     is field (Video Capture: Host triggered video capture), whatever
-     its parity (modeled).
+     until it ends. A trigger captures one field when ONESHOT_MODE is
+     field (Video Capture: Host triggered video capture). In one-shot
+     input mode that is the next field of the START_FIELD parity, and a
+     field of the other parity leaves the trigger pending (modeled; the
+     guides do not say which field). ATI's Win98 capture driver depends
+     on it: it re-arms the one-shot from each CAP0_ONESHOT_INT, counts
+     one frame time (NTSC or PAL) per completed one-shot as its capture
+     clock, and keeps only the field type its client asked for (RE:
+     ATIPPCAP.VXD @0x102f37). A one-shot of every field would run that
+     clock at twice real time; one of every second field would be all
+     of one parity, possibly the rejected one. In continuous mode a
+     trigger takes the next field of either parity.
    - Otherwise, in continuous mode, it goes to the next pointer of the
      buffer sequence (Video Capture: Video capture buffer management).
      The buffer is chosen by the position in that cycle, not by the
@@ -467,7 +486,7 @@ vcap_start(rage128_t *dev, rage128_vcap_t *vc, int u, int lane, const rage128_vc
     if (un->trig == TRIG_PENDING) {
         if (cfg & RAGE128_CAP_ONESHOT_FRAME)
             vcap_log_once(un, u, LOG_FRAME1, "one-shot frame capture");
-        else {
+        else if (vcap_oneshot_takes(cfg, f->odd)) {
             target   = TARGET_ONESHOT;
             un->trig = TRIG_IN_PROGRESS;
         }
@@ -530,13 +549,15 @@ vcap_window_open(const vcap_lane_t *ln, uint32_t v_start)
    CAP0_TRIG_CNTL), and the unit has not begun to store this one; that
    the chip latches "next field" at the window start rather than at the
    vertical sync is not documented (modeled). This is how a driver that
-   re-arms the one-shot from its CAP0_ONESHOT_INT handler gets every
-   field: the interrupt comes when the unit finishes a field (Video
-   Capture: Interrupt and data transfer), and the handler runs in the
-   vertical blanking before the next field's window opens (modeled).
-   Only a unit enabled before the write does this; a write that sets
-   CAPx_EN and TRIGGER_W together waits for the next field (modeled).
-   In continuous mode the trigger intercepts the field the
+   re-arms the one-shot from its CAP0_ONESHOT_INT handler loses no
+   field it can take: the interrupt comes when the unit finishes a
+   field (Video Capture: Interrupt and data transfer), and the handler
+   runs in the vertical blanking before the next field's window opens
+   (modeled). In one-shot input mode the field must also have the
+   START_FIELD parity (see vcap_start), so such a driver gets one field
+   per frame. Only a unit enabled before the write does this; a write
+   that sets CAPx_EN and TRIGGER_W together waits for the next field
+   (modeled). In continuous mode the trigger intercepts the field the
    continuous buffers were about to get (Video Capture: Host triggered
    video capture), and the sequence stays advanced past it, as when the
    trigger comes before the field (modeled). Called with the mutex
@@ -554,6 +575,8 @@ vcap_trigger_now(rage128_t *dev, rage128_vcap_t *vc, int u)
     ln = &vc->lane[lane];
     if (!ln->has_field || vcap_window_open(ln, un->reg[SLOT_V_WINDOW] & 0xfffu)
         || !vcap_takes(un, u, cfg, &ln->field))
+        return;
+    if (!vcap_oneshot_takes(cfg, ln->field.odd))
         return;
     if (un->busy) {
         un->cur_buf = un->was_cur_buf;
@@ -857,7 +880,8 @@ rage128_vcap_reg_read(rage128_t *dev, uint32_t off, uint32_t *val)
    capture next field/frame"); written as 0 it has no effect
    (Multimedia Registers: CAP0_TRIG_CNTL); with the unit already
    enabled, a field whose capture window has not opened yet is that
-   next field (see vcap_trigger_now). The supplement's sample code
+   next field (see vcap_trigger_now); in one-shot input mode the next
+   field of the START_FIELD parity (see vcap_start). The supplement's sample code
    programs CAPx_ONESHOT_BUF_OFFSET even for continuous capture, "otherwise
    enabling TRIG_CNTL will write to this buffer pointer as well" (Video
    Capture: Continuous video capture), and GATOS enables continuous

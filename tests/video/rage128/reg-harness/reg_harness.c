@@ -20355,11 +20355,12 @@ vectors_vcap(rage128_t *dev)
                vcap_rows_ok(dev, VCAP_FB, 64, 4, 1, 0, 0, 32, 0, 1));
     wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
 
-    /* 12: one-shot only: TRIGGER_W written once the field on the port
-       has reached the window (line 22 here, 2 ms after its vertical
-       sync) reads pending, then in progress for the next field, then
-       complete; the field lands in the one-shot buffer with ONESHOT_INT
-       (bit 6); later fields store nothing */
+    /* 12: one-shot only, START_FIELD odd: TRIGGER_W written once the
+       odd field on the port has reached the window (line 22 here, 2 ms
+       after its vertical sync) reads pending; the even field after it
+       leaves the trigger pending, the next odd field reads in progress,
+       then complete; that field lands in the one-shot buffer with
+       ONESHOT_INT (bit 6); later fields store nothing */
     vcap_src_init();
     vcap_setup(dev, 0, 0);
     wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
@@ -20372,62 +20373,76 @@ vectors_vcap(rage128_t *dev)
     vcap_tick(dev, 1);
     b = rd(dev, RAGE128_CAP0_TRIG_CNTL) & 3u;
     vcap_tick(dev, 1);
+    b |= (rd(dev, RAGE128_CAP0_TRIG_CNTL) & 3u) << 4;
+    vcap_tick(dev, 1);
     c = rd(dev, RAGE128_CAP0_TRIG_CNTL) & 3u;
     d = (uint32_t) vcap_holds(dev, 4);
-    printf("vcap: one-shot: trigger %u -> %u -> %u, field %d, status %08x\n", a, b, c, (int) d,
+    printf("vcap: one-shot: trigger %u -> %02x -> %u, field %d, status %08x\n", a, b, c, (int) d,
            rd(dev, RAGE128_CAP_INT_STATUS));
-    check_true("vcap: TRIGGER_R pending, in progress, complete", a == 1 && b == 2 && c == 0);
-    check_true("vcap: one-shot takes the next field, even here", d == 0);
+    check_true("vcap: TRIGGER_R pending, pending over the even field, in progress, complete",
+               a == 1 && b == 0x21 && c == 0);
+    check_true("vcap: one-shot takes the next field of the START_FIELD parity", d == 1);
     check32("vcap: ONESHOT_INT", rd(dev, RAGE128_CAP_INT_STATUS), 0x00000040);
     memset(dev->svga.vram + VCAP_FB + 0x4000, VCAP_MARK, 0x1000);
     vcap_tick(dev, 3);
     check_true("vcap: one-shot does not repeat", vcap_untouched(dev, VCAP_FB, 0x5000));
     wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
 
-    /* 12b: one-shot re-armed right after each field boundary, as a
+    /* 12b: one-shot only, re-armed right after each completion, as a
        driver does from its ONESHOT_INT handler: the field on the port
-       has not reached its window yet, so the trigger takes that field at
-       once (in progress), and successive one-shots alternate odd and
-       even; CAP0_BUF_STATUS CAP0_CUR_FIELD (bit 6) and CAP0_PRE_FIELD
-       (bit 4) name the field just captured. Once that field completes and its
-       interrupt is acknowledged, a trigger 1 ms into the next field
-       (line 15) still takes the field; with the window moved up to line
-       10, the same trigger waits for the next field. */
-    {
-        int      h[3];
-        uint32_t st[3], tr;
+       has not reached its window yet, so a trigger takes it at once (in
+       progress) when it has the START_FIELD parity and otherwise waits
+       for the next field. Over 12 fields the re-armed one-shot completes
+       6 times, every second field, all of the START_FIELD parity, and
+       CAP0_BUF_STATUS CAP0_CUR_FIELD (bit 6) and CAP0_PRE_FIELD (bit 4)
+       name that field: odd with START_FIELD odd, even with START_FIELD
+       even. Then, on a fresh unit, a trigger 1 ms into the odd field on
+       the port (line 15) still takes it; once that field is done and its
+       interrupt acknowledged, the same trigger 1 ms into the next odd
+       field waits with the window moved up to line 10. */
+    for (int sf = 0; sf < 2; sf++) {
+        uint32_t cfg = sf ? RAGE128_CAP_START_FIELD_EVEN : 0;
+        int      done = 0, wrong = 0, st_bad = 0;
 
         vcap_src_init();
-        vcap_setup(dev, 0, 0);
+        vcap_setup(dev, 0, cfg);
         wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
         vcap_tick(dev, 1);
-        for (int k = 0; k < 3; k++) {
-            wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN | RAGE128_CAP_TRIGGER);
-            tr = rd(dev, RAGE128_CAP0_TRIG_CNTL) & 3u;
+        wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN | RAGE128_CAP_TRIGGER);
+        for (int k = 0; k < 12; k++) {
             vcap_tick(dev, 1);
-            h[k]  = vcap_holds(dev, 4) | (tr == 2 ? 0 : 0x10);
-            st[k] = rd(dev, RAGE128_CAP0_BUF_STATUS) & 0x50u;
+            if (!(rd(dev, RAGE128_CAP_INT_STATUS) & 0x40))
+                continue;
+            done++;
+            wrong += vcap_holds(dev, 4) != !sf;
+            st_bad += (rd(dev, RAGE128_CAP0_BUF_STATUS) & 0x50u) != (sf ? 0u : 0x50u);
+            memset(dev->svga.vram + VCAP_FB + 0x4000, VCAP_MARK, 0x1000);
             wr(dev, RAGE128_CAP_INT_STATUS, 0x40);
+            wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN | RAGE128_CAP_TRIGGER);
         }
-        vcap_tick(dev, 1);
-        wr(dev, RAGE128_CAP_INT_STATUS, 0x40);
-        tsc += 1000 * (TIMER_USEC >> 32);
-        wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN | RAGE128_CAP_TRIGGER);
-        a = rd(dev, RAGE128_CAP0_TRIG_CNTL) & 3u;
-        vcap_tick(dev, 1);
-        wr(dev, RAGE128_CAP0_V_WINDOW, (13u << 16) | 10u);
-        tsc += 1000 * (TIMER_USEC >> 32);
-        wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN | RAGE128_CAP_TRIGGER);
-        b = rd(dev, RAGE128_CAP0_TRIG_CNTL) & 3u;
-        printf("vcap: re-armed one-shot: fields %x %x %x, BUF_STATUS %02x %02x %02x, at line 15: "
-               "%u, past the window: %u\n", h[0], h[1], h[2], st[0], st[1], st[2], a, b);
-        check_true("vcap: a trigger before the window takes the field on the port",
-                   h[0] == 1 && h[1] == 0 && h[2] == 1);
-        check_true("vcap: BUF_STATUS fields follow the one-shot field",
-                   st[0] == 0x50 && st[1] == 0 && st[2] == 0x50);
-        check_true("vcap: the window start decides", a == 2 && b == 1);
+        printf("vcap: re-armed one-shot, START_FIELD %s: %d done, %d wrong field, "
+               "%d wrong BUF_STATUS\n", sf ? "even" : "odd", done, wrong, st_bad);
+        check_true(sf ? "vcap: re-armed one-shot, START_FIELD even: one even field per frame"
+                      : "vcap: re-armed one-shot, START_FIELD odd: one odd field per frame",
+                   done == 6 && wrong == 0 && st_bad == 0);
         wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
     }
+    vcap_src_init();
+    vcap_setup(dev, 0, 0);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+    vcap_tick(dev, 1);
+    tsc += 1000 * (TIMER_USEC >> 32);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN | RAGE128_CAP_TRIGGER);
+    a = rd(dev, RAGE128_CAP0_TRIG_CNTL) & 3u;
+    vcap_tick(dev, 2);
+    wr(dev, RAGE128_CAP_INT_STATUS, 0x40);
+    wr(dev, RAGE128_CAP0_V_WINDOW, (13u << 16) | 10u);
+    tsc += 1000 * (TIMER_USEC >> 32);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN | RAGE128_CAP_TRIGGER);
+    b = rd(dev, RAGE128_CAP0_TRIG_CNTL) & 3u;
+    printf("vcap: one-shot trigger at line 15: %u, past the window: %u\n", a, b);
+    check_true("vcap: the window start decides", a == 2 && b == 1);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
 
     /* 13: TRIGGER_W with CAPx_EN in continuous mode: the first odd field
        goes to the one-shot buffer, the next odd one to BUF0 */
