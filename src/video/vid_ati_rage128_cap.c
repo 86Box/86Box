@@ -32,16 +32,17 @@
  *          storage that reads back what the guide allows.
  *
  *          The model covers the buffer types and modes, the capture
- *          windows, one-shot capture of a field, VBI capture, the YVYU422
- *          and VYUY422 packings with signed chroma, CAPx_BUF_STATUS and
- *          the interrupts. A unit set to downscale, decimate or mirror,
- *          or to take a one-shot frame, or set to a 16-bit port, captures
- *          nothing: those paths are not modeled. ANC capture is not
- *          modeled either; its registers are storage. Further fields
- *          are stored and read back but change nothing: in CAPx_CONFIG,
- *          CAPx_SOFT_PULL_DOWN_EN, CAPx_VIP_EXTEND_FLAG_EN, FAKE_FIELD_EN
- *          and CAPx_FIELD_START_LINE_DIFF; CAPx_XSHARPNESS, whose filter
- *          is not modeled at any level; CAPx_VIDEO_SYNC_TEST; and
+ *          windows, one-shot capture of a field, VBI capture, mirroring,
+ *          the YVYU422 and VYUY422 packings with signed chroma,
+ *          CAPx_BUF_STATUS and the interrupts. A unit set to downscale or
+ *          decimate, or to take a one-shot frame, or set to a 16-bit
+ *          port, captures nothing: those paths are not modeled. ANC
+ *          capture is not modeled either; its registers are storage.
+ *          Further fields are stored and read back but change nothing:
+ *          in CAPx_CONFIG, CAPx_SOFT_PULL_DOWN_EN,
+ *          CAPx_VIP_EXTEND_FLAG_EN, FAKE_FIELD_EN and
+ *          CAPx_FIELD_START_LINE_DIFF; CAPx_XSHARPNESS, whose filter is
+ *          not modeled at any level; CAPx_VIDEO_SYNC_TEST; and
  *          VID_BUFFER_CONTROL.
  *
  *          Relevant literature:
@@ -255,6 +256,7 @@ typedef struct vcap_job_t {
     uint32_t             v_start, v_end;
     uint32_t             h_start, h_width;
     uint32_t             config;
+    int                  mirror;  /* store the window right to left */
     rage128_vcap_field_t field;
 } vcap_job_t;
 
@@ -414,8 +416,8 @@ vcap_int_refresh(rage128_t *dev, const rage128_vcap_t *vc)
 /* Whether a unit can store field f at all: it decodes the stream
    format CAPx_STREAM_FORMAT names (Video Capture: Video stream format),
    and set to another format it finds no picture in the decoder's bytes;
-   the scaler, the decimator and mirroring are not modeled, and a unit
-   set to use them captures nothing. */
+   the scaler and the decimator are not modeled, and a unit set to use
+   them captures nothing. */
 static int
 vcap_takes(vcap_unit_t *un, int u, uint32_t cfg, const rage128_vcap_field_t *f)
 {
@@ -425,11 +427,24 @@ vcap_takes(vcap_unit_t *un, int u, uint32_t cfg, const rage128_vcap_field_t *f)
         vcap_log_once(un, u, LOG_SCALE, "downscaling or decimation");
         return 0;
     }
-    if (cfg & (RAGE128_CAP_MIRROR_EN | RAGE128_CAP_ONESHOT_MIRROR_EN)) {
-        vcap_log_once(un, u, LOG_MIRROR, "mirroring");
-        return 0;
-    }
     return 1;
+}
+
+/* Whether a target refuses the field because it would mirror a window
+   that starts inside a pixel pair. Mirroring is modeled for a window
+   that starts on a pair, CAPx_H_START a multiple of 4 (see
+   vcap_store_rows); for one that starts inside a pair, which chroma the
+   mirrored pixels take is not documented, so a target whose mirror bit
+   is set, CAPx_ONESHOT_MIRROR_EN for the one-shot buffer and
+   CAPx_MIRROR_EN for the continuous buffers, captures nothing there. */
+static int
+vcap_mirror_refuses(vcap_unit_t *un, int u, uint32_t cfg, uint32_t bit)
+{
+    if ((cfg & bit) && (un->reg[SLOT_H_WINDOW] & 3u)) {
+        vcap_log_once(un, u, LOG_MIRROR, "mirroring of a window that starts inside a pixel pair");
+        return 1;
+    }
+    return 0;
 }
 
 /* Whether a pending field one-shot takes a field of this parity: in
@@ -475,7 +490,11 @@ vcap_oneshot_takes(uint32_t cfg, int odd)
    not get: it is intercepted (Video Capture: Host triggered video
    capture). The model advances the sequence past it, so the field after
    it lands where it would have without the trigger (modeled). A
-   one-shot frame is not modeled: the trigger stays pending. */
+   one-shot frame is not modeled: the trigger stays pending. A target
+   that would mirror a window starting inside a pixel pair takes no
+   field: the trigger stays pending, or the continuous buffers take
+   nothing and their sequence does not advance (see
+   vcap_mirror_refuses). */
 static void
 vcap_start(rage128_t *dev, rage128_vcap_t *vc, int u, int lane, const rage128_vcap_field_t *f)
 {
@@ -519,12 +538,14 @@ vcap_start(rage128_t *dev, rage128_vcap_t *vc, int u, int lane, const rage128_vc
     if (un->trig == TRIG_PENDING) {
         if (cfg & RAGE128_CAP_ONESHOT_FRAME)
             vcap_log_once(un, u, LOG_FRAME1, "one-shot frame capture");
-        else if (vcap_oneshot_takes(cfg, f->odd)) {
+        else if (vcap_oneshot_takes(cfg, f->odd)
+                 && !vcap_mirror_refuses(un, u, cfg, RAGE128_CAP_ONESHOT_MIRROR_EN)) {
             target   = TARGET_ONESHOT;
             un->trig = TRIG_IN_PROGRESS;
         }
     }
-    if (cfg & RAGE128_CAP_INPUT_CONTINUOUS) {
+    if ((cfg & RAGE128_CAP_INPUT_CONTINUOUS)
+        && !vcap_mirror_refuses(un, u, cfg, RAGE128_CAP_MIRROR_EN)) {
         n = vcap_sequence(cfg, &seq);
         if (!n)
             vcap_log_once(un, u, LOG_TABLE, "a buffer type and mode outside the buffer table");
@@ -615,7 +636,8 @@ vcap_trigger_now(rage128_t *dev, rage128_vcap_t *vc, int u)
     if (!ln->has_field || vcap_window_open(ln, un->reg[SLOT_V_WINDOW] & 0xfffu)
         || !vcap_takes(un, u, cfg, &ln->field))
         return;
-    if (!vcap_oneshot_takes(cfg, ln->field.odd))
+    if (!vcap_oneshot_takes(cfg, ln->field.odd)
+        || vcap_mirror_refuses(un, u, cfg, RAGE128_CAP_ONESHOT_MIRROR_EN))
         return;
     if (un->busy) {
         un->cur_buf = un->was_cur_buf;
@@ -629,7 +651,10 @@ vcap_trigger_now(rage128_t *dev, rage128_vcap_t *vc, int u)
 }
 
 /* Take what storing a unit's finished field needs from its registers:
-   the field goes where the registers point when it ends. */
+   the field goes where the registers point when it ends. The one-shot
+   buffer is mirrored with CAPx_ONESHOT_MIRROR_EN and the continuous
+   buffers with CAPx_MIRROR_EN (Video Capture: Hardware mirroring;
+   Multimedia Registers: CAP0_CONFIG). */
 static void
 vcap_job(const rage128_vcap_t *vc, int u, const rage128_vcap_field_t *f, vcap_job_t *j)
 {
@@ -645,6 +670,9 @@ vcap_job(const rage128_vcap_t *vc, int u, const rage128_vcap_field_t *f, vcap_jo
     j->h_start = un->reg[SLOT_H_WINDOW] & 0xfffu;
     j->h_width = un->reg[SLOT_H_WINDOW] >> 16;
     j->config  = un->reg[SLOT_CONFIG];
+    j->mirror  = !!(j->config
+                   & (un->target == TARGET_ONESHOT ? RAGE128_CAP_ONESHOT_MIRROR_EN
+                                                   : RAGE128_CAP_MIRROR_EN));
     j->field   = *f;
 }
 
@@ -675,7 +703,22 @@ vcap_job(const rage128_vcap_t *vc, int u, const rage128_vcap_field_t *f, vcap_jo
    as sent (modeled). ATI's Win98 WDM capture driver puts
    the Bt829 in VBI line output mode and programs the video window over
    lines 0 to 19 with a 1600-byte pitch, the width of a raw VBI line, so
-   it takes the video window to store VBI lines. */
+   it takes the video window to store VBI lines.
+
+   A mirrored window holds the picture right to left (Video Capture:
+   Hardware mirroring): pixel x of a window W bytes wide, W / 2 pixels,
+   goes to pixel W / 2 - 1 - x of the buffer line. CAPx_H_WIDTH is a
+   whole number of 4-byte groups, two pixels that share one chroma pair
+   (Multimedia Registers: CAP0_H_WINDOW, bits 1:0 hardwired to zero), so
+   the groups change places end for end and the two luma bytes of each
+   group swap, while the chroma pair stays with its two pixels (modeled:
+   the guides do not say how the shared chroma pair is placed). A line
+   that ends inside the window fills the mirrored places of its whole
+   groups, at the right end of the buffer line, and leaves the rest of
+   the window unwritten; a part group at its end is not stored, since
+   its pair is not complete (modeled). A window whose CAPx_H_START moves
+   inside a pixel pair during the field stores nothing (modeled; see
+   vcap_mirror_refuses). */
 static void
 vcap_store_rows(rage128_t *dev, const vcap_job_t *j, long first_line, int lines, int line_bytes,
                 int stride, const uint8_t *data)
@@ -683,6 +726,8 @@ vcap_store_rows(rage128_t *dev, const vcap_job_t *j, long first_line, int lines,
     int     yuy2 = !!(j->config & RAGE128_CAP_VIDEO_IN_VYUY422);
     uint8_t sgn  = (j->config & RAGE128_CAP_SIGNED_UV) ? 0x80 : 0x00;
     uint8_t line[VCAP_LINE_MAX];
+    uint8_t mir[0x1000];         /* the widest window, CAPx_H_WIDTH 0xffc */
+    int     luma = yuy2 ? 0 : 1; /* first luma byte of a group in memory */
     int     nb   = line_bytes;
 
     if (!data || lines <= 0 || nb <= 0)
@@ -718,7 +763,25 @@ vcap_store_rows(rage128_t *dev, const vcap_job_t *j, long first_line, int lines,
         w = j->h_width;
         if (w > (uint32_t) nb - j->h_start)
             w = (uint32_t) nb - j->h_start;
-        if (w)
+        if (j->mirror) {
+            uint32_t full = j->h_width, ng = w / 4u;
+
+            if (j->h_start & 3u)
+                continue;
+            for (uint32_t g = 0; g < ng; g++) {
+                const uint8_t *s = line + j->h_start + 4u * g;
+                uint8_t       *d = mir + full - 4u - 4u * g;
+
+                d[luma]           = s[luma + 2]; /* the pair's two pixels swap */
+                d[luma + 2]       = s[luma];
+                d[luma ^ 1]       = s[luma ^ 1]; /* its chroma stays */
+                d[(luma ^ 1) + 2] = s[(luma ^ 1) + 2];
+            }
+            if (ng)
+                vcap_vram_store(dev, j->base + (uint32_t) (ln - j->v_start) * j->pitch
+                                         + full - 4u * ng,
+                                mir + full - 4u * ng, 4u * ng);
+        } else if (w)
             vcap_vram_store(dev, j->base + (uint32_t) (ln - j->v_start) * j->pitch,
                             line + j->h_start, w);
     }

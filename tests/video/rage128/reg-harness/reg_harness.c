@@ -20128,6 +20128,27 @@ vcap_holds(rage128_t *dev, int ptr)
     return -1;
 }
 
+/* 1 when rows [0, nrows) of a buffer hold field rows r0.. of the given
+   parity mirrored (Video Capture: Hardware mirroring) over a window
+   width bytes wide from stream byte h0: buffer group g holds stream
+   group width / 4 - 1 - g with its two luma bytes swapped. */
+static int
+vcap_mirror_ok(rage128_t *dev, uint32_t base, uint32_t pitch, int nrows, int odd, int r0,
+               int h0, int width, int yuy2, int sgn)
+{
+    for (int r = 0; r < nrows; r++)
+        for (int j = 0; j < width; j++) {
+            int k  = j & 3;
+            int kl = yuy2 ? !(k & 1) : (k & 1); /* luma byte in memory */
+            int sj = 4 * (width / 4 - 1 - j / 4) + (kl ? k ^ 2 : k);
+
+            if (dev->svga.vram[base + (uint32_t) r * pitch + (uint32_t) j]
+                != vcap_want(odd, r0 + r, h0 + sj, yuy2, sgn))
+                return 0;
+        }
+    return 1;
+}
+
 /* Run n fields of a continuous capture on unit 0 and report which
    field each buffer got last, as a string "b0 b1 b2 b3": o, e or -. */
 static void
@@ -20562,13 +20583,12 @@ vectors_vcap(rage128_t *dev)
     wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
 
     /* 19: paths the model does not cover capture nothing: horizontal
-       decimation by 2, the downscaler at 2:1, mirroring */
+       decimation by 2, the downscaler at 2:1 */
     {
-        static const uint32_t cfgs[3] = { 1u << 19 | RAGE128_CAP_HDWNS_DEC, 0,
-                                         RAGE128_CAP_MIRROR_EN };
+        static const uint32_t cfgs[2] = { 1u << 19 | RAGE128_CAP_HDWNS_DEC, 0 };
         int                   ok      = 1;
 
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < 2; i++) {
             vcap_src_init();
             vcap_setup(dev, 0, RAGE128_CAP_INPUT_CONTINUOUS);
             wr(dev, RAGE128_CAP0_CONFIG, rd(dev, RAGE128_CAP0_CONFIG) | cfgs[i]);
@@ -20582,7 +20602,7 @@ vectors_vcap(rage128_t *dev)
             wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
             wr(dev, RAGE128_CAP0_DWNSC_XRATIO, RAGE128_CAP_XRATIO_DEFAULT);
         }
-        check_true("vcap: scaling and mirroring capture nothing", ok);
+        check_true("vcap: scaling captures nothing", ok);
         /* the downscaler at 1:1, as the supplement's sample sets it,
            captures */
         vcap_src_init();
@@ -20593,6 +20613,122 @@ vectors_vcap(rage128_t *dev)
         vcap_tick(dev, 2);
         check_true("vcap: downscaler at 1:1 captures",
                    vcap_rows_ok(dev, VCAP_FB, 64, 4, 1, 0, 0, 32, 1, 0));
+        wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+    }
+
+    /* 19b: mirroring (Video Capture: Hardware mirroring). CAPx_MIRROR_EN
+       stores the continuous buffers right to left: in BUF0 row 0, the
+       VYUY422 groups of stream groups 7 down to 0 with the luma bytes
+       swapped, 9f 9c 9d 9e first and 83 80 81 82 last; YVYU422 with
+       signed chroma keeps that order, Cb Y1 Cr Y0, 1c 9f 1e 9d first. */
+    {
+        const uint8_t *m = dev->svga.vram + VCAP_FB;
+
+        vcap_src_init();
+        vcap_setup(dev, 0, RAGE128_CAP_INPUT_CONTINUOUS | RAGE128_CAP_MIRROR_EN);
+        wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+        vcap_tick(dev, 2);
+        printf("vcap: mirror VYUY422 row 0: %02x %02x %02x %02x .. %02x %02x %02x %02x\n", m[0],
+               m[1], m[2], m[3], m[28], m[29], m[30], m[31]);
+        check_true("vcap: MIRROR_EN stores the continuous field right to left",
+                   vcap_mirror_ok(dev, VCAP_FB, 64, 4, 1, 0, 0, 32, 1, 0)
+                       && vcap_untouched(dev, VCAP_FB + 32, 32));
+        wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+
+        vcap_src_init();
+        vcap_setup(dev, 0, 0);
+        wr(dev, RAGE128_CAP0_CONFIG, RAGE128_CAP_INPUT_CONTINUOUS | RAGE128_CAP_MIRROR_EN
+                                         | RAGE128_CAP_SIGNED_UV);
+        wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+        vcap_tick(dev, 2);
+        printf("vcap: mirror YVYU422 signed row 0: %02x %02x %02x %02x\n", m[0], m[1], m[2], m[3]);
+        check_true("vcap: mirroring with YVYU422 and signed chroma",
+                   vcap_mirror_ok(dev, VCAP_FB, 64, 4, 1, 0, 0, 32, 0, 1));
+        wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+    }
+
+    /* 19c: each mirror bit acts on its own target. A trigger written with
+       CAPx_EN in continuous mode sends the first odd field to the
+       one-shot buffer and the next to BUF0 (as in 13): with MIRROR_EN
+       only, BUF0 is mirrored and the one-shot buffer is not; with
+       ONESHOT_MIRROR_EN only, the other way round. */
+    for (int i = 0; i < 2; i++) {
+        uint32_t bit = i ? RAGE128_CAP_ONESHOT_MIRROR_EN : RAGE128_CAP_MIRROR_EN;
+        int      os, b0;
+
+        vcap_src_init();
+        vcap_setup(dev, 0, RAGE128_CAP_INPUT_CONTINUOUS | bit);
+        wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN | RAGE128_CAP_TRIGGER);
+        vcap_tick(dev, 4);
+        os = i ? vcap_mirror_ok(dev, VCAP_FB + 0x4000, 64, 4, 1, 0, 0, 32, 1, 0)
+               : vcap_rows_ok(dev, VCAP_FB + 0x4000, 64, 4, 1, 0, 0, 32, 1, 0);
+        b0 = i ? vcap_rows_ok(dev, VCAP_FB, 64, 4, 1, 0, 0, 32, 1, 0)
+               : vcap_mirror_ok(dev, VCAP_FB, 64, 4, 1, 0, 0, 32, 1, 0);
+        printf("vcap: %s: one-shot %s %d, BUF0 %s %d, status %08x\n",
+               i ? "ONESHOT_MIRROR_EN" : "MIRROR_EN", i ? "mirrored" : "plain", os,
+               i ? "plain" : "mirrored", b0, rd(dev, RAGE128_CAP_INT_STATUS));
+        check_true(i ? "vcap: ONESHOT_MIRROR_EN mirrors the one-shot buffer only"
+                     : "vcap: MIRROR_EN mirrors the continuous buffers only",
+                   os && b0 && rd(dev, RAGE128_CAP_INT_STATUS) == 0x41u);
+        wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+    }
+
+    /* 19d: a window past the end of the decoder's 64-byte line, bytes
+       48-79: the 16 bytes the line has, stream groups 48-63 mirrored,
+       land at buffer bytes 16-31 (bf bc bd be first), bytes 0-15 stay
+       unwritten. A window that starts inside a pixel pair, H_START 2,
+       captures nothing into a target whose mirror bit is set: MIRROR_EN
+       in continuous mode stores nothing and raises nothing, and a
+       trigger with ONESHOT_MIRROR_EN stays pending; with
+       ONESHOT_MIRROR_EN only, the continuous BUF0 still takes the field
+       unmirrored from stream byte 2. */
+    {
+        const uint8_t *m = dev->svga.vram + VCAP_FB;
+        int            short_ok, odd_ok;
+
+        vcap_src_init();
+        vcap_setup(dev, 0, RAGE128_CAP_INPUT_CONTINUOUS | RAGE128_CAP_MIRROR_EN);
+        wr(dev, RAGE128_CAP0_H_WINDOW, (32u << 16) | 48u);
+        wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+        vcap_tick(dev, 2);
+        printf("vcap: mirror short line row 0: %02x .. %02x | %02x %02x %02x %02x\n", m[0], m[15],
+               m[16], m[17], m[18], m[19]);
+        short_ok = vcap_mirror_ok(dev, VCAP_FB + 16, 64, 4, 1, 0, 48, 16, 1, 0);
+        for (int r = 0; r < 4; r++)
+            short_ok &= vcap_untouched(dev, VCAP_FB + 64u * (uint32_t) r, 16);
+        check_true("vcap: mirrored window past the line end fills its right end", short_ok);
+        wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+
+        vcap_src_init();
+        vcap_setup(dev, 0, RAGE128_CAP_INPUT_CONTINUOUS | RAGE128_CAP_MIRROR_EN);
+        wr(dev, RAGE128_CAP0_H_WINDOW, (32u << 16) | 2u);
+        wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+        vcap_tick(dev, 3);
+        odd_ok = vcap_untouched(dev, VCAP_FB, 0x5000) && rd(dev, RAGE128_CAP_INT_STATUS) == 0;
+        check_true("vcap: MIRROR_EN with a window inside a pixel pair: continuous captures nothing",
+                   odd_ok);
+        wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+
+        vcap_src_init();
+        vcap_setup(dev, 0, RAGE128_CAP_ONESHOT_MIRROR_EN);
+        wr(dev, RAGE128_CAP0_H_WINDOW, (32u << 16) | 2u);
+        wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN | RAGE128_CAP_TRIGGER);
+        vcap_tick(dev, 3);
+        odd_ok = vcap_untouched(dev, VCAP_FB, 0x5000) && rd(dev, RAGE128_CAP_INT_STATUS) == 0
+            && (rd(dev, RAGE128_CAP0_TRIG_CNTL) & 3u) == 1;
+        check_true("vcap: ONESHOT_MIRROR_EN with a window inside a pixel pair: trigger stays pending",
+                   odd_ok);
+        wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+
+        vcap_src_init();
+        vcap_setup(dev, 0, RAGE128_CAP_INPUT_CONTINUOUS | RAGE128_CAP_ONESHOT_MIRROR_EN);
+        wr(dev, RAGE128_CAP0_H_WINDOW, (32u << 16) | 2u);
+        wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+        vcap_tick(dev, 2);
+        odd_ok = vcap_rows_ok(dev, VCAP_FB, 64, 4, 1, 0, 2, 32, 1, 0)
+            && rd(dev, RAGE128_CAP_INT_STATUS) == 0x01u;
+        check_true("vcap: ONESHOT_MIRROR_EN only: continuous BUF0 inside a pixel pair stores plain",
+                   odd_ok);
         wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
     }
 
@@ -20748,7 +20884,7 @@ vectors_vcap(rage128_t *dev)
     check_true("vcap: an empty VBI window still raises VBI0 and VBI1", a == 0x30u && b);
     check_true("vcap: CAPx_VBI_EN clear: no VBI capture", c == 0);
     check_true("vcap: clearing CAPx_EN drops the VBI capture", d == 0);
-    /* 24b: a unit set to mirror captures no video but still its VBI */
+    /* 24b: mirroring leaves VBI capture running */
     wr(dev, RAGE128_CAP0_CONFIG, rd(dev, RAGE128_CAP0_CONFIG) | RAGE128_CAP_MIRROR_EN);
     wr(dev, RAGE128_CAP_INT_STATUS, 0xffffffff);
     wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
