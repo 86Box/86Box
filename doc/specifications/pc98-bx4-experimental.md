@@ -114,6 +114,9 @@ bank 1.
 
 ### Built-in PCM sound
 
+The device is described in detail in
+[`pc98-builtin-pcm.md`](pc98-builtin-pcm.md).
+
 SETUP's "Sound" item is the board's built-in Windows Sound System codec
 (`pc98_pcm_internal`, the machines' onboard sound), not an FM board. NEC's
 port decoder sits at 0C24h (control) with 0C2Bh/0C2Dh: bits 3-0 of 0C24h pick
