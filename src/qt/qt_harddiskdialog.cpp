@@ -76,14 +76,14 @@ HarddiskDialog::HarddiskDialog(bool existing, QWidget *parent)
         ui->comboBoxBus->setCurrentIndex(ideIndex);
 
     model = ui->comboBoxType->model();
-    for (int i = 0; i < 127; i++) {
+    for (int i = 0; i < HDD_TABLE_COUNT; i++) {
         uint64_t size    = ((uint64_t) hdd_table[i][0]) * hdd_table[i][1] * hdd_table[i][2];
         uint32_t size_mb = size >> 11LL;
         QString  text    = tr("%1 MB (CHS: %2, %3, %4)").arg(size_mb).arg(hdd_table[i][0]).arg(hdd_table[i][1]).arg(hdd_table[i][2]);
         Models::AddEntry(model, text, i);
     }
-    Models::AddEntry(model, tr("Custom…"), 127);
-    Models::AddEntry(model, tr("Custom (large)…"), 128);
+    Models::AddEntry(model, tr("Custom…"), HDD_TABLE_COUNT);
+    Models::AddEntry(model, tr("Custom (large)…"), HDD_TABLE_COUNT + 1);
 
     ui->lineEditSize->setValidator(new QIntValidator());
     ui->buttonBox->button(QDialogButtonBox::Ok)->setEnabled(false);
@@ -360,13 +360,13 @@ HarddiskDialog::onCreateNewFile()
 void
 HarddiskDialog::recalcSelection()
 {
-    int selection = 127;
-    for (int i = 0; i < 127; i++) {
+    int selection = HDD_TABLE_COUNT;
+    for (int i = 0; i < HDD_TABLE_COUNT; i++) {
         if ((cylinders_ == hdd_table[i][0]) && (heads_ == hdd_table[i][1]) && (sectors_ == hdd_table[i][2]))
             selection = i;
     }
-    if ((selection == 127) && (heads_ == 16) && (sectors_ == 63)) {
-        selection = 128;
+    if ((selection == HDD_TABLE_COUNT) && (heads_ == 16) && (sectors_ == 63)) {
+        selection = HDD_TABLE_COUNT + 1;
     }
     ui->comboBoxType->setCurrentIndex(selection);
 }
@@ -541,7 +541,7 @@ HarddiskDialog::on_comboBoxBus_currentIndexChanged(int index)
                 /* Start new PC-9801-27 media with its 5 MB user geometry.
                  * A SASI HDI stores 256-byte sectors and travels between
                  * emulators without a private 512-byte translation. */
-                ui->comboBoxType->setCurrentIndex(127);
+                ui->comboBoxType->setCurrentIndex(HDD_TABLE_COUNT);
                 cylinders_ = 153;
                 heads_     = 4;
                 sectors_   = 33;
@@ -748,7 +748,7 @@ HarddiskDialog::on_comboBoxType_currentIndexChanged(int index)
         return;
     }
 
-    if ((index != 127) && (index != 128)) {
+    if ((index != HDD_TABLE_COUNT) && (index != HDD_TABLE_COUNT + 1)) {
         cylinders_ = hdd_table[index][0];
         heads_     = hdd_table[index][1];
         sectors_   = hdd_table[index][2];
@@ -756,7 +756,7 @@ HarddiskDialog::on_comboBoxType_currentIndexChanged(int index)
         ui->lineEditHeads->setText(QString::number(heads_));
         ui->lineEditSectors->setText(QString::number(sectors_));
         recalcSize();
-    } else if (index == 128) {
+    } else if (index == HDD_TABLE_COUNT + 1) {
         heads_   = 16;
         sectors_ = 63;
         ui->lineEditHeads->setText(QString::number(heads_));
