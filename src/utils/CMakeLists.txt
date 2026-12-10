@@ -28,6 +28,10 @@ add_library(utils OBJECT
     log.c
     media_archive.c
     random.c
+
+
+    # Video helpers (NV3)
+    video/video_rop.c
 )
 
 # Media mounted from archives are read through the system libarchive.
