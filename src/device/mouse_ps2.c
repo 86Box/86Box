@@ -246,7 +246,6 @@ ps2_write(void *priv)
                 mouse_ps2_log("%s: Set stream\n", dev->name);
                 dev->flags &= ~FLAG_CTRLDAT;
                 dev->mode = (dev->mode & ~MODE_MASK) | MODE_STREAM;
-                mouse_scan = 1;
                 kbc_at_dev_queue_add(dev, 0xfa, 0); /* ACK for command byte */
                 break;
 
@@ -273,7 +272,6 @@ ps2_write(void *priv)
                 mouse_ps2_log("%s: Set remote\n", dev->name);
                 dev->flags &= ~FLAG_CTRLDAT;
                 dev->mode = (dev->mode & ~MODE_MASK) | MODE_REMOTE;
-                mouse_scan = 1;
                 kbc_at_dev_queue_add(dev, 0xfa, 0); /* ACK for command byte */
                 break;
 
