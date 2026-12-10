@@ -2753,7 +2753,7 @@ tc90x_pci_write(int func, int addr, UNUSED(int len), uint8_t val, void *priv)
 /* Card init */
 
 static void *
-tc90x_init(UNUSED(const device_t *info))
+tc90x_init(const device_t *info)
 {
     tc90x_t *dev = (tc90x_t *) calloc(1, sizeof(tc90x_t));
     int      mac;
@@ -2791,7 +2791,7 @@ tc90x_init(UNUSED(const device_t *info))
     timer_add(&dev->engine_timer, tc90x_engine, dev, 0);
     timer_add(&dev->countdown_timer, tc90x_countdown_expired, dev, 0);
 
-    pci_add_card(PCI_ADD_NORMAL, tc90x_pci_read, tc90x_pci_write, dev, &dev->pci_slot);
+    pci_add_card(info->local ? PCI_ADD_NETWORK : PCI_ADD_NORMAL, tc90x_pci_read, tc90x_pci_write, dev, &dev->pci_slot);
 
     dev->link_up = 1;
     dev->card    = network_attach(dev, dev->mac, tc90x_rx, tc90x_set_link_state);
@@ -2860,4 +2860,35 @@ const device_t threec905b_device = {
     .speed_changed = NULL,
     .force_redraw  = NULL,
     .config        = tc90x_config
+};
+
+static const device_config_t tc90x_onboard_config[] = {
+    // clang-format off
+    {
+        .name           = "mac",
+        .description    = "MAC Address",
+        .type           = CONFIG_MAC,
+        .default_string = NULL,
+        .default_int    = -1,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = { { 0 } }
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+    // clang-format on
+};
+
+const device_t threec905b_onboard_device = {
+    .name          = "3Com Fast EtherLink XL (3C905B-TX) (On-Board)",
+    .internal_name = "3c905b_onboard",
+    .flags         = DEVICE_PCI,
+    .local         = 1,
+    .init          = tc90x_init,
+    .close         = tc90x_close,
+    .reset         = tc90x_reset,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = tc90x_onboard_config
 };
