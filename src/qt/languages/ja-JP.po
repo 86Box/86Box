@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-06 19:57+0000\n"
+"PO-Revision-Date: 2026-12-10 13:11+0000\n"
 "Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
 "Language-Team: Japanese <https://weblate.86box.net/projects/86box/86box/ja/>"
 "\n"
@@ -1524,7 +1524,7 @@ msgid "Advanced settings differ from their defaults."
 msgstr ""
 
 msgid "NEC PC-9872 mouse"
-msgstr ""
+msgstr "NEC PC-9872 マウス"
 
 msgid "External"
 msgstr ""
@@ -6062,7 +6062,7 @@ msgid "Hardware Monitor"
 msgstr ""
 
 msgid "Generic"
-msgstr ""
+msgstr "汎用"
 
 msgid "RS-MIDI Sound Module"
 msgstr ""
@@ -6080,7 +6080,7 @@ msgid "PC-2 (38400 bps, IBM PC/AT)"
 msgstr ""
 
 msgid "PC-9861K serial board"
-msgstr ""
+msgstr "PC-9861/K RS-232C拡張インターフェースボード"
 
 msgid "Channel 2 (COM2) interrupt"
 msgstr ""
@@ -6095,7 +6095,7 @@ msgid "Channel 3 (COM3) bit rate (bps)"
 msgstr ""
 
 msgid "PC-98 Window Accelerator Board"
-msgstr ""
+msgstr "PC-98ウィンドウアクセラレータボード"
 
 msgid "NEC Window Accelerator Board B (PC-9801-85)"
 msgstr "NEC ウィンドウアクセラレータボードB (PC-9801-85)"
@@ -6104,4 +6104,4 @@ msgid "NEC Window Accelerator Board B3 (PC-9801-96)"
 msgstr "NEC ウィンドウアクセラレータボードB3 (PC-9801-96)"
 
 msgid "B3 VRAM window address (SW1-1, SW1-2)"
-msgstr ""
+msgstr "B3 VRAMウィンドウアドレス（SW1-1、SW1-2）"
