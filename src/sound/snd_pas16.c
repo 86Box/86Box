@@ -251,7 +251,7 @@ typedef struct pas16_t {
     uint16_t pcm_dat_r;
     uint16_t pcm_next_l;
 
-    int32_t  pcm_buffer[2][SOUNDBUFLEN * 2];
+    int32_t  pcm_buffer[2][(SOUNDBUFLEN + SOUND_BLOCK_SLACK) * 2];
 
     int      pos;
     int      midi_r;
@@ -2866,6 +2866,10 @@ pas16_pit_timer0(const int new_out, UNUSED(int old_out), void *priv)
 
             if (dma_channel_unreadable)
                 pas16->pcm_dat_l = pas16->pcm_dat_r = 0;
+
+            /* A whole frame is the source's next sample. */
+            if ((pas16->pcm_ctrl & PAS16_PCM_MONO) || (pas16->sys_conf_1 & 0x02) || !pas16->stereo_lr)
+                sound_source_tick(pas16->src_snd);
 
             if (pas16->ticks) {
                 for (uint16_t i = 0; i < pas16->ticks; i++)

@@ -5011,8 +5011,10 @@ ess_dac2_poll(void *priv)
 
     timer_advance_u64(&ess->ess_dac2_timer, (uint64_t) ess->ess_dac2_latcho);
 
+    const int output = ess->ess_dac2_enable;
+
     /* Let the host source run at the rate the guest programmed. */
-    if (ess->ess_dac2_enable && (ess->ess_dac2_latcho != ess->dac2_rate_latch) && (ess->ess_dac2_latcho > 0.0)) {
+    if (output && (ess->ess_dac2_latcho != ess->dac2_rate_latch) && (ess->ess_dac2_latcho > 0.0)) {
         ess->dac2_rate_latch = ess->ess_dac2_latcho;
         sound_source_set_rate(ess->src_dac2, (1000000.0 * (double) TIMER_USEC) / ess->ess_dac2_latcho);
     }
@@ -5153,6 +5155,10 @@ ess_dac2_poll(void *priv)
             ess->mixer_ess.regs[0x7a] |= 0x80;
         }
     }
+
+    /* The sample the DAC has now is the source's next one. */
+    if (output)
+        sound_source_tick(ess->src_dac2);
 }
 
 static void

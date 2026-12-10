@@ -192,7 +192,7 @@ typedef struct sb_dsp_t {
     double  record_aa_z1_mic[2];
     double  record_aa_z2_mic[2];
     int16_t record_buffer[0x10000];
-    int16_t buffer[SOUNDBUFLEN * 2];
+    int16_t buffer[(SOUNDBUFLEN + SOUND_BLOCK_SLACK) * 2];
     int     pos;
 
     const int *clock; /* NULL: the shared stream clock */
