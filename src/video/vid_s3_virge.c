@@ -65,6 +65,7 @@ static int dither[4][4] = {
 #define ROM_MIROCRYSTAL_3D            "roms/video/s3virge/miro Crystal 3D 1.02.bin"
 #define ROM_DIAMOND_STEALTH3D_3000    "roms/video/s3virge/diamondstealth3000.vbi"
 #define ROM_STB_VELOCITY_3D           "roms/video/s3virge/stb_velocity3d_110.BIN"
+#define ROM_ELSA_WINNER_2000AVI_3D    "roms/video/s3virge/ELSA Winner 2000AVI-3D (S3 ViRGE-VX PCI).bin"
 #define ROM_VIRGE_DX                  "roms/video/s3virge/86c375_1.bin"
 #define ROM_DIAMOND_STEALTH3D_2000PRO "roms/video/s3virge/virgedxdiamond.vbi"
 #define ROM_VIRGE_GX                  "roms/video/s3virge/86c375_4.bin"
@@ -106,6 +107,7 @@ enum {
     S3_MIROCRYSTAL_3D,
     S3_DIAMOND_STEALTH3D_3000,
     S3_STB_VELOCITY_3D,
+    S3_ELSA_WINNER_2000AVI_3D,
     S3_VIRGE_DX,
     S3_DIAMOND_STEALTH3D_2000PRO,
     S3_VIRGE_GX,
@@ -6833,6 +6835,9 @@ s3_virge_init(const device_t *info)
                 virge->override = 1;
                 bios_fn = ROM_STB_VELOCITY_3D;
                 break;
+            case S3_ELSA_WINNER_2000AVI_3D:
+                bios_fn = ROM_ELSA_WINNER_2000AVI_3D;
+                break;
             case S3_VIRGE_DX:
                 bios_fn = ROM_VIRGE_DX;
                 break;
@@ -6935,6 +6940,7 @@ s3_virge_init(const device_t *info)
             break;
         case S3_DIAMOND_STEALTH3D_3000:
         case S3_STB_VELOCITY_3D:
+        case S3_ELSA_WINNER_2000AVI_3D:
             virge->fifo_slots_num   = 8;
             virge->svga.decode_mask = (8 << 20) - 1;
             virge->virge_id_high    = 0x88;
@@ -7434,6 +7440,16 @@ static const device_config_t s3_virge_vx_pci_config[] = {
                 .size          = 32768,
                 .flags         = BIOS_LIMIT_MAX_MEMORY | (4 << 8),
                 .files         = { ROM_DIAMOND_STEALTH3D_3000, "" }
+            },
+            {
+                .name          = "ELSA Winner 2000AVI/3D",
+                .internal_name = "elsawin2kavi3d_pci",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = S3_ELSA_WINNER_2000AVI_3D | (988 << 16),
+                .size          = 32768,
+                .flags         = BIOS_LIMIT_MAX_MEMORY | (4 << 8),
+                .files         = { ROM_ELSA_WINNER_2000AVI_3D, "" }
             },
             {
                 .name          = "STB Velocity 3D",
