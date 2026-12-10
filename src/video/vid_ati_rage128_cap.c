@@ -34,9 +34,10 @@
  *          The model covers the buffer types and modes, the capture
  *          windows, one-shot capture of a field, VBI capture, mirroring,
  *          the YVYU422 and VYUY422 packings with signed chroma,
- *          CAPx_BUF_STATUS and the interrupts. A unit set to downscale or
- *          decimate, or to take a one-shot frame, or set to a 16-bit
- *          port, captures nothing: those paths are not modeled. ANC
+ *          CAPx_BUF_STATUS, the position counters in CAPx_DEBUG and the
+ *          interrupts. A unit set to downscale or decimate, or to take a
+ *          one-shot frame, or set to a 16-bit port, captures nothing:
+ *          those paths are not modeled. ANC
  *          capture is not modeled either; its registers are storage.
  *          Further fields are stored and read back but change nothing:
  *          in CAPx_CONFIG, CAPx_SOFT_PULL_DOWN_EN,
@@ -199,6 +200,7 @@ typedef struct vcap_unit_t {
     uint32_t reg[SLOT_COUNT]; /* stored register values */
     int      trig;            /* CAPx_TRIGGER_R */
     uint32_t vsync_cnt;       /* CAPx_VSYNC_CNT */
+    uint32_t v_status;        /* CAPx_V_STATUS: fields seen, 12 bits */
     int      started;         /* continuous capture found its start field */
     int      pos;             /* next position in the buffer sequence */
     int      busy;            /* a field is in progress into target */
@@ -512,6 +514,10 @@ vcap_start(rage128_t *dev, rage128_vcap_t *vc, int u, int lane, const rage128_vc
        CAP0_TRIG_CNTL lists both fields without a description; modeled). */
     if (!(un->reg[SLOT_TRIG] & RAGE128_CAP_VSYNC_CLR))
         un->vsync_cnt = (un->vsync_cnt + 1u) & 0xffu;
+    /* CAPx_V_STATUS counts the same fields, 12 bits wide, and
+       CAPx_VSYNC_CLR does not clear it (modeled; the supplement describes
+       neither field). */
+    un->v_status = (un->v_status + 1u) & 0xfffu;
     if ((int) ((cfg >> RAGE128_CAP_STREAM_FORMAT_SHIFT) & 3u) != f->format)
         return;
     /* CAPx_EN enables VBI capture as well as video capture (Video
@@ -1041,6 +1047,47 @@ rage128_vcap_detach(rage128_t *dev, int lane)
     thread_release_mutex(vc->mtx);
 }
 
+/* CAPx_DEBUG. The supplement names its read-only fields and nothing
+   more: CAPx_H_STATUS in bits 11:0, CAPx_V_STATUS in 27:16 and
+   CAPAx_V_SYNC in bit 28, all 0 at reset (Multimedia Registers:
+   CAP0_DEBUG). ATI's DirectDraw video port code gives their meaning. It
+   returns CAPx_H_STATUS as the port's current line, and it reports a
+   video signal when two reads of it 1 ms apart differ (RE:
+   ati2dvaa.dll @0x2cea8, @0x2c846; RE: ATIVPEAA.DLL @0xb00b3f1e,
+   @0xb00b31db). To wait for a line it polls CAPx_H_STATUS and takes a
+   change of CAPx_V_STATUS as the start of a new field (RE: ATIVPEAA.DLL
+   @0xb00b3a23). So CAPx_H_STATUS counts the lines of the field, the
+   horizontal syncs since its vertical sync, and CAPx_V_STATUS counts the
+   vertical syncs.
+
+   The model takes the line from the lane's field timer, at 262.5 or
+   312.5 lines per field, the line count the capture window uses (see
+   vcap_window_open). A field timer that runs late holds the count at the
+   field's last line. Both counters run only while the unit is enabled
+   and takes the lane's fields, the fields CAPx_VSYNC_CNT counts. Stopped,
+   the line count reads its reset value 0 and the field count holds
+   (modeled). CAPAx_V_SYNC reads 0: the decoder's stream carries vertical
+   sync as a code, not a level, and what the bit shows then is not
+   documented. Called with the mutex held. */
+static uint32_t
+vcap_debug(const rage128_t *dev, const rage128_vcap_t *vc, int u)
+{
+    const vcap_unit_t *un   = &vc->unit[u];
+    int                lane = vcap_unit_lane(dev, vc, u);
+    uint32_t           line = 0;
+
+    if ((un->reg[SLOT_TRIG] & RAGE128_CAP_EN) && lane >= 0 && vc->lane[lane].has_field) {
+        const vcap_lane_t *ln    = &vc->lane[lane];
+        double             lines = vcap_field_lines(ln->field.period_us);
+        double             us    = (double) (tsc - ln->field_tsc) * 4294967296.0
+            / (double) TIMER_USEC;
+        double             pos   = us * lines / ln->field.period_us;
+
+        line = (pos >= lines) ? (uint32_t) lines : (uint32_t) pos;
+    }
+    return line | (un->v_status << 16);
+}
+
 /* The unit and slot of a capture register offset, or 0 when the offset
    is not one. */
 static int
@@ -1072,11 +1119,10 @@ vcap_decode(uint32_t off, int *u, int *slot)
    odd field, as CAPx_TEST_VID_FIELD does (modeled). The VBI bits read
    the buffer of the last VBI capture finished and the one started, 0 for
    the odd field's and 1 for the even field's (modeled), and busy while
-   one is in progress. The ANC buffer bits read 0 and done. DEBUG's
-   read-only position counters read 0: the model does not track the
-   position inside a field. VID_BUFFER_CONTROL reads its buffers empty,
-   because the engine stores a field without holding data in them (RRG:
-   VID_BUFFER_CONTROL, p. 3-222 / PDF 240). */
+   one is in progress. The ANC buffer bits read 0 and done. DEBUG reads
+   the position counters (see vcap_debug). VID_BUFFER_CONTROL reads its
+   buffers empty, because the engine stores a field without holding
+   data in them (RRG: VID_BUFFER_CONTROL, p. 3-222 / PDF 240). */
 int
 rage128_vcap_reg_read(rage128_t *dev, uint32_t off, uint32_t *val)
 {
@@ -1106,6 +1152,9 @@ rage128_vcap_reg_read(rage128_t *dev, uint32_t off, uint32_t *val)
             case SLOT_CONFIG:
                 *val = (un->reg[SLOT_CONFIG] & ~RAGE128_CAP_START_BUF_R)
                     | (un->buf_set ? RAGE128_CAP_START_BUF_R : 0);
+                break;
+            case SLOT_DEBUG:
+                *val = vcap_debug(dev, vc, u);
                 break;
             case SLOT_BUF_STATUS:
                 *val = (uint32_t) un->pre_buf | ((uint32_t) un->cur_buf << 2)

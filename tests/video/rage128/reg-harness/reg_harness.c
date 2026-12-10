@@ -20027,6 +20027,7 @@ typedef struct vcap_src_t {
     int     format;
     int     first_line;
     int     signal;
+    double  period_us; /* field period; 0 = 525-line */
     uint8_t rows[2][VCAP_ROWS][VCAP_BYTES];
     int     vbi_lines; /* VBI rows above the picture, 0 by default */
     int     vbi_first_line;
@@ -20050,7 +20051,7 @@ vcap_source(void *priv, int want_data, rage128_vcap_field_t *f)
     s->calls++;
     s->want_calls += !!want_data;
     s->odd       = !odd;
-    f->period_us = 1001000.0 / 60.0;
+    f->period_us = (s->period_us > 0.0) ? s->period_us : 1001000.0 / 60.0;
     if (!s->signal)
         return 0;
     f->odd        = odd;
@@ -20941,6 +20942,147 @@ vectors_vcap(rage128_t *dev)
     rage128_vcap_detach(dev, RAGE128_VCAP_LANE_LOW);
 }
 
+/* CAPx_DEBUG: CAPx_H_STATUS in 11:0 is the line of the field on the
+   unit's port, counted from the field's vertical sync on the lane's
+   field timer (262.5 lines per 16.68 ms field, 312.5 per 20 ms);
+   CAPx_V_STATUS in 27:16 counts the fields the unit has seen, 12 bits
+   wide; bit 28 and up read 0. Both count only while the unit is enabled
+   and takes the lane's fields; stopped, the line reads 0 and the field
+   count holds. The harness runs no timers, so tsc moves the position
+   inside a field and each vcap_tick starts the next one. */
+static void
+vectors_vcap_debug(rage128_t *dev)
+{
+    const uint32_t us = (uint32_t) (TIMER_USEC >> 32);
+    uint32_t       a, b, c, d;
+    int            moved = 0;
+
+    vcap_src_init();
+    rage128_vcap_attach(dev, RAGE128_VCAP_LANE_LOW, RAGE128_VCAP_CLK_PCLK, vcap_source, &vcap_src);
+    vcap_setup(dev, 0, RAGE128_CAP_INPUT_CONTINUOUS);
+    vcap_setup(dev, 1, RAGE128_CAP_INPUT_CONTINUOUS);
+    check32("vcap debug: CAP0_DEBUG before any field", rd(dev, RAGE128_CAP0_DEBUG), 0);
+
+    /* 1: running, NTSC: line 0 at the field's vertical sync, line 31 at
+       2 ms (2000 / 63.56 us), line 47 1 ms later, so two reads 1 ms
+       apart differ, as ATI's signal check needs; one field seen */
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+    vcap_tick(dev, 1);
+    a = rd(dev, RAGE128_CAP0_DEBUG);
+    tsc += 2000 * us;
+    b = rd(dev, RAGE128_CAP0_DEBUG);
+    tsc += 1000 * us;
+    c = rd(dev, RAGE128_CAP0_DEBUG);
+    printf("vcap debug: NTSC at 0, 2, 3 ms: %08x %08x %08x\n", a, b, c);
+    check32("vcap debug: line 0 at the vertical sync, field count 1", a, 0x00010000);
+    check32("vcap debug: line 31 at 2 ms", b, 0x0001001f);
+    check32("vcap debug: line 47 at 3 ms", c, 0x0001002f);
+    check32("vcap debug: CAP1_DEBUG at 0x09c4 stays 0 while unit 1 is disabled",
+            rd(dev, RAGE128_CAP0_DEBUG + RAGE128_CAP_UNIT_STRIDE), 0);
+
+    /* 2: a field timer that runs late leaves the line at the last one,
+       262; three more fields count 4 and restart the line */
+    tsc += 20000 * us;
+    check32("vcap debug: line holds at 262 past the field period", rd(dev, RAGE128_CAP0_DEBUG),
+            0x00010106);
+    vcap_tick(dev, 3);
+    check32("vcap debug: field count 4, line 0", rd(dev, RAGE128_CAP0_DEBUG), 0x00040000);
+
+    /* 3: CAPx_VSYNC_CLR clears CAPx_VSYNC_CNT but not CAPx_V_STATUS */
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN | RAGE128_CAP_VSYNC_CLR);
+    vcap_tick(dev, 1);
+    a = rd(dev, RAGE128_CAP0_TRIG_CNTL);
+    b = rd(dev, RAGE128_CAP0_DEBUG);
+    printf("vcap debug: VSYNC_CLR: trig %08x debug %08x\n", a, b);
+    check_true("vcap debug: VSYNC_CLR leaves the field count", (a & 0xff00u) == 0 && b == 0x00050000);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+
+    /* 4: a field with no stream the unit can lock to stops both counts:
+       the line reads 0 and the field count holds; the stream back, they
+       run again */
+    vcap_src.signal = 0;
+    vcap_tick(dev, 1);
+    tsc += 1000 * us;
+    a = rd(dev, RAGE128_CAP0_DEBUG);
+    tsc += 1000 * us;
+    b = rd(dev, RAGE128_CAP0_DEBUG);
+    vcap_src.signal = 1;
+    vcap_tick(dev, 1);
+    tsc += 1000 * us;
+    c = rd(dev, RAGE128_CAP0_DEBUG);
+    printf("vcap debug: no stream %08x %08x, stream back %08x\n", a, b, c);
+    check_true("vcap debug: no stream: line 0, field count held", a == 0x00050000 && b == a);
+    check32("vcap debug: stream back: field 6, line 15 at 1 ms", c, 0x0006000f);
+
+    /* 5: CAPx_EN clear stops both counts the same way; set again, the
+       unit counts on from the held field count at the next field */
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+    a = rd(dev, RAGE128_CAP0_DEBUG);
+    vcap_tick(dev, 2);
+    tsc += 1000 * us;
+    b = rd(dev, RAGE128_CAP0_DEBUG);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+    vcap_tick(dev, 1);
+    c = rd(dev, RAGE128_CAP0_DEBUG);
+    printf("vcap debug: disabled %08x %08x, enabled again %08x\n", a, b, c);
+    check_true("vcap debug: disabled: line 0, field count held", a == 0x00060000 && b == a);
+    check32("vcap debug: enabled again: field 7", c, 0x00070000);
+
+    /* 6: the unit's own port only: unit 1 clocked from the same pad but
+       listening to the high byte lane, where no decoder is, stays 0
+       while enabled; moved to the low lane it counts its own fields */
+    wr(dev, RAGE128_CAP0_PORT_MODE_CNTL + RAGE128_CAP_UNIT_STRIDE, RAGE128_CAP_PORT_BYTE_UPPER);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL + RAGE128_CAP_UNIT_STRIDE, RAGE128_CAP_EN);
+    vcap_tick(dev, 1);
+    tsc += 1000 * us;
+    a = rd(dev, RAGE128_CAP0_DEBUG + RAGE128_CAP_UNIT_STRIDE);
+    wr(dev, RAGE128_CAP0_PORT_MODE_CNTL + RAGE128_CAP_UNIT_STRIDE, 0);
+    vcap_tick(dev, 1);
+    tsc += 2000 * us;
+    b = rd(dev, RAGE128_CAP0_DEBUG + RAGE128_CAP_UNIT_STRIDE);
+    c = rd(dev, RAGE128_CAP0_DEBUG);
+    printf("vcap debug: CAP1 high lane %08x, low lane %08x, CAP0 %08x\n", a, b, c);
+    check_true("vcap debug: CAP1 counts only its own port's fields",
+               a == 0 && b == 0x0001001f && c == 0x0009001f);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL + RAGE128_CAP_UNIT_STRIDE, 0);
+
+    /* 7: the field count is 12 bits wide: 4096 more fields bring it back */
+    vcap_tick(dev, 4096);
+    check32("vcap debug: field count wraps at 4096", rd(dev, RAGE128_CAP0_DEBUG), 0x00090000);
+
+    /* 8: a 625-line source: 312.5 lines per 20 ms field, line 46 at 3 ms
+       (46.9; NTSC gives 47), the last line 312 */
+    vcap_src.period_us = 20000.0;
+    vcap_tick(dev, 1);
+    tsc += 3000 * us;
+    a = rd(dev, RAGE128_CAP0_DEBUG) & 0xfffu;
+    tsc += 30000 * us;
+    b = rd(dev, RAGE128_CAP0_DEBUG) & 0xfffu;
+    printf("vcap debug: PAL line at 3 ms %u, past the period %u\n", a, b);
+    check_true("vcap debug: PAL lines", a == 46 && b == 312);
+
+    /* 9: a signal check as ATI's driver runs it, 1 ms apart, over every
+       start point in the field in 100 us steps: the two reads always
+       differ */
+    vcap_src.period_us = 0.0;
+    vcap_tick(dev, 1);
+    for (uint32_t t = 0; t < 16600; t += 100) {
+        tsc += 100 * us;
+        d = rd(dev, RAGE128_CAP0_DEBUG) & 0xfffu;
+        tsc += 1000 * us;
+        if ((rd(dev, RAGE128_CAP0_DEBUG) & 0xfffu) != d)
+            moved++;
+        tsc -= 1000 * us;
+    }
+    printf("vcap debug: 1 ms signal checks that differ: %d of 166\n", moved);
+    check_true("vcap debug: every 1 ms signal check differs", moved == 166);
+
+    /* 10: chip reset clears both counts */
+    rage128_reset(dev);
+    check32("vcap debug: chip reset", rd(dev, RAGE128_CAP0_DEBUG), 0);
+    rage128_vcap_detach(dev, RAGE128_VCAP_LANE_LOW);
+}
+
 /* Capture-driven overlay flips (Video Capture: Synchronization between
    video capture and video overlay; SDK: Autoflipping and Advanced
    Deinterlacing, pp. 7-25-7-26 / PDF 195-196). Each step ends one field
@@ -21084,6 +21226,9 @@ run_vcap(void)
     harness_cfg_memory_mb = 32;
     dev = rage128_init(&ati_rage128_pro_device);
     vectors_vcap(dev);
+    close_dev(dev);
+    dev = rage128_init(&ati_rage128_pro_device);
+    vectors_vcap_debug(dev);
     close_dev(dev);
     dev = rage128_init(&ati_rage128_pro_device);
     vectors_vcap_autoflip(dev);
