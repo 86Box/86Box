@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-09 19:54+0000\n"
+"PO-Revision-Date: 2026-12-10 13:11+0000\n"
 "Last-Translator: Mika Zhang <3404433734@qq.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
@@ -6213,13 +6213,13 @@ msgid "Channel 3 (COM3) bit rate (bps)"
 msgstr "通道 3 (COM3) 比特率 (bps)"
 
 msgid "PC-98 Window Accelerator Board"
-msgstr "PC-98 窗口加速板"
+msgstr "PC-98 窗口加速卡"
 
 msgid "NEC Window Accelerator Board B (PC-9801-85)"
-msgstr "NEC 窗口加速板 B (PC-9801-85)"
+msgstr "NEC 窗口加速卡 B (PC-9801-85)"
 
 msgid "NEC Window Accelerator Board B3 (PC-9801-96)"
-msgstr "NEC 窗口加速板 B3 (PC-9801-96)"
+msgstr "NEC 窗口加速卡 B3 (PC-9801-96)"
 
 msgid "B3 VRAM window address (SW1-1, SW1-2)"
 msgstr ""
