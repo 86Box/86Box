@@ -2250,10 +2250,19 @@ rage128_update_mappings(rage128_t *dev)
 static uint8_t rage128_pci_read_reg(int addr, const rage128_t *dev);
 
 static uint8_t
-rage128_pci_read(UNUSED(int func), int addr, UNUSED(int len), void *priv)
+rage128_pci_read(int func, int addr, UNUSED(int len), void *priv)
 {
     const rage128_t *dev = (rage128_t *) priv;
-    uint8_t          val = rage128_pci_read_reg(addr, dev);
+    uint8_t          val;
+
+    /* The chip is a single-function device: HEADER reads with
+       DEVICE_TYPE [7] clear (RRG: HEADER, p. 3-6 / PDF 24). A
+       configuration read of functions 1-7 finds no function, so it ends
+       in a master abort and reads all ones. */
+    if (func)
+        return 0xff;
+
+    val = rage128_pci_read_reg(addr, dev);
 
     return val;
 }
@@ -2448,9 +2457,14 @@ rage128_pci_read_reg(int addr, const rage128_t *dev)
 }
 
 static void
-rage128_pci_write(UNUSED(int func), int addr, UNUSED(int len), uint8_t val, void *priv)
+rage128_pci_write(int func, int addr, UNUSED(int len), uint8_t val, void *priv)
 {
     rage128_t *dev = (rage128_t *) priv;
+
+    /* Functions 1-7 do not exist on this single-function device, so a
+       write to them reaches no register. */
+    if (func)
+        return;
 
     switch (addr) {
         case PCI_REG_COMMAND:

@@ -170,6 +170,47 @@ pci_rd32(int addr)
     return v;
 }
 
+/* A Rage 128 is a single-function device: HEADER reads with DEVICE_TYPE
+   [7] clear (RRG: HEADER, p. 3-6 / PDF 24), so a configuration cycle
+   to functions 1-7 finds no function and the bus returns all ones. Each function is read whole, and a write to it must
+   not land in function 0. The card's own priv is passed, so both MAXX
+   chips are checked through their own function. */
+static void
+vectors_pci_func_absent(rage128_t *dev, const char *board)
+{
+    char    label[128];
+    uint8_t lat0 = harness_pci_read(0, 0x0d, 1, dev);
+    uint8_t irq0 = harness_pci_read(0, 0x3c, 1, dev);
+
+    snprintf(label, sizeof(label), "pci-func %s: function 0 HEADER single-function", board);
+    check32(label, harness_pci_read(0, 0x0e, 1, dev), 0x00);
+    for (int f = 1; f < 8; f++) {
+        uint32_t id     = 0;
+        int      not_ff = 0;
+
+        for (int i = 0; i < 4; i++)
+            id |= (uint32_t) harness_pci_read(f, i, 1, dev) << (8 * i);
+        for (int i = 0; i < 0x100; i++)
+            if (harness_pci_read(f, i, 1, dev) != 0xff)
+                not_ff++;
+        snprintf(label, sizeof(label), "pci-func %s: function %d vendor/device reads FFFFFFFF", board, f);
+        check32(label, id, 0xffffffffu);
+        snprintf(label, sizeof(label), "pci-func %s: function %d HEADER reads FF", board, f);
+        check32(label, harness_pci_read(f, 0x0e, 1, dev), 0xff);
+        snprintf(label, sizeof(label), "pci-func %s: function %d bytes not FF", board, f);
+        check32(label, (uint32_t) not_ff, 0);
+
+        harness_pci_write(f, 0x0d, 1, (uint8_t) (lat0 ^ 0x5a), dev);
+        harness_pci_write(f, 0x3c, 1, (uint8_t) (irq0 ^ 0x0b), dev);
+        snprintf(label, sizeof(label), "pci-func %s: function %d writes miss function 0", board, f);
+        check32(label,
+                (uint32_t) harness_pci_read(0, 0x0d, 1, dev) << 8 | harness_pci_read(0, 0x3c, 1, dev),
+                (uint32_t) lat0 << 8 | irq0);
+        harness_pci_write(0, 0x0d, 1, lat0, dev);
+        harness_pci_write(0, 0x3c, 1, irq0, dev);
+    }
+}
+
 /* ------------------------------------------------------------------ */
 /* Reset-state and access-semantics vectors (32 MB AGP device).        */
 /* ------------------------------------------------------------------ */
@@ -382,6 +423,7 @@ vectors_pci_config(rage128_t *dev, int is_agp)
     check32("pci: cold decode dead (mem)",
             (uint32_t) dev->lfb_mapping.enable | dev->mmio_mapping.enable, 0);
     check32("pci: cold decode dead (io)", dev->io_mapped, 0);
+    vectors_pci_func_absent(dev, is_agp ? "AGP" : "XPERT 128 PCI");
 
     check32("pci: vendor id", pci_rd8(0x00) | (pci_rd8(0x01) << 8), 0x1002);
     check32("pci: device id", pci_rd8(0x02) | (pci_rd8(0x03) << 8),
@@ -18711,6 +18753,8 @@ run_maxx(void)
     harness_cfg_memory_mb = 32;
     maxx = maxx_init(&ati_rage128_maxx_device);
     vectors_maxx(maxx);
+    vectors_pci_func_absent(maxx->chip[MAXX_A], "MAXX chip A");
+    vectors_pci_func_absent(maxx->chip[MAXX_B], "MAXX chip B");
     maxx_close(maxx);
 }
 
@@ -36598,6 +36642,7 @@ run_pci_aiw128(void)
     check32("pci-aiw128: AGP_PLL_CNTL reset 0x0c770000 (GL)",
             pll_rd(dev, RAGE128_PLL_AGP_PLL_CNTL), 0x0c770000);
     check32("pci-aiw128: vendor/device 1002:5245", pci_rd32(0x00), 0x52451002);
+    vectors_pci_func_absent(dev, "AIW 128 PCI");
     check_true("pci-aiw128: loads the AIW BIOS image",
                harness_rom_fn && !strcmp(harness_rom_fn, RAGE128_ROM_PATH_AIW));
     check32("pci-aiw128: XTALIN 28.64 MHz", (uint32_t) dev->ref_freq_hz, 28640000);
