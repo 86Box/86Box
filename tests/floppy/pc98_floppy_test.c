@@ -1309,6 +1309,59 @@ test_dma_address_gate(void)
     fifo_close(f.fifo_p);
 }
 
+/* Bytes the keyboard has queued for the 8251, oldest first. */
+static size_t
+kbd_drain(pc98_mb_t *b, uint8_t *out, size_t max)
+{
+    size_t n = 0;
+    while (b->kbd_count && n < max) {
+        out[n++] = b->kbd_fifo[b->kbd_rp];
+        b->kbd_rp = (b->kbd_rp + 1) % b->kbd_capacity;
+        b->kbd_count--;
+    }
+    b->kbd_rp = b->kbd_count ? b->kbd_rp : 0;
+    return n;
+}
+
+/* 486 keyboards answer host commands; the older ones only reset. */
+static void
+test_kbd_commands(void)
+{
+    pc98_mb_t b;
+    fdc_t     f;
+    uint8_t   r[8];
+    setup(&b, &f);
+    b.model = PC98_MODEL_BX4;
+    kbd_drain(&b, r, sizeof(r));
+
+    pc98_kbd_dev_write(NULL, &b, 0x9d); /* ITF F800:4F06: LEDs */
+    CHECK(kbd_drain(&b, r, sizeof(r)) == 1 && r[0] == 0xfa);
+    pc98_kbd_dev_write(NULL, &b, 0x7c);
+    CHECK(kbd_drain(&b, r, sizeof(r)) == 1 && r[0] == 0xfa);
+    pc98_kbd_dev_write(NULL, &b, 0x9d);
+    pc98_kbd_dev_write(NULL, &b, 0x60);
+    CHECK(kbd_drain(&b, r, sizeof(r)) == 3 && r[0] == 0xfa && r[1] == 0xfa && r[2] == 0x7c);
+    pc98_kbd_dev_write(NULL, &b, 0x9c);
+    pc98_kbd_dev_write(NULL, &b, 0x70);
+    CHECK(kbd_drain(&b, r, sizeof(r)) == 2 && r[0] == 0xfa && r[1] == 0xfa);
+    pc98_kbd_dev_write(NULL, &b, 0x9f);
+    CHECK(kbd_drain(&b, r, sizeof(r)) == 3 && r[0] == 0xfa && r[1] == 0xa0 && r[2] == 0x80);
+    pc98_kbd_dev_write(NULL, &b, 0x95);
+    CHECK(kbd_drain(&b, r, sizeof(r)) == 1 && r[0] == 0xfc);
+    /* A reset drops a command that still waits for its parameter. */
+    pc98_kbd_dev_write(NULL, &b, 0x9d);
+    pc98_kbd_dev_write(NULL, &b, 0xff);
+    kbd_drain(&b, r, sizeof(r));
+    pc98_kbd_dev_write(NULL, &b, 0x9f);
+    CHECK(kbd_drain(&b, r, sizeof(r)) == 3 && r[1] == 0xa0);
+
+    b.model = PC98_MODEL_VX;
+    pc98_kbd_dev_write(NULL, &b, 0x9d);
+    CHECK(kbd_drain(&b, r, sizeof(r)) == 0);
+    free(b.kbd_fifo);
+    fifo_close(f.fifo_p);
+}
+
 /* BX4: 0439h powers up at 00h (the ITF's cold-start test) and keeps what
  * the firmware writes across CPU resets; 0534h is a latch whose bit 0 resets
  * the CPU when it changes. */
@@ -1613,6 +1666,7 @@ main(void)
     test_rtc_reset();
     test_dma_address_gate();
     test_model_a20_ports();
+    test_kbd_commands();
     test_bx4_reset_latches();
     test_bx4_sdip();
     printf("PC-98 floppy: %u checks, %u failures\n", checks, failures);

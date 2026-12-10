@@ -416,6 +416,8 @@ typedef struct pc98_mb_t {
     uint32_t kbd_repeat_wait_us; /* host-time wait while fast forwarding */
     uint32_t kbd_repeat_host_ms;
     uint8_t  host_keyboard_layout;
+    uint8_t  kbd_cmd;  /* 486 boards: command awaiting its parameter, or 0 */
+    uint8_t  kbd_leds; /* 486 boards: LED byte set by command 9Dh (bits 3-0) */
     double   artic_ratio; /* ARTIC counts per CPU clock */
 } pc98_mb_t;
 
@@ -656,6 +658,7 @@ pc98_kbd_clear(pc98_mb_t *d)
 {
     thread_wait_mutex(d->kbd_lock);
     d->kbd_rp = d->kbd_count = 0;
+    d->kbd_cmd = 0;
     for (uint8_t i = 0; i < 0x80; i++) {
         uint8_t code = (i + 0x70) & 0x7f;
 
@@ -789,6 +792,56 @@ pc98_keyboard_host(uint16_t scan, int down, void *priv)
     thread_release_mutex(d->kbd_lock);
 }
 
+/* The keyboards of the 486 boards take host commands, each answered with
+ * ACK (FAh) or NAK (FCh) through the same FIFO as the key codes, as NP2kai's
+ * keystat.c and MAME's pc98_kbd.cpp model them:
+ *
+ *   9Ch  typematic setting; ACK, then the parameter byte, ACK
+ *   9Dh  LEDs; ACK, then 60h (read: ACK, 70h | LEDs) or 7xh (set: ACK)
+ *   9Fh  keyboard ID: ACK, A0h, 80h
+ *   other 9xh and anything else: NAK
+ *
+ * The BX4's ITF sends 9Dh and then its LED byte at F800:4F06, retrying four
+ * times on anything but ACK.  The typematic parameter is accepted but the
+ * repeat timing keeps its existing model; the LED state is kept only to be
+ * read back. */
+static void
+pc98_kbd_command(pc98_mb_t *d, uint8_t data)
+{
+    thread_wait_mutex(d->kbd_lock);
+    if (d->kbd_cmd) {
+        const uint8_t cmd = d->kbd_cmd;
+
+        d->kbd_cmd = 0;
+        if (cmd == 0x9c)
+            pc98_kbd_queue(d, 0xfa);
+        else if (data == 0x60) {
+            pc98_kbd_queue(d, 0xfa);
+            pc98_kbd_queue(d, (uint8_t) (0x70u | d->kbd_leds));
+        } else if ((data & 0xf0u) == 0x70u) {
+            d->kbd_leds = data & 0x0fu;
+            pc98_kbd_queue(d, 0xfa);
+        }
+    } else {
+        switch (data) {
+            case 0x9c:
+            case 0x9d:
+                d->kbd_cmd = data;
+                pc98_kbd_queue(d, 0xfa);
+                break;
+            case 0x9f:
+                pc98_kbd_queue(d, 0xfa);
+                pc98_kbd_queue(d, 0xa0);
+                pc98_kbd_queue(d, 0x80);
+                break;
+            default:
+                pc98_kbd_queue(d, 0xfc);
+                break;
+        }
+    }
+    thread_release_mutex(d->kbd_lock);
+}
+
 static void
 pc98_kbd_dev_write(struct serial_s *serial, void *priv, uint8_t data)
 {
@@ -796,8 +849,12 @@ pc98_kbd_dev_write(struct serial_s *serial, void *priv, uint8_t data)
     pc98_mb_t *d = (pc98_mb_t *) priv;
     /* The standard pre-119 keyboard meaningfully requires reset only; later
      * 9xh command families are keyboard-model specific. */
-    if (data == 0xff)
+    if (data == 0xff) {
         pc98_kbd_clear(d);
+        return;
+    }
+    if (PC98_MODEL_IS_486(d->model))
+        pc98_kbd_command(d, data);
 }
 
 /* A UART BREAK from the guest resets the keyboard. */
