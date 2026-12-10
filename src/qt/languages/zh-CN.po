@@ -5255,9 +5255,6 @@ msgstr "留空则从系统 PATH 中查找 FFmpeg。"
 msgid "Executables"
 msgstr "可执行文件"
 
-msgid "Audio backend:"
-msgstr "音频后端:"
-
 msgid "Host bridge"
 msgstr "主桥"
 
@@ -6226,3 +6223,15 @@ msgstr "B3 显存窗口地址 (SW1-1、SW1-2)"
 
 msgid "OPN timer flag compatibility"
 msgstr "OPN 定时器标志兼容模式"
+
+msgid "TFTP folder:"
+msgstr ""
+
+msgid "Boot file:"
+msgstr ""
+
+msgid "Select TFTP folder"
+msgstr ""
+
+msgid "Select boot file"
+msgstr ""

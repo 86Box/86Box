@@ -5342,9 +5342,6 @@ msgstr ""
 msgid "Executables"
 msgstr "Pliki wykonywalne"
 
-msgid "Audio backend:"
-msgstr "Silnik dźwięku:"
-
 msgid "Host bridge"
 msgstr "Mostek hosta"
 
@@ -6314,4 +6311,16 @@ msgid "B3 VRAM window address (SW1-1, SW1-2)"
 msgstr ""
 
 msgid "OPN timer flag compatibility"
+msgstr ""
+
+msgid "TFTP folder:"
+msgstr ""
+
+msgid "Boot file:"
+msgstr ""
+
+msgid "Select TFTP folder"
+msgstr ""
+
+msgid "Select boot file"
 msgstr ""

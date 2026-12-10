@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-10 01:24+0000\n"
+"PO-Revision-Date: 2026-12-10 18:40+0000\n"
 "Last-Translator: Nelson Kerber Hennemann Filho <nelsonhf@outlook.com>\n"
 "Language-Team: Portuguese (Brazil) <https://weblate.86box.net/projects/86box/"
 "86box/pt_BR/>\n"
@@ -5191,9 +5191,6 @@ msgstr "Deixe em branco para encontrar o FFmpeg no PATH do sistema."
 msgid "Executables"
 msgstr "Executáveis"
 
-msgid "Audio backend:"
-msgstr "Backend de áudio:"
-
 msgid "Host bridge"
 msgstr "Ponte de host"
 
@@ -6162,3 +6159,15 @@ msgstr ""
 
 msgid "OPN timer flag compatibility"
 msgstr ""
+
+msgid "TFTP folder:"
+msgstr "Pasta TFTP:"
+
+msgid "Boot file:"
+msgstr "Arquivo de boot:"
+
+msgid "Select TFTP folder"
+msgstr "Selecione a pasta TFTP"
+
+msgid "Select boot file"
+msgstr "Selecione o arquivo de boot"
