@@ -45,6 +45,7 @@ const device_t att490_ramdac_device     = { 0 };
 const device_t att491_ramdac_device     = { 0 };
 const device_t att492_ramdac_device     = { 0 };
 const device_t att498_ramdac_device     = { 0 };
+const device_t bt481_ramdac_device      = { 0 };
 const device_t bt485_ramdac_device      = { 0 };
 const device_t ch9204_device            = { 0 };
 const device_t gendac_ramdac_device     = { 0 };
@@ -162,6 +163,12 @@ void i2c_gpio_close(void *dev_handle) { abort(); }
 void ddc_close(void *eeprom) { abort(); }
 void svga_close(svga_t *svga) { abort(); }
 void svga_set_override(svga_t *svga, int val) { svga->override = val; }
+int video_set_override(int val) { abort(); }
+void video_force_resize_set_monitor(uint8_t res, monitor_t *monitor) { abort(); }
+void bt481_ramdac_out(uint16_t addr, int rs2, uint8_t val, void *priv, svga_t *svga) { abort(); }
+uint8_t bt481_ramdac_in(uint16_t addr, int rs2, void *priv, svga_t *svga) { abort(); }
+void bt481_recalctimings(void *priv, svga_t *svga) { abort(); }
+void bt481_ramdac_set_6_8(void *priv, svga_t *svga, int high) { abort(); }
 uint8_t *svga_debug_ptr_common(uint32_t addr, uint8_t linear, int write, svga_t *svga) { abort(); }
 
 float ch9204_getclock(int clock, void *priv) { abort(); }

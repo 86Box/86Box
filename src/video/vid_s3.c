@@ -42,6 +42,7 @@
 #include <86box/vid_xga.h>
 #include <86box/vid_svga.h>
 #include <86box/vid_svga_render.h>
+#include <86box/vid_pc98_wab.h>
 #include "vid_s3_pc98.h"
 #ifdef ENABLE_S3_LOG
 #include "cpu.h"
@@ -171,7 +172,8 @@ enum {
     S3_ASUS_TRIO64V2,
     S3_ELSAWIN1K_TRIO64V,
     S3_USE_CONFIG_BIOS,
-    S3_PC9821AP2
+    S3_PC9821AP2,
+    S3_PC9801_85
 };
 
 enum {
@@ -241,6 +243,7 @@ typedef enum {
     ATT49X,
     ATT498,
     BT48X,
+    BT481,
     IBM_RGB,
     S3_SDAC,
     TVP3026
@@ -295,6 +298,12 @@ typedef struct s3_t {
 
     uint32_t linear_base, linear_size;
     uint32_t pc98_window_prefix;
+    struct {
+        mem_mapping_t mapping;
+        uint8_t       index;
+        uint8_t       regs[5];
+        uint8_t       io_enable;
+    } pc98_wab;
 
     uint8_t pci_regs[256];
 
@@ -466,6 +475,12 @@ typedef struct s3_t {
 
     void (*accel_start)(int count, int cpu_input, uint32_t mix_dat, uint32_t cpu_dat, void *priv);
 } s3_t;
+
+static int
+s3_is_pc98(const s3_t *s3)
+{
+    return s3->card_type == S3_PC9821AP2 || s3->card_type == S3_PC9801_85;
+}
 
 #define INT_VSY         (1 << 0)
 #define INT_GE_BSY      (1 << 1)
@@ -3393,7 +3408,7 @@ s3_io_set(s3_t *s3)
 {
     const svga_t *svga = &s3->svga;
 
-    if (s3->card_type == S3_PC9821AP2)
+    if (s3_is_pc98(s3))
         return;
     s3_io_remove(s3);
 
@@ -3594,6 +3609,9 @@ s3_out(uint16_t addr, uint8_t val, void *priv)
                     break;
                 case ATT498:
                     att498_ramdac_out(addr, rs2, val, svga->ramdac, svga);
+                    break;
+                case BT481:
+                    bt481_ramdac_out(addr, rs2, val, svga->ramdac, svga);
                     break;
                 case BT48X:
                     rs3 = !!(svga->crtc[0x55] & 0x02);
@@ -3850,7 +3868,7 @@ s3_out(uint16_t addr, uint8_t val, void *priv)
                         s3_io_remove_alt(s3);
                         s3->translate = !!(val & 0x10);
                         s3_log("Translate=%02x.\n", s3->translate);
-                        if (s3->card_type != S3_PC9821AP2)
+                        if (!s3_is_pc98(s3))
                             s3_io_set_alt(s3);
                     }
                     break;
@@ -4046,6 +4064,9 @@ s3_in(uint16_t addr, void *priv)
                     break;
                 case ATT498:
                     temp = att498_ramdac_in(addr, rs2, svga->ramdac, svga);
+                    break;
+                case BT481:
+                    temp = bt481_ramdac_in(addr, rs2, svga->ramdac, svga);
                     break;
                 case BT48X:
                     if (s3->card_type == S3_METHEUS_86C928)
@@ -5416,6 +5437,9 @@ s3_recalctimings(svga_t *svga)
     else if (svga->render == svga_render_2bpp_highres)
         svga->render = svga_render_2bpp_s3_highres;
 
+    if (s3->ramdac_type == BT481)
+        bt481_recalctimings(svga->ramdac, svga);
+
     s3_log("Hoverride = %d.\n", svga->hoverride);
 }
 
@@ -5685,6 +5709,29 @@ s3_updatemapping(s3_t *s3)
 {
     svga_t *svga = &s3->svga;
     xga_t  *xga  = (xga_t *) svga->xga;
+
+    if (s3->card_type == S3_PC9801_85) {
+        const bool enabled = s3->pc98_wab.regs[3] & 1;
+        const bool linear = enabled && ((svga->crtc[0x58] & 0x10) ||
+                                       (s3->accel.advfunc_cntl & 0x10));
+        const uint32_t linear_size = s3_linear_window_size(s3);
+        /* A 64 KiB window still uses CR35/CR51 banking. */
+        if (linear && linear_size != 0x10000) {
+            s3->linear_size = linear_size;
+            s3->linear_base = ((uint32_t) svga->crtc[0x5a] << 16) & ~(s3->linear_size - 1);
+            mem_mapping_set_addr(&s3->linear_mapping, s3->linear_base, s3->linear_size);
+            mem_mapping_disable(&svga->mapping);
+        } else {
+            mem_mapping_disable(&s3->linear_mapping);
+            if (enabled) {
+                svga->banked_mask = 0xffff;
+                mem_mapping_set_addr(&svga->mapping, 0xf00000, 0x10000);
+            } else
+                mem_mapping_disable(&svga->mapping);
+        }
+        svga->fb_only = linear;
+        return;
+    }
 
     if (s3->card_type == S3_PC9821AP2) {
         /* The NEC controller supplies the upper byte on this 86C928 board.
@@ -11006,7 +11053,14 @@ pc98_accel_port(unsigned off)
 static uint8_t
 pc98_s3_readb(uint32_t addr, void *priv)
 {
+    s3_t *s3 = priv;
     unsigned off = addr & 0xfff;
+    if (s3->card_type == S3_PC9801_85) {
+        if (off == 2)
+            return s3->pc98_wab.io_enable;
+        if (!s3->pc98_wab.io_enable)
+            return 0xff;
+    }
     if (off >= 0x1b0 && off <= 0x1df)
         return s3_in(off + 0x200, priv);
     uint16_t port = pc98_accel_port(off);
@@ -11016,17 +11070,27 @@ pc98_s3_readb(uint32_t addr, void *priv)
 static void
 pc98_s3_writeb(uint32_t addr, uint8_t val, void *priv)
 {
+    s3_t *s3 = priv;
     unsigned off = addr & 0xfff;
+    if (s3->card_type == S3_PC9801_85) {
+        if (off == 2) {
+            s3->pc98_wab.io_enable = val & 1;
+            return;
+        }
+        if (!s3->pc98_wab.io_enable)
+            return;
+    }
     /* NEC's ACCMXX driver streams host pixels through the upper half of
      * the aperture, in addition to the PIX_TRANS register at 02E0h. */
     if (off >= 0x800) {
         s3_accel_write(off, val, priv);
     } else if (off >= 0x1b0 && off <= 0x1df) {
-        s3_t *s3 = priv;
         s3_out(off + 0x200, val, s3);
         /* Generic VGA GC6 writes can re-enable the ISA banked aperture. */
-        if (s3->svga.mapping.enable)
+        if (s3->card_type == S3_PC9821AP2 && s3->svga.mapping.enable)
             mem_mapping_disable(&s3->svga.mapping);
+        else if (s3->card_type == S3_PC9801_85)
+            s3_updatemapping(s3);
     } else {
         uint16_t port = pc98_accel_port(off);
         if (port)
@@ -11037,6 +11101,10 @@ pc98_s3_writeb(uint32_t addr, uint8_t val, void *priv)
 static uint16_t
 pc98_s3_readw(uint32_t addr, void *priv)
 {
+    s3_t *s3 = priv;
+    if (s3->card_type == S3_PC9801_85 && !s3->pc98_wab.io_enable && (addr & 0xfff) != 2)
+        return 0xffff;
+
     if ((addr & 0xfff) == 0x2e0)
         return s3_accel_in_w(0xe2e8, priv);
     uint16_t low = pc98_s3_readb(addr, priv);
@@ -11046,6 +11114,10 @@ pc98_s3_readw(uint32_t addr, void *priv)
 static void
 pc98_s3_writew(uint32_t addr, uint16_t val, void *priv)
 {
+    s3_t *s3 = priv;
+    if (s3->card_type == S3_PC9801_85 && !s3->pc98_wab.io_enable && (addr & 0xfff) != 2)
+        return;
+
     unsigned off = addr & 0xfff;
     if (off >= 0x800)
         s3_accel_write_w(off, val, priv);
@@ -11060,6 +11132,10 @@ pc98_s3_writew(uint32_t addr, uint16_t val, void *priv)
 static uint32_t
 pc98_s3_readl(uint32_t addr, void *priv)
 {
+    s3_t *s3 = priv;
+    if (s3->card_type == S3_PC9801_85 && !s3->pc98_wab.io_enable && (addr & 0xfff) != 2)
+        return 0xffffffff;
+
     if ((addr & 0xfff) == 0x2e0)
         return s3_accel_in_l(0xe2e8, priv);
     uint32_t low = pc98_s3_readw(addr, priv);
@@ -11069,6 +11145,10 @@ pc98_s3_readl(uint32_t addr, void *priv)
 static void
 pc98_s3_writel(uint32_t addr, uint32_t val, void *priv)
 {
+    s3_t *s3 = priv;
+    if (s3->card_type == S3_PC9801_85 && !s3->pc98_wab.io_enable && (addr & 0xfff) != 2)
+        return;
+
     unsigned off = addr & 0xfff;
     if (off >= 0x800)
         s3_accel_write_l(off, val, priv);
@@ -11146,6 +11226,7 @@ s3_init(const device_t *info)
 
     switch (s3->card_type) {
         case S3_PC9821AP2:
+        case S3_PC9801_85:
             bios_fn = NULL;
             chip    = S3_86C928;
             break;
@@ -11522,7 +11603,7 @@ s3_init(const device_t *info)
             return NULL;
     }
 
-    vram = (s3->card_type == S3_PC9821AP2) ? 1 : device_get_config_int("memory");
+    vram = s3_is_pc98(s3) ? 1 : device_get_config_int("memory");
 
     video_clamp_vram(bios_flags, &vram);
 
@@ -11602,7 +11683,7 @@ s3_init(const device_t *info)
     mem_mapping_set_handler(&svga->mapping, s3_read, s3_readw, s3_readl, s3_write, s3_writew, s3_writel);
     mem_debug_add(s3_read, s3_write, s3_debug_ptr);
     mem_mapping_set_p(&svga->mapping, s3);
-    if (s3->card_type == S3_PC9821AP2) {
+    if (s3_is_pc98(s3)) {
         svga->priv_parent = s3; /* Mono/color port decoding is inside the NEC window. */
         mem_mapping_disable(&svga->mapping);
     }
@@ -11865,6 +11946,17 @@ s3_init(const device_t *info)
             s3->ramdac_type   = SC1502X;
             svga->clock_gen   = device_add(&av9194_device);
             svga->getclock    = av9194_getclock;
+            break;
+
+        case S3_PC9801_85:
+            svga->decode_mask = vram_size - 1;
+            s3->id = s3->id_ext = 0x91;
+            svga->ramdac = device_add(&bt481_ramdac_device);
+            s3->ramdac_type = BT481;
+            bt481_ramdac_set_6_8(svga->ramdac, svga, 1);
+            svga->clock_gen = device_add(&ics2494m_256_device);
+            svga->getclock = ics2494_getclock;
+            svga_set_override(svga, 1);
             break;
 
         case S3_PC9821AP2:
@@ -12289,7 +12381,7 @@ s3_close(void *priv)
 {
     s3_t *s3 = (s3_t *) priv;
 
-    if (s3->card_type == S3_PC9821AP2 && s3->linear_mapping.enable)
+    if (s3_is_pc98(s3) && s3->linear_mapping.enable)
         mem_mapping_disable(&s3->linear_mapping);
 
     s3->fifo_thread_run = 0;
@@ -12326,6 +12418,102 @@ s3_force_redraw(void *priv)
     s3_t *s3 = (s3_t *) priv;
 
     s3->svga.fullchange = s3->svga.monitor->mon_changeframecount;
+}
+
+static void
+pc98_wab_b_update_window(s3_t *s3)
+{
+    uint8_t page = s3->pc98_wab.regs[1];
+    uint32_t base = (page & 0x80) ? 0xf80000 : 0x80000;
+
+    base |= (uint32_t) (page & 0x7f) << 12;
+    if (s3->pc98_wab.regs[3] & 1)
+        mem_mapping_set_addr(&s3->pc98_wab.mapping, base, 0x1000);
+    else
+        mem_mapping_disable(&s3->pc98_wab.mapping);
+    s3_updatemapping(s3);
+}
+
+static void
+pc98_wab_b_select_output(s3_t *s3, int selected)
+{
+    video_set_override(selected);
+    svga_set_override(&s3->svga, !selected);
+    video_force_resize_set_monitor(1, s3->svga.monitor);
+}
+
+static uint8_t
+pc98_wab_b_in(uint16_t port, void *priv)
+{
+    s3_t *s3 = priv;
+
+    if (port == 0xfa2)
+        return s3->pc98_wab.index;
+    if (s3->pc98_wab.index == 0)
+        return 0x20;
+    return s3->pc98_wab.index < sizeof(s3->pc98_wab.regs) ?
+           s3->pc98_wab.regs[s3->pc98_wab.index] : 0xff;
+}
+
+static void
+pc98_wab_b_out(uint16_t port, uint8_t val, void *priv)
+{
+    s3_t *s3 = priv;
+
+    if (port == 0xfa2) {
+        s3->pc98_wab.index = val;
+        return;
+    }
+    switch (s3->pc98_wab.index) {
+        case 1:
+        case 2:
+            s3->pc98_wab.regs[s3->pc98_wab.index] = val;
+            pc98_wab_b_update_window(s3);
+            break;
+        case 3:
+            s3->pc98_wab.regs[3] = val & 3;
+            pc98_wab_b_update_window(s3);
+            pc98_wab_b_select_output(s3, !!(val & 2));
+            break;
+        default:
+            break;
+    }
+}
+
+static void
+pc98_wab_b_reset(void *priv)
+{
+    s3_t *s3 = priv;
+
+    mem_mapping_disable(&s3->pc98_wab.mapping);
+    s3->reset_state->pc98_wab.mapping = s3->pc98_wab.mapping;
+    s3_reset(s3);
+    pc98_wab_b_update_window(s3);
+    pc98_wab_b_select_output(s3, 0);
+}
+
+static void *
+pc98_wab_b_init(const device_t *info)
+{
+    s3_t *s3 = s3_init(info);
+
+    s3_pc98_init_window(s3, &s3->pc98_wab.mapping);
+    /* Register 2 reads FFh in the board's DOS register capture. */
+    s3->pc98_wab.regs[2] = 0xff;
+    io_sethandler(0xfa2, 2, pc98_wab_b_in, NULL, NULL, pc98_wab_b_out, NULL, NULL, s3);
+    pc98_wab_b_select_output(s3, 0);
+    *s3->reset_state = *s3;
+    return s3;
+}
+
+static void
+pc98_wab_b_close(void *priv)
+{
+    s3_t *s3 = priv;
+
+    io_removehandler(0xfa2, 2, pc98_wab_b_in, NULL, NULL, pc98_wab_b_out, NULL, NULL, s3);
+    mem_mapping_disable(&s3->pc98_wab.mapping);
+    s3_close(s3);
 }
 
 // clang-format off
@@ -13977,6 +14165,20 @@ const device_t s3_86c928_isa_device = {
     .speed_changed = s3_speed_changed,
     .force_redraw  = s3_force_redraw,
     .config        = s3_86c928_isa_config
+};
+
+const device_t pc98_wab_b_device = {
+    .name          = "NEC Window Accelerator Board B (PC-9801-85)",
+    .internal_name = "pc98_wab_b",
+    .flags         = DEVICE_CBUS,
+    .local         = S3_PC9801_85,
+    .init          = pc98_wab_b_init,
+    .close         = pc98_wab_b_close,
+    .reset         = pc98_wab_b_reset,
+    .available     = NULL,
+    .speed_changed = s3_speed_changed,
+    .force_redraw  = s3_force_redraw,
+    .config        = NULL
 };
 
 const device_t s3_pc9821ap2_device = {

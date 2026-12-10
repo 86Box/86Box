@@ -6281,6 +6281,9 @@ msgstr "Швидкість передачі даних каналу 3 (COM3) (б
 msgid "PC-98 Window Accelerator Board"
 msgstr "Плата PC-98 Window Accelerator"
 
+msgid "NEC Window Accelerator Board B (PC-9801-85)"
+msgstr "Плата NEC Window Accelerator Board B (PC-9801-85)"
+
 msgid "NEC Window Accelerator Board B3 (PC-9801-96)"
 msgstr "Плата NEC Window Accelerator Board B3 (PC-9801-96)"
 

@@ -6215,6 +6215,9 @@ msgstr "通道 3 (COM3) 比特率 (bps)"
 msgid "PC-98 Window Accelerator Board"
 msgstr "PC-98 窗口加速板"
 
+msgid "NEC Window Accelerator Board B (PC-9801-85)"
+msgstr "NEC 窗口加速板 B (PC-9801-85)"
+
 msgid "NEC Window Accelerator Board B3 (PC-9801-96)"
 msgstr "NEC 窗口加速板 B3 (PC-9801-96)"
 

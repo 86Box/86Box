@@ -28,7 +28,8 @@ pc98_wab_init(UNUSED(const device_t *info))
 {
     pc98_wab_t *wab = calloc(1, sizeof(*wab));
 
-    wab->device = &pc98_wab_b3_device;
+    wab->device = (device_get_config_int("model") == PC98_WAB_B) ?
+                  &pc98_wab_b_device : &pc98_wab_b3_device;
     /* Keep the common configuration context while initializing the GPU. */
     wab->gpu = wab->device->init(wab->device);
     if (!wab->gpu) {
@@ -78,6 +79,7 @@ static const device_config_t pc98_wab_config[] = {
         .type        = CONFIG_SELECTION,
         .default_int = PC98_WAB_B3,
         .selection   = {
+            { .description = "NEC Window Accelerator Board B (PC-9801-85)", .value = PC98_WAB_B },
             { .description = "NEC Window Accelerator Board B3 (PC-9801-96)", .value = PC98_WAB_B3 },
             { .description = "" }
         }
