@@ -19231,9 +19231,9 @@ vectors_i2c909(rage128_t *dev)
        without I2C_STOP (GO write 0x32321140), so the slave stays
        addressed; the receive that follows starts again with no stop in
        between, and its own I2C_STOP is the only stop the slave sees.
-       The receive is set up without I2C_SOFT_RST, which would release
-       the bus, so its address byte and the byte received follow the
-       transmit's two entries in the buffer */
+       The receive is set up without I2C_SOFT_RST, so its address byte
+       and the byte received follow the transmit's two entries in the
+       buffer */
     memset(&i2c909_slave, 0, sizeof(i2c909_slave));
     i2c_sethandler(dev->mm_i2c, 0x38, 1, i2c909_slave_start, i2c909_slave_read,
                    i2c909_slave_write, i2c909_slave_stop, NULL);
@@ -20592,6 +20592,40 @@ aiw_bt_read(rage128_t *dev, uint8_t sub)
     return i2c909_rb(dev, I2C909_DATA);
 }
 
+/* One transfer of ATI's Windows 98 driver, which sends one byte per
+   transfer: status cleared, I2C_SOFT_RST, prescale 0x32/0x32, time limit
+   0x30, the byte to I2C_DATA unless it is a receive, one data byte and
+   no address byte in I2C_CNTL_1, I2C_HALT cleared, then byte 1 = the
+   I2C_START, I2C_STOP and I2C_RECEIVE flags | I2C_GO. After it the
+   driver rewrites I2C_CNTL_1 byte 2 as 3 then 2 and byte 0 of
+   I2C_CNTL_0 as A7h (status cleared, I2C_SOFT_RST again). Returns the
+   status byte 0 read before that clean-up; a receive leaves the byte
+   read in *rx. */
+static uint8_t
+aiw_drv_byte(rage128_t *dev, uint8_t flags, uint8_t b, uint8_t *rx)
+{
+    uint8_t st;
+
+    i2c909_wb(dev, I2C909_CNTL_0, 0x07);
+    i2c909_wb(dev, I2C909_CNTL_0, 0x20);
+    i2c909_wb(dev, I2C909_CNTL_0 + 2, 0x32);
+    i2c909_wb(dev, I2C909_CNTL_0 + 3, 0x32);
+    i2c909_wb(dev, I2C909_CNTL_1 + 3, 0x30);
+    if (!(flags & 0x04))
+        i2c909_wb(dev, I2C909_DATA, b);
+    i2c909_wb(dev, I2C909_CNTL_1, (uint8_t) ((i2c909_rb(dev, I2C909_CNTL_1) & 0xf0) | 1));
+    i2c909_wb(dev, I2C909_CNTL_1 + 1, (uint8_t) (i2c909_rb(dev, I2C909_CNTL_1 + 1) & 0xf8));
+    i2c909_wb(dev, I2C909_CNTL_0, 0x04);
+    i2c909_wb(dev, I2C909_CNTL_0 + 1, (uint8_t) (flags | 0x10));
+    st = i2c909_rb(dev, I2C909_CNTL_0) & RAGE128_I2C_STATUS;
+    if (rx)
+        *rx = i2c909_rb(dev, I2C909_DATA);
+    i2c909_wb(dev, I2C909_CNTL_1 + 2, 0x03);
+    i2c909_wb(dev, I2C909_CNTL_1 + 2, 0x02);
+    i2c909_wb(dev, I2C909_CNTL_0, 0xa7);
+    return st;
+}
+
 /* The status byte 0 of I2C_CNTL_0 after a one-byte read from addr. */
 static uint8_t
 aiw_probe(rage128_t *dev, uint8_t addr)
@@ -20659,6 +20693,26 @@ vectors_aiw(rage128_t *dev)
     id = aiw_bt_read(dev, 0x17);
     check32("aiw: Bt829 IDCODE through the I2C master", id, 0xe0);
     check32("aiw: Bt829 STATUS before any field", aiw_bt_read(dev, 0x00), 0x01);
+
+    /* 2b: the same IDCODE read as ATI's Windows 98 driver makes it, one
+       byte per transfer with I2C_SOFT_RST before each: 8Ah with a start,
+       17h with a stop, 8Bh with a start, then a receive with a stop. The
+       reset keeps the decoder addressed, so every transfer ends with
+       I2C_DONE alone and the byte read is E0h, the part code its capture
+       driver requires before the device starts */
+    {
+        uint8_t s1, s2, s3, s4, rx = 0;
+
+        s1 = aiw_drv_byte(dev, 0x01, 0x8a, NULL);
+        s2 = aiw_drv_byte(dev, 0x02, 0x17, NULL);
+        s3 = aiw_drv_byte(dev, 0x01, 0x8b, NULL);
+        s4 = aiw_drv_byte(dev, 0x06, 0x00, &rx);
+        printf("aiw: driver IDCODE read: %02x %02x %02x %02x data %02x\n", s1, s2, s3, s4, rx);
+        check_true("aiw: driver byte transfers keep the decoder addressed across I2C_SOFT_RST",
+                   s1 == RAGE128_I2C_DONE && s2 == RAGE128_I2C_DONE && s3 == RAGE128_I2C_DONE
+                       && s4 == RAGE128_I2C_DONE);
+        check32("aiw: Bt829 IDCODE through the driver's byte transfers", rx, 0xe0);
+    }
 
     /* 3: the audio switch on output port bits 1:0, which the decoder
        drives only in 8-bit mode: back in the 16-bit output format the

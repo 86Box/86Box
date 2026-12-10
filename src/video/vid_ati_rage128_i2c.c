@@ -190,8 +190,21 @@ i2c_transfer(rage128_t *dev)
    - I2C_SOFT_RST resets the controller (Multimedia Registers:
      I2C_CNTL_0) at the write itself and is not kept. Every client loads
      the buffer right after writing it, which works only if the reset
-     does not persist; it returns both buffer pointers to entry 0 and
-     releases the bus. Reading it as 0 is modeled.
+     does not persist; it returns both buffer pointers to entry 0.
+     Reading it as 0 is modeled.
+     The guide does not say whether the reset ends a bus transaction;
+     it is modeled as not ending it, so a slave that a transfer left
+     addressed stays addressed. The documented sequence writes
+     I2C_SOFT_RST before every transfer, and a transfer may go out
+     without a start to continue the transaction the previous one left
+     open (Video Capture: Hardware Assisted I2C); that byte could never
+     reach the slave if the reset sent a stop. ATI's Windows 98 driver
+     depends on it: it sends one byte per transfer, with I2C_SOFT_RST
+     before each, a start only on an address byte and a stop only on
+     the last byte, so a decoder register read is the write address,
+     the register number, the read address and the byte read, in four
+     transfers (RE: ati2vxaa.vxd, All-In-Wonder 128 CD build, @287de
+     file offset).
    - I2C_DRIVE_EN through I2C_ABORT and I2C_PRESCALE are kept as written.
      The pads and the clock are not modeled, so I2C_DRIVE_EN,
      I2C_DRIVE_SEL and I2C_PRESCALE have no other effect.
@@ -220,7 +233,6 @@ i2c_write_cntl_0(rage128_t *dev, uint32_t val, uint32_t mask)
     if (w & RAGE128_I2C_SOFT_RST) {
         dev->i2c_wptr = 0;
         dev->i2c_rptr = 0;
-        i2c_bus_stop(dev);
     }
     dev->i2c_cntl_0 = (dev->i2c_cntl_0 & ~(mask & RAGE128_I2C_CNTL_0_LATCH))
         | (w & RAGE128_I2C_CNTL_0_LATCH);
