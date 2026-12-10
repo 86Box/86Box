@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-10 01:24+0000\n"
+"PO-Revision-Date: 2026-12-10 18:09+0000\n"
 "Last-Translator: Nelson Kerber Hennemann Filho <nelsonhf@outlook.com>\n"
 "Language-Team: Portuguese (Brazil) <https://weblate.86box.net/projects/86box/"
 "86box/pt_BR/>\n"
@@ -6156,3 +6156,15 @@ msgstr "NEC Window Accelerator Board B3 (PC-9801-96)"
 
 msgid "B3 VRAM window address (SW1-1, SW1-2)"
 msgstr ""
+
+msgid "TFTP folder:"
+msgstr "Pasta TFTP:"
+
+msgid "Boot file:"
+msgstr "Arquivo de boot:"
+
+msgid "Select TFTP folder"
+msgstr "Selecione a pasta TFTP"
+
+msgid "Select boot file"
+msgstr "Selecione o arquivo de boot"

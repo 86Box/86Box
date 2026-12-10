@@ -6285,3 +6285,15 @@ msgstr "Плата NEC Window Accelerator Board B3 (PC-9801-96)"
 
 msgid "B3 VRAM window address (SW1-1, SW1-2)"
 msgstr "Адреса вікна відеопам'яті дляB3 (SW1-1, SW1-2)"
+
+msgid "TFTP folder:"
+msgstr ""
+
+msgid "Boot file:"
+msgstr ""
+
+msgid "Select TFTP folder"
+msgstr ""
+
+msgid "Select boot file"
+msgstr ""

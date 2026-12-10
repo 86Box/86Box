@@ -6086,3 +6086,15 @@ msgstr ""
 
 msgid "B3 VRAM window address (SW1-1, SW1-2)"
 msgstr ""
+
+msgid "TFTP folder:"
+msgstr ""
+
+msgid "Boot file:"
+msgstr ""
+
+msgid "Select TFTP folder"
+msgstr ""
+
+msgid "Select boot file"
+msgstr ""
