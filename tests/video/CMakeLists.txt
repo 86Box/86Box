@@ -310,6 +310,23 @@ if(BUILD_TESTING)
     endif()
     add_test(NAME VideoInput.PhilipsTuner COMMAND vid_philips_tuner_tests)
 
+    add_executable(vid_tda9850_tests
+        vid_tda9850_test.c
+        ../../src/video/vid_tda9850.c
+        ../../src/video/vid_video_input.c
+        ../../src/video/vid_video_input_native.c
+        ../../src/device/i2c.c
+    )
+    set_target_properties(vid_tda9850_tests PROPERTIES WIN32_EXECUTABLE OFF)
+    target_include_directories(vid_tda9850_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    if(NOT MSVC)
+        target_link_libraries(vid_tda9850_tests PRIVATE m)
+    endif()
+    add_test(NAME VideoInput.TDA9850 COMMAND vid_tda9850_tests)
+
     add_executable(vid_msp3405d_tests
         vid_msp3405d_test.c
         ../../src/video/vid_msp3405d.c
