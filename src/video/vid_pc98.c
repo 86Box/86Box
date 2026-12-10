@@ -39,6 +39,7 @@
 #define PC98_KANJI_X03_PATH       "roms/machines/pc9801/24256c-x03.bin"
 #define PC98_KANJI_X04_PATH       "roms/machines/pc9801/24256c-x04.bin"
 #define PC9821AP2_BACKUP_RAM_FILE "pc9821ap2_sram.nvr"
+#define PC9801BX4_BACKUP_RAM_FILE "pc9801bx4_sram.nvr"
 #define PC9821AP2_MEMSW_FILE      "pc9821ap2_memsw.nvr"
 #define PC98_MEMSW_FILE           "pc98_memsw.nvr"
 
@@ -2101,6 +2102,48 @@ pc98_bx4_available(void)
     return pc9801_video_firmware_available_for_model(PC98_MODEL_BX4);
 }
 
+/* The NVR file of a model's battery-backed CG backup RAM, or NULL. */
+static const char *
+pc98_backup_ram_file(pc98_model_t model)
+{
+    if (model == PC98_MODEL_AP2)
+        return PC9821AP2_BACKUP_RAM_FILE;
+    if (model == PC98_MODEL_BX4)
+        return PC9801BX4_BACKUP_RAM_FILE;
+    return NULL;
+}
+
+static void
+pc98_backup_ram_save(pc98_86box_t *d)
+{
+    const char *file = pc98_backup_ram_file(d->core.model);
+
+    if (!d->core.backup_ram_dirty || !file)
+        return;
+    FILE *f = nvr_fopen((char *) file, "wb");
+    if (f) {
+        (void) fwrite(d->backup_ram, 1, sizeof(d->backup_ram), f);
+        fclose(f);
+        d->core.backup_ram_dirty = false;
+    }
+}
+
+/* The board's CG backup RAM select line.  The firmware releases it after each
+ * access to its settings (and the BX4 PCI BIOS after each ESCD access), so
+ * the contents are written out then: device close does not run on every
+ * way out of the emulator. */
+void
+pc9801_video_set_cg_backup(void *priv, int select)
+{
+    pc98_86box_t *d = (pc98_86box_t *) priv;
+
+    if (!d)
+        return;
+    if (d->core.cg_backup_select && !select)
+        pc98_backup_ram_save(d);
+    d->core.cg_backup_select = !!select;
+}
+
 /* The Ap2 memory switches sit in battery-backed RAM behind the tail of text
  * VRAM, so they keep their values across power cycles.  Whether POST then
  * keeps them is the guest's choice: SETUP's memory-switch option (DIP SW2-5)
@@ -2242,8 +2285,10 @@ pc98_init(const device_t *info)
     d->core.ipl_size = PC98_IPL_REGION_SIZE;
     d->core.owns_ipl = 0;
 
-    if (d->core.model == PC98_MODEL_AP2) {
-        FILE *f = nvr_fopen(PC9821AP2_BACKUP_RAM_FILE, "rb");
+    /* The Ap2 maps its CG backup RAM with SDIP 8E1Eh bit 2, the BX4 with
+     * 18F2h index 17h bit 0 (both in m_pc98.c). */
+    if (pc98_backup_ram_file(d->core.model)) {
+        FILE *f = nvr_fopen((char *) pc98_backup_ram_file(d->core.model), "rb");
         if (!f || fread(d->backup_ram, 1, sizeof(d->backup_ram), f) != sizeof(d->backup_ram))
             memset(d->backup_ram, 0xff, sizeof(d->backup_ram));
         if (f)
@@ -2442,13 +2487,7 @@ pc98_close(void *priv)
     if (d->core.model == PC98_MODEL_AP2)
         pc98_memsw_save(d);
 
-    if (d->core.backup_ram_dirty) {
-        FILE *f = nvr_fopen(PC9821AP2_BACKUP_RAM_FILE, "wb");
-        if (f) {
-            (void) fwrite(d->backup_ram, 1, sizeof(d->backup_ram), f);
-            fclose(f);
-        }
-    }
+    pc98_backup_ram_save(d);
 
     free(d->ipl);
     free(d->firmware_banks);

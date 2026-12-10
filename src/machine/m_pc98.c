@@ -310,6 +310,9 @@ typedef struct pc98_mb_t {
     uint8_t       display_frequency;
     uint8_t       bx4_clock_ctrl[2]; /* [0] 9894h, [1] 9892h */
     uint8_t       bx4_cpu_mode; /* 0534h, see pc98_bx4_cpu_mode_out() */
+    /* 18F0h index / 18F2h data, see pc98_bx4_cfg_out(). */
+    uint8_t       bx4_cfg_index;
+    uint16_t      bx4_cfg[256];
     /* BX4 DRAM row controller (0530h index, 0531h data); see pc98_simm_*. */
     uint8_t       simm_index;
     uint8_t       simm_start[PC98_SIMM_ROWS];
@@ -3033,7 +3036,7 @@ pc98_sdip_translate(pc98_mb_t *d)
             d->video->graph_clock_fast = !(d->dsw2 & 0x80u);
         /* Front-bank SDIP 8E1Eh bit 2 maps the CG backup RAM over 56xx/57xx. */
         if (d->model == PC98_MODEL_AP2)
-            d->video->cg_backup_select = (d->sdip[10] & 0x04u) != 0;
+            pc9801_video_set_cg_backup(d->video_dev, (d->sdip[10] & 0x04u) != 0);
     }
 }
 
@@ -3247,6 +3250,76 @@ pc98_bx4_cpu_mode_out(uint16_t port, uint8_t val, void *priv)
     d->bx4_cpu_mode = val;
     if (changed & 0x01u)
         pc98_cpu_reset_out(port, 0x00, priv);
+}
+
+/* BX4 18F0h (index) / 18F2h (data), 16-bit registers.  There is no NEC
+ * documentation (NP2kai stores the pair but leaves it unattached); this is
+ * what the firmware does with it:
+ *   - Index 17h bit 0 maps the battery-backed CG backup RAM over the
+ *     56xxh/57xxh character cells, as SDIP 8E1Eh bit 2 does on the Ap2.  The
+ *     ITF clears it at reset (F800:006D), sets it once it starts (F800:0106,
+ *     40C8), keeps its settings, boot-key flags and memory configuration in
+ *     those cells, and clears it again just before it hands over to the
+ *     BIOS (F800:23AA, 2489), which then wipes the gaiji.  The PCI BIOS sets
+ *     it around its ESCD reads and writes (bank 0 offsets 0517h/052Ah, CG
+ *     5610h-567Fh and 5710h-57xxh).
+ *   - Index 16h is set to 0 and back to 1 around the display
+ *     resynchronization (F800:5284-53A6, bank 6 offset 62C1h); it is kept.
+ *   - Index 15h takes four words and gives back results the ITF stores in
+ *     CG 562Ah/562Bh (F800:546F-551A).  What it computes is not known, so it
+ *     reads FFFFh, as it did undecoded.
+ * Other indices are plain storage. */
+static void
+pc98_bx4_cfg_apply(pc98_mb_t *d)
+{
+    pc9801_video_set_cg_backup(d->video_dev, (d->bx4_cfg[0x17] & 0x0001u) != 0);
+}
+
+static uint16_t
+pc98_bx4_cfg_inw(uint16_t port, void *priv)
+{
+    const pc98_mb_t *d = (const pc98_mb_t *) priv;
+
+    if (port == 0x18f0)
+        return d->bx4_cfg_index;
+    if (d->bx4_cfg_index == 0x15)
+        return 0xffffu;
+    return d->bx4_cfg[d->bx4_cfg_index];
+}
+
+static uint8_t
+pc98_bx4_cfg_in(uint16_t port, void *priv)
+{
+    const uint16_t val = pc98_bx4_cfg_inw(port & ~1u, priv);
+    return (uint8_t) ((port & 1u) ? (val >> 8) : val);
+}
+
+static void
+pc98_bx4_cfg_outw(uint16_t port, uint16_t val, void *priv)
+{
+    pc98_mb_t *d = (pc98_mb_t *) priv;
+
+    if (port == 0x18f0) {
+        d->bx4_cfg_index = (uint8_t) val;
+        return;
+    }
+    d->bx4_cfg[d->bx4_cfg_index] = val;
+    if (d->bx4_cfg_index == 0x17)
+        pc98_bx4_cfg_apply(d);
+}
+
+static void
+pc98_bx4_cfg_out(uint16_t port, uint8_t val, void *priv)
+{
+    pc98_mb_t     *d    = (pc98_mb_t *) priv;
+    const uint16_t base = port & ~1u;
+    uint16_t       cur  = (base == 0x18f0) ? d->bx4_cfg_index : d->bx4_cfg[d->bx4_cfg_index];
+
+    if (port & 1u)
+        cur = (uint16_t) ((cur & 0x00ffu) | ((uint16_t) val << 8));
+    else
+        cur = (uint16_t) ((cur & 0xff00u) | val);
+    pc98_bx4_cfg_outw(base, cur, priv);
 }
 
 /*
@@ -3716,7 +3789,9 @@ pc98_install_io(pc98_mb_t *d)
     io_sethandler(0xf2, 1, a20_in, NULL, NULL, a20_out, NULL, NULL, d);
     if (a20_has_f6(d->model))
         io_sethandler(0xf6, 1, a20_in, NULL, NULL, a20_out, NULL, NULL, d);
-    if (PC98_MODEL_IS_486(d->model)) {
+    /* The BX4 decodes 0534h as a latch of its own (pc98_bx4_cpu_mode_out());
+     * a second handler would AND its 00h into every read. */
+    if (d->model == PC98_MODEL_AP2) {
         io_sethandler(0x0534, 1, pc98_i486_cpu_mode_in, NULL, NULL, NULL, NULL, NULL, d);
     }
     if (d->model == PC98_MODEL_DA) {
@@ -3743,6 +3818,8 @@ pc98_install_io(pc98_mb_t *d)
                           pc98_bx4_clock_ctrl_out, NULL, NULL, d);
             io_sethandler(0x0534, 1, pc98_bx4_cpu_mode_in, NULL, NULL,
                           pc98_bx4_cpu_mode_out, NULL, NULL, d);
+            io_sethandler(0x18f0, 4, pc98_bx4_cfg_in, pc98_bx4_cfg_inw, NULL,
+                          pc98_bx4_cfg_out, pc98_bx4_cfg_outw, NULL, d);
         }
     }
     io_sethandler(0x0439, 1, dma_access_ctrl_in, NULL, NULL,
@@ -3784,6 +3861,10 @@ pc98_mb_reset(void *priv)
     d->sdip_bank = d->display_frequency = 0;
     d->bx4_clock_ctrl[0] = d->bx4_clock_ctrl[1] = 0;
     d->bx4_cpu_mode = 0;
+    d->bx4_cfg_index = 0;
+    memset(d->bx4_cfg, 0, sizeof(d->bx4_cfg));
+    if (d->model == PC98_MODEL_BX4)
+        pc98_bx4_cfg_apply(d);
     if (d->model == PC98_MODEL_BX4) {
         /* Power-on: only the fixed DRAM answers, wrapping above itself,
          * until the ITF writes the first row register. */

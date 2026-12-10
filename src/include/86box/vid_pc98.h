@@ -198,6 +198,7 @@ pc98_model_t          pc9801_video_get_model(void *priv);
 void pc9801_video_vrtc_reset(void *priv);
 /* Port 09A8h scan-rate select: bit 0 set for 31.47 kHz, clear for 24.83 kHz. */
 void pc9801_video_set_display_freq(void *priv, uint8_t freq);
+void pc9801_video_set_cg_backup(void *priv, int select);
 #endif
 
 #ifdef __cplusplus

@@ -283,6 +283,13 @@ pc9801_video_set_display_freq(void *priv, uint8_t freq)
     (void) priv;
     (void) freq;
 }
+static int cg_backup_line = -1;
+void
+pc9801_video_set_cg_backup(void *priv, int select)
+{
+    (void) priv;
+    cg_backup_line = select;
+}
 void
 ui_sb_update_icon(int a, int b)
 {
@@ -1396,6 +1403,28 @@ test_bx4_reset_latches(void)
     pc98_bx4_cpu_mode_out(0x534, 0x01, &b);
     pc98_mb_reset(&b);
     CHECK(pc98_bx4_cpu_mode_in(0x534, &b) == 0x00);
+
+    /* 18F0h/18F2h: index 17h bit 0 drives the CG backup RAM select; index
+     * 15h is not modelled and reads FFFFh; the rest is storage. */
+    pc98_mb_reset(&b);
+    CHECK(cg_backup_line == 0);
+    pc98_bx4_cfg_outw(0x18f0, 0x17, &b);
+    CHECK(pc98_bx4_cfg_inw(0x18f0, &b) == 0x17);
+    pc98_bx4_cfg_outw(0x18f2, 0x0001, &b);
+    CHECK(cg_backup_line == 1 && pc98_bx4_cfg_inw(0x18f2, &b) == 0x0001);
+    pc98_bx4_cfg_out(0x18f2, 0x00, &b);
+    CHECK(cg_backup_line == 0);
+    pc98_bx4_cfg_outw(0x18f0, 0x16, &b);
+    pc98_bx4_cfg_outw(0x18f2, 0x1234, &b);
+    CHECK(pc98_bx4_cfg_in(0x18f2, &b) == 0x34 && pc98_bx4_cfg_in(0x18f3, &b) == 0x12);
+    CHECK(cg_backup_line == 0);
+    pc98_bx4_cfg_outw(0x18f0, 0x15, &b);
+    pc98_bx4_cfg_outw(0x18f2, 0x02a8, &b);
+    CHECK(pc98_bx4_cfg_inw(0x18f2, &b) == 0xffff);
+    pc98_bx4_cfg_outw(0x18f0, 0x17, &b);
+    pc98_bx4_cfg_outw(0x18f2, 0x0001, &b);
+    pc98_mb_reset(&b);
+    CHECK(cg_backup_line == 0 && pc98_bx4_cfg_inw(0x18f0, &b) == 0);
 
     /* Other models keep NEC's normal-mode MSK at power-on. */
     b.model = PC98_MODEL_VX;
