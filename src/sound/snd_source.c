@@ -24,6 +24,7 @@
 #include <86box/automation.h>
 #include <86box/ini.h>
 #include <86box/config.h>
+#include <86box/plat_unused.h>
 #include <stdio.h>
 #include <math.h>
 
@@ -44,11 +45,29 @@ typedef struct sound_source_t {
 
     int                    inst;
     int                    sample_rate;
-    int                    buffer_size;
+    int                    buffer_size; /* Frames of a block: the rate's share of the block period, rounded up. */
+    int                    capacity;    /* Frames the buffers hold. */
 
     double                 req_rate;   /* Rate the card asked for, 0 for none. */
     int                    in_block;   /* get_buffer is running: a new rate waits for the block's end. */
-    int                    tapped;     /* Its share of its class's next automation block is in. */
+    int                    clamped;    /* The card asked for a rate out of range. */
+
+    /* A card that produces its samples on its own clock moves the position
+       itself (sound_source_tick_by_clock()); the source's timer only stands
+       in while the card is not producing any. */
+    int                    ticked;
+    uint128_t              last_tick;
+
+    /* What the source has produced since the last block period, for the
+       automation tap, in runs of the same rate. */
+    int32_t *              tap;
+    int                    tap_frames;
+    int                    tap_size;
+    struct {
+        int                frames;
+        int                rate;
+    }                      tap_run[4];
+    int                    tap_runs;
 
     pc_timer_t             timer;
     uint64_t               latch;
@@ -67,19 +86,26 @@ typedef struct sound_source_t {
 static sound_source_t *first_sound_source = NULL;
 static sound_source_t *last_sound_source  = NULL;
 
-/* What the sources of a stream class have produced together, for automation.
-   The sources of a class run in lockstep, so a block is complete when all of
-   them have delivered theirs. */
+/* Every source hands out its block at the same instants, one block period
+   apart, whatever its rate. */
+#define SOUND_BLOCKS_PER_SEC 50
+
+static pc_timer_t block_timer;
+static uint128_t  block_start; /* When the current block period began. */
+
+/* What the sources of a stream class have produced together in a block
+   period, for automation. */
 typedef struct sound_class_mix_t {
     int32_t *buf;
-    void *   out;
-    int      len;
-    int      done;
+    int16_t *out;
+    int      size;    /* Frames buf and out hold. */
+    uint64_t periods; /* Block periods mixed so far. */
 } sound_class_mix_t;
 
 static sound_class_mix_t class_mix[I_MAX] = { 0 };
 
 static void sound_source_identify(sound_source_t *src);
+static void sound_source_link(sound_source_t *src);
 
 static int
 sound_source_class_count(const int cls)
@@ -103,84 +129,163 @@ sound_source_class_first(const int cls)
     return NULL;
 }
 
-/* The frames of a block of a stream class as seen by automation: the main
-   stream is always presented at the default host rate, no matter which rate
-   its sources currently run at. */
+/* The rate a stream class is presented at to automation: the main stream is
+   always presented at the default host rate, no matter which rate its sources
+   currently run at. */
 static int
-sound_source_class_frames(const sound_source_t *src)
+sound_source_class_rate(const uint8_t stream)
 {
-    return (src->cls == (I_NORMAL + 1)) ? (sound_sample_rate / 50) : src->buffer_size;
+    return (stream == I_NORMAL) ? sound_sample_rate : (int) src_freqs[stream];
 }
 
+/* Keeps what a source has produced in this block period, short blocks from
+   rate changes included. */
 static void
-sound_source_class_tap(sound_source_t *src)
+sound_source_tap_add(sound_source_t *src, const int frames)
 {
-    const uint8_t      stream = (uint8_t) (src->cls - 1);
-    sound_class_mix_t *mix    = &class_mix[stream];
-    const int          frames = sound_source_class_frames(src);
-    const int          len    = frames * 2;
+    if ((src->tap_frames + frames) > src->tap_size) {
+        int32_t *tap = (int32_t *) realloc(src->tap, (size_t) (src->tap_frames + frames) * 2 * sizeof(int32_t));
 
-    if (mix->len != len) {
-        free(mix->buf);
-        free(mix->out);
-        mix->buf  = (int32_t *) calloc(len, sizeof(int32_t));
-        mix->out  = calloc(len, sizeof(int16_t));
-        mix->len  = len;
-        mix->done = 0;
+        if (tap == NULL)
+            return;
+
+        src->tap      = tap;
+        src->tap_size = src->tap_frames + frames;
     }
 
-    if (frames == src->buffer_size) {
-        for (int c = 0; c < len; c++)
-            mix->buf[c] += src->buf[c];
-    } else {
-        for (int c = 0; c < frames; c++) {
-            const int ind = (int) (((int64_t) c * src->buffer_size) / frames);
+    memcpy(&src->tap[src->tap_frames * 2], src->buf, (size_t) frames * 2 * sizeof(int32_t));
+    src->tap_frames += frames;
 
-            mix->buf[c * 2]     += src->buf[ind * 2];
-            mix->buf[c * 2 + 1] += src->buf[ind * 2 + 1];
-        }
+    /* A new rate starts a new run; past the last run, the rest is counted
+       to it. */
+    if ((src->tap_runs == 0) || ((src->tap_run[src->tap_runs - 1].rate != src->sample_rate) && (src->tap_runs < (int) (sizeof(src->tap_run) / sizeof(src->tap_run[0]))))) {
+        src->tap_run[src->tap_runs].frames = 0;
+        src->tap_run[src->tap_runs].rate   = src->sample_rate;
+        src->tap_runs++;
     }
 
-    src->tapped = 1;
-    if (++mix->done < sound_source_class_count(src->cls))
-        return;
+    src->tap_run[src->tap_runs - 1].frames += frames;
+}
+
+/* The frame of what the source has produced in this block period that lies
+   at the given share of it, each run at its own rate. */
+static int
+sound_source_tap_frame(const sound_source_t *src, const int c, const int frames)
+{
+    double total = 0.0;
+    double t;
+    int    first = 0;
+    int    r     = 0;
+
+    /* One rate: plain nearest frame. */
+    if (src->tap_runs == 1)
+        return (int) (((int64_t) c * src->tap_frames) / frames);
+
+    for (int i = 0; i < src->tap_runs; i++)
+        total += (double) src->tap_run[i].frames / (double) src->tap_run[i].rate;
+
+    t = ((double) c * total) / (double) frames;
+
+    while ((r < (src->tap_runs - 1)) && (t >= ((double) src->tap_run[r].frames / (double) src->tap_run[r].rate))) {
+        t -= (double) src->tap_run[r].frames / (double) src->tap_run[r].rate;
+        first += src->tap_run[r].frames;
+        r++;
+    }
 
     {
-        int16_t *out = (int16_t *) mix->out;
+        int ind = (int) (t * (double) src->tap_run[r].rate);
 
-        for (int c = 0; c < len; c++) {
-            int32_t v = mix->buf[c];
+        if (ind >= src->tap_run[r].frames)
+            ind = src->tap_run[r].frames - 1;
 
-            out[c] = (int16_t) ((v > 32767) ? 32767 : ((v < -32768) ? -32768 : v));
-        }
-    }
-
-    automation_audio(stream, mix->out, len);
-
-    memset(mix->buf, 0x00, len * sizeof(int32_t));
-    mix->done = 0;
-    for (sound_source_t *s = first_sound_source; s != NULL; s = s->next) {
-        if (s->cls == src->cls)
-            s->tapped = 0;
+        return first + ind;
     }
 }
 
-/* Samples a stream class has ticked since its last block, as its first
-   source counts them. A block is handed to automation only once every source
-   of the class has finished its share, and the sources' blocks end at
-   different times: while the first source is already into its next block,
-   waiting for the others, the block it finished counts too. */
+/* The block period is over: what the sources of each stream class have
+   produced in it, mixed at the class's rate. */
+static void
+sound_source_class_taps(void)
+{
+    for (uint8_t stream = 0; stream < I_MAX; stream++) {
+        sound_class_mix_t *mix  = &class_mix[stream];
+        const uint64_t     rate = (uint64_t) sound_source_class_rate(stream);
+        int                frames;
+
+        if (sound_source_class_count(stream + 1) == 0) {
+            mix->periods = 0;
+            continue;
+        }
+
+        /* Whole frames, but exactly the rate over time. */
+        frames = (int) ((((mix->periods + 1) * rate) / SOUND_BLOCKS_PER_SEC) - ((mix->periods * rate) / SOUND_BLOCKS_PER_SEC));
+        mix->periods++;
+
+        if (frames > mix->size) {
+            free(mix->buf);
+            free(mix->out);
+            mix->buf  = (int32_t *) calloc((size_t) frames * 2, sizeof(int32_t));
+            mix->out  = (int16_t *) calloc((size_t) frames * 2, sizeof(int16_t));
+            mix->size = (mix->buf != NULL) && (mix->out != NULL) ? frames : 0;
+        }
+        if (mix->size == 0)
+            continue;
+
+        memset(mix->buf, 0x00, (size_t) frames * 2 * sizeof(int32_t));
+
+        for (sound_source_t *src = first_sound_source; src != NULL; src = src->next) {
+            if ((src->cls != (stream + 1)) || (src->tap_frames == 0))
+                continue;
+
+            if ((src->tap_runs == 1) && (src->tap_frames == frames)) {
+                /* At the class's rate: frame for frame. */
+                for (int c = 0; c < (frames * 2); c++)
+                    mix->buf[c] += src->tap[c];
+            } else {
+                for (int c = 0; c < frames; c++) {
+                    const int ind = sound_source_tap_frame(src, c, frames);
+
+                    mix->buf[c * 2]     += src->tap[ind * 2];
+                    mix->buf[c * 2 + 1] += src->tap[ind * 2 + 1];
+                }
+            }
+
+            src->tap_frames = 0;
+            src->tap_runs   = 0;
+        }
+
+        for (int c = 0; c < (frames * 2); c++) {
+            const int32_t v = mix->buf[c];
+
+            mix->out[c] = (int16_t) ((v > 32767) ? 32767 : ((v < -32768) ? -32768 : v));
+        }
+
+        automation_audio(stream, mix->out, frames * 2);
+    }
+}
+
+static uint64_t
+sound_source_block_latch(void)
+{
+    return TIMER_USEC * (1000000ULL / SOUND_BLOCKS_PER_SEC);
+}
+
+/* Frames of a stream class that lie in the past of the current block period. */
 int
 sound_source_class_pending(const uint8_t stream)
 {
-    const sound_source_t *src = sound_source_class_first(stream + 1);
-    int                   frames;
+    double elapsed;
 
-    if (src == NULL)
+    if ((sound_source_class_first(stream + 1) == NULL) || !timer_is_enabled(&block_timer))
         return 0;
 
-    frames = sound_source_class_frames(src);
-    return (src->tapped ? frames : 0) + (int) (((int64_t) src->pos * frames) / src->buffer_size);
+    /* Timers due within the same cycle may run in either order: one may still
+       see a time a little before the block period began. */
+    elapsed = (double) (int128_t) (timer_get_now_u64() - block_start) / (double) sound_source_block_latch();
+    if (elapsed < 0.0)
+        elapsed = 0.0;
+
+    return (int) ((elapsed * (double) sound_source_class_rate(stream)) / (double) SOUND_BLOCKS_PER_SEC);
 }
 
 /* See sound_poll_offset_delay(): the phase of the main stream's sources. */
@@ -246,11 +351,23 @@ sound_source_dealloc_buffers(sound_source_t *src)
     src->pos = 0;
 }
 
+/* The block of the source's rate: its share of the block period, rounded up,
+   as a block period holds one frame more or less than the exact share
+   depending on where the samples fall. */
+static void
+sound_source_size(sound_source_t *src)
+{
+    src->buffer_size = (src->sample_rate + (SOUND_BLOCKS_PER_SEC - 1)) / SOUND_BLOCKS_PER_SEC;
+    src->capacity    = src->buffer_size + SOUND_BLOCK_SLACK;
+}
+
 static void
 sound_source_alloc_buffers(sound_source_t *src)
 {
-    src->buf = (int32_t *) calloc(sizeof(int32_t), 2 * src->buffer_size);
-    src->buf16 = (int16_t *) calloc(sizeof(int16_t), 2 * src->buffer_size);
+    sound_source_size(src);
+
+    src->buf   = (int32_t *) calloc(sizeof(int32_t), 2 * src->capacity);
+    src->buf16 = (int16_t *) calloc(sizeof(int16_t), 2 * src->capacity);
 }
 
 static void
@@ -277,7 +394,6 @@ sound_source_set_sample_rate(void *priv)
     sound_source_do_close(src);
     sound_source_dealloc_buffers(src);
 
-    src->buffer_size    = src->sample_rate / 50;
     src->latch          = (uint64_t) ((double) TIMER_USEC * (1000000.0 / (double) src->sample_rate));
 
     sound_source_alloc_buffers(src);
@@ -304,6 +420,10 @@ sound_source_set_rate(void *priv, const double rate)
     if (src == NULL)
         return;
 
+    /* Out of range, the card's clock no longer matches the source's: the
+       source's timer then takes the card's samples as on any other card. */
+    src->clamped = (r <= 0.0) || (r > (double) sound_sample_rate) || (r < (double) SOUND_MIN_RATE);
+
     if ((r <= 0.0) || (r > (double) sound_sample_rate))
         r = (double) sound_sample_rate;
     else if (r < (double) SOUND_MIN_RATE)
@@ -315,19 +435,28 @@ sound_source_set_rate(void *priv, const double rate)
         sound_source_switch_rate(src);
 }
 
+static sound_source_t *
+sound_source_by_clock(const int *clock)
+{
+    if (clock == NULL)
+        return NULL;
+
+    for (sound_source_t *src = first_sound_source; src != NULL; src = src->next) {
+        if (&src->pos == clock)
+            return src;
+    }
+
+    return NULL;
+}
+
 /* For cards that only know their clock. */
 void
 sound_source_set_rate_by_clock(const int *clock, const double rate)
 {
-    if (clock == NULL)
-        return;
+    sound_source_t *src = sound_source_by_clock(clock);
 
-    for (sound_source_t *src = first_sound_source; src != NULL; src = src->next) {
-        if (&src->pos == clock) {
-            sound_source_set_rate(src, rate);
-            return;
-        }
-    }
+    if (src != NULL)
+        sound_source_set_rate(src, rate);
 }
 
 int
@@ -374,10 +503,8 @@ sound_source_block(sound_source_t *src, const int frames)
         src->in_block = 0;
     }
 
-    /* A block cut short by a rate change stays out of the automation tap,
-       which mixes the sources of a class whole block by whole block. */
-    if ((src->cls != 0) && (frames == src->buffer_size))
-        sound_source_class_tap(src);
+    if (src->cls != 0)
+        sound_source_tap_add(src, frames);
 
     const int    gained = (src->gain != 0);
     const double factor = gained ? sound_source_gain_factor(src->gain) : 1.0;
@@ -414,7 +541,6 @@ sound_source_switch_rate(sound_source_t *src)
     sound_source_dealloc_buffers(src);
 
     src->sample_rate = (int) (src->req_rate + 0.5);
-    src->buffer_size = src->sample_rate / 50;
     src->latch       = (uint64_t) ((double) TIMER_USEC * (1000000.0 / src->req_rate));
 
     sound_source_alloc_buffers(src);
@@ -428,6 +554,22 @@ sound_source_switch_rate(sound_source_t *src)
         timer_set_delay_u64(&src->timer, src->latch);
 }
 
+/* One more sample. */
+static void
+sound_source_advance(sound_source_t *src)
+{
+    /* Never more than the card's buffer holds: one frame past the block
+       period's share, which a slight drift of the timers can bring once in a
+       long while, or a card clock running faster than its rate. The rest
+       goes into another block. */
+    if (src->pos == (src->ticked ? src->capacity : src->buffer_size)) {
+        sound_source_block(src, src->pos);
+        src->pos = 0;
+    }
+
+    src->pos++;
+}
+
 void
 sound_source_poll(void *priv)
 {
@@ -435,15 +577,97 @@ sound_source_poll(void *priv)
 
     timer_advance_u64(&src->timer, src->latch);
 
-    src->pos++;
+    /* While the card produces its samples, it moves the position itself. This
+       timer takes over once the card has gone one and a half of its periods
+       without one, so that it neither repeats nor drops a sample of the card's
+       when both are due at the same instant, whichever runs first. Timers due
+       within the same cycle may run in either order, so the card's last
+       sample may even lie a little after this one. */
+    if (src->ticked && (((int128_t) (timer_get_now_u64() - src->last_tick)) < (int128_t) ((((uint128_t) src->latch) * 3) / 2)))
+        return;
 
-    if (src->pos == src->buffer_size) {
-        sound_source_block(src, src->buffer_size);
+    sound_source_advance(src);
+}
+
+/* A card that produces its samples on its own clock says when it has: its
+   sample is the source's next one, instead of whichever sample the source's
+   timer would take at that moment. */
+void
+sound_source_tick(void *priv)
+{
+    sound_source_t *src = (sound_source_t *) priv;
+
+    if (src == NULL)
+        return;
+
+    /* The source's rate is not the card's: leave it to the source's timer. */
+    if (src->clamped) {
+        src->ticked = 0;
+        return;
+    }
+
+    src->ticked    = 1;
+    src->last_tick = timer_get_now_u64();
+
+    sound_source_advance(src);
+}
+
+/* For cards that only know their clock. */
+void
+sound_source_tick_by_clock(const int *clock)
+{
+    sound_source_tick(sound_source_by_clock(clock));
+}
+
+/* The block period is over: every source hands out what it has. */
+static void
+sound_source_block_poll(UNUSED(void *priv))
+{
+    const uint128_t now = timer_get_now_u64();
+
+    timer_advance_u64(&block_timer, sound_source_block_latch());
+    block_start = now;
+
+    for (sound_source_t *src = first_sound_source; src != NULL; src = src->next) {
+        /* A sample due at this very instant goes into this block or the
+           next, as the timers come: running the source's timer here would
+           change its order against a card timer due at the same moment. */
+        if (src->pos > 0)
+            sound_source_block(src, src->pos);
 
         src->pos = 0;
 
         if (src->req_rate != 0.0)
             sound_source_apply_rate(src);
+    }
+
+    sound_source_class_taps();
+}
+
+/* The block periods run from the first source on. */
+static void
+sound_source_block_start(void)
+{
+    if (timer_is_enabled(&block_timer))
+        return;
+
+    timer_add(&block_timer, sound_source_block_poll, NULL, 0);
+    timer_set_delay_u64(&block_timer, sound_source_block_latch());
+
+    block_start = timer_get_now_u64();
+
+    for (uint8_t stream = 0; stream < I_MAX; stream++)
+        class_mix[stream].periods = 0;
+}
+
+/* The CPU clock the timers count in has changed. */
+void
+sound_source_speed_changed(void)
+{
+    for (sound_source_t *src = first_sound_source; src != NULL; src = src->next) {
+        const double rate = (src->req_rate != 0.0) ? src->req_rate : (double) src->sample_rate;
+
+        src->latch = (uint64_t) ((double) TIMER_USEC * (1000000.0 / rate));
     }
 }
 
@@ -521,8 +745,12 @@ sound_source_close(void *priv)
         last_sound_source  = src->prev;
 
     sound_source_dealloc_buffers(src);
+    free(src->tap);
 
     free(src);
+
+    if (first_sound_source == NULL)
+        timer_disable(&block_timer);
 }
 
 static void *
@@ -531,7 +759,6 @@ sound_source_init(const device_t *info)
     sound_source_t *src     = (sound_source_t *) calloc(1, sizeof(sound_source_t));
 
     src->sample_rate        = info->local;
-    src->buffer_size        = src->sample_rate / 50;
     src->latch              = (uint64_t) ((double) TIMER_USEC * (1000000.0 / (double) src->sample_rate));
 
     timer_add(&src->timer, sound_source_poll, src, 1);
@@ -541,29 +768,22 @@ sound_source_init(const device_t *info)
 
     src->info               = info;
 
-    if (first_sound_source == NULL)
-        first_sound_source = src;
-
-    src->prev               = last_sound_source;
-
-    if (last_sound_source != NULL)
-        last_sound_source->next = src;
-
-    last_sound_source       = src;
-
+    sound_source_link(src);
     sound_source_identify(src);
 
     return src;
 }
 
 /* A source owned by a sound card: it has its own clock, which the card (and the
-   FM chip drivers) read through sound_source_get_pos_ptr(), and its own timer,
-   which calls get_buffer once per block. */
+   FM chip drivers) read through sound_source_get_pos_ptr(), and calls
+   get_buffer at the end of every block period. */
 static void
 sound_source_link(sound_source_t *src)
 {
-    if (first_sound_source == NULL)
+    if (first_sound_source == NULL) {
         first_sound_source = src;
+        sound_source_block_start();
+    }
 
     src->prev = last_sound_source;
 
@@ -573,7 +793,7 @@ sound_source_link(sound_source_t *src)
     last_sound_source = src;
 }
 
-static void *sound_source_add_unmerged(int sample_rate, int frames,
+static void *sound_source_add_unmerged(int sample_rate,
                                        void (*get_buffer)(int32_t *buffer, uint16_t len, void *priv),
                                        void *priv);
 
@@ -606,15 +826,16 @@ sound_source_identify(sound_source_t *src)
     src->gain = config_get_int("Sound gains", src->key, 0);
 }
 
+/* The blocks follow the rate: a block period's worth. */
 void *
-sound_source_add(const int sample_rate, const int frames,
+sound_source_add(const int sample_rate, UNUSED(const int frames),
                  void (*get_buffer)(int32_t *buffer, uint16_t len, void *priv), void *priv)
 {
-    return sound_source_add_unmerged(sample_rate, frames, get_buffer, priv);
+    return sound_source_add_unmerged(sample_rate, get_buffer, priv);
 }
 
 static void *
-sound_source_add_unmerged(const int sample_rate, const int frames,
+sound_source_add_unmerged(const int sample_rate,
                           void (*get_buffer)(int32_t *buffer, uint16_t len, void *priv), void *priv)
 {
     sound_source_t *src = (sound_source_t *) calloc(1, sizeof(sound_source_t));
@@ -623,7 +844,6 @@ sound_source_add_unmerged(const int sample_rate, const int frames,
         return NULL;
 
     src->sample_rate = sample_rate;
-    src->buffer_size = frames;
     src->latch       = (uint64_t) ((double) TIMER_USEC * (1000000.0 / (double) sample_rate));
     src->get_buffer  = get_buffer;
     src->priv        = priv;
@@ -647,16 +867,16 @@ sound_source_add_stream(const uint8_t stream,
 
     switch (stream) {
         case I_NORMAL:
-            src = (sound_source_t *) sound_source_add_unmerged(sound_sample_rate, sound_sample_rate / 50, get_buffer, priv);
+            src = (sound_source_t *) sound_source_add_unmerged(sound_sample_rate, get_buffer, priv);
             break;
         case I_MUSIC:
-            src = (sound_source_t *) sound_source_add_unmerged(MUSIC_FREQ, MUSICBUFLEN, get_buffer, priv);
+            src = (sound_source_t *) sound_source_add_unmerged(MUSIC_FREQ, get_buffer, priv);
             break;
         case I_YM2151:
-            src = (sound_source_t *) sound_source_add_unmerged(YM2151_FREQ, YM2151BUFLEN, get_buffer, priv);
+            src = (sound_source_t *) sound_source_add_unmerged(YM2151_FREQ, get_buffer, priv);
             break;
         case I_WT:
-            src = (sound_source_t *) sound_source_add_unmerged(WT_FREQ, WTBUFLEN, get_buffer, priv);
+            src = (sound_source_t *) sound_source_add_unmerged(WT_FREQ, get_buffer, priv);
             break;
         default:
             break;
@@ -665,11 +885,9 @@ sound_source_add_stream(const uint8_t stream,
     if (src != NULL) {
         src->cls = stream + 1;
 
-        /* Join the phase of the class, so that its blocks complete together. */
-        if ((peer != NULL) && (peer != src) && timer_is_enabled(&peer->timer)) {
-            src->pos = (int) (((int64_t) peer->pos * src->buffer_size) / peer->buffer_size);
+        /* Take the samples of the class at the same instants. */
+        if ((peer != NULL) && (peer != src) && timer_is_enabled(&peer->timer))
             timer_set_delay_u64(&src->timer, timer_get_remaining_u64(&peer->timer));
-        }
     }
 
     return src;
