@@ -6208,3 +6208,6 @@ msgstr "NEC 視窗加速板 B3 (PC-9801-96)"
 
 msgid "B3 VRAM window address (SW1-1, SW1-2)"
 msgstr "B3 顯示記憶體視窗位址 (SW1-1、SW1-2)"
+
+msgid "OPN timer flag compatibility"
+msgstr "OPN 計時器旗標相容模式"

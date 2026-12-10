@@ -6105,3 +6105,6 @@ msgstr "NEC ウィンドウアクセラレータボードB3 (PC-9801-96)"
 
 msgid "B3 VRAM window address (SW1-1, SW1-2)"
 msgstr "B3 VRAMウィンドウアドレス（SW1-1、SW1-2）"
+
+msgid "OPN timer flag compatibility"
+msgstr "OPN タイマーフラグの互換性"

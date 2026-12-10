@@ -6223,3 +6223,6 @@ msgstr "NEC 窗口加速卡 B3 (PC-9801-96)"
 
 msgid "B3 VRAM window address (SW1-1, SW1-2)"
 msgstr "B3 显存窗口地址 (SW1-1、SW1-2)"
+
+msgid "OPN timer flag compatibility"
+msgstr "OPN 定时器标志兼容模式"
