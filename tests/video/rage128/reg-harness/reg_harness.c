@@ -29033,6 +29033,63 @@ vectors_hostdata_colors_only(rage128_t *dev)
 #undef HDCO_D32
 }
 
+/* 1047: a 0x19 mono glyph whose width is not a multiple of 8 reads its
+   rows by the DP_SRC_SOURCE the 0x94 setup latched (RRG: DP_MIX,
+   p. 3-171 / PDF 189). The glyph is 5 x 3, rows 11111 / 10001 / 11111.
+   Source 4 (byte-aligned) sends each row in its own byte, MSB first:
+   0xf8 0x88 0xf8. Source 3 (linear) sends the 15 bits as one stream:
+   0xfc 0x7e. Both draw the same glyph; set bits take the latched
+   foreground, clear bits leave the destination alone. */
+static int
+hostrow1047_run(rage128_t *dev, uint32_t src, uint32_t data)
+{
+    /* the setup of vectors_hostdata_colors_only with the source field
+       taken from src */
+    const uint32_t g = 0x00000002u | 0x00000008u | (15u << 4) | (6u << 8)
+                     | (1u << 12) | (0xccu << 16) | (src << 24);
+    uint32_t setup[6], row[3];
+    int      ok = 1;
+
+    flush_sync(dev);
+    for (int i = 0; i < 64 * 16; i++)
+        *(uint32_t *) &dev->svga.vram[0x00300000 + i * 4] = 0x0badf00du;
+    setup[0] = g;
+    setup[1] = 0x01018000u; /* dst pitch 8 units, offset 0x300000 */
+    setup[2] = 0x00000000u;
+    setup[3] = 0x1fff1fffu;
+    setup[4] = 0x00123456u; /* src frgd */
+    setup[5] = 0x00000000u; /* src bkgd */
+    rage128_2d_packet3(dev, 0x94u << 8, setup, 6);
+    row[0] = (4u << 16) | 3u; /* y 4, x 3 */
+    row[1] = (3u << 16) | 5u; /* h 3, w 5 */
+    row[2] = data;
+    rage128_2d_packet3(dev, 0x19u << 8, row, 3);
+    flush_sync(dev);
+    for (int y = 3; y < 8; y++)
+        for (int x = 2; x < 9; x++) {
+            int set = (y >= 4 && y < 7 && x >= 3 && x < 8)
+                   && (y != 5 || x == 3 || x == 7);
+
+            ok = ok && *(uint32_t *) &dev->svga.vram[0x00300000 + (y * 64 + x) * 4]
+                == (set ? 0x00123456u : 0x0badf00du);
+        }
+    return ok;
+}
+
+static void
+vectors_hostrow_1047(rage128_t *dev)
+{
+    flush_sync(dev);
+    wr(dev, RAGE128_DP_WRITE_MASK, 0xffffffff);
+    wr(dev, RAGE128_DEFAULT_SC_BOTTOM_RIGHT, 0x1fff1fff);
+    wr(dev, RAGE128_AUX_SC_CNTL, 0);
+    wr(dev, RAGE128_CLR_CMP_CNTL, 0);
+    check_true("2d 1047: 0x19 after a source-4 setup, 5 x 3 glyph, byte-aligned rows",
+               hostrow1047_run(dev, 4, 0x00f888f8u));
+    check_true("2d 1047: 0x19 after a source-3 setup, 5 x 3 glyph, packed rows",
+               hostrow1047_run(dev, 3, 0x00007efcu));
+}
+
 /* a 0x94 color stamp feeds the ROP's P from the brush pattern.
    ROP C0 (P and S) with source 0x00ffffff and pattern rows 0xaa: even
    columns take the brush foreground, odd columns the background
@@ -34523,6 +34580,7 @@ run_lanegap(void)
     vectors_ply_nextscan_height_dashes(dev);
     vectors_mono_stamp_leave_alone(dev);
     vectors_hostdata_colors_only(dev);
+    vectors_hostrow_1047(dev);
     vectors_color_stamp_pattern(dev);
     vectors_scissor_signed(dev);
     vectors_negative_x_window(dev);

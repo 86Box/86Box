@@ -5385,8 +5385,9 @@ rage128_2d_scale_block(rage128_t *dev, const uint32_t *b)
    the width rounded up to 8. This is the layout of DP_SRC_SOURCE 4,
    "loaded thru hosdata (linear trajectory & byte-aligned)" (RRG:
    DP_MIX, p. 3-171 / PDF 189): rows back to back, each padded to a
-   byte, with a dword pad only at the end of the data. The 0x94 packet
-   and the register-started host-data op both read it. */
+   byte, with a dword pad only at the end of the data. The 0x94 packet,
+   the 0x19 packet after a source-4 setup and the register-started
+   host-data op read it. */
 static uint32_t
 rage128_2d_mono_byte_row_bits(int w)
 {
@@ -6752,15 +6753,19 @@ pkt3_trans_scaling(rage128_t *dev, uint32_t g, const uint32_t *pl, uint32_t coun
 /* Packet 0x19 (RAGE128_PM4_OP_HOSTROW; NEXTCHAR in the SDK,
    R128_CCE_PACKET3_NEXT_CHAR in xf86-video-r128): one bitmap
    for the host-data packet before it (0x9a with DP_SRC_SOURCE 4, color,
-   from the Windows 98 display driver; 0x94 with DP_SRC_SOURCE 3, mono or
-   color, from the Windows 2000 one). The payload is y << 16 | x,
+   from the Windows 98 display driver; 0x94 with DP_SRC_SOURCE 3 or 4,
+   mono or color, from the Windows 2000 one). The payload is y << 16 | x,
    (h << 16) | w, then the raw data dwords (SDK: Table F-30, p. F-40 /
    PDF 330). There is no GMC dword: the state latched by that earlier
-   packet applies. Color rows (DP_SRC_DATATYPE 3) are pixels in the
-   destination format. Mono rows (0 or 1) are bit-packed glyphs, w bits
-   per row packed one after another with no row padding, MSB first in
-   each byte, as captured Windows 2000 glyph traffic shows (GMC
-   0x73cc12fa). */
+   packet applies, and the packet page gives no row layout of its own.
+   Color rows (DP_SRC_DATATYPE 3) are pixels in the destination format.
+   Mono rows (0 or 1) are glyph bits, MSB first in each byte, laid out
+   by the latched source as the register-started op reads them (RRG:
+   DP_MIX, p. 3-171 / PDF 189). Source 3, "linear trajectory", packs w
+   bits per row one after another with no row padding; the dword counts
+   of captured Windows 2000 glyphs of odd width match that layout (GMC
+   0x73cc12fa). Source 4, "linear trajectory & byte-aligned", starts
+   each row on a byte (rage128_2d_mono_byte_row_bits). */
 static int
 pkt3_hostrow(rage128_t *dev, const uint32_t *pl, uint32_t count)
 {
@@ -6785,11 +6790,16 @@ pkt3_hostrow(rage128_t *dev, const uint32_t *pl, uint32_t count)
                                    (const uint8_t *) &pl[2],
                                    (count - 2) * 4, NULL, NULL, 0);
     } else {
-        /* mono glyph: w bits per row, rows packed back to back */
-        if ((uint64_t) nd * 32 < (uint64_t) w * (uint64_t) h)
+        /* mono glyph: rows packed back to back, or each starting on a
+           byte under source 4 */
+        uint32_t rowbits = (rage128_dp_src_source(dev) == 4)
+            ? rage128_2d_mono_byte_row_bits(w)
+            : (uint32_t) w;
+
+        if ((uint64_t) nd * 32 < (uint64_t) rowbits * (uint64_t) h)
             return 0;
         rage128_2d_mono_rect(dev, x, y, w, h,
-                             (const uint8_t *) &pl[2], (uint32_t) w,
+                             (const uint8_t *) &pl[2], rowbits,
                              NULL, NULL, 0);
     }
     return 1;
@@ -7393,14 +7403,15 @@ rage128_2d_fill_gradient(rage128_t *dev, int x, int y, int w, int h)
    row, rows back to back. Source 3 is "loaded thru hostdata
    (linear trajectory)" (RRG: DP_MIX, p. 3-171 / PDF 189): mono data is
    then one bit stream, w bits per row and rows back to back with no
-   padding, as the 0x19 packet path reads it. The X driver always pads
-   the blit width to a multiple of 32 and cuts the extra pixels with the
-   scissor (xf86-video-r128 r128_accel.c, XAA version,
-   R128SubsequentScanlineCPUToScreenColorExpandFill), so each of its
-   rows ends on a dword and the stream gives the same bits as rows
-   padded to a dword boundary. Source 4 adds "byte-aligned" to the same
+   padding, as the 0x19 packet path reads it under source 3. The X
+   driver always pads the blit width to a multiple of 32 and cuts the
+   extra pixels with the scissor (xf86-video-r128 r128_accel.c, XAA
+   version, R128SubsequentScanlineCPUToScreenColorExpandFill), so each
+   of its rows ends on a dword and the stream gives the same bits as
+   rows padded to a dword boundary. Source 4 adds "byte-aligned" to the same
    text: each mono row starts on a byte boundary, the layout the 0x94
-   packet reads (rage128_2d_mono_byte_row_bits). Sources 5 to 7 are not
+   packet and the 0x19 packet under source 4 read
+   (rage128_2d_mono_byte_row_bits). Sources 5 to 7 are not
    documented; their mono rows are padded to a dword boundary, which is
    modeled. */
 static uint32_t
