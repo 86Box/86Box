@@ -309,6 +309,7 @@ typedef struct pc98_mb_t {
     uint8_t       sdip_bank;
     uint8_t       display_frequency;
     uint8_t       bx4_clock_ctrl[2]; /* [0] 9894h, [1] 9892h */
+    uint8_t       bx4_cpu_mode; /* 0534h, see pc98_bx4_cpu_mode_out() */
     /* BX4 DRAM row controller (0530h index, 0531h data); see pc98_simm_*. */
     uint8_t       simm_index;
     uint8_t       simm_start[PC98_SIMM_ROWS];
@@ -3157,6 +3158,40 @@ pc98_bx4_clock_ctrl_out(uint16_t port, uint8_t val, void *priv)
     ((pc98_mb_t *) priv)->bx4_clock_ctrl[(port >> 1) & 1u] = val;
 }
 
+static void pc98_cpu_reset_out(uint16_t port, uint8_t val, void *priv);
+
+/* BX4 port 0534h.  There is no NEC documentation; the firmware uses bit 0
+ * as a mode latch that takes effect through a CPU reset:
+ *   - ITF F800:430E-433E writes it from the CPU-mode setting it keeps in CG
+ *     backup RAM (5601h, line 0, byte 17h bit 2), alongside SDIP 8E1Eh
+ *     bit 0, and reads it back at F800:1C68 and F800:289F.
+ *   - The setup program returns to ITF F800:255C, which sets SHUT0/SHUT1,
+ *     writes the inverse of bit 0 back to 0534h and halts with interrupts
+ *     off (F800:2574-257E): the board must reset the CPU when bit 0
+ *     changes, and the next ITF pass rewrites bit 0 from the setting.
+ * So this is a read/write latch that powers on as zero and survives a CPU
+ * reset, and a write that changes bit 0 resets the CPU as F0h does.
+ * Undecoded, it read FFh, so POST took the bit-0 branches, and leaving the
+ * setup menu hung on a blank screen.  Whatever bit 0 switches on the board
+ * (presumably the CPU clock mode) is not emulated. */
+static uint8_t
+pc98_bx4_cpu_mode_in(uint16_t port, void *priv)
+{
+    (void) port;
+    return ((pc98_mb_t *) priv)->bx4_cpu_mode;
+}
+
+static void
+pc98_bx4_cpu_mode_out(uint16_t port, uint8_t val, void *priv)
+{
+    pc98_mb_t    *d       = (pc98_mb_t *) priv;
+    const uint8_t changed = (uint8_t) (d->bx4_cpu_mode ^ val);
+
+    d->bx4_cpu_mode = val;
+    if (changed & 0x01u)
+        pc98_cpu_reset_out(port, 0x00, priv);
+}
+
 /*
  * BX4 DRAM row controller, 0530h (index) / 0531h (data).  No NEC
  * documentation; this follows the ITF's own use of it:
@@ -3185,10 +3220,14 @@ pc98_bx4_clock_ctrl_out(uint16_t port, uint8_t val, void *priv)
  * power-of-two banks up to 16 MiB, largest first, each in 86Box's RAM array
  * right after the previous one.  While the rows map those banks back to back
  * (the normal state after POST) the ordinary flat RAM mapping stays in
- * place; otherwise a decoding mapping replaces it from 1 MiB to 64 MiB.
+ * place; otherwise a decoding mapping replaces it from 1 MiB to 256 MiB.
+ * It reaches past the 64 MiB maximum because the ITF probes a row up to its
+ * start + 16 MiB while the row's end is still FEh: with 64 MiB the last row
+ * starts at 48 MiB and is probed at 64 MiB, and a mapping that stopped there
+ * read FFh and POST printed MEMORY ERROR 0004000000.
  */
 #define PC98_SIMM_MAX_BANK 0x01000000u
-#define PC98_SIMM_TOP      0x04000000u
+#define PC98_SIMM_TOP      0x10000000u
 
 static uint32_t
 pc98_simm_pow2_floor(uint32_t v)
@@ -3645,6 +3684,8 @@ pc98_install_io(pc98_mb_t *d)
                           pc98_bx4_clock_ctrl_out, NULL, NULL, d);
             io_sethandler(0x9894, 1, pc98_bx4_clock_ctrl_in, NULL, NULL,
                           pc98_bx4_clock_ctrl_out, NULL, NULL, d);
+            io_sethandler(0x0534, 1, pc98_bx4_cpu_mode_in, NULL, NULL,
+                          pc98_bx4_cpu_mode_out, NULL, NULL, d);
         }
     }
     io_sethandler(0x0439, 1, dma_access_ctrl_in, NULL, NULL,
@@ -3685,6 +3726,7 @@ pc98_mb_reset(void *priv)
     pc98_mb_t *d = (pc98_mb_t *) priv;
     d->sdip_bank = d->display_frequency = 0;
     d->bx4_clock_ctrl[0] = d->bx4_clock_ctrl[1] = 0;
+    d->bx4_cpu_mode = 0;
     if (d->model == PC98_MODEL_BX4) {
         /* Power-on: only the fixed DRAM answers, wrapping above itself,
          * until the ITF writes the first row register. */
@@ -3744,9 +3786,19 @@ pc98_mb_reset(void *priv)
     /* NEC's normal DMA mode masks A23-A20 (0439h MSK=1).  Legacy disk
      * ROMs form the page byte with ROL segment,4 and can leave unrelated
      * segment bits in its upper nibble; those bits must not reach memory.
-     * Software can clear MSK explicitly when it needs DMA above 1 MiB. */
-    d->dma_access_ctrl = 0x04;
-    dma_set_mask(0x000fffffu);
+     * Software can clear MSK explicitly when it needs DMA above 1 MiB.
+     *
+     * The BX4 powers up with 0439h at 00h: its ITF reads 0439h at every
+     * reset (bank 4 offset 40D6h) and treats 00h as a cold start, which
+     * it then marks by writing B4h (MSK set).  Any other value sends it
+     * down the warm-start path, which trusts the CG backup RAM for the
+     * display-mode flag (CG 5770h, line 0) and, with that erased, takes the
+     * machine for a hi-res one: the power-on key flags then go to E4000h
+     * instead of the CG RAM, so HELP never reaches the setup menu, and the
+     * memory switches are read from the hi-res text RAM.  The ITF has set
+     * MSK again before the first DMA transfer. */
+    d->dma_access_ctrl = (d->model == PC98_MODEL_BX4) ? 0x00 : 0x04;
+    dma_set_mask(d->dma_access_ctrl ? 0x000fffffu : 0xffffffffu);
     if (PC98_MODEL_IS_486(d->model)) {
         d->hole_15m_ctrl = 0x00;
         pc98_apply_15m_hole(d);

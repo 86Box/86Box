@@ -89,6 +89,23 @@ softresetx86(void)
 {
     cpu_resets++;
 }
+
+/* The board's keyboard repeat: emulated repeat, host clock never consulted. */
+int keyboard_repeat_mode = 0;
+
+void
+keyboard_repeat_host_start(uint32_t *last_ms)
+{
+    *last_ms = 0;
+}
+
+int
+keyboard_repeat_host_due(uint32_t *last_ms, uint32_t interval_us)
+{
+    (void) last_ms;
+    (void) interval_us;
+    return 1;
+}
 void
 mem_a20_recalc(void)
 {
@@ -413,7 +430,9 @@ static char sdip_test_file[64];
 FILE *
 nvr_fopen(char *p, char *mode)
 {
-    if (!strcmp(p, "pc9801.sdip") && sdip_test_file[0])
+    const size_t len = strlen(p);
+    /* Every model's software-DIP image (pc9801.sdip, pc9801bx4.sdip, ...). */
+    if ((len >= 5) && !strcmp(p + len - 5, ".sdip") && sdip_test_file[0])
         return fopen(sdip_test_file, mode);
     snprintf(rtc_nvr_request, sizeof(rtc_nvr_request), "%s", p);
     return NULL;
@@ -1290,6 +1309,49 @@ test_dma_address_gate(void)
     fifo_close(f.fifo_p);
 }
 
+/* BX4: 0439h powers up at 00h (the ITF's cold-start test) and keeps what
+ * the firmware writes across CPU resets; 0534h is a latch whose bit 0 resets
+ * the CPU when it changes. */
+static void
+test_bx4_reset_latches(void)
+{
+    pc98_mb_t b;
+    fdc_t     f;
+    setup(&b, &f);
+    b.model = PC98_MODEL_BX4;
+    pc98_mb_reset(&b);
+    CHECK(dma_access_ctrl_in(0x439, &b) == 0x00);
+    CHECK(board_dma_mask == 0xffffffff);
+    dma_access_ctrl_out(0x439, 0xb4, &b);
+    CHECK(board_dma_mask == 0x000fffff);
+    pc98_cpu_reset_out(0xf0, 0, &b);
+    CHECK(dma_access_ctrl_in(0x439, &b) == 0xb4);
+
+    const unsigned resets = cpu_resets;
+    CHECK(pc98_bx4_cpu_mode_in(0x534, &b) == 0x00);
+    pc98_bx4_cpu_mode_out(0x534, 0x00, &b);
+    pc98_bx4_cpu_mode_out(0x534, 0x02, &b);
+    CHECK(cpu_resets == resets);
+    CHECK(pc98_bx4_cpu_mode_in(0x534, &b) == 0x02);
+    pc98_bx4_cpu_mode_out(0x534, 0x01, &b);
+    CHECK(cpu_resets == resets + 1);
+    CHECK(pc98_bx4_cpu_mode_in(0x534, &b) == 0x01);
+    pc98_bx4_cpu_mode_out(0x534, 0x01, &b);
+    CHECK(cpu_resets == resets + 1);
+    pc98_bx4_cpu_mode_out(0x534, 0x00, &b);
+    CHECK(cpu_resets == resets + 2);
+    pc98_bx4_cpu_mode_out(0x534, 0x01, &b);
+    pc98_mb_reset(&b);
+    CHECK(pc98_bx4_cpu_mode_in(0x534, &b) == 0x00);
+
+    /* Other models keep NEC's normal-mode MSK at power-on. */
+    b.model = PC98_MODEL_VX;
+    pc98_mb_reset(&b);
+    CHECK(dma_access_ctrl_in(0x439, &b) == 0x04);
+    CHECK(board_dma_mask == 0x000fffff);
+    fifo_close(f.fifo_p);
+}
+
 static void
 test_bx4_sdip(void)
 {
@@ -1551,6 +1613,7 @@ main(void)
     test_rtc_reset();
     test_dma_address_gate();
     test_model_a20_ports();
+    test_bx4_reset_latches();
     test_bx4_sdip();
     printf("PC-98 floppy: %u checks, %u failures\n", checks, failures);
     return failures ? 1 : 0;
