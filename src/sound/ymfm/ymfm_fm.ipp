@@ -1588,6 +1588,13 @@ void fm_engine_base<RegisterType>::engine_mode_write(uint8_t data)
 			reset_mask |= RegisterType::STATUS_TIMERB;
 		if (m_regs.reset_timer_a())
 			reset_mask |= RegisterType::STATUS_TIMERA;
+		if constexpr (requires { RegisterType::TIMER_FLAGS_FOLLOW_ENABLE; })
+		{
+			if (!m_regs.enable_timer_b())
+				reset_mask |= RegisterType::STATUS_TIMERB;
+			if (!m_regs.enable_timer_a())
+				reset_mask |= RegisterType::STATUS_TIMERA;
+		}
 		set_reset_status(0, reset_mask);
 
 		// load timers; note that timer B gets a small negative adjustment because
