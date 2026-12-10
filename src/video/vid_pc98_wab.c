@@ -15,6 +15,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <86box/device.h>
+#include <86box/machine.h>
 #include <86box/vid_pc98_wab.h>
 #include <86box/plat_unused.h>
 
@@ -23,13 +24,24 @@ typedef struct pc98_wab_t {
     void           *gpu;
 } pc98_wab_t;
 
+int
+pc98_wab_supports_a2(int machine_id)
+{
+    return machine_id == machine_get_machine_from_internal_name("pc9821ap2");
+}
+
 static void *
 pc98_wab_init(UNUSED(const device_t *info))
 {
     pc98_wab_t *wab = calloc(1, sizeof(*wab));
 
-    wab->device = (device_get_config_int("model") == PC98_WAB_B) ?
-                  &pc98_wab_b_device : &pc98_wab_b3_device;
+    int model = device_get_config_int("model");
+    if (model == PC98_WAB_A2 && pc98_wab_supports_a2(machine))
+        wab->device = &pc9821a_e11_device;
+    else if (model == PC98_WAB_B)
+        wab->device = &pc98_wab_b_device;
+    else
+        wab->device = &pc98_wab_b3_device;
     /* Keep the common configuration context while initializing the GPU. */
     wab->gpu = wab->device->init(wab->device);
     if (!wab->gpu) {
@@ -81,6 +93,7 @@ static const device_config_t pc98_wab_config[] = {
         .selection   = {
             { .description = "NEC Window Accelerator Board B (PC-9801-85)", .value = PC98_WAB_B },
             { .description = "NEC Window Accelerator Board B3 (PC-9801-96)", .value = PC98_WAB_B3 },
+            { .description = "NEC Window Accelerator Board A2 (PC-9821A-E11, Matrox MGA-II, Ap2/C9T local bus)", .value = PC98_WAB_A2 },
             { .description = "" }
         }
     },
