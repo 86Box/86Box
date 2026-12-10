@@ -205,6 +205,8 @@ typedef struct vcap_unit_t {
     int      cur_field;       /* CAPx_CUR_FIELD, 1 = odd */
     int      pre_field;       /* CAPx_PRE_FIELD, 1 = odd */
     int      buf_set;         /* START_BUF_R: 1 = the BUF1 pair */
+    int      was_cur_buf;     /* cur_buf and buf_set before the field in */
+    int      was_buf_set;     /* progress took them */
     uint32_t logged;
 } vcap_unit_t;
 
@@ -215,8 +217,9 @@ typedef struct vcap_lane_t {
     void                 *priv;
     int                   clk_pad;
     pc_timer_t            timer;
-    rage128_vcap_field_t  field; /* the field now on the lane */
+    rage128_vcap_field_t  field;    /* the field now on the lane */
     int                   has_field;
+    uint64_t              field_tsc; /* tsc at that field's vertical sync */
 } vcap_lane_t;
 
 typedef struct rage128_vcap_t {
@@ -393,6 +396,27 @@ vcap_int_refresh(rage128_t *dev, const rage128_vcap_t *vc)
     atomic_fetch_or(&dev->gen_int_status, bits);
 }
 
+/* Whether a unit can store field f at all: it decodes the stream
+   format CAPx_STREAM_FORMAT names (Video Capture: Video stream format),
+   and set to another format it finds no picture in the decoder's bytes;
+   the scaler, the decimator and mirroring are not modeled, and a unit
+   set to use them captures nothing. */
+static int
+vcap_takes(vcap_unit_t *un, int u, uint32_t cfg, const rage128_vcap_field_t *f)
+{
+    if ((int) ((cfg >> RAGE128_CAP_STREAM_FORMAT_SHIFT) & 3u) != f->format)
+        return 0;
+    if (!vcap_unscaled(un)) {
+        vcap_log_once(un, u, LOG_SCALE, "downscaling or decimation");
+        return 0;
+    }
+    if (cfg & (RAGE128_CAP_MIRROR_EN | RAGE128_CAP_ONESHOT_MIRROR_EN)) {
+        vcap_log_once(un, u, LOG_MIRROR, "mirroring");
+        return 0;
+    }
+    return 1;
+}
+
 /* Start capturing the field now on a unit's lane, if the unit takes it.
    The field goes to one buffer:
    - A host trigger waiting (CAPx_TRIGGER_R pending) sends it to the
@@ -435,19 +459,8 @@ vcap_start(rage128_t *dev, rage128_vcap_t *vc, int u, int lane, const rage128_vc
        CAP0_TRIG_CNTL lists both fields without a description; modeled). */
     if (!(un->reg[SLOT_TRIG] & RAGE128_CAP_VSYNC_CLR))
         un->vsync_cnt = (un->vsync_cnt + 1u) & 0xffu;
-    /* A unit decodes the stream format CAPx_STREAM_FORMAT names (Video
-       Capture: Video stream format); set to another format it finds no
-       picture in the decoder's bytes, and nothing is captured. */
-    if ((int) ((cfg >> RAGE128_CAP_STREAM_FORMAT_SHIFT) & 3u) != f->format)
+    if (!vcap_takes(un, u, cfg, f))
         return;
-    if (!vcap_unscaled(un)) {
-        vcap_log_once(un, u, LOG_SCALE, "downscaling or decimation");
-        return;
-    }
-    if (cfg & (RAGE128_CAP_MIRROR_EN | RAGE128_CAP_ONESHOT_MIRROR_EN)) {
-        vcap_log_once(un, u, LOG_MIRROR, "mirroring");
-        return;
-    }
     if (cfg & VCAP_VBI_ANC_EN)
         vcap_log_once(un, u, LOG_VBI_ANC, "VBI and ANC capture");
 
@@ -489,9 +502,68 @@ vcap_start(rage128_t *dev, rage128_vcap_t *vc, int u, int lane, const rage128_vc
     un->lane      = lane;
     un->cur_field = f->odd;
     if (target != TARGET_ONESHOT) {
-        un->cur_buf = target;
-        un->buf_set = target >= 2;
+        un->was_cur_buf = un->cur_buf;
+        un->was_buf_set = un->buf_set;
+        un->cur_buf     = target;
+        un->buf_set     = target >= 2;
     }
+}
+
+/* Whether the field now on a lane has reached line V_START of a unit's
+   capture window. The unit counts lines from the field's vertical sync,
+   where the lane's field timer runs (Multimedia Registers:
+   CAP0_V_WINDOW). A field lasts 262.5 lines at 525 lines per frame and
+   312.5 at 625, which the field period tells apart: 16.7 ms against
+   20 ms. */
+static int
+vcap_window_open(const vcap_lane_t *ln, uint32_t v_start)
+{
+    double lines = (ln->field.period_us > 18000.0) ? 312.5 : 262.5;
+    double us    = (double) (tsc - ln->field_tsc) * 4294967296.0 / (double) TIMER_USEC;
+
+    return us * lines >= (double) v_start * ln->field.period_us;
+}
+
+/* A host trigger written while the field now on the unit's lane is
+   still before the unit's capture window captures that field: the
+   trigger asks for the next field to be captured (Multimedia Registers:
+   CAP0_TRIG_CNTL), and the unit has not begun to store this one; that
+   the chip latches "next field" at the window start rather than at the
+   vertical sync is not documented (modeled). This is how a driver that
+   re-arms the one-shot from its CAP0_ONESHOT_INT handler gets every
+   field: the interrupt comes when the unit finishes a field (Video
+   Capture: Interrupt and data transfer), and the handler runs in the
+   vertical blanking before the next field's window opens (modeled).
+   Only a unit enabled before the write does this; a write that sets
+   CAPx_EN and TRIGGER_W together waits for the next field (modeled).
+   In continuous mode the trigger intercepts the field the
+   continuous buffers were about to get (Video Capture: Host triggered
+   video capture), and the sequence stays advanced past it, as when the
+   trigger comes before the field (modeled). Called with the mutex
+   held. */
+static void
+vcap_trigger_now(rage128_t *dev, rage128_vcap_t *vc, int u)
+{
+    vcap_unit_t *un   = &vc->unit[u];
+    uint32_t     cfg  = un->reg[SLOT_CONFIG];
+    int          lane = vcap_unit_lane(dev, vc, u);
+    vcap_lane_t *ln;
+
+    if (lane < 0 || un->trig != TRIG_PENDING || (cfg & RAGE128_CAP_ONESHOT_FRAME))
+        return;
+    ln = &vc->lane[lane];
+    if (!ln->has_field || vcap_window_open(ln, un->reg[SLOT_V_WINDOW] & 0xfffu)
+        || !vcap_takes(un, u, cfg, &ln->field))
+        return;
+    if (un->busy) {
+        un->cur_buf = un->was_cur_buf;
+        un->buf_set = un->was_buf_set;
+    }
+    un->trig      = TRIG_IN_PROGRESS;
+    un->busy      = 1;
+    un->target    = TARGET_ONESHOT;
+    un->lane      = lane;
+    un->cur_field = ln->field.odd;
 }
 
 /* Take what storing a unit's finished field needs from its registers:
@@ -644,6 +716,7 @@ rage128_vcap_field_tick(rage128_t *dev, int lane)
     thread_wait_mutex(vc->mtx);
     ln->field     = f;
     ln->has_field = have;
+    ln->field_tsc = tsc;
     if (have)
         for (int u = 0; u < 2; u++)
             vcap_start(dev, vc, u, lane, &f);
@@ -782,7 +855,9 @@ rage128_vcap_reg_read(rage128_t *dev, uint32_t off, uint32_t *val)
    enabled (modeled). TRIGGER_W written as 1 requests a one-shot capture
    of the next field when no capture is pending or in progress ("1 =
    capture next field/frame"); written as 0 it has no effect
-   (Multimedia Registers: CAP0_TRIG_CNTL). The supplement's sample code
+   (Multimedia Registers: CAP0_TRIG_CNTL); with the unit already
+   enabled, a field whose capture window has not opened yet is that
+   next field (see vcap_trigger_now). The supplement's sample code
    programs CAPx_ONESHOT_BUF_OFFSET even for continuous capture, "otherwise
    enabling TRIG_CNTL will write to this buffer pointer as well" (Video
    Capture: Continuous video capture), and GATOS enables continuous
@@ -840,8 +915,11 @@ rage128_vcap_reg_write(rage128_t *dev, uint32_t off, uint32_t val, uint32_t mask
                 un->started = 0;
             } else if (!(old & RAGE128_CAP_EN) && (un->reg[slot] & RAGE128_CAP_EN))
                 un->started = 0;
-            if ((mask & val & RAGE128_CAP_TRIGGER) && un->trig == TRIG_COMPLETE)
+            if ((mask & val & RAGE128_CAP_TRIGGER) && un->trig == TRIG_COMPLETE) {
                 un->trig = TRIG_PENDING;
+                if ((old & RAGE128_CAP_EN) && (un->reg[slot] & RAGE128_CAP_EN))
+                    vcap_trigger_now(dev, vc, u);
+            }
             if (un->reg[slot] & RAGE128_CAP_VSYNC_CLR)
                 un->vsync_cnt = 0;
         }
