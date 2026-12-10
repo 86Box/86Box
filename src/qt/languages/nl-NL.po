@@ -5371,9 +5371,6 @@ msgstr "Laat dit leeg om FFmpeg te zoeken via het systeempad (PATH)."
 msgid "Executables"
 msgstr "Uitvoerbare bestanden"
 
-msgid "Audio backend:"
-msgstr "Audio-backend:"
-
 msgid "Host bridge"
 msgstr "Hostbridge"
 
@@ -6355,3 +6352,15 @@ msgstr "B3 VRAM-vensteradres (SW1-1, SW1-2)"
 
 msgid "OPN timer flag compatibility"
 msgstr "Compatibiliteit met OPN-timervlag"
+
+msgid "TFTP folder:"
+msgstr ""
+
+msgid "Boot file:"
+msgstr ""
+
+msgid "Select TFTP folder"
+msgstr ""
+
+msgid "Select boot file"
+msgstr ""

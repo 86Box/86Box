@@ -5311,9 +5311,6 @@ msgstr "Залиште порожнім, щоб знайти FFmpeg у сист�
 msgid "Executables"
 msgstr "Виконувані файли"
 
-msgid "Audio backend:"
-msgstr "Аудіо-бекенд:"
-
 msgid "Host bridge"
 msgstr "Міст до основної системи"
 
@@ -6290,4 +6287,16 @@ msgid "B3 VRAM window address (SW1-1, SW1-2)"
 msgstr "Адреса вікна відеопам'яті дляB3 (SW1-1, SW1-2)"
 
 msgid "OPN timer flag compatibility"
+msgstr ""
+
+msgid "TFTP folder:"
+msgstr ""
+
+msgid "Boot file:"
+msgstr ""
+
+msgid "Select TFTP folder"
+msgstr ""
+
+msgid "Select boot file"
 msgstr ""
