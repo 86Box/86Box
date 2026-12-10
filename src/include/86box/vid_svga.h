@@ -495,6 +495,7 @@ extern uint8_t bt481_ramdac_in(uint16_t addr, int rs2, void *priv, svga_t *svga)
 extern void    bt481_render_24bpp_lowres(svga_t *svga);
 extern void    bt481_render_24bpp_highres(svga_t *svga);
 extern void    bt481_recalctimings(void *priv, svga_t *svga);
+extern void    bt481_ramdac_set_6_8(void *priv, svga_t *svga, int high);
 
 extern void    bt48x_ramdac_out(uint16_t addr, int rs2, int rs3, uint8_t val, void *priv, svga_t *svga);
 extern uint8_t bt48x_ramdac_in(uint16_t addr, int rs2, int rs3, void *priv, svga_t *svga);
