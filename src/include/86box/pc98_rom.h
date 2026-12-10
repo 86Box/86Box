@@ -44,8 +44,8 @@ typedef enum pc98_model_t {
 #define PC98_MODEL_IS_486(m) (((m) == PC98_MODEL_AP2) || ((m) == PC98_MODEL_BX4))
 
 /* PC98_MODEL_BX4 is the board family of the PC-9801BX4 firmware, which NEC
- * also used on the PC-9821Xe10.  The machine's init selects the variant
- * before it checks or loads the firmware. */
+ * also used on the PC-9821Xe10; both load the same ROM set.  The machine's
+ * init selects the variant before the board is built. */
 typedef enum pc98_board_variant_t {
     PC98_VARIANT_BX4  = 0,
     PC98_VARIANT_XE10 = 1
@@ -61,8 +61,8 @@ uint8_t *pc98_ipl_load_for_model(pc98_model_t model);
 const uint8_t *pc98_da_cbus_rom(void);
 /* Exact, complete getitf98 dump; never falls back to VX firmware. */
 uint8_t *pc98_bx4_banks_load(void);
-/* All eight banks of the given board's set are present at their exact size. */
-int      pc98_bx4_banks_available(pc98_board_variant_t variant);
+/* All eight banks of the BX4/Xe10 set are present at their exact size. */
+int      pc98_bx4_banks_available(void);
 
 /* Load VX firmware. Returned IPL is heap owned.
  * Availability and loading use the same exact sizes; partial sets fail closed. */

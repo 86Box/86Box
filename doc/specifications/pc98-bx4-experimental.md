@@ -30,7 +30,7 @@ family (`PC98_MODEL_BX4`) with a board variant that each machine's init selects
 | F0h | drive-present bits 5/6 only | 89h strap with the drive-present bits (measured) |
 | PCI bus, onboard GD5430 | internal PCI bus with the GD5430 window accelerator | none (0CF8h-0CFFh float, measured) |
 | 2nd CCU | none (setup hides it) | 16550 at 238h-23Fh on INT1 (IRQ 5), COM4 slot |
-| ROM files | `roms/machines/pc9801bx4/PC98BANK0-7.BIN` | `roms/machines/pc9821xe10/BANK0-7.BIN` |
+| ROM files | `roms/machines/pc9801bx4/PC98BANK0-7.BIN` | the same set |
 | NVR files | `pc9801bx4.sdip`, `pc9801bx4_sram.nvr` | `pc9821xe10.sdip`, `pc9821xe10_sram.nvr` |
 
 Everything else in this document applies to both.
@@ -205,12 +205,12 @@ whose results the ITF saves in CG 562Ah/562Bh (F800:546F-551A), reads FFFFh.
 
 ## ROM input
 
-The BX4 profile needs `pc98BANK0.BIN` through `pc98BANK7.BIN` (the dump
-author's getitf98 names) in `roms/machines/pc9801bx4/`; the Xe10 profile needs
-`BANK0.BIN` through `BANK7.BIN` (the names the MiSTer core's pack builder takes
-from an Xe10 dump) in `roms/machines/pc9821xe10/`. Each file is exactly 32,768
-bytes; missing, truncated or oversized banks are rejected, and each machine
-looks only at its own set. VX firmware is never used as a fallback. The common
+Both profiles load one set: `pc98BANK0.BIN` through `pc98BANK7.BIN` (the dump
+author's getitf98 names) in `roms/machines/pc9801bx4/`. It is the same
+firmware on both boards, so an Xe10 dump (the MiSTer core's `BANK0.BIN` to
+`BANK7.BIN`) goes there under these names. Each file is exactly 32,768 bytes;
+missing, truncated or oversized banks are rejected, which makes both machines
+unavailable. VX firmware is never used as a fallback. The common
 character ROMs remain under `roms/machines/pc9801/`; the bank archives contain
 no character ROMs.
 
@@ -233,7 +233,7 @@ either machine. No firmware bytes are committed to this repository.
 The standalone machine tests use the production machine registrations, CPU
 catalogue and ROM loader. They verify the allowed CPUs of both machines (BX4:
 DX2-66 and DX4-100; Xe10: Am486DX4-100), the Xe10's registration (no internal
-PCI, its video and IDE devices), isolated ROM paths for each board, all exact
+PCI, its video and IDE devices), the one ROM set both boards load, all exact
 bank lengths, ITF/BIOS normalization, the 32-bit reset alias and preservation
 of VX's 16-bit alias. The video harness exercises actual memory handlers for
 reset/normal bank selection and every logical flash bank at low, 16-bit and

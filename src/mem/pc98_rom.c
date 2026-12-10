@@ -409,30 +409,20 @@ pc98_ipl_window_offset(uint32_t addr)
 
 pc98_board_variant_t pc98_board_variant = PC98_VARIANT_BX4;
 
-/* The BX4 set keeps the dump author's file names (getitf98's PC98BANKn.BIN);
- * the Xe10 set uses the BANKn.BIN names the MiSTer PC-9821 core's pack builder
- * takes from an Xe10 dump. */
-static void
-pc98_bx4_variant_bank_path(pc98_board_variant_t variant, unsigned bank, char *path, size_t len)
-{
-    if (variant == PC98_VARIANT_XE10)
-        snprintf(path, len, "roms/machines/pc9821xe10/BANK%u.BIN", bank);
-    else
-        snprintf(path, len, "roms/machines/pc9801bx4/PC98BANK%u.BIN", bank);
-}
-
+/* The BX4 and the Xe10 run the same firmware, so both machines load the one
+ * set under the dump author's getitf98 file names. */
 static void
 pc98_bx4_bank_path(unsigned bank, char *path, size_t len)
 {
-    pc98_bx4_variant_bank_path(pc98_board_variant, bank, path, len);
+    snprintf(path, len, "roms/machines/pc9801bx4/PC98BANK%u.BIN", bank);
 }
 
 int
-pc98_bx4_banks_available(pc98_board_variant_t variant)
+pc98_bx4_banks_available(void)
 {
     char path[PC98_ROM_PATH_MAX];
     for (unsigned bank = 0; bank < 8; bank++) {
-        pc98_bx4_variant_bank_path(variant, bank, path, sizeof(path));
+        pc98_bx4_bank_path(bank, path, sizeof(path));
         if (!pc98_rom_has_size(path, PC98_BX4_BANK_SIZE))
             return 0;
     }
@@ -450,7 +440,7 @@ pc98_ipl_available_for_model(pc98_model_t model)
         return pc98_da_ipl_available();
     if (model != PC98_MODEL_BX4)
         return 0;
-    return pc98_bx4_banks_available(pc98_board_variant);
+    return pc98_bx4_banks_available();
 }
 
 uint8_t *

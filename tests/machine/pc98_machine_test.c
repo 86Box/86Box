@@ -130,15 +130,7 @@ static fixture_t files[] = {
     { "roms/machines/pc9801bx4/PC98BANK7.BIN",                       0x8000,  18, 0 },
     { "roms/machines/pc9821ap2/phd0104.rom",                          0x80000, 19, 0 },
     { "roms/machines/pc9821ap2/itf.rom",                              0x8000,  20, 0 },
-    { "roms/machines/pc9821ap2/bios.rom",                             0x18000, 21, 0 },
-    { "roms/machines/pc9821xe10/BANK0.BIN",                          0x8000,  22, 0 },
-    { "roms/machines/pc9821xe10/BANK1.BIN",                          0x8000,  23, 0 },
-    { "roms/machines/pc9821xe10/BANK2.BIN",                          0x8000,  24, 0 },
-    { "roms/machines/pc9821xe10/BANK3.BIN",                          0x8000,  25, 0 },
-    { "roms/machines/pc9821xe10/BANK4.BIN",                          0x8000,  26, 0 },
-    { "roms/machines/pc9821xe10/BANK5.BIN",                          0x8000,  27, 0 },
-    { "roms/machines/pc9821xe10/BANK6.BIN",                          0x8000,  28, 0 },
-    { "roms/machines/pc9821xe10/BANK7.BIN",                          0x8000,  29, 0 }
+    { "roms/machines/pc9821ap2/bios.rom",                             0x18000, 21, 0 }
 };
 static uint8_t
 pattern(unsigned seed, unsigned pos)
@@ -290,23 +282,24 @@ test_xe10_profile(void)
         CHECK(cpu_family_is_eligible(f, 2) == family_allowed);
     }
 
-    /* Each board's set is found under its own names, and only there. */
+    /* Both boards load the one BX4 set (fixtures 7-14), whichever runs. */
     for (unsigned n = 0; n < sizeof(files) / sizeof(files[0]); n++)
         files[n].present = 0;
-    for (unsigned n = 18; n < 26; n++) /* seeds 22-29 */
+    CHECK(!pc98_bx4_banks_available());
+    for (unsigned n = 7; n < 15; n++)
         files[n].present = 1;
-    CHECK(pc98_bx4_banks_available(PC98_VARIANT_XE10));
-    CHECK(!pc98_bx4_banks_available(PC98_VARIANT_BX4));
-    pc98_board_variant = PC98_VARIANT_XE10;
-    uint8_t *banks = pc98_bx4_banks_load();
-    CHECK(banks != NULL);
-    if (banks) {
-        CHECK(banks[0] == pattern(22, 0) && banks[7 * 0x8000 + 0x7fff] == pattern(29, 0x7fff));
-        free(banks);
+    CHECK(pc98_bx4_banks_available());
+    for (unsigned v = PC98_VARIANT_BX4; v <= PC98_VARIANT_XE10; v++) {
+        pc98_board_variant = (pc98_board_variant_t) v;
+        uint8_t *banks = pc98_bx4_banks_load();
+        CHECK(banks != NULL);
+        if (banks) {
+            CHECK(banks[0] == pattern(11, 0) && banks[7 * 0x8000 + 0x7fff] == pattern(18, 0x7fff));
+            free(banks);
+        }
     }
     pc98_board_variant = PC98_VARIANT_BX4;
-    CHECK(pc98_bx4_banks_load() == NULL);
-    for (unsigned n = 18; n < 26; n++)
+    for (unsigned n = 7; n < 15; n++)
         files[n].present = 0;
 }
 

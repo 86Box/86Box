@@ -2103,16 +2103,11 @@ pc98_fonts_available(void)
     return pc98_rom_has_size(PC98_FONT_PATH, PC98_FONT_DUMP_SIZE) && pc98_rom_has_size(PC98_KANJI_X01_PATH, 0x8000u) && pc98_rom_has_size(PC98_KANJI_X02_PATH, 0x8000u) && pc98_rom_has_size(PC98_KANJI_X03_PATH, 0x8000u) && pc98_rom_has_size(PC98_KANJI_X04_PATH, 0x8000u);
 }
 
+/* The BX4 and the Xe10 share one ROM set. */
 static int
 pc98_bx4_available(void)
 {
-    return pc98_bx4_banks_available(PC98_VARIANT_BX4) && pc98_fonts_available();
-}
-
-static int
-pc98_xe10_available(void)
-{
-    return pc98_bx4_banks_available(PC98_VARIANT_XE10) && pc98_fonts_available();
+    return pc98_bx4_banks_available() && pc98_fonts_available();
 }
 
 /* The NVR file of a model's battery-backed CG backup RAM, or NULL. */
@@ -2612,7 +2607,7 @@ const device_t pc9821xe10_video_device = {
     .init          = pc98_init,
     .close         = pc98_close,
     .reset         = pc98_reset,
-    .available     = pc98_xe10_available,
+    .available     = pc98_bx4_available,
     .speed_changed = pc98_speed_changed,
     .force_redraw  = pc98_force_redraw,
     .config        = pc9821xe10_video_config
