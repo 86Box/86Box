@@ -1166,35 +1166,37 @@ pc98_render_graphics(pc98_86box_t *d, unsigned first, unsigned last)
         if (mixed_mode && area.im && part >= 3u)
             break;
 
-        /* IM=0 areas are byte addressed, so the raster advances one pitch
-         * worth of bytes - two words - per scanline.  The display address
-         * consequently repeats every 200 lines on real hardware.  Such an
-         * area still paints from bitmap memory: the graphics GDC has no
-         * character generator, so a non-bitmap area is not blank here.
-         *
-         * This holds in graphics-only mode as well.  The PC-98 BIOS and
-         * most software program the graphics GDC in graphics mode with IM
-         * clear in every area (PITCH = AW = 40), so skipping those areas
-         * would leave the whole graphics plane black. */
+        /* Every area paints from bitmap memory.  In graphics mode the
+         * uPD7220A datasheet requires IM=0 in every area, and the PC-98 BIOS
+         * programs it that way.  In mixed mode an IM=0 area is a character
+         * area, but the graphics GDC has no character generator: the board
+         * still reads G-VRAM at the address the GDC puts out (Plamo Linux's
+         * egcfb console runs in mixed mode with IM=0). */
         unsigned lines = area.len ? area.len : 0x400u;
         if (interlace)
             lines <<= 1;
 
-        const unsigned pitch_shift = area.im ? 1u : 0u;
+        /* With IM set the GDC advances its display address every other
+         * display cycle (uPD7220A datasheet, PRAM byte 3), so the area
+         * fetches AW/2 words per line at half the pitch.  Mixed mode uses
+         * the halved pitch and width for every area, as before; the egcfb
+         * console needs it to fill 400 lines instead of repeating every
+         * 200.  MAME uses the same rule. */
+        const unsigned pitch_shift = bitmap_mode ? area.im : 1u;
         unsigned       addr_pitch  = g->pitch >> pitch_shift;
         if (!addr_pitch)
             addr_pitch = 40u;
-        /* One plane is 640x400 one-bit pixels, i.e. 16000 words.  AW counts
-         * 16-pixel words, so it already is the word width. */
-        const uint32_t display_words = 16000u;
-        unsigned       width_words   = g->aw ? g->aw : 40u;
+        unsigned display_pitch = g->pitch >> pitch_shift;
+        if (!display_pitch)
+            display_pitch = 40u;
+        unsigned width_words = g->aw ? (g->aw >> pitch_shift) : 40u;
         if (width_words > 40u)
             width_words = 40u;
 
         unsigned start = first > back_y ? (first - back_y) / zoom : 0u;
         for (unsigned y = start; y < lines && back_y + y * zoom < last; y++) {
             const unsigned y_divisor = mixed_mode ? 1u : lr;
-            const uint32_t line_addr = ((uint32_t) area.sad + (y / y_divisor) * addr_pitch) % display_words;
+            const uint32_t line_addr = (area.sad & 0x3ffffu) + (y / y_divisor) * addr_pitch;
             for (unsigned z = 0; z < zoom; z++) {
                 /* The 640x400 buffer starts at the active picture origin;
                  * VBP belongs to raster timing, not a row offset in this buffer. */
@@ -1213,7 +1215,9 @@ pc98_render_graphics(pc98_86box_t *d, unsigned first, unsigned last)
                     continue;
 
                 for (unsigned w = 0; w < width_words; w++) {
-                    const uint32_t wa = (line_addr + (uint32_t) (area.wd + 1u) * w) % display_words;
+                    /* Each plane is a 32 KB window, so the word address wraps
+                     * at 16384 words (14 bits), not at the 16000-word picture. */
+                    const uint32_t wa = (line_addr + (area.wd + 1u) * (w % display_pitch)) & 0x3fffu;
                     const uint16_t pb = v->gvram[v->display_page & 1][PC98_PLANE_B][wa];
                     const uint16_t pr = v->gvram[v->display_page & 1][PC98_PLANE_R][wa];
                     const uint16_t pg = v->gvram[v->display_page & 1][PC98_PLANE_G][wa];
