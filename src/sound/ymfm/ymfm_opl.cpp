@@ -142,7 +142,7 @@ void opl_registers_base<Revision>::save_restore(ymfm_saved_state &state)
 template<int Revision>
 void opl_registers_base<Revision>::operator_map(operator_mapping &dest) const
 {
-	if (Revision <= 2)
+	if constexpr (Revision <= 2)
 	{
 		// OPL/OPL2 has a fixed map, all 2 operators
 		static const operator_mapping s_fixed_map =
