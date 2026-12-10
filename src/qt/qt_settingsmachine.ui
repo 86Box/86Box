@@ -467,24 +467,10 @@
           <bool>false</bool>
          </property>
          <property name="toolTip">
-          <string>Memory-mapped floating-point coprocessor at C0000000h. Compatible programs can use it alongside or in place of a 387.</string>
+          <string>Memory-mapped floating-point coprocessor at C0000000h for compatible 386/486 software.</string>
          </property>
          <property name="text">
-          <string>Weitek WTL 3167 coprocessor</string>
-         </property>
-        </widget>
-       </item>
-
-       <item>
-        <widget class="QCheckBox" name="checkBoxWeitek4167">
-         <property name="enabled">
-          <bool>false</bool>
-         </property>
-         <property name="toolTip">
-          <string>Memory-mapped floating-point coprocessor at C0000000h for compatible 486 software.</string>
-         </property>
-         <property name="text">
-          <string>Weitek WTL 4167 coprocessor</string>
+          <string>Weitek WTL 3167/4167 coprocessor</string>
          </property>
         </widget>
        </item>
@@ -618,6 +604,17 @@ Fast: Only updates the counters on demand, which may break timing-sensitive soft
        </item>
 
        <item>
+        <widget class="QCheckBox" name="checkBoxLegacy808x">
+         <property name="toolTip">
+          <string>Runs the 8088, 8086, V20 and V30 on the older 86Box cores instead of the cycle-exact XTCE ones. Faster and less accurate.</string>
+         </property>
+         <property name="text">
+          <string>Use the legacy 8088/8086/V20/V30 cores</string>
+         </property>
+        </widget>
+       </item>
+
+       <item>
         <widget class="QGroupBox" name="groupBoxAccuracy">
          <property name="title">
           <string>Accuracy</string>
@@ -717,12 +714,12 @@ Fast: Only updates the counters on demand, which may break timing-sensitive soft
   <tabstop>comboBoxWaitStates</tabstop>
   <tabstop>spinBoxRAM</tabstop>
   <tabstop>checkBoxWeitek</tabstop>
-  <tabstop>checkBoxWeitek4167</tabstop>
   <tabstop>radioButtonPitModeAuto</tabstop>
   <tabstop>radioButtonPitModeAccurate</tabstop>
   <tabstop>radioButtonPitModeFast</tabstop>
   <tabstop>checkBoxDynamicRecompiler</tabstop>
   <tabstop>checkBoxOverrideInterpreter</tabstop>
+  <tabstop>checkBoxLegacy808x</tabstop>
   <tabstop>checkBoxFPUSoftfloat</tabstop>
   <tabstop>checkBoxAccurateFPUEnvironment</tabstop>
   <tabstop>checkBoxDebugRegs486</tabstop>

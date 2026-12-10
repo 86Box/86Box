@@ -142,7 +142,7 @@ void opl_registers_base<Revision>::save_restore(ymfm_saved_state &state)
 template<int Revision>
 void opl_registers_base<Revision>::operator_map(operator_mapping &dest) const
 {
-	if (Revision <= 2)
+	if constexpr (Revision <= 2)
 	{
 		// OPL/OPL2 has a fixed map, all 2 operators
 		static const operator_mapping s_fixed_map =
@@ -1937,6 +1937,30 @@ void ymf278b::generate(output_data *output, uint32_t numsamples)
 	}
 
 	// decrement the load waiting count
+	if (m_load_remaining > 0)
+		m_load_remaining -= std::min(m_load_remaining, numsamples);
+}
+
+
+//-------------------------------------------------
+//  advance_status - 86Box: advance the FM clock
+//  count and the LD flag as generate() would,
+//  without generating
+//-------------------------------------------------
+
+void ymf278b::advance_status(uint32_t numsamples)
+{
+	for (uint32_t samp = 0; samp < numsamples; samp++)
+	{
+		m_fm_pos += FM_EXTRA_SAMPLE_STEP;
+		if (m_fm_pos >= FM_EXTRA_SAMPLE_THRESH)
+		{
+			m_fm.advance_status(1);
+			m_fm_pos -= FM_EXTRA_SAMPLE_THRESH;
+		}
+		m_fm.advance_status(1);
+	}
+
 	if (m_load_remaining > 0)
 		m_load_remaining -= std::min(m_load_remaining, numsamples);
 }

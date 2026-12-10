@@ -2682,14 +2682,20 @@ pmodeint(int num, int soft)
                         PUSHL(cpu_state.flags | (cpu_state.eflags << 16));
                         is586 ? PUSHL(CS) : PUSHL_SEL(CS);
                         PUSHL(cpu_state.pc);
-                        if (cpu_state.abrt)
+                        if (cpu_state.abrt) {
+                            if (int_frame_fault_restores)
+                                ESP = oldsp;
                             return;
+                        }
                     } else {
                         PUSHW(cpu_state.flags);
                         PUSHW(CS);
                         PUSHW(cpu_state.pc);
-                        if (cpu_state.abrt)
+                        if (cpu_state.abrt) {
+                            if (int_frame_fault_restores)
+                                ESP = oldsp;
                             return;
+                        }
                     }
                     cpl_override = 1;
                     x86seg_set_accessed(oaddr, segdat2[2]); /* Set accessed bit */

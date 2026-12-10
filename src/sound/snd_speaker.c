@@ -57,9 +57,15 @@ int speaker_enable = 0;
 /* The leak of the integrator, per sample at 48 kHz. */
 #define SINC_FADE_48K         0.999
 
-/* Staging's speaker filter: 3rd-order high-pass and low-pass. */
+/* Below this, the integrator and the filter states count as zero. */
+#define SPEAKER_REST          1e-15
+
+/* 3rd-order high-pass and low-pass. The high-pass is Staging's; its
+   4300 Hz low-pass took most of the edge off a square-wave beep, so the
+   cutoff sits higher, kept below Nyquist at low output rates. */
 #define FILTER_HP_HZ          120.0
-#define FILTER_LP_HZ          4300.0
+#define FILTER_LP_HZ          8000.0
+#define FILTER_LP_MAX_NYQUIST 0.8
 
 /* Rapid reloads of an undersampled mode 2/3 count, up to 1 ms apart,
    are a noise source, as in Staging. */
@@ -89,20 +95,21 @@ typedef struct speaker_t {
 
     /* Impulses not yet integrated, indexed by absolute sample number. */
     float    ring[RING_SIZE];
-    uint64_t rd; /* Absolute number of sample 0 of the open block. */
+    uint64_t rd;       /* Absolute number of sample 0 of the open block. */
+    uint64_t ring_end; /* Absolute number of the sample after the last tap. */
     double   acc;
 
     /* High-pass (1st order + biquad), then low-pass (same). */
     biquad_t filt[4];
 
-    int level; /* Level last emitted. */
+    int level; /* Level last emitted, in half steps (0 low, 1 mid, 2 high). */
     int out;   /* Counter output. */
     int pc98_enabled;
     int pc98_output;
 
     /* Undersampled mode 2/3 handling. */
     int    min_count;
-    int    undersampled;
+    int    undersampled; /* Undersampled count, 0 when none. */
     int    have_reload;
     double reload_time; /* Absolute samples. */
 } speaker_t;
@@ -171,6 +178,7 @@ static void
 speaker_set_rate(speaker_t *dev, int rate)
 {
     double sum = 0.0;
+    double lp_hz;
 
     if (rate <= 0)
         rate = SOUND_FREQ;
@@ -198,11 +206,13 @@ speaker_set_rate(speaker_t *dev, int rate)
 
     speaker_set_biquad(&dev->filt[0], 1, 1, FILTER_HP_HZ, (double) rate);
     speaker_set_biquad(&dev->filt[1], 1, 0, FILTER_HP_HZ, (double) rate);
-    speaker_set_biquad(&dev->filt[2], 0, 1, FILTER_LP_HZ, (double) rate);
-    speaker_set_biquad(&dev->filt[3], 0, 0, FILTER_LP_HZ, (double) rate);
+    lp_hz = fmin(FILTER_LP_HZ, FILTER_LP_MAX_NYQUIST * (double) rate / 2.0);
+    speaker_set_biquad(&dev->filt[2], 0, 1, lp_hz, (double) rate);
+    speaker_set_biquad(&dev->filt[3], 0, 0, lp_hz, (double) rate);
 
     memset(dev->ring, 0, sizeof(dev->ring));
-    dev->acc = 0.0;
+    dev->ring_end = dev->rd;
+    dev->acc      = 0.0;
 }
 
 /* Where the clock source is now, in samples since the open block started. */
@@ -213,7 +223,7 @@ speaker_now(const speaker_t *dev)
 }
 
 static void
-speaker_add_impulse(speaker_t *dev, double t, const float sign)
+speaker_add_impulse(speaker_t *dev, double t, const float step)
 {
     int64_t base;
     int     phase_raw;
@@ -243,7 +253,10 @@ speaker_add_impulse(speaker_t *dev, double t, const float sign)
 
     for (int k = k_start; k < dev->quality; k++)
         dev->ring[(dev->rd + (uint64_t) base + (uint64_t) k) & RING_MASK] +=
-            sign * dev->lut[phase + (k * SINC_OVERSAMPLING)];
+            step * dev->lut[phase + (k * SINC_OVERSAMPLING)];
+
+    if ((dev->rd + (uint64_t) base + (uint64_t) dev->quality) > dev->ring_end)
+        dev->ring_end = dev->rd + (uint64_t) base + (uint64_t) dev->quality;
 }
 
 /* Emits a step to the given level at the given time, if it changes. */
@@ -253,16 +266,27 @@ speaker_emit(speaker_t *dev, const int level, const double t)
     if (level == dev->level)
         return;
 
+    /* A full low-to-high transition keeps the original impulse gain. */
+    speaker_add_impulse(dev, t, (float) (level - dev->level) * 0.5f);
     dev->level = level;
-    speaker_add_impulse(dev, t, level ? 1.0f : -1.0f);
 }
 
 /* The level the speaker sees: data bit AND counter output. */
 static int
 speaker_ibm_level(const speaker_t *dev)
 {
-    /* An undersampled count is ultrasonic; its output reads as held high. */
-    return speaker_enable && (dev->undersampled || dev->out);
+    if (!speaker_enable)
+        return 0;
+
+    /* An undersampled count is ultrasonic and is heard as its average.
+       Divisor 2 has equal high and low times, so it averages to the
+       midpoint; divisor 1 has no low half-cycle and stays high, as do
+       the other ultrasonic divisors. Paratrooper switches between 1 and
+       2 for its helicopter rotor sound. */
+    if (dev->undersampled)
+        return (speaker_gated && (dev->undersampled == 2)) ? 1 : 2;
+
+    return dev->out ? 2 : 0;
 }
 
 static int
@@ -288,21 +312,32 @@ speaker_set_count(const uint8_t new_m, const int new_count)
     now = (double) dev->rd + t;
 
     if (periodic && (new_count > 0) && (new_count < dev->min_count)) {
-        /* Too fast to represent: the counter edges would only alias.
-           Rapid reloads of such counts are used as a noise source, so
-           toggle the level for each one, as Staging does. */
-        if (dev->have_reload && speaker_gated && speaker_enable &&
-            ((now - dev->reload_time) <= (UNDERSAMPLED_GAP_MS * dev->rate / 1000.0))) {
-            dev->level ^= 1;
-            speaker_add_impulse(dev, t, dev->level ? 1.0f : -1.0f);
-        } else if (!dev->undersampled) {
-            dev->undersampled = 1;
+        /* Too fast to represent: the counter edges would only alias. */
+        const int prev = dev->undersampled;
+        int       rapid;
+
+        dev->undersampled = new_count;
+
+        /* Divisors 1 and 2 have distinct average levels. */
+        if (new_count <= 2) {
+            dev->have_reload = 0;
             speaker_emit(dev, speaker_ibm_level(dev), t);
+            return;
         }
 
-        dev->undersampled = 1;
-        dev->have_reload  = 1;
-        dev->reload_time  = now;
+        /* Rapid reloads of the other undersampled counts are used as a
+           noise source, so toggle the level for each one, as Staging
+           does. */
+        rapid = dev->have_reload &&
+                ((now - dev->reload_time) <= (UNDERSAMPLED_GAP_MS * dev->rate / 1000.0));
+
+        dev->have_reload = 1;
+        dev->reload_time = now;
+
+        if (rapid && speaker_gated && speaker_enable)
+            speaker_emit(dev, (dev->level == 2) ? 0 : 2, t);
+        else if (prev <= 2)
+            speaker_emit(dev, speaker_ibm_level(dev), t);
         return;
     }
 
@@ -359,15 +394,50 @@ speaker_set_pc98_state(const int enabled, const int output)
     dev->pc98_output  = !!output;
 
     if (speaker_ready(dev))
-        speaker_emit(dev, dev->pc98_enabled && dev->pc98_output, speaker_now(dev));
+        speaker_emit(dev, (dev->pc98_enabled && dev->pc98_output) ? 2 : 0, speaker_now(dev));
 }
 
-/* Integrates the open block into the buffer and starts the next one. */
-static void
-speaker_render(speaker_t *dev, int32_t *buffer, const uint16_t len, const int mute)
+/* No impulse left to integrate, and the integrator and the filters hold
+   exactly zero: every sample of the open block is zero. */
+static int
+speaker_at_rest(const speaker_t *dev)
 {
-    const int rate = sound_source_get_rate(dev->clock_src);
+    if ((dev->ring_end > dev->rd) || (dev->acc != 0.0))
+        return 0;
 
+    for (int f = 0; f < 4; f++) {
+        if ((dev->filt[f].z1 != 0.0) || (dev->filt[f].z2 != 0.0))
+            return 0;
+    }
+
+    return 1;
+}
+
+/* Once the speaker has gone quiet, the leak of the integrator stops at the
+   smallest denormal instead of zero, and the filters follow it into the
+   denormals, where every operation is slow on x86. Values this small are
+   far below one output step: set them to zero, which puts the speaker at
+   rest. */
+static void
+speaker_settle(speaker_t *dev)
+{
+    if ((dev->ring_end > dev->rd) || (fabs(dev->acc) >= SPEAKER_REST))
+        return;
+
+    for (int f = 0; f < 4; f++) {
+        if ((fabs(dev->filt[f].z1) >= SPEAKER_REST) || (fabs(dev->filt[f].z2) >= SPEAKER_REST))
+            return;
+    }
+
+    dev->acc = 0.0;
+    for (int f = 0; f < 4; f++)
+        dev->filt[f].z1 = dev->filt[f].z2 = 0.0;
+}
+
+/* Integrates the open block into the buffer. */
+static void
+speaker_integrate(speaker_t *dev, int32_t *buffer, const uint16_t len, const int mute)
+{
     for (uint16_t c = 0; c < len; c++) {
         float  *w = &dev->ring[(dev->rd + c) & RING_MASK];
         double  v;
@@ -397,8 +467,23 @@ speaker_render(speaker_t *dev, int32_t *buffer, const uint16_t len, const int mu
         buffer[c << 1] += (int32_t) val_l;
         buffer[(c << 1) + 1] += (int32_t) val_r;
     }
+}
+
+/* Integrates the open block into the buffer and starts the next one. */
+static void
+speaker_render(speaker_t *dev, int32_t *buffer, const uint16_t len, const int mute)
+{
+    const int rate = sound_source_get_rate(dev->clock_src);
+
+    /* At rest, every sample of the block is zero and there is nothing to
+       do, unless a sound card mixer with a PC speaker input runs its own
+       filters on them. */
+    if (!speaker_at_rest(dev) || (!mute && (buffer != NULL) && (filter_pc_speaker != NULL)))
+        speaker_integrate(dev, buffer, len, mute);
 
     dev->rd += len;
+
+    speaker_settle(dev);
 
     /* The host rate changed: rebuild for the new one at a block boundary. */
     if (rate != dev->rate)

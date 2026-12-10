@@ -43,6 +43,7 @@
 #include <86box/plat_unused.h>
 #include "x86_interrupt.h"
 #include "vx0_biu.h"
+#include "xtce_86box.h"
 
 #define do_cycle()           wait_vx0(1, 0)
 #define do_cycle_no_modrm()  if (!nx)       \
@@ -383,6 +384,9 @@ sync_from_i8080(void)
 int
 vx0_i8080_state(uint16_t *pc, uint16_t *sp, uint8_t *r, uint8_t *flags)
 {
+    if (xtce_active())
+        return xtce_i8080_state(pc, sp, r, flags);
+
     if (!is_nec || (cpu_state.flags & MD_FLAG))
         return 0;
 

@@ -21,6 +21,7 @@
 #include <QLineEdit>
 #include <QStandardItemModel>
 #include <QTimer>
+#include <QProxyStyle>
 #include <utility>
 #include "qt_settings_completer.hpp"
 #ifdef Q_OS_WINDOWS
@@ -41,6 +42,8 @@ SettingsCompleter::eventFilter(QObject *watched, QEvent *event)
     if (watched == comboBoxMain) {
         if (event->type() == QEvent::FocusIn)
             flush();
+        else if (event->type() == QEvent::StyleChange)
+            updateSizePolicy();
         else if (event->type() == QEvent::FocusOut && comboBoxMain->lineEdit()) {
             int     i    = comboBoxMain->currentIndex();
             QString name = comboBoxMain->model()->data(comboBoxMain->model()->index(i, 0), Qt::DisplayRole).toString();
@@ -68,6 +71,8 @@ SettingsCompleter::SettingsCompleter(QComboBox *cb, QComboBox *cbSort)
     completer->setCaseSensitivity(Qt::CaseInsensitive);
     completer->setMaxVisibleItems(30);
     comboBoxMain->lineEdit()->setClearButtonEnabled(true);
+    horizontalSizePolicy = comboBoxMain->sizePolicy().horizontalPolicy();
+    updateSizePolicy();
     comboBoxMain->setFocusPolicy(Qt::StrongFocus);
     comboBoxMain->installEventFilter(this);
 
@@ -94,6 +99,21 @@ SettingsCompleter::SettingsCompleter(QComboBox *cb, QComboBox *cbSort)
         }
     });
 
+}
+
+void
+SettingsCompleter::updateSizePolicy()
+{
+#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0)
+    const QStyle *style = comboBoxMain->style();
+    if (const auto *proxy = qobject_cast<const QProxyStyle *>(style))
+        style = proxy->baseStyle();
+
+    auto policy = comboBoxMain->sizePolicy();
+    policy.setHorizontalPolicy(!style->name().compare("windows11", Qt::CaseInsensitive)
+                                   ? QSizePolicy::MinimumExpanding : horizontalSizePolicy);
+    comboBoxMain->setSizePolicy(policy);
+#endif
 }
 
 SettingsCompleter::~SettingsCompleter()

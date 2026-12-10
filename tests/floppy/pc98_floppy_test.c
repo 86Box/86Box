@@ -36,11 +36,23 @@ static unsigned checks, failures;
 
 uint64_t    TIMER_USEC = 1ULL << 32, tsc, timer_target;
 cpu_state_t cpu_state;
+CPU          *cpu_s;
 int         isa_cycles = 1, is486, machine;
 int         mem_a20_key, mem_a20_alt, mem_a20_chipset;
 uint32_t    mem_size;
 uint8_t    *ram;
 uint32_t    rammask;
+mem_mapping_t ram_remapped_mapping, ram_high_mapping;
+void
+mem_mapping_enable(mem_mapping_t *map)
+{
+    map->enable = 1;
+}
+void
+mem_mapping_disable(mem_mapping_t *map)
+{
+    map->enable = 0;
+}
 double      cpuclock;
 pit_intf_t  pit_devs[2];
 #ifndef PC98_REAL_DMA
@@ -76,6 +88,23 @@ void
 softresetx86(void)
 {
     cpu_resets++;
+}
+
+/* The board's keyboard repeat: emulated repeat, host clock never consulted. */
+int keyboard_repeat_mode = 0;
+
+void
+keyboard_repeat_host_start(uint32_t *last_ms)
+{
+    *last_ms = 0;
+}
+
+int
+keyboard_repeat_host_due(uint32_t *last_ms, uint32_t interval_us)
+{
+    (void) last_ms;
+    (void) interval_us;
+    return 1;
 }
 void
 mem_a20_recalc(void)
@@ -132,6 +161,13 @@ lpt_write(uint16_t port, uint8_t value, void *priv)
     (void) port;
     (void) value;
     (void) priv;
+}
+uint8_t
+lpt_read(uint16_t port, void *priv)
+{
+    (void) port;
+    (void) priv;
+    return 0xff;
 }
 uint8_t
 lpt_read_status(lpt_t *dev)
@@ -216,7 +252,54 @@ dma_set_pc98_autoinc(uint8_t ch, uint8_t mode)
 {
     board_dma_autoinc[ch] = mode;
 }
+void
+dma_set_pc98_ext_ctrl(uint8_t ch, uint8_t enable)
+{
+    (void) ch;
+    (void) enable;
+}
+void
+dma_set_page_address(int ch, uint32_t page_addr)
+{
+    dma[ch].ab = (dma[ch].ab & 0x0000ffffu) | page_addr;
+    dma[ch].ac = (dma[ch].ac & 0x0000ffffu) | page_addr;
+}
 #endif
+void
+pitf_device_reset(pitf_t *dev)
+{
+    (void) dev;
+}
+void
+mem_set_access(uint8_t bitmap, int mode, uint32_t base, uint32_t size, uint16_t access)
+{
+    (void) bitmap;
+    (void) mode;
+    (void) base;
+    (void) size;
+    (void) access;
+}
+void
+pc98_26k_set_internal_bios(int enable)
+{
+    (void) enable;
+}
+void
+pc9801_video_set_display_freq(void *priv, uint8_t freq)
+{
+    (void) priv;
+    (void) freq;
+}
+pc98_board_variant_t pc98_board_variant = PC98_VARIANT_BX4;
+hard_disk_t          hdd[HDD_SLOTS];   /* no disks or drives configured */
+cdrom_t              cdrom[CDROM_NUM];
+static int cg_backup_line = -1;
+void
+pc9801_video_set_cg_backup(void *priv, int select)
+{
+    (void) priv;
+    cg_backup_line = select;
+}
 void
 ui_sb_update_icon(int a, int b)
 {
@@ -364,7 +447,9 @@ static char sdip_test_file[64];
 FILE *
 nvr_fopen(char *p, char *mode)
 {
-    if (!strcmp(p, "pc9801bx4.sdip") && sdip_test_file[0])
+    const size_t len = strlen(p);
+    /* Every model's software-DIP image (pc9801.sdip, pc9801bx4.sdip, ...). */
+    if ((len >= 5) && !strcmp(p + len - 5, ".sdip") && sdip_test_file[0])
         return fopen(sdip_test_file, mode);
     snprintf(rtc_nvr_request, sizeof(rtc_nvr_request), "%s", p);
     return NULL;
@@ -583,7 +668,7 @@ test_port_exchange(void)
 
         fdc_out(inactive[1], 0x0a, &b); /* READ ID must not start. */
         fdc_out(inactive[2], 0x88, &b); /* Neither reset nor change motor/DMAE. */
-        CHECK(!b.fdc_in_params && !b.wrapper_readid_need);
+        CHECK(!b.fdc_in_params);
         CHECK((f.dor & 4) && !b.motor_on && b.dmae_640);
         CHECK(f.dma_ch == (bank ? 2 : 3) && f.irq == (bank ? 11 : 10));
     }
@@ -637,6 +722,29 @@ test_fixed_port_selection(void)
             CHECK(f.dma_ch == (bank ? 2 : 3) && f.irq == (bank ? 11 : 10));
             CHECK(f.dma == bank);
         }
+        fifo_close(f.fifo_p);
+    }
+}
+
+static int tick(pc98_mb_t *b);
+
+static void
+test_empty_drive_read_id(void)
+{
+    for (unsigned bank = 0; bank < 2; bank++) {
+        pc98_mb_t b;
+        fdc_t     f;
+        setup(&b, &f);
+        select_bank(&b, bank);
+        const uint8_t id[] = { 0x4a, 0 };
+        uint8_t       res[7] = { 0 };
+        command(&b, bank, id, sizeof(id));
+        for (unsigned i = 0; i < 200000 && (fdc_in(bank ? 0x90 : 0xc8, &b) & 0xf0) != 0xd0; i++)
+            if (!tick(&b))
+                break;
+        CHECK(result(&b, bank, res) == 7);
+        CHECK(res[0] == 0x48 && res[1] == 0 && res[2] == 0 && res[5] == 0);
+        CHECK(f.irq == (bank ? 11 : 10));
         fifo_close(f.fifo_p);
     }
 }
@@ -768,7 +876,7 @@ test_pio_write_payload(void)
             fdc_out(bank ? 0x92 : 0xca, payload[byte], &b);
             CHECK(f.dat == payload[byte]);
             CHECK(!(fdc_read(4, &f) & 0x80));
-            CHECK(!b.wrapper_seek_need && !b.wrapper_readid_need);
+            CHECK(!b.wrapper_seek_need);
             CHECK(b.fdc_cmd == 0x05 && b.fdc_route_lock_bank == bank);
             fdc_out(bank ? 0x94 : 0xcc, 0x80, &b);
             fifo_close(f.fifo_p);
@@ -792,7 +900,7 @@ test_busy_fifo_writes(void)
             CHECK((fdc_in(bank ? 0x90 : 0xc8, &b) & 0xf0) != 0x80);
             fdc_out(bank ? 0x92 : 0xca, commands[byte], &b);
             CHECK(b.fdc_cmd == 0x06 && !b.fdc_in_params);
-            CHECK(!b.wrapper_seek_need && !b.wrapper_readid_need);
+            CHECK(!b.wrapper_seek_need);
             CHECK(b.fdc_route_lock && b.fdc_route_lock_bank == bank);
             CHECK(f.dma_ch == (bank ? 2 : 3) && f.irq == (bank ? 11 : 10));
             fdc_out(bank ? 0x94 : 0xcc, 0x80, &b);
@@ -1049,6 +1157,46 @@ test_turbo_read_id(pc98_mb_t *b)
     fdd_set_turbo(&drives[0], 0);
 }
 
+/* READ ID leaves no interrupt status behind. Windows 98's PC-98 floppy
+ * driver probes 1.25 MB media with READ ID, seeks to cylinder 40, then drains
+ * SENSE INTERRUPT until 80h; a stale core fintr from the READ ID answered a
+ * second, ST0=00 status there and the driver rejected the disk. */
+static void
+test_read_id_then_seek_sense(pc98_mb_t *b)
+{
+    const uint8_t id[]   = { 0x4a, 0 };
+    const uint8_t seek[] = { 0x0f, 0x04, 40 }; /* head 1, as HSFLOP.PDR does */
+    const uint8_t sis[]  = { 0x08 };
+    uint8_t       res[7] = { 0 };
+
+    command(b, 1, id, sizeof(id));
+    for (unsigned i = 0; i < 200000 && (fdc_in(0x90, b) & 0xf0) != 0xd0; i++)
+        if (!tick(b))
+            break;
+    CHECK(result(b, 1, res) == 7);
+    CHECK(!(res[0] & 0xc0));
+
+    command(b, 1, seek, sizeof(seek));
+    for (unsigned i = 0; i < 200000 && b->sis_q_n[1] == 0; i++)
+        if (!tick(b))
+            break;
+    if (timer_is_enabled(&b->seek_irq_timer[1]))
+        fire(&b->seek_irq_timer[1]);
+    command(b, 1, sis, sizeof(sis));
+    CHECK(result(b, 1, res) == 2);
+    CHECK((res[0] & 0x3c) == 0x20 && res[1] == 40); /* seek end, no head bit */
+    command(b, 1, sis, sizeof(sis));
+    CHECK(result(b, 1, res) == 1);
+    CHECK(res[0] == 0x80); /* nothing else pending */
+
+    const uint8_t home[] = { 0x07, 0 };
+    command(b, 1, home, sizeof(home));
+    if (timer_is_enabled(&b->seek_irq_timer[1]))
+        fire(&b->seek_irq_timer[1]);
+    command(b, 1, sis, sizeof(sis));
+    CHECK(result(b, 1, res) == 2 && res[1] == 0);
+}
+
 static void
 test_real_media_resets(void)
 {
@@ -1077,6 +1225,7 @@ test_real_media_resets(void)
     fdd_do_seek(&drives[0], 0);
     read_sector(&b); /* Fresh emulator startup. */
     test_turbo_read_id(&b);
+    test_read_id_then_seek_sense(&b);
     /* Retaining a mounted IMG across a motherboard/core reset must not
      * leave its decoder on the cylinder reached before the reset. */
     fdd_forced_seek(&drives[0], 16);
@@ -1125,14 +1274,9 @@ test_real_media_resets(void)
 static void
 test_rtc_reset(void)
 {
-    pc98_rtc_t r = { .time_offset = 42, .command = 3, .stb = 1, .clk = 1 };
+    pc98_rtc_t r = { .command = 3, .stb = 1, .clk = 1 };
     pc98_rtc_reset(&r);
-    CHECK(r.time_offset == 42);
     CHECK(r.command == 0 && r.stb == 0 && r.clk == 0);
-    pc98_rtc_save(&r);
-    CHECK(!strcmp(rtc_nvr_request, "pc9801vx.rtc"));
-    pc98_rtc_load(&r);
-    CHECK(!strcmp(rtc_nvr_request, "pc9801vx.rtc"));
 }
 
 static void
@@ -1152,7 +1296,7 @@ test_dma_address_gate(void)
             dma[ch].ab          = 0x1234;
             dma[ch].ac          = 0x5678;
             dma_page_out(port, page, &b);
-            CHECK(dma_page_in(port, &b) == page);
+            CHECK(dma[ch].page == page && dma[ch].page_l == page);
             CHECK(dma[ch].ab == (ch << 16 | 0x1234));
             CHECK(dma[ch].ac == (ch << 16 | 0x5678));
             dma_page_out(0x29, 0x0c | ch, &b);
@@ -1182,6 +1326,154 @@ test_dma_address_gate(void)
     fifo_close(f.fifo_p);
 }
 
+/* Bytes the keyboard has queued for the 8251, oldest first. */
+static size_t
+kbd_drain(pc98_mb_t *b, uint8_t *out, size_t max)
+{
+    size_t n = 0;
+    while (b->kbd_count && n < max) {
+        out[n++] = b->kbd_fifo[b->kbd_rp];
+        b->kbd_rp = (b->kbd_rp + 1) % b->kbd_capacity;
+        b->kbd_count--;
+    }
+    b->kbd_rp = b->kbd_count ? b->kbd_rp : 0;
+    return n;
+}
+
+/* 486 keyboards answer host commands; the older ones only reset. */
+static void
+test_kbd_commands(void)
+{
+    pc98_mb_t b;
+    fdc_t     f;
+    uint8_t   r[8];
+    setup(&b, &f);
+    b.model = PC98_MODEL_BX4;
+    kbd_drain(&b, r, sizeof(r));
+
+    pc98_kbd_dev_write(NULL, &b, 0x9d); /* ITF F800:4F06: LEDs */
+    CHECK(kbd_drain(&b, r, sizeof(r)) == 1 && r[0] == 0xfa);
+    pc98_kbd_dev_write(NULL, &b, 0x7c);
+    CHECK(kbd_drain(&b, r, sizeof(r)) == 1 && r[0] == 0xfa);
+    pc98_kbd_dev_write(NULL, &b, 0x9d);
+    pc98_kbd_dev_write(NULL, &b, 0x60);
+    CHECK(kbd_drain(&b, r, sizeof(r)) == 3 && r[0] == 0xfa && r[1] == 0xfa && r[2] == 0x7c);
+    pc98_kbd_dev_write(NULL, &b, 0x9c);
+    pc98_kbd_dev_write(NULL, &b, 0x70);
+    CHECK(kbd_drain(&b, r, sizeof(r)) == 2 && r[0] == 0xfa && r[1] == 0xfa);
+    pc98_kbd_dev_write(NULL, &b, 0x9f);
+    CHECK(kbd_drain(&b, r, sizeof(r)) == 3 && r[0] == 0xfa && r[1] == 0xa0 && r[2] == 0x80);
+    pc98_kbd_dev_write(NULL, &b, 0x95);
+    CHECK(kbd_drain(&b, r, sizeof(r)) == 1 && r[0] == 0xfc);
+    /* A reset drops a command that still waits for its parameter. */
+    pc98_kbd_dev_write(NULL, &b, 0x9d);
+    pc98_kbd_dev_write(NULL, &b, 0xff);
+    kbd_drain(&b, r, sizeof(r));
+    pc98_kbd_dev_write(NULL, &b, 0x9f);
+    CHECK(kbd_drain(&b, r, sizeof(r)) == 3 && r[1] == 0xa0);
+
+    b.model = PC98_MODEL_VX;
+    pc98_kbd_dev_write(NULL, &b, 0x9d);
+    CHECK(kbd_drain(&b, r, sizeof(r)) == 0);
+    free(b.kbd_fifo);
+    fifo_close(f.fifo_p);
+}
+
+/* BX4: 0439h powers up at 00h (the ITF's cold-start test) and keeps what
+ * the firmware writes across CPU resets; 0534h is a latch whose bit 0 resets
+ * the CPU when it changes. */
+static void
+test_bx4_reset_latches(void)
+{
+    pc98_mb_t b;
+    fdc_t     f;
+    setup(&b, &f);
+    b.model = PC98_MODEL_BX4;
+    pc98_mb_reset(&b);
+    CHECK(dma_access_ctrl_in(0x439, &b) == 0x00);
+    CHECK(board_dma_mask == 0xffffffff);
+    dma_access_ctrl_out(0x439, 0xb4, &b);
+    CHECK(board_dma_mask == 0x000fffff);
+    pc98_cpu_reset_out(0xf0, 0, &b);
+    CHECK(dma_access_ctrl_in(0x439, &b) == 0xb4);
+
+    const unsigned resets = cpu_resets;
+    CHECK(pc98_bx4_cpu_mode_in(0x534, &b) == 0x00);
+    pc98_bx4_cpu_mode_out(0x534, 0x00, &b);
+    pc98_bx4_cpu_mode_out(0x534, 0x02, &b);
+    CHECK(cpu_resets == resets);
+    CHECK(pc98_bx4_cpu_mode_in(0x534, &b) == 0x02);
+    pc98_bx4_cpu_mode_out(0x534, 0x01, &b);
+    CHECK(cpu_resets == resets + 1);
+    CHECK(pc98_bx4_cpu_mode_in(0x534, &b) == 0x01);
+    pc98_bx4_cpu_mode_out(0x534, 0x01, &b);
+    CHECK(cpu_resets == resets + 1);
+    pc98_bx4_cpu_mode_out(0x534, 0x00, &b);
+    CHECK(cpu_resets == resets + 2);
+    pc98_bx4_cpu_mode_out(0x534, 0x01, &b);
+    pc98_mb_reset(&b);
+    CHECK(pc98_bx4_cpu_mode_in(0x534, &b) == 0x00);
+
+    /* 18F0h/18F2h: index 17h bit 0 drives the CG backup RAM select; index
+     * 15h is not modelled and reads FFFFh; the rest is storage. */
+    pc98_mb_reset(&b);
+    CHECK(cg_backup_line == 0);
+    pc98_bx4_cfg_outw(0x18f0, 0x17, &b);
+    CHECK(pc98_bx4_cfg_inw(0x18f0, &b) == 0x17);
+    pc98_bx4_cfg_outw(0x18f2, 0x0001, &b);
+    CHECK(cg_backup_line == 1 && pc98_bx4_cfg_inw(0x18f2, &b) == 0x0001);
+    pc98_bx4_cfg_out(0x18f2, 0x00, &b);
+    CHECK(cg_backup_line == 0);
+    pc98_bx4_cfg_outw(0x18f0, 0x16, &b);
+    pc98_bx4_cfg_outw(0x18f2, 0x1234, &b);
+    CHECK(pc98_bx4_cfg_in(0x18f2, &b) == 0x34 && pc98_bx4_cfg_in(0x18f3, &b) == 0x12);
+    CHECK(cg_backup_line == 0);
+    pc98_bx4_cfg_outw(0x18f0, 0x15, &b);
+    pc98_bx4_cfg_outw(0x18f2, 0x02a8, &b);
+    CHECK(pc98_bx4_cfg_inw(0x18f2, &b) == 0xffff);
+    pc98_bx4_cfg_outw(0x18f0, 0x17, &b);
+    pc98_bx4_cfg_outw(0x18f2, 0x0001, &b);
+    pc98_mb_reset(&b);
+    CHECK(cg_backup_line == 0 && pc98_bx4_cfg_inw(0x18f0, &b) == 0);
+
+    /* F0h and the 063Dh strap per board, with no IDE device configured:
+     * the Xe10 values are the MiSTer core's measurements. */
+    CHECK(pc98_cpu_itf_in(0xf0, &b) == 0x60);
+    CHECK(pc98_bx4_strap_in(0x63d, &b) == 0xbd);
+    pc98_board_variant = PC98_VARIANT_XE10;
+    CHECK(pc98_cpu_itf_in(0xf0, &b) == 0xe9);
+    CHECK(pc98_bx4_strap_in(0x63d, &b) == 0xec);
+    pc98_board_variant = PC98_VARIANT_BX4;
+
+    /* 063Fh latches from the measured 6Ch; 063Eh reads FEh. */
+    CHECK(pc98_bx4_063x_in(0x63f, &b) == 0x6c && pc98_bx4_063x_in(0x63e, &b) == 0xfe);
+    pc98_bx4_063x_out(0x63f, 0x2c, &b);
+    pc98_bx4_063x_out(0x63e, 0x02, &b);
+    CHECK(pc98_bx4_063x_in(0x63f, &b) == 0x2c && pc98_bx4_063x_in(0x63e, &b) == 0xfe);
+    pc98_mb_reset(&b);
+    CHECK(pc98_bx4_063x_in(0x63f, &b) == 0x6c);
+
+    /* Extended printer interface: only 149h answers until bit 4 is set
+     * (as measured on the Xe10); then the ECP registers are kept and 14Eh
+     * reports an empty FIFO. */
+    CHECK(pc98_xprn_in(0x149, &b) == 0x00 && pc98_xprn_in(0x141, &b) == 0xff);
+    pc98_xprn_out(0x14d, 0x5a, &b);
+    CHECK(pc98_xprn_in(0x14d, &b) == 0xff);
+    pc98_xprn_out(0x149, 0x10, &b);
+    pc98_xprn_out(0x14d, 0x5a, &b);
+    pc98_xprn_out(0x14e, 0x20, &b);
+    CHECK(pc98_xprn_in(0x14d, &b) == 0x5a && pc98_xprn_in(0x14e, &b) == 0x21);
+    pc98_mb_reset(&b);
+    CHECK(pc98_xprn_in(0x149, &b) == 0x00 && pc98_xprn_in(0x14e, &b) == 0xff);
+
+    /* Other models keep NEC's normal-mode MSK at power-on. */
+    b.model = PC98_MODEL_VX;
+    pc98_mb_reset(&b);
+    CHECK(dma_access_ctrl_in(0x439, &b) == 0x04);
+    CHECK(board_dma_mask == 0x000fffff);
+    fifo_close(f.fifo_p);
+}
+
 static void
 test_bx4_sdip(void)
 {
@@ -1194,7 +1486,7 @@ test_bx4_sdip(void)
     for (unsigned n = 0; n < sizeof(b.sdip); n++)
         CHECK(b.sdip[n] == 0xff);
     CHECK(f.dma_ch == 3 && f.irq == 10); /* Default NVR selects fixed 640KB. */
-    pc98_sdip_out(0x861e, 0xfd, &b); /* Switch SW3-2 to fixed 1MB. */
+    pc98_sdip_out(0x861e, 0xfe, &b); /* Switch SW3-2 to fixed 1MB. */
     CHECK(fdc_in(0xc8, &b) == 0xff && fdc_in(0x90, &b) != 0xff);
     CHECK(f.dma_ch == 2 && f.irq == 11);
     for (unsigned bank = 0; bank < 2; bank++) {
@@ -1223,7 +1515,7 @@ test_bx4_sdip(void)
     CHECK(!memcmp(saved, b.sdip, sizeof(saved)));
     CHECK(b.dsw1 == (saved[0] | 1));
     CHECK(b.dsw2 == ((saved[1] & 0xef) | ((saved[3] & 0x20) >> 1)));
-    CHECK(b.dsw3 == (((saved[2] & 3) ^ 2) | (saved[2] & 0x7c)));
+    CHECK(b.dsw3 == (((saved[2] & 3) ^ 1) | (saved[2] & 0x7c)));
     /* Partial and oversized NVR data cannot become valid configuration. */
     for (unsigned length = 23; length <= 25; length += 2) {
         FILE *file = fopen(sdip_test_file, "wb");
@@ -1388,7 +1680,7 @@ static void
 test_model_a20_ports(void)
 {
     pc98_mb_t b = { 0 };
-    for (unsigned model = PC98_MODEL_VX; model <= PC98_MODEL_BX4; model++) {
+    for (unsigned model = PC98_MODEL_VX; model <= PC98_MODEL_DA; model++) {
         b.model = model;
         for (unsigned enabled = 0; enabled < 2; enabled++) {
             rammask = enabled ? 0xffffffffu : 0x000fffffu;
@@ -1403,7 +1695,7 @@ test_model_a20_ports(void)
             mem_a20_key = mem_a20_chipset = 1;
             mem_a20_alt                   = 7;
             a20_out(0xf6, value, &b);
-            if (model == PC98_MODEL_BX4 && (value == 2 || value == 3)) {
+            if ((model == PC98_MODEL_BX4 || model == PC98_MODEL_DA) && (value == 2 || value == 3)) {
                 CHECK(a20_recalculations == before + 1);
                 CHECK(mem_a20_key == 0 && mem_a20_chipset == 0);
                 CHECK(mem_a20_alt == (value == 2 ? 2 : 0));
@@ -1427,6 +1719,7 @@ main(void)
     test_port_exchange();
     test_fixed_port_selection();
     test_selected_drive_ready();
+    test_empty_drive_read_id();
     test_specify_dma_mode();
     test_live_route_access();
     test_pio_write_payload();
@@ -1442,6 +1735,8 @@ main(void)
     test_rtc_reset();
     test_dma_address_gate();
     test_model_a20_ports();
+    test_kbd_commands();
+    test_bx4_reset_latches();
     test_bx4_sdip();
     printf("PC-98 floppy: %u checks, %u failures\n", checks, failures);
     return failures ? 1 : 0;

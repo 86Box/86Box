@@ -34,6 +34,7 @@ typedef struct bt481_ramdac_t {
     int      state;
     uint8_t  cmd_a;
     uint8_t  cmd_b;
+    uint8_t  pin_6_8;
     uint8_t  indirect_idx;
     uint8_t  overlay_mask;
     uint8_t  overlay_status;
@@ -62,6 +63,21 @@ bt481_log(const char *fmt, ...)
 #else
 #    define bt481_log(fmt, ...)
 #endif
+
+static void
+bt481_update_precision(bt481_ramdac_t *ramdac, svga_t *svga)
+{
+    svga_set_ramdac_type(svga, (ramdac->pin_6_8 && (ramdac->cmd_b & 2)) ? RAMDAC_8BIT : RAMDAC_6BIT);
+}
+
+void
+bt481_ramdac_set_6_8(void *priv, svga_t *svga, int high)
+{
+    bt481_ramdac_t *ramdac = priv;
+
+    ramdac->pin_6_8 = !!high;
+    bt481_update_precision(ramdac, svga);
+}
 
 static void
 bt481_ramdac_command(uint8_t val, void *priv, svga_t *svga)
@@ -352,6 +368,7 @@ bt481_ramdac_out(uint16_t addr, int rs2, uint8_t val, void *priv, svga_t *svga)
                             break;
                         case 2:
                             ramdac->cmd_b = val;
+                            bt481_update_precision(ramdac, svga);
                             break;
                     } else
                         svga_out(addr, val, svga);

@@ -125,6 +125,9 @@ typedef struct hdd_preset_t {
     const char *vendor;
     const char *model;
     const char *version;
+    uint32_t    tracks; /* Default image geometry; 0 = unknown. */
+    uint32_t    hpc;
+    uint32_t    spt;
     uint32_t    zones;
     uint32_t    avg_spt;
     uint32_t    heads;
@@ -252,6 +255,8 @@ extern int         cdrom_lpt_bridge_valid(int bridge);
 
 extern hard_disk_t  hdd[HDD_SLOTS];
 extern unsigned int hdd_table[128][3];
+extern hdd_preset_t hdd_speed_presets[];
+extern const int    hdd_speed_presets_num;
 
 extern int   hdd_init(void);
 extern int   hdd_string_to_bus(char *str, int cdrom);
@@ -352,6 +357,9 @@ const char        *hdd_preset_getname(int preset);
 extern const char *hdd_preset_get_internal_name(int preset);
 extern int         hdd_preset_is_generic(int preset);
 extern uint32_t    hdd_preset_get_rpm(int preset);
+extern uint32_t    hdd_preset_get_tracks(int preset);
+extern uint32_t    hdd_preset_get_hpc(int preset);
+extern uint32_t    hdd_preset_get_spt(int preset);
 extern int         hdd_preset_get_from_internal_name(char *s);
 extern int         hdd_preset_is_nec_scsi1(int preset);
 extern int         hdd_preset_default_nec_scsi1(void);

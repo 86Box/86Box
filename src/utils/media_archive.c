@@ -389,8 +389,9 @@ entry_from_path(media_archive_t *archive, const char *path, int is_dir, int *err
 
 /* libarchive converts names through the current locale, and GUI processes (such as
    on macOS) may run in the C locale, which can't represent non-ASCII names. Switch
-   this thread to a UTF-8 locale while listing. */
-#ifndef _WIN32
+   this thread to a UTF-8 locale while listing. NetBSD has no per-thread locales
+   (no uselocale()). */
+#if !defined(_WIN32) && !defined(__NetBSD__)
 static locale_t
 utf8_locale_enter(locale_t *old)
 {
@@ -422,7 +423,7 @@ static media_archive_t *media_archive_list(const char *path);
 media_archive_t *
 media_archive_open(const char *path)
 {
-#ifndef _WIN32
+#if !defined(_WIN32) && !defined(__NetBSD__)
     locale_t         old;
     locale_t         utf8    = utf8_locale_enter(&old);
     media_archive_t *archive = media_archive_list(path);

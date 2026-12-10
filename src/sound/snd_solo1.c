@@ -24,6 +24,7 @@
 #define HAVE_STDARG_H
 #include <86box/86box.h>
 #include <86box/device.h>
+#include <86box/dma.h>
 #include <86box/pci.h>
 #include <86box/io.h>
 #include <86box/mem.h>
@@ -96,12 +97,21 @@ typedef struct solo1_t {
     uint32_t a2_cur_addr;
     uint16_t a2_base_count;
     uint16_t a2_cur_count;
-    uint32_t a2_rate_accum;
     uint32_t a2_irq_bytes_left;
     int16_t  a2_last_l;
     int16_t  a2_last_r;
     uint8_t  a2_irq_pending;
     uint8_t  irq_state;
+
+    /* Audio 2's DAC, on a timer at its sample rate: each tick takes the
+       next frame from memory, which a2_buffer holds until the next one.
+       The card's source runs at the same rate. */
+    pc_timer_t a2_timer;
+    uint64_t   a2_latch;
+    uint8_t    a2_rephase;
+    const int *a2_clock;
+    int        a2_pos;
+    int32_t    a2_buffer[SOUNDBUFLEN * 2];
 
     /* Audio 2 bus-master read cache. */
     uint8_t  a2_dma_cache[128];
@@ -131,7 +141,7 @@ typedef struct solo1_t {
     uint16_t a1_fifo_count;
     pc_timer_t a1_timer;
     pc_timer_t input_stop_timer;
-    int16_t  in_ring[SOLO1_IN_RING * 2];
+    int16_t  in_ring[SOLO1_IN_RING * 3]; /* line L/R, then the microphone (the host's input, mono) */
     uint32_t in_wr;
     uint32_t in_rd;
     double   in_frac;
@@ -199,19 +209,19 @@ solo1_bar_base(const solo1_t *dev, int bar, uint16_t mask)
                        (dev->pci_regs[bar] & mask));
 }
 
-static uint32_t
+static double
 solo1_a2_sample_rate(const solo1_t *dev)
 {
-    const uint8_t r = dev->mixer_regs[0x70];
-    const uint32_t clock = (r & 0x80) ? 768000U : 793800U;
-    uint32_t divisor = 128U - (uint32_t) (r & 0x7f);
+    const uint8_t r     = dev->mixer_regs[0x70];
+    const double  clock = (r & 0x80) ? 768000.0 : 793800.0;
 
-    if (!divisor)
-        divisor = 1;
-
-    return clock / divisor;
+    return clock / (double) (128 - (r & 0x7f));
 }
 
+/* The Audio 2 transfer counter (74h/76h) counts words, in every format: the
+   Linux driver writes half the period's bytes to it (sound/pci/es1938.c,
+   snd_es1938_playback1_prepare()), and ESS' Windows driver programs one half
+   of its ring that way. */
 static uint32_t
 solo1_a2_transfer_reload_bytes(const solo1_t *dev)
 {
@@ -222,7 +232,7 @@ solo1_a2_transfer_reload_bytes(const solo1_t *dev)
     if (!n)
         n = 0x10000U;
 
-    return n;
+    return 2 * n;
 }
 
 /* INTA carries every source the IRQ mask (IOBase+7) lets through: Audio 2,
@@ -291,28 +301,7 @@ solo1_a2_cache_fill(solo1_t *dev)
 
     dev->a2_dma_cache_addr = dev->a2_cur_addr;
 
-	/* Windows Solo-1 playback buffers go into normal RAM, so use existing backing */
-    if (mem_addr_is_ram(dev->a2_cur_addr) &&
-        mem_addr_is_ram(dev->a2_cur_addr + n - 1) &&
-        ((dev->a2_cur_addr & rammask) + n <= (uint64_t) rammask + 1)) {
-        memcpy(dev->a2_dma_cache, ram + (dev->a2_cur_addr & rammask), n);
-    } else {
-        uint32_t i = 0;
-
-        while ((i + 4) <= n) {
-            uint32_t v = mem_readl_phys(dev->a2_cur_addr + i);
-            dev->a2_dma_cache[i + 0] = (uint8_t) v;
-            dev->a2_dma_cache[i + 1] = (uint8_t) (v >> 8);
-            dev->a2_dma_cache[i + 2] = (uint8_t) (v >> 16);
-            dev->a2_dma_cache[i + 3] = (uint8_t) (v >> 24);
-            i += 4;
-        }
-
-        while (i < n) {
-            dev->a2_dma_cache[i] = mem_readb_phys(dev->a2_cur_addr + i);
-            i++;
-        }
-    }
+    dma_bm_read(dev->a2_cur_addr, dev->a2_dma_cache, n, 4);
 
     dev->a2_dma_cache_len = (uint16_t) n;
 }
@@ -408,6 +397,72 @@ solo1_a2_fetch_frame(solo1_t *dev)
         dev->a2_last_l = l;
         dev->a2_last_r = r;
     }
+}
+
+static int
+solo1_a2_active(const solo1_t *dev)
+{
+    return (dev->io_regs[0x06] & 0x02) && ((dev->mixer_regs[0x78] & 0x03) == 0x03) && dev->a2_cur_count;
+}
+
+/* The DAC's output up to now. */
+static void
+solo1_a2_update(solo1_t *dev)
+{
+    const int clk = SOUND_CLOCK(dev->a2_clock, sound_pos_global);
+
+    for (; dev->a2_pos < clk; dev->a2_pos++) {
+        dev->a2_buffer[dev->a2_pos * 2]     = dev->a2_last_l;
+        dev->a2_buffer[dev->a2_pos * 2 + 1] = dev->a2_last_r;
+    }
+}
+
+static void
+solo1_a2_poll(void *priv)
+{
+    solo1_t *dev = (solo1_t *) priv;
+
+    solo1_a2_update(dev);
+
+    if (!solo1_a2_active(dev)) {
+        dev->a2_last_l = 0;
+        dev->a2_last_r = 0;
+        return;
+    }
+
+    /* Halfway between two of the source's samples, after a start or a
+       rate change: on the same timestamp, the two timers would swap order
+       on every tick. */
+    if (dev->a2_rephase) {
+        dev->a2_rephase = 0;
+        timer_advance_u64(&dev->a2_timer, sound_source_phase_delay(dev->src_snd, &dev->a2_timer, dev->a2_latch));
+    } else
+        timer_advance_u64(&dev->a2_timer, dev->a2_latch);
+
+    solo1_a2_fetch_frame(dev);
+}
+
+/* After a write that can start Audio 2. */
+static void
+solo1_a2_check_start(solo1_t *dev)
+{
+    if (solo1_a2_active(dev) && !timer_is_enabled(&dev->a2_timer)) {
+        dev->a2_rephase = 1;
+        timer_set_delay_u64(&dev->a2_timer, dev->a2_latch);
+    }
+}
+
+/* Audio 2's rate (70h), taken when it is written, which drivers do before
+   starting playback; the source keeps it while Audio 2 is stopped. */
+static void
+solo1_a2_set_rate(solo1_t *dev)
+{
+    const double rate = solo1_a2_sample_rate(dev);
+
+    solo1_a2_update(dev);
+    dev->a2_latch = (uint64_t) ((double) TIMER_USEC * (1000000.0 / rate));
+    sound_source_set_rate(dev->src_snd, rate);
+    dev->a2_rephase = 1;
 }
 
 static void
@@ -636,10 +691,10 @@ solo1_rec_vol(uint8_t v)
     return pow(10.0, (-1.5 * (double) (13 - v)) / 20.0);
 }
 
-/* one frame of the host's input at the ADC's rate (linear
-   interpolation; silence while none has come). */
+/* one frame of the inputs at the ADC's rate, the line and the microphone
+   (linear interpolation; silence while none has come). */
 static void
-solo1_a1_input_frame(solo1_t *dev, double rate, double *l, double *r)
+solo1_a1_input_frame(solo1_t *dev, double rate, double *l, double *r, double *mic)
 {
     const uint32_t i0    = dev->in_rd % SOLO1_IN_RING;
     const uint32_t i1    = (dev->in_rd + 1) % SOLO1_IN_RING;
@@ -651,12 +706,13 @@ solo1_a1_input_frame(solo1_t *dev, double rate, double *l, double *r)
         dev->in_primed = 1;
     if (!dev->in_primed || (avail < 2)) {
         dev->in_primed = 0;
-        *l = *r = 0.0;
+        *l = *r = *mic = 0.0;
         return;
     }
 
-    *l = dev->in_ring[i0 * 2] + (dev->in_ring[i1 * 2] - dev->in_ring[i0 * 2]) * dev->in_frac;
-    *r = dev->in_ring[i0 * 2 + 1] + (dev->in_ring[i1 * 2 + 1] - dev->in_ring[i0 * 2 + 1]) * dev->in_frac;
+    *l   = dev->in_ring[i0 * 3] + (dev->in_ring[i1 * 3] - dev->in_ring[i0 * 3]) * dev->in_frac;
+    *r   = dev->in_ring[i0 * 3 + 1] + (dev->in_ring[i1 * 3 + 1] - dev->in_ring[i0 * 3 + 1]) * dev->in_frac;
+    *mic = dev->in_ring[i0 * 3 + 2] + (dev->in_ring[i1 * 3 + 2] - dev->in_ring[i0 * 3 + 2]) * dev->in_frac;
 
     dev->in_frac += (double) dev->in_rate / rate;
     while ((dev->in_frac >= 1.0) && ((dev->in_wr - dev->in_rd) > 1)) {
@@ -682,8 +738,8 @@ solo1_quantize(double v, int bits)
     return (int) round(v);
 }
 
-/* one ADC sample frame. The host's input is the line input; the
-   microphone hears its mono mix. The record source is mixer 1Ch (bit 4
+/* one ADC sample frame. The microphone is the host's input, mixed to
+   mono; the line input the devices cabled to it. The record source is mixer 1Ch (bit 4
    mutes), its level B4h -- for the microphone 0 to +22.5 dB, for the other
    sources -6 to +16.5 dB, in 1.5 dB steps; the format is B7h's (bit 5
    signed, bit 3 stereo, bit 2 16-bit), mono taking the left channel. */
@@ -696,24 +752,25 @@ solo1_a1_sample(solo1_t *dev, double rate)
     const int     bits = (fmt & 0x04) ? 16 : 8;
     double        in_l;
     double        in_r;
+    double        in_mic;
     double        l   = 0.0;
     double        r   = 0.0;
     int           mic = 0;
     int           sl;
     int           sr;
 
-    solo1_a1_input_frame(dev, rate, &in_l, &in_r);
+    solo1_a1_input_frame(dev, rate, &in_l, &in_r, &in_mic);
 
     if (!(src & 0x10)) {
         switch (src & 0x07) {
             case 0x00:
             case 0x04: /* Microphone */
-                l = r = (in_l + in_r) / 2.0;
+                l = r = in_mic;
                 mic   = 1;
                 break;
             case 0x01: /* Left the microphone, right the master volume inputs' (L+R)/2 */
-                l   = (in_l + in_r) / 2.0;
-                r   = l * solo1_rec_vol(dev->mixer_regs[0x3e] >> 4);
+                l   = in_mic;
+                r   = ((in_l + in_r) / 2.0) * solo1_rec_vol(dev->mixer_regs[0x3e] >> 4);
                 mic = 1;
                 break;
             case 0x03: /* AOUT_L/R */
@@ -723,9 +780,9 @@ solo1_a1_sample(solo1_t *dev, double rate)
                 break;
             case 0x05: /* Record mixer: the line (6Eh) and microphone (68h) record volumes */
                 l = in_l * solo1_rec_vol(dev->mixer_regs[0x6e] >> 4) +
-                    ((in_l + in_r) / 2.0) * solo1_rec_vol(dev->mixer_regs[0x68] >> 4);
+                    in_mic * solo1_rec_vol(dev->mixer_regs[0x68] >> 4);
                 r = in_r * solo1_rec_vol(dev->mixer_regs[0x6e]) +
-                    ((in_l + in_r) / 2.0) * solo1_rec_vol(dev->mixer_regs[0x68]);
+                    in_mic * solo1_rec_vol(dev->mixer_regs[0x68]);
                 break;
             case 0x06: /* Line */
                 l = in_l;
@@ -789,10 +846,11 @@ solo1_a1_timer(void *priv)
     timer_advance_u64(&dev->a1_timer, (uint64_t) ((double) TIMER_USEC * (1000000.0 / rate)));
 }
 
-/* the host's input, as sound.c hands it over (interleaved stereo at
-   the capture rate). Kept within a quarter second of the ADC. */
+/* the inputs, as sound.c hands them over: the host's input (the
+   microphone) and the line in, each interleaved stereo at the capture
+   rate. Kept within a quarter second of the ADC. */
 static void
-solo1_put_buffer(int16_t *buffer, int len, void *priv)
+solo1_put_buffer(int16_t *host, int16_t *line, int len, void *priv)
 {
     solo1_t  *dev      = (solo1_t *) priv;
     const int cap_rate = sound_backend_input_get_rate();
@@ -806,8 +864,9 @@ solo1_put_buffer(int16_t *buffer, int len, void *priv)
     for (int c = 0; c < len; c++) {
         const uint32_t i = dev->in_wr % SOLO1_IN_RING;
 
-        dev->in_ring[i * 2]     = buffer[c * 2];
-        dev->in_ring[i * 2 + 1] = buffer[c * 2 + 1];
+        dev->in_ring[i * 3]     = line[c * 2];
+        dev->in_ring[i * 3 + 1] = line[c * 2 + 1];
+        dev->in_ring[i * 3 + 2] = (int16_t) (((int32_t) host[c * 2] + host[c * 2 + 1]) / 2);
         dev->in_wr++;
     }
 
@@ -823,39 +882,20 @@ solo1_put_buffer(int16_t *buffer, int len, void *priv)
 static void
 solo1_get_buffer(int32_t *buffer, uint16_t len, void *priv)
 {
-    solo1_t *dev = (solo1_t *) priv;
-    uint32_t src_rate = solo1_a2_sample_rate(dev);
+    solo1_t     *dev    = (solo1_t *) priv;
     const double gain_l = ess_solo1_legacy_audio2_gain(dev->legacy, 0);
     const double gain_r = ess_solo1_legacy_audio2_gain(dev->legacy, 1);
 
-    if (!src_rate)
-        src_rate = 8000;
+    solo1_a2_update(dev);
 
-    /* Let the host source run at the Audio 2 rate the guest programmed. */
-    if ((dev->io_regs[0x06] & 0x02) && ((dev->mixer_regs[0x78] & 0x03) == 0x03) && dev->a2_cur_count)
-        sound_source_set_rate(dev->src_snd, (double) src_rate);
-
-    const uint32_t host_rate = (uint32_t) sound_source_get_rate(dev->src_snd);
-
-    for (uint16_t i = 0; i < len; i++) {
-        const int active = (dev->io_regs[0x06] & 0x02) &&
-                           ((dev->mixer_regs[0x78] & 0x03) == 0x03) &&
-                           dev->a2_cur_count;
-
-        if (active) {
-            dev->a2_rate_accum += src_rate;
-
-            while (dev->a2_rate_accum >= host_rate) {
-                dev->a2_rate_accum -= host_rate;
-                solo1_a2_fetch_frame(dev);
-            }
-
-            /* Apply the Solo-1 Audio 2 input curve and actual 6-bit master
-               volume from the synchronized legacy mixer state. */
-            buffer[i * 2]     += (int32_t) ((double) dev->a2_last_l * gain_l);
-            buffer[i * 2 + 1] += (int32_t) ((double) dev->a2_last_r * gain_r);
-        }
+    /* Apply the Solo-1 Audio 2 input curve and actual 6-bit master
+       volume from the synchronized legacy mixer state. */
+    for (int c = 0; c < len * 2; c += 2) {
+        buffer[c]     += (int32_t) ((double) dev->a2_buffer[c] * gain_l);
+        buffer[c + 1] += (int32_t) ((double) dev->a2_buffer[c + 1] * gain_r);
     }
+
+    dev->a2_pos = 0;
 }
 
 static uint8_t
@@ -939,10 +979,9 @@ solo1_native_io_write(uint16_t addr, uint8_t val, void *priv)
             const uint8_t old = dev->io_regs[0x06];
             dev->io_regs[0x06] = val & 0x0f;
 
-            if (!(old & 0x02) && (dev->io_regs[0x06] & 0x02)) {
+            if (!(old & 0x02) && (dev->io_regs[0x06] & 0x02))
                 solo1_a2_reload_dma(dev);
-                dev->a2_rate_accum = 0;
-            }
+            solo1_a2_check_start(dev);
             break;
         }
 
@@ -1179,10 +1218,10 @@ solo1_sb_write(uint16_t addr, uint8_t val, void *priv)
         if (dev->mixer_index == 0x7a)
             solo1_update_irq(dev);
 
-        if (dev->mixer_index == 0x78 || dev->mixer_index == 0x7a ||
-            dev->mixer_index == 0x70 || dev->mixer_index == 0x74 ||
-            dev->mixer_index == 0x76 || dev->mixer_index == 0x7c) {
-        }
+        if ((dev->mixer_index == 0x00) || (dev->mixer_index == 0x70))
+            solo1_a2_set_rate(dev);
+        else if (dev->mixer_index == 0x78)
+            solo1_a2_check_start(dev);
     }
 
     if (off == 0x06) {
@@ -1607,12 +1646,13 @@ solo1_reset(void *priv)
     dev->a2_cur_addr = 0;
     dev->a2_base_count = 0;
     dev->a2_cur_count = 0;
-    dev->a2_rate_accum = 0;
     dev->a2_irq_bytes_left = 0;
     dev->a2_last_l = 0;
     dev->a2_last_r = 0;
     dev->a2_irq_pending = 0;
     solo1_a2_cache_invalidate(dev);
+    timer_disable(&dev->a2_timer);
+    solo1_a2_set_rate(dev);
 
     /* the DDMA and Audio 1's record state. */
     dev->dd_base_addr   = 0;
@@ -1644,7 +1684,9 @@ solo1_init(const device_t *info)
 
     dev->legacy = ess_solo1_legacy_init();
     dev->src_snd = sound_source_add_stream(I_NORMAL, solo1_get_buffer, dev);
-    sound_in_add_handler(solo1_put_buffer, dev); /* Audio 1 record */
+    dev->a2_clock = sound_source_get_pos_ptr(dev->src_snd);
+    sound_in_add_split_handler(solo1_put_buffer, dev); /* Audio 1 record */
+    timer_add(&dev->a2_timer, solo1_a2_poll, dev, 0);
     timer_add(&dev->a1_timer, solo1_a1_timer, dev, 0);
     timer_add(&dev->input_stop_timer, solo1_stop_input, dev, 0);
 
@@ -1668,6 +1710,7 @@ solo1_close(void *priv)
      */
     ess->gameport = NULL;
     sound_source_remove(dev->src_snd);
+    timer_disable(&dev->a2_timer);
     timer_disable(&dev->a1_timer);
     solo1_stop_input(dev);
     solo1_update_native_mappings(dev);

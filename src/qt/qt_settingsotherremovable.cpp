@@ -430,8 +430,6 @@ SettingsOtherRemovable::SettingsOtherRemovable(QWidget *parent)
     syquest_icon        = QIcon(":/settings/qt/icons/syquest.ico");
 
     Harddrives::populateRemovableBuses(ui->comboBoxRDiskBus->model());
-    if ((ui->comboBoxRDiskBus->model()->rowCount() - 4) > 0)
-        ui->comboBoxRDiskBus->model()->removeRows(4, ui->comboBoxRDiskBus->model()->rowCount() - 4);
     {
         /* Native ATA cartridge drives (the SyQuest EZ135A and EZ230A). */
         auto *busModel = ui->comboBoxRDiskBus->model();
@@ -657,15 +655,13 @@ SettingsOtherRemovable::onMORowChanged(const QModelIndex &current)
     uint8_t type    = current.siblingAtColumn(1).data(Qt::UserRole).toUInt();
 
     ui->comboBoxMOBus->setCurrentIndex(-1);
-    const auto *model = ui->comboBoxMOBus->model();
-    auto        match = model->match(model->index(0, 0), Qt::UserRole, bus);
-    if (!match.isEmpty())
-        ui->comboBoxMOBus->setCurrentIndex(match.first().row());
+    const int busIndex = ui->comboBoxMOBus->findData(bus);
+    if (busIndex >= 0)
+        ui->comboBoxMOBus->setCurrentIndex(busIndex);
 
-    model = ui->comboBoxMOChannel->model();
-    match = model->match(model->index(0, 0), Qt::UserRole, channel);
-    if (!match.isEmpty())
-        ui->comboBoxMOChannel->setCurrentIndex(match.first().row());
+    const int channelIndex = ui->comboBoxMOChannel->findData(channel);
+    if (channelIndex >= 0)
+        ui->comboBoxMOChannel->setCurrentIndex(channelIndex);
     ui->comboBoxMOType->setCurrentIndex(type);
     enableCurrentlySelectedChannel_MO();
 }
@@ -678,15 +674,13 @@ SettingsOtherRemovable::onRDiskRowChanged(const QModelIndex &current)
     uint8_t type    = current.siblingAtColumn(1).data(Qt::UserRole).toUInt();
 
     ui->comboBoxRDiskBus->setCurrentIndex(-1);
-    const auto *model = ui->comboBoxRDiskBus->model();
-    auto        match = model->match(model->index(0, 0), Qt::UserRole, bus);
-    if (!match.isEmpty())
-        ui->comboBoxRDiskBus->setCurrentIndex(match.first().row());
+    const int busIndex = ui->comboBoxRDiskBus->findData(bus);
+    if (busIndex >= 0)
+        ui->comboBoxRDiskBus->setCurrentIndex(busIndex);
 
-    model = ui->comboBoxRDiskChannel->model();
-    match = model->match(model->index(0, 0), Qt::UserRole, channel);
-    if (!match.isEmpty())
-        ui->comboBoxRDiskChannel->setCurrentIndex(match.first().row());
+    const int channelIndex = ui->comboBoxRDiskChannel->findData(channel);
+    if (channelIndex >= 0)
+        ui->comboBoxRDiskChannel->setCurrentIndex(channelIndex);
     ui->comboBoxRDiskType->setCurrentIndex(type);
     updateRDiskTypeCombo();
     enableCurrentlySelectedChannel_RDisk();
@@ -924,15 +918,13 @@ SettingsOtherRemovable::onTapeRowChanged(const QModelIndex &current)
     uint8_t type    = current.siblingAtColumn(1).data(Qt::UserRole).toUInt();
 
     ui->comboBoxTapeBus->setCurrentIndex(-1);
-    const auto *model = ui->comboBoxTapeBus->model();
-    auto        match = model->match(model->index(0, 0), Qt::UserRole, bus);
-    if (!match.isEmpty())
-        ui->comboBoxTapeBus->setCurrentIndex(match.first().row());
+    const int busIndex = ui->comboBoxTapeBus->findData(bus);
+    if (busIndex >= 0)
+        ui->comboBoxTapeBus->setCurrentIndex(busIndex);
 
-    model = ui->comboBoxTapeChannel->model();
-    match = model->match(model->index(0, 0), Qt::UserRole, channel);
-    if (!match.isEmpty())
-        ui->comboBoxTapeChannel->setCurrentIndex(match.first().row());
+    const int channelIndex = ui->comboBoxTapeChannel->findData(channel);
+    if (channelIndex >= 0)
+        ui->comboBoxTapeChannel->setCurrentIndex(channelIndex);
     ui->comboBoxTapeType->setCurrentIndex(type);
     updateTapeTypeCombo();
     enableCurrentlySelectedChannel_Tape();
@@ -1058,15 +1050,13 @@ SettingsOtherRemovable::onMDRowChanged(const QModelIndex &current)
     uint8_t type    = current.siblingAtColumn(1).data(Qt::UserRole).toUInt();
 
     ui->comboBoxMDBus->setCurrentIndex(-1);
-    const auto *model = ui->comboBoxMDBus->model();
-    auto        match = model->match(model->index(0, 0), Qt::UserRole, bus);
-    if (!match.isEmpty())
-        ui->comboBoxMDBus->setCurrentIndex(match.first().row());
+    const int busIndex = ui->comboBoxMDBus->findData(bus);
+    if (busIndex >= 0)
+        ui->comboBoxMDBus->setCurrentIndex(busIndex);
 
-    model = ui->comboBoxMDChannel->model();
-    match = model->match(model->index(0, 0), Qt::UserRole, channel);
-    if (!match.isEmpty())
-        ui->comboBoxMDChannel->setCurrentIndex(match.first().row());
+    const int channelIndex = ui->comboBoxMDChannel->findData(channel);
+    if (channelIndex >= 0)
+        ui->comboBoxMDChannel->setCurrentIndex(channelIndex);
     ui->comboBoxMDType->setCurrentIndex(type);
     enableCurrentlySelectedChannel_MD();
 }

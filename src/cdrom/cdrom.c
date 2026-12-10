@@ -61,6 +61,7 @@
 #include <86box/sound.h>
 #endif
 #include <86box/ui.h>
+#include <86box/media.h>
 
 #define RAW_SECTOR_SIZE                2352
 
@@ -1800,6 +1801,16 @@ cdrom_seek_time(const cdrom_t *dev)
            ((cdrom_get_long_seek(dev) * ((double) diff)) / sd);
 }
 
+/* Seek time in us to reach the given LBA from the current head position. Call
+   before cdrom_seek(), which moves the head position. */
+double
+cdrom_seek_time_to(cdrom_t *dev, const uint32_t lba)
+{
+    dev->seek_diff = (lba > dev->seek_pos) ? (lba - dev->seek_pos) : (dev->seek_pos - lba);
+
+    return cdrom_seek_time(dev);
+}
+
 void
 cdrom_stop(cdrom_t *dev)
 {
@@ -2515,17 +2526,25 @@ cdrom_get_audio_status_sony(cdrom_t *dev, uint8_t *b, const int msf)
     return ret;
 }
 
+/* NEC's DDh differs in two ways:
+ * - It returns the Q channel's own CONTROL/ADR byte (CONTROL high, ADR low).
+ *   NEC CD-ROM drivers test bit 0 (ADR = 1) before they take the play times,
+ *   and ignore them otherwise.
+ * - After a play completes, it reports the position the play stopped at, the
+ *   exclusive end address, not the last sector played. Policenauts waits for
+ *   the position to step back that way (the next track's relative 00:00:00)
+ *   to tell that its logo jingle has ended. */
 void
-cdrom_get_current_subcodeq(cdrom_t *dev, uint8_t *b)
+cdrom_get_current_subcodeq(cdrom_t *dev, uint8_t *b, const int nec)
 {
     const subchannel_t *subc = &dev->cached_subc;
 
-    if (dev->cached_sector == -1)
+    if ((dev->cached_sector == -1) || (nec && (dev->cd_status == CD_STATUS_PLAYING_COMPLETED)))
         cdrom_get_subchannel(dev, dev->seek_pos, 0);
     else
         cdrom_get_subchannel(dev, dev->cached_sector, 0);
 
-    b[0] = (subc->attr >> 4) | ((subc->attr & 0xf) << 4);
+    b[0] = nec ? subc->attr : ((subc->attr >> 4) | ((subc->attr & 0xf) << 4));
     b[1] = subc->track;
     b[2] = subc->index;
     b[3] = subc->rel_m;
@@ -2541,11 +2560,11 @@ cdrom_get_current_subcodeq(cdrom_t *dev, uint8_t *b)
 }
 
 uint8_t
-cdrom_get_current_subcodeq_playstatus(cdrom_t *dev, uint8_t *b)
+cdrom_get_current_subcodeq_playstatus(cdrom_t *dev, uint8_t *b, const int nec)
 {
     uint8_t ret;
 
-    cdrom_get_current_subcodeq(dev, b);
+    cdrom_get_current_subcodeq(dev, b, nec);
 
     switch (dev->cd_status) {
         default:                     case CD_STATUS_EMPTY:
@@ -3892,6 +3911,17 @@ cdrom_is_blank(const cdrom_t *dev)
     return (wi.state == CD_WSTATE_BLANK);
 }
 
+/* Reports a change of the disc to media.c. */
+static void
+cdrom_media_changed(const uint8_t id)
+{
+#ifndef IS_TEST
+    media_changed(MEDIA_CDROM, id);
+#else
+    (void) id;
+#endif
+}
+
 int
 cdrom_insert_blank(cdrom_t *dev, const char *fn, const int type)
 {
@@ -3930,6 +3960,8 @@ cdrom_insert_blank(cdrom_t *dev, const char *fn, const int type)
         if (was_empty)
             cdrom_insert(dev->id);
     }
+
+    cdrom_media_changed(dev->id);
 
     return ret;
 }
@@ -3991,11 +4023,8 @@ cdrom_load(cdrom_t *dev, const char *fn, const int skip_insert)
         dev->ops           = NULL;
         dev->image_path[0] = 0;
 
-#ifndef IS_TEST
-        plat_cdrom_ui_update(dev->id, 0);
-
-        config_save();
-#endif
+        /* Let the frontend know the image was rejected. */
+        cdrom_media_changed(dev->id);
 
         ret = 1;
     } else {
@@ -4317,32 +4346,70 @@ cdrom_is_paused(const uint8_t id)
     return (dev->cd_status == CD_STATUS_PAUSED);
 }
 
-/* The mechanics of ejecting a CD-ROM from a drive. */
+int
+cdrom_mount(const uint8_t id, const char *path, UNUSED(int wp), int *left_out)
+{
+    cdrom_t  *dev       = &cdrom[id];
+    const int was_empty = cdrom_is_empty(id);
+    char      fn[MAX_IMAGE_PATH_LEN] = { 0 };
+
+    if (left_out)
+        *left_out = 0;
+
+    if ((path == NULL) || (path[0] == 0x00)) {
+        cdrom_eject(id);
+        return 0;
+    }
+
+    /* Copy the path first: it may be the drive's own image_path. */
+    snprintf(fn, sizeof(fn), "%s", path);
+
+    cdrom_exit(id);
+
+    memcpy(dev->image_path, fn, sizeof(dev->image_path));
+
+    const size_t len = strlen(dev->image_path);
+#ifdef _WIN32
+    if (dev->image_path[len - 1] == '/')
+        dev->image_path[len - 1] = '\\';
+#else
+    if (dev->image_path[len - 1] == '\\')
+        dev->image_path[len - 1] = '/';
+#endif
+
+    cdrom_load(dev, dev->image_path, 1);
+
+    /* Signal media change to the emulated machine. */
+    if (dev->insert) {
+        dev->insert(dev->priv);
+
+        /* The drive was previously empty, transition directly to UNIT ATTENTION. */
+        if (was_empty)
+            dev->insert(dev->priv);
+    }
+
+    cdrom_media_changed(id);
+
+    return 0;
+}
+
 void
 cdrom_eject(const uint8_t id)
 {
-    const cdrom_t *dev = &cdrom[id];
+    if (cdrom[id].image_path[0] == 0x00)
+        return;
 
-    if (strlen(dev->image_path) != 0) {
-        cdrom_exit(id);
-
-#ifndef IS_TEST
-        plat_cdrom_ui_update(id, 0);
-
-        config_save();
-#endif
-    }
+    cdrom_exit(id);
+    cdrom_media_changed(id);
 }
 
-/* The mechanics of re-loading a CD-ROM drive. */
 void
 cdrom_reload(const uint8_t id)
 {
-    cdrom_t   *dev       = &cdrom[id];
+    cdrom_t *dev = &cdrom[id];
 
-    if ((strcmp(dev->image_path, dev->prev_image_path) == 0) ||
-        (strlen(dev->prev_image_path) == 0) ||
-        (strlen(dev->image_path) > 0)) {
+    if ((dev->image_path[0] != 0x00) || (dev->prev_image_path[0] == 0x00) ||
+        (strcmp(dev->image_path, dev->prev_image_path) == 0)) {
         /* Switch from empty to empty. Do nothing. */
         return;
     }
@@ -4352,29 +4419,50 @@ cdrom_reload(const uint8_t id)
     dev->ops = NULL;
     memset(dev->image_path, 0, sizeof(dev->image_path));
 
-    if (strlen(dev->prev_image_path) > 0) {
-        /* Reload a previous image. */
-        strcpy(dev->image_path, dev->prev_image_path);
+    /* Reload the previous image. */
+    strcpy(dev->image_path, dev->prev_image_path);
 
+    const size_t len = strlen(dev->image_path);
 #ifdef _WIN32
-        if ((strlen(dev->prev_image_path) > 0) && (strlen(dev->image_path) >= 1) &&
-            (dev->image_path[strlen(dev->image_path) - 1] == '/'))
-            dev->image_path[strlen(dev->image_path) - 1] = '\\';
+    if (dev->image_path[len - 1] == '/')
+        dev->image_path[len - 1] = '\\';
 #else
-        if ((strlen(dev->prev_image_path) > 0) && (strlen(dev->image_path) >= 1) &&
-            (dev->image_path[strlen(dev->image_path) - 1] == '\\'))
-            dev->image_path[strlen(dev->image_path) - 1] = '/';
+    if (dev->image_path[len - 1] == '\\')
+        dev->image_path[len - 1] = '/';
 #endif
 
-        cdrom_load(dev, dev->image_path, 0);
-    }
-
-#ifndef IS_TEST
-    plat_cdrom_ui_update(id, 1);
-
-    config_save();
-#endif
+    cdrom_load(dev, dev->image_path, 0);
+    cdrom_media_changed(id);
 }
+
+static int
+cdrom_media_is_present(const uint8_t id)
+{
+    return cdrom[id].bus_type != CDROM_BUS_DISABLED;
+}
+
+static int
+cdrom_media_is_empty(const uint8_t id)
+{
+    return cdrom[id].image_path[0] == 0x00;
+}
+
+static const char *
+cdrom_media_get_path(const uint8_t id)
+{
+    return cdrom[id].image_path;
+}
+
+const media_ops_t cdrom_media_ops = {
+    .count              = CDROM_NUM,
+    .is_present         = cdrom_media_is_present,
+    .is_empty           = cdrom_media_is_empty,
+    .is_write_protected = NULL,
+    .get_path           = cdrom_media_get_path,
+    .mount              = cdrom_mount,
+    .eject              = cdrom_eject,
+    .reload             = cdrom_reload,
+};
 
 static void cdrom_update_written_media(cdrom_t *dev);
 

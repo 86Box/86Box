@@ -123,6 +123,7 @@ saaym_init(UNUSED(const device_t *info))
     saaym_t *saaym = calloc(1, sizeof(saaym_t));
 
     memset(&saaym->cms, 0, sizeof(cms_t));
+    cms_chips_init(&saaym->cms);
 
     saaym->log = log_open("SAAYM");
 
@@ -150,6 +151,7 @@ saaym_close(void *priv)
 
     sound_source_remove(saaym->opm_source);
     sound_source_remove(saaym->cms_source);
+    cms_chips_close(&saaym->cms);
 
     if (saaym->log != NULL) {
         log_close(saaym->log);

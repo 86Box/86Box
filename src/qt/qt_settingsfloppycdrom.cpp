@@ -58,7 +58,7 @@ SettingsFloppyCDROM::setFloppyType(QAbstractItemModel *model, const QModelIndex 
     QIcon icon;
     if (type == 0)
         icon = floppy_disabled_icon;
-    else if (type >= 1 && type <= 6)
+    else if (fdd_type_is_525(type))
         icon = floppy_525_icon;
     else
         icon = floppy_35_icon;
@@ -156,18 +156,33 @@ CDROMName(int type)
     int dvd  = cdrom_get_dvd_speed(type);
     int hd   = cdrom_get_hd_speed(type);
     QStringList parts;
-    if (cd > 0 && cd != -1) parts << QString("%1x CD-ROM").arg(cd);
-    if (cdr) parts << QString("CD-R");
-    if (cdrw) parts << QString("CD-RW");
-    if (dvd > 0 && dvd != -1) parts << QString("%1x DVD-ROM").arg(dvd);
+    if (cd > 0 && cd != -1)
+        parts << QString((dvd != 0) ? "%1x CD" : "%1x").arg(cd);
+
+    if (cdrw)
+        parts << QString("CD-RW");
+    else if (cdr)
+        parts << QString("CD-R");
+
+    if (dvd > 0 && dvd != -1)
+        parts << QString("%1x DVD").arg(dvd);
+    else if (dvd == -1)
+        parts << QString("DVD");
+
     if (hd > 0 && hd != -1) {
         if (cdrom_drive_types[type].hd_type == 1)
-            parts << QString("%1x HD DVD-ROM").arg(hd);
+            parts << QString("%1x HD").arg(hd);
         else
-            parts << QString("%1x Blu-ray").arg(hd);
+            parts << QString("%1x BD").arg(hd);
+    } else if (hd == -1) {
+        if ((cdrom_drive_types[type].hd_type == 1) || (QString(cdrom_drive_types[type].internal_name) == "86ultra"))
+            parts << QString("HD");
+
+        if (cdrom_drive_types[type].hd_type == 0)
+            parts << QString("BD");
     }
     if (!parts.isEmpty())
-        name += " (" + parts.join(" / ") + ")";
+        name += " (" + parts.join("/") + ")";
     return name;
 }
 
@@ -191,6 +206,8 @@ SettingsFloppyCDROM::SettingsFloppyCDROM(QWidget *parent)
 
     scFloppyType                    = new SettingsCompleter(ui->comboBoxFloppyType, nullptr);
     scCDROMType                     = new SettingsCompleter(ui->comboBoxCDROMType, nullptr);
+    connect(ui->comboBoxCDROMType, &QComboBox::currentTextChanged,
+            ui->comboBoxCDROMType, &QComboBox::setToolTip);
 
     floppy_disabled_icon = QIcon(":/settings/qt/icons/floppy_disabled.ico");
     floppy_525_icon      = QIcon(":/settings/qt/icons/floppy_525.ico");
@@ -620,15 +637,13 @@ SettingsFloppyCDROM::onCDROMRowChanged(const QModelIndex &current)
     ui->checkBoxErrorCheck->setChecked(!inc[current.row()]);
 
     ui->comboBoxBus->setCurrentIndex(-1);
-    auto *model = ui->comboBoxBus->model();
-    auto  match = model->match(model->index(0, 0), Qt::UserRole, bus);
-    if (!match.isEmpty())
-        ui->comboBoxBus->setCurrentIndex(match.first().row());
+    const int busIndex = ui->comboBoxBus->findData(bus);
+    if (busIndex >= 0)
+        ui->comboBoxBus->setCurrentIndex(busIndex);
 
-    model = ui->comboBoxChannel->model();
-    match = model->match(model->index(0, 0), Qt::UserRole, channel);
-    if (!match.isEmpty())
-        ui->comboBoxChannel->setCurrentIndex(match.first().row());
+    const int channelIndex = ui->comboBoxChannel->findData(channel);
+    if (channelIndex >= 0)
+        ui->comboBoxChannel->setCurrentIndex(channelIndex);
 
     /* Unlimited capacity */
     ui->checkBoxUnlimitedCapacity->setChecked(!current.siblingAtColumn(1).data(Qt::UserRole + 4).toUInt());

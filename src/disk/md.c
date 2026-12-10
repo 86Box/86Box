@@ -40,9 +40,11 @@
 #include <86box/nvr.h>
 #include <86box/path.h>
 #include <86box/plat.h>
+#include <86box/fat_image.h>
 #include <86box/ui.h>
 #include <86box/hdc_ide.h>
 #include <86box/md.h>
+#include <86box/media.h>
 
 md_drive_t md_drives[MD_NUM];
 
@@ -471,6 +473,113 @@ md_disk_close(const md_t *dev)
         md_insert((md_t *) dev);
     }
 }
+
+int
+md_mount(const uint8_t id, const char *path, int wp, int *left_out)
+{
+    md_t *dev = (md_t *) md_drives[id].priv;
+    char  fn[MAX_IMAGE_PATH_LEN + 8];
+
+    if (left_out)
+        *left_out = 0;
+
+    if (dev == NULL)
+        return FAT_IMAGE_OK;
+
+    if ((path == NULL) || (path[0] == 0x00)) {
+        md_eject(id);
+        return FAT_IMAGE_OK;
+    }
+
+    if (strstr(path, "wp://") == path) {
+        path += 5;
+        wp = 1;
+    }
+
+    const int was_empty = md_is_empty(id);
+
+    snprintf(fn, sizeof(fn), "%s%s", wp ? "wp://" : "", path);
+
+    md_disk_close(dev);
+    md_drives[id].read_only = !!wp;
+    md_load(dev, fn, 1);
+
+    /* Signal media change to the emulated machine. */
+    md_insert(dev);
+
+    /* The drive was previously empty, transition directly to UNIT ATTENTION. */
+    if (was_empty)
+        md_insert(dev);
+
+    media_changed(MEDIA_MD, id);
+
+    return FAT_IMAGE_OK;
+}
+
+void
+md_eject(const uint8_t id)
+{
+    md_t *dev = (md_t *) md_drives[id].priv;
+
+    if (dev == NULL)
+        return;
+
+    md_disk_close(dev);
+    md_drives[id].image_path[0] = 0;
+    if (md_drives[id].bus_type) {
+        /* Signal disk change to the emulated machine. */
+        md_insert(dev);
+    }
+
+    media_changed(MEDIA_MD, id);
+}
+
+void
+md_reload(const uint8_t id)
+{
+    const md_t *dev = (const md_t *) md_drives[id].priv;
+
+    if (dev == NULL)
+        return;
+
+    md_disk_reload(dev);
+    media_changed(MEDIA_MD, id);
+}
+
+static int
+md_media_is_present(const uint8_t id)
+{
+    return md_drives[id].priv != NULL;
+}
+
+static int
+md_media_is_empty(const uint8_t id)
+{
+    return md_drives[id].fp == NULL;
+}
+
+static int
+md_media_is_write_protected(const uint8_t id)
+{
+    return md_drives[id].read_only;
+}
+
+static const char *
+md_media_get_path(const uint8_t id)
+{
+    return md_drives[id].image_path;
+}
+
+const media_ops_t md_media_ops = {
+    .count              = MD_NUM,
+    .is_present         = md_media_is_present,
+    .is_empty           = md_media_is_empty,
+    .is_write_protected = md_media_is_write_protected,
+    .get_path           = md_media_get_path,
+    .mount              = md_mount,
+    .eject              = md_eject,
+    .reload             = md_reload,
+};
 
 void
 md_insert(md_t *dev)

@@ -19,7 +19,7 @@
 #
 # Compiles the device sources at ../../../../src and shares host_stubs.c
 # and include/ with ../reg-harness, so both use the same host services.
-# Real pthread-backed 86Box thread primitives come from src/unix/unix_thread.c.
+# Real pthread-backed 86Box thread primitives come from src/plat/thread_posix.c.
 #
 # -ffp-contract=off matches the production build flags for these files.
 #
@@ -70,6 +70,6 @@ done
     "$SRC/device/i2c_gpio.c" \
     "$SRC/mem/i2c_eeprom.c" \
     "$SRC/video/vid_ddc.c" \
-    "$SRC/unix/unix_thread.c" \
+    "$SRC/plat/thread_posix.c" \
     -lpthread -lm
 echo "built $(pwd)/replay"

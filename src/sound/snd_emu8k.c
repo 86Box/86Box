@@ -16,6 +16,7 @@
 #include <86box/rom.h>
 #include <86box/sound.h>
 #include <86box/snd_emu8k.h>
+#include <86box/snd_worker.h>
 #include <86box/timer.h>
 #include <86box/plat_unused.h>
 
@@ -138,8 +139,29 @@ enum {
 };
 
 static int random_helper = 0;
-int        dmareadbit    = 0;
-int        dmawritebit   = 0;
+
+#define EMU8K_ADVANCE_US 1000.0
+
+/* The output renders on the sound worker thread from a copy of the chip that
+   gets every register write at the same sample. The chip on the emulation
+   thread runs everything else as before but renders nothing: the voice
+   addresses, envelopes and the wall clock that the guest reads don't depend
+   on the rendered samples, and reads don't change anything that rendering
+   uses. */
+typedef struct emu8k_worker_t {
+    emu8k_t      render;
+    int          render_pos; /* The clock of the copy. */
+    snd_worker_t *worker;
+    pc_timer_t   advance_timer;
+} emu8k_worker_t;
+
+static void emu8k_run(emu8k_t *emu8k);
+
+static inline int
+emu8k_clock(const emu8k_t *emu8k)
+{
+    return (emu8k->clock != NULL) ? *emu8k->clock : wavetable_pos_global;
+}
 
 /* cubic and linear tables resolution. Note: higher than 10 does not improve the result. */
 #define CUBIC_RESOLUTION_LOG 10
@@ -152,6 +174,7 @@ static int64_t freqtable[65536];
 /* Conversion from envelope dbs (once rigth shifted) (0 = 0dBFS, 65535 = -96dbFS and silence ) to 16 bit unsigned lineal amplitude,
  * to convert to current volume. (0 to 65536) */
 static int32_t env_vol_db_to_vol_target[65537];
+static uint32_t emu8k_isa_vol_mantissa[4096];
 /* Same as above, but to convert amplitude (once rigth shifted) (0 to 65536) to db (0 = 0dBFS, 65535 = -96dbFS and silence ).
  * it is needed so that the delay, attack and hold phase can be added to initial attenuation and tremolo */
 static int32_t env_vol_amplitude_to_db[65537];
@@ -307,6 +330,73 @@ emu8k_attack_amp_index(const emu8k_voice_t *voice)
         idx = 19;
     const double amp = emu8k_attack_shape[idx] + (emu8k_attack_shape[idx + 1] - emu8k_attack_shape[idx]) * (pos - idx);
     return (int) (amp * 65536.0);
+}
+
+static inline int
+emu8k_rate_divisor(unsigned rate)
+{
+    if (rate <= 16)
+        return rate;
+
+    const unsigned code = rate - 1;
+    return ((code & 15) + 17) << ((code >> 4) - 1);
+}
+
+/* ISA volume attack uses a 14-bit phase advanced by the encoded rate at
+ * each voice slot. These linear segments in log amplitude were inferred
+ * from VTFT reads across attack rates and verified at three clock phases.
+ * The result is in 1/4096-octave attenuation units. */
+static inline int32_t
+emu8k_isa_attack_attenuation(int32_t phase)
+{
+    if (phase >= 8192)
+        return (16384 - phase) >> 1;
+    if (phase >= 4096)
+        return 12288 - phase;
+    if (phase >= 2048)
+        return 24576 - 4 * phase;
+    if (phase >= 1024)
+        return 49152 - 16 * phase;
+    if (phase >= 512)
+        return 65536 - 32 * phase;
+    return 81920 - 64 * phase;
+}
+
+static inline uint16_t
+emu8k_isa_volume_target(unsigned attenuation)
+{
+    /* The last half-octave below the measured output range is silent. */
+    if (attenuation >= 0xF800)
+        return 0;
+    if (!attenuation)
+        return 0xFFFF;
+    return emu8k_isa_vol_mantissa[attenuation & 0xFFF] >> (attenuation >> 12);
+}
+
+enum {
+    EMU8K_VOL_ATTACK_PENDING = 1,
+    EMU8K_VOL_RELEASE_PENDING,
+};
+
+static void
+emu8k_trigger_volume_envelope(emu8k_t *emu8k, unsigned channel)
+{
+    emu8k_voice_t *voice = &emu8k->voice[channel];
+    emu8k_envelope_t *env = &voice->vol_envelope;
+    const int isa = !(emu8k->pci_voices & (1u << channel));
+
+    voice->vol_trigger_clock = emu8k->wc;
+    voice->vol_trigger_pending = isa ? EMU8K_VOL_ATTACK_PENDING : 0;
+    /* With delay disabled, ENVVOL also sets the initial attack phase.
+     * 0x8000 starts at zero and 0xBFFF starts at the end of the attack. */
+    env->value_amp_hz = isa && (voice->envvol & 0x8000) ? (voice->envvol & 0x3FFF) << 7 : 0;
+    voice->overshoot_samples = -1;
+    if (env->delay_samples)
+        env->state = ENV_DELAY;
+    else if (!env->attack_amount_amp_hz)
+        env->state = ENV_STOPPED;
+    else
+        env->state = ENV_ATTACK;
 }
 
 /* Modulation envelope attack is strongly convex (block 30): 1 - (1 - x)^13.5. */
@@ -947,6 +1037,7 @@ EMU8K_READ_INTERP_LINEAR(emu8k_sample_read_t read_sample, const void *context, u
 }
 #endif
 
+#ifdef RESAMPLER_POINT3
 /* AWE32Emu: local addition, not upstream. Quadratic (Lagrange)
  * interpolation over three points - what the AWE32 documentation describes
  * as "3 Point sample interpolation" (Vu, Un-official AWE32 Programming
@@ -968,7 +1059,9 @@ EMU8K_READ_INTERP_POINT3(emu8k_sample_read_t read_sample, const void *context, u
     const float  l2   = 0.5f * g * (g - 1.0f);
     return (int32_t) (a0 * l0 + a1 * l1 + a2 * l2);
 }
+#endif
 
+#ifdef RESAMPLER_SINC
 /* AWE32Emu: local addition, not upstream. Eight-point windowed sinc
  * (Blackman window) - the same formula as Interp::Sinc in AWE32Emu/src/
  * Emu8000.cpp, so both cores use literally the same maths.
@@ -1000,7 +1093,9 @@ EMU8K_READ_INTERP_SINC(emu8k_sample_read_t read_sample, const void *context, uin
     }
     return (int32_t) (norm > 1e-9 ? acc / norm : acc);
 }
+#endif
 
+#ifdef RESAMPLER_BSPLINE4
 /* AWE32Emu: cubic B-spline over four samples (an approximating, smoothing
  * kernel: it does not pass through the samples). Line out of the card,
  * AWETST28 block 44 (noise played -3 .. +2 octaves off its pitch): card -
@@ -1027,7 +1122,9 @@ EMU8K_READ_INTERP_BSPLINE4(emu8k_sample_read_t read_sample, const void *context,
     return (int32_t) ((u * u * u * p0 + (3.0f * g3 - 6.0f * g2 + 4.0f) * p1
                        + (-3.0f * g3 + 3.0f * g2 + 3.0f * g + 1.0f) * p2 + g3 * p3) / 6.0f);
 }
+#endif
 
+#ifdef RESAMPLER_CUBIC
 static inline int32_t
 EMU8K_READ_INTERP_CUBIC(emu8k_sample_read_t read_sample, const void *context, uint32_t int_addr, uint16_t fract)
 {
@@ -1058,6 +1155,7 @@ EMU8K_READ_INTERP_CUBIC(emu8k_sample_read_t read_sample, const void *context, ui
     dat2 = dat1 * table[0] + dat2 * table[1] + dat3 * table[2] + dat4 * table[3];
     return dat2;
 }
+#endif
 
 static inline void
 EMU8K_WRITE(emu8k_t *emu8k, uint32_t addr, uint16_t val)
@@ -1325,24 +1423,20 @@ emu8k_inw_untraced(uint16_t addr, void *priv)
 
                         /* Simulating empty/full bits by unsetting it once read. */
                         case 20:
-                            READ16(addr, emu8k->smalr | dmareadbit);
-                            /* xor with itself to set to zero faster. */
-                            dmareadbit ^= dmareadbit;
+                            READ16(addr, emu8k->smalr | emu8k->dmareadbit);
+                            emu8k->dmareadbit = 0;
                             return ret;
                         case 21:
-                            READ16(addr, emu8k->smarr | dmareadbit);
-                            /* xor with itself to set to zero faster.*/
-                            dmareadbit ^= dmareadbit;
+                            READ16(addr, emu8k->smarr | emu8k->dmareadbit);
+                            emu8k->dmareadbit = 0;
                             return ret;
                         case 22:
-                            READ16(addr, emu8k->smalw | dmawritebit);
-                            /*xor with itself to set to zero faster.*/
-                            dmawritebit ^= dmawritebit;
+                            READ16(addr, emu8k->smalw | emu8k->dmawritebit);
+                            emu8k->dmawritebit = 0;
                             return ret;
                         case 23:
-                            READ16(addr, emu8k->smarw | dmawritebit);
-                            /*xor with itself to set to zero faster.*/
-                            dmawritebit ^= dmawritebit;
+                            READ16(addr, emu8k->smarw | emu8k->dmawritebit);
+                            emu8k->dmawritebit = 0;
                             return ret;
 
                         case 26:
@@ -1451,9 +1545,13 @@ emu8k_outw(uint16_t addr, uint16_t val, void *priv)
 {
     emu8k_t *emu8k = (emu8k_t *) priv;
 
+    /* The worker's copy gets the write at the same sample. */
+    if (emu8k->wk != NULL)
+        snd_worker_write(((emu8k_worker_t *) emu8k->wk)->worker, emu8k_clock(emu8k), addr | ((uint32_t) val << 16), 0);
+
     /*TODO: I would like to not call this here, but i found it was needed or else cubic player would not finish opening (take a looot more of time than usual).
      * Basically, being here means that the audio is generated in the emulation thread, instead of the audio thread.*/
-    emu8k_update(emu8k);
+    emu8k_run(emu8k);
 
 #ifdef EMU8K_DEBUG_REGISTERS
     if (addr == 0xE22) {
@@ -1685,10 +1783,13 @@ emu8k_outw(uint16_t addr, uint16_t val, void *priv)
 
                 case 5:
                     {
-                        emu8k->voice[emu8k->cur_voice].dcysusv       = val;
-                        emu8k_envelope_t *const vol_env              = &emu8k->voice[emu8k->cur_voice].vol_envelope;
-                        int                     old_on               = emu8k->voice[emu8k->cur_voice].env_engine_on;
-                        emu8k->voice[emu8k->cur_voice].env_engine_on = DCYSUSV_GENERATOR_ENGINE_ON(val);
+                        emu8k_voice_t *const    voice   = &emu8k->voice[emu8k->cur_voice];
+                        emu8k_envelope_t *const vol_env = &voice->vol_envelope;
+                        const int               old_on  = voice->env_engine_on;
+                        voice->dcysusv                  = val;
+                        voice->env_engine_on            = DCYSUSV_GENERATOR_ENGINE_ON(val);
+                        if (!voice->env_engine_on || voice->vol_trigger_pending == EMU8K_VOL_RELEASE_PENDING)
+                            voice->vol_trigger_pending = 0;
 
                         if (emu8k->voice[emu8k->cur_voice].env_engine_on && old_on != emu8k->voice[emu8k->cur_voice].env_engine_on) {
                             if (!emu8k->hwcf3_written && !DCYSUSV_IS_RELEASE(val) && emu8k->hwcf3 != 0x04) {
@@ -1704,24 +1805,8 @@ emu8k_outw(uint16_t addr, uint16_t val, void *priv)
                             emu8k->voice[emu8k->cur_voice].lfo1_count.addr = 0;
                             emu8k->voice[emu8k->cur_voice].lfo2_count.addr = 0;
                             // Trigger envelopes
-                            if (ATKHLDV_TRIGGER(emu8k->voice[emu8k->cur_voice].atkhldv)) {
-                                vol_env->value_amp_hz = 0;
-                                emu8k->voice[emu8k->cur_voice].overshoot_samples = -1; /* AWE32Emu */
-                                if (vol_env->delay_samples) {
-                                    vol_env->state = ENV_DELAY;
-                                } else if (vol_env->attack_amount_amp_hz == 0) {
-                                    vol_env->state = ENV_STOPPED;
-                                } else {
-                                    vol_env->state = ENV_ATTACK;
-                                    /* TODO: Verify if "never attack" means eternal mute,
-                                    * or it means skip attack, go to hold".
-                                    if (vol_env->attack_amount == 0)
-                                    {
-                                            vol_env->value = (1 << 21);
-                                            vol_env->state = ENV_HOLD;
-                                    }*/
-                                }
-                            }
+                            if (ATKHLDV_TRIGGER(emu8k->voice[emu8k->cur_voice].atkhldv))
+                                emu8k_trigger_volume_envelope(emu8k, emu8k->cur_voice);
 
                             if (ATKHLD_TRIGGER(emu8k->voice[emu8k->cur_voice].atkhld)) {
                                 emu8k_envelope_t *const mod_env = &emu8k->voice[emu8k->cur_voice].mod_envelope;
@@ -1748,8 +1833,18 @@ emu8k_outw(uint16_t addr, uint16_t val, void *priv)
                         vol_env->sustain_value_db_oct = DCYSUSV_SUS_TO_ENV_RANGE(DCYSUSV_SUSVALUE_GET(val));
                         vol_env->ramp_amount_db_oct   = env_decay_to_dbs_or_oct[DCYSUSV_DECAYRELEASE_GET(val)];
                         if (DCYSUSV_IS_RELEASE(val)) {
+                            const int isa = !(emu8k->pci_voices & (1u << emu8k->cur_voice));
+                            if (isa && voice->env_engine_on) {
+                                voice->vol_trigger_clock   = emu8k->wc;
+                                voice->vol_trigger_pending = EMU8K_VOL_RELEASE_PENDING;
+                            }
                             if (vol_env->state == ENV_DELAY || vol_env->state == ENV_ATTACK || vol_env->state == ENV_HOLD) {
-                                vol_env->value_db_oct = env_vol_amplitude_to_db[emu8k_attack_amp_index(&emu8k->voice[emu8k->cur_voice])] << 5;
+                                if (!isa)
+                                    vol_env->value_db_oct = env_vol_amplitude_to_db[emu8k_attack_amp_index(voice)] << 5;
+                                else if (vol_env->state == ENV_HOLD)
+                                    vol_env->value_db_oct = 0;
+                                else
+                                    vol_env->value_db_oct = emu8k_isa_attack_attenuation(vol_env->value_amp_hz >> 7) << 5;
                                 if (vol_env->value_db_oct > (1 << 21))
                                     vol_env->value_db_oct = 1 << 21;
                             }
@@ -1835,11 +1930,11 @@ emu8k_outw(uint16_t addr, uint16_t val, void *priv)
 
                         case 20: /*Top 8 bits are for Empty (MT) bit or non-addressable.*/
                             WRITE16(addr, emu8k->smalr, val & 0xFF);
-                            dmareadbit = 0x8000;
+                            emu8k->dmareadbit = 0x8000;
                             return;
                         case 21: /*Top 8 bits are for Empty (MT) bit or non-addressable.*/
                             WRITE16(addr, emu8k->smarr, val & 0xFF);
-                            dmareadbit = 0x8000;
+                            emu8k->dmareadbit = 0x8000;
                             return;
                         case 22: /*Top 8 bits are for full bit or non-addressable.*/
                             WRITE16(addr, emu8k->smalw, val & 0xFF);
@@ -1849,7 +1944,7 @@ emu8k_outw(uint16_t addr, uint16_t val, void *priv)
                             return;
 
                         case 26:
-                            dmawritebit = 0x8000;
+                            emu8k->dmawritebit = 0x8000;
                             EMU8K_WRITE(emu8k, emu8k->smarw, val);
                             emu8k->smarw++;
                             return;
@@ -1972,27 +2067,10 @@ emu8k_outw(uint16_t addr, uint16_t val, void *priv)
                         }
                         vol_env->hold_samples = ATKHLDV_HOLD_TO_EMU_SAMPLES(val);
                         if (ATKHLDV_TRIGGER(val) && emu8k->voice[emu8k->cur_voice].env_engine_on) {
-                            /*TODO: I assume that "envelope trigger" is the same as new note
-                             * (since changing the IP can be done when modulating pitch too) */
+                            /* Retriggering the volume envelope also resets both LFOs. */
                             emu8k->voice[emu8k->cur_voice].lfo1_count.addr = 0;
                             emu8k->voice[emu8k->cur_voice].lfo2_count.addr = 0;
-
-                            vol_env->value_amp_hz = 0;
-                            emu8k->voice[emu8k->cur_voice].overshoot_samples = -1; /* AWE32Emu */
-                            if (vol_env->delay_samples) {
-                                vol_env->state = ENV_DELAY;
-                            } else if (vol_env->attack_amount_amp_hz == 0) {
-                                vol_env->state = ENV_STOPPED;
-                            } else {
-                                vol_env->state = ENV_ATTACK;
-                                /* TODO: Verify if "never attack" means eternal mute,
-                                * or it means skip attack, go to hold".
-                                if (vol_env->attack_amount == 0)
-                                {
-                                        vol_env->value = (1 << 21);
-                                        vol_env->state = ENV_HOLD;
-                                }*/
-                            }
+                            emu8k_trigger_volume_envelope(emu8k, emu8k->cur_voice);
                         }
                     }
                     return;
@@ -2543,17 +2621,20 @@ emu8k_voice_mix(emu8k_voice_t *emu_voice, int32_t dat, int32_t *mix,
     *chorus += (dat * emu_voice->csl_chor_send) >> 8;
 }
 
-static inline uint64_t
-emu8k_voice_envelope_tick(emu8k_voice_t *emu_voice)
+static inline int32_t
+emu8k_volume_ramp_step(emu8k_voice_t *voice, int isa)
 {
-    if (!emu_voice->env_engine_on)
-        return freqtable[emu_voice->ip];
+    /* An ISA note-off advances once per voice slot. Release code zero
+     * still advances by one logarithmic attenuation unit per slot. */
+    if (isa && DCYSUSV_IS_RELEASE(voice->dcysusv))
+        return emu8k_rate_divisor(DCYSUSV_DECAYRELEASE_GET(voice->dcysusv) + 1) << 5;
+    return emu8k_ramp_step(&voice->vol_envelope);
+}
 
-    int32_t attenuation  = emu_voice->initial_att;
-    int32_t filtercut    = emu_voice->initial_filter;
-    int32_t currentpitch = emu_voice->ip;
-
-    /* run envelopes */
+static inline int32_t
+emu8k_voice_volume_envelope_tick(emu8k_voice_t *emu_voice, int isa, int latch_volume)
+{
+    int32_t attenuation = 0;
     emu8k_envelope_t *volenv = &emu_voice->vol_envelope;
     switch (volenv->state) {
         case ENV_DELAY:
@@ -2566,8 +2647,12 @@ emu8k_voice_envelope_tick(emu8k_voice_t *emu_voice)
             break;
 
         case ENV_ATTACK:
-            /* Attack amount is in linear amplitude */
-            volenv->value_amp_hz += volenv->attack_amount_amp_hz;
+            if (isa) {
+                if (!latch_volume)
+                    break;
+                volenv->value_amp_hz += emu8k_rate_divisor(ATKHLDV_ATTACK(emu_voice->atkhldv)) << 7;
+            } else
+                volenv->value_amp_hz += volenv->attack_amount_amp_hz;
             if (volenv->value_amp_hz >= (1 << 21)) {
                 volenv->value_amp_hz = 1 << 21;
                 emu_voice->overshoot_samples = 0; /* AWE32Emu */
@@ -2579,7 +2664,9 @@ emu8k_voice_envelope_tick(emu8k_voice_t *emu_voice)
                     volenv->state = ENV_RAMP_UP;
                 }
             }
-            attenuation += env_vol_amplitude_to_db[emu8k_attack_amp_index(emu_voice)] << 5;
+            attenuation = isa
+                ? emu8k_isa_attack_attenuation(volenv->value_amp_hz >> 7) << 5
+                : env_vol_amplitude_to_db[emu8k_attack_amp_index(emu_voice)] << 5;
             break;
 
         case ENV_HOLD:
@@ -2592,7 +2679,7 @@ emu8k_voice_envelope_tick(emu8k_voice_t *emu_voice)
 
         case ENV_RAMP_DOWN:
             /* Decay/release amount is in fraction of dBs and is always positive */
-            volenv->value_db_oct -= emu8k_ramp_step(volenv); /* AWE32Emu: Q16 step */
+            volenv->value_db_oct -= emu8k_volume_ramp_step(emu_voice, isa);
             if (volenv->value_db_oct <= volenv->sustain_value_db_oct) {
                 volenv->value_db_oct = volenv->sustain_value_db_oct;
                 volenv->state        = ENV_SUSTAIN;
@@ -2602,7 +2689,7 @@ emu8k_voice_envelope_tick(emu8k_voice_t *emu_voice)
 
         case ENV_RAMP_UP:
             /* Decay/release amount is in fraction of dBs and is always positive */
-            volenv->value_db_oct += emu8k_ramp_step(volenv); /* AWE32Emu: Q16 step */
+            volenv->value_db_oct += emu8k_volume_ramp_step(emu_voice, isa);
             if (volenv->value_db_oct >= volenv->sustain_value_db_oct) {
                 volenv->value_db_oct = volenv->sustain_value_db_oct;
                 volenv->state        = ENV_SUSTAIN;
@@ -2621,6 +2708,22 @@ emu8k_voice_envelope_tick(emu8k_voice_t *emu_voice)
         default:
             break;
     }
+
+    return attenuation;
+}
+
+static inline uint64_t
+emu8k_voice_envelope_tick(emu8k_voice_t *emu_voice, int isa, int advance_volume, int latch_volume)
+{
+    if (!emu_voice->env_engine_on)
+        return freqtable[emu_voice->ip];
+
+    int32_t attenuation  = isa ? (int32_t) emu_voice->ifatn_attenuation << 13 : emu_voice->initial_att;
+    int32_t filtercut    = emu_voice->initial_filter;
+    int32_t currentpitch = emu_voice->ip;
+
+    if (advance_volume)
+        attenuation += emu8k_voice_volume_envelope_tick(emu_voice, isa, latch_volume);
 
     emu8k_envelope_t *modenv = &emu_voice->mod_envelope;
     switch (modenv->state) {
@@ -2742,7 +2845,10 @@ emu8k_voice_envelope_tick(emu8k_voice_t *emu_voice)
     if (filtercut < 0)
         filtercut = 0;
 
-    emu_voice->vtft_vol_target    = env_vol_db_to_vol_target[attenuation >> 5];
+    if (latch_volume)
+        emu_voice->vtft_vol_target = isa
+            ? emu8k_isa_volume_target(attenuation >> 5)
+            : env_vol_db_to_vol_target[attenuation >> 5];
     emu_voice->vtft_filter_target = filtercut >> 5;
     emu_voice->ptrx_pit_target    = freqtable[currentpitch] >> 18;
     return freqtable[currentpitch];
@@ -2768,7 +2874,7 @@ emu8k_pci_voice_tick(emu8k_voice_t *voice, emu8k_sample_read_t read_sample,
         emu8k_voice_mix(voice, dat, mix, &sends->reverb, &sends->chorus);
     }
 
-    const uint64_t target = emu8k_voice_envelope_tick(voice);
+    const uint64_t target = emu8k_voice_envelope_tick(voice, 0, 1, 1);
     /* Keep the full precision of IP once the current pitch reaches its target. */
     const uint64_t step = voice->cpf_curr_pitch == voice->ptrx_pit_target
         ? target
@@ -2786,6 +2892,7 @@ emu8k_update_chunk(emu8k_t *emu8k, const int target)
         return;
 
     const int      num_samples = target - emu8k->pos;
+    const int      render      = (emu8k->wk == NULL); /* The worker's copy renders. */
     int32_t       *buf;
     emu8k_voice_t *emu_voice;
     int            pos;
@@ -2801,14 +2908,29 @@ emu8k_update_chunk(emu8k_t *emu8k, const int target)
             num_active++;
 
         for (pos = emu8k->pos; pos < target; pos++) {
-            if (emu_voice->cvcf_curr_volume) {
+            if (render && emu_voice->cvcf_curr_volume) {
                 int32_t dat = emu8k_voice_sample(emu_voice, emu8k_ram_sample, emu8k, WT_FREQ);
                 if ((emu8k->hwcf3 & 0x04) && !CCCA_DMA_ACTIVE(emu_voice->ccca))
                     emu8k_voice_mix(emu_voice, dat, &emu8k->buffer[pos * 2],
                                     &emu8k->reverb_in_buffer[pos], &emu8k->chorus_in_buffer[pos]);
             }
 
-            emu8k_voice_envelope_tick(emu_voice);
+            /* The ISA envelope engine publishes one volume target per sample,
+             * with each voice assigned a slot in a 32-sample cycle. A trigger
+             * takes effect at the first slot at least two samples after the
+             * write. Until then, preserve the guest's target. */
+            const uint16_t clock = emu8k->wc + (pos - emu8k->pos) + 1;
+            int latch_volume = (clock & 31) == ((c + 1) & 31);
+            if (emu_voice->vol_trigger_pending && latch_volume &&
+                (uint16_t) (clock - emu_voice->vol_trigger_clock) >= 2) {
+                /* The first release slot keeps the existing target. */
+                latch_volume = emu_voice->vol_trigger_pending != EMU8K_VOL_RELEASE_PENDING;
+                emu_voice->vol_trigger_pending = 0;
+            }
+            const int advance_volume = !emu_voice->vol_trigger_pending &&
+                (latch_volume || !DCYSUSV_IS_RELEASE(emu_voice->dcysusv));
+            emu8k_voice_envelope_tick(emu_voice, 1, advance_volume,
+                                      latch_volume && !emu_voice->vol_trigger_pending);
             /*
             I've recopilated these sentences to get an idea of how to loop
 
@@ -2847,7 +2969,7 @@ emu8k_update_chunk(emu8k_t *emu8k, const int target)
      * at every port write), and the chorus LFO and delay lines of the VM and
      * of a replay of the same trace drift apart (AWETST25 blocks 23, 26, 27). */
     (void) num_active;
-    {
+    if (render) {
         buf = &emu8k->buffer[emu8k->pos * 2];
 #ifdef REVERB_FITTED
         emu8k_work_reverb_fitted(emu8k, &emu8k->reverb_in_buffer[emu8k->pos], buf, num_samples); /* AWE32Emu */
@@ -2931,10 +3053,11 @@ emu8k_state_dump_write(emu8k_t *emu8k)
     }
 }
 
-void
-emu8k_update(emu8k_t *emu8k)
+/* Runs the chip up to its clock. */
+static void
+emu8k_run(emu8k_t *emu8k)
 {
-    const int clk = (emu8k->clock != NULL) ? *emu8k->clock : wavetable_pos_global;
+    const int clk = emu8k_clock(emu8k);
 
     if (!emu8k->state_dump) {
         const int before = emu8k->pos;
@@ -2957,9 +3080,96 @@ emu8k_update(emu8k_t *emu8k)
     }
 }
 
+/* Brings the output up to the clock, for the card to mix. */
+void
+emu8k_update(emu8k_t *emu8k)
+{
+    emu8k_worker_t *wk = (emu8k_worker_t *) emu8k->wk;
+
+    emu8k_run(emu8k);
+
+    if (wk != NULL) {
+        snd_worker_sync(wk->worker, emu8k->pos);
+        memcpy(emu8k->buffer, wk->render.buffer, emu8k->pos * 2 * sizeof(int32_t));
+    }
+}
+
+static void
+emu8k_worker_render(void *priv, UNUSED(int from), int to)
+{
+    emu8k_worker_t *wk = (emu8k_worker_t *) priv;
+
+    wk->render_pos = to;
+    emu8k_run(&wk->render);
+}
+
+static void
+emu8k_worker_apply(void *priv, uint32_t addr, UNUSED(uint8_t val))
+{
+    emu8k_worker_t *wk = (emu8k_worker_t *) priv;
+
+    emu8k_outw(addr & 0xffff, addr >> 16, &wk->render);
+}
+
+/* Lets the worker render ahead while the guest leaves the chip alone. */
+static void
+emu8k_worker_advance(void *priv)
+{
+    emu8k_t        *emu8k = (emu8k_t *) priv;
+    emu8k_worker_t *wk    = (emu8k_worker_t *) emu8k->wk;
+
+    snd_worker_advance(wk->worker, emu8k_clock(emu8k));
+    timer_on_auto(&wk->advance_timer, EMU8K_ADVANCE_US);
+}
+
+/* Renders the output on the sound worker from now on. Call after emu8k_init(),
+   on a chip only accessed through its ports. */
+void
+emu8k_use_worker(emu8k_t *emu8k)
+{
+    emu8k_worker_t *wk;
+
+    /* The state dump reads the chip that renders. */
+    if (emu8k->state_dump != NULL)
+        return;
+
+    wk               = (emu8k_worker_t *) calloc(1, sizeof(emu8k_worker_t));
+    wk->render       = *emu8k;
+    wk->render.clock = &wk->render_pos;
+    wk->render_pos   = emu8k->pos;
+
+    /* The copy has its own sample RAM; the ROM is only read. */
+    if (emu8k->ram != NULL) {
+        const size_t words = emu8k->ram_end_addr - EMU8K_RAM_MEM_START;
+
+        wk->render.ram = (int16_t *) malloc(words * sizeof(int16_t));
+        memcpy(wk->render.ram, emu8k->ram, words * sizeof(int16_t));
+        for (int i = 0; i < 0x100; i++) {
+            if ((emu8k->ram_pointers[i] >= emu8k->ram) && (emu8k->ram_pointers[i] < (emu8k->ram + words)))
+                wk->render.ram_pointers[i] = wk->render.ram + (emu8k->ram_pointers[i] - emu8k->ram);
+        }
+    }
+
+    wk->worker = snd_worker_create(wk, emu8k_worker_render, emu8k_worker_apply);
+    timer_add(&wk->advance_timer, emu8k_worker_advance, emu8k, 0);
+    timer_on_auto(&wk->advance_timer, EMU8K_ADVANCE_US);
+
+    emu8k->wk = wk;
+}
+
 void
 emu8k_reset_buffer(emu8k_t *emu8k)
 {
+    emu8k_worker_t *wk = (emu8k_worker_t *) emu8k->wk;
+
+    if (wk != NULL) {
+        /* The worker is idle after the sync, so its copy can be reset here. */
+        snd_worker_sync(wk->worker, emu8k->pos);
+        emu8k_reset_buffer(&wk->render);
+        wk->render_pos = 0;
+        snd_worker_reset(wk->worker);
+    }
+
     emu8k->pos = 0;
     memset(emu8k->buffer, 0, sizeof(emu8k->buffer));
     memset(emu8k->chorus_in_buffer, 0, sizeof(emu8k->chorus_in_buffer));
@@ -3089,6 +3299,9 @@ emu8k_init(emu8k_t *emu8k, uint16_t emu_addr, int onboard_ram)
     /* One more position to accept max value being 65536. */
     env_vol_db_to_vol_target[0x10000] = 0;
 
+    for (c = 0; c < 4096; c++)
+        emu8k_isa_vol_mantissa[c] = (uint32_t) (65536.0 * exp2(-c / 4096.0));
+
     for (c = 1; c < 0x10000; c++) {
         out                        = -680.32142884264 * 20.0 * log10(((double) c) / 65535.0);
         env_vol_amplitude_to_db[c] = (int32_t) out;
@@ -3125,11 +3338,7 @@ emu8k_init(emu8k_t *emu8k, uint16_t emu_addr, int onboard_ram)
         if (c == 0) {
             millis = 0; /* This means never attack. */
         } else {
-            const int idx   = (c > 127 ? 127 : c) - 1;
-            const int group = (idx >> 4) & 7;
-            const int m     = idx & 15;
-            const int div   = (group == 0) ? (m + 1) : ((m + 17) << (group - 1));
-            millis          = 11878.0 / div;
+            millis = 11878.0 / emu8k_rate_divisor(c);
         }
 
         env_attack_to_samples[c] = 44.1 * millis;
@@ -3251,6 +3460,16 @@ emu8k_init(emu8k_t *emu8k, uint16_t emu_addr, int onboard_ram)
 void
 emu8k_close(emu8k_t *emu8k)
 {
+    emu8k_worker_t *wk = (emu8k_worker_t *) emu8k->wk;
+
+    /* Before the ROM goes, the worker reads it. */
+    if (wk != NULL) {
+        snd_worker_close(wk->worker);
+        free(wk->render.ram);
+        free(wk);
+        emu8k->wk = NULL;
+    }
+
     if (emu8k->rom)
         free(emu8k->rom);
     if (emu8k->ram)

@@ -372,6 +372,11 @@ public:
 	// master clocking function
 	uint32_t clock(uint32_t chanmask);
 
+	// 86Box: count clocks without clocking anything, for a copy of the chip
+	// that only answers status reads and runs the timers (the timer B start
+	// depends on the clock count)
+	void advance_status(uint32_t clocks) { m_total_clocks += clocks; }
+
 	// compute sum of channel outputs
 	void output(output_data &output, uint32_t rshift, int32_t clipmax, uint32_t chanmask) const;
 

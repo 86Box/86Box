@@ -59,7 +59,9 @@ struct ibm5140_power_t {
     uint8_t switches[0x60], diagnostic[0x60], scanned[0x60], debounce[0x60];
     uint8_t host_down[0x200], owners[0x60];
     uint8_t repeat_key, reset_chord_down;
+    volatile uint8_t host_repeat; /* the host repeated a held key (UI thread) */
     unsigned repeat_ms;
+    uint32_t repeat_wait_us, repeat_host_ms; /* host-time wait while fast forwarding */
     int powered_off, retention_valid, qualified;
 };
 
@@ -491,8 +493,11 @@ ibm5140_scan(void *priv)
         dev->scanned[key] = switches[key];
         dev->raw = key | (dev->scanned[key] ? 0 : 0x80);
         if (dev->scanned[key]) {
-            dev->repeat_key = key;
-            dev->repeat_ms = 500;
+            dev->repeat_key     = key;
+            dev->repeat_ms      = 500;
+            dev->repeat_wait_us = 500000;
+            dev->host_repeat    = 0;
+            keyboard_repeat_host_start(&dev->repeat_host_ms);
         } else if (dev->repeat_key == key) {
             dev->repeat_key = dev->repeat_ms = 0;
         }
@@ -505,10 +510,24 @@ ibm5140_scan(void *priv)
         ibm5140_power_nmi(dev, NMI_KEY_DATA, 1);
         return;
     }
-    if (dev->repeat_key && !dev->repeat_ms && switches[dev->repeat_key]) {
-        dev->raw = dev->repeat_key;
-        dev->repeat_ms = 100;
-        ibm5140_power_nmi(dev, NMI_KEY_DATA, 1);
+    if (dev->repeat_key && switches[dev->repeat_key]) {
+        if (keyboard_repeat_mode == KEYBOARD_REPEAT_HOST) {
+            /* The user chose the host's key repeat: repeat when it does. */
+            if (dev->host_repeat) {
+                dev->host_repeat = 0;
+                dev->raw         = dev->repeat_key;
+                ibm5140_power_nmi(dev, NMI_KEY_DATA, 1);
+            }
+        } else if (!dev->repeat_ms) {
+            if (!keyboard_repeat_host_due(&dev->repeat_host_ms, dev->repeat_wait_us))
+                dev->repeat_ms = 1; /* Fast forward: wait for host time too. */
+            else {
+                dev->raw            = dev->repeat_key;
+                dev->repeat_ms      = 100;
+                dev->repeat_wait_us = 100000;
+                ibm5140_power_nmi(dev, NMI_KEY_DATA, 1);
+            }
+        }
     }
 }
 
@@ -521,8 +540,13 @@ ibm5140_host_key(uint16_t scan, int down, void *priv)
     if (scan >= 0x200)
         return;
     key = host_raw[scan];
-    if (!key || dev->host_down[scan] == !!down)
+    if (!key)
         return;
+    if (dev->host_down[scan] == !!down) {
+        if (down && (keyboard_repeat_mode == KEYBOARD_REPEAT_HOST))
+            dev->host_repeat = 1;
+        return;
+    }
     dev->host_down[scan] = !!down;
     if (down)
         dev->owners[key]++;

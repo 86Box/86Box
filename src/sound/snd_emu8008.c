@@ -192,7 +192,7 @@ typedef struct emu8008_t {
     uint8_t  cap_active;
 
     /* Host samples arrive in blocks and are consumed by the emulated ADC clock. */
-    int16_t  cap_input[EMU8008_CAP_INPUT_FRAMES][2];
+    int16_t  cap_input[EMU8008_CAP_INPUT_FRAMES][3]; /* line L/R, then the microphone (the host's input, mono) */
     uint32_t cap_input_read;
     uint32_t cap_input_write;
     uint32_t cap_input_rate;
@@ -264,7 +264,7 @@ emu8008_mpu_irq(void *priv, int state)
 /* --- Wave Capture --- */
 
 static void
-emu8008_put_buffer(int16_t *buffer, int len, void *priv)
+emu8008_put_buffer(int16_t *host, int16_t *line, int len, void *priv)
 {
     emu8008_t *dev = (emu8008_t *) priv;
 
@@ -283,8 +283,9 @@ emu8008_put_buffer(int16_t *buffer, int len, void *priv)
 
     for (int i = 0; i < len; i++) {
         const uint32_t pos    = dev->cap_input_write++ % EMU8008_CAP_INPUT_FRAMES;
-        dev->cap_input[pos][0] = buffer[i * 2];
-        dev->cap_input[pos][1] = buffer[i * 2 + 1];
+        dev->cap_input[pos][0] = line[i * 2];
+        dev->cap_input[pos][1] = line[i * 2 + 1];
+        dev->cap_input[pos][2] = (int16_t) (((int32_t) host[i * 2] + host[i * 2 + 1]) / 2);
     }
     if (dev->cap_input_write - dev->cap_input_read > EMU8008_CAP_INPUT_FRAMES) {
         dev->cap_input_read  = dev->cap_input_write - rate / 25;
@@ -293,13 +294,13 @@ emu8008_put_buffer(int16_t *buffer, int len, void *priv)
 }
 
 static void
-emu8008_record_host_frame(emu8008_t *dev, int *left, int *right)
+emu8008_record_host_frame(emu8008_t *dev, int *left, int *right, int *mic)
 {
     const uint32_t available = dev->cap_input_write - dev->cap_input_read;
     const uint32_t phase     = dev->cap_input_phase + dev->cap_input_rate;
     const uint32_t advance   = phase / dev->cap_rate;
 
-    *left = *right = 0;
+    *left = *right = *mic = 0;
     /* Prime for two host blocks so capture continues between callbacks. */
     if (available >= dev->cap_input_rate / 25)
         dev->cap_input_ready = 1;
@@ -314,6 +315,7 @@ emu8008_record_host_frame(emu8008_t *dev, int *left, int *right)
 
     *left  = a[0] + (int) ((b[0] - a[0]) * fraction / dev->cap_rate);
     *right = a[1] + (int) ((b[1] - a[1]) * fraction / dev->cap_rate);
+    *mic   = a[2] + (int) ((b[2] - a[2]) * fraction / dev->cap_rate);
     dev->cap_input_read += advance;
     dev->cap_input_phase = phase % dev->cap_rate;
 }
@@ -342,9 +344,11 @@ emu8008_capture_frame(emu8008_t *dev)
     const unsigned channels = dev->cap_channels;
     uint8_t        frame[4];
     int            input[2];
+    int            mic;
 
-    emu8008_record_host_frame(dev, &input[0], &input[1]);
-    const int mic = (input[0] + input[1]) * dev->cap_mic_boost / 2;
+    /* Line In is the devices cabled to it, the microphone the host's input. */
+    emu8008_record_host_frame(dev, &input[0], &input[1], &mic);
+    mic *= dev->cap_mic_boost;
     for (unsigned c = 0; c < channels; c++) {
         int sample = 0;
         if (dev->cap_source[c] == 0)      /* Microphone */
@@ -1086,7 +1090,7 @@ emu8008_init(UNUSED(const device_t *info))
 
     dev->src_wt       = sound_source_add_stream(I_WT, emu8008_get_wt_buffer, dev);
     dev->emu8k->clock = sound_source_get_pos_ptr(dev->src_wt);
-    sound_in_add_handler(emu8008_put_buffer, dev);
+    sound_in_add_split_handler(emu8008_put_buffer, dev);
 
     /* Creative Gameport Joystick (VIRTUAL\*CTL7009) */
     dev->gameport = gameport_add(&gameport_pnp_device);
@@ -1110,7 +1114,7 @@ emu8008_close(void *priv)
     timer_disable(&dev->clock_timer);
     sound_source_remove(dev->src_wt);
     emu8008_capture_enable(dev, 0);
-    sound_in_remove_handler(emu8008_put_buffer, dev);
+    sound_in_remove_split_handler(emu8008_put_buffer, dev);
     emu8008_io_remap(dev, 0);
     if (dev->log != NULL) {
         log_close(dev->log);

@@ -1,0 +1,14 @@
+/* PC-98 Window Accelerator Boards. */
+#ifndef VIDEO_PC98_WAB_H
+#define VIDEO_PC98_WAB_H
+
+enum {
+    PC98_WAB_B3,
+    PC98_WAB_B
+};
+
+extern const device_t pc98_wab_device;
+extern const device_t pc98_wab_b_device;
+extern const device_t pc98_wab_b3_device;
+
+#endif

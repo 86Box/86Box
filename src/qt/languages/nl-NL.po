@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-11-30 22:13+0000\n"
+"PO-Revision-Date: 2026-12-09 21:27+0000\n"
 "Last-Translator: sharkbyte16 <mjacobs74@protonmail.com>\n"
 "Language-Team: Dutch <https://weblate.86box.net/projects/86box/86box/nl/>\n"
 "Language: nl-NL\n"
@@ -96,32 +96,8 @@ msgstr "&Venster schaalfactor"
 msgid "&0.5x"
 msgstr "&0,5x"
 
-msgid "&1x"
-msgstr "&1x"
-
 msgid "1.&5x"
 msgstr "1,&5x"
-
-msgid "&2x"
-msgstr "&2x"
-
-msgid "&3x"
-msgstr "&3x"
-
-msgid "&4x"
-msgstr "&4x"
-
-msgid "&5x"
-msgstr "&5x"
-
-msgid "&6x"
-msgstr "&6x"
-
-msgid "&7x"
-msgstr "&7x"
-
-msgid "&8x"
-msgstr "&8x"
 
 msgid "Fi&lter method"
 msgstr "Filtermethode"
@@ -207,6 +183,149 @@ msgstr "Contrast wijzigen voor monochroom beeldscherm"
 msgid "Disable pixel and line doubling"
 msgstr "Pixel- en lijnverdubbeling uitschakelen"
 
+msgid "Video capture card"
+msgstr "Videocapturekaart"
+
+msgid "Video input"
+msgstr "Video-ingang"
+
+msgid "Source:"
+msgstr "Bron:"
+
+msgid "Field standard:"
+msgstr "Videosysteem:"
+
+msgid "RF channel:"
+msgstr "RF-kanaal:"
+
+msgid "The channel TV tuners receive the video input on, as an RF modulator of the standard's region would output it, when no TV stations are set up."
+msgstr ""
+"Het kanaal waarop tv-tuners de video-ingang ontvangen, alsof uitgezonden "
+"door een RF-modulator voor de regio van de standaard, wanneer er geen tv-"
+"zenders zijn ingesteld."
+
+msgid "Aspect ratio:"
+msgstr "Beeldverhouding:"
+
+msgid "How pictures from images, video files and streams are fitted into the 4:3 video frame."
+msgstr ""
+"Hoe afbeeldingen, videobestanden en streams in het 4:3-videobeeld worden "
+"weergegeven."
+
+msgid "Letterbox"
+msgstr "Brievenbusformaat"
+
+msgid "Stretch to 4:3"
+msgstr "Uitrekken naar 4:3"
+
+msgid "Stretch to 16:9 with letterbox"
+msgstr "Uitrekken naar 16:9 met brievenbusbalken"
+
+msgid "Image file:"
+msgstr "Afbeeldingsbestand:"
+
+msgid "Video file:"
+msgstr "Videobestand:"
+
+msgid "Stream URL:"
+msgstr "Stream-URL:"
+
+msgid "TV stations:"
+msgstr "Tv-zenders:"
+
+msgid "TV Stations…"
+msgstr "Tv-zenders…"
+
+msgid "Test pattern"
+msgstr "Testbeeld"
+
+msgid "Image"
+msgstr "Afbeelding"
+
+msgid "Local video"
+msgstr "Lokale video"
+
+msgid "Raw YUYV file"
+msgstr "Onbewerkt YUYV-bestand"
+
+msgid "NTSC-Japan (NTSC-M-JP)"
+msgstr "NTSC-Japan (NTSC-M-JP)"
+
+msgid "%1 (%L2 fields/s)"
+msgstr "%1 (%L2 velden/s)"
+
+msgid "Images"
+msgstr "Afbeeldingen"
+
+msgid "Virtual TV stations received by emulated TV tuners,\nsuch as the ones on the 3dfx Voodoo3 3500 TV and Bt848 cards."
+msgstr ""
+"Virtuele tv-zenders ontvangen door geëmuleerde tv-tuners,\n"
+"zoals die op de 3dfx Voodoo3 3500 TV- en Bt848-kaarten."
+
+msgid "Raw YUYV video"
+msgstr "Onbewerkte YUYV-video"
+
+msgid "Video files"
+msgstr "Videobestanden"
+
+msgid "Channel %1"
+msgstr "Kanaal %1"
+
+msgid "Cable %1"
+msgstr "Kabel %1"
+
+msgid "TV Stations"
+msgstr "Tv-zenders"
+
+msgid "Stations broadcast to the emulated TV tuners of this machine, on the channels of the video standard set in the video input settings. Video files and network streams are decoded with FFmpeg. With no stations, the video input is broadcast on its RF channel."
+msgstr ""
+"Zenders zenden naar de geëmuleerde tv-tuners van deze machine uit op de "
+"kanalen van de videostandaard die is ingesteld bij de video-ingang. "
+"Videobestanden en netwerkstreams worden gedecodeerd met FFmpeg. Zonder "
+"zenders wordt de video-ingang uitgezonden op het RF-kanaal."
+
+msgid "%1 (not in this standard)"
+msgstr "%1 (niet volgens deze standaard)"
+
+msgid "Video file"
+msgstr "Videobestand"
+
+msgid "Image file"
+msgstr "Afbeeldingsbestand"
+
+msgid "Color bars, or #RRGGBB for a plain color"
+msgstr "Kleurenbalken, of #RRGGBB voor een effen kleur"
+
+msgid "The video input set in the display settings"
+msgstr "De video-ingang ingesteld bij de beeldscherminstellingen"
+
+msgid "Select image"
+msgstr "Afbeelding selecteren"
+
+msgid "Select video file"
+msgstr "Videobestand selecteren"
+
+msgid "Two stations are on %1. Give each station its own channel."
+msgstr "Er zijn twee zenders op %1. Geef elke zender een eigen kanaal."
+
+msgid "%1 and %2 are on the same frequency. Give each station its own frequency."
+msgstr ""
+"%1 en %2 gebruiken dezelfde frequentie. Geef elke zender een eigen "
+"frequentie."
+
+msgid "The station on %1 has nothing to broadcast. Choose its file, stream or image."
+msgstr ""
+"De zender op %1 heeft niets om uit te zenden. Kies het bestand, de stream of "
+"de afbeelding."
+
+msgid "The test pattern on %1 takes a color as #RRGGBB, or nothing for color bars."
+msgstr ""
+"Het testbeeld op %1 verwacht een kleur in de vorm #RRGGBB, of niets voor "
+"kleurenbalken."
+
+msgid "The station on %1: %2"
+msgstr "De zender op %1: %2"
+
 msgid "&Media"
 msgstr "&Media"
 
@@ -229,10 +348,10 @@ msgid "Take screenshot"
 msgstr "Maak een schermafbeelding"
 
 msgid "Take &raw screenshot"
-msgstr "Maak een &ruw schermafbeelding"
+msgstr "Maak een &onbewerkte schermafbeelding"
 
 msgid "Take raw screenshot"
-msgstr "Maak een ruw schermafbeelding"
+msgstr "Maak een onbewerkte schermafbeelding"
 
 msgid "C&opy screenshot"
 msgstr "K&opieer een schermafbeelding"
@@ -244,7 +363,7 @@ msgid "Copy r&aw screenshot"
 msgstr "Kopieer een r&uw schermafbeelding"
 
 msgid "Copy raw screenshot"
-msgstr "Kopieer een ruw schermafbeelding"
+msgstr "Kopieer een onbewerkte schermafbeelding"
 
 msgid "S&ound"
 msgstr "&Geluid"
@@ -456,21 +575,13 @@ msgstr "%1 MHz"
 msgid "FPU:"
 msgstr "FPU:"
 
-msgid "Memory-mapped floating-point coprocessor at C0000000h. Compatible programs can use it alongside or in place of a 387."
-msgstr ""
-"Geheugengemapte floatingpoint-coprocessor op C0000000h. Compatibele "
-"programma's kunnen deze naast of in plaats van een 387 gebruiken."
+msgid "Weitek WTL 3167/4167 coprocessor"
+msgstr "Weitek WTL 3167/4167 coprocessor"
 
-msgid "Weitek WTL 3167 coprocessor"
-msgstr "Weitek WTL 3167 coprocessor"
-
-msgid "Memory-mapped floating-point coprocessor at C0000000h for compatible 486 software."
+msgid "Memory-mapped floating-point coprocessor at C0000000h for compatible 386/486 software."
 msgstr ""
-"Geheugengemapte floatingpoint-coprocessor op C0000000h voor compatibele 486 "
+"Geheugengemapte floatingpoint-coprocessor op C0000000h voor compatibele 386/486 "
 "software."
-
-msgid "Weitek WTL 4167 coprocessor"
-msgstr "Weitek WTL 4167 coprocessor"
 
 msgid "Internal"
 msgstr "Geïntegreerd"
@@ -544,6 +655,12 @@ msgstr "Video:"
 msgid "Video #2:"
 msgstr "Video #2:"
 
+msgid "Video #3:"
+msgstr "Video #3:"
+
+msgid "Video #4:"
+msgstr "Video #4:"
+
 msgid "Monitor"
 msgstr "Monitor"
 
@@ -570,6 +687,18 @@ msgstr "Voodoo:"
 
 msgid "Keyboard:"
 msgstr "Toetsenbord:"
+
+msgid "Key repeat:"
+msgstr "Toetsherhaling:"
+
+msgid "Whether held keys repeat as the emulated keyboard repeats them, on emulated time, or as the host's key repeat sends them."
+msgstr ""
+"Of ingedrukte toetsen worden herhaald volgens de herhaling van het "
+"geëmuleerde toetsenbord op geëmuleerde tijd, of volgens de toetsherhaling "
+"van het hostsysteem."
+
+msgid "Emulated keyboard"
+msgstr "Geëmuleerd toetsenbord"
 
 msgid "Keyboard"
 msgstr "Toetsenbord"
@@ -641,13 +770,88 @@ msgid "Use FLOAT32 sound"
 msgstr "Gebruik FLOAT32-geluid"
 
 msgid "FM synth driver:"
-msgstr "FM-synthesizer:"
+msgstr "FM-synthesizerstuurprogramma:"
+
+msgid "C/MS synth driver:"
+msgstr "C/MS-synthesizerstuurprogramma:"
 
 msgid "Nuked (more accurate)"
 msgstr "Nuked (nauwkeuriger)"
 
 msgid "YMFM (faster)"
 msgstr "YMFM (sneller)"
+
+msgid "SAASound (more accurate)"
+msgstr "SAASound (nauwkeuriger)"
+
+msgid "Legacy"
+msgstr "Oud"
+
+msgid "FM Radio Stations"
+msgstr "FM-radiozenders"
+
+msgid "Stations broadcast to the emulated FM tuners of this machine. Audio files and network streams are decoded with FFmpeg (set in the video input settings)."
+msgstr ""
+"Zenders die uitzenden naar de geëmuleerde FM-tuners van deze machine. "
+"Audiobestanden en netwerkstreams worden gedecodeerd met FFmpeg (ingesteld "
+"bij de video-ingang)."
+
+msgid "Frequency (MHz)"
+msgstr "Frequentie (MHz)"
+
+msgid "Program"
+msgstr "Programma"
+
+msgid "Stereo"
+msgstr "Stereo"
+
+msgid "&Add"
+msgstr "&Toevoegen"
+
+msgid "Audio file"
+msgstr "Audiobestand"
+
+msgid "Network stream"
+msgstr "Netwerkstream"
+
+msgid "Video input audio"
+msgstr "Audio van video-ingang"
+
+msgid "Test tone"
+msgstr "Testtoon"
+
+msgid "Audio or video file"
+msgstr "Audio- of videobestand"
+
+msgid "Stream URL (http://, https://, rtp://…)"
+msgstr "Stream-URL (http://, https://, rtp://…)"
+
+msgid "Audio of the video input set in the display settings"
+msgstr ""
+"Audio van de video-ingang die is ingesteld bij de beeldscherminstellingen"
+
+msgid "Tone frequency in Hz (1000 if empty)"
+msgstr "Toonfrequentie in Hz (1000 indien leeg)"
+
+msgid "Select audio file"
+msgstr "Audiobestand selecteren"
+
+msgid "Two stations are on %1 MHz. Give each station its own frequency."
+msgstr "Er zijn twee zenders op %1 MHz. Geef elke zender een eigen frequentie."
+
+msgid "The station on %1 MHz has no file or stream to play."
+msgstr "De zender op %1 MHz heeft geen bestand of stream om af te spelen."
+
+msgid "FM radio stations:"
+msgstr "FM-radiozenders:"
+
+msgid "FM Radio…"
+msgstr "FM-radio…"
+
+msgid "Virtual FM radio stations received by emulated FM tuners,\nsuch as the one on the 3dfx Voodoo3 3500 TV (NTSC)."
+msgstr ""
+"Virtuele FM-radiozenders ontvangen door geëmuleerde FM-tuners,\n"
+"zoals die op de 3dfx Voodoo3 3500 TV (NTSC)."
 
 msgid "Internal LPT ECP DMA:"
 msgstr "Interne LPT ECP DMA:"
@@ -667,40 +871,40 @@ msgstr "MKE/Panasonic-interface"
 msgid "MKE/Panasonic interface (Creative)"
 msgstr "MKE/Panasonic-interface (Creative)"
 
-msgid "IDE Controller"
+msgid "IDE controller"
 msgstr "IDE-controller"
 
-msgid "IDE Controller (Dual-Channel)"
-msgstr "IDE-controller (Twee-kanaals)"
+msgid "IDE controller (dual-channel)"
+msgstr "IDE-controller (twee-kanaals)"
 
-msgid "PC/AT IDE Controller"
+msgid "PC/AT IDE controller"
 msgstr "PC/AT IDE-controller"
 
-msgid "PC/AT IDE Controller (Dual-Channel)"
-msgstr "PC/AT IDE-controller (Twee-kanaals)"
+msgid "PC/AT IDE controller (dual-channel)"
+msgstr "PC/AT IDE-controller (twee-kanaals)"
 
-msgid "PC/AT XTIDE (Primary Only)"
-msgstr "PC/AT XTIDE (Alleen Primaire)"
+msgid "PC/AT XTIDE (primary only)"
+msgstr "PC/AT XTIDE (alleen primaire)"
 
-msgid "PS/2 AT XTIDE (1.1.5) (Primary Only)"
-msgstr "PS/2 AT XTIDE (1.1.5) (Alleen Primaire)"
+msgid "PS/2 AT XTIDE (1.1.5) (primary only)"
+msgstr "PS/2 AT XTIDE (1.1.5) (alleen primaire)"
 
-msgid "CMD PCI-0646 (Tertiary and Quaternary)"
-msgstr "CMD PCI-0646 (Tertiare and Quaternaire)"
+msgid "CMD PCI-0646 (tertiary and quaternary)"
+msgstr "CMD PCI-0646 (tertiare and quaternaire)"
 
-msgid "CMD PCI-0648 (Tertiary and Quaternary)"
-msgstr "CMD PCI-0648 (Tertiare and Quaternaire)"
+msgid "CMD PCI-0648 (tertiary and quaternary)"
+msgstr "CMD PCI-0648 (tertiare and quaternaire)"
 
-msgid "CMD PCI-0649 (Tertiary and Quaternary)"
-msgstr "CMD PCI-0649 (Tertiare and Quaternaire)"
+msgid "CMD PCI-0649 (tertiary and quaternary)"
+msgstr "CMD PCI-0649 (tertiare and quaternaire)"
 
-msgid "McIDE Controller"
+msgid "McIDE controller"
 msgstr "McIDE-controller"
 
-msgid "Tertiary IDE Controller"
+msgid "Tertiary IDE controller"
 msgstr "Tertiaire IDE-controller"
 
-msgid "Quaternary IDE Controller"
+msgid "Quaternary IDE controller"
 msgstr "Quaternaire IDE-controller"
 
 msgid "Hard disk controllers"
@@ -1109,9 +1313,6 @@ msgstr "Andere verwijderbare apparaten"
 msgid "Other peripherals"
 msgstr "Andere randapparatuur"
 
-msgid "empty"
-msgstr "leeg"
-
 msgid "CompactFlash: %1 (write-protected)"
 msgstr "CompactFlash: %1 (Beveiligd tegen schrijven)"
 
@@ -1167,8 +1368,14 @@ msgstr "Andere apparaten"
 msgid "Click to capture mouse"
 msgstr "Klik om muis vast te leggen"
 
+msgid "Click to capture input"
+msgstr "Klik om invoer vast te leggen"
+
 msgid "Press %1 to release mouse"
 msgstr "Druk op %1 om de muis vrij te geven"
+
+msgid "Press %1 to release input"
+msgstr "Druk op %1 om de invoer vrij te geven"
 
 msgid "Press %1 or middle button to release mouse"
 msgstr "Druk op %1 of middelste knop om de muis los te laten"
@@ -1343,6 +1550,26 @@ msgstr "Welkom bij 86Box!"
 msgid "Internal device"
 msgstr "Intern apparaat"
 
+msgid "Do not touch unless you know what you're doing."
+msgstr "Verander dit niet tenzij u weet wat u doet."
+
+msgid "Clear a switch to use the corresponding datasheet behavior."
+msgstr ""
+"Schakel een optie uit om het bijbehorende gedrag volgens de datasheet te "
+"gebruiken."
+
+msgid "I know what I'm doing"
+msgstr "Ik weet wat ik doe"
+
+msgid "Driver compatibility"
+msgstr "Stuurprogrammacompatibiliteit"
+
+msgid "Advanced settings differ from their defaults."
+msgstr "Geavanceerde instellingen wijken af van de standaardwaarden."
+
+msgid "NEC PC-9872 mouse"
+msgstr "NEC PC-9872-muis"
+
 msgid "External"
 msgstr "Extern"
 
@@ -1483,8 +1710,8 @@ msgstr "Opslaan"
 msgid "About %1"
 msgstr "Over %1"
 
-msgid "An emulator of old computers\n\nAuthors: Miran Grča (OBattler), RichardG867, Jasmine Iwanek, TC1995, coldbrewed, Teemu Korhonen (Manaatti), Joakim L. Gilje, Adrien Moulin (elyosh), Daniel Balsom (gloriouscow), Cacodemon345, Fred N. van Kempen (waltje), Tiseno100, reenigne, and others.\n\nWith previous core contributions from Sarah Walker, leilei, JohnElliott, greatpsycho, and others.\n\nReleased under the GNU General Public License version 2 or later. See LICENSE for more information."
-msgstr "Een emulator van oude computers\n\nAuteurs: Miran Grča (OBattler), RichardG867, Jasmine Iwanek, TC1995, coldbrewed, Teemu Korhonen (Manaatti), Joakim L. Gilje, Adrien Moulin (elyosh), Daniel Balsom (gloriouscow), Cacodemon345, Fred N. van Kempen (waltje), Tiseno100, reenigne, en anderen.\n\nMet eerdere bijdragen van Sarah Walker, leilei, JohnElliott, greatpsycho en anderen.\n\nUitgebracht onder de GNU General Public License versie 2 of later. Zie LICENSE voor meer informatie."
+msgid "An emulator of old computers\n\nAuthors: Miran Grča (OBattler), RichardG867, Jasmine Iwanek, skiretic, TC1995, Dizzy, Clara, Hinoserm, win2kgamer, wnt50, lemondrops, Lili, coldbrewed, Teemu Korhonen (Manaatti), Joakim L. Gilje, Adrien Moulin (elyosh), Daniel Balsom (gloriouscow), Cacodemon345, Fred N. van Kempen (waltje), Tiseno100, reenigne, and others.\n\nUsing the 808x CPU core by Daniel Balsom (gloriouscow) and reenigne and the Vx0 CPU core by Daniel Balsom (gloriouscow).\n\nWith previous core contributions from Sarah Walker, leilei, JohnElliott, greatpsycho, and others.\n\nReleased under the GNU General Public License version 2 or later. See LICENSE for more information."
+msgstr "Een emulator van oude computers\n\nAuteurs: Miran Grča (OBattler), RichardG867, Jasmine Iwanek, skiretic, TC1995, Dizzy, Clara, Hinoserm, win2kgamer, wnt50, lemondrops, Lili, coldbrewed, Teemu Korhonen (Manaatti), Joakim L. Gilje, Adrien Moulin (elyosh), Daniel Balsom (gloriouscow), Cacodemon345, Fred N. van Kempen (waltje), Tiseno100, reenigne, en anderen.\n\nGebruikmakend van de 808x-CPU-kern van Daniel Balsom (gloriouscow) en reenigne en de Vx0-CPU-kern van Daniel Balsom (gloriouscow).\n\nMet eerdere bijdragen van Sarah Walker, leilei, JohnElliott, greatpsycho en anderen.\n\nUitgebracht onder de GNU General Public License versie 2 of later. Zie LICENSE voor meer informatie."
 
 msgid "Hardware not available"
 msgstr "Hardware niet beschikbaar"
@@ -1522,6 +1749,27 @@ msgstr "Geavanceerd"
 msgid "Compatibility"
 msgstr "Compatibiliteit"
 
+msgid "Host keyboard mapping"
+msgstr "Toetsenbordindeling van de host"
+
+msgid "PC-98 key positions"
+msgstr "PC-98-toetsposities"
+
+msgid "US ANSI symbols (PC-98 keymap)"
+msgstr "VS ANSI-symbolen (PC-98-toetsenindeling)"
+
+msgid "US ANSI symbols (Plamo Linux)"
+msgstr "VS ANSI-symbolen (Plamo Linux)"
+
+msgid "Initialize memory switch on boot (SW3)"
+msgstr "Geheugenschakelaar initialiseren bij opstarten (SW3)"
+
+msgid "Onboard 26K sound (SW7)"
+msgstr "Ingebouwde 26K-audio (SW7)"
+
+msgid "Onboard: %1"
+msgstr "Ingebouwd: %1"
+
 msgid "Floppy port switching (SW3-1)"
 msgstr "Diskettepoortomschakeling (SW3-1)"
 
@@ -1548,6 +1796,90 @@ msgstr "IRQ 2 genereren bij elke verticale beeldverversing"
 
 msgid "Skip BIOS timer checks (CPU upgrades)"
 msgstr "BIOS-timercontroles overslaan (CPU-upgrades)"
+
+msgid "Override CPU type in BDA (0480h)"
+msgstr "CPU-type in BDA overschrijven (0480h)"
+
+msgid "NEC PC-9801-27 SASI interface"
+msgstr "NEC PC-9801-27 SASI-interface"
+
+msgid "I/O base"
+msgstr "I/O-basisadres"
+
+msgid "FreeDOS(98) boot compatibility"
+msgstr "FreeDOS(98) opstartcompatibliteit"
+
+msgid "Unit 0 drive type switches"
+msgstr "Schakelaars voor schijftype van eenheid 0"
+
+msgid "Automatic from image"
+msgstr "Automatisch op basis van image"
+
+msgid "Disconnected"
+msgstr "Niet aangesloten"
+
+msgid "Unit 1 drive type switches"
+msgstr "Schakelaars voor schijftype van eenheid 1"
+
+msgid "BIOS ROM address switches"
+msgstr "BIOS-ROM-adresschakelaars"
+
+msgid "Board ROM (8 KiB, two chips required)"
+msgstr "Kaart-ROM (8 KiB, twee chips vereist)"
+
+msgid "IRQ 13 (PC-98 mouse clock)"
+msgstr "IRQ 13 (PC-98-muisklok)"
+
+msgid "Host SCSI ID"
+msgstr "Host SCSI-ID"
+
+msgid "DMA channel"
+msgstr "DMA-kanaal"
+
+msgid "Channel 0"
+msgstr "Kanaal 0"
+
+msgid "Channel 2"
+msgstr "Kanaal 2"
+
+msgid "Channel 3"
+msgstr "Kanaal 3"
+
+msgid "Port base (JP6A4)"
+msgstr "Poortbasisadres (JP6A4)"
+
+msgid "Interrupt level (JP6A1/JP6A3)"
+msgstr "Interruptniveau (JP6A1/JP6A3)"
+
+msgid "Sound BIOS address (JP6A2)"
+msgstr "Geluids-BIOS-adres (JP6A2)"
+
+msgid "Port base (SW1)"
+msgstr "Poortbasisadres (SW1)"
+
+msgid "Interrupt level (SW3/SW4)"
+msgstr "Interruptniveau (SW3/SW4)"
+
+msgid "Chibi-oto ADPCM memory (256 KiB)"
+msgstr "Chibi-oto ADPCM-geheugen (256 KiB)"
+
+msgid "Sound BIOS at CC000H (SW2)"
+msgstr "Geluids-BIOS op CC000H (SW2)"
+
+msgid "Port base"
+msgstr "Poortbasisadres"
+
+msgid "Interrupt level"
+msgstr "Interruptniveau"
+
+msgid "Sound BIOS address"
+msgstr "Geluids-BIOS-adres"
+
+msgid "20 MB (8-head)"
+msgstr "20 MB (8 koppen)"
+
+msgid "20 MB (4-head)"
+msgstr "20 MB (4 koppen)"
 
 msgid "Graphics GDC clock (SW2-8)"
 msgstr "Grafische GDC-klok (SW2-8)"
@@ -2204,7 +2536,12 @@ msgid "(System Default)"
 msgstr "(Systeemstandaard)"
 
 msgid "Failed to initialize network driver:\n\n%s\n\nThe network configuration will be switched to the null driver."
-msgstr "Netwerkstuurprogramma niet geïnitialiseerd:\n\n%s\n\nDe netwerkconfiguratie wordt overgeschakeld naar de nul-driver."
+msgstr ""
+"Netwerkstuurprogramma niet geïnitialiseerd:\n"
+"\n"
+"%s\n"
+"\n"
+"De netwerkconfiguratie wordt overgeschakeld naar het nul-driver."
 
 msgid "Mouse sensitivity:"
 msgstr "Muisgevoeligheid:"
@@ -2233,8 +2570,14 @@ msgstr "WinBox wordt niet langer ondersteund"
 msgid "Development of the WinBox manager stopped in 2022 due to a lack of maintainers. As we direct our efforts towards making 86Box even better, we have made the decision to no longer support WinBox as a manager.\n\nNo further updates will be provided through WinBox, and you may encounter incorrect behavior should you continue using it with newer versions of 86Box. Any bug reports related to WinBox behavior will be closed as invalid.\n\nGo to 86box.net for a list of other managers you can use."
 msgstr "De ontwikkeling van de WinBox manager is gestopt in 2022 door een gebrek aan beheerders. Omdat we onze inspanningen richten op het nog beter maken van 86Box, hebben we de beslissing genomen om WinBox niet langer te ondersteunen als een manager.\n\nEr zullen geen verdere updates worden geleverd door WinBox. Je kunt onjuist gedrag tegenkomen als je het blijft gebruiken met nieuwere versies van 86Box. Alle bugrapporten gerelateerd aan het gedrag van WinBox zullen worden gesloten als ongeldig.\n\nGa naar 86box.net voor een lijst van andere managers die je kunt gebruiken."
 
+msgid "About &Qt"
+msgstr "Over &Qt"
+
 msgid "Generate"
 msgstr "Genereren"
+
+msgid "&Tablet tool"
+msgstr "&Tablet-hulpmiddel"
 
 msgid "Joystick configuration"
 msgstr "Joystick configuratie"
@@ -2248,20 +2591,41 @@ msgstr "%1 (X-as)"
 msgid "%1 (Y axis)"
 msgstr "%1 (Y-as)"
 
+msgid "PCI devices"
+msgstr "PCI-apparaten"
+
+msgid "&PCI devices…"
+msgstr "PCI-apparaten…"
+
+msgid "No PCI devices."
+msgstr "Geen PCI-apparaten."
+
+msgid "List of PCI devices:"
+msgstr "Lijst van PCI-apparaten:"
+
 msgid "MCA devices"
 msgstr "MCA-apparaten"
+
+msgid "&MCA devices…"
+msgstr "MCA-apparaten…"
+
+msgid "No MCA devices."
+msgstr "Geen MCA-apparaten."
 
 msgid "List of MCA devices:"
 msgstr "Lijst van MCA-apparaten:"
 
-msgid "&Tablet tool"
-msgstr "&Tablet-hulpmiddel"
+msgid "EISA devices"
+msgstr "EISA-apparaten"
 
-msgid "About &Qt"
-msgstr "Over &Qt"
+msgid "&EISA devices…"
+msgstr "EISA-apparaten…"
 
-msgid "&MCA devices…"
-msgstr "MCA-apparaten…"
+msgid "No EISA devices."
+msgstr "Geen EISA-apparaten."
+
+msgid "List of EISA devices:"
+msgstr "Lijst van EISA-apparaten:"
 
 msgid "Show non-&primary monitors"
 msgstr "Toon niet-primaire beeldschermen"
@@ -2368,9 +2732,6 @@ msgstr "Ik heb het gekopieerd"
 
 msgid "86Box Monitor #%1"
 msgstr "86Box Monitor #%1"
-
-msgid "No MCA devices."
-msgstr "Geen MCA-apparaten."
 
 msgid "MiB"
 msgstr "MiB"
@@ -2788,6 +3149,27 @@ msgstr "Surroundmodule"
 
 msgid "SB Address"
 msgstr "SB-adres"
+
+msgid "SB Address (SW1-3)"
+msgstr ""
+
+msgid "SB IRQ (SW4-5)"
+msgstr ""
+
+msgid "Initial DMA"
+msgstr ""
+
+msgid "Enable OPN (SW6, JP4/JP5)"
+msgstr ""
+
+msgid "OPN Address (SW7)"
+msgstr ""
+
+msgid "OPN IRQ (SW8-9)"
+msgstr ""
+
+msgid "Enable ASP (JP2/JP3)"
+msgstr ""
 
 msgid "Adlib Address"
 msgstr "Adlib-adres"
@@ -3790,9 +4172,6 @@ msgstr "Donker"
 msgid "Style:"
 msgstr "Stijl:"
 
-msgid "Windows 11"
-msgstr "Windows 11"
-
 msgid "Windows Native"
 msgstr "Windows Systeemeigen"
 
@@ -3837,6 +4216,15 @@ msgstr "Audio uitvoerapparaat:"
 
 msgid "System Default"
 msgstr "Systeemstandaard"
+
+msgid "Resampler:"
+msgstr "Resampler:"
+
+msgid "fastest, lowest quality"
+msgstr "snelst, laagste kwaliteit"
+
+msgid "slowest, best quality"
+msgstr "langzaamst, hoogste kwaliteit"
 
 msgid "Unable to open image or folder \"%s\"."
 msgstr "Schijfkopie of de map \"%s\" kan niet worden geopend."
@@ -4281,8 +4669,8 @@ msgstr "Waarde, dword"
 
 msgid "What to look for: raw hex bytes, text, or a hex value stored little-endian, as in the hex view."
 msgstr ""
-"Waarnaar zoeken: ruwe hexadecimale bytes, tekst of een hexadecimale waarde "
-"die little-endian is opgeslagen, zoals weergegeven in de hexweergave."
+"Waarnaar zoeken: onbewerkte hexadecimale bytes, tekst of een hexadecimale "
+"waarde die little-endian is opgeslagen, zoals weergegeven in de hexweergave."
 
 msgid "Memory search"
 msgstr "Geheugen doorzoeken"
@@ -4347,9 +4735,9 @@ msgstr "Niet toegankelijk"
 
 msgid "Inaccessible: only device handlers answer there (reading would have side effects), or the linear page is not present."
 msgstr ""
-"Niet toegankelijk: alleen apparaatdrivers kunnen deze locatie uitlezen ("
-"omdat uitlezen neveneffecten zou hebben), of de lineaire geheugenpagina is "
-"niet aanwezig."
+"Niet toegankelijk: alleen apparaatstuurprogrammas kunnen deze locatie "
+"uitlezen (omdat uitlezen neveneffecten zou hebben), of de lineaire "
+"geheugenpagina is niet aanwezig."
 
 msgid "Linear address, register or seg:off"
 msgstr "Lineair adres, register of sec:off"
@@ -4499,8 +4887,8 @@ msgstr ""
 "registers geeft een lijst met registernamen\n"
 "peek poort [b|w|d] | poke poort waarde [b|w|d]\n"
 "Voor het schrijven naar registers of geheugen en voor I/O-bewerkingen moet "
-"de uitvoering gepauzeerd zijn. I/O-bewerkingen roepen de apparaatdrivers "
-"aan, inclusief leesbewerkingen met neveneffecten."
+"de uitvoering gepauzeerd zijn. I/O-bewerkingen roepen de "
+"apparaatstuurprogrammas aan, inclusief leesbewerkingen met neveneffecten."
 
 msgid "Register unavailable, value invalid, or processor not paused at a complete instruction boundary."
 msgstr ""
@@ -4850,12 +5238,6 @@ msgstr "Aangepaste grootte:"
 msgid "None (blank)"
 msgstr "Geen (leeg)"
 
-msgid "FAT16"
-msgstr "FAT16"
-
-msgid "FAT32"
-msgstr "FAT32"
-
 msgid "Format:"
 msgstr "Formatteren:"
 
@@ -4910,6 +5292,14 @@ msgstr ""
 msgid "Track FPU instruction and data pointers"
 msgstr "Volg FPU-instructies en datapointers"
 
+msgid "Runs the 8088, 8086, V20 and V30 on the older 86Box cores instead of the cycle-exact XTCE ones. Faster and less accurate."
+msgstr ""
+"Voert de 8088, 8086, V20 en V30 uit op de oudere 86Box-kernen in plaats van "
+"de cyclusnauwkeurige XTCE-kernen. Sneller en minder nauwkeurig."
+
+msgid "Use the legacy 8088/8086/V20/V30 cores"
+msgstr "De oudere 8088/8086/V20/V30-kernen gebruiken"
+
 msgid "How the emulated programmable interval timer (PIT) works.\nSome software reads its counters for precise timing.\n\nAuto: Chooses the recommended mode for the selected machine.\nAccurate: Advances the counters on every tick like the real chip, but is slower.\nFast: Only updates the counters on demand, which may break timing-sensitive software."
 msgstr ""
 "Werking van de geëmuleerde programmeerbare intervaltimer (PIT).\n"
@@ -4950,3 +5340,1015 @@ msgstr ""
 "Zorgt ervoor dat onderbrekingspunten die zijn ingesteld in de debugregisters "
 "(DR0 tot DR7) worden geactiveerd op 486- en nieuwere processors. Dit is "
 "alleen nodig voor debuggers en software die hiervan afhankelijk zijn."
+
+msgid "Invalid disk image header or unsupported sector size."
+msgstr "Ongeldige schijfbestandheader of niet-ondersteunde sectorgrootte."
+
+msgid "&Use Host Floppy Drive"
+msgstr "&Hostdiskettestation gebruiken"
+
+msgid "Drive not empty"
+msgstr "Station is niet leeg"
+
+msgid "The drive must be empty to add a blank disc."
+msgstr "Het station moet leeg zijn om een lege disk toe te voegen."
+
+msgid "Length (hex bytes, up to 4 GiB):"
+msgstr "Lengte (hexadecimale bytes, maximaal 4 GiB):"
+
+msgid "The length must be a hex number from 1 to 100000000."
+msgstr "De lengte moet een hexadecimaal getal zijn van 1 tot 100000000."
+
+msgid "Tape type:"
+msgstr "Bandtype:"
+
+msgid "FFmpeg executable:"
+msgstr "FFmpeg-uitvoerbaar bestand:"
+
+msgid "Leave blank to find FFmpeg on the system PATH."
+msgstr "Laat dit leeg om FFmpeg te zoeken via het systeempad (PATH)."
+
+msgid "Executables"
+msgstr "Uitvoerbare bestanden"
+
+msgid "Audio backend:"
+msgstr "Audio-backend:"
+
+msgid "Host bridge"
+msgstr "Hostbridge"
+
+msgid "Second host bridge"
+msgstr "Tweede hostbridge"
+
+msgid "AGP bridge"
+msgstr "AGP-bridge"
+
+msgid "ISA/LPC bridge"
+msgstr "ISA/LPC-bridge"
+
+msgid "Power management"
+msgstr "Energiebeheer"
+
+msgid "USB controller"
+msgstr "USB-controller"
+
+msgid "AGP card"
+msgstr "AGP-kaart"
+
+msgid "Add-in card"
+msgstr "Uitbreidingskaart"
+
+msgid "Video card"
+msgstr "Videokaart"
+
+msgid "Hangul card"
+msgstr "Hangul-kaart"
+
+msgid "IDE card"
+msgstr "IDE-kaart"
+
+msgid "SCSI card"
+msgstr "SCSI-kaart"
+
+msgid "Sound card"
+msgstr "Geluidskaart"
+
+msgid "Modem"
+msgstr "Modem"
+
+msgid "Network card"
+msgstr "Netwerkkaart"
+
+msgid "Serial card"
+msgstr "Seriële kaart"
+
+msgid "USB card"
+msgstr "USB-kaart"
+
+msgid "PCI bridge"
+msgstr "PCI-bridge"
+
+msgid "Unknown"
+msgstr "Onbekend"
+
+msgid "Select an image file."
+msgstr "Selecteer een schijfbestand."
+
+msgid "Image file was not found."
+msgstr "Schijfbestand niet gevonden."
+
+msgid "Cannot decode image: %1"
+msgstr "Kan schijfbestand niet decoderen: %1"
+
+msgid "FFmpeg executable was not found. Set its path in Preferences under Emulator."
+msgstr ""
+"FFmpeg-uitvoerbaar bestand niet gevonden. Stel het pad in bij Voorkeuren "
+"onder Emulator."
+
+msgid "Enter a valid stream URL."
+msgstr "Voer een geldige stream-URL in."
+
+msgid "Video file was not found."
+msgstr "Videobestand niet gevonden."
+
+msgid "Unsupported video input mode."
+msgstr "Niet-ondersteunde video-ingangsmodus."
+
+msgid "Port Forwarding…"
+msgstr "Poortdoorsturing…"
+
+msgid "SLiRP Port Forwarding (Adapter %1)"
+msgstr "SLiRP-poortdoorsturing (adapter %1)"
+
+msgid "Protocol"
+msgstr "Protocol"
+
+msgid "External port"
+msgstr "Externe poort"
+
+msgid "Internal port"
+msgstr "Interne poort"
+
+msgid "Master"
+msgstr "Master"
+
+msgid "&Continue"
+msgstr "&Doorgaan"
+
+msgid "Slang shaders"
+msgstr "Slang-shaders"
+
+msgid "Slang Error"
+msgstr "Slang-fout"
+
+msgid "Vérité Debug"
+msgstr "Vérité-foutopsporing"
+
+msgid "Dynarec Settings…"
+msgstr "Dynarec-instellingen…"
+
+msgid "Vérité Dynarec Settings"
+msgstr "Vérité-dynarec-instellingen"
+
+msgid "Force interpreter"
+msgstr "Interpreter forceren"
+
+msgid "Direct block chaining"
+msgstr "Directe blokverbinding"
+
+msgid "Compile self-loops"
+msgstr "Zelflussen compileren"
+
+msgid "Optimize intermediate code"
+msgstr "Tussencode optimaliseren"
+
+msgid "Maximum instructions per block"
+msgstr "Maximumaantal instructies per blok"
+
+msgid "Allow one depth step in multipass blending"
+msgstr "Eén dieptestap toestaan bij multipass-blending"
+
+msgid "Clock Overrides…"
+msgstr "Klokoverschrijvingen…"
+
+msgid "Vérité Clock Overrides"
+msgstr "Vérité-klokoverschrijvingen"
+
+msgid "Guest PLL"
+msgstr "Gast-PLL"
+
+msgid "RISC clock (SClk)"
+msgstr "RISC-klok (SClk)"
+
+msgid "Memory clock (MClk)"
+msgstr "Geheugenklok (MClk)"
+
+msgid "Native pixel clock (PClk)"
+msgstr "Native pixelklok (PClk)"
+
+msgid "Log Dynarec Statistics"
+msgstr "Dynarec-statistieken loggen"
+
+msgid "Disable APIC"
+msgstr "APIC uitschakelen"
+
+msgid "Base memory"
+msgstr "Basisgeheugen"
+
+msgid "Clock 1"
+msgstr "Klok 1"
+
+msgid "Clock 2"
+msgstr "Klok 2"
+
+msgid "Chain address"
+msgstr "Koppelingsadres"
+
+msgid "Unit 0"
+msgstr "Eenheid 0"
+
+msgid "Unit 1"
+msgstr "Eenheid 1"
+
+msgid "Unit 2"
+msgstr "Eenheid 2"
+
+msgid "Unit 3"
+msgstr "Eenheid 3"
+
+msgid "Power-off delay (ms)"
+msgstr "Uitschakelvertraging (ms)"
+
+msgid "Raise system suspend NMI when enabled"
+msgstr "Systeemonderbrekings-NMI activeren wanneer ingeschakeld"
+
+msgid "Plug and Play"
+msgstr "Plug-and-play"
+
+msgid "Chipset register address (JP3)"
+msgstr "Chipsetregisteradres (JP3)"
+
+msgid "IDE channel (JP4)"
+msgstr "IDE-kanaal (JP4)"
+
+msgid "Primary"
+msgstr "Primair"
+
+msgid "Secondary"
+msgstr "Secundair"
+
+msgid "Channel IRQ (JP15)"
+msgstr "Kanaal-IRQ (JP15)"
+
+msgid "Enable secondary controller"
+msgstr "Secundaire controller inschakelen"
+
+msgid "Secondary controller IRQ"
+msgstr "IRQ van secundaire controller"
+
+msgid "Secondary controller DMA"
+msgstr "DMA van secundaire controller"
+
+msgid "Floppy controller enabled (jumper)"
+msgstr "Diskettecontroller ingeschakeld (jumper)"
+
+msgid "Zero wait state"
+msgstr "Nul-wachttoestand"
+
+msgid "Write to the file immediately"
+msgstr "Onmiddellijk naar het bestand schrijven"
+
+msgid "Connection handshake sounds"
+msgstr "Verbindingshandshakegeluiden"
+
+msgid "Simple"
+msgstr "Eenvoudig"
+
+msgid "Full (answer tone, negotiation and training)"
+msgstr "Volledig (antwoordtoon, onderhandeling en training)"
+
+msgid "Fax and voice AT class support"
+msgstr "Ondersteuning voor fax- en spraak-AT-klassen"
+
+msgid "Class 0"
+msgstr "Klasse 0"
+
+msgid "Class 1"
+msgstr "Klasse 1"
+
+msgid "Class 0 + Class 1"
+msgstr "Klasse 0 + klasse 1"
+
+msgid "Class 8 (voice)"
+msgstr "Klasse 8 (spraak)"
+
+msgid "Class 0 + Class 8"
+msgstr "Klasse 0 + klasse 8"
+
+msgid "Class 0 + Class 1 + Class 8"
+msgstr "Klasse 0 + klasse 1 + klasse 8"
+
+msgid "PPP authentication"
+msgstr "PPP-authenticatie"
+
+msgid "MPPE key strength policy"
+msgstr "MPPE-sleutelsterktebeleid"
+
+msgid "Required (strongest offered)"
+msgstr "Vereist (sterkste aangeboden optie)"
+
+msgid "40+56-Bit (require 40-Bit)"
+msgstr "40+56-bit (40-bit vereist)"
+
+msgid "40+128-Bit (require 40-Bit)"
+msgstr "40+128-bit (40-bit vereist)"
+
+msgid "56+128-Bit (require 56-Bit)"
+msgstr "56+128-bit (56-bit vereist)"
+
+msgid "40+56+128-Bit (require 40-Bit)"
+msgstr "40+56+128-bit (40-bit vereist)"
+
+msgid "PPP payload compression"
+msgstr "PPP-payloadcompressie"
+
+msgid "Prefer Stac LZS Extended to MPPC"
+msgstr "Stac LZS Extended verkiezen boven MPPC"
+
+msgid "Prefer MPPC to Stac LZS Extended"
+msgstr "MPPC verkiezen boven Stac LZS Extended"
+
+msgid "Prefer Predictor Type 1 to Stac LZS Extended / MPPC"
+msgstr "Predictor Type 1 verkiezen boven Stac LZS Extended / MPPC"
+
+msgid "CCP negotiation mode"
+msgstr "CCP-onderhandelingsmodus"
+
+msgid "Disabled (skip CCP phase entirely)"
+msgstr "Uitgeschakeld (CCP-fase volledig overslaan)"
+
+msgid "Passive (respond to peer requests only)"
+msgstr "Passief (alleen reageren op verzoeken van de andere partij)"
+
+msgid "IPCP header compression"
+msgstr "IPCP-headercompressie"
+
+msgid "Allow VJ TCP/IP header compression (slot IDs compression allowed)"
+msgstr ""
+"VJ TCP/IP-headercompressie toestaan (compressie van slot-ID's toegestaan)"
+
+msgid "Require VJ TCP/IP header compression (compress slot IDs disabled)"
+msgstr ""
+"VJ TCP/IP-headercompressie vereisen (compressie van slot-ID's uitgeschakeld)"
+
+msgid "MPPE key state mode"
+msgstr "MPPE-sleutelstatusmodus"
+
+msgid "Offer stateless"
+msgstr "Stateless aanbieden"
+
+msgid "Offer stateful"
+msgstr "Stateful aanbieden"
+
+msgid "Require stateless"
+msgstr "Stateless vereisen"
+
+msgid "Require stateful"
+msgstr "Stateful vereisen"
+
+msgid "Auto-negotiate (stateless preferred, stateful fallback)"
+msgstr ""
+"Automatisch onderhandelen (stateless heeft voorkeur, stateful als "
+"terugvaloptie)"
+
+msgid "Auto-negotiate (stateful preferred, stateless fallback)"
+msgstr ""
+"Automatisch onderhandelen (stateful heeft voorkeur, stateless als "
+"terugvaloptie)"
+
+msgid "MPPE specification format"
+msgstr "MPPE-specificatieformaat"
+
+msgid "Standard MS-MPPE (RFC 3078 / Type 18)"
+msgstr "Standaard MS-MPPE (RFC 3078 / type 18)"
+
+msgid "Legacy draft MPPE (40/128-bit only, tolerate obsolete D bit)"
+msgstr ""
+"Verouderde conceptversie van MPPE (alleen 40/128-bit, verouderde D-bit "
+"accepteren)"
+
+msgid "LCP address/control field compression (ACFC)"
+msgstr "LCP-compressie van adres-/controleveld (ACFC)"
+
+msgid "Disabled (always send 2-byte header 0xFF03)"
+msgstr "Uitgeschakeld (altijd een 2 byte header 0xFF03 verzenden)"
+
+msgid "Offer ACFC"
+msgstr "ACFC aanbieden"
+
+msgid "Require ACFC"
+msgstr "ACFC vereisen"
+
+msgid "LCP protocol field compression (PFC)"
+msgstr "LCP-compressie van protocolveld (PFC)"
+
+msgid "Disabled (always send 2-byte protocol ID)"
+msgstr "Uitgeschakeld (altijd een 2 byte protocol-ID verzenden)"
+
+msgid "Offer PFC (compress 0x0021 to 0x21)"
+msgstr "PFC aanbieden (0x0021 comprimeren tot 0x21)"
+
+msgid "Require PFC"
+msgstr "PFC vereisen"
+
+msgid "IPCP DNS/WINS information delivery"
+msgstr "IPCP-levering van DNS-/WINS-informatie"
+
+msgid "Don't supply name servers"
+msgstr "Geen naamservers opgeven"
+
+msgid "Offer primary/secondary DNS & WINS"
+msgstr "Primaire/secundaire DNS en WINS aanbieden"
+
+msgid "Require client to accept primary/secondary DNS & WINS"
+msgstr "Vereisen dat de client primaire/secundaire DNS en WINS accepteert"
+
+msgid "PPP Numbered-Mode (RFC 1663 reliable link)"
+msgstr "PPP-genummerde modus (betrouwbare verbinding volgens RFC 1663)"
+
+msgid "Automatic (when the peer asks)"
+msgstr "Automatisch (wanneer de andere partij erom vraagt)"
+
+msgid "Enabled (request and accept)"
+msgstr "Ingeschakeld (aanvragen en accepteren)"
+
+msgid "PPP Numbered-Mode window"
+msgstr "Venstergrootte van PPP-genummerde modus"
+
+msgid "1 frame (modulo 8)"
+msgstr "1 frame (modulo 8)"
+
+msgid "3 frames (modulo 8)"
+msgstr "3 frames (modulo 8)"
+
+msgid "7 frames (modulo 8)"
+msgstr "7 frames (modulo 8)"
+
+msgid "PPP Self-Describing-Pad (RFC 1570)"
+msgstr "PPP Self-Describing-Pad (RFC 1570)"
+
+msgid "Pad when the peer asks"
+msgstr "Opvullen wanneer de andere partij erom vraagt"
+
+msgid "Request and pad when asked"
+msgstr "Aanvragen en opvullen wanneer daarom wordt gevraagd"
+
+msgid "PPP Callback delay"
+msgstr "Vertraging van PPP-terugbelverbinding"
+
+msgid "2 seconds"
+msgstr "2 seconden"
+
+msgid "5 seconds"
+msgstr "5 seconden"
+
+msgid "PPP Link Quality Monitoring (RFC 1989)"
+msgstr "PPP-linkkwaliteitsbewaking (RFC 1989)"
+
+msgid "Report when the peer asks"
+msgstr "Rapporteren wanneer de andere partij erom vraagt"
+
+msgid "Request and report"
+msgstr "Aanvragen en rapporteren"
+
+msgid "PPP FCS-Alternatives (32-bit FCS)"
+msgstr "PPP FCS-Alternatieven (32-bits FCS)"
+
+msgid "Disabled (16-bit FCS)"
+msgstr "Uitgeschakeld (16-bits FCS)"
+
+msgid "Accept when the peer asks"
+msgstr "Accepteren wanneer de andere partij erom vraagt"
+
+msgid "Offer 32-bit FCS"
+msgstr "32-bits FCS aanbieden"
+
+msgid "PPP Compound-Frames (RFC 1570, receive)"
+msgstr "PPP Compound-Frames (RFC 1570, ontvangen)"
+
+msgid "Accept (also enables Self-Describing-Pad)"
+msgstr "Accepteren (schakelt ook Self-Describing-Pad in)"
+
+msgid "Raw SPP with handshaking"
+msgstr "Onbewerkte SPP met handshake"
+
+msgid "Command set (DS1-1,2)"
+msgstr "Opdrachtenset (DS1-1, 2)"
+
+msgid "Data format (DS1-3)"
+msgstr "Gegevensindeling (DS1-3)"
+
+msgid "Command set default"
+msgstr "Standaardopdrachtenset"
+
+msgid "Binary"
+msgstr "Binair"
+
+msgid "Operation mode (DS1-4,5)"
+msgstr "Bedrijfsmodus (DS1-4, 5)"
+
+msgid "Point"
+msgstr "Punt"
+
+msgid "Suppressed"
+msgstr "Onderdrukt"
+
+msgid "Switch stream"
+msgstr "Stream omschakelen"
+
+msgid "Stream"
+msgstr "Stream"
+
+msgid "Remote request"
+msgstr "Extern verzoek"
+
+msgid "Origin type (DS1-6)"
+msgstr "Oorsprongstype (DS1-6)"
+
+msgid "Absolute"
+msgstr "Absoluut"
+
+msgid "Relative"
+msgstr "Relatief"
+
+msgid "Unit of measure (DS1-7)"
+msgstr "Maateenheid (DS1-7)"
+
+msgid "Inches"
+msgstr "Inches"
+
+msgid "Millimeters"
+msgstr "Millimeters"
+
+msgid "Always transmit (DS1-8)"
+msgstr "Altijd verzenden (DS1-8)"
+
+msgid "Baud rate (DS2-1..3)"
+msgstr "Baudrate (DS2-1..3)"
+
+msgid "Parity (DS2-4,5)"
+msgstr "Pariteit (DS2-4, 5)"
+
+msgid "Odd"
+msgstr "Oneven"
+
+msgid "Even"
+msgstr "Even"
+
+msgid "Stop bits (DS2-6)"
+msgstr "Stopbits (DS2-6)"
+
+msgid "DSR monitor (DS2-7)"
+msgstr "DSR-bewaking (DS2-7)"
+
+msgid "Data length (DS2-8)"
+msgstr "Gegevenslengte (DS2-8)"
+
+msgid "7 bits"
+msgstr "7 bits"
+
+msgid "8 bits"
+msgstr "8 bits"
+
+msgid "Transfer rate (DS3-1..3)"
+msgstr "Overdrachtssnelheid (DS3-1..3)"
+
+msgid "Maximum"
+msgstr "Maximum"
+
+msgid "Origin location (DS3-4)"
+msgstr "Oorsprongslocatie (DS3-4)"
+
+msgid "Upper left"
+msgstr "Linksboven"
+
+msgid "Lower left"
+msgstr "Linksonder"
+
+msgid "Data terminator (DS3-6,7)"
+msgstr "Gegevenseindteken (DS3-6, 7)"
+
+msgid "Resolution (Bit Pad Two / MM)"
+msgstr "Resolutie (Bit Pad Two / MM)"
+
+msgid "Cursor output code (Bit Pad Two)"
+msgstr "Cursoruitvoercode (Bit Pad Two)"
+
+msgid "Output A"
+msgstr "Uitvoer A"
+
+msgid "Output B"
+msgstr "Uitvoer B"
+
+msgid "JP1: Manufacturing mode"
+msgstr "JP1: Productiemodus"
+
+msgid "JP2: Redirect console to COM2"
+msgstr "JP2: Console omleiden naar COM2"
+
+msgid "JP3: Enable flash write"
+msgstr "JP3: Flash schrijven inschakelen"
+
+msgid "JP4: Reduced clock rate"
+msgstr "JP4: Lagere kloksnelheid"
+
+msgid "JP5: User jumper"
+msgstr "JP5: Gebruikersjumper"
+
+msgid "Initialize EISA configuration store"
+msgstr "EISA-configuratieopslag initialiseren"
+
+msgid "External cache"
+msgstr "Extern cachegeheugen"
+
+msgid "Boot logo"
+msgstr "Opstartlogo"
+
+msgid "Logo 2"
+msgstr "Logo 2"
+
+msgid "Logo 3"
+msgstr "Logo 3"
+
+msgid "Memory card inserted"
+msgstr "Geheugenkaart geplaatst"
+
+msgid "Backlit LCD"
+msgstr "LCD met achtergrondverlichting"
+
+msgid "Improved-contrast LCD"
+msgstr "LCD met verbeterd contrast"
+
+msgid "IBM 5144 monochrome CRT"
+msgstr "IBM 5144-monochroom-CRT"
+
+msgid "IBM 5145 color CRT"
+msgstr "IBM 5145-kleuren-CRT"
+
+msgid "TV connector 8285989 (composite)"
+msgstr "Tv-aansluiting 8285989 (composiet)"
+
+msgid "Composite model"
+msgstr "Composietmodel"
+
+msgid "Old CGA"
+msgstr "Oude CGA"
+
+msgid "New CGA"
+msgstr "Nieuwe CGA"
+
+msgid "Serial/parallel adapter"
+msgstr "Seriële/parallelle adapter"
+
+msgid "Clock option"
+msgstr "Klokoptie"
+
+msgid "Japanese (Font 16)"
+msgstr "Japans (lettertype 16)"
+
+msgid "Japanese (Font 24)"
+msgstr "Japans (lettertype 24)"
+
+msgid "Japanese (5250 Emulation)"
+msgstr "Japans (5250-emulatie)"
+
+msgid "Simplified Chinese (Font 24)"
+msgstr "Vereenvoudigd Chinees (lettertype 24)"
+
+msgid "A (Font 16)"
+msgstr "A (lettertype 16)"
+
+msgid "B (Font 24)"
+msgstr "B (lettertype 24)"
+
+msgid "EISA slot"
+msgstr "EISA-slot"
+
+msgid "Slot 1"
+msgstr "Slot 1"
+
+msgid "Slot 2"
+msgstr "Slot 2"
+
+msgid "Slot 3"
+msgstr "Slot 3"
+
+msgid "Slot 4"
+msgstr "Slot 4"
+
+msgid "Boot ROM"
+msgstr "Opstart-ROM"
+
+msgid "Duplex (EEPROM)"
+msgstr "Duplex (EEPROM)"
+
+msgid "Half duplex"
+msgstr "Half-duplex"
+
+msgid "Full duplex (10BASE-T)"
+msgstr "Full-duplex (10BASE-T)"
+
+msgid "Full duplex (10BASE-T and AUI)"
+msgstr "Full-duplex (10BASE-T en AUI)"
+
+msgid "Enable SCSI BIOS"
+msgstr "SCSI-BIOS inschakelen"
+
+msgid "Daughter card address"
+msgstr "Adres van dochterkaart"
+
+msgid "Daughter card IRQ"
+msgstr "IRQ van dochterkaart"
+
+msgid "Daughter card DMA"
+msgstr "DMA van dochterkaart"
+
+msgid "Enable IDE (secondary channel)"
+msgstr "IDE inschakelen (secundair kanaal)"
+
+msgid "Enable MPU-401"
+msgstr "MPU-401 inschakelen"
+
+msgid "Chip revision"
+msgstr "Chiprevisie"
+
+msgid "Pass MIDI to external output"
+msgstr "MIDI doorsturen naar externe uitvoer"
+
+msgid "Enable SCSI"
+msgstr "SCSI inschakelen"
+
+msgid "Wave port"
+msgstr "Wave-poort"
+
+msgid "Mix rear channels into the stereo output"
+msgstr "Achterkanalen mengen met de stereo-uitvoer"
+
+msgid "Game port"
+msgstr "Gamepoort"
+
+msgid "Write diagnostic log"
+msgstr "Diagnoselog schrijven"
+
+msgid "Write register trace (Warning: Very large!)"
+msgstr "Registertrace schrijven (waarschuwing: zeer groot!)"
+
+msgid "16-bit recording daughter card"
+msgstr "16-bits opname-dochterkaart"
+
+msgid "IBM 5272 color"
+msgstr "IBM 5272-kleur"
+
+msgid "IBM 5151 monochrome"
+msgstr "IBM 5151-monochroom"
+
+msgid "Monochrome display type"
+msgstr "Type monochroom beeldscherm"
+
+msgid "White"
+msgstr "Wit"
+
+msgid "All Points Addressable board"
+msgstr "All Points Addressable-kaart"
+
+msgid "Bus width"
+msgstr "Busbreedte"
+
+msgid "Assigned by the BIOS"
+msgstr "Toegewezen door het BIOS"
+
+msgid "Coprocessor bus I/O width (JU1)"
+msgstr "I/O-busbreedte van coprocessor (JU1)"
+
+msgid "8-bit (top pins closed - required for XT-class 8-bit slots)"
+msgstr ""
+"8-bit (bovenste pinnen gesloten - vereist voor 8-bits slots van de XT-klasse)"
+
+msgid "GPU raster backend (uses 1 render thread)"
+msgstr "GPU-rasterbackend (gebruikt 1 renderthread)"
+
+msgid "Off (CPU renderer)"
+msgstr "Uit (CPU-renderer)"
+
+msgid "Video capture"
+msgstr "Video-opname"
+
+msgid "Direct V-Port input"
+msgstr "Directe V-Port-invoer"
+
+msgid "Memory option"
+msgstr "Geheugenoptie"
+
+msgid "None (GB1024)"
+msgstr "Geen (GB1024)"
+
+msgid "Onboard LCD bus"
+msgstr "Ingebouwde LCD-bus"
+
+msgid "Wiring"
+msgstr "Bedrading"
+
+msgid "4-bit"
+msgstr "4-bit"
+
+msgid "Columns"
+msgstr "Kolommen"
+
+msgid "Rows"
+msgstr "Rijen"
+
+msgid "Blue"
+msgstr "Blauw"
+
+msgid "Dot spacing"
+msgstr "Puntafstand"
+
+msgid "Panel"
+msgstr "Paneel"
+
+msgid "Dark background, bright text"
+msgstr "Donkere achtergrond, lichte tekst"
+
+msgid "Bright background, dark text"
+msgstr "Lichte achtergrond, donkere tekst"
+
+msgid "Power Graphic window"
+msgstr "Power Graphic-venster"
+
+msgid "PCB revision"
+msgstr "PCB-revisie"
+
+msgid "Product ID low bits strap"
+msgstr "Lage bits van product-ID"
+
+msgid "Diagnostic log"
+msgstr "Diagnoselog"
+
+msgid "Summary"
+msgstr "Samenvatting"
+
+msgid "Registers"
+msgstr "Registers"
+
+msgid "Everything (slow)"
+msgstr "Alles (langzaam)"
+
+msgid "Video BIOS"
+msgstr "Video-BIOS"
+
+msgid "Board"
+msgstr "Kaart"
+
+msgid "Chip"
+msgstr "Chip"
+
+msgid "PCX2 REVISION register"
+msgstr "PCX2 REVISION-register"
+
+msgid "PCI revision ID"
+msgstr "PCI-revisie-ID"
+
+msgid "Subsystem vendor ID"
+msgstr "Subsystem-leveranciers-ID"
+
+msgid "Subsystem ID"
+msgstr "Subsystem-ID"
+
+msgid "Interrupt acknowledge"
+msgstr "Interruptbevestiging"
+
+msgid "Reading INTSTATUS clears it (measured)"
+msgstr "Het lezen van INTSTATUS wist deze (gemeten)"
+
+msgid "Writing 1 to INTSTATUS"
+msgstr "Een 1 schrijven naar INTSTATUS"
+
+msgid "SOFTRESET clears it"
+msgstr "SOFTRESET wist deze"
+
+msgid "Render time (microseconds)"
+msgstr "Rendertijd (microseconden)"
+
+msgid "Debug: draw a marker tile at the frame origin"
+msgstr ""
+"Foutopsporing: een markeringstegel tekenen bij de oorsprong van het frame"
+
+msgid "Logging"
+msgstr "Loggen"
+
+msgid "Summary and speed every 100 frames"
+msgstr "Samenvatting en snelheid elke 100 frames"
+
+msgid "Every render and interrupt"
+msgstr "Elke rendering en interrupt"
+
+msgid "Every register access"
+msgstr "Elke registertoegang"
+
+msgid "Dump N frames to powervr_dumps"
+msgstr "Dump N frames naar powervr_dumps"
+
+msgid "Start dumping at frame"
+msgstr "Begin dumpen bij frame"
+
+msgid "S3 Scenic/MX2 MPEG decoder"
+msgstr "S3 Scenic/MX2 MPEG-decoder"
+
+msgid "Scenic/MX2 video digitizer"
+msgstr "Scenic/MX2-videodigitaliseerder"
+
+msgid "Direct LPB input"
+msgstr "Directe LPB-invoer"
+
+msgid "Video input digitizer"
+msgstr "Video-ingangsdigitaliseerder"
+
+msgid "Graphics Card"
+msgstr "Grafische kaart"
+
+msgid "Graphics Adapter"
+msgstr "Grafische adapter"
+
+msgid "Color Graphics Option"
+msgstr "Color Graphics Option"
+
+msgid "Video input decoder"
+msgstr "Video-ingangsdecoder"
+
+msgid "Model experimental RISC cache timing"
+msgstr "Experimentele RISC-cachetiming modelleren"
+
+msgid "Model shared VRAM timing"
+msgstr "Gedeelde VRAM-timing modelleren"
+
+msgid "Model native RISC cache timing"
+msgstr "Native RISC-cachetiming modelleren"
+
+msgid "Keep DMA enabled across card soft reset"
+msgstr "DMA ingeschakeld houden na een zachte reset van de kaart"
+
+msgid "Allow packed RGB palette reads"
+msgstr "Lezen van packed-RGB-paletten toestaan"
+
+msgid "Enable VPX 3225D video pixel decoder"
+msgstr "VPX 3225D-videopixeldecoder inschakelen"
+
+msgid "16-bit (bottom pins closed - AT-class 16-bit slots only)"
+msgstr ""
+"16-bit (onderste pinnen gesloten - alleen 16-bits slots van de AT-klasse)"
+
+msgid "A00 (Japanese)"
+msgstr "A00 (Japans)"
+
+msgid "A02 (European)"
+msgstr "A02 (Europees)"
+
+msgid "FM radio"
+msgstr "FM-radio"
+
+msgid "Odd raster brightness (200-line mode)"
+msgstr "Helderheid van oneven rasterlijnen (modus met 200 lijnen)"
+
+msgid "Linear interpolation (200-line graphics)"
+msgstr "Lineaire interpolatie (grafische modus met 200 lijnen)"
+
+msgid "0% (black)"
+msgstr "0% (zwart)"
+
+msgid "Hardware Monitor"
+msgstr "Hardwaremonitor"
+
+msgid "Generic"
+msgstr "Algemeen"
+
+msgid "RS-MIDI Sound Module"
+msgstr "RS-MIDI-geluidsmodule"
+
+msgid "Computer interface"
+msgstr "Computerinterface"
+
+msgid "Any bit rate"
+msgstr "Elke bitsnelheid"
+
+msgid "PC-1 (31250 bps, NEC PC-9800)"
+msgstr "PC-1 (31250 bps, NEC PC-9800)"
+
+msgid "PC-2 (38400 bps, IBM PC/AT)"
+msgstr "PC-2 (38400 bps, IBM PC/AT)"
+
+msgid "PC-9861K serial board"
+msgstr "PC-9861K-seriële kaart"
+
+msgid "Channel 2 (COM2) interrupt"
+msgstr "Interrupt van kanaal 2 (COM2)"
+
+msgid "Channel 2 (COM2) bit rate (bps)"
+msgstr "Bitsnelheid van kanaal 2 (COM2) (bps)"
+
+msgid "Channel 3 (COM3) interrupt"
+msgstr "Interrupt van kanaal 3 (COM3)"
+
+msgid "Channel 3 (COM3) bit rate (bps)"
+msgstr "Bitsnelheid van kanaal 3 (COM3) (bps)"
+
+msgid "PC-98 Window Accelerator Board"
+msgstr "PC-98 Window Accelerator Board"
+
+msgid "NEC Window Accelerator Board B (PC-9801-85)"
+msgstr "NEC Window Accelerator Board B (PC-9801-85)"
+
+msgid "NEC Window Accelerator Board B3 (PC-9801-96)"
+msgstr "NEC Window Accelerator Board B3 (PC-9801-96)"
+
+msgid "B3 VRAM window address (SW1-1, SW1-2)"
+msgstr ""

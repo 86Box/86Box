@@ -35,11 +35,13 @@
 #include <86box/nvr.h>
 #include <86box/path.h>
 #include <86box/plat.h>
+#include <86box/runctl.h>
 #include <86box/ui.h>
 #include <86box/hdc_ide.h>
 #include <86box/mo.h>
 #include <86box/version.h>
 #include <86box/fat_image.h>
+#include <86box/media.h>
 
 #ifdef _WIN32
 #    include <windows.h>
@@ -425,6 +427,133 @@ mo_disk_close(const mo_t *dev)
         mo_insert((mo_t *) dev);
     }
 }
+
+int
+mo_mount(const uint8_t id, const char *path, int wp, int *left_out)
+{
+    mo_t *dev = (mo_t *) mo_drives[id].priv;
+    int ret = FAT_IMAGE_OK;
+
+    if (left_out)
+        *left_out = 0;
+
+    if (dev == NULL)
+        return FAT_IMAGE_OK;
+
+    if ((path == NULL) || (path[0] == 0x00)) {
+        mo_eject(id);
+        return FAT_IMAGE_OK;
+    }
+
+    if (strstr(path, "wp://") == path) {
+        path += 5;
+        wp = 1;
+    }
+
+    const int is_folder = fat_image_is_source(path);
+    const int was_empty = mo_is_empty(id);
+    char      fn[MAX_IMAGE_PATH_LEN + 8];
+
+    snprintf(fn, sizeof(fn), "%s%s", wp ? "wp://" : "", path);
+
+    /* Building or freeing a folder's image takes a while; keep the drive from being used meanwhile. */
+    const int pause = is_folder || mo_drives[id].folder_image;
+    if (pause)
+        runctl_sync_pause();
+
+    mo_disk_close(dev);
+    mo_drives[id].read_only = !!wp;
+    if (is_folder)
+        ret = mo_mount_folder(dev, fn, 1, left_out);
+    else
+        mo_load(dev, fn, 1);
+
+    /* Signal media change to the emulated machine. */
+    mo_insert(dev);
+
+    /* The drive was previously empty, transition directly to UNIT ATTENTION. */
+    if (was_empty)
+        mo_insert(dev);
+
+    if (pause)
+        runctl_sync_resume();
+
+    media_changed(MEDIA_MO, id);
+
+    return ret;
+}
+
+void
+mo_eject(const uint8_t id)
+{
+    mo_t *dev = (mo_t *) mo_drives[id].priv;
+
+    if (dev == NULL)
+        return;
+
+    const int pause = mo_drives[id].folder_image;
+    if (pause)
+        runctl_sync_pause();
+
+    mo_disk_close(dev);
+    mo_drives[id].image_path[0] = 0;
+    if (mo_drives[id].bus_type) {
+        /* Signal disk change to the emulated machine. */
+        mo_insert(dev);
+    }
+
+    if (pause)
+        runctl_sync_resume();
+
+    media_changed(MEDIA_MO, id);
+}
+
+void
+mo_reload(const uint8_t id)
+{
+    const mo_t *dev = (const mo_t *) mo_drives[id].priv;
+
+    if (dev == NULL)
+        return;
+
+    mo_disk_reload(dev);
+    media_changed(MEDIA_MO, id);
+}
+
+static int
+mo_media_is_present(const uint8_t id)
+{
+    return mo_drives[id].priv != NULL;
+}
+
+static int
+mo_media_is_empty(const uint8_t id)
+{
+    return mo_drives[id].fp == NULL;
+}
+
+static int
+mo_media_is_write_protected(const uint8_t id)
+{
+    return mo_drives[id].read_only;
+}
+
+static const char *
+mo_media_get_path(const uint8_t id)
+{
+    return mo_drives[id].image_path;
+}
+
+const media_ops_t mo_media_ops = {
+    .count              = MO_NUM,
+    .is_present         = mo_media_is_present,
+    .is_empty           = mo_media_is_empty,
+    .is_write_protected = mo_media_is_write_protected,
+    .get_path           = mo_media_get_path,
+    .mount              = mo_mount,
+    .eject              = mo_eject,
+    .reload             = mo_reload,
+};
 
 static void
 mo_set_callback(const mo_t *dev)

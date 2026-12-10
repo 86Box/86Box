@@ -339,8 +339,37 @@ extern void      serial_set_lsr_callback(serial_t *dev, void (*callback)(serial_
 /* Intel 8251A                                                              */
 /* ------------------------------------------------------------------------ */
 
+/* The chip's end of the seam, for a board that carries the part itself and
+   wants to hand it a backend without taking a COM port. */
+extern serial_endpoint_t *i8251_endpoint(void *priv);
+typedef void (*i8251_line_cb)(void *opaque, int level);
+
+/* Status byte layout of i8251_get_status()/the control-port read. */
+#define I8251_ST_TXRDY   0x01
+#define I8251_ST_RXRDY   0x02
+#define I8251_ST_TXEMPTY 0x04
+#define I8251_ST_PE      0x08
+#define I8251_ST_OE      0x10
+#define I8251_ST_FE      0x20
+#define I8251_ST_SYNDET  0x40
+#define I8251_ST_DSR     0x80
+
+/* Board-owned use: create the chip with device_add_params() and local's low
+   byte at 0xff (no COM port), wire the ports through the _ctl accessors and
+   pick the chip's seam up with i8251_endpoint(). */
 extern uint8_t   i8251_read(uint16_t addr, void *priv);
 extern void      i8251_write(uint16_t addr, uint8_t val, void *priv);
+extern uint8_t   i8251_read_ctl(void *priv, int control);
+extern void      i8251_write_ctl(void *priv, int control, uint8_t val);
+extern void      i8251_receive(void *priv, uint8_t val, int parity_error, int framing_error);
+extern void      i8251_set_cts(void *priv, int asserted);
+extern void      i8251_set_dsr(void *priv, int asserted);
+extern uint8_t   i8251_get_status(void *priv);
+/* The modem inputs as CHAR_COM_CTS/DSR/RI/DCD bits, for a board that brings
+   them out on its own port (the PC-98 reads CI/CS/CD through port 33h). */
+extern uint32_t  i8251_get_modem_status(void *priv);
+extern void      i8251_set_status_callbacks(void *priv, void *opaque, i8251_line_cb rxrdy_cb,
+                                            i8251_line_cb txrdy_cb, i8251_line_cb txempty_cb);
 extern void      i8251_set_irq(void *priv, int irq_mask);
 extern void      i8251_set_clock(void *priv, double hz);
 
@@ -357,10 +386,24 @@ extern void      scn26x1_write(uint16_t addr, uint8_t val, void *priv);
 extern void      scn26x1_set_irq(void *priv, int irq_mask);
 
 /* ------------------------------------------------------------------------ */
+/* NEC PC-9861K RS-232C expansion board                                     */
+/* ------------------------------------------------------------------------ */
+
+/* device_add_params() word for pc9861k_device. Channel n (0 = extension
+   channel 2 on COM2, 1 = extension channel 3 on COM3) packs its interrupt
+   jumper position (0-3), its DIP-switch bit rate in units of 75 bps and
+   whether it is fitted. */
+#define PC9861K_CFG_ENABLE(n)       (1u << (24 + (n)))
+#define PC9861K_CFG_JUMPER(cfg, n)  (((cfg) >> (2 * (n))) & 3u)
+#define PC9861K_CFG_BAUD(cfg, n)    ((((cfg) >> (4 + 10 * (n))) & 0x3ffu) * 75u)
+#define PC9861K_CFG(n, jumper, baud) ((((uint32_t) (jumper) & 3u) << (2 * (n))) |                                                       ((((uint32_t) (baud) / 75u) & 0x3ffu) << (4 + 10 * (n))) |                                       PC9861K_CFG_ENABLE(n))
+
+/* ------------------------------------------------------------------------ */
 /* Device declarations                                                      */
 /* ------------------------------------------------------------------------ */
 
 extern const device_t i8251_device;
+extern const device_t pc9861k_device;
 extern const device_t ns8250_device;
 extern const device_t ns16450_device;
 extern const device_t ns16550_device;

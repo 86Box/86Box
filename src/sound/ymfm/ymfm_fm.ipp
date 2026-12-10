@@ -31,6 +31,12 @@
 namespace ymfm
 {
 
+template<typename T, typename = void>
+struct timer_flags_follow_enable : std::false_type { };
+
+template<typename T>
+struct timer_flags_follow_enable<T, std::enable_if_t<T::TIMER_FLAGS_FOLLOW_ENABLE>> : std::true_type { };
+
 //*********************************************************
 //  GLOBAL TABLE LOOKUPS
 //*********************************************************
@@ -1588,6 +1594,13 @@ void fm_engine_base<RegisterType>::engine_mode_write(uint8_t data)
 			reset_mask |= RegisterType::STATUS_TIMERB;
 		if (m_regs.reset_timer_a())
 			reset_mask |= RegisterType::STATUS_TIMERA;
+		if constexpr (timer_flags_follow_enable<RegisterType>::value)
+		{
+			if (!m_regs.enable_timer_b())
+				reset_mask |= RegisterType::STATUS_TIMERB;
+			if (!m_regs.enable_timer_a())
+				reset_mask |= RegisterType::STATUS_TIMERA;
+		}
 		set_reset_status(0, reset_mask);
 
 		// load timers; note that timer B gets a small negative adjustment because

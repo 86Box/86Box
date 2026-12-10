@@ -113,7 +113,16 @@ endif()
 # every find_package(ZLIB) (ours and the ones inside FindPNG etc.) would
 # then link libz-1.dll. Define ZLIB::ZLIB up front as the static library;
 # the zlib config and FindZLIB both leave an existing ZLIB::ZLIB alone.
+#
+# zlib before 1.4 has no config package, so FindZLIB is used instead, and it
+# would pick libz.dll.a too unless told otherwise (this runs before the .a-only
+# library suffixes are set). Drop a cached import library left by an older
+# configure, as the static archive reader supplies its own zlib import pointers.
 if(STATIC_BUILD AND MINGW)
+    set(ZLIB_USE_STATIC_LIBS ON)
+    if(ZLIB_LIBRARY_RELEASE MATCHES "\\.dll\\.a$")
+        unset(ZLIB_LIBRARY_RELEASE CACHE)
+    endif()
     find_package(ZLIB COMPONENTS static QUIET)
     if(TARGET ZLIB::ZLIBSTATIC AND NOT TARGET ZLIB::ZLIB)
         add_library(ZLIB::ZLIB INTERFACE IMPORTED)
@@ -165,6 +174,10 @@ endif()
 option(LIBASAN      "Enable compilation with the addresss sanitizer"             OFF)
 option(QT           "Use the Qt-based user interface"                            ON)
 option(SDL2         "Use SDL2 instead of SDL3"                                   OFF)
+option(SDL_UI       "SDL frontend: build the ImGui UI (status bar, later menus)" OFF)
+option(TIMING_TESTS "Build the headless CPU timing instruments and run them with ctest" OFF)
+option(RDV2X_FOUNDATION "Compile the shared Rendition Vérité research core" ON)
+option(RDV2X_REGISTER_RESEARCH_CARDS "Register Rendition Vérité PCI cards" ON)
 option(BUILD_TESTING "Build the unit test suite"                                  OFF)
 option(BUILD_BENCHMARKS "Build performance benchmarks"                            OFF)
 
@@ -183,29 +196,6 @@ if(BUILD_BENCHMARKS)
 endif()
 if(BUILD_TESTING OR BUILD_BENCHMARKS)
     add_subdirectory(tests)
-endif()
-
-# Optional sound backends, built when the platform provides them.
-if(CMAKE_SYSTEM_NAME MATCHES "^(Linux|NetBSD|OpenBSD|FreeBSD|DragonFly)$")
-    include(CheckIncludeFile)
-    check_include_file("sys/audioio.h" HAVE_SYS_AUDIOIO_H)
-    option(AUDIO4 "Use audio(4) as sound backend" ${HAVE_SYS_AUDIOIO_H})
-
-    find_package(PkgConfig QUIET)
-    set(SNDIO_DEFAULT OFF)
-    if(PkgConfig_FOUND)
-        pkg_check_modules(SNDIO_PROBE QUIET sndio)
-        if(SNDIO_PROBE_FOUND)
-            set(SNDIO_DEFAULT ON)
-        endif()
-    endif()
-    if(CMAKE_SYSTEM_NAME STREQUAL "OpenBSD")
-        set(SNDIO_DEFAULT ON)
-    endif()
-    option(SNDIO "Use sndio as sound backend" ${SNDIO_DEFAULT})
-else()
-    set(AUDIO4 OFF)
-    set(SNDIO OFF)
 endif()
 
 if(WIN32)
@@ -240,7 +230,6 @@ endif()
 #
 #                      Option         Description                                Def.  Condition     Otherwise
 #                      ------         -----------                                ----  ------------  ---------
-cmake_dependent_option(AMD_K5         "AMD K5"                                   ON    "DEV_BRANCH"  OFF)
 cmake_dependent_option(G100           "Matrox Productiva G100"                   ON    "DEV_BRANCH"  OFF)
 cmake_dependent_option(ISAMEM_RAMPAGE "AST Rampage"                              ON    "DEV_BRANCH"  OFF)
 cmake_dependent_option(ISAMEM_IAB     "Intel Above Board"                        ON    "DEV_BRANCH"  OFF)
@@ -251,6 +240,8 @@ cmake_dependent_option(SOFTMODEM      "AC'97 Softmodem"                         
 
 # Defaults to DEV_BRANCH like the options above, but can also be enabled on its own
 option(RAGE128_MAXX "ATI Rage Fury MAXX" ${DEV_BRANCH})
+
+option(RDV2X_DEBUG_MENU "Show live Rendition V2200 dynarec controls in the Qt Tools menu" OFF)
 
 # Ditto but for Qt
 if(QT)
@@ -284,9 +275,6 @@ if(QT)
 endif()
 
 # Determine the build type
-# CMake's Release configuration must also silence diagnostics, including with
-# multi-configuration generators and when the packaging RELEASE option is off.
-add_compile_definitions("$<$<CONFIG:Release>:RELEASE_BUILD>")
 set(RELEASE_BUILD   OFF)
 set(BETA_BUILD      OFF)
 set(ALPHA_BUILD     OFF)
@@ -327,6 +315,16 @@ set(CMAKE_TOP_LEVEL_PROCESSED TRUE)
 
 if(ENABLE_PC98_LOG)
     add_compile_definitions(ENABLE_PC98_LOG=1)
+endif()
+
+# The headless CPU timing instruments in src/cpu/tests. They drive the timing
+# models' codegen_timing_t entry points directly and link no emulator object,
+# so they need the recompiler's headers but not the recompiler.
+if(TIMING_TESTS)
+    if(NOT DYNAREC)
+        message(FATAL_ERROR "TIMING_TESTS needs DYNAREC: the timing models are not built without it")
+    endif()
+    enable_testing()
 endif()
 
 add_subdirectory(src)

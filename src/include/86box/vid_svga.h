@@ -60,6 +60,7 @@ typedef struct svga_t {
     uint8_t fast;
     uint8_t chain4;
     uint8_t chain2_write;
+    uint8_t chain2_page_select;
     uint8_t chain2_read;
     uint8_t ext_overscan;
     uint8_t bus_size;
@@ -332,10 +333,12 @@ typedef struct svga_t {
     void *clock_gen;
 
     /* Monitor Index */
-    uint8_t monitor_index;
 
     /* Pointer to monitor */
     monitor_t *monitor;
+
+    /* The card's bus access costs. */
+    video_timing_t timing;
 
     /* Enable LUT mapping of >= 24 bpp modes. */
     int lut_map;
@@ -443,6 +446,7 @@ void    svga_out(uint16_t addr, uint8_t val, void *priv);
 uint8_t svga_in(uint16_t addr, void *priv);
 
 svga_t *svga_get_pri(void);
+int     svga_text_mode(uint32_t *base);
 void    svga_set_override(svga_t *svga, int val);
 
 void svga_set_ramdac_type(svga_t *svga, int type);
@@ -491,12 +495,18 @@ extern uint8_t bt481_ramdac_in(uint16_t addr, int rs2, void *priv, svga_t *svga)
 extern void    bt481_render_24bpp_lowres(svga_t *svga);
 extern void    bt481_render_24bpp_highres(svga_t *svga);
 extern void    bt481_recalctimings(void *priv, svga_t *svga);
+extern void    bt481_ramdac_set_6_8(void *priv, svga_t *svga, int high);
 
 extern void    bt48x_ramdac_out(uint16_t addr, int rs2, int rs3, uint8_t val, void *priv, svga_t *svga);
 extern uint8_t bt48x_ramdac_in(uint16_t addr, int rs2, int rs3, void *priv, svga_t *svga);
 extern void    bt48x_set_port_select(void *priv, int selected, svga_t *svga);
 extern void    bt48x_recalctimings(void *priv, svga_t *svga);
 extern void    bt48x_hwcursor_draw(svga_t *svga, int displine);
+extern int     bt48x_clock_doubled(const void *priv);
+extern int     bt48x_interlaced(const void *priv);
+extern int     bt48x_clut_bypass(const void *priv);
+extern int     bt48x_clut_contiguous(const void *priv);
+extern int     bt48x_rgb565(const void *priv);
 
 extern void    ibm_rgb528_ramdac_out(uint16_t addr, int rs2, uint8_t val, void *priv, svga_t *svga);
 extern uint8_t ibm_rgb528_ramdac_in(uint16_t addr, int rs2, void *priv, svga_t *svga);
@@ -585,6 +595,7 @@ extern const device_t ibm_rgb528_ramdac_device;
 extern const device_t ch9201_device;
 extern const device_t ch9204_device;
 extern const device_t ics1494m_540_device;
+extern const device_t ics2494m_256_device;
 extern const device_t ics2494an_304_device;
 extern const device_t ics2494an_305_device;
 extern const device_t ics2494an_318_device;

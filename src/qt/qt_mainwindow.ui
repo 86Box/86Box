@@ -151,7 +151,9 @@
     <addaction name="actionBegin_trace"/>
     <addaction name="actionEnd_trace"/>
     <addaction name="separator"/>
+    <addaction name="actionPCI_devices"/>
     <addaction name="actionMCA_devices"/>
+    <addaction name="actionEISA_devices"/>
     <addaction name="actionMemory_viewer"/>
     <addaction name="separator"/>
     <addaction name="actionOpen_printer_tray"/>
@@ -232,6 +234,12 @@
     </widget>
     <addaction name="actionHide_tool_bar"/>
     <addaction name="actionHide_status_bar"/>
+    <widget class="QMenu" name="menuMain_monitor">
+     <property name="title">
+      <string>Main window monitor</string>
+     </property>
+    </widget>
+    <addaction name="menuMain_monitor"/>
     <addaction name="actionShow_non_primary_monitors"/>
     <addaction name="separator"/>
     <addaction name="actionResizable_window"/>
@@ -901,9 +909,19 @@
     <number>2</number>
    </property>
   </action>
+  <action name="actionPCI_devices">
+   <property name="text">
+    <string>&amp;PCI devices…</string>
+   </property>
+  </action>
   <action name="actionMCA_devices">
    <property name="text">
     <string>&amp;MCA devices…</string>
+   </property>
+  </action>
+  <action name="actionEISA_devices">
+   <property name="text">
+    <string>&amp;EISA devices…</string>
    </property>
   </action>
   <action name="actionMemory_viewer">

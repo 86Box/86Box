@@ -1,0 +1,154 @@
+k5fp -- AMD-K5 floating-point harness, fourth disk
+results -> K5FP.TXT
+CPUID.1 EAX 00000514  EDX 000021BF
+handler self-test  UD 1/06 1/0D   (must read 1/06 1/0D)
+FINIT control word  037F   (must read 037F: 64-bit precision, all masked)
+=== 0. forms SDG table 2-3 does document, as the anchor ===
+These must land where the table says. The rest of the disk is only as good as this section.
+measurement            param ins        c1        c2   cycles
+NOP                        0   4         92       220     0.50
+ADD r32,r32 chain          0   4        106       362     1.00
+IMUL r32,r32 chain         0   4        173       941     3.00
+FADD st0,st1 chain         0   4        174       942     3.00
+FADD st(i),st0 ind         0   4        112       368     1.00
+FMUL st0,st1 chain         0   4        174       942     3.00
+FMUL st(i),st0 ind         0   4        112       368     1.00
+FSUB st0,st1 chain         0   4        175       943     3.00
+FXCH st1                   0   4        110       366     1.00
+FABS                       0   4        142       654     2.00
+FTST                       0   4        111       367     1.00
+FCOM st1                   0   4        111       367     1.00
+FNOP                       0   4        139       651     2.00
+FWAIT                      0   4         92       220     0.50
+FADD real_32               0   4        174       942     3.00
+FADD real_64               0   4        174       942     3.00
+FMUL real_32               0   4        174       942     3.00
+FMUL real_64               0   4        174       942     3.00
+FLD st1 + FSTP             0   1         94       222     2.00
+FLD real_32 + FSTP         0   1         98       290     3.00
+FLD real_64 + FSTP         0   1        106       362     4.00
+FLD real_80 + FSTP         0   1        122       506     6.00
+=== 1. the divide, at each precision the control word offers ===
+param is the PC field in bits: 24, 53 or 64. Table 2-3 has no divide of any kind.
+measurement            param ins        c1        c2   cycles
+FDIV/FDIVR periodic       24   4       2435     21251    73.50
+FDIV/FDIVR periodic       53   4       2507     21899    75.75
+FDIV/FDIVR periodic       64   4       2515     21971    76.00
+FDIV one over one         24   4       2383     20792    71.91
+FDIV one over one         53   4       2403     20969    72.52
+FDIV one over one         64   4       2409     21009    72.65
+FLD + FDIVP               24   1        652      5284    72.37
+FLD + FDIVP               53   1        662      5416    74.28
+FLD + FDIVP               64   1        673      5429    74.31
+FDIV real_64 +ld/st       24   1        842      6922    95.00
+FDIV real_64 +ld/st       53   1        842      6922    95.00
+FDIV real_64 +ld/st       64   1        842      6922    95.00
+  ld/st only (64)         24   1        258      1698    22.50
+  ld/st only (64)         53   1        258      1698    22.50
+  ld/st only (64)         64   1        258      1698    22.50
+FDIV real_32 +ld/st       24   1        693      5557    76.00
+FDIV real_32 +ld/st       53   1        693      5557    76.00
+FDIV real_32 +ld/st       64   1        693      5557    76.00
+  ld/st only (32)         24   1        114       370     4.00
+  ld/st only (32)         53   1        114       370     4.00
+  ld/st only (32)         64   1        114       370     4.00
+FIDIV int_32 +ld/st       24   1        866      7138    98.00
+FIDIV int_32 +ld/st       53   1        866      7138    98.00
+FIDIV int_32 +ld/st       64   1        866      7138    98.00
+FSQRT +ld/st              24   1        817      6705    92.00
+FSQRT +ld/st              53   1        817      6705    92.00
+FSQRT +ld/st              64   1        817      6705    92.00
+=== 2. how much of a divide is recoverable ===
+One FDIV, then param independent ALU ops. Flat means the work hid under the divide.
+measurement            param ins        c1        c2   cycles
+FDIV + n INC               0   1        699      5627    77.00
+FDIV + n INC               1   1        699      5627    77.00
+FDIV + n INC               2   1        700      5628    77.00
+FDIV + n INC               4   1        700      5628    77.00
+FDIV + n INC               8   1        701      5629    77.00
+FDIV + n INC              16   1        764      6204    85.00
+FDIV + n INC              24   1        828      6780    93.00
+FDIV + n INC              32   1        892      7356   101.00
+FDIV + n INC              40   1        956      7932   109.00
+FDIV + n INC              48   1       1020      8508   117.00
+FDIV + n INC              64   1       1148      9660   133.00
+FDIV + n INC              80   1       1276     10812   149.00
+FDIV + n INC              96   1       1404     11964   165.00
+FDIV + n NOP               0   1        699      5627    77.00
+FDIV + n NOP               8   1        701      5629    77.00
+FDIV + n NOP              16   1        732      5916    81.00
+FDIV + n NOP              32   1        796      6492    89.00
+FDIV + n NOP              48   1        860      7068    97.00
+FDIV + n NOP              64   1        924      7644   105.00
+FDIV + n NOP              96   1       1052      8796   121.00
+=== 3. float to int and back ===
+The reload-only rows are the control: subtract them to get the conversion alone.
+measurement            param ins        c1        c2   cycles
+FLD real_64 + FSTP         0   1        106       362     4.00
+FIST int_32                0   1        169       937    12.00
+FLD + FISTP int_32         0   1        168       936    12.00
+FLD + FISTP int_16         0   1        168       936    12.00
+FLD + FISTP int_64         0   1        249      1689    22.50
+FILD int_16 + FSTP         0   1        115       435     5.00
+FILD int_32 + FSTP         0   1        115       435     5.00
+FILD int_64 + FSTP         0   1        116       436     5.00
+ftol: FLD/FISTP/MOV        0   1        138       650     8.00
+FST real_32                0   4        453      3525    12.00
+FST real_64                0   4        787      6547    22.50
+FLD + FSTP real_80         0   1        401      3089    42.00
+=== 4. control word, status word and stack housekeeping ===
+None of these is in table 2-3 except FNOP and FDECSTP.
+measurement            param ins        c1        c2   cycles
+FLDCW                      0   4        235      1515     5.00
+FNSTCW m16                 0   4        205      1229     4.00
+FNSTSW AX                  0   4        236      1516     5.00
+FNSTSW m16                 0   4        237      1517     5.00
+FCOM+FNSTSW+SAHF           0   1        142       654     8.00
+FNCLEX                     0   4        428      3244    11.00
+FNINIT                     0   4        875      7275    25.00
+FFREE st7                  0   4        395      2955    10.00
+FINCSTP                    0   4        494      3822    13.00
+FDECSTP                    0   4        139       651     2.00
+FINCSTP+FDECSTP            0   4        318      2238     7.50
+=== 5. transcendentals, none of them in table 2-3 ===
+Each row is load, operate, store. Its reload-only control is the row above the group.
+measurement            param ins        c1        c2   cycles
+  ld/st only (64)          0   1        249      1689    22.50
+F2XM1 +ld/st               0   1       2832     24912   345.00
+FYL2X +ld/st               0   1       3033     26713   370.00
+FYL2XP1 +ld/st             0   1       3401     30025   416.00
+FPATAN +ld/st              0   1       3081     27145   376.00
+FPTAN +ld/st               0   1       3635     32147   445.50
+FSIN +ld/st                0   1       2696     23688   328.00
+FCOS +ld/st                0   1       2736     24048   333.00
+FSINCOS +ld/st             0   1       3288     29016   402.00
+FPREM +ld/st               0   1        988      8284   114.00
+FPREM1 +ld/st              0   1        988      8284   114.00
+FRNDINT +ld/st             0   1        296      2088    28.00
+FSCALE +ld/st              0   1        283      1947    26.00
+FXTRACT +ld/st             0   1        491      3851    52.50
+FXAM                       0   4        107       363     1.00
+=== 6. the constant loads ===
+measurement            param ins        c1        c2   cycles
+FLD1 + FSTP                0   1        107       363     4.00
+FLDZ + FSTP                0   1        107       363     4.00
+FLDPI + FSTP               0   1        107       363     4.00
+FLDL2E + FSTP              0   1        107       363     4.00
+FLDL2T + FSTP              0   1        107       363     4.00
+FLDLG2 + FSTP              0   1        107       363     4.00
+FLDLN2 + FSTP              0   1        107       363     4.00
+=== 7. whole-state save and restore ===
+measurement            param ins        c1        c2   cycles
+FNSAVE + FRSTOR            0   1       1864     16200   224.00
+FNSTENV + FLDENV           0   1       1048      8856   122.00
+FNSAVE/FRSTOR x2           0   2       3656     32328   224.00
+=== 8. what FXCH costs in a stream that is FPU-bound ===
+Table 2-3 puts FXCH on the BRANCH unit at one ROP, so it should be nearly free beside FADD.
+measurement            param ins        c1        c2   cycles
+FADD chain, no FXCH        0   4        174       942     3.00
+FADD chain + FXCH          0   4        127       512     1.50
+FMUL chain + FXCH          0   4        127       511     1.50
+=== SUMMARY ===
+CPUID.1 EAX 00000514  EDX 000021BF
+Read this beside disk 1 section 8. Section 0 here repeats it, and the two must agree.
+done.

@@ -268,7 +268,7 @@ rage128_lfb_readb(uint32_t addr, void *priv)
         rage128_gpu_cpu_access(dev, addr, 1, 0);
     if (t0)
         t2 = rage128_now_ns();
-    cycles -= dev->svga.monitor->mon_video_timing_read_b;
+    cycles -= video_timing_get(&dev->svga.timing)->read_b;
     v = dev->svga.vram[addr];
     if (t0)
         rage128_lfbt_leave(dev, t0, t1, t2, rage128_now_ns());
@@ -276,15 +276,16 @@ rage128_lfb_readb(uint32_t addr, void *priv)
 }
 
 /* Bus cost of a len-byte aperture read; with a constant len it compiles
-   to one field load. */
+   to a field load after the speed check. */
 static inline __attribute__((always_inline)) int
 rage128_lfb_read_timing(const rage128_t *dev, uint32_t len)
 {
-    const monitor_t *mon = dev->svga.monitor;
+    /* The card's timing refreshes in place after a CPU speed change. */
+    const video_timing_t *t = video_timing_get(&dev->svga.timing);
 
-    return (len == 4) ? mon->mon_video_timing_read_l
-        : (len == 2)  ? mon->mon_video_timing_read_w
-                      : mon->mon_video_timing_read_b;
+    return (len == 4) ? t->read_l
+        : (len == 2)  ? t->read_w
+                      : t->read_b;
 }
 
 /* Bus cost of a len-byte aperture write, the write-side twin of the
@@ -292,11 +293,12 @@ rage128_lfb_read_timing(const rage128_t *dev, uint32_t len)
 static inline __attribute__((always_inline)) int
 rage128_lfb_write_timing(const rage128_t *dev, uint32_t len)
 {
-    const monitor_t *mon = dev->svga.monitor;
+    /* The card's timing refreshes in place after a CPU speed change. */
+    const video_timing_t *t = video_timing_get(&dev->svga.timing);
 
-    return (len == 4) ? mon->mon_video_timing_write_l
-        : (len == 2)  ? mon->mon_video_timing_write_w
-                      : mon->mon_video_timing_write_b;
+    return (len == 4) ? t->write_l
+        : (len == 2)  ? t->write_w
+                      : t->write_b;
 }
 
 /* Word and dword aperture access, one body per direction. The
@@ -387,7 +389,7 @@ rage128_lfb_writeb(uint32_t addr, uint8_t val, void *priv)
         rage128_gpu_cpu_access(dev, addr, 1, 1);
     if (t0)
         t2 = rage128_now_ns();
-    cycles -= svga->monitor->mon_video_timing_write_b;
+    cycles -= video_timing_get(&svga->timing)->write_b;
     svga->vram[addr]              = val;
     svga->changedvram[addr >> 12] = svga->monitor->mon_changeframecount;
     r128_vram_hnew(dev, addr, 1);
@@ -438,7 +440,12 @@ rage128_lfb_write_full(uint32_t addr, uint32_t val, void *priv, uint32_t len)
         *(uint16_t *) &svga->vram[addr] = (uint16_t) val;
     else
         *(uint32_t *) &svga->vram[addr] = val;
+    /* A store that crosses a 4 KB page changes both pages, and the
+       display redraws a line only where its pages are marked, so the
+       page of the last byte is marked too. */
     svga->changedvram[addr >> 12] = svga->monitor->mon_changeframecount;
+    svga->changedvram[((addr + len - 1u) & dev->vram_mask) >> 12]
+        = svga->monitor->mon_changeframecount;
     r128_vram_hnew(dev, addr, len);
     if (t0)
         rage128_lfbt_leave(dev, t0, t1, t2, rage128_now_ns());
@@ -523,12 +530,19 @@ rage128_lfb_writel(uint32_t addr, uint32_t val, void *priv)
 /* Byte-swapped views of the framebuffer aperture, selected by
    CONFIG_CNTL.APER_0_ENDIAN: 1 is "16 bpp swapping", 2 is "32 bpp
    swapping" (RRG: CONFIG_CNTL, p. 3-10 / PDF 28, which gives no more
-   detail). The swap is modeled as a byte address permutation that holds
-   for every access width: aperture byte n is card byte n ^ 1 in 16 bpp
-   mode and n ^ 3 in 32 bpp mode. An access aligned within one 16- or
-   32-bit unit is one stored access plus a byte reverse; a misaligned one
-   is split into narrower pieces. These handlers are installed only while
-   a swap is selected, so the unswapped handlers carry no mode test. */
+   detail). Driver use implies the swap reverses the bytes of each 16- or
+   32-bit unit: the X.Org driver selects the 16 or 32 bpp swap by depth on
+   big-endian hosts (xf86-video-r128 r128_crtc.c R128InitCrtcRegisters)
+   and writes the cursor's byte data through the aperture pre-swapped, a
+   byte swap of each 16-bit unit or a byte reverse of each 32-bit unit, so
+   the aperture swap cancels it (xf86-video-r128 r128_cursor.c
+   r128_crtc_load_cursor_image, r128_accel.c R128CopySwap). Here that is a
+   byte address permutation that holds for every access width: aperture
+   byte n is card byte n ^ 1 in 16 bpp mode and n ^ 3 in 32 bpp mode. An
+   access aligned within one 16- or 32-bit unit is one stored access plus
+   a byte reverse; a misaligned one is split into narrower pieces. These
+   handlers are installed only while a swap is selected, so the unswapped
+   handlers carry no mode test. */
 static uint8_t
 rage128_lfb_readb_sw16(uint32_t addr, void *priv)
 {
@@ -979,7 +993,7 @@ rage128_reg_read32(rage128_t *dev, uint32_t off)
         uint32_t bin = off;
 
         if (off == RAGE128_MM_DATA && !(dev->mm_index & RAGE128_MM_INDEX_MM_APER))
-            bin = dev->mm_index & 0x3ffc;
+            bin = dev->mm_index & RAGE128_MM_INDEX_REG_MASK;
         if (bin == RAGE128_PM4_BUFFER_DL_RPTR || bin == RAGE128_PM4_BUFFER_DL_WPTR
             || bin == RAGE128_GUI_STAT)
             dev->tel_polls++;
@@ -1011,11 +1025,12 @@ rage128_reg_read32(rage128_t *dev, uint32_t off)
                     rage128_gpu_cpu_barrier(dev, a, 4, 0);
                 return *(uint32_t *) &dev->svga.vram[a];
             }
-            /* Otherwise MM_DATA reads the register at MM_ADDR; MM_DATA
-               pointing at itself reads 0. */
-            if ((dev->mm_index & 0x3ffc) == RAGE128_MM_DATA)
+            /* Otherwise MM_DATA reads the register at MM_ADDR, which
+               wraps at the 8 KB register aperture; MM_DATA pointing at
+               itself reads 0. */
+            if ((dev->mm_index & RAGE128_MM_INDEX_REG_MASK) == RAGE128_MM_DATA)
                 return 0x00000000;
-            return rage128_reg_read32(dev, dev->mm_index);
+            return rage128_reg_read32(dev, dev->mm_index & RAGE128_MM_INDEX_REG_MASK);
         case RAGE128_BIOS_0_SCRATCH:
         case RAGE128_BIOS_1_SCRATCH:
         case RAGE128_BIOS_2_SCRATCH:
@@ -1471,9 +1486,9 @@ rage128_reg_write(rage128_t *dev, uint32_t off, uint32_t val, uint32_t mask)
             }
             /* Register mode is not recorded here: the indexed write
                records itself, and a replay of both would apply it twice. */
-            if ((dev->mm_index & 0x3ffc) == RAGE128_MM_DATA)
+            if ((dev->mm_index & RAGE128_MM_INDEX_REG_MASK) == RAGE128_MM_DATA)
                 return;
-            rage128_reg_write(dev, dev->mm_index, val, mask);
+            rage128_reg_write(dev, dev->mm_index & RAGE128_MM_INDEX_REG_MASK, val, mask);
             return;
         case RAGE128_BIOS_0_SCRATCH:
         case RAGE128_BIOS_1_SCRATCH:
@@ -1892,9 +1907,9 @@ rage128_reg_poke(rage128_t *dev, uint32_t off, uint32_t val)
 /* BAR2 is 16 KB and holds two identical 8 KB register apertures (RRG:
    Description of Mapped Memory Apertures, p. 2-5 / PDF 15; RRG:
    CONFIG_REG_APER_SIZE, p. 3-202 / PDF 220), so bit 13 of the BAR offset
-   selects a copy, not a register. The fold is done here rather than in
-   rage128_reg_read32 and rage128_reg_write because those also take
-   MM_INDEX addresses, which are register offsets, not BAR offsets. */
+   selects a copy, not a register. The fold is done here, on the BAR
+   offset; an indexed register address through MM_INDEX takes the same
+   8 KB wrap where MM_DATA is decoded. */
 #define RAGE128_REG_OFF(dev, addr) (((addr) - (dev)->mmio_base) & RAGE128_REG_APER_MASK)
 
 static uint8_t
@@ -1907,7 +1922,7 @@ rage128_mmio_readb(uint32_t addr, void *priv)
 
     if (dev->mmio_prof)
         dev->mmr_win_ns += rage128_now_ns() - t0;
-    cycles -= dev->svga.monitor->mon_video_timing_read_b;
+    cycles -= video_timing_get(&dev->svga.timing)->read_b;
     return r;
 }
 
@@ -1921,7 +1936,7 @@ rage128_mmio_readw(uint32_t addr, void *priv)
 
     if (dev->mmio_prof)
         dev->mmr_win_ns += rage128_now_ns() - t0;
-    cycles -= dev->svga.monitor->mon_video_timing_read_w;
+    cycles -= video_timing_get(&dev->svga.timing)->read_w;
     return r;
 }
 
@@ -1934,7 +1949,7 @@ rage128_mmio_readl(uint32_t addr, void *priv)
 
     if (dev->mmio_prof)
         dev->mmr_win_ns += rage128_now_ns() - t0;
-    cycles -= dev->svga.monitor->mon_video_timing_read_l;
+    cycles -= video_timing_get(&dev->svga.timing)->read_l;
     return r;
 }
 
@@ -2257,9 +2272,14 @@ rage128_pci_read_reg(int addr, const rage128_t *dev)
         case PCI_REG_STATUS_L:
             /* CAP_LIST, PCI_66_EN and FAST_BACK_CAPABLE, all read-only
                with default 1 (RRG: STATUS, pp. 3-3-3-4 / PDF 21-22). The
-               guide does not describe PCI_66_EN; the device clears it on
-               the PCI board, modeled as a 33 MHz part, and keeps the
-               default on the AGP board. */
+               guide does not describe PCI_66_EN. ATI's errata for the
+               Rage 128 GL and VR lists the 66 MHz capability bit reading
+               1 in 33 MHz PCI implementations as a defect of the A13
+               engineering sample, fixed in the A21 (Rage 128 Rev A13
+               Errata & Branding, ER_R4B1, item 6). It does not say how
+               the fixed chip sets the bit, so clearing it on the PCI
+               board, a 33 MHz part, and keeping the default on the AGP
+               board is modeled. */
             if (dev->is_agp)
                 return PCI_STATUS_L_CAPAB | PCI_STATUS_L_66MHZ | PCI_STATUS_L_FAST_B2B;
             return PCI_STATUS_L_CAPAB | PCI_STATUS_L_FAST_B2B;
@@ -2675,20 +2695,37 @@ rage128_reset(void *priv)
        in MEM_ADDR_MAPPING [3:0], and MEM_BUS_WIDTH [8], 0 for 64 bits
        and 1 for 128 (RRG: MEM_ADDR_CONFIG, pp. 3-75-3-76 / PDF 93-94).
        The guide's default is 0; the device uses a board-specific reset
-       value instead, because the video BIOS POST is observed to change
-       only MEM_BUS_WIDTH, and the Windows 2000 miniport looks the POSTed
-       value up in its geometry tables (RE: ati2mtaa.sys @408d0, with a
-       second table at 40a00). With no matching row it sizes memory as 0
-       and Windows 2000 falls back to VGA.
+       value instead, because the AGP board's video BIOS POST is
+       observed to change only MEM_BUS_WIDTH, and the Windows 2000
+       miniport looks the POSTed value up in its geometry tables (RE:
+       ati2mtaa.sys @408d0, with a second table at 40a00). With no
+       matching row it sizes memory as 0 and Windows 2000 falls back to
+       VGA.
        AGP board, 128-bit, 32 MB: 0x0003012c, the top row of the 128-bit
        table. AGP board with 16 MB: the guide's default, 0.
-       PCI board (XPERT 128), 64-bit: 0x0002002c, the 64-bit row that
-       holds for both 16 MB and 32 MB; its video BIOS clears bit 8, which
-       is already 0. */
+       PCI board (XPERT 128), 128-bit: the value its video BIOS memory
+       sizer leaves. The sizer sets MEM_BUS_WIDTH, then tries a fixed
+       list of geometries, the first four of them for 32 MB, each with
+       MEM_BUS_WIDTH set, and keeps the first one whose pattern test
+       passes (RE: Rage128gl_xpert128pci_zerostate.VBI @c000:7df2, list
+       at 7f1c). Which row passes depends on the memory fitted; against
+       the modeled linear memory it is the first row, 0x0003012c, for
+       32 MB and the first 16 MB row, 0x00020102, for 16 MB, both rows of
+       the miniport's 128-bit table. This ROM image, a copy taken after
+       power-on, is observed not to run the sizer (MEM_ADDR_CONFIG keeps
+       its reset value through POST), so the modeled reset value stands
+       in for what the sizer would leave. The open-source X driver also
+       treats this chip as 128-bit SDR SGRAM (xf86-video-r128 r128_driver.c
+       R128PreInitConfig). The Windows 98 driver turns
+       MEM_BUS_WIDTH and the memory type in MEM_CNTL into the memory
+       cycles one display fetch costs, which its bandwidth and display
+       FIFO calculations use (RE: ati2i9aa.dll @1068:510e). With the bit
+       clear it is observed to set 1920x1200 at 32 bpp with a 1600-wide
+       CRTC, while 16 bpp gets the full width. */
     if (dev->is_agp)
         dev->mem_addr_config = (dev->vram_size == 0x02000000) ? 0x0003012c : 0x00000000;
     else
-        dev->mem_addr_config = 0x0002002c;
+        dev->mem_addr_config = (dev->vram_size == 0x02000000) ? 0x0003012c : 0x00020102;
     dev->mem_intf_cntl      = 0x00000000;
     dev->mem_str_cntl       = 0x00000000;
     dev->mem_init_lat_timer = RAGE128_MEM_INIT_LAT_DEFAULT;
@@ -2783,7 +2820,7 @@ rage128_chip_init(const device_t *info, const rage128_chip_cfg_t *cfg)
     }
     dev->vram_mask = dev->vram_size - 1;
 
-    video_inform(VIDEO_FLAG_TYPE_SPECIAL, dev->is_agp ? &timing_rage128_agp : &timing_rage128);
+    video_inform_card(&svga->timing, dev->is_agp ? &timing_rage128_agp : &timing_rage128, VIDEO_FLAG_TYPE_SPECIAL, video_monitor_pending);
 
     svga_init(info, svga, dev, dev->vram_size,
               rage128_recalctimings,

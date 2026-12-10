@@ -197,6 +197,8 @@ public:
 	uint32_t timer_b_value() const              { return byte(0x26, 0, 8); }
 	uint32_t csm() const                        { return (byte(0x27, 6, 2) == 2); }
 	uint32_t multi_freq() const                 { return (byte(0x27, 6, 2) != 0); }
+	// the OPN status flags only stay set while their timer is enabled
+	static constexpr bool TIMER_FLAGS_FOLLOW_ENABLE = true;
 	uint32_t reset_timer_b() const              { return byte(0x27, 5, 1); }
 	uint32_t reset_timer_a() const              { return byte(0x27, 4, 1); }
 	uint32_t enable_timer_b() const             { return byte(0x27, 3, 1); }

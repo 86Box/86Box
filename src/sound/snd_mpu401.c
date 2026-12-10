@@ -335,41 +335,28 @@ MPU401_Reset(mpu_t *mpu)
     }
 
     /* Clear MIDI buffers, terminate notes. */
-    midi_clear_buffer();
+    if (mpu->tx_cb == NULL) {
+        midi_clear_buffer();
 
-    for (i = 0xb0; i <= 0xbf; i++) {
-        midi_raw_out_byte(i);
-        midi_raw_out_byte(0x7b);
-        midi_raw_out_byte(0);
+        for (i = 0xb0; i <= 0xbf; i++) {
+            midi_raw_out_byte(i);
+            midi_raw_out_byte(0x7b);
+            midi_raw_out_byte(0);
+        }
     }
 }
 
 static uint8_t
 MPU401_ReadStatus(mpu_t *mpu)
 {
-    uint8_t ret = 0x00;
+    uint8_t ret = 0x3f & ~mpu->status_clear;
 
-    if (mpu->state.cmd_pending)
-        ret = STATUS_OUTPUT_NOT_READY;
     if (!mpu->queue_used)
-        ret = STATUS_INPUT_NOT_READY;
-
-    ret |= 0x3f;
+        ret |= STATUS_INPUT_NOT_READY;
+    if (mpu->tx_ready_cb && !mpu->tx_ready_cb(mpu->tx_priv))
+        ret |= STATUS_OUTPUT_NOT_READY;
 
     return ret;
-}
-
-static void
-MPU401_ResetDone(void *priv)
-{
-    mpu_t *mpu = (mpu_t *) priv;
-
-    mpu->state.reset = 0;
-
-    if (mpu->state.cmd_pending) {
-        MPU401_WriteCommand(mpu, mpu->state.cmd_pending - 1);
-        mpu->state.cmd_pending = 0;
-    }
 }
 
 static void
@@ -380,9 +367,6 @@ MPU401_WriteCommand(mpu_t *mpu, uint8_t val)
     uint8_t was_uart;
     uint8_t recmsg[3];
 
-    if (mpu->state.reset)
-        mpu->state.cmd_pending = val + 1;
-
     /* The only command recognized in UART mode is 0xFF: Reset and return to Intelligent mode. */
     if ((val != 0xff) && (mpu->mode == M_UART))
         return;
@@ -390,6 +374,21 @@ MPU401_WriteCommand(mpu_t *mpu, uint8_t val)
     /* In Intelligent mode, UART-only variants of the MPU-401 only support commands 0x3F and 0xFF. */
     if (!mpu->intelligent && (val != 0x3f) && (val != 0xff))
         return;
+
+    /* Every command runs once, immediately; there is no reset busy time.
+       This matches Roland's MPU-401 firmware (v1.5A, 6801 mask ROM,
+       verified by disassembly): it takes each host byte from its single
+       input latch once, posts the ACK before running the command, and
+       returns no ACK for a reset out of UART mode (also Technical Reference
+       Manual 1.5, p. 22). No firmware path runs a command twice.
+
+       The old DOSBox-derived busy window ran a command written during it
+       immediately and then again when the window ended. The Windows 2000
+       MPU-401 miniport's stop sends FFh in UART mode shortly after its
+       previous reset; the repeat ran in Intelligent mode and queued an ACK
+       nobody read, and with the device's I/O turned off next, its IRQ
+       (shared with ACPI and USB on the ASUS CUBX) stayed asserted for
+       good. */
 
     /* Hack: Enable midi through after the first mpu401 command is written. */
     mpu->midi_thru = 1;
@@ -702,9 +701,7 @@ MPU401_WriteCommand(mpu_t *mpu, uint8_t val)
                 break;
             case 0xff: /* Reset MPU-401 */
                 mpu401_log("MPU-401: Reset %X\n", val);
-                timer_set_delay_u64(&mpu->mpu401_reset_callback, MPU401_RESETBUSY * 33LL * TIMER_USEC);
-                mpu->state.reset = 1;
-                was_uart         = (mpu->mode == M_UART);
+                was_uart = (mpu->mode == M_UART);
                 MPU401_Reset(mpu);
                 if (was_uart)
                     return;
@@ -805,9 +802,13 @@ MPU401_WriteData(mpu_t *mpu, uint8_t val)
     static unsigned int posd;
 
     if (!mpu->intelligent || (mpu->mode == M_UART)) {
-        midi_raw_out_byte(val);
-        if (val == 0xff)
-            midi_reset();
+        if (mpu->tx_cb != NULL) {
+            mpu->tx_cb(mpu->tx_priv, val);
+        } else {
+            midi_raw_out_byte(val);
+            if (val == 0xff)
+                midi_reset();
+        }
         return;
     }
 
@@ -1680,6 +1681,22 @@ mpu401_setirq(mpu_t *mpu, int irq)
 }
 
 void
+mpu401_set_tx_cb(mpu_t *mpu, void (*tx_cb)(void *priv, uint8_t val), int (*tx_ready_cb)(void *priv), void *priv)
+{
+    mpu->tx_cb       = tx_cb;
+    mpu->tx_ready_cb = tx_ready_cb;
+    mpu->tx_priv     = priv;
+}
+
+/* Clones differ in what the unused status bits (0-5) read as; the
+   default is all ones. */
+void
+mpu401_set_status_clear(mpu_t *mpu, uint8_t mask)
+{
+    mpu->status_clear = mask & 0x3f;
+}
+
+void
 mpu401_change_addr(mpu_t *mpu, uint16_t addr)
 {
     if (mpu == NULL)
@@ -1707,17 +1724,17 @@ mpu401_init(mpu_t *mpu, uint16_t addr, int irq, int mode, int receive_input)
     MPU-401 starting in intelligent mode = Full MPU-401 intelligent mode capability;
     MPU-401 starting in UART mode = Reduced MPU-401 intelligent mode capability seen on the Sound Blaster 16/AWE32,
                     only supporting commands 3F (set UART mode) and FF (reset). */
-    mpu->intelligent = (mode == M_INTELLIGENT) ? 1 : 0;
+    mpu->intelligent = ((mode & ~M_PC98) == M_INTELLIGENT) ? 1 : 0;
     mpu401_log("Starting as %s (mode is %s)\n", mpu->intelligent ? "INTELLIGENT" : "UART", (mode == M_INTELLIGENT) ? "INTELLIGENT" : "UART");
 
     if (mpu->addr)
         io_sethandler(mpu->addr, 2,
                       mpu401_read, NULL, NULL, mpu401_write, NULL, NULL, mpu);
-    io_sethandler(0x2A20, 16,
-                  NULL, NULL, NULL, imf_write, NULL, NULL, mpu);
+    if (!(mode & M_PC98))
+        io_sethandler(0x2A20, 16,
+                      NULL, NULL, NULL, imf_write, NULL, NULL, mpu);
     timer_add(&mpu->mpu401_event_callback, MPU401_Event, mpu, 0);
     timer_add(&mpu->mpu401_eoi_callback, MPU401_EOIHandler, mpu, 0);
-    timer_add(&mpu->mpu401_reset_callback, MPU401_ResetDone, mpu, 0);
 
     MPU401_Reset(mpu);
 
@@ -1840,15 +1857,18 @@ mpu401_pc98_write(uint16_t port, uint8_t value, void *priv)
     mpu401_write((port >> 1) & 1, value, priv);
 }
 
+void
+mpu401_reset(mpu_t *mpu)
+{
+    timer_disable(&mpu->mpu401_eoi_callback);
+    MPU401_ClrQueue(mpu);
+    MPU401_Reset(mpu);
+}
+
 static void
 mpu401_pc98_reset(void *priv)
 {
-    mpu_t *mpu = priv;
-    timer_disable(&mpu->mpu401_eoi_callback);
-    timer_disable(&mpu->mpu401_reset_callback);
-    mpu->state.reset = mpu->state.cmd_pending = 0;
-    MPU401_ClrQueue(mpu);
-    MPU401_Reset(mpu);
+    mpu401_reset((mpu_t *) priv);
 }
 
 static void *
@@ -1875,7 +1895,6 @@ mpu401_pc98_close(void *priv)
     mpu_t *mpu = priv;
     timer_disable(&mpu->mpu401_event_callback);
     timer_disable(&mpu->mpu401_eoi_callback);
-    timer_disable(&mpu->mpu401_reset_callback);
     MPU401_UpdateIRQ(mpu, 0);
     midi_in_handler(0, MPU401_InputMsg, MPU401_InputSysex, MPU401_InputQueueRemain, mpu);
     for (unsigned reg = 0; reg < 2; reg++)

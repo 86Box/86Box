@@ -73,7 +73,7 @@
            </widget>
           </item>
           <item row="0" column="1">
-           <widget class="QComboBox" name="comboBoxVideo">
+           <widget class="EditableElidingComboBox" name="comboBoxVideo">
             <property name="sizePolicy">
              <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
               <horstretch>0</horstretch>
@@ -81,7 +81,10 @@
              </sizepolicy>
             </property>
             <property name="sizeAdjustPolicy">
-             <enum>QComboBox::AdjustToContents</enum>
+             <enum>QComboBox::AdjustToMinimumContentsLengthWithIcon</enum>
+            </property>
+            <property name="minimumContentsLength">
+             <number>20</number>
             </property>
             <property name="maxVisibleItems">
              <number>30</number>
@@ -115,7 +118,7 @@
            </widget>
           </item>
           <item row="1" column="1">
-           <widget class="QComboBox" name="comboBoxVideoSecondary">
+           <widget class="EditableElidingComboBox" name="comboBoxVideoSecondary">
             <property name="sizePolicy">
              <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
               <horstretch>0</horstretch>
@@ -123,7 +126,10 @@
              </sizepolicy>
             </property>
             <property name="sizeAdjustPolicy">
-             <enum>QComboBox::AdjustToContents</enum>
+             <enum>QComboBox::AdjustToMinimumContentsLengthWithIcon</enum>
+            </property>
+            <property name="minimumContentsLength">
+             <number>20</number>
             </property>
             <property name="maxVisibleItems">
              <number>30</number>
@@ -144,70 +150,170 @@
            </widget>
           </item>
 
-          <item row="2" column="0" colspan="2">
+          <item row="2" column="0">
+           <widget class="QLabel" name="labelVideoThird">
+            <property name="sizePolicy">
+             <sizepolicy hsizetype="Maximum" vsizetype="Preferred">
+              <horstretch>0</horstretch>
+              <verstretch>0</verstretch>
+             </sizepolicy>
+            </property>
+            <property name="text">
+             <string>Video #3:</string>
+            </property>
+           </widget>
+          </item>
+          <item row="2" column="1">
+           <widget class="QComboBox" name="comboBoxVideoThird">
+            <property name="sizePolicy">
+             <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+              <horstretch>0</horstretch>
+              <verstretch>0</verstretch>
+             </sizepolicy>
+            </property>
+            <property name="sizeAdjustPolicy">
+             <enum>QComboBox::AdjustToContents</enum>
+            </property>
+            <property name="maxVisibleItems">
+             <number>30</number>
+            </property>
+           </widget>
+          </item>
+          <item row="2" column="2">
+           <widget class="QPushButton" name="pushButtonConfigureVideoThird">
+            <property name="sizePolicy">
+             <sizepolicy hsizetype="Minimum" vsizetype="Fixed">
+              <horstretch>0</horstretch>
+              <verstretch>0</verstretch>
+             </sizepolicy>
+            </property>
+            <property name="text">
+             <string>Configure</string>
+            </property>
+           </widget>
+          </item>
+
+          <item row="3" column="0">
+           <widget class="QLabel" name="labelVideoFourth">
+            <property name="sizePolicy">
+             <sizepolicy hsizetype="Maximum" vsizetype="Preferred">
+              <horstretch>0</horstretch>
+              <verstretch>0</verstretch>
+             </sizepolicy>
+            </property>
+            <property name="text">
+             <string>Video #4:</string>
+            </property>
+           </widget>
+          </item>
+          <item row="3" column="1">
+           <widget class="QComboBox" name="comboBoxVideoFourth">
+            <property name="sizePolicy">
+             <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+              <horstretch>0</horstretch>
+              <verstretch>0</verstretch>
+             </sizepolicy>
+            </property>
+            <property name="sizeAdjustPolicy">
+             <enum>QComboBox::AdjustToContents</enum>
+            </property>
+            <property name="maxVisibleItems">
+             <number>30</number>
+            </property>
+           </widget>
+          </item>
+          <item row="3" column="2">
+           <widget class="QPushButton" name="pushButtonConfigureVideoFourth">
+            <property name="sizePolicy">
+             <sizepolicy hsizetype="Minimum" vsizetype="Fixed">
+              <horstretch>0</horstretch>
+              <verstretch>0</verstretch>
+             </sizepolicy>
+            </property>
+            <property name="text">
+             <string>Configure</string>
+            </property>
+           </widget>
+          </item>
+
+          <item row="4" column="0" colspan="2">
            <widget class="QCheckBox" name="checkBoxVoodoo">
             <property name="text">
              <string>Voodoo 1 or 2 Graphics</string>
             </property>
            </widget>
           </item>
-          <item row="2" column="2">
+          <item row="4" column="2">
            <widget class="QPushButton" name="pushButtonConfigureVoodoo">
             <property name="text">
              <string>Configure</string>
             </property>
            </widget>
           </item>
-          <item row="3" column="0" colspan="2">
+          <item row="5" column="0" colspan="2">
            <widget class="QCheckBox" name="checkBox8514">
             <property name="text">
              <string>IBM 8514/A Graphics</string>
             </property>
            </widget>
           </item>
-          <item row="3" column="2">
+          <item row="5" column="2">
            <widget class="QPushButton" name="pushButtonConfigure8514">
             <property name="text">
              <string>Configure</string>
             </property>
            </widget>
           </item>
-          <item row="4" column="0" colspan="2">
+          <item row="6" column="0" colspan="2">
            <widget class="QCheckBox" name="checkBoxXga">
             <property name="text">
              <string>XGA Graphics</string>
             </property>
            </widget>
           </item>
-          <item row="4" column="2">
+          <item row="6" column="2">
            <widget class="QPushButton" name="pushButtonConfigureXga">
             <property name="text">
              <string>Configure</string>
             </property>
            </widget>
           </item>
-          <item row="5" column="0" colspan="2">
+          <item row="7" column="0" colspan="2">
            <widget class="QCheckBox" name="checkBoxDa2">
             <property name="text">
              <string>IBM PS/55 Display Adapter Graphics</string>
             </property>
            </widget>
           </item>
-          <item row="5" column="2">
+          <item row="7" column="2">
            <widget class="QPushButton" name="pushButtonConfigureDa2">
             <property name="text">
              <string>Configure</string>
             </property>
            </widget>
           </item>
-          <item row="6" column="0" colspan="2">
+          <item row="8" column="0" colspan="2">
+           <widget class="QCheckBox" name="checkBoxWab">
+            <property name="text">
+             <string>PC-98 Window Accelerator Board</string>
+            </property>
+           </widget>
+          </item>
+          <item row="8" column="2">
+           <widget class="QPushButton" name="pushButtonConfigureWab">
+            <property name="text">
+             <string>Configure</string>
+            </property>
+           </widget>
+          </item>
+          <item row="9" column="0" colspan="2">
            <widget class="QCheckBox" name="checkBoxPowerVR">
             <property name="text">
              <string>PowerVR PCX1/PCX2 Graphics</string>
             </property>
            </widget>
           </item>
-          <item row="6" column="2">
+          <item row="9" column="2">
            <widget class="QPushButton" name="pushButtonConfigurePowerVR">
             <property name="text">
              <string>Configure</string>
@@ -215,6 +321,137 @@
            </widget>
           </item>
 
+         </layout>
+        </widget>
+       </item>
+
+       <item>
+        <widget class="QGroupBox" name="groupBoxCaptureCard">
+         <property name="title">
+          <string>Video capture card</string>
+         </property>
+         <layout class="QHBoxLayout" name="horizontalLayoutCaptureCard" stretch="1,0">
+          <item>
+           <widget class="QComboBox" name="comboBoxCaptureCard"/>
+          </item>
+          <item>
+           <widget class="QPushButton" name="pushButtonConfigureCaptureCard">
+            <property name="text">
+             <string>Configure</string>
+            </property>
+           </widget>
+          </item>
+         </layout>
+        </widget>
+       </item>
+       <item>
+        <widget class="QGroupBox" name="groupBoxVideoInput">
+         <property name="title">
+          <string>Video input</string>
+         </property>
+         <layout class="QGridLayout" name="gridLayoutVideoInput" columnstretch="0,1">
+          <item row="0" column="0">
+           <widget class="QLabel" name="labelVideoInputMode">
+            <property name="text">
+             <string>Source:</string>
+            </property>
+           </widget>
+          </item>
+          <item row="0" column="1">
+           <widget class="QComboBox" name="comboBoxVideoInputMode"/>
+          </item>
+          <item row="1" column="0">
+           <widget class="QLabel" name="labelVideoInputStandard">
+            <property name="text">
+             <string>Field standard:</string>
+            </property>
+           </widget>
+          </item>
+          <item row="1" column="1">
+           <widget class="QComboBox" name="comboBoxVideoInputStandard"/>
+          </item>
+          <item row="2" column="0">
+           <widget class="QLabel" name="labelVideoInputRfChannel">
+            <property name="text">
+             <string>RF channel:</string>
+            </property>
+           </widget>
+          </item>
+          <item row="2" column="1">
+           <widget class="QComboBox" name="comboBoxVideoInputRfChannel">
+            <property name="toolTip">
+             <string>The channel TV tuners receive the video input on, as an RF modulator of the standard's region would output it, when no TV stations are set up.</string>
+            </property>
+           </widget>
+          </item>
+          <item row="3" column="0">
+           <widget class="QLabel" name="labelVideoInputAspect">
+            <property name="text">
+             <string>Aspect ratio:</string>
+            </property>
+           </widget>
+          </item>
+          <item row="3" column="1">
+           <widget class="QComboBox" name="comboBoxVideoInputAspect">
+            <property name="toolTip">
+             <string>How pictures from images, video files and streams are fitted into the 4:3 video frame.</string>
+            </property>
+           </widget>
+          </item>
+          <item row="4" column="0">
+           <widget class="QLabel" name="labelVideoInputImage">
+            <property name="text">
+             <string>Image file:</string>
+            </property>
+           </widget>
+          </item>
+          <item row="4" column="1">
+           <widget class="FileField" name="fileFieldVideoInputImage" native="true"/>
+          </item>
+          <item row="5" column="0">
+           <widget class="QLabel" name="labelVideoInputFile">
+            <property name="text">
+             <string>Video file:</string>
+            </property>
+           </widget>
+          </item>
+          <item row="5" column="1">
+           <widget class="FileField" name="fileFieldVideoInputFile" native="true"/>
+          </item>
+          <item row="6" column="0">
+           <widget class="QLabel" name="labelVideoInputUrl">
+            <property name="text">
+             <string>Stream URL:</string>
+            </property>
+           </widget>
+          </item>
+          <item row="6" column="1">
+           <widget class="QLineEdit" name="lineEditVideoInputUrl"/>
+          </item>
+          <item row="7" column="0">
+           <widget class="QLabel" name="labelTVStations">
+            <property name="text">
+             <string>TV stations:</string>
+            </property>
+           </widget>
+          </item>
+          <item row="7" column="1">
+           <widget class="QPushButton" name="pushButtonTVStations">
+            <property name="text">
+             <string>TV Stations…</string>
+            </property>
+           </widget>
+          </item>
+          <item row="8" column="0" colspan="2">
+           <widget class="QLabel" name="labelVideoInputStatus">
+            <property name="wordWrap">
+             <bool>true</bool>
+            </property>
+            <property name="text">
+             <string/>
+            </property>
+           </widget>
+          </item>
          </layout>
         </widget>
        </item>
@@ -442,6 +679,11 @@
 
  <customwidgets>
   <customwidget>
+   <class>EditableElidingComboBox</class>
+   <extends>QComboBox</extends>
+   <header>qt_elidingcombobox.hpp</header>
+  </customwidget>
+  <customwidget>
    <class>FileField</class>
    <extends>QWidget</extends>
    <header>qt_filefield.hpp</header>
@@ -453,6 +695,10 @@
   <tabstop>pushButtonConfigureVideo</tabstop>
   <tabstop>comboBoxVideoSecondary</tabstop>
   <tabstop>pushButtonConfigureVideoSecondary</tabstop>
+  <tabstop>comboBoxVideoThird</tabstop>
+  <tabstop>pushButtonConfigureVideoThird</tabstop>
+  <tabstop>comboBoxVideoFourth</tabstop>
+  <tabstop>pushButtonConfigureVideoFourth</tabstop>
   <tabstop>radioButtonDefault</tabstop>
   <tabstop>pushButtonExportDefault</tabstop>
   <tabstop>radioButtonCustom</tabstop>
@@ -466,6 +712,8 @@
   <tabstop>pushButtonConfigureXga</tabstop>
   <tabstop>checkBoxDa2</tabstop>
   <tabstop>pushButtonConfigureDa2</tabstop>
+  <tabstop>checkBoxWab</tabstop>
+  <tabstop>pushButtonConfigureWab</tabstop>
  </tabstops>
  <resources/>
  <connections/>

@@ -1,0 +1,7 @@
+patent,title,url,attribution,relevance,scope_warning,claim_id
+US5767856A,Pixel engine pipeline for a 3D graphics accelerator,https://patents.google.com/patent/US5767856A/en,Rendition Inc,pixel front/back stages; data cache; RISC/Pixel queue,"E2 disclosure, E1 exact shipped circuitry",RDV-EVID-015
+US5761720A,Pixel engine pipeline processor data caching mechanism,https://patents.justia.com/patent/5761720,Rendition Inc,pixel engine memory/cache access,"E2 disclosure, E1 exact shipped circuitry",RDV-EVID-015
+US5767862A,Method and apparatus for self-throttling video FIFO,https://patents.google.com/patent/US5767862A/en,Rendition Inc,video display refresh FIFO/flow control,"E2 disclosure, E1 exact shipped circuitry",RDV-EVID-015
+US6240338B1,Seed ROM for reciprocal computation,https://patents.google.com/patent/US6240338B1/en,Assigned to Rendition in 1996,reciprocal normalizer/ROM/scale,"E2 disclosure, ROM bytes unknown",RDV-EVID-016
+WO1997034224A1,Method and apparatus for performing an operation multiple times in response to a single instruction,https://patents.google.com/patent/WO1997034224A1/en,Rendition Inc and Micron,multi-unit repeated draw and span,"E2 disclosure, timing uncertain",RDV-EVID-006
+WO1997008626A1,Method and apparatus for batchable frame switch and synchronization operations,https://patents.google.com/patent/WO1997008626A1/en,Rendition Inc,FIFO frame swaps and VBlank synchronization,"E2 disclosure, driver protocol uncertain",RDV-EVID-015

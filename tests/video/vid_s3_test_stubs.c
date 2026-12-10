@@ -6,9 +6,8 @@
  *
  *          This file is part of the 86Box distribution.
  *
- *          Stubs shared by the S3 tests, for what vid_s3.c calls from
- *          code the tests never run: the device init and close, and the
- *          RAMDACs and clock chips the cards add.
+ *          Stubs shared by the S3 tests for device setup and teardown,
+ *          RAMDACs and clock chips.
  *
  *          The Linux linker drops that code with --gc-sections, and its
  *          references with it. The Windows linker reports them anyway.
@@ -32,16 +31,21 @@
 #include <86box/video.h>
 #include <86box/i2c.h>
 #include <86box/vid_ddc.h>
+#include <86box/vid_s3_scenic_mx2.h>
 #include <86box/vid_svga.h>
 
 uint8_t      edatlookup[4][4];
 dbcs_font_t *fontdatksc5601;
 dbcs_font_t *fontdatksc5601_user;
 
+static monitor_t test_monitor;
+monitor_t       *video_monitor_pending = &test_monitor;
+
 const device_t att490_ramdac_device     = { 0 };
 const device_t att491_ramdac_device     = { 0 };
 const device_t att492_ramdac_device     = { 0 };
 const device_t att498_ramdac_device     = { 0 };
+const device_t bt481_ramdac_device      = { 0 };
 const device_t bt485_ramdac_device      = { 0 };
 const device_t ch9204_device            = { 0 };
 const device_t gendac_ramdac_device     = { 0 };
@@ -53,6 +57,44 @@ const device_t sc1502x_ramdac_device    = { 0 };
 const device_t sdac_ramdac_device       = { 0 };
 const device_t stg1700_ramdac_device    = { 0 };
 const device_t tvp3026_ramdac_device    = { 0 };
+
+// The display and acceleration fixtures do not install a Scenic/MX2.
+scenic_mx2_t *
+scenic_mx2_init(const scenic_mx2_host_t *host, int isa_irq, int digitizer)
+{
+    abort();
+}
+
+void
+scenic_mx2_close(scenic_mx2_t *dev)
+{
+    if (dev)
+        abort();
+}
+
+void
+scenic_mx2_reset(scenic_mx2_t *dev)
+{
+    abort();
+}
+
+uint32_t
+scenic_mx2_direct_read(scenic_mx2_t *dev, uint32_t addr)
+{
+    abort();
+}
+
+void
+scenic_mx2_direct_write(scenic_mx2_t *dev, uint32_t addr, uint32_t val)
+{
+    abort();
+}
+
+void
+scenic_mx2_burst_write(scenic_mx2_t *dev, uint32_t val)
+{
+    abort();
+}
 
 // clang-format off
 void *device_add(const device_t *dev) { abort(); }
@@ -92,6 +134,7 @@ int svga_init(const device_t *info, svga_t *svga, void *priv, int memsize,
               void (*hwcursor_draw)(struct svga_t *svga, int displine),
               void (*overlay_draw)(struct svga_t *svga, int displine))
 {
+    svga->monitor     = video_monitor_pending;
     svga->priv        = priv;
     svga->vram        = calloc(1, memsize);
     svga->changedvram = calloc(1, memsize >> 12);
@@ -101,7 +144,17 @@ int svga_init(const device_t *info, svga_t *svga, void *priv, int memsize,
     return 0;
 }
 void video_clamp_vram(uint64_t bios_flags, int *vram) { }
-void video_inform_monitor(int type, const video_timings_t *ptr, int monitor_index) { }
+uint32_t video_timing_generation = 1;
+void video_timing_update(video_timing_t *timing) { timing->generation = video_timing_generation; }
+void video_inform_card(video_timing_t *timing, const video_timings_t *desc, int type, monitor_t *monitor)
+{
+    if (timing) {
+        timing->desc       = desc;
+        timing->generation = video_timing_generation;
+    }
+    (void) type;
+    (void) monitor;
+}
 
 int rom_init(rom_t *rom, const char *fn, uint32_t address, int size, int mask, int file_offset, uint32_t flags) { abort(); }
 void thread_destroy_event(event_t *arg) { abort(); }
@@ -109,6 +162,13 @@ int thread_wait(thread_t *arg) { abort(); }
 void i2c_gpio_close(void *dev_handle) { abort(); }
 void ddc_close(void *eeprom) { abort(); }
 void svga_close(svga_t *svga) { abort(); }
+void svga_set_override(svga_t *svga, int val) { svga->override = val; }
+int video_set_override(int val) { abort(); }
+void video_force_resize_set_monitor(uint8_t res, monitor_t *monitor) { abort(); }
+void bt481_ramdac_out(uint16_t addr, int rs2, uint8_t val, void *priv, svga_t *svga) { abort(); }
+uint8_t bt481_ramdac_in(uint16_t addr, int rs2, void *priv, svga_t *svga) { abort(); }
+void bt481_recalctimings(void *priv, svga_t *svga) { abort(); }
+void bt481_ramdac_set_6_8(void *priv, svga_t *svga, int high) { abort(); }
 uint8_t *svga_debug_ptr_common(uint32_t addr, uint8_t linear, int write, svga_t *svga) { abort(); }
 
 float ch9204_getclock(int clock, void *priv) { abort(); }

@@ -45,6 +45,10 @@
 #define SB_DSP_REC_SAFEFTY_MARGIN 4096
 #define SB_DSP_REC_MAX_MARGIN (SB_DSP_REC_SAFEFTY_MARGIN * 2)
 
+/* Rates the DSP returns to after a reset. */
+#define SB_DSP_DEFAULT_RATE_8BIT 11025
+#define SB_DSP_DEFAULT_RATE_16BIT 22050
+
 enum {
     DSP_S_NORMAL = 0,
     DSP_S_RESET,
@@ -281,8 +285,6 @@ static const double es488_att_2dbstep_4bits[] = {
 
 // clang-format on
 
-double low_fir_sb16_coef[SB16_NCoef];
-
 #ifdef ENABLE_SB_DSP_LOG
 int sb_dsp_do_log = ENABLE_SB_DSP_LOG;
 
@@ -302,44 +304,6 @@ sb_dsp_log(const char *fmt, ...)
 #endif
 
 #define ESSreg(reg) (dsp)->ess_regs[reg - 0xA0]
-
-static __inline double
-sinc(double x)
-{
-    return sin(M_PI * x) / (M_PI * x);
-}
-
-static void
-recalc_sb16_filter(const int playback_freq)
-{
-    /* Cutoff frequency = playback / 2 */
-    int          n;
-    /* The host rate follows the playback rate, so there is nothing above the cutoff to remove. */
-    const double fC = 0.5;
-
-    (void) playback_freq;
-
-    for (n = 0; n < SB16_NCoef; n++) {
-        /* Blackman window */
-        const double w = 0.42 - (0.5 * cos((2.0 * n * M_PI) / (double) (SB16_NCoef - 1))) +
-                     (0.08 * cos((4.0 * n * M_PI) / (double) (SB16_NCoef - 1)));
-        /* Sinc filter */
-        const double h = sinc(2.0 * fC * ((double) n - ((double) (SB16_NCoef - 1) / 2.0)));
-
-        /* Create windowed-sinc filter */
-        low_fir_sb16_coef[n] = w * h;
-    }
-
-    low_fir_sb16_coef[(SB16_NCoef - 1) / 2] = 1.0;
-
-    double gain = 0.0;
-    for (n = 0; n < SB16_NCoef; n++)
-        gain += low_fir_sb16_coef[n];
-
-    /* Normalise filter, to produce unity gain */
-    for (n = 0; n < SB16_NCoef; n++)
-        low_fir_sb16_coef[n] /= gain;
-}
 
 static void
 sb_irq_update_pic(void *priv, const int set)
@@ -637,6 +601,19 @@ sb_ess_fifo_status(const sb_dsp_t *dsp)
            ((adc ? (count >= 128) : (count < 128)) ? 0x08 : 0x00);
 }
 
+static void
+sb_dsp_set_default_rate(sb_dsp_t *dsp)
+{
+    const int rate = (dsp->sb_type >= SBPRO_DSP_300)
+                         ? SB_DSP_DEFAULT_RATE_16BIT
+                         : SB_DSP_DEFAULT_RATE_8BIT;
+
+    dsp->sb_freq  = rate;
+    dsp->sb_timeo = dsp->sb_timei = 256 + rate;
+    dsp->sblatcho = dsp->sblatchi =
+        (double) TIMER_USEC * (1000000.0 / (double) rate);
+}
+
 void
 sb_dsp_reset(sb_dsp_t *dsp)
 {
@@ -684,6 +661,8 @@ sb_dsp_reset(sb_dsp_t *dsp)
     dsp->sbe2count                    = 0;
 
     dsp->sbreset = 0;
+
+    sb_dsp_set_default_rate(dsp);
 
     dsp->record_pos_read      = 0;
     dsp->record_pos_write     = SB_DSP_REC_SAFEFTY_MARGIN;
@@ -803,6 +782,11 @@ void
 sb_start_dma(sb_dsp_t *dsp, int dma8, int autoinit, uint8_t format, int len)
 {
     sb_stop_dma(dsp);
+
+    dsp->out_prev   = dsp->sbdat;
+    dsp->out_prev_l = dsp->sbdatl;
+    dsp->out_prev_r = dsp->sbdatr;
+    dsp->out_count  = 0;
 
     dsp->sb_pausetime = -1;
 
@@ -1213,12 +1197,7 @@ sb_dsp_setdma16_translate(sb_dsp_t *dsp, const int translate)
 static void
 sb_ess_update_reg_a2(sb_dsp_t *dsp, const uint8_t val)
 {
-    const double freq  = (7160000.0 / (256.0 - ((double) val))) * 41.0;
-    const int    temp  = (int) freq;
     ESSreg(0xA2) = val;
-
-    if (dsp->sb_freq != temp)
-        recalc_sb16_filter(temp);
 }
 
 /* TODO: Investigate ESS cards' filtering on real hardware as well.
@@ -1549,7 +1528,7 @@ sb_exec_command(sb_dsp_t *dsp)
                     sb_dsp_log("AZT2316A: UNKNOWN 0x08 COMMAND: %02X\n", dsp->sb_data[0]); /* 0x08 (when shutting down, driver tries to read 1 byte of response), 0x55, 0x0D, 0x08D seen */
                 break;
             }
-            if (dsp->sb_type == SBAWE64_DSP_416) /* AWE64 has no ASP or a socket for it */
+            if (dsp->asp_disabled || (dsp->sb_type == SBAWE64_DSP_416)) /* No ASP installed. */
                 sb_add_data(dsp, 0xFF);
             else if (dsp->sb_type >= SB16_DSP_404)
                 sb_add_data(dsp, 0x18);
@@ -1579,6 +1558,9 @@ sb_exec_command(sb_dsp_t *dsp)
             break;
         case 0x0E: /* ASP set register */
             if (dsp->sb_type >= SB16_DSP_404) {
+                /* 08h/10h are DSP DMA controls even without an ASP. */
+                if (dsp->asp_disabled && (dsp->sb_data[0] != 0x08) && (dsp->sb_data[0] != 0x10))
+                    break;
                 dsp->sb_asp_regs[dsp->sb_data[0]] = dsp->sb_data[1];
 
                 if ((dsp->sb_data[0] == 0x83) && (dsp->sb_asp_mode & 128) && (dsp->sb_asp_mode & 8)) { /* ASP memory write */
@@ -1621,6 +1603,10 @@ sb_exec_command(sb_dsp_t *dsp)
             break;
         case 0x0F: /* ASP get register */
             if (dsp->sb_type >= SB16_DSP_404) {
+                if (dsp->asp_disabled && (dsp->sb_data[0] != 0x08) && (dsp->sb_data[0] != 0x10)) {
+                    sb_add_data(dsp, 0xff);
+                    break;
+                }
                 if ((dsp->sb_data[0] == 0x83) && (dsp->sb_asp_mode & 128) && (dsp->sb_asp_mode & 8)) { /* ASP memory read */
                     if (dsp->sb_asp_mode & 8)
                         dsp->sb_asp_ram_index = 0;
@@ -1837,8 +1823,6 @@ sb_exec_command(sb_dsp_t *dsp)
             temp                          = 256 - dsp->sb_data[0];
             temp                          = 1000000 / temp;
             sb_dsp_log("Sample rate - %ihz (%f)\n", temp, dsp->sblatcho);
-            if ((dsp->sb_freq != temp) && (dsp->sb_type >= SB16_DSP_404))
-                recalc_sb16_filter(temp);
             dsp->sb_freq = temp;
             if (IS_ESS(dsp)) {
                 sb_ess_update_filter_freq(dsp);
@@ -1868,21 +1852,12 @@ sb_exec_command(sb_dsp_t *dsp)
             } else if (dsp->sb_type >= SB16_DSP_404) {
                 dsp->sblatcho = (double) ((double) TIMER_USEC * (1000000.0 / (double) (dsp->sb_data[1] + (dsp->sb_data[0] << 8))));
                 sb_dsp_log("Sample rate - %ihz (%f)\n", dsp->sb_data[1] + (dsp->sb_data[0] << 8), dsp->sblatcho);
-                temp          = dsp->sb_freq;
                 dsp->sb_freq  = dsp->sb_data[1] + (dsp->sb_data[0] << 8);
                 dsp->sb_timeo = 256 + dsp->sb_freq;
                 dsp->sblatchi = dsp->sblatcho;
-                dsp->sb_timei = dsp->sb_timeo;
-                if (dsp->sb_freq != temp)
-                    recalc_sb16_filter(dsp->sb_freq);
+                dsp->sb_timei          = dsp->sb_timeo;
                 dsp->sb_8051_ram[0x13] = dsp->sb_freq & 0xff;
                 dsp->sb_8051_ram[0x14] = (dsp->sb_freq >> 8) & 0xff;
-            } else if (IS_ESS(dsp)) {
-                const double freq  = (7160000.0 / (256.0 - ((double) dsp->sb_data[0]))) * 41.0;
-                const int    temp  = (int) freq;
-
-                if (dsp->sb_freq != temp)
-                    recalc_sb16_filter(temp);
             }
             break;
         case 0x45: /* Continue Auto-Initialize DMA, 8-bit */
@@ -2377,10 +2352,17 @@ sb_exec_command(sb_dsp_t *dsp)
             if (IS_MV1216(dsp)) {
                 static const int dma_decode[8] = { -1, 1, 3, 5, 7, -1, -1, -1 };
                 static const int irq_decode[8] = { -1, 5, 2, 3, 7, 10, 15, -1 };
-                const int dma8  = dma_decode[dsp->sb_data[0] & 0x0f];
-                const int dma16 = dma_decode[(dsp->sb_data[0] >> 4) & 0x0f];
-                const int irq   = irq_decode[dsp->sb_data[1] & 0x0f];
-                const int mirq  = irq_decode[(dsp->sb_data[1] >> 4) & 0x0f];
+                const uint8_t dma8_code  = dsp->sb_data[0] & 0x07;
+                const uint8_t dma16_code = (dsp->sb_data[0] >> 4) & 0x07;
+                const uint8_t irq_code   = dsp->sb_data[1] & 0x07;
+                const uint8_t mirq_code  = (dsp->sb_data[1] >> 4) & 0x07;
+                const int dma8  = dma_decode[dma8_code];
+                const int dma16 = dma_decode[dma16_code];
+                const int irq   = irq_decode[irq_code];
+                const int mirq  = irq_decode[mirq_code];
+
+                dsp->jazz16_dma_cfg = (dma16_code << 3) | dma8_code;
+                dsp->jazz16_irq_cfg = (mirq_code << 3) | irq_code;
 
                 if (dma8 >= 0)
                     sb_dsp_setdma8(dsp, dma8);
@@ -2402,6 +2384,12 @@ sb_exec_command(sb_dsp_t *dsp)
 
                 if (dsp->mpu && mirq >= 0)
                     mpu401_setirq(dsp->mpu, mirq);
+            }
+            break;
+        case 0xFD: /* Jazz16 read DMA/IRQ configuration */
+            if (IS_MV1216(dsp)) {
+                sb_add_data(dsp, dsp->jazz16_dma_cfg);
+                sb_add_data(dsp, dsp->jazz16_irq_cfg);
             }
             break;
         case 0xFE: /* Jazz16 model/status identification */
@@ -2526,6 +2514,7 @@ sb_write(uint16_t addr, uint8_t val, void *priv)
                 if (IS_MV1216(dsp)) {
                     switch (dsp->sb_command) {
                         case 0xfa: /* Get Jazz16 board revision */
+                        case 0xfd: /* Read Jazz16 DMA/IRQ configuration */
                         case 0xfe: /* Get Jazz16 model */
                             sb_commands[dsp->sb_command] = 0;
                             break;
@@ -2820,10 +2809,11 @@ sb_dsp_irq16_poll(void *priv)
 void
 sb_dsp_init(sb_dsp_t *dsp, int type, int subtype, void *parent)
 {
-    dsp->sb_type    = type;
-    dsp->sb_subtype = subtype;
-    dsp->parent     = parent;
-    dsp->activity   = 0xe0;
+    dsp->sb_type      = type;
+    dsp->sb_subtype   = subtype;
+    dsp->parent       = parent;
+    dsp->activity     = 0xe0;
+    dsp->asp_disabled = 0;
 
     /* Default values. Use sb_dsp_setxxx() methods to change. */
     dsp->sb_irqnum    = 7;
@@ -2854,16 +2844,8 @@ sb_dsp_init(sb_dsp_t *dsp, int type, int subtype, void *parent)
     timer_add(&dsp->irq_timer, sb_dsp_irq_poll, dsp, 0);
     timer_add(&dsp->irq16_timer, sb_dsp_irq16_poll, dsp, 0);
 
-    if (IS_ESS(dsp))
-        /* Initialize ESS filter to 8 kHz. This will be recalculated when a set frequency command is
-           sent. */
-        recalc_sb16_filter(8000 * 2);
-    else {
+    if (!IS_ESS(dsp))
         timer_add(&dsp->irq16_timer, sb_dsp_irq16_poll, dsp, 0);
-        /* Initialise SB16 filter to same cutoff as 8-bit SBs (3.2 kHz). This will be recalculated when
-           a set frequency command is sent. */
-        recalc_sb16_filter(3200 * 2);
-    }
 
     /* Initialize SB16 8051 RAM and ASP internal RAM */
     memset(dsp->sb_8051_ram, 0x00, sizeof(dsp->sb_8051_ram));
@@ -2942,6 +2924,21 @@ sb_espcm_fifoctl_run(sb_dsp_t *dsp)
     }
 }
 
+/* A single-cycle output transfer has ended. Drivers play transfers of a
+   single sample to detect the card (Miles before every WarCraft II scene,
+   DOTT at start), and holding that sample makes a step to it and back when
+   the next transfer starts. A real AWE32 makes no sound there, so a
+   transfer of one sample leaves the output where it was. */
+static void
+sb_dsp_out_ended(sb_dsp_t *dsp)
+{
+    if ((dsp->sb_type >= SB16_DSP_404) && IS_NOT_ESS(dsp) && (dsp->out_count == 1)) {
+        dsp->sbdat  = dsp->out_prev;
+        dsp->sbdatl = dsp->out_prev_l;
+        dsp->sbdatr = dsp->out_prev_r;
+    }
+}
+
 void
 pollsb(void *priv)
 {
@@ -2961,6 +2958,7 @@ pollsb(void *priv)
 
     if (dsp->sb_8_enable && dsp->sb_pausetime < 0 && dsp->sb_8_output) {
         sb_dsp_update(dsp);
+        dsp->out_count++;
 
         sb_dsp_log("8-bit format=%02x, pause=%x, length=%d.\n", dsp->sb_8_format, dsp->sb_8_pause, dsp->sb_8_length);
         switch (dsp->sb_8_format) {
@@ -3353,6 +3351,7 @@ pollsb(void *priv)
                 dsp->sb_8_enable = 0;
                 timer_disable(&dsp->output_timer);
                 sb_finish_dma(dsp);
+                sb_dsp_out_ended(dsp);
             }
             sb_irq(dsp, 1);
             dsp->ess_irq_generic = true;
@@ -3376,6 +3375,7 @@ pollsb(void *priv)
     }
     if (dsp->sb_16_enable && !dsp->sb_16_pause && (dsp->sb_pausetime < 0LL) && dsp->sb_16_output) {
         sb_dsp_update(dsp);
+        dsp->out_count++;
 
         switch (dsp->sb_16_format) {
             case 0x00: /* Mono unsigned */
@@ -3438,6 +3438,7 @@ pollsb(void *priv)
                 dsp->sb_16_enable = 0;
                 timer_disable(&dsp->output_timer);
                 sb_finish_dma(dsp);
+                sb_dsp_out_ended(dsp);
             }
             sb_irq(dsp, 0);
             dsp->ess_irq_generic = true;

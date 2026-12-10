@@ -26,7 +26,6 @@
 #define MPU401_QUEUE        32
 #define MPU401_INPUT_QUEUE  1024
 #define MPU401_TIMECONSTANT (60000000.0 / 1000.0)
-#define MPU401_RESETBUSY    27.0f
 
 /*helpers*/
 #define M_GETKEY key[key / 32] & (1 << (key % 32))
@@ -39,6 +38,7 @@ typedef enum MpuMode {
 } MpuMode;
 
 #define M_MCA 0x10
+#define M_PC98 0x20 /* Do not install the ISA IMF player alias. */
 
 typedef enum MpuDataType {
     T_OVERFLOW,
@@ -98,7 +98,6 @@ typedef struct mpu_t {
         int      cond_set;
         int      block_ack;
         int      playing;
-        int      reset;
         int      wsd;
         int      wsm;
         int      wsd_start;
@@ -121,7 +120,6 @@ typedef struct mpu_t {
         uint16_t midi_mask;
         uint16_t req_mask;
         uint32_t command_byte;
-        uint32_t cmd_pending;
         uint32_t track;
         uint32_t old_track;
     } state;
@@ -174,10 +172,13 @@ typedef struct mpu_t {
     } chanref[5], inputref[16];
     pc_timer_t mpu401_event_callback;
     pc_timer_t mpu401_eoi_callback;
-    pc_timer_t mpu401_reset_callback;
     void     (*ext_irq_update)(void *priv, int set);
     int      (*ext_irq_pending)(void *priv);
     void      *priv;
+    void     (*tx_cb)(void *priv, uint8_t val);
+    int      (*tx_ready_cb)(void *priv);
+    void      *tx_priv;
+    uint8_t    status_clear; /* Unused status bits (0-5) that read as 0 instead of 1. */
 } mpu_t;
 
 extern int mpu401_standalone_enable;
@@ -193,8 +194,11 @@ extern uint8_t mpu401_read(uint16_t addr, void *priv);
 extern void    mpu401_setirq(mpu_t *mpu, int irq);
 extern void    mpu401_change_addr(mpu_t *mpu, uint16_t addr);
 extern void    mpu401_init(mpu_t *mpu, uint16_t addr, int irq, int mode, int receive_input);
+extern void    mpu401_reset(mpu_t *mpu);
 extern void    mpu401_device_add(void);
 extern void    mpu401_irq_attach(mpu_t *mpu, void (*ext_irq_update)(void *priv, int set), int (*ext_irq_pending)(void *priv), void *priv);
+extern void    mpu401_set_tx_cb(mpu_t *mpu, void (*tx_cb)(void *priv, uint8_t val), int (*tx_ready_cb)(void *priv), void *priv);
+extern void    mpu401_set_status_clear(mpu_t *mpu, uint8_t mask);
 
 extern int  MPU401_InputSysex(void *priv, uint8_t *buffer, uint32_t len, int abort);
 extern void MPU401_InputMsg(void *priv, uint8_t *msg, uint32_t len);

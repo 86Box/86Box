@@ -1,4 +1,4 @@
-/* Exercise production Speak/Spark board ports and the real ymfm cores.
+/* Exercise production PC-98 sound board ports and the real ymfm cores.
  * Host adapters capture only I/O, interrupts, mixing and timer scheduling.
  * No sound BIOS or copyrighted rhythm samples are required. */
 #include <stdarg.h>
@@ -12,7 +12,9 @@
 #include <86box/device.h>
 #include <86box/gameport.h>
 #include <86box/io.h>
+#include <86box/keyboard.h>
 #include <86box/mem.h>
+#include <86box/pc98_rom.h>
 #include <86box/rom.h>
 #include <86box/sound.h>
 #include <86box/timer.h>
@@ -30,6 +32,8 @@ int                sound_pos_global;
 int                sound_sample_rate = SOUND_FREQ;
 uint64_t           tsc, TIMER_USEC = 1ull << 32;
 joystick_state_t   joystick_state[GAMEPORT_MAX][MAX_JOYSTICKS];
+int                joystick_type[GAMEPORT_MAX];
+enum { TEST_DUAL_JOYSTICK = 100, TEST_PADDLE };
 static int         config_base = 1, config_irq = 3;
 static uint16_t    irq_lines;
 static pc_timer_t *active_timers[16];
@@ -51,6 +55,8 @@ device_get_config_int(const char *name)
         return config_base;
     if (!strcmp(name, "irq"))
         return config_irq;
+    if (!strcmp(name, "adpcm_ram") || !strcmp(name, "rom"))
+        return 0;
     return 4; /* Sound BIOS disabled. */
 }
 void
@@ -63,12 +69,22 @@ picint_common(uint16_t num, int level, int set, uint8_t *state)
     else
         irq_lines &= ~num;
 }
-void
-sound_add_handler(void (*fn)(int32_t *, uint16_t, void *), void *priv)
+void *
+sound_source_add_stream(uint8_t stream, void (*fn)(int32_t *, uint16_t, void *), void *priv)
 {
+    (void) stream;
     mix      = fn;
     mix_priv = priv;
+    return priv;
 }
+const int *sound_source_get_pos_ptr(void *src) { return src ? &sound_pos_global : NULL; }
+void       sound_source_remove(void *src) { (void) src; }
+void       sound_source_set_rate(void *src, double rate) { (void) src; (void) rate; }
+void       sound_source_set_label(void *src, const char *label) { (void) src; (void) label; }
+int        joystick_get_pov_count(int type) { return type == JS_TYPE_THRUSTMASTER_FCS; }
+int        joystick_get_max_joysticks(int type) { return type == TEST_DUAL_JOYSTICK ? 2 : type != JS_TYPE_NONE; }
+int        joystick_get_axis_count(int type) { return type == TEST_PADDLE ? 1 : 2; }
+int        joystick_get_button_count(int type) { return type == TEST_PADDLE ? 1 : 2; }
 int
 pc98_rom_find_quiet(const char *const *paths, char *out, size_t len)
 {
@@ -105,10 +121,26 @@ rom_init_interleaved(rom_t *rom, const char *fn1, const char *fn2, uint32_t addr
     (void) fn2;
     return rom_init(rom, fn1, addr, sz, mask, off, flags);
 }
+int
+rom_init_data(rom_t *rom, const uint8_t *data, uint32_t addr, int sz, int mask, uint32_t flags)
+{
+    (void) data;
+    return rom_init(rom, NULL, addr, sz, mask, 0, flags);
+}
+const uint8_t *
+pc98_da_cbus_rom(void)
+{
+    return NULL;
+}
+void
+mem_mapping_enable(mem_mapping_t *m)
+{
+    m->enable = 1;
+}
 void
 mem_mapping_disable(mem_mapping_t *m)
 {
-    (void) m;
+    m->enable = 0;
 }
 void
 mem_mapping_set_p(mem_mapping_t *m, void *p)
@@ -245,6 +277,36 @@ read_reg(uint16_t base, unsigned bank, uint8_t addr)
 }
 
 static void
+test_adpcm_end(uint16_t base)
+{
+    /* Metal Force probes the last 32 bytes of 256 KiB of sample RAM. */
+    reg(base, 1, 0x10, 0); /* Unmask the end-of-sample status bit. */
+    reg(base, 1, 1, 0x02);
+    reg(base, 1, 2, 0xff);
+    reg(base, 1, 3, 0x1f);
+    reg(base, 1, 4, 0xff);
+    reg(base, 1, 5, 0x1f);
+    reg(base, 1, 0x0c, 0xff);
+    reg(base, 1, 0x0d, 0x1f);
+    reg(base, 1, 0, 0x60);
+    for (unsigned n = 0; n < 32; n++) {
+        reg(base, 1, 8, 0x30 + n);
+        CHECK(!!(inb(base + 4) & 0x04) == (n == 31));
+    }
+    reg(base, 1, 8, 0xee); /* A write after EOS must not overwrite data. */
+    reg(base, 1, 0, 0x20);
+    (void) read_reg(base, 1, 8);
+    (void) read_reg(base, 1, 8);
+    for (unsigned n = 0; n < 32; n++) {
+        CHECK(read_reg(base, 1, 8) == 0x30 + n);
+        CHECK(!!(inb(base + 4) & 0x04) == (n == 31));
+    }
+    CHECK(read_reg(base, 1, 8) == 0x31); /* Next read wraps to address 0. */
+    reg(base, 1, 0, 0x01);
+    reg(base, 1, 0x10, 0x1c);
+}
+
+static void
 test_speak(unsigned base_setting, unsigned irq_setting)
 {
     config_base         = base_setting;
@@ -263,6 +325,7 @@ test_speak(unsigned base_setting, unsigned irq_setting)
     reg(base, 0, 7, 0x80);               /* Port A input, Port B output. */
     reg(base, 0, 15, 0);
     memset(joystick_state, 0, sizeof(joystick_state));
+    joystick_type[0] = TEST_DUAL_JOYSTICK;
     CHECK(read_reg(base, 0, 14) == (0x3f | (irq_setting << 6)));
     joystick_state[0][0].plat_joystick_nr = 1;
     joystick_state[0][0].axis[1]          = -32768;
@@ -296,6 +359,7 @@ test_speak(unsigned base_setting, unsigned irq_setting)
         for (unsigned n = 0; n < 32; n++)
             CHECK(read_reg(base, 1, 8) == 0x31 + bank * 32 + n);
     }
+    test_adpcm_end(base);
     /* Channel 4 belongs to the second FM register bank. It must be audible
      * without any PC-9801-86 A460h enable sequence. */
     for (unsigned op = 0; op < 4; op++) {
@@ -377,19 +441,186 @@ test_26k(void)
     if (!dev)
         return;
     memset(joystick_state, 0, sizeof(joystick_state));
+    joystick_type[0] = TEST_DUAL_JOYSTICK;
     reg(0x188, 0, 7, 0x80);
-    reg(0x188, 0, 15, 0);
+    reg(0x188, 0, 15, 0x80);
     CHECK(read_reg(0x188, 0, 14) == 0xff);
     joystick_state[0][0].plat_joystick_nr = 1;
     joystick_state[0][0].axis[0]          = 32767;
     joystick_state[0][0].button[1]        = 1;
+    joystick_state[0][1].plat_joystick_nr = 2;
+    joystick_state[0][1].axis[1]          = -32768;
+    joystick_state[0][1].button[0]        = 1;
     CHECK(read_reg(0x188, 0, 14) == 0xd7);
-    reg(0x188, 0, 15, 0x40);
+    reg(0x188, 0, 15, 0xc0);
+    CHECK(read_reg(0x188, 0, 14) == 0xee);
+    joystick_type[0] = JS_TYPE_THRUSTMASTER_FCS;
+    CHECK(read_reg(0x188, 0, 14) == 0xff); /* This type has no second slot. */
+    joystick_type[0] = TEST_DUAL_JOYSTICK;
+    reg(0x188, 0, 15, 0x80);
+    CHECK(read_reg(0x188, 0, 14) == 0xd7);
+    reg(0x188, 0, 15, 0x00);
+    CHECK(read_reg(0x188, 0, 14) == 0xff);
+    reg(0x188, 0, 15, 0xc0);
+    joystick_state[0][1].plat_joystick_nr = 0;
     CHECK(read_reg(0x188, 0, 14) == 0xff);
     CHECK(!ports[0x18c].priv);
     pc98_26k_device.close(dev);
     CHECK(active_count == 0 && !ports[0x188].priv);
 }
+
+static void
+test_86_pcm_clock(void)
+{
+    config_base = 0;
+    config_irq  = 0;
+    void *dev   = pc98_86_device.init(&pc98_86_device);
+    CHECK(dev != NULL);
+    if (!dev)
+        return;
+
+    /* A 384-divider frame takes about 242 us. The second half of a frame
+     * reads high even with the FIFO stopped. */
+    outb(0xa468, 0x07);
+    CHECK(inb(0xa466) == 0x40);
+    advance(119);
+    CHECK(inb(0xa466) == 0x40);
+    advance(4);
+    CHECK(inb(0xa466) == 0x41);
+    advance(120);
+    CHECK(inb(0xa466) == 0x40);
+
+    /* Playback still takes one byte per full frame in 8-bit mono mode. */
+    outb(0xa46a, 0x60);
+    outb(0xa46c, 0x7f);
+    outb(0xa468, 0x87);
+    CHECK(inb(0xa466) == 0x00);
+    advance(121);
+    CHECK(inb(0xa466) == 0x01);
+    advance(117);
+    CHECK(inb(0xa466) == 0x01);
+    advance(5);
+    CHECK(inb(0xa466) == 0x40);
+
+    pc98_86_device.close(dev);
+    CHECK(active_count == 0);
+}
+
+static void
+test_86_pcm_irq(void)
+{
+    config_base = 0;
+    config_irq  = 0;
+    void *dev   = pc98_86_device.init(&pc98_86_device);
+    CHECK(dev != NULL);
+    if (!dev)
+        return;
+
+    outb(0xa46a, 0x60); /* 8-bit mono */
+    outb(0xa468, 0x27); /* IRQ enable, slowest rate */
+    outb(0xa46a, 0x00); /* threshold: 128 bytes */
+    for (int i = 0; i < 4; i++)
+        outb(0xa46c, 0x80);
+    outb(0xa468, 0xa7);
+    advance(300);
+    CHECK(irq_lines == (1u << 12));
+    CHECK(inb(0xa468) & 0x10);
+
+    /* Acknowledged with the FIFO still low and nothing written: no new
+     * request, however long the DAC runs. */
+    outb(0xa468, 0xa7);
+    CHECK(irq_lines == 0);
+    advance(5000);
+    CHECK(irq_lines == 0);
+    CHECK(!(inb(0xa468) & 0x10));
+
+    /* A refill arms the next one. */
+    outb(0xa46c, 0x80);
+    advance(300);
+    CHECK(irq_lines == (1u << 12));
+
+    /* OS/2 Warp's handler acknowledges by turning the interrupt off and on
+     * with bit 4 high. The flag still reads set, but the line must stay
+     * low until the next FIFO event. */
+    outb(0xa468, 0x97);
+    CHECK(irq_lines == 0);
+    outb(0xa468, 0xb7);
+    CHECK(irq_lines == 0);
+    CHECK(inb(0xa468) & 0x10);
+    advance(5000);
+    CHECK(irq_lines == 0);
+    outb(0xa46c, 0x80);
+    advance(300);
+    CHECK(irq_lines == (1u << 12));
+
+    pc98_86_device.close(dev);
+    CHECK(active_count == 0);
+}
+
+static void
+test_86_internal(void)
+{
+    /* The add-in card's DIP settings do not move the onboard hardware. */
+    config_base = 1;
+    config_irq  = 3;
+    void *dev   = pc98_86_internal_device.init(&pc98_86_internal_device);
+    CHECK(dev != NULL);
+    if (!dev)
+        return;
+
+    CHECK(inb(0xa460) == 0x40);
+    CHECK(ports[0x188].priv == dev && ports[0x18e].priv == dev);
+    CHECK(!ports[0x288].priv);
+
+    reg(0x188, 0, 0x24, 0xff);
+    reg(0x188, 0, 0x25, 0x03);
+    reg(0x188, 0, 0x27, 0x05);
+    advance(1000);
+    CHECK(irq_lines == (1u << 12));
+    reg(0x188, 0, 0x27, 0x10);
+    CHECK(irq_lines == 0);
+
+    pc98_86_internal_device.close(dev);
+    CHECK(!ports[0x188].priv && !ports[0xa460].priv);
+    CHECK(active_count == 0);
+}
+
+static void
+test_86_joystick(unsigned base_setting, uint16_t port)
+{
+    config_base = base_setting;
+    config_irq  = 0;
+    void *dev   = pc98_86_device.init(&pc98_86_device);
+    CHECK(dev != NULL);
+    if (!dev)
+        return;
+    memset(joystick_state, 0, sizeof(joystick_state));
+    joystick_type[0] = JS_TYPE_NONE;
+    reg(port, 0, 7, 0x80);
+    reg(port, 0, 15, 0x80);
+    CHECK(read_reg(port, 0, 14) == 0xff);
+    joystick_state[0][0].plat_joystick_nr = 1;
+    joystick_state[0][0].axis[0]          = -32768;
+    joystick_state[0][0].button[1]        = 1;
+    joystick_state[0][0].pov[0]           = -1;
+    CHECK(read_reg(port, 0, 14) == 0xff); /* A cached mapping cannot drive a disabled port. */
+    joystick_type[0] = TEST_PADDLE;
+    joystick_state[0][0].axis[1] = -32768;
+    CHECK(read_reg(port, 0, 14) == 0xfb); /* The paddle has no Y axis or second button. */
+    joystick_state[0][0].axis[1] = 0;
+    joystick_type[0] = JS_TYPE_THRUSTMASTER_FCS;
+    CHECK(read_reg(port, 0, 14) == 0xdb);
+    joystick_state[0][0].pov[0] = 90;
+    CHECK(read_reg(port, 0, 14) == 0xdf); /* Hat and analog stick oppose each other. */
+    joystick_state[0][0].pov[0] = 0;
+    joystick_state[0][0].button[0] = 1;
+    CHECK(read_reg(port, 0, 14) == 0xca); /* Up-left with both buttons. */
+    reg(port, 0, 15, 0xc0);
+    CHECK(read_reg(port, 0, 14) == 0xff); /* Connector deselected. */
+    pc98_86_device.close(dev);
+    CHECK(active_count == 0 && !ports[port].priv);
+}
+
 int
 main(void)
 {
@@ -398,6 +629,12 @@ main(void)
             test_speak(base, irq);
     test_spark();
     test_26k();
+    test_86_pcm_clock();
+    test_86_pcm_irq();
+    test_86_internal();
+    test_86_joystick(0, 0x188);
+    test_86_joystick(1, 0x288);
+    test_86_joystick(1, 0x188); /* Fixed joystick alias at the default base. */
     printf("PC-98 sound: %u checks, %u failures\n", checks, failures);
     return failures ? 1 : 0;
 }

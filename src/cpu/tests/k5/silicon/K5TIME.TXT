@@ -1,0 +1,392 @@
+k5time -- AMD-K5 measurement harness, one-shot build
+results -> K5TIME.TXT
+CPUID.1 EAX 00000514  EDX 000021BF
+handler self-test  UD 1/06 1/0D   (must read 1/06 1/0D)
+core clock          99.6 MHz   from ticks 91  tsc 000000001DB051C0  divisor 4998211
+--- CPUID, every leaf the part reports ---
+  leaf 00000000 -> 00000001 68747541 444D4163 69746E65
+  leaf 00000001 -> 00000514 00000000 00000000 000021BF
+  leaf 80000000 -> 80000005 00000000 00000000 00000000
+  leaf 80000001 -> 00000514 00000000 00000000 000021BF
+  leaf 80000002 -> 2D444D41 7428354B 5020296D 65636F72
+  leaf 80000003 -> 726F7373 00000000 00000000 00000000
+  leaf 80000004 -> 00000000 00000000 00000000 00000000
+  leaf 80000005 -> 00000000 04800000 08040120 10040120
+CR4 00000000  bits 8..0 G11G11111  (1 implemented, G write faulted, - accepted but reads zero)
+--- 0F opcode map:  . ran   U #UD   G #GP ---
+     0123456789ABCDEF
+ 00 U.UUUU.U..UUUUUU
+ 10 UUUUUUUUUUUUUUUU
+ 20 ....UUUUUUUUUUUU
+ 30 G.GUUUUUUUUUUUUU
+ 40 UUUUUUUUUUUUUUUU
+ 50 UUUUUUUUUUUUUUUU
+ 60 UUUUUUUUUUUUUUUU
+ 70 UUUUUUUUUUUUUUUU
+ 80 ................
+ 90 ................
+ A0 ......UU..U...U.
+ B0 ........UUU.....
+ C0 ..UUUUUU........
+ D0 UUUUUUUUUUUUUUUU
+ E0 UUUUUUUUUUUUUUUU
+ F0 UUUUUUUUUUUUUUUU
+digest  0F6360DE
+--- MSR sweep:  . answered   G #GP ---
+  base 00000000 ..GGGGGGGGGGGGGG.GGGGGGGGGGGGGGG
+  base 00000080 GGG....GGGGGGGGG
+  base C0000000 GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG
+  indices that answered:
+    MSR 00000000 = 00000000:00000000
+    MSR 00000001 = 00000000:00000008
+    MSR 00000010 = 00000001:66C68D67
+    MSR 00000083 = 00000000:42001F10
+    MSR 00000084 = 00000000:00000000
+    MSR 00000085 = 00000000:00050200
+    MSR 00000086 = 00000000:000F000A
+=== 1. documented forms (the attribution anchor) ===
+SDG table 2-1/2-3 or all five InstLatx64 dumps already answer every row here.
+instruction            param ins        c1        c2   cycles
+NOP                        0   4         60       188     0.50
+ADD r32,r32 chain          0   4         74       330     1.00
+ADD r32,r32 indep          0   4         60       188     0.50
+ADD r16,r16 indep          0   4         60       188     0.50
+MOV r32,r32                0   4         60       188     0.50
+MOV r32,mem                0   4         63       235     0.67
+MOV mem,r32                0   4         73       329     1.00
+LEA r16,[r16+d]            0   4         60       188     0.50
+LEA r32,[r32+d]            0   4         65       235     0.66
+IMUL r32,r32 chain         0   4        139       907     3.00
+IMUL r32,r32 indep         0   4         77       333     1.00
+IMUL r32,mem chain         0   4        140       908     3.00
+MUL r32 chain              0   4        139       907     3.00
+SHL r32,imm                0   4         75       331     1.00
+SHL r32,CL                 0   4         75       331     1.00
+SHLD r32,r32,imm           0   4        107       619     2.00
+RCL r8,imm                 0   4        426      3498    12.00
+RCL r8,CL                  0   4        330      2634     9.00
+RCL r8,1                   0   4        137       905     3.00
+AAM                        0   4        488      4072    14.00
+AAD                        0   4        117       714     2.33
+DAA                        0   4        168      1192     4.00
+CMC                        0   4        180      1268     4.25
+CLC                        0   4         75       331     1.00
+CLD                        0   4        234      1770     6.00
+LAHF                       0   4         75       331     1.00
+SAHF                       0   4         75       331     1.00
+BSWAP r32                  0   4         75       331     1.00
+BSF r32,r32                0   4         75       331     1.00
+BSR r32,r32                0   4         75       331     1.00
+SETcc r8                   0   4         74       330     1.00
+MOVZX r32,r16              0   4         60       188     0.50
+CBW                        0   4         75       331     1.00
+CWD                        0   4         75       331     1.00
+XCHG r32,r32               0   4         92       476     1.50
+XADD r8,r8                 0   4        106       618     2.00
+CMPXCHG r32,r32            0   4        138       906     3.00
+BT r32,r32                 0   4         75       331     1.00
+BTS r32,r32                0   4         75       331     1.00
+BTS mem,r32                0   4        203      1483     5.00
+DIV r8 +reload             0   1        145       977    13.00
+  reload only (8)          0   1         45        77     0.50
+DIV r16 +reload            0   1        210      1554    21.00
+  reload only (16)         0   1         49       113     1.00
+DIV r32 +reload            0   1        338      2706    37.00
+  reload only (32)         0   1         53       137     1.31
+IDIV r8 +reload            0   1        193      1409    19.00
+IDIV r16 +reload           0   1        258      1986    27.00
+IDIV r32 +reload           0   1        386      3138    43.00
+CPUID leaf 0               0   1        171      1195    16.00
+CPUID leaf 1               0   1        315      2491    34.00
+RDTSC                      0   4        714      6090    21.00
+=== 2. prefix cost (SDG p.41: no penalty) ===
+Every 32-bit form below this program times carries a 66h, so this is its own assumption.
+instruction            param ins        c1        c2   cycles
+ADD r16,r16 (0 pfx)        0   4         60       188     0.50
+ADD r32,r32 (66)           0   4         60       188     0.50
+MOV r16,[r16] 0 pfx        0   4         60       188     0.50
+MOV r32,[r16] 66           0   4         60       188     0.50
+MOV r32,[r32] 67 66        0   4         60       188     0.50
+MOV r16,[cs:r16] 2E        0   4         60       188     0.50
+MOV r32,[cs:r32] x3        0   4         65       235     0.66
+=== 3. SDG table 2-2 dot-product loop ===
+cycles column on the first row IS the loop period the chart draws as six.
+instruction            param ins        c1        c2   cycles
+dot loop /iteration      200 100       4918     43830     6.08
+dot body, no CMP/Jcc       0   1         85       405     5.00
+dot body + CMP             0   1         92       476     6.00
+=== 4. REP string sweeps (slope = steady state, intercept = entry) ===
+instruction            param ins        c1        c2   cycles
+reload only (3 regs)       1   1         60       156     1.50
+reload only (3 regs)       2   1         60       156     1.50
+reload only (3 regs)       4   1         60       156     1.50
+reload only (3 regs)       8   1         60       156     1.50
+reload only (3 regs)      16   1         60       156     1.50
+reload only (3 regs)      32   1         60       156     1.50
+reload only (3 regs)      64   1         60       156     1.50
+reload only (3 regs)     128   1         60       156     1.50
+reload only (3 regs)     256   1         60       156     1.50
+reload only (3 regs)     512   1         60       156     1.50
+reload only (3 regs)    1024   1         60       156     1.50
+REP MOVSB +reload          1   1        119       695     9.00
+REP MOVSB +reload          2   1        135       839    11.00
+REP MOVSB +reload          4   1        198      1446    19.50
+REP MOVSB +reload          8   1        341      2723    37.21
+REP MOVSB +reload         16   1        629      5315    73.21
+REP MOVSB +reload         32   1       1205     10499   145.21
+REP MOVSB +reload         64   1       2357     20867   289.21
+REP MOVSB +reload        128   1       4661     41603   577.21
+REP MOVSB +reload        256   1       9269     83075  1153.21
+REP MOVSB +reload        512   1      18485    166019  2305.21
+REP MOVSB +reload       1024   1      36917    331907  4609.21
+REP MOVSW +reload          1   1        119       695     9.00
+REP MOVSW +reload          2   1        135       839    11.00
+REP MOVSW +reload          4   1        198      1446    19.50
+REP MOVSW +reload          8   1        341      2723    37.21
+REP MOVSW +reload         16   1        629      5315    73.21
+REP MOVSW +reload         32   1       1205     10499   145.21
+REP MOVSW +reload         64   1       2357     20867   289.21
+REP MOVSW +reload        128   1       4661     41603   577.21
+REP MOVSW +reload        256   1       9269     83075  1153.21
+REP MOVSW +reload        512   1      18485    166019  2305.21
+REP MOVSD +reload          1   1        119       695     9.00
+REP MOVSD +reload          2   1        135       839    11.00
+REP MOVSD +reload          4   1        198      1446    19.50
+REP MOVSD +reload          8   1        341      2723    37.21
+REP MOVSD +reload         16   1        629      5315    73.21
+REP MOVSD +reload         32   1       1205     10499   145.21
+REP MOVSD +reload         64   1       2357     20867   289.21
+REP MOVSD +reload        128   1       4661     41603   577.21
+REP MOVSD +reload        256   1       9269     83075  1153.21
+reload only (2 regs)       1   1         56       120     1.00
+reload only (2 regs)       2   1         56       120     1.00
+reload only (2 regs)       4   1         56       120     1.00
+reload only (2 regs)       8   1         56       120     1.00
+reload only (2 regs)      16   1         56       120     1.00
+reload only (2 regs)      32   1         56       120     1.00
+reload only (2 regs)      64   1         56       120     1.00
+reload only (2 regs)     128   1         56       120     1.00
+reload only (2 regs)     256   1         56       120     1.00
+reload only (2 regs)     512   1         56       120     1.00
+reload only (2 regs)    1024   1         56       120     1.00
+REP STOSB +reload          1   1        104       552     7.00
+REP STOSB +reload          2   1        120       696     9.00
+REP STOSB +reload          4   1        189      1342    18.01
+REP STOSB +reload          8   1        334      2638    36.00
+REP STOSB +reload         16   1        622      5230    72.00
+REP STOSB +reload         32   1       1198     10414   144.00
+REP STOSB +reload         64   1       2350     20782   288.00
+REP STOSB +reload        128   1       4654     41518   576.00
+REP STOSB +reload        256   1       9262     82990  1152.00
+REP STOSB +reload        512   1      18478    165934  2304.00
+REP STOSB +reload       1024   1      36909    331822  4608.01
+REP STOSW +reload          1   1        104       552     7.00
+REP STOSW +reload          2   1        120       696     9.00
+REP STOSW +reload          4   1        190      1342    18.00
+REP STOSW +reload          8   1        334      2638    36.00
+REP STOSW +reload         16   1        622      5230    72.00
+REP STOSW +reload         32   1       1198     10414   144.00
+REP STOSW +reload         64   1       2350     20782   288.00
+REP STOSW +reload        128   1       4653     41518   576.01
+REP STOSW +reload        256   1       9262     82990  1152.00
+REP STOSW +reload        512   1      18478    165934  2304.00
+REP STOSD +reload          1   1        104       552     7.00
+REP STOSD +reload          2   1        120       696     9.00
+REP STOSD +reload          4   1        190      1342    18.00
+REP STOSD +reload          8   1        334      2638    36.00
+REP STOSD +reload         16   1        622      5230    72.00
+REP STOSD +reload         32   1       1197     10414   144.01
+REP STOSD +reload         64   1       2350     20782   288.00
+REP STOSD +reload        128   1       4654     41518   576.00
+REP STOSD +reload        256   1       9262     82990  1152.00
+REP LODSB +reload          1   1        104       552     7.00
+REP LODSB +reload          2   1        112       624     8.00
+REP LODSB +reload          4   1        128       768    10.00
+REP LODSB +reload          8   1        160      1056    14.00
+REP LODSB +reload         16   1        224      1632    22.00
+REP LODSB +reload         32   1        352      2784    38.00
+REP LODSB +reload         64   1        608      5088    70.00
+REP LODSB +reload        128   1       1120      9696   134.00
+REP LODSB +reload        256   1       2144     18912   262.00
+REP LODSB +reload        512   1       4192     37344   518.00
+REP LODSB +reload       1024   1       8288     74208  1030.00
+REPNE SCASB +reload        1   1        120       696     9.00
+REPNE SCASB +reload        2   1        136       840    11.00
+REPNE SCASB +reload        4   1        168      1128    15.00
+REPNE SCASB +reload        8   1        232      1704    23.00
+REPNE SCASB +reload       16   1        360      2856    39.00
+REPNE SCASB +reload       32   1        616      5160    71.00
+REPNE SCASB +reload       64   1       1128      9768   135.00
+REPNE SCASB +reload      128   1       2152     18984   263.00
+REPNE SCASB +reload      256   1       4200     37416   519.00
+REPNE SCASB +reload      512   1       8296     74280  1031.00
+REPNE SCASB +reload     1024   1      16488    148008  2055.00
+REPE CMPSB +reload         1   1        119       695     9.00
+REPE CMPSB +reload         2   1        135       839    11.00
+REPE CMPSB +reload         4   1        167      1127    15.00
+REPE CMPSB +reload         8   1        231      1703    23.00
+REPE CMPSB +reload        16   1        359      2855    39.00
+REPE CMPSB +reload        32   1        615      5159    71.00
+REPE CMPSB +reload        64   1       1127      9767   135.00
+REPE CMPSB +reload       128   1       2151     18983   263.00
+REPE CMPSB +reload       256   1       4199     37415   519.00
+REPE CMPSB +reload       512   1       8295     74279  1031.00
+REPE CMPSB +reload      1024   1      16487    148007  2055.00
+MOVSB (no REP)             0   4        188      1340     4.50
+STOSB (no REP)             0   4        187      1339     4.50
+LODSB (no REP)             0   4         79       335     1.00
+SCASB (no REP)             0   4         88       404     1.23
+CMPSB (no REP)             0   4        144       912     3.00
+MOVSD (no REP)             0   4        111      1150     4.05
+=== 5. ENTER, LEAVE and the stack block moves ===
+instruction            param ins        c1        c2   cycles
+ENTER 0,lvl + LEAVE        0   1        113       689     9.00
+ENTER 0,lvl + LEAVE        1   1        145       977    13.00
+ENTER 0,lvl + LEAVE        2   1        161      1121    15.00
+ENTER 0,lvl + LEAVE        3   1        177      1265    17.00
+ENTER 0,lvl + LEAVE        4   1        193      1409    19.00
+ENTER 0,lvl + LEAVE        5   1        209      1553    21.00
+ENTER 0,lvl + LEAVE        6   1        225      1697    23.00
+ENTER 0,lvl + LEAVE        7   1        241      1841    25.00
+ENTER 0,lvl + LEAVE        8   1        293      2309    31.50
+ENTER 0,lvl + LEAVE        9   1        329      2633    36.00
+ENTER 0,lvl + LEAVE       10   1        289      2273    31.00
+ENTER 0,lvl + LEAVE       11   1        305      2417    33.00
+ENTER 0,lvl + LEAVE       12   1        321      2561    35.00
+ENTER 0,lvl + LEAVE       13   1        337      2705    37.00
+ENTER 0,lvl + LEAVE       14   1        353      2849    39.00
+ENTER 0,lvl + LEAVE       15   1        369      2993    41.00
+ENTER 0,lvl + LEAVE       16   1        385      3137    43.00
+ENTER 0,lvl + LEAVE       17   1        401      3281    45.00
+ENTER 0,lvl + LEAVE       18   1        417      3425    47.00
+ENTER 0,lvl + LEAVE       19   1        433      3569    49.00
+ENTER 0,lvl + LEAVE       20   1        449      3713    51.00
+ENTER 0,lvl + LEAVE       21   1        465      3857    53.00
+ENTER 0,lvl + LEAVE       22   1        481      4001    55.00
+ENTER 0,lvl + LEAVE       23   1        497      4145    57.00
+ENTER 0,lvl + LEAVE       24   1        545      4577    63.00
+ENTER 0,lvl + LEAVE       25   1        592      5008    69.00
+ENTER 0,lvl + LEAVE       26   1        545      4577    63.00
+ENTER 0,lvl + LEAVE       27   1        561      4721    65.00
+ENTER 0,lvl + LEAVE       28   1        577      4865    67.00
+ENTER 0,lvl + LEAVE       29   1        593      5009    69.00
+ENTER 0,lvl + LEAVE       30   1        609      5153    71.00
+ENTER 0,lvl + LEAVE       31   1        625      5297    73.00
+ENTER sz,0 + LEAVE         0   1        113       689     9.00
+ENTER sz,0 + LEAVE        16   1        113       689     9.00
+ENTER sz,0 + LEAVE        64   1        113       689     9.00
+ENTER sz,0 + LEAVE       256   1        113       689     9.00
+ENTER sz,0 + LEAVE      1024   1        113       689     9.00
+LEAVE (+2 setup)           0   1         72       328     4.00
+  setup only               0   1         60       252     3.00
+PUSH r16 + POP r16         0   1         62       254     3.00
+PUSHA + POPA               0   1        155      1051    14.00
+PUSHAD + POPAD             0   1        155      1051    14.00
+PUSHA + ADD SP             0   1        115       691     9.00
+SUB SP + POPA              0   1         99       547     7.00
+PUSHF + POPF               0   1        106       618     8.00
+PUSHFD + POPFD             0   1        106       618     8.00
+PUSH mem + ADD SP          0   1         59       187     2.00
+SUB SP + POP mem           0   1         87       471     6.00
+=== 6. segment loads (REAL MODE, no descriptor walk), far transfers, branches ===
+instruction            param ins        c1        c2   cycles
+MOV ES,r16                 0   4        138       906     3.00
+MOV DS,r16                 0   4        138       906     3.00
+MOV SS,r16                 0   4        138       906     3.00
+PUSH ES + POP ES           0   1         82       402     5.00
+LES r16,mem                0   4        202      1482     5.00
+LDS r16,mem                0   4        202      1482     5.00
+LFS r16,mem                0   4        202      1482     5.00
+LSS r16,mem                0   4        202      1482     5.00
+CALL far + RETF            0   1        209      1553    21.00
+INT n + IRET               0   1        400      3280    45.00
+XLAT                       0   4        105       617     2.00
+BOUND r16,mem              0   4        392      3208    11.00
+CALL near + ADD SP         0   1         87       407     5.00
+LOOP (taken)               0   4        205      1485     5.00
+LOOPE                      0   4        205      1485     5.00
+JCXZ taken                 0   4        173      1197     4.00
+JCXZ not taken             0   4         72       328     1.00
+JMP short                  0   4        174      1198     4.00
+JZ taken                   0   4        174      1198     4.00
+JZ not taken               0   4         73       329     1.00
+=== 7. MROM entry penalty (SDG p.44) ===
+instruction            param ins        c1        c2   cycles
+4 fastpath (NOP)           0   1         60       188     2.00
+4 microcoded PUSH/POP      0   1        122       762    10.00
+interleaved F,M,F,M        0   1         83       403     5.00
+interleaved M,F,M,F        0   1         82       402     5.00
+=== 8. x87 and the one-cycle format conversion (SDG p.55) ===
+instruction            param ins        c1        c2   cycles
+FADD st0,st1 chain         0   4        174       942     3.00
+FADD st(i),st0 ind         0   4        112       368     1.00
+FMUL st0,st1 chain         0   4        174       942     3.00
+FMUL st(i),st0 ind         0   4        112       368     1.00
+FXCH st1                   0   4        110       366     1.00
+FLD st1 + FSTP             0   1         94       222     2.00
+FLD m32 + FSTP             0   1        101       293     3.00
+FLD m32 + FADDP            0   1        102       294     3.00
+FILD m32 + FADDP           0   1        119       439     5.00
+MOV m,i + FILD+FADDP       0   1        120       440     5.00
+FST m32 + FLD + FSTP       0   1        127       511     6.00
+FDIV st0,st1 chain         0   4       2126     18510    64.00
+FSQRT                      0   4       2413     21101    73.00
+FCOM st1                   0   4        111       367     1.00
+FCHS                       0   4        142       654     2.00
+FINCSTP                    0   4        494      3822    13.00
+FDECSTP                    0   4        139       651     2.00
+=== 9. dispatch width and the AGI stall ===
+instruction            param ins        c1        c2   cycles
+1 ALU                      0   1         50       114     1.00
+2 ALU                      0   1         52       116     1.00
+3 ALU                      0   1         56       152     1.50
+2 ALU + LD + ST            0   1         55       183     2.00
+4 ALU                      0   1         60       188     2.00
+2 ALU + LD + ST + JMP      0   1         72       224     2.37
+4 ALU + LD + ST            0   1         65       225     2.50
+LEA then load, apart       0   1         55       140     1.32
+LEA then load, next        0   1         52       116     1.00
+LEA then store, apart      0   1         58       186     2.00
+LEA then store, next       0   1         56       184     2.00
+4 dword loads, alig        0   4         63       235     0.67
+4 dword loads, +1          0   4        106       618     2.00
+4 dword stores, alig       0   4         73       329     1.00
+4 dword stores, +1         0   4        107       619     2.00
+dword across a line        0   4        106       618     2.00
+=== 10. branch prediction ===
+instruction            param ins        c1        c2   cycles
+Jcc always taken           0   1         93       397     4.75
+Jcc never taken            0   1         84       308     3.50
+Jcc alternating            0   1         76       236     2.50
+Jcc period 4               0   1         83       307     3.50
+2 Jcc, one 16B half        0   1        152       920    12.00
+2 Jcc, two 16B halves      0   1        152       920    12.00
+=== 11. data cache, dependent chase (L1 only -- see the notes) ===
+instruction            param ins        c1        c2   cycles
+chase, working set B    1024  16        169      1193     1.00
+chase, working set B    2048  16        169      1193     1.00
+chase, working set B    4096  16        169      1193     1.00
+chase, working set B    8192  16        169      1292     1.09
+chase, working set B   16384  16        169      7373     7.03
+4 stores L1                0   4        182      1334     4.50
+4 loads L1                 0   4         60       188     0.50
+load then store L1         0   1         63       255     3.00
+=== SUMMARY ===
+CPUID.1 EAX 00000514  EDX 000021BF
+core clock          99.6 MHz
+ADD r32,r32 chain                 1.00
+IMUL r32,r32 chain                3.00
+FADD st0,st1 chain                3.00
+DIV r32 (+reload)                37.00
+dot loop /iteration               6.08
+REP MOVSB n=1024               4609.21
+REP MOVSB n=1                     9.00
+ENTER 0,0 + LEAVE                 9.00
+ENTER 0,31 + LEAVE               73.00
+PUSHA + POPA                     14.00
+MOV ES,r16                        3.00
+CALL far + RETF                  21.00
+Jcc alternating                   2.50
+chase 4 KB                        1.00
+chase 16 KB                       7.03
+done.

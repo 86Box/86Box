@@ -50,6 +50,7 @@ typedef struct eisa_slot_t {
    bytes of its own. */
 extern void    eisa_make_id(uint8_t *id, const char *mfg, uint16_t product,
                             uint8_t revision);
+extern void    eisa_id_string(const uint8_t *id, char *buf);
 extern void    eisa_init(uint8_t nr_slots);
 extern void    eisa_close(void);
 extern uint8_t eisa_add(uint8_t slot, const uint8_t *id,

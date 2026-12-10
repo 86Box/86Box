@@ -85,6 +85,7 @@ typedef struct optimc_t {
     uint8_t type;
 
     void *src_wss;
+    void *line_mon; /* the mixers playing the line in */
     uint8_t fm_type;
 
     uint8_t wss_config;
@@ -191,6 +192,28 @@ opti930_filter_opl(void *priv, double *out_l, double *out_r)
     }
 }
 
+/* Line In into the output mix, following the mixer CD audio follows: in WSS
+   mode the codec input the line jack is wired to (see line_reg), on the
+   OPTi 930 then its master volume; in SB mode the SB Pro mixer's line
+   volume (2Eh) and master. */
+static void
+optimc_line_gain(void *priv, double *l, double *r)
+{
+    optimc_t *optimc = (optimc_t *) priv;
+
+    if (!optimc->cur_wss_enabled) {
+        sb_line_gain_sbpro(optimc->sb, l, r);
+        return;
+    }
+
+    ad1848_line_gain(&optimc->ad1848, l, r);
+    if (optimc->type == OPTI_930) {
+        opti930_update_mastervol(optimc);
+        *l = (*l * optimc->master_l) / 3.0;
+        *r = (*r * optimc->master_r) / 3.0;
+    }
+}
+
 static void
 optimc_filter_opl(void *priv, double *out_l, double *out_r)
 {
@@ -279,7 +302,7 @@ optimc_record_aa_step(ad1848_t *ad1848, int ch, double x)
 }
 
 static void
-optimc_put_buffer(int16_t *buffer, int len, void *priv)
+optimc_put_buffer(int16_t *host, int16_t *line, int len, void *priv)
 {
     optimc_t *optimc = (optimc_t *) priv;
 
@@ -340,11 +363,11 @@ optimc_put_buffer(int16_t *buffer, int len, void *priv)
     sel_r_liner = (((optimc->ad1848.regs[1] & 0xc0) == 0x00) ? 1 : 0);
 
     for (c = 0; c < len * 2; c += 2) {
-        const int32_t cap_l = (int32_t) buffer[c];
-        const int32_t cap_r = (int32_t) buffer[c + 1];
+        const int32_t cap_l = (int32_t) line[c];
+        const int32_t cap_r = (int32_t) line[c + 1];
 
-        /* mic is the mono sum of line-in. truncating division for dc symmetry */
-        const int32_t mic = (cap_l + cap_r) / 2;
+        /* mic is the host's input, mixed to mono. truncating division for dc symmetry */
+        const int32_t mic = ((int32_t) host[c] + (int32_t) host[c + 1]) / 2;
 
         int32_t mix_l = (mic * sel_l_mic) + (cap_l * sel_l_linel);
         int32_t mix_r = (mic * sel_r_mic) + (cap_r * sel_r_liner);
@@ -407,8 +430,6 @@ opti930_get_buffer(int32_t *buffer, uint16_t len, void *priv)
 {
     optimc_t *optimc = (optimc_t *) priv;
 
-    sound_source_set_rate(optimc->src_wss, (optimc->ad1848.enable && optimc->ad1848.freq > 0) ? (double) optimc->ad1848.freq : 0.0);
-
     if (((optimc->max_reg == 11) && (optimc->regs[3] & 0x4)) || ((optimc->max_reg == 25) && !(optimc->regs[3] & 0x4)))
         return;
 
@@ -445,8 +466,6 @@ static void
 optimc_get_buffer(int32_t *buffer, uint16_t len, void *priv)
 {
     optimc_t *optimc = (optimc_t *) priv;
-
-    sound_source_set_rate(optimc->src_wss, (optimc->ad1848.enable && optimc->ad1848.freq > 0) ? (double) optimc->ad1848.freq : 0.0);
 
     if (optimc->regs[3] & 0x4)
         return;
@@ -1345,8 +1364,9 @@ optimc_init(const device_t *info)
     sound_source_set_label(optimc->sb->src_snd, "Sound Blaster");
     }
     optimc->ad1848.clock   = sound_source_get_pos_ptr(optimc->src_wss);
+    ad1848_set_source(&optimc->ad1848, optimc->src_wss);
     optimc->sb->dsp.clock = sound_source_get_pos_ptr(optimc->sb->src_snd);
-    sound_in_add_handler(optimc_put_buffer, optimc);
+    sound_in_add_split_handler(optimc_put_buffer, optimc);
     sound_in_start_input();
 
     if (optimc->fm_type == FM_YMF278B) {
@@ -1360,6 +1380,11 @@ optimc_init(const device_t *info)
         optimc->sb->opl.set_clock(optimc->sb->opl.priv, opl_clock);
     if (optimc->type == OPTI_930)
         ad1848_set_cd_audio_channel(&optimc->ad1848, AD1848_AUX1);
+    /* The line jack takes the codec input CD audio and the FM (AUX2) leave:
+       AUX1 where CD has the CS4231's line input, else the line input (the
+       AD1848's line pins only reach the ADC). */
+    optimc->ad1848.line_reg = (optimc->ad1848.cd_vol_reg == AD1848_LINE_IN) ? AD1848_AUX1 : AD1848_LINE_IN;
+    optimc->line_mon        = sound_line_monitor_add(optimc_line_gain, optimc);
     sound_set_cd_audio_filter(NULL, NULL); /* Seems to be necessary for the filter below to apply */
     sound_set_cd_audio_filter(sbpro_filter_cd_audio, optimc->sb); /* CD audio filter for the default context */
 
@@ -1456,6 +1481,7 @@ optimc_close(void *priv)
     }
 
     sound_source_remove(optimc->src_wss);
+    sound_line_monitor_remove(optimc->line_mon);
     sb_close(optimc->sb);
     free(optimc->mpu);
     free(priv);

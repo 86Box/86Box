@@ -322,9 +322,9 @@ sector_flags(const d88_sector_t *sec)
         flags |= SECTOR_DELETED_DATA;
 
     switch (sec->status) {
-        case 0xa0: /* ID CRC. D86F's sector helper has one generic CRC-error
-                      flag, so preserve an observable CRC fault rather than
-                      silently treating the damaged sector as clean. */
+        case 0xa0: /* ID CRC */
+            flags |= SECTOR_ID_CRC_ERROR;
+            break;
         case 0xb0: /* Data CRC */
             flags |= SECTOR_CRC_ERROR;
             break;

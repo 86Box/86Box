@@ -679,7 +679,7 @@ static const device_config_t pc98_sasi_config[] = {
         .name           = "freedos_compat",
         .description    = "FreeDOS(98) boot compatibility",
         .type           = CONFIG_BINARY,
-        .default_int    = 1,
+        .default_int    = 0,
     },
     {
         .name           = "unit0_profile",
@@ -761,5 +761,6 @@ const device_t pc98_sasi_device = {
     .available     = pc98_sasi_available,
     .speed_changed = NULL,
     .force_redraw  = NULL,
-    .config        = pc98_sasi_config
+    .config        = pc98_sasi_config,
+    .short_name    = "PC-9801-27"
 };
