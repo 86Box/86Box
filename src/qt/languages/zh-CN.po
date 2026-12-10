@@ -6203,44 +6203,14 @@ msgstr "PC-9861K 串口板"
 msgid "Channel 2 (COM2) interrupt"
 msgstr "通道 2 (COM2) 中断"
 
-msgid "Channel 2 (COM2) bit rate"
-msgstr "通道 2 (COM2) 比特率"
+msgid "Channel 2 (COM2) bit rate (bps)"
+msgstr "通道 2 (COM2) 比特率 (bps)"
 
 msgid "Channel 3 (COM3) interrupt"
 msgstr "通道 3 (COM3) 中断"
 
-msgid "Channel 3 (COM3) bit rate"
-msgstr "通道 3 (COM3) 比特率"
-
-msgid "75 bps"
-msgstr "75 bps"
-
-msgid "150 bps"
-msgstr "150 bps"
-
-msgid "300 bps"
-msgstr "300 bps"
-
-msgid "600 bps"
-msgstr "600 bps"
-
-msgid "1200 bps"
-msgstr "1200 bps"
-
-msgid "2400 bps"
-msgstr "2400 bps"
-
-msgid "4800 bps"
-msgstr "4800 bps"
-
-msgid "9600 bps"
-msgstr "9600 bps"
-
-msgid "19200 bps"
-msgstr "19200 bps"
-
-msgid "38400 bps"
-msgstr "38400 bps"
+msgid "Channel 3 (COM3) bit rate (bps)"
+msgstr "通道 3 (COM3) 比特率 (bps)"
 
 msgid "PC-98 Window Accelerator Board"
 msgstr "PC-98 窗口加速板"

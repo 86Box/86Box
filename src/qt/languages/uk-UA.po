@@ -6269,44 +6269,14 @@ msgstr "Плата послідовних портів PC-9861K"
 msgid "Channel 2 (COM2) interrupt"
 msgstr "Переривання каналу 2 (COM2)"
 
-msgid "Channel 2 (COM2) bit rate"
-msgstr "Швидкість передачі даних каналу 2 (COM2)"
+msgid "Channel 2 (COM2) bit rate (bps)"
+msgstr "Швидкість передачі даних каналу 2 (COM2) (біт/c)"
 
 msgid "Channel 3 (COM3) interrupt"
 msgstr "Переривання каналу 3 (COM3)"
 
-msgid "Channel 3 (COM3) bit rate"
-msgstr "Швидкість передачі даних каналу 3 (COM3)"
-
-msgid "75 bps"
-msgstr "75 біт/c"
-
-msgid "150 bps"
-msgstr "150 біт/c"
-
-msgid "300 bps"
-msgstr "300 біт/c"
-
-msgid "600 bps"
-msgstr "600 біт/c"
-
-msgid "1200 bps"
-msgstr "1200 біт/c"
-
-msgid "2400 bps"
-msgstr "2400 біт/c"
-
-msgid "4800 bps"
-msgstr "4800 біт/c"
-
-msgid "9600 bps"
-msgstr "9600 біт/c"
-
-msgid "19200 bps"
-msgstr "19200 біт/c"
-
-msgid "38400 bps"
-msgstr "38400 біт/c"
+msgid "Channel 3 (COM3) bit rate (bps)"
+msgstr "Швидкість передачі даних каналу 3 (COM3) (біт/c)"
 
 msgid "PC-98 Window Accelerator Board"
 msgstr "Плата PC-98 Window Accelerator"
