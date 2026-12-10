@@ -37,8 +37,26 @@ The 09A8h display-frequency selector stores bits 0–1, with bit 7 low. Its
 reset value is zero. The legacy renderer still uses its existing 24 kHz timing;
 31 kHz output timing is not implemented.
 
-The stock GD5430 local-bus graphics and 1 MiB VRAM, full firmware setup behavior, PMC
-and later memory-controller behavior are missing. The onboard IDE reuses the
+The onboard Cirrus Logic GD5430 (1 MiB VRAM by default, 2 MiB optional) is
+emulated as an internal PCI function (device 0Ah, 1013:00A0) and as NP2kai's
+built-in window accelerator: CA0h-CAFh mirror 3C0h-3CFh, BA4h/BA5h, BAAh,
+DA4h/DA5h and DAAh are decoded, FA2h/FA3h and FAAh/FABh are the control
+registers (ID 5Bh) and FF82h is the display relay. It is enabled by the
+"Onboard Cirrus Logic GD5430 window accelerator" option of the BX4 video device, and is skipped
+when a C-bus window accelerator is configured.
+
+The BX4 has an internal PCI bus (configuration mechanism #1 at CF8h/CFCh)
+without slots. A host bridge at device 00h reports 1033:0001; that ID is
+NP2kai's and is not confirmed from hardware. Port 063Ch selects the flash
+window at D8000h: bits 1:0 = 01b show the 16 KiB PCI BIOS (lower half of
+bank 0), anything else the IDE BIOS. On this firmware INT 1Ah AH=B1h is not
+routed to the PCI BIOS; it is reached through the system BIOS gates
+(F560:000Ch/000Fh) or the BIOS32 directory, and INT 1Ah AH=B4h / INT 1Fh
+AH=CEh reach its ACFG functions. The upper half of bank 0 (an option ROM) is
+not mapped.
+
+Full firmware setup behavior, PMC and later memory-controller behavior are
+missing. The onboard IDE reuses the
 Ap/Ap2 interface model (1E8Eh work-RAM gate, DA000h work RAM, task file at
 0640h), and the bank-3 IDE BIOS is mapped at D8000h as on the Ap2; the BX4 IDE
 BIOS's 0432h bank-select port is not decoded.
@@ -161,5 +179,4 @@ Disk boot limits that come from the firmware itself:
 * The IDE BIOS uses a fixed 8-head, 17-sector logical geometry. An image laid
   out with another geometry, such as a 4-head SASI-style HDI, loads the wrong
   sectors after the IPL.
-* The IDE BIOS's second-channel select at 0432h and the 063Ch IDE ROM enable
-  are not decoded.
+* The IDE BIOS's second-channel select at 0432h is not decoded.
