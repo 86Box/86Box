@@ -622,6 +622,18 @@ index_file_close(track_index_t *idx)
 }
 
 /* Internal functions. */
+
+/* Absolute frame just past the last index of a track that has any sectors. */
+static uint64_t
+image_track_end(const track_t *ct)
+{
+    for (int j = ct->max_index; j >= 1; j--)
+        if (ct->idx[j].length != 0ULL)
+            return ct->idx[j].start + ct->idx[j].length;
+
+    return ct->idx[1].start;
+}
+
 static int
 image_get_track(const cd_image_t *img, const uint32_t sector)
 {
@@ -2016,7 +2028,7 @@ nrg_finish_session(cd_image_t *img, const int toc, const int disc_type)
     img->tracks[toc].idx[1].start     = (ft->point * 60 * 75) +
                                         (((disc_type >= 0) ? disc_type : (mode2 ? 0x20 : 0x00)) * 75);
     img->tracks[toc + 1].idx[1].start = lt->point * 60 * 75;
-    img->tracks[toc + 2].idx[1].start = lt->idx[1].start + lt->idx[1].length;
+    img->tracks[toc + 2].idx[1].start = image_track_end(lt);
 }
 
 /*
@@ -2027,8 +2039,7 @@ static int
 nrg_add_session_pointers(cd_image_t *img)
 {
     const int      last_session = img->tracks[img->tracks_num - 1].session;
-    const uint64_t lead_out     = img->tracks[img->tracks_num - 1].idx[1].start +
-                                  img->tracks[img->tracks_num - 1].idx[1].length;
+    const uint64_t lead_out     = image_track_end(&(img->tracks[img->tracks_num - 1]));
 
     for (int s = 1; s < last_session; s++) {
         int      at       = -1;
@@ -2115,8 +2126,11 @@ nrg_set_track_mode(track_t *ct, const uint32_t mode)
 static track_t *
 nrg_insert_track(cd_image_t *img, track_file_t *tf, const uint8_t session, const uint8_t point,
                  const nrg_track_t *nt, const int ctl, const uint64_t offset,
-                 const int64_t first_lba, const int64_t index1, const int64_t sectors)
+                 const int64_t first_lba, const int64_t index1, const int64_t sectors,
+                 const int64_t *cue, const uint8_t *has_cue)
 {
+    int64_t   bounds[100];
+    int       last  = 1;
     track_t  *ct    = image_insert_track(img, session, point);
     const int audio = nrg_mode_is_audio(nt->mode);
 
@@ -2124,13 +2138,38 @@ nrg_insert_track(cd_image_t *img, track_file_t *tf, const uint8_t session, const
     ct->sector_size = nt->sector_size;
     ct->subch_type  = (nt->sector_size == 2448) ? 0x08 : 0x00;
     ct->skip        = offset;
-    ct->max_index   = 1;
     nrg_set_track_mode(ct, nt->mode);
 
-    for (int j = 0; j < 2; j++) {
+    /*
+       Index 0 is the pre-gap and index 1 the track start. Further indexes
+       come from the cue sheet and are kept if they are in order and inside
+       the track; each index runs up to the next one that is kept.
+     */
+    bounds[0] = first_lba;
+    bounds[1] = index1;
+    for (int j = 2; j < 100; j++) {
+        bounds[j] = -1;
+        if ((cue != NULL) && has_cue[j] && (cue[j] > bounds[last]) &&
+            (cue[j] < (first_lba + sectors))) {
+            bounds[j] = cue[j];
+            last      = j;
+        }
+    }
+    ct->max_index = last;
+
+    for (int j = 0; j <= last; j++) {
         track_index_t *ci    = &(ct->idx[j]);
-        const int64_t  start = j ? index1 : first_lba;
-        const int64_t  end   = j ? (first_lba + sectors) : index1;
+        const int64_t  start = bounds[j];
+        int64_t        end   = first_lba + sectors;
+
+        if ((j >= 2) && (start < 0))
+            continue;
+
+        for (int k = j + 1; k <= last; k++)
+            if ((k < 2) || (bounds[k] >= 0)) {
+                end = bounds[k];
+                break;
+            }
 
         if (end <= start)
             continue;
@@ -2216,8 +2255,8 @@ image_load_nrg(cd_image_t *img, const char *nrgfile)
         const int          sess_first = (i == 0) || (sess_of[i - 1] != session);
         const int          seq        = i + 1;
         const uint64_t     ss         = nt->sector_size;
-        int64_t            cue[2]     = { 0, 0 };
-        int                has_cue[2] = { 0, 0 };
+        int64_t            cue[100];
+        uint8_t            has_cue[100] = { 0 };
         int                ctl        = -1;
         uint64_t           offset     = nt->offset;
         uint64_t           length     = nt->length;
@@ -2226,7 +2265,7 @@ image_load_nrg(cd_image_t *img, const char *nrgfile)
 
         for (int j = 0; j < nrg->cues_num; j++) {
             const nrg_cue_t *c = &(nrg->cues[j]);
-            if ((c->track == seq) && (c->index <= 1)) {
+            if ((c->track == seq) && (c->index <= 99)) {
                 cue[c->index]     = c->lba;
                 has_cue[c->index] = 1;
                 ctl               = c->ctl_adr >> 4;
@@ -2302,7 +2341,8 @@ image_load_nrg(cd_image_t *img, const char *nrgfile)
                 image_insert_track(img, session, 0xa0 + j);
         }
 
-        nrg_insert_track(img, tf, session, seq, nt, ctl, offset, first_lba, index1, sectors);
+        nrg_insert_track(img, tf, session, seq, nt, ctl, offset, first_lba, index1, sectors,
+                         cue, has_cue);
 
         next_lba = first_lba + sectors;
         built++;
@@ -2323,7 +2363,7 @@ image_load_nrg(cd_image_t *img, const char *nrgfile)
         for (int j = 0; j < 3; j++)
             image_insert_track(img, 1, 0xa0 + j);
         nrg_insert_track(img, tf, 1, 1, nt, -1, 150ULL * nt->sector_size, 0, 0,
-                         (nrg->data_end / nt->sector_size) - 150);
+                         (nrg->data_end / nt->sector_size) - 150, NULL, NULL);
         built = 1;
     }
 
@@ -4643,8 +4683,7 @@ image_get_track_info(const void *local, const uint32_t track,
     }
 
     if (ct != NULL) {
-        const uint32_t pos = end ? (ct->idx[1].start + ct->idx[1].length) :
-                                   ct->idx[1].start;
+        const uint32_t pos = end ? image_track_end(ct) : ct->idx[1].start;
 
         ti->number = ct->point;
         ti->attr   = ct->attr;

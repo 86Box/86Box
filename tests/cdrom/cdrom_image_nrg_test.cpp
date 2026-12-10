@@ -246,6 +246,25 @@ protected:
         const uint8_t *p = buf.data() + offset;
         return p[0] | (p[1] << 8) | (p[2] << 16) | (static_cast<uint32_t>(p[3]) << 24);
     }
+
+    /* Index number in the Q subchannel that the image builds for a disc LBA. */
+    int q_index(uint32_t lba)
+    {
+        std::array<uint8_t, 2448> buf{};
+        EXPECT_GT(dev.ops->read_sector(dev.local, buf.data(), lba), 0) << "LBA " << lba;
+        uint8_t q = 0;
+        for (int j = 0; j < 8; j++)
+            q = (q << 1) | ((buf[2352 + 2 * 8 + j] >> 6) & 1);
+        return ((q >> 4) * 10) + (q & 0x0f);
+    }
+
+    /* Absolute frame just past the end of a track. */
+    uint32_t track_end(int track)
+    {
+        track_info_t ti{};
+        EXPECT_TRUE(dev.ops->get_track_info(dev.local, track, 1, &ti));
+        return (ti.m * 60 + ti.s) * 75 + ti.f;
+    }
 };
 
 TEST_F(NrgTest, DaoDataTrack)
@@ -442,5 +461,51 @@ TEST_F(NrgTest, BadImagesAreRejected)
     /* No tracks. */
     chunks.clear();
     EXPECT_FALSE(open());
+}
+
+TEST_F(NrgTest, IndexesAboveOne)
+{
+    /* Track 1 has indexes 2 and 3, the out-of-order index 5 is dropped. */
+    add_sectors(2352, 150 + 300 + 150 + 100);
+    cuex({ { 0x01, 1, 0, -150 }, { 0x01, 1, 1, 0 }, { 0x01, 1, 2, 100 }, { 0x01, 1, 3, 250 },
+           { 0x01, 1, 5, 200 }, { 0x01, 2, 0, 300 }, { 0x01, 2, 1, 450 }, { 0x01, 0xaa, 1, 550 } });
+    dao(true, { { 2352, 0x07, 0, 150 * 2352, 450 * 2352 },
+                { 2352, 0x07, 450 * 2352, 600 * 2352, 700 * 2352 } });
+    ASSERT_TRUE(open());
+    EXPECT_EQ(track_pos(1), kPregap);
+    EXPECT_EQ(track_end(1), kPregap + 300);
+    EXPECT_EQ(track_pos(2), kPregap + 450);
+    EXPECT_EQ(track_end(2), kPregap + 550);
+    EXPECT_EQ(q_index(99), 1);
+    EXPECT_EQ(q_index(100), 2);
+    EXPECT_EQ(q_index(249), 2);
+    EXPECT_EQ(q_index(250), 3);
+    EXPECT_EQ(q_index(299), 3);
+    EXPECT_EQ(q_index(300), 0);
+    EXPECT_EQ(file_sector(100, 0), 250u);
+    EXPECT_EQ(file_sector(250, 0), 400u);
+    EXPECT_EQ(file_sector(299, 0), 449u);
+    EXPECT_EQ(lead_out(), kPregap + 550);
+}
+
+TEST_F(NrgTest, CueIndexAboveOneKeepsTrackEnd)
+{
+    /* The end of a track is after its last index, not after index 1. */
+    add_sectors(2352, 300);
+    {
+        std::ofstream out(dir / "audio.bin", std::ios::binary);
+        out.write(reinterpret_cast<const char *>(image.data()), image.size());
+        std::ofstream cue(dir / "disc.cue");
+        cue << "FILE \"audio.bin\" BINARY\n"
+               "  TRACK 01 AUDIO\n"
+               "    INDEX 01 00:00:00\n"
+               "    INDEX 02 00:01:00\n"
+               "  TRACK 02 AUDIO\n"
+               "    INDEX 01 00:03:00\n";
+    }
+    dev.local = image_open(&dev, (dir / "disc.cue").string().c_str());
+    ASSERT_NE(dev.local, nullptr);
+    EXPECT_EQ(track_end(1), track_pos(2));
+    EXPECT_EQ(q_index(80), 2);
 }
 }
