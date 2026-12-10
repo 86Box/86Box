@@ -380,12 +380,14 @@ typedef struct rage128_t {
        is an atomic. A start written by a packet is not run there: its
        register value goes to bm_pend_val and its channel bit to
        bm_pend_mask, and the CPU thread runs it (rage128_bm_sync).
+       Channels 0 to 3 are VIP0 to VIP3, 4 to 6 the capture buffers
+       VIDCAP0 to VIDCAP2 and 7 the GUI queue.
        bm_kicks, bm_logged and bm_running (set while a list runs) belong
        to the CPU thread. */
     atomic_uint bm_buf[4];
     atomic_uint bm_vidcap[4];
     atomic_uint bm_gui;
-    atomic_uint bm_pend_val[4];
+    atomic_uint bm_pend_val[8];
     atomic_uint bm_pend_mask;
     uint32_t    bm_kicks;
     uint32_t    bm_logged;

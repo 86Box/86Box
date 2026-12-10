@@ -19861,6 +19861,39 @@ vectors_bm910(rage128_t *dev)
     check_true("bm 910: frame->system copies VRAM to memory",
                memcmp(ram + BM910_SYS_OUT, vb, 64) == 0);
 
+    /* 13b: the capture buffer and GUI channel registers take the same
+       triggers (Bus Master supplement: BM_VIDCAP_BUF0, p. BM-6; BM_GUI,
+       p. BM-7): trigger 1 on VIDCAP0 copies VRAM to memory and
+       sets BUSMASTER_EOL, trigger 0 on VIDCAP2 and on GUI copies memory
+       to VRAM; a write to BM_VIDCAP_ACTIVE starts nothing */
+    memset(ram + BM910_SYS_OUT, 0, 64);
+    wr(dev, RAGE128_GEN_INT_STATUS, BM910_EOL_INT);
+    bm910_desc(BM910_TABLE, 0, 0x00300000, BM910_SYS_OUT, 64u | BM910_EOL);
+    wr(dev, 0x0a60, BM910_TABLE | 1u);
+    a = (memcmp(ram + BM910_SYS_OUT, vb, 64) == 0);
+    b = rd(dev, RAGE128_GEN_INT_STATUS) & BM910_EOL_INT;
+    wr(dev, RAGE128_GEN_INT_STATUS, BM910_EOL_INT);
+    memset(dev->svga.vram + BM910_FB, 0x5a, 0x100);
+    bm910_desc(BM910_TABLE, 0, BM910_FB, BM910_SRC, 32u | BM910_EOL);
+    wr(dev, 0x0a68, BM910_TABLE);
+    c = (bm910_vram32(dev, BM910_FB + 28) == bm910_pat32(28));
+    bm910_desc(BM910_TABLE, 0, BM910_FB + 0x40, BM910_SRC, 32u | BM910_EOL);
+    wr(dev, 0x0a80, BM910_TABLE);
+    d = (bm910_vram32(dev, BM910_FB + 0x40) == bm910_pat32(0));
+    bm910_desc(BM910_TABLE, 0, BM910_FB + 0x80, BM910_SRC, 32u | BM910_EOL);
+    wr(dev, RAGE128_GEN_INT_STATUS, BM910_EOL_INT);
+    wr(dev, 0x0a6c, BM910_TABLE);
+    printf("bm 910: VIDCAP0 fb->sys %u eol %08x, VIDCAP2 %u, GUI %u, ACTIVE %08x %08x\n", a, b, c,
+           d, bm910_vram32(dev, BM910_FB + 0x80), rd(dev, RAGE128_GEN_INT_STATUS) & BM910_EOL_INT);
+    check_true("bm 910: VIDCAP0 trigger 1 copies VRAM to memory and ends the list",
+               a && b == BM910_EOL_INT);
+    check_true("bm 910: VIDCAP2 and GUI trigger 0 copy memory to VRAM", c && d);
+    check_true("bm 910: BM_VIDCAP_ACTIVE starts nothing",
+               bm910_vram32(dev, BM910_FB + 0x80) == 0x5a5a5a5a
+                   && (rd(dev, RAGE128_GEN_INT_STATUS) & BM910_EOL_INT) == 0
+                   && rd(dev, 0x0a6c) == BM910_TABLE);
+    wr(dev, 0x0a6c, 0);
+
     /* 14: the same start written by a type-0 packet, which runs on the
        CCE thread: the list runs on the CPU thread at its next register
        read, and the interrupt line is never driven off the CPU thread */
@@ -19883,6 +19916,20 @@ vectors_bm910(rage128_t *dev)
     check_true("bm 910: ring-packet kick runs at the next read",
                a == BM910_EOL_INT && b == bm910_pat32(0) && c == 1
                    && harness_irq_offthread == off0);
+    /* 14b: a packet start on the GUI channel, the last channel, waits
+       for the CPU thread the same way */
+    bm910_desc(BM910_TABLE, 0, BM910_FB + 0x1100, BM910_SRC, 64u | BM910_EOL);
+    wr(dev, RAGE128_GEN_INT_STATUS, BM910_EOL_INT);
+    pkt[0] = 0x0a80 >> 2;
+    pkt[1] = BM910_TABLE;
+    pio_submit(dev, pkt, 2);
+    rr_quiesce(dev);
+    a = rd(dev, RAGE128_GEN_INT_STATUS) & BM910_EOL_INT;
+    b = bm910_vram32(dev, BM910_FB + 0x1100);
+    printf("bm 910: GUI ring kick %08x %08x offthread %llu\n", a, b,
+           (unsigned long long) (harness_irq_offthread - off0));
+    check_true("bm 910: GUI ring-packet kick runs at the next read",
+               a == BM910_EOL_INT && b == bm910_pat32(0) && harness_irq_offthread == off0);
     rr_reset(dev);
     wr(dev, RAGE128_GEN_INT_CNTL, 0);
 
