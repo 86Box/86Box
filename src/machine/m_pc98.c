@@ -3252,6 +3252,29 @@ pc98_bx4_cpu_mode_out(uint16_t port, uint8_t val, void *priv)
         pc98_cpu_reset_out(port, 0x00, priv);
 }
 
+/* BX4 063Dh, a read-only board strap.  The firmware reads two bits:
+ *   - Bit 1 places the IDE BIOS's work at E600h or E800h, and is read only
+ *     in hi-res mode (bank 3 offset 0B4Eh); the BX4 is a normal-mode
+ *     machine, so it reads 0.
+ *   - Bit 6 marks a board variant.  With it set, the ITF records a CPU whose
+ *     reset signature is 043xh (DX2) as 0480h (DX4) (patch at F800:6A20),
+ *     programs the controller at 0411h/0413h and a 16550 at 238h-23Fh
+ *     (F800:6A40, 42BB, 6A80), and the setup program offers the 2nd CCU
+ *     (bank 3 offset 7BF1h selects its menu table 0370h over 4B52h).  The
+ *     stock BX4 is an i486DX2-66 board, which would then name its own CPU a
+ *     DX4 at 100 MHz, so on the BX4 it reads 0; the ITF still recognizes a
+ *     DX4 (0480h) or a DX4 OverDrive (1480h, F800:41A9) without it.
+ * Undecoded, 063Dh read FFh.  The other bits are not read and stay 1. */
+#define PC98_BX4_STRAP 0xbdu
+
+static uint8_t
+pc98_bx4_strap_in(uint16_t port, void *priv)
+{
+    (void) port;
+    (void) priv;
+    return PC98_BX4_STRAP;
+}
+
 /* BX4 18F0h (index) / 18F2h (data), 16-bit registers.  There is no NEC
  * documentation (NP2kai stores the pair but leaves it unattached); this is
  * what the firmware does with it:
@@ -3818,6 +3841,7 @@ pc98_install_io(pc98_mb_t *d)
                           pc98_bx4_clock_ctrl_out, NULL, NULL, d);
             io_sethandler(0x0534, 1, pc98_bx4_cpu_mode_in, NULL, NULL,
                           pc98_bx4_cpu_mode_out, NULL, NULL, d);
+            io_sethandler(0x063d, 1, pc98_bx4_strap_in, NULL, NULL, NULL, NULL, NULL, d);
             io_sethandler(0x18f0, 4, pc98_bx4_cfg_in, pc98_bx4_cfg_inw, NULL,
                           pc98_bx4_cfg_out, pc98_bx4_cfg_outw, NULL, d);
         }
