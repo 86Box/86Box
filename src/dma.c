@@ -1105,6 +1105,14 @@ dma_sg_int_status_read(UNUSED(uint16_t addr), UNUSED(void *priv))
 static uint8_t dma_read_legacy(uint16_t addr, void *priv);
 static void dma_write_legacy(uint16_t addr, uint8_t val, void *priv);
 
+/* The software request latches: the 8237 rewrite keeps its own, the legacy
+   path uses dma_sw_req. */
+static uint8_t
+dma_ibm5140_sw_requests(void)
+{
+    return dma_xt8237_active() ? dma_xt8237.sw_request : dma_sw_req;
+}
+
 static uint8_t
 dma_ibm5140_diag_read(void)
 {
@@ -1118,37 +1126,57 @@ dma_ibm5140_diag_read(void)
         case 8: case 9: case 10:
             return dma[dma_ibm5140_diag - 7].mode & 0xec;
         case 11:
-            return dma_xt8237.sw_request & 0x0e;
+            return dma_ibm5140_sw_requests() & 0x0e;
         default:
             return 0xff;
     }
+}
+
+/* Fixed priority, lowest channel first; the 5140 has no rotating priority.
+   Software requests bypass the mask but not the controller disable or the
+   enabled channels. */
+static int
+dma_ibm5140_pick(uint8_t requests)
+{
+    if (dma_xt8237_active())
+        return dma_xt8237_priority_pick(requests);
+
+    requests &= dma_e & 0x0f;
+    if (!requests || (dma_command[0] & 0x04))
+        return -1;
+
+    for (int i = 0; i < 4; i++)
+        if (requests & (1 << i))
+            return i;
+
+    return -1;
 }
 
 static void
 dma_ibm5140_service(void)
 {
     int channel;
-    uint8_t requests = dma_xt8237.sw_request;
+    uint8_t requests = dma_ibm5140_sw_requests();
     /* Software initiation is defined only for block-mode channels. Keep
      * other request bits latched and visible through the diagnostic port. */
     for (channel = 1; channel < 4; channel++)
         if ((dma[channel].mode & 0xc0) != 0x80)
             requests &= ~(1 << channel);
     dma_req_is_soft = 1;
-    while ((channel = dma_xt8237_priority_pick(requests)) >= 0) {
+    while ((channel = dma_ibm5140_pick(requests)) >= 0) {
         const int type = dma[channel].mode & 0x0c;
         int result;
         if (type == 0x0c)
             break;
         /* Verify advances the same address/count/TC state without touching
            memory. With no peripheral driving a software write, D0..7 float. */
-        if (type == 4)
-            result = dma_channel_write(channel, 0xff);
-        else
+        if (type == 8)
             result = dma_channel_read(channel);
+        else
+            result = dma_channel_write(channel, 0xff);
         if (result == DMA_NODATA)
             break;
-        requests &= dma_xt8237.sw_request;
+        requests &= dma_ibm5140_sw_requests();
     }
     dma_req_is_soft = 0;
 }
@@ -1205,6 +1233,10 @@ dma_write(uint16_t addr, uint8_t val, void *priv)
 
     if (!dma_xt8237_active()) {
         dma_write_legacy(addr, val, priv);
+        if (dma_ibm5140) {
+            dma_m |= 1;
+            dma_ibm5140_service();
+        }
         return;
     }
 
@@ -1494,7 +1526,7 @@ dma_write_legacy(uint16_t addr, uint8_t val, UNUSED(void *priv))
                 if ((channel == 0) && (dma_command[0] & 0x01) && !dma_eisa) {
                     dma_log("Memory to memory transfer start\n");
                     dma_mem_to_mem_transfer();
-                } else
+                } else if (!dma_ibm5140)
                     dma_block_transfer(channel);
             } else
                 dma_sw_req &= ~(1 << channel);
@@ -1547,6 +1579,19 @@ dma_write_legacy(uint16_t addr, uint8_t val, UNUSED(void *priv))
             dma_m |= 0xf;
             dma_sw_req &= ~0x0f;
             dma_xt8237.pc98_address_valid = 0;
+            if (dma_ibm5140) {
+                /* The integrated controller clears its standard channel
+                   registers, unlike the discrete 8237. */
+                dma_command[0] = 0;
+                dma_stat &= 0xf0;
+                dma_stat_rq &= 0xf0;
+                dma_stat_adv_pend &= 0xf0;
+                for (int c = 1; c < 4; c++) {
+                    dma[c].mode = 0;
+                    dma[c].ab = dma[c].ac = 0;
+                    dma[c].cb = dma[c].cc = 0;
+                }
+            }
             if (dma_eisa) {
                 dma_command[0] = 0;
                 dma_stat &= ~0x0f;
