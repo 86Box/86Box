@@ -20614,6 +20614,141 @@ vectors_vcap(rage128_t *dev)
     check_true("vcap: detached lane is not asked", vcap_src.calls == calls0 + 1);
 }
 
+/* Capture-driven overlay flips (Video Capture: Synchronization between
+   video capture and video overlay; SDK: Autoflipping and Advanced
+   Deinterlacing, pp. 7-25-7-26 / PDF 195-196). Each step ends one field
+   and runs one vertical blank; the string lists the scaler's newest
+   field (flip_sel: buffer number, 1 in bit 4 for odd) after each step. */
+static void
+vcap_flip_steps(rage128_t *dev, uint32_t config, uint32_t flip, int n, char *out)
+{
+    rage128_reset(dev);
+    vcap_src_init();
+    wr(dev, RAGE128_OV0_AUTO_FLIP_CNTL, flip);
+    vcap_setup(dev, 0, RAGE128_CAP_INPUT_CONTINUOUS | config);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+    out[0] = '\0';
+    for (int i = 0; i < n; i++) {
+        vcap_tick(dev, 1);
+        rage128_ov0_vblank(dev);
+        sprintf(out + strlen(out), i ? " %02x" : "%02x", dev->ov0.flip_sel);
+    }
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+}
+
+static void
+vectors_vcap_autoflip(rage128_t *dev)
+{
+    char     s[64];
+    uint32_t a, b, c;
+
+    vcap_src_init();
+    rage128_vcap_attach(dev, RAGE128_VCAP_LANE_LOW, RAGE128_VCAP_CLK_PCLK, vcap_source, &vcap_src);
+
+    /* port 0, alternating double: every field, pointers 0 1 2 3 0 with
+       the field parity, from the field after the first */
+    vcap_flip_steps(dev, 1u << 4 | 1u << 7, 0, 6, s);
+    printf("vcap flip: port 0 alternating double: %s\n", s);
+    check_true("vcap flip: port 0 alternating double follows every field",
+               !strcmp(s, "00 10 01 12 03 10"));
+    check32("vcap flip: the field before is Curr", dev->ov0.cur_sel, 0x03);
+
+    /* the field waits for the vertical blank */
+    rage128_reset(dev);
+    vcap_src_init();
+    vcap_setup(dev, 0, RAGE128_CAP_INPUT_CONTINUOUS | 1u << 4 | 1u << 7);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+    vcap_tick(dev, 2);
+    rage128_ov0_vblank(dev);
+    vcap_tick(dev, 1);
+    a = dev->ov0.flip_sel;
+    rage128_ov0_vblank(dev);
+    printf("vcap flip: before the blank %02x, after %02x\n", a, dev->ov0.flip_sel);
+    check_true("vcap flip: a finished field shows from the next blank",
+               a == 0x10 && dev->ov0.flip_sel == 0x01);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+
+    /* port 1 and software select: unit 0 flips nothing */
+    vcap_flip_steps(dev, 1u << 4 | 1u << 7, 0x100, 5, s);
+    check_true("vcap flip: port 1 ignores unit 0", !strcmp(s, "00 00 00 00 00"));
+    vcap_flip_steps(dev, 1u << 4 | 1u << 7, 0x200, 5, s);
+    check_true("vcap flip: software port ignores unit 0", !strcmp(s, "00 00 00 00 00"));
+
+    /* port 0, field double: odd fields into BUF0 and BUF1 */
+    vcap_flip_steps(dev, 0u << 4 | 1u << 7, 0, 6, s);
+    printf("vcap flip: port 0 field double: %s\n", s);
+    check_true("vcap flip: field double flips per stored field", !strcmp(s, "00 10 10 12 12 10"));
+
+    /* port 0, frame double: once per frame, the pair's first pointer and
+       its first field's parity */
+    vcap_flip_steps(dev, 2u << 4 | 1u << 7, 0, 6, s);
+    printf("vcap flip: port 0 frame double: %s\n", s);
+    check_true("vcap flip: frame double flips per frame", !strcmp(s, "00 00 10 10 12 12"));
+
+    /* OV0_LOCK holds the fields; the unlock blank takes them in order,
+       the queue keeping the newest three, and the pattern pointer steps
+       once per field, the dropped one included */
+    rage128_reset(dev);
+    vcap_src_init();
+    wr(dev, RAGE128_OV0_DEINTERLACE_PATTERN, 9u << 28);
+    vcap_setup(dev, 0, RAGE128_CAP_INPUT_CONTINUOUS | 1u << 4 | 1u << 7);
+    wr(dev, RAGE128_OV0_REG_LOAD_CNTL, RAGE128_OV0_REG_LD_CTL_LOCK);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+    vcap_tick(dev, 1);
+    for (int i = 0; i < 4; i++) {
+        vcap_tick(dev, 1);
+        rage128_ov0_vblank(dev);
+    }
+    a = dev->ov0.flip_sel;
+    wr(dev, RAGE128_OV0_REG_LOAD_CNTL, 0);
+    rage128_ov0_vblank(dev);
+    printf("vcap flip: locked %02x, unlocked next %02x curr %02x pointer %u\n", a,
+           dev->ov0.flip_sel, dev->ov0.cur_sel, dev->ov0.pat_ptr);
+    check_true("vcap flip: lock holds the fields, the unlock blank takes the newest three",
+               a == 0x00 && dev->ov0.flip_sel == 0x03 && dev->ov0.cur_sel == 0x12
+                   && dev->ov0.pat_ptr == 4);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+
+    /* fields queued for port 0, then the port moved to software with a
+       toggle before the blank: the software field stays, the queued
+       capture fields are not taken */
+    rage128_reset(dev);
+    vcap_src_init();
+    vcap_setup(dev, 0, RAGE128_CAP_INPUT_CONTINUOUS | 1u << 4 | 1u << 7);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+    vcap_tick(dev, 3);
+    a = (uint32_t) dev->ov0.cap_n;
+    wr(dev, RAGE128_OV0_AUTO_FLIP_CNTL, RAGE128_OV0_VID_PORT_SOFTWARE | RAGE128_OV0_SOFT_EOF_TOGGLE | 5);
+    rage128_ov0_vblank(dev);
+    printf("vcap flip: port moved: queued %u, then flip_sel %02x cur %02x queue %d\n", a,
+           dev->ov0.flip_sel, dev->ov0.cur_sel, dev->ov0.cap_n);
+    check_true("vcap flip: fields queued before a port change are not taken",
+               a == 2 && dev->ov0.flip_sel == 0x05 && dev->ov0.cur_sel == 0x00 && dev->ov0.cap_n == 0);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+
+    /* a software toggle with port 0 selected still submits */
+    vcap_flip_steps(dev, 1u << 4 | 1u << 7, 0, 2, s);
+    wr(dev, RAGE128_OV0_AUTO_FLIP_CNTL, RAGE128_OV0_SOFT_EOF_TOGGLE | 5);
+    check32("vcap flip: software toggle on port 0 submits", dev->ov0.flip_sel, 0x05);
+
+    /* a one-shot field flips nothing */
+    rage128_reset(dev);
+    vcap_src_init();
+    vcap_setup(dev, 0, 0);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN | RAGE128_CAP_TRIGGER);
+    for (int i = 0; i < 3; i++) {
+        vcap_tick(dev, 1);
+        rage128_ov0_vblank(dev);
+    }
+    b = (uint32_t) vcap_holds(dev, 4);
+    c = rd(dev, RAGE128_CAP_INT_STATUS);
+    printf("vcap flip: one-shot holds %d status %08x flip_sel %02x\n", (int) b, c, dev->ov0.flip_sel);
+    check_true("vcap flip: one-shot field stored, no flip",
+               (int) b == 1 && dev->ov0.flip_sel == 0 && dev->ov0.cap_n == 0);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+    rage128_vcap_detach(dev, RAGE128_VCAP_LANE_LOW);
+}
+
 static void
 run_vcap(void)
 {
@@ -20622,6 +20757,9 @@ run_vcap(void)
     harness_cfg_memory_mb = 32;
     dev = rage128_init(&ati_rage128_pro_device);
     vectors_vcap(dev);
+    close_dev(dev);
+    dev = rage128_init(&ati_rage128_pro_device);
+    vectors_vcap_autoflip(dev);
     close_dev(dev);
 }
 

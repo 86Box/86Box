@@ -307,6 +307,14 @@ typedef struct rage128_t {
         uint32_t         cur_sel;
         uint32_t         pat_ptr;
         int              pat_rst;
+        /* Capture unit fields waiting for the next unlocked vertical
+           blank, oldest first, in the flip_sel format, with the unit
+           each came from, and per unit the fields dropped from the
+           full queue (see rage128_ov0_capture_field). */
+        uint32_t         cap_q[3];
+        uint8_t          cap_u[3];
+        int              cap_n;
+        uint32_t         cap_drop[2];
         /* Compose state for the optional GPU backend. gpu_frame is
            frame_count + 1 for the frame the last dispatch ran in (0 =
            none yet), gpu_ok and gpu_w / gpu_h its result and size for the
@@ -2498,6 +2506,7 @@ extern int  rage128_ov0_reg_write(rage128_t *dev, uint32_t off, uint32_t val, ui
 extern void rage128_ov0_reset(rage128_t *dev);
 extern void rage128_ov0_update(rage128_t *dev);
 extern void rage128_ov0_vblank(rage128_t *dev);
+extern void rage128_ov0_capture_field(rage128_t *dev, int unit, uint32_t sel);
 extern int  rage128_subpic_reg_read(rage128_t *dev, uint32_t off, uint32_t *val);
 extern int  rage128_subpic_reg_write(rage128_t *dev, uint32_t off, uint32_t val, uint32_t mask);
 extern void rage128_overlay_draw(svga_t *svga, int displine);

@@ -684,6 +684,8 @@ rage128_vcap_field_tick(rage128_t *dev, int lane)
     vcap_job_t           jobs[2];
     rage128_vcap_field_t f;
     int                  nj = 0, want = 0, have;
+    int                  nsub = 0, sub_unit[2];
+    uint32_t             sub_sel[2];
 
     if (!ln->source)
         return;
@@ -720,6 +722,26 @@ rage128_vcap_field_tick(rage128_t *dev, int lane)
         } else {
             un->pre_buf = jobs[i].target;
             vc->int_status |= 1u << (jobs[i].target + 16 * jobs[i].unit);
+            /* The unit flips the overlay per field, or per frame with
+               the frame buffer type (Video Capture: Synchronization
+               between video capture and video overlay; see
+               rage128_ov0_capture_field). A frame is the pointer pair 0
+               and 1 or 2 and 3 of the buffer table; it goes to the
+               scaler when its second field ends, named by its first
+               pointer and the first field's parity (modeled). The
+               one-shot buffer is no part of the sequence and flips
+               nothing (modeled). */
+            if (((jobs[i].config >> RAGE128_CAP_BUF_TYPE_SHIFT) & 3u) == 2) {
+                if (jobs[i].target & 1) {
+                    sub_unit[nsub] = jobs[i].unit;
+                    sub_sel[nsub++] = (uint32_t) (jobs[i].target - 1)
+                        | (un->pre_field ? RAGE128_OV0_SOFT_BUF_ODD : 0);
+                }
+            } else {
+                sub_unit[nsub] = jobs[i].unit;
+                sub_sel[nsub++] = (uint32_t) jobs[i].target
+                    | (jobs[i].field.odd ? RAGE128_OV0_SOFT_BUF_ODD : 0);
+            }
         }
         un->pre_field = jobs[i].field.odd;
     }
@@ -729,6 +751,8 @@ rage128_vcap_field_tick(rage128_t *dev, int lane)
             want = 1;
     thread_release_mutex(vc->mtx);
     rage128_gen_int_update(dev);
+    for (int i = 0; i < nsub; i++)
+        rage128_ov0_capture_field(dev, sub_unit[i], sub_sel[i]);
 
     /* The decoder sends the next field. */
     memset(&f, 0, sizeof(f));
