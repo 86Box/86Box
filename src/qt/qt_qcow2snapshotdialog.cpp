@@ -150,7 +150,8 @@ Qcow2SnapshotDialog::report(int result)
         return;
     QString why = QString::fromUtf8(qcow2_strerror(result));
     if (result == QCOW2_ERR_UNSUPPORTED)
-        why = tr("Images with an external data file or persistent bitmaps do not allow this.");
+        why = tr("Images with an external data file cannot have snapshots, and a snapshot of another disk size cannot be reverted to "
+                 "while the image has bitmaps that 86Box does not understand.");
     QMessageBox::critical(this, tr("Snapshot operation failed"), why);
 }
 
@@ -410,7 +411,8 @@ Qcow2BitmapDialog::report(int result)
         return;
     QString why = QString::fromUtf8(qcow2_strerror(result));
     if (result == QCOW2_ERR_UNSUPPORTED)
-        why = tr("This is not possible here: version 2 images have no bitmaps, and bitmaps left inconsistent by another program can only be removed.");
+        why = tr("This is not possible here: version 2 images have no bitmaps, bitmaps left inconsistent by another program can only "
+                 "be removed, and while the image has bitmaps that 86Box does not understand, bitmaps can only be removed.");
     else if (result == QCOW2_ERR_EXISTS)
         why = tr("A bitmap of that name already exists.");
     QMessageBox::critical(this, tr("Bitmap operation failed"), why);
