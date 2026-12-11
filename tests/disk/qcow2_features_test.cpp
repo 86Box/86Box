@@ -1309,6 +1309,40 @@ TEST_F(Qcow2Features, StaleBitmapsAreNeverFreed)
 #endif
 }
 
+// A snapshot operation refused before it changes anything clears the dirty
+// bit it set, so that the next open has nothing to repair.
+TEST_F(Qcow2Features, RefusedSnapshotOperationsLeaveTheImageClean)
+{
+    const auto file = path("refused.qcow2");
+    create(file, 4u << 20);
+    qcow2_t *q = open_rw(file);
+    ASSERT_NE(q, nullptr);
+    ASSERT_EQ(qcow2_snapshot_create(q, "small"), QCOW2_OK);
+    ASSERT_EQ(qcow2_grow(q, 8u << 20), QCOW2_OK);
+    ASSERT_EQ(qcow2_bitmap_add(q, "b", 0, 0), QCOW2_OK);
+    qcow2_close(q);
+
+    // The bitmap becomes one of a kind this backend does not understand,
+    // which cannot follow the disk back to the snapshot's size.
+    const uint64_t dir = bitmap_directory(read_file(file));
+    ASSERT_NE(dir, 0u);
+    patch(file, dir + 16, 2, 1);
+    q = open_rw(file);
+    ASSERT_NE(q, nullptr);
+    EXPECT_EQ(qcow2_snapshot_revert(q, "small"), QCOW2_ERR_UNSUPPORTED);
+    EXPECT_EQ(peek(file, 72, 8) & 1, 0u) << "not left dirty";
+    EXPECT_EQ(qcow2_snapshot_delete(q, "none"), QCOW2_ERR_NOT_FOUND);
+    EXPECT_EQ(peek(file, 72, 8) & 1, 0u);
+    EXPECT_EQ(qcow2_get_size(q), 8u << 20);
+    qcow2_close(q);
+    // The bitmap that this session could not maintain now leaks.
+    self_check(file, true);
+#ifdef QEMU_IMG
+    const int status = check_status(file);
+    EXPECT_TRUE((status == 0) || (status == 3)) << output("check " + file);
+#endif
+}
+
 // Compaction.
 
 

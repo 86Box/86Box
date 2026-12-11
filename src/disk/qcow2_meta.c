@@ -463,8 +463,11 @@ qcow2_set_dirty(qcow2_t *q, int dirty)
     return ret;
 }
 
+/* The *_dirty() operations run under the dirty bit and set *changed once
+   they start changing the image; until then a failure leaves it as it
+   was, and the bit can be cleared again. */
 static int
-qcow2_snapshot_create_dirty(qcow2_t *q, const char *name)
+qcow2_snapshot_create_dirty(qcow2_t *q, const char *name, int *changed)
 {
     const uint64_t    cs = q ? q->cluster_size : 0;
     qcow2_snapshot_t *snaps;
@@ -507,7 +510,8 @@ qcow2_snapshot_create_dirty(qcow2_t *q, const char *name)
         return QCOW2_ERR_NO_MEMORY;
     for (uint32_t i = 0; i < q->l1_size; i++)
         copy[i] = q->l1[i] & ~OFLAG_COPIED;
-    ret = qcow2_alloc_clusters(q, l1_clusters ? l1_clusters : 1, &l1_copy);
+    *changed = 1;
+    ret      = qcow2_alloc_clusters(q, l1_clusters ? l1_clusters : 1, &l1_copy);
     if (ret == QCOW2_OK)
         ret = qcow2_write_table(q, l1_copy, copy, q->l1_size, l1_clusters ? l1_clusters : 1);
     free(copy);
@@ -570,6 +574,7 @@ qcow2_snapshot_create_dirty(qcow2_t *q, const char *name)
 int
 qcow2_snapshot_create(qcow2_t *q, const char *name)
 {
+    int changed = 0;
     int ret;
 
     if (!q || !name)
@@ -579,15 +584,15 @@ qcow2_snapshot_create(qcow2_t *q, const char *name)
         return ret;
     ret = qcow2_set_dirty(q, 1);
     if (ret == QCOW2_OK)
-        ret = qcow2_snapshot_create_dirty(q, name);
+        ret = qcow2_snapshot_create_dirty(q, name, &changed);
     /* After a failure the image stays dirty, unless nothing was changed. */
-    if ((ret == QCOW2_OK) || (ret == QCOW2_ERR_NOT_FOUND) || (ret == QCOW2_ERR_INVALID_PARAM))
+    if ((ret == QCOW2_OK) || !changed)
         (void) qcow2_set_dirty(q, 0);
     return qcow2_check_corrupt(q, ret, "in a snapshot operation");
 }
 
 static int
-qcow2_snapshot_revert_dirty(qcow2_t *q, const char *id_or_name)
+qcow2_snapshot_revert_dirty(qcow2_t *q, const char *id_or_name, int *changed)
 {
     const uint64_t    cs = q ? q->cluster_size : 0;
     qcow2_snapshot_t *s;
@@ -628,7 +633,8 @@ qcow2_snapshot_revert_dirty(qcow2_t *q, const char *id_or_name)
         return ret;
 
     /* The snapshot's tree gains the references the active table will hold. */
-    ret = walk_tree(q, snap_l1, s->l1_size, 1);
+    *changed = 1;
+    ret      = walk_tree(q, snap_l1, s->l1_size, 1);
     if (ret != QCOW2_OK) {
         free(snap_l1);
         return qcow2_check_corrupt(q, ret, "while reverting to a snapshot");
@@ -683,6 +689,7 @@ qcow2_snapshot_revert_dirty(qcow2_t *q, const char *id_or_name)
 int
 qcow2_snapshot_revert(qcow2_t *q, const char *id_or_name)
 {
+    int changed = 0;
     int ret;
 
     if (!q || !id_or_name)
@@ -692,15 +699,15 @@ qcow2_snapshot_revert(qcow2_t *q, const char *id_or_name)
         return ret;
     ret = qcow2_set_dirty(q, 1);
     if (ret == QCOW2_OK)
-        ret = qcow2_snapshot_revert_dirty(q, id_or_name);
+        ret = qcow2_snapshot_revert_dirty(q, id_or_name, &changed);
     /* After a failure the image stays dirty, unless nothing was changed. */
-    if ((ret == QCOW2_OK) || (ret == QCOW2_ERR_NOT_FOUND) || (ret == QCOW2_ERR_INVALID_PARAM))
+    if ((ret == QCOW2_OK) || !changed)
         (void) qcow2_set_dirty(q, 0);
     return qcow2_check_corrupt(q, ret, "in a snapshot operation");
 }
 
 static int
-qcow2_snapshot_delete_dirty(qcow2_t *q, const char *id_or_name)
+qcow2_snapshot_delete_dirty(qcow2_t *q, const char *id_or_name, int *changed)
 {
     qcow2_snapshot_t removed;
     uint64_t        *snap_l1 = NULL;
@@ -723,7 +730,8 @@ qcow2_snapshot_delete_dirty(qcow2_t *q, const char *id_or_name)
        that can only leak. */
     removed = q->snapshots[index];
     memmove(&q->snapshots[index], &q->snapshots[index + 1], (q->nb_snapshots - (uint32_t) index - 1) * sizeof(qcow2_snapshot_t));
-    ret = qcow2_switch_snapshot_table(q, q->snapshots, q->nb_snapshots - 1);
+    *changed = 1;
+    ret      = qcow2_switch_snapshot_table(q, q->snapshots, q->nb_snapshots - 1);
     if (ret != QCOW2_OK) {
         memmove(&q->snapshots[index + 1], &q->snapshots[index], (q->nb_snapshots - (uint32_t) index - 1) * sizeof(qcow2_snapshot_t));
         q->snapshots[index] = removed;
@@ -755,6 +763,7 @@ qcow2_snapshot_delete_dirty(qcow2_t *q, const char *id_or_name)
 int
 qcow2_snapshot_delete(qcow2_t *q, const char *id_or_name)
 {
+    int changed = 0;
     int ret;
 
     if (!q || !id_or_name)
@@ -764,9 +773,9 @@ qcow2_snapshot_delete(qcow2_t *q, const char *id_or_name)
         return ret;
     ret = qcow2_set_dirty(q, 1);
     if (ret == QCOW2_OK)
-        ret = qcow2_snapshot_delete_dirty(q, id_or_name);
+        ret = qcow2_snapshot_delete_dirty(q, id_or_name, &changed);
     /* After a failure the image stays dirty, unless nothing was changed. */
-    if ((ret == QCOW2_OK) || (ret == QCOW2_ERR_NOT_FOUND) || (ret == QCOW2_ERR_INVALID_PARAM))
+    if ((ret == QCOW2_OK) || !changed)
         (void) qcow2_set_dirty(q, 0);
     return qcow2_check_corrupt(q, ret, "in a snapshot operation");
 }
