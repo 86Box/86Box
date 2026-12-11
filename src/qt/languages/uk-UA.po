@@ -6277,11 +6277,14 @@ msgstr "Швидкість передачі даних каналу 3 (COM3) (б
 msgid "PC-98 Window Accelerator Board"
 msgstr "Плата PC-98 Window Accelerator"
 
-msgid "NEC Window Accelerator Board B (PC-9801-85)"
-msgstr "Плата NEC Window Accelerator Board B (PC-9801-85)"
+msgid "[C-BUS] NEC Window Accelerator Board B (PC-9801-85, S3 86c928)"
+msgstr "[C-BUS] Плата NEC Window Accelerator Board B (PC-9801-85, S3 86c928)"
 
-msgid "NEC Window Accelerator Board B3 (PC-9801-96)"
-msgstr "Плата NEC Window Accelerator Board B3 (PC-9801-96)"
+msgid "[C-BUS] NEC Window Accelerator Board B3 (PC-9801-96, Cirrus Logic GD5428)"
+msgstr "[C-BUS] Плата NEC Window Accelerator Board B3 (PC-9801-96, Cirrus Logic GD5428)"
+
+msgid "[MATE Local] NEC Window Accelerator Board A2 (PC-9821A-E11, Matrox MGA-II)"
+msgstr "[MATE Local] Плата NEC Window Accelerator Board A2 (PC-9821A-E11, Matrox MGA-II)"
 
 msgid "B3 VRAM window address (SW1-1, SW1-2)"
 msgstr "Адреса вікна відеопам'яті дляB3 (SW1-1, SW1-2)"

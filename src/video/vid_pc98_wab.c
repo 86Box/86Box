@@ -91,9 +91,9 @@ static const device_config_t pc98_wab_config[] = {
         .type        = CONFIG_SELECTION,
         .default_int = PC98_WAB_B3,
         .selection   = {
-            { .description = "NEC Window Accelerator Board B (PC-9801-85)", .value = PC98_WAB_B },
-            { .description = "NEC Window Accelerator Board B3 (PC-9801-96)", .value = PC98_WAB_B3 },
-            { .description = "NEC Window Accelerator Board A2 (PC-9821A-E11, Matrox MGA-II, Ap2/C9T local bus)", .value = PC98_WAB_A2 },
+            { .description = "[C-BUS] NEC Window Accelerator Board B (PC-9801-85, S3 86c928)", .value = PC98_WAB_B },
+            { .description = "[C-BUS] NEC Window Accelerator Board B3 (PC-9801-96, Cirrus Logic GD5428)", .value = PC98_WAB_B3 },
+            { .description = "[MATE Local] NEC Window Accelerator Board A2 (PC-9821A-E11, Matrox MGA-II)", .value = PC98_WAB_A2 },
             { .description = "" }
         }
     },
