@@ -2148,6 +2148,28 @@ test_line_end(void)
     }
 }
 
+/* ERR_TERM (92E8h) and, from the 928 on, DESTY_AXSTP (8AE8h) and DESTX_DIASTP (8EE8h) read back as 14-bit
+   values: bits 15-14 are reserved (Vision864 p. 18-6, Trio64V+ p. 20-5/20-6) and read 0 on a real Trio64V+
+   and Vision968, also when the value is negative, like after a line. */
+static void
+test_bres_readback(void)
+{
+    static const uint16_t vals[] = { 0x3ffa, 0x2000, 0x1fff, 0x0005 };
+    static const uint16_t regs[] = { 0x92e8, 0x8ae8, 0x8ee8 };
+
+    for (size_t r = 0; r < sizeof(regs) / sizeof(regs[0]); r++) {
+        if ((regs[r] != 0x92e8) && (s3.chip < S3_86C928))
+            continue;
+        for (size_t i = 0; i < sizeof(vals) / sizeof(vals[0]); i++) {
+            port_w(regs[r], vals[i]);
+            check(port_r(regs[r]) == vals[i], "%04X: wrote %04X, read %04X", regs[r], vals[i], port_r(regs[r]));
+        }
+    }
+    line_setup();
+    line(17, 6, 0x2011); /* ends with the error term at -5 */
+    check(port_r(0x92e8) == 0x3ffb, "ERR_TERM after a line: %04X, not 3FFB", port_r(0x92e8));
+}
+
 int
 main(int argc, char **argv)
 {
@@ -2192,6 +2214,7 @@ main(int argc, char **argv)
     run("line_pattern_var", test_line_pattern_var, C_TRIO64V);
     run("line_draw_off", test_line_draw_off, C_BOOK);
     run("line_end", test_line_end, C_TRIO64V);
+    run("bres_readback", test_bres_readback, C_ALL);
 
     if (verbose)
         print_matrix();
