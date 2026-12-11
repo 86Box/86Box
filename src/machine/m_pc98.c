@@ -311,6 +311,7 @@ typedef struct pc98_mb_t {
     uint8_t       display_frequency;
     uint8_t       bx4_clock_ctrl[2]; /* [0] 9894h, [1] 9892h */
     uint8_t       bx4_cpu_mode; /* 0534h, see pc98_bx4_cpu_mode_out() */
+    uint8_t       bx4_cpu_mode_reset; /* bit 0 changed: CLI/HLT resets the CPU */
     uint8_t       bx4_063f;     /* 063Fh latch, see pc98_bx4_063x_in() */
     /* BX4-family extended printer interface, see pc98_xprn_in(). */
     uint8_t       xprn_mode;    /* 0149h */
@@ -3662,10 +3663,16 @@ static void pc98_cpu_reset_out(uint16_t port, uint8_t val, void *priv);
  *     bit 0, and reads it back at F800:1C68 and F800:289F.
  *   - The setup program returns to ITF F800:255C, which sets SHUT0/SHUT1,
  *     writes the inverse of bit 0 back to 0534h and halts with interrupts
- *     off (F800:2574-257E): the board must reset the CPU when bit 0
- *     changes, and the next ITF pass rewrites bit 0 from the setting.
+ *     off (F800:2574-257E), waiting to be reset.
+ *   - The reset entry (bank 7 FD80:001B-0025), seeing SHUT0/SHUT1 set,
+ *     flips bit 0 back and goes on into the ITF without halting; it must
+ *     not be reset there.  The ITF then rewrites bit 0 from the setting.
  * So this is a read/write latch that powers on as zero and survives a CPU
- * reset, and a write that changes bit 0 resets the CPU as F0h does.
+ * reset; a write that changes bit 0 arms a CPU reset (as F0h's) which the
+ * next HLT with interrupts off takes, and the next 0534h write or CPU reset
+ * disarms it.  Resetting on the write itself made the reset entry reset the
+ * CPU again on every pass, so every SHUT0/SHUT1 reboot (a program's
+ * F0h restart, MS-DOS's) hung at the reset vector.
  * Undecoded, it read FFh, so POST took the bit-0 branches, and leaving the
  * setup menu hung on a blank screen.  Whatever bit 0 switches on the board
  * (presumably the CPU clock mode) is not emulated. */
@@ -3682,9 +3689,17 @@ pc98_bx4_cpu_mode_out(uint16_t port, uint8_t val, void *priv)
     pc98_mb_t    *d       = (pc98_mb_t *) priv;
     const uint8_t changed = (uint8_t) (d->bx4_cpu_mode ^ val);
 
-    d->bx4_cpu_mode = val;
-    if (changed & 0x01u)
-        pc98_cpu_reset_out(port, 0x00, priv);
+    d->bx4_cpu_mode       = val;
+    d->bx4_cpu_mode_reset = !!(changed & 0x01u);
+}
+
+static void
+pc98_bx4_hlt(void *priv)
+{
+    pc98_mb_t *d = (pc98_mb_t *) priv;
+
+    if (d->bx4_cpu_mode_reset && !(cpu_state.flags & I_FLAG))
+        pc98_cpu_reset_out(0x0534, 0x00, priv);
 }
 
 /* BX4-family 063Eh/063Fh.  Their function is not known.  The ITF writes
@@ -4244,12 +4259,11 @@ pc98_i486_cpu_mode_in(uint16_t port, void *priv)
 static void
 pc98_cpu_reset_out(uint16_t port, uint8_t val, void *priv)
 {
-#if PC98_LOG_ENABLED
     pc98_mb_t *d = (pc98_mb_t *) priv;
-#endif
-    (void) priv;
     (void) port;
     (void) val;
+
+    d->bx4_cpu_mode_reset = 0;
 
     pc98_log("[PC98] CPU reset via F0h (SHUT0=%u SHUT1=%u)\n",
           !!(d->sys_port_c & PC98_SYS_C_SHUT0),
@@ -4579,6 +4593,8 @@ pc98_install_io(pc98_mb_t *d)
                           pc98_bx4_clock_ctrl_out, NULL, NULL, d);
             io_sethandler(0x0534, 1, pc98_bx4_cpu_mode_in, NULL, NULL,
                           pc98_bx4_cpu_mode_out, NULL, NULL, d);
+            hlt_hook      = pc98_bx4_hlt;
+            hlt_hook_priv = d;
             io_sethandler(0x063d, 1, pc98_bx4_strap_in, NULL, NULL, NULL, NULL, NULL, d);
             io_sethandler(0x063e, 2, pc98_bx4_063x_in, NULL, NULL, pc98_bx4_063x_out, NULL, NULL, d);
             io_sethandler(0x0140, 15, pc98_xprn_in, NULL, NULL, pc98_xprn_out, NULL, NULL, d);
@@ -4628,7 +4644,8 @@ pc98_mb_reset(void *priv)
     pc98_mb_t *d = (pc98_mb_t *) priv;
     d->sdip_bank = d->display_frequency = 0;
     d->bx4_clock_ctrl[0] = d->bx4_clock_ctrl[1] = 0;
-    d->bx4_cpu_mode = 0;
+    d->bx4_cpu_mode       = 0;
+    d->bx4_cpu_mode_reset = 0;
     d->bx4_063f     = 0x6c;
     d->xprn_mode   = 0x00;
     d->xprn_ecp[0] = 0xff;
@@ -4785,6 +4802,10 @@ void
 pc98_mb_close(void *priv)
 {
     pc98_mb_t *d = (pc98_mb_t *) priv;
+    if (hlt_hook_priv == d) {
+        hlt_hook      = NULL;
+        hlt_hook_priv = NULL;
+    }
     speaker_set_pc98_state(0, 0);
     if (PC98_MODEL_IS_486(d->model) || (d->model == PC98_MODEL_DA))
         pc98_sdip_save(d);
