@@ -44,6 +44,7 @@
 #define QCOW2_MAX_BITMAPS        65535u
 #define QCOW2_MAX_BITMAP_DIR     0x4000000ULL
 #define QCOW2_MAX_RESERVED       16
+#define QCOW2_MAX_FREED          256 /* Ranges of freed clusters waiting for a sync. */
 
 /* Header field offsets. */
 #define H_MAGIC               0
@@ -205,6 +206,9 @@ struct qcow2_t {
     uint64_t reserved_start[QCOW2_MAX_RESERVED];
     uint64_t reserved_end[QCOW2_MAX_RESERVED];
     int      reserved_count;
+    uint64_t freed_start[QCOW2_MAX_FREED]; /* Freed, to be punched after the next sync. */
+    uint64_t freed_end[QCOW2_MAX_FREED];
+    int      freed_count;
     int      rc_depth;
     int      growing_rt;
     uint64_t comp_next; /* Where the next compressed extent may start; 0: new cluster. */
@@ -270,6 +274,8 @@ int     qcow2_file_truncate(FILE *fp, uint64_t length);
 int     qcow2_q_write(qcow2_t *q, uint64_t offset, const void *buffer, size_t length);
 int     qcow2_q_flush(qcow2_t *q);
 int     qcow2_barrier(qcow2_t *q);
+int     qcow2_punch_freed(qcow2_t *q);
+void    qcow2_forget_freed(qcow2_t *q);
 int     qcow2_load_table(qcow2_t *q, uint64_t offset, uint64_t entries, uint64_t **table);
 int     qcow2_write_table(qcow2_t *q, uint64_t offset, const uint64_t *table, uint64_t entries, uint64_t clusters);
 
@@ -341,9 +347,12 @@ int qcow2_bitmaps_extension(const qcow2_t *q, uint8_t *ext);
 
 #ifdef IS_TEST
 /* Test hooks: fail every metadata or data write after this many more
-   (-1: never); count the syncs to stable storage. */
+   (-1: never); count the syncs to stable storage, and the hole punches,
+   in all and while a write was not yet synced. */
 extern int qcow2_test_writes_left;
 extern int qcow2_test_syncs;
+extern int qcow2_test_punches;
+extern int qcow2_test_unsynced_punches;
 #endif
 
 #ifdef ENABLE_QCOW2_LOG

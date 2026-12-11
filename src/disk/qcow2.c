@@ -52,8 +52,11 @@
 #include "qcow2_internal.h"
 
 #ifdef IS_TEST
-int qcow2_test_writes_left = -1;
-int qcow2_test_syncs       = 0;
+int        qcow2_test_writes_left     = -1;
+int        qcow2_test_syncs           = 0;
+int        qcow2_test_punches         = 0;
+int        qcow2_test_unsynced_punches = 0;
+static int test_unsynced              = 0; /* A write since the last sync. */
 #endif
 
 #ifdef ENABLE_QCOW2_LOG
@@ -212,6 +215,7 @@ qcow2_file_sync(FILE *fp)
 {
 #ifdef IS_TEST
     qcow2_test_syncs++;
+    test_unsynced = 0;
 #endif
     if (fflush(fp) != 0)
         return QCOW2_ERR_IO;
@@ -232,6 +236,10 @@ qcow2_file_sync(FILE *fp)
 void
 qcow2_file_punch(FILE *fp, uint64_t offset, uint64_t length)
 {
+#ifdef IS_TEST
+    qcow2_test_punches++;
+    qcow2_test_unsynced_punches += test_unsynced;
+#endif
     if (fflush(fp) != 0)
         return;
 #if defined(__linux__) && defined(FALLOC_FL_PUNCH_HOLE)
@@ -305,6 +313,7 @@ q_write_fp(qcow2_t *q, FILE *fp, uint64_t offset, const void *buffer, size_t len
         return QCOW2_ERR_IO;
     if (qcow2_test_writes_left > 0)
         qcow2_test_writes_left--;
+    test_unsynced = 1;
 #endif
     return qcow2_file_write(fp, offset, buffer, length);
 }
@@ -323,18 +332,31 @@ qcow2_q_flush(qcow2_t *q)
     return (fflush(q->fp) != 0) ? QCOW2_ERR_IO : QCOW2_OK;
 }
 
-/* Orders the steps of an allocating write on stable storage. */
-int
-qcow2_barrier(qcow2_t *q)
+static int
+sync_files(qcow2_t *q)
 {
     int ret = QCOW2_OK;
 
-    if (!q->safe_writes)
-        return QCOW2_OK;
     if (q->data_fp)
         ret = qcow2_file_sync(q->data_fp);
     if (ret == QCOW2_OK)
         ret = qcow2_file_sync(q->fp);
+    return ret;
+}
+
+static void punch_synced(qcow2_t *q);
+
+/* Orders the steps of an allocating write on stable storage. */
+int
+qcow2_barrier(qcow2_t *q)
+{
+    int ret;
+
+    if (!q->safe_writes)
+        return QCOW2_OK;
+    ret = sync_files(q);
+    if (ret == QCOW2_OK)
+        punch_synced(q);
     return ret;
 }
 
@@ -663,6 +685,112 @@ write_rt_entry(qcow2_t *q, uint64_t idx)
 
 static int grow_refcount_table(qcow2_t *q, uint64_t min_index);
 
+/* Freed clusters become holes in the file only once the metadata that
+   stopped naming them is on stable storage: punched earlier, a host crash
+   could leave a header, table or L2 entry naming space that already reads
+   as zeroes, such as the old L1 table after a resize. They wait here for
+   the next sync, which punches them; one allocated again meanwhile leaves
+   the list, and one reserved for an allocation in progress is skipped. */
+static void
+punch_synced(qcow2_t *q)
+{
+    const uint64_t cs = q->cluster_size;
+
+    for (int i = 0; i < q->freed_count; i++) {
+        uint64_t run = q->freed_start[i];
+
+        for (uint64_t at = q->freed_start[i]; at < q->freed_end[i]; at += cs) {
+            if (is_reserved(q, at)) {
+                if (at > run)
+                    qcow2_file_punch(q->fp, run, at - run);
+                run = at + cs;
+            }
+        }
+        if (q->freed_end[i] > run)
+            qcow2_file_punch(q->fp, run, q->freed_end[i] - run);
+    }
+    q->freed_count = 0;
+}
+
+/* Syncs the image, then punches the clusters freed so far. If the sync
+   fails they are not punched: holes only save space. */
+int
+qcow2_punch_freed(qcow2_t *q)
+{
+    int ret;
+
+    if (!q->freed_count)
+        return QCOW2_OK;
+    ret = sync_files(q);
+    if (ret == QCOW2_OK)
+        punch_synced(q);
+    q->freed_count = 0;
+    return ret;
+}
+
+/* Drops the clusters waiting to be punched, for when the reference counts
+   are about to be replaced wholesale. */
+void
+qcow2_forget_freed(qcow2_t *q)
+{
+    q->freed_count = 0;
+}
+
+static void
+freed_add(qcow2_t *q, uint64_t host)
+{
+    const uint64_t end = host + q->cluster_size;
+
+    for (int i = 0; i < q->freed_count; i++) {
+        if (q->freed_end[i] == host) {
+            q->freed_end[i] = end;
+            return;
+        }
+        if (q->freed_start[i] == end) {
+            q->freed_start[i] = host;
+            return;
+        }
+    }
+    if (q->freed_count == QCOW2_MAX_FREED)
+        (void) qcow2_punch_freed(q);
+    q->freed_start[q->freed_count] = host;
+    q->freed_end[q->freed_count]   = end;
+    q->freed_count++;
+}
+
+/* A cluster that is allocated again must not be punched. */
+static void
+freed_remove(qcow2_t *q, uint64_t host)
+{
+    const uint64_t end = host + q->cluster_size;
+
+    for (int i = 0; i < q->freed_count; i++) {
+        const uint64_t range_end = q->freed_end[i];
+
+        if ((host >= range_end) || (end <= q->freed_start[i]))
+            continue;
+        if (end < range_end) {
+            if (q->freed_start[i] < host) {
+                /* Split; without room the upper part is not punched. */
+                if (q->freed_count < QCOW2_MAX_FREED) {
+                    q->freed_start[q->freed_count] = end;
+                    q->freed_end[q->freed_count]   = range_end;
+                    q->freed_count++;
+                }
+                q->freed_end[i] = host;
+            } else
+                q->freed_start[i] = end;
+        } else if (q->freed_start[i] < host)
+            q->freed_end[i] = host;
+        else {
+            q->freed_count--;
+            q->freed_start[i] = q->freed_start[q->freed_count];
+            q->freed_end[i]   = q->freed_end[q->freed_count];
+        }
+        return;
+    }
+}
+
 /* A cluster whose last reference went away. */
 static void
 cluster_freed(qcow2_t *q, uint64_t host)
@@ -673,7 +801,7 @@ cluster_freed(qcow2_t *q, uint64_t host)
         q->free_hint = host;
     if (q->comp_next && ((q->comp_next & ~((uint64_t) q->cluster_size - 1)) == host))
         q->comp_next = 0;
-    qcow2_file_punch(q->fp, host, q->cluster_size);
+    freed_add(q, host);
 }
 
 int
@@ -772,6 +900,8 @@ qcow2_update_refcount(qcow2_t *q, uint64_t host, int delta)
         goto out;
     }
 
+    if (!refcount && (delta > 0))
+        freed_remove(q, cluster << q->cluster_bits);
     qcow2_rb_set(q, rb, cluster & mask, refcount + (uint64_t) (int64_t) delta);
     rb_span(q, cluster & mask, &byte, &length);
     ret = qcow2_q_write(q, rb_off + byte, rb + byte, length);
@@ -2028,10 +2158,9 @@ qcow2_sync(qcow2_t *q)
         return QCOW2_ERR_INVALID_PARAM;
     ret = qcow2_q_flush(q);
     if ((ret == QCOW2_OK) && !q->read_only) {
-        if (q->data_fp)
-            ret = qcow2_file_sync(q->data_fp);
+        ret = sync_files(q);
         if (ret == QCOW2_OK)
-            ret = qcow2_file_sync(q->fp);
+            punch_synced(q);
     }
     return ret;
 }
@@ -2220,6 +2349,13 @@ qcow2_trim_file(qcow2_t *q)
         return ret;
     length = qcow2_file_length(q->fp);
     if ((length > 0) && ((uint64_t) length > end)) {
+        /* Like a punch, the cut waits until nothing on disk names the space. */
+        ret = qcow2_q_flush(q);
+        if (ret == QCOW2_OK)
+            ret = sync_files(q);
+        if (ret != QCOW2_OK)
+            return ret;
+        punch_synced(q);
         ret = qcow2_file_truncate(q->fp, end);
         if (ret == QCOW2_OK)
             q->comp_next = 0;

@@ -1039,6 +1039,8 @@ rebuild_refcounts(qcow2_t *q, counts_t *c)
         return QCOW2_ERR_IO;
     if (c->overflow)
         return QCOW2_ERR_TOO_LARGE;
+    /* What counts as free is decided anew. */
+    qcow2_forget_freed(q);
     for (uint64_t i = 0; i < c->used; i++) {
         if (c->count[i] > q->refcount_max)
             return QCOW2_ERR_TOO_LARGE;

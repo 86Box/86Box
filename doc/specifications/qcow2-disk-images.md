@@ -176,7 +176,13 @@ is classified separately and runs of the same kind are read together.
   file (Linux `fallocate`, macOS `F_PUNCHHOLE`, Windows
   `FSCTL_SET_ZERO_DATA` after marking the file sparse with
   `FSCTL_SET_SPARSE`), and a writable image is truncated at close to the
-  end of its last used cluster. New images are created sparse on Windows,
+  end of its last used cluster. Neither happens before the metadata that
+  stopped naming the cluster is on stable storage: freed clusters wait
+  for the next sync (a safe-writes barrier, a guest flush, close, or a
+  sync forced once 256 separate ranges wait), and truncation syncs first.
+  Otherwise a host crash could leave, for example, the header naming an
+  old L1 table that already reads as zeroes. A cluster allocated again
+  meanwhile is not punched. New images are created sparse on Windows,
   so that clusters they skip over take no space there either.
 - A new **refcount block** that covers itself counts itself before it is
   linked into the refcount table; the **refcount table** grows into a new

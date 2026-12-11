@@ -15,6 +15,8 @@ extern "C" {
 #include "../../src/disk/minivhd/minivhd.h"
 extern int qcow2_test_writes_left;
 extern int qcow2_test_syncs;
+extern int qcow2_test_punches;
+extern int qcow2_test_unsynced_punches;
 }
 
 namespace {
@@ -608,9 +610,10 @@ TEST_F(Qcow2Features, DiscardFreesAndFreedSpaceIsReused)
     EXPECT_EQ(read_all(q), model);
     self_check(q);
 #ifdef __linux__
+    ASSERT_EQ(qcow2_sync(q), QCOW2_OK);
     struct stat st = {};
     ASSERT_EQ(stat(file.c_str(), &st), 0);
-    EXPECT_LT(static_cast<uint64_t>(st.st_blocks) * 512, full / 2) << "freed clusters become holes";
+    EXPECT_LT(static_cast<uint64_t>(st.st_blocks) * 512, full / 2) << "freed clusters become holes once synced";
 #endif
     write(q, model, 8u << 20, pattern(4u << 20, 72));
     qcow2_close(q);
@@ -779,6 +782,74 @@ TEST_F(Qcow2Features, SyncsAndSafeWrites)
     ASSERT_EQ(qcow2_write(q, 1u << 20, d.data(), d.size()), QCOW2_OK);
     EXPECT_EQ(qcow2_test_syncs, 0) << "rewriting allocated data needs no barrier";
     qcow2_close(q);
+}
+
+// A freed cluster becomes a hole only once the metadata that stopped
+// naming it is on stable storage; otherwise a host crash could leave, say,
+// the header naming an old L1 table that already reads as zeroes.
+TEST_F(Qcow2Features, FreedClustersArePunchedOnlyAfterASync)
+{
+    for (const int safe : { 1, 0 }) {
+        SCOPED_TRACE(safe);
+        const auto file = path(safe ? "punch-safe.qcow2" : "punch.qcow2");
+        create(file, 1u << 20, 512);
+        std::vector<uint8_t> model(1u << 20, 0);
+
+        qcow2_open_options_t options = {};
+        options.safe_writes          = safe;
+        int      error               = 0;
+        qcow2_t *q                   = qcow2_open_ex(file.c_str(), &options, &error);
+        ASSERT_NE(q, nullptr) << qcow2_strerror(error);
+        qcow2_test_punches          = 0;
+        qcow2_test_unsynced_punches = 0;
+
+        write(q, model, 0, pattern(256u << 10, 101));
+        // Growing moves the L1 table; the old one is freed.
+        ASSERT_EQ(qcow2_grow(q, 64u << 20), QCOW2_OK);
+        model.resize(64u << 20, 0);
+        // Compressed clusters rewritten, and compressed again.
+        std::vector<uint8_t> text(512);
+        for (size_t i = 0; i < text.size(); ++i)
+            text[i] = static_cast<uint8_t>("compressible "[i % 13]);
+        for (uint64_t c = 0; c < 64; ++c) {
+            ASSERT_EQ(qcow2_write_compressed(q, (1u << 20) + c * 512, text.data(), text.size()), QCOW2_OK);
+            std::copy(text.begin(), text.end(), model.begin() + static_cast<std::ptrdiff_t>((1u << 20) + c * 512));
+        }
+        write(q, model, (1u << 20) + 1000, pattern(8000, 102));
+        // Discards, snapshots, bitmaps and compaction free clusters too.
+        ASSERT_EQ(qcow2_discard(q, 64u << 10, 64u << 10), QCOW2_OK);
+        std::fill_n(model.begin() + (64 << 10), 64 << 10, 0);
+        ASSERT_EQ(qcow2_snapshot_create(q, "s"), QCOW2_OK);
+        write(q, model, 0, pattern(32u << 10, 103));
+        ASSERT_EQ(qcow2_snapshot_delete(q, "s"), QCOW2_OK);
+        qcow2_compact_options_t o = {};
+        ASSERT_EQ(qcow2_compact(q, &o, nullptr), QCOW2_OK);
+        EXPECT_EQ(read_all(q), model);
+        self_check(q);
+        qcow2_close(q);
+
+        // Bitmap changes, in an image whose first cluster has room for them.
+        const auto bm = path(safe ? "punch-bm-safe.qcow2" : "punch-bm.qcow2");
+        create(bm, 4u << 20);
+        q = qcow2_open_ex(bm.c_str(), &options, &error);
+        ASSERT_NE(q, nullptr) << qcow2_strerror(error);
+        ASSERT_EQ(qcow2_bitmap_add(q, "a", 0, 1), QCOW2_OK);
+        const auto d = pattern(70000, 104);
+        ASSERT_EQ(qcow2_write(q, 5000, d.data(), d.size()), QCOW2_OK);
+        ASSERT_EQ(qcow2_bitmap_clear(q, "a"), QCOW2_OK);
+        ASSERT_EQ(qcow2_bitmap_remove(q, "a"), QCOW2_OK);
+        self_check(q);
+        qcow2_close(q);
+
+        EXPECT_GT(qcow2_test_punches, 0) << "freed clusters are punched";
+        EXPECT_EQ(qcow2_test_unsynced_punches, 0);
+        self_check(file);
+#ifdef QEMU_IMG
+        expect_clean(file);
+        expect_clean(bm);
+        EXPECT_EQ(qemu_contents(file), model);
+#endif
+    }
 }
 
 // Persistent dirty bitmaps.
@@ -1463,7 +1534,7 @@ TEST_F(Qcow2Features, InterruptedCompactionIsRepaired)
     {
         qcow2_t *q = open_rw(base);
         ASSERT_NE(q, nullptr);
-        ASSERT_EQ(qcow2_bitmap_add(q, "b", 0, 1), QCOW2_OK);
+        ASSERT_EQ(qcow2_bitmap_add(q, "b", 65536, 1), QCOW2_OK);
         fragment(q, model, 210);
         ASSERT_EQ(qcow2_snapshot_create(q, "s"), QCOW2_OK);
         write(q, model, 3000, pattern(100000, 211));
