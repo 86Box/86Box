@@ -393,7 +393,6 @@ typedef struct pc98_mb_t {
 #endif
     uint8_t    fdc_3mode_dev_sel;
     uint8_t    fdc_3mode_144[2];
-    uint8_t    fdc_3mode_set[2];
     uint8_t    dsw3;
     uint8_t    floppy_startup_density;
     mem_mapping_t da_ram_hole;  /* 80000h-9FFFFh when 861Eh bit5=0 */
@@ -2113,19 +2112,6 @@ dma_ext_misc_outw(uint16_t port, uint16_t val, void *priv)
 
 extern void fdc_update_rates(fdc_t *fdc);
 
-/* The Ap2, BX4 and Xe10 implement 04BEh as a direct DENSEL control. */
-static int
-pc98_has_densel_3mode(const pc98_mb_t *d)
-{
-    return (d->model == PC98_MODEL_AP2) || (d->model == PC98_MODEL_BX4);
-}
-
-static int
-pc98_3mode_drive_valid(const pc98_mb_t *d, unsigned drive)
-{
-    return (drive < 2u) && fdd_get_flags(d->fdc->fdd[drive]) && !fdd_is_525(d->fdc->fdd[drive]);
-}
-
 static void
 pc98_fdc_density_for_drive(pc98_mb_t *d, int is_2hd, unsigned drive)
 {
@@ -2153,19 +2139,6 @@ pc98_fdc_density_for_drive(pc98_mb_t *d, int is_2hd, unsigned drive)
     d->fdc->rate     = is_2hd ? 0 : 2; /* 500 kbit/s : 250 kbit/s */
     d->fdc->bit_rate = is_2hd ? 500 : 250;
     fdc_update_densel_polarity(d->fdc, densel_polarity);
-
-    if (pc98_has_densel_3mode(d)) {
-        /* Once 04BEh has been written, bit 0 drives DENSEL directly: high
-         * for a 3-mode drive, inverted for a PC-98 2HD drive. */
-        int force = 0;
-
-        if (pc98_3mode_drive_valid(d, drive) && d->fdc_3mode_set[drive]) {
-            const int densel = d->fdc_3mode_144[drive] ^ !!fdd_get_invert_densel(d->fdc->fdd[drive]);
-
-            force = densel ? 2 : 3;
-        }
-        fdc_update_densel_force(d->fdc, force);
-    }
 }
 
 static void
@@ -2972,9 +2945,6 @@ fdc_in(uint16_t port, void *priv)
              * currently selected 1.44MB access mode. */
             if (d->fdc_3mode_dev_sel >= 2 || !fdd_get_flags(d->fdc->fdd[d->fdc_3mode_dev_sel]) || fdd_is_525(d->fdc->fdd[d->fdc_3mode_dev_sel]))
                 return 0x00;
-            if (pc98_has_densel_3mode(d))
-                /* Bit 4 is the drive-side DENSEL (inverse of the line for a PC-98 2HD drive). */
-                return (uint8_t) (0xeeu | (!!fdd_get_densel(d->fdc->fdd[d->fdc_3mode_dev_sel]) << 4) | !!d->fdc_3mode_144[d->fdc_3mode_dev_sel]);
             return (uint8_t) (0xeeu | (!!(d->fdc_mode & PC98_FDC_MODE_FDE) << 4) | !!d->fdc_3mode_144[d->fdc_3mode_dev_sel]);
         default:
             return 0xff;
@@ -3156,10 +3126,8 @@ fdc_out(uint16_t port, uint8_t val, void *priv)
             }
         case 0x04be:
             d->fdc_3mode_dev_sel = (uint8_t) ((val & 0x60) >> 5);
-            if ((val & 0x10) && pc98_3mode_drive_valid(d, d->fdc_3mode_dev_sel)) {
+            if ((val & 0x10) && d->fdc_3mode_dev_sel < 2 && fdd_get_flags(d->fdc->fdd[d->fdc_3mode_dev_sel]) && !fdd_is_525(d->fdc->fdd[d->fdc_3mode_dev_sel]))
                 d->fdc_3mode_144[d->fdc_3mode_dev_sel] = val & 1;
-                d->fdc_3mode_set[d->fdc_3mode_dev_sel] = 1;
-            }
             /* DENSEL means opposite spindle speeds to 5.25-inch and 3.5-inch
              * dual-RPM mechanisms.  Refresh it even for a select-only write so
              * mixed-form-factor drive pairs cannot inherit each other's RPM. */
@@ -4696,7 +4664,6 @@ pc98_mb_reset(void *priv)
     d->fdc_3mode_dev_sel = 2;
     d->fdc_3mode_144[0]  = 0;
     d->fdc_3mode_144[1]  = 0;
-    d->fdc_3mode_set[0]  = d->fdc_3mode_set[1] = 0;
     d->nmi_ff            = 0;
     picintc((1u << 0) | (1u << 1) | (1u << 2) | (1u << 4) | (1u << 10) | (1u << 11));
     /* Power-on state: both shutdown flags inactive, so the reset entry point
