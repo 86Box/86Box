@@ -532,10 +532,7 @@ HarddiskDialog::onExistingFileSelected(const QString &fileName, bool precheck)
         res = hdd_image_probe(fileNameUtf8.constData(), &info);
 
     if (res != HDD_IMAGE_OK) {
-        if (res == HDD_IMAGE_ERR_PASSPHRASE) {
-            if (!precheck)
-                QMessageBox::critical(this, tr("Encrypted disk image"), tr("The passphrase of the encrypted disk image is missing or wrong."));
-        } else if (res == HDD_IMAGE_ERR_BACKING) {
+        if (res == HDD_IMAGE_ERR_BACKING) {
             if (!precheck)
                 QMessageBox::critical(this, tr("Unable to read file"), tr("The parent image of this disk image cannot be read."));
         } else if (plat_is_block_device(fileNameUtf8.constData())) {

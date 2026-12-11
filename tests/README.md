@@ -25,7 +25,7 @@ The tests use the production QCOW2 backend and hard disk image layer on
 temporary files: model-based random I/O, metadata growth, backing files,
 corrupt metadata, snapshots (with injected write failures), repair,
 subclusters, data files, discard, compressed writes, bitmaps (kept and
-managed), compaction, commit, relink and encryption. With `qemu-img` installed they also check every
+managed), compaction, commit and relink; encrypted images are refused. With `qemu-img` installed they also check every
 image with `qemu-img check` and compare contents with QEMU. See
 `tests/disk/README.md`.
 

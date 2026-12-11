@@ -933,9 +933,6 @@ count_references(qcow2_t *q, counts_t *c, int refcounts)
         }
     }
 
-    if ((ret == QCOW2_OK) && (q->crypt_method == CRYPT_LUKS))
-        ret = count_add(q, c, q->crypt_offset, q->crypt_length);
-
     free(table);
     if (ret != QCOW2_OK) {
         free(c->count);

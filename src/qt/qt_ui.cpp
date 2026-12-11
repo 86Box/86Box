@@ -23,9 +23,6 @@
 #include <QDebug>
 #include <QThread>
 #include <QMessageBox>
-#include <QInputDialog>
-#include <QLineEdit>
-#include <QFileInfo>
 #include <QProgressDialog>
 #include <QProgressBar>
 #include <QElapsedTimer>
@@ -218,36 +215,6 @@ ui_msgbox_header(int flags, char *header, char *message)
         main_window->showMessage(flags, hdr, msg, false);
     }
     return 0;
-}
-
-int
-ui_ask_passphrase(const char *image, char *buffer, size_t size)
-{
-    const auto name = QFileInfo(QString::fromUtf8(image)).fileName();
-    const auto ask  = [name, buffer, size]() {
-        bool       ok   = false;
-        const auto text = QInputDialog::getText(main_window, QObject::tr("Encrypted hard disk image"),
-                                                QObject::tr("Passphrase for %1:").arg(name), QLineEdit::Password,
-                                                QString(), &ok);
-        QByteArray utf8 = text.toUtf8();
-        int        len  = -1;
-        if (ok && (static_cast<size_t>(utf8.size()) <= size)) {
-            memcpy(buffer, utf8.constData(), static_cast<size_t>(utf8.size()));
-            len = static_cast<int>(utf8.size());
-        }
-        utf8.fill('\0');
-        return len;
-    };
-
-    /* Disks are loaded on the emulation thread: ask on the GUI thread. */
-    if (!main_window || (QThread::currentThread() == main_window->thread()))
-        return ask();
-
-    std::atomic_int ret { -2 };
-    QMetaObject::invokeMethod(main_window, [&ask, &ret]() { ret = ask(); }, Qt::QueuedConnection);
-    while (ret == -2)
-        QThread::msleep(1);
-    return ret;
 }
 
 int

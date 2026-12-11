@@ -13,8 +13,8 @@
  *          docs/interop/qcow2.rst: two-level cluster mapping with or
  *          without subclusters, reference counts of any width,
  *          copy-on-write of clusters shared with internal snapshots, zero
- *          clusters, deflate and zstd compressed clusters, external data
- *          files and encrypted data. Metadata is written through in the
+ *          clusters, deflate and zstd compressed clusters, and external
+ *          data files. Encrypted images are refused. Metadata is written through in the
  *          order reference count increment, data, mapping, reference count
  *          decrement, so that an interrupted write can leak a cluster but
  *          never leave a mapped cluster without a reference. Free clusters
@@ -1248,8 +1248,7 @@ release_host(qcow2_t *q, const qcow2_cluster_t *c)
     return QCOW2_OK;
 }
 
-/* Guest data in host clusters: in the image or in its data file, and
-   encrypted when the image is. */
+/* Guest data in host clusters: in the image or in its data file. */
 
 static FILE *
 data_fp(const qcow2_t *q)
@@ -1257,91 +1256,19 @@ data_fp(const qcow2_t *q)
     return q->data_fp ? q->data_fp : q->fp;
 }
 
-static uint64_t
-iv_sector(const qcow2_t *q, uint64_t host, uint64_t guest)
-{
-    /* LUKS uses the host sector, the legacy method the guest sector. */
-    return ((q->crypt_method == CRYPT_LUKS) ? host : guest) / QCOW2_CRYPTO_SECTOR;
-}
-
 static int
 data_read(qcow2_t *q, uint64_t host, uint64_t guest, uint8_t *buffer, size_t length)
 {
-    uint8_t sector[QCOW2_CRYPTO_SECTOR];
-    int     ret;
-
-    if (!q->crypto)
-        return qcow2_file_read(data_fp(q), host, buffer, length);
-
-    if (!(host & 511u) && !(length & 511u)) {
-        ret = qcow2_file_read(data_fp(q), host, buffer, length);
-        if (ret == QCOW2_OK)
-            qcow2_crypto_decrypt(q->crypto, iv_sector(q, host, guest), buffer, length / QCOW2_CRYPTO_SECTOR);
-        return ret;
-    }
-
-    while (length) {
-        const uint64_t head = host & 511u;
-        const size_t   n    = ((512u - head) < length) ? (size_t) (512u - head) : length;
-
-        ret = qcow2_file_read(data_fp(q), host - head, sector, sizeof(sector));
-        if (ret != QCOW2_OK)
-            return ret;
-        qcow2_crypto_decrypt(q->crypto, iv_sector(q, host - head, guest - head), sector, 1);
-        memcpy(buffer, sector + head, n);
-        buffer += n;
-        host += n;
-        guest += n;
-        length -= n;
-    }
-    return QCOW2_OK;
+    (void) guest;
+    return qcow2_file_read(data_fp(q), host, buffer, length);
 }
 
 /* data NULL writes zeroes. */
 static int
 data_write(qcow2_t *q, uint64_t host, uint64_t guest, const uint8_t *data, size_t length)
 {
-    uint8_t sector[QCOW2_CRYPTO_SECTOR];
-    int     ret = QCOW2_OK;
-
-    if (!data)
-        data = q->zero_buf;
-
-    if (!q->crypto)
-        return q_write_fp(q, data_fp(q), host, data, length);
-
-    while ((ret == QCOW2_OK) && length) {
-        const uint64_t head = host & 511u;
-
-        if (!head && (length >= 512u)) {
-            /* Whole sectors, a cluster at most at a time. */
-            size_t n = (length < q->cluster_size) ? length : q->cluster_size;
-
-            n &= ~(size_t) 511u;
-            memcpy(q->crypt_buf, data, n);
-            qcow2_crypto_encrypt(q->crypto, iv_sector(q, host, guest), q->crypt_buf, n / QCOW2_CRYPTO_SECTOR);
-            ret = q_write_fp(q, data_fp(q), host, q->crypt_buf, n);
-            data += n;
-            host += n;
-            guest += n;
-            length -= n;
-        } else {
-            /* Part of a sector: read, patch and rewrite it. */
-            const size_t n = ((512u - head) < length) ? (size_t) (512u - head) : length;
-
-            ret = data_read(q, host - head, guest - head, sector, sizeof(sector));
-            if (ret != QCOW2_OK)
-                break;
-            memcpy(sector + head, data, n);
-            qcow2_crypto_encrypt(q->crypto, iv_sector(q, host - head, guest - head), sector, 1);
-            ret = q_write_fp(q, data_fp(q), host - head, sector, sizeof(sector));
-            data += n;
-            host += n;
-            guest += n;
-            length -= n;
-        }
-    }
-    return ret;
+    (void) guest;
+    return q_write_fp(q, data_fp(q), host, data ? data : q->zero_buf, length);
 }
 
 uint64_t
@@ -1880,7 +1807,7 @@ qcow2_discard(qcow2_t *q, uint64_t offset, uint64_t length)
             /* The data file must stay a valid raw image: zero it there. */
             if (c.has_host)
                 ret = data_write(q, c.host + first, cg + first, NULL, (size_t) (last - first));
-            if ((ret == QCOW2_OK) && !q->crypto)
+            if (ret == QCOW2_OK)
                 qcow2_file_punch(q->data_fp, c.host + first, last - first);
             goto next;
         }
@@ -1980,11 +1907,9 @@ qcow2_try_compress(qcow2_t *q, uint64_t offset, const void *buffer, size_t lengt
     if (q->data_name)
         return QCOW2_ERR_UNSUPPORTED; /* The format forbids compressed clusters there. */
 
-    /* QEMU stores compressed clusters of encrypted images unencrypted; keep
-       them encrypted by not compressing them. */
     memset(q->cow_buf, 0, (size_t) cs);
     memcpy(q->cow_buf, buffer, length);
-    if (q->crypto || !compress_cluster(q, &out_length))
+    if (!compress_cluster(q, &out_length))
         return QCOW2_OK;
 
     qcow2_bitmaps_mark(q, offset, length);
@@ -2028,7 +1953,7 @@ qcow2_write_compressed(qcow2_t *q, uint64_t offset, const void *buffer, size_t l
     int stored = 0;
     int ret    = qcow2_try_compress(q, offset, buffer, length, &stored);
 
-    /* Data that does not compress, and encrypted data, is stored normally. */
+    /* Data that does not compress is stored normally. */
     if ((ret == QCOW2_OK) && !stored)
         ret = qcow2_write(q, offset, buffer, length);
     return ret;
@@ -2116,7 +2041,7 @@ qcow2_write_size_l1(qcow2_t *q, uint64_t size, uint32_t l1_size, uint64_t l1_off
     int     ret;
 
     qcow2_put_be64(hdr, size);
-    qcow2_put_be32(hdr + (H_CRYPT_METHOD - H_SIZE), q->crypt_method);
+    qcow2_put_be32(hdr + (H_CRYPT_METHOD - H_SIZE), 0);
     qcow2_put_be32(hdr + (H_L1_SIZE - H_SIZE), l1_size);
     qcow2_put_be64(hdr + (H_L1_OFFSET - H_SIZE), l1_offset);
     ret = qcow2_q_write(q, H_SIZE, hdr, sizeof(hdr));
@@ -2446,8 +2371,6 @@ qcow2_strerror(int error)
             return "The file already exists";
         case QCOW2_ERR_TOO_LARGE:
             return "The image is too large";
-        case QCOW2_ERR_PASSPHRASE:
-            return "The passphrase is missing or wrong";
         case QCOW2_ERR_DATA_FILE:
             return "The external data file is missing or was not allowed";
         case QCOW2_ERR_NOT_FOUND:

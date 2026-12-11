@@ -54,7 +54,7 @@ ctest --test-dir build --output-on-failure -R '^Qcow2'
 ```
 
 They compile the production backend (`src/disk/qcow2.c`, `qcow2_open.c`,
-`qcow2_meta.c`, `qcow2_bitmap.c`, `qcow2_compact.c`, `qcow2_crypto.c`) and `src/disk/hdd_image.c` and work on
+`qcow2_meta.c`, `qcow2_bitmap.c`, `qcow2_compact.c`) and `src/disk/hdd_image.c` and work on
 temporary image files.
 
 `qcow2_test.cpp` (suite `Qcow2`) covers:
@@ -65,8 +65,7 @@ temporary image files.
 - QCOW2 and raw backing files: reads, partial copy-on-write, zeroing over
   backing data, growing past the backing file, backing loops and remote
   backing names;
-- header feature handling: a missing passphrase, a data file without a
-  name, unknown incompatible bits and invalid subcluster sizes are refused;
+- header feature handling: encryption, a data file without a name, unknown incompatible bits and invalid subcluster sizes are refused;
   corrupt images open read-only; dirty images are repaired by writable
   opens only; autoclear bits are cleared only by writable opens;
 - corrupt mappings: reported instead of followed, and marking the image
@@ -105,12 +104,11 @@ temporary image files.
   own copy (`qemu-img convert --bitmaps`);
 - compaction: zero clusters released, compression, clusters moved towards
   the start of the file (with snapshots, bitmaps, subclusters over a
-  backing file, version 2, LUKS and data files), and every write of a
+  backing file, version 2 and data files), and every write of a
   compaction failing in turn;
 - VHD parents made by MiniVHD and by `qemu-img`, commit into QCOW2, raw
   and VHD parents, and relinking to a moved parent;
-- LUKS and legacy AES images made by `qemu-img`, and the hash, PBKDF2 and
-  AES primitives against published test vectors;
+- LUKS and legacy AES images made by `qemu-img` are refused;
 - creation options: version 2, metadata preallocation, reference count
   widths, subclusters and cluster sizes up to 2 MiB.
 
@@ -118,7 +116,7 @@ When `qemu-img` is found at configure time, every image written by 86Box
 must also pass `qemu-img check` without errors or leaks and read back
 identically through `qemu-img convert`, and QEMU-made images (compressed,
 every refcount width, snapshots, version 2, backing chains, subclusters,
-data files, encrypted, with bitmaps) must read back identically. Tests that
-need `qemu-io` (dirty images, encrypted images) also need it found. Without
+data files, with bitmaps) must read back identically. Tests that need
+`qemu-io` (dirty images) also need it found. Without
 these tools those tests are skipped.
 

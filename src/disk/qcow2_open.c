@@ -7,8 +7,8 @@
  *          This file is part of the 86Box distribution.
  *
  *          QCOW2 disk image backend: opening, closing and creating
- *          images; backing files (QCOW2, raw, VHD), external data files
- *          and encryption.
+ *          images; backing files (QCOW2, raw, VHD) and external data
+ *          files.
  *
  * Authors: 86Box contributors
  *
@@ -166,7 +166,7 @@ qcow2_open_backing(qcow2_t *q, const char *name, const char *format, int depth)
         q->backing        = open_internal(q->backing_path, &options, depth + 1, &error);
         if (!q->backing) {
             pclog("QCOW2: %s: cannot open backing file '%s': %s\n", q->path, q->backing_path, qcow2_strerror(error));
-            return ((error == QCOW2_ERR_NO_MEMORY) || (error == QCOW2_ERR_PASSPHRASE)) ? error : QCOW2_ERR_BACKING;
+            return (error == QCOW2_ERR_NO_MEMORY) ? error : QCOW2_ERR_BACKING;
         }
         q->backing_type = BACKING_QCOW2;
     } else if (!strcmp(format, "raw")) {
@@ -322,61 +322,6 @@ open_data_file(qcow2_t *q)
     return QCOW2_OK;
 }
 
-/* Encryption. */
-
-static int
-open_crypto(qcow2_t *q)
-{
-    char     passphrase[QCOW2_MAX_PASSPHRASE];
-    uint8_t *area = NULL;
-    int      ret  = QCOW2_ERR_PASSPHRASE;
-
-    if (q->crypt_method == CRYPT_LUKS) {
-        if (!q->crypt_offset || (q->crypt_offset & (q->cluster_size - 1)) || !q->crypt_length
-            || (q->crypt_offset + q->crypt_length > QCOW2_MAX_HOST_OFFSET)) {
-            pclog("QCOW2: %s: missing or invalid encryption header\n", q->path);
-            return QCOW2_ERR_CORRUPT;
-        }
-        if (q->crypt_length > QCOW2_MAX_CRYPT_HEADER)
-            return QCOW2_ERR_TOO_LARGE;
-        area = (uint8_t *) malloc((size_t) q->crypt_length);
-        if (!area)
-            return QCOW2_ERR_NO_MEMORY;
-        ret = qcow2_file_read(q->fp, q->crypt_offset, area, (size_t) q->crypt_length);
-        if (ret != QCOW2_OK) {
-            free(area);
-            return ret;
-        }
-        ret = QCOW2_ERR_PASSPHRASE;
-    }
-
-    /* Ask up to three times. */
-    for (int attempt = 0; (attempt < 3) && (ret == QCOW2_ERR_PASSPHRASE); attempt++) {
-        int length = -1;
-
-        if (q->options.get_passphrase)
-            length = q->options.get_passphrase(q->options.opaque, q->path, passphrase, sizeof(passphrase));
-        if ((length < 0) || ((size_t) length > sizeof(passphrase)))
-            break;
-
-        if (q->crypt_method == CRYPT_LUKS)
-            ret = qcow2_crypto_open_luks(area, (size_t) q->crypt_length, passphrase, (size_t) length, &q->crypto);
-        else
-            ret = qcow2_crypto_open_aes(passphrase, (size_t) length, &q->crypto);
-        memset(passphrase, 0, sizeof(passphrase));
-        if (ret == QCOW2_ERR_PASSPHRASE)
-            pclog("QCOW2: %s: wrong passphrase\n", q->path);
-    }
-
-    if (area) {
-        memset(area, 0, (size_t) q->crypt_length);
-        free(area);
-    }
-    if (ret == QCOW2_ERR_UNSUPPORTED)
-        pclog("QCOW2: %s: the image's cipher is not supported\n", q->path);
-    return ret;
-}
-
 /* Header extensions. */
 
 static int
@@ -412,13 +357,6 @@ parse_header_extensions(qcow2_t *q, const uint8_t *c0, uint64_t start, uint64_t 
                     return QCOW2_ERR_NO_MEMORY;
                 memcpy(q->data_name, c0 + offset, length);
                 q->data_name[length] = '\0';
-                break;
-
-            case EXT_CRYPTO:
-                if (length < 16)
-                    return QCOW2_ERR_CORRUPT;
-                q->crypt_offset = qcow2_be64(c0 + offset);
-                q->crypt_length = qcow2_be64(c0 + offset + 8);
                 break;
 
             case EXT_BITMAPS:
@@ -601,7 +539,6 @@ open_internal(const char *path, const qcow2_open_options_t *options, int depth, 
     backing_length      = qcow2_be32(hdr + H_BACKING_SIZE);
     q->cluster_bits     = qcow2_be32(hdr + H_CLUSTER_BITS);
     q->size             = qcow2_be64(hdr + H_SIZE);
-    q->crypt_method     = qcow2_be32(hdr + H_CRYPT_METHOD);
     q->l1_size          = qcow2_be32(hdr + H_L1_SIZE);
     q->l1_offset        = qcow2_be64(hdr + H_L1_OFFSET);
     q->rt_offset        = qcow2_be64(hdr + H_RT_OFFSET);
@@ -620,8 +557,9 @@ open_internal(const char *path, const qcow2_open_options_t *options, int depth, 
     }
     q->cluster_size = 1u << q->cluster_bits;
 
-    if (q->crypt_method > CRYPT_LUKS) {
-        pclog("QCOW2: %s: encryption method %u is not supported\n", path, q->crypt_method);
+    /* Encrypted images (AES, LUKS) are not supported. */
+    if (qcow2_be32(hdr + H_CRYPT_METHOD)) {
+        pclog("QCOW2: %s: encrypted images are not supported\n", path);
         ret = QCOW2_ERR_UNSUPPORTED;
         goto fail;
     }
@@ -722,8 +660,7 @@ open_internal(const char *path, const qcow2_open_options_t *options, int depth, 
     q->comp_buf   = (uint8_t *) malloc((size_t) q->cluster_size * 2);
     q->decomp_buf = (uint8_t *) malloc(q->cluster_size);
     q->zero_buf   = (uint8_t *) calloc(1, q->cluster_size);
-    q->crypt_buf  = (uint8_t *) malloc(q->cluster_size);
-    if (!q->cow_buf || !q->comp_buf || !q->decomp_buf || !q->zero_buf || !q->crypt_buf) {
+    if (!q->cow_buf || !q->comp_buf || !q->decomp_buf || !q->zero_buf) {
         ret = QCOW2_ERR_NO_MEMORY;
         goto fail;
     }
@@ -746,15 +683,6 @@ open_internal(const char *path, const qcow2_open_options_t *options, int depth, 
     } else {
         free(q->data_name);
         q->data_name = NULL;
-    }
-
-    if (q->crypt_method) {
-        ret = open_crypto(q);
-        if (ret != QCOW2_OK)
-            goto fail;
-    } else if (q->crypt_offset) {
-        ret = QCOW2_ERR_CORRUPT; /* The extension needs a method that uses it. */
-        goto fail;
     }
 
     if (backing_offset && backing_length) {
@@ -879,12 +807,10 @@ qcow2_free(qcow2_t *q)
     free(q->comp_buf);
     free(q->decomp_buf);
     free(q->zero_buf);
-    free(q->crypt_buf);
 #ifdef QCOW2_HAVE_ZSTD
     if (q->zstd)
         ZSTD_freeDCtx(q->zstd);
 #endif
-    qcow2_crypto_free(q->crypto);
     qcow2_close_backing(q);
     if (q->data_fp)
         fclose(q->data_fp);
@@ -958,16 +884,12 @@ qcow2_get_info(const qcow2_t *q, qcow2_info_t *info)
     info->snapshots        = q->nb_snapshots;
     info->bitmaps          = q->nb_bitmaps;
     info->bitmaps_kept     = q->bitmaps_tracked;
-    if (q->crypt_method == CRYPT_AES)
-        info->encryption = "aes";
-    else if (q->crypt_method == CRYPT_LUKS)
-        info->encryption = q->crypto ? qcow2_crypto_describe(q->crypto) : "luks";
-    info->data_file      = q->data_path;
-    info->data_file_raw  = q->data_raw;
-    info->backing_name   = q->backing_name;
-    info->backing_path   = q->backing_path;
-    info->backing_format = q->backing_format;
-    info->file_size      = (uint64_t) qcow2_file_length(q->fp);
+    info->data_file        = q->data_path;
+    info->data_file_raw    = q->data_raw;
+    info->backing_name     = q->backing_name;
+    info->backing_path     = q->backing_path;
+    info->backing_format   = q->backing_format;
+    info->file_size        = (uint64_t) qcow2_file_length(q->fp);
 }
 
 /* Creation. */

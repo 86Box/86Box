@@ -1,7 +1,7 @@
 // Tests of the QCOW2 features beyond plain reading and writing: snapshots,
 // repair, corruption marking, subclusters, external data files, discard and
 // free space, compressed writes, durability, dirty bitmaps, VHD parents,
-// commit, relink, encryption and creation options. Where QEMU's tools are
+// commit, relink and creation options. Where QEMU's tools are
 // installed, every image written here must pass `qemu-img check` and read
 // back identically through QEMU.
 
@@ -12,7 +12,6 @@
 #include <sys/stat.h>
 
 extern "C" {
-#include <86box/qcow2_crypto.h>
 #include "../../src/disk/minivhd/minivhd.h"
 extern int qcow2_test_writes_left;
 extern int qcow2_test_syncs;
@@ -1090,7 +1089,6 @@ TEST_F(Qcow2Features, QemuBitmapsManagedHereAndBack)
 
 // Compaction.
 
-static int give_passphrase(void *opaque, const char *, char *buffer, size_t size);
 
 // Writes data over an image, then frees every other stretch of it, so that
 // the file has holes before its end.
@@ -1293,39 +1291,14 @@ TEST_F(Qcow2Features, CompactOtherKindsOfImages)
     }
 }
 
-TEST_F(Qcow2Features, CompactEncryptedAndDataFileImages)
+TEST_F(Qcow2Features, CompactDataFileImages)
 {
     REQUIRE_QEMU_IMG();
 #ifdef QEMU_IMG
-    // LUKS: moved clusters are encrypted again for their new place.
-    const auto        file   = path("compact-luks.qcow2");
-    const std::string secret = "--object secret,id=s0,data=pw ";
-    ASSERT_EQ(run("create -q -f qcow2 " + secret + "-o encrypt.format=luks,encrypt.key-secret=s0,encrypt.iter-time=10 " + file + " 4M"), 0);
-    std::string          pass    = "pw";
-    qcow2_open_options_t options = {};
-    options.get_passphrase       = give_passphrase;
-    options.opaque               = &pass;
-    int      error               = 0;
-    qcow2_t *q                   = qcow2_open_ex(file.c_str(), &options, &error);
-    ASSERT_NE(q, nullptr) << qcow2_strerror(error);
-    std::vector<uint8_t> model(4u << 20, 0);
-    fragment(q, model, 208);
-    const auto r = compact(q, 1);
-    EXPECT_GT(r.moved_clusters, 0u);
-    EXPECT_EQ(r.compressed_clusters, 0u) << "encrypted clusters stay uncompressed";
-    EXPECT_EQ(read_all(q), model);
-    self_check(q);
-    qcow2_close(q);
-    const auto image_opts = secret + "--image-opts driver=qcow2,file.filename=" + file + ",encrypt.key-secret=s0";
-    EXPECT_EQ(run("check -q " + image_opts), 0);
-    const auto out = path("compact-luks.raw");
-    ASSERT_EQ(run("convert -q " + image_opts + " -O raw " + out), 0);
-    EXPECT_EQ(read_file(out), model);
-
     // An external data file: only the metadata is in the image.
     const auto df = path("compact-df.qcow2");
     ASSERT_EQ(run_here("create -q -f qcow2 -o data_file=compact-df.data compact-df.qcow2 4M"), 0);
-    q = open_rw(df);
+    qcow2_t *q = open_rw(df);
     ASSERT_NE(q, nullptr);
     std::vector<uint8_t> dmodel(4u << 20, 0);
     fragment(q, dmodel, 209);
@@ -1540,124 +1513,22 @@ TEST_F(Qcow2Features, RelinkToMovedParent)
     EXPECT_EQ(read_all(top), std::vector<uint8_t>(1u << 20, 0)) << "the data went to the old parent";
 }
 
-// Encryption.
-
-TEST_F(Qcow2Features, CryptoPrimitivesMatchTestVectors)
-{
-    auto hex = [](const uint8_t *p, size_t n) {
-        std::string s;
-        char        b[3];
-        for (size_t i = 0; i < n; ++i) {
-            snprintf(b, sizeof(b), "%02x", p[i]);
-            s += b;
-        }
-        return s;
-    };
-    uint8_t d[64];
-    qcow2_hash(QCOW2_HASH_SHA1, "abc", 3, d);
-    EXPECT_EQ(hex(d, 20), "a9993e364706816aba3e25717850c26c9cd0d89d");
-    qcow2_hash(QCOW2_HASH_SHA256, "abc", 3, d);
-    EXPECT_EQ(hex(d, 32), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
-    qcow2_hash(QCOW2_HASH_SHA512, "abc", 3, d);
-    EXPECT_EQ(hex(d, 64), "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a"
-                          "2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f");
-    // RFC 6070 and RFC 7914.
-    qcow2_pbkdf2(QCOW2_HASH_SHA1, "password", 8, reinterpret_cast<const uint8_t *>("salt"), 4, 4096, d, 20);
-    EXPECT_EQ(hex(d, 20), "4b007901b765489abead49d926f721d065a429c1");
-    qcow2_pbkdf2(QCOW2_HASH_SHA256, "passwd", 6, reinterpret_cast<const uint8_t *>("salt"), 4, 1, d, 64);
-    EXPECT_EQ(hex(d, 64), "55ac046e56e3089fec1691c22544b605f94185216dde0465e68b9d57c20dacbc"
-                          "49ca9cccf179b645991664b39d77ef317c71b845b1e30bd509112041d3a19783");
-    // FIPS-197, appendix C.
-    uint8_t key[32], in[16], out[16], back[16];
-    for (int i = 0; i < 32; ++i)
-        key[i] = static_cast<uint8_t>(i);
-    for (int i = 0; i < 16; ++i)
-        in[i] = static_cast<uint8_t>(i * 0x11);
-    const char *expected[] = { "69c4e0d86a7b0430d8cdb78070b4c55a", "dda97ca4864cdfe06eaf70a0ec0d7191",
-                               "8ea2b7ca516745bfeafc49904b496089" };
-    for (int k = 0; k < 3; ++k) {
-        qcow2_aes_block(key, 16 + 8 * k, 0, in, out);
-        EXPECT_EQ(hex(out, 16), expected[k]);
-        qcow2_aes_block(key, 16 + 8 * k, 1, out, back);
-        EXPECT_EQ(std::memcmp(back, in, 16), 0);
-    }
-}
-
-static int
-give_passphrase(void *opaque, const char *, char *buffer, size_t size)
-{
-    const std::string *p = static_cast<const std::string *>(opaque);
-    if (p->size() > size)
-        return -1;
-    std::memcpy(buffer, p->data(), p->size());
-    return static_cast<int>(p->size());
-}
-
-TEST_F(Qcow2Features, EncryptedImages)
+// Encrypted images are not supported: refused, not misread.
+TEST_F(Qcow2Features, EncryptedImagesAreRefused)
 {
     REQUIRE_QEMU_IMG();
-    REQUIRE_QEMU_IO();
-#if defined(QEMU_IMG) && defined(QEMU_IO)
+#ifdef QEMU_IMG
     for (const char *format : { "luks", "aes" }) {
         SCOPED_TRACE(format);
-        const auto        file   = path((std::string("enc-") + format + ".qcow2").c_str());
-        const std::string secret = "--object secret,id=s0,data=correct-horse ";
-        const std::string opts   = std::string("encrypt.format=") + format + ",encrypt.key-secret=s0"
+        const auto        file = path((std::string("enc-") + format + ".qcow2").c_str());
+        const std::string opts = std::string("encrypt.format=") + format + ",encrypt.key-secret=s0"
             + (strcmp(format, "luks") ? "" : ",encrypt.iter-time=10");
-        ASSERT_EQ(run("create -q -f qcow2 " + secret + "-o " + opts + " " + file + " 2M"), 0);
-        const auto image_opts = secret + "--image-opts driver=qcow2,file.filename=" + file + ",encrypt.key-secret=s0";
-
-        // QEMU writes the whole disk (encrypted zeroes); 86Box then the
-        // first half.
-        auto model = pattern(2u << 20, 131);
-        std::fill_n(model.begin() + (1u << 20), 1u << 20, 0);
-        ASSERT_EQ(run_sh(std::string(QEMU_IO) + " " + secret + "--image-opts driver=qcow2,file.filename=" + file
-                         + ",encrypt.key-secret=s0 -c 'write -P 0x00 0 2M'"),
-                  0);
-        // Fill the first half through 86Box, then compare through QEMU.
-        int                  error = 0;
-        std::string          pass  = "wrong";
-        qcow2_open_options_t options = {};
-        options.get_passphrase       = give_passphrase;
-        options.opaque               = &pass;
-        if (!strcmp(format, "luks")) {
-            // LUKS checks the key; the legacy method cannot tell.
-            EXPECT_EQ(qcow2_open_ex(file.c_str(), &options, &error), nullptr);
-            EXPECT_EQ(error, QCOW2_ERR_PASSPHRASE);
-        }
-        options.get_passphrase = nullptr;
-        EXPECT_EQ(qcow2_open_ex(file.c_str(), &options, &error), nullptr);
-        EXPECT_EQ(error, QCOW2_ERR_PASSPHRASE);
-        options.get_passphrase = give_passphrase;
-
-        pass        = "correct-horse";
-        qcow2_t *q  = qcow2_open_ex(file.c_str(), &options, &error);
-        ASSERT_NE(q, nullptr) << qcow2_strerror(error);
-        qcow2_info_t info;
-        qcow2_get_info(q, &info);
-        ASSERT_NE(info.encryption, nullptr);
-        EXPECT_STREQ(info.encryption, strcmp(format, "luks") ? "aes" : "aes-256-xts-plain64");
-        ASSERT_EQ(qcow2_write(q, 0, model.data(), 1u << 20), QCOW2_OK);
-        // An unaligned write is read, patched and re-encrypted.
-        const auto odd = pattern(777, 132);
-        ASSERT_EQ(qcow2_write(q, 12345, odd.data(), odd.size()), QCOW2_OK);
-        std::copy(odd.begin(), odd.end(), model.begin() + 12345);
-        // Compressed writes stay encrypted, i.e. are stored plainly.
-        std::vector<uint8_t> zeros(65536, 0);
-        ASSERT_EQ(qcow2_write_compressed(q, 65536 * 20, zeros.data(), zeros.size()), QCOW2_OK);
-        std::fill_n(model.begin() + 65536 * 20, 65536, 0);
-        EXPECT_EQ(read_all(q), model);
-        self_check(q);
-        qcow2_close(q);
-
-        EXPECT_EQ(run("check -q " + image_opts), 0) << output("check " + image_opts);
-        const auto out = path("enc-out.raw");
-        std::filesystem::remove(out);
-        ASSERT_EQ(run("convert -q " + image_opts + " -O raw " + out), 0);
-        EXPECT_EQ(read_file(out), model);
-        // Nothing of the plaintext shows in the file.
-        const auto bytes = read_file(file);
-        EXPECT_EQ(std::search(bytes.begin(), bytes.end(), model.begin(), model.begin() + 64), bytes.end());
+        ASSERT_EQ(run("create -q -f qcow2 --object secret,id=s0,data=pw -o " + opts + " " + file + " 1M"), 0);
+        int error = 0;
+        EXPECT_EQ(qcow2_open(file.c_str(), 0, &error), nullptr);
+        EXPECT_EQ(error, QCOW2_ERR_UNSUPPORTED);
+        hdd_image_info_t info = {};
+        EXPECT_EQ(hdd_image_probe(file.c_str(), &info), HDD_IMAGE_ERR_UNSUPPORTED);
     }
 #endif
 }

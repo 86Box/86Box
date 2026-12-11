@@ -252,15 +252,13 @@ TEST_F(Qcow2, HeaderFeatureHandling)
 
     auto fresh = [&]() { std::filesystem::remove(file); create(file, 1u << 20); };
 
-    fresh();
-    patch(file, 32, 1, 4); // AES encryption, and no passphrase to give
-    EXPECT_EQ(qcow2_open(file.c_str(), 1, &error), nullptr);
-    EXPECT_EQ(error, QCOW2_ERR_PASSPHRASE);
-
-    fresh();
-    patch(file, 32, 3, 4); // No such encryption method
-    EXPECT_EQ(qcow2_open(file.c_str(), 1, &error), nullptr);
-    EXPECT_EQ(error, QCOW2_ERR_UNSUPPORTED);
+    for (const unsigned method : { 1u, 2u, 3u }) { // AES, LUKS, unknown: encryption is not supported
+        SCOPED_TRACE(method);
+        fresh();
+        patch(file, 32, method, 4);
+        EXPECT_EQ(qcow2_open(file.c_str(), 1, &error), nullptr);
+        EXPECT_EQ(error, QCOW2_ERR_UNSUPPORTED);
+    }
 
     fresh();
     patch(file, 72, 1ull << 2, 8); // External data file without a name

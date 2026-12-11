@@ -239,16 +239,10 @@ image_is_qcow2(const char *s, int check_signature)
     return check_signature ? qcow2_file_is_qcow2(s) : 1;
 }
 
-/* Questions a QCOW2 image may ask while it is opened: its passphrase, and
-   whether its external data file may be used when it lies outside the
-   image's directory. The answer to the latter is remembered per disk. */
+/* A QCOW2 image may ask whether its external data file may be used when
+   it lies outside the image's directory. The answer is remembered per
+   disk. */
 #ifndef IS_TEST
-static int
-qcow2_ask_passphrase(UNUSED(void *opaque), const char *image, char *buffer, size_t size)
-{
-    return ui_ask_passphrase(image, buffer, size);
-}
-
 static int
 qcow2_allow_data_file(void *opaque, const char *image, const char *data_file)
 {
@@ -283,7 +277,6 @@ qcow2_options(int id, int read_only)
     options.safe_writes = ((id >= 0) && (id < HDD_NUM)) ? hdd[id].safe_writes : 0;
     options.opaque      = (void *) (intptr_t) id;
 #ifndef IS_TEST
-    options.get_passphrase  = qcow2_ask_passphrase;
     options.allow_data_file = qcow2_allow_data_file;
 #endif
     return options;
@@ -302,8 +295,6 @@ qcow2_result_to_hdd(int res)
             return HDD_IMAGE_ERR_OPEN;
         case QCOW2_ERR_BACKING:
             return HDD_IMAGE_ERR_BACKING;
-        case QCOW2_ERR_PASSPHRASE:
-            return HDD_IMAGE_ERR_PASSPHRASE;
         case QCOW2_ERR_TOO_LARGE:
             return HDD_IMAGE_ERR_TOO_LARGE;
         case QCOW2_ERR_EXISTS:
@@ -2023,15 +2014,13 @@ hdd_image_describe(const char *path, char *buf, size_t size)
     if (!path || !image_is_qcow2(path, 1))
         return 0;
 
-    /* No questions here: an encrypted image is only named as such. */
+    /* No questions here (data files outside the directory). */
     memset(&options, 0, sizeof(options));
     options.read_only = 1;
     q                 = qcow2_open_ex(path, &options, &error);
     if (!q) {
         options.skip_backing = 1;
-        if (error == QCOW2_ERR_PASSPHRASE)
-            snprintf(buf, size, "QCOW2, encrypted");
-        else if ((error == QCOW2_ERR_BACKING) && ((q = qcow2_open_ex(path, &options, &error)) != NULL)) {
+        if ((error == QCOW2_ERR_BACKING) && ((q = qcow2_open_ex(path, &options, &error)) != NULL)) {
             snprintf(buf, size, "QCOW2; parent image missing: %s", qcow2_get_backing_name(q));
             qcow2_close(q);
         } else
@@ -2044,8 +2033,6 @@ hdd_image_describe(const char *path, char *buf, size_t size)
              (unsigned) (info.cluster_size >> 10), info.extended_l2 ? " with subclusters" : "", info.refcount_bits);
     if (info.compression_type == 1)
         append(buf, size, ", zstd");
-    if (info.encryption)
-        append(buf, size, "\nEncrypted: %s", info.encryption);
     if (info.data_file)
         append(buf, size, "\nData file: %s%s", info.data_file, info.data_file_raw ? " (raw)" : "");
     if (info.snapshots)

@@ -10,11 +10,10 @@ The backend lives in `src/disk/`:
 | File | Contents |
 |---|---|
 | `qcow2.c` | Host I/O, metadata caches, reference counts, cluster mapping, guest reads and writes, zeroing, discard, compressed writes, resizing |
-| `qcow2_open.c` | Opening and closing, header extensions, backing files (QCOW2, raw, VHD), external data files, encryption set-up, creating images |
+| `qcow2_open.c` | Opening and closing, header extensions, backing files (QCOW2, raw, VHD), external data files, creating images |
 | `qcow2_meta.c` | Internal snapshots, reference count checks and repair, commit, relink |
 | `qcow2_bitmap.c` | Persistent dirty bitmaps: keeping them up to date, managing them, resizing them |
 | `qcow2_compact.c` | Compaction |
-| `qcow2_crypto.c` | LUKS1 and the legacy AES method: AES, SHA-1/256/512, PBKDF2 |
 | `qcow2_internal.h` | What the files share |
 
 The interface is `src/include/86box/qcow2.h`; the image layer
@@ -48,8 +47,8 @@ The format reference is QEMU's
   and `.qcow` files made by 86Box or `qemu-img`. If the image's parent is
   not where the image says, the dialog offers to locate it and rewrites the
   parent's name in the image.
-- **Encrypted images** ask for their passphrase when the disk is loaded
-  (three tries). The passphrase is never stored.
+- **Encrypted images** (AES or LUKS) are not supported; `qemu-img convert`
+  makes an unencrypted copy that 86Box can use.
 - **External data files** in the image's own directory are used silently;
   one anywhere else is used only after the user agrees, and the answer is
   remembered for that disk.
@@ -57,7 +56,7 @@ The format reference is QEMU's
   disks, orders every allocating write on the host disk (see
   [Durability](#durability)).
 - **Tooltips.** In the hard disk list, a QCOW2 file's tooltip gives its
-  version, cluster size, reference count width, encryption, data file,
+  version, cluster size, reference count width, data file,
   snapshots, bitmaps and backing chain.
 - **Media menu.** Each QCOW2 hard disk has an entry with:
   - *Snapshots…*: list, take, revert to and delete internal snapshots while
@@ -111,7 +110,7 @@ QCOW2 stores a virtual size in bytes and no geometry.
 | Version other than 2 or 3 | Refused (unsupported) |
 | `cluster_bits` below 9 | Refused (corrupt) |
 | `cluster_bits` above 21 (2 MiB) | Refused (unsupported; QEMU's limit) |
-| `crypt_method` 1 (AES) or 2 (LUKS) | Passphrase asked; refused without a correct one — [Encryption](#encryption) |
+| `crypt_method` not 0 (AES, LUKS) | Refused (unsupported) |
 | `crypt_method` above 2 | Refused (unsupported) |
 | Unknown incompatible feature bit (5–63) | Refused (unsupported) |
 | External data file (incompatible bit 2) | Opened — [External data files](#external-data-files) |
@@ -133,8 +132,8 @@ The header length of version 3 images must be at least 104 bytes and at
 most one cluster.
 
 A disk whose image cannot be opened is detached with a message box naming
-the reason. In the Existing… dialog a missing parent, a missing passphrase
-and an unsupported image each get their own message.
+the reason. In the Existing… dialog a missing parent and an unsupported
+image each get their own message.
 
 ### Reading
 
@@ -145,8 +144,7 @@ is classified separately and runs of the same kind are read together.
 - *Unallocated*: read from the backing file; zeroes past its end or
   without one.
 - *Zero*: zeroes, whether or not a host cluster is attached.
-- *Allocated*: read from the host cluster (or the data file), decrypted if
-  the image is encrypted. Runs of contiguous host clusters are read in one
+- *Allocated*: read from the host cluster (or the data file). Runs of contiguous host clusters are read in one
   request. Data past the end of the host file reads as zeroes.
 - *Compressed*: the extent is read and inflated (raw deflate) or decoded
   (zstd); the result must be exactly one cluster. The last decompressed
@@ -212,9 +210,8 @@ zstd, as the image's compression type says. Extents are packed byte by
 byte after the previous one when they fit in the same host cluster; each
 host cluster an extent touches holds one reference for it. Data that does
 not shrink by at least a sector is stored normally. Images with an
-external data file refuse compressed writes, as the format requires;
-encrypted images store the cluster normally (see
-[Differences from QEMU](#differences-from-qemu)). The emulator compresses
+external data file refuse compressed writes, as the format requires. The
+emulator compresses
 only when the user compacts an image ([Compaction](#compaction)).
 
 ### Growing and shrinking
@@ -269,7 +266,7 @@ A writable open of a dirty image counts every reference from scratch — the
 header, the active and snapshot L1 tables and everything they reach (an L2
 table shared by two L1 tables gives its clusters two references, as QEMU
 counts), the snapshot table, the refcount structures, bitmap directory,
-tables and data, and the LUKS header — and compares. If the counts differ,
+tables and data — and compares. If the counts differ,
 a fresh refcount table and blocks are written after the end of the file
 and the header switched to them in one write; then `COPIED` flags are made
 exact and the dirty bit cleared. Nothing but refcount structures and the
@@ -401,29 +398,6 @@ raw external data bit, zeroing and discard write zeroes into the data file
 and a backing file is refused. Snapshots and compressed clusters are
 refused, as the format requires.
 
-### Encryption
-
-- **LUKS** (`crypt_method` 2): the LUKS1 header and key material are read
-  from the area the *full disk encryption header pointer* extension names
-  (at most 16 MiB). Each active key slot is tried: PBKDF2 with the slot's
-  hash, decryption of the key material, anti-forensic merge, and the master
-  key digest check. Supported: the AES cipher in XTS, CBC or ECB mode with
-  plain, plain64 or ESSIV IVs, and SHA-1, SHA-256 or SHA-512 — QEMU's and
-  cryptsetup's defaults (`aes-xts-plain64`, SHA-256) and the common
-  alternatives. Data is encrypted per 512-byte sector with the host sector
-  number as IV input. SHA-256 uses the x86 SHA instructions where the CPU
-  has them: a default QEMU key slot (two seconds of PBKDF2 in QEMU) unlocks
-  in about three.
-- **Legacy AES** (`crypt_method` 1): AES-128-CBC keyed with the first 16
-  bytes of the passphrase, plain64 IVs from the guest sector, as QEMU
-  implements it (the format document says 256-bit keys; QEMU's code and
-  images use 128). There is no key check, so a wrong passphrase yields
-  garbage, as in QEMU. Kept for data recovery; QEMU's emulators refuse
-  these images.
-- Partial-sector writes are read, patched and re-encrypted. Metadata is
-  never encrypted. Reading compressed clusters works as QEMU stores them
-  (unencrypted).
-
 ### Creating
 
 `qcow2_create()` lays out the header cluster, the refcount table, the
@@ -448,8 +422,8 @@ its contents allow; the guest reads the same data before and after.
    lose it too. Compressed clusters that decompress to zeroes go the same
    way.
 2. With the *compress* option, fully allocated clusters are stored
-   compressed where that saves at least a sector. Not for encrypted images
-   or images with an external data file.
+   compressed where that saves at least a sector. Not for images with an
+   external data file.
 3. The cluster at the end of the file moves into the lowest free cluster,
    again and again, until no free cluster is left below the end or the
    last cluster cannot move; then the file is truncated. Data clusters
@@ -458,8 +432,7 @@ its contents allow; the guest reads the same data before and after.
    tables (every L1 entry, active or snapshot, that names them), refcount
    blocks, the refcount table, the active and snapshot L1 tables, the
    snapshot table, and bitmaps (rewritten all together). Compressed
-   extents, the header and the LUKS header stay. Data moved in a LUKS image
-   is decrypted and encrypted again, since the IV is the host sector.
+   extents and the header stay.
 
 Passes 1 and 2 change only clusters whose L2 table and host cluster have a
 single owner, so nothing is copied out of a snapshot. Leaked clusters are
@@ -481,11 +454,10 @@ Checked against `qemu-img` and `qemu-io` 8.2.2.
 | Data files outside the image's directory | Followed silently | Need consent | A data file is written to |
 | Dirty images | Repaired by writable opens | The same; snapshot operations also set the dirty bit while they run | An interruption must not leave `COPIED` disagreeing with counts |
 | Growing after a shrink | Old data in the last cluster shows again | Zeroed | Space past the old end reads as zeroes |
-| Compressed writes to encrypted images | Stored compressed and unencrypted | Stored normally, encrypted | Plaintext must not reach the file |
 | Version 2 discard over a backing file | Ignored | Ignored | Same |
 | Snapshots | With or without VM state | Disk only; VM state of QEMU snapshots ignored on revert | 86Box has no machine state to store |
 | Reverting to a snapshot of an image with bitmaps | Refused ("Device has active dirty bitmaps"), even with disabled ones | Allowed; enabled bitmaps mark the whole disk | The format asks enabled bitmaps to reflect snapshot switches |
-| Compaction | `qemu-img convert` into a new file | In place, keeping snapshots, bitmaps and encryption | No second copy of the disk is needed |
+| Compaction | `qemu-img convert` into a new file | In place, keeping snapshots and bitmaps | No second copy of the disk is needed |
 
 ## Limits
 
@@ -497,7 +469,6 @@ Checked against `qemu-img` and `qemu-io` 8.2.2.
 | Backing chain | 16 images |
 | Snapshots | 65536, table of at most 64 MiB |
 | Bitmaps | 65535, directory of at most 64 MiB |
-| LUKS header and key material | 16 MiB |
 | Reference count repair | 2^27 clusters (8 TiB of file with 64 KiB clusters), 65535 references per cluster |
 | Metadata cache | 16 L2 tables and 16 refcount blocks per open image, one cluster each |
 
@@ -507,8 +478,7 @@ Checked against `qemu-img` and `qemu-io` 8.2.2.
 `tests/disk/qcow2_features_test.cpp`) exercises the backend and the image
 layer with real files: model-based random I/O, every feature above,
 snapshot operations, bitmap changes, compactions and repairs with every
-write failing in turn, and the
-crypto primitives against published test vectors. When `qemu-img` (and,
+write failing in turn. When `qemu-img` (and,
 for some tests, `qemu-io`) is installed at configure time, images written
 by 86Box must pass `qemu-img check` with neither corruptions nor leaks and
 read back identically through `qemu-img convert`, and images written by
@@ -522,10 +492,11 @@ checks are skipped. See `tests/disk/README.md`.
   `hdd_image_discard()` is ready for them; a controller that adds them
   should claim deterministic zeroes after TRIM (IDENTIFY word 69 bits 14
   and 5) only for QCOW2 disks without a backing file or with version 3.
-- **Other ciphers.** LUKS images using Twofish, Serpent, CAST5 or other
-  non-AES ciphers, or the `benbi` and `lmk` IV generators, are refused.
-- **Creating encrypted images or images with external data files.** Use
-  `qemu-img create`; 86Box opens them.
+- **Encryption.** Images with `crypt_method` 1 (legacy AES) or 2 (LUKS)
+  are refused; `qemu-img convert` without encryption options makes a copy
+  86Box can use.
+- **Creating images with external data files.** Use `qemu-img create`;
+  86Box opens them.
 - **Other backing formats.** VMDK, VHDX and other parents, and `json:` or
   protocol backing names, are refused; `qemu-img convert` the parent to
   QCOW2, VHD or raw.

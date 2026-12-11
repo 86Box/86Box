@@ -282,8 +282,7 @@ typedef enum hdd_image_result_t {
     HDD_IMAGE_ERR_VHD_TIMESTAMP = -7,
     HDD_IMAGE_ERR_VHD           = -8,
     HDD_IMAGE_ERR_EXISTS        = -9,
-    HDD_IMAGE_ERR_BACKING       = -10, /* The parent (backing) image is missing or unreadable. */
-    HDD_IMAGE_ERR_PASSPHRASE    = -11  /* Encrypted, and no correct passphrase was given. */
+    HDD_IMAGE_ERR_BACKING       = -10  /* The parent (backing) image is missing or unreadable. */
 } hdd_image_result_t;
 
 typedef void (*hdd_image_progress_cb_t)(int percent, void *priv);

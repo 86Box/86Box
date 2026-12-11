@@ -24,7 +24,6 @@
 #    include <zstd.h>
 #endif
 #include <86box/qcow2.h>
-#include <86box/qcow2_crypto.h>
 
 #define QCOW2_MAGIC              0x514649fbu
 #define QCOW2_V2_HEADER_LENGTH   72u
@@ -44,7 +43,6 @@
 #define QCOW2_MAX_SNAPSHOT_TABLE 0x4000000ULL /* 64 MiB, as in QEMU. */
 #define QCOW2_MAX_BITMAPS        65535u
 #define QCOW2_MAX_BITMAP_DIR     0x4000000ULL
-#define QCOW2_MAX_CRYPT_HEADER   0x1000000ULL /* 16 MiB of LUKS header and key material. */
 #define QCOW2_MAX_RESERVED       16
 
 /* Header field offsets. */
@@ -81,15 +79,10 @@
 #define COMPRESSION_DEFLATE   0u
 #define COMPRESSION_ZSTD      1u
 
-#define CRYPT_NONE            0u
-#define CRYPT_AES             1u
-#define CRYPT_LUKS            2u
-
 #define EXT_END               0x00000000u
 #define EXT_BACKING_FORMAT    0xe2792acau
 #define EXT_FEATURE_TABLE     0x6803f857u
 #define EXT_BITMAPS           0x23852875u
-#define EXT_CRYPTO            0x0537be77u
 #define EXT_DATA_FILE         0x44415441u
 
 #define OFLAG_COPIED          (1ULL << 63)
@@ -223,7 +216,6 @@ struct qcow2_t {
     uint8_t *comp_buf;   /* Two clusters, the largest compressed extent. */
     uint8_t *decomp_buf; /* One cluster. */
     uint8_t *zero_buf;   /* One cluster, allocated on first use. */
-    uint8_t *crypt_buf;  /* One cluster, for encrypted writes. */
     uint64_t decomp_entry;
     int      decomp_valid;
 #ifdef QCOW2_HAVE_ZSTD
@@ -244,11 +236,6 @@ struct qcow2_t {
     char *data_path;
     FILE *data_fp;
     int   data_raw;
-
-    uint32_t        crypt_method;
-    uint64_t        crypt_offset;
-    uint64_t        crypt_length;
-    qcow2_crypto_t *crypto;
 
     int             has_bitmaps_ext;
     uint32_t        nb_bitmaps;

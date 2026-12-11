@@ -20,7 +20,7 @@
  *             is truncated. Data clusters (also those shared with
  *             snapshots), L2 tables, refcount blocks, the refcount table,
  *             L1 tables, the snapshot table and bitmaps move; compressed
- *             extents, the header and the LUKS header stay.
+ *             extents and the header stay.
  *
  *          Only clusters with a single owner are changed in passes 1 and
  *          2, so that nothing is copied out of a snapshot. Every move
@@ -45,7 +45,7 @@
 
 enum {
     K_FREE = 0,
-    K_FIXED, /* Cannot move: header, compressed extents, LUKS header, unknown. */
+    K_FIXED, /* Cannot move: header, compressed extents, unknown. */
     K_DATA,
     K_L2,
     K_L1, /* The active L1 table. */
@@ -293,8 +293,6 @@ map_build(qcow2_t *q, map_t *m, uint64_t top)
             free(table);
         }
     }
-    if (q->crypt_method == CRYPT_LUKS)
-        mark(q, m, q->crypt_offset, q->crypt_length, K_FIXED, 0);
 
     if (ret == QCOW2_OK)
         ret = map_tree(q, m, q->l1, q->l1_size, 0, buf);
@@ -340,18 +338,8 @@ move_cluster(qcow2_t *q, map_t *m, uint64_t cl, uint8_t *buf, uint64_t *moved_to
     if (refcount > 1)
         ret = qcow2_update_refcount(q, to, (int) (refcount - 1));
 
-    /* The copy. LUKS encrypts with the host sector as IV, so encrypted
-       data is decrypted and encrypted again at its new place. */
-    if ((ret == QCOW2_OK) && (kind == K_DATA) && (q->crypt_method == CRYPT_LUKS)) {
-        const ref_t   *r      = &m->refs[m->head[cl] - 1];
-        const uint64_t l2_cl  = m->l2_off[r->table] >> q->cluster_bits;
-        const uint32_t l1_idx = m->refs[m->head[l2_cl] - 1].index;
-        const uint64_t guest  = ((uint64_t) l1_idx << (q->cluster_bits + q->l2_bits)) + ((uint64_t) r->index << q->cluster_bits);
-
-        ret = qcow2_data_read(q, from, guest, buf, (size_t) cs);
-        if (ret == QCOW2_OK)
-            ret = qcow2_data_write(q, to, guest, buf, (size_t) cs);
-    } else if (ret == QCOW2_OK) {
+    /* The copy. */
+    if (ret == QCOW2_OK) {
         uint8_t *cached = NULL;
 
         if (kind == K_RB)
@@ -713,7 +701,7 @@ qcow2_compact(qcow2_t *q, const qcow2_compact_options_t *o, qcow2_compact_result
     q->bitmaps_tracked = 0;
     if (!q->data_name)
         ret = scan_clusters(q, o, &r, 0, 0, (o && o->compress) ? 30 : 50);
-    if ((ret == QCOW2_OK) && !r.stopped && o && o->compress && !q->crypto && !q->data_name)
+    if ((ret == QCOW2_OK) && !r.stopped && o && o->compress && !q->data_name)
         ret = scan_clusters(q, o, &r, 1, 30, 60);
     q->bitmaps_tracked = tracked;
 

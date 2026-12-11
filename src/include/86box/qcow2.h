@@ -29,7 +29,6 @@ extern "C" {
 #define QCOW2_DEFAULT_CLUSTER_SIZE 65536u
 #define QCOW2_MIN_CLUSTER_SIZE     512u
 #define QCOW2_MAX_CLUSTER_SIZE     2097152u
-#define QCOW2_MAX_PASSPHRASE       512u
 
 typedef enum qcow2_result_t {
     QCOW2_OK                = 0,
@@ -45,7 +44,6 @@ typedef enum qcow2_result_t {
     QCOW2_ERR_BACKING       = -10,
     QCOW2_ERR_EXISTS        = -11,
     QCOW2_ERR_TOO_LARGE     = -12,
-    QCOW2_ERR_PASSPHRASE    = -13, /* No passphrase, or a wrong one, for an encrypted image. */
     QCOW2_ERR_DATA_FILE     = -14, /* The external data file is missing or was not allowed. */
     QCOW2_ERR_NOT_FOUND     = -15  /* No snapshot with that ID or name. */
 } qcow2_result_t;
@@ -64,9 +62,6 @@ typedef struct qcow2_open_options_t {
     /* Flush and sync between the steps of every allocating write, so that
        a host crash cannot reorder them. Slower. */
     int safe_writes;
-    /* Fills buffer with the passphrase of an encrypted image (the image
-       itself or a backing file) and returns its length, or -1 to give up. */
-    int (*get_passphrase)(void *opaque, const char *image_path, char *buffer, size_t size);
     /* The image's external data file is outside the image's directory:
        return nonzero to allow opening it read-write. */
     int (*allow_data_file)(void *opaque, const char *image_path, const char *data_file_path);
@@ -111,7 +106,6 @@ typedef struct qcow2_info_t {
     uint32_t    snapshots;
     uint32_t    bitmaps;      /* Persistent dirty bitmaps. */
     int         bitmaps_kept; /* 1 when this session keeps them up to date. */
-    const char *encryption;   /* NULL, "aes" or a LUKS cipher description. */
     const char *data_file;    /* Resolved path of the external data file, or NULL. */
     int         data_file_raw;
     const char *backing_name;   /* As stored, or NULL. */
@@ -222,7 +216,7 @@ extern int qcow2_check(qcow2_t *q, int repair, qcow2_check_result_t *result);
    it. */
 typedef struct qcow2_compact_options_t {
     /* Also store clusters compressed where that saves space; not done for
-       encrypted images or images with an external data file. */
+       images with an external data file. */
     int compress;
     /* Called with 0 to 100; return nonzero to stop early. What was done
        until then stays done. */
