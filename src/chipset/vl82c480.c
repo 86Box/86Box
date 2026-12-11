@@ -31,11 +31,9 @@
 #include <86box/machine.h>
 #include <86box/mem.h>
 #include <86box/nmi.h>
-#include <86box/pic.h>
 #include <86box/port_92.h>
 #include <86box/chipset.h>
 #include <86box/log.h>
-#include <86box/plat_unused.h>
 
 #ifdef ENABLE_VL82C48X_LOG
 int vl82c48x_do_log = ENABLE_VL82C48X_LOG;
@@ -62,8 +60,6 @@ typedef struct vl82c480_t {
     uint32_t      sram_size;
     uint8_t      *sram;
     mem_mapping_t sram_mapping;
-
-    pc_timer_t suspend_timer;
 
     void *  log; // New logging system
 } vl82c480_t;
@@ -226,29 +222,6 @@ vl82c480_recalc_cache(vl82c480_t *dev)
     flushmmucache();
 }
 
-/* Writing F4h/F5h puts the chipset in suspend/standby; the BIOS then halts
-   with interrupts disabled and a resume vector set, and a wake-up event
-   restarts the CPU. */
-static void
-vl82c480_suspend_poll(void *priv)
-{
-    vl82c480_t *dev = (vl82c480_t *) priv;
-
-    if (pic_any_pending()) {
-        softresetx86();
-        cpu_set_edx();
-    } else
-        timer_on_auto(&dev->suspend_timer, 1000.0);
-}
-
-static void
-vl82c480_suspend_write(UNUSED(uint16_t addr), UNUSED(uint8_t val), void *priv)
-{
-    vl82c480_t *dev = (vl82c480_t *) priv;
-
-    timer_on_auto(&dev->suspend_timer, 1000.0);
-}
-
 static void
 vl82c480_write(uint16_t addr, uint8_t val, void *priv)
 {
@@ -354,8 +327,6 @@ vl82c480_close(void *priv)
 {
     vl82c480_t *dev = (vl82c480_t *) priv;
 
-    timer_stop(&dev->suspend_timer);
-
     if (dev->sram != NULL)
         free(dev->sram);
 
@@ -422,9 +393,6 @@ vl82c480_init(const device_t *info)
     }
 
     io_sethandler(0x00ec, 0x0004, vl82c480_read, NULL, NULL, vl82c480_write, NULL, NULL, dev);
-
-    timer_add(&dev->suspend_timer, vl82c480_suspend_poll, dev, 0);
-    io_sethandler(0x00f4, 0x0002, NULL, NULL, NULL, vl82c480_suspend_write, NULL, NULL, dev);
 
     device_add(&port_92_pci_device);
 
