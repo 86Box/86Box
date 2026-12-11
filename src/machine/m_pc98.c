@@ -473,8 +473,9 @@ pc98_translate_scan(uint16_t scan)
 
     switch (scan) {
         case 0x02a: /* left Shift */
-        case 0x036: /* right Shift */
             return 0x70;
+        case 0x036: /* right Shift: 70h unless the keyboard sends it apart */
+            return 0x7d;
         case 0x01d: /* left Ctrl */
         case 0x11d: /* right Ctrl */
             return 0x74;
@@ -559,6 +560,14 @@ pc98_translate_scan(uint16_t scan)
             return 0x52; /* F11 / VF1 */
         case 0x58:
             return 0x53; /* F12 / VF2 */
+        case 0x5d:
+            return 0x56; /* F13 / VF5 */
+        case 0x15b:
+            return 0x77; /* left Windows (PC-9801-119 mode 3) */
+        case 0x15c:
+            return 0x78; /* right Windows (PC-9801-119 mode 3) */
+        case 0x15d:
+            return 0x79; /* Application (PC-9801-119 mode 3) */
         case 0x11c:
             return 0x1c; /* keypad Enter shares main Enter */
         case 0x135:
@@ -699,7 +708,8 @@ pc98_kbd_clear(pc98_mb_t *d)
     for (uint8_t i = 0; i < 0x80; i++) {
         uint8_t code = (i + 0x70) & 0x7f;
 
-        if (d->kbd_code_users[code])
+        /* Mode is back to 0: no Windows, Application or separate right Shift. */
+        if ((code < 0x75) && d->kbd_code_users[code])
             pc98_kbd_queue(d, code);
     }
     if ((d->kbd_repeat_scan != 0xffff) && (keyboard_repeat_mode == KEYBOARD_REPEAT_EMULATED)) {
@@ -709,6 +719,25 @@ pc98_kbd_clear(pc98_mb_t *d)
     } else
         d->kbd_repeat_ticks = 0;
     thread_release_mutex(d->kbd_lock);
+}
+
+/* The PC-9801-119 keyboard sends right Shift (7Dh) apart from left Shift and
+ * the Windows and Application keys (77h-79h) only after the host selects
+ * mode 3 with command 95h, as NP2kai's keystat.c and MAME's pc98_kbd.cpp do;
+ * until then right Shift is sent as Shift (70h) and the others not at all.
+ * Only the 486 boards answer 95h, so the earlier models never send them.
+ * The host US-layout adaptation tracks Shift as 70h alone, so right Shift
+ * stays 70h there. Returns the code to send, or FFh for none. */
+static uint8_t
+pc98_kbd_model_code(const pc98_mb_t *d, uint8_t code)
+{
+    const int ext = PC98_MODEL_IS_486(d->model) && (d->kbd_ext_mode == 3);
+
+    if (code == 0x7d)
+        return (ext && (d->host_keyboard_layout == PC98_HOST_KEYS_NATIVE)) ? 0x7d : 0x70;
+    if ((code >= 0x75) && (code != 0xff) && !ext)
+        return 0xff;
+    return code;
 }
 
 static int
@@ -815,6 +844,7 @@ pc98_keyboard_host(uint16_t scan, int down, void *priv)
     } else {
         code = d->host_keyboard_layout == PC98_HOST_KEYS_NATIVE ? pc98_translate_scan(scan) :
                pc98_translate_us_scan(scan, !!d->kbd_code_users[0x70], d->host_keyboard_layout, &shift);
+        code               = pc98_kbd_model_code(d, code);
         d->host_code[scan] = code;
         if (code != 0xff && d->kbd_code_users[code]++ == 0) {
             pc98_kbd_make(d, code, shift);
@@ -833,7 +863,8 @@ pc98_keyboard_host(uint16_t scan, int down, void *priv)
  * ACK (FAh) or NAK (FCh) through the same FIFO as the key codes, as NP2kai's
  * keystat.c and MAME's pc98_kbd.cpp model them:
  *
- *   95h  extended key mode (PC-9801-98/119); ACK, then parameter byte, ACK
+ *   95h  extended key mode (PC-9801-98/119); ACK, then parameter byte, ACK;
+ *        03h enables 7Dh and 77h-79h (see pc98_kbd_model_code)
  *   96h  mode identification (PC-9801-98); ACK, A0h, 85h (normal mode)
  *   9Ch  typematic setting; ACK, then parameter byte, ACK (delay + rate)
  *   9Dh  LEDs; ACK, then 60h (read: ACK, 70h | LEDs) or 7xh (set: ACK)

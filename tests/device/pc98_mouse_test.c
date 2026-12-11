@@ -391,6 +391,83 @@ test_keyboard(void)
     advance_keyboard(&board, 1);
     check_keyboard_byte(&board, 0xf0);
 
+    /* PC-9801-119 keys: VF5 always; right Shift apart and the Windows and
+     * Application keys only on a 486 board after command 95h mode 3. */
+    board.host_keyboard_layout = PC98_HOST_KEYS_NATIVE;
+    board.model                = PC98_MODEL_VX;
+    pc98_keyboard_host(0x5d, 1, &board); /* F13 / VF5 */
+    advance_keyboard(&board, 1);
+    check_keyboard_byte(&board, 0x56);
+    pc98_keyboard_host(0x5d, 0, &board);
+    advance_keyboard(&board, 1);
+    check_keyboard_byte(&board, 0xd6);
+    pc98_kbd_dev_write(NULL, &board, 0x95); /* VX: no 9xh commands at all */
+    advance_keyboard(&board, 1);
+    CHECK(!(usart_kbd_in(0x43, &board) & I8251_ST_RXRDY));
+    pc98_keyboard_host(0x15b, 1, &board);
+    pc98_keyboard_host(0x15b, 0, &board);
+    pc98_keyboard_host(0x036, 1, &board);
+    advance_keyboard(&board, 1);
+    check_keyboard_byte(&board, 0x70); /* Windows key dropped, right Shift is Shift */
+    pc98_keyboard_host(0x036, 0, &board);
+    advance_keyboard(&board, 1);
+    check_keyboard_byte(&board, 0xf0);
+
+    board.model = PC98_MODEL_BX4;
+    pc98_kbd_dev_write(NULL, &board, 0x95);
+    advance_keyboard(&board, 1);
+    check_keyboard_byte(&board, 0xfa);
+    pc98_kbd_dev_write(NULL, &board, 0x03);
+    advance_keyboard(&board, 1);
+    check_keyboard_byte(&board, 0xfa);
+    pc98_keyboard_host(0x15b, 1, &board);
+    pc98_keyboard_host(0x15c, 1, &board);
+    pc98_keyboard_host(0x15d, 1, &board);
+    pc98_keyboard_host(0x036, 1, &board);
+    pc98_keyboard_host(0x02a, 1, &board);
+    static const uint8_t mode3[] = { 0x77, 0x78, 0x79, 0x7d, 0x70, 0xf7, 0xf8, 0xf9, 0xfd, 0xf0 };
+    for (size_t i = 0; i < sizeof(mode3); i++) {
+        if (i == 5) {
+            pc98_keyboard_host(0x15b, 0, &board);
+            pc98_keyboard_host(0x15c, 0, &board);
+            pc98_keyboard_host(0x15d, 0, &board);
+            pc98_keyboard_host(0x036, 0, &board);
+            pc98_keyboard_host(0x02a, 0, &board);
+        }
+        advance_keyboard(&board, 1);
+        check_keyboard_byte(&board, mode3[i]);
+    }
+    advance_keyboard(&board, PC98_KBD_FIRST_REPEAT); /* None of them repeats. */
+    CHECK(!(usart_kbd_in(0x43, &board) & I8251_ST_RXRDY));
+
+    pc98_kbd_dev_write(NULL, &board, 0x95); /* Mode 1, the Windows 95 default */
+    pc98_kbd_dev_write(NULL, &board, 0x01);
+    advance_keyboard(&board, 1);
+    check_keyboard_byte(&board, 0xfa);
+    advance_keyboard(&board, 1);
+    check_keyboard_byte(&board, 0xfa);
+    pc98_keyboard_host(0x15d, 1, &board);
+    pc98_keyboard_host(0x15d, 0, &board);
+    pc98_keyboard_host(0x036, 1, &board);
+    advance_keyboard(&board, 1);
+    check_keyboard_byte(&board, 0x70);
+    pc98_keyboard_host(0x036, 0, &board);
+    advance_keyboard(&board, 1);
+    check_keyboard_byte(&board, 0xf0);
+
+    /* A keyboard reset returns to mode 0. */
+    pc98_kbd_dev_write(NULL, &board, 0x95);
+    pc98_kbd_dev_write(NULL, &board, 0x03);
+    advance_keyboard(&board, 1);
+    check_keyboard_byte(&board, 0xfa);
+    advance_keyboard(&board, 1);
+    check_keyboard_byte(&board, 0xfa);
+    pc98_kbd_dev_write(NULL, &board, 0xff);
+    pc98_keyboard_host(0x15c, 1, &board);
+    pc98_keyboard_host(0x15c, 0, &board);
+    advance_keyboard(&board, 2);
+    CHECK(!(usart_kbd_in(0x43, &board) & I8251_ST_RXRDY));
+
     uart.close(board.usart_kbd);
     free(board.kbd_fifo);
 }
