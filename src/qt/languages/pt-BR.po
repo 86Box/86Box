@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-10 18:40+0000\n"
+"PO-Revision-Date: 2026-12-11 01:00+0000\n"
 "Last-Translator: Nelson Kerber Hennemann Filho <nelsonhf@outlook.com>\n"
 "Language-Team: Portuguese (Brazil) <https://weblate.86box.net/projects/86box/"
 "86box/pt_BR/>\n"
@@ -6053,7 +6053,7 @@ msgid "Scenic/MX2 video digitizer"
 msgstr "Digitalizador de vídeo Scenic/MX2"
 
 msgid "Direct LPB input"
-msgstr ""
+msgstr "Entrada direta LPB"
 
 msgid "Video input digitizer"
 msgstr "Digitalizador de entrada de vídeo"
@@ -6161,7 +6161,7 @@ msgid "B3 VRAM window address (SW1-1, SW1-2)"
 msgstr ""
 
 msgid "OPN timer flag compatibility"
-msgstr ""
+msgstr "Compatibilidade com a flag de timer OPN"
 
 msgid "TFTP folder:"
 msgstr "Pasta TFTP:"
