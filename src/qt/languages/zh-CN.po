@@ -184,8 +184,8 @@ msgstr "调整单色显示对比度"
 msgid "Disable pixel and line doubling"
 msgstr "禁用像素与行倍增"
 
-msgid "Video capture card"
-msgstr "视频采集卡"
+msgid "Video capture card:"
+msgstr "视频采集卡:"
 
 msgid "Video input"
 msgstr "视频输入"

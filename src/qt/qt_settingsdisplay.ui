@@ -326,16 +326,57 @@
        </item>
 
        <item>
-        <widget class="QGroupBox" name="groupBoxCaptureCard">
-         <property name="title">
-          <string>Video capture card</string>
-         </property>
+        <widget class="QWidget" name="widgetCaptureCard">
          <layout class="QHBoxLayout" name="horizontalLayoutCaptureCard" stretch="1,0">
+          <property name="leftMargin">
+           <number>0</number>
+          </property>
+          <property name="topMargin">
+           <number>0</number>
+          </property>
+          <property name="rightMargin">
+           <number>0</number>
+          </property>
+          <property name="bottomMargin">
+           <number>0</number>
+          </property>
+          <item row="1" column="0">
+           <widget class="QLabel" name="labelCaptureCard">
+            <property name="sizePolicy">
+             <sizepolicy hsizetype="Maximum" vsizetype="Preferred">
+              <horstretch>0</horstretch>
+              <verstretch>0</verstretch>
+             </sizepolicy>
+            </property>
+            <property name="text">
+             <string>Video capture card:</string>
+            </property>
+           </widget>
+          </item>
           <item>
-           <widget class="QComboBox" name="comboBoxCaptureCard"/>
+           <widget class="QComboBox" name="comboBoxCaptureCard">
+            <property name="sizePolicy">
+             <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+              <horstretch>0</horstretch>
+              <verstretch>0</verstretch>
+             </sizepolicy>
+            </property>
+            <property name="sizeAdjustPolicy">
+             <enum>QComboBox::AdjustToContents</enum>
+            </property>
+            <property name="maxVisibleItems">
+             <number>30</number>
+            </property>
+           </widget>
           </item>
           <item>
            <widget class="QPushButton" name="pushButtonConfigureCaptureCard">
+            <property name="sizePolicy">
+             <sizepolicy hsizetype="Minimum" vsizetype="Fixed">
+              <horstretch>0</horstretch>
+              <verstretch>0</verstretch>
+             </sizepolicy>
+            </property>
             <property name="text">
              <string>Configure</string>
             </property>

@@ -183,7 +183,7 @@ msgstr "흑백 표시를 위한 밝기 조정"
 msgid "Disable pixel and line doubling"
 msgstr ""
 
-msgid "Video capture card"
+msgid "Video capture card:"
 msgstr ""
 
 msgid "Video input"

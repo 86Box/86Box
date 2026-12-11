@@ -185,8 +185,8 @@ msgstr "Змінити контрастність монохромного ди�
 msgid "Disable pixel and line doubling"
 msgstr "Вимкнути подвоєння пікселів та рядків"
 
-msgid "Video capture card"
-msgstr "Карта відеозахоплення"
+msgid "Video capture card:"
+msgstr "Карта відеозахоплення:"
 
 msgid "Video input"
 msgstr "Вхід відео"

@@ -183,8 +183,8 @@ msgstr "Αλλαγή αντίθεσης για μονόχρωμη οθόνη"
 msgid "Disable pixel and line doubling"
 msgstr "Απενεργοποίηση διπλασιασμού pixel και γραμμών"
 
-msgid "Video capture card"
-msgstr "Κάρτα καταγραφής βίντεο"
+msgid "Video capture card:"
+msgstr "Κάρτα καταγραφής βίντεο:"
 
 msgid "Video input"
 msgstr "Είσοδος βίντεο"

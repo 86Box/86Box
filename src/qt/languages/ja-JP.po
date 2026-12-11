@@ -184,8 +184,8 @@ msgstr "単色モニター用コントラストを変更"
 msgid "Disable pixel and line doubling"
 msgstr "ピクセルおよびラインの2倍化を無効にする"
 
-msgid "Video capture card"
-msgstr "ビデオキャプチャカード"
+msgid "Video capture card:"
+msgstr "ビデオキャプチャカード:"
 
 msgid "Video input"
 msgstr "ビデオ入力"

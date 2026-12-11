@@ -122,16 +122,7 @@ SettingsDisplay::SettingsDisplay(QWidget *parent)
     ui->checkBoxDa2->setChecked(da2_standalone_enabled);
     ui->checkBoxWab->setChecked(pc98_wab_enabled);
 
-    ui->comboBoxCaptureCard->addItem(tr("None"), CAPTURE_CARD_NONE);
-    for (int card = CAPTURE_CARD_NONE + 1; card < CAPTURE_CARD_COUNT; ++card) {
-        const device_t *device = capture_card_get_device(card);
-        ui->comboBoxCaptureCard->addItem(DeviceConfig::DeviceName(device, device->internal_name, 0), card);
-    }
-    ui->comboBoxCaptureCard->setCurrentIndex(ui->comboBoxCaptureCard->findData(capture_card_type));
-    connect(ui->comboBoxCaptureCard, QOverload<int>::of(&QComboBox::currentIndexChanged),
-            this, &SettingsDisplay::updateVideoInputVisibility);
-    connect(ui->comboBoxCaptureCard, QOverload<int>::of(&QComboBox::currentIndexChanged),
-            this, &SettingsDisplay::updateCaptureCardConfigure);
+    scCaptureCard = new SettingsCompleter(ui->comboBoxCaptureCard, nullptr);
 
     ui->comboBoxVideoInputMode->addItem(tr("Off"), VIDEO_INPUT_OFF);
     ui->comboBoxVideoInputMode->addItem(tr("Test pattern"), VIDEO_INPUT_PATTERN);
@@ -220,6 +211,7 @@ SettingsDisplay::~SettingsDisplay()
     for (auto *completer : videoCompleters)
         delete completer;
 
+    delete scCaptureCard;
     delete ui;
 }
 
@@ -354,7 +346,33 @@ void
 SettingsDisplay::onCurrentMachineChanged(int machineId)
 {
     this->machineId = machineId;
-    ui->groupBoxCaptureCard->setVisible(machine_has_bus(machineId, MACHINE_BUS_PCI) > 0);
+
+    const QVariant currentCaptureCard = ui->comboBoxCaptureCard->currentData();
+    const int preferredCaptureCard = currentCaptureCard.isValid() ? currentCaptureCard.toInt() : capture_card_type;
+    scCaptureCard->removeRows();
+    ui->comboBoxCaptureCard->clear();
+
+    int selectedRow = 0;
+
+    auto *model = ui->comboBoxCaptureCard->model();
+    Models::Batch captureCardRows(model);
+    for (const auto &captureCard : Models::Devices(capture_card_get_device, capture_card_get_internal_name, nullptr, 1)) {
+        if (!device_is_valid(captureCard.dev, machineId))
+            continue;
+
+        int row = captureCardRows.add(captureCard.name, captureCard.id);
+        scCaptureCard->addDevice(captureCard.dev, captureCard.name);
+        if (captureCard.id == preferredCaptureCard)
+            selectedRow = row;
+    }
+    captureCardRows.commit();
+    ui->comboBoxCaptureCard->setCurrentIndex(selectedRow);
+    updateCaptureCardConfigure();
+
+
+    ui->labelCaptureCard->setVisible(machine_has_bus(machineId, MACHINE_BUS_PCI) > 0);
+    ui->comboBoxCaptureCard->setVisible(machine_has_bus(machineId, MACHINE_BUS_PCI) > 0);
+    ui->pushButtonConfigureCaptureCard->setVisible(machine_has_bus(machineId, MACHINE_BUS_PCI) > 0);
     updateCaptureCardConfigure();
     updateVideoSelectors();
 }
@@ -737,6 +755,13 @@ void
 SettingsDisplay::on_checkBoxDa2_stateChanged(int state)
 {
     ui->pushButtonConfigureDa2->setEnabled(state == Qt::Checked);
+}
+
+void
+SettingsDisplay::on_comboBoxCaptureCard_currentIndexChanged(int index)
+{
+    updateVideoInputVisibility();
+    updateCaptureCardConfigure();
 }
 
 void

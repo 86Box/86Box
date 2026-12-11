@@ -1990,10 +1990,7 @@ pc_reset_hard_init(void)
     /* Initialize the actual machine and its basic modules. */
     machine_init();
 
-    if (machine_has_bus(machine, MACHINE_BUS_PCI) && capture_card_type != CAPTURE_CARD_NONE) {
-        capture_card_reset();
-        video_input_sync_active();
-    }
+    capture_card_reset();
 
     /* Reset some basic devices. */
     shadowbios = 0;

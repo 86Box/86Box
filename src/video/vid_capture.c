@@ -18,23 +18,35 @@
 #include <wchar.h>
 #include <86box/86box.h>
 #include <86box/device.h>
+#include <86box/machine.h>
 #include <86box/vid_capture.h>
+#include <86box/vid_video_input.h>
 
 int capture_card_type = CAPTURE_CARD_NONE;
 
-static const device_t *const cards[CAPTURE_CARD_COUNT] = {
-    [CAPTURE_CARD_NONE]   = &device_none,
-    [CAPTURE_CARD_BT848]  = &bt848_device,
-    [CAPTURE_CARD_BT848A] = &bt848a_device,
-    [CAPTURE_CARD_BT849A] = &bt849a_device,
-    [CAPTURE_CARD_CX878A] = &cx878a_device,
+static const struct {
+    const device_t *dev;
+} cards[] = {
+    // clang-format off
+    { &device_none   },
+    { &bt848_device  },
+    { &bt848a_device },
+    { &bt849a_device },
+    { &cx878a_device },
+    { NULL           }
+    // clang-format on
 };
 
 void
 capture_card_reset(void)
 {
-    if (capture_card_type > CAPTURE_CARD_NONE && capture_card_type < CAPTURE_CARD_COUNT)
-        device_add(capture_card_get_device(capture_card_type));
+    if (capture_card_type > CAPTURE_CARD_NONE) {
+        const device_t *dev = capture_card_get_device(capture_card_type);
+        if (device_is_valid(dev, machine)) {
+            device_add(dev);
+            video_input_sync_active();
+        }
+    }
 }
 
 const char *
@@ -47,9 +59,11 @@ int
 capture_card_get_from_internal_name(const char *str)
 {
     if (str) {
-        for (int c = CAPTURE_CARD_NONE; c < CAPTURE_CARD_COUNT; ++c) {
-            if (!strcmp(cards[c]->internal_name, str))
+        int c = 0;
+        while (cards[c].dev != NULL) {
+            if (!strcmp(cards[c].dev->internal_name, str))
                 return c;
+            c++;
         }
     }
     return CAPTURE_CARD_NONE;
@@ -58,7 +72,5 @@ capture_card_get_from_internal_name(const char *str)
 const device_t *
 capture_card_get_device(int card)
 {
-    if (card < CAPTURE_CARD_NONE || card >= CAPTURE_CARD_COUNT)
-        return cards[CAPTURE_CARD_NONE];
-    return cards[card];
+    return cards[card].dev;
 }

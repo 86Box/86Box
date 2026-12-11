@@ -184,8 +184,8 @@ msgstr "Alterar contraste para exibição monocromática"
 msgid "Disable pixel and line doubling"
 msgstr "Desativar a duplicação de pixels e linhas"
 
-msgid "Video capture card"
-msgstr "Placa de captura de vídeo"
+msgid "Video capture card:"
+msgstr "Placa de captura de vídeo:"
 
 msgid "Video input"
 msgstr "Entrada de vídeo"
