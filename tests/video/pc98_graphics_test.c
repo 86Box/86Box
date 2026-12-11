@@ -574,11 +574,13 @@ rendering_characterization(void)
     /* Snapshots of the pre-refactor renderer with complete FIGS parameters.
      * 480 cases: five primitives, eight directions, four RMW modes, three
      * character zooms. These preserve existing geometry, not certify hardware.
-     * Hashes include the whole VRAM, final EAD/mask/direction and write count. */
+     * Hashes include the whole VRAM, final EAD/mask/direction and write count.
+     * The GCHRD snapshot was retaken once its rows were aligned and drawn
+     * from RA15; graphics_character_geometry checks that picture directly. */
     const uint64_t expected[] = {
         UINT64_C(0xdb749d3f831dc543), UINT64_C(0x5ed936d4dfdfeee9),
         UINT64_C(0xddd9ca32d6efb672), UINT64_C(0x2e4d8ec247bc5cbe),
-        UINT64_C(0x6f2d5287bc2a7be7)
+        UINT64_C(0xd1c9e4aabd76b0ad)
     };
     const unsigned types[] = { 0, 1, 4, 8, 2 };
     const uint64_t prime   = UINT64_C(1099511628211);
@@ -614,6 +616,58 @@ rendering_characterization(void)
                     matrix = (matrix ^ f.writes) * prime;
                 }
         CHECK(matrix == expected[kind]);
+    }
+}
+
+/* GCHRD draws RA15 first and keeps every row aligned (the core draws odd
+ * rows backwards). Compare whole areas with a coordinate model: dots advance
+ * by dx, rows by (rx, ry), and each pattern bit and row repeats zoom times. */
+static void
+graphics_character_geometry(void)
+{
+    static const struct {
+        unsigned type, dir, gchr, dc, x0, y0;
+        int      dx, rx, ry;
+        uint32_t ead;
+        uint16_t mask;
+    } cases[] = {
+        { 0x02, 2, 0, 7, 0, 12, 1, 0, -1, 4 * 40, 0x0001 },
+        { 0x02, 2, 1, 2, 0, 18, 1, 0, -1, 12 * 40, 0x0001 },
+        { 0x12, 2, 0, 7, 0, 12, 1, 1, -1, 4 * 40, 0x0100 },
+        { 0x02, 6, 0, 4, 31, 4, -1, 0, 1, 9 * 40 + 1, 0x0100 },
+    };
+    static const uint8_t glyph[8] = { 0x81, 0x42, 0x24, 0x18, 0x0f, 0x33, 0x55, 0xc1 };
+
+    for (unsigned c = 0; c < sizeof(cases) / sizeof(cases[0]); c++) {
+        init_gdc();
+        cmd(&f.g, 0x78, glyph, sizeof(glyph));
+        uint8_t zoom = (uint8_t) cases[c].gchr;
+        cmd(&f.g, 0x46, &zoom, 1);
+        uint32_t ead     = cases[c].y0 * 40 + cases[c].x0 / 16;
+        uint8_t  curs[3] = { (uint8_t) ead, (uint8_t) (ead >> 8),
+                             (uint8_t) ((cases[c].x0 & 15) << 4) };
+        cmd(&f.g, 0x49, curs, sizeof(curs));
+        figs(&f.g, cases[c].type, cases[c].dir, cases[c].dc, 8, 8, 8, 0);
+        cmd(&f.g, 0x68, NULL, 0);
+
+        static uint8_t want[24][64];
+        memset(want, 0, sizeof(want));
+        unsigned z = cases[c].gchr + 1;
+        for (unsigned r = 0; r <= cases[c].dc; r++)
+            for (unsigned zr = 0; zr < z; zr++) {
+                int R  = (int) (r * z + zr);
+                int ox = (int) cases[c].x0 + R * cases[c].rx;
+                int oy = (int) cases[c].y0 + R * cases[c].ry;
+                for (unsigned b = 0; b < 8; b++)
+                    for (unsigned zi = 0; zi < z; zi++)
+                        if (glyph[7 - (r & 7)] & (1u << b))
+                            want[oy][ox + (int) (b * z + zi) * cases[c].dx] = 1;
+            }
+        for (unsigned y = 0; y < 24; y++)
+            for (unsigned x = 0; x < 64; x++)
+                CHECK(((f.ram[y * 40 + x / 16] >> (x & 15)) & 1) == want[y][x]);
+        CHECK(f.g.ead == cases[c].ead && f.g.mask == cases[c].mask);
+        CHECK(f.writes == (cases[c].dc + 1) * 8 * z * z);
     }
 }
 
@@ -919,6 +973,7 @@ main(void)
     long_parameter_stream();
     rectangle_character_and_empty_work();
     rendering_characterization();
+    graphics_character_geometry();
     display_bus_arbitration();
     bus_chunk_invariance_and_reset();
     character_row_preparation();

@@ -634,15 +634,23 @@ figure_step(upd7220_t *g)
         return;
     }
     if (g->work_kind == WORK_GCHR) {
+        /* The pattern starts at RA15 and the drawing goes back and forth:
+         * odd rows run the opposite way with the pattern read in reverse, so
+         * every row starts in the same column. The step between rows is
+         * DIR+2, or DIR+1 for slanted characters (FIGS SL). This matches
+         * MAME's draw_char. NP2kai and DOSBox-X also draw RA15 first with
+         * aligned rows, though they restart each row instead of reversing. */
         unsigned zoom  = (unsigned) g->gchr + 1;
         unsigned width = g->figs.d ? g->figs.d : 8;
-        uint8_t  row   = g->ra[8 + ((g->work_row / zoom) & 7)];
+        unsigned odd   = g->work_row & 1;
+        unsigned bit   = i / zoom;
+        uint8_t  row   = g->ra[15 - ((g->work_row / zoom) & 7)];
         g->pattern     = (uint16_t) (row | ((uint16_t) row << 8));
-        draw_dot(g, i / zoom);
+        draw_dot(g, odd ? 15 - (bit & 15) : bit);
         if (++g->work_index < width * zoom) {
-            next_pixel(g, g->work_dir);
+            next_pixel(g, odd ? ((g->work_dir + 4) & 7) : g->work_dir);
         } else {
-            next_pixel(g, (g->work_dir + 2) & 7);
+            next_pixel(g, (g->work_dir + ((g->figs.type & 0x10) ? 1 : 2)) & 7);
             g->work_index = 0;
             if (++g->work_row >= ((uint32_t) g->figs.dc + 1) * zoom)
                 finish_work(g);
