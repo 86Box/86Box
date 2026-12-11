@@ -24,13 +24,16 @@ if(BUILD_TESTING)
     endif()
 
     # Interoperability checks against QEMU's own tools run when they exist.
-    find_program(QEMU_IMG_EXECUTABLE qemu-img)
-    if(QEMU_IMG_EXECUTABLE)
-        target_compile_definitions(hdd_image_tests PRIVATE "QEMU_IMG=\"${QEMU_IMG_EXECUTABLE}\"")
-    endif()
-    find_program(QEMU_IO_EXECUTABLE qemu-io)
-    if(QEMU_IO_EXECUTABLE)
-        target_compile_definitions(hdd_image_tests PRIVATE "QEMU_IO=\"${QEMU_IO_EXECUTABLE}\"")
+    # They drive the tools through a POSIX shell.
+    if(NOT WIN32)
+        find_program(QEMU_IMG_EXECUTABLE qemu-img)
+        if(QEMU_IMG_EXECUTABLE)
+            target_compile_definitions(hdd_image_tests PRIVATE "QEMU_IMG=\"${QEMU_IMG_EXECUTABLE}\"")
+        endif()
+        find_program(QEMU_IO_EXECUTABLE qemu-io)
+        if(QEMU_IO_EXECUTABLE)
+            target_compile_definitions(hdd_image_tests PRIVATE "QEMU_IO=\"${QEMU_IO_EXECUTABLE}\"")
+        endif()
     endif()
 
     include(GoogleTest)
