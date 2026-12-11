@@ -1,7 +1,9 @@
 if(BUILD_TESTING)
     add_executable(hdd_image_tests
         hdd_image_test.cpp
+        qcow2_test.cpp
         ../../src/disk/hdd_image.c
+        ../../src/disk/qcow2.c
     )
     target_compile_definitions(hdd_image_tests PRIVATE IS_TEST)
     target_include_directories(hdd_image_tests PRIVATE
@@ -9,6 +11,23 @@ if(BUILD_TESTING)
         ${PROJECT_BINARY_DIR}/src/include
     )
     target_link_libraries(hdd_image_tests PRIVATE GTest::gtest_main minivhd)
+
+    find_package(ZLIB REQUIRED)
+    target_link_libraries(hdd_image_tests PRIVATE ZLIB::ZLIB)
+    if(NOT TARGET zstd::zstd)
+        list(APPEND CMAKE_MODULE_PATH "${PROJECT_SOURCE_DIR}/src/cdrom/libchdr/cmake")
+        find_package(zstd MODULE QUIET)
+    endif()
+    if(TARGET zstd::zstd)
+        target_compile_definitions(hdd_image_tests PRIVATE QCOW2_HAVE_ZSTD)
+        target_link_libraries(hdd_image_tests PRIVATE zstd::zstd)
+    endif()
+
+    # Interoperability checks against QEMU's own tools run when they exist.
+    find_program(QEMU_IMG_EXECUTABLE qemu-img)
+    if(QEMU_IMG_EXECUTABLE)
+        target_compile_definitions(hdd_image_tests PRIVATE "QEMU_IMG=\"${QEMU_IMG_EXECUTABLE}\"")
+    endif()
 
     include(GoogleTest)
     gtest_discover_tests(hdd_image_tests)

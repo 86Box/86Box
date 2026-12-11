@@ -24,12 +24,15 @@
 #define IMG_FMT_VHD_DYNAMIC 4
 #define IMG_FMT_VHD_DIFF    5
 #define IMG_FMT_NHD         6
+#define IMG_FMT_QCOW2       7
+#define IMG_FMT_QCOW2_DIFF  8
 
 #define HDD_IMAGE_RAW       0
 #define HDD_IMAGE_HDI       1
 #define HDD_IMAGE_HDX       2
 #define HDD_IMAGE_VHD       3
 #define HDD_IMAGE_NHD       4
+#define HDD_IMAGE_QCOW2     5
 
 #define HDD_VHD_BLOCK_LARGE 4096
 #define HDD_VHD_BLOCK_SMALL 1024
@@ -286,7 +289,8 @@ typedef struct hdd_image_create_params_t {
     uint32_t                spt;
     uint32_t                sector_size;
     uint32_t                vhd_blocksize;
-    const char             *vhd_parent;
+    const char             *vhd_parent;         /* Also the backing file of IMG_FMT_QCOW2_DIFF. */
+    uint32_t                qcow2_cluster_size; /* 0: 64 KiB. */
     int                     exclusive;
     hdd_image_progress_cb_t progress_cb;
     void                   *progress_priv;
@@ -348,6 +352,7 @@ extern int image_is_hdi(const char *s);
 extern int image_is_hdx(const char *s, int check_signature);
 extern int image_is_vhd(const char *s, int check_signature);
 extern int image_is_nhd(const char *s, int check_signature);
+extern int image_is_qcow2(const char *s, int check_signature);
 
 extern double      hdd_timing_write(hard_disk_t *hdd, uint32_t addr, uint32_t len);
 extern double      hdd_timing_read(hard_disk_t *hdd, uint32_t addr, uint32_t len);

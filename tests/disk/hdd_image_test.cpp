@@ -285,6 +285,7 @@ path_get_extension(char *path)
 }
 
 void path_normalize(char *) {}
+void plat_remove(char *path) { std::remove(path); }
 int plat_is_block_device(const char *) { return 0; }
 int64_t plat_get_block_device_size(const char *) { return -1; }
 plat_device_vol_locked_t *plat_lock_volumes(FILE *) { return nullptr; }

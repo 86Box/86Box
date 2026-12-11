@@ -77,11 +77,11 @@ extern qcow2_t *qcow2_open(const char *path, int read_only, int *error);
 extern void     qcow2_close(qcow2_t *q);
 extern int      qcow2_flush(qcow2_t *q);
 
-extern uint64_t    qcow2_get_size(const qcow2_t *q);
-extern uint32_t    qcow2_get_cluster_size(const qcow2_t *q);
-extern int         qcow2_get_version(const qcow2_t *q);
-extern uint32_t    qcow2_get_snapshot_count(const qcow2_t *q);
-extern int         qcow2_get_read_only_reason(const qcow2_t *q);
+extern uint64_t qcow2_get_size(const qcow2_t *q);
+extern uint32_t qcow2_get_cluster_size(const qcow2_t *q);
+extern int      qcow2_get_version(const qcow2_t *q);
+extern uint32_t qcow2_get_snapshot_count(const qcow2_t *q);
+extern int      qcow2_get_read_only_reason(const qcow2_t *q);
 /* The backing file as stored in the image, or NULL if there is none. */
 extern const char *qcow2_get_backing_name(const qcow2_t *q);
 /* The backing file resolved against the image's directory, or NULL. */

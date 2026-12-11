@@ -20,6 +20,7 @@ add_library(hdd OBJECT
     hdd.c
     hdd_image.c
     hdd_table.c
+    qcow2.c
     hdc.c
     hdc_st506_xt.c
     hdc_st506_at.c
@@ -50,6 +51,19 @@ add_library(hdd OBJECT
     hdc_pc98_sasi.c
     hdc_ide_pc9821ap.c
 )
+
+# QCOW2 compressed clusters use deflate or zstd. Both libraries are already
+# required by the CD-ROM image code (libchdr).
+find_package(ZLIB REQUIRED)
+target_link_libraries(hdd ZLIB::ZLIB)
+if(NOT TARGET zstd::zstd)
+    list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/../cdrom/libchdr/cmake")
+    find_package(zstd MODULE QUIET)
+endif()
+if(TARGET zstd::zstd)
+    target_compile_definitions(hdd PRIVATE QCOW2_HAVE_ZSTD)
+    target_link_libraries(hdd zstd::zstd)
+endif()
 
 add_library(rdisk OBJECT rdisk.c)
 
