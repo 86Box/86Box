@@ -84,7 +84,7 @@ typedef struct pc98_86box_t pc98_86box_t;
  *
  * The layout is computed once per frame, at raster line 0, so a frame is
  * drawn and presented with one geometry. */
-typedef struct {
+typedef struct pc98_layout_t {
     unsigned start;   /* raster line of frame buffer row 0 */
     unsigned end;     /* raster line after the last frame buffer row */
     unsigned width;   /* frame width in dots */
@@ -1175,8 +1175,11 @@ pc98_scale_rgb(uint32_t rgb, unsigned level)
 }
 
 static void
-pc98_render_graphics(pc98_86box_t *d, unsigned first, unsigned last, unsigned oy, unsigned ox, unsigned width)
+pc98_render_graphics(pc98_86box_t *d, unsigned first, unsigned last)
 {
+    const unsigned   oy           = d->layout.graph_dy;
+    const unsigned   ox           = d->layout.graph_dx;
+    const unsigned   width        = d->layout.width;
     pc98_video_t    *v            = &d->core;
     const upd7220_t *g            = &v->graph_gdc;
     const unsigned   lr           = g->lr ? g->lr : 1u;
@@ -1297,9 +1300,11 @@ pc98_render_text_scanline(pc98_86box_t *d, const upd7220_t *g,
                           uint32_t base,
                           unsigned pitch, unsigned widthmul,
                           unsigned lr, unsigned char_size,
-                          unsigned sy, unsigned y, unsigned ox, unsigned width,
+                          unsigned sy, unsigned y,
                           int cursor_on, int blink_off)
 {
+    const unsigned ox             = d->layout.text_dx;
+    const unsigned width          = d->layout.width;
     pc98_video_t *v              = &d->core;
     unsigned      last_underline = 0;
     uint16_t      last_pcg       = 0xffffu;
@@ -1403,8 +1408,9 @@ pc98_render_text_scanline(pc98_86box_t *d, const upd7220_t *g,
 
 static void
 pc98_render_text(pc98_86box_t *d, const upd7220_t *g,
-                 unsigned first, unsigned last, unsigned oy, unsigned ox, unsigned width)
+                 unsigned first, unsigned last)
 {
+    const unsigned oy = d->layout.text_dy;
     pc98_video_t *v = &d->core;
     unsigned      pitch, lr, widthmul, char_size;
     const int     cursor_on = pc98_cursor_phase(d, g);
@@ -1447,7 +1453,7 @@ pc98_render_text(pc98_86box_t *d, const upd7220_t *g,
             const uint32_t source_base = (area.sad + (source_line / lr) * pitch) & 0x0fffu;
 
             pc98_render_text_scanline(d, g, source_base, pitch, widthmul,
-                                      lr, char_size, source_line % lr, y + oy, ox, width,
+                                      lr, char_size, source_line % lr, y + oy,
                                       cursor_on, blink_off);
         }
         /* A zero-length text area is empty and introduces no gap. */
@@ -1469,9 +1475,12 @@ pc98_active_height(const pc98_86box_t *d)
 }
 
 static void
-pc98_render_pegc_graphics(pc98_86box_t *d, const upd7220_t *g, unsigned first, unsigned last, unsigned oy, unsigned ox, unsigned width)
+pc98_render_pegc_graphics(pc98_86box_t *d, const upd7220_t *g, unsigned first, unsigned last)
 {
-    const pc98_video_t *v = &d->core;
+    const pc98_video_t *v     = &d->core;
+    const unsigned      oy    = d->layout.graph_dy;
+    const unsigned      ox    = d->layout.graph_dx;
+    const unsigned      width = d->layout.width;
     if (!g->de)
         return;
 
@@ -1529,25 +1538,25 @@ pc98_render_lines(pc98_86box_t *d, unsigned first, unsigned last)
     }
 
     if (d->core.video_ff[7] && !(d->core.dpms_ctrl & 0xc0u)) {
-        const pc98_layout_t layout = d->layout;
+        const pc98_layout_t *layout = &d->layout;
         /* Each layer renders in its own line numbering; first/last are
          * frame buffer rows, so shift them by the layer's offset. */
-        if (last > layout.graph_dy) {
-            const unsigned gf = first > layout.graph_dy ? first - layout.graph_dy : 0u;
-            const unsigned gl = last - layout.graph_dy;
+        if (last > layout->graph_dy) {
+            const unsigned gf = first > layout->graph_dy ? first - layout->graph_dy : 0u;
+            const unsigned gl = last - layout->graph_dy;
             if (d->core.has_pegc && d->core.pegc_palette_active)
-                pc98_render_pegc_graphics(d, &d->core.graph_gdc, gf, gl, layout.graph_dy, layout.graph_dx, layout.width);
+                pc98_render_pegc_graphics(d, &d->core.graph_gdc, gf, gl);
             else
-                pc98_render_graphics(d, gf, gl, layout.graph_dy, layout.graph_dx, layout.width);
+                pc98_render_graphics(d, gf, gl);
         }
-        if (last > layout.text_dy) {
-            const unsigned tf = first > layout.text_dy ? first - layout.text_dy : 0u;
-            unsigned       tl = last - layout.text_dy;
+        if (last > layout->text_dy) {
+            const unsigned tf = first > layout->text_dy ? first - layout->text_dy : 0u;
+            unsigned       tl = last - layout->text_dy;
             /* The text GDC blanks after its own active lines. */
-            if (layout.locked && tl > d->core.text_gdc.al)
+            if (layout->locked && tl > d->core.text_gdc.al)
                 tl = d->core.text_gdc.al;
             if (tl > tf)
-                pc98_render_text(d, &d->core.text_gdc, tf, tl, layout.text_dy, layout.text_dx, layout.width);
+                pc98_render_text(d, &d->core.text_gdc, tf, tl);
         }
     }
 }
