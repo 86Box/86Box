@@ -331,23 +331,26 @@ rdat_refill_and_abort(void)
             f.ram[i] = (uint16_t) (0xb000 + i);
         figs(&f.g, 0, 2, 19, 8, 8, 0x3fff, 0x3fff);
         cmd(&f.g, (uint8_t) (0xa0 | (type << 3)), NULL, 0);
-        CHECK(f.g.fifo_count == 16 && (f.g.sr & UPD7220_SR_DRDY));
+        CHECK(f.g.fifo_count == (type ? 16 : 15) && (f.g.sr & UPD7220_SR_DRDY));
         if (type == 0) {
             CHECK(upd7220_read(&f.g, 1) == 0);
-            upd7220_advance(&f.g, 100);
-            CHECK(f.g.fifo_count == 15); /* Need two free bytes. */
-            CHECK(upd7220_read(&f.g, 1) == 0xb0);
+            CHECK(!(upd7220_read(&f.g, 0) & UPD7220_SR_DRDY));
             upd7220_advance(&f.g, 3);
-            CHECK(f.g.fifo_count == 14);
+            CHECK(f.g.fifo_count == 15 && upd7220_read(&f.g, 1) == 0xff);
             upd7220_advance(&f.g, 1);
-            CHECK(f.g.fifo_count == 16);
+            CHECK(f.g.fifo_count == 14 && (f.g.sr & UPD7220_SR_DRDY));
+            CHECK(upd7220_read(&f.g, 1) == 0xb0);
+            upd7220_advance(&f.g, 4);
+            CHECK(f.g.fifo_count == 15 && (f.g.sr & UPD7220_SR_DRDY));
         }
         /* CURD replaces unread output; it must not inherit RDAT's count. */
         cmd(&f.g, 0xe0, NULL, 0);
-        CHECK(f.g.transfer_words_left == 0 && f.g.fifo_count == 5);
-        for (unsigned i = 0; i < 5; i++)
+        CHECK(f.g.transfer_words_left == 0 && f.g.fifo_count == 4);
+        for (unsigned i = 0; i < 5; i++) {
+            CHECK(upd7220_read(&f.g, 0) & UPD7220_SR_DRDY);
             (void) upd7220_read(&f.g, 1);
-        settle(&f.g);
+            upd7220_advance(&f.g, 4);
+        }
         CHECK(f.g.fifo_count == 0 && !(f.g.sr & UPD7220_SR_DRDY));
     }
 }
@@ -357,7 +360,7 @@ dma_word_addresses_and_reset(void)
     init_gdc();
     f.ram[0] = 0x1234;
     f.ram[1] = 0xabcd;
-    figs(&f.g, 0, 2, 1, 8, 8, 0x3fff, 0x3fff);
+    figs(&f.g, 0, 2, 0, 2, 1, 0x3fff, 0x3fff);
     cmd(&f.g, 0xa4, NULL, 0);
     CHECK(f.drq == 1);
     CHECK(upd7220_dack_read(&f.g) == 0x34);
@@ -373,6 +376,189 @@ dma_word_addresses_and_reset(void)
     upd7220_reset(&f.g);
     CHECK(f.drq == 0 && f.g.sr == UPD7220_SR_EMPTY && f.g.mask == 0xffff);
 }
+
+static void
+nec_dma_rectangles(void)
+{
+    /* Word DMAW examples from NEC Design Manual 4.21.3. */
+    const unsigned start = 0x200;
+    const uint8_t cursor[] = { 0, 2, 0 };
+    const uint8_t mask[]   = { 0xff, 0xff };
+    const int across[]    = { 40, 41, 1, -39, -40, -41, -1, 39 };
+    const int between[]   = { -1, 39, 40, 41, 1, -39, -40, -41 };
+    for (unsigned dir = 0; dir < 8; dir++) {
+        init_gdc();
+        cmd(&f.g, 0x49, cursor, sizeof(cursor));
+        cmd(&f.g, 0x4a, mask, sizeof(mask));
+        figs(&f.g, 0, dir, 5, 3, 0, 0x3fff, 0x3fff);
+        cmd(&f.g, 0x24, NULL, 0);
+        for (unsigned byte = 1; byte <= 24; byte++) {
+            CHECK(f.drq);
+            upd7220_dack_write(&f.g, (uint8_t) byte);
+            upd7220_advance(&f.g, 4);
+        }
+        CHECK(!f.drq && f.writes == 12 && !(upd7220_read(&f.g, 0) & UPD7220_SR_DMA));
+        for (int row = 0; row < 6; row++) {
+            const int addr = (int) start + row * between[dir];
+            const unsigned lo = 4 * (unsigned) row + 1;
+            CHECK(f.ram[addr] == (lo | ((lo + 1) << 8)));
+            CHECK(f.ram[addr + across[dir]] == ((lo + 2) | ((lo + 3) << 8)));
+        }
+        cmd(&f.g, 0x49, cursor, sizeof(cursor));
+        cmd(&f.g, 0x4a, mask, sizeof(mask));
+        figs(&f.g, 0, dir, 5, 2, 1, 0x3fff, 0x3fff);
+        cmd(&f.g, 0xa4, NULL, 0);
+        for (unsigned byte = 1; byte <= 24; byte++) {
+            CHECK(f.drq && upd7220_dack_read(&f.g) == byte);
+            upd7220_advance(&f.g, 4);
+        }
+        CHECK(!f.drq && !(upd7220_read(&f.g, 0) & UPD7220_SR_DMA));
+    }
+    for (unsigned lane = 0; lane < 2; lane++) {
+        init_gdc();
+        f.ram[0] = f.ram[1] = f.ram[2] = 0xa55a;
+        f.ram[40] = f.ram[41] = f.ram[42] = 0xa55a;
+        figs(&f.g, 0, 2, 1, 2, 0, 0x3fff, 0x3fff);
+        cmd(&f.g, (uint8_t) (0x34 | (lane << 3)), NULL, 0);
+        for (unsigned byte = 1; byte <= 6; byte++)
+            upd7220_dack_write(&f.g, (uint8_t) byte);
+        CHECK(!f.drq && f.writes == 6);
+        CHECK(f.ram[3] == 0 && f.ram[40] == (lane ? 0x045a : 0xa504));
+        f.g.ead = 0;
+        cmd(&f.g, (uint8_t) (0xb4 | (lane << 3)), NULL, 0);
+        for (unsigned byte = 1; byte <= 6; byte++)
+            CHECK(f.drq && upd7220_dack_read(&f.g) == byte);
+        CHECK(!f.drq);
+    }
+}
+
+static void
+nec_light_pen_and_cursor_readback(void)
+{
+    init_gdc();
+    upd7220_set_bus_position(&f.g, 12, 4);
+    upd7220_lpen(&f.g, 1, 0x23456);
+    CHECK(!(upd7220_read(&f.g, 0) & UPD7220_SR_LPEN));
+    upd7220_lpen(&f.g, 0, 0);
+    upd7220_lpen(&f.g, 1, 0x23456);
+    CHECK(!(upd7220_read(&f.g, 0) & UPD7220_SR_LPEN)); /* Same field. */
+    upd7220_lpen(&f.g, 0, 0);
+    upd7220_set_retrace(&f.g, 0, 1, 1);
+    upd7220_set_retrace(&f.g, 0, 0, 0);
+    upd7220_set_bus_position(&f.g, 14, 4);
+    upd7220_lpen(&f.g, 1, 0x23456);
+    CHECK(!(upd7220_read(&f.g, 0) & UPD7220_SR_LPEN)); /* Different raster position. */
+    upd7220_lpen(&f.g, 0, 0);
+    for (unsigned field = 0; field < 2; field++) {
+        upd7220_set_retrace(&f.g, 0, 1, 1);
+        upd7220_set_retrace(&f.g, 0, 0, 0);
+    }
+    upd7220_lpen(&f.g, 1, 0x23456);
+    CHECK(!(upd7220_read(&f.g, 0) & UPD7220_SR_LPEN)); /* Skipped field. */
+    upd7220_lpen(&f.g, 0, 0);
+    upd7220_set_retrace(&f.g, 0, 1, 1);
+    upd7220_set_retrace(&f.g, 0, 0, 0);
+    upd7220_lpen(&f.g, 1, 0x23456);
+    CHECK(upd7220_read(&f.g, 0) & UPD7220_SR_LPEN);
+    cmd(&f.g, 0xc0, NULL, 0);
+    CHECK(!(upd7220_read(&f.g, 0) & UPD7220_SR_LPEN));
+    CHECK(upd7220_read(&f.g, 1) == 0x56);
+    upd7220_advance(&f.g, 4);
+    CHECK(upd7220_read(&f.g, 1) == 0x34);
+    upd7220_advance(&f.g, 4);
+    CHECK(upd7220_read(&f.g, 1) == 0x02);
+
+    const uint8_t cursor[] = { 0x21, 0x43, 0x12 };
+    cmd(&f.g, 0x49, cursor, sizeof(cursor));
+    upd7220_write(&f.g, 1, 0xe0);
+    upd7220_advance(&f.g, 17);
+    CHECK(!(upd7220_read(&f.g, 0) & UPD7220_SR_DRDY));
+    upd7220_advance(&f.g, 1);
+    CHECK(upd7220_read(&f.g, 0) & UPD7220_SR_DRDY);
+    CHECK(upd7220_read(&f.g, 1) == 0x21);
+    upd7220_advance(&f.g, 3);
+    CHECK(!(upd7220_read(&f.g, 0) & UPD7220_SR_DRDY));
+    CHECK(upd7220_read(&f.g, 1) == 0xff);
+    upd7220_advance(&f.g, 1);
+    CHECK(upd7220_read(&f.g, 1) == 0x43);
+    upd7220_write(&f.g, 1, 0x00); /* Reset while the next byte is in flight. */
+    settle(&f.g);
+    CHECK(upd7220_read(&f.g, 0) == UPD7220_SR_EMPTY && upd7220_read(&f.g, 1) == 0xff);
+}
+
+static void
+nec_draw_wait(void)
+{
+    const uint8_t sync[] = { 2, 38, 0x43, 12, 0x82, 7, 0x90, 0x65 };
+    init_gdc();
+    cmd(&f.g, 0x0f, sync, sizeof(sync));
+    figs(&f.g, 0, 2, 4, 8, 8, 0x3fff, 0x3fff);
+    upd7220_lpen(&f.g, 1, 0);
+    upd7220_advance(&f.g, 5);
+    cmd(&f.g, 0x6c, NULL, 0);
+    CHECK(!f.writes && !upd7220_next_event(&f.g));
+    CHECK(!(upd7220_read(&f.g, 0) & UPD7220_SR_LPEN));
+    upd7220_lpen(&f.g, 0, 0);
+    upd7220_advance(&f.g, 4);
+    CHECK(f.writes == 1);
+    upd7220_lpen(&f.g, 1, 0);
+    upd7220_advance(&f.g, 4);
+    CHECK(f.writes == 2 && upd7220_next_event(&f.g) == 4);
+    settle(&f.g);
+    CHECK(f.writes == 3 && !upd7220_next_event(&f.g));
+    upd7220_lpen(&f.g, 0, 0);
+    settle(&f.g);
+    CHECK(f.writes == 5 && !(upd7220_read(&f.g, 0) & UPD7220_SR_DRAW));
+}
+
+static void
+nec_figure_patterns(void)
+{
+    /* NEC Design Manual Figure 4.26, in ascending PRAM address order. */
+    const uint8_t glyph[] = { 0, 0x1f, 0x10, 0x10, 0x1e, 0x10, 0x10, 0x1f };
+    const uint16_t rows[] = { 0x1f, 1, 1, 0xf, 1, 1, 0x1f };
+    const uint8_t cursor[] = { 0x40, 0, 0x40 };
+    init_gdc();
+    cmd(&f.g, 0x78, glyph, sizeof(glyph));
+    cmd(&f.g, 0x49, cursor, sizeof(cursor));
+    figs(&f.g, 2, 6, 6, 5, 5, 0x3fff, 0x3fff);
+    cmd(&f.g, 0x23, NULL, 0);
+    cmd(&f.g, 0x68, NULL, 0);
+    CHECK(f.writes == 35);
+    for (unsigned row = 0; row < sizeof(rows) / sizeof(rows[0]); row++)
+        CHECK(f.ram[0x40 + row * 40] == rows[row]);
+
+    init_gdc();
+    const uint8_t pattern[] = { 0x08, 0x80 };
+    const uint8_t rect_cursor[] = { 0xe0, 1, 0 };
+    cmd(&f.g, 0x78, pattern, sizeof(pattern));
+    cmd(&f.g, 0x49, rect_cursor, sizeof(rect_cursor));
+    figs(&f.g, 8, 2, 3, 3, 6, 0x3fff, 3);
+    cmd(&f.g, 0x6c, NULL, 0);
+    CHECK(f.writes == 18);
+    CHECK(f.ram[12 * 40] == 8); /* Pattern bit 3 on the first corner. */
+    CHECK(f.ram[9 * 40] == 1);  /* Pattern bit 15 on the fourth side. */
+}
+
+static void
+nec_unsigned_vector_d1(void)
+{
+    const uint8_t sync[] = { 2, 62, 0x43, 12, 0x42, 7, 0x90, 0x65 };
+    const uint8_t cursor[] = { 0, 0, 0 };
+    init_gdc();
+    cmd(&f.g, 0x0f, sync, sizeof(sync));
+    cmd(&f.g, 0x49, cursor, sizeof(cursor));
+    CHECK(f.g.pitch == 320);
+    figs(&f.g, 1, 0, 5500, 2900, 0x3fff + 1 - 2600, 8400, 0x3fff);
+    upd7220_write(&f.g, 1, 0x6c);
+    upd7220_advance(&f.g, 18 + 4 * 5);
+    /* User's Manual 4-12, nearest dependent coordinate for 4200/5500. */
+    CHECK(f.ram[0] == 1 && f.ram[320] == 2 && f.ram[640] == 4 && f.ram[960] == 4);
+    CHECK(f.writes == 5 && f.ram[1280] == 8);
+    settle(&f.g);
+    CHECK(f.writes == 5501);
+}
+
 static void
 long_parameter_stream(void)
 {
@@ -440,6 +626,23 @@ bus_fixture(unsigned mode, unsigned line, unsigned h, unsigned zoom)
     f.g.disp = (uint8_t) zoom;
     upd7220_enable_bus_timing(&f.g, 1);
     upd7220_set_bus_position(&f.g, h, (uint16_t) line);
+}
+
+static void
+nec_mode_only_sync(void)
+{
+    bus_fixture(2, 25, 0, 0);
+    const uint8_t mode = 0x12;
+    const uint8_t pitch = 42;
+    cmd(&f.g, 0x47, &pitch, 1);
+    cmd(&f.g, 0x0f, &mode, 1);
+    CHECK(f.g.aw == 40 && f.g.al == 400 && f.g.pitch == 42);
+    upd7220_set_bus_position(&f.g, 0, 25);
+    upd7220_write(&f.g, 1, 0x6c);
+    upd7220_advance(&f.g, 83);
+    CHECK(f.writes == 0 && (upd7220_read(&f.g, 0) & UPD7220_SR_DRAW));
+    upd7220_advance(&f.g, 1);
+    CHECK(f.writes == 1);
 }
 
 /* An independent edge-by-edge oracle: each clock interval must be free,
@@ -543,6 +746,8 @@ static void
 dma_blanking_windows(void)
 {
     bus_fixture(22, 24, 61, 0);
+    f.g.figs.d  = 0;
+    f.g.figs.d2 = 0;
     upd7220_write(&f.g, 1, 0xa4);
     upd7220_advance(&f.g, 14); /* Back porch AW: two-byte request. */
     CHECK(f.drq && upd7220_next_event(&f.g) == 5);
@@ -557,6 +762,7 @@ dma_blanking_windows(void)
     upd7220_dack_read(&f.g);
     CHECK(!f.drq && !(f.g.sr & UPD7220_SR_DMA));
     bus_fixture(6, 25, 0, 0);
+    f.g.figs.d = 1;
     upd7220_write(&f.g, 1, 0x24);
     upd7220_advance(&f.g, 12);
     CHECK(f.drq); /* Flash mode permits active display. */
@@ -569,6 +775,39 @@ dma_blanking_windows(void)
 }
 
 static void
+dma_immediate_ack_at_bus_edge(void *opaque, int level)
+{
+    fixture_t *t = opaque;
+    t->drq = level;
+    if (level)
+        upd7220_dack_write(&t->g, 0x5a);
+}
+
+static void
+dma_ack_preserves_command_clocks(void)
+{
+    for (unsigned single_step = 0; single_step < 2; single_step++) {
+        bus_fixture(2, 0, 80, 0); /* Begin low-byte DMA during HBLANK. */
+        f.g.figs.d = 0;
+        f.g.drq_changed = dma_immediate_ack_at_bus_edge;
+        upd7220_write(&f.g, 1, 0x34);
+        upd7220_advance(&f.g, 12);
+        upd7220_write(&f.g, 1, 0x47);
+        upd7220_write(&f.g, 0, 31);
+        if (single_step) {
+            for (unsigned i = 0; i < 14; i++)
+                upd7220_advance(&f.g, 1);
+        } else {
+            upd7220_advance(&f.g, 14);
+        }
+        CHECK(f.ram[0] == 0x5a && !f.drq);
+        CHECK(upd7220_next_event(&f.g) == 10);
+        upd7220_advance(&f.g, 12);
+        CHECK(f.g.pitch == 31);
+    }
+}
+
+static void
 rendering_characterization(void)
 {
     /* Snapshots of the pre-refactor renderer with complete FIGS parameters.
@@ -576,10 +815,11 @@ rendering_characterization(void)
      * character zooms. These preserve existing geometry, not certify hardware.
      * Hashes include the whole VRAM, final EAD/mask/direction and write count.
      * The GCHRD snapshot was retaken once its rows were aligned and drawn
-     * from RA15; graphics_character_geometry checks that picture directly. */
+     * from RA15; graphics_character_geometry checks that picture directly.
+     * nec_figure_patterns verifies the rectangle's continuous pattern phase. */
     const uint64_t expected[] = {
         UINT64_C(0xdb749d3f831dc543), UINT64_C(0x5ed936d4dfdfeee9),
-        UINT64_C(0xddd9ca32d6efb672), UINT64_C(0x2e4d8ec247bc5cbe),
+        UINT64_C(0xddd9ca32d6efb672), UINT64_C(0xa0f8a6e7832fc33d),
         UINT64_C(0xd1c9e4aabd76b0ad)
     };
     const unsigned types[] = { 0, 1, 4, 8, 2 };
@@ -970,14 +1210,21 @@ main(void)
     reset_recovers_full_fifo();
     rdat_refill_and_abort();
     dma_word_addresses_and_reset();
+    nec_dma_rectangles();
+    nec_light_pen_and_cursor_readback();
+    nec_draw_wait();
+    nec_figure_patterns();
+    nec_unsigned_vector_d1();
     long_parameter_stream();
     rectangle_character_and_empty_work();
     rendering_characterization();
     graphics_character_geometry();
+    nec_mode_only_sync();
     display_bus_arbitration();
     bus_chunk_invariance_and_reset();
     character_row_preparation();
     dma_blanking_windows();
+    dma_ack_preserves_command_clocks();
     external_memory_ownership();
     digital_palette_lookup();
     pegc_palette_isolation();

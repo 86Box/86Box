@@ -71,6 +71,9 @@ typedef struct upd7220_t {
     uint8_t fifo_tail;
     uint8_t fifo_count;
     uint8_t fifo_dir;
+    uint8_t read_data;
+    uint8_t read_ready;
+    uint8_t read_clocks;
 
     /* parameter RAM and execution registers */
     uint8_t        ra[16];
@@ -87,6 +90,7 @@ typedef struct upd7220_t {
     uint8_t  de;
     uint8_t  master;
     uint8_t  vh;
+    uint8_t  draw_wait_enabled;
     uint8_t  vblank;
     uint16_t aw;
     uint16_t al;
@@ -121,10 +125,18 @@ typedef struct upd7220_t {
     uint8_t  dma_phase;
     uint8_t  dma_drq;
     uint16_t dma_data;
+    uint16_t dma_row_bytes;
+    uint16_t dma_row_left;
+    uint32_t dma_row_ead;
     uint32_t dma_bytes_left;
 
-    /* light pen edge tracking */
-    uint8_t lpen_level;
+    /* Light-pen qualification and uPD7220A drawing wait. */
+    uint8_t  lpen_level;
+    uint8_t  lpen_high_clocks;
+    uint8_t  lpen_age;
+    uint16_t lpen_line;
+    uint32_t lpen_addr;
+    uint32_t lpen_hclock;
 
     /* command processor busy time in 2xWCLK periods */
     uint32_t busy_clocks;
@@ -147,6 +159,7 @@ typedef struct upd7220_t {
     uint8_t  work_kind;
     uint8_t  work_dir;
     uint8_t  work_side;
+    uint8_t  work_pattern_index;
     uint16_t work_data;
     uint32_t work_index;
     uint32_t work_row;
@@ -169,8 +182,8 @@ uint8_t upd7220_dack_read(upd7220_t *gdc);
 void upd7220_lpen(upd7220_t *gdc, int level, uint32_t current_word_addr);
 void upd7220_set_retrace(upd7220_t *gdc, int hblank, int vsync, int vblank);
 void upd7220_advance(upd7220_t *gdc, uint32_t two_x_wclk_periods);
-/* Zero when idle or waiting for the host to drain a full read FIFO;
- * an active DMA also schedules its next DREQ gating edge. */
+/* Zero when idle, waiting for the host to drain read data, or suspended by
+ * LPEN/DW. Includes data-register refills and active DMA gating edges. */
 uint32_t upd7220_next_event(const upd7220_t *gdc);
 void     upd7220_enable_bus_timing(upd7220_t *gdc, int enabled);
 void     upd7220_set_bus_position(upd7220_t *gdc, uint32_t hclock,
