@@ -745,6 +745,12 @@ open_internal(const char *path, const qcow2_open_options_t *options, int depth, 
             if (ret != QCOW2_OK)
                 goto fail;
         }
+
+        /* A stale bitmaps extension must not come back to life if the bit
+           is set again; it is not needed to read the image, so a failure
+           only leaves it for the next open. */
+        if (q->stale_bitmaps_ext && (qcow2_write_header_extensions(q, q->backing_name, q->backing_format) == QCOW2_OK))
+            q->stale_bitmaps_ext = 0;
     }
 
     qcow2_log("QCOW2: %s: v%u, %" PRIu64 " bytes, %u-byte clusters, %u-bit refcounts, %u snapshots%s%s\n", path,

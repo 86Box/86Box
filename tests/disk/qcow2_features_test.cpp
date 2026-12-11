@@ -873,6 +873,26 @@ read_bitmaps(const std::vector<uint8_t> &img)
     }
 }
 
+// Offset of the bitmap directory that the header names; 0 if none.
+static uint64_t
+bitmap_directory(const std::vector<uint8_t> &img)
+{
+    auto be = [&](uint64_t off, unsigned n) {
+        uint64_t v = 0;
+        for (unsigned i = 0; i < n; ++i)
+            v = (v << 8) | img.at(off + i);
+        return v;
+    };
+    for (uint64_t ext = be(100, 4);;) {
+        const uint64_t type = be(ext, 4), len = be(ext + 4, 4);
+        if (!type)
+            return 0;
+        if (type == 0x23852875)
+            return be(ext + 8 + 16, 8);
+        ext += 8 + ((len + 7) & ~7ull);
+    }
+}
+
 static std::vector<uint64_t>
 set_bits(const std::vector<bool> &v)
 {
@@ -1064,18 +1084,45 @@ TEST_F(Qcow2Features, QemuBitmapsManagedHereAndBack)
     EXPECT_EQ(set_bits(bitmaps["off"].second), (std::vector<uint64_t> { 7 }));
     EXPECT_EQ(set_bits(bitmaps["qemu"].second), (std::vector<uint64_t> { 7 }));
 
-    // Bitmaps left in use (inconsistent) can only be removed.
-    patch(file, 88, 0, 8); // a program without bitmap support was here
+    // A bitmap left in use, by a program that stopped without storing it,
+    // is inconsistent: it can only be removed.
+    {
+        const uint64_t dir   = bitmap_directory(read_file(file));
+        const uint64_t flags = peek(file, dir + 12, 4);
+        ASSERT_NE(dir, 0u);
+        patch(file, dir + 12, flags | 1, 4);
+    }
     q = open_rw(file);
     ASSERT_NE(q, nullptr);
-    EXPECT_EQ(qcow2_bitmap_add(q, "x", 0, 1), QCOW2_ERR_UNSUPPORTED);
-    EXPECT_EQ(qcow2_bitmap_clear(q, "off"), QCOW2_ERR_UNSUPPORTED);
-    ASSERT_EQ(qcow2_bitmap_remove(q, "off"), QCOW2_OK);
-    ASSERT_EQ(qcow2_bitmap_remove(q, "qemu"), QCOW2_OK);
-    ASSERT_EQ(qcow2_bitmap_add(q, "fresh", 0, 1), QCOW2_OK);
+    ASSERT_EQ(qcow2_bitmap_count(q), 2);
+    qcow2_bitmap_info_t info = {};
+    ASSERT_EQ(qcow2_bitmap_get(q, 0, &info), QCOW2_OK);
+    EXPECT_TRUE(info.in_use);
+    const std::string stuck = info.name;
+    EXPECT_EQ(qcow2_bitmap_clear(q, stuck.c_str()), QCOW2_ERR_UNSUPPORTED);
+    ASSERT_EQ(qcow2_bitmap_remove(q, stuck.c_str()), QCOW2_OK);
+    EXPECT_EQ(qcow2_bitmap_count(q), 1);
     qcow2_close(q);
     expect_clean(file);
-    EXPECT_NE(output("info " + file).find("fresh"), std::string::npos);
+
+    // Without the autoclear bit, the bitmaps no longer belong to the image:
+    // they are ignored, never freed, and dropped from the header.
+    patch(file, 88, 0, 8);
+    q = open_rw(file);
+    ASSERT_NE(q, nullptr);
+    EXPECT_EQ(qcow2_bitmap_count(q), 0);
+    EXPECT_EQ(qcow2_bitmap_remove(q, "off"), QCOW2_ERR_NOT_FOUND);
+    ASSERT_EQ(qcow2_bitmap_add(q, "fresh", 0, 1), QCOW2_OK);
+    qcow2_close(q);
+    {
+        const int status = check_status(file);
+        EXPECT_TRUE((status == 0) || (status == 3)) << "their clusters leak at most: " << output("check " + file);
+    }
+    {
+        const auto names = read_bitmaps(read_file(file));
+        ASSERT_EQ(names.size(), 1u);
+        EXPECT_EQ(names.begin()->first, "fresh");
+    }
 
     // Version 2 images have no bitmaps.
     const auto v2 = path("v2.qcow2");
@@ -1084,6 +1131,80 @@ TEST_F(Qcow2Features, QemuBitmapsManagedHereAndBack)
     ASSERT_NE(q, nullptr);
     EXPECT_EQ(qcow2_bitmap_add(q, "x", 0, 1), QCOW2_ERR_UNSUPPORTED);
     qcow2_close(q);
+#endif
+}
+
+// A program that does not know bitmaps clears their autoclear bit, and its
+// repair may free their clusters, which later writes then reuse: the
+// bitmaps no longer belong to the image and must never be freed again.
+TEST_F(Qcow2Features, StaleBitmapsAreNeverFreed)
+{
+    REQUIRE_QEMU_IMG();
+#ifdef QEMU_IMG
+    const auto file = path("stale.qcow2");
+    ASSERT_EQ(run("create -q -f qcow2 " + file + " 4M"), 0);
+    ASSERT_EQ(run("bitmap --add " + file + " b0"), 0);
+    std::vector<uint8_t> model(4u << 20, 0);
+    qcow2_t             *q = open_rw(file);
+    ASSERT_NE(q, nullptr);
+    write(q, model, 0, pattern(1u << 20, 98));
+    qcow2_close(q);
+    expect_clean(file);
+
+    // The clusters of the bitmap: directory, table and data.
+    std::vector<uint64_t> clusters;
+    {
+        const auto img = read_file(file);
+        auto       be  = [&](uint64_t off, unsigned n) {
+            uint64_t v = 0;
+            for (unsigned i = 0; i < n; ++i)
+                v = (v << 8) | img.at(off + i);
+            return v;
+        };
+        const uint64_t dir = bitmap_directory(img);
+        ASSERT_NE(dir, 0u);
+        const uint64_t table = be(dir, 8), entries = be(dir + 8, 4);
+        clusters.push_back(dir >> 16);
+        clusters.push_back(table >> 16);
+        for (uint64_t j = 0; j < entries; ++j) {
+            const uint64_t off = be(table + j * 8, 8) & 0x00fffffffffffe00ull;
+            if (off)
+                clusters.push_back(off >> 16);
+        }
+    }
+    ASSERT_GE(clusters.size(), 3u) << "the bitmap has data";
+
+    // The other program frees them (16-bit reference counts) and clears the
+    // bit; QEMU then ignores the bitmaps too.
+    const uint64_t block = peek(file, peek(file, 48, 8), 8) & ~0x1ffull;
+    for (const uint64_t c : clusters)
+        patch(file, block + 2 * c, 0, 2);
+    patch(file, 88, 0, 8);
+    expect_clean(file);
+
+    q = open_rw(file);
+    ASSERT_NE(q, nullptr);
+    EXPECT_EQ(qcow2_bitmap_count(q), 0);
+    write(q, model, 2u << 20, pattern(1u << 20, 99)); // reuses the freed clusters
+    EXPECT_EQ(qcow2_bitmap_remove(q, "b0"), QCOW2_ERR_NOT_FOUND);
+    EXPECT_EQ(read_all(q), model);
+    self_check(q);
+    qcow2_close(q);
+    EXPECT_EQ(bitmap_directory(read_file(file)), 0u) << "the stale extension is dropped";
+    expect_clean(file);
+    EXPECT_EQ(qemu_contents(file), model);
+
+    // Bitmaps added afterwards work as usual.
+    q = open_rw(file);
+    ASSERT_NE(q, nullptr);
+    ASSERT_EQ(qcow2_bitmap_add(q, "fresh", 0, 1), QCOW2_OK);
+    write(q, model, 0, pattern(4096, 100));
+    qcow2_close(q);
+    expect_clean(file);
+    EXPECT_EQ(qemu_contents(file), model);
+    const auto bitmaps = read_bitmaps(read_file(file));
+    ASSERT_EQ(bitmaps.count("fresh"), 1u);
+    EXPECT_EQ(set_bits(bitmaps.at("fresh").second), (std::vector<uint64_t> { 0 }));
 #endif
 }
 

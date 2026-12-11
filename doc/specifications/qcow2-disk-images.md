@@ -330,7 +330,15 @@ Disabled bitmaps and bitmaps already `in_use` are left alone.
 If anything is not understood, the bitmaps are not maintained and the
 writable open clears autoclear bit 0, as the format requires of a program
 without bitmap support; QEMU then drops them and `qemu-img check` reports
-their clusters as leaked.
+their clusters as leaked. For the rest of that session the enabled bitmaps
+are shown as inconsistent.
+
+An image whose bitmaps extension is not vouched for by autoclear bit 0
+(always the case in version 2) was written by such a program after the
+bitmaps were stored: their clusters may have been freed and reused since.
+The extension is ignored, as in QEMU: its bitmaps are not listed, counted
+by checks and repairs, changed or freed, and a writable open drops it from
+the header. Clusters that still have references only leak.
 
 **Managing them** (`qcow2_bitmap_count()`, `_get()`, `_add()`,
 `_remove()`, `_enable()`, `_clear()`, `_merge()`, and the *Bitmaps…*

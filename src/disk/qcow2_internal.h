@@ -238,6 +238,7 @@ struct qcow2_t {
     int   data_raw;
 
     int             has_bitmaps_ext;
+    int             stale_bitmaps_ext; /* Present, but not vouched for by the autoclear bit: ignored. */
     uint32_t        nb_bitmaps;
     uint64_t        bitmap_dir_offset;
     uint64_t        bitmap_dir_size;

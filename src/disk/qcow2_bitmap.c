@@ -78,7 +78,13 @@ qcow2_bitmaps_free(qcow2_t *q)
 
 /* Reads the bitmaps extension and directory. A directory that cannot be
    read leaves q->bitmaps NULL: the bitmaps are then neither maintained
-   nor changed, and the extension is kept as it is. */
+   nor changed, and the extension is kept as it is.
+
+   Without the bitmaps autoclear bit, a program that does not know bitmaps
+   has written the image since they were stored: their clusters may have
+   been freed and reused, so the extension describes nothing that belongs
+   to the image any more. It is ignored, as QEMU does, and dropped at the
+   next writable open; the bitmaps are never read, counted or freed. */
 int
 qcow2_bitmaps_load(qcow2_t *q, const uint8_t *ext, uint32_t length)
 {
@@ -87,6 +93,12 @@ qcow2_bitmaps_load(qcow2_t *q, const uint8_t *ext, uint32_t length)
 
     if (length < 24)
         return QCOW2_ERR_CORRUPT;
+    if ((q->version < 3) || !(q->autoclear & AUTOCLEAR_BITMAPS)) {
+        pclog("QCOW2: %s: a program without bitmap support changed the image; its bitmaps are dropped as inconsistent\n",
+              q->path);
+        q->stale_bitmaps_ext = 1;
+        return QCOW2_OK;
+    }
     q->has_bitmaps_ext   = 1;
     q->nb_bitmaps        = qcow2_be32(ext);
     q->bitmap_dir_size   = qcow2_be64(ext + 8);
@@ -677,7 +689,9 @@ qcow2_bitmap_get(qcow2_t *q, int index, qcow2_bitmap_info_t *info)
     snprintf(info->name, sizeof(info->name), "%s", b->name);
     info->granularity = 1ULL << (b->granularity_bits & 63);
     info->enabled     = !!(b->flags & BITMAP_AUTO);
-    info->in_use      = (b->flags & BITMAP_IN_USE) && !b->tracked;
+    /* An enabled bitmap that this session does not keep up to date on a
+       writable image misses the guest's writes: it is inconsistent too. */
+    info->in_use = !b->tracked && ((b->flags & BITMAP_IN_USE) || ((b->flags & BITMAP_AUTO) && !q->read_only));
     info->foreign     = b->foreign;
     info->dirty_bytes = UINT64_MAX;
 
