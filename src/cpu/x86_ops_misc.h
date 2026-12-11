@@ -722,6 +722,8 @@ opHLT(UNUSED(uint32_t fetchdat))
         if (!((cpu_state.flags & I_FLAG) && x86_external_interrupt_pending())) {
             cpu_state.pc--;
             cpu_halted = 1; /* an interrupt taken here returns past the HLT */
+            if (hlt_hook)
+                hlt_hook(hlt_hook_priv);
         }
     } else {
         CLOCK_CYCLES(5);

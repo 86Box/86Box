@@ -78,6 +78,8 @@ uint32_t easeg;
 /* This is for the OPTI 283 special reset handling mode. */
 int reset_on_hlt;
 int hlt_reset_pending;
+void (*hlt_hook)(void *priv) = NULL;
+void  *hlt_hook_priv         = NULL;
 
 int fpu_cycles = 0;
 

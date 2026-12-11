@@ -111,6 +111,9 @@ softresetx86(void)
     cpu_resets++;
 }
 
+void (*hlt_hook)(void *priv) = NULL;
+void  *hlt_hook_priv         = NULL;
+
 /* The board's keyboard repeat: emulated repeat, host clock never consulted. */
 int keyboard_repeat_mode = 0;
 
@@ -1408,8 +1411,8 @@ test_kbd_commands(void)
 }
 
 /* BX4: 0439h powers up at 00h (the ITF's cold-start test) and keeps what
- * the firmware writes across CPU resets; 0534h is a latch whose bit 0 resets
- * the CPU when it changes. */
+ * the firmware writes across CPU resets; 0534h is a latch whose bit 0 change
+ * arms a CPU reset that the next HLT with interrupts off takes. */
 static void
 test_bx4_reset_latches(void)
 {
@@ -1431,12 +1434,32 @@ test_bx4_reset_latches(void)
     pc98_bx4_cpu_mode_out(0x534, 0x02, &b);
     CHECK(cpu_resets == resets);
     CHECK(pc98_bx4_cpu_mode_in(0x534, &b) == 0x02);
+    pc98_bx4_hlt(&b);
+    CHECK(cpu_resets == resets);
+    /* Setup exit (F800:2574): flip bit 0, CLI/HLT, reset. */
+    cpu_state.flags &= ~I_FLAG;
     pc98_bx4_cpu_mode_out(0x534, 0x01, &b);
-    CHECK(cpu_resets == resets + 1);
+    CHECK(cpu_resets == resets);
     CHECK(pc98_bx4_cpu_mode_in(0x534, &b) == 0x01);
-    pc98_bx4_cpu_mode_out(0x534, 0x01, &b);
+    pc98_bx4_hlt(&b);
     CHECK(cpu_resets == resets + 1);
+    pc98_bx4_hlt(&b);
+    CHECK(cpu_resets == resets + 1);
+    /* Reset entry (FD80:001F) flips it back, then the ITF rewrites it from
+     * the setting: neither resets, nor does a later HLT. */
     pc98_bx4_cpu_mode_out(0x534, 0x00, &b);
+    pc98_bx4_cpu_mode_out(0x534, 0x00, &b);
+    pc98_bx4_hlt(&b);
+    CHECK(cpu_resets == resets + 1);
+    /* A HLT with interrupts on (the DOS idle loop) never resets. */
+    pc98_bx4_cpu_mode_out(0x534, 0x01, &b);
+    cpu_state.flags |= I_FLAG;
+    pc98_bx4_hlt(&b);
+    CHECK(cpu_resets == resets + 1);
+    cpu_state.flags &= ~I_FLAG;
+    pc98_cpu_reset_out(0xf0, 0, &b);
+    CHECK(cpu_resets == resets + 2);
+    pc98_bx4_hlt(&b);
     CHECK(cpu_resets == resets + 2);
     pc98_bx4_cpu_mode_out(0x534, 0x01, &b);
     pc98_mb_reset(&b);
