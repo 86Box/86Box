@@ -91,14 +91,15 @@ qcow2_close_backing(qcow2_t *q)
     free(q->backing_name);
     free(q->backing_path);
     free(q->backing_format);
-    q->backing        = NULL;
-    q->backing_fp     = NULL;
-    q->backing_vhd    = NULL;
-    q->backing_name   = NULL;
-    q->backing_path   = NULL;
-    q->backing_format = NULL;
-    q->backing_type   = BACKING_NONE;
-    q->backing_size   = 0;
+    q->backing         = NULL;
+    q->backing_fp      = NULL;
+    q->backing_vhd     = NULL;
+    q->backing_name    = NULL;
+    q->backing_path    = NULL;
+    q->backing_format  = NULL;
+    q->backing_type    = BACKING_NONE;
+    q->backing_size    = 0;
+    q->backing_missing = 0;
 }
 
 static int
@@ -241,6 +242,9 @@ qcow2_backing_read(qcow2_t *q, uint64_t guest, uint8_t *buffer, size_t length)
     size_t         avail = 0;
     int            ret   = QCOW2_OK;
 
+    if (q->backing_missing)
+        return QCOW2_ERR_BACKING;
+
     if (guest < size)
         avail = ((size - guest) < length) ? (size_t) (size - guest) : length;
 
@@ -264,11 +268,24 @@ qcow2_backing_read(qcow2_t *q, uint64_t guest, uint8_t *buffer, size_t length)
 
 /* External data files. */
 
+/* Whether path (resolved) names a file directly in the directory of image. */
 static int
-same_directory(const char *name)
+in_image_directory(const char *image, const char *path)
 {
-    /* A bare file name resolves into the image's own directory. */
-    return !is_absolute_path(name) && !strchr(name, '/') && !strchr(name, '\\') && strcmp(name, ".") && strcmp(name, "..");
+    const char *slash = NULL;
+    size_t      dir_len;
+    const char *rest;
+
+    for (const char *p = image; *p; p++) {
+        if ((*p == '/') || (*p == '\\'))
+            slash = p;
+    }
+    dir_len = slash ? (size_t) (slash - image) + 1 : 0;
+    if (strncmp(image, path, dir_len))
+        return 0;
+    rest = path + dir_len;
+    return *rest && !strchr(rest, '/') && !strchr(rest, '\\') && strcmp(rest, ".") && strcmp(rest, "..")
+        && (dir_len || !is_absolute_path(rest));
 }
 
 static int
@@ -290,7 +307,7 @@ open_data_file(qcow2_t *q)
         return QCOW2_ERR_NO_MEMORY;
 
     /* A crafted image must not get to write to any host file it names. */
-    if (!same_directory(file)) {
+    if (!in_image_directory(q->path, q->data_path)) {
         if (!q->options.allow_data_file || !q->options.allow_data_file(q->options.opaque, q->path, q->data_path)) {
             pclog("QCOW2: %s: data file '%s' is outside the image's directory and was not allowed\n", q->path, q->data_path);
             return QCOW2_ERR_DATA_FILE;
@@ -738,7 +755,13 @@ open_internal(const char *path, const qcow2_open_options_t *options, int depth, 
         }
         memcpy(name, c0 + backing_offset, backing_length);
         name[backing_length] = '\0';
-        ret                  = qcow2_open_backing(q, name, format, depth);
+        if (options->skip_backing) {
+            q->backing_name    = qcow2_strdup(name);
+            q->backing_format  = format[0] ? qcow2_strdup(format) : NULL;
+            q->backing_missing = 1;
+            ret                = q->backing_name ? QCOW2_OK : QCOW2_ERR_NO_MEMORY;
+        } else
+            ret = qcow2_open_backing(q, name, format, depth);
         if (ret != QCOW2_OK)
             goto fail;
     }

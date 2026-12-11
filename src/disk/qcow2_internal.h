@@ -227,6 +227,7 @@ struct qcow2_t {
     char    *backing_path;
     char    *backing_format;
     int      backing_type;
+    int      backing_missing; /* Named but not opened (skip_backing). */
     qcow2_t *backing;
     FILE    *backing_fp;
     void    *backing_vhd;
@@ -300,7 +301,8 @@ int  qcow2_write_l1(qcow2_t *q);
 int  qcow2_write_size_l1(qcow2_t *q, uint64_t size, uint32_t l1_size, uint64_t l1_offset);
 int  qcow2_trim_file(qcow2_t *q);
 
-/* Errors found while writing mark the image corrupt. */
+/* Errors found while writing mark the image corrupt; failed writes stop
+   further writes. */
 int qcow2_check_corrupt(qcow2_t *q, int ret, const char *what);
 
 /* qcow2_open.c */
@@ -325,8 +327,10 @@ int  qcow2_bitmaps_store(qcow2_t *q);
 void qcow2_bitmaps_free(qcow2_t *q);
 
 #ifdef IS_TEST
-/* Test hook: fail every metadata or data write after this many more (-1: never). */
+/* Test hooks: fail every metadata or data write after this many more
+   (-1: never); count the syncs to stable storage. */
 extern int qcow2_test_writes_left;
+extern int qcow2_test_syncs;
 #endif
 
 #ifdef ENABLE_QCOW2_LOG

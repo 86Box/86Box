@@ -54,6 +54,7 @@ typedef enum qcow2_result_t {
 #define QCOW2_RO_REQUESTED 0x01 /* The caller asked for read-only access. */
 #define QCOW2_RO_CORRUPT   0x02 /* The image carries the corrupt bit, or corruption was found. */
 #define QCOW2_RO_DIRTY     0x04 /* Stale reference counts (dirty bit) that could not be repaired. */
+#define QCOW2_RO_IO_ERROR  0x08 /* A metadata update failed; nothing more is written. */
 
 typedef struct qcow2_t qcow2_t;
 
@@ -70,6 +71,9 @@ typedef struct qcow2_open_options_t {
        return nonzero to allow opening it read-write. */
     int (*allow_data_file)(void *opaque, const char *image_path, const char *data_file_path);
     void *opaque;
+    /* Open without the backing file, e.g. to relink an image whose backing
+       file moved. Guest I/O that needs backing data then fails. */
+    int skip_backing;
 } qcow2_open_options_t;
 
 typedef struct qcow2_create_params_t {

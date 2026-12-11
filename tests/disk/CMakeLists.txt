@@ -2,6 +2,7 @@ if(BUILD_TESTING)
     add_executable(hdd_image_tests
         hdd_image_test.cpp
         qcow2_test.cpp
+        qcow2_features_test.cpp
         ../../src/disk/hdd_image.c
         ../../src/disk/qcow2.c
         ../../src/disk/qcow2_crypto.c

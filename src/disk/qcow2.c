@@ -50,6 +50,7 @@
 
 #ifdef IS_TEST
 int qcow2_test_writes_left = -1;
+int qcow2_test_syncs       = 0;
 #endif
 
 #ifdef ENABLE_QCOW2_LOG
@@ -206,6 +207,9 @@ qcow2_file_write_zeroes(FILE *fp, uint64_t offset, uint64_t length)
 int
 qcow2_file_sync(FILE *fp)
 {
+#ifdef IS_TEST
+    qcow2_test_syncs++;
+#endif
     if (fflush(fp) != 0)
         return QCOW2_ERR_IO;
 #ifdef _WIN32
@@ -900,7 +904,18 @@ qcow2_check_corrupt(qcow2_t *q, int ret, const char *what)
 {
     uint8_t field[8];
 
-    if ((ret != QCOW2_ERR_CORRUPT) || q->read_only)
+    if (q->read_only)
+        return ret;
+
+    if (ret == QCOW2_ERR_IO) {
+        /* A metadata update may be half done; writing on could make it
+           worse. Reopening finds the image consistent but for leaks. */
+        pclog("QCOW2: %s: write failed (%s); no more writes to this image\n", q->path, what);
+        q->read_only = 1;
+        q->ro_reason |= QCOW2_RO_IO_ERROR;
+        return ret;
+    }
+    if (ret != QCOW2_ERR_CORRUPT)
         return ret;
 
     pclog("QCOW2: %s: corrupt metadata (%s); marking the image corrupt\n", q->path, what);
@@ -1640,6 +1655,8 @@ qcow2_write(qcow2_t *q, uint64_t offset, const void *buffer, size_t length)
         return QCOW2_ERR_INVALID_PARAM;
     if (q->read_only)
         return QCOW2_ERR_READ_ONLY;
+    if (q->backing_missing)
+        return QCOW2_ERR_BACKING;
     ret = check_range(q, offset, length);
     if (ret == QCOW2_OK)
         qcow2_bitmaps_mark(q, offset, length);
@@ -1682,6 +1699,8 @@ qcow2_write_zeroes(qcow2_t *q, uint64_t offset, uint64_t length)
         return QCOW2_ERR_INVALID_PARAM;
     if (q->read_only)
         return QCOW2_ERR_READ_ONLY;
+    if (q->backing_missing)
+        return QCOW2_ERR_BACKING;
     ret = check_range(q, offset, length);
     if (ret == QCOW2_OK)
         qcow2_bitmaps_mark(q, offset, length);
@@ -1747,10 +1766,14 @@ qcow2_write_zeroes(qcow2_t *q, uint64_t offset, uint64_t length)
             const uint64_t first = (in + sc - 1) & ~(sc - 1);
             const uint64_t last  = (in + chunk) & ~(sc - 1);
 
-            if (first > in)
-                ret = write_cluster(q, offset, NULL, (size_t) (((first < in + chunk) ? first : in + chunk) - in));
-            if ((ret == QCOW2_OK) && (last > first) && (last < in + chunk))
-                ret = write_cluster(q, cg + last, NULL, (size_t) (in + chunk - last));
+            if (last <= first)
+                ret = write_cluster(q, offset, NULL, (size_t) chunk);
+            else {
+                if (first > in)
+                    ret = write_cluster(q, offset, NULL, (size_t) (first - in));
+                if ((ret == QCOW2_OK) && (last < in + chunk))
+                    ret = write_cluster(q, cg + last, NULL, (size_t) (in + chunk - last));
+            }
             if ((ret == QCOW2_OK) && (last > first)) {
                 const uint32_t mask = sc_mask((uint32_t) (first >> q->sc_bits), (uint32_t) ((last >> q->sc_bits) - 1));
 
@@ -1783,6 +1806,8 @@ qcow2_discard(qcow2_t *q, uint64_t offset, uint64_t length)
         return QCOW2_ERR_INVALID_PARAM;
     if (q->read_only)
         return QCOW2_ERR_READ_ONLY;
+    if (q->backing_missing)
+        return QCOW2_ERR_BACKING;
     ret = check_range(q, offset, length);
     if (ret == QCOW2_OK)
         qcow2_bitmaps_mark(q, offset, length);
@@ -2056,6 +2081,7 @@ qcow2_grow(qcow2_t *q, uint64_t new_size)
 {
     const uint64_t l2_cover = q ? 1ULL << (q->cluster_bits + q->l2_bits) : 0;
     const uint32_t old_l1   = q ? q->l1_size : 0;
+    uint64_t       old_size;
     uint64_t       old_offset;
     uint64_t       old_clusters;
     int            ret;
@@ -2102,9 +2128,23 @@ qcow2_grow(qcow2_t *q, uint64_t new_size)
         return ret;
     }
 
-    q->size = new_size;
+    old_size = q->size;
+    q->size  = new_size;
     if (old_offset)
         ret = qcow2_free_clusters(q, old_offset, old_clusters);
+
+    /* The new space reads as zeroes: neither data left in the last cluster
+       by a shrink nor a longer backing file may show through. */
+    if (ret == QCOW2_OK) {
+        uint64_t end = (old_size + q->cluster_size - 1) & ~((uint64_t) q->cluster_size - 1);
+
+        if (end < qcow2_backing_size(q))
+            end = qcow2_backing_size(q);
+        if (end > new_size)
+            end = new_size;
+        if (end > old_size)
+            ret = qcow2_write_zeroes(q, old_size, end - old_size);
+    }
     return ret;
 }
 

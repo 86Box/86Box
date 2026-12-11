@@ -430,8 +430,41 @@ snapshot_ops_allowed(const qcow2_t *q)
     return QCOW2_OK;
 }
 
-int
-qcow2_snapshot_create(qcow2_t *q, const char *name)
+/* Snapshot operations update reference counts and COPIED flags in
+   separate writes. The dirty bit covers them: an interrupted operation
+   leaves a dirty image, which the next writable open repairs. Version 2
+   images have no dirty bit. */
+static int
+set_dirty(qcow2_t *q, int dirty)
+{
+    uint8_t  field[8];
+    uint64_t incompatible;
+    int      ret;
+
+    if (q->version < 3)
+        return QCOW2_OK;
+    incompatible = dirty ? (q->incompatible | INCOMPAT_DIRTY) : (q->incompatible & ~INCOMPAT_DIRTY);
+    if (incompatible == q->incompatible)
+        return QCOW2_OK;
+
+    ret = qcow2_q_flush(q);
+    if (ret == QCOW2_OK)
+        ret = qcow2_barrier(q);
+    if (ret == QCOW2_OK) {
+        qcow2_put_be64(field, incompatible);
+        ret = qcow2_q_write(q, H_INCOMPATIBLE, field, sizeof(field));
+    }
+    if (ret == QCOW2_OK)
+        ret = qcow2_q_flush(q);
+    if (ret == QCOW2_OK)
+        ret = qcow2_barrier(q);
+    if (ret == QCOW2_OK)
+        q->incompatible = incompatible;
+    return ret;
+}
+
+static int
+qcow2_snapshot_create_dirty(qcow2_t *q, const char *name)
 {
     const uint64_t    cs = q ? q->cluster_size : 0;
     qcow2_snapshot_t *snaps;
@@ -529,7 +562,26 @@ qcow2_snapshot_create(qcow2_t *q, const char *name)
 }
 
 int
-qcow2_snapshot_revert(qcow2_t *q, const char *id_or_name)
+qcow2_snapshot_create(qcow2_t *q, const char *name)
+{
+    int ret;
+
+    if (!q || !name)
+        return QCOW2_ERR_INVALID_PARAM;
+    ret = snapshot_ops_allowed(q);
+    if (ret != QCOW2_OK)
+        return ret;
+    ret = set_dirty(q, 1);
+    if (ret == QCOW2_OK)
+        ret = qcow2_snapshot_create_dirty(q, name);
+    /* After a failure the image stays dirty, unless nothing was changed. */
+    if ((ret == QCOW2_OK) || (ret == QCOW2_ERR_NOT_FOUND) || (ret == QCOW2_ERR_INVALID_PARAM))
+        (void) set_dirty(q, 0);
+    return qcow2_check_corrupt(q, ret, "in a snapshot operation");
+}
+
+static int
+qcow2_snapshot_revert_dirty(qcow2_t *q, const char *id_or_name)
 {
     const uint64_t    cs = q ? q->cluster_size : 0;
     qcow2_snapshot_t *s;
@@ -619,7 +671,26 @@ qcow2_snapshot_revert(qcow2_t *q, const char *id_or_name)
 }
 
 int
-qcow2_snapshot_delete(qcow2_t *q, const char *id_or_name)
+qcow2_snapshot_revert(qcow2_t *q, const char *id_or_name)
+{
+    int ret;
+
+    if (!q || !id_or_name)
+        return QCOW2_ERR_INVALID_PARAM;
+    ret = snapshot_ops_allowed(q);
+    if (ret != QCOW2_OK)
+        return ret;
+    ret = set_dirty(q, 1);
+    if (ret == QCOW2_OK)
+        ret = qcow2_snapshot_revert_dirty(q, id_or_name);
+    /* After a failure the image stays dirty, unless nothing was changed. */
+    if ((ret == QCOW2_OK) || (ret == QCOW2_ERR_NOT_FOUND) || (ret == QCOW2_ERR_INVALID_PARAM))
+        (void) set_dirty(q, 0);
+    return qcow2_check_corrupt(q, ret, "in a snapshot operation");
+}
+
+static int
+qcow2_snapshot_delete_dirty(qcow2_t *q, const char *id_or_name)
 {
     qcow2_snapshot_t removed;
     uint64_t        *snap_l1 = NULL;
@@ -669,6 +740,25 @@ qcow2_snapshot_delete(qcow2_t *q, const char *id_or_name)
     free(removed.name);
     free(removed.extra);
     return qcow2_check_corrupt(q, ret, "while deleting a snapshot");
+}
+
+int
+qcow2_snapshot_delete(qcow2_t *q, const char *id_or_name)
+{
+    int ret;
+
+    if (!q || !id_or_name)
+        return QCOW2_ERR_INVALID_PARAM;
+    ret = snapshot_ops_allowed(q);
+    if (ret != QCOW2_OK)
+        return ret;
+    ret = set_dirty(q, 1);
+    if (ret == QCOW2_OK)
+        ret = qcow2_snapshot_delete_dirty(q, id_or_name);
+    /* After a failure the image stays dirty, unless nothing was changed. */
+    if ((ret == QCOW2_OK) || (ret == QCOW2_ERR_NOT_FOUND) || (ret == QCOW2_ERR_INVALID_PARAM))
+        (void) set_dirty(q, 0);
+    return qcow2_check_corrupt(q, ret, "in a snapshot operation");
 }
 
 /* Reference counting from scratch. */
@@ -858,9 +948,10 @@ compare_counts(qcow2_t *q, const counts_t *c, qcow2_check_result_t *r)
         ret = qcow2_get_refcount(q, cl << q->cluster_bits, &stored);
         if (ret != QCOW2_OK)
             return ret;
-        if (stored < c->count[cl])
+        if (stored < c->count[cl]) {
+            qcow2_log("QCOW2: cluster %" PRIu64 ": refcount %" PRIu64 ", %u references\n", cl, stored, c->count[cl]);
             r->corruptions++;
-        else if (stored > c->count[cl])
+        } else if (stored > c->count[cl])
             r->leaks++;
     }
 
@@ -893,8 +984,10 @@ compare_counts(qcow2_t *q, const counts_t *c, qcow2_check_result_t *r)
         ret = qcow2_get_refcount(q, l2_off, &refcount);
         if (ret != QCOW2_OK)
             return ret;
-        if ((refcount == 1) != !!(q->l1[i] & OFLAG_COPIED))
+        if ((refcount == 1) != !!(q->l1[i] & OFLAG_COPIED)) {
+            qcow2_log("QCOW2: L1 entry %u: COPIED does not match refcount %" PRIu64 "\n", i, refcount);
             r->corruptions++;
+        }
 
         for (uint64_t j = 0; j < entries; j++) {
             uint64_t        entry;
@@ -910,8 +1003,10 @@ compare_counts(qcow2_t *q, const counts_t *c, qcow2_check_result_t *r)
             ret = qcow2_get_refcount(q, cl.host, &refcount);
             if (ret != QCOW2_OK)
                 return ret;
-            if ((refcount == 1) != cl.copied)
+            if ((refcount == 1) != cl.copied) {
+                qcow2_log("QCOW2: L2 entry %u/%" PRIu64 ": COPIED does not match refcount %" PRIu64 "\n", i, j, refcount);
                 r->corruptions++;
+            }
         }
     }
     return QCOW2_OK;
@@ -1395,6 +1490,8 @@ qcow2_commit(qcow2_t *q)
         return QCOW2_ERR_INVALID_PARAM;
     if (q->read_only)
         return QCOW2_ERR_READ_ONLY;
+    if (q->backing_missing)
+        return QCOW2_ERR_BACKING;
     if (q->backing_type == BACKING_NONE)
         return QCOW2_ERR_INVALID_PARAM;
     if (q->data_raw)
@@ -1538,14 +1635,15 @@ qcow2_set_backing(qcow2_t *q, const char *name, const char *format)
 
     /* Open the new backing file next to the old one, then switch. */
     memcpy(&saved, q, sizeof(saved));
-    q->backing_name   = NULL;
-    q->backing_path   = NULL;
-    q->backing_format = NULL;
-    q->backing        = NULL;
-    q->backing_fp     = NULL;
-    q->backing_vhd    = NULL;
-    q->backing_type   = BACKING_NONE;
-    q->backing_size   = 0;
+    q->backing_name    = NULL;
+    q->backing_path    = NULL;
+    q->backing_format  = NULL;
+    q->backing         = NULL;
+    q->backing_fp      = NULL;
+    q->backing_vhd     = NULL;
+    q->backing_type    = BACKING_NONE;
+    q->backing_size    = 0;
+    q->backing_missing = 0;
 
     if (name && name[0])
         ret = qcow2_open_backing(q, name, format, 0);
@@ -1554,14 +1652,15 @@ qcow2_set_backing(qcow2_t *q, const char *name, const char *format)
 
     if (ret != QCOW2_OK) {
         qcow2_close_backing(q);
-        q->backing_name   = saved.backing_name;
-        q->backing_path   = saved.backing_path;
-        q->backing_format = saved.backing_format;
-        q->backing        = saved.backing;
-        q->backing_fp     = saved.backing_fp;
-        q->backing_vhd    = saved.backing_vhd;
-        q->backing_type   = saved.backing_type;
-        q->backing_size   = saved.backing_size;
+        q->backing_name    = saved.backing_name;
+        q->backing_path    = saved.backing_path;
+        q->backing_format  = saved.backing_format;
+        q->backing         = saved.backing;
+        q->backing_fp      = saved.backing_fp;
+        q->backing_vhd     = saved.backing_vhd;
+        q->backing_type    = saved.backing_type;
+        q->backing_size    = saved.backing_size;
+        q->backing_missing = saved.backing_missing;
         return ret;
     }
 
