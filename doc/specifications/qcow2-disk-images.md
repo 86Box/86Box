@@ -306,11 +306,14 @@ leaks; with `repair` it rebuilds the counts of a writable image.
 - `qcow2_flush()` hands buffered writes to the operating system;
   `qcow2_sync()` also waits until they reach stable storage (`fsync`,
   `F_FULLFSYNC` on macOS, `_commit` on Windows), for the data file too.
-- `hdd_image_flush()` syncs any loaded image (QCOW2, VHD, raw). The guest's
-  ATA FLUSH CACHE and FLUSH CACHE EXT and SCSI SYNCHRONIZE CACHE (10) and
-  (16) call it and complete only afterwards; a failure is reported to the
-  guest (ABRT, or MEDIUM ERROR / WRITE ERROR). Other formats keep their
-  previous behaviour otherwise.
+- `hdd_image_flush()` serves the guest's ATA FLUSH CACHE and FLUSH CACHE
+  EXT and SCSI SYNCHRONIZE CACHE (10) and (16), which complete only
+  afterwards; a failure is reported to the guest (ABRT, or MEDIUM ERROR /
+  WRITE ERROR). On a disk with safe writes it syncs the image to stable
+  storage (`qcow2_sync()`); on any other disk, of any format, it only hands
+  the buffered writes to the operating system, which survives a crash of
+  the emulator but not of the host, so that guests that flush often (and
+  `F_FULLFSYNC` on macOS) do not slow every disk down.
 - **Safe writes** (`safe_writes` option, `hdd_NN_safe_writes`): syncs
   between the reference count increment and the data, and between the data
   and the mapping update, of every allocating write, and around refcount

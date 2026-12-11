@@ -1942,20 +1942,28 @@ hdd_image_sync(uint8_t id)
         qcow2_flush(hdd_images[id].qcow2);
 }
 
+/* The guest's FLUSH CACHE or SYNCHRONIZE CACHE. A disk with safe writes
+   waits until its image is on stable storage (fsync, F_FULLFSYNC on macOS,
+   which is slow); any other hands the buffered writes to the operating
+   system, which outlives a crash of the emulator but not of the host, so
+   that guests that flush often do not slow every disk down. */
 int
 hdd_image_flush(uint8_t id)
 {
-    int ret = QCOW2_OK;
+    const int durable = (id < HDD_NUM) && hdd[id].safe_writes;
+    int       ret     = QCOW2_OK;
 
     if ((id >= HDD_NUM) || !hdd_images[id].loaded || hdd_images[id].read_only)
         return 0;
 
     if (hdd_images[id].qcow2 != NULL)
-        ret = qcow2_sync(hdd_images[id].qcow2);
-    else if (hdd_images[id].vhd != NULL)
-        ret = qcow2_sync_stream(hdd_images[id].vhd->f);
-    else if (hdd_images[id].file != NULL)
-        ret = qcow2_sync_stream(hdd_images[id].file);
+        ret = durable ? qcow2_sync(hdd_images[id].qcow2) : qcow2_flush(hdd_images[id].qcow2);
+    else {
+        FILE *fp = (hdd_images[id].vhd != NULL) ? hdd_images[id].vhd->f : hdd_images[id].file;
+
+        if (fp != NULL)
+            ret = durable ? qcow2_sync_stream(fp) : ((fflush(fp) == 0) ? QCOW2_OK : QCOW2_ERR_IO);
+    }
     return (ret == QCOW2_OK) ? 0 : -1;
 }
 

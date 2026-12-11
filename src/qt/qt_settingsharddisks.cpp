@@ -219,7 +219,7 @@ SettingsHarddisks::SettingsHarddisks(QWidget *parent)
         ui->treeView->resizeColumnToContents(i);
 
     checkBoxSafeWrites = new QCheckBox(tr("Safe writes (QCOW2): order every write on the host disk; slower"), ui->hdControls);
-    checkBoxSafeWrites->setToolTip(tr("Keeps the image consistent if the host crashes or loses power."));
+    checkBoxSafeWrites->setToolTip(tr("Keeps the image consistent if the host crashes or loses power, and makes the guest's cache flushes wait until its data is on the host disk."));
     if (auto *grid = qobject_cast<QGridLayout *>(ui->hdControls->layout()))
         grid->addWidget(checkBoxSafeWrites, grid->rowCount(), 0, 1, grid->columnCount());
     connect(checkBoxSafeWrites, &QCheckBox::toggled, this, [this](bool checked) {
