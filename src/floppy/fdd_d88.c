@@ -21,6 +21,7 @@
 #include <86box/fdd.h>
 #include <86box/fdd_86f.h>
 #include <86box/fdd_d88.h>
+#include <86box/fdd_img.h>
 
 #define D88_TRACKS      164
 #define D88_HEADER_SIZE 0x2b0u
@@ -262,6 +263,24 @@ d88_default_side_flags(const d88_t *dev)
     return flags;
 }
 
+/* Plain D88 has no way to say 1.44 MB: only NP2's extension does, with the
+ * media byte's low nibble or the per-sector rpm byte.  Images made by tools
+ * that write neither (HxC, for example) label 1.44 MB and DMF tracks as plain
+ * 2HD, which would place them at 360 rpm, where 18 or 21 512-byte sectors do
+ * not fit.  Use the raw image loader's capacity table: an unflagged MFM track
+ * holding more sectors than fit at 500 kbps and 360 rpm was recorded at
+ * 300 rpm.  Tracks that fit at 360 rpm, such as 8 x 1024 (1.23 MB) or
+ * 15 x 512 (1.2 MB), keep 360 rpm, as do flagged images. */
+static int
+d88_track_needs_300rpm(const d88_t *dev, const d88_track_t *trk)
+{
+    const d88_sector_t *sec = &trk->sectors[0];
+
+    if ((dev->media & 0x0fu) || sec->rpm || (sec->density & 0x40))
+        return 0;
+    return trk->count > img_max_sectors_per_track(sec->n & 7, IMG_RATE_CLASS_500K_360RPM);
+}
+
 static uint16_t
 d88_flags_for_track(const d88_t *dev, int logical_track)
 {
@@ -282,7 +301,7 @@ d88_flags_for_track(const d88_t *dev, int logical_track)
         flags |= 0x08u;
 
     if ((dev->media & 0xf0u) == D88_MEDIA_2HD) {
-        if (trk->sectors[0].rpm)
+        if (trk->sectors[0].rpm || d88_track_needs_300rpm(dev, trk))
             flags &= ~0x20u; /* 1.44 MB / 300 rpm */
         else
             flags |= 0x20u; /* 1.2/1.23 MB / 360 rpm */
