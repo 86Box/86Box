@@ -43,6 +43,7 @@
 
 #ifdef RDV2X_RESEARCH_CARD
 extern const device_t verite_v1000_device;
+extern const device_t creative_ct6240_device;
 extern const device_t verite_v2200_research_device;
 extern const device_t verite_diamond_s220_device;
 extern const device_t verite_hercules_thriller3d_device;
@@ -187,6 +188,7 @@ video_cards[] = {
     /* PCI */
 #ifdef RDV2X_RESEARCH_CARD
     { .device = &verite_v1000_device,                           .flags = VIDEO_FLAG_TYPE_SPECIAL   },
+    { .device = &creative_ct6240_device,                        .flags = VIDEO_FLAG_TYPE_SPECIAL   },
     { .device = &verite_v2200_research_device,                  .flags = VIDEO_FLAG_TYPE_SPECIAL   },
 #endif
     { .device = &voodoo_banshee_pci_device,                     .flags = VIDEO_FLAG_TYPE_SEC       },
