@@ -42,6 +42,10 @@ The Unix branch now passes the absolute length, `full_size + base`, to
 `ftruncate()`, and all three tests pass. Note that the regression only
 exercises the fixed code on Unix builds; on Windows it runs the append path.
 
+`HddImage.GuestFlushSyncsOnlyWithSafeWrites` checks that a guest cache flush
+syncs a raw image to stable storage only on a disk with safe writes, and
+otherwise still hands the write to the operating system.
+
 ## QCOW2 images
 
 `tests/disk/qcow2_test.cpp` and `tests/disk/qcow2_features_test.cpp` are
@@ -75,8 +79,9 @@ temporary image files.
 - the image layer: creating, probing and loading `.qcow2` disks, sector
   I/O, zeroing, growing for a larger configured geometry, write
   protection, recreating a missing image on top of its remembered parent,
-  relative parent names, recognizing QCOW2 by extension only, and
-  detaching a disk whose image cannot be opened.
+  relative parent names, recognizing QCOW2 by extension only,
+  detaching a disk whose image cannot be opened, and keeping the size of
+  a reverted snapshot across a reload.
 
 `qcow2_features_test.cpp` (suite `Qcow2Features`) covers:
 
@@ -84,16 +89,21 @@ temporary image files.
   made by `qemu-img`, with the image grown and shrunk in between, and with
   every write of a take, revert or delete failing in turn (the image must
   then hold the old or the new state and be consistent, or dirty and
-  repaired by the next writable open);
+  repaired by the next writable open), and operations refused before any
+  change leaving the image clean;
 - rebuilding stale reference counts, also with every write of the rebuild
   failing in turn, and staying read-only when a count would overflow;
 - subclusters over a backing file and in images made here, with random
   writes, zeroing and discards against a model;
-- external data files, raw and not, and the consent needed for a data
-  file outside the image's directory;
-- discard (holes in the file, reuse of the freed space, version 2 and 3
-  behaviour over a backing file), rewriting a compressed image without
-  growing it, and shrinking;
+- external data files, raw and not, the consent needed for a data file
+  outside the image's directory (and none for probing or describing the
+  image), and a discard over a raw data file's zero cluster;
+- discard (holes in the file once synced, reuse of the freed space,
+  version 2 and 3 behaviour over a backing file), rewriting a compressed
+  image without growing it, and shrinking;
+- freed clusters punched only after a sync, with and without safe writes,
+  through growth, compressed rewrites, discard, snapshot deletion,
+  compaction and bitmap changes;
 - compressed writes with deflate and zstd;
 - syncs: none for plain writes, at least two for an allocating write in
   safe-write mode;
@@ -101,7 +111,10 @@ temporary image files.
   added, enabled, disabled, cleared, merged across granularities, resized
   with the image and removed, also on bitmaps made by `qemu-img`, with
   every write of a change failing in turn, and checked against QEMU's
-  own copy (`qemu-img convert --bitmaps`);
+  own copy (`qemu-img convert --bitmaps`); bitmaps left in use can only
+  be removed, and bitmaps whose autoclear bit was cleared by another
+  program are ignored and never freed, even once their clusters are
+  reused;
 - compaction: zero clusters released, compression, clusters moved towards
   the start of the file (with snapshots, bitmaps, subclusters over a
   backing file, version 2 and data files), and every write of a
