@@ -21,6 +21,7 @@ add_library(hdd OBJECT
     hdd_image.c
     hdd_table.c
     qcow2.c
+    qcow2_bitmap.c
     qcow2_crypto.c
     qcow2_meta.c
     qcow2_open.c

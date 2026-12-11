@@ -138,8 +138,8 @@ snapshot_entry_size(const qcow2_snapshot_t *s)
 
 /* Writes a snapshot table to new clusters, then points the header at it
    and frees the old table. */
-static int
-switch_snapshot_table(qcow2_t *q, qcow2_snapshot_t *snaps, uint32_t count)
+int
+qcow2_switch_snapshot_table(qcow2_t *q, qcow2_snapshot_t *snaps, uint32_t count)
 {
     const uint64_t cs           = q->cluster_size;
     const uint64_t old_offset   = q->snapshots_offset;
@@ -243,7 +243,7 @@ qcow2_snapshots_record_sizes(qcow2_t *q)
     if (!changed)
         return QCOW2_OK;
 
-    ret = switch_snapshot_table(q, q->snapshots, q->nb_snapshots);
+    ret = qcow2_switch_snapshot_table(q, q->snapshots, q->nb_snapshots);
     return qcow2_check_corrupt(q, ret, "while updating the snapshot table");
 }
 
@@ -434,8 +434,8 @@ snapshot_ops_allowed(const qcow2_t *q)
    separate writes. The dirty bit covers them: an interrupted operation
    leaves a dirty image, which the next writable open repairs. Version 2
    images have no dirty bit. */
-static int
-set_dirty(qcow2_t *q, int dirty)
+int
+qcow2_set_dirty(qcow2_t *q, int dirty)
 {
     uint8_t  field[8];
     uint64_t incompatible;
@@ -549,7 +549,7 @@ qcow2_snapshot_create_dirty(qcow2_t *q, const char *name)
     qcow2_put_be64(s->extra + 16, UINT64_MAX);
     snapshot_decode_extra(s);
 
-    ret = switch_snapshot_table(q, snaps, q->nb_snapshots + 1);
+    ret = qcow2_switch_snapshot_table(q, snaps, q->nb_snapshots + 1);
     if (ret != QCOW2_OK) {
         /* The references taken above leak; the image stays consistent. */
         free(s->id);
@@ -571,12 +571,12 @@ qcow2_snapshot_create(qcow2_t *q, const char *name)
     ret = snapshot_ops_allowed(q);
     if (ret != QCOW2_OK)
         return ret;
-    ret = set_dirty(q, 1);
+    ret = qcow2_set_dirty(q, 1);
     if (ret == QCOW2_OK)
         ret = qcow2_snapshot_create_dirty(q, name);
     /* After a failure the image stays dirty, unless nothing was changed. */
     if ((ret == QCOW2_OK) || (ret == QCOW2_ERR_NOT_FOUND) || (ret == QCOW2_ERR_INVALID_PARAM))
-        (void) set_dirty(q, 0);
+        (void) qcow2_set_dirty(q, 0);
     return qcow2_check_corrupt(q, ret, "in a snapshot operation");
 }
 
@@ -594,6 +594,7 @@ qcow2_snapshot_revert_dirty(qcow2_t *q, const char *id_or_name)
     uint64_t          new_offset;
     uint64_t          old_offset;
     uint32_t          old_size;
+    uint64_t          old_disk_size;
     uint64_t          old_clusters;
     int               index;
     int               ret;
@@ -608,8 +609,8 @@ qcow2_snapshot_revert_dirty(qcow2_t *q, const char *id_or_name)
         return QCOW2_ERR_NOT_FOUND;
     s        = &q->snapshots[index];
     new_size = s->has_disk_size ? s->disk_size : q->size;
-    if ((new_size != q->size) && q->nb_bitmaps)
-        return QCOW2_ERR_UNSUPPORTED; /* Bitmaps cannot change size. */
+    if ((new_size != q->size) && !qcow2_bitmaps_resizable(q))
+        return QCOW2_ERR_UNSUPPORTED; /* Bitmaps that are not understood keep their size. */
     need_l1 = qcow2_div_round_up(new_size, 1ULL << (q->cluster_bits + q->l2_bits));
     if (s->l1_size < need_l1)
         return QCOW2_ERR_CORRUPT;
@@ -646,14 +647,15 @@ qcow2_snapshot_revert_dirty(qcow2_t *q, const char *id_or_name)
         return qcow2_check_corrupt(q, ret, "while reverting to a snapshot");
     }
 
-    old_l1       = q->l1;
-    old_size     = q->l1_size;
-    old_offset   = q->l1_offset;
-    old_clusters = qcow2_div_round_up((uint64_t) old_size * 8, cs);
-    q->l1        = snap_l1;
-    q->l1_size   = (uint32_t) new_l1_size;
-    q->l1_offset = new_offset;
-    q->size      = new_size;
+    old_l1        = q->l1;
+    old_size      = q->l1_size;
+    old_offset    = q->l1_offset;
+    old_clusters  = qcow2_div_round_up((uint64_t) old_size * 8, cs);
+    q->l1         = snap_l1;
+    q->l1_size    = (uint32_t) new_l1_size;
+    q->l1_offset  = new_offset;
+    old_disk_size = q->size;
+    q->size       = new_size;
     qcow2_cache_clear(&q->l2_cache);
     q->decomp_valid = 0;
 
@@ -664,6 +666,8 @@ qcow2_snapshot_revert_dirty(qcow2_t *q, const char *id_or_name)
         ret = qcow2_free_clusters(q, old_offset, old_clusters ? old_clusters : 1);
     if (ret == QCOW2_OK)
         ret = fix_copied(q);
+    if (ret == QCOW2_OK)
+        ret = qcow2_bitmaps_resize(q, old_disk_size);
     if (ret == QCOW2_OK)
         ret = qcow2_q_flush(q);
     qcow2_bitmaps_mark(q, 0, q->size);
@@ -680,12 +684,12 @@ qcow2_snapshot_revert(qcow2_t *q, const char *id_or_name)
     ret = snapshot_ops_allowed(q);
     if (ret != QCOW2_OK)
         return ret;
-    ret = set_dirty(q, 1);
+    ret = qcow2_set_dirty(q, 1);
     if (ret == QCOW2_OK)
         ret = qcow2_snapshot_revert_dirty(q, id_or_name);
     /* After a failure the image stays dirty, unless nothing was changed. */
     if ((ret == QCOW2_OK) || (ret == QCOW2_ERR_NOT_FOUND) || (ret == QCOW2_ERR_INVALID_PARAM))
-        (void) set_dirty(q, 0);
+        (void) qcow2_set_dirty(q, 0);
     return qcow2_check_corrupt(q, ret, "in a snapshot operation");
 }
 
@@ -713,7 +717,7 @@ qcow2_snapshot_delete_dirty(qcow2_t *q, const char *id_or_name)
        that can only leak. */
     removed = q->snapshots[index];
     memmove(&q->snapshots[index], &q->snapshots[index + 1], (q->nb_snapshots - (uint32_t) index - 1) * sizeof(qcow2_snapshot_t));
-    ret = switch_snapshot_table(q, q->snapshots, q->nb_snapshots - 1);
+    ret = qcow2_switch_snapshot_table(q, q->snapshots, q->nb_snapshots - 1);
     if (ret != QCOW2_OK) {
         memmove(&q->snapshots[index + 1], &q->snapshots[index], (q->nb_snapshots - (uint32_t) index - 1) * sizeof(qcow2_snapshot_t));
         q->snapshots[index] = removed;
@@ -752,12 +756,12 @@ qcow2_snapshot_delete(qcow2_t *q, const char *id_or_name)
     ret = snapshot_ops_allowed(q);
     if (ret != QCOW2_OK)
         return ret;
-    ret = set_dirty(q, 1);
+    ret = qcow2_set_dirty(q, 1);
     if (ret == QCOW2_OK)
         ret = qcow2_snapshot_delete_dirty(q, id_or_name);
     /* After a failure the image stays dirty, unless nothing was changed. */
     if ((ret == QCOW2_OK) || (ret == QCOW2_ERR_NOT_FOUND) || (ret == QCOW2_ERR_INVALID_PARAM))
-        (void) set_dirty(q, 0);
+        (void) qcow2_set_dirty(q, 0);
     return qcow2_check_corrupt(q, ret, "in a snapshot operation");
 }
 
@@ -1186,264 +1190,6 @@ qcow2_rebuild_if_dirty(qcow2_t *q)
         ret = qcow2_q_flush(q);
     if (ret != QCOW2_OK)
         q->incompatible |= INCOMPAT_DIRTY;
-    return ret;
-}
-
-/* Persistent dirty bitmaps. */
-
-void
-qcow2_bitmaps_free(qcow2_t *q)
-{
-    for (uint32_t i = 0; q->bitmaps && (i < q->nb_bitmaps); i++) {
-        free(q->bitmaps[i].table);
-        free(q->bitmaps[i].data);
-        free(q->bitmaps[i].dirty);
-    }
-    free(q->bitmaps);
-    q->bitmaps         = NULL;
-    q->bitmaps_tracked = 0;
-}
-
-/* Reads the bitmaps extension and directory. A directory that cannot be
-   read leaves q->bitmaps NULL: the bitmaps are then not maintained. */
-int
-qcow2_bitmaps_load(qcow2_t *q, const uint8_t *ext, uint32_t length)
-{
-    uint8_t *dir;
-    uint64_t pos = 0;
-
-    if (length < 24)
-        return QCOW2_ERR_CORRUPT;
-    q->has_bitmaps_ext   = 1;
-    q->nb_bitmaps        = qcow2_be32(ext);
-    q->bitmap_dir_size   = qcow2_be64(ext + 8);
-    q->bitmap_dir_offset = qcow2_be64(ext + 16);
-    if (!q->nb_bitmaps || (q->nb_bitmaps > QCOW2_MAX_BITMAPS) || (q->bitmap_dir_size > QCOW2_MAX_BITMAP_DIR)
-        || (q->bitmap_dir_offset & (q->cluster_size - 1)) || (q->bitmap_dir_offset > QCOW2_MAX_HOST_OFFSET)) {
-        pclog("QCOW2: %s: bitmaps extension is not valid; bitmaps will not be maintained\n", q->path);
-        return QCOW2_OK;
-    }
-
-    dir        = (uint8_t *) malloc((size_t) q->bitmap_dir_size);
-    q->bitmaps = (qcow2_bitmap_t *) calloc(q->nb_bitmaps, sizeof(qcow2_bitmap_t));
-    if (!dir || !q->bitmaps) {
-        free(dir);
-        free(q->bitmaps);
-        q->bitmaps = NULL;
-        return QCOW2_ERR_NO_MEMORY;
-    }
-    if (qcow2_file_read(q->fp, q->bitmap_dir_offset, dir, (size_t) q->bitmap_dir_size) != QCOW2_OK)
-        goto bad;
-
-    for (uint32_t i = 0; i < q->nb_bitmaps; i++) {
-        qcow2_bitmap_t *b = &q->bitmaps[i];
-        uint16_t        name_size;
-        uint32_t        extra_size;
-
-        if (pos + 24 > q->bitmap_dir_size)
-            goto bad;
-        b->dir_pos          = pos;
-        b->table_offset     = qcow2_be64(dir + pos);
-        b->table_size       = qcow2_be32(dir + pos + 8);
-        b->flags            = qcow2_be32(dir + pos + 12);
-        b->type             = dir[pos + 16];
-        b->granularity_bits = dir[pos + 17];
-        name_size           = qcow2_be16(dir + pos + 18);
-        extra_size          = qcow2_be32(dir + pos + 20);
-        pos += (24 + (uint64_t) extra_size + name_size + 7) & ~7ULL;
-        if ((pos > q->bitmap_dir_size) || (b->table_offset & (q->cluster_size - 1)) || !name_size
-            || ((uint64_t) b->table_size * 8 > QCOW2_MAX_L1_BYTES))
-            goto bad;
-        if (extra_size && !(b->flags & BITMAP_EXTRA_COMPAT))
-            b->flags |= 0x80000000u; /* Marks "leave alone"; never written back. */
-    }
-    free(dir);
-    return QCOW2_OK;
-
-bad:
-    pclog("QCOW2: %s: bitmap directory is not valid; bitmaps will not be maintained\n", q->path);
-    free(dir);
-    free(q->bitmaps);
-    q->bitmaps = NULL;
-    return QCOW2_OK;
-}
-
-static uint64_t
-bitmap_bits(const qcow2_t *q, const qcow2_bitmap_t *b)
-{
-    return qcow2_div_round_up(q->size, 1ULL << b->granularity_bits);
-}
-
-/* On a writable open with the bitmaps autoclear bit: loads every enabled
-   (auto) bitmap that is consistent, and marks it in use. */
-int
-qcow2_bitmaps_start(qcow2_t *q)
-{
-    const uint64_t cs  = q->cluster_size;
-    int            ret = QCOW2_OK;
-
-    if (!q->bitmaps)
-        return QCOW2_ERR_UNSUPPORTED;
-
-    /* Everything must be understood before anything is written. */
-    for (uint32_t i = 0; i < q->nb_bitmaps; i++) {
-        qcow2_bitmap_t *b = &q->bitmaps[i];
-        uint64_t        bytes;
-
-        if ((b->flags & ~(BITMAP_IN_USE | BITMAP_AUTO | BITMAP_EXTRA_COMPAT)) || (b->type != 1)
-            || (b->granularity_bits < 9) || (b->granularity_bits > 31))
-            return QCOW2_ERR_UNSUPPORTED;
-        bytes = qcow2_div_round_up(bitmap_bits(q, b), 8);
-        if (b->table_size != qcow2_div_round_up(bytes, cs))
-            return QCOW2_ERR_UNSUPPORTED;
-        b->tracked = (b->flags & BITMAP_AUTO) && !(b->flags & BITMAP_IN_USE);
-    }
-
-    for (uint32_t i = 0; (ret == QCOW2_OK) && (i < q->nb_bitmaps); i++) {
-        qcow2_bitmap_t *b = &q->bitmaps[i];
-
-        if (!b->tracked)
-            continue;
-        b->bits  = bitmap_bits(q, b);
-        b->data  = (uint8_t *) calloc((size_t) b->table_size, (size_t) cs);
-        b->dirty = (uint8_t *) calloc(b->table_size ? b->table_size : 1, 1);
-        if (!b->data || !b->dirty) {
-            ret = QCOW2_ERR_NO_MEMORY;
-            break;
-        }
-        ret = qcow2_load_table(q, b->table_offset, b->table_size, &b->table);
-        for (uint32_t j = 0; (ret == QCOW2_OK) && (j < b->table_size); j++) {
-            const uint64_t e   = b->table[j];
-            const uint64_t off = e & L1E_OFFSET_MASK;
-
-            if ((e & ~(L1E_OFFSET_MASK | 1ULL)) || (off && (e & 1)) || (off & (cs - 1)))
-                ret = QCOW2_ERR_UNSUPPORTED;
-            else if (off)
-                ret = qcow2_file_read(q->fp, off, b->data + (size_t) j * cs, (size_t) cs);
-            else if (e & 1)
-                memset(b->data + (size_t) j * cs, 0xff, (size_t) cs);
-        }
-    }
-
-    /* Mark them in use before the first guest write. */
-    for (uint32_t i = 0; (ret == QCOW2_OK) && (i < q->nb_bitmaps); i++) {
-        qcow2_bitmap_t *b = &q->bitmaps[i];
-        uint8_t         flags[4];
-
-        if (!b->tracked)
-            continue;
-        b->flags |= BITMAP_IN_USE;
-        qcow2_put_be32(flags, b->flags);
-        ret = qcow2_q_write(q, q->bitmap_dir_offset + b->dir_pos + 12, flags, sizeof(flags));
-    }
-    if (ret == QCOW2_OK)
-        ret = qcow2_q_flush(q);
-
-    if (ret != QCOW2_OK) {
-        for (uint32_t i = 0; i < q->nb_bitmaps; i++)
-            q->bitmaps[i].tracked = 0;
-        pclog("QCOW2: %s: cannot maintain the persistent bitmaps; they become inconsistent\n", q->path);
-        return ret;
-    }
-    q->bitmaps_tracked = 1;
-    return QCOW2_OK;
-}
-
-void
-qcow2_bitmaps_mark(qcow2_t *q, uint64_t offset, uint64_t length)
-{
-    if (!q->bitmaps_tracked || !length)
-        return;
-    for (uint32_t i = 0; i < q->nb_bitmaps; i++) {
-        qcow2_bitmap_t *b = &q->bitmaps[i];
-        uint64_t        first;
-        uint64_t        last;
-
-        if (!b->tracked)
-            continue;
-        first = offset >> b->granularity_bits;
-        last  = (offset + length - 1) >> b->granularity_bits;
-        if (last >= b->bits)
-            last = b->bits - 1;
-        for (uint64_t bit = first; bit <= last; bit++) {
-            b->data[bit >> 3] |= (uint8_t) (1u << (bit & 7));
-            b->dirty[(bit >> 3) >> q->cluster_bits] = 1;
-        }
-    }
-}
-
-/* Writes the bitmaps back and marks them consistent again. */
-int
-qcow2_bitmaps_store(qcow2_t *q)
-{
-    const uint64_t cs  = q->cluster_size;
-    int            ret = QCOW2_OK;
-
-    if (!q->bitmaps_tracked || q->read_only)
-        return QCOW2_OK;
-
-    for (uint32_t i = 0; (ret == QCOW2_OK) && (i < q->nb_bitmaps); i++) {
-        qcow2_bitmap_t *b       = &q->bitmaps[i];
-        int             changed = 0;
-
-        if (!b->tracked)
-            continue;
-        for (uint32_t j = 0; (ret == QCOW2_OK) && (j < b->table_size); j++) {
-            const uint8_t *data = b->data + (size_t) j * cs;
-            const uint64_t old  = b->table[j] & L1E_OFFSET_MASK;
-            int            zero = 1;
-            int            ones = 1;
-            uint64_t       refcount;
-
-            if (!b->dirty[j])
-                continue;
-            for (uint64_t k = 0; k < cs; k++) {
-                zero &= !data[k];
-                ones &= (data[k] == 0xff);
-            }
-            if (zero || ones) {
-                b->table[j] = ones ? 1 : 0;
-                changed     = 1;
-                if (old)
-                    ret = qcow2_update_refcount(q, old, -1);
-                continue;
-            }
-
-            refcount = 0;
-            if (old)
-                ret = qcow2_get_refcount(q, old, &refcount);
-            if ((ret == QCOW2_OK) && (refcount == 1))
-                ret = qcow2_q_write(q, old, data, (size_t) cs);
-            else if (ret == QCOW2_OK) {
-                uint64_t fresh;
-
-                ret = qcow2_alloc_clusters(q, 1, &fresh);
-                if (ret == QCOW2_OK)
-                    ret = qcow2_q_write(q, fresh, data, (size_t) cs);
-                if (ret == QCOW2_OK) {
-                    b->table[j] = fresh;
-                    changed     = 1;
-                    if (old)
-                        ret = qcow2_update_refcount(q, old, -1);
-                }
-            }
-        }
-        if ((ret == QCOW2_OK) && changed)
-            ret = qcow2_write_table(q, b->table_offset, b->table, b->table_size,
-                                    qcow2_div_round_up((uint64_t) b->table_size * 8, cs));
-        if (ret == QCOW2_OK)
-            ret = qcow2_q_flush(q);
-        if (ret == QCOW2_OK) {
-            uint8_t flags[4];
-
-            b->flags &= ~BITMAP_IN_USE;
-            qcow2_put_be32(flags, b->flags);
-            ret = qcow2_q_write(q, q->bitmap_dir_offset + b->dir_pos + 12, flags, sizeof(flags));
-            memset(b->dirty, 0, b->table_size);
-        }
-    }
-    if (ret == QCOW2_OK)
-        ret = qcow2_q_flush(q);
     return ret;
 }
 

@@ -145,17 +145,24 @@ typedef struct qcow2_snapshot_t {
 } qcow2_snapshot_t;
 
 typedef struct qcow2_bitmap_t {
+    char     *name;
+    uint8_t  *extra; /* Kept verbatim. */
+    uint32_t  extra_size;
     uint64_t  table_offset;
     uint32_t  table_size;
     uint32_t  flags;
     uint8_t   type;
     uint8_t   granularity_bits;
+    int       foreign; /* Not understood: kept as it is, never used. */
     uint64_t  dir_pos; /* Offset of the entry within the directory. */
-    int       tracked; /* Loaded and kept up to date by this session. */
-    uint64_t *table;   /* Host order, tracked bitmaps only. */
-    uint8_t  *data;    /* Whole bitmap, tracked bitmaps only. */
-    uint64_t  bits;
-    uint8_t  *dirty; /* One byte per bitmap data cluster changed since loading. */
+    int       tracked; /* Kept up to date by this session (enabled and consistent). */
+    uint64_t *table;   /* Host order, when the data is loaded. */
+    uint8_t  *data;    /* Whole bitmap, table_size clusters, when loaded. */
+    uint64_t  bits;    /* Granules covered, for the current size. */
+    uint8_t  *dirty;   /* One byte per data cluster changed since it was written. */
+    /* While a new directory is being written. */
+    int rewrite;   /* Store the data in fresh clusters. */
+    int old_index; /* Position in the current directory; -1 for a new bitmap. */
 } qcow2_bitmap_t;
 
 #define BITMAP_IN_USE       (1u << 0)
@@ -320,11 +327,21 @@ int  qcow2_snapshots_load(qcow2_t *q);
 int  qcow2_snapshots_record_sizes(qcow2_t *q);
 void qcow2_snapshots_free(qcow2_t *q);
 int  qcow2_rebuild_if_dirty(qcow2_t *q);
+int  qcow2_switch_snapshot_table(qcow2_t *q, qcow2_snapshot_t *snaps, uint32_t count);
+int  qcow2_set_dirty(qcow2_t *q, int dirty);
+
+/* qcow2_bitmap.c */
 int  qcow2_bitmaps_load(qcow2_t *q, const uint8_t *ext, uint32_t length);
 int  qcow2_bitmaps_start(qcow2_t *q);
 void qcow2_bitmaps_mark(qcow2_t *q, uint64_t offset, uint64_t length);
 int  qcow2_bitmaps_store(qcow2_t *q);
 void qcow2_bitmaps_free(qcow2_t *q);
+int  qcow2_bitmaps_resizable(const qcow2_t *q);
+int  qcow2_bitmaps_resize(qcow2_t *q, uint64_t old_size);
+int  qcow2_bitmaps_relocate(qcow2_t *q);
+/* The bitmaps extension as it should be stored now: 0 to drop it, 1 to
+   write ext (24 bytes), -1 to keep the stored one as it is. */
+int qcow2_bitmaps_extension(const qcow2_t *q, uint8_t *ext);
 
 #ifdef IS_TEST
 /* Test hooks: fail every metadata or data write after this many more

@@ -2100,8 +2100,8 @@ qcow2_grow(qcow2_t *q, uint64_t new_size)
         return QCOW2_ERR_INVALID_PARAM;
     if (q->read_only)
         return QCOW2_ERR_READ_ONLY;
-    if (q->nb_bitmaps)
-        return QCOW2_ERR_UNSUPPORTED; /* Bitmaps have a fixed size, as in QEMU. */
+    if (!qcow2_bitmaps_resizable(q))
+        return QCOW2_ERR_UNSUPPORTED; /* Bitmaps that are not understood keep their size. */
     if (q->nb_snapshots) {
         /* Version 2 snapshots record no size of their own. */
         if (q->version < 3)
@@ -2138,6 +2138,8 @@ qcow2_grow(qcow2_t *q, uint64_t new_size)
     q->size  = new_size;
     if (old_offset)
         ret = qcow2_free_clusters(q, old_offset, old_clusters);
+    if (ret == QCOW2_OK)
+        ret = qcow2_bitmaps_resize(q, old_size);
 
     /* The new space reads as zeroes: neither data left in the last cluster
        by a shrink nor a longer backing file may show through. */
@@ -2205,6 +2207,7 @@ qcow2_trim_file(qcow2_t *q)
 int
 qcow2_shrink(qcow2_t *q, uint64_t new_size)
 {
+    uint64_t old_size;
     uint64_t l2_cover;
     uint64_t new_l1;
     uint64_t first;
@@ -2218,7 +2221,7 @@ qcow2_shrink(qcow2_t *q, uint64_t new_size)
         return QCOW2_ERR_INVALID_PARAM;
     if (q->read_only)
         return QCOW2_ERR_READ_ONLY;
-    if (q->nb_bitmaps)
+    if (!qcow2_bitmaps_resizable(q))
         return QCOW2_ERR_UNSUPPORTED;
     if (q->nb_snapshots) {
         if (q->version < 3)
@@ -2259,9 +2262,11 @@ qcow2_shrink(qcow2_t *q, uint64_t new_size)
     if (ret != QCOW2_OK)
         return qcow2_check_corrupt(q, ret, "while shrinking");
 
+    old_size   = q->size;
     q->size    = new_size;
     q->l1_size = (uint32_t) new_l1;
-    if (q->data_raw && q->data_fp)
+    ret        = qcow2_bitmaps_resize(q, old_size);
+    if ((ret == QCOW2_OK) && q->data_raw && q->data_fp)
         ret = qcow2_file_truncate(q->data_fp, new_size);
     if (ret == QCOW2_OK)
         ret = qcow2_trim_file(q);

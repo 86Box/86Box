@@ -7,6 +7,7 @@
 
 #include "qcow2_fixture.hpp"
 
+#include <map>
 #include <regex>
 #include <sys/stat.h>
 
@@ -831,6 +832,259 @@ TEST_F(Qcow2Features, DirtyBitmapsAreKeptUpToDate)
     const auto copy = path("bitmap-copy.qcow2");
     EXPECT_EQ(run("convert -q --bitmaps -O qcow2 " + file + " " + copy), 0);
     EXPECT_NE(output("info " + copy).find("b0"), std::string::npos);
+#endif
+}
+
+// Reads every bitmap of an image as QEMU stores them, by name.
+static std::map<std::string, std::pair<unsigned, std::vector<bool>>>
+read_bitmaps(const std::vector<uint8_t> &img)
+{
+    std::map<std::string, std::pair<unsigned, std::vector<bool>>> out;
+    auto be = [&](uint64_t off, unsigned n) {
+        uint64_t v = 0;
+        for (unsigned i = 0; i < n; ++i)
+            v = (v << 8) | img.at(off + i);
+        return v;
+    };
+    const uint32_t cs   = 1u << be(20, 4);
+    const uint64_t size = be(24, 8);
+    for (uint64_t ext = be(100, 4);;) {
+        const uint64_t type = be(ext, 4), len = be(ext + 4, 4);
+        if (!type)
+            return out;
+        if (type == 0x23852875) {
+            const uint64_t count = be(ext + 8, 4);
+            uint64_t       pos   = be(ext + 8 + 16, 8);
+            for (uint64_t n = 0; n < count; ++n) {
+                const uint64_t tbl = be(pos, 8), extra = be(pos + 20, 4), name_len = be(pos + 18, 2);
+                const unsigned gran = img.at(pos + 17);
+                const std::string name(reinterpret_cast<const char *>(img.data() + pos + 24 + extra), name_len);
+                const uint64_t bits = (size + (1ull << gran) - 1) >> gran;
+                std::vector<bool> v(bits);
+                for (uint64_t b = 0; b < bits; ++b) {
+                    const uint64_t byte = b / 8, entry = be(tbl + (byte / cs) * 8, 8);
+                    const uint64_t off = entry & 0x00fffffffffffe00ull;
+                    v[b] = off ? ((img.at(off + byte % cs) >> (b % 8)) & 1) : (entry & 1);
+                }
+                out[name] = { gran, v };
+                pos += (24 + extra + name_len + 7) & ~7ull;
+            }
+        }
+        ext += 8 + ((len + 7) & ~7ull);
+    }
+}
+
+static std::vector<uint64_t>
+set_bits(const std::vector<bool> &v)
+{
+    std::vector<uint64_t> out;
+    for (uint64_t i = 0; i < v.size(); ++i) {
+        if (v[i])
+            out.push_back(i);
+    }
+    return out;
+}
+
+TEST_F(Qcow2Features, BitmapsAreManaged)
+{
+    const auto file = path("bitmaps.qcow2");
+    create(file, 8u << 20, 4096);
+    const auto d = pattern(8192, 95);
+
+    qcow2_t *q = open_rw(file);
+    ASSERT_NE(q, nullptr);
+    ASSERT_EQ(qcow2_bitmap_add(q, "a", 0, 1), QCOW2_OK); // the cluster size
+    ASSERT_EQ(qcow2_bitmap_add(q, "b", 65536, 1), QCOW2_OK);
+    EXPECT_EQ(qcow2_bitmap_add(q, "a", 0, 1), QCOW2_ERR_EXISTS);
+    EXPECT_EQ(qcow2_bitmap_add(q, "c", 3000, 1), QCOW2_ERR_INVALID_PARAM);
+    EXPECT_EQ(qcow2_bitmap_add(q, "c", 256, 1), QCOW2_ERR_INVALID_PARAM);
+    EXPECT_EQ(qcow2_bitmap_remove(q, "nonesuch"), QCOW2_ERR_NOT_FOUND);
+    ASSERT_EQ(qcow2_write(q, 4096 * 3, d.data(), 100), QCOW2_OK);
+    ASSERT_EQ(qcow2_write(q, 1u << 20, d.data(), 8192), QCOW2_OK);
+    ASSERT_EQ(qcow2_bitmap_enable(q, "b", 0), QCOW2_OK);
+    ASSERT_EQ(qcow2_write(q, 2u << 20, d.data(), 512), QCOW2_OK); // b no longer records
+    ASSERT_EQ(qcow2_bitmap_add(q, "merged", 0, 0), QCOW2_OK);
+    ASSERT_EQ(qcow2_bitmap_merge(q, "merged", "b"), QCOW2_OK);    // 64 KiB granules into 4 KiB ones
+    ASSERT_EQ(qcow2_bitmap_count(q), 3);
+    qcow2_bitmap_info_t info;
+    ASSERT_EQ(qcow2_bitmap_get(q, 1, &info), QCOW2_OK);
+    EXPECT_STREQ(info.name, "b");
+    EXPECT_EQ(info.granularity, 65536u);
+    EXPECT_EQ(info.enabled, 0);
+    EXPECT_EQ(info.dirty_bytes, 2u * 65536);
+    self_check(q);
+    qcow2_close(q);
+
+    auto bitmaps = read_bitmaps(read_file(file));
+    ASSERT_EQ(bitmaps.size(), 3u);
+    EXPECT_EQ(bitmaps["a"].first, 12u);
+    EXPECT_EQ(set_bits(bitmaps["a"].second), (std::vector<uint64_t> { 3, 256, 257, 512 }));
+    EXPECT_EQ(set_bits(bitmaps["b"].second), (std::vector<uint64_t> { 0, 16 }));
+    std::vector<uint64_t> merged;
+    for (uint64_t i = 0; i < 16; ++i)
+        merged.push_back(i);
+    for (uint64_t i = 256; i < 272; ++i)
+        merged.push_back(i);
+    EXPECT_EQ(set_bits(bitmaps["merged"].second), merged);
+#ifdef QEMU_IMG
+    expect_clean(file);
+    auto out = output("info " + file);
+    EXPECT_EQ(out.find("in-use"), std::string::npos) << out;
+    // QEMU takes them as they are: its copy holds the same bits.
+    const auto copy = path("bitmaps-copy.qcow2");
+    ASSERT_EQ(run("convert -q --bitmaps -O qcow2 " + file + " " + copy), 0);
+    auto copied = read_bitmaps(read_file(copy));
+    EXPECT_EQ(set_bits(copied["a"].second), set_bits(bitmaps["a"].second));
+    EXPECT_EQ(set_bits(copied["merged"].second), merged);
+#endif
+
+    // Resizing: new granules are clear, granules past a smaller end go.
+    q = open_rw(file);
+    ASSERT_NE(q, nullptr);
+    ASSERT_EQ(qcow2_bitmap_clear(q, "a"), QCOW2_OK);
+    ASSERT_EQ(qcow2_write(q, 0, d.data(), 512), QCOW2_OK);
+    ASSERT_EQ(qcow2_grow(q, 16u << 20), QCOW2_OK);
+    ASSERT_EQ(qcow2_write(q, 12u << 20, d.data(), 512), QCOW2_OK);
+    self_check(q);
+    qcow2_close(q);
+    bitmaps = read_bitmaps(read_file(file));
+    EXPECT_EQ(set_bits(bitmaps["a"].second), (std::vector<uint64_t> { 0, 3072 }));
+    EXPECT_EQ(bitmaps["merged"].second.size(), 4096u);
+#ifdef QEMU_IMG
+    expect_clean(file);
+#endif
+
+    q = open_rw(file);
+    ASSERT_NE(q, nullptr);
+    ASSERT_EQ(qcow2_shrink(q, 4u << 20), QCOW2_OK);
+    ASSERT_EQ(qcow2_bitmap_remove(q, "b"), QCOW2_OK);
+    self_check(q);
+    qcow2_close(q);
+    bitmaps = read_bitmaps(read_file(file));
+    EXPECT_EQ(bitmaps.size(), 2u);
+    EXPECT_EQ(set_bits(bitmaps["a"].second), (std::vector<uint64_t> { 0 }));
+#ifdef QEMU_IMG
+    expect_clean(file);
+    EXPECT_NE(output("info " + file).find("4 MiB"), std::string::npos);
+#endif
+
+    // The last bitmap takes the extension and the autoclear bit with it.
+    q = open_rw(file);
+    ASSERT_NE(q, nullptr);
+    ASSERT_EQ(qcow2_bitmap_remove(q, "a"), QCOW2_OK);
+    ASSERT_EQ(qcow2_bitmap_remove(q, "merged"), QCOW2_OK);
+    self_check(q);
+    qcow2_close(q);
+    EXPECT_TRUE(read_bitmaps(read_file(file)).empty());
+    EXPECT_EQ(peek(file, 88, 8) & 1, 0u);
+#ifdef QEMU_IMG
+    expect_clean(file);
+#endif
+}
+
+// An interrupted bitmap change leaves the old or the new directory, with
+// at most leaked clusters.
+TEST_F(Qcow2Features, InterruptedBitmapChangesLeaveConsistentImages)
+{
+    const auto base = path("bm-fault-base.qcow2");
+    create(base, 4u << 20, 4096);
+    {
+        qcow2_t *q = open_rw(base);
+        ASSERT_NE(q, nullptr);
+        ASSERT_EQ(qcow2_bitmap_add(q, "a", 0, 1), QCOW2_OK);
+        ASSERT_EQ(qcow2_bitmap_add(q, "b", 0, 0), QCOW2_OK);
+        const auto d = pattern(70000, 97);
+        ASSERT_EQ(qcow2_write(q, 5000, d.data(), d.size()), QCOW2_OK);
+        qcow2_close(q);
+    }
+    for (const int op : { 0, 1, 2 }) {
+        SCOPED_TRACE(op);
+        bool done = false;
+        for (int n = 0; !done && (n < 500); ++n) {
+            SCOPED_TRACE(n);
+            const auto file = path("bm-fault.qcow2");
+            std::filesystem::remove(file);
+            std::filesystem::copy_file(base, file);
+            qcow2_t *q = open_rw(file);
+            ASSERT_NE(q, nullptr);
+            qcow2_test_writes_left = n;
+            const int ret          = (op == 0) ? qcow2_bitmap_remove(q, "a")
+                                   : (op == 1) ? qcow2_bitmap_merge(q, "b", "a")
+                                               : qcow2_bitmap_add(q, "c", 65536, 1);
+            qcow2_test_writes_left = -1;
+            done                   = (ret == QCOW2_OK);
+            qcow2_close(q);
+            self_check(file, true);
+            const auto names = read_bitmaps(read_file(file));
+            if (op == 0) {
+                EXPECT_TRUE((names.size() == 2) || (names.size() == 1));
+                EXPECT_TRUE(!done || (names.size() == 1));
+            } else if (op == 2) {
+                EXPECT_TRUE((names.size() == 2) || (names.size() == 3));
+                EXPECT_TRUE(!done || (names.size() == 3));
+            }
+#ifdef QEMU_IMG
+            const int status = check_status(file);
+            EXPECT_TRUE((status == 0) || (status == 3)) << output("check " + file);
+#endif
+            if (::testing::Test::HasFailure())
+                return;
+        }
+        EXPECT_TRUE(done);
+    }
+}
+
+TEST_F(Qcow2Features, QemuBitmapsManagedHereAndBack)
+{
+    REQUIRE_QEMU_IMG();
+#ifdef QEMU_IMG
+    const auto file = path("qbitmaps.qcow2");
+    ASSERT_EQ(run("create -q -f qcow2 " + file + " 8M"), 0);
+    ASSERT_EQ(run("bitmap --add --disable -g 65536 " + file + " off"), 0);
+    const auto d = pattern(512, 96);
+
+    qcow2_t *q = open_rw(file);
+    ASSERT_NE(q, nullptr);
+    ASSERT_EQ(qcow2_bitmap_enable(q, "off", 1), QCOW2_OK);
+    ASSERT_EQ(qcow2_write(q, 65536 * 5, d.data(), d.size()), QCOW2_OK);
+    qcow2_close(q);
+    expect_clean(file);
+    EXPECT_NE(output("info " + file).find("auto"), std::string::npos);
+    EXPECT_EQ(set_bits(read_bitmaps(read_file(file))["off"].second), (std::vector<uint64_t> { 5 }));
+
+    // QEMU changes them; 86Box goes on from there.
+    ASSERT_EQ(run("bitmap --add " + file + " qemu"), 0);
+    ASSERT_EQ(run("bitmap --clear " + file + " off"), 0);
+    q = open_rw(file);
+    ASSERT_NE(q, nullptr);
+    EXPECT_EQ(qcow2_bitmap_count(q), 2);
+    ASSERT_EQ(qcow2_write(q, 65536 * 7, d.data(), d.size()), QCOW2_OK);
+    qcow2_close(q);
+    expect_clean(file);
+    auto bitmaps = read_bitmaps(read_file(file));
+    EXPECT_EQ(set_bits(bitmaps["off"].second), (std::vector<uint64_t> { 7 }));
+    EXPECT_EQ(set_bits(bitmaps["qemu"].second), (std::vector<uint64_t> { 7 }));
+
+    // Bitmaps left in use (inconsistent) can only be removed.
+    patch(file, 88, 0, 8); // a program without bitmap support was here
+    q = open_rw(file);
+    ASSERT_NE(q, nullptr);
+    EXPECT_EQ(qcow2_bitmap_add(q, "x", 0, 1), QCOW2_ERR_UNSUPPORTED);
+    EXPECT_EQ(qcow2_bitmap_clear(q, "off"), QCOW2_ERR_UNSUPPORTED);
+    ASSERT_EQ(qcow2_bitmap_remove(q, "off"), QCOW2_OK);
+    ASSERT_EQ(qcow2_bitmap_remove(q, "qemu"), QCOW2_OK);
+    ASSERT_EQ(qcow2_bitmap_add(q, "fresh", 0, 1), QCOW2_OK);
+    qcow2_close(q);
+    expect_clean(file);
+    EXPECT_NE(output("info " + file).find("fresh"), std::string::npos);
+
+    // Version 2 images have no bitmaps.
+    const auto v2 = path("v2.qcow2");
+    ASSERT_EQ(run("create -q -f qcow2 -o compat=0.10 " + v2 + " 1M"), 0);
+    q = open_rw(v2);
+    ASSERT_NE(q, nullptr);
+    EXPECT_EQ(qcow2_bitmap_add(q, "x", 0, 1), QCOW2_ERR_UNSUPPORTED);
+    qcow2_close(q);
 #endif
 }
 

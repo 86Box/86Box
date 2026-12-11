@@ -188,6 +188,27 @@ extern int qcow2_snapshot_create(qcow2_t *q, const char *name);
 extern int qcow2_snapshot_revert(qcow2_t *q, const char *id_or_name);
 extern int qcow2_snapshot_delete(qcow2_t *q, const char *id_or_name);
 
+/* Persistent dirty bitmaps, as 'qemu-img bitmap' manages them. An enabled
+   bitmap records every write while the image is open in 86Box. */
+typedef struct qcow2_bitmap_info_t {
+    char     name[1024];
+    uint64_t granularity; /* Guest bytes per bit. */
+    int      enabled;     /* Records writes (QEMU's "auto" flag). */
+    int      in_use;      /* Left inconsistent by a program that did not save it. */
+    int      foreign;     /* Of a kind this backend does not understand; kept as it is. */
+    uint64_t dirty_bytes; /* Guest bytes marked as written; UINT64_MAX if unknown. */
+} qcow2_bitmap_info_t;
+
+extern int qcow2_bitmap_count(const qcow2_t *q);
+extern int qcow2_bitmap_get(qcow2_t *q, int index, qcow2_bitmap_info_t *info);
+/* granularity 0 selects the cluster size. */
+extern int qcow2_bitmap_add(qcow2_t *q, const char *name, uint64_t granularity, int enabled);
+extern int qcow2_bitmap_remove(qcow2_t *q, const char *name);
+extern int qcow2_bitmap_enable(qcow2_t *q, const char *name, int enabled);
+extern int qcow2_bitmap_clear(qcow2_t *q, const char *name);
+/* Adds the bits of source to target; granularities may differ. */
+extern int qcow2_bitmap_merge(qcow2_t *q, const char *target, const char *source);
+
 /* Compares every reference count with the references found, as
    'qemu-img check' does. With repair, rebuilds the reference counts of a
    writable image when they differ. */

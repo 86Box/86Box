@@ -449,6 +449,8 @@ qcow2_write_header_extensions(qcow2_t *q, const char *backing_name, const char *
     uint8_t       *c0       = (uint8_t *) malloc((size_t) cs);
     uint8_t       *out      = (uint8_t *) calloc(1, (size_t) cs);
     const size_t   name_len = backing_name ? strlen(backing_name) : 0;
+    uint8_t        bitmaps_ext[24];
+    int            bitmaps;
     uint64_t       backing_offset;
     uint64_t       offset;
     uint64_t       end;
@@ -479,6 +481,15 @@ qcow2_write_header_extensions(qcow2_t *q, const char *backing_name, const char *
         pos += 8 + ((len + 7u) & ~7u);
     }
 
+    /* The bitmaps extension describes the current directory. */
+    bitmaps = qcow2_bitmaps_extension(q, bitmaps_ext);
+    if (bitmaps > 0) {
+        qcow2_put_be32(out + pos, EXT_BITMAPS);
+        qcow2_put_be32(out + pos + 4, sizeof(bitmaps_ext));
+        memcpy(out + pos + 8, bitmaps_ext, sizeof(bitmaps_ext));
+        pos += 8 + sizeof(bitmaps_ext);
+    }
+
     while (offset + 8 <= end) {
         const uint32_t type   = qcow2_be32(c0 + offset);
         const uint32_t length = qcow2_be32(c0 + offset + 4);
@@ -486,7 +497,7 @@ qcow2_write_header_extensions(qcow2_t *q, const char *backing_name, const char *
 
         if ((type == EXT_END) || (offset + total > end))
             break;
-        if (type != EXT_BACKING_FORMAT) {
+        if ((type != EXT_BACKING_FORMAT) && ((type != EXT_BITMAPS) || (bitmaps < 0))) {
             if (pos + total + 8 > cs) {
                 ret = QCOW2_ERR_TOO_LARGE;
                 goto done;
