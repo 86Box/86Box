@@ -203,9 +203,20 @@ static unsigned int     midi_out_queue_head = 0;
 static unsigned int     midi_out_queue_count = 0;
 static pc_timer_t       midi_out_timer;
 
+/* TEMPORARY trace (PoP step sounds): guest time in microseconds. */
+static double
+midi_trace_now_us(void)
+{
+    return (double) tsc * 4294967296.0 / (double) TIMER_USEC;
+}
+
 static void
 midi_out_dispatch(midi_out_entry_t *e)
 {
+    pclog("MIDITRACE out  t=%.0fus depth=%u %s len=%u %02x %02x %02x\n", midi_trace_now_us(),
+          midi_out_queue_count, e->sysex ? "SYSEX" : "MSG  ", e->sysex ? e->len : 0,
+          e->sysex ? e->sysex[0] : e->msg[0], e->sysex ? 0 : e->msg[1],
+          e->sysex ? 0 : e->msg[2]);
     if (e->sysex) {
         if (midi_out->m_out_device->play_sysex)
             midi_out->m_out_device->play_sysex(e->sysex, e->len);
@@ -247,6 +258,11 @@ midi_out_submit(const uint8_t *msg, unsigned int msg_len, const uint8_t *sysex, 
     } else
         memcpy(tmp.msg, msg, msg_len);
     tmp.pace_us = pace_us;
+
+    pclog("MIDITRACE in   t=%.0fus depth=%u %s len=%u pace=%.0fus %02x %02x %02x\n", midi_trace_now_us(),
+          midi_out_queue_count, sysex ? "SYSEX" : "MSG  ", sysex ? sysex_len : msg_len, pace_us,
+          sysex ? sysex[0] : msg[0], sysex ? 0 : (msg_len > 1 ? msg[1] : 0),
+          sysex ? 0 : (msg_len > 2 ? msg[2] : 0));
 
     /* Wire idle: send straight away and start the busy period. */
     if (!timer_is_enabled(&midi_out_timer) && !midi_out_queue_count) {
