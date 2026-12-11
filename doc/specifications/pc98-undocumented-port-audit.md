@@ -72,7 +72,7 @@ All ports listed in the audit for PC-9801VX, PC-9801DA, PC-9821Ap2, PC-9801BX4, 
 ### Keyboard
 
 * Command `9Ch` (typematic) is acknowledged and applies the decoded initial delay and repeat rate (`kbd_repeat_delay_ms`, `kbd_repeat_rate_ms`) to both emulated and host repeat scheduling.
-* Command `95h` (Windows-key / extended mode) is acknowledged (`FAh`), accepts its mode byte (`kbd_ext_mode`), and acknowledges it (`FAh`).
+* Command `95h` (Windows-key / extended mode) is acknowledged (`FAh`), accepts its mode byte (`kbd_ext_mode`), and acknowledges it (`FAh`). Mode `03h` makes the keyboard send right Shift as `7Dh` and the Windows and Application keys as `77h`-`79h`; other modes send right Shift as `70h` and drop `75h` and up.
 * Command `96h` is acknowledged (`FAh A0h 85h`).
 
 ### Lower priority / intentionally unimplemented

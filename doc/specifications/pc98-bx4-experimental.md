@@ -197,7 +197,11 @@ whose results the ITF saves in CG 562Ah/562Bh (F800:546F-551A), reads FFFFh.
 * **The keyboard** answers host commands `95h` (extended mode byte, `FAh`),
   `96h` (`FAh A0h 85h`), `9Ch` (typematic delay and rate applied), `9Dh`
   (LEDs, `FAh`), `9Fh` (`FAh A0h 80h`), and NAKs unknown commands; the ITF
-  sets the LEDs with `9Dh` at `F800:4F06`.
+  sets the LEDs with `9Dh` at `F800:4F06`. Mode byte `03h` turns on the
+  PC-9801-119 keys: right Shift as `7Dh` and left Windows, right Windows and
+  Application as `77h`, `78h` and `79h` (host Windows and Menu keys). In any
+  other mode, and after a keyboard reset, right Shift is `70h` and the others
+  are not sent, as in NP2kai's keystat.c. Host F13 is VF5 (`56h`).
 * **The C-BUS I/O wait**: about 1.2 us per transfer to ports below 0100h and
   3FD9h-3FDFh (src/cpu/pc98_wait.c), as on the Ap2. The ITF's 8253 tests
   depend on it: with the accurate PIT it latched counter 0 two OUTs after
