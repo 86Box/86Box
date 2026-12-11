@@ -4,6 +4,9 @@ if(BUILD_TESTING)
         qcow2_test.cpp
         ../../src/disk/hdd_image.c
         ../../src/disk/qcow2.c
+        ../../src/disk/qcow2_crypto.c
+        ../../src/disk/qcow2_meta.c
+        ../../src/disk/qcow2_open.c
     )
     target_compile_definitions(hdd_image_tests PRIVATE IS_TEST)
     target_include_directories(hdd_image_tests PRIVATE

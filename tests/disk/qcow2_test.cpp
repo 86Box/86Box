@@ -411,11 +411,21 @@ TEST_F(Qcow2, HeaderFeatureHandling)
     auto fresh = [&]() { std::filesystem::remove(file); create(file, 1u << 20); };
 
     fresh();
-    patch(file, 32, 1, 4); // AES encryption
+    patch(file, 32, 1, 4); // AES encryption, and no passphrase to give
+    EXPECT_EQ(qcow2_open(file.c_str(), 1, &error), nullptr);
+    EXPECT_EQ(error, QCOW2_ERR_PASSPHRASE);
+
+    fresh();
+    patch(file, 32, 3, 4); // No such encryption method
     EXPECT_EQ(qcow2_open(file.c_str(), 1, &error), nullptr);
     EXPECT_EQ(error, QCOW2_ERR_UNSUPPORTED);
 
-    for (const unsigned bit : { 2u, 4u, 5u, 40u }) {
+    fresh();
+    patch(file, 72, 1ull << 2, 8); // External data file without a name
+    EXPECT_EQ(qcow2_open(file.c_str(), 0, &error), nullptr);
+    EXPECT_EQ(error, QCOW2_ERR_DATA_FILE);
+
+    for (const unsigned bit : { 5u, 40u }) {
         SCOPED_TRACE(bit);
         fresh();
         patch(file, 72, 1ull << bit, 8);
@@ -448,20 +458,45 @@ TEST_F(Qcow2, HeaderFeatureHandling)
     EXPECT_EQ(qcow2_open(file.c_str(), 1, &error), nullptr);
     EXPECT_EQ(error, QCOW2_ERR_CORRUPT);
 
-    // Dirty and corrupt images are readable but not writable.
-    for (const unsigned bit : { 0u, 1u }) {
-        SCOPED_TRACE(bit);
+    // Corrupt images are readable but not writable.
+    {
         fresh();
-        patch(file, 72, 1ull << bit, 8);
+        patch(file, 72, 1ull << 1, 8);
         qcow2_t *q = qcow2_open(file.c_str(), 0, &error);
         ASSERT_NE(q, nullptr) << qcow2_strerror(error);
-        EXPECT_EQ(qcow2_get_read_only_reason(q), bit ? QCOW2_RO_CORRUPT : QCOW2_RO_DIRTY);
+        EXPECT_EQ(qcow2_get_read_only_reason(q), QCOW2_RO_CORRUPT);
         uint8_t sector[512] = { 1 };
         EXPECT_EQ(qcow2_write(q, 0, sector, sizeof(sector)), QCOW2_ERR_READ_ONLY);
         EXPECT_EQ(qcow2_read(q, 0, sector, sizeof(sector)), QCOW2_OK);
         EXPECT_EQ(sector[0], 0);
         qcow2_close(q);
     }
+
+    // A dirty image is repaired by a writable open, and left alone by a
+    // read-only one.
+    {
+        fresh();
+        patch(file, 72, 1ull << 0, 8);
+        qcow2_t *q = qcow2_open(file.c_str(), 1, &error);
+        ASSERT_NE(q, nullptr) << qcow2_strerror(error);
+        qcow2_close(q);
+        EXPECT_EQ(peek(file, 72, 8), 1u);
+        q = qcow2_open(file.c_str(), 0, &error);
+        ASSERT_NE(q, nullptr) << qcow2_strerror(error);
+        EXPECT_EQ(qcow2_get_read_only_reason(q), 0);
+        uint8_t sector[512] = { 1 };
+        EXPECT_EQ(qcow2_write(q, 0, sector, sizeof(sector)), QCOW2_OK);
+        qcow2_close(q);
+        EXPECT_EQ(peek(file, 72, 8), 0u);
+    }
+
+    // Subclusters with clusters below 16 KiB are invalid.
+    fresh();
+    std::filesystem::remove(file);
+    create(file, 1u << 20, 4096);
+    patch(file, 72, 1ull << 4, 8);
+    EXPECT_EQ(qcow2_open(file.c_str(), 1, &error), nullptr);
+    EXPECT_EQ(error, QCOW2_ERR_CORRUPT);
 
     // Unknown autoclear bits are cleared by a writable open only.
     fresh();
@@ -491,13 +526,37 @@ TEST_F(Qcow2, CorruptMappingIsReportedNotFollowed)
     const uint64_t l1_entry  = peek(file, l1_offset, 8);
     patch(file, l1_offset, l1_entry + 512, 8); // L2 table not cluster aligned
 
+    // An error in the guest's request does not mark the image.
     q = qcow2_open(file.c_str(), 0, &error);
     ASSERT_NE(q, nullptr);
     std::vector<uint8_t> buf(512);
-    EXPECT_EQ(qcow2_read(q, 0, buf.data(), buf.size()), QCOW2_ERR_CORRUPT);
-    EXPECT_EQ(qcow2_write(q, 0, buf.data(), buf.size()), QCOW2_ERR_CORRUPT);
     EXPECT_EQ(qcow2_read(q, 1u << 20, buf.data(), 1), QCOW2_ERR_RANGE);
+    EXPECT_EQ(qcow2_get_read_only_reason(q), 0);
+
+    // Corrupt metadata in a writable image marks it corrupt and read-only,
+    // so that no write can follow the bad pointer.
+    EXPECT_EQ(qcow2_read(q, 0, buf.data(), buf.size()), QCOW2_ERR_CORRUPT);
+    EXPECT_EQ(qcow2_get_read_only_reason(q), QCOW2_RO_CORRUPT);
+    EXPECT_EQ(qcow2_write(q, 0, buf.data(), buf.size()), QCOW2_ERR_READ_ONLY);
     qcow2_close(q);
+    EXPECT_EQ(peek(file, 72, 8) & 2, 2u);
+
+    q = qcow2_open(file.c_str(), 0, &error);
+    ASSERT_NE(q, nullptr);
+    EXPECT_EQ(qcow2_get_read_only_reason(q), QCOW2_RO_CORRUPT);
+    qcow2_close(q);
+
+#ifdef QEMU_IMG
+    // Once the pointer is fixed by hand, QEMU's repair clears the bit.
+    patch(file, l1_offset, l1_entry, 8);
+    EXPECT_EQ(run("check -q -r all " + file), 0) << output("check " + file);
+    EXPECT_EQ(peek(file, 72, 8) & 2, 0u);
+    EXPECT_EQ(read_all(file), [&] {
+        std::vector<uint8_t> model(1u << 20, 0);
+        std::copy(data.begin(), data.end(), model.begin());
+        return model;
+    }());
+#endif
 }
 
 // Builds deflate-compressed clusters by hand: one that decodes to a full
@@ -657,7 +716,6 @@ TEST_F(Qcow2, InternalSnapshotsKeepTheirContents)
     q          = qcow2_open(file.c_str(), 0, &error);
     ASSERT_NE(q, nullptr) << qcow2_strerror(error);
     EXPECT_EQ(qcow2_get_snapshot_count(q), 1u);
-    EXPECT_EQ(qcow2_grow(q, 4u << 20), QCOW2_ERR_UNSUPPORTED);
     const auto d = pattern(10000, 32);
     for (const uint64_t off : { 0ull, 123456ull, 1500000ull }) {
         ASSERT_EQ(qcow2_write(q, off, d.data(), d.size()), QCOW2_OK);
@@ -722,8 +780,9 @@ set_disk(int id, const std::string &file, uint32_t c, uint32_t h, uint32_t s)
 }
 
 // QEMU with lazy refcounts that dies leaves the dirty bit and a data
-// cluster without a reference count; writing could reuse that cluster.
-TEST_F(Qcow2, QemuDirtyImageIsAttachedReadOnly)
+// cluster without a reference count; writing could reuse that cluster. A
+// writable open rebuilds the reference counts first.
+TEST_F(Qcow2, QemuDirtyImageIsRepaired)
 {
 #if !defined(QEMU_IMG) || !defined(QEMU_IO)
     GTEST_SKIP() << "qemu-img or qemu-io is not installed";
@@ -735,21 +794,44 @@ TEST_F(Qcow2, QemuDirtyImageIsAttachedReadOnly)
     ASSERT_EQ(peek(file, 72, 8) & 1, 1u) << "qemu-io did not leave the image dirty";
     ASSERT_NE(run("check -q " + file), 0) << "The refcounts were expected to be stale";
 
+    const auto copy = path("dirty-copy.qcow2");
+    std::filesystem::copy_file(file, copy);
+
+    // Read-only: readable as it is, and untouched.
     int      error = 0;
-    qcow2_t *q     = qcow2_open(file.c_str(), 0, &error);
+    qcow2_t *q     = qcow2_open(file.c_str(), 1, &error);
     ASSERT_NE(q, nullptr) << qcow2_strerror(error);
-    EXPECT_EQ(qcow2_get_read_only_reason(q), QCOW2_RO_DIRTY);
+    qcow2_check_result_t result = {};
+    ASSERT_EQ(qcow2_check(q, 0, &result), QCOW2_OK);
+    EXPECT_GT(result.corruptions, 0u);
+    qcow2_close(q);
+    EXPECT_EQ(peek(file, 72, 8) & 1, 1u);
+
+    q = qcow2_open(file.c_str(), 0, &error);
+    ASSERT_NE(q, nullptr) << qcow2_strerror(error);
+    EXPECT_EQ(qcow2_get_read_only_reason(q), 0);
+    EXPECT_EQ(peek(file, 72, 8) & 1, 0u);
     std::vector<uint8_t> sector(512);
     ASSERT_EQ(qcow2_read(q, 0, sector.data(), sector.size()), QCOW2_OK);
     EXPECT_TRUE(std::all_of(sector.begin(), sector.end(), [](uint8_t b) { return b == 0x5a; }));
-    EXPECT_EQ(qcow2_write(q, 4096, sector.data(), sector.size()), QCOW2_ERR_READ_ONLY);
+    // New data must not land on the cluster that had no reference count.
+    const auto more = pattern(65536 * 3, 77);
+    ASSERT_EQ(qcow2_write(q, 65536, more.data(), more.size()), QCOW2_OK);
+    ASSERT_EQ(qcow2_read(q, 0, sector.data(), sector.size()), QCOW2_OK);
+    EXPECT_TRUE(std::all_of(sector.begin(), sector.end(), [](uint8_t b) { return b == 0x5a; }));
     qcow2_close(q);
+    expect_clean(file);
+    auto model = qemu_contents(file);
+    EXPECT_TRUE(std::equal(more.begin(), more.end(), model.begin() + 65536));
+    EXPECT_EQ(model[0], 0x5a);
 
-    set_disk(0, file, 2, 16, 32);
+    // Through the image layer the repaired disk is writable.
+    set_disk(0, copy, 2, 16, 32);
     ASSERT_EQ(hdd_image_load(0), 1);
     EXPECT_EQ(hdd_image_get_type(0), HDD_IMAGE_QCOW2);
-    EXPECT_EQ(hdd_image_is_read_only(0), 1);
+    EXPECT_EQ(hdd_image_is_read_only(0), 0);
     hdd_image_close(0);
+    expect_clean(copy);
 #endif
 }
 

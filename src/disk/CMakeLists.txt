@@ -21,6 +21,9 @@ add_library(hdd OBJECT
     hdd_image.c
     hdd_table.c
     qcow2.c
+    qcow2_crypto.c
+    qcow2_meta.c
+    qcow2_open.c
     hdc.c
     hdc_st506_xt.c
     hdc_st506_at.c

@@ -6,27 +6,29 @@
  *
  *          This file is part of the 86Box distribution.
  *
- *          QCOW2 disk image backend.
+ *          QCOW2 disk image backend: host I/O, reference counts, cluster
+ *          mapping and guest I/O.
  *
  *          Reads and writes version 2 and 3 images as defined by QEMU's
- *          docs/interop/qcow2.txt: two-level cluster mapping, reference
- *          counts of any width, copy-on-write of clusters shared with
- *          internal snapshots, zero clusters, deflate and zstd compressed
- *          clusters (read), and backing files in QCOW2 or raw format.
- *          New clusters are always appended; metadata is written through
- *          in the order data, reference count, then mapping, so that an
- *          interrupted write can leak a cluster but never leave a mapped
- *          cluster without a reference.
+ *          docs/interop/qcow2.rst: two-level cluster mapping with or
+ *          without subclusters, reference counts of any width,
+ *          copy-on-write of clusters shared with internal snapshots, zero
+ *          clusters, deflate and zstd compressed clusters, external data
+ *          files and encrypted data. Metadata is written through in the
+ *          order reference count increment, data, mapping, reference count
+ *          decrement, so that an interrupted write can leak a cluster but
+ *          never leave a mapped cluster without a reference. Free clusters
+ *          inside the file are reused.
  *
- *          The unimplemented parts of the format are described in
- *          doc/specifications/qcow2-disk-images.md.
+ *          Opening and creating images is in qcow2_open.c; snapshots,
+ *          checks, bitmaps and chain operations are in qcow2_meta.c.
+ *          doc/specifications/qcow2-disk-images.md describes the whole.
  *
  * Authors: 86Box contributors
  *
  *          Copyright 2026 86Box contributors.
  */
 #define _GNU_SOURCE
-#include <ctype.h>
 #include <errno.h>
 #include <inttypes.h>
 #include <stdarg.h>
@@ -35,153 +37,25 @@
 #include <stdlib.h>
 #include <string.h>
 #include <zlib.h>
-#ifdef QCOW2_HAVE_ZSTD
-#    include <zstd.h>
+#ifdef _WIN32
+#    include <io.h>
+#else
+#    include <fcntl.h>
+#    include <unistd.h>
 #endif
 #define HAVE_STDARG_H
 #include <86box/86box.h>
 #include <86box/plat.h>
-#include <86box/qcow2.h>
+#include "qcow2_internal.h"
 
-#define QCOW2_MAGIC              0x514649fbu
-#define QCOW2_V2_HEADER_LENGTH   72u
-#define QCOW2_V3_HEADER_LENGTH   104u
-#define QCOW2_NEW_HEADER_LENGTH  112u
-#define QCOW2_MIN_CLUSTER_BITS   9u
-#define QCOW2_MAX_CLUSTER_BITS   21u
-#define QCOW2_MAX_BACKING_NAME   1023u
-#define QCOW2_MAX_BACKING_DEPTH  16
-#define QCOW2_MAX_L1_BYTES       0x2000000ULL /* 32 MiB, as in QEMU. */
-#define QCOW2_MAX_REFTABLE_BYTES 0x800000ULL  /* 8 MiB, as in QEMU. */
-#define QCOW2_MAX_HOST_OFFSET    (1ULL << 56)
-#define QCOW2_MAX_REFCOUNT_DEPTH 8
-#define QCOW2_CACHE_SLOTS        16
-#define QCOW2_NEW_REFCOUNT_ORDER 4u
-
-/* Header field offsets. */
-#define H_MAGIC              0
-#define H_VERSION            4
-#define H_BACKING_OFFSET     8
-#define H_BACKING_SIZE       16
-#define H_CLUSTER_BITS       20
-#define H_SIZE               24
-#define H_CRYPT_METHOD       32
-#define H_L1_SIZE            36
-#define H_L1_OFFSET          40
-#define H_RT_OFFSET          48
-#define H_RT_CLUSTERS        56
-#define H_NB_SNAPSHOTS       60
-#define H_SNAPSHOTS_OFFSET   64
-#define H_INCOMPATIBLE       72
-#define H_COMPATIBLE         80
-#define H_AUTOCLEAR          88
-#define H_REFCOUNT_ORDER     96
-#define H_HEADER_LENGTH      100
-#define H_COMPRESSION_TYPE   104
-
-#define INCOMPAT_DIRTY       (1ULL << 0)
-#define INCOMPAT_CORRUPT     (1ULL << 1)
-#define INCOMPAT_DATA_FILE   (1ULL << 2)
-#define INCOMPAT_COMPRESSION (1ULL << 3)
-#define INCOMPAT_EXTL2       (1ULL << 4)
-#define INCOMPAT_KNOWN       (INCOMPAT_DIRTY | INCOMPAT_CORRUPT | INCOMPAT_DATA_FILE | INCOMPAT_COMPRESSION | INCOMPAT_EXTL2)
-
-#define COMPRESSION_DEFLATE  0u
-#define COMPRESSION_ZSTD     1u
-
-#define EXT_END              0x00000000u
-#define EXT_BACKING_FORMAT   0xe2792acau
-#define EXT_FEATURE_TABLE    0x6803f857u
-
-#define OFLAG_COPIED         (1ULL << 63)
-#define OFLAG_COMPRESSED     (1ULL << 62)
-#define OFLAG_ZERO           (1ULL << 0)
-#define L1E_OFFSET_MASK      0x00fffffffffffe00ULL
-#define L2E_OFFSET_MASK      0x00fffffffffffe00ULL
-#define L2E_STD_RESERVED     0x3f000000000001feULL
-#define REFT_OFFSET_MASK     0xfffffffffffffe00ULL
-
-enum {
-    BACKING_NONE = 0,
-    BACKING_RAW,
-    BACKING_QCOW2
-};
-
-enum {
-    CL_UNALLOCATED = 0, /* Reads from the backing file, or zeroes. */
-    CL_ZERO_PLAIN,      /* Reads as zeroes, no host cluster. */
-    CL_ZERO_ALLOC,      /* Reads as zeroes, host cluster kept for reuse. */
-    CL_NORMAL,
-    CL_COMPRESSED
-};
-
-typedef struct qcow2_cache_t {
-    uint64_t offset[QCOW2_CACHE_SLOTS]; /* 0: empty, cluster 0 is never cached. */
-    uint64_t used[QCOW2_CACHE_SLOTS];
-    uint8_t *data[QCOW2_CACHE_SLOTS];
-    uint64_t tick;
-} qcow2_cache_t;
-
-struct qcow2_t {
-    FILE *fp;
-    char *path;
-    int   read_only;
-    int   ro_reason;
-
-    uint32_t version;
-    uint32_t cluster_bits;
-    uint32_t cluster_size;
-    uint32_t l2_bits;
-    uint64_t size;
-    uint32_t header_length;
-    uint64_t incompatible;
-    uint64_t compatible;
-    uint64_t autoclear;
-    uint8_t  compression_type;
-    uint32_t nb_snapshots;
-    uint64_t snapshots_offset;
-
-    uint32_t  l1_size;
-    uint64_t  l1_offset;
-    uint64_t *l1; /* Host byte order. */
-
-    uint64_t  rt_offset;
-    uint32_t  rt_clusters;
-    uint64_t  rt_entries;
-    uint64_t *rt; /* Host byte order; loaded only for writable images. */
-    uint32_t  refcount_order;
-    uint32_t  rb_bits; /* log2 of the entries in a refcount block. */
-    uint64_t  refcount_max;
-
-    uint64_t alloc_offset; /* Clusters are allocated at or after this offset. */
-    int      rc_depth;
-    int      growing_rt;
-
-    qcow2_cache_t l2_cache;
-    qcow2_cache_t rb_cache;
-
-    uint8_t *cow_buf;    /* One cluster. */
-    uint8_t *comp_buf;   /* Two clusters, the largest compressed extent. */
-    uint8_t *decomp_buf; /* One cluster. */
-    uint8_t *zero_buf;   /* One cluster, allocated on first use. */
-    uint64_t decomp_entry;
-    int      decomp_valid;
-#ifdef QCOW2_HAVE_ZSTD
-    ZSTD_DCtx *zstd;
+#ifdef IS_TEST
+int qcow2_test_writes_left = -1;
 #endif
-
-    char    *backing_name;
-    char    *backing_path;
-    int      backing_type;
-    qcow2_t *backing;
-    FILE    *backing_fp;
-    uint64_t backing_size;
-};
 
 #ifdef ENABLE_QCOW2_LOG
 int qcow2_do_log = ENABLE_QCOW2_LOG;
 
-static void
+void
 qcow2_log(const char *fmt, ...)
 {
     va_list ap;
@@ -192,57 +66,55 @@ qcow2_log(const char *fmt, ...)
         va_end(ap);
     }
 }
-#else
-#    define qcow2_log(fmt, ...)
 #endif
 
-static uint16_t
-be16(const uint8_t *p)
+uint16_t
+qcow2_be16(const uint8_t *p)
 {
     return (uint16_t) (((uint16_t) p[0] << 8) | p[1]);
 }
 
-static uint32_t
-be32(const uint8_t *p)
+uint32_t
+qcow2_be32(const uint8_t *p)
 {
     return ((uint32_t) p[0] << 24) | ((uint32_t) p[1] << 16) | ((uint32_t) p[2] << 8) | p[3];
 }
 
-static uint64_t
-be64(const uint8_t *p)
+uint64_t
+qcow2_be64(const uint8_t *p)
 {
-    return ((uint64_t) be32(p) << 32) | be32(p + 4);
+    return ((uint64_t) qcow2_be32(p) << 32) | qcow2_be32(p + 4);
 }
 
-static void
-put_be16(uint8_t *p, uint16_t v)
+void
+qcow2_put_be16(uint8_t *p, uint16_t v)
 {
     p[0] = (uint8_t) (v >> 8);
     p[1] = (uint8_t) v;
 }
 
-static void
-put_be32(uint8_t *p, uint32_t v)
+void
+qcow2_put_be32(uint8_t *p, uint32_t v)
 {
-    put_be16(p, (uint16_t) (v >> 16));
-    put_be16(p + 2, (uint16_t) v);
+    qcow2_put_be16(p, (uint16_t) (v >> 16));
+    qcow2_put_be16(p + 2, (uint16_t) v);
 }
 
-static void
-put_be64(uint8_t *p, uint64_t v)
+void
+qcow2_put_be64(uint8_t *p, uint64_t v)
 {
-    put_be32(p, (uint32_t) (v >> 32));
-    put_be32(p + 4, (uint32_t) v);
+    qcow2_put_be32(p, (uint32_t) (v >> 32));
+    qcow2_put_be32(p + 4, (uint32_t) v);
 }
 
-static uint64_t
-div_round_up(uint64_t value, uint64_t divisor)
+uint64_t
+qcow2_div_round_up(uint64_t value, uint64_t divisor)
 {
     return (value / divisor) + ((value % divisor) ? 1 : 0);
 }
 
-static char *
-string_dup(const char *s)
+char *
+qcow2_strdup(const char *s)
 {
     const size_t len = strlen(s) + 1;
     char        *d   = (char *) malloc(len);
@@ -262,8 +134,8 @@ file_seek(FILE *fp, uint64_t offset)
     return fseeko64(fp, (int64_t) offset, SEEK_SET);
 }
 
-static int64_t
-file_length(FILE *fp)
+int64_t
+qcow2_file_length(FILE *fp)
 {
     if (fseeko64(fp, 0, SEEK_END) != 0)
         return -1;
@@ -272,8 +144,8 @@ file_length(FILE *fp)
 
 /* The part of the range that lies past the end of the file reads as
    zeroes, as it does from a sparse file. */
-static int
-file_read(FILE *fp, uint64_t offset, void *buffer, size_t length)
+int
+qcow2_file_read(FILE *fp, uint64_t offset, void *buffer, size_t length)
 {
     size_t done;
 
@@ -295,8 +167,8 @@ file_read(FILE *fp, uint64_t offset, void *buffer, size_t length)
     return QCOW2_OK;
 }
 
-static int
-file_write(FILE *fp, uint64_t offset, const void *buffer, size_t length)
+int
+qcow2_file_write(FILE *fp, uint64_t offset, const void *buffer, size_t length)
 {
     if (!length)
         return QCOW2_OK;
@@ -308,8 +180,8 @@ file_write(FILE *fp, uint64_t offset, const void *buffer, size_t length)
     return QCOW2_OK;
 }
 
-static int
-file_write_zeroes(FILE *fp, uint64_t offset, uint64_t length)
+int
+qcow2_file_write_zeroes(FILE *fp, uint64_t offset, uint64_t length)
 {
     static const uint8_t zeroes[4096] = { 0 };
 
@@ -331,25 +203,150 @@ file_write_zeroes(FILE *fp, uint64_t offset, uint64_t length)
     return QCOW2_OK;
 }
 
-static int
-q_write(qcow2_t *q, uint64_t offset, const void *buffer, size_t length)
+int
+qcow2_file_sync(FILE *fp)
 {
-    if (q->read_only)
-        return QCOW2_ERR_READ_ONLY;
-    return file_write(q->fp, offset, buffer, length);
+    if (fflush(fp) != 0)
+        return QCOW2_ERR_IO;
+#ifdef _WIN32
+    return (_commit(_fileno(fp)) == 0) ? QCOW2_OK : QCOW2_ERR_IO;
+#elif defined(__APPLE__)
+    /* fsync() on macOS leaves the data in the drive's cache. */
+    if (fcntl(fileno(fp), F_FULLFSYNC) == 0)
+        return QCOW2_OK;
+    return (fsync(fileno(fp)) == 0) ? QCOW2_OK : QCOW2_ERR_IO;
+#else
+    return (fsync(fileno(fp)) == 0) ? QCOW2_OK : QCOW2_ERR_IO;
+#endif
+}
+
+/* Returns the space of a freed range to the host file system where it can
+   do so without changing the file size; failures are harmless. */
+void
+qcow2_file_punch(FILE *fp, uint64_t offset, uint64_t length)
+{
+    if (fflush(fp) != 0)
+        return;
+#if defined(__linux__) && defined(FALLOC_FL_PUNCH_HOLE)
+    (void) fallocate(fileno(fp), FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE, (off_t) offset, (off_t) length);
+#elif defined(__APPLE__) && defined(F_PUNCHHOLE)
+    {
+        fpunchhole_t hole;
+
+        memset(&hole, 0, sizeof(hole));
+        hole.fp_offset = (off_t) offset;
+        hole.fp_length = (off_t) length;
+        (void) fcntl(fileno(fp), F_PUNCHHOLE, &hole);
+    }
+#else
+    (void) offset;
+    (void) length;
+#endif
+}
+
+int
+qcow2_file_truncate(FILE *fp, uint64_t length)
+{
+    if (fflush(fp) != 0)
+        return QCOW2_ERR_IO;
+#ifdef _WIN32
+    return (_chsize_s(_fileno(fp), (__int64) length) == 0) ? QCOW2_OK : QCOW2_ERR_IO;
+#else
+    return (ftruncate(fileno(fp), (off_t) length) == 0) ? QCOW2_OK : QCOW2_ERR_IO;
+#endif
 }
 
 static int
-q_flush(qcow2_t *q)
+q_write_fp(qcow2_t *q, FILE *fp, uint64_t offset, const void *buffer, size_t length)
 {
+    if (q->read_only)
+        return QCOW2_ERR_READ_ONLY;
+#ifdef IS_TEST
+    if (qcow2_test_writes_left == 0)
+        return QCOW2_ERR_IO;
+    if (qcow2_test_writes_left > 0)
+        qcow2_test_writes_left--;
+#endif
+    return qcow2_file_write(fp, offset, buffer, length);
+}
+
+int
+qcow2_q_write(qcow2_t *q, uint64_t offset, const void *buffer, size_t length)
+{
+    return q_write_fp(q, q->fp, offset, buffer, length);
+}
+
+int
+qcow2_q_flush(qcow2_t *q)
+{
+    if (q->data_fp && (fflush(q->data_fp) != 0))
+        return QCOW2_ERR_IO;
     return (fflush(q->fp) != 0) ? QCOW2_ERR_IO : QCOW2_OK;
+}
+
+/* Orders the steps of an allocating write on stable storage. */
+int
+qcow2_barrier(qcow2_t *q)
+{
+    int ret = QCOW2_OK;
+
+    if (!q->safe_writes)
+        return QCOW2_OK;
+    if (q->data_fp)
+        ret = qcow2_file_sync(q->data_fp);
+    if (ret == QCOW2_OK)
+        ret = qcow2_file_sync(q->fp);
+    return ret;
+}
+
+int
+qcow2_load_table(qcow2_t *q, uint64_t offset, uint64_t entries, uint64_t **table)
+{
+    const size_t bytes = (size_t) (entries ? entries : 1) * sizeof(uint64_t);
+    uint8_t     *raw   = (uint8_t *) malloc(bytes);
+    uint64_t    *t     = (uint64_t *) malloc(bytes);
+    int          ret;
+
+    if (!raw || !t) {
+        free(raw);
+        free(t);
+        return QCOW2_ERR_NO_MEMORY;
+    }
+
+    ret = qcow2_file_read(q->fp, offset, raw, (size_t) entries * 8);
+    for (uint64_t i = 0; i < entries; i++)
+        t[i] = qcow2_be64(raw + i * 8);
+    free(raw);
+
+    if (ret != QCOW2_OK) {
+        free(t);
+        return ret;
+    }
+    *table = t;
+    return QCOW2_OK;
+}
+
+/* Writes a table padded with zeroes to whole clusters. */
+int
+qcow2_write_table(qcow2_t *q, uint64_t offset, const uint64_t *table, uint64_t entries, uint64_t clusters)
+{
+    uint8_t *buf = (uint8_t *) calloc((size_t) (clusters ? clusters : 1), q->cluster_size);
+    int      ret;
+
+    if (!buf)
+        return QCOW2_ERR_NO_MEMORY;
+    for (uint64_t i = 0; i < entries; i++)
+        qcow2_put_be64(buf + i * 8, table[i]);
+    ret = qcow2_q_write(q, offset, buf, (size_t) (clusters * q->cluster_size));
+    free(buf);
+    return ret;
 }
 
 /* Metadata cluster cache. Entries are written through: the cached copy
    never holds anything that is not already in the file. */
 
-static void
-cache_free(qcow2_cache_t *c)
+void
+qcow2_cache_free(qcow2_cache_t *c)
 {
     for (int i = 0; i < QCOW2_CACHE_SLOTS; i++) {
         free(c->data[i]);
@@ -358,8 +355,15 @@ cache_free(qcow2_cache_t *c)
     }
 }
 
-static void
-cache_drop(qcow2_cache_t *c, uint64_t offset)
+void
+qcow2_cache_clear(qcow2_cache_t *c)
+{
+    for (int i = 0; i < QCOW2_CACHE_SLOTS; i++)
+        c->offset[i] = 0;
+}
+
+void
+qcow2_cache_drop(qcow2_cache_t *c, uint64_t offset)
 {
     for (int i = 0; i < QCOW2_CACHE_SLOTS; i++) {
         if (c->offset[i] == offset)
@@ -403,8 +407,8 @@ cache_victim(qcow2_t *q, qcow2_cache_t *c)
     return victim;
 }
 
-static int
-cache_get(qcow2_t *q, qcow2_cache_t *c, uint64_t offset, uint8_t **table)
+int
+qcow2_cache_get(qcow2_t *q, qcow2_cache_t *c, uint64_t offset, uint8_t **table)
 {
     int slot = cache_find(c, offset);
     int ret;
@@ -413,7 +417,7 @@ cache_get(qcow2_t *q, qcow2_cache_t *c, uint64_t offset, uint8_t **table)
         slot = cache_victim(q, c);
         if (slot < 0)
             return QCOW2_ERR_NO_MEMORY;
-        ret = file_read(q->fp, offset, c->data[slot], q->cluster_size);
+        ret = qcow2_file_read(q->fp, offset, c->data[slot], q->cluster_size);
         if (ret != QCOW2_OK)
             return ret;
         c->offset[slot] = offset;
@@ -430,7 +434,7 @@ cache_put(qcow2_t *q, qcow2_cache_t *c, uint64_t offset, const uint8_t *contents
 {
     int slot;
 
-    cache_drop(c, offset);
+    qcow2_cache_drop(c, offset);
     slot = cache_victim(q, c);
     if (slot < 0)
         return QCOW2_ERR_NO_MEMORY;
@@ -448,8 +452,8 @@ cache_put(qcow2_t *q, qcow2_cache_t *c, uint64_t offset, const uint8_t *contents
 
 /* Reference counts. */
 
-static uint64_t
-rb_get(const qcow2_t *q, const uint8_t *rb, uint64_t i)
+uint64_t
+qcow2_rb_get(const qcow2_t *q, const uint8_t *rb, uint64_t i)
 {
     switch (q->refcount_order) {
         case 0:
@@ -461,16 +465,16 @@ rb_get(const qcow2_t *q, const uint8_t *rb, uint64_t i)
         case 3:
             return rb[i];
         case 4:
-            return be16(rb + (i << 1));
+            return qcow2_be16(rb + (i << 1));
         case 5:
-            return be32(rb + (i << 2));
+            return qcow2_be32(rb + (i << 2));
         default:
-            return be64(rb + (i << 3));
+            return qcow2_be64(rb + (i << 3));
     }
 }
 
-static void
-rb_set(const qcow2_t *q, uint8_t *rb, uint64_t i, uint64_t value)
+void
+qcow2_rb_set(const qcow2_t *q, uint8_t *rb, uint64_t i, uint64_t value)
 {
     unsigned shift;
 
@@ -491,13 +495,13 @@ rb_set(const qcow2_t *q, uint8_t *rb, uint64_t i, uint64_t value)
             rb[i] = (uint8_t) value;
             break;
         case 4:
-            put_be16(rb + (i << 1), (uint16_t) value);
+            qcow2_put_be16(rb + (i << 1), (uint16_t) value);
             break;
         case 5:
-            put_be32(rb + (i << 2), (uint32_t) value);
+            qcow2_put_be32(rb + (i << 2), (uint32_t) value);
             break;
         default:
-            put_be64(rb + (i << 3), value);
+            qcow2_put_be64(rb + (i << 3), value);
             break;
     }
 }
@@ -515,8 +519,8 @@ rb_span(const qcow2_t *q, uint64_t i, size_t *byte, size_t *length)
     }
 }
 
-static int
-get_refcount(qcow2_t *q, uint64_t host, uint64_t *refcount)
+int
+qcow2_get_refcount(qcow2_t *q, uint64_t host, uint64_t *refcount)
 {
     const uint64_t cluster = host >> q->cluster_bits;
     const uint64_t rt_idx  = cluster >> q->rb_bits;
@@ -534,39 +538,79 @@ get_refcount(qcow2_t *q, uint64_t host, uint64_t *refcount)
     if (rb_off & (q->cluster_size - 1))
         return QCOW2_ERR_CORRUPT;
 
-    ret = cache_get(q, &q->rb_cache, rb_off, &rb);
+    ret = qcow2_cache_get(q, &q->rb_cache, rb_off, &rb);
     if (ret == QCOW2_OK)
-        *refcount = rb_get(q, rb, cluster & ((1ULL << q->rb_bits) - 1));
+        *refcount = qcow2_rb_get(q, rb, cluster & ((1ULL << q->rb_bits) - 1));
     return ret;
 }
 
-/* Finds count contiguous free clusters at or after the allocation offset.
-   Their reference counts are left at zero. */
+static int
+is_reserved(const qcow2_t *q, uint64_t offset)
+{
+    for (int i = 0; i < q->reserved_count; i++) {
+        if ((offset >= q->reserved_start[i]) && (offset < q->reserved_end[i]))
+            return 1;
+    }
+    return 0;
+}
+
+/* Finds count contiguous free clusters, the lowest that fit. Their
+   reference counts are left at zero; the range stays reserved, so that
+   nested allocations (refcount blocks) skip it, until unreserve(). */
 static int
 reserve_clusters(qcow2_t *q, uint64_t count, uint64_t *offset)
 {
-    const uint64_t cs    = q->cluster_size;
-    uint64_t       start = q->alloc_offset;
-    uint64_t       i     = 0;
+    const uint64_t cs         = q->cluster_size;
+    uint64_t       start      = q->free_hint;
+    uint64_t       first_free = 0;
+    uint64_t       i          = 0;
     uint64_t       refcount;
     int            ret;
 
+    if (q->reserved_count >= QCOW2_MAX_RESERVED)
+        return QCOW2_ERR_CORRUPT;
+
     while (i < count) {
-        if (start + (i + 1) * cs > QCOW2_MAX_HOST_OFFSET)
+        const uint64_t at = start + i * cs;
+
+        if (at + cs > QCOW2_MAX_HOST_OFFSET)
             return QCOW2_ERR_TOO_LARGE;
-        ret = get_refcount(q, start + i * cs, &refcount);
+        ret = qcow2_get_refcount(q, at, &refcount);
         if (ret != QCOW2_OK)
             return ret;
-        if (refcount) {
-            start += (i + 1) * cs;
-            i = 0;
-        } else
+        if (refcount || is_reserved(q, at)) {
+            start = at + cs;
+            i     = 0;
+        } else {
+            if (!first_free)
+                first_free = at;
             i++;
+        }
     }
 
-    q->alloc_offset = start + count * cs;
-    *offset         = start;
+    if (first_free == start)
+        q->free_hint = start + count * cs;
+    else if (first_free)
+        q->free_hint = first_free;
+
+    q->reserved_start[q->reserved_count] = start;
+    q->reserved_end[q->reserved_count]   = start + count * cs;
+    q->reserved_count++;
+    *offset = start;
     return QCOW2_OK;
+}
+
+static void
+unreserve(qcow2_t *q, uint64_t offset)
+{
+    for (int i = q->reserved_count - 1; i >= 0; i--) {
+        if (q->reserved_start[i] == offset) {
+            q->reserved_start[i] = q->reserved_start[q->reserved_count - 1];
+            q->reserved_end[i]   = q->reserved_end[q->reserved_count - 1];
+            q->reserved_count--;
+            return;
+        }
+    }
 }
 
 static int
@@ -574,14 +618,27 @@ write_rt_entry(qcow2_t *q, uint64_t idx)
 {
     uint8_t entry[8];
 
-    put_be64(entry, q->rt[idx]);
-    return q_write(q, q->rt_offset + idx * 8, entry, sizeof(entry));
+    qcow2_put_be64(entry, q->rt[idx]);
+    return qcow2_q_write(q, q->rt_offset + idx * 8, entry, sizeof(entry));
 }
 
 static int grow_refcount_table(qcow2_t *q, uint64_t min_index);
 
-static int
-update_refcount(qcow2_t *q, uint64_t host, int delta)
+/* A cluster whose last reference went away. */
+static void
+cluster_freed(qcow2_t *q, uint64_t host)
+{
+    qcow2_cache_drop(&q->l2_cache, host);
+    qcow2_cache_drop(&q->rb_cache, host);
+    if (host < q->free_hint)
+        q->free_hint = host;
+    if (q->comp_next && ((q->comp_next & ~((uint64_t) q->cluster_size - 1)) == host))
+        q->comp_next = 0;
+    qcow2_file_punch(q->fp, host, q->cluster_size);
+}
+
+int
+qcow2_update_refcount(qcow2_t *q, uint64_t host, int delta)
 {
     const uint64_t cluster = host >> q->cluster_bits;
     const uint64_t rt_idx  = cluster >> q->rb_bits;
@@ -593,6 +650,8 @@ update_refcount(qcow2_t *q, uint64_t host, int delta)
     size_t         length;
     int            ret = QCOW2_OK;
 
+    if (!host && (delta < 0))
+        return QCOW2_ERR_CORRUPT; /* The header is never freed. */
     if (++q->rc_depth > QCOW2_MAX_REFCOUNT_DEPTH) {
         ret = QCOW2_ERR_CORRUPT;
         goto out;
@@ -624,26 +683,30 @@ update_refcount(qcow2_t *q, uint64_t host, int delta)
         }
 
         ret = reserve_clusters(q, 1, &new_rb);
-        if (ret == QCOW2_OK)
-            ret = cache_put(q, &q->rb_cache, new_rb, NULL, &rb);
         if (ret != QCOW2_OK)
             goto out;
+        ret = cache_put(q, &q->rb_cache, new_rb, NULL, &rb);
+        if (ret != QCOW2_OK) {
+            unreserve(q, new_rb);
+            goto out;
+        }
 
         /* A refcount block that covers itself counts itself before it is
            linked; otherwise it is counted in the block that covers it. */
         self = (((new_rb >> q->cluster_bits) >> q->rb_bits) == rt_idx);
         if (self)
-            rb_set(q, rb, (new_rb >> q->cluster_bits) & mask, 1);
-        ret = q_write(q, new_rb, rb, q->cluster_size);
+            qcow2_rb_set(q, rb, (new_rb >> q->cluster_bits) & mask, 1);
+        ret = qcow2_q_write(q, new_rb, rb, q->cluster_size);
         if (ret != QCOW2_OK) {
-            cache_drop(&q->rb_cache, new_rb);
+            qcow2_cache_drop(&q->rb_cache, new_rb);
+            unreserve(q, new_rb);
             goto out;
         }
-        if (!self) {
-            ret = update_refcount(q, new_rb, 1);
-            if (ret != QCOW2_OK)
-                goto out;
-        }
+        if (!self)
+            ret = qcow2_update_refcount(q, new_rb, 1);
+        unreserve(q, new_rb);
+        if (ret != QCOW2_OK)
+            goto out;
 
         rb_off = q->rt[rt_idx] & REFT_OFFSET_MASK;
         if (!rb_off) {
@@ -655,11 +718,11 @@ update_refcount(qcow2_t *q, uint64_t host, int delta)
         }
     }
 
-    ret = cache_get(q, &q->rb_cache, rb_off, &rb);
+    ret = qcow2_cache_get(q, &q->rb_cache, rb_off, &rb);
     if (ret != QCOW2_OK)
         goto out;
 
-    refcount = rb_get(q, rb, cluster & mask);
+    refcount = qcow2_rb_get(q, rb, cluster & mask);
     if (delta < 0) {
         if (refcount < (uint64_t) -delta) {
             ret = QCOW2_ERR_CORRUPT;
@@ -670,34 +733,49 @@ update_refcount(qcow2_t *q, uint64_t host, int delta)
         goto out;
     }
 
-    rb_set(q, rb, cluster & mask, refcount + (uint64_t) (int64_t) delta);
+    qcow2_rb_set(q, rb, cluster & mask, refcount + (uint64_t) (int64_t) delta);
     rb_span(q, cluster & mask, &byte, &length);
-    ret = q_write(q, rb_off + byte, rb + byte, length);
+    ret = qcow2_q_write(q, rb_off + byte, rb + byte, length);
     if (ret != QCOW2_OK)
-        cache_drop(&q->rb_cache, rb_off);
+        qcow2_cache_drop(&q->rb_cache, rb_off);
+    else if ((delta < 0) && (refcount == (uint64_t) -delta))
+        cluster_freed(q, cluster << q->cluster_bits);
 
 out:
     q->rc_depth--;
     return ret;
 }
 
-static int
-alloc_clusters(qcow2_t *q, uint64_t count, uint64_t *offset)
+int
+qcow2_alloc_clusters(qcow2_t *q, uint64_t count, uint64_t *offset)
 {
     uint64_t start;
     int      ret = reserve_clusters(q, count, &start);
 
+    if (ret != QCOW2_OK)
+        return ret;
     for (uint64_t i = 0; (ret == QCOW2_OK) && (i < count); i++)
-        ret = update_refcount(q, start + i * q->cluster_size, 1);
+        ret = qcow2_update_refcount(q, start + i * q->cluster_size, 1);
+    unreserve(q, start);
 
     if (ret == QCOW2_OK)
         *offset = start;
     return ret;
 }
 
-/* Moves the refcount table to a larger one at the end of the file. The
-   header is switched to the new table only once the table and the
-   reference counts of its own clusters are written. */
+int
+qcow2_free_clusters(qcow2_t *q, uint64_t offset, uint64_t count)
+{
+    int ret = QCOW2_OK;
+
+    for (uint64_t i = 0; (ret == QCOW2_OK) && (i < count); i++)
+        ret = qcow2_update_refcount(q, offset + i * q->cluster_size, -1);
+    return ret;
+}
+
+/* Moves the refcount table to a larger one. The header is switched to the
+   new table only once the table and the reference counts of its own
+   clusters are written. */
 static int
 grow_refcount_table(qcow2_t *q, uint64_t min_index)
 {
@@ -706,12 +784,12 @@ grow_refcount_table(qcow2_t *q, uint64_t min_index)
     uint64_t       new_clusters;
     uint64_t       new_entries;
     uint64_t       new_off = 0;
+    uint64_t       end;
     uint64_t      *new_rt;
     uint64_t      *old_rt;
     uint64_t       old_off;
     uint64_t       old_entries;
     uint32_t       old_clusters;
-    uint8_t       *buf;
     uint8_t        hdr[12];
     int            ret;
 
@@ -719,21 +797,28 @@ grow_refcount_table(qcow2_t *q, uint64_t min_index)
         return QCOW2_ERR_CORRUPT;
 
     new_clusters = (uint64_t) q->rt_clusters + (q->rt_clusters >> 1) + 1;
-    if (new_clusters < div_round_up(min_index + 1, per_cluster))
-        new_clusters = div_round_up(min_index + 1, per_cluster);
+    if (new_clusters < qcow2_div_round_up(min_index + 1, per_cluster))
+        new_clusters = qcow2_div_round_up(min_index + 1, per_cluster);
 
+    /* The new table must also cover itself and the refcount blocks that
+       its own clusters may need; it is placed where the file ends. */
+    end = (uint64_t) qcow2_file_length(q->fp);
+    end = (end + cs - 1) & ~(cs - 1);
+    if (end < q->free_hint)
+        end = q->free_hint;
     for (int attempt = 0;; attempt++) {
         uint64_t last;
 
         if ((attempt > 64) || (new_clusters * cs > QCOW2_MAX_REFTABLE_BYTES))
             return QCOW2_ERR_TOO_LARGE;
 
-        /* The new table must also cover itself and the refcount blocks
-           that its own clusters may need. */
-        last = (q->alloc_offset >> q->cluster_bits) + new_clusters + (new_clusters >> q->rb_bits) + 2;
-        if ((last >> q->rb_bits) >= new_clusters * per_cluster) {
+        for (;;) {
+            last = (end >> q->cluster_bits) + new_clusters + (new_clusters >> q->rb_bits) + 2;
+            if ((last >> q->rb_bits) < new_clusters * per_cluster)
+                break;
             new_clusters++;
-            continue;
+            if (new_clusters * cs > QCOW2_MAX_REFTABLE_BYTES)
+                return QCOW2_ERR_TOO_LARGE;
         }
 
         ret = reserve_clusters(q, new_clusters, &new_off);
@@ -743,24 +828,21 @@ grow_refcount_table(qcow2_t *q, uint64_t min_index)
         last = (new_off >> q->cluster_bits) + new_clusters + (new_clusters >> q->rb_bits) + 2;
         if ((last >> q->rb_bits) < new_clusters * per_cluster)
             break;
+        unreserve(q, new_off);
         new_clusters++;
     }
 
     new_entries = new_clusters * per_cluster;
     new_rt      = (uint64_t *) calloc((size_t) new_entries, sizeof(uint64_t));
-    buf         = (uint8_t *) calloc((size_t) new_clusters, (size_t) cs);
-    if (!new_rt || !buf) {
-        free(new_rt);
-        free(buf);
+    if (!new_rt) {
+        unreserve(q, new_off);
         return QCOW2_ERR_NO_MEMORY;
     }
 
     memcpy(new_rt, q->rt, (size_t) q->rt_entries * sizeof(uint64_t));
-    for (uint64_t i = 0; i < q->rt_entries; i++)
-        put_be64(buf + i * 8, new_rt[i]);
-    ret = q_write(q, new_off, buf, (size_t) (new_clusters * cs));
-    free(buf);
+    ret = qcow2_write_table(q, new_off, new_rt, q->rt_entries, new_clusters);
     if (ret != QCOW2_OK) {
+        unreserve(q, new_off);
         free(new_rt);
         return ret;
     }
@@ -777,18 +859,21 @@ grow_refcount_table(qcow2_t *q, uint64_t min_index)
 
     q->growing_rt = 1;
     for (uint64_t i = 0; (ret == QCOW2_OK) && (i < new_clusters); i++)
-        ret = update_refcount(q, new_off + i * cs, 1);
+        ret = qcow2_update_refcount(q, new_off + i * cs, 1);
     q->growing_rt = 0;
+    unreserve(q, new_off);
 
     if (ret == QCOW2_OK)
-        ret = q_flush(q);
+        ret = qcow2_q_flush(q);
+    if (ret == QCOW2_OK)
+        ret = qcow2_barrier(q);
     if (ret == QCOW2_OK) {
-        put_be64(hdr, new_off);
-        put_be32(hdr + 8, (uint32_t) new_clusters);
-        ret = q_write(q, H_RT_OFFSET, hdr, sizeof(hdr));
+        qcow2_put_be64(hdr, new_off);
+        qcow2_put_be32(hdr + 8, (uint32_t) new_clusters);
+        ret = qcow2_q_write(q, H_RT_OFFSET, hdr, sizeof(hdr));
     }
     if (ret == QCOW2_OK)
-        ret = q_flush(q);
+        ret = qcow2_q_flush(q);
 
     if (ret != QCOW2_OK) {
         /* The header still names the old table. Clusters allocated for the
@@ -804,8 +889,29 @@ grow_refcount_table(qcow2_t *q, uint64_t min_index)
     free(old_rt);
     qcow2_log("QCOW2: refcount table moved to %016" PRIx64 ", %" PRIu64 " clusters\n", new_off, new_clusters);
 
-    for (uint32_t i = 0; (ret == QCOW2_OK) && (i < old_clusters); i++)
-        ret = update_refcount(q, old_off + (uint64_t) i * cs, -1);
+    return qcow2_free_clusters(q, old_off, old_clusters);
+}
+
+/* Marking corruption: a writable image in which a metadata violation was
+   found gets the corrupt bit and becomes read-only, so that later writes
+   cannot spread the damage. */
+int
+qcow2_check_corrupt(qcow2_t *q, int ret, const char *what)
+{
+    uint8_t field[8];
+
+    if ((ret != QCOW2_ERR_CORRUPT) || q->read_only)
+        return ret;
+
+    pclog("QCOW2: %s: corrupt metadata (%s); marking the image corrupt\n", q->path, what);
+    if (q->version >= 3) {
+        q->incompatible |= INCOMPAT_CORRUPT;
+        qcow2_put_be64(field, q->incompatible);
+        if (qcow2_q_write(q, H_INCOMPATIBLE, field, sizeof(field)) == QCOW2_OK)
+            (void) qcow2_q_flush(q);
+    }
+    q->read_only = 1;
+    q->ro_reason |= QCOW2_RO_CORRUPT;
     return ret;
 }
 
@@ -828,19 +934,95 @@ write_l1_entry(qcow2_t *q, uint64_t idx)
 {
     uint8_t entry[8];
 
-    put_be64(entry, q->l1[idx]);
-    return q_write(q, q->l1_offset + idx * 8, entry, sizeof(entry));
+    qcow2_put_be64(entry, q->l1[idx]);
+    return qcow2_q_write(q, q->l1_offset + idx * 8, entry, sizeof(entry));
+}
+
+int
+qcow2_write_l1(qcow2_t *q)
+{
+    return qcow2_write_table(q, q->l1_offset, q->l1, q->l1_size,
+                             qcow2_div_round_up((uint64_t) q->l1_size * 8, q->cluster_size));
+}
+
+int
+qcow2_l2_read_entry(const qcow2_t *q, const uint8_t *table, uint64_t idx, uint64_t *entry, uint64_t *bitmap)
+{
+    const uint8_t *p = table + idx * q->l2_entry_bytes;
+
+    *entry  = qcow2_be64(p);
+    *bitmap = q->extl2 ? qcow2_be64(p + 8) : 0;
+    return QCOW2_OK;
+}
+
+int
+qcow2_decode(const qcow2_t *q, uint64_t entry, uint64_t bitmap, qcow2_cluster_t *c)
+{
+    uint64_t offset;
+
+    memset(c, 0, sizeof(*c));
+    c->entry = entry;
+
+    if (entry & OFLAG_COMPRESSED) {
+        if (q->data_name || (q->extl2 && bitmap))
+            return QCOW2_ERR_CORRUPT;
+        c->compressed = 1;
+        return QCOW2_OK;
+    }
+
+    if (entry & (q->extl2 ? L2E_EXT_RESERVED : L2E_STD_RESERVED))
+        return QCOW2_ERR_CORRUPT;
+    offset = entry & L2E_OFFSET_MASK;
+    if (offset & (q->cluster_size - 1))
+        return QCOW2_ERR_CORRUPT;
+
+    c->host     = offset;
+    c->copied   = !!(entry & OFLAG_COPIED);
+    c->has_host = offset || (q->data_name && c->copied);
+
+    if (q->extl2) {
+        c->alloc = (uint32_t) bitmap;
+        c->zero  = (uint32_t) (bitmap >> 32);
+        if ((c->alloc & c->zero) || (c->alloc && !c->has_host))
+            return QCOW2_ERR_CORRUPT;
+    } else if (entry & OFLAG_ZERO) {
+        if (q->version < 3)
+            return QCOW2_ERR_CORRUPT;
+        c->zero = 1;
+    } else
+        c->alloc = c->has_host ? 1 : 0;
+
+    return QCOW2_OK;
+}
+
+static void
+encode(const qcow2_t *q, const qcow2_cluster_t *c, uint64_t *entry, uint64_t *bitmap)
+{
+    const uint64_t host = c->has_host ? (c->host | (c->copied ? OFLAG_COPIED : 0)) : 0;
+
+    *bitmap = 0;
+    if (q->extl2) {
+        *entry  = host;
+        *bitmap = c->alloc | ((uint64_t) c->zero << 32);
+    } else if (c->zero & 1)
+        *entry = OFLAG_ZERO | host;
+    else if (c->alloc & 1)
+        *entry = host;
+    else
+        *entry = 0;
 }
 
 static int
-lookup_l2_entry(qcow2_t *q, uint64_t guest, uint64_t *entry)
+lookup(qcow2_t *q, uint64_t guest, qcow2_cluster_t *c)
 {
     const uint64_t idx = l1_index(q, guest);
     uint64_t       l2_off;
+    uint64_t       entry;
+    uint64_t       bitmap;
     uint8_t       *table;
     int            ret;
 
-    *entry = 0;
+    memset(c, 0, sizeof(*c));
     if (idx >= q->l1_size)
         return QCOW2_OK;
 
@@ -850,42 +1032,45 @@ lookup_l2_entry(qcow2_t *q, uint64_t guest, uint64_t *entry)
     if (l2_off & (q->cluster_size - 1))
         return QCOW2_ERR_CORRUPT;
 
-    ret = cache_get(q, &q->l2_cache, l2_off, &table);
-    if (ret == QCOW2_OK)
-        *entry = be64(table + l2_index(q, guest) * 8);
+    ret = qcow2_cache_get(q, &q->l2_cache, l2_off, &table);
+    if (ret != QCOW2_OK)
+        return ret;
+    qcow2_l2_read_entry(q, table, l2_index(q, guest), &entry, &bitmap);
+    return qcow2_decode(q, entry, bitmap, c);
+}
+
+static int
+set_l2_raw(qcow2_t *q, uint64_t l2_off, uint64_t idx, uint64_t entry, uint64_t bitmap)
+{
+    uint8_t *table;
+    uint8_t *p;
+    int      ret = qcow2_cache_get(q, &q->l2_cache, l2_off, &table);
+
+    if (ret != QCOW2_OK)
+        return ret;
+
+    p = table + idx * q->l2_entry_bytes;
+    qcow2_put_be64(p, entry);
+    if (q->extl2)
+        qcow2_put_be64(p + 8, bitmap);
+    ret = qcow2_q_write(q, l2_off + idx * q->l2_entry_bytes, p, q->l2_entry_bytes);
+    if (ret != QCOW2_OK)
+        qcow2_cache_drop(&q->l2_cache, l2_off);
     return ret;
 }
 
 static int
-classify(const qcow2_t *q, uint64_t entry, int *type, uint64_t *host)
+set_l2_entry(qcow2_t *q, uint64_t l2_off, uint64_t idx, const qcow2_cluster_t *c)
 {
-    uint64_t offset;
+    uint64_t entry;
+    uint64_t bitmap;
 
-    *host = 0;
-    if (entry & OFLAG_COMPRESSED) {
-        *type = CL_COMPRESSED;
-        return QCOW2_OK;
-    }
-
-    if (entry & L2E_STD_RESERVED)
-        return QCOW2_ERR_CORRUPT;
-    offset = entry & L2E_OFFSET_MASK;
-    if (offset & (q->cluster_size - 1))
-        return QCOW2_ERR_CORRUPT;
-
-    if (entry & OFLAG_ZERO) {
-        if (q->version < 3)
-            return QCOW2_ERR_CORRUPT;
-        *type = offset ? CL_ZERO_ALLOC : CL_ZERO_PLAIN;
-    } else
-        *type = offset ? CL_NORMAL : CL_UNALLOCATED;
-
-    *host = offset;
-    return QCOW2_OK;
+    encode(q, c, &entry, &bitmap);
+    return set_l2_raw(q, l2_off, idx, entry, bitmap);
 }
 
-static void
-compressed_extent(const qcow2_t *q, uint64_t entry, uint64_t *offset, uint64_t *sectors)
+void
+qcow2_compressed_extent(const qcow2_t *q, uint64_t entry, uint64_t *offset, uint64_t *sectors)
 {
     const uint32_t shift = 62u - (q->cluster_bits - 8u);
 
@@ -965,12 +1150,12 @@ decompress_cluster(qcow2_t *q, uint64_t entry)
         return QCOW2_OK;
     q->decomp_valid = 0;
 
-    compressed_extent(q, entry, &offset, &sectors);
+    qcow2_compressed_extent(q, entry, &offset, &sectors);
     length = (size_t) (sectors * 512u - (offset & 511u));
     if ((offset < q->cluster_size) || (offset + length > QCOW2_MAX_HOST_OFFSET))
         return QCOW2_ERR_CORRUPT;
 
-    ret = file_read(q->fp, offset, q->comp_buf, length);
+    ret = qcow2_file_read(q->fp, offset, q->comp_buf, length);
     if (ret != QCOW2_OK)
         return ret;
 
@@ -983,71 +1168,176 @@ decompress_cluster(qcow2_t *q, uint64_t entry)
 }
 
 /* Releases the host clusters that a compressed cluster occupies. */
-static int
-free_compressed(qcow2_t *q, uint64_t entry)
+int
+qcow2_free_compressed(qcow2_t *q, uint64_t entry)
 {
     uint64_t offset;
     uint64_t sectors;
     uint64_t end;
     int      ret = QCOW2_OK;
 
-    compressed_extent(q, entry, &offset, &sectors);
+    qcow2_compressed_extent(q, entry, &offset, &sectors);
     offset &= ~511ULL;
     end             = offset + sectors * 512u;
     q->decomp_valid = 0;
 
     for (uint64_t c = offset & ~((uint64_t) q->cluster_size - 1); (ret == QCOW2_OK) && (c < end); c += q->cluster_size)
-        ret = update_refcount(q, c, -1);
+        ret = qcow2_update_refcount(q, c, -1);
     return ret;
 }
 
+/* Drops the reference a standard cluster holds on its host cluster.
+   Clusters in an external data file are not reference counted. */
+static int
+release_host(qcow2_t *q, const qcow2_cluster_t *c)
+{
+    if (c->compressed)
+        return qcow2_free_compressed(q, c->entry);
+    if (c->has_host && !q->data_name)
+        return qcow2_update_refcount(q, c->host, -1);
+    return QCOW2_OK;
+}
+
+/* Guest data in host clusters: in the image or in its data file, and
+   encrypted when the image is. */
+
+static FILE *
+data_fp(const qcow2_t *q)
+{
+    return q->data_fp ? q->data_fp : q->fp;
+}
+
 static uint64_t
-backing_size(const qcow2_t *q)
+iv_sector(const qcow2_t *q, uint64_t host, uint64_t guest)
+{
+    /* LUKS uses the host sector, the legacy method the guest sector. */
+    return ((q->crypt_method == CRYPT_LUKS) ? host : guest) / QCOW2_CRYPTO_SECTOR;
+}
+
+static int
+data_read(qcow2_t *q, uint64_t host, uint64_t guest, uint8_t *buffer, size_t length)
+{
+    uint8_t sector[QCOW2_CRYPTO_SECTOR];
+    int     ret;
+
+    if (!q->crypto)
+        return qcow2_file_read(data_fp(q), host, buffer, length);
+
+    if (!(host & 511u) && !(length & 511u)) {
+        ret = qcow2_file_read(data_fp(q), host, buffer, length);
+        if (ret == QCOW2_OK)
+            qcow2_crypto_decrypt(q->crypto, iv_sector(q, host, guest), buffer, length / QCOW2_CRYPTO_SECTOR);
+        return ret;
+    }
+
+    while (length) {
+        const uint64_t head = host & 511u;
+        const size_t   n    = ((512u - head) < length) ? (size_t) (512u - head) : length;
+
+        ret = qcow2_file_read(data_fp(q), host - head, sector, sizeof(sector));
+        if (ret != QCOW2_OK)
+            return ret;
+        qcow2_crypto_decrypt(q->crypto, iv_sector(q, host - head, guest - head), sector, 1);
+        memcpy(buffer, sector + head, n);
+        buffer += n;
+        host += n;
+        guest += n;
+        length -= n;
+    }
+    return QCOW2_OK;
+}
+
+/* data NULL writes zeroes. */
+static int
+data_write(qcow2_t *q, uint64_t host, uint64_t guest, const uint8_t *data, size_t length)
+{
+    uint8_t sector[QCOW2_CRYPTO_SECTOR];
+    int     ret = QCOW2_OK;
+
+    if (!data)
+        data = q->zero_buf;
+
+    if (!q->crypto)
+        return q_write_fp(q, data_fp(q), host, data, length);
+
+    while ((ret == QCOW2_OK) && length) {
+        const uint64_t head = host & 511u;
+
+        if (!head && (length >= 512u)) {
+            /* Whole sectors, a cluster at most at a time. */
+            size_t n = (length < q->cluster_size) ? length : q->cluster_size;
+
+            n &= ~(size_t) 511u;
+            memcpy(q->crypt_buf, data, n);
+            qcow2_crypto_encrypt(q->crypto, iv_sector(q, host, guest), q->crypt_buf, n / QCOW2_CRYPTO_SECTOR);
+            ret = q_write_fp(q, data_fp(q), host, q->crypt_buf, n);
+            data += n;
+            host += n;
+            guest += n;
+            length -= n;
+        } else {
+            /* Part of a sector: read, patch and rewrite it. */
+            const size_t n = ((512u - head) < length) ? (size_t) (512u - head) : length;
+
+            ret = data_read(q, host - head, guest - head, sector, sizeof(sector));
+            if (ret != QCOW2_OK)
+                break;
+            memcpy(sector + head, data, n);
+            qcow2_crypto_encrypt(q->crypto, iv_sector(q, host - head, guest - head), sector, 1);
+            ret = q_write_fp(q, data_fp(q), host - head, sector, sizeof(sector));
+            data += n;
+            host += n;
+            guest += n;
+            length -= n;
+        }
+    }
+    return ret;
+}
+
+uint64_t
+qcow2_backing_size(const qcow2_t *q)
 {
     switch (q->backing_type) {
         case BACKING_QCOW2:
             return q->backing->size;
         case BACKING_RAW:
+        case BACKING_VHD:
             return q->backing_size;
         default:
             return 0;
     }
 }
 
+/* Reads bytes [from, to) of a standard cluster as the guest sees them. */
 static int
-read_backing(qcow2_t *q, uint64_t guest, uint8_t *buffer, size_t length)
+read_cluster_part(qcow2_t *q, const qcow2_cluster_t *c, uint64_t cluster_guest, uint64_t from, uint64_t to, uint8_t *buffer)
 {
-    const uint64_t size  = backing_size(q);
-    size_t         avail = 0;
-    int            ret   = QCOW2_OK;
+    int ret = QCOW2_OK;
 
-    if (guest < size)
-        avail = ((size - guest) < length) ? (size_t) (size - guest) : length;
+    while ((ret == QCOW2_OK) && (from < to)) {
+        const uint32_t sc  = (uint32_t) (from >> q->sc_bits);
+        const uint32_t bit = 1u << sc;
+        uint64_t       end = (uint64_t) (sc + 1) << q->sc_bits;
+        size_t         n;
 
-    if (avail) {
-        if (q->backing_type == BACKING_QCOW2)
-            ret = qcow2_read(q->backing, guest, buffer, avail);
+        /* Extend over following subclusters of the same kind. */
+        while ((end < to) && (((c->alloc >> (end >> q->sc_bits)) & 1) == !!(c->alloc & bit))
+               && (((c->zero >> (end >> q->sc_bits)) & 1) == !!(c->zero & bit)))
+            end += (uint64_t) 1 << q->sc_bits;
+        if (end > to)
+            end = to;
+        n = (size_t) (end - from);
+
+        if (c->alloc & bit)
+            ret = data_read(q, c->host + from, cluster_guest + from, buffer, n);
+        else if (c->zero & bit)
+            memset(buffer, 0, n);
         else
-            ret = file_read(q->backing_fp, guest, buffer, avail);
+            ret = qcow2_backing_read(q, cluster_guest + from, buffer, n);
+
+        buffer += n;
+        from = end;
     }
-    if (ret == QCOW2_OK)
-        memset(buffer + avail, 0, length - avail);
-    return ret;
-}
-
-static int
-set_l2_entry(qcow2_t *q, uint64_t l2_off, uint64_t idx, uint64_t value)
-{
-    uint8_t *table;
-    int      ret = cache_get(q, &q->l2_cache, l2_off, &table);
-
-    if (ret != QCOW2_OK)
-        return ret;
-
-    put_be64(table + idx * 8, value);
-    ret = q_write(q, l2_off + idx * 8, table + idx * 8, 8);
-    if (ret != QCOW2_OK)
-        cache_drop(&q->l2_cache, l2_off);
     return ret;
 }
 
@@ -1076,7 +1366,7 @@ prepare_l2(qcow2_t *q, uint64_t guest, uint64_t *l2_off)
             return QCOW2_OK;
         }
 
-        ret = get_refcount(q, old, &refcount);
+        ret = qcow2_get_refcount(q, old, &refcount);
         if (ret != QCOW2_OK)
             return ret;
         if (!refcount)
@@ -1087,18 +1377,20 @@ prepare_l2(qcow2_t *q, uint64_t guest, uint64_t *l2_off)
             return write_l1_entry(q, idx);
         }
 
-        ret = cache_get(q, &q->l2_cache, old, &table);
+        ret = qcow2_cache_get(q, &q->l2_cache, old, &table);
         if (ret != QCOW2_OK)
             return ret;
         memcpy(q->cow_buf, table, q->cluster_size);
     } else
         memset(q->cow_buf, 0, q->cluster_size);
 
-    ret = alloc_clusters(q, 1, &new_off);
+    ret = qcow2_alloc_clusters(q, 1, &new_off);
     if (ret == QCOW2_OK)
-        ret = q_write(q, new_off, q->cow_buf, q->cluster_size);
+        ret = qcow2_q_write(q, new_off, q->cow_buf, q->cluster_size);
     if (ret == QCOW2_OK)
         ret = cache_put(q, &q->l2_cache, new_off, q->cow_buf, NULL);
+    if (ret == QCOW2_OK)
+        ret = qcow2_barrier(q);
     if (ret != QCOW2_OK)
         return ret;
 
@@ -1108,47 +1400,98 @@ prepare_l2(qcow2_t *q, uint64_t guest, uint64_t *l2_off)
         return ret;
 
     if (old) {
-        cache_drop(&q->l2_cache, old);
-        ret = update_refcount(q, old, -1);
+        qcow2_cache_drop(&q->l2_cache, old);
+        ret = qcow2_update_refcount(q, old, -1);
     }
 
     *l2_off = new_off;
     return ret;
 }
 
+static uint32_t
+sc_mask(uint32_t first, uint32_t last)
+{
+    return (uint32_t) ((((uint64_t) 2 << last) - 1) & ~(((uint64_t) 1 << first) - 1));
+}
+
+/* Writes length bytes at guest, within one cluster; data NULL writes
+   zeroes. Allocates only the subclusters the write touches. */
 static int
 write_cluster(qcow2_t *q, uint64_t guest, const uint8_t *data, size_t length)
 {
-    const uint64_t cs       = q->cluster_size;
-    const uint64_t in       = guest & (cs - 1);
-    const uint64_t idx      = l2_index(q, guest);
-    const uint8_t *src      = data;
-    int            in_place = 0;
-    uint64_t       l2_off;
-    uint64_t       entry;
-    uint64_t       host;
-    uint64_t       refcount;
-    uint64_t       new_host;
-    uint8_t       *table;
-    int            type;
-    int            ret;
+    const uint64_t  cs       = q->cluster_size;
+    const uint64_t  in       = guest & (cs - 1);
+    const uint64_t  cg       = guest - in;
+    const uint64_t  idx      = l2_index(q, guest);
+    const uint32_t  s0       = (uint32_t) (in >> q->sc_bits);
+    const uint32_t  s1       = (uint32_t) ((in + length - 1) >> q->sc_bits);
+    const uint32_t  touched  = sc_mask(s0, s1);
+    const uint64_t  rs       = (uint64_t) s0 << q->sc_bits;
+    const uint64_t  re       = (uint64_t) (s1 + 1) << q->sc_bits;
+    int             in_place = 0;
+    uint64_t        host;
+    uint64_t        l2_off;
+    uint64_t        entry;
+    uint64_t        bitmap;
+    uint64_t        refcount;
+    uint64_t        from;
+    uint64_t        to;
+    uint8_t        *table;
+    qcow2_cluster_t c;
+    qcow2_cluster_t nc;
+    int             ret;
 
     ret = prepare_l2(q, guest, &l2_off);
     if (ret == QCOW2_OK)
-        ret = cache_get(q, &q->l2_cache, l2_off, &table);
+        ret = qcow2_cache_get(q, &q->l2_cache, l2_off, &table);
+    if (ret != QCOW2_OK)
+        return ret;
+    qcow2_l2_read_entry(q, table, idx, &entry, &bitmap);
+    ret = qcow2_decode(q, entry, bitmap, &c);
     if (ret != QCOW2_OK)
         return ret;
 
-    entry = be64(table + idx * 8);
-    ret   = classify(q, entry, &type, &host);
-    if (ret != QCOW2_OK)
-        return ret;
+    if (c.compressed) {
+        /* Decompress, merge, and store the whole cluster uncompressed. */
+        ret = decompress_cluster(q, entry);
+        if (ret != QCOW2_OK)
+            return ret;
+        memcpy(q->cow_buf, q->decomp_buf, (size_t) cs);
+        if (data)
+            memcpy(q->cow_buf + in, data, length);
+        else
+            memset(q->cow_buf + in, 0, length);
 
-    if ((type == CL_NORMAL) || (type == CL_ZERO_ALLOC)) {
-        if (entry & OFLAG_COPIED)
+        memset(&nc, 0, sizeof(nc));
+        ret = qcow2_alloc_clusters(q, 1, &nc.host);
+        if (ret == QCOW2_OK)
+            ret = qcow2_barrier(q);
+        if (ret == QCOW2_OK)
+            ret = data_write(q, nc.host, cg, q->cow_buf, (size_t) cs);
+        if (ret == QCOW2_OK)
+            ret = qcow2_barrier(q);
+        if (ret != QCOW2_OK)
+            return ret;
+        nc.has_host = 1;
+        nc.copied   = 1;
+        nc.alloc    = q->sc_full;
+        ret         = set_l2_entry(q, l2_off, idx, &nc);
+        if (ret == QCOW2_OK)
+            ret = qcow2_free_compressed(q, entry);
+        return ret;
+    }
+
+    host = c.host;
+    if (q->data_name) {
+        /* Data files are not reference counted; guest offset = host offset. */
+        in_place = 1;
+        if (!c.has_host)
+            host = cg;
+    } else if (c.has_host) {
+        if (c.copied)
             in_place = 1;
         else {
-            ret = get_refcount(q, host, &refcount);
+            ret = qcow2_get_refcount(q, host, &refcount);
             if (ret != QCOW2_OK)
                 return ret;
             if (!refcount)
@@ -1157,58 +1500,76 @@ write_cluster(qcow2_t *q, uint64_t guest, const uint8_t *data, size_t length)
         }
     }
 
-    if (in_place && (type == CL_NORMAL)) {
-        ret = q_write(q, host + in, data, length);
-        if ((ret == QCOW2_OK) && !(entry & OFLAG_COPIED))
-            ret = set_l2_entry(q, l2_off, idx, host | OFLAG_COPIED);
-        return ret;
-    }
+    nc          = c;
+    nc.has_host = 1;
+    nc.copied   = 1;
+    nc.alloc |= touched;
+    nc.zero &= ~touched;
 
-    /* The whole cluster is written: fill in the part outside the request. */
-    if (length < cs) {
-        switch (type) {
-            case CL_UNALLOCATED:
-                ret = read_backing(q, guest - in, q->cow_buf, (size_t) cs);
-                break;
-            case CL_NORMAL:
-                ret = file_read(q->fp, host, q->cow_buf, (size_t) cs);
-                break;
-            case CL_COMPRESSED:
-                ret = decompress_cluster(q, entry);
-                if (ret == QCOW2_OK)
-                    memcpy(q->cow_buf, q->decomp_buf, (size_t) cs);
-                break;
-            default:
-                memset(q->cow_buf, 0, (size_t) cs);
-                break;
+    if (in_place) {
+        uint64_t new_entry;
+        uint64_t new_bitmap;
+
+        nc.host = host;
+        if (!(touched & ~c.alloc))
+            ret = data_write(q, host + in, guest, data, length);
+        else {
+            /* Fill the touched subclusters around the request from what
+               they read as now (zeroes, the backing file). */
+            ret = read_cluster_part(q, &c, cg, rs, in, q->cow_buf + rs);
+            if (ret == QCOW2_OK)
+                ret = read_cluster_part(q, &c, cg, in + length, re, q->cow_buf + in + length);
+            if (ret != QCOW2_OK)
+                return ret;
+            if (data)
+                memcpy(q->cow_buf + in, data, length);
+            else
+                memset(q->cow_buf + in, 0, length);
+            ret = data_write(q, host + rs, cg + rs, q->cow_buf + rs, (size_t) (re - rs));
         }
         if (ret != QCOW2_OK)
             return ret;
-        memcpy(q->cow_buf + in, data, length);
-        src = q->cow_buf;
-    }
 
-    if (in_place) {
-        /* An allocated zero cluster keeps its host cluster. */
-        ret = q_write(q, host, src, (size_t) cs);
+        encode(q, &nc, &new_entry, &new_bitmap);
+        if ((new_entry == entry) && (new_bitmap == bitmap))
+            return QCOW2_OK;
+        ret = qcow2_barrier(q);
         if (ret == QCOW2_OK)
-            ret = set_l2_entry(q, l2_off, idx, host | OFLAG_COPIED);
+            ret = set_l2_raw(q, l2_off, idx, new_entry, new_bitmap);
         return ret;
     }
 
-    ret = alloc_clusters(q, 1, &new_host);
+    /* A new host cluster. A shared one is copied whole, keeping its other
+       subclusters; otherwise only the touched subclusters are written. */
+    if (c.has_host) {
+        from = 0;
+        to   = cs;
+    } else {
+        from = rs;
+        to   = re;
+    }
+    ret = read_cluster_part(q, &c, cg, from, in, q->cow_buf + from);
     if (ret == QCOW2_OK)
-        ret = q_write(q, new_host, src, (size_t) cs);
-    if (ret == QCOW2_OK)
-        ret = set_l2_entry(q, l2_off, idx, new_host | OFLAG_COPIED);
+        ret = read_cluster_part(q, &c, cg, in + length, to, q->cow_buf + in + length);
     if (ret != QCOW2_OK)
         return ret;
+    if (data)
+        memcpy(q->cow_buf + in, data, length);
+    else
+        memset(q->cow_buf + in, 0, length);
 
-    if (type == CL_COMPRESSED)
-        return free_compressed(q, entry);
-    if ((type == CL_NORMAL) || (type == CL_ZERO_ALLOC))
-        return update_refcount(q, host, -1);
-    return QCOW2_OK;
+    ret = qcow2_alloc_clusters(q, 1, &nc.host);
+    if (ret == QCOW2_OK)
+        ret = qcow2_barrier(q);
+    if (ret == QCOW2_OK)
+        ret = data_write(q, nc.host + from, cg + from, q->cow_buf + from, (size_t) (to - from));
+    if (ret == QCOW2_OK)
+        ret = qcow2_barrier(q);
+    if (ret == QCOW2_OK)
+        ret = set_l2_entry(q, l2_off, idx, &nc);
+    if ((ret == QCOW2_OK) && c.has_host)
+        ret = qcow2_update_refcount(q, c.host, -1);
+    return ret;
 }
 
 static int
@@ -1218,57 +1579,40 @@ check_range(const qcow2_t *q, uint64_t offset, uint64_t length)
 }
 
 int
-qcow2_read(qcow2_t *q, uint64_t offset, void *buffer, size_t length)
+qcow2_read_raw(qcow2_t *q, uint64_t offset, void *buffer, size_t length)
 {
-    const uint64_t cs = q ? q->cluster_size : 0;
+    const uint64_t cs = q->cluster_size;
     uint8_t       *p  = (uint8_t *) buffer;
     int            ret;
 
-    if (!q || (!buffer && length))
-        return QCOW2_ERR_INVALID_PARAM;
     ret = check_range(q, offset, length);
-
     while ((ret == QCOW2_OK) && length) {
-        const uint64_t in    = offset & (cs - 1);
-        size_t         chunk = ((cs - in) < length) ? (size_t) (cs - in) : length;
-        uint64_t       entry;
-        uint64_t       host;
-        int            type;
+        const uint64_t  in    = offset & (cs - 1);
+        size_t          chunk = ((cs - in) < length) ? (size_t) (cs - in) : length;
+        qcow2_cluster_t c;
 
-        ret = lookup_l2_entry(q, offset, &entry);
-        if (ret == QCOW2_OK)
-            ret = classify(q, entry, &type, &host);
+        ret = lookup(q, offset, &c);
         if (ret != QCOW2_OK)
             break;
 
-        switch (type) {
-            case CL_UNALLOCATED:
-                ret = read_backing(q, offset, p, chunk);
-                break;
-            case CL_ZERO_PLAIN:
-            case CL_ZERO_ALLOC:
-                memset(p, 0, chunk);
-                break;
-            case CL_NORMAL:
-                /* Read runs of contiguous host clusters at once. */
-                while (chunk < length) {
-                    const size_t next = ((length - chunk) < cs) ? (length - chunk) : (size_t) cs;
-                    uint64_t     next_entry;
-                    uint64_t     next_host;
-                    int          next_type;
+        if (c.compressed) {
+            ret = decompress_cluster(q, c.entry);
+            if (ret == QCOW2_OK)
+                memcpy(p, q->decomp_buf + in, chunk);
+        } else if ((c.alloc == q->sc_full) && (chunk == cs - in)) {
+            /* Read runs of contiguous, fully allocated clusters at once. */
+            while (chunk < length) {
+                const size_t    next = ((length - chunk) < cs) ? (length - chunk) : (size_t) cs;
+                qcow2_cluster_t n;
 
-                    if ((lookup_l2_entry(q, offset + chunk, &next_entry) != QCOW2_OK) || (classify(q, next_entry, &next_type, &next_host) != QCOW2_OK) || (next_type != CL_NORMAL) || (next_host != host + in + chunk))
-                        break;
-                    chunk += next;
-                }
-                ret = file_read(q->fp, host + in, p, chunk);
-                break;
-            default:
-                ret = decompress_cluster(q, entry);
-                if (ret == QCOW2_OK)
-                    memcpy(p, q->decomp_buf + in, chunk);
-                break;
-        }
+                if ((lookup(q, offset + chunk, &n) != QCOW2_OK) || n.compressed || (n.alloc != q->sc_full)
+                    || (n.host != c.host + in + chunk))
+                    break;
+                chunk += next;
+            }
+            ret = data_read(q, c.host + in, offset, p, chunk);
+        } else
+            ret = read_cluster_part(q, &c, offset - in, in, in + chunk, p);
 
         p += chunk;
         offset += chunk;
@@ -1276,6 +1620,14 @@ qcow2_read(qcow2_t *q, uint64_t offset, void *buffer, size_t length)
     }
 
     return ret;
+}
+
+int
+qcow2_read(qcow2_t *q, uint64_t offset, void *buffer, size_t length)
+{
+    if (!q || (!buffer && length))
+        return QCOW2_ERR_INVALID_PARAM;
+    return qcow2_check_corrupt(q, qcow2_read_raw(q, offset, buffer, length), "while reading");
 }
 
 int
@@ -1289,6 +1641,8 @@ qcow2_write(qcow2_t *q, uint64_t offset, const void *buffer, size_t length)
     if (q->read_only)
         return QCOW2_ERR_READ_ONLY;
     ret = check_range(q, offset, length);
+    if (ret == QCOW2_OK)
+        qcow2_bitmaps_mark(q, offset, length);
 
     while ((ret == QCOW2_OK) && length) {
         const uint64_t in    = offset & ((uint64_t) q->cluster_size - 1);
@@ -1300,7 +1654,22 @@ qcow2_write(qcow2_t *q, uint64_t offset, const void *buffer, size_t length)
         length -= chunk;
     }
 
-    return ret;
+    return qcow2_check_corrupt(q, ret, "while writing");
+}
+
+/* Whether bytes [from, to) of a cluster already read as zeroes without
+   reading data. */
+static int
+reads_as_zero(const qcow2_t *q, const qcow2_cluster_t *c, uint64_t cluster_guest, uint64_t from, uint64_t to)
+{
+    const uint32_t mask = sc_mask((uint32_t) (from >> q->sc_bits), (uint32_t) ((to - 1) >> q->sc_bits));
+
+    if (c->compressed || (c->alloc & mask))
+        return 0;
+    if (!(mask & ~c->zero))
+        return 1;
+    /* The rest is unallocated: zeroes unless the backing file has data. */
+    return cluster_guest + from >= qcow2_backing_size(q);
 }
 
 int
@@ -1314,17 +1683,19 @@ qcow2_write_zeroes(qcow2_t *q, uint64_t offset, uint64_t length)
     if (q->read_only)
         return QCOW2_ERR_READ_ONLY;
     ret = check_range(q, offset, length);
+    if (ret == QCOW2_OK)
+        qcow2_bitmaps_mark(q, offset, length);
 
     while ((ret == QCOW2_OK) && length) {
-        const uint64_t cs    = q->cluster_size;
-        const uint64_t in    = offset & (cs - 1);
-        uint64_t       chunk = ((cs - in) < length) ? (cs - in) : length;
-        const uint64_t idx   = l1_index(q, offset);
-        uint64_t       entry;
-        uint64_t       host;
-        uint64_t       refcount;
-        uint64_t       l2_off;
-        int            type;
+        const uint64_t  cs    = q->cluster_size;
+        const uint64_t  in    = offset & (cs - 1);
+        uint64_t        chunk = ((cs - in) < length) ? (cs - in) : length;
+        const uint64_t  idx   = l1_index(q, offset);
+        const uint64_t  cg    = offset - in;
+        uint64_t        refcount;
+        uint64_t        l2_off;
+        qcow2_cluster_t c;
+        qcow2_cluster_t nc;
 
         /* Without a backing file, a missing L2 table already reads as zeroes. */
         if ((q->backing_type == BACKING_NONE) && (idx < q->l1_size) && !(q->l1[idx] & L1E_OFFSET_MASK)) {
@@ -1334,61 +1705,256 @@ qcow2_write_zeroes(qcow2_t *q, uint64_t offset, uint64_t length)
             goto next;
         }
 
-        ret = lookup_l2_entry(q, offset, &entry);
-        if (ret == QCOW2_OK)
-            ret = classify(q, entry, &type, &host);
+        ret = lookup(q, offset, &c);
         if (ret != QCOW2_OK)
             break;
-
-        if ((type == CL_ZERO_PLAIN) || (type == CL_ZERO_ALLOC) || ((type == CL_UNALLOCATED) && (offset >= backing_size(q))))
+        if (reads_as_zero(q, &c, cg, in, in + chunk))
             goto next;
 
-        if ((q->version >= 3) && (chunk == cs)) {
+        if ((q->version < 3) || q->data_raw || (c.compressed && (chunk < cs))) {
+            /* Version 2 has no zero flag; a raw data file must hold the
+               zeroes itself. */
+            ret = write_cluster(q, offset, NULL, (size_t) chunk);
+            goto next;
+        }
+
+        if (chunk == cs) {
             ret = prepare_l2(q, offset, &l2_off);
             if (ret != QCOW2_OK)
                 break;
 
-            switch (type) {
-                case CL_NORMAL:
-                    refcount = 1;
-                    if (!(entry & OFLAG_COPIED))
-                        ret = get_refcount(q, host, &refcount);
-                    if (ret != QCOW2_OK)
-                        break;
-                    if (refcount == 1)
-                        ret = set_l2_entry(q, l2_off, l2_index(q, offset), host | OFLAG_ZERO | OFLAG_COPIED);
-                    else {
-                        ret = set_l2_entry(q, l2_off, l2_index(q, offset), OFLAG_ZERO);
-                        if (ret == QCOW2_OK)
-                            ret = update_refcount(q, host, -1);
-                    }
+            memset(&nc, 0, sizeof(nc));
+            nc.zero = q->sc_full;
+            if (c.has_host && !c.compressed) {
+                /* A host cluster that is not shared stays attached for reuse. */
+                refcount = 1;
+                if (!c.copied && !q->data_name)
+                    ret = qcow2_get_refcount(q, c.host, &refcount);
+                if (ret != QCOW2_OK)
                     break;
-                case CL_COMPRESSED:
-                    ret = set_l2_entry(q, l2_off, l2_index(q, offset), OFLAG_ZERO);
-                    if (ret == QCOW2_OK)
-                        ret = free_compressed(q, entry);
-                    break;
-                default:
-                    ret = set_l2_entry(q, l2_off, l2_index(q, offset), OFLAG_ZERO);
-                    break;
-            }
-        } else {
-            if (!q->zero_buf) {
-                q->zero_buf = (uint8_t *) calloc(1, q->cluster_size);
-                if (!q->zero_buf) {
-                    ret = QCOW2_ERR_NO_MEMORY;
-                    break;
+                if (refcount == 1) {
+                    nc.has_host = 1;
+                    nc.host     = c.host;
+                    nc.copied   = 1;
                 }
             }
-            ret = write_cluster(q, offset, q->zero_buf, (size_t) chunk);
-        }
+            ret = set_l2_entry(q, l2_off, l2_index(q, offset), &nc);
+            if ((ret == QCOW2_OK) && !nc.has_host)
+                ret = release_host(q, &c);
+        } else if (q->extl2) {
+            /* Whole subclusters get the zero bit; partial ones zeroes. */
+            const uint64_t sc    = (uint64_t) 1 << q->sc_bits;
+            const uint64_t first = (in + sc - 1) & ~(sc - 1);
+            const uint64_t last  = (in + chunk) & ~(sc - 1);
+
+            if (first > in)
+                ret = write_cluster(q, offset, NULL, (size_t) (((first < in + chunk) ? first : in + chunk) - in));
+            if ((ret == QCOW2_OK) && (last > first) && (last < in + chunk))
+                ret = write_cluster(q, cg + last, NULL, (size_t) (in + chunk - last));
+            if ((ret == QCOW2_OK) && (last > first)) {
+                const uint32_t mask = sc_mask((uint32_t) (first >> q->sc_bits), (uint32_t) ((last >> q->sc_bits) - 1));
+
+                ret = prepare_l2(q, offset, &l2_off);
+                if (ret == QCOW2_OK)
+                    ret = lookup(q, offset, &nc);
+                if (ret == QCOW2_OK) {
+                    nc.alloc &= ~mask;
+                    nc.zero |= mask;
+                    ret = set_l2_entry(q, l2_off, l2_index(q, offset), &nc);
+                }
+            }
+        } else
+            ret = write_cluster(q, offset, NULL, (size_t) chunk);
 
 next:
         offset += chunk;
         length -= chunk;
     }
 
-    return ret;
+    return qcow2_check_corrupt(q, ret, "while zeroing");
+}
+
+int
+qcow2_discard(qcow2_t *q, uint64_t offset, uint64_t length)
+{
+    int ret;
+
+    if (!q)
+        return QCOW2_ERR_INVALID_PARAM;
+    if (q->read_only)
+        return QCOW2_ERR_READ_ONLY;
+    ret = check_range(q, offset, length);
+    if (ret == QCOW2_OK)
+        qcow2_bitmaps_mark(q, offset, length);
+
+    while ((ret == QCOW2_OK) && length) {
+        const uint64_t  cs      = q->cluster_size;
+        const uint64_t  in      = offset & (cs - 1);
+        const uint64_t  chunk   = ((cs - in) < length) ? (cs - in) : length;
+        const uint64_t  cg      = offset - in;
+        const uint64_t  sc      = (uint64_t) 1 << q->sc_bits;
+        const int       backing = (q->backing_type != BACKING_NONE);
+        uint64_t        first   = (in + sc - 1) & ~(sc - 1);
+        uint64_t        last    = (in + chunk) & ~(sc - 1);
+        uint32_t        mask;
+        uint64_t        l2_off;
+        qcow2_cluster_t c;
+        qcow2_cluster_t nc;
+
+        /* The last cluster of the image counts as whole up to its end. */
+        if (offset + chunk == q->size)
+            last = (in + chunk + sc - 1) & ~(sc - 1);
+        if ((last <= first) || ((q->version < 3) && backing))
+            goto next;
+        mask = sc_mask((uint32_t) (first >> q->sc_bits), (uint32_t) ((last >> q->sc_bits) - 1));
+
+        ret = lookup(q, offset, &c);
+        if (ret != QCOW2_OK)
+            break;
+        if (c.compressed && (mask != q->sc_full))
+            goto next;
+        if (!c.compressed && !(c.alloc & mask) && (backing ? !(mask & ~c.zero) : !(c.zero & mask)))
+            goto next;
+
+        if (q->data_raw) {
+            /* The data file must stay a valid raw image: zero it there. */
+            if (c.has_host)
+                ret = data_write(q, c.host + first, cg + first, NULL, (size_t) (last - first));
+            if ((ret == QCOW2_OK) && !q->crypto)
+                qcow2_file_punch(q->data_fp, c.host + first, last - first);
+            goto next;
+        }
+
+        ret = prepare_l2(q, offset, &l2_off);
+        if (ret != QCOW2_OK)
+            break;
+
+        nc = c;
+        if (c.compressed)
+            memset(&nc, 0, sizeof(nc));
+        nc.alloc &= ~mask;
+        if (backing)
+            nc.zero |= mask;
+        else
+            nc.zero &= ~mask;
+        if (!nc.alloc) {
+            nc.has_host = 0;
+            nc.copied   = 0;
+        }
+        ret = set_l2_entry(q, l2_off, l2_index(q, offset), &nc);
+        if ((ret == QCOW2_OK) && c.has_host && !nc.has_host) {
+            if (q->data_name)
+                qcow2_file_punch(q->data_fp, c.host, cs);
+            else
+                ret = release_host(q, &c);
+        } else if ((ret == QCOW2_OK) && c.compressed)
+            ret = release_host(q, &c);
+
+next:
+        offset += chunk;
+        length -= chunk;
+    }
+
+    return qcow2_check_corrupt(q, ret, "while discarding");
+}
+
+static int
+compress_cluster(qcow2_t *q, size_t *out_length)
+{
+    const size_t limit = q->cluster_size - 512u;
+
+    if (q->compression_type == COMPRESSION_ZSTD) {
+#ifdef QCOW2_HAVE_ZSTD
+        const size_t n = ZSTD_compress(q->comp_buf, limit, q->cow_buf, q->cluster_size, 3);
+
+        if (ZSTD_isError(n))
+            return 0;
+        *out_length = n;
+        return 1;
+#else
+        return 0;
+#endif
+    } else {
+        z_stream strm;
+        int      ok;
+
+        /* A 4 KiB window, as QEMU uses. */
+        memset(&strm, 0, sizeof(strm));
+        if (deflateInit2(&strm, Z_DEFAULT_COMPRESSION, Z_DEFLATED, -12, 9, Z_DEFAULT_STRATEGY) != Z_OK)
+            return 0;
+        strm.next_in   = q->cow_buf;
+        strm.avail_in  = q->cluster_size;
+        strm.next_out  = q->comp_buf;
+        strm.avail_out = (uInt) limit;
+        ok             = (deflate(&strm, Z_FINISH) == Z_STREAM_END);
+        *out_length    = limit - strm.avail_out;
+        deflateEnd(&strm);
+        return ok;
+    }
+}
+
+int
+qcow2_write_compressed(qcow2_t *q, uint64_t offset, const void *buffer, size_t length)
+{
+    const uint64_t  cs    = q ? q->cluster_size : 0;
+    const uint32_t  shift = q ? 62u - (q->cluster_bits - 8u) : 0;
+    uint64_t        place;
+    uint64_t        sectors;
+    uint64_t        l2_off;
+    size_t          out_length = 0;
+    qcow2_cluster_t c;
+    int             ret;
+
+    if (!q || !buffer)
+        return QCOW2_ERR_INVALID_PARAM;
+    if (q->read_only)
+        return QCOW2_ERR_READ_ONLY;
+    if ((offset & (cs - 1)) || !length || (length > cs) || ((length < cs) && (offset + length != q->size)))
+        return QCOW2_ERR_INVALID_PARAM;
+    ret = check_range(q, offset, length);
+    if (ret != QCOW2_OK)
+        return ret;
+    if (q->data_name)
+        return QCOW2_ERR_UNSUPPORTED; /* The format forbids compressed clusters there. */
+
+    /* QEMU stores compressed clusters of encrypted images unencrypted; keep
+       them encrypted by storing them normally. */
+    memset(q->cow_buf, 0, (size_t) cs);
+    memcpy(q->cow_buf, buffer, length);
+    if (q->crypto || !compress_cluster(q, &out_length))
+        return qcow2_write(q, offset, buffer, length);
+
+    qcow2_bitmaps_mark(q, offset, length);
+
+    /* Extents are packed byte by byte after the previous one when it fits
+       in the same cluster; each host cluster an extent touches holds one
+       reference for it. */
+    if (q->comp_next && ((q->comp_next & ~(cs - 1)) == ((q->comp_next + out_length - 1) & ~(cs - 1)))) {
+        place = q->comp_next;
+        ret   = qcow2_update_refcount(q, place & ~(cs - 1), 1);
+    } else
+        ret = qcow2_alloc_clusters(q, qcow2_div_round_up(out_length, cs), &place);
+    if (ret == QCOW2_OK)
+        ret = qcow2_barrier(q);
+    if (ret == QCOW2_OK)
+        ret = qcow2_q_write(q, place, q->comp_buf, out_length);
+    if (ret == QCOW2_OK)
+        ret = qcow2_barrier(q);
+    if (ret != QCOW2_OK)
+        return qcow2_check_corrupt(q, ret, "while writing a compressed cluster");
+    q->comp_next = ((place + out_length) & (cs - 1)) ? (place + out_length) : 0;
+
+    ret = prepare_l2(q, offset, &l2_off);
+    if (ret == QCOW2_OK)
+        ret = lookup(q, offset, &c);
+    if (ret == QCOW2_OK) {
+        sectors = ((place + out_length - 1) >> 9) - (place >> 9);
+        ret     = set_l2_raw(q, l2_off, l2_index(q, offset), place | (sectors << shift) | OFLAG_COMPRESSED, 0);
+    }
+    if (ret == QCOW2_OK)
+        ret = release_host(q, &c);
+    q->decomp_valid = 0;
+    return qcow2_check_corrupt(q, ret, "while writing a compressed cluster");
 }
 
 int
@@ -1396,21 +1962,103 @@ qcow2_flush(qcow2_t *q)
 {
     if (!q)
         return QCOW2_ERR_INVALID_PARAM;
-    return q_flush(q);
+    return qcow2_q_flush(q);
+}
+
+int
+qcow2_sync(qcow2_t *q)
+{
+    int ret;
+
+    if (!q)
+        return QCOW2_ERR_INVALID_PARAM;
+    ret = qcow2_q_flush(q);
+    if ((ret == QCOW2_OK) && !q->read_only) {
+        if (q->data_fp)
+            ret = qcow2_file_sync(q->data_fp);
+        if (ret == QCOW2_OK)
+            ret = qcow2_file_sync(q->fp);
+    }
+    return ret;
+}
+
+/* Writes size, L1 size and L1 offset in one header write. */
+int
+qcow2_write_size_l1(qcow2_t *q, uint64_t size, uint32_t l1_size, uint64_t l1_offset)
+{
+    uint8_t hdr[24];
+    int     ret;
+
+    qcow2_put_be64(hdr, size);
+    qcow2_put_be32(hdr + (H_CRYPT_METHOD - H_SIZE), q->crypt_method);
+    qcow2_put_be32(hdr + (H_L1_SIZE - H_SIZE), l1_size);
+    qcow2_put_be64(hdr + (H_L1_OFFSET - H_SIZE), l1_offset);
+    ret = qcow2_q_write(q, H_SIZE, hdr, sizeof(hdr));
+    if (ret == QCOW2_OK)
+        ret = qcow2_q_flush(q);
+    return ret;
+}
+
+/* Makes the active L1 table at least need_l1 entries long, in place when
+   its last cluster has room, otherwise in a new place. The header is not
+   changed; *old_offset and *old_clusters are set when the table moved. */
+static int
+resize_l1(qcow2_t *q, uint64_t need_l1, uint64_t *old_offset, uint64_t *old_clusters)
+{
+    const uint64_t clusters = qcow2_div_round_up((uint64_t) q->l1_size * 8, q->cluster_size);
+    uint64_t      *new_l1;
+    uint64_t       new_offset;
+    int            ret;
+
+    *old_offset   = 0;
+    *old_clusters = 0;
+    if (need_l1 <= q->l1_size)
+        return QCOW2_OK;
+    if (need_l1 * 8 > QCOW2_MAX_L1_BYTES)
+        return QCOW2_ERR_TOO_LARGE;
+
+    new_l1 = (uint64_t *) calloc((size_t) need_l1, sizeof(uint64_t));
+    if (!new_l1)
+        return QCOW2_ERR_NO_MEMORY;
+    memcpy(new_l1, q->l1, (size_t) q->l1_size * sizeof(uint64_t));
+
+    if (q->l1_offset && (need_l1 <= clusters * (q->cluster_size / 8))) {
+        /* The table's last cluster has room: clear the new entries. */
+        ret        = qcow2_file_write_zeroes(q->fp, q->l1_offset + (uint64_t) q->l1_size * 8, (need_l1 - q->l1_size) * 8);
+        new_offset = q->l1_offset;
+    } else {
+        const uint64_t new_clusters = qcow2_div_round_up(need_l1 * 8, q->cluster_size);
+
+        ret = qcow2_alloc_clusters(q, new_clusters, &new_offset);
+        if (ret == QCOW2_OK)
+            ret = qcow2_write_table(q, new_offset, new_l1, need_l1, new_clusters);
+        if (ret == QCOW2_OK) {
+            *old_offset   = q->l1_offset;
+            *old_clusters = clusters;
+        }
+    }
+    if (ret == QCOW2_OK)
+        ret = qcow2_q_flush(q);
+    if (ret != QCOW2_OK) {
+        free(new_l1);
+        return ret;
+    }
+
+    free(q->l1);
+    q->l1        = new_l1;
+    q->l1_size   = (uint32_t) need_l1;
+    q->l1_offset = new_offset;
+    return QCOW2_OK;
 }
 
 int
 qcow2_grow(qcow2_t *q, uint64_t new_size)
 {
-    uint64_t  l2_cover;
-    uint64_t  need_l1;
-    uint64_t  old_clusters;
-    uint64_t  new_l1_offset;
-    uint64_t  old_l1_offset;
-    uint64_t *new_l1    = NULL;
-    int       relocated = 0;
-    uint8_t   hdr[24];
-    int       ret = QCOW2_OK;
+    const uint64_t l2_cover = q ? 1ULL << (q->cluster_bits + q->l2_bits) : 0;
+    const uint32_t old_l1   = q ? q->l1_size : 0;
+    uint64_t       old_offset;
+    uint64_t       old_clusters;
+    int            ret;
 
     if (!q)
         return QCOW2_ERR_INVALID_PARAM;
@@ -1420,575 +2068,158 @@ qcow2_grow(qcow2_t *q, uint64_t new_size)
         return QCOW2_ERR_INVALID_PARAM;
     if (q->read_only)
         return QCOW2_ERR_READ_ONLY;
-    if (q->nb_snapshots)
-        return QCOW2_ERR_UNSUPPORTED;
-
-    l2_cover = 1ULL << (q->cluster_bits + q->l2_bits);
-    need_l1  = div_round_up(new_size, l2_cover);
-    if (need_l1 * 8 > QCOW2_MAX_L1_BYTES)
-        return QCOW2_ERR_TOO_LARGE;
-
-    old_clusters  = div_round_up((uint64_t) q->l1_size * 8, q->cluster_size);
-    old_l1_offset = q->l1_offset;
-    new_l1_offset = q->l1_offset;
-
-    if (need_l1 > q->l1_size) {
-        new_l1 = (uint64_t *) calloc((size_t) need_l1, sizeof(uint64_t));
-        if (!new_l1)
-            return QCOW2_ERR_NO_MEMORY;
-        memcpy(new_l1, q->l1, (size_t) q->l1_size * sizeof(uint64_t));
-
-        if (q->l1_offset && (need_l1 <= old_clusters * (q->cluster_size / 8))) {
-            /* The table's last cluster has room: clear the new entries. */
-            ret = file_write_zeroes(q->fp, q->l1_offset + (uint64_t) q->l1_size * 8, (need_l1 - q->l1_size) * 8);
-        } else {
-            const uint64_t new_clusters = div_round_up(need_l1 * 8, q->cluster_size);
-            uint8_t       *buf          = (uint8_t *) calloc((size_t) new_clusters, q->cluster_size);
-
-            if (!buf)
-                ret = QCOW2_ERR_NO_MEMORY;
-            if (ret == QCOW2_OK)
-                ret = alloc_clusters(q, new_clusters, &new_l1_offset);
-            if (ret == QCOW2_OK) {
-                for (uint64_t i = 0; i < need_l1; i++)
-                    put_be64(buf + i * 8, new_l1[i]);
-                ret = q_write(q, new_l1_offset, buf, (size_t) (new_clusters * q->cluster_size));
-            }
-            free(buf);
-            relocated = 1;
-        }
-        if (ret == QCOW2_OK)
-            ret = q_flush(q);
-        if (ret != QCOW2_OK) {
-            free(new_l1);
+    if (q->nb_bitmaps)
+        return QCOW2_ERR_UNSUPPORTED; /* Bitmaps have a fixed size, as in QEMU. */
+    if (q->nb_snapshots) {
+        /* Version 2 snapshots record no size of their own. */
+        if (q->version < 3)
+            return QCOW2_ERR_UNSUPPORTED;
+        ret = qcow2_snapshots_record_sizes(q);
+        if (ret != QCOW2_OK)
             return ret;
+    }
+    if (q->data_raw && q->data_fp) {
+        /* The raw data file is a disk image of its own: keep its size. */
+        int64_t data_length = qcow2_file_length(q->data_fp);
+
+        if ((data_length >= 0) && ((uint64_t) data_length < new_size)) {
+            ret = qcow2_file_truncate(q->data_fp, new_size);
+            if (ret != QCOW2_OK)
+                return ret;
         }
     }
 
-    put_be64(hdr, new_size);
-    put_be32(hdr + (H_CRYPT_METHOD - H_SIZE), 0);
-    put_be32(hdr + (H_L1_SIZE - H_SIZE), (uint32_t) ((need_l1 > q->l1_size) ? need_l1 : q->l1_size));
-    put_be64(hdr + (H_L1_OFFSET - H_SIZE), new_l1_offset);
-    ret = q_write(q, H_SIZE, hdr, sizeof(hdr));
+    ret = resize_l1(q, qcow2_div_round_up(new_size, l2_cover), &old_offset, &old_clusters);
     if (ret == QCOW2_OK)
-        ret = q_flush(q);
+        ret = qcow2_write_size_l1(q, new_size, q->l1_size, q->l1_offset);
     if (ret != QCOW2_OK) {
-        free(new_l1);
+        if (q->l1_size != old_l1) {
+            /* The header still names the old table, which is intact. */
+            q->l1_size = old_l1;
+            if (old_offset)
+                q->l1_offset = old_offset;
+        }
         return ret;
     }
 
-    if (new_l1) {
-        free(q->l1);
-        q->l1        = new_l1;
-        q->l1_size   = (uint32_t) need_l1;
-        q->l1_offset = new_l1_offset;
-    }
     q->size = new_size;
-
-    if (relocated && old_l1_offset) {
-        for (uint64_t i = 0; (ret == QCOW2_OK) && (i < old_clusters); i++)
-            ret = update_refcount(q, old_l1_offset + i * q->cluster_size, -1);
-    }
-
+    if (old_offset)
+        ret = qcow2_free_clusters(q, old_offset, old_clusters);
     return ret;
 }
 
-/* Opening. */
-
+/* The end of the last cluster in use, for truncation. */
 static int
-is_absolute_path(const char *p)
+used_end(qcow2_t *q, uint64_t *end)
 {
-    return (p[0] == '/') || (p[0] == '\\') || (isalpha((unsigned char) p[0]) && (p[1] == ':'));
-}
+    *end = q->cluster_size;
+    for (uint64_t i = q->rt_entries; i-- > 0;) {
+        const uint64_t rb_off = q->rt[i] & REFT_OFFSET_MASK;
+        uint8_t       *rb;
+        int            ret;
 
-/* Resolves name against the directory that holds base. */
-static char *
-resolve_relative(const char *base, const char *name)
-{
-    const char *slash = NULL;
-    size_t      dir_len;
-    char       *path;
-
-    if (is_absolute_path(name))
-        return string_dup(name);
-
-    for (const char *p = base; *p; p++) {
-        if ((*p == '/') || (*p == '\\'))
-            slash = p;
-    }
-    if (!slash)
-        return string_dup(name);
-
-    dir_len = (size_t) (slash - base) + 1;
-    path    = (char *) malloc(dir_len + strlen(name) + 1);
-    if (path) {
-        memcpy(path, base, dir_len);
-        strcpy(path + dir_len, name);
-    }
-    return path;
-}
-
-/* Strips the "file:" protocol prefix; returns NULL for other protocols
-   and for JSON descriptions, which name no local file. */
-static const char *
-backing_file_name(const char *name)
-{
-    if (!strncmp(name, "file:", 5))
-        return name + 5;
-    if (!strncmp(name, "json:", 5) || strstr(name, "://"))
-        return NULL;
-    return name;
-}
-
-static void     qcow2_free(qcow2_t *q);
-static qcow2_t *open_internal(const char *path, int read_only, int depth, int *error);
-
-static int
-open_backing(qcow2_t *q, const char *name, const char *format, int depth)
-{
-    const char *file = backing_file_name(name);
-    int         type;
-    int         error = QCOW2_OK;
-    int64_t     size;
-
-    q->backing_name = string_dup(name);
-    if (!q->backing_name)
-        return QCOW2_ERR_NO_MEMORY;
-    if (!file) {
-        pclog("QCOW2: %s: backing file '%s' is not a local file\n", q->path, name);
-        return QCOW2_ERR_UNSUPPORTED;
-    }
-
-    q->backing_path = resolve_relative(q->path, file);
-    if (!q->backing_path)
-        return QCOW2_ERR_NO_MEMORY;
-
-    if (depth + 1 > QCOW2_MAX_BACKING_DEPTH) {
-        pclog("QCOW2: %s: backing chain is longer than %d images\n", q->path, QCOW2_MAX_BACKING_DEPTH);
-        return QCOW2_ERR_BACKING;
-    }
-
-    if (format[0]) {
-        if (!strcmp(format, "qcow2"))
-            type = BACKING_QCOW2;
-        else if (!strcmp(format, "raw"))
-            type = BACKING_RAW;
-        else {
-            pclog("QCOW2: %s: backing file format '%s' is not supported\n", q->path, format);
-            return QCOW2_ERR_UNSUPPORTED;
+        if (!rb_off)
+            continue;
+        ret = qcow2_cache_get(q, &q->rb_cache, rb_off, &rb);
+        if (ret != QCOW2_OK)
+            return ret;
+        for (uint64_t j = (1ULL << q->rb_bits); j-- > 0;) {
+            if (qcow2_rb_get(q, rb, j)) {
+                *end = (((i << q->rb_bits) + j + 1) << q->cluster_bits);
+                return QCOW2_OK;
+            }
         }
-    } else
-        type = qcow2_file_is_qcow2(q->backing_path) ? BACKING_QCOW2 : BACKING_RAW;
-
-    if (type == BACKING_QCOW2) {
-        q->backing = open_internal(q->backing_path, 1, depth + 1, &error);
-        if (!q->backing) {
-            pclog("QCOW2: %s: cannot open backing file '%s': %s\n", q->path, q->backing_path, qcow2_strerror(error));
-            return (error == QCOW2_ERR_NO_MEMORY) ? error : QCOW2_ERR_BACKING;
-        }
-    } else {
-        q->backing_fp = plat_fopen(q->backing_path, "rb");
-        if (!q->backing_fp) {
-            pclog("QCOW2: %s: cannot open backing file '%s'\n", q->path, q->backing_path);
-            return QCOW2_ERR_BACKING;
-        }
-        size = file_length(q->backing_fp);
-        if (size < 0)
-            return QCOW2_ERR_BACKING;
-        q->backing_size = (uint64_t) size;
     }
-
-    q->backing_type = type;
     return QCOW2_OK;
 }
 
-static int
-parse_header_extensions(qcow2_t *q, const uint8_t *c0, uint64_t start, uint64_t end, char *format, size_t format_size)
+/* Gives clusters at the end of the file that are no longer used back to
+   the host file system. */
+int
+qcow2_trim_file(qcow2_t *q)
 {
-    uint64_t offset = start;
-
-    while (offset + 8 <= end) {
-        const uint32_t type   = be32(c0 + offset);
-        const uint32_t length = be32(c0 + offset + 4);
-
-        offset += 8;
-        if (type == EXT_END)
-            break;
-        if (length > end - offset) {
-            pclog("QCOW2: %s: header extension %08x is too large\n", q->path, type);
-            return QCOW2_ERR_CORRUPT;
-        }
-
-        if (type == EXT_BACKING_FORMAT) {
-            if (length >= format_size)
-                return QCOW2_ERR_UNSUPPORTED;
-            memcpy(format, c0 + offset, length);
-            format[length] = '\0';
-        }
-        /* Other extensions describe features this backend refuses up front
-           (encryption, external data files) or does not need (feature
-           names, bitmaps, whose autoclear bit is cleared on writable
-           opens). Unknown extensions are ignored, as specified. */
-
-        offset += ((uint64_t) length + 7) & ~7ULL;
-    }
-
-    return QCOW2_OK;
-}
-
-static int
-load_table(qcow2_t *q, uint64_t offset, uint64_t entries, uint64_t **table)
-{
-    const size_t bytes = (size_t) (entries ? entries : 1) * sizeof(uint64_t);
-    uint8_t     *raw   = (uint8_t *) malloc(bytes);
-    uint64_t    *t     = (uint64_t *) malloc(bytes);
-    int          ret;
-
-    if (!raw || !t) {
-        free(raw);
-        free(t);
-        return QCOW2_ERR_NO_MEMORY;
-    }
-
-    ret = file_read(q->fp, offset, raw, (size_t) entries * 8);
-    for (uint64_t i = 0; i < entries; i++)
-        t[i] = be64(raw + i * 8);
-    free(raw);
-
-    if (ret != QCOW2_OK) {
-        free(t);
-        return ret;
-    }
-    *table = t;
-    return QCOW2_OK;
-}
-
-static qcow2_t *
-open_internal(const char *path, int read_only, int depth, int *error)
-{
-    uint8_t  hdr[QCOW2_NEW_HEADER_LENGTH] = { 0 };
-    uint8_t *c0                           = NULL;
-    char     format[32]                   = "";
-    uint64_t backing_offset;
-    uint32_t backing_length;
-    uint64_t l2_cover;
-    uint64_t required_l1;
+    uint64_t end;
     int64_t  length;
-    qcow2_t *q;
+    int      ret;
+
+    if (q->read_only || !q->rt)
+        return QCOW2_OK;
+    ret = used_end(q, &end);
+    if (ret != QCOW2_OK)
+        return ret;
+    length = qcow2_file_length(q->fp);
+    if ((length > 0) && ((uint64_t) length > end)) {
+        ret = qcow2_file_truncate(q->fp, end);
+        if (ret == QCOW2_OK)
+            q->comp_next = 0;
+    }
+    return ret;
+}
+
+int
+qcow2_shrink(qcow2_t *q, uint64_t new_size)
+{
+    uint64_t l2_cover;
+    uint64_t new_l1;
+    uint64_t first;
     int      ret = QCOW2_OK;
 
-    q = (qcow2_t *) calloc(1, sizeof(qcow2_t));
-    if (!q) {
-        ret = QCOW2_ERR_NO_MEMORY;
-        goto fail;
-    }
-
-    q->path      = string_dup(path);
-    q->read_only = read_only;
-    q->ro_reason = read_only ? QCOW2_RO_REQUESTED : 0;
-    if (!q->path) {
-        ret = QCOW2_ERR_NO_MEMORY;
-        goto fail;
-    }
-
-    q->fp = plat_fopen(path, read_only ? "rb" : "rb+");
-    if (!q->fp) {
-        ret = QCOW2_ERR_OPEN;
-        goto fail;
-    }
-
-    length = file_length(q->fp);
-    if (length < 0) {
-        ret = QCOW2_ERR_IO;
-        goto fail;
-    }
-    if (length < (int64_t) QCOW2_V2_HEADER_LENGTH) {
-        ret = QCOW2_ERR_NOT_QCOW2;
-        goto fail;
-    }
-
-    ret = file_read(q->fp, 0, hdr, sizeof(hdr));
-    if (ret != QCOW2_OK)
-        goto fail;
-    if (be32(hdr + H_MAGIC) != QCOW2_MAGIC) {
-        ret = QCOW2_ERR_NOT_QCOW2;
-        goto fail;
-    }
-
-    q->version = be32(hdr + H_VERSION);
-    if ((q->version != 2) && (q->version != 3)) {
-        pclog("QCOW2: %s: version %u is not supported\n", path, q->version);
-        ret = QCOW2_ERR_UNSUPPORTED;
-        goto fail;
-    }
-
-    backing_offset      = be64(hdr + H_BACKING_OFFSET);
-    backing_length      = be32(hdr + H_BACKING_SIZE);
-    q->cluster_bits     = be32(hdr + H_CLUSTER_BITS);
-    q->size             = be64(hdr + H_SIZE);
-    q->l1_size          = be32(hdr + H_L1_SIZE);
-    q->l1_offset        = be64(hdr + H_L1_OFFSET);
-    q->rt_offset        = be64(hdr + H_RT_OFFSET);
-    q->rt_clusters      = be32(hdr + H_RT_CLUSTERS);
-    q->nb_snapshots     = be32(hdr + H_NB_SNAPSHOTS);
-    q->snapshots_offset = be64(hdr + H_SNAPSHOTS_OFFSET);
-
-    if (q->cluster_bits < QCOW2_MIN_CLUSTER_BITS) {
-        ret = QCOW2_ERR_CORRUPT;
-        goto fail;
-    }
-    if (q->cluster_bits > QCOW2_MAX_CLUSTER_BITS) {
-        pclog("QCOW2: %s: clusters of 2^%u bytes are not supported\n", path, q->cluster_bits);
-        ret = QCOW2_ERR_UNSUPPORTED;
-        goto fail;
-    }
-    q->cluster_size = 1u << q->cluster_bits;
-    q->l2_bits      = q->cluster_bits - 3;
-
-    if (be32(hdr + H_CRYPT_METHOD)) {
-        pclog("QCOW2: %s: encrypted images are not supported\n", path);
-        ret = QCOW2_ERR_UNSUPPORTED;
-        goto fail;
-    }
-
-    if (q->version == 2) {
-        q->header_length  = QCOW2_V2_HEADER_LENGTH;
-        q->refcount_order = 4;
-    } else {
-        q->incompatible   = be64(hdr + H_INCOMPATIBLE);
-        q->compatible     = be64(hdr + H_COMPATIBLE);
-        q->autoclear      = be64(hdr + H_AUTOCLEAR);
-        q->refcount_order = be32(hdr + H_REFCOUNT_ORDER);
-        q->header_length  = be32(hdr + H_HEADER_LENGTH);
-        if ((q->header_length < QCOW2_V3_HEADER_LENGTH) || (q->header_length > q->cluster_size) || (q->refcount_order > 6)) {
-            ret = QCOW2_ERR_CORRUPT;
-            goto fail;
-        }
-        if (q->header_length > H_COMPRESSION_TYPE)
-            q->compression_type = hdr[H_COMPRESSION_TYPE];
-    }
-
-    if (q->incompatible & ~INCOMPAT_KNOWN) {
-        pclog("QCOW2: %s: unknown incompatible features %016" PRIx64 "\n", path, (uint64_t) (q->incompatible & ~INCOMPAT_KNOWN));
-        ret = QCOW2_ERR_UNSUPPORTED;
-        goto fail;
-    }
-    if (q->incompatible & INCOMPAT_DATA_FILE) {
-        pclog("QCOW2: %s: external data files are not supported\n", path);
-        ret = QCOW2_ERR_UNSUPPORTED;
-        goto fail;
-    }
-    if (q->incompatible & INCOMPAT_EXTL2) {
-        pclog("QCOW2: %s: extended L2 entries (subclusters) are not supported\n", path);
-        ret = QCOW2_ERR_UNSUPPORTED;
-        goto fail;
-    }
-    if ((q->compression_type == COMPRESSION_DEFLATE) == !!(q->incompatible & INCOMPAT_COMPRESSION)) {
-        ret = QCOW2_ERR_CORRUPT;
-        goto fail;
-    }
-#ifdef QCOW2_HAVE_ZSTD
-    if (q->compression_type > COMPRESSION_ZSTD) {
-#else
-    if (q->compression_type > COMPRESSION_DEFLATE) {
-#endif
-        pclog("QCOW2: %s: compression type %u is not supported\n", path, q->compression_type);
-        ret = QCOW2_ERR_UNSUPPORTED;
-        goto fail;
-    }
-
-    if (!q->read_only && (q->incompatible & INCOMPAT_CORRUPT)) {
-        pclog("QCOW2: %s: image is marked corrupt, opening it read-only\n", path);
-        q->read_only = 1;
-        q->ro_reason |= QCOW2_RO_CORRUPT;
-    }
-    if (!q->read_only && (q->incompatible & INCOMPAT_DIRTY)) {
-        pclog("QCOW2: %s: image has stale reference counts, opening it read-only\n", path);
-        q->read_only = 1;
-        q->ro_reason |= QCOW2_RO_DIRTY;
-    }
-
-    l2_cover    = 1ULL << (q->cluster_bits + q->l2_bits);
-    required_l1 = div_round_up(q->size, l2_cover);
-    if ((uint64_t) q->l1_size * 8 > QCOW2_MAX_L1_BYTES) {
-        ret = QCOW2_ERR_TOO_LARGE;
-        goto fail;
-    }
-    if ((q->l1_size < required_l1) || (q->l1_offset & (q->cluster_size - 1)) || (q->l1_offset > QCOW2_MAX_HOST_OFFSET) || (q->rt_offset > QCOW2_MAX_HOST_OFFSET) || (q->l1_offset + (uint64_t) q->l1_size * 8 > QCOW2_MAX_HOST_OFFSET) || !q->rt_clusters || !q->rt_offset || (q->rt_offset & (q->cluster_size - 1)) || (q->nb_snapshots && (q->snapshots_offset & (q->cluster_size - 1)))) {
-        ret = QCOW2_ERR_CORRUPT;
-        goto fail;
-    }
-    if ((uint64_t) q->rt_clusters * q->cluster_size > QCOW2_MAX_REFTABLE_BYTES) {
-        ret = QCOW2_ERR_TOO_LARGE;
-        goto fail;
-    }
-
-    q->rb_bits      = q->cluster_bits + 3 - q->refcount_order;
-    q->refcount_max = (q->refcount_order == 6) ? UINT64_MAX : ((1ULL << (1u << q->refcount_order)) - 1);
-
-    c0 = (uint8_t *) malloc(q->cluster_size);
-    if (!c0) {
-        ret = QCOW2_ERR_NO_MEMORY;
-        goto fail;
-    }
-    ret = file_read(q->fp, 0, c0, q->cluster_size);
-    if (ret != QCOW2_OK)
-        goto fail;
-
-    if (backing_offset > q->cluster_size) {
-        ret = QCOW2_ERR_CORRUPT;
-        goto fail;
-    }
-    ret = parse_header_extensions(q, c0, q->header_length, backing_offset ? backing_offset : q->cluster_size,
-                                  format, sizeof(format));
-    if (ret != QCOW2_OK)
-        goto fail;
-
-    if (backing_offset && backing_length) {
-        char name[QCOW2_MAX_BACKING_NAME + 1];
-
-        if ((backing_length > QCOW2_MAX_BACKING_NAME) || (backing_offset + backing_length > q->cluster_size)) {
-            ret = QCOW2_ERR_CORRUPT;
-            goto fail;
-        }
-        memcpy(name, c0 + backing_offset, backing_length);
-        name[backing_length] = '\0';
-        ret                  = open_backing(q, name, format, depth);
-        if (ret != QCOW2_OK)
-            goto fail;
-    }
-
-    ret = load_table(q, q->l1_offset, q->l1_size, &q->l1);
-    if ((ret == QCOW2_OK) && !q->read_only) {
-        q->rt_entries = (uint64_t) q->rt_clusters * (q->cluster_size / 8);
-        ret           = load_table(q, q->rt_offset, q->rt_entries, &q->rt);
-    }
-    if (ret != QCOW2_OK)
-        goto fail;
-
-    q->cow_buf    = (uint8_t *) malloc(q->cluster_size);
-    q->comp_buf   = (uint8_t *) malloc((size_t) q->cluster_size * 2);
-    q->decomp_buf = (uint8_t *) malloc(q->cluster_size);
-    if (!q->cow_buf || !q->comp_buf || !q->decomp_buf) {
-        ret = QCOW2_ERR_NO_MEMORY;
-        goto fail;
-    }
-
-    q->alloc_offset = ((uint64_t) length + q->cluster_size - 1) & ~((uint64_t) q->cluster_size - 1);
-    if (q->alloc_offset < q->cluster_size)
-        q->alloc_offset = q->cluster_size;
-
-    /* Autoclear features describe data this backend does not maintain
-       (bitmaps). Clearing the bits tells other readers so. */
-    if (!q->read_only && q->autoclear) {
-        uint8_t field[8] = { 0 };
-
-        q->autoclear = 0;
-        ret          = q_write(q, H_AUTOCLEAR, field, sizeof(field));
-        if (ret == QCOW2_OK)
-            ret = q_flush(q);
-        if (ret != QCOW2_OK)
-            goto fail;
-    }
-
-    qcow2_log("QCOW2: %s: v%u, %" PRIu64 " bytes, %u-byte clusters, %u-bit refcounts, %u snapshots%s%s\n",
-              path, q->version, q->size, q->cluster_size, 1u << q->refcount_order, q->nb_snapshots,
-              q->backing_path ? ", backing file " : "", q->backing_path ? q->backing_path : "");
-
-    free(c0);
-    if (error)
-        *error = QCOW2_OK;
-    return q;
-
-fail:
-    free(c0);
-    qcow2_free(q);
-    if (error)
-        *error = ret;
-    return NULL;
-}
-
-qcow2_t *
-qcow2_open(const char *path, int read_only, int *error)
-{
-    if (!path || !*path) {
-        if (error)
-            *error = QCOW2_ERR_INVALID_PARAM;
-        return NULL;
-    }
-    return open_internal(path, read_only, 0, error);
-}
-
-static void
-qcow2_free(qcow2_t *q)
-{
     if (!q)
-        return;
+        return QCOW2_ERR_INVALID_PARAM;
+    if (new_size == q->size)
+        return QCOW2_OK;
+    if ((new_size > q->size) || (new_size & 511u) || !new_size)
+        return QCOW2_ERR_INVALID_PARAM;
+    if (q->read_only)
+        return QCOW2_ERR_READ_ONLY;
+    if (q->nb_bitmaps)
+        return QCOW2_ERR_UNSUPPORTED;
+    if (q->nb_snapshots) {
+        if (q->version < 3)
+            return QCOW2_ERR_UNSUPPORTED;
+        ret = qcow2_snapshots_record_sizes(q);
+        if (ret != QCOW2_OK)
+            return ret;
+    }
 
-    cache_free(&q->l2_cache);
-    cache_free(&q->rb_cache);
-    free(q->l1);
-    free(q->rt);
-    free(q->cow_buf);
-    free(q->comp_buf);
-    free(q->decomp_buf);
-    free(q->zero_buf);
-#ifdef QCOW2_HAVE_ZSTD
-    if (q->zstd)
-        ZSTD_freeDCtx(q->zstd);
-#endif
-    if (q->backing)
-        qcow2_free(q->backing);
-    if (q->backing_fp)
-        fclose(q->backing_fp);
-    free(q->backing_name);
-    free(q->backing_path);
-    if (q->fp)
-        fclose(q->fp);
-    free(q->path);
-    free(q);
-}
+    /* Discard whole clusters past the new end, then drop the L2 tables that
+       now map nothing. Data in the last, partial cluster stays. */
+    l2_cover = 1ULL << (q->cluster_bits + q->l2_bits);
+    first    = (new_size + q->cluster_size - 1) & ~((uint64_t) q->cluster_size - 1);
+    if (first < q->size) {
+        const int saved = q->backing_type;
 
-void
-qcow2_close(qcow2_t *q)
-{
-    if (!q)
-        return;
-    if (q->fp)
-        fflush(q->fp);
-    qcow2_free(q);
-}
+        /* Past the new end nothing may read through to a backing file. */
+        q->backing_type = BACKING_NONE;
+        ret             = qcow2_discard(q, first, q->size - first);
+        q->backing_type = saved;
+    }
 
-int
-qcow2_check_signature(FILE *fp)
-{
-    uint8_t       magic[4];
-    int           ok  = 0;
-    const int64_t pos = (int64_t) ftello64(fp);
+    new_l1 = qcow2_div_round_up(new_size, l2_cover);
+    for (uint64_t i = new_l1; (ret == QCOW2_OK) && (i < q->l1_size); i++) {
+        const uint64_t l2_off = q->l1[i] & L1E_OFFSET_MASK;
 
-    if (pos < 0)
-        return 0;
-    if (fread(magic, 1, sizeof(magic), fp) == sizeof(magic))
-        ok = (be32(magic) == QCOW2_MAGIC);
-    clearerr(fp);
-    fseeko64(fp, pos, SEEK_SET);
-    return ok;
-}
+        if (!l2_off)
+            continue;
+        q->l1[i] = 0;
+        ret      = write_l1_entry(q, i);
+        if (ret == QCOW2_OK) {
+            qcow2_cache_drop(&q->l2_cache, l2_off);
+            ret = qcow2_update_refcount(q, l2_off, -1);
+        }
+    }
+    if (ret == QCOW2_OK)
+        ret = qcow2_write_size_l1(q, new_size, (uint32_t) new_l1, q->l1_offset);
+    if (ret != QCOW2_OK)
+        return qcow2_check_corrupt(q, ret, "while shrinking");
 
-int
-qcow2_file_is_qcow2(const char *path)
-{
-    FILE *fp;
-    int   ok;
-
-    if (!path || !*path)
-        return 0;
-    fp = plat_fopen(path, "rb");
-    if (!fp)
-        return 0;
-    ok = qcow2_check_signature(fp);
-    fclose(fp);
-    return ok;
+    q->size    = new_size;
+    q->l1_size = (uint32_t) new_l1;
+    if (q->data_raw && q->data_fp)
+        ret = qcow2_file_truncate(q->data_fp, new_size);
+    if (ret == QCOW2_OK)
+        ret = qcow2_trim_file(q);
+    return ret;
 }
 
 uint64_t
@@ -2033,240 +2264,10 @@ qcow2_get_backing_path(const qcow2_t *q)
     return q ? q->backing_path : NULL;
 }
 
-/* Creation. */
-
-static const struct {
-    uint8_t     type;
-    uint8_t     bit;
-    const char *name;
-} feature_names[] = {
-    { 0, 0, "dirty bit"           },
-    { 0, 1, "corrupt bit"         },
-    { 0, 2, "external data file"  },
-    { 0, 3, "compression type"    },
-    { 0, 4, "extended L2 entries" },
-    { 1, 0, "lazy refcounts"      },
-    { 2, 0, "bitmaps"             },
-    { 2, 1, "raw external data"   },
-};
-
-#define FEATURE_NAME_ENTRY 48u
-
-/* Opens a prospective backing file to find its format and size. */
-static int
-probe_backing(const char *image_path, const char *name, char *format, size_t format_size, uint64_t *size)
+qcow2_t *
+qcow2_get_backing(const qcow2_t *q)
 {
-    const char *file = backing_file_name(name);
-    char       *path;
-    int         ret = QCOW2_OK;
-
-    if (!file)
-        return QCOW2_ERR_UNSUPPORTED;
-    path = resolve_relative(image_path, file);
-    if (!path)
-        return QCOW2_ERR_NO_MEMORY;
-
-    if (qcow2_file_is_qcow2(path)) {
-        int      error;
-        qcow2_t *b = open_internal(path, 1, 1, &error);
-
-        if (b) {
-            *size = b->size;
-            snprintf(format, format_size, "qcow2");
-            qcow2_free(b);
-        } else
-            ret = (error == QCOW2_ERR_NO_MEMORY) ? error : QCOW2_ERR_BACKING;
-    } else {
-        FILE   *fp = plat_fopen(path, "rb");
-        int64_t length;
-
-        if (!fp)
-            ret = QCOW2_ERR_BACKING;
-        else {
-            length = file_length(fp);
-            fclose(fp);
-            if (length < 0)
-                ret = QCOW2_ERR_BACKING;
-            else {
-                *size = (uint64_t) length;
-                snprintf(format, format_size, "raw");
-            }
-        }
-    }
-
-    free(path);
-    return ret;
-}
-
-int
-qcow2_create(const qcow2_create_params_t *params)
-{
-    uint64_t cs;
-    uint32_t cluster_bits = 0;
-    uint64_t size;
-    uint64_t l1_size;
-    uint64_t l1_clusters;
-    uint64_t rb_entries;
-    uint64_t rt_clusters = 1;
-    uint64_t rb_count    = 0;
-    uint64_t total;
-    uint64_t rt_offset;
-    uint64_t rb_offset;
-    uint64_t l1_offset;
-    uint64_t ext;
-    size_t   name_len  = 0;
-    char     format[8] = "";
-    uint8_t *buf       = NULL;
-    FILE    *fp        = NULL;
-    int      ret       = QCOW2_OK;
-
-    if (!params || !params->path || !*params->path)
-        return QCOW2_ERR_INVALID_PARAM;
-
-    cs = params->cluster_size ? params->cluster_size : QCOW2_DEFAULT_CLUSTER_SIZE;
-    if ((cs < QCOW2_MIN_CLUSTER_SIZE) || (cs > QCOW2_MAX_CLUSTER_SIZE) || (cs & (cs - 1)))
-        return QCOW2_ERR_INVALID_PARAM;
-    while ((1ULL << cluster_bits) < cs)
-        cluster_bits++;
-
-    size = params->size;
-    if (params->backing_file && params->backing_file[0]) {
-        uint64_t backing_size = 0;
-
-        name_len = strlen(params->backing_file);
-        if (name_len > QCOW2_MAX_BACKING_NAME)
-            return QCOW2_ERR_TOO_LARGE;
-        ret = probe_backing(params->path, params->backing_file, format, sizeof(format), &backing_size);
-        if (ret != QCOW2_OK)
-            return ret;
-        if (!size)
-            size = (backing_size + 511u) & ~511ULL;
-    }
-    if (!size || (size & 511u))
-        return QCOW2_ERR_INVALID_PARAM;
-
-    l1_size = div_round_up(size, cs * (cs / 8));
-    if (l1_size * 8 > QCOW2_MAX_L1_BYTES)
-        return QCOW2_ERR_TOO_LARGE;
-    l1_clusters = div_round_up(l1_size * 8, cs);
-
-    /* Size the refcount structures so that they cover every metadata
-       cluster, themselves included. */
-    rb_entries = cs * 8 / (1u << QCOW2_NEW_REFCOUNT_ORDER);
-    for (;;) {
-        const uint64_t need_rb = div_round_up(1 + rt_clusters + rb_count + l1_clusters, rb_entries);
-        uint64_t       need_rt = div_round_up(need_rb * 8, cs);
-
-        if (!need_rt)
-            need_rt = 1;
-        if ((need_rb == rb_count) && (need_rt == rt_clusters))
-            break;
-        rb_count    = need_rb;
-        rt_clusters = need_rt;
-    }
-    if (rt_clusters * cs > QCOW2_MAX_REFTABLE_BYTES)
-        return QCOW2_ERR_TOO_LARGE;
-
-    total     = 1 + rt_clusters + rb_count + l1_clusters;
-    rt_offset = cs;
-    rb_offset = rt_offset + rt_clusters * cs;
-    l1_offset = rb_offset + rb_count * cs;
-
-    buf = (uint8_t *) calloc(1, (size_t) cs);
-    if (!buf)
-        return QCOW2_ERR_NO_MEMORY;
-
-    put_be32(buf + H_MAGIC, QCOW2_MAGIC);
-    put_be32(buf + H_VERSION, 3);
-    put_be32(buf + H_CLUSTER_BITS, cluster_bits);
-    put_be64(buf + H_SIZE, size);
-    put_be32(buf + H_L1_SIZE, (uint32_t) l1_size);
-    put_be64(buf + H_L1_OFFSET, l1_offset);
-    put_be64(buf + H_RT_OFFSET, rt_offset);
-    put_be32(buf + H_RT_CLUSTERS, (uint32_t) rt_clusters);
-    put_be32(buf + H_REFCOUNT_ORDER, QCOW2_NEW_REFCOUNT_ORDER);
-    put_be32(buf + H_HEADER_LENGTH, QCOW2_NEW_HEADER_LENGTH);
-    buf[H_COMPRESSION_TYPE] = COMPRESSION_DEFLATE;
-
-    ext = QCOW2_NEW_HEADER_LENGTH;
-    if (name_len) {
-        const uint32_t len = (uint32_t) strlen(format);
-
-        put_be32(buf + ext, EXT_BACKING_FORMAT);
-        put_be32(buf + ext + 4, len);
-        memcpy(buf + ext + 8, format, len);
-        ext += 8 + ((len + 7u) & ~7u);
-    }
-    /* The feature name table is optional; it is left out when the header
-       cluster has no room for it. */
-    if (ext + 8 + sizeof(feature_names) / sizeof(feature_names[0]) * FEATURE_NAME_ENTRY + 8 + name_len <= cs) {
-        put_be32(buf + ext, EXT_FEATURE_TABLE);
-        put_be32(buf + ext + 4, (uint32_t) (sizeof(feature_names) / sizeof(feature_names[0]) * FEATURE_NAME_ENTRY));
-        ext += 8;
-        for (size_t i = 0; i < sizeof(feature_names) / sizeof(feature_names[0]); i++) {
-            buf[ext]     = feature_names[i].type;
-            buf[ext + 1] = feature_names[i].bit;
-            memcpy(buf + ext + 2, feature_names[i].name, strlen(feature_names[i].name));
-            ext += FEATURE_NAME_ENTRY;
-        }
-    }
-    ext += 8; /* End of the header extensions, already zero. */
-
-    if (name_len) {
-        if (ext + name_len > cs) {
-            free(buf);
-            return QCOW2_ERR_TOO_LARGE;
-        }
-        put_be64(buf + H_BACKING_OFFSET, ext);
-        put_be32(buf + H_BACKING_SIZE, (uint32_t) name_len);
-        memcpy(buf + ext, params->backing_file, name_len);
-    }
-
-    errno = 0;
-    fp    = plat_fopen(params->path, params->exclusive ? "w+bx" : "wb+");
-    if (!fp) {
-        free(buf);
-        return (params->exclusive && (errno == EEXIST)) ? QCOW2_ERR_EXISTS : QCOW2_ERR_OPEN;
-    }
-
-    ret = file_write(fp, 0, buf, (size_t) cs);
-    free(buf);
-    buf = NULL;
-
-    if (ret == QCOW2_OK) {
-        buf = (uint8_t *) calloc((size_t) rt_clusters, (size_t) cs);
-        if (!buf)
-            ret = QCOW2_ERR_NO_MEMORY;
-        for (uint64_t i = 0; (ret == QCOW2_OK) && (i < rb_count); i++)
-            put_be64(buf + i * 8, rb_offset + i * cs);
-        if (ret == QCOW2_OK)
-            ret = file_write(fp, rt_offset, buf, (size_t) (rt_clusters * cs));
-        free(buf);
-        buf = NULL;
-    }
-
-    if (ret == QCOW2_OK) {
-        buf = (uint8_t *) calloc((size_t) rb_count, (size_t) cs);
-        if (!buf)
-            ret = QCOW2_ERR_NO_MEMORY;
-        for (uint64_t i = 0; (ret == QCOW2_OK) && (i < total); i++)
-            put_be16(buf + i * 2, 1);
-        if (ret == QCOW2_OK)
-            ret = file_write(fp, rb_offset, buf, (size_t) (rb_count * cs));
-        free(buf);
-        buf = NULL;
-    }
-
-    if (ret == QCOW2_OK)
-        ret = file_write_zeroes(fp, l1_offset, l1_clusters * cs);
-    if ((fflush(fp) != 0) && (ret == QCOW2_OK))
-        ret = QCOW2_ERR_IO;
-    if ((fclose(fp) != 0) && (ret == QCOW2_OK))
-        ret = QCOW2_ERR_IO;
-
-    if (ret != QCOW2_OK)
-        plat_remove((char *) params->path);
-    return ret;
+    return (q && (q->backing_type == BACKING_QCOW2)) ? q->backing : NULL;
 }
 
 const char *
@@ -2299,6 +2300,12 @@ qcow2_strerror(int error)
             return "The file already exists";
         case QCOW2_ERR_TOO_LARGE:
             return "The image is too large";
+        case QCOW2_ERR_PASSPHRASE:
+            return "The passphrase is missing or wrong";
+        case QCOW2_ERR_DATA_FILE:
+            return "The external data file is missing or was not allowed";
+        case QCOW2_ERR_NOT_FOUND:
+            return "No such snapshot";
         default:
             return "Unknown error";
     }

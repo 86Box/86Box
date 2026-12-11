@@ -8,6 +8,9 @@ endif()
 add_executable(pc98_disk_tests ../pc98_disk_test.c
     ../../../src/disk/hdd_image.c
     ../../../src/disk/qcow2.c
+    ../../../src/disk/qcow2_crypto.c
+    ../../../src/disk/qcow2_meta.c
+    ../../../src/disk/qcow2_open.c
     ../../../src/disk/pc98_hdi_import.c
     ../../../src/disk/pc98_sasi.c)
 target_compile_definitions(pc98_disk_tests PRIVATE IS_TEST)
