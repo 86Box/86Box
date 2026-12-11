@@ -2805,6 +2805,8 @@ gd54xx_recalc_banking(gd54xx_t *gd54xx)
     }
 }
 
+/* FA3h/FABh register 1 VRAM window codes, as Undocumented 9801/9821 Vol. 2
+   (io_wab.txt) and NP2kai's cirrus_vga.c give them. */
 static uint32_t
 pc98_wab_window_base(uint8_t window)
 {
@@ -2816,9 +2818,9 @@ pc98_wab_window_base(uint8_t window)
         case 0xa0:
             return 0xf00000;
         case 0xc0:
-            return 0xf60000;
-        case 0xe0:
             return 0xf40000;
+        case 0xe0:
+            return 0xf60000;
         default:
             return 0;
     }
@@ -6899,7 +6901,8 @@ pc98_wab_out(uint16_t port, uint8_t val, void *priv)
 static void
 pc98_wab_reset(gd54xx_t *gd54xx)
 {
-    static const uint8_t windows[] = { 0xa0, 0x80, 0xe0, 0xc0 };
+    /* DIP settings F00000h, F20000h, F40000h, F60000h as register 1 codes. */
+    static const uint8_t windows[] = { 0xa0, 0x80, 0xc0, 0xe0 };
 
     gd54xx->pc98.index        = 0;
     gd54xx->pc98.window       = windows[gd54xx->pc98.dip_switches];
