@@ -38,6 +38,9 @@
 #include <string.h>
 #include <zlib.h>
 #ifdef _WIN32
+#    define WIN32_LEAN_AND_MEAN
+#    include <windows.h>
+#    include <winioctl.h>
 #    include <io.h>
 #else
 #    include <fcntl.h>
@@ -242,9 +245,41 @@ qcow2_file_punch(FILE *fp, uint64_t offset, uint64_t length)
         hole.fp_length = (off_t) length;
         (void) fcntl(fileno(fp), F_PUNCHHOLE, &hole);
     }
+#elif defined(_WIN32)
+    {
+        HANDLE                     handle = (HANDLE) _get_osfhandle(_fileno(fp));
+        FILE_ZERO_DATA_INFORMATION zero;
+        DWORD                      bytes;
+
+        /* Only a sparse file gives the space back. Marking it sparse again
+           is harmless. */
+        if ((handle == INVALID_HANDLE_VALUE) || !qcow2_file_make_sparse(fp))
+            return;
+        zero.FileOffset.QuadPart      = (LONGLONG) offset;
+        zero.BeyondFinalZero.QuadPart = (LONGLONG) (offset + length);
+        (void) DeviceIoControl(handle, FSCTL_SET_ZERO_DATA, &zero, sizeof(zero), NULL, 0, &bytes, NULL);
+    }
 #else
     (void) offset;
     (void) length;
+#endif
+}
+
+/* On Windows, ranges a file skips over take disk space unless the file is
+   sparse; elsewhere files are sparse anyway. Returns 1 if it is. */
+int
+qcow2_file_make_sparse(FILE *fp)
+{
+#ifdef _WIN32
+    HANDLE handle = (HANDLE) _get_osfhandle(_fileno(fp));
+    DWORD  bytes;
+
+    if (handle == INVALID_HANDLE_VALUE)
+        return 0;
+    return DeviceIoControl(handle, FSCTL_SET_SPARSE, NULL, 0, NULL, 0, &bytes, NULL) ? 1 : 0;
+#else
+    (void) fp;
+    return 1;
 #endif
 }
 

@@ -277,6 +277,7 @@ int     qcow2_file_write_zeroes(FILE *fp, uint64_t offset, uint64_t length);
 int64_t qcow2_file_length(FILE *fp);
 int     qcow2_file_sync(FILE *fp);
 void    qcow2_file_punch(FILE *fp, uint64_t offset, uint64_t length);
+int     qcow2_file_make_sparse(FILE *fp);
 int     qcow2_file_truncate(FILE *fp, uint64_t length);
 int     qcow2_q_write(qcow2_t *q, uint64_t offset, const void *buffer, size_t length);
 int     qcow2_q_flush(qcow2_t *q);

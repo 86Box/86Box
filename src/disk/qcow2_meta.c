@@ -534,10 +534,16 @@ qcow2_snapshot_create_dirty(qcow2_t *q, const char *name)
     s->name       = qcow2_strdup(name);
     s->extra      = (uint8_t *) calloc(1, SNAPSHOT_EXTRA);
     s->extra_size = SNAPSHOT_EXTRA;
+#ifdef TIME_UTC
     if (timespec_get(&now, TIME_UTC)) {
         s->date_sec  = (uint32_t) now.tv_sec;
         s->date_nsec = (uint32_t) now.tv_nsec;
     }
+#else
+    /* C runtimes without C11's timespec_get() (MinGW's msvcrt). */
+    (void) now;
+    s->date_sec = (uint32_t) time(NULL);
+#endif
     if (!s->id || !s->name || !s->extra) {
         free(s->id);
         free(s->name);

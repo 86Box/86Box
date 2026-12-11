@@ -1223,6 +1223,10 @@ qcow2_create(const qcow2_create_params_t *params)
         return (params->exclusive && (errno == EEXIST)) ? QCOW2_ERR_EXISTS : QCOW2_ERR_OPEN;
     }
 
+    /* Space the image skips over (unallocated clusters, unwritten
+       subclusters) stays unallocated on Windows too. */
+    (void) qcow2_file_make_sparse(fp);
+
     ret = qcow2_file_write(fp, 0, buf, (size_t) cs);
     free(buf);
     buf = NULL;
