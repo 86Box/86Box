@@ -20,12 +20,13 @@ Try to match your code's filename and append the type of test it is.
 # QCOW2 disk images
 
 Build `hdd_image_tests` with `BUILD_TESTING=ON`, then run
-`ctest --test-dir build -R '^Qcow2\.' --output-on-failure`.
+`ctest --test-dir build -R '^Qcow2' --output-on-failure`.
 The tests use the production QCOW2 backend and hard disk image layer on
 temporary files: model-based random I/O, metadata growth, backing files,
-header feature handling and corrupt metadata. With `qemu-img` installed
-they also check every image with `qemu-img check` and compare contents with
-QEMU, including QEMU-made compressed, snapshot and version 2 images. See
+corrupt metadata, snapshots (with injected write failures), repair,
+subclusters, data files, discard, compressed writes, bitmaps, commit,
+relink and encryption. With `qemu-img` installed they also check every
+image with `qemu-img check` and compare contents with QEMU. See
 `tests/disk/README.md`.
 
 # CPU external interrupt polling

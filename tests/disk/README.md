@@ -44,43 +44,73 @@ exercises the fixed code on Unix builds; on Windows it runs the append path.
 
 ## QCOW2 images
 
-`tests/disk/qcow2_test.cpp` is part of the same `hdd_image_tests` binary:
+`tests/disk/qcow2_test.cpp` and `tests/disk/qcow2_features_test.cpp` are
+part of the same `hdd_image_tests` binary and share the fixture in
+`tests/disk/qcow2_fixture.hpp`:
 
 ```sh
 cmake --build build --target hdd_image_tests
-ctest --test-dir build --output-on-failure -R '^Qcow2\.'
+ctest --test-dir build --output-on-failure -R '^Qcow2'
 ```
 
-It compiles the production `src/disk/qcow2.c` and `src/disk/hdd_image.c`
-and works on temporary image files. It covers:
+They compile the production backend (`src/disk/qcow2.c`, `qcow2_open.c`,
+`qcow2_meta.c`, `qcow2_crypto.c`) and `src/disk/hdd_image.c` and work on
+temporary image files.
+
+`qcow2_test.cpp` (suite `Qcow2`) covers:
 
 - random reads, writes and zeroing against an in-memory model with 512-byte,
   4 KiB and 64 KiB clusters, before and after reopening;
-- growing the refcount table (512-byte clusters filled past the first
-  table's reach) and moving the L1 table when the image grows;
+- growing the refcount table and moving the L1 table when the image grows;
 - QCOW2 and raw backing files: reads, partial copy-on-write, zeroing over
-  backing data, growing past the backing file, an unchanged backing file,
-  backing loops and remote backing names;
-- header feature handling: encryption, external data files, extended L2
-  entries and unknown incompatible bits are refused; dirty and corrupt
-  images open read-only; autoclear bits are cleared only by writable opens;
-- corrupt mappings reported instead of followed, and hand-built deflate
-  clusters that decode to a whole cluster or, wrongly, to half of one;
+  backing data, growing past the backing file, backing loops and remote
+  backing names;
+- header feature handling: a missing passphrase, a data file without a
+  name, unknown incompatible bits and invalid subcluster sizes are refused;
+  corrupt images open read-only; dirty images are repaired by writable
+  opens only; autoclear bits are cleared only by writable opens;
+- corrupt mappings: reported instead of followed, and marking the image
+  corrupt and read-only (QEMU's `check -r all` clears the bit once the
+  pointer is fixed); hand-built deflate clusters that decode to a whole
+  cluster or, wrongly, to half of one;
 - the image layer: creating, probing and loading `.qcow2` disks, sector
   I/O, zeroing, growing for a larger configured geometry, write
   protection, recreating a missing image on top of its remembered parent,
-  differencing images that name a parent in the same directory relatively,
-  refusing VHD parents, recognizing QCOW2 by extension only, and
+  relative parent names, recognizing QCOW2 by extension only, and
   detaching a disk whose image cannot be opened.
+
+`qcow2_features_test.cpp` (suite `Qcow2Features`) covers:
+
+- internal snapshots: take, list, revert and delete, also on snapshots
+  made by `qemu-img`, with the image grown and shrunk in between, and with
+  every write of a take, revert or delete failing in turn (the image must
+  then hold the old or the new state and be consistent, or dirty and
+  repaired by the next writable open);
+- rebuilding stale reference counts, also with every write of the rebuild
+  failing in turn, and staying read-only when a count would overflow;
+- subclusters over a backing file and in images made here, with random
+  writes, zeroing and discards against a model;
+- external data files, raw and not, and the consent needed for a data
+  file outside the image's directory;
+- discard (holes in the file, reuse of the freed space, version 2 and 3
+  behaviour over a backing file), rewriting a compressed image without
+  growing it, and shrinking;
+- compressed writes with deflate and zstd;
+- syncs: none for plain writes, at least two for an allocating write in
+  safe-write mode;
+- persistent dirty bitmaps kept up to date, read back independently;
+- VHD parents made by MiniVHD and by `qemu-img`, commit into QCOW2, raw
+  and VHD parents, and relinking to a moved parent;
+- LUKS and legacy AES images made by `qemu-img`, and the hash, PBKDF2 and
+  AES primitives against published test vectors;
+- creation options: version 2, metadata preallocation, reference count
+  widths, subclusters and cluster sizes up to 2 MiB.
 
 When `qemu-img` is found at configure time, every image written by 86Box
 must also pass `qemu-img check` without errors or leaks and read back
-identically through `qemu-img convert`, and these QEMU-made images must
-read back identically: compressed images (zlib and zstd) including
-partial rewrites of compressed clusters; images with every refcount width
-from 1 to 64 bits; images with an internal snapshot, which must still
-revert to their original contents with `qemu-img snapshot -a` after 86Box
-writes; version 2 (compat 0.10) images and backing chains. With `qemu-io`
-also present, an image left dirty by QEMU with lazy refcounts must open
-read-only. Without these tools those tests are skipped.
+identically through `qemu-img convert`, and QEMU-made images (compressed,
+every refcount width, snapshots, version 2, backing chains, subclusters,
+data files, encrypted, with bitmaps) must read back identically. Tests that
+need `qemu-io` (dirty images, encrypted images) also need it found. Without
+these tools those tests are skipped.
 
