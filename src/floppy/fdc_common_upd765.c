@@ -769,6 +769,12 @@ fdc_get_densel(fdc_t *fdc, int drive)
                 return 1;
 
             case 3:
+                /*
+                   The datasheet only documents what happens when the
+                   rate is set to 01h, but not 00h, but the MSI MS-5156
+                   BIOS relies on this behavior for its implicit 3-mode
+                   floppy drive support to work.
+                 */
                 if (fdc->rate <= 1)
                     return 0;
                 fallthrough;
