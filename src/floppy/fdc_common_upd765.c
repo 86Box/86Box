@@ -2530,7 +2530,8 @@ fdc_callback(void *priv)
                         return;
                     }
                 }
-            } else if ((fdc->sector < fdc->params[5]) || (fdc->params[5] == 0))
+            } else
+                /* EOT matches a sector ID; reads may start beyond it. */
                 fdc->sector++;
             if (fdc->interrupt == 0x05 || fdc->interrupt == 0x09)
                 ui_sb_update_icon_write(SB_FLOPPY | (fdc->bus + real_drive(fdc, fdc->drive)), 1);
