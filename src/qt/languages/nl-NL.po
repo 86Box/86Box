@@ -183,8 +183,8 @@ msgstr "Contrast wijzigen voor monochroom beeldscherm"
 msgid "Disable pixel and line doubling"
 msgstr "Pixel- en lijnverdubbeling uitschakelen"
 
-msgid "Video capture card"
-msgstr "Videocapturekaart"
+msgid "Video capture card:"
+msgstr "Videocapturekaart:"
 
 msgid "Video input"
 msgstr "Video-ingang"

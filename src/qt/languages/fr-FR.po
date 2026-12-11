@@ -183,7 +183,7 @@ msgstr "Modifier le contraste de l'affichage monochrome"
 msgid "Disable pixel and line doubling"
 msgstr ""
 
-msgid "Video capture card"
+msgid "Video capture card:"
 msgstr ""
 
 msgid "Video input"

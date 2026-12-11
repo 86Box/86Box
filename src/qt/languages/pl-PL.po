@@ -184,8 +184,8 @@ msgstr "Zmień kontrast dla ekranu monochromatycznego"
 msgid "Disable pixel and line doubling"
 msgstr "Wyłącz podwajanie pikseli i linii"
 
-msgid "Video capture card"
-msgstr "Karta przechwytywania obrazu"
+msgid "Video capture card:"
+msgstr "Karta przechwytywania obrazu:"
 
 msgid "Video input"
 msgstr "Wejście wideo"

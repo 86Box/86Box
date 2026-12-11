@@ -184,8 +184,8 @@ msgstr "變更單色顯示對比度"
 msgid "Disable pixel and line doubling"
 msgstr "停用像素及掃描線倍增"
 
-msgid "Video capture card"
-msgstr "視訊擷取卡"
+msgid "Video capture card:"
+msgstr "視訊擷取卡:"
 
 msgid "Video input"
 msgstr "視訊輸入"

@@ -3515,7 +3515,7 @@ config_load(void)
         load_other_removable_devices(); /* Other removable devices */
         load_other_peripherals();       /* Other peripherals */
         const device_t *capture_device = NULL;
-        if (machine_has_bus(machine, MACHINE_BUS_PCI) && capture_card_type != CAPTURE_CARD_NONE)
+        if ((capture_card_type != CAPTURE_CARD_NONE) && device_is_valid(capture_card_get_device(capture_card_type), machine))
             capture_device = capture_card_get_device(capture_card_type);
         video_input_load_ini(config, machine, gfxcard, capture_device,
                              legacy_ffmpeg, sizeof(legacy_ffmpeg));

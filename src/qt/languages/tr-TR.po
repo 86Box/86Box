@@ -183,8 +183,8 @@ msgstr "Gri tonlu görüntü için kontrastı değiştir"
 msgid "Disable pixel and line doubling"
 msgstr "Piksel ve satır katlamasını devre dışı bırak"
 
-msgid "Video capture card"
-msgstr "Video yakalama kartı"
+msgid "Video capture card:"
+msgstr "Video yakalama kartı:"
 
 msgid "Video input"
 msgstr "Video girişi"

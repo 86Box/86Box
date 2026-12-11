@@ -56,6 +56,8 @@ private slots:
     void on_checkBoxWab_stateChanged(int state);
     void on_pushButtonConfigureWab_clicked();
 
+    void on_comboBoxCaptureCard_currentIndexChanged(int index);
+
     void on_radioButtonDefault_clicked();
 
     void on_radioButtonCustom_clicked();
@@ -81,6 +83,7 @@ private:
     QComboBox *videoSelectors[GFXCARD_MAX];
     QPushButton *videoConfigureButtons[GFXCARD_MAX];
     SettingsCompleter *videoCompleters[GFXCARD_MAX];
+    SettingsCompleter *scCaptureCard;
 
     QString previousEDIDPath;
 
