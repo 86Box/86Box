@@ -917,8 +917,14 @@ mouse_reset(void)
     /* Poll at 100 Hz, the default of a PS/2 mouse. */
     mouse_set_sample_rate(100.0);
 
-    if ((mouse_type > 1) && (mouse_devices[mouse_type].device != NULL))
-        mouse_priv = device_add(mouse_devices[mouse_type].device);
+    if ((mouse_type > 1) && (mouse_devices[mouse_type].device != NULL)) {
+        void *priv = device_add(mouse_devices[mouse_type].device);
+
+        /* The standalone UPC adds a PS/2 mouse that registers its own poll
+           data, which must not be replaced by the UPC's private data. */
+        if (mouse_devices[mouse_type].device != &mouse_upc_standalone_device)
+            mouse_priv = priv;
+    }
 
     if (!tablet_type) {
         if (mouse_input_mode > 0)
