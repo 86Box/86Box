@@ -49,6 +49,7 @@ const device_t bt481_ramdac_device      = { 0 };
 const device_t bt485_ramdac_device      = { 0 };
 const device_t ch9204_device            = { 0 };
 const device_t gendac_ramdac_device     = { 0 };
+const device_t ibm_rgb525_ramdac_device = { 0 };
 const device_t ibm_rgb528_ramdac_device = { 0 };
 const device_t mu9c1880_ramdac_device   = { 0 };
 const device_t nmc93cxx_device          = { 0 };
