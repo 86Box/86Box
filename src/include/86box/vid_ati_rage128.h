@@ -307,6 +307,14 @@ typedef struct rage128_t {
         uint32_t         cur_sel;
         uint32_t         pat_ptr;
         int              pat_rst;
+        /* Capture unit fields waiting for the next unlocked vertical
+           blank, oldest first, in the flip_sel format, with the unit
+           each came from, and per unit the fields dropped from the
+           full queue (see rage128_ov0_capture_field). */
+        uint32_t         cap_q[3];
+        uint8_t          cap_u[3];
+        int              cap_n;
+        uint32_t         cap_drop[2];
         /* Compose state for the optional GPU backend. gpu_frame is
            frame_count + 1 for the frame the last dispatch ran in (0 =
            none yet), gpu_ok and gpu_w / gpu_h its result and size for the
@@ -380,12 +388,14 @@ typedef struct rage128_t {
        is an atomic. A start written by a packet is not run there: its
        register value goes to bm_pend_val and its channel bit to
        bm_pend_mask, and the CPU thread runs it (rage128_bm_sync).
+       Channels 0 to 3 are VIP0 to VIP3, 4 to 6 the capture buffers
+       VIDCAP0 to VIDCAP2 and 7 the GUI queue.
        bm_kicks, bm_logged and bm_running (set while a list runs) belong
        to the CPU thread. */
     atomic_uint bm_buf[4];
     atomic_uint bm_vidcap[4];
     atomic_uint bm_gui;
-    atomic_uint bm_pend_val[4];
+    atomic_uint bm_pend_val[8];
     atomic_uint bm_pend_mask;
     uint32_t    bm_kicks;
     uint32_t    bm_logged;
@@ -704,21 +714,34 @@ typedef struct rage128_t {
     uint32_t eng_fifo_head;
     uint32_t eng_fifo_n;
     int      eng_idle_due;
-    /* Host-data stream started by a register write, the path the XFree86
-       XAA driver uses for color expansion. A register-triggered op whose
-       DP_GUI_MASTER_CNTL source field DP_SRC_SOURCE is 3 or 4 (data
-       through HOST_DATA; RRG: DP_GUI_MASTER_CNTL, p. 3-174 / PDF 192)
-       records the destination rectangle, the source and the source
-       datatype here. The raster dwords then arrive through HOST_DATA0-7
-       (0x17c0-0x17dc) and HOST_DATA_LAST (0x17e0), and the
-       HOST_DATA_LAST write paints them (RRG: HOST_DATA_LAST, p. 3-153 /
-       PDF 171). */
+    /* Host-data stream. An op whose DP_GUI_MASTER_CNTL source field
+       DP_SRC_SOURCE is 3 or 4 (data through HOST_DATA; RRG:
+       DP_GUI_MASTER_CNTL, p. 3-174 / PDF 192) records the destination
+       rectangle, the source and the source datatype here. Register
+       writes start such an op (the path the XFree86 XAA driver uses for
+       color expansion), and so does a PAINT or PAINT_MULTI packet rect
+       (the Windows 98 All-In-Wonder 128 display driver's bitmaps). The
+       raster dwords then arrive through HOST_DATA0-7 (0x17c0-0x17dc) and
+       HOST_DATA_LAST (0x17e0), and the HOST_DATA_LAST write paints what
+       is left (RRG: HOST_DATA_LAST, p. 3-153 / PDF 171). hostdata_buf
+       holds the dwords not yet painted; when it is full, the whole rows
+       in it are painted and dropped, and hostdata_row0 counts the rows
+       of the op painted so far. The brush the op started with is the
+       ROP3 pattern operand of every row: hostdata_pat holds a copy of
+       its pattern, hostdata_pat_kind says which (0 = solid
+       DP_BRUSH_FRGD_CLR, 1 = mono rows, 2 = 8x8 tile of destination
+       pixels), and hostdata_pat_la is set when clear mono cells leave
+       the destination alone. */
     int      hostdata_active;
     int      hostdata_x, hostdata_y, hostdata_w, hostdata_h;
     int      hostdata_src;
     int      hostdata_srcdt;
+    int      hostdata_pat_kind;
+    int      hostdata_pat_la;
+    uint8_t  hostdata_pat[8 * 8 * 4];
+    int      hostdata_row0;
     uint32_t hostdata_ndw;
-    uint32_t hostdata_buf[1024];
+    uint32_t hostdata_buf[4096];
 
     /* PM4/CCE command processor (vid_ati_rage128_pm4.c). */
     uint32_t pm4_buffer_offset;
@@ -1151,6 +1174,14 @@ typedef struct rage128_t {
     int      i2c_slave;
     void    *mm_i2c;
     mutex_t *i2c_mtx;
+
+    /* Video capture engine state, private to vid_ati_rage128_cap.c. */
+    struct rage128_vcap_t *vcap;
+    /* MPP general-purpose port state, private to vid_ati_rage128_mpp.c. */
+    struct rage128_mpp_t *mpp;
+    /* The All-In-Wonder 128 board's TV parts, private to
+       vid_ati_rage128_aiw.c; NULL on every other board. */
+    struct rage128_aiw_t *aiw;
 
     uint16_t pci_device_id;
     uint16_t pci_subsys_vendor; /* ADAPTER_ID (PCI config 0x2c): set from the ROM
@@ -2462,11 +2493,45 @@ extern void rage128_i2c_reset(rage128_t *dev);
 extern int  rage128_i2c_reg_read(rage128_t *dev, uint32_t off, uint32_t *val);
 extern int  rage128_i2c_reg_write(rage128_t *dev, uint32_t off, uint32_t val, uint32_t mask);
 
+/* vid_ati_rage128_cap.c: video capture engine. A decoder on the board
+   attaches through vid_ati_rage128_cap.h. */
+extern void rage128_vcap_init(rage128_t *dev);
+extern void rage128_vcap_close(rage128_t *dev);
+extern void rage128_vcap_reset(rage128_t *dev);
+extern int  rage128_vcap_reg_read(rage128_t *dev, uint32_t off, uint32_t *val);
+extern int  rage128_vcap_reg_write(rage128_t *dev, uint32_t off, uint32_t val, uint32_t mask);
+
+/* vid_ati_rage128_mpp.c: MPP general-purpose port. A board with a part
+   on the port attaches it with rage128_mpp_attach; the part sees one
+   byte per bus cycle at an 8-bit port address and its callbacks run with
+   the port's lock held. */
+typedef uint8_t (*rage128_mpp_read_t)(void *priv, uint8_t port);
+typedef void (*rage128_mpp_write_t)(void *priv, uint8_t port, uint8_t val);
+extern void rage128_mpp_init(rage128_t *dev);
+extern void rage128_mpp_close(rage128_t *dev);
+extern void rage128_mpp_reset(rage128_t *dev);
+extern void rage128_mpp_attach(rage128_t *dev, rage128_mpp_read_t read,
+                               rage128_mpp_write_t write, void *priv);
+extern void rage128_mpp_detach(rage128_t *dev);
+extern int  rage128_mpp_reg_read(rage128_t *dev, uint32_t off, uint32_t *val);
+extern int  rage128_mpp_reg_write(rage128_t *dev, uint32_t off, uint32_t val, uint32_t mask);
+
+/* vid_ati_rage128_aiw.c: the All-In-Wonder 128 board's decoder, tuner and
+   audio parts. rage128_aiw_audio_input says which sound the board's audio
+   switch passes to its audio out. */
+#define RAGE128_AIW_AUDIO_NONE  0
+#define RAGE128_AIW_AUDIO_TUNER 1
+#define RAGE128_AIW_AUDIO_LINE  2
+extern void rage128_aiw_init(rage128_t *dev);
+extern void rage128_aiw_close(rage128_t *dev);
+extern int  rage128_aiw_audio_input(const rage128_t *dev);
+
 extern int  rage128_ov0_reg_read(rage128_t *dev, uint32_t off, uint32_t *val);
 extern int  rage128_ov0_reg_write(rage128_t *dev, uint32_t off, uint32_t val, uint32_t mask);
 extern void rage128_ov0_reset(rage128_t *dev);
 extern void rage128_ov0_update(rage128_t *dev);
 extern void rage128_ov0_vblank(rage128_t *dev);
+extern void rage128_ov0_capture_field(rage128_t *dev, int unit, uint32_t sel);
 extern int  rage128_subpic_reg_read(rage128_t *dev, uint32_t off, uint32_t *val);
 extern int  rage128_subpic_reg_write(rage128_t *dev, uint32_t off, uint32_t val, uint32_t mask);
 extern void rage128_overlay_draw(svga_t *svga, int displine);

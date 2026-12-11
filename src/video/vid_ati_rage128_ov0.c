@@ -141,6 +141,8 @@ ov0_double_buffered(rage128_t *dev)
               & RAGE128_OV0_SCALER_DOUBLE_BUFFER);
 }
 
+static void ov0_submit(rage128_t *dev, uint32_t sel, int repeat);
+
 /* The scaler's field submit. OV0_SOFT_EOF_TOGGLE, the double-buffered
    bit 6 of OV0_AUTO_FLIP_CNTRL, has just reached the active set; when
    it differs from the scaler's internal copy, the copy takes the new
@@ -165,29 +167,95 @@ ov0_double_buffered(rage128_t *dev)
    next field takes entry 0. With the software port selected
    (OV0_VID_PORT_SELECT 2) every field counts as a repeat field unless
    OV0_IGNORE_REPEAT_FIELD is set (Multimedia supplement:
-   OV0_AUTO_FLIP_CNTRL). The model has no capture engine, so its fields
-   always come from the register; on ports 0 and 1 they carry no repeat
-   flag, and they are submitted on any port, as the Windows 2000 driver
-   relies on when it flips buffer sets with the port field 0 (RE:
-   ati2dvaa.dll @23af6, @23d5f). Both are modeled. A new field moves the
-   pointer first and is shown with the entry it moves to, which
-   OV0_DEINT_PAT_PNTR then reads; the documents do not say whether the
-   step comes before or after the field is shown, so that order is
-   modeled. */
+   OV0_AUTO_FLIP_CNTRL). A field written through the register carries
+   no repeat flag on ports 0 and 1, and it is submitted on any port, as
+   the Windows 2000 driver relies on when it flips buffer sets with the
+   port field 0 (RE: ati2dvaa.dll @23af6, @23d5f). Both are modeled. The
+   capture units submit their own fields (see
+   rage128_ov0_capture_field). A new field moves the pointer first and
+   is shown with the entry it moves to, which OV0_DEINT_PAT_PNTR then
+   reads; the documents do not say whether the step comes before or
+   after the field is shown, so that order is modeled. */
 static void
 ov0_take_flip(rage128_t *dev)
 {
     uint32_t flip   = OV0_ACT(dev, RAGE128_OV0_AUTO_FLIP_CNTL);
     uint32_t toggle = flip & RAGE128_OV0_SOFT_EOF_TOGGLE;
-    uint32_t len_m1 = OV0_ACT(dev, RAGE128_OV0_DEINTERLACE_PATTERN) >> RAGE128_OV0_DEINT_PAT_LEN_M1_SHIFT;
     int      repeat = (flip & RAGE128_OV0_VID_PORT_SELECT_MASK) == RAGE128_OV0_VID_PORT_SOFTWARE
         && !(flip & RAGE128_OV0_IGNORE_REPEAT_FIELD);
 
     if (toggle == dev->ov0.eof_toggle)
         return;
     dev->ov0.eof_toggle = toggle;
-    dev->ov0.cur_sel    = dev->ov0.flip_sel;
-    dev->ov0.flip_sel   = flip & (RAGE128_OV0_SOFT_BUF_NUM | RAGE128_OV0_SOFT_BUF_ODD);
+    ov0_submit(dev, flip & (RAGE128_OV0_SOFT_BUF_NUM | RAGE128_OV0_SOFT_BUF_ODD), repeat);
+}
+
+/* A capture unit's field reaches the scaler. The unit tells the scaler
+   about each buffer it finishes through a mechanism like the software
+   toggle, and the scaler takes those fields only from the provider
+   OV0_VID_PORT_SELECT names, 0 for capture unit 0 and 1 for unit 1
+   (SDK: Autoflipping and Advanced Deinterlacing, pp. 7-25-7-26 /
+   PDF 195-196). The SDK keeps a record of the last three fields for
+   each provider, and the port select picks the record the deinterlacer
+   reads. The model keeps one record, which the software toggle feeds on
+   every port and the named unit feeds, and drops a field from a unit
+   the port does not name (modeled): the Windows 2000 driver's software
+   flips with the port field 0 need the software fields in the record
+   the scaler reads (RE: ati2dvaa.dll @23af6, @23d5f).
+
+   The overlay then points at the buffer that has just finished
+   capturing (Video Capture: Synchronization between video capture and
+   video overlay). The field names the buffer by the capture buffer
+   pointer, BUF0 0, BUF0_EVEN 1, BUF1 2 and BUF1_EVEN 3, and the scaler
+   shows OV0_VID_BUF0_BASE_ADRS to OV0_VID_BUF3_BASE_ADRS for them: the
+   capture guide's recipes point OV0_VID_BUF0_BASE_ADRS at
+   CAPx_BUF0_OFFSET and OV0_VID_BUF1_BASE_ADRS at CAPx_BUF0_EVEN_OFFSET
+   (Video Capture: Synchronization between video capture and video
+   overlay), and the GATOS Radeon driver sets all four the same way
+   (GATOS xf86-video-ati radeon_video.c RADEONPutVideo). The decoder's
+   byte stream carries no repeat flag, so the field steps the pattern
+   pointer.
+
+   The supplement gives the toggle's handoff at the vertical blank and
+   says nothing of the capture handoff's timing, so the model queues the
+   field with its unit and the scaler takes it at the next vertical
+   blank with OV0_LOCK clear, oldest first (modeled). A frame then shows
+   one buffer from top to bottom. The queue keeps as many fields as the
+   scaler remembers, three. An older field would leave the record on its
+   way in, but the pattern pointer steps once for every field submitted
+   (SDK: Autoflipping and Advanced Deinterlacing, p. 7-26 / PDF 196), so
+   the queue counts the fields it drops and the blank steps the pointer
+   for them first. A field whose unit the port does not name at the
+   blank is not taken, so a capture field queued before the guest moves
+   the port cannot land after the software field the toggle submitted at
+   that blank. sel holds the buffer number in bits [2:0] and the odd flag
+   in bit 4, the format of flip_sel. */
+void
+rage128_ov0_capture_field(rage128_t *dev, int unit, uint32_t sel)
+{
+    uint32_t port = (OV0_ACT(dev, RAGE128_OV0_AUTO_FLIP_CNTL) & RAGE128_OV0_VID_PORT_SELECT_MASK) >> 8;
+
+    if (port != (uint32_t) unit)
+        return;
+    if (dev->ov0.cap_n == 3) {
+        dev->ov0.cap_drop[dev->ov0.cap_u[0] & 1]++;
+        for (int i = 0; i < 2; i++) {
+            dev->ov0.cap_q[i] = dev->ov0.cap_q[i + 1];
+            dev->ov0.cap_u[i] = dev->ov0.cap_u[i + 1];
+        }
+        dev->ov0.cap_n = 2;
+    }
+    dev->ov0.cap_q[dev->ov0.cap_n] = sel;
+    dev->ov0.cap_u[dev->ov0.cap_n] = (uint8_t) unit;
+    dev->ov0.cap_n++;
+}
+
+/* Step the deinterlace pattern pointer for one submitted field (see
+   ov0_take_flip). */
+static void
+ov0_pat_step(rage128_t *dev, int repeat)
+{
+    uint32_t len_m1 = OV0_ACT(dev, RAGE128_OV0_DEINTERLACE_PATTERN) >> RAGE128_OV0_DEINT_PAT_LEN_M1_SHIFT;
 
     if (len_m1 > 9)
         len_m1 = 9;
@@ -196,6 +264,35 @@ ov0_take_flip(rage128_t *dev)
     else if (!repeat)
         dev->ov0.pat_ptr = (dev->ov0.pat_ptr >= len_m1) ? 0 : dev->ov0.pat_ptr + 1;
     dev->ov0.pat_rst = repeat;
+}
+
+/* Take a submitted field: shift it into the record as Next, the old
+   Next becoming Curr, and step the deinterlace pattern pointer. */
+static void
+ov0_submit(rage128_t *dev, uint32_t sel, int repeat)
+{
+    dev->ov0.cur_sel  = dev->ov0.flip_sel;
+    dev->ov0.flip_sel = sel;
+    ov0_pat_step(dev, repeat);
+}
+
+/* Take the queued capture fields of the unit the port names, the
+   dropped ones first by their pointer steps (see
+   rage128_ov0_capture_field). */
+static void
+ov0_take_capture(rage128_t *dev)
+{
+    uint32_t port = (OV0_ACT(dev, RAGE128_OV0_AUTO_FLIP_CNTL) & RAGE128_OV0_VID_PORT_SELECT_MASK) >> 8;
+
+    if (port < 2)
+        for (uint32_t i = 0; i < dev->ov0.cap_drop[port]; i++)
+            ov0_pat_step(dev, 0);
+    for (int i = 0; i < dev->ov0.cap_n; i++)
+        if (dev->ov0.cap_u[i] == port)
+            ov0_submit(dev, dev->ov0.cap_q[i], 0);
+    dev->ov0.cap_n       = 0;
+    dev->ov0.cap_drop[0] = 0;
+    dev->ov0.cap_drop[1] = 0;
 }
 
 /* Publish block register idx from the shadow set, after an unlocked
@@ -250,15 +347,18 @@ ov0_commit_pending(rage128_t *dev)
 /* Vertical blank: the point where the double-buffered fields take
    effect. OV0_LOCK holds the commit back, so the pending registers keep
    waiting and the next vertical blank with the lock clear takes them
-   (Multimedia supplement: OV0_REG_LOAD_CNTL). Called from
-   rage128_vblank_start after the completed frame's CRC capture, since
-   that frame was composed from the old working set. */
+   (Multimedia supplement: OV0_REG_LOAD_CNTL). The capture fields queued
+   since the last such blank follow the register commit (see
+   rage128_ov0_capture_field). Called from rage128_vblank_start after
+   the completed frame's CRC capture, since that frame was composed
+   from the old working set. */
 void
 rage128_ov0_vblank(rage128_t *dev)
 {
     if (dev->ov0_reg_load_cntl & RAGE128_OV0_REG_LD_CTL_LOCK)
         return;
     ov0_commit_pending(dev);
+    ov0_take_capture(dev);
 }
 
 /* The unlock: publish every register the lock held in the shadow set,

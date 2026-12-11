@@ -428,6 +428,7 @@ extern const device_t mach64ragepro_gd_onboard_device;
 extern const device_t mach64vt3_onboard_device;
 extern const device_t ati_rage128_pro_device;
 extern const device_t ati_xpert128_pci_device;
+extern const device_t ati_aiw128_pci_device;
 extern const device_t ati_rage128_maxx_device;
 
 /* ATi 18800 */
