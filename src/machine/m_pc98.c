@@ -3977,6 +3977,68 @@ pc98_simm_is_flat(const pc98_mb_t *d)
     return 1;
 }
 
+/* Byte of the 57xxh CG backup RAM cell that the ITF reaches with code
+ * 57h:lo at port A1h/A3h and line/LR value a5 at port A5h. */
+static uint32_t
+pc98_simm_cg57_index(uint8_t lo, uint8_t a5)
+{
+    return 0x1000u + ((uint32_t) lo << 5) + ((uint32_t) (a5 & 0x0fu) << 1) + (((a5 >> 5) & 1u) ^ 1u);
+}
+
+/*
+ * On every reset the ITF (F800:0A3B) restores the row registers from the CG
+ * backup RAM, unless CG 5772h line 27h is 00h, in which case it sizes the
+ * DRAM again (F800:0B1B).  It takes the memory size from the backup RAM too
+ * (CG 5771h lines 2Dh-2Fh, F800:0EBD), without testing it.  The saved rows
+ * are only valid for the SIMMs that were fitted when they were written, so
+ * a backup RAM image from another memory size made POST report that size:
+ * with 64 MiB saved and 32 MiB configured it reported 64 MiB, two rows of
+ * which decode no DRAM.  Ask for a new sizing pass when the saved rows do
+ * not describe the current layout.
+ *
+ * The rows are saved as start/end pairs from 5772h line 28h: two rows in
+ * 5772h, then four each in 5773h and 5774h from line 20h (F800:0A8C).
+ */
+static void
+pc98_simm_check_saved(pc98_mb_t *d)
+{
+    uint8_t *bram = d->video ? d->video->backup_ram : NULL;
+    uint8_t  lo   = 0x72u;
+    uint8_t  a5   = 0x28u;
+    int      ok   = 1;
+
+    if (!bram)
+        return;
+    if (!bram[pc98_simm_cg57_index(0x72u, 0x27u)])
+        return; /* sizing already requested */
+
+    for (unsigned n = 0; n < PC98_SIMM_ROWS; n++) {
+        const uint8_t start = bram[pc98_simm_cg57_index(lo, a5)];
+        const uint8_t end   = bram[pc98_simm_cg57_index(lo, (uint8_t) (a5 + 2u))];
+
+        if (n < d->simm_banks) {
+            const uint8_t base_mib = (uint8_t) (d->simm_bank_base[n] >> 20);
+            const uint8_t last_mib = (uint8_t) (((d->simm_bank_base[n] + d->simm_bank_size[n]) >> 20) - 1u);
+
+            if ((start != base_mib) || ((end != last_mib) && (end != (uint8_t) (last_mib + 1u))))
+                ok = 0;
+        } else if ((start != 0x7eu) && (end > start))
+            ok = 0;
+
+        a5 += 4u;
+        if ((n == 1u) || (n == 5u)) {
+            lo++;
+            a5 = 0x20u;
+        }
+    }
+
+    if (!ok) {
+        pc98_log("[PC98] saved DRAM rows do not match %d KB, requesting sizing\n", mem_size);
+        bram[pc98_simm_cg57_index(0x72u, 0x27u)] = 0x00u;
+        d->video->backup_ram_dirty                = true;
+    }
+}
+
 static uint8_t *pc98_simm_ptr(const pc98_mb_t *d, uint32_t addr);
 
 static void
@@ -4810,6 +4872,7 @@ pc98_mb_init(const device_t *info)
     if (d->model == PC98_MODEL_BX4) {
         pc98_simm_layout(d);
         pc98_simm_set_flat(d);
+        pc98_simm_check_saved(d);
         d->simm_decoding = -1;
         mem_mapping_add(&d->simm_map, d->simm_fixed, PC98_SIMM_TOP - d->simm_fixed,
                         pc98_simm_rb, pc98_simm_rw, pc98_simm_rl,
