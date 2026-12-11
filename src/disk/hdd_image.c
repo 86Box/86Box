@@ -2011,6 +2011,19 @@ hdd_image_get_qcow2(uint8_t id)
     return hdd_images[id].qcow2;
 }
 
+/* Gives a disk the geometry that an image of its QCOW2 image's current
+   size gets when attached; for when reverting to a snapshot changed that
+   size, so that the next load neither grows it back to the old geometry
+   nor hides part of it. */
+void
+hdd_image_qcow2_fit_geometry(uint8_t id)
+{
+    qcow2_t *q = hdd_image_get_qcow2(id);
+
+    if (q)
+        calc_raw_chs(qcow2_get_size(q) & ~511ULL, &hdd[id].tracks, &hdd[id].hpc, &hdd[id].spt);
+}
+
 static void
 append(char *buf, size_t size, const char *fmt, ...)
 {

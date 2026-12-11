@@ -188,7 +188,16 @@ Qcow2SnapshotDialog::revert()
         != QMessageBox::Yes)
         return;
 
-    const int result = withImage(hddId, [&id](qcow2_t *q) { return qcow2_snapshot_revert(q, id.constData()); });
+    const int result = withImage(hddId, [this, &id](qcow2_t *q) {
+        const uint64_t before = qcow2_get_size(q);
+        const int      ret    = qcow2_snapshot_revert(q, id.constData());
+
+        /* The disk takes the snapshot's size, which the configured geometry
+           would otherwise undo when the image is loaded again. */
+        if ((ret == QCOW2_OK) && (qcow2_get_size(q) != before))
+            hdd_image_qcow2_fit_geometry(static_cast<uint8_t>(hddId));
+        return ret;
+    });
     report(result);
     refresh();
     if (result == QCOW2_OK) {

@@ -61,7 +61,9 @@ The format reference is QEMU's
 - **Media menu.** Each QCOW2 hard disk has an entry with:
   - *Snapshots…*: list, take, revert to and delete internal snapshots while
     the machine runs. Reverting asks for confirmation and hard resets the
-    machine.
+    machine; when the snapshot has another disk size, the disk takes the
+    geometry of that size, as for a newly attached image, so that the
+    reload does not grow it back.
   - *Bitmaps…*: list, add, remove, enable, disable, clear and merge
     persistent dirty bitmaps (see [Bitmaps](#persistent-dirty-bitmaps)).
   - *Compact image…*: makes the image file as small as its contents allow,
