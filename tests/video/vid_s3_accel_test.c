@@ -2397,6 +2397,121 @@ test_polyline(void)
     }
 }
 
+/* Polygon fill solid (CMD type 3: Vision868 and Vision968 5.4.3.12, Trio32/64 13.3.3.12) as a real
+   Vision968 draws it: each edge is stepped like a polyline segment (see test_polyline), and each row is
+   filled from the last pixel the left edge draws on it to the last pixel the right edge draws on it, if
+   that is further right. The bottom row isn't filled. Commands as in the books' table: each CMD fills
+   down to the first end point an edge reaches, then that edge (or both) gets its next end point. */
+typedef struct {
+    int n;
+    int pt[5][2];
+} poly_edge_t;
+
+static void
+polygon_edge_ends(const poly_edge_t *e, int last[80])
+{
+    int16_t err;
+    int     hits[80][120];
+
+    for (int y = 0; y < 80; y++)
+        last[y] = -1;
+    for (int i = 0; i + 1 < e->n; i++) {
+        int x1 = e->pt[i][0], y1 = e->pt[i][1], x2 = e->pt[i + 1][0], y2 = e->pt[i + 1][1];
+
+        memset(hits, 0, sizeof(hits));
+        polyline_model(x1, y1, x2, y2, 0, hits, &err);
+        /* The last pixel on a row in drawing order: X steps one way along the whole segment. */
+        for (int y = 0; y < 80; y++)
+            for (int x = (x2 >= x1) ? 0 : 119; (x2 >= x1) ? (x < 120) : (x >= 0); x += (x2 >= x1) ? 1 : -1)
+                if (hits[y][x])
+                    last[y] = x;
+    }
+}
+
+static void
+polygon_draw(const poly_edge_t *l, const poly_edge_t *r, uint16_t cmd)
+{
+    int i = 1;
+    int j = 1;
+
+    port_w(0x86e8, l->pt[0][0]);
+    port_w(0x82e8, l->pt[0][1]);
+    port_w(0x8ee8, l->pt[1][0]);
+    port_w(0x8ae8, l->pt[1][1]);
+    port_w(0x86ea, r->pt[0][0]);
+    port_w(0x82ea, r->pt[0][1]);
+    port_w(0x8eea, r->pt[1][0]);
+    port_w(0x8aea, r->pt[1][1]);
+    port_w(0x9ae8, cmd);
+    while ((i < l->n - 1) || (j < r->n - 1)) {
+        int yl = l->pt[i][1];
+        int yr = r->pt[j][1];
+
+        if ((yl <= yr) && (i < l->n - 1)) {
+            i++;
+            port_w(0x8ee8, l->pt[i][0]);
+            port_w(0x8ae8, l->pt[i][1]);
+        }
+        if ((yr <= yl) && (j < r->n - 1)) {
+            j++;
+            port_w(0x8eea, r->pt[j][0]);
+            port_w(0x8aea, r->pt[j][1]);
+        }
+        port_w(0x9ae8, cmd);
+    }
+}
+
+static void
+test_polygon(void)
+{
+    static const poly_edge_t shapes[][2] = {
+        { { 4, { { 50, 14 }, { 30, 40 }, { 38, 54 }, { 26, 66 } } }, { 4, { { 50, 14 }, { 80, 24 }, { 90, 46 }, { 60, 66 } } } },
+        { { 2, { { 60, 14 }, { 28, 66 } } },                         { 2, { { 60, 14 }, { 92, 66 } } }                         },
+        { { 2, { { 30, 16 }, { 60, 66 } } },                         { 2, { { 90, 16 }, { 60, 66 } } }                         },
+        { { 2, { { 45, 18 }, { 25, 62 } } },                         { 2, { { 75, 18 }, { 95, 62 } } }                         },
+        { { 2, { { 58, 12 }, { 54, 68 } } },                         { 2, { { 62, 12 }, { 67, 68 } } }                         },
+        { { 3, { { 60, 12 }, { 30, 40 }, { 60, 68 } } },             { 3, { { 60, 12 }, { 90, 40 }, { 60, 68 } } }             },
+        { { 2, { { 90, 14 }, { 25, 66 } } },                         { 2, { { 96, 14 }, { 50, 66 } } }                         },
+        { { 2, { { 60, 20 }, { 60, 60 } } },                         { 2, { { 60, 20 }, { 60, 60 } } }                         },
+    };
+    uint32_t old = 0x5a5a5a5a & depth_mask();
+    int      hits[80][120];
+
+    port_w(0xbee8, 0xa000);
+    color_w(0xa6e8, color());
+    for (size_t s = 0; s < sizeof(shapes) / sizeof(shapes[0]); s++)
+        for (int xor = 0; xor < 2; xor++) {
+            int  left[80];
+            int  right[80];
+            char what[32];
+
+            polygon_edge_ends(&shapes[s][0], left);
+            polygon_edge_ends(&shapes[s][1], right);
+            memset(hits, 0, sizeof(hits));
+            for (int y = 0; y < shapes[s][0].pt[shapes[s][0].n - 1][1]; y++)
+                if ((left[y] >= 0) && (right[y] >= 0))
+                    for (int x = left[y]; x <= right[y] && left[y] < right[y]; x++)
+                        hits[y][x]++;
+            memset(vram, 0x5a, sizeof(vram));
+            port_w(0xbae8, xor ? 0x0025 : 0x0027);
+            polygon_draw(&shapes[s][0], &shapes[s][1], 0x6011);
+            snprintf(what, sizeof(what), "shape %d, %s", (int) s, xor ? "XOR" : "NEW");
+            if (xor)
+                polyline_check(what, hits, old);
+            else {
+                int bad = 0;
+
+                for (int y = 0; y < 80; y++)
+                    for (int x = 0; x < 120; x++) {
+                        uint32_t want = hits[y][x] ? (color() & depth_mask()) : old;
+
+                        if ((pix(x, y) != want) && !bad++)
+                            check(0, "%s: pixel (%d, %d) is %X, not %X", what, x, y, pix(x, y), want);
+                    }
+            }
+        }
+}
+
 int
 main(int argc, char **argv)
 {
@@ -2444,6 +2559,7 @@ main(int argc, char **argv)
     run("bres_readback", test_bres_readback, C_ALL);
     run("ropblt", test_ropblt, C_868 | C_968);
     run("polyline", test_polyline, C_TRIO64 | C_868 | C_968);
+    run("polygon", test_polygon, C_TRIO64 | C_868 | C_968);
 
     if (verbose)
         print_matrix();
