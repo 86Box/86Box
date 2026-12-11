@@ -1128,7 +1128,7 @@ static inline uint32_t
 mach64_3d_pack(mach64_3d_t *ctx, mach64_3d_dither_t *dither, int format, rgba_t c, int x, int y)
 {
     uint32_t cntl = ctx->regs[SCALE_3D_CNTL >> 2];
-    int      measured = ctx->mach64->ragepro && ((format == 3) || (format == 4));
+    int      measured = (ctx->mach64->ragepro || (ctx->mach64->type == MACH64_GTB)) && ((format == 3) || (format == 4));
 #ifndef MACH64_RAGEPRO_ERROR_DIFFUSION
     int      track_diffusion = !ctx->mach64->ragepro;
 #else
@@ -6328,7 +6328,7 @@ mach64_3d_ragepro_triangle(mach64_3d_t *ctx, uint32_t ooa_raw)
                       ((((mach64->dp_src >> 8) & 7) == SRC_BG) || (((mach64->dp_src >> 8) & 7) == SRC_FG));
     tri.texture_light = (tri.cntl >> TEX_LIGHT_FCN) & 3;
     if ((tri.cntl & (DITHER_EN | SCALE_DITHER)) == (DITHER_EN | SCALE_DITHER))
-        tri.pack_mode = mach64->ragepro ? 2 : 1;
+        tri.pack_mode = (mach64->ragepro || (mach64->type == MACH64_GTB)) ? 2 : 1;
     else if (tri.cntl & DITHER_EN) {
 #ifdef MACH64_RAGEPRO_ERROR_DIFFUSION
         tri.pack_mode = 3;
