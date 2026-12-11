@@ -76,6 +76,14 @@ s3_pc98_select_output(void *gpu, bool selected)
     wab_selected = selected;
 }
 
+/* The graphics mode reported to C-bus window accelerators. */
+static int gfx_mode;
+void
+pc98_gfx_mode_set(int mode)
+{
+    gfx_mode = mode;
+}
+
 int
 device_get_config_int(const char *name)
 {
@@ -977,8 +985,15 @@ test_ap2_pegc_mapping(void)
     CHECK(d->gvram_map[4].base == 0x00f00000u && d->gvram_map[4].size == 0x80000u);
     CHECK(d->gvram_map[5].base == 0xfff00000u && d->gvram_map[5].size == 0x80000u);
     CHECK(!d->gvram_map[4].enable && !d->gvram_map[5].enable);
+    CHECK(gfx_mode == 0);
 
+    /* Mode 2 (6Ah) reports 16- and 256-colour mode to window accelerators. */
     pc98_outb(0x6a, 0x21, d);
+    CHECK(gfx_mode == PC98_GFX_256COLOR);
+    pc98_outb(0x6a, 0x01, d);
+    CHECK(gfx_mode == (PC98_GFX_16COLOR | PC98_GFX_256COLOR));
+    pc98_outb(0x6a, 0x00, d);
+    CHECK(gfx_mode == PC98_GFX_256COLOR);
     pc98_outb(0x6a, 0x69, d);
     pc98_outb(0x6a, 0x83, d);
     pc98_outb(0x6a, 0x85, d);
@@ -1007,7 +1022,10 @@ test_ap2_pegc_mapping(void)
     CHECK(!d->gvram_map[4].enable && !d->gvram_map[5].enable);
     pc98_reset(d);
     CHECK(!d->core.pegc_palette_active && !d->gvram_map[4].enable);
+    CHECK(gfx_mode == 0);
+    pc98_outb(0x6a, 0x21, d);
     pc9821ap2_video_device.close(d);
+    CHECK(gfx_mode == 0);
 }
 
 static void
