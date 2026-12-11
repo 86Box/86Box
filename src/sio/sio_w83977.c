@@ -824,18 +824,20 @@ w83977_write(uint16_t port, uint8_t val, void *priv)
                         case 0xf0:
                             dev->ld_regs[dev->regs[7]][dev->cur_reg] = val;
 
-                            if ((valxor & 0x01) && (val & 0x01)) {
-                                const uint8_t reg_f2 = dev->ld_regs[dev->regs[7]][0xf2];
+                            if (valxor & 0x01) {
+                                if (val & 0x01) {
+                                    const uint8_t reg_f2 = dev->ld_regs[dev->regs[7]][0xf2];
 
-                                fdc_update_rwc(dev->fdc, 3, (reg_f2 & 0xc0) >> 6);
-                                fdc_update_rwc(dev->fdc, 2, (reg_f2 & 0x30) >> 4);
-                                fdc_update_rwc(dev->fdc, 1, (reg_f2 & 0x0c) >> 2);
-                                fdc_update_rwc(dev->fdc, 0, (reg_f2 & 0x03));
-                            } else {
-                                fdc_update_rwc(dev->fdc, 3, 0x00);
-                                fdc_update_rwc(dev->fdc, 2, 0x00);
-                                fdc_update_rwc(dev->fdc, 1, 0x00);
-                                fdc_update_rwc(dev->fdc, 0, 0x00);
+                                    fdc_update_rwc(dev->fdc, 3, (reg_f2 & 0xc0) >> 6);
+                                    fdc_update_rwc(dev->fdc, 2, (reg_f2 & 0x30) >> 4);
+                                    fdc_update_rwc(dev->fdc, 1, (reg_f2 & 0x0c) >> 2);
+                                    fdc_update_rwc(dev->fdc, 0, (reg_f2 & 0x03));
+                                } else {
+                                    fdc_update_rwc(dev->fdc, 3, 0x00);
+                                    fdc_update_rwc(dev->fdc, 2, 0x00);
+                                    fdc_update_rwc(dev->fdc, 1, 0x00);
+                                    fdc_update_rwc(dev->fdc, 0, 0x00);
+                                }
                             }
                             if (valxor & 0x0c) {
                                 fdc_clear_flags(dev->fdc, FDC_FLAG_PS2 | FDC_FLAG_PS2_MCA);
@@ -1465,7 +1467,8 @@ w83977_init(const device_t *info)
     if (dev->id == 1)
         dev->hefras   ^= W83977_370;
     else
-        dev->fdc       = device_add_params(&fdc_at_smc_device, (void *) FDC_FLAG_PNP);
+        dev->fdc       = device_add_params(&fdc_at_smc_device,
+                                           (void *) (FDC_FLAG_PNP | FDC_FLAG_W83977));
 
     if (info->local & W83977_UART_FORCE_SEC) {
         dev->uart[0]   = device_add_inst(&ns16550_device, 3);
