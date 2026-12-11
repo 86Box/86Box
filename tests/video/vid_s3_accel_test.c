@@ -2262,6 +2262,141 @@ test_ropblt(void)
     }
 }
 
+/* Polyline/2-point line (CMD type 9: Vision868 and Vision968 5.4.3.11, Trio32/64 13.3.3.11): a line from
+   CUR_X/CUR_Y to DESTX/DESTY. Measured on a real Vision968: the chip computes the parameters the books
+   give software for a line (MAJ_AXIS_PCNT = MAX, DESTY_AXSTP = 2 * MIN, DESTX_DIASTP = 2 * (MIN - MAX),
+   the error term 1 lower if X goes right: Vision968 ERR_TERM2, p. 2-9), leaves them in those registers,
+   and draws MAX + 1 pixels from start to end, the last one unless CMD bit 2 is set. CUR_X/CUR_Y end on
+   the end point, so a chain draws each joint twice. */
+static void
+polyline_model(int x1, int y1, int x2, int y2, int last_off, int hits[80][120], int16_t *err)
+{
+    int dx  = x2 - x1;
+    int dy  = y2 - y1;
+    int max = MAX(abs(dx), abs(dy));
+    int min = MIN(abs(dx), abs(dy));
+    int e   = 2 * min - max - (dx > 0);
+
+    for (int k = 0; k <= max; k++) {
+        if ((k < max) || !last_off)
+            hits[y1][x1]++;
+        if (k == max)
+            break;
+        if (abs(dy) > abs(dx)) {
+            y1 += (dy < 0) ? -1 : 1;
+            if (e >= 0)
+                x1 += (dx < 0) ? -1 : 1;
+        } else {
+            x1 += (dx < 0) ? -1 : 1;
+            if (e >= 0)
+                y1 += (dy < 0) ? -1 : 1;
+        }
+        e += (e >= 0) ? 2 * (min - max) : 2 * min;
+    }
+    *err = (int16_t) e;
+}
+
+static void
+polyline_check(const char *what, int hits[80][120], uint32_t old)
+{
+    int bad = 0;
+
+    for (int y = 0; y < 80; y++)
+        for (int x = 0; x < 120; x++) {
+            uint32_t want = (hits[y][x] & 1) ? old ^ color() : old;
+
+            if ((pix(x, y) != want) && !bad++)
+                check(0, "%s: pixel (%d, %d) is %X, not %X", what, x, y, pix(x, y), want);
+        }
+}
+
+static void
+test_polyline(void)
+{
+    static const int ends[][2] = {
+        { 17,  0   },
+        { 17,  6   },
+        { 17,  17  },
+        { 6,   17  },
+        { 0,   17  },
+        { -6,  17  },
+        { -17, 17  },
+        { -17, 6   },
+        { -17, 0   },
+        { -17, -6  },
+        { -17, -17 },
+        { -6,  -17 },
+        { 0,   -17 },
+        { 6,   -17 },
+        { 17,  -17 },
+        { 17,  -6  },
+        { 0,   0   },
+        { 1,   0   },
+        { -1,  0   },
+        { 0,   -1  }
+    };
+    static const int chain[][2] = {
+        { 90,  20 },
+        { 100, 60 },
+        { 60,  70 },
+        { 30,  50 },
+        { 30,  20 },
+        { 65,  45 }
+    };
+    uint32_t old = 0x5a5a5a5a & depth_mask();
+    int      hits[80][120];
+    int16_t  err = 0;
+
+    port_w(0xbee8, 0xa000);
+    port_w(0xbae8, 0x0025); /* FRGD_MIX: FRGD_COLOR, XOR */
+    color_w(0xa6e8, color());
+
+    /* Single segments from (60, 40): pixels, and what the chip leaves in the registers. */
+    for (size_t i = 0; i < sizeof(ends) / sizeof(ends[0]); i++) {
+        int dx  = ends[i][0];
+        int dy  = ends[i][1];
+        int max = MAX(abs(dx), abs(dy));
+        int min = MIN(abs(dx), abs(dy));
+
+        memset(hits, 0, sizeof(hits));
+        memset(vram, 0x5a, sizeof(vram));
+        polyline_model(60, 40, 60 + dx, 40 + dy, 0, hits, &err);
+        port_w(0x86e8, 60);
+        port_w(0x82e8, 40);
+        port_w(0x8ee8, 60 + dx);
+        port_w(0x8ae8, 40 + dy);
+        port_w(0x9ae8, 0x2811);
+        polyline_check("segment", hits, old);
+        check((port_r(0x86e8) == 60 + dx) && (port_r(0x82e8) == 40 + dy), "segment to %+d,%+d: CUR_X/CUR_Y %u,%u",
+              dx, dy, port_r(0x86e8), port_r(0x82e8));
+        check((port_r(0x96e8) == max) && (port_r(0x8ae8) == 2 * min) && (port_r(0x8ee8) == ((2 * (min - max)) & 0x3fff))
+                  && (port_r(0x92e8) == (err & 0x3fff)),
+              "segment to %+d,%+d: MAJ_AXIS_PCNT %04X, DESTY_AXSTP %04X, DESTX_DIASTP %04X, ERR_TERM %04X", dx, dy,
+              port_r(0x96e8), port_r(0x8ae8), port_r(0x8ee8), port_r(0x92e8));
+    }
+
+    /* A chain: only the next end point and CMD for each further segment; with CMD bit 2 the end points
+       are left out, so the joints are drawn once. */
+    for (int last_off = 0; last_off < 2; last_off++) {
+        int x = 30;
+        int y = 20;
+
+        memset(hits, 0, sizeof(hits));
+        memset(vram, 0x5a, sizeof(vram));
+        port_w(0x86e8, x);
+        port_w(0x82e8, y);
+        for (size_t i = 0; i < sizeof(chain) / sizeof(chain[0]); i++) {
+            polyline_model(x, y, chain[i][0], chain[i][1], last_off, hits, &err);
+            x = chain[i][0];
+            y = chain[i][1];
+            port_w(0x8ee8, x);
+            port_w(0x8ae8, y);
+            port_w(0x9ae8, 0x2811 | (last_off ? 0x0004 : 0));
+        }
+        polyline_check(last_off ? "chain, CMD bit 2 = 1" : "chain", hits, old);
+    }
+}
+
 int
 main(int argc, char **argv)
 {
@@ -2308,6 +2443,7 @@ main(int argc, char **argv)
     run("line_end", test_line_end, C_TRIO64V);
     run("bres_readback", test_bres_readback, C_ALL);
     run("ropblt", test_ropblt, C_868 | C_968);
+    run("polyline", test_polyline, C_TRIO64 | C_868 | C_968);
 
     if (verbose)
         print_matrix();
