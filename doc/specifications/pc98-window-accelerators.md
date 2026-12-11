@@ -52,24 +52,25 @@ emulated as a GD5428.
 Memory, while 46E8h bit 3 and the chip's MISC bit 1 are set:
 
 * E0000h-E7FFFh, also at FE0000h: 32 KB banked window. With dual banking
-  (GR0B bit 0) GR09 serves its lower 16 KB and GR0A the upper 16 KB.
+  (GR0B bit 0) GR09 serves its lower 16 KB and GR0A the upper 16 KB. With a
+  single bank the GA-98NB's upper 16 KB reach the BitBLT registers instead,
+  at the offset within the 4 KB page (above FFh reads FFh), and writes to
+  them are ignored during a BitBLT. NP2kai marks this as a guess, made for
+  KOEI games.
 * F00000h-F0FFFFh: 64 KB banked window, opened by 42E1h (WSN), always on the
   GA-98NB, or by SR07 bits 7-4 (the chip's linear address, here a 64 KB
   window at that megabyte).
-* F10000h-F1FFFFh: memory-mapped I/O. The BitBLT registers are at F18000h on
-  MELCO boards and repeat every 256 bytes on the GA-98NB, which ignores
-  writes to them during a BitBLT. On MELCO boards F10000h + port reaches the
-  chip's 3B0h-3DFh.
+* F10000h-F1FFFFh: memory-mapped I/O, the same on all of these boards:
+  F10000h + port reaches the chip's 3B0h-3DFh and the BitBLT registers are
+  at F18000h-F180FFh.
 
 The windows yield to the 98 graphics as NP2kai's do: the E0000h window is off
 in 16-colour mode, when E0000h is the fourth graphics plane, and all three
 are off in 256-colour mode (PEGC). The PC-98 video reports both modes when
 port 6Ah changes them (`pc98_gfx_mode_set`).
 
-Not taken from NP2kai: its picture-size workarounds, a first-BitBLT
-workaround for Windows 3.1 on MELCO boards, and the GA-98NB's single-bank
-read of BitBLT registers from the upper 16 KB of the E0000h window, which
-NP2kai marks as a guess for KOEI games.
+Not taken from NP2kai: its picture-size workarounds and a first-BitBLT
+workaround for Windows 3.1 on MELCO boards.
 
 Not emulated: NP2kai's PCI GD5446 and the built-in accelerators of models
 86Box does not have, since no PC-98 machine here has PCI slots or those
@@ -79,5 +80,6 @@ chips. NP2kai's I-O DATA GA-1280A is not built in any NP2kai configuration.
 
 `tests/video/pc98_wab_cirrus_test.c` covers the MELCO and I-O DATA boards: I/O
 map, board registers, output bit, windows and their banking, memory-mapped
-I/O and the graphics modes they yield to. Build it with
+I/O, the GA-98NB's BitBLT registers in the E0000h window and the graphics
+modes they yield to. Build it with
 `cmake -S tests/video/pc98 -B build/pc98-tests`.

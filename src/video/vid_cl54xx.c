@@ -7028,14 +7028,16 @@ pc98_gd5430_onboard_init(const device_t *info)
 
      E0000h-E7FFFh, also at FE0000h: 32 KB banked window. With dual banking
          (GR0B bit 0) GR09 serves the lower 16 KB and GR0A the upper 16 KB.
-         Off while the 98 graphics is in 16- or 256-colour mode, when
-         E0000h is its fourth plane.
+         With a single bank the GA-98NB's upper 16 KB reach the BitBLT
+         registers instead, at the offset within the 4 KB page (NP2kai
+         marks this as a guess, for KOEI games); writes to them are
+         ignored during a BitBLT. Off while the 98 graphics is in 16- or
+         256-colour mode, when E0000h is its fourth plane.
      F00000h-F0FFFFh: 64 KB banked window, opened by 42E1h or by SR07 bits
          7-4 (the chip's linear address, here a 64 KB window at that
          megabyte). Off in 256-colour mode.
-     F10000h-F1FFFFh: the BitBLT registers, at F18000h on MELCO boards and
-         every 256 bytes on the GA-98NB. MELCO boards also reach the chip's
-         VGA ports at F10000h + port. Off in 256-colour mode. */
+     F10000h-F1FFFFh: the chip's VGA ports at F10000h + port and the BitBLT
+         registers at F18000h. Off in 256-colour mode. */
 static uint16_t
 pc98_cbus_vga_port(const gd54xx_t *gd54xx, uint16_t port)
 {
@@ -7136,6 +7138,28 @@ pc98_cbus_readable(const gd54xx_t *gd54xx)
     return (gd54xx->pc98.vendor != PC98_CL_IODATA) || (gd54xx->pc98.ctrl & 0x02);
 }
 
+/* The BitBLT registers as NP2kai decodes them: 00h-FFh, FFh above. */
+static uint8_t
+pc98_cbus_blt_read(gd54xx_t *gd54xx, uint32_t reg)
+{
+    return (reg > 0xff) ? 0xff : gd543x_mmio_read(0xb8000 | reg, gd54xx);
+}
+
+static void
+pc98_cbus_blt_write(gd54xx_t *gd54xx, uint32_t reg, uint8_t val)
+{
+    if (reg <= 0xff)
+        gd543x_mmio_write(0xb8000 | reg, val, gd54xx);
+}
+
+/* The GA-98NB's single-bank upper 16 KB of the E0000h window. */
+static int
+pc98_cbus_window_is_blt(const gd54xx_t *gd54xx, uint32_t addr)
+{
+    return (gd54xx->pc98.vendor == PC98_CL_IODATA) && (addr & 0x4000) &&
+           !(gd54xx->svga.gdcreg[0x0b] & CIRRUS_BANKING_DUAL);
+}
+
 /* The 32 KB window as an offset into the chip's 64 KB banked window. */
 static uint32_t
 pc98_cbus_window_addr(const gd54xx_t *gd54xx, uint32_t addr)
@@ -7154,6 +7178,8 @@ pc98_cbus_window_readb(uint32_t addr, void *priv)
 
     if (!pc98_cbus_readable(gd54xx))
         return 0xff;
+    if (pc98_cbus_window_is_blt(gd54xx, addr))
+        return pc98_cbus_blt_read(gd54xx, addr & 0x0fff);
     return gd54xx_read(pc98_cbus_window_addr(gd54xx, addr), &gd54xx->svga);
 }
 
@@ -7168,6 +7194,11 @@ pc98_cbus_window_writeb(uint32_t addr, uint8_t val, void *priv)
 {
     gd54xx_t *gd54xx = priv;
 
+    if (pc98_cbus_window_is_blt(gd54xx, addr)) {
+        if (!(gd54xx->blt.status & CIRRUS_BLT_BUSY))
+            pc98_cbus_blt_write(gd54xx, addr & 0x0fff, val);
+        return;
+    }
     gd54xx_write(pc98_cbus_window_addr(gd54xx, addr), val, &gd54xx->svga);
 }
 
@@ -7215,9 +7246,9 @@ pc98_cbus_mmio_readb(uint32_t addr, void *priv)
     gd54xx_t      *gd54xx = priv;
     const uint32_t off    = addr & 0xffff;
 
-    if ((gd54xx->pc98.vendor == PC98_CL_MELCO) && (off < 0x8000))
+    if (off < 0x8000)
         return ((off >= 0x03b0) && (off <= 0x03df)) ? gd54xx_in(off, gd54xx) : 0xff;
-    return gd543x_mmio_read(0xb8000 | (off & 0xff), gd54xx);
+    return pc98_cbus_blt_read(gd54xx, off - 0x8000);
 }
 
 static uint16_t
@@ -7232,15 +7263,12 @@ pc98_cbus_mmio_writeb(uint32_t addr, uint8_t val, void *priv)
     gd54xx_t      *gd54xx = priv;
     const uint32_t off    = addr & 0xffff;
 
-    if ((gd54xx->pc98.vendor == PC98_CL_MELCO) && (off < 0x8000)) {
+    if (off < 0x8000) {
         if ((off >= 0x03b0) && (off <= 0x03df))
             gd54xx_out(off, val, gd54xx);
         return;
     }
-    /* NP2kai's GA-98NB ignores register writes while a BitBLT runs. */
-    if ((gd54xx->pc98.vendor == PC98_CL_IODATA) && (gd54xx->blt.status & CIRRUS_BLT_BUSY))
-        return;
-    gd543x_mmio_write(0xb8000 | (off & 0xff), val, gd54xx);
+    pc98_cbus_blt_write(gd54xx, off - 0x8000, val);
 }
 
 static void

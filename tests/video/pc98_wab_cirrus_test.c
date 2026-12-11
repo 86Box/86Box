@@ -397,6 +397,7 @@ test_windows(void)
     pc98_cbus_mmio_writeb(0xf18000, 0x5a, gd);
     CHECK((gd->blt.bg_col & 0xff) == 0x5a && pc98_cbus_mmio_readb(0xf18000, gd) == 0x5a);
     CHECK(pc98_cbus_mmio_readb(0xf10000, gd) == 0xff);
+    CHECK(pc98_cbus_mmio_readb(0xf18100, gd) == 0xff);
     pc98_cbus_close(gd);
 }
 
@@ -427,15 +428,44 @@ test_iodata(void)
     CHECK(svga->vram[0x0124] == 0x43);
     io_out(0x40e1, 0xc2);
 
-    /* The BitBLT registers repeat every 256 bytes over the whole window,
-       and ignore writes while a BitBLT runs. */
-    pc98_cbus_mmio_writeb(0xf10000, 0x12, gd);
-    CHECK((gd->blt.bg_col & 0xff) == 0x12);
-    CHECK(pc98_cbus_mmio_readb(0xf13400, gd) == 0x12);
+    /* F10000h: VGA ports below F18000h and the BitBLT registers from it,
+       as on the MELCO boards. */
+    io_out(0x54e0, 0x27);
+    CHECK(pc98_cbus_mmio_readb(0xf103d5, gd) == CIRRUS_ID_CLGD5434);
+    pc98_cbus_mmio_writeb(0xf18000, 0x12, gd);
+    CHECK((gd->blt.bg_col & 0xff) == 0x12 && pc98_cbus_mmio_readb(0xf18000, gd) == 0x12);
+    CHECK(pc98_cbus_mmio_readb(0xf10000, gd) == 0xff);
+    CHECK(pc98_cbus_mmio_readb(0xf18100, gd) == 0xff);
+
+    /* Single bank: the upper 16 KB of the E0000h window are the BitBLT
+       registers, at the offset within the 4 KB page. */
+    svga->gdcreg[0x0b] = 0x00;
+    svga->gdcreg[0x09] = 0x00;
+    gd54xx_recalc_banking(gd);
+    svga->vram[0x4000] = 0x99;
+    pc98_cbus_window_writeb(0xe4000, 0x34, gd);
+    CHECK((gd->blt.bg_col & 0xff) == 0x34 && svga->vram[0x4000] == 0x99);
+    CHECK(pc98_cbus_window_readb(0xe4000, gd) == 0x34);
+    CHECK(pc98_cbus_window_readb(0xe7000, gd) == 0x34);  /* page offset 000h */
+    CHECK(pc98_cbus_window_readb(0xfe5000, gd) == 0x34); /* and in the mirror */
+    CHECK(pc98_cbus_window_readb(0xe4100, gd) == 0xff);  /* past FFh */
+    CHECK(pc98_cbus_window_readw(0xe4000, gd) == ((gd->blt.bg_col & 0xffff)));
     gd->blt.status |= CIRRUS_BLT_BUSY;
-    pc98_cbus_mmio_writeb(0xf18000, 0x34, gd);
-    CHECK((gd->blt.bg_col & 0xff) == 0x12);
+    pc98_cbus_window_writeb(0xe4000, 0x56, gd);
+    CHECK((gd->blt.bg_col & 0xff) == 0x34); /* ignored during a BitBLT */
     gd->blt.status &= ~CIRRUS_BLT_BUSY;
+    io_out(0x40e1, 0xc0);
+    CHECK(pc98_cbus_window_readb(0xe4000, gd) == 0xff);
+    io_out(0x40e1, 0xc2);
+    CHECK(pc98_cbus_window_readb(0xe3fff, gd) == svga->vram[0x3fff]);
+
+    /* Dual banking: the upper 16 KB are VRAM again, through GR0A. */
+    svga->gdcreg[0x0b] = CIRRUS_BANKING_DUAL;
+    svga->gdcreg[0x0a] = 0x20;
+    gd54xx_recalc_banking(gd);
+    pc98_cbus_window_writeb(0xe4000, 0x78, gd);
+    CHECK(svga->vram[0x20000] == 0x78 && (gd->blt.bg_col & 0xff) == 0x34);
+    CHECK(pc98_cbus_window_readb(0xe4000, gd) == 0x78);
     pc98_cbus_close(gd);
 }
 
