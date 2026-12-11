@@ -721,6 +721,38 @@ set_disk(int id, const std::string &file, uint32_t c, uint32_t h, uint32_t s)
     hdd[id].spt    = s;
 }
 
+// QEMU with lazy refcounts that dies leaves the dirty bit and a data
+// cluster without a reference count; writing could reuse that cluster.
+TEST_F(Qcow2, QemuDirtyImageIsAttachedReadOnly)
+{
+#if !defined(QEMU_IMG) || !defined(QEMU_IO)
+    GTEST_SKIP() << "qemu-img or qemu-io is not installed";
+#else
+    const auto file = path("dirty.qcow2");
+    ASSERT_EQ(run("create -q -f qcow2 -o lazy_refcounts=on " + file + " 1M"), 0);
+    const std::string cmd = std::string(QEMU_IO) + " -c 'write -P 0x5a 0 512' -c 'sigraise 9' " + file + " >/dev/null 2>&1";
+    (void) std::system(cmd.c_str());
+    ASSERT_EQ(peek(file, 72, 8) & 1, 1u) << "qemu-io did not leave the image dirty";
+    ASSERT_NE(run("check -q " + file), 0) << "The refcounts were expected to be stale";
+
+    int      error = 0;
+    qcow2_t *q     = qcow2_open(file.c_str(), 0, &error);
+    ASSERT_NE(q, nullptr) << qcow2_strerror(error);
+    EXPECT_EQ(qcow2_get_read_only_reason(q), QCOW2_RO_DIRTY);
+    std::vector<uint8_t> sector(512);
+    ASSERT_EQ(qcow2_read(q, 0, sector.data(), sector.size()), QCOW2_OK);
+    EXPECT_TRUE(std::all_of(sector.begin(), sector.end(), [](uint8_t b) { return b == 0x5a; }));
+    EXPECT_EQ(qcow2_write(q, 4096, sector.data(), sector.size()), QCOW2_ERR_READ_ONLY);
+    qcow2_close(q);
+
+    set_disk(0, file, 2, 16, 32);
+    ASSERT_EQ(hdd_image_load(0), 1);
+    EXPECT_EQ(hdd_image_get_type(0), HDD_IMAGE_QCOW2);
+    EXPECT_EQ(hdd_image_is_read_only(0), 1);
+    hdd_image_close(0);
+#endif
+}
+
 TEST_F(Qcow2, HddImageCreateProbeLoadAndSectorIo)
 {
     const auto file = path("disk.qcow2");
