@@ -1524,19 +1524,21 @@ pegc_planar_write(pc98_video_t *v, uint32_t addr, uint32_t data, unsigned width)
     const unsigned dst_shift = v->pegc_first_w ? (v->pegc_regs[0x13] & (width - 1u)) : 0u;
 
     if (cpu_data) {
-        const unsigned src_shift = v->pegc_first_w ? (v->pegc_regs[0x12] & (width - 1u)) : 0u;
+        const unsigned src_shift = v->pegc_first_r ? (v->pegc_regs[0x12] & (width - 1u)) : 0u;
         for (unsigned i = src_shift; i < width; i++) {
             const unsigned bit_idx = i ^ 7u; /* Pixels run from MSB to LSB within a byte. */
             if (v->pegc_shift_cnt < sizeof(v->pegc_shift_buf))
                 v->pegc_shift_buf[v->pegc_shift_cnt++] = (data & (UINT32_C(1) << bit_idx)) ? 0xffu : 0x00u;
         }
+        v->pegc_first_r = false;
     }
 
     unsigned process_count = width - dst_shift;
     if (process_count > v->pegc_remain)
         process_count = v->pegc_remain;
+    /* An underfilled shifter must not consume pixels or advance the destination. */
     if (process_count > v->pegc_shift_cnt)
-        process_count = v->pegc_shift_cnt;
+        return;
 
     for (unsigned i = 0; i < process_count; i++) {
         const unsigned p_idx          = i + dst_shift;
