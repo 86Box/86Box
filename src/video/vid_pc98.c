@@ -56,6 +56,7 @@
  * clocks are derived from it, so command execution speeds up with it. */
 #define PC98_DOT_CLOCK_31K_HZ 25175000u
 #define PC98_MAX_LINES        480u
+#define PC98_MAX_WIDTH        640u
 
 typedef struct pc98_86box_t pc98_86box_t;
 
@@ -67,7 +68,7 @@ typedef struct pc98_plane_map_t {
 struct pc98_86box_t {
     pc98_video_t     core;
     monitor_t       *monitor;
-    uint32_t       (*linear_graphics)[640];
+    uint32_t       (*linear_graphics)[PC98_MAX_WIDTH];
     /* Even entries mark cached graphics. Odd entries mark rows to interpolate. */
     uint8_t          linear_rows[PC98_MAX_LINES];
     pc_timer_t       scan_timer;
@@ -1135,7 +1136,7 @@ pc98_scale_rgb(uint32_t rgb, unsigned level)
 }
 
 static void
-pc98_render_graphics(pc98_86box_t *d, unsigned first, unsigned last, unsigned oy, int ox)
+pc98_render_graphics(pc98_86box_t *d, unsigned first, unsigned last, unsigned oy, unsigned ox, unsigned width)
 {
     pc98_video_t    *v            = &d->core;
     const upd7220_t *g            = &v->graph_gdc;
@@ -1227,12 +1228,9 @@ pc98_render_graphics(pc98_86box_t *d, unsigned first, unsigned last, unsigned oy
                     const uint16_t pg = v->gvram[v->display_page & 1][PC98_PLANE_G][wa];
                     const uint16_t pi = v->gvram[v->display_page & 1][PC98_PLANE_E][wa];
                     for (unsigned bit = 0; bit < 16; bit++) {
-                        const int sx = (int) (w * 16u + bit) + ox;
-                        if (sx < 0)
-                            continue;
-                        if (sx >= 640)
+                        const unsigned x = w * 16u + bit + ox;
+                        if (x >= width)
                             break;
-                        const unsigned x = (unsigned) sx;
                         unsigned pen = ((pb >> bit) & 1u) | (((pr >> bit) & 1u) << 1) | (((pg >> bit) & 1u) << 2);
                         if (v->ex_video_ff[0])
                             pen |= ((pi >> bit) & 1u) << 3;
@@ -1258,7 +1256,7 @@ pc98_render_text_scanline(pc98_86box_t *d, const upd7220_t *g,
                           uint32_t base,
                           unsigned pitch, unsigned widthmul,
                           unsigned lr, unsigned char_size,
-                          unsigned sy, unsigned y,
+                          unsigned sy, unsigned y, unsigned ox, unsigned width,
                           int cursor_on, int blink_off)
 {
     pc98_video_t *v              = &d->core;
@@ -1349,11 +1347,11 @@ pc98_render_text_scanline(pc98_86box_t *d, const upd7220_t *g,
             for (unsigned sx = 0; sx < 8u; sx++) {
                 if (!(bits & (0x80u >> sx)))
                     continue;
-                const unsigned x = ((col + half) * 8u + sx) * widthmul;
-                if (x >= 640u)
+                const unsigned x = ((col + half) * 8u + sx) * widthmul + ox;
+                if (x >= width)
                     continue;
                 d->monitor->target_buffer->line[y][x] = pc98_digital_rgb(color);
-                if (widthmul == 2u && x + 1u < 640u)
+                if (widthmul == 2u && x + 1u < width)
                     d->monitor->target_buffer->line[y][x + 1u] = pc98_digital_rgb(color);
             }
             last_underline = underline;
@@ -1364,7 +1362,7 @@ pc98_render_text_scanline(pc98_86box_t *d, const upd7220_t *g,
 
 static void
 pc98_render_text(pc98_86box_t *d, const upd7220_t *g,
-                 unsigned first, unsigned last, unsigned oy)
+                 unsigned first, unsigned last, unsigned oy, unsigned ox, unsigned width)
 {
     pc98_video_t *v = &d->core;
     unsigned      pitch, lr, widthmul, char_size;
@@ -1408,7 +1406,7 @@ pc98_render_text(pc98_86box_t *d, const upd7220_t *g,
             const uint32_t source_base = (area.sad + (source_line / lr) * pitch) & 0x0fffu;
 
             pc98_render_text_scanline(d, g, source_base, pitch, widthmul,
-                                      lr, char_size, source_line % lr, y + oy,
+                                      lr, char_size, source_line % lr, y + oy, ox, width,
                                       cursor_on, blink_off);
         }
         /* A zero-length text area is empty and introduces no gap. */
@@ -1432,15 +1430,21 @@ static void pc98_raster_limits(const pc98_86box_t *d, uint16_t *total_lines,
  * Dragon Buster sets the graphics VBP 32 lines larger than the text VBP to
  * show its playfield below a two-row score bar.
  *
+ * The frame is the union of both layers' active areas, in both directions,
+ * so a game that narrows or shortens the picture gets a frame of that size
+ * (Dragon Buster: 576x448) rather than a 640x400 frame with a black margin.
+ *
  * The offsets only have meaning while the two chips stay locked, that is
  * while their frame and line periods match.  Otherwise, and for interlaced
- * graphics, the layers keep their old shared origin. */
+ * graphics, the layers keep their old shared 640-dot origin. */
 typedef struct {
     unsigned start;   /* raster line of frame buffer row 0 */
     unsigned end;     /* raster line after the last frame buffer row */
+    unsigned width;   /* frame width in dots */
     unsigned text_dy; /* frame buffer row of the text layer's first line */
     unsigned graph_dy;
-    int      graph_dx; /* frame buffer column of the graphics layer's first dot */
+    unsigned text_dx; /* frame buffer column of the text layer's first dot */
+    unsigned graph_dx;
     int      locked;
 } pc98_layout_t;
 
@@ -1466,9 +1470,11 @@ pc98_layout(const pc98_86box_t *d, pc98_layout_t *l)
     pc98_raster_limits(d, &total, &active_start, &active_end, &vsync_start);
     l->start    = active_start;
     l->end      = active_end;
+    l->width    = PC98_MAX_WIDTH;
     l->text_dy  = 0u;
     l->graph_dy = 0u;
-    l->graph_dx = 0;
+    l->text_dx  = 0u;
+    l->graph_dx = 0u;
     l->locked   = 0;
 
     if (!t->al || !t->vs || !g->de || !g->al || !g->vs)
@@ -1492,9 +1498,27 @@ pc98_layout(const pc98_86box_t *d, pc98_layout_t *l)
     const unsigned t_line = pc98_gdc_line_cycles(t);
     const unsigned g_line = pc98_gdc_line_cycles(g);
     if (t->aw && g->aw && g_line && (t_line == g_line || t_line == 2u * g_line)) {
-        const unsigned g_dots = 8u * (t_line / g_line);
-        l->graph_dx           = (int) (g_dots * ((unsigned) g->hs + g->hbp)) - (int) (8u * ((unsigned) t->hs + t->hbp));
+        const unsigned g_dots  = 8u * (t_line / g_line);
+        const unsigned t_left  = 8u * ((unsigned) t->hs + t->hbp);
+        const unsigned g_left  = g_dots * ((unsigned) g->hs + g->hbp);
+        const unsigned t_right = t_left + 8u * t->aw;
+        const unsigned g_right = g_left + g_dots * g->aw;
+        const unsigned left    = t_left < g_left ? t_left : g_left;
+        const unsigned right   = t_right > g_right ? t_right : g_right;
+        l->text_dx             = t_left - left;
+        l->graph_dx            = g_left - left;
+        l->width               = right - left;
+        if (l->width > PC98_MAX_WIDTH)
+            l->width = PC98_MAX_WIDTH;
     }
+}
+
+static unsigned
+pc98_active_width(const pc98_86box_t *d)
+{
+    pc98_layout_t layout;
+    pc98_layout(d, &layout);
+    return layout.width;
 }
 
 static unsigned
@@ -1522,7 +1546,7 @@ pc98_active_height(const pc98_86box_t *d)
 }
 
 static void
-pc98_render_pegc_graphics(pc98_86box_t *d, const upd7220_t *g, unsigned first, unsigned last, unsigned oy, int ox)
+pc98_render_pegc_graphics(pc98_86box_t *d, const upd7220_t *g, unsigned first, unsigned last, unsigned oy, unsigned ox, unsigned width)
 {
     const pc98_video_t *v = &d->core;
     if (!g->de)
@@ -1553,10 +1577,8 @@ pc98_render_pegc_graphics(pc98_86box_t *d, const upd7220_t *g, unsigned first, u
             const uint32_t row_off = (vad_8px + line * pitch_8px) << 3;
             uint32_t      *dst     = d->monitor->target_buffer->line[y];
             for (unsigned x = 0; x < 640u; x++) {
-                const int dx = (int) x + ox;
-                if (dx < 0)
-                    continue;
-                if (dx >= 640)
+                const unsigned dx = x + ox;
+                if (dx >= width)
                     break;
                 const uint8_t pen = v->ext_gvram[page_base + ((row_off + x) & page_mask)];
                 dst[dx]           = makecol(v->pegc_palette[pen][0],
@@ -1579,7 +1601,7 @@ pc98_render_lines(pc98_86box_t *d, unsigned first, unsigned last)
     if (last > max_y)
         last = max_y;
     for (unsigned y = first; y < last; y++) {
-        memset(d->monitor->target_buffer->line[y], 0, 640u * sizeof(uint32_t));
+        memset(d->monitor->target_buffer->line[y], 0, PC98_MAX_WIDTH * sizeof(uint32_t));
         d->linear_rows[y] = 0;
     }
 
@@ -1592,13 +1614,13 @@ pc98_render_lines(pc98_86box_t *d, unsigned first, unsigned last)
             const unsigned gf = first > layout.graph_dy ? first - layout.graph_dy : 0u;
             const unsigned gl = last - layout.graph_dy;
             if (d->core.has_pegc && d->core.pegc_palette_active)
-                pc98_render_pegc_graphics(d, &d->core.graph_gdc, gf, gl, layout.graph_dy, layout.graph_dx);
+                pc98_render_pegc_graphics(d, &d->core.graph_gdc, gf, gl, layout.graph_dy, layout.graph_dx, layout.width);
             else
-                pc98_render_graphics(d, gf, gl, layout.graph_dy, layout.graph_dx);
+                pc98_render_graphics(d, gf, gl, layout.graph_dy, layout.graph_dx, layout.width);
         }
         if (last > layout.text_dy) {
             const unsigned tf = first > layout.text_dy ? first - layout.text_dy : 0u;
-            pc98_render_text(d, &d->core.text_gdc, tf, last - layout.text_dy, layout.text_dy);
+            pc98_render_text(d, &d->core.text_gdc, tf, last - layout.text_dy, layout.text_dy, layout.text_dx, layout.width);
         }
     }
 }
@@ -1606,9 +1628,10 @@ pc98_render_lines(pc98_86box_t *d, unsigned first, unsigned last)
 static void
 pc98_interpolate_rasters(pc98_86box_t *d)
 {
-    static const uint32_t black[640] = { 0 };
+    static const uint32_t black[PC98_MAX_WIDTH] = { 0 };
 
     const unsigned        height     = pc98_active_height(d);
+    const unsigned        width      = pc98_active_width(d);
 
     for (unsigned y = 1; y < height; y += 2u) {
         if (!d->linear_rows[y])
@@ -1619,7 +1642,7 @@ pc98_interpolate_rasters(pc98_86box_t *d)
         uint32_t *dst = d->monitor->target_buffer->line[y];
 
         /* Text uses opaque pixels, including black. Only fill the graphics gaps. */
-        for (unsigned x = 0; x < 640u; x++) {
+        for (unsigned x = 0; x < width; x++) {
             if (!dst[x])
                 dst[x] = cga_interpolate_linear_pixel(above[x], below[x]) | 0xff000000u;
         }
@@ -2195,7 +2218,7 @@ pc98_scan_tick(void *priv)
             if ((unsigned) d->monitor->target_buffer->h < max_h)
                 max_h = (unsigned) d->monitor->target_buffer->h;
             for (unsigned row = height; row < max_h; row++)
-                memset(d->monitor->target_buffer->line[row], 0, 640u * sizeof(uint32_t));
+                memset(d->monitor->target_buffer->line[row], 0, PC98_MAX_WIDTH * sizeof(uint32_t));
         }
         pc98_render_lines(d, y, y + (1u << interlace));
     }
@@ -2228,19 +2251,20 @@ pc98_present_frame(pc98_86box_t *d)
 
     /* Reapply the geometry after init and reset, when the renderer may
      * need sizing even if the monitor's dimensions match. */
+    const int disp_x = (int) pc98_active_width(d);
     const int disp_y = (int) pc98_active_height(d);
-    if (d->need_resize || monitor->mon_xsize != 640 || monitor->mon_ysize != disp_y || video_force_resize_get_monitor(monitor)) {
-        monitor->mon_xsize = 640;
+    if (d->need_resize || monitor->mon_xsize != disp_x || monitor->mon_ysize != disp_y || video_force_resize_get_monitor(monitor)) {
+        monitor->mon_xsize = disp_x;
         monitor->mon_ysize = disp_y;
-        set_screen_size_monitor(640, disp_y, monitor);
+        set_screen_size_monitor(disp_x, disp_y, monitor);
         video_force_resize_set_monitor(0, monitor);
         d->need_resize = 0;
     }
     if (d->linear_graphics)
         pc98_interpolate_rasters(d);
-    video_blit_memtoscreen_monitor(0, 0, 640, disp_y, monitor);
+    video_blit_memtoscreen_monitor(0, 0, disp_x, disp_y, monitor);
     frames++;
-    monitor->mon_res_x = 640;
+    monitor->mon_res_x = disp_x;
     monitor->mon_res_y = disp_y;
     monitor->mon_bpp   = (d->core.has_pegc && d->core.pegc_palette_active) ? 8 : 4;
     d->frame_no++;
