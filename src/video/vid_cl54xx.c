@@ -8384,13 +8384,11 @@ static const device_config_t pc98_gd5430_onboard_config[] = {
     // clang-format on
 };
 
-/* NP2kai builds the WAB-S on a GD5426 but answers GD5428 in CR27, which is
-   what the guest sees; it is emulated as a GD5428. */
 const device_t pc98_melco_wab_s_device = {
     .name          = "MELCO WAB-S",
     .internal_name = "pc98_melco_wab_s",
     .flags         = DEVICE_CBUS,
-    .local         = CIRRUS_ID_CLGD5428 | 0x200 | 0x1000 | CIRRUS_PC98_MELCO,
+    .local         = CIRRUS_ID_CLGD5426 | 0x200 | 0x1000 | CIRRUS_PC98_MELCO,
     .init          = pc98_cbus_init,
     .close         = pc98_cbus_close,
     .reset         = gd54xx_reset,
