@@ -21,10 +21,11 @@ Built-in accelerators are machine options instead: the Ap2's S3
 
 Undocumented 9801/9821 Vol. 2 (`io_wab.txt`) describes the NEC interface: an
 index at FA2h (FAAh for the built-in chips) and data at FA3h (FABh).
-Register 0 is the board ID, register 1 the VRAM window (PC-9801-96 and the
-built-in GD54xx: 80h F20000h, A0h F00000h, C0h F40000h, E0h F60000h), 3 the
-output relay (bit 1) and memory-mapped I/O enable (bit 0, S3 boards) and 4
-the DIP switches.
+Register 0 is the board ID, register 1 the VRAM window, 3 the output relay
+(bit 1) and memory-mapped I/O enable (bit 0, S3 boards) and 4 the DIP
+switches. On the PC-9801-96 and the built-in GD54xx, 86Box decodes the
+window codes as 80h F20000h, A0h F00000h, C0h F60000h and E0h F40000h;
+`io_wab.txt` and NP2kai list C0h and E0h the other way round.
 
 ## MELCO and I-O DATA boards
 
