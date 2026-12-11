@@ -43,8 +43,8 @@ The Unix branch now passes the absolute length, `full_size + base`, to
 exercises the fixed code on Unix builds; on Windows it runs the append path.
 
 `HddImage.GuestFlushSyncsOnlyWithSafeWrites` checks that a guest cache flush
-syncs a raw image to stable storage only on a disk with safe writes, and
-otherwise still hands the write to the operating system.
+is a sync point only on a disk with safe writes, and otherwise still hands
+the write to the operating system.
 
 ## QCOW2 images
 
@@ -101,12 +101,12 @@ temporary image files.
 - discard (holes in the file once synced, reuse of the freed space,
   version 2 and 3 behaviour over a backing file), rewriting a compressed
   image without growing it, and shrinking;
-- freed clusters punched only after a sync, with and without safe writes,
+- freed clusters punched only after a sync point, with and without safe writes,
   through growth, compressed rewrites, discard, snapshot deletion,
   compaction and bitmap changes;
 - compressed writes with deflate and zstd;
-- syncs: none for plain writes, at least two for an allocating write in
-  safe-write mode;
+- sync points: none for plain writes, at least two for an allocating
+  write in safe-write mode;
 - persistent dirty bitmaps kept up to date, read back independently;
   added, enabled, disabled, cleared, merged across granularities, resized
   with the image and removed, also on bitmaps made by `qemu-img`, with

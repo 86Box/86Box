@@ -53,8 +53,9 @@ The format reference is QEMU's
   one anywhere else is used only after the user agrees, and the answer is
   remembered for that disk.
 - **Safe writes.** A checkbox in the hard disk settings, shown for QCOW2
-  disks, orders every allocating write on the host disk (see
-  [Durability](#durability)).
+  disks, puts a sync point between the steps of every allocating write
+  (see [Durability](#durability)); for now sync points do not wait for the
+  host disk.
 - **Tooltips.** In the hard disk list, a QCOW2 file's tooltip gives its
   version, cluster size, reference count width, data file,
   snapshots, bitmaps and backing chain.
@@ -178,12 +179,13 @@ is classified separately and runs of the same kind are read together.
   file (Linux `fallocate`, macOS `F_PUNCHHOLE`, Windows
   `FSCTL_SET_ZERO_DATA` after marking the file sparse with
   `FSCTL_SET_SPARSE`), and a writable image is truncated at close to the
-  end of its last used cluster. Neither happens before the metadata that
-  stopped naming the cluster is on stable storage: freed clusters wait
-  for the next sync (a safe-writes barrier, a guest flush, close, or a
-  sync forced once 256 separate ranges wait), and truncation syncs first.
-  Otherwise a host crash could leave, for example, the header naming an
-  old L1 table that already reads as zeroes. A cluster allocated again
+  end of its last used cluster. Neither happens before a sync point that
+  follows the metadata which stopped naming the cluster: freed clusters
+  wait for the next one (a safe-writes barrier, a guest flush on a disk
+  with safe writes, close, or one forced once 256 separate ranges wait),
+  and truncation takes one first. Once sync points wait for the host disk
+  again, a host crash cannot then leave, for example, the header naming
+  an old L1 table that already reads as zeroes. A cluster allocated again
   meanwhile is not punched. New images are created sparse on Windows,
   so that clusters they skip over take no space there either.
 - A new **refcount block** that covers itself counts itself before it is
@@ -305,23 +307,28 @@ leaks; with `repair` it rebuilds the counts of a writable image.
 
 ### Durability
 
+- **Nothing waits for the host disk for now**: no `fsync`, `F_FULLFSYNC`
+  or `_commit` is called. A *sync point* (`qcow2_sync()`, the safe-writes
+  barriers) hands the buffered writes of the image and its data file to
+  the operating system, which survives a crash of the emulator but not of
+  the host or a power loss. Building with `QCOW2_SYNC_TO_DISK` defined
+  makes sync points wait for the host disk again (`fsync`, `F_FULLFSYNC`
+  on macOS, `_commit` on Windows).
 - `qcow2_flush()` hands buffered writes to the operating system;
-  `qcow2_sync()` also waits until they reach stable storage (`fsync`,
-  `F_FULLFSYNC` on macOS, `_commit` on Windows), for the data file too.
+  `qcow2_sync()` is a sync point, and also punches the clusters freed
+  before it.
 - `hdd_image_flush()` serves the guest's ATA FLUSH CACHE and FLUSH CACHE
   EXT and SCSI SYNCHRONIZE CACHE (10) and (16), which complete only
   afterwards; a failure is reported to the guest (ABRT, or MEDIUM ERROR /
-  WRITE ERROR). On a disk with safe writes it syncs the image to stable
-  storage (`qcow2_sync()`); on any other disk, of any format, it only hands
-  the buffered writes to the operating system, which survives a crash of
-  the emulator but not of the host, so that guests that flush often (and
-  `F_FULLFSYNC` on macOS) do not slow every disk down.
-- **Safe writes** (`safe_writes` option, `hdd_NN_safe_writes`): syncs
-  between the reference count increment and the data, and between the data
-  and the mapping update, of every allocating write, and around refcount
-  table and snapshot table switches, so that a host crash cannot reorder
-  them. Rewriting allocated data needs no barrier.
-- Writable images are synced at close.
+  WRITE ERROR). It hands the buffered writes to the operating system; on
+  a disk with safe writes it is a sync point (`qcow2_sync()`).
+- **Safe writes** (`safe_writes` option, `hdd_NN_safe_writes`): sync
+  points between the reference count increment and the data, and between
+  the data and the mapping update, of every allocating write, and around
+  refcount table and snapshot table switches. They keep a host crash from
+  reordering these steps only when sync points wait for the host disk.
+  Rewriting allocated data needs no barrier.
+- Writable images take a sync point at close.
 
 ### Persistent dirty bitmaps
 

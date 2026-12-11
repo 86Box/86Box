@@ -140,7 +140,8 @@ extern qcow2_t *qcow2_open_ex(const char *path, const qcow2_open_options_t *opti
 extern void     qcow2_close(qcow2_t *q);
 /* Hands buffered writes to the operating system. */
 extern int qcow2_flush(qcow2_t *q);
-/* Flushes and waits until the writes reach stable storage. */
+/* A sync point: flushes the image and its data file, and punches the
+   clusters freed before. It does not wait for the host disk for now. */
 extern int qcow2_sync(qcow2_t *q);
 /* The same for any stdio stream; used for the other image formats. */
 extern int qcow2_sync_stream(FILE *fp);

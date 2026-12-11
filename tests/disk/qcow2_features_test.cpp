@@ -792,9 +792,10 @@ TEST_F(Qcow2Features, SyncsAndSafeWrites)
     qcow2_close(q);
 }
 
-// A freed cluster becomes a hole only once the metadata that stopped
-// naming it is on stable storage; otherwise a host crash could leave, say,
-// the header naming an old L1 table that already reads as zeroes.
+// A freed cluster becomes a hole only after a sync point that follows the
+// metadata which stopped naming it; once sync points reach the host disk,
+// a host crash cannot leave, say, the header naming an old L1 table that
+// already reads as zeroes.
 TEST_F(Qcow2Features, FreedClustersArePunchedOnlyAfterASync)
 {
     for (const int safe : { 1, 0 }) {

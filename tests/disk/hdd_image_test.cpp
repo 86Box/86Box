@@ -110,8 +110,8 @@ TEST_F(HddImage, NewRawImageHasConfiguredCapacityAndZeroFilledContents)
     EXPECT_TRUE(std::all_of(actual.begin(), actual.end(), [](uint8_t b) { return b == 0; }));
 }
 
-// A guest's cache flush waits for the host disk only with safe writes;
-// otherwise it hands the writes to the operating system.
+// A guest's cache flush is a sync point only with safe writes; otherwise
+// it just hands the writes to the operating system.
 TEST_F(HddImage, GuestFlushSyncsOnlyWithSafeWrites)
 {
     const auto data = pattern(512);

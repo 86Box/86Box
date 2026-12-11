@@ -210,6 +210,11 @@ qcow2_file_write_zeroes(FILE *fp, uint64_t offset, uint64_t length)
     return QCOW2_OK;
 }
 
+/* A sync point: hands the buffered writes to the operating system, in
+   order. Waiting for them to reach the host disk (fsync(), F_FULLFSYNC on
+   macOS, _commit() on Windows) is left out for now; building with
+   QCOW2_SYNC_TO_DISK defined does it. Without it, sync points protect
+   against a crash of the emulator but not of the host. */
 int
 qcow2_file_sync(FILE *fp)
 {
@@ -219,7 +224,9 @@ qcow2_file_sync(FILE *fp)
 #endif
     if (fflush(fp) != 0)
         return QCOW2_ERR_IO;
-#ifdef _WIN32
+#ifndef QCOW2_SYNC_TO_DISK
+    return QCOW2_OK;
+#elif defined(_WIN32)
     return (_commit(_fileno(fp)) == 0) ? QCOW2_OK : QCOW2_ERR_IO;
 #elif defined(__APPLE__)
     /* fsync() on macOS leaves the data in the drive's cache. */
@@ -346,7 +353,7 @@ sync_files(qcow2_t *q)
 
 static void punch_synced(qcow2_t *q);
 
-/* Orders the steps of an allocating write on stable storage. */
+/* Orders the steps of an allocating write (see qcow2_file_sync()). */
 int
 qcow2_barrier(qcow2_t *q)
 {
@@ -685,12 +692,13 @@ write_rt_entry(qcow2_t *q, uint64_t idx)
 
 static int grow_refcount_table(qcow2_t *q, uint64_t min_index);
 
-/* Freed clusters become holes in the file only once the metadata that
-   stopped naming them is on stable storage: punched earlier, a host crash
-   could leave a header, table or L2 entry naming space that already reads
-   as zeroes, such as the old L1 table after a resize. They wait here for
-   the next sync, which punches them; one allocated again meanwhile leaves
-   the list, and one reserved for an allocation in progress is skipped. */
+/* Freed clusters become holes in the file only after a sync point that
+   follows the metadata which stopped naming them; when sync points reach
+   the host disk (QCOW2_SYNC_TO_DISK), a host crash then cannot leave a
+   header, table or L2 entry naming space that already reads as zeroes,
+   such as the old L1 table after a resize. They wait here for the next
+   sync, which punches them; one allocated again meanwhile leaves the
+   list, and one reserved for an allocation in progress is skipped. */
 static void
 punch_synced(qcow2_t *q)
 {

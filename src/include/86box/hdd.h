@@ -202,7 +202,7 @@ typedef struct hard_disk_t {
     uint8_t            raw_device;   /* Path is a raw block device
                                         (e.g. /dev/sdX, /dev/diskN) */
     uint8_t            lpt_bridge;   /* Bus LPT: HDD_LPT_* */
-    uint8_t            safe_writes;  /* QCOW2: order writes on stable storage */
+    uint8_t            safe_writes;  /* QCOW2: sync points between write steps */
 
     void              *priv;
 
@@ -343,7 +343,7 @@ extern int      hdd_image_header_is_sane(uint8_t type, uint32_t base, uint32_t s
 extern int      hdd_image_probe(const char *path, hdd_image_info_t *info);
 extern int      hdd_image_fix_vhd_timestamp(const char *path);
 extern int      hdd_image_create(hdd_image_create_params_t *params);
-/* Writes the image's data through to stable storage (guest cache flushes). */
+/* Hands the image's buffered writes on (guest cache flushes). */
 extern int      hdd_image_flush(uint8_t id);
 /* Releases sectors the guest no longer uses, where the format can. */
 extern int      hdd_image_discard(uint8_t id, uint32_t sector, uint32_t count);

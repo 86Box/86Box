@@ -347,7 +347,7 @@ int qcow2_bitmaps_extension(const qcow2_t *q, uint8_t *ext);
 
 #ifdef IS_TEST
 /* Test hooks: fail every metadata or data write after this many more
-   (-1: never); count the syncs to stable storage, and the hole punches,
+   (-1: never); count the sync points (qcow2_file_sync()), and the hole punches,
    in all and while a write was not yet synced. */
 extern int qcow2_test_writes_left;
 extern int qcow2_test_syncs;

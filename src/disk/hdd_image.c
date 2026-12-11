@@ -1958,11 +1958,11 @@ hdd_image_sync(uint8_t id)
         qcow2_flush(hdd_images[id].qcow2);
 }
 
-/* The guest's FLUSH CACHE or SYNCHRONIZE CACHE. A disk with safe writes
-   waits until its image is on stable storage (fsync, F_FULLFSYNC on macOS,
-   which is slow); any other hands the buffered writes to the operating
-   system, which outlives a crash of the emulator but not of the host, so
-   that guests that flush often do not slow every disk down. */
+/* The guest's FLUSH CACHE or SYNCHRONIZE CACHE: the buffered writes go to
+   the operating system, which outlives a crash of the emulator but not of
+   the host. A disk with safe writes takes a full sync point, which would
+   also wait for the host disk if sync points did (qcow2_file_sync()); for
+   now none does. */
 int
 hdd_image_flush(uint8_t id)
 {
