@@ -66,6 +66,21 @@ HarddiskDialog::HarddiskDialog(bool existing, QWidget *parent)
 
     scSpeed = new SettingsCompleter(ui->comboBoxSpeed, nullptr);
 
+    /* Before the format list: filling it already selects a format. */
+    checkQcow2Preallocate = new QCheckBox(tr("Preallocate metadata"), this);
+    checkQcow2Preallocate->setToolTip(tr("Allocate every mapping table now, so that the image never has to add one later."));
+    checkQcow2Version2 = new QCheckBox(tr("Version 2"), this);
+    checkQcow2Version2->setToolTip(tr("Readable by QEMU versions older than 1.1; zeroed areas then take space."));
+    {
+        auto *row    = new QWidget(this);
+        auto *layout = new QHBoxLayout(row);
+        layout->setContentsMargins(0, 0, 0, 0);
+        ui->gridLayout->removeWidget(ui->comboBoxBlockSize);
+        layout->addWidget(ui->comboBoxBlockSize, 1);
+        layout->addWidget(checkQcow2Preallocate);
+        layout->addWidget(checkQcow2Version2);
+        ui->gridLayout->addWidget(row, 6, 1, 1, 5);
+    }
     auto *model = ui->comboBoxFormat->model();
     model->insertRows(0, 8);
     model->setData(model->index(0, 0), tr("Raw image (.img)"));
@@ -85,20 +100,6 @@ HarddiskDialog::HarddiskDialog(bool existing, QWidget *parent)
     model->setData(model->index(7, 0), tr("Differencing QCOW2 image (.qcow2)"));
     model->setData(model->index(7, 0), IMG_FMT_QCOW2_DIFF, Qt::UserRole);
 
-    checkQcow2Preallocate = new QCheckBox(tr("Preallocate metadata"), this);
-    checkQcow2Preallocate->setToolTip(tr("Allocate every mapping table now, so that the image never has to add one later."));
-    checkQcow2Version2 = new QCheckBox(tr("Version 2"), this);
-    checkQcow2Version2->setToolTip(tr("Readable by QEMU versions older than 1.1; zeroed areas then take space."));
-    {
-        auto *row    = new QWidget(this);
-        auto *layout = new QHBoxLayout(row);
-        layout->setContentsMargins(0, 0, 0, 0);
-        ui->gridLayout->removeWidget(ui->comboBoxBlockSize);
-        layout->addWidget(ui->comboBoxBlockSize, 1);
-        layout->addWidget(checkQcow2Preallocate);
-        layout->addWidget(checkQcow2Version2);
-        ui->gridLayout->addWidget(row, 6, 1, 1, 5);
-    }
     populateBlockSizes(false);
 
     ui->comboBoxBlockSize->hide();
