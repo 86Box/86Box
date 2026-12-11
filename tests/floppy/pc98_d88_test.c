@@ -152,6 +152,63 @@ exercise(const char *filename, int turbo, unsigned last, int generated)
     fifo_close(f.fifo_p);
 }
 
+/* An unflagged 2HD image (media 20h, rpm byte 0) of the given geometry, as
+   written by tools without NP2's 1.44 MB extension. */
+static void
+make_unflagged_2hd(const char *name, unsigned spt, unsigned n)
+{
+    const unsigned bytes       = 128u << n;
+    const unsigned track_bytes = spt * (16 + bytes);
+    const unsigned size        = 0x2b0 + 160 * track_bytes;
+    uint8_t       *image       = calloc(1, size);
+    if (!image)
+        fatal("Cannot allocate D88 fixture\n");
+    memcpy(image, "unflagged 2HD", 13);
+    image[0x1b] = 0x20;
+    put32(image + 0x1c, size);
+    for (unsigned track = 0; track < 160; track++) {
+        unsigned pos = 0x2b0 + track * track_bytes;
+        put32(image + 0x20 + track * 4, pos);
+        for (unsigned r = 1; r <= spt; r++, pos += 16 + bytes) {
+            image[pos]     = track / 2;
+            image[pos + 1] = track % 2;
+            image[pos + 2] = r;
+            image[pos + 3] = n;
+            put16(image + pos + 4, spt);
+            put16(image + pos + 14, bytes);
+        }
+    }
+    int   fd   = open(name, O_WRONLY | O_CREAT | O_EXCL | O_BINARY, 0600);
+    FILE *file = fd < 0 ? NULL : fdopen(fd, "wb");
+    if (!file)
+        fatal("Cannot create D88 fixture\n");
+    CHECK(fwrite(image, 1, size, file) == size);
+    CHECK(fclose(file) == 0);
+    free(image);
+}
+
+/* Track 0's speed as the loader reports it: side flag 20h set means 360 rpm. */
+static void
+check_unflagged_rpm(unsigned spt, unsigned n, int expect_rpm)
+{
+    const char name[] = "pc98-d88-unflagged.d88";
+    pc98_mb_t  b;
+    fdc_t      f;
+    make_unflagged_2hd(name, spt, n);
+    setup(&b, &f);
+    drives[0].read_only = 1;
+    d86f_setup(&drives[0]);
+    d88_load(&drives[0], (char *) name);
+    CHECK(drives[0].local != NULL);
+    const int rpm = (drives[0].d86f_handler.side_flags(&drives[0]) & 0x20) ? 360 : 300;
+    CHECK(rpm == expect_rpm);
+    printf("unflagged 2HD %ux%u: %d rpm (expected %d)\n", spt, 128u << n, rpm, expect_rpm);
+    d88_close(&drives[0]);
+    d86f_destroy(&drives[0]);
+    fifo_close(f.fifo_p);
+    CHECK(remove(name) == 0);
+}
+
 int
 main(int argc, char **argv)
 {
@@ -160,6 +217,10 @@ main(int argc, char **argv)
     for (unsigned turbo = 0; turbo < 2; turbo++)
         exercise(fixture, turbo, 76, 1);
     CHECK(remove(fixture) == 0);
+    check_unflagged_rpm(8, 3, 360);  /* PC-98 1.23 MB */
+    check_unflagged_rpm(15, 2, 360); /* PC/AT 1.2 MB */
+    check_unflagged_rpm(18, 2, 300); /* 1.44 MB */
+    check_unflagged_rpm(21, 2, 300); /* DMF */
     if (argc > 1)
         for (unsigned turbo = 0; turbo < 2; turbo++)
             exercise(argv[1], turbo, 76, 0);
