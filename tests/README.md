@@ -24,8 +24,8 @@ Build `hdd_image_tests` with `BUILD_TESTING=ON`, then run
 The tests use the production QCOW2 backend and hard disk image layer on
 temporary files: model-based random I/O, metadata growth, backing files,
 corrupt metadata, snapshots (with injected write failures), repair,
-subclusters, data files, discard, compressed writes, bitmaps, commit,
-relink and encryption. With `qemu-img` installed they also check every
+subclusters, data files, discard, compressed writes, bitmaps (kept and
+managed), compaction, commit, relink and encryption. With `qemu-img` installed they also check every
 image with `qemu-img check` and compare contents with QEMU. See
 `tests/disk/README.md`.
 

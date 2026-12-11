@@ -11,7 +11,9 @@ The backend lives in `src/disk/`:
 |---|---|
 | `qcow2.c` | Host I/O, metadata caches, reference counts, cluster mapping, guest reads and writes, zeroing, discard, compressed writes, resizing |
 | `qcow2_open.c` | Opening and closing, header extensions, backing files (QCOW2, raw, VHD), external data files, encryption set-up, creating images |
-| `qcow2_meta.c` | Internal snapshots, reference count checks and repair, persistent dirty bitmaps, commit, relink |
+| `qcow2_meta.c` | Internal snapshots, reference count checks and repair, commit, relink |
+| `qcow2_bitmap.c` | Persistent dirty bitmaps: keeping them up to date, managing them, resizing them |
+| `qcow2_compact.c` | Compaction |
 | `qcow2_crypto.c` | LUKS1 and the legacy AES method: AES, SHA-1/256/512, PBKDF2 |
 | `qcow2_internal.h` | What the files share |
 
@@ -27,6 +29,7 @@ The format reference is QEMU's
 
 - [Using QCOW2 images](#using-qcow2-images)
 - [Behaviour](#behaviour)
+  - [Compaction](#compaction)
 - [Differences from QEMU](#differences-from-qemu)
 - [Limits](#limits)
 - [Tests](#tests)
@@ -60,6 +63,11 @@ The format reference is QEMU's
   - *Snapshots…*: list, take, revert to and delete internal snapshots while
     the machine runs. Reverting asks for confirmation and hard resets the
     machine.
+  - *Bitmaps…*: list, add, remove, enable, disable, clear and merge
+    persistent dirty bitmaps (see [Bitmaps](#persistent-dirty-bitmaps)).
+  - *Compact image…*: makes the image file as small as its contents allow,
+    optionally compressing the data, with progress and a *Stop* button
+    (see [Compaction](#compaction)).
   - *Merge into parent image…*: writes everything the disk holds into its
     parent and empties it (see [Commit](#commit)).
 - **Configuration.** `hdd_NN_fn` names the image as before. New keys:
@@ -167,9 +175,11 @@ is classified separately and runs of the same kind are read together.
   freed during a request are not reused before the mapping that replaced
   them is written.
 - A cluster whose reference count drops to 0 is punched out of the host
-  file where the host supports it (Linux `fallocate`, macOS
-  `F_PUNCHHOLE`), and a writable image is truncated at close to the end of
-  its last used cluster.
+  file (Linux `fallocate`, macOS `F_PUNCHHOLE`, Windows
+  `FSCTL_SET_ZERO_DATA` after marking the file sparse with
+  `FSCTL_SET_SPARSE`), and a writable image is truncated at close to the
+  end of its last used cluster. New images are created sparse on Windows,
+  so that clusters they skip over take no space there either.
 - A new **refcount block** that covers itself counts itself before it is
   linked into the refcount table; the **refcount table** grows into a new
   place at least 1.5 times its size, and the header switches to it only
@@ -204,8 +214,8 @@ host cluster an extent touches holds one reference for it. Data that does
 not shrink by at least a sector is stored normally. Images with an
 external data file refuse compressed writes, as the format requires;
 encrypted images store the cluster normally (see
-[Differences from QEMU](#differences-from-qemu)). The emulator itself does
-not compress; the function serves tools and tests.
+[Differences from QEMU](#differences-from-qemu)). The emulator compresses
+only when the user compacts an image ([Compaction](#compaction)).
 
 ### Growing and shrinking
 
@@ -219,8 +229,10 @@ not compress; the function serves tools and tests.
   The emulator never shrinks.
 - Images with snapshots can be resized in version 3: first every snapshot
   is given its own recorded disk size (old snapshots had the image's size).
-  Version 2 images with snapshots, and images with persistent bitmaps, are
-  not resized (as in QEMU).
+  Version 2 images with snapshots are not resized (as in QEMU).
+- Persistent bitmaps follow the image, as in QEMU 5.0 and later: new
+  granules are clear and granules past a smaller end are dropped. Images
+  with bitmaps that 86Box does not understand are not resized.
 
 ### Internal snapshots
 
@@ -305,21 +317,46 @@ leaks; with `repair` it rebuilds the counts of a writable image.
 
 ### Persistent dirty bitmaps
 
-On a writable open with autoclear bit 0 set, the bitmaps extension and
-directory are parsed. If every bitmap is understood (dirty-tracking type,
-granularity 9–31 bits, known flags, extra data only with
-`extra_data_compatible`, a table of the right size), each enabled (`auto`)
-bitmap that is not `in_use` is loaded, marked `in_use` and flushed before
-the first guest write. Writes, zeroing, discards and snapshot reverts set
-the bits of the ranges they change. At close the changed bitmap clusters
-are written (all-zero and all-one clusters use the table's shorthand),
-`in_use` is cleared and autoclear bit 0 stays set. Disabled bitmaps and
-bitmaps already `in_use` are left alone.
+**Keeping them up to date.** On a writable open with autoclear bit 0 set,
+the bitmaps extension and directory are parsed. If every bitmap is
+understood (dirty-tracking type, granularity 9–31 bits, known flags, extra
+data only with `extra_data_compatible`, a table of the right size), each
+enabled (`auto`) bitmap that is not `in_use` is loaded, marked `in_use`
+and flushed before the first guest write. Writes, zeroing, discards and
+snapshot reverts set the bits of the ranges they change; compaction sets
+none, since the guest's data does not change. At close the changed bitmap
+clusters are written in place (all-zero and all-one clusters use the
+table's shorthand), the table is written before any cluster it no longer
+names is freed, `in_use` is cleared and autoclear bit 0 stays set.
+Disabled bitmaps and bitmaps already `in_use` are left alone.
 
 If anything is not understood, the bitmaps are not maintained and the
 writable open clears autoclear bit 0, as the format requires of a program
 without bitmap support; QEMU then drops them and `qemu-img check` reports
 their clusters as leaked.
+
+**Managing them** (`qcow2_bitmap_count()`, `_get()`, `_add()`,
+`_remove()`, `_enable()`, `_clear()`, `_merge()`, and the *Bitmaps…*
+dialog), as `qemu-img bitmap` does:
+
+- *Add*: a name (at most 1023 bytes, unique), a granularity (a power of
+  two from 512 bytes to 2 GiB; the cluster size by default, as in QEMU),
+  enabled or not. Adding the first bitmap creates the extension and sets
+  autoclear bit 0.
+- *Enable* and *disable*: an enabled bitmap records every write from then
+  on; a disabled one is stored as it is.
+- *Clear*: all bits off.
+- *Merge*: the target gains the bits of the source; each source granule
+  marks the bytes it covers, so granularities may differ.
+- *Remove*: removing the last bitmap removes the extension and clears
+  autoclear bit 0.
+
+Each change writes the bitmaps it touches to fresh clusters and a new
+directory, switches the header extension to it in one write of cluster 0,
+and only then frees the old directory and tables; an interruption leaks at
+most. Version 2 images have no bitmaps. Bitmaps left `in_use` by another
+program, or not understood, can only be removed; while any are there,
+nothing else can be changed.
 
 ### Backing files
 
@@ -400,6 +437,39 @@ count width (16 bits in version 2). The header carries the backing format
 extension and, in version 3, the feature name table when cluster 0 has
 room.
 
+### Compaction
+
+`qcow2_compact()` (and *Compact image…*) makes the image file as small as
+its contents allow; the guest reads the same data before and after.
+
+1. Clusters, or subclusters, whose data is all zeroes lose their host
+   clusters and become unallocated (no backing file) or zero clusters
+   (version 3 with a backing file); zero clusters that kept a host cluster
+   lose it too. Compressed clusters that decompress to zeroes go the same
+   way.
+2. With the *compress* option, fully allocated clusters are stored
+   compressed where that saves at least a sector. Not for encrypted images
+   or images with an external data file.
+3. The cluster at the end of the file moves into the lowest free cluster,
+   again and again, until no free cluster is left below the end or the
+   last cluster cannot move; then the file is truncated. Data clusters
+   move (also those shared with snapshots: every L2 entry that names them
+   is updated, and the reference count travels with them), as do L2
+   tables (every L1 entry, active or snapshot, that names them), refcount
+   blocks, the refcount table, the active and snapshot L1 tables, the
+   snapshot table, and bitmaps (rewritten all together). Compressed
+   extents, the header and the LUKS header stay. Data moved in a LUKS image
+   is decrypted and encrypted again, since the IV is the host sector.
+
+Passes 1 and 2 change only clusters whose L2 table and host cluster have a
+single owner, so nothing is copied out of a snapshot. Leaked clusters are
+reclaimed first (by rebuilding the reference counts), and corruption stops
+compaction before it starts. Every move writes the copy, then the
+references, then frees the original; the whole compaction runs under the
+dirty bit, so that an interruption leaves an image the next writable open
+repairs. The progress callback can stop it between steps; what was done
+stays done and the image is consistent.
+
 ## Differences from QEMU
 
 Checked against `qemu-img` and `qemu-io` 8.2.2.
@@ -414,7 +484,8 @@ Checked against `qemu-img` and `qemu-io` 8.2.2.
 | Compressed writes to encrypted images | Stored compressed and unencrypted | Stored normally, encrypted | Plaintext must not reach the file |
 | Version 2 discard over a backing file | Ignored | Ignored | Same |
 | Snapshots | With or without VM state | Disk only; VM state of QEMU snapshots ignored on revert | 86Box has no machine state to store |
-| Bitmaps | Created, merged, removed | Kept up to date only | Enough for incremental backups across 86Box sessions |
+| Reverting to a snapshot of an image with bitmaps | Refused ("Device has active dirty bitmaps"), even with disabled ones | Allowed; enabled bitmaps mark the whole disk | The format asks enabled bitmaps to reflect snapshot switches |
+| Compaction | `qemu-img convert` into a new file | In place, keeping snapshots, bitmaps and encryption | No second copy of the disk is needed |
 
 ## Limits
 
@@ -435,7 +506,8 @@ Checked against `qemu-img` and `qemu-io` 8.2.2.
 `hdd_image_tests` (`tests/disk/qcow2_test.cpp` and
 `tests/disk/qcow2_features_test.cpp`) exercises the backend and the image
 layer with real files: model-based random I/O, every feature above,
-snapshot operations and repairs with every write failing in turn, and the
+snapshot operations, bitmap changes, compactions and repairs with every
+write failing in turn, and the
 crypto primitives against published test vectors. When `qemu-img` (and,
 for some tests, `qemu-io`) is installed at configure time, images written
 by 86Box must pass `qemu-img check` with neither corruptions nor leaks and
@@ -454,15 +526,14 @@ checks are skipped. See `tests/disk/README.md`.
   non-AES ciphers, or the `benbi` and `lmk` IV generators, are refused.
 - **Creating encrypted images or images with external data files.** Use
   `qemu-img create`; 86Box opens them.
-- **Bitmap management.** Bitmaps cannot be created, removed or merged in
-  86Box, and images that have them are not resized.
 - **Other backing formats.** VMDK, VHDX and other parents, and `json:` or
   protocol backing names, are refused; `qemu-img convert` the parent to
   QCOW2, VHD or raw.
-- **A compaction tool.** `qcow2_write_compressed()` exists but no menu
-  item compresses an image; `qemu-img convert -c` does.
-- **Hole punching on Windows**, which needs sparse files; freed clusters
-  are still reused and the file still trimmed at close.
+- **Testing on Windows and macOS.** The tests ran on Linux. The Windows
+  hole punching and sparse files compile with MinGW but have not run on
+  Windows, and the macOS `F_PUNCHHOLE` path has not run at all.
+  `FSCTL_SET_ZERO_DATA` frees space only on file systems with sparse
+  files (NTFS, ReFS), and elsewhere just writes zeroes.
 - **Version 1 (`.qcow`) images.**
 - **Translations.** The new dialog strings go through `tr()` but have no
   translations yet.

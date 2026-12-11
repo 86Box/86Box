@@ -54,7 +54,7 @@ ctest --test-dir build --output-on-failure -R '^Qcow2'
 ```
 
 They compile the production backend (`src/disk/qcow2.c`, `qcow2_open.c`,
-`qcow2_meta.c`, `qcow2_crypto.c`) and `src/disk/hdd_image.c` and work on
+`qcow2_meta.c`, `qcow2_bitmap.c`, `qcow2_compact.c`, `qcow2_crypto.c`) and `src/disk/hdd_image.c` and work on
 temporary image files.
 
 `qcow2_test.cpp` (suite `Qcow2`) covers:
@@ -99,6 +99,14 @@ temporary image files.
 - syncs: none for plain writes, at least two for an allocating write in
   safe-write mode;
 - persistent dirty bitmaps kept up to date, read back independently;
+  added, enabled, disabled, cleared, merged across granularities, resized
+  with the image and removed, also on bitmaps made by `qemu-img`, with
+  every write of a change failing in turn, and checked against QEMU's
+  own copy (`qemu-img convert --bitmaps`);
+- compaction: zero clusters released, compression, clusters moved towards
+  the start of the file (with snapshots, bitmaps, subclusters over a
+  backing file, version 2, LUKS and data files), and every write of a
+  compaction failing in turn;
 - VHD parents made by MiniVHD and by `qemu-img`, commit into QCOW2, raw
   and VHD parents, and relinking to a moved parent;
 - LUKS and legacy AES images made by `qemu-img`, and the hash, PBKDF2 and
