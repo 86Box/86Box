@@ -971,6 +971,57 @@ SettingsFloppyCDROM::on_comboBoxCDROMType_activated(int)
 }
 
 void
+SettingsFloppyCDROM::on_comboBoxCDROMType_currentIndexChanged(int index)
+{
+    if (index < 0) {
+        return;
+    }
+
+    int type = ui->comboBoxCDROMType->currentData().toUInt();
+    auto current = ui->treeViewCDROM->selectionModel()->currentIndex();
+
+    setCDROMType(ui->treeViewCDROM->model(),
+                 current,
+                 type);
+    ui->treeViewCDROM->resizeColumnToContents(2);
+
+    int speed = cdrom_get_speed(type);
+    if (speed == -1) {
+        speed = cdrom[current.row()].speed;
+    }
+    /* Unlimited capacity */
+    ui->checkBoxUnlimitedCapacity->setChecked(!current.siblingAtColumn(1).data(Qt::UserRole + 4).toUInt());
+
+    /* CD / DVD / HD speeds */
+    auto setSpeed = [](QComboBox *box, int fixed, int userVal, int turboThreshold) {
+        bool selectable = (fixed == -1);
+        box->setEnabled(selectable);
+        int val = selectable ? userVal : fixed;
+        if (selectable && val >= turboThreshold)
+            val = box->itemData(box->count() - 1).toInt(); /* Turbo item */
+        int idx = box->findData(val);
+        if (idx >= 0) box->setCurrentIndex(idx);
+    };
+    int userCd  = current.siblingAtColumn(1).data(Qt::UserRole).toUInt();
+    int userDvd = current.siblingAtColumn(1).data(Qt::UserRole + 2).toUInt();
+    int userHd  = current.siblingAtColumn(1).data(Qt::UserRole + 3).toUInt();
+    setSpeed(ui->comboBoxCDSpeed, cdrom_get_speed(type), userCd, 73);
+    setSpeed(ui->comboBoxDVDSpeed, cdrom_get_dvd_speed(type), userDvd, 17);
+    setSpeed(ui->comboBoxHDBDSpeed, cdrom_get_hd_speed(type), userHd, 3);
+
+    auto idx = ui->treeViewCDROM->selectionModel()->currentIndex();
+    setCDROMSpeed(ui->treeViewCDROM->model(), idx.siblingAtColumn(1), speed);
+    /* Persist effective speeds into the model */
+    ui->treeViewCDROM->model()->setData(idx.siblingAtColumn(1), ui->comboBoxDVDSpeed->currentData().toUInt(), Qt::UserRole + 2);
+    ui->treeViewCDROM->model()->setData(idx.siblingAtColumn(1), ui->comboBoxHDBDSpeed->currentData().toUInt(), Qt::UserRole + 3);
+
+    setCDROMBus(ui->treeViewCDROM->model(),
+                ui->treeViewCDROM->selectionModel()->currentIndex(),
+                ui->comboBoxBus->currentData().toUInt(), type,
+                ui->comboBoxChannel->currentData().toUInt());
+}
+
+void
 SettingsFloppyCDROM::on_comboBoxCDSpeed_activated(int)
 {
     auto idx = ui->treeViewCDROM->selectionModel()->currentIndex();
