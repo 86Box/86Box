@@ -685,6 +685,15 @@ verite_port_read(uint16_t port, unsigned width, verite_t *v)
 {
     const unsigned reg = port & 0xff;
     uint32_t value = 0;
+    /* Sample the DMA status at the start of the PCI I/O read. The guest can
+       patch a list's link immediately before polling busy. Running deferred
+       bus work first can complete that newly linked list during the read and
+       make the guest submit it again. */
+    if (reg == 0x43 && width == 1) {
+        (void) rdv_board_native_read(&v->board, reg, width, &value);
+        verite_sync_throttled(v, 128u);
+        return value;
+    }
     if (reg < 0x10 || reg == 0x42 || reg == 0x48 || reg == 0x4a || reg == 0x64 ||
         (reg == 0x40 && (v->board.host_fifo_count != 0u ||
                          v->board.device.risc.input.size >= v->board.device.risc.input.limit)) ||

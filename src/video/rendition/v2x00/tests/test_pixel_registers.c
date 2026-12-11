@@ -100,10 +100,28 @@ static void test_validation_and_sync(void) {
     assert(p.write_count[RDV_PIXEL_SYNC] == 1u);
 }
 
+static void test_out_of_range_spr_write(void) {
+    struct {
+        rdv_pixel_registers pixel;
+        uint64_t guard[128];
+    } state = {0};
+    rdv_pixel_registers_init(&state.pixel, NULL);
+    assert(rdv_pixel_registers_write(&state.pixel, 128u, 0u) == RDV_ERR_UNIMPLEMENTED);
+    rdv_pixel_registers_apply_hardware_defaults(&state.pixel);
+
+    const uint64_t generation = state.pixel.generation;
+    for (unsigned index = RDV_PIXEL_REGISTER_COUNT; index <= UINT8_MAX; ++index)
+        assert(rdv_pixel_registers_write(&state.pixel, (uint8_t)index, UINT32_MAX) == RDV_OK);
+    for (unsigned i = 0; i < sizeof(state.guard) / sizeof(state.guard[0]); ++i)
+        assert(state.guard[i] == 0u);
+    assert(state.pixel.generation == generation);
+}
+
 int main(void) {
     test_src_mode_and_packed_stride_fields();
     test_pattern_color_and_pick_side_effects();
     test_validation_and_sync();
+    test_out_of_range_spr_write();
     puts("V2200 pixel register state tests passed");
     return 0;
 }
