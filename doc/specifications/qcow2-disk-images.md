@@ -17,6 +17,7 @@ The format reference is QEMU's
 - [Behaviour of the implemented parts](#behaviour-of-the-implemented-parts)
 - [Tests](#tests)
 - [Not implemented: specifications](#not-implemented-specifications)
+  - [What QEMU supports](#what-qemu-supports)
   1. [Repairing images with stale reference counts](#1-repairing-images-with-stale-reference-counts)
   2. [Marking images corrupt](#2-marking-images-corrupt)
   3. [Internal snapshot management](#3-internal-snapshot-management)
@@ -62,7 +63,8 @@ signature the same way. A QCOW2 file named `.img` is therefore a raw image
 to 86Box.
 
 Version 1 images (QEMU's old "qcow" format) share the signature and are
-refused.
+refused. QEMU still reads and writes them with its separate `qcow` driver;
+`qemu-img convert -O qcow2` turns one into a QCOW2 image 86Box can use.
 
 The format of a backing file comes from the *backing file format name*
 header extension (`qcow2` or `raw`; others are refused). Without the
@@ -97,7 +99,7 @@ QCOW2 stores a virtual size in bytes and no geometry.
 | Compression type bit (3) set with type 0, or clear with type 1 | Refused (corrupt) |
 | Dirty bit (incompatible bit 0) | Attached read-only — [§1](#1-repairing-images-with-stale-reference-counts) |
 | Corrupt bit (incompatible bit 1) | Attached read-only |
-| Autoclear bits | Cleared by a writable open, as the format requires — [§8](#8-persistent-dirty-bitmaps) |
+| Autoclear bits | Cleared by a writable open, as the format requires. QEMU then drops any dirty bitmaps and reports their clusters as leaked — [§8](#8-persistent-dirty-bitmaps) |
 | Lazy refcounts (compatible bit 0) | Ignored: reference counts are always updated at once, so the dirty bit is never set |
 | L1 table too small for the virtual size, misaligned table offsets | Refused (corrupt) |
 | L1 table above 32 MiB, refcount table above 8 MiB | Refused (too large; QEMU's limits) |
@@ -228,11 +230,36 @@ Common rules for every item:
   clusters but must never leave a mapped cluster with a reference count of
   0, or a reference count that is too low.
 - Every structure written must pass `qemu-img check` without errors or
-  leaks, and QEMU must read the same guest data as 86Box.
+  leaks, and QEMU must read the same guest data as 86Box. (Images with
+  dirty bitmaps are the one exception today; see [§8](#8-persistent-dirty-bitmaps).)
 - New failure modes degrade to read-only access or a refused image with a
   message, never to a crash or silent data loss.
 - Extend `tests/disk/qcow2_test.cpp`; tests that need QEMU's tools skip
   without them.
+
+### What QEMU supports
+
+Checked with `qemu-img` and `qemu-io` 8.2.2 (Ubuntu 24.04) on scratch
+images; QEMU's system emulator was not run, so guest-side behaviour is
+taken from the format document where noted.
+
+| Item | QEMU | Observed |
+|---|---|---|
+| 1. Stale reference counts | Yes | A read-write open of an image left dirty (`qemu-io … -c 'sigraise 9'` with lazy refcounts) prints *Rebuilding refcount structure*, repairs it and clears the dirty bit. A read-only open reads the data and leaves the bit set. |
+| 2. Corrupt bit | Yes | A misaligned L2 pointer fails the write with *Marking image as corrupt: L2 table offset … unaligned* and sets the bit; read-write opens are then refused (*Image is corrupt; cannot be opened read/write*). `qemu-img check -r all` clears the bit only when no errors remain; it cannot repair a misaligned table pointer. |
+| 3. Internal snapshots | Yes | `qemu-img snapshot -c/-l/-a/-d`; IDs count up from 1. Version 3 images with snapshots can be grown and shrunk; version 2 ones cannot (*Can't resize a v2 image which has snapshots*). Reverting restores the snapshot's virtual size. Snapshots with VM state need the emulator. |
+| 4. Subclusters | Yes | `-o extended_l2=on`, clusters of at least 16 KiB. A 512-byte write over a backing file allocates one 2 KiB subcluster (`qemu-img map`); compressed writes work in such images. |
+| 5. External data files | Yes | `-o data_file=…,data_file_raw=on`: guest data at its own offset in the data file, zeroing writes zeroes there. Snapshots and compressed writes are refused (*Operation not supported*); raw mode with a backing file is refused at creation; an image whose data file name is missing needs a `data-file` option. Data file paths in other directories are accepted without asking. |
+| 6. Free space, discard, shrinking | Yes | Clusters freed by a discard are reused (writing 4 MiB after discarding 4 MiB does not grow the file) and the discard punches holes. Over a backing file, discard leaves a zero cluster in version 3 and does nothing in version 2. `qemu-img resize --shrink` works. |
+| 7. Flushing | Yes | Cache modes: with `-t writethrough` one 64 KiB write made 5 `fsync`/`fdatasync` calls; with the default `writeback` the image is synced on flush and close only. |
+| 8. Dirty bitmaps | Yes | `qemu-img bitmap --add --enable`. After a program clears autoclear bit 0 (as 86Box does), QEMU warns *a program lacking bitmap support modified this file, so all bitmaps are now considered inconsistent*, drops the bitmaps on its next read-write open and `qemu-img check` reports their clusters as leaked (3 in the test; `check -r leaks` reclaims them). |
+| 9. Other parents, commit, relink | Yes | VHD (`vpc`), VMDK and VHDX parents; `json:` backing names; `qemu-img commit` (which also empties the overlay); `qemu-img rebase -u`. |
+| 10. Encryption | LUKS: yes. AES: tools only | LUKS images default to AES-256 in XTS mode with plain64 IVs and SHA-256, and a wrong passphrase is refused. `qemu-img` and `qemu-io` still create and write AES images; the format document says QEMU's emulators refuse them (not tested). |
+| 11. Creation options | Yes | Cluster sizes 512 bytes to 2 MiB (4 MiB refused); `preallocation=metadata` also preallocates data clusters as zero clusters (sparse on disk); `compat=0.10`; any `refcount_bits`. The L1 table is capped at 32 MiB: 127 GiB with 512-byte clusters is accepted, 129 GiB refused. |
+| 12. Compressed writes | Yes, whole clusters | `qemu-io -c 'write -c …'` and `qemu-img convert -c`; a compressed write of 512 bytes fails with *Invalid argument*. |
+
+Not checked: QEMU's limits of 65536 snapshots and a 64 MiB snapshot table
+(from its source), and guest TRIM in the emulator.
 
 ### 1. Repairing images with stale reference counts
 
@@ -330,7 +357,9 @@ the image stays writable and unmarked.
 
 **Background.** QEMU sets the corrupt bit (incompatible bit 1) when it
 finds corruption in a writable image, so that later writes cannot spread
-the damage; `qemu-img check -r all` repairs the image and clears the bit.
+the damage, and then refuses read-write opens. `qemu-img check -r all`
+clears the bit once its repair leaves no errors; some damage, such as a
+misaligned table pointer, it cannot repair.
 
 **Requirements.**
 
@@ -358,8 +387,9 @@ structures; a full check needs the reference walk of
 [§1](#1-repairing-images-with-stale-reference-counts).
 
 **Tests.** `CorruptMappingIsReportedNotFollowed` extended: after the
-failed write the header has the corrupt bit, further writes return
-`QCOW2_ERR_READ_ONLY`, and `qemu-img check -r all` clears the bit.
+failed write the header has the corrupt bit and further writes return
+`QCOW2_ERR_READ_ONLY`. Once the pointer is restored by hand,
+`qemu-img check -r all` clears the bit.
 
 **Done when** no metadata violation can be followed by a write to the
 same image within the session.
@@ -590,7 +620,8 @@ zeroes into the data file, and backing files cannot be used.
 - Accept the data file only if it resolves to the image's own directory,
   or ask the user once and remember the answer in the configuration (a
   new `hdd_NN_qcow2_data_file` key). A data file is opened read-write, so
-  this is stricter than for backing files, which are only read.
+  this is stricter than for backing files, which are only read, and
+  stricter than QEMU, which follows any path the header names.
 - Reads of allocated clusters and writes go to the data file at the guest
   offset. Allocating a guest cluster writes the data and sets the L2 entry
   to `guest_offset | COPIED`, with no reference count change.
@@ -644,7 +675,8 @@ MANAGEMENT (TRIM) nor SCSI UNMAP, so guests cannot release space.
   the file when the clusters at its end become free.
 - `qcow2_discard(q, offset, length)`: whole clusters only; without a
   backing file set the entry to 0 and free the cluster; with one, set the
-  zero flag (version 3) so that the backing data does not reappear.
+  zero flag (version 3) so that the backing data does not reappear, or do
+  nothing (version 2, which has no zero flag), as QEMU does.
   Report deterministic zeroes after TRIM to the guest only if the
   emulated drive claims it (IDENTIFY word 69 bits 14 and 5).
 - `qcow2_shrink()` (not needed by the UI, which never shrinks images):
@@ -698,10 +730,13 @@ mode.
 
 ### 8. Persistent dirty bitmaps
 
-**Today.** A writable open clears the autoclear bits. With the bitmaps
-extension (`0x23852875`) present and autoclear bit 0 clear, QEMU treats
-the bitmaps as inconsistent, so incremental backups based on them start
-over. The bitmap clusters stay allocated.
+**Today.** A writable open clears the autoclear bits, as the format
+requires of a program that does not maintain bitmaps. With the bitmaps
+extension (`0x23852875`) present and autoclear bit 0 clear, QEMU warns
+that the bitmaps are inconsistent, drops them on its next read-write
+open, and `qemu-img check` reports the bitmap clusters as leaked;
+`qemu-img check -r leaks` reclaims them. Incremental backups based on
+those bitmaps must start over.
 
 **Format** (sections *Bitmaps extension* and *Bitmaps*). The extension
 gives the number of bitmaps and the offset and size of the bitmap
@@ -749,10 +784,13 @@ into its parent nor change the stored parent path.
 
 - **VHD parents** (format name `vpc`, QEMU's name for VHD): open with
   MiniVHD read-only and read through `mvhd_read_sectors()`. Use the
-  footer's current size as the backing size; QEMU uses the CHS geometry
-  for images made by Virtual PC unless told otherwise, so document the
-  difference and test with images from both. Accept VHD parents in
-  `qcow2_parent_supported()` once this works.
+  footer's current size as the backing size. For VHDs that 86Box creates
+  (creator `mVHD`) the CHS geometry and the current size agree, and QEMU
+  reports the same size (checked at 306/4/17 and 1000/16/63). QEMU sizes
+  VHDs from some other creators, its own included, by their CHS geometry
+  instead: its own 10 MiB VHD is 10,514,432 bytes to QEMU. Test with VHDs
+  from both. Accept VHD parents in `qcow2_parent_supported()` once this
+  works.
 - **Commit** (merge an overlay into its parent, a *Merge into parent*
   menu item, also useful for differencing VHDs): for every guest cluster
   the overlay maps (standard, zero, compressed), write its contents into
@@ -772,7 +810,8 @@ compare the parent with the model; relink then reopen.
 **Today.** Images with `crypt_method` 1 (AES) or 2 (LUKS) are refused.
 
 **Recommendation.** Leave AES unsupported: the format notes its design
-flaws, and QEMU's emulators no longer accept it. Implement LUKS only if
+flaws and says QEMU's emulators no longer accept it (its tools still
+create and write it, for data recovery). Implement LUKS only if
 users ask; `qemu-img convert` produces an unencrypted copy meanwhile.
 
 **LUKS design, if needed.**
