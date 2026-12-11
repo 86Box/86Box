@@ -28,6 +28,7 @@
 #include <86box/vid_pc98.h>
 #include "vid_s3_pc98.h"
 #include "vid_cl54xx_pc98.h"
+#include <86box/vid_pc98_wab.h>
 #include <86box/video.h>
 #include <86box/ui.h>
 #include "cpu.h"
@@ -596,6 +597,14 @@ pc98_page_changed(pc98_86box_t *d, uint8_t display, uint8_t cpu)
     d->vram_page_deadline = tsc + (uint64_t) ((clocks + divisor - 1) / divisor);
 }
 
+/* Report the graphics modes that C-bus window accelerators yield to. */
+static void
+pc98_gfx_mode_sync(const pc98_86box_t *d)
+{
+    pc98_gfx_mode_set((d->core.ex_video_ff[0x00] ? PC98_GFX_16COLOR : 0) |
+                      (d->core.ex_video_ff[0x10] ? PC98_GFX_256COLOR : 0));
+}
+
 static void
 pc98_outb(uint16_t port, uint8_t val, void *priv)
 {
@@ -607,6 +616,8 @@ pc98_outb(uint16_t port, uint8_t val, void *priv)
         uint8_t display = d->core.display_page, cpu = d->core.cpu_page;
         pc98_video_out8(&d->core, port, val);
         pc98_page_changed(d, display, cpu);
+        if (port == 0x006au)
+            pc98_gfx_mode_sync(d);
     }
     pc98_gdc_schedule(d);
 }
@@ -2664,6 +2675,7 @@ pc98_init(const device_t *info)
     video_inform_card(NULL, &pc98_timings, VIDEO_FLAG_TYPE_SPECIAL, d->monitor);
     d->need_resize = 1;
     pc98_active    = d; /* this device now owns the display; see pc98_scan_tick */
+    pc98_gfx_mode_sync(d);
     video_set_override_handler(d, pc98_set_override);
     d->vrtc_armed  = 1; /* The hardware produces one initial CRTV request. */
     timer_add(&d->scan_timer, pc98_scan_tick, d, 0);
@@ -2723,6 +2735,7 @@ pc98_reset(void *priv)
     d->logged_state = 0;
 #endif
     pc98_video_reset(&d->core);
+    pc98_gfx_mode_sync(d);
     if (d->wab_gpu)
         pc98_wab_reset(d);
     pc98_pegc_sync_linear_map(d);
@@ -2758,6 +2771,7 @@ pc98_close(void *priv)
     if (pc98_active == d) {
         video_set_override_handler(NULL, NULL);
         pc98_active = NULL;
+        pc98_gfx_mode_set(0);
     }
 
     if (d->core.model == PC98_MODEL_AP2)

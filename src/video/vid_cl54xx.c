@@ -123,6 +123,20 @@ cl54xx_log(const char *fmt, ...)
    family's built-in GD5430. */
 #define CIRRUS_PC98_ID_BUILTIN          0x5b
 #define CIRRUS_PC98_ID_96               0x60
+/* Device-local fields of the third-party C-bus boards: the maker in bits
+   17-16, the MELCO WSN in bit 18 and the board's VRAM in MB in bits 22-20. */
+#define CIRRUS_PC98_MELCO               0x10000
+#define CIRRUS_PC98_IODATA              0x20000
+#define CIRRUS_PC98_WSN                 0x40000
+#define CIRRUS_PC98_VRAM(mb)            ((mb) << 20)
+#define CIRRUS_PC98_VENDOR(local)       (((local) >> 16) & 3)
+#define CIRRUS_PC98_VRAM_MB(local)      (((local) >> 20) & 7)
+
+enum {
+    PC98_CL_NEC = 0, /* PC-9801-96 and the built-in GD54xx: FA2h/FAAh */
+    PC98_CL_MELCO,   /* WAB-S, WSN-A2F/A4F */
+    PC98_CL_IODATA   /* GA-98NB series */
+};
 
 /* sequencer 0x07 */
 #define CIRRUS_SR7_BPP_VGA           0x00
@@ -233,6 +247,21 @@ typedef struct gd54xx_t {
         uint8_t linear;
         uint8_t relay;
         uint8_t video_enable;
+
+        /* MELCO and I-O DATA boards (vendor != PC98_CL_NEC). */
+        uint8_t       vendor;
+        uint8_t       wsn;
+        uint8_t       maps_added;
+        uint16_t      io_ofs;
+        uint8_t       ctrl;    /* 40E1h */
+        uint8_t       wnd;     /* 42E1h */
+        uint8_t       setup;   /* 46E8h */
+        uint8_t       check;   /* 51E3h */
+        uint8_t       vram_id; /* 5BE1h */
+        mem_mapping_t ext_window;
+        mem_mapping_t ext_window_mirror;
+        mem_mapping_t ext_window3;
+        mem_mapping_t ext_mmio;
     } pc98;
 
     int   onboard_disabled;
@@ -458,6 +487,12 @@ static void
 gd54xx_reset_blit(gd54xx_t *gd54xx);
 static void
 pc98_wab_reset(gd54xx_t *gd54xx);
+static void
+pc98_cbus_reset(gd54xx_t *gd54xx);
+static void
+pc98_cbus_recalc_mapping(gd54xx_t *gd54xx);
+static void
+gd54xx_close(void *priv);
 static void
 gd54xx_command_list_blit(gd54xx_t *gd54xx, svga_t *svga);
 static void
@@ -2758,7 +2793,11 @@ gd54xx_in(uint16_t addr, void *priv)
                         ret = svga->crtc[0x27]; /*GD542x/GD543x*/
                         break;
                     case 0x28: /*Class ID*/
-                        if ((svga->crtc[0x27] == CIRRUS_ID_CLGD5430) ||
+                        /* NP2kai's MELCO WSN and I-O DATA GA-98NB return 03h. */
+                        if ((gd54xx->pc98.vendor != PC98_CL_NEC) &&
+                            (svga->crtc[0x27] == CIRRUS_ID_CLGD5434))
+                            ret = 0x03;
+                        else if ((svga->crtc[0x27] == CIRRUS_ID_CLGD5430) ||
                             (svga->crtc[0x27] == CIRRUS_ID_CLGD5440))
                             ret = 0xff; /*Standard CL-GD5430/40*/
                         break;
@@ -2835,6 +2874,11 @@ gd543x_recalc_mapping(gd54xx_t *gd54xx)
     uint32_t size;
 
     gd54xx->aperture_mask = 0x00;
+
+    if (gd54xx->pc98.vendor != PC98_CL_NEC) {
+        pc98_cbus_recalc_mapping(gd54xx);
+        return;
+    }
 
     /* MISC[1] enables display-memory accesses on all GD54xx adapters. */
     if (!(svga->miscout & 0x02) ||
@@ -6323,7 +6367,9 @@ gd54xx_reset(void *priv)
     else
         gd54xx->unlocked = 0;
 
-    if (gd54xx->pc98.present)
+    if (gd54xx->pc98.vendor != PC98_CL_NEC)
+        pc98_cbus_reset(gd54xx);
+    else if (gd54xx->pc98.present)
         pc98_wab_reset(gd54xx);
 }
 
@@ -6376,6 +6422,8 @@ gd54xx_init(const device_t *info)
     gd54xx->pc98.builtin = !!(local & CIRRUS_PC98_BUILTIN);
     gd54xx->pc98.present = !!(info->flags & DEVICE_CBUS) || gd54xx->pc98.builtin;
     gd54xx->pc98.id      = gd54xx->pc98.builtin ? CIRRUS_PC98_ID_BUILTIN : CIRRUS_PC98_ID_96;
+    gd54xx->pc98.vendor  = CIRRUS_PC98_VENDOR(local);
+    gd54xx->pc98.wsn     = !!(local & CIRRUS_PC98_WSN);
     gd54xx->pci   = !!(info->flags & DEVICE_PCI);
     gd54xx->vlb   = !!(info->flags & DEVICE_VLB);
     gd54xx->mca   = !!(info->flags & DEVICE_MCA);
@@ -6571,6 +6619,8 @@ gd54xx_init(const device_t *info)
         } else {
             if ((id == CIRRUS_ID_CLGD5436) && (local & 0x200) && (local & 0x1000))
                 vram = 1;
+            else if (CIRRUS_PC98_VRAM_MB(local))
+                vram = CIRRUS_PC98_VRAM_MB(local);
             else
                 vram              = device_get_config_int("memory");
 
@@ -6957,6 +7007,375 @@ pc98_gd5430_onboard_init(const device_t *info)
     io_sethandler(0x0faa, 2, pc98_wab_in, NULL, NULL, pc98_wab_out, NULL, NULL, gd54xx);
     pc98_wab_reset(gd54xx);
     return gd54xx;
+}
+
+/* Third-party C-bus window accelerators with a Cirrus Logic GD54xx: the
+   MELCO WAB-S and WSN-A2F/A4F and the I-O DATA GA-98NB series. No board
+   documentation was available; this follows NP2kai's cirrus_vga.c.
+
+   The chip's VGA ports are at 40E0h-4FE0h (3C0h-3CFh, one per 100h),
+   54E0h/55E0h/5AE0h (3D4h/3D5h/3DAh) and 58E0h/59E0h (3B4h/3B5h), plus a
+   board offset: 0 on the WAB-S and GA-98NB, 2 on the WSN. Next to them are
+   the board's registers, at the same offset:
+
+     40E1h  control: bit 0 shows the board's output. On the GA-98NB bit 1
+            enables memory reads; while it is clear the windows read FFh.
+     42E1h  WSN: bits 4-3 = 11b open the F00000h window.
+     46E8h  (no offset) bit 3 enables the board's memory.
+     51E1h/51E3h (no offset), 59E1h, 5BE1h  WSN identification.
+
+   Memory, while 46E8h bit 3 and the chip's MISC bit 1 are set:
+
+     E0000h-E7FFFh, also at FE0000h: 32 KB banked window. With dual banking
+         (GR0B bit 0) GR09 serves the lower 16 KB and GR0A the upper 16 KB.
+         Off while the 98 graphics is in 16- or 256-colour mode, when
+         E0000h is its fourth plane.
+     F00000h-F0FFFFh: 64 KB banked window, opened by 42E1h or by SR07 bits
+         7-4 (the chip's linear address, here a 64 KB window at that
+         megabyte). Off in 256-colour mode.
+     F10000h-F1FFFFh: the BitBLT registers, at F18000h on MELCO boards and
+         every 256 bytes on the GA-98NB. MELCO boards also reach the chip's
+         VGA ports at F10000h + port. Off in 256-colour mode. */
+static uint16_t
+pc98_cbus_vga_port(const gd54xx_t *gd54xx, uint16_t port)
+{
+    const uint16_t p = port - gd54xx->pc98.io_ofs;
+
+    if ((p & 0xf0ff) == 0x40e0)
+        return 0x03c0 | ((p >> 8) & 0x0f);
+    switch (p) {
+        case 0x54e0:
+            return 0x03d4;
+        case 0x55e0:
+            return 0x03d5;
+        case 0x5ae0:
+            return 0x03da;
+        case 0x58e0:
+            return 0x03b4;
+        case 0x59e0:
+            return 0x03b5;
+        default:
+            return 0x0000;
+    }
+}
+
+static void
+pc98_cbus_select_output(gd54xx_t *gd54xx, int selected)
+{
+    if (selected == (gd54xx->pc98.relay & 1))
+        return;
+    gd54xx->pc98.relay = selected;
+    pc98_wab_select_output(gd54xx, selected);
+}
+
+static uint8_t
+pc98_cbus_in(uint16_t port, void *priv)
+{
+    gd54xx_t      *gd54xx = priv;
+    const uint16_t ofs    = gd54xx->pc98.io_ofs;
+    uint16_t       vga;
+
+    if (port == (0x40e1 + ofs))
+        return gd54xx->pc98.ctrl;
+    if (port == 0x46e8)
+        return gd54xx->pc98.setup;
+    if (gd54xx->pc98.wsn) {
+        if (port == 0x51e1)
+            return 0xff;
+        if (port == 0x51e3)
+            return gd54xx->pc98.check;
+        if (port == (0x59e1 + ofs))
+            return 0x06;
+        if (port == (0x5be1 + ofs))
+            return gd54xx->pc98.vram_id;
+        if (port == (0x42e1 + ofs))
+            return gd54xx->pc98.wnd;
+    }
+    vga = pc98_cbus_vga_port(gd54xx, port);
+    return vga ? gd54xx_in(vga, gd54xx) : 0xff;
+}
+
+static void
+pc98_cbus_out(uint16_t port, uint8_t val, void *priv)
+{
+    gd54xx_t      *gd54xx = priv;
+    const uint16_t ofs    = gd54xx->pc98.io_ofs;
+    uint16_t       vga;
+
+    if (port == (0x40e1 + ofs)) {
+        gd54xx->pc98.ctrl = val;
+        pc98_cbus_select_output(gd54xx, val & 1);
+        return;
+    }
+    if (port == 0x46e8) {
+        gd54xx->pc98.setup = val;
+        gd543x_recalc_mapping(gd54xx);
+        return;
+    }
+    if (gd54xx->pc98.wsn) {
+        if ((port == 0x51e1) || (port == 0x51e3)) {
+            gd54xx->pc98.check = val;
+            return;
+        }
+        if ((port == (0x59e1 + ofs)) || (port == (0x5be1 + ofs)))
+            return;
+        if (port == (0x42e1 + ofs)) {
+            gd54xx->pc98.wnd = val;
+            gd543x_recalc_mapping(gd54xx);
+            return;
+        }
+    }
+    vga = pc98_cbus_vga_port(gd54xx, port);
+    if (vga)
+        gd54xx_out(vga, val, gd54xx);
+}
+
+static int
+pc98_cbus_readable(const gd54xx_t *gd54xx)
+{
+    return (gd54xx->pc98.vendor != PC98_CL_IODATA) || (gd54xx->pc98.ctrl & 0x02);
+}
+
+/* The 32 KB window as an offset into the chip's 64 KB banked window. */
+static uint32_t
+pc98_cbus_window_addr(const gd54xx_t *gd54xx, uint32_t addr)
+{
+    uint32_t off = addr & 0x7fff;
+
+    if (gd54xx->svga.gdcreg[0x0b] & CIRRUS_BANKING_DUAL)
+        off = (off & 0x3fff) | ((off & 0x4000) << 1);
+    return off;
+}
+
+static uint8_t
+pc98_cbus_window_readb(uint32_t addr, void *priv)
+{
+    gd54xx_t *gd54xx = priv;
+
+    if (!pc98_cbus_readable(gd54xx))
+        return 0xff;
+    return gd54xx_read(pc98_cbus_window_addr(gd54xx, addr), &gd54xx->svga);
+}
+
+static uint16_t
+pc98_cbus_window_readw(uint32_t addr, void *priv)
+{
+    return pc98_cbus_window_readb(addr, priv) | (pc98_cbus_window_readb(addr + 1, priv) << 8);
+}
+
+static void
+pc98_cbus_window_writeb(uint32_t addr, uint8_t val, void *priv)
+{
+    gd54xx_t *gd54xx = priv;
+
+    gd54xx_write(pc98_cbus_window_addr(gd54xx, addr), val, &gd54xx->svga);
+}
+
+static void
+pc98_cbus_window_writew(uint32_t addr, uint16_t val, void *priv)
+{
+    pc98_cbus_window_writeb(addr, val & 0xff, priv);
+    pc98_cbus_window_writeb(addr + 1, val >> 8, priv);
+}
+
+static uint8_t
+pc98_cbus_window3_readb(uint32_t addr, void *priv)
+{
+    gd54xx_t *gd54xx = priv;
+
+    if (!pc98_cbus_readable(gd54xx))
+        return 0xff;
+    return gd54xx_read(addr & 0xffff, &gd54xx->svga);
+}
+
+static uint16_t
+pc98_cbus_window3_readw(uint32_t addr, void *priv)
+{
+    return pc98_cbus_window3_readb(addr, priv) | (pc98_cbus_window3_readb(addr + 1, priv) << 8);
+}
+
+static void
+pc98_cbus_window3_writeb(uint32_t addr, uint8_t val, void *priv)
+{
+    gd54xx_t *gd54xx = priv;
+
+    gd54xx_write(addr & 0xffff, val, &gd54xx->svga);
+}
+
+static void
+pc98_cbus_window3_writew(uint32_t addr, uint16_t val, void *priv)
+{
+    pc98_cbus_window3_writeb(addr, val & 0xff, priv);
+    pc98_cbus_window3_writeb(addr + 1, val >> 8, priv);
+}
+
+static uint8_t
+pc98_cbus_mmio_readb(uint32_t addr, void *priv)
+{
+    gd54xx_t      *gd54xx = priv;
+    const uint32_t off    = addr & 0xffff;
+
+    if ((gd54xx->pc98.vendor == PC98_CL_MELCO) && (off < 0x8000))
+        return ((off >= 0x03b0) && (off <= 0x03df)) ? gd54xx_in(off, gd54xx) : 0xff;
+    return gd543x_mmio_read(0xb8000 | (off & 0xff), gd54xx);
+}
+
+static uint16_t
+pc98_cbus_mmio_readw(uint32_t addr, void *priv)
+{
+    return pc98_cbus_mmio_readb(addr, priv) | (pc98_cbus_mmio_readb(addr + 1, priv) << 8);
+}
+
+static void
+pc98_cbus_mmio_writeb(uint32_t addr, uint8_t val, void *priv)
+{
+    gd54xx_t      *gd54xx = priv;
+    const uint32_t off    = addr & 0xffff;
+
+    if ((gd54xx->pc98.vendor == PC98_CL_MELCO) && (off < 0x8000)) {
+        if ((off >= 0x03b0) && (off <= 0x03df))
+            gd54xx_out(off, val, gd54xx);
+        return;
+    }
+    /* NP2kai's GA-98NB ignores register writes while a BitBLT runs. */
+    if ((gd54xx->pc98.vendor == PC98_CL_IODATA) && (gd54xx->blt.status & CIRRUS_BLT_BUSY))
+        return;
+    gd543x_mmio_write(0xb8000 | (off & 0xff), val, gd54xx);
+}
+
+static void
+pc98_cbus_mmio_writew(uint32_t addr, uint16_t val, void *priv)
+{
+    pc98_cbus_mmio_writeb(addr, val & 0xff, priv);
+    pc98_cbus_mmio_writeb(addr + 1, val >> 8, priv);
+}
+
+static void
+pc98_cbus_recalc_mapping(gd54xx_t *gd54xx)
+{
+    svga_t   *svga = &gd54xx->svga;
+    const int gfx  = pc98_gfx_mode();
+    const int on   = gd54xx->pc98.maps_added && (gd54xx->pc98.setup & 0x08) && (svga->miscout & 0x02);
+    uint32_t  base = 0;
+
+    svga->banked_mask = 0xffff;
+    mem_mapping_disable(&svga->mapping);
+    mem_mapping_disable(&gd54xx->linear_mapping);
+    mem_mapping_disable(&gd54xx->mmio_mapping);
+    mem_mapping_disable(&gd54xx->aperture2_mapping);
+    if (!gd54xx->pc98.maps_added)
+        return;
+
+    if (on && !(gfx & (PC98_GFX_16COLOR | PC98_GFX_256COLOR))) {
+        mem_mapping_set_addr(&gd54xx->pc98.ext_window, 0x0e0000, 0x8000);
+        mem_mapping_set_addr(&gd54xx->pc98.ext_window_mirror, 0xfe0000, 0x8000);
+    } else {
+        mem_mapping_disable(&gd54xx->pc98.ext_window);
+        mem_mapping_disable(&gd54xx->pc98.ext_window_mirror);
+    }
+
+    if (on && !(gfx & PC98_GFX_256COLOR)) {
+        if ((gd54xx->pc98.wnd & 0x18) == 0x18)
+            base = 0xf00000;
+        else if (svga->seqregs[0x07] & 0xf0)
+            base = (uint32_t) (svga->seqregs[0x07] & 0xf0 & ~((svga->gdcreg[0x0b] >> 1) & 0x10)) << 16;
+        mem_mapping_set_addr(&gd54xx->pc98.ext_mmio, 0xf10000, 0x10000);
+    } else
+        mem_mapping_disable(&gd54xx->pc98.ext_mmio);
+
+    if (base)
+        mem_mapping_set_addr(&gd54xx->pc98.ext_window3, base, 0x10000);
+    else
+        mem_mapping_disable(&gd54xx->pc98.ext_window3);
+}
+
+static void
+pc98_cbus_gfx_mode_changed(void *priv)
+{
+    gd543x_recalc_mapping((gd54xx_t *) priv);
+}
+
+/* Register values at reset, as NP2kai sets them. The WSN's 40E1h reads 7Bh
+   but its output stays off until the driver writes the register. */
+static void
+pc98_cbus_reset(gd54xx_t *gd54xx)
+{
+    if (gd54xx->pc98.vendor == PC98_CL_IODATA) {
+        gd54xx->pc98.ctrl  = 0xc2;
+        gd54xx->pc98.wnd   = 0x18;
+        gd54xx->pc98.setup = 0x10;
+    } else {
+        gd54xx->pc98.ctrl  = 0x7b;
+        gd54xx->pc98.wnd   = 0x00;
+        gd54xx->pc98.setup = 0x18;
+    }
+    gd54xx->pc98.check   = 0xc2;
+    gd54xx->pc98.vram_id = (gd54xx->vram_size == (2 << 20)) ? 0xff : 0xf7;
+    gd54xx->svga.miscout = 0;
+    gd54xx_reset_blit(gd54xx);
+    gd543x_recalc_mapping(gd54xx);
+    gd54xx->pc98.relay = 1;
+    pc98_cbus_select_output(gd54xx, 0);
+}
+
+static void *
+pc98_cbus_init(const device_t *info)
+{
+    static const uint16_t vga_ports[] = { 0x54e0, 0x55e0, 0x5ae0, 0x58e0, 0x59e0 };
+    gd54xx_t             *gd54xx      = gd54xx_init(info);
+    uint16_t              ofs;
+
+    gd54xx->pc98.io_ofs = gd54xx->pc98.wsn ? 2 : 0;
+    ofs                 = gd54xx->pc98.io_ofs;
+
+    /* The board relocates VGA I/O; SVGA must not install the PC ports. */
+    gd54xx->svga.priv_parent = gd54xx;
+    for (uint16_t i = 0; i < 16; i++)
+        io_sethandler(0x40e0 + ofs + (i << 8), 1, pc98_cbus_in, NULL, NULL, pc98_cbus_out, NULL, NULL, gd54xx);
+    for (size_t i = 0; i < (sizeof(vga_ports) / sizeof(vga_ports[0])); i++)
+        io_sethandler(vga_ports[i] + ofs, 1, pc98_cbus_in, NULL, NULL, pc98_cbus_out, NULL, NULL, gd54xx);
+    io_sethandler(0x40e1 + ofs, 1, pc98_cbus_in, NULL, NULL, pc98_cbus_out, NULL, NULL, gd54xx);
+    io_sethandler(0x46e8, 1, pc98_cbus_in, NULL, NULL, pc98_cbus_out, NULL, NULL, gd54xx);
+    if (gd54xx->pc98.wsn) {
+        io_sethandler(0x51e1, 1, pc98_cbus_in, NULL, NULL, pc98_cbus_out, NULL, NULL, gd54xx);
+        io_sethandler(0x51e3, 1, pc98_cbus_in, NULL, NULL, pc98_cbus_out, NULL, NULL, gd54xx);
+        io_sethandler(0x59e1 + ofs, 1, pc98_cbus_in, NULL, NULL, pc98_cbus_out, NULL, NULL, gd54xx);
+        io_sethandler(0x5be1 + ofs, 1, pc98_cbus_in, NULL, NULL, pc98_cbus_out, NULL, NULL, gd54xx);
+        io_sethandler(0x42e1 + ofs, 1, pc98_cbus_in, NULL, NULL, pc98_cbus_out, NULL, NULL, gd54xx);
+    }
+
+    mem_mapping_add(&gd54xx->pc98.ext_window, 0, 0,
+                    pc98_cbus_window_readb, pc98_cbus_window_readw, NULL,
+                    pc98_cbus_window_writeb, pc98_cbus_window_writew, NULL,
+                    NULL, MEM_MAPPING_EXTERNAL, gd54xx);
+    mem_mapping_add(&gd54xx->pc98.ext_window_mirror, 0, 0,
+                    pc98_cbus_window_readb, pc98_cbus_window_readw, NULL,
+                    pc98_cbus_window_writeb, pc98_cbus_window_writew, NULL,
+                    NULL, MEM_MAPPING_EXTERNAL, gd54xx);
+    mem_mapping_add(&gd54xx->pc98.ext_window3, 0, 0,
+                    pc98_cbus_window3_readb, pc98_cbus_window3_readw, NULL,
+                    pc98_cbus_window3_writeb, pc98_cbus_window3_writew, NULL,
+                    NULL, MEM_MAPPING_EXTERNAL, gd54xx);
+    mem_mapping_add(&gd54xx->pc98.ext_mmio, 0, 0,
+                    pc98_cbus_mmio_readb, pc98_cbus_mmio_readw, NULL,
+                    pc98_cbus_mmio_writeb, pc98_cbus_mmio_writew, NULL,
+                    NULL, MEM_MAPPING_EXTERNAL, gd54xx);
+    mem_mapping_disable(&gd54xx->pc98.ext_window);
+    mem_mapping_disable(&gd54xx->pc98.ext_window_mirror);
+    mem_mapping_disable(&gd54xx->pc98.ext_window3);
+    mem_mapping_disable(&gd54xx->pc98.ext_mmio);
+    gd54xx->pc98.maps_added = 1;
+
+    pc98_gfx_mode_listen(pc98_cbus_gfx_mode_changed, gd54xx);
+    pc98_cbus_reset(gd54xx);
+    return gd54xx;
+}
+
+static void
+pc98_cbus_close(void *priv)
+{
+    pc98_gfx_mode_listen(NULL, NULL);
+    gd54xx_close(priv);
 }
 
 static int
@@ -7938,6 +8357,92 @@ static const device_config_t pc98_gd5430_onboard_config[] = {
     },
     { .name = "", .type = CONFIG_END }
     // clang-format on
+};
+
+/* NP2kai builds the WAB-S on a GD5426 but answers GD5428 in CR27, which is
+   what the guest sees; it is emulated as a GD5428. */
+const device_t pc98_melco_wab_s_device = {
+    .name          = "MELCO WAB-S",
+    .internal_name = "pc98_melco_wab_s",
+    .flags         = DEVICE_CBUS,
+    .local         = CIRRUS_ID_CLGD5428 | 0x200 | 0x1000 | CIRRUS_PC98_MELCO,
+    .init          = pc98_cbus_init,
+    .close         = pc98_cbus_close,
+    .reset         = gd54xx_reset,
+    .available     = NULL,
+    .speed_changed = gd54xx_speed_changed,
+    .force_redraw  = gd54xx_force_redraw,
+    .config        = NULL
+};
+
+const device_t pc98_melco_wsn_a2f_device = {
+    .name          = "MELCO WSN-A2F",
+    .internal_name = "pc98_melco_wsn_a2f",
+    .flags         = DEVICE_CBUS,
+    .local         = CIRRUS_ID_CLGD5434 | 0x200 | CIRRUS_PC98_MELCO | CIRRUS_PC98_WSN | CIRRUS_PC98_VRAM(2),
+    .init          = pc98_cbus_init,
+    .close         = pc98_cbus_close,
+    .reset         = gd54xx_reset,
+    .available     = NULL,
+    .speed_changed = gd54xx_speed_changed,
+    .force_redraw  = gd54xx_force_redraw,
+    .config        = NULL
+};
+
+const device_t pc98_melco_wsn_a4f_device = {
+    .name          = "MELCO WSN-A4F",
+    .internal_name = "pc98_melco_wsn_a4f",
+    .flags         = DEVICE_CBUS,
+    .local         = CIRRUS_ID_CLGD5434 | 0x200 | CIRRUS_PC98_MELCO | CIRRUS_PC98_WSN | CIRRUS_PC98_VRAM(4),
+    .init          = pc98_cbus_init,
+    .close         = pc98_cbus_close,
+    .reset         = gd54xx_reset,
+    .available     = NULL,
+    .speed_changed = gd54xx_speed_changed,
+    .force_redraw  = gd54xx_force_redraw,
+    .config        = NULL
+};
+
+const device_t pc98_iodata_ga98nb1_device = {
+    .name          = "I-O DATA GA-98NBI/C",
+    .internal_name = "pc98_iodata_ga98nb1",
+    .flags         = DEVICE_CBUS,
+    .local         = CIRRUS_ID_CLGD5434 | 0x200 | CIRRUS_PC98_IODATA | CIRRUS_PC98_VRAM(1),
+    .init          = pc98_cbus_init,
+    .close         = pc98_cbus_close,
+    .reset         = gd54xx_reset,
+    .available     = NULL,
+    .speed_changed = gd54xx_speed_changed,
+    .force_redraw  = gd54xx_force_redraw,
+    .config        = NULL
+};
+
+const device_t pc98_iodata_ga98nb2_device = {
+    .name          = "I-O DATA GA-98NBII",
+    .internal_name = "pc98_iodata_ga98nb2",
+    .flags         = DEVICE_CBUS,
+    .local         = CIRRUS_ID_CLGD5434 | 0x200 | CIRRUS_PC98_IODATA | CIRRUS_PC98_VRAM(2),
+    .init          = pc98_cbus_init,
+    .close         = pc98_cbus_close,
+    .reset         = gd54xx_reset,
+    .available     = NULL,
+    .speed_changed = gd54xx_speed_changed,
+    .force_redraw  = gd54xx_force_redraw,
+    .config        = NULL
+};
+
+const device_t pc98_iodata_ga98nb4_device = {
+    .name          = "I-O DATA GA-98NBIV",
+    .internal_name = "pc98_iodata_ga98nb4",
+    .flags         = DEVICE_CBUS,
+    .local         = CIRRUS_ID_CLGD5434 | 0x200 | CIRRUS_PC98_IODATA | CIRRUS_PC98_VRAM(4),
+    .init          = pc98_cbus_init,
+    .close         = pc98_cbus_close,
+    .reset         = gd54xx_reset,
+    .available     = NULL,
+    .speed_changed = gd54xx_speed_changed,
+    .force_redraw  = gd54xx_force_redraw,
+    .config        = NULL
 };
 
 const device_t pc98_gd5430_onboard_device = {

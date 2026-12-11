@@ -91,7 +91,8 @@ port numbers:
 * PC-9821 Windows Sound System block (F40h–F4Bh) and A460h.
 * PC-9801-55 SCSI registers.
 * Second RS-232C port on 238h (`serial_setup`).
-* CL-GD5428/5430 window accelerator board ports.
+* CL-GD54xx window accelerator board ports: NEC FA2h/FAAh and CA0h/C50h,
+  MELCO and I-O DATA 40E0h-5AE0h (see pc98-window-accelerators.md).
 * PCI configuration ports CF8h/CFCh.
 
 ## Not applicable
