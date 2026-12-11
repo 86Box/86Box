@@ -42,6 +42,7 @@
 extern "C" {
 #include <86box/86box.h>
 #include <86box/config.h>
+#include <86box/hdc_ide.h>
 #include <86box/hdd.h>
 #include <86box/qcow2.h>
 #include <86box/runctl.h>
@@ -49,17 +50,22 @@ extern "C" {
 
 namespace {
 
-/* Runs an operation on a loaded disk's image with the CPU thread parked. */
+/* Runs an operation on a loaded disk's image with the CPU thread parked.
+   Parking it does not stop an IDE read that it handed to the channel's
+   read thread: that read may still be inside the image, whose file
+   position, caches and buffers are not shared safely, so it is waited for
+   (its result is dropped; the CPU thread reads again when it needs it).
+   The image is looked up only then, in case it went away meanwhile. */
 template <typename F>
 int
 withImage(int hddId, F operation)
 {
-    qcow2_t *q = hdd_image_get_qcow2(static_cast<uint8_t>(hddId));
-    if (!q)
-        return QCOW2_ERR_INVALID_PARAM;
-
     runctl_sync_pause();
-    const int result = operation(q);
+    ide_wait_for_async_reads();
+
+    qcow2_t  *q      = hdd_image_get_qcow2(static_cast<uint8_t>(hddId));
+    const int result = q ? operation(q) : QCOW2_ERR_INVALID_PARAM;
+
     runctl_sync_resume();
     return result;
 }
