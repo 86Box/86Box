@@ -548,6 +548,28 @@ TEST_F(Qcow2Features, ExternalDataFiles)
         }
     }
 
+#ifdef QEMU_IO
+    // A discard over a zero cluster without a host offset, which QEMU makes
+    // in a raw data file, leaves the rest of the data file alone.
+    {
+        ASSERT_EQ(run_here("create -q -f qcow2 -o data_file=dz.data,data_file_raw=on dz.qcow2 1M"), 0);
+        ASSERT_EQ(run_sh("cd '" + directory.string() + "' && " + QEMU_IO
+                         + " -c 'write -P 0xab 0 64k' -c 'write -z -u 128k 64k' dz.qcow2"),
+                  0);
+        std::vector<uint8_t> model(1u << 20, 0);
+        std::fill_n(model.begin(), 65536, 0xab);
+        qcow2_t *q = open_rw(path("dz.qcow2"));
+        ASSERT_NE(q, nullptr);
+        ASSERT_EQ(qcow2_discard(q, 131072, 65536), QCOW2_OK);
+        EXPECT_EQ(read_all(q), model);
+        qcow2_close(q);
+        auto contents = read_file(path("dz.data"));
+        contents.resize(model.size(), 0);
+        EXPECT_EQ(contents, model) << "the data file still holds guest cluster 0";
+        EXPECT_EQ(run_here("check -q dz.qcow2"), 0);
+    }
+#endif
+
     // A data file outside the image's directory needs consent.
     std::filesystem::create_directory(directory / "elsewhere");
     const auto file = path("far.qcow2");

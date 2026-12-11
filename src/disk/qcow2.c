@@ -1804,11 +1804,14 @@ qcow2_discard(qcow2_t *q, uint64_t offset, uint64_t length)
             goto next;
 
         if (q->data_raw) {
-            /* The data file must stay a valid raw image: zero it there. */
-            if (c.has_host)
+            /* The data file must stay a valid raw image: zero it there. A
+               cluster without a host offset (a zero cluster) already reads
+               as zeroes and names nothing in the data file to zero. */
+            if (c.has_host) {
                 ret = data_write(q, c.host + first, cg + first, NULL, (size_t) (last - first));
-            if (ret == QCOW2_OK)
-                qcow2_file_punch(q->data_fp, c.host + first, last - first);
+                if (ret == QCOW2_OK)
+                    qcow2_file_punch(q->data_fp, c.host + first, last - first);
+            }
             goto next;
         }
 
