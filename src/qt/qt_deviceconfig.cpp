@@ -63,6 +63,7 @@ extern "C" {
 }
 
 #include "qt_filefield.hpp"
+#include "qt_elidingcombobox.hpp"
 #include "qt_models_common.hpp"
 #include "qt_util.hpp"
 #include "qt_preferences.hpp"
@@ -399,7 +400,15 @@ DeviceConfig::ProcessConfig(void *dc, const void *c, const bool is_dep)
             case CONFIG_HEX16:
             case CONFIG_HEX20:
                 {
-                    auto *cbox = new QComboBox();
+                    QComboBox *cbox;
+                    if (device_context->dev == &pc98_wab_device && !strcmp(config->name, "model")) {
+                        cbox = new ElidingComboBox();
+                        cbox->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+                        cbox->setMinimumContentsLength(20);
+                        cbox->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+                    } else {
+                        cbox = new QComboBox();
+                    }
                     cbox->setObjectName(config->name);
                     cbox->setMaxVisibleItems(30);
                     auto *model        = cbox->model();
@@ -725,6 +734,7 @@ DeviceConfig::ConfigureDevice(const _device_ *device, int instance, Settings *se
         line->setFrameShadow(QFrame::Sunken);
         dc.ui->formLayout->insertRow(1, line);
         if (device == &pc98_wab_device) {
+            dc.setFixedWidth(qMin(640, util::screenOfWidget(&dc)->availableGeometry().width()));
             auto *model = dc.findChild<QComboBox *>("model");
             if (!pc98_wab_supports_a2(settings ? settings->currentMachine() : machine)) {
                 if (model->currentData().toInt() == PC98_WAB_A2)
@@ -746,12 +756,13 @@ DeviceConfig::ConfigureDevice(const _device_ *device, int instance, Settings *se
                 label->setVisible(visible);
                 dc.ui->formLayout->activate();
                 dc.ui->verticalLayout->activate();
-                dc.setFixedSize(dc.minimumSizeHint());
+                dc.setFixedSize(dc.width(), dc.minimumSizeHint().height());
             };
             connect(model, QOverload<int>::of(&QComboBox::currentIndexChanged), &dc, updateWindow);
             updateWindow();
+        } else {
+            dc.setFixedSize(dc.minimumSizeHint());
         }
-        dc.setFixedSize(dc.minimumSizeHint());
     }
 
     if (dc.exec() == QDialog::Accepted) {

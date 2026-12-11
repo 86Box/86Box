@@ -6197,11 +6197,14 @@ msgstr "通道 3 (COM3) 位元率 (bps)"
 msgid "PC-98 Window Accelerator Board"
 msgstr "PC-98 視窗加速板"
 
-msgid "NEC Window Accelerator Board B (PC-9801-85)"
-msgstr "NEC 視窗加速板 B (PC-9801-85)"
+msgid "[C-BUS] NEC Window Accelerator Board B (PC-9801-85, S3 86c928)"
+msgstr "[C-BUS] NEC 視窗加速板 B (PC-9801-85, S3 86c928)"
 
-msgid "NEC Window Accelerator Board B3 (PC-9801-96)"
-msgstr "NEC 視窗加速板 B3 (PC-9801-96)"
+msgid "[C-BUS] NEC Window Accelerator Board B3 (PC-9801-96, Cirrus Logic GD5428)"
+msgstr "[C-BUS] NEC 視窗加速板 B3 (PC-9801-96, Cirrus Logic GD5428)"
+
+msgid "[MATE Local] NEC Window Accelerator Board A2 (PC-9821A-E11, Matrox MGA-II)"
+msgstr "[MATE Local] NEC 視窗加速板 A2 (PC-9821A-E11, Matrox MGA-II)"
 
 msgid "B3 VRAM window address (SW1-1, SW1-2)"
 msgstr "B3 顯示記憶體視窗位址 (SW1-1、SW1-2)"
