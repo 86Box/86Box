@@ -827,14 +827,6 @@ fdd_get_check_bpb(void *priv)
 }
 
 int
-fdd_get_invert_densel(void *priv)
-{
-    fdd_drive_t *drv = (fdd_drive_t *) priv;
-
-    return !!fdd_type_invert_densel(drv->type);
-}
-
-int
 fdd_get_densel(void *priv)
 {
     fdd_drive_t *drv = (fdd_drive_t *) priv;

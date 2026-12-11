@@ -2155,14 +2155,12 @@ pc98_fdc_density_for_drive(pc98_mb_t *d, int is_2hd, unsigned drive)
     fdc_update_densel_polarity(d->fdc, densel_polarity);
 
     if (pc98_has_densel_3mode(d)) {
-        /* Once 04BEh has been written, bit 0 drives DENSEL directly: high
-         * for a 3-mode drive, inverted for a PC-98 2HD drive. */
+        /* The drive layer already handles DENSEL polarity.  Its RPM
+         * selection needs high for 1.44 MB and low for PC-98 1 MB mode. */
         int force = 0;
 
         if (pc98_3mode_drive_valid(d, drive) && d->fdc_3mode_set[drive]) {
-            const int densel = d->fdc_3mode_144[drive] ^ !!fdd_get_invert_densel(d->fdc->fdd[drive]);
-
-            force = densel ? 2 : 3;
+            force = d->fdc_3mode_144[drive] ? 2 : 3;
         }
         fdc_update_densel_force(d->fdc, force);
     }
@@ -2973,8 +2971,8 @@ fdc_in(uint16_t port, void *priv)
             if (d->fdc_3mode_dev_sel >= 2 || !fdd_get_flags(d->fdc->fdd[d->fdc_3mode_dev_sel]) || fdd_is_525(d->fdc->fdd[d->fdc_3mode_dev_sel]))
                 return 0x00;
             if (pc98_has_densel_3mode(d))
-                /* Bit 4 is the drive-side DENSEL (inverse of the line for a PC-98 2HD drive). */
-                return (uint8_t) (0xeeu | (!!fdd_get_densel(d->fdc->fdd[d->fdc_3mode_dev_sel]) << 4) | !!d->fdc_3mode_144[d->fdc_3mode_dev_sel]);
+                /* D4 identifies the drive, independently of its access mode. */
+                return (uint8_t) (0xfeu | !!d->fdc_3mode_144[d->fdc_3mode_dev_sel]);
             return (uint8_t) (0xeeu | (!!(d->fdc_mode & PC98_FDC_MODE_FDE) << 4) | !!d->fdc_3mode_144[d->fdc_3mode_dev_sel]);
         default:
             return 0xff;
