@@ -709,7 +709,7 @@ pc98_kbd_clear(pc98_mb_t *d)
         uint8_t code = (i + 0x70) & 0x7f;
 
         /* Mode is back to 0: no Windows, Application or separate right Shift. */
-        if (d->kbd_code_users[code] && (code < 0x75))
+        if ((code < 0x75) && d->kbd_code_users[code])
             pc98_kbd_queue(d, code);
     }
     if ((d->kbd_repeat_scan != 0xffff) && (keyboard_repeat_mode == KEYBOARD_REPEAT_EMULATED)) {
