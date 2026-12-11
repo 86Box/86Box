@@ -20,6 +20,29 @@
 class QTableWidget;
 class QPushButton;
 
+/* Compacts a QCOW2 hard disk's image, after asking, with progress. */
+void qcow2CompactImage(int hddId, QWidget *parent);
+
+/* Persistent dirty bitmaps of a QCOW2 hard disk. */
+class Qcow2BitmapDialog : public QDialog {
+    Q_OBJECT
+
+public:
+    Qcow2BitmapDialog(int hddId, QWidget *parent = nullptr);
+
+private:
+    void    refresh();
+    QString selectedName() const;
+    void    report(int result);
+
+    int           hddId;
+    QTableWidget *table;
+    QPushButton  *removeButton;
+    QPushButton  *toggleButton;
+    QPushButton  *clearButton;
+    QPushButton  *mergeButton;
+};
+
 class Qcow2SnapshotDialog : public QDialog {
     Q_OBJECT
 
