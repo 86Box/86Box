@@ -2158,6 +2158,16 @@ qcow2_sync_stream(FILE *fp)
 }
 
 int
+qcow2_syncs_to_disk(void)
+{
+#ifdef QCOW2_SYNC_TO_DISK
+    return 1;
+#else
+    return 0;
+#endif
+}
+
+int
 qcow2_sync(qcow2_t *q)
 {
     int ret;

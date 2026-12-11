@@ -778,6 +778,13 @@ TEST_F(Qcow2Features, SyncsAndSafeWrites)
     EXPECT_GE(qcow2_test_syncs, 1);
     qcow2_close(q);
 
+    // Sync points reach the host disk only in builds that ask for it.
+#ifdef QCOW2_SYNC_TO_DISK
+    EXPECT_EQ(qcow2_syncs_to_disk(), 1);
+#else
+    EXPECT_EQ(qcow2_syncs_to_disk(), 0);
+#endif
+
     qcow2_open_options_t options = {};
     options.safe_writes          = 1;
     int error                    = 0;

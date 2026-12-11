@@ -54,8 +54,10 @@ The format reference is QEMU's
   remembered for that disk.
 - **Safe writes.** A checkbox in the hard disk settings, shown for QCOW2
   disks, puts a sync point between the steps of every allocating write
-  (see [Durability](#durability)); for now sync points do not wait for the
-  host disk.
+  (see [Durability](#durability)). Since sync points do not wait for the
+  host disk for now, the checkbox is hidden unless the build defines
+  `QCOW2_SYNC_TO_DISK` (`qcow2_syncs_to_disk()`); `hdd_NN_safe_writes` in
+  the configuration file is still read, kept and applied.
 - **Tooltips.** In the hard disk list, a QCOW2 file's tooltip gives its
   version, cluster size, reference count width, data file,
   snapshots, bitmaps and backing chain.

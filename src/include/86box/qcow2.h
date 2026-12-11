@@ -145,6 +145,9 @@ extern int qcow2_flush(qcow2_t *q);
 extern int qcow2_sync(qcow2_t *q);
 /* The same for any stdio stream; used for the other image formats. */
 extern int qcow2_sync_stream(FILE *fp);
+/* Whether sync points wait for the host disk (QCOW2_SYNC_TO_DISK); the
+   safe writes option is offered only then. */
+extern int qcow2_syncs_to_disk(void);
 
 extern uint64_t qcow2_get_size(const qcow2_t *q);
 extern uint32_t qcow2_get_cluster_size(const qcow2_t *q);
