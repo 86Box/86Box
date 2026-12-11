@@ -1,0 +1,226 @@
+/*
+ * 86Box    A hypervisor and IBM PC system emulator that specializes in
+ *          running old operating systems and software designed for IBM
+ *          PC systems and compatibles from 1981 through fairly recent
+ *          system designs based on the PCI bus.
+ *
+ *          This file is part of the 86Box distribution.
+ *
+ *          Internal snapshots of a QCOW2 hard disk: list, take, revert
+ *          and delete, and merging a disk into its parent image.
+ *
+ *          The operations work on the image the machine has open, with
+ *          the CPU thread parked so that no guest request runs meanwhile.
+ *          Reverting changes the disk under the guest, so it is followed
+ *          by a hard reset.
+ *
+ * Authors: 86Box contributors
+ *
+ *          Copyright 2026 86Box contributors.
+ */
+#include "qt_qcow2snapshotdialog.hpp"
+
+#include <QDateTime>
+#include <QDialogButtonBox>
+#include <QFileInfo>
+#include <QHBoxLayout>
+#include <QHeaderView>
+#include <QInputDialog>
+#include <QMessageBox>
+#include <QPushButton>
+#include <QTableWidget>
+#include <QVBoxLayout>
+
+extern "C" {
+#include <86box/86box.h>
+#include <86box/config.h>
+#include <86box/hdd.h>
+#include <86box/qcow2.h>
+#include <86box/runctl.h>
+}
+
+namespace {
+
+/* Runs an operation on a loaded disk's image with the CPU thread parked. */
+template <typename F>
+int
+withImage(int hddId, F operation)
+{
+    qcow2_t *q = hdd_image_get_qcow2(static_cast<uint8_t>(hddId));
+    if (!q)
+        return QCOW2_ERR_INVALID_PARAM;
+
+    runctl_sync_pause();
+    const int result = operation(q);
+    runctl_sync_resume();
+    return result;
+}
+
+}
+
+Qcow2SnapshotDialog::Qcow2SnapshotDialog(int id, QWidget *parent)
+    : QDialog(parent)
+    , hddId(id)
+{
+    setWindowTitle(tr("Snapshots of hard disk %1: %2").arg(id + 1).arg(QFileInfo(QString::fromUtf8(hdd[id].fn)).fileName()));
+    resize(560, 320);
+
+    table = new QTableWidget(0, 4, this);
+    table->setHorizontalHeaderLabels({ tr("ID"), tr("Name"), tr("Taken"), tr("Disk size") });
+    table->setSelectionBehavior(QAbstractItemView::SelectRows);
+    table->setSelectionMode(QAbstractItemView::SingleSelection);
+    table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    table->verticalHeader()->hide();
+    table->horizontalHeader()->setStretchLastSection(true);
+
+    auto *takeButton = new QPushButton(tr("&Take…"), this);
+    revertButton     = new QPushButton(tr("&Revert"), this);
+    deleteButton     = new QPushButton(tr("&Delete"), this);
+    auto *buttons    = new QDialogButtonBox(QDialogButtonBox::Close, this);
+
+    auto *row = new QHBoxLayout;
+    row->addWidget(takeButton);
+    row->addWidget(revertButton);
+    row->addWidget(deleteButton);
+    row->addStretch(1);
+    row->addWidget(buttons);
+
+    auto *layout = new QVBoxLayout(this);
+    layout->addWidget(table);
+    layout->addLayout(row);
+
+    connect(takeButton, &QPushButton::clicked, this, &Qcow2SnapshotDialog::take);
+    connect(revertButton, &QPushButton::clicked, this, &Qcow2SnapshotDialog::revert);
+    connect(deleteButton, &QPushButton::clicked, this, &Qcow2SnapshotDialog::remove);
+    connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    connect(table, &QTableWidget::itemSelectionChanged, this, [this] {
+        const bool selected = !table->selectedItems().isEmpty();
+        revertButton->setEnabled(selected);
+        deleteButton->setEnabled(selected);
+    });
+
+    const bool usable = hdd_image_get_qcow2(static_cast<uint8_t>(id)) && !hdd_image_is_read_only(static_cast<uint8_t>(id));
+    takeButton->setEnabled(usable);
+    refresh();
+    if (!usable)
+        table->setEnabled(hdd_image_get_qcow2(static_cast<uint8_t>(id)) != nullptr);
+}
+
+void
+Qcow2SnapshotDialog::refresh()
+{
+    table->setRowCount(0);
+    withImage(hddId, [this](qcow2_t *q) {
+        const int count = qcow2_snapshot_count(q);
+        for (int i = 0; i < count; i++) {
+            qcow2_snapshot_info_t info;
+            if (qcow2_snapshot_get(q, i, &info) != QCOW2_OK)
+                continue;
+            table->insertRow(i);
+            table->setItem(i, 0, new QTableWidgetItem(QString::fromUtf8(info.id)));
+            table->setItem(i, 1, new QTableWidgetItem(QString::fromUtf8(info.name)));
+            table->setItem(i, 2, new QTableWidgetItem(QDateTime::fromSecsSinceEpoch(static_cast<qint64>(info.date_sec)).toString(Qt::TextDate)));
+            table->setItem(i, 3, new QTableWidgetItem(tr("%1 MiB").arg(info.disk_size >> 20)));
+        }
+        return QCOW2_OK;
+    });
+    table->resizeColumnsToContents();
+    revertButton->setEnabled(false);
+    deleteButton->setEnabled(false);
+}
+
+void
+Qcow2SnapshotDialog::report(int result)
+{
+    if (result == QCOW2_OK)
+        return;
+    QString why = QString::fromUtf8(qcow2_strerror(result));
+    if (result == QCOW2_ERR_UNSUPPORTED)
+        why = tr("Images with an external data file or persistent bitmaps do not allow this.");
+    QMessageBox::critical(this, tr("Snapshot operation failed"), why);
+}
+
+void
+Qcow2SnapshotDialog::take()
+{
+    bool          ok   = false;
+    const QString name = QInputDialog::getText(this, tr("Take snapshot"), tr("Name:"), QLineEdit::Normal,
+                                               QDateTime::currentDateTime().toString(Qt::ISODate), &ok);
+    if (!ok || name.isEmpty())
+        return;
+
+    const QByteArray utf8 = name.toUtf8();
+    report(withImage(hddId, [&utf8](qcow2_t *q) {
+        int ret = qcow2_flush(q);
+        return (ret == QCOW2_OK) ? qcow2_snapshot_create(q, utf8.constData()) : ret;
+    }));
+    refresh();
+}
+
+void
+Qcow2SnapshotDialog::revert()
+{
+    const auto selected = table->selectedItems();
+    if (selected.isEmpty())
+        return;
+    const QByteArray id   = table->item(selected.first()->row(), 0)->text().toUtf8();
+    const QString    name = table->item(selected.first()->row(), 1)->text();
+
+    if (QMessageBox::warning(this, tr("Revert to snapshot"),
+                             tr("The disk will return to snapshot \"%1\"; everything written since is lost unless it is in another snapshot.\n\n"
+                                "The machine will be hard reset. Continue?")
+                                 .arg(name),
+                             QMessageBox::Yes | QMessageBox::No, QMessageBox::No)
+        != QMessageBox::Yes)
+        return;
+
+    const int result = withImage(hddId, [&id](qcow2_t *q) { return qcow2_snapshot_revert(q, id.constData()); });
+    report(result);
+    refresh();
+    if (result == QCOW2_OK) {
+        /* The guest must not go on with what it cached of the old disk;
+           the size may have changed too. */
+        config_changed = 2;
+        pc_reset_hard();
+    }
+}
+
+void
+Qcow2SnapshotDialog::remove()
+{
+    const auto selected = table->selectedItems();
+    if (selected.isEmpty())
+        return;
+    const QByteArray id   = table->item(selected.first()->row(), 0)->text().toUtf8();
+    const QString    name = table->item(selected.first()->row(), 1)->text();
+
+    if (QMessageBox::question(this, tr("Delete snapshot"), tr("Delete snapshot \"%1\"?").arg(name)) != QMessageBox::Yes)
+        return;
+    report(withImage(hddId, [&id](qcow2_t *q) { return qcow2_snapshot_delete(q, id.constData()); }));
+    refresh();
+}
+
+void
+Qcow2SnapshotDialog::mergeIntoParent(int id, QWidget *parent)
+{
+    qcow2_t *q = hdd_image_get_qcow2(static_cast<uint8_t>(id));
+    if (!q || !qcow2_get_backing_path(q))
+        return;
+
+    const QString parentPath = QString::fromUtf8(qcow2_get_backing_path(q));
+    if (QMessageBox::warning(parent, QObject::tr("Merge into parent image"),
+                             QObject::tr("Everything written to hard disk %1 goes into its parent image:\n%2\n\n"
+                                         "Other disk images made on top of that parent will no longer read correctly. "
+                                         "Hard disk %1 keeps reading the same data. Continue?")
+                                 .arg(id + 1)
+                                 .arg(parentPath),
+                             QMessageBox::Yes | QMessageBox::No, QMessageBox::No)
+        != QMessageBox::Yes)
+        return;
+
+    const int result = withImage(id, [](qcow2_t *image) { return qcow2_commit(image); });
+    if (result == QCOW2_OK)
+        QMessageBox::information(parent, QObject::tr("Merge into parent image"), QObject::tr("The disk was merged into its parent image."));
+    else
+        QMessageBox::critical(parent, QObject::tr("Merge into parent image"), QString::fromUtf8(qcow2_strerror(result)));
+}

@@ -1991,6 +1991,12 @@ qcow2_flush(qcow2_t *q)
 }
 
 int
+qcow2_sync_stream(FILE *fp)
+{
+    return fp ? qcow2_file_sync(fp) : QCOW2_ERR_INVALID_PARAM;
+}
+
+int
 qcow2_sync(qcow2_t *q)
 {
     int ret;

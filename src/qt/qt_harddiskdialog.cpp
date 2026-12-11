@@ -20,12 +20,15 @@
 extern "C" {
 #include <86box/86box.h>
 #include <86box/hdd.h>
+#include <86box/qcow2.h>
 #include <86box/plat.h>
 }
 
 #include <thread>
 
 #include <QMessageBox>
+#include <QHBoxLayout>
+#include <QCheckBox>
 #include <QDebug>
 
 #include <QDir>
@@ -82,13 +85,26 @@ HarddiskDialog::HarddiskDialog(bool existing, QWidget *parent)
     model->setData(model->index(7, 0), tr("Differencing QCOW2 image (.qcow2)"));
     model->setData(model->index(7, 0), IMG_FMT_QCOW2_DIFF, Qt::UserRole);
 
-    model = ui->comboBoxBlockSize->model();
-    model->insertRows(0, 2);
-    model->setData(model->index(0, 0), tr("Large blocks (2 MB)"));
-    model->setData(model->index(1, 0), tr("Small blocks (512 KB)"));
+    checkQcow2Preallocate = new QCheckBox(tr("Preallocate metadata"), this);
+    checkQcow2Preallocate->setToolTip(tr("Allocate every mapping table now, so that the image never has to add one later."));
+    checkQcow2Version2 = new QCheckBox(tr("Version 2"), this);
+    checkQcow2Version2->setToolTip(tr("Readable by QEMU versions older than 1.1; zeroed areas then take space."));
+    {
+        auto *row    = new QWidget(this);
+        auto *layout = new QHBoxLayout(row);
+        layout->setContentsMargins(0, 0, 0, 0);
+        ui->gridLayout->removeWidget(ui->comboBoxBlockSize);
+        layout->addWidget(ui->comboBoxBlockSize, 1);
+        layout->addWidget(checkQcow2Preallocate);
+        layout->addWidget(checkQcow2Version2);
+        ui->gridLayout->addWidget(row, 6, 1, 1, 5);
+    }
+    populateBlockSizes(false);
 
     ui->comboBoxBlockSize->hide();
     ui->labelBlockSize->hide();
+    checkQcow2Preallocate->hide();
+    checkQcow2Version2->hide();
 
     Harddrives::populateBuses(ui->comboBoxBus->model());
     const int ideIndex = ui->comboBoxBus->findData(HDD_BUS_IDE);
@@ -225,14 +241,70 @@ HarddiskDialog::on_comboBoxFormat_currentIndexChanged(int index)
     ui->lineEditSize->setEnabled(enabled);
     ui->comboBoxType->setEnabled(enabled);
 
-    if ((format != IMG_FMT_VHD_DYNAMIC) && (format != IMG_FMT_VHD_DIFF)) {
+    const bool qcow2 = (format == IMG_FMT_QCOW2) || (format == IMG_FMT_QCOW2_DIFF);
+    if ((format != IMG_FMT_VHD_DYNAMIC) && (format != IMG_FMT_VHD_DIFF) && !qcow2) {
         ui->comboBoxBlockSize->hide();
         ui->labelBlockSize->hide();
     } else {
+        populateBlockSizes(qcow2);
         ui->comboBoxBlockSize->show();
         ui->labelBlockSize->show();
     }
+    checkQcow2Preallocate->setVisible(qcow2);
+    checkQcow2Version2->setVisible(qcow2);
     ui->fileField->setselectedFilter(filters.value(index));
+}
+
+void
+HarddiskDialog::populateBlockSizes(bool qcow2)
+{
+    if (blockSizeKind == (qcow2 ? 1 : 0))
+        return;
+    blockSizeKind = qcow2 ? 1 : 0;
+
+    ui->comboBoxBlockSize->clear();
+    if (qcow2) {
+        ui->labelBlockSize->setText(tr("Cluster size:"));
+        for (uint32_t size = 4096; size <= QCOW2_MAX_CLUSTER_SIZE; size <<= 1) {
+            const QString text = (size >= (1u << 20)) ? tr("%1 MiB").arg(size >> 20) : tr("%1 KiB").arg(size >> 10);
+            ui->comboBoxBlockSize->addItem(text, size);
+        }
+        ui->comboBoxBlockSize->setCurrentIndex(ui->comboBoxBlockSize->findData(QCOW2_DEFAULT_CLUSTER_SIZE));
+    } else {
+        ui->labelBlockSize->setText(tr("Block Size:"));
+        ui->comboBoxBlockSize->addItem(tr("Large blocks (2 MB)"), HDD_VHD_BLOCK_LARGE);
+        ui->comboBoxBlockSize->addItem(tr("Small blocks (512 KB)"), HDD_VHD_BLOCK_SMALL);
+    }
+}
+
+/* An existing QCOW2 image whose parent is not where the image says: offer
+   to point it at the parent's new place. */
+bool
+HarddiskDialog::relinkQcow2Parent(const QByteArray &fileName)
+{
+    char stored[1280] = "";
+    hdd_image_qcow2_backing_name(fileName.constData(), stored, sizeof(stored));
+
+    if (QMessageBox::question(this, tr("Parent image not found"),
+                              tr("The parent image of this QCOW2 image was not found:\n%1\n\nDo you want to locate it?")
+                                  .arg(QString::fromUtf8(stored)))
+        != QMessageBox::Yes)
+        return false;
+
+    const QString parent = QFileDialog::getOpenFileName(
+        this, tr("Select the parent image"), QFileInfo(QString::fromUtf8(fileName)).absolutePath(),
+        tr("Hard disk images") % util::DlgFilter({ "qcow2", "qcow", "img", "vhd" }) % tr("All files") % util::DlgFilter({ "*" }, true));
+    if (parent.isEmpty())
+        return false;
+
+    const int res = hdd_image_qcow2_relink(fileName.constData(), parent.toUtf8().constData());
+    if (res != HDD_IMAGE_OK) {
+        QMessageBox::critical(this, tr("Unable to write file"),
+                              (res == HDD_IMAGE_ERR_UNSUPPORTED) ? tr("A QCOW2 image needs a QCOW2, VHD or raw parent image.")
+                                                                 : tr("Could not change the parent image."));
+        return false;
+    }
+    return true;
 }
 
 static void
@@ -351,12 +423,12 @@ HarddiskDialog::onCreateNewFile()
             return;
         vhdParentUtf8 = vhdParent.toUtf8();
     } else if (img_format == IMG_FMT_QCOW2_DIFF) {
-        /* A QCOW2 image can sit on top of a QCOW2 or a raw image. */
+        /* A QCOW2 image can sit on top of a QCOW2, VHD or raw image. */
         QString vhdParent = QFileDialog::getOpenFileName(
             this,
             tr("Select the parent image"),
             QString(),
-            tr("QCOW2 and raw images") % util::DlgFilter({ "qcow2", "qcow", "img" }) % tr("All files") % util::DlgFilter({ "*" }, true));
+            tr("QCOW2, VHD and raw images") % util::DlgFilter({ "qcow2", "qcow", "vhd", "img" }) % tr("All files") % util::DlgFilter({ "*" }, true));
 
         if (vhdParent.isEmpty())
             return;
@@ -379,7 +451,13 @@ HarddiskDialog::onCreateNewFile()
     params.heads         = heads_;
     params.spt           = sectors_;
     params.sector_size   = sector_size;
-    params.vhd_blocksize = (ui->comboBoxBlockSize->currentIndex() == 0) ? HDD_VHD_BLOCK_LARGE : HDD_VHD_BLOCK_SMALL;
+    if ((img_format == IMG_FMT_QCOW2) || (img_format == IMG_FMT_QCOW2_DIFF)) {
+        params.vhd_blocksize      = HDD_VHD_BLOCK_LARGE;
+        params.qcow2_cluster_size = ui->comboBoxBlockSize->currentData().toUInt();
+        params.qcow2_preallocate  = checkQcow2Preallocate->isChecked() ? 1 : 0;
+        params.qcow2_version      = checkQcow2Version2->isChecked() ? 2 : 0;
+    } else
+        params.vhd_blocksize = (ui->comboBoxBlockSize->currentIndex() == 0) ? HDD_VHD_BLOCK_LARGE : HDD_VHD_BLOCK_SMALL;
     params.vhd_parent    = vhdParentUtf8.isEmpty() ? nullptr : vhdParentUtf8.constData();
     params.progress_cb   = hasProgress ? qt_hdd_progress_cb : nullptr;
     params.progress_priv = hasProgress ? this : nullptr;
@@ -390,7 +468,7 @@ HarddiskDialog::onCreateNewFile()
             QMessageBox::critical(this, tr("Disk image too large"),
                                   img_format == IMG_FMT_HDI ? tr("HDI disk images cannot be larger than 4 GB.") : tr("Disk images cannot be larger than 127 GB."));
         else if ((img_format == IMG_FMT_QCOW2_DIFF) && (res == HDD_IMAGE_ERR_UNSUPPORTED))
-            QMessageBox::critical(this, tr("Unsupported parent image"), tr("A differencing QCOW2 image needs a QCOW2 or raw parent image."));
+            QMessageBox::critical(this, tr("Unsupported parent image"), tr("A differencing QCOW2 image needs a QCOW2, VHD or raw parent image."));
         else if ((img_format == IMG_FMT_QCOW2_DIFF) && (res == HDD_IMAGE_ERR_OPEN))
             QMessageBox::critical(this, tr("Unable to read file"), tr("Failed to read the parent image.") % QChar(' ') % tr("Make sure the file exists and is readable."));
         else
@@ -449,8 +527,17 @@ HarddiskDialog::onExistingFileSelected(const QString &fileName, bool precheck)
         }
     }
 
+    if ((res == HDD_IMAGE_ERR_BACKING) && !precheck && relinkQcow2Parent(fileNameUtf8))
+        res = hdd_image_probe(fileNameUtf8.constData(), &info);
+
     if (res != HDD_IMAGE_OK) {
-        if (plat_is_block_device(fileNameUtf8.constData())) {
+        if (res == HDD_IMAGE_ERR_PASSPHRASE) {
+            if (!precheck)
+                QMessageBox::critical(this, tr("Encrypted disk image"), tr("The passphrase of the encrypted disk image is missing or wrong."));
+        } else if (res == HDD_IMAGE_ERR_BACKING) {
+            if (!precheck)
+                QMessageBox::critical(this, tr("Unable to read file"), tr("The parent image of this disk image cannot be read."));
+        } else if (plat_is_block_device(fileNameUtf8.constData())) {
             if (!precheck) {
                 QMessageBox::critical(this, tr("Unable to read device"),
                                       tr("Could not determine block device size. Make sure you have permission to access this device."));

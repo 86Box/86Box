@@ -2,6 +2,7 @@
 
 #include <stdarg.h>
 #include <stdio.h>
+#include <string.h>
 
 #include <86box/86box.h>
 #include <86box/plat.h>
@@ -9,6 +10,25 @@
 #include <86box/version.h>
 
 #include "sdl_osd.h"
+
+/* No dialog here: the passphrase comes from the terminal, if there is one. */
+int
+ui_ask_passphrase(const char *image, char *buffer, size_t size)
+{
+    char line[512];
+    size_t len;
+
+    fprintf(stderr, "Passphrase for %s: ", image);
+    fflush(stderr);
+    if (!fgets(line, sizeof(line), stdin))
+        return -1;
+    len = strcspn(line, "\r\n");
+    if (len > size)
+        return -1;
+    memcpy(buffer, line, len);
+    memset(line, 0, sizeof(line));
+    return (int) len;
+}
 
 int
 ui_msgbox(int flags, char *message)

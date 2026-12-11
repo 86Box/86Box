@@ -28,6 +28,9 @@
 #include <QStyle>
 #include <QDirIterator>
 #include <QTextStream>
+#include <QFileInfo>
+
+#include "qt_qcow2snapshotdialog.hpp"
 
 extern "C" {
 #ifdef Q_OS_WINDOWS
@@ -64,6 +67,8 @@ extern "C" {
 #include <86box/sound.h>
 #include <86box/ui.h>
 #include <86box/runctl.h>
+#include <86box/hdd.h>
+#include <86box/qcow2.h>
 #include <86box/thread.h>
 #include <86box/network.h>
 #include <86box/mem.h>
@@ -600,6 +605,25 @@ MediaMenu::refresh(QMenu *parentMenu)
         netMenus[i] = menu;
         nicUpdateMenu(i);
     });
+
+    /* One submenu per QCOW2 hard disk: its internal snapshots, and merging
+       it into its parent image. */
+    for (int i = 0; i < HDD_NUM; i++) {
+        if (!hdd[i].bus_type || !hdd[i].fn[0] || !image_is_qcow2(hdd[i].fn, 0))
+            continue;
+        auto *menu = parentMenu->addMenu(tr("&Hard disk %1: %2").arg(i + 1).arg(QFileInfo(QString::fromUtf8(hdd[i].fn)).fileName()));
+        menu->setToolTip(QString::fromUtf8(hdd[i].fn));
+        auto *snapshots = menu->addAction(tr("&Snapshots…"), [this, i]() {
+            Qcow2SnapshotDialog dialog(i, parentWidget);
+            dialog.exec();
+        });
+        auto *merge = menu->addAction(tr("&Merge into parent image…"), [this, i]() { Qcow2SnapshotDialog::mergeIntoParent(i, parentWidget); });
+        connect(menu, &QMenu::aboutToShow, this, [snapshots, merge, i]() {
+            qcow2_t *q = hdd_image_get_qcow2(static_cast<uint8_t>(i));
+            snapshots->setEnabled(q != nullptr);
+            merge->setEnabled(q && qcow2_get_backing_path(q) && !hdd_image_is_read_only(static_cast<uint8_t>(i)));
+        });
+    }
 
     /* One submenu per USB device the machine has. The plug or unplug is
        made on the emulation thread, so the check mark is read again each

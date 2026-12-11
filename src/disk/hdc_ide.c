@@ -3709,7 +3709,8 @@ ide_callback(void *priv)
             break;
 
         case WIN_FLUSH_CACHE:
-            if (ide->type == IDE_ATAPI)
+            /* Also FLUSH CACHE EXT: the image reaches stable storage first. */
+            if ((ide->type == IDE_ATAPI) || ((ide->type == IDE_HDD) && (hdd_image_flush(ide->hdd_num) < 0)))
                 err = ABRT_ERR;
             else {
                 ide->tf->atastat = DRDY_STAT | DSC_STAT;

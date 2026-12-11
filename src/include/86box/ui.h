@@ -17,6 +17,8 @@
 #ifndef EMU_UI_H
 #define EMU_UI_H
 
+#include <stddef.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -35,6 +37,9 @@ struct monitor_t;
 
 extern int ui_msgbox(int flags, char *message);
 extern int ui_msgbox_header(int flags, char *header, char *message);
+/* Asks for the passphrase of an encrypted disk image; returns its length
+   in bytes (not NUL-terminated), or -1 if the user cancels. Any thread. */
+extern int ui_ask_passphrase(const char *image, char *buffer, size_t size);
 /* Configuration loading supplies names and categories; the UI owns all text. */
 typedef struct ui_unsupported_hardware_t {
     int  kind;
