@@ -1135,7 +1135,7 @@ pc98_scale_rgb(uint32_t rgb, unsigned level)
 }
 
 static void
-pc98_render_graphics(pc98_86box_t *d, unsigned first, unsigned last)
+pc98_render_graphics(pc98_86box_t *d, unsigned first, unsigned last, unsigned oy, int ox)
 {
     pc98_video_t    *v            = &d->core;
     const upd7220_t *g            = &v->graph_gdc;
@@ -1198,10 +1198,14 @@ pc98_render_graphics(pc98_86box_t *d, unsigned first, unsigned last)
             const unsigned y_divisor = mixed_mode ? 1u : lr;
             const uint32_t line_addr = (area.sad & 0x3ffffu) + (y / y_divisor) * addr_pitch;
             for (unsigned z = 0; z < zoom; z++) {
-                /* The 640x400 buffer starts at the active picture origin;
-                 * VBP belongs to raster timing, not a row offset in this buffer. */
-                const unsigned dst_y = back_y + y * zoom + z;
-                if (dst_y < first || dst_y >= last || dst_y >= PC98_MAX_LINES || dst_y >= active_lines)
+                /* Rows count from this GDC's first active line; oy places
+                 * that line in the frame buffer (see pc98_layout). */
+                const unsigned src_y = back_y + y * zoom + z;
+                if (src_y < first || src_y >= last || src_y >= active_lines)
+                    continue;
+                /* Frame buffer row: the layer starts oy rows down. */
+                const unsigned dst_y = src_y + oy;
+                if (dst_y >= PC98_MAX_LINES)
                     continue;
                 /* The PC-98 200-line flip-flop blanks odd graphics rasters;
                    the odd-raster brightness option dims them.
@@ -1223,9 +1227,12 @@ pc98_render_graphics(pc98_86box_t *d, unsigned first, unsigned last)
                     const uint16_t pg = v->gvram[v->display_page & 1][PC98_PLANE_G][wa];
                     const uint16_t pi = v->gvram[v->display_page & 1][PC98_PLANE_E][wa];
                     for (unsigned bit = 0; bit < 16; bit++) {
-                        const unsigned x = w * 16u + bit;
-                        if (x >= 640u)
+                        const int sx = (int) (w * 16u + bit) + ox;
+                        if (sx < 0)
+                            continue;
+                        if (sx >= 640)
                             break;
+                        const unsigned x = (unsigned) sx;
                         unsigned pen = ((pb >> bit) & 1u) | (((pr >> bit) & 1u) << 1) | (((pg >> bit) & 1u) << 2);
                         if (v->ex_video_ff[0])
                             pen |= ((pi >> bit) & 1u) << 3;
@@ -1357,7 +1364,7 @@ pc98_render_text_scanline(pc98_86box_t *d, const upd7220_t *g,
 
 static void
 pc98_render_text(pc98_86box_t *d, const upd7220_t *g,
-                 unsigned first, unsigned last)
+                 unsigned first, unsigned last, unsigned oy)
 {
     pc98_video_t *v = &d->core;
     unsigned      pitch, lr, widthmul, char_size;
@@ -1401,7 +1408,7 @@ pc98_render_text(pc98_86box_t *d, const upd7220_t *g,
             const uint32_t source_base = (area.sad + (source_line / lr) * pitch) & 0x0fffu;
 
             pc98_render_text_scanline(d, g, source_base, pitch, widthmul,
-                                      lr, char_size, source_line % lr, y,
+                                      lr, char_size, source_line % lr, y + oy,
                                       cursor_on, blink_off);
         }
         /* A zero-length text area is empty and introduces no gap. */
@@ -1409,9 +1416,95 @@ pc98_render_text(pc98_86box_t *d, const upd7220_t *g,
     }
 }
 
+static void pc98_raster_limits(const pc98_86box_t *d, uint16_t *total_lines,
+                               uint16_t *active_start, uint16_t *active_end,
+                               uint16_t *vsync_start);
+
+/* Where each GDC's picture sits in the frame buffer.
+ *
+ * The graphics GDC is a video sync slave of the text GDC (VSYNC command 6Eh
+ * versus 6Fh).  At the end of each master VSYNC pulse the slave resets its
+ * sync generator to line up with the master, and from then on each chip
+ * runs its own SYNC timing (uPD7220 GDC Design Manual v3, section 4.25.1).
+ * Both chips therefore start counting their back porch at the same raster
+ * line and each begins its active display after its own VBP; horizontally,
+ * each starts after its own HS + HBP.  The board overlays the two outputs.
+ * Dragon Buster sets the graphics VBP 32 lines larger than the text VBP to
+ * show its playfield below a two-row score bar.
+ *
+ * The offsets only have meaning while the two chips stay locked, that is
+ * while their frame and line periods match.  Otherwise, and for interlaced
+ * graphics, the layers keep their old shared origin. */
+typedef struct {
+    unsigned start;   /* raster line of frame buffer row 0 */
+    unsigned end;     /* raster line after the last frame buffer row */
+    unsigned text_dy; /* frame buffer row of the text layer's first line */
+    unsigned graph_dy;
+    int      graph_dx; /* frame buffer column of the graphics layer's first dot */
+    int      locked;
+} pc98_layout_t;
+
+static unsigned
+pc98_gdc_frame_lines(const upd7220_t *g)
+{
+    return (unsigned) g->vs + g->vbp + g->al + g->vfp;
+}
+
+static unsigned
+pc98_gdc_line_cycles(const upd7220_t *g)
+{
+    return (unsigned) g->hs + g->hbp + g->aw + g->hfp;
+}
+
+static void
+pc98_layout(const pc98_86box_t *d, pc98_layout_t *l)
+{
+    const upd7220_t *t = &d->core.text_gdc;
+    const upd7220_t *g = &d->core.graph_gdc;
+    uint16_t         total, active_start, active_end, vsync_start;
+
+    pc98_raster_limits(d, &total, &active_start, &active_end, &vsync_start);
+    l->start    = active_start;
+    l->end      = active_end;
+    l->text_dy  = 0u;
+    l->graph_dy = 0u;
+    l->graph_dx = 0;
+    l->locked   = 0;
+
+    if (!t->al || !t->vs || !g->de || !g->al || !g->vs)
+        return;
+    if ((g->mode & 0x09u) == 0x09u)
+        return;
+    if (pc98_gdc_frame_lines(t) != pc98_gdc_frame_lines(g))
+        return;
+
+    const unsigned t_end = (unsigned) t->vbp + t->al;
+    const unsigned g_end = (unsigned) g->vbp + g->al;
+    l->start    = t->vbp < g->vbp ? t->vbp : g->vbp;
+    l->end      = t_end > g_end ? t_end : g_end;
+    l->text_dy  = (unsigned) t->vbp - l->start;
+    l->graph_dy = (unsigned) g->vbp - l->start;
+    l->locked   = 1;
+
+    /* A text display cycle is one 8-dot character.  Both chips share the
+     * line period, so a graphics cycle is 8 dots times the ratio of the two
+     * line lengths: 2 at 2.5 MHz (16-dot words), 1 at 5 MHz. */
+    const unsigned t_line = pc98_gdc_line_cycles(t);
+    const unsigned g_line = pc98_gdc_line_cycles(g);
+    if (t->aw && g->aw && g_line && (t_line == g_line || t_line == 2u * g_line)) {
+        const unsigned g_dots = 8u * (t_line / g_line);
+        l->graph_dx           = (int) (g_dots * ((unsigned) g->hs + g->hbp)) - (int) (8u * ((unsigned) t->hs + t->hbp));
+    }
+}
+
 static unsigned
 pc98_active_height(const pc98_86box_t *d)
 {
+    pc98_layout_t layout;
+    pc98_layout(d, &layout);
+    if (layout.locked)
+        return (layout.end - layout.start) > PC98_MAX_LINES ? PC98_MAX_LINES : (layout.end - layout.start);
+
     unsigned h = 0u;
     if (d->core.text_gdc.de && d->core.text_gdc.al)
         h = d->core.text_gdc.al;
@@ -1429,7 +1522,7 @@ pc98_active_height(const pc98_86box_t *d)
 }
 
 static void
-pc98_render_pegc_graphics(pc98_86box_t *d, const upd7220_t *g, unsigned first, unsigned last)
+pc98_render_pegc_graphics(pc98_86box_t *d, const upd7220_t *g, unsigned first, unsigned last, unsigned oy, int ox)
 {
     const pc98_video_t *v = &d->core;
     if (!g->de)
@@ -1454,12 +1547,19 @@ pc98_render_pegc_graphics(pc98_86box_t *d, const upd7220_t *g, unsigned first, u
 
         const unsigned start = (first > back_y) ? (first - back_y) : 0u;
         for (unsigned line = start; line < lines && back_y + line < last; line++) {
-            const unsigned y       = back_y + line;
+            const unsigned y       = back_y + line + oy;
+            if (y >= PC98_MAX_LINES || (int) y >= d->monitor->target_buffer->h)
+                break;
             const uint32_t row_off = (vad_8px + line * pitch_8px) << 3;
             uint32_t      *dst     = d->monitor->target_buffer->line[y];
             for (unsigned x = 0; x < 640u; x++) {
+                const int dx = (int) x + ox;
+                if (dx < 0)
+                    continue;
+                if (dx >= 640)
+                    break;
                 const uint8_t pen = v->ext_gvram[page_base + ((row_off + x) & page_mask)];
-                dst[x]            = makecol(v->pegc_palette[pen][0],
+                dst[dx]           = makecol(v->pegc_palette[pen][0],
                                             v->pegc_palette[pen][1],
                                             v->pegc_palette[pen][2]);
             }
@@ -1484,11 +1584,22 @@ pc98_render_lines(pc98_86box_t *d, unsigned first, unsigned last)
     }
 
     if (d->core.video_ff[7] && !(d->core.dpms_ctrl & 0xc0u)) {
-        if (d->core.has_pegc && d->core.pegc_palette_active)
-            pc98_render_pegc_graphics(d, &d->core.graph_gdc, first, last);
-        else
-            pc98_render_graphics(d, first, last);
-        pc98_render_text(d, &d->core.text_gdc, first, last);
+        pc98_layout_t layout;
+        pc98_layout(d, &layout);
+        /* Each layer renders in its own line numbering; first/last are
+         * frame buffer rows, so shift them by the layer's offset. */
+        if (last > layout.graph_dy) {
+            const unsigned gf = first > layout.graph_dy ? first - layout.graph_dy : 0u;
+            const unsigned gl = last - layout.graph_dy;
+            if (d->core.has_pegc && d->core.pegc_palette_active)
+                pc98_render_pegc_graphics(d, &d->core.graph_gdc, gf, gl, layout.graph_dy, layout.graph_dx);
+            else
+                pc98_render_graphics(d, gf, gl, layout.graph_dy, layout.graph_dx);
+        }
+        if (last > layout.text_dy) {
+            const unsigned tf = first > layout.text_dy ? first - layout.text_dy : 0u;
+            pc98_render_text(d, &d->core.text_gdc, tf, last - layout.text_dy, layout.text_dy);
+        }
     }
 }
 
@@ -2061,20 +2172,25 @@ pc98_scan_tick(void *priv)
     }
     d->in_vblank = d->raster_line < active_start || d->raster_line >= active_end;
     pc98_set_retrace(d, 0);
-    if (d->raster_line == active_end)
+
+    /* The frame buffer covers both GDCs' active lines, which can start and
+     * end on different raster lines (see pc98_layout). */
+    pc98_layout_t layout;
+    pc98_layout(d, &layout);
+    if (d->raster_line == layout.end)
         pc98_present_frame(d);
     if (d->raster_line == vsync_start)
         pc98_begin_vsync(d);
 
     /* Sample display memory as the beam enters each active line. Writes to
      * an already scanned row must not redraw that row at frame end. */
-    if (!d->output_override && !(d->wab_regs[3] & 2) && d->raster_line >= active_start && d->raster_line < active_end && d->monitor->target_buffer) {
+    if (!d->output_override && !(d->wab_regs[3] & 2) && d->raster_line >= layout.start && d->raster_line < layout.end && d->monitor->target_buffer) {
         unsigned interlace = !!(d->core.graph_gdc.mode & 0x08u);
-        unsigned y         = (d->raster_line - active_start) << interlace;
+        unsigned y         = (d->raster_line - layout.start) << interlace;
         if (!y) {
             video_wait_for_buffer_monitor(d->monitor);
             memset(d->linear_rows, 0, sizeof(d->linear_rows));
-            unsigned height = (active_end - active_start) << interlace;
+            unsigned height = (layout.end - layout.start) << interlace;
             unsigned max_h  = pc98_active_height(d);
             if ((unsigned) d->monitor->target_buffer->h < max_h)
                 max_h = (unsigned) d->monitor->target_buffer->h;
