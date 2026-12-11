@@ -266,6 +266,19 @@ qcow2_allow_data_file(void *opaque, const char *image, const char *data_file)
 }
 #endif
 
+/* Looking at an image that no disk uses, read-only (probing, describing
+   it), reads only its header and metadata: nothing in its data file is
+   written or reaches a guest, so there is nothing to ask. The question
+   comes when the image is attached, and its answer is remembered then. */
+static int
+qcow2_allow_data_file_to_inspect(void *opaque, const char *image, const char *data_file)
+{
+    (void) opaque;
+    (void) image;
+    (void) data_file;
+    return 1;
+}
+
 /* Open options for a disk slot, or -1 for an image not attached yet. */
 static qcow2_open_options_t
 qcow2_options(int id, int read_only)
@@ -276,8 +289,11 @@ qcow2_options(int id, int read_only)
     options.read_only   = read_only;
     options.safe_writes = ((id >= 0) && (id < HDD_NUM)) ? hdd[id].safe_writes : 0;
     options.opaque      = (void *) (intptr_t) id;
+    if ((id < 0) && read_only)
+        options.allow_data_file = qcow2_allow_data_file_to_inspect;
 #ifndef IS_TEST
-    options.allow_data_file = qcow2_allow_data_file;
+    else
+        options.allow_data_file = qcow2_allow_data_file;
 #endif
     return options;
 }
@@ -2022,10 +2038,9 @@ hdd_image_describe(const char *path, char *buf, size_t size)
     if (!path || !image_is_qcow2(path, 1))
         return 0;
 
-    /* No questions here (data files outside the directory). */
-    memset(&options, 0, sizeof(options));
-    options.read_only = 1;
-    q                 = qcow2_open_ex(path, &options, &error);
+    /* No questions here. */
+    options = qcow2_options(-1, 1);
+    q       = qcow2_open_ex(path, &options, &error);
     if (!q) {
         options.skip_backing = 1;
         if ((error == QCOW2_ERR_BACKING) && ((q = qcow2_open_ex(path, &options, &error)) != NULL)) {

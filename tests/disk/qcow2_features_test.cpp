@@ -579,6 +579,14 @@ TEST_F(Qcow2Features, ExternalDataFiles)
     int error = 0;
     EXPECT_EQ(qcow2_open(file.c_str(), 0, &error), nullptr);
     EXPECT_EQ(error, QCOW2_ERR_DATA_FILE);
+    // Probing or describing it asks nothing: the question comes only when
+    // a disk uses it.
+    hdd_image_info_t probed = {};
+    EXPECT_EQ(hdd_image_probe(file.c_str(), &probed), HDD_IMAGE_OK);
+    EXPECT_EQ(probed.size_bytes, 1u << 20);
+    char description[1024];
+    ASSERT_TRUE(hdd_image_describe(file.c_str(), description, sizeof(description)));
+    EXPECT_NE(std::string(description).find("Data file:"), std::string::npos) << description;
     qcow2_open_options_t options = {};
     options.allow_data_file      = allow_all;
     qcow2_t *q                   = qcow2_open_ex(file.c_str(), &options, &error);
