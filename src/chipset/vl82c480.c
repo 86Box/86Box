@@ -234,7 +234,9 @@ vl82c480_suspend_poll(void *priv)
 {
     vl82c480_t *dev = (vl82c480_t *) priv;
 
-    if (pic_any_pending()) {
+    /* Only a CPU halted with interrupts disabled is suspended; BIOSes also
+       write these ports without suspending, which must not reset. */
+    if (cpu_halted && !(cpu_state.flags & I_FLAG) && pic_any_pending()) {
         softresetx86();
         cpu_set_edx();
     } else
