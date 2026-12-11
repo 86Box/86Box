@@ -214,6 +214,33 @@ extern int qcow2_bitmap_merge(qcow2_t *q, const char *target, const char *source
    writable image when they differ. */
 extern int qcow2_check(qcow2_t *q, int repair, qcow2_check_result_t *result);
 
+/* Makes the image file as small as its contents allow: clusters that hold
+   only zeroes are released, clusters are optionally stored compressed, and
+   clusters at the end of the file are moved into free space nearer its
+   start so that the file can be truncated. The guest sees the same data.
+   An interruption leaves the image dirty; the next writable open repairs
+   it. */
+typedef struct qcow2_compact_options_t {
+    /* Also store clusters compressed where that saves space; not done for
+       encrypted images or images with an external data file. */
+    int compress;
+    /* Called with 0 to 100; return nonzero to stop early. What was done
+       until then stays done. */
+    int (*progress)(void *opaque, int percent);
+    void *opaque;
+} qcow2_compact_options_t;
+
+typedef struct qcow2_compact_result_t {
+    uint64_t file_size_before;
+    uint64_t file_size_after;
+    uint64_t zero_clusters;       /* Released because they held only zeroes. */
+    uint64_t compressed_clusters; /* Now stored compressed. */
+    uint64_t moved_clusters;      /* Moved towards the start of the file. */
+    int      stopped;             /* The progress callback stopped it. */
+} qcow2_compact_result_t;
+
+extern int qcow2_compact(qcow2_t *q, const qcow2_compact_options_t *options, qcow2_compact_result_t *result);
+
 /* Writes every cluster the image maps into its backing image, then empties
    the image. The backing image must be writable. */
 extern int qcow2_commit(qcow2_t *q);

@@ -305,6 +305,13 @@ int  qcow2_free_compressed(qcow2_t *q, uint64_t entry);
 int  qcow2_l2_read_entry(const qcow2_t *q, const uint8_t *table, uint64_t idx, uint64_t *entry, uint64_t *bitmap);
 int  qcow2_read_raw(qcow2_t *q, uint64_t offset, void *buffer, size_t length); /* Ignores dirty tracking. */
 int  qcow2_write_l1(qcow2_t *q);
+int  qcow2_lookup(qcow2_t *q, uint64_t guest, qcow2_cluster_t *c);
+int  qcow2_set_l2(qcow2_t *q, uint64_t l2_off, uint64_t idx, uint64_t entry, uint64_t bitmap);
+int  qcow2_set_mapping(qcow2_t *q, uint64_t guest, const qcow2_cluster_t *c);
+int  qcow2_release_host(qcow2_t *q, const qcow2_cluster_t *c);
+int  qcow2_data_read(qcow2_t *q, uint64_t host, uint64_t guest, uint8_t *buffer, size_t length);
+int  qcow2_data_write(qcow2_t *q, uint64_t host, uint64_t guest, const uint8_t *data, size_t length);
+int  qcow2_try_compress(qcow2_t *q, uint64_t offset, const void *buffer, size_t length, int *stored);
 int  qcow2_write_size_l1(qcow2_t *q, uint64_t size, uint32_t l1_size, uint64_t l1_offset);
 int  qcow2_trim_file(qcow2_t *q);
 
