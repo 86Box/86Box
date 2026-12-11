@@ -3076,8 +3076,7 @@ const device_t mga_impression_plus_pci_device = {
     .available     = athena_available,
     .speed_changed = athena_speed_changed,
     .force_redraw  = athena_force_redraw,
-    .config        = athena_pci_config,
-    .alias         = "Compaq QVision 2000"
+    .config        = athena_pci_config
 };
 
 const device_t pc9821a_e11_device = {
