@@ -5,7 +5,9 @@ void host_arm64_ADD_V8B(codeblock_t *block, int dst_reg, int src_n_reg, int src_
 void host_arm64_ADD_V4H(codeblock_t *block, int dst_reg, int src_n_reg, int src_m_reg);
 void host_arm64_ADD_V2S(codeblock_t *block, int dst_reg, int src_n_reg, int src_m_reg);
 void host_arm64_ADDX_IMM(codeblock_t *block, int dst_reg, int src_n_reg, uint64_t imm_data);
+void host_arm64_SUBX_IMM_LSL12(codeblock_t *block, int dst_reg, int src_n_reg, uint64_t imm_data);
 void host_arm64_ADDX_REG_UXTW(codeblock_t *block, int dst_reg, int src_n_reg, int src_m_reg);
+void host_arm64_ADDX_REG(codeblock_t *block, int dst_reg, int src_n_reg, int src_m_reg, int shift);
 
 void host_arm64_ADDP_V4S(codeblock_t *block, int dst_reg, int src_n_reg, int src_m_reg);
 
@@ -54,6 +56,7 @@ void host_arm64_branch_set_offset(uint32_t *opcode, void *dest);
 
 uint32_t *host_arm64_BEQ_SHORT_(codeblock_t *block);
 uint32_t *host_arm64_BNE_SHORT_(codeblock_t *block);
+uint32_t *host_arm64_BHI_SHORT_(codeblock_t *block);
 uint32_t *host_arm64_BLE_SHORT_(codeblock_t *block);
 uint32_t *host_arm64_CBZ_SHORT_(codeblock_t *block, int reg);
 uint32_t *host_arm64_CBNZ_SHORT_(codeblock_t *block, int reg);
@@ -98,6 +101,7 @@ void host_arm64_CMPX_REG(codeblock_t *block, int src_n_reg, int src_m_reg);
 
 void host_arm64_CCMP_REG_CS(codeblock_t *block, int src_n_reg, int src_m_reg, int nzcv);
 void host_arm64_CCMN_IMM_CS(codeblock_t *block, int src_n_reg, uint32_t imm_data, int nzcv);
+void host_arm64_CCMNX_IMM_EQ(codeblock_t *block, int src_n_reg, uint32_t imm_data, int nzcv);
 void host_arm64_CCMPX_REG_EQ(codeblock_t *block, int src_n_reg, int src_m_reg, int nzcv);
 #define host_arm64_CMP_REG(block, src_n_reg, src_m_reg) host_arm64_CMP_REG_LSL(block, src_n_reg, src_m_reg, 0)
 void host_arm64_CMP_REG_LSL(codeblock_t *block, int src_n_reg, int src_m_reg, int shift);
@@ -106,19 +110,28 @@ void host_arm64_CSEL_CC(codeblock_t *block, int dst_reg, int src_n_reg, int src_
 void host_arm64_CSEL_EQ(codeblock_t *block, int dst_reg, int src_n_reg, int src_m_reg);
 void host_arm64_CSEL_GT(codeblock_t *block, int dst_reg, int src_n_reg, int src_m_reg);
 void host_arm64_CSEL_LT(codeblock_t *block, int dst_reg, int src_n_reg, int src_m_reg);
+void codegen_branch19_start(void);
+void codegen_branch19_end(void);
 void host_arm64_CSELX_EQ(codeblock_t *block, int dst_reg, int src_n_reg, int src_m_reg);
+void host_arm64_CSELX_GT(codeblock_t *block, int dst_reg, int src_n_reg, int src_m_reg);
+void host_arm64_CSELX_HI(codeblock_t *block, int dst_reg, int src_n_reg, int src_m_reg);
 void host_arm64_CSEL_NE(codeblock_t *block, int dst_reg, int src_n_reg, int src_m_reg);
 void host_arm64_CSEL_VS(codeblock_t *block, int dst_reg, int src_n_reg, int src_m_reg);
 
 void host_arm64_CSET_NE(codeblock_t *block, int dst_reg);
 
 void host_arm64_DUP_V2S(codeblock_t *block, int dst_reg, int src_n_reg, int element);
+void host_arm64_DUP_V4H_W(codeblock_t *block, int dst_reg, int src_reg);
+void host_arm64_DUP_V2S_W(codeblock_t *block, int dst_reg, int src_reg);
+void host_arm64_DUP_V2D_X(codeblock_t *block, int dst_reg, int src_reg);
 void host_arm64_INS_D(codeblock_t *block, int dst_reg, int src_reg, int dst_index, int src_index);
 void host_arm64_INS_S(codeblock_t *block, int dst_reg, int src_reg, int dst_index, int src_index);
 
 void host_arm64_EOR_IMM(codeblock_t *block, int dst_reg, int src_n_reg, uint32_t imm_data);
 void host_arm64_EOR_REG(codeblock_t *block, int dst_reg, int src_n_reg, int src_m_reg, int shift);
 void host_arm64_EORX_REG(codeblock_t *block, int dst_reg, int src_n_reg, int src_m_reg, int shift);
+void host_arm64_ADDS_REG(codeblock_t *block, int dst_reg, int src_n_reg, int src_m_reg);
+void host_arm64_SUBS_REG(codeblock_t *block, int dst_reg, int src_n_reg, int src_m_reg);
 void host_arm64_EOR_REG_V(codeblock_t *block, int dst_reg, int src_n_reg, int src_m_reg);
 
 void host_arm64_FABS_D(codeblock_t *block, int dst_reg, int src_reg);
@@ -156,6 +169,8 @@ void host_arm64_FCVTZS_X_D(codeblock_t *block, int dst_reg, int src_reg);
 void host_arm64_FCVTZS_V2S(codeblock_t *block, int dst_reg, int src_reg);
 
 void host_arm64_FMOV_D_D(codeblock_t *block, int dst_reg, int src_reg);
+void host_arm64_FMOV_D_X(codeblock_t *block, int dst_reg, int src_reg);
+void host_arm64_FMOV_X_D(codeblock_t *block, int dst_reg, int src_reg);
 void host_arm64_FMOV_D_Q(codeblock_t *block, int dst_reg, int src_reg);
 void host_arm64_FMOV_Q_D(codeblock_t *block, int dst_reg, int src_reg);
 void host_arm64_FMOV_S_W(codeblock_t *block, int dst_reg, int src_reg);
@@ -172,6 +187,7 @@ void host_arm64_FSQRT_S(codeblock_t *block, int dst_reg, int src_reg);
 void host_arm64_LDP_IMM_W(codeblock_t *block, int dest_reg1, int dest_reg2, int base_reg, int offset);
 void host_arm64_LDP_IMM_X(codeblock_t *block, int dest_reg1, int dest_reg2, int base_reg, int offset);
 void host_arm64_LDP_POSTIDX_X(codeblock_t *block, int src_reg1, int src_reg2, int base_reg, int offset);
+void host_arm64_LDP_POSTIDX_Q(codeblock_t *block, int dest_reg1, int dest_reg2, int base_reg, int offset);
 
 void host_arm64_LDR_IMM_W(codeblock_t *block, int dest_reg, int base_reg, int offset);
 void host_arm64_LDR_IMM_X(codeblock_t *block, int dest_reg, int base_reg, int offset);
@@ -182,6 +198,7 @@ void host_arm64_LDR_REG_F32(codeblock_t *block, int dest_reg, int base_reg, int 
 void host_arm64_LDR_IMM_F64(codeblock_t *block, int dest_reg, int base_reg, int offset);
 void host_arm64_LDR_REG_F64(codeblock_t *block, int dest_reg, int base_reg, int offset_reg);
 void host_arm64_LDR_REG_F64_S(codeblock_t *block, int dest_reg, int base_reg, int offset_reg);
+void host_arm64_LDR_REG_F64_UXTW(codeblock_t *block, int dest_reg, int base_reg, int offset_reg);
 
 void host_arm64_LDRB_IMM_W(codeblock_t *block, int dest_reg, int base_reg, int offset);
 void host_arm64_LDRB_REG(codeblock_t *block, int dest_reg, int base_reg, int offset_reg);
@@ -190,6 +207,10 @@ void host_arm64_LDRH_IMM(codeblock_t *block, int dest_reg, int base_reg, int off
 void host_arm64_LDRH_REG(codeblock_t *block, int dest_reg, int base_reg, int offset_reg);
 
 void host_arm64_LDRX_REG_LSL3(codeblock_t *block, int dest_reg, int base_reg, int offset_reg);
+/*[Xn, Wm, UXTW]: the offset register's low 32 bits*/
+void host_arm64_LDR_REG_UXTW(codeblock_t *block, int dest_reg, int base_reg, int offset_reg);
+void host_arm64_LDRB_REG_UXTW(codeblock_t *block, int dest_reg, int base_reg, int offset_reg);
+void host_arm64_LDRH_REG_UXTW(codeblock_t *block, int dest_reg, int base_reg, int offset_reg);
 
 void host_arm64_LDR_POSTIDX_W(codeblock_t *block, int dest_reg, int base_reg, int offset);
 void host_arm64_LDRB_POSTIDX(codeblock_t *block, int dest_reg, int base_reg, int offset);
@@ -217,6 +238,9 @@ void host_arm64_MUL_V4H(codeblock_t *block, int dst_reg, int src_n_reg, int src_
 void host_arm64_MUL_W(codeblock_t *block, int dst_reg, int src_n_reg, int src_m_reg);
 
 void host_arm64_NOP(codeblock_t *block);
+void host_arm64_PRFM_IMM(codeblock_t *block, int base_reg, int offset);
+void host_arm64_LDUR_W(codeblock_t *block, int dest_reg, int base_reg, int offset);
+void host_arm64_PRFM_I_IMM(codeblock_t *block, int base_reg, int offset);
 
 void host_arm64_ORR_IMM(codeblock_t *block, int dst_reg, int src_n_reg, uint32_t imm_data);
 void host_arm64_ORR_REG(codeblock_t *block, int dst_reg, int src_n_reg, int src_m_reg, int shift);
@@ -258,15 +282,21 @@ void host_arm64_SMULL_V4S_4H(codeblock_t *block, int dst_reg, int src_n_reg, int
 void host_arm64_SSHR_V4H(codeblock_t *block, int dst_reg, int src_reg, int shift);
 void host_arm64_SSHR_V2S(codeblock_t *block, int dst_reg, int src_reg, int shift);
 void host_arm64_SSHR_V2D(codeblock_t *block, int dst_reg, int src_reg, int shift);
+void host_arm64_SSHL_V4H(codeblock_t *block, int dst_reg, int src_n_reg, int src_m_reg);
+void host_arm64_SSHL_V2S(codeblock_t *block, int dst_reg, int src_n_reg, int src_m_reg);
 void host_arm64_SRSHR_V4S(codeblock_t *block, int dst_reg, int src_reg, int shift);
 
 void host_arm64_STP_IMM_X(codeblock_t *block, int src_reg1, int src_reg2, int base_reg, int offset);
 void host_arm64_STP_PREIDX_X(codeblock_t *block, int src_reg1, int src_reg2, int base_reg, int offset);
 void host_arm64_STP_POSTIDX_X(codeblock_t *block, int src_reg1, int src_reg2, int base_reg, int offset);
+void host_arm64_STP_POSTIDX_Q(codeblock_t *block, int src_reg1, int src_reg2, int base_reg, int offset);
 
 void host_arm64_STR_IMM_W(codeblock_t *block, int dest_reg, int base_reg, int offset);
 void host_arm64_STR_IMM_Q(codeblock_t *block, int dest_reg, int base_reg, int offset);
 void host_arm64_STR_REG(codeblock_t *block, int src_reg, int base_reg, int offset_reg);
+void host_arm64_STR_REG_UXTW(codeblock_t *block, int src_reg, int base_reg, int offset_reg);
+void host_arm64_STRB_REG_UXTW(codeblock_t *block, int src_reg, int base_reg, int offset_reg);
+void host_arm64_STRH_REG_UXTW(codeblock_t *block, int src_reg, int base_reg, int offset_reg);
 
 void host_arm64_STR_REG_F32(codeblock_t *block, int src_reg, int base_reg, int offset_reg);
 void host_arm64_STR_IMM_F64(codeblock_t *block, int src_reg, int base_reg, int offset);
@@ -313,6 +343,9 @@ void host_arm64_URHADD_V8B(codeblock_t *block, int dst_reg, int src_n_reg, int s
 void host_arm64_USHR_V4H(codeblock_t *block, int dst_reg, int src_reg, int shift);
 void host_arm64_USHR_V2S(codeblock_t *block, int dst_reg, int src_reg, int shift);
 void host_arm64_USHR_V2D(codeblock_t *block, int dst_reg, int src_reg, int shift);
+void host_arm64_USHL_V4H(codeblock_t *block, int dst_reg, int src_n_reg, int src_m_reg);
+void host_arm64_USHL_V2S(codeblock_t *block, int dst_reg, int src_n_reg, int src_m_reg);
+void host_arm64_USHL_D(codeblock_t *block, int dst_reg, int src_n_reg, int src_m_reg);
 
 void host_arm64_ZIP1_V8B(codeblock_t *block, int dst_reg, int src_n_reg, int src_m_reg);
 void host_arm64_ZIP1_V4H(codeblock_t *block, int dst_reg, int src_n_reg, int src_m_reg);
@@ -328,6 +361,7 @@ void host_arm64_mov_imm(codeblock_t *block, int reg, uint32_t imm_data);
 
 #define in_range7_w(offset)  (((offset) >= -0x100) && ((offset) < (0x100)) && !((offset) &3))
 #define in_range7_x(offset)  (((offset) >= -0x200) && ((offset) < (0x200)) && !((offset) &7))
+#define in_range7_q(offset)  (((offset) >= -0x400) && ((offset) < (0x400)) && !((offset) &0xf))
 #define in_range12_b(offset) (((offset) >= 0) && ((offset) < 0x1000))
 #define in_range12_h(offset) (((offset) >= 0) && ((offset) < 0x2000) && !((offset) &1))
 #define in_range12_w(offset) (((offset) >= 0) && ((offset) < 0x4000) && !((offset) &3))

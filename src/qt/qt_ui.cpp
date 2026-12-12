@@ -127,7 +127,12 @@ plat_resize_request(int w, int h, monitor_t *monitor)
 void
 plat_resize(int w, int h, monitor_t *monitor)
 {
-    main_window->resizeContentsMonitor(w, h, video_monitor_id(monitor));
+    const int id = video_monitor_id(monitor);
+
+    if (id >= 1)
+        main_window->resizeContentsMonitor(w, h, id);
+    else
+        main_window->resizeContentsGuest(w, h);
 }
 
 #if defined _WIN32

@@ -72,6 +72,7 @@ extern const OpFn *x86_dynarec_opcodes_df_a32;
 extern const OpFn *x86_dynarec_opcodes_REPE;
 extern const OpFn *x86_dynarec_opcodes_REPNE;
 extern const OpFn *x86_dynarec_opcodes_3DNOW;
+extern OpFn        x86_rep_cmps_loop_fn(OpFn op);
 
 extern const OpFn dynarec_ops_186[1024];
 extern const OpFn dynarec_ops_186_0f[1024];

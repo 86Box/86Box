@@ -724,6 +724,203 @@ k5_rep_cmps_cost(void)
         }                                                                                                         \
         return cpu_state.abrt || smi_line;                                                                        \
     }                                                                                                             \
+    static int opREP_CMPSB_loop_##size(uint32_t fetchdat)                                                         \
+    {                                                                                                             \
+        const int reentry_cycles = (int) fetchdat;                                                                \
+        int       cycles_end     = (cycles > 1000) ? (cycles - 1000) : 0;                                         \
+        int       first_iter     = 1;                                                                             \
+        int       tempz;                                                                                          \
+        if (trap)                                                                                                 \
+            cycles_end = cycles;                                                                                  \
+        addr64 = addr64_2 = 0x00000000;                                                                           \
+                                                                                                                  \
+        tempz = FV;                                                                                               \
+        while ((CNT_REG > 0) && (FV == tempz)) {                                                                  \
+            uint8_t temp, temp2;                                                                                  \
+                                                                                                                  \
+            if (!first_iter) {                                                                                    \
+                if (is_k5)                                                                                        \
+                    k5_rep_cmps_credit = RCMP_K5_ENTRY;                                                           \
+                cycles -= reentry_cycles;                                                                         \
+            }                                                                                                     \
+            first_iter = 0;                                                                                       \
+                                                                                                                  \
+            SEG_CHECK_READ(&cpu_state.seg_es);                                                                    \
+            CHECK_READ(&cpu_state.seg_es, DEST_REG, DEST_REG);                                                    \
+            high_page = 0;                                                                                        \
+            do_mmut_rb(es, DEST_REG, &addr64);                                                                    \
+            if (cpu_state.abrt)                                                                                   \
+                return 1;                                                                                         \
+                                                                                                                  \
+            SEG_CHECK_READ(cpu_state.ea_seg);                                                                     \
+            CHECK_READ(cpu_state.ea_seg, SRC_REG, SRC_REG);                                                       \
+            high_page = 0;                                                                                        \
+            do_mmut_rb2(cpu_state.ea_seg->base, SRC_REG, &addr64_2);                                              \
+            if (cpu_state.abrt)                                                                                   \
+                return 1;                                                                                         \
+                                                                                                                  \
+            temp = readmemb_n(es, DEST_REG, addr64);                                                              \
+            is_compare = 1;                                                                                       \
+            temp2 = readmemb_n2(cpu_state.ea_seg->base, SRC_REG, addr64_2);                                       \
+            is_compare = 0;                                                                                       \
+            if (cpu_state.abrt)                                                                                   \
+                return 1;                                                                                         \
+                                                                                                                  \
+            if (cpu_state.flags & D_FLAG) {                                                                       \
+                DEST_REG--;                                                                                       \
+                SRC_REG--;                                                                                        \
+            } else {                                                                                              \
+                DEST_REG++;                                                                                       \
+                SRC_REG++;                                                                                        \
+            }                                                                                                     \
+            CNT_REG--;                                                                                            \
+            cycles -= RCMP(CNT_REG);                                                                              \
+            setsub8(temp2, temp);                                                                                 \
+            tempz = (ZF_SET()) ? 1 : 0;                                                                           \
+            if ((cycles <= cycles_end) || smi_line || trap)                                                       \
+                break;                                                                                            \
+        }                                                                                                         \
+        if ((CNT_REG > 0) && (FV == tempz)) {                                                                     \
+            CPU_BLOCK_END();                                                                                      \
+            if (is_k5)                                                                                            \
+                k5_rep_cmps_credit = RCMP_K5_ENTRY;                                                               \
+            cpu_state.pc = cpu_state.oldpc;                                                                       \
+            return 1;                                                                                             \
+        }                                                                                                         \
+        return cpu_state.abrt || smi_line;                                                                        \
+    }                                                                                                             \
+    static int opREP_CMPSW_loop_##size(uint32_t fetchdat)                                                         \
+    {                                                                                                             \
+        const int reentry_cycles = (int) fetchdat;                                                                \
+        int       cycles_end     = (cycles > 1000) ? (cycles - 1000) : 0;                                         \
+        int       first_iter     = 1;                                                                             \
+        int       tempz;                                                                                          \
+        if (trap)                                                                                                 \
+            cycles_end = cycles;                                                                                  \
+        addr64a[0] = addr64a[1] = 0x00000000;                                                                     \
+        addr64a_2[0] = addr64a_2[1] = 0x00000000;                                                                 \
+                                                                                                                  \
+        tempz = FV;                                                                                               \
+        while ((CNT_REG > 0) && (FV == tempz)) {                                                                  \
+            uint16_t temp, temp2;                                                                                 \
+                                                                                                                  \
+            if (!first_iter) {                                                                                    \
+                if (is_k5)                                                                                        \
+                    k5_rep_cmps_credit = RCMP_K5_ENTRY;                                                           \
+                cycles -= reentry_cycles;                                                                         \
+            }                                                                                                     \
+            first_iter = 0;                                                                                       \
+                                                                                                                  \
+            SEG_CHECK_READ(&cpu_state.seg_es);                                                                    \
+            CHECK_READ(&cpu_state.seg_es, DEST_REG, DEST_REG + 1UL);                                              \
+            high_page = 0;                                                                                        \
+            do_mmut_rw(es, DEST_REG, addr64a);                                                                    \
+            if (cpu_state.abrt)                                                                                   \
+                return 1;                                                                                         \
+                                                                                                                  \
+            SEG_CHECK_READ(cpu_state.ea_seg);                                                                     \
+            CHECK_READ(cpu_state.ea_seg, SRC_REG, SRC_REG + 1UL);                                                 \
+            high_page = 0;                                                                                        \
+            do_mmut_rw2(cpu_state.ea_seg->base, SRC_REG, addr64a_2);                                              \
+            if (cpu_state.abrt)                                                                                   \
+                return 1;                                                                                         \
+                                                                                                                  \
+            temp = readmemw_n(es, DEST_REG, addr64a);                                                             \
+            is_compare = 1;                                                                                       \
+            temp2 = readmemw_n2(cpu_state.ea_seg->base, SRC_REG, addr64a_2);                                      \
+            is_compare = 0;                                                                                       \
+            if (cpu_state.abrt)                                                                                   \
+                return 1;                                                                                         \
+                                                                                                                  \
+            if (cpu_state.flags & D_FLAG) {                                                                       \
+                DEST_REG -= 2;                                                                                    \
+                SRC_REG -= 2;                                                                                     \
+            } else {                                                                                              \
+                DEST_REG += 2;                                                                                    \
+                SRC_REG += 2;                                                                                     \
+            }                                                                                                     \
+            CNT_REG--;                                                                                            \
+            cycles -= RCMP(CNT_REG);                                                                              \
+            setsub16(temp2, temp);                                                                                \
+            tempz = (ZF_SET()) ? 1 : 0;                                                                           \
+            if ((cycles <= cycles_end) || smi_line || trap)                                                       \
+                break;                                                                                            \
+        }                                                                                                         \
+        if ((CNT_REG > 0) && (FV == tempz)) {                                                                     \
+            CPU_BLOCK_END();                                                                                      \
+            if (is_k5)                                                                                            \
+                k5_rep_cmps_credit = RCMP_K5_ENTRY;                                                               \
+            cpu_state.pc = cpu_state.oldpc;                                                                       \
+            return 1;                                                                                             \
+        }                                                                                                         \
+        return cpu_state.abrt || smi_line;                                                                        \
+    }                                                                                                             \
+    static int opREP_CMPSL_loop_##size(uint32_t fetchdat)                                                         \
+    {                                                                                                             \
+        const int reentry_cycles = (int) fetchdat;                                                                \
+        int       cycles_end     = (cycles > 1000) ? (cycles - 1000) : 0;                                         \
+        int       first_iter     = 1;                                                                             \
+        int       tempz;                                                                                          \
+        if (trap)                                                                                                 \
+            cycles_end = cycles;                                                                                  \
+        addr64a[0] = addr64a[1] = addr64a[2] = addr64a[3] = 0x00000000;                                           \
+        addr64a_2[0] = addr64a_2[1] = addr64a_2[2] = addr64a_2[3] = 0x00000000;                                   \
+                                                                                                                  \
+        tempz = FV;                                                                                               \
+        while ((CNT_REG > 0) && (FV == tempz)) {                                                                  \
+            uint32_t temp, temp2;                                                                                 \
+                                                                                                                  \
+            if (!first_iter) {                                                                                    \
+                if (is_k5)                                                                                        \
+                    k5_rep_cmps_credit = RCMP_K5_ENTRY;                                                           \
+                cycles -= reentry_cycles;                                                                         \
+            }                                                                                                     \
+            first_iter = 0;                                                                                       \
+                                                                                                                  \
+            SEG_CHECK_READ(&cpu_state.seg_es);                                                                    \
+            CHECK_READ(&cpu_state.seg_es, DEST_REG, DEST_REG + 3UL);                                              \
+            high_page = 0;                                                                                        \
+            do_mmut_rl(es, DEST_REG, addr64a);                                                                    \
+            if (cpu_state.abrt)                                                                                   \
+                return 1;                                                                                         \
+                                                                                                                  \
+            SEG_CHECK_READ(cpu_state.ea_seg);                                                                     \
+            CHECK_READ(cpu_state.ea_seg, SRC_REG, SRC_REG + 3UL);                                                 \
+            high_page = 0;                                                                                        \
+            do_mmut_rl2(cpu_state.ea_seg->base, SRC_REG, addr64a_2);                                              \
+            if (cpu_state.abrt)                                                                                   \
+                return 1;                                                                                         \
+                                                                                                                  \
+            temp = readmeml_n(es, DEST_REG, addr64a);                                                             \
+            is_compare = 1;                                                                                       \
+            temp2 = readmeml_n2(cpu_state.ea_seg->base, SRC_REG, addr64a_2);                                      \
+            is_compare = 0;                                                                                       \
+            if (cpu_state.abrt)                                                                                   \
+                return 1;                                                                                         \
+                                                                                                                  \
+            if (cpu_state.flags & D_FLAG) {                                                                       \
+                DEST_REG -= 4;                                                                                    \
+                SRC_REG -= 4;                                                                                     \
+            } else {                                                                                              \
+                DEST_REG += 4;                                                                                    \
+                SRC_REG += 4;                                                                                     \
+            }                                                                                                     \
+            CNT_REG--;                                                                                            \
+            cycles -= RCMP(CNT_REG);                                                                              \
+            setsub32(temp2, temp);                                                                                \
+            tempz = (ZF_SET()) ? 1 : 0;                                                                           \
+            if ((cycles <= cycles_end) || smi_line || trap)                                                       \
+                break;                                                                                            \
+        }                                                                                                         \
+        if ((CNT_REG > 0) && (FV == tempz)) {                                                                     \
+            CPU_BLOCK_END();                                                                                      \
+            if (is_k5)                                                                                            \
+                k5_rep_cmps_credit = RCMP_K5_ENTRY;                                                               \
+            cpu_state.pc = cpu_state.oldpc;                                                                       \
+            return 1;                                                                                             \
+        }                                                                                                         \
+        return cpu_state.abrt || smi_line;                                                                        \
+    }                                                                                                             \
                                                                                                                   \
     static int opREP_SCASB_##size(UNUSED(uint32_t fetchdat))                                                      \
     {                                                                                                             \
@@ -828,6 +1025,37 @@ REP_OPS_CMPS_SCAS(a16_NE, CX, SI, DI, 0)
 REP_OPS_CMPS_SCAS(a16_E, CX, SI, DI, 1)
 REP_OPS_CMPS_SCAS(a32_NE, ECX, ESI, EDI, 0)
 REP_OPS_CMPS_SCAS(a32_E, ECX, ESI, EDI, 1)
+
+/* Map a 1-iteration dynarec REP CMPS handler to its batched loop twin. */
+OpFn
+x86_rep_cmps_loop_fn(OpFn op)
+{
+    if (op == opREP_CMPSB_a16_NE)
+        return opREP_CMPSB_loop_a16_NE;
+    if (op == opREP_CMPSW_a16_NE)
+        return opREP_CMPSW_loop_a16_NE;
+    if (op == opREP_CMPSL_a16_NE)
+        return opREP_CMPSL_loop_a16_NE;
+    if (op == opREP_CMPSB_a16_E)
+        return opREP_CMPSB_loop_a16_E;
+    if (op == opREP_CMPSW_a16_E)
+        return opREP_CMPSW_loop_a16_E;
+    if (op == opREP_CMPSL_a16_E)
+        return opREP_CMPSL_loop_a16_E;
+    if (op == opREP_CMPSB_a32_NE)
+        return opREP_CMPSB_loop_a32_NE;
+    if (op == opREP_CMPSW_a32_NE)
+        return opREP_CMPSW_loop_a32_NE;
+    if (op == opREP_CMPSL_a32_NE)
+        return opREP_CMPSL_loop_a32_NE;
+    if (op == opREP_CMPSB_a32_E)
+        return opREP_CMPSB_loop_a32_E;
+    if (op == opREP_CMPSW_a32_E)
+        return opREP_CMPSW_loop_a32_E;
+    if (op == opREP_CMPSL_a32_E)
+        return opREP_CMPSL_loop_a32_E;
+    return NULL;
+}
 
 static int
 opREPNE(uint32_t fetchdat)

@@ -616,7 +616,8 @@ runctl_thread_quantum_done(uint32_t us)
 
 /* Pacing: the CPU thread owes the guest the host time that has passed, and
    pays it back one quantum (1 ms, or 10 ms with force_10ms) per pass. */
-#define MAX_DEBT_NS 50000000LL
+#define MAX_DEBT_NS            250000000LL
+#define TURBO_THROTTLE_DEBT_NS 25000000LL
 
 static void
 idle_hard_reset(void)
@@ -695,7 +696,7 @@ runctl_thread_run_loop(void (*pass)(void))
 
             /* Drop the Turbo IDE string-I/O shortcut while the host is behind, and bring it
                back only after it has kept up for a while, so it cannot flap every frame. */
-            if (debt_ns >= (MAX_DEBT_NS / 2)) {
+            if (debt_ns >= TURBO_THROTTLE_DEBT_NS) {
                 io_turbo_throttle = 1;
                 turbo_ok_passes   = 0;
             } else if (io_turbo_throttle && (debt_ns < quantum_ns)) {

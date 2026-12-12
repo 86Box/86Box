@@ -175,6 +175,8 @@ fetch_ea_16_long(uint32_t rmdat)
     }                            \
     if (cpu_state.abrt)          \
     return 1
+#define fetch_ea_16_addr(rmdat) fetch_ea_16(rmdat)
+#define fetch_ea_32_addr(rmdat) fetch_ea_32(rmdat)
 
 #include "x86_flags.h"
 

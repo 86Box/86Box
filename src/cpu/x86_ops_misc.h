@@ -1174,6 +1174,7 @@ opRDMSR(UNUSED(uint32_t fetchdat))
         if (cpu_use_dynarec && x86_was_reset)
             return 1;
 #endif
+        mem_idle_dirty = 1;
         CLOCK_CYCLES(9);
         return 0;
     }
