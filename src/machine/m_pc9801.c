@@ -621,6 +621,15 @@ machine_pc98_com_available(int m, int port)
     return (port == 3) && (machines[m].init == machine_pc9821xe10_init);
 }
 
+/* Whether PC-98 machine m has a keyboard with host-driven NUM, CAPS and
+ * KANA LEDs: only the 486 boards answer the 9Dh LED command (m_pc98.c). */
+int
+machine_pc98_has_kbd_leds(int m)
+{
+    return (machines[m].init == machine_pc9801bx4_init) || (machines[m].init == machine_pc9821xe10_init) ||
+           (machines[m].init == machine_pc9821ap2_init);
+}
+
 int
 machine_pc9821xe10_init(const machine_t *model)
 {

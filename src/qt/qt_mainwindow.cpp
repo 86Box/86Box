@@ -515,9 +515,9 @@ MainWindow::MainWindow(QWidget *parent)
         ui->actionEISA_devices->setVisible(machine_has_bus(machine, MACHINE_BUS_EISA));
         ui_update_force_interpreter();
         updateMouseStrings();
-        num_label->setVisible(machine_has_bus(machine, MACHINE_BUS_PS2_PORTS | MACHINE_BUS_AT_KBD));
+        num_label->setVisible(hasLockLeds());
         scroll_label->setVisible(machine_has_bus(machine, MACHINE_BUS_PS2_PORTS | MACHINE_BUS_AT_KBD));
-        caps_label->setVisible(machine_has_bus(machine, MACHINE_BUS_PS2_PORTS | MACHINE_BUS_AT_KBD));
+        caps_label->setVisible(hasLockLeds());
         kana_label->setVisible(hasKanaLock());
 
         ui->actionMouse->setEnabled(true);
@@ -2238,11 +2238,11 @@ MainWindow::refreshMediaMenu()
     ui_update_force_interpreter();
 
     num_label->setToolTip(QShortcut::tr("Num Lock"));
-    num_label->setVisible(machine_has_bus(machine, MACHINE_BUS_PS2_PORTS | MACHINE_BUS_AT_KBD));
+    num_label->setVisible(hasLockLeds());
     scroll_label->setToolTip(QShortcut::tr("Scroll Lock"));
     scroll_label->setVisible(machine_has_bus(machine, MACHINE_BUS_PS2_PORTS | MACHINE_BUS_AT_KBD));
     caps_label->setToolTip(QShortcut::tr("Caps Lock"));
-    caps_label->setVisible(machine_has_bus(machine, MACHINE_BUS_PS2_PORTS | MACHINE_BUS_AT_KBD));
+    caps_label->setVisible(hasLockLeds());
     kana_label->setToolTip(QShortcut::tr("Kana Lock"));
     kana_label->setVisible(hasKanaLock());
 
@@ -2256,13 +2256,23 @@ MainWindow::refreshMediaMenu()
     refreshDisplayRatioActions();
 }
 
-/* Only the AX keyboard has a Kana Lock key. A machine that ships one has the
-   indicator whatever the bus, any other machine has it while an AX keyboard
-   is selected on a keyboard port. */
+/* Num Lock and Caps Lock: any keyboard port, and the PC-98 keyboards whose
+   LEDs the host drives (Num Lock there is a guest-set LED, not a key). */
+bool
+MainWindow::hasLockLeds()
+{
+    return machine_has_bus(machine, MACHINE_BUS_PS2_PORTS | MACHINE_BUS_AT_KBD) ||
+           machine_pc98_has_kbd_leds(machine);
+}
+
+/* Only the AX keyboard and the PC-98 keyboard have a Kana Lock key. A machine
+   that ships one has the indicator whatever the bus (on PC-98, the boards
+   whose keyboard LEDs the host drives), any other machine has it while an AX
+   keyboard is selected on a keyboard port. */
 bool
 MainWindow::hasKanaLock()
 {
-    if (machine_get_kbd_device(machine) == &keyboard_ax_device)
+    if ((machine_get_kbd_device(machine) == &keyboard_ax_device) || machine_pc98_has_kbd_leds(machine))
         return true;
 
     return machine_has_bus(machine, MACHINE_BUS_PS2_PORTS | MACHINE_BUS_AT_KBD) && (keyboard_type == KEYBOARD_TYPE_AX);
