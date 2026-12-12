@@ -2479,6 +2479,26 @@ pc98_fdc_serve_sis(pc98_mb_t *d, unsigned bank)
     return 1;
 }
 
+/* MSR D3-D0 (DnB): a drive is busy in seek mode from the start of its SEEK or
+ * RECALIBRATE until SENSE INTERRUPT STATUS has taken the seek end.  Here the
+ * seek completes at once, so that is the time its result sits in a queue.  It
+ * is one 765 behind both identities, so both queues count.  NEC's Windows 95
+ * floppy driver (HSFLOP.PDR) reads the MSR in its interrupt handler and takes
+ * a seek end as its own only with one of these bits set; otherwise it files
+ * the status as a ready change and waits for the seek until its timeout,
+ * forever retrying the recalibrate before its first READ ID. */
+static uint8_t
+pc98_fdc_seek_busy(const pc98_mb_t *d)
+{
+    uint8_t busy = 0u;
+
+    for (unsigned bank = 0; bank < 2u; bank++) {
+        for (unsigned n = 0; n < d->sis_q_n[bank]; n++)
+            busy |= (uint8_t) (1u << (d->sis_q[bank][n][0] & 3u));
+    }
+    return busy;
+}
+
 static void
 pc98_seek_irq_640_tick(void *priv)
 {
@@ -2881,12 +2901,12 @@ fdc_in(uint16_t port, void *priv)
                 /* While this identity owns a buffered SIS result, report a result
                  * phase independently of the other identity. */
                 if (d->sis_res_n[bank])
-                    return 0xd0u;
+                    return 0xd0u | pc98_fdc_seek_busy(d);
                 /* A wrapper-owned seek is parameter-driven even though the generic
                  * core is idle.  Expose CB while its parameters are being accepted. */
                 if (d->wrapper_seek_need)
-                    return 0x90u;
-                return fdc_read(4, d->fdc);
+                    return 0x90u | pc98_fdc_seek_busy(d);
+                return fdc_read(4, d->fdc) | pc98_fdc_seek_busy(d);
             }
         case 0x92:
         case 0xca:
