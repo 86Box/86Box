@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-12 12:40+0000\n"
+"PO-Revision-Date: 2026-12-12 16:31+0000\n"
 "Last-Translator: Nelson Kerber Hennemann Filho <nelsonhf@outlook.com>\n"
 "Language-Team: Portuguese (Brazil) <https://weblate.86box.net/projects/86box/"
 "86box/pt_BR/>\n"
@@ -1841,7 +1841,7 @@ msgid "Monitor in sleep mode"
 msgstr "Monitor em modo de suspensão"
 
 msgid "No signal"
-msgstr ""
+msgstr "Sem sinal"
 
 msgid "GLSL shaders"
 msgstr "Shaders GLSL"
@@ -4773,7 +4773,7 @@ msgstr ""
 "registradores e seg:off.\n"
 ". significa a seleção hex; endereços de memória omitidos o usam.\n"
 "help | clear | refresh | regs\n"
-"run | pause | step [contagem]\n"
+"run | pause | step [num. de passos]\n"
 "space physical|linear | goto endereço | db [endereço [tamanho]] (máx 1000 "
 "bytes hex)\n"
 "write endereço byte [byte ...] | dump (abre a seleção de exportação)\n"
@@ -5527,25 +5527,25 @@ msgstr ""
 "Requer compressão de cabeçalho VJ TCP/IP (desativa compressão de IDs de slot)"
 
 msgid "MPPE key state mode"
-msgstr ""
+msgstr "Modo do estado da chave MPPE"
 
 msgid "Offer stateless"
-msgstr ""
+msgstr "Oferecer stateless"
 
 msgid "Offer stateful"
-msgstr ""
+msgstr "Oferecer stateful"
 
 msgid "Require stateless"
-msgstr ""
+msgstr "Requerer stateless"
 
 msgid "Require stateful"
-msgstr ""
+msgstr "Requerer stateful"
 
 msgid "Auto-negotiate (stateless preferred, stateful fallback)"
-msgstr ""
+msgstr "Auto-negociar (preferir stateless, stateful como alternativa)"
 
 msgid "Auto-negotiate (stateful preferred, stateless fallback)"
-msgstr ""
+msgstr "Auto-negociar (preferir statefull, stateless como alternativa)"
 
 msgid "MPPE specification format"
 msgstr "Formato da especificação MPPE"
@@ -5554,10 +5554,10 @@ msgid "Standard MS-MPPE (RFC 3078 / Type 18)"
 msgstr "MS-MPPE padrão (RFC 3078 / Tipo 18)"
 
 msgid "Legacy draft MPPE (40/128-bit only, tolerate obsolete D bit)"
-msgstr ""
+msgstr "Rascunho legado MPPE (apenas 40/128 bits, tolerar bit D obsoleto)"
 
 msgid "LCP address/control field compression (ACFC)"
-msgstr ""
+msgstr "Compressão endereço/campo de controle LCP (ACFC)"
 
 msgid "Disabled (always send 2-byte header 0xFF03)"
 msgstr "Desabilitado (sempre envie cabeçalho de 2 bytes 0xFF03)"
@@ -5569,7 +5569,7 @@ msgid "Require ACFC"
 msgstr "Requerir ACFC"
 
 msgid "LCP protocol field compression (PFC)"
-msgstr ""
+msgstr "Compressão de campo de protocolo LCP (PFC)"
 
 msgid "Disabled (always send 2-byte protocol ID)"
 msgstr "Desabilitado (sempre enviar ID do protocolo de 2 bytes)"
@@ -5632,7 +5632,7 @@ msgid "5 seconds"
 msgstr "5 segundos"
 
 msgid "PPP Link Quality Monitoring (RFC 1989)"
-msgstr ""
+msgstr "Monitoramento da Qualidade do Link PPP (RFC 1989)"
 
 msgid "Report when the peer asks"
 msgstr "Reportar quando o par perguntar"
@@ -5659,16 +5659,16 @@ msgid "Accept (also enables Self-Describing-Pad)"
 msgstr ""
 
 msgid "Raw SPP with handshaking"
-msgstr ""
+msgstr "SPP bruto com handshaking"
 
 msgid "Command set (DS1-1,2)"
-msgstr ""
+msgstr "Conjunto de comandos (DS1-1,2)"
 
 msgid "Data format (DS1-3)"
-msgstr ""
+msgstr "Formato de dados (DS1-3)"
 
 msgid "Command set default"
-msgstr ""
+msgstr "Padrão de conjunto de comandos"
 
 msgid "Binary"
 msgstr "Binário"
@@ -5677,7 +5677,7 @@ msgid "Operation mode (DS1-4,5)"
 msgstr "Modo de operação (DS1-4,5)"
 
 msgid "Point"
-msgstr ""
+msgstr "Ponto"
 
 msgid "Suppressed"
 msgstr "Suprimido"
@@ -5755,7 +5755,7 @@ msgid "Lower left"
 msgstr "Inferior esquerdo"
 
 msgid "Data terminator (DS3-6,7)"
-msgstr ""
+msgstr "Terminador de dados (DS3-6,7)"
 
 msgid "Resolution (Bit Pad Two / MM)"
 msgstr ""
@@ -5962,7 +5962,7 @@ msgid "Video capture"
 msgstr "Captura de vídeo"
 
 msgid "Direct V-Port input"
-msgstr ""
+msgstr "Entrada Direct V-Port"
 
 msgid "Memory option"
 msgstr "Opção de memória"
@@ -6001,13 +6001,13 @@ msgid "Bright background, dark text"
 msgstr "Fundo claro, texto escuro"
 
 msgid "Power Graphic window"
-msgstr ""
+msgstr "Janela Power Graphic"
 
 msgid "PCB revision"
 msgstr "Revisão de PCB"
 
 msgid "Product ID low bits strap"
-msgstr ""
+msgstr "Configuração dos bits inferiores do Product ID"
 
 msgid "Diagnostic log"
 msgstr "Log de diagnóstico"
@@ -6103,19 +6103,19 @@ msgid "Video input decoder"
 msgstr "Decodificador de entrada de vídeo"
 
 msgid "Model experimental RISC cache timing"
-msgstr ""
+msgstr "Temporização do cache RISC experimental do modelo"
 
 msgid "Model shared VRAM timing"
-msgstr ""
+msgstr "Temporização compartilhada da VRAM do modelo"
 
 msgid "Model native RISC cache timing"
-msgstr ""
+msgstr "Temporização do cache RISC nativo do modelo"
 
 msgid "Keep DMA enabled across card soft reset"
-msgstr ""
+msgstr "Mantêm DMA habilitado entre soft resets da placa"
 
 msgid "Allow packed RGB palette reads"
-msgstr ""
+msgstr "Permitir leituras de paleta RGB empacotadas"
 
 msgid "Enable VPX 3225D video pixel decoder"
 msgstr "Habilita o decodificador de pixel de vídeo VPX 3225D"
@@ -6151,7 +6151,7 @@ msgid "RS-MIDI Sound Module"
 msgstr "Módulo de Som RS-MIDI"
 
 msgid "Computer interface"
-msgstr ""
+msgstr "Interface de computador"
 
 msgid "Any bit rate"
 msgstr "Qualquer taxa de bits"
@@ -6190,7 +6190,7 @@ msgid "[MATE Local] NEC Window Accelerator Board A2 (PC-9821A-E11, Matrox MGA-II
 msgstr "[MATE Local] NEC Window Accelerator Board A2 (PC-9821A-E11, Matrox MGA-II)"
 
 msgid "B3 VRAM window address (SW1-1, SW1-2)"
-msgstr ""
+msgstr "Janela de endereços B3 VRAM (SW1-1, SW1-2)"
 
 msgid "OPN timer flag compatibility"
 msgstr "Compatibilidade com a flag de timer OPN"
