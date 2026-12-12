@@ -181,6 +181,7 @@ typedef struct fdd_ctrl_t {
     int         (*get_gap2)(void *priv, int drive);
 
     /* Data path: one byte at a time, in both directions. */
+    void        (*write_sector_ready)(void *priv);
     int         (*data)(void *priv, uint8_t data, int last);
     int         (*getdata)(void *priv, int last);
     int         (*data_available)(const void *priv);

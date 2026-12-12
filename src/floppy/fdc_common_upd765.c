@@ -979,6 +979,26 @@ fdc_bad_command(fdc_t *fdc)
     timer_set_delay_u64(&fdc->timer, 100 * TIMER_USEC);
 }
 
+static int
+fdc_is_sector_write(fdc_t *fdc)
+{
+    /* QIC-117 transfers do not pass through the floppy ID decoder. */
+    return ((fdc->interrupt == 0x05) || (fdc->interrupt == 0x09)) &&
+           !fdd_tape_present(fdc->fdd[real_drive(fdc, fdc->drive)]);
+}
+
+void
+fdc_write_sector_ready(fdc_t *fdc)
+{
+    if (!fdc_is_dma(fdc) && fdc_is_sector_write(fdc) && !fdc->paramstogo) {
+        /* An ID match may precede the first index pulse. Accept the requested
+           byte as payload even when the index search has not timed out. */
+        fdc->find_index = 0;
+        fdc->dat        = 0;
+        fdc->stat       = 0xb0;
+    }
+}
+
 static void
 fdc_io_command_phase1(fdc_t *fdc, int out)
 {
@@ -1017,7 +1037,8 @@ fdc_io_command_phase1(fdc_t *fdc, int out)
     fdc->stat = out ? 0x10 : 0x50;
     if ((fdc->flags & (FDC_FLAG_PCJR | FDC_FLAG_PCJX)) || !fdc->dma) {
         fdc->stat |= 0x20;
-        if (out)
+        /* WRITE DATA requests its first PIO byte after the sector ID matches. */
+        if (out && !fdc_is_sector_write(fdc))
             fdc->stat |= 0x80;
     } else {
         fdc_log("FDC command %02X: Raise DRQ on command phase 1\n", fdc->processed_cmd);
@@ -2511,17 +2532,29 @@ fdc_callback(void *priv)
         case 0x11: /* Scan equal */
         case 0x16: /* Verify */
         case 0x19: /* Scan low or equal */
-        case 0x1d: /* Scan high or equal */
+        case 0x1d: { /* Scan high or equal */
+            fdd_drive_t *drv       = fdc->fdd[real_drive(fdc, fdc->drive)];
+            const int read_data    = (fdc->interrupt == 0x06) || (fdc->interrupt == 0x0c);
+            const int write_data   = fdc_is_sector_write(fdc);
+            const int sector_rw    = write_data || (read_data && !fdd_tape_present(drv));
+            const int stop_on_mark = read_data && fdc->wrong_am && !(fdc->deleted & 0x20);
+
+            /* Discard any surplus write bytes before the next sector or result. */
+            if (write_data && !fdc_is_dma(fdc) && fdc->fifo)
+                fifo_reset(fdc->fifo_p);
+
+            /* Preserve the failing ID on an underrun. A mismatched data mark
+               with SK clear also stops here (82077AA tables 5-4 and 5-5). */
+            if (sector_rw && (fdc->error || stop_on_mark)) {
+                fdc_poll_readwrite_finish(fdc, 0);
+                return;
+            }
+            if (stop_on_mark)
+                fdc->tc = 1;
             if ((fdc->interrupt == 0x11) || (fdc->interrupt == 0x19) || (fdc->interrupt == 0x1D))
                 compare = 1;
             else
                 compare = 0;
-            if ((fdc->interrupt == 6) || (fdc->interrupt == 0xC)) {
-                if (fdc->wrong_am && !(fdc->deleted & 0x20)) {
-                    /* Mismatching data address mark and no skip, set TC. */
-                    fdc->tc = 1;
-                }
-            }
             old_sector = fdc->sector;
             if (fdc->tc) {
                 /* This is needed so that the correct results are returned
@@ -2535,7 +2568,10 @@ fdc_callback(void *priv)
                             fdc->rw_track++;
 
                         fdc->head ^= 1;
-                        fdd_set_head(fdc->fdd[real_drive(fdc, fdc->drive)], fdc->head);
+                        /* At TC only the result ID advances. ST0.HD reports the
+                           physical head at interrupt time. */
+                        if (!sector_rw)
+                            fdd_set_head(drv, fdc->head);
                         fdc->sector = 1;
                     }
                 } else
@@ -2561,6 +2597,15 @@ fdc_callback(void *priv)
                 }
             }
             if (fdc->sector == fdc->params[5]) {
+                /* Without TC the last side ends abnormally at the current ID
+                   (PC87306 sections 4.1.9 and 4.1.23). */
+                if (sector_rw && (!(fdc->command & 0x80) || fdd_get_head(drv))) {
+                    fdc->error = 1;
+                    fdc->st5   = 0x80; /* End of cylinder */
+                    fdc->st6   = 0;
+                    fdc_poll_readwrite_finish(fdc, 0);
+                    return;
+                }
                 /* Reached end of track, MT bit is clear */
                 if (!(fdc->command & 0x80)) {
                     if (fdc->dma) {
@@ -2611,7 +2656,7 @@ fdc_callback(void *priv)
                                     fdc->rw_track, fdc->head,
                                     fdc->rate, fdc->params[4]);
                     if ((fdc->flags & (FDC_FLAG_PCJR | FDC_FLAG_PCJX)) || !fdc->dma)
-                        fdc->stat = 0xb0;
+                        fdc->stat = write_data ? 0x30 : 0xb0;
                     else {
                         if (fifo_get_empty(fdc->fifo_p)) {
                             fdc_log("FDC command %02X: Raise DRQ on callback\n", fdc->processed_cmd);
@@ -2663,6 +2708,7 @@ fdc_callback(void *priv)
                     break;
             }
             return;
+        }
         case 0x07: /* Recalibrate */
             fdc->pcn[fdc->params[0] & 3] = 0;
             drive_num                    = real_drive(fdc, fdc->rw_drive);
@@ -3068,13 +3114,32 @@ fdc_getdata(fdc_t *fdc, int last)
         fdc->find_index = 0;
 
     if ((fdc->flags & (FDC_FLAG_PCJR | FDC_FLAG_PCJX)) || !fdc->dma) {
-        if ((fdc->flags & (FDC_FLAG_PCJR | FDC_FLAG_PCJX)) || !fdc->fifo || (fdc->tfifo < 1)) {
+        const int sector_write = fdc_is_sector_write(fdc);
+        const int use_fifo     = !(fdc->flags & (FDC_FLAG_PCJR | FDC_FLAG_PCJX)) && fdc->fifo &&
+                                 (sector_write || (fdc->tfifo >= 1));
+        if (sector_write) {
+            /* A PC-9821V200 still requests data after missing a byte. */
+            const int resume = fdc->flags & FDC_FLAG_PC98;
+            const int empty  = use_fifo ? fifo_get_empty(fdc->fifo_p) : (fdc->stat & 0x80);
+
+            if (empty || (fdc->error && !resume)) {
+                /* The 82077AA pads with zeros. The PC87306 repeats the last byte. */
+                fdc->error = 1;
+                fdc->st5   = 0x10;
+                fdc->st6   = 0;
+                fdc->stat  = (!last && resume) ? 0xb0 : 0x30;
+                return (fdc->flags & FDC_FLAG_NSC) ? fdc->dat : 0;
+            }
+        }
+        if (!use_fifo) {
             data = fdc->dat;
 
             if (!last)
                 fdc->stat = 0xb0;
         } else {
             data = fifo_read(fdc->fifo_p);
+            if (sector_write)
+                fdc->dat = data;
 
             if (!last && fifo_get_empty(fdc->fifo_p))
                 fdc->stat = 0xb0;
