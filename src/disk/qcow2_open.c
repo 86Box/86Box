@@ -640,7 +640,7 @@ open_internal(const char *path, const qcow2_open_options_t *options, int depth, 
     q->rb_bits      = q->cluster_bits + 3 - q->refcount_order;
     q->refcount_max = (q->refcount_order == 6) ? UINT64_MAX : ((1ULL << (1u << q->refcount_order)) - 1);
 
-    c0 = (uint8_t *) qcow2_malloc(q->cluster_size);
+    c0 = (uint8_t *) qcow2_calloc(1, q->cluster_size);
     if (!c0) {
         ret = QCOW2_ERR_NO_MEMORY;
         goto fail;
@@ -658,9 +658,9 @@ open_internal(const char *path, const qcow2_open_options_t *options, int depth, 
     if (ret != QCOW2_OK)
         goto fail;
 
-    q->cow_buf    = (uint8_t *) qcow2_malloc(q->cluster_size);
-    q->comp_buf   = (uint8_t *) qcow2_malloc((uint64_t) q->cluster_size * 2);
-    q->decomp_buf = (uint8_t *) qcow2_malloc(q->cluster_size);
+    q->cow_buf    = (uint8_t *) qcow2_calloc(1, q->cluster_size);
+    q->comp_buf   = (uint8_t *) qcow2_calloc(2, q->cluster_size);
+    q->decomp_buf = (uint8_t *) qcow2_calloc(1, q->cluster_size);
     q->zero_buf   = (uint8_t *) qcow2_calloc(1, q->cluster_size);
     if (!q->cow_buf || !q->comp_buf || !q->decomp_buf || !q->zero_buf) {
         ret = QCOW2_ERR_NO_MEMORY;

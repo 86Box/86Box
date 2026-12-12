@@ -109,7 +109,7 @@ qcow2_bitmaps_load(qcow2_t *q, const uint8_t *ext, uint32_t length)
         return QCOW2_OK;
     }
 
-    dir        = (uint8_t *) qcow2_malloc(q->bitmap_dir_size + 1);
+    dir        = (uint8_t *) qcow2_calloc(q->bitmap_dir_size + 1, 1);
     q->bitmaps = (qcow2_bitmap_t *) qcow2_calloc(q->nb_bitmaps, sizeof(qcow2_bitmap_t));
     if (!dir || !q->bitmaps) {
         free(dir);

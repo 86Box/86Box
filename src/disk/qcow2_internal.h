@@ -263,8 +263,7 @@ void     qcow2_put_be64(uint8_t *p, uint64_t v);
 uint64_t qcow2_div_round_up(uint64_t value, uint64_t divisor);
 char    *qcow2_strdup(const char *s);
 
-/* Allocations sized from image metadata; NULL above QCOW2_MAX_ALLOC. */
-void    *qcow2_malloc(uint64_t size);
+/* Zeroed allocations sized from image metadata; NULL above QCOW2_MAX_ALLOC. */
 void    *qcow2_calloc(uint64_t count, uint64_t size);
 
 /* Host files. */

@@ -878,7 +878,7 @@ static int
 count_references(qcow2_t *q, counts_t *c, int refcounts)
 {
     const uint64_t cs    = q->cluster_size;
-    uint8_t       *table = (uint8_t *) qcow2_malloc(q->cluster_size);
+    uint8_t       *table = (uint8_t *) qcow2_calloc(1, q->cluster_size);
     int            ret;
 
     if (!table)
@@ -1080,7 +1080,7 @@ rebuild_refcounts(qcow2_t *q, counts_t *c)
         return ret;
 
     rt    = (uint64_t *) qcow2_calloc(rt_clusters * cs / 8, sizeof(uint64_t));
-    block = (uint8_t *) qcow2_malloc(cs);
+    block = (uint8_t *) qcow2_calloc(1, cs);
     if (!rt || !block) {
         free(rt);
         free(block);
