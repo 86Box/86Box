@@ -638,7 +638,10 @@ enum {
 
     CMD_SET_ZUP = (1 << 23),
 
-    CMD_SET_ZB_MODE = (3 << 24),
+    CMD_SET_ZB_MODE     = (3 << 24),
+    CMD_SET_ZB_MUX_Z    = (1 << 24), /* MUX buffering, Z-buffer pass */
+    CMD_SET_ZB_MUX_DRAW = (2 << 24), /* MUX buffering, draw buffer pass */
+    CMD_SET_ZB_NONE     = (3 << 24),
 
     CMD_SET_XP = (1 << 25),
     CMD_SET_YP = (1 << 26),
@@ -2969,9 +2972,7 @@ s3_virge_mmio_write_l(uint32_t addr, uint32_t val, void *priv)
 
 #define Z_READ(addr) *(uint16_t *) &vram[addr & virge->vram_mask]
 
-#define Z_WRITE(addr, val)                     \
-    if (!(s3d_tri->cmd_set & CMD_SET_ZB_MODE)) \
-    *(uint16_t *) &vram[addr & virge->vram_mask] = val
+#define Z_WRITE(addr, val) *(uint16_t *) &vram[addr & virge->vram_mask] = val
 
 #define CLIP(x, y)                                             \
     do {                                                       \
@@ -2991,54 +2992,53 @@ s3_virge_mmio_write_l(uint32_t addr, uint32_t val, void *priv)
             update = 0;                                                \
         } while (0)
 
-#define Z_CLIP(Zzb, Zs)                             \
-    do {                                            \
-        if (!(s3d_tri->cmd_set & CMD_SET_ZB_MODE))  \
-            switch ((s3d_tri->cmd_set >> 20) & 7) { \
-                case 0:                             \
-                    update = 0;                     \
-                    break;                          \
-                case 1:                             \
-                    if (Zs <= Zzb)                  \
-                        update = 0;                 \
-                    else                            \
-                        Zzb = Zs;                   \
-                    break;                          \
-                case 2:                             \
-                    if (Zs != Zzb)                  \
-                        update = 0;                 \
-                    else                            \
-                        Zzb = Zs;                   \
-                    break;                          \
-                case 3:                             \
-                    if (Zs < Zzb)                   \
-                        update = 0;                 \
-                    else                            \
-                        Zzb = Zs;                   \
-                    break;                          \
-                case 4:                             \
-                    if (Zs >= Zzb)                  \
-                        update = 0;                 \
-                    else                            \
-                        Zzb = Zs;                   \
-                    break;                          \
-                case 5:                             \
-                    if (Zs == Zzb)                  \
-                        update = 0;                 \
-                    else                            \
-                        Zzb = Zs;                   \
-                    break;                          \
-                case 6:                             \
-                    if (Zs > Zzb)                   \
-                        update = 0;                 \
-                    else                            \
-                        Zzb = Zs;                   \
-                    break;                          \
-                case 7:                             \
-                    update = 1;                     \
-                    Zzb    = Zs;                    \
-                    break;                          \
-            }                                       \
+#define Z_CLIP(Zzb, Zs)                         \
+    do {                                        \
+        switch ((s3d_tri->cmd_set >> 20) & 7) { \
+                case 0:                         \
+                update = 0;                     \
+                break;                          \
+            case 1:                             \
+                if (Zs <= Zzb)                  \
+                    update = 0;                 \
+                else                            \
+                    Zzb = Zs;                   \
+                break;                          \
+            case 2:                             \
+                if (Zs != Zzb)                  \
+                    update = 0;                 \
+                else                            \
+                    Zzb = Zs;                   \
+                break;                          \
+            case 3:                             \
+                if (Zs < Zzb)                   \
+                    update = 0;                 \
+                else                            \
+                    Zzb = Zs;                   \
+                break;                          \
+            case 4:                             \
+                if (Zs >= Zzb)                  \
+                    update = 0;                 \
+                else                            \
+                    Zzb = Zs;                   \
+                break;                          \
+            case 5:                             \
+                if (Zs == Zzb)                  \
+                    update = 0;                 \
+                else                            \
+                    Zzb = Zs;                   \
+                break;                          \
+            case 6:                             \
+                if (Zs > Zzb)                   \
+                    update = 0;                 \
+                else                            \
+                    Zzb = Zs;                   \
+                break;                          \
+            case 7:                             \
+                update = 1;                     \
+                Zzb    = Zs;                    \
+                break;                          \
+        }                                       \
     } while (0)
 
 #define ROPMIX(R, D, P, S, out)                    \
@@ -4724,9 +4724,28 @@ s3d_z_test(virge_t *virge, const s3d_t *s3d_tri, uint32_t z_addr, uint32_t z)
     int      update = 1;
     uint16_t src_z  = Z_READ(z_addr);
 
-    Z_CLIP(src_z, z >> 16);
-    if (update && (s3d_tri->cmd_set & CMD_SET_ZUP))
-        Z_WRITE(z_addr, src_z);
+    switch (s3d_tri->cmd_set & CMD_SET_ZB_MODE) {
+        case 0:
+            Z_CLIP(src_z, z >> 16);
+            if (update && (s3d_tri->cmd_set & CMD_SET_ZUP))
+                Z_WRITE(z_addr, src_z);
+            break;
+        case CMD_SET_ZB_MUX_Z:
+            /* Bit 15 = 1 marks a Z value, then 15 bits of Z. A colour is always replaced. */
+            if (src_z & 0x8000) {
+                src_z &= 0x7fff;
+                Z_CLIP(src_z, z >> 17);
+            }
+            if (update && (s3d_tri->cmd_set & CMD_SET_ZUP))
+                Z_WRITE(z_addr, (z >> 17) | 0x8000);
+            update = 0; /* This pass draws no colours. */
+            break;
+        case CMD_SET_ZB_MUX_DRAW:
+            update = (src_z == ((z >> 17) | 0x8000));
+            break;
+        default:
+            break;
+    }
 
     return update;
 }
@@ -4797,7 +4816,7 @@ tri(virge_t *virge, s3d_t *s3d_tri, s3d_state_t *state, int yc, int32_t dx1, int
     int render_lane, int render_lanes)
 {
     int      x_dir   = s3d_tri->tlr ? 1 : -1;
-    int      use_z   = !(s3d_tri->cmd_set & CMD_SET_ZB_MODE);
+    int      use_z   = ((s3d_tri->cmd_set & CMD_SET_ZB_MODE) != CMD_SET_ZB_NONE);
     int      y_count = yc;
     int      bpp     = (s3d_tri->cmd_set >> 2) & 7;
     uint32_t dzdx    = (uint32_t) s3d_tri->TdZdX << 1; /* S16.15 like the start value, z counts in 16.16 */
@@ -5078,7 +5097,7 @@ s3d_triangle_footprint(virge_t *virge, const s3d_t *s3d_tri, s3d_footprint_t *fp
     const int render_command = (s3d_tri->cmd_set >> 27) & 0xf;
 
     fp->pixel_bytes = ((s3d_tri->cmd_set >> 2) & 7) + 1;
-    fp->use_z       = !(s3d_tri->cmd_set & CMD_SET_ZB_MODE);
+    fp->use_z       = ((s3d_tri->cmd_set & CMD_SET_ZB_MODE) != CMD_SET_ZB_NONE);
     fp->textured    = (render_command == 1) || (render_command == 2) ||
                       (render_command == 5) || (render_command == 6);
     fp->tex_start   = 0;
