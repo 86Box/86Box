@@ -977,31 +977,3 @@ qcow2_bitmaps_resize(qcow2_t *q, uint64_t old_size)
         free(list);
     return qcow2_check_corrupt(q, ret, "while resizing the bitmaps");
 }
-
-/* Writes every bitmap to fresh clusters, the lowest free ones; used when
-   the file is compacted. */
-int
-qcow2_bitmaps_relocate(qcow2_t *q)
-{
-    qcow2_bitmap_t *list;
-    int             ret = QCOW2_OK;
-
-    if (!q->has_bitmaps_ext || !q->nb_bitmaps)
-        return QCOW2_OK;
-    if (!qcow2_bitmaps_resizable(q))
-        return QCOW2_ERR_UNSUPPORTED;
-    for (uint32_t i = 0; (ret == QCOW2_OK) && (i < q->nb_bitmaps); i++)
-        ret = bitmap_load(q, &q->bitmaps[i], q->size);
-    if (ret != QCOW2_OK)
-        return ret;
-
-    list = copy_list(q, 0);
-    if (!list)
-        return QCOW2_ERR_NO_MEMORY;
-    for (uint32_t i = 0; i < q->nb_bitmaps; i++)
-        list[i].rewrite = 1;
-    ret = bitmaps_commit(q, list, q->nb_bitmaps);
-    if ((ret != QCOW2_OK) && (q->bitmaps != list))
-        free(list);
-    return ret;
-}

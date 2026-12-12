@@ -254,8 +254,8 @@ add_library(ui STATIC
     qt_newflashdialog.cpp
     qt_newflashdialog.hpp
     qt_harddiskdialog.cpp
-    qt_qcow2snapshotdialog.cpp
-    qt_qcow2snapshotdialog.hpp
+    qt_qcow2dialogs.cpp
+    qt_qcow2dialogs.hpp
     qt_harddiskdialog.hpp
     qt_harddiskdialog.ui
 

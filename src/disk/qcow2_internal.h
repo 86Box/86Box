@@ -8,8 +8,8 @@
  *
  *          Internals shared by the parts of the QCOW2 backend:
  *          qcow2.c (host I/O, reference counts, mapping, guest I/O),
- *          qcow2_open.c (opening, creating) and qcow2_meta.c (snapshots,
- *          checks and repair, bitmaps, chain operations).
+ *          qcow2_open.c (opening, creating) and qcow2_meta.c (the snapshot
+ *          table, checks and repair, chain operations) and qcow2_bitmap.c.
  *
  * Authors: 86Box contributors
  *
@@ -304,12 +304,6 @@ int  qcow2_free_compressed(qcow2_t *q, uint64_t entry);
 int  qcow2_l2_read_entry(const qcow2_t *q, const uint8_t *table, uint64_t idx, uint64_t *entry, uint64_t *bitmap);
 int  qcow2_read_raw(qcow2_t *q, uint64_t offset, void *buffer, size_t length); /* Ignores dirty tracking. */
 int  qcow2_write_l1(qcow2_t *q);
-int  qcow2_lookup(qcow2_t *q, uint64_t guest, qcow2_cluster_t *c);
-int  qcow2_set_l2(qcow2_t *q, uint64_t l2_off, uint64_t idx, uint64_t entry, uint64_t bitmap);
-int  qcow2_set_mapping(qcow2_t *q, uint64_t guest, const qcow2_cluster_t *c);
-int  qcow2_release_host(qcow2_t *q, const qcow2_cluster_t *c);
-int  qcow2_data_read(qcow2_t *q, uint64_t host, uint64_t guest, uint8_t *buffer, size_t length);
-int  qcow2_data_write(qcow2_t *q, uint64_t host, uint64_t guest, const uint8_t *data, size_t length);
 int  qcow2_try_compress(qcow2_t *q, uint64_t offset, const void *buffer, size_t length, int *stored);
 int  qcow2_write_size_l1(qcow2_t *q, uint64_t size, uint32_t l1_size, uint64_t l1_offset);
 int  qcow2_trim_file(qcow2_t *q);
@@ -334,7 +328,6 @@ int  qcow2_snapshots_record_sizes(qcow2_t *q);
 void qcow2_snapshots_free(qcow2_t *q);
 int  qcow2_rebuild_if_dirty(qcow2_t *q);
 int  qcow2_switch_snapshot_table(qcow2_t *q, qcow2_snapshot_t *snaps, uint32_t count);
-int  qcow2_set_dirty(qcow2_t *q, int dirty);
 
 /* qcow2_bitmap.c */
 int  qcow2_bitmaps_load(qcow2_t *q, const uint8_t *ext, uint32_t length);
@@ -344,7 +337,6 @@ int  qcow2_bitmaps_store(qcow2_t *q);
 void qcow2_bitmaps_free(qcow2_t *q);
 int  qcow2_bitmaps_resizable(const qcow2_t *q);
 int  qcow2_bitmaps_resize(qcow2_t *q, uint64_t old_size);
-int  qcow2_bitmaps_relocate(qcow2_t *q);
 /* The bitmaps extension as it should be stored now: 0 to drop it, 1 to
    write ext (24 bytes), -1 to keep the stored one as it is. */
 int qcow2_bitmaps_extension(const qcow2_t *q, uint8_t *ext);

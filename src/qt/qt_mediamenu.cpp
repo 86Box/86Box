@@ -30,7 +30,7 @@
 #include <QTextStream>
 #include <QFileInfo>
 
-#include "qt_qcow2snapshotdialog.hpp"
+#include "qt_qcow2dialogs.hpp"
 
 extern "C" {
 #ifdef Q_OS_WINDOWS
@@ -606,30 +606,23 @@ MediaMenu::refresh(QMenu *parentMenu)
         nicUpdateMenu(i);
     });
 
-    /* One submenu per QCOW2 hard disk: its internal snapshots and bitmaps,
-       compacting it, and merging it into its parent image. */
+    /* One submenu per QCOW2 hard disk: its bitmaps, and merging it into
+       its parent image. */
     for (int i = 0; i < HDD_NUM; i++) {
         if (!hdd[i].bus_type || !hdd[i].fn[0] || !image_is_qcow2(hdd[i].fn, 0))
             continue;
         auto *menu = parentMenu->addMenu(tr("&Hard disk %1: %2").arg(i + 1).arg(QFileInfo(QString::fromUtf8(hdd[i].fn)).fileName()));
         menu->setToolTip(QString::fromUtf8(hdd[i].fn));
-        auto *snapshots = menu->addAction(tr("&Snapshots…"), [this, i]() {
-            Qcow2SnapshotDialog dialog(i, parentWidget);
-            dialog.exec();
-        });
         auto *bitmaps = menu->addAction(tr("&Bitmaps…"), [this, i]() {
             Qcow2BitmapDialog dialog(i, parentWidget);
             dialog.exec();
         });
         menu->addSeparator();
-        auto *compact = menu->addAction(tr("&Compact image…"), [this, i]() { qcow2CompactImage(i, parentWidget); });
-        auto *merge   = menu->addAction(tr("&Merge into parent image…"), [this, i]() { Qcow2SnapshotDialog::mergeIntoParent(i, parentWidget); });
-        connect(menu, &QMenu::aboutToShow, this, [snapshots, bitmaps, compact, merge, i]() {
+        auto *merge = menu->addAction(tr("&Merge into parent image…"), [this, i]() { qcow2MergeIntoParent(i, parentWidget); });
+        connect(menu, &QMenu::aboutToShow, this, [bitmaps, merge, i]() {
             qcow2_t   *q        = hdd_image_get_qcow2(static_cast<uint8_t>(i));
             const bool writable = q && !hdd_image_is_read_only(static_cast<uint8_t>(i));
-            snapshots->setEnabled(q != nullptr);
             bitmaps->setEnabled(q != nullptr);
-            compact->setEnabled(writable);
             merge->setEnabled(writable && qcow2_get_backing_path(q));
         });
     }

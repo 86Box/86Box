@@ -82,86 +82,7 @@ protected:
 
 // Snapshots.
 
-TEST_F(Qcow2Features, SnapshotsTakeRevertDelete)
-{
-    const auto file = path("snaps.qcow2");
-    create(file, 2u << 20, 4096);
-
-    std::vector<uint8_t> model(2u << 20, 0);
-    qcow2_t             *q = open_rw(file);
-    ASSERT_NE(q, nullptr);
-    write(q, model, 0, pattern(1u << 20, 1));
-    const auto first = model;
-
-    ASSERT_EQ(qcow2_snapshot_create(q, "first"), QCOW2_OK);
-    EXPECT_EQ(qcow2_snapshot_create(q, "first"), QCOW2_ERR_INVALID_PARAM) << "names are unique";
-    self_check(q);
-    write(q, model, 4096 * 3, pattern(5000, 2));
-    write(q, model, 1500000, pattern(70000, 3));
-    ASSERT_EQ(qcow2_write_zeroes(q, 4096 * 40, 4096 * 2), QCOW2_OK);
-    std::fill_n(model.begin() + 4096 * 40, 4096 * 2, 0);
-    const auto second = model;
-    ASSERT_EQ(qcow2_snapshot_create(q, "second"), QCOW2_OK);
-    write(q, model, 0, pattern(9000, 4));
-    self_check(q);
-
-    ASSERT_EQ(qcow2_snapshot_count(q), 2);
-    qcow2_snapshot_info_t info = {};
-    ASSERT_EQ(qcow2_snapshot_get(q, 0, &info), QCOW2_OK);
-    EXPECT_STREQ(info.id, "1");
-    EXPECT_STREQ(info.name, "first");
-    EXPECT_EQ(info.disk_size, 2u << 20);
-    EXPECT_GT(info.date_sec, 0u);
-    ASSERT_EQ(qcow2_snapshot_get(q, 1, &info), QCOW2_OK);
-    EXPECT_STREQ(info.id, "2");
-    qcow2_close(q);
-
-#ifdef QEMU_IMG
-    expect_clean(file);
-    const auto list = output("snapshot -l " + file);
-    EXPECT_NE(list.find("first"), std::string::npos) << list;
-    EXPECT_NE(list.find("second"), std::string::npos) << list;
-    EXPECT_EQ(qemu_contents(file), model);
-#endif
-
-    q = open_rw(file);
-    ASSERT_NE(q, nullptr);
-    EXPECT_EQ(qcow2_snapshot_revert(q, "nonesuch"), QCOW2_ERR_NOT_FOUND);
-    ASSERT_EQ(qcow2_snapshot_revert(q, "1"), QCOW2_OK); // by ID
-    EXPECT_EQ(read_all(q), first);
-    self_check(q);
-    write(q, model = first, 70000, pattern(3000, 5));
-    ASSERT_EQ(qcow2_snapshot_revert(q, "second"), QCOW2_OK);
-    EXPECT_EQ(read_all(q), second);
-    ASSERT_EQ(qcow2_snapshot_delete(q, "first"), QCOW2_OK);
-    self_check(q);
-    EXPECT_EQ(read_all(q), second);
-    qcow2_close(q);
-
-#ifdef QEMU_IMG
-    expect_clean(file);
-    EXPECT_EQ(qemu_contents(file), second);
-    ASSERT_EQ(run("snapshot -a second " + file), 0);
-    EXPECT_EQ(qemu_contents(file), second);
-#endif
-
-    // Deleting the last snapshot clears the header fields; the freed space
-    // is reused.
-    q = open_rw(file);
-    ASSERT_NE(q, nullptr);
-    ASSERT_EQ(qcow2_snapshot_delete(q, "second"), QCOW2_OK);
-    EXPECT_EQ(qcow2_snapshot_count(q), 0);
-    self_check(q);
-    qcow2_close(q);
-    EXPECT_EQ(peek(file, 60, 4), 0u);
-    EXPECT_EQ(peek(file, 64, 8), 0u);
-    EXPECT_EQ(read_all(file), second);
-#ifdef QEMU_IMG
-    expect_clean(file);
-#endif
-}
-
-TEST_F(Qcow2Features, QemuSnapshotsRevertedAndDeletedHere)
+TEST_F(Qcow2Features, QemuSnapshotsSurviveWritesHere)
 {
     REQUIRE_QEMU_IMG();
 #ifdef QEMU_IMG
@@ -177,127 +98,51 @@ TEST_F(Qcow2Features, QemuSnapshotsRevertedAndDeletedHere)
 
     q = open_rw(file);
     ASSERT_NE(q, nullptr);
+    EXPECT_EQ(qcow2_get_snapshot_count(q), 1u);
     write(q, model, 1000, pattern(300000, 12));
-    ASSERT_EQ(qcow2_snapshot_revert(q, "qemu"), QCOW2_OK);
-    EXPECT_EQ(read_all(q), before);
-    ASSERT_EQ(qcow2_snapshot_delete(q, "qemu"), QCOW2_OK);
+    ASSERT_EQ(qcow2_write_zeroes(q, 4096 * 200, 4096 * 4), QCOW2_OK);
+    std::fill_n(model.begin() + 4096 * 200, 4096 * 4, 0);
+    EXPECT_EQ(read_all(q), model);
+    self_check(q);
     qcow2_close(q);
     expect_clean(file);
+    EXPECT_EQ(qemu_contents(file), model);
+    ASSERT_EQ(run("snapshot -a qemu " + file), 0);
     EXPECT_EQ(qemu_contents(file), before);
-    EXPECT_EQ(output("snapshot -l " + file).find("qemu"), std::string::npos);
 #endif
 }
 
 TEST_F(Qcow2Features, SnapshotsKeepTheirSizeWhenTheImageGrowsOrShrinks)
 {
+    REQUIRE_QEMU_IMG();
+#ifdef QEMU_IMG
     const auto file = path("sizes.qcow2");
     create(file, 1u << 20, 4096);
     std::vector<uint8_t> model(1u << 20, 0);
     qcow2_t             *q = open_rw(file);
     ASSERT_NE(q, nullptr);
     write(q, model, 0, pattern(1u << 20, 21));
+    qcow2_close(q);
     const auto small = model;
-    ASSERT_EQ(qcow2_snapshot_create(q, "small"), QCOW2_OK);
+    ASSERT_EQ(run("snapshot -c small " + file), 0);
 
+    q = open_rw(file);
+    ASSERT_NE(q, nullptr);
     ASSERT_EQ(qcow2_grow(q, 3u << 20), QCOW2_OK);
     model.resize(3u << 20, 0);
     write(q, model, (2u << 20) + 5, pattern(100000, 22));
-    ASSERT_EQ(qcow2_snapshot_create(q, "large"), QCOW2_OK);
-    const auto large = model;
     self_check(q);
-
-    ASSERT_EQ(qcow2_snapshot_revert(q, "small"), QCOW2_OK);
-    EXPECT_EQ(qcow2_get_size(q), 1u << 20);
-    EXPECT_EQ(read_all(q), small);
-    ASSERT_EQ(qcow2_snapshot_revert(q, "large"), QCOW2_OK);
-    EXPECT_EQ(qcow2_get_size(q), 3u << 20);
-    EXPECT_EQ(read_all(q), large);
-
     ASSERT_EQ(qcow2_shrink(q, 2u << 20), QCOW2_OK);
-    EXPECT_EQ(read_all(q), std::vector<uint8_t>(large.begin(), large.begin() + (2u << 20)));
+    model.resize(2u << 20);
+    EXPECT_EQ(read_all(q), model);
     self_check(q);
     qcow2_close(q);
 
-#ifdef QEMU_IMG
     expect_clean(file);
+    EXPECT_EQ(qemu_contents(file), model);
     ASSERT_EQ(run("snapshot -a small " + file), 0);
     EXPECT_EQ(qemu_contents(file), small);
 #endif
-}
-
-// Every interrupted snapshot operation leaves an image that has at most
-// leaks and holds either the old or the new state.
-TEST_F(Qcow2Features, InterruptedSnapshotOperationsLeaveConsistentImages)
-{
-    const auto base = path("fault-base.qcow2");
-    create(base, 512u << 10, 4096);
-    std::vector<uint8_t> model(512u << 10, 0);
-    {
-        qcow2_t *q = open_rw(base);
-        ASSERT_NE(q, nullptr);
-        write(q, model, 0, pattern(300000, 31));
-        ASSERT_EQ(qcow2_snapshot_create(q, "s"), QCOW2_OK);
-        write(q, model, 5000, pattern(20000, 32));
-        qcow2_close(q);
-    }
-    const auto snap_state = [&] {
-        auto m = model;
-        auto p = pattern(300000, 31);
-        std::fill(m.begin(), m.end(), 0);
-        std::copy(p.begin(), p.end(), m.begin());
-        return m;
-    }();
-
-    enum { TAKE, REVERT, DELETE };
-    for (const int op : { TAKE, REVERT, DELETE }) {
-        SCOPED_TRACE(op);
-        bool done = false;
-        for (int n = 0; !done && (n < 5000); ++n) {
-            const auto file = path("fault.qcow2");
-            std::filesystem::remove(file);
-            std::filesystem::copy_file(base, file);
-            qcow2_t *q = open_rw(file);
-            ASSERT_NE(q, nullptr);
-            qcow2_test_writes_left = n;
-            int ret                = QCOW2_OK;
-            switch (op) {
-                case TAKE:
-                    ret = qcow2_snapshot_create(q, "t");
-                    break;
-                case REVERT:
-                    ret = qcow2_snapshot_revert(q, "s");
-                    break;
-                default:
-                    ret = qcow2_snapshot_delete(q, "s");
-                    break;
-            }
-            qcow2_test_writes_left = -1;
-            done                   = (ret == QCOW2_OK);
-            qcow2_close(q);
-
-            SCOPED_TRACE(n);
-            // Either consistent but for leaks, or still dirty: then the next
-            // writable open repairs it.
-            if (peek(file, 72, 8) & 1) {
-                qcow2_t *r = open_rw(file);
-                ASSERT_NE(r, nullptr);
-                EXPECT_EQ(qcow2_get_read_only_reason(r), 0);
-                qcow2_close(r);
-                EXPECT_EQ(peek(file, 72, 8) & 1, 0u);
-                self_check(file);
-            } else
-                self_check(file, true);
-            const auto now = read_all(file);
-            if (op == REVERT) {
-                EXPECT_TRUE((now == model) || (now == snap_state));
-            } else {
-                EXPECT_EQ(now, model);
-            }
-            if (::testing::Test::HasFailure())
-                return;
-        }
-        EXPECT_TRUE(done);
-    }
 }
 
 // Repair of stale reference counts.
@@ -310,7 +155,13 @@ TEST_F(Qcow2Features, StaleReferenceCountsAreRebuilt)
     qcow2_t             *q = open_rw(file);
     ASSERT_NE(q, nullptr);
     write(q, model, 0, pattern(200000, 41));
-    ASSERT_EQ(qcow2_snapshot_create(q, "s"), QCOW2_OK);
+#ifdef QEMU_IMG
+    // A snapshot shares clusters, which the rebuild must count twice.
+    qcow2_close(q);
+    ASSERT_EQ(run("snapshot -c s " + file), 0);
+    q = open_rw(file);
+    ASSERT_NE(q, nullptr);
+#endif
     write(q, model, 8192, pattern(4096, 42));
     qcow2_close(q);
 
@@ -330,7 +181,6 @@ TEST_F(Qcow2Features, StaleReferenceCountsAreRebuilt)
     EXPECT_EQ(qcow2_get_read_only_reason(q), 0);
     self_check(q);
     EXPECT_EQ(read_all(q), model);
-    ASSERT_EQ(qcow2_snapshot_revert(q, "s"), QCOW2_OK);
     qcow2_close(q);
 #ifdef QEMU_IMG
     expect_clean(file);
@@ -482,7 +332,13 @@ TEST_F(Qcow2Features, SubclusterImagesCreatedHere)
             std::fill_n(model.begin() + static_cast<std::ptrdiff_t>(off / 2), len, 0);
         }
     }
-    ASSERT_EQ(qcow2_snapshot_create(q, "s"), QCOW2_OK);
+#ifdef QEMU_IMG
+    // Writes over clusters shared with a snapshot copy them.
+    qcow2_close(q);
+    ASSERT_EQ(run("snapshot -c s " + file), 0);
+    q = open_rw(file);
+    ASSERT_NE(q, nullptr);
+#endif
     write(q, model, 100, pattern(70000, 55));
     EXPECT_EQ(read_all(q), model);
     self_check(q);
@@ -495,11 +351,13 @@ TEST_F(Qcow2Features, SubclusterImagesCreatedHere)
 
 // External data files.
 
+#ifdef QEMU_IMG
 static int
 allow_all(void *, const char *, const char *)
 {
     return 1;
 }
+#endif
 
 TEST_F(Qcow2Features, ExternalDataFiles)
 {
@@ -524,7 +382,6 @@ TEST_F(Qcow2Features, ExternalDataFiles)
         }
         ASSERT_EQ(qcow2_write_zeroes(q, 65536 * 3, 65536 * 2), QCOW2_OK);
         std::fill_n(model.begin() + 65536 * 3, 65536 * 2, 0);
-        EXPECT_EQ(qcow2_snapshot_create(q, "x"), QCOW2_ERR_UNSUPPORTED);
         EXPECT_EQ(qcow2_write_compressed(q, 0, model.data(), 65536), QCOW2_ERR_UNSUPPORTED);
         EXPECT_EQ(read_all(q), model);
         qcow2_info_t info;
@@ -832,14 +689,10 @@ TEST_F(Qcow2Features, FreedClustersArePunchedOnlyAfterASync)
             std::copy(text.begin(), text.end(), model.begin() + static_cast<std::ptrdiff_t>((1u << 20) + c * 512));
         }
         write(q, model, (1u << 20) + 1000, pattern(8000, 102));
-        // Discards, snapshots, bitmaps and compaction free clusters too.
+        // Discards and bitmaps free clusters too.
         ASSERT_EQ(qcow2_discard(q, 64u << 10, 64u << 10), QCOW2_OK);
         std::fill_n(model.begin() + (64 << 10), 64 << 10, 0);
-        ASSERT_EQ(qcow2_snapshot_create(q, "s"), QCOW2_OK);
         write(q, model, 0, pattern(32u << 10, 103));
-        ASSERT_EQ(qcow2_snapshot_delete(q, "s"), QCOW2_OK);
-        qcow2_compact_options_t o = {};
-        ASSERT_EQ(qcow2_compact(q, &o, nullptr), QCOW2_OK);
         EXPECT_EQ(read_all(q), model);
         self_check(q);
         qcow2_close(q);
@@ -870,6 +723,7 @@ TEST_F(Qcow2Features, FreedClustersArePunchedOnlyAfterASync)
 
 // Persistent dirty bitmaps.
 
+#ifdef QEMU_IMG
 // Reads a bitmap's bits as QEMU stores them, independently of the backend.
 static std::vector<bool>
 read_bitmap(const std::vector<uint8_t> &img, uint64_t size, unsigned *granularity)
@@ -902,6 +756,7 @@ read_bitmap(const std::vector<uint8_t> &img, uint64_t size, unsigned *granularit
         ext += 8 + ((len + 7) & ~7ull);
     }
 }
+#endif
 
 TEST_F(Qcow2Features, DirtyBitmapsAreKeptUpToDate)
 {
@@ -982,6 +837,7 @@ read_bitmaps(const std::vector<uint8_t> &img)
     }
 }
 
+#ifdef QEMU_IMG
 // Offset of the bitmap directory that the header names; 0 if none.
 static uint64_t
 bitmap_directory(const std::vector<uint8_t> &img)
@@ -1001,6 +857,7 @@ bitmap_directory(const std::vector<uint8_t> &img)
         ext += 8 + ((len + 7) & ~7ull);
     }
 }
+#endif
 
 static std::vector<uint64_t>
 set_bits(const std::vector<bool> &v)
@@ -1315,311 +1172,6 @@ TEST_F(Qcow2Features, StaleBitmapsAreNeverFreed)
     ASSERT_EQ(bitmaps.count("fresh"), 1u);
     EXPECT_EQ(set_bits(bitmaps.at("fresh").second), (std::vector<uint64_t> { 0 }));
 #endif
-}
-
-// A snapshot operation refused before it changes anything clears the dirty
-// bit it set, so that the next open has nothing to repair.
-TEST_F(Qcow2Features, RefusedSnapshotOperationsLeaveTheImageClean)
-{
-    const auto file = path("refused.qcow2");
-    create(file, 4u << 20);
-    qcow2_t *q = open_rw(file);
-    ASSERT_NE(q, nullptr);
-    ASSERT_EQ(qcow2_snapshot_create(q, "small"), QCOW2_OK);
-    ASSERT_EQ(qcow2_grow(q, 8u << 20), QCOW2_OK);
-    ASSERT_EQ(qcow2_bitmap_add(q, "b", 0, 0), QCOW2_OK);
-    qcow2_close(q);
-
-    // The bitmap becomes one of a kind this backend does not understand,
-    // which cannot follow the disk back to the snapshot's size.
-    const uint64_t dir = bitmap_directory(read_file(file));
-    ASSERT_NE(dir, 0u);
-    patch(file, dir + 16, 2, 1);
-    q = open_rw(file);
-    ASSERT_NE(q, nullptr);
-    EXPECT_EQ(qcow2_snapshot_revert(q, "small"), QCOW2_ERR_UNSUPPORTED);
-    EXPECT_EQ(peek(file, 72, 8) & 1, 0u) << "not left dirty";
-    EXPECT_EQ(qcow2_snapshot_delete(q, "none"), QCOW2_ERR_NOT_FOUND);
-    EXPECT_EQ(peek(file, 72, 8) & 1, 0u);
-    EXPECT_EQ(qcow2_get_size(q), 8u << 20);
-    qcow2_close(q);
-    // The bitmap that this session could not maintain now leaks.
-    self_check(file, true);
-#ifdef QEMU_IMG
-    const int status = check_status(file);
-    EXPECT_TRUE((status == 0) || (status == 3)) << output("check " + file);
-#endif
-}
-
-// Compaction.
-
-
-// Writes data over an image, then frees every other stretch of it, so that
-// the file has holes before its end.
-static void
-fragment(qcow2_t *q, std::vector<uint8_t> &model, unsigned seed)
-{
-    const uint64_t size = qcow2_get_size(q);
-    std::mt19937   rng(seed);
-    for (uint64_t off = 0; off + 65536 <= size / 2; off += 65536) {
-        std::vector<uint8_t> d(65536);
-        for (auto &b : d)
-            b = static_cast<uint8_t>(rng() | 1);
-        ASSERT_EQ(qcow2_write(q, off, d.data(), d.size()), QCOW2_OK);
-        std::copy(d.begin(), d.end(), model.begin() + static_cast<std::ptrdiff_t>(off));
-    }
-    for (uint64_t off = 0; off + 65536 <= size / 2; off += 3 * 65536) {
-        ASSERT_EQ(qcow2_discard(q, off, 65536), QCOW2_OK);
-        std::fill_n(model.begin() + static_cast<std::ptrdiff_t>(off), 65536, 0);
-    }
-    // Zeroes written as data, and data at the far end.
-    std::vector<uint8_t> zeroes(65536, 0), tail(65536, 0x5a);
-    ASSERT_EQ(qcow2_write(q, 65536, zeroes.data(), zeroes.size()), QCOW2_OK);
-    std::fill_n(model.begin() + 65536, 65536, 0);
-    ASSERT_EQ(qcow2_write(q, size - 65536, tail.data(), tail.size()), QCOW2_OK);
-    std::fill_n(model.end() - 65536, 65536, 0x5a);
-}
-
-static qcow2_compact_result_t
-compact(qcow2_t *q, int compress)
-{
-    qcow2_compact_options_t o = {};
-    qcow2_compact_result_t  r = {};
-    o.compress                = compress;
-    EXPECT_EQ(qcow2_compact(q, &o, &r), QCOW2_OK);
-    return r;
-}
-
-TEST_F(Qcow2Features, CompactShrinksTheFile)
-{
-    for (const int compress : { 0, 1 }) {
-        SCOPED_TRACE(compress);
-        const auto file = path(compress ? "compact-c.qcow2" : "compact.qcow2");
-        create(file, 8u << 20);
-        std::vector<uint8_t> model(8u << 20, 0);
-        qcow2_t             *q = open_rw(file);
-        ASSERT_NE(q, nullptr);
-        fragment(q, model, 201);
-        if (compress) {
-            // Compressible data too.
-            std::vector<uint8_t> text(65536 * 4);
-            for (size_t i = 0; i < text.size(); ++i)
-                text[i] = static_cast<uint8_t>('a' + (i % 23));
-            ASSERT_EQ(qcow2_write(q, 6u << 20, text.data(), text.size()), QCOW2_OK);
-            std::copy(text.begin(), text.end(), model.begin() + (6u << 20));
-        }
-        qcow2_close(q);
-        const uint64_t before = file_size(file);
-
-        q = open_rw(file);
-        ASSERT_NE(q, nullptr);
-        const auto r = compact(q, compress);
-        EXPECT_EQ(r.file_size_before, before);
-        EXPECT_GE(r.zero_clusters, 1u);
-        if (!compress) {
-            // With compression everything is rewritten low in the file
-            // already, and truncating suffices.
-            EXPECT_GT(r.moved_clusters, 0u);
-        }
-        if (compress) {
-            EXPECT_GE(r.compressed_clusters, 4u);
-        }
-        EXPECT_EQ(read_all(q), model);
-        self_check(q);
-        qcow2_close(q);
-
-        // The data that remains, plus the metadata, and nothing more.
-        uint64_t data = 0;
-        for (uint64_t off = 0; off < model.size(); off += 65536)
-            data += std::any_of(model.begin() + off, model.begin() + off + 65536, [](uint8_t b) { return b; }) ? 65536 : 0;
-        EXPECT_LE(file_size(file), data + 6 * 65536) << "before " << before;
-        EXPECT_EQ(read_all(file), model);
-#ifdef QEMU_IMG
-        expect_clean(file);
-        EXPECT_EQ(qemu_contents(file), model);
-#endif
-    }
-}
-
-TEST_F(Qcow2Features, CompactKeepsSnapshotsAndBitmaps)
-{
-    const auto file = path("compact-snap.qcow2");
-    create(file, 4u << 20, 4096);
-    std::vector<uint8_t> model(4u << 20, 0);
-    qcow2_t             *q = open_rw(file);
-    ASSERT_NE(q, nullptr);
-    ASSERT_EQ(qcow2_bitmap_add(q, "live", 0, 1), QCOW2_OK);
-    fragment(q, model, 202);
-    const auto snapshot = model;
-    ASSERT_EQ(qcow2_snapshot_create(q, "s"), QCOW2_OK);
-    ASSERT_EQ(qcow2_bitmap_add(q, "kept", 65536, 0), QCOW2_OK);
-    fragment(q, model, 203);
-    ASSERT_EQ(qcow2_snapshot_delete(q, "s"), QCOW2_OK);
-    ASSERT_EQ(qcow2_snapshot_create(q, "t"), QCOW2_OK);
-    const auto snapshot_t = model;
-    write(q, model, 70000, pattern(300000, 204));
-    qcow2_close(q);
-    const auto bitmaps = read_bitmaps(read_file(file));
-    const uint64_t before = file_size(file);
-
-    q = open_rw(file);
-    ASSERT_NE(q, nullptr);
-    const auto r = compact(q, 1);
-    EXPECT_LT(r.file_size_after, before);
-    EXPECT_EQ(read_all(q), model);
-    self_check(q);
-    qcow2_close(q);
-
-    EXPECT_EQ(read_bitmaps(read_file(file)), bitmaps) << "compaction is no write";
-#ifdef QEMU_IMG
-    expect_clean(file);
-    EXPECT_EQ(qemu_contents(file), model);
-    // QEMU applies no snapshot to an image with bitmaps, even disabled ones.
-    const auto copy = path("compact-snap-copy.qcow2");
-    std::filesystem::copy_file(file, copy);
-    ASSERT_EQ(run("bitmap --remove " + copy + " live"), 0);
-    ASSERT_EQ(run("bitmap --remove " + copy + " kept"), 0);
-    ASSERT_EQ(run("snapshot -a t " + copy), 0);
-    EXPECT_EQ(qemu_contents(copy), snapshot_t);
-#endif
-    q = open_rw(file);
-    ASSERT_NE(q, nullptr);
-    ASSERT_EQ(qcow2_snapshot_revert(q, "t"), QCOW2_OK);
-    EXPECT_EQ(read_all(q), snapshot_t);
-    qcow2_close(q);
-}
-
-TEST_F(Qcow2Features, CompactOtherKindsOfImages)
-{
-    // Subclusters over a backing file.
-    {
-        const auto base = path("cb.raw");
-        auto       model = pattern(2u << 20, 205);
-        write_file(base, model);
-        const auto            file   = path("compact-sc.qcow2");
-        qcow2_create_params_t params = {};
-        params.path                  = file.c_str();
-        params.backing_file          = "cb.raw";
-        params.cluster_size          = 32768;
-        params.extended_l2           = 1;
-        ASSERT_EQ(qcow2_create(&params), QCOW2_OK);
-        qcow2_t *q = open_rw(file);
-        ASSERT_NE(q, nullptr);
-        std::mt19937 rng(206);
-        for (int i = 0; i < 100; ++i) {
-            const uint64_t len = 1 + rng() % 9000, off = rng() % (model.size() - len);
-            if (i % 3)
-                write(q, model, off, pattern(len, static_cast<unsigned>(i)));
-            else {
-                std::vector<uint8_t> z(len, 0);
-                write(q, model, off, z);
-            }
-        }
-        ASSERT_EQ(qcow2_discard(q, 0, 1u << 20), QCOW2_OK);
-        for (uint64_t off = 0; off < (1u << 20); off += 1024) {
-            // Whole 1 KiB subclusters now read as zeroes.
-            std::fill_n(model.begin() + static_cast<std::ptrdiff_t>(off), 1024, 0);
-        }
-        compact(q, 1);
-        EXPECT_EQ(read_all(q), model);
-        self_check(q);
-        qcow2_close(q);
-#ifdef QEMU_IMG
-        expect_clean(file);
-        EXPECT_EQ(qemu_contents(file), model);
-#endif
-    }
-
-    // Version 2: no zero clusters over a backing file, but the rest works.
-    {
-        const auto            file   = path("compact-v2.qcow2");
-        qcow2_create_params_t params = {};
-        params.path                  = file.c_str();
-        params.size                  = 4u << 20;
-        params.version               = 2;
-        ASSERT_EQ(qcow2_create(&params), QCOW2_OK);
-        std::vector<uint8_t> model(4u << 20, 0);
-        qcow2_t             *q = open_rw(file);
-        ASSERT_NE(q, nullptr);
-        fragment(q, model, 207);
-        const uint64_t before = file_size(file);
-        compact(q, 1);
-        EXPECT_EQ(read_all(q), model);
-        self_check(q);
-        qcow2_close(q);
-        EXPECT_LT(file_size(file), before);
-#ifdef QEMU_IMG
-        expect_clean(file);
-        EXPECT_EQ(qemu_contents(file), model);
-#endif
-    }
-}
-
-TEST_F(Qcow2Features, CompactDataFileImages)
-{
-    REQUIRE_QEMU_IMG();
-#ifdef QEMU_IMG
-    // An external data file: only the metadata is in the image.
-    const auto df = path("compact-df.qcow2");
-    ASSERT_EQ(run_here("create -q -f qcow2 -o data_file=compact-df.data compact-df.qcow2 4M"), 0);
-    qcow2_t *q = open_rw(df);
-    ASSERT_NE(q, nullptr);
-    std::vector<uint8_t> dmodel(4u << 20, 0);
-    fragment(q, dmodel, 209);
-    compact(q, 1);
-    EXPECT_EQ(read_all(q), dmodel);
-    self_check(q);
-    qcow2_close(q);
-    EXPECT_EQ(run_here("check -q compact-df.qcow2"), 0);
-#endif
-}
-
-// Any write of a compaction may fail: the image then reads the same, and
-// is consistent, or dirty and repaired by the next writable open.
-TEST_F(Qcow2Features, InterruptedCompactionIsRepaired)
-{
-    const auto base = path("compact-fault-base.qcow2");
-    create(base, 1u << 20, 4096);
-    std::vector<uint8_t> model(1u << 20, 0);
-    {
-        qcow2_t *q = open_rw(base);
-        ASSERT_NE(q, nullptr);
-        ASSERT_EQ(qcow2_bitmap_add(q, "b", 65536, 1), QCOW2_OK);
-        fragment(q, model, 210);
-        ASSERT_EQ(qcow2_snapshot_create(q, "s"), QCOW2_OK);
-        write(q, model, 3000, pattern(100000, 211));
-        qcow2_close(q);
-    }
-
-    bool done = false;
-    int  n    = 0;
-    for (; !done && (n < 20000); n += (n < 200) ? 1 : 7) {
-        SCOPED_TRACE(n);
-        const auto file = path("compact-fault.qcow2");
-        std::filesystem::remove(file);
-        std::filesystem::copy_file(base, file);
-        qcow2_t *q = open_rw(file);
-        ASSERT_NE(q, nullptr);
-        qcow2_compact_options_t o = {};
-        qcow2_compact_result_t  r = {};
-        o.compress                = 1;
-        qcow2_test_writes_left    = n;
-        done                      = (qcow2_compact(q, &o, &r) == QCOW2_OK);
-        qcow2_test_writes_left    = -1;
-        qcow2_close(q);
-
-        if (peek(file, 72, 8) & 1) {
-            q = open_rw(file);
-            ASSERT_NE(q, nullptr);
-            EXPECT_EQ(qcow2_get_read_only_reason(q), 0);
-            qcow2_close(q);
-        }
-        self_check(file, true);
-        EXPECT_EQ(read_all(file), model);
-        if (::testing::Test::HasFailure())
-            return;
-    }
-    EXPECT_TRUE(done) << "after " << n << " writes";
 }
 
 // VHD parents, commit, relink.

@@ -11,9 +11,8 @@ The backend lives in `src/disk/`:
 |---|---|
 | `qcow2.c` | Host I/O, metadata caches, reference counts, cluster mapping, guest reads and writes, zeroing, discard, compressed writes, resizing |
 | `qcow2_open.c` | Opening and closing, header extensions, backing files (QCOW2, raw, VHD), external data files, creating images |
-| `qcow2_meta.c` | Internal snapshots, reference count checks and repair, commit, relink |
+| `qcow2_meta.c` | The internal snapshot table (kept, not changed), reference count checks and repair, commit, relink |
 | `qcow2_bitmap.c` | Persistent dirty bitmaps: keeping them up to date, managing them, resizing them |
-| `qcow2_compact.c` | Compaction |
 | `qcow2_internal.h` | What the files share |
 
 The interface is `src/include/86box/qcow2.h`; the image layer
@@ -24,11 +23,14 @@ The format reference is QEMU's
 [`docs/interop/qcow2.rst`](https://gitlab.com/qemu-project/qemu/-/blob/master/docs/interop/qcow2.rst).
 "The format" below means that document.
 
+Taking, reverting and deleting internal snapshots, and compacting images,
+are not implemented yet; `disk-image-snapshots-and-compaction.md`
+specifies them.
+
 ## Contents
 
 - [Using QCOW2 images](#using-qcow2-images)
 - [Behaviour](#behaviour)
-  - [Compaction](#compaction)
 - [Differences from QEMU](#differences-from-qemu)
 - [Limits](#limits)
 - [Tests](#tests)
@@ -62,16 +64,8 @@ The format reference is QEMU's
   version, cluster size, reference count width, data file,
   snapshots, bitmaps and backing chain.
 - **Media menu.** Each QCOW2 hard disk has an entry with:
-  - *Snapshots…*: list, take, revert to and delete internal snapshots while
-    the machine runs. Reverting asks for confirmation and hard resets the
-    machine; when the snapshot has another disk size, the disk takes the
-    geometry of that size, as for a newly attached image, so that the
-    reload does not grow it back.
   - *Bitmaps…*: list, add, remove, enable, disable, clear and merge
     persistent dirty bitmaps (see [Bitmaps](#persistent-dirty-bitmaps)).
-  - *Compact image…*: makes the image file as small as its contents allow,
-    optionally compressing the data, with progress and a *Stop* button
-    (see [Compaction](#compaction)).
   - *Merge into parent image…*: writes everything the disk holds into its
     parent and empties it (see [Commit](#commit)).
 - **Configuration.** `hdd_NN_fn` names the image as before. New keys:
@@ -174,7 +168,7 @@ is classified separately and runs of the same kind are read together.
   leak (a reference count higher than its references), never a mapped
   cluster with a count of 0.
 - **Allocation** takes the lowest free clusters in the file, so space that
-  copy-on-write, discard or snapshot deletion freed is reused; clusters
+  copy-on-write or discard freed is reused; clusters
   freed during a request are not reused before the mapping that replaced
   them is written.
 - A cluster whose reference count drops to 0 is punched out of the host
@@ -223,8 +217,8 @@ byte after the previous one when they fit in the same host cluster; each
 host cluster an extent touches holds one reference for it. Data that does
 not shrink by at least a sector is stored normally. Images with an
 external data file refuse compressed writes, as the format requires. The
-emulator compresses
-only when the user compacts an image ([Compaction](#compaction)).
+emulator never compresses; compressed clusters written by `qemu-img` are
+read, and rewritten uncompressed when the guest writes to them.
 
 ### Growing and shrinking
 
@@ -245,30 +239,19 @@ only when the user compacts an image ([Compaction](#compaction)).
 
 ### Internal snapshots
 
-`qcow2_snapshot_count()`, `_get()`, `_create()`, `_revert()` and
-`_delete()`. The snapshot table is parsed at open (at most 65536 snapshots
-and 64 MiB, QEMU's limits); unknown extra data is kept when the table is
-rewritten.
+86Box does not take, revert to or delete internal snapshots (see
+`disk-image-snapshots-and-compaction.md`), but it keeps those that
+`qemu-img snapshot` made:
 
-- **Take**: a copy of the active L1 table, one more reference for every L2
-  table and host cluster it reaches, exact `COPIED` flags, then a new
-  snapshot table at new clusters, switched in with one header write
-  (bytes 60–71), then the old table freed. IDs count up from one more than
-  the largest numeric ID, as in QEMU. Snapshots record no VM state, the
-  disk size and an icount of −1 ("none"); QEMU writes 0 there, and both
-  are accepted.
-- **Revert**: references for the snapshot's tree, a new active L1 table
-  with its entries, size, L1 size and offset in one header write, then the
-  old active tree's references dropped and `COPIED` recomputed. The virtual
-  size becomes the snapshot's, as in QEMU.
-- **Delete**: the snapshot leaves the table first, then its references
-  are dropped and its L1 table freed; deleting the last snapshot clears
-  the header fields.
-- Each operation runs under the dirty bit (version 3): reference counts and
-  `COPIED` flags are separate writes, and an interrupted operation leaves
-  a dirty image that the next writable open repairs instead of flags that
-  disagree with the counts. Images with an external data file have no
-  snapshots, as the format requires.
+- The snapshot table is parsed at open (at most 65536 snapshots and
+  64 MiB, QEMU's limits) and counted in the tooltip. Its L1 tables and
+  everything they reach are counted by checks and repairs.
+- Clusters and L2 tables shared with a snapshot (reference count above 1,
+  `COPIED` clear) are copied on write, so the snapshot keeps its data.
+- Growing or shrinking a version 3 image first records the image's size in
+  each snapshot that has none (rewriting the table with unknown extra data
+  kept), so that reverting to it in QEMU restores its own size.
+- The VM state of QEMU snapshots is neither read nor freed.
 
 ### Repair of stale reference counts
 
@@ -339,9 +322,8 @@ the bitmaps extension and directory are parsed. If every bitmap is
 understood (dirty-tracking type, granularity 9–31 bits, known flags, extra
 data only with `extra_data_compatible`, a table of the right size), each
 enabled (`auto`) bitmap that is not `in_use` is loaded, marked `in_use`
-and flushed before the first guest write. Writes, zeroing, discards and
-snapshot reverts set the bits of the ranges they change; compaction sets
-none, since the guest's data does not change. At close the changed bitmap
+and flushed before the first guest write. Writes, zeroing and discards set
+the bits of the ranges they change. At close the changed bitmap
 clusters are written in place (all-zero and all-one clusters use the
 table's shorthand), the table is written before any cluster it no longer
 names is freed, `in_use` is cleared and autoclear bit 0 stays set.
@@ -423,8 +405,8 @@ the offset in the L2 entry (offset 0 is valid with `COPIED`); new clusters
 are mapped at their guest offset and are not reference counted. With the
 raw external data bit, zeroing and discard write zeroes into the data file
 (and punch holes) so that it stays a valid raw image, growing extends it,
-and a backing file is refused. Snapshots and compressed clusters are
-refused, as the format requires.
+and a backing file is refused. Compressed clusters are refused, as the
+format requires; such images have no snapshots.
 
 ### Creating
 
@@ -439,38 +421,6 @@ count width (16 bits in version 2). The header carries the backing format
 extension and, in version 3, the feature name table when cluster 0 has
 room.
 
-### Compaction
-
-`qcow2_compact()` (and *Compact image…*) makes the image file as small as
-its contents allow; the guest reads the same data before and after.
-
-1. Clusters, or subclusters, whose data is all zeroes lose their host
-   clusters and become unallocated (no backing file) or zero clusters
-   (version 3 with a backing file); zero clusters that kept a host cluster
-   lose it too. Compressed clusters that decompress to zeroes go the same
-   way.
-2. With the *compress* option, fully allocated clusters are stored
-   compressed where that saves at least a sector. Not for images with an
-   external data file.
-3. The cluster at the end of the file moves into the lowest free cluster,
-   again and again, until no free cluster is left below the end or the
-   last cluster cannot move; then the file is truncated. Data clusters
-   move (also those shared with snapshots: every L2 entry that names them
-   is updated, and the reference count travels with them), as do L2
-   tables (every L1 entry, active or snapshot, that names them), refcount
-   blocks, the refcount table, the active and snapshot L1 tables, the
-   snapshot table, and bitmaps (rewritten all together). Compressed
-   extents and the header stay.
-
-Passes 1 and 2 change only clusters whose L2 table and host cluster have a
-single owner, so nothing is copied out of a snapshot. Leaked clusters are
-reclaimed first (by rebuilding the reference counts), and corruption stops
-compaction before it starts. Every move writes the copy, then the
-references, then frees the original; the whole compaction runs under the
-dirty bit, so that an interruption leaves an image the next writable open
-repairs. The progress callback can stop it between steps; what was done
-stays done and the image is consistent.
-
 ## Differences from QEMU
 
 Checked against `qemu-img` and `qemu-io` 8.2.2.
@@ -480,12 +430,9 @@ Checked against `qemu-img` and `qemu-io` 8.2.2.
 | Recognition | By signature | By extension and signature | A guest-written header must not name host files (CVE-2008-2004) |
 | Relative data file names | Resolved against the current working directory | Resolved against the image's directory | Predictable; the same as backing files |
 | Data files outside the image's directory | Followed silently | Need consent | A data file is written to |
-| Dirty images | Repaired by writable opens | The same; snapshot operations also set the dirty bit while they run | An interruption must not leave `COPIED` disagreeing with counts |
 | Growing after a shrink | Old data in the last cluster shows again | Zeroed | Space past the old end reads as zeroes |
 | Version 2 discard over a backing file | Ignored | Ignored | Same |
-| Snapshots | With or without VM state | Disk only; VM state of QEMU snapshots ignored on revert | 86Box has no machine state to store |
-| Reverting to a snapshot of an image with bitmaps | Refused ("Device has active dirty bitmaps"), even with disabled ones | Allowed; enabled bitmaps mark the whole disk | The format asks enabled bitmaps to reflect snapshot switches |
-| Compaction | `qemu-img convert` into a new file | In place, keeping snapshots and bitmaps | No second copy of the disk is needed |
+| Internal snapshots | Taken, reverted and deleted | Kept intact; not taken, reverted or deleted | Not implemented yet; see `disk-image-snapshots-and-compaction.md` |
 
 ## Limits
 
@@ -505,8 +452,8 @@ Checked against `qemu-img` and `qemu-io` 8.2.2.
 `hdd_image_tests` (`tests/disk/qcow2_test.cpp` and
 `tests/disk/qcow2_features_test.cpp`) exercises the backend and the image
 layer with real files: model-based random I/O, every feature above,
-snapshot operations, bitmap changes, compactions and repairs with every
-write failing in turn. When `qemu-img` (and,
+images with snapshots made by `qemu-img`, and bitmap changes and repairs
+with every write failing in turn. When `qemu-img` (and,
 for some tests, `qemu-io`) is installed at configure time, images written
 by 86Box must pass `qemu-img check` with neither corruptions nor leaks and
 read back identically through `qemu-img convert`, and images written by
@@ -533,6 +480,10 @@ checks are skipped. See `tests/disk/README.md`.
   Windows, and the macOS `F_PUNCHHOLE` path has not run at all.
   `FSCTL_SET_ZERO_DATA` frees space only on file systems with sparse
   files (NTFS, ReFS), and elsewhere just writes zeroes.
+- **Taking, reverting and deleting internal snapshots, and compaction.**
+  `disk-image-snapshots-and-compaction.md` specifies them; until then,
+  `qemu-img snapshot` manages snapshots and `qemu-img convert` makes a
+  compact copy.
 - **Version 1 (`.qcow`) images.**
 - **Translations.** The new dialog strings go through `tr()` but have no
   translations yet.

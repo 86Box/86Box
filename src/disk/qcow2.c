@@ -2108,49 +2108,6 @@ qcow2_write_compressed(qcow2_t *q, uint64_t offset, const void *buffer, size_t l
     return ret;
 }
 
-/* For compaction: the guest offset of an L2 entry is unknown there, so
-   these work on what the L2 tables hold. */
-int
-qcow2_lookup(qcow2_t *q, uint64_t guest, qcow2_cluster_t *c)
-{
-    return lookup(q, guest, c);
-}
-
-int
-qcow2_set_l2(qcow2_t *q, uint64_t l2_off, uint64_t idx, uint64_t entry, uint64_t bitmap)
-{
-    return set_l2_raw(q, l2_off, idx, entry, bitmap);
-}
-
-int
-qcow2_set_mapping(qcow2_t *q, uint64_t guest, const qcow2_cluster_t *c)
-{
-    uint64_t l2_off;
-    int      ret = prepare_l2(q, guest, &l2_off);
-
-    if (ret == QCOW2_OK)
-        ret = set_l2_entry(q, l2_off, l2_index(q, guest), c);
-    return ret;
-}
-
-int
-qcow2_release_host(qcow2_t *q, const qcow2_cluster_t *c)
-{
-    return release_host(q, c);
-}
-
-int
-qcow2_data_read(qcow2_t *q, uint64_t host, uint64_t guest, uint8_t *buffer, size_t length)
-{
-    return data_read(q, host, guest, buffer, length);
-}
-
-int
-qcow2_data_write(qcow2_t *q, uint64_t host, uint64_t guest, const uint8_t *data, size_t length)
-{
-    return data_write(q, host, guest, data, length);
-}
-
 int
 qcow2_flush(qcow2_t *q)
 {

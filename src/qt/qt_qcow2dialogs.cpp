@@ -6,29 +6,23 @@
  *
  *          This file is part of the 86Box distribution.
  *
- *          QCOW2 hard disk tools: internal snapshots (list, take, revert,
- *          delete), persistent dirty bitmaps (add, remove, enable,
- *          disable, clear, merge), compaction, and merging a disk into
- *          its parent image.
+ *          QCOW2 hard disk tools: persistent dirty bitmaps (add, remove,
+ *          enable, disable, clear, merge) and merging a disk into its
+ *          parent image.
  *
  *          The operations work on the image the machine has open, with
  *          the CPU thread parked so that no guest request runs meanwhile.
- *          Reverting changes the disk under the guest, so it is followed
- *          by a hard reset.
  *
  * Authors: 86Box contributors
  *
  *          Copyright 2026 86Box contributors.
  */
-#include "qt_qcow2snapshotdialog.hpp"
+#include "qt_qcow2dialogs.hpp"
 
-#include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
-#include <QDateTime>
 #include <QFormLayout>
 #include <QLineEdit>
-#include <QProgressDialog>
 #include <QDialogButtonBox>
 #include <QFileInfo>
 #include <QHBoxLayout>
@@ -72,160 +66,8 @@ withImage(int hddId, F operation)
 
 }
 
-Qcow2SnapshotDialog::Qcow2SnapshotDialog(int id, QWidget *parent)
-    : QDialog(parent)
-    , hddId(id)
-{
-    setWindowTitle(tr("Snapshots of hard disk %1: %2").arg(id + 1).arg(QFileInfo(QString::fromUtf8(hdd[id].fn)).fileName()));
-    resize(560, 320);
-
-    table = new QTableWidget(0, 4, this);
-    table->setHorizontalHeaderLabels({ tr("ID"), tr("Name"), tr("Taken"), tr("Disk size") });
-    table->setSelectionBehavior(QAbstractItemView::SelectRows);
-    table->setSelectionMode(QAbstractItemView::SingleSelection);
-    table->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    table->verticalHeader()->hide();
-    table->horizontalHeader()->setStretchLastSection(true);
-
-    auto *takeButton = new QPushButton(tr("&Take…"), this);
-    revertButton     = new QPushButton(tr("&Revert"), this);
-    deleteButton     = new QPushButton(tr("&Delete"), this);
-    auto *buttons    = new QDialogButtonBox(QDialogButtonBox::Close, this);
-
-    auto *row = new QHBoxLayout;
-    row->addWidget(takeButton);
-    row->addWidget(revertButton);
-    row->addWidget(deleteButton);
-    row->addStretch(1);
-    row->addWidget(buttons);
-
-    auto *layout = new QVBoxLayout(this);
-    layout->addWidget(table);
-    layout->addLayout(row);
-
-    connect(takeButton, &QPushButton::clicked, this, &Qcow2SnapshotDialog::take);
-    connect(revertButton, &QPushButton::clicked, this, &Qcow2SnapshotDialog::revert);
-    connect(deleteButton, &QPushButton::clicked, this, &Qcow2SnapshotDialog::remove);
-    connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
-    connect(table, &QTableWidget::itemSelectionChanged, this, [this] {
-        const bool selected = !table->selectedItems().isEmpty();
-        revertButton->setEnabled(selected);
-        deleteButton->setEnabled(selected);
-    });
-
-    const bool usable = hdd_image_get_qcow2(static_cast<uint8_t>(id)) && !hdd_image_is_read_only(static_cast<uint8_t>(id));
-    takeButton->setEnabled(usable);
-    refresh();
-    if (!usable)
-        table->setEnabled(hdd_image_get_qcow2(static_cast<uint8_t>(id)) != nullptr);
-}
-
 void
-Qcow2SnapshotDialog::refresh()
-{
-    table->setRowCount(0);
-    withImage(hddId, [this](qcow2_t *q) {
-        const int count = qcow2_snapshot_count(q);
-        for (int i = 0; i < count; i++) {
-            qcow2_snapshot_info_t info;
-            if (qcow2_snapshot_get(q, i, &info) != QCOW2_OK)
-                continue;
-            table->insertRow(i);
-            table->setItem(i, 0, new QTableWidgetItem(QString::fromUtf8(info.id)));
-            table->setItem(i, 1, new QTableWidgetItem(QString::fromUtf8(info.name)));
-            table->setItem(i, 2, new QTableWidgetItem(QDateTime::fromSecsSinceEpoch(static_cast<qint64>(info.date_sec)).toString(Qt::TextDate)));
-            table->setItem(i, 3, new QTableWidgetItem(tr("%1 MiB").arg(info.disk_size >> 20)));
-        }
-        return QCOW2_OK;
-    });
-    table->resizeColumnsToContents();
-    revertButton->setEnabled(false);
-    deleteButton->setEnabled(false);
-}
-
-void
-Qcow2SnapshotDialog::report(int result)
-{
-    if (result == QCOW2_OK)
-        return;
-    QString why = QString::fromUtf8(qcow2_strerror(result));
-    if (result == QCOW2_ERR_UNSUPPORTED)
-        why = tr("Images with an external data file cannot have snapshots, and a snapshot of another disk size cannot be reverted to "
-                 "while the image has bitmaps that 86Box does not understand.");
-    QMessageBox::critical(this, tr("Snapshot operation failed"), why);
-}
-
-void
-Qcow2SnapshotDialog::take()
-{
-    bool          ok   = false;
-    const QString name = QInputDialog::getText(this, tr("Take snapshot"), tr("Name:"), QLineEdit::Normal,
-                                               QDateTime::currentDateTime().toString(Qt::ISODate), &ok);
-    if (!ok || name.isEmpty())
-        return;
-
-    const QByteArray utf8 = name.toUtf8();
-    report(withImage(hddId, [&utf8](qcow2_t *q) {
-        int ret = qcow2_flush(q);
-        return (ret == QCOW2_OK) ? qcow2_snapshot_create(q, utf8.constData()) : ret;
-    }));
-    refresh();
-}
-
-void
-Qcow2SnapshotDialog::revert()
-{
-    const auto selected = table->selectedItems();
-    if (selected.isEmpty())
-        return;
-    const QByteArray id   = table->item(selected.first()->row(), 0)->text().toUtf8();
-    const QString    name = table->item(selected.first()->row(), 1)->text();
-
-    if (QMessageBox::warning(this, tr("Revert to snapshot"),
-                             tr("The disk will return to snapshot \"%1\"; everything written since is lost unless it is in another snapshot.\n\n"
-                                "The machine will be hard reset. Continue?")
-                                 .arg(name),
-                             QMessageBox::Yes | QMessageBox::No, QMessageBox::No)
-        != QMessageBox::Yes)
-        return;
-
-    const int result = withImage(hddId, [this, &id](qcow2_t *q) {
-        const uint64_t before = qcow2_get_size(q);
-        const int      ret    = qcow2_snapshot_revert(q, id.constData());
-
-        /* The disk takes the snapshot's size, which the configured geometry
-           would otherwise undo when the image is loaded again. */
-        if ((ret == QCOW2_OK) && (qcow2_get_size(q) != before))
-            hdd_image_qcow2_fit_geometry(static_cast<uint8_t>(hddId));
-        return ret;
-    });
-    report(result);
-    refresh();
-    if (result == QCOW2_OK) {
-        /* The guest must not go on with what it cached of the old disk;
-           the size may have changed too. */
-        config_changed = 2;
-        pc_reset_hard();
-    }
-}
-
-void
-Qcow2SnapshotDialog::remove()
-{
-    const auto selected = table->selectedItems();
-    if (selected.isEmpty())
-        return;
-    const QByteArray id   = table->item(selected.first()->row(), 0)->text().toUtf8();
-    const QString    name = table->item(selected.first()->row(), 1)->text();
-
-    if (QMessageBox::question(this, tr("Delete snapshot"), tr("Delete snapshot \"%1\"?").arg(name)) != QMessageBox::Yes)
-        return;
-    report(withImage(hddId, [&id](qcow2_t *q) { return qcow2_snapshot_delete(q, id.constData()); }));
-    refresh();
-}
-
-void
-Qcow2SnapshotDialog::mergeIntoParent(int id, QWidget *parent)
+qcow2MergeIntoParent(int id, QWidget *parent)
 {
     qcow2_t *q = hdd_image_get_qcow2(static_cast<uint8_t>(id));
     if (!q || !qcow2_get_backing_path(q))
@@ -416,57 +258,4 @@ Qcow2BitmapDialog::report(int result)
     else if (result == QCOW2_ERR_EXISTS)
         why = tr("A bitmap of that name already exists.");
     QMessageBox::critical(this, tr("Bitmap operation failed"), why);
-}
-
-/* Compaction. */
-
-void
-qcow2CompactImage(int id, QWidget *parent)
-{
-    qcow2_t *q = hdd_image_get_qcow2(static_cast<uint8_t>(id));
-    if (!q || hdd_image_is_read_only(static_cast<uint8_t>(id)))
-        return;
-
-    QMessageBox ask(QMessageBox::Question, QObject::tr("Compact image"),
-                    QObject::tr("Make the image file of hard disk %1 as small as its contents allow? "
-                                "The guest keeps reading the same data; the machine pauses meanwhile.")
-                        .arg(id + 1),
-                    QMessageBox::Yes | QMessageBox::No, parent);
-    auto *compress = new QCheckBox(QObject::tr("Also compress the data (smaller, slower to rewrite)"), &ask);
-    ask.setCheckBox(compress);
-    if (ask.exec() != QMessageBox::Yes)
-        return;
-
-    QProgressDialog progress(QObject::tr("Compacting the image…"), QObject::tr("Stop"), 0, 100, parent);
-    progress.setWindowModality(Qt::WindowModal);
-    progress.setMinimumDuration(0);
-    progress.setValue(0);
-
-    struct Context {
-        QProgressDialog *dialog;
-    } context = { &progress };
-
-    qcow2_compact_options_t options = {};
-    options.compress                = compress->isChecked() ? 1 : 0;
-    options.opaque                  = &context;
-    options.progress                = [](void *opaque, int percent) {
-        auto *c = static_cast<Context *>(opaque);
-        c->dialog->setValue(percent);
-        QApplication::processEvents();
-        return c->dialog->wasCanceled() ? 1 : 0;
-    };
-
-    qcow2_compact_result_t result = {};
-    const int              ret    = withImage(id, [&](qcow2_t *image) { return qcow2_compact(image, &options, &result); });
-    progress.close();
-
-    if (ret != QCOW2_OK) {
-        QMessageBox::critical(parent, QObject::tr("Compact image"), QString::fromUtf8(qcow2_strerror(ret)));
-        return;
-    }
-    QMessageBox::information(parent, QObject::tr("Compact image"),
-                             QObject::tr("%1The image file went from %2 MiB to %3 MiB.")
-                                 .arg(result.stopped ? QObject::tr("Stopped early. ") : QString())
-                                 .arg(QString::number(static_cast<double>(result.file_size_before) / (1 << 20), 'f', 1))
-                                 .arg(QString::number(static_cast<double>(result.file_size_after) / (1 << 20), 'f', 1)));
 }

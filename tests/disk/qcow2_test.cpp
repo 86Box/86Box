@@ -738,35 +738,6 @@ TEST_F(Qcow2, HddImageGrowsForLargerGeometryAndHonoursWriteProtect)
     hdd_image_close(0);
 }
 
-// Reverting to a snapshot of another size gives the disk that size, which
-// a reload keeps instead of growing the image back.
-TEST_F(Qcow2, HddImageKeepsTheSizeOfARevertedSnapshot)
-{
-    const auto file = path("revert-size.qcow2");
-    create(file, 4u << 20);
-    set_disk(0, file, 8, 16, 63);
-    ASSERT_EQ(hdd_image_load(0), 1);
-    ASSERT_EQ(qcow2_snapshot_create(hdd_image_get_qcow2(0), "small"), QCOW2_OK);
-    hdd_image_close(0);
-
-    set_disk(0, file, 16, 16, 63);
-    ASSERT_EQ(hdd_image_load(0), 1);
-    qcow2_t *q = hdd_image_get_qcow2(0);
-    ASSERT_EQ(qcow2_get_size(q), 16u * 16u * 63u * 512u);
-    ASSERT_EQ(qcow2_snapshot_revert(q, "small"), QCOW2_OK);
-    ASSERT_EQ(qcow2_get_size(q), 4u << 20);
-    hdd_image_qcow2_fit_geometry(0);
-    hdd_image_close(0);
-    const uint64_t geometry = static_cast<uint64_t>(hdd[0].tracks) * hdd[0].hpc * hdd[0].spt * 512u;
-    EXPECT_GT(geometry, 0u);
-    EXPECT_LE(geometry, 4u << 20);
-
-    ASSERT_EQ(hdd_image_load(0), 1);
-    EXPECT_EQ(qcow2_get_size(hdd_image_get_qcow2(0)), 4u << 20) << "not grown back";
-    EXPECT_EQ(hdd_image_get_last_sector(0), geometry / 512 - 1);
-    hdd_image_close(0);
-}
-
 TEST_F(Qcow2, HddImageCreatesMissingImagesAndDifferencingImages)
 {
     const auto file = path("auto.qcow2");

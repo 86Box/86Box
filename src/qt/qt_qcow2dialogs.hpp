@@ -6,22 +6,23 @@
  *
  *          This file is part of the 86Box distribution.
  *
- *          Internal snapshots of a QCOW2 hard disk.
+ *          QCOW2 hard disk tools: persistent dirty bitmaps and merging a
+ *          disk into its parent image.
  *
  * Authors: 86Box contributors
  *
  *          Copyright 2026 86Box contributors.
  */
-#ifndef QT_QCOW2SNAPSHOTDIALOG_HPP
-#define QT_QCOW2SNAPSHOTDIALOG_HPP
+#ifndef QT_QCOW2DIALOGS_HPP
+#define QT_QCOW2DIALOGS_HPP
 
 #include <QDialog>
 
 class QTableWidget;
 class QPushButton;
 
-/* Compacts a QCOW2 hard disk's image, after asking, with progress. */
-void qcow2CompactImage(int hddId, QWidget *parent);
+/* Merges a QCOW2 hard disk into its parent image, after asking. */
+void qcow2MergeIntoParent(int hddId, QWidget *parent);
 
 /* Persistent dirty bitmaps of a QCOW2 hard disk. */
 class Qcow2BitmapDialog : public QDialog {
@@ -41,28 +42,6 @@ private:
     QPushButton  *toggleButton;
     QPushButton  *clearButton;
     QPushButton  *mergeButton;
-};
-
-class Qcow2SnapshotDialog : public QDialog {
-    Q_OBJECT
-
-public:
-    Qcow2SnapshotDialog(int hddId, QWidget *parent = nullptr);
-
-    /* Merges a QCOW2 hard disk into its parent image, after asking. */
-    static void mergeIntoParent(int hddId, QWidget *parent);
-
-private:
-    void refresh();
-    void take();
-    void revert();
-    void remove();
-    void report(int result);
-
-    int           hddId;
-    QTableWidget *table;
-    QPushButton  *revertButton;
-    QPushButton  *deleteButton;
 };
 
 #endif

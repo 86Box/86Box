@@ -350,9 +350,6 @@ extern int      hdd_image_flush(uint8_t id);
 extern int      hdd_image_discard(uint8_t id, uint32_t sector, uint32_t count);
 /* The QCOW2 image of a loaded disk, or NULL. */
 extern struct qcow2_t *hdd_image_get_qcow2(uint8_t id);
-/* Sets the disk's configured geometry from its QCOW2 image's size, after a
-   snapshot revert changed it; the disk takes it at its next load. */
-extern void     hdd_image_qcow2_fit_geometry(uint8_t id);
 /* A short description of an image for tooltips; 0 if there is nothing
    to add to the file name. */
 extern int      hdd_image_describe(const char *path, char *buf, size_t size);

@@ -22,7 +22,6 @@ add_library(hdd OBJECT
     hdd_table.c
     qcow2.c
     qcow2_bitmap.c
-    qcow2_compact.c
     qcow2_meta.c
     qcow2_open.c
     hdc.c
