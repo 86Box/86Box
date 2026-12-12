@@ -519,19 +519,30 @@ i8018x_pcb_icu_pending(void)
 }
 
 /* Take the pending source in as the interrupt the core is about to vector and
-   answer its type, which is the vector number the controller's internal vectoring
-   hands over (270788-001 section 9.5.4.1); 0 when none was pending. */
+   answer its type (270788-001 section 9.5.4.1). Returns 0 when the controller
+   has nothing left to hand over, so the core never vectors on type 0, which
+   Table 19 does not contain. */
 int
-i8018x_pcb_icu_int_type(void)
+i8018x_pcb_icu_take(int *type)
 {
-    return (i8018x_pcb_current != NULL) ? i8018x_pcb_icu_acknowledge(i8018x_pcb_current) : 0;
+    int t;
+
+    if (i8018x_pcb_current == NULL)
+        return 0;
+
+    t = i8018x_pcb_icu_acknowledge(i8018x_pcb_current);
+
+    if (t == 0)
+        return 0;
+
+    *type = t;
+
+    return 1;
 }
 
 /* Drive one of the external interrupt inputs from the board. In level-triggered
    mode the input asks for service while it is high; in edge-triggered mode it
-   has to go low and high again first, but the request still follows the level
-   rather than a latch, so it drops as soon as the input goes inactive
-   (270788-001 sections 9.5.2.2 and 9.5.3.2). */
+   asks from the rising edge on (270788-001 sections 9.5.2.2 and 9.5.3.2). */
 void
 i8018x_pcb_icu_int(struct i8018x_pcb_t *pcb, int line, int level)
 {
@@ -547,14 +558,10 @@ i8018x_pcb_icu_int(struct i8018x_pcb_t *pcb, int line, int level)
     else
         pcb->icu_ext &= (uint16_t) ~bit;
 
-    /* An edge arms the input; going low disarms it again, so the next
-       LOW-to-HIGH transition can ask for service a second time. */
-    if (edge) {
-        if (rising)
-            pcb->icu_latch |= bit;
-        else if (!level)
-            pcb->icu_latch &= (uint16_t) ~bit;
-    }
+    /* The edge stays latched until the acknowledge, so a pulse that ends
+       before the vectoring starts is still serviced. */
+    if (edge && rising)
+        pcb->icu_latch |= bit;
 }
 
 /* Attach the external controller that answers an INT0/INT1 cascade ack. */
@@ -1256,7 +1263,7 @@ i8018x_pcb_init(const device_t *info)
     i8018x_pcb_reset(dev);
 
     /* The core asks the controller through i8018x_pcb_icu_pending() and
-       i8018x_pcb_icu_int_type(), which have no argument to carry it. */
+       i8018x_pcb_icu_take(), which have no argument to carry it. */
     i8018x_pcb_current = dev;
     i8018x_pcb_cascade = 0;
 
