@@ -248,10 +248,11 @@ midi_out_submit(const uint8_t *msg, unsigned int msg_len, const uint8_t *sysex, 
         memcpy(tmp.msg, msg, msg_len);
     tmp.pace_us = pace_us;
 
-    /* Wire idle: send straight away and start the busy period. */
+    /* Wire idle: send straight away and start the busy period, if any. */
     if (!timer_is_enabled(&midi_out_timer) && !midi_out_queue_count) {
         midi_out_dispatch(&tmp);
-        timer_set_delay_u64(&midi_out_timer, (uint64_t) (pace_us * TIMER_USEC));
+        if (pace_us > 0.0)
+            timer_set_delay_u64(&midi_out_timer, (uint64_t) (pace_us * TIMER_USEC));
         return;
     }
 
@@ -494,7 +495,7 @@ midi_raw_out_byte(uint8_t val)
     /* Test for a realtime MIDI message */
     if (val >= 0xf8) {
         midi_out->midi_rt_buf[0] = val;
-        midi_out_submit(midi_out->midi_rt_buf, 1, NULL, 0, MIDI_BYTE_US);
+        midi_out_submit(midi_out->midi_rt_buf, 1, NULL, 0, 0.0);
         return;
     }
 
@@ -548,9 +549,9 @@ midi_raw_out_byte(uint8_t val)
     if (midi_out->midi_cmd_len) {
         midi_out->midi_cmd_buf[midi_out->midi_cmd_pos++] = val;
         if (midi_out->midi_cmd_pos >= midi_out->midi_cmd_len) {
-            /* Short messages are paced to the MIDI wire rate as well. */
-            midi_out_submit(midi_out->midi_cmd_buf, midi_out->midi_cmd_len, NULL, 0,
-                            midi_out->midi_cmd_len * MIDI_BYTE_US);
+            /* Short messages take no wire time: a burst of them must not delay
+               a note-on past its note-off. They still queue behind a pending SysEx. */
+            midi_out_submit(midi_out->midi_cmd_buf, midi_out->midi_cmd_len, NULL, 0, 0.0);
             midi_out->midi_cmd_pos = 1;
         }
     }
