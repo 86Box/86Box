@@ -144,7 +144,7 @@ static const device_config_t pc98_wab_config[] = {
             { .description = "[C-BUS] NEC Window Accelerator Board B (PC-9801-85, S3 86c928)", .value = PC98_WAB_B },
             { .description = "[C-BUS] NEC Window Accelerator Board B3 (PC-9801-96, Cirrus Logic GD5428)", .value = PC98_WAB_B3 },
             { .description = "[MATE Local] NEC Window Accelerator Board A2 (PC-9821A-E11, Matrox MGA-II)", .value = PC98_WAB_A2 },
-            { .description = "[C-BUS] MELCO WAB-S (Cirrus Logic GD5428, 1 MB)", .value = PC98_WAB_MELCO_WAB_S },
+            { .description = "[C-BUS] MELCO WAB-S (Cirrus Logic GD5426, 1 MB)", .value = PC98_WAB_MELCO_WAB_S },
             { .description = "[C-BUS] MELCO WSN-A2F (Cirrus Logic GD5434, 2 MB)", .value = PC98_WAB_MELCO_WSN_A2F },
             { .description = "[C-BUS] MELCO WSN-A4F (Cirrus Logic GD5434, 4 MB)", .value = PC98_WAB_MELCO_WSN_A4F },
             { .description = "[C-BUS] I-O DATA GA-98NBI/C (Cirrus Logic GD5434, 1 MB)", .value = PC98_WAB_IODATA_GA98NB1 },
