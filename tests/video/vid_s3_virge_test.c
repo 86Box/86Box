@@ -1,0 +1,486 @@
+/*
+ * 86Box    A hypervisor and IBM PC system emulator that specializes in
+ *          running old operating systems and software designed for IBM
+ *          PC systems and compatibles from 1981 through fairly recent
+ *          system designs based on the PCI bus.
+ *
+ *          This file is part of the 86Box distribution.
+ *
+ *          Tests of the S3 ViRGE's S3d engine, through its registers.
+ *
+ *          vid_s3_virge_vectors.h has register writes and the pixels a
+ *          real ViRGE/VX drew for them. They are asserted on every chip:
+ *          the ViRGE and ViRGE/VX books describe the same engine, and the
+ *          ViRGE/DX and later start "100% compatible with ViRGE" (S3
+ *          ViRGE/DX & GX booklet p. 3-7). The own mode of the ViRGE/DX
+ *          and later is tested against that booklet. No such card was
+ *          measured.
+ *
+ *          The engine is included as C, for its private functions. The
+ *          FIFO thread and one render lane run on the test's own thread.
+ *
+ * Authors: Andreas Zdziarstek, <https://github.com/gmcn42>
+ *
+ *          Copyright 2026 Andreas Zdziarstek.
+ */
+#include <stdarg.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "../../src/video/vid_s3_virge.c"
+#include "vid_s3_virge_vectors.h"
+
+#define VRAM_SIZE (4 << 20)
+
+double      cpuclock = 233333333.0;
+uint32_t   *video_15to32, *video_16to32;
+int         xga_active;
+cpu_state_t cpu_state;
+
+static virge_t      virge;
+static s3d_render_t render;
+static uint8_t      vram[VRAM_SIZE + 16];
+static uint8_t      changed[VRAM_SIZE >> 12];
+static monitor_t    monitor;
+static int          own_mode; /* MMB508 bits 31-29 for a script: 4 to 7 are the ViRGE/DX's own mode */
+static int          uv_8bits; /* Use only 8 fraction bits of a script's U and V */
+static int          failures;
+static int          verbose;
+
+static const struct {
+    int         chip;
+    const char *name;
+} chips[] = {
+    { S3_VIRGE,    "ViRGE"     },
+    { S3_VIRGEVX,  "ViRGE/VX"  },
+    { S3_VIRGEDX,  "ViRGE/DX"  },
+    { S3_VIRGEGX2, "ViRGE/GX2" },
+    { S3_TRIO3D2X, "Trio3D/2X" }
+};
+
+#define NUM_CHIPS   (sizeof(chips) / sizeof(chips[0]))
+#define NUM_VECTORS (sizeof(vectors) / sizeof(vectors[0]))
+
+// clang-format off
+/* Outside the tested paths. */
+void fatal(const char *fmt, ...) { abort(); }
+uint8_t i2c_gpio_get_scl(void *dev_handle) { abort(); }
+uint8_t i2c_gpio_get_sda(void *dev_handle) { abort(); }
+void i2c_gpio_set(void *dev_handle, uint8_t scl, uint8_t sda) { abort(); }
+int rom_present(const char *fn) { abort(); }
+uint8_t svga_in(uint16_t addr, void *priv) { abort(); }
+void svga_out(uint16_t addr, uint8_t val, void *priv) { abort(); }
+uint8_t svga_read_linear(uint32_t addr, void *priv) { abort(); }
+uint16_t svga_readw_linear(uint32_t addr, void *priv) { abort(); }
+uint32_t svga_readl_linear(uint32_t addr, void *priv) { abort(); }
+void svga_write_linear(uint32_t addr, uint8_t val, void *priv) { abort(); }
+void svga_writew_linear(uint32_t addr, uint16_t val, void *priv) { abort(); }
+void svga_writel_linear(uint32_t addr, uint32_t val, void *priv) { abort(); }
+void dma_bm_read(uint32_t PhysAddress, uint8_t *DataRead, uint32_t TotalSize, int TransferSize) { abort(); }
+video_input_consumer_t *video_input_consumer_attach(video_input_notify_cb_t on_change, void *priv) { abort(); }
+void video_input_consumer_detach(video_input_consumer_t *consumer) { abort(); }
+bool video_input_is_50hz(void) { abort(); }
+double video_input_field_period(bool is_50hz) { abort(); }
+void video_input_field_reset(video_input_field_t *field) { abort(); }
+bool video_input_field_next(video_input_field_t *field) { abort(); }
+bool video_input_field_yuyv_line(const video_input_field_t *field, unsigned line, uint8_t *out, unsigned width) { abort(); }
+void timer_add(pc_timer_t *timer, void (*callback)(void *priv), void *priv, int start_timer) { abort(); }
+void timer_disable(pc_timer_t *timer) { abort(); }
+void timer_on_auto(pc_timer_t *timer, double period) { abort(); }
+void io_sethandler(uint16_t base, uint16_t size, uint8_t (*inb)(uint16_t port, void *priv),
+                   uint16_t (*inw)(uint16_t port, void *priv), uint32_t (*inl)(uint16_t port, void *priv),
+                   void (*outb)(uint16_t port, uint8_t val, void *priv), void (*outw)(uint16_t port, uint16_t val, void *priv),
+                   void (*outl)(uint16_t port, uint32_t val, void *priv), void *priv) { abort(); }
+void io_removehandler(uint16_t base, uint16_t size, uint8_t (*inb)(uint16_t port, void *priv),
+                      uint16_t (*inw)(uint16_t port, void *priv), uint32_t (*inl)(uint16_t port, void *priv),
+                      void (*outb)(uint16_t port, uint8_t val, void *priv), void (*outw)(uint16_t port, uint16_t val, void *priv),
+                      void (*outl)(uint16_t port, uint32_t val, void *priv), void *priv) { abort(); }
+void mem_mapping_disable(mem_mapping_t *map) { abort(); }
+void mem_mapping_set_addr(mem_mapping_t *map, uint32_t base, uint32_t size) { abort(); }
+void mem_mapping_set_handler(mem_mapping_t *map, uint8_t (*read_b)(uint32_t addr, void *priv),
+                             uint16_t (*read_w)(uint32_t addr, void *priv), uint32_t (*read_l)(uint32_t addr, void *priv),
+                             void (*write_b)(uint32_t addr, uint8_t val, void *priv),
+                             void (*write_w)(uint32_t addr, uint16_t val, void *priv),
+                             void (*write_l)(uint32_t addr, uint32_t val, void *priv)) { abort(); }
+void mem_mapping_set_write_l_run(mem_mapping_t *map, uint32_t (*write_l_run)(uint32_t addr, const uint32_t *src, uint32_t n, void *priv)) { abort(); }
+void svga_recalctimings(svga_t *svga) { abort(); }
+void svga_set_ramdac_type(svga_t *svga, int type) { abort(); }
+int svga_vert_int_active(const svga_t *svga) { abort(); }
+void svga_vert_int_crtc_write(svga_t *svga) { abort(); }
+void svga_render_blank(svga_t *svga) { abort(); }
+void svga_render_2bpp_lowres(svga_t *svga) { abort(); }
+void svga_render_2bpp_highres(svga_t *svga) { abort(); }
+void svga_render_2bpp_s3_lowres(svga_t *svga) { abort(); }
+void svga_render_2bpp_s3_highres(svga_t *svga) { abort(); }
+void svga_render_8bpp_highres(svga_t *svga) { abort(); }
+void svga_render_15bpp_highres(svga_t *svga) { abort(); }
+void svga_render_16bpp_highres(svga_t *svga) { abort(); }
+void svga_render_24bpp_highres(svga_t *svga) { abort(); }
+void svga_render_32bpp_highres(svga_t *svga) { abort(); }
+
+/* The engine reports with events and an interrupt. Nothing waits for them here. */
+void pci_irq(uint8_t slot, uint8_t pci_int, int level, int set, uint8_t *irq_state) { }
+void thread_set_event(event_t *arg) { }
+void thread_reset_event(event_t *arg) { }
+int thread_wait_event(event_t *arg, int timeout) { abort(); }
+// clang-format on
+
+static void
+reset_engine(int chip)
+{
+    memset(&virge, 0, sizeof(virge));
+    memset(&render, 0, sizeof(render));
+    memset(vram, 0, sizeof(vram));
+    virge.chip              = chip;
+    virge.vram_mask         = VRAM_SIZE - 1;
+    virge.memory_size       = 4;
+    virge.bilinear_enabled  = 1;
+    virge.dithering_enabled = 1;
+    virge.render_threads    = 1;
+    virge.render_thread_run = 1;
+    virge.s3d_render        = &render;
+    virge.svga.vram         = vram;
+    virge.svga.changedvram  = changed;
+    virge.svga.monitor      = &monitor;
+    own_mode                = 0;
+    uv_8bits                = 0;
+}
+
+/* A doubleword write to the new MMIO window, and what the FIFO and render threads do with it. */
+static void
+write_reg(uint32_t addr, uint32_t val)
+{
+    int blocked = 0;
+
+    switch (addr) {
+        case 0xb508: /* TBU */
+            val |= (uint32_t) own_mode << 29;
+            break;
+        case 0xb51c: /* U and V */
+        case 0xb520:
+        case 0xb528:
+        case 0xb52c:
+        case 0xb534:
+        case 0xb538:
+            if (uv_8bits)
+                val &= ~0xfu;
+            if (own_mode) /* 12 to 8 fraction bits */
+                val = (uint32_t) ((int32_t) val >> 4);
+            break;
+        default:
+            break;
+    }
+
+    s3_virge_queue(&virge, addr, val, FIFO_WRITE_DWORD);
+    while (virge.fifo_read_idx != virge.fifo_write_idx) {
+        const fifo_entry_t *fifo = &virge.fifo[virge.fifo_read_idx & FIFO_MASK];
+        const uint32_t      a    = fifo->addr_type & FIFO_ADDR;
+
+        if ((a & 0xfffc) < 0x8000) {
+            uint32_t dat = fifo->val;
+
+            if (virge.s3d.cmd_set & CMD_SET_MS)
+                dat = (dat >> 24) | ((dat >> 8) & 0xff00) | ((dat << 8) & 0xff0000) | (dat << 24);
+            s3_virge_bitblt(&virge, 32, dat);
+        } else
+            s3_virge_mmio_write_fifo_l(&virge, a & 0xfffc, fifo->val);
+        virge.fifo_read_idx++;
+        s3d_lane_run(&virge, 0, &blocked);
+    }
+}
+
+/* The picture a script draws into and dumps */
+static struct {
+    uint32_t pitch;
+    uint32_t bypp;
+    uint32_t base;
+    uint32_t x0;
+    uint32_t y0;
+    uint32_t x1;
+    uint32_t y1;
+} pic;
+
+static uint32_t
+pixel_addr(uint32_t x, uint32_t y, uint32_t byte)
+{
+    return (pic.base + (y * pic.pitch) + (x * pic.bypp) + byte) & (VRAM_SIZE - 1);
+}
+
+static uint32_t
+get_pixel(uint32_t x, uint32_t y)
+{
+    uint32_t val = 0;
+
+    for (uint32_t i = 0; i < pic.bypp; i++)
+        val |= (uint32_t) vram[pixel_addr(x, y, i)] << (8 * i);
+
+    return val;
+}
+
+static void
+put_pixel(uint32_t x, uint32_t y, uint32_t val)
+{
+    for (uint32_t i = 0; i < pic.bypp; i++)
+        vram[pixel_addr(x, y, i)] = (val >> (8 * i)) & 0xff;
+}
+
+static void
+put_dword(uint32_t addr, uint32_t val)
+{
+    for (uint32_t i = 0; i < 4; i++)
+        vram[(addr + i) & (VRAM_SIZE - 1)] = (val >> (8 * i)) & 0xff;
+}
+
+/* The test pattern behind some of the measurements */
+static uint32_t
+hash(uint32_t x, uint32_t y, uint32_t seed)
+{
+    uint32_t h = (seed * 0x9e3779b1u) + (x * 0x85ebu) + (y * 0xc2b2ae35u);
+
+    h ^= h >> 13;
+    h *= 0x27d4eb2du;
+    h ^= h >> 15;
+
+    return h;
+}
+
+/* The expected rows against the picture. Prints the first difference. */
+static int
+compare(const char *exp)
+{
+    while (*exp) {
+        char          *p;
+        const uint32_t first = strtoul(exp, &p, 10);
+        const uint32_t last  = (*p == '-') ? strtoul(p + 1, &p, 10) : first;
+        uint32_t       x     = pic.x0;
+
+        p++; /* ':' */
+        while (*p != '\n') {
+            const uint32_t val   = strtoul(p, &p, 16);
+            uint32_t       count = 1;
+
+            if (*p == '*')
+                count = strtoul(p + 1, &p, 10);
+            for (; count; count--, x++) {
+                for (uint32_t y = first; y <= last; y++) {
+                    if (get_pixel(x, y) != val) {
+                        printf("    x %u y %u: %X, expected %X\n", x, y, get_pixel(x, y), val);
+                        return 0;
+                    }
+                }
+            }
+        }
+        exp = p + 1;
+    }
+
+    return 1;
+}
+
+/*
+ * geom PITCH BYTES_PER_PIXEL BASE    picture in VRAM
+ * region X0 Y0 X1 Y1                 part of it that is filled and compared
+ * fill VALUE, pat SEED               one colour, hash pattern
+ * mem ADDR VALUE...                  VRAM doublewords
+ * memfill ADDR COUNT VALUE
+ * nl REG VALUE, nlr REG VALUE...     register write, writes to consecutive registers
+ * img VALUE...                       image data
+ */
+static void
+run_script(const char *script)
+{
+    uint32_t img = 0;
+
+    while (*script) {
+        char        line[1024];
+        const char *end = strchr(script, '\n');
+        size_t      len = (size_t) (end - script);
+        uint32_t    arg[64];
+        int         n = 0;
+        char       *p;
+
+        if (len >= sizeof(line))
+            abort();
+        memcpy(line, script, len);
+        line[len] = 0;
+        script    = end + 1;
+
+        p = strchr(line, ' ');
+        if (p)
+            *p++ = 0;
+        while (p && *p) {
+            if (n == 64)
+                abort();
+            arg[n++] = strtoul(p, &p, 0);
+        }
+
+        if (!strcmp(line, "geom")) {
+            pic.pitch = arg[0];
+            pic.bypp  = arg[1];
+            pic.base  = arg[2];
+        } else if (!strcmp(line, "region")) {
+            pic.x0 = arg[0];
+            pic.y0 = arg[1];
+            pic.x1 = arg[2];
+            pic.y1 = arg[3];
+        } else if (!strcmp(line, "fill") || !strcmp(line, "pat")) {
+            for (uint32_t y = pic.y0; y <= pic.y1; y++)
+                for (uint32_t x = pic.x0; x <= pic.x1; x++)
+                    put_pixel(x, y, (line[0] == 'p') ? hash(x, y, arg[0]) : arg[0]);
+        } else if (!strcmp(line, "mem")) {
+            for (int i = 1; i < n; i++)
+                put_dword(arg[0] + (4 * (i - 1)), arg[i]);
+        } else if (!strcmp(line, "memfill")) {
+            for (uint32_t i = 0; i < arg[1]; i++)
+                put_dword(arg[0] + (4 * i), arg[2]);
+        } else if (!strcmp(line, "nl") || !strcmp(line, "nlr")) {
+            for (int i = 1; i < n; i++)
+                write_reg(arg[0] + (4 * (i - 1)), arg[i]);
+        } else if (!strcmp(line, "img")) {
+            for (int i = 0; i < n; i++, img = (img + 4) & 0x7ffc)
+                write_reg(img, arg[i]);
+        } else if (strcmp(line, "dump"))
+            abort();
+    }
+}
+
+static void
+report(const char *topic, const char *name, const char *chip, int ok)
+{
+    if (!ok)
+        failures++;
+    if (!ok || verbose)
+        printf("%s %s %s: %s\n", ok ? "ok  " : "FAIL", topic, name, chip);
+}
+
+static void
+test_vectors(void)
+{
+    for (size_t i = 0; i < NUM_VECTORS; i++) {
+        for (size_t c = 0; c < NUM_CHIPS; c++) {
+            reset_engine(chips[c].chip);
+            run_script(vectors[i].script);
+            report(vectors[i].topic, vectors[i].name, chips[c].name, compare(vectors[i].expected));
+        }
+    }
+}
+
+/* ViRGE/DX & GX booklet p. 4-4: in the own mode U and V have 8 fraction bits, not 12. The same triangle has
+   the same pixels in both modes. */
+static void
+test_own_mode_uv(void)
+{
+    static uint8_t compatible[VRAM_SIZE];
+    int            found = 0;
+
+    for (size_t i = 0; i < NUM_VECTORS; i++) {
+        if (strcmp(vectors[i].name, "n1_w1_dx"))
+            continue;
+        found = 1;
+        for (size_t c = 0; c < NUM_CHIPS; c++) {
+            if (chips[c].chip < S3_VIRGEDX)
+                continue;
+            reset_engine(chips[c].chip);
+            uv_8bits = 1;
+            run_script(vectors[i].script);
+            memcpy(compatible, vram, VRAM_SIZE);
+
+            reset_engine(chips[c].chip);
+            uv_8bits = 1;
+            own_mode = 4;
+            run_script(vectors[i].script);
+            report("own_mode", "uv_format", chips[c].name, !memcmp(compatible, vram, VRAM_SIZE));
+        }
+    }
+    if (!found)
+        report("own_mode", "uv_format", "no vector", 0);
+}
+
+/*
+ * ViRGE/DX & GX booklet p. 3-7, MMB508 bits 31-29: 100b takes the mip level from D, 101b, 110b and 111b are
+ * L0 - log2 D, L0 - 2 log2 D and L0 - 1.5 log2 D. L0 (MMB504 bits 31-22) has 5 fraction bits there and D has 19,
+ * as S3's Windows 95 driver for the ViRGE/GX2 writes them.
+ * The texture is 8 x 8 with 4 levels of one colour each, D is constant over the triangle.
+ */
+static void
+test_own_mode_log_d(void)
+{
+    static const uint16_t colour[4] = { 0x7c00, 0x03e0, 0x001f, 0x7fff };
+    static const struct {
+        int      mode;
+        uint32_t l0; /* In levels * 32 */
+        uint32_t d;
+        int      level; /* Below the largest one */
+    } cases[] = {
+        { 4, 31 * 32, 2 << 27,   2 },
+        { 5, 0,       1 << 19,   0 },
+        { 5, 64,      1 << 19,   2 },
+        { 5, 64,      2 << 19,   1 },
+        { 5, 64,      1 << 18,   3 },
+        { 6, 160,     2 << 19,   3 },
+        { 6, 160,     4 << 19,   1 },
+        { 7, 14 * 32, 256 << 19, 2 },
+        { 7, 12 * 32, 256 << 19, 0 },
+        { 7, 0,       1 << 17,   3 },
+        { 7, 0,       8 << 19,   0 },
+    };
+
+    for (size_t i = 0; i < (sizeof(cases) / sizeof(cases[0])); i++) {
+        for (size_t c = 0; c < NUM_CHIPS; c++) {
+            uint32_t addr = 0x200000;
+            char     name[32];
+            uint32_t val;
+
+            if (chips[c].chip < S3_VIRGEDX)
+                continue;
+            reset_engine(chips[c].chip);
+            /* The largest level comes first. */
+            for (int level = 0; level < 4; level++)
+                for (int t = 0; t < (64 >> (2 * level)); t++, addr += 2) {
+                    vram[addr]     = colour[level] & 0xff;
+                    vram[addr + 1] = colour[level] >> 8;
+                }
+            pic.pitch = 512;
+            pic.bypp  = 2;
+            pic.base  = 0x100000;
+
+            write_reg(0xb4d4, 0x180000);          /* Z base */
+            write_reg(0xb4d8, 0x100000);          /* Destination base */
+            write_reg(0xb4e4, 512 << 16);         /* Strides */
+            write_reg(0xb4ec, 0x200000);          /* Texture base */
+            write_reg(0xb504, cases[i].l0 << 22); /* L0, base V */
+            write_reg(0xb508, (uint32_t) cases[i].mode << 29);
+            for (uint32_t reg = 0xb50c; reg <= 0xb578; reg += 4)
+                write_reg(reg, 0);
+            write_reg(0xb514, 1 << 19);                /* W */
+            write_reg(0xb530, cases[i].d);             /* D */
+            write_reg(0xb56c, 8 << 20);                /* X end 01 */
+            write_reg(0xb578, 7);                      /* Y start */
+            write_reg(0xb57c, (1u << 31) | (8 << 16)); /* 8 lines, left to right */
+            /* 3D, unlit texture with perspective, wrapping, no Z, M1TPP, ARGB1555, 8 x 8, 16 bpp */
+            write_reg(0xb500, (1u << 31) | (6 << 27) | (1 << 26) | (3 << 24) | (2 << 5) | (3 << 8) | (1 << 2));
+
+            val = get_pixel(4, 4) & 0x7fff;
+            snprintf(name, sizeof(name), "log_d mode %d case %d", cases[i].mode, (int) i);
+            if (val != colour[cases[i].level])
+                printf("    %04X, expected %04X\n", val, colour[cases[i].level]);
+            report("own_mode", name, chips[c].name, val == colour[cases[i].level]);
+        }
+    }
+}
+
+int
+main(int argc, char **argv)
+{
+    verbose = (argc > 1) && !strcmp(argv[1], "-v");
+
+    test_vectors();
+    test_own_mode_uv();
+    test_own_mode_log_d();
+
+    if (failures)
+        printf("%d failed\n", failures);
+
+    return failures ? 1 : 0;
+}

@@ -45,6 +45,27 @@ if(BUILD_TESTING)
     endif()
     add_test(NAME S3.Accel COMMAND s3_accel_tests)
 
+    add_executable(s3_virge_tests
+        vid_s3_virge_test.c
+        vid_s3_test_stubs.c
+    )
+    target_include_directories(s3_virge_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_SOURCE_DIR}/src/cpu
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    target_compile_options(s3_virge_tests PRIVATE
+        $<$<C_COMPILER_ID:GNU,Clang,AppleClang>:-ffunction-sections;-fdata-sections>
+    )
+    target_link_options(s3_virge_tests PRIVATE
+        $<$<PLATFORM_ID:Darwin>:-Wl,-dead_strip>
+        $<$<AND:$<NOT:$<PLATFORM_ID:Darwin>>,$<C_COMPILER_ID:GNU,Clang>>:-Wl,--gc-sections>
+    )
+    if(NOT MSVC)
+        target_link_libraries(s3_virge_tests PRIVATE m)
+    endif()
+    add_test(NAME S3.Virge COMMAND s3_virge_tests)
+
     add_executable(wd90c31_tests
         wd90c31_test.cpp
         ../../src/video/vid_wd90c31.c
