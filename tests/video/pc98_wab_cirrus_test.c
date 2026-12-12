@@ -38,6 +38,7 @@ static unsigned checks, failures;
 typedef struct {
     uint8_t (*in)(uint16_t, void *);
     void (*out)(uint16_t, uint8_t, void *);
+    void (*outw)(uint16_t, uint16_t, void *);
     void *priv;
 } io_slot_t;
 static io_slot_t io_slots[0x10000];
@@ -47,10 +48,11 @@ io_sethandler(uint16_t base, uint16_t size, uint8_t (*ib)(uint16_t, void *), uin
               uint32_t (*il)(uint16_t, void *), void (*ob)(uint16_t, uint8_t, void *),
               void (*ow)(uint16_t, uint16_t, void *), void (*ol)(uint16_t, uint32_t, void *), void *priv)
 {
-    (void) iw, (void) il, (void) ow, (void) ol;
+    (void) iw, (void) il, (void) ol;
     for (uint32_t p = base; p < (uint32_t) base + size; p++) {
         io_slots[p].in   = ib;
         io_slots[p].out  = ob;
+        io_slots[p].outw = ow;
         io_slots[p].priv = priv;
     }
 }
@@ -410,6 +412,13 @@ test_iodata(void)
     CHECK(svga->crtc[0x27] == CIRRUS_ID_CLGD5434 && gd->vram_size == (2 << 20));
     CHECK(gd->pc98.io_ofs == 0 && !io_slots[0x59e1].in && !io_slots[0x42e1].in);
     CHECK(io_in(0x40e1) == 0xc2 && io_in(0x46e8) == 0x10);
+
+    /* Windows 95 ALP98.DRV checks SR06 after a single OUT DX, AX. */
+    CHECK(io_slots[0x44e0].outw && io_slots[0x4ee0].outw && io_slots[0x54e0].outw && io_slots[0x58e0].outw);
+    CHECK(!io_slots[0x40e1].outw && !io_slots[0x46e8].outw);
+    if (io_slots[0x44e0].outw)
+        io_slots[0x44e0].outw(0x44e0, 0x1206, io_slots[0x44e0].priv);
+    CHECK(io_in(0x45e0) == 0x12);
 
     /* 46E8h bit 3 is clear at reset; the F00000h window is always open. */
     enable_memory(gd, 0);
