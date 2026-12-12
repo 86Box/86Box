@@ -924,14 +924,17 @@ test_pio_write_payload(void)
 }
 
 static void
-test_sector_results(void)
+test_sector_results(uint32_t flags)
 {
-    /* PC-9821V200, drive 0. Complete the sector through the decoder callbacks. */
+    /* Replay the V200 sector boundaries directly on the shared 765. */
     static const struct {
         uint8_t cmd, head, r, eot, tc, wrong_am;
         uint8_t result[7];
     } cases[] = {
         { 0x46, 0, 18, 18, 0, 0, { 0x40, 0x80, 0, 79, 0, 18, 2 } },
+        { 0x45, 1, 18, 18, 0, 0, { 0x44, 0x80, 0, 79, 1, 18, 2 } },
+        { 0x09, 0, 18, 18, 0, 0, { 0x40, 0x80, 0, 79, 0, 18, 2 } },
+        { 0x46, 0, 18, 18, 1, 0, { 0x00, 0, 0, 80, 0, 1, 2 } },
         { 0xc6, 1, 18, 18, 0, 0, { 0x44, 0x80, 0, 79, 1, 18, 2 } },
         { 0xc6, 0, 18, 18, 1, 0, { 0x00, 0, 0, 79, 1, 1, 2 } },
         { 0xc6, 1, 18, 18, 1, 0, { 0x04, 0, 0, 80, 0, 1, 2 } },
@@ -942,8 +945,9 @@ test_sector_results(void)
     pc98_mb_t b;
     fdc_t     f;
     setup(&b, &f);
-    select_bank(&b, 1);
-    fdc_out(0x94, 0, &b);
+    f.flags = flags;
+    f.dor   = 0x1c;
+    f.stat  = 0x80;
     drives[0].empty        = 0;
     drives[0].motoron      = 1;
     drives[0].ready_spinup = 0;
@@ -951,14 +955,57 @@ test_sector_results(void)
         const uint8_t cmd[] = { cases[i].cmd, cases[i].head << 2, 79, cases[i].head,
                                 cases[i].r, 2, cases[i].eot, 0x1b, 0xff };
         uint8_t res[7] = { 0 };
-        command(&b, 1, cmd, sizeof(cmd));
+        for (unsigned j = 0; j < sizeof(cmd); j++)
+            fdc_write(0x3f5, cmd[j], &f);
+        CHECK(f.interrupt == (cases[i].cmd & 0x1f));
         f.tc = cases[i].tc;
         if (cases[i].wrong_am)
             fdc_set_wrong_am(&f);
         fdc_sector_finishread(&f);
-        CHECK(result(&b, 1, res) == 7);
+        CHECK(f.paramstogo == 7);
+        for (unsigned j = 0; j < sizeof(res); j++)
+            res[j] = fdc_read(0x3f5, &f);
         CHECK(!memcmp(res, cases[i].result, sizeof(res)));
     }
+    fifo_close(f.fifo_p);
+}
+
+static void
+test_write_underrun(uint32_t flags, int fifo)
+{
+    pc98_mb_t b;
+    fdc_t     f;
+    setup(&b, &f);
+    f.flags = flags;
+    f.dor   = 0x1c;
+    f.stat  = 0x80;
+    drives[0].empty        = 0;
+    drives[0].motoron      = 1;
+    drives[0].ready_spinup = 0;
+    if (fifo) {
+        const uint8_t configure[] = { 0x13, 0, 0, 0 }; /* One-byte threshold. */
+        for (unsigned i = 0; i < sizeof(configure); i++)
+            fdc_write(0x3f5, configure[i], &f);
+        CHECK(f.fifo);
+    }
+    const uint8_t pio_write[] = { 0x03, 0xef, 0x03, 0x45, 0, 0, 0, 1, 2, 1, 0x1b, 0xff };
+    for (unsigned i = 0; i < sizeof(pio_write); i++)
+        fdc_write(0x3f5, pio_write[i], &f);
+    CHECK(f.stat == 0x30);
+    fdc_ctrl.write_sector_ready(&f);
+    CHECK(f.stat == 0xb0);
+    fdc_write(0x3f5, 0x5a, &f);
+    CHECK(fdc_getdata(&f, 0) == 0x5a);
+    CHECK(fdc_getdata(&f, 0) == ((flags & FDC_FLAG_NSC) ? 0x5a : 0));
+    CHECK(f.stat == ((flags & FDC_FLAG_PC98) ? 0xb0 : 0x30));
+    fdc_write(0x3f5, 0xa5, &f);
+    CHECK(fdc_getdata(&f, 1) == ((flags & FDC_FLAG_PC98) ? 0xa5 : (flags & FDC_FLAG_NSC) ? 0x5a : 0));
+    fdc_sector_finishread(&f);
+    const uint8_t expected[] = { 0x40, 0x10, 0, 0, 0, 1, 2 };
+    CHECK(f.paramstogo == 7);
+    for (unsigned i = 0; i < sizeof(expected); i++)
+        CHECK(fdc_read(0x3f5, &f) == expected[i]);
+    CHECK(f.stat == 0x80);
     fifo_close(f.fifo_p);
 }
 
@@ -2027,7 +2074,13 @@ main(void)
     test_specify_dma_mode();
     test_live_route_access();
     test_pio_write_payload();
-    test_sector_results();
+    test_sector_results(FDC_FLAG_PC98 | FDC_FLAG_NEC);
+    test_sector_results(FDC_FLAG_AT);
+    test_sector_results(FDC_FLAG_AT | FDC_FLAG_NSC);
+    test_write_underrun(FDC_FLAG_PC98 | FDC_FLAG_NEC, 0);
+    test_write_underrun(FDC_FLAG_AT, 0);
+    test_write_underrun(FDC_FLAG_AT, 1);
+    test_write_underrun(FDC_FLAG_AT | FDC_FLAG_NSC, 1);
     test_busy_fifo_writes();
     test_reset_routes();
     test_reset_across_identities();
