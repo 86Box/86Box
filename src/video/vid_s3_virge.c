@@ -4320,9 +4320,8 @@ typedef struct rgba_t {
 } rgba_t;
 
 struct s3d_state_t;
-struct s3d_texture_state_t;
 
-typedef void (*s3d_tex_read_func_t)(struct s3d_state_t *state, struct s3d_texture_state_t *texture_state, rgba_t *out);
+typedef void (*s3d_tex_fetch_func_t)(const struct s3d_state_t *state, int level, int32_t u, int32_t v, int count, uint64_t *out);
 typedef void (*s3d_tex_sample_func_t)(struct s3d_state_t *state);
 typedef void (*s3d_dest_pixel_func_t)(struct s3d_state_t *state);
 
@@ -4353,9 +4352,17 @@ typedef struct s3d_state_t {
     uint32_t cmd_set;
     int      max_d;
 
-    uint16_t *texture[10];
+    uint8_t *vram;
+    uint32_t vram_mask;
+    uint32_t texture[10];    /* Address of each mip level */
+    uint32_t tex_stride[10]; /* Bytes per line of each mip level */
+    int      tex_nowrap;
 
     uint32_t tex_bdr_clr;
+
+    int      blend4;
+    uint32_t color0;
+    uint32_t color1;
 
     int32_t x1;
     int32_t x2;
@@ -4364,534 +4371,239 @@ typedef struct s3d_state_t {
 
     rgba_t dest_rgba;
 
-    s3d_tex_read_func_t   tex_read;
+    s3d_tex_fetch_func_t  tex_fetch;
     s3d_tex_sample_func_t tex_sample;
     s3d_dest_pixel_func_t dest_pixel;
 
     int pixel_count;
 } s3d_state_t;
 
-typedef struct s3d_texture_state_t {
-    int level;
-    int texture_shift;
-
-    int32_t u;
-    int32_t v;
-} s3d_texture_state_t;
-
 #define MAX(a, b) ((a) > (b) ? (a) : (b))
 #define MIN(a, b) ((a) < (b) ? (a) : (b))
 
-static void
-tex_ARGB1555(s3d_state_t *state, s3d_texture_state_t *texture_state, rgba_t *out)
-{
-    int offset = ((texture_state->u & 0x7fc0000) >> texture_state->texture_shift) +
-                 (((texture_state->v & 0x7fc0000) >> texture_state->texture_shift) << texture_state->level);
-    uint16_t val = state->texture[texture_state->level][offset];
+/* a = 0: y. a = 255: 255/256 of x and 1/256 of y. Measured on a ViRGE/VX. */
+#define S3D_BLEND(x, y, a) ((((x) * (a)) + ((y) * (256 - (a)))) >> 8)
 
-    out->r = ((val & 0x7c00) >> 7) | ((val & 0x7000) >> 12);
-    out->g = ((val & 0x03e0) >> 2) | ((val & 0x0380) >> 7);
-    out->b = ((val & 0x001f) << 3) | ((val & 0x001c) >> 2);
-    out->a = (val & 0x8000) ? 0xff : 0;
+/*
+ * Texture sampling. The rules are those of a real ViRGE/VX (compared pixel by pixel):
+ * - The nearest filter rounds U and V, and the mip level where only one is used.
+ * - The other filters are steps between two texels with 7 bits of the position: first along U, then
+ *   along V, then between two mip levels.
+ * - A flat texture has lines of DEST_SRC_STR bits 11-0 bytes (ViRGE/VX book p. 19-26). The levels of
+ *   a mipmap follow each other.
+ * - Without wrapping the texture shows only once, where the 4 wrap bits of U and V are 1000b.
+ *   Everything else has the border colour.
+ *
+ * A texel is kept in one 64-bit word, 16 bits per channel, so that a step handles all four at once.
+ */
+#define TEXEL(r, g, b, a) ((uint64_t) (r) | ((uint64_t) (g) << 16) | ((uint64_t) (b) << 32) | ((uint64_t) (a) << 48))
+
+static __inline uint64_t
+tex_lerp(uint64_t a, uint64_t b, int pos)
+{
+    return (((a * (uint64_t) (128 - pos)) + (b * (uint64_t) pos)) >> 7) & 0x00ff00ff00ff00ffULL;
 }
 
-static void
-tex_ARGB1555_nowrap(s3d_state_t *state, s3d_texture_state_t *texture_state, rgba_t *out)
+static __inline uint64_t
+tex_decode(int format, uint32_t val)
 {
-    int offset = ((texture_state->u & 0x7fc0000) >> texture_state->texture_shift) +
-                 (((texture_state->v & 0x7fc0000) >> texture_state->texture_shift) << texture_state->level);
-    uint16_t val = state->texture[texture_state->level][offset];
-
-    if (((texture_state->u | texture_state->v) & 0xf8000000) == 0xf8000000)
-        val = state->tex_bdr_clr;
-
-    out->r = ((val & 0x7c00) >> 7) | ((val & 0x7000) >> 12);
-    out->g = ((val & 0x03e0) >> 2) | ((val & 0x0380) >> 7);
-    out->b = ((val & 0x001f) << 3) | ((val & 0x001c) >> 2);
-    out->a = (val & 0x8000) ? 0xff : 0;
+    switch (format) {
+        case 0: /* ARGB8888 */
+            return TEXEL((val >> 16) & 0xff, (val >> 8) & 0xff, val & 0xff, val >> 24);
+        case 1: /* ARGB4444 */
+            return TEXEL(((val >> 8) & 0xf) * 0x11, ((val >> 4) & 0xf) * 0x11, (val & 0xf) * 0x11, ((val >> 12) & 0xf) * 0x11);
+        case 2: /* ARGB1555 */
+            return TEXEL(((val & 0x7c00) >> 7) | ((val & 0x7000) >> 12), ((val & 0x03e0) >> 2) | ((val & 0x0380) >> 7),
+                         ((val & 0x001f) << 3) | ((val & 0x001c) >> 2), (val & 0x8000) ? 0xff : 0);
+        case 3: /* Alpha4/Blend4: the position between COLOR0 and COLOR1, the colour is made after the filter */
+            return TEXEL((val & 0xf) * 0x11, 0, 0, ((val >> 4) & 0xf) * 0x11);
+        case 4: /* Blend4, low nibble */
+            return TEXEL((val & 0xf) * 0x11, 0, 0, 0xff);
+        case 5: /* Blend4, high nibble */
+            return TEXEL(((val >> 4) & 0xf) * 0x11, 0, 0, 0xff);
+        case 6: /* Palettised: the index passes through */
+            return TEXEL(0, 0, val & 0xff, 0xff);
+        default: /* YU/YV, passes through as well */
+            return TEXEL(0, (val >> 8) & 0xff, val & 0xff, 0xff);
+    }
 }
 
-static void
-tex_ARGB4444(s3d_state_t *state, s3d_texture_state_t *texture_state, rgba_t *out)
+static __inline uint64_t
+tex_load(const s3d_state_t *state, int format, uint32_t addr)
 {
-    int offset = ((texture_state->u & 0x7fc0000) >> texture_state->texture_shift) +
-                 (((texture_state->v & 0x7fc0000) >> texture_state->texture_shift) << texture_state->level);
-    uint16_t val = state->texture[texture_state->level][offset];
+    const uint8_t *p = &state->vram[addr & state->vram_mask];
 
-    out->r = ((val & 0x0f00) >> 4) | ((val & 0x0f00) >> 8);
-    out->g = (val & 0x00f0) | ((val & 0x00f0) >> 4);
-    out->b = ((val & 0x000f) << 4) | (val & 0x000f);
-    out->a = ((val & 0xf000) >> 8) | ((val & 0xf000) >> 12);
+    if (format == 0)
+        return tex_decode(format, *(const uint32_t *) p);
+    if ((format >= 3) && (format <= 6))
+        return tex_decode(format, *p);
+    return tex_decode(format, *(const uint16_t *) p);
 }
 
-static void
-tex_ARGB4444_nowrap(s3d_state_t *state, s3d_texture_state_t *texture_state, rgba_t *out)
+/* The texel at u, v (count = 1), or also its neighbours along U, V and both (count = 4). */
+static __inline void
+tex_fetch(const s3d_state_t *state, int format, int level, int32_t u, int32_t v, int count, uint64_t *out)
 {
-    int offset = ((texture_state->u & 0x7fc0000) >> texture_state->texture_shift) +
-                 (((texture_state->v & 0x7fc0000) >> texture_state->texture_shift) << texture_state->level);
-    uint16_t val = state->texture[texture_state->level][offset];
+    const int      bytes = (format == 0) ? 4 : (((format >= 3) && (format <= 6)) ? 1 : 2);
+    const int      shift = 18 + (9 - level);
+    const int32_t  u1    = u + (1 << shift);
+    const int32_t  v1    = v + (1 << shift);
+    const uint32_t x0    = ((u & 0x7fc0000) >> shift) * bytes;
+    const uint32_t x1    = ((u1 & 0x7fc0000) >> shift) * bytes;
+    const uint32_t row0  = state->texture[level] + (((v & 0x7fc0000) >> shift) * state->tex_stride[level]);
+    const uint32_t row1  = state->texture[level] + (((v1 & 0x7fc0000) >> shift) * state->tex_stride[level]);
 
-    if (((texture_state->u | texture_state->v) & 0xf8000000) == 0xf8000000)
-        val = state->tex_bdr_clr;
+    out[0] = tex_load(state, format, row0 + x0);
+    if (count == 4) {
+        out[1] = tex_load(state, format, row0 + x1);
+        out[2] = tex_load(state, format, row1 + x0);
+        out[3] = tex_load(state, format, row1 + x1);
+    }
 
-    out->r = ((val & 0x0f00) >> 4) | ((val & 0x0f00) >> 8);
-    out->g = (val & 0x00f0) | ((val & 0x00f0) >> 4);
-    out->b = ((val & 0x000f) << 4) | (val & 0x000f);
-    out->a = ((val & 0xf000) >> 8) | ((val & 0xf000) >> 12);
+    if (state->tex_nowrap) {
+        const uint64_t border = tex_decode(format, state->tex_bdr_clr);
+        const int      in_u0  = ((uint32_t) (u - (int32_t) state->tbu) >> 27) == 8;
+        const int      in_u1  = ((uint32_t) (u1 - (int32_t) state->tbu) >> 27) == 8;
+        const int      in_v0  = ((uint32_t) (v - (int32_t) state->tbv) >> 27) == 8;
+        const int      in_v1  = ((uint32_t) (v1 - (int32_t) state->tbv) >> 27) == 8;
+
+        if (!in_u0 || !in_v0)
+            out[0] = border;
+        if (count == 4) {
+            if (!in_u1 || !in_v0)
+                out[1] = border;
+            if (!in_u0 || !in_v1)
+                out[2] = border;
+            if (!in_u1 || !in_v1)
+                out[3] = border;
+        }
+    }
 }
 
-static void
-tex_ARGB8888(s3d_state_t *state, s3d_texture_state_t *texture_state, rgba_t *out)
-{
-    int offset = ((texture_state->u & 0x7fc0000) >> texture_state->texture_shift) +
-                  (((texture_state->v & 0x7fc0000) >> texture_state->texture_shift) << texture_state->level);
-    uint32_t val = ((uint32_t *)state->texture[texture_state->level])[offset];
+#define TEX_FETCH(format)                                                                                \
+    static void tex_fetch_##format(const s3d_state_t *state, int level, int32_t u, int32_t v, int count, \
+                                   uint64_t *out)                                                        \
+    {                                                                                                    \
+        if (count == 4)                                                                                  \
+            tex_fetch(state, format, level, u, v, 4, out);                                               \
+        else                                                                                             \
+            tex_fetch(state, format, level, u, v, 1, out);                                               \
+    }
 
-    out->r = (val >> 16) & 0xff;
-    out->g = (val >> 8) & 0xff;
-    out->b = val & 0xff;
-    out->a = (val >> 24) & 0xff;
+TEX_FETCH(0)
+TEX_FETCH(1)
+TEX_FETCH(2)
+TEX_FETCH(3)
+TEX_FETCH(4)
+TEX_FETCH(5)
+TEX_FETCH(6)
+TEX_FETCH(7)
+
+static const s3d_tex_fetch_func_t tex_fetchers[8] = {
+    tex_fetch_0, tex_fetch_1, tex_fetch_2, tex_fetch_3, tex_fetch_4, tex_fetch_5, tex_fetch_6, tex_fetch_7
+};
+
+static __inline uint64_t
+tex_nearest(const s3d_state_t *state, int level, int32_t u, int32_t v)
+{
+    const int32_t half = 1 << (17 + (9 - level));
+    uint64_t      texel;
+
+    state->tex_fetch(state, level, u + half, v + half, 1, &texel);
+    return texel;
 }
 
-static void
-tex_ARGB8888_nowrap(s3d_state_t *state, s3d_texture_state_t *texture_state, rgba_t *out)
+static __inline uint64_t
+tex_bilinear(const s3d_state_t *state, int level, int32_t u, int32_t v)
 {
-    int offset = ((texture_state->u & 0x7fc0000) >> texture_state->texture_shift) +
-                 (((texture_state->v & 0x7fc0000) >> texture_state->texture_shift) << texture_state->level);
-    uint32_t val = ((uint32_t *)state->texture[texture_state->level])[offset];
+    const int shift = 18 + (9 - level);
+    const int du    = (u >> (shift - 7)) & 0x7f;
+    const int dv    = (v >> (shift - 7)) & 0x7f;
+    uint64_t  texels[4];
 
-    if (((texture_state->u | texture_state->v) & 0xf8000000) == 0xf8000000)
-        val = state->tex_bdr_clr;
-
-    out->r = (val >> 16) & 0xff;
-    out->g = (val >> 8) & 0xff;
-    out->b = val & 0xff;
-    out->a = (val >> 24) & 0xff;
+    state->tex_fetch(state, level, u, v, 4, texels);
+    return tex_lerp(tex_lerp(texels[0], texels[1], du), tex_lerp(texels[2], texels[3], du), dv);
 }
 
-static void
-tex_sample_normal(s3d_state_t *state)
+/* V2TPP, for YU/YV: two texels above each other. */
+static __inline uint64_t
+tex_vertical(const s3d_state_t *state, int level, int32_t u, int32_t v)
 {
-    s3d_texture_state_t texture_state;
+    const int32_t half = 1 << (17 + (9 - level));
 
-    texture_state.level         = state->max_d;
-    texture_state.texture_shift = 18 + (9 - texture_state.level);
-    texture_state.u             = state->u + state->tbu;
-    texture_state.v             = state->v + state->tbv;
-
-    state->tex_read(state, &texture_state, &state->dest_rgba);
+    return tex_lerp(tex_nearest(state, level, u, v - half), tex_nearest(state, level, u, v + half),
+                    (v >> (18 + (9 - level) - 7)) & 0x7f);
 }
 
-static void
-tex_sample_normal_filter(s3d_state_t *state)
+/* persp_shift: 0 = no perspective correction. filter: CMD_SET bits 14-12. */
+static __inline void
+tex_sample(s3d_state_t *state, int persp_shift, int filter)
 {
-    s3d_texture_state_t texture_state;
-    int                 tex_offset;
-    rgba_t              tex_samples[4];
-    int                 du;
-    int                 dv;
-    int                 d[4];
+    int32_t  u = state->u;
+    int32_t  v = state->v;
+    uint64_t texel;
 
-    texture_state.level         = state->max_d;
-    texture_state.texture_shift = 18 + (9 - texture_state.level);
-    tex_offset                  = 1 << texture_state.texture_shift;
+    if (persp_shift) {
+        /* (1 << 46) / w. The quotient of two doubles rounds down to the same integer here: 1 << 46 is exact and
+           the rounding error is far smaller than 1 / w. */
+        const int32_t w = state->w ? (int32_t) (int64_t) (70368744177664.0 / (double) state->w) : 0;
 
-    texture_state.u = state->u + state->tbu;
-    texture_state.v = state->v + state->tbv;
-    state->tex_read(state, &texture_state, &tex_samples[0]);
-    du = (texture_state.u >> (texture_state.texture_shift - 8)) & 0xff;
-    dv = (texture_state.v >> (texture_state.texture_shift - 8)) & 0xff;
+        u = (int32_t) (((int64_t) u * (int64_t) w) >> (persp_shift + state->max_d));
+        v = (int32_t) (((int64_t) v * (int64_t) w) >> (persp_shift + state->max_d));
+    }
+    u += state->tbu;
+    v += state->tbv;
 
-    texture_state.u = state->u + state->tbu + tex_offset;
-    texture_state.v = state->v + state->tbv;
-    state->tex_read(state, &texture_state, &tex_samples[1]);
+    if (filter & 4) {
+        if (filter == 4)
+            texel = tex_nearest(state, state->max_d, u, v);
+        else if (filter == 5)
+            texel = tex_vertical(state, state->max_d, u, v);
+        else
+            texel = tex_bilinear(state, state->max_d, u, v);
+    } else {
+        /* M1TPP and M4TPP take the nearest mip level, M2TPP and M8TPP blend two. */
+        const int32_t d      = (state->d < 0) ? 0 : state->d;
+        const int     lower  = (filter & 1) ? (d >> 27) : (int) (((uint32_t) d + (1 << 26)) >> 27);
+        const int     weight = (filter & 1) ? ((d >> 20) & 0x7f) : 0;
+        const int     level  = MAX(state->max_d - lower, 0);
+        const int     next   = MAX(level - 1, 0);
 
-    texture_state.u = state->u + state->tbu;
-    texture_state.v = state->v + state->tbv + tex_offset;
-    state->tex_read(state, &texture_state, &tex_samples[2]);
+        texel = (filter & 2) ? tex_bilinear(state, level, u, v) : tex_nearest(state, level, u, v);
+        if (weight)
+            texel = tex_lerp(texel, (filter & 2) ? tex_bilinear(state, next, u, v) : tex_nearest(state, next, u, v), weight);
+    }
 
-    texture_state.u = state->u + state->tbu + tex_offset;
-    texture_state.v = state->v + state->tbv + tex_offset;
-    state->tex_read(state, &texture_state, &tex_samples[3]);
+    state->dest_rgba.a = (texel >> 48) & 0xff;
+    if (state->blend4) {
+        const int t = texel & 0xff;
 
-    d[0] = (256 - du) * (256 - dv);
-    d[1] = du * (256 - dv);
-    d[2] = (256 - du) * dv;
-    d[3] = du * dv;
-
-    state->dest_rgba.r = (tex_samples[0].r * d[0] + tex_samples[1].r * d[1] +
-                          tex_samples[2].r * d[2] + tex_samples[3].r * d[3]) >> 16;
-    state->dest_rgba.g = (tex_samples[0].g * d[0] + tex_samples[1].g * d[1] +
-                          tex_samples[2].g * d[2] + tex_samples[3].g * d[3]) >> 16;
-    state->dest_rgba.b = (tex_samples[0].b * d[0] + tex_samples[1].b * d[1] +
-                          tex_samples[2].b * d[2] + tex_samples[3].b * d[3]) >> 16;
-    state->dest_rgba.a = (tex_samples[0].a * d[0] + tex_samples[1].a * d[1] +
-                          tex_samples[2].a * d[2] + tex_samples[3].a * d[3]) >> 16;
+        state->dest_rgba.r = S3D_BLEND((state->color1 >> 16) & 0xff, (state->color0 >> 16) & 0xff, t);
+        state->dest_rgba.g = S3D_BLEND((state->color1 >> 8) & 0xff, (state->color0 >> 8) & 0xff, t);
+        state->dest_rgba.b = S3D_BLEND(state->color1 & 0xff, state->color0 & 0xff, t);
+    } else {
+        state->dest_rgba.r = texel & 0xff;
+        state->dest_rgba.g = (texel >> 16) & 0xff;
+        state->dest_rgba.b = (texel >> 32) & 0xff;
+    }
 }
 
-static void
-tex_sample_mipmap(s3d_state_t *state)
-{
-    s3d_texture_state_t texture_state;
-
-    texture_state.level = (state->d < 0) ? state->max_d : state->max_d - ((state->d >> 27) & 0xf);
-    if (texture_state.level < 0)
-        texture_state.level = 0;
-    texture_state.texture_shift = 18 + (9 - texture_state.level);
-    texture_state.u             = state->u + state->tbu;
-    texture_state.v             = state->v + state->tbv;
-
-    state->tex_read(state, &texture_state, &state->dest_rgba);
-}
-
-static void
-tex_sample_mipmap_filter(s3d_state_t *state)
-{
-    s3d_texture_state_t texture_state;
-    int                 tex_offset;
-    rgba_t              tex_samples[4];
-    int                 du;
-    int                 dv;
-    int                 d[4];
-
-    texture_state.level = (state->d < 0) ? state->max_d : state->max_d - ((state->d >> 27) & 0xf);
-    if (texture_state.level < 0)
-        texture_state.level = 0;
-    texture_state.texture_shift = 18 + (9 - texture_state.level);
-    tex_offset                  = 1 << texture_state.texture_shift;
-
-    texture_state.u = state->u + state->tbu;
-    texture_state.v = state->v + state->tbv;
-    state->tex_read(state, &texture_state, &tex_samples[0]);
-    du = (texture_state.u >> (texture_state.texture_shift - 8)) & 0xff;
-    dv = (texture_state.v >> (texture_state.texture_shift - 8)) & 0xff;
-
-    texture_state.u = state->u + state->tbu + tex_offset;
-    texture_state.v = state->v + state->tbv;
-    state->tex_read(state, &texture_state, &tex_samples[1]);
-
-    texture_state.u = state->u + state->tbu;
-    texture_state.v = state->v + state->tbv + tex_offset;
-    state->tex_read(state, &texture_state, &tex_samples[2]);
-
-    texture_state.u = state->u + state->tbu + tex_offset;
-    texture_state.v = state->v + state->tbv + tex_offset;
-    state->tex_read(state, &texture_state, &tex_samples[3]);
-
-    d[0] = (256 - du) * (256 - dv);
-    d[1] = du * (256 - dv);
-    d[2] = (256 - du) * dv;
-    d[3] = du * dv;
-
-    state->dest_rgba.r = (tex_samples[0].r * d[0] + tex_samples[1].r * d[1] +
-                          tex_samples[2].r * d[2] + tex_samples[3].r * d[3]) >> 16;
-    state->dest_rgba.g = (tex_samples[0].g * d[0] + tex_samples[1].g * d[1] +
-                          tex_samples[2].g * d[2] + tex_samples[3].g * d[3]) >> 16;
-    state->dest_rgba.b = (tex_samples[0].b * d[0] + tex_samples[1].b * d[1] +
-                          tex_samples[2].b * d[2] + tex_samples[3].b * d[3]) >> 16;
-    state->dest_rgba.a = (tex_samples[0].a * d[0] + tex_samples[1].a * d[1] +
-                          tex_samples[2].a * d[2] + tex_samples[3].a * d[3]) >> 16;
-}
-
-static void
-tex_sample_persp_normal(s3d_state_t *state)
-{
-    s3d_texture_state_t texture_state;
-    int32_t             w = 0;
-
-    if (state->w)
-        w = (int32_t) (((1ULL << 27) << 19) / (int64_t) state->w);
-
-    texture_state.level         = state->max_d;
-    texture_state.texture_shift = 18 + (9 - texture_state.level);
-    texture_state.u             = (int32_t) (((int64_t) state->u * (int64_t) w) >> (12 + state->max_d)) + state->tbu;
-    texture_state.v             = (int32_t) (((int64_t) state->v * (int64_t) w) >> (12 + state->max_d)) + state->tbv;
-
-    state->tex_read(state, &texture_state, &state->dest_rgba);
-}
-
-static void
-tex_sample_persp_normal_filter(s3d_state_t *state)
-{
-    s3d_texture_state_t texture_state;
-    int32_t             w = 0;
-    int32_t             u;
-    int32_t             v;
-    int                 tex_offset;
-    rgba_t              tex_samples[4];
-    int                 du;
-    int                 dv;
-    int                 d[4];
-
-    if (state->w)
-        w = (int32_t) (((1ULL << 27) << 19) / (int64_t) state->w);
-
-    u = (int32_t) (((int64_t) state->u * (int64_t) w) >> (12 + state->max_d)) + state->tbu;
-    v = (int32_t) (((int64_t) state->v * (int64_t) w) >> (12 + state->max_d)) + state->tbv;
-
-    texture_state.level         = state->max_d;
-    texture_state.texture_shift = 18 + (9 - texture_state.level);
-    tex_offset                  = 1 << texture_state.texture_shift;
-
-    texture_state.u = u;
-    texture_state.v = v;
-    state->tex_read(state, &texture_state, &tex_samples[0]);
-    du = (u >> (texture_state.texture_shift - 8)) & 0xff;
-    dv = (v >> (texture_state.texture_shift - 8)) & 0xff;
-
-    texture_state.u = u + tex_offset;
-    texture_state.v = v;
-    state->tex_read(state, &texture_state, &tex_samples[1]);
-
-    texture_state.u = u;
-    texture_state.v = v + tex_offset;
-    state->tex_read(state, &texture_state, &tex_samples[2]);
-
-    texture_state.u = u + tex_offset;
-    texture_state.v = v + tex_offset;
-    state->tex_read(state, &texture_state, &tex_samples[3]);
-
-    d[0] = (256 - du) * (256 - dv);
-    d[1] = du * (256 - dv);
-    d[2] = (256 - du) * dv;
-    d[3] = du * dv;
-
-    state->dest_rgba.r = (tex_samples[0].r * d[0] + tex_samples[1].r * d[1] +
-                          tex_samples[2].r * d[2] + tex_samples[3].r * d[3]) >> 16;
-    state->dest_rgba.g = (tex_samples[0].g * d[0] + tex_samples[1].g * d[1] +
-                          tex_samples[2].g * d[2] + tex_samples[3].g * d[3]) >> 16;
-    state->dest_rgba.b = (tex_samples[0].b * d[0] + tex_samples[1].b * d[1] +
-                          tex_samples[2].b * d[2] + tex_samples[3].b * d[3]) >> 16;
-    state->dest_rgba.a = (tex_samples[0].a * d[0] + tex_samples[1].a * d[1] +
-                          tex_samples[2].a * d[2] + tex_samples[3].a * d[3]) >> 16;
-}
-
-static void
-tex_sample_persp_normal_375(s3d_state_t *state)
-{
-    s3d_texture_state_t texture_state;
-    int32_t             w = 0;
-
-    if (state->w)
-        w = (int32_t) (((1ULL << 27) << 19) / (int64_t) state->w);
-
-    texture_state.level         = state->max_d;
-    texture_state.texture_shift = 18 + (9 - texture_state.level);
-    texture_state.u             = (int32_t) (((int64_t) state->u * (int64_t) w) >> (8 + state->max_d)) + state->tbu;
-    texture_state.v             = (int32_t) (((int64_t) state->v * (int64_t) w) >> (8 + state->max_d)) + state->tbv;
-
-    state->tex_read(state, &texture_state, &state->dest_rgba);
-}
-
-static void
-tex_sample_persp_normal_filter_375(s3d_state_t *state)
-{
-    s3d_texture_state_t texture_state;
-    int32_t             w = 0;
-    int32_t             u;
-    int32_t             v;
-    int                 tex_offset;
-    rgba_t              tex_samples[4];
-    int                 du;
-    int                 dv;
-    int                 d[4];
-
-    if (state->w)
-        w = (int32_t) (((1ULL << 27) << 19) / (int64_t) state->w);
-
-    u = (int32_t) (((int64_t) state->u * (int64_t) w) >> (8 + state->max_d)) + state->tbu;
-    v = (int32_t) (((int64_t) state->v * (int64_t) w) >> (8 + state->max_d)) + state->tbv;
-
-    texture_state.level         = state->max_d;
-    texture_state.texture_shift = 18 + (9 - texture_state.level);
-    tex_offset                  = 1 << texture_state.texture_shift;
-
-    texture_state.u = u;
-    texture_state.v = v;
-    state->tex_read(state, &texture_state, &tex_samples[0]);
-    du = (u >> (texture_state.texture_shift - 8)) & 0xff;
-    dv = (v >> (texture_state.texture_shift - 8)) & 0xff;
-
-    texture_state.u = u + tex_offset;
-    texture_state.v = v;
-    state->tex_read(state, &texture_state, &tex_samples[1]);
-
-    texture_state.u = u;
-    texture_state.v = v + tex_offset;
-    state->tex_read(state, &texture_state, &tex_samples[2]);
-
-    texture_state.u = u + tex_offset;
-    texture_state.v = v + tex_offset;
-    state->tex_read(state, &texture_state, &tex_samples[3]);
-
-    d[0] = (256 - du) * (256 - dv);
-    d[1] = du * (256 - dv);
-    d[2] = (256 - du) * dv;
-    d[3] = du * dv;
-
-    state->dest_rgba.r = (tex_samples[0].r * d[0] + tex_samples[1].r * d[1] +
-                          tex_samples[2].r * d[2] + tex_samples[3].r * d[3]) >> 16;
-    state->dest_rgba.g = (tex_samples[0].g * d[0] + tex_samples[1].g * d[1] +
-                          tex_samples[2].g * d[2] + tex_samples[3].g * d[3]) >> 16;
-    state->dest_rgba.b = (tex_samples[0].b * d[0] + tex_samples[1].b * d[1] +
-                          tex_samples[2].b * d[2] + tex_samples[3].b * d[3]) >> 16;
-    state->dest_rgba.a = (tex_samples[0].a * d[0] + tex_samples[1].a * d[1] +
-                          tex_samples[2].a * d[2] + tex_samples[3].a * d[3]) >> 16;
-}
-
-static void
-tex_sample_persp_mipmap(s3d_state_t *state)
-{
-    s3d_texture_state_t texture_state;
-    int32_t             w = 0;
-
-    if (state->w)
-        w = (int32_t) (((1ULL << 27) << 19) / (int64_t) state->w);
-
-    texture_state.level = (state->d < 0) ? state->max_d : state->max_d - ((state->d >> 27) & 0xf);
-    if (texture_state.level < 0)
-        texture_state.level = 0;
-    texture_state.texture_shift = 18 + (9 - texture_state.level);
-    texture_state.u             = (int32_t) (((int64_t) state->u * (int64_t) w) >> (12 + state->max_d)) + state->tbu;
-    texture_state.v             = (int32_t) (((int64_t) state->v * (int64_t) w) >> (12 + state->max_d)) + state->tbv;
-
-    state->tex_read(state, &texture_state, &state->dest_rgba);
-}
-
-static void
-tex_sample_persp_mipmap_filter(s3d_state_t *state)
-{
-    s3d_texture_state_t texture_state;
-    int32_t             w = 0;
-    int32_t             u;
-    int32_t             v;
-    int                 tex_offset;
-    rgba_t              tex_samples[4];
-    int                 du;
-    int                 dv;
-    int                 d[4];
-
-    if (state->w)
-        w = (int32_t) (((1ULL << 27) << 19) / (int64_t) state->w);
-
-    u = (int32_t) (((int64_t) state->u * (int64_t) w) >> (12 + state->max_d)) + state->tbu;
-    v = (int32_t) (((int64_t) state->v * (int64_t) w) >> (12 + state->max_d)) + state->tbv;
-
-    texture_state.level = (state->d < 0) ? state->max_d : state->max_d - ((state->d >> 27) & 0xf);
-    if (texture_state.level < 0)
-        texture_state.level = 0;
-    texture_state.texture_shift = 18 + (9 - texture_state.level);
-    tex_offset                  = 1 << texture_state.texture_shift;
-
-    texture_state.u = u;
-    texture_state.v = v;
-    state->tex_read(state, &texture_state, &tex_samples[0]);
-    du = (u >> (texture_state.texture_shift - 8)) & 0xff;
-    dv = (v >> (texture_state.texture_shift - 8)) & 0xff;
-
-    texture_state.u = u + tex_offset;
-    texture_state.v = v;
-    state->tex_read(state, &texture_state, &tex_samples[1]);
-
-    texture_state.u = u;
-    texture_state.v = v + tex_offset;
-    state->tex_read(state, &texture_state, &tex_samples[2]);
-
-    texture_state.u = u + tex_offset;
-    texture_state.v = v + tex_offset;
-    state->tex_read(state, &texture_state, &tex_samples[3]);
-
-    d[0] = (256 - du) * (256 - dv);
-    d[1] = du * (256 - dv);
-    d[2] = (256 - du) * dv;
-    d[3] = du * dv;
-
-    state->dest_rgba.r = (tex_samples[0].r * d[0] + tex_samples[1].r * d[1] +
-                          tex_samples[2].r * d[2] + tex_samples[3].r * d[3]) >> 16;
-    state->dest_rgba.g = (tex_samples[0].g * d[0] + tex_samples[1].g * d[1] +
-                          tex_samples[2].g * d[2] + tex_samples[3].g * d[3]) >> 16;
-    state->dest_rgba.b = (tex_samples[0].b * d[0] + tex_samples[1].b * d[1] +
-                          tex_samples[2].b * d[2] + tex_samples[3].b * d[3]) >> 16;
-    state->dest_rgba.a = (tex_samples[0].a * d[0] + tex_samples[1].a * d[1] +
-                          tex_samples[2].a * d[2] + tex_samples[3].a * d[3]) >> 16;
-}
-
-static void
-tex_sample_persp_mipmap_375(s3d_state_t *state)
-{
-    s3d_texture_state_t texture_state;
-    int32_t             w = 0;
-
-    if (state->w)
-        w = (int32_t) (((1ULL << 27) << 19) / (int64_t) state->w);
-
-    texture_state.level = (state->d < 0) ? state->max_d : state->max_d - ((state->d >> 27) & 0xf);
-    if (texture_state.level < 0)
-        texture_state.level = 0;
-    texture_state.texture_shift = 18 + (9 - texture_state.level);
-    texture_state.u             = (int32_t) (((int64_t) state->u * (int64_t) w) >> (8 + state->max_d)) + state->tbu;
-    texture_state.v             = (int32_t) (((int64_t) state->v * (int64_t) w) >> (8 + state->max_d)) + state->tbv;
-
-    state->tex_read(state, &texture_state, &state->dest_rgba);
-}
-
-static void
-tex_sample_persp_mipmap_filter_375(s3d_state_t *state)
-{
-    s3d_texture_state_t texture_state;
-    int32_t             w = 0;
-    int32_t             u;
-    int32_t             v;
-    int                 tex_offset;
-    rgba_t              tex_samples[4];
-    int                 du;
-    int                 dv;
-    int                 d[4];
-
-    if (state->w)
-        w = (int32_t) (((1ULL << 27) << 19) / (int64_t) state->w);
-
-    u = (int32_t) (((int64_t) state->u * (int64_t) w) >> (8 + state->max_d)) + state->tbu;
-    v = (int32_t) (((int64_t) state->v * (int64_t) w) >> (8 + state->max_d)) + state->tbv;
-
-    texture_state.level = (state->d < 0) ? state->max_d : state->max_d - ((state->d >> 27) & 0xf);
-    if (texture_state.level < 0)
-        texture_state.level = 0;
-    texture_state.texture_shift = 18 + (9 - texture_state.level);
-    tex_offset                  = 1 << texture_state.texture_shift;
-
-    texture_state.u = u;
-    texture_state.v = v;
-    state->tex_read(state, &texture_state, &tex_samples[0]);
-    du = (u >> (texture_state.texture_shift - 8)) & 0xff;
-    dv = (v >> (texture_state.texture_shift - 8)) & 0xff;
-
-    texture_state.u = u + tex_offset;
-    texture_state.v = v;
-    state->tex_read(state, &texture_state, &tex_samples[1]);
-
-    texture_state.u = u;
-    texture_state.v = v + tex_offset;
-    state->tex_read(state, &texture_state, &tex_samples[2]);
-
-    texture_state.u = u + tex_offset;
-    texture_state.v = v + tex_offset;
-    state->tex_read(state, &texture_state, &tex_samples[3]);
-
-    d[0] = (256 - du) * (256 - dv);
-    d[1] = du * (256 - dv);
-    d[2] = (256 - du) * dv;
-    d[3] = du * dv;
-
-    state->dest_rgba.r = (tex_samples[0].r * d[0] + tex_samples[1].r * d[1] +
-                          tex_samples[2].r * d[2] + tex_samples[3].r * d[3]) >> 16;
-    state->dest_rgba.g = (tex_samples[0].g * d[0] + tex_samples[1].g * d[1] +
-                          tex_samples[2].g * d[2] + tex_samples[3].g * d[3]) >> 16;
-    state->dest_rgba.b = (tex_samples[0].b * d[0] + tex_samples[1].b * d[1] +
-                          tex_samples[2].b * d[2] + tex_samples[3].b * d[3]) >> 16;
-    state->dest_rgba.a = (tex_samples[0].a * d[0] + tex_samples[1].a * d[1] +
-                          tex_samples[2].a * d[2] + tex_samples[3].a * d[3]) >> 16;
-}
+#define TEX_SAMPLERS(name, persp_shift)                                                             \
+    static void tex_sample_##name##_0(s3d_state_t *state) { tex_sample(state, persp_shift, 0); }    \
+    static void tex_sample_##name##_1(s3d_state_t *state) { tex_sample(state, persp_shift, 1); }    \
+    static void tex_sample_##name##_2(s3d_state_t *state) { tex_sample(state, persp_shift, 2); }    \
+    static void tex_sample_##name##_3(s3d_state_t *state) { tex_sample(state, persp_shift, 3); }    \
+    static void tex_sample_##name##_4(s3d_state_t *state) { tex_sample(state, persp_shift, 4); }    \
+    static void tex_sample_##name##_5(s3d_state_t *state) { tex_sample(state, persp_shift, 5); }    \
+    static void tex_sample_##name##_6(s3d_state_t *state) { tex_sample(state, persp_shift, 6); }    \
+    static const s3d_tex_sample_func_t tex_samplers_##name[8] = {                                   \
+        tex_sample_##name##_0, tex_sample_##name##_1, tex_sample_##name##_2, tex_sample_##name##_3, \
+        tex_sample_##name##_4, tex_sample_##name##_5, tex_sample_##name##_6, tex_sample_##name##_6  \
+    };
+
+TEX_SAMPLERS(flat, 0)
+TEX_SAMPLERS(persp, 12)
+TEX_SAMPLERS(persp_375, 8)
 
 #define CLAMP(x)                      \
     do {                              \
@@ -5378,7 +5090,7 @@ s3d_triangle_footprint(virge_t *virge, const s3d_t *s3d_tri, s3d_footprint_t *fp
     if (fp->textured) {
         const int max_d       = (s3d_tri->cmd_set >> 8) & 15;
         const int format      = (s3d_tri->cmd_set >> 5) & 7;
-        const int texel_bytes = (format == 0) ? 4 : 2; /* What tex_read() fetches. */
+        const int texel_bytes = (format == 0) ? 4 : (((format >= 3) && (format <= 6)) ? 1 : 2);
         uint64_t  level_start = s3d_tri->tex_base;
 
         if (max_d > 9)
@@ -5394,6 +5106,8 @@ s3d_triangle_footprint(virge_t *virge, const s3d_t *s3d_tri, s3d_footprint_t *fp
                 fp->tex_end = level_start + (texels * texel_bytes);
             level_start += (texels * tex_size[format]) / 2;
         }
+        if (s3d_tri->cmd_set & (1 << 14)) /* Flat texture */
+            fp->tex_end = fp->tex_start + ((uint64_t) s3d_tri->tex_str << max_d) + ((uint64_t) texel_bytes << max_d);
 
         if (fp->tex_end > ((uint64_t) virge->vram_mask + 1))
             return 0;
@@ -5613,6 +5327,14 @@ s3_virge_triangle(virge_t *virge, s3d_t *s3d_tri, int render_lane, int render_la
 
     state.tex_bdr_clr = s3d_tri->tex_bdr_clr;
 
+    state.vram       = virge->svga.vram;
+    state.vram_mask  = virge->vram_mask;
+    state.tex_nowrap = !(s3d_tri->cmd_set & CMD_SET_TWE);
+    state.tex_fetch  = tex_fetchers[(s3d_tri->cmd_set >> 5) & 7];
+    state.blend4     = (((s3d_tri->cmd_set >> 5) & 7) >= 3) && (((s3d_tri->cmd_set >> 5) & 7) <= 5);
+    state.color0     = s3d_tri->color0;
+    state.color1     = s3d_tri->color1;
+
     state.cmd_set = s3d_tri->cmd_set;
 
     state.base_u = s3d_tri->tus;
@@ -5627,7 +5349,9 @@ s3_virge_triangle(virge_t *virge, s3d_t *s3d_tri, int render_lane, int render_la
 
     tex_base = s3d_tri->tex_base;
     for (c = 9; c >= 0; c--) {
-        state.texture[c] = (uint16_t *) &virge->svga.vram[tex_base];
+        state.texture[c]    = tex_base;
+        state.tex_stride[c] = (s3d_tri->cmd_set & (1 << 14)) ? s3d_tri->tex_str :
+                                                               ((tex_size[(s3d_tri->cmd_set >> 5) & 7] << c) >> 1);
         if (c <= state.max_d)
             tex_base += ((1 << (c * 2)) * tex_size[(s3d_tri->cmd_set >> 5) & 7]) / 2;
     }
@@ -5660,70 +5384,17 @@ s3_virge_triangle(virge_t *virge, s3d_t *s3d_tri, int render_lane, int render_la
             return;
     }
 
-    switch (((s3d_tri->cmd_set >> 12) & 7) | ((s3d_tri->cmd_set & (1 << 29)) ? 8 : 0)) {
-        case 0:
-        case 1:
-            state.tex_sample = tex_sample_mipmap;
-            break;
-        case 2:
-        case 3:
-            state.tex_sample = virge->bilinear_enabled ? tex_sample_mipmap_filter : tex_sample_mipmap;
-            break;
-        case 4:
-        case 5:
-            state.tex_sample = tex_sample_normal;
-            break;
-        case 6:
-        case 7:
-            state.tex_sample = virge->bilinear_enabled ? tex_sample_normal_filter : tex_sample_normal;
-            break;
-        case (0 | 8):
-        case (1 | 8):
-            if ((virge->chip == S3_VIRGEDX) || (virge->chip >= S3_VIRGEGX2))
-                state.tex_sample = tex_sample_persp_mipmap_375;
-            else
-                state.tex_sample = tex_sample_persp_mipmap;
-            break;
-        case (2 | 8):
-        case (3 | 8):
-            if ((virge->chip == S3_VIRGEDX) || (virge->chip >= S3_VIRGEGX2))
-                state.tex_sample = virge->bilinear_enabled ? tex_sample_persp_mipmap_filter_375 :
-                                                             tex_sample_persp_mipmap_375;
-            else
-                state.tex_sample = virge->bilinear_enabled ? tex_sample_persp_mipmap_filter :
-                                                             tex_sample_persp_mipmap;
-            break;
-        case (4 | 8):
-        case (5 | 8):
-            if ((virge->chip == S3_VIRGEDX) || (virge->chip >= S3_VIRGEGX2))
-                state.tex_sample = tex_sample_persp_normal_375;
-            else
-                state.tex_sample = tex_sample_persp_normal;
-            break;
-        case (6 | 8):
-        case (7 | 8):
-            if ((virge->chip == S3_VIRGEDX) || (virge->chip >= S3_VIRGEGX2))
-                state.tex_sample = virge->bilinear_enabled ? tex_sample_persp_normal_filter_375 :
-                                                             tex_sample_persp_normal_375;
-            else
-                state.tex_sample = virge->bilinear_enabled ? tex_sample_persp_normal_filter :
-                                                             tex_sample_persp_normal;
-            break;
-    }
+    {
+        int filter = (s3d_tri->cmd_set >> 12) & 7;
 
-    switch ((s3d_tri->cmd_set >> 5) & 7) {
-        case 0:
-            state.tex_read = (s3d_tri->cmd_set & CMD_SET_TWE) ? tex_ARGB8888 : tex_ARGB8888_nowrap;
-            break;
-        case 1:
-            state.tex_read = (s3d_tri->cmd_set & CMD_SET_TWE) ? tex_ARGB4444 : tex_ARGB4444_nowrap;
-            break;
-        case 2:
-            state.tex_read = (s3d_tri->cmd_set & CMD_SET_TWE) ? tex_ARGB1555 : tex_ARGB1555_nowrap;
-            break;
-        default:
-            state.tex_read = (s3d_tri->cmd_set & CMD_SET_TWE) ? tex_ARGB1555 : tex_ARGB1555_nowrap;
-            break;
+        if (!virge->bilinear_enabled)
+            filter &= ~2;
+        if (!(s3d_tri->cmd_set & (1 << 29)))
+            state.tex_sample = tex_samplers_flat[filter];
+        else if (virge->chip >= S3_VIRGEDX)
+            state.tex_sample = tex_samplers_persp_375[filter];
+        else
+            state.tex_sample = tex_samplers_persp[filter];
     }
 
     state.y  = s3d_tri->tys;
