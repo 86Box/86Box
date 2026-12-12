@@ -1918,6 +1918,9 @@ msgstr "5 МГц"
 msgid "Monitor in sleep mode"
 msgstr "Монітор у сплячому режимі"
 
+msgid "No signal"
+msgstr ""
+
 msgid "GLSL shaders"
 msgstr "Шейдери GLSL"
 

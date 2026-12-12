@@ -1855,6 +1855,9 @@ msgstr ""
 msgid "Monitor in sleep mode"
 msgstr "Moniteur en mode veille"
 
+msgid "No signal"
+msgstr ""
+
 msgid "GLSL shaders"
 msgstr "Shaders GLSL"
 

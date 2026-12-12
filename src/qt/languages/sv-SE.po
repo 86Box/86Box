@@ -1855,6 +1855,9 @@ msgstr "5 MHz"
 msgid "Monitor in sleep mode"
 msgstr "Skärm i viloläge"
 
+msgid "No signal"
+msgstr ""
+
 msgid "GLSL shaders"
 msgstr "GLSL-shaders"
 
