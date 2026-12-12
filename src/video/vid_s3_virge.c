@@ -5002,6 +5002,7 @@ tri(virge_t *virge, s3d_t *s3d_tri, s3d_state_t *state, int yc, int32_t dx1, int
     int      use_z   = !(s3d_tri->cmd_set & CMD_SET_ZB_MODE);
     int      y_count = yc;
     int      bpp     = (s3d_tri->cmd_set >> 2) & 7;
+    uint32_t dzdx    = (uint32_t) s3d_tri->TdZdX << 1; /* S16.15 like the start value, z counts in 16.16 */
     uint32_t dest_offset;
     uint32_t z_offset;
 
@@ -5058,12 +5059,10 @@ tri(virge_t *virge, s3d_t *s3d_tri, s3d_state_t *state, int yc, int32_t dx1, int
         if (x != xe && ((x_dir > 0 && x < xe) || (x_dir < 0 && x > xe))) {
             uint32_t dest_addr;
             uint32_t z_addr;
-            int      dx        = (x_dir > 0) ? ((31 - ((state->x1 - 1) >> 15)) & 0x1f) : (((state->x1 - 1) >> 15) & 0x1f);
+            /* Distance from the edge to the first pixel, in 1/32 pixel */
+            int      dx        = (x_dir > 0) ? ((x << 5) - (state->x1 >> 15)) : ((state->x1 >> 15) - (x << 5));
             int      x_offset  = x_dir * (bpp + 1);
             int      xz_offset = x_dir << 1;
-
-            if (x_dir > 0)
-                dx += 1;
 
             state->r = state->base_r + ((s3d_tri->TdRdX * dx) >> 5);
             state->g = state->base_g + ((s3d_tri->TdGdX * dx) >> 5);
@@ -5073,7 +5072,7 @@ tri(virge_t *virge, s3d_t *s3d_tri, s3d_state_t *state, int yc, int32_t dx1, int
             state->v = state->base_v + ((s3d_tri->TdVdX * dx) >> 5);
             state->w = state->base_w + ((s3d_tri->TdWdX * dx) >> 5);
             state->d = state->base_d + ((s3d_tri->TdDdX * dx) >> 5);
-            z += ((s3d_tri->TdZdX * dx) >> 5);
+            z += (uint32_t) (((int64_t) s3d_tri->TdZdX * dx) >> 4);
 
             if (s3d_tri->cmd_set & CMD_SET_HC) {
                 if (x_dir > 0) {
@@ -5086,7 +5085,7 @@ tri(virge_t *virge, s3d_t *s3d_tri, s3d_state_t *state, int yc, int32_t dx1, int
                     if (x < s3d_tri->clip_l) {
                         int diff_x = s3d_tri->clip_l - x;
 
-                        z += (s3d_tri->TdZdX * diff_x);
+                        z += (dzdx * diff_x);
                         state->u += (s3d_tri->TdUdX * diff_x);
                         state->v += (s3d_tri->TdVdX * diff_x);
                         state->r += (s3d_tri->TdRdX * diff_x);
@@ -5108,7 +5107,7 @@ tri(virge_t *virge, s3d_t *s3d_tri, s3d_state_t *state, int yc, int32_t dx1, int
                     if (x > s3d_tri->clip_r) {
                         int diff_x = x - s3d_tri->clip_r;
 
-                        z += (s3d_tri->TdZdX * diff_x);
+                        z += (dzdx * diff_x);
                         state->u += (s3d_tri->TdUdX * diff_x);
                         state->v += (s3d_tri->TdVdX * diff_x);
                         state->r += (s3d_tri->TdRdX * diff_x);
@@ -5200,7 +5199,7 @@ tri(virge_t *virge, s3d_t *s3d_tri, s3d_state_t *state, int yc, int32_t dx1, int
                         Z_WRITE(z_addr, src_z);
                 }
 
-                z += s3d_tri->TdZdX;
+                z += dzdx;
                 state->u += s3d_tri->TdUdX;
                 state->v += s3d_tri->TdVdX;
                 state->r += s3d_tri->TdRdX;
