@@ -37,6 +37,7 @@ extern "C" {
 #include <86box/86box.h>
 #include <86box/device.h>
 #include <86box/video.h>
+#include <86box/vid_pc98_wab.h>
 // #include <86box/vid_xga_device.h>
 #include <86box/machine.h>
 #include <86box/plat.h>
@@ -743,6 +744,22 @@ VMManagerSystem::setupVars()
         display_table[VMManager::Display::Name::Video].append(tr("IBM PS/55 Display Adapter Graphics").prepend(VMManagerDetailSection::sectionSeparator));
     if (video_config.contains("powervr") && (video_config["powervr"].toInt() != 0))
         display_table[VMManager::Display::Name::Video].append(tr("PowerVR PCX1/PCX2 Graphics").prepend(VMManagerDetailSection::sectionSeparator));
+
+    // PC-98 WAB
+    if (video_config.contains("pc98_wab") && (video_config["pc98_wab"].toInt() != 0)) {
+        char temp[512];
+        device_get_name(&pc98_wab_device, 0, temp);
+        auto wab_config = getCategory(QString(temp));
+        int  wab_model  = PC98_WAB_B3;
+        if (!wab_config["model"].isEmpty())
+            wab_model = wab_config["model"].toInt();
+
+        for (const device_config_t *cfg = pc98_wab_device.config; cfg->type != CONFIG_END; ++cfg)
+            if (!strcmp("model", cfg->name))
+                for (auto *sel = cfg->selection; (sel != nullptr) && (sel->description != nullptr) && (strlen(sel->description) > 0); ++sel)
+                    if (sel->value == wab_model)
+                        display_table[VMManager::Display::Name::Video].append(tr(sel->description).prepend(VMManagerDetailSection::sectionSeparator));
+    }
 
     // Voodoo
     QString voodoo_name = "";
