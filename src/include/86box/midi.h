@@ -80,6 +80,7 @@ extern void midi_raw_out_rt_byte(uint8_t val);
 extern void midi_raw_out_thru_rt_byte(uint8_t val);
 extern void midi_raw_out_byte(uint8_t val);
 extern void midi_clear_buffer(void);
+extern int  midi_out_ready(void);
 extern void midi_poll(void);
 extern void midi_reset(void);
 

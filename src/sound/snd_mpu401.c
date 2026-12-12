@@ -355,6 +355,9 @@ MPU401_ReadStatus(mpu_t *mpu)
         ret |= STATUS_INPUT_NOT_READY;
     if (mpu->tx_ready_cb && !mpu->tx_ready_cb(mpu->tx_priv))
         ret |= STATUS_OUTPUT_NOT_READY;
+    /* In UART mode the bytes go out at the MIDI wire rate; let polling drivers wait for the FIFO. */
+    if (!mpu->tx_cb && (!mpu->intelligent || (mpu->mode == M_UART)) && !midi_out_ready())
+        ret |= STATUS_OUTPUT_NOT_READY;
 
     return ret;
 }
