@@ -2653,6 +2653,128 @@ test_trapezoid(void)
         }
 }
 
+/* An edge of a Bresenham parameter trapezoid with the books' parameters for the line from (x1, y1) to
+   (x2, y2): the X of its last pixel on each line, and the lines it reaches (last[] = -1 elsewhere). */
+static void
+trapezoid_bres_model(int x1, int y1, int x2, int y2, int last[80], int *last_y)
+{
+    int dx  = x2 - x1;
+    int dy  = y2 - y1;
+    int max = MAX(abs(dx), abs(dy));
+    int min = MIN(abs(dx), abs(dy));
+    int e   = 2 * min - max - (dx < 0);
+
+    for (int y = 0; y < 80; y++)
+        last[y] = -1;
+    last[y1] = x1;
+    for (int k = 0; k < max - 1; k++) { /* MAJ_AXIS_PCNT = MAX - 1 steps */
+        if (abs(dy) > abs(dx)) {
+            y1++;
+            if (e >= 0)
+                x1 += (dx < 0) ? -1 : 1;
+        } else {
+            x1 += (dx < 0) ? -1 : 1;
+            if (e >= 0)
+                y1++;
+        }
+        e += (e >= 0) ? 2 * (min - max) : 2 * min;
+        last[y1] = x1;
+    }
+    *last_y = y1;
+}
+
+static void
+trapezoid_bres_edge_w(uint16_t port_x, uint16_t port_y, uint16_t port_dia, uint16_t port_ax, uint16_t port_err,
+                      uint16_t port_maj, int x1, int y1, int x2, int y2)
+{
+    int dx  = x2 - x1;
+    int dy  = y2 - y1;
+    int max = MAX(abs(dx), abs(dy));
+    int min = MIN(abs(dx), abs(dy));
+
+    port_w(port_x, x1);
+    port_w(port_y, y1);
+    port_w(port_maj, max - 1);
+    port_w(port_dia, (2 * (min - max)) & 0x3fff);
+    port_w(port_ax, 2 * min);
+    port_w(port_err, (2 * min - max - (dx < 0)) & 0x3fff);
+}
+
+/* Bresenham parameter trapezoid fill (CMD type 5: Vision868 and Vision968 5.4.3.16, Trio32/64 13.3.3.16) as a
+   real Vision968 draws it with the books' parameters: each edge takes MAJ_AXIS_PCNT steps with the error
+   term and step constants it is given, edge 1 in the direction of CMD bits 7-5, edge 2 in that of CMD2;
+   each line edge 1 reaches but its last one is filled between the last pixels of the two edges, when they
+   differ, the edges in either order; an edge that has used up its steps stays where it is. Type 13 tiles
+   the pattern at PAT_X/PAT_Y into the same pixels. (Edge 2 has as many steps as edge 1 or fewer here: when
+   it still had steps left at the end, the real chip drew edge 2 of the next ones differently.) */
+static void
+test_trapezoid_bres(void)
+{
+    static const int shapes[][4][2] = {
+        { { 45, 16 }, { 28, 60 }, { 70, 16 },  { 92, 60 } }, /* the books' kind */
+        { { 60, 14 }, { 28, 64 }, { 60, 14 },  { 92, 64 } }, /* point on top */
+        { { 70, 16 }, { 92, 60 }, { 45, 16 },  { 28, 60 } }, /* edge 1 on the right */
+        { { 30, 30 }, { 2, 40 },  { 50, 30 },  { 76, 40 } }, /* X major */
+        { { 80, 16 }, { 30, 60 }, { 110, 16 }, { 60, 60 } }, /* both going -X, X major */
+        { { 45, 16 }, { 28, 60 }, { 70, 16 },  { 80, 40 } }  /* edge 2 shorter */
+    };
+    uint32_t old = 0x5a5a5a5a & depth_mask();
+    int      hits[80][120];
+
+    for (size_t s = 0; s < sizeof(shapes) / sizeof(shapes[0]); s++)
+        for (int m = 0; m < 3; m++) {
+            const int (*p)[2] = shapes[s];
+            int left[80];
+            int right[80];
+            int y_end1;
+            int y_end2;
+            int bad = 0;
+            int d1  = 0x80 | ((abs(p[1][1] - p[0][1]) > abs(p[1][0] - p[0][0])) ? 0x40 : 0) | ((p[1][0] >= p[0][0]) ? 0x20 : 0);
+            int d2  = 0x80 | ((abs(p[3][1] - p[2][1]) > abs(p[3][0] - p[2][0])) ? 0x40 : 0) | ((p[3][0] >= p[2][0]) ? 0x20 : 0);
+            int x2  = -1;
+
+            trapezoid_bres_model(p[0][0], p[0][1], p[1][0], p[1][1], left, &y_end1);
+            trapezoid_bres_model(p[2][0], p[2][1], p[3][0], p[3][1], right, &y_end2);
+            memset(hits, 0, sizeof(hits));
+            for (int y = p[0][1]; y < y_end1; y++) {
+                int lo;
+                int hi;
+
+                if (right[y] >= 0)
+                    x2 = right[y];
+                lo = MIN(left[y], x2);
+                hi = MAX(left[y], x2);
+                for (int x = lo; (x <= hi) && (lo < hi); x++)
+                    hits[y][x]++;
+            }
+            if (m == 2)
+                blt_source(POLY_PAT_X, POLY_PAT_Y, 8, 8);
+            else
+                memset(vram, 0x5a, sizeof(vram));
+            port_w(0xbee8, 0xa000);
+            port_w(0xbae8, (m == 2) ? 0x0067 : (m ? 0x0025 : 0x0027));
+            color_w(0xa6e8, color());
+            port_w(0xeaea, POLY_PAT_X);
+            port_w(0xeae8, POLY_PAT_Y);
+            trapezoid_bres_edge_w(0x86e8, 0x82e8, 0x8ee8, 0x8ae8, 0x92e8, 0x96e8, p[0][0], p[0][1], p[1][0], p[1][1]);
+            trapezoid_bres_edge_w(0x86ea, 0x82ea, 0x8eea, 0x8aea, 0x92ea, 0x96ea, p[2][0], p[2][1], p[3][0], p[3][1]);
+            port_w(0x9aea, d2);
+            port_w(0x9ae8, ((m == 2) ? 0xa811 : 0xa011) | d1);
+            for (int y = 0; y < 80; y++)
+                for (int x = 0; x < 120; x++) {
+                    uint32_t want = old;
+
+                    if (hits[y][x] && (m == 2))
+                        want = blt_pixel(POLY_PAT_X + (x & 7), POLY_PAT_Y + (y & 7));
+                    else if (hits[y][x])
+                        want = m ? (old ^ (color() & depth_mask())) : (color() & depth_mask());
+                    if ((pix(x, y) != want) && !bad++)
+                        check(0, "shape %d, %s: pixel (%d, %d) is %X, not %X", (int) s,
+                              (m == 2) ? "pattern" : (m ? "XOR" : "NEW"), x, y, pix(x, y), want);
+                }
+        }
+}
+
 int
 main(int argc, char **argv)
 {
@@ -2703,6 +2825,7 @@ main(int argc, char **argv)
     run("polygon", test_polygon, C_TRIO64 | C_868 | C_968);
     run("polygon_pattern", test_polygon_pattern, C_TRIO64 | C_868 | C_968);
     run("trapezoid", test_trapezoid, C_TRIO64 | C_868 | C_968);
+    run("trapezoid_bres", test_trapezoid_bres, C_TRIO64 | C_868 | C_968);
 
     if (verbose)
         print_matrix();
