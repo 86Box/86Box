@@ -1,6 +1,9 @@
 #ifndef EMU_SOUND_MIDI_H
 #define EMU_SOUND_MIDI_H
 
+#include <86box/timer.h>
+
+#define MIDI_BYTE_US 320 /* 8N1 at 31,250 baud */
 #define SYSEX_SIZE 8192
 
 #define RENDER_RATE                100
@@ -53,6 +56,7 @@ typedef struct midi_in_handler_t {
 } midi_in_handler_t;
 
 typedef struct midi_t {
+    unsigned int   generation;
     uint8_t        midi_rt_buf[8];
     uint8_t        midi_cmd_buf[8];
     uint8_t        midi_status;
@@ -80,7 +84,32 @@ extern void midi_in_close(void);
 extern void midi_raw_out_rt_byte(uint8_t val);
 extern void midi_raw_out_thru_rt_byte(uint8_t val);
 extern void midi_raw_out_byte(uint8_t val);
-extern int  midi_out_ready(void);
+extern void midi_stream_write(midi_t *stream, uint8_t val);
+
+/* One serial transmitter per port. Count includes the byte on the wire.
+   The device supplies storage for ports with larger FIFOs. */
+typedef struct midi_tx_t {
+    pc_timer_t   timer;
+    midi_t       stream;
+    uint8_t      data[17];
+    uint8_t     *fifo;
+    unsigned int size;
+    unsigned int head;
+    unsigned int count;
+    void       (*complete)(void *priv);
+    void        *priv;
+} midi_tx_t;
+
+extern void midi_tx_init(midi_tx_t *tx, uint8_t *fifo, unsigned int size, void (*complete)(void *), void *priv);
+extern void midi_tx_reset(midi_tx_t *tx);
+extern void midi_tx_write(midi_tx_t *tx, uint8_t val);
+
+static __inline int
+midi_tx_ready(const midi_tx_t *tx)
+{
+    return tx->count < tx->size;
+}
+
 extern void midi_clear_buffer(void);
 extern void midi_poll(void);
 extern void midi_reset(void);
