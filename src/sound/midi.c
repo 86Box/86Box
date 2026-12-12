@@ -218,9 +218,20 @@ midi_out_gap_left(void)
     return cycles << 32;
 }
 
+/* TEMPORARY trace: guest time in microseconds. */
+static double
+midi_trace_now_us(void)
+{
+    return (double) tsc * 4294967296.0 / (double) TIMER_USEC;
+}
+
 static void
 midi_out_dispatch(midi_out_entry_t *e)
 {
+    pclog("MIDITRACE out  t=%.0fus depth=%u %s len=%u %02x %02x %02x\n", midi_trace_now_us(),
+          midi_out_queue_count, e->sysex ? "SYSEX" : "MSG  ", e->sysex ? e->len : 0,
+          e->sysex ? e->sysex[0] : e->msg[0], e->sysex ? e->sysex[(e->len > 5) ? 5 : 0] : e->msg[1],
+          e->sysex ? e->sysex[(e->len > 7) ? 7 : 0] : e->msg[2]);
     if (e->sysex) {
         if (midi_out->m_out_device->play_sysex)
             midi_out->m_out_device->play_sysex(e->sysex, e->len);
@@ -270,6 +281,11 @@ midi_out_submit(const uint8_t *msg, unsigned int msg_len, const uint8_t *sysex, 
         memcpy(tmp.msg, msg, msg_len);
     tmp.pace_us = pace_us;
     tmp.gap_us  = gap_us;
+
+    pclog("MIDITRACE in   t=%.0fus depth=%u %s len=%u pace=%.0fus gap=%.0fus %02x %02x %02x\n", midi_trace_now_us(),
+          midi_out_queue_count, sysex ? "SYSEX" : "MSG  ", sysex ? sysex_len : msg_len, pace_us, gap_us,
+          sysex ? sysex[0] : msg[0], sysex ? sysex[(sysex_len > 5) ? 5 : 0] : (msg_len > 1 ? msg[1] : 0),
+          sysex ? sysex[(sysex_len > 7) ? 7 : 0] : (msg_len > 2 ? msg[2] : 0));
 
     /* A SysEx arriving inside the previous SysEx's gap has to wait for it. */
     if (sysex && !timer_is_enabled(&midi_out_timer) && !midi_out_queue_count && ((wait = midi_out_gap_left()) != 0))
