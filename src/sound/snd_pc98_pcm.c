@@ -360,7 +360,7 @@ pc98_pcm_speed_changed(void *priv)
 }
 
 const device_t pc98_pcm_internal_device = {
-    .name          = "NEC PC-98 built-in PCM (CS4231)",
+    .name          = "NEC PC-98 PCM (CS4231)",
     .internal_name = "pc98_pcm_internal",
     .flags         = DEVICE_ONBOARD | DEVICE_CBUS,
     .local         = 0,

@@ -1764,11 +1764,8 @@ msgstr "VS ANSI-symbolen (Plamo Linux)"
 msgid "Initialize memory switch on boot (SW3)"
 msgstr "Geheugenschakelaar initialiseren bij opstarten (SW3)"
 
-msgid "Onboard 26K sound (SW7)"
-msgstr "Ingebouwde 26K-audio (SW7)"
-
-msgid "Onboard: %1"
-msgstr "Ingebouwd: %1"
+msgid "Onboard FM sound (SW7)"
+msgstr "Ingebouwde FM-audio (SW7)"
 
 msgid "Floppy port switching (SW3-1)"
 msgstr "Diskettepoortomschakeling (SW3-1)"

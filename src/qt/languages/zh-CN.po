@@ -1734,6 +1734,9 @@ msgstr "US ANSI 符号 (Plamo Linux)"
 msgid "Initialize memory switch on boot (SW3)"
 msgstr "启动时初始化内存开关 (SW3)"
 
+msgid "Onboard FM sound (SW7)"
+msgstr "板载 FM 音源 (SW7)"
+
 msgid "Onboard 26K sound (SW7)"
 msgstr "板载 26K 声卡 (SW7)"
 
