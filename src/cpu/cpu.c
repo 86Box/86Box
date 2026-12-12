@@ -531,6 +531,25 @@ cpu_get_family(const char *internal_name)
     return NULL;
 }
 
+static int
+cpu_is_486_upgrade(const cpu_family_t *cpu_family, const CPU *cpu_s)
+{
+    const char *family   = cpu_family->internal_name;
+    const int   intel_sx = !strcmp(family, "i486sx") && cpu_s->cpu_type == CPU_i486SX;
+    const int   intel_dx = (!strcmp(family, "i486dx") || !strcmp(family, "i486dx2")) && cpu_s->cpu_type == CPU_i486DX;
+    /* Intel DX4 uses the SL-enhanced core in the catalogue. Admit
+       that requested family, but not the other enhanced families. */
+    const int      intel_dx4        = !strcmp(family, "idx4") && cpu_s->cpu_type == CPU_i486DX_SLENH;
+    const int      amd_sx           = !strcmp(family, "am486sx") && cpu_s->cpu_type == CPU_Am486SX;
+    const int      amd_dx           = (!strcmp(family, "am486dx") || !strcmp(family, "am486dx2") || !strcmp(family, "am486dx4")) && cpu_s->cpu_type == CPU_Am486DX;
+    const double   expected_multi   = (intel_dx4 || !strcmp(family, "am486dx4")) ? 3.0
+                                    : (!strcmp(family, "i486dx2") || !strcmp(family, "am486dx2")) ? 2.0
+                                                                                                  : 1.0;
+    const uint32_t expected_package = !strcmp(family, "am486dx4") ? CPU_PKG_SOCKET3 : CPU_PKG_SOCKET1;
+
+    return (intel_sx || intel_dx || intel_dx4 || amd_sx || amd_dx) && (cpu_family->package & expected_package) && cpu_s->multi == expected_multi && cpu_s->rspeed >= 16000000 && cpu_s->rspeed <= 100000000;
+}
+
 uint8_t
 cpu_is_eligible(const cpu_family_t *cpu_family, int cpu, int machine)
 {
@@ -543,9 +562,11 @@ cpu_is_eligible(const cpu_family_t *cpu_family, int cpu, int machine)
 
     /* Native PC-98 choices stay bounded even under full override. The VX's
        firmware patch explicitly enables selected CPU upgrades. Read the
-       prospective machine's section: Settings may not have saved it yet. */
+       prospective machine's section: Settings may not have saved it yet.
+       The DA keeps the 486 upgrade gate but takes its 386-class list from
+       the machine table, so 386SX/SLC never appears. */
     const int allow_override = !(machine_s->bus_flags & MACHINE_PC98);
-    if ((machine_s->init == machine_pc9801vx_init) || (machine_s->init == machine_pc9801da_init)) {
+    if (machine_s->init == machine_pc9801vx_init) {
         const device_t *cfg_device = machine_get_device(machine);
         const int       upgraded   = cfg_device && config_get_int(cfg_device->name, "skip_timer_checks", 0);
         if (cpu_s->cpu_type <= CPU_286) {
@@ -574,6 +595,16 @@ cpu_is_eligible(const cpu_family_t *cpu_family, int cpu, int machine)
             if (upgraded)
                 return 1;
         }
+    }
+
+    if (machine_s->init == machine_pc9801da_init) {
+        const device_t *cfg_device = machine_get_device(machine);
+        const int       upgraded   = cfg_device && config_get_int(cfg_device->name, "skip_timer_checks", 0);
+
+        /* Keep the DA's 486 upgrade path gated by the same option as before;
+           386SX and SX-package upgrades are excluded by the machine table. */
+        if (upgraded && cpu_is_486_upgrade(cpu_family, cpu_s))
+            return 1;
     }
 
     if (machine_s->init == machine_pc9801bx4_init) {
