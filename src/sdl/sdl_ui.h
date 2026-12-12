@@ -47,6 +47,17 @@ extern void sdl_ui_present(void);
  * thread. */
 extern void sdl_ui_set_speed(int percent);
 
+/* The texts the status bar shows as its message, after the device icons;
+ * see ui_sb_set_text(), ui_sb_bugui() and ui_sb_mt32lcd(). NULL or "" clears
+ * one. Any thread. */
+typedef enum {
+    SDL_UI_TEXT_STATUS,
+    SDL_UI_TEXT_BUGUI,
+    SDL_UI_TEXT_MT32LCD,
+    SDL_UI_TEXT_COUNT
+} sdl_ui_text_t;
+extern void sdl_ui_set_text(sdl_ui_text_t which, const char *str);
+
 /* Ask for the UI to be drawn again even if no guest frame comes. Any thread. */
 extern void sdl_ui_request_redraw(void);
 
