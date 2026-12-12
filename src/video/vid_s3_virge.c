@@ -151,7 +151,10 @@ typedef struct s3d_t {
     uint32_t z_str;
 
     uint32_t tex_base;
+    uint32_t tex_str;
     uint32_t tex_bdr_clr;
+    uint32_t color0;
+    uint32_t color1;
     uint32_t tbv;
     uint32_t tbu;
     int32_t  TdVdX;
@@ -2262,56 +2265,92 @@ s3_virge_mmio_write_fifo_l(virge_t *virge, uint32_t addr, uint32_t val)
             }
             break;
 
+        /* A register used by several drawing commands is one register with an address per command, also
+           between the 2D and the 3D commands (ViRGE and ViRGE/VX books p. 19-1). */
         case 0xa4d4:
         case 0xa8d4:
         case 0xacd4:
-            virge->s3d.src_base = val & ((virge->memory_size == 8) ? (val & 0x7ffff8) : (val & 0x3ffff8));
+        case 0xb0d4:
+        case 0xb4d4:
+            virge->s3d.src_base   = val & ((virge->memory_size == 8) ? (val & 0x7ffff8) : (val & 0x3ffff8));
+            virge->s3d_tri.z_base = virge->s3d.src_base;
             break;
         case 0xa4d8:
         case 0xa8d8:
         case 0xacd8:
-            virge->s3d.dest_base = val & ((virge->memory_size == 8) ? (val & 0x7ffff8) : (val & 0x3ffff8));
+        case 0xb0d8:
+        case 0xb4d8:
+            virge->s3d.dest_base     = val & ((virge->memory_size == 8) ? (val & 0x7ffff8) : (val & 0x3ffff8));
+            virge->s3d_tri.dest_base = virge->s3d.dest_base;
             break;
         case 0xa4dc:
         case 0xa8dc:
         case 0xacdc:
-            virge->s3d.clip_l = (val >> 16) & 0x7ff;
-            virge->s3d.clip_r = val & 0x7ff;
+        case 0xb0dc:
+        case 0xb4dc:
+            virge->s3d.clip_l     = (val >> 16) & 0x7ff;
+            virge->s3d.clip_r     = val & 0x7ff;
+            virge->s3d_tri.clip_l = virge->s3d.clip_l;
+            virge->s3d_tri.clip_r = virge->s3d.clip_r;
             break;
         case 0xa4e0:
         case 0xa8e0:
         case 0xace0:
-            virge->s3d.clip_t = (val >> 16) & 0x7ff;
-            virge->s3d.clip_b = val & 0x7ff;
+        case 0xb0e0:
+        case 0xb4e0:
+            virge->s3d.clip_t     = (val >> 16) & 0x7ff;
+            virge->s3d.clip_b     = val & 0x7ff;
+            virge->s3d_tri.clip_t = virge->s3d.clip_t;
+            virge->s3d_tri.clip_b = virge->s3d.clip_b;
             break;
         case 0xa4e4:
         case 0xa8e4:
         case 0xace4:
-            virge->s3d.dest_str = (val >> 16) & 0xff8;
-            virge->s3d.src_str  = val & 0xff8;
+        case 0xb0e4:
+        case 0xb4e4:
+            virge->s3d.dest_str     = (val >> 16) & 0xff8;
+            virge->s3d.src_str      = val & 0xff8;
+            virge->s3d_tri.dest_str = virge->s3d.dest_str;
+            virge->s3d_tri.tex_str  = virge->s3d.src_str;
             break;
         case 0xa4e8:
         case 0xace8:
+        case 0xb0e8:
+        case 0xb4e8:
             virge->s3d.mono_pat_0 = val;
+            virge->s3d_tri.z_str  = val & 0xff8;
             break;
         case 0xa4ec:
         case 0xacec:
-            virge->s3d.mono_pat_1 = val;
+        case 0xb4ec:
+            virge->s3d.mono_pat_1   = val;
+            virge->s3d_tri.tex_base = val & ((virge->memory_size == 8) ? (val & 0x7ffff8) : (val & 0x3ffff8));
             break;
         case 0xa4f0:
         case 0xacf0:
-            virge->s3d.pat_bg_clr = val;
+        case 0xb4f0:
+            virge->s3d.pat_bg_clr      = val;
+            virge->s3d_tri.tex_bdr_clr = val & 0xffffff;
             break;
         case 0xa4f4:
         case 0xa8f4:
         case 0xacf4:
+        case 0xb0f4:
+        case 0xb4f4:
             virge->s3d.pat_fg_clr = val;
+            virge->s3d_tri.fog_b  = val & 0xff;
+            virge->s3d_tri.fog_g  = (val >> 8) & 0xff;
+            virge->s3d_tri.fog_r  = (val >> 16) & 0xff;
             break;
         case 0xa4f8:
+        case 0xb4f8:
             virge->s3d.src_bg_clr = val;
+            virge->s3d_tri.color0 = val & 0xffffff;
             break;
         case 0xa4fc:
+        case 0xb4fc:
             virge->s3d.src_fg_clr = val;
+            virge->s3d_tri.color1 = val & 0xffffff;
             break;
         case 0xa500:
         case 0xa900:
@@ -2375,45 +2414,6 @@ s3_virge_mmio_write_fifo_l(virge_t *virge, uint32_t addr, uint32_t val)
                 s3_virge_bitblt(virge, -1, 0);
             break;
 
-        case 0xb0d4:
-        case 0xb4d4:
-            virge->s3d_tri.z_base = val & ((virge->memory_size == 8) ? (val & 0x7ffff8) : (val & 0x3ffff8));
-            break;
-        case 0xb0d8:
-        case 0xb4d8:
-            virge->s3d_tri.dest_base = val & ((virge->memory_size == 8) ? (val & 0x7ffff8) : (val & 0x3ffff8));
-            break;
-        case 0xb0dc:
-        case 0xb4dc:
-            virge->s3d_tri.clip_l = (val >> 16) & 0x7ff;
-            virge->s3d_tri.clip_r = val & 0x7ff;
-            break;
-        case 0xb0e0:
-        case 0xb4e0:
-            virge->s3d_tri.clip_t = (val >> 16) & 0x7ff;
-            virge->s3d_tri.clip_b = val & 0x7ff;
-            break;
-        case 0xb0e4:
-        case 0xb4e4:
-            virge->s3d_tri.dest_str = (val >> 16) & 0xff8;
-            virge->s3d.src_str      = val & 0xff8;
-            break;
-        case 0xb0e8:
-        case 0xb4e8:
-            virge->s3d_tri.z_str = val & 0xff8;
-            break;
-        case 0xb4ec:
-            virge->s3d_tri.tex_base = val & ((virge->memory_size == 8) ? (val & 0x7ffff8) : (val & 0x3ffff8));
-            break;
-        case 0xb4f0:
-            virge->s3d_tri.tex_bdr_clr = val & 0xffffff;
-            break;
-        case 0xb0f4:
-        case 0xb4f4:
-            virge->s3d_tri.fog_b = val & 0xff;
-            virge->s3d_tri.fog_g = (val >> 8) & 0xff;
-            virge->s3d_tri.fog_r = (val >> 16) & 0xff;
-            break;
         case 0xb100:
         case 0xb500:
             virge->s3d_tri.cmd_set = val;
