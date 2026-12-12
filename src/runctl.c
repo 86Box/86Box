@@ -296,8 +296,12 @@ change_locked(change_t c)
     step_fast = new_step_fast;
     atomic_store_explicit(&mode, new_mode, memory_order_relaxed);
     atomic_store_explicit(&fast_forwarding, (new_user_mode == RUN_MODE_FAST) && !new_step_fast, memory_order_relaxed);
-    if (visible)
+    if (visible) {
         epoch++;
+        /* A speed window based here, before the next quantum, mustn't span
+           the time the machine wasn't running. */
+        host_us = host_now_us();
+    }
     write_end();
 
     if (was_running && !will_run)
@@ -760,19 +764,36 @@ static atomic_int   speed = -1;
 static run_status_t speed_base; /* only touched by runctl_speed_update()'s caller */
 static int          speed_base_valid;
 
+/* Window lengths in ticks: the first value comes after one, so the counter
+   appears soon after launch; later ones average over about a second. Half a
+   tick of slack, as a window's ends are quantum ends, a little before the
+   ticks that sampled them. */
+#define SPEED_FIRST_TICKS  1
+#define SPEED_WINDOW_TICKS (1000 / RUNCTL_SPEED_TICK_MS)
+#define SPEED_TICKS_US(n)  ((uint64_t) ((n) * RUNCTL_SPEED_TICK_MS - RUNCTL_SPEED_TICK_MS / 2) * 1000)
+
 void
 runctl_speed_update(void)
 {
     run_status_t now;
-    int          pct = -1;
 
     runctl_status(&now);
-    if (speed_base_valid)
-        pct = runctl_speed_between(&speed_base, &now);
-    speed_base       = now;
-    speed_base_valid = 1;
 
-    /* Paused, held, just resumed or switched modes: keep the last value. */
+    /* Paused, held, just resumed or switched modes: start a new window and
+       keep the last value. */
+    if (!speed_base_valid || (speed_base.state != RUN_RUNNING) || (now.state != RUN_RUNNING) ||
+        (speed_base.epoch != now.epoch)) {
+        speed_base       = now;
+        speed_base_valid = 1;
+        return;
+    }
+
+    const int ticks = (atomic_load_explicit(&speed, memory_order_relaxed) < 0) ? SPEED_FIRST_TICKS : SPEED_WINDOW_TICKS;
+    if (now.host_us < (speed_base.host_us + SPEED_TICKS_US(ticks)))
+        return;
+
+    int pct    = runctl_speed_between(&speed_base, &now);
+    speed_base = now;
     if (pct < 0)
         return;
 
