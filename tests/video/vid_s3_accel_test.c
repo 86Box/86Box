@@ -2577,6 +2577,82 @@ test_polygon_pattern(void)
     }
 }
 
+/* 4-point trapezoid fill (CMD type 4: Vision868 and Vision968 5.4.3.14, Trio32/64 13.3.3.14) as a real
+   Vision968 draws it: one step of a polygon fill (see test_polygon) with edge 1 from CUR_X/CUR_Y to
+   DESTX/DESTY and edge 2 from CUR_X2 to DESTX2 on the same two lines (CUR_Y2 and DESTY2 aren't used),
+   but the edges can come in either order: each line from CUR_Y down to the one above DESTY is filled
+   between the last pixels the two edges draw on it, when they differ. Type 12 tiles the pattern at
+   PAT_X/PAT_Y into the same pixels. */
+static void
+test_trapezoid(void)
+{
+    static const int shapes[][4][2] = {
+        { { 45, 16 }, { 28, 60 }, { 70, 16 }, { 92, 60 } }, /* the books' kind */
+        { { 60, 14 }, { 28, 64 }, { 60, 14 }, { 92, 64 } }, /* point on top */
+        { { 30, 16 }, { 90, 64 }, { 90, 16 }, { 30, 64 } }, /* edges crossing */
+        { { 70, 16 }, { 92, 60 }, { 45, 16 }, { 28, 60 } }, /* edge 1 on the right */
+        { { 56, 12 }, { 52, 68 }, { 60, 12 }, { 67, 68 } }, /* steep */
+        { { 24, 34 }, { 50, 40 }, { 90, 34 }, { 96, 40 } }  /* shallow */
+    };
+    uint32_t old = 0x5a5a5a5a & depth_mask();
+    int      hits[80][120];
+
+    for (size_t s = 0; s < sizeof(shapes) / sizeof(shapes[0]); s++)
+        for (int m = 0; m < 3; m++) {
+            const int (*p)[2] = shapes[s];
+            poly_edge_t e1    = {
+                2, { { p[0][0], p[0][1] }, { p[1][0], p[1][1] } }
+            };
+            poly_edge_t e2 = {
+                2, { { p[2][0], p[0][1] }, { p[3][0], p[1][1] } }
+            };
+            int left[80];
+            int right[80];
+            int bad = 0;
+
+            polygon_edge_ends(&e1, left);
+            polygon_edge_ends(&e2, right);
+            memset(hits, 0, sizeof(hits));
+            for (int y = p[0][1]; y < p[1][1]; y++) {
+                int lo = MIN(left[y], right[y]);
+                int hi = MAX(left[y], right[y]);
+
+                for (int x = lo; (x <= hi) && (lo < hi); x++)
+                    hits[y][x]++;
+            }
+            if (m == 2)
+                blt_source(POLY_PAT_X, POLY_PAT_Y, 8, 8);
+            else
+                memset(vram, 0x5a, sizeof(vram));
+            port_w(0xbee8, 0xa000);
+            port_w(0xbae8, (m == 2) ? 0x0067 : (m ? 0x0025 : 0x0027));
+            color_w(0xa6e8, color());
+            port_w(0xeaea, POLY_PAT_X);
+            port_w(0xeae8, POLY_PAT_Y);
+            port_w(0x86e8, p[0][0]);
+            port_w(0x82e8, p[0][1]);
+            port_w(0x8ee8, p[1][0]);
+            port_w(0x8ae8, p[1][1]);
+            port_w(0x86ea, p[2][0]);
+            port_w(0x82ea, 0); /* not used */
+            port_w(0x8eea, p[3][0]);
+            port_w(0x8aea, 0);
+            port_w(0x9ae8, (m == 2) ? 0x8811 : 0x8011);
+            for (int y = 0; y < 80; y++)
+                for (int x = 0; x < 120; x++) {
+                    uint32_t want = old;
+
+                    if (hits[y][x] && (m == 2))
+                        want = blt_pixel(POLY_PAT_X + (x & 7), POLY_PAT_Y + (y & 7));
+                    else if (hits[y][x])
+                        want = m ? (old ^ (color() & depth_mask())) : (color() & depth_mask());
+                    if ((pix(x, y) != want) && !bad++)
+                        check(0, "shape %d, %s: pixel (%d, %d) is %X, not %X", (int) s,
+                              (m == 2) ? "pattern" : (m ? "XOR" : "NEW"), x, y, pix(x, y), want);
+                }
+        }
+}
+
 int
 main(int argc, char **argv)
 {
@@ -2626,6 +2702,7 @@ main(int argc, char **argv)
     run("polyline", test_polyline, C_TRIO64 | C_868 | C_968);
     run("polygon", test_polygon, C_TRIO64 | C_868 | C_968);
     run("polygon_pattern", test_polygon_pattern, C_TRIO64 | C_868 | C_968);
+    run("trapezoid", test_trapezoid, C_TRIO64 | C_868 | C_968);
 
     if (verbose)
         print_matrix();
