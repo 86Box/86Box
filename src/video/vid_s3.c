@@ -364,8 +364,14 @@ typedef struct s3_t {
         int poly_cy, poly_cy2;
         int poly_line_cx;
         int point_1_updated, point_2_updated;
-        int poly_dx1, poly_dx2;
         int poly_x;
+
+        /* The two polygon edges, each stepped as a Bresenham line from its start to its end point. */
+        struct {
+            int x, y;
+            int err, adx, ady, sx, ymaj, left;
+            int end_x, end_y;
+        } poly_edge[2];
 
         uint32_t dat_buf;
         int      dat_count;
@@ -7800,43 +7806,120 @@ s3_accel_read_l(uint32_t addr, void *priv)
     return temp;
 }
 
+/* Polygon fills (Vision968 5.4.3.12/13): the chip steps each edge like a polyline segment (the
+   Bresenham parameters the books give software for a line, the error term 1 lower if X goes right) and
+   fills each row from the last pixel the left edge draws on it to the last pixel the right edge draws on
+   it, if that is further right. A command fills down to the first end point either edge reaches,
+   without its row; software then gives that edge its next end point. Measured on a real Vision968. */
+static void
+polygon_edge_start(s3_t *s3, int e, int x1, int y1, int x2, int y2)
+{
+    int adx = ABS(x2 - x1);
+    int ady = ABS(y2 - y1);
+
+    s3->accel.poly_edge[e].x     = x1;
+    s3->accel.poly_edge[e].y     = y1;
+    s3->accel.poly_edge[e].adx   = adx;
+    s3->accel.poly_edge[e].ady   = ady;
+    s3->accel.poly_edge[e].sx    = (x2 < x1) ? -1 : 1;
+    s3->accel.poly_edge[e].ymaj  = (ady > adx);
+    s3->accel.poly_edge[e].err   = 2 * MIN(adx, ady) - MAX(adx, ady) - (x2 > x1);
+    s3->accel.poly_edge[e].left  = MAX(adx, ady);
+    s3->accel.poly_edge[e].end_x = x2;
+    s3->accel.poly_edge[e].end_y = y2;
+}
+
+/* The X of the last pixel edge `e` draws on its current row; leaves the edge on that pixel. */
+static int
+polygon_edge_row_end(s3_t *s3, int e)
+{
+    if (!s3->accel.poly_edge[e].ymaj) {
+        while (s3->accel.poly_edge[e].left && (s3->accel.poly_edge[e].err < 0)) {
+            s3->accel.poly_edge[e].x += s3->accel.poly_edge[e].sx;
+            s3->accel.poly_edge[e].err += 2 * s3->accel.poly_edge[e].ady;
+            s3->accel.poly_edge[e].left--;
+        }
+    }
+    return s3->accel.poly_edge[e].x;
+}
+
+/* Step edge `e` to its first pixel on the next row. */
+static void
+polygon_edge_down(s3_t *s3, int e)
+{
+    if (!s3->accel.poly_edge[e].left)
+        return;
+
+    s3->accel.poly_edge[e].y++;
+    if (s3->accel.poly_edge[e].ymaj) {
+        if (s3->accel.poly_edge[e].err >= 0) {
+            s3->accel.poly_edge[e].x += s3->accel.poly_edge[e].sx;
+            s3->accel.poly_edge[e].err += 2 * (s3->accel.poly_edge[e].adx - s3->accel.poly_edge[e].ady);
+        } else
+            s3->accel.poly_edge[e].err += 2 * s3->accel.poly_edge[e].adx;
+    } else {
+        s3->accel.poly_edge[e].x += s3->accel.poly_edge[e].sx;
+        s3->accel.poly_edge[e].err += 2 * (s3->accel.poly_edge[e].ady - s3->accel.poly_edge[e].adx);
+    }
+    s3->accel.poly_edge[e].left--;
+}
+
+/* An edge whose end point was written since the last command starts there from its start point
+   (CUR_X/CUR_Y or CUR_X2/CUR_Y2, or the end point the edge reached last). */
 static void
 polygon_setup(s3_t *s3)
 {
     if (s3->accel.point_1_updated) {
-        int start_x = s3->accel.poly_cx;
-        int start_y = s3->accel.poly_cy;
-        int end_x   = s3->accel.destx_distp << 20;
-        int end_y   = s3->accel.desty_axstp;
-
-        if (end_y - start_y)
-            s3->accel.poly_dx1 = (end_x - start_x) / (end_y - start_y);
-        else
-            s3->accel.poly_dx1 = 0;
-
+        polygon_edge_start(s3, 0, s3->accel.poly_cx >> 20, s3->accel.poly_cy,
+                           s3->accel.destx_distp & 0xfff, s3->accel.desty_axstp & 0xfff);
         s3->accel.point_1_updated = 0;
-
-        if (end_y == s3->accel.poly_cy) {
-            s3->accel.poly_cx = end_x;
-            s3->accel.poly_x  = end_x >> 20;
-        }
     }
     if (s3->accel.point_2_updated) {
-        int start_x = s3->accel.poly_cx2;
-        int start_y = s3->accel.poly_cy2;
-        int end_x   = s3->accel.x2 << 20;
-        int end_y   = s3->accel.desty_axstp2;
-
-        if (end_y - start_y)
-            s3->accel.poly_dx2 = (end_x - start_x) / (end_y - start_y);
-        else
-            s3->accel.poly_dx2 = 0;
-
+        polygon_edge_start(s3, 1, s3->accel.poly_cx2 >> 20, s3->accel.poly_cy2,
+                           s3->accel.x2 & 0xfff, s3->accel.desty_axstp2 & 0xfff);
         s3->accel.point_2_updated = 0;
-
-        if (end_y == s3->accel.poly_cy)
-            s3->accel.poly_cx2 = end_x;
     }
+}
+
+/* The next row of a polygon command: sets poly_cy, poly_x (left end) and *width (0: nothing on
+   this row). Returns 0 once an edge has reached its end point's row. */
+static int
+polygon_row(s3_t *s3, int *width)
+{
+    int xl;
+    int xr;
+
+    if ((s3->accel.poly_edge[0].y >= s3->accel.poly_edge[0].end_y) || (s3->accel.poly_edge[1].y >= s3->accel.poly_edge[1].end_y))
+        return 0;
+
+    xl                = polygon_edge_row_end(s3, 0);
+    xr                = polygon_edge_row_end(s3, 1);
+    s3->accel.poly_cy = s3->accel.poly_edge[0].y;
+    s3->accel.poly_x  = xl;
+    *width            = (xl < xr) ? (xr - xl + 1) : 0;
+    return 1;
+}
+
+/* After a polygon command: the position registers follow the edges, and an edge that reached its
+   end point starts its next segment there. */
+static void
+polygon_end(s3_t *s3)
+{
+    for (int e = 0; e < 2; e++) {
+        if (s3->accel.poly_edge[e].y >= s3->accel.poly_edge[e].end_y) {
+            if (e) {
+                s3->accel.poly_cx2 = s3->accel.poly_edge[e].end_x << 20;
+                s3->accel.poly_cy2 = s3->accel.poly_edge[e].end_y;
+            } else {
+                s3->accel.poly_cx = s3->accel.poly_edge[e].end_x << 20;
+                s3->accel.poly_cy = s3->accel.poly_edge[e].end_y;
+            }
+        }
+    }
+    s3->accel.cur_x  = s3->accel.poly_edge[0].x & 0xfff;
+    s3->accel.cur_y  = s3->accel.poly_edge[0].y & 0xfff;
+    s3->accel.cur_x2 = s3->accel.poly_edge[1].x & 0xfff;
+    s3->accel.cur_y2 = s3->accel.poly_edge[1].y & 0xfff;
 }
 
 #define READ(addr, dat)                                                 \
@@ -9715,8 +9798,7 @@ s3_accel_start(int count, int cpu_input, uint32_t mix_dat, uint32_t cpu_data, vo
 
         case 3: /*Polygon Fill Solid (Vision868/968 and Trio64 only)*/
             {
-                int end_y1;
-                int end_y2;
+                int x_count;
 
                 if (s3->chip != S3_TRIO64 && s3->chip != S3_VISION968 && s3->chip != S3_VISION868)
                     break;
@@ -9726,12 +9808,8 @@ s3_accel_start(int count, int cpu_input, uint32_t mix_dat, uint32_t cpu_data, vo
                 if ((s3->accel.cmd & 0x100) && !cpu_input)
                     return; /*Wait for data from CPU*/
 
-                end_y1 = s3->accel.desty_axstp;
-                end_y2 = s3->accel.desty_axstp2;
-
-                while ((s3->accel.poly_cy < end_y1) && (s3->accel.poly_cy2 < end_y2)) {
-                    int y       = s3->accel.poly_cy;
-                    int x_count = ABS((s3->accel.poly_cx2 >> 20) - s3->accel.poly_x) + 1;
+                while (polygon_row(s3, &x_count)) {
+                    int y = s3->accel.poly_cy;
 
                     s3->accel.dest = dstbase + (y * s3->width * x_mul);
 
@@ -9786,27 +9864,17 @@ s3_accel_start(int count, int cpu_input, uint32_t mix_dat, uint32_t cpu_data, vo
                         else
                             cpu_dat >>= 16;
 
-                        if (s3->accel.poly_x < (s3->accel.poly_cx2 >> 20))
-                            s3->accel.poly_x++;
-                        else
-                            s3->accel.poly_x--;
+                        s3->accel.poly_x++;
                     }
 
-                    s3->accel.poly_cx += s3->accel.poly_dx1;
-                    s3->accel.poly_cx2 += s3->accel.poly_dx2;
-                    s3->accel.poly_x = s3->accel.poly_cx >> 20;
-
-                    s3->accel.poly_cy++;
-                    s3->accel.poly_cy2++;
+                    polygon_edge_down(s3, 0);
+                    polygon_edge_down(s3, 1);
 
                     if (!count)
                         break;
                 }
 
-                s3->accel.cur_x  = s3->accel.poly_cx & 0xfff;
-                s3->accel.cur_y  = s3->accel.poly_cy & 0xfff;
-                s3->accel.cur_x2 = s3->accel.poly_cx2 & 0xfff;
-                s3->accel.cur_y2 = s3->accel.poly_cy2 & 0xfff;
+                polygon_end(s3);
             }
             break;
 
@@ -10201,8 +10269,7 @@ s3_accel_start(int count, int cpu_input, uint32_t mix_dat, uint32_t cpu_data, vo
 
         case 11: /*Polygon Fill Pattern (Vision868/968 and Trio64 only)*/
             {
-                int end_y1;
-                int end_y2;
+                int x_count;
 
                 if ((s3->chip != S3_TRIO64) && (s3->chip != S3_VISION968) && (s3->chip != S3_VISION868))
                     break;
@@ -10212,12 +10279,8 @@ s3_accel_start(int count, int cpu_input, uint32_t mix_dat, uint32_t cpu_data, vo
                 if ((s3->accel.cmd & 0x100) && !cpu_input)
                     return; /*Wait for data from CPU*/
 
-                end_y1 = s3->accel.desty_axstp;
-                end_y2 = s3->accel.desty_axstp2;
-
-                while ((s3->accel.poly_cy < end_y1) && (s3->accel.poly_cy2 < end_y2)) {
-                    int y       = s3->accel.poly_cy;
-                    int x_count = ABS((s3->accel.poly_cx2 >> 20) - s3->accel.poly_x) + 1;
+                while (polygon_row(s3, &x_count)) {
+                    int y = s3->accel.poly_cy;
 
                     s3->accel.src  = srcbase + s3->accel.pattern + ((y & 7) * s3->width * x_mul);
                     s3->accel.dest = dstbase + (y * s3->width * x_mul);
@@ -10285,27 +10348,17 @@ s3_accel_start(int count, int cpu_input, uint32_t mix_dat, uint32_t cpu_data, vo
                         mix_dat <<= 1;
                         mix_dat |= 1;
 
-                        if (s3->accel.poly_x < (s3->accel.poly_cx2 >> 20))
-                            s3->accel.poly_x++;
-                        else
-                            s3->accel.poly_x--;
+                        s3->accel.poly_x++;
                     }
 
-                    s3->accel.poly_cx += s3->accel.poly_dx1;
-                    s3->accel.poly_cx2 += s3->accel.poly_dx2;
-                    s3->accel.poly_x = s3->accel.poly_cx >> 20;
-
-                    s3->accel.poly_cy++;
-                    s3->accel.poly_cy2++;
+                    polygon_edge_down(s3, 0);
+                    polygon_edge_down(s3, 1);
 
                     if (!count)
                         break;
                 }
 
-                s3->accel.cur_x  = s3->accel.poly_cx & 0xfff;
-                s3->accel.cur_y  = s3->accel.poly_cy & 0xfff;
-                s3->accel.cur_x2 = s3->accel.poly_cx2 & 0xfff;
-                s3->accel.cur_y2 = s3->accel.poly_cy & 0xfff;
+                polygon_end(s3);
             }
             break;
 
