@@ -393,6 +393,10 @@ typedef struct virge_t {
         int pri_y;
         int pri_w;
         int pri_h;
+        int pri_off; /* The primary stream's window is outside the picture */
+        int org_x;   /* Stream coordinates of the first displayed pixel */
+        int org_y;
+        int disp_w; /* Displayed width - 1 */
         int sec_x;
         int sec_y;
         int sec_w;
@@ -1288,12 +1292,31 @@ s3_virge_recalctimings(svga_t *svga)
             else
                 svga->memaddr_latch = virge->streams.pri_fb0 >> 2;
 
-            svga->hdisp = virge->streams.pri_w + 1;
-            if (virge->streams.pri_h < svga->dispend)
-                svga->dispend = virge->streams.pri_h;
+            const int pri_format = (virge->streams.pri_ctrl >> 24) & 0x7;
+            int       crtc_w     = svga->hdisp;
 
-            svga->overlay.x = virge->streams.sec_x - virge->streams.pri_x;
-            svga->overlay.y = virge->streams.sec_y - virge->streams.pri_y;
+            /* The CRTC counts two clocks for a 15/16 bpp pixel there. */
+            if ((virge->chip != S3_VIRGEVX) && ((pri_format == 3) || (pri_format == 5)))
+                crtc_w >>= 1;
+
+            /* Normally the primary stream fills the picture. Programs that only show the secondary stream,
+               e.g. to scale their picture, move the primary one off the screen. */
+            virge->streams.pri_off = (virge->streams.pri_x > crtc_w) || (virge->streams.pri_y > svga->dispend);
+            if (virge->streams.pri_off) {
+                svga->hdisp          = crtc_w;
+                virge->streams.org_x = 1;
+                virge->streams.org_y = 1;
+            } else {
+                svga->hdisp = virge->streams.pri_w + 1;
+                if (virge->streams.pri_h < svga->dispend)
+                    svga->dispend = virge->streams.pri_h;
+                virge->streams.org_x = virge->streams.pri_x;
+                virge->streams.org_y = virge->streams.pri_y;
+            }
+            virge->streams.disp_w = svga->hdisp - 1;
+
+            svga->overlay.x = virge->streams.sec_x - virge->streams.org_x;
+            svga->overlay.y = virge->streams.sec_y - virge->streams.org_y;
         } else {
             svga->memaddr_latch |= (virge->ma_ext << 16);
             if (svga->crtc[0x51] & 0x30)
@@ -1369,6 +1392,8 @@ s3_virge_recalctimings(svga_t *svga)
                     svga->render = svga_render_32bpp_highres;
                     break;
             }
+            if (virge->streams.pri_off)
+                svga->render = svga_render_blank;
         }
         svga->vram_display_mask = virge->vram_mask;
     }
@@ -6414,15 +6439,15 @@ s3_virge_overlay_draw(svga_t *svga, int displine)
     uint8_t  *src = &svga->vram[svga->overlay_latch.addr & virge->vram_mask];
 
     if (virge->chip < S3_VIRGEGX2)
-        offset = (virge->streams.sec_x - virge->streams.pri_x) + 1;
+        offset = (virge->streams.sec_x - virge->streams.org_x) + 1;
     else
         offset = virge->streams.sec_x + 1;
 
     p = &((uint32_t *) svga->monitor->target_buffer->line[displine])[offset + svga->x_add];
 
     if (virge->chip < S3_VIRGEGX2) {
-        if ((offset + virge->streams.sec_w) > virge->streams.pri_w)
-            x_size = (virge->streams.pri_w - virge->streams.sec_x) + 1;
+        if ((offset + virge->streams.sec_w) > virge->streams.disp_w)
+            x_size = (virge->streams.disp_w - virge->streams.sec_x) + 1;
         else
             x_size = virge->streams.sec_w + 1;
     } else
