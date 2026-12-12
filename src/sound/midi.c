@@ -186,21 +186,20 @@ midi_out_device_init(void)
     }
 }
 
-#define MIDI_BYTE_US        320.0 /* one byte at 31250 baud */
-#define MIDI_OUT_FIFO_SIZE  4096 /* power of two */
-#define MIDI_OUT_FIFO_READY 16   /* "ready" while fewer bytes than this are waiting */
+#define MIDI_BYTE_US          320.0 /* one byte at 31250 baud */
+#define MIDI_OUT_DEFAULT_SIZE 4096
 
-/* Outgoing bytes go into a FIFO and a timer releases one every MIDI_BYTE_US,
-   like a UART shifting bytes out at 31.25 kbaud. Each released byte is handed
-   to the device's write hook or, for devices without one, to the shared byte
-   parser below, which calls play_msg / play_sysex once a message is complete.
-   After a SysEx the receiver may need extra time to process it; that gap only
-   holds back the next SysEx. */
-static uint8_t     midi_out_fifo[MIDI_OUT_FIFO_SIZE];
-static unsigned int midi_out_fifo_head  = 0;
-static unsigned int midi_out_fifo_count = 0;
-static pc_timer_t  midi_out_timer;
-static uint64_t    midi_out_gap_end = 0;
+/* Each MIDI out interface owns a FIFO (its own storage and length). A timer
+   releases one byte every MIDI_BYTE_US, like a UART shifting bytes out at
+   31.25 kbaud, so a byte reaches the device when its last bit has left the
+   wire. Each released byte goes to the device's write hook or, for devices
+   without one, to the shared byte parser below, which calls play_msg /
+   play_sysex once a message is complete. After a SysEx the receiver may need
+   extra time to process it; that gap only holds back the next SysEx.
+   Interfaces without a FIFO of their own share a default one. */
+static midi_out_fifo_t midi_out_default_fifo;
+static uint8_t         midi_out_default_buf[MIDI_OUT_DEFAULT_SIZE];
+static uint64_t        midi_out_gap_end = 0;
 
 static void midi_out_wire_byte(uint8_t val);
 
@@ -215,71 +214,75 @@ midi_out_gap_left(void)
     return cycles << 32;
 }
 
-static void
-midi_out_timer_poll(void *priv)
+static uint8_t
+midi_out_fifo_pop(midi_out_fifo_t *fifo)
 {
-    uint64_t wait;
-    uint8_t  val;
+    uint8_t val = fifo->buf[fifo->head];
 
-    if (!midi_out || !midi_out->m_out_device || !midi_out_fifo_count) {
-        timer_disable(&midi_out_timer);
-        return;
-    }
-
-    val = midi_out_fifo[midi_out_fifo_head];
-    if ((val == 0xf0) && ((wait = midi_out_gap_left()) != 0)) {
-        timer_set_delay_u64(&midi_out_timer, wait);
-        return;
-    }
-    midi_out_fifo_head = (midi_out_fifo_head + 1) % MIDI_OUT_FIFO_SIZE;
-    midi_out_fifo_count--;
-    midi_out_wire_byte(val);
-    timer_advance_u64(&midi_out_timer, (uint64_t) (MIDI_BYTE_US * TIMER_USEC));
+    fifo->head = (fifo->head + 1) % fifo->size;
+    fifo->count--;
+    return val;
 }
 
 static void
-midi_out_push(uint8_t val)
+midi_out_fifo_poll(void *priv)
 {
-    uint64_t wait = 0;
+    midi_out_fifo_t *fifo = (midi_out_fifo_t *) priv;
+    uint64_t         wait;
 
-    /* Wire idle: the byte goes out straight away and the wire is busy for one byte time. */
-    if (!timer_is_enabled(&midi_out_timer) && !midi_out_fifo_count) {
-        if (val == 0xf0)
-            wait = midi_out_gap_left();
-        if (!wait) {
-            midi_out_wire_byte(val);
-            timer_set_delay_u64(&midi_out_timer, (uint64_t) (MIDI_BYTE_US * TIMER_USEC));
-            return;
-        }
-        timer_set_delay_u64(&midi_out_timer, wait);
+    if (!midi_out || !midi_out->m_out_device || !fifo->count)
+        return;
+
+    if ((fifo->buf[fifo->head] == 0xf0) && ((wait = midi_out_gap_left()) != 0)) {
+        timer_advance_u64(&fifo->timer, wait);
+        return;
     }
+
+    midi_out_wire_byte(midi_out_fifo_pop(fifo));
+    if (fifo->count)
+        timer_advance_u64(&fifo->timer, (uint64_t) (MIDI_BYTE_US * TIMER_USEC));
+}
+
+void
+midi_out_fifo_init(midi_out_fifo_t *fifo, uint8_t *buf, unsigned int size)
+{
+    fifo->buf   = buf;
+    fifo->size  = size;
+    fifo->head  = 0;
+    fifo->count = 0;
+    timer_add(&fifo->timer, midi_out_fifo_poll, fifo, 0);
+}
+
+void
+midi_out_fifo_write(midi_out_fifo_t *fifo, uint8_t val)
+{
+    if (!midi_out || !midi_out->m_out_device)
+        return;
 
     /* FIFO full: release the oldest byte early rather than lose data. */
-    if (midi_out_fifo_count == MIDI_OUT_FIFO_SIZE) {
-        wait = midi_out_fifo[midi_out_fifo_head];
-        midi_out_fifo_head = (midi_out_fifo_head + 1) % MIDI_OUT_FIFO_SIZE;
-        midi_out_fifo_count--;
-        midi_out_wire_byte((uint8_t) wait);
-    }
+    if (fifo->count == fifo->size)
+        midi_out_wire_byte(midi_out_fifo_pop(fifo));
 
-    midi_out_fifo[(midi_out_fifo_head + midi_out_fifo_count) % MIDI_OUT_FIFO_SIZE] = val;
-    midi_out_fifo_count++;
+    fifo->buf[(fifo->head + fifo->count) % fifo->size] = val;
+    fifo->count++;
+
+    if (!timer_is_enabled(&fifo->timer))
+        timer_set_delay_u64(&fifo->timer, (uint64_t) (MIDI_BYTE_US * TIMER_USEC));
+}
+
+void
+midi_out_fifo_clear(midi_out_fifo_t *fifo)
+{
+    timer_disable(&fifo->timer);
+    fifo->head  = 0;
+    fifo->count = 0;
 }
 
 /* Like a UART's THRE: guests that poll the status port can wait for this. */
 int
-midi_out_ready(void)
+midi_out_fifo_ready(const midi_out_fifo_t *fifo)
 {
-    return midi_out_fifo_count < MIDI_OUT_FIFO_READY;
-}
-
-static void
-midi_out_queue_clear(void)
-{
-    timer_disable(&midi_out_timer);
-    midi_out_fifo_head  = 0;
-    midi_out_fifo_count = 0;
-    midi_out_gap_end    = 0;
+    return fifo->count < fifo->size;
 }
 
 void
@@ -289,10 +292,8 @@ midi_out_init(midi_device_t *device)
 
     midi_out->m_out_device = device;
 
-    midi_out_fifo_head  = 0;
-    midi_out_fifo_count = 0;
-    midi_out_gap_end    = 0;
-    timer_add(&midi_out_timer, midi_out_timer_poll, NULL, 0);
+    midi_out_gap_end = 0;
+    midi_out_fifo_init(&midi_out_default_fifo, midi_out_default_buf, MIDI_OUT_DEFAULT_SIZE);
 }
 
 static void midi_in_poll(void *priv);
@@ -328,7 +329,8 @@ midi_in_queue_clear(void)
 void
 midi_out_close(void)
 {
-    midi_out_queue_clear();
+    midi_out_fifo_clear(&midi_out_default_fifo);
+    midi_out_gap_end = 0;
 
     if (midi_out && midi_out->m_out_device) {
         free(midi_out->m_out_device);
@@ -490,7 +492,7 @@ midi_raw_out_byte(uint8_t val)
     if (!midi_out || !midi_out->m_out_device)
         return;
 
-    midi_out_push(val);
+    midi_out_fifo_write(&midi_out_default_fifo, val);
 }
 
 /* A byte has left the wire. Give it to the device if it takes raw bytes,
@@ -580,7 +582,8 @@ midi_clear_buffer(void)
     if (!midi_out)
         return;
 
-    midi_out_queue_clear();
+    midi_out_fifo_clear(&midi_out_default_fifo);
+    midi_out_gap_end = 0;
 
     midi_out->midi_pos     = 0;
     midi_out->midi_status  = 0x00;

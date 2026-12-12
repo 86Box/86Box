@@ -21,10 +21,13 @@
 #ifndef SOUND_MPU401_H
 #define SOUND_MPU401_H
 
+#include <86box/midi.h>
+
 #define MPU401_VERSION      0x15
 #define MPU401_REVISION     0x01
 #define MPU401_QUEUE        32
 #define MPU401_INPUT_QUEUE  1024
+#define MPU401_FIFO_SIZE    256 /* MIDI out FIFO of the real Roland MPU-401 */
 #define MPU401_TIMECONSTANT (60000000.0 / 1000.0)
 
 /*helpers*/
@@ -179,6 +182,8 @@ typedef struct mpu_t {
     int      (*tx_ready_cb)(void *priv);
     void      *tx_priv;
     uint8_t    status_clear; /* Unused status bits (0-5) that read as 0 instead of 1. */
+    midi_out_fifo_t fifo;
+    uint8_t         fifo_buf[MPU401_FIFO_SIZE];
 } mpu_t;
 
 extern int mpu401_standalone_enable;
