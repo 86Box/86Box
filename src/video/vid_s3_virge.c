@@ -602,6 +602,7 @@ static video_timings_t timing_virge_agp                  = { .type = VIDEO_AGP, 
 
 static void queue_triangle(virge_t *virge);
 static void s3d_wake_pending_flush(virge_t *virge);
+static void s3d_finish(virge_t *virge);
 
 static void s3_virge_recalctimings(svga_t *svga);
 static void s3_virge_updatemapping(virge_t *virge);
@@ -3966,6 +3967,10 @@ s3_virge_bitblt(virge_t *virge, int count, uint32_t cpu_dat)
     uint32_t  src_fg_clr;
     uint32_t  src_bg_clr;
 
+    /* Not for image data, that belongs to a command that has begun. */
+    if (count == -1)
+        s3d_finish(virge);
+
     switch (virge->s3d.cmd_set & CMD_SET_FORMAT_MASK) {
         case CMD_SET_FORMAT_8:
             bpp           = 0;
@@ -5649,6 +5654,7 @@ s3d_lane_advance(virge_t *virge, int lane, uint32_t read_idx)
             atomic_compare_exchange_strong(&render->done_idx, &done_idx, write_idx)) {
             virge->subsys_stat |= INT_S3D_DONE;
             virge->irq_pending++;
+            thread_set_event(virge->not_full_event); /* See s3d_finish(). */
         }
     }
 }
@@ -5798,6 +5804,18 @@ s3d_wake_pending_flush(virge_t *virge)
     if (virge->s3d_wake_pending) {
         virge->s3d_wake_pending = 0;
         s3d_wake_thread(virge, 0);
+    }
+}
+
+/* The engine draws one command after the other: lets the FIFO thread wait until all triangles are drawn. */
+static void
+s3d_finish(virge_t *virge)
+{
+    while (s3d_engine_busy(virge)) {
+        s3d_wake_pending_flush(virge);
+        thread_reset_event(virge->not_full_event);
+        if (s3d_engine_busy(virge))
+            thread_wait_event(virge->not_full_event, -1);
     }
 }
 
