@@ -9,6 +9,7 @@
  *          ImGui UI layer of the SDL frontend: its own ImGui context, the
  *          bars around the emulator image and redrawing them when no guest
  *          frame is coming. Built with the SDL_UI option (USE_SDL_IMGUI_UI).
+ *          What the status bar shows is set through sdl_ui_sbar.h.
  *
  * Authors: David Hrdlička, <hrdlickadavid@outlook.com>
  *
@@ -43,31 +44,8 @@ extern int sdl_ui_handle_event(const SDL_Event *event, int osd_open);
  * the OSD. Event thread only. */
 extern void sdl_ui_present(void);
 
-/* The emulation speed in percent, shown at the right of the status bar. Any
- * thread. */
-extern void sdl_ui_set_speed(int percent);
-
-/* The texts the status bar shows as its message, after the device icons;
- * see ui_sb_set_text(), ui_sb_bugui() and ui_sb_mt32lcd(). NULL or "" clears
- * one. Any thread. */
-typedef enum {
-    SDL_UI_TEXT_STATUS,
-    SDL_UI_TEXT_BUGUI,
-    SDL_UI_TEXT_MT32LCD,
-    SDL_UI_TEXT_COUNT
-} sdl_ui_text_t;
-extern void sdl_ui_set_text(sdl_ui_text_t which, const char *str);
-
 /* Ask for the UI to be drawn again even if no guest frame comes. Any thread. */
 extern void sdl_ui_request_redraw(void);
-
-/* The configuration changed: work out again which devices get an icon on the
- * status bar. Any thread. */
-extern void sdl_ui_update_panes(void);
-
-/* An indicator's empty or write protect state changed; see indicator.h. Any
- * thread. */
-extern void sdl_ui_indicators_changed(void);
 
 /* True when the event loop should present the last frame again so the UI
  * is up to date. Rate limited; takes the request. Event thread only. */

@@ -25,6 +25,7 @@
 #include "sdl_shader.h"
 #ifdef USE_SDL_IMGUI_UI
 #    include "sdl_ui.h"
+#    include "sdl_ui_sbar.h"
 #endif
 #include "cpu.h"
 
@@ -848,7 +849,7 @@ ui_emu_status(int speed_percent)
     snprintf(temp, sizeof(temp), mouse_msg[mouse_msg_idx], speed_percent);
     ui_window_title(temp);
 #ifdef USE_SDL_IMGUI_UI
-    sdl_ui_set_speed(speed_percent);
+    sdl_ui_sbar_set_speed(speed_percent);
 #endif
 }
 

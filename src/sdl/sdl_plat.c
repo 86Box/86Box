@@ -28,7 +28,7 @@
 
 #include "sdl_render.h"
 #ifdef USE_SDL_IMGUI_UI
-#    include "sdl_ui.h"
+#    include "sdl_ui_sbar.h"
 #endif
 
 /*
@@ -498,7 +498,7 @@ ui_notify(int what)
     }
     if (what == UI_NOTIFY_INDICATORS) {
 #ifdef USE_SDL_IMGUI_UI
-        sdl_ui_indicators_changed();
+        sdl_ui_sbar_indicators_changed();
 #endif
         return;
     }

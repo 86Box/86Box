@@ -10,7 +10,7 @@
 
 #include "sdl_osd.h"
 #ifdef USE_SDL_IMGUI_UI
-#    include "sdl_ui.h"
+#    include "sdl_ui_sbar.h"
 #endif
 
 int
@@ -133,7 +133,7 @@ void
 ui_sb_update_panes(void)
 {
 #ifdef USE_SDL_IMGUI_UI
-    sdl_ui_update_panes();
+    sdl_ui_sbar_update_panes();
 #endif
 }
 
@@ -147,7 +147,7 @@ void
 ui_sb_set_text(UNUSED(char *wstr))
 {
 #ifdef USE_SDL_IMGUI_UI
-    sdl_ui_set_text(SDL_UI_TEXT_STATUS, wstr);
+    sdl_ui_sbar_set_text(SDL_UI_SBAR_TEXT_STATUS, wstr);
 #endif
 }
 
@@ -155,7 +155,7 @@ void
 ui_sb_bugui(UNUSED(char *str))
 {
 #ifdef USE_SDL_IMGUI_UI
-    sdl_ui_set_text(SDL_UI_TEXT_BUGUI, str);
+    sdl_ui_sbar_set_text(SDL_UI_SBAR_TEXT_BUGUI, str);
 #endif
 }
 
@@ -165,8 +165,8 @@ ui_sb_set_ready(UNUSED(int ready))
 #ifdef USE_SDL_IMGUI_UI
     /* As in Qt: not ready clears the debug and status texts. */
     if (ready == 0) {
-        sdl_ui_set_text(SDL_UI_TEXT_BUGUI, NULL);
-        sdl_ui_set_text(SDL_UI_TEXT_STATUS, NULL);
+        sdl_ui_sbar_set_text(SDL_UI_SBAR_TEXT_BUGUI, NULL);
+        sdl_ui_sbar_set_text(SDL_UI_SBAR_TEXT_STATUS, NULL);
     }
 #endif
 }
@@ -175,7 +175,7 @@ void
 ui_sb_mt32lcd(UNUSED(char *str))
 {
 #ifdef USE_SDL_IMGUI_UI
-    sdl_ui_set_text(SDL_UI_TEXT_MT32LCD, str);
+    sdl_ui_sbar_set_text(SDL_UI_SBAR_TEXT_MT32LCD, str);
 #endif
 }
 
