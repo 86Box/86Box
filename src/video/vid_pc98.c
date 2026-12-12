@@ -1118,20 +1118,6 @@ pc98_graphics_rgb(const pc98_video_t *v, unsigned pen)
     return pc98_digital_rgb(pc98_video_digital_color(v, pen));
 }
 
-static uint32_t
-pc98_font_offset(const pc98_video_t *v, uint16_t code,
-                 unsigned line, unsigned right, unsigned lr)
-{
-    if (code & 0xff00u)
-        return ((((uint32_t) code & 0x7f7fu) << 5) + ((line & 15u) << 1) + (right & 1u)) & (PC98_FONT_ADDRESS_SIZE - 1u);
-
-    /* FONTSEL=0 uses the 8x8 SBCS block at 0000h.  With LR>=16 PC-98
-     * doubles its scanlines vertically.  FONTSEL=1 uses the 8x16 block. */
-    if (v->video_ff[3])
-        return (0x800u + (uint32_t) (code & 0xffu) * 16u + (line & 15u)) & (PC98_FONT_ADDRESS_SIZE - 1u);
-    return ((uint32_t) (code & 0xffu) * 8u + ((lr >= 16u) ? ((line >> 1) & 7u) : (line & 7u))) & (PC98_FONT_ADDRESS_SIZE - 1u);
-}
-
 static uint8_t
 pc98_semigraphics_bits(uint8_t tile, unsigned line, unsigned char_size)
 {
@@ -1330,7 +1316,7 @@ pc98_render_text_scanline(pc98_86box_t *d, const upd7220_t *g,
         unsigned       pcg_half = 0;
 
         if (hi) {
-            code = (uint16_t) (((uint16_t) (lo & 0x7fu) << 8) | (hi & 0x7fu));
+            code = pc98_text_kanji_code(tw);
             /* 56xx/57xx programmable gaiji are stored as 16-pixel strips,
              * but software commonly writes the same code into two adjacent
              * text cells with LR clear in both.  The second occurrence is
@@ -1373,15 +1359,11 @@ pc98_render_text_scanline(pc98_86box_t *d, const upd7220_t *g,
             uint8_t bits = 0;
 
             if (!hidden) {
-                if (hi) {
-                    if (sy < 16u) {
-                        const unsigned glyph_half = ((code & 0x7e00u) == 0x5600u) ? pcg_half : half;
-                        bits                      = v->font_rom[pc98_font_offset(v, code, sy, glyph_half, lr)];
-                    }
-                } else if (semigraphics) {
+                if (semigraphics) {
                     bits = pc98_semigraphics_bits(lo, sy, char_size);
-                } else if (sy < char_size) {
-                    bits = v->font_rom[pc98_font_offset(v, code, sy, 0, lr)];
+                } else if (sy < (hi ? 16u : char_size)) {
+                    const unsigned glyph_half = ((code & 0x7e00u) == 0x5600u) ? pcg_half : half;
+                    bits                      = pc98_text_glyph_row(v, tw, sy, glyph_half, lr);
                 }
             }
 

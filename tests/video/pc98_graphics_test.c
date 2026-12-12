@@ -970,6 +970,36 @@ external_memory_ownership(void)
 }
 
 static void
+text_glyph_rows(void)
+{
+    static uint8_t font[PC98_FONT_ADDRESS_SIZE];
+
+    pc98_video_init(&v);
+    v.font_rom = font;
+    /* FMP Music Disk Vol. 7 erases a falling star with 2100h/A100h.
+     * Poison both ANK banks so even an accidental blank glyph is detected. */
+    memset(font, 0xff, 0x1800);
+    memset(font + 0x21 * 8, 0x08, 8);
+    memset(font + 0x800 + 0x21 * 16, 0x10, 16);
+    for (unsigned sel = 0; sel < 2; sel++) {
+        v.video_ff[3] = sel;
+        for (unsigned y = 0; y < 16; y++) {
+            CHECK(pc98_text_glyph_row(&v, 0x0021, y, 0, 16) == (sel ? 0x10 : 0x08));
+            CHECK(pc98_text_glyph_row(&v, 0x2100, y, 0, 16) == 0);
+            CHECK(pc98_text_glyph_row(&v, 0x2100, y, 1, 16) == 0);
+            CHECK(pc98_text_glyph_row(&v, 0xa100, y, 1, 16) == 0);
+        }
+    }
+
+    /* The programmable star still has distinct left and right halves. */
+    font[0x5663 * 32 + 6] = 0x12;
+    font[0x5663 * 32 + 7] = 0x34;
+    CHECK(pc98_text_glyph_row(&v, 0x6356, 3, 0, 16) == 0x12);
+    CHECK(pc98_text_glyph_row(&v, 0xe356, 3, 1, 16) == 0x34);
+    pc98_video_destroy(&v);
+}
+
+static void
 digital_palette_lookup(void)
 {
     static const uint8_t expected[8] = { 3, 4, 5, 2, 1, 6, 7, 0 };
@@ -1226,6 +1256,7 @@ main(void)
     dma_blanking_windows();
     dma_ack_preserves_command_clocks();
     external_memory_ownership();
+    text_glyph_rows();
     digital_palette_lookup();
     pegc_palette_isolation();
     odd_raster_flip_flop();
