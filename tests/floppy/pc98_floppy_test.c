@@ -118,6 +118,20 @@ void  *hlt_hook_priv         = NULL;
 int keyboard_repeat_mode = 0;
 
 void
+keyboard_update_states(uint8_t cl, uint8_t nl, uint8_t sl, uint8_t kl)
+{
+    (void) cl;
+    (void) nl;
+    (void) sl;
+    (void) kl;
+}
+
+void
+pc9821ap_ide_restart(void)
+{
+}
+
+void
 keyboard_repeat_host_start(uint32_t *last_ms)
 {
     *last_ms = 0;
@@ -892,10 +906,11 @@ test_pio_write_payload(void)
             const uint8_t write[]  = { 0x45, 0, 0, 0, 1, 3, 1, 0x1b, 0xff };
             command(&b, bank, write, sizeof(write));
             CHECK(b.fdc_route_lock && !f.dma);
-            (void) fdc_getdata(&f, 0);
+            CHECK((fdc_in(bank ? 0x90 : 0xc8, &b) & 0xf0) == 0x30);
+            fdc_ctrl.write_sector_ready(&f); /* The decoder found a matching ID. */
+            CHECK((fdc_in(bank ? 0x90 : 0xc8, &b) & 0xf0) == 0xb0);
             fdc_out(bank ? 0x92 : 0xca, 0xa5, &b); /* First payload byte. */
-            CHECK(f.dat == 0xa5);
-            (void) fdc_getdata(&f, 0); /* Media requests the next PIO payload byte. */
+            CHECK(fdc_getdata(&f, 0) == 0xa5);
             CHECK((fdc_in(bank ? 0x90 : 0xc8, &b) & 0xf0) == 0xb0);
             fdc_out(bank ? 0x92 : 0xca, payload[byte], &b);
             CHECK(f.dat == payload[byte]);
@@ -906,6 +921,45 @@ test_pio_write_payload(void)
             fifo_close(f.fifo_p);
         }
     }
+}
+
+static void
+test_sector_results(void)
+{
+    /* PC-9821V200, drive 0. Complete the sector through the decoder callbacks. */
+    static const struct {
+        uint8_t cmd, head, r, eot, tc, wrong_am;
+        uint8_t result[7];
+    } cases[] = {
+        { 0x46, 0, 18, 18, 0, 0, { 0x40, 0x80, 0, 79, 0, 18, 2 } },
+        { 0xc6, 1, 18, 18, 0, 0, { 0x44, 0x80, 0, 79, 1, 18, 2 } },
+        { 0xc6, 0, 18, 18, 1, 0, { 0x00, 0, 0, 79, 1, 1, 2 } },
+        { 0xc6, 1, 18, 18, 1, 0, { 0x04, 0, 0, 80, 0, 1, 2 } },
+        { 0x46, 0, 2, 2, 0, 1, { 0x00, 0, 0x40, 79, 0, 2, 2 } },
+        { 0x66, 0, 2, 2, 0, 1, { 0x40, 0x80, 0x40, 79, 0, 2, 2 } },
+        { 0x4c, 0, 1, 2, 0, 1, { 0x00, 0, 0x40, 79, 0, 1, 2 } },
+    };
+    pc98_mb_t b;
+    fdc_t     f;
+    setup(&b, &f);
+    select_bank(&b, 1);
+    fdc_out(0x94, 0, &b);
+    drives[0].empty        = 0;
+    drives[0].motoron      = 1;
+    drives[0].ready_spinup = 0;
+    for (unsigned i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        const uint8_t cmd[] = { cases[i].cmd, cases[i].head << 2, 79, cases[i].head,
+                                cases[i].r, 2, cases[i].eot, 0x1b, 0xff };
+        uint8_t res[7] = { 0 };
+        command(&b, 1, cmd, sizeof(cmd));
+        f.tc = cases[i].tc;
+        if (cases[i].wrong_am)
+            fdc_set_wrong_am(&f);
+        fdc_sector_finishread(&f);
+        CHECK(result(&b, 1, res) == 7);
+        CHECK(!memcmp(res, cases[i].result, sizeof(res)));
+    }
+    fifo_close(f.fifo_p);
 }
 
 static void
@@ -1162,6 +1216,53 @@ read_sector(pc98_mb_t *b)
 }
 
 static void
+test_pio_write_sector(pc98_mb_t *b, int turbo, int stall)
+{
+    const uint8_t pio[]   = { 0x03, 0xef, 0x03 };
+    const uint8_t dma[]   = { 0x03, 0xef, 0x02 };
+    const uint8_t write[] = { 0x45, 4, 0, 1, 2, 3, 2, 0x1b, 0xff };
+    const uint8_t read[]  = { 0x46, 4, 0, 1, 2, 3, 2, 0x1b, 0xff };
+    uint8_t       res[7]  = { 0 };
+    unsigned      sent    = 0;
+
+    fdd_set_turbo(&drives[0], turbo);
+    fdd_do_seek(&drives[0], 0); /* Build the sector list for the selected mode. */
+    command(b, 1, pio, sizeof(pio));
+    command(b, 1, write, sizeof(write));
+    CHECK((fdc_in(0x90, b) & 0xf0) == 0x30);
+    for (unsigned i = 0; i < 400000; i++) {
+        const uint8_t msr = fdc_in(0x90, b) & 0xf0;
+        if (msr == 0xd0)
+            break;
+        if (msr == 0xb0 && !stall)
+            fdc_out(0x92, (uint8_t) (sent++ ^ 0x5a), b);
+        if (!tick(b))
+            break;
+    }
+    CHECK(sent == (stall ? 0 : 1024));
+    CHECK(result(b, 1, res) == 7);
+    CHECK(res[0] == 0x44 && res[1] == (stall ? 0x10 : 0x80) && !res[2]);
+    CHECK(res[3] == 0 && res[4] == 1 && res[5] == 2 && res[6] == 3);
+
+    /* Reload the backing image so the decoder cannot return cached data. */
+    fdd_do_seek(&drives[0], 0);
+    command(b, 1, dma, sizeof(dma));
+    dma_count  = 0;
+    dma_length = 1024;
+    command(b, 1, read, sizeof(read));
+    for (unsigned i = 0; i < 400000 && (fdc_in(0x90, b) & 0xf0) != 0xd0; i++)
+        if (!tick(b))
+            break;
+    CHECK(result(b, 1, res) == 7 && res[0] == 4 && !res[1] && !res[2]);
+    CHECK(dma_count == 1024);
+    uint8_t expected[1024];
+    for (unsigned i = 0; i < sizeof(expected); i++)
+        expected[i] = stall ? 0 : (uint8_t) (i ^ 0x5a);
+    CHECK(!memcmp(dma_bytes, expected, sizeof(expected)));
+    fdd_set_turbo(&drives[0], 0);
+}
+
+static void
 test_turbo_read_id(pc98_mb_t *b)
 {
     const uint8_t id[] = { 0x4a, 0 };
@@ -1251,6 +1352,10 @@ test_real_media_resets(void)
     drives[0].empty = 0;
     fdd_do_seek(&drives[0], 0);
     read_sector(&b); /* Fresh emulator startup. */
+    for (int turbo = 0; turbo < 2; turbo++) {
+        test_pio_write_sector(&b, turbo, 0);
+        test_pio_write_sector(&b, turbo, 1);
+    }
     test_turbo_read_id(&b);
     test_read_id_then_seek_sense(&b);
     /* Retaining a mounted IMG across a motherboard/core reset must not
@@ -1922,6 +2027,7 @@ main(void)
     test_specify_dma_mode();
     test_live_route_access();
     test_pio_write_payload();
+    test_sector_results();
     test_busy_fifo_writes();
     test_reset_routes();
     test_reset_across_identities();

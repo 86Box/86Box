@@ -979,6 +979,24 @@ fdc_bad_command(fdc_t *fdc)
     timer_set_delay_u64(&fdc->timer, 100 * TIMER_USEC);
 }
 
+static int
+fdc_pc98_pio_write(const fdc_t *fdc)
+{
+    return (fdc->flags & FDC_FLAG_PC98) && !fdc->dma &&
+           ((fdc->interrupt == 0x05) || (fdc->interrupt == 0x09));
+}
+
+void
+fdc_write_sector_ready(fdc_t *fdc)
+{
+    if (fdc_pc98_pio_write(fdc) && !fdc->paramstogo) {
+        /* An ID match may precede the first index pulse. Accept the requested
+           byte as payload even when the index search has not timed out. */
+        fdc->find_index = 0;
+        fdc->stat       = 0xb0;
+    }
+}
+
 static void
 fdc_io_command_phase1(fdc_t *fdc, int out)
 {
@@ -1017,7 +1035,8 @@ fdc_io_command_phase1(fdc_t *fdc, int out)
     fdc->stat = out ? 0x10 : 0x50;
     if ((fdc->flags & (FDC_FLAG_PCJR | FDC_FLAG_PCJX)) || !fdc->dma) {
         fdc->stat |= 0x20;
-        if (out)
+        /* PC-98 requests the first PIO write byte once the sector ID matches. */
+        if (out && !fdc_pc98_pio_write(fdc))
             fdc->stat |= 0x80;
     } else {
         fdc_log("FDC command %02X: Raise DRQ on command phase 1\n", fdc->processed_cmd);
@@ -2511,17 +2530,24 @@ fdc_callback(void *priv)
         case 0x11: /* Scan equal */
         case 0x16: /* Verify */
         case 0x19: /* Scan low or equal */
-        case 0x1d: /* Scan high or equal */
+        case 0x1d: { /* Scan high or equal */
+            const int read_data = (fdc->interrupt == 0x06) || (fdc->interrupt == 0x0c);
+            const int pc98_rw   = (fdc->flags & FDC_FLAG_PC98) &&
+                                  (read_data || (fdc->interrupt == 0x05) || (fdc->interrupt == 0x09));
+            const int stop_on_mark = read_data && fdc->wrong_am && !(fdc->deleted & 0x20);
+
+            /* The PC-9821V200 reports the current ID on a write underrun or
+               a mismatched data mark with SK clear, even at EOT. */
+            if (pc98_rw && (fdc->error || stop_on_mark)) {
+                fdc_poll_readwrite_finish(fdc, 0);
+                return;
+            }
+            if (stop_on_mark)
+                fdc->tc = 1;
             if ((fdc->interrupt == 0x11) || (fdc->interrupt == 0x19) || (fdc->interrupt == 0x1D))
                 compare = 1;
             else
                 compare = 0;
-            if ((fdc->interrupt == 6) || (fdc->interrupt == 0xC)) {
-                if (fdc->wrong_am && !(fdc->deleted & 0x20)) {
-                    /* Mismatching data address mark and no skip, set TC. */
-                    fdc->tc = 1;
-                }
-            }
             old_sector = fdc->sector;
             if (fdc->tc) {
                 /* This is needed so that the correct results are returned
@@ -2535,7 +2561,10 @@ fdc_callback(void *priv)
                             fdc->rw_track++;
 
                         fdc->head ^= 1;
-                        fdd_set_head(fdc->fdd[real_drive(fdc, fdc->drive)], fdc->head);
+                        /* At TC, result H advances but ST0.HD still identifies the
+                           head that completed the transfer on the PC-9821V200. */
+                        if (!pc98_rw)
+                            fdd_set_head(fdc->fdd[real_drive(fdc, fdc->drive)], fdc->head);
                         fdc->sector = 1;
                     }
                 } else
@@ -2561,6 +2590,15 @@ fdc_callback(void *priv)
                 }
             }
             if (fdc->sector == fdc->params[5]) {
+                /* Without TC the last side ends abnormally at the current ID.
+                   Keep the normal writeback and pending PIO byte handling. */
+                if (pc98_rw && (!(fdc->command & 0x80) || fdd_get_head(fdc->fdd[real_drive(fdc, fdc->drive)]))) {
+                    fdc->error = 1;
+                    fdc->st5   = 0x80; /* End of cylinder */
+                    fdc->st6   = 0;
+                    fdc_poll_readwrite_finish(fdc, 0);
+                    return;
+                }
                 /* Reached end of track, MT bit is clear */
                 if (!(fdc->command & 0x80)) {
                     if (fdc->dma) {
@@ -2611,7 +2649,7 @@ fdc_callback(void *priv)
                                     fdc->rw_track, fdc->head,
                                     fdc->rate, fdc->params[4]);
                     if ((fdc->flags & (FDC_FLAG_PCJR | FDC_FLAG_PCJX)) || !fdc->dma)
-                        fdc->stat = 0xb0;
+                        fdc->stat = fdc_pc98_pio_write(fdc) ? 0x30 : 0xb0;
                     else {
                         if (fifo_get_empty(fdc->fifo_p)) {
                             fdc_log("FDC command %02X: Raise DRQ on callback\n", fdc->processed_cmd);
@@ -2663,6 +2701,7 @@ fdc_callback(void *priv)
                     break;
             }
             return;
+        }
         case 0x07: /* Recalibrate */
             fdc->pcn[fdc->params[0] & 3] = 0;
             drive_num                    = real_drive(fdc, fdc->rw_drive);
@@ -3068,6 +3107,15 @@ fdc_getdata(fdc_t *fdc, int last)
         fdc->find_index = 0;
 
     if ((fdc->flags & (FDC_FLAG_PCJR | FDC_FLAG_PCJX)) || !fdc->dma) {
+        if (fdc_pc98_pio_write(fdc) && (fdc->fifo ? fifo_get_empty(fdc->fifo_p) : (fdc->stat & 0x80))) {
+            /* The disk keeps moving. Pad a missed byte and report the
+               underrun when the sector is complete. */
+            fdc->error = 1;
+            fdc->st5   = 0x10;
+            fdc->st6   = 0;
+            fdc->stat  = last ? 0x30 : 0xb0;
+            return 0;
+        }
         if ((fdc->flags & (FDC_FLAG_PCJR | FDC_FLAG_PCJX)) || !fdc->fifo || (fdc->tfifo < 1)) {
             data = fdc->dat;
 

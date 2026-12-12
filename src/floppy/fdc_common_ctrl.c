@@ -126,6 +126,12 @@ fdc_ctrl_get_gap2(void *priv, int drive)
     return fdc_get_gap2((fdc_t *) priv, drive);
 }
 
+static void
+fdc_ctrl_write_sector_ready(void *priv)
+{
+    fdc_write_sector_ready((fdc_t *) priv);
+}
+
 static int
 fdc_ctrl_data(void *priv, uint8_t data, int last)
 {
@@ -285,6 +291,7 @@ const fdd_ctrl_t fdc_ctrl = {
     .get_gap                 = fdc_ctrl_get_gap,
     .get_gap2                = fdc_ctrl_get_gap2,
 
+    .write_sector_ready      = fdc_ctrl_write_sector_ready,
     .data                    = fdc_ctrl_data,
     .getdata                 = fdc_ctrl_getdata,
     .data_available          = fdc_ctrl_data_available,
