@@ -444,6 +444,34 @@ pc9821ap_ide_reset(void *priv)
     dev->hdd_presence = (pc9821ap_ide_bank_present(0) || pc9821ap_ide_bank_present(1)) ? 0x00u : 0x02u;
 }
 
+/* The interface in use, for pc9821ap_ide_restart(). */
+static pc9821ap_ide_t *pc9821ap_ide_cur;
+
+/* A restart through port F0h with SHUT0 set (m_pc98.c), as Windows 95's
+   "restart the computer" does: the drives come back from a hardware reset.
+   The IDE BIOS probes each drive at POST before it resets one (flash bank 3
+   + 0D39h..0DA6h): it waits for BSY to clear, then takes a drive only if
+   the error register holds the power-on diagnostic code, 01h (81h on a
+   master whose slave failed).  After a command it reads 00h, so a drive
+   left as the last program had it drops out of the BIOS's drive map and
+   the IPL falls through to N88-BASIC.  The work-RAM gate and its contents
+   are left alone: the IDE BIOS reinstalls itself from POST. */
+void
+pc9821ap_ide_restart(void)
+{
+    pc9821ap_ide_t *dev = pc9821ap_ide_cur;
+
+    if (dev == NULL)
+        return;
+
+    for (unsigned b = 0; b < dev->banks; b++) {
+        if (dev->boards[b] != NULL)
+            ide_pc98_reset((int) b);
+        pc9821ap_ide_bank_irq(dev, b, 0);
+    }
+    dev->bank = dev->bank_reg = dev->bank_irq = 0;
+}
+
 static void
 pc9821ap_ide_close(void *priv)
 {
@@ -451,6 +479,9 @@ pc9821ap_ide_close(void *priv)
 
     if (!dev)
         return;
+
+    if (pc9821ap_ide_cur == dev)
+        pc9821ap_ide_cur = NULL;
 
     pc9821ap_ide_handlers(dev, 0);
 
@@ -497,6 +528,8 @@ pc9821ap_ide_init(const device_t *info)
     mem_mapping_disable(&dev->work_ram_map);
 
     pc9821ap_ide_handlers(dev, 1);
+
+    pc9821ap_ide_cur = dev;
 
     return dev;
 }

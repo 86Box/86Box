@@ -117,6 +117,7 @@ extern const device_t mcide_device;
 
 extern const device_t ide_pc9821ap_device; /* NEC PC-9821Ap/Ap2 onboard IDE */
 extern const device_t ide_pc9801bx4_device; /* NEC PC-9801BX4/PC-9821Xe10 onboard IDE */
+extern void           pc9821ap_ide_restart(void); /* F0h restart: reset the drives */
 
 extern const device_t xta_wdxt150_device;         /* xta_wdxt150 */
 extern const device_t xta_wdxt150_pc3086_device;  /* xta_wdxt150 (PC3086) */

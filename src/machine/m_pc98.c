@@ -4237,6 +4237,14 @@ pc98_cpu_reset_out(uint16_t port, uint8_t val, void *priv)
           !!(d->sys_port_c & PC98_SYS_C_SHUT0),
           !!(d->sys_port_c & PC98_SYS_C_SHUT1));
 
+    /* With SHUT0 set the reset is a restart rather than a return from
+     * protected mode, and the firmware boots from scratch.  The onboard IDE
+     * BIOS then expects its drives in their power-on state (see
+     * pc9821ap_ide_restart()); the protected-mode returns all clear SHUT0
+     * first, and they must leave the drives alone. */
+    if (d->sys_port_c & PC98_SYS_C_SHUT0)
+        pc9821ap_ide_restart();
+
 #if PC98_LOG_ENABLED
     /* The ITF sizes extended memory by walking a protected-mode descriptor
      * upward in 128 KiB steps, then resets the CPU through this port and, back
