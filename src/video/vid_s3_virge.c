@@ -339,6 +339,7 @@ typedef struct virge_t {
         uint8_t rop;
 
         int      data_left_count;
+        int      data_skip; /* Bits to leave out of the next doubleword */
         uint32_t data_left;
 
         uint32_t pattern_8[8 * 8];
@@ -632,6 +633,8 @@ enum {
     CMD_SET_ITA_BYTE  = (0 << 10),
     CMD_SET_ITA_WORD  = (1 << 10),
     CMD_SET_ITA_DWORD = (2 << 10),
+
+    CMD_SET_FDO_MASK = (3 << 12),
 
     CMD_SET_ZUP = (1 << 23),
 
@@ -4004,6 +4007,7 @@ s3_virge_bitblt(virge_t *virge, int count, uint32_t cpu_dat)
                 virge->s3d.h               = virge->s3d.r_height;
                 virge->s3d.rop             = (virge->s3d.cmd_set >> 17) & 0xff;
                 virge->s3d.data_left_count = 0;
+                virge->s3d.data_skip       = (virge->s3d.cmd_set & CMD_SET_FDO_MASK) >> 9;
 
                 if (virge->s3d.cmd_set & CMD_SET_IDS)
                     return;
@@ -4012,6 +4016,21 @@ s3_virge_bitblt(virge_t *virge, int count, uint32_t cpu_dat)
             }
             if (!virge->s3d.h)
                 return;
+            /* First Doubleword Offset: the image data starts at byte 0 to 3 of the first doubleword. */
+            if (virge->s3d.data_skip && (count == 32)) {
+                count -= virge->s3d.data_skip;
+                if (virge->s3d.cmd_set & CMD_SET_MS)
+                    cpu_dat <<= virge->s3d.data_skip;
+                else {
+                    cpu_dat >>= virge->s3d.data_skip;
+                    if (count < cpu_dat_shift) {
+                        virge->s3d.data_left       = cpu_dat;
+                        virge->s3d.data_left_count = count;
+                        count                      = 0;
+                    }
+                }
+                virge->s3d.data_skip = 0;
+            }
             while (count) {
                 uint32_t src_addr  = virge->s3d.src_base + (virge->s3d.src_x * x_mul) +
                                      (virge->s3d.src_y * virge->s3d.src_str);
@@ -4093,6 +4112,8 @@ s3_virge_bitblt(virge_t *virge, int count, uint32_t cpu_dat)
                             cpu_dat >>= (count - (count & count_mask));
                             count &= count_mask;
                             virge->s3d.data_left_count = 0;
+                            /* Colour data has the offset in every row (measured on a ViRGE/VX). */
+                            virge->s3d.data_skip = (virge->s3d.cmd_set & CMD_SET_FDO_MASK) >> 9;
                             break;
 
                         case CMD_SET_IDS | CMD_SET_MS:
