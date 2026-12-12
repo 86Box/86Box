@@ -82,7 +82,8 @@ extern int                   sound_backend_input_get_rate(void);
 extern void                  sound_backend_input_get_data(int16_t *buf, size_t *len);
 
 /* Sources owned by sound cards: each has its own clock and timer. get_buffer
-   is called once per block, when the clock reaches the block's length. */
+   is called at the end of every block period (1/50 s, the same instants for
+   all sources), for the samples the clock has counted in it. */
 extern void *          sound_source_add(int sample_rate, int frames,
                                         void (*get_buffer)(int32_t *buffer, uint16_t len, void *priv),
                                         void *priv);
@@ -93,6 +94,9 @@ extern const int *     sound_source_get_pos_ptr(void *src);
 extern double          sound_source_get_phase(void *src);
 extern void            sound_source_set_rate(void *src, double rate);
 extern void            sound_source_set_rate_by_clock(const int *clock, double rate);
+extern void            sound_source_tick(void *src);
+extern void            sound_source_tick_by_clock(const int *clock);
+extern void            sound_source_speed_changed(void);
 extern int             sound_source_get_rate(void *src);
 extern int             sound_source_class_pending(uint8_t stream);
 extern uint64_t        sound_source_offset_delay(pc_timer_t *timer, uint64_t latch);
@@ -144,6 +148,11 @@ enum {
 
 #define SOUND_FREQ   FREQ_48000
 #define SOUNDBUFLEN  (SOUND_FREQ / 50)
+
+/* Frames a block may have beyond its rate's share of the block period, for
+   a card that produces its samples on its own clock (sound_source_tick_by_clock()),
+   which may be a little off its rate. Such a card's buffers need that room. */
+#define SOUND_BLOCK_SLACK 4
 #define SOUND_MIN_RATE 4000
 
 #define MUSIC_FREQ   FREQ_49716

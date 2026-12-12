@@ -2949,9 +2949,10 @@ pollsb(void *priv)
 
     timer_advance_u64(&dsp->output_timer, (uint64_t) dsp->sblatcho);
 
+    const int output = (dsp->sb_8_enable && dsp->sb_8_output) || (dsp->sb_16_enable && dsp->sb_16_output);
+
     /* Let the host source run at the rate the guest programmed. */
-    if ((dsp->sblatcho != dsp->rate_latch) && (dsp->clock != NULL) && (dsp->sblatcho > 0.0) &&
-        ((dsp->sb_8_enable && dsp->sb_8_output) || (dsp->sb_16_enable && dsp->sb_16_output))) {
+    if (output && (dsp->sblatcho != dsp->rate_latch) && (dsp->clock != NULL) && (dsp->sblatcho > 0.0)) {
         dsp->rate_latch = dsp->sblatcho;
         sound_source_set_rate_by_clock(dsp->clock, (1000000.0 * (double) TIMER_USEC) / dsp->sblatcho);
     }
@@ -3470,6 +3471,10 @@ pollsb(void *priv)
             sb_dsp_log("SB pause over\n");
         }
     }
+
+    /* The sample the DAC has now is the source's next one. */
+    if (output)
+        sound_source_tick_by_clock(dsp->clock);
 }
 
 static void

@@ -249,7 +249,7 @@ typedef struct sb_t {
     int        ess_dac2_pos;
     uint8_t    ess_dac2_enable;
     uint8_t    ess_dac2_suspend;
-    int16_t    ess_dac2_buffer[SOUNDBUFLEN * 2];
+    int16_t    ess_dac2_buffer[(SOUNDBUFLEN + SOUND_BLOCK_SLACK) * 2];
     int        ess_dac2_dmadat;
     uint8_t    ess_dac2_dmaff;
     uint8_t    ess_dac2_dmacount;

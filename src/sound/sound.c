@@ -1336,6 +1336,8 @@ sound_speed_changed(void)
 {
     sound_buf_len = sound_sample_rate / 50;
 
+    sound_source_speed_changed();
+
     cd_poll_latch = (uint64_t) ((double) TIMER_USEC * (1000000.0 / (double) FREQ_44100));
 
     midi_poll_latch = (uint64_t) ((double) TIMER_USEC * (1000000.0 / (double) FREQ_48000));
