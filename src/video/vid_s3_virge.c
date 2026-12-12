@@ -200,6 +200,9 @@ typedef struct s3d_t {
     int      ty12;
     int      tlr;
 
+    int lxend0; /* 3D line */
+    int lxend1;
+
     uint8_t fog_r;
     uint8_t fog_g;
     uint8_t fog_b;
@@ -2477,18 +2480,22 @@ s3_virge_mmio_write_fifo_l(virge_t *virge, uint32_t addr, uint32_t val)
             virge->s3d_tri.TdAdX = val >> 16;
             virge->s3d_tri.TdRdX = val & 0xffff;
             break;
+        case 0xb144:
         case 0xb544:
             virge->s3d_tri.TdGdY = val >> 16;
             virge->s3d_tri.TdBdY = val & 0xffff;
             break;
+        case 0xb148:
         case 0xb548:
             virge->s3d_tri.TdAdY = val >> 16;
             virge->s3d_tri.TdRdY = val & 0xffff;
             break;
+        case 0xb14c:
         case 0xb54c:
             virge->s3d_tri.tgs = (val >> 16) & 0xffff;
             virge->s3d_tri.tbs = val & 0xffff;
             break;
+        case 0xb150:
         case 0xb550:
             virge->s3d_tri.tas = (val >> 16) & 0xffff;
             virge->s3d_tri.trs = val & 0xffff;
@@ -2497,9 +2504,11 @@ s3_virge_mmio_write_fifo_l(virge_t *virge, uint32_t addr, uint32_t val)
         case 0xb554:
             virge->s3d_tri.TdZdX = val;
             break;
+        case 0xb158:
         case 0xb558:
             virge->s3d_tri.TdZdY = val;
             break;
+        case 0xb15c:
         case 0xb55c:
             virge->s3d_tri.tzs = val;
             break;
@@ -2515,14 +2524,30 @@ s3_virge_mmio_write_fifo_l(virge_t *virge, uint32_t addr, uint32_t val)
         case 0xb56c:
             virge->s3d_tri.txend01 = val;
             break;
+        case 0xb170:
         case 0xb570:
             virge->s3d_tri.TdXdY02 = val;
             break;
+        case 0xb174:
         case 0xb574:
             virge->s3d_tri.txs = val;
             break;
+        case 0xb178:
+            virge->s3d_tri.tys = val & 0x7ff;
+            break;
         case 0xb578:
             virge->s3d_tri.tys = val;
+            break;
+        case 0xb16c:
+            virge->s3d_tri.lxend0 = (val >> 16) & 0x7ff;
+            virge->s3d_tri.lxend1 = val & 0x7ff;
+            break;
+        case 0xb17c:
+            virge->s3d_tri.ty01 = val & 0x7ff;
+            virge->s3d_tri.ty12 = 0;
+            virge->s3d_tri.tlr  = val >> 31;
+            if (virge->s3d_tri.cmd_set & CMD_SET_AE)
+                queue_triangle(virge);
             break;
         case 0xb57c:
             virge->s3d_tri.ty01 = (val >> 16) & 0x7ff;
@@ -4811,6 +4836,59 @@ s3d_draw_pixel(virge_t *virge, const s3d_t *s3d_tri, s3d_state_t *state, uint32_
     }
 }
 
+/* 3D line: the pixels of a 2D line. Colours and Z advance with every pixel (measured on a ViRGE/VX). */
+static void
+s3d_line(virge_t *virge, const s3d_t *s3d_tri, s3d_state_t *state)
+{
+    const int x_dir  = s3d_tri->tlr ? 1 : -1;
+    const int bpp    = (s3d_tri->cmd_set >> 2) & 7;
+    const int use_z  = ((s3d_tri->cmd_set & CMD_SET_ZB_MODE) != CMD_SET_ZB_NONE);
+    uint32_t  x_pos  = s3d_tri->txs;
+    uint32_t  z      = state->base_z << 1;
+    int       y      = s3d_tri->tys;
+    int       prev_x = 0;
+
+    state->r = state->base_r;
+    state->g = state->base_g;
+    state->b = state->base_b;
+    state->a = state->base_a;
+
+    for (int line = 0; line < s3d_tri->ty01; line++) {
+        const int cur_x = (int32_t) x_pos >> 20;
+        int       x     = (cur_x == prev_x) ? cur_x : (prev_x + x_dir);
+        int       xend  = cur_x;
+
+        if (line == 0)
+            x = s3d_tri->lxend0;
+        if (line == (s3d_tri->ty01 - 1))
+            xend = s3d_tri->lxend1;
+
+        for (; ((xend - x) * x_dir) >= 0; x += x_dir) {
+            const uint32_t dest_addr = (s3d_tri->dest_base + (y * s3d_tri->dest_str) + (x * (bpp + 1))) & virge->vram_mask;
+            const uint32_t z_addr    = s3d_tri->z_base + (y * s3d_tri->z_str) + (x << 1);
+            int            update    = 1;
+
+            CLIP_3D(x, y);
+
+            if (update && (!use_z || s3d_z_test(virge, s3d_tri, z_addr, z))) {
+                s3d_draw_pixel(virge, s3d_tri, state, dest_addr, x, y);
+                virge->svga.changedvram[dest_addr >> 12] = virge->svga.monitor->mon_changeframecount;
+            }
+
+            z += (uint32_t) s3d_tri->TdZdY << 1;
+            state->r += s3d_tri->TdRdY;
+            state->g += s3d_tri->TdGdY;
+            state->b += s3d_tri->TdBdY;
+            state->a += s3d_tri->TdAdY;
+            state->pixel_count++;
+        }
+
+        prev_x = cur_x;
+        x_pos += s3d_tri->TdXdY02;
+        y--;
+    }
+}
+
 static void
 tri(virge_t *virge, s3d_t *s3d_tri, s3d_state_t *state, int yc, int32_t dx1, int32_t dx2,
     int render_lane, int render_lanes)
@@ -5103,7 +5181,7 @@ s3d_triangle_footprint(virge_t *virge, const s3d_t *s3d_tri, s3d_footprint_t *fp
     fp->tex_start   = 0;
     fp->tex_end     = 0;
 
-    if (fp->pixel_bytes > 3)
+    if ((fp->pixel_bytes > 3) || (render_command == 8))
         return 0;
 
     if (s3d_tri->cmd_set & CMD_SET_HC) {
@@ -5412,6 +5490,11 @@ s3_virge_triangle(virge_t *virge, s3d_t *s3d_tri, int render_lane, int render_la
         case 6:
             state.dest_pixel = dest_pixel_unlit_texture_triangle;
             break;
+        case 8:
+            state.dest_pixel = dest_pixel_gouraud_shaded_triangle;
+            s3d_line(virge, s3d_tri, &state);
+            virge->s3d_render->lane[render_lane].pixel_count += state.pixel_count;
+            return;
         default:
             return;
     }
