@@ -888,6 +888,12 @@ s3_virge_out(uint16_t addr, uint8_t val, void *priv)
                     s3_virge_updatemapping(virge);
                     break;
 
+                case 0x55:
+                    /* CLUT Access Alignment (ViRGE/VX book p. 18-20, reserved on the ViRGE). */
+                    if (virge->chip == S3_VIRGEVX)
+                        svga_set_ramdac_type(svga, (val & 0x40) ? RAMDAC_8BIT : RAMDAC_6BIT);
+                    break;
+
                 case 0x56:
                     svga->dpms = (svga->seqregs[0x0d] & 0x50) || (svga->crtc[0x56] & 0x06);
                     old        = ~val; /* force recalc */
