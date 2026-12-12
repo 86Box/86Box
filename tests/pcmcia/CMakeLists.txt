@@ -52,6 +52,7 @@ if(BUILD_TESTING)
         cf_test.c
         cf_ide_stubs.c
         ../../src/disk/hdc_ide.c
+        ../../src/disk/hdd_file_io.c
         ../../src/pcmcia/pccard_cf.c
         ../../src/pcmcia/pccard_cis.c
     )
@@ -70,5 +71,6 @@ if(BUILD_TESTING)
         $<$<PLATFORM_ID:Darwin>:-Wl,-dead_strip>
         $<$<AND:$<NOT:$<PLATFORM_ID:Darwin>>,$<C_COMPILER_ID:GNU,Clang>>:-Wl,--gc-sections>
     )
+    target_link_libraries(pcmcia_cf_tests PRIVATE minivhd)
     add_test(NAME Pcmcia.cf COMMAND pcmcia_cf_tests)
 endif()

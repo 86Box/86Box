@@ -372,6 +372,7 @@ typedef struct s3_t {
             int err, adx, ady, sx, ymaj, left;
             int end_x, end_y;
         } poly_edge[2];
+        int poly_trapezoid; /* Filling a 4-point trapezoid: the edges can come in either order */
 
         uint32_t dat_buf;
         int      dat_count;
@@ -3471,9 +3472,11 @@ s3_io_set(s3_t *s3)
     if (s3->chip == S3_VISION968 || s3->chip == S3_VISION868) {
         io_sethandler(0xd2e8, 0x0002, s3_accel_in, NULL, NULL, s3_accel_out, NULL, NULL, s3);
         io_sethandler(0xe6e8, 0x0004, s3_accel_in, NULL, NULL, s3_accel_out, NULL, NULL, s3);
-        io_sethandler(0xeae8, 0x0004, s3_accel_in, NULL, NULL, s3_accel_out, NULL, NULL, s3);
         io_sethandler(0xeee8, 0x0004, s3_accel_in, NULL, NULL, s3_accel_out, NULL, NULL, s3);
     }
+    /* PAT_Y/PAT_X: the 868/968 and the Trio64 (Trio32/64 book p. 18-25) */
+    if ((s3->chip == S3_VISION968) || (s3->chip == S3_VISION868) || (s3->chip == S3_TRIO64))
+        io_sethandler(0xeae8, 0x0004, s3_accel_in, NULL, NULL, s3_accel_out, NULL, NULL, s3);
     io_sethandler(0xfee8, 0x0002, s3_accel_in, NULL, NULL, s3_accel_out, NULL, NULL, s3);
 
     s3_io_set_alt(s3);
@@ -3680,6 +3683,10 @@ s3_out(uint16_t addr, uint8_t val, void *priv)
                 case 0x31:
                     s3->ma_ext             = (s3->ma_ext & 0x1c) | ((val & 0x30) >> 4);
                     svga->force_dword_mode = !!(val & 0x08);
+                    /* Bit 3 selects the enhanced (64k at A0000) window instead of the
+                       GR06-mapped one; leaving enhanced mode must bring the VGA window
+                       back when linear addressing is off (e.g. Win98 full-screen DOS box). */
+                    s3_updatemapping(s3);
                     break;
 
                 case 0x40:
@@ -5551,6 +5558,13 @@ s3_trio64v_recalctimings(svga_t *svga)
         svga->hsync_ext      = (svga->crtc[0x5d] & 0x20) ? 32 : 0;
     }
 
+    /* An end of 0 that isn't reached before the line wraps blanks until the end of the line. Other
+       ends after the wrap also blank the first characters, up to the end (checked on a Trio64V+). */
+    const int last_char = (svga->htotal & 0x7fff) - 1;
+
+    if (!(svga->hblank_end_val & 0x3f) && (((svga->hblankstart + 0x3f) & ~0x3f) > last_char))
+        svga->hblank_end_val = last_char;
+
     if ((svga->crtc[0x67] & 0xc) != 0xc) /*VGA mode*/
     {
         svga->memaddr_latch |= (s3_ma_ext(s3) << 16);
@@ -5657,13 +5671,8 @@ s3_trio64v_recalctimings(svga_t *svga)
     svga->hoverride = !is_vga_mode;
 
     if (is_vga_mode) {
-        svga->hoverride = 0;
-        /* Preserve the first character when blanking ends at line rollover.
-           A zero end value can also match before rollover on longer lines. */
-        if (enhanced_8bpp_modes || ((svga->hblank_end_val == 0) &&
-                                   ((svga->hblankstart + 1) == svga->hdisp_time) &&
-                                   ((svga->hblankstart >> 6) == ((svga->htotal - 1) >> 6))))
-            svga->hoverride = 1;
+        /* A blank end of 0 at the line rollover is handled above, as in s3_recalctimings(). */
+        svga->hoverride = enhanced_8bpp_modes;
     } else
         svga->hoverride = 1;
 
@@ -7879,6 +7888,22 @@ polygon_setup(s3_t *s3)
                            s3->accel.x2 & 0xfff, s3->accel.desty_axstp2 & 0xfff);
         s3->accel.point_2_updated = 0;
     }
+    s3->accel.poly_trapezoid = 0;
+}
+
+/* A 4-point trapezoid (Vision868/968 5.4.3.14) is filled like one polygon step whose edges start at
+   CUR_X/CUR_Y and CUR_X2 and end at DESTX/DESTY and DESTX2, both on CUR_Y's and DESTY's lines (a
+   real Vision968 ignores CUR_Y2 and DESTY2), in either order. */
+static void
+trapezoid_setup(s3_t *s3)
+{
+    polygon_edge_start(s3, 0, s3->accel.poly_cx >> 20, s3->accel.poly_cy,
+                       s3->accel.destx_distp & 0xfff, s3->accel.desty_axstp & 0xfff);
+    polygon_edge_start(s3, 1, s3->accel.poly_cx2 >> 20, s3->accel.poly_cy,
+                       s3->accel.x2 & 0xfff, s3->accel.desty_axstp & 0xfff);
+    s3->accel.point_1_updated = 0;
+    s3->accel.point_2_updated = 0;
+    s3->accel.poly_trapezoid  = 1;
 }
 
 /* The next row of a polygon command: sets poly_cy, poly_x (left end) and *width (0: nothing on
@@ -7892,8 +7917,14 @@ polygon_row(s3_t *s3, int *width)
     if ((s3->accel.poly_edge[0].y >= s3->accel.poly_edge[0].end_y) || (s3->accel.poly_edge[1].y >= s3->accel.poly_edge[1].end_y))
         return 0;
 
-    xl                = polygon_edge_row_end(s3, 0);
-    xr                = polygon_edge_row_end(s3, 1);
+    xl = polygon_edge_row_end(s3, 0);
+    xr = polygon_edge_row_end(s3, 1);
+    if (s3->accel.poly_trapezoid && (xl > xr)) {
+        int t = xl;
+
+        xl = xr;
+        xr = t;
+    }
     s3->accel.poly_cy = s3->accel.poly_edge[0].y;
     s3->accel.poly_x  = xl;
     *width            = (xl < xr) ? (xr - xl + 1) : 0;
@@ -9797,13 +9828,17 @@ s3_accel_start(int count, int cpu_input, uint32_t mix_dat, uint32_t cpu_data, vo
             break;
 
         case 3: /*Polygon Fill Solid (Vision868/968 and Trio64 only)*/
+        case 4: /*4-point Trapezoid Fill Solid (Vision868/968 and Trio64 only)*/
             {
                 int x_count;
 
                 if (s3->chip != S3_TRIO64 && s3->chip != S3_VISION968 && s3->chip != S3_VISION868)
                     break;
 
-                polygon_setup(s3);
+                if (cmd == 4)
+                    trapezoid_setup(s3);
+                else
+                    polygon_setup(s3);
 
                 if ((s3->accel.cmd & 0x100) && !cpu_input)
                     return; /*Wait for data from CPU*/
@@ -10268,13 +10303,17 @@ s3_accel_start(int count, int cpu_input, uint32_t mix_dat, uint32_t cpu_data, vo
             break;
 
         case 11: /*Polygon Fill Pattern (Vision868/968 and Trio64 only)*/
+        case 12: /*4-point Trapezoid Fill Pattern (Vision868/968 and Trio64 only)*/
             {
                 int x_count;
 
                 if ((s3->chip != S3_TRIO64) && (s3->chip != S3_VISION968) && (s3->chip != S3_VISION868))
                     break;
 
-                polygon_setup(s3);
+                if (cmd == 12)
+                    trapezoid_setup(s3);
+                else
+                    polygon_setup(s3);
 
                 if ((s3->accel.cmd & 0x100) && !cpu_input)
                     return; /*Wait for data from CPU*/
@@ -10282,7 +10321,8 @@ s3_accel_start(int count, int cpu_input, uint32_t mix_dat, uint32_t cpu_data, vo
                 while (polygon_row(s3, &x_count)) {
                     int y = s3->accel.poly_cy;
 
-                    s3->accel.src  = srcbase + s3->accel.pattern + ((y & 7) * s3->width * x_mul);
+                    /* The 8x8 pattern sits at PAT_X/PAT_Y, tiled on 8-pixel screen boundaries. */
+                    s3->accel.src  = srcbase + (((s3->accel.pat_y + (y & 7)) * s3->width) + s3->accel.pat_x) * x_mul;
                     s3->accel.dest = dstbase + (y * s3->width * x_mul);
 
                     while (x_count-- && count--) {

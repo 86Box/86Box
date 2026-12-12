@@ -38,6 +38,7 @@ static unsigned checks, failures;
 typedef struct {
     uint8_t (*in)(uint16_t, void *);
     void (*out)(uint16_t, uint8_t, void *);
+    void (*outw)(uint16_t, uint16_t, void *);
     void *priv;
 } io_slot_t;
 static io_slot_t io_slots[0x10000];
@@ -47,10 +48,11 @@ io_sethandler(uint16_t base, uint16_t size, uint8_t (*ib)(uint16_t, void *), uin
               uint32_t (*il)(uint16_t, void *), void (*ob)(uint16_t, uint8_t, void *),
               void (*ow)(uint16_t, uint16_t, void *), void (*ol)(uint16_t, uint32_t, void *), void *priv)
 {
-    (void) iw, (void) il, (void) ow, (void) ol;
+    (void) iw, (void) il, (void) ol;
     for (uint32_t p = base; p < (uint32_t) base + size; p++) {
         io_slots[p].in   = ib;
         io_slots[p].out  = ob;
+        io_slots[p].outw = ow;
         io_slots[p].priv = priv;
     }
 }
@@ -253,7 +255,7 @@ test_io_map(void)
     gd54xx_t *wab = board(&pc98_melco_wab_s_device);
     gd54xx_t *wsn;
 
-    CHECK(wab->svga.crtc[0x27] == CIRRUS_ID_CLGD5428);
+    CHECK(wab->svga.crtc[0x27] == CIRRUS_ID_CLGD5426);
     CHECK(wab->vram_size == (1 << 20));
     CHECK(pc98_cbus_vga_port(wab, 0x40e0) == 0x3c0);
     CHECK(pc98_cbus_vga_port(wab, 0x4fe0) == 0x3cf);
@@ -267,12 +269,12 @@ test_io_map(void)
     CHECK(!io_slots[0x59e1].in && !io_slots[0x42e1].in); /* WSN registers only */
     CHECK(io_in(0x40e1) == 0x7b && io_in(0x46e8) == 0x18);
     /* CR27 through the relocated CRTC ports, with colour addressing; a
-       GD5428 shows it once SR06 unlocks the extensions. */
+       GD5426 shows it once SR06 unlocks the extensions. */
     io_out(0x42e0, 0x03);
     io_out(0x44e0, 0x06);
     io_out(0x45e0, 0x12);
     io_out(0x54e0, 0x27);
-    CHECK(io_in(0x55e0) == CIRRUS_ID_CLGD5428);
+    CHECK(io_in(0x55e0) == CIRRUS_ID_CLGD5426);
     pc98_cbus_close(wab);
 
     wsn = board(&pc98_melco_wsn_a2f_device);
@@ -283,13 +285,13 @@ test_io_map(void)
     CHECK(pc98_cbus_vga_port(wsn, 0x40e0) == 0);
     CHECK(!io_slots[0x44e0].in && io_slots[0x44e2].in);
     CHECK(io_in(0x40e3) == 0x7b);
-    CHECK(io_in(0x59e3) == 0x06);
+    CHECK(io_in(0x59e3) == 0x0c);
     CHECK(io_in(0x5be3) == 0xff); /* bit 3 set: 2 MB */
     CHECK(io_in(0x51e1) == 0xff && io_in(0x51e3) == 0xc2);
     io_out(0x51e3, 0x5a);
     CHECK(io_in(0x51e3) == 0x5a && io_in(0x51e1) == 0xff);
     io_out(0x59e3, 0x00); /* read-only */
-    CHECK(io_in(0x59e3) == 0x06);
+    CHECK(io_in(0x59e3) == 0x0c);
     io_out(0x42e2, 0x03);
     io_out(0x54e2, 0x28);
     CHECK(io_in(0x55e2) == 0x03); /* CR28 */
@@ -410,6 +412,13 @@ test_iodata(void)
     CHECK(svga->crtc[0x27] == CIRRUS_ID_CLGD5434 && gd->vram_size == (2 << 20));
     CHECK(gd->pc98.io_ofs == 0 && !io_slots[0x59e1].in && !io_slots[0x42e1].in);
     CHECK(io_in(0x40e1) == 0xc2 && io_in(0x46e8) == 0x10);
+
+    /* Windows 95 ALP98.DRV checks SR06 after a single OUT DX, AX. */
+    CHECK(io_slots[0x44e0].outw && io_slots[0x4ee0].outw && io_slots[0x54e0].outw && io_slots[0x58e0].outw);
+    CHECK(!io_slots[0x40e1].outw && !io_slots[0x46e8].outw);
+    if (io_slots[0x44e0].outw)
+        io_slots[0x44e0].outw(0x44e0, 0x1206, io_slots[0x44e0].priv);
+    CHECK(io_in(0x45e0) == 0x12);
 
     /* 46E8h bit 3 is clear at reset; the F00000h window is always open. */
     enable_memory(gd, 0);

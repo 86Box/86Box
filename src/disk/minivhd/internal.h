@@ -65,6 +65,7 @@ typedef struct MVHDSectorBitmap {
     uint8_t* curr_bitmap;
     int      sector_count;
     int      curr_block;
+    int      dirty; /* curr_bitmap has bits not yet written to the file */
 } MVHDSectorBitmap;
 
 typedef struct MVHDFooter {
@@ -235,6 +236,23 @@ int64_t mvhd_ftello64(FILE* stream);
  * This is a portable version of the POSIX fseeko64(). * 
  */
 int mvhd_fseeko64(FILE* stream, int64_t offset, int origin);
+
+/**
+ * \brief Positioned read/write that bypasses the stdio buffer
+ *
+ * Reads or writes len bytes at the absolute offset without using or moving
+ * the stream's buffer and position. Once a stream is used with these, its
+ * data must not also be accessed through buffered fread/fwrite.
+ *
+ * \return Bytes transferred (short only at end of file for reads), or -1
+ */
+int64_t mvhd_pread(FILE* stream, void* buf, size_t len, int64_t offset);
+int64_t mvhd_pwrite(FILE* stream, const void* buf, size_t len, int64_t offset);
+
+/**
+ * \brief Current size of the file underneath a stream, in bytes, or -1
+ */
+int64_t mvhd_fsize(FILE* stream);
 
 /**
  * \brief Calculate the CRC32 of a data buffer.

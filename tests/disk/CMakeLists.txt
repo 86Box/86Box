@@ -3,6 +3,7 @@ if(BUILD_TESTING)
         hdd_image_test.cpp
         qcow2_test.cpp
         qcow2_features_test.cpp
+        ../../src/disk/hdd_file_io.c
         ../../src/disk/hdd_image.c
         ../../src/disk/qcow2.c
         ../../src/disk/qcow2_bitmap.c

@@ -798,7 +798,16 @@ scsi_disk_blocks(scsi_disk_t *dev, int32_t *len, const int out)
         } else {
             *len    = dev->requested_blocks << 9;
 
-            for (int i = 0; i < dev->requested_blocks; i++) {
+            /* Transfer the whole request in one image call. If that fails,
+               redo it one sector at a time below, so the error is reported
+               for the exact failing sector, as before. */
+            const int batch = out ?
+                hdd_image_write(dev->id, dev->sector_pos, dev->requested_blocks, dev->temp_buffer) :
+                hdd_image_read(dev->id, dev->sector_pos, dev->requested_blocks, dev->temp_buffer);
+
+            if (batch >= 0)
+                dev->sector_pos += dev->requested_blocks;
+            else for (int i = 0; i < dev->requested_blocks; i++) {
                 if (out) {
                     if (hdd_image_write(dev->id, dev->sector_pos, 1, dev->temp_buffer +
                                         (i << 9)) < 0) {

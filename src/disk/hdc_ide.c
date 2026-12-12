@@ -1665,9 +1665,7 @@ ide_read_sectors(ide_t *ide, uint32_t sector, uint32_t count, uint8_t *buffer)
         return ret;
     }
 
-    FILE *image = ide->cf->image;
-    return (fseeko64(image, (off64_t) sector * 512, SEEK_SET) == 0 &&
-            fread(buffer, 512, count, image) == count) ? 0 : -1;
+    return hdd_file_pread(ide->cf->image, buffer, (size_t) count * 512, (uint64_t) sector * 512);
 }
 
 static int
@@ -1681,9 +1679,9 @@ ide_write_sectors(ide_t *ide, uint32_t sector, uint32_t count, uint8_t *buffer)
         return ret;
     }
 
-    FILE *image = ide->cf->image;
-    return (!ide->cf->wp && fseeko64(image, (off64_t) sector * 512, SEEK_SET) == 0 &&
-            fwrite(buffer, 512, count, image) == count && fflush(image) == 0) ? 0 : -1;
+    if (ide->cf->wp)
+        return -1;
+    return hdd_file_pwrite(ide->cf->image, buffer, (size_t) count * 512, (uint64_t) sector * 512);
 }
 
 static void
