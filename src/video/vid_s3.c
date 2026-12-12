@@ -5551,6 +5551,13 @@ s3_trio64v_recalctimings(svga_t *svga)
         svga->hsync_ext      = (svga->crtc[0x5d] & 0x20) ? 32 : 0;
     }
 
+    /* An end of 0 that isn't reached before the line wraps blanks until the end of the line. Other
+       ends after the wrap also blank the first characters, up to the end (checked on a Trio64V+). */
+    const int last_char = (svga->htotal & 0x7fff) - 1;
+
+    if (!(svga->hblank_end_val & 0x3f) && (((svga->hblankstart + 0x3f) & ~0x3f) > last_char))
+        svga->hblank_end_val = last_char;
+
     if ((svga->crtc[0x67] & 0xc) != 0xc) /*VGA mode*/
     {
         svga->memaddr_latch |= (s3_ma_ext(s3) << 16);
@@ -5657,13 +5664,8 @@ s3_trio64v_recalctimings(svga_t *svga)
     svga->hoverride = !is_vga_mode;
 
     if (is_vga_mode) {
-        svga->hoverride = 0;
-        /* Preserve the first character when blanking ends at line rollover.
-           A zero end value can also match before rollover on longer lines. */
-        if (enhanced_8bpp_modes || ((svga->hblank_end_val == 0) &&
-                                   ((svga->hblankstart + 1) == svga->hdisp_time) &&
-                                   ((svga->hblankstart >> 6) == ((svga->htotal - 1) >> 6))))
-            svga->hoverride = 1;
+        /* A blank end of 0 at the line rollover is handled above, as in s3_recalctimings(). */
+        svga->hoverride = enhanced_8bpp_modes;
     } else
         svga->hoverride = 1;
 

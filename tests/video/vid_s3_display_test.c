@@ -305,7 +305,7 @@ test_packed_vga_scanline(void)
    the line (a real Trio64V+ shows the first character; ends of 1 and 2 hide the first 2 and 3). The
    CRTC values are those of VBE modes 101h and 103h in BIOSes of the Vision864. */
 static void
-test_hblank_end(int chip)
+test_hblank_end(int chip, void (*recalc)(svga_t *))
 {
     static const struct {
         uint8_t cr0, cr2, cr3, cr5;
@@ -314,6 +314,7 @@ test_hblank_end(int chip)
         { 0x64, 0x4f, 0x80, 0x1a, 104 }, /* Phoenix, 640x480: ends at 0, at the wrap */
         { 0x7b, 0x64, 0x80, 0x11, 127 }, /* DEC, 800x600: the same */
         { 0x64, 0x4f, 0x81, 0x1a, 1   }, /* Ends at 1 after the wrap */
+        { 0x64, 0x50, 0x80, 0x1a, 104 }, /* Blank starts past the display end: ends at 0, at the wrap */
         { 0x7f, 0x63, 0x00, 0x10, 0   }, /* Phoenix, 800x600: ends at 80h, before the wrap */
         { 0x5f, 0x50, 0x82, 0x80, 34  }  /* VGA, 640x480: ends before the wrap */
     };
@@ -341,7 +342,7 @@ test_hblank_end(int chip)
         svga->hblank_end_val      = (cases[i].cr3 & 0x1f) | ((cases[i].cr5 & 0x80) ? 0x20 : 0x00);
         s3.chip                   = chip;
         s3.vram_mask              = sizeof(vram) - 1;
-        s3_recalctimings(svga);
+        recalc(svga);
         assert(svga->hblankstart == cases[i].cr2);
         assert(svga->hblank_end_val == cases[i].end);
     }
@@ -453,10 +454,13 @@ main(void)
                                           S3_TRIO32, S3_TRIO64, S3_TRIO64V, S3_TRIO64V2 };
     static const int hblank_chips[] = { S3_86C911, S3_86C924, S3_86C928, S3_86C928PCI, S3_86C801, S3_86C805, S3_86C805I,
                                         S3_VISION964, S3_VISION864, S3_VISION868, S3_TRIO32, S3_TRIO64 };
+    static const int hblank_trio64v_chips[] = { S3_TRIO64V, S3_TRIO64V2 };
 
     test_pc98_24bpp();
     for (size_t i = 0; i < sizeof(hblank_chips) / sizeof(hblank_chips[0]); i++)
-        test_hblank_end(hblank_chips[i]);
+        test_hblank_end(hblank_chips[i], s3_recalctimings);
+    for (size_t i = 0; i < sizeof(hblank_trio64v_chips) / sizeof(hblank_trio64v_chips[0]); i++)
+        test_hblank_end(hblank_trio64v_chips[i], s3_trio64v_recalctimings);
 
     for (size_t i = 0; i < sizeof(dac_mask_chips) / sizeof(dac_mask_chips[0]); i++)
         test_dac_mask(dac_mask_chips[i]);
