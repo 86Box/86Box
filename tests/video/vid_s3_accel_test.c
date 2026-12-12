@@ -2170,6 +2170,98 @@ test_bres_readback(void)
     check(port_r(0x92e8) == 0x3ffb, "ERR_TERM after a line: %04X, not 3FFB", port_r(0x92e8));
 }
 
+/* ROPBLT (CMD type 14, Vision868 and Vision968 5.4.3.18) as a real Vision968 draws it: each pixel is the
+   ROP3 code in ROPMIX (D2E8h bits 7-0) applied to the source, the pattern and the destination. The pattern
+   is the 8x8 block at PAT_X/PAT_Y, aligned to the screen (column x & 7, line y & 7), whatever the source;
+   with a mono pattern (ROPMIX bit 8) a pattern pixel that has all the RD_MASK bits gives PAT_FG_COLOR
+   (EEE8h), any other PAT_BG_COLOR (E6E8h). After a CPU source DESTY_AXSTP ends one line below the
+   rectangle, as after a screen source. */
+#define ROP_PAT_X 128
+#define ROP_PAT_Y 8
+
+static uint32_t
+rop3(uint8_t rop, uint32_t p, uint32_t s, uint32_t d)
+{
+    uint32_t r = 0;
+
+    for (int i = 0; i < 8; i++)
+        if (rop & (1 << i))
+            r |= ((i & 4) ? p : ~p) & ((i & 2) ? s : ~s) & ((i & 1) ? d : ~d);
+    return r & depth_mask();
+}
+
+static void
+test_ropblt(void)
+{
+    static const uint8_t rops[]  = { 0x96, 0xb8, 0xf0, 0x5a, 0xca, 0x6c };
+    static const uint8_t mono[8] = { 0xf0, 0x88, 0x84, 0x82, 0x81, 0x41, 0x21, 0x1f };
+    const int            sx = 8, sy = 12, dx = 45, dy = 30, w = 22, h = 13;
+    uint32_t             fg = color();
+    uint32_t             bg = 0x00123456 & depth_mask();
+    uint32_t             want[16][25];
+
+    /* Cases 0-5: screen source, colour pattern; 6-7: screen source, mono pattern; 8: CPU mono source with a
+       mono pattern and ROP B8h, as ELSA's Windows 95 driver draws text (CMD DBB3h). */
+    for (int c = 0; c < 9; c++) {
+        int     monop = c >= 6;
+        int     cpu   = c == 8;
+        uint8_t rop   = (c < 6) ? rops[c] : ((c == 6) ? 0xf0 : 0xb8);
+        char    what[48];
+        int     bad = 0;
+
+        blt_source(0, 0, ROP_PAT_X + 8, 60);
+        if (monop)
+            for (int y = 0; y < 8; y++)
+                for (int x = 0; x < 8; x++)
+                    pix_w(ROP_PAT_X + x, ROP_PAT_Y + y, ((mono[y] << x) & 0x80) ? depth_mask() : 0);
+        for (int y = dy - 1; y <= dy + h; y++)
+            for (int x = dx - 1; x <= dx + w; x++) {
+                uint32_t d = pix(x, y);
+                uint32_t p = pix(ROP_PAT_X + (x & 7), ROP_PAT_Y + (y & 7));
+                uint32_t s = cpu ? (((y - dy) & 1) ? bg : fg) : pix(sx + x - dx, sy + y - dy);
+
+                if (monop)
+                    p = ((mono[y & 7] << (x & 7)) & 0x80) ? fg : bg;
+                want[y - dy + 1][x - dx + 1] = ((x < dx) || (x >= dx + w) || (y < dy) || (y >= dy + h)) ? d : rop3(rop, p, s, d);
+            }
+
+        color_w(0xaee8, 0xffffffff); /* RD_MASK */
+        port_w(0xeaea, ROP_PAT_X);
+        port_w(0xeae8, ROP_PAT_Y);
+        color_w(0xeee8, fg); /* PAT_FG_COLOR */
+        color_w(0xe6e8, bg); /* PAT_BG_COLOR */
+        port_w(0xd2e8, (monop ? 0x100 : 0) | rop);
+        port_w(0x8ee8, dx);
+        port_w(0x8ae8, dy);
+        port_w(0x96e8, w - 1);
+        port_w(0xbee8, h - 1);
+        if (cpu) {
+            port_w(0xbee8, 0xa080); /* the CPU data selects FRGD_MIX or BKGD_MIX */
+            port_w(0xbae8, 0x0020);
+            port_w(0xb6e8, 0x0000);
+            color_w(0xa6e8, fg);
+            color_w(0xa2e8, bg);
+            port_w(0x9ae8, 0xdbb3);
+            for (int y = 0; y < h; y++)
+                for (int i = 0; i < (w + 15) / 16; i++)
+                    port_w(0xe2e8, (y & 1) ? 0x0000 : 0xffff);
+        } else {
+            port_w(0xbee8, 0xa000);
+            port_w(0xbae8, 0x0067); /* source: display memory */
+            port_w(0x86e8, sx);
+            port_w(0x82e8, sy);
+            port_w(0x9ae8, 0xc8f1);
+        }
+        snprintf(what, sizeof(what), "%s source, %s pattern, ROP %02X", cpu ? "CPU mono" : "screen",
+                 monop ? "mono" : "colour", rop);
+        for (int y = dy - 1; y <= dy + h; y++)
+            for (int x = dx - 1; x <= dx + w; x++)
+                if ((pix(x, y) != want[y - dy + 1][x - dx + 1]) && !bad++)
+                    check(0, "%s: pixel (%d, %d) is %X, not %X", what, x, y, pix(x, y), want[y - dy + 1][x - dx + 1]);
+        check(port_r(0x8ae8) == dy + h, "%s: DESTY_AXSTP %X, not %X", what, port_r(0x8ae8), dy + h);
+    }
+}
+
 int
 main(int argc, char **argv)
 {
@@ -2215,6 +2307,7 @@ main(int argc, char **argv)
     run("line_draw_off", test_line_draw_off, C_BOOK);
     run("line_end", test_line_end, C_TRIO64V);
     run("bres_readback", test_bres_readback, C_ALL);
+    run("ropblt", test_ropblt, C_868 | C_968);
 
     if (verbose)
         print_matrix();
