@@ -8,8 +8,8 @@ Crystal CS4231 behind a small NEC port decoder; it has no FM part. The
 PC-9801-86 or another C-BUS FM board is a separate card.
 
 The device is the machines' `snd_device`, so it is fitted when the sound
-card is set to the machine's internal sound. Both machines are development
-profiles, available with `-DDEV_BRANCH=ON` only.
+card is set to the machine's internal sound. Both machines are in every
+build.
 
 ## Port decoder
 

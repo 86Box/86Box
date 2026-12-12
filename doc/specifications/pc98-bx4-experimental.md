@@ -7,9 +7,8 @@ firmware paths, CPU upgrades and RAM limits. The requested true 386SX model
 still needs its own identified firmware and hardware profile; neither entry
 stands in for that model.
 
-Both profiles are disabled in normal builds. Configure with `-DDEV_BRANCH=ON`
-to expose them for development. Standalone machine tests accept the same
-option; the default test configuration verifies that they are absent.
+Both profiles are built in every configuration; they no longer need
+`-DDEV_BRANCH=ON`, and the standalone machine tests always check them.
 
 ## One firmware, two boards
 
