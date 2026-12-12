@@ -253,7 +253,7 @@ test_io_map(void)
     gd54xx_t *wab = board(&pc98_melco_wab_s_device);
     gd54xx_t *wsn;
 
-    CHECK(wab->svga.crtc[0x27] == CIRRUS_ID_CLGD5428);
+    CHECK(wab->svga.crtc[0x27] == CIRRUS_ID_CLGD5426);
     CHECK(wab->vram_size == (1 << 20));
     CHECK(pc98_cbus_vga_port(wab, 0x40e0) == 0x3c0);
     CHECK(pc98_cbus_vga_port(wab, 0x4fe0) == 0x3cf);
@@ -267,12 +267,12 @@ test_io_map(void)
     CHECK(!io_slots[0x59e1].in && !io_slots[0x42e1].in); /* WSN registers only */
     CHECK(io_in(0x40e1) == 0x7b && io_in(0x46e8) == 0x18);
     /* CR27 through the relocated CRTC ports, with colour addressing; a
-       GD5428 shows it once SR06 unlocks the extensions. */
+       GD5426 shows it once SR06 unlocks the extensions. */
     io_out(0x42e0, 0x03);
     io_out(0x44e0, 0x06);
     io_out(0x45e0, 0x12);
     io_out(0x54e0, 0x27);
-    CHECK(io_in(0x55e0) == CIRRUS_ID_CLGD5428);
+    CHECK(io_in(0x55e0) == CIRRUS_ID_CLGD5426);
     pc98_cbus_close(wab);
 
     wsn = board(&pc98_melco_wsn_a2f_device);
@@ -283,13 +283,13 @@ test_io_map(void)
     CHECK(pc98_cbus_vga_port(wsn, 0x40e0) == 0);
     CHECK(!io_slots[0x44e0].in && io_slots[0x44e2].in);
     CHECK(io_in(0x40e3) == 0x7b);
-    CHECK(io_in(0x59e3) == 0x06);
+    CHECK(io_in(0x59e3) == 0x0c);
     CHECK(io_in(0x5be3) == 0xff); /* bit 3 set: 2 MB */
     CHECK(io_in(0x51e1) == 0xff && io_in(0x51e3) == 0xc2);
     io_out(0x51e3, 0x5a);
     CHECK(io_in(0x51e3) == 0x5a && io_in(0x51e1) == 0xff);
     io_out(0x59e3, 0x00); /* read-only */
-    CHECK(io_in(0x59e3) == 0x06);
+    CHECK(io_in(0x59e3) == 0x0c);
     io_out(0x42e2, 0x03);
     io_out(0x54e2, 0x28);
     CHECK(io_in(0x55e2) == 0x03); /* CR28 */
